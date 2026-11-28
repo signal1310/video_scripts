@@ -1,0 +1,679 @@
+"""5d-1 스케일러 선택과 연속 배율 축소 사전 실측 스크립트
+
+- 클립 폴더와 출력 폴더는 인자로만 받고 `_ref`는 읽기만 함
+- 세그먼트 인코딩은 제품 인자(`build_encode_plan`, `build_sample_ffmpeg_args`)를 재사용
+- 왕복 비교는 6초 구간을 무손실로 뽑은 기준 파일에 `scale` 왕복과 지표 필터를 한 번에 적용(결정 19)
+- 일반화 `maxrate`는 켜지 않아 스케일러의 크기와 화질 영향만 봄
+- 사용 예(경로는 모두 인자로 받음):
+  python -I -X utf8 scripts/measure_5d_quality.py --clips-dir <클립 폴더> --mode scaler
+  python -I -X utf8 scripts/measure_5d_quality.py --clips-dir <클립 폴더> --mode continuous
+  python -I -X utf8 scripts/measure_5d_quality.py --cleanup
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+import tempfile
+from collections.abc import Callable
+from dataclasses import replace
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT: Path = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+
+from scripts.frame_analysis_common import (  # noqa: E402
+    Cache,
+    ClipFacts,
+    CommandOutcome,
+    Env,
+    MetricValue,
+    read_metric_log,
+)
+
+from src.core.config import CONTAINER_POLICY_MP4, ClassifierConfig  # noqa: E402
+from src.core.encode.encode_plan import build_encode_plan  # noqa: E402
+from src.core.encode.ffmpeg_command import build_sample_ffmpeg_args  # noqa: E402
+from src.core.evaluation.downscale_resolver import select_output_candidate  # noqa: E402
+from src.core.evaluation.quality_metrics import calc_optimal_pair  # noqa: E402
+from src.core.quality_probe import (  # noqa: E402
+    LOG_NAME_SSIM,
+    LOG_NAME_VMAF,
+    METRIC_INPUT_LABELS,
+    METRIC_SSIM,
+    METRIC_VMAF,
+    build_metric_filter,
+    build_segment_metric_filter,
+    vmaf_model_for,
+)
+from src.core.resolution_tiers import (  # noqa: E402
+    MIN_DOWNSCALE_AREA_RATIO,
+    OUTPUT_DIM_ALIGN,
+    RESOLUTION_TIER_BY_KEY,
+    RESOLUTION_TIERS,
+    build_scale_expression,
+    calc_scaled_dimensions,
+    find_source_tier,
+    is_meaningful_downscale,
+    scale_filter,
+)
+
+ENCODER: str = "hevc_nvenc"
+SEGMENT_START_SEC: float = 10.0
+SEGMENT_SEC: float = 6.0
+CROP_DETECT_SEC: float = 2.0
+# - 왕복 복원은 두 실험에서 같은 방식으로 고정해 두 값의 차이를 인코더 손실만 남김
+UPSCALE_ALGORITHM: str = "bicubic"
+SCALER_QUALITIES: tuple[float, ...] = (22.0, 26.0)
+SCALER_ALGORITHMS: tuple[str, ...] = ("bicubic", "lanczos", "spline")
+SCALER_CLIPS: tuple[tuple[str, str], ...] = (
+    ("video1", "1080p"),
+    ("video4", "1080p"),
+    ("video10_normal_phone", "1080p"),
+    ("video7", "720p"),
+    ("video13_animation", "720p"),
+)
+CONTINUOUS_QUALITY: float = 22.0
+FOUR_K_MIN_LONG_SIDE: int = 3840
+FULL_HD_MIN_LONG_SIDE: int = 1920
+CONTINUOUS_ENCODE_CLIPS_4K: tuple[str, ...] = ("video1", "video4")
+CONTINUOUS_ENCODE_CLIPS_1080P: tuple[str, ...] = ("video7", "video13_animation")
+FAILURE_TAIL_CHARS: int = 400
+BYTES_PER_MB: float = 1024.0 * 1024.0
+
+
+def encode_segment(
+    env: Env,
+    facts: ClipFacts,
+    *,
+    quality: float,
+    out_name: str,
+    scale_expr: str | None = None,
+    output_size: tuple[int, int] | None = None,
+) -> tuple[int, CommandOutcome]:
+    """6초 구간을 제품 인자로 인코딩하고 결과 크기와 실행 결과 반환"""
+    out_path = Path(env.out_dir, out_name)
+    if out_path.exists():
+        out_path.unlink()
+    plan = build_encode_plan(
+        source_path=str(facts.path),
+        part_path="unused.mp4",
+        output_path="unused.mp4",
+        source_ext=facts.path.suffix.lower().lstrip("."),
+        encoder=ENCODER,
+        quality=quality,
+        fps=facts.props.fps,
+        layout=facts.layout,
+        container_policy=CONTAINER_POLICY_MP4,
+        tag_value="",
+        output_size=output_size,
+        scale_filter=scale_expr,
+    )
+    args = build_sample_ffmpeg_args(
+        plan,
+        start_sec=SEGMENT_START_SEC,
+        duration_sec=SEGMENT_SEC,
+        part_path=str(out_path),
+        quality=quality,
+        ffmpeg_executable=env.ffmpeg,
+    )
+    outcome = env.encode_runner(args, str(env.out_dir))
+    size = out_path.stat().st_size if outcome.returncode == 0 and out_path.exists() else 0
+    return size, outcome
+
+
+def measure_file_metric(
+    env: Env,
+    *,
+    distorted: Path,
+    reference: Path,
+    metric: str,
+    model: str,
+    upscale_size: tuple[int, int] | None,
+) -> MetricValue:
+    """인코딩 결과를 기준 해상도로 되돌려 기준 파일과 비교"""
+    log_name = LOG_NAME_VMAF if metric == METRIC_VMAF else LOG_NAME_SSIM
+    log_path = Path(env.out_dir, log_name)
+    log_path.unlink(missing_ok=True)
+    args = [
+        env.ffmpeg,
+        "-hide_banner",
+        "-nostdin",
+        "-y",
+        "-i",
+        str(distorted),
+        "-i",
+        str(reference),
+        "-lavfi",
+        build_segment_metric_filter(
+            metric,
+            model=model,
+            log_name=log_name,
+            upscale_size=upscale_size,
+            algorithm=UPSCALE_ALGORITHM,
+        ),
+        "-f",
+        "null",
+        "-",
+    ]
+    outcome = env.metric_runner(args, str(env.out_dir))
+    return read_metric_log(log_path, metric, outcome)
+
+
+def measure_scale_only(
+    env: Env,
+    *,
+    reference: Path,
+    output_size: tuple[int, int],
+    source_size: tuple[int, int],
+    algorithm: str,
+    metric: str,
+    model: str,
+) -> MetricValue:
+    """인코딩 없이 축소와 복원만 적용한 왕복 지표(스케일러 손실 분리)"""
+    log_name = LOG_NAME_VMAF if metric == METRIC_VMAF else LOG_NAME_SSIM
+    log_path = Path(env.out_dir, log_name)
+    log_path.unlink(missing_ok=True)
+    downscale = scale_filter(str(output_size[0]), str(output_size[1]), algorithm)
+    upscale = scale_filter(str(source_size[0]), str(source_size[1]), UPSCALE_ALGORITHM)
+    # - 지표 필터의 기본 입력 레이블을 축소, 복원을 거친 레이블로 바꿈
+    metric_part = build_metric_filter(metric, model=model, log_name=log_name).replace(
+        METRIC_INPUT_LABELS, "[sc][ref]", 1
+    )
+    args = [
+        env.ffmpeg,
+        "-hide_banner",
+        "-nostdin",
+        "-y",
+        "-i",
+        str(reference),
+        "-lavfi",
+        f"[0:v]split=2[ref][dist];[dist]{downscale},{upscale}[sc];{metric_part}",
+        "-f",
+        "null",
+        "-",
+    ]
+    outcome = env.metric_runner(args, str(env.out_dir))
+    return read_metric_log(log_path, metric, outcome)
+
+
+def measure_metrics(runner: Callable[[str], MetricValue], model: str) -> dict[str, Any]:
+    """VMAF와 SSIM을 차례로 재고 점수, dB, 실패 코드만 남김"""
+    values: dict[str, Any] = {}
+    for metric in (METRIC_VMAF, METRIC_SSIM):
+        measured = runner(metric)
+        values[metric] = measured.score
+        if metric == METRIC_SSIM:
+            values["ssim_db"] = measured.db
+        values[f"{metric}_returncode"] = measured.returncode
+    values["model"] = model
+    return values
+
+
+def cached_row(cache: Cache, key: str, factory: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """캐시에 없는 측정만 실행하고 결과 기록 반환"""
+    hit = cache.get(key)
+    if hit is not None:
+        print(f"cache {key}", flush=True)
+        return hit
+    row = factory()
+    cache.put(key, row)
+    return row
+
+
+def size_fields(size_bytes: int) -> dict[str, Any]:
+    """바이트 크기를 MB와 kbps로 환산"""
+    if size_bytes <= 0:
+        return {"bytes": 0, "mb": None, "kbps": None}
+    return {
+        "bytes": size_bytes,
+        "mb": round(size_bytes / BYTES_PER_MB, 2),
+        "kbps": round(size_bytes * 8 / SEGMENT_SEC / 1000, 1),
+    }
+
+
+def measure_scaler_row(
+    env: Env,
+    facts: ClipFacts,
+    *,
+    quality: float,
+    algorithm: str,
+    tier_key: str,
+    reference: Path | None,
+) -> dict[str, Any]:
+    """알고리즘 하나의 축소 인코딩 한 행(크기, VMAF, SSIM, 소요)"""
+    tier = RESOLUTION_TIER_BY_KEY[tier_key]
+    out_w, out_h = calc_scaled_dimensions(facts.props.width, facts.props.height, tier)
+    source_size = (facts.props.width, facts.props.height)
+    row: dict[str, Any] = {
+        "clip": facts.label,
+        "source_size": list(source_size),
+        "quality": quality,
+        "algorithm": algorithm,
+        "tier": tier_key,
+        "output_size": [out_w, out_h],
+    }
+    if reference is None:
+        row["error"] = "reference"
+        return row
+    out_name = f"{facts.index}_scaler_q{quality:g}_{algorithm}.mp4"
+    size, outcome = encode_segment(
+        env,
+        facts,
+        quality=quality,
+        out_name=out_name,
+        scale_expr=build_scale_expression(tier, algorithm),
+        output_size=(out_w, out_h),
+    )
+    row.update(size_fields(size))
+    row["seconds"] = round(outcome.seconds, 2)
+    row["returncode"] = outcome.returncode
+    if size <= 0:
+        row["error"] = outcome.stderr[-FAILURE_TAIL_CHARS:]
+        return row
+    model = vmaf_model_for(facts.props.width, facts.props.height)
+    distorted = Path(env.out_dir, out_name)
+    row.update(
+        measure_metrics(
+            lambda metric: measure_file_metric(
+                env,
+                distorted=distorted,
+                reference=reference,
+                metric=metric,
+                model=model,
+                upscale_size=source_size,
+            ),
+            model,
+        )
+    )
+    print(
+        f"scaler {facts.label} q{quality:g} {algorithm} {out_w}x{out_h} "
+        f"mb={row['mb']} kbps={row['kbps']} vmaf={row['vmaf']} ssim={row['ssim']}",
+        flush=True,
+    )
+    distorted.unlink(missing_ok=True)
+    return row
+
+
+def measure_scale_only_row(
+    env: Env,
+    facts: ClipFacts,
+    *,
+    algorithm: str,
+    tier_key: str,
+    reference: Path | None,
+) -> dict[str, Any]:
+    """인코딩 없는 축소 왕복 한 행"""
+    tier = RESOLUTION_TIER_BY_KEY[tier_key]
+    out_w, out_h = calc_scaled_dimensions(facts.props.width, facts.props.height, tier)
+    source_size = (facts.props.width, facts.props.height)
+    row: dict[str, Any] = {
+        "clip": facts.label,
+        "source_size": list(source_size),
+        "algorithm": algorithm,
+        "tier": tier_key,
+        "output_size": [out_w, out_h],
+    }
+    if reference is None:
+        row["error"] = "reference"
+        return row
+    model = vmaf_model_for(facts.props.width, facts.props.height)
+    row.update(
+        measure_metrics(
+            lambda metric: measure_scale_only(
+                env,
+                reference=reference,
+                output_size=(out_w, out_h),
+                source_size=source_size,
+                algorithm=algorithm,
+                metric=metric,
+                model=model,
+            ),
+            model,
+        )
+    )
+    print(
+        f"roundtrip {facts.label} {algorithm} {out_w}x{out_h} vmaf={row['vmaf']} ssim={row['ssim']}",
+        flush=True,
+    )
+    return row
+
+
+def cleanup_clip_files(env: Env, facts: ClipFacts) -> None:
+    """클립 하나의 측정 결과와 기준 파일 제거"""
+    for prefix in (f"{facts.index}_", f"ref_{facts.label}_"):
+        for path in Path(env.out_dir).iterdir():
+            if path.is_file() and path.name.startswith(prefix):
+                path.unlink(missing_ok=True)
+
+
+def run_scaler(env: Env) -> dict[str, Any]:
+    """클립별 3개 알고리즘 인코딩과 축소 왕복 비교"""
+    records: list[dict[str, Any]] = []
+    for index, (name, tier_key) in enumerate(SCALER_CLIPS):
+        paths = env.select((name,), 1)
+        if not paths:
+            records.append({"clip": name, "error": "clip"})
+            continue
+        facts = env.load(paths[0], 100 + index)
+        reference = env.reference_segment(facts, SEGMENT_START_SEC, SEGMENT_SEC)
+        for algorithm in SCALER_ALGORITHMS:
+            records.append(
+                cached_row(
+                    env.cache,
+                    f"scaler|{facts.label}|roundtrip-{algorithm}-{tier_key}",
+                    lambda facts=facts, algorithm=algorithm, tier_key=tier_key, reference=reference: (
+                        measure_scale_only_row(env, facts, algorithm=algorithm, tier_key=tier_key, reference=reference)
+                    ),
+                )
+            )
+            for quality in SCALER_QUALITIES:
+                records.append(
+                    cached_row(
+                        env.cache,
+                        f"scaler|{facts.label}|q{quality:g}-{algorithm}-{tier_key}",
+                        lambda facts=facts, quality=quality, algorithm=algorithm, tier_key=tier_key, reference=reference: (
+                            measure_scaler_row(
+                                env,
+                                facts,
+                                quality=quality,
+                                algorithm=algorithm,
+                                tier_key=tier_key,
+                                reference=reference,
+                            )
+                        ),
+                    )
+                )
+        cleanup_clip_files(env, facts)
+    return {"records": records}
+
+
+def continuous_dimensions(
+    width: int,
+    height: int,
+    source_ratio: float,
+    alpha: float,
+    low_ratio: float,
+) -> tuple[float, tuple[int, int]] | None:
+    """결정 5 연속 배율 s와 4배수 내림 출력 크기. 축소가 아니면 None
+
+    - 저화질 원본(r_src < r_low)만 축소 대상이며, 배율이 1 이상이면 축소하지 않음
+    """
+    if source_ratio <= 0 or low_ratio <= 0 or alpha <= 0:
+        return None
+    scale = (source_ratio / low_ratio) ** (1.0 / (2.0 * alpha))
+    if scale >= 1.0:
+        return None
+    out_w = (Fraction(width) * Fraction(scale) // OUTPUT_DIM_ALIGN) * OUTPUT_DIM_ALIGN
+    out_h = (Fraction(height) * Fraction(scale) // OUTPUT_DIM_ALIGN) * OUTPUT_DIM_ALIGN
+    if out_w <= 0 or out_h <= 0:
+        return None
+    return scale, (int(out_w), int(out_h))
+
+
+def next_fixed_tier(width: int, height: int) -> tuple[str, tuple[int, int]] | None:
+    """고정 규격 사다리에서 원본 규격 바로 아래 규격과 그 출력 크기
+
+    - 오늘 화질 분석 축소 후보와 비트레이트 맞춤이 고르는 규격 중 가장 흔한 한 단계 축소에 대응
+    - 원본이 최소 규격이거나 그보다 작으면 None
+    """
+    source_tier = find_source_tier(width, height)
+    if source_tier is None:
+        source_tier = RESOLUTION_TIERS[-1]
+    index = RESOLUTION_TIERS.index(source_tier)
+    if index == 0:
+        return None
+    tier = RESOLUTION_TIERS[index - 1]
+    out_w, out_h = calc_scaled_dimensions(width, height, tier)
+    if not is_meaningful_downscale(width, height, tier):
+        return None
+    return tier.key, (out_w, out_h)
+
+
+def guard_blocks(width: int, height: int, output_size: tuple[int, int]) -> bool:
+    """미세 축소 가드(95%)가 막는 크기인지, 제품 판정과 같은 정확 산술로 계산"""
+    return Fraction(output_size[0] * output_size[1]) > MIN_DOWNSCALE_AREA_RATIO * width * height
+
+
+def describe_clip(env: Env, facts: ClipFacts, config: ClassifierConfig) -> dict[str, Any]:
+    """활성 화면 기준 연속 배율 크기와 제품이 지금 고르는 고정 규격 크기"""
+    crop = env.cropdetect(facts, SEGMENT_START_SEC, CROP_DETECT_SEC)
+    active_w = crop[0] if crop is not None else facts.props.width
+    active_h = crop[1] if crop is not None else facts.props.height
+    active = replace(facts.props, width=active_w, height=active_h)
+    source_opt, _target_opt = calc_optimal_pair(active, config)
+    source_ratio = facts.props.vid_kbps / source_opt if source_opt > 0 else 0.0
+    width, height = facts.props.width, facts.props.height
+    row: dict[str, Any] = {
+        "clip": facts.label,
+        "source_size": [width, height],
+        "active_size": [active_w, active_h],
+        "crop": list(crop) if crop is not None else None,
+        "vid_kbps": facts.props.vid_kbps,
+        "source_opt_kbps": source_opt,
+        "source_ratio": round(source_ratio, 3),
+        "continuous_scale": None,
+        "continuous_size": None,
+        "continuous_blocked": False,
+    }
+    continuous = continuous_dimensions(
+        width,
+        height,
+        source_ratio,
+        config.bitrate_model.area_scaling_exponent,
+        config.thresholds.low_bitrate_ratio,
+    )
+    if continuous is not None:
+        scale, size = continuous
+        row["continuous_scale"] = round(scale, 4)
+        row["continuous_size"] = list(size)
+        row["continuous_blocked"] = guard_blocks(width, height, size)
+    default_candidate = select_output_candidate(active, config, source_ratio)
+    row["today_tier"] = None
+    row["today_size"] = None
+    if default_candidate is not None:
+        default_tier, _default_reason = default_candidate
+        default_w, default_h = calc_scaled_dimensions(width, height, default_tier)
+        row["today_tier"] = default_tier.key
+        row["today_size"] = [default_w, default_h]
+    fixed = next_fixed_tier(width, height)
+    row["next_fixed_tier"] = fixed[0] if fixed is not None else None
+    row["next_fixed_size"] = list(fixed[1]) if fixed is not None else None
+    # - 비트레이트 맞춤이 켜졌을 때 제품이 고르는 고정 규격이 연속 배율의 비교 대상
+    fit_config = replace(config, encode=replace(config.encode, auto_downscale_by_bitrate=True))
+    fit_candidate = select_output_candidate(active, fit_config, source_ratio)
+    row["fit_tier"] = None
+    row["fit_size"] = None
+    row["fit_meaningful"] = False
+    if fit_candidate is not None:
+        fit_tier, _fit_reason = fit_candidate
+        fit_w, fit_h = calc_scaled_dimensions(width, height, fit_tier)
+        row["fit_tier"] = fit_tier.key
+        row["fit_size"] = [fit_w, fit_h]
+        row["fit_meaningful"] = is_meaningful_downscale(width, height, fit_tier)
+    print(
+        f"clip {facts.label} {width}x{height} active={active_w}x{active_h} "
+        f"r={row['source_ratio']} s={row['continuous_scale']} size={row['continuous_size']} "
+        f"blocked={row['continuous_blocked']} today={row['today_tier']} fit={row['fit_tier']}",
+        flush=True,
+    )
+    return row
+
+
+def measure_continuous_row(
+    env: Env,
+    facts: ClipFacts,
+    *,
+    variant: str,
+    output_size: tuple[int, int] | None,
+    reference: Path | None,
+) -> dict[str, Any]:
+    """연속 크기 또는 고정 규격 크기 하나를 인코딩하고 지표 기록"""
+    source_size = (facts.props.width, facts.props.height)
+    size_pair = output_size if output_size is not None else source_size
+    row: dict[str, Any] = {
+        "clip": facts.label,
+        "variant": variant,
+        "output_size": list(size_pair),
+        "quality": CONTINUOUS_QUALITY,
+    }
+    if reference is None:
+        row["error"] = "reference"
+        return row
+    scale_expr = None
+    if size_pair != source_size:
+        scale_expr = scale_filter(str(size_pair[0]), str(size_pair[1]), "bicubic")
+    out_name = f"{facts.index}_cont_{variant}.mp4"
+    size, outcome = encode_segment(
+        env,
+        facts,
+        quality=CONTINUOUS_QUALITY,
+        out_name=out_name,
+        scale_expr=scale_expr,
+        output_size=output_size,
+    )
+    row.update(size_fields(size))
+    row["seconds"] = round(outcome.seconds, 2)
+    row["returncode"] = outcome.returncode
+    if size <= 0:
+        row["error"] = outcome.stderr[-FAILURE_TAIL_CHARS:]
+        return row
+    model = vmaf_model_for(facts.props.width, facts.props.height)
+    distorted = Path(env.out_dir, out_name)
+    row.update(
+        measure_metrics(
+            lambda metric: measure_file_metric(
+                env,
+                distorted=distorted,
+                reference=reference,
+                metric=metric,
+                model=model,
+                upscale_size=None if size_pair == source_size else source_size,
+            ),
+            model,
+        )
+    )
+    print(
+        f"continuous {facts.label} {variant} {row['output_size']} mb={row['mb']} "
+        f"kbps={row['kbps']} vmaf={row['vmaf']} ssim={row['ssim']}",
+        flush=True,
+    )
+    distorted.unlink(missing_ok=True)
+    return row
+
+
+def pick_encode_clips(rows: list[dict[str, Any]]) -> list[str]:
+    """4K 2개, 1080p 2개를 골라 연속 크기와 고정 규격 크기를 함께 인코딩할 클립 선정
+
+    - 연속 식이 축소를 내놓지 않는 클립도 고정 규격 비교를 위해 넣음(연속 식의 판정 자체가 기록 대상)
+    - 고정 규격 아래 규격이 없는 클립은 비교할 크기가 없으므로 제외
+    """
+    long_side = {row["clip"]: max(row["source_size"]) for row in rows}
+    eligible = [row["clip"] for row in rows if row.get("next_fixed_size") is not None and row["clip"] in long_side]
+    four_k = tuple(name for name in eligible if long_side[name] >= FOUR_K_MIN_LONG_SIDE)
+    full_hd = tuple(name for name in eligible if FULL_HD_MIN_LONG_SIDE <= long_side[name] < FOUR_K_MIN_LONG_SIDE)
+    picked: list[str] = []
+    for group in (CONTINUOUS_ENCODE_CLIPS_4K + four_k, CONTINUOUS_ENCODE_CLIPS_1080P + full_hd):
+        for name in group[:2]:
+            if name in eligible and name not in picked:
+                picked.append(name)
+    return picked
+
+
+def run_continuous(env: Env) -> dict[str, Any]:
+    """전체 클립의 연속 배율 크기와 가드 영향, 고른 클립의 두 크기 인코딩"""
+    config = ClassifierConfig()
+    records: list[dict[str, Any]] = []
+    for index, path in enumerate(env.select(())):
+        facts = env.load(path, 200 + index)
+        records.append(
+            cached_row(
+                env.cache,
+                f"continuous|{facts.label}|describe",
+                lambda facts=facts: describe_clip(env, facts, config),
+            )
+        )
+    picked = pick_encode_clips(records)
+    print(f"continuous encode clips={picked}", flush=True)
+    encodes: list[dict[str, Any]] = []
+    for index, name in enumerate(picked):
+        paths = env.select((name,), 1)
+        row = next(item for item in records if item["clip"] == name)
+        if not paths:
+            encodes.append({"clip": name, "error": "clip"})
+            continue
+        facts = env.load(paths[0], 300 + index)
+        reference = env.reference_segment(facts, SEGMENT_START_SEC, SEGMENT_SEC)
+        variants: tuple[tuple[str, tuple[int, int] | None], ...] = (
+            ("continuous", tuple(row["continuous_size"]) if row["continuous_size"] else None),
+            ("fixed", tuple(row["next_fixed_size"]) if row["next_fixed_size"] else None),
+        )
+        for variant, size in variants:
+            encodes.append(
+                cached_row(
+                    env.cache,
+                    f"continuous|{facts.label}|encode-{variant}",
+                    lambda facts=facts, variant=variant, size=size, reference=reference: measure_continuous_row(
+                        env, facts, variant=variant, output_size=size, reference=reference
+                    ),
+                )
+            )
+        cleanup_clip_files(env, facts)
+    candidates = [row["clip"] for row in records if row.get("continuous_size") is not None]
+    blocked = [row["clip"] for row in records if row.get("continuous_blocked")]
+    print(
+        f"continuous candidates={len(candidates)} blocked={len(blocked)} {blocked}",
+        flush=True,
+    )
+    return {"clips": records, "encodes": encodes, "candidates": candidates, "blocked": blocked}
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """명령줄 인자 해석"""
+    parser = argparse.ArgumentParser(description="5d-1 스케일러와 연속 배율 사전 실측")
+    parser.add_argument("--clips-dir", type=Path, default=None, help="실측 클립 폴더(읽기만 함)")
+    parser.add_argument("--out-dir", type=Path, default=None, help="출력 폴더(기본 시스템 임시 폴더)")
+    parser.add_argument("--ffmpeg", default="ffmpeg", help="FFmpeg 실행 파일")
+    parser.add_argument("--ffprobe", default="ffprobe", help="ffprobe 실행 파일")
+    parser.add_argument("--mode", choices=("scaler", "continuous", "all"), default="all")
+    parser.add_argument("--cleanup", action="store_true", help="출력 폴더를 지우고 끝냄")
+    return parser.parse_args(argv)
+
+
+def default_out_dir() -> Path:
+    """시스템 임시 폴더 아래 기본 출력 경로"""
+    return Path(tempfile.gettempdir(), "video_scripts_5d1_measure")
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI 진입점"""
+    args = parse_args(argv)
+    out_dir: Path = args.out_dir if args.out_dir is not None else default_out_dir()
+    if args.cleanup:
+        shutil.rmtree(out_dir, ignore_errors=True)
+        print(f"정리 완료: {out_dir}")
+        return 0
+    if args.clips_dir is None:
+        print("--clips-dir이 필요합니다", file=sys.stderr)
+        return 2
+    if not args.clips_dir.is_dir():
+        print(f"클립 폴더가 없습니다: {args.clips_dir}", file=sys.stderr)
+        return 2
+    out_dir.mkdir(parents=True, exist_ok=True)
+    env = Env(clips_dir=args.clips_dir, out_dir=out_dir, ffmpeg=args.ffmpeg, ffprobe=args.ffprobe)
+    modes = ("scaler", "continuous") if args.mode == "all" else (args.mode,)
+    summary: dict[str, Any] = {}
+    for mode in modes:
+        summary[mode] = run_scaler(env) if mode == "scaler" else run_continuous(env)
+    summary_path = out_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"요약 저장: {summary_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

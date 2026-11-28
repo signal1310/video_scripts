@@ -538,50 +538,54 @@ class TestGUIWidgetsModule(GuiTestCase):
         self.assertTrue(fn_ok(sample_vid))
 
     def test_filter_bar_exception_editor_button_and_single_row_layout(self) -> None:
-        """FilterTuningBar 1줄 구성, 예외 목록 아이콘, 건수 배지, 툴팁, 시그널 및 작업 중 잠금을 검증"""
+        """예외 규칙 버튼이 헤더 바로 옮겨 가고 필터 바는 규칙 상태만 전달하는지 검증"""
         bar = FilterTuningBar()
+        self.addCleanup(bar.close)
         self.assertFalse(hasattr(bar, "edit_exceptions"))
         self.assertFalse(hasattr(bar, "lbl_criteria_summary"))
+        # - 예외 규칙 버튼과 배지는 헤더 바가 소유
+        self.assertFalse(hasattr(bar, "btn_edit_exceptions"))
+        self.assertFalse(hasattr(bar, "_exceptions_divider"))
+
+        header = HeaderBar()
+        self.addCleanup(header.close)
+        bar.attach_exception_button(header)
 
         clicks: list[str] = []
         changed: list[str] = []
-        bar.exception_editor_requested.connect(lambda: clicks.append("open"))
+        header.exception_editor_requested.connect(lambda: clicks.append("open"))
         bar.exceptions_changed.connect(lambda: changed.append("changed"))
 
-        self.assertEqual(bar.btn_edit_exceptions.text(), "")
-        self.assertEqual(bar.btn_edit_exceptions.accessibleName(), "예외 규칙")
-        self.assertFalse(bar.btn_edit_exceptions.icon().isNull())
-        self.assertTrue(bar._exception_badge.isHidden())
-        bar.btn_edit_exceptions.click()
+        self.assertEqual(header.btn_edit_exceptions.text(), "")
+        self.assertEqual(header.btn_edit_exceptions.accessibleName(), "예외 규칙")
+        self.assertFalse(header.btn_edit_exceptions.icon().isNull())
+        self.assertTrue(header._exception_badge.isHidden())
+        header.btn_edit_exceptions.click()
         self.assertEqual(clicks, ["open"])
 
         bar.set_exception_tokens(["@hevc", "v.duration < 10"])
         self.assertEqual(changed, ["changed"])
-        self.assertEqual(bar.btn_edit_exceptions.text(), "")
         # - 창을 띄우지 않은 위젯이라 isVisible 대신 명시적 숨김 여부로 확인
-        self.assertFalse(bar._exception_badge.isHidden())
-        self.assertEqual(bar._exception_badge.count, 2)
-        self.assertIn("@hevc", bar.btn_edit_exceptions.toolTip())
+        self.assertFalse(header._exception_badge.isHidden())
+        self.assertEqual(header._exception_badge.count, 2)
+        self.assertIn("@hevc", header.btn_edit_exceptions.toolTip())
 
         bar.set_disabled_exception_count(1)
-        self.assertEqual(bar.btn_edit_exceptions.text(), "")
-        self.assertEqual(bar._exception_badge.count, 2)
-        self.assertIn("비활성 규칙: 1개", bar.btn_edit_exceptions.toolTip())
+        self.assertEqual(header._exception_badge.count, 2)
+        self.assertIn("비활성 규칙: 1개", header.btn_edit_exceptions.toolTip())
 
         bar.sync_filter_state(search="clip", exception_tokens=[])
         self.assertEqual(len(changed), 1)
-        self.assertEqual(bar.btn_edit_exceptions.text(), "")
-        self.assertTrue(bar._exception_badge.isHidden())
-        self.assertIn("비활성 규칙: 1개", bar.btn_edit_exceptions.toolTip())
+        self.assertTrue(header._exception_badge.isHidden())
+        self.assertIn("비활성 규칙: 1개", header.btn_edit_exceptions.toolTip())
 
         bar.set_disabled_exception_count(0)
-        self.assertEqual(bar.btn_edit_exceptions.text(), "")
-        self.assertNotIn("비활성", bar.btn_edit_exceptions.toolTip())
+        self.assertNotIn("비활성", header.btn_edit_exceptions.toolTip())
 
-        bar.set_busy(True)
-        self.assertFalse(bar.btn_edit_exceptions.isEnabled())
-        bar.set_busy(False)
-        self.assertTrue(bar.btn_edit_exceptions.isEnabled())
+        header.set_busy(True)
+        self.assertFalse(header.btn_edit_exceptions.isEnabled())
+        header.set_busy(False)
+        self.assertTrue(header.btn_edit_exceptions.isEnabled())
 
     def test_bento_dashboard_four_cards_and_savings_metrics(self) -> None:
         """BentoDashboard 4카드 구성, 작업 분량, 효율 제외 집계 표기 및 초기화를 검증"""
@@ -1084,6 +1088,17 @@ class TestGUIWidgetsModule(GuiTestCase):
         header.filter_clicked.connect(lambda c, _pt: clicked.append(c))
         center = QPointF(rect.center())
         global_center = header.mapToGlobal(center)
+        # - 깔때기 버튼은 호버 중인 열에만 그려지므로 누르기 전에 마우스 이동을 흉내 냄
+        header.mouseMoveEvent(
+            QMouseEvent(
+                QMouseEvent.Type.MouseMove,
+                center,
+                global_center,
+                Qt.MouseButton.NoButton,
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
         header.mousePressEvent(
             QMouseEvent(
                 QMouseEvent.Type.MouseButtonPress,
@@ -1171,7 +1186,7 @@ class TestGUIWidgetsModule(GuiTestCase):
         self.assertEqual(view.proxy_model.rowCount(), 2)
 
     def test_filter_bar_shows_reset_buttons_only_while_filters_are_active(self) -> None:
-        """필터 활성 여부에 따라 초기화 버튼이 표시되고, 클릭 시 요청 시그널이 방출됨을 검증"""
+        """필터 활성 여부와 활성 필터 수가 모두 맞을 때 통합 초기화 버튼이 보이고, 클릭 시 요청 시그널이 방출됨을 검증"""
         bar = FilterTuningBar()
         self.addCleanup(bar.close)
         self.assertTrue(bar.btn_clear_col_filters.isHidden())
@@ -1181,20 +1196,27 @@ class TestGUIWidgetsModule(GuiTestCase):
         bar.reset_filters_requested.connect(lambda: reset_events.append(True))
         bar.clear_column_filters_requested.connect(lambda: cleared.append(True))
 
+        # - 프록시 상태만 참이고 셀 수 있는 활성 필터가 없으면 배지와 어긋나므로 숨김
         bar.set_any_filter_active(True)
+        self.assertTrue(bar.btn_reset_filters.isHidden())
+        bar.set_column_filter_count(1)
         self.assertFalse(bar.btn_reset_filters.isHidden())
         bar.btn_reset_filters.click()
         self.assertEqual(reset_events, [True])
+        bar.set_column_filter_count(0)
+        self.assertTrue(bar.btn_reset_filters.isHidden())
         bar.set_any_filter_active(False)
         self.assertTrue(bar.btn_reset_filters.isHidden())
 
-        bar.set_active_column_filter_count(2)
-        self.assertFalse(bar.btn_clear_col_filters.isHidden())
-        self.assertIn("2개", bar.btn_clear_col_filters.text())
+        # - 열 필터 개수는 통합 배지로만 반영되고 중복 버튼은 보이지 않음
+        bar.set_column_filter_count(2)
+        self.assertTrue(bar.btn_clear_col_filters.isHidden())
+        self.assertEqual(bar.btn_clear_col_filters.text(), "")
+        self.assertEqual(bar._reset_filters_badge.count, 2)
         bar.btn_clear_col_filters.click()
         self.assertEqual(cleared, [True])
-        bar.set_active_column_filter_count(0)
-        self.assertTrue(bar.btn_clear_col_filters.isHidden())
+        bar.set_column_filter_count(0)
+        self.assertEqual(bar._reset_filters_badge.count, 0)
 
     def test_filter_bar_column_preset_auto_fit_and_compact_controls(self) -> None:
         """필터 바의 열 프리셋 드롭다운, 크기 맞춤 아이콘 버튼, 좁게 보기 토글이 시그널을 내보내는지 검증"""
@@ -1227,7 +1249,7 @@ class TestGUIWidgetsModule(GuiTestCase):
         bar.btn_auto_fit.click()
         self.assertEqual(fits, [True])
 
-        self.assertTrue(bar.btn_compact.isCheckable())
+        self.assertFalse(bar.btn_compact.isCheckable())
         bar.btn_compact.click()
         self.assertEqual(compacts, [True])
         self.assertTrue(bar.is_compact())

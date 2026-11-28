@@ -480,7 +480,7 @@ class ShortcutsController:
             recursive_key=effective["analyze.toggle_recursive"],
             encode_key=effective["encode.start"],
             refresh_key=effective["file.refresh"],
+            exception_key=effective["edit.exception_editor"],
         )
         host.top_area.update_shortcut_tooltip(effective["view.toggle_top_area"])
-        host.filter_bar.set_exception_shortcut(effective["edit.exception_editor"])
         host.footer_bar.update_shortcut_tooltips(logs_key=effective["view.show_logs"])

@@ -232,7 +232,8 @@ def build_main_window_widgets(
     filter_bar.reset_filters_requested.connect(callbacks.on_reset_filters)
     filter_bar.exceptions_changed.connect(callbacks.on_exceptions_changed)
     if callbacks.on_open_exception_editor is not None:
-        filter_bar.exception_editor_requested.connect(callbacks.on_open_exception_editor)
+        header_bar.exception_editor_requested.connect(callbacks.on_open_exception_editor)
+    filter_bar.attach_exception_button(header_bar)
     top_area = CollapsibleTopArea(
         [
             TopAreaSection("작업 폴더", header_bar),

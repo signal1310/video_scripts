@@ -39,6 +39,7 @@ _MUTE_TEXT: str = "음소거"
 _UNMUTE_TEXT: str = "음소거 해제"
 _SETTINGS_TEXT: str = "미리 보기 설정"
 _COMPARE_TEXT: str = "화질 비교"
+_PREVIEW_SINGLE_TEXT: str = "일반 미리 보기"
 _FRAME_BACK_TEXT: str = "이전 프레임"
 _FRAME_FORWARD_TEXT: str = "다음 프레임"
 _FULLSCREEN_TEXT: str = "전체화면 전환"
@@ -61,6 +62,7 @@ _FULLSCREEN_EXIT_TIP: str = "전체화면을 해제하고 이전 창 크기로 �
 _PIN_TIP: str = "영상 창을 앱의 다른 창보다 위에 계속 띄워 둡니다."
 _PIN_EXIT_TIP: str = "영상 창이 앱의 다른 창 뒤로 갈 수 있게 항상 위에 표시를 해제합니다."
 _COMPARE_ICON: str = "compare"
+_PREVIEW_SINGLE_ICON: str = "preview-single"
 _RATE_TEXT: str = "재생 배속"
 _RATE_ICON: str = "gauge"
 _RATE_TIP_TEMPLATE: str = "재생 배속을 바꿉니다. 현재 {label}입니다."
@@ -297,6 +299,7 @@ class PlaybackControls(QWidget):
         self._compare_mode = enabled
         self._btn_compare.setChecked(enabled)
         self._apply_compare_tip()
+        self._refresh_compare_button()
         self._btn_guide.set_guide_mode(guide_title, guide_actions)
         self._update_time_label(self._slider_position.value())
 
@@ -513,8 +516,17 @@ class PlaybackControls(QWidget):
         self._btn_settings.setIcon(get_icon(_SETTINGS_ICON, color=palette.media_fg, size=_ICON_SIZE))
 
     def _refresh_compare_button(self) -> None:
+        """화질 비교 버튼 아이콘과 접근성 이름을 지금 모드에 맞춤
+
+        - 비교 모드에서는 누르면 단일 화면으로 돌아간다는 뜻의 `preview-single`
+        - 평소에는 화질 비교 진입을 뜻하는 `compare`
+        """
         palette = get_active_palette()
-        self._btn_compare.setIcon(get_icon(_COMPARE_ICON, color=palette.media_fg, size=_ICON_SIZE))
+        icon_name = _PREVIEW_SINGLE_ICON if self._compare_mode else _COMPARE_ICON
+        self._btn_compare.setIcon(get_icon(icon_name, color=palette.media_fg, size=_ICON_SIZE))
+        self._btn_compare.setAccessibleName(
+            _PREVIEW_SINGLE_TEXT if self._compare_mode else _COMPARE_TEXT
+        )
 
     def _refresh_crop_button(self) -> None:
         """여백 미리 보기 상태에 맞춰 아이콘, 접근성 이름, 툴팁을 바꿈

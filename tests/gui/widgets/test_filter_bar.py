@@ -11,8 +11,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QEvent, QPoint, Qt
 from PyQt6.QtGui import QColor
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QPushButton, QWidget
+from PyQt6.QtWidgets import QApplication, QPushButton, QSizePolicy, QWidget
 
+from src.gui.styles.icons import get_icon
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.widgets.filter_bar import (
     COLLAPSE_LEVEL_CHIPS,
@@ -21,7 +22,6 @@ from src.gui.widgets.filter_bar import (
     COMPACT_BUTTON_TEXT,
     COMPACT_TOOLTIP,
     COUNT_BADGE_OFFSET_PX,
-    EXCEPTION_BUTTON_TEXT,
     REVIEW_CHIP_LABEL,
     REVIEW_CHIP_TOOLTIP,
     ROW_GROUP_TOOLTIP,
@@ -32,22 +32,21 @@ from src.gui.widgets.filter_bar import (
     FilterTuningBar,
 )
 from src.gui.widgets.filter_bar_chips import CHIP_REVIEW, CHIP_VARY, count_badge_style
+from src.gui.widgets.header_bar import EXCEPTION_BUTTON_TEXT, HeaderBar
 from src.gui.widgets.row_group_menu import row_group_action_row
 from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
 
-# - 접힘 대상 여섯 버튼을 접힘 단계 순서대로 나열한 (속성 이름, 단계)
+# - 접힘 대상 네 버튼을 접힘 단계 순서대로 나열한 (속성 이름, 단계)
 COLLAPSE_STEPS: tuple[tuple[str, int], ...] = (
-    ("btn_reset_filters", COLLAPSE_LEVEL_CHIPS),
-    ("btn_clear_col_filters", COLLAPSE_LEVEL_CHIPS),
     ("btn_review_filter", COLLAPSE_LEVEL_CHIPS),
     ("btn_vary_filter", COLLAPSE_LEVEL_CHIPS),
     ("btn_column_preset", COLLAPSE_LEVEL_DROPDOWNS),
     ("btn_row_group", COLLAPSE_LEVEL_DROPDOWNS),
 )
-# - 창 폭과 무관하게 늘 아이콘만 보이는 버튼
-ICON_ONLY_BUTTONS: tuple[str, ...] = ("btn_compact", "btn_edit_exceptions")
+# - 창 폭과 무관하게 늘 아이콘만 보이는 필터 바 버튼
+ICON_ONLY_BUTTONS: tuple[str, ...] = ("btn_compact",)
 COLLAPSE_LEVELS: list[int] = [COLLAPSE_LEVEL_FULL, COLLAPSE_LEVEL_CHIPS, COLLAPSE_LEVEL_DROPDOWNS]
 WIDE_WIDTH_PX: int = 1400
 # - 접힘 단계별로 그 단계가 실제 적용되는 폭을 찾을 때 내려가는 범위
@@ -60,13 +59,23 @@ _send_mouse_move: Callable[..., None] = QTest.mouseMove
 def _make_bar() -> FilterTuningBar:
     """접힘 대상 버튼이 모두 보이는 상태의 필터 바를 만들어 반환"""
     bar = FilterTuningBar()
+    # - 예외 규칙 버튼은 헤더 바가 소유하므로 바를 부모로 두어 정리도 함께 되게 함
+    header = HeaderBar(parent=bar)
+    bar.attach_exception_button(header)
     bar.set_any_filter_active(True)
-    bar.set_active_column_filter_count(2)
+    bar.set_column_filter_count(2)
     bar.set_review_flagged_count(3)
     bar.set_vary_flagged_count(1)
     bar.set_exception_tokens(["alpha", "beta"])
     bar.set_row_group("column:4", label="코덱", count=12)
     return bar
+
+
+def _exception_header(bar: FilterTuningBar) -> HeaderBar:
+    """필터 바에 연결된 헤더 바를 반환(예외 규칙 버튼이 그곳에 있음)"""
+    header = bar._exception_button_host
+    assert isinstance(header, HeaderBar)
+    return header
 
 
 def _button_center_color(button: QPushButton) -> QColor:
@@ -101,11 +110,11 @@ class TestFilterBarCollapse(GuiTestCase):
     def test_wide_width_keeps_every_full_label(self) -> None:
         """넓은 폭에서도 아이콘 전용 버튼은 글자가 없고, 나머지는 지금처럼 전체 문구를 보이는지 검증"""
         bar = self._shown_bar()
+        header = _exception_header(bar)
         self.assertEqual(bar.collapse_level, COLLAPSE_LEVEL_FULL)
         self.assertEqual(bar.btn_compact.text(), "")
-        self.assertEqual(bar.btn_edit_exceptions.text(), "")
-        self.assertEqual(bar.btn_reset_filters.text(), "필터 초기화")
-        self.assertEqual(bar.btn_clear_col_filters.text(), "열 필터 2개 ×")
+        self.assertEqual(header.btn_edit_exceptions.text(), "")
+        self.assertEqual(bar.btn_reset_filters.text(), "")
         self.assertEqual(bar.btn_review_filter.text(), f"{REVIEW_CHIP_LABEL} 3")
         self.assertEqual(bar.btn_vary_filter.text(), f"{VARY_CHIP_LABEL} 1")
         self.assertEqual(bar.btn_column_preset.text(), "열: 기본")
@@ -113,12 +122,11 @@ class TestFilterBarCollapse(GuiTestCase):
         self.assertEqual(bar.btn_row_group.text(), "그룹: 코덱")
         self.assertTrue(bar._row_group_badge.isVisible())
         self.assertEqual(bar._row_group_badge.count, 12)
-        self.assertFalse(bar._clear_col_filters_badge.isVisible())
-        self.assertFalse(bar._review_filter_badge.isVisible())
+        self.assertEqual(bar._reset_filters_badge.count, 2)
         self.assertFalse(bar._vary_filter_badge.isVisible())
         # - 예외 규칙 개수는 넓은 폭에서도 배지로 보임
-        self.assertTrue(bar._exception_badge.isVisible())
-        self.assertEqual(bar._exception_badge.count, 2)
+        self.assertTrue(header._exception_badge.isVisible())
+        self.assertEqual(header._exception_badge.count, 2)
 
     def test_level_grows_as_the_bar_narrows(self) -> None:
         """폭을 줄이면 접힘 단계가 0에서 2까지 차례로 올라가는지 검증"""
@@ -167,11 +175,11 @@ class TestFilterBarCollapse(GuiTestCase):
     def test_collapsed_buttons_keep_accessible_name_and_tooltip(self) -> None:
         """접힌 버튼도 전체 이름을 접근성 이름으로 유지하고 툴팁이 비지 않는지 검증"""
         bar = self._shown_bar(width=620)
+        header = _exception_header(bar)
         self.assertEqual(bar.collapse_level, COLLAPSE_LEVEL_DROPDOWNS)
         self.assertEqual(bar.btn_compact.accessibleName(), COMPACT_BUTTON_TEXT)
-        self.assertEqual(bar.btn_edit_exceptions.accessibleName(), EXCEPTION_BUTTON_TEXT)
+        self.assertEqual(header.btn_edit_exceptions.accessibleName(), EXCEPTION_BUTTON_TEXT)
         self.assertEqual(bar.btn_reset_filters.accessibleName(), "필터 초기화")
-        self.assertEqual(bar.btn_clear_col_filters.accessibleName(), "열 필터 해제")
         self.assertEqual(bar.btn_review_filter.accessibleName(), REVIEW_CHIP_LABEL)
         self.assertEqual(bar.btn_vary_filter.accessibleName(), VARY_CHIP_LABEL)
         self.assertEqual(bar.btn_column_preset.accessibleName(), "열: 기본")
@@ -180,6 +188,7 @@ class TestFilterBarCollapse(GuiTestCase):
             self.assertTrue(getattr(bar, name).toolTip(), name)
         for name in ICON_ONLY_BUTTONS:
             self.assertTrue(getattr(bar, name).toolTip(), name)
+        self.assertTrue(bar.btn_reset_filters.toolTip())
 
     def test_dropdown_tooltips_carry_the_current_value(self) -> None:
         """접힌 열, 그룹 드롭다운 툴팁에 지금 값이 붙고 넓은 폭에서는 원래 툴팁만 남는지 검증"""
@@ -197,19 +206,23 @@ class TestFilterBarCollapse(GuiTestCase):
         self.assertEqual(bar.btn_vary_filter.toolTip(), VARY_CHIP_TOOLTIP)
 
     def test_chip_badges_show_the_count_only_while_collapsed(self) -> None:
-        """열 필터 칩과 두 필터 칩이 접힌 동안에만 개수 배지를 보이는지 검증"""
+        """통합 초기화 배지는 늘 총 개수를 보이고, 두 필터 칩은 접힌 동안에만 개수를 보이는지 검증"""
         bar = self._shown_bar()
+        # - 칩은 켜야 세므로 지금은 열 필터 2개만 활성
+        self.assertEqual(bar._reset_filters_badge.count, 2)
         self._at_level(bar, COLLAPSE_LEVEL_CHIPS)
-        self.assertTrue(bar._clear_col_filters_badge.isVisible())
         self.assertTrue(bar._review_filter_badge.isVisible())
         self.assertTrue(bar._vary_filter_badge.isVisible())
-        self.assertEqual(bar._clear_col_filters_badge.count, 2)
         self.assertEqual(bar._review_filter_badge.count, 3)
         self.assertEqual(bar._vary_filter_badge.count, 1)
 
-        bar.set_active_column_filter_count(0)
+        bar.set_column_filter_count(3)
         _APP.processEvents()
-        self.assertFalse(bar._clear_col_filters_badge.isVisible())
+        self.assertEqual(bar._reset_filters_badge.count, 3)
+
+        bar.set_column_filter_count(0)
+        _APP.processEvents()
+        self.assertEqual(bar._reset_filters_badge.count, 0)
 
         bar.resize(WIDE_WIDTH_PX, 44)
         _APP.processEvents()
@@ -240,7 +253,7 @@ class TestFilterBarCollapse(GuiTestCase):
         self.assertEqual(bar.collapse_level, 0)
         bar.set_disabled_exception_count(3)
         _APP.processEvents()
-        button = bar.btn_edit_exceptions
+        button = _exception_header(bar).btn_edit_exceptions
         self.assertEqual(button.text(), "")
         self.assertEqual(bar.collapse_level, COLLAPSE_LEVEL_FULL)
         self.assertIn("비활성 규칙: 3개", button.toolTip())
@@ -288,10 +301,11 @@ class TestFilterBarCollapse(GuiTestCase):
         bar.set_row_group("folder", label="폴더", count=4)
         bar.set_exception_tokens(["a", "b", "c"])
         _APP.processEvents()
+        header = _exception_header(bar)
         self.assertEqual(bar.btn_column_preset.text(), "")
         self.assertEqual(bar.btn_row_group.text(), "")
-        self.assertEqual(bar.btn_edit_exceptions.text(), "")
-        self.assertEqual(bar._exception_badge.count, 3)
+        self.assertEqual(header.btn_edit_exceptions.text(), "")
+        self.assertEqual(header._exception_badge.count, 3)
         self.assertIn("열: 화질, 해상도", bar.btn_column_preset.toolTip())
         self.assertIn("그룹: 폴더 (4)", bar.btn_row_group.toolTip())
 
@@ -300,11 +314,11 @@ class TestFilterBarCollapse(GuiTestCase):
         self.assertEqual(bar.btn_column_preset.text(), "열: 화질, 해상도")
         self.assertEqual(bar.btn_row_group.text(), "그룹: 폴더")
         self.assertEqual(bar._row_group_badge.count, 4)
-        self.assertEqual(bar.btn_edit_exceptions.text(), "")
-        self.assertEqual(bar._exception_badge.count, 3)
+        self.assertEqual(header.btn_edit_exceptions.text(), "")
+        self.assertEqual(header._exception_badge.count, 3)
 
     def test_flat_button_states_use_palette_tokens(self) -> None:
-        """필터 바 버튼이 두 테마에서 쉼은 투명, 호버는 bg_hover, 켜짐은 bg_selected로 그려지는지 검증"""
+        """필터 바 버튼이 두 테마에서 쉼은 투명, 호버는 bg_hover로 그려지고 통합 초기화만 강조 배색을 쓰는지 검증"""
         from src.gui.styles.stylesheet import build_stylesheet
 
         for palette in (LIGHT_PALETTE, DARK_PALETTE):
@@ -327,13 +341,116 @@ class TestFilterBarCollapse(GuiTestCase):
             _APP.processEvents()
             self.assertEqual(_button_center_color(button).name(), palette.bg_hover.lower())
 
+            # - 통합 초기화 버튼은 쉼에도 은은한 파란 강조 배경을 유지
             _send_mouse_move(bar.search_edit, QPoint(4, 4))
             _APP.processEvents()
-            bar.btn_compact.setChecked(True)
-            _APP.processEvents()
-            self.assertEqual(_button_center_color(bar.btn_compact).name(), palette.bg_selected.lower())
-            bar.set_compact(False)
+            image = bar.btn_reset_filters.grab().toImage()
+            self.assertEqual(
+                image.pixelColor(5, image.height() // 2).name(), palette.bg_selected.lower()
+            )
             bar.hide()
+
+    def test_reset_button_qss_uses_bg_selected_and_accent_blue(self) -> None:
+        """통합 초기화 버튼 QSS가 두 테마에서 bg_selected와 accent_blue 토큰을 쓰는지 검증"""
+        from src.gui.styles.stylesheet import build_stylesheet
+
+        for palette in (LIGHT_PALETTE, DARK_PALETTE):
+            qss = build_stylesheet(palette)
+            rule = (
+                "QFrame#FilterBar QPushButton#ClearAllFiltersButton {\n"
+                f"    background-color: {palette.bg_selected};\n"
+                f"    color: {palette.accent_blue};\n"
+                "    border: 1px solid transparent;\n"
+                "    border-radius: 7px;\n"
+            )
+            self.assertIn(rule, qss)
+            self.assertNotIn("ClearColumnFiltersButton", qss)
+
+    def test_reset_button_sits_between_search_and_margin_chips(self) -> None:
+        """통합 초기화 버튼이 검색창 바로 뒤, 두 여백 칩 앞에 놓여 필터가 켜져도 칩이 밀리지 않는지 검증"""
+        bar = _make_bar()
+        self.addCleanup(bar.close)
+        layout = bar.layout()
+        assert layout is not None
+        order: list[QWidget] = []
+        for index in range(layout.count()):
+            item = layout.itemAt(index)
+            widget = item.widget() if item is not None else None
+            if widget is not None:
+                order.append(widget)
+        reset_at = order.index(bar.btn_reset_filters)
+        self.assertIs(order[reset_at - 1], bar.search_edit)
+        self.assertIs(order[reset_at + 1], bar.btn_review_filter)
+        self.assertIs(order[reset_at + 2], bar.btn_vary_filter)
+        self.assertNotIn(bar.btn_clear_col_filters, order)
+
+    def test_reset_button_is_a_flat_icon_with_total_count_badge(self) -> None:
+        """통합 초기화 버튼이 글자 없는 정사각 아이콘 버튼이고 총 활성 필터 수를 배지로 보이는지 검증"""
+        bar = _make_bar()
+        self.addCleanup(bar.close)
+        bar.btn_review_filter.click()
+        bar.btn_vary_filter.click()
+        button = bar.btn_reset_filters
+        self.assertEqual(button.text(), "")
+        self.assertEqual(button.accessibleName(), "필터 초기화")
+        self.assertEqual(button.sizePolicy().horizontalPolicy(), QSizePolicy.Policy.Fixed)
+        self.assertEqual(button.width(), button.height())
+        self.assertFalse(button.icon().isNull())
+        self.assertEqual(bar._reset_filters_badge.count, 4)
+        self.assertIn("적용 중인 필터 (4개)", button.toolTip())
+        self.assertIn("여백 확인 필요", button.toolTip())
+        self.assertIn("구간별 여백 차이", button.toolTip())
+        self.assertIn("열 필터 2개", button.toolTip())
+        self.assertIn("클릭하면 검색어와 모든 필터를 초기화합니다.", button.toolTip())
+
+        # - 검색어가 있으면 1을 더하고, 필터가 하나도 없으면 숨김
+        bar.search_edit.setText("clip")
+        _APP.processEvents()
+        self.assertEqual(bar._reset_filters_badge.count, 5)
+        bar.search_edit.clear()
+        bar.set_column_filter_count(0)
+        bar.clear_chip_filters()
+        bar.set_any_filter_active(False)
+        _APP.processEvents()
+        self.assertTrue(button.isHidden())
+        self.assertEqual(bar._reset_filters_badge.count, 0)
+
+    def test_whitespace_only_search_hides_reset_button_and_counts_zero(self) -> None:
+        """공백만 입력한 검색어는 활성 필터로 세지 않고 초기화 버튼도 숨기는지 검증"""
+        bar = self._shown_bar()
+        bar.search_edit.setText("   ")
+        _APP.processEvents()
+        # - 칩이 꺼져 있으므로 열 필터 수만 남음
+        self.assertEqual(bar._active_filter_count(), bar._column_filter_count)
+        self.assertNotIn("\n- 검색어", bar.btn_reset_filters.toolTip())
+        self.assertFalse(any(label.startswith("검색어") for label in bar._active_filter_labels()))
+
+        # - 다른 필터가 없으면 프록시 상태만 참이어도 배지가 0이라 버튼을 숨김
+        bar.set_column_filter_count(0)
+        bar.clear_chip_filters()
+        bar.set_any_filter_active(True)
+        _APP.processEvents()
+        self.assertEqual(bar._active_filter_count(), 0)
+        self.assertTrue(bar.btn_reset_filters.isHidden())
+
+        bar.search_edit.setText("  clip  ")
+        _APP.processEvents()
+        self.assertEqual(bar._active_filter_count(), 1)
+        self.assertFalse(bar.btn_reset_filters.isHidden())
+        # - 앞뒤 공백은 툴팁의 검색어 표기에서도 제거
+        self.assertEqual(bar._active_filter_labels(), ["검색어: clip"])
+
+    def test_column_filter_button_stays_hidden_with_count(self) -> None:
+        """열 필터 개수가 있어도 중복 `열 필터 N개 ×` 버튼은 보이지 않는지 검증"""
+        bar = _make_bar()
+        self.addCleanup(bar.close)
+        bar.show()
+        _APP.processEvents()
+        self.assertTrue(bar.btn_clear_col_filters.isHidden())
+        bar.set_column_filter_count(3)
+        _APP.processEvents()
+        self.assertTrue(bar.btn_clear_col_filters.isHidden())
+        self.assertEqual(bar.btn_clear_col_filters.text(), "")
 
     def test_filter_bar_buttons_only_take_keyboard_tab_focus(self) -> None:
         """필터 바 버튼이 마우스 클릭이나 가로 스크롤로 포커스 테두리를 남기지 않도록 탭 포커스만 받는지 검증"""
@@ -437,19 +554,50 @@ class TestFilterBarCollapse(GuiTestCase):
         self.assertIn(DARK_PALETTE.accent_blue, clear_css)
         self.assertIn(f"padding: 0px {2}px;", review_css)
 
-    def test_compact_checked_state_survives_collapse(self) -> None:
-        """좁게 보기 버튼이 아이콘만으로도 켜짐 상태를 유지하고 접근성 이름을 지키는지 검증"""
-        bar = self._shown_bar()
-        bar.btn_compact.click()
-        bar.resize(620, 44)
-        _APP.processEvents()
-        self.assertEqual(bar.btn_compact.text(), "")
-        self.assertEqual(bar.btn_compact.accessibleName(), COMPACT_BUTTON_TEXT)
-        self.assertEqual(bar.btn_compact.toolTip(), COMPACT_TOOLTIP)
-        self.assertTrue(bar.btn_compact.isChecked())
+    def test_compact_button_swaps_icon_and_is_not_checkable(self) -> None:
+        """좁게 보기 버튼이 체크 상태 없이 클릭마다 아이콘을 바꾸고 상태와 시그널을 알리는지 검증"""
+        bar = _make_bar()
+        self.addCleanup(bar.close)
+        button = bar.btn_compact
+        self.assertFalse(button.isCheckable())
+        self.assertFalse(bar.is_compact())
+        self.assertEqual(button.accessibleName(), COMPACT_BUTTON_TEXT)
+        self.assertEqual(button.toolTip(), COMPACT_TOOLTIP)
+        self.assertEqual(
+            button.icon().pixmap(14, 14).toImage(),
+            get_icon("minimize-2", palette=bar._palette, size=14).pixmap(14, 14).toImage(),
+        )
+
+        toggles: list[bool] = []
+        bar.compact_toggled.connect(toggles.append)
+        button.click()
         self.assertTrue(bar.is_compact())
-        bar.set_compact(False)
-        self.assertFalse(bar.btn_compact.isChecked())
+        self.assertEqual(button.accessibleName(), "기본 크기로 보기")
+        self.assertEqual(button.toolTip(), "표 행 높이와 여백을 기본 크기로 되돌립니다.")
+        self.assertEqual(
+            button.icon().pixmap(14, 14).toImage(),
+            get_icon("maximize-2", palette=bar._palette, size=14).pixmap(14, 14).toImage(),
+        )
+
+        button.click()
+        self.assertFalse(bar.is_compact())
+        self.assertEqual(toggles, [True, False])
+        # - 저장값 복원은 시그널 없이 모양만 맞춤
+        bar.set_compact(True)
+        self.assertTrue(bar.is_compact())
+        self.assertEqual(toggles, [True, False])
+
+    def test_auto_fit_and_compact_share_the_same_box(self) -> None:
+        """모든 열 너비 맞춤과 좁게 보기 버튼이 같은 정사각 크기로 그려지는지 검증"""
+        bar = _make_bar()
+        self.addCleanup(bar.close)
+        bar.show()
+        bar.resize(WIDE_WIDTH_PX, 44)
+        _APP.processEvents()
+        self.assertEqual(bar.btn_auto_fit.width(), bar.btn_compact.width())
+        self.assertEqual(bar.btn_auto_fit.height(), bar.btn_compact.height())
+        self.assertEqual(bar.btn_auto_fit.width(), bar.btn_auto_fit.height())
+        self.assertEqual(bar.btn_auto_fit.width(), bar.btn_reset_filters.width())
 
     def test_hidden_before_show_keeps_full_labels(self) -> None:
         """화면에 보이기 전에는 폭과 무관하게 모든 문구를 그대로 두는지 검증"""
@@ -462,8 +610,9 @@ class TestFilterBarCollapse(GuiTestCase):
         self.assertEqual(bar.btn_column_preset.text(), "열: 기본")
 
     def test_icon_only_buttons_never_show_text_at_any_width(self) -> None:
-        """좁게 보기와 예외 규칙 버튼이 보통 폭과 좁은 폭 모두에서 글자 없이 아이콘만 보이는지 검증"""
+        """좁게 보기 버튼과 헤더 바의 예외 규칙 버튼이 어떤 폭에서도 글자 없이 아이콘만 보이는지 검증"""
         bar = self._shown_bar()
+        header = _exception_header(bar)
         for width in (WIDE_WIDTH_PX, 900, 700, 620, 520):
             bar.resize(width, 44)
             _APP.processEvents()
@@ -473,35 +622,38 @@ class TestFilterBarCollapse(GuiTestCase):
                 self.assertFalse(button.icon().isNull(), f"{name}@{width}")
                 self.assertGreaterEqual(button.width(), button.iconSize().width(), f"{name}@{width}")
         self.assertEqual(bar.btn_compact.accessibleName(), COMPACT_BUTTON_TEXT)
-        self.assertEqual(bar.btn_edit_exceptions.accessibleName(), EXCEPTION_BUTTON_TEXT)
+        self.assertEqual(header.btn_edit_exceptions.text(), "")
+        self.assertEqual(header.btn_edit_exceptions.accessibleName(), EXCEPTION_BUTTON_TEXT)
 
     def test_exception_badge_follows_the_active_rule_count(self) -> None:
         """예외 규칙 배지가 활성 규칙이 있을 때만 보이고 개수를 따르며, 다 지우면 숨는지 검증"""
         bar = self._shown_bar()
-        self.assertTrue(bar._exception_badge.isVisible())
-        self.assertEqual(bar._exception_badge.count, 2)
+        header = _exception_header(bar)
+        self.assertTrue(header._exception_badge.isVisible())
+        self.assertEqual(header._exception_badge.count, 2)
 
         bar.set_exception_tokens(["only"])
         _APP.processEvents()
-        self.assertTrue(bar._exception_badge.isVisible())
-        self.assertEqual(bar._exception_badge.count, 1)
-        self.assertIn("활성 규칙 (1개): only", bar.btn_edit_exceptions.toolTip())
+        self.assertTrue(header._exception_badge.isVisible())
+        self.assertEqual(header._exception_badge.count, 1)
+        self.assertIn("활성 규칙 (1개): only", header.btn_edit_exceptions.toolTip())
 
         bar.set_exception_tokens([])
         _APP.processEvents()
-        self.assertFalse(bar._exception_badge.isVisible())
-        self.assertEqual(bar._exception_badge.count, 0)
+        self.assertFalse(header._exception_badge.isVisible())
+        self.assertEqual(header._exception_badge.count, 0)
 
         # - 비활성 규칙만 있어도 활성 수가 0이라 배지는 숨기고 툴팁에만 알림
         bar.set_disabled_exception_count(2)
         _APP.processEvents()
-        self.assertFalse(bar._exception_badge.isVisible())
-        self.assertIn("비활성 규칙: 2개", bar.btn_edit_exceptions.toolTip())
+        self.assertFalse(header._exception_badge.isVisible())
+        self.assertIn("비활성 규칙: 2개", header.btn_edit_exceptions.toolTip())
 
-    def test_exception_button_sits_between_search_chips_and_view_controls(self) -> None:
-        """예외 규칙 버튼이 검색과 필터 칩 뒤, 뷰 컨트롤 앞에 구분선으로 분리되어 놓이는지 검증"""
-        bar = self._shown_bar()
-        layout = bar.layout()
+    def test_header_exception_button_sits_right_of_recursive(self) -> None:
+        """예외 규칙 버튼이 헤더 바에서 `하위 폴더 포함` 바로 오른쪽의 독립 버튼으로 놓이는지 검증"""
+        header = HeaderBar()
+        self.addCleanup(header.close)
+        layout = header.layout()
         assert layout is not None
         order: list[QWidget] = []
         for index in range(layout.count()):
@@ -509,27 +661,68 @@ class TestFilterBarCollapse(GuiTestCase):
             widget = item.widget() if item is not None else None
             if widget is not None:
                 order.append(widget)
-        exceptions_at = order.index(bar.btn_edit_exceptions)
-        self.assertIs(order[exceptions_at - 1], bar._row_divider)
-        self.assertIs(order[exceptions_at + 1], bar._exceptions_divider)
-        self.assertEqual(order[exceptions_at + 2], bar.btn_column_preset)
-        self.assertLess(order.index(bar.btn_review_filter), exceptions_at)
+        recursive_at = order.index(header.btn_recursive)
+        self.assertIs(order[recursive_at + 1], header.btn_edit_exceptions)
+        # - `하위 폴더 포함`과 같은 아이콘 버튼 스타일을 쓰도록 같은 오브젝트 이름을 유지
+        self.assertEqual(
+            header.btn_edit_exceptions.objectName(), header.btn_recursive.objectName()
+        )
+        self.assertEqual(
+            header.btn_edit_exceptions.size(), header.btn_recursive.size()
+        )
+
+    def test_header_exception_button_tooltip_follows_shortcut_and_rules(self) -> None:
+        """헤더 바 예외 규칙 버튼 툴팁이 단축키와 규칙 수에 맞춰 다시 쓰이는지 검증"""
+        header = HeaderBar()
+        self.addCleanup(header.close)
+        header.set_exception_shortcut("Ctrl+Shift+E")
+        self.assertIn("(Ctrl+Shift+E)", header.btn_edit_exceptions.toolTip())
+
+        header.set_exception_tokens(["alpha", "beta", "gamma", "delta", "epsilon", "zeta"])
+        self.assertEqual(header._exception_badge.count, 6)
+        self.assertIn("활성 규칙 (6개)", header.btn_edit_exceptions.toolTip())
+        self.assertIn("외 1개", header.btn_edit_exceptions.toolTip())
+
+        header.set_disabled_exception_count(2)
+        self.assertIn("비활성 규칙: 2개", header.btn_edit_exceptions.toolTip())
+
+    def test_filter_bar_owns_no_exception_controls(self) -> None:
+        """필터 바가 예외 규칙 버튼과 두 번째 구분선을 더 이상 갖지 않는지 검증"""
+        bar = self._shown_bar()
+        self.assertFalse(hasattr(bar, "btn_edit_exceptions"))
+        self.assertFalse(hasattr(bar, "_exceptions_divider"))
+        layout = bar.layout()
+        assert layout is not None
+        widgets: list[QWidget] = []
+        for index in range(layout.count()):
+            item = layout.itemAt(index)
+            widget = item.widget() if item is not None else None
+            if widget is not None:
+                widgets.append(widget)
+        self.assertEqual(widgets.count(bar._row_divider), 1)
+        self.assertEqual(
+            [widget.objectName() for widget in widgets].count("ToolbarDivider"), 1
+        )
 
     def test_chip_resize_repositions_the_badge(self) -> None:
         """개수 배지를 겹쳐 둔 버튼 폭이 바뀌면 배지를 다시 붙이는지 검증"""
         bar = self._shown_bar(width=620)
+        header = _exception_header(bar)
         event = QEvent(QEvent.Type.Resize)
-        bar.btn_clear_col_filters.resize(80, 22)
-        self.assertFalse(bar.eventFilter(bar.btn_clear_col_filters, event))
+        bar.btn_reset_filters.resize(80, 22)
+        self.assertFalse(bar.eventFilter(bar.btn_reset_filters, event))
+        # - 고정 크기 버튼이라 resize는 무시되고 실제 폭을 기준으로 배지를 다시 붙임
         self.assertEqual(
-            bar._clear_col_filters_badge.x(),
-            80 - bar._clear_col_filters_badge.width() - COUNT_BADGE_OFFSET_PX,
+            bar._reset_filters_badge.x(),
+            bar.btn_reset_filters.width()
+            - bar._reset_filters_badge.width()
+            - COUNT_BADGE_OFFSET_PX,
         )
         self.assertFalse(bar.eventFilter(bar.btn_review_filter, event))
-        self.assertFalse(bar.eventFilter(bar.btn_edit_exceptions, event))
-        badge = bar._exception_badge
+        self.assertFalse(header.eventFilter(header.btn_edit_exceptions, event))
+        badge = header._exception_badge
         self.assertGreaterEqual(badge.x(), 0)
-        self.assertLessEqual(badge.x() + badge.width(), bar.btn_edit_exceptions.width())
+        self.assertLessEqual(badge.x() + badge.width(), header.btn_edit_exceptions.width())
         self.assertFalse(bar.eventFilter(bar.search_edit, event))
 
     def test_group_button_badge_sits_left_of_the_caret(self) -> None:
@@ -571,15 +764,17 @@ class TestFilterBarCollapse(GuiTestCase):
         """테마를 바꾸면 접힌 상태를 유지한 채 아이콘과 배지 색이 새 팔레트를 따르는지 검증"""
         bar = self._shown_bar()
         self._at_level(bar, COLLAPSE_LEVEL_CHIPS)
+        header = _exception_header(bar)
         for palette in (DARK_PALETTE, LIGHT_PALETTE):
             bar.apply_theme(palette)
+            header.apply_theme(palette)
             self.assertFalse(bar.btn_column_preset.icon().isNull())
-            self.assertFalse(bar.btn_clear_col_filters.icon().isNull())
-            self.assertIn(palette.accent_blue, bar._clear_col_filters_badge.styleSheet())
+            self.assertFalse(bar.btn_reset_filters.icon().isNull())
+            self.assertIn(palette.accent_blue, bar._reset_filters_badge.styleSheet())
             self.assertIn(palette.badge_pending[2], bar._review_filter_badge.styleSheet())
             self.assertIn(palette.badge_vary[2], bar._vary_filter_badge.styleSheet())
-            self.assertIn(palette.accent_blue, bar._exception_badge.styleSheet())
-            self.assertEqual(bar.btn_edit_exceptions.text(), "")
+            self.assertIn(palette.accent_blue, header._exception_badge.styleSheet())
+            self.assertEqual(header.btn_edit_exceptions.text(), "")
         self.assertEqual(bar.collapse_level, COLLAPSE_LEVEL_CHIPS)
 
 

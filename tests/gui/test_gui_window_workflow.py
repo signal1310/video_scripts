@@ -257,11 +257,11 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
                 mw.set_busy_state(True, "진행 중...")
                 self.assertTrue(mw.menu.act_open_settings.isEnabled())
                 self.assertFalse(tuner_dlg.criteria_panel.spin_over_ratio.isEnabled())
-                self.assertFalse(mw.filter_bar.btn_edit_exceptions.isEnabled())
+                self.assertFalse(mw.header_bar.btn_edit_exceptions.isEnabled())
                 mw.set_busy_state(False)
                 self.assertTrue(mw.menu.act_open_settings.isEnabled())
                 self.assertTrue(tuner_dlg.criteria_panel.spin_over_ratio.isEnabled())
-                self.assertTrue(mw.filter_bar.btn_edit_exceptions.isEnabled())
+                self.assertTrue(mw.header_bar.btn_edit_exceptions.isEnabled())
                 tuner_dlg.close()
 
                 # 2. 폴더 변경 시 이전 분석 결과 및 대시보드 초기화 검증

@@ -54,7 +54,6 @@
     "src/gui/widgets/custom_spinbox.py",
     "src/gui/widgets/edge_fade_overlay.py",
     "src/gui/widgets/folder_path_button.py",
-    "src/gui/widgets/header_bar.py",
     "src/gui/widgets/progress_fill_bar.py",
     "src/gui/window_layout.py",
     "src/service/encode/encode_ports.py"
@@ -97,7 +96,6 @@
     "src/gui/settings/shortcut_row.py::ShortcutCaptureButton.mousePressEvent",
     "src/gui/settings/shortcuts_panel.py::ShortcutsPanel._on_reset_all_clicked",
     "src/gui/settings/tuner_slider_row.py::TunerSliderRow._on_slider_released",
-    "src/gui/table/filter_header_view.py::FilterHeaderView.mouseDoubleClickEvent",
     "src/gui/table/numeric_buckets.py::_build_target_ratio_buckets",
     "src/gui/table/video_table_view.py::VideoTableView._on_context_menu",
     "src/gui/table/video_table_view.py::VideoTableView._on_double_clicked",
@@ -127,7 +125,6 @@
     "src/service/encode/encode_ports.py::default_process_factory"
   ],
   "nondeterministic_functions": [
-    "src/gui/controllers/session_controller.py::SessionCoordinator.flush_pending_selection",
-    "src/gui/main_window.py::MainWindow._prewarm_settings_dialog"
+    "src/gui/controllers/session_controller.py::SessionCoordinator.flush_pending_selection"
   ]
 }

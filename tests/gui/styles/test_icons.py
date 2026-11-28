@@ -132,6 +132,34 @@ class SvgTests(unittest.TestCase):
             light.pixmap(24, 24).toImage(), dark.pixmap(24, 24).toImage()
         )
 
+    def test_list_x_icon_is_registered_and_renders_in_both_themes(self) -> None:
+        """예외 규칙 목록 아이콘이 줄 세 개와 x로 등록되고 두 테마에서 그려지는지 검증"""
+        template = module.SVG_TEMPLATES["list-x"]
+        self.assertEqual(template.count("<line"), 5)
+        for line in (
+            '<line x1="3" y1="6" x2="21" y2="6"/>',
+            '<line x1="3" y1="12" x2="15" y2="12"/>',
+            '<line x1="3" y1="18" x2="12" y2="18"/>',
+            '<line x1="16" y1="14" x2="21" y2="19"/>',
+            '<line x1="21" y1="14" x2="16" y2="19"/>',
+        ):
+            self.assertIn(line, template)
+        for palette in (LIGHT_PALETTE, DARK_PALETTE):
+            icon = get_icon("list-x", palette=palette, size=14)
+            self.assertFalse(icon.isNull())
+            self.assertFalse(icon.pixmap(14, 14).toImage().isNull())
+
+    def test_preview_single_icon_is_registered_and_renders_in_both_themes(self) -> None:
+        """단일 화면 복귀 아이콘이 프레임과 채운 삼각형으로 등록되고 두 테마에서 그려지는지 검증"""
+        template = module.SVG_TEMPLATES["preview-single"]
+        self.assertIn('<rect x="2" y="5" width="20" height="14" rx="2"/>', template)
+        self.assertIn(
+            '<polygon points="10 9 16 12 10 15" fill="currentColor" stroke="none"/>', template
+        )
+        for palette in (LIGHT_PALETTE, DARK_PALETTE):
+            icon = get_icon("preview-single", color=palette.media_fg, size=16, palette=palette)
+            self.assertFalse(icon.pixmap(16, 16).toImage().isNull())
+
     def test_stacked_icon_doubles_the_width_and_keeps_the_first_color(self) -> None:
         """두 아이콘을 나란히 담은 아이콘이 두 배 폭이고 왼쪽에 첫 아이콘 색을 남기는지 검증"""
         specs = [

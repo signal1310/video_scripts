@@ -116,6 +116,56 @@ class CompareButtonTests(GuiTestCase):
         self.assertFalse(controls.compare_button.isChecked())
         self.assertEqual(time_label.text(), "00:30 / 01:05")
 
+    def test_compare_button_accessible_name_follows_the_mode(self) -> None:
+        """비교 모드 전환에 맞춰 화질 비교 버튼의 접근성 이름이 바뀌는지 검증"""
+        controls = PlaybackControls()
+        self.addCleanup(controls.deleteLater)
+        self.assertEqual(controls.compare_button.accessibleName(), "화질 비교")
+
+        controls.set_compare_mode(
+            True, guide_title="화질 비교 창 단축키", guide_actions=("preview.toggle_playback",)
+        )
+        self.assertEqual(controls.compare_button.accessibleName(), "일반 미리 보기")
+        self.assertIn("일반 미리 보기로 돌아갑니다.", controls.compare_button.toolTip())
+
+        controls.set_compare_mode(
+            False, guide_title="미리 보기 창 단축키", guide_actions=("preview.toggle_playback",)
+        )
+        self.assertEqual(controls.compare_button.accessibleName(), "화질 비교")
+
+    def test_compare_button_swaps_between_compare_and_single_icons(self) -> None:
+        """비교 모드가 켜지면 단일 화면 복귀 아이콘, 꺼지면 비교 아이콘으로 바뀌는지 검증"""
+        controls = PlaybackControls()
+        self.addCleanup(controls.deleteLater)
+        from src.gui.styles.icons import get_active_palette, get_icon
+
+        media_fg = get_active_palette().media_fg
+        icon_size = controls.compare_button.iconSize().width()
+        self.assertEqual(
+            controls.compare_button.icon().pixmap(icon_size, icon_size).toImage(),
+            get_icon("compare", color=media_fg, size=icon_size).pixmap(icon_size, icon_size).toImage(),
+        )
+
+        controls.set_compare_mode(
+            True, guide_title="화질 비교 창 단축키", guide_actions=("preview.toggle_playback",)
+        )
+        _APP.processEvents()
+        self.assertEqual(
+            controls.compare_button.icon().pixmap(icon_size, icon_size).toImage(),
+            get_icon("preview-single", color=media_fg, size=icon_size)
+            .pixmap(icon_size, icon_size)
+            .toImage(),
+        )
+
+        controls.set_compare_mode(
+            False, guide_title="미리 보기 창 단축키", guide_actions=("preview.toggle_playback",)
+        )
+        _APP.processEvents()
+        self.assertEqual(
+            controls.compare_button.icon().pixmap(icon_size, icon_size).toImage(),
+            get_icon("compare", color=media_fg, size=icon_size).pixmap(icon_size, icon_size).toImage(),
+        )
+
     def test_guide_mode_can_replace_the_shortcut_list(self) -> None:
         """안내 제목과 명령 목록을 바꾸면 열린 안내가 새 목록으로 다시 채워지는지 검증"""
         from src.core.settings.shortcuts import DEFAULT_SHORTCUTS

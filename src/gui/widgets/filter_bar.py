@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from PyQt6.QtCore import QEvent, QObject, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QAction,
@@ -21,7 +23,6 @@ from PyQt6.QtWidgets import (
     QWidgetAction,
 )
 
-from src.core.settings.shortcuts import DEFAULT_SHORTCUTS, format_tooltip_with_shortcut
 from src.gui.constants import (
     COLUMN_PRESETS,
     PRESET_CUSTOM,
@@ -63,18 +64,25 @@ from src.gui.widgets.row_group_menu import (
 
 __all__ = ["FilterTuningBar"]
 
+if TYPE_CHECKING:
+    from src.gui.widgets.header_bar import HeaderBar
+
 COLUMN_PRESET_PREFIX: str = "열: "
 COMPACT_BUTTON_TEXT: str = "좁게 보기"
-EXCEPTION_BUTTON_TEXT: str = "예외 규칙"
 GROUP_BUTTON_PREFIX: str = "그룹: "
 GROUP_NONE_LABEL: str = "없음"
 RESET_BUTTON_TEXT: str = "필터 초기화"
-BAR_CONTROL_SIZE_PX: int = 28
+RESET_TOOLTIP_HINT: str = "클릭하면 검색어와 모든 필터를 초기화합니다."
+BAR_CONTROL_SIZE_PX: int = 32
 SHRINKABLE_BUTTON_MIN_WIDTH_PX: int = 44
 AUTO_FIT_LABEL: str = "모든 열 너비 맞춤"
 AUTO_FIT_TOOLTIP: str = "모든 열 너비를 셀 값에 맞춥니다."
 SEARCH_DEBOUNCE_MS: int = 150
 COMPACT_TOOLTIP: str = "셀 여백과 행 높이를 줄여 한 화면에 더 많은 영상을 표시합니다."
+COMPACT_EXIT_LABEL: str = "기본 크기로 보기"
+COMPACT_EXIT_TOOLTIP: str = "표 행 높이와 여백을 기본 크기로 되돌립니다."
+COMPACT_ICON_ON: str = "maximize-2"
+COMPACT_ICON_OFF: str = "minimize-2"
 ROW_GROUP_TOOLTIP: str = "영상을 폴더나 범주형 열 값으로 묶어 접을 수 있는 그룹 머리글을 표시합니다."
 COLUMN_PRESET_TOOLTIP_TEMPLATE: str = "표에 표시할 열 묶음을 고릅니다. {labels} 중에서 선택합니다."
 # - 좁은 창 단계별 접힘: 1단계 필터 초기화/칩, 2단계 열/그룹 드롭다운. 좁게 보기와 예외 규칙은 늘 아이콘만 씀
@@ -87,18 +95,15 @@ SEARCH_COMPACT_MIN_WIDTH_PX: int = 140
 # - 글자 폭 합계가 가용 폭과 같아지는 경계에서 잘리지 않도록 남기는 여유
 COLLAPSE_SAFETY_MARGIN_PX: int = 6
 BAR_ICON_SIZE_PX: int = 14
-# - 예외 규칙 배지는 아이콘 오른쪽에 붙이므로 아이콘 그림에 배지 폭과 사이 여백을 더함
-EXCEPTION_BADGE_GAP_PX: int = 4
 CURRENT_VALUE_TOOLTIP_TEMPLATE: str = "{base}\n현재 값: {value}"
 
 
 class FilterTuningBar(QFrame, ThemeAwareMixin):
-    """검색어 입력, 활성 필터 일괄 해제 및 예외 규칙 진입 컨트롤 바 위젯"""
+    """검색어 입력과 열 필터, 두 여백 칩, 보기 컨트롤을 한 줄에 놓는 필터 바 위젯"""
 
     filter_changed = pyqtSignal()
     reset_filters_requested = pyqtSignal()
     exceptions_changed = pyqtSignal()
-    exception_editor_requested = pyqtSignal()
     clear_column_filters_requested = pyqtSignal()
     # - 열 프리셋 키, 1회 크기 맞춤 요청, 좁게 보기 켜짐 여부
     column_preset_selected = pyqtSignal(str)
@@ -119,7 +124,6 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         self._updating: bool = False
         self._active_tokens: list[str] = []
         self._disabled_count: int = 0
-        self._exception_shortcut: str = DEFAULT_SHORTCUTS["edit.exception_editor"]
         self._row_group_options: list[tuple[str, str]] = []
         self._row_group_counts: dict[str, int] = {}
         self._group_by: str = ""
@@ -130,6 +134,10 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         self._review_flagged_count: int = 0
         self._vary_flagged_count: int = 0
         self._column_filter_count: int = 0
+        self._any_filter_active: bool = False
+        self._compact_mode: bool = False
+        # - 예외 규칙 버튼은 헤더 바가 소유하므로 규칙 상태를 넘길 대상만 보관
+        self._exception_button_host: HeaderBar | None = None
         # - 접힘 단계(0..3)와 재진입 방지, 프리셋 키와 묶기 값은 접힌 뒤 툴팁에 다시 쓰기 위해 기억
         self._collapse_level: int = COLLAPSE_LEVEL_FULL
         self._evaluating_collapse: bool = False
@@ -173,54 +181,32 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         self._search_timer.timeout.connect(self._emit_filter_changed)
         self.search_edit.textChanged.connect(self._on_search_text_changed)
 
-        self.btn_clear_col_filters = QPushButton("", self)
-        self.btn_clear_col_filters.setObjectName("ClearColumnFiltersButton")
-        self.btn_clear_col_filters.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_clear_col_filters.setToolTip("적용된 모든 열 헤더 필터를 해제합니다.")
-        self.btn_clear_col_filters.setAccessibleName("열 필터 해제")
-        self.btn_clear_col_filters.setVisible(False)
-        self.btn_clear_col_filters.clicked.connect(self.clear_column_filters_requested.emit)
-        self._clear_col_filters_badge = FilterBarCountBadge(self.btn_clear_col_filters)
-
-        # - 여백 확인 필요, 구간별 여백 차이 영상이 있을 때만 보이는 누름 상태 칩. 검색창 바로 오른쪽에 둠
-        self.btn_review_filter, self._review_filter_badge = self._create_chip(CHIP_SPECS[0])
-        self.btn_vary_filter, self._vary_filter_badge = self._create_chip(CHIP_SPECS[1])
-
-        self.btn_reset_filters = QPushButton(RESET_BUTTON_TEXT, self)
+        # - 검색창 바로 오른쪽의 통합 초기화 버튼. 필터가 켜져도 이 자리만 남아 칩이 밀리지 않음
+        self.btn_reset_filters = QPushButton("", self)
         self.btn_reset_filters.setObjectName("ClearAllFiltersButton")
         self.btn_reset_filters.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_reset_filters.setToolTip("검색어와 열 헤더 필터를 모두 초기화합니다.")
         self.btn_reset_filters.setAccessibleName(RESET_BUTTON_TEXT)
+        self.btn_reset_filters.setFixedSize(BAR_CONTROL_SIZE_PX, BAR_CONTROL_SIZE_PX)
+        self.btn_reset_filters.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.btn_reset_filters.setVisible(False)
         self.btn_reset_filters.clicked.connect(self.reset_filters_requested.emit)
+        self._reset_filters_badge = FilterBarCountBadge(self.btn_reset_filters)
+        set_button_icon(self.btn_reset_filters, "rotate-ccw", color=get_active_palette().accent_blue, size=BAR_ICON_SIZE_PX)
+
+        # - 열 필터 일괄 해제는 통합 초기화 버튼에 흡수됨. 시그널 소비자를 위해 위젯은 숨긴 채로만 남김
+        self.btn_clear_col_filters = QPushButton("", self)
+        self.btn_clear_col_filters.setObjectName("ClearColumnFiltersButton")
+        self.btn_clear_col_filters.setVisible(False)
+        self.btn_clear_col_filters.clicked.connect(self.clear_column_filters_requested.emit)
+
+        # - 여백 확인 필요, 구간별 여백 차이 영상이 있을 때만 보이는 누름 상태 칩. 초기화 버튼 오른쪽에 둠
+        self.btn_review_filter, self._review_filter_badge = self._create_chip(CHIP_SPECS[0])
+        self.btn_vary_filter, self._vary_filter_badge = self._create_chip(CHIP_SPECS[1])
 
         divider = QFrame(self)
         divider.setObjectName("ToolbarDivider")
         divider.setFixedSize(1, 20)
         self._row_divider = divider
-
-        # - 예외 규칙은 필터 상태 진입점이라 뷰 컨트롤과 구분선으로 나눔
-        exceptions_divider = QFrame(self)
-        exceptions_divider.setObjectName("ToolbarDivider")
-        exceptions_divider.setFixedSize(1, 20)
-        self._exceptions_divider = exceptions_divider
-
-        self.btn_edit_exceptions = QPushButton("", self)
-        self.btn_edit_exceptions.setObjectName("ExceptionsButton")
-        self.btn_edit_exceptions.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_edit_exceptions.setAccessibleName(EXCEPTION_BUTTON_TEXT)
-        set_button_icon(
-            self.btn_edit_exceptions,
-            "ban",
-            palette=get_active_palette(),
-            size=14,
-            pad_right=0,
-        )
-        self.btn_edit_exceptions.clicked.connect(self.exception_editor_requested.emit)
-        # - 아이콘만 보이므로 폭은 아이콘과 배지가 정하고, 창이 좁아져도 글자가 잘릴 일이 없음
-        self.btn_edit_exceptions.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self._exception_badge = FilterBarCountBadge(self.btn_edit_exceptions)
-        self._exception_icon_pad: int = 0
 
         self.btn_column_preset = QPushButton(f"{COLUMN_PRESET_PREFIX}{preset_label(PRESET_DEFAULT)}", self)
         self.btn_column_preset.setObjectName("ColumnPresetButton")
@@ -282,23 +268,18 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
 
         self.btn_compact = QPushButton("", self)
         self.btn_compact.setObjectName("CompactTableButton")
-        self.btn_compact.setCheckable(True)
         self.btn_compact.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_compact.setToolTip(COMPACT_TOOLTIP)
-        self.btn_compact.setAccessibleName(COMPACT_BUTTON_TEXT)
+        self.btn_compact.setFixedSize(BAR_CONTROL_SIZE_PX, BAR_CONTROL_SIZE_PX)
         # - 기능 이름은 접근성 이름과 툴팁으로만 알리고 버튼에는 아이콘만 그림
         self.btn_compact.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self.btn_compact.toggled.connect(self._on_compact_toggled)
-        set_button_icon(self.btn_compact, "minimize-2", palette=get_active_palette(), size=14, pad_right=0)
+        self.btn_compact.clicked.connect(self._on_compact_clicked)
+        self._apply_compact_appearance()
 
         row.addWidget(self.search_edit, stretch=1)
+        row.addWidget(self.btn_reset_filters)
         row.addWidget(self.btn_review_filter)
         row.addWidget(self.btn_vary_filter)
-        row.addWidget(self.btn_clear_col_filters)
-        row.addWidget(self.btn_reset_filters)
         row.addWidget(divider)
-        row.addWidget(self.btn_edit_exceptions)
-        row.addWidget(exceptions_divider)
         row.addWidget(self.btn_column_preset)
         row.addWidget(self.btn_row_group)
         row.addWidget(self.btn_auto_fit)
@@ -306,38 +287,30 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
 
         # - 칩은 글자에 개수가 붙어도 접근성 이름은 이름 그대로 유지
         self._accessible_names = {
-            self.btn_clear_col_filters: "열 필터 해제",
             self.btn_review_filter: REVIEW_CHIP_LABEL,
             self.btn_vary_filter: VARY_CHIP_LABEL,
         }
-        # - 좁게 보기와 예외 규칙은 늘 아이콘만 쓰므로 접힐 문구가 없음
+        # - 좁게 보기와 초기화는 늘 아이콘만 쓰므로 접힐 문구가 없음
         self._full_labels = {
-            self.btn_reset_filters: RESET_BUTTON_TEXT,
             self.btn_column_preset: self.btn_column_preset.text(),
             self.btn_row_group: self.btn_row_group.text(),
-            self.btn_clear_col_filters: "",
         }
         for button, text in self._full_labels.items():
             button.setAccessibleName(text)
-        self.btn_clear_col_filters.setAccessibleName("열 필터 해제")
         self._icon_specs = {
             self.btn_column_preset: ("eye", 6),
             self.btn_row_group: ("folder-tree", 6),
             self.btn_auto_fit: ("fit-columns-width", 0),
             self.btn_compact: ("minimize-2", 0),
-            self.btn_reset_filters: ("refresh-cw", 0),
-            self.btn_clear_col_filters: ("filter", 0),
             self.btn_review_filter: ("alert-triangle", 0),
             self.btn_vary_filter: ("margins-vary", 0),
         }
         self._icon_pads = {button: pad for button, (_name, pad) in self._icon_specs.items()}
         self._preset_base_tooltip = self.btn_column_preset.toolTip()
-        # - 예외 규칙 툴팁과 배지는 규칙 수에 따라 바뀌므로 아이콘 준비 뒤에 계산
-        self._refresh_exception_button()
-        for chip in (self.btn_clear_col_filters, self.btn_review_filter, self.btn_vary_filter):
+        self._refresh_reset_button()
+        for chip in (self.btn_reset_filters, self.btn_review_filter, self.btn_vary_filter):
             chip.installEventFilter(self)
         self.btn_row_group.installEventFilter(self)
-        self.btn_edit_exceptions.installEventFilter(self)
         # - 마우스 클릭과 가로 스크롤이 버튼에 포커스 테두리를 남기지 않도록 탭 이동만 허용
         for button in self.findChildren(QPushButton):
             button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
@@ -366,14 +339,12 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
     def eventFilter(self, a0: QObject | None, a1: QEvent | None) -> bool:
         """개수 배지를 겹쳐 둔 버튼의 폭이 바뀌면 배지 위치를 다시 잡음"""
         if a1 is not None and a1.type() == QEvent.Type.Resize:
-            if a0 is self.btn_clear_col_filters:
-                self._place_badge(self.btn_clear_col_filters, self._clear_col_filters_badge)
+            if a0 is self.btn_reset_filters:
+                self._place_badge(self.btn_reset_filters, self._reset_filters_badge)
             elif a0 is self.btn_review_filter:
                 self._place_badge(self.btn_review_filter, self._review_filter_badge)
             elif a0 is self.btn_vary_filter:
                 self._place_badge(self.btn_vary_filter, self._vary_filter_badge)
-            elif a0 is self.btn_edit_exceptions:
-                self._place_exception_badge()
             elif a0 is self.btn_row_group:
                 place_row_group_button_badge(self.btn_row_group, self._row_group_badge)
         return super().eventFilter(a0, a1)
@@ -413,8 +384,6 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
     def _collapse_step_for(self, button: QPushButton) -> int:
         """그 버튼이 아이콘만 남는 접힘 단계. 접힘 대상이 아니면 단계 밖 값"""
         steps: dict[QPushButton, int] = {
-            self.btn_reset_filters: COLLAPSE_LEVEL_CHIPS,
-            self.btn_clear_col_filters: COLLAPSE_LEVEL_CHIPS,
             self.btn_review_filter: COLLAPSE_LEVEL_CHIPS,
             self.btn_vary_filter: COLLAPSE_LEVEL_CHIPS,
             self.btn_column_preset: COLLAPSE_LEVEL_DROPDOWNS,
@@ -438,13 +407,10 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         """한 줄에 놓인 위젯을 줄 순서대로 반환"""
         return [
             self.search_edit,
+            self.btn_reset_filters,
             self.btn_review_filter,
             self.btn_vary_filter,
-            self.btn_clear_col_filters,
-            self.btn_reset_filters,
             self._row_divider,
-            self.btn_edit_exceptions,
-            self._exceptions_divider,
             self.btn_column_preset,
             self.btn_row_group,
             self.btn_auto_fit,
@@ -517,12 +483,6 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
             SEARCH_COMPACT_MIN_WIDTH_PX if level >= COLLAPSE_LEVEL_DROPDOWNS else SEARCH_MIN_WIDTH_PX
         )
         chips_collapsed = level >= COLLAPSE_LEVEL_CHIPS
-        self._update_badge(
-            self.btn_clear_col_filters,
-            self._clear_col_filters_badge,
-            self._column_filter_count,
-            chips_collapsed,
-        )
         self._update_badge(
             self.btn_review_filter,
             self._review_filter_badge,
@@ -597,13 +557,6 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         self.btn_row_group.setToolTip(
             self._tooltip_with_value(ROW_GROUP_TOOLTIP, group_value, COLLAPSE_LEVEL_DROPDOWNS)
         )
-        self.btn_clear_col_filters.setToolTip(
-            self._tooltip_with_value(
-                "적용된 모든 열 헤더 필터를 해제합니다.",
-                f"열 필터 {self._column_filter_count}개 ×",
-                COLLAPSE_LEVEL_CHIPS,
-            )
-        )
         self.btn_review_filter.setToolTip(
             self._tooltip_with_value(
                 REVIEW_CHIP_TOOLTIP,
@@ -625,14 +578,50 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
             return base
         return CURRENT_VALUE_TOOLTIP_TEMPLATE.format(base=base, value=value)
 
-    def set_exception_shortcut(self, key: str) -> None:
-        """예외 규칙 편집기 단축키 변경을 예외 규칙 버튼 툴팁에 반영"""
-        self._exception_shortcut = key
-        self._refresh_exception_button()
-
     def set_any_filter_active(self, active: bool) -> None:
         """활성화된 필터 존재 여부에 따라 전체 필터 초기화 버튼 노출 갱신"""
-        self.btn_reset_filters.setVisible(active)
+        self._any_filter_active = active
+        self._refresh_reset_button()
+
+    def _active_filter_count(self) -> int:
+        """검색어, 켜진 칩, 열 필터를 모두 더한 활성 필터 수"""
+        count = self._column_filter_count
+        if self.btn_review_filter.isChecked():
+            count += 1
+        if self.btn_vary_filter.isChecked():
+            count += 1
+        if self.search_edit.text().strip():
+            count += 1
+        return count
+
+    def _active_filter_labels(self) -> list[str]:
+        """툴팁에 나열할 활성 필터 이름. 열 필터는 걸린 개수만 알림"""
+        labels: list[str] = []
+        search = self.search_edit.text().strip()
+        if search:
+            labels.append(f"검색어: {search}")
+        if self._column_filter_count > 0:
+            labels.append(f"열 필터 {self._column_filter_count}개")
+        if self.btn_review_filter.isChecked():
+            labels.append(REVIEW_CHIP_LABEL)
+        if self.btn_vary_filter.isChecked():
+            labels.append(VARY_CHIP_LABEL)
+        return labels
+
+    def _refresh_reset_button(self) -> None:
+        """통합 초기화 버튼의 노출, 총 개수 배지, 활성 필터 나열 툴팁을 한 번에 맞춤"""
+        count = self._active_filter_count()
+        self.btn_reset_filters.setVisible(self._any_filter_active and count > 0)
+        self._reset_filters_badge.set_count(count)
+        self._reset_filters_badge.setVisible(count > 0)
+        self._place_badge(self.btn_reset_filters, self._reset_filters_badge)
+        labels = self._active_filter_labels()
+        lines = [RESET_BUTTON_TEXT]
+        if labels:
+            lines.append(f"적용 중인 필터 ({count}개)")
+            lines.extend(f"- {label}" for label in labels)
+        lines.append(RESET_TOOLTIP_HINT)
+        self.btn_reset_filters.setToolTip("\n".join(lines))
         self._evaluate_collapse()
 
     def set_review_flagged_count(self, count: int) -> None:
@@ -682,10 +671,12 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
             self.btn_vary_filter.setChecked(False)
         finally:
             self._updating = False
+        self._refresh_reset_button()
 
     def _on_chip_toggled(self, _checked: bool) -> None:
         """칩 변화를 복원 중이 아닐 때만 두 칩 상태를 한 번에 알림"""
         if not self._updating:
+            self._refresh_reset_button()
             self.chip_filters_changed.emit(
                 self.btn_review_filter.isChecked(), self.btn_vary_filter.isChecked()
             )
@@ -819,24 +810,40 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
             self._row_group_emitting = False
 
     def set_compact(self, enabled: bool) -> None:
-        """좁게 보기 버튼 상태를 시그널 없이 저장값에 맞춤"""
-        self._updating = True
-        try:
-            self.btn_compact.setChecked(enabled)
-        finally:
-            self._updating = False
+        """좁게 보기 상태를 시그널 없이 저장값에 맞추고 아이콘, 툴팁, 접근성 이름을 갱신"""
+        self._compact_mode = bool(enabled)
+        self._apply_compact_appearance()
 
-    def _on_compact_toggled(self, enabled: bool) -> None:
-        """좁게 보기 버튼 변화를 저장 복원 중이 아닐 때만 알림"""
+    def _on_compact_clicked(self) -> None:
+        """좁게 보기를 뒤집어 아이콘을 바꾸고 바뀐 상태를 알림"""
+        self._compact_mode = not self._compact_mode
+        self._apply_compact_appearance()
         if not self._updating:
-            self.compact_toggled.emit(enabled)
+            self.compact_toggled.emit(self._compact_mode)
+
+    def _apply_compact_appearance(self) -> None:
+        """좁게 보기 상태에 맞춰 아이콘, 접근성 이름, 툴팁을 함께 바꿈
+
+        - 켜짐이면 누르면 기본 크기로 돌아간다는 뜻의 `maximize-2`
+        - 꺼짐이면 누르면 좁게 보는 상태가 된다는 뜻의 `minimize-2`
+        """
+        if self._compact_mode:
+            icon_name, label, tooltip = COMPACT_ICON_ON, COMPACT_EXIT_LABEL, COMPACT_EXIT_TOOLTIP
+        else:
+            icon_name, label, tooltip = COMPACT_ICON_OFF, COMPACT_BUTTON_TEXT, COMPACT_TOOLTIP
+        set_button_icon(self.btn_compact, icon_name, palette=self._palette, size=14, pad_right=0)
+        # - 테마가 바뀔 때 같은 아이콘을 다시 그리도록 이름도 지금 상태로 맞춤
+        self._icon_specs[self.btn_compact] = (icon_name, 0)
+        self.btn_compact.setAccessibleName(label)
+        self.btn_compact.setToolTip(tooltip)
 
     def is_compact(self) -> bool:
-        """좁게 보기 버튼이 켜져 있는지 반환"""
-        return self.btn_compact.isChecked()
+        """좁게 보기 상태인지 반환"""
+        return self._compact_mode
 
     def _on_search_text_changed(self, text: str) -> None:
         """검색어 입력 변화를 묶어 알림, 입력이 비면 기다리지 않고 바로 알림"""
+        self._refresh_reset_button()
         if not text:
             self._emit_filter_changed()
             return
@@ -853,82 +860,41 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
             return
         self._emit_filter_changed()
 
-    def _refresh_exception_button(self) -> None:
-        """예외 규칙 버튼의 툴팁과 활성 규칙 수 배지를 지금 규칙 목록에 맞춤"""
-        active = len(self._active_tokens)
-        disabled = self._disabled_count
-        tip_lines = [
-            format_tooltip_with_shortcut(
-                "제외할 파일명 키워드, 조건식 목록을 편집합니다.",
-                self._exception_shortcut,
-                bracket="round",
-            )
-        ]
-        if self._active_tokens:
-            preview = ", ".join(self._active_tokens[:5])
-            if len(self._active_tokens) > 5:
-                preview += f" 외 {len(self._active_tokens) - 5}개"
-            tip_lines.append(f"• 활성 규칙 ({active}개): {preview}")
-        if disabled > 0:
-            tip_lines.append(f"• 비활성 규칙: {disabled}개")
-        self.btn_edit_exceptions.setToolTip("\n".join(tip_lines))
-        self._update_exception_badge(active)
+    def attach_exception_button(self, header_bar: HeaderBar) -> None:
+        """예외 규칙 버튼을 헤더 바에 두고, 이 바가 가진 규칙 상태를 그 버튼으로 넘김
 
-    def _update_exception_badge(self, active: int) -> None:
-        """활성 규칙이 있을 때만 아이콘 오른쪽 숫자 배지를 보이고, 배지 몫만큼 아이콘 오른쪽을 비움
-
-        - 버튼에 글자가 없으므로 개수는 배지로만 알리고, 배지가 아이콘을 덮지 않게 아이콘 폭에 더함
+        - 버튼은 대상 범위 설정인 `하위 폴더 포함` 옆에 있어야 해서 헤더 바가 소유
+        - 규칙 목록과 비활성 수는 저장/복원 경로가 이 바를 거치므로 여기서 받아 전달
         """
-        self._exception_badge.set_count(active)
-        show_badge = active > 0
-        self._exception_badge.setVisible(show_badge)
-        pad = self._exception_badge.width() + EXCEPTION_BADGE_GAP_PX if show_badge else 0
-        if pad == self._exception_icon_pad:
-            self._place_exception_badge()
-            return
-        self._exception_icon_pad = pad
-        # - 아이콘 그림에 오른쪽 여백을 넣으면 버튼이 그만큼 넓어져 배지 자리가 비워짐
-        set_button_icon(
-            self.btn_edit_exceptions, "ban", palette=self._palette, size=BAR_ICON_SIZE_PX, pad_right=pad
-        )
-        self._place_exception_badge()
+        self._exception_button_host = header_bar
+        self._refresh_exception_button()
 
-    def _place_exception_badge(self) -> None:
-        """예외 규칙 배지를 버튼 안 아이콘 바로 오른쪽에 붙임"""
-        badge = self._exception_badge
-        if badge.isHidden():
+    def _refresh_exception_button(self) -> None:
+        """예외 규칙 버튼 툴팁과 배지를 지금 규칙 목록에 맞춤"""
+        host = self._exception_button_host
+        if host is None:
             return
-        button = self.btn_edit_exceptions
-        # - 아이콘 폭이 바뀐 직후에는 아직 레이아웃 전이라 예상 폭으로 자리를 잡음
-        content_width = BAR_ICON_SIZE_PX + self._exception_icon_pad
-        width = max(button.width(), content_width)
-        left = (width - content_width) // 2
-        badge.move(
-            left + BAR_ICON_SIZE_PX + EXCEPTION_BADGE_GAP_PX,
-            (button.height() - badge.height()) // 2,
-        )
+        host.set_exception_tokens(list(self._active_tokens))
+        host.set_disabled_exception_count(self._disabled_count)
 
     def set_active_column_filter_count(self, count: int) -> None:
-        """활성화된 열 헤더 동적 필터 개수에 따라 일괄 해제 배지 버튼을 갱신"""
+        """활성화된 열 헤더 동적 필터 개수를 통합 초기화 버튼의 총 개수와 툴팁에 반영
+
+        - 열 필터 전용 해제 버튼은 더 이상 보이지 않으므로 숨김 상태만 유지
+        """
         self._column_filter_count = max(0, count)
-        if self._column_filter_count > 0:
-            self._set_button_label(self.btn_clear_col_filters, f"열 필터 {self._column_filter_count}개 ×")
-            self.btn_clear_col_filters.setVisible(True)
-        else:
-            self._full_labels[self.btn_clear_col_filters] = ""
-            self.btn_clear_col_filters.setText("")
-            self.btn_clear_col_filters.setVisible(False)
-        self._evaluate_collapse()
+        self.btn_clear_col_filters.setVisible(False)
+        self._refresh_reset_button()
+
+    def set_column_filter_count(self, count: int) -> None:
+        """열 헤더 필터 개수를 통합 초기화 배지와 툴팁에 반영"""
+        self.set_active_column_filter_count(count)
 
     def set_disabled_exception_count(self, count: int) -> None:
         """비활성화된 예외 규칙 건수를 예외 규칙 버튼 라벨, 툴팁에 반영"""
         self._disabled_count = max(0, count)
         self._refresh_exception_button()
         self._evaluate_collapse()
-
-    def set_busy(self, busy: bool) -> None:
-        """백그라운드 작업 중 예외 규칙 편집 버튼을 잠가 스레드 레이스 컨디션을 방지"""
-        self.btn_edit_exceptions.setEnabled(not busy)
 
     def get_exception_tokens(self) -> list[str]:
         """현재 등록된 활성 예외 규칙 토큰 리스트 복사본을 순서대로 반환"""
@@ -961,6 +927,7 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
             self._refresh_exception_button()
         finally:
             self._updating = False
+        self._refresh_reset_button()
 
     def apply_theme(self, palette: ThemePalette) -> None:
         """활성 테마 팔레트에 맞춰 검색창 및 툴바 버튼 아이콘 색상을 갱신"""
@@ -975,13 +942,12 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
                 size=14,
                 pad_right=0 if self._is_collapsed(button) else pad_right,
             )
-        # - 예외 규칙 아이콘은 배지 자리만큼의 여백을 스스로 관리하므로 따로 다시 그림
+        # - 예외 규칙 아이콘은 헤더 바가 배지 자리까지 스스로 관리
         set_button_icon(
-            self.btn_edit_exceptions,
-            "ban",
-            palette=palette,
+            self.btn_reset_filters,
+            "rotate-ccw",
+            color=palette.accent_blue,
             size=BAR_ICON_SIZE_PX,
-            pad_right=self._exception_icon_pad,
         )
         self._style_count_badges(palette)
         self._restyle_row_group_menu(palette)
@@ -993,7 +959,6 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
 
     def _style_count_badges(self, palette: ThemePalette) -> None:
         """개수 배지를 현재 테마 팔레트 색으로 다시 칠함"""
-        self._clear_col_filters_badge.setStyleSheet(count_badge_style(palette, "clear"))
+        self._reset_filters_badge.setStyleSheet(count_badge_style(palette, "clear"))
         self._review_filter_badge.setStyleSheet(count_badge_style(palette, CHIP_REVIEW))
         self._vary_filter_badge.setStyleSheet(count_badge_style(palette, CHIP_VARY))
-        self._exception_badge.setStyleSheet(count_badge_style(palette, "clear"))

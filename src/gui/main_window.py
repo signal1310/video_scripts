@@ -803,7 +803,6 @@ class MainWindow(QMainWindow):
     def set_busy_state(self, busy: bool, status_msg: str = "") -> None:
         """작업 실행 여부에 맞춰 헤더, 필터, 테이블, 하단 상태 바 잠금 전환"""
         self.header_bar.set_busy(busy)
-        self.filter_bar.set_busy(busy)
         self.dialogs.set_tuner_busy(busy)
         self.dialogs.set_busy(busy)
         self.table_view.set_empty_action_enabled(not busy)

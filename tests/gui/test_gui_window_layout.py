@@ -541,12 +541,13 @@ class TestGUIWindowLayout(GuiWindowTestCase):
             ):
                 mw = MainWindow()
                 try:
-                    self.assertLess(mw.minimumSizeHint().width(), 660)
+                    # - 헤더 바에 예외 규칙 버튼이, 필터 바에 32px 보기 컨트롤이 더해져 최소 폭이 조금 늘어남
+                    self.assertLess(mw.minimumSizeHint().width(), 690)
                     mw.resize(520, 620)
                     mw.show()
                     _APP.processEvents()
                     # - 인코딩 진입 보조 버튼과 새로고침 버튼 때문에 최소 폭이 620보다 조금 커짐
-                    self.assertLessEqual(mw.width(), 660)
+                    self.assertLessEqual(mw.width(), 690)
                     h_bar = mw.dashboard._scroll_area.horizontalScrollBar()
                     assert h_bar is not None
                     self.assertGreater(h_bar.maximum(), 0)

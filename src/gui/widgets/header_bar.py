@@ -5,7 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import ClassVar
 
-from PyQt6.QtCore import QPoint, QRect, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, Qt, pyqtSignal
 from PyQt6.QtGui import (
     QFocusEvent,
     QKeyEvent,
@@ -52,6 +52,7 @@ from src.gui.styles.palettes import ThemePalette
 from src.gui.styles.stylesheet import set_state_property
 from src.gui.theme import ThemeAwareMixin
 from src.gui.widgets.analyze_mode_popup import FRAME_MODE, AnalyzeModePopup
+from src.gui.widgets.filter_bar_chips import FilterBarCountBadge, count_badge_style
 from src.gui.widgets.folder_path_button import FolderPathButton
 from src.gui.widgets.footer_bar import CROP_SCAN_CANCEL_NAME, FRAME_ANALYSIS_CANCEL_NAME
 from src.gui.widgets.header_encode_button import (
@@ -71,6 +72,12 @@ _MODE_ICON_SIZE_PX: int = 14
 _MODE_ICON_GAP_PX: int = 7
 _MODE_ARROW_ICON_SIZE_PX: int = 12
 _CANCEL_NAME: str = "분석 중단"
+EXCEPTION_BUTTON_TEXT: str = "예외 규칙"
+_EXCEPTION_TOOLTIP_BASE: str = "제외할 파일명 키워드, 조건식 목록을 편집합니다."
+EXCEPTION_BADGE_GAP_PX: int = 4
+_EXCEPTION_ICON_SIZE_PX: int = 14
+# - 좁은 버튼에서 아이콘과 배지가 가운데로 모일 때 양옆에 남겨 둘 최소 여백
+_EXCEPTION_BADGE_TRAILING_PX: int = 14
 _CANCEL_TOOLTIP_BASE: str = f"{_CANCEL_NAME}\n현재 진행 중인 분석 작업을 즉시 중단합니다."
 _FRAME_CANCEL_TOOLTIP_DETAIL: str = "현재 진행 중인 작업을 즉시 중단합니다."
 _COLLAPSE_TOOLTIP_BASE: str = "상단 영역 접기\n상단 영역을 접습니다."
@@ -319,6 +326,7 @@ class HeaderBar(QFrame, ThemeAwareMixin):
     cancel_clicked = pyqtSignal()
     collapse_toggle_clicked = pyqtSignal()
     refresh_clicked = pyqtSignal()
+    exception_editor_requested = pyqtSignal()
     path_submitted = pyqtSignal(str)
     path_rejected = pyqtSignal(str)
     committed_path_changed = pyqtSignal(str)
@@ -334,6 +342,7 @@ class HeaderBar(QFrame, ThemeAwareMixin):
         self._encode_start_key: str = DEFAULT_SHORTCUTS["encode.start"]
         self._cancel_key: str = DEFAULT_SHORTCUTS["analyze.cancel"]
         self._task_busy: bool = False
+        self._palette: ThemePalette | None = None
         self._frame_cancel_name: str | None = None
         self._encode_start_state: StartState | None = None
         self._encoding_active: bool = False
@@ -419,6 +428,22 @@ class HeaderBar(QFrame, ThemeAwareMixin):
         )
         self.btn_recursive.setCheckable(True)
 
+        # - 예외 규칙은 `하위 폴더 포함`과 함께 분석/인코딩 대상 범위를 정하므로 바로 오른쪽에 나란히 둠
+        self.btn_edit_exceptions = create_icon_button(
+            self,
+            format_tooltip_with_shortcut(_EXCEPTION_TOOLTIP_BASE, DEFAULT_SHORTCUTS["edit.exception_editor"]),
+            self.exception_editor_requested.emit,
+            accessible_name=EXCEPTION_BUTTON_TEXT,
+            fixed_size=TOOLBAR_ICON_BTN_SIZE,
+        )
+        self._exception_badge = FilterBarCountBadge(self.btn_edit_exceptions)
+        self._exception_icon_pad: int = 0
+        self._exception_active_count: int = 0
+        self._exception_disabled_count: int = 0
+        self._exception_shortcut: str = DEFAULT_SHORTCUTS["edit.exception_editor"]
+        self.btn_edit_exceptions.installEventFilter(self)
+        self._exception_tokens: list[str] = []
+
         # 폴더 아이콘 왼쪽에 두어 경로 묶음의 맨 앞에서 현재 폴더를 다시 읽는 동작임을 드러냄
         self.btn_refresh = create_icon_button(
             self,
@@ -436,6 +461,7 @@ class HeaderBar(QFrame, ThemeAwareMixin):
         # 하위 폴더 포함은 작업 폴더 조작이 아니라 분석 옵션이므로 분석 버튼 앞에 따로 묶음
         layout.addSpacing(_SCAN_OPTION_GAP_PX)
         layout.addWidget(self.btn_recursive)
+        layout.addWidget(self.btn_edit_exceptions)
         layout.addSpacing(_ANALYZE_GAP_BEFORE_PX)
 
         # 스캔 실행 스플릿 버튼 및 인플레이스 중단 버튼 (QStackedWidget)
@@ -502,6 +528,93 @@ class HeaderBar(QFrame, ThemeAwareMixin):
     def committed_path(self) -> str:
         """적용이 확정된 작업 폴더 경로 반환"""
         return self._committed_path
+
+    def eventFilter(self, a0: QObject | None, a1: QEvent | None) -> bool:
+        """예외 규칙 배지를 겹쳐 둔 버튼의 폭이 바뀌면 배지 위치를 다시 잡음"""
+        if a1 is not None and a1.type() == QEvent.Type.Resize and a0 is self.btn_edit_exceptions:
+            self._place_exception_badge()
+        return super().eventFilter(a0, a1)
+
+    def set_exception_count(self, count: int) -> None:
+        """활성 예외 규칙 수를 예외 규칙 버튼 배지와 툴팁에 반영"""
+        self._exception_active_count = max(0, count)
+        self._refresh_exception_button()
+
+    def set_disabled_exception_count(self, count: int) -> None:
+        """비활성 예외 규칙 수를 예외 규칙 버튼 툴팁에 반영"""
+        self._exception_disabled_count = max(0, count)
+        self._refresh_exception_button()
+
+    def set_exception_tokens(self, tokens: list[str]) -> None:
+        """활성 예외 규칙 목록을 받아 배지와 툴팁에 반영"""
+        cleaned = [tok.strip() for tok in tokens if tok.strip()]
+        self._exception_tokens = cleaned
+        self.set_exception_count(len(cleaned))
+
+    def set_exception_shortcut(self, key: str) -> None:
+        """예외 규칙 편집기 단축키 변경을 버튼 툴팁에 반영"""
+        self._exception_shortcut = key
+        self._refresh_exception_button()
+
+    def _refresh_exception_button(self) -> None:
+        """예외 규칙 버튼의 툴팁과 활성 규칙 수 배지를 지금 규칙 목록에 맞춤"""
+        active = self._exception_active_count
+        tip_lines = [
+            format_tooltip_with_shortcut(
+                _EXCEPTION_TOOLTIP_BASE, self._exception_shortcut, bracket="round"
+            )
+        ]
+        if self._exception_tokens:
+            preview = ", ".join(self._exception_tokens[:5])
+            if len(self._exception_tokens) > 5:
+                preview += f" 외 {len(self._exception_tokens) - 5}개"
+            tip_lines.append(f"• 활성 규칙 ({active}개): {preview}")
+        if self._exception_disabled_count > 0:
+            tip_lines.append(f"• 비활성 규칙: {self._exception_disabled_count}개")
+        self.btn_edit_exceptions.setToolTip("\n".join(tip_lines))
+        self._update_exception_badge(active)
+
+    def _update_exception_badge(self, active: int) -> None:
+        """활성 규칙이 있을 때만 아이콘 오른쪽 숫자 배지를 보이고, 배지와 아이콘이 잘리지 않게 버튼 폭을 맞춤"""
+        self._exception_badge.set_count(active)
+        show_badge = active > 0
+        self._exception_badge.setVisible(show_badge)
+        pad = self._exception_badge.width() + EXCEPTION_BADGE_GAP_PX if show_badge else 0
+        # - 버튼은 다른 아이콘 버튼과 같은 고정 폭이므로 배지 자리를 미리 확보해야 잘리지 않음
+        self.btn_edit_exceptions.setFixedWidth(
+            max(
+                TOOLBAR_ICON_BTN_SIZE,
+                _EXCEPTION_ICON_SIZE_PX + pad + _EXCEPTION_BADGE_TRAILING_PX,
+            )
+            if show_badge
+            else TOOLBAR_ICON_BTN_SIZE
+        )
+        if pad != self._exception_icon_pad:
+            self._exception_icon_pad = pad
+            # - 아이콘 그림에 오른쪽 여백을 넣으면 배지가 그 자리에 놓임
+            set_button_icon(
+                self.btn_edit_exceptions,
+                "list-x",
+                palette=self._palette or get_active_palette(),
+                size=_EXCEPTION_ICON_SIZE_PX,
+                pad_right=pad,
+            )
+        self._place_exception_badge()
+
+    def _place_exception_badge(self) -> None:
+        """예외 규칙 배지를 버튼 안 아이콘 바로 오른쪽에 붙임"""
+        badge = self._exception_badge
+        if badge.isHidden():
+            return
+        button = self.btn_edit_exceptions
+        # - 아이콘 폭이 바뀐 직후에는 아직 레이아웃 전이라 예상 폭으로 자리를 잡음
+        content_width = _EXCEPTION_ICON_SIZE_PX + self._exception_icon_pad
+        width = max(button.width(), content_width)
+        left = (width - content_width) // 2
+        badge.move(
+            left + _EXCEPTION_ICON_SIZE_PX + EXCEPTION_BADGE_GAP_PX,
+            (button.height() - badge.height()) // 2,
+        )
 
     def set_path(self, path: str) -> None:
         """확정 작업 폴더 경로와 입력창 텍스트, 폴더 이름 표시를 함께 갱신하고 변경을 알림"""
@@ -570,6 +683,7 @@ class HeaderBar(QFrame, ThemeAwareMixin):
         recursive_key: str = "",
         encode_key: str | None = None,
         refresh_key: str | None = None,
+        exception_key: str | None = None,
     ) -> None:
         """단축키 설정 변경 시 버튼과 경로 입력 툴팁의 단축키 표기를 갱신"""
         self._edit_path_key = edit_path_key
@@ -590,6 +704,8 @@ class HeaderBar(QFrame, ThemeAwareMixin):
         self.btn_recursive.setToolTip(
             format_tooltip_with_shortcut(_RECURSIVE_TOOLTIP_BASE, recursive_key)
         )
+        if exception_key is not None:
+            self.set_exception_shortcut(exception_key)
         self._refresh_folder_name(self._committed_path)
 
     def _refresh_folder_name(self, path: str) -> None:
@@ -681,6 +797,7 @@ class HeaderBar(QFrame, ThemeAwareMixin):
         self.btn_browse.setEnabled(not busy)
         self.btn_add_dir.setEnabled(not busy)
         self.btn_recursive.setEnabled(not busy)
+        self.btn_edit_exceptions.setEnabled(not busy)
         self.btn_open_explorer.setEnabled(not busy)
         self.btn_refresh.setEnabled(not busy)
         self.split_analyze.setEnabled(not busy)
@@ -720,6 +837,7 @@ class HeaderBar(QFrame, ThemeAwareMixin):
 
     def apply_theme(self, palette: ThemePalette) -> None:
         """활성 테마 팔레트에 맞춰 버튼 아이콘 색상을 갱신"""
+        self._palette = palette
         self.folder_name_btn.set_palette(palette)
         self.folder_icon.setPixmap(
             get_icon("folder", palette=palette, size=TOOLBAR_ICON_SIZE_PX).pixmap(
@@ -742,11 +860,21 @@ class HeaderBar(QFrame, ThemeAwareMixin):
         self.split_analyze.apply_theme(palette)
         self.path_autocomplete.apply_theme(palette)
         set_button_icon(
+            self.btn_edit_exceptions,
+            "list-x",
+            palette=palette,
+            size=_EXCEPTION_ICON_SIZE_PX,
+            pad_right=self._exception_icon_pad,
+        )
+        set_button_icon(
             self.btn_cancel,
             "x-circle",
             color=ON_ACCENT_COLOR,
             size=_MODE_ICON_SIZE_PX,
             pad_right=_MODE_ICON_GAP_PX,
+        )
+        self._exception_badge.setStyleSheet(
+            count_badge_style(palette, "clear")
         )
 
     def set_collapse_button_visible(self, visible: bool) -> None:

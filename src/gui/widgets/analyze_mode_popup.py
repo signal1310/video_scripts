@@ -35,6 +35,20 @@ FRAME_MIN_TIER_STEPS: tuple[str, ...] = (
 FRAME_MODE: str = "frame"
 _DEFAULT_MIN_TIER_INDEX: int = FRAME_MIN_TIER_STEPS.index("1080p")
 
+# - 세 분석 모드 항목의 툴팁: 무엇을 측정하고 무엇이 잠정값인지 알림
+_FAST_MODE_TOOLTIP: str = (
+    "해상도, 비트레이트, 코덱 등 기본 정보만 빠르게 조회합니다. "
+    "키프레임 간격이 없어 화질 판정과 예상 절약은 잠정 수치(흐림)로 표시됩니다."
+)
+_FULL_MODE_TOOLTIP: str = (
+    "키프레임 간격을 실측해 화질 등급과 예상 절약을 확정하고, "
+    "화면 여백 잘라내기가 켜져 있으면 전체 영상의 검은 여백 감지까지 이어서 실행합니다."
+)
+_FRAME_MODE_TOOLTIP: str = (
+    "영상을 시험 인코딩해 SSIM/VMAF 화질을 측정하고 해상도 축소 후보를 찾습니다. "
+    "키프레임이 아직 없으면 정밀 분석을 먼저 실행합니다."
+)
+
 
 def frame_min_tier_label(tier_key: str) -> str:
     """측정 대상 단계의 표시 문구. 전체 또는 `{규격} 이상`"""
@@ -81,9 +95,9 @@ class AnalyzeModePopup(FloatingPopupFrame):
         card, layout = self._build_card("AnalyzeModePopupCard", _POPUP_PADDING_PX)
         self._card = card
         layout.setSpacing(0)
-        self.btn_fast = self._create_item("빠른 분석")
-        self.btn_full = self._create_item("정밀 분석 (키프레임 + 화면 여백)")
-        self.btn_frame = self._create_item("화질 분석 (축소 후보 포함)")
+        self.btn_fast = self._create_item("빠른 분석", _FAST_MODE_TOOLTIP)
+        self.btn_full = self._create_item("정밀 분석 (키프레임 + 화면 여백)", _FULL_MODE_TOOLTIP)
+        self.btn_frame = self._create_item("화질 분석 (축소 후보 포함)", _FRAME_MODE_TOOLTIP)
         self.btn_fast.clicked.connect(self._on_fast_clicked)
         self.btn_full.clicked.connect(self._on_full_clicked)
         self.btn_frame.clicked.connect(self._on_frame_clicked)
@@ -111,10 +125,11 @@ class AnalyzeModePopup(FloatingPopupFrame):
         self._fit_height()
         self.min_tier_changed.emit(tier_key)
 
-    def _create_item(self, text: str) -> QPushButton:
+    def _create_item(self, text: str, tooltip: str) -> QPushButton:
         btn = QPushButton(text, self)
         btn.setObjectName("AnalyzeModeItem")
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn.setToolTip(tooltip)
         return btn
 
     @staticmethod

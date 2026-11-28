@@ -30,7 +30,7 @@ class TestQssWidgets(unittest.TestCase):
                 "QFrame#HeaderBar",
                 "QFrame#DropOverlay",
                 "QPushButton#SplitMainButton",
-                "QPushButton#ClearColumnFiltersButton",
+                "QPushButton#ClearAllFiltersButton",
                 'QLineEdit[invalid="true"]',
             ):
                 self.assertIn(selector, qss)
@@ -77,12 +77,16 @@ class TestQssWidgets(unittest.TestCase):
 
             # - 칩은 필터 상태 표시이므로 평면 규칙보다 구체적인 선택자로 기존 칩 배색을 유지
             for chip in (
-                "ClearColumnFiltersButton",
-                "ClearAllFiltersButton",
                 "ReviewFilterChip",
                 "VaryFilterChip",
             ):
                 self.assertIn(f"QFrame#FilterBar QPushButton#{chip} ", qss)
+            reset = _rule_body(qss, "QFrame#FilterBar QPushButton#ClearAllFiltersButton")
+            self.assertIn(f"background-color: {palette.bg_selected};", reset)
+            self.assertIn(f"color: {palette.accent_blue};", reset)
+            self.assertIn("border: 1px solid transparent;", reset)
+            self.assertIn("border-radius: 7px;", reset)
+            self.assertEqual(_hex_colors(reset), [palette.bg_selected, palette.accent_blue])
             review = _rule_body(qss, "QFrame#FilterBar QPushButton#ReviewFilterChip")
             self.assertIn("background-color: transparent;", review)
             self.assertIn(f"border: 1px solid {palette.badge_pending[1]};", review)

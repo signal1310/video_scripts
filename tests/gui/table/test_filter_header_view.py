@@ -8,7 +8,11 @@ from PyQt6.QtGui import QColor, QImage, QMouseEvent, QStandardItemModel
 from PyQt6.QtWidgets import QApplication, QHeaderView
 
 from src.gui.styles.icons import get_active_palette
-from src.gui.table.filter_header_view import FilterHeaderView
+from src.gui.table.filter_header_view import (
+    _ACTIVE_DOT_EDGE_MARGIN,
+    _ACTIVE_DOT_SIZE,
+    FilterHeaderView,
+)
 from tests._gui_helpers import GuiTestCase
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -22,6 +26,11 @@ def _mouse(event_type: QMouseEvent.Type, pos: QPoint, *, button: Qt.MouseButton 
     point = QPointF(pos)
     held = Qt.MouseButton.NoButton if event_type == QMouseEvent.Type.MouseButtonRelease else button
     return QMouseEvent(event_type, point, point, button, held, Qt.KeyboardModifier.NoModifier)
+
+
+def _hover(header: FilterHeaderView, pos: QPoint) -> None:
+    """깔때기 버튼은 호버 중인 섹션에만 그려지므로 누르기 전에 마우스 이동을 흉내 냄"""
+    header.mouseMoveEvent(_mouse(QMouseEvent.Type.MouseMove, pos, button=Qt.MouseButton.NoButton))
 
 
 class TestFilterHeaderView(GuiTestCase):
@@ -90,6 +99,7 @@ class TestFilterHeaderView(GuiTestCase):
         elsewhere = QPoint(30, 10)
         press, release = QMouseEvent.Type.MouseButtonPress, QMouseEvent.Type.MouseButtonRelease
 
+        _hover(header, on_button)
         header.mousePressEvent(_mouse(press, on_button))
         header.mouseReleaseEvent(_mouse(release, on_button))
         self.assertEqual(clicked, [0])
@@ -101,9 +111,52 @@ class TestFilterHeaderView(GuiTestCase):
         self.assertEqual(clicked, [0])
 
         narrow_center = header.filter_button_rect(1).center()
+        _hover(header, narrow_center)
         header.mousePressEvent(_mouse(press, narrow_center))
         header.mouseReleaseEvent(_mouse(release, narrow_center))
         self.assertEqual(clicked, [0, 1])
+
+    def test_press_on_unhovered_funnel_area_does_not_emit_filter_click(self) -> None:
+        """버튼이 그려지지 않은 섹션의 깔때기 자리를 눌러도 필터 신호 없이 정렬로 넘어감을 검증"""
+        header = self._header()
+        clicked: list[int] = []
+        resized: list[bool] = []
+        header.filter_clicked.connect(lambda col, _pt: clicked.append(col))
+        header.layout_edit_started.connect(lambda: resized.append(True))
+        on_button = header.filter_button_rect(0).center()
+        press, release = QMouseEvent.Type.MouseButtonPress, QMouseEvent.Type.MouseButtonRelease
+
+        self.assertEqual(header._filter_button_column_at(on_button), 0)
+        self.assertEqual(header._hit_filter_button(on_button), -1)
+        header.mousePressEvent(_mouse(press, on_button))
+        header.mouseReleaseEvent(_mouse(release, on_button))
+        self.assertEqual(clicked, [])
+        # - 누름을 가로채지 않았으므로 헤더 기본 정렬 처리가 시작됨
+        self.assertEqual(resized, [True])
+
+    def test_hovered_funnel_click_consumes_the_paired_release(self) -> None:
+        """호버로 버튼이 그려진 자리에서 누르면 필터 신호를 내고 짝이 맞는 떼기를 헤더 정렬에서 소비함을 검증"""
+        header = self._header()
+        clicked: list[int] = []
+        finished: list[bool] = []
+        header.filter_clicked.connect(lambda col, _pt: clicked.append(col))
+        header.layout_edit_finished.connect(lambda: finished.append(True))
+        on_button = header.filter_button_rect(0).center()
+        press, release = QMouseEvent.Type.MouseButtonPress, QMouseEvent.Type.MouseButtonRelease
+
+        _hover(header, on_button)
+        self.assertEqual(header._hit_filter_button(on_button), 0)
+        header.mousePressEvent(_mouse(press, on_button))
+        header.mouseReleaseEvent(_mouse(release, on_button))
+        self.assertEqual(clicked, [0])
+        self.assertEqual(finished, [])
+
+        # - 누른 뒤 마우스가 다른 열로 옮겨졌다면 떼기에서도 방출하지 않음
+        _hover(header, on_button)
+        header.mousePressEvent(_mouse(press, on_button))
+        header.leaveEvent(QEvent(QEvent.Type.Leave))
+        header.mouseReleaseEvent(_mouse(release, on_button))
+        self.assertEqual(clicked, [0])
 
     def test_active_columns_are_copied_and_deduplicated(self) -> None:
         """활성 열 집합은 사본으로 반환되고 같은 집합 재설정은 변경으로 취급하지 않음을 검증"""
@@ -165,6 +218,17 @@ class TestFilterHeaderView(GuiTestCase):
         other = QPoint(header.sectionViewportPosition(1) + 5, _HEIGHT - 1)
         self.assertNotEqual(self._render(header).pixelColor(other).name(), accent)
 
+    def test_double_click_wraps_the_layout_edit_signals(self) -> None:
+        """더블클릭 한 번이 열 너비 편집 시작과 종료 신호를 짝으로 내보내는지 검증"""
+        header = self._header()
+        events: list[str] = []
+        header.layout_edit_started.connect(lambda: events.append("started"))
+        header.layout_edit_finished.connect(lambda: events.append("finished"))
+
+        center = QPoint(header.sectionSize(0) // 2, _HEIGHT // 2)
+        header.mouseDoubleClickEvent(_mouse(QMouseEvent.Type.MouseButtonDblClick, center))
+        self.assertEqual(events, ["started", "finished"])
+
     def test_hover_draws_filter_button_and_leave_removes_it(self) -> None:
         """섹션 위로 마우스를 올리면 필터 버튼이 그려지고 헤더를 벗어나면 사라짐을 검증"""
         header = self._header()
@@ -176,6 +240,58 @@ class TestFilterHeaderView(GuiTestCase):
 
         header.leaveEvent(QEvent(QEvent.Type.Leave))
         self.assertEqual(self._render(header).pixelColor(center), idle)
+
+    def _dot_rect(self, header: FilterHeaderView, col: int) -> QRect:
+        """패스가 그리는 우상단 활성 점 영역을 같은 계산으로 구함"""
+        rect = header._section_rect(col)
+        size = _ACTIVE_DOT_SIZE
+        return QRect(
+            rect.right() - _ACTIVE_DOT_EDGE_MARGIN - size + 1,
+            rect.top() + _ACTIVE_DOT_EDGE_MARGIN,
+            size,
+            size,
+        )
+
+    def test_active_filter_draws_top_right_dot_when_not_hovered(self) -> None:
+        """비호버 활성 필터 열은 우상단 6px 점으로만 표시하고 헤더 글자를 덮지 않는지 검증"""
+        header = self._header()
+        accent = QColor(get_active_palette().accent_blue).name()
+        dot_center = self._dot_rect(header, 0).center()
+
+        self.assertNotEqual(self._render(header).pixelColor(dot_center).name(), accent)
+        header.set_active_filter_columns({0})
+        self.assertEqual(self._render(header).pixelColor(dot_center).name(), accent)
+
+        # - 점이 그려져도 헤더 글자 영역은 그대로 남아 있어야 함
+        rect = header._section_rect(0)
+        self.assertTrue(rect.contains(dot_center))
+        self.assertGreater(dot_center.x(), rect.center().x())
+
+        # - 다른 열에는 점이 없음
+        other_dot = self._dot_rect(header, 1).center()
+        self.assertNotEqual(self._render(header).pixelColor(other_dot).name(), accent)
+
+    def test_hovered_active_column_shows_the_clickable_funnel(self) -> None:
+        """활성 필터 열도 호버하면 깔때기 버튼을 그려 `_hit_filter_button`과 클릭이 그대로 동작하는지 검증"""
+        header = self._header()
+        accent = QColor(get_active_palette().accent_blue).name()
+        header.set_active_filter_columns({0})
+        dot_center = self._dot_rect(header, 0).center()
+        self.assertEqual(self._render(header).pixelColor(dot_center).name(), accent)
+
+        button_center = header.filter_button_rect(0).center()
+        header.mouseMoveEvent(
+            _mouse(QMouseEvent.Type.MouseMove, button_center, button=Qt.MouseButton.NoButton)
+        )
+        self.assertEqual(header._hit_filter_button(button_center), 0)
+        # - 호버 중에는 점 대신 깔때기 버튼이 그려짐
+        self.assertNotEqual(self._render(header).pixelColor(dot_center).name(), accent)
+
+        clicked: list[int] = []
+        header.filter_clicked.connect(lambda col, _pt: clicked.append(col))
+        header.mousePressEvent(_mouse(QMouseEvent.Type.MouseButtonPress, button_center))
+        header.mouseReleaseEvent(_mouse(QMouseEvent.Type.MouseButtonRelease, button_center))
+        self.assertEqual(clicked, [0])
 
 
 if __name__ == "__main__":

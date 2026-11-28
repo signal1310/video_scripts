@@ -313,32 +313,15 @@ QFrame#FilterBar QPushButton:checked {{
 QFrame#FilterBar QPushButton:pressed {{
     background-color: {p.bg_selected};
 }}
-QFrame#FilterBar QPushButton#ClearColumnFiltersButton {{
-    background-color: {p.subtitle_bg};
-    color: {p.accent_blue};
-    border: 1px solid {p.accent_blue};
-    border-radius: 12px;
-    padding: 2px 10px;
-    font-size: 8.5pt;
-    font-weight: 600;
-    min-height: 20px;
-}}
-QFrame#FilterBar QPushButton#ClearColumnFiltersButton:hover {{
-    background-color: {p.bg_hover};
-}}
 QFrame#FilterBar QPushButton#ClearAllFiltersButton {{
-    background-color: transparent;
-    color: {p.text_secondary};
-    border: 1px solid {p.border_subtle};
-    border-radius: 11px;
-    padding: 1px 9px;
-    font-size: 8.5pt;
-    font-weight: 600;
-    min-height: 18px;
+    background-color: {p.bg_selected};
+    color: {p.accent_blue};
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 0px;
 }}
 QFrame#FilterBar QPushButton#ClearAllFiltersButton:hover {{
     background-color: {p.bg_hover};
-    color: {p.text_primary};
 }}
 QFrame#FilterBar QPushButton#ReviewFilterChip {{
     background-color: transparent;

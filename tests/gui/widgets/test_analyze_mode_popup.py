@@ -195,6 +195,24 @@ class AnalyzeModePopupTests(GuiTestCase):
         self.assertEqual(self.popup.lbl_full_estimate.text(), "full 예상")
         self.assertEqual(self.popup.lbl_frame_estimate.text(), "frame 예상")
 
+    def test_mode_items_carry_approved_tooltips(self) -> None:
+        """세 분석 모드 항목이 승인된 설명 툴팁을 그대로 갖는지 검증"""
+        self.assertEqual(
+            self.popup.btn_fast.toolTip(),
+            "해상도, 비트레이트, 코덱 등 기본 정보만 빠르게 조회합니다. "
+            "키프레임 간격이 없어 화질 판정과 예상 절약은 잠정 수치(흐림)로 표시됩니다.",
+        )
+        self.assertEqual(
+            self.popup.btn_full.toolTip(),
+            "키프레임 간격을 실측해 화질 등급과 예상 절약을 확정하고, "
+            "화면 여백 잘라내기가 켜져 있으면 전체 영상의 검은 여백 감지까지 이어서 실행합니다.",
+        )
+        self.assertEqual(
+            self.popup.btn_frame.toolTip(),
+            "영상을 시험 인코딩해 SSIM/VMAF 화질을 측정하고 해상도 축소 후보를 찾습니다. "
+            "키프레임이 아직 없으면 정밀 분석을 먼저 실행합니다.",
+        )
+
     def test_rows_wrap_the_button_and_estimate_in_a_hover_frame(self) -> None:
         """항목 버튼과 예상 문구가 같은 행 프레임에 들어 있고 행 호버 QSS가 있음을 검증"""
         for btn, estimate in (

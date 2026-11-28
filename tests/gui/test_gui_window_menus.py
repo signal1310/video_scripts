@@ -316,8 +316,8 @@ class TestGUIWindowMenus(GuiWindowTestCase):
         dialog.sync_tokens(["keep_me"], ["paused_rule"])
         dialog.btn_apply.click()
         self.assertEqual(mw.filter_bar.get_exception_tokens(), ["keep_me"])
-        self.assertEqual(mw.filter_bar.btn_edit_exceptions.text(), "")
-        self.assertIn("비활성 규칙: 1개", mw.filter_bar.btn_edit_exceptions.toolTip())
+        self.assertEqual(mw.header_bar.btn_edit_exceptions.text(), "")
+        self.assertIn("비활성 규칙: 1개", mw.header_bar.btn_edit_exceptions.toolTip())
         self.assertEqual(load_app_state().ui.disabled_exception_tokens, ["paused_rule"])
 
     def test_selection_actions_follow_selected_row_and_busy_state(self) -> None:
@@ -434,8 +434,8 @@ class TestGUIWindowMenus(GuiWindowTestCase):
                     ColumnFilterRule(selected_values=frozenset({"h264"})),
                 )
                 self.assertEqual(mw.proxy_model.rowCount(), 1)
-                self.assertFalse(mw.filter_bar.btn_clear_col_filters.isHidden())
-                self.assertIn("1개", mw.filter_bar.btn_clear_col_filters.text())
+                self.assertTrue(mw.filter_bar.btn_clear_col_filters.isHidden())
+                self.assertEqual(mw.filter_bar._reset_filters_badge.count, 1)
                 self.assertIn("표시 1개", mw.footer_bar.lbl_summary.text())
                 self.assertNotIn("/ 3개", mw.footer_bar.lbl_summary.text())
                 self.assertEqual(

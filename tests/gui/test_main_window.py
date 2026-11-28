@@ -355,6 +355,18 @@ class MainWindowActionTests(GuiTestCase):
             self.window._clear_analysis_view()
         cancel.assert_called_once()
 
+    def test_settings_prewarm_builds_a_hidden_dialog_with_current_state(self) -> None:
+        """시작 직후 설정창 미리 만들기가 지금 설정과 작업 폴더, 앱 상태를 넘겨 숨김 창을 만드는지 검증"""
+        with (
+            mock.patch.object(self.window, "_effective_config") as config,
+            mock.patch.object(self.window, "_current_root_dir", return_value="C:/media"),
+            mock.patch.object(self.window.dialogs, "prewarm_settings_dialog") as prewarm,
+        ):
+            self.window._prewarm_settings_dialog()
+        prewarm.assert_called_once_with(
+            config.return_value, "C:/media", app_state=self.window._app_state
+        )
+
     def test_csv_export_opens_the_export_tab_of_the_log_window(self) -> None:
         """CSV 내보내기 동작이 작업 기록 창의 내보내기 탭을 여는지 검증"""
         with mock.patch.object(self.window, "show_log_dialog") as show:

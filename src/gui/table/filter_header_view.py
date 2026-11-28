@@ -37,6 +37,9 @@ _MIN_SECTION_FOR_BUTTON: int = 38
 _NARROW_SECTION_MAX_WIDTH: int = 56
 _FILTER_ICON_INSET: int = 3
 _ACTIVE_BAR_HEIGHT: int = 2
+# - 활성 필터 표시 점: 헤더 글자와 겹치지 않도록 우상단 모서리에 작게 그림
+_ACTIVE_DOT_SIZE: int = 6
+_ACTIVE_DOT_EDGE_MARGIN: int = 5
 _HALO_SPREAD_PX: float = 4.0
 _HALO_ALPHA_DEFAULT: int = 42
 _HALO_ALPHA_ACTIVE: int = 72
@@ -202,7 +205,8 @@ class FilterHeaderView(QHeaderView):
             or sec_rect.right() - pos.x() < _RESIZE_EDGE_MARGIN
         )
 
-    def _hit_filter_button(self, pos: QPoint) -> int:
+    def _filter_button_column_at(self, pos: QPoint) -> int:
+        """좌표 아래 깔때기 버튼 영역의 열(호버 판정용 기하 계산)"""
         if self._is_on_resize_grip(pos):
             return -1
         col = self.logicalIndexAt(pos)
@@ -210,6 +214,14 @@ class FilterHeaderView(QHeaderView):
             return -1
         btn_rect = self.filter_button_rect(col)
         return col if btn_rect.isValid() and btn_rect.contains(pos) else -1
+
+    def _hit_filter_button(self, pos: QPoint) -> int:
+        """지금 화면에 그려진 깔때기 버튼을 누를 때만 그 열
+
+        - 버튼은 호버 중인 섹션에만 그리므로 보이지 않는 자리의 누름은 정렬로 넘김
+        """
+        col = self._filter_button_column_at(pos)
+        return col if col >= 0 and col == self._hovered_section else -1
 
     def _paint_button_halo(
         self,
@@ -359,11 +371,9 @@ class FilterHeaderView(QHeaderView):
 
         is_active = logicalIndex in self._active_filter_cols
         is_hovered = logicalIndex == self._hovered_section
-        btn_rect = (
-            self._filter_button_rect_in_section(rect)
-            if (is_active or is_hovered)
-            else QRect()
-        )
+        # - 호버 중에만 클릭 가능한 필터 깔때기 버튼을 띄우고, 비호버 활성 열은 우상단 점으로만 알림
+        btn_rect = self._filter_button_rect_in_section(rect) if is_hovered else QRect()
+        show_active_dot = is_active and not is_hovered
 
         p = get_active_palette()
         opt = QStyleOptionHeader()
@@ -407,6 +417,18 @@ class FilterHeaderView(QHeaderView):
                 full_text,
             )
 
+        if show_active_dot:
+            dot_size = _ACTIVE_DOT_SIZE
+            dot_rect = QRect(
+                rect.right() - _ACTIVE_DOT_EDGE_MARGIN - dot_size + 1,
+                rect.top() + _ACTIVE_DOT_EDGE_MARGIN,
+                dot_size,
+                dot_size,
+            )
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(p.accent_blue))
+            painter.drawEllipse(dot_rect)
+
         if is_active:
             accent_rect = QRect(
                 rect.left() + 1,
@@ -432,7 +454,7 @@ class FilterHeaderView(QHeaderView):
             return
         pos = e.position().toPoint()
         col = self.logicalIndexAt(pos)
-        on_btn = self._hit_filter_button(pos) >= 0
+        on_btn = self._filter_button_column_at(pos) >= 0
         if col != self._hovered_section or on_btn != self._hovered_button:
             self._hovered_section = col
             self._hovered_button = on_btn

@@ -12,6 +12,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from PyQt6 import sip
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QWidget
 
@@ -158,6 +159,7 @@ class FrameAnalysisController:
         self._report_root: str = ""
         # - 마지막으로 계산한 여백 확인 필요와 구간별 여백 차이 표시. 결과를 적용할 때마다 다시 조회하지 않도록 보관
         self._flags = ReviewFlags()
+        self._shut_down: bool = False
         host.table_view.selection_changed.connect(lambda _count: self.refresh_actions())
         host.table_view.table_model.modelReset.connect(self.reload_cached)
         self.refresh_actions()
@@ -477,14 +479,19 @@ class FrameAnalysisController:
         """창을 닫을 때 실행 중인 분석을 취소하고 스레드 종료를 기다린 뒤 캐시 연결을 닫음
 
         - 닫힌 창의 표로 결과를 밀어 넣지 않도록 묶음 타이머와 대기 결과를 함께 비움
+        - closeEvent 뒤 앱 종료 시점의 footer_bar.destroyed가 다시 호출해도 안전하도록 1회만 실행
         """
+        if self._shut_down:
+            return
+        self._shut_down = True
         worker = self._worker
         if worker is not None:
             worker.cancel()
             worker.wait()
         # - 캐시 적재 스레드도 저장소를 쓰므로 연결을 닫기 전에 끝까지 기다림
         self._cache.shutdown()
-        self._flush_timer.stop()
+        if not sip.isdeleted(self._flush_timer):
+            self._flush_timer.stop()
         self._stage_buffer.drop()
         self._pending_results = {}
         self._store.close()

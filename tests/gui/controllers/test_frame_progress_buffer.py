@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6 import sip
 from PyQt6.QtWidgets import QApplication
 
 from src.gui import diagnostics_qt
@@ -93,6 +94,14 @@ class FrameProgressBufferTests(unittest.TestCase):
             buffer.submit(StageProgress(0, 3, "a.mp4", "scan", 1, 9))
             buffer.submit(StageProgress(0, 3, "a.mp4", "vmaf", 1, 9))
             buffer.drop()
+
+    def test_drop_tolerates_deleted_qtimer(self) -> None:
+        """앱 종료로 QTimer C++ 객체가 먼저 지워진 뒤 drop을 불러도 예외가 나지 않는지 검증"""
+        buffer = FrameProgressBuffer(lambda _progress_value: None, 300)
+        buffer.submit(_progress())
+        sip.delete(buffer._timer)
+        buffer.drop()
+        self.assertIsNone(buffer.pending)
 
 
 if __name__ == "__main__":

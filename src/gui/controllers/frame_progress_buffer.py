@@ -11,6 +11,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from PyQt6 import sip
 from PyQt6.QtCore import QTimer
 
 from src.core.analysis.frame_analysis_runner import STAGE_SCAN, STAGE_SSIM, STAGE_VMAF
@@ -89,7 +90,8 @@ class FrameProgressBuffer:
 
     def drop(self) -> None:
         """묶어 둔 값을 버려 더 새로운 진행 값이 덮이지 않게 함"""
-        self._timer.stop()
+        if not sip.isdeleted(self._timer):
+            self._timer.stop()
         self._pending = None
         self._stage_clock.finish()
 

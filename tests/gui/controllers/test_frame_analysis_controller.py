@@ -10,6 +10,7 @@ from dataclasses import replace
 from typing import ClassVar, cast
 from unittest import mock
 
+from PyQt6 import sip
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from src.core.analysis.file_fingerprint import compute_fingerprint
@@ -1595,6 +1596,14 @@ class FrameAnalysisStartRulesTests(_ControllerCase):
         evaluations, min_tier = shared.call_args.args
         self.assertEqual(list(evaluations), [self.ev])
         self.assertEqual(min_tier, ClassifierConfig().encode.frame_analysis_min_tier)
+
+    def test_shutdown_is_idempotent_and_tolerates_deleted_qtimer(self) -> None:
+        """closeEvent 뒤 destroyed 재호출이나 QTimer 삭제 뒤에도 shutdown이 RuntimeError를 내지 않는지 검증"""
+        controller = self.make_controller()
+        sip.delete(controller._flush_timer)
+        sip.delete(controller._stage_buffer._timer)
+        controller.shutdown()
+        controller.shutdown()
 
 
 if __name__ == "__main__":

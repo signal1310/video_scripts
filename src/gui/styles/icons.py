@@ -55,6 +55,11 @@ SVG_TEMPLATES: dict[str, str] = {
     "margins-vary": '<rect x="2.5" y="4" width="19" height="16" rx="2"/><rect x="5.5" y="8" width="13" height="8" rx="1" stroke-dasharray="2.5 2"/>',
     "check": '<polyline points="20 6 9 17 4 12"/>',
     "x": '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+    # - 예외 규칙 추가: 왼쪽으로 꺾여 들어가는 화살표로 Enter 입력을 뜻함
+    "corner-down-left": '<polyline points="9 10 4 15 9 20"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/>',
+    # - 실행 취소, 다시 실행: 왼쪽, 오른쪽으로 감싸 도는 화살표
+    "undo-2": '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+    "redo-2": '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
     "square": '<rect x="5" y="5" width="14" height="14" rx="2"/>',
     "info": '<circle cx="12" cy="12" r="9"/><line x1="12" y1="11" x2="12" y2="16"/><line x1="12" y1="8" x2="12" y2="8.01"/>',
     "sliders": '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',

@@ -1,0 +1,336 @@
+"""예외 규칙 팝오버의 실시간 적용, 인라인 편집, 전체 토글, 매칭 수, 되돌리기 테스트"""
+
+import os
+import unittest
+from collections.abc import Callable, Sequence
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtCore import QEvent, QPoint, Qt
+from PyQt6.QtGui import QKeyEvent
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication
+
+from src.core.models import VideoProps
+from src.gui.dialogs.exception_rules_dialog import ExceptionRulesDialog
+from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
+from tests._gui_helpers import GuiTestCase
+
+_APP = QApplication.instance() or QApplication([])
+# - PyQt6 스텁이 QTest.mouseClick을 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
+_send_mouse_click: Callable[..., None] = QTest.mouseClick
+
+
+def make_video(filename: str, duration: float, codec: str = "h264") -> VideoProps:
+    """팝오버 매칭 수 검증용 최소 영상"""
+    return VideoProps(
+        filename=filename,
+        width=1920,
+        height=1080,
+        rotate_type=0,
+        fps=30.0,
+        vid_kbps=5000,
+        aud_kbps=128,
+        vid_size_MB=50.0,
+        duration=duration,
+        codec=codec,
+        keyframe_interval=1.0,
+    )
+
+
+def make_videos() -> list[VideoProps]:
+    """규칙마다 매칭 수가 다르게 나오는 영상 세 개"""
+    return [
+        make_video("sample_a.mp4", 8.0),
+        make_video("sample_b.mp4", 30.0),
+        make_video("other.mp4", 5.0, codec="hevc"),
+    ]
+
+
+class ExceptionRulesPopoverTests(GuiTestCase):
+    """헤더 바 아래에 붙는 실시간 예외 규칙 팝오버 동작 검증"""
+
+    def make_popover(
+        self,
+        active: Sequence[str] = ("sample",),
+        disabled: Sequence[str] = (),
+        videos: Sequence[VideoProps] | None = None,
+    ) -> ExceptionRulesDialog:
+        dlg = ExceptionRulesDialog(
+            list(active),
+            list(disabled),
+            videos=make_videos() if videos is None else videos,
+        )
+        self.addCleanup(dlg.close)
+        return dlg
+
+    def test_popover_is_frameless_popup_with_fixed_width(self) -> None:
+        dlg = self.make_popover()
+        self.assertTrue(dlg.windowFlags() & Qt.WindowType.Popup)
+        self.assertTrue(dlg.windowFlags() & Qt.WindowType.FramelessWindowHint)
+        self.assertEqual(dlg.width(), 520)
+        self.assertFalse(hasattr(dlg, "btn_apply"))
+        self.assertFalse(hasattr(dlg, "btn_cancel"))
+
+    def test_realtime_add_emits_rules_applied(self) -> None:
+        dlg = self.make_popover()
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        dlg.input_rule.setText("v.duration < 10")
+        self.assertTrue(dlg.btn_add.isEnabled())
+        dlg.btn_add.click()
+        self.assertEqual(applied[-1], (["sample", "v.duration < 10"], []))
+        self.assertEqual(dlg.input_rule.text(), "")
+
+    def test_invalid_input_shows_error_and_disables_add(self) -> None:
+        dlg = self.make_popover()
+        dlg.input_rule.setText("v.duration <")
+        self.assertFalse(dlg.btn_add.isEnabled())
+        self.assertFalse(dlg.lbl_error.isHidden())
+        self.assertIn("예외 규칙 오류", dlg.lbl_error.text())
+        dlg.input_rule.setText("sample")
+        self.assertFalse(dlg.btn_add.isEnabled())
+        self.assertIn("이미 동일한 예외 규칙", dlg.lbl_error.text())
+
+    def test_live_match_preview_and_per_rule_counts(self) -> None:
+        dlg = self.make_popover(active=("sample", 'v.codec == "hevc"'))
+        self.assertEqual([row.badge.text() for row in dlg.rule_rows()], ["2개", "1개"])
+        self.assertEqual(dlg.union_pill.text(), "3개 제외")
+        dlg.input_rule.setText("v.duration < 10")
+        self.assertFalse(dlg.match_pill.isHidden())
+        self.assertEqual(dlg.match_pill.text(), "2개 매칭")
+
+    def test_single_click_enters_inline_edit_and_commit_updates(self) -> None:
+        dlg = self.make_popover()
+        dlg.show_clamped_at(QPoint(0, 0))
+        _APP.processEvents()
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        row = dlg.rule_rows()[0]
+        self.assertFalse(row.is_editing)
+        _send_mouse_click(row.text, Qt.MouseButton.LeftButton)
+        self.assertTrue(row.is_editing)
+        self.assertIsNotNone(row.inline_edit)
+        edit = row.inline_edit
+        assert edit is not None
+        edit.setText("other")
+        edit.returnPressed.emit()
+        self.assertFalse(row.is_editing)
+        self.assertEqual(applied[-1], (["other"], []))
+        self.assertEqual(dlg.rule_rows()[0].text.text(), "other")
+
+    def test_deleting_duplicate_refreshes_composer_state(self) -> None:
+        """중복 문구를 입력한 채 그 규칙 줄을 지우면 미리 보기와 추가 버튼이 살아나고, 되돌리면 다시 막히는지 검증"""
+        dlg = self.make_popover(active=("sample", "other"))
+        dlg.input_rule.setText("sample")
+        self.assertFalse(dlg.btn_add.isEnabled())
+        self.assertTrue(dlg.match_pill.isHidden())
+        self.assertIn("이미 동일한 예외 규칙", dlg.lbl_error.text())
+
+        dlg.rule_rows()[0].btn_delete.click()
+        self.assertTrue(dlg.btn_add.isEnabled())
+        self.assertFalse(dlg.match_pill.isHidden())
+        self.assertEqual(dlg.match_pill.text(), "2개 매칭")
+        self.assertTrue(dlg.lbl_error.isHidden())
+
+        self.assertTrue(dlg.undo())
+        self.assertFalse(dlg.btn_add.isEnabled())
+        self.assertTrue(dlg.match_pill.isHidden())
+        self.assertIn("이미 동일한 예외 규칙이 등록되어 있습니다: 'sample'", dlg.lbl_error.text())
+
+        self.assertTrue(dlg.redo())
+        self.assertTrue(dlg.btn_add.isEnabled())
+
+    def test_sync_tokens_refreshes_composer_duplicate_state(self) -> None:
+        """외부 동기화로 중복 규칙이 생기거나 사라지면 입력의 중복 안내와 추가 버튼도 함께 맞춤"""
+        dlg = self.make_popover(active=("other",))
+        dlg.input_rule.setText("sample")
+        self.assertTrue(dlg.btn_add.isEnabled())
+
+        dlg.sync_tokens(["sample", "other"], [])
+        self.assertFalse(dlg.btn_add.isEnabled())
+        self.assertIn("이미 동일한 예외 규칙", dlg.lbl_error.text())
+
+        dlg.sync_tokens(["other"], [])
+        self.assertTrue(dlg.btn_add.isEnabled())
+        self.assertTrue(dlg.lbl_error.isHidden())
+
+    def test_inline_edit_duplicate_keeps_original(self) -> None:
+        dlg = self.make_popover(active=("sample", "other"))
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        row = dlg.rule_rows()[0]
+        row.text.clicked.emit()
+        edit = row.inline_edit
+        assert edit is not None
+        edit.setText("other")
+        edit.returnPressed.emit()
+        self.assertEqual(applied, [])
+        self.assertEqual(dlg.get_tokens()[0], ["sample", "other"])
+        self.assertIn("이미 동일한 예외 규칙", dlg.lbl_error.text())
+
+    def test_escape_cancels_inline_edit_without_emitting(self) -> None:
+        dlg = self.make_popover()
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        dlg.show_clamped_at(QPoint(0, 0))
+        row = dlg.rule_rows()[0]
+        row.text.clicked.emit()
+        event = QKeyEvent(
+            QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier
+        )
+        self.assertTrue(dlg.eventFilter(dlg, event))
+        self.assertTrue(dlg.isVisible())
+        self.assertEqual(applied, [])
+        self.assertEqual(dlg.get_tokens()[0], ["sample"])
+
+    def test_delete_button_removes_rule_immediately(self) -> None:
+        dlg = self.make_popover(active=("sample", "other"))
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        row = dlg.rule_rows()[0]
+        self.assertEqual(row.btn_delete.accessibleName(), "규칙 삭제")
+        row.btn_delete.click()
+        self.assertEqual(applied[-1], (["other"], []))
+        self.assertEqual(len(dlg.rule_rows()), 1)
+
+    def test_tri_state_master_toggle(self) -> None:
+        dlg = self.make_popover(active=("sample", "other"))
+        self.assertEqual(dlg.master_chip.text(), "모두 끄기")
+        active_before = dlg.get_tokens()[0]
+        dlg.master_chip.click()
+        self.assertEqual(dlg.get_tokens(), ([], list(active_before)))
+        self.assertEqual(dlg.master_chip.text(), "모두 켜기")
+        self.assertEqual(dlg.union_pill.text(), "0개 제외")
+        dlg.master_chip.click()
+        self.assertEqual(dlg.get_tokens()[0], list(active_before))
+        self.assertEqual(dlg.master_chip.text(), "모두 끄기")
+
+    def test_master_toggle_disabled_when_empty(self) -> None:
+        dlg = self.make_popover(active=())
+        self.assertFalse(dlg.master_chip.isEnabled())
+        self.assertEqual(dlg.union_pill.text(), "0개 제외")
+
+    def test_row_switch_toggle_emits(self) -> None:
+        dlg = self.make_popover()
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        dlg.rule_rows()[0].switch.setChecked(False)
+        self.assertEqual(applied[-1], ([], ["sample"]))
+
+
+    def test_undo_redo_with_focused_empty_composer(self) -> None:
+        dlg = self.make_popover(active=())
+        dlg.show_clamped_at(QPoint(0, 0))
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        dlg.add_rule("sample")
+        dlg.input_rule.clear()
+        dlg.input_rule.setFocus()
+        self.assertTrue(dlg.input_rule.hasFocus())
+        event = QKeyEvent(
+            QEvent.Type.KeyPress, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier
+        )
+        self.assertTrue(dlg.eventFilter(dlg.input_rule, event))
+        self.assertEqual(applied[-1], ([], []))
+        self.assertTrue(dlg.redo())
+        self.assertEqual(applied[-1], (["sample"], []))
+
+    def test_undo_redo_persist_across_reopen(self) -> None:
+        dlg = self.make_popover(active=())
+        dlg.add_rule("sample")
+        dlg.close()
+        self.assertEqual(dlg.get_tokens(), (["sample"], []))
+        self.assertTrue(dlg.undo())
+        self.assertEqual(dlg.get_tokens(), ([], []))
+        self.assertTrue(dlg.redo())
+        self.assertEqual(dlg.get_tokens(), (["sample"], []))
+
+    def test_ctrl_z_ignored_when_composer_has_text(self) -> None:
+        """입력에 글자가 있으면 규칙 되돌리기 대신 위젯 자체 되돌리기를 씀"""
+        dlg = self.make_popover()
+        dlg.show_clamped_at(QPoint(0, 0))
+        dlg.add_rule("other")
+        dlg.input_rule.setText("sam")
+        dlg.input_rule.setFocus()
+        tokens_before = dlg.get_tokens()
+        event = QKeyEvent(
+            QEvent.Type.KeyPress, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier
+        )
+        self.assertFalse(dlg.eventFilter(dlg.input_rule, event))
+        self.assertEqual(dlg.get_tokens(), tokens_before)
+
+    def test_ctrl_y_key_routes_to_rule_redo(self) -> None:
+        dlg = self.make_popover(active=())
+        dlg.show_clamped_at(QPoint(0, 0))
+        dlg.add_rule("sample")
+        dlg.undo()
+        dlg.input_rule.clear()
+        dlg.input_rule.setFocus()
+        event = QKeyEvent(
+            QEvent.Type.KeyPress, Qt.Key.Key_Y, Qt.KeyboardModifier.ControlModifier
+        )
+        self.assertTrue(dlg.eventFilter(dlg.input_rule, event))
+        self.assertEqual(dlg.get_tokens(), (["sample"], []))
+
+    def test_escape_closes_popover_when_not_editing(self) -> None:
+        dlg = self.make_popover()
+        dlg.show_clamped_at(QPoint(0, 0))
+        self.assertTrue(dlg.isVisible())
+        event = QKeyEvent(
+            QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier
+        )
+        self.assertTrue(dlg.eventFilter(dlg, event))
+        _APP.processEvents()
+        self.assertFalse(dlg.isVisible())
+
+    def test_theme_switch_updates_popover_colors(self) -> None:
+        dlg = self.make_popover()
+        dlg.apply_theme(LIGHT_PALETTE)
+        light_qss = dlg.styleSheet()
+        self.assertIn(LIGHT_PALETTE.exception_accent, light_qss)
+        self.assertIn(LIGHT_PALETTE.exception_soft, light_qss)
+        dlg.apply_theme(DARK_PALETTE)
+        dark_qss = dlg.styleSheet()
+        self.assertIn(DARK_PALETTE.exception_accent, dark_qss)
+        self.assertIn(DARK_PALETTE.exception_border, dark_qss)
+        self.assertNotIn(LIGHT_PALETTE.exception_soft, dark_qss)
+
+    def test_theme_palettes_define_required_accent_tokens(self) -> None:
+        self.assertEqual(LIGHT_PALETTE.exception_accent, "#CD5C5C")
+        self.assertEqual(LIGHT_PALETTE.exception_accent_hover, "#B84A4A")
+        self.assertEqual(LIGHT_PALETTE.exception_soft, "#FDF2F2")
+        self.assertEqual(LIGHT_PALETTE.exception_border, "#F2C9C9")
+        self.assertEqual(LIGHT_PALETTE.exception_expr_fg, "#A94444")
+        self.assertEqual(DARK_PALETTE.exception_accent, "#DC7676")
+        self.assertEqual(DARK_PALETTE.exception_accent_hover, "#CD5C5C")
+        self.assertEqual(DARK_PALETTE.exception_soft, "rgba(205, 92, 92, 43)")
+        self.assertEqual(DARK_PALETTE.exception_border, "rgba(220, 118, 118, 87)")
+        self.assertEqual(DARK_PALETTE.exception_expr_fg, "#E69595")
+
+    def test_sync_tokens_refreshes_rows_without_emitting(self) -> None:
+        dlg = self.make_popover()
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        dlg.sync_tokens(["new_a", "new_b"], ["off_c"])
+        self.assertEqual(applied, [])
+        self.assertEqual(
+            [row.entry.token for row in dlg.rule_rows()], ["new_a", "new_b", "off_c"]
+        )
+        self.assertEqual(
+            [row.switch.isChecked() for row in dlg.rule_rows()], [True, True, False]
+        )
+
+    def test_busy_blocks_input_and_toggles(self) -> None:
+        dlg = self.make_popover(active=("sample",))
+        dlg.set_busy(True)
+        self.assertFalse(dlg.input_rule.isEnabled())
+        self.assertFalse(dlg.master_chip.isEnabled())
+        self.assertFalse(dlg.undo())
+        dlg.set_busy(False)
+        self.assertTrue(dlg.input_rule.isEnabled())
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
+

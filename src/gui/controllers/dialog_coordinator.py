@@ -2,20 +2,26 @@
 
 from collections.abc import Callable, Mapping
 
-from PyQt6.QtCore import QAbstractItemModel, Qt
-from PyQt6.QtWidgets import QDialog, QMessageBox, QWidget
+from PyQt6.QtCore import QAbstractItemModel, QPoint, QRect, Qt
+from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox, QWidget
 
 from src.core.config import ClassifierConfig, SavingsConfig, ThresholdsConfig
 from src.core.diagnostics.events import ACTION_OPEN, CATEGORY_SETTINGS, describe_task
+from src.core.models import VideoProps
 from src.core.settings.app_state import AppState
 from src.core.settings.ui_state import UiState
 from src.gui.constants import MAX_LOG_HISTORY
 from src.gui.diagnostics_qt import create_diagnostic_report, note_event, open_diagnostics_folder
-from src.gui.dialogs.exception_rules_dialog import ExceptionRulesDialog
+from src.gui.dialogs.exception_rules_dialog import POPOVER_WIDTH_PX, ExceptionRulesDialog
 from src.gui.dialogs.log_dialog import LogDialog, LogTab
 from src.gui.help.help_dialog import HelpDialog
 from src.gui.log_file import open_log_file
 from src.gui.settings.settings_dialog import SettingsDialog
+from src.gui.table.table_model import VideoTableModel
+from src.gui.widgets.header_bar import HeaderBar
+
+# - 예외 규칙 팝오버를 헤더 바 버튼 아래에 살짝 띄우는 간격
+EXCEPTION_POPOVER_GAP_PX: int = 3
 
 
 class DialogCoordinator:
@@ -318,29 +324,77 @@ class DialogCoordinator:
         on_applied: Callable[[list[str], list[str]], None] | None = None,
         busy: bool = False,
     ) -> ExceptionRulesDialog:
-        """예외 규칙 목록 편집기 독립 비모달 창을 열거나 전면으로 활성화, 숨겨 둔 창은 목록을 갱신해 재사용"""
+        """예외 규칙 팝오버를 헤더 바 버튼 아래에 열거나, 이미 열려 있으면 닫음
+
+        - 열 때마다 지금 표에 불러온 영상 목록을 넘겨 규칙별, 합집합 매칭 수를 다시 셈
+        - 목록을 닫아도 되돌리기 기록이 남도록 같은 인스턴스를 세션 동안 재사용함
+        """
         self._on_exceptions_applied = on_applied
-        if self._exception_dialog is not None:
-            self._exception_dialog.sync_tokens(active_tokens, disabled_tokens)
-            self._exception_dialog.set_busy(busy)
-            self._present_independent_dialog(self._exception_dialog)
+        if self._exception_dialog is not None and self._exception_dialog.isVisible():
+            self._exception_dialog.close()
             return self._exception_dialog
 
-        dlg = ExceptionRulesDialog(
-            active_tokens=active_tokens,
-            disabled_tokens=disabled_tokens,
-            parent=None,
-        )
+        videos = self._current_videos()
+        if self._exception_dialog is None:
+            dlg = ExceptionRulesDialog(
+                active_tokens=active_tokens,
+                disabled_tokens=disabled_tokens,
+                parent=self._parent,
+                videos=videos,
+            )
+            dlg.rules_applied.connect(self._handle_exception_rules_applied)
+            self._exception_dialog = dlg
+        else:
+            dlg = self._exception_dialog
+            dlg.set_videos(videos)
+            dlg.sync_tokens(active_tokens, disabled_tokens)
         dlg.set_busy(busy)
-        dlg.rules_applied.connect(self._handle_exception_rules_applied)
-        self._prepare_independent_dialog(dlg)
-        self._exception_dialog = dlg
-        self._present_independent_dialog(dlg)
+        self._present_exception_popover(dlg)
         return dlg
+
+    def _current_videos(self) -> list[VideoProps]:
+        """지금 표에 불러온 영상 속성 목록. 표가 없으면 빈 목록"""
+        model = self._parent.findChild(VideoTableModel)
+        if model is None:
+            return []
+        return [evaluation.video for evaluation in model.evaluations]
+
+    def _present_exception_popover(self, dlg: ExceptionRulesDialog) -> None:
+        """헤더 바 예외 규칙 버튼 아래에 팝오버를 붙여 표시
+
+        - 오른쪽 끝 가까운 버튼에서는 팝오버가 화면 밖으로 넘치지 않게 오른쪽을 버튼 오른쪽 끝에 맞춤
+        - 메뉴 단축키처럼 헤더 바가 없는 열기는 창 가운데를 기준으로 폴백함
+        - 위 영역을 접어 헤더 바가 숨은 상태에서도 보이지 않는 버튼이 아니라 창 가운데를 기준으로 함
+          (숨은 버튼은 빈 영역을 가리키므로 그 좌표에 맞추면 엉뚱한 곳에 열림)
+        - 버튼 영역은 토글 영역으로 넘겨 버튼을 다시 누르면 그 클릭만으로 닫히게 함
+        """
+        header = self._parent.findChild(HeaderBar)
+        anchor = header.btn_edit_exceptions if header is not None else None
+        anchor_rect = QRect() if anchor is None else QRect(anchor.mapToGlobal(QPoint(0, 0)), anchor.size())
+        if anchor is None or not anchor.isVisible() or anchor_rect.isEmpty():
+            self._present_exception_popover_at_window_center(dlg)
+            return
+        dlg.set_toggle_rect(anchor_rect)
+        below_y = anchor_rect.bottom() + EXCEPTION_POPOVER_GAP_PX
+        screen = QApplication.screenAt(anchor_rect.center()) or QApplication.primaryScreen()
+        if screen is not None and (
+            anchor_rect.right() + POPOVER_WIDTH_PX > screen.availableGeometry().right()
+        ):
+            left = anchor_rect.right() - POPOVER_WIDTH_PX
+        else:
+            left = anchor_rect.left()
+        dlg.show_clamped_at(QPoint(left, below_y))
+
+    def _present_exception_popover_at_window_center(self, dlg: ExceptionRulesDialog) -> None:
+        """버튼을 기준으로 삼을 수 없을 때 창 가운데에 팝오버 표시, 토글 영역은 비움"""
+        dlg.set_toggle_rect(QRect())
+        center = self._parent.frameGeometry().center()
+        dlg.show_clamped_at(QPoint(center.x() - POPOVER_WIDTH_PX // 2, center.y()))
 
     def _handle_exception_rules_applied(
         self, active_tokens: list[str], disabled_tokens: list[str]
     ) -> None:
+        """팝오버의 실시간 변경을 호출자에게 그대로 전달"""
         if self._on_exceptions_applied is not None:
             self._on_exceptions_applied(active_tokens, disabled_tokens)
 

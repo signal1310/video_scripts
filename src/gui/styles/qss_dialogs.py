@@ -63,34 +63,216 @@ QTreeWidget#EncodeImpactTree::item:selected:!active {{
     background-color: {p.bg_selected};
     color: {p.text_primary};
 }}
-QListWidget#ExceptionRuleList {{
+QFrame#ExceptionRulesPopoverCard {{
+    background-color: {p.bg_card};
+    border: 1px solid {p.exception_border};
+    border-radius: 10px;
+}}
+QFrame#ExceptionComposerBar {{
+    background-color: {p.exception_soft};
+    border: none;
+    border-bottom: 1px solid {p.border_subtle};
+    border-top-left-radius: 10px;
+    border-top-right-radius: 10px;
+}}
+QLineEdit#ExceptionComposerInput {{
     background-color: {p.bg_input};
-    alternate-background-color: {p.bg_table_alt};
     color: {p.text_primary};
-    selection-background-color: {p.bg_selected};
-    selection-color: {p.text_primary};
     border: 1px solid {p.border_subtle};
-    border-radius: 6px;
-    padding: 4px;
-    outline: none;
+    border-radius: 7px;
+    padding: 5px 9px;
+    min-height: 24px;
+    selection-background-color: {p.input_selection_bg};
+    selection-color: {p.text_primary};
 }}
-QListWidget#ExceptionRuleList:focus {{
-    border: 1px solid {p.border_focus};
+QLineEdit#ExceptionComposerInput:focus {{
+    border: 1px solid {p.exception_accent};
 }}
-QListWidget#ExceptionRuleList::item {{
-    color: {p.text_primary};
-    padding: 6px 8px;
-    border-radius: 4px;
+QLineEdit#ExceptionComposerInput[invalid="true"] {{
+    border: 1px solid {p.fg_ratio_over};
 }}
-QListWidget#ExceptionRuleList::item:hover {{
+QPushButton#ExceptionAddButton {{
+    background-color: {p.exception_accent};
+    border: 1px solid {p.exception_accent};
+    border-radius: 7px;
+    padding: 0px;
+    min-height: 26px;
+}}
+QPushButton#ExceptionAddButton:hover {{
+    background-color: {p.exception_accent_hover};
+    border-color: {p.exception_accent_hover};
+}}
+QPushButton#ExceptionAddButton:disabled {{
+    background-color: {p.bg_elevated};
+    border-color: {p.border_subtle};
+}}
+QLabel#ExceptionMatchPill {{
+    background-color: {p.exception_soft};
+    color: {p.exception_accent};
+    border: 1px solid {p.exception_border};
+    border-radius: 9px;
+    padding: 1px 8px;
+    font-size: 8pt;
+    font-weight: 700;
+}}
+QLabel#ExceptionPillLabel {{
+    color: {p.text_muted};
+    font-size: 8.5pt;
+}}
+QLabel#ExceptionErrorLabel {{
+    color: {p.fg_ratio_over};
+    font-size: 8.5pt;
+    font-weight: 600;
+    padding-left: 2px;
+}}
+QFrame#ExceptionListStrip {{
+    background-color: transparent;
+    border: none;
+    border-bottom: 1px solid {p.border_subtle};
+}}
+QPushButton#ExceptionMasterChip {{
+    background-color: transparent;
+    color: {p.text_secondary};
+    border: 1px solid {p.border_subtle};
+    border-radius: 10px;
+    padding: 1px 10px;
+    font-size: 8.5pt;
+    font-weight: 600;
+    min-height: 20px;
+}}
+QPushButton#ExceptionMasterChip:hover {{
     background-color: {p.bg_hover};
     color: {p.text_primary};
 }}
-QListWidget#ExceptionRuleList::item:selected,
-QListWidget#ExceptionRuleList::item:selected:active,
-QListWidget#ExceptionRuleList::item:selected:!active {{
-    background-color: {p.bg_selected};
+QPushButton#ExceptionMasterChip[allOn="true"] {{
+    background-color: {p.exception_soft};
+    border-color: {p.exception_border};
+    color: {p.exception_accent};
+}}
+QPushButton#ExceptionMasterChip:disabled {{
+    color: {p.text_muted};
+    border-color: {p.border_subtle};
+}}
+QLabel#ExceptionUnionPill {{
+    background-color: {p.bg_elevated};
+    color: {p.text_secondary};
+    border-radius: 9px;
+    padding: 1px 9px;
+    font-size: 8.5pt;
+    font-weight: 600;
+}}
+QLabel#ExceptionUnionPill[hasHits="true"] {{
+    background-color: {p.exception_soft};
+    color: {p.exception_accent};
+    border: 1px solid {p.exception_border};
+}}
+QFrame#ExceptionStripDivider {{
+    background-color: {p.border_subtle};
+    border: none;
+}}
+QPushButton#ExceptionMiniButton {{
+    background-color: transparent;
+    border: none;
+    border-radius: 5px;
+    padding: 0px;
+    min-height: 22px;
+}}
+QPushButton#ExceptionMiniButton:hover {{
+    background-color: {p.bg_hover};
+}}
+QPushButton#ExceptionMiniButton:disabled {{
+    background-color: transparent;
+}}
+QFrame#ExceptionRuleRow {{
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+}}
+QFrame#ExceptionRuleRow:hover {{
+    background-color: {p.bg_hover};
+    border-color: {p.border_subtle};
+}}
+QCheckBox#ExceptionRuleSwitch {{
+    spacing: 0px;
+}}
+QCheckBox#ExceptionRuleSwitch::indicator {{
+    width: 28px;
+    height: 16px;
+    border-radius: 8px;
+    border: 1px solid {p.border_focus};
+    background-color: {p.bg_input};
+}}
+QCheckBox#ExceptionRuleSwitch::indicator:hover {{
+    border-color: {p.exception_accent};
+}}
+QCheckBox#ExceptionRuleSwitch::indicator:checked {{
+    background-color: {p.exception_accent};
+    border-color: {p.exception_accent};
+}}
+QLabel#ExceptionModePill {{
+    background-color: {p.bg_elevated};
+    color: {p.text_muted};
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-size: 7.5pt;
+    font-weight: 700;
+}}
+QLabel#ExceptionModePill[mode="expr"] {{
+    background-color: {p.exception_soft};
+    color: {p.exception_expr_fg};
+    border: 1px solid {p.exception_border};
+}}
+QLabel#ExceptionRuleText {{
     color: {p.text_primary};
+    font-size: 9.5pt;
+    padding: 2px 5px;
+    border-radius: 5px;
+}}
+QLabel#ExceptionRuleText:hover {{
+    background-color: {p.bg_elevated};
+}}
+QLabel#ExceptionRuleText[mode="expr"] {{
+    font-family: {FONT_STACK_MONO};
+    font-size: 9pt;
+    color: {p.exception_expr_fg};
+}}
+QFrame#ExceptionRuleRow[rowDisabled="true"] QLabel#ExceptionRuleText,
+QFrame#ExceptionRuleRow[rowDisabled="true"] QLabel#ExceptionModePill {{
+    color: {p.text_muted};
+}}
+QLineEdit#ExceptionInlineEdit {{
+    background-color: {p.bg_input};
+    color: {p.text_primary};
+    border: 1px solid {p.exception_accent};
+    border-radius: 5px;
+    padding: 2px 6px;
+    font-size: 9.5pt;
+}}
+QLabel#ExceptionMatchBadge {{
+    background-color: {p.bg_elevated};
+    color: {p.text_secondary};
+    border-radius: 9px;
+    padding: 1px 8px;
+    font-size: 8pt;
+    font-weight: 600;
+}}
+QLabel#ExceptionMatchBadge[hasHits="true"] {{
+    background-color: {p.exception_soft};
+    color: {p.exception_accent};
+}}
+QPushButton#ExceptionDeleteButton {{
+    background-color: transparent;
+    border: none;
+    border-radius: 5px;
+    padding: 0px;
+    min-height: 20px;
+}}
+QPushButton#ExceptionDeleteButton:hover {{
+    background-color: {p.bg_elevated};
+}}
+QLabel#ExceptionEmptyLabel {{
+    color: {p.text_muted};
+    font-size: 8.5pt;
 }}
 QPlainTextEdit#LogViewer, QTextBrowser#HelpViewer {{
     background-color: {p.bg_input};

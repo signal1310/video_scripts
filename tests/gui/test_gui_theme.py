@@ -76,11 +76,11 @@ class TestGUIThemeModule(GuiTestCase):
         qss_dark = build_stylesheet(DARK_PALETTE)
         self.assertIn("#121212", qss_dark)
         self.assertIn("QMenuBar", qss_dark)
-        self.assertIn("QListWidget#ExceptionRuleList", qss_dark)
+        self.assertIn("QFrame#ExceptionRulesPopoverCard", qss_dark)
         qss_light = build_stylesheet(LIGHT_PALETTE)
         self.assertIn("#F5F6F8", qss_light)
         self.assertIn("QMenuBar", qss_light)
-        self.assertIn("QListWidget#ExceptionRuleList", qss_light)
+        self.assertIn("QFrame#ExceptionRulesPopoverCard", qss_light)
         self.assertIn("QListWidget#ColumnFilterValueList::item:selected", qss_light)
         self.assertIn(f"selection-color: {LIGHT_PALETTE.text_primary}", qss_light)
 

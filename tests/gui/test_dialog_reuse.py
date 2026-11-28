@@ -95,11 +95,20 @@ class DialogReuseTests(GuiTestCase):
     def test_exception_dialog_reflects_new_tokens_on_reopen(self) -> None:
         first = self.coordinator.open_exception_editor(["old_keep"], [])
         first.close()
+        self.assertFalse(first.isVisible())
         second = self.coordinator.open_exception_editor(["new_a", "new_b"], ["off_c"])
         self.assertIs(first, second)
+        self.assertTrue(second.isVisible())
         active, disabled = second.get_tokens()
         self.assertEqual(sorted(active), ["new_a", "new_b"])
         self.assertEqual(disabled, ["off_c"])
+
+    def test_exception_editor_toggles_closed_when_reopened_while_visible(self) -> None:
+        first = self.coordinator.open_exception_editor([], [])
+        self.assertTrue(first.isVisible())
+        closed = self.coordinator.open_exception_editor([], [])
+        self.assertIs(first, closed)
+        self.assertFalse(closed.isVisible())
 
     def test_settings_dialog_receives_diagnostics_callbacks(self) -> None:
         """설정 창이 진단 폴더 열기와 진단 보고서 만들기 콜백을 받는지 검증"""

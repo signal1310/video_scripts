@@ -15,7 +15,12 @@ class TestQssDialogs(unittest.TestCase):
             for selector in (
                 "QDialog#SettingsDialog",
                 "QTabWidget#SettingsTabs",
-                "QListWidget#ExceptionRuleList",
+                "QFrame#ExceptionRulesPopoverCard",
+                "QLineEdit#ExceptionComposerInput",
+                "QPushButton#ExceptionAddButton",
+                "QPushButton#ExceptionMasterChip",
+                "QCheckBox#ExceptionRuleSwitch::indicator:checked",
+                "QPushButton#ExceptionDeleteButton",
                 "QTextBrowser#HelpViewer",
                 "QFrame#SettingsCard",
                 "QFrame#TwistieHeader",
@@ -24,3 +29,17 @@ class TestQssDialogs(unittest.TestCase):
                 "QLabel#EncodeBriefLine",
             ):
                 self.assertIn(selector, qss)
+
+    def test_popover_qss_uses_palette_accent_tokens(self) -> None:
+        """팝오버 QSS가 IndianRed 팔레트 토큰만 쓰고 하드코딩 색을 두지 않는지 검증"""
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            qss = build_dialogs_qss(palette)
+            self.assertIn(palette.exception_accent, qss)
+            self.assertIn(palette.exception_border, qss)
+            self.assertIn(palette.exception_expr_fg, qss)
+        dark_qss = build_dialogs_qss(DARK_PALETTE)
+        light_qss = build_dialogs_qss(LIGHT_PALETTE)
+        self.assertIn(DARK_PALETTE.exception_soft, dark_qss)
+        self.assertNotIn(LIGHT_PALETTE.exception_soft, dark_qss)
+        self.assertIn(LIGHT_PALETTE.exception_soft, light_qss)
+        self.assertNotIn(DARK_PALETTE.exception_soft, light_qss)

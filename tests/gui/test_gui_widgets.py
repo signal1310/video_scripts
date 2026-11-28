@@ -655,7 +655,7 @@ class TestGUIWidgetsModule(GuiTestCase):
         self.assertEqual(dash.card_workload.value_label.text(), "0분")
 
     def test_exception_rules_dialog_crud_validation_and_toggle(self) -> None:
-        """ExceptionRulesDialog의 규칙 추가, 중복/구문 검증, 순서 이동, 삭제, 전체 토글을 검증"""
+        """예외 규칙 팝오버의 추가, 중복/구문 검증, 삭제, 전체 토글, 되돌리기를 검증"""
         dlg = ExceptionRulesDialog(["alpha", "beta"], ["gamma"])
         self.addCleanup(dlg.close)
 
@@ -667,16 +667,10 @@ class TestGUIWidgetsModule(GuiTestCase):
         self.assertFalse(dlg.add_rule("v.duration <"))
         self.assertFalse(dlg.lbl_error.isHidden())
 
-        # 정상 AST 조건식 추가
+        # 정상 AST 조건식 추가는 적용 버튼 없이 바로 목록에 반영
         self.assertTrue(dlg.add_rule("v.duration < 60"))
-        self.assertTrue(dlg.btn_apply.isEnabled())
-
-        # 위로 이동
-        dlg.rules_list.setCurrentRow(3)
-        dlg.move_selected(-1)
-        active, disabled = dlg.get_tokens()
-        self.assertEqual(active, ["alpha", "beta", "v.duration < 60"])
-        self.assertEqual(disabled, ["gamma"])
+        self.assertTrue(dlg.lbl_error.isHidden())
+        self.assertEqual(len(dlg.rule_rows()), 4)
 
         # 전체 비활성 -> 전체 활성 전환
         dlg.set_all_enabled(False)
@@ -685,10 +679,11 @@ class TestGUIWidgetsModule(GuiTestCase):
         dlg.set_all_enabled(True)
         self.assertEqual(len(dlg.get_tokens()[0]), 4)
 
-        # 선택 항목 삭제
-        dlg.rules_list.setCurrentRow(0)
-        dlg.remove_selected_rule()
+        # 지정 위치 삭제와 되돌리기
+        self.assertTrue(dlg.remove_rule(0))
         self.assertEqual(len(dlg.get_tokens()[0]), 3)
+        self.assertTrue(dlg.undo())
+        self.assertEqual(len(dlg.get_tokens()[0]), 4)
 
     def test_video_table_view_selection_actions(self) -> None:
         """VideoTableView의 다중 선택 경로, 파일명 복사, 일괄 재생 및 예외 규칙 시그널을 검증"""

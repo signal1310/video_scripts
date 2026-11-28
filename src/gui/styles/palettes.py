@@ -96,6 +96,13 @@ class ThemePalette:
     fg_saved_neg: str
     fg_maxrate_warn: str
 
+    # 예외 규칙 팝오버 전용 IndianRed 계열 액센트
+    exception_accent: str
+    exception_accent_hover: str
+    exception_soft: str
+    exception_border: str
+    exception_expr_fg: str
+
     # 시맨틱 액션 버튼 및 강조 상태 공용 색상
     text_on_accent: str = ON_ACCENT_COLOR
     split_divider: str = "rgba(255, 255, 255, 0.25)"
@@ -195,6 +202,11 @@ DARK_PALETTE = ThemePalette(
     fg_saved_pos="#4ADE80",
     fg_saved_neg="#FBBF24",
     fg_maxrate_warn="#FB923C",
+    exception_accent="#DC7676",
+    exception_accent_hover="#CD5C5C",
+    exception_soft="rgba(205, 92, 92, 43)",
+    exception_border="rgba(220, 118, 118, 87)",
+    exception_expr_fg="#E69595",
     progress_track_bg="#262626",
     progress_fill="#2563EB",
 )
@@ -263,6 +275,11 @@ LIGHT_PALETTE = ThemePalette(
     fg_saved_pos="#15803D",
     fg_saved_neg="#D97706",
     fg_maxrate_warn="#C2410C",
+    exception_accent="#CD5C5C",
+    exception_accent_hover="#B84A4A",
+    exception_soft="#FDF2F2",
+    exception_border="#F2C9C9",
+    exception_expr_fg="#A94444",
     progress_track_bg="#E2E8F0",
     progress_fill="#1D4ED8",
 )

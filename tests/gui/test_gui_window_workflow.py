@@ -310,12 +310,11 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
                 exc_dlg.btn_add.click()
                 self.assertFalse(exc_dlg.lbl_error.isHidden())
                 self.assertIn("예외 규칙 오류:", exc_dlg.lbl_error.text())
-                self.assertEqual(exc_dlg.rules_list.count(), 0)
+                self.assertEqual(len(exc_dlg.rule_rows()), 0)
                 exc_dlg.input_rule.setText("v.duration < 150")
                 exc_dlg.btn_add.click()
-                self.assertTrue(exc_dlg.btn_apply.isEnabled())
                 self.assertTrue(exc_dlg.lbl_error.isHidden())
-                self.assertEqual(exc_dlg.rules_list.count(), 1)
+                self.assertEqual(len(exc_dlg.rule_rows()), 1)
 
                 mw.open_tuner()
                 tuner_dlg = mw.dialogs.settings_dialog

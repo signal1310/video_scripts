@@ -1,33 +1,254 @@
-"""Windows 환경변수 편집기 스타일의 여러 줄 예외 규칙 편집 대화상자 모듈"""
+"""헤더 바 예외 규칙 버튼 아래에 붙는 실시간 예외 규칙 편집 팝오버 모듈
+
+- 입력, 토글, 편집, 삭제, 되돌리기마다 `rules_applied`를 바로 보내 적용 버튼이 없음
+- 규칙별, 합집합 매칭 수는 지금 표에 불러온 영상 목록으로 계산함
+- 되돌리기 기록은 창을 닫아도 세션 동안 유지되도록 팝오버 인스턴스가 들고 있음
+"""
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from collections.abc import Callable, Sequence
+
+from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
+from PyQt6.QtGui import QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import (
-    QAbstractItemView,
-    QDialog,
+    QCheckBox,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QListWidget,
-    QListWidgetItem,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
 from src.core.evaluation.exception_rules import validate_exception_token
+from src.core.models import VideoProps
+from src.gui.dialogs.exception_rules_support import (
+    MatchCounter,
+    RuleEntry,
+    RuleHistory,
+    normalize_tokens,
+    with_enabled,
+)
+from src.gui.styles.icons import get_active_palette, set_button_icon
 from src.gui.styles.palettes import ThemePalette
-from src.gui.theme import ThemeAwareMixin, build_stylesheet
+from src.gui.styles.stylesheet import build_stylesheet, set_state_property, set_state_value
+from src.gui.theme import ThemeAwareMixin
+from src.gui.widgets.floating_popup import FloatingPopupFrame, inherit_stays_on_top
 
-_DIALOG_DEFAULT_WIDTH: int = 660
-_DIALOG_DEFAULT_HEIGHT: int = 470
-_DIALOG_MIN_WIDTH: int = 520
-_DIALOG_MIN_HEIGHT: int = 380
+# - 팝오버 폭은 프로토타입 v11의 520px를 그대로 씀
+POPOVER_WIDTH_PX: int = 520
+_CARD_PADDING_PX: int = 0
+_COMPOSER_MARGINS: tuple[int, int, int, int] = (14, 12, 14, 10)
+_STRIP_MARGINS: tuple[int, int, int, int] = (12, 6, 10, 6)
+_LIST_MARGINS: tuple[int, int, int, int] = (8, 6, 8, 8)
+_ROW_MARGINS: tuple[int, int, int, int] = (6, 3, 4, 3)
+_ROW_SPACING_PX: int = 8
+_ADD_BUTTON_SIZE: int = 28
+_MINI_BUTTON_SIZE: int = 24
+_DELETE_BUTTON_SIZE: int = 22
+_ICON_SIZE_PX: int = 14
+_DELETE_ICON_SIZE_PX: int = 12
+_LIST_MAX_HEIGHT_PX: int = 260
+_DIVIDER_WIDTH_PX: int = 1
+_DIVIDER_HEIGHT_PX: int = 14
+_ROW_GAP_PX: int = 2
+
+COMPOSER_PLACEHOLDER: str = "제외할 단어나 조건식 입력..."
+_ADD_TOOLTIP: str = "예외 규칙을 추가합니다. (Enter)"
+_ADD_ACCESSIBLE_NAME: str = "예외 규칙 추가"
+_UNDO_TOOLTIP: str = "실행 취소 (Ctrl+Z)"
+_REDO_TOOLTIP: str = "다시 실행 (Ctrl+Y)"
+_UNDO_ACCESSIBLE_NAME: str = "실행 취소"
+_REDO_ACCESSIBLE_NAME: str = "다시 실행"
+DELETE_ACCESSIBLE_NAME: str = "규칙 삭제"
+_DELETE_TOOLTIP: str = "이 예외 규칙을 삭제합니다."
+MASTER_ON_LABEL: str = "모두 끄기"
+MASTER_OFF_LABEL: str = "모두 켜기"
+_MASTER_TOOLTIP_ALL_ON: str = "모든 예외 규칙을 한 번에 끕니다."
+_MASTER_TOOLTIP_HAS_OFF: str = "모든 예외 규칙을 한 번에 켭니다."
+_MATCH_PILL_TEMPLATE: str = "{n}개 매칭"
+UNION_PILL_TEMPLATE: str = "{n}개 제외"
+_ROW_BADGE_TEMPLATE: str = "{n}개"
+_EMPTY_LABEL_TEXT: str = "아직 등록한 예외 규칙이 없습니다."
+_DUPLICATE_ERROR: str = "이미 동일한 예외 규칙이 등록되어 있습니다: '{token}'"
 
 
-class ExceptionRulesDialog(QDialog, ThemeAwareMixin):
-    """예외 규칙(키워드, AST 조건식)을 행 단위로 추가, 수정, 삭제, 활성 토글하는 편집기"""
+class _ClickableLabel(QLabel):
+    """한 번 클릭하면 규칙 편집을 시작하는 문구 라벨"""
+
+    clicked = pyqtSignal()
+
+    def mousePressEvent(self, a0: QMouseEvent | None) -> None:
+        if a0 is not None and a0.button() == Qt.MouseButton.LeftButton:
+            a0.accept()
+            self.clicked.emit()
+            return
+        super().mousePressEvent(a0)
+
+
+class _RuleRow(QFrame):
+    """규칙 한 줄. 켜짐 토글, 모드 표기, 문구, 매칭 배지, 삭제 버튼을 담음"""
+
+    toggled = pyqtSignal(int, bool)
+    edit_requested = pyqtSignal(int)
+    delete_requested = pyqtSignal(int)
+    edit_committed = pyqtSignal(int, str)
+    edit_cancelled = pyqtSignal(int)
+
+    def __init__(
+        self,
+        index: int,
+        entry: RuleEntry,
+        matches: int,
+        palette: ThemePalette,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("ExceptionRuleRow")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self._index = index
+        self._entry = entry
+        self._edit: QLineEdit | None = None
+        self._palette = palette
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(*_ROW_MARGINS)
+        layout.setSpacing(_ROW_SPACING_PX)
+
+        self.switch = QCheckBox(self)
+        self.switch.setObjectName("ExceptionRuleSwitch")
+        self.switch.setAccessibleName("규칙 켜기")
+        self.switch.setToolTip("이 예외 규칙을 켜거나 끕니다.")
+        self.switch.setChecked(entry.enabled)
+        self.switch.toggled.connect(self._on_toggled)
+
+        self.mode_pill = QLabel(entry.mode_label, self)
+        self.mode_pill.setObjectName("ExceptionModePill")
+        set_state_value(self.mode_pill, "mode", entry.mode)
+
+        self.text = _ClickableLabel(entry.token, self)
+        self.text.setObjectName("ExceptionRuleText")
+        self.text.setToolTip("한 번 클릭하면 규칙을 바로 고칠 수 있습니다.")
+        self.text.setCursor(Qt.CursorShape.IBeamCursor)
+        set_state_value(self.text, "mode", entry.mode)
+        self.text.clicked.connect(lambda: self.edit_requested.emit(self._index))
+
+        self.badge = QLabel(_ROW_BADGE_TEMPLATE.format(n=matches), self)
+        self.badge.setObjectName("ExceptionMatchBadge")
+        self.badge.setToolTip("이 규칙에 해당하는 영상 수입니다.")
+        set_state_property(self.badge, "hasHits", matches > 0)
+
+        self.btn_delete = QPushButton(self)
+        self.btn_delete.setObjectName("ExceptionDeleteButton")
+        self.btn_delete.setFixedSize(_DELETE_BUTTON_SIZE, _DELETE_BUTTON_SIZE)
+        self.btn_delete.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_delete.setToolTip(_DELETE_TOOLTIP)
+        self.btn_delete.setAccessibleName(DELETE_ACCESSIBLE_NAME)
+        self.btn_delete.clicked.connect(lambda: self.delete_requested.emit(self._index))
+        self.btn_delete.installEventFilter(self)
+
+        layout.addWidget(self.switch)
+        layout.addWidget(self.mode_pill)
+        layout.addWidget(self.text, stretch=1)
+        layout.addWidget(self.badge)
+        layout.addWidget(self.btn_delete)
+
+        self.refresh_icons(palette)
+        self._sync_disabled_look()
+
+    @property
+    def entry(self) -> RuleEntry:
+        """이 줄이 보여 주는 규칙"""
+        return self._entry
+
+    @property
+    def is_editing(self) -> bool:
+        """인라인 편집 중인지"""
+        return self._edit is not None
+
+    @property
+    def inline_edit(self) -> QLineEdit | None:
+        """지금 열린 인라인 입력 칸. 편집 중이 아니면 None"""
+        return self._edit
+
+    def begin_edit(self) -> None:
+        """문구 자리에 인라인 입력 칸을 열고 전체 선택해 바로 고치게 함"""
+        if self._edit is not None:
+            return
+        edit = QLineEdit(self._entry.token, self)
+        edit.setObjectName("ExceptionInlineEdit")
+        edit.setToolTip("Enter로 확정하고 Esc로 취소합니다. 다른 곳을 누르면 확정됩니다.")
+        layout = self.layout()
+        if not isinstance(layout, QHBoxLayout):
+            edit.deleteLater()
+            return
+        layout.insertWidget(2, edit, stretch=1)
+        self.text.setVisible(False)
+        self.badge.setVisible(False)
+        self._edit = edit
+        edit.returnPressed.connect(self._commit)
+        edit.editingFinished.connect(self._commit)
+        edit.setFocus()
+        edit.selectAll()
+
+    def cancel_edit(self) -> None:
+        """인라인 입력 칸을 닫고 원래 문구를 되돌림"""
+        if self._edit is None:
+            return
+        self._remove_edit()
+        self.edit_cancelled.emit(self._index)
+
+    def _remove_edit(self) -> None:
+        edit = self._edit
+        if edit is None:
+            return
+        self._edit = None
+        layout = self.layout()
+        if layout is not None:
+            layout.removeWidget(edit)
+        edit.deleteLater()
+        self.text.setVisible(True)
+        self.badge.setVisible(True)
+
+    def _commit(self) -> None:
+        edit = self._edit
+        if edit is None:
+            return
+        text = edit.text()
+        self._remove_edit()
+        self.edit_committed.emit(self._index, text)
+
+    def _on_toggled(self, checked: bool) -> None:
+        self._entry = with_enabled(self._entry, checked)
+        self._sync_disabled_look()
+        self.toggled.emit(self._index, checked)
+
+    def _sync_disabled_look(self) -> None:
+        set_state_property(self, "rowDisabled", not self._entry.enabled)
+
+    def eventFilter(self, a0: QObject | None, a1: QEvent | None) -> bool:
+        """삭제 버튼에 마우스가 올라가면 x 아이콘을 위험 색으로 바꿈"""
+        if a0 is self.btn_delete and a1 is not None:
+            if a1.type() == QEvent.Type.Enter:
+                self._paint_delete_icon(self._palette.fg_ratio_over)
+            elif a1.type() == QEvent.Type.Leave:
+                self._paint_delete_icon(self._palette.text_muted)
+        return super().eventFilter(a0, a1)
+
+    def _paint_delete_icon(self, color: str) -> None:
+        set_button_icon(self.btn_delete, "x", color=color, size=_DELETE_ICON_SIZE_PX, pad_right=0)
+
+    def refresh_icons(self, palette: ThemePalette) -> None:
+        """테마 팔레트에 맞춰 삭제 아이콘 색을 갱신"""
+        self._palette = palette
+        self._paint_delete_icon(palette.text_muted)
+
+
+class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
+    """헤더 바 예외 규칙 버튼 아래에 붙는 실시간 예외 규칙 편집 팝오버"""
 
     rules_applied = pyqtSignal(list, list)
 
@@ -36,234 +257,297 @@ class ExceptionRulesDialog(QDialog, ThemeAwareMixin):
         active_tokens: list[str],
         disabled_tokens: list[str] | None = None,
         parent: QWidget | None = None,
+        *,
+        videos: Sequence[VideoProps] = (),
     ) -> None:
         super().__init__(parent)
-        self.setObjectName("SettingsDialog")
-        self.setWindowTitle("예외 규칙 편집기")
-        self.resize(_DIALOG_DEFAULT_WIDTH, _DIALOG_DEFAULT_HEIGHT)
-        self.setMinimumSize(_DIALOG_MIN_WIDTH, _DIALOG_MIN_HEIGHT)
-        self._syncing_item: bool = False
+        self.setWindowFlags(
+            inherit_stays_on_top(
+                parent,
+                Qt.WindowType.Popup
+                | Qt.WindowType.FramelessWindowHint
+                | Qt.WindowType.NoDropShadowWindowHint,
+            )
+        )
+        self.setObjectName("ExceptionRulesPopover")
+        self.setFixedWidth(POPOVER_WIDTH_PX)
         self._busy: bool = False
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(10)
-
-        lbl_title = QLabel("예외 규칙 목록", self)
-        lbl_title.setObjectName("GroupHeaderTitle")
-        lbl_desc = QLabel(
-            "체크박스로 개별 규칙을 켜거나 끌 수 있습니다. 항목을 더블클릭하면 바로 수정됩니다.",
-            self,
+        self._editing_index: int | None = None
+        self._entries: tuple[RuleEntry, ...] = normalize_tokens(
+            active_tokens, disabled_tokens or []
         )
-        lbl_desc.setObjectName("GroupHeaderSubtitle")
-        layout.addWidget(lbl_title)
-        layout.addWidget(lbl_desc)
+        self._history = RuleHistory()
+        self._counter = MatchCounter(videos)
 
-        self._build_add_bar(layout)
-        self._build_rules_body(layout)
+        card, body = self._build_card("ExceptionRulesPopoverCard", _CARD_PADDING_PX)
+        self._card = card
+        body.setSpacing(0)
+        self._build_composer(body)
+        self._build_list_strip(body)
+        self._build_rule_area(body)
 
-        self.lbl_error = QLabel("", self)
-        self.lbl_error.setObjectName("ErrorHintLabel")
-        self.lbl_error.setWordWrap(True)
-        self.lbl_error.setVisible(False)
-        layout.addWidget(self.lbl_error)
-
-        lbl_hint = QLabel(
-            "허용 속성(v.*): filename, width, height, rotate_type, fps, vid_kbps, aud_kbps, vid_size_MB, duration, codec, keyframe_interval, aspect_ratio",
-            self,
-        )
-        lbl_hint.setObjectName("CardSubtext")
-        lbl_hint.setWordWrap(True)
-        layout.addWidget(lbl_hint)
-
-        self._build_footer(layout)
-
-        self.sync_tokens(active_tokens, disabled_tokens)
-
+        self._rebuild_rows()
+        self._on_input_changed("")
         self.init_theme_listener()
 
-    def _build_add_bar(self, parent_layout: QVBoxLayout) -> None:
-        add_row = QHBoxLayout()
-        add_row.setSpacing(8)
-        self.input_rule = QLineEdit(self)
-        self.input_rule.setPlaceholderText(
-            "예외 키워드(sample, 무손실) 또는 조건식(v.duration < 10) 입력..."
-        )
+    # ----- 구성 -----
+    def _build_composer(self, body: QVBoxLayout) -> None:
+        """문구 입력, 실시간 매칭 알약, 아이콘 추가 버튼, 오류 안내를 한 영역에 모음"""
+        bar = QFrame(self._card)
+        bar.setObjectName("ExceptionComposerBar")
+        bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        outer = QVBoxLayout(bar)
+        outer.setContentsMargins(*_COMPOSER_MARGINS)
+        outer.setSpacing(4)
+        row = QHBoxLayout()
+        row.setSpacing(_ROW_SPACING_PX)
+        self.input_rule = QLineEdit(bar)
+        self.input_rule.setObjectName("ExceptionComposerInput")
+        self.input_rule.setPlaceholderText(COMPOSER_PLACEHOLDER)
+        self.input_rule.setAccessibleName("예외 규칙 입력")
+        self.input_rule.textChanged.connect(self._on_input_changed)
         self.input_rule.returnPressed.connect(self._on_add_clicked)
-        self.btn_add = QPushButton("추가", self)
-        self.btn_add.setObjectName("PrimaryButton")
-        self.btn_add.setAutoDefault(False)
+        self.match_pill = QLabel("", bar)
+        self.match_pill.setObjectName("ExceptionMatchPill")
+        self.match_pill.setToolTip("입력한 규칙에 해당하는 영상 수입니다.")
+        self.match_pill.setVisible(False)
+        self.btn_add = QPushButton(bar)
+        self.btn_add.setObjectName("ExceptionAddButton")
+        self.btn_add.setFixedSize(_ADD_BUTTON_SIZE, _ADD_BUTTON_SIZE)
+        self.btn_add.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_add.setToolTip(_ADD_TOOLTIP)
+        self.btn_add.setAccessibleName(_ADD_ACCESSIBLE_NAME)
+        self.btn_add.setEnabled(False)
         self.btn_add.clicked.connect(self._on_add_clicked)
-        add_row.addWidget(self.input_rule, stretch=1)
-        add_row.addWidget(self.btn_add)
-        parent_layout.addLayout(add_row)
+        row.addWidget(self.input_rule, stretch=1)
+        row.addWidget(self.match_pill)
+        row.addWidget(self.btn_add)
+        outer.addLayout(row)
+        self.lbl_error = QLabel("", bar)
+        self.lbl_error.setObjectName("ExceptionErrorLabel")
+        self.lbl_error.setWordWrap(True)
+        self.lbl_error.setVisible(False)
+        outer.addWidget(self.lbl_error)
+        body.addWidget(bar)
 
-    def _build_rules_body(self, parent_layout: QVBoxLayout) -> None:
-        body_row = QHBoxLayout()
-        body_row.setSpacing(10)
 
-        self.rules_list = QListWidget(self)
-        self.rules_list.setObjectName("ExceptionRuleList")
-        self.rules_list.setSelectionMode(
-            QAbstractItemView.SelectionMode.SingleSelection
+
+    def _build_list_strip(self, body: QVBoxLayout) -> None:
+        """전체 토글 칩, 합집합 제외 알약, 구분선, 되돌리기와 다시 실행을 한 줄에 모음"""
+        strip = QFrame(self._card)
+        strip.setObjectName("ExceptionListStrip")
+        strip.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        layout = QHBoxLayout(strip)
+        layout.setContentsMargins(*_STRIP_MARGINS)
+        layout.setSpacing(6)
+        self.master_chip = QPushButton(MASTER_OFF_LABEL, strip)
+        self.master_chip.setObjectName("ExceptionMasterChip")
+        self.master_chip.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.master_chip.setToolTip(_MASTER_TOOLTIP_HAS_OFF)
+        self.master_chip.clicked.connect(self._on_master_clicked)
+        self.union_pill = QLabel(UNION_PILL_TEMPLATE.format(n=0), strip)
+        self.union_pill.setObjectName("ExceptionUnionPill")
+        self.union_pill.setToolTip("켜진 예외 규칙에 해당해 대상에서 빠지는 영상 수입니다.")
+        divider = QFrame(strip)
+        divider.setObjectName("ExceptionStripDivider")
+        divider.setFixedSize(_DIVIDER_WIDTH_PX, _DIVIDER_HEIGHT_PX)
+        self.btn_undo = self._make_mini_button(
+            strip, "undo-2", _UNDO_TOOLTIP, _UNDO_ACCESSIBLE_NAME, self.undo
         )
-        self.rules_list.setAlternatingRowColors(True)
-        self.rules_list.currentRowChanged.connect(self._update_button_states)
-        self.rules_list.itemChanged.connect(self._on_item_changed)
-        body_row.addWidget(self.rules_list, stretch=1)
-
-        side_col = QVBoxLayout()
-        side_col.setSpacing(6)
-        self.btn_edit = QPushButton("수정", self)
-        self.btn_move_up = QPushButton("위로", self)
-        self.btn_move_down = QPushButton("아래로", self)
-        self.btn_delete = QPushButton("삭제", self)
-        self.btn_enable_all = QPushButton("전체 활성", self)
-        self.btn_disable_all = QPushButton("전체 비활성", self)
-
-        for btn in (
-            self.btn_edit,
-            self.btn_move_up,
-            self.btn_move_down,
-            self.btn_delete,
-            self.btn_enable_all,
-            self.btn_disable_all,
-        ):
-            btn.setAutoDefault(False)
-            btn.setMinimumWidth(96)
-            side_col.addWidget(btn)
-        side_col.insertStretch(4, 1)
-        body_row.addLayout(side_col)
-
-        self.btn_edit.clicked.connect(self._on_edit_selected)
-        self.btn_move_up.clicked.connect(lambda: self.move_selected(-1))
-        self.btn_move_down.clicked.connect(lambda: self.move_selected(1))
-        self.btn_delete.clicked.connect(self.remove_selected_rule)
-        self.btn_enable_all.clicked.connect(lambda: self.set_all_enabled(True))
-        self.btn_disable_all.clicked.connect(lambda: self.set_all_enabled(False))
-        parent_layout.addLayout(body_row, stretch=1)
-
-    def _build_footer(self, parent_layout: QVBoxLayout) -> None:
-        footer = QHBoxLayout()
-        footer.addStretch()
-        self.btn_cancel = QPushButton("취소", self)
-        self.btn_cancel.setAutoDefault(False)
-        self.btn_cancel.clicked.connect(self.reject)
-        self.btn_apply = QPushButton("적용", self)
-        self.btn_apply.setObjectName("PrimaryButton")
-        self.btn_apply.setAutoDefault(False)
-        self.btn_apply.clicked.connect(self._on_apply_clicked)
-        footer.addWidget(self.btn_cancel)
-        footer.addWidget(self.btn_apply)
-        parent_layout.addLayout(footer)
-
-    def _create_item(self, token: str, *, enabled: bool) -> QListWidgetItem:
-        item = QListWidgetItem(token)
-        item.setFlags(
-            item.flags()
-            | Qt.ItemFlag.ItemIsUserCheckable
-            | Qt.ItemFlag.ItemIsEditable
+        self.btn_redo = self._make_mini_button(
+            strip, "redo-2", _REDO_TOOLTIP, _REDO_ACCESSIBLE_NAME, self.redo
         )
-        item.setCheckState(
-            Qt.CheckState.Checked if enabled else Qt.CheckState.Unchecked
+        layout.addWidget(self.master_chip)
+        layout.addStretch(1)
+        layout.addWidget(self.union_pill)
+        layout.addWidget(divider)
+        layout.addWidget(self.btn_undo)
+        layout.addWidget(self.btn_redo)
+        body.addWidget(strip)
+
+    def _make_mini_button(
+        self,
+        parent: QWidget,
+        icon_name: str,
+        tooltip: str,
+        accessible_name: str,
+        on_click: Callable[[], bool],
+    ) -> QPushButton:
+        """아이콘만 든 작은 스트립 버튼 생성"""
+        button = QPushButton(parent)
+        button.setObjectName("ExceptionMiniButton")
+        button.setProperty("iconName", icon_name)
+        button.setFixedSize(_MINI_BUTTON_SIZE, _MINI_BUTTON_SIZE)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setToolTip(tooltip)
+        button.setAccessibleName(accessible_name)
+        button.clicked.connect(lambda: on_click())
+        return button
+
+    def _build_rule_area(self, body: QVBoxLayout) -> None:
+        """규칙 줄을 담는 스크롤 영역과 빈 목록 안내"""
+        self.scroll_area = QScrollArea(self._card)
+        self.scroll_area.setObjectName("ExceptionRuleScroll")
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.setMaximumHeight(_LIST_MAX_HEIGHT_PX)
+        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._rows_host = QWidget(self.scroll_area)
+        self._rows_host.setObjectName("ExceptionRowsHost")
+        self._rows_layout = QVBoxLayout(self._rows_host)
+        self._rows_layout.setContentsMargins(*_LIST_MARGINS)
+        self._rows_layout.setSpacing(_ROW_GAP_PX)
+        self._empty_label = QLabel(_EMPTY_LABEL_TEXT, self._rows_host)
+        self._empty_label.setObjectName("ExceptionEmptyLabel")
+        self._empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._rows_layout.addWidget(self._empty_label)
+        self._rows_layout.addStretch(1)
+        self.scroll_area.setWidget(self._rows_host)
+        body.addWidget(self.scroll_area)
+
+    # ----- 목록 구성 -----
+    def rule_rows(self) -> list[_RuleRow]:
+        """지금 그려진 규칙 줄 목록"""
+        rows: list[_RuleRow] = []
+        for index in range(self._rows_layout.count()):
+            item = self._rows_layout.itemAt(index)
+            widget = item.widget() if item is not None else None
+            if isinstance(widget, _RuleRow):
+                rows.append(widget)
+        return rows
+
+    def _clear_rows(self) -> None:
+        """지금 그려 둔 규칙 줄을 레이아웃에서 걷어냄"""
+        self._editing_index = None
+        for row in self.rule_rows():
+            self._rows_layout.removeWidget(row)
+            row.hide()
+            row.deleteLater()
+
+    def _rebuild_rows(self) -> None:
+        """규칙 목록과 매칭 수를 다시 그려 표시를 지금 상태에 맞춤"""
+        palette = get_active_palette()
+        self._clear_rows()
+        for index, entry in enumerate(self._entries):
+            row = _RuleRow(
+                index, entry, self._counter.count_for(entry.token), palette, self._rows_host
+            )
+            row.toggled.connect(self._on_row_toggled)
+            row.edit_requested.connect(self._on_row_edit_requested)
+            row.delete_requested.connect(self._on_row_delete)
+            row.edit_committed.connect(self._on_row_edit_committed)
+            row.edit_cancelled.connect(self._on_row_edit_cancelled)
+            self._rows_layout.insertWidget(self._rows_layout.count() - 1, row)
+        self._empty_label.setVisible(not self._entries)
+        self._refresh_strip()
+
+    def _refresh_strip(self) -> None:
+        """전체 토글 칩 문구, 합집합 제외 알약, 되돌리기와 다시 실행 가능 상태를 맞춤"""
+        count = len(self._entries)
+        all_on = count > 0 and all(entry.enabled for entry in self._entries)
+        self.master_chip.setText(MASTER_ON_LABEL if all_on else MASTER_OFF_LABEL)
+        self.master_chip.setToolTip(_MASTER_TOOLTIP_ALL_ON if all_on else _MASTER_TOOLTIP_HAS_OFF)
+        self.master_chip.setEnabled(count > 0 and not self._busy)
+        set_state_property(self.master_chip, "allOn", all_on)
+        excluded = self._counter.union_count(self._entries)
+        self.union_pill.setText(UNION_PILL_TEMPLATE.format(n=excluded))
+        set_state_property(self.union_pill, "hasHits", excluded > 0)
+        self.btn_undo.setEnabled(self._history.can_undo and not self._busy)
+        self.btn_redo.setEnabled(self._history.can_redo and not self._busy)
+        self._paint_strip_icons()
+
+    def _paint_strip_icons(self) -> None:
+        """되돌리기, 다시 실행 버튼 아이콘 색을 가능 상태에 맞춰 갱신"""
+        palette = get_active_palette()
+        for button in (self.btn_undo, self.btn_redo):
+            name = button.property("iconName")
+            color = palette.text_secondary if button.isEnabled() else palette.text_muted
+            set_button_icon(button, str(name), color=color, size=_ICON_SIZE_PX, pad_right=0)
+
+    # ----- 상태 변경 -----
+    def _apply_entries(self, entries: Sequence[RuleEntry], *, record: bool = True) -> None:
+        """바뀐 규칙 목록을 반영해 다시 그리고 적용 결과를 즉시 알림"""
+        if record:
+            self._history.record(self._entries)
+        self._entries = tuple(entries)
+        self._rebuild_rows()
+        self._refresh_composer()
+        self._emit_applied()
+
+    def _emit_applied(self) -> None:
+        """켜진 규칙과 꺼진 규칙 목록을 지금 바로 알림"""
+        self.rules_applied.emit(
+            [entry.token for entry in self._entries if entry.enabled],
+            [entry.token for entry in self._entries if not entry.enabled],
         )
-        return item
-
-    def _append_item(self, token: str, *, enabled: bool) -> bool:
-        clean = token.strip()
-        if not clean:
-            return False
-        lowered = clean.lower()
-        for row in range(self.rules_list.count()):
-            existing = self.rules_list.item(row)
-            if existing is not None and existing.text().strip().lower() == lowered:
-                return False
-        self._syncing_item = True
-        try:
-            self.rules_list.addItem(self._create_item(clean, enabled=enabled))
-        finally:
-            self._syncing_item = False
-        return True
-
-    def add_rule(self, token: str, *, enabled: bool = True) -> bool:
-        """새 예외 규칙을 검증 후 목록에 추가하고 성공 여부를 반환"""
-        clean = token.strip()
-        if not clean:
-            self._show_error("추가할 예외 규칙(키워드 또는 조건식)을 입력해 주세요.")
-            return False
-        _, err = validate_exception_token(clean)
-        if err:
-            self._show_error(f"예외 규칙 오류: {err}")
-            return False
-        if not self._append_item(clean, enabled=enabled):
-            self._show_error(f"이미 동일한 예외 규칙이 등록되어 있습니다: '{clean}'")
-            return False
-        self.rules_list.setCurrentRow(self.rules_list.count() - 1)
-        self._validate_all_rules()
-        self._update_button_states()
-        return True
-
-    def remove_selected_rule(self) -> bool:
-        """현재 선택된 예외 규칙 행을 목록에서 삭제"""
-        row = self.rules_list.currentRow()
-        if row < 0:
-            return False
-        taken = self.rules_list.takeItem(row)
-        del taken
-        self._validate_all_rules()
-        self._update_button_states()
-        return True
-
-    def move_selected(self, delta: int) -> bool:
-        """현재 선택된 예외 규칙의 순서를 위(-1) 또는 아래(+1)로 이동"""
-        row = self.rules_list.currentRow()
-        target = row + delta
-        if row < 0 or target < 0 or target >= self.rules_list.count():
-            return False
-        self._syncing_item = True
-        try:
-            item = self.rules_list.takeItem(row)
-            if item is None:
-                return False
-            self.rules_list.insertItem(target, item)
-            self.rules_list.setCurrentRow(target)
-        finally:
-            self._syncing_item = False
-        self._update_button_states()
-        return True
-
-    def set_all_enabled(self, enabled: bool) -> None:
-        """목록 내 모든 예외 규칙의 활성 체크 상태를 일괄 전환"""
-        state = Qt.CheckState.Checked if enabled else Qt.CheckState.Unchecked
-        self._syncing_item = True
-        try:
-            for row in range(self.rules_list.count()):
-                item = self.rules_list.item(row)
-                if item is not None:
-                    item.setCheckState(state)
-        finally:
-            self._syncing_item = False
-        self._validate_all_rules()
-        self._update_button_states()
 
     def get_tokens(self) -> tuple[list[str], list[str]]:
-        """현재 목록의 (활성 규칙 리스트, 비활성 규칙 리스트) 쌍을 순서대로 반환"""
-        active: list[str] = []
-        disabled: list[str] = []
-        for row in range(self.rules_list.count()):
-            item = self.rules_list.item(row)
-            if item is None:
-                continue
-            text = item.text().strip()
-            if not text:
-                continue
-            if item.checkState() == Qt.CheckState.Checked:
-                active.append(text)
-            else:
-                disabled.append(text)
-        return active, disabled
+        """현재 목록의 (활성 규칙 목록, 비활성 규칙 목록)"""
+        return (
+            [entry.token for entry in self._entries if entry.enabled],
+            [entry.token for entry in self._entries if not entry.enabled],
+        )
+
+    def set_videos(self, videos: Sequence[VideoProps]) -> None:
+        """매칭 수를 셀 영상 목록을 바꾸고 표시를 갱신"""
+        self._counter.set_videos(videos)
+        self._rebuild_rows()
+        self._on_input_changed(self.input_rule.text())
+
+    def sync_tokens(
+        self,
+        active_tokens: list[str],
+        disabled_tokens: list[str] | None = None,
+    ) -> None:
+        """외부 예외 규칙으로 목록을 맞춤. 되돌리기 기록은 세션 동안 유지"""
+        self._entries = normalize_tokens(active_tokens, disabled_tokens or [])
+        self._rebuild_rows()
+        self._refresh_composer()
+
+    def set_busy(self, busy: bool) -> None:
+        """백그라운드 작업 중에는 입력과 규칙 변경을 잠금"""
+        self._busy = busy
+        self.input_rule.setEnabled(not busy)
+        self.btn_add.setEnabled(not busy and self._can_add(self.input_rule.text()))
+        self._refresh_strip()
+
+
+    # ----- 입력 영역 -----
+    def _validate_input(self, text: str) -> str | None:
+        """입력 문구의 오류 문구. 비었으면 None, 중복과 구문 오류를 차례로 봄"""
+        clean = text.strip()
+        if not clean:
+            return None
+        lowered = clean.lower()
+        if any(entry.token.lower() == lowered for entry in self._entries):
+            return _DUPLICATE_ERROR.format(token=clean)
+        _, err = validate_exception_token(clean)
+        return f"예외 규칙 오류: {err}" if err else None
+
+    def _can_add(self, text: str) -> bool:
+        """지금 추가할 수 있는 입력인지"""
+        return bool(text.strip()) and self._validate_input(text) is None
+
+    def _refresh_composer(self) -> None:
+        """규칙 목록이 바뀐 뒤에도 입력 문구의 중복, 구문 오류와 추가 버튼 상태를 다시 맞춤"""
+        self._on_input_changed(self.input_rule.text())
+
+    def _on_input_changed(self, text: str) -> None:
+        """입력이 바뀌면 매칭 미리 보기, 오류 안내, 추가 버튼 상태를 함께 갱신"""
+        clean = text.strip()
+        error = self._validate_input(text)
+        self.btn_add.setEnabled(not self._busy and self._can_add(text))
+        set_state_property(self.input_rule, "invalid", bool(clean) and error is not None)
+        if clean and error is None:
+            matches = self._counter.count_for(clean)
+            self.match_pill.setText(_MATCH_PILL_TEMPLATE.format(n=matches))
+            self.match_pill.setVisible(True)
+        else:
+            self.match_pill.setVisible(False)
+        self._show_error(error or "")
 
     def _show_error(self, message: str) -> None:
+        """오류 안내 라벨 표시를 맞춤. 빈 문구면 숨김"""
         if message:
             self.lbl_error.setText(message)
             self.lbl_error.setVisible(True)
@@ -271,98 +555,186 @@ class ExceptionRulesDialog(QDialog, ThemeAwareMixin):
             self.lbl_error.clear()
             self.lbl_error.setVisible(False)
 
-    def _validate_all_rules(self) -> bool:
-        seen: set[str] = set()
-        for row in range(self.rules_list.count()):
-            item = self.rules_list.item(row)
-            if item is None:
-                continue
-            text = item.text().strip()
-            if not text:
-                continue
-            lowered = text.lower()
-            if lowered in seen:
-                self._show_error(f"중복된 예외 규칙이 있습니다: '{text}'")
-                self.btn_apply.setEnabled(False)
-                return False
-            seen.add(lowered)
-            _, err = validate_exception_token(text)
-            if err:
-                self._show_error(f"예외 규칙 오류 ({text}): {err}")
-                self.btn_apply.setEnabled(False)
-                return False
-        self._show_error("")
-        self.btn_apply.setEnabled(not self._busy)
-        return True
-
-    def set_busy(self, busy: bool) -> None:
-        """백그라운드 작업 중 적용 버튼 활성 상태 제어"""
-        self._busy = busy
-        self._validate_all_rules()
-
-    def sync_tokens(
-        self,
-        active_tokens: list[str],
-        disabled_tokens: list[str] | None = None,
-    ) -> None:
-        """외부 예외 규칙으로 편집 목록을 초기화해 동기화"""
-        self._syncing_item = True
-        try:
-            self.rules_list.clear()
-            for tok in active_tokens:
-                self._append_item(tok, enabled=True)
-            for tok in disabled_tokens or []:
-                self._append_item(tok, enabled=False)
-        finally:
-            self._syncing_item = False
-        self._validate_all_rules()
-        self._update_button_states()
-
-    def _update_button_states(self, *_args: object) -> None:
-        row = self.rules_list.currentRow()
-        count = self.rules_list.count()
-        has_sel = 0 <= row < count
-        self.btn_edit.setEnabled(has_sel)
-        self.btn_delete.setEnabled(has_sel)
-        self.btn_move_up.setEnabled(has_sel and row > 0)
-        self.btn_move_down.setEnabled(has_sel and row < count - 1)
-        self.btn_enable_all.setEnabled(count > 0)
-        self.btn_disable_all.setEnabled(count > 0)
-
     def _on_add_clicked(self) -> None:
+        if self._busy:
+            return
         if self.add_rule(self.input_rule.text(), enabled=True):
             self.input_rule.clear()
             self.input_rule.setFocus()
 
-    def _on_edit_selected(self) -> None:
-        item = self.rules_list.currentItem()
-        if item is not None:
-            self.rules_list.editItem(item)
+    def add_rule(self, token: str, *, enabled: bool = True) -> bool:
+        """새 규칙을 검증해 목록 끝에 추가하고 성공 여부를 반환"""
+        clean = token.strip()
+        if not clean:
+            self._show_error("추가할 예외 규칙(단어 또는 조건식)을 입력해 주세요.")
+            return False
+        error = self._validate_input(clean)
+        if error is not None:
+            self._show_error(error)
+            return False
+        self._apply_entries([*self._entries, RuleEntry(clean, enabled)])
+        return True
 
-    def _on_item_changed(self, item: QListWidgetItem) -> None:
-        if self._syncing_item:
+    def remove_rule(self, index: int) -> bool:
+        """지정 위치의 규칙을 삭제"""
+        if not 0 <= index < len(self._entries):
+            return False
+        entries = list(self._entries)
+        del entries[index]
+        self._apply_entries(entries)
+        return True
+
+    def set_all_enabled(self, enabled: bool) -> None:
+        """모든 규칙의 켜짐 상태를 일괄 전환"""
+        if not self._entries:
             return
-        cleaned = item.text().strip()
-        if not cleaned:
-            row = self.rules_list.row(item)
-            if row >= 0:
-                taken = self.rules_list.takeItem(row)
-                del taken
-        elif cleaned != item.text():
-            self._syncing_item = True
-            try:
-                item.setText(cleaned)
-            finally:
-                self._syncing_item = False
-        self._validate_all_rules()
-        self._update_button_states()
+        if all(entry.enabled == enabled for entry in self._entries):
+            return
+        self._apply_entries([with_enabled(entry, enabled) for entry in self._entries])
 
-    def _on_apply_clicked(self) -> None:
-        if not self._busy and self._validate_all_rules():
-            active, disabled = self.get_tokens()
-            self.rules_applied.emit(active, disabled)
-            self.accept()
+    def _on_master_clicked(self) -> None:
+        all_on = bool(self._entries) and all(entry.enabled for entry in self._entries)
+        self.set_all_enabled(not all_on)
+
+    # ----- 줄 조작 -----
+    def _on_row_toggled(self, index: int, enabled: bool) -> None:
+        if not 0 <= index < len(self._entries):
+            return
+        entries = list(self._entries)
+        entries[index] = with_enabled(entries[index], enabled)
+        self._apply_entries(entries)
+
+    def _on_row_delete(self, index: int) -> None:
+        self.remove_rule(index)
+
+    def _on_row_edit_requested(self, index: int) -> None:
+        rows = self.rule_rows()
+        if not 0 <= index < len(rows):
+            return
+        self._editing_index = index
+        rows[index].begin_edit()
+
+    def _on_row_edit_cancelled(self, _index: int) -> None:
+        self._editing_index = None
+
+    def _on_row_edit_committed(self, index: int, text: str) -> None:
+        """인라인 편집 확정. 중복이나 구문 오류면 원래 문구로 되돌림"""
+        self._editing_index = None
+        if not 0 <= index < len(self._entries):
+            self._rebuild_rows()
+            return
+        current = self._entries[index]
+        clean = text.strip()
+        if not clean or clean == current.token:
+            self._rebuild_rows()
+            return
+        lowered = clean.lower()
+        duplicate = any(
+            position != index and entry.token.lower() == lowered
+            for position, entry in enumerate(self._entries)
+        )
+        if duplicate:
+            self._rebuild_rows()
+            self._show_error(_DUPLICATE_ERROR.format(token=clean))
+            return
+        _, err = validate_exception_token(clean)
+        if err:
+            self._rebuild_rows()
+            self._show_error(f"예외 규칙 오류: {err}")
+            return
+        entries = list(self._entries)
+        entries[index] = RuleEntry(clean, current.enabled)
+        self._apply_entries(entries)
+
+    def cancel_inline_edit(self) -> bool:
+        """인라인 편집 중이면 그 편집만 취소하고 True 반환"""
+        index = self._editing_index
+        if index is None:
+            return False
+        self._editing_index = None
+        rows = self.rule_rows()
+        if 0 <= index < len(rows):
+            rows[index].cancel_edit()
+        return True
+
+    # ----- 되돌리기 -----
+    def undo(self) -> bool:
+        """바로 앞 규칙 목록으로 되돌리고 적용 결과를 즉시 알림"""
+        if self._busy:
+            return False
+        previous = self._history.undo(self._entries)
+        if previous is None:
+            return False
+        self._entries = previous
+        self._rebuild_rows()
+        self._refresh_composer()
+        self._emit_applied()
+        return True
+
+    def redo(self) -> bool:
+        """되돌린 규칙 목록을 다시 적용하고 결과를 즉시 알림"""
+        if self._busy:
+            return False
+        restored = self._history.redo(self._entries)
+        if restored is None:
+            return False
+        self._entries = restored
+        self._rebuild_rows()
+        self._refresh_composer()
+        self._emit_applied()
+        return True
+
+
+    # ----- 키 입력과 테마 -----
+    def _allows_native_text_undo(self) -> bool:
+        """문구 입력에 글자가 있거나 줄 편집 중이면 그 위젯의 자체 되돌리기를 쓰게 함"""
+        return self._editing_index is not None or (
+            self.input_rule.hasFocus() and bool(self.input_rule.text())
+        )
+
+    def eventFilter(self, a0: QObject | None, a1: QEvent | None) -> bool:
+        """Esc로 줄 편집만 먼저 취소하고, Ctrl+Z, Ctrl+Y를 규칙 되돌리기로 연결
+
+        - 입력에 글자가 있거나 줄을 편집하는 동안에는 원래 위젯의 텍스트 되돌리기를 그대로 씀
+        """
+        if (
+            a1 is not None
+            and a1.type() == QEvent.Type.KeyPress
+            and isinstance(a1, QKeyEvent)
+            and self.isVisible()
+        ):
+            key = a1.key()
+            modifiers = a1.modifiers()
+            if key == Qt.Key.Key_Escape:
+                if self.cancel_inline_edit():
+                    return True
+                self.close()
+                return True
+            control = bool(modifiers & Qt.KeyboardModifier.ControlModifier)
+            shift = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
+            if (
+                control
+                and key in (Qt.Key.Key_Z, Qt.Key.Key_Y)
+                and not self._allows_native_text_undo()
+            ):
+                if key == Qt.Key.Key_Y or shift:
+                    self.redo()
+                else:
+                    self.undo()
+                return True
+        return super().eventFilter(a0, a1)
 
     def apply_theme(self, palette: ThemePalette) -> None:
-        """활성 테마 팔레트에 맞춰 대화상자 스타일시트를 즉시 갱신"""
+        """활성 테마 팔레트로 팝오버 스타일시트와 아이콘 색을 갱신"""
         self.setStyleSheet(build_stylesheet(palette))
+        set_button_icon(
+            self.btn_add,
+            "corner-down-left",
+            color=palette.text_on_accent,
+            size=_ICON_SIZE_PX,
+            pad_right=0,
+        )
+        self._paint_strip_icons()
+        for row in self.rule_rows():
+            row.refresh_icons(palette)
+

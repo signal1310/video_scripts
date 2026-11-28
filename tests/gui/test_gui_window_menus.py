@@ -305,20 +305,67 @@ class TestGUIWindowMenus(GuiWindowTestCase):
             self.assertEqual(mw.table_view.property("compact"), "true")
             self.assertTrue(mw.menu.act_compact_table.isChecked())
 
-    def test_exception_editor_opens_independent_window_and_persists_apply(self) -> None:
-        """예외 규칙 편집기가 독립 비모달 창으로 열리고, 적용 시 활성/비활성 목록이 분리 저장됨을 검증"""
+    def test_exception_editor_opens_popover_and_persists_apply(self) -> None:
+        """예외 규칙 팝오버가 헤더 버튼 아래에 열리고, 실시간 변경이 활성/비활성 목록으로 저장됨을 검증"""
         mw, _, _ = self._menu_window()
         mw.menu.act_exception_editor.trigger()
         dialog = mw.dialogs.exception_dialog
         assert dialog is not None
-        assert_independent_window(self, dialog)
+        self.assertTrue(dialog.isVisible())
+        self.assertTrue(dialog.windowFlags() & Qt.WindowType.Popup)
+        self.assertIs(dialog.parentWidget(), mw)
 
-        dialog.sync_tokens(["keep_me"], ["paused_rule"])
-        dialog.btn_apply.click()
+        dialog.sync_tokens(["keep_me"], [])
+        dialog.add_rule("paused_rule", enabled=False)
         self.assertEqual(mw.filter_bar.get_exception_tokens(), ["keep_me"])
         self.assertEqual(mw.header_bar.btn_edit_exceptions.text(), "")
         self.assertIn("비활성 규칙: 1개", mw.header_bar.btn_edit_exceptions.toolTip())
         self.assertEqual(load_app_state().ui.disabled_exception_tokens, ["paused_rule"])
+
+    def test_exception_popover_anchors_below_button_with_live_match_counts(self) -> None:
+        """헤더 버튼을 누르면 팝오버가 버튼 아래에 열리고, 표에 불러온 영상으로 매칭 수를 세는지 검증"""
+        mw, _ = self._loaded_window()
+        button = mw.header_bar.btn_edit_exceptions
+        button.click()
+        dialog = mw.dialogs.exception_dialog
+        assert dialog is not None
+        self.assertTrue(dialog.isVisible())
+        top_left = dialog.mapToGlobal(dialog.rect().topLeft())
+        anchor_bottom = button.mapToGlobal(button.rect().bottomLeft())
+        self.assertGreaterEqual(top_left.y(), anchor_bottom.y())
+        # - 오른쪽 화면 밖으로 넘치면 화면 안으로 밀리므로 앵커보다 오른쪽에 놓이지 않음
+        self.assertLessEqual(top_left.x(), anchor_bottom.x())
+
+        dialog.sync_tokens(["가나다", 'v.codec == "hevc"'], [])
+        self.assertEqual([row.badge.text() for row in dialog.rule_rows()], ["2개", "1개"])
+        # - 두 번째 영상이 두 규칙에 모두 걸리므로 합집합은 2개
+        self.assertEqual(dialog.union_pill.text(), "2개 제외")
+
+        dialog.master_chip.click()
+        self.assertEqual(mw.filter_bar.get_exception_tokens(), [])
+        self.assertEqual(load_app_state().ui.disabled_exception_tokens, ["가나다", 'v.codec == "hevc"'])
+
+    def test_exception_popover_with_collapsed_top_area_uses_window_center(self) -> None:
+        """위 영역을 접어 헤더 버튼이 숨은 채 메뉴로 열면 보이지 않는 버튼이 아니라 창 가운데에 열려야 함"""
+        mw, _, _ = self._menu_window()
+        mw.resize(900, 700)
+        mw.show()
+        mw.top_area.set_collapsed(True)
+        _APP.processEvents()
+        self.assertFalse(mw.header_bar.isVisible())
+
+        mw.menu.act_exception_editor.trigger()
+        _APP.processEvents()
+        dialog = mw.dialogs.exception_dialog
+        assert dialog is not None
+        self.assertTrue(dialog.isVisible())
+        self.assertTrue(dialog._toggle_rect_global.isEmpty())
+
+        frame = mw.frameGeometry()
+        top_left = dialog.mapToGlobal(dialog.rect().topLeft())
+        center = dialog.mapToGlobal(dialog.rect().center())
+        self.assertTrue(frame.contains(top_left), (top_left, frame))
+        self.assertTrue(frame.contains(center), (center, frame))
 
     def test_selection_actions_follow_selected_row_and_busy_state(self) -> None:
         """행 선택 시 경로 복사, 재생 액션이 활성화되고 작업 중에는 스캔이 잠기고 취소가 열림을 검증"""

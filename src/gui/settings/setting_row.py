@@ -31,6 +31,9 @@ from src.gui.widgets.custom_spinbox import CustomIntegerSpinBox
 
 # - 저장 값이 배수인 설정을 퍼센트로 보여 줄 때 쓰는 배율
 PERCENT_SCALE: int = 100
+# - 선택 목록 콤보박스 최소 너비와 여유(가장 긴 항목이 잘리지 않게)
+COMBO_MIN_WIDTH: int = 145
+COMBO_WIDTH_PADDING: int = 10
 
 
 class SettingRow(QFrame, ThemeAwareMixin):
@@ -428,7 +431,7 @@ def make_combo_row(
     combo = ScrollSafeComboBox()
     for label, val in choices:
         combo.addItem(label, val)
-    combo.setFixedWidth(max(145, combo.sizeHint().width() + 10))
+    fit_combo_width(combo)
     _register_setting_row(
         rows,
         layout,
@@ -439,3 +442,22 @@ def make_combo_row(
         default_val,
     )
     return combo
+
+
+def fill_combo(combo: QComboBox, choices: tuple[tuple[str, Any], ...], selected: Any) -> None:
+    """선택 목록을 통째로 바꾸고 지정 값을 다시 고름. 목록에 없으면 첫 항목을 고름"""
+    combo.blockSignals(True)
+    try:
+        combo.clear()
+        for label, val in choices:
+            combo.addItem(label, val)
+        index = combo.findData(selected)
+        combo.setCurrentIndex(index if index >= 0 else 0)
+        fit_combo_width(combo)
+    finally:
+        combo.blockSignals(False)
+
+
+def fit_combo_width(combo: QComboBox) -> None:
+    """선택 목록 길이가 바뀌어도 가장 긴 항목이 잘리지 않게 콤보박스 너비를 다시 맞춤"""
+    combo.setFixedWidth(max(COMBO_MIN_WIDTH, combo.sizeHint().width() + COMBO_WIDTH_PADDING))

@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMessageBox
 from src.core.analysis.system_probe import SystemSpeedRecommendation
 from src.core.config import (
     CONTAINER_POLICY_MP4,
+    ENCODE_CODEC_CHOICES,
     NAME_CONFLICT_SKIP,
     PRECISE_QUALITY_MODE_CHOICES,
     RESULT_POLICY_ARCHIVE,
@@ -23,7 +24,7 @@ from src.core.config import (
     EncodeConfig,
     ExecutionConfig,
 )
-from src.core.encode.encoder_trial import TRIAL_FAILED_REASON, EncoderTrialCache
+from src.core.encode.encoder_trial import NOT_LISTED_REASON, TRIAL_FAILED_REASON, EncoderTrialCache
 from src.core.encode.ffmpeg_capability import FfmpegCapability
 from src.core.encode_tag import ENCODE_TAG_MODE_HIDDEN
 from src.gui.settings import settings_dialog as dialog_module
@@ -393,9 +394,10 @@ class ExecutionTabPanelTests(GuiTestCase):
         self.assertTrue(panel.section_advanced.is_expanded())
 
     def test_codec_status_follows_the_encoder_list_and_the_trial_result(self) -> None:
-        """목표 인코딩 방식이 목록에 있고 시험에 성공하면 사용 가능을, 목록에 없으면 목록 사유를 오류 스타일로 보여 주는지 검증"""
+        """목표 인코딩 방식이 목록에 있고 시험에 성공하면 사용 가능을 보여 주는지 검증"""
         capability = FfmpegCapability(
-            "ffmpeg", "ffmpeg version 6.1", (6, 1), encoders=frozenset({"hevc_nvenc"}), usable=True,
+            "ffmpeg", "ffmpeg version 6.1", (6, 1),
+            encoders=frozenset({"hevc_nvenc", "libx264"}), usable=True,
         )
         panel = ExecutionTabPanel(
             ExecutionConfig(), EncodeConfig(encode_codec="hevc_nvenc"),
@@ -407,8 +409,66 @@ class ExecutionTabPanelTests(GuiTestCase):
         self.assertFalse(panel.lbl_codec_status.isHidden())
 
         panel.combo_encode_codec.setCurrentIndex(panel.combo_encode_codec.findData("libx264"))
-        self.assertEqual(panel.lbl_codec_status.text(), f"{CODEC_UNAVAILABLE_PREFIX}FFmpeg에 이 인코더가 없습니다")
+        self.assertEqual(panel.lbl_codec_status.text(), CODEC_AVAILABLE_TEXT)
+
+    def test_saved_encoder_missing_from_the_listing_stays_selected_with_reason(self) -> None:
+        """저장된 선택이 FFmpeg 목록에 없으면 선택지에 남겨 두고 목록 사유를 오류 스타일로 보여 주는지 검증"""
+        capability = FfmpegCapability(
+            "ffmpeg", "ffmpeg version 6.1", (6, 1), encoders=frozenset({"hevc_nvenc"}), usable=True,
+        )
+        panel = ExecutionTabPanel(
+            ExecutionConfig(), EncodeConfig(encode_codec="libx265"),
+            probe=_probe_returning(capability), trial=_trial_returning(),
+        )
+
+        panel.refresh_ffmpeg_status()
+
+        self.assertEqual(panel.combo_encode_codec.currentData(), "libx265")
+        self.assertEqual(panel.lbl_codec_status.text(), f"{CODEC_UNAVAILABLE_PREFIX}{NOT_LISTED_REASON}")
         self.assertEqual(panel.lbl_codec_status.objectName(), "ErrorHintLabel")
+
+    def test_av1_choices_appear_when_the_trial_passes_and_default_hevc_stays(self) -> None:
+        """시험을 통과한 AV1 두 인코더가 선택지에 나타나고 기본 선택은 HEVC로 남는지 검증"""
+        names = frozenset(name for _, name in ENCODE_CODEC_CHOICES)
+        capability = FfmpegCapability(
+            "ffmpeg", "ffmpeg version 6.1", (6, 1), encoders=names, usable=True,
+        )
+        panel = ExecutionTabPanel(
+            ExecutionConfig(), EncodeConfig(),
+            probe=_probe_returning(capability), trial=_trial_returning(),
+        )
+
+        panel.refresh_ffmpeg_status()
+
+        data = [panel.combo_encode_codec.itemData(i) for i in range(panel.combo_encode_codec.count())]
+        self.assertIn("av1_nvenc", data)
+        self.assertIn("libsvtav1", data)
+        self.assertEqual(panel.combo_encode_codec.currentData(), "hevc_nvenc")
+        self.assertEqual(panel.lbl_codec_status.text(), CODEC_AVAILABLE_TEXT)
+
+    def test_encoder_that_fails_the_trial_is_hidden_from_choices(self) -> None:
+        """시험에 실패한 인코더는 목록에 있어도 선택지에서 빠지고 성공한 인코더는 남는지 검증"""
+        names = frozenset(name for _, name in ENCODE_CODEC_CHOICES)
+
+        def runner(command: list[str], _timeout: float) -> int:
+            encoder = command[command.index("-c:v") + 1]
+            return 1 if encoder == "av1_nvenc" else 0
+
+        capability = FfmpegCapability(
+            "ffmpeg", "ffmpeg version 6.1", (6, 1), encoders=names, usable=True,
+        )
+        panel = ExecutionTabPanel(
+            ExecutionConfig(), EncodeConfig(),
+            probe=_probe_returning(capability),
+            trial=EncoderTrialCache(runner=runner, spawn=_run_now),
+        )
+
+        panel.refresh_ffmpeg_status()
+
+        data = [panel.combo_encode_codec.itemData(i) for i in range(panel.combo_encode_codec.count())]
+        self.assertNotIn("av1_nvenc", data)
+        self.assertIn("libsvtav1", data)
+        self.assertEqual(panel.combo_encode_codec.currentData(), "hevc_nvenc")
 
     def test_trial_failure_shows_its_reason_in_error_style(self) -> None:
         """시험 인코딩에 실패한 목표 인코딩 방식은 시험 실패 사유를 오류 스타일로 보여 주는지 검증"""

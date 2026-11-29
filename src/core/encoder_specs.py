@@ -10,6 +10,10 @@ from dataclasses import dataclass
 NVENC_BASE_ARGS: tuple[str, ...] = ("-preset:v", "p4", "-tune:v", "hq", "-rc", "vbr", "-level:v", "auto")
 X265_BASE_ARGS: tuple[str, ...] = ("-preset:v", "medium")
 X264_BASE_ARGS: tuple[str, ...] = ("-preset:v", "medium")
+# - SVT-AV1 프리셋 4(medium). 12.25절 AV1 실측과 200 재검산이 이 프리셋 조건의 값
+SVT_AV1_BASE_ARGS: tuple[str, ...] = ("-preset:v", "4")
+# - av1_nvenc의 `-profile` 타입은 정수이며, AV1 Main은 0(문자열 main은 파싱에서 거부됨)
+AV1_NVENC_MAIN_PROFILE: str = "0"
 DEFAULT_ENCODER_NAME: str = "hevc_nvenc"
 
 MACROBLOCK_SIZE_PX: int = 16
@@ -56,7 +60,7 @@ class EncoderSpec:
 
 ENCODER_SPECS: tuple[EncoderSpec, ...] = (
     EncoderSpec(
-        "hevc_nvenc", "hevc", "HEVC (NVENC GPU)", "-cq:v", 0.0, 51.0, False, True,
+        "hevc_nvenc", "hevc", "HEVC (NVENC GPU, 기본)", "-cq:v", 0.0, 51.0, False, True,
         NVENC_BASE_ARGS, "main", 3, True,
     ),
     EncoderSpec(
@@ -80,14 +84,15 @@ ENCODER_SPECS: tuple[EncoderSpec, ...] = (
         "hevc_amf", "hevc", "HEVC (AMD AMF)", None, 0.0, 51.0, True, False,
         (), None, 3, False,
     ),
-    # - AV1 계열은 4단계 척도 매핑 후 5단계에서 활성화(결정 22)
+    # - AV1 계열은 5단계에서 활성화(결정 22). 능력 시험에 실패한 인코더는 화면 선택지에서 숨김
+    # - av1_nvenc의 프로파일 옵션은 정수만 받으므로 Main을 "0"으로 지정(200 프로파일 문법 확인)
     EncoderSpec(
         "av1_nvenc", "av1", "AV1 (NVENC GPU, RTX 40+)", "-cq:v", 0.0, 63.0, False, True,
-        NVENC_BASE_ARGS, "main", 5, False,
+        NVENC_BASE_ARGS, AV1_NVENC_MAIN_PROFILE, 5, True,
     ),
     EncoderSpec(
         "libsvtav1", "av1", "AV1 (CPU SVT-AV1)", "-crf", 0.0, 63.0, True, False,
-        (), None, 5, False,
+        SVT_AV1_BASE_ARGS, None, 5, True,
     ),
 )
 
@@ -99,15 +104,16 @@ ENCODE_REFERENCE_FAMILY: str = "h264"
 ENCODE_FAMILY_LABELS: dict[str, str] = {"hevc": "HEVC", "h264": "H.264", "av1": "AV1"}
 FAMILY_HEVC: str = "hevc"
 FAMILY_H264: str = "h264"
-# - 계열별로 코덱을 표준으로 담는 컨테이너 확장자(결정 8). None은 아직 확인하지 않은 계열(AV1은 5단계에서 확인)
+# - 계열별로 코덱을 표준으로 담는 컨테이너 확장자(결정 8). None은 아직 확인하지 않은 계열
+# - AV1은 MP4(`av01`)와 MKV를 표준으로 담고, MOV는 원본 형식을 유지하지 않고 MP4로 저장
 FAMILY_STANDARD_CONTAINERS: dict[str, frozenset[str] | None] = {
     "h264": frozenset({"mp4", "mov", "mkv", "ts", "flv", "avi"}),
     "hevc": frozenset({"mp4", "mov", "mkv", "ts"}),
-    "av1": None,
+    "av1": frozenset({"mp4", "mkv"}),
 }
 # - 인코딩 태그(결정 28)를 기록할 수 있는 컨테이너 확장자
 TAG_RECORDABLE_CONTAINERS: frozenset[str] = frozenset({"mp4", "mov", "mkv"})
-_PENDING_CONTAINER_REASON: str = "5단계에서 확인"
+_PENDING_CONTAINER_REASON: str = "출력 형식 규칙을 확인하지 않은 계열"
 
 
 def keep_container_block_reason(ext: str, family: str) -> str | None:

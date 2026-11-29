@@ -37,7 +37,7 @@ from src.core.encode.ffmpeg_capability import FfmpegCapability, probe_ffmpeg_cap
 from src.core.encode_tag import normalize_tag_name
 from src.core.encoder_specs import get_encode_codec_family
 from src.gui.settings.collapsible_section import CollapsibleSection
-from src.gui.settings.execution_status import STATUS_OBJECT_ERROR, codec_status, ffmpeg_status
+from src.gui.settings.execution_status import STATUS_OBJECT_ERROR, codec_choices, codec_status, ffmpeg_status
 from src.gui.settings.execution_texts import (
     AFTER_COMPLETE_CHOICES,
     CONTAINER_CHOICES,
@@ -78,6 +78,7 @@ from src.gui.settings.setting_controls import (
 from src.gui.settings.setting_row import (
     PERCENT_SCALE,
     SettingRow,
+    fill_combo,
     make_combo_row,
     make_float_spin_row,
     make_int_spin_row,
@@ -602,13 +603,21 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
 
 
     def _refresh_codec_status(self) -> None:
-        """목표 인코딩 방식의 이 PC 사용 가능 여부 줄을 갱신하고, 문구가 없으면 줄을 숨김. 시험 중이면 끝날 때까지 주기적으로 다시 확인"""
-        status = codec_status(self._capability, str(self.combo_encode_codec.currentData() or ""), self._trial)
+        """목표 인코딩 방식의 이 PC 사용 가능 여부 줄을 갱신하고, 문구가 없으면 줄을 숨김
+
+        - 시험에 실패한 인코더는 선택지에서 빼고, 목록이 바뀌면 현재 선택을 유지한 채 다시 채움
+        - 시험이 진행 중이면 끝날 때까지 주기적으로 다시 확인
+        """
+        selected = str(self.combo_encode_codec.currentData() or "")
+        options = codec_choices(self._capability, self._trial, selected=selected)
+        if options.choices != _combo_items(self.combo_encode_codec):
+            fill_combo(self.combo_encode_codec, options.choices, selected)
+        status = codec_status(self._capability, selected, self._trial)
         self.lbl_codec_status.setObjectName(status.object_name)
         self.lbl_codec_status.setText(status.text)
         self.lbl_codec_status.setVisible(bool(status.text))
         _repolish(self.lbl_codec_status)
-        if status.pending:
+        if status.pending or options.pending:
             self._trial_poll.start()
 
     def showEvent(self, event: QShowEvent | None) -> None:
@@ -695,6 +704,11 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
     def _emit_changed(self) -> None:
         if not self._loading:
             self.changed.emit()
+
+
+def _combo_items(combo: QComboBox) -> tuple[tuple[str, str], ...]:
+    """콤보박스의 현재 항목 (표시 이름, 값) 목록"""
+    return tuple((combo.itemText(i), str(combo.itemData(i))) for i in range(combo.count()))
 
 
 def _repolish(widget: QWidget) -> None:

@@ -355,8 +355,8 @@ flowchart LR
 | `libx264` | H.264/CPU | `-crf:v`(0~51, 소수) | `-preset:v medium -crf:v Q`(샤나 기준 없음) | 3 |
 | `hevc_amf` | HEVC/AMD | 정수 | 품질 모드 인자는 3단계에서 FFmpeg 문서와 장치로 확정 후 사용자 보고 | 3 (보류, 13절) |
 | `hevc_qsv` | HEVC/Intel | `-global_quality`(1~51, 정수) | 같음 | 3 (보류, 13절) |
-| `av1_nvenc` | AV1/NVIDIA | `-cq:v`(0~63, 소수) | 4단계 매핑 후 확정 | 5 |
-| `libsvtav1` | AV1/CPU | `-crf`(0~63, 정수) | 4단계 매핑 후 확정 | 5 |
+| `av1_nvenc` | AV1/NVIDIA | `-cq:v`(0~63, 소수) | `hevc_nvenc`와 같은 구성, `-profile:v 0`(Main 정수, 12.25절 200 문법 확인). 활성은 5단계, 능력 시험 실패 시 선택지 숨김 | 5 |
+| `libsvtav1` | AV1/CPU | `-crf`(0~63, 정수) | `-preset:v 4`(medium) + `-crf Q`(12.25절 200 프리셋 4 재검산) | 5 |
 
 - 모든 인코더 공통 추가 인자(3단계): 결정 7 키프레임 인자, `-fps_mode passthrough`, 결정 8 매핑, 색 정보, HEVC는 `-tag:v hvc1`(MP4/MOV), 처리 표식(커밋 4까지 MP4/MOV `-movflags +use_metadata_tags`와 태그, 커밋 4b부터 결정 28)
 - 축소 경로: `-vf <scale 식>`(NVENC는 샤나 동치로 `-b:v 0 -maxrate <규격값> -bufsize <2배>`, x265는 같은 값을 `-maxrate`/`-bufsize`로)

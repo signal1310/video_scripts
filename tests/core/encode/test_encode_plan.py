@@ -20,8 +20,10 @@ from src.core.encode.encode_plan import (
     build_encode_plan,
     choose_container,
     plan_stream_actions,
+    retarget_encoder,
 )
 from src.core.encode.stream_layout import StreamLayout, parse_stream_layout
+from src.core.encoder_specs import AV1_NVENC_MAIN_PROFILE
 
 _VIDEO: dict[str, object] = {"codec_type": "video", "codec_name": "h264", "field_order": "progressive"}
 _COVER: dict[str, object] = {"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}}
@@ -147,6 +149,81 @@ class TestTenBitSdrPixelFormat(unittest.TestCase):
                 self.assertEqual(plan.pixel_format, DEFAULT_PIXEL_FORMAT)
                 self.assertEqual(plan.profile, expected_profile)
                 self.assertEqual(plan.downgrade_reason, "")
+
+
+class TestRetargetEncoder(unittest.TestCase):
+    """계획을 다른 인코더로 옮길 때 인코더 종속 값이 다시 계산되는지 검증(측정, 정밀 결정 복제 경로)"""
+
+    _TEN_BIT = parse_stream_layout(
+        {
+            "streams": [
+                {
+                    "index": 0,
+                    "codec_type": "video",
+                    "codec_name": "hevc",
+                    "pix_fmt": "yuv420p10le",
+                    "color_transfer": "bt709",
+                }
+            ]
+        }
+    )
+    _EIGHT_BIT = parse_stream_layout(
+        {"streams": [{"index": 0, "codec_type": "video", "codec_name": "hevc", "pix_fmt": "yuv420p"}]}
+    )
+
+    def _base(self, layout: StreamLayout) -> EncodePlan:
+        return build_encode_plan(
+            source_path="in.mkv",
+            part_path="out.mkv.part",
+            output_path="out.mkv",
+            source_ext="mkv",
+            encoder="hevc_nvenc",
+            quality=22.0,
+            fps=30.0,
+            layout=layout,
+            container_policy=CONTAINER_POLICY_KEEP,
+            tag_value="v=1",
+            crop_filter="crop=1900:1060:10:10",
+        )
+
+    def test_clone_picks_the_new_profile_and_compatible_pixel_format(self) -> None:
+        """HEVC 10비트 계획을 libsvtav1로 옮기면 8비트 형식과 프로파일 없음으로 바뀌는지 검증"""
+        base = self._base(self._TEN_BIT)
+        self.assertEqual(base.pixel_format, NVENC_TEN_BIT_PIXEL_FORMAT)
+        self.assertEqual(base.profile, TEN_BIT_PROFILE)
+
+        svt = retarget_encoder(base, "libsvtav1", self._TEN_BIT)
+        self.assertEqual(svt.encoder, "libsvtav1")
+        self.assertEqual(svt.pixel_format, DEFAULT_PIXEL_FORMAT)
+        self.assertIsNone(svt.profile)
+        self.assertEqual(svt.crop_filter, base.crop_filter)
+        self.assertEqual(svt.downgrade_reason, "")
+
+    def test_clone_to_av1_nvenc_uses_numeric_main(self) -> None:
+        """av1_nvenc로 옮긴 복제 계획이 Main 정수 프로파일과 8비트 형식을 쓰는지 검증"""
+        clone = retarget_encoder(self._base(self._TEN_BIT), "av1_nvenc", self._TEN_BIT)
+        self.assertEqual(clone.pixel_format, DEFAULT_PIXEL_FORMAT)
+        self.assertEqual(clone.profile, AV1_NVENC_MAIN_PROFILE)
+        self.assertEqual(AV1_NVENC_MAIN_PROFILE, "0")
+
+    def test_clone_to_hevc_restores_ten_bit_path(self) -> None:
+        """AV1 계획을 HEVC로 옮기면 10비트 SDR 유지 경로와 main10으로 돌아가는지 검증"""
+        av1_plan = retarget_encoder(self._base(self._TEN_BIT), "libsvtav1", self._TEN_BIT)
+        hevc = retarget_encoder(av1_plan, "libx265", self._TEN_BIT)
+        self.assertEqual(hevc.pixel_format, CPU_TEN_BIT_PIXEL_FORMAT)
+        self.assertEqual(hevc.profile, TEN_BIT_PROFILE)
+
+    def test_clone_on_eight_bit_source_keeps_default_format(self) -> None:
+        """8비트 원본 복제는 새 인코더의 기본 프로파일과 기준 형식을 쓰는지 검증"""
+        clone = retarget_encoder(self._base(self._EIGHT_BIT), "av1_nvenc", self._EIGHT_BIT)
+        self.assertEqual(clone.pixel_format, DEFAULT_PIXEL_FORMAT)
+        self.assertEqual(clone.profile, AV1_NVENC_MAIN_PROFILE)
+
+    def test_clone_to_unregistered_encoder_is_rejected(self) -> None:
+        """등록되지 않았거나 보류 중인 인코더로는 계획을 옮기지 않음(ValueError)을 검증"""
+        for encoder in ("hevc_qsv", "no_such_encoder"):
+            with self.subTest(encoder=encoder), self.assertRaises(ValueError):
+                retarget_encoder(self._base(self._TEN_BIT), encoder, self._TEN_BIT)
 
 
 if __name__ == "__main__":

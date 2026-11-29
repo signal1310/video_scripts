@@ -113,6 +113,24 @@ class RunTrialProcessTests(unittest.TestCase):
 class CheckEncoderTests(unittest.TestCase):
     """인코더 목록과 시험 캐시를 합친 사용 가능 여부 판정을 검증"""
 
+    def test_both_av1_encoders_are_tried_and_judged_by_the_fixture(self) -> None:
+        """AV1 두 인코더가 목록에 있으면 각각 시험하고, 성공과 실패 fixture를 그대로 판정하는지 검증"""
+        capability = _capability(encoders=frozenset({"av1_nvenc", "libsvtav1"}))
+        for encoder, returncode, expected in (
+            ("av1_nvenc", 0, True),
+            ("av1_nvenc", 1, False),
+            ("libsvtav1", 0, True),
+            ("libsvtav1", 1, False),
+        ):
+            with self.subTest(encoder=encoder, returncode=returncode):
+                runner = _RecordingRunner(returncode)
+                cache = EncoderTrialCache(runner=runner, spawn=_sync_spawn)
+                result = check_encoder(capability, encoder, cache)
+                assert result is not None
+                self.assertEqual(result.usable, expected)
+                self.assertEqual(len(runner.calls), 1)
+                self.assertEqual(runner.calls[0][0][runner.calls[0][0].index("-c:v") + 1], encoder)
+
     def test_encoder_missing_from_listing_is_unusable_without_a_trial(self) -> None:
         """목록에 없는 인코더는 시험하지 않고 목록 사유로 사용 불가인지 검증"""
         runner = _RecordingRunner(0)

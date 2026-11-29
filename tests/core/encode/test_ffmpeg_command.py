@@ -4,7 +4,7 @@ import unittest
 from typing import Any
 
 from src.core.config import CONTAINER_POLICY_KEEP
-from src.core.encode.encode_plan import build_encode_plan
+from src.core.encode.encode_plan import CONTAINER_MP4, build_encode_plan
 from src.core.encode.ffmpeg_command import (
     build_ffmpeg_args,
     build_sample_ffmpeg_args,
@@ -399,6 +399,113 @@ class TestTenBitSdrSampleAndDowngradeArguments(unittest.TestCase):
         args = self._args("hevc_nvenc", transfer="smpte2084")
         self.assertEqual(args[args.index("-pix_fmt:v:0") + 1], "yuv420p")
         self.assertEqual(args[args.index("-profile:v:0") + 1], "main")
+
+
+class TestAv1EncoderArguments(unittest.TestCase):
+    """AV1 인코더 선택지의 본 인코딩, 샘플 인코딩 인자와 Main 정수 프로파일 검증(결정 22, 12.25절 200)"""
+
+    _LAYOUT = parse_stream_layout(
+        {"streams": [{"index": 0, "codec_type": "video", "codec_name": "h264", "pix_fmt": "yuv420p"}]}
+    )
+
+    def _plan(self, encoder: str, *, layout: Any = None, quality: float = 22.0):
+        return build_encode_plan(
+            source_path="in.mp4",
+            part_path="out.mp4.part",
+            output_path="out.mp4",
+            source_ext="mp4",
+            encoder=encoder,
+            quality=quality,
+            fps=30.0,
+            layout=self._LAYOUT if layout is None else layout,
+            container_policy=CONTAINER_POLICY_KEEP,
+            tag_value="v=1",
+        )
+
+    def test_libsvtav1_uses_preset_four_and_measured_crf(self) -> None:
+        """libsvtav1 본 인코딩이 프리셋 4와 q22 -> CRF 11, q26 -> CRF 20을 쓰는지 검증"""
+        for quality, expected_crf in ((22.0, "11"), (26.0, "20")):
+            with self.subTest(quality=quality):
+                args = build_ffmpeg_args(self._plan("libsvtav1", quality=quality), "ffmpeg")
+                self.assertEqual(args[args.index("-c:v:0") + 1], "libsvtav1")
+                self.assertEqual(args[args.index("-preset:v:0") + 1], "4")
+                self.assertEqual(args[args.index("-crf:v:0") + 1], expected_crf)
+                self.assertEqual(args[args.index("-pix_fmt:v:0") + 1], "yuv420p")
+                self.assertNotIn("-profile:v:0", args)
+
+    def test_av1_nvenc_writes_numeric_main_profile(self) -> None:
+        """av1_nvenc 본 인코딩이 Main을 정수 0으로 지정하고 NVENC 기본 인자를 쓰는지 검증"""
+        args = build_ffmpeg_args(self._plan("av1_nvenc"), "ffmpeg")
+        self.assertEqual(args[args.index("-c:v:0") + 1], "av1_nvenc")
+        self.assertEqual(args[args.index("-profile:v:0") + 1], "0")
+        self.assertEqual(args[args.index("-preset:v:0") + 1], "p4")
+        self.assertEqual(args[args.index("-cq:v:0") + 1], "22.0")
+
+    def test_sample_arguments_reuse_av1_profile_and_quality(self) -> None:
+        """샘플 인코딩도 같은 빌더를 써서 AV1 프로파일과 정수 CRF를 그대로 쓰는지 검증"""
+        plan = self._plan("av1_nvenc")
+        sample = build_sample_ffmpeg_args(
+            plan, start_sec=10.0, duration_sec=6.0, part_path="seg.mp4", quality=22.0
+        )
+        self.assertEqual(sample[sample.index("-c:v:0") + 1], "av1_nvenc")
+        self.assertEqual(sample[sample.index("-profile:v:0") + 1], "0")
+
+        svt_plan = self._plan("libsvtav1", quality=26.0)
+        svt_sample = build_sample_ffmpeg_args(
+            svt_plan, start_sec=10.0, duration_sec=6.0, part_path="seg.mp4", quality=26.0
+        )
+        self.assertEqual(svt_sample[svt_sample.index("-preset:v:0") + 1], "4")
+        self.assertEqual(svt_sample[svt_sample.index("-crf:v:0") + 1], "20")
+
+    def test_av1_containers_and_audio_compatibility(self) -> None:
+        """AV1은 MP4와 MKV를 유지하고 오디오 규칙이 컨테이너를 따르는지 검증"""
+        for encoder in ("av1_nvenc", "libsvtav1"):
+            with self.subTest(encoder=encoder):
+                self.assertEqual(self._plan(encoder).container, CONTAINER_MP4)
+                mkv_plan = build_encode_plan(
+                    source_path="in.mkv",
+                    part_path="out.mkv.part",
+                    output_path="out.mkv",
+                    source_ext="mkv",
+                    encoder=encoder,
+                    quality=22.0,
+                    fps=30.0,
+                    layout=parse_stream_layout(
+                        {
+                            "streams": [
+                                {"index": 0, "codec_type": "video", "codec_name": "hevc"},
+                                {"index": 1, "codec_type": "audio", "codec_name": "flac"},
+                            ]
+                        }
+                    ),
+                    container_policy=CONTAINER_POLICY_KEEP,
+                    tag_value="v=1",
+                )
+                self.assertEqual(mkv_plan.container, "mkv")
+                self.assertEqual(mkv_plan.streams[1].action, "copy")
+
+    def test_ten_bit_sdr_policy_stays_hevc_only(self) -> None:
+        """10비트 SDR 원본의 10비트 유지는 HEVC만이며 AV1은 8비트 기준 형식과 Main으로 남는지 검증"""
+        ten_bit = parse_stream_layout(
+            {
+                "streams": [
+                    {
+                        "index": 0,
+                        "codec_type": "video",
+                        "codec_name": "hevc",
+                        "pix_fmt": "yuv420p10le",
+                        "color_transfer": "bt709",
+                    }
+                ]
+            }
+        )
+        for encoder in ("av1_nvenc", "libsvtav1"):
+            with self.subTest(encoder=encoder):
+                plan = self._plan(encoder, layout=ten_bit)
+                self.assertEqual(plan.pixel_format, "yuv420p")
+                self.assertEqual(plan.downgrade_reason, "")
+        self.assertEqual(self._plan("av1_nvenc", layout=ten_bit).profile, "0")
+        self.assertEqual(self._plan("hevc_nvenc", layout=ten_bit).pixel_format, "p010le")
 
 
 if __name__ == "__main__":

@@ -110,11 +110,12 @@ class TestEncoderCalibration(unittest.TestCase):
 
     def test_k_and_size_factor_lookup(self) -> None:
         self.assertEqual(quality_bitrate_k("hevc_nvenc"), 5.8)
-        self.assertEqual(quality_bitrate_k("libsvtav1"), 12.9)
+        self.assertEqual(quality_bitrate_k("libsvtav1"), 9.145)
         self.assertEqual(quality_bitrate_k("unknown"), QUALITY_BITRATE_K)
         self.assertEqual(quality_bitrate_k(), QUALITY_BITRATE_K)
         self.assertEqual(encoder_size_factor("hevc_nvenc"), 2.60)
         self.assertEqual(encoder_size_factor("libx265"), 1.66)
+        self.assertEqual(encoder_size_factor("libsvtav1"), 3.064)
         self.assertEqual(encoder_size_factor("unknown"), 1.0)
         self.assertEqual(encoder_size_factor(), 1.0)
 
@@ -122,15 +123,20 @@ class TestEncoderCalibration(unittest.TestCase):
         self.assertAlmostEqual(to_encoder_quality(22.0, encoder="libx265"), 18.26)
         self.assertAlmostEqual(to_encoder_quality(22.0, encoder="libx264"), 19.35)
         self.assertAlmostEqual(to_encoder_quality(22.0, encoder="h264_nvenc"), 23.41)
-        self.assertAlmostEqual(to_encoder_quality(22.0, encoder="libsvtav1"), 11.5)
+        self.assertAlmostEqual(to_encoder_quality(22.0, encoder="libsvtav1"), 10.685)
         self.assertEqual(to_encoder_quality(22.0, encoder="hevc_nvenc"), 22.0)
         self.assertEqual(to_encoder_quality(22.0), 22.0)
+
+    def test_svt_av1_measured_qualities_map_to_crf_11_and_20(self) -> None:
+        """프리셋 4에서 기준 품질값 22/26이 같은 VMAF의 CRF 11/20으로 매핑됨을 검증(12.25절 200 재검산)"""
+        self.assertEqual(to_encoder_quality(22.0, encoder="libsvtav1", integer_scale=True), 11.0)
+        self.assertEqual(to_encoder_quality(26.0, encoder="libsvtav1", integer_scale=True), 20.0)
 
     def test_mapping_clamps_to_encoder_range_and_rounds_last(self) -> None:
         self.assertEqual(to_encoder_quality(0.0, encoder="libsvtav1"), 0.0)
         self.assertEqual(to_encoder_quality(100.0, encoder="libsvtav1"), 63.0)
         self.assertEqual(to_encoder_quality(100.0, encoder="libx265"), 51.0)
-        self.assertEqual(to_encoder_quality(22.0, encoder="libsvtav1", integer_scale=True), 12.0)
+        self.assertEqual(to_encoder_quality(22.0, encoder="libsvtav1", integer_scale=True), 11.0)
         self.assertEqual(
             to_encoder_quality(100.0, encoder="libx265", quality_min=0.0, quality_max=30.0), 30.0
         )
@@ -181,7 +187,7 @@ class TestEncoderScaleSlope(unittest.TestCase):
     def test_effective_k_divides_by_encoder_scale_slope(self) -> None:
         """유효 지수는 K / scale이며 매핑 없는 인코더는 K 그대로임을 검증"""
         self.assertAlmostEqual(effective_quality_bitrate_k("libx265"), 5.7 / 0.43)
-        self.assertAlmostEqual(effective_quality_bitrate_k("libsvtav1"), 12.9 / 1.25)
+        self.assertAlmostEqual(effective_quality_bitrate_k("libsvtav1"), 9.145 / 2.380)
         self.assertEqual(effective_quality_bitrate_k("hevc_nvenc"), 5.8)
         self.assertEqual(effective_quality_bitrate_k("unknown"), QUALITY_BITRATE_K)
         self.assertEqual(effective_quality_bitrate_k(), QUALITY_BITRATE_K)

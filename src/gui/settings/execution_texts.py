@@ -158,19 +158,19 @@ _CONTAINER_LABELS: tuple[tuple[str, str], ...] = (
     ("webm", "WebM"),
     ("ts", "TS"),
 )
-_PENDING_CONTAINER_TEXT: str = "5단계에서 확인"
+_PENDING_CONTAINER_TEXT: str = "출력 형식 규칙을 확인하지 않았습니다. "
 
 
 def build_container_desc(family: str) -> str:
     """목표 인코딩 방식 계열에서 출력 형식 설명 문장을 만듦
 
     - 원본 형식 유지 목록은 계열 표와 태그 기록 가능 형식의 교집합, 바뀌는 형식과 사유는 규칙 함수에서 가져옴
-    - 계열이 아직 확인되지 않은 경우(AV1)는 확인 시점만 안내
+    - 계열이 아직 확인되지 않은 경우는 확인하지 않았다는 안내만 함
     """
     head = f"결과 파일의 형식입니다. 현재 목표 인코딩 방식({ENCODE_FAMILY_LABELS.get(family, family)}) 기준입니다. "
     kept = keep_container_exts(family)
     if kept is None:
-        body = f"원본 형식 유지(기본)와 MP4로 바뀌는 형식은 {_PENDING_CONTAINER_TEXT}합니다. "
+        body = f"원본 형식 유지(기본)와 MP4로 바뀌는 형식은 {_PENDING_CONTAINER_TEXT}"
     else:
         kept_text = ", ".join(label for ext, label in _CONTAINER_LABELS if ext in kept)
         converted = [

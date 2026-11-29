@@ -110,10 +110,10 @@ class TestContainerAndStreams(unittest.TestCase):
         self.assertEqual(actions[2].action, ACTION_DROP)
         self.assertEqual(actions[3].action, ACTION_DROP)
 
-    def test_plan_rejects_unavailable_encoder_and_missing_video(self) -> None:
-        """사용 불가 인코더나 주 영상이 없으면 계획을 만들지 않음(ValueError)을 검증"""
+    def test_plan_rejects_unknown_encoder_and_missing_video(self) -> None:
+        """등록되지 않은 인코더나 주 영상이 없으면 계획을 만들지 않음(ValueError)을 검증"""
         with self.assertRaises(ValueError):
-            _plan(_layout(_HEVC_VIDEO), encoder="av1_nvenc")
+            _plan(_layout(_HEVC_VIDEO), encoder="hevc_qsv")
         with self.assertRaises(ValueError):
             _plan(_layout(_AAC))
 

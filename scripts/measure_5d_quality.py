@@ -43,7 +43,7 @@ from scripts.frame_analysis_common import (  # noqa: E402
 )
 
 from src.core.config import CONTAINER_POLICY_MP4, ClassifierConfig  # noqa: E402
-from src.core.encode.encode_plan import build_encode_plan  # noqa: E402
+from src.core.encode.encode_plan import build_encode_plan, retarget_encoder  # noqa: E402
 from src.core.encode.ffmpeg_command import build_sample_ffmpeg_args  # noqa: E402
 from src.core.evaluation.downscale_resolver import (  # noqa: E402
     _select_bitrate_fit_tier,  # pyright: ignore[reportPrivateUsage]
@@ -114,7 +114,6 @@ TENBIT_CLIP: str = "video16_hevc_10bit_sdr"
 TENBIT_QUALITIES: tuple[float, ...] = (22.0, 26.0)
 TENBIT_PROFILE: str = "main10"
 TENBIT_ALT_ENCODERS: tuple[str, ...] = ("h264_nvenc", "libx264")
-AV1_ENCODER_NAME: str = "libsvtav1"
 # - mode별 run_* 함수를 가진 지연 임포트 모듈
 AUX_MODE_MODULES: dict[str, str] = {
     "level": "scripts.measure_5d_level",
@@ -135,14 +134,14 @@ def build_variant_args(
     """10-bit/AV1 비교 변형 하나의 제품 인자(출력 경로만 바꾼 사본)
 
     - `pixel_format`, `profile`, `preset`은 비교 조건을 한 자리로 좁히려고 덮어쓰는 값이며 None이면 제품 인자 그대로
-    - AV1 인코더는 제품 선택지에서 아직 꺼져 있어 계획 빌더가 거부하므로, 계획은 기준 HEVC로 만들고 인코더 이름만 바꿈
+    - 인코더를 바꾸는 변형은 `retarget_encoder`로 옮겨 픽셀 형식과 프로필도 새 인코더 기준으로 다시 계산
     """
     plan = build_encode_plan(
         source_path=str(facts.path),
         part_path="unused.mp4",
         output_path="unused.mp4",
         source_ext=facts.path.suffix.lower().lstrip("."),
-        encoder=ENCODER if str(variant["encoder"]) == AV1_ENCODER_NAME else str(variant["encoder"]),
+        encoder=ENCODER,
         quality=float(variant["quality"]),
         fps=facts.props.fps,
         layout=facts.layout,
@@ -152,7 +151,7 @@ def build_variant_args(
         scale_filter=variant["scale_expr"],
     )
     if variant["encoder"] != plan.encoder:
-        plan = replace(plan, encoder=str(variant["encoder"]))
+        plan = retarget_encoder(plan, str(variant["encoder"]), facts.layout)
     if variant["pixel_format"] is not None:
         plan = replace(plan, pixel_format=str(variant["pixel_format"]))
     args = build_sample_ffmpeg_args(

@@ -31,7 +31,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from src.core.analysis.prober import extract_video_probe  # noqa: E402
 from src.core.config import CONTAINER_POLICY_MP4, ClassifierConfig  # noqa: E402
-from src.core.encode.encode_plan import EncodePlan, build_encode_plan  # noqa: E402
+from src.core.encode.encode_plan import EncodePlan, build_encode_plan, retarget_encoder  # noqa: E402
 from src.core.encode.ffmpeg_command import build_ffmpeg_args  # noqa: E402
 from src.core.encode.quality_tuning import (  # noqa: E402
     BYTES_PER_MB,
@@ -205,7 +205,10 @@ def build_plan_for(
     output_size: tuple[int, int] | None = None,
     maxrate_kbps: int | None = None,
 ) -> EncodePlan:
-    """실측 클립의 인코딩 계획 생성. 비활성 AV1 행은 계획만 세우고 인코더 이름만 바꿈"""
+    """실측 클립의 인코딩 계획 생성
+
+    - 미활성 AV1처럼 계획 빌더가 받지 않는 인코더만 기준 인코더로 세운 뒤 `retarget_encoder`로 옮김
+    """
     spec = get_encoder_spec(encoder)
     base_encoder = encoder if spec is not None and spec.available else "hevc_nvenc"
     plan = build_encode_plan(
@@ -223,7 +226,7 @@ def build_plan_for(
         scale_filter=scale_filter,
         maxrate_kbps=maxrate_kbps,
     )
-    return plan if base_encoder == encoder else replace(plan, encoder=encoder)
+    return plan if base_encoder == encoder else retarget_encoder(plan, encoder, facts.layout)
 
 
 def override_gop(args: list[str], frames: int) -> None:

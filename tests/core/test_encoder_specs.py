@@ -7,6 +7,7 @@ from src.core.config import ENCODE_CODEC_CHOICES, VALID_ENCODE_CODECS, Classifie
 from src.core.encode.encode_plan import CONTAINER_MP4, choose_container
 from src.core.encode.stream_layout import parse_stream_layout
 from src.core.encoder_specs import (
+    DEFAULT_ENCODER_NAME,
     ENCODER_SPECS,
     get_encoder_spec,
     keep_container_block_reason,
@@ -23,12 +24,29 @@ class TestEncoderSpecsSingleSource(unittest.TestCase):
     """설정 선택지와 계열 매핑이 인코더 정의 표에서만 파생되는지 검증"""
 
     def test_choices_are_derived_from_available_specs(self) -> None:
-        """설정 선택지가 사용 가능한 인코더와 정확히 일치하고 AV1 계열과 미확정 인코더를 포함하지 않음을 검증"""
+        """설정 선택지가 사용 가능한 인코더와 정확히 일치하고 AV1 두 인코더를 포함하며 미확정 인코더는 빼는지 검증"""
         available = tuple((s.label, s.name) for s in ENCODER_SPECS if s.available)
         self.assertEqual(ENCODE_CODEC_CHOICES, available)
         self.assertEqual(VALID_ENCODE_CODECS, tuple(name for _, name in available))
-        for name in ("av1_nvenc", "libsvtav1", "hevc_qsv", "hevc_amf"):
+        for name in ("av1_nvenc", "libsvtav1"):
+            self.assertIn(name, VALID_ENCODE_CODECS)
+        for name in ("hevc_qsv", "hevc_amf"):
             self.assertNotIn(name, VALID_ENCODE_CODECS)
+        self.assertEqual(DEFAULT_ENCODER_NAME, "hevc_nvenc")
+        self.assertEqual(EncodeConfig().encode_codec, "hevc_nvenc")
+
+    def test_av1_encoders_carry_the_measured_preset_and_numeric_profile(self) -> None:
+        """libsvtav1이 프리셋 4를 쓰고 av1_nvenc의 Main 프로파일이 정수 0인지 검증(200 문법 확인)"""
+        svt = get_encoder_spec("libsvtav1")
+        nvenc = get_encoder_spec("av1_nvenc")
+        assert svt is not None and nvenc is not None
+        self.assertEqual(svt.base_args, ("-preset:v", "4"))
+        self.assertEqual(nvenc.profile, "0")
+        for spec in (svt, nvenc):
+            with self.subTest(encoder=spec.name):
+                self.assertEqual(spec.family, "av1")
+                self.assertIsNotNone(spec.quality_option)
+                self.assertEqual(spec.quality_max, 63.0)
 
     def test_labels_drop_shana_reference_wording(self) -> None:
         """선택지 라벨에서 샤나 기준 문구가 빠지고 계열이 정의 표와 일치함을 검증"""
@@ -40,9 +58,17 @@ class TestEncoderSpecsSingleSource(unittest.TestCase):
                 self.assertEqual(spec.label, label)
 
     def test_unavailable_encoder_is_rejected_on_load(self) -> None:
-        """저장 설정에 사용 불가 인코더가 있으면 기본 인코더로 대체됨을 검증"""
-        cfg = ClassifierConfig.from_dict({"analysis": {"encode": {"encode_codec": "av1_nvenc"}}})
+        """저장 설정에 보류 중인 인코더가 있으면 기본 인코더로 대체됨을 검증"""
+        cfg = ClassifierConfig.from_dict({"analysis": {"encode": {"encode_codec": "hevc_qsv"}}})
         self.assertEqual(cfg.encode.encode_codec, "hevc_nvenc")
+
+    def test_saved_av1_settings_load_on_a_capable_host(self) -> None:
+        """저장 설정에 든 AV1 인코더가 사용 가능 선택지라 그대로 복원되고 기본은 HEVC로 남는지 검증"""
+        for codec in ("libsvtav1", "av1_nvenc"):
+            with self.subTest(codec=codec):
+                cfg = ClassifierConfig.from_dict({"analysis": {"encode": {"encode_codec": codec}}})
+                self.assertEqual(cfg.encode.encode_codec, codec)
+                self.assertEqual(EncodeConfig().encode_codec, "hevc_nvenc")
 
 
 def _video(name: str, kbps: int, duration: float, fps: float, width: int, height: int):
@@ -163,17 +189,23 @@ class TestContainerKeepRule(unittest.TestCase):
         self.assertEqual(keep_container_block_reason("avi", "h264"), "인코딩 태그를 기록할 수 없음")
         self.assertEqual(keep_container_block_reason("ts", "h264"), "인코딩 태그를 기록할 수 없음")
 
-    def test_av1_stays_pending_until_stage_five(self) -> None:
-        """AV1 계열은 표를 채우지 않고 5단계 확인 사유를 돌려주며 원본 형식을 유지하지 않음을 검증"""
-        self.assertEqual(keep_container_block_reason("mp4", "av1"), "5단계에서 확인")
-        self.assertEqual(choose_container(".mp4", _VIDEO_ONLY_LAYOUT, "keep", "av1"), CONTAINER_MP4)
+    def test_av1_keeps_mp4_and_mkv_and_moves_others_to_mp4(self) -> None:
+        """AV1은 MP4와 MKV만 원본 형식을 유지하고 MOV, AVI, WMV, FLV, WebM, TS는 MP4로 저장함을 검증"""
+        for ext in _ALL_SOURCE_EXTS:
+            with self.subTest(ext=ext):
+                expected = ext if ext in ("mp4", "mkv") else CONTAINER_MP4
+                self.assertEqual(choose_container(f".{ext}", _VIDEO_ONLY_LAYOUT, "keep", "av1"), expected)
+        self.assertIsNone(keep_container_block_reason("mp4", "av1"))
+        self.assertIsNone(keep_container_block_reason("mkv", "av1"))
+        self.assertEqual(keep_container_block_reason("mov", "av1"), "AV1 코덱을 표준으로 담지 못함")
+        self.assertEqual(keep_container_block_reason("ts", "av1"), "AV1 코덱을 표준으로 담지 못함")
 
     def test_kept_extensions_are_the_family_standard_intersect_tag_recordable(self) -> None:
         """원본 형식 유지 목록이 계열 표준과 태그 기록 가능 형식의 교집합이고, 규칙 함수와 사유 없음이 일치하는지 검증"""
         self.assertEqual(keep_container_exts("h264"), frozenset({"mp4", "mov", "mkv"}))
         self.assertEqual(keep_container_exts("hevc"), frozenset({"mp4", "mov", "mkv"}))
-        self.assertIsNone(keep_container_exts("av1"))
-        for family in ("h264", "hevc"):
+        self.assertEqual(keep_container_exts("av1"), frozenset({"mp4", "mkv"}))
+        for family in ("h264", "hevc", "av1"):
             kept = keep_container_exts(family)
             assert kept is not None
             for ext in _ALL_SOURCE_EXTS:

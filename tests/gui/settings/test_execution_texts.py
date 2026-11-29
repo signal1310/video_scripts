@@ -33,11 +33,27 @@ class BuildContainerDescTests(unittest.TestCase):
         """HEVC 설명이 계열 표에서 만든 값과 기존 문장이 같은지 검증"""
         self.assertEqual(build_container_desc("hevc"), _HEVC_DESC)
 
-    def test_av1_sentence_defers_the_rule_to_stage_5(self) -> None:
-        """AV1은 원본 형식 목록을 확인하지 않아 5단계 안내만 있고 MP4로 바뀌는 목록이 없는지 검증"""
+    def test_av1_sentence_lists_mp4_and_mkv_as_kept_formats(self) -> None:
+        """AV1은 MP4, MKV를 유지하고 나머지는 코덱 사유와 함께 MP4로 저장한다고 안내하는지 검증"""
         desc = build_container_desc("av1")
-        self.assertIn("원본 형식 유지(기본)와 MP4로 바뀌는 형식은 5단계에서 확인합니다.", desc)
-        self.assertNotIn("AVI(", desc)
+        self.assertEqual(
+            desc,
+            "결과 파일의 형식입니다. 현재 목표 인코딩 방식(AV1) 기준입니다. "
+            "원본 형식 유지(기본): MP4, MKV 원본은 같은 형식으로 저장하고, 그 밖의 형식은 MP4로 저장합니다. "
+            "MP4로 바뀌는 형식(원본 형식 유지일 때): MOV(AV1 코덱을 표준으로 담지 못함), "
+            "AVI(AV1 코덱을 표준으로 담지 못함), WMV(AV1 코덱을 표준으로 담지 못함), "
+            "FLV(AV1 코덱을 표준으로 담지 못함), WebM(AV1 코덱을 표준으로 담지 못함), "
+            "TS(AV1 코덱을 표준으로 담지 못함). "
+            "항상 MP4: 모든 결과를 MP4로 저장합니다. "
+            "비트맵 자막(PGS, VobSub 등)이 있는 영상은 두 방식 모두 MKV로 저장합니다. MP4에 저장할 수 없기 때문입니다.",
+        )
+        self.assertNotIn("확인합니다", desc)
+
+    def test_unknown_family_still_defers_the_rule(self) -> None:
+        """표에 없는 계열은 원본 형식 목록을 지어내지 않고 확인하지 않았다고만 안내하는지 검증"""
+        desc = build_container_desc("unknown_family")
+        self.assertIn("확인하지 않았습니다", desc)
+        self.assertNotIn("MP4, MKV 원본은 같은 형식으로", desc)
 
     def test_codec_tooltip_names_the_speed_row_it_controls(self) -> None:
         """목표 인코딩 방식 툴팁이 행 이름과 같은 기준 인코딩 배속을 가리키는지 검증"""

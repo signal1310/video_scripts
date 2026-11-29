@@ -4,7 +4,7 @@
 - 디코딩 기본 구성은 결정 14 실측 확정값(샤나 기본 구성)
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
 from src.core.config import CONTAINER_POLICY_MP4
@@ -199,6 +199,25 @@ def plan_stream_actions(layout: StreamLayout, container: str) -> tuple[StreamAct
         elif stream.kind == KIND_DATA:
             actions.append(StreamAction(stream.index, KIND_DATA, ACTION_DROP, "데이터 스트림 제외"))
     return tuple(actions)
+
+
+def retarget_encoder(plan: EncodePlan, encoder: str, layout: StreamLayout) -> EncodePlan:
+    """같은 계획을 다른 인코더로 옮길 때 인코더 종속 값(픽셀 형식, 프로필, 비트 깊이 사유)을 다시 계산
+
+    - 측정 스크립트가 계획을 복제해 인코더만 바꾸면 기준 인코더의 픽셀 형식과 프로필이 남음
+    - 지원하지 않는 인코더는 거부해 계획이 조용히 다른 형식으로 인코딩되지 않게 함
+    """
+    spec = get_encoder_spec(encoder)
+    if spec is None or not spec.available:
+        raise ValueError(f"사용할 수 없는 인코더입니다: {encoder}")
+    pixel_format = resolve_pixel_format(encoder, layout)
+    return replace(
+        plan,
+        encoder=encoder,
+        pixel_format=pixel_format,
+        profile=resolve_profile(encoder, pixel_format),
+        downgrade_reason=ten_bit_downgrade_reason(spec.family, layout.is_10bit, layout.is_hdr),
+    )
 
 
 def build_encode_plan(

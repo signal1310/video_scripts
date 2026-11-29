@@ -1,15 +1,16 @@
-"""5d-1 스케일러, 연속 배율, 10-bit SDR, AV1 사전 실측 스크립트
+"""5d-1 스케일러, 연속 배율, 10-bit SDR, AV1, 레벨 사전 실측 스크립트
 
 - 클립 폴더와 출력 폴더는 인자로만 받고 `_ref`는 읽기만 함
 - 세그먼트 인코딩은 제품 인자(`build_encode_plan`, `build_sample_ffmpeg_args`)를 재사용
 - 왕복 비교는 6초 구간을 무손실로 뽑은 기준 파일에 `scale` 왕복과 지표 필터를 한 번에 적용(결정 19)
 - 일반화 `maxrate`는 켜지 않아 스케일러의 크기와 화질 영향만 봄
-- 10-bit 모드는 `scripts/measure_5d_tenbit.py`가, AV1 비교는 `scripts/measure_5d_av1.py`가 맡고, 이 모듈은 그 두 모드가 쓰는 변형 인자와 지표 헬퍼를 제공
+- 레벨 모드는 `scripts/measure_5d_level.py`가, 10-bit 모드는 `scripts/measure_5d_tenbit.py`가, AV1 비교는 `scripts/measure_5d_av1.py`가 맡고, 이 모듈은 그 세 모드가 쓰는 변형 인자와 지표 헬퍼를 제공
 - 사용 예(경로는 모두 인자로 받음):
   python -I -X utf8 scripts/measure_5d_quality.py --clips-dir <클립 폴더> --mode scaler
   python -I -X utf8 scripts/measure_5d_quality.py --clips-dir <클립 폴더> --mode continuous
   python -I -X utf8 scripts/measure_5d_quality.py --clips-dir <클립 폴더> --mode tenbit
   python -I -X utf8 scripts/measure_5d_quality.py --clips-dir <클립 폴더> --mode av1
+  python -I -X utf8 scripts/measure_5d_quality.py --clips-dir <클립 폴더> --mode level
   python -I -X utf8 scripts/measure_5d_quality.py --mode tenbit --summary <요약 폴더>
   python -I -X utf8 scripts/measure_5d_quality.py --cleanup
 """
@@ -19,7 +20,6 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
-import re
 import shutil
 import subprocess
 import sys
@@ -101,11 +101,10 @@ TENBIT_CLIP: str = "video16_hevc_10bit_sdr"
 TENBIT_QUALITIES: tuple[float, ...] = (22.0, 26.0)
 TENBIT_PROFILE: str = "main10"
 TENBIT_ALT_ENCODERS: tuple[str, ...] = ("h264_nvenc", "libx264")
-NEGOTIATION_POINTER_RE: re.Pattern[str] = re.compile(r" @ 0x[0-9a-f]+")
-NEGOTIATION_MARKERS: tuple[str, ...] = ("pixfmt:", "-> w:")
 AV1_ENCODER_NAME: str = "libsvtav1"
 # - mode별 run_* 함수를 가진 지연 임포트 모듈
 AUX_MODE_MODULES: dict[str, str] = {
+    "level": "scripts.measure_5d_level",
     "tenbit": "scripts.measure_5d_tenbit",
     "av1": "scripts.measure_5d_av1",
 }
@@ -776,13 +775,13 @@ def run_continuous(env: Env) -> dict[str, Any]:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """명령줄 인자 해석("모두"는 스케일러, 연속 배율, 10-bit, AV1 순서)"""
-    parser = argparse.ArgumentParser(description="5d-1 스케일러, 연속 배율, 10-bit, AV1 사전 실측")
+    """명령줄 인자 해석("모두"는 스케일러, 연속 배율, 10-bit, AV1, 레벨 순서)"""
+    parser = argparse.ArgumentParser(description="5d-1 스케일러, 연속 배율, 10-bit, AV1, 레벨 사전 실측")
     parser.add_argument("--clips-dir", type=Path, default=None, help="실측 클립 폴더(읽기만 함)")
     parser.add_argument("--out-dir", type=Path, default=None, help="출력 폴더(기본 시스템 임시 폴더)")
     parser.add_argument("--ffmpeg", default="ffmpeg", help="FFmpeg 실행 파일")
     parser.add_argument("--ffprobe", default="ffprobe", help="ffprobe 실행 파일")
-    parser.add_argument("--mode", choices=("scaler", "continuous", "tenbit", "av1", "all"), default="all")
+    parser.add_argument("--mode", choices=("scaler", "continuous", "tenbit", "av1", "level", "all"), default="all")
     parser.add_argument("--cleanup", action="store_true", help="출력 폴더를 지우고 끝냄")
     return parser.parse_args(argv)
 
@@ -818,7 +817,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             # - 지연 임포트: 한 모드만 돌릴 때 다른 모드용 임포트 비용을 피하고, 새 모듈이 이 모듈을 임포트하는 단방향을 유지
             module = importlib.import_module(AUX_MODE_MODULES[mode])
-            summary[mode] = module.run_tenbit(env) if mode == "tenbit" else module.run_av1(env)
+            run_mode: Callable[[Env], dict[str, Any]] = getattr(module, f"run_{mode}")
+            summary[mode] = run_mode(env)
     summary_path = out_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"요약 저장: {summary_path}")

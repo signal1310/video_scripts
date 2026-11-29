@@ -226,7 +226,7 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
         scroll.setWidget(body)
         root.addWidget(scroll, stretch=1)
 
-        card_encode = self._new_card(body_layout, "gauge", _CARD_ENCODE_TITLE)
+        card_encode = self._new_card(body_layout, "encode-clapper", _CARD_ENCODE_TITLE)
         self.combo_encode_codec = make_combo_row(
             self.rows, card_encode, EncodeConfig, "encode_codec", "목표 인코딩 방식", TOOLTIP_CODEC,
             ENCODE_CODEC_CHOICES, row_key=_CODEC_KEY,

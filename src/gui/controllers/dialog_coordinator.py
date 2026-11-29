@@ -1,6 +1,7 @@
 """비모달 환경설정, 작업 기록 창 수명주기와 로그 버퍼 조율 모듈"""
 
 from collections.abc import Callable, Mapping
+from functools import partial
 
 from PyQt6.QtCore import QAbstractItemModel, QPoint, QRect, Qt
 from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox, QWidget
@@ -362,18 +363,28 @@ class DialogCoordinator:
     def _present_exception_popover(self, dlg: ExceptionRulesDialog) -> None:
         """헤더 바 예외 규칙 버튼 아래에 팝오버를 붙여 표시
 
-        - 오른쪽 끝 가까운 버튼에서는 팝오버가 화면 밖으로 넘치지 않게 오른쪽을 버튼 오른쪽 끝에 맞춤
-        - 메뉴 단축키처럼 헤더 바가 없는 열기는 창 가운데를 기준으로 폴백함
+        - 창을 옮기거나 크기를 바꾸면 같은 버튼 아래로 위치와 토글 영역을 다시 맞춤(내용, 편집 상태 유지)
+        - 메뉴 단축키처럼 버튼을 기준으로 삼을 수 없으면 창 가운데를 기준으로 폴백함
         - 위 영역을 접어 헤더 바가 숨은 상태에서도 보이지 않는 버튼이 아니라 창 가운데를 기준으로 함
           (숨은 버튼은 빈 영역을 가리키므로 그 좌표에 맞추면 엉뚱한 곳에 열림)
         - 버튼 영역은 토글 영역으로 넘겨 버튼을 다시 누르면 그 클릭만으로 닫히게 함
         """
-        header = self._parent.findChild(HeaderBar)
-        anchor = header.btn_edit_exceptions if header is not None else None
-        anchor_rect = QRect() if anchor is None else QRect(anchor.mapToGlobal(QPoint(0, 0)), anchor.size())
-        if anchor is None or not anchor.isVisible() or anchor_rect.isEmpty():
+        point = self._exception_anchor_point(dlg)
+        if point is None:
             self._present_exception_popover_at_window_center(dlg)
             return
+        dlg.show_anchored(partial(self._exception_anchor_point, dlg))
+
+    def _exception_anchor_point(self, dlg: ExceptionRulesDialog) -> QPoint | None:
+        """지금 예외 규칙 버튼 아래의 팝업 좌상단 전역 좌표. 버튼을 기준으로 삼을 수 없으면 None
+
+        - 오른쪽 끝 가까운 버튼에서는 팝오버가 화면 밖으로 넘치지 않게 오른쪽을 버튼 오른쪽 끝에 맞춤
+        """
+        header = self._parent.findChild(HeaderBar)
+        anchor = header.btn_edit_exceptions if header is not None else None
+        if anchor is None or not anchor.isVisible() or anchor.size().isEmpty():
+            return None
+        anchor_rect = QRect(anchor.mapToGlobal(QPoint(0, 0)), anchor.size())
         dlg.set_toggle_rect(anchor_rect)
         below_y = anchor_rect.bottom() + EXCEPTION_POPOVER_GAP_PX
         screen = QApplication.screenAt(anchor_rect.center()) or QApplication.primaryScreen()
@@ -383,13 +394,20 @@ class DialogCoordinator:
             left = anchor_rect.right() - POPOVER_WIDTH_PX
         else:
             left = anchor_rect.left()
-        dlg.show_clamped_at(QPoint(left, below_y))
+        return QPoint(left, below_y)
 
     def _present_exception_popover_at_window_center(self, dlg: ExceptionRulesDialog) -> None:
-        """버튼을 기준으로 삼을 수 없을 때 창 가운데에 팝오버 표시, 토글 영역은 비움"""
+        """버튼을 기준으로 삼을 수 없을 때 창 가운데에 팝오버 표시, 토글 영역은 비움
+
+        - 창 가운데도 창을 옮기고 크기를 바꾸면 따라 옮기고 창 안쪽으로 맞추도록 창을 기준으로 추적함
+        """
+
+        def provide() -> QPoint:
+            center = self._parent.frameGeometry().center()
+            return QPoint(center.x() - POPOVER_WIDTH_PX // 2, center.y())
+
         dlg.set_toggle_rect(QRect())
-        center = self._parent.frameGeometry().center()
-        dlg.show_clamped_at(QPoint(center.x() - POPOVER_WIDTH_PX // 2, center.y()))
+        dlg.show_anchored(provide)
 
     def _handle_exception_rules_applied(
         self, active_tokens: list[str], disabled_tokens: list[str]

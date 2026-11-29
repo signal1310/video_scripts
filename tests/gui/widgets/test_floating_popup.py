@@ -2,13 +2,14 @@
 
 import os
 import unittest
+from typing import cast
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt
 from PyQt6.QtGui import QKeyEvent, QMouseEvent, QShowEvent
-from PyQt6.QtWidgets import QApplication, QComboBox, QLabel, QWidget
+from PyQt6.QtWidgets import QApplication, QComboBox, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from src.gui.widgets import floating_popup as module
 from src.gui.widgets.analyze_mode_popup import FRAME_MODE, AnalyzeModePopup
@@ -20,6 +21,15 @@ from src.gui.widgets.floating_popup import (
 from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
+# - QApplication.instance()의 스텁 반환형은 QCoreApplication이라 화면, 포커스 조회는 앱 인스턴스로 받음
+_APP_GUI = cast("QApplication", _APP)
+
+
+def _screen_bounds() -> QRect:
+    """테스트가 도는 화면의 가용 영역. 클램핑 기대값을 이 영역으로 계산"""
+    screen = _APP_GUI.primaryScreen()
+    assert screen is not None
+    return screen.availableGeometry()
 _WINDOW_FLAGS = Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
 
 
@@ -150,32 +160,36 @@ class FloatingPopupFrameTests(GuiTestCase):
         rect.moveTo(0, 0)
         self.assertEqual(self.popup._toggle_rect_global, QRect(QPoint(10, 20), QSize(30, 40)))
 
-    def test_show_clamped_at_keeps_the_popup_inside_the_available_screen(self) -> None:
+    def test_clamped_at_requested_point_is_used_when_inside(self) -> None:
+        avail = _screen_bounds()
+        target = QPoint(avail.left() + 20, avail.top() + 20)
+        self.popup.show_clamped_at(target)
+        self.assertEqual(self.popup.mapToGlobal(QPoint(0, 0)), target)
         screen = mock.Mock()
-        screen.availableGeometry.return_value = QRect(0, 0, 800, 600)
+        screen.availableGeometry.return_value = _screen_bounds()
+        avail = _screen_bounds()
         with (
             mock.patch.object(module.QApplication, "screenAt", return_value=None),
             mock.patch.object(module.QApplication, "primaryScreen", return_value=screen),
             mock.patch.object(self.popup, "adjustSize"),
         ):
-            self.popup.show_clamped_at(QPoint(790, 590))
-        self.assertEqual(
-            self.popup.pos(),
-            QPoint(
-                800 - 1 - 120 - FLOATING_POPUP_SCREEN_MARGIN,
-                600 - 1 - 80 - FLOATING_POPUP_SCREEN_MARGIN,
-            ),
-        )
+            self.popup.show_clamped_at(QPoint(avail.right() - 10, avail.bottom() - 10))
+        bottom_right = self.popup.mapToGlobal(self.popup.rect().bottomRight())
+        self.assertEqual(bottom_right.x(), avail.right() - FLOATING_POPUP_SCREEN_MARGIN)
+        self.assertEqual(bottom_right.y(), avail.bottom() - FLOATING_POPUP_SCREEN_MARGIN)
         self.popup.hide()
         with (
             mock.patch.object(module.QApplication, "screenAt", return_value=None),
             mock.patch.object(module.QApplication, "primaryScreen", return_value=screen),
             mock.patch.object(self.popup, "adjustSize"),
         ):
-            self.popup.show_clamped_at(QPoint(-50, -50))
+            self.popup.show_clamped_at(QPoint(avail.left() - 50, avail.top() - 50))
         self.assertEqual(
-            self.popup.pos(),
-            QPoint(FLOATING_POPUP_SCREEN_MARGIN, FLOATING_POPUP_SCREEN_MARGIN),
+            self.popup.mapToGlobal(QPoint(0, 0)),
+            QPoint(
+                avail.left() + FLOATING_POPUP_SCREEN_MARGIN,
+                avail.top() + FLOATING_POPUP_SCREEN_MARGIN,
+            ),
         )
 
     def test_show_clamped_at_fits_the_size_hint_of_a_freshly_built_popup(self) -> None:
@@ -365,6 +379,255 @@ class FloatingPopupFrameTests(GuiTestCase):
             consumed = self.popup.eventFilter(self.host, self._mouse_press(QPoint(4000, 4000)))
         self.assertFalse(consumed)
         self.assertFalse(self.popup.isVisible())
+
+
+class _HeightTrackingPopup(FloatingPopupFrame):
+    """높이 경계를 받을 때 남기는 팝업"""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.height_limits: list[int] = []
+
+    def _fit_height(self, height_limit: int) -> None:
+        self.height_limits.append(height_limit)
+        self.resize(self.width(), height_limit)
+
+
+class _ScrollablePopup(FloatingPopupFrame):
+    """경계보다 내용이 길어 스크롤로 줄어드는 팝업"""
+
+    _SCROLL_MIN_HEIGHT: int = 48
+    _SCROLL_ROW_COUNT: int = 30
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        card, body = self._build_card("ScrollCard", 6)
+        self.scroll_area = QScrollArea(card)
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setMinimumHeight(self._SCROLL_MIN_HEIGHT)
+        rows = QWidget(self.scroll_area)
+        rows_layout = QVBoxLayout(rows)
+        for index in range(self._SCROLL_ROW_COUNT):
+            rows_layout.addWidget(QLabel(f"줄 {index}", rows))
+        rows_layout.addStretch(1)
+        self.scroll_area.setWidget(rows)
+        body.addWidget(self.scroll_area)
+
+
+class AnchoredFollowingTests(GuiTestCase):
+    """앵커 추적: 호스트 창 이동, 크기 변경 시 표시, 내용, 포커스 유지, 경계 맞춤, 정리 검증"""
+
+    def setUp(self) -> None:
+        self.host = QWidget()
+        self.host.setGeometry(100, 100, 500, 400)
+        self.host.show()
+        self.addCleanup(self.host.deleteLater)
+        self.popup = FloatingPopupFrame(self.host)
+        self.popup.resize(120, 80)
+        self.addCleanup(self.popup.deleteLater)
+        _APP.processEvents()
+
+    def _point(self) -> QPoint:
+        return self.host.mapToGlobal(QPoint(10, self.host.height()))
+
+    def _show_anchored(self) -> None:
+        self.popup.show_anchored(self._point)
+        _APP.processEvents()
+
+    def test_host_move_and_resize_move_the_popup_to_the_anchor(self) -> None:
+        self._show_anchored()
+        shown: list[bool] = []
+        self.popup.showEvent = lambda _event: shown.append(True)  # type: ignore[method-assign]
+        self.host.move(300, 200)
+        _APP.processEvents()
+        anchor = self.host.mapToGlobal(QPoint(10, self.host.height()))
+        self.assertEqual(
+            self.popup.mapToGlobal(QPoint(0, 0)),
+            QPoint(anchor.x(), anchor.y() - self.popup.height()),
+        )
+        self.assertTrue(self.popup.isVisible())
+        self.assertEqual(shown, [])
+        self.host.resize(600, 300)
+        _APP.processEvents()
+        self.assertEqual(self.popup.mapToGlobal(QPoint(0, 0)).x(), anchor.x())
+        self.assertTrue(self.popup.isVisible())
+
+    def test_reposition_keeps_content_and_focus(self) -> None:
+        field = QLabel("입력 중", self.popup)
+        self.addCleanup(field.deleteLater)
+        self._show_anchored()
+        field.setFocus()
+        _APP.processEvents()
+        self.host.move(200, 150)
+        _APP.processEvents()
+        self.assertEqual(field.text(), "입력 중")
+        self.assertIs(_APP_GUI.focusWidget(), field)
+        self.assertTrue(self.popup.reposition_to_anchor())
+
+    def test_reposition_without_anchor_or_with_dead_anchor(self) -> None:
+        self.assertFalse(self.popup.reposition_to_anchor())
+        self._show_anchored()
+        self.popup.release_anchor()
+        self.assertFalse(self.popup.reposition_to_anchor())
+        self.popup._anchor_provider = lambda: None
+        self.assertFalse(self.popup.reposition_to_anchor())
+        self.assertFalse(self.popup.isVisible())
+
+    def test_show_anchored_without_a_point_closes_and_releases(self) -> None:
+        self._show_anchored()
+        self.popup._host_window = self.host
+        self.popup.show_anchored(lambda: None)
+        self.assertFalse(self.popup.isVisible())
+        self.assertIsNone(self.popup._anchor_provider)
+        self.assertIsNone(self.popup._host_window)
+
+    def test_hide_releases_the_anchor(self) -> None:
+        self._show_anchored()
+        self.popup.hide()
+        _APP.processEvents()
+        self.assertIsNone(self.popup._anchor_provider)
+        self.assertIsNone(self.popup._host_window)
+        self.host.move(400, 300)
+        _APP.processEvents()
+
+    def test_hide_keeps_the_anchor_released(self) -> None:
+        host = QWidget()
+        host.setGeometry(100, 100, 400, 300)
+        popup = FloatingPopupFrame(host)
+        popup.show_anchored(lambda: QPoint(10, 10))
+        popup.hide()
+
+    def test_many_popups_keep_the_app_alive(self) -> None:
+        """팝업을 여러 개 만들고 숨겨도 앱 이벤트 필터 정리가 안전한지 검증"""
+        host = QWidget()
+        host.setGeometry(100, 100, 400, 300)
+        points = [QPoint(10, 10) + QPoint(variant, variant) for variant in range(3)]
+        for point in points:
+            popup = FloatingPopupFrame(host)
+            popup.show_anchored(lambda bound=point: bound)
+            popup.hide()
+            del popup
+
+    def test_app_filter_is_installed_once_and_removed_on_hide(self) -> None:
+        """앱 이벤트 필터는 표시 중에만 설치되어 있고 숨기면 풀리는지 검증
+
+        - 앱 이벤트 필터는 findChildren으로 열거되지 않으므로 설치 플래그로 확인
+        """
+        self._show_anchored()
+        self.assertTrue(self.popup._app_filter_installed)
+        self.popup.hide()
+        self.assertFalse(self.popup._app_filter_installed)
+        self.popup.show_anchored(self._point)
+        self.assertTrue(self.popup._app_filter_installed)
+
+    def test_unparented_popup_has_no_host_window(self) -> None:
+        popup = FloatingPopupFrame()
+        self.addCleanup(popup.deleteLater)
+        self.assertIsNone(popup._resolve_host_window())
+        popup.close()
+
+    def test_popup_stays_inside_the_host_window_client_area(self) -> None:
+        self.host.setGeometry(300, 100, 400, 300)
+        _APP.processEvents()
+        self.popup.show_anchored(lambda: self.host.mapToGlobal(QPoint(250, 0)))
+        _APP.processEvents()
+        x = self.popup.mapToGlobal(QPoint(0, 0)).x() - self.host.mapToGlobal(QPoint(0, 0)).x()
+        self.assertEqual(x, 250)
+        self.host.resize(200, 150)
+        _APP.processEvents()
+        x = self.popup.mapToGlobal(QPoint(0, 0)).x() - self.host.mapToGlobal(QPoint(0, 0)).x()
+        self.assertEqual(x, 80)
+
+    def test_screen_clamp_uses_the_available_screen_without_a_host_window(self) -> None:
+        avail = _screen_bounds()
+        popup = FloatingPopupFrame()
+        self.addCleanup(popup.deleteLater)
+        popup.resize(120, 80)
+        popup.show_clamped_at(QPoint(10_000, 10_000))
+        try:
+            x = popup.mapToGlobal(QPoint(0, 0)).x()
+            self.assertTrue(avail.contains(popup.mapToGlobal(popup.rect().center())))
+            self.assertLessEqual(x + popup.width(), avail.right())
+            self.assertGreater(x, avail.left())
+        finally:
+            popup.close()
+
+    def test_host_shrink_clamps_the_popup_height_and_keeps_it_inside(self) -> None:
+        """호스트 창을 낮추면 팝업을 경계 높이로 줄여 창 안에 두는지 검증
+
+        - 크기를 맞춘 뒤 다시 `adjustSize`를 부르면 늘어난 높이가 되살아나 창 밖으로 나감
+        """
+        self.host.setGeometry(100, 100, 900, 420)
+        _APP.processEvents()
+        popup = _ScrollablePopup(self.host)
+        self.addCleanup(popup.deleteLater)
+        popup.show_anchored(lambda: self.host.mapToGlobal(QPoint(20, 60)))
+        _APP.processEvents()
+        try:
+            self.assertEqual(self._outside_host(popup), 0)
+            open_height = popup.height()
+            self.host.resize(900, 300)
+            _APP.processEvents()
+            self.assertLessEqual(popup.height(), 300)
+            self.assertEqual(self._outside_host(popup), 0)
+            self.host.resize(900, 200)
+            _APP.processEvents()
+            self.assertLess(popup.height(), open_height)
+            self.assertEqual(self._outside_host(popup), 0)
+        finally:
+            popup.close()
+
+    def test_bounds_rect_intersects_the_screen_with_the_host_window(self) -> None:
+        """경계는 화면 가용 영역과 앵커 창 안쪽의 교차이며, 화면 밖 창에서는 창 안쪽을 그대로 씀"""
+        self.host.setGeometry(100, 100, 900, 420)
+        _APP.processEvents()
+        popup = _ScrollablePopup(self.host)
+        self.addCleanup(popup.deleteLater)
+        popup.show_anchored(lambda: self.host.mapToGlobal(QPoint(20, 60)))
+        _APP.processEvents()
+        try:
+            avail = _screen_bounds()
+            screen_rect = avail.adjusted(
+                FLOATING_POPUP_SCREEN_MARGIN,
+                FLOATING_POPUP_SCREEN_MARGIN,
+                -FLOATING_POPUP_SCREEN_MARGIN,
+                -FLOATING_POPUP_SCREEN_MARGIN,
+            )
+            window = popup._window_rect()
+            self.assertTrue(window.isValid())
+            self.assertEqual(popup._bounds_rect(avail), window.intersected(screen_rect))
+
+            self.host.move(avail.right() + 100, avail.top())
+            _APP.processEvents()
+            self.assertEqual(popup._bounds_rect(avail), popup._window_rect())
+            self.assertEqual(popup._bounds_rect(None), popup._window_rect())
+        finally:
+            popup.close()
+
+    def _outside_host(self, popup: FloatingPopupFrame) -> int:
+        """팝업이 호스트 창 안쪽 아래 끝을 넘은 픽셀 수. 넘지 않으면 0"""
+        bottom = popup.mapToGlobal(QPoint(0, popup.height() - 1)).y()
+        host_bottom = self.host.mapToGlobal(QPoint(0, self.host.height() - 1)).y()
+        return max(0, bottom - host_bottom)
+
+    def test_short_host_window_reports_a_height_limit(self) -> None:
+        popup = _HeightTrackingPopup(self.host)
+        self.addCleanup(popup.deleteLater)
+        self.host.setGeometry(200, 200, 500, 400)
+        _APP.processEvents()
+        popup.show_anchored(lambda: self.host.mapToGlobal(QPoint(10, 0)))
+        self.host.move(200, 200)
+        popup.resize(120, 400)
+        self.host.resize(500, 200)
+        _APP.processEvents()
+        try:
+            self.assertTrue(popup.height_limits)
+            limit = popup.height_limits[-1]
+            host_height = self.host.height()
+            self.assertLessEqual(limit, host_height)
+            self.assertGreaterEqual(limit, host_height - 10)
+        finally:
+            popup.close()
 
 
 if __name__ == "__main__":

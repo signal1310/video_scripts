@@ -122,7 +122,7 @@ class AnalyzeModePopup(FloatingPopupFrame):
 
     def _on_min_tier_changed(self, tier_key: str) -> None:
         """슬라이더 단계가 바뀌면 안내 문구 줄 수에 맞춰 높이를 다시 맞춘 뒤 알림"""
-        self._fit_height()
+        self._fit_to_content()
         self.min_tier_changed.emit(tier_key)
 
     def _create_item(self, text: str, tooltip: str) -> QPushButton:
@@ -163,7 +163,7 @@ class AnalyzeModePopup(FloatingPopupFrame):
         - 문구 폭이 바뀌면 팝업 폭과 높이도 따라가야 하므로 크기를 다시 맞춤
         """
         self.lbl_frame_estimate.setText(text)
-        self._fit_height()
+        self._fit_to_content()
 
     def set_current_mode(self, mode: str) -> None:
         """지금 선택된 모드에 따라 측정 대상 슬라이더와 선택 강조를 정함
@@ -180,9 +180,9 @@ class AnalyzeModePopup(FloatingPopupFrame):
             if style is not None:
                 style.unpolish(widget)
                 style.polish(widget)
-        self._fit_height()
+        self._fit_to_content()
 
-    def _fit_height(self) -> None:
+    def _fit_to_content(self) -> None:
         """안내 문구 줄 수가 바뀐 뒤 팝업 높이를 내용 크기에 다시 맞춤
 
         - 줄바꿈 라벨은 텍스트가 바뀌어도 레이아웃이 높이를 다시 묻지 않으므로 캐시를 버려야 함

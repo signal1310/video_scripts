@@ -29,7 +29,7 @@ from src.core.workspace_paths import PATH_SPEC_SEP, normalize_path_separators
 from src.gui.constants import FILTER_DEBOUNCE_MS, call_later
 from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.styles.palettes import ThemePalette
-from src.gui.widgets.floating_popup import FloatingPopupFrame
+from src.gui.widgets.floating_popup import FloatingPopupFrame, is_widget_alive
 
 # - 하위 폴더가 수천 개인 경로에서도 목록을 끊어 읽도록 두는 표시 상한
 PATH_AC_MAX_FOLDERS: int = 200
@@ -276,10 +276,21 @@ class FolderAutocompletePopup(FloatingPopupFrame):
         layout.addLayout(footer)
 
     def show_for(self, anchor: QWidget) -> None:
-        """앵커 입력 칸 아래에 표시. 하단 키 안내가 잘리지 않을 만큼은 폭을 넓힘"""
+        """앵커 입력 칸 아래에 표시. 하단 키 안내가 잘리지 않을 만큼은 폭을 넓힘
+
+        - 호스트 창 이동, 크기 변경 시에도 같은 입력 칸 아래를 따라가도록 앵커를 계속 추적
+        - 입력 칸이 사라지면 기반 팝업의 닫기 정책을 그대로 씀
+        """
         self._anchor = anchor
         self.setFixedWidth(max(anchor.width(), _POPUP_MIN_WIDTH_PX, self._footer_width_hint()))
-        self.show_clamped_at(anchor.mapToGlobal(QPoint(0, anchor.height() + _POPUP_GAP_PX)))
+        self.show_anchored(self._anchor_point)
+
+    def _anchor_point(self) -> QPoint | None:
+        """지금 앵커 입력 칸의 아래쪽 전역 좌표. 입력 칸이 사라졌으면 None"""
+        if not is_widget_alive(self._anchor):
+            return None
+        assert self._anchor is not None
+        return self._anchor.mapToGlobal(QPoint(0, self._anchor.height() + _POPUP_GAP_PX))
 
     def show_reading(self, anchor: QWidget) -> None:
         """목록을 비우고 읽는 중 안내만 두고 표시"""

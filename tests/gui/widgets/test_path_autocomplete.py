@@ -11,7 +11,8 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QEvent, QPointF, Qt
+from PyQt6 import sip
+from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
 from PyQt6.QtGui import QFocusEvent, QInputMethodEvent, QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import QApplication, QLabel, QLineEdit, QWidget
 
@@ -382,6 +383,71 @@ class FolderAutocompletePopupTests(unittest.TestCase):
         self._popup.show_reading(self._anchor)
         self.assertFalse(self._popup.list_folders.isVisible())
         self.assertEqual(self._popup.count_text, READING_NOTICE)
+
+    def test_show_reading_relocates_the_popup(self) -> None:
+        other = QLineEdit(self._host)
+        other.resize(200, 24)
+        self._popup.show_for(self._anchor)
+        self._popup.show_reading(other)
+        self.assertTrue(self._popup.isVisible())
+        self.assertEqual(self._popup.count_text, READING_NOTICE)
+        self.assertIs(self._popup._anchor, other)
+        self._popup.close()
+
+    def test_popup_follows_the_anchor_field_inside_the_host_window(self) -> None:
+        """앵커 입력 칸이 움직이면 팝업이 지금 칸 아래 좌표로 다시 놓이는지 검증"""
+        self._host.setGeometry(100, 100, 700, 640)
+        self._host.show()
+        _APP.processEvents()
+        popup = self._popup
+        popup.show_for(self._anchor)
+        _APP.processEvents()
+        self.assertTrue(popup.isVisible())
+        self.addCleanup(popup.close)
+        seen: list[QPoint] = []
+        original = popup._fit_and_place
+        patcher = mock.patch.object(popup, "_fit_and_place", side_effect=lambda point: (seen.append(point), original(point)))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        start = self._anchor.pos()
+        self._host.move(140, 130)
+        _APP.processEvents()
+        self.assertEqual(self._host.pos(), QPoint(140, 130))
+        self.assertEqual(self._anchor.pos(), start)
+        self.assertEqual(seen, [popup._anchor_point()])
+
+    def test_popup_keeps_width_and_rows_when_anchor_moves(self) -> None:
+        self._host.setGeometry(100, 100, 500, 400)
+        self._host.show()
+        _APP.processEvents()
+        self._popup.show_for(self._anchor)
+        _APP.processEvents()
+        self._popup.show_listing(self._listing(parent=None))
+        _APP.processEvents()
+        self.assertTrue(self._popup.isVisible())
+        self.addCleanup(self._popup.close)
+        width = self._popup.width()
+        before = self._popup._anchor_provider
+        self._host.move(140, 130)
+        _APP.processEvents()
+        self.assertEqual(self._popup.width(), width)
+        self.assertEqual(self._popup.count_text, "2개 폴더")
+        self.assertEqual(self._popup.list_folders.count(), 2)
+        self.assertIs(self._popup._anchor_provider, before)
+
+    def test_deleted_anchor_closes_the_popup(self) -> None:
+        anchor = QLineEdit(self._host)
+        anchor.show()
+        self._popup.show_for(anchor)
+        self.assertTrue(self._popup.isVisible())
+        QWidget.deleteLater(anchor)
+        _APP.processEvents()
+        sip.delete(anchor)
+        self.assertTrue(sip.isdeleted(anchor))
+        self.assertIsNone(self._popup._anchor_point())
+        self.assertFalse(self._popup.reposition_to_anchor())
+        self.assertFalse(self._popup.isVisible())
+        self.assertIsNone(self._popup._anchor_provider)
 
     def test_move_selection_starts_at_ends_and_clamps(self) -> None:
         self._popup.show_listing(self._listing(parent="F:\\"))

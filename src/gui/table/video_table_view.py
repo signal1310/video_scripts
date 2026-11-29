@@ -521,7 +521,7 @@ class VideoTableView(QTableView):
         )
         popover.filter_changed.connect(self.proxy_model.set_column_filter)
         self._active_popover = popover
-        popover.popup_at(anchor_global or self.filter_header.section_anchor_global(col))
+        popover.popup_at_section(self.filter_header, col, anchor_global)
         return popover
 
     def _on_header_context_menu(self, pos: QPoint) -> None:

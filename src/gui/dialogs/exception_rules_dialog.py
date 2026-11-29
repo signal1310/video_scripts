@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, QPoint, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import (
     QApplication,
@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -39,7 +40,11 @@ from src.gui.styles.icons import get_active_palette, set_button_icon
 from src.gui.styles.palettes import ThemePalette
 from src.gui.styles.stylesheet import build_stylesheet, set_state_property, set_state_value
 from src.gui.theme import ThemeAwareMixin
-from src.gui.widgets.floating_popup import FloatingPopupFrame, inherit_stays_on_top
+from src.gui.widgets.floating_popup import (
+    FLOATING_POPUP_SCREEN_MARGIN,
+    FloatingPopupFrame,
+    inherit_stays_on_top,
+)
 
 # - 팝오버 폭은 프로토타입 v11의 520px를 그대로 씀
 POPOVER_WIDTH_PX: int = 520
@@ -55,6 +60,12 @@ _DELETE_BUTTON_SIZE: int = 22
 _ICON_SIZE_PX: int = 14
 _DELETE_ICON_SIZE_PX: int = 12
 _LIST_MAX_HEIGHT_PX: int = 260
+# - 창이 낮아도 규칙 한 줄과 스크롤 막대는 보이도록 남기는 목록 높이. 스크롤 영역은 이보다 짧아지지 않음
+_MIN_LIST_HEIGHT_PX: int = 64
+# - 창이 낮아도 도우미 탭 줄과 칩 한 줄은 보이도록 남기는 도우미 영역 높이. 더 좁아지면 칩 줄이 스크롤됨
+_MIN_HELPER_HEIGHT_PX: int = 60
+# - 경계 없이 이 팝업의 가장 큰 높이를 잴 때 쓰는 목록 상한(사실상 해제)
+_NO_LIST_LIMIT_PX: int = 100_000
 _DIVIDER_WIDTH_PX: int = 1
 _DIVIDER_HEIGHT_PX: int = 14
 _ROW_GAP_PX: int = 2
@@ -333,9 +344,26 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         outer.addWidget(self.lbl_error)
         self.helper_strip = ExceptionHelperStrip(self.input_rule, bar)
         self.helper_strip.tab_changed.connect(self._on_helper_tab_changed)
-        outer.addWidget(self.helper_strip)
+        self._helper_scroll = self._build_helper_scroll(bar)
+        outer.addWidget(self._helper_scroll)
         self.completer = ExceptionRuleCompleter(self.input_rule, self._card, self)
         body.addWidget(bar)
+
+    def _build_helper_scroll(self, parent: QWidget) -> QScrollArea:
+        """도우미 탭과 칩 줄을 담는 스크롤 영역
+
+        - 창이 낮아 칩 줄이 다 들어가지 않으면 이 영역만 스크롤되고 입력 칸과 추가 버튼은 그대로 보임
+        - 가로 스크롤은 막고 칩은 폭에 맞춰 줄바꿈하므로 세로 스크롤만 필요함
+        """
+        area = QScrollArea(parent)
+        area.setObjectName("ExceptionHelperScroll")
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        area.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        area.setWidget(self.helper_strip)
+        return area
 
     def _on_helper_tab_changed(self, _tab: str) -> None:
         """도우미 탭마다 칩 줄 높이가 달라지므로 표시 중이면 팝오버 높이를 내용에 다시 맞춤
@@ -344,12 +372,102 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         """
         if not self.isVisible():
             return
+        self._update_bounds()
+
+    def _update_bounds(self) -> None:
+        """내용 높이와 지금 앵커 창 안쪽 높이 중 작은 쪽으로 높이를 다시 잡음
+
+        - 화면, 창 크기 변경 뒤처럼 경계가 달라졌을 때만 부르고, 크기 변경 이벤트에서는 부르지 않음
+        """
+        if not self.reposition_to_anchor():
+            self._fit_height(_NO_LIST_LIMIT_PX)
+
+    def _fit_height(self, height_limit: int) -> None:
+        """경계 높이에 맞춰 높이를 줄이고 도우미 칩 줄, 규칙 목록을 차례로 스크롤되게 함
+
+        - 입력부와 목록 줄 버튼은 그대로 두고 도우미 영역과 규칙 목록만 스크롤되게 해 조작부가 경계 밖으로 나가지 않게 함
+        - 목록을 다 줄여도 목록 밖 높이가 경계를 넘으면 도우미 영역을 최소 높이까지 줄여 경계 안에 들게 함
+        - 목록 상한을 먼저 풀어 목록 밖 높이를 재고, 상한만 바꿔 창 높이를 직접 정함
+        - 팝업 높이를 바꾸는 유일한 자리이며, 크기 변경 이벤트에서 다시 부르지 않아 재귀하지 않음
+        """
         QApplication.sendPostedEvents(None, int(QEvent.Type.LayoutRequest))
-        layout = self.layout()
+        self._helper_scroll.setFixedHeight(0)
+        self.scroll_area.setMaximumHeight(0)
+        self._activate_layout()
+        chrome_height = self._layout_total()
+        helper_layout = self.helper_strip.layout()
+        viewport = self._helper_scroll.viewport()
+        helper_width = self._helper_scroll.width() if viewport is None else viewport.width()
+        helper_height = self.helper_strip.sizeHint().height()
+        if helper_layout is not None and helper_layout.hasHeightForWidth():
+            helper_height = helper_layout.totalHeightForWidth(helper_width)
+        self.scroll_area.setMaximumHeight(_NO_LIST_LIMIT_PX)
+        self._activate_layout()
+        content_list_height = min(self.scroll_area.sizeHint().height(), _LIST_MAX_HEIGHT_PX)
+        limit = min(height_limit, self._bound_height())
+        available = max(0, height_limit - chrome_height)
+        helper_height = min(helper_height, available, max(_MIN_HELPER_HEIGHT_PX, limit - chrome_height))
+        self._helper_scroll.setFixedHeight(helper_height)
+        self._activate_layout()
+        fixed_height = chrome_height + helper_height
+        available = max(0, height_limit - fixed_height)
+        list_height = min(content_list_height, available, max(_MIN_LIST_HEIGHT_PX, limit - fixed_height))
+        self.scroll_area.setMaximumHeight(list_height)
+        self._activate_layout()
+        self.resize(self.width(), fixed_height + list_height)
+
+    def _layout_total(self) -> int:
+        """지금 상한에서 카드 레이아웃이 요구하는 전체 높이"""
+        layout = self._card.layout()
+        return 0 if layout is None else layout.totalSizeHint().height()
+
+    def _activate_layout(self) -> None:
+        """규칙 목록 상한 변경을 카드 레이아웃 크기에 지금 반영"""
+        layout = self._card.layout()
         if layout is not None:
-            layout.invalidate()
             layout.activate()
-        self.adjustSize()
+
+    def sizeHint(self) -> QSize:
+        """목록 상한과 관계없이 내용으로 정해지는 높이를 내는 크기 힌트
+
+        - 기본 크기 힌트는 지금 크기에서 줄이지 않는 크기를 따르므로, 팝업을 여는 쪽이 경계를 계산할 때
+          이미 상한에 맞춰 줄어 있으면 내용보다 작은 높이를 받아 경계를 넘음
+        """
+        hint = super().sizeHint()
+        return QSize(hint.width(), self._fixed_height() + _LIST_MAX_HEIGHT_PX)
+
+    def _fixed_height(self) -> int:
+        """규칙 목록 밖 입력부, 목록 줄, 여백이 차지하는 높이"""
+        return self._layout_height()
+
+    def _layout_height(self) -> int:
+        """지금 내용의 레이아웃 전체 높이에서 규칙 목록이 차지하는 높이를 뺀 목록 밖 높이
+
+        - 레이아웃 전체 힌트에는 목록이 지금 상한까지만 반영되므로 같은 기준으로 빼야 함
+        """
+        layout = self._card.layout()
+        if layout is None:
+            return 0
+        list_height = min(
+            self.scroll_area.sizeHint().height(), self.scroll_area.maximumHeight()
+        )
+        return layout.totalSizeHint().height() - list_height
+
+    def _bound_height(self) -> int:
+        """앵커를 따라갈 때 팝업을 두어야 하는 높이. 앵커 창 안쪽 높이, 추적 중이 아니면 화면 가용 영역 높이
+
+        - 앵커 버튼 아래로 여는 만큼 앵커 위쪽 높이를 빼서 팝업 아래 끝이 창 안쪽을 넘지 않게 함
+        """
+        window = self._window_rect()
+        if not window.isValid():
+            screen = QApplication.screenAt(self.mapToGlobal(QPoint(0, 0))) or QApplication.primaryScreen()
+            if screen is None:
+                return self.height()
+            return screen.availableGeometry().height() - 2 * FLOATING_POPUP_SCREEN_MARGIN
+        point = self._anchor_provider() if self._anchor_provider is not None else None
+        if point is None:
+            return window.height()
+        return window.bottom() - point.y() + 1
 
     def _build_list_strip(self, body: QVBoxLayout) -> None:
         """전체 토글 칩, 합집합 제외 알약, 구분선, 되돌리기와 다시 실행을 한 줄에 모음"""

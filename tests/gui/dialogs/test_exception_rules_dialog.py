@@ -9,9 +9,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QEvent, QPoint, Qt
 from PyQt6.QtGui import QKeyEvent
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QWidget
 
 from src.core.models import VideoProps
+from src.gui.dialogs import exception_rules_dialog as module
 from src.gui.dialogs.exception_rule_helpers import (
     TAB_ATTRIBUTES,
     TAB_EXAMPLES,
@@ -410,6 +411,164 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         )
         self.assertTrue(dlg.isVisible())
         self.assertEqual(dlg.input_rule.text(), "v.aspect_ratio")
+    def test_consecutive_shrinks_reduce_the_list_height(self) -> None:
+        """한 번 재배치에 목록이 줄어든 뒤 더 줄이면 남은 높이로 한 번 더 줄어드는지 검증
+
+        - 목록이 상한보다 길어야(`_LIST_MAX_HEIGHT_PX`) 줄어드는 차이를 볼 수 있으므로 규칙을 많이 둠
+        """
+        dlg = self.make_popover(active=tuple(f"rule{index}" for index in range(12)))
+        dlg.show()
+        _APP.processEvents()
+        self.assertGreater(dlg.scroll_area.height(), module._MIN_LIST_HEIGHT_PX * 2)
+        dlg._fit_height(module._NO_LIST_LIMIT_PX)
+        full_height = dlg.height()
+        dlg._fit_height(full_height - 40)
+        _APP.processEvents()
+        first = dlg.scroll_area.height()
+        self.assertLess(first, module._LIST_MAX_HEIGHT_PX)
+        self.assertLessEqual(dlg.height(), full_height - 40)
+        dlg._fit_height(dlg._fixed_height() + module._MIN_LIST_HEIGHT_PX)
+        _APP.processEvents()
+        self.assertLess(dlg.scroll_area.height(), first)
+        self.assertGreaterEqual(dlg.scroll_area.height(), module._MIN_LIST_HEIGHT_PX)
+        self.assertLess(dlg.height(), full_height - 40)
+        dlg._fit_height(full_height)
+        _APP.processEvents()
+        self.assertEqual(dlg.height(), full_height)
+        self.assertTrue(dlg.input_rule.isVisible())
+        self.assertTrue(dlg.btn_add.isVisible())
+        self.assertTrue(dlg.master_chip.isVisible())
+        self.assertEqual(len(dlg.rule_rows()), 12)
+
+    def test_tight_host_window_keeps_the_popover_inside_it(self) -> None:
+        """호스트 창이 낮으면 앵커를 따라갈 때 창 안쪽 높이로 팝업을 줄이고, 창이 높아지면 다시 펼치는지 검증"""
+        host = QWidget()
+        host.setGeometry(100, 100, 900, 420)
+        host.show()
+        self.addCleanup(host.deleteLater)
+        _APP.processEvents()
+        dlg = ExceptionRulesDialog(
+            [f"rule{index}" for index in range(12)],
+            [],
+            parent=host,
+            videos=make_videos(),
+        )
+        self.addCleanup(dlg.close)
+        full_height = dlg.sizeHint().height()
+        dlg.show_anchored(lambda: host.mapToGlobal(QPoint(20, 60)))
+        _APP.processEvents()
+        self.assertLessEqual(dlg.height(), host.height())
+        self.assertLess(dlg.scroll_area.height(), module._LIST_MAX_HEIGHT_PX)
+        self.assertLess(dlg.height(), full_height)
+        self.assertTrue(dlg.input_rule.isVisible())
+        self.assertTrue(dlg.btn_undo.isVisible())
+        clamped_height = dlg.height()
+        host.resize(900, 900)
+        _APP.processEvents()
+        dlg._update_bounds()
+        self.assertGreater(dlg.height(), clamped_height)
+        self.assertGreater(dlg.scroll_area.height(), clamped_height - full_height + module._LIST_MAX_HEIGHT_PX)
+        dlg._fit_height(10)
+        self.assertLessEqual(dlg.height(), host.height())
+        self.assertEqual(dlg.scroll_area.height(), 0)
+        self.assertTrue(dlg.input_rule.isVisible())
+        self.assertTrue(dlg.btn_undo.isVisible())
+
+    def test_helper_tabs_stay_inside_a_short_host(self) -> None:
+        host = QWidget()
+        host.setGeometry(100, 100, 650, 300)
+        host.show()
+        self.addCleanup(host.deleteLater)
+        _APP.processEvents()
+        dlg = ExceptionRulesDialog(
+            [f"rule{index}" for index in range(12)], [], parent=host, videos=make_videos()
+        )
+        self.addCleanup(dlg.close)
+        dlg.show_anchored(lambda: host.mapToGlobal(QPoint(20, 60)))
+        for tab in (TAB_ATTRIBUTES, TAB_METHODS, TAB_FUNCTIONS, TAB_EXAMPLES):
+            with self.subTest(tab=tab):
+                dlg.helper_strip.tab_button(tab).click()
+                _APP.processEvents()
+                self.assertTrue(dlg.isVisible())
+                self.assertEqual(self._outside_host(dlg, host), 0)
+
+    def test_tiny_host_window_opens_without_recursion(self) -> None:
+        """낮은 창에서도 재귀 없이 팝오버를 창 안에 열어 조작부가 보이는지 검증
+
+        - 크기 변경 이벤트에서 다시 맞추면 목록 상한이 늘었다 줄었다 반복하며 프로세스가 죽었음
+        """
+        host = QWidget()
+        host.setGeometry(100, 100, 900, 300)
+        host.show()
+        self.addCleanup(host.deleteLater)
+        _APP.processEvents()
+        dlg = ExceptionRulesDialog(
+            [f"rule{index}" for index in range(12)], [], parent=host, videos=make_videos()
+        )
+        self.addCleanup(dlg.close)
+        dlg.show_anchored(lambda: host.mapToGlobal(QPoint(20, 60)))
+        _APP.processEvents()
+        self.assertTrue(dlg.isVisible())
+        self.assertGreater(dlg.scroll_area.height(), 0)
+        self.assertLessEqual(dlg.scroll_area.height(), module._MIN_LIST_HEIGHT_PX)
+        self.assertEqual(self._outside_host(dlg, host), 0)
+        self.assertTrue(dlg.input_rule.isVisible())
+        self.assertTrue(dlg.btn_add.isVisible())
+        self.assertTrue(dlg.master_chip.isVisible())
+        self.assertEqual(len(dlg.rule_rows()), 12)
+
+    def test_host_shrink_and_grow_keep_the_popover_inside_without_recursion(self) -> None:
+        """호스트 창 900x420에서 900x300으로 줄였다가 다시 키워도 재귀 없이 경계에 맞추는지 검증
+
+        - 창 안쪽 높이가 팝업 최소 높이보다 낮으면 목록을 최소 높이까지만 줄이고, 남는 차이만큼만 창 밖으로 남음
+        """
+        host = QWidget()
+        host.setGeometry(100, 100, 900, 420)
+        host.show()
+        self.addCleanup(host.deleteLater)
+        _APP.processEvents()
+        dlg = ExceptionRulesDialog(
+            [f"rule{index}" for index in range(12)], [], parent=host, videos=make_videos()
+        )
+        self.addCleanup(dlg.close)
+        dlg.show_anchored(lambda: host.mapToGlobal(QPoint(20, 60)))
+        _APP.processEvents()
+        self.assertEqual(self._outside_host(dlg, host), 0)
+        self.assertLessEqual(dlg.height(), host.height())
+
+        host.resize(900, 300)
+        _APP.processEvents()
+        self.assertGreater(dlg.scroll_area.height(), 0)
+        self.assertLessEqual(dlg.scroll_area.height(), module._MIN_LIST_HEIGHT_PX)
+        self.assertEqual(self._outside_host(dlg, host), 0)
+        shrunk = dlg.height()
+
+        host.resize(900, 900)
+        _APP.processEvents()
+        self.assertGreater(dlg.height(), shrunk)
+        self.assertEqual(dlg.height(), dlg.sizeHint().height())
+        self.assertLessEqual(dlg.height(), host.height())
+        self.assertEqual(self._outside_host(dlg, host), 0)
+        self.assertTrue(dlg.input_rule.isVisible())
+        self.assertTrue(dlg.btn_undo.isVisible())
+        self.assertEqual(len(dlg.rule_rows()), 12)
+
+    def _outside_host(self, dlg: ExceptionRulesDialog, host: QWidget) -> int:
+        """팝오버가 호스트 창 안쪽 아래 끝을 넘은 픽셀 수. 넘지 않으면 0"""
+        bottom = dlg.mapToGlobal(QPoint(0, dlg.height() - 1)).y()
+        host_bottom = host.mapToGlobal(QPoint(0, host.height() - 1)).y()
+        return max(0, bottom - host_bottom)
+
+    def test_dismissal_still_works_after_the_clamp(self) -> None:
+        dlg = self.make_popover(active=("sample",))
+        dlg.show()
+        dlg._fit_height(dlg._fixed_height() + module._MIN_LIST_HEIGHT_PX)
+        _APP.processEvents()
+        self.assertTrue(dlg.isVisible())
+        escape = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier)
+        self.assertTrue(dlg.eventFilter(dlg, escape))
+        self.assertFalse(dlg.isVisible())
+
 
 
 if __name__ == "__main__":

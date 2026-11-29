@@ -1,0 +1,147 @@
+"""비모달 창 조율자의 로그 버퍼 초기화, 최근 폴더 경고, 예외 규칙 팝오버 위치 추적 검증"""
+
+import os
+import unittest
+from typing import cast
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtCore import QPoint
+from PyQt6.QtWidgets import QApplication, QWidget
+
+from src.gui.controllers import dialog_coordinator as module
+from src.gui.controllers.dialog_coordinator import DialogCoordinator
+from src.gui.widgets.header_bar import HeaderBar
+from tests._gui_helpers import GuiTestCase
+
+_APP = QApplication.instance() or QApplication([])
+# - QApplication.instance()의 스텁 반환형은 QCoreApplication이라 화면 조회는 앱 인스턴스로 받음
+_APP_GUI = cast("QApplication", _APP)
+_MISSING_DIR: str = "C:/gone_folder"
+
+
+class DialogCoordinatorLogTests(GuiTestCase):
+    """로그 이력 초기화와 존재하지 않는 최근 폴더 경고를 검증"""
+
+    def setUp(self) -> None:
+        self.parent = QWidget()
+        self.parent.setGeometry(100, 100, 900, 600)
+        self.parent.show()
+        self.addCleanup(self.parent.close)
+        _APP.processEvents()
+        self.coordinator = DialogCoordinator(
+            parent=self.parent,
+            on_status=lambda _text: None,
+            on_settings_applied=lambda _config, _root: None,
+        )
+        self.addCleanup(self.coordinator.close_all)
+
+    def test_clear_logs_empties_the_buffer(self) -> None:
+        """로그를 쌓은 뒤 초기화하면 보관 이력이 비는지 검증"""
+        self.coordinator.append_log("첫 줄")
+        self.coordinator.append_log("둘째 줄")
+        self.assertEqual(len(self.coordinator.log_history), 2)
+
+        self.coordinator.clear_logs()
+
+        self.assertEqual(self.coordinator.log_history, [])
+
+    def test_warn_missing_recent_dir_shows_a_warning_with_the_path(self) -> None:
+        """없는 최근 폴더 경고가 부모 위젯, 제목, 경로를 담아 뜨는지 검증"""
+        with mock.patch.object(module.QMessageBox, "warning") as warning:
+            self.coordinator.warn_missing_recent_dir(_MISSING_DIR)
+
+        warning.assert_called_once()
+        parent, title, message = warning.call_args.args
+        self.assertIs(parent, self.parent)
+        self.assertEqual(title, "폴더를 찾을 수 없음")
+        self.assertIn(_MISSING_DIR, message)
+
+
+class DialogCoordinatorExceptionPopoverTests(GuiTestCase):
+    """예외 규칙 팝오버가 헤더 바 버튼 또는 창 가운데를 기준으로 열리고 따라가는지 검증"""
+
+    def setUp(self) -> None:
+        self.parent = QWidget()
+        self.parent.setGeometry(100, 100, 900, 600)
+        self.parent.show()
+        self.addCleanup(self.parent.close)
+        _APP.processEvents()
+        self.coordinator = DialogCoordinator(
+            parent=self.parent,
+            on_status=lambda _text: None,
+            on_settings_applied=lambda _config, _root: None,
+        )
+        self.addCleanup(self.coordinator.close_all)
+
+    def _open(self) -> module.ExceptionRulesDialog:
+        dialog = self.coordinator.open_exception_editor(["sample"], [])
+        _APP.processEvents()
+        return dialog
+
+    def test_anchor_point_sits_below_the_header_button(self) -> None:
+        """헤더 바 버튼이 보이면 그 아래 간격만큼 내린 좌표와 토글 영역을 내는지 검증"""
+        header = HeaderBar(parent=self.parent)
+        header.setGeometry(0, 0, 820, 44)
+        header.show()
+        _APP.processEvents()
+        dialog = self._open()
+
+        point = self.coordinator._exception_anchor_point(dialog)
+
+        self.assertIsNotNone(point)
+        assert point is not None
+        button_rect = dialog._toggle_rect_global
+        self.assertTrue(button_rect.isValid())
+        self.assertEqual(point.y(), button_rect.bottom() + module.EXCEPTION_POPOVER_GAP_PX)
+        self.assertTrue(dialog.isVisible())
+        self.assertIsNotNone(dialog._anchor_provider)
+
+    def _expected_center_x(self, dialog: module.ExceptionRulesDialog) -> int:
+        """창 가운데를 기준으로 놓은 팝오버 좌상단 x. 화면과 창의 교차 경계 안으로 보정한 값
+
+        - 오프스크린 화면이 창보다 좁으면 경계 오른쪽 끝에 맞춰 안쪽으로 밀리므로 보정값으로 비교
+        """
+        screen = _APP_GUI.primaryScreen()
+        assert screen is not None
+        bounds = dialog._bounds_rect(screen.availableGeometry())
+        assert bounds is not None
+        center_x = self.parent.frameGeometry().center().x()
+        return max(
+            bounds.left(),
+            min(center_x - module.POPOVER_WIDTH_PX // 2, bounds.right() - dialog.width() + 1),
+        )
+
+    def test_missing_header_button_falls_back_to_the_window_center(self) -> None:
+        """헤더 바가 없으면 토글 영역을 비우고 창 가운데를 기준으로 여는지 검증"""
+        dialog = self._open()
+
+        self.assertIsNone(self.coordinator._exception_anchor_point(dialog))
+        self.assertTrue(dialog._toggle_rect_global.isNull())
+        self.assertTrue(dialog.isVisible())
+        self.assertIsNotNone(dialog._anchor_provider)
+        self.assertEqual(
+            dialog.mapToGlobal(QPoint(0, 0)).x(), self._expected_center_x(dialog)
+        )
+
+    def test_window_center_popover_follows_the_parent_window(self) -> None:
+        """헤더 바 없이 연 팝오버가 부모 창을 옮기면 새 창 가운데를 기준으로 다시 놓이는지 검증
+
+        - 오프스크린 창의 프레임 사각형은 첫 표시 뒤에 확정되므로 절대 이동량 대신 두 시점의 가운데와 비교
+        """
+        dialog = self._open()
+        before_x = dialog.mapToGlobal(QPoint(0, 0)).x()
+        self.assertEqual(before_x, self._expected_center_x(dialog))
+
+        self.parent.move(-200, 140)
+        _APP.processEvents()
+
+        after_x = dialog.mapToGlobal(QPoint(0, 0)).x()
+        self.assertLess(after_x, before_x)
+        self.assertEqual(after_x, self._expected_center_x(dialog))
+        self.assertTrue(dialog.isVisible())
+
+
+if __name__ == "__main__":
+    unittest.main()

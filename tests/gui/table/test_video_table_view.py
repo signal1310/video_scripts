@@ -1,0 +1,185 @@
+"""표 뷰의 행, 헤더 우클릭, 더블클릭, 파일 표시, 선택 기록, 현재 영상 경로 동작 검증"""
+
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtCore import QPoint
+from PyQt6.QtWidgets import QApplication
+
+from src.gui.table import video_table_view as module
+from src.gui.table.table_actions import MSG_MISSING_REFRESH
+from src.gui.table.video_table_view import VideoTableView
+from tests._factories import make_eval, make_video
+from tests._gui_helpers import GuiTestCase
+
+_APP = QApplication.instance() or QApplication([])
+_EXISTING: str = "keep.mp4"
+_SECOND: str = "second.mp4"
+_MISSING: tuple[str, ...] = ("gone.mp4", "gone2.mp4")
+
+
+class VideoTableViewActionTests(GuiTestCase):
+    """표 행 대상 파일 동작과 선택 기록, 현재 경로 조회를 실제 임시 폴더로 검증"""
+
+    def setUp(self) -> None:
+        self.work = tempfile.TemporaryDirectory()
+        self.addCleanup(self.work.cleanup)
+        self.root = self.work.name
+        for name in (_EXISTING, _SECOND):
+            with open(os.path.join(self.root, name), "wb") as handle:
+                handle.write(b"video")
+        self.view = VideoTableView(root_dir_provider=lambda: self.root)
+        self.view.resize(720, 420)
+        self.view.show()
+        self.addCleanup(self.view.close)
+        names = (_EXISTING, _SECOND, *_MISSING)
+        self.view.table_model.set_data_source(
+            [make_eval(make_video(filename=name)) for name in names], root_dir=self.root
+        )
+        _APP.processEvents()
+
+    def _row_center(self, row: int) -> QPoint:
+        return self.view.visualRect(self.view.group_model.index(row, 0)).center()
+
+    def _expected_path(self, name: str) -> str:
+        return os.path.normpath(os.path.join(self.root, name))
+
+    def test_row_context_menu_forwards_the_clicked_row_and_targets(self) -> None:
+        """행 우클릭이 클릭한 평가 결과와 선택 대상을 메뉴에 넘기는지 검증"""
+        with mock.patch.object(module, "show_row_context_menu") as menu:
+            self.view._on_context_menu(self._row_center(0))
+
+        menu.assert_called_once()
+        view, _pos, clicked, targets, to_add, to_remove = menu.call_args.args
+        self.assertIs(view, self.view)
+        self.assertEqual(clicked.video.filename, _EXISTING)
+        self.assertEqual([ev.video.filename for ev in targets], [_EXISTING])
+        self.assertEqual(to_add, ["keep"])
+        self.assertEqual(to_remove, [])
+
+    def test_row_context_menu_ignores_empty_space_and_missing_root(self) -> None:
+        """행이 없는 곳이나 작업 폴더가 없으면 메뉴를 열지 않는지 검증"""
+        with mock.patch.object(module, "show_row_context_menu") as menu:
+            self.view._on_context_menu(QPoint(600, 400))
+            self.view._root_dir_provider = lambda: ""
+            self.view._on_context_menu(self._row_center(0))
+
+        menu.assert_not_called()
+
+    def test_header_context_menu_opens_the_column_menu_at_the_position(self) -> None:
+        """헤더 우클릭이 같은 뷰와 좌표로 열 메뉴에 전달되는지 검증"""
+        pos = QPoint(40, 6)
+        with mock.patch.object(module, "show_header_context_menu") as menu:
+            self.view._on_header_context_menu(pos)
+
+        menu.assert_called_once_with(self.view, pos)
+
+    def test_double_click_launches_the_row_video(self) -> None:
+        """더블클릭이 그 행의 영상 실행을 요청하는지 검증"""
+        with mock.patch.object(module, "launch_video_file", return_value=True) as launch:
+            self.view._on_double_clicked(self.view.group_model.index(0, 0))
+
+        launch.assert_called_once()
+        root_dir, ev = launch.call_args.args
+        self.assertEqual(root_dir, self.root)
+        self.assertEqual(ev.video.filename, _EXISTING)
+
+    def test_double_click_on_an_unlaunchable_video_reports_a_notice(self) -> None:
+        """영상 파일이 없어 실행하지 못하면 목록 확인 안내 한 건을 내보내는지 검증"""
+        notices: list[str] = []
+        self.view.file_notice.connect(notices.append)
+        with mock.patch.object(module, "launch_video_file", return_value=False):
+            self.view._on_double_clicked(self.view.group_model.index(2, 0))
+
+        self.assertEqual(notices, [MSG_MISSING_REFRESH])
+
+
+    def test_current_video_path_returns_the_focused_row_file(self) -> None:
+        """포커스 행의 영상 절대 경로를 돌려주고, 파일이 없거나 행이 없으면 None인지 검증"""
+        self.view.set_current_row(0)
+        self.assertEqual(self.view.current_video_path(), self._expected_path(_EXISTING))
+
+        self.view.set_current_row(2)
+        self.assertIsNone(self.view.current_video_path())
+        self.view.set_current_row(99)
+        self.assertIsNone(self.view.current_video_path())
+
+    def test_notify_current_missing_announces_only_a_missing_focused_video(self) -> None:
+        """포커스 행의 영상이 없을 때만 안내를 내보내는지 검증"""
+        notices: list[str] = []
+        self.view.file_notice.connect(notices.append)
+
+        self.view.set_current_row(0)
+        self.view.notify_current_missing()
+        self.assertEqual(notices, [])
+
+        self.view.set_current_row(2)
+        self.view.notify_current_missing()
+        self.assertEqual(notices, [MSG_MISSING_REFRESH])
+
+    def test_topmost_selected_video_row_picks_the_first_present_file(self) -> None:
+        """선택 행 중 파일이 있는 가장 위 행을 돌려주고, 모두 없으면 None인지 검증"""
+        self.view.select_filenames(set(_MISSING))
+        self.assertIsNone(self.view.topmost_selected_video_row())
+
+        self.view.select_filenames({_MISSING[0], _EXISTING})
+        self.assertEqual(self.view.topmost_selected_video_row(), 0)
+
+    def test_reveal_selected_uses_the_first_selected_video(self) -> None:
+        """선택된 첫 영상의 탐색기 표시를 요청하고, 선택이 없으면 False인지 검증"""
+        self.view.select_filenames({_EXISTING})
+        with mock.patch.object(module, "reveal_video_file", return_value=True) as reveal:
+            self.assertTrue(self.view.reveal_selected())
+
+        reveal.assert_called_once()
+        self.assertEqual(reveal.call_args.args[1].video.filename, _EXISTING)
+
+        self.view.clearSelection()
+        self.assertFalse(self.view.reveal_selected())
+
+    def test_reveal_selected_reports_a_missing_target(self) -> None:
+        """탐색기 표시에 실패하면 안내를 내보내고 False를 돌려주는지 검증"""
+        notices: list[str] = []
+        self.view.file_notice.connect(notices.append)
+        missing_ev = make_eval(make_video(filename=_MISSING[1]))
+
+        with mock.patch.object(module, "reveal_video_file", return_value=False):
+            self.assertFalse(self.view.reveal_selected(missing_ev))
+
+        self.assertEqual(notices, [MSG_MISSING_REFRESH])
+
+    def test_reveal_selected_without_root_dir_returns_false(self) -> None:
+        """작업 폴더가 없으면 탐색기 표시 없이 False를 돌려주는지 검증"""
+        self.view._root_dir_provider = lambda: ""
+        with mock.patch.object(module, "reveal_video_file") as reveal:
+            self.assertFalse(self.view.reveal_selected())
+
+        reveal.assert_not_called()
+
+    def test_selection_history_flags_follow_restore_and_redo(self) -> None:
+        """다중 선택이 풀리면 복원 가능 표시가 켜지고, 복원과 되돌리기에 따라 서로 뒤집히는지 검증"""
+        self.assertFalse(self.view.can_restore_selection)
+        self.assertFalse(self.view.can_redo_selection)
+
+        self.view.select_filenames({_EXISTING, _SECOND})
+        _APP.processEvents()
+        self.view.clearSelection()
+        _APP.processEvents()
+        self.assertTrue(self.view.can_restore_selection)
+        self.assertFalse(self.view.can_redo_selection)
+
+        self.assertEqual(self.view.restore_previous_selection(), 2)
+        self.assertFalse(self.view.can_restore_selection)
+        self.assertTrue(self.view.can_redo_selection)
+
+        self.assertIsNotNone(self.view.redo_selection_restore())
+        self.assertTrue(self.view.can_restore_selection)
+        self.assertFalse(self.view.can_redo_selection)
+
+
+if __name__ == "__main__":
+    unittest.main()

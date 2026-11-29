@@ -2,11 +2,11 @@
 
 import os
 import unittest
-from typing import TypeVar
+from typing import TypeVar, cast
 
-from PyQt6.QtCore import QEvent, QPoint, QPointF, QRect, Qt
+from PyQt6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt
 from PyQt6.QtGui import QFont, QKeyEvent, QMouseEvent
-from PyQt6.QtWidgets import QApplication, QLabel
+from PyQt6.QtWidgets import QApplication, QFrame, QLabel
 
 from src.gui.table.column_filter_popover import ColumnFilterPopover
 from src.gui.table.column_filters import (
@@ -15,6 +15,7 @@ from src.gui.table.column_filters import (
     ColumnFilterRule,
     ColumnSpec,
 )
+from src.gui.table.filter_header_view import FilterHeaderView
 from tests._gui_helpers import GuiTestCase
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -31,6 +32,66 @@ _T = TypeVar("_T")
 def _need(value: _T | None) -> _T:
     assert value is not None
     return value
+
+
+class _ForcedFitFrame(QFrame):
+    """앵커 창 대역. 지금 앵커와 경계를 들고, 높이를 강제로 줄이는 훅 호출을 남김"""
+
+    def __init__(self) -> None:
+        self.anchor = QPoint(100, 120)
+        self.height_limits: list[int] = []
+
+    def _window_rect(self) -> QRect:
+        return QRect(100, 100, 600, 400)
+
+    def _fit_height(self, height_limit: int) -> None:
+        self.height_limits.append(height_limit)
+
+
+class FakeLineEdit:
+    """자식인 척하는 입력 칸 대역"""
+
+    def __init__(self, host: _ForcedFitFrame) -> None:
+        self._host = host
+        self._y = 10
+        self._fixed_height = 24
+
+    def parentWidget(self) -> _ForcedFitFrame:
+        return self._host
+
+    def height(self) -> int:
+        return self._fixed_height
+
+    def mapToGlobal(self, point: QPoint) -> QPoint:
+        return QPoint(point.x() + 100, point.y() + 100 + self._y)
+
+    def move(self, x: int, y: int) -> None:
+        self._y = y
+
+    def width(self) -> int:
+        return 200
+
+    def deleteLater(self) -> None:
+        return
+
+
+class FakeSectionHeader:
+    """열 머리글 대역. 숨긴 섹션은 빈 사각형 기준 좌표를 냄"""
+
+    def __init__(self) -> None:
+        self.origin = QPoint(100, 100)
+        self.moved = QPoint(0, 0)
+        self.size = QSize(500, 30)
+        self.hidden: set[int] = set()
+
+    def isSectionHidden(self, col: int) -> bool:
+        return col in self.hidden
+
+    def section_anchor_global(self, _col: int) -> QPoint:
+        return self.origin + self.moved + QPoint(0, self.size.height())
+
+    def mapToGlobal(self, point: QPoint) -> QPoint:
+        return self.origin + self.moved + point
 
 
 class TestColumnFilterPopover(GuiTestCase):
@@ -402,6 +463,69 @@ class TestColumnFilterPopover(GuiTestCase):
             self.assertTrue(popover.isVisible())
         finally:
             combo.hidePopup()
+
+    def test_popup_follows_the_column_section_when_the_table_moves(self) -> None:
+        """열 머리글 섹션을 앵커로 두면 같은 열의 지금 좌표로 위치만 다시 맞추는지 검증"""
+        popover = self._popover(_CATEGORY, values=[("h264", 1)])
+        header = FakeSectionHeader()
+        popover.popup_at_section(cast("FilterHeaderView", header), _COL)
+        try:
+            before = popover._anchor_provider
+            assert before is not None
+            header.moved = QPoint(40, 30)
+            self.assertTrue(popover.reposition_to_anchor())
+            self.assertIs(popover._anchor_provider, before)
+            self.assertEqual(before(), QPoint(134, 158))
+        finally:
+            popover.close()
+
+    def test_section_fallback_keeps_the_point_when_the_section_is_hidden(self) -> None:
+        not_live = QPoint(94, 128)
+        popover = self._popover(_CATEGORY, values=[("h264", 1)])
+        header = FakeSectionHeader()
+        popover.popup_at_section(cast("FilterHeaderView", header), _COL)
+        try:
+            before = popover._anchor_provider
+            assert before is not None
+            self.assertEqual(before(), not_live)
+            header.hidden.add(_COL)
+            header.moved = QPoint(40, 30)
+            self.assertTrue(popover.reposition_to_anchor())
+            self.assertEqual(before(), not_live)
+            header.hidden.clear()
+            self.assertEqual(before(), QPoint(134, 158))
+        finally:
+            popover.close()
+
+    def test_explicit_anchor_passes_through_to_the_popup_point(self) -> None:
+        """열 좌표를 받지 못해 고정 좌표로 넘어온 경로는 섹션 대신 그 좌표를 씀"""
+        header = FakeSectionHeader()
+        popover = self._popover(_CATEGORY, values=[("h264", 1)])
+        anchor = QPoint(300, 300)
+        popover.popup_at_section(cast("FilterHeaderView", header), _COL, anchor)
+        try:
+            self.assertEqual(popover._section_point, anchor)
+            self.assertIsNotNone(popover._anchor_provider)
+            header.hidden.add(_COL)
+            header.moved = QPoint(40, 30)
+            self.assertTrue(popover.reposition_to_anchor())
+        finally:
+            popover.close()
+
+    def test_static_popup_at_releases_the_anchor(self) -> None:
+        """고정 좌표로 여는 경로는 섹션 추적을 놓아 이후 이동에 위치가 바뀌지 않는지 검증"""
+        header = FakeSectionHeader()
+        popover = self._popover(_CATEGORY, values=[("h264", 1)])
+        popover.popup_at_section(cast("FilterHeaderView", header), _COL)
+        popover.popup_at(QPoint(300, 300))
+        try:
+            self.assertIsNone(popover._anchor_provider)
+            header.origin = QPoint(80, 80)
+            self.assertFalse(popover.reposition_to_anchor())
+            self.assertEqual(popover.mapToGlobal(QPoint(0, 0)), QPoint(294, 298))
+        finally:
+            popover.close()
+
 
 
 if __name__ == "__main__":

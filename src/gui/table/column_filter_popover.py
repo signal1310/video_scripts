@@ -24,6 +24,7 @@ from src.gui.table.column_filters import (
     ColumnSpec,
 )
 from src.gui.table.filter_checklist_widget import FilterChecklistWidget
+from src.gui.table.filter_header_view import FilterHeaderView
 from src.gui.widgets.custom_spinbox import OptionalNumberSpinBox
 from src.gui.widgets.floating_popup import FloatingPopupFrame
 
@@ -64,6 +65,7 @@ class ColumnFilterPopover(FloatingPopupFrame):
 
         self._col = col
         self._spec = spec
+        self._section_point: QPoint = QPoint()
         self._value_counts = list(value_counts or [])
         # - 셀 값 집합과 섞지 않는 필터 전용 특수 항목(구간별 여백 차이 존재), 목록 맨 뒤에 붙임
         self._special_value_counts = list(special_value_counts or [])
@@ -398,11 +400,39 @@ class ColumnFilterPopover(FloatingPopupFrame):
 
     def popup_at(self, anchor_global: QPoint) -> None:
         """그림자 여백 보정 후 화면 경계 클램핑을 거쳐 지정 좌표에 팝오버 표시"""
-        self.show_clamped_at(
-            QPoint(
-                anchor_global.x() - _POPOVER_SHADOW_MARGIN,
-                anchor_global.y() - _POPOVER_ANCHOR_OFFSET_Y,
+        self.release_anchor()
+        self.show_clamped_at(self._anchored_point(anchor_global))
+
+    def popup_at_section(
+        self,
+        header: FilterHeaderView,
+        col: int,
+        anchor_global: QPoint | None = None,
+    ) -> None:
+        """열 머리글 섹션을 앵커로 추적하며 팝오버 표시
+
+        - 호스트 창 이동, 크기 변경, 가로 스크롤 시 읽을 수 있는 같은 섹션의 지금 전역 앵커로 위치만 맞춤
+        - 섹션을 읽을 수 없으면(숨김, 없음) 처음 받은 좌표, 없으면 여는 순간의 섹션 앵커를 그대로 씀
+        """
+        self._section_point = (
+            header.section_anchor_global(col) if anchor_global is None else QPoint(anchor_global)
+        )
+
+        def provide() -> QPoint:
+            point = (
+                self._section_point
+                if header.isSectionHidden(col)
+                else header.section_anchor_global(col)
             )
+            return self._anchored_point(point)
+
+        self.show_anchored(provide)
+
+    def _anchored_point(self, anchor_global: QPoint) -> QPoint:
+        """그림자 여백과 위쪽 간격을 보정한 팝업 좌상단 전역 좌표"""
+        return QPoint(
+            anchor_global.x() - _POPOVER_SHADOW_MARGIN,
+            anchor_global.y() - _POPOVER_ANCHOR_OFFSET_Y,
         )
 
     def apply_current(self) -> None:

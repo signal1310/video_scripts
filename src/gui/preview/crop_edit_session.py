@@ -84,31 +84,40 @@ class CropEditSession(QObject):
             self._video.unsetCursor()
 
     def set_video(
-        self, path: str, video_size: tuple[int, int] | None, frame: ActiveFrame | None
+        self,
+        path: str,
+        video_size: tuple[int, int] | None,
+        frame: ActiveFrame | None,
+        *,
+        crop_enabled: bool = True,
     ) -> None:
         """지금 영상의 크기와 유지 영역을 반영
 
         - 영상이 바뀌면 되돌리기 스택을 비워 다른 영상의 값을 되살리지 않게 함
         - 표에서 온 값이 지난번과 같으면 끌기 중이거나 저장 직후의 화면을 덮어쓰지 않음
         - 표 값이 달라졌으면(재평가 뒤) 그 값을 받아들여 화면과 열이 어긋나지 않게 함
+        - 전역 잘라내기 설정이 꺼졌거나 VR처럼 프레임이 비어 오면 자동 감지 영역 대신 전체 프레임을 그림
         """
         self._video_size = video_size
+        incoming = None
+        if frame is not None and video_size is not None and crop_enabled:
+            incoming = frame
         if path != self._path:
             self._path = path
             self._history.clear()
             self._dirty = False
-            self._table_frame = frame or full_active_frame(video_size or (0, 0))
+            self._table_frame = incoming or full_active_frame(video_size or (0, 0))
             self._frame = self._table_frame
             return
         if video_size is None:
             return
-        incoming = frame or full_active_frame(video_size)
-        if incoming != self._table_frame:
-            self._table_frame = incoming
-            self._frame = incoming
+        table = incoming or full_active_frame(video_size)
+        if table != self._table_frame:
+            self._table_frame = table
+            self._frame = table
             self._dirty = False
         elif not self._dirty:
-            self._frame = incoming
+            self._frame = table
 
     def cancel_drag(self) -> bool:
         """끌던 중이면 시작 값으로 되돌리고 참, 저장은 하지 않음"""
@@ -244,9 +253,14 @@ class CropEditSession(QObject):
         menu.exec(global_pos)
 
     def request_reset_auto(self) -> None:
-        """자동 감지 복귀를 요청하고 지금 값을 되돌리기 스택에 쌓음"""
+        """자동 감지 복귀를 요청하고 지금 값을 되돌리기 스택에 쌓음
+
+        - 재평가로 임시로 바뀐 값이 저장 값과 다를 수 있으므로 지금 겹침 값을 지난 값으로 삼음
+        - 변경 표시는 쌓은 값이 있으면 남겨, 같은 표 값이 다시 와도 지난 화면을 덮어쓰지 않게 함
+        """
+        previous = self._frame if self._frame != self._table_frame else None
         self._history.push(self._frame)
-        self._dirty = True
+        self._dirty = previous is not None
         self.reset_auto_requested.emit()
 
     def request_keep_full(self) -> None:

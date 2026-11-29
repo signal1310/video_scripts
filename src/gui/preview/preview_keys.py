@@ -89,6 +89,7 @@ PIN_NOTICE: str = "항상 위에 표시"
 PIN_OFF_NOTICE: str = "항상 위에 표시 해제"
 CROP_NOTICE: str = "여백 미리 보기"
 CROP_OFF_NOTICE: str = "여백 미리 보기 해제"
+CROP_SETTING_OFF_NOTICE: str = "자동 감지로 되돌렸습니다. 여백 잘라내기 설정이 꺼져 있어 인코딩할 때 여백을 자르지 않습니다."
 _MS_PER_SECOND: int = 1000
 _TEXT_INPUT_TYPES: tuple[type[QWidget], ...] = (
     QLineEdit,

@@ -132,6 +132,67 @@ class CropEditSessionTests(GuiTestCase):
         self.assertEqual(self.resets, [None])
         self.assertTrue(self.session.has_undo())
 
+    def test_reset_auto_undo_restores_the_saved_manual_frame(self) -> None:
+        frame = ActiveFrame(600, 600, 200, 200)
+        self.session.set_video("a.mp4", (_VIDEO_W, _VIDEO_H), frame)
+        self.session.request_reset_auto()
+        self.session.set_video("a.mp4", (_VIDEO_W, _VIDEO_H), ActiveFrame(800, 600, 100, 200))
+        self.assertTrue(self.session.undo())
+        self.assertEqual(self.undos, [frame])
+
+    def test_reset_auto_undoes_back_to_the_frame_shown_on_screen(self) -> None:
+        """되돌리기 값이 저장 값이 아니라 지금 겹침에 그린 값인지 검증
+
+        - 재평가 값이 달라질 수 있어 저장 값으로 되돌리면 화면에서 본 상태와 어긋남
+        """
+        _press(self.video, QPoint(500, 300))
+        _move(self.video, QPoint(560, 300))
+        _release(self.video, QPoint(560, 300))
+        self.session.request_reset_auto()
+        self.assertTrue(self.session.undo())
+        self.assertEqual(self.undos, [self.commits[0]])
+
+    def test_reset_auto_keeps_the_dirty_mark_only_when_it_changed_the_frame(self) -> None:
+        """되돌리기 전후 값이 같으면 변경 표시를 남기지 않아, 재평가 값이 그대로 반영되는지 검증"""
+        same = ActiveFrame(600, 600, 200, 200)
+        self.session.set_video("a.mp4", (_VIDEO_W, _VIDEO_H), same)
+        self.session.request_reset_auto()
+        self.session.set_video("a.mp4", (_VIDEO_W, _VIDEO_H), same)
+        self.assertEqual(self.session.frame, same)
+
+    def test_table_value_change_after_reset_auto_updates_the_dirty_display(self) -> None:
+        """끌기로 바꾼 뒤 되돌리면, 재평가 값이 지난 표 값과 달라도 새 값을 그대로 받는지 검증"""
+        _press(self.video, QPoint(500, 300))
+        _move(self.video, QPoint(560, 300))
+        _release(self.video, QPoint(560, 300))
+        self.session.request_reset_auto()
+        self.session.set_video("a.mp4", (_VIDEO_W, _VIDEO_H), ActiveFrame(600, 600, 200, 200))
+        self.assertEqual(self.session.frame, ActiveFrame(600, 600, 200, 200))
+
+    def test_unchanged_dirty_display_keeps_the_saved_value(self) -> None:
+        """끌기로 바꾼 화면에 재평가 값이 지난 표 값과 같게 와도 그 화면을 덮어쓰지 않는지 검증"""
+        _press(self.video, QPoint(500, 300))
+        _move(self.video, QPoint(560, 300))
+        _release(self.video, QPoint(560, 300))
+        self.session.set_video(
+            "a.mp4", (_VIDEO_W, _VIDEO_H), ActiveFrame(400, 400, 100, 100)
+        )
+        self.assertEqual(self.session.frame, self.commits[0])
+
+    def test_crop_setting_off_shows_the_full_frame_instead_of_the_detected_region(self) -> None:
+        """전역 잘라내기 설정이 꺼진 동안에는 겹침에 전체 프레임을 그리는지 검증"""
+        full = ActiveFrame(_VIDEO_W, _VIDEO_H, 0, 0)
+        self.session.set_video(
+            "a.mp4", (_VIDEO_W, _VIDEO_H), ActiveFrame(600, 600, 200, 200), crop_enabled=False
+        )
+        self.assertEqual(self.session.frame, full)
+        self.session.set_video(
+            "b.mp4", (_VIDEO_W, _VIDEO_H), ActiveFrame(600, 600, 200, 200), crop_enabled=False
+        )
+        self.assertEqual(self.session.frame, full)
+        self.session.set_video("b.mp4", (_VIDEO_W, _VIDEO_H), ActiveFrame(600, 600, 200, 200))
+        self.assertEqual(self.session.frame, ActiveFrame(600, 600, 200, 200))
+
     def test_keep_full_requests_exclusion_and_shows_the_full_frame(self) -> None:
         self.session.request_keep_full()
         self.assertEqual(self.fulls, [None])

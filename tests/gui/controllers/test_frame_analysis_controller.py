@@ -779,6 +779,20 @@ class ControllerTests(_ControllerCase):
         self.assertEqual(self.reevaluated, 0)
         self.assertEqual(self.store.count_manual_active_frames(), 0)
 
+    def test_set_manual_active_frame_relays_the_global_crop_setting(self) -> None:
+        """직접 지정을 지울 때 표 갱신과 재평가를 그대로 요청하는지 검증
+
+        - 재평가 뒤 미리 보기 창은 바뀐 활성 화면을 다시 받고, 설정을 따른 그 값을 겹침에 그대로 그림
+        """
+        self.store.save(self._flagged_record())
+        config = ClassifierConfig()
+        config.encode.crop_black_bars = False
+        controller = self.make_controller(config=config)
+        controller.set_manual_active_frame([self.ev], None)
+        self.assertEqual(self.reevaluated, 1)
+        self.assertEqual(self.view.table_model.manual_frames, {})
+        self.assertEqual(self.filter_bar.review_count, 0)
+
     def test_reload_cached_applies_manual_active_frames(self) -> None:
         """캐시 다시 읽기에서 저장된 사용자 지정 활성 화면이 표에 반영되는지 검증"""
         manual = ActiveFrame(1280, 720, 0, 180)

@@ -121,13 +121,12 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         cycle_background: Callable[[], str] | None = None,
         get_compare_top_bar_collapsed: Callable[[], bool] | None = None,
         on_compare_top_bar_collapsed_changed: Callable[[bool], None] | None = None,
-        apply_compare_manual_target: (
-            Callable[[VideoEvaluation, str | None], bool] | None
-        ) = None,
+        apply_compare_manual_target: Callable[[VideoEvaluation, str | None], bool] | None = None,
         apply_manual_active_frame: (
             Callable[[VideoEvaluation, ActiveFrame | None], None] | None
         ) = None,
         apply_crop_exclusion: Callable[[VideoEvaluation, bool], None] | None = None,
+        crop_enabled_provider: Callable[[], bool] | None = None,
     ) -> None:
         # - 소유자 창은 컨트롤러가 정하므로 창 자체는 독립 최상위 창으로 만듦
         super().__init__(None, Qt.WindowType.Window)
@@ -153,7 +152,9 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._compare_extractor: FrameExtractor | None = None
         # - 여백 미리 보기는 창을 열 때마다 꺼진 상태로 시작
         self._crop_enabled: bool = False
-        # - 배경 색과 영상 테두리 접근자를 창이 기억하고 적용 때 읽음
+        # - 전역 잘라내기 설정 조회. 연결 전에는 켜진 것으로 고름
+        self._crop_enabled_provider: Callable[[], bool] | None = crop_enabled_provider
+        # - 배경 색 접근자와 함께 읽음
         self._get_stage_background: Callable[[], str] = (
             get_stage_background
             if get_stage_background is not None
@@ -163,11 +164,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
             get_frame_outline if get_frame_outline is not None else (lambda: False)
         )
         # - 배경 색 전환 단축키는 저장까지 맡은 호출자가 새 색을 돌려주고, 창은 표시만 갱신
-        self._cycle_background: Callable[[], str] = (
-            cycle_background
-            if cycle_background is not None
-            else (lambda: self._get_stage_background())
-        )
+        self._cycle_background: Callable[[], str] = cycle_background or self._get_stage_background
         self._theme_palette: ThemePalette = DARK_PALETTE
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.resize(PREVIEW_WINDOW_WIDTH, PREVIEW_WINDOW_HEIGHT)
@@ -458,14 +455,15 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
 
     def set_crop_edit_targets(
         self,
-        apply_manual_active_frame: (
-            Callable[[VideoEvaluation, ActiveFrame | None], None] | None
-        ),
+        apply_manual_active_frame: Callable[[VideoEvaluation, ActiveFrame | None], None] | None,
         apply_crop_exclusion: Callable[[VideoEvaluation, bool], None] | None,
+        *,
+        crop_enabled: Callable[[], bool] | None = None,
     ) -> None:
-        """사용자 지정 활성 화면 저장과 잘라내기 제외 전환 대상만 바꿈(창을 만들기 전에는 호출하지 않음)"""
+        """사용자 지정 활성 화면 저장과 잘라내기 제외 전환 대상, 전역 잘라내기 설정 조회를 바꿈(창을 만들기 전에는 호출하지 않음)"""
         self._apply_manual_active_frame = apply_manual_active_frame
         self._apply_crop_exclusion = apply_crop_exclusion
+        self._crop_enabled_provider = crop_enabled
 
     def set_video_info(self, info: PreviewVideoInfo | None) -> None:
         """정보 표시에 쓸 지금 영상의 표 값을 전달하고, 프레임 이동에 쓸 FPS를 기억"""
@@ -513,6 +511,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         """지금 영상의 잘라내기 기준 영역, 편집 대상이 아니거나 비교 모드면 None
 
         - 화질 분석 결과가 없어도 영상 크기를 알면 전체 프레임을 편집 영역으로 씀
+        - 표 값 갱신과 버튼 토글이 모두 여기로 옴
         """
         info = self._video_info
         frame_size = self._video_frame_size()
@@ -540,7 +539,9 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
             self._set_crop_editing(False)
             return
         self._set_crop_editing(True)
-        self._crop_edit.set_video(self._path, (video.width, video.height), active)
+        provider = self._crop_enabled_provider
+        on = True if provider is None else provider()
+        self._crop_edit.set_video(self._path, (video.width, video.height), active, crop_enabled=on)
         self._crop_edit.set_enabled(True)
         self._crop_overlay.set_size_label(kept_label(self._crop_edit.frame))
         self._crop_hud.set_kept(self._crop_edit.frame)
@@ -585,15 +586,16 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self.show_notice(UNDO_DONE_NOTICE, duration_ms=preview.FEEDBACK_MS)
 
     def _on_crop_reset_auto(self) -> None:
-        """자동 감지 결과로 되돌리고 잘라내기 제외도 함께 해제"""
+        """자동 감지로 되돌리고 잘라내기 제외도 해제. 전역 잘라내기 설정이 꺼진 동안이면 대신 설정 안내"""
         ev = self._video_info.ev if self._video_info is not None else None
+        provider = self._crop_enabled_provider
+        off = provider is not None and not provider()
         if ev is None or self._apply_manual_active_frame is None:
             return
         if self._apply_crop_exclusion is not None:
             self._apply_crop_exclusion(ev, False)
         self._apply_manual_active_frame(ev, None)
-        self.show_notice(CROP_RESET_TIP, duration_ms=preview.FEEDBACK_MS)
-
+        self.show_notice(preview.CROP_SETTING_OFF_NOTICE if off else CROP_RESET_TIP, duration_ms=preview.FEEDBACK_MS)
     def _on_crop_keep_full(self) -> None:
         """이 영상을 자르지 않도록 지정을 지우고 잘라내기 제외를 켬"""
         ev = self._video_info.ev if self._video_info is not None else None

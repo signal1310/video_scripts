@@ -17,8 +17,9 @@ from PyQt6.QtWidgets import QApplication, QToolButton, QWidget
 
 from src.core.analysis.frame_compare import ComparePlan, FrameSource
 from src.core.config import ClassifierConfig
+from src.core.models import ActiveFrame
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
-from src.core.settings.ui_state import UiState
+from src.core.settings.ui_state import UiPreviewInfoState, UiState
 from src.gui.dialogs.frame_compare_meta import CompareSession
 from src.gui.preview import preview_controller as module
 from src.gui.preview.preview_controller import PreviewController
@@ -121,6 +122,38 @@ class PreviewControllerTests(unittest.TestCase):
         self.assertEqual(manual, [([ev], None)])
         self.assertEqual(excluded, [([ev], True)])
 
+    def test_attach_crop_edit_passes_the_global_crop_setting_provider(self) -> None:
+        """활성 화면 직접 편집 연결이 지금 전역 잘라내기 설정 조회를 함께 넘기는지 검증"""
+        window = mock.Mock()
+        self.controller._window = window
+
+        def provider() -> bool:
+            return False
+
+        self.controller.attach_crop_edit(
+            lambda _evals, _frame: None,
+            lambda _evals, _flag: None,
+            crop_enabled=provider,
+        )
+        targets = window.set_crop_edit_targets.call_args
+        self.assertIs(targets.kwargs["crop_enabled"], provider)
+
+    def test_window_built_later_gets_the_global_crop_setting_provider(self) -> None:
+        """창을 만들기 전에 연결해도 그 창이 전역 잘라내기 설정 조회를 받는지 검증"""
+        state = {"enabled": False}
+        self.controller.attach_crop_edit(
+            lambda _evals, _frame: None,
+            lambda _evals, _flag: None,
+            crop_enabled=lambda: state["enabled"],
+        )
+        window = self.controller._ensure_window()
+        self.addCleanup(window.close)
+        self.assertIsNotNone(window._crop_enabled_provider)
+        assert window._crop_enabled_provider is not None
+        self.assertFalse(window._crop_enabled_provider())
+        state["enabled"] = True
+        self.assertTrue(window._crop_enabled_provider())
+
     def test_attach_crop_edit_before_the_window_opens_keeps_the_callbacks(self) -> None:
         """창을 만들기 전에 연결해도 콜백이 남아 있는지 검증"""
         manual: list[tuple[list[Any], Any]] = []
@@ -130,6 +163,51 @@ class PreviewControllerTests(unittest.TestCase):
         )
         self.assertIsNotNone(self.controller._apply_manual_active_frame)
         self.assertIsNotNone(self.controller._apply_crop_exclusion)
+
+    def test_attach_crop_edit_without_a_provider_reads_the_existing_config(self) -> None:
+        """설정 조회를 넘기지 않으면 컨트롤러가 이미 들고 있는 설정 조회에서 잘라내기 설정을 읽는지 검증
+
+        - 메인 창 배선을 늘리지 않아도 창이 열린 뒤 연결할 때 같은 설정을 따르게 함
+        """
+        config = ClassifierConfig()
+        config.encode.crop_black_bars = False
+        self.controller._get_config = lambda: config
+        window = mock.Mock()
+        self.controller._window = window
+        self.controller.attach_crop_edit(lambda _evals, _frame: None, lambda _evals, _flag: None)
+        provider = window.set_crop_edit_targets.call_args.kwargs["crop_enabled"]
+        assert provider is not None
+        self.assertFalse(provider())
+        config.encode.crop_black_bars = True
+        self.assertTrue(provider())
+
+    def test_window_built_later_gets_the_config_crop_setting_provider(self) -> None:
+        """창을 만들기 전에 연결해도 설정 조회에서 읽는 접근자가 창에 넘어가는지 검증"""
+        config = ClassifierConfig()
+        config.encode.crop_black_bars = False
+        self.controller._get_config = lambda: config
+        self.controller.attach_crop_edit(lambda _evals, _frame: None, lambda _evals, _flag: None)
+        window = self.controller._ensure_window()
+        self.addCleanup(window.close)
+        assert window._crop_enabled_provider is not None
+        self.assertFalse(window._crop_enabled_provider())
+
+    def test_refresh_video_info_syncs_the_crop_overlay_from_the_report(self) -> None:
+        """표 값 갱신이 여백 미리 보기 겹침에 그 활성 화면을 그대로 넘기는지 검증
+
+        - 재평가 뒤 창은 이 경로로 새 값을 받으므로, 자동 감지로 되돌린 영상의 겹침도 새 값을 따라야 함
+        """
+        reset = ActiveFrame(1920, 800, 0, 140)
+        playing = make_eval(active_frame=reset)
+        self.harness.ui.preview_info = UiPreviewInfoState()
+        window = mock.Mock()
+        window.isVisible.return_value = True
+        window.current_path = "C:/videos/a.mp4"
+        self.controller._window = window
+        self.harness.table.evaluation_at_path.return_value = playing
+        self.controller.refresh_video_info()
+        info = window.set_video_info.call_args.args[0]
+        self.assertEqual(info.ev.active_frame, reset)
 
     def test_compare_manual_target_returns_false_without_a_callback(self) -> None:
         self.assertFalse(self.controller._compare_manual_target(make_eval(), "1080p"))

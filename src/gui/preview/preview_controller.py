@@ -112,6 +112,8 @@ class PreviewController(QObject):
             Callable[[VideoEvaluation, ActiveFrame | None], None] | None
         ) = None
         self._apply_crop_exclusion: Callable[[VideoEvaluation, bool], None] | None = None
+        # - 여백 미리 보기 겹침이 재평가 값과 함께 따를 전역 잘라내기 설정 조회
+        self._crop_enabled_provider: Callable[[], bool] | None = None
         # - 핀을 끈 미리 보기 창을 메인 창과 함께 최소화했는지. 복원할 때 이 창만 되살림
         self._minimized_with_parent: bool = False
         parent.installEventFilter(self)
@@ -156,19 +158,30 @@ class PreviewController(QObject):
         self,
         set_manual_active_frame: Callable[[list[VideoEvaluation], ActiveFrame | None], None],
         toggle_crop_exclusion: Callable[[list[VideoEvaluation], bool], None],
+        *,
+        crop_enabled: Callable[[], bool] | None = None,
     ) -> None:
         """여백 미리 보기의 직접 지정 저장과 잘라내기 제외 전환을 화질 분석 컨트롤러에 연결
 
         - 창을 만들기 전에도 호출할 수 있어, 처음 여는 창부터 같은 경로를 씀
+        - crop_enabled는 재평가 뒤 겹침이 따를 전역 잘라내기 설정 조회. 넘기지 않으면 기존 설정 조회로 읽음
         """
         self._apply_manual_active_frame = (
             lambda ev, frame: set_manual_active_frame([ev], frame)
         )
         self._apply_crop_exclusion = lambda ev, excluded: toggle_crop_exclusion([ev], excluded)
+        provider = self._crop_enabled_provider_from_config if crop_enabled is None else crop_enabled
+        self._crop_enabled_provider = provider
         if self._window is not None:
             self._window.set_crop_edit_targets(
-                self._apply_manual_active_frame, self._apply_crop_exclusion
+                self._apply_manual_active_frame,
+                self._apply_crop_exclusion,
+                crop_enabled=provider,
             )
+
+    def _crop_enabled_provider_from_config(self) -> bool:
+        """기존 설정 조회에서 지금 전역 자동 여백 잘라내기 설정을 읽음. 메인 창 배선을 늘리지 않기 위해 이 조회를 재사용"""
+        return self._get_config().encode.crop_black_bars
 
     def sync_compare_report(self, report: SummaryReport) -> None:
         """표 판정 결과가 바뀌면 열린 비교 뷰의 현재 영상 판정을 다시 찾아 넘김"""
@@ -480,6 +493,7 @@ class PreviewController(QObject):
             apply_compare_manual_target=self._compare_manual_target,
             apply_manual_active_frame=self._apply_manual_active_frame,
             apply_crop_exclusion=self._apply_crop_exclusion,
+            crop_enabled_provider=self._crop_enabled_provider,
         )
         window.step_requested.connect(self.on_step_requested)
         window.settings_requested.connect(self.show_settings)

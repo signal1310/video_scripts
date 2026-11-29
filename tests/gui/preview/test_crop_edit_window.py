@@ -1,6 +1,8 @@
 """미리 보기 창의 활성 화면 직접 편집 배선, 되돌리기 단축키, 되돌리기 버튼 검증"""
 
 import os
+from collections.abc import Callable
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -12,14 +14,16 @@ from src.core.config import ClassifierConfig
 from src.core.models import ActiveFrame, VideoEvaluation
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.core.settings.ui_state import UiState
+from src.gui.preview import preview_keys as preview
 from src.gui.preview.crop_edit import CROP_EDIT_MARGIN_PX
+from src.gui.preview.crop_edit_session import CROP_RESET_TIP
 from src.gui.preview.crop_resize_guard import HTCLIENT, WM_NCHITTEST
 from src.gui.preview.preview_controller import PreviewPositionMemory
 from src.gui.preview.preview_info_items import PreviewVideoInfo
 from src.gui.preview.video_preview_window import VideoPreviewWindow
 from src.gui.styles.icons import SVG_TEMPLATES, get_icon
 from tests._factories import make_eval, make_video
-from tests._gui_helpers import GuiTestCase, release_modifier_keys
+from tests._gui_helpers import GuiTestCase, release_media_sources, release_modifier_keys
 from tests.gui.preview.test_crop_resize_guard import _message
 
 _APP = QApplication.instance() or QApplication([])
@@ -29,6 +33,7 @@ _DEFAULT_FRAME = ActiveFrame(1920, 800, 0, 140)
 def _window(
     on_manual: list[tuple[VideoEvaluation, ActiveFrame | None]] | None = None,
     on_exclusion: list[tuple[VideoEvaluation, bool]] | None = None,
+    crop_enabled: Callable[[], bool] | None = None,
 ) -> VideoPreviewWindow:
     """직접 지정 저장과 잘라내기 제외 요청을 기록하는 미리 보기 창"""
     state = UiState()
@@ -51,6 +56,7 @@ def _window(
         PreviewPositionMemory(),
         apply_manual_active_frame=lambda ev, frame: manual.append((ev, frame)),
         apply_crop_exclusion=lambda ev, excluded: exclusion.append((ev, excluded)),
+        crop_enabled_provider=crop_enabled,
     )
 
 
@@ -252,6 +258,77 @@ class CropEditWindowTests(GuiTestCase):
         self.assertNotIn(full, bottom_widgets)
         self.assertIn(self.window._controls.crop_button, bottom_widgets)
 
+    def test_reset_auto_then_refreshed_report_shows_the_automatic_frame(self) -> None:
+        """직접 지정 뒤 자동 감지로 되돌리면, 재평가로 새 활성 화면이 오면 겹침도 그 값을 따르는지 검증
+
+        - 되돌리기로 지정을 지워 캐시의 자동 감지 영역이 확인 표시를 받아 활성 화면으로 확정됨
+        - 표 값이 바뀌었으므로 세션의 변경 표시와 무관하게 새 값을 받아들여야 방금 값을 되살리지 않음
+        """
+        self.window.set_video_info(_info(active_frame=ActiveFrame(1920, 1080, 0, 0)))
+        _APP.processEvents()
+        reset = self.window.findChild(QToolButton, "PreviewCropResetButton")
+        assert reset is not None
+        reset.click()
+        _APP.processEvents()
+        manual_before = len(self.manual)
+        self.assertIsNone(self.manual[-1][1])
+        self.window.set_video_info(_info())
+        _APP.processEvents()
+        self.assertEqual(self.window._crop_edit.frame, _DEFAULT_FRAME)
+        rects = self.window._crop_edit.rects()
+        assert rects is not None
+        self.assertEqual(len(rects.cuts), 2)
+        self.assertEqual(self.window._crop_hud.size_label.text(), "1920 x 800")
+        self.assertEqual(len(self.manual), manual_before)
+
+    def test_global_crop_setting_off_keeps_the_automatic_frame_in_the_overlay(self) -> None:
+        """설정에서 자동 여백 잘라내기를 끈 동안에는 겹침이 자동 감지 영역 대신 전체 프레임을 그리는지 검증
+
+        - 직접 지정이 없는 영상은 설정을 따르므로 재평가 값과 같은 전체 프레임이 겹침에 그대로 남아야 함
+        """
+        self.window._controls.crop_button.setChecked(False)
+        _APP.processEvents()
+        window = _window(self.manual, self.exclusion, crop_enabled=lambda: False)
+        self.addCleanup(window.close)
+        window.set_video_info(_info())
+        window.show()
+        _APP.processEvents()
+        window._controls.crop_button.setChecked(True)
+        _APP.processEvents()
+        self.assertEqual(
+            window._crop_edit.frame, ActiveFrame(1920, 1080, 0, 0)
+        )
+        rects = window._crop_edit.rects()
+        assert rects is not None
+        self.assertEqual(rects.cuts, ())
+
+    def test_reset_auto_notice_reports_the_crop_setting_when_it_is_off(self) -> None:
+        """전역 자동 여백 잘라내기 설정이 꺼진 동안 자동 감지로 되돌리면 그 이유를 알리는지 검증"""
+        window = _window(self.manual, self.exclusion, crop_enabled=lambda: False)
+        self.addCleanup(window.close)
+        self.addCleanup(release_media_sources, window)
+        window.set_video_info(_info())
+        window.show()
+        _APP.processEvents()
+        window._controls.crop_button.setChecked(True)
+        _APP.processEvents()
+        with mock.patch.object(window, "show_notice") as notice:
+            window._crop_edit.request_reset_auto()
+            _APP.processEvents()
+        notice.assert_called_once_with(
+            "자동 감지로 되돌렸습니다. 여백 잘라내기 설정이 꺼져 있어 인코딩할 때 여백을 자르지 않습니다.",
+            duration_ms=preview.FEEDBACK_MS,
+        )
+        self.assertIsNone(self.manual[-1][1])
+        self.assertEqual(window._crop_edit.frame, ActiveFrame(1920, 1080, 0, 0))
+
+    def test_reset_auto_notice_reports_the_automatic_frame_when_the_setting_is_on(self) -> None:
+        """설정이 켜진 동안 자동 감지로 되돌리면 기존 자동 감지 복귀 알림을 그대로 띄우는지 검증"""
+        with mock.patch.object(self.window, "show_notice") as notice:
+            self.window._crop_edit.request_reset_auto()
+            _APP.processEvents()
+        notice.assert_called_once_with(CROP_RESET_TIP, duration_ms=preview.FEEDBACK_MS)
+
     def test_hud_appears_only_while_crop_editing(self) -> None:
         """편집을 켜면 영상 위 도구 모음이 뜨고, 끄면 함께 사라지는지 검증"""
         self.assertTrue(self.window._crop_hud.isVisible())
@@ -353,6 +430,7 @@ class CropEditWindowTests(GuiTestCase):
         window.set_crop_edit_targets(
             lambda ev, frame: manual.append((ev, frame)),
             lambda ev, excluded: exclusion.append((ev, excluded)),
+            crop_enabled=lambda: True,
         )
         window.set_video_info(_info())
         window.show()

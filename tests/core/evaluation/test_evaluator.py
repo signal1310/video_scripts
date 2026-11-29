@@ -15,6 +15,7 @@ from src.core.evaluation.classification_policy import (
     ClassificationDecision,
     EvaluationContext,
 )
+from src.core.evaluation.downscale_resolver import resolve_downscale
 from src.core.evaluation.evaluator import VideoEvaluator
 from src.core.evaluation.size_estimator import (
     DEFAULT_UNKNOWN_KF_SEC,
@@ -38,7 +39,11 @@ from src.core.quality_target import (
     protect_cq_continuous,
     quality_size_factor,
 )
-from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY
+from src.core.resolution_tiers import (
+    ENCODE_DESIGNATION_KEY,
+    continuous_dimensions,
+    is_near_same_size,
+)
 from src.core.smart_action import ActionBadgeTone, DownscaleReason, SmartAction
 from src.core.sorting import WindowsNameOrder, compare_natural_order, compare_natural_tokens
 from tests._legacy_model import use_legacy_size_model as _use_legacy_size_model
@@ -764,6 +769,50 @@ def _downscale_cfg(max_tier: str = "720p", **thresholds: float) -> ClassifierCon
     )
 
 
+def _max_resolution_cfg(
+    tier: str, basis: str, **thresholds: float
+) -> ClassifierConfig:
+    """최대 해상도 상한과 기준만 지정한 설정 생성"""
+    return ClassifierConfig(
+        encode=EncodeConfig(max_resolution_tier=tier, max_resolution_basis=basis),
+        thresholds=ThresholdsConfig(**thresholds),
+    )
+
+
+class TestMaxResolutionBasis(unittest.TestCase):
+    """최대 해상도 기준 세 가지의 출력 크기와 판정, 인코딩 식을 검증"""
+
+    def setUp(self) -> None:
+        _use_legacy_size_model(self)
+
+    def test_short_side_keeps_ultrawide_inside_the_tier(self) -> None:
+        """짧은 변 기준은 초광각 2560x1080을 1080p 상한에서 줄이지 않고 사유도 남기지 않음"""
+        vid = _vid("wide.mp4", 9000, 100.0, width=2560, height=1080)
+        ev = VideoEvaluator.evaluate_video(vid, _max_resolution_cfg("1080p", "short_side"))
+        self.assertNotEqual(ev.smart_action, SmartAction.ENCODE_DOWNSCALE)
+        self.assertIsNone(ev.target_width)
+        self.assertIsNone(ev.downscale_skip_reason)
+
+    def test_short_side_scales_by_short_side_only(self) -> None:
+        """짧은 변 기준은 2560x1440을 720p 상한에서 짧은 변 720에 맞춰 1280x720으로 줄임"""
+        vid = _vid("tall.mp4", 9000, 100.0, width=2560, height=1440)
+        ev = VideoEvaluator.evaluate_video(vid, _max_resolution_cfg("720p", "short_side"))
+        self.assertEqual(ev.smart_action, SmartAction.ENCODE_DOWNSCALE)
+        self.assertEqual((ev.target_width, ev.target_height), (1280, 720))
+        self.assertEqual(ev.downscale_reason, DownscaleReason.MAX_RESOLUTION)
+        self.assertFalse(ev.downscale_continuous)
+
+    def test_pixel_area_and_box_shrink_the_same_source(self) -> None:
+        """전체 픽셀 수와 가로 / 세로 한도는 같은 초광각 원본을 줄이고 기준별 크기가 다름"""
+        vid = _vid("wide2.mp4", 9000, 100.0, width=2560, height=1080)
+        area = VideoEvaluator.evaluate_video(vid, _max_resolution_cfg("1080p", "pixel_area"))
+        box = VideoEvaluator.evaluate_video(vid, _max_resolution_cfg("1080p", "box"))
+        self.assertEqual((area.target_width, area.target_height), (2216, 932))
+        self.assertEqual((box.target_width, box.target_height), (1920, 808))
+        self.assertEqual(area.downscale_reason, DownscaleReason.MAX_RESOLUTION)
+        self.assertEqual(box.downscale_reason, DownscaleReason.MAX_RESOLUTION)
+
+
 class TestMaxResolutionDownscale(unittest.TestCase):
     """최대 해상도 초과 축소 인코딩의 판정 순서, 출력 지표, 5절 화질 보호 되돌림, 예상 용량과 시간을 검증"""
 
@@ -831,11 +880,17 @@ class TestMaxResolutionDownscale(unittest.TestCase):
         self.assertNotEqual(ev.smart_action, SmartAction.ENCODE_DOWNSCALE)
 
         # 864x480은 480p 박스를 넘지만 허용 오차 안에서 축소 효과가 없어 같은 사유, 854x480은 박스 안이라 사유 없음
-        cfg_480 = _downscale_cfg("480p")
-        slight = VideoEvaluator.evaluate_video(_vid("864.mp4", 1800, 60.0, width=864, height=480), cfg_480)
+        cfg_480_box = _max_resolution_cfg("480p", "box")
+        slight = VideoEvaluator.evaluate_video(_vid("864.mp4", 1800, 60.0, width=864, height=480), cfg_480_box)
         self.assertEqual(slight.downscale_skip_reason, DownscaleSkipReason.NEAR_SAME_SIZE)
-        inside = VideoEvaluator.evaluate_video(_vid("854.mp4", 1800, 60.0, width=854, height=480), cfg_480)
+        inside = VideoEvaluator.evaluate_video(_vid("854.mp4", 1800, 60.0, width=854, height=480), cfg_480_box)
         self.assertIsNone(inside.downscale_skip_reason)
+        # 짧은 변 기준에서는 864x480이 상한 안이므로 후보 자체를 만들지 않음
+        cfg_480 = _downscale_cfg("480p")
+        inside_short = VideoEvaluator.evaluate_video(
+            _vid("864s.mp4", 1800, 60.0, width=864, height=480), cfg_480
+        )
+        self.assertIsNone(inside_short.downscale_skip_reason)
 
     def test_source_beyond_4k_box_is_above_every_limit(self) -> None:
         """4K 박스를 의미 있게 넘는 원본(7680x4320)은 모든 상한보다 높으므로 상한 규격으로 축소"""
@@ -1218,7 +1273,8 @@ class TestManualActiveFrameJudgment(unittest.TestCase):
         ev = self._evaluate(_vid("ok.mp4", 2600, 120.0, width=1920, height=1080), cfg)
         self.assertEqual(ev.smart_action, SmartAction.ENCODE_DOWNSCALE)
         self.assertEqual(ev.downscale_reason, DownscaleReason.MAX_RESOLUTION)
-        self.assertEqual((ev.target_width, ev.target_height), (1280, 532))
+        # - 기본 기준(짧은 변)은 활성 화면 1920x800의 짧은 변만 720으로 맞춰 2.4:1 비율을 유지
+        self.assertEqual((ev.target_width, ev.target_height), (1728, 720))
 
     def test_max_resolution_candidate_keeps_savings_filter(self) -> None:
         """최대 해상도 초과 자동 축소는 사용자 지정 활성 화면이 없으면 기존 절약 선별을 유지"""
@@ -1339,6 +1395,92 @@ def _bitrate_fit_cfg(max_tier: str = "none") -> ClassifierConfig:
     return ClassifierConfig(
         encode=EncodeConfig(max_resolution_tier=max_tier, auto_downscale_by_bitrate=True)
     )
+
+
+def _source_opt(vid: VideoProps, cfg: ClassifierConfig) -> int:
+    """판정과 같은 원본 기준 최적 비트레이트로 r_src 계산"""
+    return quality_metrics.calc_optimal_bitrate(
+        vid.width, vid.height, cfg.bitrate_model, cfg.codec_weights, vid.fps, vid.codec
+    )
+
+
+class TestContinuousDownscale(unittest.TestCase):
+    """결정 5 연속 배율 후보의 활성 화면 기준 크기, 미세 축소 가드, 고정 규격 비교와 인코딩 크기를 검증"""
+
+    def setUp(self) -> None:
+        _use_legacy_size_model(self)
+
+    def test_continuous_candidate_wins_when_smaller_than_fixed_tier(self) -> None:
+        """저비트레이트 1080p 원본은 고정 720p보다 조금 작은 연속 크기를 비트레이트 맞춤 사유로 씀"""
+        vid = _vid("low.mp4", 1200, 600.0, width=1920, height=1080)
+        cfg = _bitrate_fit_cfg()
+        estimate, skip_reason = resolve_downscale(vid, cfg, vid.vid_kbps / _source_opt(vid, cfg))
+        assert estimate is not None
+        self.assertIsNone(skip_reason)
+        self.assertEqual((estimate.target_width, estimate.target_height), (1276, 716))
+        self.assertTrue(estimate.continuous)
+        self.assertEqual(estimate.reason, DownscaleReason.BITRATE_FIT)
+        self.assertEqual(estimate.tier.key, "720p")
+
+    def test_fixed_tier_wins_when_continuous_is_not_smaller(self) -> None:
+        """연속 크기가 고정 규격보다 작지 않으면 가장 작은 출력 규칙에 따라 고정 규격을 씀"""
+        vid = _vid("low2.mp4", 3000, 600.0, width=3840, height=2160)
+        cfg = _bitrate_fit_cfg()
+        estimate, _ = resolve_downscale(vid, cfg, vid.vid_kbps / _source_opt(vid, cfg))
+        assert estimate is not None
+        self.assertEqual((estimate.target_width, estimate.target_height), (1920, 1080))
+        self.assertFalse(estimate.continuous)
+
+    def test_no_continuous_candidate_when_source_is_not_low_bitrate(self) -> None:
+        """저화질이 아닌 원본(r_src >= r_low)은 비트레이트 맞춤 후보 자체가 없어 연속 배율도 없음"""
+        vid = _vid("ok.mp4", 9000, 600.0, width=3840, height=2160)
+        cfg = _bitrate_fit_cfg()
+        estimate, skip_reason = resolve_downscale(vid, cfg, vid.vid_kbps / _source_opt(vid, cfg))
+        self.assertIsNone(estimate)
+        self.assertIsNone(skip_reason)
+        self.assertFalse(VideoEvaluator.evaluate_video(vid, cfg).downscale_continuous)
+
+    def test_continuous_size_is_floored_to_four_and_keeps_aspect(self) -> None:
+        """연속 크기는 4의 배수로 내림하고 활성 화면 비율을 유지"""
+        size = continuous_dimensions(1920, 1080, 0.411, 0.8, 0.82)
+        assert size is not None
+        width, height = size
+        self.assertEqual((width, height), (1276, 716))
+        self.assertEqual((width % 4, height % 4), (0, 0))
+        self.assertLess(abs(width / height - 1920 / 1080), 0.01)
+
+    def test_continuous_size_needs_a_real_downscale(self) -> None:
+        """배율이 1 이상이거나 입력이 0 이하이면 연속 크기를 만들지 않음"""
+        self.assertIsNone(continuous_dimensions(3840, 2160, 1.0495, 0.8, 0.82))
+        self.assertIsNone(continuous_dimensions(1920, 1080, 0.0, 0.8, 0.82))
+        self.assertIsNone(continuous_dimensions(1920, 1080, 0.4, 0.0, 0.82))
+        self.assertIsNone(continuous_dimensions(1920, 1080, 0.4, 0.8, 0.0))
+
+    def test_area_guard_keeps_candidates_at_or_below_95_percent(self) -> None:
+        """연속 후보와 고정 규격 후보 모두 화소 수가 원본의 95% 이하일 때만 축소로 씀"""
+        self.assertFalse(is_near_same_size(1920, 1080, 1276, 716))
+        self.assertTrue(is_near_same_size(1920, 1088, 1912, 1080))
+        self.assertTrue(is_near_same_size(1920, 1080, 1900, 1076))
+
+    def test_tie_prefers_max_resolution_reason_over_bitrate_fit(self) -> None:
+        """최대 해상도 상한과 비트레이트 맞춤 고정 규격이 같은 크기면 최대 해상도 초과를 사유로 씀"""
+        vid = _vid("tie.mp4", 1200, 600.0, width=3840, height=2160)
+        cfg = _bitrate_fit_cfg("720p")
+        estimate, _ = resolve_downscale(vid, cfg, vid.vid_kbps / _source_opt(vid, cfg))
+        assert estimate is not None
+        self.assertEqual((estimate.target_width, estimate.target_height), (1280, 720))
+        self.assertEqual(estimate.reason, DownscaleReason.MAX_RESOLUTION)
+        self.assertFalse(estimate.continuous)
+
+    def test_manual_target_overrides_continuous_candidate(self) -> None:
+        """영상별 직접 지정이 있으면 연속 배율 후보를 쓰지 않음"""
+        vid = _vid("manual.mp4", 1200, 600.0, width=1920, height=1080)
+        ev = VideoEvaluator.evaluate_all(
+            "C:/dummy", [vid], _bitrate_fit_cfg(), manual_targets={"manual.mp4": "720p"}
+        ).evaluations[0]
+        self.assertEqual(ev.downscale_reason, DownscaleReason.MANUAL)
+        self.assertEqual((ev.target_width, ev.target_height), (1280, 720))
+        self.assertFalse(ev.downscale_continuous)
 
 
 class TestBitrateFitDownscale(unittest.TestCase):

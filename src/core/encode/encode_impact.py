@@ -170,14 +170,19 @@ def _crop_detail(ev: VideoEvaluation) -> str:
 
 
 def _downscale_detail(ev: VideoEvaluation) -> str:
-    """해상도 축소 내역. 기준 크기(활성 화면)에서 출력 크기와 규격으로"""
+    """해상도 축소 내역. 기준 크기(활성 화면)에서 출력 크기와 규격으로
+
+    - 연속 배율로 정한 크기는 규격명 대신 실제 크기를 두 번 쓰지 않고 규격 표기를 비움
+    """
     if ev.target_width is None or ev.target_height is None:
         return ""
     video = ev.video
     active = ev.active_frame
     base_width = active.width if active is not None else video.width
     base_height = active.height if active is not None else video.height
-    tier = ev.target_tier.display if ev.target_tier is not None else f"{ev.target_width}x{ev.target_height}"
+    if ev.target_tier is None or ev.downscale_continuous:
+        return f"{base_width}x{base_height} -> {ev.target_width}x{ev.target_height}"
+    tier = ev.target_tier.display
     return f"{base_width}x{base_height} -> {ev.target_width}x{ev.target_height} ({tier})"
 
 

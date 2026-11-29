@@ -5,7 +5,7 @@ from dataclasses import replace
 from src.core.analysis.file_manager import resolve_video_filepath
 from src.core.config import ClassifierConfig
 from src.core.encoder_specs import get_encode_codec_label
-from src.core.evaluation.downscale_resolver import select_output_candidate
+from src.core.evaluation.downscale_resolver import OutputCandidate, select_output_candidate
 from src.core.formatting import format_duration_hms
 from src.core.messages import (
     LABEL_EMPTY_CELL,
@@ -15,12 +15,13 @@ from src.core.messages import (
 )
 from src.core.models import DownscaleSkipReason, VideoEvaluation
 from src.core.quality_target import format_cq_value
-from src.core.resolution_tiers import KEEP_RESOLUTION_KEY, ResolutionTier
+from src.core.resolution_tiers import KEEP_RESOLUTION_KEY
 from src.gui.constants import SAVED_COLOR_THRESHOLD_MB
 
 _SAVED_PER_MIN_EXAMPLE_MINUTES: int = 10
 _NOT_DOWNSCALED_TEXT: str = "축소 대상이 아니어서 원본 해상도를 유지합니다."
 _MANUAL_KEEP_TEXT: str = "직접 지정으로 축소하지 않습니다."
+CONTINUOUS_DOWNSCALE_LABEL: str = "연속 배율"
 
 
 def format_saved_per_min_tooltip(cfg: ClassifierConfig) -> str:
@@ -60,15 +61,21 @@ def format_est_encode_time_tooltip(cfg: ClassifierConfig) -> str:
     )
 
 
-def _basis_tier(ev: VideoEvaluation, cfg: ClassifierConfig) -> ResolutionTier | None:
-    """축소하지 않은 이유를 설명할 기준 규격, 판정과 같은 후보 규칙으로 선택
+def _basis_tier(ev: VideoEvaluation, cfg: ClassifierConfig) -> OutputCandidate | None:
+    """축소하지 않은 이유를 설명할 기준 후보, 판정과 같은 후보 규칙으로 선택
 
     - 잘라내기 확정 영상은 메타의 원본 해상도 대신 활성 화면 크기로 판정함
     """
     frame = ev.active_frame
     vid = ev.video if frame is None else replace(ev.video, width=frame.width, height=frame.height)
-    candidate = select_output_candidate(vid, cfg, ev.bitrate_ratio, ev.manual_target)
-    return candidate[0] if candidate is not None else None
+    return select_output_candidate(vid, cfg, ev.bitrate_ratio, ev.manual_target)
+
+
+def _tier_label(ev: VideoEvaluation) -> str:
+    """축소 대상의 규격 표기, 연속 배율로 정한 크기는 규격명 대신 연속 배율 표기를 씀"""
+    if ev.downscale_continuous:
+        return CONTINUOUS_DOWNSCALE_LABEL
+    return "" if ev.target_tier is None else ev.target_tier.display
 
 
 def format_output_res_tooltip(ev: VideoEvaluation, cfg: ClassifierConfig) -> str:
@@ -87,7 +94,7 @@ def format_output_res_tooltip(ev: VideoEvaluation, cfg: ClassifierConfig) -> str
         lines = [MAXRATE_NEAR_NOTICE] if ev.is_maxrate_near else []
         if crop_line:
             lines.append(crop_line)
-        lines.append(f"출력 해상도: {ev.target_width}x{ev.target_height} ({tier.display})")
+        lines.append(f"출력 해상도: {ev.target_width}x{ev.target_height} ({_tier_label(ev)})")
         lines.append(f"판정 사유: {ev.reason_label}")
         lines.append(format_maxrate_detail(ev))
         return "\n".join(lines)
@@ -101,8 +108,8 @@ def format_output_res_tooltip(ev: VideoEvaluation, cfg: ClassifierConfig) -> str
         if basis is None:
             return _NOT_DOWNSCALED_TEXT
         if skip_reason is DownscaleSkipReason.NEAR_SAME_SIZE:
-            return f"{basis.display}로 줄이면 원본과 크기가 거의 같아 축소하지 않았습니다."
-        return f"{basis.display}로 줄여도 화질 보호가 필요해 축소하지 않았습니다."
+            return f"{basis.tier.display}로 줄이면 원본과 크기가 거의 같아 축소하지 않았습니다."
+        return f"{basis.tier.display}로 줄여도 화질 보호가 필요해 축소하지 않았습니다."
     if tier is not None and ev.target_width and ev.target_height:
         return (
             f"축소했다면 {ev.target_width}x{ev.target_height} ({tier.display})로 인코딩되지만, "

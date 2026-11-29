@@ -187,6 +187,19 @@ class TestTransformImpacts(unittest.TestCase):
         self.assertEqual(scale_bucket.detail_of("scale.mp4"), "3840x1600 -> 2560x1440 (1440p)")
         self.assertEqual(impact_title(scale_bucket, summary.total_count), "해상도 축소 (1/3개)")
 
+    def test_continuous_downscale_detail_omits_the_tier_name(self) -> None:
+        """연속 배율 축소는 규격명 대신 실제 크기만 남겨 같은 크기를 두 번 쓰지 않음"""
+        continuous = make_eval(
+            video=make_video(filename="cont.mp4", width=1920, height=1080),
+            target_width=1672,
+            target_height=940,
+            target_tier=RESOLUTION_TIERS[5],
+            downscale_continuous=True,
+        )
+        summary = summarize_encode_impact([continuous], CONTAINER_POLICY_KEEP, "h264")
+        bucket = summary.buckets[1]
+        self.assertEqual(bucket.detail_of("cont.mp4"), "1920x1080 -> 1672x940")
+
     def test_transform_keys_and_other_item_titles(self) -> None:
         """변환 항목 판별과 일반 항목 제목 표기를 검증"""
         self.assertTrue(is_transform_impact(IMPACT_CROP_BARS))

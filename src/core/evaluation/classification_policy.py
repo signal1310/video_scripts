@@ -45,6 +45,8 @@ class DownscaleEstimate:
     after_mb: float
     potential_saved_mb: float
     encode_sec: float
+    # - 규격 박스가 아닌 연속 배율(결정 5)로 정한 크기면 참. 표시 문구와 인코딩 인자가 규격명 대신 크기를 씀
+    continuous: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -609,9 +609,19 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         values=(), example="", keywords="최대 해상도 상한 max_resolution",
     ),
     GlossaryTerm(
+        category="criteria", term="최대 해상도 기준", shorts=(), where="해상도 및 분석 고급 설정",
+        desc="최대 해상도를 판단할 때 활성 화면의 어느 크기를 비교할지 고릅니다. 짧은 변은 짧은 변만 상한에 맞춰 긴 변이 규격을 넘을 수 있고, 전체 픽셀 수는 규격의 화소 수를 상한으로 두며, 가로 / 세로 한도는 16:9 규격 박스에 맞춥니다.",
+        values=(), example="", keywords="최대 해상도 기준 max_resolution_basis 짧은 변 전체 픽셀 수 가로 세로 한도",
+    ),
+    GlossaryTerm(
         category="criteria", term="비트레이트 맞춤 축소", shorts=(), where="설정의 첫 번째 탭",
         desc="비트레이트가 낮은 고해상도 영상을 현재 비트레이트에 맞는 규격으로 줄이는 설정입니다. 기본값은 꺼짐입니다.",
         values=(), example="", keywords="비트레이트 맞춤 축소 auto_downscale_by_bitrate 자동 축소",
+    ),
+    GlossaryTerm(
+        category="criteria", term="연속 배율", shorts=(), where="출력 해상도 열, 툴팁, 판정 원리",
+        desc="저비트레이트 원본의 비트레이트 맞춤 축소에서 원본 비율 그대로 정한 출력 크기입니다. 고정 규격보다 작을 때만 쓰고, 화소 수가 원본의 95% 이하일 때만 축소로 인정합니다.",
+        values=(), example="", keywords="연속 배율 continuous 연속 축소",
     ),
     GlossaryTerm(
         category="criteria", term="최대 비트레이트", shorts=("최대 BR",), where="출력 해상도 툴팁, 인자 열",

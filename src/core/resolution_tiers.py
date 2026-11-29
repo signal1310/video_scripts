@@ -1,5 +1,6 @@
 """해상도 규격 기준 정의와 축소 출력 크기, 축소 판정 계산 모듈"""
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
@@ -11,6 +12,8 @@ BUFSIZE_MULTIPLIER: int = 2
 FFMPEG_TRUNC_EPSILON: float = 0.000001
 # - 여유 배수가 이 값 미만이면 복잡한 장면이 최대 비트레이트에 걸려 화질이 낮아질 수 있음
 MAXRATE_HEADROOM_WARN_RATIO: float = 1.5
+# - 전체 픽셀 수 기준의 제곱근 배율을 유한 분모 분수로 바꿔 계산을 결정적으로 만듦
+PIXEL_AREA_SCALE_DENOMINATOR: int = 10_000
 
 
 class Orientation(Enum):
@@ -65,6 +68,22 @@ KEEP_RESOLUTION_KEY: str = "keep"
 # - 영상별 직접 지정 값으로서 인코딩을 강제하는 저장 계약값(규격 키와 겹치지 않음)
 ENCODE_DESIGNATION_KEY: str = "encode"
 
+# - 최대 해상도 상한을 비교할 기준. 저장 값과 설정 선택지 계약값이며 표시 문구는 GUI가 붙임
+MAX_RESOLUTION_BASIS_SHORT_SIDE: str = "short_side"
+MAX_RESOLUTION_BASIS_PIXEL_AREA: str = "pixel_area"
+MAX_RESOLUTION_BASIS_BOX: str = "box"
+DEFAULT_MAX_RESOLUTION_BASIS: str = MAX_RESOLUTION_BASIS_SHORT_SIDE
+VALID_MAX_RESOLUTION_BASES: tuple[str, ...] = (
+    MAX_RESOLUTION_BASIS_SHORT_SIDE,
+    MAX_RESOLUTION_BASIS_PIXEL_AREA,
+    MAX_RESOLUTION_BASIS_BOX,
+)
+MAX_RESOLUTION_BASIS_CHOICES: tuple[tuple[str, str], ...] = (
+    ("짧은 변 (기본)", MAX_RESOLUTION_BASIS_SHORT_SIDE),
+    ("전체 픽셀 수", MAX_RESOLUTION_BASIS_PIXEL_AREA),
+    ("가로 / 세로 한도", MAX_RESOLUTION_BASIS_BOX),
+)
+
 
 def is_valid_manual_target(value: str) -> bool:
     """영상별 직접 지정 값이 인코딩 지정, 축소 안 함 또는 규격 키인지 판별"""
@@ -112,10 +131,93 @@ def calc_scaled_dimensions(width: int, height: int, tier: ResolutionTier) -> tup
     """
     box_w, box_h = tier.box(orientation_of(width, height))
     scale = min(Fraction(1), Fraction(box_w, width), Fraction(box_h, height))
+    return _align_down(width, height, scale)
+
+
+def _align_down(width: int, height: int, scale: Fraction) -> tuple[int, int]:
+    """배율을 적용한 너비, 높이를 4의 배수로 내림"""
     return (
         (Fraction(width) * scale // OUTPUT_DIM_ALIGN) * OUTPUT_DIM_ALIGN,
         (Fraction(height) * scale // OUTPUT_DIM_ALIGN) * OUTPUT_DIM_ALIGN,
     )
+
+
+def max_resolution_dimensions(
+    width: int,
+    height: int,
+    tier: ResolutionTier,
+    basis: str = DEFAULT_MAX_RESOLUTION_BASIS,
+) -> tuple[int, int]:
+    """최대 해상도 기준 하나로 규격 상한에 맞춘 출력 크기 반환
+
+    - `short_side`는 짧은 변만 상한에 맞춰 긴 변이 규격 장변을 넘을 수 있음
+    - `pixel_area`는 규격의 짧은 변 x 긴 변 화소 수를 상한으로 두고 제곱근 비율을 씀
+    - `box`는 16:9 규격 박스에 내접(기존 `calc_scaled_dimensions`와 같음)
+    - 확대하지 않고 4의 배수로 내림
+    """
+    if basis == MAX_RESOLUTION_BASIS_SHORT_SIDE:
+        short = min(width, height)
+        scale = Fraction(1) if short <= tier.short_side else Fraction(tier.short_side, short)
+    elif basis == MAX_RESOLUTION_BASIS_PIXEL_AREA:
+        cap_pixels = tier.short_side * tier.long_side
+        pixels = width * height
+        ratio = 1.0 if pixels <= cap_pixels else math.sqrt(cap_pixels / pixels)
+        scale = Fraction(ratio).limit_denominator(PIXEL_AREA_SCALE_DENOMINATOR)
+    elif basis == MAX_RESOLUTION_BASIS_BOX:
+        box_w, box_h = tier.box(orientation_of(width, height))
+        scale = min(Fraction(1), Fraction(box_w, width), Fraction(box_h, height))
+    else:
+        raise ValueError(f"알 수 없는 최대 해상도 기준: {basis}")
+    return _align_down(width, height, scale)
+
+
+def exceeds_resolution_limit(
+    width: int,
+    height: int,
+    tier: ResolutionTier,
+    basis: str = DEFAULT_MAX_RESOLUTION_BASIS,
+) -> bool:
+    """원본이 기준별 규격 상한을 넘는지 판정
+
+    - 정렬 내림만으로 크기가 줄어드는 원본은 상한 안으로 봄
+    - 출력 크기의 4의 배수 내림이 아니라 원본의 짧은 변, 화소 수, 박스를 상한과 직접 비교
+    """
+    if basis == MAX_RESOLUTION_BASIS_SHORT_SIDE:
+        return min(width, height) > tier.short_side
+    if basis == MAX_RESOLUTION_BASIS_PIXEL_AREA:
+        return width * height > tier.short_side * tier.long_side
+    if basis == MAX_RESOLUTION_BASIS_BOX:
+        box_w, box_h = tier.box(orientation_of(width, height))
+        return width > box_w or height > box_h
+    raise ValueError(f"알 수 없는 최대 해상도 기준: {basis}")
+
+
+def is_near_same_size(width: int, height: int, output_width: int, output_height: int) -> bool:
+    """출력 화소 수가 원본의 MIN_DOWNSCALE_AREA_RATIO를 넘어 미세 축소 가드에 걸리는지 판정"""
+    return Fraction(output_width * output_height) > MIN_DOWNSCALE_AREA_RATIO * width * height
+
+
+def continuous_dimensions(
+    width: int,
+    height: int,
+    source_ratio: float,
+    low_bitrate_ratio: float,
+    area_scaling_exponent: float,
+) -> tuple[int, int] | None:
+    """결정 5 연속 배율의 출력 크기 반환, 축소가 아니면 None
+
+    - 활성 화면(M2) 크기에 `s = (r_src / r_low)^(1/(2 alpha))` 배율을 곱해 4의 배수로 내림
+    - 저화질 원본(`r_src < r_low`)에서만 배율이 1 미만이 되며, 그 밖은 None
+    """
+    if source_ratio <= 0 or low_bitrate_ratio <= 0 or area_scaling_exponent <= 0:
+        return None
+    scale = (source_ratio / low_bitrate_ratio) ** (1.0 / (2.0 * area_scaling_exponent))
+    if scale >= 1.0:
+        return None
+    out_w, out_h = _align_down(width, height, Fraction(scale).limit_denominator(PIXEL_AREA_SCALE_DENOMINATOR))
+    if out_w < OUTPUT_DIM_ALIGN or out_h < OUTPUT_DIM_ALIGN:
+        return None
+    return int(out_w), int(out_h)
 
 
 def is_meaningful_downscale(width: int, height: int, tier: ResolutionTier) -> bool:
@@ -201,6 +303,17 @@ def scale_filter(width_expr: str, height_expr: str, algorithm: str) -> str:
     - 인코딩과 화질 분석이 같은 보간 방식을 쓰도록 문자열 조립을 한 곳에 둠
     """
     return f"scale={width_expr}:{height_expr}:flags={normalize_scale_algorithm(algorithm)}"
+
+
+def build_output_scale_expression(
+    width: int, height: int, algorithm: str = DEFAULT_SCALE_ALGORITHM
+) -> str:
+    """확정된 출력 크기 그대로의 FFmpeg scale 필터 식 생성
+
+    - 결정 5 연속 배율처럼 규격 박스로 만들 수 없는 크기를 인코딩 인자로 넘길 때 씀
+    - 크기는 이미 4의 배수로 정렬된 값을 받으므로 식에서 다시 내림하지 않음
+    """
+    return scale_filter(str(width), str(height), algorithm)
 
 
 def build_scale_expression(tier: ResolutionTier, algorithm: str = DEFAULT_SCALE_ALGORITHM) -> str:

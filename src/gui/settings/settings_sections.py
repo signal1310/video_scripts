@@ -33,6 +33,7 @@ from src.gui.settings.settings_advanced_cards import (
     build_console_card,
     build_display_format_card,
     build_frame_threshold_card,
+    build_max_resolution_basis_card,
     build_scale_algorithm_card,
 )
 from src.gui.settings.settings_form_fields import SettingsPageForm
@@ -301,6 +302,9 @@ def build_resolution_page(
     card_threshold = build_frame_threshold_card(rows)
     cards.append(card_threshold)
     advanced.add_widget(card_threshold)
+    card_basis = build_max_resolution_basis_card(rows)
+    cards.append(card_basis)
+    advanced.add_widget(card_basis)
     card_scale = build_scale_algorithm_card(rows)
     cards.append(card_scale)
     advanced.add_widget(card_scale)

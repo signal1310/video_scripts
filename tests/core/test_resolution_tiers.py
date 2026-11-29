@@ -4,19 +4,27 @@ import unittest
 from src.core.config import BitrateModelConfig, CodecWeightsConfig
 from src.core.evaluation import quality_metrics
 from src.core.resolution_tiers import (
+    DEFAULT_MAX_RESOLUTION_BASIS,
     DEFAULT_SCALE_ALGORITHM,
+    MAX_RESOLUTION_BASIS_CHOICES,
     RESOLUTION_TIERS,
     SCALE_ALGORITHM_CHOICES,
     SCALE_ALGORITHM_VALUES,
     SCALE_ALGORITHMS,
     TIER_BOUNDARIES,
+    VALID_MAX_RESOLUTION_BASES,
     Orientation,
     ResolutionTier,
+    build_output_scale_expression,
     build_scale_expression,
     calc_scaled_dimensions,
+    continuous_dimensions,
     copy_manual_targets,
+    exceeds_resolution_limit,
     find_source_tier,
     is_meaningful_downscale,
+    is_near_same_size,
+    max_resolution_dimensions,
     normalize_scale_algorithm,
     orientation_of,
     scale_filter,
@@ -141,6 +149,18 @@ class TestFfmpegExpression(unittest.TestCase):
                 self.assertTrue(build_scale_expression(tier, algorithm).endswith(f":flags={algorithm}"))
         self.assertTrue(build_scale_expression(tier, "bogus").endswith(":flags=bicubic"))
 
+    def test_output_expression_uses_the_exact_size(self) -> None:
+        """확정 크기 식은 규격 박스 식과 달리 원본 크기와 무관하게 지정한 크기를 그대로 씀"""
+        self.assertEqual(
+            build_output_scale_expression(1276, 716), "scale=1276:716:flags=bicubic"
+        )
+        self.assertEqual(
+            build_output_scale_expression(3120, 1752, "lanczos"), "scale=3120:1752:flags=lanczos"
+        )
+        self.assertEqual(
+            build_output_scale_expression(3120, 1752, "bogus"), "scale=3120:1752:flags=bicubic"
+        )
+
     def test_scale_algorithm_list_is_complete_and_described(self) -> None:
         """보간 방식 11개가 모두 있고 표시 이름과 설명이 비어 있지 않은지 검증"""
         self.assertEqual(
@@ -214,6 +234,79 @@ class TestTierDefinitions(unittest.TestCase):
         for tier in RESOLUTION_TIERS:
             with self.subTest(tier=tier.key):
                 self.assertEqual(tier.bufsize_kbps, tier.max_bitrate_kbps * 2)
+
+
+class TestMaxResolutionBasisGeometry(unittest.TestCase):
+    """최대 해상도 기준 세 가지의 상한 크기와 초과 판정을 검증"""
+
+    def test_basis_choices_and_contract_values(self) -> None:
+        """기준 세 값이 저장 계약값과 표시 문구로 모두 정의되고 기본값은 짧은 변"""
+        self.assertEqual(
+            VALID_MAX_RESOLUTION_BASES, ("short_side", "pixel_area", "box")
+        )
+        self.assertEqual(DEFAULT_MAX_RESOLUTION_BASIS, "short_side")
+        self.assertEqual([value for _label, value in MAX_RESOLUTION_BASIS_CHOICES], ["short_side", "pixel_area", "box"])
+
+    def test_ultrawide_source_differs_by_basis(self) -> None:
+        """2560x1080은 1080p 상한에서 짧은 변 기준만 줄이지 않고 두 기준은 비율대로 줄임"""
+        tier = _TIER_BY_KEY["1080p"]
+        self.assertEqual(max_resolution_dimensions(2560, 1080, tier, "short_side"), (2560, 1080))
+        self.assertEqual(max_resolution_dimensions(2560, 1080, tier, "pixel_area"), (2216, 932))
+        self.assertEqual(max_resolution_dimensions(2560, 1080, tier, "box"), (1920, 808))
+        self.assertFalse(exceeds_resolution_limit(2560, 1080, tier, "short_side"))
+        self.assertTrue(exceeds_resolution_limit(2560, 1080, tier, "pixel_area"))
+        self.assertTrue(exceeds_resolution_limit(2560, 1080, tier, "box"))
+
+    def test_limit_fit_exactly_is_not_exceeded(self) -> None:
+        """규격 경계에 정확히 맞는 원본은 4의 배수 내림 손실이 있어도 상한을 넘지 않은 것으로 봄"""
+        self.assertFalse(
+            exceeds_resolution_limit(854, 480, _TIER_BY_KEY["480p"], "short_side")
+        )
+        self.assertFalse(
+            exceeds_resolution_limit(854, 480, _TIER_BY_KEY["480p"], "pixel_area")
+        )
+        self.assertFalse(exceeds_resolution_limit(854, 480, _TIER_BY_KEY["480p"], "box"))
+        self.assertFalse(
+            exceeds_resolution_limit(2560, 1080, _TIER_BY_KEY["1080p"], "short_side")
+        )
+        self.assertFalse(
+            exceeds_resolution_limit(1282, 720, _TIER_BY_KEY["720p"], "short_side")
+        )
+        self.assertTrue(exceeds_resolution_limit(866, 480, _TIER_BY_KEY["480p"], "box"))
+        self.assertTrue(exceeds_resolution_limit(854, 482, _TIER_BY_KEY["480p"], "short_side"))
+
+    def test_default_basis_matches_box_for_16_9(self) -> None:
+        """16:9 원본에서는 짧은 변 기준과 박스 기준의 축소 여부가 같음(3840x2160, 1080p)"""
+        tier = _TIER_BY_KEY["1080p"]
+        for basis in VALID_MAX_RESOLUTION_BASES:
+            with self.subTest(basis=basis):
+                self.assertEqual(max_resolution_dimensions(3840, 2160, tier, basis), (1920, 1080))
+
+    def test_unknown_basis_raises(self) -> None:
+        """모르는 기준 값은 조용히 넘기지 않고 ValueError"""
+        with self.assertRaises(ValueError):
+            max_resolution_dimensions(1920, 1080, _TIER_BY_KEY["720p"], "bogus")
+
+
+class TestContinuousDimensions(unittest.TestCase):
+    """결정 5 연속 배율 크기의 활성 화면 기준, 4의 배수 내림, 축소 불가 조건을 검증"""
+
+    def test_measured_clips_keep_aspect_and_align(self) -> None:
+        """12.25절 실측 표본(3840x2160 r 0.5694, 1920x1080 r 0.638)의 크기를 재현"""
+        self.assertEqual(continuous_dimensions(3840, 2160, 0.5694, 0.8, 0.82), (3120, 1752))
+        self.assertEqual(continuous_dimensions(1920, 1080, 0.638, 0.8, 0.82), (1672, 940))
+
+    def test_no_scale_at_or_above_one(self) -> None:
+        """저화질이 아닌 원본은 배율이 1 이상이라 None"""
+        self.assertIsNone(continuous_dimensions(3840, 2160, 1.0495, 0.8, 0.82))
+        self.assertIsNone(continuous_dimensions(1920, 1080, 0.8, 0.8, 0.82))
+
+    def test_guard_compares_area_ratio_only(self) -> None:
+        """미세 축소 가드는 화소 수 95% 초과만 막고 연속 크기 자체는 비율만 본다"""
+        self.assertFalse(is_near_same_size(1920, 1080, 1276, 716))
+        size = continuous_dimensions(1920, 1080, 0.411, 0.8, 0.82)
+        assert size is not None
+        self.assertFalse(is_near_same_size(1920, 1080, *size))
 
 
 class TestCopyManualTargets(unittest.TestCase):

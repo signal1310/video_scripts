@@ -21,8 +21,10 @@ from src.core.quality_target import (
     clamp_baseline_cq,
 )
 from src.core.resolution_tiers import (
+    DEFAULT_MAX_RESOLUTION_BASIS,
     DEFAULT_SCALE_ALGORITHM,
     RESOLUTION_TIERS,
+    VALID_MAX_RESOLUTION_BASES,
     normalize_scale_algorithm,
 )
 
@@ -202,6 +204,12 @@ class EncodeConfig:
     max_resolution_tier: str = field(
         default=NO_MAX_RESOLUTION,
         metadata=setting_meta("최대 해상도 (제한 없음 / 4K ... 360p)"),
+    )
+    max_resolution_basis: str = field(
+        default=DEFAULT_MAX_RESOLUTION_BASIS,
+        metadata=setting_meta(
+            "최대 해상도 기준 (short_side: 짧은 변, pixel_area: 전체 픽셀 수, box: 가로 / 세로 한도)"
+        ),
     )
     auto_downscale_by_bitrate: bool = field(
         default=False,
@@ -615,6 +623,8 @@ def _parse_encode_section(raw: Mapping[str, Any]) -> EncodeConfig:
         parsed.encode_codec = DEFAULT_ENCODE_CODEC
     if parsed.max_resolution_tier not in VALID_MAX_RESOLUTION_TIERS:
         parsed.max_resolution_tier = NO_MAX_RESOLUTION
+    if parsed.max_resolution_basis not in VALID_MAX_RESOLUTION_BASES:
+        parsed.max_resolution_basis = DEFAULT_MAX_RESOLUTION_BASIS
     if parsed.frame_analysis_mode not in VALID_FRAME_ANALYSIS_MODES:
         parsed.frame_analysis_mode = DEFAULT_FRAME_ANALYSIS_MODE
     if parsed.frame_analysis_min_tier not in VALID_FRAME_ANALYSIS_MIN_TIERS:

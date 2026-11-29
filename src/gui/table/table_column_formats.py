@@ -39,9 +39,11 @@ HALF_TURN_DEG: int = 180
 SAVED_PER_MIN_DECIMALS: int = 1
 OUTPUT_RES_NOT_DOWNSCALED_LABEL: str = "축소 안 함"
 OUTPUT_RES_NOT_DOWNSCALED_CELL: str = "-"
+OUTPUT_RES_CONTINUOUS_LABEL: str = "연속 배율"
 OUTPUT_RES_FILTER_LABELS: tuple[str, ...] = (
     OUTPUT_RES_NOT_DOWNSCALED_LABEL,
     *(tier.display for tier in RESOLUTION_TIERS),
+    OUTPUT_RES_CONTINUOUS_LABEL,
 )
 
 BADGE_BY_ZONE: dict[QualityZone, Callable[[ThemePalette], tuple[str, str, str]]] = {
@@ -150,9 +152,14 @@ def format_duration(seconds: float) -> str:
 
 
 def output_res_filter_value(ev: VideoEvaluation) -> str:
-    """출력 해상도 필터 값"""
+    """출력 해상도 필터 값
+
+    - 연속 배율 축소는 규격명이 실제 크기와 달라 `연속 배율`로 묶음
+    """
     if not ev.is_downscaled or ev.target_tier is None:
         return OUTPUT_RES_NOT_DOWNSCALED_LABEL
+    if ev.downscale_continuous:
+        return OUTPUT_RES_CONTINUOUS_LABEL
     return ev.target_tier.display
 
 

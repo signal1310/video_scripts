@@ -236,7 +236,7 @@ class TestConfigModule(unittest.TestCase):
     def test_dataclass_metadata_bounds_and_core_setting_count(self) -> None:
         """데이터클래스 메타데이터 경계와 CORE_SETTING_COUNT, DEFAULT_PATHS 기준 정의를 검증"""
         bounds = collect_setting_bounds()
-        self.assertEqual(CORE_SETTING_COUNT, 65)
+        self.assertEqual(CORE_SETTING_COUNT, 66)
         self.assertFalse(hasattr(DEFAULT_PATHS, "root_dir"))
         self.assertEqual(DEFAULT_PATHS.recent_dirs, [])
         self.assertIn("over_bitrate_ratio", bounds)
@@ -337,6 +337,23 @@ class TestConfigModule(unittest.TestCase):
             {"analysis": {"encode": {"precise_quality_mode": "sometimes"}}}
         )
         self.assertEqual(unknown.encode.precise_quality_mode, PRECISE_QUALITY_MODE_SELECTIVE)
+
+    def test_max_resolution_basis_default_and_roundtrip(self) -> None:
+        """최대 해상도 기준의 기본값, 왕복, 미지 값 기본 복귀를 검증"""
+        self.assertEqual(ClassifierConfig().encode.max_resolution_basis, "short_side")
+        for basis in ("short_side", "pixel_area", "box"):
+            with self.subTest(basis=basis):
+                parsed = ClassifierConfig.from_dict(
+                    {"analysis": {"encode": {"max_resolution_basis": basis}}}
+                )
+                self.assertEqual(parsed.encode.max_resolution_basis, basis)
+                self.assertEqual(
+                    ClassifierConfig.from_dict(parsed.to_dict()).encode.max_resolution_basis, basis
+                )
+        unknown = ClassifierConfig.from_dict(
+            {"analysis": {"encode": {"max_resolution_basis": "diagonal"}}}
+        )
+        self.assertEqual(unknown.encode.max_resolution_basis, "short_side")
 
     def test_to_dict_covers_all_section_fields_via_dataclasses(self) -> None:
         """ClassifierConfig.to_dict가 모든 하위 설정 데이터클래스 필드를 누락 없이 직렬화, 역직렬화함을 검증"""

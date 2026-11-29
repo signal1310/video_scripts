@@ -3,7 +3,6 @@
   "modules_without_test": [
     "src/classifier.py",
     "src/core/analysis/file_fingerprint.py",
-    "src/core/evaluation/downscale_resolver.py",
     "src/core/evaluation/quality_metrics.py",
     "src/core/exceptions.py",
     "src/core/logging_setup.py",

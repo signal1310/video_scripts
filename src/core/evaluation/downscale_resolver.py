@@ -1,6 +1,6 @@
 """영상별 출력 해상도 후보를 판정해 축소 추정 또는 축소하지 않은 이유를 만드는 모듈"""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from src.core.config import ClassifierConfig
 from src.core.encoder_specs import get_encode_codec_family, resolve_level_cap_kbps
@@ -20,8 +20,12 @@ from src.core.resolution_tiers import (
     RESOLUTION_TIERS,
     ResolutionTier,
     calc_scaled_dimensions,
+    continuous_dimensions,
+    exceeds_resolution_limit,
     find_source_tier,
     is_meaningful_downscale,
+    is_near_same_size,
+    max_resolution_dimensions,
     orientation_of,
 )
 from src.core.smart_action import DownscaleReason
@@ -58,10 +62,10 @@ def _select_bitrate_fit_tier(
     return None
 
 
-def _output_pixels(vid: VideoProps, tier: ResolutionTier) -> int:
-    """규격으로 줄였을 때의 출력 화소 수"""
-    out_w, out_h = calc_scaled_dimensions(vid.width, vid.height, tier)
-    return out_w * out_h
+def _exceeds_tier_box(vid: VideoProps, tier: ResolutionTier) -> bool:
+    """원본이 규격 박스를 넘는지 판정. 미세 축소 가드에 걸릴 후보의 사유 판단에 씀"""
+    box_w, box_h = tier.box(orientation_of(vid.width, vid.height))
+    return vid.width > box_w or vid.height > box_h
 
 
 def _frame_analysis_tier(
@@ -87,40 +91,104 @@ _CANDIDATE_PRIORITY: dict[DownscaleReason, int] = {
 }
 
 
+@dataclass(frozen=True, slots=True)
+class OutputCandidate:
+    """축소 후보 하나: 판정에 쓰는 규격, 사유, 실제 출력 크기와 연속 배율 여부
+
+    - 규격 박스로 만든 크기가 아니면(연속 배율) `continuous`가 참이며, 규격은 비트레이트 맞춤이 고른 규격
+    """
+
+    tier: ResolutionTier
+    reason: DownscaleReason
+    output_size: tuple[int, int]
+    continuous: bool = False
+
+    @property
+    def pixels(self) -> int:
+        """출력 화소 수"""
+        return self.output_size[0] * self.output_size[1]
+
+
+def _bitrate_fit_candidates(
+    vid: VideoProps,
+    config: ClassifierConfig,
+    fit_tier: ResolutionTier,
+    original_ratio: float,
+) -> list[OutputCandidate]:
+    """비트레이트 맞춤 고정 규격 후보와, 미세 축소 가드를 통과한 연속 배율 후보
+
+    - 연속 배율은 저비트레이트 원본(`r_src < r_low`)의 비트레이트 맞춤 경로에서만 더 작은 크기 후보로 넣음
+    - 비율과 출력 크기는 활성 화면 크기에서 계산한 값이며, 가드(95%)를 통과한 크기만 후보로 씀
+    """
+    candidates: list[OutputCandidate] = []
+    if is_meaningful_downscale(vid.width, vid.height, fit_tier):
+        size = calc_scaled_dimensions(vid.width, vid.height, fit_tier)
+        candidates.append(OutputCandidate(fit_tier, DownscaleReason.BITRATE_FIT, size))
+    continuous = continuous_dimensions(
+        vid.width,
+        vid.height,
+        original_ratio,
+        config.thresholds.low_bitrate_ratio,
+        config.bitrate_model.area_scaling_exponent,
+    )
+    if continuous is not None and not is_near_same_size(vid.width, vid.height, *continuous):
+        candidates.append(
+            OutputCandidate(fit_tier, DownscaleReason.BITRATE_FIT, continuous, continuous=True)
+        )
+    return candidates
+
+
 def select_output_candidate(
     vid: VideoProps,
     config: ClassifierConfig,
     original_ratio: float,
     manual_target: str | None = None,
     frame_target_tier: str | None = None,
-) -> tuple[ResolutionTier, DownscaleReason] | None:
-    """직접 지정, 화질 분석 축소, 최대 해상도, 비트레이트 맞춤 후보 중 가장 작은 출력을 고르고 후보가 없으면 None
+) -> OutputCandidate | None:
+    """직접 지정, 최대 해상도, 화질 분석 축소, 비트레이트 맞춤 후보 중 가장 작은 출력을 고르고 후보가 없으면 None
 
     - 직접 지정이 있으면 그것만 사용하며, 축소 안 함은 다른 후보도 적용하지 않음
     - 규격 키가 아닌 직접 지정 값과 의미 없는 축소 후보는 없는 것으로 봄
-    - 후보가 여러 개면 출력 화소 수가 가장 작은 것을 쓰고, 같은 크기면 최대 해상도, 화질 분석 축소, 비트레이트 맞춤 순으로 사유를 정함
+    - 후보는 모두 실제 출력 크기를 담고, 출력 화소 수가 가장 작은 것을 쓰며 같은 크기면
+      최대 해상도, 화질 분석 축소, 비트레이트 맞춤 순으로 사유를 정함
     """
     if manual_target in (KEEP_RESOLUTION_KEY, ENCODE_DESIGNATION_KEY):
         return None
     if manual_target in RESOLUTION_TIER_BY_KEY:
-        return RESOLUTION_TIER_BY_KEY[manual_target], DownscaleReason.MANUAL
-    candidates: list[tuple[int, ResolutionTier, DownscaleReason]] = []
+        tier = RESOLUTION_TIER_BY_KEY[manual_target]
+        return OutputCandidate(
+            tier, DownscaleReason.MANUAL, calc_scaled_dimensions(vid.width, vid.height, tier)
+        )
+    candidates: list[OutputCandidate] = []
     max_tier = RESOLUTION_TIER_BY_KEY.get(config.encode.max_resolution_tier)
-    if max_tier is not None:
-        candidates.append((_output_pixels(vid, max_tier), max_tier, DownscaleReason.MAX_RESOLUTION))
+    # - 상한 후보는 설정된 기준의 상한만 넘을 때 만들고, 미세 축소 가드는 resolve가 판정
+    if max_tier is not None and exceeds_resolution_limit(
+        vid.width, vid.height, max_tier, config.encode.max_resolution_basis
+    ):
+        candidates.append(
+            OutputCandidate(
+                max_tier,
+                DownscaleReason.MAX_RESOLUTION,
+                max_resolution_dimensions(
+                    vid.width, vid.height, max_tier, config.encode.max_resolution_basis
+                ),
+            )
+        )
     frame_tier = _frame_analysis_tier(vid, config, frame_target_tier)
     if frame_tier is not None:
-        candidates.append((_output_pixels(vid, frame_tier), frame_tier, DownscaleReason.FRAME_ANALYSIS))
+        candidates.append(
+            OutputCandidate(
+                frame_tier,
+                DownscaleReason.FRAME_ANALYSIS,
+                calc_scaled_dimensions(vid.width, vid.height, frame_tier),
+            )
+        )
     fit_tier = _select_bitrate_fit_tier(vid, config, original_ratio)
     if fit_tier is not None:
-        candidates.append((_output_pixels(vid, fit_tier), fit_tier, DownscaleReason.BITRATE_FIT))
+        candidates.extend(_bitrate_fit_candidates(vid, config, fit_tier, original_ratio))
     if not candidates:
         return None
-    _, tier, reason = min(
-        candidates,
-        key=lambda item: (item[0], _CANDIDATE_PRIORITY[item[2]]),
-    )
-    return tier, reason
+    return min(candidates, key=lambda item: (item.pixels, _CANDIDATE_PRIORITY[item.reason]))
 
 
 def resolve_downscale(
@@ -141,14 +209,16 @@ def resolve_downscale(
     candidate = select_output_candidate(vid, config, original_ratio, manual_target, frame_target_tier)
     if candidate is None:
         return None, None
-    tier, reason = candidate
-    if not is_meaningful_downscale(vid.width, vid.height, tier):
-        # - 상한 박스를 조금 넘는 원본만 사유를 남김(박스 안 원본은 축소 후보 자체가 아님)
-        box_w, box_h = tier.box(orientation_of(vid.width, vid.height))
-        exceeds_box = vid.width > box_w or vid.height > box_h
-        return None, DownscaleSkipReason.NEAR_SAME_SIZE if exceeds_box else None
+    tier, reason = candidate.tier, candidate.reason
+    out_w, out_h = candidate.output_size
+    # - 미세 축소 가드에 걸린 후보는 축소로 쓰지 않음. 상한 박스를 조금 넘는 원본만 사유를 남김
+    if is_near_same_size(vid.width, vid.height, out_w, out_h):
+        return (
+            (None, DownscaleSkipReason.NEAR_SAME_SIZE)
+            if _exceeds_tier_box(vid, tier)
+            else (None, None)
+        )
 
-    out_w, out_h = calc_scaled_dimensions(vid.width, vid.height, tier)
     out_vid = replace(vid, width=out_w, height=out_h)
     source_opt_kbps, target_opt_kbps = calc_optimal_pair(out_vid, config)
     src_weight = config.get_codec_weight(vid.codec)
@@ -202,5 +272,6 @@ def resolve_downscale(
         after_mb=after_mb,
         potential_saved_mb=vid.vid_size_MB - after_mb,
         encode_sec=estimate_encode_duration_sec(out_vid, config),
+        continuous=candidate.continuous,
     )
     return estimate, None

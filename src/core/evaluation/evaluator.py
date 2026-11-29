@@ -263,6 +263,7 @@ class VideoEvaluator:
             target_tier=downscale.tier if downscale else None,
             downscale_reason=downscale.reason if downscale else None,
             downscale_skip_reason=skip_reason,
+            downscale_continuous=downscale.continuous if downscale else False,
             manual_target=manual_target,
             active_frame=active_frame,
             manual_active_frame_applied=manual_active_frame is not None,

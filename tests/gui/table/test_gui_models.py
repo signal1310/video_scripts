@@ -1045,6 +1045,18 @@ class TestOutputResolutionColumn(unittest.TestCase):
         other_tip = self.model.data(self.model.index(1, self.col), Qt.ItemDataRole.ToolTipRole)
         self.assertNotIn("출력 해상도:", other_tip)
 
+    def test_continuous_downscale_uses_own_filter_and_tooltip_label(self) -> None:
+        """연속 배율 축소 행은 필터에 연속 배율을 쓰고 툴팁에 실제 크기와 연속 배율 표기를 남김"""
+        continuous = dataclasses.replace(
+            self.evals[0], downscale_continuous=True, target_width=1276, target_height=716
+        )
+        self.assertEqual(
+            VideoTableModel.get_filter_value(continuous, self.col), "연속 배율"
+        )
+        self.assertIn(
+            "출력 해상도: 1276x716 (연속 배율)", format_output_res_tooltip(continuous, self.cfg)
+        )
+
     def test_near_maxrate_uses_warning_color_and_leads_tooltip(self) -> None:
         """최대 비트레이트 여유가 경고 기준 미만이면 셀 경고 색과 툴팁 첫 줄 안내를 적용"""
         near = dataclasses.replace(self.evals[0], target_optimal_kbps=2000)

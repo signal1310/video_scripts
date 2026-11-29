@@ -26,7 +26,7 @@ from src.core.quality_target import (
     corrected_target_kbps,
     general_maxrate_kbps,
 )
-from src.core.resolution_tiers import DEFAULT_SCALE_ALGORITHM, ENCODE_DESIGNATION_KEY, build_scale_expression
+from src.core.resolution_tiers import DEFAULT_SCALE_ALGORITHM, ENCODE_DESIGNATION_KEY, build_output_scale_expression
 from src.core.workspace_paths import resolve_source_filepath, split_logical_filename
 from src.service.encode.encode_history import EncodeHistory, NewItem
 
@@ -286,7 +286,8 @@ def jobs_from_evaluations(
         source_height = ev.video.height if frame is None else frame.height
         if ev.is_downscaled and ev.target_width is not None and ev.target_height is not None and tier is not None:
             output_size = (ev.target_width, ev.target_height)
-            scale_filter = build_scale_expression(tier, scale_algorithm)
+            # - 판정이 확정한 크기를 그대로 넘겨 규격 박스 식과 연속 배율, 최대 해상도 기준 차이를 없앰
+            scale_filter = build_output_scale_expression(*output_size, scale_algorithm)
             maxrate = general_maxrate_kbps(corrected, tier.max_bitrate_kbps) or None
         jobs.append(
             EncodeJob(

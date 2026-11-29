@@ -45,7 +45,10 @@ from scripts.frame_analysis_common import (  # noqa: E402
 from src.core.config import CONTAINER_POLICY_MP4, ClassifierConfig  # noqa: E402
 from src.core.encode.encode_plan import build_encode_plan  # noqa: E402
 from src.core.encode.ffmpeg_command import build_sample_ffmpeg_args  # noqa: E402
-from src.core.evaluation.downscale_resolver import select_output_candidate  # noqa: E402
+from src.core.evaluation.downscale_resolver import (  # noqa: E402
+    _select_bitrate_fit_tier,  # pyright: ignore[reportPrivateUsage]
+    select_output_candidate,
+)
 from src.core.evaluation.quality_metrics import calc_optimal_pair  # noqa: E402
 from src.core.quality_probe import (  # noqa: E402
     LOG_NAME_SSIM,
@@ -613,6 +616,8 @@ def describe_clip(env: Env, facts: ClipFacts, config: ClassifierConfig) -> dict[
     """활성 화면 기준 연속 배율 크기와 비트레이트 맞춤 고정 규격 크기 비교
 
     - 비율, 출력 크기, 가드를 모두 활성 화면 크기(M2)로 계산해 기준을 섞지 않음
+    - 제품 결과(`today_size`)는 판정이 고른 후보의 실제 출력 크기(연속 배율 포함)를 그대로 씀
+    - 고정 규격 비교(`fit_size`)는 제품의 고정 규격 선택기만 써서 최대 해상도 후보와 연속 배율 후보를 섞지 않음
     - 연속 축소는 저화질(r_src < r_low) 후보에서만 비트레이트 맞춤 고정 규격(`fit_tier`)과 비교함
     """
     crop = env.cropdetect(facts, SEGMENT_START_SEC, CROP_DETECT_SEC)
@@ -651,21 +656,17 @@ def describe_clip(env: Env, facts: ClipFacts, config: ClassifierConfig) -> dict[
     row["today_tier"] = None
     row["today_size"] = None
     if default_candidate is not None:
-        default_tier, _default_reason = default_candidate
-        default_w, default_h = calc_scaled_dimensions(active_w, active_h, default_tier)
-        row["today_tier"] = default_tier.key
-        row["today_size"] = [default_w, default_h]
-    # - 비교 대상은 제품 기본값에서 비트레이트 맞춤을 켰을 때 실제로 고르는 고정 규격
+        row["today_tier"] = default_candidate.tier.key
+        row["today_size"] = list(default_candidate.output_size)
+    # - 비교 대상은 제품 기본값에서 비트레이트 맞춤을 켰을 때 고르는 고정 규격. 연속 배율 후보는 넣지 않음
     fit_config = replace(config, encode=replace(config.encode, auto_downscale_by_bitrate=True))
-    fit_candidate = select_output_candidate(active, fit_config, source_ratio)
+    fit_tier = _select_bitrate_fit_tier(active, fit_config, source_ratio)
     row["fit_tier"] = None
     row["fit_size"] = None
     row["fit_meaningful"] = False
-    if fit_candidate is not None:
-        fit_tier, _fit_reason = fit_candidate
-        fit_w, fit_h = calc_scaled_dimensions(active_w, active_h, fit_tier)
+    if fit_tier is not None:
         row["fit_tier"] = fit_tier.key
-        row["fit_size"] = [fit_w, fit_h]
+        row["fit_size"] = list(calc_scaled_dimensions(active_w, active_h, fit_tier))
         row["fit_meaningful"] = is_meaningful_downscale(active_w, active_h, fit_tier)
     row["continuous_vs_fit"] = continuous_vs_fit(row)
     print(

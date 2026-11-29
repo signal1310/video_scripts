@@ -16,7 +16,11 @@ from src.core.config import (
     EncodeConfig,
     ThresholdsConfig,
 )
-from src.core.resolution_tiers import SCALE_ALGORITHM_CHOICES, SCALE_ALGORITHMS
+from src.core.resolution_tiers import (
+    MAX_RESOLUTION_BASIS_CHOICES,
+    SCALE_ALGORITHM_CHOICES,
+    SCALE_ALGORITHMS,
+)
 from src.gui.settings.setting_row import (
     SettingRow,
     make_combo_row,
@@ -226,6 +230,31 @@ def build_scale_algorithm_card(rows: dict[str, SettingRow]) -> SettingsGroupCard
     )
     for index, algorithm in enumerate(SCALE_ALGORITHMS):
         combo.setItemData(index, algorithm.tooltip, Qt.ItemDataRole.ToolTipRole)
+    return card
+
+
+def build_max_resolution_basis_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
+    """최대 해상도 상한을 비교하는 기준을 고르는 고급 카드 생성
+
+    - 세 기준은 세로가 긴 초광각, 여백이 있는 영상처럼 16:9 박스와 모양이 다른 원본에서 출력 크기가 갈림
+    """
+    card, b = _card(
+        rows,
+        "maximize-2",
+        "해상도 상한",
+        "최대 해상도를 판단할 때 쓰는 기준",
+    )
+    b.combo(
+        EncodeConfig,
+        "max_resolution_basis",
+        "최대 해상도 기준",
+        "최대 해상도를 판단할 때 활성 화면의 어느 크기를 비교할지 고릅니다. "
+        "'짧은 변'은 짧은 변만 상한에 맞춰 긴 변이 규격을 넘을 수 있고, "
+        "'전체 픽셀 수'는 규격의 화소 수를 상한으로 두어 16:9가 아닌 영상을 비율대로 줄이며, "
+        "'가로 / 세로 한도'는 16:9 규격 박스에 맞춰 너비와 높이를 모두 제한합니다.",
+        MAX_RESOLUTION_BASIS_CHOICES,
+        row_key="analysis.encode.max_resolution_basis",
+    )
     return card
 
 

@@ -10,7 +10,7 @@ from src.core.encode.encode_gate import GatePurpose
 from src.core.encode_tag import ENCODE_TAG_MODE_HIDDEN
 from src.core.evaluation.sample_tuner import DECISION_KEEP_ORIGINAL
 from src.core.models import ActiveFrame
-from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY, build_scale_expression
+from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY, build_output_scale_expression
 from src.core.smart_action import SmartAction
 from src.service.encode.encode_history import EncodeHistory
 from src.service.encode.encode_job import (
@@ -203,7 +203,7 @@ class TestEncodeJobSerialization(unittest.TestCase):
         self.assertIsNone(jobs[1].scale_filter)
         self.assertEqual(jobs[2].crop_filter, "crop=1600:1000:260:40")
         self.assertEqual(jobs[2].output_size, (1600, 1000))
-        self.assertEqual(jobs[2].scale_filter, build_scale_expression(tier))
+        self.assertEqual(jobs[2].scale_filter, build_output_scale_expression(1600, 1000))
 
     def test_scale_algorithm_reaches_the_encode_filter(self) -> None:
         """설정한 보간 방식이 축소 대상의 scale 필터 flags에 들어가는지 검증"""
@@ -223,7 +223,25 @@ class TestEncodeJobSerialization(unittest.TestCase):
             )
         assert job.scale_filter is not None
         self.assertTrue(job.scale_filter.endswith(":flags=lanczos"))
-        self.assertEqual(job.scale_filter, build_scale_expression(tier, "lanczos"))
+        self.assertEqual(job.scale_filter, build_output_scale_expression(1600, 1000, "lanczos"))
+
+    def test_continuous_downscale_passes_its_exact_size(self) -> None:
+        """연속 배율 축소는 규격 박스 식이 아니라 판정이 정한 정확한 크기를 scale 필터로 넘김"""
+        tier = RESOLUTION_TIER_BY_KEY["720p"]
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "clip.mp4"), "wb") as handle:
+                handle.write(b"video")
+            continuous = make_eval(
+                make_video(filename="clip.mp4", width=1920, height=1080),
+                smart_action=SmartAction.ENCODE_DOWNSCALE,
+                target_tier=tier,
+                target_width=1276,
+                target_height=716,
+                downscale_continuous=True,
+            )
+            (job,) = jobs_from_evaluations([continuous], tmp)
+        self.assertEqual(job.output_size, (1276, 716))
+        self.assertEqual(job.scale_filter, "scale=1276:716:flags=bicubic")
 
     def test_corrected_target_and_maxrate_follow_encoder_factor(self) -> None:
         """계획 입력이 보정 목표 비트레이트와 규격 상한 이내의 여유 있는 최대 비트레이트를 OS 실측과 같은 정의로 담는지 검증"""

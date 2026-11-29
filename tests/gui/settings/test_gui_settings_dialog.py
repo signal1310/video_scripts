@@ -74,6 +74,7 @@ def _resolution_keys() -> set[str]:
         "analysis.encode.frame_analysis_min_tier",
         "analysis.encode.auto_apply_frame_target",
         "analysis.encode.max_resolution_tier",
+        "analysis.encode.max_resolution_basis",
         "analysis.encode.auto_downscale_by_bitrate",
         "analysis.encode.roundtrip_vmaf_threshold",
         "analysis.encode.roundtrip_ssim_threshold",
@@ -165,7 +166,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             SettingsDialog.TAB_CRITERIA: _criteria_keys(),
             SettingsDialog.TAB_EXECUTION: _execution_keys(),
         }
-        self.assertEqual(len(dialog._rows), 67)
+        self.assertEqual(len(dialog._rows), 68)
         for page, keys in expected.items():
             with self.subTest(page=page):
                 actual = {key for key, row_page in dialog._row_pages.items() if row_page == page}

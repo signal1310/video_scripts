@@ -73,6 +73,20 @@ ENTROPY_VALUE_RE: re.Pattern[str] = re.compile(r"normalized_entropy\.normal\.Y=(
 NEG_LOG_NAME: str = "metric_vmaf_neg.json"
 H264_TRIAL_SEC: str = "2.000"
 H264_QUALITY_OPTION: dict[str, str] = {"h264_nvenc": "-cq:v", "libx264": "-crf:v"}
+# - H.264 10비트 프로파일: libx264는 문자열 `high10`을 받고, h264_nvenc의 `-profile`은 정수 0~3만 받아
+#   10비트 프로파일 자체가 없으므로 프로파일 없이 픽셀 형식만 걸어 거부 사유를 그대로 봄
+H264_TENBIT_PROFILE: dict[str, str | None] = {"h264_nvenc": None, "libx264": "high10"}
+# - 10비트 SDR 필터 사슬: 720p 단순 축소와 부분 크롭 뒤 축소(결정 20 경로) 두 가지
+TENBIT_NEGOTIATION_CHAINS: tuple[tuple[str, str], ...] = (
+    ("scale", "scale=1280:720:flags=bicubic"),
+    ("crop_scale", "crop=1900:1060:10:10,scale=1280:720:flags=bicubic"),
+)
+TENBIT_NEGOTIATION_ENCODERS: tuple[str, ...] = ("hevc_nvenc", "libx265")
+# - 필터 사슬 어디에도 나오면 안 되는 8비트 형식(중간 강하 판정 기준)
+EIGHT_BIT_FORMATS: frozenset[str] = frozenset(
+    {"yuv420p", "yuv422p", "yuv444p", "yuvj420p", "nv12", "rgb24", "bgr24", "gray"}
+)
+NEGOTIATION_FORMAT_RE: re.Pattern[str] = re.compile(r"(?:pixfmt|fmt):([a-z0-9]+)")
 TENBIT_QUALITY_KEYS: tuple[str, ...] = ("vmaf", "vmaf_8bit", "ssim", "mb", "seconds")
 OPTION_BY_ENCODER: dict[str, str] = {"hevc_nvenc": "-cq:v:0", "libx265": "-crf:v:0"}
 TENBIT_SUMMARY_NAME: str = "tenbit.json"
@@ -81,6 +95,8 @@ NEG_VMAF_MODEL: str = "vmaf_v0.6.1neg"
 DEFAULT_VMAF_MODEL: str = "vmaf_v0.6.1"
 NEGOTIATION_RE: re.Pattern[str] = re.compile(r" @ 0x[0-9a-f]+")
 NEGOTIATION_MARKERS: tuple[str, ...] = ("pixfmt:", "-> w:")
+# - 필터 그래프 단계 줄(`Parsed_...`)과 입력 협상 줄도 함께 남겨 8비트 중간 변환을 한눈에 봄
+NEGOTIATION_LINE_MARKERS: tuple[str, ...] = (*NEGOTIATION_MARKERS, "Parsed_", "graph -1 input")
 # - 10비트 p010le를 받지 못하는 H.264 인코더는 아래 두 실패 문구로 거부 사유를 알림
 H264_10BIT_FAILURE_MARKERS: tuple[str, ...] = (
     "10 bit encode not supported",
@@ -329,10 +345,92 @@ def measure_row(env: Env, facts: ClipFacts, variant: dict[str, Any], reference: 
     return row
 
 
+def negotiation_probe(env: Env, facts: ClipFacts, *, encoder: str, chain: str) -> dict[str, Any]:
+    """10비트 SDR 필터 사슬의 단계별 픽셀 형식 협상 줄을 verbose로 모아 8비트 강하 여부를 봄
+
+    - 인코딩과 같은 픽셀 형식, 프로파일, 필터 사슬을 걸고 0.1초만 인코딩해 협상 줄만 확인
+    - 필터 그래프 줄과 링크 협상 줄(`pixfmt:`/`fmt:` -> `fmt:`)에 8비트 형식이 있으면 강하로 판정
+    """
+    pixel_format = TENBIT_PIX_FMTS["10bit"][0 if encoder.endswith("_nvenc") else -1]
+    out_path = Path(env.out_dir, f"t10_neg_{encoder}_{chain_label(chain)}.mp4")
+    out_path.unlink(missing_ok=True)
+    args = [
+        env.ffmpeg,
+        "-hide_banner",
+        "-nostdin",
+        "-v",
+        "verbose",
+        "-y",
+        "-ss",
+        f"{SEGMENT_START_SEC:.3f}",
+        "-i",
+        str(facts.path),
+        "-t",
+        "0.1",
+        "-an",
+        "-filter:v:0",
+        chain,
+        "-c:v:0",
+        encoder,
+    ]
+    args += (
+        ["-preset:v:0", "p4", "-tune:v:0", "hq", "-rc:v:0", "vbr"]
+        if encoder.endswith("_nvenc")
+        else ["-preset:v:0", "medium"]
+    )
+    args += ["-pix_fmt:v:0", pixel_format, "-profile:v:0", TENBIT_PROFILE, str(out_path)]
+    code, text = run_capture(args, Path(env.out_dir))
+    lines: list[str] = []
+    for line in text.splitlines():
+        stripped = NEGOTIATION_RE.sub("", line).strip()
+        if any(marker in stripped for marker in NEGOTIATION_LINE_MARKERS) and stripped not in lines:
+            lines.append(stripped)
+    formats: list[str] = []
+    for line in lines:
+        for found in NEGOTIATION_FORMAT_RE.findall(line):
+            if found not in formats:
+                formats.append(found)
+    out_path.unlink(missing_ok=True)
+    return {
+        "encoder": encoder,
+        "chain": chain,
+        "pixel_format": pixel_format,
+        "profile": TENBIT_PROFILE,
+        "returncode": code,
+        "formats": formats,
+        "eight_bit_downgrade": [value for value in formats if value in EIGHT_BIT_FORMATS],
+        "lines": lines,
+    }
+
+
+def chain_label(chain: str) -> str:
+    """필터 사슬 문자열에 대응하는 짧은 이름(출력 파일 이름용)"""
+    for name, value in TENBIT_NEGOTIATION_CHAINS:
+        if value == chain:
+            return name
+    return "chain"
+
+
+def negotiation_rows(env: Env, facts: ClipFacts) -> list[dict[str, Any]]:
+    """10비트 SDR 필터 사슬 x 인코더 조합의 협상 확인 결과"""
+    rows: list[dict[str, Any]] = []
+    for name, chain in TENBIT_NEGOTIATION_CHAINS:
+        for encoder in TENBIT_NEGOTIATION_ENCODERS:
+            row = negotiation_probe(env, facts, encoder=encoder, chain=chain)
+            row["chain_name"] = name
+            print(
+                f"tenbit negotiation {encoder} {name} formats={row['formats']} eight_bit={row['eight_bit_downgrade']}",
+                flush=True,
+            )
+            rows.append(row)
+    return rows
+
+
 def try_h264_tenbit(env: Env, facts: ClipFacts, encoder: str) -> dict[str, Any]:
     """H.264 인코더가 10비트 출력을 받아들이는지 시험하고 거부하면 오류 문구를 남김
 
-    - 10비트 입력은 원본을 직접 쓰고, 프로파일과 픽셀 형식만 10비트로 걸어 형식 협상 결과를 봄
+    - 10비트 입력은 원본을 직접 쓰고, 10비트 픽셀 형식과 (지원하는 인코더만) `high10` 프로파일을 걸어 형식 협상 결과를 봄
+    - h264_nvenc는 `-profile`에 문자열을 받지 않고 10비트 프로파일이 없어 프로파일 없이 시험함
     """
     pixel_format = TENBIT_PIX_FMTS["10bit"][0 if encoder.endswith("_nvenc") else -1]
     out_path = Path(env.out_dir, f"t10_alt_{encoder}.mp4")
@@ -356,11 +454,16 @@ def try_h264_tenbit(env: Env, facts: ClipFacts, encoder: str) -> dict[str, Any]:
     args += (
         ["-preset:v", "p4", "-tune:v", "hq", "-rc", "vbr"] if encoder.endswith("_nvenc") else ["-preset:v", "medium"]
     )
-    args += ["-profile:v", TENBIT_PROFILE, quality_option, "24", "-pix_fmt", pixel_format, str(out_path)]
+    profile = H264_TENBIT_PROFILE.get(encoder)
+    args += [quality_option, "24", "-pix_fmt", pixel_format]
+    if profile is not None:
+        args += ["-profile:v", profile]
+    args.append(str(out_path))
     code, text = run_capture(args, Path(env.out_dir))
     row: dict[str, Any] = {
         "encoder": encoder,
         "pixel_format": pixel_format,
+        "profile": profile,
         "returncode": code,
         "accepted": code == 0,
         "failure_marker": next((marker for marker in H264_10BIT_FAILURE_MARKERS if marker in text), None),
@@ -494,11 +597,18 @@ def run_tenbit(env: Env) -> dict[str, Any]:
             )
         )
     alternates = [try_h264_tenbit(env, facts, encoder) for encoder in TENBIT_ALT_ENCODERS]
+    negotiation = negotiation_rows(env, facts)
     stills = save_row_stills(env, facts, rows)
     reference.unlink(missing_ok=True)
     if not all(row.get("mb") is not None for row in rows):
         print("tenbit rows incomplete", flush=True)
-        return {"clip": facts.label, "rows": rows, "alternates": alternates, "stills": stills}
+        return {
+            "clip": facts.label,
+            "rows": rows,
+            "alternates": alternates,
+            "negotiation": negotiation,
+            "stills": stills,
+        }
     result: dict[str, Any] = {
         "clip": facts.label,
         "source_size": list(source_size),
@@ -507,6 +617,7 @@ def run_tenbit(env: Env) -> dict[str, Any]:
         "vmaf_model": NEG_VMAF_MODEL,
         "rows": rows,
         "alternates": alternates,
+        "negotiation": negotiation,
         "stills": stills,
     }
     summary_path = Path(env.out_dir, TENBIT_SUMMARY_NAME)

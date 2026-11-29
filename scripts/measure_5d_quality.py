@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -60,11 +61,11 @@ from src.core.resolution_tiers import (  # noqa: E402
     MIN_DOWNSCALE_AREA_RATIO,
     OUTPUT_DIM_ALIGN,
     RESOLUTION_TIER_BY_KEY,
-    RESOLUTION_TIERS,
+    ResolutionTier,
     build_scale_expression,
     calc_scaled_dimensions,
-    find_source_tier,
     is_meaningful_downscale,
+    orientation_of,
     scale_filter,
 )
 
@@ -86,6 +87,15 @@ SCALER_CLIPS: tuple[tuple[str, str], ...] = (
 CONTINUOUS_QUALITY: float = 22.0
 FOUR_K_MIN_LONG_SIDE: int = 3840
 FULL_HD_MIN_LONG_SIDE: int = 1920
+# - 최대 해상도 기준 표는 1080p 상한에서 비 16:9, 여백 표본의 출력 크기 차이를 봄
+MAX_RESOLUTION_BASES: tuple[str, ...] = ("short_side", "pixel_area", "box")
+MAX_RESOLUTION_BASIS_TIER: str = "1080p"
+MAX_RESOLUTION_BASIS_SAMPLES: tuple[tuple[str, int, int], ...] = (
+    ("video2_3840x1920", 3840, 1920),
+    ("video5_active_1216x2160", 1216, 2160),
+    ("synthetic_2560x1080", 2560, 1080),
+)
+PIXEL_AREA_SCALE_DENOMINATOR: int = 10_000
 CONTINUOUS_ENCODE_CLIPS_4K: tuple[str, ...] = ("video1", "video4")
 CONTINUOUS_ENCODE_CLIPS_1080P: tuple[str, ...] = ("video7", "video13_animation")
 FAILURE_TAIL_CHARS: int = 400
@@ -538,6 +548,7 @@ def continuous_dimensions(
     """결정 5 연속 배율 s와 4배수 내림 출력 크기. 축소가 아니면 None
 
     - 저화질 원본(r_src < r_low)만 축소 대상이며, 배율이 1 이상이면 축소하지 않음
+    - width, height는 결정 5와 결정 20의 기준인 활성 화면 크기를 넘김
     """
     if source_ratio <= 0 or low_ratio <= 0 or alpha <= 0:
         return None
@@ -551,23 +562,46 @@ def continuous_dimensions(
     return scale, (int(out_w), int(out_h))
 
 
-def next_fixed_tier(width: int, height: int) -> tuple[str, tuple[int, int]] | None:
-    """고정 규격 사다리에서 원본 규격 바로 아래 규격과 그 출력 크기
+def align_down(width: int, height: int, scale: Fraction) -> tuple[int, int]:
+    """배율을 적용한 크기를 4배수로 내림(제품 `calc_scaled_dimensions`와 같은 규칙)"""
+    out_w = (Fraction(width) * scale // OUTPUT_DIM_ALIGN) * OUTPUT_DIM_ALIGN
+    out_h = (Fraction(height) * scale // OUTPUT_DIM_ALIGN) * OUTPUT_DIM_ALIGN
+    return int(out_w), int(out_h)
 
-    - 오늘 화질 분석 축소 후보와 비트레이트 맞춤이 고르는 규격 중 가장 흔한 한 단계 축소에 대응
-    - 원본이 최소 규격이거나 그보다 작으면 None
+
+def max_resolution_dimensions(width: int, height: int, tier: ResolutionTier, basis: str) -> tuple[int, int]:
+    """최대 해상도 기준 하나(`short_side`, `pixel_area`, `box`)로 규격 상한에 맞춘 출력 크기
+
+    - 확대는 하지 않고 4배수로 내림
+    - `pixel_area`는 규격의 짧은 변 x 긴 변 화소 수를 상한으로 두고 제곱근 배율을 씀(면적만 같은 축소)
     """
-    source_tier = find_source_tier(width, height)
-    if source_tier is None:
-        source_tier = RESOLUTION_TIERS[-1]
-    index = RESOLUTION_TIERS.index(source_tier)
-    if index == 0:
-        return None
-    tier = RESOLUTION_TIERS[index - 1]
-    out_w, out_h = calc_scaled_dimensions(width, height, tier)
-    if not is_meaningful_downscale(width, height, tier):
-        return None
-    return tier.key, (out_w, out_h)
+    if basis == "short_side":
+        short = min(width, height)
+        scale = Fraction(1) if short <= tier.short_side else Fraction(tier.short_side, short)
+    elif basis == "pixel_area":
+        cap_pixels = tier.short_side * tier.long_side
+        pixels = width * height
+        ratio = 1.0 if pixels <= cap_pixels else math.sqrt(cap_pixels / pixels)
+        scale = Fraction(ratio).limit_denominator(PIXEL_AREA_SCALE_DENOMINATOR)
+    elif basis == "box":
+        box_w, box_h = tier.box(orientation_of(width, height))
+        scale = min(Fraction(1), Fraction(box_w, width), Fraction(box_h, height))
+    else:
+        raise ValueError(f"알 수 없는 최대 해상도 기준: {basis}")
+    return align_down(width, height, scale)
+
+
+def basis_rows(samples: tuple[tuple[str, int, int], ...]) -> list[dict[str, Any]]:
+    """표본 크기별 최대 해상도 기준 세 가지의 1080p 상한 출력 크기와 면적 비(순수 계산)"""
+    tier = RESOLUTION_TIER_BY_KEY[MAX_RESOLUTION_BASIS_TIER]
+    rows: list[dict[str, Any]] = []
+    for name, width, height in samples:
+        row: dict[str, Any] = {"sample": name, "size": [width, height], "tier": tier.key}
+        for basis in MAX_RESOLUTION_BASES:
+            size = max_resolution_dimensions(width, height, tier, basis)
+            row[basis] = {"size": list(size), "area_ratio": round(size[0] * size[1] / (width * height), 4)}
+        rows.append(row)
+    return rows
 
 
 def guard_blocks(width: int, height: int, output_size: tuple[int, int]) -> bool:
@@ -576,50 +610,52 @@ def guard_blocks(width: int, height: int, output_size: tuple[int, int]) -> bool:
 
 
 def describe_clip(env: Env, facts: ClipFacts, config: ClassifierConfig) -> dict[str, Any]:
-    """활성 화면 기준 연속 배율 크기와 제품이 지금 고르는 고정 규격 크기"""
+    """활성 화면 기준 연속 배율 크기와 비트레이트 맞춤 고정 규격 크기 비교
+
+    - 비율, 출력 크기, 가드를 모두 활성 화면 크기(M2)로 계산해 기준을 섞지 않음
+    - 연속 축소는 저화질(r_src < r_low) 후보에서만 비트레이트 맞춤 고정 규격(`fit_tier`)과 비교함
+    """
     crop = env.cropdetect(facts, SEGMENT_START_SEC, CROP_DETECT_SEC)
     active_w = crop[0] if crop is not None else facts.props.width
     active_h = crop[1] if crop is not None else facts.props.height
     active = replace(facts.props, width=active_w, height=active_h)
     source_opt, _target_opt = calc_optimal_pair(active, config)
     source_ratio = facts.props.vid_kbps / source_opt if source_opt > 0 else 0.0
-    width, height = facts.props.width, facts.props.height
+    low_ratio = config.thresholds.low_bitrate_ratio
     row: dict[str, Any] = {
         "clip": facts.label,
-        "source_size": [width, height],
+        "source_size": [facts.props.width, facts.props.height],
         "active_size": [active_w, active_h],
         "crop": list(crop) if crop is not None else None,
         "vid_kbps": facts.props.vid_kbps,
         "source_opt_kbps": source_opt,
         "source_ratio": round(source_ratio, 3),
+        "low_bitrate": source_ratio < low_ratio,
         "continuous_scale": None,
         "continuous_size": None,
         "continuous_blocked": False,
     }
     continuous = continuous_dimensions(
-        width,
-        height,
+        active_w,
+        active_h,
         source_ratio,
         config.bitrate_model.area_scaling_exponent,
-        config.thresholds.low_bitrate_ratio,
+        low_ratio,
     )
     if continuous is not None:
         scale, size = continuous
         row["continuous_scale"] = round(scale, 4)
         row["continuous_size"] = list(size)
-        row["continuous_blocked"] = guard_blocks(width, height, size)
+        row["continuous_blocked"] = guard_blocks(active_w, active_h, size)
     default_candidate = select_output_candidate(active, config, source_ratio)
     row["today_tier"] = None
     row["today_size"] = None
     if default_candidate is not None:
         default_tier, _default_reason = default_candidate
-        default_w, default_h = calc_scaled_dimensions(width, height, default_tier)
+        default_w, default_h = calc_scaled_dimensions(active_w, active_h, default_tier)
         row["today_tier"] = default_tier.key
         row["today_size"] = [default_w, default_h]
-    fixed = next_fixed_tier(width, height)
-    row["next_fixed_tier"] = fixed[0] if fixed is not None else None
-    row["next_fixed_size"] = list(fixed[1]) if fixed is not None else None
-    # - 비트레이트 맞춤이 켜졌을 때 제품이 고르는 고정 규격이 연속 배율의 비교 대상
+    # - 비교 대상은 제품 기본값에서 비트레이트 맞춤을 켰을 때 실제로 고르는 고정 규격
     fit_config = replace(config, encode=replace(config.encode, auto_downscale_by_bitrate=True))
     fit_candidate = select_output_candidate(active, fit_config, source_ratio)
     row["fit_tier"] = None
@@ -627,17 +663,42 @@ def describe_clip(env: Env, facts: ClipFacts, config: ClassifierConfig) -> dict[
     row["fit_meaningful"] = False
     if fit_candidate is not None:
         fit_tier, _fit_reason = fit_candidate
-        fit_w, fit_h = calc_scaled_dimensions(width, height, fit_tier)
+        fit_w, fit_h = calc_scaled_dimensions(active_w, active_h, fit_tier)
         row["fit_tier"] = fit_tier.key
         row["fit_size"] = [fit_w, fit_h]
-        row["fit_meaningful"] = is_meaningful_downscale(width, height, fit_tier)
+        row["fit_meaningful"] = is_meaningful_downscale(active_w, active_h, fit_tier)
+    row["continuous_vs_fit"] = continuous_vs_fit(row)
     print(
-        f"clip {facts.label} {width}x{height} active={active_w}x{active_h} "
-        f"r={row['source_ratio']} s={row['continuous_scale']} size={row['continuous_size']} "
-        f"blocked={row['continuous_blocked']} today={row['today_tier']} fit={row['fit_tier']}",
+        f"clip {facts.label} {facts.props.width}x{facts.props.height} active={active_w}x{active_h} "
+        f"r={row['source_ratio']} low={row['low_bitrate']} s={row['continuous_scale']} "
+        f"size={row['continuous_size']} blocked={row['continuous_blocked']} today={row['today_tier']} "
+        f"fit={row['fit_tier']} {row['continuous_vs_fit']}",
         flush=True,
     )
     return row
+
+
+def continuous_vs_fit(row: dict[str, Any]) -> str:
+    """연속 크기와 비트레이트 맞춤 고정 규격 크기의 비교 판정
+
+    - 저화질 후보가 아니면 연속 축소 자체가 없으므로 비교하지 않음
+    - 비트레이트 맞춤이 의미 있는 규격을 고르지 않으면 비교할 고정 크기가 없음
+    """
+    if not row["low_bitrate"]:
+        return "not-low-bitrate"
+    if row["continuous_size"] is None:
+        return "continuous-none"
+    if row["continuous_blocked"]:
+        return "guard-blocked"
+    if row["fit_size"] is None or not row["fit_meaningful"]:
+        return "fit-none"
+    continuous_area = row["continuous_size"][0] * row["continuous_size"][1]
+    fit_area = row["fit_size"][0] * row["fit_size"][1]
+    if continuous_area > fit_area:
+        return "fit-smaller"
+    if continuous_area < fit_area:
+        return "continuous-smaller"
+    return "same-size"
 
 
 def measure_continuous_row(
@@ -709,17 +770,20 @@ def measure_continuous_row(
 
 
 def pick_encode_clips(rows: list[dict[str, Any]]) -> list[str]:
-    """4K 2개, 1080p 2개를 골라 연속 크기와 고정 규격 크기를 함께 인코딩할 클립 선정
+    """연속 크기와 비트레이트 맞춤 고정 규격 크기를 함께 인코딩할 클립 선정
 
+    - 연속 축소가 나오는 저화질 클립을 먼저 넣고, 비교할 고정 규격이 있는 클립으로 4K 2개, 1080p 2개를 채움
     - 연속 식이 축소를 내놓지 않는 클립도 고정 규격 비교를 위해 넣음(연속 식의 판정 자체가 기록 대상)
-    - 고정 규격 아래 규격이 없는 클립은 비교할 크기가 없으므로 제외
     """
     long_side = {row["clip"]: max(row["source_size"]) for row in rows}
-    eligible = [row["clip"] for row in rows if row.get("next_fixed_size") is not None and row["clip"] in long_side]
+    eligible = [row["clip"] for row in rows if row.get("fit_size") is not None and row["clip"] in long_side]
+    continuous = [
+        row["clip"] for row in rows if row.get("continuous_size") is not None and not row["continuous_blocked"]
+    ]
     four_k = tuple(name for name in eligible if long_side[name] >= FOUR_K_MIN_LONG_SIDE)
     full_hd = tuple(name for name in eligible if FULL_HD_MIN_LONG_SIDE <= long_side[name] < FOUR_K_MIN_LONG_SIDE)
     picked: list[str] = []
-    for group in (CONTINUOUS_ENCODE_CLIPS_4K + four_k, CONTINUOUS_ENCODE_CLIPS_1080P + full_hd):
+    for group in (tuple(continuous) + CONTINUOUS_ENCODE_CLIPS_4K + four_k, CONTINUOUS_ENCODE_CLIPS_1080P + full_hd):
         for name in group[:2]:
             if name in eligible and name not in picked:
                 picked.append(name)
@@ -752,7 +816,7 @@ def run_continuous(env: Env) -> dict[str, Any]:
         reference = env.reference_segment(facts, SEGMENT_START_SEC, SEGMENT_SEC)
         variants: tuple[tuple[str, tuple[int, int] | None], ...] = (
             ("continuous", tuple(row["continuous_size"]) if row["continuous_size"] else None),
-            ("fixed", tuple(row["next_fixed_size"]) if row["next_fixed_size"] else None),
+            ("fit", tuple(row["fit_size"]) if row["fit_size"] else None),
         )
         for variant, size in variants:
             encodes.append(
@@ -767,11 +831,19 @@ def run_continuous(env: Env) -> dict[str, Any]:
         cleanup_clip_files(env, facts)
     candidates = [row["clip"] for row in records if row.get("continuous_size") is not None]
     blocked = [row["clip"] for row in records if row.get("continuous_blocked")]
+    comparisons = {row["clip"]: row["continuous_vs_fit"] for row in records if row["low_bitrate"]}
     print(
-        f"continuous candidates={len(candidates)} blocked={len(blocked)} {blocked}",
+        f"continuous candidates={len(candidates)} blocked={len(blocked)} {blocked} low={comparisons}",
         flush=True,
     )
-    return {"clips": records, "encodes": encodes, "candidates": candidates, "blocked": blocked}
+    return {
+        "clips": records,
+        "encodes": encodes,
+        "candidates": candidates,
+        "blocked": blocked,
+        "low_bitrate_comparisons": comparisons,
+        "max_resolution_basis": basis_rows(MAX_RESOLUTION_BASIS_SAMPLES),
+    }
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

@@ -1,20 +1,27 @@
-"""5d-1 스케일러 선택과 연속 배율 축소 사전 실측 스크립트
+"""5d-1 스케일러, 연속 배율, 10-bit SDR, AV1 사전 실측 스크립트
 
 - 클립 폴더와 출력 폴더는 인자로만 받고 `_ref`는 읽기만 함
 - 세그먼트 인코딩은 제품 인자(`build_encode_plan`, `build_sample_ffmpeg_args`)를 재사용
 - 왕복 비교는 6초 구간을 무손실로 뽑은 기준 파일에 `scale` 왕복과 지표 필터를 한 번에 적용(결정 19)
 - 일반화 `maxrate`는 켜지 않아 스케일러의 크기와 화질 영향만 봄
+- 10-bit 모드는 `scripts/measure_5d_tenbit.py`가, AV1 비교는 `scripts/measure_5d_av1.py`가 맡고, 이 모듈은 그 두 모드가 쓰는 변형 인자와 지표 헬퍼를 제공
 - 사용 예(경로는 모두 인자로 받음):
   python -I -X utf8 scripts/measure_5d_quality.py --clips-dir <클립 폴더> --mode scaler
   python -I -X utf8 scripts/measure_5d_quality.py --clips-dir <클립 폴더> --mode continuous
+  python -I -X utf8 scripts/measure_5d_quality.py --clips-dir <클립 폴더> --mode tenbit
+  python -I -X utf8 scripts/measure_5d_quality.py --clips-dir <클립 폴더> --mode av1
+  python -I -X utf8 scripts/measure_5d_quality.py --mode tenbit --summary <요약 폴더>
   python -I -X utf8 scripts/measure_5d_quality.py --cleanup
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
@@ -29,7 +36,6 @@ sys.path.insert(0, str(REPO_ROOT))
 from scripts.frame_analysis_common import (  # noqa: E402
     Cache,
     ClipFacts,
-    CommandOutcome,
     Env,
     MetricValue,
     read_metric_log,
@@ -84,46 +90,171 @@ CONTINUOUS_ENCODE_CLIPS_4K: tuple[str, ...] = ("video1", "video4")
 CONTINUOUS_ENCODE_CLIPS_1080P: tuple[str, ...] = ("video7", "video13_animation")
 FAILURE_TAIL_CHARS: int = 400
 BYTES_PER_MB: float = 1024.0 * 1024.0
+# - 비교 변형 인자에서 빌드가 넣는 덮어쓰기 방지 플래그. 다시 쓰는 비교 행은 이 플래그를 뺌
+VARIANT_DROP_FLAGS: tuple[str, ...] = ("-n",)
+# - 빌드가 출력 경로가 붙은 지점을 `-pix_fmt out.mp4`로 써서 지우므로, 지워졌을 때 포맷/필터 값을 붙이는 위치
+# - 필터가 없어 `-filter:v:0`이 사라진 축소 없는 행은 컨테이너 태그 옵션 앞에 넣음
+VARIANT_INSERT_AHEAD: tuple[str, ...] = ("-filter:v:0", "-tag:v:0")
+VARIANT_FLAG_INTERFACES: dict[str, str] = {"-pix_fmt:v:0": "pix_fmt", "-filter:v:0": "scale"}
+# - 10-bit 모드: 10비트 SDR 표본 하나에서 8비트/10비트와 원본/720p 축소를 같은 조건으로 비교
+TENBIT_CLIP: str = "video16_hevc_10bit_sdr"
+TENBIT_QUALITIES: tuple[float, ...] = (22.0, 26.0)
+TENBIT_PROFILE: str = "main10"
+TENBIT_ALT_ENCODERS: tuple[str, ...] = ("h264_nvenc", "libx264")
+NEGOTIATION_POINTER_RE: re.Pattern[str] = re.compile(r" @ 0x[0-9a-f]+")
+NEGOTIATION_MARKERS: tuple[str, ...] = ("pixfmt:", "-> w:")
+AV1_ENCODER_NAME: str = "libsvtav1"
+# - mode별 run_* 함수를 가진 지연 임포트 모듈
+AUX_MODE_MODULES: dict[str, str] = {
+    "tenbit": "scripts.measure_5d_tenbit",
+    "av1": "scripts.measure_5d_av1",
+}
 
 
-def encode_segment(
+def build_variant_args(
     env: Env,
     facts: ClipFacts,
+    variant: dict[str, Any],
     *,
-    quality: float,
     out_name: str,
-    scale_expr: str | None = None,
-    output_size: tuple[int, int] | None = None,
-) -> tuple[int, CommandOutcome]:
-    """6초 구간을 제품 인자로 인코딩하고 결과 크기와 실행 결과 반환"""
-    out_path = Path(env.out_dir, out_name)
-    if out_path.exists():
-        out_path.unlink()
+    start_sec: float = SEGMENT_START_SEC,
+    duration_sec: float = SEGMENT_SEC,
+) -> list[str]:
+    """10-bit/AV1 비교 변형 하나의 제품 인자(출력 경로만 바꾼 사본)
+
+    - `pixel_format`, `profile`, `preset`은 비교 조건을 한 자리로 좁히려고 덮어쓰는 값이며 None이면 제품 인자 그대로
+    - AV1 인코더는 제품 선택지에서 아직 꺼져 있어 계획 빌더가 거부하므로, 계획은 기준 HEVC로 만들고 인코더 이름만 바꿈
+    """
     plan = build_encode_plan(
         source_path=str(facts.path),
         part_path="unused.mp4",
         output_path="unused.mp4",
         source_ext=facts.path.suffix.lower().lstrip("."),
-        encoder=ENCODER,
-        quality=quality,
+        encoder=ENCODER if str(variant["encoder"]) == AV1_ENCODER_NAME else str(variant["encoder"]),
+        quality=float(variant["quality"]),
         fps=facts.props.fps,
         layout=facts.layout,
         container_policy=CONTAINER_POLICY_MP4,
         tag_value="",
-        output_size=output_size,
-        scale_filter=scale_expr,
+        output_size=variant["output_size"],
+        scale_filter=variant["scale_expr"],
     )
+    if variant["encoder"] != plan.encoder:
+        plan = replace(plan, encoder=str(variant["encoder"]))
+    if variant["pixel_format"] is not None:
+        plan = replace(plan, pixel_format=str(variant["pixel_format"]))
     args = build_sample_ffmpeg_args(
         plan,
-        start_sec=SEGMENT_START_SEC,
-        duration_sec=SEGMENT_SEC,
-        part_path=str(out_path),
-        quality=quality,
+        start_sec=start_sec,
+        duration_sec=duration_sec,
+        part_path=str(Path(env.out_dir, out_name)),
+        quality=float(variant["quality"]),
         ffmpeg_executable=env.ffmpeg,
     )
-    outcome = env.encode_runner(args, str(env.out_dir))
+    if variant["profile"] is not None:
+        set_video_option(args, "-profile:v:0", str(variant["profile"]))
+    if variant["preset"] is not None:
+        set_video_option(args, "-preset:v:0", str(variant["preset"]))
+    return args
+
+
+def set_video_option(args: list[str], flag: str, value: str) -> None:
+    """출력 영상 옵션 값 하나를 바꾸고, 없던 옵션이면 인코더 이름 바로 뒤에 넣음"""
+    if flag in args:
+        args[args.index(flag) + 1] = value
+        return
+    codec_index = args.index("-c:v:0")
+    args[codec_index + 2 : codec_index + 2] = [flag, value]
+
+
+def run_capture(args: list[str], work_dir: Path) -> tuple[int, str]:
+    """표준 오류를 자르지 않고 모두 받는 실행기(형식 협상 줄 확인용)"""
+    completed = subprocess.run(
+        args,
+        cwd=str(work_dir),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+    return completed.returncode, completed.stderr.decode("utf-8", errors="replace")
+
+
+def probe_video(env: Env, path: Path) -> dict[str, Any]:
+    """ffprobe로 픽셀 형식, 프로파일, 원시 비트 수 확인"""
+    args = [
+        env.ffprobe,
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=pix_fmt,profile,bits_per_raw_sample",
+        "-of",
+        "json",
+        str(path),
+    ]
+    completed = subprocess.run(
+        args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False
+    )
+    try:
+        data: object = json.loads(completed.stdout.decode("utf-8", errors="replace"))
+    except json.JSONDecodeError:
+        return {"pix_fmt": None, "profile": None, "raw_bits": None}
+    streams = data.get("streams") if isinstance(data, dict) else None
+    stream = streams[0] if isinstance(streams, list) and streams else None
+    if not isinstance(stream, dict):
+        return {"pix_fmt": None, "profile": None, "raw_bits": None}
+    return {
+        "pix_fmt": stream.get("pix_fmt"),
+        "profile": stream.get("profile"),
+        "raw_bits": stream.get("bits_per_raw_sample"),
+    }
+
+
+def encode_variant(
+    env: Env,
+    facts: ClipFacts,
+    variant: dict[str, Any],
+    *,
+    out_name: str,
+    start_sec: float = SEGMENT_START_SEC,
+    duration_sec: float = SEGMENT_SEC,
+) -> tuple[Path, int, float, int, str]:
+    """비교 변형 하나를 제품 인자 사본으로 인코딩하고 출력 경로, 크기, 소요, 종료 코드, 오류 꼬리 반환
+
+    - 출력 파일은 기존 것이 있으면 지우고, 실패해도 남은 부분 파일 크기를 0으로 봄
+    - 덮어쓰기 방지 플래그를 떼는 것은 호출자가 출력 옵션 복원과 함께 맡음
+    """
+    out_path = Path(env.out_dir, out_name)
+    out_path.unlink(missing_ok=True)
+    args = build_variant_args(env, facts, variant, out_name=out_name, start_sec=start_sec, duration_sec=duration_sec)
+    outcome = env.encode_runner(drop_overwrite_flags(args), str(env.out_dir))
     size = out_path.stat().st_size if outcome.returncode == 0 and out_path.exists() else 0
-    return size, outcome
+    return out_path, size, outcome.seconds, outcome.returncode, outcome.stderr[-FAILURE_TAIL_CHARS:]
+
+
+def drop_overwrite_flags(args: list[str]) -> list[str]:
+    """제품 인자 사본에서 덮어쓰기 방지 플래그(`-n`)를 뺀 목록
+
+    - 변형 비교는 같은 이름의 출력 파일을 다시 쓰므로 `-n`이 있으면 두 번째 실행부터 실패함
+    """
+    return [argument for argument in args if argument not in VARIANT_DROP_FLAGS]
+
+
+def restore_output_option_args(args: list[str], variant: dict[str, Any]) -> list[str]:
+    """빌드가 지운 출력 경로 옵션(`-pix_fmt`, `-filter:v:0`)을 다시 붙인 인자 사본
+
+    - 출력 경로가 붙은 옵션은 빌드가 지우므로, 다음 옵션 자리 바로 앞에 포맷과 축소 필터를 넣어 순서를 지킴
+    """
+    restored = list(args)
+    for flag, interface in VARIANT_FLAG_INTERFACES.items():
+        value = variant["pixel_format"] if interface == "pix_fmt" else variant["scale_expr"]
+        if value is None or flag in restored:
+            continue
+        index = next(index for index, argument in enumerate(restored) if argument in VARIANT_INSERT_AHEAD)
+        restored[index:index] = [flag, str(value)]
+    return restored
 
 
 def measure_file_metric(
@@ -261,19 +392,25 @@ def measure_scaler_row(
         row["error"] = "reference"
         return row
     out_name = f"{facts.index}_scaler_q{quality:g}_{algorithm}.mp4"
-    size, outcome = encode_segment(
+    _path, size, seconds, returncode, stderr = encode_variant(
         env,
         facts,
-        quality=quality,
+        {
+            "encoder": ENCODER,
+            "quality": quality,
+            "scale_expr": build_scale_expression(tier, algorithm),
+            "output_size": (out_w, out_h),
+            "pixel_format": None,
+            "profile": None,
+            "preset": None,
+        },
         out_name=out_name,
-        scale_expr=build_scale_expression(tier, algorithm),
-        output_size=(out_w, out_h),
     )
     row.update(size_fields(size))
-    row["seconds"] = round(outcome.seconds, 2)
-    row["returncode"] = outcome.returncode
+    row["seconds"] = round(seconds, 2)
+    row["returncode"] = returncode
     if size <= 0:
-        row["error"] = outcome.stderr[-FAILURE_TAIL_CHARS:]
+        row["error"] = stderr
         return row
     model = vmaf_model_for(facts.props.width, facts.props.height)
     distorted = Path(env.out_dir, out_name)
@@ -528,19 +665,25 @@ def measure_continuous_row(
     if size_pair != source_size:
         scale_expr = scale_filter(str(size_pair[0]), str(size_pair[1]), "bicubic")
     out_name = f"{facts.index}_cont_{variant}.mp4"
-    size, outcome = encode_segment(
+    _path, size, seconds, returncode, stderr = encode_variant(
         env,
         facts,
-        quality=CONTINUOUS_QUALITY,
+        {
+            "encoder": ENCODER,
+            "quality": CONTINUOUS_QUALITY,
+            "scale_expr": scale_expr,
+            "output_size": output_size,
+            "pixel_format": None,
+            "profile": None,
+            "preset": None,
+        },
         out_name=out_name,
-        scale_expr=scale_expr,
-        output_size=output_size,
     )
     row.update(size_fields(size))
-    row["seconds"] = round(outcome.seconds, 2)
-    row["returncode"] = outcome.returncode
+    row["seconds"] = round(seconds, 2)
+    row["returncode"] = returncode
     if size <= 0:
-        row["error"] = outcome.stderr[-FAILURE_TAIL_CHARS:]
+        row["error"] = stderr
         return row
     model = vmaf_model_for(facts.props.width, facts.props.height)
     distorted = Path(env.out_dir, out_name)
@@ -633,13 +776,13 @@ def run_continuous(env: Env) -> dict[str, Any]:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """명령줄 인자 해석"""
-    parser = argparse.ArgumentParser(description="5d-1 스케일러와 연속 배율 사전 실측")
+    """명령줄 인자 해석("모두"는 스케일러, 연속 배율, 10-bit, AV1 순서)"""
+    parser = argparse.ArgumentParser(description="5d-1 스케일러, 연속 배율, 10-bit, AV1 사전 실측")
     parser.add_argument("--clips-dir", type=Path, default=None, help="실측 클립 폴더(읽기만 함)")
     parser.add_argument("--out-dir", type=Path, default=None, help="출력 폴더(기본 시스템 임시 폴더)")
     parser.add_argument("--ffmpeg", default="ffmpeg", help="FFmpeg 실행 파일")
     parser.add_argument("--ffprobe", default="ffprobe", help="ffprobe 실행 파일")
-    parser.add_argument("--mode", choices=("scaler", "continuous", "all"), default="all")
+    parser.add_argument("--mode", choices=("scaler", "continuous", "tenbit", "av1", "all"), default="all")
     parser.add_argument("--cleanup", action="store_true", help="출력 폴더를 지우고 끝냄")
     return parser.parse_args(argv)
 
@@ -668,7 +811,14 @@ def main(argv: list[str] | None = None) -> int:
     modes = ("scaler", "continuous") if args.mode == "all" else (args.mode,)
     summary: dict[str, Any] = {}
     for mode in modes:
-        summary[mode] = run_scaler(env) if mode == "scaler" else run_continuous(env)
+        if mode == "scaler":
+            summary[mode] = run_scaler(env)
+        elif mode == "continuous":
+            summary[mode] = run_continuous(env)
+        else:
+            # - 지연 임포트: 한 모드만 돌릴 때 다른 모드용 임포트 비용을 피하고, 새 모듈이 이 모듈을 임포트하는 단방향을 유지
+            module = importlib.import_module(AUX_MODE_MODULES[mode])
+            summary[mode] = module.run_tenbit(env) if mode == "tenbit" else module.run_av1(env)
     summary_path = out_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"요약 저장: {summary_path}")

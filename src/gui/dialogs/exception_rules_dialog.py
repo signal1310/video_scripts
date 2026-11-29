@@ -12,6 +12,7 @@ from collections.abc import Callable, Sequence
 from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
 from PyQt6.QtGui import QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QFrame,
     QHBoxLayout,
@@ -25,6 +26,8 @@ from PyQt6.QtWidgets import (
 
 from src.core.evaluation.exception_rules import validate_exception_token
 from src.core.models import VideoProps
+from src.gui.dialogs.exception_rule_completer import ExceptionRuleCompleter
+from src.gui.dialogs.exception_rule_helpers import ExceptionHelperStrip
 from src.gui.dialogs.exception_rules_support import (
     MatchCounter,
     RuleEntry,
@@ -328,9 +331,25 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         self.lbl_error.setWordWrap(True)
         self.lbl_error.setVisible(False)
         outer.addWidget(self.lbl_error)
+        self.helper_strip = ExceptionHelperStrip(self.input_rule, bar)
+        self.helper_strip.tab_changed.connect(self._on_helper_tab_changed)
+        outer.addWidget(self.helper_strip)
+        self.completer = ExceptionRuleCompleter(self.input_rule, self._card, self)
         body.addWidget(bar)
 
+    def _on_helper_tab_changed(self, _tab: str) -> None:
+        """도우미 탭마다 칩 줄 높이가 달라지므로 표시 중이면 팝오버 높이를 내용에 다시 맞춤
 
+        - 표시 전에는 칩 줄 레이아웃 요청이 아직 큐에 있어 높이 힌트가 이전 탭 값이므로 먼저 처리함
+        """
+        if not self.isVisible():
+            return
+        QApplication.sendPostedEvents(None, int(QEvent.Type.LayoutRequest))
+        layout = self.layout()
+        if layout is not None:
+            layout.invalidate()
+            layout.activate()
+        self.adjustSize()
 
     def _build_list_strip(self, body: QVBoxLayout) -> None:
         """전체 토글 칩, 합집합 제외 알약, 구분선, 되돌리기와 다시 실행을 한 줄에 모음"""
@@ -508,6 +527,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         """백그라운드 작업 중에는 입력과 규칙 변경을 잠금"""
         self._busy = busy
         self.input_rule.setEnabled(not busy)
+        self.helper_strip.setEnabled(not busy)
         self.btn_add.setEnabled(not busy and self._can_add(self.input_rule.text()))
         self._refresh_strip()
 
@@ -706,6 +726,9 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
             key = a1.key()
             modifiers = a1.modifiers()
             if key == Qt.Key.Key_Escape:
+                if self.completer.is_open:
+                    self.completer.close()
+                    return True
                 if self.cancel_inline_edit():
                     return True
                 self.close()

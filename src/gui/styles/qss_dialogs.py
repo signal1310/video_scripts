@@ -274,6 +274,106 @@ QLabel#ExceptionEmptyLabel {{
     color: {p.text_muted};
     font-size: 8.5pt;
 }}
+QFrame#ExceptionHelperTabBar {{
+    background-color: {p.bg_elevated};
+    border: 1px solid {p.border_subtle};
+    border-radius: 8px;
+}}
+QPushButton#ExceptionHelperTab {{
+    background-color: transparent;
+    color: {p.text_muted};
+    border: none;
+    border-radius: 6px;
+    padding: 2px 9px;
+    font-size: 8.5pt;
+    font-weight: 600;
+    min-height: 18px;
+}}
+QPushButton#ExceptionHelperTab:hover {{
+    color: {p.text_primary};
+}}
+QPushButton#ExceptionHelperTab:checked {{
+    background-color: {p.bg_card};
+    color: {p.exception_accent};
+    border: 1px solid {p.exception_border};
+}}
+QLabel#ExceptionHelperHint {{
+    color: {p.text_muted};
+    font-size: 8pt;
+}}
+QPushButton#ExceptionHelperChip {{
+    background-color: {p.bg_card};
+    color: {p.text_secondary};
+    border: 1px solid {p.border_subtle};
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 8.5pt;
+    min-height: 18px;
+}}
+QPushButton#ExceptionHelperChip:hover {{
+    background-color: {p.exception_soft};
+    border-color: {p.exception_border};
+    color: {p.exception_accent};
+}}
+QPushButton#ExceptionHelperChip[mono="true"] {{
+    font-family: {FONT_STACK_MONO};
+    font-size: 8pt;
+}}
+QFrame#ExceptionCompletionCard {{
+    background-color: {p.bg_card};
+    border: 1px solid {p.border_focus};
+    border-radius: 8px;
+}}
+QFrame#ExceptionCompletionRow {{
+    border: 1px solid transparent;
+    border-radius: 6px;
+}}
+QFrame#ExceptionCompletionRow:hover {{
+    background-color: {p.bg_hover};
+}}
+QFrame#ExceptionCompletionRow[selected="true"] {{
+    background-color: {p.exception_soft};
+    border-color: {p.exception_border};
+}}
+QLabel#ExceptionCompletionBadge {{
+    background-color: {p.bg_elevated};
+    color: {p.text_muted};
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-size: 7.5pt;
+    font-weight: 700;
+}}
+QLabel#ExceptionCompletionBadge[kind="method"] {{
+    background-color: {p.exception_soft};
+    color: {p.exception_expr_fg};
+}}
+QLabel#ExceptionCompletionLabel {{
+    color: {p.text_primary};
+    font-family: {FONT_STACK_MONO};
+    font-size: 8.5pt;
+    font-weight: 600;
+}}
+QLabel#ExceptionCompletionHint {{
+    color: {p.text_muted};
+    font-size: 8pt;
+}}
+QFrame#ExceptionCompletionFooter {{
+    background-color: transparent;
+    border: none;
+    border-top: 1px solid {p.border_subtle};
+}}
+QLabel#ExceptionCompletionFooterText {{
+    color: {p.text_muted};
+    font-size: 8pt;
+}}
+QLabel#ExceptionCompletionKeycap {{
+    background-color: {p.bg_elevated};
+    color: {p.text_secondary};
+    border: 1px solid {p.border_subtle};
+    border-radius: 4px;
+    padding: 0px 4px;
+    font-size: 7.5pt;
+}}
 QPlainTextEdit#LogViewer, QTextBrowser#HelpViewer {{
     background-color: {p.bg_input};
     color: {p.text_primary};

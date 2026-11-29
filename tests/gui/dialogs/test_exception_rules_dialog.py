@@ -12,6 +12,12 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
 from src.core.models import VideoProps
+from src.gui.dialogs.exception_rule_helpers import (
+    TAB_ATTRIBUTES,
+    TAB_EXAMPLES,
+    TAB_FUNCTIONS,
+    TAB_METHODS,
+)
 from src.gui.dialogs.exception_rules_dialog import ExceptionRulesDialog
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from tests._gui_helpers import GuiTestCase
@@ -329,6 +335,81 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertFalse(dlg.undo())
         dlg.set_busy(False)
         self.assertTrue(dlg.input_rule.isEnabled())
+
+    def test_helper_strip_lives_in_composer_with_four_tabs(self) -> None:
+        dlg = self.make_popover()
+        self.assertEqual(dlg.helper_strip.tab_labels(), ["예시", "속성", "메서드", "함수"])
+        self.assertEqual(dlg.helper_strip.active_tab, TAB_EXAMPLES)
+        self.assertEqual(len(dlg.helper_strip.chip_texts()), 10)
+        for tab in (TAB_ATTRIBUTES, TAB_METHODS, TAB_FUNCTIONS, TAB_EXAMPLES):
+            dlg.helper_strip.tab_button(tab).click()
+            self.assertEqual(dlg.helper_strip.active_tab, tab)
+            self.assertTrue(dlg.helper_strip.chip_texts())
+
+    def test_helper_example_fills_composer_and_enables_add(self) -> None:
+        dlg = self.make_popover(active=())
+        dlg.show_clamped_at(QPoint(0, 0))
+        chip = next(
+            chip for chip in dlg.helper_strip.chips() if chip.text() == "10초 미만"
+        )
+        chip.click()
+        self.assertEqual(dlg.input_rule.text(), "v.duration < 10")
+        self.assertTrue(dlg.btn_add.isEnabled())
+        self.assertEqual(dlg.match_pill.text(), "2개 매칭")
+
+    def test_typing_v_dot_opens_completer_and_escape_keeps_popover(self) -> None:
+        dlg = self.make_popover(active=())
+        dlg.show_clamped_at(QPoint(0, 0))
+        _APP.processEvents()
+        dlg.input_rule.setText("v.")
+        dlg.input_rule.setCursorPosition(2)
+        _APP.processEvents()
+        self.assertTrue(dlg.completer.is_open)
+        event = QKeyEvent(
+            QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier
+        )
+        self.assertTrue(dlg.eventFilter(dlg, event))
+        self.assertFalse(dlg.completer.is_open)
+        self.assertTrue(dlg.isVisible())
+
+    def test_completer_tab_acceptance_does_not_add_rule(self) -> None:
+        dlg = self.make_popover(active=())
+        dlg.show_clamped_at(QPoint(0, 0))
+        _APP.processEvents()
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        dlg.input_rule.setText("v.fil")
+        dlg.input_rule.setCursorPosition(5)
+        _APP.processEvents()
+        self.assertTrue(
+            dlg.completer.eventFilter(
+                dlg.input_rule,
+                QKeyEvent(
+                    QEvent.Type.KeyPress, Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier
+                ),
+            )
+        )
+        self.assertEqual(dlg.input_rule.text(), "v.filename")
+        self.assertEqual(applied, [])
+
+    def test_acceptance_enter_keeps_popover_open(self) -> None:
+        dlg = self.make_popover(active=())
+        dlg.show_clamped_at(QPoint(0, 0))
+        _APP.processEvents()
+        dlg.input_rule.setText("v.")
+        dlg.input_rule.setCursorPosition(2)
+        _APP.processEvents()
+        self.assertTrue(dlg.completer.is_open)
+        self.assertTrue(
+            dlg.completer.eventFilter(
+                dlg.input_rule,
+                QKeyEvent(
+                    QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier
+                ),
+            )
+        )
+        self.assertTrue(dlg.isVisible())
+        self.assertEqual(dlg.input_rule.text(), "v.aspect_ratio")
 
 
 if __name__ == "__main__":

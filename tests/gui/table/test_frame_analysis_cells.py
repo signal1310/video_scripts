@@ -201,6 +201,27 @@ class FrameAnalysisCellsTests(unittest.TestCase):
             ACTIVE_FRAME_MANUAL_NAME, self.cells.accessible_name(self.vary_ev, _ACTIVE_FRAME_COLUMN)
         )
 
+    def test_review_candidate_is_the_detected_region_of_a_flagged_row(self) -> None:
+        """여백 확인 필요 행은 자동 감지 활성 화면을 첫 겹침 후보로 넘기는지 검증"""
+        self.assertEqual(
+            ActiveFrame(1836, 1008, 42, 36), self.cells.review_candidate_frame(self.review_ev)
+        )
+
+    def test_review_candidate_is_none_for_rows_without_the_warning(self) -> None:
+        """경고가 없는 행, 직접 지정 행, 전체 프레임 행은 후보가 없는지 검증"""
+        self.assertIsNone(self.cells.review_candidate_frame(self.vary_ev))
+        self.view.set_manual_frames({"review.mp4": ActiveFrame(1000, 800, 0, 0)})
+        self.assertIsNone(self.cells.review_candidate_frame(self.review_ev))
+        self.view.set_manual_frames({})
+        self.view.set_review_flagged([])
+        self.view.set_results({"review.mp4": _result(ActiveRegion(1920, 1080, 0, 0, False))})
+        self.assertIsNone(self.cells.review_candidate_frame(self.review_ev))
+
+    def test_review_candidate_needs_the_global_crop_setting(self) -> None:
+        """전역 잘라내기 설정이 꺼져 있으면 여백 확인 후보를 넘기지 않는지 검증"""
+        self.crop_enabled = False
+        self.assertIsNone(self.cells.review_candidate_frame(self.review_ev))
+
 
 if __name__ == "__main__":
     unittest.main()

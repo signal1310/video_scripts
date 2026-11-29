@@ -534,14 +534,15 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
     def _update_crop_overlay(self) -> None:
         """겹침에 그릴 배치를 지금 영상과 창 크기로 계산해 넘기고, 그릴 것이 없으면 숨김"""
         active = self._crop_active_frame()
-        video = None if self._video_info is None else self._video_info.ev.video
-        if not self._crop_enabled or active is None or not self.isVisible() or video is None:
+        info = self._video_info
+        if not self._crop_enabled or active is None or not self.isVisible() or info is None:
             self._set_crop_editing(False)
             return
         self._set_crop_editing(True)
         provider = self._crop_enabled_provider
         on = True if provider is None else provider()
-        self._crop_edit.set_video(self._path, (video.width, video.height), active, crop_enabled=on)
+        self._crop_edit.set_video(self._path, (info.ev.video.width, info.ev.video.height), active,
+                                  crop_enabled=on, review_candidate=info.review_candidate)
         self._crop_edit.set_enabled(True)
         self._crop_overlay.set_size_label(kept_label(self._crop_edit.frame))
         self._crop_hud.set_kept(self._crop_edit.frame)

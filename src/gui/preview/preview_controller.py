@@ -412,6 +412,7 @@ class PreviewController(QObject):
                 config=model.config,
                 pending_tiers=model.pending_output_tiers,
                 selected_count=len(selection.selectedRows()) if selection is not None else 0,
+                review_candidate=model.review_candidate_frame(ev),
             )
         )
 

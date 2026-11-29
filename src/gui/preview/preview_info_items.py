@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from src.core.config import ClassifierConfig
-from src.core.models import VideoEvaluation
+from src.core.models import ActiveFrame, VideoEvaluation
 from src.core.resolution_tiers import ResolutionTier
 from src.core.settings.preview_info import (
     INFO_KEY_RESOLUTION,
@@ -84,12 +84,16 @@ _PLAYER_SHORT_LABELS: dict[str, str] = {**_PLAYER_LABELS, "position": "위치"}
 
 @dataclass(frozen=True, slots=True)
 class PreviewVideoInfo:
-    """정보 표시가 표에서 가져오는 한 영상의 평가 결과와 표 값 계산 입력"""
+    """정보 표시가 표에서 가져오는 한 영상의 평가 결과와 표 값 계산 입력
+
+    - `review_candidate`는 여백 확인 필요 영상의 자동 감지 활성 화면으로, 첫 겹침에만 그리는 표시용 후보
+    """
 
     ev: VideoEvaluation
     config: ClassifierConfig
     pending_tiers: Mapping[str, ResolutionTier | None]
     selected_count: int
+    review_candidate: ActiveFrame | None = None
 
 
 @dataclass(frozen=True, slots=True)

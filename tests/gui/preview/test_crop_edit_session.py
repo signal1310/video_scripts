@@ -78,6 +78,33 @@ class CropEditSessionTests(GuiTestCase):
         self.session.set_video("b.mp4", (_VIDEO_W, _VIDEO_H), None)
         self.assertEqual(self.session.frame, ActiveFrame(_VIDEO_W, _VIDEO_H, 0, 0))
 
+    def test_review_candidate_is_displayed_without_saving_a_crop(self) -> None:
+        candidate = ActiveFrame(400, 400, 100, 100)
+        self.session.set_video("b.mp4", (_VIDEO_W, _VIDEO_H), None, review_candidate=candidate)
+        self.assertEqual(self.session.frame, candidate)
+        self.assertEqual(self.commits, [])
+        self.assertFalse(self.session.has_undo())
+        self.session.request_keep_full()
+        self.assertTrue(self.session.undo())
+        self.assertEqual(self.undos, [ActiveFrame(_VIDEO_W, _VIDEO_H, 0, 0)])
+
+    def test_disabled_crop_hides_review_candidate(self) -> None:
+        candidate = ActiveFrame(400, 400, 100, 100)
+        self.session.set_video(
+            "b.mp4", (_VIDEO_W, _VIDEO_H), None, crop_enabled=False, review_candidate=candidate
+        )
+        self.assertEqual(self.session.frame, ActiveFrame(_VIDEO_W, _VIDEO_H, 0, 0))
+
+    def test_disabled_crop_hides_review_candidate_after_click_without_drag(self) -> None:
+        candidate = ActiveFrame(400, 400, 100, 100)
+        self.session.set_video("b.mp4", (_VIDEO_W, _VIDEO_H), None, review_candidate=candidate)
+        point = QPoint(300, 300)
+        _press(self.video, point)
+        _release(self.video, point)
+        self.session.set_video("b.mp4", (_VIDEO_W, _VIDEO_H), None, crop_enabled=False)
+        self.assertEqual(self.session.frame, ActiveFrame(_VIDEO_W, _VIDEO_H, 0, 0))
+        self.assertEqual(self.commits, [])
+
     def test_dragging_the_right_edge_emits_a_commit_on_release(self) -> None:
         _press(self.video, QPoint(500, 300))
         _move(self.video, QPoint(560, 300))

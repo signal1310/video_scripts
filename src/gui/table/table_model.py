@@ -183,7 +183,6 @@ class VideoTableModel(QAbstractTableModel):
             active_frame_column=self.COL_ACTIVE_FRAME,
         )
         self._fonts = CellFonts()
-
     @classmethod
     def get_column_spec(cls, col: int) -> ColumnSpec:
         """지정 열의 데이터 타입, 단위, 선택지 스키마를 반환"""
@@ -755,6 +754,10 @@ class VideoTableModel(QAbstractTableModel):
     def is_review_flagged(self, filename: str) -> bool:
         """파일명이 여백 확인 필요 표시 대상인지 여부"""
         return self._frame_view.is_review_flagged(filename)
+
+    def review_candidate_frame(self, ev: VideoEvaluation) -> ActiveFrame | None:
+        """표가 여백 확인 필요로 표시하는 영상의 자동 감지 활성 화면, 아니면 None"""
+        return self._cells.review_candidate_frame(ev)
 
     def is_vary_flagged(self, filename: str) -> bool:
         """파일명이 구간별 여백 차이 표시 대상인지 여부"""

@@ -7,7 +7,7 @@
 from collections.abc import Callable, Mapping
 
 from src.core.analysis.frame_analysis import ActiveRegion
-from src.core.models import VideoEvaluation
+from src.core.models import ActiveFrame, VideoEvaluation
 from src.gui.styles.palettes import ThemePalette
 from src.gui.table.frame_analysis_columns import (
     ACK_ICON_NAME,
@@ -63,6 +63,18 @@ class FrameAnalysisCells:
             return None
         result = self._view.result(ev.video.filename)
         return None if result is None else result.active_region
+
+    def review_candidate_frame(self, ev: VideoEvaluation) -> ActiveFrame | None:
+        """표가 여백 확인 필요로 표시하는 영상의 자동 감지 활성 화면, 아니면 None
+
+        - 직접 지정, 영상별 제외, 확인 표시가 있는 영상은 표가 경고를 보이지 않으므로 None
+        - 인코딩에 적용되는 영역이 아니라 미리 보기 첫 겹침에 보여 줄 후보일 뿐임
+        - 전역 잘라내기 설정이 꺼져 있으면 표가 여백 확인을 안내하지 않으므로 None
+        """
+        if not self._crop_enabled():
+            return None
+        region = self.review_region(ev)
+        return None if region is None else region.to_active_frame()
 
     def vary_applies(self, ev: VideoEvaluation) -> bool:
         """구간별 여백 차이 표시를 붙일 행인지. 확인한 행과 직접 지정 행은 표시하지 않음"""

@@ -347,6 +347,7 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             self.rows, card_detail, ExecutionConfig, "name_conflict", "같은 이름이 있을 때",
             TOOLTIP_NAME_CONFLICT, NAME_CONFLICT_CHOICES, row_key=_NAME_CONFLICT_KEY,
         )
+        self.rows[_NAME_CONFLICT_KEY].enable_stacked_title()
         self.warning_name_conflict, self.lbl_name_conflict_warning_icon, self.lbl_name_conflict_warning = (
             self._build_name_conflict_warning(card_detail)
         )

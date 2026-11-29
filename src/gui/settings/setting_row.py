@@ -4,8 +4,10 @@ from collections.abc import Callable
 from dataclasses import MISSING, fields
 from typing import Any, Protocol
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QMargins, Qt, pyqtSignal
+from PyQt6.QtGui import QResizeEvent
 from PyQt6.QtWidgets import (
+    QBoxLayout,
     QComboBox,
     QDoubleSpinBox,
     QFrame,
@@ -34,6 +36,9 @@ PERCENT_SCALE: int = 100
 # - 선택 목록 콤보박스 최소 너비와 여유(가장 긴 항목이 잘리지 않게)
 COMBO_MIN_WIDTH: int = 145
 COMBO_WIDTH_PADDING: int = 10
+# - 제목과 입력 컨트롤 사이 간격, 입력 컨트롤과 복원 버튼 사이 간격
+_TITLE_CTRL_SPACING: int = 6
+_CTRL_SPACING: int = 4
 
 
 class SettingRow(QFrame, ThemeAwareMixin):
@@ -67,9 +72,10 @@ class SettingRow(QFrame, ThemeAwareMixin):
         outer_layout.setContentsMargins(10, 5, 8, 5)
         outer_layout.setSpacing(3)
 
-        top_layout = QHBoxLayout()
+        top_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         top_layout.setContentsMargins(0, 0, 0, 0)
-        top_layout.setSpacing(6)
+        top_layout.setSpacing(_TITLE_CTRL_SPACING)
+        self._top_layout = top_layout
 
         # 1. 좌측 설정 제목 및 툴팁
         self.lbl_title = QLabel(title, self)
@@ -84,11 +90,11 @@ class SettingRow(QFrame, ThemeAwareMixin):
         )
         self._apply_tooltip()
 
-        top_layout.addWidget(self.lbl_title, stretch=1)
-
         # 2. 우측 입력 컨트롤 및 기본값 복원 버튼
-        ctrl_row = QHBoxLayout()
-        ctrl_row.setSpacing(4)
+        self._ctrl_box = QWidget(self)
+        ctrl_row = QHBoxLayout(self._ctrl_box)
+        ctrl_row.setContentsMargins(0, 0, 0, 0)
+        ctrl_row.setSpacing(_CTRL_SPACING)
         ctrl_row.addWidget(editor)
 
         self.btn_reset: QPushButton = build_row_reset_button(
@@ -97,8 +103,13 @@ class SettingRow(QFrame, ThemeAwareMixin):
             parent=self,
         )
         ctrl_row.addWidget(self.btn_reset)
+        # - 두 줄 배치에서 컨트롤 폭이 남아도 입력과 복원 버튼이 왼쪽에서 시작하게 함
+        ctrl_row.addStretch(1)
 
-        top_layout.addLayout(ctrl_row)
+        self._title_inline: bool = True
+        self._stack_title_if_narrow: bool = False
+        top_layout.addWidget(self.lbl_title, 1)
+        top_layout.addWidget(self._ctrl_box)
         outer_layout.addLayout(top_layout)
 
         self.lbl_hint = QLabel(desc, self)
@@ -134,6 +145,38 @@ class SettingRow(QFrame, ThemeAwareMixin):
         if full_tooltip:
             self.setToolTip(full_tooltip)
             self.lbl_title.setToolTip(full_tooltip)
+
+    def enable_stacked_title(self) -> None:
+        """폭이 부족하면 제목을 입력 컨트롤 윗줄에 두도록 설정"""
+        self._stack_title_if_narrow = True
+        self._apply_title_placement(inline=self._title_fits_inline())
+
+    def _title_fits_inline(self) -> bool:
+        """제목 전체가 입력 컨트롤 옆 한 줄에 들어가는지 여부. 한 줄에 못 넣으면 제목을 컨트롤 위 줄로 올림"""
+        layout = self.layout()
+        margins = layout.contentsMargins() if layout is not None else QMargins()
+        spare = self.width() - margins.left() - margins.right() - self._ctrl_box.sizeHint().width()
+        return self.lbl_title.fontMetrics().horizontalAdvance(self.title) <= spare - _TITLE_CTRL_SPACING
+
+    def _apply_title_placement(self, *, inline: bool) -> None:
+        """제목과 컨트롤을 한 줄에 둘지, 제목을 위 줄에 두고 컨트롤을 아래 줄에 둘지 정함
+
+        - 방향만 바꿔 두 줄일 때 제목과 컨트롤이 모두 왼쪽에서 시작하고, 한 줄 배치는 기존과 같게 유지
+        """
+        if self._title_inline is inline:
+            return
+        self._title_inline = inline
+        direction = QBoxLayout.Direction.LeftToRight if inline else QBoxLayout.Direction.TopToBottom
+        self._top_layout.setDirection(direction)
+        # - 한 줄일 때만 제목이 남는 가로 폭을 채우고, 두 줄일 때는 제목 높이가 늘어나지 않게 함
+        self._top_layout.setStretch(0, 1 if inline else 0)
+        self._top_layout.invalidate()
+
+    def resizeEvent(self, event: QResizeEvent | None) -> None:
+        """행 폭에 제목이 한 줄로 들어가지 않으면 제목을 컨트롤 위 줄로 올려 짧은 여러 줄로 쪼개지지 않게 함"""
+        super().resizeEvent(event)
+        if self._stack_title_if_narrow:
+            self._apply_title_placement(inline=self._title_fits_inline())
 
     def _resolve_line_edit(self) -> QLineEdit | None:
         """직접 QLineEdit이거나 내부에 QLineEdit을 포함한 에디터에서 텍스트 위젯을 반환"""

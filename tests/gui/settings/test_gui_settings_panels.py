@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from PyQt6.QtCore import QEvent, QPointF, Qt
+from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
 from PyQt6.QtGui import QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox, QMessageBox, QWidget
 
@@ -527,6 +527,87 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
                         finally:
                             reopened.close()
 
+
+    def test_name_conflict_row_stacks_title_when_the_widest_choice_does_not_fit(self) -> None:
+        """가장 긴 선택지를 골라도 지원 최소 폭에서 제목이 짧은 여러 줄로 쪼개지지 않고 컨트롤 위 줄로 올라감을 검증"""
+        dialog, _root, _path = self._isolated_dialog()
+        dialog.set_active_tab(SettingsDialog.TAB_EXECUTION)
+        assert dialog.execution_panel.section_advanced is not None
+        dialog.execution_panel.section_advanced.set_expanded(True)
+        dialog.show()
+        _APP.processEvents()
+        panel = dialog.execution_panel
+        row = panel.rows["execution.name_conflict"]
+        combo = panel.combo_name_conflict
+        combo.setCurrentIndex(combo.findData(NAME_CONFLICT_SETTINGS_SUBDIR))
+        _APP.processEvents()
+        line_height = row.lbl_title.fontMetrics().height()
+        self.assertEqual(combo.currentText(), "설정별 하위 폴더에 저장 (별도 폴더만)")
+
+        def assert_single_line_title(width: int) -> None:
+            dialog.resize(width, 620)
+            _APP.processEvents()
+            self.assertLessEqual(row.lbl_title.geometry().right(), row.width(), width)
+            # - 행 최소 폭이 실제 폭을 넘지 않아 가로 스크롤이 생기지 않음
+            self.assertLessEqual(row.minimumSizeHint().width(), row.width(), width)
+            # - 오프스크린 캡처 대신 폭과 줄바꿈 계산으로 제목이 한 줄에 들어가는지 판단
+            self.assertGreaterEqual(
+                row.lbl_title.width(),
+                row.lbl_title.fontMetrics().horizontalAdvance(row.title),
+                f"{width}px에서 제목 폭이 모자람",
+            )
+            self.assertLessEqual(
+                row.lbl_title.heightForWidth(row.lbl_title.width()),
+                line_height + 2,
+                f"{width}px에서 제목이 한 줄을 넘음",
+            )
+            # - 선택지 전체가 잘리지 않게 콤보폭은 그대로 두고 가장 긴 항목을 담음
+            self.assertEqual(combo.width(), row.editor.width())
+            for index in range(combo.count()):
+                self.assertLessEqual(
+                    combo.fontMetrics().horizontalAdvance(combo.itemText(index)) + 1,
+                    combo.width(),
+                )
+
+        # - 넓은 폭에서는 제목이 컨트롤과 같은 줄에 남음
+        assert_single_line_title(900)
+        editor_origin = row.editor.mapTo(row, QPoint(0, 0))
+        self.assertGreater(editor_origin.x(), row.lbl_title.geometry().right())
+        self.assertLessEqual(abs(editor_origin.y() - row.lbl_title.geometry().top()), line_height)
+
+        # - 지원 최소 폭에서는 제목이 컨트롤 위 줄로 올라가고 둘 다 왼쪽 정렬
+        assert_single_line_title(460)
+        stacked_origin = row.editor.mapTo(row, QPoint(0, 0))
+        self.assertGreater(stacked_origin.y(), row.lbl_title.geometry().bottom())
+        self.assertEqual(stacked_origin.x(), row.lbl_title.geometry().left())
+        ctrl_parent = row.editor.parentWidget()
+        assert ctrl_parent is not None
+        self.assertLessEqual(row.btn_reset.geometry().right(), ctrl_parent.width())
+        # - 기본값과 다른 선택지라 복원 버튼이 보이고, 좁은 폭에서도 컨트롤 줄 안에 들어옴
+        self.assertTrue(row.btn_reset.isVisible())
+
+        # - 선택지를 오갈 때도 제목 한 줄과 콤보폭을 유지
+        for policy in (
+            NAME_CONFLICT_SKIP,
+            NAME_CONFLICT_NUMBER,
+            NAME_CONFLICT_OVERWRITE,
+            NAME_CONFLICT_SETTINGS_SUBDIR,
+        ):
+            with self.subTest(policy=policy):
+                combo.setCurrentIndex(combo.findData(policy))
+                _APP.processEvents()
+                assert_single_line_title(460)
+                assert_single_line_title(900)
+
+        # - 좁은 폭에서도 콤보와 복원 버튼이 키보드 포커스를 받을 수 있음
+        dialog.resize(460, 620)
+        _APP.processEvents()
+        combo.setFocus()
+        _APP.processEvents()
+        self.assertTrue(combo.hasFocus())
+        self.assertNotEqual(
+            row.btn_reset.focusPolicy(), Qt.FocusPolicy.NoFocus
+        )
 
     def test_settings_dialog_search_hides_the_overwrite_warning_with_its_row(self) -> None:
         """설정 검색이 같은 이름 행을 숨기면 덮어쓰기 경고 상자도 함께 숨겨 문구만 남지 않음"""

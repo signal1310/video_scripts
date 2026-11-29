@@ -531,36 +531,30 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
     def test_settings_dialog_search_hides_the_overwrite_warning_with_its_row(self) -> None:
         """설정 검색이 같은 이름 행을 숨기면 덮어쓰기 경고 상자도 함께 숨겨 문구만 남지 않음"""
         with tempfile.TemporaryDirectory() as tmpdir:
-            state_path = os.path.join(tmpdir, DATA_DIR_NAME, CONFIG_FILENAME)
-            rootdir_path = os.path.join(tmpdir, DATA_DIR_NAME, ROOTDIR_FILENAME)
-            with (
-                patch("src.core.settings.app_state.get_state_path", return_value=state_path),
-                patch("src.core.paths.get_rootdir_path", return_value=rootdir_path),
-            ):
-                isolate_app_state(self, tmpdir)
-                dlg = SettingsDialog(current_root_dir=tmpdir)
-                dlg.show()
-                self.addCleanup(dlg.close)
-                _APP.processEvents()
-                panel = dlg.execution_panel
-                panel.combo_result_policy.setCurrentIndex(
-                    panel.combo_result_policy.findData(RESULT_POLICY_SEPARATE)
-                )
-                panel.combo_name_conflict.setCurrentIndex(
-                    panel.combo_name_conflict.findData(NAME_CONFLICT_OVERWRITE)
-                )
-                _APP.processEvents()
-                self.assertFalse(panel.warning_name_conflict.isHidden())
+            isolate_app_state(self, tmpdir)
+            dlg = SettingsDialog(current_root_dir=tmpdir)
+            dlg.show()
+            self.addCleanup(dlg.close)
+            _APP.processEvents()
+            panel = dlg.execution_panel
+            panel.combo_result_policy.setCurrentIndex(
+                panel.combo_result_policy.findData(RESULT_POLICY_SEPARATE)
+            )
+            panel.combo_name_conflict.setCurrentIndex(
+                panel.combo_name_conflict.findData(NAME_CONFLICT_OVERWRITE)
+            )
+            _APP.processEvents()
+            self.assertFalse(panel.warning_name_conflict.isHidden())
 
-                dlg.search_edit.setText("인코딩 태그 이름")
-                _APP.processEvents()
-                self.assertTrue(panel.rows["execution.name_conflict"].isHidden())
-                self.assertTrue(panel.warning_name_conflict.isHidden())
+            dlg.search_edit.setText("인코딩 태그 이름")
+            _APP.processEvents()
+            self.assertTrue(panel.rows["execution.name_conflict"].isHidden())
+            self.assertTrue(panel.warning_name_conflict.isHidden())
 
-                dlg.search_edit.setText("")
-                _APP.processEvents()
-                self.assertFalse(panel.rows["execution.name_conflict"].isHidden())
-                self.assertFalse(panel.warning_name_conflict.isHidden())
+            dlg.search_edit.setText("")
+            _APP.processEvents()
+            self.assertFalse(panel.rows["execution.name_conflict"].isHidden())
+            self.assertFalse(panel.warning_name_conflict.isHidden())
 
 
 class TestShortcutsPanelTab(GuiSettingsTestCase):

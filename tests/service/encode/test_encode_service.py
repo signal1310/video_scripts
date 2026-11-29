@@ -31,6 +31,7 @@ from src.core.encode.encode_gate import (
     surge_done_badge,
 )
 from src.core.encode.encode_paths import part_path_of
+from src.core.encode.encode_plan import TEN_BIT_H264_DOWNGRADE_REASON
 from src.core.encode.encode_process import ProcessOutcome
 from src.core.encode.encode_progress import EARLY_STOP_MARGIN, EARLY_STOP_MIN_PROGRESS, LONG_RUN_NOTICE_SEC
 from src.core.encode.encode_state import EncodeState
@@ -2308,6 +2309,34 @@ class TestItemControls(_ServiceCase):
             timer_cls.call_args.args[1](*callback_args)
         self.assertEqual(timer_cls.call_count, 1)
         self.assertEqual([e for e in self.events if e.kind == EVENT_LONG_PAUSE], [])
+
+
+class TestTenBitDowngradeReason(_ServiceCase):
+    """10비트 SDR 원본을 H.264로 인코딩한 결과 사유에 재생 호환성 안내가 남는지 검증"""
+
+    @staticmethod
+    def _ten_bit_source() -> dict[str, Any]:
+        source = _layout(codec="hevc")
+        source["streams"][0]["pix_fmt"] = "yuv420p10le"
+        source["streams"][0]["color_transfer"] = "bt709"
+        return source
+
+    def test_done_reason_mentions_playback_compatibility(self) -> None:
+        """10비트 SDR 원본에 H.264를 쓰면 완료 사유에 8비트 유지 이유가 붙음"""
+        item = self._run_one(
+            self._source(), self._settings(), probe=_FakeProbe(source=self._ten_bit_source())
+        )
+        self.assertIs(item.state, EncodeState.DONE)
+        self.assertIn(TEN_BIT_H264_DOWNGRADE_REASON, item.reason)
+
+    def test_hevc_keeps_ten_bit_without_the_downgrade_reason(self) -> None:
+        """HEVC를 고르면 10비트를 유지하므로 완료 사유에 8비트 안내가 없음"""
+        settings = dataclasses.replace(self._settings(), encoder="hevc_nvenc")
+        item = self._run_one(
+            self._source(), settings, probe=_FakeProbe(source=self._ten_bit_source())
+        )
+        self.assertIs(item.state, EncodeState.DONE)
+        self.assertNotIn(TEN_BIT_H264_DOWNGRADE_REASON, item.reason)
 
 
 if __name__ == "__main__":

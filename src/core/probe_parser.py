@@ -120,29 +120,48 @@ def estimate_video_bps(total_bps: int, aud_bps: int, *, audio_known: bool) -> in
     return max(remainder, int(total_bps * MIN_VIDEO_BITRATE_SHARE))
 
 
+def is_high_bit_depth(pix_fmt: str, bits_per_raw_sample: int = 0) -> bool:
+    """픽셀 포맷 표기나 원시 샘플 비트 수가 10비트 이상인지 판별
+
+    - 스트림 프로빙 결과와 저장된 스트림 요약이 이 함수 하나로 같은 판단을 하도록 기준을 한곳에 둠
+    """
+    if bits_per_raw_sample >= HIGH_BIT_DEPTH_MIN_BITS:
+        return True
+    lowered = pix_fmt.lower().strip()
+    return any(marker in lowered for marker in HIGH_BIT_DEPTH_PIX_FMT_MARKERS)
+
+
+def is_hdr_transfer(color_transfer: str) -> bool:
+    """전달 함수가 PQ 또는 HLG인지 판별"""
+    return color_transfer.lower().strip() in HDR_COLOR_TRANSFERS
+
+
+def is_dovi_side_data_type(side_data_type: str) -> bool:
+    """부가 정보 종류가 Dolby Vision 구성 레코드인지 판별"""
+    return DOVI_SIDE_DATA_MARKER in side_data_type.lower()
+
+
 def is_10bit_stream(stream: dict[str, Any] | None) -> bool:
     """픽셀 포맷 또는 원시 샘플 비트 수가 10비트 이상인지 판별"""
     if stream is None:
         return False
-    if safe_int(safe_dict(stream, "bits_per_raw_sample", 0), 0) >= HIGH_BIT_DEPTH_MIN_BITS:
-        return True
-    pix_fmt = str(safe_dict(stream, "pix_fmt", "")).lower().strip()
-    return any(marker in pix_fmt for marker in HIGH_BIT_DEPTH_PIX_FMT_MARKERS)
+    return is_high_bit_depth(
+        str(safe_dict(stream, "pix_fmt", "")),
+        safe_int(safe_dict(stream, "bits_per_raw_sample", 0), 0),
+    )
 
 
 def is_hdr_stream(stream: dict[str, Any] | None) -> bool:
     """전달 함수(PQ, HLG)나 Dolby Vision 구성 레코드가 있으면 HDR로 판정"""
     if stream is None:
         return False
-    transfer = str(safe_dict(stream, "color_transfer", "")).lower()
-    if transfer in HDR_COLOR_TRANSFERS:
+    if is_hdr_transfer(str(safe_dict(stream, "color_transfer", ""))):
         return True
     side_data_list = safe_dict(stream, "side_data_list", None)
     if not isinstance(side_data_list, list):
         return False
     return any(
-        isinstance(dat, dict)
-        and DOVI_SIDE_DATA_MARKER in str(dat.get("side_data_type", "")).lower()
+        isinstance(dat, dict) and is_dovi_side_data_type(str(dat.get("side_data_type", "")))
         for dat in side_data_list
     )
 
@@ -396,6 +415,12 @@ def summarize_streams_from_probe(probe: Mapping[str, Any]) -> str:
             field_order = str(stream.get("field_order", "")).lower()
             if field_order:
                 item["field_order"] = field_order
+            pix_fmt = str(stream.get("pix_fmt", "")).lower()
+            if pix_fmt:
+                item["pix_fmt"] = pix_fmt
+            raw_bits = safe_int(stream.get("bits_per_raw_sample", 0), 0)
+            if raw_bits > 0:
+                item["bits_per_raw_sample"] = raw_bits
         items.append(item)
     return json.dumps(items, separators=(",", ":"), ensure_ascii=False) if items else ""
 

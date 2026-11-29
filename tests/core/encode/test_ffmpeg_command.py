@@ -253,5 +253,153 @@ class TestVideoArgsSummary(unittest.TestCase):
         self.assertNotIn("scale=", summary)
 
 
+class TestTenBitSdrCommandArguments(unittest.TestCase):
+    """10비트 SDR 유지 경로의 본 인코딩, 샘플 인코딩 인자 검증(결정 27)
+
+    - 디코딩 -> 필터(자르기, 축소) -> 인코딩 구간에 8비트 형식이 나오지 않아야 함
+    """
+
+    def _plan(self, encoder: str, *, crop: str | None = None, scale: str | None = None) -> list[str]:
+        layout = parse_stream_layout({
+            "streams": [
+                {
+                    "index": 0,
+                    "codec_type": "video",
+                    "codec_name": "hevc",
+                    "pix_fmt": "yuv420p10le",
+                    "color_transfer": "bt709",
+                },
+            ]
+        })
+        plan = build_encode_plan(
+            source_path="in.mkv",
+            part_path="out.mkv.part",
+            output_path="out.mkv",
+            source_ext="mkv",
+            encoder=encoder,
+            quality=23.0,
+            fps=30.0,
+            layout=layout,
+            container_policy=CONTAINER_POLICY_KEEP,
+            tag_value="v=1",
+            crop_filter=crop,
+            scale_filter=scale,
+        )
+        return build_ffmpeg_args(plan, "ffmpeg")
+
+    def test_hevc_encoders_use_ten_bit_pixel_format_and_profile_on_full_encode(self) -> None:
+        """본 인코딩은 hevc_nvenc가 p010le, libx265가 yuv420p10le와 main10을 씀"""
+        for encoder, pixel_format in (
+            ("hevc_nvenc", "p010le"),
+            ("libx265", "yuv420p10le"),
+        ):
+            with self.subTest(encoder=encoder):
+                args = self._plan(encoder)
+                self.assertEqual(args[args.index("-c:v:0") + 1], encoder)
+                self.assertEqual(args[args.index("-pix_fmt:v:0") + 1], pixel_format)
+                self.assertEqual(args[args.index("-profile:v:0") + 1], "main10")
+                self.assertNotIn("yuv420p", args)
+
+    def test_crop_only_scale_only_and_crop_with_scale_keep_ten_bit_input(self) -> None:
+        """자르기만, 축소만, 자르기와 축소 모두에서 필터 체인과 10비트 인자가 유지됨"""
+        crop = "crop=1900:1060:10:10"
+        scale = "scale=1280:720:flags=bicubic"
+        for encoder, pixel_format in (("hevc_nvenc", "p010le"), ("libx265", "yuv420p10le")):
+            for crop_filter, scale_filter, expected_chain in (
+                (crop, None, crop),
+                (None, scale, scale),
+                (crop, scale, f"{crop},{scale}"),
+            ):
+                with self.subTest(encoder=encoder, chain=expected_chain):
+                    args = self._plan(encoder, crop=crop_filter, scale=scale_filter)
+                    index = args.index("-filter:v:0")
+                    self.assertEqual(args[index + 1], expected_chain)
+                    # 형식 변환 필터(format=...)로 중간에 내리지 않음
+                    self.assertNotIn("format=", args[index + 1])
+                    self.assertEqual(args[args.index("-pix_fmt:v:0") + 1], pixel_format)
+                    self.assertEqual(args[args.index("-profile:v:0") + 1], "main10")
+
+
+class TestTenBitSdrSampleAndDowngradeArguments(unittest.TestCase):
+    """샘플 인코딩 경로의 10비트 인자와 H.264, HDR 8비트 경로 검증(결정 27)"""
+
+    @staticmethod
+    def _layout(transfer: str = "bt709") -> Any:
+        return parse_stream_layout({
+            "streams": [
+                {
+                    "index": 0,
+                    "codec_type": "video",
+                    "codec_name": "hevc",
+                    "pix_fmt": "yuv420p10le",
+                    "color_transfer": transfer,
+                },
+            ]
+        })
+
+    def _args(self, encoder: str, *, transfer: str = "bt709") -> list[str]:
+        plan = build_encode_plan(
+            source_path="in.mkv",
+            part_path="out.mkv.part",
+            output_path="out.mkv",
+            source_ext="mkv",
+            encoder=encoder,
+            quality=23.0,
+            fps=30.0,
+            layout=self._layout(transfer),
+            container_policy=CONTAINER_POLICY_KEEP,
+            tag_value="v=1",
+            crop_filter="crop=1900:1060:10:10",
+            scale_filter="scale=1280:720:flags=bicubic",
+        )
+        return build_ffmpeg_args(plan, "ffmpeg")
+
+    def test_sampled_encode_path_reuses_ten_bit_arguments(self) -> None:
+        """샘플 구간 인코딩도 같은 빌더를 쓰므로 10비트 형식, 프로필, 필터가 그대로 이어짐"""
+        for encoder, pixel_format in (("hevc_nvenc", "p010le"), ("libx265", "yuv420p10le")):
+            with self.subTest(encoder=encoder):
+                plan = build_encode_plan(
+                    source_path="in.mkv",
+                    part_path="out.mkv.part",
+                    output_path="out.mkv",
+                    source_ext="mkv",
+                    encoder=encoder,
+                    quality=23.0,
+                    fps=30.0,
+                    layout=self._layout(),
+                    container_policy=CONTAINER_POLICY_KEEP,
+                    tag_value="v=1",
+                    crop_filter="crop=1900:1060:10:10",
+                    scale_filter="scale=1280:720:flags=bicubic",
+                )
+                args = build_sample_ffmpeg_args(
+                    plan, start_sec=10.0, duration_sec=6.0, part_path="seg.mp4", quality=23.0
+                )
+                self.assertEqual(args[args.index("-c:v:0") + 1], encoder)
+                self.assertEqual(args[args.index("-pix_fmt:v:0") + 1], pixel_format)
+                self.assertEqual(args[args.index("-profile:v:0") + 1], "main10")
+                self.assertEqual(
+                    args[args.index("-filter:v:0") + 1],
+                    "crop=1900:1060:10:10,scale=1280:720:flags=bicubic",
+                )
+
+    def test_h264_on_ten_bit_sdr_writes_eight_bit_format(self) -> None:
+        """10비트 SDR 원본에 H.264를 고르면 yuv420p를 쓰고 main10을 쓰지 않음"""
+        for encoder, profile in (("h264_nvenc", "high"), ("libx264", None)):
+            with self.subTest(encoder=encoder):
+                args = self._args(encoder)
+                self.assertEqual(args[args.index("-pix_fmt:v:0") + 1], "yuv420p")
+                if profile is None:
+                    self.assertNotIn("-profile:v:0", args)
+                else:
+                    self.assertEqual(args[args.index("-profile:v:0") + 1], profile)
+
+    def test_hdr_source_keeps_eight_bit_arguments(self) -> None:
+        """HDR 원본은 10비트 판정이어도 8비트 기준 형식을 쓰고 main10을 쓰지 않음"""
+        args = self._args("hevc_nvenc", transfer="smpte2084")
+        self.assertEqual(args[args.index("-pix_fmt:v:0") + 1], "yuv420p")
+        self.assertEqual(args[args.index("-profile:v:0") + 1], "main")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

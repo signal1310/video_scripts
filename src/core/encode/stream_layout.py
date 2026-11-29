@@ -8,7 +8,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from src.core.probe_parser import VR_SIDE_DATA_TYPES, format_tags
+from src.core.probe_parser import (
+    VR_SIDE_DATA_TYPES,
+    format_tags,
+    is_dovi_side_data_type,
+    is_hdr_transfer,
+    is_high_bit_depth,
+)
 
 KIND_VIDEO: str = "video"
 KIND_AUDIO: str = "audio"
@@ -43,6 +49,8 @@ class StreamInfo:
     tags: Mapping[str, str] = field(default_factory=dict)
     bit_rate_bps: int | None = None
     stream_bytes: int | None = None
+    pix_fmt: str = ""
+    bits_per_raw_sample: int = 0
 
     @property
     def is_interlaced(self) -> bool:
@@ -53,6 +61,18 @@ class StreamInfo:
     def is_vr(self) -> bool:
         """구면 투영 또는 입체 부가 정보가 있는지 여부"""
         return any(kind in VR_SIDE_DATA_TYPES for kind in self.side_data_types)
+
+    @property
+    def is_10bit(self) -> bool:
+        """픽셀 포맷 또는 원시 샘플 비트 수가 10비트 이상인지 여부(판정과 같은 함수를 씀)"""
+        return is_high_bit_depth(self.pix_fmt, self.bits_per_raw_sample)
+
+    @property
+    def is_hdr(self) -> bool:
+        """전달 함수가 PQ, HLG이거나 Dolby Vision 부가 정보가 있는지 여부"""
+        if is_hdr_transfer(self.color_transfer):
+            return True
+        return any(is_dovi_side_data_type(kind) for kind in self.side_data_types)
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,6 +101,18 @@ class StreamLayout:
         """주 영상 스트림이 인터레이스인지 여부"""
         video = self.primary_video
         return video is not None and video.is_interlaced
+
+    @property
+    def is_10bit(self) -> bool:
+        """주 영상 스트림이 10비트 이상인지 여부"""
+        video = self.primary_video
+        return video is not None and video.is_10bit
+
+    @property
+    def is_hdr(self) -> bool:
+        """주 영상 스트림이 HDR인지 여부"""
+        video = self.primary_video
+        return video is not None and video.is_hdr
 
 
 def _to_text(raw: Any) -> str:
@@ -138,6 +170,10 @@ def _parse_stream(raw: Mapping[str, Any]) -> StreamInfo | None:
         tags=tags,
         bit_rate_bps=_parse_positive_int(raw.get("bit_rate") or tags.get("BPS") or tags.get("BPS-eng")),
         stream_bytes=_parse_positive_int(tags.get("NUMBER_OF_BYTES") or tags.get("NUMBER_OF_BYTES-eng")),
+        pix_fmt=_to_text(raw.get("pix_fmt")).lower() if kind == KIND_VIDEO else "",
+        bits_per_raw_sample=(
+            (_parse_positive_int(raw.get("bits_per_raw_sample")) or 0) if kind == KIND_VIDEO else 0
+        ),
     )
 
 

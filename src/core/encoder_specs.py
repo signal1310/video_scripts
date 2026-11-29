@@ -97,6 +97,8 @@ _ENCODE_CODEC_LABELS: dict[str, str] = {spec.name: spec.label for spec in ENCODE
 ENCODE_CODEC_FAMILY: dict[str, str] = {spec.name: spec.family for spec in ENCODER_SPECS}
 ENCODE_REFERENCE_FAMILY: str = "h264"
 ENCODE_FAMILY_LABELS: dict[str, str] = {"hevc": "HEVC", "h264": "H.264", "av1": "AV1"}
+FAMILY_HEVC: str = "hevc"
+FAMILY_H264: str = "h264"
 # - 계열별로 코덱을 표준으로 담는 컨테이너 확장자(결정 8). None은 아직 확인하지 않은 계열(AV1은 5단계에서 확인)
 FAMILY_STANDARD_CONTAINERS: dict[str, frozenset[str] | None] = {
     "h264": frozenset({"mp4", "mov", "mkv", "ts", "flv", "avi"}),
@@ -144,6 +146,15 @@ def get_encode_codec_label(codec: str) -> str:
 def get_encode_codec_family(codec: str) -> str:
     """목표 인코딩 코덱이 속한 코덱 그룹 별칭 반환, 미등록 값은 기준 코덱(H.264)으로 간주"""
     return ENCODE_CODEC_FAMILY.get(codec, ENCODE_REFERENCE_FAMILY)
+
+
+def keeps_ten_bit_output(family: str, is_10bit: bool, is_hdr: bool) -> bool:
+    """10비트 SDR 원본을 HEVC로 인코딩해 10비트 출력을 유지하는지(결정 27)
+
+    - H.264는 재생기와 VR 기기 호환성을 위해 8비트로 내리고, HDR 원본은 이 규칙의 대상이 아님
+    - 인코딩 계획과 영향 집계가 같은 판단을 쓰도록 기준을 한곳에 둠
+    """
+    return family == FAMILY_HEVC and is_10bit and not is_hdr
 
 
 def _mb_count(width: int, height: int) -> int:

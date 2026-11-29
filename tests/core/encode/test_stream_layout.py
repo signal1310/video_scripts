@@ -76,6 +76,57 @@ class TestStreamLayoutParsing(unittest.TestCase):
         })
         self.assertEqual(layout.format_tags, {"KEYWORDS": "a;b", "WM/Category": "c"})
 
+    def test_high_bit_depth_and_hdr_flags_come_from_the_video_stream(self) -> None:
+        """10비트 SDR, HDR, 8비트를 스트림 값만으로 구분하고 커버 화면은 주 영상이 아님을 검증"""
+        sdr_10bit = parse_stream_layout({
+            "streams": [
+                {"index": 0, "codec_type": "video", "codec_name": "hevc",
+                 "pix_fmt": "yuv420p10le", "color_transfer": "bt709"},
+            ]
+        })
+        hdr_10bit = parse_stream_layout({
+            "streams": [
+                {"index": 0, "codec_type": "video", "codec_name": "hevc",
+                 "pix_fmt": "yuv420p10le", "color_transfer": "smpte2084"},
+            ]
+        })
+        raw10 = parse_stream_layout({
+            "streams": [
+                {"index": 0, "codec_type": "video", "codec_name": "hevc",
+                 "pix_fmt": "yuv420p", "bits_per_raw_sample": "10"},
+            ]
+        })
+        eight_bit = parse_stream_layout({
+            "streams": [
+                {"index": 0, "codec_type": "video", "codec_name": "h264",
+                 "pix_fmt": "yuv420p", "color_transfer": "bt709"},
+            ]
+        })
+        cover_only_10bit = parse_stream_layout({
+            "streams": [
+                {"index": 0, "codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}},
+                {"index": 1, "codec_type": "video", "codec_name": "hevc", "pix_fmt": "yuv420p10le"},
+            ]
+        })
+        self.assertEqual((sdr_10bit.is_10bit, sdr_10bit.is_hdr), (True, False))
+        self.assertEqual((hdr_10bit.is_10bit, hdr_10bit.is_hdr), (True, True))
+        self.assertEqual((raw10.is_10bit, raw10.is_hdr), (True, False))
+        self.assertEqual((eight_bit.is_10bit, eight_bit.is_hdr), (False, False))
+        # - 주 영상은 커버가 아니라 뒤의 영상 스트림이므로 그 값으로 판단함
+        self.assertTrue(cover_only_10bit.is_10bit)
+
+    def test_hdr_is_detected_from_dolby_vision_side_data(self) -> None:
+        """전달 함수가 SDR이어도 Dolby Vision 구성 레코드가 있으면 HDR로 판정함을 검증"""
+        layout = parse_stream_layout({
+            "streams": [
+                {"index": 0, "codec_type": "video", "codec_name": "hevc", "pix_fmt": "yuv420p10le",
+                 "color_transfer": "bt709",
+                 "side_data_list": [{"side_data_type": "DOVI configuration record"}]},
+            ]
+        })
+        self.assertTrue(layout.is_10bit)
+        self.assertTrue(layout.is_hdr)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -10,6 +10,9 @@ from src.core.probe_parser import (
     estimate_video_bps,
     extract_rotate_info,
     is_10bit_stream,
+    is_dovi_side_data_type,
+    is_hdr_transfer,
+    is_high_bit_depth,
     mean_keyframe_gap,
     measure_keyframe_interval,
     parse_audio_stream_bps,
@@ -268,6 +271,18 @@ class TestBuildVideoProps(unittest.TestCase):
         self.assertFalse(_props([_video()]).is_10bit)
         self.assertFalse(is_10bit_stream(None))
 
+    def test_shared_bit_depth_and_transfer_helpers(self) -> None:
+        """인코딩 계획과 판정이 함께 쓰는 비트 깊이와 전달 함수 판별 기준을 검증"""
+        self.assertTrue(is_high_bit_depth("yuv420p10le"))
+        self.assertTrue(is_high_bit_depth("yuv420p", 10))
+        self.assertFalse(is_high_bit_depth("yuv420p"))
+        self.assertFalse(is_high_bit_depth("yuv420p", 8))
+        self.assertTrue(is_hdr_transfer("SMPTE2084"))
+        self.assertTrue(is_hdr_transfer("arib-std-b67"))
+        self.assertFalse(is_hdr_transfer("bt709"))
+        self.assertTrue(is_dovi_side_data_type("DOVI configuration record"))
+        self.assertFalse(is_dovi_side_data_type("Display Matrix"))
+
 
 class TestStreamSummary(unittest.TestCase):
     """내부 요소 집계용 스트림 요약의 VR 부가 정보와 기존 형식 호환 검증"""
@@ -295,6 +310,17 @@ class TestStreamSummary(unittest.TestCase):
         self.assertEqual(summary.count("side_data_types"), 1)
         plain = summarize_streams_from_probe({"streams": [_video()]})
         self.assertNotIn("side_data_types", plain)
+
+    def test_video_bit_depth_is_stored_in_the_summary(self) -> None:
+        """영향 집계가 저장된 요약만으로 10비트를 판단하도록 픽셀 형식과 원시 비트 수를 남김"""
+        summary = summarize_streams_from_probe(
+            {"streams": [_video(pix_fmt="yuv420p10le", bits_per_raw_sample="10")]}
+        )
+        self.assertIn('"pix_fmt":"yuv420p10le"', summary)
+        self.assertIn('"bits_per_raw_sample":10', summary)
+        plain = summarize_streams_from_probe({"streams": [_video()]})
+        self.assertNotIn("pix_fmt", plain)
+        self.assertNotIn("bits_per_raw_sample", plain)
 
 
 if __name__ == "__main__":

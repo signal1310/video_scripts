@@ -7,7 +7,7 @@
 """
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from src.core.config import ClassifierConfig
 from src.core.encode.encode_impact import parse_stream_summary_layout
@@ -22,11 +22,13 @@ from src.core.encode.ffmpeg_command import (
 from src.core.encode.stream_layout import KIND_VIDEO, StreamInfo, StreamLayout
 from src.core.encode_tag import ENCODE_TAG_MODE_VISIBLE
 from src.core.encoder_specs import get_encode_codec_family
-from src.core.models import VideoEvaluation
+from src.core.models import VideoEvaluation, VideoProps
 from src.service.encode.encode_job import EncodeJob, EncodeSettings, jobs_from_evaluations
 from src.service.encode.encode_reasons import NAME_EXISTS
 
 FALLBACK_VIDEO_INDEX: int = 0
+# - 이전 분석의 스트림 요약에는 픽셀 형식이 없어, 판정 값을 10비트 표기로 보완할 때 씀
+TEN_BIT_PIXEL_FORMAT_HINT: str = "yuv420p10le"
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,15 +49,28 @@ class PlannedCommand:
         return self.summary or self.skip_reason
 
 
+def _inherit_bit_depth(layout: StreamLayout, video: VideoProps) -> StreamLayout:
+    """저장된 요약에 주 영상의 픽셀 형식이 없으면 판정의 10비트 값을 채움
+
+    - 5d-4 이전에 저장한 요약에는 `pix_fmt`가 없어, 그대로 두면 예정 명령이 실제 인코딩과 달리 8비트를 보임
+    - HDR 원본은 판정에서 보존하므로 이 경로에 오지 않고, 와도 8비트가 맞아 채우지 않음
+    """
+    primary = layout.primary_video
+    if primary is None or primary.pix_fmt or not video.is_10bit or video.is_hdr:
+        return layout
+    patched = replace(primary, pix_fmt=TEN_BIT_PIXEL_FORMAT_HINT)
+    return replace(layout, streams=tuple(patched if stream is primary else stream for stream in layout.streams))
+
+
 def _layout_for_evaluation(ev: VideoEvaluation) -> tuple[StreamLayout, bool]:
     """저장된 스트림 요약으로 스트림 구성을 복원. 요약이 없으면 주 영상 하나로 근사"""
     layout = parse_stream_summary_layout(ev.video.stream_summary)
     if layout is not None:
-        return layout, False
+        return _inherit_bit_depth(layout, ev.video), False
     fallback = StreamLayout(
         streams=(StreamInfo(index=FALLBACK_VIDEO_INDEX, kind=KIND_VIDEO, codec_name=ev.video.codec.lower()),)
     )
-    return fallback, True
+    return _inherit_bit_depth(fallback, ev.video), True
 
 
 def _plan_for_job(

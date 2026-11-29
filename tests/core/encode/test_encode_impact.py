@@ -27,7 +27,12 @@ from src.core.encode.encode_impact import (
     restrict_summary,
     summarize_encode_impact,
 )
-from src.core.encode.encode_plan import ACTION_TRANSCODE_MOV_TEXT, choose_container, plan_stream_actions
+from src.core.encode.encode_plan import (
+    ACTION_TRANSCODE_MOV_TEXT,
+    TEN_BIT_H264_DOWNGRADE_REASON,
+    choose_container,
+    plan_stream_actions,
+)
 from src.core.models import ActiveFrame
 from src.core.probe_parser import summarize_streams_from_probe
 from src.core.resolution_tiers import RESOLUTION_TIERS
@@ -249,6 +254,59 @@ class TestRestrictSummary(unittest.TestCase):
         narrowed = restrict_summary(summary, [])
         self.assertEqual(narrowed.total_count, 0)
         self.assertEqual(narrowed.buckets[0].count, 0)
+
+
+class TestTenBitImpact(unittest.TestCase):
+    """10비트 영향 항목이 결정 27의 유지/8비트 정책과 일치하는지 검증"""
+
+    _SUMMARY = summarize_streams_from_probe(
+        {"streams": [{"codec_type": "video", "codec_name": "hevc", "pix_fmt": "yuv420p10le"}]}
+    )
+
+    def _summary(self, family: str, *, is_hdr: bool = False) -> EncodeImpactSummary:
+        ev = make_eval(
+            video=make_video(filename="tenbit.mkv", is_10bit=True, is_hdr=is_hdr, stream_summary=self._SUMMARY)
+        )
+        return summarize_encode_impact([ev], CONTAINER_POLICY_KEEP, family)
+
+    def test_hevc_keeps_ten_bit_and_never_enters_the_loss_bucket(self) -> None:
+        """10비트 SDR 원본을 HEVC로 인코딩하면 10비트를 유지하므로 8비트 변환 항목이 비어 있음"""
+        bucket = next(b for b in self._summary("hevc").buckets if b.key == IMPACT_TEN_BIT_TO_EIGHT)
+        self.assertEqual(bucket.count, 0)
+        self.assertEqual(bucket.details, ())
+
+    def test_h264_on_ten_bit_sdr_records_one_loss_entry_with_playback_reason(self) -> None:
+        """H.264를 고른 10비트 SDR 원본은 영상당 한 항목으로 집계하고 재생 호환성 사유를 함께 적음"""
+        bucket = next(b for b in self._summary("h264").buckets if b.key == IMPACT_TEN_BIT_TO_EIGHT)
+        self.assertEqual(bucket.filenames, ("tenbit.mkv",))
+        self.assertEqual(bucket.count, 1)
+        detail = bucket.detail_of("tenbit.mkv")
+        self.assertEqual(detail, TEN_BIT_H264_DOWNGRADE_REASON)
+        self.assertIn("재생 호환성", detail)
+        self.assertNotIn("libx264", detail)
+
+    def test_hdr_source_is_reported_as_loss_only_without_the_h264_reason(self) -> None:
+        """HDR 원본은 판정에서 보존되며, 인코딩 대상으로 들어오면 8비트 출력이라 손실로 세지만 H.264 사유는 붙지 않음"""
+        bucket = next(b for b in self._summary("h264", is_hdr=True).buckets if b.key == IMPACT_TEN_BIT_TO_EIGHT)
+        self.assertEqual(bucket.filenames, ("tenbit.mkv",))
+        self.assertEqual(bucket.detail_of("tenbit.mkv"), "")
+        hevc_bucket = next(b for b in self._summary("hevc", is_hdr=True).buckets if b.key == IMPACT_TEN_BIT_TO_EIGHT)
+        self.assertEqual(hevc_bucket.filenames, ("tenbit.mkv",))
+
+    def test_eight_bit_source_does_not_enter_the_loss_bucket(self) -> None:
+        """8비트 원본은 10비트에서 내리는 것이 아니므로 8비트 변환 항목에 들지 않음"""
+        eight_bit = make_eval(
+            video=make_video(
+                filename="eight.mkv",
+                is_10bit=False,
+                stream_summary=summarize_streams_from_probe(
+                    {"streams": [{"codec_type": "video", "codec_name": "h264", "pix_fmt": "yuv420p"}]}
+                ),
+            )
+        )
+        summary = summarize_encode_impact([eight_bit], CONTAINER_POLICY_KEEP, "h264")
+        bucket = next(b for b in summary.buckets if b.key == IMPACT_TEN_BIT_TO_EIGHT)
+        self.assertEqual(bucket.count, 0)
 
 
 class TestImpactLabels(unittest.TestCase):

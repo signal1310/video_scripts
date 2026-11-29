@@ -19,7 +19,12 @@ from src.core.encode.stream_layout import (
     StreamLayout,
 )
 from src.core.encode_tag import DEFAULT_ENCODE_TAG_NAME, ENCODE_TAG_MODE_VISIBLE
-from src.core.encoder_specs import get_encoder_spec, keep_container_block_reason
+from src.core.encoder_specs import (
+    FAMILY_H264,
+    get_encoder_spec,
+    keep_container_block_reason,
+    keeps_ten_bit_output,
+)
 
 CONTAINER_MP4: str = "mp4"
 CONTAINER_MKV: str = "mkv"
@@ -27,6 +32,12 @@ CONTAINER_MOV: str = "mov"
 MP4_AUDIO_CODECS: frozenset[str] = frozenset({"aac", "mp3", "ac3", "eac3", "alac", "mp2"})
 WMA_AUDIO_CODECS: frozenset[str] = frozenset({"wmav1", "wmav2", "wmapro", "wmavoice"})
 DEFAULT_PIXEL_FORMAT: str = "yuv420p"
+# - 10비트 SDR 유지 경로의 출력 픽셀 형식(결정 27). NVENC는 p010le, CPU는 yuv420p10le만 받음
+NVENC_TEN_BIT_PIXEL_FORMAT: str = "p010le"
+CPU_TEN_BIT_PIXEL_FORMAT: str = "yuv420p10le"
+TEN_BIT_PROFILE: str = "main10"
+# - 10비트 SDR 원본에 H.264를 고른 경우의 8비트 유지 사유(재생기와 VR 기기 호환성)
+TEN_BIT_H264_DOWNGRADE_REASON: str = "재생 호환성을 위해 H.264는 8비트로 저장합니다."
 MOV_TEXT_REASON: str = "텍스트 자막 서식 손실"
 
 ACTION_ENCODE: str = "encode"
@@ -86,6 +97,8 @@ class EncodePlan:
     crop_filter: str | None = None
     maxrate_kbps: int | None = None
     pixel_format: str = DEFAULT_PIXEL_FORMAT
+    profile: str | None = None
+    downgrade_reason: str = ""
     tag_mode: str = ENCODE_TAG_MODE_VISIBLE
     tag_name: str = DEFAULT_ENCODE_TAG_NAME
     tag_keywords: tuple[str, ...] = ()
@@ -94,6 +107,37 @@ class EncodePlan:
     def gop_frames(self) -> int:
         """키프레임 간격 1초에 대응하는 프레임 수(round(fps), 최소 1)"""
         return max(1, round(self.fps))
+
+
+def resolve_pixel_format(encoder: str, layout: StreamLayout) -> str:
+    """출력 픽셀 형식을 고른다(결정 27)
+
+    - 10비트 SDR 원본을 HEVC로 인코딩하면 10비트 유지(NVENC는 p010le, CPU는 yuv420p10le)
+    """
+    spec = get_encoder_spec(encoder)
+    if spec is None or not keeps_ten_bit_output(spec.family, layout.is_10bit, layout.is_hdr):
+        return DEFAULT_PIXEL_FORMAT
+    return NVENC_TEN_BIT_PIXEL_FORMAT if spec.is_nvenc else CPU_TEN_BIT_PIXEL_FORMAT
+
+
+def ten_bit_downgrade_reason(family: str, is_10bit: bool, is_hdr: bool) -> str:
+    """10비트 SDR 원본을 8비트로 저장하게 되는 사유. 해당하지 않으면 빈 문자열
+
+    - HEVC는 10비트를 유지하므로 사유가 없고, H.264를 고른 경우에만 호환성 사유를 남김
+    """
+    if family != FAMILY_H264 or not is_10bit or is_hdr:
+        return ""
+    return TEN_BIT_H264_DOWNGRADE_REASON
+
+
+def resolve_profile(encoder: str, pixel_format: str) -> str | None:
+    """출력 픽셀 형식에 맞는 인코더 프로필. 10비트 유지 경로는 HEVC main10"""
+    spec = get_encoder_spec(encoder)
+    if spec is None:
+        return None
+    if pixel_format in (NVENC_TEN_BIT_PIXEL_FORMAT, CPU_TEN_BIT_PIXEL_FORMAT):
+        return TEN_BIT_PROFILE
+    return spec.profile
 
 
 def choose_container(source_ext: str, layout: StreamLayout, container_policy: str, family: str) -> str:
@@ -185,6 +229,7 @@ def build_encode_plan(
     if primary is None:
         raise ValueError("주 영상 스트림이 없어 인코딩 계획을 만들 수 없습니다")
     container = choose_container(source_ext, layout, container_policy, spec.family)
+    pixel_format = resolve_pixel_format(encoder, layout)
     color = ColorInfo(
         primaries=primary.color_primaries,
         transfer=primary.color_transfer,
@@ -209,6 +254,9 @@ def build_encode_plan(
         scale_filter=scale_filter,
         crop_filter=crop_filter,
         maxrate_kbps=maxrate_kbps,
+        pixel_format=pixel_format,
+        profile=resolve_profile(encoder, pixel_format),
+        downgrade_reason=ten_bit_downgrade_reason(spec.family, layout.is_10bit, layout.is_hdr),
         tag_mode=tag_mode,
         tag_name=tag_name,
         tag_keywords=tag_keywords,

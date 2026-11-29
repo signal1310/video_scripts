@@ -109,6 +109,49 @@ class PlannedCommandTests(unittest.TestCase):
         assert planned is not None
         self.assertTrue(planned.command_line.startswith('"C:\\tools dir\\ffmpeg.exe"'))
 
+    def test_ten_bit_sdr_command_uses_ten_bit_pixel_format_for_hevc(self) -> None:
+        """10비트 SDR 원본의 예정 명령이 HEVC에서는 p010le와 main10을, H.264에서는 yuv420p를 씀"""
+        summary = (
+            '[{"kind": "video", "codec": "hevc", "attached_pic": false,'
+            ' "pix_fmt": "yuv420p10le"}]'
+        )
+        ev = make_eval(
+            make_video(filename="tenbit.mkv", is_10bit=True, stream_summary=summary),
+            smart_action=SmartAction.ENCODE_OVER,
+        )
+        hevc = planned_command_for_evaluation(ev, _config())
+        assert hevc is not None
+        self.assertIn("p010le", hevc.command_line)
+        self.assertIn("main10", hevc.command_line)
+        h264_config = _config()
+        h264_config.encode.encode_codec = "libx264"
+        h264 = planned_command_for_evaluation(ev, h264_config)
+        assert h264 is not None
+        self.assertIn("yuv420p", h264.command_line)
+        self.assertNotIn("main10", h264.command_line)
+
+    def test_old_summary_without_pixel_format_uses_ten_bit_command(self) -> None:
+        """픽셀 형식이 없는 이전 요약도 판정의 10비트 값을 써서 실제 인코딩과 같은 10비트 명령을 보임"""
+        ev = make_eval(
+            make_video(filename="oldcache.mkv", is_10bit=True, stream_summary=_LAYOUT_SUMMARY),
+            smart_action=SmartAction.ENCODE_OVER,
+        )
+        planned = planned_command_for_evaluation(ev, _config())
+        assert planned is not None
+        self.assertIn("p010le", planned.command_line)
+        self.assertIn("main10", planned.command_line)
+
+    def test_old_summary_of_hdr_source_stays_eight_bit(self) -> None:
+        """HDR 원본은 픽셀 형식이 없는 요약이어도 8비트 정책을 그대로 따름"""
+        ev = make_eval(
+            make_video(filename="hdr.mkv", is_10bit=True, is_hdr=True, stream_summary=_LAYOUT_SUMMARY),
+            smart_action=SmartAction.ENCODE_OVER,
+        )
+        planned = planned_command_for_evaluation(ev, _config())
+        assert planned is not None
+        self.assertIn("yuv420p", planned.command_line)
+        self.assertNotIn("main10", planned.command_line)
+
     def test_returns_none_when_plan_cannot_be_built(self) -> None:
         """계획 빌더가 실패하면 None을 돌려줌"""
         ev = make_eval(make_video(filename="clip.mp4"), smart_action=SmartAction.ENCODE_OVER)

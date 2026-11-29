@@ -74,8 +74,8 @@ def _video_encode_args(plan: EncodePlan, out_index: int) -> list[str]:
         raise ValueError(f"인자 구성이 확정되지 않은 인코더입니다: {plan.encoder}")
     args = ["-c:v:" + str(out_index), plan.encoder]
     args += [_vopt(token, out_index) if token.startswith("-") else token for token in spec.base_args]
-    if spec.profile is not None:
-        args += [_vopt("-profile:v", out_index), spec.profile]
+    if plan.profile is not None:
+        args += [_vopt("-profile:v", out_index), plan.profile]
     args += [_vopt(spec.quality_option, out_index), _quality_text(plan, spec.integer_scale)]
     args += [_vopt("-pix_fmt", out_index), plan.pixel_format]
     filter_chain = ",".join(

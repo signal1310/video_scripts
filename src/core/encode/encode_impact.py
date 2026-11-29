@@ -19,6 +19,7 @@ from src.core.encode.encode_plan import (
     CONTAINER_MP4,
     choose_container,
     plan_stream_actions,
+    ten_bit_downgrade_reason,
 )
 from src.core.encode.stream_layout import (
     BITMAP_SUBTITLE_CODECS,
@@ -29,6 +30,7 @@ from src.core.encode.stream_layout import (
     StreamInfo,
     StreamLayout,
 )
+from src.core.encoder_specs import keeps_ten_bit_output
 from src.core.models import VideoEvaluation
 
 IMPACT_CROP_BARS: str = "crop_black_bars"
@@ -123,6 +125,13 @@ class EncodeImpactSummary:
         return len(self.unknown_filenames)
 
 
+def _int_at_least_one(value: object) -> int:
+    """저장된 양의 정수 값. 없거나 0 이하이면 0"""
+    if isinstance(value, int) and value > 0:
+        return value
+    return 0
+
+
 def parse_stream_summary_layout(stream_summary: str) -> StreamLayout | None:
     """저장된 stream_summary JSON을 StreamLayout으로 변환. 비어 있거나 잘못된 형식이면 None"""
     if not stream_summary:
@@ -155,6 +164,8 @@ def parse_stream_summary_layout(stream_summary: str) -> StreamLayout | None:
                 is_attached_pic=bool(item.get("attached_pic", False)),
                 side_data_types=side_types,
                 field_order=str(item.get("field_order", "")).lower(),
+                pix_fmt=str(item.get("pix_fmt", "")).lower(),
+                bits_per_raw_sample=_int_at_least_one(item.get("bits_per_raw_sample")),
             )
         )
     return StreamLayout(streams=tuple(streams))
@@ -263,8 +274,13 @@ def summarize_encode_impact(
             buckets_map[IMPACT_AUDIO_AAC].append(video.filename)
         if source_ext != container:
             buckets_map[IMPACT_CONTAINER_CHANGED].append(video.filename)
-        if video.is_10bit:
+        if video.is_10bit and not keeps_ten_bit_output(family, video.is_10bit, video.is_hdr):
+            # - 10비트 SDR 원본을 HEVC로 인코딩하면 10비트를 유지하므로 이 항목에 들지 않음(결정 27)
+            # - HDR 원본은 판정에서 계속 보존하므로 인코딩 대상에 들지 않고, 들어와도 8비트 출력이면 손실로 셈
             buckets_map[IMPACT_TEN_BIT_TO_EIGHT].append(video.filename)
+            details_map[IMPACT_TEN_BIT_TO_EIGHT].append(
+                (video.filename, ten_bit_downgrade_reason(family, video.is_10bit, video.is_hdr))
+            )
         if (layout.is_vr or video.filename in vr_filenames) and container == CONTAINER_MP4:
             buckets_map[IMPACT_VR_STEREO_LOST].append(video.filename)
 

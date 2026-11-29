@@ -539,6 +539,11 @@ class EncodeRunner:
         )
         if verdict is GateVerdict.PASS:
             done_reason = tag_notice or attempt.tuning_reason
+            if plan.downgrade_reason:
+                # - 10비트 원본을 8비트로 저장한 사유를 결과 사유에 남김(결정 27)
+                done_reason = (
+                    f"{plan.downgrade_reason} / {done_reason}" if done_reason else plan.downgrade_reason
+                )
             surge = self._transform_surge_reason(job, output_bytes)
             if surge is not None:
                 reason = f"{done_reason} / {surge}" if done_reason else surge

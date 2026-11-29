@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-from PyQt6.QtCore import QEvent, QObject, QPoint, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import (
     QApplication,
@@ -44,6 +44,7 @@ from src.gui.widgets.floating_popup import (
     FLOATING_POPUP_SCREEN_MARGIN,
     FloatingPopupFrame,
     inherit_stays_on_top,
+    is_widget_alive,
 )
 
 # - 팝오버 폭은 프로토타입 v11의 520px를 그대로 씀
@@ -205,6 +206,36 @@ class _RuleRow(QFrame):
         self._edit = edit
         edit.returnPressed.connect(self._commit)
         edit.editingFinished.connect(self._commit)
+        self._schedule_focus()
+
+    def commit_edit(self) -> None:
+        """인라인 입력 칸을 기존 확정 경로로 마침
+
+        - 확정 검증과 반영 판단은 입력 칸의 editingFinished 경로와 같은 `_commit`을 씀
+        """
+        self._commit()
+
+    def focus_edit(self) -> None:
+        """편집 중인 입력 칸에 다시 포커스를 두고 전체 선택"""
+        if self._edit is not None:
+            self._schedule_focus()
+
+    def _schedule_focus(self) -> None:
+        """포커스를 다음 이벤트 처리로 미뤄 입력 칸에 둠
+
+        - 이벤트 처리 중에 setFocus를 부르면 이어지는 마우스 처리에서 스크롤 영역이 포커스를 가져가
+          글자를 입력할 수 없으므로, 그 처리가 끝난 뒤에 다시 잡음
+        """
+        QTimer.singleShot(0, self._focus_edit)
+
+    def _focus_edit(self) -> None:
+        """지금 열린 입력 칸에 포커스를 두고 전체 선택
+
+        - 목록을 다시 그려 입력 칸이 지워진 뒤 예약된 호출이 와도 안전하게 넘김
+        """
+        edit = self._edit
+        if edit is None or not is_widget_alive(edit):
+            return
         edit.setFocus()
         edit.selectAll()
 
@@ -745,15 +776,49 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
     def _on_row_delete(self, index: int) -> None:
         self.remove_rule(index)
 
+    def _editing_row(self) -> _RuleRow | None:
+        """지금 인라인 편집 중인 줄. 편집 중이 아니면 None"""
+        index = self._editing_index
+        if index is None:
+            return None
+        rows = self.rule_rows()
+        if not 0 <= index < len(rows):
+            return None
+        row = rows[index]
+        return row if row.is_editing else None
+
+    def _commit_inline_edit(self) -> None:
+        """열린 인라인 편집을 기존 확정 경로로 한 번 마침
+
+        - 빈 문구, 중복, 구문 오류면 기존 확정 처리대로 원래 문구를 유지함
+        """
+        row = self._editing_row()
+        if row is not None:
+            row.commit_edit()
+
     def _on_row_edit_requested(self, index: int) -> None:
+        """한 번에 한 줄만 편집하도록 열린 편집을 정리한 뒤 요청한 줄을 엶
+
+        - 같은 줄을 다시 누르면 열린 입력 칸에 포커스만 되돌림
+        - 다른 줄을 누르면 열린 편집을 확정해 반영한 뒤, 다시 그린 줄에서 새 편집을 엶
+        - 확정이 목록을 다시 그리므로 새 줄은 확정 뒤에 다시 찾음
+        """
+        editing = self._editing_row()
+        if editing is not None:
+            if self._editing_index == index:
+                editing.focus_edit()
+                return
+            self._commit_inline_edit()
         rows = self.rule_rows()
         if not 0 <= index < len(rows):
             return
         self._editing_index = index
         rows[index].begin_edit()
 
-    def _on_row_edit_cancelled(self, _index: int) -> None:
-        self._editing_index = None
+    def _on_row_edit_cancelled(self, index: int) -> None:
+        """취소된 줄이 지금 선택된 편집 줄일 때만 선택을 비움"""
+        if self._editing_index == index:
+            self._editing_index = None
 
     def _on_row_edit_committed(self, index: int, text: str) -> None:
         """인라인 편집 확정. 중복이나 구문 오류면 원래 문구로 되돌림"""

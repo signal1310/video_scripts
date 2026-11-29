@@ -26,6 +26,7 @@ from tests._gui_helpers import GuiTestCase
 _APP = QApplication.instance() or QApplication([])
 # - PyQt6 스텁이 QTest.mouseClick을 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
 _send_mouse_click: Callable[..., None] = QTest.mouseClick
+_send_key_clicks: Callable[..., None] = QTest.keyClicks
 
 
 def make_video(filename: str, duration: float, codec: str = "h264") -> VideoProps:
@@ -552,6 +553,116 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertTrue(dlg.input_rule.isVisible())
         self.assertTrue(dlg.btn_undo.isVisible())
         self.assertEqual(len(dlg.rule_rows()), 12)
+
+    def test_switching_rows_commits_draft_and_keeps_single_editor(self) -> None:
+        """한 줄을 편집하다 다른 줄을 누르면 기존 초안이 확정되고 새 줄만 편집되는지 검증
+
+        - 실제 마우스 클릭과 키 입력으로 확인해 새 줄의 입력 칸이 글자를 받는지 봄
+        """
+        dlg = self.make_popover(active=("sample", "other"))
+        dlg.show_clamped_at(QPoint(0, 0))
+        _APP.processEvents()
+        first = dlg.rule_rows()[0]
+        _send_mouse_click(first.text, Qt.MouseButton.LeftButton)
+        _APP.processEvents()
+        edit = first.inline_edit
+        assert edit is not None
+        _send_key_clicks(edit, "_x")
+        self.assertEqual(edit.text(), "_x")
+        _send_mouse_click(dlg.rule_rows()[1].text, Qt.MouseButton.LeftButton)
+        _APP.processEvents()
+        self.assertEqual(dlg.get_tokens()[0], ["_x", "other"])
+        rows = dlg.rule_rows()
+        self.assertEqual([row.is_editing for row in rows], [False, True])
+        new_edit = rows[1].inline_edit
+        assert new_edit is not None
+        self.assertEqual(new_edit.text(), "other")
+        self.assertTrue(new_edit.hasFocus())
+        self.assertEqual(len([row for row in rows if row.inline_edit is not None]), 1)
+        _send_key_clicks(new_edit, "_y")
+        self.assertEqual(new_edit.text(), "_y")
+
+    def test_switching_rows_with_invalid_draft_keeps_original_rule(self) -> None:
+        """잘못된 초안을 둔 채 다른 줄을 누르면 검증으로 원래 규칙을 유지하고 새 줄만 편집하는지 검증"""
+        dlg = self.make_popover(active=("sample", "other"))
+        dlg.show_clamped_at(QPoint(0, 0))
+        _APP.processEvents()
+        first = dlg.rule_rows()[0]
+        _send_mouse_click(first.text, Qt.MouseButton.LeftButton)
+        _APP.processEvents()
+        edit = first.inline_edit
+        assert edit is not None
+        edit.setText("other")
+        # - 마우스로 포커스를 옮기기 전에도 열려 있던 초안을 확정해야 함
+        dlg.rule_rows()[1].text.clicked.emit()
+        _APP.processEvents()
+        self.assertEqual(dlg.get_tokens()[0], ["sample", "other"])
+        self.assertIn("이미 동일한 예외 규칙", dlg.lbl_error.text())
+        rows = dlg.rule_rows()
+        self.assertEqual([row.is_editing for row in rows], [False, True])
+        self.assertEqual(len([row for row in rows if row.inline_edit is not None]), 1)
+        new_edit = rows[1].inline_edit
+        assert new_edit is not None
+        self.assertTrue(new_edit.hasFocus())
+
+    def test_clicking_same_row_keeps_the_open_editor(self) -> None:
+        """같은 줄을 다시 눌러도 입력 칸이 새로 생기지 않고 초안이 유지되는지 검증"""
+        dlg = self.make_popover(active=("sample",))
+        dlg.show_clamped_at(QPoint(0, 0))
+        _APP.processEvents()
+        row = dlg.rule_rows()[0]
+        row.text.clicked.emit()
+        _APP.processEvents()
+        edit = row.inline_edit
+        assert edit is not None
+        edit.setText("draft")
+        dlg.rule_rows()[0].text.clicked.emit()
+        _APP.processEvents()
+        self.assertEqual(dlg.rule_rows()[0].inline_edit, edit)
+        self.assertEqual(edit.text(), "draft")
+        self.assertTrue(edit.hasFocus())
+        self.assertEqual(dlg.get_tokens()[0], ["sample"])
+
+    def test_escape_after_switching_rows_cancels_only_the_new_editor(self) -> None:
+        """줄을 바꾼 뒤 Esc를 누르면 새 줄 편집만 취소되고 확정한 초안은 남는지 검증"""
+        dlg = self.make_popover(active=("sample", "other"))
+        dlg.show_clamped_at(QPoint(0, 0))
+        _APP.processEvents()
+        _send_mouse_click(dlg.rule_rows()[0].text, Qt.MouseButton.LeftButton)
+        _APP.processEvents()
+        first_edit = dlg.rule_rows()[0].inline_edit
+        assert first_edit is not None
+        first_edit.setText("sample_x")
+        _send_mouse_click(dlg.rule_rows()[1].text, Qt.MouseButton.LeftButton)
+        _APP.processEvents()
+        second_edit = dlg.rule_rows()[1].inline_edit
+        assert second_edit is not None
+        _send_key_clicks(second_edit, "_y")
+        self.assertEqual(second_edit.text(), "_y")
+        event = QKeyEvent(
+            QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier
+        )
+        self.assertTrue(dlg.eventFilter(dlg, event))
+        self.assertTrue(dlg.isVisible())
+        self.assertEqual(dlg.get_tokens()[0], ["sample_x", "other"])
+        self.assertEqual([row.is_editing for row in dlg.rule_rows()], [False, False])
+
+    def test_delete_then_click_row_opens_fresh_editor(self) -> None:
+        """편집 중인 줄을 지운 뒤 남은 줄을 누르면 새 편집이 한 번만 열리는지 검증"""
+        dlg = self.make_popover(active=("sample", "other"))
+        dlg.show_clamped_at(QPoint(0, 0))
+        _APP.processEvents()
+        _send_mouse_click(dlg.rule_rows()[0].text, Qt.MouseButton.LeftButton)
+        _APP.processEvents()
+        dlg.rule_rows()[0].btn_delete.click()
+        self.assertEqual(dlg.get_tokens()[0], ["other"])
+        _send_mouse_click(dlg.rule_rows()[0].text, Qt.MouseButton.LeftButton)
+        _APP.processEvents()
+        rows = dlg.rule_rows()
+        self.assertEqual([row.is_editing for row in rows], [True])
+        edit = rows[0].inline_edit
+        assert edit is not None
+        self.assertTrue(edit.hasFocus())
 
     def _outside_host(self, dlg: ExceptionRulesDialog, host: QWidget) -> int:
         """팝오버가 호스트 창 안쪽 아래 끝을 넘은 픽셀 수. 넘지 않으면 0"""

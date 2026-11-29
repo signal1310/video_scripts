@@ -370,6 +370,34 @@ class FolderAutocompletePopupTests(unittest.TestCase):
         self.assertNotIn("Up", KEY_HINT)
         self.assertNotIn("Down", KEY_HINT)
 
+    def test_footer_spacing_separates_keycaps_from_the_action_text(self) -> None:
+        """키캡 안은 좁게, 키캡과 설명 글, 키 묶음 사이는 더 넓게 띄우는지 검증"""
+        key_row = self._popup._footer_layout
+        self.assertEqual(key_row.spacing(), module._KEYCAP_GAP_PX)
+        label_gaps: list[int] = []
+        group_gaps: list[int] = []
+        previous_was_label = False
+        for index in range(key_row.count()):
+            item = key_row.itemAt(index)
+            assert item is not None
+            widget = item.widget()
+            if widget is not None:
+                previous_was_label = widget.objectName() == _FOOTER_OBJECT_NAME
+                continue
+            # - 끝의 빈 stretch는 묶음 사이 간격이 아님
+            spacer = item.spacerItem()
+            if spacer is None or spacer.expandingDirections() & Qt.Orientation.Horizontal:
+                continue
+            if previous_was_label:
+                group_gaps.append(item.sizeHint().width())
+            else:
+                label_gaps.append(item.sizeHint().width())
+            previous_was_label = False
+        self.assertEqual(label_gaps, [module._KEYCAP_LABEL_GAP_PX] * len(module.KEY_HINT_GROUPS))
+        self.assertEqual(group_gaps, [module._KEY_GROUP_GAP_PX] * (len(module.KEY_HINT_GROUPS) - 1))
+        self.assertLess(module._KEYCAP_GAP_PX, module._KEYCAP_LABEL_GAP_PX)
+        self.assertLess(module._KEYCAP_LABEL_GAP_PX, module._KEY_GROUP_GAP_PX)
+
     def test_footer_width_keeps_the_key_hint_inside_the_popup(self) -> None:
         """앵커가 좁아도 하단 키 안내 폭만큼 팝업을 넓혀 잘리지 않게 함을 검증"""
         self._anchor.resize(40, 24)

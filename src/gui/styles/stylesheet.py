@@ -232,7 +232,7 @@ QListWidget#PathAutocompleteList::item:selected:!active {{
 }}
 QLabel#PathAutocompleteFooter {{
     color: {p.text_muted};
-    font-size: 8pt;
+    font-size: 7.5pt;
     background-color: transparent;
 }}
 /* 진행 막대의 트랙과 채움은 FillProgressBar가 팔레트 토큰으로 직접 그림 */

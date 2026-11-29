@@ -73,7 +73,15 @@ class TestStylesheet(GuiTestCase):
             self.assertIn(f"border: 1px solid {palette.btn_border};", block)
             self.assertIn(f"border-right: 1px solid {palette.border_focus};", block)
             self.assertIn(f"border-bottom: 2px solid {palette.border_focus};", block)
-            self.assertIn("border-radius: 4px;", block)
+            self.assertIn("border-radius: 3px;", block)
+            self.assertIn("padding: 0px 3px;", block)
+            self.assertIn("font-size: 7.5pt;", block)
+
+    def test_path_autocomplete_footer_text_matches_the_keycap_type(self) -> None:
+        """하단 개수, 행동 설명 글씨가 키캡과 같은 작은 크기로 그려지는지 검증"""
+        for palette in (LIGHT_PALETTE, DARK_PALETTE):
+            block = self._qss_block(_build_common_qss(palette), "QLabel#PathAutocompleteFooter")
+            self.assertIn("font-size: 7.5pt;", block)
 
     @staticmethod
     def _qss_block(qss: str, selector: str) -> str:

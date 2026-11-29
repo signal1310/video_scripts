@@ -49,7 +49,9 @@ _FOOTER_OBJECT_NAME: str = "PathAutocompleteFooter"
 # - 드라이브 문자만 입력했을 때 드라이브 루트로 올리며 붙이는 구분자
 _DRIVE_ROOT_SEPARATOR: str = "\\"
 _KEYCAP_GAP_PX: int = 3
-_KEY_GROUP_GAP_PX: int = 8
+# - 키캡 묶음과 그 설명 글 사이를 넓혀 키캡이 설명에 붙어 보이지 않게 함
+_KEYCAP_LABEL_GAP_PX: int = 5
+_KEY_GROUP_GAP_PX: int = 12
 _FOLDER_ICON_NAME: str = "folder"
 _FOLDER_ROW_ICON_SIZE_PX: int = 14
 _LIST_MAX_HEIGHT_PX: int = 232
@@ -267,6 +269,7 @@ class FolderAutocompletePopup(FloatingPopupFrame):
                 key_row.addSpacing(_KEY_GROUP_GAP_PX)
             for key in keys:
                 key_row.addWidget(self._keycap(key, card))
+            key_row.addSpacing(_KEYCAP_LABEL_GAP_PX)
             action_label = QLabel(action, card)
             action_label.setObjectName(_FOOTER_OBJECT_NAME)
             key_row.addWidget(action_label)

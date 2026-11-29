@@ -291,9 +291,9 @@ QLabel#PathAutocompleteKeycap {{
     border: 1px solid {p.btn_border};
     border-right: 1px solid {p.border_focus};
     border-bottom: 2px solid {p.border_focus};
-    border-radius: 4px;
-    padding: 1px 4px;
-    font-size: 8pt;
+    border-radius: 3px;
+    padding: 0px 3px;
+    font-size: 7.5pt;
     font-weight: 600;
 }}
 QFrame#FilterBar QPushButton {{

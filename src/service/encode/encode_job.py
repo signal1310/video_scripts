@@ -11,6 +11,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from src.core.compat_level import DEFAULT_COMPAT_LEVEL
 from src.core.config import BitrateModelConfig, ClassifierConfig, ExecutionConfig, ThresholdsConfig
 from src.core.encode.encode_concurrency import resolve_concurrency
 from src.core.encode.encode_gate import GatePurpose, purpose_for_evaluation
@@ -54,6 +55,8 @@ class EncodeSettings:
     after_complete: str
     encode_tag_mode: str = ENCODE_TAG_MODE_VISIBLE
     encode_tag_name: str = DEFAULT_ENCODE_TAG_NAME
+    # - 호환성 기준(자동 / 레벨 6.2 + 품질값 보정). 배치 시작 시 설정 사본
+    compat_level: str = DEFAULT_COMPAT_LEVEL
     # - 품질값 자동 조절 한도, 사전 예측 중단 기준, 인코딩 중 자동 중단 기준(배치 시작 시 설정 사본)
     protect_cq_delta_max: float = PROTECT_CQ_DELTA_MAX
     sample_saving_discard_factor: float = SAMPLE_SAVING_DISCARD_FACTOR
@@ -80,6 +83,7 @@ class EncodeSettings:
             after_complete=execution.after_complete,
             encode_tag_mode=execution.encode_tag_mode,
             encode_tag_name=execution.encode_tag_name,
+            compat_level=config.encode.compat_level,
             protect_cq_delta_max=execution.protect_cq_delta_max,
             sample_saving_discard_factor=execution.sample_saving_discard_factor,
             early_stop_margin=execution.early_stop_margin,
@@ -105,6 +109,7 @@ class EncodeSettings:
             after_complete=str(raw["after_complete"]),
             encode_tag_mode=str(raw.get("encode_tag_mode", ENCODE_TAG_MODE_VISIBLE)),
             encode_tag_name=str(raw.get("encode_tag_name", DEFAULT_ENCODE_TAG_NAME)),
+            compat_level=str(raw.get("compat_level", DEFAULT_COMPAT_LEVEL)),
             protect_cq_delta_max=float(raw.get("protect_cq_delta_max", PROTECT_CQ_DELTA_MAX)),
             sample_saving_discard_factor=float(
                 raw.get("sample_saving_discard_factor", SAMPLE_SAVING_DISCARD_FACTOR)

@@ -96,6 +96,7 @@ def _criteria_keys() -> set[str]:
 def _execution_keys() -> set[str]:
     return {
         *(f"execution.{f.name}" for f in fields(ExecutionConfig)),
+        "analysis.encode.compat_level",
         "analysis.encode.encode_codec",
         "analysis.encode.encode_speed_factor",
         "analysis.encode.precise_quality_mode",
@@ -157,7 +158,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
     """설정 대화상자의 배치, 바인딩, 검색, 저장과 초기화 검증"""
 
     def test_rows_cover_every_setting_by_category(self) -> None:
-        """범주별 행이 67개 설정(코어 65 + GUI 2)을 빠짐없이 덮는지 검증"""
+        """범주별 행이 68개 설정(코어 66 + GUI 2)을 빠짐없이 덮는지 검증"""
         dialog, _root, _path = self._isolated_dialog()
 
         expected = {
@@ -166,7 +167,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             SettingsDialog.TAB_CRITERIA: _criteria_keys(),
             SettingsDialog.TAB_EXECUTION: _execution_keys(),
         }
-        self.assertEqual(len(dialog._rows), 68)
+        self.assertEqual(len(dialog._rows), 69)
         for page, keys in expected.items():
             with self.subTest(page=page):
                 actual = {key for key, row_page in dialog._row_pages.items() if row_page == page}

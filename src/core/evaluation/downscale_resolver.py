@@ -3,7 +3,7 @@
 from dataclasses import dataclass, replace
 
 from src.core.config import ClassifierConfig
-from src.core.encoder_specs import get_encode_codec_family, resolve_level_cap_kbps
+from src.core.encoder_specs import get_encode_codec_family, resolve_expected_size_cap_kbps
 from src.core.evaluation.classification_policy import DownscaleEstimate, should_use_low_quality_preset
 from src.core.evaluation.quality_metrics import (
     calc_optimal_pair,
@@ -256,7 +256,9 @@ def resolve_downscale(
                 corrected_target_kbps(target_opt_kbps, config.encode.encode_codec),
                 tier.max_bitrate_kbps,
             ),
-            resolve_level_cap_kbps(config.encode.encode_codec, out_w, out_h, vid.fps),
+            resolve_expected_size_cap_kbps(
+                config.encode.encode_codec, out_w, out_h, vid.fps, config.encode.compat_level
+            ),
         ),
         output_delta_cq=0.0,
         encoder=config.encode.encode_codec,

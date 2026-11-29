@@ -46,8 +46,11 @@ _APP = QApplication.instance() or QApplication([])
 _TAB_TITLE: str = "인코딩"
 _CODEC_KEY: str = "analysis.encode.encode_codec"
 _SPEED_KEY: str = "analysis.encode.encode_speed_factor"
+_COMPAT_LEVEL_KEY: str = "analysis.encode.compat_level"
 _PRECISE_MODE_KEY: str = "analysis.encode.precise_quality_mode"
-_ENCODE_KEYS: frozenset[str] = frozenset({_CODEC_KEY, _SPEED_KEY, _PRECISE_MODE_KEY})
+_ENCODE_KEYS: frozenset[str] = frozenset(
+    {_CODEC_KEY, _COMPAT_LEVEL_KEY, _SPEED_KEY, _PRECISE_MODE_KEY}
+)
 _CONTAINER_KEY: str = "execution.container_policy"
 _EXECUTION_KEYS: frozenset[str] = frozenset(f"execution.{f.name}" for f in dataclasses.fields(ExecutionConfig))
 _RECOMMEND_TARGET: str = "src.gui.settings.execution_sections.detect_recommended_encode_speed"
@@ -144,7 +147,7 @@ def _non_default_config() -> ExecutionConfig:
 
 
 def _non_default_encode() -> EncodeConfig:
-    return EncodeConfig(encode_codec="libx264", encode_speed_factor=2.5, precise_quality_mode="all")
+    return EncodeConfig(encode_codec="libx264", compat_level="l62", encode_speed_factor=2.5, precise_quality_mode="all")
 
 
 class ExecutionTabPanelTests(GuiTestCase):
@@ -162,7 +165,7 @@ class ExecutionTabPanelTests(GuiTestCase):
         )
 
     def test_rows_cover_every_execution_key_and_the_two_encode_keys(self) -> None:
-        """실행 설정 17개 필드마다 행이 있고, 목표 인코딩 방식, 기준 배속, 품질값 정밀 결정 행이 추가로 있는지 검증"""
+        """실행 설정 17개 필드마다 행이 있고, 목표 인코딩 방식, 호환성 기준, 기준 배속, 품질값 정밀 결정 행이 추가로 있는지 검증"""
         panel = self._panel()
         self.assertEqual(panel.row_keys, _EXECUTION_KEYS | _ENCODE_KEYS)
         self.assertEqual(len(_EXECUTION_KEYS), 17)
@@ -184,7 +187,12 @@ class ExecutionTabPanelTests(GuiTestCase):
         self.assertEqual(panel.read(), cfg)
         self.assertEqual(
             panel.encode_values(),
-            {"encode_codec": "libx264", "encode_speed_factor": 2.5, "precise_quality_mode": "all"},
+            {
+                "encode_codec": "libx264",
+                "compat_level": "l62",
+                "encode_speed_factor": 2.5,
+                "precise_quality_mode": "all",
+            },
         )
 
     def test_load_does_not_emit_changed_or_recommend_speed(self) -> None:

@@ -22,7 +22,7 @@ from src.core.encode.encode_plan import (
 from src.core.encode.encode_tag_plan import format_mkv_keywords
 from src.core.encode.stream_layout import KIND_ATTACHMENT, KIND_AUDIO, KIND_SUBTITLE, KIND_VIDEO
 from src.core.encode_tag import ENCODE_TAG_MODE_OFF
-from src.core.encoder_specs import get_encoder_spec
+from src.core.encoder_specs import encoder_base_args, get_encoder_spec
 from src.core.quality_target import to_encoder_quality
 
 FFMPEG_EXECUTABLE_DEFAULT: str = "ffmpeg"
@@ -73,7 +73,8 @@ def _video_encode_args(plan: EncodePlan, out_index: int) -> list[str]:
     if spec is None or spec.quality_option is None:
         raise ValueError(f"인자 구성이 확정되지 않은 인코더입니다: {plan.encoder}")
     args = ["-c:v:" + str(out_index), plan.encoder]
-    args += [_vopt(token, out_index) if token.startswith("-") else token for token in spec.base_args]
+    base_args = encoder_base_args(spec, plan.compat_level)
+    args += [_vopt(token, out_index) if token.startswith("-") else token for token in base_args]
     if plan.profile is not None:
         args += [_vopt("-profile:v", out_index), plan.profile]
     args += [_vopt(spec.quality_option, out_index), _quality_text(plan, spec.integer_scale)]

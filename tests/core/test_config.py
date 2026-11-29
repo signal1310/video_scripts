@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from src.core import paths as paths_mod
+from src.core.compat_level import COMPAT_LEVEL_AUTO, COMPAT_LEVEL_L62
 from src.core.config import (
     CORE_SETTING_COUNT,
     DEFAULT_FRAME_ANALYSIS_MODE,
@@ -140,6 +141,17 @@ class TestConfigModule(unittest.TestCase):
                 clamped = ClassifierConfig.from_dict({"analysis": {"encode": {"baseline_cq": raw_value}}})
                 self.assertEqual(clamped.encode.baseline_cq, expected)
 
+    def test_compat_level_default_roundtrip_and_invalid_fallback(self) -> None:
+        """호환성 기준 기본값이 자동이고, 저장 왕복과 모르는 값 폴백을 지키는지 검증"""
+        self.assertEqual(ClassifierConfig().encode.compat_level, COMPAT_LEVEL_AUTO)
+        saved = ClassifierConfig(encode=EncodeConfig(compat_level=COMPAT_LEVEL_L62))
+        restored = ClassifierConfig.from_dict(saved.to_dict())
+        self.assertEqual(restored.encode.compat_level, COMPAT_LEVEL_L62)
+        for raw_value in ("unknown", "", "6.2"):
+            with self.subTest(raw=raw_value):
+                parsed = ClassifierConfig.from_dict({"analysis": {"encode": {"compat_level": raw_value}}})
+                self.assertEqual(parsed.encode.compat_level, COMPAT_LEVEL_AUTO)
+
     def test_get_codec_weight_lookup(self) -> None:
         """대소문자, 공백 및 미등록 코덱에 대해 적절한 상대 비트레이트 가중치를 반환하는지 검증"""
         cfg = ClassifierConfig()
@@ -236,7 +248,7 @@ class TestConfigModule(unittest.TestCase):
     def test_dataclass_metadata_bounds_and_core_setting_count(self) -> None:
         """데이터클래스 메타데이터 경계와 CORE_SETTING_COUNT, DEFAULT_PATHS 기준 정의를 검증"""
         bounds = collect_setting_bounds()
-        self.assertEqual(CORE_SETTING_COUNT, 66)
+        self.assertEqual(CORE_SETTING_COUNT, 67)
         self.assertFalse(hasattr(DEFAULT_PATHS, "root_dir"))
         self.assertEqual(DEFAULT_PATHS.recent_dirs, [])
         self.assertIn("over_bitrate_ratio", bounds)

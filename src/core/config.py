@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Any, TypeVar
 
 from src.core.codec_groups import find_codec_group, get_static_codec_weight
+from src.core.compat_level import DEFAULT_COMPAT_LEVEL, VALID_COMPAT_LEVELS
 from src.core.encode_tag import (
     DEFAULT_ENCODE_TAG_NAME,
     ENCODE_TAG_MODE_VISIBLE,
@@ -187,6 +188,12 @@ class EncodeConfig:
     encode_codec: str = field(
         default=DEFAULT_ENCODE_CODEC,
         metadata=setting_meta("목표 인코딩 코덱, 방식 (추천 배속 산출 및 예상 시간 안내 기준)"),
+    )
+    compat_level: str = field(
+        default=DEFAULT_COMPAT_LEVEL,
+        metadata=setting_meta(
+            "호환성 기준 (auto: 자동, l62: 레벨 6.2 + 품질값 보정, NVENC HEVC/H.264 전용)"
+        ),
     )
     encode_speed_factor: float = field(
         default=DEFAULT_ENCODE_SPEED_FACTOR,
@@ -621,6 +628,8 @@ def _parse_encode_section(raw: Mapping[str, Any]) -> EncodeConfig:
     parsed.baseline_cq = clamp_baseline_cq(parsed.baseline_cq)
     if parsed.encode_codec not in VALID_ENCODE_CODECS:
         parsed.encode_codec = DEFAULT_ENCODE_CODEC
+    if parsed.compat_level not in VALID_COMPAT_LEVELS:
+        parsed.compat_level = DEFAULT_COMPAT_LEVEL
     if parsed.max_resolution_tier not in VALID_MAX_RESOLUTION_TIERS:
         parsed.max_resolution_tier = NO_MAX_RESOLUTION
     if parsed.max_resolution_basis not in VALID_MAX_RESOLUTION_BASES:

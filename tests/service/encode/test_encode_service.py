@@ -16,6 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 from unittest import mock
 
+from src.core.compat_level import COMPAT_LEVEL_AUTO, COMPAT_LEVEL_L62
 from src.core.config import (
     NAME_CONFLICT_OVERWRITE,
     NAME_CONFLICT_SETTINGS_SUBDIR,
@@ -151,6 +152,7 @@ class _FakeEncoder:
         *,
         output_bytes: int = OUTPUT_BYTES,
         sample_bytes: int = 0,
+        segment_size: int | Callable[[Sequence[str]], int] | None = None,
         returncode: Any = None,
         block: threading.Event | None = None,
         before_finish: Callable[[], None] | None = None,
@@ -164,7 +166,11 @@ class _FakeEncoder:
         self.resumed: int = 0
         self.priorities: list[str] = []
         self._output_bytes: int = output_bytes
-        self._sample_bytes: int = sample_bytes
+        if segment_size is None:
+            segment_size = sample_bytes
+        self._segment_size: Callable[[Sequence[str]], int] = (
+            segment_size if callable(segment_size) else (lambda _args: segment_size)
+        )
         self._returncode: Any = returncode if returncode is not None else (lambda _args: 0)
         self._block: threading.Event | None = block
         self._gates: dict[str, threading.Event] = dict(gates or {})
@@ -199,7 +205,7 @@ class _FakeProcess:
         part = self._args[-1]
         if os.path.basename(part).startswith("seg_"):
             with open(part, "wb") as handle:
-                handle.write(b"r" * self._owner._sample_bytes)
+                handle.write(b"r" * int(self._owner._segment_size(self._args)))
             self._owner.started.set()
             self._owner.launched.release()
             return
@@ -2337,6 +2343,94 @@ class TestTenBitDowngradeReason(_ServiceCase):
         )
         self.assertIs(item.state, EncodeState.DONE)
         self.assertNotIn(TEN_BIT_H264_DOWNGRADE_REASON, item.reason)
+
+
+class TestCompatLevelFlow(_ServiceCase):
+    """호환성 기준 레벨 6.2 품질값 보정이 본 인코딩 인자와 결과 사유에 반영되는지 검증"""
+
+    _AUTO_SEGMENT_BYTES: int = 100
+    _L62_SEGMENT_BYTES: int = 120
+
+    def _nvenc_settings(self, compat_level: str) -> EncodeSettings:
+        return dataclasses.replace(self._settings(), encoder="hevc_nvenc", compat_level=compat_level)
+
+    @staticmethod
+    def _level_value(call: Sequence[str]) -> str:
+        return call[call.index("-level:v:0") + 1]
+
+    @staticmethod
+    def _is_compat_sample(call: Sequence[str]) -> bool:
+        return os.path.basename(call[-1]).startswith("seg_") and "d5d6_compat_" in call[-1]
+
+    def _encoder(self) -> _FakeEncoder:
+        """호환성 기준 샘플은 6.2가 자동보다 20% 크게, 나머지 샘플은 작게 재도록 흉내 냄"""
+        def size_of(call: Sequence[str]) -> int:
+            if not os.path.basename(call[-1]).startswith("seg_"):
+                return 0
+            if self._is_compat_sample(call):
+                return self._L62_SEGMENT_BYTES if self._level_value(call) == "6.2" else self._AUTO_SEGMENT_BYTES
+            return 1
+
+        return _FakeEncoder(segment_size=size_of)
+
+    def test_l62_adjusts_quality_in_main_encode_and_records_reason(self) -> None:
+        """레벨 6.2면 자동과 같은 크기가 되는 품질값으로 본 인코딩하고 보정값을 기록하는지 검증"""
+        path = self._source()
+        encoder = self._encoder()
+        item = self._run_one(path, self._nvenc_settings(COMPAT_LEVEL_L62), encoder=encoder)
+        self.assertIs(item.state, EncodeState.DONE)
+        self.assertEqual(self._level_value(encoder.main_calls[0]), "6.2")
+        self.assertEqual(encoder.main_calls[0][encoder.main_calls[0].index("-cq:v:0") + 1], "26.5")
+        self.assertEqual(item.reason, "호환성 기준 품질값 보정: 22.0 -> 26.5 (레벨 6.2)")
+        # - 대표 구간 샘플은 병렬이라 첫 구간이 모두 자동 설정일 수 있으므로 두 설정이 모두 재어졌는지만 확인
+        sample_levels = {self._level_value(call) for call in encoder.calls if self._is_compat_sample(call)}
+        self.assertEqual(sample_levels, {"auto", "6.2"})
+
+    def test_auto_level_skips_compat_samples_and_keeps_auto_level(self) -> None:
+        """자동이면 호환성 기준 샘플을 재지 않고 본 인코딩도 자동 레벨인지 검증"""
+        path = self._source()
+        encoder = self._encoder()
+        item = self._run_one(path, self._nvenc_settings(COMPAT_LEVEL_AUTO), encoder=encoder)
+        self.assertIs(item.state, EncodeState.DONE)
+        self.assertEqual(self._level_value(encoder.main_calls[0]), "auto")
+        self.assertEqual([call for call in encoder.calls if self._is_compat_sample(call)], [])
+        self.assertIsNone(item.tuned_quality)
+
+    def test_compat_sample_failure_keeps_baseline_and_records_reason(self) -> None:
+        """호환성 기준 샘플이 실패하면 기준 품질값으로 인코딩하고 실패 사유를 남기는지 검증"""
+        path = self._source()
+
+        def returncode(args: Sequence[str]) -> int:
+            return 1 if "d5d6_compat_" in args[-1] else 0
+
+        encoder = _FakeEncoder(returncode=returncode)
+        item = self._run_one(path, self._nvenc_settings(COMPAT_LEVEL_L62), encoder=encoder)
+        self.assertIs(item.state, EncodeState.DONE)
+        main = encoder.main_calls[0]
+        self.assertEqual(main[main.index("-cq:v:0") + 1], "22.0")
+        self.assertIsNone(item.tuned_quality)
+
+    def test_cancellation_during_compat_samples_keeps_original(self) -> None:
+        """호환성 기준 샘플 중 중단하면 본 인코딩 없이 대기로 돌리고 원본을 유지하는지 검증"""
+        path = self._source()
+        base = self._encoder()
+
+        def stop(args: Sequence[str]) -> int:
+            if "d5d6_compat_" in args[-1]:
+                runner.cancel_all()
+            return int(base._returncode(args))
+
+        encoder = _FakeEncoder(returncode=stop)
+        settings = self._nvenc_settings(COMPAT_LEVEL_L62)
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        runner = self._runner(settings, encoder=encoder)
+        runner.run(batch_id)
+        item = self.history.list_items(batch_id)[0]
+        self.assertIs(item.state, EncodeState.PENDING)
+        self.assertEqual(encoder.main_calls, [])
+        self.assertEqual(os.path.getsize(path), SOURCE_BYTES)
+        self.assertFalse(os.path.exists(part_path_of(path)))
+
 
 
 if __name__ == "__main__":

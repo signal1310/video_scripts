@@ -157,6 +157,7 @@ def build_tagged_plan(
         scale_filter=job.scale_filter,
         crop_filter=job.crop_filter,
         maxrate_kbps=job.maxrate_kbps,
+        compat_level=settings.compat_level,
         tag_mode=tag_plan.mode,
         tag_name=tag_plan.tag_name,
         tag_keywords=tag_plan.keywords,

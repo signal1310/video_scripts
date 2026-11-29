@@ -7,6 +7,14 @@
 import math
 from dataclasses import dataclass
 
+from src.core.compat_level import (
+    DEFAULT_COMPAT_LEVEL,
+    EXPLICIT_LEVEL_FAMILIES,
+    LEVEL_ARG_FLAG,
+    is_l62,
+    level_argument,
+)
+
 NVENC_BASE_ARGS: tuple[str, ...] = ("-preset:v", "p4", "-tune:v", "hq", "-rc", "vbr", "-level:v", "auto")
 X265_BASE_ARGS: tuple[str, ...] = ("-preset:v", "medium")
 X264_BASE_ARGS: tuple[str, ...] = ("-preset:v", "medium")
@@ -186,19 +194,71 @@ def _h264_level_cap_kbps(width: int, height: int, fps: float) -> int | None:
     return None
 
 
-def resolve_level_cap_kbps(encoder: str, width: int, height: int, fps: float) -> int | None:
-    """NVENC 자동 레벨(-level:v auto)이 고르는 레벨의 최대 비트레이트(kbps) 반환
+def _has_explicit_level(spec: EncoderSpec) -> bool:
+    """자동 레벨 인자를 쓰고 명시 레벨 정책을 적용할 수 있는 인코더인지(NVENC HEVC/H.264)"""
+    return spec.is_nvenc and spec.family in EXPLICIT_LEVEL_FAMILIES
 
-    - 명시한 최대 비트레이트(-maxrate)가 없을 때 NVENC가 적용하는 상한이며, 해당 레벨이 없으면 None
-    - NVENC가 아닌 인코더는 레벨 상한을 적용하지 않으므로 항상 None
+
+def supports_explicit_level(encoder: str) -> bool:
+    """이 인코더가 명시 레벨(6.2) 정책을 적용받는지. 자동 레벨 인자를 쓰는 NVENC HEVC/H.264만 참"""
+    spec = get_encoder_spec(encoder)
+    return spec is not None and _has_explicit_level(spec)
+
+
+def encoder_base_args(spec: EncoderSpec, compat_level: str = DEFAULT_COMPAT_LEVEL) -> tuple[str, ...]:
+    """호환성 기준을 반영한 인코더 기본 인자
+
+    - 레벨 6.2는 자동 레벨 인자 값을 명시 값으로 바꾸고, 그 밖의 인코더는 표의 값을 그대로 씀
+    """
+    if not is_l62(compat_level) or not _has_explicit_level(spec):
+        return spec.base_args
+    target = level_argument(compat_level)
+    return tuple(
+        target
+        if index > 0 and spec.base_args[index - 1] == LEVEL_ARG_FLAG
+        else token
+        for index, token in enumerate(spec.base_args)
+    )
+
+
+def resolve_level_cap_kbps(
+    encoder: str,
+    width: int,
+    height: int,
+    fps: float,
+    compat_level: str = DEFAULT_COMPAT_LEVEL,
+) -> int | None:
+    """인코더가 자동 레벨(-level:v auto)로 걸게 되는 레벨 비트레이트 상한(kbps), 없으면 None
+
+    - 자동은 NVENC가 해상도와 fps에 맞춰 고르는 레벨의 최대 비트레이트이며, 명시 최대 비트레이트
+      (-maxrate)가 없을 때 NVENC가 거는 출력 상한과 같음
+    - 레벨 6.2는 레벨을 명시하므로 자동 레벨 상한이 걸리지 않아 None
+    - NVENC가 아니거나 명시 레벨 정책을 적용하지 않는 인코더는 레벨 상한이 없으므로 항상 None
     """
     if width <= 0 or height <= 0 or fps <= 0:
         return None
     spec = get_encoder_spec(encoder)
-    if spec is None or not spec.is_nvenc:
+    if spec is None or not _has_explicit_level(spec) or is_l62(compat_level):
         return None
     if spec.family == "hevc":
         return _hevc_level_cap_kbps(width, height, fps)
-    if spec.family == "h264":
-        return _h264_level_cap_kbps(width, height, fps)
-    return None
+    return _h264_level_cap_kbps(width, height, fps)
+
+
+def resolve_expected_size_cap_kbps(
+    encoder: str,
+    width: int,
+    height: int,
+    fps: float,
+    compat_level: str = DEFAULT_COMPAT_LEVEL,
+) -> int | None:
+    """판정 예상 용량 모델이 출력 비트레이트에 적용할 레벨 상한(kbps)
+
+    - 자동은 인코더가 실제로 거는 자동 레벨 상한을 그대로 씀
+    - 레벨 6.2는 상한 자체가 풀리지만, 영상별 품질값 보정이 자동 설정과 같은 출력 크기를 목표로 하므로
+      (12.25절 같은 크기 오프셋 `+2.0~+8.8` 실측) 예상 크기도 자동 레벨 상한까지만 잡음
+    """
+    if is_l62(compat_level):
+        return resolve_level_cap_kbps(encoder, width, height, fps, DEFAULT_COMPAT_LEVEL)
+    return resolve_level_cap_kbps(encoder, width, height, fps, compat_level)
+

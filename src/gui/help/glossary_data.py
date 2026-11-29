@@ -736,5 +736,9 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         category="criteria", term="크기 조절 방식", shorts=(), where="설정의 고급 해상도 축소 보간 카드",
         desc="해상도를 줄일 때 쓰는 보간 방식을 고르는 설정입니다. 값은 FFmpeg scale의 flags 이름 그대로이며 인코딩, 화질 분석, 화질 비교가 같은 값을 씁니다. 바꾸면 화질 분석 결과를 새 방식으로 다시 잽니다.",
         values=(), example="", keywords="크기 조절 방식 scale_algorithm 보간 bicubic lanczos"),
+    GlossaryTerm(
+        category="criteria", term="호환성 기준", shorts=(), where="설정의 인코딩 카드",
+        desc="결과 파일에 기록하는 인코딩 레벨의 기준입니다. 자동(기본)은 영상의 해상도와 프레임레이트에 맞는 레벨을 인코더가 고르며 샤나인코더와 같은 결과를 냅니다. 레벨 6.2 + 품질값 보정은 레벨을 6.2로 고정해 높은 비트레이트를 허용하며 VR 기기와 최신 재생기에 맞습니다. 6.2는 같은 품질값에서 결과가 커지므로, 영상마다 대표 구간을 미리 인코딩해 자동 설정과 같은 용량이 되는 품질값을 찾아 씁니다. 레벨 지정은 NVENC HEVC와 H.264에만 적용됩니다.",
+        values=(), example="", keywords="호환성 기준 compat_level 레벨 6.2 자동 VR"),
 )
 

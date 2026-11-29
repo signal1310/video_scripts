@@ -8,7 +8,10 @@ from src.core.config import (
     ClassifierConfig,
     ThresholdsConfig,
 )
-from src.core.encoder_specs import get_encode_codec_family, resolve_level_cap_kbps
+from src.core.encoder_specs import (
+    get_encode_codec_family,
+    resolve_expected_size_cap_kbps,
+)
 from src.core.evaluation.classification_policy import (
     DEFAULT_CLASSIFICATION_POLICIES,
     ClassificationDecision,
@@ -165,11 +168,12 @@ class VideoEvaluator:
             codec_weight_ratio=codec_weight_ratio,
             base_fps=config.bitrate_model.base_fps,
             output_delta_cq=output_delta_cq,
-            max_video_kbps=resolve_level_cap_kbps(
+            max_video_kbps=resolve_expected_size_cap_kbps(
                 config.encode.encode_codec,
                 judged_vid.width,
                 judged_vid.height,
                 judged_vid.fps,
+                config.encode.compat_level,
             ),
             encoder=config.encode.encode_codec,
         )

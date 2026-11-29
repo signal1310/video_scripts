@@ -13,17 +13,17 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import io
 import itertools
 import os
 import re
 import shutil
-import statistics
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-from collections import Counter, deque
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -35,12 +35,37 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # - 창 시스템이 있어야 재생기와 페인트 비용이 실제와 같음. 오프스크린 측정은 뜻이 없음
 os.environ["QT_QPA_PLATFORM"] = "windows"
 
-from PyQt6.QtCore import QBuffer, QEvent, QEventLoop, QIODevice, QObject, Qt, QTimer  # noqa: E402
+from PyQt6.QtCore import (  # noqa: E402
+    QBuffer,
+    QEvent,
+    QEventLoop,
+    QIODevice,
+    QObject,
+    Qt,
+    QTimer,
+    QtMsgType,
+    qInstallMessageHandler,
+)
 from PyQt6.QtGui import QImage  # noqa: E402
 from PyQt6.QtMultimedia import QMediaPlayer, QVideoFrame, QVideoSink  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
-from measure_compare_playback_stats import IntervalStats, interval_stats, percentile  # noqa: E402
+from measure_compare_playback_cost import (  # noqa: E402
+    FrameCost,
+    PaintStrategies,
+    frame_cost,
+)
+from measure_compare_playback_stats import (  # noqa: E402
+    DecodeEvidence,
+    IntervalStats,
+    LagStats,
+    RunHw,
+    interval_stats,
+    measure_lag,
+    media_slope,
+    pair_sync,
+    percentile,
+)
 from src.core.analysis.frame_compare import (  # noqa: E402
     ComparePlan,
     resolve_compare_plan,
@@ -59,8 +84,6 @@ from src.core.encode.stream_layout import parse_stream_layout  # noqa: E402
 from src.core.models import ActiveFrame  # noqa: E402
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS  # noqa: E402
 from src.gui.dialogs.frame_compare_canvas import (  # noqa: E402
-    MODE_SIDE,
-    MODE_SPLIT,
     FrameCompareCanvas,
 )
 from src.gui.dialogs.frame_compare_meta import CompareSession  # noqa: E402
@@ -68,7 +91,7 @@ from src.gui.dialogs.frame_compare_playback_rules import (  # noqa: E402
     PAIR_BUFFER_FRAMES,
     pair_tolerance_us,
 )
-from src.gui.dialogs.frame_compare_player import ComparePlaybackEngine, crop_active_frame  # noqa: E402
+from src.gui.dialogs.frame_compare_player import ComparePlaybackEngine  # noqa: E402
 from src.gui.dialogs.frame_compare_view import FrameCompareView  # noqa: E402
 from src.gui.styles.palettes import DARK_PALETTE  # noqa: E402
 from src.service.frame_compare_service import ExtractedFrames  # noqa: E402
@@ -92,25 +115,59 @@ COST_SAMPLE_FRAMES: int = 6
 STACK_LEAF_RE: re.Pattern[str] = re.compile(r", in (\w+)\s*$")
 LABEL_TEMPLATE: str = "{load} {rate:g}x"
 TOP_SHARE_ROWS: int = 6
+# - 제품이 쓰는 하드웨어 디코더 지정 환경 변수 이름(src/gui/__init__.py와 같은 값)
+MULTIMEDIA_HW_DECODE_ENV_KEY: str = "QT_FFMPEG_DECODING_HW_DEVICE_TYPES"
+# - Qt 로그에서 디코더 선택을 보여주는 줄을 고르는 낱말(소문자 비교)
+DECODER_LOG_KEYWORDS: tuple[str, ...] = (
+    "no hw decoder",
+    "hw decoder",
+    "using above hw context",
+    "checking hw context",
+    "d3d11va",
+    "d3d12va",
+    "dxva2",
+    "unknown hw device",
+)
+DECODER_LOG_KEEP: int = 6
+# - Windows PowerShell 5.1이 파이프 글자를 디코딩하는 콘솔 입력 코드 페이지(UTF-8)
+WINDOWS_UTF8_CODE_PAGE: int = 65001
 
 
 @dataclass(slots=True)
-class FrameCost:
-    """프레임 한 장의 이미지 변환과 화면 크기 축소 비용(밀리초)"""
+class DecoderLog:
+    """한 조건 동안 Qt가 남긴 디코더 선택 로그 줄(최근 몇 줄만)"""
 
-    to_image_primary_ms: float
-    to_image_secondary_ms: float
-    to_screen_ms: float
-    crop_copy_ms: float
-    paint_ms: float
+    lines: list[str] = field(default_factory=list)
 
-    def text(self) -> str:
-        """표에 쓰는 한 줄 요약"""
-        return (
-            f"toImage 원본 {self.to_image_primary_ms:.1f}/결과 {self.to_image_secondary_ms:.1f}, "
-            f"활성 화면 크롭 {self.crop_copy_ms:.1f}, 화면 축소 {self.to_screen_ms:.1f}, "
-            f"캔버스 {self.paint_ms:.1f}ms"
-        )
+    def clear(self) -> None:
+        """이번 구간 기록을 비움"""
+        self.lines.clear()
+
+    def add(self, category: str, message: str) -> None:
+        """디코더 선택과 관계된 줄이면 남김(중복은 버림)"""
+        lowered = message.lower()
+        if not any(keyword in lowered for keyword in DECODER_LOG_KEYWORDS):
+            return
+        line = f"{category}: {message}" if category else message
+        if line in self.lines:
+            return
+        self.lines.append(line)
+        del self.lines[:-DECODER_LOG_KEEP]
+
+
+def install_decoder_log(log: DecoderLog) -> None:
+    """Qt 메시지 핸들러를 달아 디코더 선택 줄을 `log`에 모으고 나머지는 stderr로 넘김
+
+    - 핸들러를 갈아 끼우므로 기본 출력(stderr)을 직접 흉내 내 기존 로그 수집과 겹치지 않게 함
+    - Qt가 같은 줄을 반복 출력하므로 `DecoderLog.add`가 중복을 버림
+    """
+
+    def handler(_mode: QtMsgType, context: object, message: str | None) -> None:
+        text = message or ""
+        log.add(str(getattr(context, "category", "") or ""), text)
+        sys.stderr.write(text + "\n")
+
+    qInstallMessageHandler(handler)
 
 
 @dataclass(slots=True)
@@ -134,6 +191,7 @@ class RunResult:
     cost: FrameCost | None = None
     paints: PaintStrategies | None = None
     lag: LagStats | None = None
+    hw: RunHw | None = None
 
 
 class _CpuTimes:
@@ -315,6 +373,11 @@ def nominal_ms(rate: float, fps: float) -> float:
     return 1000.0 / max(fps * rate, 1.0)
 
 
+def media_samples(arrivals: list[float], starts: list[int]) -> list[tuple[float, float]]:
+    """(도착 벽시계 초, 미디어 시각 초) 표본. 시작 시각을 모르는 프레임은 뺌"""
+    return [(at, start / 1e6) for at, start in zip(arrivals, starts, strict=False) if start >= 0]
+
+
 class _StubExtractor:
     """정지 화면 추출을 FFmpeg 없이 즉시 끝내는 대체 실행기
 
@@ -479,155 +542,6 @@ def sink_of(player: QMediaPlayer) -> QVideoSink:
     return output
 
 
-@dataclass(slots=True)
-class LagStats:
-    """주 프레임이 도착할 때 종 재생기가 얼마나 뒤처져 있었는지"""
-
-    samples: int
-    median_ms: float
-    p95_ms: float
-    max_ms: float
-    beyond_tolerance: int
-    tolerance_ms: float
-
-    def text(self) -> str:
-        """표에 쓰는 한 줄 요약"""
-        return (
-            f"중앙 {self.median_ms:.1f}/p95 {self.p95_ms:.1f}/최대 {self.max_ms:.1f}ms, "
-            f"허용 {self.tolerance_ms:.1f}ms 초과 {self.beyond_tolerance}/{self.samples}"
-        )
-
-
-def measure_lag(events: list[tuple[float, int, int]], fps: float) -> LagStats:
-    """주 프레임이 올 때 가장 최근 종 프레임과의 시각 차이
-
-    - 엔진은 종 프레임 최근 6장 중 1원본 프레임 안쪽만 짝으로 인정하므로,
-      그 순간의 차이가 허용 폭을 넘으면 그 주 프레임은 버려짐
-    """
-    secondary: deque[int] = deque(maxlen=PAIR_BUFFER_FRAMES)
-    gaps: list[float] = []
-    tolerance = pair_tolerance_us(fps)
-    for _at, side, start_us in events:
-        if side == 1:
-            secondary.append(max(start_us, 0))
-            continue
-        if not secondary:
-            continue
-        gaps.append(abs(max(start_us, 0) - secondary[-1]) / 1000.0)
-    if not gaps:
-        return LagStats(0, 0.0, 0.0, 0.0, 0, tolerance / 1000.0)
-    ordered = sorted(gaps)
-    return LagStats(
-        samples=len(gaps),
-        median_ms=statistics.median(ordered),
-        p95_ms=percentile(ordered, 0.95),
-        max_ms=ordered[-1],
-        beyond_tolerance=sum(1 for value in gaps if value * 1000.0 > tolerance),
-        tolerance_ms=tolerance / 1000.0,
-    )
-
-
-def time_to_image(frames: list[QVideoFrame]) -> float:
-    """다른 디코딩 프레임들의 이미지 변환 1회 비용 중앙값(밀리초)
-
-    - 같은 프레임을 두 번 바꾸면 Qt가 변환 결과를 재사용하므로 매번 다른 프레임을 씀
-    """
-    times: list[float] = []
-    for frame in frames:
-        started = time.perf_counter()
-        frame.toImage()
-        times.append((time.perf_counter() - started) * 1000.0)
-    return statistics.median(times) if times else 0.0
-
-
-@dataclass(slots=True)
-class PaintStrategies:
-    """캔버스가 프레임 한 쌍을 그리는 방식별 1회 비용(밀리초)"""
-
-    split_current: float
-    split_prescaled: float
-    side_current: float
-    side_prescaled: float
-
-    def text(self) -> str:
-        """표에 쓰는 한 줄 요약"""
-        return (
-            f"세로 분할 현재 {self.split_current:.1f}/미리 축소 {self.split_prescaled:.1f}, "
-            f"좌우 비교 현재 {self.side_current:.1f}/미리 축소 {self.side_prescaled:.1f}"
-        )
-
-
-def _time_paints(canvas: FrameCompareCanvas, images: tuple[QImage, QImage], *, prescaled: bool) -> float:
-    """캔버스 한 번 그리기 비용(밀리초). prescaled면 화면 크기로 미리 줄인 이미지를 그림"""
-    if prescaled:
-        scaled = tuple(
-            image.scaled(
-                canvas.width(),
-                canvas.height(),
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
-            for image in images
-        )
-        canvas.set_images(*scaled)
-    else:
-        canvas.set_images(*images)
-    canvas.repaint()
-    started = time.perf_counter()
-    for _ in range(MICROBENCH_REPEATS):
-        canvas.repaint()
-    return (time.perf_counter() - started) / MICROBENCH_REPEATS * 1000.0
-
-
-def paint_strategies(canvas: FrameCompareCanvas, images: tuple[QImage, QImage]) -> PaintStrategies:
-    """세로 분할, 좌우 비교 각각에서 지금 그리기와 화면 크기 사전 축소의 1회 비용"""
-    canvas.set_mode(MODE_SPLIT)
-    split_current = _time_paints(canvas, images, prescaled=False)
-    split_prescaled = _time_paints(canvas, images, prescaled=True)
-    canvas.set_mode(MODE_SIDE)
-    side_current = _time_paints(canvas, images, prescaled=False)
-    side_prescaled = _time_paints(canvas, images, prescaled=True)
-    canvas.set_mode(MODE_SPLIT)
-    return PaintStrategies(split_current, split_prescaled, side_current, side_prescaled)
-
-
-def time_crop_copy(images: tuple[QImage, QImage], crop: ActiveFrame) -> float:
-    """활성 화면 크롭 복사 1회 비용(밀리초). 재생 엔진이 짝을 만들 때마다 하는 일"""
-    started = time.perf_counter()
-    for _ in range(MICROBENCH_REPEATS):
-        for image in images:
-            crop_active_frame(image, crop)
-    return (time.perf_counter() - started) / MICROBENCH_REPEATS * 1000.0
-
-
-def frame_cost(
-    primary_frames: list[QVideoFrame],
-    secondary_frames: list[QVideoFrame],
-    canvas: FrameCompareCanvas,
-    images: tuple[QImage, QImage],
-    crop: ActiveFrame,
-) -> tuple[FrameCost, PaintStrategies]:
-    """프레임 한 쌍을 화면에 올리는 비용과 그리기 방식별 비용(밀리초)"""
-    started = time.perf_counter()
-    for image in images:
-        image.scaled(
-            canvas.width(),
-            canvas.height(),
-            Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
-        )
-    to_screen = (time.perf_counter() - started) * 1000.0
-    strategies = paint_strategies(canvas, images)
-    cost = FrameCost(
-        to_image_primary_ms=time_to_image(primary_frames),
-        to_image_secondary_ms=time_to_image(secondary_frames),
-        to_screen_ms=to_screen,
-        crop_copy_ms=time_crop_copy(images, crop),
-        paint_ms=strategies.split_current,
-    )
-    return cost, strategies
-
-
 def make_session(original: Path, result: Path, ffprobe: str) -> tuple[CompareSession, float]:
     """결과 비교 세션과 원본 FPS를 만듦(제품 계획 빌더 사용)"""
     original_props = extract_video_probe(str(original), original.name, False, ffprobe=ffprobe)[0]
@@ -689,8 +603,11 @@ def measure_run(
     loads: list[subprocess.Popen[bytes]],
     collect_sec: float,
     warmup_sec: float,
+    decoder_log: DecoderLog | None = None,
 ) -> RunResult:
     """한 조건을 재생하며 GUI 지연, 양쪽 프레임 간격, 그리기 간격, CPU를 잼"""
+    log = decoder_log if decoder_log is not None else DecoderLog()
+    log.clear()
     view, canvas = build_view()
     view.set_playback_rate(rate)
     # - 클립 끝을 넘으면 프레임이 끊기므로 고배속은 앞쪽에서 시작해 수집 구간을 클립 안에 둠
@@ -708,16 +625,27 @@ def measure_run(
     pair_images: list[QImage] = []
     pair_times: list[float] = []
     events: list[tuple[float, int, int]] = []
+    # - 재생기가 실제로 내보낸 픽셀 형식으로 소프트웨어/하드웨어 디코딩을 가름
+    decode: dict[str, DecodeEvidence] = {
+        "primary": DecodeEvidence({}, {}),
+        "secondary": DecodeEvidence({}, {}),
+    }
     primary_seek = _SeekJumpCounter(rate)
     secondary_seek = _SeekJumpCounter(rate)
 
     def watch_frames(key: str, bucket: list[float], starts: list[int], side: int):
+        evidence = decode[key]
+
         def on_frame(frame: QVideoFrame) -> None:
             if not frame.isValid():
                 return
             bucket.append(time.perf_counter())
             starts.append(frame.startTime())
             events.append((time.perf_counter(), side, frame.startTime()))
+            pixels = str(frame.pixelFormat())
+            evidence.pixels[pixels] = evidence.pixels.get(pixels, 0) + 1
+            handles = str(frame.handleType())
+            evidence.handles[handles] = evidence.handles.get(handles, 0) + 1
             bucket_frames = raw_frames.setdefault(key, [])
             if len(bucket_frames) < COST_SAMPLE_FRAMES:
                 bucket_frames.append(QVideoFrame(frame))
@@ -770,6 +698,10 @@ def measure_run(
     primary_starts.clear()
     secondary_starts.clear()
     events.clear()
+    decode["primary"].pixels.clear()
+    decode["primary"].handles.clear()
+    decode["secondary"].pixels.clear()
+    decode["secondary"].handles.clear()
     paint.times.clear()
     pair_times.clear()
     stalls.clear()
@@ -783,6 +715,7 @@ def measure_run(
     process_percent, system_percent = cpu.sample()
     load_process_percent = load_cpu.sample()
     beat_gaps = [(b - a) * 1000.0 for a, b in itertools.pairwise(beats)]
+    tolerance = pair_tolerance_us(fps)
     result = RunResult(
         label=label,
         rate=rate,
@@ -798,6 +731,15 @@ def measure_run(
         cpu_process_percent=process_percent,
         cpu_system_percent=system_percent,
         load_cpu_percent=load_process_percent,
+        hw=RunHw(
+            env_value=os.environ.get(MULTIMEDIA_HW_DECODE_ENV_KEY, ""),
+            primary=decode["primary"],
+            secondary=decode["secondary"],
+            primary_slope=media_slope(media_samples(primary_frames, primary_starts)),
+            secondary_slope=media_slope(media_samples(secondary_frames, secondary_starts)),
+            sync=pair_sync(events, list(pair_times), tolerance_us=tolerance, buffer_frames=PAIR_BUFFER_FRAMES),
+            logs=list(log.lines),
+        ),
     )
     view.pause_playback()
     run_loop(0.2)
@@ -822,7 +764,7 @@ def measure_run(
             (image, image),
             ActiveFrame(image.width(), image.height(), 0, 0),
         )
-    result.lag = measure_lag(events, fps)
+    result.lag = measure_lag(events, tolerance, PAIR_BUFFER_FRAMES)
     view.stop_playback()
     view.close()
     view.deleteLater()
@@ -889,7 +831,31 @@ def print_report(results: list[RunResult], fps: float) -> None:
     for item in results:
         stacks = ", ".join(f"{elapsed:.2f}초/{name}" for elapsed, name in item.stalls) or "-"
         print(f"| {item.label} | {nominal_ms(item.rate, fps):.1f}ms | {stacks} |")
-    print(flush=True)
+    print()
+    hw_rows = [(item, item.hw) for item in results if item.hw is not None]
+    if hw_rows:
+        print("| 조건 | 환경 값 | 주 재생기 픽셀 형식 | 종 재생기 픽셀 형식 |")
+        print("| :--- | :--- | :--- | :--- |")
+        for item, hw in hw_rows:
+            assert hw is not None
+            print(f"| {item.label} | `{hw.env_value or '(미설정)'}` | {hw.primary.text()} | {hw.secondary.text()} |")
+        print()
+        print("| 조건 | 주 재생기 미디어 시각 기울기 | 종 재생기 미디어 시각 기울기 | 내보낸 짝 싱크 오차 |")
+        print("| :--- | :--- | :--- | :--- |")
+        for item, hw in hw_rows:
+            assert hw is not None
+            print(
+                f"| {item.label} | {hw.primary_slope.text(item.rate)} | {hw.secondary_slope.text(item.rate)} | "
+                f"{hw.sync.text()} |"
+            )
+        print()
+        print("| 조건 | Qt 디코더 로그 |")
+        print("| :--- | :--- |")
+        for item, hw in hw_rows:
+            assert hw is not None
+            lines = "<br>".join(line.replace("|", "/") for line in hw.logs) or "-"
+            print(f"| {item.label} | {lines} |")
+        print(flush=True)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -907,6 +873,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--out-dir", type=Path, default=None, help="임시 작업 폴더(기본 시스템 임시 폴더)")
     parser.add_argument("--repeat", type=int, default=1, help="조건마다 반복 횟수")
     parser.add_argument("--keep-files", action="store_true", help="임시 사본과 결과를 지우지 않음")
+    parser.add_argument(
+        "--reuse-result",
+        action="store_true",
+        help="작업 폴더에 있는 사본과 결과를 그대로 씀(디코더 모드끼리 같은 파일로 비교할 때)",
+    )
     return parser.parse_args(argv)
 
 
@@ -928,14 +899,19 @@ def main(argv: list[str] | None = None) -> int:
     assert work_root is not None
     work_root.mkdir(parents=True, exist_ok=True)
     app = QApplication.instance() or QApplication([])
+    decoder_log = DecoderLog()
+    install_decoder_log(decoder_log)
     clip = select_clip(args.ref_dir, args.clip)
     print(f"클립 경로 {clip.resolve()} {clip.stat().st_size}바이트", flush=True)
     original = work_root / f"original{clip.suffix}"
     load_copy = work_root / f"load{clip.suffix}"
     result = work_root / f"result{clip.suffix}"
-    shutil.copyfile(clip, original)
-    shutil.copyfile(clip, load_copy)
-    encode_result(original, result, args.encoder, args.quality, args.ffmpeg, args.ffprobe, work_root)
+    if args.reuse_result and original.exists() and result.exists():
+        print(f"기존 사본과 결과를 다시 씀: {work_root}", flush=True)
+    else:
+        shutil.copyfile(clip, original)
+        shutil.copyfile(clip, load_copy)
+        encode_result(original, result, args.encoder, args.quality, args.ffmpeg, args.ffprobe, work_root)
     session, fps = make_session(original, result, args.ffprobe)
     print(f"클립 {clip.name}: {session.width}x{session.height} {fps:g}fps {session.duration_sec:.1f}초", flush=True)
     modes = tuple(part.strip() for part in args.modes.split(",") if part.strip())
@@ -977,6 +953,7 @@ def main(argv: list[str] | None = None) -> int:
                         loads=running,
                         collect_sec=collect_sec,
                         warmup_sec=warmup_sec,
+                        decoder_log=decoder_log,
                     )
                 )
     print_report(results, fps)
@@ -987,4 +964,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    # - 파이프로 넘길 때 Windows PowerShell 5.1이 콘솔 코드 페이지로 다시 디코딩해 표 줄이 깨지므로
+    #   표준 출력을 UTF-8로 바꾸고 콘솔 입력 코드 페이지도 맞춤(터미널 출력은 건드리지 않음)
+    if not sys.stdout.isatty() and sys.platform == "win32":
+        ctypes.windll.kernel32.SetConsoleCP(ctypes.c_uint(WINDOWS_UTF8_CODE_PAGE))
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace", line_buffering=True)
     sys.exit(main())

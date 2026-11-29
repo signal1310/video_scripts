@@ -12,7 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from PyQt6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QIcon, QKeyEvent, QMouseEvent
+from PyQt6.QtGui import QIcon, QInputMethodEvent, QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -35,14 +36,18 @@ PATH_AC_MAX_FOLDERS: int = 200
 PARENT_ROW_TEXT: str = ".."
 READING_NOTICE: str = "폴더를 읽는 중입니다"
 TRUNCATED_NOTICE: str = "일부만 표시합니다"
+SELECTED_FOLDER_ACTION: str = "선택 폴더 탐색"
+CONFIRM_WITHOUT_SELECTION_ACTION: str = "선택 없을 때 확정"
 KEY_HINT_GROUPS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("↑", "↓"), "이동"),
-    (("Tab", "Enter"), "채우기"),
-    (("Enter",), "확정"),
+    (("Tab", "Enter"), SELECTED_FOLDER_ACTION),
+    (("Enter",), CONFIRM_WITHOUT_SELECTION_ACTION),
 )
 KEY_HINT: str = ", ".join(f"{'/'.join(keys)} {action}" for keys, action in KEY_HINT_GROUPS)
 _KEYCAP_OBJECT_NAME: str = "PathAutocompleteKeycap"
 _FOOTER_OBJECT_NAME: str = "PathAutocompleteFooter"
+# - 드라이브 문자만 입력했을 때 드라이브 루트로 올리며 붙이는 구분자
+_DRIVE_ROOT_SEPARATOR: str = "\\"
 _KEYCAP_GAP_PX: int = 3
 _KEY_GROUP_GAP_PX: int = 8
 _FOLDER_ICON_NAME: str = "folder"
@@ -75,14 +80,22 @@ def split_folder_input(text: str) -> tuple[str, str]:
 
     - 여러 작업 폴더를 세미콜론으로 이어 입력하면 마지막 항목만 대상으로 함
     - 구분자로 끝나면 하위 폴더 전체를, 아니면 그 이름으로 시작하는 폴더만 고름
+    - 드라이브 문자만 입력하면(예: `F:`) 드라이브 루트로 올려 자식 경로가 절대 경로가 되게 함
     """
     last_spec = normalize_path_separators(text).split(PATH_SPEC_SEP)[-1].strip()
     if not last_spec:
         return "", ""
+    if is_bare_drive(last_spec):
+        return f"{last_spec}{_DRIVE_ROOT_SEPARATOR}", ""
     cut = max(last_spec.rfind("\\"), last_spec.rfind("/"))
     if cut < 0:
         return "", last_spec
     return last_spec[: cut + 1], last_spec[cut + 1 :]
+
+
+def is_bare_drive(text: str) -> bool:
+    """구분자 없이 드라이브 문자와 콜론만 있는 입력인지"""
+    return len(text) == 2 and text[1] == ":" and text[0].isalpha()
 
 
 def parent_folder(path: str) -> str | None:
@@ -231,24 +244,34 @@ class FolderAutocompletePopup(FloatingPopupFrame):
         self.list_folders.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list_folders.setMaximumHeight(_LIST_MAX_HEIGHT_PX)
         self.list_folders.itemClicked.connect(self._on_item_clicked)
-        footer = QHBoxLayout()
-        footer.setContentsMargins(6, 2, 6, 1)
-        footer.setSpacing(_KEYCAP_GAP_PX)
-        self._footer_layout: QHBoxLayout = footer
+        footer = QVBoxLayout()
+        footer.setContentsMargins(6, 2, 6, 2)
+        footer.setSpacing(1)
+        count_row = QHBoxLayout()
+        count_row.setContentsMargins(0, 0, 0, 0)
+        count_row.setSpacing(0)
         self.lbl_count = QLabel(card)
         self.lbl_count.setObjectName(_FOOTER_OBJECT_NAME)
-        footer.addWidget(self.lbl_count)
-        footer.addStretch(1)
+        count_row.addWidget(self.lbl_count)
+        count_row.addStretch(1)
+        footer.addLayout(count_row)
+        # - 키 안내는 개수 문구와 다른 줄에 두어 긴 개수 안내가 팝업 폭을 밀지 않게 함
+        key_row = QHBoxLayout()
+        key_row.setContentsMargins(0, 0, 0, 0)
+        key_row.setSpacing(_KEYCAP_GAP_PX)
+        self._footer_layout: QHBoxLayout = key_row
         self._keycaps: list[QLabel] = []
         for index, (keys, action) in enumerate(KEY_HINT_GROUPS):
             # - 키 묶음 사이만 넓혀 묶음 안의 키캡은 붙여 보이게 함
             if index:
-                footer.addSpacing(_KEY_GROUP_GAP_PX)
+                key_row.addSpacing(_KEY_GROUP_GAP_PX)
             for key in keys:
-                footer.addWidget(self._keycap(key, card))
+                key_row.addWidget(self._keycap(key, card))
             action_label = QLabel(action, card)
             action_label.setObjectName(_FOOTER_OBJECT_NAME)
-            footer.addWidget(action_label)
+            key_row.addWidget(action_label)
+        key_row.addStretch(1)
+        footer.addLayout(key_row)
         layout.addWidget(self.list_folders)
         layout.addLayout(footer)
 
@@ -356,7 +379,11 @@ class FolderAutocompletePopup(FloatingPopupFrame):
         return keycap
 
     def _footer_width_hint(self) -> int:
-        """하단 줄이 잘리지 않는 데 필요한 팝업 폭"""
+        """하단 줄이 잘리지 않는 데 필요한 팝업 폭
+
+        - 개수 문구가 바뀐 직후에는 레이아웃이 이전 폭을 캐시하므로 먼저 무효화함
+        """
+        self._footer_layout.invalidate()
         return self._footer_layout.sizeHint().width() + _CARD_PADDING_PX * 2
 
     def _folder_icon(self) -> QIcon:
@@ -395,6 +422,7 @@ class PathAutocomplete(QObject):
         self._popup = FolderAutocompletePopup(owner)
         self._loader = FolderListLoader(self)
         self._request_id: int = 0
+        self._composing: bool = False
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(FILTER_DEBOUNCE_MS)
@@ -426,6 +454,7 @@ class PathAutocomplete(QObject):
     def close(self) -> None:
         """디바운스와 진행 중인 읽기를 멈추고 드롭다운을 닫음"""
         self._timer.stop()
+        self._composing = False
         self._loader.cancel()
         self._drop_pending_result()
         self._popup.close()
@@ -439,6 +468,8 @@ class PathAutocomplete(QObject):
 
     def _on_text_edited(self, _text: str) -> None:
         """입력이 바뀌면 디바운스를 다시 시작하고, 열려 있으면 읽는 중으로 표시"""
+        # - 확정 텍스트가 바뀌었으므로 조합 중 상태를 함께 풀어 키 조작을 다시 받게 함
+        self._composing = False
         # - 이전 입력으로 시작한 읽기 결과가 지금 입력과 다른 목록을 띄우지 않게 함
         self._loader.cancel()
         self._drop_pending_result()
@@ -446,14 +477,53 @@ class PathAutocomplete(QObject):
             self._popup.show_reading(self._edit)
         self._timer.start()
 
+    def request_children(self) -> None:
+        """디바운스를 기다리지 않고 지금 입력 경로의 하위 폴더를 바로 읽음"""
+        self._timer.stop()
+        self._request_listing(self._edit.text())
+
     def _start_reading(self) -> None:
         """입력 경로의 하위 폴더 읽기를 워커에 요청. 읽을 상위 경로가 없으면 닫음"""
-        base_dir, _prefix = resolve_listing_base(self._edit.text())
+        self._request_listing(self._edit.text())
+
+    def _request_listing(self, text: str) -> None:
+        """주어진 경로 문자열로 하위 폴더 읽기를 요청하고 읽는 중으로 표시"""
+        base_dir, _prefix = resolve_listing_base(text)
         if not base_dir:
             self.close()
             return
-        self._request_id = self._loader.request(self._edit.text(), PATH_AC_MAX_FOLDERS)
+        self._request_id = self._loader.request(text, PATH_AC_MAX_FOLDERS)
         self._popup.show_reading(self._edit)
+
+    def _on_input_method(self, event: QInputMethodEvent) -> None:
+        """조합 중인 글자를 더한 경로로 목록을 읽고, 조합이 끝나면 확정 텍스트 기준으로 되돌림
+
+        - 한글 조합은 마지막 음절이 조합 중 문자열에만 있고 입력 칸 텍스트에는 아직 없음
+        - 조합 이벤트를 소비하지 않으므로 입력 칸의 조합 처리와 Enter, 커서, 포커스는 그대로 동작
+        """
+        preedit = event.preeditString()
+        if preedit:
+            self._composing = True
+            self._request_listing(self._composed_text(event))
+            return
+        if not self._composing:
+            return
+        self._composing = False
+        # - 조합이 끝나면 조합 중이던 결과를 버리고 확정된 텍스트로 다시 읽음
+        self._loader.cancel()
+        self._drop_pending_result()
+        if event.commitString():
+            # - 확정 글자는 입력 칸이 반영하며 그때 오는 textEdited가 읽기를 다시 시작함
+            return
+        self._request_listing(self._edit.text())
+
+    def _composed_text(self, event: QInputMethodEvent) -> str:
+        """입력 칸 텍스트에 조합 중 글자를 끼워 넣은 경로 문자열"""
+        text = self._edit.text()
+        cursor = self._edit.cursorPosition()
+        start = cursor + event.replacementStart()
+        end = start + event.replacementLength()
+        return f"{text[:start]}{event.preeditString()}{text[end:]}"
 
     def _on_listing_ready(self, request_id: int, listing: object) -> None:
         """워커 결과를 드롭다운에 반영. 늦은 결과와 읽기 실패는 버림"""
@@ -498,9 +568,18 @@ class PathAutocomplete(QObject):
             # - 창 비활성화는 기반 팝업이 처리하므로, 실제로 다른 위젯이 포커스를 받았을 때만 닫음
             call_later(self, 0, self._close_if_focus_moved)
             return False
+        if a1.type() == QEvent.Type.InputMethod and isinstance(a1, QInputMethodEvent):
+            self._on_input_method(a1)
+            # - 조합 이벤트는 입력 칸이 직접 처리하게 넘겨 네이티브 Enter, 커서, 포커스 동작을 유지
+            return False
         if a1.type() != QEvent.Type.KeyPress:
             return super().eventFilter(a0, a1)
-        if not isinstance(a1, QKeyEvent) or not self._popup.isVisible():
+        if not isinstance(a1, QKeyEvent):
+            return False
+        # - 조합 중 키 입력은 후보 선택, 조합 확정 Enter처럼 입력기가 직접 처리하므로 가로채지 않음
+        if self._composing:
+            return False
+        if not self._popup.isVisible():
             return False
         key = a1.key()
         if key in (Qt.Key.Key_Up, Qt.Key.Key_Down):

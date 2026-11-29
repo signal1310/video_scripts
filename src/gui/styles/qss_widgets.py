@@ -286,9 +286,11 @@ QFrame#EncodeFooterChip[chipState="paused"] QLabel#EncodeFooterChipText {{
     color: {p.badge_pending[1]};
 }}
 QLabel#PathAutocompleteKeycap {{
-    background-color: {p.bg_elevated};
+    background-color: {p.btn_bg};
     color: {p.text_secondary};
-    border: 1px solid {p.border_subtle};
+    border: 1px solid {p.btn_border};
+    border-right: 1px solid {p.border_focus};
+    border-bottom: 2px solid {p.border_focus};
     border-radius: 4px;
     padding: 1px 4px;
     font-size: 8pt;

@@ -1,6 +1,7 @@
 """경로 자동완성 드롭다운 검증: 폴더 읽기 순수 함수, 상위 폴더 판정, 목록 표시, 키 조작"""
 
 import os
+import re
 import tempfile
 import threading
 import time
@@ -11,17 +12,20 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QEvent, QPointF, Qt
-from PyQt6.QtGui import QFocusEvent, QKeyEvent, QMouseEvent
+from PyQt6.QtGui import QFocusEvent, QInputMethodEvent, QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import QApplication, QLabel, QLineEdit, QWidget
 
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
+from src.gui.styles.qss_widgets import build_widgets_qss
 from src.gui.widgets import path_autocomplete as module
 from src.gui.widgets.floating_popup import FloatingPopupFrame
 from src.gui.widgets.path_autocomplete import (
+    CONFIRM_WITHOUT_SELECTION_ACTION,
     KEY_HINT,
     PARENT_ROW_TEXT,
     PATH_AC_MAX_FOLDERS,
     READING_NOTICE,
+    SELECTED_FOLDER_ACTION,
     TRUNCATED_NOTICE,
     FolderAutocompletePopup,
     FolderListing,
@@ -30,6 +34,7 @@ from src.gui.widgets.path_autocomplete import (
     build_listing,
     parent_folder,
     read_folder_names,
+    resolve_listing_base,
     split_folder_input,
 )
 
@@ -40,6 +45,14 @@ _POLL_TIMEOUT_SEC: float = 5.0
 _BACKSLASH: str = "\\"
 _UNC_PREFIX: str = _BACKSLASH * 2
 _UNC_SHARE_ROOT: str = f"{_UNC_PREFIX}server{_BACKSLASH}share"
+_HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
+_FOOTER_OBJECT_NAME: str = "PathAutocompleteFooter"
+
+
+def _qss_rule(qss: str, selector: str) -> str:
+    """선택자에 이어지는 첫 규칙 본문"""
+    start = qss.index(selector + " {") + len(selector)
+    return qss[start : qss.index("}", start)]
 
 
 def _wait_until(predicate: Callable[[], bool]) -> bool:
@@ -96,6 +109,26 @@ class SplitFolderInputTests(unittest.TestCase):
 
     def test_name_without_separator_has_no_base(self) -> None:
         self.assertEqual(split_folder_input("videos"), ("", "videos"))
+
+    def test_bare_drive_lists_drive_root(self) -> None:
+        """드라이브 문자만 입력하면 드라이브 루트의 하위 목록을 읽도록 올림을 검증"""
+        self.assertEqual(split_folder_input("F:"), ("F:\\", ""))
+
+    def test_bare_drive_with_prefix_keeps_the_prefix(self) -> None:
+        self.assertEqual(split_folder_input("F:\\gam"), ("F:\\", "gam"))
+
+    def test_nested_path_keeps_its_base(self) -> None:
+        self.assertEqual(
+            split_folder_input(f"F:{_BACKSLASH}videos{_BACKSLASH}sub"),
+            (f"F:{_BACKSLASH}videos{_BACKSLASH}", "sub"),
+        )
+
+    def test_relative_name_is_not_read_as_a_drive(self) -> None:
+        self.assertEqual(split_folder_input("ab"), ("", "ab"))
+
+    def test_unc_share_root_keeps_its_base(self) -> None:
+        share = f"{_UNC_SHARE_ROOT}{_BACKSLASH}"
+        self.assertEqual(split_folder_input(share), (share, ""))
 
 
 class ParentFolderTests(unittest.TestCase):
@@ -220,7 +253,34 @@ class BuildListingTests(unittest.TestCase):
         )
 
 
-class FolderListLoaderTests(unittest.TestCase):
+class BareDriveListingTests(unittest.TestCase):
+    """실제 드라이브 없이 드라이브 문자만 입력한 경우의 목록 경로 문자열을 검증"""
+
+    def _fake_entry(self, name: str) -> mock.Mock:
+        entry = mock.Mock()
+        entry.name = name
+        entry.is_dir.return_value = True
+        return entry
+
+    def test_bare_drive_resolves_to_the_drive_root(self) -> None:
+        self.assertEqual(resolve_listing_base("F:"), ("F:\\", ""))
+
+    def test_listing_for_a_bare_drive_has_absolute_drive_root_children(self) -> None:
+        """`F:` 입력의 하위 폴더가 드라이브 루트를 포함한 절대 경로로 만들어지는지 검증"""
+        scandir = mock.MagicMock()
+        scandir.return_value.__enter__.return_value = iter([self._fake_entry("subFolder")])
+        with (
+            mock.patch.object(module.os.path, "isdir", return_value=True),
+            mock.patch.object(module.os, "scandir", scandir),
+        ):
+            listing = build_listing("F:", PATH_AC_MAX_FOLDERS, lambda: False)
+        assert listing is not None
+        self.assertEqual(listing.base_dir, "F:\\")
+        self.assertEqual(listing.folders, ("F:\\subFolder",))
+        self.assertIsNone(listing.parent)
+        scandir.assert_called_once_with("F:\\")
+
+
     """워커 스레드 읽기 요청과 결과 전달을 검증"""
 
     def setUp(self) -> None:
@@ -410,6 +470,60 @@ class FolderAutocompletePopupTests(unittest.TestCase):
         self._popup.move_selection(1)
         self._popup._on_hidden()
         self.assertIsNone(self._popup.selected_folder())
+
+    def test_footer_distinguishes_selected_and_unselected_enter(self) -> None:
+        """하단 안내가 고른 폴더 탐색과 선택 없이 확정을 다른 문구로 구분하는지 검증"""
+        labels = [
+            label.text()
+            for label in self._popup.findChildren(QLabel, _FOOTER_OBJECT_NAME)
+        ]
+        self.assertIn(SELECTED_FOLDER_ACTION, labels)
+        self.assertIn(CONFIRM_WITHOUT_SELECTION_ACTION, labels)
+        self.assertNotEqual(SELECTED_FOLDER_ACTION, CONFIRM_WITHOUT_SELECTION_ACTION)
+        self.assertIn("탐색", SELECTED_FOLDER_ACTION)
+
+    def test_footer_sizing_keeps_every_key_hint_inside_the_popup_after_listing(self) -> None:
+        """읽는 중에서 목록으로 바뀌며 개수 문구가 길어져도 키 안내가 잘리지 않는지 검증"""
+        self._anchor.resize(40, 24)
+        self._popup.show_reading(self._anchor)
+        self._popup.show_listing(
+            FolderListing(
+                base_dir="F:\\",
+                folders=tuple(f"F:\\folder{i}" for i in range(25)),
+                parent=None,
+                truncated=True,
+            )
+        )
+        _APP.processEvents()
+        key_row = self._popup._footer_layout
+        self.assertIn(TRUNCATED_NOTICE, self._popup.count_text)
+        self.assertGreaterEqual(self._popup.width(), key_row.sizeHint().width())
+        self.assertLessEqual(self._popup.lbl_count.geometry().right(), self._popup.width())
+        for index in range(key_row.count()):
+            item = key_row.itemAt(index)
+            widget = None if item is None else item.widget()
+            if widget is not None:
+                self.assertLessEqual(widget.geometry().right(), self._popup.width())
+                self.assertLessEqual(widget.geometry().bottom(), self._popup.height())
+        self._popup.close()
+
+    def test_footer_keycap_surface_and_raised_edge_use_palette_tokens(self) -> None:
+        """키캡 표면과 아래, 오른쪽 입체 경계가 팔레트 토큰으로 그려지는지 검증"""
+        selector = "QLabel#PathAutocompleteKeycap"
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            rule = _qss_rule(build_widgets_qss(palette), selector)
+            self.assertIn(f"background-color: {palette.btn_bg};", rule)
+            self.assertIn(f"border: 1px solid {palette.btn_border};", rule)
+            self.assertIn(f"border-right: 1px solid {palette.border_focus};", rule)
+            self.assertIn(f"border-bottom: 2px solid {palette.border_focus};", rule)
+            # - 규칙의 색은 모두 팔레트 토큰 값이라 하드코딩 색이 섞이지 않음
+            tokens = {
+                palette.btn_bg,
+                palette.text_secondary,
+                palette.btn_border,
+                palette.border_focus,
+            }
+            self.assertEqual(set(_HEX_COLOR.findall(rule)), tokens)
 
 
 class PathAutocompleteTests(unittest.TestCase):
@@ -658,4 +772,155 @@ class PathAutocompleteTests(unittest.TestCase):
 
     def test_max_folder_cap_is_the_agreed_value(self) -> None:
         self.assertEqual(PATH_AC_MAX_FOLDERS, 200)
+
+
+def _preedit(text: str) -> QInputMethodEvent:
+    """커서 위치에 조합 중 문자열만 담은 입력 메서드 이벤트"""
+    return QInputMethodEvent(text, [])
+
+
+def _commit(text: str) -> QInputMethodEvent:
+    """조합을 끝내고 글자를 커서 위치에 확정하는 입력 메서드 이벤트"""
+    event = QInputMethodEvent("", [])
+    event.setCommitString(text, 0, 0)
+    return event
+
+
+class PathAutocompleteInputMethodTests(unittest.TestCase):
+    """한글 조합 중 경로로 목록을 읽고 조합이 끝나면 확정 텍스트로 되돌리는지 검증"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        # - 확정 텍스트만으로는 기존 폴더로 읽혀 하위 목록이 되고, 조합 글자까지 더해야 폴더 이름과 맞음
+        os.makedirs(os.path.join(self._tmp.name, "새폴", "inner"))
+        os.makedirs(os.path.join(self._tmp.name, "새폴더", "child"))
+        self._host = QWidget()
+        self.addCleanup(self._host.deleteLater)
+        self._edit = QLineEdit(self._host)
+        self._autocomplete = PathAutocomplete(self._edit, self._host)
+        self.addCleanup(self._autocomplete.close)
+
+    def _send(self, event: QInputMethodEvent) -> None:
+        QApplication.sendEvent(self._edit, event)
+
+    def _rows(self) -> list[str]:
+        popup = self._autocomplete.popup
+        return [_item_text(popup, i) for i in range(popup.list_folders.count())]
+
+    def _wait_open(self) -> None:
+        self.assertTrue(
+            _wait_until(
+                lambda: self._autocomplete.is_open
+                and self._autocomplete.popup.list_folders.count() > 0
+            )
+        )
+
+    def test_preedit_drives_suggestions_without_committing_the_text(self) -> None:
+        """조합 중 문자열의 마지막 음절이 입력 칸 텍스트에 없어도 그 경로로 목록을 읽는지 검증"""
+        committed = os.path.join(self._tmp.name, "새폴")
+        self._edit.setText(committed)
+        self._edit.setCursorPosition(len(committed))
+        self._send(_preedit("더"))
+        self._wait_open()
+        # - 확정 텍스트(`새폴`)의 하위가 아니라 조합을 마친 `새폴더`의 하위를 읽어야 함
+        self.assertEqual(self._rows(), [PARENT_ROW_TEXT, "child"])
+        self.assertEqual(self._edit.text(), committed)
+
+    def test_stale_preedit_result_is_dropped_after_commit(self) -> None:
+        """조합 중 시작한 읽기 결과가 조합 확정 뒤 목록에 반영되지 않는지 검증"""
+        committed = os.path.join(self._tmp.name, "새폴")
+        self._edit.setText(committed)
+        self._edit.setCursorPosition(len(committed))
+        self._autocomplete._on_input_method(_preedit("더"))
+        preedit_request = self._autocomplete.request_id
+        self.assertGreater(preedit_request, 0)
+        self._autocomplete._on_input_method(_commit("더"))
+        # - 조합 확정 뒤에는 조합 중 요청 번호를 비워 늦게 온 결과를 버림
+        self.assertEqual(self._autocomplete.request_id, 0)
+        stale = FolderListing(
+            base_dir=committed,
+            folders=(os.path.join(committed, "stale"),),
+            parent=None,
+            truncated=False,
+        )
+        self._autocomplete._on_listing_ready(preedit_request, stale)
+        # - 조합 중 결과는 반영하지 않고, 확정 글자가 입력 칸에 반영될 때까지 읽는 중 상태로 둠
+        self.assertEqual(self._autocomplete.popup.list_folders.count(), 0)
+        self.assertEqual(self._autocomplete.popup.count_text, READING_NOTICE)
+
+    def test_commit_reads_the_committed_text(self) -> None:
+        """조합을 확정하면 확정된 글자까지 반영한 경로로 목록을 읽는지 검증"""
+        committed = os.path.join(self._tmp.name, "새폴")
+        self._edit.setText(committed)
+        self._edit.setCursorPosition(len(committed))
+        self._send(_preedit("더"))
+        self._send(_commit("더"))
+        self._wait_open()
+        self.assertEqual(self._edit.text(), os.path.join(self._tmp.name, "새폴더"))
+        self.assertEqual(self._rows(), [PARENT_ROW_TEXT, "child"])
+
+    def test_cancel_after_preedit_reverts_to_committed_text(self) -> None:
+        """조합을 취소하면 조합 글자를 뺀 확정 텍스트 기준으로 다시 읽는지 검증"""
+        committed = os.path.join(self._tmp.name, "새폴")
+        self._edit.setText(committed)
+        self._edit.setCursorPosition(len(committed))
+        self._send(_preedit("더"))
+        self._send(QInputMethodEvent("", []))
+        self.assertEqual(self._edit.text(), committed)
+        self._wait_open()
+        self.assertEqual(self._rows(), [PARENT_ROW_TEXT, "inner"])
+
+    def test_subsequent_typing_after_commit_reads_new_text(self) -> None:
+        """조합 확정 뒤 이어 친 글자가 새 목록을 읽는지 검증"""
+        committed = os.path.join(self._tmp.name, "새폴")
+        self._edit.setText(committed)
+        self._edit.setCursorPosition(len(committed))
+        self._send(_preedit("더"))
+        self._send(_commit("더"))
+        self._wait_open()
+        typing = os.path.join(self._tmp.name, "새폴더") + os.sep
+        self._edit.setText(typing)
+        self._autocomplete._on_text_edited(typing)
+        self._wait_open()
+        self.assertEqual(self._rows(), [PARENT_ROW_TEXT, "child"])
+
+    def test_enter_while_composing_is_not_consumed(self) -> None:
+        """조합 중 Enter는 목록 확정으로 가로채지 않고 입력 칸에 넘기는지 검증"""
+        committed = os.path.join(self._tmp.name, "새폴")
+        self._edit.setText(committed)
+        self._edit.setCursorPosition(len(committed))
+        self._send(_preedit("더"))
+        self._wait_open()
+        self.assertFalse(self._autocomplete.eventFilter(self._edit, _key_event(Qt.Key.Key_Return)))
+        self.assertEqual(self._edit.text(), committed)
+
+    def test_arrow_keys_during_composition_reach_the_input_context(self) -> None:
+        """조합 중 방향키는 후보 선택을 위해 입력기가 처리하도록 가로채지 않는지 검증"""
+        committed = os.path.join(self._tmp.name, "새폴")
+        self._edit.setText(committed)
+        self._edit.setCursorPosition(len(committed))
+        self._send(_preedit("더"))
+        self._wait_open()
+        self.assertFalse(self._autocomplete.eventFilter(self._edit, _key_event(Qt.Key.Key_Down)))
+        self.assertIsNone(self._autocomplete.popup.selected_folder())
+
+    def test_input_method_event_passes_through(self) -> None:
+        """조합 이벤트를 소비하지 않아 입력 칸의 네이티브 조합 처리가 유지되는지 검증"""
+        self.assertFalse(self._autocomplete.eventFilter(self._edit, _preedit("가")))
+
+    def test_request_children_starts_reading_without_debounce(self) -> None:
+        """클릭 등으로 편집에 들어오면 디바운스를 기다리지 않고 하위 폴더를 바로 읽는지 검증"""
+        self._edit.setText(self._tmp.name + os.sep)
+        self._autocomplete.request_children()
+        self.assertEqual(self._autocomplete.request_id, 1)
+        self._wait_open()
+        self.assertEqual(sorted(self._rows()), sorted([PARENT_ROW_TEXT, "새폴", "새폴더"]))
+
+    def test_request_children_without_a_base_closes_the_popup(self) -> None:
+        self._edit.setText("videos")
+        self._autocomplete.request_children()
+        self.assertFalse(self._autocomplete.is_open)
+        self.assertEqual(self._autocomplete.request_id, 0)
+
 

@@ -630,6 +630,8 @@ class HeaderBar(QFrame, ThemeAwareMixin):
         self.path_stack.setCurrentWidget(self.path_edit)
         self.path_edit.setFocus()
         self.path_edit.selectAll()
+        # - 확정 경로의 하위 폴더를 디바운스 없이 바로 보여 줌
+        self.path_autocomplete.request_children()
 
     def release_path_focus(self) -> None:
         """경로 입력창이 포커스를 가진 경우 포커스를 해제해 포커스 이탈 처리를 일으킴"""

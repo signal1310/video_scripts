@@ -68,9 +68,11 @@ class TestStylesheet(GuiTestCase):
         for palette in (LIGHT_PALETTE, DARK_PALETTE):
             qss = build_widgets_qss(palette)
             block = self._qss_block(qss, "QLabel#PathAutocompleteKeycap")
-            self.assertIn(f"background-color: {palette.bg_elevated};", block)
+            self.assertIn(f"background-color: {palette.btn_bg};", block)
             self.assertIn(f"color: {palette.text_secondary};", block)
-            self.assertIn(f"border: 1px solid {palette.border_subtle};", block)
+            self.assertIn(f"border: 1px solid {palette.btn_border};", block)
+            self.assertIn(f"border-right: 1px solid {palette.border_focus};", block)
+            self.assertIn(f"border-bottom: 2px solid {palette.border_focus};", block)
             self.assertIn("border-radius: 4px;", block)
 
     @staticmethod

@@ -97,7 +97,7 @@ from src.gui.dialogs.frame_compare_playback_rules import (  # noqa: E402
     PAIR_BUFFER_FRAMES,
     pair_tolerance_us,
 )
-from src.gui.dialogs.frame_compare_player import ComparePlaybackEngine  # noqa: E402
+from src.gui.dialogs.frame_compare_player import ComparePlaybackEngine, FramePair  # noqa: E402
 from src.gui.dialogs.frame_compare_view import FrameCompareView  # noqa: E402
 from src.gui.styles.palettes import DARK_PALETTE  # noqa: E402
 from src.service.frame_compare_service import ExtractedFrames  # noqa: E402
@@ -632,10 +632,10 @@ def measure_run(
 
         return on_frame
 
-    def watch_pair(original: object, compared: object) -> None:
-        del compared
-        if not isinstance(original, QImage):
+    def watch_pair(pair: object) -> None:
+        if not isinstance(pair, FramePair):
             return
+        original = pair.original
         pair_times.append(time.perf_counter())
         if not pair_images:
             pair_images.append(original.copy())

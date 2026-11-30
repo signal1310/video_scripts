@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import time
 from collections import deque
+from dataclasses import dataclass
 
-from PyQt6.QtCore import QFile, QObject, QTimer, QUrl, pyqtSignal
+from PyQt6.QtCore import QFile, QObject, QRect, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QImage
 from PyQt6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer, QVideoFrame, QVideoSink
 
@@ -39,13 +40,27 @@ from src.gui.shared_file_handle import open_shared_read_file
 SYNC_CHECK_INTERVAL_MS: int = 200
 
 
-def crop_active_frame(image: QImage, crop: ActiveFrame | None) -> QImage:
-    """활성 화면 영역만 남긴 이미지, 범위를 벗어난 크롭이면 원본 이미지
+@dataclass(frozen=True)
+class FramePair:
+    """재생기가 캔버스로 넘기는 한 쌍: 원본 프레임, 비교 프레임, 그릴 원본 사각형
 
-    - 디코딩 프레임 크기가 캐시와 다르면 잘라내지 않아 재생이 깨지지 않게 함
+    - `crop`이 있으면 `original`은 자르지 않은 원본이고 캔버스가 이 사각형만 대상 사각형에 그림
+    - 짝마다 4K 이미지를 잘라 복사하던 비용을 없애려고, 이미 캔버스가 하는 원본 사각형 지정에 맡김
+    """
+
+    original: QImage
+    compared: QImage
+    crop: QRect | None = None
+
+
+def active_crop_rect(image: QImage, crop: ActiveFrame | None) -> QRect | None:
+    """캔버스에 그릴 활성 화면 사각형, 자를 필요가 없으면 None
+
+    - 범위를 벗어난 크롭은 디코딩 프레임 크기가 캐시와 다를 때라 잘라내지 않음
+    - 전체 프레임과 같은 크롭은 화소가 같으므로 사각형을 주지 않아 캔버스가 전체를 그림
     """
     if crop is None:
-        return image
+        return None
     if (
         crop.x < 0
         or crop.y < 0
@@ -54,8 +69,21 @@ def crop_active_frame(image: QImage, crop: ActiveFrame | None) -> QImage:
         or crop.x + crop.width > image.width()
         or crop.y + crop.height > image.height()
     ):
+        return None
+    if crop.x == 0 and crop.y == 0 and crop.width == image.width() and crop.height == image.height():
+        return None
+    return QRect(crop.x, crop.y, crop.width, crop.height)
+
+
+def crop_active_frame(image: QImage, crop: ActiveFrame | None) -> QImage:
+    """활성 화면 영역만 남긴 이미지, 범위를 벗어나거나 전체 프레임이면 원본 이미지
+
+    - 축소 비교처럼 잘라낸 화소에 직접 변환을 걸어야 하는 경로가 씀
+    """
+    rect = active_crop_rect(image, crop)
+    if rect is None:
         return image
-    return image.copy(crop.x, crop.y, crop.width, crop.height)
+    return image.copy(rect)
 
 
 class ComparePlaybackEngine(QObject):
@@ -65,7 +93,7 @@ class ComparePlaybackEngine(QObject):
     - 파일 핸들은 소스를 비운 뒤에만 닫아 재생기가 놓기 전에 지워지는 일을 막음
     """
 
-    frames_ready = pyqtSignal(object, object)
+    frames_ready = pyqtSignal(object)
     position_changed = pyqtSignal(int)
     playing_changed = pyqtSignal(bool)
     end_reached = pyqtSignal()
@@ -431,7 +459,7 @@ class ComparePlaybackEngine(QObject):
                 algorithm=self._scale_algorithm,
             )
             self._note_pair_cost(time.monotonic() - started)
-            self.frames_ready.emit(image, compared)
+            self.frames_ready.emit(FramePair(image, compared))
             return
         self._render_pair()
 
@@ -473,10 +501,11 @@ class ComparePlaybackEngine(QObject):
         if image.isNull() or secondary_image.isNull():
             self._note_pair_cost(time.monotonic() - started)
             return
-        cropped = crop_active_frame(image, self._crop)
+        # - 원본은 자르지 않고 넘기고 그릴 사각형만 함께 보내, 짝마다 4K 한 장을 복사하던 비용을 없앰
+        crop = active_crop_rect(image, self._crop)
         self._note_pair_cost(time.monotonic() - started)
         self._last_pair_us = pair_us
-        self.frames_ready.emit(cropped, secondary_image)
+        self.frames_ready.emit(FramePair(image, secondary_image, crop))
 
     def _latest_secondary_frame(self) -> QVideoFrame | None:
         """종 재생기가 마지막으로 보낸 프레임, 아직 없으면 None"""

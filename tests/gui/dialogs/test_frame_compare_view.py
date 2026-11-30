@@ -33,6 +33,7 @@ from src.gui.dialogs import frame_compare_layout as layout
 from src.gui.dialogs import frame_compare_view as view_module
 from src.gui.dialogs.frame_compare_canvas import MODE_SIDE, MODE_SPLIT, MODE_TOGGLE
 from src.gui.dialogs.frame_compare_meta import CompareSession
+from src.gui.dialogs.frame_compare_player import FramePair
 from src.gui.dialogs.frame_compare_view import FrameCompareView
 from src.gui.dialogs.frame_compare_worker import ExtractOutcome
 from src.gui.styles.palettes import LIGHT_PALETTE
@@ -94,7 +95,7 @@ class _Extractor:
 class _FakeEngine(QObject):
     """재생 엔진 없이 뷰의 재생 분기와 신호만 확인하는 가짜 엔진"""
 
-    frames_ready = pyqtSignal(object, object)
+    frames_ready = pyqtSignal(object)
     position_changed = pyqtSignal(int)
     playing_changed = pyqtSignal(bool)
     end_reached = pyqtSignal()
@@ -864,14 +865,32 @@ class PlaybackTests(_ViewCase):
         image = QImage(40, 20, QImage.Format.Format_RGB32)
         image.fill(QColor("#00FF00"))
         self.engine.playing = True
-        self.engine.frames_ready.emit(image, image)
+        self.engine.frames_ready.emit(FramePair(image, image))
         self.assertIsNotNone(self.view._canvas._compared)
         self.engine.position_changed.emit(20_000)
         self.assertAlmostEqual(self.view.position_sec, 20.0)
-        self.engine.frames_ready.emit("잘못된 값", image)
+        self.engine.frames_ready.emit("잘못된 값")
         self.engine.playing = False
         self.engine.position_changed.emit(30_000)
         self.assertAlmostEqual(self.view.position_sec, 20.0)
+
+    def test_playback_pair_crop_is_passed_to_the_canvas(self) -> None:
+        """재생 짝의 원본 사각형을 캔버스에 그대로 넘겨, 잘라 복사하지 않고 그 영역만 그리는지 검증"""
+        self.load()
+        image = QImage(160, 90, QImage.Format.Format_RGB32)
+        image.fill(QColor("#00FF00"))
+        crop = QRect(20, 10, 80, 45)
+        self.engine.frames_ready.emit(FramePair(image, image, crop))
+        self.assertEqual(self.view._canvas._original_crop, crop)
+        self.assertEqual(self.view._canvas._reference_dimensions(), (80, 45))
+
+    def test_still_frames_reach_the_canvas_without_a_source_rect(self) -> None:
+        """정밀 추출 프레임은 이미 잘려 있으므로 캔버스에 사각형 없이 그대로 가는지 검증"""
+        self.load()
+        image = QImage(40, 20, QImage.Format.Format_RGB32)
+        image.fill(QColor("#FF0000"))
+        self.view._apply_frames(image, image)
+        self.assertIsNone(self.view._canvas._original_crop)
 
     def test_playing_state_is_reported_to_the_parent(self) -> None:
         states: list[bool] = []

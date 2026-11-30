@@ -38,7 +38,7 @@ from src.gui.dialogs import frame_compare_layout as layout
 from src.gui.dialogs import frame_compare_meta as compare_meta
 from src.gui.dialogs.frame_compare_canvas import MODE_TOGGLE
 from src.gui.dialogs.frame_compare_meta import CompareSession
-from src.gui.dialogs.frame_compare_player import ComparePlaybackEngine
+from src.gui.dialogs.frame_compare_player import ComparePlaybackEngine, FramePair
 from src.gui.dialogs.frame_compare_shortcuts import (
     CompareKeyController,
     CompareShortcutHandlers,
@@ -485,11 +485,11 @@ class FrameCompareView(QWidget):
         """비교 중인 표 영상의 경로. 일반 모드로 돌아갈 때 넘김"""
         return "" if self._session is None else self._session.source_path
 
-    def _on_playback_frames(self, original: object, compared: object) -> None:
+    def _on_playback_frames(self, pair: object) -> None:
         """재생 중 프레임 쌍을 캔버스에 그림"""
-        if not isinstance(original, QImage) or not isinstance(compared, QImage):
+        if not isinstance(pair, FramePair):
             return
-        self._apply_frames(original, compared)
+        self._apply_frames(pair.original, pair.compared, crop=pair.crop)
 
     def _on_playback_position(self, position_ms: int) -> None:
         """재생 중 위치를 메타 줄에 반영하고 부모 창의 재생 바에 알림"""
@@ -529,11 +529,16 @@ class FrameCompareView(QWidget):
         if isinstance(outcome, ExtractOutcome):
             self._show_error(outcome.error)
 
-    def _apply_frames(self, original: QImage, compared: QImage) -> None:
-        """프레임 쌍을 캔버스에 넘기고, 새 세션의 첫 프레임만 맞춤으로 다시 맞춤"""
+    def _apply_frames(
+        self, original: QImage, compared: QImage, *, crop: QRect | None = None
+    ) -> None:
+        """프레임 쌍을 캔버스에 넘기고, 새 세션의 첫 프레임만 맞춤으로 다시 맞춤
+
+        - 정밀 추출 프레임은 이미 잘려 있으므로 크롭 없이 넘어옴
+        """
         reset_view = self._reset_view_pending
         self._reset_view_pending = False
-        self._canvas.set_images(original, compared, reset_view=reset_view)
+        self._canvas.set_images(original, compared, reset_view=reset_view, crop=crop)
         self._hide_overlay()
 
     def _request_precise_frame(self, *, immediate: bool = True) -> None:

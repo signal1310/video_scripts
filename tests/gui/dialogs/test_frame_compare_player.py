@@ -18,7 +18,7 @@ from src.gui.dialogs.frame_compare_playback_rules import (
     MIN_RENDER_INTERVAL_SEC,
     PAIR_BUFFER_FRAMES,
 )
-from src.gui.dialogs.frame_compare_player import ComparePlaybackEngine
+from src.gui.dialogs.frame_compare_player import ComparePlaybackEngine, FramePair, crop_active_frame
 from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
@@ -78,9 +78,13 @@ class EngineTests(GuiTestCase):
         # - 소스를 쥔 채 재생기를 파괴하면 Qt FFmpeg 백엔드가 접근 위반으로 죽으므로 먼저 비움
         self.addCleanup(self.engine.stop)
         self.frames: list[tuple[QImage, QImage]] = []
-        self.engine.frames_ready.connect(
-            lambda original, compared: self.frames.append((original, compared))
-        )
+        self.pairs: list[FramePair] = []
+        self.engine.frames_ready.connect(self._collect_pair)
+
+    def _collect_pair(self, pair: object) -> None:
+        assert isinstance(pair, FramePair)
+        self.pairs.append(pair)
+        self.frames.append((pair.original, pair.compared))
 
     def _load(
         self,
@@ -120,17 +124,34 @@ class EngineTests(GuiTestCase):
         self.assertEqual((compared.width(), compared.height()), (800, 450))
 
     def test_dual_mode_crops_only_the_primary_frame(self) -> None:
-        """결과 파일과의 재생 비교는 원본 프레임에만 활성 화면 크롭을 적용하는지 검증"""
+        """결과 파일과의 재생 비교는 원본에만 활성 화면 사각형을 붙이고 비교 프레임은 그대로 두는지 검증
+
+        - 원본은 자르지 않고 넘기고 그릴 사각형만 함께 넘겨, 캔버스가 그 영역만 그리게 함
+        """
         self._load(None, crop=ActiveFrame(800, 450, 400, 200), frame_width=800, frame_height=450)
         self.engine._playing = True
         self.engine._on_primary_frame(QVideoFrame(_image(1600, 900)))
         self.engine._last_render_at = 0.0
         self.engine._last_render_us = None
         self.engine._on_secondary_frame(QVideoFrame(_image(1216, 2160, "#00FF00")))
-        self.assertEqual(len(self.frames), 1)
-        original, compared = self.frames[0]
-        self.assertEqual((original.width(), original.height()), (800, 450))
-        self.assertEqual((compared.width(), compared.height()), (1216, 2160))
+        self.assertEqual(len(self.pairs), 1)
+        pair = self.pairs[0]
+        self.assertEqual((pair.original.width(), pair.original.height()), (1600, 900))
+        self.assertEqual((pair.compared.width(), pair.compared.height()), (1216, 2160))
+        self.assertIsNotNone(pair.crop)
+        crop = pair.crop
+        assert crop is not None
+        self.assertEqual((crop.x(), crop.y(), crop.width(), crop.height()), (400, 200, 800, 450))
+
+    def test_dual_mode_without_a_crop_sends_no_source_rect(self) -> None:
+        """활성 화면이 없거나 전체 프레임이면 원본 전체를 그리도록 사각형을 보내지 않는지 검증"""
+        self._load(None)
+        self.engine._playing = True
+        self.engine._on_primary_frame(QVideoFrame(_image(1600, 900)))
+        self.engine._last_render_at = 0.0
+        self.engine._last_render_us = None
+        self.engine._on_secondary_frame(QVideoFrame(_image(1280, 720)))
+        self.assertIsNone(self.pairs[0].crop)
 
     def test_out_of_range_crop_keeps_the_original_frame_size(self) -> None:
         """범위를 벗어난 활성 화면 크롭이 들어와도 원본 프레임을 그대로 쓰는지 검증"""
@@ -142,14 +163,28 @@ class EngineTests(GuiTestCase):
         self.assertEqual((original.width(), original.height()), (1600, 900))
         self.assertEqual((compared.width(), compared.height()), (800, 450))
 
+    def test_crop_equal_to_the_frame_bounds_returns_the_same_image(self) -> None:
+        """전체 프레임과 같은 크롭은 화소가 같으므로 복사 없이 받은 이미지를 그대로 돌려주는지 검증"""
+        image = _image(1600, 900)
+        self.assertIs(crop_active_frame(image, ActiveFrame(1600, 900)), image)
+        self.assertIs(crop_active_frame(image, ActiveFrame(1600, 900, 0, 0)), image)
+
+    def test_inner_crop_returns_a_cropped_copy(self) -> None:
+        """프레임 안쪽 크롭은 요청 크기만 남긴 별도 이미지를 돌려주는지 검증"""
+        image = _image(1600, 900)
+        cropped = crop_active_frame(image, ActiveFrame(800, 450, 100, 200))
+        self.assertIsNot(cropped, image)
+        self.assertEqual((cropped.width(), cropped.height()), (800, 450))
+        self.assertEqual(cropped.pixelColor(0, 0), image.pixelColor(100, 200))
+
     def test_reentrant_frame_keeps_only_the_latest(self) -> None:
         self._load()
         self.engine._playing = True
         sizes: list[tuple[int, int]] = []
 
-        def collect(original: QImage, compared: QImage) -> None:
-            del compared
-            sizes.append((original.width(), original.height()))
+        def collect(pair: object) -> None:
+            assert isinstance(pair, FramePair)
+            sizes.append((pair.original.width(), pair.original.height()))
             if len(sizes) == 1:
                 self.engine._last_render_at = 0.0
                 self.engine._last_render_us = None

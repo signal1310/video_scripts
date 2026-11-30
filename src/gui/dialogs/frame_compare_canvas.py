@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtCore import QPointF, QRect, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QImage, QMouseEvent, QPainter, QPaintEvent, QPen, QResizeEvent, QWheelEvent
 from PyQt6.QtWidgets import QLabel, QWidget
 
@@ -70,6 +70,8 @@ class FrameCompareCanvas(QWidget):
         self._frame_outline: bool = False
         self._original: QImage | None = None
         self._compared: QImage | None = None
+        # - 원본에서 그릴 사각형. 재생 중 프레임을 미리 잘라 복사하지 않고 그릴 때 이 영역만 씀
+        self._original_crop: QRect | None = None
         self._mode: str = MODE_SPLIT
         self._transform: ViewTransform = ViewTransform(scale=1.0, offset_x=0.0, offset_y=0.0)
         self._fit_mode: bool = True
@@ -116,18 +118,24 @@ class FrameCompareCanvas(QWidget):
         self.update()
 
     def set_images(
-        self, original: QImage | None, compared: QImage | None, *, reset_view: bool = False
+        self,
+        original: QImage | None,
+        compared: QImage | None,
+        *,
+        reset_view: bool = False,
+        crop: QRect | None = None,
     ) -> None:
-        """원본과 비교 대상 프레임을 바꿈
+        """원본과 비교 대상 프레임, 원본에서 그릴 사각형을 바꿈
 
+        - `crop`이 있으면 `original`은 자르지 않은 원본이고 이 사각형만 대상 사각형에 그림
         - 새 영상이거나 기준 프레임 해상도가 바뀔 때만 맞춤으로 다시 맞춤
         - 같은 영상의 시점, 대상 전환은 현재 배율과 오프셋을 화면 범위 안에서 유지
         """
-        previous = self._primary_image()
-        previous_size = None if previous is None else (previous.width(), previous.height())
-        new_size = self._reference_size(original, compared)
+        previous_size = self._reference_size(self._original, self._compared)
+        self._original_crop = self._valid_crop(original, crop)
         self._original = original
         self._compared = compared
+        new_size = self._reference_size(original, compared)
         if reset_view or previous_size is None or new_size is None or previous_size != new_size:
             self.fit()
             return
@@ -137,12 +145,31 @@ class FrameCompareCanvas(QWidget):
         )
         self.update()
 
+    def _valid_crop(self, original: QImage | None, crop: QRect | None) -> QRect | None:
+        """원본 프레임 안에 들어가는 사각형만 채택. 벗어나면 잘라내지 않음"""
+        if crop is None or original is None or crop.isEmpty():
+            return None
+        if (
+            crop.x() < 0
+            or crop.y() < 0
+            or crop.right() >= original.width()
+            or crop.bottom() >= original.height()
+        ):
+            return None
+        return crop
+
     def _reference_size(
         self, original: QImage | None, compared: QImage | None
     ) -> tuple[int, int] | None:
-        """두 프레임이 겹쳐 그려질 기준 크기. 원본을 먼저 쓰고 없으면 비교 이미지"""
+        """두 프레임이 겹쳐 그려질 기준 크기. 원본의 그릴 사각형을 먼저 쓰고 없으면 이미지 크기"""
+        if original is not None and self._original_crop is not None:
+            return self._original_crop.width(), self._original_crop.height()
         image = original if original is not None else compared
         return None if image is None else (image.width(), image.height())
+
+    def _reference_dimensions(self) -> tuple[int, int] | None:
+        """지금 두 프레임이 그려지는 기준 크기. 배율, 이동 제한, 맞춤도 이 크기를 씀"""
+        return self._reference_size(self._original, self._compared)
 
     def set_labels(self, original: str, compared: str, compared_tooltip: str) -> None:
         """좌우 비교 라벨 문구와 축소 비교 풀이 툴팁"""
@@ -213,6 +240,7 @@ class FrameCompareCanvas(QWidget):
             return
         self._original = None
         self._compared = None
+        self._original_crop = None
         self.update()
 
     def fit(self) -> None:
@@ -222,11 +250,11 @@ class FrameCompareCanvas(QWidget):
 
     def apply_zoom_preset(self, preset: str) -> None:
         """배율 버튼의 배율을 화면 가운데 기준으로 적용"""
-        image = self._primary_image()
-        if image is None:
+        dimensions = self._reference_dimensions()
+        if dimensions is None:
             return
         view_width, view_height = self._view_size()
-        target = zoom_preset_scale(preset, view_width, view_height, image.width(), image.height())
+        target = zoom_preset_scale(preset, view_width, view_height, dimensions[0], dimensions[1])
         self._fit_mode = preset == ZOOM_FIT
         if preset == ZOOM_FIT:
             self._recompute_fit(emit=True)
@@ -250,8 +278,8 @@ class FrameCompareCanvas(QWidget):
         return format_percent(self._transform.scale)
 
     def _zoom_to(self, target: float) -> None:
-        image = self._primary_image()
-        if image is None:
+        dimensions = self._reference_dimensions()
+        if dimensions is None:
             return
         view_width, view_height = self._view_size()
         current = self._transform.scale if self._transform.scale > 0 else 1.0
@@ -261,8 +289,8 @@ class FrameCompareCanvas(QWidget):
             target / current,
             cursor_x=view_width / 2,
             cursor_y=view_height / 2,
-            image_width=image.width(),
-            image_height=image.height(),
+            image_width=dimensions[0],
+            image_height=dimensions[1],
             view_width=view_width,
             view_height=view_height,
         )
@@ -280,11 +308,11 @@ class FrameCompareCanvas(QWidget):
         return float(self.width()), float(self.height())
 
     def _recompute_fit(self, *, emit: bool) -> None:
-        image = self._primary_image()
-        if image is None:
+        dimensions = self._reference_dimensions()
+        if dimensions is None:
             return
         view_width, view_height = self._view_size()
-        self._transform = fit_transform(view_width, view_height, image.width(), image.height())
+        self._transform = fit_transform(view_width, view_height, dimensions[0], dimensions[1])
         if emit:
             self.scale_changed.emit(self._transform.scale)
         self.update()
@@ -311,16 +339,16 @@ class FrameCompareCanvas(QWidget):
     def resizeEvent(self, event: QResizeEvent | None) -> None:
         """창 크기가 바뀌면 맞춤 배율을 다시 계산하거나 현재 배율을 화면 안으로 제한"""
         super().resizeEvent(event)
-        image = self._primary_image()
-        if image is None:
+        dimensions = self._reference_dimensions()
+        if dimensions is None:
             return
         view_width, view_height = self._view_size()
         if self._fit_mode:
-            self._transform = fit_transform(view_width, view_height, image.width(), image.height())
+            self._transform = fit_transform(view_width, view_height, dimensions[0], dimensions[1])
             self.scale_changed.emit(self._transform.scale)
         else:
             self._transform = clamp_transform(
-                self._transform, image.width(), image.height(), view_width, view_height
+                self._transform, dimensions[0], dimensions[1], view_width, view_height
             )
         self.update()
 
@@ -364,9 +392,11 @@ class FrameCompareCanvas(QWidget):
         if self._mode == MODE_SIDE:
             self._paint_side(painter)
         elif self._mode == MODE_TOGGLE:
-            image = self._original if self.showing_original() else self._compared
+            showing = self.showing_original()
+            image = self._original if showing else self._compared
+            crop = self._original_crop if showing else None
             origin_x = 0.0
-            self._paint_image(painter, image, origin_x)
+            self._paint_image(painter, image, origin_x, crop)
             self._paint_stage_outline(painter, origin_x)
         else:
             self._paint_split(painter)
@@ -402,7 +432,7 @@ class FrameCompareCanvas(QWidget):
         half = (self.width() - SIDE_GAP_PX) / 2
         painter.save()
         painter.setClipRect(0, 0, int(half), self.height())
-        self._paint_image(painter, self._original, 0.0)
+        self._paint_image(painter, self._original, 0.0, self._original_crop)
         self._paint_stage_outline(painter, 0.0)
         painter.restore()
         right_x = half + SIDE_GAP_PX
@@ -415,7 +445,7 @@ class FrameCompareCanvas(QWidget):
 
     def _paint_split(self, painter: QPainter) -> None:
         divider_x = self._divider * self.width()
-        self._paint_image(painter, self._original, 0.0)
+        self._paint_image(painter, self._original, 0.0, self._original_crop)
         painter.save()
         painter.setClipRect(int(divider_x), 0, self.width(), self.height())
         self._paint_image(painter, self._compared, 0.0)
@@ -424,7 +454,13 @@ class FrameCompareCanvas(QWidget):
         self._paint_stage_outline(painter, 0.0)
         self._paint_divider(painter, divider_x)
 
-    def _paint_image(self, painter: QPainter, image: QImage | None, origin_x: float) -> None:
+    def _paint_image(
+        self,
+        painter: QPainter,
+        image: QImage | None,
+        origin_x: float,
+        crop: QRect | None = None,
+    ) -> None:
         if image is None:
             return
         reference_width, reference_height = self._reference_size(self._original, self._compared) or (
@@ -435,8 +471,18 @@ class FrameCompareCanvas(QWidget):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self._transform.scale < 1.0)
         painter.translate(origin_x + self._transform.offset_x, self._transform.offset_y)
         painter.scale(self._transform.scale, self._transform.scale)
-        painter.drawImage(QRectF(0.0, 0.0, float(reference_width), float(reference_height)), image)
+        target = QRectF(0.0, 0.0, float(reference_width), float(reference_height))
+        painter.drawImage(target, image, self._source_rect(image, crop))
         painter.restore()
+
+    def _source_rect(self, image: QImage, crop: QRect | None) -> QRectF:
+        """이미지에서 기준 사각형에 그릴 원본 영역
+
+        - 재생 프레임은 자르지 않고 넘어오므로 크롭이 있으면 그 영역만, 없으면 이미지 전체를 씀
+        """
+        if crop is not None:
+            return QRectF(float(crop.x()), float(crop.y()), float(crop.width()), float(crop.height()))
+        return QRectF(0.0, 0.0, float(image.width()), float(image.height()))
 
     def _paint_divider(self, painter: QPainter, divider_x: float) -> None:
         pen = QPen(QColor(self._palette.split_divider))
@@ -483,8 +529,8 @@ class FrameCompareCanvas(QWidget):
             self.update()
             return
         if self._dragging == "pan" and self._pan_origin is not None:
-            image = self._primary_image()
-            if image is None:
+            dimensions = self._reference_dimensions()
+            if dimensions is None:
                 return
             origin, start_x, start_y = self._pan_origin
             view_width, view_height = self._view_size()
@@ -495,8 +541,8 @@ class FrameCompareCanvas(QWidget):
                     offset_x=start_x + (point.x() - origin.x()),
                     offset_y=start_y + (point.y() - origin.y()),
                 ),
-                image.width(),
-                image.height(),
+                dimensions[0],
+                dimensions[1],
                 view_width,
                 view_height,
             )
@@ -522,8 +568,8 @@ class FrameCompareCanvas(QWidget):
         """커서 아래 지점을 고정한 채 배율을 바꿈"""
         if event is None:
             return
-        image = self._primary_image()
-        if image is None:
+        dimensions = self._reference_dimensions()
+        if dimensions is None:
             return
         cursor_x, cursor_y = self._local_view_point(event.position())
         view_width, view_height = self._view_size()
@@ -533,8 +579,8 @@ class FrameCompareCanvas(QWidget):
             wheel_zoom_factor(event.angleDelta().y()),
             cursor_x=cursor_x,
             cursor_y=cursor_y,
-            image_width=image.width(),
-            image_height=image.height(),
+            image_width=dimensions[0],
+            image_height=dimensions[1],
             view_width=view_width,
             view_height=view_height,
         )

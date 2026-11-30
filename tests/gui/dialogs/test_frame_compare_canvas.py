@@ -8,8 +8,8 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QImage, QMouseEvent, QWheelEvent
+from PyQt6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt
+from PyQt6.QtGui import QColor, QImage, QMouseEvent, QPainter, QWheelEvent
 from PyQt6.QtWidgets import QApplication
 
 from src.gui.dialogs.frame_compare_canvas import (
@@ -17,6 +17,7 @@ from src.gui.dialogs.frame_compare_canvas import (
     MODE_SIDE,
     MODE_SPLIT,
     MODE_TOGGLE,
+    SIDE_GAP_PX,
     FrameCompareCanvas,
 )
 from src.gui.media_stage import stage_outline_rect
@@ -254,6 +255,90 @@ class CanvasTests(GuiTestCase):
     def test_side_mode_paints_both_panes(self) -> None:
         self.canvas.set_images(_image(), _image(color="#0000FF"))
         self.canvas.set_mode(MODE_SIDE)
+        self.canvas.grab()
+
+
+class CanvasSourceRectTests(GuiTestCase):
+    """활성 화면 사각형을 잘라 복사하지 않고 그릴 때 보이는 결과가 같은지"""
+
+    def setUp(self) -> None:
+        self.canvas = FrameCompareCanvas()
+        self.addCleanup(self.canvas.deleteLater)
+        self.canvas.resize(400, 200)
+        self.canvas.show()
+        _APP.processEvents()
+
+    def _marked_image(self) -> QImage:
+        """바깥은 파랑, 활성 화면(100,50,200,100) 안쪽은 빨강인 원본 프레임"""
+        image = _image(400, 200, "#0000FF")
+        inner = _image(200, 100, "#FF0000")
+        painter = QPainter(image)
+        painter.drawImage(100, 50, inner)
+        painter.end()
+        return image
+
+    def test_crop_source_rect_draws_the_same_pixels_as_a_cropped_copy(self) -> None:
+        """잘라낸 복사본을 그릴 때와 같은 화소가 나오는지, 기준 크기와 배율도 같은지 검증"""
+        full = self._marked_image()
+        self.canvas.set_images(full.copy(100, 50, 200, 100), _image(200, 100, "#00FF00"))
+        copied_scale = self.canvas.scale()
+        copied = _render(self.canvas)
+        self.canvas.set_images(full, _image(200, 100, "#00FF00"), crop=QRect(100, 50, 200, 100))
+        self.assertEqual(self.canvas._reference_dimensions(), (200, 100))
+        self.assertAlmostEqual(self.canvas.scale(), copied_scale)
+        source = _render(self.canvas)
+        self.assertEqual(source.size(), copied.size())
+        self.assertEqual(source.pixelColor(10, 10), copied.pixelColor(10, 10))
+        self.assertEqual(source.pixelColor(390, 190), copied.pixelColor(390, 190))
+        self.assertEqual(source.pixelColor(100, 100), copied.pixelColor(100, 100))
+        self.assertGreater(source.pixelColor(100, 100).red(), 200)
+
+    def test_crop_reference_size_reaches_every_mode_and_the_stage_outline(self) -> None:
+        """좌우 비교, 즉시 전환, 분할선과 바깥 경계 점선이 모두 사각형 크기를 기준으로 쓰는지 검증"""
+        full = self._marked_image()
+        self.canvas.set_images(full, _image(200, 100, "#00FF00"), crop=QRect(100, 50, 200, 100))
+        side_half = (self.canvas.width() - SIDE_GAP_PX) / 2
+        for mode, expected in (
+            (MODE_SPLIT, 2.0),
+            (MODE_TOGGLE, 2.0),
+            (MODE_SIDE, min(side_half / 200, 200 / 100)),
+        ):
+            with self.subTest(mode=mode):
+                self.canvas.set_mode(mode)
+                self.canvas.fit()
+                self.assertAlmostEqual(self.canvas.scale(), expected, places=4)
+                self.assertEqual(self.canvas._reference_dimensions(), (200, 100))
+
+    def test_stage_outline_follows_the_crop_rect(self) -> None:
+        """바깥 경계 점선이 자르지 않은 원본 크기가 아니라 사각형 크기 자리에 그려지는지 검증"""
+        full = self._marked_image()
+        self.canvas.set_images(full, _image(200, 100, "#00FF00"), crop=QRect(100, 50, 200, 100))
+        self.canvas.apply_stage_style(DARK_PALETTE, "black", True)
+        self.canvas.apply_zoom_preset("1")
+        _APP.processEvents()
+        image = _render(self.canvas)
+        outline = QColor(DARK_PALETTE.media_stage_outline)
+        transform = self.canvas._transform
+        left = round(transform.offset_x)
+        top = round(transform.offset_y)
+        rows = range(max(0, top - 2), max(1, top))
+        top_line = [
+            x
+            for y in rows
+            for x in range(max(0, left), min(image.width(), left + 400))
+            if image.pixelColor(x, y).name().upper() == outline.name().upper()
+        ]
+        self.assertTrue(top_line)
+        # - 점선은 원본 400px 폭이 아니라 사각형 200px 폭까지만 그려짐
+        self.assertLess(max(top_line), left + 210)
+
+    def test_out_of_range_crop_is_ignored(self) -> None:
+        """프레임을 벗어난 사각형은 채택하지 않고 원본 전체를 그리는지 검증"""
+        self.canvas.set_images(
+            self._marked_image(), _image(200, 100), crop=QRect(300, 150, 200, 100)
+        )
+        self.assertIsNone(self.canvas._original_crop)
+        self.assertEqual(self.canvas._reference_dimensions(), (400, 200))
         self.canvas.grab()
 
 

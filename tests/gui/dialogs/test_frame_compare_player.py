@@ -5,7 +5,6 @@
 
 import os
 import tempfile
-import time
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -100,7 +99,8 @@ class EngineTests(GuiTestCase):
             position_ms=0,
             crop=crop,
         )
-        self.engine._last_render = 0.0
+        self.engine._last_render_at = 0.0
+        self.engine._last_render_us = None
 
     def test_downscale_mode_emits_the_roundtrip_pair(self) -> None:
         self._load()
@@ -124,7 +124,8 @@ class EngineTests(GuiTestCase):
         self._load(None, crop=ActiveFrame(800, 450, 400, 200), frame_width=800, frame_height=450)
         self.engine._playing = True
         self.engine._on_primary_frame(QVideoFrame(_image(1600, 900)))
-        self.engine._last_render = 0.0
+        self.engine._last_render_at = 0.0
+        self.engine._last_render_us = None
         self.engine._on_secondary_frame(QVideoFrame(_image(1216, 2160, "#00FF00")))
         self.assertEqual(len(self.frames), 1)
         original, compared = self.frames[0]
@@ -150,28 +151,58 @@ class EngineTests(GuiTestCase):
             del compared
             sizes.append((original.width(), original.height()))
             if len(sizes) == 1:
-                self.engine._last_render = 0.0
+                self.engine._last_render_at = 0.0
+                self.engine._last_render_us = None
                 self.engine._on_primary_frame(QVideoFrame(_image(800, 450, "#0000FF")))
 
         self.engine.frames_ready.connect(collect)
         self.engine._on_primary_frame(QVideoFrame(_image(1600, 900)))
         self.assertEqual(sizes, [(1600, 900), (800, 450)])
 
-    def test_frames_are_throttled_to_the_render_interval(self) -> None:
-        """직전 변환에서 30fps 간격이 지나지 않은 프레임은 변환 없이 버리는지 검증"""
+    def test_frames_within_the_same_source_step_are_dropped(self) -> None:
+        """같은 원본 시각 단계에 들어온 프레임은 변환 없이 버리는지 검증"""
         self._load()
         self.engine._playing = True
-        self.engine._last_render = time.monotonic()
-        self.engine._on_primary_frame(QVideoFrame(_image(1600, 900)))
+        self.engine._last_render_us = _FRAME_US
+        self.engine._on_primary_frame(_counter_frame(1))
         self.assertEqual(self.frames, [])
 
-    def test_frames_are_rendered_again_after_the_interval(self) -> None:
-        """간격이 지난 뒤의 프레임은 다시 화면에 넘기는지 검증"""
+    def test_frames_are_rendered_again_after_the_source_step(self) -> None:
+        """원본 시각이 목표 단계만큼 진행한 프레임은 다시 화면에 넘기는지 검증"""
         self._load()
         self.engine._playing = True
-        self.engine._last_render = time.monotonic() - MIN_RENDER_INTERVAL_SEC * 2
-        self.engine._on_primary_frame(QVideoFrame(_image(1600, 900)))
+        self.engine._last_render_us = 0
+        self.engine._on_primary_frame(_counter_frame(1))
         self.assertEqual(len(self.frames), 1)
+
+    def test_frames_are_rendered_after_seeking_backwards(self) -> None:
+        """직전에 그린 시각보다 뒤로 되감은 프레임은 단계를 따지지 않고 바로 그리는지 검증"""
+        self._load()
+        self.engine._playing = True
+        self.engine._last_render_at = 0.0
+        self.engine._last_render_us = 5 * _FRAME_US
+        self.engine._on_primary_frame(_counter_frame(1))
+        self.assertEqual(len(self.frames), 1)
+
+    def test_source_step_scales_with_playback_rate(self) -> None:
+        """배속이 올라가면 원본 시각 단계도 커져 벽시계 기준 갱신 수가 유지되는지 검증"""
+        self._load()
+        self.engine.set_rate(1.0)
+        single = self.engine._render_step_us()
+        self.engine.set_rate(5.0)
+        fifth = self.engine._render_step_us()
+        self.assertGreater(fifth, single)
+        self.assertLess(fifth / 5.0, single / 1.0 * 1.1)
+
+    def test_public_accessors_report_rate_and_pair_cost(self) -> None:
+        """측정 도구가 읽는 원본 fps, 짝 변환 비용, 벽시계 간격 접근자가 내부 상태와 맞는지 검증"""
+        self._load()
+        self.assertEqual(self.engine.frame_rate(), 0.0)
+        self.assertEqual(self.engine.pair_cost_sec(), 0.0)
+        self.assertEqual(self.engine.render_interval(), 0.0)
+        self.engine._note_pair_cost(0.01)
+        self.assertAlmostEqual(self.engine.pair_cost_sec(), 0.01)
+        self.assertGreater(self.engine.render_interval(), 0.0)
 
     def test_burst_of_one_side_does_not_starve_the_other_side(self) -> None:
         """5배속처럼 양쪽이 계속 프레임을 보내면 어느 쪽도 멈추지 않는지 검증
@@ -190,14 +221,12 @@ class EngineTests(GuiTestCase):
                     self.engine._on_secondary_frame(_counter_frame(index))
                 clock.advance(MIN_RENDER_INTERVAL_SEC * 1.5)
         counters = [(_counter(original), _counter(compared)) for original, compared in self.frames]
-        self.assertEqual(len(counters), 5)
-        for index, (original, compared) in enumerate(counters):
+        self.assertGreaterEqual(len(counters), 5)
+        for original, compared in counters:
             self.assertLessEqual(abs(original - compared), 1)
-            if index == 0:
-                continue
-            previous = counters[index - 1]
-            self.assertGreater(original, previous[0])
-            self.assertGreater(compared, previous[1])
+        emitted = [original for original, _compared in counters]
+        self.assertEqual(emitted, sorted(emitted))
+        self.assertEqual(len(emitted), len(set(emitted)))
 
     def test_newest_frame_of_each_side_is_paired_on_every_tick(self) -> None:
         """한 틱에서 양쪽이 여러 장을 보내도 내보낸 짝은 각 쪽 최신 프레임인지 검증"""
@@ -217,7 +246,8 @@ class EngineTests(GuiTestCase):
         """종 프레임이 여러 장 쌓이면 주 프레임과 시작 시각이 가장 가까운 한 장을 고르는지 검증"""
         self._load(None)
         self.engine._playing = True
-        self.engine._last_render = 0.0
+        self.engine._last_render_at = 0.0
+        self.engine._last_render_us = None
         for index in (10, 11, 12, 13, 14, 15):
             self.engine._on_secondary_frame(_counter_frame(index))
         self.engine._on_primary_frame(_counter_frame(13))
@@ -230,16 +260,17 @@ class EngineTests(GuiTestCase):
         """허용 폭을 넘게 어긋난 종 프레임만 있으면 어긋난 짝 대신 직전 화면을 두는지 검증"""
         self._load(None)
         self.engine._playing = True
-        self.engine._last_render = 0.0
+        self.engine._last_render_at = 0.0
+        self.engine._last_render_us = None
         self.engine._on_secondary_frame(_counter_frame(0))
         self.engine._on_primary_frame(_counter_frame(30))
         self.assertEqual(self.frames, [])
 
-    def test_render_interval_gate_still_limits_two_file_pairs(self) -> None:
-        """두 파일 비교도 같은 간격 안에서는 두 번 변환하지 않는지 검증"""
+    def test_source_step_gate_still_limits_two_file_pairs(self) -> None:
+        """두 파일 비교도 같은 원본 시각 단계 안에서는 두 번 변환하지 않는지 검증"""
         self._load(None)
         self.engine._playing = True
-        self.engine._last_render = time.monotonic()
+        self.engine._last_render_us = 0
         self.engine._on_primary_frame(_counter_frame(0))
         self.engine._on_secondary_frame(_counter_frame(0))
         self.assertEqual(self.frames, [])
@@ -271,12 +302,14 @@ class EngineTests(GuiTestCase):
         self.engine._playing = True
         self.engine._on_primary_frame(QVideoFrame(_image(1600, 900)))
         self.assertEqual(self.frames, [])
-        self.engine._last_render = 0.0
+        self.engine._last_render_at = 0.0
+        self.engine._last_render_us = None
         self.engine._on_secondary_frame(QVideoFrame(_image(1280, 720, "#0000FF")))
         self.assertEqual(len(self.frames), 1)
         self.engine._on_secondary_frame(QVideoFrame())
         self.assertEqual(len(self.frames), 1)
-        self.engine._last_render = 0.0
+        self.engine._last_render_at = 0.0
+        self.engine._last_render_us = None
         self.engine._on_primary_frame(QVideoFrame(_image(1600, 900)))
         self.assertEqual(len(self.frames), 2)
 

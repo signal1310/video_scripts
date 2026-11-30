@@ -16,8 +16,8 @@ import ctypes
 import io
 import itertools
 import os
-import re
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -37,7 +37,6 @@ os.environ["QT_QPA_PLATFORM"] = "windows"
 
 from PyQt6.QtCore import (  # noqa: E402
     QBuffer,
-    QEvent,
     QEventLoop,
     QIODevice,
     QObject,
@@ -52,17 +51,24 @@ from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 from measure_compare_playback_cost import (  # noqa: E402
     FrameCost,
+    PaintCounter,
     PaintStrategies,
     frame_cost,
+    time_paint_event,
 )
 from measure_compare_playback_stats import (  # noqa: E402
     DecodeEvidence,
+    GateStats,
     IntervalStats,
     LagStats,
     RunHw,
+    gate_stats,
     interval_stats,
+    last_frame_name,
     measure_lag,
+    media_samples,
     media_slope,
+    nominal_ms,
     pair_sync,
     percentile,
 )
@@ -112,7 +118,6 @@ COLLECT_MARGIN_SEC: float = 1.5
 SEEK_JUMP_MS: float = 120.0
 STUB_FRAME_PX: int = 8
 COST_SAMPLE_FRAMES: int = 6
-STACK_LEAF_RE: re.Pattern[str] = re.compile(r", in (\w+)\s*$")
 LABEL_TEMPLATE: str = "{load} {rate:g}x"
 TOP_SHARE_ROWS: int = 6
 # - 제품이 쓰는 하드웨어 디코더 지정 환경 변수 이름(src/gui/__init__.py와 같은 값)
@@ -192,6 +197,14 @@ class RunResult:
     paints: PaintStrategies | None = None
     lag: LagStats | None = None
     hw: RunHw | None = None
+    gates: GateStats | None = None
+    # - 실제 재생 중 캔버스 그리기 한 번에 걸린 시간(밀리초 중앙/최대)
+    paint_duration_ms: float = 0.0
+    paint_duration_max_ms: float = 0.0
+    # - 엔진이 정한 원본 fps, 짝 변환 지수 평균, 화면 갱신 최소 간격(밀리초)
+    engine_fps: float = 0.0
+    pair_cost_ms: float = 0.0
+    render_interval_ms: float = 0.0
 
 
 class _CpuTimes:
@@ -359,25 +372,6 @@ class _StackSampler:
                 self._counts[leaf] += 1
 
 
-def last_frame_name(stack_text: str) -> str | None:
-    """스택 문구의 가장 안쪽 함수 이름"""
-    for line in reversed(stack_text.splitlines()):
-        match = STACK_LEAF_RE.search(line)
-        if match is not None:
-            return match.group(1)
-    return None
-
-
-def nominal_ms(rate: float, fps: float) -> float:
-    """배속에서 기대하는 프레임 간격(밀리초)"""
-    return 1000.0 / max(fps * rate, 1.0)
-
-
-def media_samples(arrivals: list[float], starts: list[int]) -> list[tuple[float, float]]:
-    """(도착 벽시계 초, 미디어 시각 초) 표본. 시작 시각을 모르는 프레임은 뺌"""
-    return [(at, start / 1e6) for at, start in zip(arrivals, starts, strict=False) if start >= 0]
-
-
 class _StubExtractor:
     """정지 화면 추출을 FFmpeg 없이 즉시 끝내는 대체 실행기
 
@@ -412,20 +406,6 @@ class _StubExtractor:
 
     def release_decoders(self) -> None:
         """메모리 디코더를 열지 않으므로 할 일 없음"""
-
-
-class _PaintCounter(QObject):
-    """캔버스의 실제 그리기(Paint) 이벤트 시각을 모으는 이벤트 필터"""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.times: list[float] = []
-
-    def eventFilter(self, watched: QObject | None, event: QEvent | None) -> bool:
-        """Paint 이벤트면 시각을 남기고 넘김"""
-        if event is not None and event.type() == QEvent.Type.Paint:
-            self.times.append(time.perf_counter())
-        return super().eventFilter(watched, event)
 
 
 class _SeekJumpCounter(QObject):
@@ -667,8 +647,9 @@ def measure_run(
     primary.positionChanged.connect(primary_seek.on_position)
     secondary.positionChanged.connect(secondary_seek.on_position)
     engine.frames_ready.connect(watch_pair)
-    paint = _PaintCounter()
+    paint = PaintCounter()
     canvas.installEventFilter(paint)
+    time_paint_event(canvas, paint)
 
     stalls: list[tuple[float, str]] = []
     watchdog = MainThreadWatchdog(
@@ -703,6 +684,7 @@ def measure_run(
     decode["secondary"].pixels.clear()
     decode["secondary"].handles.clear()
     paint.times.clear()
+    paint.durations.clear()
     pair_times.clear()
     stalls.clear()
     primary_seek.reset()
@@ -765,6 +747,13 @@ def measure_run(
             ActiveFrame(image.width(), image.height(), 0, 0),
         )
     result.lag = measure_lag(events, tolerance, PAIR_BUFFER_FRAMES)
+    result.gates = gate_stats(events, list(pair_times), tolerance_us=tolerance, buffer_frames=PAIR_BUFFER_FRAMES)
+    result.paint_duration_ms = statistics.median(paint.durations) if paint.durations else 0.0
+    result.paint_duration_max_ms = max(paint.durations, default=0.0)
+    # - 갱신 간격을 정하는 근거(원본 fps, 짝 변환 평균, 계산된 간격)를 표에 남김
+    result.engine_fps = engine.frame_rate()
+    result.pair_cost_ms = engine.pair_cost_sec() * 1000.0
+    result.render_interval_ms = engine.render_interval() * 1000.0
     view.stop_playback()
     view.close()
     view.deleteLater()
@@ -784,6 +773,25 @@ def print_report(results: list[RunResult], fps: float) -> None:
             f"| {item.label} | {item.primary.text()} | {item.secondary.text()} | {item.pairs.text()} | "
             f"{item.painted.text()} | {item.heartbeat_p99_ms:.1f}/{item.heartbeat_max_ms:.1f}ms | "
             f"{len(item.stalls)}건 |"
+        )
+    print()
+    print("| 조건 | 요청 배속 | 실효 주 배속 | 실효 종 배속 | 엔진 쌍 표본 | 캔버스 그리기 표본 | 최대 그리기 간격 |")
+    print("| :--- | ---: | ---: | ---: | ---: | ---: | ---: |")
+    for item in results:
+        primary_slope = item.hw.primary_slope.slope if item.hw is not None else 0.0
+        secondary_slope = item.hw.secondary_slope.slope if item.hw is not None else 0.0
+        print(
+            f"| {item.label} | {item.rate:g} | {primary_slope:.3f} | {secondary_slope:.3f} | "
+            f"{item.pairs.count} | {item.painted.count} | {item.painted.max_ms:.1f}ms |"
+        )
+    print()
+    print("| 조건 | 짝 게이트(도착, 후보 있음, 내보냄, 버림) | 캔버스 그리기 중앙/최대 | 원본 fps | 변환 평균 | 계산 간격 |")
+    print("| :--- | :--- | :--- | ---: | ---: | ---: |")
+    for item in results:
+        gate = "-" if item.gates is None else item.gates.text()
+        print(
+            f"| {item.label} | {gate} | {item.paint_duration_ms:.1f}/{item.paint_duration_max_ms:.1f}ms | "
+            f"{item.engine_fps:g} | {item.pair_cost_ms:.1f}ms | {item.render_interval_ms:.1f}ms |"
         )
     print()
     print("| 조건 | 프로세스 CPU | 시스템 CPU | 배경 인코딩 CPU | 보정 시크(주/종) |")
@@ -817,6 +825,13 @@ def print_report(results: list[RunResult], fps: float) -> None:
         for label, cost in costs:
             assert cost is not None
             print(f"| {label} | {cost.text()} |")
+        print()
+        print("| 조건 | 쌍 한 장 변환/크롭 합 | 그리기까지 합 |")
+        print("| :--- | ---: | ---: |")
+        for label, cost in costs:
+            assert cost is not None
+            convert_ms = cost.to_image_primary_ms + cost.to_image_secondary_ms + cost.crop_copy_ms
+            print(f"| {label} | {convert_ms:.1f}ms | {convert_ms + cost.to_screen_ms + cost.paint_ms:.1f}ms |")
         print()
     paints = [(item.label, item.paints) for item in results if item.paints is not None]
     if paints:

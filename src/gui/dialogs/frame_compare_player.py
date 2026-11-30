@@ -22,13 +22,16 @@ from src.core.models import ActiveFrame
 from src.core.resolution_tiers import DEFAULT_SCALE_ALGORITHM
 from src.core.settings.ui_state import PREVIEW_VOLUME_MAX
 from src.gui.dialogs.frame_compare_playback_rules import (
-    MIN_RENDER_INTERVAL_SEC,
     PAIR_BUFFER_FRAMES,
+    RENDER_COST_SAFETY,
+    RENDER_COST_SMOOTHING,
+    RENDER_STEP_FPS,
     SYNC_COOLDOWN_SEC,
     closest_frame_index,
     pair_tolerance_us,
     restart_from_start,
     roundtrip_compare_frame,
+    source_frame_us,
     sync_drift_exceeded,
 )
 from src.gui.shared_file_handle import open_shared_read_file
@@ -89,7 +92,12 @@ class ComparePlaybackEngine(QObject):
         self._last_pair_us: tuple[int, int] | None = None
         self._processing_frame: bool = False
         self._pending_frame: QVideoFrame | None = None
-        self._last_render: float = 0.0
+        # - 직전에 짝을 그린 벽시계 시각과 원본 시각. 벽시계 간격만 재면 60fps 도착 지터에
+        #   간격의 절반 남짓이 버려지므로 원본 시각 단계를 함께 봄
+        self._last_render_at: float = 0.0
+        self._last_render_us: int | None = None
+        # - 직전 짝 변환에 걸린 시간(초). 해상도와 기기 성능에 맞춰 갱신 간격을 정함
+        self._pair_cost_sec: float = 0.0
         self._sync_cooldown_until: float = 0.0
 
         self._audio = QAudioOutput(self)
@@ -231,6 +239,18 @@ class ComparePlaybackEngine(QObject):
         """현재 재생 배속"""
         return self._rate
 
+    def frame_rate(self) -> float:
+        """원본 fps(메타데이터 값, 없으면 0)"""
+        return self._frame_rate()
+
+    def render_interval(self) -> float:
+        """지금 정한 화면 갱신 최소 벽시계 간격(초)"""
+        return self._min_render_interval()
+
+    def pair_cost_sec(self) -> float:
+        """짝 한 장 변환 시간의 지수 평균(초)"""
+        return self._pair_cost_sec
+
     def muted(self) -> bool:
         """현재 음소거 여부"""
         return self._muted
@@ -336,12 +356,56 @@ class ComparePlaybackEngine(QObject):
         finally:
             self._processing_frame = False
 
-    def _render_due(self) -> bool:
-        """직전 변환에서 30fps 간격이 지났는지, 아니면 이번 프레임을 버림"""
+    def _note_pair_cost(self, elapsed_sec: float) -> None:
+        """짝 한 장 변환 시간을 지수 평균으로 반영(순간 튐에 간격이 흔들리지 않게)"""
+        if self._pair_cost_sec <= 0.0:
+            self._pair_cost_sec = elapsed_sec
+            return
+        self._pair_cost_sec += (elapsed_sec - self._pair_cost_sec) * RENDER_COST_SMOOTHING
+
+    def _min_render_interval(self) -> float:
+        """화면 갱신 사이 최소 벽시계 간격(초)
+
+        - 짝 한 장 변환 비용에 여유를 곱한 값. 변환이 싼 화면에서는 거의 0이라
+          원본 시각 단계(`_render_step_us`)가 갱신 수를 정하고, 변환이 비싼 기기에서는
+          이 값이 UI 스레드가 굶지 않게 막음
+        """
+        return self._pair_cost_sec * RENDER_COST_SAFETY
+
+    def _render_step_us(self) -> int:
+        """새 짝을 그리려면 원본 시각이 최소 이만큼 진행해야 함
+
+        - `RENDER_STEP_FPS`는 벽시계 기준 목표 장수라 배속을 곱해 원본 시각 단계로 옮기고,
+          원본 프레임 한 장보다 촘촘할 수는 없으므로 그 이상으로 둠
+        - 원본 시각은 프레임마다 정확한 값이라, 벽시계 도착 지터로 프레임이 버려지지 않음
+          (벽시계 간격만 쓰면 1x 60fps에서 40쌍/s로 떨어짐)
+        - 한 프레임 길이의 절반을 빼 도착 지터로 단계가 살짝 모자라 한 장을 통째로
+          건너뛰는 일을 막음
+        """
+        frame_us = source_frame_us(self._frame_rate())
+        target_us = 1_000_000.0 * self._rate / RENDER_STEP_FPS
+        return max(round(max(target_us, float(frame_us)) - frame_us / 2.0), 1)
+
+    def _render_due(self, primary_us: int) -> bool:
+        """이번 짝을 화면에 넘길지 판정
+
+        - 원본 시각이 직전에 그린 시각에서 목표 단계만큼 진행했는지 먼저 봄.
+          시작 시각을 모르는 프레임(-1)은 이 판정을 건너뜀
+        - 시각이 직전보다 뒤로 가면(되감기, 처음부터 다시 재생) 단계를 따지지 않고 바로 그림.
+          그렇지 않으면 이전 위치를 다시 지날 때까지 화면 갱신이 막힘
+        - 변환이 목표 간격보다 비싼 화면에서는 벽시계 간격으로도 걸러 UI 스레드가 굶지 않게 함
+        """
         now = time.monotonic()
-        if now - self._last_render < MIN_RENDER_INTERVAL_SEC:
+        if (
+            primary_us >= 0
+            and self._last_render_us is not None
+            and 0 <= primary_us - self._last_render_us < self._render_step_us()
+        ):
             return False
-        self._last_render = now
+        if now - self._last_render_at < self._min_render_interval():
+            return False
+        self._last_render_at = now
+        self._last_render_us = primary_us
         return True
 
     def _consume_primary_frame(self, frame: QVideoFrame) -> None:
@@ -352,8 +416,9 @@ class ComparePlaybackEngine(QObject):
         self._primary_frame = QVideoFrame(frame)
         if not self._dual:
             # - 축소 비교는 한 파일만 재생하므로 짝을 맞출 상대가 없어 받은 즉시 변환
-            if not self._render_due():
+            if not self._render_due(frame.startTime()):
                 return
+            started = time.monotonic()
             image = frame.toImage()
             if image.isNull():
                 return
@@ -365,6 +430,7 @@ class ComparePlaybackEngine(QObject):
                 self._tier_key or "",
                 algorithm=self._scale_algorithm,
             )
+            self._note_pair_cost(time.monotonic() - started)
             self.frames_ready.emit(image, compared)
             return
         self._render_pair()
@@ -399,14 +465,18 @@ class ComparePlaybackEngine(QObject):
         # - 시작 시각을 알 수 없는 프레임은 같은 짝인지 가릴 수 없어 그대로 내보내 화면이 멈추지 않게 함
         if primary_start >= 0 and secondary_start >= 0 and pair_us == self._last_pair_us:
             return
-        if not self._render_due():
+        if not self._render_due(primary_start):
             return
+        started = time.monotonic()
         image = self._primary_frame.toImage()
         secondary_image = secondary_frame.toImage()
         if image.isNull() or secondary_image.isNull():
+            self._note_pair_cost(time.monotonic() - started)
             return
+        cropped = crop_active_frame(image, self._crop)
+        self._note_pair_cost(time.monotonic() - started)
         self._last_pair_us = pair_us
-        self.frames_ready.emit(crop_active_frame(image, self._crop), secondary_image)
+        self.frames_ready.emit(cropped, secondary_image)
 
     def _latest_secondary_frame(self) -> QVideoFrame | None:
         """종 재생기가 마지막으로 보낸 프레임, 아직 없으면 None"""
@@ -418,3 +488,6 @@ class ComparePlaybackEngine(QObject):
         self._secondary_frames.clear()
         self._last_pair_us = None
         self._pending_frame = None
+        # - 새 세션의 첫 프레임을 그리도록 갱신 판정 상태도 처음으로 되돌림
+        self._last_render_at = 0.0
+        self._last_render_us = None

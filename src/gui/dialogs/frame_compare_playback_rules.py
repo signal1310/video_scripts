@@ -27,8 +27,15 @@ PAIR_BUFFER_FRAMES: int = 6
 SYNC_DRIFT_FRAMES: int = 2
 # - 보정 시크 직후 연속 재시크가 반복되지 않게 쉬는 시간. 시크가 화면에 자리 잡는 시간과 맞춤
 SYNC_COOLDOWN_SEC: float = 0.2
-# - 고배속에서 화면 갱신이 UI 스레드를 점유하지 않도록 변환 간격을 30fps로 제한
-MIN_RENDER_INTERVAL_SEC: float = 1.0 / 30.0
+# - 화면 갱신 상한. 60fps 원본을 1배속으로 볼 때 한 프레임마다 갱신하는 것이 목표이므로 60회/s를 기준으로 둠
+MIN_RENDER_INTERVAL_SEC: float = 1.0 / 60.0
+# - 화면 갱신 목표 장수. 배속이 올라가도 초당 이 장수까지만 새 짝을 그림
+RENDER_STEP_FPS: float = 1.0 / MIN_RENDER_INTERVAL_SEC
+# - 짝 한 장 비용에 곱해 갱신 간격을 정하는 여유. 실측(1080p 변환 9.4ms + 그리기 2.8ms, 2160p 변환 31.1ms + 그리기 11.4ms)
+#   에서 그리기 몫이 변환의 약 0.3~0.4배라 1.4배가 두 해상도 모두에서 실제 소요를 덮음
+RENDER_COST_SAFETY: float = 1.4
+# - 기기마다 순간 비용이 흔들려 직전 한 번 대신 지수 평균으로 간격을 정함
+RENDER_COST_SMOOTHING: float = 0.3
 # - 메타데이터에 fps가 없을 때 원본 한 프레임 길이를 정하는 기준
 DEFAULT_SOURCE_FPS: float = 30.0
 # - Qt는 빠른 변환, 부드러운 변환 두 가지만 제공해 swscale의 11가지를 그대로 옮길 수 없음

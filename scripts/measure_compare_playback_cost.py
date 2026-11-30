@@ -11,8 +11,8 @@ import statistics
 import time
 from dataclasses import dataclass
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QImage
+from PyQt6.QtCore import QEvent, QObject, Qt
+from PyQt6.QtGui import QImage, QPaintEvent
 from PyQt6.QtMultimedia import QVideoFrame
 
 from src.core.models import ActiveFrame
@@ -20,6 +20,43 @@ from src.gui.dialogs.frame_compare_canvas import MODE_SIDE, MODE_SPLIT, FrameCom
 from src.gui.dialogs.frame_compare_player import crop_active_frame
 
 MICROBENCH_REPEATS: int = 5
+
+
+class PaintCounter(QObject):
+    """캔버스의 실제 그리기(Paint) 이벤트 시각을 모으는 이벤트 필터
+
+    - 한 번 그리는 시간은 이벤트 필터에서 잴 수 없어 `time_paint_event`가 감싼
+      `paintEvent`가 끝날 때 이 객체의 `durations`에 넘김
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.times: list[float] = []
+        self.durations: list[float] = []
+
+    def eventFilter(self, watched: QObject | None, event: QEvent | None) -> bool:
+        """Paint 이벤트면 도착 시각을 남기고 넘김"""
+        if event is not None and event.type() == QEvent.Type.Paint:
+            self.times.append(time.perf_counter())
+        return super().eventFilter(watched, event)
+
+
+def time_paint_event(canvas: FrameCompareCanvas, paint: PaintCounter) -> None:
+    """캔버스 `paintEvent`를 감싸 한 번 그리는 데 걸린 시간을 `paint.durations`에 남김
+
+    - 마이크로벤치(`frame_cost`)는 같은 이미지를 여러 번 그린 값이라 실제 프레임과 다름
+    - 실제 재생 중 그리기 비용을 재야 갱신 간격이 감당 가능한지 가를 수 있음
+    """
+    original = canvas.paintEvent
+
+    def timed(event: QPaintEvent | None) -> None:
+        started = time.perf_counter()
+        try:
+            original(event)
+        finally:
+            paint.durations.append((time.perf_counter() - started) * 1000.0)
+
+    canvas.paintEvent = timed
 
 
 @dataclass(slots=True)

@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import bisect
 import itertools
+import re
 import statistics
 from collections import deque
 from dataclasses import dataclass, field
 
 GAP_NOTICEABLE_MS: float = 50.0
 GAP_STUTTER_MS: float = 200.0
+# - GUI 스레드 스택 문구에서 가장 안쪽 함수 이름을 뽑는 꼴(`, in 이름`으로 끝나는 줄)
+STACK_LEAF_RE: re.Pattern[str] = re.compile(r", in (\w+)\s*$")
 
 
 @dataclass(slots=True)
@@ -30,17 +33,21 @@ class IntervalStats:
     over_200ms: int
 
     def text(self) -> str:
-        """표에 쓰는 한 줄 요약"""
+        """표에 쓰는 한 줄 요약. 초당 장수 옆에 표본 수를 같이 남겨 0과 1을 구분"""
         return (
-            f"{self.per_sec:.1f}/s 중앙 {self.median_ms:.1f}/p95 {self.p95_ms:.1f}"
+            f"표본 {self.count}, {self.per_sec:.1f}/s 중앙 {self.median_ms:.1f}/p95 {self.p95_ms:.1f}"
             f"/최대 {self.max_ms:.1f}ms, 50ms+ {self.over_50ms}, 200ms+ {self.over_200ms}"
         )
 
 
 def interval_stats(times: list[float]) -> IntervalStats:
-    """도착 시각 목록의 간격 요약. 사람이 끊김으로 느끼는 50ms/200ms 초과 간격을 따로 셈"""
+    """도착 시각 목록의 간격 요약. 사람이 끊김으로 느끼는 50ms/200ms 초과 간격을 따로 셈
+
+    - 표본이 0장이면 count 0, 1장이면 count 1로 남기고, 간격을 만들 수 없으므로 나머지는 0
+    - 표본 수를 0으로 접으면 한 번도 안 나온 것과 한 번만 나온 것을 로그로 가를 수 없음
+    """
     if len(times) < 2:
-        return IntervalStats(0, 0.0, 0.0, 0.0, 0.0, 0, 0)
+        return IntervalStats(len(times), 0.0, 0.0, 0.0, 0.0, 0, 0)
     deltas = [(b - a) * 1000.0 for a, b in itertools.pairwise(times)]
     elapsed = times[-1] - times[0]
     ordered = sorted(deltas)
@@ -215,6 +222,83 @@ def measure_lag(events: list[tuple[float, int, int]], tolerance_us: float, buffe
         beyond_tolerance=sum(1 for value in gaps if value * 1000.0 > tolerance_us),
         tolerance_ms=tolerance_us / 1000.0,
     )
+
+
+def last_frame_name(stack_text: str) -> str | None:
+    """스택 문구의 가장 안쪽 함수 이름"""
+    for line in reversed(stack_text.splitlines()):
+        match = STACK_LEAF_RE.search(line)
+        if match is not None:
+            return match.group(1)
+    return None
+
+
+def nominal_ms(rate: float, fps: float) -> float:
+    """배속에서 기대하는 프레임 간격(밀리초)"""
+    return 1000.0 / max(fps * rate, 1.0)
+
+
+def media_samples(arrivals: list[float], starts: list[int]) -> list[tuple[float, float]]:
+    """(도착 벽시계 초, 미디어 시각 초) 표본. 시작 시각을 모르는 프레임은 뺌"""
+    return [(at, start / 1e6) for at, start in zip(arrivals, starts, strict=False) if start >= 0]
+
+
+@dataclass(slots=True)
+class GateStats:
+    """주 프레임 도착 때 짝 후보가 있었는지와 실제 내보낸 수
+
+    - 엔진은 도착마다 후보를 고른 뒤 중복/갱신 간격 게이트로 최대 한 쌍만 내보냄
+    - 후보가 있던 도착 수와 내보낸 수의 차가 그 두 게이트에서 버린 양
+    """
+
+    arrivals: int
+    with_candidate: int
+    emitted: int
+
+    def dropped(self) -> int:
+        """후보가 있었는데 내보내지 않은 도착 수(중복 또는 간격 미달)"""
+        return max(self.with_candidate - self.emitted, 0)
+
+    def text(self) -> str:
+        """표에 쓰는 한 줄 요약"""
+        return (
+            f"도착 {self.arrivals}, 후보 있음 {self.with_candidate}, "
+            f"내보냄 {self.emitted}, 버림 {self.dropped()}"
+        )
+
+
+def gate_stats(
+    events: list[tuple[float, int, int]],
+    pair_times: list[float],
+    *,
+    tolerance_us: float,
+    buffer_frames: int,
+) -> GateStats:
+    """공개 신호만으로 짝 후보 도착과 내보낸 수를 복원
+
+    - 엔진은 주/종 어느 쪽 프레임이 와도 그때 보관 중인 반대쪽 프레임으로 짝을 시도하므로,
+      양쪽 도착을 모두 기회로 셈
+    - 엔진 사설 상태를 읽지 않고, 두 싱크가 보낸 프레임 시작 시각과 내보낸 쌍 시각으로
+      같은 판정(허용 폭 안에 들어오는 반대쪽 프레임이 있는지)을 다시 셈
+    - 후보 기회와 내보낸 수의 차가 중복/원본 시각 단계 게이트에서 버린 양
+    """
+    primary_seen = False
+    secondary: deque[int] = deque(maxlen=buffer_frames)
+    arrivals = 0
+    with_candidate = 0
+    for _at, side, start_us in events:
+        if side == 1:
+            secondary.append(max(start_us, 0))
+            if primary_seen:
+                arrivals += 1
+                with_candidate += 1
+            continue
+        arrivals += 1
+        primary_seen = True
+        primary_us = max(start_us, 0)
+        if any(abs(primary_us - value) <= tolerance_us for value in secondary):
+            with_candidate += 1
+    return GateStats(arrivals, with_candidate, len(pair_times))
 
 
 @dataclass(slots=True)

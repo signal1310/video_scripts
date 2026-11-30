@@ -1,270 +1,279 @@
-# 영상공학 최선 정책 전환 분석 및 수정 계획서
+# 샤나인코더 의존성 폐지와 영상공학 최선 정책 전환 계획서
 
-> 기준선: `main` `7d10142` (2026-11-30) | 전제: 샤나인코더 바이트 동치/호환 제약을 종료하고 **BD-Rate(동일 지각 화질 대비 최소 용량), 시각적 무결성(밴딩/경계 보존), 표준 재생 호환성**만 기준으로 인코딩 정책을 재정립함. `AGENTS.md` 5절 도메인 불변식(비파괴 `.part` 배치, 재처리 방지)은 그대로 유지함.
-
----
-
-## 1. 전환 배경과 새 기준
-
-### 1.1 왜 지금 전환이 필요한가
-3단계에서는 직접 인코딩의 신뢰성을 증명하기 위해 "샤나인코더 7.4와 영상 패킷 바이트 일치"를 목표로 잡았습니다. 그러나 4 ~ 6단계를 거치며 실측 보정, 화질 분석, 자동 크롭, 10비트 SDR, AV1, 정밀 결정이 모두 독자적으로 구축된 지금, **코드 곳곳에 남은 샤나 동치 유산이 오히려 영상공학적 효율과 일관성을 가로막고 있습니다.**
-
-대표적인 왜곡 4가지:
-1. **화질 기준값 무력화**: `-level:v auto`(샤나 동치) 때문에 4K 60fps에서 레벨 5.1 Main(40Mbps) 천장에 걸려 CQ22와 CQ26이 똑같은 결과로 눌림([`IMPLEMENTATION_MEASUREMENTS.md`](IMPLEMENTATION_MEASUREMENTS.md#L905-L909)). 심지어 `5d-6` 레벨 6.2 보정은 이 우연한 샤나 자동 크기에 맞추려고 품질값을 최대 `+8.8`까지 인위적으로 올림.
-2. **인코더 잠재력 미활용**: NVENC의 `spatial-aq`, `temporal-aq`, `rc-lookahead`, `multipass`, `b_ref_mode`, 상위 프리셋(`p6`/`p7`)이 바이트 일치를 위해 전부 꺼져 있어, 같은 화질 대비 10 ~ 20%의 압축 효율과 어두운 장면 밴딩 억제력을 포기 중.
-3. **고정 1초 GOP와 비적응형 키프레임**: 샤나 `-shanakeyframe 1` 동치로 `-g round(fps)`(1초)를 강제하고 NVENC 장면 전환 I-프레임을 쓰지 않아 압축 효율을 5 ~ 15% 손해 봄.
-4. **연속 축소 사문화 및 옛 상한 잔존**: 결정 5 연속 배율이 고정 규격(`fit_tier`)에 밀려 실측 18개 중 0회 채택([`IMPLEMENTATION_MEASUREMENTS.md`](IMPLEMENTATION_MEASUREMENTS.md#L802-L805))되며, 일반화 `maxrate`도 옛 샤나 8규격 고정 상한에 캡핑됨.
-
-### 1.2 새 수용 기준 (샤나 바이트 일치 대체)
-| 항목 | 기존(3단계 샤나 동치) | 신규(영상공학 최선 기준) |
-| :--- | :--- | :--- |
-| 화질/용량 효율 | 샤나 결과와 패킷 MD5 100% 일치 | **BD-Rate 개선**(동일 VMAF에서 크기 감소 또는 동일 크기에서 VMAF/SSIM 상승) |
-| 지각 화질 | 수치 비교 위주 | `vmaf_v0.6.1neg`(어두운 영역/샤프닝 왜곡 배제), 저엔트로피 구간 밴딩, 피사체 경계 선명도(결정 27 AI 2D->3D 입력 품질) |
-| 용량 제어 | 레벨 5.1 우연한 상한 + 옛 8규격 VBV | 판정 모델 + 방안 B(샘플 예측 품질 조정) + 6a 정밀 결정으로 일원화 |
-| 재생 호환성 | 샤나 기본 출력 추종 | 표준 프로파일/레벨/색정보/`hvc1`/10비트 표준 준수(실제 하드웨어 디코더 규격 기준) |
-| 처리 속도 | 샤나 대비 120% 이내 | 실측 기준선 대비 허용 속도 예산(예: NVENC `p6`/`aq` 도입 시 속도 저하 대비 BD-Rate 이득 수치로 결정) |
+> 개정 2판(2026-11-30, `main` `97bad47` 기준). 1판의 주장을 코드, `IMPLEMENTATION_MEASUREMENTS.md`, 로컬 FFmpeg 시험으로 대조해 고침. 바뀐 판단과 근거는 2절
+>
+> 전체 작업 순서는 `IMPLEMENTATION_PLAN.md` 13.5절이 단일 기준이고, 이 문서는 선행 작업 `D0`~`D3`과 `E0`~`E5`의 내용만 정함
+>
+> 표기: **[확인]** 은 코드나 실행으로 직접 본 것, **[가설]** 은 `E1`에서 재야 하는 것. 가설은 실측 없이 제품에 넣지 않음
 
 ---
 
-## 2. 영역별 상세 분석 및 수정 명세 (9개 영역)
+## 1. 목표와 경계
 
-영향도가 큰 순서대로 정리했습니다.
+### 1.1 목표
+1. 샤나인코더와 결과가 같아야 한다는 제약을 끝내고, 코드, 문구, 문서에서 그 근거를 없앰
+2. 인코딩 정책을 같은 화질에서의 용량, 지각 화질, 재생 호환성, 처리 시간의 실측으로 정함
+3. 판정, 예상 용량, 실제 인코딩이 같은 상수를 공유하는 상태를 전환 중에도 유지함
 
-### 영역 1. NVENC 레벨 정책 및 `compat_level` 구조 개편 (최우선)
-- **현재 코드**:
-  - [`encoder_specs.py`](src/core/encoder_specs.py#L18): `NVENC_BASE_ARGS`에 `"-level:v", "auto"` 포함.
-  - [`encoder_specs.py`](src/core/encoder_specs.py#L30-L48), [`encoder_specs.py`](src/core/encoder_specs.py#L224-L263): `HEVC_LEVEL_LIMITS`, `H264_LEVEL_LIMITS`, `resolve_level_cap_kbps`, `resolve_expected_size_cap_kbps`.
-  - [`compat_level.py`](src/core/compat_level.py#L1-L109), [`encode_compat_level.py`](src/service/encode/encode_compat_level.py#L88-L184): `auto` / `l62` 2모드와 "자동 크기에 2% 이내로 맞추는 2 ~ 5회 샘플 보정".
-- **영상공학적 문제점**:
-  - `-level:v auto`는 NVENC에서 Main Tier 상한(HEVC 5.1 = 40Mbps)을 강제 VBV처럼 적용해 4K 60fps 고복잡도 영상에서 CQ 설정을 무력화함.
-  - 반대로 `-level:v 6.2`를 고정하면 1080p 영상에도 컨테이너 레벨 6.2가 찍혀 일반 TV/모바일 하드웨어 디코더 호환성이 깨짐([`IMPLEMENTATION_MEASUREMENTS.md`](IMPLEMENTATION_MEASUREMENTS.md#L910)).
-  - `l62`가 "자동(샤나) 크기"에 맞추려고 샘플 2 ~ 5회를 추가 인코딩해 품질값을 올리는 것은 **샤나 크기와 같아야 한다**는 전제에서만 의미가 있으며, 이미 존재하는 `방안 B(샘플 예측 품질 조정)`와 역할이 중복됨.
-- **영상공학적 최선안 (TO-BE)**:
-  1. **HEVC High Tier + 적정 레벨 자동 결정 실측**: NVENC HEVC에서 `-level:v auto`를 제거(또는 `-tier high`와 해상도/fps별 최소 적정 레벨 매핑)했을 때, (a) 1080p는 레벨 4.0/4.1, 4K60은 레벨 5.1 High Tier(160Mbps)로 컨테이너 호환성을 유지하면서, (b) CQ22/CQ26이 정상 분화되는지 FFmpeg 실측으로 확인.
-  2. **용량 급증 방어는 레벨 클램프가 아니라 `방안 B` + `사후 게이트`로 단일화**: 4K 60fps에서 CQ22가 원본보다 커지는 문제(12.5절 `84Mbps > 원본 72Mbps`)는 레벨 상한으로 억누를 일이 아니라 `방안 B(목표 비트레이트 초과 시 품질값 자동 상향)`와 `절약 게이트`가 일관되게 처리해야 함.
-  3. **설정 단순화**: `compat_level` 설정과 `encode_compat_level.py`의 "자동 크기 추종 탐색"을 제거하고 단일 최적 정책으로 통합(또는 사용자가 구형 TV 호환을 원할 때만 켜는 "표준 레벨 제한(Main Tier)" 단순 토글로 축소).
-- **수정 대상**: [`encoder_specs.py`](src/core/encoder_specs.py), [`compat_level.py`](src/core/compat_level.py), [`encode_compat_level.py`](src/service/encode/encode_compat_level.py), [`encode_plan.py`](src/core/encode/encode_plan.py), [`encode_service.py`](src/service/encode/encode_service.py), [`config.py`](src/core/config.py), [`execution_sections.py`](src/gui/settings/execution_sections.py), [`execution_texts.py`](src/gui/settings/execution_texts.py).
+### 1.2 바꾸지 않는 것
+- `AGENTS.md` 5절 불변식(비파괴 배치, 재처리 방지). 옛 정책으로 인코딩한 결과도 태그와 이력이 있으므로 다시 인코딩하지 않음
+- 키프레임 교정 우선(결정 10 개정, 2026-11-20 사용자 결정: "키프레임 1초화가 다른 무엇보다 우선")
+- 최소 FFmpeg 5.1(결정 11). 새 옵션은 5.1에 있거나, 능력 시험 뒤 빼고 실행할 수 있어야 함
+- 인코딩은 외부 `ffmpeg.exe`(5.7절 역할 분담), 새 파이썬 의존성 없음
 
----
+### 1.3 폐지하는 것과 남기는 것
+샤나에서 온 값이라는 이유만으로 바꾸지 않음. 값이 실측으로 최선이면 근거만 샤나에서 실측으로 바꿈
 
-### 영역 2. 인코더별 화질 최적화 인자 개편 (BD-Rate 극대화)
-- **현재 코드**:
-  - [`encoder_specs.py`](src/core/encoder_specs.py#L18-L24):
-    - `NVENC_BASE_ARGS = ("-preset:v", "p4", "-tune:v", "hq", "-rc", "vbr", "-level:v", "auto")`
-    - `X265_BASE_ARGS = ("-preset:v", "medium")`
-    - `X264_BASE_ARGS = ("-preset:v", "medium")`
-    - `SVT_AV1_BASE_ARGS = ("-preset:v", "4")`
-- **영상공학적 문제점**:
-  - **NVENC (`hevc_nvenc`, `h264_nvenc`, `av1_nvenc`)**:
-    - `p4`는 중속 기본값이며, `spatial-aq`, `temporal-aq`, `rc-lookahead`, `multipass`, `b_ref_mode`가 모두 비활성(또는 드라이버 기본).
-    - 특히 **적응형 양자화(`-spatial-aq 1`, `-aq-strength 8`, `-temporal-aq 1`)**와 **룩어헤드(`-rc-lookahead 32`)**, **2패스 내부 분석(`-multipass fullres` 또는 `qres`)**, **B-프레임 피라미드 참조(`-b_ref_mode middle`)**를 켜면 평탄 영역 밴딩과 블록 노이즈가 크게 줄고 BD-Rate가 10 ~ 20% 개선됨.
-    - 주의: `-temporal-aq 1`은 GPU 세대/B-프레임 설정에 따라 `hevc_nvenc`/`av1_nvenc` 지원 여부가 다르고, `-rc-lookahead`는 `-bf`(B-프레임 수) 및 GOP와 상호작용하므로 반드시 실측과 능력 시험(`encoder_trial.py`)으로 호환성 확인 필요.
-  - **CPU `libx265`**:
-    - 기본 `medium`은 `sao=1`(Sample Adaptive Offset)이 강하게 걸려 미세 텍스처와 피사체 경계가 뭉개지는(blur) 특성이 있음(결정 27 AI 2D->3D 입력 품질에 불리).
-    - `aq-mode=3`(어두운 영역 비트 배분 강화)과 `no-sao`(또는 `limit-sao`), `preset slow` 조합의 BD-Rate 및 VMAF-neg 비교 실측 필요.
-  - **CPU `libx264`**:
-    - `medium` 대신 `slow` + `aq-mode=3` 실측 검토.
-  - **CPU `libsvtav1`**:
-    - `preset 4`에 `-svtav1-params tune=0:enable-overlays=1`(주관 화질 VQ 튜닝 + 오버레이 프레임) 적용 시 텍스처 보존과 BD-Rate 개선 효과 실측 검토.
-- **수정 대상**: [`encoder_specs.py`](src/core/encoder_specs.py), [`ffmpeg_command.py`](src/core/encode/ffmpeg_command.py), [`encoder_trial.py`](src/core/encode/encoder_trial.py)(옵션 조합 포함 시험).
+| 구분 | 항목 |
+| :--- | :--- |
+| 폐지 | 바이트 일치 수용 기준(6.1절 3단계 행), `l62`의 자동 크기 추종 보정, `DecodeMode.SHANA_DEFAULT` 이름, "샤나인코더" 문구, `measure_encode.py`의 샤나 비교 모드 |
+| 실측 뒤 결정 | NVENC/CPU 인코더 인자, 키프레임 간격 선택지, 10비트 승격, 축소 최대 비트레이트, 연속 배율, 스케일러, 디코딩 |
+| 유지 | `-fps_mode passthrough`, 색 정보 전달, `hvc1`, 트랙 보존, 1초 키프레임 기본값, 배치와 태그 절차 |
 
 ---
 
-### 영역 3. 10-bit 파이프라인 확장 (AV1 누락 수정 + 8-bit 원본 승격 검토)
-- **현재 코드**:
-  - [`encoder_specs.py`](src/core/encoder_specs.py#L165-L171): `keeps_ten_bit_output`가 `family == FAMILY_HEVC and is_10bit and not is_hdr`만 참으로 반환.
-  - [`encode_plan.py`](src/core/encode/encode_plan.py#L35-L41), [`encode_plan.py`](src/core/encode/encode_plan.py#L115-L144): `resolve_pixel_format`, `resolve_profile`이 10비트 시 무조건 `TEN_BIT_PROFILE = "main10"` 반환.
-- **영상공학적 문제점**:
-  1. **AV1 10-bit 누락 (즉시 수정 대상)**: AV1 Main 프로파일은 스펙상 8비트와 10비트를 모두 포함하며 모든 AV1 하드웨어 디코더가 10비트를 필수 지원합니다. 그런데 현재 `keeps_ten_bit_output`가 `FAMILY_HEVC`만 허용해 **10비트 SDR 원본을 `libsvtav1`이나 `av1_nvenc`로 인코딩하면 8비트(`yuv420p`)로 강등**됩니다. 게다가 `resolve_profile`이 10비트일 때 무조건 `"main10"`을 돌려주어, `av1_nvenc`(`-profile:v 0`)이나 `libsvtav1`(프로파일 불필요)에 그대로 열면 인자 오류가 납니다.
-  2. **8-bit SDR 원본 -> 10-bit HEVC/AV1 출력 승격 (실측 검토 대상)**:
-     - 영상공학적으로 8비트 원본이라도 HEVC Main 10 / AV1 10-bit로 인코딩하면 내부 예측/변환 정밀도가 2비트 높아져 양자화 오차와 그라데이션 밴딩이 현저히 줄고, 같은 VMAF에서 파일 크기가 3 ~ 8% 작아집니다(12.25절에서 이미 10비트 SDR의 4 ~ 12% 크기 감소 + VMAF +0.65 ~ +1.11 이득을 확인).
-     - 현대 재생기(Windows 10/11, iOS/macOS, Android, Meta Quest 3, Apple Vision Pro, 최근 8년 내 GPU)는 모두 HEVC Main 10과 AV1 10-bit 하드웨어 디코딩을 지원합니다.
-- **영상공학적 최선안 (TO-BE)**:
-  1. **필수(E0)**: `keeps_ten_bit_output`를 `family in (FAMILY_HEVC, FAMILY_AV1)`로 확장하고, `resolve_profile`이 `EncoderSpec.ten_bit_profile`(HEVC: `"main10"`, `av1_nvenc`: `"0"`, `libsvtav1`: `None`)을 참조하도록 구조화.
-  2. **실측 후 채택(E1 -> E2)**: 8-bit SDR 원본에서 `8-bit 출력` vs `10-bit 출력(HEVC/AV1)`의 크기, VMAF-neg, 밴딩, 인코딩 속도(NVENC는 속도 차 거의 0%, x265는 약 +15 ~ 25% 느림)를 `_ref/clips`로 실측해, HEVC NVENC와 AV1에서는 **모든 SDR 출력을 기본 10-bit**로 올릴지 결정(H.264는 재생 호환성 때문에 8-bit 유지).
-- **수정 대상**: [`encoder_specs.py`](src/core/encoder_specs.py), [`encode_plan.py`](src/core/encode/encode_plan.py), [`encode_impact.py`](src/core/encode/encode_impact.py), [`ffmpeg_command.py`](src/core/encode/ffmpeg_command.py).
+## 2. 1판 검증 결과
 
----
+### 2.1 사실과 다른 전제
+합성 영상과 `_ref/clips/video7.mp4` 4초 구간(읽기 전용), 2024-12 FFmpeg 빌드로 확인함. 크기와 패킷 MD5만 쟀고 화질과 시간은 재지 않았으므로 정책 결정의 근거가 아니라 `E1` 설계의 근거임
 
-### 영역 4. 키프레임 간격(`-g`)과 장면 전환(Scenecut) 적응형 GOP
-- **현재 코드**:
-  - [`encode_plan.py`](src/core/encode/encode_plan.py#L110-L112): `gop_frames = max(1, round(self.fps))` (항상 1초 고정).
-  - [`ffmpeg_command.py`](src/core/encode/ffmpeg_command.py#L98): `-g <gop_frames>`.
-- **영상공학적 문제점**:
-  - 1초 고정 GOP는 I-프레임(전체 프레임 용량의 5 ~ 15배)이 매초 강제 삽입되어 압축 효율이 크게 떨어집니다.
-  - 특히 이 프로그램의 키프레임 허용 상한(`thresholds.keyframe_interval_sec`)은 기본 **2.2초**인데, 인코딩할 때 굳이 1초로 쪼개서 용량을 손해 보고 있습니다.
-  - NVENC는 `-rc-lookahead` 없이는 장면 전환을 고려하지 않고 기계적으로 `round(fps)`마다 I-프레임을 박아, 컷 전환 직전에 I-프레임을 낭비하고 컷 전환 직후에는 P-프레임으로 뭉개지는 비효율이 발생합니다.
-- **영상공학적 최선안 (TO-BE)**:
-  1. **목표 GOP 설정 제공 (1초 선택 보장)**: 사용자가 구간 이동 최우선(`1초`)과 용량 절약 균형(`2초`, 허용 상한 `2.2초` 미만 안전 여유 `gop_frames = max(1, int(fps * min(target_sec, keyframe_interval_sec * 0.9)))`) 중 직접 고를 수 있도록 인코딩 설정(`execution.target_keyframe_sec` 등)을 제공함. 기본값은 E1 실측의 용량 절감률과 구간 이동 체감을 보고 결정하되, **1초 선택지를 항상 유지**함.
-  2. **적응형 장면 전환 I-프레임 활성화**: 1초와 2초 어느 쪽을 고르든 NVENC에 `-rc-lookahead 32` + `-no-scenecut 0`(기본 활성, lookahead와 결합 시 작동)을 적용해 장면 전환 시점에 I-프레임이 배치되게 함.
-  3. **재판정 안전성 검증**: `gop = 2.0초` 선택 시 소수 fps(23.976, 29.97, 59.94)와 VFR 표본에서 `keyframe_interval_sec(2.2초)`을 넘어 다시 KF 초과 판정을 받지 않는지 `measure_keyframe_interval`로 실측 검증.
-- **수정 대상**: [`config.py`](src/core/config.py), [`encode_plan.py`](src/core/encode/encode_plan.py), [`ffmpeg_command.py`](src/core/encode/ffmpeg_command.py), [`size_estimator.py`](src/core/evaluation/size_estimator.py)(`keyframe_1s_increase_rate`를 선택 목표 GOP 기준으로 일반화), [`encode_service.py`](src/service/encode/encode_service.py), [`execution_sections.py`](src/gui/settings/execution_sections.py).
+| # | 1판의 주장 | 확인 결과 | 반영 |
+| :---: | :--- | :--- | :--- |
+| 1 | `-level:v auto`를 빼거나 `-tier high`를 붙이면 40Mbps 상한이 풀림 | **[확인] 풀리지 않음.** `-level` 기본값이 원래 `auto`라 빼도 바이트가 같음. `-tier high`, `-level:v 5.1 -tier high`도 CQ22와 CQ26이 같은 크기. 결정 25에도 "`-tier high`로는 안 풀림"이 이미 있음 | 3.1절 |
+| 2 | 해상도별 레벨 매핑을 직접 만들어야 함 | **[확인] 필요 없음.** `-maxrate`만 주면 NVENC가 High Tier를 스스로 고름(4K60에 160M -> 5.1 High, 1080p60에 50M -> 4.1 High). 단 1080p60에 160M을 주면 레벨이 5.1로 오르므로 해상도별 값이 필요함. 출력 평균이 지정 값보다 8~13% 넘은 예가 있음(2초 합성) | 3.1절 |
+| 3 | 상한을 풀고 방안 B가 용량을 막으면 됨 | **[확인] 현재 방안 B로는 못 막음.** 품질값 상승 한도가 `+6.0`인데 `video10`은 `+8.8`이 필요함(12.25절). 식으로 계산하면 33Mbps이던 결과가 약 50Mbps가 됨. 방안 B는 절약 목적에만 돌아 키프레임 교정, 변환, 호환 목적은 대상이 아님 | 3.1절, `U1` |
+| 4 | NVENC 품질 옵션이 전부 꺼져 있음 | **[확인] 일부는 이미 적용된 상태.** `-b_ref_mode middle`은 합성, 실사 모두 바이트가 같음 | 3.2절 |
+| 5 | AQ, 룩어헤드, `p6`으로 10~20% 개선 | **[가설] 근거 없음.** `video7` CQ22에서 `p5`, `p6`, `p7`의 크기 차이는 0.3% 이내. `-spatial-aq 1`은 `+42%`, `-tune uhq`는 `+31%` 커짐. 같은 CQ 비교는 의미가 없고 같은 화질로 맞춰 비교해야 함 | 3.2절, `E1` |
+| 6 | 2초 GOP로 5~15% 절감 | **[확인] 과대.** 12.16절에서 1초 GOP의 비용은 250프레임 GOP 대비 중앙값 5.1%(정적 영상은 최대 26.5%), `video7` 4초에서 2초 GOP 절감은 1.0% | 3.4절 |
+| 7 | 2초를 기본값으로 추천 | 사용자 결정(키프레임 1초화 최우선)과 어긋남 | 1초 기본 유지(`U2`) |
+| 8 | `+accurate_rnd+full_chroma_int`가 무위험이고 특히 10비트에 유리 | **[확인] 반대.** `full_chroma_int`는 YUV 축소에서 효과 없음. `accurate_rnd`는 8비트 출력만 바뀌고 10비트는 바이트가 같음. 화질 분석 결과와 캐시에 영향을 주고, PyAV 비교 경로는 보간 이름만 받아 같은 옵션을 줄 수 없음 | `E0`에서 빼고 `E1`로 |
+| 9 | 옛 8규격 상한을 빼면 사용자 설정이 제대로 반영됨 | **[확인] 용량 급증 위험.** 기본 설정에서는 전 인코더, 전 규격, 24/30/60fps가 모두 규격 상한에 걸려 일반화 식이 실제로 쓰이지 않음. 상한을 빼면 HEVC NVENC 720p30은 `2800k -> 4700k`, 1080p30은 `5400k -> 9100k`. 결정 6(과투입 억제)의 목적과 반대 | 3.5절 |
+| 10 | 연속 배율을 단독 후보로 승격 | **[확인] 새 기준에 불리한 근거가 있음.** `fit_tier`는 `r >= r_low`인 첫 규격이라 구조상 연속 배율보다 크지 않으므로 연속 배율은 거의 항상 탈락함. 그러나 12.25절 `video1`은 연속 배율이 크기 `+43%`에 VMAF `+0.30`, `video13`은 `+10%`에 `+0.19` | 3.5절 |
+| 11 | `vmaf_v0.6.1neg`가 어두운 영역 왜곡을 배제 | NEG는 샤프닝 같은 향상 이득만 배제함. 밴딩은 `cambi`로 따로 재야 함. **[확인]** 이 빌드에서 NEG(4K 포함), `cambi`, `xpsnr` 모두 동작 | 4.2절 |
+| 12 | AAC 비트레이트 미지정이면 128k | **[확인] 스테레오만 128k.** FFmpeg가 채널 수로 늘림(모노 약 69k, 5.1 약 274k). 변환 대상은 WMA만이 아니라 MP4의 DTS, FLAC, Opus, PCM도 포함 | 3.6절 |
+| 13 | NVENC 축소의 `-bufsize`, `-b:v 0`이 VBV로 작동 | **[확인] CQ 모드에서 무시됨**(값을 바꾸거나 빼도 바이트가 같음). 실제 VBV는 x264, x265 쪽에만 있음 | 3.5절 |
+| 14 | CPU 디코딩이 GPU보다 25~28% 빠름 | 12.9절의 그 값은 전 코덱 GPU 디코딩 구성 기준이고, 제품 구성과 CPU의 속도는 같음. 10비트 바이트 차이는 8비트 변환 시절 값이라 `5d-4` 뒤에는 다시 재야 함 | 3.6절 |
 
----
+### 2.2 1판에 없던 것
 
-### 영역 5. 축소(다운스케일), 스케일러 정밀 플래그, VBV `-maxrate` 정책 정비
-- **현재 코드**:
-  - [`resolution_tiers.py`](src/core/resolution_tiers.py#L53-L62): 옛 샤나 프리셋 8규격 `max_bitrate_kbps`(`900` ~ `16600`).
-  - [`resolution_tiers.py`](src/core/resolution_tiers.py#L300-L305): `scale_filter`가 `scale=w:h:flags=<algo>`만 생성(`accurate_rnd`, `full_chroma_int` 미지정).
-  - [`quality_target.py`](src/core/quality_target.py#L149-L163): `general_maxrate_kbps`가 `min(tier_max_kbps, rounded)`로 옛 고정 상한에 캡핑.
-  - [`downscale_resolver.py`](src/core/evaluation/downscale_resolver.py): 저화질 비트레이트 맞춤에서 `fit_tier`(고정 8규격)와 `continuous_dimensions`(연속 배율)를 경쟁시켜 작은 쪽을 선택 -> 항상 `fit_tier`가 이겨 연속 배율이 무력화됨.
-  - [`ffmpeg_command.py`](src/core/encode/ffmpeg_command.py#L87-L95): 축소 시 `-b:v 0 -maxrate -bufsize` 강제.
-- **영상공학적 문제점**:
-  1. **스케일러 반올림/색차 손실**: FFmpeg `swscale`은 기본값으로 빠른 근사 반올림과 저정밀 색차 보간을 씁니다. `+accurate_rnd+full_chroma_int`를 붙이면 속도 비용은 거의 없으면서 색 경계 번짐과 계조 손실(특히 10비트 파이프라인과 텍스트/애니메이션)이 줄어듭니다.
-  2. **연속 배율 축소 사문화**: 고정 8규격 계단 축소(`fit_tier`)와 연속 배율(`continuous_dimensions`)을 동시에 후보로 넣고 "더 작은 크기"를 고르면, 2160p -> 3120x1752로 충분한 영상이 무조건 1440p(2560x1440)로 과도하게 깎여 결정 5의 원래 목적(문제 C 계단 손실 제거)이 달성되지 않습니다.
-  3. **옛 샤나 규격 상한 캡핑**: 사용자가 고화질(`baseline_cq = 18`, 높은 `base_target_kbps`)을 원해도 옛 720p `2800k` / 1080p `5400k`에 강제로 눌립니다. 또한 `x265`에 VBV를 걸면 비결정성과 장면 품질 요동이 생깁니다.
-- **영상공학적 최선안 (TO-BE)**:
-  1. **정밀 스케일링 플래그 기본 적용(E0)**: `scale_filter`를 `scale=w:h:flags=<algo>+accurate_rnd+full_chroma_int`로 통일(인코딩, 화질 분석, 화질 비교 모두 동일 적용).
-  2. **연속 배율 축소 실효화(E3)**: `auto_downscale_by_bitrate` 경로에서는 계단식 `fit_tier`를 빼고 **결정 5 연속 배율(`continuous_dimensions`)을 단일 후보**로 사용(화질 분석 `축소 후보`나 `최대 해상도 상한`과 겹칠 때만 가장 작은 출력 크기 선택).
-  3. **고정 규격 `maxrate` 캡핑 제거 및 VBV 재검토(E3)**: `general_maxrate_kbps`에서 옛 `tier_max_kbps` 캡핑을 제거하고 순수하게 사용자 설정 연동 `corrected_target_kbps x headroom`만 쓰거나, `방안 B(샘플 예측 품질 상향)`만으로 평균 비트레이트를 제어하고 불필요한 VBV 클램프를 제거할지 E1 실측으로 비교.
-  4. **기본 스케일러 재평가**: 12.25절에서 `lanczos`가 1080p->720p 및 휴대폰 4K 축소에서 VMAF `+0.30 ~ +0.58` 우세했으므로, `spline` / `lanczos` / `bicubic`에 `+accurate_rnd+full_chroma_int`를 붙인 조건으로 링잉 육안 확인 후 기본값 확정.
-- **수정 대상**: [`resolution_tiers.py`](src/core/resolution_tiers.py), [`downscale_resolver.py`](src/core/evaluation/downscale_resolver.py), [`quality_target.py`](src/core/quality_target.py), [`ffmpeg_command.py`](src/core/encode/ffmpeg_command.py).
-
----
-
-### 영역 6. 디코딩 정책 개편 (`DecodeMode.SHANA_DEFAULT` 제거)
-- **현재 코드**:
-  - [`encode_plan.py`](src/core/encode/encode_plan.py#L51-L55): `DecodeMode.SHANA_DEFAULT`, `DecodeMode.CPU_ONLY`.
-  - [`ffmpeg_command.py`](src/core/encode/ffmpeg_command.py#L29-L48): `HW_DECODE_SOURCE_CODECS = frozenset({"hevc", "av1"})`.
-- **영상공학적 문제점**:
-  - 12.9절 실측에 따르면 CPU 디코딩이 1080p 축소에서 GPU 디코딩보다 오히려 25 ~ 28% 빨랐고, `SHANA_DEFAULT`를 유지한 핵심 이유는 "10-bit HEVC 원본의 바이트가 샤나와 달라졌기 때문"이었습니다.
-  - 하드웨어 디코더(`-hwaccel auto`)는 CPU 필터(`crop`, `scale`)와 결합할 때 GPU -> RAM 다운로드 복사가 발생하며, 드물게 10-bit/색범위(full/limited)/특이 프로파일에서 드라이버별 미세 오차나 크래시를 유발할 수 있습니다.
-- **영상공학적 최선안 (TO-BE)**:
-  1. 열거형 개명: `DecodeMode.SHANA_DEFAULT` -> `DecodeMode.AUTO`(또는 `HW_SELECTIVE` / `CPU_ONLY`).
-  2. E1 실측에서 (a) 10-bit SDR 필터 체인, (b) 4K 크롭/축소, (c) 4K 원본 크기 인코딩에 대해 `CPU 디코딩` vs `HEVC/AV1 HW 디코딩`의 속도 및 10-bit 정밀도를 비교해, **속도 이득이 유의미할 때만 HW 디코딩을 쓰고 필터/10-bit 정밀도가 중요한 경우 CPU 디코딩을 우선**하는 순수 공학 규칙으로 재정립.
-- **수정 대상**: [`encode_plan.py`](src/core/encode/encode_plan.py), [`ffmpeg_command.py`](src/core/encode/ffmpeg_command.py), [`encode_service.py`](src/service/encode/encode_service.py), [`test_encode_command.py`](tests/core/encode/test_encode_command.py).
-
----
-
-### 영역 7. 오디오 트랜스코딩 품질, `+faststart`, 색/메타데이터 보강
-- **현재 코드**:
-  - [`ffmpeg_command.py`](src/core/encode/ffmpeg_command.py#L159-L161): 비호환 오디오(WMA 등) 변환 시 `-c:a:<out> aac`만 지정(비트레이트 미지정 -> FFmpeg 기본 128kbps).
-  - [`ffmpeg_command.py`](src/core/encode/ffmpeg_command.py#L114): MP4/MOV에서 `+faststart` 미사용(`moov` 파일 끝).
-  - [`ffmpeg_command.py`](src/core/encode/ffmpeg_command.py#L39): `hvc1` 주석에 `"샤나 동치 기준"` 오기.
-- **영상공학적 최선안 (TO-BE)**:
-  1. **오디오 채널별 적정 AAC 비트레이트 명시(E0)**: 원본 오디오 채널 수(`StreamInfo`에 `channels` 추가 또는 조회)에 따라 모노 `96k`, 스테레오 `192k`, 5.1ch `384k` 등을 명시해 다채널/고음질 WMA 등의 음질 열화 방지.
-  2. **`hvc1` 주석 정정(E0)**: "Apple/VR 등 표준 재생기 호환성을 위해 MP4/MOV HEVC에 `hvc1` 태그 사용(결정 27)"으로 바로잡음.
-  3. **`+faststart` + `Xtra` 병행 지원(E5 선택 트랙)**: `mp4_xtra.py`가 `moov`가 파일 앞쪽에 있는 경우에도 `stco`/`co64` 청크 오프셋을 보정하며 `Xtra`를 쓸 수 있도록 확장하거나, `Xtra`를 파일 끝 `moov`에 먼저 쓴 뒤 무손실 선두 재배치(오프셋 보정)를 수행하면 **스트리밍 즉시 재생(`faststart`)과 Windows 탐색기 태그 보존**을 동시에 달성 가능(구현 검증 비용이 크므로 E5 선택 트랙으로 분리).
-- **수정 대상**: [`stream_layout.py`](src/core/encode/stream_layout.py), [`encode_plan.py`](src/core/encode/encode_plan.py), [`ffmpeg_command.py`](src/core/encode/ffmpeg_command.py), (선택) [`mp4_boxes.py`](src/core/mp4_boxes.py), [`mp4_xtra.py`](src/core/mp4_xtra.py).
-
----
-
-### 영역 8. 판정 모델 상수 일괄 재보정 (인자 변경의 필수 후속)
-- **현재 코드**:
-  - [`quality_target.py`](src/core/quality_target.py#L20-L42): `ENCODER_QUALITY_BITRATE_K`, `ENCODER_SIZE_FACTORS`, `ENCODER_QUALITY_MAPPINGS`.
-  - [`size_estimator.py`](src/core/evaluation/size_estimator.py): `keyframe_1s_increase_rate` 기반 증가율 추정.
-- **영상공학적 이유**:
-  - 영역 1, 2, 3, 4(NVENC AQ/Multipass/p6, 10비트 확장, 2초 적응형 GOP, 레벨 상한 해제)가 적용되면 **인코더별 출력 크기와 `K`(품질-비트레이트 기울기), VMAF 등가 매핑이 모두 달라집니다.**
-  - 기존 상수를 그대로 두면 메인 표의 `예상 용량`/`예상 절약`, `방안 B`의 품질값 자동 상향량, `6a` 정밀 결정의 초기 탐색점, `조기 중단` 추정치가 어긋납니다.
-- **최선안 (TO-BE)**:
-  - E2 변경 직후 `_ref/clips` 18개 표본으로 `measure_model_calibration.py` / `measure_5d_av1.py`를 단독 실행해, (1) 새 인자 기준 `K`, (2) `hevc_nvenc` 기준 동일 VMAF 매핑(`libx265`, `h264_nvenc`, `libx264`, `libsvtav1`, `av1_nvenc`), (3) `ENCODER_SIZE_FACTORS`, (4) 목표 GOP(1초/2초) 기준 키프레임 증가율을 재확정하고 [`IMPLEMENTATION_MEASUREMENTS.md`](IMPLEMENTATION_MEASUREMENTS.md)에 새 절로 기록함.
-  - 기준 품질값 `BASELINE_CQ_DEFAULT = 22.0`도 새 인자에서 VMAF 중앙값이 목표 화질(예: VMAF 95 ~ 97)에 맞는지 검증하고 필요 시 기본값 재조정.
-
----
-
-### 영역 9. UI 문구, 용어, 개발 스크립트, 문서 정리
-- **UI 문구 및 용어**:
-  - [`execution_texts.py`](src/gui/settings/execution_texts.py#L48), [`glossary_data.py`](src/gui/help/glossary_data.py#L741), [`TERMINOLOGY.md`](TERMINOLOGY.md#L232): "샤나인코더와 같은 결과" 문구 완전 제거.
-  - [`quality_target.py`](src/core/quality_target.py#L14), [`encode_concurrency.py`](src/core/encode/encode_concurrency.py#L4): 샤나 동치 근거 주석을 실측 근거 주석으로 교체.
-- **개발 스크립트**:
-  - [`measure_encode.py`](scripts/measure_encode.py): 샤나 바이트 비교(`bytes`) 대신 **이전 정책 vs 신규 정책의 BD-Rate / VMAF-neg / SSIM / 속도 비교 모드**로 재편하거나 별도 벤치마크 스크립트 추가.
-- **문서**:
-  - [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md), [`TODO.md`](TODO.md), F1 도움말(`src/gui/help/`): 3단계 샤나 동치 기준을 완료 역사로 마감하고 새 영상공학 정책과 수식을 동기화.
-
----
-
-## 3. 수정 대상 파일 총괄 맵
-
-| 계층 | 파일 | 주요 변경 내용 | 단계 |
-| :--- | :--- | :--- | :---: |
-| `core` | [`encoder_specs.py`](src/core/encoder_specs.py) | `ten_bit_profile` 추가, `keeps_ten_bit_output` AV1 확장, 최적화 `BASE_ARGS`(NVENC AQ/Multipass/Lookahead, x265, SVT-AV1), 레벨 정책 정리 | E0, E2 |
-| `core` | [`compat_level.py`](src/core/compat_level.py) | 샤나 자동 크기 추종 로직 축소/제거 또는 표준 호환 토글로 단순화 | E2 |
-| `core` | [`quality_target.py`](src/core/quality_target.py) | 옛 `tier_max_kbps` 캡핑 제거, 새 인자 기준 `K`/매핑/`ENCODER_SIZE_FACTORS` 재보정, 주석 정리 | E3, E4 |
-| `core` | [`resolution_tiers.py`](src/core/resolution_tiers.py) | `scale_filter`에 `+accurate_rnd+full_chroma_int` 추가, 스케일러 기본값 재평가, 옛 고정 `max_bitrate_kbps` 역할 정리 | E0, E3 |
-| `core` | [`config.py`](src/core/config.py) | `compat_level` 정리 및 목표 키프레임 간격 설정(`1초`/`2초`) 추가(`setting` 스킬 절차) | E2 |
-| `core/encode` | [`encode_plan.py`](src/core/encode/encode_plan.py) | `DecodeMode.SHANA_DEFAULT` 개명, 10비트 AV1/SDR 정책 반영, `gop_frames` 목표 초 연동, 오디오 채널별 비트레이트 | E0, E2 |
-| `core/encode` | [`ffmpeg_command.py`](src/core/encode/ffmpeg_command.py) | `hvc1` 주석 정정, 오디오 `-b:a` 명시, 적응형 GOP/디코딩/VBV 인자 반영 | E0, E2, E3 |
-| `core/encode` | [`stream_layout.py`](src/core/encode/stream_layout.py) | 오디오 `channels` 필드 파싱 추가 | E0 |
-| `core/encode` | [`encoder_trial.py`](src/core/encode/encoder_trial.py) | 새 NVENC/AV1 옵션 조합(AQ/Multipass 등)을 1프레임 시험 인코딩으로 검증 | E2 |
-| `core/encode` | [`encode_concurrency.py`](src/core/encode/encode_concurrency.py) | 주석 정리, 새 프리셋(예: `p6`+`multipass`)에서 동시 2 vs 3 처리량 재확인 | E1, E2 |
-| `core/evaluation` | [`downscale_resolver.py`](src/core/evaluation/downscale_resolver.py) | 비트레이트 맞춤 경로에서 계단식 `fit_tier` 대신 연속 배율(`continuous_dimensions`) 단독 채택 | E3 |
-| `core/evaluation` | [`size_estimator.py`](src/core/evaluation/size_estimator.py) | 목표 GOP(1초/2초) 기준 키프레임 증가율 모델 갱신 | E4 |
-| `service/encode` | [`encode_compat_level.py`](src/service/encode/encode_compat_level.py), [`encode_service.py`](src/service/encode/encode_service.py) | 자동 크기 추종 샘플 탐색 제거/단순화, 개명된 `DecodeMode` 반영 | E0, E2 |
-| `gui` | [`execution_texts.py`](src/gui/settings/execution_texts.py), [`execution_sections.py`](src/gui/settings/execution_sections.py), [`glossary_data.py`](src/gui/help/glossary_data.py), `src/gui/help/` | "샤나인코더" 문구 제거, 키프레임 간격 설정 UI, 바뀐 정책/수식 F1 도움말 및 동기화 테스트 갱신 | E0, E2, E5 |
-
----
-
-## 4. 단계별 전환 실행 로드맵 (`E0` ~ `E5`) 및 `6b` 연계 순서
-
-### 4.1 브리지 큐, `6b` 점검, 본 계획의 전체 실행 순서 (2026-11-30 기준)
-| 순서 | 시점 | 담당 및 작업 내용 |
+| # | 빠진 것 | 왜 필요한가 |
 | :---: | :--- | :--- |
-| 1 | 잔여 브리지 큐 소화 중 | 브리지가 `193` -> `194` -> `205`(병렬 `202`, `compare-playback`)을 소화하는 동안, 검토 에이전트는 [`REVIEW_PLAN_6B.md`](REVIEW_PLAN_6B.md) 트랙 A(`P1` ~ `P6-A`, 코어/서비스) 읽기 전용 대조 선행 |
-| 2 | 큐 완료(`205` 병합) 직후 | 검토 에이전트 트랙 B(`P3-B` ~ `P6-B`) 완료 -> 브리지 `139-6b-final-check`(F1 도움말 최신화, `help_concepts_page.py` 분리) 및 `6b` 결함 수정 -> 1 ~ 6단계 마감 메타 문서 커밋 |
-| 3 | `6b` 마감 직후 (단독 측정 창) | 본 계획 `E0` -> `E1`(워커 0개 단독 BD-Rate 실측) -> `E2` -> `E3` -> `E4`(판정 상수 재보정) -> `E5`(문서/도움말 최종 동기화) 순차 실행 |
-| 4 | 실측(`E1`, `E4`) 외 독립 구간 | 별도 재생 성능 트랙 `197`(화질 비교 60fps/5x 재생) 배치 |
-
-원칙: `IMPLEMENTATION_PLAN.md` 2.4절("한 번에 한 가지 변화")과 실측 우선 원칙을 그대로 지켜, **감(추측)으로 인코더 옵션을 바꾸지 않고 E1 실측 데이터로 BD-Rate 이득을 증명한 항목만 E2 ~ E4에 반영**합니다.
-
-```mermaid
-flowchart LR
-    E0["E0: 무위험 즉시 정비 (AV1 10비트, 정밀 스케일, 오디오 BR, 문구 정리)"] --> E1["E1: 단독 실측 실험 (NVENC AQ/p6, 1초 vs 2초 GOP, 8->10비트, 레벨/Tier)"]
-    E1 --> E2["E2: 인코더/레벨/GOP/디코딩 본 반영"]
-    E2 --> E3["E3: 축소/VBV 개편 (연속 배율 단독화, 고정 캡핑 제거)"]
-    E3 --> E4["E4: 판정 모델 상수 재보정 (K, 매핑, 크기 계수)"]
-    E4 --> E5["E5: 선택 심화 및 문서 마감 (faststart+Xtra, F1/문서 동기화)"]
-```
-
-### Phase `E0`: 무위험 즉시 정비 (실측 불필요, 명확한 공학적 결함/이름 정리)
-1. **AV1 10-bit SDR 유지 추가**: `keeps_ten_bit_output`에 `FAMILY_AV1` 포함, `EncoderSpec.ten_bit_profile` 분리.
-2. **스케일 정밀 플래그 추가**: `scale_filter`에 `+accurate_rnd+full_chroma_int` 적용.
-3. **오디오 트랜스코딩 비트레이트 명시**: 채널 수 기반 AAC 비트레이트(1ch `96k`, 2ch `192k`, 6ch `384k` 등).
-4. **식별자/주석/문구 탈샤나화**: `DecodeMode.SHANA_DEFAULT` 개명, `ffmpeg_command.py:39` `hvc1` 주석 정정, `execution_texts.py`와 `glossary_data.py`의 "샤나인코더" 문구 제거.
-
-### Phase `E1`: `_ref/clips` 단독 BD-Rate 실측 실험 (제품 코드 무변경, 워커 단독 실행)
-임시 폴더에서만 출력하고 `_ref/clips` 18개(4K 60fps, 1080p 실사/애니메이션, 10-bit SDR 포함)로 아래 5개 축을 순차 측정하여 [`IMPLEMENTATION_MEASUREMENTS.md`](IMPLEMENTATION_MEASUREMENTS.md) 12.28절에 기록:
-1. **NVENC 인자 격자**: 현행(`p4`) vs `p6` vs `p7` x (`spatial-aq + temporal-aq + rc-lookahead 32 + multipass fullres + b_ref_mode middle`) -> BD-Rate, VMAF-neg, SSIM, 6초 구간 인코딩 소요, 동시 2/3 처리량.
-2. **CPU 인코더 인자**: `libx265` (`medium` vs `slow`, `aq-mode=3`, `no-sao` vs `limit-sao`), `libsvtav1` (`preset 4` 기본 vs `tune=0:enable-overlays=1`, 8-bit vs 10-bit).
-3. **GOP 길이**: `-g round(fps)` (1초) vs `2초 + scenecut` vs `3초 + scenecut` -> 크기 절감률, 실측 최대 키프레임 간격(소수 fps/VFR에서 2.2초 초과 여부 확인).
-4. **8-bit 원본 -> 10-bit 출력 승격**: 8-bit 표본 4종에서 `hevc_nvenc` / `libsvtav1`의 8-bit vs 10-bit 크기, VMAF-neg, 저엔트로피 밴딩 PNG 비교, 소요 시간.
-5. **레벨/Tier & 디코딩**: `-level:v auto` 제거 vs `-tier high` 조합에서 1080p/4K60 출력 레벨 표기(ffprobe)와 CQ22/CQ26 분화 확인; CPU 디코딩 vs HW 디코딩 속도/10비트 정밀도 재비교.
-
-### Phase `E2`: 인코더, 레벨, GOP, 디코딩 본 반영
-- E1 실측에서 BD-Rate와 속도 균형이 입증된 인자 조합을 `encoder_specs.py`, `encode_plan.py`, `ffmpeg_command.py`에 반영.
-- 목표 키프레임 간격 설정(`1초` 선택 가능 유지) 추가 및 `compat_level` 자동 크기 추종 로직 정리(아래 5절 결정 1번 결과 따름).
-- `encoder_trial.py`가 새 NVENC 옵션(예: `b_ref_mode`, `multipass`, `temporal-aq`)의 GPU 세대 호환성까지 시험하고, 미지원 구형 GPU에서는 안전 폴백(옵션 축소)하도록 단위/실기 테스트 고정.
-
-### Phase `E3`: 축소 및 VBV 정책 개편
-- `downscale_resolver.py`의 비트레이트 맞춤 경로에서 계단식 `fit_tier`를 빼고 결정 5 연속 배율을 실제 채택 경로로 승격(단, 화질 분석 축소 후보 및 최대 해상도 상한과의 겹침 규칙 유지).
-- `quality_target.py`의 `general_maxrate_kbps`에서 옛 샤나 8규격 고정 `tier_max_kbps` 캡핑을 제거(E1 결과에 따라 축소 경로 VBV 자체를 `방안 B`로 대체할지 여부 확정).
-
-### Phase `E4`: 판정 모델 상수 일괄 재보정
-- E2/E3가 반영된 최종 제품 인자로 `_ref/clips` 18개 표본을 다시 측정해 `ENCODER_QUALITY_BITRATE_K`, `ENCODER_QUALITY_MAPPINGS`, `ENCODER_SIZE_FACTORS`, 목표 GOP 기준 키프레임 증가율을 갱신.
-- `tests/core/test_quality_target.py`, `tests/core/evaluation/test_evaluator.py`, `tests/gui/help/test_help_sync.py` 기대값 동기화.
-
-### Phase `E5`: 선택 심화 트랙 및 문서/도움말 마감
-- (선택) MP4 `+faststart` + `Xtra` 공존 구현(`mp4_boxes.py`, `mp4_xtra.py`의 `stco`/`co64` 오프셋 보정).
-- F1 도움말 4개 탭, `TERMINOLOGY.md`, `IMPLEMENTATION_PLAN.md`, `TODO.md` 최종 동기화 및 `check.ps1` 전체 통과.
+| 1 | 인자와 상수를 함께 바꾸는 규칙 | 1판은 `E2`에서 인자를 바꾸고 `E4`에서 상수를 고침. 그 사이 `main`은 예상 용량, 방안 B, 결정 33, 조기 중단이 모두 틀린 상태가 되어 정상 결과를 버릴 수 있음 |
+| 2 | 캐시 무효화 | 정밀 결정 캐시 키(`plan_signature`)에 인코더 인자, GOP, 프로필, 호환성 기준이 없어 인자를 바꿔도 옛 품질값을 재사용함. 화질 분석 버전도 `frame_analysis.py`의 번호 규칙을 따라 올려야 함 |
+| 3 | 이어 하기 | 중단된 배치의 `plan_json`은 옛 품질값과 최대 비트레이트를 담고 있어 새 인자와 섞임 |
+| 4 | 표본 분리 | 조정과 검증을 같은 18개로 하면 과적합을 알 수 없음. `_ref/video20`~`video24`가 검증용으로 남아 있음 |
+| 5 | 워커 제한 | 브리지 하드 제한은 40분인데 `5d-1` 실측은 약 2시간. 한 덩어리 `E1`은 끝나지 않음 |
+| 6 | `av1_nvenc` | 이 PC에서 열리지 않고 `K`, 매핑, 크기 계수가 하나도 없음(항등, 1.0). "보정 완료"로 적을 수 없음 |
+| 7 | 1초 문구와 설정 | `1초 키프레임` 문구가 `smart_action.py`, `messages.py`, 용어 사전, F1, 대시보드, CUI, 노트북에 퍼져 있고 설정 키 이름도 `keyframe_1s_increase_rate`. GOP 설정을 넣으면 모두 대상 |
+| 8 | 되돌리는 방법과 결정 표 개정 | 기준선 태그, 단계별 롤백, 계획서 결정 5, 6, 7, 14, 22, 25와 4.3절, 6.1절 개정 |
 
 ---
 
-## 5. 착수 전 의사결정이 필요한 트레이드오프 5건
+## 3. 영역별 방향
 
-실제 작업(`E0` ~ `E5`)을 큐나 `TODO.md`에 올리기 전에 방향을 정해 두면 좋은 5가지 기준입니다.
+### 3.1 레벨과 최대 비트레이트
+- 현재: `encoder_specs.py`의 `-level:v auto`, `compat_level.py`와 `encode_compat_level.py`의 `auto`/`l62`
+- 방향
+  1. **`compat_level` 설정과 `l62` 보정을 제거(`E0-B`, 실측 불필요)**. `l62`는 "자동 크기와 같아야 한다"는 전제에서만 의미가 있고 이득은 같은 크기에서 VMAF `+0.04 ~ +0.44`. 정밀 결정이 고른 품질값을 최대 `+8.8` 덮어쓰는 순서 충돌도 있음. 자동을 쓰는 사용자의 결과는 바이트가 같음
+  2. 자동 레벨 상한은 "샤나 동치"가 아니라 **재생 호환과 용량 안전 상한**으로 근거를 다시 적고 유지
+  3. 상한을 푸는 안은 `E1-F`에서 `-maxrate`와 방안 B 한도를 함께 바꾸는 조합으로만 비교. 채택 조건은 4.3절
+- 함께 바꿀 것: `EncodeSettings.from_json`이 옛 작업 기록의 `compat_level` 키를 무시하고 복원되는 테스트, 설정 개수(README), 용어표, 용어 사전, F1
 
-1. **`호환성 기준`(`compat_level`) 설정 처리 방향**
-   - **(추천)** `l62`의 "샤나 자동 크기 추종 샘플 보정"을 폐기하고, NVENC 레벨 상한 클램프를 푼 단일 정책(용량 제어는 `방안 B` + `게이트` 일원화)으로 단순화. 단, 출력 레벨은 해상도/fps에 맞는 최소 레벨(High Tier 허용)이 기록되게 해 일반 재생기 호환성 유지.
-   - 대안: "표준 재생 호환(Main Tier 제한)" / "화질 우선(레벨 제한 해제)" 2개 선택지를 남기되, 샤나 크기 추종 보정은 제거.
-2. **인코더 속도 대 압축 효율(BD-Rate) 예산**
-   - **(추천)** NVENC는 처리 시간이 현행(`p4`) 대비 +30 ~ 50% 이내이면서 BD-Rate 이득이 8% 이상이면 `p6` + `AQ` + `Lookahead` + `Multipass` 채택(CPU 인코더도 동일 기준).
-   - 대안: 속도 최우선(`p4` 유지, 속도 저하가 거의 없는 `spatial-aq`와 2초 GOP만 채택).
-3. **목표 키프레임 간격(GOP) 기본값 (사용자 1초 선택 가능 확정)**
-   - 설정 선택지로 `1초 (구간 이동 최우선)`과 `2초 (용량 절약 균형)`을 모두 제공하되, 어느 쪽을 기본값으로 둘지 결정:
-   - **(추천)** 기본값 `2초` + `1초` 선택 가능(두 옵션 모두 장면 전환 적응형 I-프레임 적용).
-   - 대안: 기본값 `1초` 유지 + `2초` 선택 가능.
-4. **8-bit SDR 원본의 10-bit HEVC/AV1 승격 여부**
-   - **(추천)** E1 실측에서 10-bit 출력이 8-bit 대비 동화질 크기 감소(3% 이상) 또는 밴딩 개선을 보이고 속도 저하가 경미하면, HEVC/AV1 출력은 8-bit 원본도 기본 10-bit로 통일(H.264만 8-bit 유지).
-   - 대안: 10-bit 원본만 10-bit 유지(AV1 10-bit 누락만 수정), 8-bit 원본은 8-bit 유지(최대 구형 기기 호환).
-5. **실행 시점 (현재 `6b`와의 순서)**
-   - **(추천)** 현재 진행 중인 `6b` 최종 점검/검토(1 ~ 6단계 마감)를 먼저 마무리해 안정 기준선을 찍고, 이 계획(`E0` ~ `E5`)을 **`7단계(영상공학 고도화 트랙)` 또는 `TODO.md` 2절 최우선 과제**로 분리 착수(단, `E0`의 AV1 10-bit 누락 버그는 즉시 수정 큐 후보로 분리 가능).
-   - 대안: `6b` F1 도움말 최신화 전에 `E0` ~ `E4`를 먼저 적용해 도움말을 한 번만 고침.
+### 3.2 인코더 인자
+- NVENC 후보: `p4`(현행), `p5`~`p7`, `-multipass qres`/`fullres`, `-rc-lookahead`, `-spatial-aq`(강도 포함), `-temporal-aq`, `-tune uhq`, `-tf_level`. `b_ref_mode middle`은 제외(효과 없음 확인)
+- 옵션 등급: **5.1에 있는 옵션**은 능력 시험을 통과하면 기본 사용, **이후 추가된 옵션(`uhq`, `tf_level` 등)** 은 시험에 통과할 때만 사용. `encoder_trial.py`가 지금은 인코더 이름만 시험하므로 제품 인자와 픽셀 형식(8비트/10비트)까지 시험하도록 넓히고, 실패하면 인코더를 숨기지 않고 기본 인자로 내려감
+- CPU 후보: `libx265`(`medium`/`slow`, `aq-mode=3`, `limit-sao`/`no-sao`), `libx264`(`medium`/`slow`), `libsvtav1`(프리셋 4/6, `tune`). `enable-overlays`는 `E1`에서 단독 효과를 먼저 확인
+- 지금 매핑의 알려진 오차: `libx265` q22는 목표 VMAF보다 `-1.21`(12.17절). 전환 때 함께 고침
+
+### 3.3 10비트
+- **선행 수정 `D2`(결함)**: AV1은 10비트 SDR 원본을 사유 안내 없이 8비트로 내림(`keeps_ten_bit_output`은 HEVC만, `ten_bit_downgrade_reason`은 H.264만). **[확인]** `libsvtav1`에 `main10` 프로필을 주면 실패하고 빼면 10비트로 인코딩됨
+- 8비트 원본의 10비트 승격은 **[가설]**. 12.25절의 이득은 10비트 원본에서 잰 것이라 근거가 되지 않음. 화질 이득이 있어도 VR 기기와 AI 2D->3D 변환 도구가 10비트를 받는지 사용자가 확인하기 전에는 기본값으로 올리지 않음(결정 27)
+
+### 3.4 키프레임 간격
+- 기본 **1초 유지**, 선택지로 `2초` 추가는 `E1-D`의 절감이 4.3절 기준을 넘을 때만. 넘지 않으면 설정을 만들지 않음(단순성)
+- 설정을 넣으면 `gop_frames`, 크기 증가율, 결정 33 목표, 게이트 목적, 2.2절 7번 문구를 같은 작업에서 바꾸고, `keyframe_interval_sec` 하한(0.5초) 설정에서도 결과가 초과 판정을 받지 않게 함
+- 검증: 23.976, 29.97, 59.94fps와 VFR 표본의 결과 키프레임 최대 간격. 2초 GOP는 VFR에서 2.2초를 넘을 수 있음
+- 장면 전환 적응 I-프레임: x264, x265는 이미 기본. NVENC는 룩어헤드를 켤 때만 작동하므로 3.2절 후보와 함께 잼
+
+### 3.5 축소와 최대 비트레이트
+- 최대 비트레이트: 규격 상한과 일반화 식 중 하나로 정리하는 것이 목표. 후보는 (가) 현행, (나) 규격 상한만, (다) 식만 쓰되 여유 배수를 현행 크기에 맞춰 재보정. 상한만 떼는 안은 후보가 아님
+- NVENC의 `-bufsize`와 `-b:v 0`은 효과가 없으므로 제거(바이트 동일 확인 뒤 `E0-A`). x264, x265는 유지
+- 연속 배율: 같은 크기 또는 같은 화질에서 `fit_tier`와 비교해 이기지 못하면 **연속 배율 코드를 제거**. 이기면 단독 후보로 승격하되, 규격 상한이 작은 `fit_tier` 것을 쓰는 문제와 `fit_tier`가 없을 때의 동작을 함께 정함
+- 스케일러: 기본 `bicubic` 유지 여부와 8비트 `accurate_rnd`를 `E1-G`에서 같이 잼. 바꾸면 화질 분석 임계값(98.0/0.996) 판정이 18개에서 유지되는지 확인하고 분석 버전을 올림
+
+### 3.6 디코딩, 오디오, 컨테이너
+- 디코딩: 이름은 `E0-A`에서 `AUTO`로 바꿈. 동작 변경은 `E1-H`(10비트 유지 경로에서 두 디코더의 `framemd5` 일치와 속도)에서 근거가 나올 때만
+- 오디오: 변환할 때만 채널 수로 비트레이트를 정하되 원본 비트레이트가 더 낮으면 원본을 따름. 5.1, 7.1의 현행 값(약 274k)이 낮은지는 청취나 지표 근거가 없으므로 우선순위 낮음(`E5`)
+- `+faststart`: 쓰기 시간과 `Xtra` 오프셋 보정 위험 대비 로컬 재생에는 이득이 없음. 이번 범위에서 제외하고 `TODO.md` (선택)으로 옮김
+
+### 3.7 탈샤나 정리 범위
+- **[확인]** `src` 13줄(8개 파일), `tests` 6줄(명령, 인코더 정의 테스트)과 금지어 검사 3줄(`test_hygiene`, `test_presets_and_notebooks`), `scripts/measure_encode.py` 19줄
+- 사용자 노출 문구 2곳과 `TERMINOLOGY.md`는 `205`가 처리하고 나머지는 `E0-A`
+- `IMPLEMENTATION_HISTORY.md`, `IMPLEMENTATION_MEASUREMENTS.md`는 과거 기록이므로 고치지 않음. `IMPLEMENTATION_PLAN.md`는 현재 규칙으로 읽히는 문장만 고침
+- 완료 조건: `src`와 `scripts`에서 `샤나|shana` 0건, `tests`는 금지어 검사 3곳만. `test_hygiene`에 `src` 재유입 금지 검사를 추가
+
+---
+
+## 4. 측정 규칙(`E1`)
+
+### 4.1 표본
+- `_ref/clips` 18개를 조정용 12개와 검증용 6개로 나누고, 검증용에 `_ref/video20`~`video24` 중 2개 이상을 더함. 검증용에는 4K60 휴대폰, 1080p 실사, 애니메이션 또는 화면 녹화가 들어가게 하며 후보를 고를 때 쓰지 않음
+- 10비트 SDR 원본이 1개뿐이므로 결론을 그 표본에만 한정하거나 사용자에게 2개 이상 요청
+- `_ref/`는 읽기 전용, 출력은 시스템 임시 폴더, 제품 인자는 `build_encode_plan`과 `build_sample_ffmpeg_args` 사용
+
+### 4.2 지표
+- 품질값 4점 이상(예: 18, 22, 26, 30)으로 곡선을 만들고 같은 화질에서의 크기 차(BD-Rate)로 비교. 같은 CQ끼리 크기만 비교하지 않음
+- 지표: VMAF, VMAF-NEG, XPSNR, SSIM, CAMBI(밴딩), 하위 5% 프레임 VMAF, 인코딩 시간. 8비트와 10비트 비교는 같은 픽셀 형식으로 맞춰 잼
+- AQ는 VMAF가 나빠지고 체감이 좋아질 수 있으므로, 지표가 갈리면 같은 크기 비교 화면(어두운 장면, 경계)을 사용자에게 보여 주고 정함
+- 먼저 패킷 MD5로 **효과 없는 옵션을 걸러낸 뒤** 남은 것만 화질을 잼
+- 시간 측정은 워커 0개, 테스트 0개에서 순차 3회의 중앙값, 동시 실행 2/3 처리량은 후보가 정해진 뒤 1회
+
+### 4.3 채택 기준
+
+| 변화 | 조정용 중앙값 | 검증용 | 시간 |
+| :--- | :--- | :--- | :--- |
+| 인코더 인자 | BD-Rate `-3%` 이상 | 나빠진 표본(`+2%` 초과) 1개 이하 | `+30%` 이내. `-8%` 이상이면 `+100%`까지 사용자 선택 |
+| 10비트 승격 | BD-Rate `-3%` 이상 또는 CAMBI 개선 | 같음 | `+25%` 이내와 사용자 기기 확인 |
+| 2초 선택지 | 크기 `-4%` 이상 | 간격 초과 0건 | - |
+| 레벨 상한 해제 | 같은 크기에서 VMAF `+0.5` 이상 | 현행 대비 크기 `+10%` 초과 0건 | - |
+| 연속 배율 | `fit_tier` 대비 BD-Rate `-2%` 이상 | 같음 | - |
+
+- 위 수치는 착수용 초기값이며 `E1` 시작 전 `U3`에서 확정하고, 결과를 본 뒤에는 바꾸지 않음
+
+- 기준에 못 미치면 **현행 유지가 결론**이며, 근거 문장만 샤나에서 실측으로 바꿈. 바꾸기 위해 바꾸지 않음
+
+---
+
+## 5. 실행 단계
+
+### 5.1 선행 작업(`6b`와 병행)
+
+- **`D0` 골든 인자 테스트**: 활성 인코더 6종(`hevc_qsv`, `hevc_amf`는 인자 미확정이라 제외) x (원본 크기, 크롭, 축소, 10비트) x (MP4, MKV)의 명령 인자를 호환성 기준 `auto`로만 고정하고, `l62` 인자는 기존 `test_encoder_specs.py`에 맡김. `D2`, `E0-A`, `E0-B`, `E2`의 변경 범위를 이 테스트의 차이로 확인하므로 가장 먼저 병합
+- `D1`~`D3`은 코드로 확인된 기존 결함이며 정책 전환과 무관하게 고침
+
+| ID | 심각도 | 결함 | 수정과 수용 기준 |
+| :---: | :---: | :--- | :--- |
+| `D1` | medium | `sample_tuner_service.py`의 `plan_signature`가 크롭, 축소, 크기, `maxrate`, 픽셀 형식만 봄. 호환성 기준을 바꿔도 옛 정밀 결정 결과를 씀 | 품질값과 경로를 뺀 실제 영상 인자 목록으로 서명을 만듦. 인자, GOP, 프로필, 레벨이 바뀌면 키가 달라지는 테스트. 이후 인자 변경은 자동 무효화 |
+| `D2` | medium | AV1이 10비트 SDR을 안내 없이 8비트로 내림 | 인코더 정의에 10비트 프로필을 두고(HEVC `main10`, `av1_nvenc` `0`, `libsvtav1` 없음) AV1도 10비트 유지. `video16`에서 SVT-AV1 8비트/10비트 크기와 VMAF를 기록. `av1_nvenc`는 인자 테스트까지만이라고 보고에 적음 |
+| `D3` | low | `messages.py`의 `format_maxrate_detail`, `models.py`의 `maxrate_headroom`이 실제 적용 값이 아니라 규격 상한을 표시 | 적용 값은 `general_maxrate_kbps` 결과를 씀. 기준 비트레이트를 낮춘 설정에서 문구와 명령의 값이 같은 테스트 |
+
+### 5.2 `E0` 결과가 변하지 않는 정리
+- **`E0-A` 탈샤나**: 이름, 주석, 문구를 정리(3.7절). 무효 인자 제거는 골든 차이와 바이트 동일 확인을 같이 남김
+- **`E0-B` 호환성 기준 제거**: 3.1절. `U1` 확정됨(2026-11-30), `205` 병합 뒤 착수. `l62` 테스트는 여기서 지우고, 완료 조건은 자동 설정의 `D0` 골든 인자 무변화. 계획서 결정 25와 27의 호환성 기준 문장 개정, 용어표, README, F1의 해당 항목도 같은 묶음에서 갱신(`setting` 스킬 절차)
+- **`E0-C` 측정 도구**: `scripts/measure_policy.py`(옵션 걸러내기, 곡선, BD-Rate, 캐시 이어 쓰기)와 순수 파이썬 BD-Rate 함수, 합성 곡선 단위 테스트. 기존 `measure_5d_*` 함수를 재사용하고 복제하지 않음
+- **기준선 `B0`**: 현행 인자의 전 표본 곡선과 예상 용량 오차 분포를 12.28절에 기록하고 로컬 git 태그 `pre-encode-policy`를 붙임. 이후 모든 비교의 기준. **재기 전에 `U5`, 잰 뒤 `E1` 전에 `U3`를 물음**(6.4절 카드)
+
+### 5.3 `E1` 실측(제품 코드 무변경)
+하나가 40분 안에 끝나도록 나누고 캐시로 이어 씀. 검토 담당이 백그라운드로 실행하거나 측정 워커 1개만 띄움
+
+| 묶음 | 내용 | 선행 |
+| :---: | :--- | :--- |
+| `E1-A` | NVENC 옵션 효과 유무 걸러내기(패킷 MD5) | `B0` |
+| `E1-B` | 남은 NVENC 옵션 BD-Rate, 하나씩 -> 좋은 것끼리 조합 | A |
+| `E1-C` | CPU 인코더 인자(1080p 이하 표본) | `B0` |
+| `E1-D` | GOP 1초/2초, NVENC 장면 전환, 최대 간격 | B |
+| `E1-E` | 8비트 원본의 10비트 출력, CAMBI | B |
+| `E1-F` | 4K60 상한: 현행 / `-maxrate` / `-maxrate` + 방안 B 한도 확대 | B |
+| `E1-G` | 스케일러, `accurate_rnd`, 연속 배율 대 `fit_tier`, 최대 비트레이트 (가)(나)(다) | B |
+| `E1-H` | 디코더 `framemd5`와 속도 | `B0` |
+| `E1-I` | **채택 후보 인자로 `K`, 매핑, 크기 계수, 키프레임 증가율 측정**(1판의 `E4`를 앞당김) | B~H |
+
+- 산출물: 12.28절 이후 기록, 채택/유지 표, 검증용 표본 결과. 여기서 **사용자 결정 게이트 `G1`**(`U2`, `U4`와 채택/유지 표, 6.4절 카드)
+
+### 5.4 `E2` 인자와 상수의 원자적 교체
+- 한 병합에 인자, 상수(`E1-I`), 능력 시험, 캐시 버전, 예상 용량, 테스트를 함께 넣음. 인자만 바꾼 커밋을 `main`에 두지 않음
+- 순서(각각 독립 병합): `E2-1` NVENC -> `E2-2` CPU 인코더 -> `E2-3` 10비트(`U4` 답 필요) -> `E2-4` GOP(`U2` 답 필요). `E1`에서 유지로 결론 난 항목은 건너뜀
+- 공통 수용 기준
+  1. 골든 인자의 차이가 승인 항목뿐
+  2. 검증용 표본에서 예상 용량 오차의 중앙값과 최댓값이 `B0`보다 나빠지지 않음
+  3. 절약 목적 폐기 건수와 조기 중단 오중단이 `B0`보다 늘지 않음
+  4. 옵션을 못 쓰는 장치를 흉내 낸 시험에서 기본 인자로 내려가 인코딩이 끝남
+  5. 옛 `plan_json` 배치를 이어 할 때 새 설정으로 다시 판정하거나 기록된 값 그대로 끝나며, 섞이지 않음(방식은 구현 전 확정)
+
+### 5.5 `E3` 축소 정책
+- `E1-G` 결론에 따라 최대 비트레이트 규칙 통일, 연속 배율 승격 또는 제거, 스케일러. 결정 5, 6 개정 표를 먼저 승인
+- 수용 기준: 축소 표본의 크기가 `B0`보다 커지면 같은 화질 기준으로 정당화되어야 함
+
+### 5.6 `E4` 종합 검증
+- 전 표본을 실제 `EncodeRunner`로 인코딩해 예측/실제, 폐기, 조기 중단, 처리 시간, 트랙 보존을 `B0`와 대조. 상수가 빗나가면 해당 `E2` 항목을 되돌림
+- 실기: 이 PC 재생, 사용자의 VR 기기와 AI 변환 도구, 구형 재생기
+
+### 5.7 `E5` 마감
+- F1 네 탭, `TERMINOLOGY.md`, `README.md`, `ARCHITECTURE.md`, 결정 5, 6, 7, 14, 22, 25 개정, 4.3절 인코더 표, 6.1절 수용 기준, `TODO.md` 동기화
+- 계획서 본문의 샤나 근거는 역사 문서로 옮기고 정기 통합 리뷰 1회
+
+### 5.8 되돌리기
+- 단계마다 독립 병합이라 병합 커밋 `git revert`로 되돌림(히스토리 덮어쓰기 금지). 캐시는 `D1` 이후 인자 서명으로 구분되어 되돌려도 섞이지 않음
+- 결과 파일은 되돌릴 수 없으므로 `E4` 통과 전에는 사용자 실자료에 `결과 정책: 원본 교체`를 쓰지 않도록 안내
+
+---
+
+## 6. 사용자 결정
+
+계획서 8절의 결정 1~34와 헷갈리지 않게 `U` 번호를 씀.
+
+### 6.1 확정(2026-11-30 사용자 답변)
+
+| # | 결정 | 확정 내용 | 적용 |
+| :---: | :--- | :--- | :--- |
+| `U1` | `호환성 기준` 설정 | 설정과 `l62` 보정을 제거. 자동 레벨 상한은 재생 호환과 용량 안전 근거로 유지 | 순서 4 `E0-B`. 계획서 결정 25, 27 개정 문구도 그때 작성 |
+| `U6` | 밀린 정기 리뷰(`eccf941` 이후) | `6b` 전수 대조(`REVIEW_PLAN_6B.md`)로 갈음 | 전 세션이 끝난 뒤 계획서 13.5절에 기준 커밋을 기록 |
+
+### 6.2 미결정 목록과 묻는 시점
+사용자가 실제로 정해야 할 때 정하겠다고 지정한 항목임(2026-11-30). **운영 모드가 `자동`이어도 추천안으로 진행하지 않고 멈춰 물음**(`REVIEW.md` 7.6절 게이트 8의 사용자 개별 지정 항목). 순서 번호는 계획서 13.5절 표.
+
+| # | 정할 것 | 묻는 시점 | 답이 없으면 멈추는 작업 | 상태 |
+| :---: | :--- | :--- | :--- | :---: |
+| `U5` | 10비트 SDR 추가 표본 | 순서 7 시작, 기준선 `B0`를 재기 전 | `B0`와 그 뒤 전부(`E0-A`, `E0-C`는 진행 가능) | 미결정 |
+| `U3` | 속도 예산과 채택 기준 | 순서 7 끝, `B0` 뒤 `E1` 시작 전 | `E1` 전부 | 미결정 |
+| `U2` | 키프레임 간격 선택지 | 순서 8 끝, `G1` | `E2-4` | 미결정 |
+| `U4` | 8비트 원본의 10비트 출력 | 순서 8 끝, `G1`(기기 시험 파일은 `E1-E` 직후 먼저 전달) | `E2-3` | 미결정 |
+
+### 6.3 묻는 절차
+1. 그 시점의 담당 에이전트가 아래 카드의 **준비 자료를 먼저 모두 만들고** 묻음. 자료 없이 추천안만 묻지 않음
+2. 질문은 `human-check` 스킬 양식(배경, 경과, 사용자 관점의 문제, 선택지, 답이 없으면, 답하는 법)으로 쓰고 카드의 빈칸을 실측값으로 채움. 채팅 질문과 브리지 사람 확인 항목(`결정 필요`)을 함께 남김
+3. 카드의 추천은 2026-11-30 기준이므로 실측이 다르면 추천을 바꾸고 그 이유를 적음
+4. 답을 받으면 6.2절 상태와 6.1절 표에 날짜와 함께 옮기고, 영향받는 절과 계획서 8절 결정의 개정 필요 여부를 확인함
+5. 한 시점에 묻는 것은 그 시점의 항목만. `G1`에서는 `U2`, `U4`와 `E1` 채택/유지 표를 한 번에 물음
+
+### 6.4 결정 카드
+
+#### `U5` 10비트 SDR 추가 표본
+- **왜 필요한가**: 10비트 출력 정책을 재려면 원본이 10비트인 SDR 영상이 필요한데 현재 `video16` 하나뿐임. 하나로 정하면 그 영상에만 맞는 값이 될 수 있음
+- **준비 자료**: 10비트 SDR인지 확인하는 방법(앱의 상세 정보에 보이는 픽셀 형식, 또는 `ffprobe`의 `pix_fmt`가 `yuv420p10le`이고 `color_transfer`가 `smpte2084`, `arib-std-b67`이 아님), 원하는 종류(실사 1개, 애니메이션 1개, 1분 이상), `_ref/`에 넣는 방법
+- **선택지**
+  - A(추천): 2개 이상 제공. 10비트 상수를 여러 영상으로 확인
+  - B: `video16`만 사용. 결론을 "표본 1개 기준"으로 적고, 10비트 원본의 예상 용량과 매핑은 현행 값을 유지
+  - C: 담당이 8비트 표본으로 10비트 합성 원본을 만듦. 명령 동작 확인에만 쓰고 화질 근거로는 쓰지 않음
+- **되돌리기**: 나중에 표본을 더해 해당 항목만 다시 잴 수 있음
+
+#### `U3` 속도 예산과 채택 기준
+- **왜 필요한가**: 화질 옵션은 대부분 인코딩 시간과 맞바꿈. 얼마까지 느려져도 되는지는 실측이 아니라 사용자 선호이고, 결과를 본 뒤 정하면 기준이 결과에 맞춰지므로 먼저 정함
+- **준비 자료**: `B0`에서 잰 현행 처리 시간(1080p30 1시간, 4K60 10분 영상의 예상 소요), `+10%`, `+30%`, `+100%`일 때의 실제 시간, 현행 결과 크기에서 3%와 8%가 몇 MB인지
+- **선택지**(절감은 같은 화질에서의 크기)
+  - A(추천): 3% 이상 절감이면 `+30%`까지, 8% 이상이면 `+100%`까지(4.3절 표)
+  - B 속도 우선: 3% 이상 절감이고 `+10%` 이내만
+  - C 화질, 용량 우선: 3% 이상 절감이면 `+100%`까지
+- **함께 정할 것**: CPU 인코더(`libx265`, `libx264`, `libsvtav1`)에 같은 기준을 쓸지 따로 둘지. 4.3절의 나머지 수치(검증용 허용 퇴행, 레벨 상한, 연속 배율)를 그대로 쓸지
+- **되돌리기**: `E1` 시작 전에는 자유롭게 바꿈. 시작 뒤 바꾸면 이미 잰 곡선은 재사용하고 채택 판정만 다시 함
+
+#### `U2` 키프레임 간격 선택지
+- **왜 필요한가**: 간격이 길면 용량이 줄지만 탐색(재생 위치 이동)이 거칠어지고, "키프레임 1초화가 다른 무엇보다 우선"이라는 기존 결정과 부딪힘. 설정을 만들면 "1초 키프레임" 문구와 판정 여러 곳이 함께 바뀜
+- **준비 자료**: `E1-D`의 1초/2초 크기 차(중앙값, 최댓값, 정적 영상과 실사 분리), 결과 키프레임 최대 간격(VFR 포함), 탐색 체감을 비교할 같은 영상의 1초/2초 파일 한 쌍, 바뀌는 파일과 문구 수
+- **지금 아는 값**: 1초 GOP의 비용은 250프레임 GOP 대비 중앙값 5.1%, 정적 영상 최대 26.5%(12.16절). 2초와의 차이는 `video7` 4초 구간에서 1.0%뿐
+- **선택지**
+  - A(추천): 1초 기본 유지, 2초 선택지는 중앙값 4% 이상 줄 때만 추가
+  - B: 1초 고정, 설정을 만들지 않음(가장 단순)
+  - C: 절감과 무관하게 2초 선택지를 추가(기본 1초)
+- **되돌리기**: 설정을 나중에 더하는 것은 쉬움. 2초로 인코딩한 결과는 재처리 방지 때문에 자동으로 다시 1초가 되지 않음
+
+#### `U4` 8비트 원본의 10비트 출력
+- **왜 필요한가**: 8비트 영상도 10비트로 인코딩하면 하늘, 어두운 장면의 띠(밴딩)가 줄고 용량이 줄 가능성이 있음. 대신 VR 기기나 AI 2D->3D 변환 도구, 옛 재생기가 10비트를 못 받으면 결과를 쓸 수 없음. H.264 출력은 8비트를 유지하므로 대상이 아님
+- **준비 자료**: `E1-E`의 크기, VMAF, CAMBI, 시간 비교, 어두운 장면 비교 화면, **시험 파일 3개**(1080p HEVC 10비트, 4K60 HEVC 10비트, AV1 10비트. 각 30초)를 사용자가 정한 폴더에 전달
+- **사용자가 확인할 것**: VR 기기에서 끊김 없이 재생되는지, AI 2D->3D 변환 도구가 입력으로 받고 색이 그대로인지, 평소 쓰는 재생기에서 열리는지. 결과를 `됨/안 됨/확인 못 함`으로 답함
+- **선택지**
+  - A(추천): 세 항목이 모두 `됨`이고 4.3절 기준을 넘을 때만 기본으로 켬. 하나라도 `안 됨`이나 `확인 못 함`이면 끔
+  - B: 끄고 항목을 닫음(8비트 원본은 8비트 출력 유지)
+  - C: 실측 기준만으로 정함(기기 확인 생략)
+- **되돌리기**: 설정값이나 인자를 되돌리면 이후 인코딩은 8비트로 돌아가지만, 이미 만든 10비트 결과는 그대로 남음
+- **관련 없음**: 10비트 원본을 10비트로 유지하는 것(`D2` 포함)은 기존 결정 27이라 이 결정과 무관하게 진행

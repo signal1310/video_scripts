@@ -194,15 +194,18 @@ def apply_settings_to_classifier(
     )
 
     updated = current
-    if valid_new_root is not None and updated is not None:
-        updated.set_root_dir(valid_new_root)
-
-    if updated is None and valid_new_root is not None:
+    if updated is not None:
+        # - 같은 작업 폴더면 디렉터리 시그니처를 다시 훑지 않음: 설정만 바꾼 편집에서 폴더를 다시 스캔하거나
+        #   캐시를 잃어 재평가 결과가 사라지지 않게 함
+        if valid_new_root is not None and _root_keys(updated.root_dir) != _root_keys(
+            valid_new_root
+        ):
+            updated.set_root_dir(valid_new_root)
+        updated.set_config(new_cfg)
+    elif valid_new_root is not None:
         updated = _build_classifier(
             valid_new_root, new_cfg, exception_tokens, recursive=recursive
         )
-    elif updated is not None:
-        updated.set_config(new_cfg)
 
     return updated, root_changed, valid_new_root
 

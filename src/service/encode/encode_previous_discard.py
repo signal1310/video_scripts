@@ -29,10 +29,10 @@ def find_previous_discards(
     for ev in evaluations:
         if not ev.is_encode_target:
             continue
-        fact = facts.get(resolve_source_filepath(root_dir, ev.video.filename))
+        source = resolve_source_filepath(root_dir, ev.video.filename)
+        fact = facts.get(source)
         if fact is None or not _fact_can_match(fact, ev, encoder):
             continue
-        source = resolve_source_filepath(root_dir, ev.video.filename)
         try:
             stat = os.stat(source)
         except OSError:

@@ -209,6 +209,60 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
                     time.sleep(0.01)
             apply_report.assert_called_once()
 
+    def test_criteria_settings_refresh_the_card_and_table_without_resetting_the_root(self) -> None:
+        """설정에서 기준을 빠르게 바꿔도 마지막 캐시 판정과 카드 숫자가 함께 갱신되는지 검증"""
+        self.addCleanup(DEFAULT_CACHE_REGISTRY.invalidate)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        tmpdir = temp.name
+        isolate_app_state(self, tmpdir)
+        video = make_video(
+            filename="clip.mp4", vid_kbps=9000, vid_size_MB=100.0, duration=60.0, codec="h264"
+        )
+        with open(os.path.join(tmpdir, video.filename), "wb") as source:
+            source.write(b"fixture")
+        DEFAULT_CACHE_REGISTRY.put(
+            tmpdir, TableCache(tmpdir, [video], include_keyframe=True)
+        )
+        classifier = VideoClassifier(root_dir=tmpdir)
+        mw = MainWindow(classifier=classifier)
+        self.addCleanup(mw.close)
+        mw.open_tuner()
+        settings = mw.dialogs.settings_dialog
+        assert settings is not None
+        self.addCleanup(settings.close)
+        threshold = settings.criteria_panel.spin_min_saved
+
+        with (
+            patch.object(classifier, "set_root_dir", wraps=classifier.set_root_dir) as set_root,
+            patch("src.service.analysis_probe.probe_files") as probe,
+        ):
+            threshold.setValue(70.0)
+            threshold.setValue(10.0)
+            settle_reevaluation(mw)
+            self.assertFalse(mw._evaluator.pending)
+            report = mw.current_report
+            assert report is not None
+            self.assertEqual(report.encoded_count, 1)
+            self.assertAlmostEqual(report.net_saved_mb, 20.987, places=3)
+            self.assertEqual(mw.dashboard.card_net_saved.value_label.text(), "0.02 GB 절약 (21.0%)")
+            self.assertEqual(mw.table_model.get_evaluation_row(0), report.evaluations[0])
+
+            threshold.setValue(70.0)
+            settle_reevaluation(mw)
+            report = mw.current_report
+            assert report is not None
+            self.assertEqual(report.encoded_count, 0)
+            self.assertEqual(report.net_saved_mb, 0.0)
+            self.assertEqual(mw.dashboard.card_net_saved.value_label.text(), "0.00 GB 절약 (0.0%)")
+            self.assertEqual(mw.table_model.get_evaluation_row(0), report.evaluations[0])
+
+            threshold.setValue(70.0)
+            self.assertFalse(mw._evaluator.pending)
+            self.assertIs(mw.current_report, report)
+            set_root.assert_not_called()
+            probe.assert_not_called()
+
     def test_main_window_escape_key_cancels_worker(self) -> None:
         """메인 윈도우에서 작업 진행 중 Esc 키를 누르면 cancel_active_task가 호출됨을 검증"""
         mw = MainWindow(initial_dir="C:/dummy_path")

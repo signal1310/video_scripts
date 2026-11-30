@@ -3,11 +3,12 @@
 import os
 import unittest
 from collections.abc import Callable, Sequence
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QEvent, QPoint, Qt
-from PyQt6.QtGui import QKeyEvent
+from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
+from PyQt6.QtGui import QKeyEvent, QMouseEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QWidget
 
@@ -21,12 +22,14 @@ from src.gui.dialogs.exception_rule_helpers import (
 )
 from src.gui.dialogs.exception_rules_dialog import ExceptionRulesDialog
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
+from src.gui.widgets import floating_popup as popup_module
 from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
 # - PyQt6 스텁이 QTest.mouseClick을 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
 _send_mouse_click: Callable[..., None] = QTest.mouseClick
 _send_key_clicks: Callable[..., None] = QTest.keyClicks
+_send_key_click: Callable[..., None] = QTest.keyClick
 
 
 def make_video(filename: str, duration: float, codec: str = "h264") -> VideoProps:
@@ -225,6 +228,56 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
         dlg.rule_rows()[0].switch.setChecked(False)
         self.assertEqual(applied[-1], ([], ["sample"]))
+
+    def test_row_switch_is_horizontal_checkable_with_keyboard(self) -> None:
+        """줄 스위치가 가로 트랙 위젯이고 Space, Enter로 전환되며 확인 상태를 노출하는지 검증"""
+        dlg = self.make_popover()
+        dlg.show_clamped_at(QPoint(0, 0))
+        _APP.processEvents()
+        switch = dlg.rule_rows()[0].switch
+        self.assertTrue(switch.isCheckable())
+        self.assertTrue(switch.isChecked())
+        self.assertEqual(switch.accessibleName(), "예외 규칙 사용")
+        self.assertGreater(switch.width(), switch.height())
+        switch.setFocus()
+        _APP.processEvents()
+        _send_key_click(switch, Qt.Key.Key_Space)
+        self.assertFalse(switch.isChecked())
+        self.assertEqual(dlg.get_tokens(), ([], ["sample"]))
+        _send_key_click(switch, Qt.Key.Key_Return)
+        self.assertTrue(switch.isChecked())
+        self.assertEqual(dlg.get_tokens(), (["sample"], []))
+        _APP.processEvents()
+        self.assertTrue(dlg.rule_rows()[0].switch.isVisible())
+
+    def test_clear_all_is_one_undoable_operation(self) -> None:
+        """모두 삭제가 한 번의 기록으로 동작하고 실행 취소 한 번에 켜짐 상태와 순서까지 복원하는지 검증"""
+        dlg = self.make_popover(active=("a", "b"), disabled=("c",))
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        self.assertEqual(dlg.btn_clear.accessibleName(), "모두 삭제")
+        self.assertTrue(dlg.btn_clear.isEnabled())
+        dlg.btn_clear.click()
+        self.assertEqual(applied[-1], ([], []))
+        self.assertEqual(dlg.rule_rows(), [])
+        self.assertFalse(dlg.btn_clear.isEnabled())
+        self.assertTrue(dlg.btn_undo.isEnabled())
+        self.assertTrue(dlg.undo())
+        self.assertEqual(dlg.get_tokens(), (["a", "b"], ["c"]))
+        self.assertEqual([row.entry.token for row in dlg.rule_rows()], ["a", "b", "c"])
+        self.assertEqual([row.switch.isChecked() for row in dlg.rule_rows()], [True, True, False])
+        self.assertTrue(dlg.btn_clear.isEnabled())
+        self.assertTrue(dlg.redo())
+        self.assertEqual(dlg.get_tokens(), ([], []))
+        self.assertFalse(dlg.btn_clear.isEnabled())
+
+    def test_clear_all_ignored_when_empty_or_busy(self) -> None:
+        dlg = self.make_popover(active=())
+        self.assertFalse(dlg.clear_all())
+        dlg = self.make_popover(active=("a",))
+        dlg.set_busy(True)
+        self.assertFalse(dlg.clear_all())
+        self.assertEqual(dlg.get_tokens(), (["a"], []))
 
 
     def test_undo_redo_with_focused_empty_composer(self) -> None:
@@ -664,11 +717,77 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         assert edit is not None
         self.assertTrue(edit.hasFocus())
 
+    def test_list_shows_more_rows_before_scrolling(self) -> None:
+        """규칙이 많을 때 목록이 스크롤 전에 여러 줄을 보여 주도록 상한을 넉넉히 두는지 검증"""
+        dlg = self.make_popover(active=tuple(f"rule{index}" for index in range(30)))
+        dlg.show_clamped_at(QPoint(0, 0))
+        _APP.processEvents()
+        self.assertGreaterEqual(dlg.scroll_area.height(), module._MIN_LIST_HEIGHT_PX)
+        self.assertLessEqual(dlg.scroll_area.height(), module._LIST_MAX_HEIGHT_PX)
+        row_height = dlg.rule_rows()[0].sizeHint().height()
+        self.assertGreaterEqual(dlg.scroll_area.height() // row_height, 8)
+        scrollbar = dlg.scroll_area.verticalScrollBar()
+        self.assertIsNotNone(scrollbar)
+        assert scrollbar is not None
+        self.assertTrue(scrollbar.isVisible())
+        self.assertGreater(dlg._rows_host.sizeHint().height(), dlg.scroll_area.height())
+
+    def test_narrow_host_keeps_the_popover_inside_the_window_width(self) -> None:
+        """호스트 창이 기본 폭보다 좁으면 팝오버 폭도 줄여 창 밖으로 넘지 않는지 검증"""
+        host = QWidget()
+        host.setGeometry(100, 100, 300, 600)
+        host.show()
+        self.addCleanup(host.deleteLater)
+        _APP.processEvents()
+        dlg = ExceptionRulesDialog(["long_rule_" * 14, "b"], ["c"], parent=host, videos=make_videos())
+        self.addCleanup(dlg.close)
+        dlg.show_anchored(lambda: host.mapToGlobal(QPoint(10, 40)))
+        _APP.processEvents()
+        self.assertLess(dlg.width(), 520)
+        self.assertLessEqual(dlg.width(), host.width())
+        right = dlg.mapToGlobal(QPoint(dlg.width() - 1, 0)).x()
+        host_right = host.mapToGlobal(QPoint(host.width() - 1, 0)).x()
+        self.assertLessEqual(right, host_right)
+        self.assertEqual(dlg.input_rule.width() > 0, True)
+        self.assertTrue(dlg.btn_clear.isVisible())
+        row = dlg.rule_rows()[0]
+        self.assertTrue(row.switch.isVisible())
+        viewport = dlg.scroll_area.viewport()
+        assert viewport is not None
+        delete_right = row.btn_delete.mapToGlobal(QPoint(row.btn_delete.width() - 1, 0)).x()
+        viewport_right = viewport.mapToGlobal(QPoint(viewport.width() - 1, 0)).x()
+        self.assertLessEqual(delete_right, viewport_right)
+
     def _outside_host(self, dlg: ExceptionRulesDialog, host: QWidget) -> int:
         """팝오버가 호스트 창 안쪽 아래 끝을 넘은 픽셀 수. 넘지 않으면 0"""
         bottom = dlg.mapToGlobal(QPoint(0, dlg.height() - 1)).y()
         host_bottom = host.mapToGlobal(QPoint(0, host.height() - 1)).y()
         return max(0, bottom - host_bottom)
+
+    def test_outside_press_closes_popover(self) -> None:
+        """규칙 조작을 추가한 뒤에도 팝업 바깥 클릭 처리로 닫히는지 검증
+
+        - 이 팝업은 Qt Popup 창이라 실제 바깥 클릭은 Qt가 먼저 닫으므로, 공용 기반의 바깥 클릭 처리를 직접 확인함
+        """
+        dlg = self.make_popover(active=("sample", "other"))
+        dlg.show_clamped_at(QPoint(0, 0))
+        _APP.processEvents()
+        press = QMouseEvent(
+            QEvent.Type.MouseButtonPress,
+            QPointF(1, 1),
+            QPointF(6000, 6000),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        with (
+            mock.patch.object(popup_module.QApplication, "widgetAt", return_value=None),
+            mock.patch.object(dlg, "_has_active_child_popup", return_value=False),
+        ):
+            consumed = dlg.eventFilter(dlg, press)
+        _APP.processEvents()
+        self.assertFalse(consumed)
+        self.assertFalse(dlg.isVisible())
 
     def test_dismissal_still_works_after_the_clamp(self) -> None:
         dlg = self.make_popover(active=("sample",))

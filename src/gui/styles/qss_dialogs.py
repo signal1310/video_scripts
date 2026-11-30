@@ -69,7 +69,7 @@ QFrame#ExceptionRulesPopoverCard {{
     border-radius: 10px;
 }}
 QFrame#ExceptionComposerBar {{
-    background-color: {p.exception_soft};
+    background-color: {p.bg_elevated};
     border: none;
     border-bottom: 1px solid {p.border_subtle};
     border-top-left-radius: 10px;
@@ -194,20 +194,7 @@ QFrame#ExceptionRuleRow:hover {{
 }}
 QCheckBox#ExceptionRuleSwitch {{
     spacing: 0px;
-}}
-QCheckBox#ExceptionRuleSwitch::indicator {{
-    width: 28px;
-    height: 16px;
-    border-radius: 8px;
-    border: 1px solid {p.border_focus};
-    background-color: {p.bg_input};
-}}
-QCheckBox#ExceptionRuleSwitch::indicator:hover {{
-    border-color: {p.exception_accent};
-}}
-QCheckBox#ExceptionRuleSwitch::indicator:checked {{
-    background-color: {p.exception_accent};
-    border-color: {p.exception_accent};
+    background: transparent;
 }}
 QLabel#ExceptionModePill {{
     background-color: {p.bg_elevated};

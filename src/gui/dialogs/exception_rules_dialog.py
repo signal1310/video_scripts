@@ -9,11 +9,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-from PyQt6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QKeyEvent, QMouseEvent
+from PyQt6.QtCore import QEvent, QObject, QPoint, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QKeyEvent
 from PyQt6.QtWidgets import (
     QApplication,
-    QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -29,6 +28,7 @@ from src.core.evaluation.exception_rules import validate_exception_token
 from src.core.models import VideoProps
 from src.gui.dialogs.exception_rule_completer import ExceptionRuleCompleter
 from src.gui.dialogs.exception_rule_helpers import ExceptionHelperStrip
+from src.gui.dialogs.exception_rule_row import RuleRow
 from src.gui.dialogs.exception_rules_support import (
     MatchCounter,
     RuleEntry,
@@ -38,31 +38,29 @@ from src.gui.dialogs.exception_rules_support import (
 )
 from src.gui.styles.icons import get_active_palette, set_button_icon
 from src.gui.styles.palettes import ThemePalette
-from src.gui.styles.stylesheet import build_stylesheet, set_state_property, set_state_value
+from src.gui.styles.stylesheet import build_stylesheet, set_state_property
 from src.gui.theme import ThemeAwareMixin
 from src.gui.widgets.floating_popup import (
     FLOATING_POPUP_SCREEN_MARGIN,
     FloatingPopupFrame,
     inherit_stays_on_top,
-    is_widget_alive,
 )
 
 # - 팝오버 폭은 프로토타입 v11의 520px를 그대로 씀
 POPOVER_WIDTH_PX: int = 520
+# - 창이 기본 폭보다 좁을 때 줄일 수 있는 최소 폭. 이보다 좁은 창에서는 조작부를 유지하려고 창 밖으로 조금 넘겨도 둠
+_MIN_POPOVER_WIDTH_PX: int = 240
 _CARD_PADDING_PX: int = 0
 _COMPOSER_MARGINS: tuple[int, int, int, int] = (14, 12, 14, 10)
 _STRIP_MARGINS: tuple[int, int, int, int] = (12, 6, 10, 6)
 _LIST_MARGINS: tuple[int, int, int, int] = (8, 6, 8, 8)
-_ROW_MARGINS: tuple[int, int, int, int] = (6, 3, 4, 3)
-_ROW_SPACING_PX: int = 8
 _ADD_BUTTON_SIZE: int = 28
 _MINI_BUTTON_SIZE: int = 24
-_DELETE_BUTTON_SIZE: int = 22
 _ICON_SIZE_PX: int = 14
-_DELETE_ICON_SIZE_PX: int = 12
-_LIST_MAX_HEIGHT_PX: int = 260
+_ROW_SPACING_PX: int = 8
+_LIST_MAX_HEIGHT_PX: int = 380
 # - 창이 낮아도 규칙 한 줄과 스크롤 막대는 보이도록 남기는 목록 높이. 스크롤 영역은 이보다 짧아지지 않음
-_MIN_LIST_HEIGHT_PX: int = 64
+_MIN_LIST_HEIGHT_PX: int = 96
 # - 창이 낮아도 도우미 탭 줄과 칩 한 줄은 보이도록 남기는 도우미 영역 높이. 더 좁아지면 칩 줄이 스크롤됨
 _MIN_HELPER_HEIGHT_PX: int = 60
 # - 경계 없이 이 팝업의 가장 큰 높이를 잴 때 쓰는 목록 상한(사실상 해제)
@@ -78,218 +76,32 @@ _UNDO_TOOLTIP: str = "실행 취소 (Ctrl+Z)"
 _REDO_TOOLTIP: str = "다시 실행 (Ctrl+Y)"
 _UNDO_ACCESSIBLE_NAME: str = "실행 취소"
 _REDO_ACCESSIBLE_NAME: str = "다시 실행"
-DELETE_ACCESSIBLE_NAME: str = "규칙 삭제"
-_DELETE_TOOLTIP: str = "이 예외 규칙을 삭제합니다."
+CLEAR_ACCESSIBLE_NAME: str = "모두 삭제"
+_CLEAR_TOOLTIP: str = "모든 예외 규칙을 삭제합니다. 실행 취소로 복원할 수 있습니다."
 MASTER_ON_LABEL: str = "모두 끄기"
 MASTER_OFF_LABEL: str = "모두 켜기"
 _MASTER_TOOLTIP_ALL_ON: str = "모든 예외 규칙을 한 번에 끕니다."
 _MASTER_TOOLTIP_HAS_OFF: str = "모든 예외 규칙을 한 번에 켭니다."
 _MATCH_PILL_TEMPLATE: str = "{n}개 매칭"
 UNION_PILL_TEMPLATE: str = "{n}개 제외"
-_ROW_BADGE_TEMPLATE: str = "{n}개"
 _EMPTY_LABEL_TEXT: str = "아직 등록한 예외 규칙이 없습니다."
 _DUPLICATE_ERROR: str = "이미 동일한 예외 규칙이 등록되어 있습니다: '{token}'"
 
 
-class _ClickableLabel(QLabel):
-    """한 번 클릭하면 규칙 편집을 시작하는 문구 라벨"""
+class _HintScrollArea(QScrollArea):
+    """크기 힌트를 지정 함수가 내는 스크롤 영역
 
-    clicked = pyqtSignal()
+    - `QScrollArea.sizeHint`는 내용과 무관한 고정값이라 목록이나 칩 줄 높이 계산에 쓸 수 없음
+    """
 
-    def mousePressEvent(self, a0: QMouseEvent | None) -> None:
-        if a0 is not None and a0.button() == Qt.MouseButton.LeftButton:
-            a0.accept()
-            self.clicked.emit()
-            return
-        super().mousePressEvent(a0)
-
-
-class _RuleRow(QFrame):
-    """규칙 한 줄. 켜짐 토글, 모드 표기, 문구, 매칭 배지, 삭제 버튼을 담음"""
-
-    toggled = pyqtSignal(int, bool)
-    edit_requested = pyqtSignal(int)
-    delete_requested = pyqtSignal(int)
-    edit_committed = pyqtSignal(int, str)
-    edit_cancelled = pyqtSignal(int)
-
-    def __init__(
-        self,
-        index: int,
-        entry: RuleEntry,
-        matches: int,
-        palette: ThemePalette,
-        parent: QWidget | None = None,
-    ) -> None:
+    def __init__(self, hint_provider: Callable[[], int], parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setObjectName("ExceptionRuleRow")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self._index = index
-        self._entry = entry
-        self._edit: QLineEdit | None = None
-        self._palette = palette
+        self._hint_provider = hint_provider
 
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(*_ROW_MARGINS)
-        layout.setSpacing(_ROW_SPACING_PX)
-
-        self.switch = QCheckBox(self)
-        self.switch.setObjectName("ExceptionRuleSwitch")
-        self.switch.setAccessibleName("규칙 켜기")
-        self.switch.setToolTip("이 예외 규칙을 켜거나 끕니다.")
-        self.switch.setChecked(entry.enabled)
-        self.switch.toggled.connect(self._on_toggled)
-
-        self.mode_pill = QLabel(entry.mode_label, self)
-        self.mode_pill.setObjectName("ExceptionModePill")
-        set_state_value(self.mode_pill, "mode", entry.mode)
-
-        self.text = _ClickableLabel(entry.token, self)
-        self.text.setObjectName("ExceptionRuleText")
-        self.text.setToolTip("한 번 클릭하면 규칙을 바로 고칠 수 있습니다.")
-        self.text.setCursor(Qt.CursorShape.IBeamCursor)
-        set_state_value(self.text, "mode", entry.mode)
-        self.text.clicked.connect(lambda: self.edit_requested.emit(self._index))
-
-        self.badge = QLabel(_ROW_BADGE_TEMPLATE.format(n=matches), self)
-        self.badge.setObjectName("ExceptionMatchBadge")
-        self.badge.setToolTip("이 규칙에 해당하는 영상 수입니다.")
-        set_state_property(self.badge, "hasHits", matches > 0)
-
-        self.btn_delete = QPushButton(self)
-        self.btn_delete.setObjectName("ExceptionDeleteButton")
-        self.btn_delete.setFixedSize(_DELETE_BUTTON_SIZE, _DELETE_BUTTON_SIZE)
-        self.btn_delete.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_delete.setToolTip(_DELETE_TOOLTIP)
-        self.btn_delete.setAccessibleName(DELETE_ACCESSIBLE_NAME)
-        self.btn_delete.clicked.connect(lambda: self.delete_requested.emit(self._index))
-        self.btn_delete.installEventFilter(self)
-
-        layout.addWidget(self.switch)
-        layout.addWidget(self.mode_pill)
-        layout.addWidget(self.text, stretch=1)
-        layout.addWidget(self.badge)
-        layout.addWidget(self.btn_delete)
-
-        self.refresh_icons(palette)
-        self._sync_disabled_look()
-
-    @property
-    def entry(self) -> RuleEntry:
-        """이 줄이 보여 주는 규칙"""
-        return self._entry
-
-    @property
-    def is_editing(self) -> bool:
-        """인라인 편집 중인지"""
-        return self._edit is not None
-
-    @property
-    def inline_edit(self) -> QLineEdit | None:
-        """지금 열린 인라인 입력 칸. 편집 중이 아니면 None"""
-        return self._edit
-
-    def begin_edit(self) -> None:
-        """문구 자리에 인라인 입력 칸을 열고 전체 선택해 바로 고치게 함"""
-        if self._edit is not None:
-            return
-        edit = QLineEdit(self._entry.token, self)
-        edit.setObjectName("ExceptionInlineEdit")
-        edit.setToolTip("Enter로 확정하고 Esc로 취소합니다. 다른 곳을 누르면 확정됩니다.")
-        layout = self.layout()
-        if not isinstance(layout, QHBoxLayout):
-            edit.deleteLater()
-            return
-        layout.insertWidget(2, edit, stretch=1)
-        self.text.setVisible(False)
-        self.badge.setVisible(False)
-        self._edit = edit
-        edit.returnPressed.connect(self._commit)
-        edit.editingFinished.connect(self._commit)
-        self._schedule_focus()
-
-    def commit_edit(self) -> None:
-        """인라인 입력 칸을 기존 확정 경로로 마침
-
-        - 확정 검증과 반영 판단은 입력 칸의 editingFinished 경로와 같은 `_commit`을 씀
-        """
-        self._commit()
-
-    def focus_edit(self) -> None:
-        """편집 중인 입력 칸에 다시 포커스를 두고 전체 선택"""
-        if self._edit is not None:
-            self._schedule_focus()
-
-    def _schedule_focus(self) -> None:
-        """포커스를 다음 이벤트 처리로 미뤄 입력 칸에 둠
-
-        - 이벤트 처리 중에 setFocus를 부르면 이어지는 마우스 처리에서 스크롤 영역이 포커스를 가져가
-          글자를 입력할 수 없으므로, 그 처리가 끝난 뒤에 다시 잡음
-        """
-        QTimer.singleShot(0, self._focus_edit)
-
-    def _focus_edit(self) -> None:
-        """지금 열린 입력 칸에 포커스를 두고 전체 선택
-
-        - 목록을 다시 그려 입력 칸이 지워진 뒤 예약된 호출이 와도 안전하게 넘김
-        """
-        edit = self._edit
-        if edit is None or not is_widget_alive(edit):
-            return
-        edit.setFocus()
-        edit.selectAll()
-
-    def cancel_edit(self) -> None:
-        """인라인 입력 칸을 닫고 원래 문구를 되돌림"""
-        if self._edit is None:
-            return
-        self._remove_edit()
-        self.edit_cancelled.emit(self._index)
-
-    def _remove_edit(self) -> None:
-        edit = self._edit
-        if edit is None:
-            return
-        self._edit = None
-        layout = self.layout()
-        if layout is not None:
-            layout.removeWidget(edit)
-        edit.deleteLater()
-        self.text.setVisible(True)
-        self.badge.setVisible(True)
-
-    def _commit(self) -> None:
-        edit = self._edit
-        if edit is None:
-            return
-        text = edit.text()
-        self._remove_edit()
-        self.edit_committed.emit(self._index, text)
-
-    def _on_toggled(self, checked: bool) -> None:
-        self._entry = with_enabled(self._entry, checked)
-        self._sync_disabled_look()
-        self.toggled.emit(self._index, checked)
-
-    def _sync_disabled_look(self) -> None:
-        set_state_property(self, "rowDisabled", not self._entry.enabled)
-
-    def eventFilter(self, a0: QObject | None, a1: QEvent | None) -> bool:
-        """삭제 버튼에 마우스가 올라가면 x 아이콘을 위험 색으로 바꿈"""
-        if a0 is self.btn_delete and a1 is not None:
-            if a1.type() == QEvent.Type.Enter:
-                self._paint_delete_icon(self._palette.fg_ratio_over)
-            elif a1.type() == QEvent.Type.Leave:
-                self._paint_delete_icon(self._palette.text_muted)
-        return super().eventFilter(a0, a1)
-
-    def _paint_delete_icon(self, color: str) -> None:
-        set_button_icon(self.btn_delete, "x", color=color, size=_DELETE_ICON_SIZE_PX, pad_right=0)
-
-    def refresh_icons(self, palette: ThemePalette) -> None:
-        """테마 팔레트에 맞춰 삭제 아이콘 색을 갱신"""
-        self._palette = palette
-        self._paint_delete_icon(palette.text_muted)
+    def sizeHint(self) -> QSize:
+        """폭은 기본 힌트를, 높이는 지정 함수 값을 씀"""
+        base = super().sizeHint()
+        return QSize(base.width(), self._hint_provider())
 
 
 class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
@@ -341,6 +153,9 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         bar = QFrame(self._card)
         bar.setObjectName("ExceptionComposerBar")
         bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        # - 남는 높이가 입력부가 아니라 규칙 목록으로 가도록 높이를 내용 힌트에 묶음
+        bar.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        self._composer_bar = bar
         outer = QVBoxLayout(bar)
         outer.setContentsMargins(*_COMPOSER_MARGINS)
         outer.setSpacing(4)
@@ -386,7 +201,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         - 창이 낮아 칩 줄이 다 들어가지 않으면 이 영역만 스크롤되고 입력 칸과 추가 버튼은 그대로 보임
         - 가로 스크롤은 막고 칩은 폭에 맞춰 줄바꿈하므로 세로 스크롤만 필요함
         """
-        area = QScrollArea(parent)
+        area = _HintScrollArea(self._helper_hint_height, parent)
         area.setObjectName("ExceptionHelperScroll")
         area.setWidgetResizable(True)
         area.setFrameShape(QFrame.Shape.NoFrame)
@@ -395,6 +210,18 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         area.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         area.setWidget(self.helper_strip)
         return area
+
+    def _helper_hint_height(self) -> int:
+        """도우미 영역 높이 힌트. 고정 높이를 정했으면 그 값, 아니면 칩 줄이 요구하는 높이"""
+        scroll = getattr(self, "_helper_scroll", None)
+        if scroll is not None and scroll.minimumHeight() == scroll.maximumHeight():
+            return scroll.minimumHeight()
+        layout = self.helper_strip.layout()
+        viewport = None if scroll is None else scroll.viewport()
+        width = 0 if viewport is None else viewport.width()
+        if layout is not None and layout.hasHeightForWidth() and width > 0:
+            return layout.totalHeightForWidth(width)
+        return self.helper_strip.sizeHint().height()
 
     def _on_helper_tab_changed(self, _tab: str) -> None:
         """도우미 탭마다 칩 줄 높이가 달라지므로 표시 중이면 팝오버 높이를 내용에 다시 맞춤
@@ -422,6 +249,8 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         - 팝업 높이를 바꾸는 유일한 자리이며, 크기 변경 이벤트에서 다시 부르지 않아 재귀하지 않음
         """
         QApplication.sendPostedEvents(None, int(QEvent.Type.LayoutRequest))
+        self.setFixedWidth(self._fit_width())
+        QApplication.sendPostedEvents(None, int(QEvent.Type.LayoutRequest))
         self._helper_scroll.setFixedHeight(0)
         self.scroll_area.setMaximumHeight(0)
         self._activate_layout()
@@ -434,7 +263,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
             helper_height = helper_layout.totalHeightForWidth(helper_width)
         self.scroll_area.setMaximumHeight(_NO_LIST_LIMIT_PX)
         self._activate_layout()
-        content_list_height = min(self.scroll_area.sizeHint().height(), _LIST_MAX_HEIGHT_PX)
+        content_list_height = self._content_list_height()
         limit = min(height_limit, self._bound_height())
         available = max(0, height_limit - chrome_height)
         helper_height = min(helper_height, available, max(_MIN_HELPER_HEIGHT_PX, limit - chrome_height))
@@ -447,29 +276,67 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         self._activate_layout()
         self.resize(self.width(), fixed_height + list_height)
 
+    def _fit_width(self) -> int:
+        """앵커 창 안쪽과 화면 가용 폭에 맞춘 팝업 폭
+
+        - 창이 기본 폭보다 좁으면 가로로 잘리지 않도록 창 안쪽 폭까지 줄이고, 최소 폭 아래로는 줄이지 않음
+        - 폭을 먼저 정해야 도우미 칩 줄바꿈과 목록 높이 계산이 지금 폭을 따름
+        """
+        limit = POPOVER_WIDTH_PX
+        screen = QApplication.screenAt(self.mapToGlobal(QPoint(0, 0))) or QApplication.primaryScreen()
+        if screen is not None:
+            limit = min(
+                limit,
+                screen.availableGeometry().width() - 2 * FLOATING_POPUP_SCREEN_MARGIN,
+            )
+        window = self._window_rect()
+        if window.isValid():
+            limit = min(limit, window.width() - 2 * FLOATING_POPUP_SCREEN_MARGIN)
+        return max(limit, _MIN_POPOVER_WIDTH_PX)
+
     def _layout_total(self) -> int:
         """지금 상한에서 카드 레이아웃이 요구하는 전체 높이"""
         layout = self._card.layout()
         return 0 if layout is None else layout.totalSizeHint().height()
 
     def _activate_layout(self) -> None:
-        """규칙 목록 상한 변경을 카드 레이아웃 크기에 지금 반영"""
-        layout = self._card.layout()
-        if layout is not None:
-            layout.activate()
+        """규칙 목록 상한과 폭 변경을 바깥, 카드, 입력부 레이아웃 크기에 지금 반영
+
+        - 바깥 레이아웃을 맞추지 않으면 폭을 바꿔도 카드와 그 자식 폭이 이전 값이라
+          칩 줄 높이와 목록 밖 높이를 잘못 잼
+        """
+        outer = self.layout()
+        if outer is not None:
+            outer.activate()
+        for widget in (self._card, self._composer_bar):
+            layout = widget.layout()
+            if layout is not None:
+                layout.activate()
+        helper_layout = self.helper_strip.layout()
+        if helper_layout is not None:
+            helper_layout.activate()
 
     def sizeHint(self) -> QSize:
         """목록 상한과 관계없이 내용으로 정해지는 높이를 내는 크기 힌트
 
         - 기본 크기 힌트는 지금 크기에서 줄이지 않는 크기를 따르므로, 팝업을 여는 쪽이 경계를 계산할 때
           이미 상한에 맞춰 줄어 있으면 내용보다 작은 높이를 받아 경계를 넘음
+        - 목록은 상한과 실제 내용 높이 중 작은 쪽까지만 늘어나므로 같은 기준으로 더함
         """
         hint = super().sizeHint()
-        return QSize(hint.width(), self._fixed_height() + _LIST_MAX_HEIGHT_PX)
+        list_height = self._content_list_height()
+        return QSize(hint.width(), self._fixed_height() + list_height)
 
     def _fixed_height(self) -> int:
         """규칙 목록 밖 입력부, 목록 줄, 여백이 차지하는 높이"""
         return self._layout_height()
+
+    def _content_list_height(self) -> int:
+        """규칙 목록이 내용만으로 차지하는 높이. 상한을 넘지 않음
+
+        - `QScrollArea.sizeHint`는 내용과 무관한 기본값을 내므로 안쪽 규칙 줄 위젯의 힌트를 씀
+        """
+        return min(self._rows_host.sizeHint().height(), _LIST_MAX_HEIGHT_PX)
 
     def _layout_height(self) -> int:
         """지금 내용의 레이아웃 전체 높이에서 규칙 목록이 차지하는 높이를 뺀 목록 밖 높이
@@ -479,9 +346,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         layout = self._card.layout()
         if layout is None:
             return 0
-        list_height = min(
-            self.scroll_area.sizeHint().height(), self.scroll_area.maximumHeight()
-        )
+        list_height = min(self._content_list_height(), self.scroll_area.maximumHeight())
         return layout.totalSizeHint().height() - list_height
 
     def _bound_height(self) -> int:
@@ -505,6 +370,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         strip = QFrame(self._card)
         strip.setObjectName("ExceptionListStrip")
         strip.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        strip.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         layout = QHBoxLayout(strip)
         layout.setContentsMargins(*_STRIP_MARGINS)
         layout.setSpacing(6)
@@ -519,6 +385,9 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         divider = QFrame(strip)
         divider.setObjectName("ExceptionStripDivider")
         divider.setFixedSize(_DIVIDER_WIDTH_PX, _DIVIDER_HEIGHT_PX)
+        self.btn_clear = self._make_mini_button(
+            strip, "list-x", _CLEAR_TOOLTIP, CLEAR_ACCESSIBLE_NAME, self.clear_all
+        )
         self.btn_undo = self._make_mini_button(
             strip, "undo-2", _UNDO_TOOLTIP, _UNDO_ACCESSIBLE_NAME, self.undo
         )
@@ -529,6 +398,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         layout.addStretch(1)
         layout.addWidget(self.union_pill)
         layout.addWidget(divider)
+        layout.addWidget(self.btn_clear)
         layout.addWidget(self.btn_undo)
         layout.addWidget(self.btn_redo)
         body.addWidget(strip)
@@ -554,7 +424,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
 
     def _build_rule_area(self, body: QVBoxLayout) -> None:
         """규칙 줄을 담는 스크롤 영역과 빈 목록 안내"""
-        self.scroll_area = QScrollArea(self._card)
+        self.scroll_area = _HintScrollArea(self._content_list_height, self._card)
         self.scroll_area.setObjectName("ExceptionRuleScroll")
         self.scroll_area.setWidgetResizable(True)
         self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
@@ -574,13 +444,13 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         body.addWidget(self.scroll_area)
 
     # ----- 목록 구성 -----
-    def rule_rows(self) -> list[_RuleRow]:
+    def rule_rows(self) -> list[RuleRow]:
         """지금 그려진 규칙 줄 목록"""
-        rows: list[_RuleRow] = []
+        rows: list[RuleRow] = []
         for index in range(self._rows_layout.count()):
             item = self._rows_layout.itemAt(index)
             widget = item.widget() if item is not None else None
-            if isinstance(widget, _RuleRow):
+            if isinstance(widget, RuleRow):
                 rows.append(widget)
         return rows
 
@@ -597,7 +467,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         palette = get_active_palette()
         self._clear_rows()
         for index, entry in enumerate(self._entries):
-            row = _RuleRow(
+            row = RuleRow(
                 index, entry, self._counter.count_for(entry.token), palette, self._rows_host
             )
             row.toggled.connect(self._on_row_toggled)
@@ -610,7 +480,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         self._refresh_strip()
 
     def _refresh_strip(self) -> None:
-        """전체 토글 칩 문구, 합집합 제외 알약, 되돌리기와 다시 실행 가능 상태를 맞춤"""
+        """전체 토글 칩 문구, 합집합 제외 알약, 지우기, 되돌리기와 다시 실행 가능 상태를 맞춤"""
         count = len(self._entries)
         all_on = count > 0 and all(entry.enabled for entry in self._entries)
         self.master_chip.setText(MASTER_ON_LABEL if all_on else MASTER_OFF_LABEL)
@@ -620,14 +490,15 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         excluded = self._counter.union_count(self._entries)
         self.union_pill.setText(UNION_PILL_TEMPLATE.format(n=excluded))
         set_state_property(self.union_pill, "hasHits", excluded > 0)
+        self.btn_clear.setEnabled(count > 0 and not self._busy)
         self.btn_undo.setEnabled(self._history.can_undo and not self._busy)
         self.btn_redo.setEnabled(self._history.can_redo and not self._busy)
         self._paint_strip_icons()
 
     def _paint_strip_icons(self) -> None:
-        """되돌리기, 다시 실행 버튼 아이콘 색을 가능 상태에 맞춰 갱신"""
+        """지우기, 되돌리기, 다시 실행 버튼 아이콘 색을 가능 상태에 맞춰 갱신"""
         palette = get_active_palette()
-        for button in (self.btn_undo, self.btn_redo):
+        for button in (self.btn_clear, self.btn_undo, self.btn_redo):
             name = button.property("iconName")
             color = palette.text_secondary if button.isEnabled() else palette.text_muted
             set_button_icon(button, str(name), color=color, size=_ICON_SIZE_PX, pad_right=0)
@@ -761,6 +632,13 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
             return
         self._apply_entries([with_enabled(entry, enabled) for entry in self._entries])
 
+    def clear_all(self) -> bool:
+        """모든 규칙을 한 번의 변경으로 지움. 실행 취소 한 번으로 켜짐 상태와 순서까지 되돌아감"""
+        if self._busy or not self._entries:
+            return False
+        self._apply_entries([])
+        return True
+
     def _on_master_clicked(self) -> None:
         all_on = bool(self._entries) and all(entry.enabled for entry in self._entries)
         self.set_all_enabled(not all_on)
@@ -776,7 +654,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
     def _on_row_delete(self, index: int) -> None:
         self.remove_rule(index)
 
-    def _editing_row(self) -> _RuleRow | None:
+    def _editing_row(self) -> RuleRow | None:
         """지금 인라인 편집 중인 줄. 편집 중이 아니면 None"""
         index = self._editing_index
         if index is None:

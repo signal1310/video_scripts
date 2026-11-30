@@ -19,7 +19,7 @@ class TestQssDialogs(unittest.TestCase):
                 "QLineEdit#ExceptionComposerInput",
                 "QPushButton#ExceptionAddButton",
                 "QPushButton#ExceptionMasterChip",
-                "QCheckBox#ExceptionRuleSwitch::indicator:checked",
+                "QCheckBox#ExceptionRuleSwitch",
                 "QPushButton#ExceptionDeleteButton",
                 "QTextBrowser#HelpViewer",
                 "QFrame#SettingsCard",
@@ -43,3 +43,13 @@ class TestQssDialogs(unittest.TestCase):
         self.assertNotIn(LIGHT_PALETTE.exception_soft, dark_qss)
         self.assertIn(LIGHT_PALETTE.exception_soft, light_qss)
         self.assertNotIn(DARK_PALETTE.exception_soft, light_qss)
+
+    def test_popover_keeps_red_fill_for_controls_only(self) -> None:
+        """팝오버의 넓은 영역(입력부 배경)은 빨강 강조를 쓰지 않고 컨트롤과 상태 표시에만 쓰는지 검증"""
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            qss = build_dialogs_qss(palette)
+            composer = qss.split("QFrame#ExceptionComposerBar {", 1)[1].split("}", 1)[0]
+            self.assertIn(f"background-color: {palette.bg_elevated};", composer)
+            self.assertNotIn(palette.exception_soft, composer)
+            card = qss.split("QFrame#ExceptionRulesPopoverCard {", 1)[1].split("}", 1)[0]
+            self.assertNotIn(palette.exception_soft, card)

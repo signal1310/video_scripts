@@ -98,7 +98,7 @@ class BuildContainerDescTests(unittest.TestCase):
     def test_compat_tooltip_does_not_promise_every_vr_player_supports_62(self) -> None:
         """모든 VR 재생기가 6.2를 지원한다고 단정하지 않고 기기 확인을 권하는지 검증"""
         self.assertIn("모든 VR 재생기가 6.2를 지원한다고 보장할 수는 없으므로", TOOLTIP_COMPAT_LEVEL)
-        self.assertIn("확인해 주십시오", TOOLTIP_COMPAT_LEVEL)
+        self.assertIn("확인해 주세요", TOOLTIP_COMPAT_LEVEL)
 
 
 if __name__ == "__main__":

@@ -267,8 +267,8 @@ def build_max_resolution_basis_card(rows: dict[str, SettingRow]) -> SettingsGrou
         "max_resolution_basis",
         "최대 해상도 기준",
         "최대 해상도는 화면 여백을 잘라낸 뒤 실제로 보이는 그림을 비교합니다. 그 그림의 어느 크기를 "
-        "상한과 견줄지 고르는 설정입니다. 1080p 상한의 2560x1080 영상을 예로 들면 최대 해상도를 넘는지는 "
-        "기준마다 다르게 판단하므로, 결과 크기도 기준에 따라 달라집니다.",
+        "상한과 견줄지 고르는 설정입니다. 예를 들어 1080p 상한의 2560x1080 영상은 기준에 따라 결과 크기가 "
+        "달라지며, 선택지마다 그 크기를 설명해 두었습니다.",
         MAX_RESOLUTION_BASIS_CHOICES,
         row_key="analysis.encode.max_resolution_basis",
     )

@@ -53,7 +53,7 @@ class GlossaryReencodeDescriptionTests(unittest.TestCase):
         term = next(term for term in GLOSSARY_TERMS if term.term == "호환성 기준")
         self.assertIn("재생 기기가 감당해야 하는 기준", term.desc)
         self.assertIn("모든 VR 재생기가 6.2를 지원한다고 보장할 수는 없으므로", term.desc)
-        self.assertIn("확인해 주십시오", term.desc)
+        self.assertIn("확인해 주세요", term.desc)
         self.assertNotIn("샤나", term.desc)
         self.assertNotIn("같은 결과를 냅니다", term.desc)
 

@@ -205,9 +205,9 @@ class HelpGuideSyncTests(unittest.TestCase):
     def test_av1_faq_explains_gpu_and_cpu_and_device_support(self) -> None:
         """AV1 FAQ가 NVENC GPU와 CPU SVT-AV1의 차이와 재생 기기 확인을 안내하는지 검증"""
         for phrase in (
-            "NVENC GPU는 그래픽 카드가 처리해 빠르고, CPU SVT-AV1은 CPU가 직접 처리해 속도는 느린 편입니다",
+            "NVENC GPU는 그래픽 카드가 처리하고, CPU SVT-AV1은 CPU가 직접 처리하므로 인코딩 속도와 결과 크기가 다를 수 있습니다",
             "모든 재생 기기에서 재생된다는 뜻은 아니므로",
-            "AV1 재생이 되는지 먼저 확인해 주십시오",
+            "AV1 재생이 되는지 먼저 확인해 주세요",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, self.text)

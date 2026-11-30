@@ -17,6 +17,7 @@ from src.core.encode.encode_impact import (
     IMPACT_CROP_BARS,
     IMPACT_DOWNSCALE_RESOLUTION,
     IMPACT_EXPLORER_TAGS_PRESERVED,
+    IMPACT_TEN_BIT_TO_EIGHT,
     EncodeImpactSummary,
     ImpactBucket,
 )
@@ -29,6 +30,7 @@ from src.gui.dialogs.encode_impact_tree import (
     CATEGORY_TAG,
     CATEGORY_VIDEO,
     DETAIL_COLUMN,
+    IMPACT_TOOLTIPS,
     NAME_COLUMN,
     EncodeImpactTree,
     _ImpactRowDelegate,
@@ -42,6 +44,8 @@ _APP = QApplication.instance() or QApplication([])
 def _shortcuts() -> dict[str, str]:
     """화질 비교 전환 기본 단축키만 담은 설정"""
     return {"classify.compare_selected": "Ctrl+B"}
+
+
 # - 머리글 제목과 오른쪽 끝 배지가 한 줄에 들어가는 폭
 _TREE_WIDTH_PX: int = 480
 _TREE_HEIGHT_PX: int = 400
@@ -93,6 +97,24 @@ def _summary(total: int, filenames: tuple[str, ...] = ("clip.mp4",)) -> EncodeIm
         unknown_filenames=("broken.mp4",),
         buckets=buckets,
     )
+
+
+class ImpactTooltipTextTests(unittest.TestCase):
+    """영향 집계 항목 툴팁 문구 검증"""
+
+    def test_ten_bit_tooltip_explains_playback_reason_and_gradient_loss(self) -> None:
+        """10비트 툴팁이 H.264 재생 호환성 이유, HEVC 유지, 그라데이션 손실을 풀어 쓰는지 검증"""
+        text = IMPACT_TOOLTIPS[IMPACT_TEN_BIT_TO_EIGHT]
+        for phrase in (
+            "재생기가 10비트 H.264를 잘 읽지 못하는 경우가 많아",
+            "재생 호환성을 위해 10비트 SDR 원본도 8비트로 내립니다",
+            "HEVC로 인코딩하면 해당하는 원본은 10비트를 그대로 유지합니다",
+            "그라데이션에서 계단이나 색 띠가 조금 보일 수 있습니다",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
+        self.assertTrue(text.endswith("니다."))
+        self.assertNotIn("색 정보가 줄어", text)
 
 
 class EncodeImpactTreeTests(unittest.TestCase):

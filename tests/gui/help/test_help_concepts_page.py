@@ -54,6 +54,11 @@ from src.core.quality_target import (
     encoder_size_factor,
     general_maxrate_kbps,
 )
+from src.core.resolution_tiers import (
+    RESOLUTION_TIER_BY_KEY,
+    VALID_MAX_RESOLUTION_BASES,
+    max_resolution_dimensions,
+)
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.core.smart_action import SmartAction
 from src.gui.help import help_concepts_page
@@ -397,6 +402,23 @@ class TestHelpConceptsPage(unittest.TestCase):
         self.assertIn("원본/축소 해상도 비교", html)
         self.assertNotIn("아직 판정에 연결하지 않았습니다", html)
         self.assertNotIn("비교하는 축소 비교를", html)
+
+    def test_max_resolution_basis_example_matches_the_calculation(self) -> None:
+        """최대 해상도 기준 설명의 2560x1080 예시 크기가 계산 함수 결과와 같은지 검증"""
+        tier = RESOLUTION_TIER_BY_KEY["1080p"]
+        html = self._html()
+        self.assertIn("화면 여백을 잘라낸 뒤 실제로 보이는 그림", html)
+        for basis in VALID_MAX_RESOLUTION_BASES:
+            width, height = max_resolution_dimensions(2560, 1080, tier, basis)
+            with self.subTest(basis=basis):
+                self.assertIn(f"{width}x{height}", html)
+
+    def test_max_resolution_basis_example_follows_the_shared_constants(self) -> None:
+        """예시가 같은 계산 함수를 쓰므로 계산 결과를 바꾸면 문구도 바뀌는지 검증"""
+        with patch.object(help_concepts_page, "max_resolution_dimensions", return_value=(1111, 2222)):
+            html = self._html()
+        self.assertIn("1111x2222", html)
+        self.assertNotIn("2216x932", html)
 
     def test_no_retired_terms_in_concepts_html(self) -> None:
         """판정 원리 본문에 폐기어와 가운뎃점이 남지 않았는지 검증"""

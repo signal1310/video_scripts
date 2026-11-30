@@ -98,6 +98,7 @@ from src.core.quality_target import (
     protect_cq_value,
     quality_size_factor,
 )
+from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY, VALID_MAX_RESOLUTION_BASES, max_resolution_dimensions
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.gui.help.help_blocks import (
     GAP_HTML,
@@ -764,6 +765,10 @@ def _order_html(cfg: ClassifierConfig) -> str:
 
 
 def _downscale_html() -> str:
+    tier = RESOLUTION_TIER_BY_KEY["1080p"]
+    (short_w, short_h), (area_w, area_h), (box_w, box_h) = (
+        max_resolution_dimensions(2560, 1080, tier, basis) for basis in VALID_MAX_RESOLUTION_BASES
+    )
     return (
         "<a name=\"downscale\"></a><h3>7. 최대 해상도 축소 인코딩 판정</h3>"
         "<p>전체 설정 <b>최대 해상도</b>를 넘는 영상은 출력 해상도로 줄여 인코딩합니다. 판정 순서는 다음과 같습니다.</p>"
@@ -786,11 +791,13 @@ def _downscale_html() -> str:
         "출력 해상도 셀에 <b>최대 BR 근접</b>으로 표시하며, 이 배지는 판정 시점의 축소 후보 여유로 계산합니다.</p>"
         "<p><b>직접 지정 우선</b>: 영상별 출력 해상도를 직접 고르면 최대 해상도와 비트레이트 맞춤보다 우선합니다. "
         "<b>축소 안 함</b>을 고르면 상한도 적용하지 않습니다.</p>"
-        "<p><b>최대 해상도 기준</b>(고급 설정): 최대 해상도를 판단할 때 활성 화면의 어느 크기를 비교할지 고릅니다. "
+        "<p><b>최대 해상도 기준</b>(고급 설정): 최대 해상도는 화면 여백을 잘라낸 뒤 실제로 보이는 그림을 비교하며, "
+        "그림의 어느 크기를 상한과 견줄지 고릅니다. 16:9 영상은 세 기준의 결과가 같고, 초광각이나 여백이 있는 영상에서 달라집니다. "
         "기본 <b>짧은 변</b>은 짧은 변만 상한에 맞춰 긴 변이 규격을 넘을 수 있고, "
-        "<b>전체 픽셀 수</b>는 규격의 짧은 변 x 긴 변 화소 수를 상한으로 두고 제곱근 비율로 줄이며, "
+        "<b>전체 픽셀 수</b>는 규격의 화소 수를 상한으로 두고 제곱근 비율로 줄이며, "
         "<b>가로 / 세로 한도</b>는 16:9 규격 박스에 맞춰 너비와 높이를 모두 제한합니다. "
-        "16:9 영상에서는 세 기준의 결과가 같고, 세로가 긴 초광각이나 여백이 있는 영상에서 달라집니다.</p>"
+        f"1080p 상한의 2560x1080 영상은 짧은 변이면 <code>{short_w}x{short_h}</code> 그대로 두고, "
+        f"전체 픽셀 수면 <code>{area_w}x{area_h}</code>, 가로 / 세로 한도면 <code>{box_w}x{box_h}</code>로 줄입니다.</p>"
         "<p><b>비트레이트 맞춤 축소</b>(기본 꺼짐): 원본이 저화질이면 원본보다 낮은 규격을 높은 순으로 살펴 "
         "현재 비트레이트가 적정해지는 첫 규격으로 줄입니다. 360p까지 맞지 않으면 줄이지 않습니다. "
         "이때 원본 비율 그대로 정한 <b>연속 배율</b> 크기도 함께 후보로 넣어, 고정 규격보다 작고 화소 수가 원본의 95% 이하일 때만 씁니다. "

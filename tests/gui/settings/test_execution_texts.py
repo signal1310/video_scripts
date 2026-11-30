@@ -2,7 +2,11 @@
 
 import unittest
 
-from src.gui.settings.execution_texts import TOOLTIP_CODEC, build_container_desc
+from src.gui.settings.execution_texts import (
+    TOOLTIP_CODEC,
+    TOOLTIP_COMPAT_LEVEL,
+    build_container_desc,
+)
 
 _H264_DESC: str = (
     "결과 파일의 형식입니다. 현재 목표 인코딩 방식(H.264) 기준입니다. "
@@ -59,6 +63,42 @@ class BuildContainerDescTests(unittest.TestCase):
         """목표 인코딩 방식 툴팁이 행 이름과 같은 기준 인코딩 배속을 가리키는지 검증"""
         self.assertIn("기준 인코딩 배속", TOOLTIP_CODEC)
         self.assertNotIn("1080p 예상 배속", TOOLTIP_CODEC)
+
+    def test_codec_tooltip_explains_gpu_and_cpu_av1_and_the_hevc_default(self) -> None:
+        """툴팁이 기본 HEVC, GPU NVENC와 CPU SVT-AV1의 차이를 풀어 쓰는지 검증"""
+        for phrase in (
+            "기본값은 HEVC (NVENC GPU)",
+            "AV1 (NVENC GPU, RTX 40+)",
+            "AV1 (CPU SVT-AV1)",
+            "그래픽 카드",
+            "CPU가 직접 처리",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, TOOLTIP_CODEC)
+
+    def test_codec_tooltip_does_not_promise_device_support(self) -> None:
+        """툴팁이 시험 실패 인코더 숨김과 재생 기기 지원 미보장을 알리는지 검증"""
+        self.assertIn("시험 인코딩에 실패한 인코더는 목록에 나타나지 않으며", TOOLTIP_CODEC)
+        self.assertIn("모든 재생 기기에서 재생된다는 뜻은 아닙니다", TOOLTIP_CODEC)
+        self.assertNotIn("샤나", TOOLTIP_CODEC)
+
+    def test_compat_tooltip_explains_device_support_without_shana_claim(self) -> None:
+        """호환성 기준 툴팁이 재생 기기 지원, 자동 레벨, 보정 역할을 쓰고 샤나 동등 주장을 빼는지 검증"""
+        for phrase in (
+            "재생 기기가 감당해야 하는 기준",
+            "자동(기본)은 영상의 해상도와 프레임레이트에 맞는 레벨을 인코더가 고릅니다.",
+            "레벨을 6.2로 고정해 높은 비트레이트를 허용",
+            "자동 설정에 가까운 용량을 내는",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, TOOLTIP_COMPAT_LEVEL)
+        self.assertNotIn("샤나", TOOLTIP_COMPAT_LEVEL)
+        self.assertNotIn("같은 결과를 냅니다", TOOLTIP_COMPAT_LEVEL)
+
+    def test_compat_tooltip_does_not_promise_every_vr_player_supports_62(self) -> None:
+        """모든 VR 재생기가 6.2를 지원한다고 단정하지 않고 기기 확인을 권하는지 검증"""
+        self.assertIn("모든 VR 재생기가 6.2를 지원한다고 보장할 수는 없으므로", TOOLTIP_COMPAT_LEVEL)
+        self.assertIn("확인해 주십시오", TOOLTIP_COMPAT_LEVEL)
 
 
 if __name__ == "__main__":

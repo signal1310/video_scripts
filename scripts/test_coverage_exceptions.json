@@ -27,7 +27,6 @@
     "src/gui/settings/criteria_tuner_panel.py",
     "src/gui/settings/setting_controls.py",
     "src/gui/settings/setting_row.py",
-    "src/gui/settings/settings_advanced_cards.py",
     "src/gui/settings/settings_field_bindings.py",
     "src/gui/settings/settings_form_fields.py",
     "src/gui/settings/settings_group_card.py",

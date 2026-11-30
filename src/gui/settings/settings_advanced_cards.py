@@ -17,7 +17,10 @@ from src.core.config import (
     ThresholdsConfig,
 )
 from src.core.resolution_tiers import (
+    MAX_RESOLUTION_BASIS_BOX,
     MAX_RESOLUTION_BASIS_CHOICES,
+    MAX_RESOLUTION_BASIS_PIXEL_AREA,
+    MAX_RESOLUTION_BASIS_SHORT_SIDE,
     SCALE_ALGORITHM_CHOICES,
     SCALE_ALGORITHMS,
 )
@@ -33,6 +36,21 @@ from src.gui.widgets.custom_spinbox import CustomIntegerSpinBox
 
 HELP_TOOLTIP_TEMPLATE: str = "이 항목의 계산 원리를 사용 가이드 판정 원리 탭에서 엽니다."
 SCALE_ALGORITHM_SETTING_TITLE: str = "크기 조절 방식"
+# - 선택지 툴팁의 예시 크기는 resolution_tiers의 계산 결과(2560x1080, 1080p 상한)와 같아야 함
+MAX_RESOLUTION_BASIS_TOOLTIPS: dict[str, str] = {
+    MAX_RESOLUTION_BASIS_SHORT_SIDE: (
+        "짧은 변만 상한과 비교합니다. 2560x1080 영상을 1080p 상한에 맞출 때 짧은 변이 1080이라 "
+        "크기를 그대로 두므로, 긴 변은 규격을 넘은 채로 남습니다."
+    ),
+    MAX_RESOLUTION_BASIS_PIXEL_AREA: (
+        "규격의 화소 수(짧은 변 x 긴 변)를 상한으로 두고 모양을 유지해 줄입니다. "
+        "2560x1080 영상은 1080p 화소 수에 맞춰 약 2216x932가 되며, 16:9가 아닌 영상도 모양이 그대로 남습니다."
+    ),
+    MAX_RESOLUTION_BASIS_BOX: (
+        "16:9 규격 상자에 너비와 높이를 함께 맞춥니다. 2560x1080 영상은 상자 안에 들어가도록 "
+        "1920x808로 줄어, 세 기준 중 출력 화소 수가 가장 작아집니다."
+    ),
+}
 
 
 class _CardRowBuilder:
@@ -244,17 +262,18 @@ def build_max_resolution_basis_card(rows: dict[str, SettingRow]) -> SettingsGrou
         "해상도 상한",
         "최대 해상도를 판단할 때 쓰는 기준",
     )
-    b.combo(
+    combo = b.combo(
         EncodeConfig,
         "max_resolution_basis",
         "최대 해상도 기준",
-        "최대 해상도를 판단할 때 활성 화면의 어느 크기를 비교할지 고릅니다. "
-        "'짧은 변'은 짧은 변만 상한에 맞춰 긴 변이 규격을 넘을 수 있고, "
-        "'전체 픽셀 수'는 규격의 화소 수를 상한으로 두어 16:9가 아닌 영상을 비율대로 줄이며, "
-        "'가로 / 세로 한도'는 16:9 규격 박스에 맞춰 너비와 높이를 모두 제한합니다.",
+        "최대 해상도는 화면 여백을 잘라낸 뒤 실제로 보이는 그림을 비교합니다. 그 그림의 어느 크기를 "
+        "상한과 견줄지 고르는 설정입니다. 1080p 상한의 2560x1080 영상을 예로 들면 최대 해상도를 넘는지는 "
+        "기준마다 다르게 판단하므로, 결과 크기도 기준에 따라 달라집니다.",
         MAX_RESOLUTION_BASIS_CHOICES,
         row_key="analysis.encode.max_resolution_basis",
     )
+    for index, (_label, value) in enumerate(MAX_RESOLUTION_BASIS_CHOICES):
+        combo.setItemData(index, MAX_RESOLUTION_BASIS_TOOLTIPS[value], Qt.ItemDataRole.ToolTipRole)
     return card
 
 

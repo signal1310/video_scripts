@@ -202,6 +202,16 @@ class HelpGuideSyncTests(unittest.TestCase):
         self.assertNotIn("CQ26.0", self.text)
         self.assertNotIn("위험 시 품질", self.text)
 
+    def test_av1_faq_explains_gpu_and_cpu_and_device_support(self) -> None:
+        """AV1 FAQ가 NVENC GPU와 CPU SVT-AV1의 차이와 재생 기기 확인을 안내하는지 검증"""
+        for phrase in (
+            "NVENC GPU는 그래픽 카드가 처리해 빠르고, CPU SVT-AV1은 CPU가 직접 처리해 속도는 느린 편입니다",
+            "모든 재생 기기에서 재생된다는 뜻은 아니므로",
+            "AV1 재생이 되는지 먼저 확인해 주십시오",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, self.text)
+
     def test_auto_apply_setting_value_is_shown(self) -> None:
         """축소 후보 자동 적용 상태가 실제 설정값을 따르는지 검증"""
         expected = "사용" if self.config.encode.auto_apply_frame_target else "사용 안 함"

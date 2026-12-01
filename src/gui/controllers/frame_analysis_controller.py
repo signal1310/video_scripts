@@ -159,6 +159,8 @@ class FrameAnalysisController:
         self._report_root: str = ""
         # - 마지막으로 계산한 여백 확인 필요와 구간별 여백 차이 표시. 결과를 적용할 때마다 다시 조회하지 않도록 보관
         self._flags = ReviewFlags()
+        # - 마지막으로 표에 넘긴 표시 집합. 같은 값을 다시 넘겨 표를 헛되이 다시 그리지 않도록 비교
+        self._applied_flags: tuple[frozenset[str], frozenset[str]] | None = None
         self._shut_down: bool = False
         host.table_view.selection_changed.connect(lambda _count: self.refresh_actions())
         host.table_view.table_model.modelReset.connect(self.reload_cached)
@@ -214,12 +216,16 @@ class FrameAnalysisController:
         self._report_root = ""
         self._results = {}
         self._flags.clear()
-        self._host.table_view.table_model.set_manual_vr_overrides(())
-        self._host.table_view.table_model.set_crop_exclusions(())
-        self._host.table_view.table_model.set_manual_active_frames({})
+        self._applied_flags = None
+        self._host.table_view.table_model.apply_frame_snapshot(
+            {}, manual_vr=(), crop_excluded=(), manual_frames={}
+        )
 
     def _apply_snapshot(self, snapshot: FrameCacheSnapshot | None) -> None:
-        """워커 스레드가 읽은 캐시 결과와 영상별 지정을 표에 반영. 적재 실패면 기다리던 시작만 잇게 함"""
+        """워커 스레드가 읽은 캐시 결과와 영상별 지정을 표에 한 번에 반영. 적재 실패면 기다리던 시작만 잇게 함
+
+        - 항목을 따로 반영하면 열마다 신호가 겹쳐 같은 행 구간을 다시 그리므로 스냅샷 한 벌로 묶어 넘김
+        """
         report = self._host.report_provider()
         if snapshot is None:
             self._resume_pending_start()
@@ -231,10 +237,14 @@ class FrameAnalysisController:
         self._requests = list(snapshot.requests)
         self._results = snapshot.results
         self._flags.set(snapshot.review_flagged, snapshot.vary_flagged)
-        self._host.table_view.table_model.set_manual_vr_overrides(snapshot.manual_vr)
-        self._host.table_view.table_model.set_crop_exclusions(snapshot.crop_excluded)
-        self._host.table_view.table_model.set_manual_active_frames(snapshot.manual_frames)
-        self._apply_results(show_columns=False)
+        # - 표시 집합은 아래 `_apply_review_flags`가 한 번만 넘기도록 여기서는 넣지 않음
+        self._host.table_view.table_model.apply_frame_snapshot(
+            snapshot.results,
+            manual_vr=snapshot.manual_vr,
+            crop_excluded=snapshot.crop_excluded,
+            manual_frames=snapshot.manual_frames,
+        )
+        self._apply_review_flags()
         self.refresh_actions()
         self._resume_pending_start()
 
@@ -377,8 +387,8 @@ class FrameAnalysisController:
                 manual_vr=protected,
             )
             self._results.pop(ev.video.filename, None)
-        self._host.table_view.table_model.set_manual_vr_overrides(
-            load_manual_vr_names(self._store, report.evaluations, report.root_dir)
+        self._host.table_view.table_model.apply_frame_snapshot(
+            manual_vr=load_manual_vr_names(self._store, report.evaluations, report.root_dir)
         )
         self._refresh_review_flags()
         self._apply_results(show_columns=False)
@@ -411,8 +421,10 @@ class FrameAnalysisController:
             path = resolve_source_filepath(report.root_dir, ev.video.filename)
             self._store.set_crop_exclusion(path, excluded)
         self._pin_acknowledged(pinned)
-        self._host.table_view.table_model.set_crop_exclusions(
-            load_crop_exclusion_names(self._store, report.evaluations, report.root_dir)
+        self._host.table_view.table_model.apply_frame_snapshot(
+            crop_excluded=load_crop_exclusion_names(
+                self._store, report.evaluations, report.root_dir
+            )
         )
         self._refresh_review_flags()
         self._apply_results(show_columns=False)
@@ -448,8 +460,10 @@ class FrameAnalysisController:
                 frame_height=ev.video.height,
             )
         self._pin_acknowledged(pinned)
-        self._host.table_view.table_model.set_manual_active_frames(
-            load_manual_frame_names(self._store, report.evaluations, report.root_dir)
+        self._host.table_view.table_model.apply_frame_snapshot(
+            manual_frames=load_manual_frame_names(
+                self._store, report.evaluations, report.root_dir
+            )
         )
         self._refresh_review_flags()
         self._apply_results(show_columns=False)
@@ -776,9 +790,16 @@ class FrameAnalysisController:
         self._host.table_view.proxy_model.add_sticky(kinds)
 
     def _apply_review_flags(self) -> None:
-        """여백 확인 필요, 구간별 여백 차이 표시 집합과 필터 칩 개수를 마지막으로 계산한 값으로 반영"""
-        self._host.table_view.table_model.set_review_flagged(self._flags.review)
-        self._host.table_view.table_model.set_vary_flagged(self._flags.vary)
+        """여백 확인 필요, 구간별 여백 차이 표시 집합과 필터 칩 개수를 마지막으로 계산한 값으로 반영
+
+        - 표는 같은 집합이면 신호를 내지 않으므로 반복 적용이 다시 그리기를 일으키지 않음
+        """
+        model = self._host.table_view.table_model
+        current = (self._flags.review, self._flags.vary)
+        if current != self._applied_flags:
+            # - 표시 집합이 그대로면 표에 다시 넘기지 않아 같은 행 구간을 두 번 그리지 않음
+            self._applied_flags = current
+            model.apply_frame_snapshot(review_flagged=current[0], vary_flagged=current[1])
         self._host.filter_bar.set_review_flagged_count(len(self._flags.review))
         self._host.filter_bar.set_vary_flagged_count(len(self._flags.vary))
 

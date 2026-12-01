@@ -138,8 +138,8 @@ class ActiveFrameColumnWidthTests(unittest.TestCase):
                 ),
             }
         )
-        model.set_crop_exclusions(["clip0001.mp4"])
-        model.set_manual_active_frames({"clip0000.mp4": ActiveFrame(132, 240, 0, 0)})
+        model.apply_frame_snapshot(crop_excluded=["clip0001.mp4"])
+        model.apply_frame_snapshot(manual_frames={"clip0000.mp4": ActiveFrame(132, 240, 0, 0)})
         return model
 
     def test_keep_full_pill_and_iconed_size_fit_the_measured_width(self) -> None:

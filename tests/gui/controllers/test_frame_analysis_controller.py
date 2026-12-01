@@ -7,7 +7,7 @@ import time
 import unittest
 from collections.abc import Callable, Iterable
 from dataclasses import replace
-from typing import ClassVar, cast
+from typing import ClassVar, NamedTuple, cast
 from unittest import mock
 
 from PyQt6 import sip
@@ -33,6 +33,7 @@ from src.gui.controllers.frame_analysis_events import (
 from src.gui.controllers.frame_analysis_targets import build_requests
 from src.gui.controllers.frame_analysis_worker import FrameAnalysisWorker
 from src.gui.controllers.frame_cache_loader import (
+    FrameCacheSnapshot,
     run_frame_cache_load,
 )
 from src.gui.frame_analysis_skip import SkipKind, skip_reason_for_batch_analysis
@@ -63,6 +64,17 @@ class _Signal:
             slot(*args)
 
 
+class _SnapshotRecord(NamedTuple):
+    """표에 넘긴 스냅샷 한 벌. 컨트롤러가 항목을 한 번에 묶어 넘기는지 확인용"""
+
+    results: dict[str, FrameAnalysisResult] | None
+    manual_vr: Iterable[str] | None
+    crop_excluded: Iterable[str] | None
+    manual_frames: dict[str, object] | None
+    review_flagged: Iterable[str] | None
+    vary_flagged: Iterable[str] | None
+
+
 class _FakeModel:
     def __init__(self) -> None:
         self.modelReset = _Signal()
@@ -73,6 +85,7 @@ class _FakeModel:
         self.manual_frames: dict[str, object] = {}
         self.review_flagged: frozenset[str] = frozenset()
         self.vary_flagged: frozenset[str] = frozenset()
+        self.snapshots: list[_SnapshotRecord] = []
         self.handlers: dict[str, object] = {}
 
     def set_frame_analysis_results(self, results: dict[str, FrameAnalysisResult]) -> None:
@@ -82,20 +95,33 @@ class _FakeModel:
         self.partial_calls.append(dict(partial))
         self.results.update(partial)
 
-    def set_crop_exclusions(self, names: Iterable[str]) -> None:
-        self.crop_excluded = frozenset(names)
-
-    def set_manual_active_frames(self, frames: dict[str, object]) -> None:
-        self.manual_frames = dict(frames)
-
-    def set_manual_vr_overrides(self, names: Iterable[str]) -> None:
-        self.manual_vr = frozenset(names)
-
-    def set_review_flagged(self, names: Iterable[str]) -> None:
-        self.review_flagged = frozenset(names)
-
-    def set_vary_flagged(self, names: Iterable[str]) -> None:
-        self.vary_flagged = frozenset(names)
+    def apply_frame_snapshot(
+        self,
+        results: dict[str, FrameAnalysisResult] | None = None,
+        *,
+        manual_vr: Iterable[str] | None = None,
+        crop_excluded: Iterable[str] | None = None,
+        manual_frames: dict[str, object] | None = None,
+        review_flagged: Iterable[str] | None = None,
+        vary_flagged: Iterable[str] | None = None,
+    ) -> None:
+        self.snapshots.append(
+            _SnapshotRecord(
+                results, manual_vr, crop_excluded, manual_frames, review_flagged, vary_flagged
+            )
+        )
+        if results is not None:
+            self.results = dict(results)
+        if manual_vr is not None:
+            self.manual_vr = frozenset(manual_vr)
+        if crop_excluded is not None:
+            self.crop_excluded = frozenset(crop_excluded)
+        if manual_frames is not None:
+            self.manual_frames = dict(manual_frames)
+        if review_flagged is not None:
+            self.review_flagged = frozenset(review_flagged)
+        if vary_flagged is not None:
+            self.vary_flagged = frozenset(vary_flagged)
 
     def is_manual_vr(self, filename: str) -> bool:
         return filename in self.manual_vr
@@ -224,6 +250,18 @@ def _failed_crop_result() -> FrameAnalysisResult:
     return make_failed_crop_result()
 
 
+def _sync_snapshot(root_dir: str) -> FrameCacheSnapshot:
+    """파일을 읽지 않고 표에 반영할 값을 직접 만든 캐시 스냅샷(적재 완료 경로 검증용)"""
+    return FrameCacheSnapshot(
+        root_dir=root_dir,
+        requests=[],
+        results={"a.mp4": _result()},
+        manual_vr=frozenset({"a.mp4"}),
+        crop_excluded=frozenset(),
+        manual_frames={},
+        review_flagged=frozenset({"a.mp4"}),
+        vary_flagged=frozenset(),
+    )
 
 
 class _FakeWorker:
@@ -802,6 +840,43 @@ class ControllerTests(_ControllerCase):
         controller = self.make_controller()
         controller.reload_cached()
         self.assertEqual(self.view.table_model.manual_frames, {"a.mp4": manual})
+
+    def test_reload_cached_applies_one_batched_snapshot(self) -> None:
+        """캐시 다시 읽기가 결과와 영상별 지정을 스냅샷 한 번으로 넘기고 표시 집합은 따로 한 번만 넘기는지 검증"""
+        _other, report = self._two_eval_report()
+        self.store.set_vr_override(
+            source_path=os.path.join(self.root, "b.mp4"), filename="b.mp4", manual_vr=True
+        )
+        self.store.set_crop_exclusion(os.path.join(self.root, "b.mp4"), True)
+        self.store.save(self._flagged_record())
+        controller = self.make_controller(report=report)
+        controller.reload_cached()
+        snapshots = self.view.table_model.snapshots
+        self.assertEqual(len(snapshots), 2)
+        combined = snapshots[0]
+        self.assertIn("a.mp4", combined.results or {})
+        self.assertEqual(combined.manual_vr, frozenset({"b.mp4"}))
+        self.assertEqual(combined.crop_excluded, frozenset({"b.mp4"}))
+        # - 표시 집합은 배치 반영 뒤 따로 한 번만 넘겨 같은 행 구간을 다시 그리지 않음
+        self.assertIsNone(combined.review_flagged)
+        self.assertIsNone(combined.vary_flagged)
+        self.assertEqual(snapshots[1].review_flagged, frozenset({"a.mp4"}))
+        self.assertEqual(self.view.table_model.review_flagged, frozenset({"a.mp4"}))
+        self.assertEqual(self.filter_bar.review_count, 1)
+
+    def test_apply_snapshot_emits_the_batched_snapshot_once(self) -> None:
+        """캐시 적재 완료가 스냅샷을 한 번만 반영하고, 같은 표시 집합을 다시 넘기지 않는지 검증"""
+        controller = self.make_controller()
+        controller._apply_snapshot(_sync_snapshot(self.root))
+        self.assertEqual(len(self.view.table_model.snapshots), 2)
+        controller._apply_review_flags()
+        self.assertEqual(len(self.view.table_model.snapshots), 2)
+
+    def test_apply_snapshot_skips_a_report_from_another_root(self) -> None:
+        """다른 작업 폴더의 적재 결과는 표에 반영하지 않는지 검증"""
+        controller = self.make_controller()
+        controller._apply_snapshot(_sync_snapshot(os.path.join(self.root, "other")))
+        self.assertEqual(self.view.table_model.snapshots, [])
 
     def test_set_manual_active_frame_pins_the_row_while_a_chip_filter_is_active(self) -> None:
         """칩 필터가 켜진 동안 확인한 영상은 확인 방법과 함께 고정 목록에 담기는지 검증"""

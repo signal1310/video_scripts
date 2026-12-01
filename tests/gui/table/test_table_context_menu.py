@@ -303,7 +303,7 @@ class TestRowContextMenu(unittest.TestCase):
             toggle_vr=lambda _evals, _protected: None,
             toggle_crop_exclusion=lambda evals, excluded: calls.append((list(evals), excluded)),
         )
-        self.host.table_model.set_crop_exclusions(["clicked.mp4"])
+        self.host.table_model.apply_frame_snapshot(crop_excluded=["clicked.mp4"])
         actions = self._row_menu([self.clicked], to_add=[], to_remove=[])
         self.assertTrue(actions["여백 잘라내기 제외"].isChecked())
         actions["여백 잘라내기 제외"].trigger()

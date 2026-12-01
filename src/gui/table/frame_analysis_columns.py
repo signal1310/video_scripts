@@ -5,6 +5,7 @@
 """
 
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.core.analysis.frame_analysis import (
@@ -419,6 +420,35 @@ def quality_metric_sort_value(result: FrameAnalysisResult | None) -> tuple[int, 
     return (1 if result.metric_used == METRIC_SSIM else 2, result.metric_used)
 
 
+@dataclass(frozen=True)
+class FrameSnapshotChange:
+    """캐시 스냅샷 반영으로 실제로 바뀐 항목(표가 다시 그릴 열 구간과 다시 계산할 정렬 캐시를 고름)"""
+
+    results: bool = False
+    manual_vr: bool = False
+    crop_excluded: bool = False
+    manual_frames: bool = False
+    review: bool = False
+    vary: bool = False
+
+    @property
+    def any(self) -> bool:
+        """셀 표시를 다시 그려야 하는 항목이 바뀌었는지(수동 VR 보호는 체크 상태만 바뀜)"""
+        return self.results or self.crop_excluded or self.manual_frames or self.review or self.vary
+
+    @property
+    def dirty_columns(self) -> frozenset[int]:
+        """정렬 캐시를 버리고 다시 정렬해야 하는 열
+
+        - 결과 교체만 세 열 전부의 정렬 값을 바꾸고, 나머지는 활성 화면 열만 바꿈
+        """
+        if self.results:
+            return FRAME_ANALYSIS_COLUMNS
+        if self.crop_excluded or self.manual_frames:
+            return frozenset({ACTIVE_FRAME_COLUMN})
+        return frozenset()
+
+
 class FrameAnalysisResults:
     """파일명별 화질 분석 결과, 수동 VR 보호, 잘라내기 제외, 활성 화면, 여백 확인 필요와 구간별 여백 차이 표시 보관
 
@@ -475,6 +505,49 @@ class FrameAnalysisResults:
     def set_vary_flagged(self, filenames: Iterable[str]) -> None:
         """구간별 여백 차이 표시를 보일 파일명 집합 교체"""
         self._vary_flagged = frozenset(filenames)
+
+    def apply_snapshot(
+        self,
+        results: Mapping[str, FrameAnalysisResult] | None,
+        *,
+        manual_vr: Iterable[str] | None = None,
+        crop_excluded: Iterable[str] | None = None,
+        manual_frames: Mapping[str, ActiveFrame] | None = None,
+        review_flagged: Iterable[str] | None = None,
+        vary_flagged: Iterable[str] | None = None,
+    ) -> FrameSnapshotChange:
+        """캐시 스냅샷 한 벌을 반영하고 실제로 바뀐 항목만 보고
+
+        - None인 항목은 그대로 두며, 바뀌지 않은 항목은 다시 그리지 않도록 이전 값과 먼저 비교
+        - 수동 VR 보호는 우클릭 체크 상태만 바꾸므로 다시 그릴 열이 없음
+        """
+        next_results = dict(results) if results is not None else self._results
+        next_manual_vr = frozenset(manual_vr) if manual_vr is not None else self._manual_vr
+        next_crop_excluded = (
+            frozenset(crop_excluded) if crop_excluded is not None else self._crop_excluded
+        )
+        next_manual_frames = (
+            dict(manual_frames) if manual_frames is not None else self._manual_frames
+        )
+        next_review = (
+            frozenset(review_flagged) if review_flagged is not None else self._review_flagged
+        )
+        next_vary = frozenset(vary_flagged) if vary_flagged is not None else self._vary_flagged
+        change = FrameSnapshotChange(
+            results=next_results != self._results,
+            manual_vr=next_manual_vr != self._manual_vr,
+            crop_excluded=next_crop_excluded != self._crop_excluded,
+            manual_frames=next_manual_frames != self._manual_frames,
+            review=next_review != self._review_flagged,
+            vary=next_vary != self._vary_flagged,
+        )
+        self._results = next_results
+        self._manual_vr = next_manual_vr
+        self._crop_excluded = next_crop_excluded
+        self._manual_frames = next_manual_frames
+        self._review_flagged = next_review
+        self._vary_flagged = next_vary
+        return change
 
     def is_vary_flagged(self, filename: str) -> bool:
         """파일명이 구간별 여백 차이 표시 대상인지 여부"""

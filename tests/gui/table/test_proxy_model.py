@@ -143,7 +143,7 @@ class ProxyModelTests(unittest.TestCase):
             root_dir="C:/work",
         )
         model.set_frame_analysis_results({"a.mp4": flagged})
-        model.set_review_flagged(["a.mp4"])
+        model.apply_frame_snapshot(review_flagged=["a.mp4"])
         proxy = VideoSortFilterProxyModel()
         proxy.setSourceModel(model)
         proxy.set_review_only(True)
@@ -180,7 +180,7 @@ class ProxyModelTests(unittest.TestCase):
             root_dir="C:/work",
         )
         model.set_frame_analysis_results({"a.mp4": flagged})
-        model.set_review_flagged(["a.mp4"])
+        model.apply_frame_snapshot(review_flagged=["a.mp4"])
         proxy = VideoSortFilterProxyModel()
         proxy.setSourceModel(model)
         proxy.set_column_filter(
@@ -215,7 +215,7 @@ class ProxyModelTests(unittest.TestCase):
         self.assertEqual(proxy.iter_visible_evaluations(), [])
         # - 표 모델의 신호가 프록시 refilter를 부르는 경로를 직접 재현
         model.review_flags_changed.connect(proxy.refilter)
-        model.set_review_flagged(["b.mp4"])
+        model.apply_frame_snapshot(review_flagged=["b.mp4"])
         self.assertEqual(
             [ev.video.filename for ev in proxy.iter_visible_evaluations()], ["b.mp4"]
         )
@@ -235,8 +235,8 @@ class ProxyModelChipFilterTests(unittest.TestCase):
             ],
             root_dir="C:/work",
         )
-        self.model.set_review_flagged(["review.mp4", "both.mp4"])
-        self.model.set_vary_flagged(["vary.mp4", "both.mp4"])
+        self.model.apply_frame_snapshot(review_flagged=["review.mp4", "both.mp4"])
+        self.model.apply_frame_snapshot(vary_flagged=["vary.mp4", "both.mp4"])
         self.proxy = VideoSortFilterProxyModel()
         self.proxy.setSourceModel(self.model)
 
@@ -253,7 +253,7 @@ class ProxyModelChipFilterTests(unittest.TestCase):
 
     def test_sticky_rows_stay_while_a_chip_is_active(self) -> None:
         self.proxy.set_chip_filters(review=True, vary=False)
-        self.model.set_review_flagged(["both.mp4"])
+        self.model.apply_frame_snapshot(review_flagged=["both.mp4"])
         self.assertEqual(self._visible(), ["both.mp4"])
 
         self.proxy.add_sticky({"review.mp4": "manual"})

@@ -161,7 +161,7 @@ class VideoGroupProxyModelTests(unittest.TestCase):
                 "a.mp4": _barred_result(),
             }
         )
-        model.set_crop_exclusions(["a.mp4"])
+        model.apply_frame_snapshot(crop_excluded=["a.mp4"])
         group.set_group_by(f"{GROUP_BY_COLUMN_PREFIX}{VideoTableModel.COL_ACTIVE_FRAME}")
         labels = [
             str(group.index(row, 0).data(Qt.ItemDataRole.DisplayRole))
@@ -177,7 +177,7 @@ class VideoGroupProxyModelTests(unittest.TestCase):
             [make_eval(video=make_video(filename="a.mp4")), make_eval(video=make_video(filename="b.mp4"))]
         )
         model.set_frame_analysis_results({"a.mp4": _barred_result()})
-        model.set_crop_exclusions(["a.mp4"])
+        model.apply_frame_snapshot(crop_excluded=["a.mp4"])
         group.set_group_by(f"{GROUP_BY_COLUMN_PREFIX}{VideoTableModel.COL_ACTIVE_FRAME}")
         _header_row(group, ACTIVE_FRAME_KEEP_FULL_TEXT)
         config = ClassifierConfig()

@@ -229,7 +229,7 @@ class KeepFullFilterConfigChangeTests(unittest.TestCase):
             [make_eval(video=make_video(filename="a.mp4"))], root_dir="C:/work"
         )
         model.set_frame_analysis_results({"a.mp4": _barred_result()})
-        model.set_crop_exclusions(["a.mp4"])
+        model.apply_frame_snapshot(crop_excluded=["a.mp4"])
         proxy = VideoSortFilterProxyModel()
         proxy.setSourceModel(model)
         proxy.set_column_filter(

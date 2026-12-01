@@ -142,8 +142,8 @@ class CsvExporterTests(unittest.TestCase):
             is_vr_protected=False,
         )
         model.set_frame_analysis_results({"keep.mp4": barred, "manual.mp4": barred})
-        model.set_crop_exclusions(["keep.mp4"])
-        model.set_manual_active_frames({"manual.mp4": ActiveFrame(132, 240, 0, 0)})
+        model.apply_frame_snapshot(crop_excluded=["keep.mp4"])
+        model.apply_frame_snapshot(manual_frames={"manual.mp4": ActiveFrame(132, 240, 0, 0)})
         proxy = VideoSortFilterProxyModel()
         proxy.setSourceModel(model)
         rows = snapshot_table_rows(proxy, resolve_csv_headers(proxy)).render_rows()

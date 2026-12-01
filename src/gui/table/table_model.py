@@ -33,6 +33,7 @@ from src.gui.table.frame_analysis_columns import (
     FRAME_ANALYSIS_COLUMNS,
     QUALITY_METRIC_COLUMN,
     FrameAnalysisResults,
+    FrameSnapshotChange,
     is_frame_analysis_column,
 )
 from src.gui.table.row_spans import contiguous_row_ranges
@@ -230,7 +231,7 @@ class VideoTableModel(QAbstractTableModel):
         self._planned_cache.clear()
         self._emit_all_headers_changed()
         if crop_changed:
-            self._reset_active_frame_cache()
+            self._reset_frame_sort_cache((self.COL_ACTIVE_FRAME,))
             self._emit_rows_changed(self.COL_ACTIVE_FRAME, self.COL_ACTIVE_FRAME)
             if any(col == self.COL_ACTIVE_FRAME for col, _order in self._sort_stack):
                 self.set_sort_stack(self._sort_stack)
@@ -495,12 +496,51 @@ class VideoTableModel(QAbstractTableModel):
         return dict(self._pending_output_tiers)
 
     def set_frame_analysis_results(self, results: Mapping[str, FrameAnalysisResult]) -> None:
-        """화질 분석 결과를 파일명별로 바꾸고 세 열을 다시 그림(정렬 캐시도 새로 계산)"""
-        self._frame_view.set_results(results)
-        self._sort_keys_by_col.clear()
-        self._rank_by_col.clear()
+        """화질 분석 결과를 파일명별로 바꾸고 화질 분석 세 열을 다시 그림(화질 분석 열 정렬 캐시만 새로 계산)"""
+        self.apply_frame_snapshot(results)
+
+    def apply_frame_snapshot(
+        self,
+        results: Mapping[str, FrameAnalysisResult] | None = None,
+        *,
+        manual_vr: Iterable[str] | None = None,
+        crop_excluded: Iterable[str] | None = None,
+        manual_frames: Mapping[str, ActiveFrame] | None = None,
+        review_flagged: Iterable[str] | None = None,
+        vary_flagged: Iterable[str] | None = None,
+    ) -> None:
+        """캐시 스냅샷 한 벌을 한 번에 반영하고 바뀐 열 구간만 다시 그림
+
+        - 항목마다 setter를 따로 부르면 같은 행 구간을 여러 번 다시 그리므로 복원은 이 메서드 하나로 묶음
+        - None인 항목은 그대로 두고, 정렬은 값이 바뀐 화질 분석 열이 활성일 때만 한 번 다시 계산
+        """
+        change = self._frame_view.apply_snapshot(
+            results,
+            manual_vr=manual_vr,
+            crop_excluded=crop_excluded,
+            manual_frames=manual_frames,
+            review_flagged=review_flagged,
+            vary_flagged=vary_flagged,
+        )
+        if not change.any:
+            return
+        self._apply_frame_snapshot_change(change)
+        if change.review or change.vary:
+            self.review_flags_changed.emit()
+
+    def _apply_frame_snapshot_change(self, change: FrameSnapshotChange) -> None:
+        """바뀐 항목이 영향을 주는 열 구간만 다시 그리고 화질 분석 열 정렬을 한 번만 다시 계산
+
+        - 이름 열 아이콘과 툴팁은 결과, 사용자 지정 활성 화면, 여백 확인 필요가 바뀌면 다시 그림
+        - 정렬 캐시는 값이 실제로 달라진 열만 버려 다른 열의 정렬 키를 다시 만들지 않음
+        """
+        dirty = change.dirty_columns
+        if dirty:
+            self._reset_frame_sort_cache(dirty)
+        if change.results or change.manual_frames or change.review:
+            self._emit_rows_changed(self.COL_NAME, self.COL_NAME)
         self._emit_rows_changed(self.COL_ACTIVE_FRAME, self.COL_QUALITY_METRIC)
-        if any(col in FRAME_ANALYSIS_COLUMNS for col, _order in self._sort_stack):
+        if dirty and any(col in dirty for col, _order in self._sort_stack):
             self.set_sort_stack(self._sort_stack)
 
     def update_frame_analysis_results(self, partial: Mapping[str, FrameAnalysisResult]) -> None:
@@ -523,54 +563,11 @@ class VideoTableModel(QAbstractTableModel):
                 self.index(last, self.COL_QUALITY_METRIC),
             )
 
-    def set_manual_vr_overrides(self, filenames: Iterable[str]) -> None:
-        """수동 VR 보호 파일명 집합을 바꿔 우클릭 체크 상태를 맞춤"""
-        self._frame_view.set_manual_vr(filenames)
-
-    def set_crop_exclusions(self, filenames: Iterable[str]) -> None:
-        """검은 여백 잘라내기 제외 파일명 집합을 바꿔 우클릭 체크 상태와 활성 화면 열을 맞춤
-
-        - 제외 지정은 활성 화면 셀 문구(전체 화면 유지)와 정렬 값을 바꾸므로 활성 화면 열을 다시 그림
-        """
-        self._frame_view.set_crop_excluded(filenames)
-        self._reset_active_frame_cache()
-        self._emit_rows_changed(self.COL_ACTIVE_FRAME, self.COL_ACTIVE_FRAME)
-        if any(col == self.COL_ACTIVE_FRAME for col, _order in self._sort_stack):
-            self.set_sort_stack(self._sort_stack)
-
-    def _reset_active_frame_cache(self) -> None:
-        """활성 화면 열의 정렬 키와 순위 캐시를 비움"""
-        self._sort_keys_by_col.pop(self.COL_ACTIVE_FRAME, None)
-        self._rank_by_col.pop(self.COL_ACTIVE_FRAME, None)
-
-    def set_manual_active_frames(self, frames: Mapping[str, ActiveFrame]) -> None:
-        """사용자 지정 활성 화면을 파일명별로 바꾸고 활성 화면과 파일 이름 열을 다시 그림
-
-        - 여백 확인 필요 경고는 사용자 지정이 있으면 사라지므로 파일 이름 열도 함께 다시 그림
-        """
-        self._frame_view.set_manual_frames(frames)
-        self._reset_active_frame_cache()
-        self._emit_flag_columns_changed()
-        if any(col == self.COL_ACTIVE_FRAME for col, _order in self._sort_stack):
-            self.set_sort_stack(self._sort_stack)
-
-    def set_review_flagged(self, filenames: Iterable[str]) -> None:
-        """여백 확인 필요 표시 파일명 집합을 바꾸고 그 표시가 붙는 두 열을 다시 그림
-
-        - 필터 바 칩과 프록시가 같은 집합을 쓰도록 바뀐 사실을 알림
-        """
-        self._frame_view.set_review_flagged(filenames)
-        self._emit_flag_columns_changed()
-        self.review_flags_changed.emit()
-
-    def set_vary_flagged(self, filenames: Iterable[str]) -> None:
-        """구간별 여백 차이 표시 파일명 집합을 바꾸고 그 표시가 붙는 두 열을 다시 그림
-
-        - 여백 확인 필요와 같은 자리에 표시가 겹칠 수 있어 두 열을 함께 다시 그림
-        """
-        self._frame_view.set_vary_flagged(filenames)
-        self._emit_flag_columns_changed()
-        self.review_flags_changed.emit()
+    def _reset_frame_sort_cache(self, columns: Iterable[int]) -> None:
+        """지정 열의 정렬 키와 순위 캐시를 비움"""
+        for col in columns:
+            self._sort_keys_by_col.pop(col, None)
+            self._rank_by_col.pop(col, None)
 
     def _emit_flag_columns_changed(self) -> None:
         """이름, 활성 화면 열의 셀 표시를 다시 그리도록 알림"""

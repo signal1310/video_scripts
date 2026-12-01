@@ -268,8 +268,8 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
             toggle_crop_exclusion=lambda evals, excluded: self.handlers.append(("crop", excluded)),
             set_manual_active_frame=lambda evals, frame: self.handlers.append(("manual", frame)),
         )
-        self.model.set_manual_vr_overrides(["a.mp4"])
-        self.model.set_crop_exclusions(["b.mp4"])
+        self.model.apply_frame_snapshot(manual_vr=["a.mp4"])
+        self.model.apply_frame_snapshot(crop_excluded=["b.mp4"])
 
     def test_hdr_row_shows_pill_text_and_batch_reason_until_it_is_measured(self) -> None:
         """자동 배치가 건너뛴 HDR 행은 활성 화면 셀에 HDR 문구와 사유 툴팁을 쓰고, 측정 뒤에는 결과를 씀"""
@@ -398,7 +398,7 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
         """사용자 지정 활성 화면이 표시 값에 반영되고 활성 화면 열이 다시 그려지는지 검증"""
         self.model.set_frame_analysis_results({"a.mp4": self.result})
         with mock.patch.object(self.model, "dataChanged") as changed:
-            self.model.set_manual_active_frames({"a.mp4": ActiveFrame(1280, 720, 0, 180)})
+            self.model.apply_frame_snapshot(manual_frames={"a.mp4": ActiveFrame(1280, 720, 0, 180)})
         self.assertTrue(changed.emit.called)
         index = self.model.index(0, VideoTableModel.COL_ACTIVE_FRAME)
         self.assertEqual(self.model.data(index, _DISPLAY), "1280x720")
@@ -420,7 +420,7 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
             is_vr_protected=False,
         )
         self.model.set_frame_analysis_results({"a.mp4": flagged})
-        self.model.set_review_flagged(["a.mp4"])
+        self.model.apply_frame_snapshot(review_flagged=["a.mp4"])
         name = self.model.index(0, VideoTableModel.COL_NAME)
         self.assertIsNotNone(self.model.data(name, _DECORATION))
         changed: list[tuple[int, int, int, int]] = []
@@ -429,7 +429,7 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
                 (top.row(), top.column(), bottom.row(), bottom.column())
             )
         )
-        self.model.set_manual_active_frames({"a.mp4": ActiveFrame(1280, 720, 0, 180)})
+        self.model.apply_frame_snapshot(manual_frames={"a.mp4": ActiveFrame(1280, 720, 0, 180)})
         self.assertIn(
             (0, VideoTableModel.COL_NAME, 1, VideoTableModel.COL_NAME), changed
         )
@@ -509,7 +509,7 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
             is_vr_protected=False,
         )
         self.model.set_frame_analysis_results({"a.mp4": reviewed, "b.mp4": self.result})
-        self.model.set_review_flagged(["a.mp4"])
+        self.model.apply_frame_snapshot(review_flagged=["a.mp4"])
         palette = ThemeManager().current_palette
         for col in (VideoTableModel.COL_NAME, VideoTableModel.COL_ACTIVE_FRAME):
             icon = self.model.data(self.model.index(0, col), _DECORATION)
@@ -592,14 +592,14 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
             is_vr_protected=True,
         )
         index = self.model.index(0, VideoTableModel.COL_ACTIVE_FRAME)
-        self.model.set_manual_active_frames({"a.mp4": ActiveFrame(132, 240, 0, 0)})
+        self.model.apply_frame_snapshot(manual_frames={"a.mp4": ActiveFrame(132, 240, 0, 0)})
         self.assertEqual(self.model.data(index, _DISPLAY), "132x240")
         self.assertEqual(self.model.data(index, _ACCESSIBLE), ACTIVE_FRAME_MANUAL_NAME)
         self.assertEqual(
             self.model.get_filter_values_for(self.evals[0], VideoTableModel.COL_ACTIVE_FRAME),
             ("132x240",),
         )
-        self.model.set_manual_active_frames({})
+        self.model.apply_frame_snapshot(manual_frames={})
         self.model.set_frame_analysis_results({"a.mp4": vr_result, "b.mp4": self.result})
         self.assertEqual(self.model.data(index, _DISPLAY), ACTIVE_FRAME_VR_TEXT)
         # - 화면 여백가 없는 행은 제외로 지정해도 전체 화면 유지 알약이 아니라 `-` 그대로
@@ -655,9 +655,9 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
         self.assertIsNone(
             self.model.data(self.model.index(0, VideoTableModel.COL_ACTIVE_FRAME), _DECORATION)
         )
-        self.model.set_review_flagged(["a.mp4"])
-        self.model.set_manual_active_frames({"a.mp4": ActiveFrame(1280, 720, 0, 180)})
-        self.model.set_review_flagged([])
+        self.model.apply_frame_snapshot(review_flagged=["a.mp4"])
+        self.model.apply_frame_snapshot(manual_frames={"a.mp4": ActiveFrame(1280, 720, 0, 180)})
+        self.model.apply_frame_snapshot(review_flagged=[])
         for col in (VideoTableModel.COL_NAME,):
             self.assertIsNone(self.model.data(self.model.index(0, col), _DECORATION), col)
         # - 남은 사용자 지정 활성 화면은 연필 아이콘이 붙고 경고 아이콘은 사라짐
@@ -685,7 +685,7 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
             is_vr_protected=False,
         )
         self.model.set_frame_analysis_results({"a.mp4": flagged, "b.mp4": self.result})
-        self.model.set_review_flagged(["a.mp4"])
+        self.model.apply_frame_snapshot(review_flagged=["a.mp4"])
         values = self.model.get_filter_values_for(self.evals[0], VideoTableModel.COL_ACTIVE_FRAME)
         self.assertEqual(values, ("1836x1008", "여백 확인 필요"))
         self.assertEqual(
@@ -857,6 +857,11 @@ class FrameAnalysisPartialUpdateTests(unittest.TestCase):
             self.assertIs(self.model._rank_by_col[name_col], name_rank)
             self.model.set_frame_analysis_results(
                 {f"v{row}.mp4": self._result("720p") for row in range(5)}
+            )
+            # - 도착분과 같은 결과를 완료 때 다시 넣으면 값이 그대로라 다시 정렬하지 않음
+            self.assertEqual(re_sort.call_count, 5)
+            self.model.set_frame_analysis_results(
+                {f"v{row}.mp4": self._result("1080p") for row in range(5)}
             )
             self.assertEqual(re_sort.call_count, 6)
 
@@ -1049,6 +1054,121 @@ class DataSourceUpdateTests(unittest.TestCase):
         base = ClassifierConfig()
         self.model.set_config(replace(base, thresholds=replace(base.thresholds, over_bitrate_ratio=3.0)))
         self.assertEqual(self.events, [])
+
+
+class FrameSnapshotBatchingTests(unittest.TestCase):
+    """시작 복원 스냅샷을 한 번에 반영할 때 열 구간별 신호와 정렬 횟수를 검증"""
+
+    def setUp(self) -> None:
+        self.model = VideoTableModel()
+        self.evals = [make_eval(make_video(filename=f"v{i}.mp4")) for i in range(3)]
+        self.model.set_data_source(self.evals, root_dir=_ROOT)
+        self.changed: list[tuple[int, int, int, int]] = []
+        self.model.dataChanged.connect(
+            lambda top, bottom, _roles: self.changed.append(
+                (top.row(), top.column(), bottom.row(), bottom.column())
+            )
+        )
+
+    def _result(self) -> FrameAnalysisResult:
+        return FrameAnalysisResult(
+            active_region=ActiveRegion(1600, 900, 160, 90, True),
+            metric_used="vmaf",
+            vmaf_model="vmaf_v0.6.1",
+            tier_scores=(),
+            candidate_tier="720p",
+            valid_segment_count=5,
+            total_segment_count=5,
+            unmeasurable=False,
+            is_vr_protected=False,
+        )
+
+    def _apply(self, results: dict[str, FrameAnalysisResult] | None = None) -> None:
+        self.model.apply_frame_snapshot(
+            results,
+            manual_vr=["v1.mp4"],
+            crop_excluded=["v2.mp4"],
+            manual_frames={"v0.mp4": ActiveFrame(1280, 720, 0, 180)},
+            review_flagged=["v1.mp4"],
+            vary_flagged=["v2.mp4"],
+        )
+
+    def test_snapshot_emits_one_range_per_affected_column_and_no_sort(self) -> None:
+        """이름 열과 화질 분석 열 구간을 각각 한 번만 다시 그리고 다른 열 정렬에서는 정렬하지 않는지 검증"""
+        self.model.set_sort_stack([(VideoTableModel.COL_BITRATE, Qt.SortOrder.AscendingOrder)])
+        with mock.patch.object(self.model, "set_sort_stack") as re_sort:
+            self._apply({"v0.mp4": self._result()})
+        re_sort.assert_not_called()
+        self.assertEqual(
+            self.changed,
+            [
+                (0, VideoTableModel.COL_NAME, 2, VideoTableModel.COL_NAME),
+                (
+                    0,
+                    VideoTableModel.COL_ACTIVE_FRAME,
+                    2,
+                    VideoTableModel.COL_QUALITY_METRIC,
+                ),
+            ],
+        )
+        self.assertTrue(self.model.is_manual_vr("v1.mp4"))
+        self.assertTrue(self.model.is_crop_excluded("v2.mp4"))
+        self.assertTrue(self.model.is_review_flagged("v1.mp4"))
+        self.assertTrue(self.model.is_vary_flagged("v2.mp4"))
+        self.assertEqual(
+            self.model.data(self.model.index(0, VideoTableModel.COL_ACTIVE_FRAME)),
+            "1280x720",
+        )
+
+    def test_snapshot_with_only_results_redraws_name_column(self) -> None:
+        """플래그는 그대로 두고 결과만 바뀌어도 이름 열 아이콘과 툴팁을 다시 그리는지 검증"""
+        self.model.set_frame_analysis_results({"v1.mp4": self._result()})
+        self.changed.clear()
+        self.model.apply_frame_snapshot({"v0.mp4": self._result()})
+        self.assertIn(
+            (0, VideoTableModel.COL_NAME, 2, VideoTableModel.COL_NAME),
+            self.changed,
+        )
+
+    def test_repeated_snapshot_emits_nothing(self) -> None:
+        """같은 스냅샷을 다시 반영하면 아무 신호도 내지 않는지 검증"""
+        self._apply({"v0.mp4": self._result()})
+        self.changed.clear()
+        with mock.patch.object(self.model, "set_sort_stack") as re_sort:
+            self._apply({"v0.mp4": self._result()})
+        self.assertEqual(self.changed, [])
+        re_sort.assert_not_called()
+
+    def test_snapshot_sorts_once_when_a_frame_column_is_active(self) -> None:
+        """화질 분석 열로 정렬 중이면 스냅샷 한 번에 정렬도 한 번만 하는지 검증"""
+        self.model.set_sort_stack(
+            [(VideoTableModel.COL_ACTIVE_FRAME, Qt.SortOrder.AscendingOrder)]
+        )
+        with mock.patch.object(self.model, "set_sort_stack") as re_sort:
+            self._apply({"v0.mp4": self._result()})
+        re_sort.assert_called_once()
+
+    def test_frame_results_invalidate_only_the_frame_sort_caches(self) -> None:
+        """화질 분석 결과 교체가 화질 분석 열의 정렬 캐시만 비우는지 검증"""
+        bitrate = VideoTableModel.COL_BITRATE
+        name = VideoTableModel.COL_NAME
+        self.model._rank_for(bitrate)
+        self.model._rank_for(name)
+        bitrate_rank = self.model._rank_by_col[bitrate]
+        name_keys = self.model._sort_keys_by_col[name]
+        self.model.set_frame_analysis_results({"v0.mp4": self._result()})
+        self.assertIs(self.model._rank_by_col[bitrate], bitrate_rank)
+        self.assertIs(self.model._sort_keys_by_col[name], name_keys)
+        self.assertNotIn(VideoTableModel.COL_ACTIVE_FRAME, self.model._rank_by_col)
+
+    def test_empty_frame_results_repeat_emits_nothing(self) -> None:
+        """빈 결과를 빈 결과로 다시 넣으면 신호와 정렬을 하지 않는지 검증"""
+        self.model.set_frame_analysis_results({})
+        self.assertEqual(self.changed, [])
+        with mock.patch.object(self.model, "set_sort_stack") as re_sort:
+            self.model.set_frame_analysis_results({})
+        re_sort.assert_not_called()
+        self.assertEqual(self.changed, [])
 
 
 if __name__ == "__main__":

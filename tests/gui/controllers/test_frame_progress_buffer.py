@@ -11,7 +11,13 @@ from PyQt6 import sip
 from PyQt6.QtWidgets import QApplication
 
 from src.gui import diagnostics_qt
-from src.gui.controllers.frame_progress_buffer import TIMINGS_LOGGER_NAME, FrameProgressBuffer, StageProgress
+from src.gui.controllers.frame_progress_buffer import (
+    TIMINGS_LOGGER_NAME,
+    FrameProgressBuffer,
+    StageProgress,
+    SubstageTracker,
+    substage_fraction,
+)
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -102,6 +108,81 @@ class FrameProgressBufferTests(unittest.TestCase):
         sip.delete(buffer._timer)
         buffer.drop()
         self.assertIsNone(buffer.pending)
+
+
+class SubstageFractionTests(unittest.TestCase):
+    """세부 단계별 진행 구간 보간과 영상 안 단조 증가를 검증"""
+
+    def test_full_analysis_spans_scan_ssim_vmaf_in_order(self) -> None:
+        """스캔, 축소 후보 선별, VMAF 구간이 차례로 이어지고 끝이 0.98인지 검증"""
+        self.assertAlmostEqual(substage_fraction("scan", 0, 9), 0.0)
+        self.assertAlmostEqual(substage_fraction("scan", 9, 9), 0.15)
+        self.assertAlmostEqual(substage_fraction("ssim", 0, 4), 0.15)
+        self.assertAlmostEqual(substage_fraction("ssim", 2, 4), 0.375)
+        self.assertAlmostEqual(substage_fraction("ssim", 4, 4), 0.60)
+        self.assertAlmostEqual(substage_fraction("vmaf", 0, 5), 0.60)
+        self.assertAlmostEqual(substage_fraction("vmaf", 5, 5), 0.98)
+
+    def test_crop_only_scan_covers_almost_all(self) -> None:
+        """감지 전용 실행은 스캔이 0~0.98을 차지하는지 검증"""
+        self.assertAlmostEqual(substage_fraction("scan", 0, 8, crop_only=True), 0.0)
+        self.assertAlmostEqual(substage_fraction("scan", 4, 8, crop_only=True), 0.49)
+        self.assertAlmostEqual(substage_fraction("scan", 8, 8, crop_only=True), 0.98)
+
+    def test_stage_total_zero_moves_nowhere(self) -> None:
+        """단계 전체 수가 0이면 구간 시작에 머무는지 검증"""
+        self.assertAlmostEqual(substage_fraction("vmaf", 3, 0), 0.60)
+        self.assertAlmostEqual(substage_fraction("ssim", 0, 0), 0.15)
+
+    def test_unknown_stage_has_no_fraction(self) -> None:
+        """구간이 없는 단계 이름과 감지 전용의 비스캔 단계는 0인지 검증"""
+        self.assertEqual(substage_fraction("", 2, 3), 0.0)
+        self.assertEqual(substage_fraction("ssim", 2, 3, crop_only=True), 0.0)
+
+    def test_tracker_steps_smoothly_within_one_video(self) -> None:
+        """영상 하나 안에서 스캔, SSIM, VMAF가 이어서 증가하는지 검증"""
+        tracker = SubstageTracker()
+        values = [
+            tracker.advance(0, 3, "scan", 1, 2),
+            tracker.advance(0, 3, "scan", 2, 2),
+            tracker.advance(0, 3, "ssim", 1, 2),
+            tracker.advance(0, 3, "ssim", 2, 2),
+            tracker.advance(0, 3, "vmaf", 1, 2),
+            tracker.advance(0, 3, "vmaf", 2, 2),
+        ]
+        self.assertEqual(values, sorted(values))
+        self.assertAlmostEqual(values[0], 0.075)
+        self.assertAlmostEqual(values[-1], 0.98)
+        for value in values:
+            self.assertGreaterEqual(value, 0.0)
+            self.assertLess(value, 1.0)
+
+    def test_tracker_never_moves_backward_when_stage_restarts(self) -> None:
+        """같은 영상에서 단계 진행이 되감겨도 값이 줄지 않는지 검증"""
+        tracker = SubstageTracker()
+        high = tracker.advance(1, 5, "vmaf", 9, 9)
+        back = tracker.advance(1, 5, "scan", 0, 9)
+        self.assertEqual(back, high)
+
+    def test_tracker_resets_when_completed_advances(self) -> None:
+        """완료 수가 늘면 새 영상 기준으로 다시 시작하는지 검증"""
+        tracker = SubstageTracker()
+        tracker.advance(0, 5, "vmaf", 9, 9)
+        self.assertAlmostEqual(tracker.advance(1, 5, "scan", 0, 9), 1.0)
+        self.assertAlmostEqual(tracker.advance(2, 5, "scan", 0, 9), 2.0)
+
+    def test_tracker_reset_starts_a_new_batch(self) -> None:
+        """새 배치 시작 시 값을 0으로 되돌리는지 검증"""
+        tracker = SubstageTracker()
+        tracker.advance(3, 5, "vmaf", 9, 9)
+        tracker.reset()
+        self.assertEqual(tracker.effective, 0.0)
+        self.assertAlmostEqual(tracker.advance(0, 2, "scan", 0, 4), 0.0)
+
+    def test_tracker_clamps_within_total(self) -> None:
+        """전체 수보다 큰 완료 수에서도 상한을 넘지 않는지 검증"""
+        tracker = SubstageTracker()
+        self.assertEqual(tracker.advance(5, 5, "vmaf", 9, 9), 5.0)
 
 
 if __name__ == "__main__":

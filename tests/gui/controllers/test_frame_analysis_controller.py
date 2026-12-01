@@ -178,6 +178,7 @@ class _FakeFooter:
         self.progress: tuple[int, int, str] | None = None
         self.detail: str = ""
         self.remaining: str = ""
+        self.effective: float | None = None
         self.tooltip: str = ""
         self.crop_only: bool = False
         self.cleared: int = 0
@@ -201,11 +202,13 @@ class _FakeFooter:
         remaining: str = "",
         work_dir: str = "",
         crop_only: bool = False,
+        effective_completed: float | None = None,
     ) -> None:
         self.progress = (completed, total, filename)
         self.detail = detail
         self.remaining = remaining
         self.crop_only = crop_only
+        self.effective = effective_completed
         self.tooltip = f"임시 작업 폴더: {work_dir}" if work_dir else ""
 
     def clear_frame_analysis_progress(self) -> None:
@@ -1248,6 +1251,50 @@ class LiveRefreshTests(_ControllerCase):
             controller._stage_buffer.flush()
         self.assertEqual(calls, ["VMAF 정밀 확인 (9/9)"])
         self.assertFalse(controller._stage_buffer.is_bundling())
+
+    def test_substage_events_advance_fraction_and_remaining_before_completion(self) -> None:
+        """영상이 끝나기 전 세부 단계 이벤트가 소수 진행과 남은 시간을 갱신하고 줄지 않는지 검증"""
+        controller, _worker = self._start_with_fake_worker()
+        calls: list[float] = []
+
+        def _estimate(done: float, total: int) -> mock.Mock:
+            calls.append(done)
+            return mock.Mock(remaining_sec=100.0 if done > 0 else None)
+
+        controller._estimator = mock.Mock(estimate=mock.Mock(side_effect=_estimate))
+        options = [("scan", 1), ("scan", 2), ("ssim", 1), ("ssim", 2), ("vmaf", 1), ("vmaf", 2)]
+        fractions: list[float] = []
+        for stage, done in options:
+            controller._on_stage(0, 0, "a.mp4", stage, done, 2)
+            controller._stage_buffer.flush()
+            assert self.footer.effective is not None
+            fractions.append(self.footer.effective)
+        self.assertEqual(fractions, sorted(fractions))
+        self.assertLess(fractions[0], fractions[-1])
+        self.assertEqual(self.footer.progress, (0, 1, "a.mp4"))
+        self.assertAlmostEqual(fractions[-1], 0.98)
+        self.assertTrue(any(not float(value).is_integer() for value in calls))
+        self.assertTrue(any(value > 0 for value in calls))
+        self.assertTrue(self.footer.remaining)
+
+    def test_substage_fraction_does_not_move_backward_across_late_events(self) -> None:
+        """같은 영상에서 늦게 도착한 이전 단계 이벤트가 진행을 되돌리지 않는지 검증"""
+        controller, _worker = self._start_with_fake_worker()
+        controller._on_stage(0, 0, "a.mp4", "vmaf", 2, 2)
+        controller._stage_buffer.flush()
+        high = self.footer.effective
+        controller._on_stage(0, 0, "a.mp4", "scan", 0, 2)
+        controller._stage_buffer.flush()
+        self.assertEqual(self.footer.effective, high)
+
+    def test_progress_event_moves_fraction_to_next_video(self) -> None:
+        """영상 완료 이벤트가 소수 진행을 다음 영상의 정수 기준으로 올리는지 검증"""
+        controller, _worker = self._start_with_fake_worker()
+        controller._on_stage(0, 0, "a.mp4", "vmaf", 2, 2)
+        controller._stage_buffer.flush()
+        controller._on_progress(1, 2, "b.mp4")
+        self.assertEqual(self.footer.effective, 1.0)
+        self.assertEqual(self.footer.progress, (1, 2, "b.mp4"))
 
     def test_new_progress_drops_the_bundled_stage_update(self) -> None:
         """묶여 있던 단계 표시보다 새 진행 값이 먼저 오면 오래된 단계 표시를 버리는지 검증"""

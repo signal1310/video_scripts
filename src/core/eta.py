@@ -13,6 +13,8 @@ from src.core.formatting import format_duration_ko
 Clock = Callable[[], float]
 
 MIN_SAMPLE_COUNT: int = 3
+# - 소수 진행(세부 단계 보간)은 한 항목 안에서도 조금씩 늘므로 더 작은 증가분에서 추정을 시작
+MIN_FRACTIONAL_SAMPLE_GAIN: float = 0.1
 MIN_SAMPLE_ELAPSED_SEC: float = 2.0
 APPROX_ROUND_STEP_SEC: int = 5
 APPROX_SECONDS_ONLY_LIMIT_SEC: float = 60.0
@@ -23,10 +25,10 @@ RATE_DECIMALS: int = 1
 class ProgressEstimate:
     """추정 시점의 완료 수, 시작 이후 경과 시간, 분석 속도, 남은 시간
 
-    속도와 남은 시간은 표본이 부족하면 None
+    속도와 남은 시간은 표본이 부족하면 None, 완료 수는 세부 단계 보간을 반영한 소수일 수 있음
     """
 
-    done: int
+    done: float
     total: int
     elapsed_sec: float
     rate_per_sec: float | None
@@ -44,7 +46,7 @@ class ProgressEstimator:
     def __init__(self, clock: Clock = time.monotonic) -> None:
         self._clock: Clock = clock
         self._started_at: float = clock()
-        self._anchor: tuple[int, float] | None = None
+        self._anchor: tuple[float, float] | None = None
 
     def start(self) -> None:
         """추정 시작 시각과 기준점을 초기화"""
@@ -55,18 +57,23 @@ class ProgressEstimator:
         """시작 이후 경과 초, 완료 여부와 관계없이 현재 시점 기준"""
         return max(self._clock() - self._started_at, 0.0)
 
-    def estimate(self, done: int, total: int) -> ProgressEstimate:
-        """완료 수와 전체 수로 현재 시점의 분석 속도와 남은 시간 추정"""
+    def estimate(self, done: float, total: int) -> ProgressEstimate:
+        """완료 수와 전체 수로 현재 시점의 분석 속도와 남은 시간 추정
+
+        - 정수 완료 수는 표본 3개부터, 세부 단계를 반영한 소수 진행은 작은 증가분부터 추정해 영상 안에서도 남은 시간이 갱신됨
+        """
         now = self._clock()
         if self._anchor is None:
             self._anchor = (done, now)
         anchor_done, anchored_at = self._anchor
         elapsed = max(now - self._started_at, 0.0)
         gained = done - anchor_done
-        if gained < MIN_SAMPLE_COUNT or now - anchored_at < MIN_SAMPLE_ELAPSED_SEC:
+        # - 소수 진행만 작은 증가분에서 추정하고, 영상 완료처럼 정수로 떨어지는 값은 표본 3개까지 보류해 초반 폭주를 막음
+        min_gain = MIN_FRACTIONAL_SAMPLE_GAIN if not float(done).is_integer() else float(MIN_SAMPLE_COUNT)
+        if gained < min_gain or now - anchored_at < MIN_SAMPLE_ELAPSED_SEC:
             return ProgressEstimate(done, total, elapsed, None, None)
         rate = gained / (now - anchored_at)
-        remaining = max(total - done, 0) / rate
+        remaining = max(total - done, 0.0) / rate
         return ProgressEstimate(done, total, elapsed, rate, remaining)
 
     def seconds_per_item(self, total: int) -> float | None:

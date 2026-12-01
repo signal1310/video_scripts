@@ -170,6 +170,30 @@ class FooterFrameAnalysisTests(unittest.TestCase):
         self.footer.btn_frame_cancel.click()
         self.assertEqual(requests, [True])
 
+    def test_effective_fraction_moves_bar_before_next_video(self) -> None:
+        """소수 진행이 영상 완료 전에도 막대 위치를 1000분율로 움직이는지 검증"""
+        self.footer.set_frame_analysis_progress(0, 4, "a.mp4", effective_completed=0.5)
+        self.assertEqual(self.footer.progress_bar.maximum(), 1000)
+        self.assertEqual(self.footer.progress_bar.value(), 125)
+        self.assertEqual(self.footer.progress_bar.format(), "12.5%")
+        self.footer.set_frame_analysis_progress(0, 4, "a.mp4", effective_completed=0.98)
+        self.assertGreater(self.footer.progress_bar.value(), 125)
+        self.assertLess(self.footer.progress_bar.value(), 1000)
+
+    def test_effective_fraction_keeps_remaining_text_in_format(self) -> None:
+        """소수 진행에서도 남은 시간 문구가 퍼센트 뒤에 붙고 정수 퍼센트는 소수부를 줄이는지 검증"""
+        self.footer.set_frame_analysis_progress(
+            1, 4, "a.mp4", remaining="약 10초 남음", effective_completed=2.0
+        )
+        self.assertEqual(self.footer.progress_bar.format(), "50%, 약 10초 남음")
+        self.assertEqual(self.footer.progress_bar.value(), 500)
+
+    def test_effective_fraction_is_clamped_to_full_bar(self) -> None:
+        """전체 수를 넘는 소수 진행이 막대를 넘어서지 않는지 검증"""
+        self.footer.set_frame_analysis_progress(4, 4, "a.mp4", effective_completed=4.5)
+        self.assertEqual(self.footer.progress_bar.value(), 1000)
+        self.assertEqual(self.footer.progress_bar.format(), "100%")
+
     def test_progress_line_shows_detail_estimate_and_work_dir_tooltip(self) -> None:
         """하단 진행 줄이 세부 단계, 남은 시간과 임시 작업 폴더 툴팁을 표시하는지 검증"""
         self.footer.set_frame_analysis_progress(

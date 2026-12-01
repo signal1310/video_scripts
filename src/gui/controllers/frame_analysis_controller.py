@@ -52,6 +52,7 @@ from src.gui.controllers.frame_cache_loader import (
 from src.gui.controllers.frame_progress_buffer import (
     FrameProgressBuffer,
     StageProgress,
+    SubstageTracker,
     frame_analysis_stage_text,
 )
 from src.gui.controllers.frame_review_flags import (
@@ -141,6 +142,8 @@ class FrameAnalysisController:
         self._skipped_counts: dict[SkipKind, int] = {}
         self._pending_followup: str = ""
         self._estimator: ProgressEstimator = ProgressEstimator()
+        # - 영상 하나 안의 세부 단계 진행을 영상 완료 수에 얹은 소수 진행으로 누적
+        self._fractions = SubstageTracker()
         self._current_completed: int = 0
         self._current_total: int = 0
         self._current_filename: str = ""
@@ -611,6 +614,7 @@ class FrameAnalysisController:
         self._current_completed = 0
         self._current_total = len(requests)
         self._current_filename = requests[0].filename
+        self._fractions.reset()
         self._pending_results = {}
         self._host.footer.set_frame_analysis_progress(
             0,
@@ -641,23 +645,31 @@ class FrameAnalysisController:
         self._current_filename = filename
         # - 묶여 있던 단계 표시는 지금 값보다 오래되었으므로 버려 새 진행 값을 덮지 않게 함
         self._stage_buffer.drop()
+        # - 영상 완료가 기준을 넘기면 세부 단계 누적을 새 영상 기준으로 되돌림
+        effective = self._fractions.advance(completed, total, "", 0, 0)
         if result is not None:
             self._pending_results[filename] = result
             # - 묶음 타이머가 도는 중이면 다시 걸지 않아 갱신 주기가 늘어나지 않게 함
             if not self._flush_timer.isActive():
                 self._flush_timer.start()
-        self._show_progress(completed, total, filename)
+        self._show_progress(completed, total, filename, "", effective)
 
-    def _show_progress(self, completed: int, total: int, filename: str, detail: str = "") -> None:
-        """하단 진행 표시를 갱신, 감지 전용 실행은 세부 단계 문구를 붙이지 않음"""
+    def _show_progress(
+        self, completed: int, total: int, filename: str, detail: str, effective: float
+    ) -> None:
+        """하단 진행 표시를 갱신, 감지 전용 실행은 세부 단계 문구를 붙이지 않음
+
+        - effective는 세부 단계를 반영한 소수 진행. 진행 막대 위치와 남은 시간이 영상 안에서도 갱신됨
+        """
         self._host.footer.set_frame_analysis_progress(
             completed,
             total,
             filename,
             detail="" if self._crop_scan else detail,
-            remaining=self._remaining_text(completed, total),
+            remaining=self._remaining_text(effective, total),
             work_dir=FRAME_ANALYSIS_WORK_DIR,
             crop_only=self._crop_scan,
+            effective_completed=effective,
         )
 
     def _flush_frame_results(self, *, log: bool = True) -> None:
@@ -702,12 +714,23 @@ class FrameAnalysisController:
         self._stage_buffer.submit(StageProgress(completed, total, filename or "", stage, stage_done, stage_total))
 
     def _apply_stage_progress(self, progress: StageProgress) -> None:
-        """묶여 있던 단계 진행 값을 하단 표시에 반영"""
-        text = frame_analysis_stage_text(progress.stage, progress.stage_done, progress.stage_total)
-        self._show_progress(progress.completed, progress.total, progress.filename, text)
+        """묶여 있던 단계 진행 값을 하단 표시에 반영
 
-    def _remaining_text(self, completed: int, total: int) -> str:
-        """완료 수 기준 예상 남은 시간 문구. 추정 전이거나 감지 전용 소수 실행이면 빈 문자열"""
+        - 세부 단계 진행을 소수 완료로 환산해 진행 막대 위치와 남은 시간을 영상 안에서도 갱신
+        """
+        text = frame_analysis_stage_text(progress.stage, progress.stage_done, progress.stage_total)
+        effective = self._fractions.advance(
+            progress.completed,
+            progress.total,
+            progress.stage,
+            progress.stage_done,
+            progress.stage_total,
+            crop_only=self._crop_scan,
+        )
+        self._show_progress(progress.completed, progress.total, progress.filename, text, effective)
+
+    def _remaining_text(self, completed: float, total: int) -> str:
+        """완료 수 기준 예상 남은 시간 문구. 추정 전이거나 감지 전용 실행의 대상이 적으면 빈 문자열"""
         if self._crop_scan and total < CROP_SCAN_REMAINING_MIN_TOTAL:
             return ""
         remaining = self._estimator.estimate(completed, total).remaining_sec

@@ -68,6 +68,48 @@ class TestProgressEstimator(unittest.TestCase):
         result = self.estimator.estimate(50, 50)
         self.assertEqual(result.remaining_sec, 0.0)
 
+    def test_fractional_done_updates_remaining_within_one_item(self) -> None:
+        """세부 단계를 반영한 소수 완료 수가 한 항목 안에서도 남은 시간을 갱신하는지 검증"""
+        self.clock.now = 0.0
+        self.estimator.estimate(0.0, 10)
+        self.clock.now = 10.0
+        result = self.estimator.estimate(1.5, 10)
+        self.assertAlmostEqual(result.rate_per_sec or 0.0, 0.15)
+        self.assertAlmostEqual(result.remaining_sec or 0.0, 8.5 / 0.15)
+
+    def test_fractional_done_waits_for_elapsed_threshold(self) -> None:
+        """소수 진행이라도 경과 시간이 짧으면 추정을 보류해 초반 흔들림을 막는지 검증"""
+        self.clock.now = 0.0
+        self.estimator.estimate(0.0, 10)
+        self.clock.now = 1.0
+        result = self.estimator.estimate(0.5, 10)
+        self.assertIsNone(result.remaining_sec)
+
+    def test_fractional_done_requires_minimum_gain(self) -> None:
+        """소수 진행이라도 최소 증가분에 못 미치면 추정하지 않는지 검증"""
+        self.clock.now = 0.0
+        self.estimator.estimate(0.0, 10)
+        self.clock.now = 10.0
+        result = self.estimator.estimate(0.05, 10)
+        self.assertIsNone(result.remaining_sec)
+
+    def test_fractional_done_estimates_well_inside_one_item(self) -> None:
+        """한 항목 안의 작은 소수 진행에서도 남은 시간이 갱신되는지 검증"""
+        self.clock.now = 0.0
+        self.estimator.estimate(0.0, 10)
+        self.clock.now = 10.0
+        result = self.estimator.estimate(0.2, 10)
+        self.assertAlmostEqual(result.rate_per_sec or 0.0, 0.02)
+        self.assertAlmostEqual(result.remaining_sec or 0.0, 9.8 / 0.02)
+
+    def test_fractional_done_reaches_zero_remaining_at_total(self) -> None:
+        """소수 진행이 전체에 닿으면 남은 시간이 0인지 검증"""
+        self.clock.now = 0.0
+        self.estimator.estimate(0.0, 3)
+        self.clock.now = 10.0
+        result = self.estimator.estimate(3.0, 3)
+        self.assertEqual(result.remaining_sec, 0.0)
+
     def test_elapsed_counts_from_start(self) -> None:
         self.clock.now = 100.0
         self.estimator.start()

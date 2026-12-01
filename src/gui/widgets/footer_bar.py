@@ -35,6 +35,10 @@ from src.gui.widgets.progress_fill_bar import FillProgressBar
 _SCOPE_SELECTED: str = "selected"
 _SCOPE_VISIBLE: str = "visible"
 _PROGRESS_MAX_PERCENT: int = 100
+# - 세부 단계 소수 진행을 그리는 막대 위치 해상도(1000분율)와 최대 채움 비율
+_FRACTION_SCALE: int = 1000
+_FRACTION_MAX: float = 1.0
+_PERCENT_DECIMALS: int = 1
 _LOGS_TOOLTIP_BASE: str = "작업 기록을 엽니다."
 _TEXT_LINE_SPACING: int = 2
 # - 하단 인코딩 칩의 QSS 상태 속성 이름과 진행 막대 크기
@@ -345,11 +349,13 @@ class FooterBar(QFrame, ThemeAwareMixin):
         remaining: str = "",
         work_dir: str = "",
         crop_only: bool = False,
+        effective_completed: float | None = None,
     ) -> None:
         """화질 분석 또는 검은 여백 감지 진행 상태 줄, 진행 막대, 중단 버튼과 임시 작업 폴더, 남은 시간 툴팁 표시
 
         - 남은 시간은 긴 파일명이 잘려도 보이도록 상태 줄 대신 진행 막대 문구와 툴팁에 함께 둠
         - 툴팁은 임시 작업 폴더 줄 아래에 남은 시간 줄을 붙여 두 값을 한 번에 확인하게 함
+        - 소수 진행을 받으면 막대를 세부 단계 단위로 채우고 퍼센트 문구는 소수 한 자리로 표시
         """
         prefix = CROP_SCAN_STATUS_PREFIX if crop_only else FRAME_ANALYSIS_STATUS_PREFIX
         text = f"{prefix} ({completed}/{total}) {filename}"
@@ -361,9 +367,12 @@ class FooterBar(QFrame, ThemeAwareMixin):
             tooltip_lines.append(remaining)
         tooltip = "\n".join(tooltip_lines)
         self.set_status_text(text, tooltip)
-        self.progress_bar.setRange(0, max(total, 1))
-        self.progress_bar.setValue(completed)
-        self.progress_bar.setFormat(f"%p%, {remaining}" if remaining else "%p%")
+        if effective_completed is None:
+            self.progress_bar.setRange(0, max(total, 1))
+            self.progress_bar.setValue(completed)
+            self.progress_bar.setFormat(f"%p%, {remaining}" if remaining else "%p%")
+        else:
+            self._set_fractional_progress(effective_completed, total, remaining)
         self.progress_bar.setToolTip(tooltip)
         self.progress_bar.setVisible(True)
         self.btn_frame_cancel.setAccessibleName(
@@ -371,6 +380,19 @@ class FooterBar(QFrame, ThemeAwareMixin):
         )
         self.btn_frame_cancel.setToolTip(CROP_SCAN_CANCEL_TIP if crop_only else FRAME_ANALYSIS_CANCEL_TIP)
         self.btn_frame_cancel.setVisible(True)
+
+    def _set_fractional_progress(self, effective_completed: float, total: int, remaining: str) -> None:
+        """소수 진행을 0~1000 위치로 반영해 영상 안에서도 막대가 조금씩 차게 함
+
+        - 퍼센트 문구는 소수 한 자리까지 쓰고 소수부가 0이면 정수로 줄여 읽기 쉽게 함
+        """
+        span = max(total, 1)
+        fraction = min(max(effective_completed / span, 0.0), _FRACTION_MAX)
+        self.progress_bar.setRange(0, _FRACTION_SCALE)
+        self.progress_bar.setValue(round(fraction * _FRACTION_SCALE))
+        percent = f"{fraction * _PROGRESS_MAX_PERCENT:.{_PERCENT_DECIMALS}f}".rstrip("0").rstrip(".")
+        percent_text = f"{percent}%"
+        self.progress_bar.setFormat(f"{percent_text}, {remaining}" if remaining else percent_text)
 
     def set_frame_analysis_preparing(self, *, crop_only: bool = False) -> None:
         """캐시 적재를 기다리는 동안 준비 중 문구와 무한 진행 막대, 중단 버튼을 표시

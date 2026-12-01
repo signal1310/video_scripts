@@ -9,6 +9,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6.QtCore import QSize
 from PyQt6.QtGui import QColor, QImage
 from PyQt6.QtMultimedia import QMediaPlayer, QVideoFrame
 from PyQt6.QtWidgets import QApplication
@@ -17,8 +18,14 @@ from src.core.models import ActiveFrame
 from src.gui.dialogs.frame_compare_playback_rules import (
     MIN_RENDER_INTERVAL_SEC,
     PAIR_BUFFER_FRAMES,
+    RENDER_STEP_FPS,
 )
-from src.gui.dialogs.frame_compare_player import ComparePlaybackEngine, FramePair, crop_active_frame
+from src.gui.dialogs.frame_compare_player import (
+    ComparePlaybackEngine,
+    FramePair,
+    FramePayload,
+    crop_active_frame,
+)
 from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
@@ -46,6 +53,21 @@ def _counter(image: QImage) -> int:
     """합성 프레임에 실린 번호를 읽음"""
     color = image.pixelColor(0, 0)
     return color.red() + color.green() * 256
+
+
+def _payload_image(payload: FramePayload) -> QImage:
+    """페이로드를 픽셀을 읽을 수 있는 이미지로 풀어냄, 프레임은 시험에서만 변환"""
+    if payload.image is not None:
+        return payload.image
+    assert payload.frame is not None
+    return payload.frame.toImage()
+
+
+def _sixty_fps_frame(index: int, width: int = 64, height: int = 36) -> QVideoFrame:
+    """60fps 원본 한 장. 시작 시각을 1/60초 간격으로 맞춤"""
+    frame = _counter_frame(index, width, height)
+    frame.setStartTime(round(index * 1_000_000 / 60))
+    return frame
 
 
 class _Clock:
@@ -84,7 +106,9 @@ class EngineTests(GuiTestCase):
     def _collect_pair(self, pair: object) -> None:
         assert isinstance(pair, FramePair)
         self.pairs.append(pair)
-        self.frames.append((pair.original, pair.compared))
+        self.frames.append(
+            (_payload_image(pair.original), _payload_image(pair.compared))
+        )
 
     def _load(
         self,
@@ -112,6 +136,47 @@ class EngineTests(GuiTestCase):
         self.engine._on_primary_frame(QVideoFrame(_image(1600, 900)))
         self.assertEqual(len(self.frames), 1)
         self.assertEqual(self.frames[0][0].size(), self.frames[0][1].size())
+        # - 축소 왕복은 이미 변환된 이미지를 실어 보내는 경로라 페이로드도 이미지
+        self.assertFalse(self.pairs[0].original.is_frame())
+        self.assertIsNotNone(self.pairs[0].original.image)
+
+    def test_dual_mode_pair_carries_frames_not_converted_images(self) -> None:
+        """두 파일 재생 짝이 변환된 이미지가 아니라 디코딩 프레임을 그대로 싣는지 검증"""
+        self._load(None)
+        self.engine._playing = True
+        primary = QVideoFrame(_image(1600, 900))
+        secondary = QVideoFrame(_image(1280, 720, "#00FF00"))
+        self.engine._on_primary_frame(primary)
+        self.engine._last_render_at = 0.0
+        self.engine._last_render_us = None
+        self.engine._on_secondary_frame(secondary)
+        self.assertEqual(len(self.pairs), 1)
+        pair = self.pairs[0]
+        self.assertTrue(pair.original.is_frame())
+        self.assertTrue(pair.compared.is_frame())
+        self.assertIsNone(pair.original.image)
+        self.assertIsNone(pair.compared.image)
+        self.assertIs(pair.original.frame, self.engine._primary_frame)
+        self.assertIs(pair.compared.frame, self.engine._secondary_frames[-1])
+
+    def test_pair_payload_reports_frame_and_image_sizes(self) -> None:
+        """페이로드가 프레임과 이미지 모두에서 한 장 크기를 알려 주는지 검증"""
+        frame_payload = FramePayload.of_frame(QVideoFrame(_image(1600, 900)))
+        self.assertEqual((frame_payload.width(), frame_payload.height()), (1600, 900))
+        self.assertEqual(frame_payload.size(), QSize(1600, 900))
+        self.assertTrue(frame_payload.is_frame())
+        image_payload = FramePayload.of_image(_image(320, 180))
+        self.assertEqual((image_payload.width(), image_payload.height()), (320, 180))
+        self.assertFalse(image_payload.is_frame())
+        self.assertIs(FramePayload.coerce(None), None)
+        coerced_image = FramePayload.coerce(_image(10, 10))
+        assert coerced_image is not None
+        self.assertFalse(coerced_image.is_frame())
+        coerced_frame = FramePayload.coerce(QVideoFrame(_image(10, 10)))
+        assert coerced_frame is not None
+        self.assertTrue(coerced_frame.is_frame())
+        same = FramePayload.of_frame(QVideoFrame(_image(10, 10)))
+        self.assertIs(FramePayload.coerce(same), same)
 
     def test_downscale_mode_crops_the_active_region_before_the_roundtrip(self) -> None:
         """축소 재생도 잘라낸 활성 화면에서 왕복 프레임을 만드는지 검증"""
@@ -301,8 +366,56 @@ class EngineTests(GuiTestCase):
         self.engine._on_primary_frame(_counter_frame(30))
         self.assertEqual(self.frames, [])
 
+    def _drive_dual_stream(self, *, arrivals: int, wall_step: float, fps: float = 60.0) -> int:
+        """정해진 도착 수만큼 두 쪽 프레임을 흘려보내고 내보낸 짝 수를 셈"""
+        self._load(None)
+        self.engine._playing = True
+        clock = _Clock()
+        with (
+            mock.patch(
+                "src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now
+            ),
+            mock.patch.object(self.engine, "_frame_rate", return_value=fps),
+        ):
+            for index in range(arrivals):
+                self.engine._on_primary_frame(_sixty_fps_frame(index))
+                self.engine._on_secondary_frame(_sixty_fps_frame(index))
+                clock.advance(wall_step)
+        return len(self.pairs)
+
+    def test_sixty_arrivals_per_second_at_1x_keep_every_frame(self) -> None:
+        """1배속에서 60fps 원본이 초당 60장 들어오면 거의 모든 장을 짝으로 내보내는지 검증
+
+        - 프레임 변환이 사라져 짝 비용이 0에 가까워져도 원본 시각 단계가 갱신 수를 정함
+        """
+        emitted = self._drive_dual_stream(arrivals=60, wall_step=1.0 / 60.0)
+        self.assertGreaterEqual(emitted, 55)
+        self.assertLessEqual(emitted, 60)
+
+    def test_five_times_rate_keeps_the_emission_bounded(self) -> None:
+        """5배속처럼 초당 300장이 들어와도 내보내는 짝이 이벤트 루프를 범람시키지 않는지 검증"""
+        self._load(None)
+        self.engine._playing = True
+        self.engine.set_rate(5.0)
+        clock = _Clock()
+        with (
+            mock.patch(
+                "src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now
+            ),
+            mock.patch.object(self.engine, "_frame_rate", return_value=60.0),
+        ):
+            for index in range(300):
+                self.engine._on_primary_frame(_sixty_fps_frame(index))
+                self.engine._on_secondary_frame(_sixty_fps_frame(index))
+                clock.advance(1.0 / 300.0)
+        emitted = len(self.pairs)
+        # - 들어온 300장보다 확실히 적게 묶이고, 원본 시각 단계가 허용하는 상한을 넘지 않음
+        self.assertLess(emitted, 300)
+        self.assertGreaterEqual(emitted, 55)
+        self.assertLessEqual(emitted, RENDER_STEP_FPS + 1)
+
     def test_source_step_gate_still_limits_two_file_pairs(self) -> None:
-        """두 파일 비교도 같은 원본 시각 단계 안에서는 두 번 변환하지 않는지 검증"""
+        """두 파일 비교도 같은 원본 시각 단계 안에서는 두 번 그리지 않는지 검증"""
         self._load(None)
         self.engine._playing = True
         self.engine._last_render_us = 0

@@ -5,11 +5,13 @@
 
 import os
 import unittest
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt
 from PyQt6.QtGui import QColor, QImage, QMouseEvent, QPainter, QWheelEvent
+from PyQt6.QtMultimedia import QVideoFrame
 from PyQt6.QtWidgets import QApplication
 
 from src.gui.dialogs.frame_compare_canvas import (
@@ -20,6 +22,7 @@ from src.gui.dialogs.frame_compare_canvas import (
     SIDE_GAP_PX,
     FrameCompareCanvas,
 )
+from src.gui.dialogs.frame_compare_player import FramePayload
 from src.gui.media_stage import stage_outline_rect
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from tests._gui_helpers import GuiTestCase
@@ -256,6 +259,220 @@ class CanvasTests(GuiTestCase):
         self.canvas.set_images(_image(), _image(color="#0000FF"))
         self.canvas.set_mode(MODE_SIDE)
         self.canvas.grab()
+
+
+class CanvasFramePaintTests(GuiTestCase):
+    """재생 디코딩 프레임을 이미지로 바꾸지 않고 직접 그려도 결과가 같은지"""
+
+    def setUp(self) -> None:
+        self.canvas = FrameCompareCanvas()
+        self.addCleanup(self.canvas.deleteLater)
+        self.canvas.resize(400, 200)
+        self.canvas.show()
+        _APP.processEvents()
+
+    def _marked_image(self) -> QImage:
+        """바깥은 파랑, 활성 화면(100,50,200,100) 안쪽은 빨강인 원본 프레임"""
+        image = _image(400, 200, "#0000FF")
+        painter = QPainter(image)
+        painter.fillRect(100, 50, 200, 100, QColor("#FF0000"))
+        painter.end()
+        return image
+
+    def _frame_draws(self) -> list[QRectF]:
+        """직전 그리기에서 프레임이 향한 사각형"""
+        draws: list[QRectF] = []
+        original_paint = QVideoFrame.paint
+
+        def record(
+            frame: QVideoFrame,
+            painter: QPainter,
+            rect: QRectF,
+            options: QVideoFrame.PaintOptions,
+        ) -> None:
+            draws.append(QRectF(rect))
+            original_paint(frame, painter, rect, options)
+
+        with mock.patch.object(QVideoFrame, "paint", record):
+            self.canvas.repaint()
+        return draws
+
+    def _image_draws(self) -> list[QRectF]:
+        """직전 그리기에서 이미지가 향한 대상 사각형"""
+        draws: list[QRectF] = []
+        original_draw = QPainter.drawImage
+
+        def record(painter: QPainter, target: QRectF, image: QImage, source: QRectF) -> None:
+            draws.append(QRectF(target))
+            original_draw(painter, target, image, source)
+
+        with mock.patch.object(QPainter, "drawImage", record):
+            self.canvas.repaint()
+        return draws
+
+    def test_compared_frame_with_a_different_aspect_ratio_fills_the_reference_rect(self) -> None:
+        """비교 프레임의 화면 비율이 원본과 다르면 늘려서 대상 사각형을 꼭 채우는지 검증
+
+        - 비율 유지로 그리면 남는 자리에 뒤에 깔린 반대쪽 프레임이 비쳐 화면이 섞임
+        """
+        full = self._marked_image()
+        # - 원본은 400x200(2:1), 비교는 200x200(1:1)이라 기준 크기와 비율이 다름
+        compared = _image(200, 200, "#00FF00")
+        self.canvas.set_images(
+            FramePayload.of_frame(QVideoFrame(full)), FramePayload.of_frame(QVideoFrame(compared))
+        )
+        frame_image = _render(self.canvas)
+        self.canvas.set_images(FramePayload.of_image(full), FramePayload.of_image(compared))
+        image_image = _render(self.canvas)
+        self.assertEqual(self.canvas._reference_dimensions(), (400, 200))
+        for point in ((5, 5), (395, 5), (5, 195), (395, 195), (200, 100)):
+            self.assertEqual(
+                frame_image.pixelColor(*point),
+                image_image.pixelColor(*point),
+                f"point {point} differs between the frame and image paths",
+            )
+
+    def test_frame_pair_without_a_crop_draws_the_same_target_as_the_image_pair(self) -> None:
+        """크롭이 없으면 프레임이 이미지와 같은 대상 사각형, 같은 기준 크기로 그려지는지 검증"""
+        full = self._marked_image()
+        compared = _image(200, 100, "#00FF00")
+        self.canvas.set_images(
+            FramePayload.of_frame(QVideoFrame(full)), FramePayload.of_frame(QVideoFrame(compared))
+        )
+        frame_reference = self.canvas._reference_dimensions()
+        frame_scale = self.canvas.scale()
+        frame_draws = self._frame_draws()
+        frame_image = _render(self.canvas)
+        self.canvas.set_images(FramePayload.of_image(full), FramePayload.of_image(compared))
+        self.assertEqual(self.canvas._reference_dimensions(), frame_reference)
+        self.assertAlmostEqual(self.canvas.scale(), frame_scale)
+        image_draws = self._image_draws()
+        image_image = _render(self.canvas)
+        self.assertEqual(frame_reference, (400, 200))
+        self.assertEqual(len(frame_draws), 2)
+        self.assertEqual(frame_draws, image_draws)
+        self.assertEqual((frame_draws[0].width(), frame_draws[0].height()), (400.0, 200.0))
+        self.assertEqual(frame_image.pixelColor(100, 100), image_image.pixelColor(100, 100))
+        self.assertGreater(frame_image.pixelColor(100, 100).red(), 200)
+
+    def test_frame_pair_with_a_crop_covers_the_same_target_as_the_image_pair(self) -> None:
+        """크롭이 있으면 프레임의 활성 화면 영역이 이미지 경로와 같은 대상 사각형에 차는지 검증"""
+        full = self._marked_image()
+        compared = _image(200, 100, "#00FF00")
+        crop = QRect(100, 50, 200, 100)
+        self.canvas.set_images(
+            FramePayload.of_frame(QVideoFrame(full)),
+            FramePayload.of_frame(QVideoFrame(compared)),
+            crop=crop,
+        )
+        frame_reference = self.canvas._reference_dimensions()
+        frame_draws = self._frame_draws()
+        frame_image = _render(self.canvas)
+        self.canvas.set_images(
+            FramePayload.of_image(full), FramePayload.of_image(compared), crop=crop
+        )
+        self.assertEqual(self.canvas._reference_dimensions(), frame_reference)
+        image_draws = self._image_draws()
+        image_image = _render(self.canvas)
+        self.assertEqual(frame_reference, (200, 100))
+        self.assertEqual(len(frame_draws), 2)
+        self.assertEqual(len(image_draws), 2)
+        self.assertEqual(self.canvas._reference_dimensions(), (200, 100))
+        for target in image_draws:
+            # - 이미지 경로의 대상 사각형은 기준 크기 그대로
+            self.assertEqual((target.width(), target.height()), (200.0, 100.0))
+        # - 원본 쪽만 크롭이 있어 프레임 전체를 옮겨 그리고, 비교 쪽은 프레임 전체를 그대로 그림
+        self.assertEqual((frame_draws[0].x(), frame_draws[0].y()), (-100.0, -50.0))
+        self.assertEqual((frame_draws[0].width(), frame_draws[0].height()), (400.0, 200.0))
+        self.assertEqual((frame_draws[1].x(), frame_draws[1].y()), (0.0, 0.0))
+        self.assertEqual((frame_draws[1].width(), frame_draws[1].height()), (200.0, 100.0))
+        # - 원본 쪽 프레임 사각형에서 크롭 영역을 떼면 이미지 경로의 대상 사각형과 정확히 겹침
+        scale_x = image_draws[0].width() / crop.width()
+        scale_y = image_draws[0].height() / crop.height()
+        visible = QRectF(
+            frame_draws[0].x() + crop.x() * scale_x,
+            frame_draws[0].y() + crop.y() * scale_y,
+            crop.width() * scale_x,
+            crop.height() * scale_y,
+        )
+        self.assertEqual(visible, image_draws[0])
+        self.assertEqual(frame_image.pixelColor(10, 10), image_image.pixelColor(10, 10))
+        self.assertEqual(frame_image.pixelColor(390, 190), image_image.pixelColor(390, 190))
+        self.assertEqual(frame_image.pixelColor(100, 100), image_image.pixelColor(100, 100))
+        self.assertGreater(frame_image.pixelColor(100, 100).red(), 200)
+
+
+class CanvasFrameModeTests(GuiTestCase):
+    """프레임 직접 그리기가 세 모드와 기준 크기, 정지 이미지 경로에서 같은지"""
+
+    def setUp(self) -> None:
+        self.canvas = FrameCompareCanvas()
+        self.addCleanup(self.canvas.deleteLater)
+        self.canvas.resize(400, 200)
+        self.canvas.show()
+        _APP.processEvents()
+
+    def _marked_image(self) -> QImage:
+        image = _image(400, 200, "#0000FF")
+        painter = QPainter(image)
+        painter.fillRect(100, 50, 200, 100, QColor("#FF0000"))
+        painter.end()
+        return image
+
+    def test_frame_pair_draws_the_same_pixels_as_the_cropped_copy_in_every_mode(self) -> None:
+        """프레임을 직접 그려도 잘라낸 복사본을 그린 화면과 세 모드 모두 같은지 검증"""
+        full = self._marked_image()
+        compared = _image(200, 100, "#00FF00")
+        for mode in (MODE_SPLIT, MODE_TOGGLE, MODE_SIDE):
+            with self.subTest(mode=mode):
+                self.canvas.set_mode(mode)
+                self.canvas.fit()
+                self.canvas.set_images(
+                    FramePayload.of_frame(QVideoFrame(full)),
+                    FramePayload.of_frame(QVideoFrame(compared)),
+                    crop=QRect(100, 50, 200, 100),
+                )
+                frame_image = _render(self.canvas)
+                self.canvas.set_images(
+                    full.copy(100, 50, 200, 100), _image(200, 100, "#00FF00")
+                )
+                copied = _render(self.canvas)
+                differences = [
+                    (x, y)
+                    for y in range(0, self.canvas.height(), 13)
+                    for x in range(0, self.canvas.width(), 13)
+                    if frame_image.pixelColor(x, y) != copied.pixelColor(x, y)
+                ]
+                self.assertEqual(differences, [])
+        self.canvas.set_mode(MODE_SPLIT)
+
+    def test_frames_and_images_report_the_same_reference_size(self) -> None:
+        """프레임과 이미지 모두 기준 크기와 표시 여부를 같은 방식으로 알려 주는지 검증"""
+        full = self._marked_image()
+        compared = _image(200, 100, "#00FF00")
+        self.canvas.set_images(
+            FramePayload.of_frame(QVideoFrame(full)),
+            FramePayload.of_frame(QVideoFrame(compared)),
+            crop=QRect(100, 50, 200, 100),
+        )
+        self.assertTrue(self.canvas.has_image())
+        self.assertEqual(self.canvas._reference_dimensions(), (200, 100))
+        self.canvas.apply_zoom_preset("1")
+        self.assertAlmostEqual(self.canvas.scale(), 1.0)
+        self.canvas.clear_images()
+        self.assertFalse(self.canvas.has_image())
+        self.assertIsNone(self.canvas._reference_dimensions())
+
+    def test_image_pairs_without_a_crop_still_reach_the_canvas(self) -> None:
+        """정밀 추출 프레임처럼 크롭 없는 이미지 쌍을 그대로 받아 그리는지 검증"""
+        self.canvas.set_images(_image(160, 90, "#00FF00"), _image(80, 45, "#FF0000"))
+        self.assertIsNone(self.canvas._original_crop)
+        self.assertEqual(self.canvas._reference_dimensions(), (160, 90))
+        original = self.canvas._original
+        assert original is not None
+        self.assertFalse(original.is_frame())
+        image = _render(self.canvas)
+        self.assertGreater(image.pixelColor(355, 189).red(), 200)
 
 
 class CanvasSourceRectTests(GuiTestCase):

@@ -4,6 +4,7 @@
 - 원본 vs 결과 비교는 원본이 주 재생기, 결과가 오디오 없는 종 재생기이며, 원본 프레임을
   결과를 만든 활성 화면으로 잘라 두 파일의 화소를 1:1로 맞춤
 - 두 파일 비교는 두 재생기가 각각 보낸 프레임을 시작 시각으로 짝지어 같은 장면을 나란히 보여 줌
+- 두 파일 비교 짝은 디코딩 프레임(`QVideoFrame`)을 그대로 실어 캔버스가 직접 그리고, 축소 왕복은 이미지를 실음
 - 재생 중에만 프레임을 내보내, 일시중지 뒤에는 화면이 정밀 추출 프레임으로 안착하게 함
 - 재생 중에도 다른 프로그램이 파일 이름을 바꾸거나 지울 수 있도록 공유 모드 핸들로 염
 """
@@ -14,7 +15,7 @@ import time
 from collections import deque
 from dataclasses import dataclass
 
-from PyQt6.QtCore import QFile, QObject, QRect, QTimer, QUrl, pyqtSignal
+from PyQt6.QtCore import QFile, QObject, QRect, QSize, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QImage
 from PyQt6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer, QVideoFrame, QVideoSink
 
@@ -41,19 +42,72 @@ SYNC_CHECK_INTERVAL_MS: int = 200
 
 
 @dataclass(frozen=True)
+class FramePayload:
+    """캔버스가 그릴 한 장: 재생 중이면 디코딩 프레임, 정지 화면이면 이미지
+
+    - 어떤 종류를 들었는지 스스로 기록해 캔버스가 추측 없이 분기
+    - 재생 프레임을 이미지로 바꾸지 않고 넘겨 4K 한 장 변환 비용(14~19ms)을 없앰
+    """
+
+    image: QImage | None = None
+    frame: QVideoFrame | None = None
+
+    @classmethod
+    def of_image(cls, image: QImage) -> FramePayload:
+        """이미지 한 장을 담은 페이로드"""
+        return cls(image=image)
+
+    @classmethod
+    def of_frame(cls, frame: QVideoFrame) -> FramePayload:
+        """디코딩 프레임 한 장을 담은 페이로드"""
+        return cls(frame=frame)
+
+    @classmethod
+    def coerce(cls, value: FramePayload | QImage | QVideoFrame | None) -> FramePayload | None:
+        """페이로드나 원본 객체를 페이로드로 맞춤, None은 그대로"""
+        if value is None or isinstance(value, FramePayload):
+            return value
+        if isinstance(value, QVideoFrame):
+            return cls.of_frame(value)
+        return cls.of_image(value)
+
+    def is_frame(self) -> bool:
+        """디코딩 프레임을 들었는지"""
+        return self.frame is not None
+
+    def width(self) -> int:
+        """한 장의 화소 폭"""
+        if self.frame is not None:
+            return self.frame.width()
+        return 0 if self.image is None else self.image.width()
+
+    def height(self) -> int:
+        """한 장의 화소 높이"""
+        if self.frame is not None:
+            return self.frame.height()
+        return 0 if self.image is None else self.image.height()
+
+    def size(self) -> QSize:
+        """한 장의 화소 크기"""
+        return QSize(self.width(), self.height())
+
+
+@dataclass(frozen=True)
 class FramePair:
     """재생기가 캔버스로 넘기는 한 쌍: 원본 프레임, 비교 프레임, 그릴 원본 사각형
 
     - `crop`이 있으면 `original`은 자르지 않은 원본이고 캔버스가 이 사각형만 대상 사각형에 그림
-    - 짝마다 4K 이미지를 잘라 복사하던 비용을 없애려고, 이미 캔버스가 하는 원본 사각형 지정에 맡김
+    - 두 파일 재생은 디코딩 프레임을 그대로 실어 캔버스가 직접 그리고, 축소 왕복은 이미지를 실음
     """
 
-    original: QImage
-    compared: QImage
+    original: FramePayload
+    compared: FramePayload
     crop: QRect | None = None
 
 
-def active_crop_rect(image: QImage, crop: ActiveFrame | None) -> QRect | None:
+def active_crop_rect(
+    source_width: int, source_height: int, crop: ActiveFrame | None
+) -> QRect | None:
     """캔버스에 그릴 활성 화면 사각형, 자를 필요가 없으면 None
 
     - 범위를 벗어난 크롭은 디코딩 프레임 크기가 캐시와 다를 때라 잘라내지 않음
@@ -66,11 +120,11 @@ def active_crop_rect(image: QImage, crop: ActiveFrame | None) -> QRect | None:
         or crop.y < 0
         or crop.width <= 0
         or crop.height <= 0
-        or crop.x + crop.width > image.width()
-        or crop.y + crop.height > image.height()
+        or crop.x + crop.width > source_width
+        or crop.y + crop.height > source_height
     ):
         return None
-    if crop.x == 0 and crop.y == 0 and crop.width == image.width() and crop.height == image.height():
+    if crop.x == 0 and crop.y == 0 and crop.width == source_width and crop.height == source_height:
         return None
     return QRect(crop.x, crop.y, crop.width, crop.height)
 
@@ -80,7 +134,7 @@ def crop_active_frame(image: QImage, crop: ActiveFrame | None) -> QImage:
 
     - 축소 비교처럼 잘라낸 화소에 직접 변환을 걸어야 하는 경로가 씀
     """
-    rect = active_crop_rect(image, crop)
+    rect = active_crop_rect(image.width(), image.height(), crop)
     if rect is None:
         return image
     return image.copy(rect)
@@ -394,9 +448,9 @@ class ComparePlaybackEngine(QObject):
     def _min_render_interval(self) -> float:
         """화면 갱신 사이 최소 벽시계 간격(초)
 
-        - 짝 한 장 변환 비용에 여유를 곱한 값. 변환이 싼 화면에서는 거의 0이라
-          원본 시각 단계(`_render_step_us`)가 갱신 수를 정하고, 변환이 비싼 기기에서는
-          이 값이 UI 스레드가 굶지 않게 막음
+        - 짝을 만드는 데 든 시간에 여유를 곱한 값. 재생 프레임을 이미지로 바꾸지 않게 된 뒤로는
+          거의 0이라 원본 시각 단계(`_render_step_us`)가 갱신 수를 정함
+        - 캔버스가 그리는 시간은 UI 스레드 밖에서 잴 수 없어, 이 값이 남은 방어선임
         """
         return self._pair_cost_sec * RENDER_COST_SAFETY
 
@@ -459,7 +513,9 @@ class ComparePlaybackEngine(QObject):
                 algorithm=self._scale_algorithm,
             )
             self._note_pair_cost(time.monotonic() - started)
-            self.frames_ready.emit(FramePair(image, compared))
+            self.frames_ready.emit(
+                FramePair(FramePayload.of_image(image), FramePayload.of_image(compared))
+            )
             return
         self._render_pair()
 
@@ -471,9 +527,9 @@ class ComparePlaybackEngine(QObject):
         self._render_pair()
 
     def _render_pair(self) -> None:
-        """최신 주 프레임과 시각이 가장 가까운 종 프레임을 30fps 간격으로 한 쌍만 내보냄
+        """최신 주 프레임과 시각이 가장 가까운 종 프레임을 원본 시각 단계마다 한 쌍만 내보냄
 
-        - 변환(toImage)은 여기서만 하므로 두 재생기가 프레임을 아무리 빨리 보내도 UI 비용이 늘지 않음
+        - 두 파일 재생은 디코딩 프레임을 이미지로 바꾸지 않고 그대로 넘겨 캔버스가 직접 그림
         - 허용 폭 안에 맞는 종 프레임이 없으면 짝을 새로 만들지 않고 직전 화면을 그대로 둠
         """
         if self._primary_frame is None or not self._secondary_frames:
@@ -495,17 +551,19 @@ class ComparePlaybackEngine(QObject):
             return
         if not self._render_due(primary_start):
             return
+        # - 원본은 자르지 않고 넘기고 그릴 사각형만 함께 보내, 짝마다 4K 한 장을 변환하던 비용을 없앰
         started = time.monotonic()
-        image = self._primary_frame.toImage()
-        secondary_image = secondary_frame.toImage()
-        if image.isNull() or secondary_image.isNull():
-            self._note_pair_cost(time.monotonic() - started)
-            return
-        # - 원본은 자르지 않고 넘기고 그릴 사각형만 함께 보내, 짝마다 4K 한 장을 복사하던 비용을 없앰
-        crop = active_crop_rect(image, self._crop)
+        crop = active_crop_rect(
+            self._primary_frame.width(), self._primary_frame.height(), self._crop
+        )
+        pair = FramePair(
+            FramePayload.of_frame(self._primary_frame),
+            FramePayload.of_frame(secondary_frame),
+            crop,
+        )
         self._note_pair_cost(time.monotonic() - started)
         self._last_pair_us = pair_us
-        self.frames_ready.emit(FramePair(image, secondary_image, crop))
+        self.frames_ready.emit(pair)
 
     def _latest_secondary_frame(self) -> QVideoFrame | None:
         """종 재생기가 마지막으로 보낸 프레임, 아직 없으면 None"""

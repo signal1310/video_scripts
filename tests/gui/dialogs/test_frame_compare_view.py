@@ -15,6 +15,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QBuffer, QEvent, QIODevice, QObject, QPoint, QRect, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QImage, QKeyEvent
+from PyQt6.QtMultimedia import QVideoFrame
 from PyQt6.QtWidgets import QApplication, QLabel
 
 from src.core.analysis.frame_analysis import TierScore
@@ -33,7 +34,7 @@ from src.gui.dialogs import frame_compare_layout as layout
 from src.gui.dialogs import frame_compare_view as view_module
 from src.gui.dialogs.frame_compare_canvas import MODE_SIDE, MODE_SPLIT, MODE_TOGGLE
 from src.gui.dialogs.frame_compare_meta import CompareSession
-from src.gui.dialogs.frame_compare_player import FramePair
+from src.gui.dialogs.frame_compare_player import FramePair, FramePayload
 from src.gui.dialogs.frame_compare_view import FrameCompareView
 from src.gui.dialogs.frame_compare_worker import ExtractOutcome
 from src.gui.styles.palettes import LIGHT_PALETTE
@@ -396,7 +397,8 @@ class LoadSessionTests(_ViewCase):
         image = view._canvas._original
         self.assertIsNotNone(image)
         assert image is not None
-        self.assertEqual(image.pixelColor(0, 0).name(), "#00ff00")
+        assert image.image is not None
+        self.assertEqual(image.image.pixelColor(0, 0).name(), "#00ff00")
 
     def test_seeking_inside_one_video_keeps_the_previous_frame(self) -> None:
         """같은 영상에서 시점을 옮길 때는 새 프레임이 올 때까지 이전 프레임을 남기는지 검증"""
@@ -865,7 +867,9 @@ class PlaybackTests(_ViewCase):
         image = QImage(40, 20, QImage.Format.Format_RGB32)
         image.fill(QColor("#00FF00"))
         self.engine.playing = True
-        self.engine.frames_ready.emit(FramePair(image, image))
+        self.engine.frames_ready.emit(
+            FramePair(FramePayload.of_image(image), FramePayload.of_image(image))
+        )
         self.assertIsNotNone(self.view._canvas._compared)
         self.engine.position_changed.emit(20_000)
         self.assertAlmostEqual(self.view.position_sec, 20.0)
@@ -880,7 +884,8 @@ class PlaybackTests(_ViewCase):
         image = QImage(160, 90, QImage.Format.Format_RGB32)
         image.fill(QColor("#00FF00"))
         crop = QRect(20, 10, 80, 45)
-        self.engine.frames_ready.emit(FramePair(image, image, crop))
+        payload = FramePayload.of_image(image)
+        self.engine.frames_ready.emit(FramePair(payload, payload, crop))
         self.assertEqual(self.view._canvas._original_crop, crop)
         self.assertEqual(self.view._canvas._reference_dimensions(), (80, 45))
 
@@ -889,8 +894,58 @@ class PlaybackTests(_ViewCase):
         self.load()
         image = QImage(40, 20, QImage.Format.Format_RGB32)
         image.fill(QColor("#FF0000"))
-        self.view._apply_frames(image, image)
+        self.view._apply_frames(FramePayload.of_image(image), FramePayload.of_image(image))
         self.assertIsNone(self.view._canvas._original_crop)
+
+    def test_playback_and_still_frames_reach_the_same_reference_state(self) -> None:
+        """같은 논리 프레임이면 재생 프레임과 정지 프레임이 캔버스에서 같은 기준 크기, 배율을 내는지 검증"""
+        self.load()
+        full = QImage(80, 45, QImage.Format.Format_RGB32)
+        full.fill(QColor("#FF0000"))
+        compared = QImage(80, 45, QImage.Format.Format_RGB32)
+        compared.fill(QColor("#0000FF"))
+        self.engine.frames_ready.emit(
+            FramePair(
+                FramePayload.of_frame(QVideoFrame(full)),
+                FramePayload.of_frame(QVideoFrame(compared)),
+            )
+        )
+        playback_reference = self.view._canvas._reference_dimensions()
+        playback_scale = self.view._canvas.scale()
+        playback_original = self.view._canvas._original
+        assert playback_original is not None
+        self.assertTrue(playback_original.is_frame())
+        self.assertIsNone(self.view._canvas._original_crop)
+        # - 정밀 추출은 이미 잘린 프레임을 그대로 넘기므로 재생 쌍과 같은 기준과 배율이어야 함
+        self.view._on_frames_extracted(
+            ExtractOutcome(
+                1,
+                ExtractedFrames(
+                    original_bytes=_ORIGINAL_BYTES,
+                    compared_bytes=_COMPARED_BYTES,
+                    original_frame=DecodedFrame(
+                        width=80, height=45, bytes_per_line=240, data=bytes([255, 0, 0]) * (80 * 45)
+                    ),
+                    compared_frame=DecodedFrame(
+                        width=80, height=45, bytes_per_line=240, data=bytes([0, 0, 255]) * (80 * 45)
+                    ),
+                ),
+            )
+        )
+        still_original = self.view._canvas._original
+        assert still_original is not None
+        self.assertFalse(still_original.is_frame())
+        self.assertIsNone(self.view._canvas._original_crop)
+        self.assertEqual(self.view._canvas._reference_dimensions(), playback_reference)
+        self.assertAlmostEqual(self.view._canvas.scale(), playback_scale)
+
+    def test_wrong_playback_payload_is_ignored_without_raising(self) -> None:
+        """재생 프레임 신호에 엉뚱한 값이 와도 캔버스 상태를 건드리지 않는지 검증"""
+        self.load()
+        before = self.view._canvas._original
+        self.engine.frames_ready.emit("잘못된 값")
+        self.engine.frames_ready.emit(FramePayload.of_image(QImage(40, 20, QImage.Format.Format_RGB32)))
+        self.assertIs(self.view._canvas._original, before)
 
     def test_playing_state_is_reported_to_the_parent(self) -> None:
         states: list[bool] = []
@@ -993,9 +1048,9 @@ class ErrorAndThreadTests(_ViewCase):
         _wait(view)
         image = view._canvas._original
         self.assertIsNotNone(image)
-        assert image is not None
-        self.assertEqual(image.pixelColor(0, 0).name(), "#ff0000")
-        self.assertEqual(image.pixelColor(1, 0).name(), "#00ff00")
+        assert image is not None and image.image is not None
+        self.assertEqual(image.image.pixelColor(0, 0).name(), "#ff0000")
+        self.assertEqual(image.image.pixelColor(1, 0).name(), "#00ff00")
 
     def test_unreadable_frame_bytes_show_a_decode_error(self) -> None:
         class _Broken(_Extractor):

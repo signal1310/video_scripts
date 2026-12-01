@@ -635,10 +635,15 @@ def measure_run(
     def watch_pair(pair: object) -> None:
         if not isinstance(pair, FramePair):
             return
-        original = pair.original
         pair_times.append(time.perf_counter())
+        # - 비용 마이크로벤치는 기준 이미지 한 장이 필요한데 재생 쌍은 프레임을 그대로 실으므로
+        #   실측 스크립트에서만 한 번 변환해 둠(재생 경로는 변환하지 않음)
         if not pair_images:
-            pair_images.append(original.copy())
+            source = pair.original.image
+            if source is None and pair.original.frame is not None:
+                source = pair.original.frame.toImage()
+            if source is not None and not source.isNull():
+                pair_images.append(source.copy())
 
     primary_starts: list[int] = []
     secondary_starts: list[int] = []

@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 
 from PyQt6.QtCore import QPoint, QRect, Qt, pyqtSignal
-from PyQt6.QtGui import QImage, QKeyEvent
+from PyQt6.QtGui import QKeyEvent
 from PyQt6.QtWidgets import QVBoxLayout, QWidget
 
 from src.core.analysis.frame_compare import (
@@ -38,7 +38,7 @@ from src.gui.dialogs import frame_compare_layout as layout
 from src.gui.dialogs import frame_compare_meta as compare_meta
 from src.gui.dialogs.frame_compare_canvas import MODE_TOGGLE
 from src.gui.dialogs.frame_compare_meta import CompareSession
-from src.gui.dialogs.frame_compare_player import ComparePlaybackEngine, FramePair
+from src.gui.dialogs.frame_compare_player import ComparePlaybackEngine, FramePair, FramePayload
 from src.gui.dialogs.frame_compare_shortcuts import (
     CompareKeyController,
     CompareShortcutHandlers,
@@ -522,7 +522,9 @@ class FrameCompareView(QWidget):
         if original.isNull() or compared.isNull():
             self._show_error(IMAGE_DECODE_ERROR)
             return
-        self._apply_frames(original, compared)
+        self._apply_frames(
+            FramePayload.of_image(original), FramePayload.of_image(compared)
+        )
 
     def _on_extraction_failed(self, outcome: object) -> None:
         """추출 실패 사유를 오버레이에 표시"""
@@ -530,11 +532,15 @@ class FrameCompareView(QWidget):
             self._show_error(outcome.error)
 
     def _apply_frames(
-        self, original: QImage, compared: QImage, *, crop: QRect | None = None
+        self,
+        original: FramePayload,
+        compared: FramePayload,
+        *,
+        crop: QRect | None = None,
     ) -> None:
         """프레임 쌍을 캔버스에 넘기고, 새 세션의 첫 프레임만 맞춤으로 다시 맞춤
 
-        - 정밀 추출 프레임은 이미 잘려 있으므로 크롭 없이 넘어옴
+        - 재생 쌍은 디코딩 프레임을 그대로, 정밀 추출 프레임은 이미 잘린 이미지를 받음
         """
         reset_view = self._reset_view_pending
         self._reset_view_pending = False

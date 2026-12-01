@@ -1583,6 +1583,16 @@ class TestSavingSamplePrediction(_ServiceCase):
         self.assertIs(item.state, EncodeState.DONE)
         self.assertIsNone(item.sample_predicted_bytes)
 
+    def test_process_priority_from_settings_reaches_every_sample_process(self) -> None:
+        """EncodeSettings 우선순위가 사전 예측 샘플과 본 인코딩 프로세스에 모두 적용되는지 검증"""
+        path = self._source()
+        settings = dataclasses.replace(self._settings(), process_priority="below_normal")
+        encoder = _FakeEncoder(sample_bytes=1)
+        item = self._run_one(path, settings, encoder=encoder)
+        self.assertIs(item.state, EncodeState.DONE)
+        self.assertTrue(encoder.priorities)
+        self.assertEqual(set(encoder.priorities), {"below_normal"})
+
     def test_sample_phase_events_precede_main_phase(self) -> None:
         """샘플 예측 구간 이벤트 뒤에 본 인코딩 단계 이벤트가 나가는지 검증"""
         path = self._source()
@@ -2409,6 +2419,19 @@ class TestCompatLevelFlow(_ServiceCase):
         main = encoder.main_calls[0]
         self.assertEqual(main[main.index("-cq:v:0") + 1], "22.0")
         self.assertIsNone(item.tuned_quality)
+
+    def test_compat_samples_receive_the_configured_priority(self) -> None:
+        """호환성 기준 샘플 프로세스도 설정 우선순위로 시작하는지 검증"""
+        path = self._source()
+        settings = dataclasses.replace(
+            self._nvenc_settings(COMPAT_LEVEL_L62), process_priority="below_normal"
+        )
+        encoder = self._encoder()
+        item = self._run_one(path, settings, encoder=encoder)
+        self.assertIs(item.state, EncodeState.DONE)
+        compat_calls = [call for call in encoder.calls if self._is_compat_sample(call)]
+        self.assertTrue(compat_calls)
+        self.assertEqual(set(encoder.priorities), {"below_normal"})
 
     def test_cancellation_during_compat_samples_keeps_original(self) -> None:
         """호환성 기준 샘플 중 중단하면 본 인코딩 없이 대기로 돌리고 원본을 유지하는지 검증"""

@@ -467,6 +467,17 @@ class _QualityTracker:
         return 0, ""
 
 
+class _PriorityRecorder(_FakeProcess):
+    """적용된 우선순위를 모으는 가짜 프로세스"""
+
+    def __init__(self, args: Sequence[str], seen: list[str]) -> None:
+        super().__init__(args, size=1000, cancel=None)
+        self._seen = seen
+
+    def set_priority(self, name: str) -> None:
+        self._seen.append(name)
+
+
 class TestTuneQualityForVideo(unittest.TestCase):
     """탐색 서비스가 실제 샘플 경로와 취소, 지표 대체를 올바로 엮는지 확인"""
 
@@ -484,6 +495,27 @@ class TestTuneQualityForVideo(unittest.TestCase):
             self.assertLessEqual(len(result.probes), 4)
             self.assertIsNotNone(result.best_probe)
             self.assertGreater(result.best_quality, 22.0)
+
+    def test_process_priority_reaches_tuning_sample_processes(self) -> None:
+        """tune_quality_for_video가 설정 우선순위를 샘플 프로세스마다 적용하는지 확인"""
+        with TemporaryDirectory() as tmp:
+            seen: list[str] = []
+            tracker = _QualityTracker()
+
+            def _factory(args: Sequence[str], _on_line: Callable[[str], None]) -> _FakeProcess:
+                tracker.factory(args, _on_line)
+                return _PriorityRecorder(args, seen)
+
+            result = tune_quality_for_video(
+                job=_job(),
+                plan=_plan(tmp),
+                process_factory=_factory,
+                metric_runner=tracker.runner,
+                process_priority="below_normal",
+            )
+            self.assertTrue(result.converged)
+            self.assertTrue(seen)
+            self.assertEqual(set(seen), {"below_normal"})
 
     def test_downscale_plan_uses_job_size_for_metric_geometry(self) -> None:
         """축소 계획 탐색이 TuneJob의 원본 크기로 지표 기하를 맞추는지 확인"""
@@ -770,6 +802,27 @@ class TestSampleTunerCache(unittest.TestCase):
             self.assertEqual(calls, [])
             self.assertEqual(cache.count(), 1)
 
+    def test_cached_tune_forwards_process_priority(self) -> None:
+        """tune_quality_cached가 설정 우선순위를 샘플 탐색까지 넘기는지 확인"""
+        with TemporaryDirectory() as tmp:
+            tracker = _QualityTracker()
+            seen: list[str] = []
+
+            def _factory(args: Sequence[str], on_line: Callable[[str], None]) -> _FakeProcess:
+                tracker.factory(args, on_line)
+                return _PriorityRecorder(args, seen)
+
+            tune_quality_cached(
+                job=_job(),
+                plan=_plan(tmp),
+                cache=self._cache(tmp),
+                process_factory=_factory,
+                metric_runner=tracker.runner,
+                process_priority="below_normal",
+            )
+            self.assertTrue(seen)
+            self.assertEqual(set(seen), {"below_normal"})
+
     def test_cache_hit_after_the_file_is_moved_or_renamed(self) -> None:
         """같은 내용의 파일을 옮기거나 이름을 바꿔도 저장된 정밀 결정을 다시 쓰는지 확인"""
         with TemporaryDirectory() as first_dir, TemporaryDirectory() as second_dir:
@@ -878,6 +931,28 @@ class TestCompareDownscaleSamples(unittest.TestCase):
             self.assertTrue(comparison.use_downscale)
             self.assertEqual(comparison.reason, "candidate_smaller")
             self.assertLess(comparison.candidate_probe.bitrate_kbps, comparison.original_probe.bitrate_kbps)
+
+    def test_process_priority_reaches_comparison_sample_processes(self) -> None:
+        """compare_downscale_samples가 설정 우선순위를 비교 샘플 프로세스에 적용하는지 확인"""
+        with TemporaryDirectory() as tmp:
+            seen: list[str] = []
+
+            def _factory(args: Sequence[str], _on_line: Callable[[str], None]) -> _FakeProcess:
+                return _PriorityRecorder(args, seen)
+
+            tracker = _QualityTracker(at_baseline=99.0, slope=0.1)
+            service.compare_downscale_samples(
+                job=_job(),
+                original_plan=_plan(tmp, quality=26.0),
+                candidate_plan=_plan(tmp, quality=22.0, scale_filter="scale=1920:1080"),
+                baseline_quality=22.0,
+                protect_quality=26.0,
+                process_factory=_factory,
+                metric_runner=tracker.runner,
+                process_priority="low",
+            )
+            self.assertTrue(seen)
+            self.assertEqual(set(seen), {"low"})
 
     def test_missing_source_size_keeps_original_without_measurement(self) -> None:
         """원본 화소 크기가 없으면 샘플 인코딩 없이 원본 해상도를 유지하는지 확인"""
@@ -1022,6 +1097,30 @@ class TestCompareDownscaleCache(unittest.TestCase):
             )
             self.assertEqual(first, second)
             self.assertTrue(first.original_probe.measurable)
+
+    def test_cached_comparison_forwards_process_priority(self) -> None:
+        """compare_downscale_cached가 설정 우선순위를 비교 샘플 프로세스로 넘기는지 확인"""
+        with TemporaryDirectory() as tmp:
+            seen: list[str] = []
+            tracker = _QualityTracker(at_baseline=99.0, slope=0.1)
+
+            def _factory(args: Sequence[str], on_line: Callable[[str], None]) -> _FakeProcess:
+                tracker.factory(args, on_line)
+                return _PriorityRecorder(args, seen)
+
+            compare_downscale_cached(
+                job=_job(),
+                candidate_plan=_plan(tmp, scale_filter="scale=1920:1080"),
+                original_plan=_plan(tmp),
+                candidate_probe=QualityProbe(quality=24.0, vmaf=98.5, ssim=0.998),
+                original_quality=26.0,
+                cache=self._cache(tmp),
+                process_factory=_factory,
+                metric_runner=tracker.runner,
+                process_priority="below_normal",
+            )
+            self.assertTrue(seen)
+            self.assertEqual(set(seen), {"below_normal"})
 
     def test_cancelled_comparison_is_not_saved(self) -> None:
         with TemporaryDirectory() as tmp:

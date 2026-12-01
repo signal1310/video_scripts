@@ -155,6 +155,7 @@ class PreciseQualityTuner:
         tune: TuneCall | None = None,
         compare: CompareCall | None = None,
         delta_max: float | None = None,
+        process_priority: str | None = None,
     ) -> None:
         self._ffmpeg: str = ffmpeg_exec
         self._factory: ProcessFactory = process_factory
@@ -165,6 +166,7 @@ class PreciseQualityTuner:
         self._tune: TuneCall = tune if tune is not None else tune_quality_cached
         self._compare: CompareCall = compare if compare is not None else compare_downscale_cached
         self._delta_max: float | None = delta_max
+        self._priority: str | None = process_priority
 
     def __call__(self, batch_id: int, job: EncodeJob, plan: EncodePlan) -> PreciseTuneOutcome | None:
         """정밀 결정을 실행. 취소로 중단했으면 None"""
@@ -196,6 +198,7 @@ class PreciseQualityTuner:
             control=self._control,
             batch_id=batch_id,
             delta_max=self._delta_max,
+            process_priority=self._priority,
         )
         if self._abort.is_set():
             return None
@@ -277,6 +280,7 @@ class PreciseQualityTuner:
             process_factory=self._factory,
             ffmpeg_exec=self._ffmpeg,
             cancel_event=self._abort,
+            process_priority=self._priority,
         )
 
     def _notify(

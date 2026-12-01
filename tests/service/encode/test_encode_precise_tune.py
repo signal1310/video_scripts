@@ -345,6 +345,40 @@ class TestDownscaleComparisonWiring(_TunerCase):
         assert outcome is not None
         self.assertEqual(outcome.decision, DECISION_KEEP_ORIGINAL)
 
+    def test_process_priority_is_forwarded_to_tuning_and_comparison(self) -> None:
+        """PreciseQualityTuner가 설정 우선순위를 정밀 탐색과 축소 비교 호출에 전달하는지 검증"""
+        comparison = DownscaleComparison(
+            True,
+            QualityProbe(quality=22.0, vmaf=99.0, ssim=0.999, bitrate_kbps=900.0),
+            QualityProbe(quality=26.0, vmaf=99.0, ssim=0.999, bitrate_kbps=1200.0),
+            COMPARE_CANDIDATE_SMALLER,
+        )
+        tune_calls: list[dict[str, Any]] = []
+        compare_calls: list[dict[str, Any]] = []
+
+        def _tune(**kwargs: Any) -> TuneResult:
+            tune_calls.append(kwargs)
+            return _converged(24.0)
+
+        def _compare(**kwargs: Any) -> DownscaleComparison:
+            compare_calls.append(kwargs)
+            return comparison
+
+        tuner = PreciseQualityTuner(
+            ffmpeg_exec="ffmpeg",
+            process_factory=lambda _args, _line: None,  # type: ignore[arg-type,return-value]
+            abort=threading.Event(),
+            emit=self.events.append,
+            cache=SampleTunerCache(os.path.join(self.tmp, "video_cache.sqlite3")),
+            tune=_tune,
+            compare=_compare,
+            process_priority="below_normal",
+        )
+        outcome = tuner(7, _downscale_job(self.tmp), _downscale_plan(self.tmp))
+        assert outcome is not None
+        self.assertEqual(tune_calls[0]["process_priority"], "below_normal")
+        self.assertEqual(compare_calls[0]["process_priority"], "below_normal")
+
     def test_manual_output_resolution_skips_the_comparison(self) -> None:
         tuner = self._tuner_with_compare(None)
         job = replace(_downscale_job(self.tmp), manual_downscale=True)

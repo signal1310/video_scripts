@@ -202,6 +202,25 @@ class TestSampleSizeMeasure(unittest.TestCase):
         measure, _produced = self._measure([10, 20, 30, 40, 50], cancelled=True)
         self.assertIsNone(measure(self.plan, 22.0))
 
+    def test_process_priority_reaches_compat_sample_processes(self) -> None:
+        """호환성 샘플 측정이 설정 우선순위를 샘플 프로세스마다 적용하는지 검증"""
+        seen: list[str] = []
+
+        class _PriorityProcess(_SampleProcess):
+            def set_priority(self, name: str) -> None:
+                seen.append(name)
+
+        def factory(args: Sequence[str], _cb: object) -> _SampleProcess:
+            return _PriorityProcess(args, 10, 0)
+
+        measure = sample_size_measure(
+            batch_id=1, source_path=os.path.join(self._tmp.name, "in.mp4"), duration_sec=40.0,
+            ffmpeg_exec="ffmpeg", process_factory=factory,
+            abort=threading.Event(), process_priority="low",
+        )
+        self.assertEqual(measure(self.plan, 22.0), 50)
+        self.assertEqual(seen, ["low"] * 5)
+
     def test_control_cancel_reports_cancelled(self) -> None:
         """중단 이벤트로 취소된 제어에서는 샘플을 띄우지 않고 None을 돌려주는지 검증"""
         abort = threading.Event()

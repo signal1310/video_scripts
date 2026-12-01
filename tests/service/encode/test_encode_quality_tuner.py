@@ -57,6 +57,17 @@ class _FakeSampleProcess:
         return None
 
 
+class _RecordingSampleProcess(_FakeSampleProcess):
+    """시작한 샘플 프로세스에 적용된 우선순위를 모으는 가짜 프로세스"""
+
+    def __init__(self, args: Sequence[str], size_by_quality: dict[str, int], seen: list[str]) -> None:
+        super().__init__(args, size_by_quality)
+        self._seen = seen
+
+    def set_priority(self, name: str) -> None:
+        self._seen.append(name)
+
+
 class TestEncodeQualityTuner(unittest.TestCase):
     """샘플 확인 2회 조정, 단계 이벤트, 본 인코딩 재시도 감시를 검증"""
 
@@ -231,6 +242,35 @@ class TestEncodeQualityTuner(unittest.TestCase):
                 stopper.join(1.0)
                 self.assertTrue(attempt.cancelled)
                 self.assertGreaterEqual(len(cancelled_procs), 1)
+
+    def test_tune_and_encode_forwards_process_priority_to_sample_processes(self) -> None:
+        """tune_and_encode가 설정 우선순위를 1차 샘플 프로세스에 전달하는지 검증"""
+        layout = parse_stream_layout({"streams": [{"index": 0, "codec_type": "video", "codec_name": "h264"}]})
+        with TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "in.mp4")
+            Path(src).write_bytes(b"x" * 10_000_000)
+            job = EncodeJob(
+                filename="in.mp4", root_dir=tmp, source_path=src, source_size=10_000_000,
+                source_mtime_ns=1, source_duration_sec=60.0, source_ext="mp4", fps=30.0,
+                quality=22.0, purpose=GatePurpose.KEYFRAME_FIX, output_size=None,
+                scale_filter=None, maxrate_kbps=None,
+            )
+            plan = build_encode_plan(
+                source_path=src, part_path=os.path.join(tmp, "out.mp4.part"),
+                output_path=os.path.join(tmp, "out.mp4"), source_ext="mp4",
+                encoder="hevc_nvenc", quality=22.0, fps=30.0, layout=layout,
+                container_policy=CONTAINER_POLICY_MP4, tag_value="v=1;q=22.0",
+            )
+            seen: list[str] = []
+            tune_and_encode(
+                batch_id=1, job=job, plan=plan, layout=layout, ffmpeg_exec="ffmpeg",
+                process_factory=lambda args, _cb: _RecordingSampleProcess(args, {}, seen),
+                abort=threading.Event(), emit=lambda _e: None, build_args=build_sample_ffmpeg_args,
+                run_main=lambda _p, _w: EncodeAttempt(), cancel_for_retry=lambda: True,
+                remove_part=lambda _p: None, process_priority="below_normal",
+            )
+        self.assertTrue(seen)
+        self.assertEqual(set(seen), {"below_normal"})
 
     def test_sample_group_process_propagates_pause_and_resume(self) -> None:
         """SampleGroupProcess가 등록된 프로세스에 일시중지와 재개를 전파하는지 검증"""

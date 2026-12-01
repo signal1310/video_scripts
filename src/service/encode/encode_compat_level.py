@@ -150,11 +150,13 @@ def sample_size_measure(
     process_factory: ProcessFactory,
     abort: threading.Event,
     control: PauseControl | None = None,
+    process_priority: str | None = None,
 ) -> SizeMeasure:
     """대표 구간 샘플(결정 33 기본 5지점 x 2초)의 출력 바이트 합계를 재는 함수를 만듦
 
     - 계획의 호환성 기준과 품질값만 바꿔 같은 샘플 엔진과 본 인코딩 인자로 잼
     - 구간 일부라도 실패하거나 취소되면 크기 비를 믿을 수 없어 None
+    - process_priority를 주면 호환성 샘플도 본 인코딩과 같은 우선순위로 시작
     """
     segments = sample_segments(duration_sec)
 
@@ -173,6 +175,7 @@ def sample_size_measure(
             build_args=build_sample_ffmpeg_args,
             control=control,
             temp_prefix=COMPAT_TEMP_PREFIX,
+            process_priority=process_priority,
         )
         if outcome.cancelled or outcome.succeeded_segments == 0:
             return None

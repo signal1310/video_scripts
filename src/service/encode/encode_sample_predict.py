@@ -99,6 +99,7 @@ def predict_saving_size(
     emit: EventSink | None = None,
     discard_factor: float = SAMPLE_SAVING_DISCARD_FACTOR,
     delta_max: float = PROTECT_CQ_DELTA_MAX,
+    process_priority: str | None = None,
 ) -> SampleSizePrediction | None:
     """절약 목적 영상의 샘플 크기를 예측. 취소되면 None
 
@@ -106,6 +107,7 @@ def predict_saving_size(
     - 예측 전체 크기가 원본 x 중단 기준 배수 이상이면 exceeds_original 참
     - emit이 있으면 구간 완료마다 사전 예측 단계 이벤트를 보내 진행 창에 표시
     - delta_max는 배치의 품질값 자동 조절 한도로, 본 인코딩과 같은 상한을 쓰게 함
+    - process_priority를 주면 병렬 샘플도 본 인코딩과 같은 우선순위로 시작
     """
     segments = sample_segments(job.source_duration_sec)
     sample_duration = sum(segment[1] for segment in segments)
@@ -133,6 +135,7 @@ def predict_saving_size(
         control=control,
         on_segment_done=on_segment,
         temp_prefix=SAMPLE_TEMP_PREFIX,
+        process_priority=process_priority,
     )
     if outcome.cancelled:
         return None

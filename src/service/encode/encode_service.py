@@ -154,6 +154,7 @@ class EncodeRunner:
                 control=self._control,
                 emit=self._emit,
                 delta_max=self._settings.protect_cq_delta_max,
+                process_priority=self._settings.process_priority,
             )
         return self._tuner
 
@@ -355,6 +356,7 @@ class EncodeRunner:
                     process_factory=self._factory,
                     abort=self._abort,
                     control=self._control,
+                    process_priority=self._settings.process_priority,
                 ),
             )
             if self._abort.is_set():
@@ -373,7 +375,8 @@ class EncodeRunner:
                 process_factory=self._factory, abort=self._abort, build_args=build_sample_ffmpeg_args,
                 control=self._control, emit=self._emit,
                 discard_factor=self._settings.sample_saving_discard_factor,
-                delta_max=self._settings.protect_cq_delta_max)
+                delta_max=self._settings.protect_cq_delta_max,
+                process_priority=self._settings.process_priority)
             if prediction is None:
                 return ItemOutcome(EncodeState.PENDING)
             if prediction.succeeded_segments == prediction.total_segments > 0:
@@ -400,6 +403,7 @@ class EncodeRunner:
                 cancel_for_retry=lambda: self._control.cancel_if_running(job.source_path, lambda: None),
                 remove_part=self._remove_part, control=self._control,
                 quality_delta_max=self._settings.protect_cq_delta_max,
+                process_priority=self._settings.process_priority,
             )
         else:
             attempt = self._encode_with_fallback(batch_id, job, plan)

@@ -63,6 +63,17 @@ class _FakeProcess:
         return None
 
 
+class _RecordingProcess(_FakeProcess):
+    """적용된 우선순위를 모으는 가짜 프로세스"""
+
+    def __init__(self, args: Sequence[str], size: int, seen: list[str]) -> None:
+        super().__init__(args, size)
+        self._seen = seen
+
+    def set_priority(self, name: str) -> None:
+        self._seen.append(name)
+
+
 def _inputs(tmp: str) -> tuple[EncodeJob, StreamLayout, EncodePlan]:
     layout = parse_stream_layout(
         {"streams": [{"index": 0, "codec_type": "video", "codec_name": "h264", "bit_rate": str(_SOURCE_KBPS * 1000)}]}
@@ -111,21 +122,39 @@ class TestSampleSizePrediction(unittest.TestCase):
         emit: EventSink | None = None,
         discard_factor: float = SAMPLE_SAVING_DISCARD_FACTOR,
         delta_max: float = PROTECT_CQ_DELTA_MAX,
+        process_priority: str | None = None,
+        seen: list[str] | None = None,
     ):
         job, layout, plan = _inputs(tmp)
+
+        def _factory(args: Sequence[str], _cb: object) -> "_FakeProcess":
+            if seen is None:
+                return _FakeProcess(args, size, fail_names)
+            return _RecordingProcess(args, size, seen)
+
         return predict_saving_size(
             batch_id=1,
             job=job,
             plan=plan,
             layout=layout,
             ffmpeg_exec="ffmpeg",
-            process_factory=lambda args, _cb: _FakeProcess(args, size, fail_names),
+            process_factory=_factory,
             abort=abort if abort is not None else threading.Event(),
             build_args=build_sample_ffmpeg_args,
             emit=emit,
             discard_factor=discard_factor,
             delta_max=delta_max,
+            process_priority=process_priority,
         )
+
+    def test_process_priority_reaches_every_sample_process(self) -> None:
+        """predict_saving_size가 설정 우선순위를 모든 샘플 프로세스에 전달하는지 검증"""
+        with TemporaryDirectory() as tmp:
+            seen: list[str] = []
+            prediction = self._predict(tmp, 1_000_000, process_priority="below_normal", seen=seen)
+        assert prediction is not None
+        self.assertEqual(prediction.succeeded_segments, 5)
+        self.assertEqual(seen, ["below_normal"] * 5)
 
     def test_prediction_below_factor_keeps_encoding(self) -> None:
         with TemporaryDirectory() as tmp:

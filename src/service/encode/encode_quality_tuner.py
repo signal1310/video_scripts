@@ -119,6 +119,7 @@ def _run_sample_pass(
     sample_total: int,
     build_args: Callable[..., list[str]],
     control: PauseControl | None = None,
+    process_priority: str | None = None,
 ) -> int | None:
     """대표 구간들을 병렬로 인코딩하고 출력 바이트 합계를 반환. 취소되면 None"""
     total_segs = len(segments)
@@ -155,6 +156,7 @@ def _run_sample_pass(
         control=control,
         on_segment_done=_emit_phase,
         temp_prefix="d33_sample_",
+        process_priority=process_priority,
     )
     return None if outcome.cancelled else outcome.total_bytes
 
@@ -172,6 +174,7 @@ def run_sample_tuning(
     build_args: Callable[..., list[str]],
     control: PauseControl | None = None,
     quality_delta_max: float = PROTECT_CQ_DELTA_MAX,
+    process_priority: str | None = None,
 ) -> tuple[SampleTuningResult, KeyframeTargetSpec] | None:
     """키프레임 교정 영상의 1~2차 품질 시험을 수행해 목표 품질값과 목표 크기를 반환. 취소되면 None"""
     v_orig = resolve_video_stream_bytes(
@@ -206,6 +209,7 @@ def run_sample_tuning(
         sample_total=2,
         build_args=build_args,
         control=control,
+        process_priority=process_priority,
     )
     if bytes_1 is None:
         return None
@@ -255,6 +259,7 @@ def run_sample_tuning(
         sample_total=2,
         build_args=build_args,
         control=control,
+        process_priority=process_priority,
     )
     if bytes_2 is None:
         return None
@@ -297,6 +302,7 @@ def tune_and_encode(
     remove_part: Callable[[str], None],
     control: PauseControl | None = None,
     quality_delta_max: float = PROTECT_CQ_DELTA_MAX,
+    process_priority: str | None = None,
 ) -> tuple[EncodePlan, EncodeAttempt]:
     """키프레임 교정 영상의 품질 시험, 본 인코딩, 목표 초과 시 1회 재시도까지 수행"""
     tuned = run_sample_tuning(
@@ -311,6 +317,7 @@ def tune_and_encode(
         build_args=build_args,
         control=control,
         quality_delta_max=quality_delta_max,
+        process_priority=process_priority,
     )
     if tuned is None:
         return plan, EncodeAttempt(cancelled=True)

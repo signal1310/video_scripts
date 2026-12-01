@@ -245,6 +245,7 @@ def _measure_probe(
     control: PauseControl | None = None,
     batch_id: int = 0,
     reference_size: tuple[int, int] | None = None,
+    process_priority: str | None = None,
 ) -> QualityProbe:
     """품질값 하나의 표본을 만듭니다: 구간별 샘플 인코딩 뒤 VMAF(없으면 SSIM) 중앙값
 
@@ -253,6 +254,7 @@ def _measure_probe(
     - VMAF 측정이 모두 실패하면 같은 산출물로 SSIM을 재서 대체(결정 18의 지표 우선순위)
     - control을 주면 샘플 프로세스 묶음을 실행 항목으로 등록해 일시중지와 중지가 전파됨
     - `reference_size`는 크롭을 적용한 원본 화소 크기. 지표 모델 선택과 축소 샘플 되돌리기에 씀
+    - `process_priority`를 주면 정밀 결정 샘플도 본 인코딩과 같은 우선순위로 시작
     """
     if not segments or quality <= 0:
         return QualityProbe(quality=quality)
@@ -279,6 +281,7 @@ def _measure_probe(
             control=control,
             temp_prefix=SAMPLE_TUNER_TEMP_PREFIX,
             output_dir=tmp_dir,
+            process_priority=process_priority,
         )
         if outcome.cancelled or outcome.succeeded_segments < outcome.segment_count:
             return QualityProbe(quality=quality)
@@ -386,6 +389,7 @@ def tune_quality_for_video(
     on_probe: Callable[[int, int, float], None] | None = None,
     control: PauseControl | None = None,
     batch_id: int = 0,
+    process_priority: str | None = None,
 ) -> TuneResult:
     """영상 한 개의 품질값 정밀 결정을 실제 샘플 인코딩과 지표 측정으로 수행
 
@@ -396,6 +400,7 @@ def tune_quality_for_video(
     - `on_probe`는 프로브를 재기 직전에 (차례, 전체 상한, 품질값)으로 불려 진행 표시에 씀
     - `control`을 주면 정밀 결정 샘플도 일시중지와 중지 대상이 됨
     - 기준 화소 크기를 모르는 축소 계획은 지표를 잴 수 없으므로 샘플 인코딩 전에 측정 불가로 되돌림
+    - `process_priority`를 주면 샘플 인코딩을 본 인코딩과 같은 우선순위로 돌림
     """
     resolved_target = target if target is not None else TuneTarget()
     spec = get_encoder_spec(job.encoder)
@@ -433,6 +438,7 @@ def tune_quality_for_video(
             control=control,
             batch_id=batch_id,
             reference_size=reference_size,
+            process_priority=process_priority,
         )
 
     return search_quality(
@@ -465,6 +471,7 @@ def compare_downscale_samples(
     black_ratios: Sequence[float] | None = None,
     metric_runner: Callable[[list[str], str], tuple[int, str]] | None = None,
     candidate_probe: QualityProbe | None = None,
+    process_priority: str | None = None,
 ) -> DownscaleComparison:
     """[원본(크롭) 해상도 + 보호 품질값]과 [축소 해상도 + 기준 품질값]을 같은 구간 샘플로 비교
 
@@ -473,6 +480,7 @@ def compare_downscale_samples(
     - 판정은 순수 함수 `compare_downscale`이 맡음
     - 기준 화소 크기는 작업 원본 크기, 없으면 크롭 뒤 크기. 그것도 없으면 축소 샘플을 되돌릴 수 없으므로
       샘플 인코딩 없이 원본 해상도 유지로 판정
+    - `process_priority`를 주면 비교 샘플도 본 인코딩과 같은 우선순위로 돌림
     """
     factory = process_factory if process_factory is not None else default_process_factory
     runner = metric_runner if metric_runner is not None else _metric_runner(cancel_event)
@@ -499,6 +507,7 @@ def compare_downscale_samples(
         has_vmaf=has_vmaf,
         cancel_event=cancel_event,
         reference_size=reference_size,
+        process_priority=process_priority,
     )
     measured_candidate = (
         _measure_probe(
@@ -511,6 +520,7 @@ def compare_downscale_samples(
             has_vmaf=has_vmaf,
             cancel_event=cancel_event,
             reference_size=reference_size,
+            process_priority=process_priority,
         )
         if candidate_probe is None
         else candidate_probe
@@ -566,12 +576,14 @@ def compare_downscale_cached(
     cancel_event: threading.Event | None = None,
     has_vmaf: bool = True,
     metric_runner: Callable[[list[str], str], tuple[int, str]] | None = None,
+    process_priority: str | None = None,
 ) -> DownscaleComparison:
     """축소 비교를 캐시 먼저 확인하고, 없으면 원본 옵션만 샘플 인코딩해 판정한 뒤 저장
 
     - 캐시 키에는 두 옵션의 계획 해시를 함께 넣어 어느 한쪽 계획만 바뀌어도 다시 비교
     - 축소 옵션 프로브는 정밀 탐색이 이미 잰 값을 받아 추가 인코딩 없이 씀
     - 취소된 비교는 오염을 막으려고 저장하지 않음
+    - `process_priority`를 주면 비교 샘플도 본 인코딩과 같은 우선순위로 돌림
     """
     resolved_target = target if target is not None else TuneTarget()
     key = tune_cache_key(
@@ -599,6 +611,7 @@ def compare_downscale_cached(
         has_vmaf=has_vmaf,
         metric_runner=metric_runner,
         candidate_probe=candidate_probe,
+        process_priority=process_priority,
     )
     cancelled = cancel_event is not None and cancel_event.is_set()
     if key is not None and not cancelled and comparison.original_probe.measurable:
@@ -628,11 +641,13 @@ def tune_quality_cached(
     on_probe: Callable[[int, int, float], None] | None = None,
     control: PauseControl | None = None,
     batch_id: int = 0,
+    process_priority: str | None = None,
 ) -> TuneResult:
     """캐시를 먼저 확인하고 없으면 샘플 인코딩으로 탐색한 뒤 결과를 저장
 
     - 6a-2 화면과 인코딩 경로가 그대로 부를 수 있는 단일 진입점
     - 취소된 탐색 결과는 오염을 막으려고 저장하지 않음
+    - `process_priority`를 주면 샘플 인코딩을 본 인코딩과 같은 우선순위로 돌림
     """
     resolved_target = target if target is not None else TuneTarget()
     key = tune_cache_key(
@@ -660,6 +675,7 @@ def tune_quality_cached(
         on_probe=on_probe,
         control=control,
         batch_id=batch_id,
+        process_priority=process_priority,
     )
     cancelled = cancel_event is not None and cancel_event.is_set()
     if key is not None and not cancelled and result.reason != REASON_UNMEASURABLE:

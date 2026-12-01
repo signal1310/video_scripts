@@ -270,6 +270,80 @@ class TestSampleEngine(unittest.TestCase):
         self.assertEqual(outcome.succeeded_segments, 1)
         self.assertEqual([(record.stage, record.exit_code) for record in records], [(STAGE_SAMPLE_ENCODE, 0)])
 
+    def test_sample_pass_applies_process_priority_to_every_segment(self) -> None:
+        """run_sample_pass가 설정 우선순위를 시작한 샘플 프로세스마다 적용하는지 검증"""
+        priorities: list[str] = []
+
+        class _PriorityProc(_FakeProcess):
+            def set_priority(self, name: str) -> None:
+                priorities.append(name)
+
+        with TemporaryDirectory() as tmp:
+            outcome = run_sample_pass(
+                batch_id=1,
+                source_path=os.path.join(tmp, "in.mp4"),
+                plan=_plan(tmp),
+                ffmpeg_exec="ffmpeg",
+                process_factory=lambda args, _cb: _PriorityProc(args, 1, 0),
+                abort=threading.Event(),
+                segments=((0.0, 2.0), (4.0, 2.0), (8.0, 2.0)),
+                quality=22.0,
+                build_args=build_sample_ffmpeg_args,
+                process_priority="below_normal",
+            )
+        self.assertEqual(outcome.succeeded_segments, 3)
+        self.assertEqual(priorities, ["below_normal"] * 3)
+
+    def test_group_set_priority_updates_running_and_future_processes(self) -> None:
+        """set_priority가 실행 중인 프로세스와 이후 시작한 프로세스 모두에 적용되는지 검증"""
+        events: list[str] = []
+
+        class _PriorityProc(_FakeProcess):
+            def __init__(self, label: str) -> None:
+                super().__init__(["python", "out.mp4"], 0, 0)
+                self._label = label
+
+            def start(self) -> None:
+                events.append(f"start:{self._label}")
+
+            def set_priority(self, name: str) -> None:
+                events.append(f"{name}:{self._label}")
+
+        group = SampleGroupProcess()
+        self.assertTrue(group.launch(_PriorityProc("first")))
+        group.set_priority("low")
+        self.assertTrue(group.launch(_PriorityProc("second")))
+        group.set_priority("idle")
+        self.assertEqual(events[:4], ["start:first", "low:first", "start:second", "low:second"])
+        self.assertEqual(sorted(events[4:]), ["idle:first", "idle:second"])
+
+    def test_priority_failure_is_logged_and_pass_continues(self) -> None:
+        """우선순위 변경 실패는 경고만 남기고 샘플 실행을 중단하지 않는지 검증"""
+
+        class _FailingProc(_FakeProcess):
+            def set_priority(self, name: str) -> None:
+                raise OSError("우선순위 변경 실패")
+
+        with TemporaryDirectory() as tmp, self.assertLogs(
+            "src.service.encode.encode_sample_engine", level="WARNING"
+        ) as logs:
+            outcome = run_sample_pass(
+                batch_id=1,
+                source_path=os.path.join(tmp, "in.mp4"),
+                plan=_plan(tmp),
+                ffmpeg_exec="ffmpeg",
+                process_factory=lambda args, _cb: _FailingProc(args, 2, 0),
+                abort=threading.Event(),
+                segments=((0.0, 2.0), (4.0, 2.0)),
+                quality=22.0,
+                build_args=build_sample_ffmpeg_args,
+                process_priority="low",
+            )
+        self.assertEqual(outcome.succeeded_segments, 2)
+        self.assertEqual(outcome.total_bytes, 4)
+        self.assertEqual(len(logs.records), 2)
+        self.assertIn("우선순위", logs.records[0].getMessage())
+
     def test_cancel_in_creation_gap_does_not_start_ffmpeg(self) -> None:
         """프로세스 생성과 시작 사이에 취소가 들어와도 FFmpeg를 띄우거나 명령 기록을 남기지 않는지 검증"""
         events: list[str] = []

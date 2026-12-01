@@ -1,51 +1,79 @@
 # `video_scripts` 6단계 구현계획서 대조 검토 계획서
 
-> 기준일: 2026-11-30 (`main` `ce83dc4` 기준). 세션마다 시작할 때의 `HEAD`를 기록판에 적고 그 커밋의 파일만 읽음 | 역할: **읽기 전용 검토 전담** (브리지 큐, 워커, 병합, 코드 수정 미관여. 실행 검증 `E2E-1`만 2.5절의 예외)
+> 기준일: 2026-11-30 (`main` `ce83dc4` 기준). 세션마다 시작할 때의 `HEAD`를 기록판에 적고 그 커밋의 파일만 읽음 | 역할: 큐 에이전트가 지휘하고 점검 하위 에이전트가 읽기 전용으로 대조함(0.1절). 점검 하위 에이전트는 브리지 큐, 워커, 병합, 코드 수정에 관여하지 않음
 
 ---
 
-## 0. 지휘 에이전트 사용법
+## 0. 지휘 방법
 
 이 문서는 지휘하는 에이전트가 범위를 새로 정하지 않고 그대로 돌리도록 씀. 각 세션의 범위, 읽을 파일, 확인 항목, 보고 양식이 모두 여기 있음.
 
-### 0.1 누가 무엇을 하나
+### 0.1 역할과 띄우는 법
+
+- 사용자는 세션 하나만 띄움. 그 세션이 **큐 에이전트**이며 `REVIEW.md`의 "검토 담당", `VIDEO_ENGINEERING_POLICY_PLAN.md`의 "지휘 에이전트"와 같음
+- 읽기 전용 점검은 세션 ID 하나마다 **점검 하위 에이전트**에 맡김. 띄우는 방식은 둘이며 세션마다 골라도 됨
+  - 자동: 큐 에이전트가 Agent 도구로 띄움(종류 `general-purpose`, 백그라운드). Explore와 Plan 종류는 보고서 파일을 쓸 수 없어 쓰지 않음
+  - 수동: 사용자가 원하는 에이전트(Claude가 아니어도 됨)의 새 대화를 열고, 큐 에이전트가 채워 준 0.3절 지시문을 붙여 넣음. 큐 에이전트에게 "`<세션 ID>` 수동 지시문 줘"라고 하면 됨
+- 사용자 지시(2026-11-30): 6B 점검은 이 절의 표대로 하위 에이전트로 돌림. 모델과 에포트도 아래 표를 따르며, 큐 에이전트는 따로 묻지 않음
+- 브리지 워커는 점검에 쓰지 않음(제한 시간 40분 안에 모듈 20~30개를 읽지 못하고, 근거 없는 `PASS` 위험이 큼)
+
 | 일 | 담당 | 쓰는 것 |
-| :--- | :--- | :--- |
-| 읽기 전용 세션 15개 중 14개 | 지휘 에이전트가 직접, 또는 지휘 에이전트가 띄운 별도 Claude 세션 1개씩(브리지 워커 아님) | 0.3절 시작 문장 |
+| --- | --- | --- |
+| 점검 세션 18회(`X1`~`X3`는 a, b로 나눔) | 점검 하위 에이전트 | 0.3절 지시문 |
+| 결함 확정, 기록판, 핸드오프 | 큐 에이전트 | 0.4절 |
 | `E2E-0` 측정 스크립트 | 브리지 워커 1회 | 8.1절 카드 |
-| `E2E-1` 실행 검증 | 지휘 에이전트(검토 담당) | 8.2절 절차 |
+| `E2E-1` 실행 검증 | 큐 에이전트 | 8.2절 절차 |
 | 결함 수정 | 브리지 워커(`mode: fix`) | 2.7절 핸드오프 양식 |
 | `139-1`, `139-2` | 브리지 워커 | 9절 카드 |
-| `139-3`, 메타 문서 | 지휘 에이전트 | 9.3절 |
+| `139-3`, 메타 문서 | 큐 에이전트 | 9.3절 |
 
-- 큐 파일, 사람 확인 항목, 병합은 브리지 담당 에이전트의 일. 지휘 에이전트가 큐를 직접 고칠 수 없으면 카드 본문과 넣을 순서를 그 담당에게 넘김
-- 동시에 여는 읽기 전용 세션은 2개까지. 같은 파일을 고치는 브리지 작업이 실행 중이면 그 파일이 든 세션은 병합 뒤로 미룸(`tasks.md`의 `allowed_paths`로 확인)
+자동 방식의 모델과 에포트. 수동 방식에서는 같은 줄의 Opus는 그 도구의 최상위 추론 모델, Sonnet은 그다음 등급에 대응시킴
+
+| 대상 | 모델 | 에포트 | 이유 |
+| --- | --- | --- | --- |
+| 큐 에이전트(사용자가 띄움) | Opus | high | 감사 지적 기각, 병합, 멈춤 판단. 큐 루프만 돌 때는 Sonnet high도 되나 결함 확정과 사용자 질문 준비는 Opus |
+| `P2`, `P3-A`, `P4-A`, `P5-A`, `P5-B`, `P6-A` | Opus | high | 비파괴 불변식, 결과 배치, 수식, 상수, 캐시 무효화 대조 |
+| `P3-B`, `P4-B`, `P5-C`, `P6-B`, `X2-a`, `X2-b`, `X3-a`, `X3-b` | Sonnet | high | GUI 계약과 목록형 확인. 빠짐없이 읽는 것이 중요 |
+| `P1`, `X1-a`, `X1-b` | Sonnet | medium | 심볼 검색과 왕복 확인 위주 |
+
+- Haiku는 근거 없는 `PASS` 위험 때문에, max는 비용과 시간 초과 전례(`REVIEW.md` 7.2절) 때문에 쓰지 않음
+- 동시에 띄우는 점검 하위 에이전트는 2개까지. 같은 파일을 고치는 브리지 작업이 실행 중이면 그 파일이 든 세션은 병합 뒤로 미룸(`tasks.md`의 `allowed_paths`로 확인)
+- 큐 파일, 사람 확인 항목, 병합은 큐 에이전트의 일. 점검 하위 에이전트는 보고서 파일만 씀
 
 ### 0.2 지금 할 세션 찾기
-1. 7절 기록판에서 상태가 `대기`인 첫 줄(3절 표의 순서)
+
+1. 7절 기록판에서 상태가 `대기`이고 `queue/refs/review-6b/<세션 ID>.md` 보고서가 아직 없는 첫 줄(3절 표의 순서, `X1`~`X3`는 a 다음 b)
 2. 그 세션의 대상 파일이 실행 중인 브리지 작업의 `allowed_paths`에 들면 건너뛰고 다음 줄
 3. 트랙 B(`P3-B` 이후)는 `IMPLEMENTATION_PLAN.md` 13.5절 순서 4(`E0-B`)가 병합된 뒤에만 시작
 4. 모든 읽기 전용 세션이 끝나면 `E2E-0` -> `E2E-1` -> `139-3`
 
-### 0.3 세션 시작 문장(별도 세션에 그대로 붙임, `<>`만 채움)
+### 0.3 점검 하위 에이전트 지시문(`<>`만 채움)
+
+- 자동: Agent 도구의 prompt로 씀. `subagent_type: general-purpose`, `model`과 `effort`는 0.1절 표, `description`은 `6B <세션 ID> 점검`, 백그라운드 실행
+- 수동: 큐 에이전트가 `<>`를 모두 실제 값(저장소와 브리지 폴더의 절대 경로 포함)으로 채운 전문을 채팅으로 사용자에게 주고, 사용자가 다른 도구의 새 대화에 그대로 붙여 넣음. 채운 경로는 이 문서에 적지 않음
+- 수동 방식의 다른 도구가 저장소 밖에 쓸 수 없으면 지시문 4번 대신 보고서 전문을 답으로 내고, 사용자가 그 답을 큐 에이전트에게 붙여 넣으면 큐 에이전트가 보고서 파일로 저장함
+
 ```
-video_scripts 저장소의 읽기 전용 검토 세션 <세션 ID>를 맡습니다.
-1. AGENTS.md, REVIEW_PLAN_6B.md 2절(판정 태그, 절차, 실행 규칙), 2.7절(보고서 양식)과 해당 세션 절을 읽습니다.
-2. 시작 HEAD를 git rev-parse --short HEAD로 적고, 그 커밋의 파일만 읽습니다. 파일, 큐, 설정을 고치지 않고, 커밋, check.ps1, 앱 실행, 워커 시작을 하지 않습니다.
+video_scripts 저장소(<저장소 경로>)의 읽기 전용 점검 세션 <세션 ID>를 맡습니다. 시작 HEAD는 <hash>입니다.
+0. 이 대화에는 다른 맥락이 없습니다. 필요한 규칙과 범위는 아래 파일에 모두 있으니 추측하지 말고 읽습니다.
+1. AGENTS.md, REVIEW_PLAN_6B.md 2절(판정 태그, 절차, 실행 규칙), 2.7절(보고서 양식)과 <세션 절 번호>절을 읽습니다.
+2. <hash> 커밋의 파일만 읽습니다. 저장소 파일, 큐, 설정을 고치지 않고, 커밋, check.ps1, 앱 실행, 워커 시작, 하위 에이전트 시작을 하지 않습니다. 쓰는 파일은 보고서 하나뿐입니다.
 3. 체크리스트 ID마다 판정 태그 하나와 근거(파일:줄, 테스트 이름)를 적습니다. 근거를 찾지 못하면 PASS로 적지 않고 "미확인"으로 적습니다.
-4. 지적은 확인하는 즉시 보고서 파일 <경로>에 덧붙입니다.
-5. 끝나면 보고서 끝에 "열지 않은 파일" 표와 건수 요약을 적고, 채팅에는 건수와 high/medium 목록만 답합니다.
+4. 지적은 확인하는 즉시 보고서 파일 <브리지 폴더>/queue/refs/review-6b/<세션 ID>.md에 덧붙입니다.
+5. 끝나면 보고서 끝에 "열지 않은 파일" 표와 건수 요약을 적고, 최종 답에는 보고서 경로, 건수, high/medium 목록만 씁니다.
 ```
 
-### 0.4 세션이 끝난 뒤 지휘 에이전트가 할 일
-1. 보고서가 2.7절 양식을 지켰는지 봄. "열지 않은 파일" 표가 없거나 `PASS`에 근거가 없으면 그 ID만 다시 맡김
-2. `high`, `medium` 지적은 지휘 에이전트가 코드를 직접 읽어 확정. 확정한 것만 2.7절 핸드오프로 넘김
-3. 7절 기록판에 시작 HEAD, 건수, 보고서 경로를 적음
+### 0.4 점검이 끝난 뒤 큐 에이전트가 할 일
+
+1. 자동 방식은 완료 알림, 수동 방식은 사용자의 "끝남" 한마디나 답 붙여넣기를 받으면 보고서가 2.7절 양식을 지켰는지 봄. 수동 방식에서 보고서가 답으로만 왔으면 파일로 저장하고 기록판에 "수동, <도구 이름>"을 적음. "열지 않은 파일" 표가 없거나 `PASS`에 근거가 없으면 그 ID만 다시 맡김
+2. `high`, `medium` 지적은 큐 에이전트가 코드를 직접 읽어 확정하고, 확정한 것만 수정 큐 항목으로 넣음(`worker-brief` 스킬)
+3. 7절 기록판에 시작 HEAD, 건수, 보고서 경로를 적음(메타 문서라 커밋은 사용자의 "커밋" 뒤에 모아서)
 4. 같은 결함이 이미 넘어갔으면 ID만 참조(2.5절)
 
 ### 0.5 멈추는 조건
+
 - `high` 확정(원본 손실, 이중 처리, 크래시, 잘못된 결과 배치): 다른 세션을 멈추지 않지만 그 수정이 병합될 때까지 `E2E-1`을 시작하지 않음
-- 세션이 대상 밖 파일을 고쳤거나 고치려 함: 세션을 멈추고 `git status`로 확인. 변경이 있으면 되돌리지 말고 보고
+- 점검 하위 에이전트가 보고서 밖 파일을 고침: `git status`로 확인하고, 변경이 있으면 되돌리지 말고 사용자에게 보고
 - 체크리스트 전제가 코드와 다름(심볼이 없음): 그 ID만 `DOC_DRIFT`로 적고 계속
 
 ---
@@ -53,13 +81,15 @@ video_scripts 저장소의 읽기 전용 검토 세션 <세션 ID>를 맡습니�
 ## 1. 검토 목적, 역할 경계 및 기준선
 
 ### 1.1 목적과 역할 경계
+
 - **목적**: 직접 인코딩 구현계획서(1단계 ~ 6단계, 결정 1 ~ 34)의 요구 사항, 도메인 불변식, 실측 확정 상수, 수용 기준이 실제 코드(`src/`)와 테스트(`tests/`), 사용자 노출 문구(`TERMINOLOGY.md`, F1 도움말)에 누락이나 모순 없이 반영되었는지 단계별로 검증함.
 - **역할 경계**:
-  - 이 검토는 **읽기 전용**으로 수행하며, 브리지 큐(`tasks.md`, `queue/`, `checks/`), 구현 워커 구동, 브랜치 병합, 제품 코드 수정은 별도 브리지 관리 에이전트가 담당함(단, `E2E-1` 실행 검증의 임시 폴더 인코딩은 2.5절 예외 적용).
-  - 발견한 코드 결함은 브리지 관리 에이전트가 즉시 수정 큐 브리프로 옮길 수 있는 표준 형식(심각도, `파일:줄`, 재현 근거, 기대 동작)으로 정리함.
+  - 이 검토는 **읽기 전용**으로 수행하며, 브리지 큐(`tasks.md`, `queue/`, `checks/`), 구현 워커 구동, 브랜치 병합, 제품 코드 수정은 큐 에이전트가 담당함(단, `E2E-1` 실행 검증의 임시 폴더 인코딩은 2.5절 예외 적용).
+  - 발견한 코드 결함은 큐 에이전트가 즉시 수정 큐 브리프로 옮길 수 있는 표준 형식(심각도, `파일:줄`, 재현 근거, 기대 동작)으로 정리함.
   - 문서 노후 항목은 최종 메타 문서 커밋 후보 목록으로 누적함.
 
 ### 1.2 기준선 스냅샷 (`97bad47` 측정, 착수 시 스크립트 출력이 기준)
+
 - **코드 규모**: `src/` 342개 모듈(패키지 초기화 파일 제외, 약 98,000줄), `tests/` 대응 테스트 스위트.
 - **구현 현황**: 1 ~ 4단계, 5단계(`5f`, `5a`, `5b`, `5c`, `5d-1` ~ `5d-6`, `5e`), 6단계 `6a`와 `6b` 1차 F1 갱신(`5db49e8`)까지 `main` 병합 완료. `6b` 최종 점검과 정기 통합 리뷰가 남은 상태.
 - **모듈 크기 현황** (`scripts/verify_module_size.py`):
@@ -70,8 +100,9 @@ video_scripts 저장소의 읽기 전용 검토 세션 <세션 ID>를 맡습니�
   - 기준선 234건 -> 잔여 **104건** (`modules_without_test` 51건, `unexecuted_functions` 52건, `nondeterministic_functions` 1건).
 
 ### 1.3 기준 문서 5종 역할
+
 | 문서 | 대조 시 역할 |
-| :--- | :--- |
+| --- | --- |
 | [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) | 활성 결정(4, 5, 6, 8, 22, 25, 27), 아키텍처/인코더 표/데이터 형식(4절), 1/2/`5d`/6단계 명세(5절), 수용 기준(6절), 결정 요약 표(8절), 유효 규칙과 열린 항목(13.2, 13.4절) |
 | [`IMPLEMENTATION_HISTORY.md`](IMPLEMENTATION_HISTORY.md) | 완료 결정 원문(결정 1 ~ 3, 7, 9 ~ 21, 23, 24, 26, 28 ~ 34), 3단계/4단계/5단계 완료 하위 단계 명세(5.3 ~ 5.5절), 용어 승인 기록(11절) |
 | [`IMPLEMENTATION_MEASUREMENTS.md`](IMPLEMENTATION_MEASUREMENTS.md) | 12.1 ~ 12.27절 실측 수치와 확정 상수 근거 (`K`, 크기 보정 계수, VMAF/SSIM 경계, 평탄 여백, 5d-1 스케일러/연속축소/10비트/AV1/레벨 6.2) |
@@ -83,22 +114,24 @@ video_scripts 저장소의 읽기 전용 검토 세션 <세션 ID>를 맡습니�
 ## 2. 검토 방법론 및 판정 기준
 
 ### 2.1 판정 태그 (6종)
+
 모든 체크리스트 항목은 아래 6가지 중 하나로 판정하며, 추정 없이 실제 코드 `파일:줄`과 테스트 이름을 근거로 적음.
 
 | 태그 | 의미 | 후속 조치 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `PASS` | 계획서 요구/불변식/상수와 실제 코드, 테스트가 일치 | 근거(`파일:줄`, 테스트명) 기록 후 종결 |
-| `DEFECT` | 계획서 요구 누락, 수식/상수 불일치, 불변식 위반, 논리 버그 (`high` / `medium` / `low`) | 브리지 관리 에이전트용 결함 핸드오프 목록에 등록 |
+| `DEFECT` | 계획서 요구 누락, 수식/상수 불일치, 불변식 위반, 논리 버그 (`high` / `medium` / `low`) | 큐 에이전트용 결함 핸드오프 목록에 등록 |
 | `EVOLVED` | 앞단계 명세가 뒷단계의 승인된 결정으로 의도적 교체/확장됨 | 뒷단계 세션 체크리스트로 검증 책임 이관 |
 | `DOC_DRIFT` | 코드는 최신 승인 방향대로 정상 동작하나 계획서/도움말/문서가 낡음 | 메타 문서 또는 `6b` F1 갱신 목록에 등록 |
 | `POLICY_PENDING` | 코드는 현재 계획과 맞지만 `VIDEO_ENGINEERING_POLICY_PLAN.md`가 바꾸거나 없앨 예정인 항목 | 현재 동작의 안전(원본 보존, 오류, 크래시)만 확인하고 수치와 문구는 깊이 대조하지 않음(2.4절) |
 | `MANUAL_CHECK` | 실제 FFmpeg/NVENC/VR 기기, 휴지통/전원, 라이트/다크 육안 등 코드만으로 판정 불가 | 실기 확인 체크리스트에 모아 사용자에게 보고 |
 
 ### 2.2 앞단계 -> 뒷단계 진화 매핑표 (오탐 방지 기준)
+
 1 ~ 4단계 명세 중 5 ~ 6단계에서 의도적으로 교체된 항목은 앞단계 검토 시 `EVOLVED`로 표시하고 최종 구현 단계에서 검증함.
 
 | 원래 명세 (단계/결정) | 진화된 최종 형태 (검증 세션) |
-| :--- | :--- |
+| --- | --- |
 | 2단계 초기값 `K=6.0`, `+4.0` 고정 보호 품질값 (결정 2, 4) | 4단계 인코더별 실측 `K`/크기 보정(`P4-A`), 5단계 연속 보호 품질값 식(`P5-B`) |
 | 3단계 고정 8규격 + 16:9 박스 + 고정 `-maxrate` (결정 5, 6) | 5단계 연속 배율 + `최대 해상도 기준` 3모드 + 일반화 `-maxrate` + 방안 B 0초 상향(`P5-B`) |
 | 3단계 8-bit `main` 고정, H.264/HEVC 4종 활성, `-level:v auto` 고정 (결정 22, 25, 27) | 5단계 10-bit SDR 유지(`p010le`/`yuv420p10le`/`main10`), AV1 2종 시험 기반 활성, `호환성 기준`(자동 / 레벨 6.2 보정)(`P5-B`) |
@@ -108,16 +141,18 @@ video_scripts 저장소의 읽기 전용 검토 세션 <세션 ID>를 맡습니�
 | 4단계 `4e` 별도 화질 비교 창 + PNG 임시 파일 추출 (결정 34) | 5단계 `5f` 미리 보기 창 단일 OS 창 통합 + PyAV 메모리 디코더 + BMP/`split` 폴백(`P5-C`) |
 
 ### 2.3 세션별 표준 검토 절차
+
 1. **체크리스트 고정**: 해당 세션의 계획서 절, 결정 원문, 실측 상수 표를 먼저 읽고 체크리스트 항목을 확정.
 2. **소스 정독**: 대상 `src/` 모듈의 진입점, 상수, 분기 조건, 예외 처리, 호출처를 직접 읽고 줄 번호 기록.
 3. **테스트 대조**: 대응 `tests/` 모듈의 테스트 이름과 단언 범위를 확인(핵심 경계값/회귀 테스트가 비어 있으면 `low`/`medium` 보강 제안).
 4. **보고서 작성(2.7절 양식)**: 판정표(전체 체크리스트 ID의 태그, 근거 `파일:줄`, 대응 테스트), 코드 결함(`DEFECT`, 심각도/위치/현상/근거/기대 동작/재현 테스트 조건), 문서 노후(`DOC_DRIFT`), 실기 확인(`MANUAL_CHECK`), 열지 않은 파일, 건수 요약을 2.7절 양식에 맞춰 기록.
 
 ### 2.4 정책 전환과 겹치는 항목(`POLICY_PENDING`)
+
 곧 바뀔 값을 샤나 기준으로 정밀 대조하는 낭비를 막고, 전환 뒤에도 남는 안전 규칙은 빠뜨리지 않기 위한 표.
 
 | 체크리스트 | 줄이는 것 | 그래도 확인하는 것 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `P3A-03` | 샤나 기본 디코딩 구성의 근거 | CPU 1회 재시도, 취소 중 재시도 금지, 인터레이스 건너뜀 |
 | `P4A-01`, `P2-03` | 상수 값의 최적성 | 같은 상수를 판정, 예측, 인코딩이 함께 쓰는지(기준 정의 하나) |
 | `P5B-01`, `P5B-03` | 규격 상한과 연속 배율의 적정성 | 겹침 우선순위, 표시 값과 실제 명령 값의 일치 |
@@ -125,6 +160,7 @@ video_scripts 저장소의 읽기 전용 검토 세션 <세션 ID>를 맡습니�
 | `P6A-03` | 원본 채택 때의 최대 비트레이트 값 | 이어 하기에서 같은 비교를 반복하지 않는지 |
 
 ### 2.5 실행 규칙
+
 - 보고서는 브리지 `queue/refs/review-6b/<세션 ID>.md`에 하나씩 쓰고, 지적은 확인 즉시 적음(중단되어도 남게). 이 문서의 7절 기록판에는 건수와 경로만 적음
 - 읽기 전용: 워커 시작, 큐, 병합, 코드와 문서 수정, 커밋, `check.ps1`, 실제 앱 실행 금지. 대상 파일을 고치는 브리지 작업이 있으면 그 파일은 병합 뒤로 미루고 기록판에 적음
 - 예외 `E2E-1`: 검토 담당이 직접 인코딩을 실행함. 입력은 합성 영상과 `_ref/clips` 사본, 출력과 작업 DB, 설정은 임시 폴더만 쓰고, 실제 `data/*`와 원본 변경, 제품 코드와 문서 수정, 큐, 병합, 커밋 금지는 똑같이 적용
@@ -133,6 +169,7 @@ video_scripts 저장소의 읽기 전용 검토 세션 <세션 ID>를 맡습니�
 - 앞 세션에서 나온 결함이 뒤 세션에서 다시 나오면 ID만 참조
 
 ### 2.6 `6b` 완료 조건
+
 1. 전 세션 보고서가 있고 `high` 0건, `medium` 0건(또는 사용자가 보류를 승인)
 2. `E2E-1`(실행 검증, 8.2절) 통과
 3. 정기 리뷰 미리뷰 구간이 3.1절대로 정리됨
@@ -141,6 +178,7 @@ video_scripts 저장소의 읽기 전용 검토 세션 <세션 ID>를 맡습니�
 6. 깨끗한 `main`에서 `check.ps1` 통과, 트리 해시 기록, 메타 문서 커밋(사용자 "커밋" 뒤)
 
 ### 2.7 보고서 양식과 증거 요건
+
 - 파일: 브리지 `queue/refs/review-6b/<세션 ID>.md`. 세션 하나에 하나
 - 증거: `PASS`는 구현 `파일:줄`과 그 동작을 단언하는 테스트 이름이 **둘 다** 있어야 함. 테스트가 없으면 `PASS`가 아니라 `DEFECT low`(테스트 공백). 줄 번호는 시작 HEAD 기준
 - 심각도 예: `high` 보관 폴더의 기존 파일을 덮어씀, 원본 교체가 사후 게이트 전에 일어남, 재처리 방지 태그가 있는 결과가 다시 대상이 됨 / `medium` 설정이 저장은 되나 실행에 반영되지 않음, 캐시가 다른 설정의 결과를 재사용함, 표시 값과 명령 값이 다름 / `low` 문구, 중복 코드, 테스트 공백, 낡은 주석
@@ -172,7 +210,7 @@ video_scripts 저장소의 읽기 전용 검토 세션 <세션 ID>를 맡습니�
 PASS n / DEFECT high n, medium n, low n / EVOLVED n / DOC_DRIFT n / POLICY_PENDING n / MANUAL_CHECK n / 미확인 n
 ```
 
-- 핸드오프(브리지 담당에게 넘길 때): 결함 절을 그대로 넘기고, 머리말 후보로 `allowed_paths`(지적 파일과 대응 테스트)와 `allow_gui`(GUI 파일이면 true)를 덧붙임. 브리프 본문은 브리지 담당이 `worker-brief` 스킬로 영어로 씀
+- 핸드오프(큐 에이전트가 수정 큐 항목을 만들 때): 결함 절을 그대로 쓰고, 머리말 후보로 `allowed_paths`(지적 파일과 대응 테스트)와 `allow_gui`(GUI 파일이면 true)를 덧붙임. 브리프 본문은 큐 에이전트가 `worker-brief` 스킬로 영어로 씀
 
 ---
 
@@ -203,7 +241,7 @@ flowchart LR
 ```
 
 | 순서(권장) | 세션 ID | 페이즈 | 핵심 영역 | 관련 결정 | 예상 소요 | 상태 |
-| :---: | :--- | :--- | :--- | :--- | :---: | :---: |
+| --- | --- | --- | --- | --- | --- | --- |
 | 1 | **P1** | 1단계 | 분류 실행 경로 제거, 스캔 제외, 불변식 문구 | 결정 1, 21 | 10 ~ 15분 | [ ] |
 | 2 | **P2** | 2단계 | 판정 모델, 기준 품질, 용량 추정, 예외 규칙 | 결정 2, 3, 4 | 15 ~ 20분 | [ ] |
 | 3 | **P3-A** | 3단계(코어/서비스) | 직접 인코딩 실행, 게이트, 배치, 태그/이력, 조기중단, KF 탐색, 캐시/잠금 | 결정 7 ~ 11, 14 ~ 17, 22, 24, 28, 29 A, 30, 31, 33 | 30 ~ 35분 | [ ] |
@@ -226,10 +264,11 @@ flowchart LR
 ---
 
 ### 3.1 추가 범위(`X1`~`X3`)와 실행 검증(`E2E-1`)
+
 계획서 대조 11개 세션은 계획서 항목 기준이라, 이름이나 폴더로 지정되지 않은 모듈이 **128개(약 31,500줄, 전체의 약 3분의 1)** 남음. 이를 빈틈없이 덮기 위해 추가 범위 3개 세션(`X1`~`X3`)과 정적 대조로 잡을 수 없는 동작을 확인하는 실행 검증(`E2E-1`)을 함께 편성함.
 
 | 순서 | 세션 ID | 범위 | 핵심 확인 | 분할 |
-| :---: | :--- | :--- | :--- | :--- |
+| --- | --- | --- | --- | --- |
 | 트랙 A 끝 | **X1** 기반과 저장(4.7절) | `core` 직속, `core/analysis` 나머지, `core/settings`, `core/encode`의 진행/요약/배치 기록, `service` 직속과 `service/encode` 나머지(`analysis_probe`, `classifier_service`, `designations_backup`, `analysis_work_records` 등) | DB 동시 접근과 연결 닫기, 손상 보존, 설정 왕복과 잘못된 값 정규화, 되돌리기 기록, 내용 식별 키, 취소 이벤트 | `core` / `service` 2회 |
 | 트랙 B | **X2** 앱 틀과 컨트롤러(4.7절) | `gui` 직속, `gui/controllers`, `gui/menus` | 워커와 Qt 객체 경계, 창 종료 순서, `QThread` 취소와 대기, 실행 중 설정 변경, 신호 중복 연결, 실패 때 버튼 상태 복구 | 직속과 메뉴 / 컨트롤러 2회 |
 | 트랙 B | **X3** 위젯과 스타일, 진단(4.7절) | `gui/widgets`, `gui/styles`, `core/diagnostics` | 하드코딩 색, 임시 문구, 접근성 이름, 키보드 경로, 로그에 개인 경로나 파일 이름이 남는 범위 | 위젯 / 나머지 2회 |
@@ -239,10 +278,11 @@ flowchart LR
 - **정기 리뷰 미리뷰 구간**: 계획서 13.5절 기록으로는 `eccf941` 이후 약 330개 커밋이 미리뷰이고, 브리지 `queue/refs/`에는 `2240d38~95fa4b4`, `bec64ad..7d10142` 보고서가 있음. 커밋 순으로 모두 읽는 대신 이 세션들(현재 코드 전수)로 갈음하고, 전 세션이 끝나면 13.5절에 기준 커밋을 기록함(2026-11-30 사용자 확정, 정책 문서 `U6`)
 
 ### 3.2 `139-6b-final-check` 분할
+
 지금의 139 초안은 그대로 시작할 수 없음: `allowed_paths`가 없고, 제한 시간 45분이 브리지 하드 제한(40분)을 넘으며, 워커가 고칠 수 없는 `TODO.md`와 검토 담당의 일(정기 리뷰, 사람 확인)이 섞여 있음. 다음으로 나눔.
 
 | 항목 | 담당 | 내용 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `139-1` | 워커(구조만) | `help_concepts_page.py`를 절 묶음 단위 모듈로 분리. 화면 HTML 무변화를 테스트로 고정. `E0-B` 병합 뒤(9.1절 카드) |
 | `139-2` | 워커 | 6절의 사실 오류(8비트 문구, 기능 표 누락)와 `test_help_sync`의 `5d` 단언. 호환성 기준 설명은 새로 쓰지 않음(제거 예정. 9.2절 카드) |
 | `139-3` | 검토 담당 | 정기 리뷰 기록, 사람 확인 정리, `TODO.md`, 메타 문서(9.3절) |
@@ -254,11 +294,12 @@ flowchart LR
 ## 4. 페이즈별 상세 대조 체크리스트 (1단계 ~ 6단계)
 
 ### 4.1 1단계 (`P1`): 분류 실행 경로 제거
+
 - **기준 문서**: `IMPLEMENTATION_PLAN.md` 5.1절, 10절, `IMPLEMENTATION_HISTORY.md` 3절 결정 1, 21.
 - **대조 대상**: `src/` 전체 심볼 검색, [`config.py`](src/core/config.py), [`file_fingerprint.py`](src/core/analysis/file_fingerprint.py), [`file_manager.py`](src/core/analysis/file_manager.py), [`encode_paths.py`](src/core/encode/encode_paths.py), [`AGENTS.md`](AGENTS.md) 5절.
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `P1-01` | 제거 대상 심볼 잔여 참조 0건 | `pseudo_classify_mode`, `classify_manifest`, `shana_presets`, `dir_standard_cq22`, `dir_low_quality_keyframe`, `dir_downscale_prefix`, 실제 분류 이동/복원 함수 및 메뉴/단축키가 `src/`와 `tests/`에 남아 있지 않은지 검색 확인 |
 | `P1-02` | 유지 대상 기능 및 판정 식별자 보존 | 분석, 판정, 권장 처리, 예상 용량, 예외 규칙, 출력 해상도 지정, 미리 보기 유지; `ClassifierConfig`, `ClassifierSession`, `VideoClassifier`, `classification_policy.py` 의도적 유지 확인 |
 | `P1-03` | 지문 분리 및 스캔 제외 인터페이스 연결 | `file_fingerprint.py` 분리 유지, `file_manager.py`의 `excluded_dirnames`가 `encode_paths.excluded_folder_names`(보관/별도 출력 폴더)와 연결되어 재스캔을 막는지 확인 |
@@ -267,11 +308,12 @@ flowchart LR
 ---
 
 ### 4.2 2단계 (`P2`): 판정 모델 정비
+
 - **기준 문서**: `IMPLEMENTATION_PLAN.md` 5.2절, 3절 결정 4, `IMPLEMENTATION_HISTORY.md` 3절 결정 2, 3.
 - **대조 대상**: [`config.py`](src/core/config.py), [`models.py`](src/core/models.py), [`smart_action.py`](src/core/smart_action.py), [`quality_target.py`](src/core/quality_target.py), [`evaluator.py`](src/core/evaluation/evaluator.py), [`quality_metrics.py`](src/core/evaluation/quality_metrics.py), [`size_estimator.py`](src/core/evaluation/size_estimator.py), [`classification_policy.py`](src/core/evaluation/classification_policy.py), [`exception_rules.py`](src/core/evaluation/exception_rules.py).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `P2-01` | `baseline_cq` 설정 계약 | `analysis.encode.baseline_cq` 기본 `22.0`, 경계 `16.0 ~ 30.0`, `from_dict`/`to_dict`/`collect_setting_bounds` 일관성 |
 | `P2-02` | 기준 비트레이트 $B_{\text{base}}(Q)$ 수식 | $B_{\text{ref}} \times 2^{(22.0 - Q)/K}$ 구현 확인, 코덱 가중치(`codec_weights`)와 척도 매핑의 이중 보정 없음 확인 |
 | `P2-03` | 목표 품질값 반영 용량 추정(결정 3) | 영상 스트림 예상 용량 $\times 2^{-\Delta/K}$ ($\Delta = Q_{\text{out}} - Q_{\text{base}}$)이 보호 경로, 기준 변경, 정밀 결정에 공통 적용되는지, 오디오 스트림은 품질 계수에서 제외되는지 확인 |
@@ -284,6 +326,7 @@ flowchart LR
 ### 4.3 3단계 (`P3-A`, `P3-B`): 직접 인코딩 및 샤나 동치 재현
 
 #### 세션 `P3-A`: 3단계 코어/서비스 및 도메인 불변식
+
 - **기준 문서**: `IMPLEMENTATION_HISTORY.md` 3절 결정 7, 9, 10, 11, 14, 15, 16, 17, 24, 28, 29 A, 30, 31, 33, 5.3절, `IMPLEMENTATION_PLAN.md` 3절 결정 8, 4.4 ~ 4.5절, 13.2절, `AGENTS.md` 5절.
 - **대조 대상**:
   - `src/core/`: [`encode_tag.py`](src/core/encode_tag.py), [`app_version.py`](src/core/app_version.py), [`mp4_boxes.py`](src/core/mp4_boxes.py), [`mp4_xtra.py`](src/core/mp4_xtra.py), [`encode_fingerprint.py`](src/core/encode_fingerprint.py), [`file_sharing.py`](src/core/file_sharing.py), [`probe_parser.py`](src/core/probe_parser.py)
@@ -292,7 +335,7 @@ flowchart LR
   - `src/service/`: `analysis_store.py`, `analysis_store_schema.py`
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `P3A-01` | **비파괴 불변식(`AGENTS.md` 5절, 결정 9)** | `.part` 임시 파일 생성 -> 사후 게이트 통과 전 원본 무변경 -> `move_without_overwrite` 배치(실패 시 롤백 후 `replace_pending`, 원본/결과 동시 보존) -> 별도 폴더 덮어쓰기 예외가 `separate_output` + 명시 선택 + 게이트 통과 뒤에만 허용되고 보관 폴더는 절대 예외 없음 확인 |
 | `P3A-02` | 별도 출력 상대 경로 및 타임스탬프/여유공간 | `separate_output` 하위 폴더 계층 재현, `os.utime` 원본 수정 시각 보존, 여유 공간 `< 원본 x 1.1` 건너뜀, 경로 예약 충돌(`encode_path_claims.py`) 건너뜀 확인 |
 | `P3A-03` | 키프레임, 타이밍, 디코딩, 인터레이스(결정 7, 14, 15) | `-g round(fps)`(시간 기반 `-force_key_frames` 미사용), `-fps_mode passthrough`, `DecodeMode.SHANA_DEFAULT`(HEVC/AV1 HW 자동, 나머지 SW, `-threads 0 -thread_type frame`) + CPU 1회 재시도, `field_order` in `{tt, bb, tb, bt}` 건너뜀 |
@@ -304,11 +347,12 @@ flowchart LR
 | `P3A-09` | FFmpeg 능력, 캐시 보존, 공유 핸들(결정 11, 30, 31) | 최소 FFmpeg 5.1 검증, DB 손상 시 `.corrupt-<ns>` 보존(작업 기록 보호), `PROBE_VERSION` 업그레이드 규칙(`probe_version_rules.py`), `file_sharing.py` Windows 삭제 허용 공유 읽기 핸들 |
 
 #### 세션 `P3-B`: 3단계 GUI, 설정, 외부 갱신 계약
+
 - **기준 문서**: `IMPLEMENTATION_HISTORY.md` 3절 결정 11, 16, 17, 23, 24, 32, 5.3절 커밋 5, `IMPLEMENTATION_PLAN.md` 13.2절.
 - **대조 대상**: [`execution_sections.py`](src/gui/settings/execution_sections.py), [`encode_coordinator.py`](src/gui/controllers/encode_coordinator.py), [`encode_controller.py`](src/gui/controllers/encode_controller.py), [`external_resync.py`](src/gui/controllers/external_resync.py), [`encode_close.py`](src/core/encode/encode_close.py), `src/gui/dialogs/encode_*` (진행 창, 확인/재개/카운트다운/영향 트리).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `P3B-01` | 결정 24 설정 키 13종 UI 왕복 | `ffmpeg_path`, `ffprobe_path`, `result_policy`, `archive_dirname`, `output_dirname`, `container_policy`, `concurrent_jobs`, `prevent_sleep`, `after_complete`, `process_priority`, `name_conflict`, `encode_tag_mode`, `encode_tag_name` 화면 연결 및 저장/복원 왕복 확인 |
 | `P3B-02` | 결정 11 FFmpeg 상태/비활성 사유 | 설정 FFmpeg 상태 영역(경로, 버전, 인코더, `libvmaf`, 사유), FFmpeg 미달 시 시작 비활성 + 툴팁, HW->CPU 재시도 표시 확인 |
 | `P3B-03` | 결정 23 진행 화면 정보 항목 체크리스트 | 파일별(이름, 프레임, q, 현재 BR, 진행/길이, 속도/경과/남은시간, 현재/예상최종/판정예상 크기, 실시간 BR 그래프+기준선+maxrate선, 목표품질/해상도/인코더/디코딩방식*, 일시중지/즉시중지) 및 전체 패널 항목 대조 (*디코딩방식 미표시는 `TODO.md` 7절 편차와 대조) |
@@ -320,11 +364,12 @@ flowchart LR
 ### 4.4 4단계 (`P4-A`, `P4-B`): 측정 엔진, 화질 분석, 모델 보정, 화질 비교 뷰어
 
 #### 세션 `P4-A`: 4단계 실측 상수, 측정 엔진, 화질 분석 코어, 결정 29 B 샘플 예측
+
 - **기준 문서**: `IMPLEMENTATION_HISTORY.md` 3절 결정 19, 20, 29 B/C, 5.4절, `IMPLEMENTATION_MEASUREMENTS.md` 12.16 ~ 12.18절, `IMPLEMENTATION_PLAN.md` 3절 결정 27.
 - **대조 대상**: [`quality_target.py`](src/core/quality_target.py), [`quality_metrics.py`](src/core/evaluation/quality_metrics.py), [`size_estimator.py`](src/core/evaluation/size_estimator.py), [`sample_points.py`](src/core/sample_points.py), [`quality_probe.py`](src/core/quality_probe.py), [`frame_analysis.py`](src/core/analysis/frame_analysis.py), [`frame_analysis_store.py`](src/service/frame_analysis_store.py), [`encode_sample_engine.py`](src/service/encode/encode_sample_engine.py), [`encode_sample_predict.py`](src/service/encode/encode_sample_predict.py).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `P4A-01` | 12.16 ~ 12.17절 실측 상수 코드 대조 | `ENCODER_QUALITY_BITRATE_K`, `ENCODER_SIZE_FACTORS`, 동일 VMAF 인코더 매핑 식(`to_encoder_quality`), 10-bit SDR 여유치, `ROUNDTRIP_VMAF_THRESHOLD`(98.0), `ROUNDTRIP_SSIM_THRESHOLD`(0.996)가 실측 승인 수치와 1:1 일치하는지 확인 |
 | `P4A-02` | 공통 구간 배치 및 무효 구간 규칙(결정 19) | `sample_points.py`의 10 ~ 90% 균등 배치, 20초 미만 1구간, 겹침 회피, 검은 화면 50% 이상 제외, 최저 규격 40dB(단색) 제외, 유효 구간 중앙값 및 0건 시 측정 불가 처리 확인 |
 | `P4A-03` | VMAF/SSIM 명령 및 대체, 단일 빌더 재사용 | 4K(`vmaf_4k_v0.6.1`) vs 일반(`vmaf_v0.6.1`) 모델 선택, `libvmaf` 부재 시 SSIM 대체, 샘플 인코딩이 `build_encode_plan` + `build_sample_ffmpeg_args`를 단일 재사용하는지 확인 |
@@ -332,11 +377,12 @@ flowchart LR
 | `P4A-05` | VR 감지 및 보호(결정 27), FFT 제거 확인 | `Spherical Mapping`/`Stereo 3D` 스트림 부가 정보 감지, 2:1 고해상도 추정 보호, `frame_analysis_store` 캐시 키(`is_vr_protected` 일치) 확인; 미채택 2D FFT/numpy 의존성 잔존 0건 확인 |
 
 #### 세션 `P4-B`: 4단계 화질 분석 및 화질 비교 GUI 계약
+
 - **기준 문서**: `IMPLEMENTATION_HISTORY.md` 3절 결정 19, 34, 5.4절 `4d`/`4e`, `IMPLEMENTATION_PLAN.md` 13.2절 `4d`/`4e` 편차.
 - **대조 대상**: [`frame_analysis_columns.py`](src/gui/table/frame_analysis_columns.py), [`frame_analysis_cells.py`](src/gui/table/frame_analysis_cells.py), [`frame_analysis_controller.py`](src/gui/controllers/frame_analysis_controller.py), `src/gui/dialogs/frame_compare*.py`, [`exporters.py`](src/gui/dialogs/exporters.py).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `P4B-01` | 화질 분석 3열, CSV, 캐시 복원 규칙 | 활성 화면/축소 후보/측정 지표 열 표시, CSV 내보내기 포함, 화질 분석 완료 시에만 열 자동 표시(캐시 복원 시 숨김 설정 보존), 미리 보기 정보 표시 제외(13.2절 편차) 확인 |
 | `P4B-02` | 수동 VR 보호 토글 및 시작 확인 VR 경고 | 수동 VR 보호 토글 시 해당 영상 캐시 삭제 후 재분석, 시작 확인 창 VR 경고 표시 확인 |
 | `P4B-03` | 화질 비교 뷰어 3모드 및 동기화 확대(결정 34) | 분할선/즉시 전환/좌우 비교 3모드, 1:1 ~ 400% 동기화 확대/팬, 세 진입점(미리 보기 창, 메인 표 우클릭, 인코딩 결과 목록), 원본 교체 비교 및 보관 원본 해석 확인 |
@@ -346,11 +392,12 @@ flowchart LR
 ### 4.5 5단계 (`P5-A`, `P5-B`, `P5-C`): 고속화, 크롭, `5d` 화질 고도화, `5e` 명령, `5c`/`5f` UX 통합
 
 #### 세션 `P5-A`: `5a`, `5b`, `5b-2` 화질 분석 고속화 및 4면 여백/크롭 일원화
+
 - **기준 문서**: `IMPLEMENTATION_HISTORY.md` 3절 결정 19, 20, 5.5절 `5a-1` ~ `5b-2`, `IMPLEMENTATION_PLAN.md` 5.7절(`PyAV` vs `ffmpeg.exe`), `IMPLEMENTATION_MEASUREMENTS.md` 12.19, 12.21 ~ 12.23절.
 - **대조 대상**: [`frame_analysis.py`](src/core/analysis/frame_analysis.py), [`frame_scan.py`](src/core/analysis/frame_scan.py), [`frame_margins.py`](src/core/analysis/frame_margins.py), [`hdr_tone_map.py`](src/core/analysis/hdr_tone_map.py), [`frame_fast_metrics.py`](src/core/analysis/frame_fast_metrics.py), [`frame_analysis_runner.py`](src/core/analysis/frame_analysis_runner.py), [`frame_analysis_service.py`](src/service/frame_analysis_service.py).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `P5A-01` | 화질 분석 3모드 및 적응형 라운드(`5a-2`) | 1패스 `split` SSIM 공통 모집단(같은 화면 `inf` 제외 규칙), 적응형 지점 확장(조기 확정/경계 확장), 최저 통과 후보 단 1개 VMAF(`n_subsample=2`) 검증 및 실패 시 바로 윗 규격 역상승 확인 |
 | `P5A-02` | PyAV 9지점 스캔 및 `5.7절` 역할 분담 | `frame_scan.py`의 PyAV 1회 오픈 Y평면 스캔, 표시 회전 좌표 전치, 실패/실행기 주입 시 CLI 폴백, `failed_points`와 검은 화면 구분, `crop_only`(`5b-2`) 단독 실행 확인 |
 | `P5A-03` | 4면 비대칭 합집합, 평탄 여백, 보류 규칙(`5b`, 12.21/12.23) | 상하좌우 독립 합집합, 면별 2%(또는 8px) 스냅, 짝수 정렬, 90% 경계(`ACTIVE_AREA_NO_BARS_RATIO`), 비검은 평탄 여백 9중 7지점 합의(`frame_margins.py`), 반화소 혼합 경계/밝은 과충격 1줄 보정, 어두운 근거 제외 시 `여백 확인 필요` 자동 크롭 보류, `구간별 여백 차이` 감지 확인 |
@@ -358,11 +405,12 @@ flowchart LR
 | `P5A-05` | HDR 톤매핑 분석 및 VR/전역/개별 제어 | `hdr_tone_map.py` 필터 부재 시 사유 처리, VR 보호 시 자동 크롭 금지, 전역 크롭 토글 및 영상별 크롭 제외/사용자 지정 활성 화면 우선순위 확인 |
 
 #### 세션 `P5-B`: `5d-1` ~ `5d-6` 화질 고도화 및 `5e` FFmpeg 명령 조회
+
 - **기준 문서**: `IMPLEMENTATION_PLAN.md` 3절 결정 4, 5, 6, 8, 22, 25, 27, 4.3 ~ 4.4절, 5.5절 `5d` 잔여 재수립, `IMPLEMENTATION_HISTORY.md` 5.5절 `5e`, `IMPLEMENTATION_MEASUREMENTS.md` 12.25절.
 - **대조 대상**: [`resolution_tiers.py`](src/core/resolution_tiers.py), [`downscale_resolver.py`](src/core/evaluation/downscale_resolver.py), [`encoder_specs.py`](src/core/encoder_specs.py), [`encode_plan.py`](src/core/encode/encode_plan.py), [`ffmpeg_command.py`](src/core/encode/ffmpeg_command.py), [`compat_level.py`](src/core/compat_level.py), [`encoder_trial.py`](src/core/encode/encoder_trial.py), [`encode_compat_level.py`](src/service/encode/encode_compat_level.py), [`encode_sample_predict.py`](src/service/encode/encode_sample_predict.py), [`command_history.py`](src/core/command_history.py).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `P5B-01` | `5d-2` 방안 A(일반화 `maxrate` + 연속 보호 품질값) | `target_optimal_kbps x 1.4~1.5` 100k 올림 + 규격 상한 캡핑(`-bufsize` 2배), 축소 경로(및 정밀 결정 원본 선택)에만 적용, $Q_{\text{protect}} = \text{clamp}(Q_{\text{base}} + K \log_2(1/r_{\text{target}}),\ Q_{\text{base}},\ Q_{\text{base}} + 6.0)$ 확인 |
 | `P5B-02` | `5d-2` 방안 B(0초 품질값 자동 상향) | 샘플 5구간 예측 비트레이트가 목표(`target_optimal_kbps x 1.15`) 초과 시 추가 샘플 없이 $\Delta Q = K \log_2(\text{예측}/\text{목표})$로 상향(상한 `Q_base + 6.0`), 진행 창과 결과 사유 기록 확인 |
 | `P5B-03` | `5d-3` 연속 배율 축소, `최대 해상도 기준`, 겹침 규칙(결정 5) | $s = (r_{\text{src}}/r_{\text{low}})^{1/(2\alpha)}$, `OUTPUT_DIM_ALIGN`(4) 내림, 95% 미세 축소 가드, `max_resolution_basis`(`short_side` 기본 / `pixel_area` / `box`), 겹침 우선순위(직접 지정 > 화질 분석/최대해상도/비트레이트맞춤 중 가장 작은 크기)와 동률 사유 표시 순서(최대 해상도 > 화질 분석 > 비트레이트 맞춤), 스케일러 기본값이 12.25절 확정안과 일치하는지 확인 |
@@ -372,11 +420,12 @@ flowchart LR
 | `P5B-07` | `5e` FFmpeg 명령 조회 및 기록 | `command_history.py` 링 버퍼(최대 2000건, 비영속, 원본 영상 경로 보존), `ffmpeg_command.py` 한 줄 명령/영상 인자 요약, 표 `인자` 열(기본 숨김)/복사/작업 기록 탭 연결 확인 |
 
 #### 세션 `P5-C`: `5c` UX/설정 개편 및 `5f` 미리 보기/비교 통합
+
 - **기준 문서**: `IMPLEMENTATION_HISTORY.md` 5.5절 `5c-1` ~ `5c-6d`, `5f`, `IMPLEMENTATION_PLAN.md` 0.4절, 5.5절(2026-11-25 설정 UI 노출 합의), 13.2절 `5f` 편차.
 - **대조 대상**: `src/gui/settings/`, `src/gui/table/`, `src/gui/dialogs/`(통합 인코딩 창, 데이터 정리, 예외 규칙), `src/gui/preview/`, [`frame_compare_decoder.py`](src/service/frame_compare_decoder.py), [`frame_compare_service.py`](src/service/frame_compare_service.py), [`data_cleanup_service.py`](src/service/data_cleanup_service.py).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `P5C-01` | `5c-1` 축소 후보 기본 자동 반영 및 3단계 안전망 | `auto_apply_frame_target` 기본 켬, 전용 판정 사유 분리, 비교 창 1클릭 확정(`축소 안 함`/`이 규격으로 지정`) + `Ctrl+Z` 되돌리기 연동 확인 |
 | `P5C-02` | `5c-4`, `5c-5`, `5c-6` 화면 통합 및 설정 노출 범위 | 단일 통합 인코딩 창(요약/진행/결과 3탭, 캡슐 제어 바), 5범주 좌측 사이드바 설정(2026-11-25 합의: AV1/`최대 해상도 기준` 노출, 10비트/연속축소/일반화 maxrate/샘플 배수는 내부 고정), 데이터 정리 범위 판정 및 휴지통 없는 드라이브 `.part` 보존, 표 그룹 묶기/열 프리셋/경로 자동완성/예외 규칙 팝오버 확인 |
 | `P5C-03` | `5f` 미리 보기-화질 비교 단일 창 통합 및 하이브리드 재생 | 단일 OS 창 전환(`preview_modes.py`), PyAV `PersistentFrameDecoder` 정지 시크/1프레임 이동 + 표시 회전/실패 시 BMP `split` 폴백, 실시간 재생 `QMediaPlayer`+`QVideoSink` 유지(5.7절 원칙), 세션 내 영상별 재생 위치 기억 확인 |
@@ -387,22 +436,24 @@ flowchart LR
 ### 4.6 6단계 (`P6-A`, `P6-B`): 품질값 정밀 결정 및 프로젝트 최종 점검
 
 #### 세션 `P6-A`: `6a` 품질값 정밀 결정
+
 - **기준 문서**: `IMPLEMENTATION_PLAN.md` 5.6절 `6a`, `IMPLEMENTATION_HISTORY.md` 3절 결정 18.
 - **대조 대상**: [`precise_tune_policy.py`](src/core/encode/precise_tune_policy.py), [`sample_tuner.py`](src/core/evaluation/sample_tuner.py), [`sample_tuner_service.py`](src/service/sample_tuner_service.py), [`sample_tuner_cache.py`](src/service/sample_tuner_cache.py), [`encode_precise_tune.py`](src/service/encode/encode_precise_tune.py).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `P6A-01` | 결정 18 적용 범위 정책 | 설정 `precise_quality_mode`(`selective` 기본 / `all` / `off`), `selective` 조건(절약 목적 + 과화질 / `r` 경계 `+-0.15` / 축소 후보)이 `precise_tune_policy.py`에 정확히 구현됐는지 확인 |
 | `P6A-02` | 이진 탐색 수렴, 시간 상한, VMAF 대체 | 복잡 패턴 -> 낮은 품질값, 정적 패턴 -> 높은 품질값 수렴, 3 ~ 4회 탐색 및 시간 상한, `libvmaf` 부재 시 SSIM 대체 및 결과 표시 확인 |
 | `P6A-03` | 축소 비교 및 원본 선택 시 `maxrate` | `[원본(크롭) 해상도 + 보호 품질값]` vs `[축소 해상도 + 기준 품질값]` 원본 크기 업스케일 비교(직접 지정/미확정 제외), 원본 해상도 채택 시 `original_resolution_maxrate_kbps` 적용 확인 |
 | `P6A-04` | 정밀 결정 캐시 무효화 및 `5d` 연동 | 파일 지문/인코더/기준 품질/크롭/스케일러/호환성 기준 변경 시 정밀 결정 캐시 키가 충돌하지 않고 안전하게 무효화되는지 확인 |
 
 #### 세션 `P6-B`: `6b` F1 도움말, 용어, CUI/노트북, 최종 점검
+
 - **기준 문서**: `IMPLEMENTATION_PLAN.md` 5.6절 `6b`, 6.1 ~ 6.2절, 13.2절, 13.4절, `TERMINOLOGY.md`, `AGENTS.md` 1 ~ 6절.
 - **대조 대상**: `src/gui/help/`(6모듈), `tests/gui/help/`(7모듈), `src/cui/`(3모듈), [`classifier.py`](src/classifier.py), [`TERMINOLOGY.md`](TERMINOLOGY.md), [`ARCHITECTURE.md`](ARCHITECTURE.md), [`README.md`](README.md), [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md), [`TODO.md`](TODO.md).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `P6B-01` | `프로그램 안내` 탭([`help_guide_pages.py`](src/gui/help/help_guide_pages.py)) | 4단계 작업 흐름, 판정표, FAQ(8비트 낡은 문구 정정), 주요 기능 표에 `5d-3` ~ `5d-5` 반영(`5d-6` 호환성 기준은 `E0-B` 제거 대상이라 제외), `205` 설정 설명과 모순 없음 확인 |
 | `P6B-02` | `판정 원리` 탭([`help_concepts_page.py`](src/gui/help/help_concepts_page.py)) | 1000줄 상한 여유 확보(`139-1` 분리 결과 확인, 기준선 992줄), 1 ~ 7절 수식/예시가 실제 `VideoEvaluator`/`estimate_after_size_mb`/`5d` 연속축소, 10비트, AV1과 일치하고 제거된 `호환성 기준`(레벨 6.2) 잔여 문구가 없는지 확인 |
 | `P6B-03` | `용어 사전`/`고급 활용` 탭 및 동기화 테스트 | [`glossary_data.py`](src/gui/help/glossary_data.py) 자리표시자/신규 용어/금지 문자 검사, 창 전용 단축키 표 누락 없음, [`test_help_sync.py`](tests/gui/help/test_help_sync.py)에 `5d` 항목 단언 포함 여부 확인 |
@@ -416,10 +467,11 @@ flowchart LR
 - 대응 테스트는 `tests/<같은 경로>/test_<모듈>.py`. 없으면 `scripts/test_coverage_exceptions.json`의 `modules_without_test` 항목인지 확인하고 그대로 적음
 
 #### 세션 `X1-a`: `core` 기반 모듈
+
 - 대상: `src/core/` 직속 `workspace_paths`, `logging_setup`, `paths`, `formatting`, `eta`, `exceptions`, `sorting`, `codec_groups` / `src/core/analysis/` `prober`, `volume_identity`, `system_probe`, `reanalysis_notice` / `src/core/encode/` `encode_progress_values`, `encode_impact`, `encode_batch_book`, `encode_summary`, `encode_progress_view`, `encode_start_state`, `encode_progress_run` / `src/core/evaluation/reanalysis_display` / `src/core/settings/` `state_codec`, `ui_state`, `shortcuts`, `app_state`, `undo_history`, `preview_info`
 
 | ID | 대조 항목 | 확인 포인트 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `X1-01` | 설정과 화면 상태 왕복 | `state_codec`, `ui_state`, `app_state`: 알 수 없는 키 무시, 형이 틀린 값과 범위 밖 값이 기본값으로 정규화, 저장 -> 읽기 왕복이 같은 값 |
 | `X1-02` | 되돌리기 기록 | `undo_history`: 상한을 넘을 때 가장 오래된 것부터 버림, 되돌린 뒤 새 동작이 다시 하기 기록을 지움 |
 | `X1-03` | 단축키 | `shortcuts`: 중복 키 검출, 사용자 변경이 기본값을 덮는 순서, 빈 값 처리 |
@@ -431,10 +483,11 @@ flowchart LR
 | `X1-09` | 잡다한 순수 함수 | `formatting`, `sorting`, `codec_groups`, `exceptions`, `reanalysis_*`, `system_probe`, `preview_info`: 경계 입력(0, 음수, NaN, 빈 문자열)과 사용되지 않는 공개 함수 |
 
 #### 세션 `X1-b`: `service` 기반 모듈
+
 - 대상: `src/service/` 직속 `analysis_probe`, `classifier_service`, `analysis_work_records`, `frame_analysis_schema`, `designations_backup`, `session`, `frame_override_rows`, `cache`, `frame_analysis_record`, `designation_content`, `analyzed_dirs`, `analysis_timing`, `sql_transaction` / `src/service/encode/` `encode_preview`, `encode_events`, `encode_ports`
 
 | ID | 대조 항목 | 확인 포인트 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `X1-10` | 트랜잭션과 연결 | `sql_transaction`, `cache`: 예외 때 롤백, 연결을 닫는 경로가 모든 반환에 있음, 다른 스레드에서 같은 연결을 쓰지 않음 |
 | `X1-11` | 스키마와 손상 | `frame_analysis_schema`, `frame_analysis_record`, `analysis_work_records`: 버전 올림 규칙, 옛 행을 읽을 때 기본값, 손상 DB 보존(`.corrupt-<ns>`)과 작업 기록 보호 |
 | `X1-12` | 분석 실행 | `analysis_probe`, `classifier_service`, `analysis_timing`, `analyzed_dirs`: 취소 전파, 부분 실패 때 나머지 결과 보존, 제외 폴더(`excluded_folder_names`) 적용 |
@@ -442,10 +495,11 @@ flowchart LR
 | `X1-14` | 인코딩 미리 보기와 이벤트 | `encode_preview`, `encode_events`, `encode_ports`: 미리 보기 경로가 실제 실행과 같은 경로 함수(`resolve_output_path`)를 씀, 이벤트가 워커 스레드에서 Qt 객체를 만지지 않음 |
 
 #### 세션 `X2-a`: `gui` 직속과 메뉴
+
 - 대상: `src/gui/` 직속 11개 `main_window`, `theme`, `diagnostics_qt`, `constants`, `footer_summary`, `frame_analysis_skip`, `crash_notice_bar`, `media_stage`, `logging_bridge`, `shared_file_handle`, `log_file` / `src/gui/menus/` 11개 `menu_bar`, `manual_target_menu`, `menu_view`, `menu_analysis`, `menu_file`, `menu_edit`, `dynamic_menus`, `menu_selection`, `menu_encode`, `menu_base`, `menu_callbacks`
 
 | ID | 대조 항목 | 확인 포인트 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `X2-01` | 창 종료 순서 | `main_window`의 `closeEvent`: 인코딩 확인 -> 워커 취소와 대기 -> DB 닫기 순서, 종료 중 신호가 파괴된 위젯을 부르지 않음 |
 | `X2-02` | 로그 다리 | `logging_bridge`, `log_file`, `shared_file_handle`: 워커 스레드 로그가 큐드 신호로만 화면에 감, 파일 핸들 닫기 |
 | `X2-03` | 테마와 상수 | `theme`, `constants`: 다크, 라이트, 시스템 전환에서 팔레트 토큰만 씀(3절), 하드코딩 색 0건 |
@@ -453,10 +507,11 @@ flowchart LR
 | `X2-05` | 직속 잔여 | `footer_summary`, `frame_analysis_skip`, `crash_notice_bar`, `media_stage`, `diagnostics_qt`: 근거 없는 초기 문구, 미연결 장식 컨트롤(3.1절) |
 
 #### 세션 `X2-b`: 컨트롤러
+
 - 대상: `src/gui/controllers/` 29개 중 계획서 세션이 다루지 않는 `session_controller`, `data_cleanup_controller`, `dialog_coordinator`, `shortcuts_controller`, `frame_compare_controller`, `task_runner`, `frame_cache_loader`, `encode_item_actions`, `manual_target_controller`, `frame_analysis_worker`, `worker`, `frame_analysis_targets`, `frame_progress_buffer`, `restore_flow`, `encode_cleanup`, `restore_resolver`, `encode_result_feed`, `frame_analysis_min_tier`, `report_evaluator`, `frame_analysis_events`, `encode_completion`, `encode_worker`, `frame_review_flags`, `encode_trash`, `chip_filter_sync`
 
 | ID | 대조 항목 | 확인 포인트 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `X2-06` | 스레드 경계 | `worker`, `task_runner`, `frame_analysis_worker`, `encode_worker`, `report_evaluator`: `run()` 안에서 Qt 위젯 접근 0건, `InterruptedError` 취소, 종료 때 `wait()`, 예외가 신호로 화면에 옴 |
 | `X2-07` | 실패 뒤 상태 복구 | 같은 모듈과 `session_controller`: 실패, 취소 뒤 버튼과 메뉴 활성 상태가 원래대로 돌아옴 |
 | `X2-08` | 실행 중 설정 변경 | `report_evaluator`, `frame_analysis_targets`, `frame_analysis_min_tier`: 실행 중에 바뀐 설정이 진행 중 작업에 섞이지 않음(시작 때 사본) |
@@ -465,20 +520,22 @@ flowchart LR
 | `X2-11` | 화질 분석과 비교 | `frame_compare_controller`, `frame_cache_loader`, `frame_progress_buffer`, `frame_analysis_events`, `frame_review_flags`, `manual_target_controller`, `chip_filter_sync`, `shortcuts_controller`: 캐시 로더가 다른 영상의 결과를 붙이지 않음, 진행 버퍼 비우기 시점 |
 
 #### 세션 `X3-a`: 위젯
+
 - 대상: `src/gui/widgets/` 19개 `filter_bar`, `header_bar`, `footer_bar`, `custom_spinbox`, `header_encode_button`, `collapsible_top_area`, `bento_dashboard`, `row_group_menu`, `analyze_mode_popup`, `shortcut_guide_popover`, `floating_popup`, `bitrate_graph`, `folder_path_button`, `filter_bar_chips`, `edge_fade_overlay`, `eliding_label`, `progress_fill_bar`, `track_slider`, `window_layout`(`path_autocomplete`는 `P5-C`가 봄)
 
 | ID | 대조 항목 | 확인 포인트 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `X3-01` | 버튼과 접근성 | 아이콘 버튼마다 접근성 이름(명사구)과 툴팁(존댓말), 텍스트 버튼 잔존 목록(3.1절) |
 | `X3-02` | 키보드 경로 | `custom_spinbox`, `filter_bar`, `filter_bar_chips`, `track_slider`, 팝업 4종: 탭 이동, Esc 닫기, Enter 확정 |
 | `X3-03` | 팝업 위치 | `floating_popup`, `shortcut_guide_popover`, `analyze_mode_popup`, `row_group_menu`: 작은 화면과 다중 모니터에서 화면 밖으로 나가지 않는 계산 |
 | `X3-04` | 표시 위젯 | `bitrate_graph`, `bento_dashboard`, `progress_fill_bar`, `eliding_label`, `edge_fade_overlay`, `header_*`, `footer_bar`, `collapsible_top_area`, `window_layout`: 0, 음수, 큰 값, 빈 데이터 표시, 초기 더미 문구 |
 
 #### 세션 `X3-b`: 스타일과 진단
+
 - 대상: `src/gui/styles/` 7개 `qss_dialogs`, `qss_widgets`, `stylesheet`, `icons`, `palettes`, `qss_table`, `qss_preview` / `src/core/diagnostics/` 13개 `session`, `report`, `runtime`, `dev_logging`, `hooks`, `paths`, `dev_report`, `breadcrumbs`, `watchdog`, `native_log`, `settings`, `timings`, `events`
 
 | ID | 대조 항목 | 확인 포인트 |
-| :--- | :--- | :--- |
+| --- | --- | --- |
 | `X3-05` | 색 토큰 | `qss_*`, `stylesheet`: 색 리터럴은 `palettes`에만, 다크와 라이트 양쪽 대비 |
 | `X3-06` | 아이콘 지연 생성 | `icons`: import 시점 디스크 쓰기 없음, 테마 전환 때 다시 그림 |
 | `X3-07` | 진단 기록의 개인 정보 | `report`, `dev_report`, `breadcrumbs`, `native_log`, `events`: 홈 경로, 파일 이름, 장치 이름이 보고서와 로그에 남는 범위와 가리기 |
@@ -525,7 +582,7 @@ flowchart LR
 ## 7. 검토 진행 기록판
 
 | 세션 | 대조 기준 커밋 | 판정 요약 (`PASS` / `DEFECT` / `EVOLVED` / `DOC_DRIFT` / `POLICY_PENDING` / `MANUAL_CHECK`) | 주요 발견 및 핸드오프 |
-| :--- | :--- | :--- | :--- |
+| --- | --- | --- | --- |
 | `P1` | - | 대기 | - |
 | `P2` | - | 대기 | - |
 | `P3-A` | - | 대기 | - |
@@ -533,12 +590,15 @@ flowchart LR
 | `P5-A` | - | 대기 | - |
 | `P5-B` | - | 대기 | - |
 | `P6-A` | - | 대기 | - |
-| `X1` | - | 대기 | - |
+| `X1-a` | - | 대기 | - |
+| `X1-b` | - | 대기 | - |
 | `P3-B` | - | 대기 | - |
 | `P4-B` | - | 대기 | - |
 | `P5-C` | - | 대기 | - |
-| `X2` | - | 대기 | - |
-| `X3` | - | 대기 | - |
+| `X2-a` | - | 대기 | - |
+| `X2-b` | - | 대기 | - |
+| `X3-a` | - | 대기 | - |
+| `X3-b` | - | 대기 | - |
 | `P6-B` | - | 대기 | - |
 | `E2E-1` | - | 대기 | - |
 
@@ -590,6 +650,7 @@ Code map (main ce83dc4, reviewer-read):
 ```
 
 ### 8.2 `E2E-1` 절차(검토 담당이 직접)
+
 1. 준비: 깨끗한 `main`, 워커 0개. 작업 폴더는 시스템 임시 폴더 아래 새 폴더(`<임시>/e2e6b`). `_ref/clips` 파일은 **복사해서** 씀
 2. 실행
    - `python -I -X utf8 scripts/measure_encode_scenarios.py all --work <임시>/e2e6b`
@@ -598,7 +659,7 @@ Code map (main ce83dc4, reviewer-read):
 3. 합격 기준(행마다 확인, 하나라도 어긋나면 `high` 결함으로 핸드오프)
 
 | 경우 | 합격 |
-| :--- | :--- |
+| --- | --- |
 | 모든 행 | 남은 `.part` 0개(즉시 중지 행 포함), 실패 행의 원본 sha256 무변경 |
 | `archive_original` 완료 | 보관 파일 sha256 = 원본, 원래 자리에 결과, 결과에 태그 |
 | `separate_output` 완료 | 원본 무변경, 결과는 출력 폴더 |
@@ -619,7 +680,7 @@ Code map (main ce83dc4, reviewer-read):
 
 ## 9. `139` 분할 카드
 
-기존 큐 항목 `139-6b-final-check`(초안, 보류)는 아래 두 카드로 바꿈. 바꾸는 일은 브리지 담당에게 넘김.
+기존 큐 항목 `139-6b-final-check`(초안, 보류)는 아래 두 카드로 바꿈. 바꾸는 일은 큐 에이전트가 함.
 
 ### 9.1 `139-1` 판정 원리 탭 분리
 
@@ -684,9 +745,10 @@ Code map (main ce83dc4, reviewer-read):
 - tests/gui/help/test_help_sync.py:183 test_guide_lists_shipped_features.
 ```
 
-### 9.3 `139-3` 마감(검토 담당)
+### 9.3 `139-3` 마감(큐 에이전트)
+
 1. 7절 기록판이 모두 끝남, `high`와 `medium`은 병합되었거나 사용자가 보류 승인
-2. 사람 확인 항목 중 변경 요청이 남은 것을 큐 항목 번호와 짝지어 목록으로 만들어 브리지 담당에게 넘김
+2. 사람 확인 항목 중 변경 요청이 남은 것을 큐 항목 번호와 짝지어 목록으로 만들고 큐 에이전트가 처리함
 3. `IMPLEMENTATION_PLAN.md` 13.5절 "정기 리뷰 기록"에 `eccf941~<마지막 세션 시작 HEAD>`를 `6b` 전수 대조로 갈음했다고 적음(`U6`)
 4. `TODO.md`에 `low` 결함과 실기 확인 항목을 옮김
 5. `check.ps1` 통과와 트리 해시, 메타 문서 커밋은 사용자의 "커밋" 뒤

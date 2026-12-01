@@ -28,13 +28,13 @@ from src.gui.dialogs.frame_compare_playback_rules import (
     RENDER_COST_SAFETY,
     RENDER_COST_SMOOTHING,
     RENDER_STEP_FPS,
-    SYNC_COOLDOWN_SEC,
+    SYNC_HARD_SEEK_COOLDOWN_SEC,
     pair_tolerance_us,
+    plan_sync_adjustment,
     restart_from_start,
     roundtrip_compare_frame,
     select_best_pair,
     source_frame_us,
-    sync_drift_exceeded,
 )
 from src.gui.shared_file_handle import open_shared_read_file
 
@@ -181,6 +181,11 @@ class ComparePlaybackEngine(QObject):
         self._scale_algorithm: str = DEFAULT_SCALE_ALGORITHM
         self._playing: bool = False
         self._rate: float = 1.0
+        # - 두 재생기에 실제로 걸린 배속. 요청 배속과 달라질 수 있고, 값이 바뀔 때만 Qt에 넘김
+        self._effective_primary_rate: float = 1.0
+        self._effective_secondary_rate: float = 1.0
+        # - 주 재생기가 연속으로 앞선 동기화 틱 수. 고배속에서 종이 못 따라오는지 판정하는 근거
+        self._consecutive_lag_ticks: int = 0
         self._volume_percent: int = PREVIEW_VOLUME_MAX
         self._muted: bool = False
         self._ready: bool = False
@@ -245,8 +250,7 @@ class ComparePlaybackEngine(QObject):
         self._open_source(self._primary, original_path)
         if self._dual:
             self._open_source(self._secondary, compared_path)
-        self._primary.setPlaybackRate(self._rate)
-        self._secondary.setPlaybackRate(self._rate)
+        self._reset_sync_rates(force=True)
         self._audio.setVolume(self._volume_percent / PREVIEW_VOLUME_MAX)
         self._audio.setMuted(self._muted)
         self._ready = True
@@ -269,6 +273,7 @@ class ComparePlaybackEngine(QObject):
         if self._dual:
             self._secondary.pause()
         self._sync_timer.stop()
+        self._reset_sync_rates()
 
     def toggle(self) -> None:
         """재생과 일시중지를 번갈아 전환"""
@@ -280,8 +285,8 @@ class ComparePlaybackEngine(QObject):
     def set_rate(self, rate: float) -> None:
         """재생 배속을 두 재생기에 적용"""
         self._rate = rate
-        self._primary.setPlaybackRate(rate)
-        self._secondary.setPlaybackRate(rate)
+        self._consecutive_lag_ticks = 0
+        self._apply_rates(rate, rate, force=True)
 
     def seek(self, position_ms: int) -> None:
         """두 재생기를 같은 위치로 옮기되 끝 여유 안쪽으로 제한
@@ -298,6 +303,7 @@ class ComparePlaybackEngine(QObject):
             self._secondary.setPosition(target)
         # - 이동 뒤에는 이전 위치의 프레임이 남지 않아야 짝 고르기가 지난 장면과 섞이지 않음
         self._clear_frame_state()
+        self._reset_sync_rates()
 
     def _clamp_position(self, position_ms: int) -> int:
         """요청 위치를 [0, 길이 - 한 프레임]으로 제한, 길이를 모르면 0 이상으로만 제한"""
@@ -320,6 +326,7 @@ class ComparePlaybackEngine(QObject):
         # - 해제 과정에서 재생기가 위치를 0으로 알려도 창 시점을 덮어쓰지 않게 재생 상태를 먼저 내림
         self._playing = False
         self._sync_timer.stop()
+        self._reset_sync_rates()
         self._release_player(self._primary)
         self._release_player(self._secondary)
         for source_file in self._source_files:
@@ -415,27 +422,56 @@ class ComparePlaybackEngine(QObject):
         if status == QMediaPlayer.MediaStatus.EndOfMedia:
             self._secondary.pause()
 
-    def _sync_secondary(self) -> None:
-        """주/종 프레임 시각 차가 원본 두 장을 넘으면 종 재생기를 주 프레임 시각으로 맞추고 잠시 쉼
+    def _apply_rates(self, primary_rate: float, secondary_rate: float, *, force: bool = False) -> None:
+        """두 재생기 배속을 목표값으로 맞추되 실제로 달라졌을 때만 Qt에 넘김
 
-        - 보정 시크 직후 쿨다운 동안은 다시 시크하지 않아 고배속에서 보정이 반복되지 않게 함
-        - 시크 뒤에는 이전 위치의 종 프레임이 남아 있지 않도록 보관분을 비움
+        - 200ms마다 같은 배속을 다시 지정하면 Qt 재생기가 불필요한 재설정을 하므로 값 비교로 거름
+        - `force`는 소스를 새로 열어 재생기 배속이 초기화된 직후에만 씀
+        """
+        if force or primary_rate != self._effective_primary_rate:
+            self._primary.setPlaybackRate(primary_rate)
+            self._effective_primary_rate = primary_rate
+        if force or secondary_rate != self._effective_secondary_rate:
+            self._secondary.setPlaybackRate(secondary_rate)
+            self._effective_secondary_rate = secondary_rate
+
+    def _reset_sync_rates(self, *, force: bool = False) -> None:
+        """동기화가 건드린 배속과 지연 계수를 요청 배속으로 되돌림"""
+        self._consecutive_lag_ticks = 0
+        self._apply_rates(self._rate, self._rate, force=force)
+
+    def _sync_secondary(self) -> None:
+        """주/종 프레임 시각 차를 배속 미세 조정으로 줄이고, 크게 벌어졌을 때만 시크
+
+        - 1배속에서 수십 ms 밀린 것은 종 배속만 몇 퍼센트 밀어 서서히 따라잡게 해
+          인코딩 부하 순간 튐마다 키프레임 시크로 화면이 멈추던 일을 없앰
+        - 고배속에서 주 재생기가 연속으로 앞서면 종 재생기가 감당하지 못하는 것이므로
+          주 배속을 단계적으로 낮춰 두 재생기가 처리량 근처에서 만나게 함
+        - 시크는 기준을 넘고 쿨다운이 지났을 때만 하고, 시크할 때만 종 프레임 보관분을 비움
         """
         if not self._dual or not self._playing:
-            return
-        now = time.monotonic()
-        if now < self._sync_cooldown_until:
             return
         secondary_frame = self._latest_secondary_frame()
         if secondary_frame is None:
             return
         primary_us = self._primary_frame_us()
         gap_us = primary_us - max(secondary_frame.startTime(), 0)
-        if not sync_drift_exceeded(gap_us, self._frame_rate()):
-            return
-        self._secondary.setPosition(max(primary_us // 1000, 0))
-        self._secondary_frames.clear()
-        self._sync_cooldown_until = now + SYNC_COOLDOWN_SEC
+        plan = plan_sync_adjustment(
+            gap_us,
+            self._rate,
+            self._frame_rate(),
+            self._consecutive_lag_ticks,
+        )
+        now = time.monotonic()
+        if plan.should_seek and now >= self._sync_cooldown_until:
+            self._secondary.setPosition(max(primary_us // 1000, 0))
+            self._secondary_frames.clear()
+            self._sync_cooldown_until = now + SYNC_HARD_SEEK_COOLDOWN_SEC
+        self._apply_rates(plan.primary_rate, plan.secondary_rate)
+        if plan.reset_lag_ticks:
+            self._consecutive_lag_ticks = 0
+        elif gap_us > 0 and self._rate > 1.0:
+            self._consecutive_lag_ticks += 1
 
     def _primary_frame_us(self) -> int:
         """주 재생기가 마지막으로 보낸 프레임의 시작 시각, 아직 없으면 현재 위치로 대신함"""

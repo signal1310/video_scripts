@@ -11,9 +11,15 @@ from PyQt6.QtGui import QColor, QImage
 from src.gui.dialogs.frame_compare_playback_rules import (
     DEFAULT_SOURCE_FPS,
     PAIR_BUFFER_FRAMES,
-    SYNC_DRIFT_FRAMES,
+    SYNC_HARD_SEEK_COOLDOWN_SEC,
+    SYNC_HARD_SEEK_MIN_US,
+    SYNC_MASTER_SLOWDOWN_MIN_RATIO,
+    SYNC_NUDGE_DRIFT_FRAMES,
+    SYNC_RATE_NUDGE_RATIO,
     closest_frame_index,
+    hard_seek_threshold_us,
     pair_tolerance_us,
+    plan_sync_adjustment,
     qt_transformation_mode,
     restart_from_start,
     roundtrip_compare_frame,
@@ -49,7 +55,7 @@ class FrameTimingTests(unittest.TestCase):
 
     def test_buffer_holds_more_frames_than_the_drift_limit(self) -> None:
         """보정 기준보다 보관 장수가 많아야 보정이 늦어도 맞출 후보가 남음"""
-        self.assertGreater(PAIR_BUFFER_FRAMES, SYNC_DRIFT_FRAMES)
+        self.assertGreater(PAIR_BUFFER_FRAMES, SYNC_NUDGE_DRIFT_FRAMES)
 
 
 class ClosestFrameTests(unittest.TestCase):
@@ -145,14 +151,14 @@ class DriftTests(unittest.TestCase):
     """원본 프레임 단위로 판정하는 위치 보정 기준"""
 
     def test_sync_drift_uses_the_frame_threshold(self) -> None:
-        limit = source_frame_us(30.0) * SYNC_DRIFT_FRAMES
+        limit = source_frame_us(30.0) * SYNC_NUDGE_DRIFT_FRAMES
         self.assertFalse(sync_drift_exceeded(limit, 30.0))
         self.assertTrue(sync_drift_exceeded(limit + 1, 30.0))
         self.assertFalse(sync_drift_exceeded(-limit, 30.0))
 
     def test_sync_drift_threshold_shrinks_with_a_higher_source_rate(self) -> None:
         """원본 fps가 높으면 한 프레임이 짧아 보정 기준도 함께 줄어드는지 검증"""
-        gap = source_frame_us(60.0) * SYNC_DRIFT_FRAMES + 1
+        gap = source_frame_us(60.0) * SYNC_NUDGE_DRIFT_FRAMES + 1
         self.assertTrue(sync_drift_exceeded(gap, 60.0))
         self.assertFalse(sync_drift_exceeded(gap, 30.0))
 
@@ -163,6 +169,88 @@ class DriftTests(unittest.TestCase):
         # - 재생기는 끝에서 한 프레임 안쪽에 머무르므로 그 안쪽도 끝으로 봄
         self.assertTrue(restart_from_start(1000 - 33, 1000, 30.0))
         self.assertFalse(restart_from_start(1000 - 34, 1000, 30.0))
+
+
+class SyncPlanTests(unittest.TestCase):
+    """두 파일 비교의 배속 미세 조정과 시크 판정"""
+
+    def test_hard_seek_threshold_scales_with_the_rate_up_to_a_cap(self) -> None:
+        """시크 기준이 배속을 따라 늘되 상한에서 멈추는지 검증"""
+        self.assertEqual(hard_seek_threshold_us(1.0), SYNC_HARD_SEEK_MIN_US)
+        self.assertEqual(hard_seek_threshold_us(0.5), SYNC_HARD_SEEK_MIN_US)
+        self.assertGreater(hard_seek_threshold_us(2.0), SYNC_HARD_SEEK_MIN_US)
+        self.assertEqual(hard_seek_threshold_us(10.0), hard_seek_threshold_us(50.0))
+
+    def test_one_times_brief_drift_nudges_the_secondary_instead_of_seeking(self) -> None:
+        """1배속 60fps에서 44ms 밀리면 시크 대신 종 배속만 조금 올리는지 검증
+
+        - 44ms는 두 프레임(33ms)보다 크지만 시크 기준(0.5s)보다 작음
+        - 33ms 하드 시크로 되돌리던 예전 동작이면 인코딩 부하 순간마다 화면이 멈춤
+        """
+        plan = plan_sync_adjustment(44_000, 1.0, 60.0, 0)
+        self.assertFalse(plan.should_seek)
+        self.assertAlmostEqual(plan.primary_rate, 1.0)
+        self.assertAlmostEqual(plan.secondary_rate, 1.0 + SYNC_RATE_NUDGE_RATIO)
+
+    def test_one_times_large_drift_requests_a_hard_seek(self) -> None:
+        """1배속에서 0.6초 벌어지면 키프레임 시크로 다시 맞추는지 검증"""
+        plan = plan_sync_adjustment(600_000, 1.0, 60.0, 0)
+        self.assertTrue(plan.should_seek)
+        self.assertAlmostEqual(plan.primary_rate, 1.0)
+        self.assertAlmostEqual(plan.secondary_rate, 1.0)
+
+    def test_one_times_drift_below_the_nudge_limit_changes_nothing(self) -> None:
+        """두 장 안쪽의 시각 차는 배속도 시크도 건드리지 않는지 검증"""
+        plan = plan_sync_adjustment(int(SYNC_HARD_SEEK_MIN_US * 0.001), 1.0, 60.0, 0)
+        self.assertFalse(plan.should_seek)
+        self.assertEqual((plan.primary_rate, plan.secondary_rate), (1.0, 1.0))
+        self.assertTrue(plan.reset_lag_ticks)
+
+    def test_high_rate_sustained_lag_lowers_the_master_rate(self) -> None:
+        """5배속에서 주 재생기가 계속 앞서면 주 배속을 낮추는지 검증
+
+        - 4K HEVC 종 재생기가 2.4배속 처리량일 때 주만 5배속으로 달리면 짝이 0이 됨
+        - 시크 폭풍 대신 두 재생기가 처리량 근처에서 만나도록 주 배속을 단계적으로 낮춤
+        """
+        gaps = [200_000 + 100_000 * tick for tick in range(6)]
+        rates = [
+            plan_sync_adjustment(gap, 5.0, 60.0, tick).primary_rate
+            for tick, gap in enumerate(gaps)
+        ]
+        self.assertAlmostEqual(rates[0], 5.0)
+        # - 연속 지연이 기준을 넘긴 뒤부터 단계적으로 낮아지고, 한 번 낮춘 값을 되돌리지 않음
+        self.assertLess(rates[-1], 5.0)
+        for tick, rate in enumerate(rates[1:], start=1):
+            self.assertLessEqual(rate, rates[tick - 1])
+        self.assertGreaterEqual(min(rates), 5.0 * SYNC_MASTER_SLOWDOWN_MIN_RATIO)
+
+    def test_high_rate_hard_seek_also_caps_the_master_rate(self) -> None:
+        """고배속 시크 기준을 넘어도 주 배속을 낮춰 시크 반복을 끊는지 검증"""
+        plan = plan_sync_adjustment(3_000_000, 5.0, 60.0, 4)
+        self.assertTrue(plan.should_seek)
+        self.assertLess(plan.primary_rate, 5.0)
+        self.assertAlmostEqual(plan.secondary_rate, 5.0)
+        self.assertFalse(plan.reset_lag_ticks)
+
+    def test_high_rate_nudge_is_not_used_for_secondary_side_drift(self) -> None:
+        """고배속에서 종 재생기가 앞선 경우는 주 배속을 낮추지 않고 종만 늦추는지 검증"""
+        plan = plan_sync_adjustment(-200_000, 5.0, 60.0, 3)
+        self.assertFalse(plan.should_seek)
+        self.assertAlmostEqual(plan.primary_rate, 5.0)
+        self.assertLess(plan.secondary_rate, 5.0)
+
+    def test_drift_back_within_two_frames_restores_both_rates(self) -> None:
+        """드리프트가 두 장 안으로 줄면 두 배속이 요청 배속으로 돌아오는지 검증"""
+        lagging = plan_sync_adjustment(400_000, 5.0, 60.0, 5)
+        self.assertLess(lagging.primary_rate, 5.0)
+        restored = plan_sync_adjustment(10_000, 5.0, 60.0, 6)
+        self.assertEqual((restored.primary_rate, restored.secondary_rate), (5.0, 5.0))
+        self.assertFalse(restored.should_seek)
+        self.assertTrue(restored.reset_lag_ticks)
+
+    def test_cooldown_is_long_enough_to_stop_a_high_rate_seek_storm(self) -> None:
+        """고배속 보정 시크가 다시 몰아치지 않을 만큼 쿨다운이 긴지 검증"""
+        self.assertGreaterEqual(SYNC_HARD_SEEK_COOLDOWN_SEC, 1.0)
 
 
 class RoundtripTests(unittest.TestCase):

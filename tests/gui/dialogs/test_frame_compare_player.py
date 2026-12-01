@@ -19,6 +19,7 @@ from src.gui.dialogs.frame_compare_playback_rules import (
     MIN_RENDER_INTERVAL_SEC,
     PAIR_BUFFER_FRAMES,
     RENDER_STEP_FPS,
+    SYNC_RATE_NUDGE_RATIO,
 )
 from src.gui.dialogs.frame_compare_player import (
     ComparePlaybackEngine,
@@ -94,6 +95,13 @@ def _frame_counters(pair: FramePair) -> tuple[int, int]:
     assert pair.original.frame is not None
     assert pair.compared.frame is not None
     return _counter(pair.original.frame.toImage()), _counter(pair.compared.frame.toImage())
+
+
+def _timed_frame(start_us: int, width: int = 64, height: int = 36) -> QVideoFrame:
+    """시작 시각만 지정한 합성 프레임. 동기화 판정의 양쪽 시각 차를 직접 만듦"""
+    frame = _counter_frame(0, width, height)
+    frame.setStartTime(start_us)
+    return frame
 
 
 class _Clock:
@@ -771,6 +779,115 @@ class EngineTests(GuiTestCase):
             self.engine._sync_secondary()
         set_position.assert_called_once_with(3_333)
         self.assertEqual(len(self.engine._secondary_frames), 0)
+
+    def _sync_once(
+        self,
+        *,
+        gap_us: int,
+        rate: float = 1.0,
+        fps: float = 60.0,
+        now: float = 100.0,
+        lead_us: int = 5_000_000,
+    ) -> None:
+        """주/종 시각 차가 `gap_us`인 상태로 동기화 틱을 한 번 돌림
+
+        - `set_rate`를 부르면 재생기에 배속을 한 번 더 넘기므로, 배속 상태만 직접 맞춤
+        """
+        self.engine._dual = True
+        self.engine._playing = True
+        self.engine._rate = rate
+        self.engine._effective_primary_rate = rate
+        self.engine._effective_secondary_rate = rate
+        self.engine._consecutive_lag_ticks = 0
+        self.engine._secondary_frames.clear()
+        self.engine._secondary_frames.append(_timed_frame(lead_us - gap_us))
+        with (
+            mock.patch.object(self.engine, "_primary_frame_us", return_value=lead_us),
+            mock.patch.object(self.engine, "_frame_rate", return_value=fps),
+            mock.patch(
+                "src.gui.dialogs.frame_compare_player.time.monotonic", return_value=now
+            ),
+        ):
+            self.engine._sync_secondary()
+
+    def test_brief_drift_at_1x_nudges_the_secondary_rate_without_a_seek(self) -> None:
+        """1배속 60fps에서 44ms 밀리면 시크 없이 종 배속만 조금 올리는지 검증
+
+        - 예전 33ms 하드 시크는 인코딩 부하 순간마다 키프레임 시크로 화면을 0.5~1.0초 멈춤
+        """
+        with (
+            mock.patch.object(self.engine._secondary, "setPosition") as set_position,
+            mock.patch.object(self.engine._secondary, "setPlaybackRate") as set_rate,
+        ):
+            self._sync_once(gap_us=44_000)
+        set_position.assert_not_called()
+        self.assertEqual(len(self.engine._secondary_frames), 1)
+        set_rate.assert_called_once()
+        self.assertAlmostEqual(
+            set_rate.call_args.args[0], 1.0 + SYNC_RATE_NUDGE_RATIO
+        )
+        self.assertAlmostEqual(self.engine._effective_secondary_rate, 1.0 + SYNC_RATE_NUDGE_RATIO)
+
+    def test_high_rate_sustained_lag_lowers_the_primary_effective_rate(self) -> None:
+        """5배속에서 주 재생기가 계속 앞서면 주 배속을 낮추고 요청 배속은 그대로 두는지 검증"""
+        self.engine._dual = True
+        self.engine._playing = True
+        self.engine.set_rate(5.0)
+        self.engine._secondary_frames.append(_timed_frame(4_000_000))
+        with (
+            mock.patch.object(self.engine, "_primary_frame_us", return_value=5_000_000),
+            mock.patch.object(self.engine, "_frame_rate", return_value=60.0),
+            mock.patch.object(self.engine._secondary, "setPosition") as set_position,
+            mock.patch(
+                "src.gui.dialogs.frame_compare_player.time.monotonic", return_value=100.0
+            ),
+        ):
+            for _tick in range(3):
+                self.engine._sync_secondary()
+        set_position.assert_not_called()
+        self.assertEqual(self.engine.rate(), 5.0)
+        self.assertLess(self.engine._effective_primary_rate, 5.0)
+
+    def test_redundant_rate_updates_are_not_sent_to_qt(self) -> None:
+        """같은 동기화 결과가 이어져도 재생기에 같은 배속을 되풀이하지 않는지 검증"""
+        self.engine._dual = True
+        self.engine._playing = True
+        self.engine._secondary_frames.append(_timed_frame(4_956_000))
+        with (
+            mock.patch.object(self.engine, "_primary_frame_us", return_value=5_000_000),
+            mock.patch.object(self.engine, "_frame_rate", return_value=60.0),
+            mock.patch.object(self.engine._secondary, "setPosition"),
+            mock.patch.object(self.engine._secondary, "setPlaybackRate") as set_rate,
+            mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", return_value=100.0),
+        ):
+            self.engine._sync_secondary()
+            self.engine._sync_secondary()
+        self.assertEqual(set_rate.call_count, 1)
+
+    def test_set_rate_and_seek_restore_the_requested_rates(self) -> None:
+        """배속 변경과 이동 뒤에는 두 재생기 배속이 요청 배속으로 돌아오는지 검증"""
+        self._sync_once(gap_us=44_000)
+        self.assertGreater(self.engine._effective_secondary_rate, 1.0)
+        self.engine.set_rate(2.0)
+        self.assertEqual(self.engine._effective_primary_rate, 2.0)
+        self.assertEqual(self.engine._effective_secondary_rate, 2.0)
+        self.engine._effective_secondary_rate = 2.5
+        self.engine._consecutive_lag_ticks = 4
+        self.engine.seek(1000)
+        self.assertEqual(self.engine._effective_primary_rate, 2.0)
+        self.assertEqual(self.engine._effective_secondary_rate, 2.0)
+        self.assertEqual(self.engine._consecutive_lag_ticks, 0)
+
+    def test_pause_and_stop_reset_the_sync_rates(self) -> None:
+        """일시중지와 정지도 동기화가 건드린 배속을 요청 배속으로 되돌리는지 검증"""
+        self._sync_once(gap_us=44_000)
+        self.engine.pause()
+        self.assertEqual(self.engine._effective_secondary_rate, 1.0)
+        self.engine._effective_secondary_rate = 1.2
+        self.engine._consecutive_lag_ticks = 3
+        self.engine.stop()
+        self.assertEqual(self.engine._effective_secondary_rate, 1.0)
+        self.assertEqual(self.engine._consecutive_lag_ticks, 0)
 
     def test_audio_rate_and_getters(self) -> None:
         self.engine.apply_audio(50, True)

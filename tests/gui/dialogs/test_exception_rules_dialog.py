@@ -465,6 +465,241 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         )
         self.assertTrue(dlg.isVisible())
         self.assertEqual(dlg.input_rule.text(), "v.aspect_ratio")
+    def _assert_matches_reopened(self, dlg: ExceptionRulesDialog, host: QWidget) -> None:
+        """지금 목록으로 다시 연 팝오버의 높이와 목록 높이를 기준으로 삼음"""
+        reference = ExceptionRulesDialog(
+            [entry.token for entry in dlg._entries],
+            [entry.token for entry in dlg._entries if not entry.enabled],
+            parent=host,
+            videos=make_videos(),
+        )
+        self.addCleanup(reference.close)
+        reference.show_anchored(lambda: host.mapToGlobal(QPoint(20, 60)))
+        _APP.processEvents()
+        self.assertEqual(dlg.scroll_area.height(), reference.scroll_area.height())
+        self.assertEqual(dlg.height(), reference.height())
+
+    def _make_host(self, width: int = 900, height: int = 700) -> QWidget:
+        """앵커로 쓰는 호스트 창을 띄우고 테스트 뒤 정리"""
+        host = QWidget()
+        host.setGeometry(100, 100, width, height)
+        host.show()
+        self.addCleanup(host.deleteLater)
+        _APP.processEvents()
+        return host
+
+    def test_adding_rules_grows_the_open_popover_like_reopening(self) -> None:
+        """규칙 0개로 연 팝오버에서 11개를 더하면 닫았다 열지 않아도 높이가 늘어나는지 검증"""
+        host = self._make_host()
+        dlg = ExceptionRulesDialog([], [], parent=host, videos=make_videos())
+        self.addCleanup(dlg.close)
+        dlg.show_anchored(lambda: host.mapToGlobal(QPoint(20, 60)))
+        _APP.processEvents()
+        initial_height = dlg.height()
+        for index in range(11):
+            self.assertTrue(dlg.add_rule(f"rule{index}"))
+        _APP.processEvents()
+        self.assertGreater(dlg.height(), initial_height)
+        self.assertGreater(dlg.scroll_area.height(), module._MIN_LIST_HEIGHT_PX)
+        self._assert_matches_reopened(dlg, host)
+
+    def test_removing_clearing_undo_and_redo_resize_the_open_popover(self) -> None:
+        """표시 중 규칙 삭제, 모두 삭제, 되돌리기, 다시 실행이 높이에 바로 반영되는지 검증"""
+        host = self._make_host()
+        dlg = ExceptionRulesDialog(
+            [f"rule{index}" for index in range(11)], [], parent=host, videos=make_videos()
+        )
+        self.addCleanup(dlg.close)
+        dlg.show_anchored(lambda: host.mapToGlobal(QPoint(20, 60)))
+        _APP.processEvents()
+        full_height = dlg.height()
+        self.assertGreater(dlg.scroll_area.height(), module._MIN_LIST_HEIGHT_PX)
+
+        self.assertTrue(dlg.remove_rule(10))
+        _APP.processEvents()
+        self.assertLess(dlg.height(), full_height)
+        self._assert_matches_reopened(dlg, host)
+
+        smaller = dlg.height()
+        self.assertTrue(dlg.clear_all())
+        _APP.processEvents()
+        self.assertLess(dlg.height(), smaller)
+        self._assert_matches_reopened(dlg, host)
+
+        self.assertTrue(dlg.undo())
+        _APP.processEvents()
+        self.assertEqual(dlg.height(), smaller)
+        self._assert_matches_reopened(dlg, host)
+
+        self.assertTrue(dlg.redo())
+        _APP.processEvents()
+        self.assertLess(dlg.height(), smaller)
+        self._assert_matches_reopened(dlg, host)
+
+        self.assertTrue(dlg.undo())
+        self.assertTrue(dlg.undo())
+        _APP.processEvents()
+        self.assertEqual(dlg.height(), full_height)
+        self._assert_matches_reopened(dlg, host)
+
+    def test_row_edit_commit_resizes_the_open_popover(self) -> None:
+        """인라인 편집 확정이 오류 안내를 띄우면 표시 중 팝오버 높이가 따라 바뀌는지 검증"""
+        host = self._make_host()
+        dlg = ExceptionRulesDialog(["sample", "other"], [], parent=host, videos=make_videos())
+        self.addCleanup(dlg.close)
+        dlg.show_anchored(lambda: host.mapToGlobal(QPoint(20, 60)))
+        _APP.processEvents()
+        clean_height = dlg.height()
+        self.assertTrue(dlg.lbl_error.isHidden())
+
+        dlg._on_row_edit_committed(0, "other")
+        _APP.processEvents()
+        self.assertEqual(dlg.get_tokens()[0], ["sample", "other"])
+        self.assertFalse(dlg.lbl_error.isHidden())
+        self.assertGreater(dlg.height(), clean_height)
+        self.assertTrue(dlg.input_rule.isVisible())
+        self.assertEqual(self._outside_host(dlg, host), 0)
+
+        dlg._on_row_edit_committed(0, "sample_renamed")
+        _APP.processEvents()
+        self.assertEqual(dlg.get_tokens()[0], ["sample_renamed", "other"])
+        self.assertEqual(dlg.height(), clean_height)
+
+    def test_sync_tokens_resizes_the_open_popover(self) -> None:
+        """외부 동기화로 목록이 늘거나 줄면 표시 중 높이가 다시 맞춰지는지 검증"""
+        host = self._make_host()
+        dlg = ExceptionRulesDialog([], [], parent=host, videos=make_videos())
+        self.addCleanup(dlg.close)
+        dlg.show_anchored(lambda: host.mapToGlobal(QPoint(20, 60)))
+        _APP.processEvents()
+        initial_height = dlg.height()
+        dlg.sync_tokens([f"rule{index}" for index in range(11)], [])
+        _APP.processEvents()
+        self.assertGreater(dlg.height(), initial_height)
+        self._assert_matches_reopened(dlg, host)
+
+        grown = dlg.height()
+        dlg.sync_tokens([], [])
+        _APP.processEvents()
+        self.assertLess(dlg.height(), grown)
+        self._assert_matches_reopened(dlg, host)
+
+    def test_error_label_toggles_bounds_without_clipping_controls(self) -> None:
+        """오류 안내가 나타나고 사라질 때 표시 중 팝오버 높이가 따라 바뀌는지 검증"""
+        host = self._make_host()
+        dlg = ExceptionRulesDialog(["sample"], [], parent=host, videos=make_videos())
+        self.addCleanup(dlg.close)
+        dlg.show_anchored(lambda: host.mapToGlobal(QPoint(20, 60)))
+        _APP.processEvents()
+        clean_height = dlg.height()
+        self.assertTrue(dlg.lbl_error.isHidden())
+
+        dlg._show_error("예외 규칙 오류: " + "아주 긴 오류 문구입니다. " * 4)
+        _APP.processEvents()
+        self.assertFalse(dlg.lbl_error.isHidden())
+        self.assertGreater(dlg.height(), clean_height)
+        self.assertTrue(dlg.input_rule.isVisible())
+        self.assertTrue(dlg.btn_add.isVisible())
+        error_bottom = dlg.lbl_error.mapTo(dlg, dlg.lbl_error.rect().bottomLeft()).y()
+        self.assertLessEqual(error_bottom, dlg.height())
+        self.assertEqual(self._outside_host(dlg, host), 0)
+
+        dlg._show_error("")
+        _APP.processEvents()
+        self.assertTrue(dlg.lbl_error.isHidden())
+        self.assertEqual(dlg.height(), clean_height)
+        self.assertTrue(dlg.input_rule.isVisible())
+
+    def test_helper_tab_switch_on_visible_popover_keeps_full_helper_height(self) -> None:
+        """표시 중 도우미 탭을 바꾸면 칩 줄이 35px로 접히지 않고 탭과 칩이 모두 보이는지 검증"""
+        host = self._make_host()
+        dlg = ExceptionRulesDialog(["sample"], [], parent=host, videos=make_videos())
+        self.addCleanup(dlg.close)
+        dlg.show_anchored(lambda: host.mapToGlobal(QPoint(20, 60)))
+        _APP.processEvents()
+        for tab in (TAB_ATTRIBUTES, TAB_METHODS, TAB_FUNCTIONS, TAB_EXAMPLES):
+            with self.subTest(tab=tab):
+                dlg.helper_strip.tab_button(tab).click()
+                _APP.processEvents()
+                self.assertTrue(dlg.isVisible())
+                scrollbar = dlg._helper_scroll.verticalScrollBar()
+                self.assertIsNotNone(scrollbar)
+                assert scrollbar is not None
+                self.assertFalse(scrollbar.isVisible())
+                helper_layout = dlg.helper_strip.layout()
+                assert helper_layout is not None
+                needed = helper_layout.totalHeightForWidth(
+                    dlg._helper_scroll.contentsRect().width()
+                )
+                self.assertGreaterEqual(dlg._helper_scroll.height(), needed)
+                self.assertGreater(
+                    dlg._helper_scroll.height(),
+                    dlg.helper_strip.tab_button(TAB_ATTRIBUTES).sizeHint().height(),
+                )
+                for button in (
+                    dlg.helper_strip.tab_button(key)
+                    for key in (TAB_EXAMPLES, TAB_ATTRIBUTES, TAB_METHODS, TAB_FUNCTIONS)
+                ):
+                    self.assertTrue(button.isVisible())
+                    bottom = button.mapTo(dlg._helper_scroll, button.rect().bottomLeft()).y()
+                    self.assertLessEqual(bottom, dlg._helper_scroll.height())
+                for chip in dlg.helper_strip.chips():
+                    self.assertTrue(chip.isVisible())
+                    bottom = chip.mapTo(dlg._helper_scroll, chip.rect().bottomLeft()).y()
+                    self.assertLessEqual(bottom, dlg._helper_scroll.height())
+                self.assertEqual(self._outside_host(dlg, host), 0)
+
+    def test_rule_change_recomputes_bounds_once_per_cycle(self) -> None:
+        """규칙 한 번 변경에서 팝오버 경계를 두 번 다시 잡지 않는지 검증
+
+        - 다시 그리기와 입력 상태 갱신이 각각 경계를 요청하므로 묶지 않으면 한 번에 두 번 잡음
+        """
+        host = self._make_host()
+        dlg = ExceptionRulesDialog([], [], parent=host, videos=make_videos())
+        self.addCleanup(dlg.close)
+        dlg.show_anchored(lambda: host.mapToGlobal(QPoint(20, 60)))
+        _APP.processEvents()
+        calls: list[int] = []
+        original = dlg._update_bounds
+
+        def counted() -> None:
+            calls.append(1)
+            original()
+
+        dlg._update_bounds = counted
+        dlg.add_rule("v.duration < 10")
+        _APP.processEvents()
+        self.assertEqual(len(calls), 1)
+
+        calls.clear()
+        dlg._on_row_edit_committed(0, "other")
+        _APP.processEvents()
+        self.assertEqual(len(calls), 1)
+
+    def test_short_host_clamps_the_grown_list_and_keeps_input_usable(self) -> None:
+        """낮은 창에서 규칙을 더해도 목록이 창 안쪽으로 잘리고 입력 칸을 계속 쓸 수 있는지 검증"""
+        host = self._make_host(900, 420)
+        dlg = ExceptionRulesDialog([], [], parent=host, videos=make_videos())
+        self.addCleanup(dlg.close)
+        dlg.show_anchored(lambda: host.mapToGlobal(QPoint(20, 60)))
+        _APP.processEvents()
+        initial_height = dlg.height()
+        for index in range(11):
+            self.assertTrue(dlg.add_rule(f"rule{index}"))
+        _APP.processEvents()
+        self.assertGreater(dlg.height(), initial_height)
+        self.assertLessEqual(dlg.height(), host.height())
+        self.assertLessEqual(dlg.scroll_area.height(), module._LIST_MAX_HEIGHT_PX)
+        self.assertGreaterEqual(dlg.scroll_area.height(), module._MIN_LIST_HEIGHT_PX)
+        self.assertEqual(self._outside_host(dlg, host), 0)
+        self.assertTrue(dlg.input_rule.isVisible())
+        self.assertTrue(dlg.btn_add.isVisible())
+        self.assertTrue(dlg.master_chip.isVisible())
+        dlg.input_rule.setFocus()
+        _APP.processEvents()
+        self.assertTrue(dlg.input_rule.hasFocus())
+        self.assertEqual(dlg.input_rule.text(), "")
+
     def test_consecutive_shrinks_reduce_the_list_height(self) -> None:
         """한 번 재배치에 목록이 줄어든 뒤 더 줄이면 남은 높이로 한 번 더 줄어드는지 검증
 

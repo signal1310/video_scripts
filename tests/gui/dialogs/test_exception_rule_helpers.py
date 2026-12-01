@@ -5,7 +5,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtWidgets import QApplication, QLineEdit, QWidget
+from PyQt6.QtWidgets import QApplication, QLineEdit, QVBoxLayout, QWidget
 
 from src.core.evaluation.exception_rules import get_exception_syntax_reference
 from src.gui.dialogs.exception_rule_helpers import (
@@ -181,6 +181,32 @@ class HelperStripTests(GuiTestCase):
         example = next(item for item in HELPER_EXAMPLES if item.label == "HEVC/AV1")
         self.assertEqual(edit.text(), example.expression)
         self.assertEqual(edit.cursorPosition(), len(example.expression))
+
+    def test_switching_tab_on_visible_strip_shows_new_chips_with_real_height(self) -> None:
+        """보이는 칩 줄에서 탭을 바꾸면 새 칩이 그 자리에서 보이고 줄바꿈 높이가 바로 반영되는지 검증
+
+        - 숨은 채 만든 칩은 흐름 배치의 크기 힌트가 0이라 다음 이벤트 처리 전까지 탭 줄 높이만 남음
+        - 팝오버는 탭 변경 신호를 받은 그 자리에서 높이를 재므로 지연 반영으로는 칩 줄이 잘림
+        """
+        host = QWidget()
+        self.addCleanup(host.deleteLater)
+        host.resize(470, 260)
+        layout = QVBoxLayout(host)
+        layout.setContentsMargins(0, 0, 0, 0)
+        edit = QLineEdit(host)
+        strip = ExceptionHelperStrip(edit, host)
+        layout.addWidget(strip)
+        host.show()
+        _APP.processEvents()
+
+        strip.set_tab(TAB_ATTRIBUTES)
+
+        chips = strip.chips()
+        self.assertTrue(chips)
+        self.assertTrue(all(chip.isVisible() for chip in chips))
+        tab_height = strip.tab_button(TAB_ATTRIBUTES).sizeHint().height()
+        self.assertGreater(strip.sizeHint().height(), tab_height)
+        self.assertGreater(strip._chip_host.minimumHeight(), 0)
 
     def test_apply_helpers_reject_names_outside_reference(self) -> None:
         _host, edit, _strip = self.make_strip()

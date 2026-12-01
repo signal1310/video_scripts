@@ -130,6 +130,9 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         self.setFixedWidth(POPOVER_WIDTH_PX)
         self._busy: bool = False
         self._editing_index: int | None = None
+        # - 내용 변경 한 묶음에서 팝오버 경계는 마지막에 한 번만 다시 잡음
+        self._bounds_depth: int = 0
+        self._bounds_pending: bool = False
         self._entries: tuple[RuleEntry, ...] = normalize_tokens(
             active_tokens, disabled_tokens or []
         )
@@ -232,6 +235,30 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
             return
         self._update_bounds()
 
+    def _request_bounds(self) -> None:
+        """규칙 줄이나 오류 안내가 바뀌었으니 표시 중이면 팝오버 경계를 다시 잡게 예약
+
+        - 한 번의 상태 변경이 여러 경로로 이 함수를 불러도 경계는 마지막에 한 번만 다시 잡음
+        """
+        if not self.isVisible():
+            return
+        if self._bounds_depth:
+            self._bounds_pending = True
+            return
+        self._update_bounds()
+
+    def _begin_bounds_batch(self) -> None:
+        """내용 변경 묶음 시작. 묶음 안의 경계 요청은 마지막 한 번으로 합침"""
+        self._bounds_depth += 1
+
+    def _end_bounds_batch(self) -> None:
+        """내용 변경 묶음 끝. 묶는 동안 들어온 경계 요청이 있으면 지금 한 번 다시 잡음"""
+        self._bounds_depth = max(0, self._bounds_depth - 1)
+        if self._bounds_depth or not self._bounds_pending:
+            return
+        self._bounds_pending = False
+        self._request_bounds()
+
     def _update_bounds(self) -> None:
         """내용 높이와 지금 앵커 창 안쪽 높이 중 작은 쪽으로 높이를 다시 잡음
 
@@ -239,6 +266,15 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         """
         if not self.reposition_to_anchor():
             self._fit_height(_NO_LIST_LIMIT_PX)
+
+    def _helper_content_width(self) -> int:
+        """도우미 칩 줄이 쓸 수 있는 폭. 세로 스크롤 막대 폭은 빼지 않음
+
+        - `viewport()` 폭을 쓰면 지난번 세로 스크롤 막대가 잡아 둔 폭만큼 좁아져
+          칩 줄이 필요 이상으로 줄바꿈되고, 그 높이가 다시 스크롤 막대를 부름
+        """
+        width = self._helper_scroll.contentsRect().width()
+        return width if width > 0 else self._helper_scroll.width()
 
     def _fit_height(self, height_limit: int) -> None:
         """경계 높이에 맞춰 높이를 줄이고 도우미 칩 줄, 규칙 목록을 차례로 스크롤되게 함
@@ -256,8 +292,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         self._activate_layout()
         chrome_height = self._layout_total()
         helper_layout = self.helper_strip.layout()
-        viewport = self._helper_scroll.viewport()
-        helper_width = self._helper_scroll.width() if viewport is None else viewport.width()
+        helper_width = self._helper_content_width()
         helper_height = self.helper_strip.sizeHint().height()
         if helper_layout is not None and helper_layout.hasHeightForWidth():
             helper_height = helper_layout.totalHeightForWidth(helper_width)
@@ -476,8 +511,14 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
             row.edit_committed.connect(self._on_row_edit_committed)
             row.edit_cancelled.connect(self._on_row_edit_cancelled)
             self._rows_layout.insertWidget(self._rows_layout.count() - 1, row)
+        # - 표시 중 새로 만든 줄은 스스로 숨은 상태라 목록 컨테이너 크기 힌트에 들어가지 않음
+        #   (규칙을 더해도 목록 높이가 그대로라 팝오버가 한 줄 높이에 머묾)
+        if self._rows_host.isVisible():
+            for row in self.rule_rows():
+                row.show()
         self._empty_label.setVisible(not self._entries)
         self._refresh_strip()
+        self._request_bounds()
 
     def _refresh_strip(self) -> None:
         """전체 토글 칩 문구, 합집합 제외 알약, 지우기, 되돌리기와 다시 실행 가능 상태를 맞춤"""
@@ -505,12 +546,19 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
 
     # ----- 상태 변경 -----
     def _apply_entries(self, entries: Sequence[RuleEntry], *, record: bool = True) -> None:
-        """바뀐 규칙 목록을 반영해 다시 그리고 적용 결과를 즉시 알림"""
-        if record:
-            self._history.record(self._entries)
-        self._entries = tuple(entries)
-        self._rebuild_rows()
-        self._refresh_composer()
+        """바뀐 규칙 목록을 반영해 다시 그리고 적용 결과를 즉시 알림
+
+        - 다시 그리기와 입력 상태 갱신이 각각 경계를 요청해도 한 번만 다시 잡도록 묶음
+        """
+        self._begin_bounds_batch()
+        try:
+            if record:
+                self._history.record(self._entries)
+            self._entries = tuple(entries)
+            self._rebuild_rows()
+            self._refresh_composer()
+        finally:
+            self._end_bounds_batch()
         self._emit_applied()
 
     def _emit_applied(self) -> None:
@@ -530,8 +578,12 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
     def set_videos(self, videos: Sequence[VideoProps]) -> None:
         """매칭 수를 셀 영상 목록을 바꾸고 표시를 갱신"""
         self._counter.set_videos(videos)
-        self._rebuild_rows()
-        self._on_input_changed(self.input_rule.text())
+        self._begin_bounds_batch()
+        try:
+            self._rebuild_rows()
+            self._on_input_changed(self.input_rule.text())
+        finally:
+            self._end_bounds_batch()
 
     def sync_tokens(
         self,
@@ -539,9 +591,13 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         disabled_tokens: list[str] | None = None,
     ) -> None:
         """외부 예외 규칙으로 목록을 맞춤. 되돌리기 기록은 세션 동안 유지"""
-        self._entries = normalize_tokens(active_tokens, disabled_tokens or [])
-        self._rebuild_rows()
-        self._refresh_composer()
+        self._begin_bounds_batch()
+        try:
+            self._entries = normalize_tokens(active_tokens, disabled_tokens or [])
+            self._rebuild_rows()
+            self._refresh_composer()
+        finally:
+            self._end_bounds_batch()
 
     def set_busy(self, busy: bool) -> None:
         """백그라운드 작업 중에는 입력과 규칙 변경을 잠금"""
@@ -587,13 +643,21 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         self._show_error(error or "")
 
     def _show_error(self, message: str) -> None:
-        """오류 안내 라벨 표시를 맞춤. 빈 문구면 숨김"""
+        """오류 안내 라벨 표시를 맞춤. 빈 문구면 숨김
+
+        - 안내 줄이 나타나거나 사라지면 입력부 높이가 바뀌므로 표시 중이면 팝오버 경계도 다시 잡음
+        - 같은 문구를 다시 넣는 경우에는 높이가 그대로라 경계를 다시 잡지 않음
+        """
         if message:
+            changed = self.lbl_error.isHidden() or self.lbl_error.text() != message
             self.lbl_error.setText(message)
             self.lbl_error.setVisible(True)
         else:
+            changed = not self.lbl_error.isHidden()
             self.lbl_error.clear()
             self.lbl_error.setVisible(False)
+        if changed:
+            self._request_bounds()
 
     def _on_add_clicked(self) -> None:
         if self._busy:
@@ -699,8 +763,19 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
             self._editing_index = None
 
     def _on_row_edit_committed(self, index: int, text: str) -> None:
-        """인라인 편집 확정. 중복이나 구문 오류면 원래 문구로 되돌림"""
+        """인라인 편집 확정. 중복이나 구문 오류면 원래 문구로 되돌림
+
+        - 다시 그리기와 오류 안내가 각각 경계를 요청해도 확정 한 번에 한 번만 다시 잡게 묶음
+        """
         self._editing_index = None
+        self._begin_bounds_batch()
+        try:
+            self._apply_row_edit(index, text)
+        finally:
+            self._end_bounds_batch()
+
+    def _apply_row_edit(self, index: int, text: str) -> None:
+        """확정한 문구를 검증해 반영하고, 반영하지 못하면 원래 문구로 다시 그림"""
         if not 0 <= index < len(self._entries):
             self._rebuild_rows()
             return
@@ -746,9 +821,13 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         previous = self._history.undo(self._entries)
         if previous is None:
             return False
-        self._entries = previous
-        self._rebuild_rows()
-        self._refresh_composer()
+        self._begin_bounds_batch()
+        try:
+            self._entries = previous
+            self._rebuild_rows()
+            self._refresh_composer()
+        finally:
+            self._end_bounds_batch()
         self._emit_applied()
         return True
 
@@ -759,9 +838,13 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         restored = self._history.redo(self._entries)
         if restored is None:
             return False
-        self._entries = restored
-        self._rebuild_rows()
-        self._refresh_composer()
+        self._begin_bounds_batch()
+        try:
+            self._entries = restored
+            self._rebuild_rows()
+            self._refresh_composer()
+        finally:
+            self._end_bounds_batch()
         self._emit_applied()
         return True
 

@@ -397,6 +397,11 @@ class ExceptionHelperStrip(QWidget):
             chip.clicked.connect(lambda checked=False, action=handler: self._activate_chip(checked, action))
             self._chip_layout.addWidget(chip)
             self._chips.append(chip)
+        # - 표시 중 새로 만든 칩은 스스로 숨은 상태라 흐름 배치가 빈 칸으로 보고 높이를 0으로 냄
+        #   (탭을 바꾸면 이전 탭 높이만 남아 칩 줄이 잘림)
+        if self._chip_host.isVisible():
+            for chip in self._chips:
+                chip.show()
         self._sync_chip_height()
 
     def _activate_chip(self, checked: bool, action: Callable[[bool], None]) -> None:

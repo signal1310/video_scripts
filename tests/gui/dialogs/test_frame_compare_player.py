@@ -33,6 +33,8 @@ _APP = QApplication.instance() or QApplication([])
 
 # - 30fps 원본 한 프레임의 마이크로초. 합성 프레임 시각을 실제 재생과 같게 맞춤
 _FRAME_US = 33_333
+# - 결과 파일이 같은 화면을 원본보다 늦은 시각으로 싣는 차(실측 5.8ms)
+_ENCODE_OFFSET_US = 5_800
 
 
 def _image(width: int = 320, height: int = 180, color: str = "#FF0000") -> QImage:
@@ -78,6 +80,20 @@ def _sixty_fps_frame(index: int, width: int = 64, height: int = 36) -> QVideoFra
     frame = _counter_frame(index, width, height)
     frame.setStartTime(round(index * 1_000_000 / 60))
     return frame
+
+
+def _sixty_fps_offset_frame(index: int, offset_us: int = 0, width: int = 64, height: int = 36) -> QVideoFrame:
+    """60fps 원본 한 장. 시작 시각을 1/60초 간격에 `offset_us`만큼 더해 맞춤"""
+    frame = _counter_frame(index, width, height)
+    frame.setStartTime(round(index * 1_000_000 / 60) + offset_us)
+    return frame
+
+
+def _frame_counters(pair: FramePair) -> tuple[int, int]:
+    """짝에 실린 두 프레임의 번호를 픽셀에서 읽음"""
+    assert pair.original.frame is not None
+    assert pair.compared.frame is not None
+    return _counter(pair.original.frame.toImage()), _counter(pair.compared.frame.toImage())
 
 
 class _Clock:
@@ -164,7 +180,7 @@ class EngineTests(GuiTestCase):
         self.assertTrue(pair.compared.is_frame())
         self.assertIsNone(pair.original.image)
         self.assertIsNone(pair.compared.image)
-        self.assertIs(pair.original.frame, self.engine._primary_frame)
+        self.assertIs(pair.original.frame, self.engine._primary_frames[-1])
         self.assertIs(pair.compared.frame, self.engine._secondary_frames[-1])
 
     def test_rotated_frame_reports_its_display_size_not_the_stored_size(self) -> None:
@@ -424,6 +440,82 @@ class EngineTests(GuiTestCase):
                 clock.advance(wall_step)
         return len(self.pairs)
 
+    def test_rotated_primary_with_an_active_crop_uses_display_dimensions(self) -> None:
+        """세로 영상(저장 3840x2160, 표시 2160x3840) 활성 화면이 잘리지 않고 그려지는지 검증
+
+        - 저장 크기로 범위를 판정하면 1800x3200 크롭이 프레임 밖으로 나가 사각형이 사라짐
+        """
+        self._load(None, crop=ActiveFrame(width=1800, height=3200, x=180, y=320))
+        self.engine._playing = True
+        primary = _rotated_frame()
+        self.assertEqual((primary.width(), primary.height()), (3840, 2160))
+        self.engine._on_primary_frame(primary)
+        self.engine._last_render_at = 0.0
+        self.engine._last_render_us = None
+        self.engine._on_secondary_frame(QVideoFrame(_image(2160, 3840, "#00FF00")))
+        self.assertEqual(len(self.pairs), 1)
+        crop = self.pairs[0].crop
+        self.assertIsNotNone(crop)
+        assert crop is not None
+        self.assertEqual((crop.x(), crop.y(), crop.width(), crop.height()), (180, 320, 1800, 3200))
+
+    def _drive_offset_stream(
+        self, arrivals: int, *, secondary_pts_offset_us: int, secondary_lag_frames: int = 0
+    ) -> list[tuple[int, int]]:
+        """원본이 먼저, 결과가 뒤에 도착하는 60fps 흐름에서 짝을 수집
+
+        - 결과 파일은 같은 화면을 원본보다 `secondary_pts_offset_us` 늦은 시각으로 실음
+        - `orig#N`이 `enc#N`보다 먼저 도착하므로 도착 순서를 그대로 지켜, 원본 N이 올 때
+          결과는 N-1까지만 와 있는 실제 상황을 만듦
+        """
+        self._load(None)
+        self.engine._playing = True
+        clock = _Clock()
+        emitted: list[tuple[int, int]] = []
+
+        def collect(pair: object) -> None:
+            assert isinstance(pair, FramePair)
+            emitted.append(_frame_counters(pair))
+
+        self.engine.frames_ready.connect(collect)
+        with (
+            mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now),
+            mock.patch.object(self.engine, "_frame_rate", return_value=60.0),
+        ):
+            for index in range(arrivals):
+                delayed = index - 1 - secondary_lag_frames
+                if delayed >= 0:
+                    self.engine._on_secondary_frame(
+                        _sixty_fps_offset_frame(delayed, secondary_pts_offset_us)
+                    )
+                self.engine._on_primary_frame(_sixty_fps_offset_frame(index))
+                clock.advance(1.0 / 60.0)
+        return emitted
+
+    def test_leading_primary_pairs_with_its_own_secondary_frame(self) -> None:
+        """원본이 먼저 도착해도 한 장 어긋난 짝 대신 자기 짝을 그리는지 검증
+
+        - `enc#N`이 `orig#N`보다 5.8ms 늦은 시각이라 `orig#N - enc#(N-1)`이 10.9ms로
+          허용 폭(16.7ms) 안이 됨. 수정 전에는 `enc#N`이 오기 전에 `(orig#N, enc#(N-1))`을 그리고,
+          `enc#N`이 와도 `orig#N`의 원본 시각 단계는 이미 지나 진짜 짝을 버려 모든 짝이 어긋남
+        """
+        emitted = self._drive_offset_stream(60, secondary_pts_offset_us=_ENCODE_OFFSET_US)
+        self.assertGreaterEqual(len(emitted), 50)
+        for original, compared in emitted:
+            self.assertEqual(original, compared)
+
+    def test_secondary_lagging_three_frames_still_emits_matched_pairs(self) -> None:
+        """결과가 세 장 늦게 따라와도 버린 원본과 짝지어 빠짐없이 내보내는지 검증"""
+        emitted = self._drive_offset_stream(
+            60, secondary_pts_offset_us=_ENCODE_OFFSET_US, secondary_lag_frames=3
+        )
+        self.assertGreaterEqual(len(emitted), 45)
+        for original, compared in emitted:
+            self.assertEqual(original, compared)
+        firsts = [original for original, _compared in emitted]
+        self.assertEqual(firsts, sorted(firsts))
+        self.assertEqual(len(firsts), len(set(firsts)))
+
     def test_sixty_arrivals_per_second_at_1x_keep_every_frame(self) -> None:
         """1배속에서 60fps 원본이 초당 60장 들어오면 거의 모든 장을 짝으로 내보내는지 검증
 
@@ -673,7 +765,7 @@ class EngineTests(GuiTestCase):
         """보정은 주 프레임 시각으로 이동하고 이전 위치의 종 프레임을 버리는지 검증"""
         self.engine._dual = True
         self.engine._playing = True
-        self.engine._primary_frame = _counter_frame(100)
+        self.engine._primary_frames.append(_counter_frame(100))
         self.engine._secondary_frames.append(_counter_frame(10))
         with mock.patch.object(self.engine._secondary, "setPosition") as set_position:
             self.engine._sync_secondary()

@@ -21,8 +21,8 @@ from src.core.resolution_tiers import (
 
 # - 두 파일 비교는 양쪽 프레임을 같은 시각으로 맞춰야 하므로 원본 프레임 한 장 이내만 짝으로 인정
 PAIR_TOLERANCE_FRAMES: int = 1
-# - 종 프레임 보관 수. 30fps 기준 약 200ms로, 8배속에서 보정이 늦어도 시간 맞춤 후보가 남음
-PAIR_BUFFER_FRAMES: int = 6
+# - 양쪽 프레임 보관 수. 60fps 기준 약 200ms로, 한쪽이 몇 장 늦게 도착해도 짝을 기다려 맞출 수 있음
+PAIR_BUFFER_FRAMES: int = 12
 # - 보관 한도 안쪽에서 보정하도록 두 프레임 시각 차가 원본 두 장을 넘으면 종 재생기를 다시 맞춤
 SYNC_DRIFT_FRAMES: int = 2
 # - 보정 시크 직후 연속 재시크가 반복되지 않게 쉬는 시간. 시크가 화면에 자리 잡는 시간과 맞춤
@@ -69,6 +69,50 @@ def closest_frame_index(
     if best is None or best_gap is None or best_gap > tolerance_us:
         return None
     return best
+
+
+def select_best_pair(
+    primary_us: Sequence[int],
+    secondary_us: Sequence[int],
+    tolerance_us: int,
+    last_primary_us: int | None = None,
+) -> tuple[int, int] | None:
+    """양쪽 보관분에서 지금 그릴 짝(주 위치, 종 위치), 아직 기다릴 때면 None
+
+    - 주 프레임이 종 프레임보다 먼저 도착하면(`orig#N`이 `enc#N`보다 10ms 앞섬)
+      `orig#N - enc#(N-1)`이 허용 폭 안이라 한 장 어긋난 짝을 먼저 그리게 되고,
+      진짜 `(orig#N, enc#N)`은 이미 지난 주 시각이라 버려짐
+    - 그래서 종 프레임 시각을 앞지른 주 프레임(`p_us > latest_secondary_us`)으로는 그리지 않고
+      종 프레임이 이미 지나온 주 프레임(`p_us <= latest_secondary_us`)을 최신부터 고름.
+      그러면 `orig#N`이 보관분에 남아 `enc#N`이 도착할 때 시각 차가 가장 작은 짝이 됨
+    - `abs(p_us - latest_secondary_us) <= tolerance_us / 2` 같은 근접 조건으로 앞선 주 프레임을
+      쓰면 위 1장 어긋난 짝(60fps에서 6.7ms 차)이 그대로 다시 선택되므로 두지 않음
+    - 기다리기만 하면 버퍼가 넘쳐 오래된 프레임을 밀어내므로, 보관분이 가득 차 더 기다릴 수
+      없을 때만 아직 짝이 없는 가장 오래된 주 프레임을 내보내 장을 잃지 않게 함
+    - 되감기(`p_us < last_primary_us`)는 기다릴 이유가 없어 최신 주 프레임으로 바로 그림
+    """
+    if not primary_us or not secondary_us:
+        return None
+    newest_index = len(primary_us) - 1
+    newest_primary_us = primary_us[newest_index]
+    if last_primary_us is not None and newest_primary_us < last_primary_us:
+        secondary_index = closest_frame_index(newest_primary_us, secondary_us, tolerance_us)
+        return None if secondary_index is None else (newest_index, secondary_index)
+    latest_secondary_us = max(secondary_us)
+    oldest_leading: tuple[int, int] | None = None
+    for primary_index in range(newest_index, -1, -1):
+        primary_value = primary_us[primary_index]
+        if last_primary_us is not None and primary_value <= last_primary_us:
+            continue
+        secondary_index = closest_frame_index(primary_value, secondary_us, tolerance_us)
+        if secondary_index is None:
+            continue
+        if primary_value <= latest_secondary_us:
+            return primary_index, secondary_index
+        # - 종 프레임보다 앞선 주 프레임은 다음 도착에서 밀려날 가장 오래된 한 장일 때만 씀
+        if primary_index == 0 and len(primary_us) >= PAIR_BUFFER_FRAMES:
+            oldest_leading = (primary_index, secondary_index)
+    return oldest_leading
 
 
 def sync_drift_exceeded(

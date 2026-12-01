@@ -29,10 +29,10 @@ from src.gui.dialogs.frame_compare_playback_rules import (
     RENDER_COST_SMOOTHING,
     RENDER_STEP_FPS,
     SYNC_COOLDOWN_SEC,
-    closest_frame_index,
     pair_tolerance_us,
     restart_from_start,
     roundtrip_compare_frame,
+    select_best_pair,
     source_frame_us,
     sync_drift_exceeded,
 )
@@ -187,11 +187,13 @@ class ComparePlaybackEngine(QObject):
         self._dual: bool = False
         self._pending_position_ms: int | None = None
         self._source_files: list[QFile] = []
-        self._primary_frame: QVideoFrame | None = None
-        # - 두 파일 비교는 나중에 받은 프레임 하나뿐 아니라 최근 몇 장을 남겨 시각이 가장 가까운 짝을 고름
+        # - 두 파일 비교는 한쪽이 앞서 도착해도 짝을 기다릴 수 있게 양쪽 최근 몇 장을 함께 남김
+        self._primary_frames: deque[QVideoFrame] = deque(maxlen=PAIR_BUFFER_FRAMES)
         self._secondary_frames: deque[QVideoFrame] = deque(maxlen=PAIR_BUFFER_FRAMES)
         # - 직전에 내보낸 두 프레임의 시작 시각. 같은 짝을 다시 변환해 그리는 일을 막음
         self._last_pair_us: tuple[int, int] | None = None
+        # - 직전에 내보낸 짝의 주 프레임 시각. 이보다 새 주 프레임만 다시 짝지어 같은 장을 되풀이하지 않음
+        self._last_primary_us: int | None = None
         self._processing_frame: bool = False
         self._pending_frame: QVideoFrame | None = None
         # - 직전에 짝을 그린 벽시계 시각과 원본 시각. 벽시계 간격만 재면 60fps 도착 지터에
@@ -294,6 +296,8 @@ class ComparePlaybackEngine(QObject):
         self._primary.setPosition(target)
         if self._dual:
             self._secondary.setPosition(target)
+        # - 이동 뒤에는 이전 위치의 프레임이 남지 않아야 짝 고르기가 지난 장면과 섞이지 않음
+        self._clear_frame_state()
 
     def _clamp_position(self, position_ms: int) -> int:
         """요청 위치를 [0, 길이 - 한 프레임]으로 제한, 길이를 모르면 0 이상으로만 제한"""
@@ -435,12 +439,13 @@ class ComparePlaybackEngine(QObject):
 
     def _primary_frame_us(self) -> int:
         """주 재생기가 마지막으로 보낸 프레임의 시작 시각, 아직 없으면 현재 위치로 대신함"""
-        if self._primary_frame is not None and self._primary_frame.startTime() >= 0:
-            return self._primary_frame.startTime()
+        frame = self._latest_primary_frame()
+        if frame is not None and frame.startTime() >= 0:
+            return frame.startTime()
         return max(self._primary.position(), 0) * 1000
 
     def _on_primary_frame(self, frame: QVideoFrame) -> None:
-        """주 재생기 프레임을 최신 한 장으로 남기고, 처리 중이면 최신 프레임만 남김"""
+        """주 재생기 프레임을 받아 처리하고, 처리 중이면 최신 프레임만 남김"""
         if not self._playing:
             return
         if self._processing_frame:
@@ -509,31 +514,33 @@ class ComparePlaybackEngine(QObject):
         return True
 
     def _consume_primary_frame(self, frame: QVideoFrame) -> None:
-        """받은 주 프레임을 최신 한 장으로 남기고, 축소 비교면 바로 비교 쌍을 만듦"""
+        """받은 주 프레임을 최근 몇 장 보관하고, 축소 비교면 바로 비교 쌍을 만듦"""
         if not frame.isValid():
             return
         # - 신호 인자는 소유하지 않은 참조라 슬롯이 끝나면 사라지므로 보관용 복사본을 씀
-        self._primary_frame = QVideoFrame(frame)
-        if not self._dual:
-            # - 축소 비교는 한 파일만 재생하므로 짝을 맞출 상대가 없어 받은 즉시 변환
-            if not self._render_due(frame.startTime()):
-                return
-            started = time.monotonic()
-            image = frame.toImage()
-            if image.isNull():
-                return
-            image = crop_active_frame(image, self._crop)
-            compared = roundtrip_compare_frame(
-                image,
-                self._frame_width,
-                self._frame_height,
-                self._tier_key or "",
-                algorithm=self._scale_algorithm,
-            )
-            self._note_pair_cost(time.monotonic() - started)
-            self.frames_ready.emit(FramePair(FramePayload.of_image(image), FramePayload.of_image(compared)))
+        self._primary_frames.append(QVideoFrame(frame))
+        if self._dual:
+            self._render_pair()
             return
-        self._render_pair()
+        # - 축소 비교는 짝을 맞출 상대가 없어 받은 즉시 변환하고, 4K 프레임을 여러 장 쥐지 않음
+        while len(self._primary_frames) > 1:
+            self._primary_frames.popleft()
+        if not self._render_due(frame.startTime()):
+            return
+        started = time.monotonic()
+        image = frame.toImage()
+        if image.isNull():
+            return
+        image = crop_active_frame(image, self._crop)
+        compared = roundtrip_compare_frame(
+            image,
+            self._frame_width,
+            self._frame_height,
+            self._tier_key or "",
+            algorithm=self._scale_algorithm,
+        )
+        self._note_pair_cost(time.monotonic() - started)
+        self.frames_ready.emit(FramePair(FramePayload.of_image(image), FramePayload.of_image(compared)))
 
     def _on_secondary_frame(self, frame: QVideoFrame) -> None:
         """종 재생기 프레임을 최근 몇 장 보관하고 주 프레임과 시각이 맞는 짝을 내보냄"""
@@ -543,23 +550,25 @@ class ComparePlaybackEngine(QObject):
         self._render_pair()
 
     def _render_pair(self) -> None:
-        """최신 주 프레임과 시각이 가장 가까운 종 프레임을 원본 시각 단계마다 한 쌍만 내보냄
+        """양쪽 보관분에서 시각이 맞는 짝을 골라 원본 시각 단계마다 한 쌍만 내보냄
 
         - 두 파일 재생은 디코딩 프레임을 이미지로 바꾸지 않고 그대로 넘겨 캔버스가 직접 그림
-        - 허용 폭 안에 맞는 종 프레임이 없으면 짝을 새로 만들지 않고 직전 화면을 그대로 둠
+        - 주 프레임이 앞서 도착해도 한 장 어긋난 짝을 그리지 않도록 고르는 규칙은 `select_best_pair`
+        - 허용 폭 안에 맞는 짝이 아직 없으면 기다렸다가 그리지 않고 직전 화면을 그대로 둠
         """
-        if self._primary_frame is None or not self._secondary_frames:
+        if not self._primary_frames or not self._secondary_frames:
             return
-        primary_us = max(self._primary_frame.startTime(), 0)
-        candidate = closest_frame_index(
-            primary_us,
+        choice = select_best_pair(
+            [max(frame.startTime(), 0) for frame in self._primary_frames],
             [max(frame.startTime(), 0) for frame in self._secondary_frames],
             pair_tolerance_us(self._frame_rate()),
+            self._last_primary_us,
         )
-        if candidate is None:
+        if choice is None:
             return
-        secondary_frame = self._secondary_frames[candidate]
-        primary_start = self._primary_frame.startTime()
+        primary_frame = self._primary_frames[choice[0]]
+        secondary_frame = self._secondary_frames[choice[1]]
+        primary_start = primary_frame.startTime()
         secondary_start = secondary_frame.startTime()
         pair_us = (max(primary_start, 0), max(secondary_start, 0))
         # - 시작 시각을 알 수 없는 프레임은 같은 짝인지 가릴 수 없어 그대로 내보내 화면이 멈추지 않게 함
@@ -568,16 +577,22 @@ class ComparePlaybackEngine(QObject):
         if not self._render_due(primary_start):
             return
         # - 원본은 자르지 않고 넘기고 그릴 사각형만 함께 보내, 짝마다 4K 한 장을 변환하던 비용을 없앰
+        # - 회전 영상은 저장 크기가 아니라 화면에 나타나는 크기로 활성 화면 범위를 판정
         started = time.monotonic()
-        crop = active_crop_rect(self._primary_frame.width(), self._primary_frame.height(), self._crop)
+        crop = active_crop_rect(*frame_display_size(primary_frame), self._crop)
         pair = FramePair(
-            FramePayload.of_frame(self._primary_frame),
+            FramePayload.of_frame(primary_frame),
             FramePayload.of_frame(secondary_frame),
             crop,
         )
         self._note_pair_cost(time.monotonic() - started)
         self._last_pair_us = pair_us
+        self._last_primary_us = primary_start if primary_start >= 0 else None
         self.frames_ready.emit(pair)
+
+    def _latest_primary_frame(self) -> QVideoFrame | None:
+        """주 재생기가 마지막으로 보낸 프레임, 아직 없으면 None"""
+        return self._primary_frames[-1] if self._primary_frames else None
 
     def _latest_secondary_frame(self) -> QVideoFrame | None:
         """종 재생기가 마지막으로 보낸 프레임, 아직 없으면 None"""
@@ -585,9 +600,10 @@ class ComparePlaybackEngine(QObject):
 
     def _clear_frame_state(self) -> None:
         """보관하던 프레임과 처리 대기 상태를 비움"""
-        self._primary_frame = None
+        self._primary_frames.clear()
         self._secondary_frames.clear()
         self._last_pair_us = None
+        self._last_primary_us = None
         self._pending_frame = None
         # - 새 세션의 첫 프레임을 그리도록 갱신 판정 상태도 처음으로 되돌림
         self._last_render_at = 0.0

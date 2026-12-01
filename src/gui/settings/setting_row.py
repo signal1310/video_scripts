@@ -95,6 +95,8 @@ class SettingRow(QFrame, ThemeAwareMixin):
         ctrl_row = QHBoxLayout(self._ctrl_box)
         ctrl_row.setContentsMargins(0, 0, 0, 0)
         ctrl_row.setSpacing(_CTRL_SPACING)
+        # - 앞쪽 늘림이 남는 폭을 먹어, 두 줄 배치에서 컨트롤 영역이 행 전체 폭을 써도 입력과 복원 버튼이 오른쪽 끝에 붙게 함
+        ctrl_row.addStretch(1)
         ctrl_row.addWidget(editor)
 
         self.btn_reset: QPushButton = build_row_reset_button(
@@ -103,8 +105,6 @@ class SettingRow(QFrame, ThemeAwareMixin):
             parent=self,
         )
         ctrl_row.addWidget(self.btn_reset)
-        # - 두 줄 배치에서 컨트롤 폭이 남아도 입력과 복원 버튼이 왼쪽에서 시작하게 함
-        ctrl_row.addStretch(1)
 
         self._title_inline: bool = True
         self._stack_title_if_narrow: bool = False
@@ -161,7 +161,7 @@ class SettingRow(QFrame, ThemeAwareMixin):
     def _apply_title_placement(self, *, inline: bool) -> None:
         """제목과 컨트롤을 한 줄에 둘지, 제목을 위 줄에 두고 컨트롤을 아래 줄에 둘지 정함
 
-        - 방향만 바꿔 두 줄일 때 제목과 컨트롤이 모두 왼쪽에서 시작하고, 한 줄 배치는 기존과 같게 유지
+        - 한 줄 배치는 제목을 왼쪽에 두고 컨트롤을 오른쪽에 붙이며, 두 줄 배치는 제목만 위 줄 왼쪽에 두고 컨트롤은 아래 줄 오른쪽 끝에 붙임
         """
         if self._title_inline is inline:
             return

@@ -575,14 +575,14 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
         self.assertGreater(editor_origin.x(), row.lbl_title.geometry().right())
         self.assertLessEqual(abs(editor_origin.y() - row.lbl_title.geometry().top()), line_height)
 
-        # - 지원 최소 폭에서는 제목이 컨트롤 위 줄로 올라가고 둘 다 왼쪽 정렬
+        # - 지원 최소 폭에서는 제목이 컨트롤 위 줄로 올라가고 제목은 왼쪽, 컨트롤은 오른쪽 끝에 붙음
         assert_single_line_title(460)
         stacked_origin = row.editor.mapTo(row, QPoint(0, 0))
         self.assertGreater(stacked_origin.y(), row.lbl_title.geometry().bottom())
-        self.assertEqual(stacked_origin.x(), row.lbl_title.geometry().left())
+        self.assertLess(row.lbl_title.geometry().left(), stacked_origin.x())
         ctrl_parent = row.editor.parentWidget()
         assert ctrl_parent is not None
-        self.assertLessEqual(row.btn_reset.geometry().right(), ctrl_parent.width())
+        self.assertEqual(row.btn_reset.geometry().right(), ctrl_parent.width() - 1)
         # - 기본값과 다른 선택지라 복원 버튼이 보이고, 좁은 폭에서도 컨트롤 줄 안에 들어옴
         self.assertTrue(row.btn_reset.isVisible())
 
@@ -608,6 +608,44 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
         self.assertNotEqual(
             row.btn_reset.focusPolicy(), Qt.FocusPolicy.NoFocus
         )
+
+    def test_stacked_name_conflict_controls_align_to_the_right_edge_like_siblings(self) -> None:
+        """두 줄 배치에서도 복원 버튼과 에디터가 같은 카드의 다른 행처럼 컨트롤 영역 오른쪽 끝에 붙음을 검증"""
+        dialog, _root, _path = self._isolated_dialog()
+        dialog.set_active_tab(SettingsDialog.TAB_EXECUTION)
+        assert dialog.execution_panel.section_advanced is not None
+        dialog.execution_panel.section_advanced.set_expanded(True)
+        dialog.show()
+        dialog.resize(460, 620)
+        _APP.processEvents()
+        panel = dialog.execution_panel
+        row = panel.rows["execution.name_conflict"]
+        sibling = panel.rows["execution.process_priority"]
+        combo = panel.combo_name_conflict
+
+        def ctrl_parent(target: SettingRow) -> QWidget:
+            parent = target.editor.parentWidget()
+            assert parent is not None
+            return parent
+
+        # - 두 줄 배치이므로 제목은 윗줄 왼쪽, 컨트롤 영역은 행 전체 폭을 씀
+        self.assertGreater(row.editor.mapTo(row, QPoint(0, 0)).y(), row.lbl_title.geometry().bottom())
+        self.assertGreater(ctrl_parent(row).width(), ctrl_parent(sibling).width())
+
+        for policy in (NAME_CONFLICT_SETTINGS_SUBDIR, NAME_CONFLICT_SKIP):
+            with self.subTest(policy=policy):
+                combo.setCurrentIndex(combo.findData(policy))
+                _APP.processEvents()
+                # - 복원 버튼은 보이거나 숨겨져도 오른쪽 끝 슬롯을 지키며 형제 행과 같은 위치에 붙음
+                self.assertEqual(row.btn_reset.geometry().right(), ctrl_parent(row).width() - 1)
+                self.assertEqual(
+                    sibling.btn_reset.geometry().right(),
+                    ctrl_parent(sibling).width() - 1,
+                )
+                self.assertEqual(row.btn_reset.isVisible(), policy != NAME_CONFLICT_SKIP)
+        # - 기본값이라 복원 버튼이 숨겨져도 에디터는 버튼 자리 왼쪽에 붙어 오른쪽 끝에서 끝남
+        self.assertFalse(row.btn_reset.isVisible())
+        self.assertEqual(row.editor.geometry().right(), row.btn_reset.geometry().left() - 5)
 
     def test_settings_dialog_search_hides_the_overwrite_warning_with_its_row(self) -> None:
         """설정 검색이 같은 이름 행을 숨기면 덮어쓰기 경고 상자도 함께 숨겨 문구만 남지 않음"""

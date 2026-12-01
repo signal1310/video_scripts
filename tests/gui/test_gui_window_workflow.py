@@ -263,6 +263,41 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
             set_root.assert_not_called()
             probe.assert_not_called()
 
+    def test_criteria_slider_change_submits_one_reevaluation(self) -> None:
+        """판별 기준 슬라이더 한 번 변경이 재평가를 중복 제출하지 않는지 검증
+
+        - 기준 변경은 criteria_changed와 자동 저장의 settings_applied가 모두 재평가를 걸어 한 조작에 두 번 제출됨
+        - 중복 제출은 워커 스레드와 DB 잠금을 두 배로 잡아 드래그 중 화면이 멈추게 함
+        """
+        self.addCleanup(DEFAULT_CACHE_REGISTRY.invalidate)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        tmpdir = temp.name
+        isolate_app_state(self, tmpdir)
+        video = make_video(
+            filename="clip.mp4", vid_kbps=9000, vid_size_MB=100.0, duration=60.0, codec="h264"
+        )
+        DEFAULT_CACHE_REGISTRY.put(
+            tmpdir, TableCache(tmpdir, [video], include_keyframe=True)
+        )
+        mw = MainWindow(classifier=VideoClassifier(root_dir=tmpdir))
+        self.addCleanup(mw.close)
+        mw.open_tuner()
+        settings = mw.dialogs.settings_dialog
+        assert settings is not None
+        self.addCleanup(settings.close)
+        threshold = settings.criteria_panel.spin_min_saved
+        threshold.setValue(70.0)
+        settle_reevaluation(mw)
+
+        with patch.object(
+            mw._evaluator, "submit", wraps=mw._evaluator.submit
+        ) as submit:
+            threshold.setValue(10.0)
+            settle_reevaluation(mw)
+
+        self.assertEqual(submit.call_count, 1)
+
     def test_main_window_escape_key_cancels_worker(self) -> None:
         """메인 윈도우에서 작업 진행 중 Esc 키를 누르면 cancel_active_task가 호출됨을 검증"""
         mw = MainWindow(initial_dir="C:/dummy_path")

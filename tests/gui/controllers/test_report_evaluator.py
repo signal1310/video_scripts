@@ -60,6 +60,49 @@ class ReportEvaluatorTests(unittest.TestCase):
         self.assertEqual(delivered, [])
         self.assertFalse(self.evaluator.pending)
 
+    def test_rapid_submits_run_one_worker_and_deliver_only_the_latest(self) -> None:
+        """연속 제출이 워커 스레드를 하나만 쓰고 마지막 요청의 결과만 전달하는지 검증
+
+        - 슬라이더를 빠르게 움직이면 제출마다 새 스레드가 생겨 CPU와 DB 잠금을 두고 경합함
+        - 진행 중인 첫 작업은 끝까지 돌고, 그 사이 들어온 중간 요청은 건너뛰며 마지막 요청만 실행해야 함
+        """
+        entered = threading.Event()
+        release = threading.Event()
+        lock = threading.Lock()
+        executed: list[int] = []
+        delivered: list[int] = []
+        active: list[int] = [0]
+
+        def make_job(index: int) -> Callable[[], SummaryReport]:
+            def job() -> SummaryReport:
+                with lock:
+                    active[0] += 1
+                    self.assertLessEqual(active[0], 1)
+                    executed.append(index)
+                try:
+                    if index == 1:
+                        entered.set()
+                        release.wait(_WAIT_SEC)
+                finally:
+                    with lock:
+                        active[0] -= 1
+                return make_report([])
+
+            return job
+
+        def on_done(index: int) -> Callable[[SummaryReport], None]:
+            return lambda report: delivered.append(index)
+
+        self.evaluator.submit(make_job(1), on_done(1))
+        self.assertTrue(entered.wait(_WAIT_SEC))
+        for index in range(2, 21):
+            self.evaluator.submit(make_job(index), on_done(index))
+
+        release.set()
+        self.assertTrue(self._wait_until(lambda: not self.evaluator.pending))
+        self.assertEqual(executed, [1, 20])
+        self.assertEqual(delivered, [20])
+
     def _wait_until(self, predicate: Callable[[], bool]) -> bool:
         """이벤트를 처리하며 조건이 참이 될 때까지 기다리고, 시간 안에 참이면 참을 돌려줌"""
         end = time.monotonic() + _WAIT_SEC

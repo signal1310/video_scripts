@@ -762,7 +762,7 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
         self._cfg = merge_tuner_criteria(self._cfg, thresholds, savings)
         self._app_state.apply_classifier_config(self._cfg)
         self.criteria_changed.emit(thresholds, savings)
-        self._auto_save()
+        self._auto_save(notify=False)
 
     def sync_criteria(
         self,
@@ -864,7 +864,8 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
             self._is_loading = False
         self.settings_reset.emit(fresh)
 
-    def _auto_save(self) -> None:
+    def _auto_save(self, *, notify: bool = True) -> None:
+        """입력값을 저장하고 notify일 때만 적용 알림을 보냄(기준 변경은 criteria_changed가 알림)"""
         if self._is_loading:
             return
 
@@ -908,7 +909,8 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
         if root_dir_changed:
             self._last_saved_root_dir = root_dir_val
 
-        self.settings_applied.emit(new_config, root_dir_val)
+        if notify:
+            self.settings_applied.emit(new_config, root_dir_val)
 
     def resizeEvent(self, event: QResizeEvent | None) -> None:
         """창 폭이 좁아지면 아이콘 전용 레일로 자동 축소"""

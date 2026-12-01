@@ -231,16 +231,66 @@ class SequentialAndSeekTests(unittest.TestCase):
 
 
 class RotationAndPairTests(unittest.TestCase):
-    """회전 영상 대체와 메모리 내 bicubic 왕복"""
+    """직각 회전 메모리 디코딩, 비직각 회전 대체와 메모리 내 bicubic 왕복"""
 
-    def test_stream_rotation_metadata_raises_and_closes(self) -> None:
-        """메타데이터 회전이 있으면 컨테이너를 닫고 FFmpeg 대체 예외를 올리는지 검증"""
-        container = _Container(_times(10), metadata={"rotate": "90"})
+    def test_non_right_angle_stream_rotation_raises_and_closes(self) -> None:
+        """90도 배수가 아닌 메타데이터 회전은 컨테이너를 닫고 FFmpeg 대체 예외를 올리는지 검증"""
+        container = _Container(_times(10), metadata={"rotate": "45"})
         decoder = PersistentFrameDecoder("a.mp4", container_factory=_factory(container))
         with self.assertRaises(RotationUnsupportedError) as raised:
             decoder.decode(0.0, cancel_event=threading.Event())
         self.assertEqual(str(raised.exception), ROTATION_UNSUPPORTED_TEXT)
         self.assertTrue(container.closed)
+
+    def test_right_angle_rotation_rotates_in_memory_without_fallback(self) -> None:
+        """90, 180, 270도 직각 회전은 FFmpeg로 넘기지 않고 메모리 필터로 회전하는지 검증"""
+        for frame_rot, meta_rot, expected_deg in (
+            (-90, None, 270),
+            (90, None, 90),
+            (180, None, 180),
+            (0, "90", 270),
+        ):
+            with self.subTest(frame_rot=frame_rot, meta_rot=meta_rot):
+                metadata = {"rotate": meta_rot} if meta_rot is not None else None
+                container = _Container(_times(5), metadata=metadata, rotation=frame_rot)
+                decoder = PersistentFrameDecoder("a.mp4", container_factory=_factory(container))
+                self.addCleanup(decoder.close)
+                seen: list[int] = []
+
+                def fake_rotate(
+                    frame: VideoFrame, _stream: object, deg: int, out: list[int] = seen
+                ) -> VideoFrame:
+                    out.append(deg)
+                    return frame
+
+                with mock.patch("src.service.frame_compare_decoder._rotate_video_frame", side_effect=fake_rotate):
+                    decoder.decode(0.0, cancel_event=threading.Event())
+                self.assertEqual(seen, [expected_deg])
+
+    def test_rotate_video_frame_builds_filter_graph_for_all_right_angles(self) -> None:
+        """`_rotate_video_frame`이 90, 180, 270도 각각의 필터 그래프를 구성하는지 검증"""
+        from src.service.frame_compare_decoder import _rotate_video_frame
+
+        for deg, expected_filters in (
+            (270, [("transpose", "clock")]),
+            (90, [("transpose", "cclock")]),
+            (180, [("hflip",), ("vflip",)]),
+        ):
+            with self.subTest(deg=deg):
+                added: list[tuple[object, ...]] = []
+                fake_graph = mock.MagicMock()
+
+                def record_add(*args: object, log: list[tuple[object, ...]] = added) -> object:
+                    log.append(args)
+                    return mock.MagicMock()
+
+                fake_graph.add.side_effect = record_add
+                sentinel = mock.MagicMock()
+                fake_graph.pull.return_value = sentinel
+                with mock.patch("av.filter.Graph", return_value=fake_graph):
+                    out = _rotate_video_frame(mock.MagicMock(), mock.MagicMock(), deg)
+                self.assertIs(out, sentinel)
+                self.assertEqual(added[1:], expected_filters)
 
     def test_unreadable_rotation_metadata_is_treated_as_zero(self) -> None:
         """회전 값이 숫자가 아니면 회전 없음으로 보고 정상 디코딩하는지 검증"""
@@ -250,14 +300,31 @@ class RotationAndPairTests(unittest.TestCase):
         self.addCleanup(decoder.close)
         self.assertEqual(decoder.decode(0.0, cancel_event=threading.Event()).width, 4)
 
-    def test_frame_rotation_raises(self) -> None:
-        """프레임 자체의 표시 회전도 같은 예외로 대체를 부르는지 검증"""
+    def test_non_right_angle_frame_rotation_raises(self) -> None:
+        """프레임 자체의 비직각 표시 회전도 같은 예외로 대체를 부르는지 검증"""
         decoder = PersistentFrameDecoder(
-            "a.mp4", container_factory=_factory(_Container(_times(5), rotation=180))
+            "a.mp4", container_factory=_factory(_Container(_times(5), rotation=45))
         )
         self.addCleanup(decoder.close)
         with self.assertRaises(RotationUnsupportedError):
             decoder.decode(0.0, cancel_event=threading.Event())
+
+    def test_decode_nearest_picks_the_closest_frame_around_target_pts(self) -> None:
+        """`decode_nearest`가 목표 PTS 앞뒤 프레임 중 더 가까운 프레임을 고르는지 검증"""
+        # - 60fps(16.67ms) 프레임들 사이에서 앞 프레임(0.000)이 더 가까울 때와 뒤 프레임(0.0167)이 더 가까울 때
+        times = [0.0, 0.01667, 0.03333, 0.05000]
+        container = _Container(times)
+        decoder = PersistentFrameDecoder("a.mp4", container_factory=_factory(container))
+        self.addCleanup(decoder.close)
+        # - 0.020s는 0.01667s(차 3.33ms)가 0.03333s(차 13.33ms)보다 가까움
+        decoder.decode_nearest(0.020, cancel_event=threading.Event())
+        self.assertIsNone(decoder.last_pts_sec)
+        # - 0.030s는 0.03333s(차 3.33ms)가 0.01667s(차 13.33ms)보다 가까움
+        decoder.decode_nearest(0.030, cancel_event=threading.Event())
+        self.assertAlmostEqual(decoder.last_pts_sec or 0.0, 0.03333)
+        # - 끝 시점을 살짝 넘겨도 직전 마지막 프레임을 반환
+        decoder.decode_nearest(0.060, cancel_event=threading.Event())
+        self.assertAlmostEqual(decoder.last_pts_sec or 0.0, 0.05000)
 
     def test_decode_crops_the_active_region_when_requested(self) -> None:
         """결과 비교용 원본 프레임이 요청한 활성 화면 크기로 잘리는지 검증"""

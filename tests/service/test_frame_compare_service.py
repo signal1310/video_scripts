@@ -370,14 +370,16 @@ class RunnerTests(_Base):
 class _FakeDecoder:
     """호출과 닫힘을 기록하고 정해진 프레임이나 오류를 돌려주는 가짜 디코더"""
 
-    def __init__(self, error: Exception | None = None) -> None:
+    def __init__(self, error: Exception | None = None, *, last_pts_sec: float | None = None) -> None:
         self.error = error
         self.frame = DecodedFrame(width=2, height=1, bytes_per_line=6, data=b"\x01" * 6)
         self.decode_times: list[float] = []
         self.decode_crops: list[object] = []
+        self.nearest_times: list[float] = []
         self.pair_times: list[float] = []
         self.pair_crops: list[object] = []
         self.pair_algorithms: list[str] = []
+        self.last_pts_sec: float | None = last_pts_sec
         self.closed = False
 
     def decode(
@@ -385,6 +387,16 @@ class _FakeDecoder:
     ) -> DecodedFrame:
         del cancel_event
         self.decode_times.append(time_sec)
+        self.decode_crops.append(crop)
+        if self.error is not None:
+            raise self.error
+        return self.frame
+
+    def decode_nearest(
+        self, target_sec: float, *, cancel_event: threading.Event, crop: object = None
+    ) -> DecodedFrame:
+        del cancel_event
+        self.nearest_times.append(target_sec)
         self.decode_crops.append(crop)
         if self.error is not None:
             raise self.error
@@ -550,6 +562,16 @@ class DecoderPathTests(_Base):
         self._extract(service, original, compared)
         self.assertEqual(self.decoders[self.original_path].decode_crops, [active])
         self.assertEqual(self.decoders[self.compared_path].decode_crops, [None])
+        service.close()
+
+    def test_dual_extraction_anchors_compared_to_original_actual_pts(self) -> None:
+        """두 파일 비교에서 비교 대상은 요청 시점이 아니라 원본 실제 PTS에 가장 가까운 프레임을 고르는지 검증"""
+        self.decoders[self.original_path].last_pts_sec = 1.510667
+        service = self._service()
+        original, compared = self._sources()
+        self._extract(service, original, compared)
+        self.assertEqual(self.decoders[self.original_path].decode_times, [1.5])
+        self.assertEqual(self.decoders[self.compared_path].nearest_times, [1.510667])
         service.close()
 
     def test_same_path_without_tier_decodes_once(self) -> None:

@@ -381,12 +381,12 @@ class FrameCompareService:
                 _cropped_frame(frame, original.crop),
                 _cropped_frame(frame, compared.crop),
             )
-        with ThreadPoolExecutor(PAIR_EXTRACT_WORKERS) as pool:
-            futures = (
-                pool.submit(first.decode, time_sec, cancel_event=cancel_event, crop=original.crop),
-                pool.submit(second.decode, time_sec, cancel_event=cancel_event, crop=compared.crop),
-            )
-            return ExtractedFrames(b"", b"", futures[0].result(), futures[1].result())
+        # - 두 파일 비교는 원본 프레임의 실제 PTS를 기준으로 비교 대상의 가장 가까운 프레임을 골라
+        #   VFR/CFR 위상 차(수 ms)로 인해 한쪽만 다음 프레임으로 넘어가는 1프레임 어긋남을 막음
+        original_frame = first.decode(time_sec, cancel_event=cancel_event, crop=original.crop)
+        anchor_sec = first.last_pts_sec if first.last_pts_sec is not None else time_sec
+        compared_frame = second.decode_nearest(anchor_sec, cancel_event=cancel_event, crop=compared.crop)
+        return ExtractedFrames(b"", b"", original_frame, compared_frame)
 
     def _decoder_for(self, path: str) -> PersistentFrameDecoder:
         """경로별 디코더를 재사용하고 파일 크기나 수정 시각이 바뀌면 새로 엶"""

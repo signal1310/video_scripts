@@ -3,7 +3,8 @@
 - 같은 파일의 컨테이너와 비디오 스트림을 한 번만 열어 두고 재사용해 매 요청의 컨테이너 열기 비용을 없앰
 - 직전 프레임 바로 뒤 요청은 시크 없이 다음 프레임만 읽어 1프레임 이동을 수 밀리초로 줄임
 - 축소 비교는 같은 디코딩 프레임에서 설정한 보간 방식(기본 swscale bicubic)으로 줄였다 되돌려 디스크 쓰기 없이 만듦
-- 표시 회전이 있는 영상은 프레임이 어긋나므로 회전 예외를 올려 서비스가 FFmpeg 경로로 대체하게 함
+- 직각 표시 회전(90, 180, 270도)은 PyAV 필터 그래프로 메모리에서 바로 회전하고, 비직각 회전만 FFmpeg로 대체
+- 두 파일 비교의 비교 대상은 원본 실제 PTS에 가장 가까운 프레임을 골라 VFR/CFR 위상 차로 인한 1프레임 어긋남을 막음
 - Windows에서는 삭제와 이름 바꾸기를 허용하는 공유 핸들로 열어 창이 열린 동안에도 파일을 옮길 수 있음
 """
 
@@ -33,8 +34,10 @@ logger = logging.getLogger(__name__)
 
 SEQUENTIAL_WINDOW_SEC: float = 1.0
 TIME_EPSILON_SEC: float = 0.0005
+NEAREST_SEEK_MARGIN_SEC: float = 0.05
 FALLBACK_TIME_BASE_SEC: float = 1.0 / 1000.0
 FULL_TURN_DEGREES: int = 360
+RIGHT_ANGLE_DEGREES: int = 90
 RGB24_FORMAT: str = "rgb24"
 RGB24_BYTES_PER_PIXEL: int = 3
 # - FFmpeg `scale=flags=` 값과 PyAV `Interpolation` 이름은 두 가지가 다름
@@ -153,6 +156,7 @@ class PersistentFrameDecoder:
         self._source_file: BinaryIO | None = None
         self._frames: Iterator[VideoFrame] | None = None
         self._last_pts_sec: float | None = None
+        self._stream_rotation: int = 0
         # - 열기 실패 정리에서 같은 잠금을 다시 잡으므로 재진입 가능한 잠금을 씀
         self._lock = threading.RLock()
 
@@ -160,6 +164,11 @@ class PersistentFrameDecoder:
     def path(self) -> str:
         """디코더가 열어 둔 영상 파일 경로"""
         return self._path
+
+    @property
+    def last_pts_sec(self) -> float | None:
+        """직전에 디코딩해 반환한 프레임의 실제 PTS(초), 아직 없으면 None"""
+        return self._last_pts_sec
 
     def decode(
         self,
@@ -173,7 +182,24 @@ class PersistentFrameDecoder:
         - 취소되면 `InterruptedError`
         """
         with self._lock:
-            frame = self._frame_at(time_sec, cancel_event)
+            frame = self._orient_frame(self._frame_at(time_sec, cancel_event))
+            decoded = to_decoded_frame(frame.reformat(format=RGB24_FORMAT))
+            return decoded if crop is None else crop_decoded_frame(decoded, crop)
+
+    def decode_nearest(
+        self,
+        target_sec: float,
+        *,
+        cancel_event: threading.Event,
+        crop: ActiveFrame | None = None,
+    ) -> DecodedFrame:
+        """목표 시점과 PTS 차가 가장 작은 프레임을 RGB24로 읽음
+
+        - 두 파일 비교에서 비교 대상을 원본 프레임의 실제 PTS에 맞출 때 씀
+        - `>= target_sec`만 고르면 VFR/CFR 위상 차(수 ms)로 한 프레임 밀릴 수 있어 직전 프레임과 거리를 비교
+        """
+        with self._lock:
+            frame = self._orient_frame(self._nearest_frame_at(target_sec, cancel_event))
             decoded = to_decoded_frame(frame.reformat(format=RGB24_FORMAT))
             return decoded if crop is None else crop_decoded_frame(decoded, crop)
 
@@ -197,7 +223,7 @@ class PersistentFrameDecoder:
         """
         interpolation = pyav_interpolation(algorithm)
         with self._lock:
-            frame = self._frame_at(time_sec, cancel_event)
+            frame = self._orient_frame(self._frame_at(time_sec, cancel_event))
             original = to_decoded_frame(frame.reformat(format=RGB24_FORMAT))
             if crop is None:
                 if frame_width <= 0 or frame_height <= 0:
@@ -233,6 +259,7 @@ class PersistentFrameDecoder:
             self._frames = None
             self._source_file = None
             self._last_pts_sec = None
+            self._stream_rotation = 0
         if container is not None:
             container.close()
         if source is not None:
@@ -269,9 +296,28 @@ class PersistentFrameDecoder:
         self._stream = stream
         self._source_file = source
         self._frames = container.decode(video=0)
-        if _declared_rotation(stream) % FULL_TURN_DEGREES != 0:
+        declared = _declared_rotation(stream)
+        if declared % RIGHT_ANGLE_DEGREES != 0:
             self.close()
             raise RotationUnsupportedError(ROTATION_UNSUPPORTED_TEXT)
+        self._stream_rotation = declared
+
+    def _orient_frame(self, frame: VideoFrame) -> VideoFrame:
+        """직각 표시 회전(90, 180, 270도)이 있으면 표시 방향으로 회전한 프레임을 반환"""
+        frame_rot = int(frame.rotation)
+        if frame_rot % RIGHT_ANGLE_DEGREES != 0:
+            raise RotationUnsupportedError(ROTATION_UNSUPPORTED_TEXT)
+        if frame_rot % FULL_TURN_DEGREES != 0:
+            rot_deg = frame_rot % FULL_TURN_DEGREES
+        elif self._stream_rotation % FULL_TURN_DEGREES != 0:
+            # - 레거시 스트림 `rotate` 메타데이터는 시계 방향 각도이므로 디스플레이 행렬 부호로 맞춤
+            rot_deg = (-self._stream_rotation) % FULL_TURN_DEGREES
+        else:
+            return frame
+        stream = self._stream
+        if stream is None:
+            raise FrameDecodeError(NO_VIDEO_STREAM_TEXT)
+        return _rotate_video_frame(frame, stream, rot_deg)
 
     def _frame_at(self, time_sec: float, cancel_event: threading.Event) -> VideoFrame:
         """목표 시점에 닿는 첫 프레임, 직전 프레임 뒤 1초 이내면 시크 없이 이어 읽음"""
@@ -280,6 +326,14 @@ class PersistentFrameDecoder:
         if last is None or not 0.0 < time_sec - last <= SEQUENTIAL_WINDOW_SEC:
             self._seek(time_sec)
         return self._read_forward(time_sec, cancel_event)
+
+    def _nearest_frame_at(self, target_sec: float, cancel_event: threading.Event) -> VideoFrame:
+        """목표 시점에 PTS가 가장 가까운 프레임을 찾음(직전 프레임까지 포함해 거리 비교)"""
+        self._ensure_open()
+        last = self._last_pts_sec
+        if last is None or not 0.0 < target_sec - last <= SEQUENTIAL_WINDOW_SEC:
+            self._seek(max(0.0, target_sec - NEAREST_SEEK_MARGIN_SEC))
+        return self._read_nearest(target_sec, cancel_event)
 
     def _seek(self, time_sec: float) -> None:
         """직전 키프레임으로 점프하고 그 지점부터 디코더를 다시 엶"""
@@ -306,12 +360,62 @@ class PersistentFrameDecoder:
                 frame = next(frames)
             except StopIteration as error:
                 raise FrameDecodeError(FRAME_MISSING_TEXT) from error
-            if int(frame.rotation) % FULL_TURN_DEGREES != 0:
-                raise RotationUnsupportedError(ROTATION_UNSUPPORTED_TEXT)
             seconds = float(frame.time)
             if seconds + TIME_EPSILON_SEC >= time_sec:
                 self._last_pts_sec = seconds
                 return frame
+
+    def _read_nearest(self, target_sec: float, cancel_event: threading.Event) -> VideoFrame:
+        """목표 시점을 지나는 첫 프레임과 바로 앞 프레임 중 PTS가 더 가까운 쪽을 반환"""
+        frames = self._frames
+        if frames is None:
+            raise FrameDecodeError(NO_VIDEO_STREAM_TEXT)
+        previous: VideoFrame | None = None
+        while True:
+            if cancel_event.is_set():
+                raise InterruptedError(CANCEL_MESSAGE)
+            try:
+                frame = next(frames)
+            except StopIteration as error:
+                if previous is not None:
+                    self._last_pts_sec = float(previous.time)
+                    return previous
+                raise FrameDecodeError(FRAME_MISSING_TEXT) from error
+            seconds = float(frame.time)
+            if seconds + TIME_EPSILON_SEC >= target_sec:
+                if previous is not None and abs(float(previous.time) - target_sec) < abs(seconds - target_sec):
+                    # - 직전 프레임을 고른 경우 스트림 커서는 이미 다음 프레임까지 넘어갔으므로 다음 요청 시 재시크
+                    self._last_pts_sec = None
+                    return previous
+                self._last_pts_sec = seconds
+                return frame
+            previous = frame
+
+
+def _rotate_video_frame(frame: VideoFrame, stream: VideoStream, rot_deg: int) -> VideoFrame:
+    """PyAV 필터 그래프로 직각 표시 회전(90, 180, 270도)을 적용"""
+    from av.filter import Graph
+
+    graph = Graph()
+    buf = graph.add_buffer(template=stream)
+    sink = graph.add("buffersink")
+    if rot_deg == 270:
+        transpose = graph.add("transpose", "clock")
+        buf.link_to(transpose)
+        transpose.link_to(sink)
+    elif rot_deg == 90:
+        transpose = graph.add("transpose", "cclock")
+        buf.link_to(transpose)
+        transpose.link_to(sink)
+    else:
+        hflip = graph.add("hflip")
+        vflip = graph.add("vflip")
+        buf.link_to(hflip)
+        hflip.link_to(vflip)
+        vflip.link_to(sink)
+    graph.configure()
+    graph.push(frame)
+    return cast("VideoFrame", graph.pull())
 
 
 def _declared_rotation(stream: VideoStream) -> int:

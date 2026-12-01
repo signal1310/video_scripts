@@ -225,11 +225,11 @@ class SyncPlanTests(unittest.TestCase):
         self.assertGreaterEqual(min(rates), 5.0 * SYNC_MASTER_SLOWDOWN_MIN_RATIO)
 
     def test_high_rate_hard_seek_also_caps_the_master_rate(self) -> None:
-        """고배속 시크 기준을 넘어도 주 배속을 낮춰 시크 반복을 끊는지 검증"""
+        """고배속 시크 기준을 넘어도 두 재생기 배속을 함께 낮춰 시크 반복을 끊는지 검증"""
         plan = plan_sync_adjustment(3_000_000, 5.0, 60.0, 4)
         self.assertTrue(plan.should_seek)
         self.assertLess(plan.primary_rate, 5.0)
-        self.assertAlmostEqual(plan.secondary_rate, 5.0)
+        self.assertAlmostEqual(plan.secondary_rate, plan.primary_rate)
         self.assertFalse(plan.reset_lag_ticks)
 
     def test_high_rate_nudge_is_not_used_for_secondary_side_drift(self) -> None:
@@ -240,13 +240,41 @@ class SyncPlanTests(unittest.TestCase):
         self.assertLess(plan.secondary_rate, 5.0)
 
     def test_drift_back_within_two_frames_restores_both_rates(self) -> None:
-        """드리프트가 두 장 안으로 줄면 두 배속이 요청 배속으로 돌아오는지 검증"""
+        """감속 이력이 없는 상태에서 두 장 안으로 줄면 두 배속이 요청 배속으로 돌아오는지 검증"""
         lagging = plan_sync_adjustment(400_000, 5.0, 60.0, 5)
         self.assertLess(lagging.primary_rate, 5.0)
         restored = plan_sync_adjustment(10_000, 5.0, 60.0, 6)
         self.assertEqual((restored.primary_rate, restored.secondary_rate), (5.0, 5.0))
         self.assertFalse(restored.should_seek)
         self.assertTrue(restored.reset_lag_ticks)
+
+    def test_high_rate_hysteresis_holds_converged_rate_and_avoids_over_slowing(self) -> None:
+        """고배속 감속 뒤 수렴한 배속을 유지하고, 시각 차가 이미 줄면 추가 감속을 멈추는지 검증"""
+        # - 이미 2.5배속으로 수렴한 뒤 두 장 안으로 들어와도 5배속으로 되튀지 않음
+        held = plan_sync_adjustment(10_000, 5.0, 60.0, 3, effective_primary_rate=2.5)
+        self.assertEqual((held.primary_rate, held.secondary_rate), (2.5, 2.5))
+        self.assertFalse(held.should_seek)
+        self.assertTrue(held.reset_lag_ticks)
+        # - 시각 차가 직전 틱보다 줄고 있으면 따라잡는 중이므로 현재 배속을 유지
+        catching_up = plan_sync_adjustment(
+            600_000, 5.0, 60.0, 4, effective_primary_rate=2.5, previous_gap_us=900_000
+        )
+        self.assertEqual((catching_up.primary_rate, catching_up.secondary_rate), (2.5, 2.5))
+        self.assertFalse(catching_up.should_seek)
+        # - 시각 차가 계속 벌어지면 두 재생기 배속을 함께 낮춰 내부 시계 어긋남을 막음
+        still_growing = plan_sync_adjustment(
+            700_000, 5.0, 60.0, 4, effective_primary_rate=2.5, previous_gap_us=600_000
+        )
+        self.assertLess(still_growing.primary_rate, 2.5)
+        self.assertAlmostEqual(still_growing.secondary_rate, still_growing.primary_rate)
+        # - 감속 상태에서 종이 앞서면 현재 기준 배속 주변에서 종만 -4% 미세 조정
+        sec_ahead = plan_sync_adjustment(-200_000, 5.0, 60.0, 0, effective_primary_rate=2.5)
+        self.assertAlmostEqual(sec_ahead.primary_rate, 2.5)
+        self.assertAlmostEqual(sec_ahead.secondary_rate, 2.5 * (1.0 - SYNC_RATE_NUDGE_RATIO))
+        # - 고배속에서 종이 시크 기준 넘게 앞서도 감속 배속으로 시크
+        sec_far = plan_sync_adjustment(-3_000_000, 5.0, 60.0, 0, effective_primary_rate=2.5)
+        self.assertTrue(sec_far.should_seek)
+        self.assertEqual((sec_far.primary_rate, sec_far.secondary_rate), (2.5, 2.5))
 
     def test_cooldown_is_long_enough_to_stop_a_high_rate_seek_storm(self) -> None:
         """고배속 보정 시크가 다시 몰아치지 않을 만큼 쿨다운이 긴지 검증"""

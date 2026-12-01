@@ -158,6 +158,9 @@ class _FakeEngine(QObject):
     def position_ms(self) -> int:
         return self.position
 
+    def last_pair_position_sec(self) -> float | None:
+        return None
+
     def rate(self) -> float:
         return self.rate_value
 

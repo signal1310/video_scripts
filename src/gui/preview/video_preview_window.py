@@ -220,9 +220,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
             seek_seconds=get_seek_seconds,
         )
         self._modes = preview_modes.PreviewModeSwitcher(
-            self._stack,
-            self._normal_page,
-            self._compare_page,
+            self._stack, self._normal_page, self._compare_page,
             self._controls,
             self._info,
             get_seek_seconds=get_seek_seconds,
@@ -235,6 +233,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
             on_compare_top_bar_collapsed_changed=on_compare_top_bar_collapsed_changed,
             apply_manual_target=apply_compare_manual_target,
             cycle_background=self._cycle_stage_background,
+            set_toggling_window_flag=self._set_toggling_window_flag,
         )
         self._audio_sync = preview_modes.PreviewAudioSync(
             self._playback,

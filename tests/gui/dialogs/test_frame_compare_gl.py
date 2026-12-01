@@ -1,0 +1,559 @@
+"""화질 비교 GPU YUV/NV12 셰이더 렌더러 검증
+
+- 순수 좌표, UV, 색공간, 회전, 가위 사각형 계산을 오프스크린에서 단위 검증
+- 가짜 OpenGL 2.0 함수와 셰이더 프로그램으로 초기화, 텍스처 업로드 캐시, 포맷 전환, 해제를 검증
+"""
+
+from __future__ import annotations
+
+import os
+import unittest
+from typing import Any
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtCore import QRect, QRectF, QSize
+from PyQt6.QtGui import QImage, QOpenGLContext, QVector4D
+from PyQt6.QtMultimedia import QtVideo, QVideoFrame, QVideoFrameFormat
+from PyQt6.QtOpenGL import QOpenGLShader, QOpenGLShaderProgram
+from PyQt6.QtWidgets import QApplication
+
+from src.gui.dialogs.frame_compare_gl import (
+    COLOR_MATRIX_BT601,
+    COLOR_MATRIX_BT709,
+    COLOR_MATRIX_BT2020,
+    FORMAT_ID_NV12,
+    FORMAT_ID_YUV420P,
+    GL_LINEAR,
+    GL_LUMINANCE,
+    GL_LUMINANCE_ALPHA,
+    GL_NEAREST,
+    GL_SCISSOR_TEST,
+    GL_TEXTURE_MAG_FILTER,
+    GL_TEXTURE_MIN_FILTER,
+    SLOT_COMPARED,
+    SLOT_ORIGINAL,
+    CompareGLRenderer,
+    _default_gl_factory,
+    _default_shader_factory,
+    _normalize_texture_ids,
+    compute_display_uv_bounds,
+    compute_gl_quad_ndc,
+    compute_scissor_rect,
+    frame_color_params,
+    frame_rotation_degrees,
+    frame_viewport_uv,
+    is_gl_supported_frame,
+    plane_upload_specs,
+)
+
+_APP = QApplication.instance() or QApplication([])
+
+
+def _make_video_frame(
+    width: int = 16,
+    height: int = 8,
+    *,
+    pixel_format: QVideoFrameFormat.PixelFormat = QVideoFrameFormat.PixelFormat.Format_YUV420P,
+    rotation: QtVideo.Rotation = QtVideo.Rotation.None_,
+    ycbcr: QVideoFrameFormat.YCbCrColorSpace = QVideoFrameFormat.YCbCrColorSpace.YCbCr_BT709,
+    color_range: QVideoFrameFormat.ColorRange = QVideoFrameFormat.ColorRange.ColorRange_Video,
+    viewport: QRect | None = None,
+) -> QVideoFrame:
+    fmt = QVideoFrameFormat(QSize(width, height), pixel_format)
+    fmt.setRotation(rotation)
+    fmt.setYCbCrColorSpace(ycbcr)
+    fmt.setColorRange(color_range)
+    if viewport is not None:
+        fmt.setViewport(viewport)
+    return QVideoFrame(fmt)
+
+
+class _FakeContext:
+    def __init__(self, *, valid: bool = True) -> None:
+        self._valid = valid
+
+    def isValid(self) -> bool:
+        return self._valid
+
+
+class _FakeGL:
+    def __init__(self, *, init_ok: bool = True, gen_ids: Any = None) -> None:
+        self.init_ok = init_ok
+        self.gen_ids = gen_ids
+        self.tex_image_calls: list[tuple[int, int, int]] = []
+        self.tex_sub_calls: list[tuple[int, int, int]] = []
+        self.filter_params: list[tuple[int, int]] = []
+        self.scissor_calls: list[tuple[int, int, int, int]] = []
+        self.enabled: list[int] = []
+        self.disabled: list[int] = []
+        self.deleted: list[Any] = []
+        self.attribs: list[tuple[int, float, float]] = []
+        self.draw_count: int = 0
+
+    def initializeOpenGLFunctions(self) -> bool:
+        return self.init_ok
+
+    def glGenTextures(self, n: int) -> Any:
+        if self.gen_ids is not None:
+            return self.gen_ids
+        return list(range(10, 10 + n))
+
+    def glDeleteTextures(self, textures: Any) -> None:
+        self.deleted.append(list(textures))
+
+    def glActiveTexture(self, texture: int) -> None:
+        del texture
+
+    def glBindTexture(self, target: int, texture: int) -> None:
+        del target, texture
+
+    def glTexParameteri(self, target: int, pname: int, param: int) -> None:
+        del target
+        if pname in (GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER):
+            self.filter_params.append((pname, param))
+
+    def glPixelStorei(self, pname: int, param: int) -> None:
+        del pname, param
+
+    def glTexImage2D(
+        self,
+        target: int,
+        level: int,
+        internalformat: int,
+        width: int,
+        height: int,
+        border: int,
+        format: int,
+        type: int,
+        pixels: Any,
+    ) -> None:
+        del target, level, internalformat, border, type, pixels
+        self.tex_image_calls.append((width, height, format))
+
+    def glTexSubImage2D(
+        self,
+        target: int,
+        level: int,
+        xoffset: int,
+        yoffset: int,
+        width: int,
+        height: int,
+        format: int,
+        type: int,
+        pixels: Any,
+    ) -> None:
+        del target, level, xoffset, yoffset, type, pixels
+        self.tex_sub_calls.append((width, height, format))
+
+    def glViewport(self, x: int, y: int, width: int, height: int) -> None:
+        del x, y, width, height
+
+    def glEnable(self, cap: int) -> None:
+        self.enabled.append(cap)
+
+    def glDisable(self, cap: int) -> None:
+        self.disabled.append(cap)
+
+    def glScissor(self, x: int, y: int, width: int, height: int) -> None:
+        self.scissor_calls.append((x, y, width, height))
+
+    def glBegin(self, mode: int) -> None:
+        del mode
+
+    def glVertexAttrib2f(self, index: int, x: float, y: float) -> None:
+        self.attribs.append((index, x, y))
+
+    def glEnd(self) -> None:
+        self.draw_count += 1
+
+
+class _FakeShader:
+    def __init__(self, *, compile_ok: bool = True, link_ok: bool = True) -> None:
+        self.compile_ok = compile_ok
+        self.link_ok = link_ok
+        self.uniforms: dict[str, Any] = {}
+        self.bound_count: int = 0
+
+    def addShaderFromSourceCode(self, type: QOpenGLShader.ShaderTypeBit, source: str, /) -> bool:
+        del type, source
+        return self.compile_ok
+
+    def bindAttributeLocation(self, name: str, location: int, /) -> None:
+        del name, location
+
+    def link(self) -> bool:
+        return self.link_ok
+
+    def bind(self) -> bool:
+        self.bound_count += 1
+        return True
+
+    def release(self) -> None:
+        pass
+
+    def setUniformValue(self, name: str, value: Any, /) -> None:
+        self.uniforms[name] = value
+
+
+class PureGLMathTests(unittest.TestCase):
+    """순수 포맷, 색공간, 회전, 좌표, UV, 가위 사각형 계산 검증"""
+
+    def test_supported_format_accepts_even_yuv420p_and_nv12_only(self) -> None:
+        self.assertFalse(is_gl_supported_frame(None))
+        self.assertFalse(is_gl_supported_frame(QVideoFrame()))
+        self.assertFalse(is_gl_supported_frame(QVideoFrame(QImage(16, 8, QImage.Format.Format_RGB32))))
+        self.assertFalse(is_gl_supported_frame(_make_video_frame(15, 8)))
+        self.assertTrue(is_gl_supported_frame(_make_video_frame(16, 8)))
+        self.assertTrue(
+            is_gl_supported_frame(
+                _make_video_frame(16, 8, pixel_format=QVideoFrameFormat.PixelFormat.Format_NV12)
+            )
+        )
+
+    def test_rotation_degrees_maps_all_orientations(self) -> None:
+        cases = (
+            (QtVideo.Rotation.None_, 0),
+            (QtVideo.Rotation.Clockwise90, 90),
+            (QtVideo.Rotation.Clockwise180, 180),
+            (QtVideo.Rotation.Clockwise270, 270),
+        )
+        for rotation, expected in cases:
+            self.assertEqual(frame_rotation_degrees(_make_video_frame(rotation=rotation)), expected)
+
+    def test_color_params_resolve_matrix_and_range(self) -> None:
+        self.assertEqual(
+            frame_color_params(
+                _make_video_frame(
+                    ycbcr=QVideoFrameFormat.YCbCrColorSpace.YCbCr_BT601,
+                    color_range=QVideoFrameFormat.ColorRange.ColorRange_Video,
+                )
+            ),
+            (COLOR_MATRIX_BT601, 0),
+        )
+        self.assertEqual(
+            frame_color_params(
+                _make_video_frame(
+                    ycbcr=QVideoFrameFormat.YCbCrColorSpace.YCbCr_BT709,
+                    color_range=QVideoFrameFormat.ColorRange.ColorRange_Full,
+                )
+            ),
+            (COLOR_MATRIX_BT709, 1),
+        )
+        self.assertEqual(
+            frame_color_params(
+                _make_video_frame(
+                    ycbcr=QVideoFrameFormat.YCbCrColorSpace.YCbCr_BT2020,
+                    color_range=QVideoFrameFormat.ColorRange.ColorRange_Video,
+                )
+            ),
+            (COLOR_MATRIX_BT2020, 0),
+        )
+        self.assertEqual(
+            frame_color_params(
+                _make_video_frame(
+                    ycbcr=QVideoFrameFormat.YCbCrColorSpace.YCbCr_JPEG,
+                    color_range=QVideoFrameFormat.ColorRange.ColorRange_Unknown,
+                )
+            ),
+            (COLOR_MATRIX_BT601, 1),
+        )
+        # - 색공간이 미지정이면 HD 이상은 BT.709, SD는 BT.601로 추론
+        self.assertEqual(
+            frame_color_params(
+                _make_video_frame(1920, 1080, ycbcr=QVideoFrameFormat.YCbCrColorSpace.YCbCr_Undefined)
+            ),
+            (COLOR_MATRIX_BT709, 0),
+        )
+        self.assertEqual(
+            frame_color_params(
+                _make_video_frame(640, 360, ycbcr=QVideoFrameFormat.YCbCrColorSpace.YCbCr_Undefined)
+            ),
+            (COLOR_MATRIX_BT601, 0),
+        )
+
+    def test_viewport_uv_excludes_right_padding(self) -> None:
+        padded = _make_video_frame(2176, 3840, viewport=QRect(0, 0, 2160, 3840))
+        u0, v0, uw, vh = frame_viewport_uv(padded)
+        self.assertAlmostEqual(u0, 0.0)
+        self.assertAlmostEqual(v0, 0.0)
+        self.assertAlmostEqual(uw, 2160 / 2176)
+        self.assertAlmostEqual(vh, 1.0)
+        self.assertEqual(frame_viewport_uv(QVideoFrame()), (0.0, 0.0, 1.0, 1.0))
+        self.assertEqual(frame_viewport_uv(_make_video_frame(16, 8)), (0.0, 0.0, 1.0, 1.0))
+
+    def test_display_uv_bounds_uses_rotated_display_size(self) -> None:
+        rotated = _make_video_frame(3840, 2160, rotation=QtVideo.Rotation.Clockwise90)
+        self.assertEqual(compute_display_uv_bounds(rotated, None), (0.0, 0.0, 1.0, 1.0))
+        u0, v0, u1, v1 = compute_display_uv_bounds(rotated, QRect(216, 384, 1080, 1920))
+        self.assertAlmostEqual(u0, 0.1)
+        self.assertAlmostEqual(v0, 0.1)
+        self.assertAlmostEqual(u1, 0.6)
+        self.assertAlmostEqual(v1, 0.6)
+        self.assertEqual(compute_display_uv_bounds(QVideoFrame(), QRect(0, 0, 10, 10)), (0.0, 0.0, 1.0, 1.0))
+
+    def test_ndc_and_scissor_coordinates_flip_y_for_opengl(self) -> None:
+        self.assertEqual(compute_gl_quad_ndc(QRectF(0, 0, 400, 200), 400.0, 200.0), (-1.0, 1.0, -1.0, 1.0))
+        self.assertEqual(
+            compute_gl_quad_ndc(QRectF(100, 50, 200, 100), 400.0, 200.0), (-0.5, 0.5, -0.5, 0.5)
+        )
+        # - 위쪽 절반 [0, 0, 200, 100]은 OpenGL 아래 기준 y=100, h=100 (DPR 2배면 2배)
+        self.assertEqual(compute_scissor_rect(QRectF(0, 0, 200, 100), 400.0, 200.0, 1.0), (0, 100, 200, 100))
+        self.assertEqual(compute_scissor_rect(QRectF(100, 0, 100, 50), 400.0, 200.0, 2.0), (200, 300, 200, 100))
+
+    def test_plane_upload_specs_and_helpers(self) -> None:
+        yuv = plane_upload_specs(QVideoFrameFormat.PixelFormat.Format_YUV420P, 16, 8)
+        self.assertEqual([(s.width, s.height, s.gl_format, s.bytes_per_pixel) for s in yuv], [
+            (16, 8, GL_LUMINANCE, 1),
+            (8, 4, GL_LUMINANCE, 1),
+            (8, 4, GL_LUMINANCE, 1),
+        ])
+        nv12 = plane_upload_specs(QVideoFrameFormat.PixelFormat.Format_NV12, 16, 8)
+        self.assertEqual([(s.width, s.height, s.gl_format, s.bytes_per_pixel) for s in nv12], [
+            (16, 8, GL_LUMINANCE, 1),
+            (8, 4, GL_LUMINANCE_ALPHA, 2),
+        ])
+        self.assertEqual(_normalize_texture_ids(7, 1), (7,))
+        self.assertEqual(_normalize_texture_ids([1, 2, 3], 3), (1, 2, 3))
+        self.assertEqual(_normalize_texture_ids([1, 2], 3), ())
+
+    def test_default_factories_delegate_to_qt(self) -> None:
+        fake_gl = _FakeGL()
+        ctx = mock.MagicMock(spec=QOpenGLContext)
+        with mock.patch(
+            "src.gui.dialogs.frame_compare_gl.QOpenGLVersionFunctionsFactory.get", return_value=fake_gl
+        ):
+            self.assertIs(_default_gl_factory(ctx), fake_gl)
+        with mock.patch(
+            "src.gui.dialogs.frame_compare_gl.QOpenGLVersionFunctionsFactory.get", return_value=None
+        ):
+            self.assertIsNone(_default_gl_factory(ctx))
+        program = _default_shader_factory()
+        self.assertIsInstance(program, QOpenGLShaderProgram)
+
+
+class CompareGLRendererTests(unittest.TestCase):
+    """가짜 OpenGL 백엔드로 렌더러 초기화, 업로드 캐시, 필터 전환, 해제를 검증"""
+
+    def _ready_renderer(self) -> tuple[CompareGLRenderer, _FakeGL, _FakeShader]:
+        gl = _FakeGL()
+        shader = _FakeShader()
+        renderer = CompareGLRenderer(gl_factory=lambda _c: gl, shader_factory=lambda: shader)
+        self.assertTrue(renderer.initialize(_FakeContext()))  # type: ignore[arg-type]
+        self.assertTrue(renderer.is_ready())
+        return renderer, gl, shader
+
+    def test_initialize_handles_every_failure_path_cleanly(self) -> None:
+        renderer = CompareGLRenderer()
+        self.assertFalse(renderer.initialize(None))
+        self.assertFalse(renderer.initialize(_FakeContext(valid=False)))  # type: ignore[arg-type]
+        r_no_gl = CompareGLRenderer(gl_factory=lambda _c: None)
+        self.assertFalse(r_no_gl.initialize(_FakeContext()))  # type: ignore[arg-type]
+        r_bad_init = CompareGLRenderer(gl_factory=lambda _c: _FakeGL(init_ok=False))
+        self.assertFalse(r_bad_init.initialize(_FakeContext()))  # type: ignore[arg-type]
+        r_bad_shader = CompareGLRenderer(
+            gl_factory=lambda _c: _FakeGL(), shader_factory=lambda: _FakeShader(compile_ok=False)
+        )
+        self.assertFalse(r_bad_shader.initialize(_FakeContext()))  # type: ignore[arg-type]
+        r_bad_link = CompareGLRenderer(
+            gl_factory=lambda _c: _FakeGL(), shader_factory=lambda: _FakeShader(link_ok=False)
+        )
+        self.assertFalse(r_bad_link.initialize(_FakeContext()))  # type: ignore[arg-type]
+        r_bad_tex = CompareGLRenderer(
+            gl_factory=lambda _c: _FakeGL(gen_ids=[1, 2]), shader_factory=lambda: _FakeShader()
+        )
+        self.assertFalse(r_bad_tex.initialize(_FakeContext()))  # type: ignore[arg-type]
+
+    def test_draw_frame_caches_uploads_reuses_textures_and_handles_nv12(self) -> None:
+        renderer, gl, shader = self._ready_renderer()
+        yuv_frame = _make_video_frame(16, 8, rotation=QtVideo.Rotation.Clockwise90)
+        target = QRectF(0.0, 0.0, 200.0, 400.0)
+        clip = QRectF(0.0, 0.0, 100.0, 400.0)
+
+        # - 첫 그리기: 3평면 glTexImage2D로 텍스처 할당
+        self.assertTrue(
+            renderer.draw_frame(
+                slot_index=SLOT_ORIGINAL,
+                frame=yuv_frame,
+                generation=1,
+                target=target,
+                clip=clip,
+                crop=None,
+                widget_width=200.0,
+                widget_height=400.0,
+                dpr=1.0,
+                smooth=True,
+            )
+        )
+        self.assertEqual(len(gl.tex_image_calls), 3)
+        self.assertEqual(len(gl.tex_sub_calls), 0)
+        self.assertEqual(shader.uniforms["uFormat"], FORMAT_ID_YUV420P)
+        self.assertEqual(shader.uniforms["uRotation"], 90)
+        self.assertIsInstance(shader.uniforms["uViewportUv"], QVector4D)
+        self.assertIn(GL_SCISSOR_TEST, gl.enabled)
+        self.assertIn(GL_SCISSOR_TEST, gl.disabled)
+
+        # - 같은 세대(분할선 드래그 등): 텍스처 업로드 0건, 필터만 NEAREST로 변경
+        self.assertTrue(
+            renderer.draw_frame(
+                slot_index=SLOT_ORIGINAL,
+                frame=yuv_frame,
+                generation=1,
+                target=target,
+                clip=None,
+                crop=QRect(0, 0, 4, 8),
+                widget_width=200.0,
+                widget_height=400.0,
+                dpr=1.0,
+                smooth=False,
+            )
+        )
+        self.assertEqual(len(gl.tex_image_calls), 3)
+        self.assertEqual(len(gl.tex_sub_calls), 0)
+        self.assertTrue(any(param == GL_NEAREST for _pname, param in gl.filter_params))
+
+        # - 새 세대 같은 크기: glTexSubImage2D로 재할당 없이 갱신
+        self.assertTrue(
+            renderer.draw_frame(
+                slot_index=SLOT_ORIGINAL,
+                frame=yuv_frame,
+                generation=2,
+                target=target,
+                clip=None,
+                crop=None,
+                widget_width=200.0,
+                widget_height=400.0,
+                dpr=1.0,
+                smooth=True,
+            )
+        )
+        self.assertEqual(len(gl.tex_sub_calls), 3)
+        self.assertTrue(any(param == GL_LINEAR for _pname, param in gl.filter_params))
+
+        # - NV12 슬롯: 2평면(LUMINANCE + LUMINANCE_ALPHA)과 uFormat=1
+        nv12_frame = _make_video_frame(16, 8, pixel_format=QVideoFrameFormat.PixelFormat.Format_NV12)
+        self.assertTrue(
+            renderer.draw_frame(
+                slot_index=SLOT_COMPARED,
+                frame=nv12_frame,
+                generation=1,
+                target=target,
+                clip=QRectF(100.0, 0.0, 0.0, 400.0),
+                crop=None,
+                widget_width=200.0,
+                widget_height=400.0,
+                dpr=1.0,
+                smooth=True,
+            )
+        )
+        # - 빈 클립 사각형은 업로드만 하고 그리기를 건너뜀
+        before_draws = gl.draw_count
+        self.assertTrue(
+            renderer.draw_frame(
+                slot_index=SLOT_COMPARED,
+                frame=nv12_frame,
+                generation=1,
+                target=target,
+                clip=None,
+                crop=None,
+                widget_width=200.0,
+                widget_height=400.0,
+                dpr=1.0,
+                smooth=True,
+            )
+        )
+        self.assertEqual(gl.draw_count, before_draws + 1)
+        self.assertEqual(shader.uniforms["uFormat"], FORMAT_ID_NV12)
+
+        # - 슬롯 무효화 후 다시 그리면 같은 세대라도 재업로드
+        renderer.invalidate_slots()
+        sub_before = len(gl.tex_sub_calls)
+        self.assertTrue(
+            renderer.draw_frame(
+                slot_index=SLOT_COMPARED,
+                frame=nv12_frame,
+                generation=1,
+                target=target,
+                clip=None,
+                crop=None,
+                widget_width=200.0,
+                widget_height=400.0,
+                dpr=1.0,
+                smooth=True,
+            )
+        )
+        self.assertEqual(len(gl.tex_sub_calls), sub_before + 2)
+
+        renderer.cleanup()
+        self.assertFalse(renderer.is_ready())
+        self.assertEqual(len(gl.deleted), 1)
+        self.assertEqual(len(gl.deleted[0]), 6)
+
+    def test_draw_frame_rejects_unready_unsupported_or_unmappable_frames(self) -> None:
+        unready = CompareGLRenderer()
+        yuv_frame = _make_video_frame(16, 8)
+        self.assertFalse(
+            unready.draw_frame(
+                slot_index=SLOT_ORIGINAL,
+                frame=yuv_frame,
+                generation=1,
+                target=QRectF(0, 0, 16, 8),
+                clip=None,
+                crop=None,
+                widget_width=16.0,
+                widget_height=8.0,
+                dpr=1.0,
+                smooth=True,
+            )
+        )
+        renderer, _gl, _shader = self._ready_renderer()
+        rgb_frame = QVideoFrame(QImage(16, 8, QImage.Format.Format_RGB32))
+        self.assertFalse(
+            renderer.draw_frame(
+                slot_index=SLOT_ORIGINAL,
+                frame=rgb_frame,
+                generation=1,
+                target=QRectF(0, 0, 16, 8),
+                clip=None,
+                crop=None,
+                widget_width=16.0,
+                widget_height=8.0,
+                dpr=1.0,
+                smooth=True,
+            )
+        )
+        with mock.patch.object(yuv_frame, "map", return_value=False):
+            self.assertFalse(
+                renderer.draw_frame(
+                    slot_index=SLOT_ORIGINAL,
+                    frame=yuv_frame,
+                    generation=2,
+                    target=QRectF(0, 0, 16, 8),
+                    clip=None,
+                    crop=None,
+                    widget_width=16.0,
+                    widget_height=8.0,
+                    dpr=1.0,
+                    smooth=True,
+                )
+            )
+        with mock.patch.object(yuv_frame, "mappedBytes", return_value=0):
+            self.assertFalse(
+                renderer.draw_frame(
+                    slot_index=SLOT_ORIGINAL,
+                    frame=yuv_frame,
+                    generation=3,
+                    target=QRectF(0, 0, 16, 8),
+                    clip=None,
+                    crop=None,
+                    widget_width=16.0,
+                    widget_height=8.0,
+                    dpr=1.0,
+                    smooth=True,
+                )
+            )
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -830,7 +830,7 @@ class EngineTests(GuiTestCase):
         self.assertAlmostEqual(self.engine._effective_secondary_rate, 1.0 + SYNC_RATE_NUDGE_RATIO)
 
     def test_high_rate_sustained_lag_lowers_the_primary_effective_rate(self) -> None:
-        """5배속에서 주 재생기가 계속 앞서면 주 배속을 낮추고 요청 배속은 그대로 두는지 검증"""
+        """5배속에서 주 재생기가 계속 앞서면 두 재생기 배속을 함께 낮추고 요청 배속은 그대로 두는지 검증"""
         self.engine._dual = True
         self.engine._playing = True
         self.engine.set_rate(5.0)
@@ -848,6 +848,37 @@ class EngineTests(GuiTestCase):
         set_position.assert_not_called()
         self.assertEqual(self.engine.rate(), 5.0)
         self.assertLess(self.engine._effective_primary_rate, 5.0)
+        self.assertAlmostEqual(
+            self.engine._effective_secondary_rate, self.engine._effective_primary_rate
+        )
+
+    def test_high_rate_hard_seek_aligns_both_players_and_clears_both_buffers(self) -> None:
+        """고배속 시크는 주/종 재생기를 같은 지점으로 함께 옮기고 양쪽 보관분을 비우는지 검증"""
+        self.engine._dual = True
+        self.engine._playing = True
+        self.engine.set_rate(5.0)
+        self.engine._primary_frames.append(_timed_frame(8_000_000))
+        self.engine._secondary_frames.append(_timed_frame(5_000_000))
+        self.engine._last_primary_us = 7_900_000
+        self.engine._last_render_us = 7_900_000
+        with (
+            mock.patch.object(self.engine, "_frame_rate", return_value=60.0),
+            mock.patch.object(self.engine._primary, "setPosition") as primary_seek,
+            mock.patch.object(self.engine._secondary, "setPosition") as secondary_seek,
+            mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", return_value=100.0),
+        ):
+            self.engine._sync_secondary()
+        primary_seek.assert_called_once_with(8_000)
+        secondary_seek.assert_called_once_with(8_000)
+        self.assertEqual(len(self.engine._primary_frames), 0)
+        self.assertEqual(len(self.engine._secondary_frames), 0)
+        self.assertIsNone(self.engine._last_primary_us)
+        self.assertIsNone(self.engine._last_render_us)
+        self.assertIsNone(self.engine._last_sync_gap_us)
+        self.assertLess(self.engine._effective_primary_rate, 5.0)
+        self.assertAlmostEqual(
+            self.engine._effective_secondary_rate, self.engine._effective_primary_rate
+        )
 
     def test_redundant_rate_updates_are_not_sent_to_qt(self) -> None:
         """같은 동기화 결과가 이어져도 재생기에 같은 배속을 되풀이하지 않는지 검증"""
@@ -897,6 +928,10 @@ class EngineTests(GuiTestCase):
         self.assertTrue(self.engine.muted())
         self.assertEqual(self.engine.rate(), 2.5)
         self.assertEqual(self.engine.position_ms(), 0)
+        self.assertIsNone(self.engine.last_pair_position_sec())
+        self.engine._dual = True
+        self.engine._last_primary_us = 5_010_000
+        self.assertAlmostEqual(self.engine.last_pair_position_sec() or 0.0, 5.01)
 
     def test_play_pause_toggle_seek_and_stop(self) -> None:
         self._load(None)

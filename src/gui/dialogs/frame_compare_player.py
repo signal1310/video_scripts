@@ -184,8 +184,9 @@ class ComparePlaybackEngine(QObject):
         # - 두 재생기에 실제로 걸린 배속. 요청 배속과 달라질 수 있고, 값이 바뀔 때만 Qt에 넘김
         self._effective_primary_rate: float = 1.0
         self._effective_secondary_rate: float = 1.0
-        # - 주 재생기가 연속으로 앞선 동기화 틱 수. 고배속에서 종이 못 따라오는지 판정하는 근거
+        # - 주 재생기가 연속으로 앞선 동기화 틱 수와 직전 틱 시각 차. 고배속 감속/유지 판정 근거
         self._consecutive_lag_ticks: int = 0
+        self._last_sync_gap_us: int | None = None
         self._volume_percent: int = PREVIEW_VOLUME_MAX
         self._muted: bool = False
         self._ready: bool = False
@@ -286,6 +287,7 @@ class ComparePlaybackEngine(QObject):
         """재생 배속을 두 재생기에 적용"""
         self._rate = rate
         self._consecutive_lag_ticks = 0
+        self._last_sync_gap_us = None
         self._apply_rates(rate, rate, force=True)
 
     def seek(self, position_ms: int) -> None:
@@ -345,6 +347,12 @@ class ComparePlaybackEngine(QObject):
     def position_ms(self) -> int:
         """주 재생기의 현재 위치(밀리초)"""
         return self._primary.position()
+
+    def last_pair_position_sec(self) -> float | None:
+        """두 파일 비교에서 마지막으로 화면에 내보낸 원본 프레임의 실제 시각(초), 없으면 None"""
+        if self._dual and self._last_primary_us is not None:
+            return self._last_primary_us / 1_000_000.0
+        return None
 
     def rate(self) -> float:
         """현재 재생 배속"""
@@ -448,6 +456,7 @@ class ComparePlaybackEngine(QObject):
     def _reset_sync_rates(self, *, force: bool = False) -> None:
         """동기화가 건드린 배속과 지연 계수를 요청 배속으로 되돌림"""
         self._consecutive_lag_ticks = 0
+        self._last_sync_gap_us = None
         self._apply_rates(self._rate, self._rate, force=force)
 
     def _sync_secondary(self) -> None:
@@ -471,17 +480,38 @@ class ComparePlaybackEngine(QObject):
             self._rate,
             self._frame_rate(),
             self._consecutive_lag_ticks,
+            effective_primary_rate=self._effective_primary_rate,
+            previous_gap_us=self._last_sync_gap_us,
         )
         now = time.monotonic()
+        did_seek = False
         if plan.should_seek and now >= self._sync_cooldown_until:
-            self._secondary.setPosition(max(primary_us // 1000, 0))
-            self._secondary_frames.clear()
+            target_ms = max(primary_us // 1000, 0)
+            if self._rate > 1.0:
+                # - 고배속에서 종만 시크하면 종이 키프레임을 찾는 동안 주가 다시 1~2초 도망가 못 만남
+                # - 두 재생기를 같은 지점으로 함께 옮기고 보관분을 비워 감속 배속으로 같이 출발시킴
+                self._primary.setPosition(target_ms)
+                self._secondary.setPosition(target_ms)
+                self._primary_frames.clear()
+                self._secondary_frames.clear()
+                self._last_pair_us = None
+                self._last_primary_us = None
+                self._last_render_us = None
+            else:
+                self._secondary.setPosition(target_ms)
+                self._secondary_frames.clear()
             self._sync_cooldown_until = now + SYNC_HARD_SEEK_COOLDOWN_SEC
+            did_seek = True
         self._apply_rates(plan.primary_rate, plan.secondary_rate)
         if plan.reset_lag_ticks:
             self._consecutive_lag_ticks = 0
-        elif gap_us > 0 and self._rate > 1.0:
-            self._consecutive_lag_ticks += 1
+            self._last_sync_gap_us = None
+        elif did_seek:
+            self._last_sync_gap_us = None
+        else:
+            self._last_sync_gap_us = gap_us
+            if gap_us > 0 and self._rate > 1.0:
+                self._consecutive_lag_ticks += 1
 
     def _primary_frame_us(self) -> int:
         """주 재생기가 마지막으로 보낸 프레임의 시작 시각, 아직 없으면 현재 위치로 대신함"""
@@ -533,7 +563,8 @@ class ComparePlaybackEngine(QObject):
           건너뛰는 일을 막음
         """
         frame_us = source_frame_us(self._frame_rate())
-        target_us = 1_000_000.0 * self._rate / RENDER_STEP_FPS
+        effective_rate = self._effective_primary_rate if self._dual else self._rate
+        target_us = 1_000_000.0 * max(effective_rate, 0.0) / RENDER_STEP_FPS
         return max(round(max(target_us, float(frame_us)) - frame_us / 2.0), 1)
 
     def _render_due(self, primary_us: int) -> bool:

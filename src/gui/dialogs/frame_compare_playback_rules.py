@@ -22,8 +22,8 @@ from src.core.resolution_tiers import (
 
 # - 두 파일 비교는 양쪽 프레임을 같은 시각으로 맞춰야 하므로 원본 프레임 한 장 이내만 짝으로 인정
 PAIR_TOLERANCE_FRAMES: int = 1
-# - 양쪽 프레임 보관 수. 60fps 기준 약 200ms로, 한쪽이 몇 장 늦게 도착해도 짝을 기다려 맞출 수 있음
-PAIR_BUFFER_FRAMES: int = 12
+# - 양쪽 프레임 보관 수. 60fps 기준 약 400ms(5배속에서 약 80ms)로 고배속 지터에도 짝을 놓치지 않음
+PAIR_BUFFER_FRAMES: int = 24
 # - 보관 한도 안쪽에서 보정하도록 두 프레임 시각 차가 원본 두 장을 넘으면 재생 배속을 미세 조정
 SYNC_NUDGE_DRIFT_FRAMES: int = 2
 # - 이보다 벌어지면 배속 조정으로는 못 메워 키프레임 시크로 다시 맞춤. 1배속 기준 0.5초라
@@ -42,6 +42,11 @@ SYNC_MASTER_SLOWDOWN_MIN_RATIO: float = 0.35
 SYNC_MASTER_SLOWDOWN_LAG_TICKS: int = 2
 # - 배속 조정 한 번에 낮추는 주 재생기 배속 폭(배). 요청 5배속이면 0.2초마다 0.25씩 줄어듦
 SYNC_MASTER_SLOWDOWN_STEP: float = 0.25
+# - 고배속에서 주 재생기가 이 시각 이상 크게 앞서면 연속 지연을 기다리지 않고 더 큰 폭으로 감속
+SYNC_MASTER_FAST_LAG_US: int = 500_000
+SYNC_MASTER_SLOWDOWN_FAST_STEP: float = 0.5
+# - 이미 감속한 고배속에서 주 재생기가 이 시각 이상 다시 앞서면 즉시 한 단계 더 감속
+SYNC_MASTER_RESLOW_LAG_US: int = 250_000
 # - 화면 갱신 상한. 60fps 원본을 1배속으로 볼 때 한 프레임마다 갱신하는 것이 목표이므로 60회/s를 기준으로 둠
 MIN_RENDER_INTERVAL_SEC: float = 1.0 / 60.0
 # - 화면 갱신 목표 장수. 배속이 올라가도 초당 이 장수까지만 새 짝을 그림
@@ -181,36 +186,66 @@ def plan_sync_adjustment(
     requested_rate: float,
     fps: float,
     consecutive_lag_ticks: int,
+    effective_primary_rate: float | None = None,
+    previous_gap_us: int | None = None,
 ) -> SyncAdjustment:
     """주/종 프레임 시각 차로 이번 틱에 할 배속 조정 또는 시크를 정함
 
-    - 차이가 원본 두 장 안쪽이면 둘 다 요청 배속으로 되돌림(과보정 방지)
-    - 그보다 크고 시크 기준보다 작으면 시크하지 않고 종 재생기 배속을 몇 퍼센트만 밀어
-      서서히 따라잡게 함. 1배속의 짧은 부하 튐이 키프레임 시크로 번지지 않음
-    - 1배속 초과에서 주 재생기가 연속으로 앞서면 종 재생기가 감당하지 못하는 것이므로
-      주 재생기 배속을 단계적으로 낮춤(5배속 요청에 종이 2.4배속 처리량일 때의 수렴)
-    - 시크 기준을 넘었을 때도 고배속에서 주 재생기가 앞서면 시크와 함께 주 배속을 낮춰,
-      시크만 되풀이되며 두 재생기가 영원히 벌어지는 일을 막음
+    - 1배속 이하에서 차이가 원본 두 장 안쪽이면 둘 다 요청 배속으로 되돌림(과보정 방지)
+    - 고배속에서 이미 감속해 수렴한 상태(`effective_primary_rate < requested_rate`)면,
+      두 장 안으로 들어왔을 때 요청 배속으로 되튀기지 않고 감속 배속을 두 재생기에 유지해 진동을 막음
+    - 고배속에서 주 재생기가 크게 앞서거나 연속 지연이면 두 재생기 배속을 함께 낮춤.
+      종 재생기만 요청 배속(예: 5배속)에 두면 Qt 내부 시계가 주 시계보다 몇 초씩 앞서 쌓여,
+      주가 느려진 뒤 종이 주를 크게 추월하며 시크가 반복됨
+    - 직전 틱보다 시각 차가 이미 한 프레임 이상 줄고 있으면 종 재생기가 따라잡는 중이므로
+      현재 배속을 유지해 필요 이상으로 바닥 배속까지 떨어지지 않게 함
+    - 작은 시각 차는 현재 기준 배속 주변 +-4% 미세 조정으로 서서히 메움
     """
+    current_primary = (
+        requested_rate if effective_primary_rate is None else min(effective_primary_rate, requested_rate)
+    )
     drift_us = abs(gap_us)
     if not sync_drift_exceeded(gap_us, fps):
+        if requested_rate > 1.0 and current_primary < requested_rate:
+            return SyncAdjustment(current_primary, current_primary, False, True)
         return SyncAdjustment(requested_rate, requested_rate, False, True)
-    master_behind = requested_rate > 1.0 and gap_us > 0
-    sustained_lag = master_behind and consecutive_lag_ticks >= SYNC_MASTER_SLOWDOWN_LAG_TICKS
-    slowed_rate = _slowed_master_rate(requested_rate, consecutive_lag_ticks)
-    if drift_us <= hard_seek_threshold_us(requested_rate):
-        if sustained_lag:
-            return SyncAdjustment(slowed_rate, requested_rate, False, False)
-        nudge = requested_rate * SYNC_RATE_NUDGE_RATIO
-        if master_behind:
-            # - 이미 밀리는 종 재생기 배속을 더 올려 봐야 처리량이 늘지 않으므로 지연만 셈
-            return SyncAdjustment(requested_rate, requested_rate, False, False)
-        if gap_us > 0:
-            return SyncAdjustment(requested_rate, requested_rate + nudge, False, False)
-        return SyncAdjustment(requested_rate, max(requested_rate - nudge, 0.0), False, True)
-    if master_behind:
-        return SyncAdjustment(slowed_rate, requested_rate, True, False)
-    return SyncAdjustment(requested_rate, requested_rate, True, False)
+    high_rate = requested_rate > 1.0
+    threshold_us = hard_seek_threshold_us(requested_rate)
+    if high_rate and gap_us > 0:
+        floor = requested_rate * SYNC_MASTER_SLOWDOWN_MIN_RATIO
+        step = (
+            SYNC_MASTER_SLOWDOWN_FAST_STEP
+            if gap_us >= SYNC_MASTER_FAST_LAG_US
+            else SYNC_MASTER_SLOWDOWN_STEP
+        )
+        slowed_rate = (
+            max(current_primary - step, floor)
+            if effective_primary_rate is not None
+            else _slowed_master_rate(requested_rate, consecutive_lag_ticks)
+        )
+        if drift_us > threshold_us:
+            return SyncAdjustment(slowed_rate, slowed_rate, True, False)
+        gap_shrinking = previous_gap_us is not None and gap_us < previous_gap_us - source_frame_us(fps)
+        if gap_shrinking:
+            return SyncAdjustment(current_primary, current_primary, False, False)
+        should_slow = (
+            consecutive_lag_ticks >= SYNC_MASTER_SLOWDOWN_LAG_TICKS
+            or gap_us >= SYNC_MASTER_FAST_LAG_US
+            or (current_primary < requested_rate and gap_us >= SYNC_MASTER_RESLOW_LAG_US)
+        )
+        if should_slow:
+            return SyncAdjustment(slowed_rate, slowed_rate, False, False)
+        # - 작은 양수 지연은 기준 배속에서 +-4%만 밀어 두 재생기 내부 시계가 벌어지지 않게 함
+        nudge = current_primary * SYNC_RATE_NUDGE_RATIO
+        return SyncAdjustment(current_primary, min(current_primary + nudge, requested_rate), False, False)
+    if drift_us > threshold_us:
+        target_rate = current_primary if high_rate else requested_rate
+        return SyncAdjustment(target_rate, target_rate, True, high_rate)
+    base_rate = current_primary if high_rate else requested_rate
+    nudge = base_rate * SYNC_RATE_NUDGE_RATIO
+    if gap_us > 0:
+        return SyncAdjustment(base_rate, base_rate + nudge, False, False)
+    return SyncAdjustment(base_rate, max(base_rate - nudge, 0.0), False, True)
 
 
 def restart_from_start(position_ms: int, duration_ms: int, fps: float = 0.0) -> bool:

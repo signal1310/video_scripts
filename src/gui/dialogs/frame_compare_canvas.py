@@ -2,7 +2,8 @@
 
 - 확대 배율과 오프셋 계산은 `frame_compare.py` 순수 함수를 재사용
 - 좌우 비교는 같은 배율과 픽셀 위치를 두 화면에 함께 적용해 동기화함
-- 재생 중 디코딩 프레임은 이미지로 바꾸지 않고 `QVideoFrame.paint`로 직접 그림
+- 재생 중 YUV420P/NV12 프레임은 `QOpenGLWidget` 위 GPU 셰이더로 직접 그려 CPU 변환 비용을 없앰
+- GL 컨텍스트가 없거나 정지 이미지, 미지원 포맷이면 기존 `QPainter` 경로로 폴백
 - 색은 팔레트 토큰만 씀
 """
 
@@ -11,8 +12,19 @@ from __future__ import annotations
 import time
 
 from PyQt6.QtCore import QPointF, QRect, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QImage, QMouseEvent, QPainter, QPaintEvent, QPen, QResizeEvent, QWheelEvent
+from PyQt6.QtGui import (
+    QColor,
+    QImage,
+    QMouseEvent,
+    QOpenGLContext,
+    QPainter,
+    QPaintEvent,
+    QPen,
+    QResizeEvent,
+    QWheelEvent,
+)
 from PyQt6.QtMultimedia import QVideoFrame
+from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 from PyQt6.QtWidgets import QLabel, QWidget
 
 from src.core.analysis.frame_compare import (
@@ -28,6 +40,12 @@ from src.core.analysis.frame_compare import (
     zoom_preset_scale,
 )
 from src.core.settings.ui_state import DEFAULT_PREVIEW_BACKGROUND
+from src.gui.dialogs.frame_compare_gl import (
+    SLOT_COMPARED,
+    SLOT_ORIGINAL,
+    CompareGLRenderer,
+    is_gl_supported_frame,
+)
 from src.gui.dialogs.frame_compare_player import FramePayload, frame_display_size
 from src.gui.media_stage import (
     make_outline_pen,
@@ -51,7 +69,7 @@ LABEL_RADIUS_PX: int = 6
 _TRANSPARENT = Qt.WidgetAttribute.WA_TransparentForMouseEvents
 
 
-class FrameCompareCanvas(QWidget):
+class FrameCompareCanvas(QOpenGLWidget):
     """원본과 비교 대상 프레임을 3모드로 그리는 캔버스
 
     - 분할선 모드는 선 위 드래그로 나눈 위치를, 그 밖은 좌클릭 드래그로 화면을 옮김
@@ -79,6 +97,11 @@ class FrameCompareCanvas(QWidget):
         # - 그릴 한 장은 재생 중이면 디코딩 프레임, 정지 화면이면 이미지를 담은 페이로드
         self._original: FramePayload | None = None
         self._compared: FramePayload | None = None
+        # - GL 텍스처 슬롯 캐시 무효화용 세대 번호. 프레임 교체 시에만 올려 정적 다시 그리기에서 업로드를 생략
+        self._original_gen: int = 0
+        self._compared_gen: int = 0
+        self._gl_renderer: CompareGLRenderer = CompareGLRenderer()
+        self._gl_context_connected: QOpenGLContext | None = None
         # - 새 디코딩 프레임을 받아 아직 그리지 않았는지. 다음 그리기 한 번만 시간을 재 알림
         self._pending_frame_paint: bool = False
         # - 원본에서 그릴 사각형. 재생 중 프레임을 미리 잘라 복사하지 않고 그릴 때 이 영역만 씀
@@ -154,6 +177,8 @@ class FrameCompareCanvas(QWidget):
         self._original_crop = self._valid_crop(original_payload, crop)
         self._original = original_payload
         self._compared = compared_payload
+        self._original_gen += 1
+        self._compared_gen += 1
         new_size = self._reference_size(original_payload, compared_payload)
         if reset_view or previous_size is None or new_size is None or previous_size != new_size:
             self.fit()
@@ -249,6 +274,9 @@ class FrameCompareCanvas(QWidget):
         self._original = None
         self._compared = None
         self._original_crop = None
+        self._original_gen += 1
+        self._compared_gen += 1
+        self._gl_renderer.invalidate_slots()
         self._pending_frame_paint = False
         self.update()
 
@@ -391,30 +419,69 @@ class FrameCompareCanvas(QWidget):
     def _update_badge_text(self) -> None:
         self._center_badge.setText("원본" if self.showing_original() else self._right_label.text())
 
+    def initializeGL(self) -> None:
+        """OpenGL 컨텍스트가 준비되면 셰이더와 슬롯 텍스처를 초기화"""
+        context = self.context()
+        if context is not None and context is not self._gl_context_connected:
+            context.aboutToBeDestroyed.connect(self._cleanup_gl)
+            self._gl_context_connected = context
+        self._gl_renderer.initialize(context)
+
+    def _cleanup_gl(self) -> None:
+        """OpenGL 컨텍스트가 내려가기 전에 할당한 텍스처와 셰이더를 해제"""
+        context = self.context()
+        if context is not None and context.isValid():
+            self.makeCurrent()
+            self._gl_renderer.cleanup()
+            self.doneCurrent()
+        else:
+            self._gl_renderer.cleanup()
+        self._gl_context_connected = None
+
+    def paintGL(self) -> None:
+        """OpenGL 프레임버퍼에 현재 모드의 프레임과 오버레이를 그림"""
+        self._paint_canvas(allow_gl=True)
+
     def paintEvent(self, event: QPaintEvent | None) -> None:
+        """OpenGL 컨텍스트가 유효하면 `paintGL`로, 오프스크린 등에서는 소프트웨어 경로로 그림"""
+        if self.isValid():
+            super().paintEvent(event)
+            return
+        self._paint_canvas(allow_gl=False)
+
+    def _paint_canvas(self, *, allow_gl: bool) -> None:
         """현재 모드에 맞춰 원본과 비교 대상 프레임, 분할선, 라벨을 그림
 
-        - 새로 받은 디코딩 프레임을 그릴 때는 소요 시간을 재 알림. 4K 변환처럼 비싼 그리기가
+        - 새로 받은 디코딩 프레임을 그릴 때는 소요 시간을 재 알림. 비싼 그리기가
           UI 스레드를 오래 잡으면 재생 엔진이 그 값을 받아 갱신 간격을 늘림
         - 지연된 한 번만 재므로 창 크기 변경, 분할선 드래그 같은 다시 그리기는 알리지 않음
         """
-        del event
         measuring = self._pending_frame_paint
         self._pending_frame_paint = False
         started = time.perf_counter() if measuring else 0.0
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor(stage_color(self._palette, self._background)))
         if self._mode == MODE_SIDE:
-            self._paint_side(painter)
+            self._paint_side(painter, allow_gl=allow_gl)
         elif self._mode == MODE_TOGGLE:
             showing = self.showing_original()
             payload = self._original if showing else self._compared
             crop = self._original_crop if showing else None
+            slot_index = SLOT_ORIGINAL if showing else SLOT_COMPARED
+            generation = self._original_gen if showing else self._compared_gen
             origin_x = 0.0
-            self._paint_payload(painter, payload, origin_x, crop)
+            self._paint_payload(
+                painter,
+                payload,
+                origin_x,
+                crop,
+                slot_index=slot_index,
+                generation=generation,
+                allow_gl=allow_gl,
+            )
             self._paint_stage_outline(painter, origin_x)
         else:
-            self._paint_split(painter)
+            self._paint_split(painter, allow_gl=allow_gl)
         self._update_badge_text()
         self._layout_labels()
         painter.end()
@@ -446,27 +513,75 @@ class FrameCompareCanvas(QWidget):
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(stage_outline_rect(frame))
 
-    def _paint_side(self, painter: QPainter) -> None:
+    def _paint_side(self, painter: QPainter, *, allow_gl: bool) -> None:
         half = (self.width() - SIDE_GAP_PX) / 2
+        left_clip = QRectF(0.0, 0.0, float(int(half)), float(self.height()))
         painter.save()
         painter.setClipRect(0, 0, int(half), self.height())
-        self._paint_payload(painter, self._original, 0.0, self._original_crop)
+        self._paint_payload(
+            painter,
+            self._original,
+            0.0,
+            self._original_crop,
+            slot_index=SLOT_ORIGINAL,
+            generation=self._original_gen,
+            clip=left_clip,
+            allow_gl=allow_gl,
+        )
         self._paint_stage_outline(painter, 0.0)
         painter.restore()
         right_x = half + SIDE_GAP_PX
+        right_clip = QRectF(
+            float(int(right_x)), 0.0, float(max(self.width() - int(right_x), 0)), float(self.height())
+        )
         painter.save()
         painter.setClipRect(int(right_x), 0, self.width(), self.height())
-        self._paint_payload(painter, self._compared, right_x)
+        self._paint_payload(
+            painter,
+            self._compared,
+            right_x,
+            slot_index=SLOT_COMPARED,
+            generation=self._compared_gen,
+            clip=right_clip,
+            allow_gl=allow_gl,
+        )
         self._paint_stage_outline(painter, right_x)
         painter.restore()
         painter.fillRect(int(half), 0, SIDE_GAP_PX, self.height(), QColor(self._palette.border_subtle))
 
-    def _paint_split(self, painter: QPainter) -> None:
+    def _paint_split(self, painter: QPainter, *, allow_gl: bool) -> None:
         divider_x = self._divider * self.width()
-        self._paint_payload(painter, self._original, 0.0, self._original_crop)
+        split_px = int(divider_x)
+        left_clip = (
+            QRectF(0.0, 0.0, float(split_px), float(self.height())) if self._compared is not None else None
+        )
+        if left_clip is not None:
+            painter.save()
+            painter.setClipRect(0, 0, split_px, self.height())
+        self._paint_payload(
+            painter,
+            self._original,
+            0.0,
+            self._original_crop,
+            slot_index=SLOT_ORIGINAL,
+            generation=self._original_gen,
+            clip=left_clip,
+            allow_gl=allow_gl,
+        )
+        if left_clip is not None:
+            painter.restore()
+        right_clip = QRectF(float(split_px), 0.0, float(max(self.width() - split_px, 0)), float(self.height()))
         painter.save()
-        painter.setClipRect(int(divider_x), 0, self.width(), self.height())
-        self._paint_payload(painter, self._compared, 0.0)
+        painter.setClipRect(split_px, 0, self.width(), self.height())
+        self._paint_payload(
+            painter,
+            self._compared,
+            0.0,
+            slot_index=SLOT_COMPARED,
+            generation=self._compared_gen,
+            clip=right_clip,
+            allow_gl=allow_gl,
+        )
         painter.restore()
         # - 두 프레임이 같은 사각형에 겹쳐 그려지므로 점선은 나중에 한 번만 그려 양쪽에서 보이게 함
         self._paint_stage_outline(painter, 0.0)
@@ -478,14 +593,47 @@ class FrameCompareCanvas(QWidget):
         payload: FramePayload | None,
         origin_x: float,
         crop: QRect | None = None,
+        *,
+        slot_index: int = SLOT_ORIGINAL,
+        generation: int = 0,
+        clip: QRectF | None = None,
+        allow_gl: bool = False,
     ) -> None:
-        """한 장을 대상 사각형에 그림. 재생 프레임은 이미지로 바꾸지 않고 직접 그림"""
+        """한 장을 대상 사각형에 그림. GL 지원 재생 프레임은 GPU 셰이더로, 그 밖은 `QPainter`로 그림"""
         if payload is None:
             return
         reference_width, reference_height = self._reference_size(self._original, self._compared) or (
             payload.width(),
             payload.height(),
         )
+        if (
+            allow_gl
+            and payload.frame is not None
+            and self._gl_renderer.is_ready()
+            and is_gl_supported_frame(payload.frame)
+        ):
+            target_widget = QRectF(
+                origin_x + self._transform.offset_x,
+                self._transform.offset_y,
+                reference_width * self._transform.scale,
+                reference_height * self._transform.scale,
+            )
+            painter.beginNativePainting()
+            drawn = self._gl_renderer.draw_frame(
+                slot_index=slot_index,
+                frame=payload.frame,
+                generation=generation,
+                target=target_widget,
+                clip=clip,
+                crop=crop,
+                widget_width=float(self.width()),
+                widget_height=float(self.height()),
+                dpr=self.devicePixelRatioF(),
+                smooth=self._transform.scale < 1.0,
+            )
+            painter.endNativePainting()
+            if drawn:
+                return
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self._transform.scale < 1.0)
         painter.translate(origin_x + self._transform.offset_x, self._transform.offset_y)

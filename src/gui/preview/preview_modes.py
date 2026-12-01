@@ -163,6 +163,7 @@ class PreviewModeSwitcher(QObject):
         on_compare_top_bar_collapsed_changed: Callable[[bool], None] | None = None,
         apply_manual_target: Callable[[VideoEvaluation, str | None], bool] | None = None,
         cycle_background: Callable[[], str] | None = None,
+        set_toggling_window_flag: Callable[[bool], None] | None = None,
     ) -> None:
         super().__init__(compare_page)
         self._stack = stack
@@ -180,6 +181,7 @@ class PreviewModeSwitcher(QObject):
         self._on_compare_top_bar_collapsed_changed = on_compare_top_bar_collapsed_changed
         self._apply_manual_target = apply_manual_target
         self._cycle_background = cycle_background
+        self._set_toggling_window_flag = set_toggling_window_flag
         self._compare_mode: bool = False
         self._view: FrameCompareView | None = None
         # - 비교 뷰를 처음 만들 때도 지금 설정을 적용하도록 마지막 값을 기억
@@ -333,25 +335,33 @@ class PreviewModeSwitcher(QObject):
         extractor = self._get_extractor()
         if extractor is None:
             return None
-        view = FrameCompareView(
-            extractor,
-            self._get_seek_seconds,
-            self._get_shortcuts,
-            self._controls.guide_button.close_guide_if_open,
-            self._controls.guide_button.is_guide_open,
-            self._compare_page,
-            collapsed=(
-                False
-                if self._get_compare_top_bar_collapsed is None
-                else self._get_compare_top_bar_collapsed()
-            ),
-            on_collapsed_changed=self._on_compare_top_bar_collapsed_changed,
-            apply_manual_target=self._apply_manual_target,
-            cycle_background=self._cycle_background,
-        )
-        view.apply_theme(get_active_palette())
-        view.set_stage_style(self._stage_background, self._stage_outline)
-        self._page_layout().addWidget(view)
+        # - `QOpenGLWidget` 자식을 보이는 최상위 창에 처음 붙이면 Qt가 네이티브 창 표면을 다시 만들며
+        #   합성 `hideEvent`를 발생시키므로, 창 플래그 전환 보호를 켜 창 닫힘 정리로 오인하지 않게 함
+        if self._set_toggling_window_flag is not None:
+            self._set_toggling_window_flag(True)
+        try:
+            view = FrameCompareView(
+                extractor,
+                self._get_seek_seconds,
+                self._get_shortcuts,
+                self._controls.guide_button.close_guide_if_open,
+                self._controls.guide_button.is_guide_open,
+                self._compare_page,
+                collapsed=(
+                    False
+                    if self._get_compare_top_bar_collapsed is None
+                    else self._get_compare_top_bar_collapsed()
+                ),
+                on_collapsed_changed=self._on_compare_top_bar_collapsed_changed,
+                apply_manual_target=self._apply_manual_target,
+                cycle_background=self._cycle_background,
+            )
+            view.apply_theme(get_active_palette())
+            view.set_stage_style(self._stage_background, self._stage_outline)
+            self._page_layout().addWidget(view)
+        finally:
+            if self._set_toggling_window_flag is not None:
+                self._set_toggling_window_flag(False)
         self._connect_view(view)
         self._view = view
         return view

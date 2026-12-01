@@ -423,9 +423,11 @@ class FrameCompareView(QWidget):
 
     def pause_playback(self) -> None:
         """재생을 멈추고 현재 시점의 정확한 프레임을 추출해 표시"""
+        pair_sec = self._engine.last_pair_position_sec()
         position_ms = self._engine.position_ms()
         self._engine.pause()
-        self._position_sec = clamp_time_sec(position_ms / _MS_PER_SECOND, self._duration)
+        raw_sec = pair_sec if pair_sec is not None else position_ms / _MS_PER_SECOND
+        self._position_sec = clamp_time_sec(raw_sec, self._duration)
         self._sync_position_widgets()
         self._request_precise_frame()
 

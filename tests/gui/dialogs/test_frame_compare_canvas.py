@@ -671,5 +671,68 @@ class CanvasFramePaintCostTests(GuiTestCase):
         self.assertEqual(self.costs, [])
 
 
+class CanvasGLIntegrationTests(GuiTestCase):
+    """`QOpenGLWidget` 수명 주기 메서드와 GPU 셰이더 그리기 경로 검증"""
+
+    def setUp(self) -> None:
+        self.canvas = FrameCompareCanvas()
+        self.addCleanup(self.canvas.deleteLater)
+        self.canvas.resize(400, 200)
+        self.canvas.show()
+        _APP.processEvents()
+
+    def test_gl_lifecycle_and_shader_dispatch_work_across_modes(self) -> None:
+        """초기화, 정리, `paintGL`과 3모드 GPU 셰이더 위임 및 폴백을 오프스크린에서 검증"""
+        from PyQt6.QtCore import QSize
+        from PyQt6.QtMultimedia import QVideoFrameFormat
+
+        yuv_fmt = QVideoFrameFormat(QSize(16, 8), QVideoFrameFormat.PixelFormat.Format_YUV420P)
+        orig = FramePayload.of_frame(QVideoFrame(yuv_fmt))
+        comp = FramePayload.of_frame(QVideoFrame(yuv_fmt))
+        self.canvas.set_images(orig, comp)
+
+        # - 오프스크린 컨텍스트 없는 상태의 initializeGL, _cleanup_gl은 예외 없이 처리됨
+        self.canvas.initializeGL()
+        self.canvas._cleanup_gl()
+
+        # - 유효한 컨텍스트가 있을 때 aboutToBeDestroyed 연결과 정리를 검증
+        fake_ctx = mock.MagicMock()
+        fake_ctx.isValid.return_value = True
+        with (
+            mock.patch.object(self.canvas, "context", return_value=fake_ctx),
+            mock.patch.object(self.canvas, "makeCurrent") as make_cur,
+            mock.patch.object(self.canvas, "doneCurrent") as done_cur,
+            mock.patch.object(self.canvas._gl_renderer, "initialize", return_value=True) as init_gl,
+            mock.patch.object(self.canvas._gl_renderer, "cleanup") as clean_gl,
+        ):
+            self.canvas.initializeGL()
+            init_gl.assert_called_once_with(fake_ctx)
+            fake_ctx.aboutToBeDestroyed.connect.assert_called_once_with(self.canvas._cleanup_gl)
+            self.canvas._cleanup_gl()
+            make_cur.assert_called_once()
+            clean_gl.assert_called_once()
+            done_cur.assert_called_once()
+
+        # - GL 렌더러가 준비된 상태에서 paintGL이 각 모드의 슬롯을 GPU로 위임하는지 검증
+        with (
+            mock.patch.object(self.canvas._gl_renderer, "is_ready", return_value=True),
+            mock.patch.object(self.canvas._gl_renderer, "draw_frame", return_value=True) as draw_gl,
+        ):
+            for mode in (MODE_SPLIT, MODE_SIDE, MODE_TOGGLE):
+                self.canvas.set_mode(mode)
+                self.canvas.paintGL()
+            self.assertGreaterEqual(draw_gl.call_count, 5)
+
+        # - draw_frame이 거짓이면 소프트웨어 QVideoFrame.paint 경로로 안전 폴백
+        with (
+            mock.patch.object(self.canvas._gl_renderer, "is_ready", return_value=True),
+            mock.patch.object(self.canvas._gl_renderer, "draw_frame", return_value=False),
+            mock.patch.object(self.canvas, "_paint_frame") as sw_paint,
+        ):
+            self.canvas.set_mode(MODE_SPLIT)
+            self.canvas.paintGL()
+            self.assertEqual(sw_paint.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import time
+
 from PyQt6.QtCore import QPointF, QRect, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QImage, QMouseEvent, QPainter, QPaintEvent, QPen, QResizeEvent, QWheelEvent
 from PyQt6.QtMultimedia import QVideoFrame
@@ -60,6 +62,9 @@ class FrameCompareCanvas(QWidget):
     scale_changed = pyqtSignal(float)
     side_changed = pyqtSignal(bool)
     zoomed_manually = pyqtSignal()
+    # - 새 디코딩 프레임을 실제로 그린 `paintEvent`의 소요 시간(초). 재생 엔진이 이 값으로
+    #   벽시계 갱신 간격을 정해, 4K 변환이 UI 스레드를 독점하지 않게 함
+    frame_painted = pyqtSignal(float)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -74,6 +79,8 @@ class FrameCompareCanvas(QWidget):
         # - 그릴 한 장은 재생 중이면 디코딩 프레임, 정지 화면이면 이미지를 담은 페이로드
         self._original: FramePayload | None = None
         self._compared: FramePayload | None = None
+        # - 새 디코딩 프레임을 받아 아직 그리지 않았는지. 다음 그리기 한 번만 시간을 재 알림
+        self._pending_frame_paint: bool = False
         # - 원본에서 그릴 사각형. 재생 중 프레임을 미리 잘라 복사하지 않고 그릴 때 이 영역만 씀
         self._original_crop: QRect | None = None
         self._mode: str = MODE_SPLIT
@@ -138,6 +145,11 @@ class FrameCompareCanvas(QWidget):
         """
         original_payload = FramePayload.coerce(original)
         compared_payload = FramePayload.coerce(compared)
+        # - 디코딩 프레임을 받았을 때만 다음 그리기의 시간을 잼. 정지 이미지나 크기 변경
+        #   같은 다시 그리기는 캐시된 화면이라 비용이 작아 평균을 흐리므로 제외
+        self._pending_frame_paint = any(
+            payload is not None and payload.is_frame() for payload in (original_payload, compared_payload)
+        )
         previous_size = self._reference_size(self._original, self._compared)
         self._original_crop = self._valid_crop(original_payload, crop)
         self._original = original_payload
@@ -237,6 +249,7 @@ class FrameCompareCanvas(QWidget):
         self._original = None
         self._compared = None
         self._original_crop = None
+        self._pending_frame_paint = False
         self.update()
 
     def fit(self) -> None:
@@ -379,8 +392,16 @@ class FrameCompareCanvas(QWidget):
         self._center_badge.setText("원본" if self.showing_original() else self._right_label.text())
 
     def paintEvent(self, event: QPaintEvent | None) -> None:
-        """현재 모드에 맞춰 원본과 비교 대상 프레임, 분할선, 라벨을 그림"""
+        """현재 모드에 맞춰 원본과 비교 대상 프레임, 분할선, 라벨을 그림
+
+        - 새로 받은 디코딩 프레임을 그릴 때는 소요 시간을 재 알림. 4K 변환처럼 비싼 그리기가
+          UI 스레드를 오래 잡으면 재생 엔진이 그 값을 받아 갱신 간격을 늘림
+        - 지연된 한 번만 재므로 창 크기 변경, 분할선 드래그 같은 다시 그리기는 알리지 않음
+        """
         del event
+        measuring = self._pending_frame_paint
+        self._pending_frame_paint = False
+        started = time.perf_counter() if measuring else 0.0
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor(stage_color(self._palette, self._background)))
         if self._mode == MODE_SIDE:
@@ -397,6 +418,8 @@ class FrameCompareCanvas(QWidget):
         self._update_badge_text()
         self._layout_labels()
         painter.end()
+        if measuring:
+            self.frame_painted.emit(time.perf_counter() - started)
 
     def _paint_stage_outline(self, painter: QPainter, origin_x: float) -> None:
         """켜져 있으면 지금 그려진 영상 사각형 바깥에 점선을 그림

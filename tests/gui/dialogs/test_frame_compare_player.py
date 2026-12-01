@@ -18,6 +18,7 @@ from src.core.models import ActiveFrame
 from src.gui.dialogs.frame_compare_playback_rules import (
     MIN_RENDER_INTERVAL_SEC,
     PAIR_BUFFER_FRAMES,
+    RENDER_COST_SAFETY,
     RENDER_STEP_FPS,
     SYNC_RATE_NUDGE_RATIO,
 )
@@ -924,3 +925,62 @@ class EngineTests(GuiTestCase):
         self._load()
         self.engine.stop()
         self.assertEqual(self.engine._source_files, [])
+
+    def test_paint_cost_sets_the_render_interval_and_throttles_pair_renders(self) -> None:
+        """캔버스 그리기 시간이 갱신 간격이 되고, 그 간격 안의 짝은 그리지 않는지 검증"""
+        self._load(None)
+        self.engine._playing = True
+        self.engine.note_paint_cost(0.030)
+        self.assertAlmostEqual(self.engine.pair_cost_sec(), 0.030)
+        self.assertAlmostEqual(self.engine.render_interval(), 0.030 * RENDER_COST_SAFETY)
+        clock = _Clock()
+        with mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now):
+            self.engine._on_secondary_frame(_counter_frame(0))
+            self.engine._on_primary_frame(_counter_frame(0))
+            self.assertEqual(len(self.pairs), 1)
+            clock.advance(0.010)
+            self.engine._on_secondary_frame(_counter_frame(1))
+            self.engine._on_primary_frame(_counter_frame(1))
+            self.assertEqual(len(self.pairs), 1)
+            clock.advance(0.040)
+            self.engine._on_primary_frame(_counter_frame(2))
+            self.engine._on_secondary_frame(_counter_frame(3))
+        self.assertEqual(len(self.pairs), 2)
+        # - 간격이 지난 뒤의 짝은 같은 장면끼리 맞춰 그려짐
+        original, compared = _frame_counters(self.pairs[-1])
+        self.assertEqual(original, compared)
+
+    def test_rendered_pairs_do_not_drag_the_paint_cost_down(self) -> None:
+        """짝을 내보내는 것만으로 캔버스가 알린 비용이 0으로 덮이지 않는지 검증"""
+        self._load(None)
+        self.engine._playing = True
+        self.engine.note_paint_cost(0.030)
+        clock = _Clock()
+        with mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now):
+            for index in range(3):
+                self.engine._on_secondary_frame(_counter_frame(index))
+                self.engine._on_primary_frame(_counter_frame(index))
+                clock.advance(0.050)
+        self.assertGreaterEqual(len(self.pairs), 1)
+        self.assertAlmostEqual(self.engine.pair_cost_sec(), 0.030)
+
+    def test_paint_cost_is_ignored_outside_dual_playback(self) -> None:
+        """재생 중이 아니거나 축소 비교면 그리기 시간을 반영하지 않는지 검증"""
+        self._load(None)
+        self.engine.note_paint_cost(0.030)
+        self.assertEqual(self.engine.pair_cost_sec(), 0.0)
+        self.engine._playing = True
+        self.engine.note_paint_cost(0.0)
+        self.assertEqual(self.engine.pair_cost_sec(), 0.0)
+        self.engine._dual = False
+        self.engine.note_paint_cost(0.030)
+        self.assertEqual(self.engine.pair_cost_sec(), 0.0)
+
+    def test_stop_resets_the_pair_cost(self) -> None:
+        """정지하면 앞 영상의 그리기 비용이 다음 영상에 남지 않는지 검증"""
+        self._load(None)
+        self.engine._playing = True
+        self.engine.note_paint_cost(0.030)
+        self.assertNotEqual(self.engine.pair_cost_sec(), 0.0)
+        self.engine.stop()
+        self.assertEqual(self.engine.pair_cost_sec(), 0.0)

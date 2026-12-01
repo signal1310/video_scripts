@@ -110,6 +110,7 @@ class _FakeEngine(QObject):
         self.muted_value: bool = False
         self.volume: int = 100
         self.loaded: dict[str, object] = {}
+        self.paint_costs: list[float] = []
 
     def load(
         self,
@@ -174,6 +175,11 @@ class _FakeEngine(QObject):
         self.volume = volume_percent
         self.muted_value = muted
         self.calls.append("apply_audio")
+
+    def note_paint_cost(self, elapsed_sec: float) -> None:
+        """캔버스 그리기 시간 피드백을 기록"""
+        self.paint_costs.append(elapsed_sec)
+        self.calls.append("note_paint_cost")
 
 
 def _wait(view: FrameCompareView) -> None:
@@ -973,6 +979,11 @@ class PlaybackTests(_ViewCase):
         self.view.duration_changed.connect(durations.append)
         self.load()
         self.assertEqual(durations, [100.0])
+
+    def test_canvas_paint_cost_reaches_the_engine(self) -> None:
+        """캔버스가 알린 그리기 시간이 재생 엔진으로 전달되는지 검증"""
+        self.view._canvas.frame_painted.emit(0.030)
+        self.assertEqual(self.engine.paint_costs, [0.030])
 
 
 

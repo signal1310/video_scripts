@@ -359,8 +359,18 @@ class ComparePlaybackEngine(QObject):
         return self._min_render_interval()
 
     def pair_cost_sec(self) -> float:
-        """짝 한 장 변환 시간의 지수 평균(초)"""
+        """짝 한 장을 화면에 내보내는 데 든 시간의 지수 평균(초)"""
         return self._pair_cost_sec
+
+    def note_paint_cost(self, elapsed_sec: float) -> None:
+        """캔버스가 새 짝을 실제로 그린 시간을 갱신 간격 계산에 반영
+
+        - 두 파일 비교는 4K 변환이 캔버스 `paintEvent` 안에서 일어나 엔진이 직접 잴 수 없으므로,
+          그리기 신호로 받은 벽시계 시간을 짝 비용으로 넣어 UI 스레드 독점을 막음
+        - 재생 중이 아니거나 축소 비교면 화면 갱신 간격을 정할 필요가 없어 무시
+        """
+        if elapsed_sec > 0.0 and self._dual and self._playing:
+            self._note_pair_cost(elapsed_sec)
 
     def muted(self) -> bool:
         """현재 음소거 여부"""
@@ -498,7 +508,7 @@ class ComparePlaybackEngine(QObject):
             self._processing_frame = False
 
     def _note_pair_cost(self, elapsed_sec: float) -> None:
-        """짝 한 장 변환 시간을 지수 평균으로 반영(순간 튐에 간격이 흔들리지 않게)"""
+        """짝 한 장 처리 시간을 지수 평균으로 반영(순간 튐에 간격이 흔들리지 않게)"""
         if self._pair_cost_sec <= 0.0:
             self._pair_cost_sec = elapsed_sec
             return
@@ -507,9 +517,8 @@ class ComparePlaybackEngine(QObject):
     def _min_render_interval(self) -> float:
         """화면 갱신 사이 최소 벽시계 간격(초)
 
-        - 짝을 만드는 데 든 시간에 여유를 곱한 값. 재생 프레임을 이미지로 바꾸지 않게 된 뒤로는
-          거의 0이라 원본 시각 단계(`_render_step_us`)가 갱신 수를 정함
-        - 캔버스가 그리는 시간은 UI 스레드 밖에서 잴 수 없어, 이 값이 남은 방어선임
+        - 새 짝을 화면에 그리는 데 든 시간에 여유를 곱한 값. 두 파일 비교는 캔버스가 알린
+          그리기 시간(`note_paint_cost`)이, 축소 비교는 변환 시간이 이 값을 정함
         """
         return self._pair_cost_sec * RENDER_COST_SAFETY
 
@@ -614,14 +623,12 @@ class ComparePlaybackEngine(QObject):
             return
         # - 원본은 자르지 않고 넘기고 그릴 사각형만 함께 보내, 짝마다 4K 한 장을 변환하던 비용을 없앰
         # - 회전 영상은 저장 크기가 아니라 화면에 나타나는 크기로 활성 화면 범위를 판정
-        started = time.monotonic()
         crop = active_crop_rect(*frame_display_size(primary_frame), self._crop)
         pair = FramePair(
             FramePayload.of_frame(primary_frame),
             FramePayload.of_frame(secondary_frame),
             crop,
         )
-        self._note_pair_cost(time.monotonic() - started)
         self._last_pair_us = pair_us
         self._last_primary_us = primary_start if primary_start >= 0 else None
         self.frames_ready.emit(pair)
@@ -644,3 +651,5 @@ class ComparePlaybackEngine(QObject):
         # - 새 세션의 첫 프레임을 그리도록 갱신 판정 상태도 처음으로 되돌림
         self._last_render_at = 0.0
         self._last_render_us = None
+        # - 앞 영상에서 잰 그리기 비용을 지워, 느린 4K 뒤에 여는 720p가 불필요하게 느려지지 않게 함
+        self._pair_cost_sec = 0.0

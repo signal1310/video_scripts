@@ -156,6 +156,9 @@ class FrameCompareView(QWidget):
         self._engine.position_changed.connect(self._on_playback_position)
         self._engine.playing_changed.connect(self._on_playing_changed)
         self._engine.end_reached.connect(self._on_playback_end)
+        # - 두 파일 비교의 4K 변환은 캔버스 그리기 안에서 일어나므로, 그 소요 시간을 엔진에 넘겨
+        #   화면 갱신 간격을 실제 비용에 맞춤
+        self._canvas.frame_painted.connect(self._engine.note_paint_cost)
         self._top.set_safety_check(self._can_auto_hide)
         self.set_mode(layout.MODE_LABELS[0][0])
         self.set_zoom_preset(ZOOM_FIT)

@@ -620,5 +620,56 @@ class CanvasStageTests(GuiTestCase):
                 self.assertNotEqual(inside.name().upper(), outline.name().upper())
 
 
+class CanvasFramePaintCostTests(GuiTestCase):
+    """새 디코딩 프레임을 실제로 그릴 때만 소요 시간을 알리는지"""
+
+    def setUp(self) -> None:
+        self.canvas = FrameCompareCanvas()
+        self.addCleanup(self.canvas.deleteLater)
+        self.canvas.resize(400, 200)
+        self.canvas.show()
+        _APP.processEvents()
+        self.costs: list[float] = []
+        self.canvas.frame_painted.connect(self.costs.append)
+
+    def _frame_pair(self) -> tuple[FramePayload, FramePayload]:
+        return (
+            FramePayload.of_frame(QVideoFrame(_image(color="#FF0000"))),
+            FramePayload.of_frame(QVideoFrame(_image(color="#0000FF"))),
+        )
+
+    def test_painting_a_new_frame_pair_reports_a_positive_cost_once(self) -> None:
+        """새 디코딩 프레임을 그린 한 번만 양의 시간을 알리는지 검증"""
+        self.canvas.set_images(*self._frame_pair())
+        self.canvas.repaint()
+        self.assertEqual(len(self.costs), 1)
+        self.assertIsInstance(self.costs[0], float)
+        self.assertGreater(self.costs[0], 0.0)
+        self.assertLess(self.costs[0], 1.0)
+
+    def test_repainting_the_same_frame_does_not_report_again(self) -> None:
+        """새 프레임 없이 다시 그리는 정적 갱신은 알리지 않는지 검증"""
+        self.canvas.set_images(*self._frame_pair())
+        self.canvas.repaint()
+        self.canvas.repaint()
+        self.canvas.update()
+        _APP.processEvents()
+        self.assertEqual(len(self.costs), 1)
+
+    def test_still_image_pairs_never_report_a_cost(self) -> None:
+        """정지 이미지 쌍을 그릴 때는 알리지 않는지 검증"""
+        self.canvas.set_images(_image(color="#FF0000"), _image(color="#0000FF"))
+        self.canvas.repaint()
+        self.canvas.repaint()
+        self.assertEqual(self.costs, [])
+
+    def test_clearing_images_drops_the_pending_measurement(self) -> None:
+        """프레임을 받은 뒤 지우면 다음 그리기가 비용을 알리지 않는지 검증"""
+        self.canvas.set_images(*self._frame_pair())
+        self.canvas.clear_images()
+        self.canvas.repaint()
+        self.assertEqual(self.costs, [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -138,8 +138,26 @@ def get_active_palette() -> ThemePalette:
     return DARK_PALETTE
 
 
+# - 렌더 결과 캐시: 같은 (이름, 색, 크기, 우측 여백) 반복 호출에서 SVG 파싱을 되풀이하지 않음
+_icon_pixmap_cache: dict[tuple[str, str, int, int], list[QPixmap]] = {}
+
+
+def clear_icon_cache() -> None:
+    """렌더된 아이콘 픽스맵 캐시를 비움"""
+    _icon_pixmap_cache.clear()
+
+
 def _render_icon_pixmaps(name: str, color: str, size: int, pad_right: int) -> list[QPixmap]:
-    """배율 1, 2의 SVG 아이콘 픽스맵 목록을 지정 색으로 렌더링"""
+    """배율 1, 2의 SVG 아이콘 픽스맵 목록을 지정 색으로 렌더링
+
+    같은 (이름, 색, 크기, 우측 여백) 조합은 이전 렌더 결과를 재사용
+    """
+    cache_key = (name, color, size, pad_right)
+    cached = _icon_pixmap_cache.get(cache_key)
+    if cached is not None:
+        # - QPixmap은 암묵적 공유라 얕은 복사 목록으로 반환해도 비용이 들지 않음
+        return list(cached)
+
     svg_str = build_svg_xml(name, color=color)
     renderer = QSvgRenderer(QByteArray(svg_str.encode("utf-8")))
 
@@ -153,7 +171,8 @@ def _render_icon_pixmaps(name: str, color: str, size: int, pad_right: int) -> li
         renderer.render(painter, QRectF(0, 0, size * scale, size * scale))
         painter.end()
         pixmaps.append(pixmap)
-    return pixmaps
+    _icon_pixmap_cache[cache_key] = pixmaps
+    return list(pixmaps)
 
 
 def get_icon(

@@ -227,5 +227,68 @@ class IconButtonTests(unittest.TestCase):
             self.assertIn("compare", os.path.basename(path))
 
 
+class IconPixmapCacheTests(unittest.TestCase):
+    """동일 인자 반복 호출 시 SVG 렌더 결과 재사용"""
+
+    def setUp(self) -> None:
+        module.clear_icon_cache()
+
+    def tearDown(self) -> None:
+        module.clear_icon_cache()
+
+    def _render_count(self) -> mock.MagicMock:
+        """QSvgRenderer 생성 횟수를 세는 패치 객체 반환"""
+        patcher = mock.patch.object(module, "QSvgRenderer", wraps=module.QSvgRenderer)
+        renderer = patcher.start()
+        self.addCleanup(patcher.stop)
+        return renderer
+
+    def test_repeated_get_icon_renders_svg_once(self) -> None:
+        """같은 (이름, 색, 크기, 여백) 반복 호출은 QSvgRenderer를 한 번만 생성하는지 검증"""
+        renderer = self._render_count()
+        for _ in range(5):
+            icon = get_icon("compare", color="#123456", size=16, pad_right=4)
+            self.assertFalse(icon.isNull())
+        self.assertEqual(renderer.call_count, 1)
+
+    def test_different_arguments_render_again(self) -> None:
+        """색, 크기, 우측 여백이 다르면 캐시 키가 달라 다시 렌더링하는지 검증"""
+        get_icon("compare", color="#123456", size=16, pad_right=0)
+        renderer = self._render_count()
+        get_icon("compare", color="#654321", size=16, pad_right=0)
+        self.assertEqual(renderer.call_count, 1)
+        get_icon("compare", color="#654321", size=20, pad_right=0)
+        self.assertEqual(renderer.call_count, 2)
+        get_icon("compare", color="#654321", size=20, pad_right=4)
+        self.assertEqual(renderer.call_count, 3)
+        get_icon("compare", color="#654321", size=20, pad_right=4)
+        self.assertEqual(renderer.call_count, 3)
+
+    def test_clear_icon_cache_forces_rerender(self) -> None:
+        """캐시를 비우면 다음 호출이 다시 렌더링하는지 검증"""
+        get_icon("compare", color="#123456", size=16)
+        module.clear_icon_cache()
+        renderer = self._render_count()
+        get_icon("compare", color="#123456", size=16)
+        self.assertEqual(renderer.call_count, 1)
+
+    def test_cached_icon_matches_fresh_render_in_both_themes(self) -> None:
+        """캐시된 픽스맵이 캐시 없이 새로 그린 결과와 두 테마 모두 같은지 검증"""
+        for palette in (LIGHT_PALETTE, DARK_PALETTE):
+            first = get_icon("folder", palette=palette, size=16, pad_right=2)
+            module.clear_icon_cache()
+            second = get_icon("folder", palette=palette, size=16, pad_right=2)
+            self.assertEqual(
+                first.pixmap(18, 16).toImage(), second.pixmap(18, 16).toImage()
+            )
+
+    def test_cached_calls_return_independent_qicon_instances(self) -> None:
+        """캐시를 써도 호출마다 별도 QIcon을 돌려주는지 검증"""
+        first = get_icon("folder", color="#123456", size=16)
+        second = get_icon("folder", color="#123456", size=16)
+        self.assertIsNot(first, second)
+        self.assertEqual(first.availableSizes(), second.availableSizes())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -42,6 +43,7 @@ from src.gui.styles.stylesheet import build_stylesheet, set_state_property
 from src.gui.theme import ThemeAwareMixin
 from src.gui.widgets.floating_popup import (
     FLOATING_POPUP_SCREEN_MARGIN,
+    AnchorPointProvider,
     FloatingPopupFrame,
     inherit_stays_on_top,
 )
@@ -52,6 +54,8 @@ POPOVER_WIDTH_PX: int = 520
 _MIN_POPOVER_WIDTH_PX: int = 240
 _CARD_PADDING_PX: int = 0
 _COMPOSER_MARGINS: tuple[int, int, int, int] = (14, 12, 14, 10)
+# - 입력 상자 안쪽 여백. 입력 칸 테두리를 상자가 대신 그리므로 왼쪽을 넉넉히 둠
+_COMPOSER_BOX_MARGINS: tuple[int, int, int, int] = (11, 3, 4, 3)
 _STRIP_MARGINS: tuple[int, int, int, int] = (12, 6, 10, 6)
 _LIST_MARGINS: tuple[int, int, int, int] = (8, 6, 8, 8)
 _ADD_BUTTON_SIZE: int = 28
@@ -78,6 +82,10 @@ _UNDO_ACCESSIBLE_NAME: str = "실행 취소"
 _REDO_ACCESSIBLE_NAME: str = "다시 실행"
 CLEAR_ACCESSIBLE_NAME: str = "모두 삭제"
 _CLEAR_TOOLTIP: str = "모든 예외 규칙을 삭제합니다. 실행 취소로 복원할 수 있습니다."
+_CLEAR_CONFIRM_TITLE: str = "예외 규칙 모두 삭제"
+_CLEAR_CONFIRM_TEMPLATE: str = (
+    "등록된 예외 규칙 {n}개를 모두 삭제할까요?\n실행 취소(Ctrl+Z)로 복원할 수 있습니다."
+)
 MASTER_ON_LABEL: str = "모두 끄기"
 MASTER_OFF_LABEL: str = "모두 켜기"
 _MASTER_TOOLTIP_ALL_ON: str = "모든 예외 규칙을 한 번에 끕니다."
@@ -162,30 +170,38 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         outer = QVBoxLayout(bar)
         outer.setContentsMargins(*_COMPOSER_MARGINS)
         outer.setSpacing(4)
-        row = QHBoxLayout()
+        box = QFrame(bar)
+        box.setObjectName("ExceptionComposerBox")
+        box.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        # - 입력 칸 둘레 테두리와 여백은 상자 프레임이 그리므로 안쪽 줄에는 여백을 두지 않음
+        box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        self._composer_box = box
+        row = QHBoxLayout(box)
+        row.setContentsMargins(*_COMPOSER_BOX_MARGINS)
         row.setSpacing(_ROW_SPACING_PX)
-        self.input_rule = QLineEdit(bar)
+        self.input_rule = QLineEdit(box)
         self.input_rule.setObjectName("ExceptionComposerInput")
         self.input_rule.setPlaceholderText(COMPOSER_PLACEHOLDER)
         self.input_rule.setAccessibleName("예외 규칙 입력")
         self.input_rule.textChanged.connect(self._on_input_changed)
         self.input_rule.returnPressed.connect(self._on_add_clicked)
-        self.match_pill = QLabel("", bar)
+        self.input_rule.installEventFilter(self)
+        self.match_pill = QLabel("", box)
         self.match_pill.setObjectName("ExceptionMatchPill")
         self.match_pill.setToolTip("입력한 규칙에 해당하는 영상 수입니다.")
         self.match_pill.setVisible(False)
-        self.btn_add = QPushButton(bar)
+        self.btn_add = QPushButton(box)
         self.btn_add.setObjectName("ExceptionAddButton")
         self.btn_add.setFixedSize(_ADD_BUTTON_SIZE, _ADD_BUTTON_SIZE)
         self.btn_add.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_add.setToolTip(_ADD_TOOLTIP)
         self.btn_add.setAccessibleName(_ADD_ACCESSIBLE_NAME)
-        self.btn_add.setEnabled(False)
+        self._set_add_enabled(False)
         self.btn_add.clicked.connect(self._on_add_clicked)
         row.addWidget(self.input_rule, stretch=1)
         row.addWidget(self.match_pill)
         row.addWidget(self.btn_add)
-        outer.addLayout(row)
+        outer.addWidget(box)
         self.lbl_error = QLabel("", bar)
         self.lbl_error.setObjectName("ExceptionErrorLabel")
         self.lbl_error.setWordWrap(True)
@@ -421,7 +437,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         divider.setObjectName("ExceptionStripDivider")
         divider.setFixedSize(_DIVIDER_WIDTH_PX, _DIVIDER_HEIGHT_PX)
         self.btn_clear = self._make_mini_button(
-            strip, "list-x", _CLEAR_TOOLTIP, CLEAR_ACCESSIBLE_NAME, self.clear_all
+            strip, "trash", _CLEAR_TOOLTIP, CLEAR_ACCESSIBLE_NAME, self._on_clear_clicked
         )
         self.btn_undo = self._make_mini_button(
             strip, "undo-2", _UNDO_TOOLTIP, _UNDO_ACCESSIBLE_NAME, self.undo
@@ -444,7 +460,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         icon_name: str,
         tooltip: str,
         accessible_name: str,
-        on_click: Callable[[], bool],
+        on_click: Callable[[], object],
     ) -> QPushButton:
         """아이콘만 든 작은 스트립 버튼 생성"""
         button = QPushButton(parent)
@@ -604,7 +620,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         self._busy = busy
         self.input_rule.setEnabled(not busy)
         self.helper_strip.setEnabled(not busy)
-        self.btn_add.setEnabled(not busy and self._can_add(self.input_rule.text()))
+        self._set_add_enabled(not busy and self._can_add(self.input_rule.text()))
         self._refresh_strip()
 
 
@@ -632,8 +648,8 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         """입력이 바뀌면 매칭 미리 보기, 오류 안내, 추가 버튼 상태를 함께 갱신"""
         clean = text.strip()
         error = self._validate_input(text)
-        self.btn_add.setEnabled(not self._busy and self._can_add(text))
-        set_state_property(self.input_rule, "invalid", bool(clean) and error is not None)
+        self._set_add_enabled(not self._busy and self._can_add(text))
+        set_state_property(self._composer_box, "invalid", bool(clean) and error is not None)
         if clean and error is None:
             matches = self._counter.count_for(clean)
             self.match_pill.setText(_MATCH_PILL_TEMPLATE.format(n=matches))
@@ -641,6 +657,25 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         else:
             self.match_pill.setVisible(False)
         self._show_error(error or "")
+
+    def _set_add_enabled(self, enabled: bool) -> None:
+        """추가 버튼 가능 상태를 바꾸고 가능 여부에 맞는 아이콘 색을 다시 칠함"""
+        self.btn_add.setEnabled(enabled)
+        self._paint_add_icon()
+
+    def _paint_add_icon(self, palette: ThemePalette | None = None) -> None:
+        """추가 버튼 아이콘을 팔레트 강조 글자색 또는 흐린 글자색으로 칠함
+
+        - 비활성 상태는 QSS가 옅은 회색 배경을 칠하므로 흰 아이콘이 묻히지 않도록 흐린 글자색을 씀
+        """
+        colors = get_active_palette() if palette is None else palette
+        set_button_icon(
+            self.btn_add,
+            "corner-down-left",
+            color=colors.text_on_accent if self.btn_add.isEnabled() else colors.text_muted,
+            size=_ICON_SIZE_PX,
+            pad_right=0,
+        )
 
     def _show_error(self, message: str) -> None:
         """오류 안내 라벨 표시를 맞춤. 빈 문구면 숨김
@@ -702,6 +737,42 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
             return False
         self._apply_entries([])
         return True
+
+    def _on_clear_clicked(self) -> None:
+        """모두 삭제 전에 확인을 받고, 확인 대화상자가 닫아 버린 팝업은 이어서 다시 띄움
+
+        - 확인 대화상자로 팝업이 비활성 상태가 되면 닫히므로, 삭제 여부와 관계없이
+          사용자가 같은 자리에서 계속 편집하도록 닫히기 전 위치나 앵커로 다시 표시함
+        """
+        if self._busy or not self._entries:
+            return
+        was_visible = self.isVisible()
+        anchor = self._anchor_provider
+        origin = self.mapToGlobal(QPoint(0, 0))
+        answer = QMessageBox.question(
+            self,
+            _CLEAR_CONFIRM_TITLE,
+            _CLEAR_CONFIRM_TEMPLATE.format(n=len(self._entries)),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.clear_all()
+        if was_visible and not self.isVisible():
+            self._restore_after_confirm(anchor, origin)
+
+    def _restore_after_confirm(
+        self, anchor: AnchorPointProvider | None, origin: QPoint
+    ) -> None:
+        """확인 대화상자가 닫아 버린 팝업을 닫히기 전 자리에 다시 띄움
+
+        - 앵커 추적이 남아 있으면 그대로 붙여 창 이동도 계속 따라가고,
+          아니면 닫히기 전 전역 위치로 다시 열어 화면 맥락을 유지함
+        """
+        if anchor is not None:
+            self.show_anchored(anchor)
+        else:
+            self.show_clamped_at(origin)
 
     def _on_master_clicked(self) -> None:
         all_on = bool(self._entries) and all(entry.enabled for entry in self._entries)
@@ -860,7 +931,13 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         """Esc로 줄 편집만 먼저 취소하고, Ctrl+Z, Ctrl+Y를 규칙 되돌리기로 연결
 
         - 입력에 글자가 있거나 줄을 편집하는 동안에는 원래 위젯의 텍스트 되돌리기를 그대로 씀
+        - 입력 칸의 포커스가 드나들면 그 둘레 상자 테두리 강조를 함께 맞춤
         """
+        if a0 is self.input_rule and a1 is not None:
+            if a1.type() == QEvent.Type.FocusIn:
+                set_state_property(self._composer_box, "focused", True)
+            elif a1.type() == QEvent.Type.FocusOut:
+                set_state_property(self._composer_box, "focused", False)
         if (
             a1 is not None
             and a1.type() == QEvent.Type.KeyPress
@@ -894,13 +971,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
     def apply_theme(self, palette: ThemePalette) -> None:
         """활성 테마 팔레트로 팝오버 스타일시트와 아이콘 색을 갱신"""
         self.setStyleSheet(build_stylesheet(palette))
-        set_button_icon(
-            self.btn_add,
-            "corner-down-left",
-            color=palette.text_on_accent,
-            size=_ICON_SIZE_PX,
-            pad_right=0,
-        )
+        self._paint_add_icon(palette)
         self._paint_strip_icons()
         for row in self.rule_rows():
             row.refresh_icons(palette)

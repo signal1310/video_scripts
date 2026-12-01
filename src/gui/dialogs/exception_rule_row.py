@@ -11,11 +11,9 @@ from PyQt6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, QTimer, pyq
 from PyQt6.QtGui import (
     QColor,
     QEnterEvent,
-    QKeyEvent,
     QMouseEvent,
     QPainter,
     QPaintEvent,
-    QPen,
 )
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -43,7 +41,7 @@ DELETE_TOOLTIP: str = "이 예외 규칙을 삭제합니다."
 SWITCH_ACCESSIBLE_NAME: str = "예외 규칙 사용"
 SWITCH_TOOLTIP: str = "이 예외 규칙을 켜거나 끕니다."
 ROW_BADGE_TEMPLATE: str = "{n}개"
-# - 가로 스위치 트랙과 초점 테두리 크기. 테두리는 트랙 밖으로 그리므로 위젯 크기에 여백을 더함
+# - 가로 스위치 트랙 크기. 테두리 여백만큼 트랙을 안쪽에 그려 위젯 크기에 여백을 더함
 SWITCH_TRACK_WIDTH_PX: int = 30
 SWITCH_TRACK_HEIGHT_PX: int = 17
 SWITCH_FOCUS_RING_PX: int = 2
@@ -55,10 +53,11 @@ SWITCH_DISABLED_OPACITY: float = 0.45
 
 
 class RuleSwitch(QCheckBox):
-    """가로 on/off 스위치. 트랙과 손잡이를 직접 그리고 Space, Enter로 전환함
+    """가로 on/off 스위치. 트랙과 손잡이를 직접 그리고 마우스 클릭으로만 전환함
 
     - QCheckBox를 써서 접근성 트리에 확인 상태(checked)와 켜기/끄기 역할이 그대로 노출됨
     - 지표를 직접 그리므로 QSS의 지표 규칙을 쓰지 않음
+    - 포커스를 받지 않아 Space, Enter가 스위치를 바꾸지 못하고 마우스 클릭만 전환함
     """
 
     def __init__(self, checked: bool, palette: ThemePalette, parent: QWidget | None = None) -> None:
@@ -68,7 +67,7 @@ class RuleSwitch(QCheckBox):
         self.setAccessibleName(SWITCH_ACCESSIBLE_NAME)
         self.setToolTip(SWITCH_TOOLTIP)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setFixedSize(SWITCH_TOTAL_WIDTH_PX, SWITCH_TOTAL_HEIGHT_PX)
         self._palette = palette
         self._hovered = False
@@ -81,14 +80,6 @@ class RuleSwitch(QCheckBox):
     def hitButton(self, pos: QPoint) -> bool:
         """직접 그린 스위치 전체를 클릭 대상으로 씀"""
         return self.rect().contains(pos)
-
-    def keyPressEvent(self, a0: QKeyEvent | None) -> None:
-        """Enter로도 전환하고, Space는 기본 처리에 맡김"""
-        if a0 is not None and a0.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            self.click()
-            a0.accept()
-            return
-        super().keyPressEvent(a0)
 
     def enterEvent(self, a0: QEnterEvent | None) -> None:
         """마우스가 올라오면 트랙 색을 진하게 그림"""
@@ -107,7 +98,7 @@ class RuleSwitch(QCheckBox):
         return QSize(SWITCH_TOTAL_WIDTH_PX, SWITCH_TOTAL_HEIGHT_PX)
 
     def paintEvent(self, a0: QPaintEvent | None) -> None:
-        """트랙, 손잡이, 초점 테두리를 그림"""
+        """트랙과 손잡이를 그림"""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         ring = SWITCH_FOCUS_RING_PX
@@ -139,14 +130,6 @@ class RuleSwitch(QCheckBox):
         painter.drawEllipse(
             QRectF(knob_x, knob_y, SWITCH_KNOB_DIAMETER_PX, SWITCH_KNOB_DIAMETER_PX)
         )
-        if self.hasFocus():
-            painter.setOpacity(1.0)
-            pen = QPen(QColor(self._palette.exception_accent))
-            pen.setWidth(SWITCH_FOCUS_RING_PX)
-            painter.setPen(pen)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            ring_rect = QRectF(track).adjusted(-ring, -ring, ring, ring)
-            painter.drawRoundedRect(ring_rect, radius + ring, radius + ring)
         painter.end()
 
 

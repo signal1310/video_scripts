@@ -21,6 +21,7 @@ from src.gui.dialogs.exception_rule_helpers import (
     TAB_METHODS,
 )
 from src.gui.dialogs.exception_rules_dialog import ExceptionRulesDialog
+from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.widgets import floating_popup as popup_module
 from tests._gui_helpers import GuiTestCase
@@ -102,6 +103,70 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         dlg.input_rule.setText("sample")
         self.assertFalse(dlg.btn_add.isEnabled())
         self.assertIn("이미 동일한 예외 규칙", dlg.lbl_error.text())
+
+    def test_composer_box_wraps_input_pill_and_add_button(self) -> None:
+        """입력 칸, 매칭 알약, 추가 버튼이 테두리 상자 안에 함께 들어 있는지 검증"""
+        dlg = self.make_popover()
+        box = dlg._composer_box
+        self.assertEqual(box.objectName(), "ExceptionComposerBox")
+        self.assertTrue(box.testAttribute(Qt.WidgetAttribute.WA_StyledBackground))
+        for widget in (dlg.input_rule, dlg.match_pill, dlg.btn_add):
+            self.assertIs(widget.parentWidget(), box)
+        self.assertIs(box.parentWidget(), dlg._composer_bar)
+
+    def test_composer_box_focus_and_invalid_states_follow_input(self) -> None:
+        """입력 포커스와 오류 상태가 테두리 상자의 동적 속성으로 반영되는지 검증"""
+        dlg = self.make_popover()
+        dlg.show_clamped_at(QPoint(0, 0))
+        _APP.processEvents()
+        self.assertEqual(dlg._composer_box.property("invalid"), "false")
+        dlg.input_rule.setFocus()
+        _APP.processEvents()
+        self.assertEqual(dlg._composer_box.property("focused"), "true")
+        dlg.input_rule.setText("v.duration <")
+        self.assertEqual(dlg._composer_box.property("invalid"), "true")
+        dlg.input_rule.setText("")
+        self.assertEqual(dlg._composer_box.property("invalid"), "false")
+        dlg.input_rule.clearFocus()
+        _APP.processEvents()
+        self.assertEqual(dlg._composer_box.property("focused"), "false")
+
+    def test_add_button_icon_uses_muted_color_when_disabled(self) -> None:
+        """추가 버튼 아이콘이 비활성일 때 흐린 글자색, 활성일 때 강조 글자색으로 그려지는지 검증"""
+        dlg = self.make_popover(active=())
+        palette = get_active_palette()
+        muted = get_icon(
+            "corner-down-left", color=palette.text_muted, size=module._ICON_SIZE_PX, pad_right=0
+        )
+        on_accent = get_icon(
+            "corner-down-left",
+            color=palette.text_on_accent,
+            size=module._ICON_SIZE_PX,
+            pad_right=0,
+        )
+        self.assertFalse(dlg.btn_add.isEnabled())
+        self.assertEqual(
+            dlg.btn_add.icon().pixmap(module._ICON_SIZE_PX, module._ICON_SIZE_PX).toImage(),
+            muted.pixmap(module._ICON_SIZE_PX, module._ICON_SIZE_PX).toImage(),
+        )
+        dlg.input_rule.setText("v.duration < 10")
+        self.assertTrue(dlg.btn_add.isEnabled())
+        self.assertEqual(
+            dlg.btn_add.icon().pixmap(module._ICON_SIZE_PX, module._ICON_SIZE_PX).toImage(),
+            on_accent.pixmap(module._ICON_SIZE_PX, module._ICON_SIZE_PX).toImage(),
+        )
+        dlg.apply_theme(LIGHT_PALETTE)
+        self.assertTrue(dlg.btn_add.isEnabled())
+        light_on_accent = get_icon(
+            "corner-down-left",
+            color=LIGHT_PALETTE.text_on_accent,
+            size=module._ICON_SIZE_PX,
+            pad_right=0,
+        )
+        self.assertEqual(
+            dlg.btn_add.icon().pixmap(module._ICON_SIZE_PX, module._ICON_SIZE_PX).toImage(),
+            light_on_accent.pixmap(module._ICON_SIZE_PX, module._ICON_SIZE_PX).toImage(),
+        )
 
     def test_live_match_preview_and_per_rule_counts(self) -> None:
         dlg = self.make_popover(active=("sample", 'v.codec == "hevc"'))
@@ -229,8 +294,8 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         dlg.rule_rows()[0].switch.setChecked(False)
         self.assertEqual(applied[-1], ([], ["sample"]))
 
-    def test_row_switch_is_horizontal_checkable_with_keyboard(self) -> None:
-        """줄 스위치가 가로 트랙 위젯이고 Space, Enter로 전환되며 확인 상태를 노출하는지 검증"""
+    def test_row_switch_is_horizontal_checkable_and_mouse_only(self) -> None:
+        """줄 스위치가 가로 트랙 위젯이고 포커스를 받지 않아 마우스 클릭으로만 전환되는지 검증"""
         dlg = self.make_popover()
         dlg.show_clamped_at(QPoint(0, 0))
         _APP.processEvents()
@@ -238,26 +303,31 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertTrue(switch.isCheckable())
         self.assertTrue(switch.isChecked())
         self.assertEqual(switch.accessibleName(), "예외 규칙 사용")
+        self.assertEqual(switch.focusPolicy(), Qt.FocusPolicy.NoFocus)
         self.assertGreater(switch.width(), switch.height())
         switch.setFocus()
-        _APP.processEvents()
-        _send_key_click(switch, Qt.Key.Key_Space)
+        self.assertEqual(switch.focusPolicy(), Qt.FocusPolicy.NoFocus)
+        self.assertEqual(dlg.get_tokens(), (["sample"], []))
+        _send_mouse_click(switch, Qt.MouseButton.LeftButton)
         self.assertFalse(switch.isChecked())
         self.assertEqual(dlg.get_tokens(), ([], ["sample"]))
-        _send_key_click(switch, Qt.Key.Key_Return)
-        self.assertTrue(switch.isChecked())
-        self.assertEqual(dlg.get_tokens(), (["sample"], []))
         _APP.processEvents()
         self.assertTrue(dlg.rule_rows()[0].switch.isVisible())
 
     def test_clear_all_is_one_undoable_operation(self) -> None:
-        """모두 삭제가 한 번의 기록으로 동작하고 실행 취소 한 번에 켜짐 상태와 순서까지 복원하는지 검증"""
+        """모두 삭제가 확인을 거쳐 한 번의 기록으로 동작하고 실행 취소 한 번에 켜짐 상태와 순서까지 복원하는지 검증"""
         dlg = self.make_popover(active=("a", "b"), disabled=("c",))
         applied: list[tuple[list[str], list[str]]] = []
         dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
         self.assertEqual(dlg.btn_clear.accessibleName(), "모두 삭제")
         self.assertTrue(dlg.btn_clear.isEnabled())
-        dlg.btn_clear.click()
+        with mock.patch.object(
+            module.QMessageBox, "question", return_value=module.QMessageBox.StandardButton.Yes
+        ) as asked:
+            dlg.btn_clear.click()
+        asked.assert_called_once()
+        self.assertEqual(asked.call_args.args[1], "예외 규칙 모두 삭제")
+        self.assertIn("등록된 예외 규칙 3개를 모두 삭제할까요?", asked.call_args.args[2])
         self.assertEqual(applied[-1], ([], []))
         self.assertEqual(dlg.rule_rows(), [])
         self.assertFalse(dlg.btn_clear.isEnabled())
@@ -270,6 +340,45 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertTrue(dlg.redo())
         self.assertEqual(dlg.get_tokens(), ([], []))
         self.assertFalse(dlg.btn_clear.isEnabled())
+
+    def test_clear_button_uses_trash_icon(self) -> None:
+        """모두 삭제 버튼이 헤더의 예외 규칙 버튼과 겹치지 않는 쓰레기통 아이콘을 쓰는지 검증"""
+        dlg = self.make_popover(active=("a",))
+        self.assertEqual(dlg.btn_clear.property("iconName"), "trash")
+        self.assertFalse(dlg.btn_clear.icon().isNull())
+
+    def test_clear_button_keeps_rules_when_confirmation_is_declined(self) -> None:
+        """모두 삭제 확인에서 아니오를 고르면 규칙과 되돌리기 기록이 그대로인지 검증"""
+        dlg = self.make_popover(active=("a", "b"), disabled=("c",))
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        with mock.patch.object(
+            module.QMessageBox, "question", return_value=module.QMessageBox.StandardButton.No
+        ):
+            dlg.btn_clear.click()
+        self.assertEqual(applied, [])
+        self.assertEqual(dlg.get_tokens(), (["a", "b"], ["c"]))
+        self.assertEqual(len(dlg.rule_rows()), 3)
+        self.assertFalse(dlg.btn_undo.isEnabled())
+
+    def test_clear_confirmation_reshows_popover_closed_by_modal(self) -> None:
+        """확인 대화상자가 팝업을 닫아 버려도 삭제를 취소하면 같은 자리에 다시 띄우는지 검증"""
+        dlg = self.make_popover(active=("a", "b"))
+        dlg.show_clamped_at(QPoint(40, 40))
+        _APP.processEvents()
+        self.assertTrue(dlg.isVisible())
+        origin = dlg.mapToGlobal(QPoint(0, 0))
+
+        def closed_by_modal(*_args: object, **_kwargs: object) -> object:
+            dlg.close()
+            return module.QMessageBox.StandardButton.No
+
+        with mock.patch.object(module.QMessageBox, "question", side_effect=closed_by_modal):
+            dlg.btn_clear.click()
+        _APP.processEvents()
+        self.assertTrue(dlg.isVisible())
+        self.assertEqual(dlg.get_tokens(), (["a", "b"], []))
+        self.assertEqual(dlg.mapToGlobal(QPoint(0, 0)), origin)
 
     def test_clear_all_ignored_when_empty_or_busy(self) -> None:
         dlg = self.make_popover(active=())

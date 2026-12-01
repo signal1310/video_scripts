@@ -16,6 +16,8 @@ class TestQssDialogs(unittest.TestCase):
                 "QDialog#SettingsDialog",
                 "QTabWidget#SettingsTabs",
                 "QFrame#ExceptionRulesPopoverCard",
+                "QFrame#ExceptionComposerBar",
+                "QFrame#ExceptionComposerBox",
                 "QLineEdit#ExceptionComposerInput",
                 "QPushButton#ExceptionAddButton",
                 "QPushButton#ExceptionMasterChip",
@@ -49,7 +51,28 @@ class TestQssDialogs(unittest.TestCase):
         for palette in (DARK_PALETTE, LIGHT_PALETTE):
             qss = build_dialogs_qss(palette)
             composer = qss.split("QFrame#ExceptionComposerBar {", 1)[1].split("}", 1)[0]
-            self.assertIn(f"background-color: {palette.bg_elevated};", composer)
+            self.assertIn(f"background-color: {palette.bg_table_alt};", composer)
             self.assertNotIn(palette.exception_soft, composer)
             card = qss.split("QFrame#ExceptionRulesPopoverCard {", 1)[1].split("}", 1)[0]
             self.assertNotIn(palette.exception_soft, card)
+
+    def test_composer_box_wraps_borderless_input_with_palette_tokens(self) -> None:
+        """입력 상자 테두리, 안쪽 입력 칸, 비활성 추가 버튼 색이 팔레트 토큰을 쓰는지 검증"""
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            qss = build_dialogs_qss(palette)
+            box = qss.split("QFrame#ExceptionComposerBox {", 1)[1].split("}", 1)[0]
+            self.assertIn(f"background-color: {palette.bg_input};", box)
+            self.assertIn(f"border: 1px solid {palette.border_subtle};", box)
+            self.assertIn("border-radius: 8px;", box)
+            focused = qss.split('QFrame#ExceptionComposerBox[focused="true"] {', 1)[1]
+            self.assertIn(f"border-color: {palette.exception_accent};", focused.split("}", 1)[0])
+            invalid = qss.split('QFrame#ExceptionComposerBox[invalid="true"] {', 1)[1]
+            self.assertIn(f"border-color: {palette.fg_ratio_over};", invalid.split("}", 1)[0])
+            input_qss = qss.split("QLineEdit#ExceptionComposerInput {", 1)[1].split("}", 1)[0]
+            self.assertIn("background-color: transparent;", input_qss)
+            self.assertIn("border: none;", input_qss)
+            disabled = qss.split("QPushButton#ExceptionAddButton:disabled {", 1)[1].split(
+                "}", 1
+            )[0]
+            self.assertIn(f"background-color: {palette.btn_bg};", disabled)
+            self.assertIn(f"border-color: {palette.btn_border};", disabled)

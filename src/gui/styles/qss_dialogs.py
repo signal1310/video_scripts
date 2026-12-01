@@ -69,27 +69,31 @@ QFrame#ExceptionRulesPopoverCard {{
     border-radius: 10px;
 }}
 QFrame#ExceptionComposerBar {{
-    background-color: {p.bg_elevated};
+    background-color: {p.bg_table_alt};
     border: none;
     border-bottom: 1px solid {p.border_subtle};
     border-top-left-radius: 10px;
     border-top-right-radius: 10px;
 }}
-QLineEdit#ExceptionComposerInput {{
+QFrame#ExceptionComposerBox {{
     background-color: {p.bg_input};
-    color: {p.text_primary};
     border: 1px solid {p.border_subtle};
-    border-radius: 7px;
-    padding: 5px 9px;
-    min-height: 24px;
+    border-radius: 8px;
+}}
+QFrame#ExceptionComposerBox[focused="true"] {{
+    border-color: {p.exception_accent};
+}}
+QFrame#ExceptionComposerBox[invalid="true"] {{
+    border-color: {p.fg_ratio_over};
+}}
+QLineEdit#ExceptionComposerInput {{
+    background-color: transparent;
+    color: {p.text_primary};
+    border: none;
+    padding: 4px 0px;
+    min-height: 22px;
     selection-background-color: {p.input_selection_bg};
     selection-color: {p.text_primary};
-}}
-QLineEdit#ExceptionComposerInput:focus {{
-    border: 1px solid {p.exception_accent};
-}}
-QLineEdit#ExceptionComposerInput[invalid="true"] {{
-    border: 1px solid {p.fg_ratio_over};
 }}
 QPushButton#ExceptionAddButton {{
     background-color: {p.exception_accent};
@@ -103,8 +107,8 @@ QPushButton#ExceptionAddButton:hover {{
     border-color: {p.exception_accent_hover};
 }}
 QPushButton#ExceptionAddButton:disabled {{
-    background-color: {p.bg_elevated};
-    border-color: {p.border_subtle};
+    background-color: {p.btn_bg};
+    border-color: {p.btn_border};
 }}
 QLabel#ExceptionMatchPill {{
     background-color: {p.exception_soft};

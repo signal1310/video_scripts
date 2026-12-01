@@ -1,4 +1,4 @@
-"""예외 규칙 줄 위젯의 가로 스위치, 키 입력, 인라인 편집, 삭제 아이콘 테스트"""
+"""예외 규칙 줄 위젯의 가로 스위치, 포커스 정책, 인라인 편집, 삭제 아이콘 테스트"""
 
 import os
 import unittest
@@ -17,13 +17,12 @@ from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
-# - PyQt6 스텁이 QTest.mouseClick, keyClick을 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
+# - PyQt6 스텁이 QTest.mouseClick을 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
 _send_mouse_click: Callable[..., None] = QTest.mouseClick
-_send_key_click: Callable[..., None] = QTest.keyClick
 
 
 class RuleSwitchTests(GuiTestCase):
-    """가로 스위치의 모양, 키 입력, 접근성 상태 검증"""
+    """가로 스위치의 모양, 포커스 정책, 접근성 상태 검증"""
 
     def test_switch_is_wide_checkable_and_checked_state_follows_button(self) -> None:
         switch = RuleSwitch(True, LIGHT_PALETTE)
@@ -40,15 +39,14 @@ class RuleSwitchTests(GuiTestCase):
             module.SWITCH_TRACK_WIDTH_PX,
         )
 
-    def test_space_and_enter_toggle_and_update_checked_state(self) -> None:
+    def test_switch_never_takes_focus_and_keeps_default_key_handling(self) -> None:
+        """스위치가 포커스를 받지 않고 키 입력 처리도 덧붙이지 않아 Space, Enter로 바뀌지 않는지 검증"""
         switch = RuleSwitch(True, LIGHT_PALETTE)
         self.addCleanup(switch.deleteLater)
         switch.show()
-        switch.setFocus()
         _APP.processEvents()
-        _send_key_click(switch, Qt.Key.Key_Space)
-        self.assertFalse(switch.isChecked())
-        _send_key_click(switch, Qt.Key.Key_Return)
+        self.assertEqual(switch.focusPolicy(), Qt.FocusPolicy.NoFocus)
+        self.assertNotIn("keyPressEvent", RuleSwitch.__dict__)
         self.assertTrue(switch.isChecked())
 
     def test_clicking_either_end_of_the_drawn_track_toggles_the_switch(self) -> None:

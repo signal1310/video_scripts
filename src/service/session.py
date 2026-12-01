@@ -1,6 +1,7 @@
 """UI 무관 분류 세션 모듈(GUI, 노트북 파사드 공용)"""
 
 import logging
+import threading
 from collections.abc import Callable, Iterable, Sequence
 
 from src.core.analysis.prober import CancelCheck, ProgressCallback
@@ -339,9 +340,11 @@ class ClassifierSession:
         return self._service.evaluate_all(ensure_keyframe=ensure_keyframe, prescan=prescan)
 
 
-    def cached_report_job(self) -> Callable[[], SummaryReport] | None:
+    def cached_report_job(
+        self, cancel_event: threading.Event | None = None
+    ) -> Callable[[], SummaryReport] | None:
         """캐시 기준 재평가를 백그라운드에서 실행할 작업, 캐시가 없으면 None"""
-        return self._service.cached_report_job()
+        return self._service.cached_report_job(cancel_event)
 
     def get_cached_report(self) -> SummaryReport | None:
         """디스크 재스캔 없이 메모리 캐시 기준 리포트를 반환하고 캐시가 없으면 None 반환"""

@@ -1,6 +1,7 @@
 """비디오 스캔, 캐시 동기화 및 종합 평가 리포트 생성 서비스 모듈"""
 
 import os
+import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
@@ -29,8 +30,8 @@ from src.core.evaluation.classification_policy import (
     make_legacy_format_policy,
 )
 from src.core.evaluation.evaluator import VideoEvaluator
-from src.core.exceptions import DomainFileNotFoundError, ErrorCode
-from src.core.messages import format_invalid_root_dir_msg
+from src.core.exceptions import DomainFileNotFoundError, DomainInterruptedError, ErrorCode
+from src.core.messages import MSG_WORK_CANCELLED, format_invalid_root_dir_msg
 from src.core.models import ActiveFrame, SummaryReport, VideoProps
 from src.core.quality_probe import METRIC_VMAF
 from src.core.workspace_paths import are_all_valid_dirs, parse_root_dirs, resolve_source_filepath
@@ -54,6 +55,12 @@ class DirScanInputs:
     excluded_dirnames: tuple[str, ...]
     include_keyframe: bool
     saved_signature: DirSignature | None
+
+
+def _raise_if_cancelled(cancel_event: threading.Event | None) -> None:
+    """취소 이벤트가 설정됐으면 작업 중단 예외를 냄"""
+    if cancel_event is not None and cancel_event.is_set():
+        raise DomainInterruptedError(MSG_WORK_CANCELLED, code=ErrorCode.WORK_CANCELLED)
 
 
 def _policies_for(legacy_names: frozenset[str]) -> tuple[ClassificationPolicy, ...] | None:
@@ -602,8 +609,11 @@ class VideoClassifierService:
         )
 
 
-    def cached_report_job(self) -> Callable[[], SummaryReport] | None:
-        """메모리 캐시 평가를 GUI 스레드 밖에서 실행할 작업을 만듦, 입력은 호출 시점의 복사본을 씀"""
+    def cached_report_job(self, cancel_event: threading.Event | None = None) -> Callable[[], SummaryReport] | None:
+        """메모리 캐시 평가를 GUI 스레드 밖에서 실행할 작업을 만듦, 입력은 호출 시점의 복사본을 씀
+
+        cancel_event는 DB 조회 앞과 평가 반복에서 확인해, 설정되면 작업을 중단함
+        """
         cache = self.cache
         if cache is None:
             return None
@@ -621,9 +631,11 @@ class VideoClassifierService:
         crop_enabled = config.encode.crop_black_bars
 
         def job() -> SummaryReport:
+            _raise_if_cancelled(cancel_event)
             tag_names, matched_names = _resolve_encoded_evidence_for(
                 root_dir, videos, db_path, current_tag_name
             )
+            _raise_if_cancelled(cancel_event)
             frame_cache = _resolve_frame_cache_for(
                 root_dir,
                 videos,
@@ -645,6 +657,7 @@ class VideoClassifierService:
                 known_encode_tag_names=tag_names,
                 encoded_history_filenames=matched_names,
                 manual_active_frames=frame_cache.manual_frames,
+                cancel_event=cancel_event,
             )
 
         return job

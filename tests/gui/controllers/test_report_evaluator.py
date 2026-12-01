@@ -60,6 +60,55 @@ class ReportEvaluatorTests(unittest.TestCase):
         self.assertEqual(delivered, [])
         self.assertFalse(self.evaluator.pending)
 
+    def test_shutdown_cancels_the_running_job_so_it_returns_promptly(self) -> None:
+        """종료가 진행 중 작업의 취소 이벤트를 설정해 느린 15,009개 평가를 기다리지 않고 바로 복귀하는지 검증
+
+        - 취소 신호 없이 join만 하면 창 닫기가 평가 전체 시간만큼 멈춤
+        """
+        cancel_event = threading.Event()
+        started = threading.Event()
+        saw_cancel = threading.Event()
+
+        def job() -> SummaryReport:
+            started.set()
+            if not cancel_event.wait(_WAIT_SEC):
+                raise AssertionError("취소 신호가 오지 않음")
+            saw_cancel.set()
+            raise InterruptedError("작업이 중단되었습니다")
+
+        self.evaluator.submit(job, lambda _report: None, cancel_event=cancel_event)
+        self.assertTrue(started.wait(_WAIT_SEC))
+        began = time.monotonic()
+        self.evaluator.shutdown()
+        elapsed = time.monotonic() - began
+        self.assertTrue(saw_cancel.is_set())
+        self.assertLess(elapsed, _WAIT_SEC / 2)
+
+    def test_newer_submit_cancels_the_running_job(self) -> None:
+        """더 새 요청이 들어오면 실행 중인 이전 작업의 취소 이벤트를 설정해 마지막 요청만 남기는지 검증"""
+        first_cancel = threading.Event()
+        second_cancel = threading.Event()
+        first_started = threading.Event()
+        first_aborted = threading.Event()
+        delivered: list[int] = []
+
+        def first_job() -> SummaryReport:
+            first_started.set()
+            if not first_cancel.wait(_WAIT_SEC):
+                raise AssertionError("취소 신호가 오지 않음")
+            first_aborted.set()
+            raise InterruptedError("작업이 중단되었습니다")
+
+        self.evaluator.submit(first_job, lambda _report: delivered.append(1), cancel_event=first_cancel)
+        self.assertTrue(first_started.wait(_WAIT_SEC))
+        self.evaluator.submit(
+            lambda: make_report([]), lambda _report: delivered.append(2), cancel_event=second_cancel
+        )
+        self.assertTrue(self._wait_until(lambda: not self.evaluator.pending))
+        self.assertTrue(first_aborted.is_set())
+        self.assertFalse(second_cancel.is_set())
+        self.assertEqual(delivered, [2])
+
     def test_rapid_submits_run_one_worker_and_deliver_only_the_latest(self) -> None:
         """연속 제출이 워커 스레드를 하나만 쓰고 마지막 요청의 결과만 전달하는지 검증
 

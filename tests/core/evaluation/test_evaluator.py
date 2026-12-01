@@ -1,3 +1,4 @@
+import threading
 import unittest
 from unittest import mock
 
@@ -1867,6 +1868,41 @@ class TestEncoderCalibration(unittest.TestCase):
         self.assertEqual(ev.quality_zone, QualityZone.OVER)
         self.assertEqual(ev.smart_action, SmartAction.PASS_LOW_SAVED)
         self.assertEqual(ev.expected_after_mb, vid.vid_size_MB)
+
+
+class TestEvaluateAllCancellation(unittest.TestCase):
+    """대량 목록 평가 중 취소 신호가 오면 남은 영상을 건너뛰고 중단하는지 검증"""
+
+    def setUp(self) -> None:
+        _use_legacy_size_model(self)
+        self.cfg = ClassifierConfig()
+
+    def test_evaluate_all_stops_when_cancel_event_is_set_mid_loop(self) -> None:
+        """반복 도중 취소 이벤트가 설정되면 남은 목록을 평가하지 않고 InterruptedError로 멈추는지 검증
+
+        - 창을 닫을 때 15,009개 평가가 끝날 때까지 기다리지 않으려면 반복마다 취소를 확인해야 함
+        """
+        videos = [_vid(f"v{index}.mp4", 2400, 60.0) for index in range(50)]
+        cancel_event = threading.Event()
+        evaluated: list[str] = []
+
+        def rule(vid: VideoProps) -> bool:
+            evaluated.append(vid.filename)
+            if len(evaluated) == 3:
+                cancel_event.set()
+            return False
+
+        with self.assertRaises(InterruptedError):
+            VideoEvaluator.evaluate_all(
+                "C:/cancel", videos, self.cfg, [rule], cancel_event=cancel_event
+            )
+        self.assertEqual(len(evaluated), 3)
+
+    def test_evaluate_all_without_cancel_event_evaluates_every_video(self) -> None:
+        """취소 이벤트를 넘기지 않으면 기존처럼 전체 목록을 평가하는지 검증"""
+        videos = [_vid(f"v{index}.mp4", 2400, 60.0) for index in range(5)]
+        report = VideoEvaluator.evaluate_all("C:/cancel", videos, self.cfg, cancel_event=None)
+        self.assertEqual(report.total_count, 5)
 
 
 if __name__ == "__main__":

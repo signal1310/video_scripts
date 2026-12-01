@@ -2,6 +2,7 @@
 
 import logging
 import os
+import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -660,8 +661,16 @@ class SessionCoordinator:
         on_report: Callable[[SummaryReport], None],
         on_done: Callable[[], None],
     ) -> None:
-        """메모리 캐시 재평가를 백그라운드에서 실행, 결과 적용 뒤 on_done 호출, 캐시가 없으면 바로 on_done"""
-        job = self.classifier.cached_report_job() if self.classifier is not None else None
+        """메모리 캐시 재평가를 백그라운드에서 실행, 결과 적용 뒤 on_done 호출, 캐시가 없으면 바로 on_done
+
+        - 새 요청이 이전 작업을 대체하거나 창이 닫히면 그 작업을 중단할 수 있게 취소 이벤트를 함께 넘김
+        """
+        cancel_event = threading.Event()
+        job = (
+            self.classifier.cached_report_job(cancel_event)
+            if self.classifier is not None
+            else None
+        )
         if job is None:
             on_done()
             return
@@ -670,7 +679,7 @@ class SessionCoordinator:
             on_report(report)
             on_done()
 
-        evaluator.submit(job, apply)
+        evaluator.submit(job, apply, cancel_event=cancel_event)
 
     def set_preview_audio(self, volume_percent: int, muted: bool) -> None:
         """미리 보기 창의 음량과 음소거 상태를 AppState에 반영하고 슬라이더 드래그마다 저장하지 않도록 지연"""

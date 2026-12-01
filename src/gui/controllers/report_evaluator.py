@@ -29,6 +29,7 @@ class ReportEvaluator(QObject):
         self._worker: threading.Thread | None = None
         self._lock = threading.Lock()
         self._closed: bool = False
+        self._active_cancel: threading.Event | None = None
         self._ready.connect(self._on_ready)
 
     @property
@@ -41,8 +42,12 @@ class ReportEvaluator(QObject):
         self,
         job: Callable[[], SummaryReport],
         on_done: Callable[[SummaryReport], None],
+        cancel_event: threading.Event | None = None,
     ) -> None:
-        """작업을 백그라운드에서 예약하고, 완료 시 최신 요청이면 on_done에 결과를 전달"""
+        """작업을 백그라운드에서 예약하고, 완료 시 최신 요청이면 on_done에 결과를 전달
+
+        - 진행 중인 작업이 있으면 그 작업의 cancel_event를 설정해 곧바로 다음 작업으로 넘어감
+        """
         with self._lock:
             if self._closed:
                 return
@@ -50,22 +55,35 @@ class ReportEvaluator(QObject):
             self._pending = (self._latest, job)
             self._on_done = on_done
             if self._worker is not None:
-                return
-            worker = threading.Thread(target=self._drain, daemon=True)
-            self._worker = worker
-        worker.start()
+                # - 대체된 작업은 결과를 쓰지 않으므로 오래 걸리는 평가를 계속 두지 않음
+                superseded = self._active_cancel
+                self._active_cancel = cancel_event
+                worker = None
+            else:
+                superseded = None
+                self._active_cancel = cancel_event
+                worker = threading.Thread(target=self._drain, daemon=True)
+                self._worker = worker
+        if superseded is not None:
+            superseded.set()
+        if worker is not None:
+            worker.start()
 
     def shutdown(self) -> None:
-        """창 종료 때 진행 중 작업을 기다리고 결과는 버림
+        """창 종료 때 진행 중 작업을 취소하고 끝난 뒤 결과는 버림
 
         - 작업이 분석 DB 연결을 쥐고 있으므로, 반환 뒤에야 창이 닫은 저장소를 다시 여는 일이 없음
-        - 작업 시간만큼 창 닫기가 기다림
+        - 취소 이벤트를 설정해 대량 평가가 끝날 때까지 창 닫기가 기다리지 않게 함
         """
         with self._lock:
             self._closed = True
             self._pending = None
             self._on_done = None
+            cancel_event = self._active_cancel
+            self._active_cancel = None
             worker = self._worker
+        if cancel_event is not None:
+            cancel_event.set()
         if worker is not None:
             worker.join()
 
@@ -78,11 +96,18 @@ class ReportEvaluator(QObject):
             with self._lock:
                 if self._pending is None:
                     self._worker = None
+                    self._active_cancel = None
                     return
                 seq, job = self._pending
                 self._pending = None
             try:
                 report = job()
+            except InterruptedError:
+                # - 취소는 실패가 아니므로 기록하지 않고 다음 요청으로 넘어감
+                with self._lock:
+                    if seq == self._latest:
+                        self._on_done = None
+                continue
             except Exception:
                 _logger.exception("캐시 재평가 작업 실패")
                 with self._lock:

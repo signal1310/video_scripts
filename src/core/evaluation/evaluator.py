@@ -1,5 +1,6 @@
 """비디오 화질, 키프레임 평가 및 화질 기준값 기반 판정 코어 엔진 모듈"""
 
+import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
@@ -32,6 +33,8 @@ from src.core.evaluation.size_estimator import (
     estimate_after_size_mb,
     estimate_video_stream_mb,
 )
+from src.core.exceptions import DomainInterruptedError, ErrorCode
+from src.core.messages import MSG_WORK_CANCELLED
 from src.core.models import (
     ActiveFrame,
     QualityZone,
@@ -318,6 +321,7 @@ class VideoEvaluator:
         known_encode_tag_names: tuple[str, ...] = (),
         encoded_history_filenames: frozenset[str] = frozenset(),
         manual_active_frames: Mapping[str, ActiveFrame] | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> SummaryReport:
         """전체 비디오 목록을 일괄 평가하고 인코딩 대상 수량과 총 용량 변화를 집계하여 SummaryReport를 생성
 
@@ -325,11 +329,16 @@ class VideoEvaluator:
         active_frames는 파일명 -> 활성 화면 맵이며, 없는 파일은 전체 프레임으로 판정
         manual_active_frames는 파일명 -> 사용자 지정 활성 화면 맵이며, 전역 잘라내기 설정과 무관하게 직접 지정 판정에 씀
         frame_targets는 파일명 -> 화질 분석 축소 후보 규격 키 맵이며, 설정이 켜져 있을 때만 반영됨
+        cancel_event는 반복마다 확인해, 설정되면 남은 영상을 평가하지 않고 중단함
         """
         rules = tuple(exception_rules or [])
 
         evaluations: list[VideoEvaluation] = []
         for vid in videos:
+            if cancel_event is not None and cancel_event.is_set():
+                raise DomainInterruptedError(
+                    MSG_WORK_CANCELLED, code=ErrorCode.WORK_CANCELLED
+                )
             is_excluded = any(rule(vid) for rule in rules) if rules else False
             # - 사용자 지정 활성 화면은 전역 잘라내기 설정과 무관하게 적용함(설정 끔은 자동 잘라내기만 끔)
             manual = manual_active_frames.get(vid.filename) if manual_active_frames else None

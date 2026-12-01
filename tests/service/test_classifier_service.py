@@ -5,6 +5,7 @@ import os
 import sqlite3
 import struct
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -23,6 +24,7 @@ from src.core.config import (
 from src.core.encode.encode_gate import GatePurpose
 from src.core.encode_fingerprint import compute_encode_fingerprint
 from src.core.encode_tag import ENCODE_TAG_MODE_OFF, ENCODE_TAG_MODE_VISIBLE
+from src.core.exceptions import DomainInterruptedError
 from src.core.models import ActiveFrame, QualityZone
 from src.core.probe_parser import compress_probe_response
 from src.core.smart_action import DownscaleReason, SmartAction
@@ -42,6 +44,13 @@ from src.service.encode.encode_output_history import EncodeOutputHistory, record
 from src.service.frame_analysis_record import FrameAnalysisRecord
 from src.service.frame_analysis_store import FrameAnalysisStore
 from tests._factories import make_video
+
+
+def _cancelled_event() -> threading.Event:
+    """이미 취소된 상태의 이벤트"""
+    event = threading.Event()
+    event.set()
+    return event
 
 
 def _box(box_type: bytes, payload: bytes) -> bytes:
@@ -136,6 +145,17 @@ class TestClassifierServiceEncodedEvidence(unittest.TestCase):
 
         svc.invalidate_cache()
         self.assertIsNone(svc.cache)
+
+    def test_cached_report_job_stops_before_db_lookup_when_cancelled(self) -> None:
+        """취소 이벤트가 이미 설정된 작업은 DB 조회 전에 중단 예외를 내는지 검증"""
+        svc = self._service()
+        self.registry.put(self.root, TableCache(self.root, [make_video(filename="a.mp4")], include_keyframe=False))
+        job = svc.cached_report_job(_cancelled_event())
+        assert job is not None
+        with mock.patch("src.service.classifier_service.EncodeOutputHistory") as hist_cls:
+            with self.assertRaises(DomainInterruptedError):
+                job()
+            hist_cls.assert_not_called()
 
     def test_v5_rows_upgrade_to_v6_with_zero_ffprobe_calls_and_fill_stream_summary(self) -> None:
         """5 -> 6 업그레이드 시 ffprobe 호출 0회, 저장 응답으로 stream_summary 보완, 키프레임 버전 유지를 검증"""

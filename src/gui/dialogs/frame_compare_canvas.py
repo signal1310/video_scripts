@@ -26,7 +26,7 @@ from src.core.analysis.frame_compare import (
     zoom_preset_scale,
 )
 from src.core.settings.ui_state import DEFAULT_PREVIEW_BACKGROUND
-from src.gui.dialogs.frame_compare_player import FramePayload
+from src.gui.dialogs.frame_compare_player import FramePayload, frame_display_size
 from src.gui.media_stage import (
     make_outline_pen,
     stage_color,
@@ -147,27 +147,18 @@ class FrameCompareCanvas(QWidget):
             self.fit()
             return
         view_width, view_height = self._view_size()
-        self._transform = clamp_transform(
-            self._transform, new_size[0], new_size[1], view_width, view_height
-        )
+        self._transform = clamp_transform(self._transform, new_size[0], new_size[1], view_width, view_height)
         self.update()
 
     def _valid_crop(self, original: FramePayload | None, crop: QRect | None) -> QRect | None:
         """원본 프레임 안에 들어가는 사각형만 채택. 벗어나면 잘라내지 않음"""
         if crop is None or original is None or crop.isEmpty():
             return None
-        if (
-            crop.x() < 0
-            or crop.y() < 0
-            or crop.right() >= original.width()
-            or crop.bottom() >= original.height()
-        ):
+        if crop.x() < 0 or crop.y() < 0 or crop.right() >= original.width() or crop.bottom() >= original.height():
             return None
         return crop
 
-    def _reference_size(
-        self, original: FramePayload | None, compared: FramePayload | None
-    ) -> tuple[int, int] | None:
+    def _reference_size(self, original: FramePayload | None, compared: FramePayload | None) -> tuple[int, int] | None:
         """두 프레임이 겹쳐 그려질 기준 크기. 원본의 그릴 사각형을 먼저 쓰고 없으면 한 장 크기"""
         if original is not None and self._original_crop is not None:
             return self._original_crop.width(), self._original_crop.height()
@@ -193,9 +184,7 @@ class FrameCompareCanvas(QWidget):
         self._dragging = None
         self._pan_origin = None
         self._set_mouse_peek(False)
-        self.setCursor(
-            Qt.CursorShape.PointingHandCursor if mode == MODE_TOGGLE else Qt.CursorShape.OpenHandCursor
-        )
+        self.setCursor(Qt.CursorShape.PointingHandCursor if mode == MODE_TOGGLE else Qt.CursorShape.OpenHandCursor)
         self._sync_label_visibility()
         self.update()
 
@@ -354,9 +343,7 @@ class FrameCompareCanvas(QWidget):
             self._transform = fit_transform(view_width, view_height, dimensions[0], dimensions[1])
             self.scale_changed.emit(self._transform.scale)
         else:
-            self._transform = clamp_transform(
-                self._transform, dimensions[0], dimensions[1], view_width, view_height
-            )
+            self._transform = clamp_transform(self._transform, dimensions[0], dimensions[1], view_width, view_height)
         self.update()
 
     def set_top_inset(self, inset_px: int) -> None:
@@ -421,9 +408,10 @@ class FrameCompareCanvas(QWidget):
         payload = self._primary_payload()
         if payload is None:
             return
-        reference_width, reference_height = self._reference_size(
-            self._original, self._compared
-        ) or (payload.width(), payload.height())
+        reference_width, reference_height = self._reference_size(self._original, self._compared) or (
+            payload.width(),
+            payload.height(),
+        )
         frame = stage_frame_rect(
             (reference_width, reference_height),
             self._transform.scale,
@@ -486,9 +474,7 @@ class FrameCompareCanvas(QWidget):
             painter.drawImage(target, payload.image, self._source_rect(payload.image, crop))
         painter.restore()
 
-    def _paint_frame(
-        self, painter: QPainter, frame: QVideoFrame, target: QRectF, crop: QRect | None
-    ) -> None:
+    def _paint_frame(self, painter: QPainter, frame: QVideoFrame, target: QRectF, crop: QRect | None) -> None:
         """디코딩 프레임을 대상 사각형에 직접 그림
 
         - 크롭이 있으면 그 영역이 대상 사각형에 꼭 차도록 프레임 전체 사각형을 옮겨 그리고
@@ -505,13 +491,15 @@ class FrameCompareCanvas(QWidget):
         if crop is None:
             frame.paint(painter, target, options)
         else:
+            # - `paint`는 회전을 반영한 표시 크기로 그리므로 크롭 배율도 그 크기로 계산
+            display_width, display_height = frame_display_size(frame)
             scale_x = target.width() / crop.width()
             scale_y = target.height() / crop.height()
             full = QRectF(
                 target.left() - crop.x() * scale_x,
                 target.top() - crop.y() * scale_y,
-                frame.width() * scale_x,
-                frame.height() * scale_y,
+                display_width * scale_x,
+                display_height * scale_y,
             )
             frame.paint(painter, full, options)
         painter.restore()

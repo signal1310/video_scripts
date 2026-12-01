@@ -39,6 +39,28 @@ from src.gui.dialogs.frame_compare_playback_rules import (
 from src.gui.shared_file_handle import open_shared_read_file
 
 SYNC_CHECK_INTERVAL_MS: int = 200
+# - 회전이 90/270도면 표시되는 폭과 높이가 뒤바뀜(`QtVideo.Rotation` 이름으로 판정)
+SWAPPING_ROTATIONS: frozenset[str] = frozenset({"Clockwise90", "Clockwise270"})
+
+
+def frame_display_size(frame: QVideoFrame) -> tuple[int, int]:
+    """디코딩 프레임이 화면에 나타나는 크기(회전, 뷰포트 반영)
+
+    - `frame.width()`는 회전 전 저장 크기라 세로로 찍은 휴대폰 영상에서 가로/세로가 뒤바뀜
+      (`toImage()`는 회전을 반영하므로 둘을 섞으면 기준 크기가 어긋남)
+    - 회전 정보는 `surfaceFormat().rotation()`에만 있고 `frame.rotation()`은 0을 돌려줌
+    - 뷰포트가 있으면 그 크기가 실제 화소 범위이므로 먼저 씀
+    """
+    fmt = frame.surfaceFormat()
+    viewport = fmt.viewport()
+    if viewport.isValid() and viewport.width() > 0 and viewport.height() > 0:
+        width, height = viewport.width(), viewport.height()
+    else:
+        width, height = frame.width(), frame.height()
+    rotation = getattr(fmt.rotation(), "name", "")
+    if rotation in SWAPPING_ROTATIONS:
+        return height, width
+    return width, height
 
 
 @dataclass(frozen=True)
@@ -76,19 +98,19 @@ class FramePayload:
         return self.frame is not None
 
     def width(self) -> int:
-        """한 장의 화소 폭"""
+        """한 장이 화면에 나타나는 폭(프레임은 회전 반영)"""
         if self.frame is not None:
-            return self.frame.width()
+            return frame_display_size(self.frame)[0]
         return 0 if self.image is None else self.image.width()
 
     def height(self) -> int:
-        """한 장의 화소 높이"""
+        """한 장이 화면에 나타나는 높이(프레임은 회전 반영)"""
         if self.frame is not None:
-            return self.frame.height()
+            return frame_display_size(self.frame)[1]
         return 0 if self.image is None else self.image.height()
 
     def size(self) -> QSize:
-        """한 장의 화소 크기"""
+        """한 장이 화면에 나타나는 크기"""
         return QSize(self.width(), self.height())
 
 
@@ -105,9 +127,7 @@ class FramePair:
     crop: QRect | None = None
 
 
-def active_crop_rect(
-    source_width: int, source_height: int, crop: ActiveFrame | None
-) -> QRect | None:
+def active_crop_rect(source_width: int, source_height: int, crop: ActiveFrame | None) -> QRect | None:
     """캔버스에 그릴 활성 화면 사각형, 자를 필요가 없으면 None
 
     - 범위를 벗어난 크롭은 디코딩 프레임 크기가 캐시와 다를 때라 잘라내지 않음
@@ -235,9 +255,7 @@ class ComparePlaybackEngine(QObject):
         """끝까지 본 상태면 처음으로 돌린 뒤 두 재생기를 재생"""
         if not self._ready:
             return
-        if restart_from_start(
-            self._primary.position(), self._primary.duration(), self._frame_rate()
-        ):
+        if restart_from_start(self._primary.position(), self._primary.duration(), self._frame_rate()):
             self.seek(0)
         self._primary.play()
         if self._dual:
@@ -513,9 +531,7 @@ class ComparePlaybackEngine(QObject):
                 algorithm=self._scale_algorithm,
             )
             self._note_pair_cost(time.monotonic() - started)
-            self.frames_ready.emit(
-                FramePair(FramePayload.of_image(image), FramePayload.of_image(compared))
-            )
+            self.frames_ready.emit(FramePair(FramePayload.of_image(image), FramePayload.of_image(compared)))
             return
         self._render_pair()
 
@@ -553,9 +569,7 @@ class ComparePlaybackEngine(QObject):
             return
         # - 원본은 자르지 않고 넘기고 그릴 사각형만 함께 보내, 짝마다 4K 한 장을 변환하던 비용을 없앰
         started = time.monotonic()
-        crop = active_crop_rect(
-            self._primary_frame.width(), self._primary_frame.height(), self._crop
-        )
+        crop = active_crop_rect(self._primary_frame.width(), self._primary_frame.height(), self._crop)
         pair = FramePair(
             FramePayload.of_frame(self._primary_frame),
             FramePayload.of_frame(secondary_frame),

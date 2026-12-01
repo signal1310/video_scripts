@@ -11,7 +11,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QSize
 from PyQt6.QtGui import QColor, QImage
-from PyQt6.QtMultimedia import QMediaPlayer, QVideoFrame
+from PyQt6.QtMultimedia import QMediaPlayer, QtVideo, QVideoFrame, QVideoFrameFormat
 from PyQt6.QtWidgets import QApplication
 
 from src.core.models import ActiveFrame
@@ -25,6 +25,7 @@ from src.gui.dialogs.frame_compare_player import (
     FramePair,
     FramePayload,
     crop_active_frame,
+    frame_display_size,
 )
 from tests._gui_helpers import GuiTestCase
 
@@ -61,6 +62,15 @@ def _payload_image(payload: FramePayload) -> QImage:
         return payload.image
     assert payload.frame is not None
     return payload.frame.toImage()
+
+
+def _rotated_frame(
+    width: int = 3840, height: int = 2160, rotation: QtVideo.Rotation = QtVideo.Rotation.Clockwise90
+) -> QVideoFrame:
+    """회전 메타데이터가 붙은 디코딩 프레임. 휴대폰 세로 영상이 저장 크기와 다르게 보이는 상황"""
+    fmt = QVideoFrameFormat(QSize(width, height), QVideoFrameFormat.PixelFormat.Format_NV12)
+    fmt.setRotation(rotation)
+    return QVideoFrame(fmt)
 
 
 def _sixty_fps_frame(index: int, width: int = 64, height: int = 36) -> QVideoFrame:
@@ -106,9 +116,7 @@ class EngineTests(GuiTestCase):
     def _collect_pair(self, pair: object) -> None:
         assert isinstance(pair, FramePair)
         self.pairs.append(pair)
-        self.frames.append(
-            (_payload_image(pair.original), _payload_image(pair.compared))
-        )
+        self.frames.append((_payload_image(pair.original), _payload_image(pair.compared)))
 
     def _load(
         self,
@@ -158,6 +166,41 @@ class EngineTests(GuiTestCase):
         self.assertIsNone(pair.compared.image)
         self.assertIs(pair.original.frame, self.engine._primary_frame)
         self.assertIs(pair.compared.frame, self.engine._secondary_frames[-1])
+
+    def test_rotated_frame_reports_its_display_size_not_the_stored_size(self) -> None:
+        """회전이 붙은 프레임은 저장 크기가 아니라 화면에 나타나는 크기를 알려 주는지 검증
+
+        - 세로로 찍은 휴대폰 영상은 저장이 3840x2160이어도 화면에는 2160x3840으로 나타남
+        - 저장 크기를 쓰면 기준 크기가 어긋나 비교 프레임이 늘어나 그리기 비용이 커짐
+        """
+        frame = _rotated_frame()
+        self.assertEqual((frame.width(), frame.height()), (3840, 2160))
+        payload = FramePayload.of_frame(frame)
+        self.assertEqual((payload.width(), payload.height()), (2160, 3840))
+        self.assertEqual(payload.size(), QSize(2160, 3840))
+        self.assertEqual(
+            frame_display_size(frame),
+            (frame.toImage().width(), frame.toImage().height()),
+        )
+
+    def test_unrotated_frame_display_size_matches_the_stored_size(self) -> None:
+        """회전이 없으면 저장 크기를 그대로 쓰는지 검증"""
+        frame = _rotated_frame(rotation=QtVideo.Rotation.None_)
+        self.assertEqual(frame_display_size(frame), (3840, 2160))
+        self.assertEqual(
+            FramePayload.of_frame(frame).size(),
+            QSize(frame.toImage().width(), frame.toImage().height()),
+        )
+
+    def test_half_turn_keeps_the_stored_size(self) -> None:
+        """180도 회전은 폭과 높이를 바꾸지 않는지 검증"""
+        frame = _rotated_frame(rotation=QtVideo.Rotation.Clockwise180)
+        self.assertEqual(frame_display_size(frame), (3840, 2160))
+
+    def test_quarter_turn_the_other_way_also_swaps(self) -> None:
+        """270도 회전도 폭과 높이를 바꾸는지 검증"""
+        frame = _rotated_frame(rotation=QtVideo.Rotation.Clockwise270)
+        self.assertEqual(frame_display_size(frame), (2160, 3840))
 
     def test_pair_payload_reports_frame_and_image_sizes(self) -> None:
         """페이로드가 프레임과 이미지 모두에서 한 장 크기를 알려 주는지 검증"""
@@ -372,9 +415,7 @@ class EngineTests(GuiTestCase):
         self.engine._playing = True
         clock = _Clock()
         with (
-            mock.patch(
-                "src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now
-            ),
+            mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now),
             mock.patch.object(self.engine, "_frame_rate", return_value=fps),
         ):
             for index in range(arrivals):
@@ -399,9 +440,7 @@ class EngineTests(GuiTestCase):
         self.engine.set_rate(5.0)
         clock = _Clock()
         with (
-            mock.patch(
-                "src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now
-            ),
+            mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now),
             mock.patch.object(self.engine, "_frame_rate", return_value=60.0),
         ):
             for index in range(300):
@@ -428,9 +467,7 @@ class EngineTests(GuiTestCase):
         self._load(None)
         self.engine._playing = True
         clock = _Clock()
-        with mock.patch(
-            "src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now
-        ):
+        with mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now):
             self.engine._on_primary_frame(_counter_frame(0))
             self.engine._on_secondary_frame(_counter_frame(0))
             clock.advance(MIN_RENDER_INTERVAL_SEC * 1.5)
@@ -614,9 +651,7 @@ class EngineTests(GuiTestCase):
         with (
             mock.patch.object(self.engine._primary, "position", return_value=5000),
             mock.patch.object(self.engine._secondary, "setPosition") as set_position,
-            mock.patch(
-                "src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=[100.0, 100.1]
-            ),
+            mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=[100.0, 100.1]),
         ):
             self.engine._sync_secondary()
             self.engine._sync_secondary()
@@ -671,9 +706,7 @@ class EngineTests(GuiTestCase):
         self.assertFalse(self.engine.is_playing())
 
     def test_shared_handle_fallback_when_open_fails(self) -> None:
-        with mock.patch(
-            "src.gui.dialogs.frame_compare_player.open_shared_read_file", return_value=None
-        ):
+        with mock.patch("src.gui.dialogs.frame_compare_player.open_shared_read_file", return_value=None):
             self._load()
         self.assertEqual(self.engine._source_files, [])
         self.engine.stop()

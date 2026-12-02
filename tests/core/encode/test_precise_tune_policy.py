@@ -1,6 +1,6 @@
 """품질값 정밀 결정 대상 선택 규칙 검증(결정 18)
 
-- 적용 범위 설정(사용 안 함, 모든 대상, 선택 적용)과 비트레이트 경계 여유로 대상을 고르는지 확인
+- 적용 범위 설정(사용 안 함, 모든 대상, 선택 적용)과 과화질/축소/비트레이트 경계 여유로 대상을 고르는지 확인
 """
 
 import unittest
@@ -52,17 +52,23 @@ class TestShouldPreciseTune(unittest.TestCase):
         margin = PRECISE_TUNE_BOUNDARY_MARGIN
         over = config.thresholds.over_bitrate_ratio
         low = config.thresholds.low_bitrate_ratio
+        # - make_eval 기본 동작은 과화질(ENCODE_OVER)이므로 경계와 무관하게 항상 대상
         downscale = self._eval(smart_action=SmartAction.ENCODE_DOWNSCALE, bitrate_ratio=3.0)
-        at_over = self._eval(bitrate_ratio=over + margin)
-        at_low_edge = self._eval(bitrate_ratio=low + margin)
-        inside = self._eval(bitrate_ratio=(over + low) / 2.0)
+        over_inside = self._eval(bitrate_ratio=over + margin)
+        over_far = self._eval(bitrate_ratio=over + margin * 2)
+        # - 과화질이 아닌 절약 목적은 경계 여유로만 대상
+        codec_at_over = self._eval(smart_action=SmartAction.ENCODE_CODEC_UPGRADE, bitrate_ratio=over + margin)
+        codec_at_low_edge = self._eval(smart_action=SmartAction.ENCODE_CODEC_UPGRADE, bitrate_ratio=low + margin)
+        codec_inside = self._eval(smart_action=SmartAction.ENCODE_CODEC_UPGRADE, bitrate_ratio=(over + low) / 2.0)
+        codec_below_low = self._eval(smart_action=SmartAction.ENCODE_CODEC_UPGRADE, bitrate_ratio=low - margin * 2)
         for ev, expected in (
             (downscale, True),
-            (at_over, True),
-            (at_low_edge, True),
-            (inside, False),
-            (self._eval(bitrate_ratio=over + margin * 2), False),
-            (self._eval(bitrate_ratio=low - margin * 2), False),
+            (over_inside, True),
+            (over_far, True),
+            (codec_at_over, True),
+            (codec_at_low_edge, True),
+            (codec_inside, False),
+            (codec_below_low, False),
         ):
             with self.subTest(ratio=ev.bitrate_ratio, action=ev.smart_action):
                 self.assertEqual(should_precise_tune(ev, PRECISE_QUALITY_MODE_SELECTIVE, config), expected)

@@ -73,8 +73,8 @@ from tests._factories import make_eval
 _APP = QApplication.instance() or QApplication([])
 
 # - 기본 설정 렌더링 결과를 동결: 절 분리는 HTML을 한 글자도 바꾸지 않아야 함
-DARK_HTML_SHA256 = "f8b3d3dd58220793ee38b3b4f12e715ed86f57b68bbecbe61328fef597df8d61"
-LIGHT_HTML_SHA256 = "2cebb701430495819e5d79dfecb7cf484ebb6b6fa31151eb2f5e32a11166b015"
+DARK_HTML_SHA256 = "a18f41630523c0e7cd4e900f488faa80b42317fae1a7dc5f8b2326f2e46e82db"
+LIGHT_HTML_SHA256 = "074b897a78f56e46279c86d664e5dae196463f0fff7ed5f30f50d961dbc30db3"
 
 
 class TestHelpConceptsPage(unittest.TestCase):
@@ -415,16 +415,19 @@ class TestHelpConceptsPage(unittest.TestCase):
         limit = PRECISE_TUNE_BOUNDARY_MARGIN + PRECISE_TUNE_COMPARE_TOLERANCE
         self.assertIn("원본 코덱 기준 비트레이트 비율", html)
         self.assertIn(f"과화질 {over:.2f}배, 저화질 {low:.2f}배", html)
-        self.assertIn(f"(과화질은 {over + limit:.2f}배까지)", html)
+        self.assertIn(f"(과화질은 {over + limit:.2f}배, ", html)
+        self.assertIn(f"저화질은 {low - limit:.2f}배)", html)
         self.assertIn("유효 상한(동급 코덱, 10비트 여유를 더한 값)과는 별개", html)
-        for ratio, expected in (
-            (over + limit, True),
-            (over + PRECISE_TUNE_BOUNDARY_MARGIN * 2.0, False),
-            (over + 0.48, False),
-            (low - limit, True),
+        for ratio, action, expected in (
+            (over + PRECISE_TUNE_BOUNDARY_MARGIN * 2.0, SmartAction.ENCODE_OVER, True),
+            (over + 0.48, SmartAction.ENCODE_OVER, True),
+            (over + limit, SmartAction.ENCODE_CODEC_UPGRADE, True),
+            (over + PRECISE_TUNE_BOUNDARY_MARGIN * 2.0, SmartAction.ENCODE_CODEC_UPGRADE, False),
+            (over + 0.48, SmartAction.ENCODE_CODEC_UPGRADE, False),
+            (low - limit, SmartAction.ENCODE_CODEC_UPGRADE, True),
         ):
-            ev = make_eval(smart_action=SmartAction.ENCODE_OVER, bitrate_ratio=ratio)
-            with self.subTest(ratio=ratio):
+            ev = make_eval(smart_action=action, bitrate_ratio=ratio)
+            with self.subTest(ratio=ratio, action=action):
                 self.assertEqual(
                     should_precise_tune(ev, PRECISE_QUALITY_MODE_SELECTIVE, cfg), expected
                 )

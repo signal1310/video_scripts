@@ -13,6 +13,7 @@ from src.core.encode.encode_gate import GatePurpose, purpose_for_evaluation
 from src.core.models import VideoEvaluation
 from src.core.quality_target import general_maxrate_kbps
 from src.core.resolution_tiers import find_source_tier
+from src.core.smart_action import SmartAction
 
 # - 선택 적용에서 정밀 결정 대상을 넓히는 판정 경계 여유. 비율이 경계에 이만큼 가까우면 판정이 흔들릴 수 있음
 PRECISE_TUNE_BOUNDARY_MARGIN: float = 0.15
@@ -24,7 +25,8 @@ def should_precise_tune(ev: VideoEvaluation, mode: str, config: ClassifierConfig
     """품질값 정밀 결정을 이 영상에 적용할지 판정
 
     - `off`는 항상 거짓, `all`은 절약 목적 인코딩 대상 전부
-    - `selective`는 절약 목적 중 축소 후보이거나 비트레이트 비율이 과화질/저화질 경계 여유 안쪽인 영상
+    - `selective`는 절약 목적 중 과화질(`ENCODE_OVER`)이거나 축소 후보인 영상 전부
+    - 과화질이 아닌 절약 목적은 비트레이트 비율이 과화질/저화질 경계 여유 안쪽일 때만 대상
     - 키프레임 교정(결정 33), 변환 우선(직접 지정, 사용자 지정 활성 화면 축소), 호환 인코딩은
       절약 목적이 아니므로 건드리지 않음
     - 목적 판정은 `purpose_for_evaluation`에 사용자 지정 활성 화면 적용 여부까지 넘겨 작업 목적과 같게 봄
@@ -41,6 +43,8 @@ def should_precise_tune(ev: VideoEvaluation, mode: str, config: ClassifierConfig
     if mode == PRECISE_QUALITY_MODE_ALL:
         return True
     if ev.is_downscaled:
+        return True
+    if ev.smart_action is SmartAction.ENCODE_OVER:
         return True
     ratio = ev.bitrate_ratio
     limit = PRECISE_TUNE_BOUNDARY_MARGIN + PRECISE_TUNE_COMPARE_TOLERANCE

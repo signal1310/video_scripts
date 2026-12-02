@@ -235,7 +235,7 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         term="품질값",
         shorts=(),
         where="표 열, 권장 처리 툴팁",
-        desc="평가가 계획한 인코딩 품질값입니다. 낮을수록 고화질이며 화질 기준값(현재 {baseline_cq})을 바탕으로 정합니다. 저화질 프리셋 영상은 비트레이트가 목표에 가까울수록 보호 폭이 작아지는 연속 규칙으로 기준값에서 최대 {protect_cq}까지 올린 값을 씁니다. 원본을 보존하는 영상은 값이 없어 -로 표시하며, 인코딩 전 품질값 정밀 결정이나 인코딩 중 자동 조정을 켜면 실제 인코딩 값은 이 값에서 달라질 수 있습니다.",
+        desc="평가가 계획한 인코딩 품질값입니다. 낮을수록 고화질이며 화질 기준값(현재 {baseline_cq})을 바탕으로 정합니다. 저화질 프리셋 영상은 비트레이트가 목표에 가까울수록 보호 폭이 작아지는 연속 규칙으로 기준값에서 최대 {protect_cq}까지 올린 값을 씁니다. 원본을 보존하는 영상은 값이 없어 -로 표시하며, 인코딩 전 품질값 정밀 결정이나 품질값 자동 조정을 켜면 실제 인코딩 값은 이 값에서 달라질 수 있습니다.",
         values=(),
         example="",
         keywords="품질값 quality value 계획 품질값 품질 열",
@@ -280,7 +280,7 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         term="품질 인코딩",
         shorts=(),
         where="권장 처리 값",
-        desc="화질 기준값(현재 {baseline_cq})으로 인코딩하고 1초 키프레임을 적용합니다. 과화질 영상은 용량이 크게 줄어듭니다. 화질은 적정하지만 키프레임 간격이 긴 영상은 구간 이동이 좋아지는 대신 용량이 조금 늘 수 있습니다. 저화질 프리셋 영상은 품질값 열의 값({protect_cq} 이하)으로 인코딩해 압축 노이즈 재현에 비트를 덜 씁니다. 사유 열에서 원인을 확인할 수 있습니다.",
+        desc="화질 기준값(현재 {baseline_cq})으로 인코딩하고 1초 키프레임을 적용합니다. 과화질 영상은 용량이 크게 줄어듭니다. 화질은 적정하지만 키프레임 간격이 긴 영상은 구간 이동이 좋아지는 대신 용량이 조금 늘 수 있습니다. 저화질 프리셋 영상은 품질값 열의 값({protect_cq} 이하)으로 인코딩해 압축 노이즈 재현에 비트를 덜 씁니다. 판정 사유 열에서 원인을 확인할 수 있습니다.",
         values=(),
         example="",
         keywords="표준 인코딩 CQ 인코딩 품질 화질 기준값 저화질 프리셋 KF 노이즈",
@@ -656,8 +656,8 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         category="quality", term="화질 분석", shorts=(), where="분석 메뉴, 표 열", desc="영상에서 화면 여백을 뺀 활성 화면을 찾고, 그 화면을 규격별로 줄였다 되돌렸을 때의 화질 차이를 재는 분석입니다. 결과는 활성 화면, 축소 후보, 측정 지표 열에 표시됩니다. 인코딩 파일은 바꾸지 않습니다.",
         values=(), example="", keywords="화질 분석 frame analysis 왕복 VMAF SSIM 축소 후보"),
     GlossaryTerm(
-        category="quality", term="활성 화면", shorts=(), where="표 열, 활성 화면 툴팁", desc=f"화면 여백을 뺀 실제 화면 영역입니다. 이 크기로 화질 기준값과 축소 후보를 계산합니다. 여백은 검은 띠뿐 아니라 회색, 흰색 같은 단색 여백도 여러 지점의 휘도가 같은 두께와 밝기를 보일 때 인정합니다. 여백이 없으면 {ACTIVE_FRAME_FULL_TEXT}로 표시하고, VR 보호 영상은 {ACTIVE_FRAME_VR_TEXT}로 표시합니다. 자동 분석에서 건너뛴 HDR 영상은 {ACTIVE_FRAME_HDR_TEXT}로, 여백 감지에 실패한 영상은 {ACTIVE_FRAME_FAILED_TEXT}로 표시하며, 미리 보기의 여백 미리 보기에서 손잡이로 직접 지정하면 그 영역을 씁니다.",
-        values=(GlossaryValue(ACTIVE_FRAME_FULL_TEXT, "여백이 없어 전체 화면을 활성 화면으로 씁니다."), GlossaryValue(ACTIVE_FRAME_VR_TEXT, "여백 감지와 잘라내기에서만 보호하며 축소 후보는 정상 측정합니다."), GlossaryValue(ACTIVE_FRAME_HDR_TEXT, "HDR 영상이라 자동 배치가 활성 화면 분석을 건너뛰었습니다. 우클릭 분석으로 잰 결과가 있으면 그 결과를 보여 줍니다."), GlossaryValue(ACTIVE_FRAME_FAILED_TEXT, "여백을 감지하지 못했습니다. 영상을 읽지 못한 지점이 있어 전체 화면을 그대로 씁니다. 다시 감지하면 재시도합니다."), GlossaryValue(ACTIVE_FRAME_KEEP_FULL_TEXT, "영상별로 잘라내기를 제외해 전체 화면을 유지합니다. 자동으로 감지한 활성 화면은 인코딩에 쓰지 않습니다."), GlossaryValue(CROP_REVIEW_TEXT, "일부 지점의 여백이 어두워 판단에서 제외된 영상입니다. 직접 지정할 때까지 자동 잘라내기를 보류하고 전체 화면을 유지합니다."), GlossaryValue("직접 지정", "손잡이로 정한 영역입니다. VR 보호가 아니면 자동 감지보다 우선하며, 전역 잘라내기 설정과 무관하게 적용합니다.")), example="", keywords="활성 화면 검은 띠 화면 여백 cropdetect VR 보호 직접 지정 수동 크롭 감지 실패 HDR 전체 화면 유지 여백 확인 필요"),
+        category="quality", term="활성 화면", shorts=(), where="표 열, 활성 화면 툴팁", desc=f"화면 여백을 뺀 실제 화면 영역입니다. 이 크기로 화질 기준값과 축소 후보를 계산합니다. 화면 여백은 검은색뿐 아니라 회색, 흰색 같은 단색 여백도 여러 지점의 휘도가 같은 두께와 밝기를 보일 때 인정합니다. 여백이 없으면 {ACTIVE_FRAME_FULL_TEXT}로 표시하고, VR 보호 영상은 {ACTIVE_FRAME_VR_TEXT}로 표시합니다. 자동 분석에서 건너뛴 HDR 영상은 {ACTIVE_FRAME_HDR_TEXT}로, 여백 감지에 실패한 영상은 {ACTIVE_FRAME_FAILED_TEXT}로 표시하며, 미리 보기의 여백 미리 보기에서 손잡이로 직접 지정하면 그 영역을 씁니다.",
+        values=(GlossaryValue(ACTIVE_FRAME_FULL_TEXT, "여백이 없어 전체 화면을 활성 화면으로 씁니다."), GlossaryValue(ACTIVE_FRAME_VR_TEXT, "여백 감지와 잘라내기에서만 보호하며 축소 후보는 정상 측정합니다."), GlossaryValue(ACTIVE_FRAME_HDR_TEXT, "HDR 영상이라 자동 배치가 활성 화면 분석을 건너뛰었습니다. 우클릭 분석으로 잰 결과가 있으면 그 결과를 보여 줍니다."), GlossaryValue(ACTIVE_FRAME_FAILED_TEXT, "여백을 감지하지 못했습니다. 영상을 읽지 못한 지점이 있어 전체 화면을 그대로 씁니다. 다시 감지하면 재시도합니다."), GlossaryValue(ACTIVE_FRAME_KEEP_FULL_TEXT, "영상별로 잘라내기를 제외해 전체 화면을 유지합니다. 자동으로 감지한 활성 화면은 인코딩에 쓰지 않습니다."), GlossaryValue(CROP_REVIEW_TEXT, "일부 지점의 여백이 어두워 판단에서 제외된 영상입니다. 직접 지정할 때까지 자동 잘라내기를 보류하고 전체 화면을 유지합니다."), GlossaryValue("직접 지정", "손잡이로 정한 영역입니다. VR 보호가 아니면 자동 감지보다 우선하며, 전역 잘라내기 설정과 무관하게 적용합니다.")), example="", keywords="활성 화면 화면 여백 cropdetect VR 보호 직접 지정 수동 크롭 감지 실패 HDR 전체 화면 유지 여백 확인 필요"),
     GlossaryTerm(
         category="quality", term="축소 후보", shorts=("축소 후보 해상도",), where="표 열, 축소 후보 툴팁", desc="화질 분석에서 원본을 그 규격으로 줄였다 되돌려도 화질 차이가 기준 안에 있다고 판정한 가장 낮은 해상도 규격입니다. 후보가 없으면 유지, 유효 구간이 없으면 측정 불가로 표시합니다.",
         values=(GlossaryValue("유지", "축소 기준을 넘는 규격이 없어 원래 해상도를 유지하는 편이 좋습니다."), GlossaryValue("측정 불가", "유효 구간이 없어 축소 후보를 판정하지 못했습니다.")), example="", keywords="축소 후보 downscale candidate 720p 1080p 유지 측정 불가"),
@@ -699,7 +699,7 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         values=(), example="", keywords="동급 코덱 과화질 여유 same_or_better_codec_over_margin"),
     GlossaryTerm(
         category="criteria", term="10비트 SDR 과화질 여유", shorts=(), where="설정의 판별 기준 고급",
-        desc="비-HDR 10비트 영상을 8비트로 줄일 때 색 경계가 뭉개지지 않게 과화질 판정 상한에 더하는 여유값입니다.",
+        desc="비-HDR 10비트 영상은 8비트 영상보다 색 계조와 세부 표현의 여유가 커서 다시 압축할 때 그 차이가 눈에 띌 수 있으므로 과화질 판정 상한에 더하는 여유값입니다. H.264로 인코딩하면 재생 호환성을 위해 8비트로 내리지만, HEVC나 AV1로 인코딩하면 10비트를 그대로 유지합니다.",
         values=(), example="", keywords="10비트 SDR 과화질 여유 ten_bit_sdr_over_margin"),
     GlossaryTerm(
         category="criteria", term="코덱 전환 최소 압축 성능 배수", shorts=(), where="설정의 판별 기준 고급",

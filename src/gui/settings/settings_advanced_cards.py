@@ -419,8 +419,9 @@ def build_criteria_margin_card(rows: dict[str, SettingRow]) -> SettingsGroupCard
         ThresholdsConfig,
         "ten_bit_sdr_over_margin",
         "10비트 SDR 과화질 여유",
-        "비-HDR 10비트 영상은 8비트로 줄일 때 색 경계가 뭉개질 수 있어 과화질 판정 상한에 이 값을 더합니다. "
-        "기본값은 0.10배입니다.",
+        "비-HDR 10비트 영상은 8비트 영상보다 색 계조와 세부 표현의 여유가 커서 다시 압축할 때 그 차이가 눈에 띌 수 있습니다. "
+        "그래서 과화질 판정 상한에 이 값을 더합니다. H.264로 인코딩할 때만 재생 호환성을 위해 8비트로 내리고, "
+        "HEVC나 AV1로 인코딩하면 10비트를 그대로 유지합니다. 기본값은 0.10배입니다.",
         0.01,
         2,
         "배",

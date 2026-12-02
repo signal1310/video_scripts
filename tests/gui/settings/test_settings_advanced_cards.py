@@ -81,5 +81,30 @@ class MaxResolutionBasisCardTests(unittest.TestCase):
                 self.assertIn(size, joined)
 
 
+class TenBitSdrMarginCardTests(unittest.TestCase):
+    """10비트 SDR 과화질 여유 설정 설명이 인코더별 출력 비트 깊이를 정확히 적는지 검증"""
+
+    _ROW_KEY: str = "analysis.thresholds.ten_bit_sdr_over_margin"
+
+    def setUp(self) -> None:
+        self.rows: dict[str, SettingRow] = {}
+        self.card = build_criteria_margin_card(self.rows)
+        self.addCleanup(self.card.deleteLater)
+
+    def test_description_states_output_bit_depth_per_codec(self) -> None:
+        """설명이 H.264만 8비트로 내리고 HEVC, AV1은 10비트를 유지한다고 적는지 검증"""
+        desc = self.rows[self._ROW_KEY].desc
+        self.assertIn("H.264", desc)
+        self.assertIn("HEVC", desc)
+        self.assertIn("AV1", desc)
+        self.assertIn("10비트를 그대로 유지", desc)
+
+    def test_description_drops_the_blanket_eight_bit_downscale_claim(self) -> None:
+        """설명이 모든 인코더가 8비트로 줄어든다고 단정하는 예전 문구를 쓰지 않는지 검증"""
+        desc = self.rows[self._ROW_KEY].desc
+        self.assertNotIn("색 경계가 뭉개질 수 있어", desc)
+        self.assertNotIn("비-HDR 10비트 영상은 8비트로 줄일 때", desc)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

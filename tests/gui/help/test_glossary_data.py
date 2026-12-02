@@ -89,6 +89,33 @@ class GlossaryReencodeDescriptionTests(unittest.TestCase):
         self.assertIn("100%", values["1:1"])
         self.assertIn("원본 크기로 되돌린", values["축소 비교"])
 
+    def test_retired_terms_and_phrases_are_absent(self) -> None:
+        """폐기한 검은 띠, 인코딩 중 자동 조정, 사유 열에서 표현이 남아 있지 않은지 검증"""
+        for term in GLOSSARY_TERMS:
+            with self.subTest(term=term.term):
+                for text in (term.desc, term.keywords):
+                    self.assertNotIn("검은 띠", text)
+        quality_value = next(term for term in GLOSSARY_TERMS if term.term == "품질값")
+        self.assertIn("품질값 자동 조정", quality_value.desc)
+        self.assertNotIn("인코딩 중 자동 조정", quality_value.desc)
+        quality_encode = next(term for term in GLOSSARY_TERMS if term.term == "품질 인코딩")
+        self.assertIn("판정 사유 열에서", quality_encode.desc)
+
+    def test_active_frame_term_uses_screen_margin_wording(self) -> None:
+        """활성 화면 용어가 폐기한 검은 띠 대신 화면 여백을 쓰는지 검증"""
+        term = next(term for term in GLOSSARY_TERMS if term.term == "활성 화면")
+        self.assertIn("화면 여백", term.desc)
+        self.assertIn("화면 여백", term.keywords)
+
+    def test_ten_bit_sdr_margin_term_explains_output_bit_depth_per_codec(self) -> None:
+        """10비트 SDR 과화질 여유가 인코더별 출력 비트 깊이를 정확히 설명하는지 검증"""
+        term = next(term for term in GLOSSARY_TERMS if term.term == "10비트 SDR 과화질 여유")
+        self.assertIn("H.264", term.desc)
+        self.assertIn("HEVC", term.desc)
+        self.assertIn("AV1", term.desc)
+        self.assertIn("10비트를 그대로 유지", term.desc)
+        self.assertNotIn("색 경계가 뭉개지지", term.desc)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

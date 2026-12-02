@@ -618,12 +618,12 @@ flowchart LR
 | `P5-C` | `4876083` | `PASS` 1 / `DEFECT` medium 4, low 1 / `EVOLVED` 1 / 실기 확인 3 | medium 4건 모두 코드로 확인해 유지(7.2절). `low` 1건은 7.1절. 중복 제외: `P3-B-D06`, `P4-B-D2`, `P4-B-D3`. **범위 대비 얕음**: 대상 245개 중 211개를 열지 않았고 이유가 일괄 문구라 PASS(`P5C-01`)와 DEFECT 행의 정상 경로는 읽은 구간에 한함. `gui/table`, `gui/settings`, `gui/dialogs`, `gui/preview` 보조 모듈은 다른 세션의 정독 대상도 아니므로 보충 여부를 사용자가 정함. 실기 확인 3건(단일 창과 테마, 하이브리드 재생과 회전, 휴지통 없는 드라이브)은 `6b-3`으로. 보고서 `queue/refs/review-6b/P5-C.md`(수동) |
 | `X2-a` | `dc35afb` | `DEFECT` low 10 / `DOC_DRIFT` 2 / 실기 확인 5 / 미확인 3 | `high`, `medium` 0. 체크리스트 5개 모두 하위 항목에 테스트 공백 등 `low`가 걸려 상위 `PASS` 없음(하위 항목 `PASS` 16). 시작 커밋이 닫은 `P3-B-D01`, `P3-B-D07`은 코드와 테스트로 수정 확인. `X2-a-D1`(메뉴 문구와 `TERMINOLOGY.md` 금지어 불일치)은 코드와 문서 중 어느 쪽이 기준인지 사용자 판단 필요(표가 낡았을 수 있음). `X2-a-D3`(`qInstallMessageHandler`가 처음 설치에서 `None`을 돌려줘 Qt 경고가 터미널 stderr로 안 나감)는 빈 인터프리터 호출로만 확인된 것이라 큐 에이전트가 코드 확인 뒤 판단. 미확인 3건(종료 때 지연 저장 타이머와 DB 닫기 순서, `open_osfhandle` 예외 때 핸들 누수, `shortcuts_controller` 실제 바인딩 중복)은 `X2-b` 결과와 함께 대조. `low` 10건과 문서 노후 2건은 7.1절. 실기 확인 5건(테마 전환, 재생 중 이름 바꾸기, Qt 경고 콘솔 출력, 외부 변경 점검 중 창 닫기, 비정상 종료 막대 가독성)은 `6b-3`으로. 보고서 `queue/refs/review-6b/X2-a.md`(수동) |
 | `X2-b` | `dc35afb` | `PASS` 2 / `DEFECT` medium 2, low 8 / `DOC_DRIFT` 1 / 실기 확인 3 / 미확인 2 | medium 2건 모두 코드로 확인해 유지(7.2절). `X2-b-D1`: `set_working_directory`(`main_window.py:709-718`)는 `_restore_flow.start()`만 부르고, `start()`가 미분석 폴더에서 조기 반환할 때(`restore_flow.py:83-84`) 판정기를 취소하지도 세대를 올리지도 않아(`restore_resolver.py:51-52,62-67,75-79`) 앞 폴더 결과가 그대로 전달되고, `apply_resolved`(`restore_flow.py:102-131`)는 결과 폴더를 현재 분류 세션과 대조하지 않음. `add_working_directory`, `_on_recursive_toggled`(688, 693)도 같은 경로. `X2-b-D2`: `build_session`이 `os.path.basename(source_path)`(`frame_compare_controller.py:184`)로 `_find_evaluation`(232-239)을 찾는데 `ev.video.filename`은 논리 상대 경로라, 하위 폴더, 다중 작업 폴더에서 판정을 못 찾거나 같은 이름의 최상위 영상에 붙음. 열기 쪽(`open_row`, 456)은 `resolve_source_filepath`로 짝을 지으므로 같은 함수로 대조 가능. 출력 해상도 지정이 다른 영상에 걸리는 경로(462). `X2-b-D6`(그대로 교체 무확인)은 `TERMINOLOGY.md:200` 승인과 `AGENTS.md` 3.1절 재확인 요구의 충돌이라 사용자 판단 필요. `X2-a` 미확인 중 `shortcuts_controller` 바인딩 중복은 이 보고서도 테스트 공백(`X2-b-D8`)으로만 남김. `low` 8건과 문서 노후 1건은 7.1절. 실기 확인 3건(휴지통 없는 드라이브, 복원 판정 중 폴더 전환, 화질 비교 열기 지연)은 `6b-3`으로. 보고서 `queue/refs/review-6b/X2-b.md`(수동) |
-| `X3-a` | - | 대기 | - |
-| `X3-b` | - | 대기 | - |
+| `X3-a` | `88f5eb1` | `DEFECT` low 10 / `EVOLVED` 1 / 실기 확인 6 | `high`, `medium` 0. 19개 모듈 모두 열람, `X3-01`~`X3-04` 모두 low. 기존 `X2-a-D2`는 ID만. `X3-a-D6`(저장된 `window_geometry`가 ASCII가 아니면 `restore_window_ui_state`의 `.encode("ascii")`가 `MainWindow` 생성 중 `UnicodeEncodeError`)은 코드 확인함(`window_layout.py:330-331`, `main_window.py:205`, 둘레에 `try` 없음, `state_codec.py:586`이 `str()`로만 받음). 크래시이지만 앱이 쓰는 값은 항상 Base64(`session_controller.py:853`)라 정상 사용에서는 나오지 않고 설정 파일을 손으로 고치거나 값이 손상됐을 때만 생기며(`X1-a-D4`와 같은 기준) `X1-a-D1`과 같은 뿌리라 `low` 유지. 다만 한 번 생기면 시작할 때마다 되풀이되므로 low 일괄 처리 때 우선 후보. `X3-a-D5`(분석 전 대시보드 카드의 `0.00 GB 절약` 등 0 표시와 음수 순 절약 문구)는 0을 의도로 볼지 사용자 결정 필요. `low` 10건은 7.1절. 실기 확인 6건(글자 가독성, 팝업 키보드 조작, 스핀박스 Tab 정지 횟수, 다중 모니터 팝업 위치, 라이트/다크 대비, 단축키 안내 팝오버 호버 전용)은 `6b-3`으로. 보고서 `queue/refs/review-6b/X3-a.md`(수동) |
+| `X3-b` | `88f5eb1` | `PASS` 1 / `DEFECT` low 9 / `DOC_DRIFT` 2 / 실기 확인 2 | `high`, `medium` 0. 20개 모듈 모두 열람. `X3-06`(아이콘 지연 생성, 테마 전환 다시 그림)은 `PASS`, `X3-05`, `X3-07`, `X3-08`은 low. 기존 `X2-a-D2`, `X2-a-D3`는 ID만. 코드 확인: `X3-b-D9`(`dev.log`가 `app.log`와 같은 `src` DEBUG를 이중 기록)는 `ensure_file_logging()`이 개발자 모드와 무관하게 앱 시작에서 불려(`src/gui/__init__.py:89`) 전제가 맞음. `X3-b-D3`(`search-dark.svg`, `search-light.svg`)은 저장소 텍스트 검색에서 참조 0건. `X3-b-D1`(낮은 대비 8곳, 다크 2.94 등)은 표시 문제(읽을 수는 있음)라 `low` 유지, 색 조정은 사용자 확인이 필요한 디자인 결정. 호스트 이름과 사용자 이름은 어디에도 기록하지 않음. `low` 9건과 문서 노후 2건은 7.1절. 실기 확인 2건(두 테마 8곳 가독성, 개발자 모드 두 인스턴스의 `dev.log` 순환)은 `6b-3`으로. 보고서 `queue/refs/review-6b/X3-b.md`(수동) |
 | `X4-a` | `66defe5` | `PASS` 2 / `DEFECT` low 7 / `DOC_DRIFT` 2 / 실기 확인 3 / 미확인 3 | `high`, `medium` 0. 40개 모듈 모두 열람. `X4-01`, `X4-03`은 low(테스트 공백과 접근성 이름 부재), `X4-02`, `X4-04`는 `PASS`. `X4-a-D5`(활성 화면 "전체" 값이 코드는 `-`)는 코드 확인 결과 `6e0ef9c`(2026-11-25 "활성 화면 전체를 -로 표시")의 의도된 변경이고 `TERMINOLOGY.md` 608, 661줄만 `전체`로 낡음 -> 문서 노후로 바꿈. `X4-a-D6`(`table_model.py` 997줄, `video_table_view.py` 999줄, `table_grouping.py` 969줄)은 줄 수 확인함: 하드 상한 1000줄 이하라 위반은 아니나 예외 등재가 없어 이 세 파일을 고치는 작업은 먼저 응집 단위 분리가 필요(현재 확정 큐 묶음은 이 파일들을 건드리지 않음). `low` 7건과 문서 노후는 7.1절. 실기 확인 3건(열 머리글 필터 버튼, 재분석 블러 표현, 12px 겹침 아이콘 배치)은 `6b-3`으로. 보고서 `queue/refs/review-6b/X4-a.md`(수동) |
 | `X4-b` | `66defe5` | 모듈 `PASS` 13 / `DEFECT` medium 1, low 18(보고서의 medium 1건을 low로 낮춤) / `EVOLVED` 1 / 실기 확인 9 | 32개 모듈 모두 열람. `X4-b-D2`(시점 A를 불러온 뒤 B를 요청하고 끝나기 전에 A로 돌아오면 B 프레임이 남음)는 `medium` 유지: `request`가 `_is_loaded(A)`면 거짓만 돌려주고 `_pending`, 디바운스, 실행 중 워커를 건드리지 않으며(`frame_compare_worker.py:193-194`), B 결과는 최신 `request_id`라 반영되고 `_loaded`가 B가 됨(256-265). 화면 위치와 다른 프레임으로 화질을 판단하게 됨(결정 34). `X4-b-D1`(진행 카드의 일시중지, 중지, 범례 안내 아이콘이 테마 전환 뒤 옛 색)은 코드 확인함: 아이콘은 만들 때 활성 팔레트 `text_primary`로 한 번 그려지고(`encode_progress_card.py:350-351,380`, `icons.py:178-193`) `JobCard.apply_palette`(483-497)는 다시 그리지 않음. 다만 인코딩 창을 연 채 테마를 바꾼 경우의 현재 카드 아이콘 대비뿐이고, 버튼은 동작하며 툴팁과 접근성 이름이 있고 다음 카드는 새 색으로 만들어지므로 `low`. 해석이 필요한 low(`D3` 이어 하지 않음 재확인, `D11` 명령 기록 영상 열 동작, `D18` 스위치 키보드 조작)는 low 일괄 결정 때 함께. 기존 확정 지적과 같은 것은 ID만(`P5-B-D1`, `P4-B-D3`, `P5-C-D4`, `P2-D7`, `P3-B-D02`). `low` 18건은 7.1절, 실기 확인 9건은 `6b-3`으로. 보고서 `queue/refs/review-6b/X4-b.md`(수동) |
 | `X4-c` | `66defe5` | `DEFECT` medium 2, low 5 / `DOC_DRIFT` 2 / 실기 확인 4 / 미확인 2 | 31개 모듈 모두 열람(하위 확인 25개 중 `PASS` 18). medium 2건 모두 코드로 확인해 유지(7.2절). `X4-c-D1`: `NAME_CONFLICT_CHOICES`가 `번호 붙여 저장 (기본)`(`execution_texts.py:139`)인데 기본값은 `DEFAULT_NAME_CONFLICT_POLICY = NAME_CONFLICT_SKIP`(`config.py:446`). 사용자가 같은 이름 결과를 번호로 남긴다고 알지만 실제로는 건너뜀. `X4-c-D2`: `restore_defaults`(`criteria_tuner_panel.py:359-385`)가 표준 입력 행까지 되돌리지만 `criteria_changed`만 내보내고, 설정 창은 `criteria_changed`를 먼저 보낸 뒤 `_auto_save(notify=False)`(`settings_dialog.py:759-765`)라 `settings_applied`가 없음. 메인 창 `apply_criteria`(`session_controller.py:559-577`)는 판별 기준 6개만 합치고 `persist()`하므로 표준 행 값은 실행에 반영되지 않고, 다음 메인 창 저장 때 옛 값이 파일에 다시 쓰임. 보고서가 지적한 `P3-B-D03` 해소는 확인함: `48418a6`(squash)이 `P3-B-D02`, `D03`, `D05`를 함께 병합(7.2절 표시). `low` 5건과 문서 노후 2건은 7.1절. 실기 확인 4건(판별 기준 스핀박스 직접 입력 재평가, 여백 편집 중 창 크기 조절, 겹침 글자와 팝업 대비, 소유 창 소멸 뒤 파괴)은 `6b-3`으로. 보고서 `queue/refs/review-6b/X4-c.md`(수동) |
-| `P6-B` | - | 대기 | - |
+| `P6-B` | `88f5eb1` | `DEFECT` medium 3, low 5 / `EVOLVED` 2 / `DOC_DRIFT` 6 / 실기 확인 1 | 28개 파일 모두 열람. `P6B-01`, `P6B-02`, `P6B-04`는 low, `P6B-03`은 medium, `P6B-05`는 문서 노후. 호환성 기준 잔여 문구 0건은 `EVOLVED`(`E0-B`). `6b-1` 분할(234+80+420+351줄)은 응집 양호. medium 3건 모두 `glossary_data.py`에서 코드로 확인해 유지(7.2절): 사용자가 보는 용어 사전이 실제 동작이나 위치와 다르게 안내함(`X4-c-D1`과 같은 기준). `P6-B-D1`(`HDR 보존` 사유가 8비트 고정, `:165`)은 `f1d4e08`이 FAQ만 고쳐 남음. `P6-B-D2`(`활성 화면` 값 `전체`, `:650-651`)는 표 셀 `-`(`6e0ef9c`)와 다르고 `X4-a`의 `TERMINOLOGY.md:608,661` 문서 노후와 같은 뿌리. `P6-B-D3`(`where`의 `첫 번째 탭`, `두 번째 탭`, `:504,574,584,607,617`)은 `NAV_CATEGORIES`(`settings_nav.py:54-60`) 5범주와 다르고 같은 파일 다른 항목은 범주 이름을 씀. `P6-B-D4`의 `10비트 SDR 과화질 여유` 문구(`:693`, 설정 UI `settings_advanced_cards.py:422`도 같음)는 `D1`과 같은 오해를 주지만 보고서 low 유지. 기존 지적(`P1-D1`, `P2-D1`/`D4`, `P2-DD1`, `P3-A-DD1`/`DD2`, `P5-B-DD1`/`DD2`/`DD4`)은 ID만. `low` 5건과 문서 노후 6건은 7.1절. 실기 확인 1건(도움말 4탭 두 테마 가독성과 앵커 위치)은 `6b-3`으로. 보고서 `queue/refs/review-6b/P6-B.md`(수동) |
 | `E2E-1` | - | 대기 | - |
 
 ### 7.1 `low` 누적 목록
@@ -729,6 +729,27 @@ flowchart LR
 | `X4-b` | `X4-b-D16` | CSV 셀 변환 `str(value or "")`가 숫자 0을 빈 칸으로 만듦(일반 모델 경로에서만, 잠재) | `src/gui/dialogs/exporters.py:43-44,97` |
 | `X4-b` | `X4-b-D17` | CSV 저장이 임시 파일 없이 덮어쓰고, 저장 중 창이 파괴되면 스레드 `RuntimeError`만 남음 | `src/gui/dialogs/exporters.py:112-117`, `export_panel.py:324-339` |
 | `X4-b` | `X4-b-D18` | 예외 규칙 켜기/끄기 스위치가 `NoFocus`라 키보드로 조작 불가(테스트가 의도로 고정). 설계로 둘지 사용자 판단 | `src/gui/dialogs/exception_rule_row.py:55-71` |
+| `X3-a` | `X3-a-D1` | 스핀박스 증감 버튼에 접근성 이름과 툴팁이 없고 프레임과 편집란이 모두 포커스를 받아 Tab이 두 번 멈출 가능성 | `src/gui/widgets/custom_spinbox.py:39,72-92` |
+| `X3-a` | `X3-a-D2` | 하단 인코딩 칩과 합계 요약 라벨이 마우스 전용(접근성 이름, 키보드 경로 없음) | `src/gui/widgets/footer_bar.py:65-168` |
+| `X3-a` | `X3-a-D3` | 키보드 경로 단언 공백: 스핀박스 방향키, PageUp/Down, 접두사, 슬라이더, 분석 모드 팝업 항목 Enter와 열릴 때 포커스 위치(일부는 기존 `unexecuted_functions`) | `src/gui/widgets/custom_spinbox.py:131-181`, `track_slider.py`, `analyze_mode_popup.py:128-133,221-242` |
+| `X3-a` | `X3-a-D4` | 팝업 경계 화면을 `screenAt(놓을 좌표)`로 골라, 보조 모니터 가장자리에서 좌표가 모든 화면 밖이면 주 화면으로 건너뜀(`show_clamped_at` 단독 경로) | `src/gui/widgets/floating_popup.py:194-197`, `shortcut_guide_popover.py:146-148` |
+| `X3-a` | `X3-a-D5` | 분석 전 대시보드 카드가 `0.00 GB 절약`, `0분`, `+0.0 MB` 같은 측정하지 않은 0을 보이고, 음수 순 절약이 `절약`에 음수로 붙음(단언 없음). 0을 의도로 볼지 사용자 결정 필요 | `src/gui/widgets/bento_dashboard.py:274-330`, `tests/gui/widgets/test_bento_dashboard.py:139` |
+| `X3-a` | `X3-a-D6` | 저장된 `window_geometry`가 ASCII가 아니면 `.encode("ascii")`가 시작 때 `UnicodeEncodeError`(`try` 없음, 시작마다 되풀이). 앱은 항상 Base64를 써서 손으로 고치거나 손상된 설정 파일에서만 발생, `X1-a-D1`과 같은 뿌리, 보고서 low 유지 | `src/gui/window_layout.py:330-333`, `src/core/settings/state_codec.py:586` |
+| `X3-a` | `X3-a-D7` | `ElidingLabel`이 눌린 자리 밖에서 버튼을 놓아도 `clicked`를 내 상단 영역이 펼쳐짐 | `src/gui/widgets/eliding_label.py:59-65` |
+| `X3-a` | `X3-a-D8` | 필터 바의 숨김 열 필터 해제 경로(`btn_clear_col_filters`, `set_column_filter_count`)가 신호원 없는 죽은 코드(보고만) | `src/gui/widgets/filter_bar.py:196-200,880-891`, `main_window.py:164` |
+| `X3-a` | `X3-a-D9` | `TrackSlider`가 `orientation` 인자를 받지만 가로 좌표만 쓰고 반전 표시를 무시(현재 사용처는 모두 가로) | `src/gui/widgets/track_slider.py:16-26` |
+| `X3-a` | `X3-a-D10` | 측정 대상 슬라이더 초기 단계가 매직 인덱스 `[-2]`(1440p)이고 기본 규격(1080p)과 다름(실제 앱은 팝업 열기 전에 저장 값을 넣음) | `src/gui/widgets/analyze_mode_popup.py:36,280,284` |
+| `X3-b` | `X3-b-D1` | 낮은 대비 조합 8곳(다크: 설정 내비 선택, 인코딩 요약 배지, 필터 해제 단추 2.94, 경로 자동완성 선택 3.68, FFmpeg 오류 배지 4.02 / 라이트: 같은 배지 3.18, 예외 일치 알약 3.63, 도우미 탭 3.98, 설정 내비 4.08). 자동 대비 검사는 `text_muted` 한 토큰뿐 | `src/gui/styles/qss_dialogs.py:45-52,113-121,250-253,286-290,564-568,675-682`, `qss_widgets.py:327-333`, `stylesheet.py:227-232` |
+| `X3-b` | `X3-b-D2` | 쓰이지 않는 팔레트 토큰 6개(`badge_moved`, `fg_ratio_opt`, `fg_ratio_low`, `action_success_bg/hover/border`) | `src/gui/styles/palettes.py:71,91-92,112-114,185,198-199,258` |
+| `X3-b` | `X3-b-D3` | 참조되지 않는 번들 SVG 2개(`search-dark.svg`, `search-light.svg`, `search`는 메모리 템플릿으로 그림, 텍스트 검색 0건) | `src/gui/assets/icons/search-dark.svg`, `search-light.svg` |
+| `X3-b` | `X3-b-D4` | 동작 기록의 "경로는 이름만" 계약이 오류(`describe_error` 원문 첫 줄 120자)와 업무 로그 미러(원문 복사)에서 깨짐. 같은 내용이 `app.log`에도 있어 노출 범위는 늘지 않음 | `src/core/diagnostics/events.py:3-5,53-58`, `breadcrumbs.py:112-151`, `task_runner.py:466,470`, `prober.py:283` |
+| `X3-b` | `X3-b-D5` | `BreadcrumbTrail.add`가 `OSError`만 삼켜, 짝 없는 서로게이트가 든 파일 이름이 `UnicodeEncodeError`로 호출 화면까지 전파 | `src/core/diagnostics/breadcrumbs.py:51-80`, `src/gui/diagnostics_qt.py:139-141` |
+| `X3-b` | `X3-b-D6` | 멈춤 감시가 여러 줄 호출 스택을 `WARNING`으로 남겨 브레드크럼 줄을 소모(개발자 모드 한정) | `src/core/diagnostics/watchdog.py:20-46`, `breadcrumbs.py:122,147-151` |
+| `X3-b` | `X3-b-D7` | `shutdown_diagnostics` 독스트링은 "각 단계가 실패해도 계속"인데 본문은 `_guard` 없이 차례 호출(예외 경로는 못 찾음) | `src/core/diagnostics/runtime.py:206-236` |
+| `X3-b` | `X3-b-D8` | `dev.log` 순환 한도(`DEV_LOG_MAX_BYTES`, `DEV_LOG_BACKUP_COUNT`)를 단언하는 테스트 없음 | `src/core/diagnostics/dev_logging.py:22-23,177-192` |
+| `X3-b` | `X3-b-D9` | 개발자 모드 `dev.log`가 `app.log`와 같은 `src` DEBUG를 이중 기록(`ensure_file_logging()`은 시작마다 호출, `dev.log`만의 내용은 FFmpeg 명령줄 정도) | `src/core/diagnostics/dev_logging.py:128-174`, `src/core/logging_setup.py:171-198`, `src/gui/__init__.py:89` |
+| `X3-b` | `X3-b-DD1` | `events.py`, `timings.py` 독스트링의 "경로는 이름만" 범위가 `app.log`, `dev.log`에는 해당하지 않음(`D4`) | `src/core/diagnostics/events.py:4-5`, `timings.py:4-5` |
+| `X3-b` | `X3-b-DD2` | `shutdown_diagnostics` 독스트링이 구현과 다름(`D7`) | `src/core/diagnostics/runtime.py:212-213` |
 | `X4-b` | `X4-b-D19` | `normalize_tokens`가 조건식 규칙도 대소문자 무시로 중복 제거(조건식은 대소문자 구분) | `src/gui/dialogs/exception_rules_support.py:59-73` |
 | `X4-c` | `X4-c-D3` | 미리 보기 설정 패널의 `위치와 크기 초기화` 아이콘이 만들 때 팔레트로 고정되고 팝업을 재사용해 테마 전환 뒤 옛 색 | `src/gui/preview/preview_settings_panel.py:142-145`, `preview_controller.py:425-448` |
 | `X4-c` | `X4-c-D4` | 설정 내비 접기 버튼 툴팁이 명사구, 접근성 이름이 문장, `NavButton` 툴팁이 범주 이름 그대로, `TwistieHeader` 접근성 이름 없음과 키 반복에서 접힘이 반복 전환 | `src/gui/settings/settings_nav.py:85-86,348-355`, `collapsible_section.py:18-43` |
@@ -737,6 +758,17 @@ flowchart LR
 | `X4-c` | `X4-c-D7` | `PreviewKeyRouter.handle_key`와 `filter_event`가 닫기, 비교 전환, 명령 조회 분기를 복사 | `src/gui/preview/preview_keys.py:301-337` |
 | `X4-c` | `X4-c-DD1` | `TERMINOLOGY.md:426`이 `번호 붙여 저장 (기본)`을 표준으로 적음(`X4-c-D1` 수정과 함께 고침) | `TERMINOLOGY.md:426` |
 | `X4-c` | `X4-c-DD2` | 미리 보기 노출 문구 `일반 미리 보기`, `잘림`, `위치와 크기 초기화`, `여러 줄`/`한 줄`이 `TERMINOLOGY.md`에 없음(새 용어는 사용자 승인 뒤 추가) | `TERMINOLOGY.md:130-166`, `src/gui/preview/video_preview_controls.py:42`, `crop_overlay.py:31`, `preview_settings_panel.py:56-63` |
+| `P6-B` | `P6-B-D4` | 용어 사전 `10비트 SDR 과화질 여유`가 8비트 축소 전제(HEVC/AV1은 10비트 유지, 설정 UI도 같은 문구), 본문 폐기어 `검은 띠`, `인코딩 중 자동 조정` 부정확, `사유 열`, `glossary_data.py` 740줄(예외 기록 530줄 대비 +39.6%, 기록 갱신이나 분리는 사용자 승인) | `src/gui/help/glossary_data.py:229,274,650,693`, `settings_advanced_cards.py:422`, `scripts/module_size_exceptions.json:12` |
+| `P6-B` | `P6-B-D5` | 프로그램 안내 판정표의 `1.25배`와 해상도 예시 하드코딩, 절약 선별과 `비트레이트 맞춤 축소`, `출력 해상도 직접 지정` 행 누락, 진행 단계와 임시 폴더 정리 설명이 실제와 다름, 되돌리기 범위 누락 | `src/gui/help/help_guide_pages.py:81-86,98-109,121-127,257` |
+| `P6-B` | `P6-B-D6` | 판정 원리에 내부 단계명(`5b`, `(6a)`), 폐기어(`크롭`, `원본 용량`) 노출, 9절 인코더 표에 `av1_nvenc` 누락, `libsvtav1` 9.145를 `9.1`로 표시 | `src/gui/help/help_concepts_rules.py:94,123,134,182,185,267-277`, `help_concepts_cost.py:242,411` |
+| `P6-B` | `P6-B-D7` | CUI `SortBy`에 `quality_value`, `output_res` 없음(조용히 이름순), 요약 라벨이 `TERMINOLOGY.md` 7절과 다름, `classifier.py` 독스트링 폐기어 | `src/cui/sorting.py:13-33,63-83,150`, `cui_printer.py:563,576`, `src/classifier.py:154,158,162` |
+| `P6-B` | `P6-B-D8` | 도움말, CUI 테스트 공백(`help_blocks.py` 등 예외, 폐기어와 `where` 단언 없음, `HelpDialog` 용어 검색 필터 단언 없음) | `scripts/test_coverage_exceptions.json:4,12,13,18,55-62,67`, `tests/gui/help/test_help_dialog.py:73-179` |
+| `P6-B` | `P6-B-DD1` | `IMPLEMENTATION_PLAN.md` 기준 커밋과 0.4, 5.5, 5.6, 13.5절이 `E0-B`, `6b-1`, `6b-2`, `D0`~`D3` 병합 전 상태, `6b`가 분리 전 모듈과 폐지 단축키 `Shift+Space`를 적음 | `IMPLEMENTATION_PLAN.md:3,63-67,485-498,505-514,701-703` |
+| `P6-B` | `P6-B-DD2` | `IMPLEMENTATION_PLAN.md` 13.4절 열린 항목에 해소, `E4` 이관, 미해소, 실기 확인이 섞이고 예외 수치가 234건 기준 | `IMPLEMENTATION_PLAN.md:681-691` |
+| `P6-B` | `P6-B-DD3` | `TERMINOLOGY.md` 활성 화면 `전체`(`X4-a`와 같음, `P6-B-D2`와 함께 고침), 7절 대시보드 카드 명칭이 화면, CUI와 다름(어느 쪽으로 통일할지 사용자 결정) | `TERMINOLOGY.md:608,661,725,727` |
+| `P6-B` | `P6-B-DD4` | `TODO.md` 완료 항목 잔존(비검은 단색 여백, `help_concepts_page.py` 분리, `invalidate_cache` 삭제 후보, `_prewarm_settings_dialog`)과 `호환성 기준` 문구 | `TODO.md:27-28,39,101,129,131,140-142` |
+| `P6-B` | `P6-B-DD5` | `README.md` 폐기어 4곳과 상태 줄 예시 `화면 여백 확인` | `README.md:57,60,89,145` |
+| `P6-B` | `P6-B-DD6` | `ARCHITECTURE.md` 폐기어 다수(`처리 표식`, `크롭`, `검은 띠`, `스캔` 등)와 `frame_margins.py` 합의 조건 단순화 | `ARCHITECTURE.md:76-297` |
 
 ### 7.2 확정된 `medium` 목록(수정 큐 대기)
 
@@ -781,6 +813,9 @@ flowchart LR
 | `X4-b` | `X4-b-D2` | `FrameCompareExtraction.request`가 이미 불러온 시점(A)이면 거짓만 돌려주고(`frame_compare_worker.py:193-194`) 대기 중인 요청(`_pending`, 디바운스)과 실행 중인 워커를 그대로 둠. A 불러옴 -> B 요청 -> 끝나기 전 A 요청이면 B가 추출되어 최신 `request_id`로 반영되고 `_loaded`가 B가 됨(256-265). 화면 위치는 A인데 B 프레임이 보임(결정 34, 모듈 독스트링 "최신 요청만 실행" 위반) | 화질 비교 추출 묶음(단독). `frame_compare_worker.py`와 대응 테스트. 실행 중 작업과 겹치지 않아 바로. 기본안: 이미 불러온 요청이면 `cancel()`로 대기와 진행 중 추출을 버린 뒤 거짓. 재현 테스트: `immediate=True`로 A 로드 -> `immediate=False`로 B -> 타이머 전 A 요청 -> 타이머 발동 뒤 `loaded`가 나오지 않음, 진행 중 B도 같은 순서로 결과가 버려짐 |
 | `X4-c` | `X4-c-D1` | 같은 이름이 있을 때 선택지가 `번호 붙여 저장 (기본)`(`execution_texts.py:139`)이지만 기본값은 `NAME_CONFLICT_SKIP`(`config.py:446,505-506`, `tests/core/test_config.py:499`, `IMPLEMENTATION_PLAN.md:425`). 기본 설정의 사용자는 같은 이름 결과가 번호로 남는다고 알지만 실제로는 인코딩을 건너뜀. 같은 행의 복원 툴팁(`skip`)과도 어긋남 | 설정 표시 묶음(`X4-c-D1`, `D2`). `execution_texts.py`, `criteria_tuner_panel.py`, `settings_dialog.py`, `TERMINOLOGY.md:426`과 대응 테스트. 실행 중 작업과 겹치지 않아 바로. 기본안: 라벨을 `건너뜀 (기본)`, `번호 붙여 저장`으로 바꾸고, 모든 `*_CHOICES`의 `(기본)` 항목 값이 설정 필드 기본값과 같은지 한 번에 대조하는 테스트 추가 |
 | `X4-c` | `X4-c-D2` | `기준 초기화`(`criteria_tuner_panel.py:359-385`)가 표준 입력 행(화질 기준값, 비트레이트 기준점, 판별 여유, 코덱 가중치 등)까지 기본값으로 되돌리지만 `criteria_changed`만 내보냄. 설정 창은 `criteria_changed`를 보낸 뒤 `_auto_save(notify=False)`(`settings_dialog.py:759-765,912-913`)라 `settings_applied`가 없고, 메인 창 `apply_criteria`(`session_controller.py:559-577`)는 `merge_tuner_criteria`로 6개만 합치고 `persist()`함. 표준 행 기본값이 판정, 인코딩에 반영되지 않고 다음 메인 창 저장 때 옛 값이 파일에 다시 쓰임(2.7절 medium 예 "설정이 저장되나 실행에 반영되지 않음") | 위와 같은 설정 표시 묶음. 기본안: 표준 행이 바뀐 초기화는 `_auto_save(notify=True)`로 전체 설정을 `settings_applied`로 보내되 저장 횟수 1회 유지(`test_criteria_reset_saves_once_from_the_dialog`). 재현 테스트는 보고서 조건대로(`baseline_cq` 24.0 -> 초기화 -> 메인 쪽 22.0) |
+| `P6-B` | `P6-B-D1` | 용어 사전 `HDR 보존`(`glossary_data.py:165`)이 "현재 인코딩 설정은 8비트 기준이라 색 정보를 잃을 수 있어" 보존한다고 안내. 실제는 HEVC/AV1이 비-HDR 10비트를 유지하고(`encoder_specs.py:163-169`) HDR 보존 사유는 밝기, 색 기준 정보 미전달이며, 같은 창의 FAQ(`help_guide_pages.py:163-166`, `f1d4e08`)와 모순 | 용어 사전 묶음(`P6-B-D1`, `D2`, `D3`). `glossary_data.py`, `TERMINOLOGY.md:608,661`과 대응 테스트(`tests/gui/help/test_help_sync_text.py` 또는 `test_glossary_data.py`). 실행 중 작업과 겹치지 않아 바로. 기본안: FAQ 문구에 맞춤 |
+| `P6-B` | `P6-B-D2` | 용어 사전 `활성 화면`(`glossary_data.py:650-651`)이 여백 없음을 `전체`로 표시한다고 안내하고 값 목록도 `전체`. 실제 표 셀은 `ACTIVE_FRAME_FULL_TEXT = "-"`(`frame_analysis_columns.py:32`, `6e0ef9c`)이고 `HDR`, `전체 화면 유지`, `여백 확인 필요` 값 설명이 없음 | 위와 같은 용어 사전 묶음. 기본안: 값 이름을 `frame_analysis_columns.py` 상수에서 가져와 표와 한 정의로 두고, `TERMINOLOGY.md:608,661`(`X4-a`, `P6-B-DD3`)도 `-`로 |
+| `P6-B` | `P6-B-D3` | 용어 사전 `판별 기준`, `기준 인코딩 배속`, `구형 코덱 호환 인코딩`, `최대 해상도`, `비트레이트 맞춤 축소`의 `where`(`glossary_data.py:504,574,584,607,617`)가 `설정의 첫 번째 탭`, `두 번째 탭`. 설정은 5범주(`settings_nav.py:54-60`)이고 같은 파일의 다른 항목은 `설정의 해상도 및 분석 범주`처럼 범주 이름을 씀. 안내대로 찾아가면 다른 범주가 열림 | 위와 같은 용어 사전 묶음. 기본안: 각 설정이 실제로 있는 범주 이름으로 바꾸고, 모든 `where`에 `번째 탭`이 없음을 단언 |
 
 ---
 
@@ -793,21 +828,26 @@ flowchart LR
 ```
 task_slug: e2e-6b-scenarios
 mode: implement
-allowed_paths: scripts/measure_e2e_6b.py, tests/tools/test_measure_e2e_6b.py
+allowed_paths: scripts/measure_e2e_6b.py, scripts/measure_encode_scenarios.py, tests/tools/test_measure_e2e_6b.py
 timeout_minutes: 35
 
-Read AGENTS.md first. Add an end-to-end scenario script for the 6b review. Do not edit src/ or
-scripts/measure_encode_scenarios.py; import its helpers (_make_job, _run_batch, _row_states, _sha256,
-_fresh_folder, make_sources). Never write outside the --work folder.
+Read AGENTS.md first. Add an end-to-end scenario script for the 6b review. Do not edit src/. In scripts/measure_encode_scenarios.py, rename the helpers _make_job, _settings, _run_batch,
+_row_states, _sha256, _fresh_folder to public names (make_job, settings, run_batch, row_states, sha256,
+fresh_folder) and update all internal callers in the same commit, because BasedPyright reportPrivateUsage
+rejects importing underscore names. Check for clashes with local variable names. Insert the repo root into
+sys.path before importing, since python -I does not put scripts/ on sys.path. make_sources keeps its name. Never write outside the --work folder.
 1. scripts/measure_e2e_6b.py with subcommands `policies`, `conflicts`, `disk`, `resume` and `all`, arguments
-   --work (required). Settings are built with dataclasses.replace on measure_encode_scenarios._settings(1).
+   --work (required) and optional --clip <file>, which is copied into <work>/input/ and used only by `policies`. Settings are built with dataclasses.replace on measure_encode_scenarios.settings(1).
 2. `policies`: for result_policy in archive_original, separate_output, replace_original and purpose in SAVING,
    TRANSFORM, KEYFRAME_FIX, COMPAT, copy s_plain.mp4 into a fresh folder, run one batch, then record:
    state, reason, sha256 of the source before, sha256 of whatever is at the source path after, archive path and its
    sha256, output path and size, leftover .part files, and whether the output carries the encode tag.
-3. `conflicts`: result_policy separate_output and archive_original x name_conflict skip, number, overwrite,
-   settings_subdir. Before the batch, put a 10-byte file at the computed output path (and for archive_original also
-   at the archive path). Record the same fields plus the sha256 of the pre-existing files after the batch.
+3. `conflicts`: result_policy separate_output x name_conflict skip, number, overwrite, settings_subdir (4 rows),
+   and archive_original x the same 4 policies (4 rows). Before each batch, put a 10-byte file at the computed
+   output path for separate_output, and at archive_path_of(source) for archive_original. Never put a file at the
+   source path: under archive_original the result path is the source path (encode_paths.py:166-168), so the name
+   policy does not apply there. Record the same fields plus the sha256 of the pre-existing files after the batch.
+   Expected: archive_original rows end failed with ARCHIVE_EXISTS and the source unchanged.
 4. `disk`: patch src.service.encode.encode_service.shutil.disk_usage to report free = 0 for one batch.
    Record state, reason and source sha256.
 5. `resume`: start s_long_1080.mp4 with KEYFRAME_FIX, call cancel_all() after 3 seconds, close the history, open
@@ -820,22 +860,22 @@ _fresh_folder, make_sources). Never write outside the --work folder.
 Commit after each numbered step with a Korean `test:` subject.
 Run the new test module with `unittest -b`, Ruff and BasedPyright on the touched files.
 
-Code map (main ce83dc4, reviewer-read):
+Code map (main 7248e2d, reviewer-read):
 - scripts/measure_encode_scenarios.py:139 _make_job, :180 _settings, :198 _fresh_folder, :209 _run_batch,
   :222 _row_states, :532 scenario_pause_stop (pause and cancel pattern), :740 main.
 - src/core/encode/encode_gate.py:36 GatePurpose (4 members).
-- src/core/config.py:422-424 result policies, :441-445 name conflict policies.
+- src/core/config.py:415-421 result policies, :434-446 name conflict policies.
 - src/core/encode/encode_paths.py:129 resolve_output_path; src/service/encode/encode_placement.py:33 place_result.
-- src/service/encode/encode_service.py:301 disk check; src/service/encode/encode_resume.py:69 prepare_resume.
+- src/service/encode/encode_service.py:305 disk check; src/service/encode/encode_resume.py:69 prepare_resume.
 ```
 
 ### 8.2 `E2E-1` 절차(검토 담당이 직접)
 
-1. 준비: 깨끗한 `main`, 워커 0개. 작업 폴더는 시스템 임시 폴더 아래 새 폴더(`<임시>/e2e6b`). `_ref/clips` 파일은 **복사해서** 씀
+1. 준비: 깨끗한 `main`, 워커 0개. 작업 폴더는 시스템 임시 폴더 아래 새 폴더(`<임시>/e2e6b`). `_ref/clips` 파일은 **파일 단위로 복사해서** 씀(폴더째 복사 금지, `_재인코딩결과`는 제외). `input/video17_legacy_xvid.avi`를 작업 폴더의 `input`에 둬야 폐기 행이 생김. 급증 행은 관측되지 않으면 `해당 없음`으로 기록
 2. 실행
    - `python -I -X utf8 scripts/measure_encode_scenarios.py all --work <임시>/e2e6b`
    - `python -I -X utf8 scripts/measure_e2e_6b.py all --work <임시>/e2e6b`
-   - 실물 확인용 1건: `video7` 사본을 `KEYFRAME_FIX`, `archive_original`로 1회(`measure_e2e_6b.py policies`의 입력만 바꿔 실행)
+   - 실물 확인용 1건: `video7` 사본을 `KEYFRAME_FIX`, `archive_original`로 1회(`measure_e2e_6b.py policies --clip <video7 사본>` 실행 중 `KEYFRAME_FIX`와 `archive_original` 행만 확인)
 3. 합격 기준(행마다 확인, 하나라도 어긋나면 `high` 결함으로 핸드오프)
 
 | 경우 | 합격 |
@@ -845,10 +885,11 @@ Code map (main ce83dc4, reviewer-read):
 | `separate_output` 완료 | 원본 무변경, 결과는 출력 폴더 |
 | `replace_original` 완료 | 원래 자리에 결과(원본 없음), 결과에 태그. 급증 행(`PASS_SURGE`)은 원본이 그대로이고 `replace_pending` |
 | 절약 목적에서 결과가 큼 | `discarded`, 원본 무변경 |
-| 이름 충돌 `skip` | `skipped`, 미리 둔 파일 sha256 무변경 |
-| 이름 충돌 `number` | 번호 붙은 결과, 미리 둔 파일 무변경 |
-| 이름 충돌 `overwrite` | `separate_output`에서만 미리 둔 결과 파일이 교체됨. `archive_original`에서는 번호 규칙, 보관 폴더의 파일은 어떤 경우에도 무변경 |
-| 이름 충돌 `settings_subdir` | `separate_output`에서만 하위 폴더에 결과, 그 밖은 번호 규칙 |
+| `separate_output` x 이름 충돌 `skip` | `skipped`, 미리 둔 파일 sha256 무변경 |
+| `separate_output` x `number` | 번호 붙은 결과, 미리 둔 파일 무변경 |
+| `separate_output` x `overwrite` | 미리 둔 결과 파일이 교체됨(`.part` 완료와 게이트 통과 뒤), 원본 무변경 |
+| `separate_output` x `settings_subdir` | 하위 폴더에 결과. 하위 폴더 안에 미리 둔 파일이 있으면 번호 붙은 결과. 미리 둔 파일 무변경 |
+| `archive_original` x 4가지 정책 | `failed`, 사유 `보관 폴더에 같은 이름의 파일이 있음`, 원본 sha256 무변경. 이름 충돌 정책은 이 모드에서 적용되지 않음 |
 | 디스크 부족 | `skipped`, 사유 `공간 부족`, 원본 무변경 |
 | 즉시 중지 후 이어 하기 | 최종 `done`, 보관 파일 sha256 = 원본 |
 | 기존 시나리오(`tracks`, `tags`, `pause`, `failures`) | 결과 JSON이 12.x절 기록의 기대와 같음 |

@@ -233,8 +233,11 @@ class EncodeController(QObject):
 
     def _on_retry_finished(self) -> None:
         worker = self._retry_worker
+        if worker is None:
+            # - 종료 정리가 연결을 끊고 워커를 비운 뒤 늦게 도착한 완료 신호는 이미 닫은 DB를 건드리지 않게 버림
+            return
         self._retry_worker = None
-        self.replace_retry_finished.emit(worker.error if worker is not None else "")
+        self.replace_retry_finished.emit(worker.error)
 
     def _launch(self, batch_id: int, settings: EncodeSettings) -> None:
         self._stop_after = False
@@ -294,16 +297,24 @@ class EncodeController(QObject):
         """실행 중인 배치를 즉시 중지하고 워커가 끝날 때까지 기다림. 남은 큐 항목은 버림
 
         - 화면 닫기는 조정자가 실행 중이 아닐 때만 이 함수에 도달하게 함. 여기서 기다리는 것은 워커가 남아 있을 때의 안전장치
+        - 교체 대기 재시도는 취소할 수 없으므로 완료 신호를 끊고 끝날 때까지 기다린 뒤, 이력과 분석 DB를 닫는 조정자 정리로 넘김
         - 중지는 즉시 중지와 같아 원본은 바뀌지 않고 영상은 대기로 되돌아감
         """
         worker = self._worker
-        if worker is None:
+        retry_worker = self._retry_worker
+        if worker is None and retry_worker is None:
             return
         self.cancel_all()
-        worker.wait()
-        self._timer.stop()
-        self._worker = None
-        self._runner = None
+        if worker is not None:
+            worker.wait()
+            self._timer.stop()
+            self._worker = None
+            self._runner = None
+        if retry_worker is not None:
+            # - 기다린 뒤 늦게 도착한 완료 신호가 이미 닫은 이력 DB를 다시 읽지 않게 연결을 끊고 먼저 비움
+            retry_worker.finished.disconnect(self._on_retry_finished)
+            self._retry_worker = None
+            retry_worker.wait()
 
     def _drain(self) -> None:
         """큐의 항목을 순서대로 전달하고, 종료 항목이 나오면 배치 상태를 정리"""

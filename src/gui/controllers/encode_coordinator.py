@@ -88,6 +88,11 @@ def _is_within(path: str, root: str) -> bool:
     return child == base or child.startswith(base.rstrip(os.sep) + os.sep)
 
 
+def _root_keys(spec: str) -> tuple[str, ...]:
+    """작업 폴더 목록의 비교용 키(순서 포함). 구분자와 대소문자 차이는 무시"""
+    return tuple(os.path.normcase(os.path.abspath(path)) for path in parse_root_dirs(spec))
+
+
 def batch_in_roots(batch_spec: str, root_spec: str) -> bool:
     """배치의 작업 폴더가 모두 현재 작업 폴더 안에 있는지. 여러 폴더는 세미콜론으로 구분된 문자열"""
     current = parse_root_dirs(root_spec)
@@ -367,12 +372,12 @@ class EncodeCoordinator:
         """앱 시작과 작업 폴더 변경 때 같은 폴더의 미완료 배치 중 가장 최근 것을 찾아 이어서 인코딩을 묻는다
 
         - 작업 폴더마다 실행 중 한 번만 묻고, 어떤 선택을 해도 같은 폴더의 다음 배치는 같은 실행에서 묻지 않음
-        - 분석이 도는 중이면 끝날 때까지 기다렸다가 다시 확인
+        - 분석이 도는 중이면 끝날 때까지 기다렸다가, 그사이 작업 폴더가 바뀌지 않았을 때만 다시 확인
         """
         if self.is_running or root_dir in self._asked_roots:
             return
         if self._is_analysis_busy():
-            call_later(self._parent, RESUME_RETRY_MS, lambda: self.check_resume(root_dir))
+            call_later(self._parent, RESUME_RETRY_MS, lambda: self._resume_if_current(root_dir))
             return
         candidates = [b for b in self._history.list_open_batches() if batch_in_roots(b.root_dir, root_dir)]
         batch = candidates[-1] if candidates else None
@@ -384,6 +389,12 @@ class EncodeCoordinator:
             self._resume_batch(batch)
         elif choice is ResumeChoice.DISCARD:
             self._cleanup.discard_batch(batch.batch_id)
+
+    def _resume_if_current(self, root_dir: str) -> None:
+        """지연 확인 시점에 아직 같은 작업 폴더면 다시 확인. 다른 폴더로 바뀌었으면 그 폴더가 직접 확인함"""
+        if _root_keys(self._session.current_root_dir("")) != _root_keys(root_dir):
+            return
+        self.check_resume(root_dir)
 
     def _ask_batch(self, batch: BatchRow, root_dir: str) -> ResumeChoice:
         """이어서 인코딩 확인. 정리를 고르면 정리 창을 연 뒤 기록 밖 목록을 새로 읽어 다시 묻는다"""

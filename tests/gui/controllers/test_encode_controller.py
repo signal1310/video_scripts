@@ -382,6 +382,38 @@ class ResumeRetryForfeitTests(unittest.TestCase):
             self.assertFalse(self.controller.forfeit_replace(1, self.settings, "a.mp4"))
             self.assertFalse(self.controller.replace_designated(1, self.settings, "a.mp4"))
 
+    def test_shutdown_waits_for_a_replace_retry_worker_finishing(self) -> None:
+        """교체 재시도 워커가 도는 중에는 실행 중으로 보지 않지만, 종료 정리는 그 워커가 끝날 때까지 기다림"""
+        runner = _FakeRunner(_discard_event)
+        gate = threading.Event()
+
+        def blocked_retry(_batch_id: int, _only_source: str | None = None) -> None:
+            gate.wait(_WAIT_SEC)
+
+        with mock.patch.object(runner, "retry_replace_pending", side_effect=blocked_retry):
+            self.controller._make_runner = lambda _settings, _sink: runner
+            self.assertTrue(self.controller.retry_replace(1, self.settings, "a.mp4"))
+            self.assertFalse(self.controller.is_running)
+            returner = threading.Thread(target=self.controller.shutdown)
+            returner.start()
+            time.sleep(0.05)
+            self.assertTrue(returner.is_alive())
+            gate.set()
+            returner.join(_WAIT_SEC)
+        self.assertFalse(returner.is_alive())
+        self.assertIsNone(self.controller._retry_worker)
+        self.assertEqual(self.retry_done, [])
+
+    def test_a_late_retry_finish_signal_after_clearing_the_worker_is_ignored(self) -> None:
+        """완료 신호를 처리해 워커를 비운 뒤 늦게 다시 온 완료 신호는 조정자 신호를 또 보내지 않음"""
+        runner = _FakeRunner(_discard_event)
+        self.controller._make_runner = lambda _settings, _sink: runner
+        self.assertTrue(self.controller.retry_replace(1, self.settings, "a.mp4"))
+        self.assertTrue(_wait(lambda: self.controller._retry_worker is None))
+        self.assertEqual(self.retry_done, [""])
+        self.controller._on_retry_finished()
+        self.assertEqual(self.retry_done, [""])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

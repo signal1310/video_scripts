@@ -7,8 +7,10 @@ import dataclasses
 import json
 import os
 import tempfile
+import threading
+import time
 import unittest
-from typing import Any
+from typing import Any, cast
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -46,7 +48,7 @@ from src.core.smart_action import SmartAction
 from src.core.workspace_paths import resolve_source_filepath
 from src.gui.controllers import encode_coordinator as coordinator_module
 from src.gui.controllers import encode_item_actions as item_actions_module
-from src.gui.controllers.encode_controller import EncodeController
+from src.gui.controllers.encode_controller import ControllableRunner, EncodeController
 from src.gui.controllers.encode_coordinator import CompareOpener, EncodeCoordinator
 from src.gui.controllers.encode_worker import BatchFinished
 from src.gui.controllers.session_controller import SessionCoordinator
@@ -63,7 +65,29 @@ from tests._factories import make_eval, make_video
 from tests._gui_helpers import make_menu_callbacks
 
 _APP = QApplication.instance() or QApplication([])
+_WAIT_SEC: float = 5.0
 _CODEC: str = "libx264"
+
+
+def _process_events(seconds: float) -> None:
+    """이벤트 루프를 잠깐 돌려 다른 스레드의 신호 전달을 기다림"""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        _APP.processEvents()
+        time.sleep(0.01)
+
+
+class _BlockingRetryRunner:
+    """교체 대기 재시도가 관문에서 멈추는 실행기. 시작, 종료 정리 대기를 검증할 때 씀"""
+
+    def __init__(self, gate: threading.Event) -> None:
+        self._gate: threading.Event = gate
+        self.retried: list[tuple[int, str | None]] = []
+
+    def retry_replace_pending(self, batch_id: int, only_source: str | None = None) -> None:
+        self.retried.append((batch_id, only_source))
+        self._gate.wait(_WAIT_SEC)
+
 _USABLE = FfmpegCapability("ffmpeg", "ffmpeg version 6.1", (6, 1), encoders=frozenset({_CODEC}), usable=True)
 _UNUSABLE = FfmpegCapability("ffmpeg", "", None, usable=False, reason="찾을 수 없음")
 
@@ -762,6 +786,34 @@ class EncodeCoordinatorTests(unittest.TestCase):
         self.assertTrue(self._window()._banner.isHidden())
         self.assertEqual(self.ready_to_close, 0)
 
+    def test_close_waits_for_a_replace_retry_before_closing_the_databases(self) -> None:
+        """교체 대기 재시도가 남은 채 창을 닫으면, 그 워커가 끝날 때까지 이력과 분석 DB를 닫지 않음"""
+        gate = threading.Event()
+        runner = _BlockingRetryRunner(gate)
+        self.coordinator._controller._make_runner = lambda _settings, _sink: cast("ControllableRunner", runner)
+        self.assertTrue(
+            self.coordinator._controller.retry_replace(1, EncodeSettings.from_config(self.config), "a.mp4")
+        )
+        self.assertFalse(self.coordinator.is_running)
+        retry_worker = self.coordinator._controller._retry_worker
+        self.assertIsNotNone(retry_worker)
+        closes: list[str] = []
+        with (
+            mock.patch.object(self.coordinator._history, "close", side_effect=lambda: closes.append("history")),
+            mock.patch.object(self.coordinator._store, "close", side_effect=lambda: closes.append("store")),
+        ):
+            closer = threading.Thread(target=self.coordinator.close)
+            closer.start()
+            _process_events(0.05)
+            self.assertEqual(closes, [])
+            self.assertTrue(closer.is_alive())
+            self.assertTrue(retry_worker is not None and retry_worker.isRunning())
+            gate.set()
+            closer.join(_WAIT_SEC)
+        self.assertFalse(closer.is_alive())
+        self.assertEqual(closes, ["history", "store"])
+        self.assertEqual(runner.retried, [(1, "a.mp4")])
+
 
     def _settings_with(self, after_complete: str) -> EncodeSettings:
         return dataclasses.replace(EncodeSettings.from_config(self.config), after_complete=after_complete)
@@ -1030,6 +1082,32 @@ class EncodeCoordinatorTests(unittest.TestCase):
         self.assertEqual(resume.call_args.args[0], batch_id)
         self.assertEqual(resume.call_args.args[1].encoder, EncodeSettings.from_config(self.config).encoder)
         self.assertIsNotNone(self.coordinator._progress_window)
+
+    def test_deferred_resume_skips_a_folder_that_the_user_already_left(self) -> None:
+        """분석 중 미뤄 둔 이어서 인코딩 확인은 그사이 작업 폴더가 바뀌었으면 옛 폴더 배치를 묻지 않음"""
+        self._resumable_batch(self.root, "a.mp4")
+        other = os.path.join(self.root, "other")
+        os.makedirs(other)
+        self.busy = True
+        self.session.current_root_dir.return_value = self.root
+        deferred: list[Any] = []
+        with (
+            mock.patch.object(
+                coordinator_module,
+                "call_later",
+                side_effect=lambda _owner, _delay, callback: deferred.append(callback),
+            ),
+            mock.patch.object(coordinator_module, "ask_resume", return_value=ResumeChoice.LATER) as ask,
+        ):
+            self.coordinator.check_resume(self.root)
+            self.assertEqual(len(deferred), 1)
+            self.busy = False
+            self.session.current_root_dir.return_value = other
+            deferred[0]()
+            ask.assert_not_called()
+            self.session.current_root_dir.return_value = self.root
+            self.coordinator.check_resume(self.root)
+        ask.assert_called_once()
 
     def test_resume_cleanup_choice_opens_the_cleanup_and_asks_the_same_batch_again(self) -> None:
         """이어서 인코딩 확인에서 정리를 고르면 정리 창을 연 뒤 같은 배치를 다시 묻는다"""

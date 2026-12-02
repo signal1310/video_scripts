@@ -122,9 +122,11 @@ class ProcessStderrRunner:
         *,
         cancel_event: threading.Event | None = None,
         timeout_sec: float | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._cancel_event: threading.Event | None = cancel_event
         self._timeout_sec: float | None = timeout_sec
+        self._clock: Callable[[], float] = clock
 
     def __call__(self, args: list[str], work_dir: str) -> tuple[int, str]:
         """명령을 실행하고 (종료 코드, 표준 오류) 반환. 취소 시 `InterruptedError`, 제한 시간 초과 시 `TimeoutError`"""
@@ -147,11 +149,11 @@ class ProcessStderrRunner:
             return returncode, stderr_file.read().decode("utf-8", errors="replace")
 
     def _wait(self, proc: subprocess.Popen[bytes]) -> int:
-        deadline = None if self._timeout_sec is None else time.monotonic() + self._timeout_sec
+        deadline = None if self._timeout_sec is None else self._clock() + self._timeout_sec
         while True:
             if self._cancel_event is not None and self._cancel_event.is_set():
                 raise InterruptedError(_CANCEL_MESSAGE)
-            if deadline is not None and time.monotonic() >= deadline:
+            if deadline is not None and self._clock() >= deadline:
                 raise TimeoutError(f"명령 실행 시간({self._timeout_sec:.0f}초)을 초과했습니다")
             try:
                 return proc.wait(timeout=POLL_INTERVAL_SEC)

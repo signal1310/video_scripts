@@ -21,6 +21,7 @@ from src.core.evaluation.sample_tuner import (
     DECISION_KEEP_ORIGINAL,
     REASON_CONVERGED,
     REASON_FALLBACK_BASELINE,
+    REASON_UNMEASURABLE,
     DownscaleComparison,
     QualityProbe,
     TuneResult,
@@ -210,6 +211,77 @@ class TestPreciseQualityTuner(_TunerCase):
         self.assertEqual(call["job"].encoder, "hevc_nvenc")
         self.assertEqual(call["job"].baseline_quality, 22.0)
         self.assertTrue(callable(call["on_probe"]))
+
+    def test_tuner_forwards_scanned_black_ratios_to_search(self) -> None:
+        """주입한 검은 구간 비율 스캔 결과를 정밀 탐색에 그대로 넘기는지 확인"""
+        result = TuneResult(
+            best_quality=24.0,
+            probes=(QualityProbe(quality=24.0, vmaf=98.5, ssim=0.998),),
+            converged=True,
+            reason=REASON_CONVERGED,
+        )
+
+        def _scan(_source: str, _duration: float) -> tuple[float, ...] | None:
+            return (0.1, 0.9, 0.2)
+
+        tuner = PreciseQualityTuner(
+            ffmpeg_exec="ffmpeg",
+            process_factory=lambda _args, _line: None,  # type: ignore[arg-type,return-value]
+            abort=threading.Event(),
+            emit=self.events.append,
+            cache=SampleTunerCache(os.path.join(self.tmp, "video_cache.sqlite3")),
+            tune=lambda **kwargs: self.calls.append(kwargs) or result,
+            scan_black_ratios=_scan,
+        )
+        tuner(7, _job(self.tmp), _plan(self.tmp))
+        self.assertEqual(self.calls[0]["black_ratios"], (0.1, 0.9, 0.2))
+
+    def test_all_black_segments_keep_planned_quality_without_measurement(self) -> None:
+        """모든 대표 구간이 검은 화면이면 샘플 측정 없이 계획 품질값을 유지하는지 확인"""
+        result = TuneResult(
+            best_quality=22.0,
+            probes=(),
+            converged=False,
+            reason=REASON_UNMEASURABLE,
+        )
+        calls: list[dict[str, Any]] = []
+
+        def _tune(**kwargs: Any) -> TuneResult:
+            calls.append(kwargs)
+            return result
+
+        tuner = PreciseQualityTuner(
+            ffmpeg_exec="ffmpeg",
+            process_factory=lambda _args, _line: None,  # type: ignore[arg-type,return-value]
+            abort=threading.Event(),
+            emit=self.events.append,
+            cache=SampleTunerCache(os.path.join(self.tmp, "video_cache.sqlite3")),
+            tune=_tune,
+            scan_black_ratios=lambda _source, _duration: (1.0, 1.0, 1.0),
+        )
+        outcome = tuner(7, _job(self.tmp), _plan(self.tmp))
+        assert outcome is not None
+        self.assertEqual(calls[0]["black_ratios"], (1.0, 1.0, 1.0))
+        self.assertEqual(outcome.adopted_quality, 22.0)
+        self.assertEqual(outcome.reason, "품질값 22.0 유지 (화질 측정 불가)")
+        phases = [event.phase for event in self.events if event.phase is not None]
+        assert phases[-1] is not None
+        self.assertIn("화질 측정 불가", phases[-1].precise_reason)
+
+    def test_ssim_substitution_reaches_reason_and_final_event(self) -> None:
+        """SSIM만으로 판정한 결과가 outcome.reason과 마지막 단계 사유에 SSIM 대체로 드러나는지 확인"""
+        result = TuneResult(
+            best_quality=24.0,
+            probes=(QualityProbe(quality=24.0, vmaf=None, ssim=0.998, bitrate_kbps=900.0),),
+            converged=True,
+            reason=REASON_CONVERGED,
+        )
+        outcome = self._tuner(result)(7, _job(self.tmp), _plan(self.tmp))
+        assert outcome is not None
+        self.assertIn("SSIM 대체", outcome.reason)
+        phases = [event.phase for event in self.events if event.phase is not None]
+        assert phases[-1] is not None
+        self.assertIn("SSIM 대체", phases[-1].precise_reason)
 
 
 def _converged(quality: float) -> TuneResult:

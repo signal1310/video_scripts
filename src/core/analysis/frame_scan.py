@@ -123,7 +123,7 @@ class ScanDecodeError(RuntimeError):
 class KeyframeScanResult:
     """9지점 스캔에서 찾은 검은 여백 상자와 검은 화면 지점, 실패 지점, 지점별 어두운 면 두께, 지점별 평탄 여백 요약"""
 
-    __slots__ = ("black_points", "boxes", "darkness", "failed_points", "flat_sides")
+    __slots__ = ("black_points", "black_ratios", "boxes", "darkness", "failed_points", "flat_sides")
 
     def __init__(
         self,
@@ -132,6 +132,7 @@ class KeyframeScanResult:
         darkness: Sequence[EdgeDarkness | None] | None = None,
         failed_points: Sequence[int] = (),
         flat_sides: Sequence[FlatSides] | None = None,
+        black_ratios: Sequence[float] = (),
     ) -> None:
         self.boxes: tuple[CropBox, ...] = tuple(boxes)
         self.black_points: frozenset[int] = frozenset(black_points)
@@ -144,6 +145,8 @@ class KeyframeScanResult:
         self.flat_sides: tuple[FlatSides, ...] = (
             tuple(flat_sides) if flat_sides is not None else (EMPTY_FLAT_SIDES,) * len(self.boxes)
         )
+        # - 지점별 검은 화면 픽셀 비율(스캔 지점 순서). 정밀 결정이 검은 대표 구간을 걸러내는 데 씀
+        self.black_ratios: tuple[float, ...] = tuple(black_ratios)
 
 
 
@@ -677,6 +680,7 @@ def _scan_with_pyav(
         darkness: list[EdgeDarkness] = []
         flat_sides: list[FlatSides] = []
         black_points: list[int] = []
+        black_ratios: list[float] = []
         total = len(points)
         for index, start_sec in enumerate(points):
             _check_cancel(cancel_event)
@@ -691,6 +695,7 @@ def _scan_with_pyav(
             luma_frame = _tonemapped_gray_frame(frame) if tonemap else frame
             data, line_size, width, height = _luma_bytes(luma_frame)
             point = stats_runner(data, line_size, width, height)
+            black_ratios.append(point.black_ratio)
             if point.black_ratio >= BLACK_FRAME_PIXEL_RATIO:
                 black_points.append(index)
             elif point.box is not None:
@@ -700,7 +705,7 @@ def _scan_with_pyav(
                 flat_sides.append(transpose_flat_sides(point.flat_sides, rotation))
             if on_point is not None:
                 on_point(index + 1, total)
-        return KeyframeScanResult(boxes, black_points, darkness, flat_sides=flat_sides)
+        return KeyframeScanResult(boxes, black_points, darkness, flat_sides=flat_sides, black_ratios=black_ratios)
 
     finally:
         if container is not None:
@@ -777,6 +782,7 @@ def scan_with_cli(
     flat_sides: list[FlatSides] = []
     black_points: list[int] = []
     failed_points: list[int] = []
+    black_ratios: list[float] = []
     total = len(points)
     for index, start_sec in enumerate(points):
         _check_cancel(cancel_event)
@@ -792,9 +798,11 @@ def scan_with_cli(
         )
         if frame is None:
             failed_points.append(index)
+            black_ratios.append(1.0)
         else:
             data, width, height = frame
             point = stats_runner(data, width, width, height)
+            black_ratios.append(point.black_ratio)
             if point.black_ratio >= BLACK_FRAME_PIXEL_RATIO:
                 black_points.append(index)
             elif point.box is not None:
@@ -803,7 +811,7 @@ def scan_with_cli(
                 flat_sides.append(point.flat_sides)
         if on_point is not None:
             on_point(index + 1, total)
-    return KeyframeScanResult(boxes, black_points, darkness, failed_points, flat_sides)
+    return KeyframeScanResult(boxes, black_points, darkness, failed_points, flat_sides, black_ratios)
 
 
 

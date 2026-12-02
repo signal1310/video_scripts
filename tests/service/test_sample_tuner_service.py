@@ -27,6 +27,7 @@ from src.core.evaluation.sample_tuner import (
     TuneResult,
     TuneTarget,
     format_comparison_reason,
+    format_result_reason,
 )
 from src.core.quality_probe import (
     LOG_NAME_SSIM,
@@ -157,11 +158,17 @@ class TestSegmentSelection(unittest.TestCase):
         self.assertEqual(len(segments), 1)
         self.assertEqual(segments[0], tuning_segments(600.0)[1])
 
-    def test_all_black_keeps_first_segment(self) -> None:
-        self.assertEqual(tuning_segments(600.0, (1.0, 1.0, 1.0)), (tuning_segments(600.0)[0],))
+    def test_all_black_returns_no_segments(self) -> None:
+        """모든 대표 구간이 검은 화면이면 빈 튜플로 측정 불가를 알리는지 확인"""
+        self.assertEqual(tuning_segments(600.0, (1.0, 1.0, 1.0)), ())
 
     def test_zero_duration_has_no_segments(self) -> None:
         self.assertEqual(tuning_segments(0.0), ())
+
+    def test_black_ratios_scan_returns_none_for_missing_file(self) -> None:
+        """원본 파일이 없으면 실제 스캔 없이 None을 돌려 검은 구간 제외를 건너뛰는지 확인"""
+        with TemporaryDirectory() as tmp:
+            self.assertIsNone(service.tuning_black_ratios(os.path.join(tmp, "missing.mp4"), 600.0))
 
 
 class TestProbeMeasurement(unittest.TestCase):
@@ -639,6 +646,90 @@ class TestTuneQualityForVideo(unittest.TestCase):
             leftovers = [path.name for path in tmp_root.iterdir() if path.name.startswith("d18_tuner_")]
             self.assertEqual(leftovers, [])
 
+    def test_time_budget_stops_a_hanging_probe_without_ssim_fallback(self) -> None:
+        """첫 프로브가 예산을 넘겨도 SSIM 대체나 두 번째 프로브 없이 그 영상만 멈추는지 확인
+
+        - 배치 취소 신호는 건드리지 않아야 항목이 취소가 아니라 기준/최고값 유지로 끝남
+        """
+        with TemporaryDirectory() as tmp:
+            elapsed = {"now": 0.0}
+            metrics: list[str] = []
+            probes: list[tuple[int, float]] = []
+            batch_cancel = threading.Event()
+
+            def _clock() -> float:
+                return elapsed["now"]
+
+            def _runner(args: list[str], work_dir: str) -> tuple[int, str]:
+                metrics.append("vmaf" if "libvmaf" in " ".join(args) else "ssim")
+                elapsed["now"] += 500.0
+                Path(work_dir, LOG_NAME_VMAF).write_text(
+                    '{"pooled_metrics": {"vmaf": {"mean": 99.0}}}', encoding="utf-8"
+                )
+                return 0, ""
+
+            result = tune_quality_for_video(
+                job=_job(),
+                plan=_plan(tmp),
+                process_factory=_factory(),
+                metric_runner=_runner,
+                on_probe=lambda index, _total, quality: probes.append((index, quality)),
+                cancel_event=batch_cancel,
+                max_elapsed_sec=120.0,
+                clock=_clock,
+            )
+            self.assertEqual([index for index, _quality in probes], [1])
+            self.assertEqual(metrics, ["vmaf"])
+            self.assertFalse(result.converged)
+            self.assertEqual(result.best_quality, 22.0)
+            self.assertFalse(batch_cancel.is_set())
+
+    def test_all_black_segments_skip_measurement(self) -> None:
+        """모든 대표 구간이 검은 화면이면 샘플 프로세스 없이 측정 불가로 되돌리는지 확인"""
+        with TemporaryDirectory() as tmp:
+            calls: list[str] = []
+
+            def _factory(args: Sequence[str], _on_line: Callable[[str], None]) -> _FakeProcess:
+                calls.append("factory")
+                return _FakeProcess(args, size=10, cancel=None)
+
+            def _runner(_args: list[str], _work_dir: str) -> tuple[int, str]:
+                calls.append("runner")
+                return 0, ""
+
+            result = tune_quality_for_video(
+                job=_job(),
+                plan=_plan(tmp),
+                process_factory=_factory,
+                metric_runner=_runner,
+                black_ratios=(1.0, 1.0, 1.0),
+            )
+            self.assertEqual(calls, [])
+            self.assertFalse(result.converged)
+            self.assertEqual(result.reason, REASON_UNMEASURABLE)
+            self.assertEqual(result.best_quality, 22.0)
+            self.assertEqual(result.probes, ())
+
+    def test_ssim_only_probe_reports_ssim_substitution(self) -> None:
+        """VMAF가 없어 SSIM으로 판정해도 결과 사유와 저장값에 SSIM 대체가 드러나는지 확인"""
+        with TemporaryDirectory() as tmp:
+            def _runner(args: list[str], work_dir: str) -> tuple[int, str]:
+                if "libvmaf" in " ".join(args):
+                    return 1, ""
+                Path(work_dir, LOG_NAME_SSIM).write_text(
+                    "n:1 Y:0.999 U:0.999 V:0.999 All:0.998 (54.0)\n", encoding="utf-8"
+                )
+                return 0, ""
+
+            result = tune_quality_for_video(
+                job=_job(),
+                plan=_plan(tmp),
+                process_factory=_factory(),
+                metric_runner=_runner,
+            )
+            self.assertTrue(result.converged)
+            self.assertIn("SSIM 대체", format_result_reason(result))
+
 
 def _cache_key(**overrides: object) -> TuneCacheKey:
     values: dict[str, object] = {
@@ -868,6 +959,92 @@ class TestSampleTunerCache(unittest.TestCase):
             )
             self.assertEqual(cache.count(), 0)
 
+    def test_timed_out_unconverged_result_is_not_saved(self) -> None:
+        """예산을 다 쓰고 수렴하지 못한 결과는 저장하지 않아 다음 실행이 다시 재는지 확인"""
+        with TemporaryDirectory() as tmp:
+            cache = self._cache(tmp)
+            elapsed = {"now": 0.0}
+
+            def _clock() -> float:
+                return elapsed["now"]
+
+            def _runner(args: list[str], work_dir: str) -> tuple[int, str]:
+                elapsed["now"] += 500.0
+                Path(work_dir, LOG_NAME_VMAF).write_text(
+                    '{"pooled_metrics": {"vmaf": {"mean": 99.0}}}', encoding="utf-8"
+                )
+                return 0, ""
+
+            result = tune_quality_cached(
+                job=_job(),
+                plan=_plan(tmp),
+                cache=cache,
+                process_factory=_factory(),
+                metric_runner=_runner,
+                max_elapsed_sec=120.0,
+                clock=_clock,
+            )
+            self.assertFalse(result.converged)
+            self.assertEqual(cache.count(), 0)
+
+    def test_timed_out_fallback_baseline_is_not_saved(self) -> None:
+        """예산을 다 써 기준 미달로 끝난 결과도 저장하지 않아 다음 실행이 다시 재는지 확인"""
+        with TemporaryDirectory() as tmp:
+            cache = self._cache(tmp)
+            elapsed = {"now": 0.0}
+            probes_started: list[int] = []
+
+            def _clock() -> float:
+                return elapsed["now"]
+
+            def _runner(args: list[str], work_dir: str) -> tuple[int, str]:
+                Path(work_dir, LOG_NAME_VMAF).write_text(
+                    '{"pooled_metrics": {"vmaf": {"mean": 80.0}}}', encoding="utf-8"
+                )
+                return 0, ""
+
+            def _on_probe(index: int, _total: int, _quality: float) -> None:
+                # - 두 번째 프로브를 시작할 때 시계를 예산 너머로 밀어, 첫 실패 프로브만 남기고 중단되게 함
+                probes_started.append(index)
+                if len(probes_started) > 1:
+                    elapsed["now"] += 500.0
+
+            result = tune_quality_cached(
+                job=_job(),
+                plan=_plan(tmp),
+                cache=cache,
+                process_factory=_factory(),
+                metric_runner=_runner,
+                max_elapsed_sec=120.0,
+                clock=_clock,
+                on_probe=_on_probe,
+            )
+            self.assertEqual(result.reason, REASON_FALLBACK_BASELINE)
+            self.assertFalse(result.converged)
+            self.assertEqual(cache.count(), 0)
+
+            # - 예산이 다시 남은 다음 실행은 캐시에 기대지 않고 측정을 새로 해 수렴 결과를 저장
+            elapsed["now"] = 0.0
+            tracker = _QualityTracker()
+            rerun_calls: list[list[str]] = []
+
+            def _good_runner(args: list[str], work_dir: str) -> tuple[int, str]:
+                rerun_calls.append(args)
+                return tracker.runner(args, work_dir)
+
+            second = tune_quality_cached(
+                job=_job(),
+                plan=_plan(tmp),
+                cache=cache,
+                process_factory=tracker.factory,
+                metric_runner=_good_runner,
+                max_elapsed_sec=120.0,
+                clock=_clock,
+            )
+            self.assertTrue(rerun_calls)
+            self.assertTrue(second.converged)
+            self.assertEqual(cache.count(), 1)
+
     def test_cancel_mid_comparison_leaves_no_temp_dirs(self) -> None:
         """비교 중 취소되면 샘플 임시 폴더를 남기지 않고 원본 옵션 결과도 저장하지 않음"""
         with TemporaryDirectory() as tmp:
@@ -985,6 +1162,35 @@ class TestCompareDownscaleSamples(unittest.TestCase):
                 format_comparison_reason(comparison),
                 "품질값 정밀 결정: 원본 해상도 유지 (화질 측정 불가)",
             )
+
+    def test_all_black_segments_keep_original_without_measurement(self) -> None:
+        """모든 대표 구간이 검은 화면이면 비교 샘플 없이 측정 불가로 원본 해상도를 유지하는지 확인"""
+        with TemporaryDirectory() as tmp:
+            calls: list[str] = []
+
+            def _factory(args: Sequence[str], _on_line: Callable[[str], None]) -> _FakeProcess:
+                calls.append("factory")
+                return _FakeProcess(args, size=1000, cancel=None)
+
+            def _runner(_args: list[str], _work_dir: str) -> tuple[int, str]:
+                calls.append("runner")
+                return 0, ""
+
+            comparison = service.compare_downscale_samples(
+                job=_job(),
+                original_plan=_plan(tmp, quality=26.0),
+                candidate_plan=_plan(tmp, quality=22.0, scale_filter="scale=1920:1080"),
+                baseline_quality=22.0,
+                protect_quality=26.0,
+                process_factory=_factory,
+                metric_runner=_runner,
+                black_ratios=(1.0, 1.0, 1.0),
+            )
+            self.assertEqual(calls, [])
+            self.assertFalse(comparison.use_downscale)
+            self.assertEqual(comparison.reason, REASON_UNMEASURABLE)
+            self.assertEqual(comparison.candidate_probe.quality, 22.0)
+            self.assertEqual(comparison.original_probe.quality, 26.0)
 
     def test_legacy_job_with_crop_measures_with_crop_geometry(self) -> None:
         """원본 화소 크기가 0인 옛 작업 JSON도 크롭이 있으면 크롭 크기로 지표를 재는지 확인"""
@@ -1121,6 +1327,33 @@ class TestCompareDownscaleCache(unittest.TestCase):
             )
             self.assertTrue(seen)
             self.assertEqual(set(seen), {"below_normal"})
+
+    def test_cached_comparison_forwards_black_ratios(self) -> None:
+        """compare_downscale_cached가 검은 구간 비율을 비교 호출까지 넘기는지 확인"""
+        with TemporaryDirectory() as tmp:
+            calls: list[dict[str, object]] = []
+
+            def _compare(**kwargs: object) -> DownscaleComparison:
+                calls.append(kwargs)
+                return DownscaleComparison(
+                    False,
+                    QualityProbe(quality=22.0),
+                    QualityProbe(quality=26.0),
+                    REASON_UNMEASURABLE,
+                )
+
+            with mock.patch.object(service, "compare_downscale_samples", side_effect=_compare) as patched:
+                compare_downscale_cached(
+                    job=_job(),
+                    candidate_plan=_plan(tmp, scale_filter="scale=1920:1080"),
+                    original_plan=_plan(tmp),
+                    candidate_probe=QualityProbe(quality=24.0, vmaf=98.5, ssim=0.998),
+                    original_quality=26.0,
+                    cache=self._cache(tmp),
+                    black_ratios=(0.0, 0.9, 0.0),
+                )
+                patched.assert_called_once()
+            self.assertEqual(calls[0]["black_ratios"], (0.0, 0.9, 0.0))
 
     def test_cancelled_comparison_is_not_saved(self) -> None:
         with TemporaryDirectory() as tmp:

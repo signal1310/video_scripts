@@ -956,6 +956,20 @@ class TestScanWithCli(unittest.TestCase):
         without_sides = KeyframeScanResult([CropBox(28, 24, 4, 0)], [])
         self.assertEqual(without_sides.flat_sides, (EMPTY_FLAT_SIDES,))
 
+    def test_scan_result_carries_black_ratios(self) -> None:
+        """정밀 결정이 쓸 지점별 검은 화면 비율이 스캔 지점 순서로 남는지 확인"""
+        with_ratios = KeyframeScanResult([CropBox(28, 24, 4, 0)], [], black_ratios=[0.1, 0.0, 1.0])
+        self.assertEqual(with_ratios.black_ratios, (0.1, 0.0, 1.0))
+        without_ratios = KeyframeScanResult([CropBox(28, 24, 4, 0)], [])
+        self.assertEqual(without_ratios.black_ratios, ())
+
+    def test_cli_scan_records_a_black_ratio_for_each_point(self) -> None:
+        """CLI 스캔이 읽지 못한 지점을 검은 비율 1.0으로 채워 순서를 맞추는지 확인"""
+        runner = FakeStderrRunner(boxes=[(720, 1080, 600, 0)])
+        result = self._scan(runner, points=(0.0, 5.0))
+        self.assertEqual(len(result.black_ratios), 2)
+        self.assertTrue(all(0.0 <= ratio <= 1.0 for ratio in result.black_ratios))
+
     def test_cli_scan_records_flat_sides_from_the_stats_runner(self) -> None:
         """CLI 스캔이 지점 판정 결과의 평탄 여백 요약을 지점 상자와 함께 넘기는지 검증"""
         sides = measure_flat_sides(

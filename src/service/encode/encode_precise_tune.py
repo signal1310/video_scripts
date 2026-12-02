@@ -44,12 +44,15 @@ from src.service.sample_tuner_service import (
     compare_downscale_cached,
     open_default_cache,
     tune_quality_cached,
+    tuning_black_ratios,
 )
 
 # - 주입한 탐색 함수의 서명. 기본값은 캐시를 먼저 확인하는 서비스 진입점
 TuneCall = Callable[..., TuneResult]
 # - 주입한 축소 비교 함수의 서명. 기본값은 캐시를 먼저 확인하는 서비스 진입점
 CompareCall = Callable[..., DownscaleComparison]
+# - 주입한 검은 구간 비율 스캔 함수의 서명. (원본 경로, 길이) -> 대표 구간별 검은 비율
+BlackRatioScan = Callable[[str, float], tuple[float, ...] | None]
 
 
 def original_resolution_plan(plan: EncodePlan, job: EncodeJob, maxrate_kbps: int | None) -> EncodePlan:
@@ -156,6 +159,7 @@ class PreciseQualityTuner:
         compare: CompareCall | None = None,
         delta_max: float | None = None,
         process_priority: str | None = None,
+        scan_black_ratios: BlackRatioScan | None = None,
     ) -> None:
         self._ffmpeg: str = ffmpeg_exec
         self._factory: ProcessFactory = process_factory
@@ -167,6 +171,13 @@ class PreciseQualityTuner:
         self._compare: CompareCall = compare if compare is not None else compare_downscale_cached
         self._delta_max: float | None = delta_max
         self._priority: str | None = process_priority
+        self._scan_black_ratios: BlackRatioScan = (
+            scan_black_ratios if scan_black_ratios is not None else self._default_black_ratios
+        )
+
+    def _default_black_ratios(self, source_path: str, duration_sec: float) -> tuple[float, ...] | None:
+        """기본 검은 구간 비율 스캔. 원본이 없거나 취소됐으면 None"""
+        return tuning_black_ratios(source_path, duration_sec, ffmpeg_exec=self._ffmpeg, cancel_event=self._abort)
 
     def __call__(self, batch_id: int, job: EncodeJob, plan: EncodePlan) -> PreciseTuneOutcome | None:
         """정밀 결정을 실행. 취소로 중단했으면 None"""
@@ -183,6 +194,7 @@ class PreciseQualityTuner:
             height=job.source_height or 0,
         )
         self._notify(batch_id, source, previous_quality, 0, TUNE_MAX_PROBES)
+        black_ratios = self._scan_black_ratios(source, job.source_duration_sec)
 
         def _on_probe(index: int, total: int, _quality: float) -> None:
             self._notify(batch_id, source, previous_quality, index, total)
@@ -198,6 +210,7 @@ class PreciseQualityTuner:
             control=self._control,
             batch_id=batch_id,
             delta_max=self._delta_max,
+            black_ratios=black_ratios,
             process_priority=self._priority,
         )
         if self._abort.is_set():
@@ -217,7 +230,7 @@ class PreciseQualityTuner:
             plan.output_size is not None,
             bool(job.downscale_decision),
         ):
-            comparison = self._compare_resolution(job, plan, tune_job, result, adopted)
+            comparison = self._compare_resolution(job, plan, tune_job, result, adopted, black_ratios)
             if self._abort.is_set():
                 return None
             if comparison is not None:
@@ -249,12 +262,14 @@ class PreciseQualityTuner:
         tune_job: TuneJob,
         result: TuneResult,
         adopted: float,
+        black_ratios: tuple[float, ...] | None,
     ) -> DownscaleComparison | None:
         """축소 후보와 원본 규격을 같은 구간 표본으로 비교. 비교할 근거가 없으면 None
 
         - 원본 옵션은 crop만 남기고 scale과 축소 상한을 뺀 계획이며, 품질값은 판정이 정한 보호 값(job.quality)
         - 축소 옵션은 정밀 탐색이 이미 잰 프로브를 그대로 넘겨 추가 샘플 인코딩 없이 비교
         - 정밀 탐색이 값을 정하지 못했으면(미수렴, 측정 불가) 비교도 근거가 없으므로 계획을 그대로 둠
+        - 탐색과 같은 검은 구간 비율을 넘겨 두 측정이 같은 대표 구간을 쓰게 함
         """
         if not result.converged:
             return None
@@ -280,6 +295,7 @@ class PreciseQualityTuner:
             process_factory=self._factory,
             ffmpeg_exec=self._ffmpeg,
             cancel_event=self._abort,
+            black_ratios=black_ratios,
             process_priority=self._priority,
         )
 

@@ -10,11 +10,14 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import tempfile
 import threading
+import time
 from collections.abc import Callable, Sequence
 
 from src.core.analysis.frame_analysis_runner import ProcessStderrRunner
+from src.core.analysis.frame_scan import scan_keyframe_points
 from src.core.encode.encode_plan import EncodePlan
 from src.core.encode.ffmpeg_command import (
     FFMPEG_EXECUTABLE_DEFAULT,
@@ -26,6 +29,7 @@ from src.core.encoder_specs import get_encoder_spec
 from src.core.evaluation.sample_tuner import (
     REASON_UNMEASURABLE,
     TUNE_MAX_PROBES,
+    TUNE_TIME_BUDGET_SEC,
     DownscaleComparison,
     QualityProbe,
     TuneResult,
@@ -123,7 +127,7 @@ def tuning_segments(
     """공통 구간 규칙의 후보에서 대표 2~3구간을 고르고 검은 구간을 뺌
 
     - 20초 미만은 전체 1구간(공통 규칙), 그 밖은 10~90% 안 5지점에서 균등하게 3지점 선택
-    - 검은 비율은 화질 분석 결과를 받아 쓰고, 모두 걸러지면 첫 구간을 남겨 측정 불가를 피함
+    - 검은 비율은 화질 분석 결과를 받아 쓰고, 검은 구간을 빼면 남는 구간이 없으면 빈 튜플을 돌려줌
     """
     segments = sample_segments(duration_sec)
     if len(segments) > TUNABLE_SEGMENT_COUNT:
@@ -137,7 +141,44 @@ def tuning_segments(
         sample = SegmentQuality(start_sec=segment[0], duration_sec=segment[1], black_ratio=ratio)
         if not is_invalid_segment(sample):
             kept.append(segment)
-    return tuple(kept) if kept else segments[:1]
+    return tuple(kept)
+
+
+def tuning_black_ratios(
+    source_path: str,
+    duration_sec: float,
+    *,
+    ffmpeg_exec: str = FFMPEG_EXECUTABLE_DEFAULT,
+    cancel_event: threading.Event | None = None,
+) -> tuple[float, ...] | None:
+    """대표 구간별 검은 화면 픽셀 비율을 스캔으로 재서 튜닝 구간 순서에 맞춰 돌려줌
+
+    - 대표 구간 시작 시각의 키프레임 한 장씩만 읽어 같은 순서의 검은 비율을 얻음
+    - 원본 파일이 없거나 읽지 못하면 None을 돌려줘 호출자가 검은 구간을 빼지 않고 진행하게 함
+    - 가짜 파일로 도는 단위 테스트가 실제 스캔을 타지 않도록 파일 존재를 먼저 확인
+    """
+    segments = tuning_segments(duration_sec)
+    if not segments or not os.path.isfile(source_path):
+        return None
+    work_dir = tempfile.mkdtemp(prefix=SAMPLE_TUNER_TEMP_PREFIX)
+    try:
+        scanned = scan_keyframe_points(
+            source_path=source_path,
+            points=[start for start, _length in segments],
+            ffmpeg_executable=ffmpeg_exec,
+            runner=ProcessStderrRunner(cancel_event=cancel_event),
+            work_dir=work_dir,
+            fast_keyframe_seek=True,
+            cancel_event=cancel_event,
+        )
+    except Exception:
+        return None
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+    ratios = scanned.black_ratios
+    if len(ratios) != len(segments):
+        return None
+    return tuple(ratios)
 
 
 def probe_bitrate_kbps(total_bytes: int, sample_duration_sec: float) -> float:
@@ -251,6 +292,7 @@ def _measure_probe(
     batch_id: int = 0,
     reference_size: tuple[int, int] | None = None,
     process_priority: str | None = None,
+    stop: Callable[[], bool] | None = None,
 ) -> QualityProbe:
     """품질값 하나의 표본을 만듭니다: 구간별 샘플 인코딩 뒤 VMAF(없으면 SSIM) 중앙값
 
@@ -260,9 +302,15 @@ def _measure_probe(
     - control을 주면 샘플 프로세스 묶음을 실행 항목으로 등록해 일시중지와 중지가 전파됨
     - `reference_size`는 크롭을 적용한 원본 화소 크기. 지표 모델 선택과 축소 샘플 되돌리기에 씀
     - `process_priority`를 주면 정밀 결정 샘플도 본 인코딩과 같은 우선순위로 시작
+    - `stop`이 참이 되면(취소, 제한 시간 초과) SSIM 대체나 뒤 구간 지표 없이 점수 없는 프로브를 돌려줌
     """
     if not segments or quality <= 0:
         return QualityProbe(quality=quality)
+    # - 중단 조건을 주지 않으면 배치 취소 신호만 본다. 비교 경로는 취소만 확인하면 됨
+    def _halted() -> bool:
+        if stop is not None:
+            return stop()
+        return cancel_event is not None and cancel_event.is_set()
     # - 샘플은 계획의 크롭/축소를 거치므로 crop 뒤 기준 크기에서 모델을 고르고, 축소 샘플만 그 크기로 되돌림
     resolved_reference = _crop_size(plan.crop_filter) or reference_size
     model = (
@@ -273,25 +321,30 @@ def _measure_probe(
     upscale_size = resolved_reference if plan.scale_filter is not None else None
     crop_filter = plan.crop_filter
     with tempfile.TemporaryDirectory(prefix=SAMPLE_TUNER_TEMP_PREFIX) as tmp_dir:
-        outcome = run_sample_pass(
-            batch_id=batch_id,
-            source_path=plan.source_path,
-            plan=plan,
-            ffmpeg_exec=ffmpeg_exec,
-            process_factory=process_factory,
-            abort=cancel_event if cancel_event is not None else threading.Event(),
-            segments=tuple(segments),
-            quality=quality,
-            build_args=build_sample_ffmpeg_args,
-            control=control,
-            temp_prefix=SAMPLE_TUNER_TEMP_PREFIX,
-            output_dir=tmp_dir,
-            process_priority=process_priority,
-        )
+        try:
+            outcome = run_sample_pass(
+                batch_id=batch_id,
+                source_path=plan.source_path,
+                plan=plan,
+                ffmpeg_exec=ffmpeg_exec,
+                process_factory=process_factory,
+                abort=cancel_event if cancel_event is not None else threading.Event(),
+                segments=tuple(segments),
+                quality=quality,
+                build_args=build_sample_ffmpeg_args,
+                control=control,
+                temp_prefix=SAMPLE_TUNER_TEMP_PREFIX,
+                output_dir=tmp_dir,
+                process_priority=process_priority,
+            )
+        except (TimeoutError, InterruptedError):
+            return QualityProbe(quality=quality)
         if outcome.cancelled or outcome.succeeded_segments < outcome.segment_count:
             return QualityProbe(quality=quality)
+        if stop is not None and stop():
+            return QualityProbe(quality=quality)
         sample_duration = sum(segment[1] for segment in segments)
-        vmaf_scores = (
+        vmaf_scores, interrupted = (
             _metric_scores(
                 segments=segments,
                 tmp_dir=tmp_dir,
@@ -300,17 +353,18 @@ def _measure_probe(
                 metric_runner=metric_runner,
                 metric=METRIC_VMAF,
                 model=model,
-                cancel_event=cancel_event,
+                stop=_halted,
                 crop_filter=crop_filter,
                 upscale_size=upscale_size,
             )
             if has_vmaf
-            else []
+            else ([], False)
         )
-        if cancel_event is not None and cancel_event.is_set():
+        # - 취소나 제한 시간 초과로 끊긴 프로브는 SSIM으로 대체하지 않고 점수 없이 끝냄
+        if interrupted:
             return QualityProbe(quality=quality)
-        ssim_scores = (
-            []
+        ssim_scores, ssim_interrupted = (
+            ([], False)
             if vmaf_scores
             else _metric_scores(
                 segments=segments,
@@ -320,11 +374,13 @@ def _measure_probe(
                 metric_runner=metric_runner,
                 metric=METRIC_SSIM,
                 model=model,
-                cancel_event=cancel_event,
+                stop=_halted,
                 crop_filter=crop_filter,
                 upscale_size=upscale_size,
             )
         )
+        if ssim_interrupted:
+            return QualityProbe(quality=quality)
         return QualityProbe(
             quality=quality,
             vmaf=_median(vmaf_scores),
@@ -342,40 +398,44 @@ def _metric_scores(
     metric_runner: Callable[[list[str], str], tuple[int, str]],
     metric: str,
     model: str,
-    cancel_event: threading.Event | None,
+    stop: Callable[[], bool] | None = None,
     crop_filter: str | None = None,
     upscale_size: tuple[int, int] | None = None,
-) -> list[float]:
-    """구간별 지표 점수 목록. 취소되면 그때까지의 점수만 돌려줌
+) -> tuple[list[float], bool]:
+    """구간별 지표 점수 목록과 중단 여부. 중단되면 그때까지의 점수만 돌려줌
 
     - 왜곡 입력은 샘플 엔진이 남긴 구간 산출물 경로를 같은 함수로 만들어 읽음
+    - `stop`(취소, 제한 시간 초과)이 참이 되면 다음 구간 지표를 시작하지 않고 즉시 멈춤
     """
     log_name = LOG_NAME_VMAF if metric == METRIC_VMAF else LOG_NAME_SSIM
     scores: list[float] = []
     for index, (start_sec, duration_sec) in enumerate(segments):
-        if cancel_event is not None and cancel_event.is_set():
-            return scores
-        score = _measure_segment_metric(
-            runner=metric_runner,
-            command=build_segment_metric_command(
-                ffmpeg_executable=ffmpeg_exec,
-                distorted_path=sample_segment_path(tmp_dir, index),
-                reference_path=source_path,
-                start_sec=start_sec,
-                duration_sec=duration_sec,
+        if stop is not None and stop():
+            return scores, True
+        try:
+            score = _measure_segment_metric(
+                runner=metric_runner,
+                command=build_segment_metric_command(
+                    ffmpeg_executable=ffmpeg_exec,
+                    distorted_path=sample_segment_path(tmp_dir, index),
+                    reference_path=source_path,
+                    start_sec=start_sec,
+                    duration_sec=duration_sec,
+                    metric=metric,
+                    model=model,
+                    log_name=log_name,
+                    crop_filter=crop_filter,
+                    upscale_size=upscale_size,
+                ),
+                work_dir=tmp_dir,
                 metric=metric,
-                model=model,
                 log_name=log_name,
-                crop_filter=crop_filter,
-                upscale_size=upscale_size,
-            ),
-            work_dir=tmp_dir,
-            metric=metric,
-            log_name=log_name,
-        )
+            )
+        except TimeoutError:
+            return scores, True
         if score is not None:
             scores.append(score)
-    return scores
+    return scores, False
 
 
 def tune_quality_for_video(
@@ -390,6 +450,8 @@ def tune_quality_for_video(
     black_ratios: Sequence[float] | None = None,
     max_probes: int = TUNE_MAX_PROBES,
     delta_max: float | None = None,
+    max_elapsed_sec: float | None = TUNE_TIME_BUDGET_SEC,
+    clock: Callable[[], float] = time.monotonic,
     metric_runner: Callable[[list[str], str], tuple[int, str]] | None = None,
     on_probe: Callable[[int, int, float], None] | None = None,
     control: PauseControl | None = None,
@@ -399,8 +461,11 @@ def tune_quality_for_video(
     """영상 한 개의 품질값 정밀 결정을 실제 샘플 인코딩과 지표 측정으로 수행
 
     - 구간 선택은 결정 19 공통 규칙(10~90%, 20초 미만 전체, 검은 구간 제외)을 따름
+    - 검은 구간을 빼고 남는 구간이 없으면 샘플 인코딩 없이 측정 불가로 되돌림
     - 취소되면 그때까지 통과한 최고값을 담고 `converged=False`로 돌려줌
     - `delta_max`가 없으면 저화질 보호 기본 한도(`PROTECT_CQ_DELTA_MAX`)를 씀
+    - `max_elapsed_sec` 예산을 넘기면 진행 중인 프로브를 중단하고 그때까지의 결과로 멈춤
+    - 제한 시간 초과는 이 영상만 멈추는 지역 신호로 처리해 호출자의 배치 취소 신호를 건드리지 않음
     - `metric_runner`를 주면 지표 실행기를 바꿔 끼움(단위 테스트가 FFmpeg 없이 검증)
     - `on_probe`는 프로브를 재기 직전에 (차례, 전체 상한, 품질값)으로 불려 진행 표시에 씀
     - `control`을 주면 정밀 결정 샘플도 일시중지와 중지 대상이 됨
@@ -413,6 +478,8 @@ def tune_quality_for_video(
     baseline = job.baseline_quality
     low, high = tune_bounds(baseline, **({} if delta_max is None else {"delta_max": delta_max}))
     segments = tuning_segments(job.source_duration_sec, black_ratios)
+    if not segments:
+        return TuneResult(best_quality=baseline, probes=(), converged=False, reason=REASON_UNMEASURABLE)
     # - 기준 크기는 크롭을 적용한 원본 화소 크기. 축소 계획이면 이 크기로 샘플을 되돌려 지표를 잼
     reference_size = (job.width, job.height) if job.width > 0 and job.height > 0 else _crop_size(plan.crop_filter)
     # - 옛 작업 JSON을 이어서 인코딩하면 원본 화소 크기가 0으로 복원됨. 축소 샘플을 되돌릴 기준이 없으면
@@ -420,46 +487,89 @@ def tune_quality_for_video(
     if reference_size is None and plan.scale_filter is not None:
         return TuneResult(best_quality=baseline, probes=(), converged=False, reason=REASON_UNMEASURABLE)
     factory = process_factory if process_factory is not None else default_process_factory
-    runner = metric_runner if metric_runner is not None else _metric_runner(cancel_event)
+    probe_cancel = threading.Event()
+    started_at = clock()
+    deadline = None if max_elapsed_sec is None else started_at + max_elapsed_sec
+
+    def _remaining() -> float | None:
+        return None if deadline is None else deadline - clock()
+
+    def _timed_out() -> bool:
+        remaining = _remaining()
+        return remaining is not None and remaining <= 0
+
+    def _cancelled() -> bool:
+        """배치 취소나 제한 시간 초과로 이 프로브를 멈출지. 배치 취소는 지역 신호로만 옮겨 담음"""
+        if cancel_event is not None and cancel_event.is_set():
+            probe_cancel.set()
+        return probe_cancel.is_set()
+
+    def _stop() -> bool:
+        return _cancelled() or _timed_out()
+
     probe_count = 0
 
     def _measure(quality: float) -> QualityProbe:
-        """품질값 하나를 실제로 재서 프로브로 돌려줌. 취소면 점수 없음"""
+        """품질값 하나를 실제로 재서 프로브로 돌려줌. 취소나 제한 시간 초과면 점수 없음"""
         nonlocal probe_count
-        if cancel_event is not None and cancel_event.is_set():
+        if _cancelled():
             return QualityProbe(quality=quality)
         probe_count += 1
         if on_probe is not None:
             on_probe(probe_count, max_probes, quality)
+        probe_runner = (
+            metric_runner
+            if metric_runner is not None
+            else _metric_runner(probe_cancel, timeout_sec=_remaining(), clock=clock)
+        )
         return _measure_probe(
             plan=plan,
             segments=segments,
             quality=quality,
             ffmpeg_exec=ffmpeg_exec,
             process_factory=factory,
-            metric_runner=runner,
+            metric_runner=probe_runner,
             has_vmaf=has_vmaf,
-            cancel_event=cancel_event,
+            cancel_event=probe_cancel,
             control=control,
             batch_id=batch_id,
             reference_size=reference_size,
             process_priority=process_priority,
+            stop=_stop,
         )
 
-    return search_quality(
-        _measure,
-        low,
-        high,
-        resolved_target,
-        max_probes=max_probes,
-        integer_scale=integer_scale,
-        encoder=job.encoder,
-    )
+    # - 실제 시계일 때만 남은 시간을 재는 타이머로 진행 중인 샘플 묶음을 끊음. 가짜 시계는 구간 완료와
+    #   지표 호출 때의 검사로 멈춤
+    timer: threading.Timer | None = None
+    if deadline is not None and clock is time.monotonic:
+        timer = threading.Timer(max(0.0, max_elapsed_sec or 0.0), probe_cancel.set)
+        timer.daemon = True
+        timer.start()
+    try:
+        return search_quality(
+            _measure,
+            low,
+            high,
+            resolved_target,
+            max_probes=max_probes,
+            integer_scale=integer_scale,
+            encoder=job.encoder,
+            max_elapsed_sec=max_elapsed_sec,
+            clock=clock,
+        )
+    finally:
+        if timer is not None:
+            timer.cancel()
 
 
-def _metric_runner(cancel_event: threading.Event | None) -> Callable[[list[str], str], tuple[int, str]]:
-    """지표 명령 실행기. 취소 신호를 넘겨 실행 중인 FFmpeg를 kill하게 함"""
-    return ProcessStderrRunner(cancel_event=cancel_event)
+def _metric_runner(
+    cancel_event: threading.Event | None,
+    *,
+    timeout_sec: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
+) -> Callable[[list[str], str], tuple[int, str]]:
+    """지표 명령 실행기. 취소 신호와 남은 시간을 넘겨 실행 중인 FFmpeg를 kill하게 함"""
+    return ProcessStderrRunner(cancel_event=cancel_event, timeout_sec=timeout_sec, clock=clock)
 
 
 def compare_downscale_samples(
@@ -484,6 +594,7 @@ def compare_downscale_samples(
     - 두 계획은 원본 경로가 같아야 하고, 비트레이트는 각 계획의 샘플 산출물 실측값으로 비교
     - `candidate_probe`를 주면 이미 잰 축소 계획 프로브를 다시 인코딩하지 않음(정밀 탐색 결과 재사용)
     - 판정은 순수 함수 `compare_downscale`이 맡음
+    - 검은 구간을 빼고 남는 구간이 없으면 샘플 인코딩 없이 측정 불가로 원본 해상도를 유지
     - 기준 화소 크기는 작업 원본 크기, 없으면 크롭 뒤 크기. 그것도 없으면 축소 샘플을 되돌릴 수 없으므로
       샘플 인코딩 없이 원본 해상도 유지로 판정
     - `process_priority`를 주면 비교 샘플도 본 인코딩과 같은 우선순위로 돌림
@@ -491,6 +602,13 @@ def compare_downscale_samples(
     factory = process_factory if process_factory is not None else default_process_factory
     runner = metric_runner if metric_runner is not None else _metric_runner(cancel_event)
     segments = tuning_segments(job.source_duration_sec, black_ratios)
+    if not segments:
+        return DownscaleComparison(
+            False,
+            QualityProbe(quality=baseline_quality),
+            QualityProbe(quality=protect_quality),
+            REASON_UNMEASURABLE,
+        )
     # - 옛 작업 JSON은 원본 화소 크기가 0이라, 크롭이 있으면 탐색과 같은 크롭 크기를 기준으로 씀
     reference_size = (
         (job.width, job.height) if job.width > 0 and job.height > 0 else _crop_size(candidate_plan.crop_filter)
@@ -581,6 +699,7 @@ def compare_downscale_cached(
     ffmpeg_exec: str = FFMPEG_EXECUTABLE_DEFAULT,
     cancel_event: threading.Event | None = None,
     has_vmaf: bool = True,
+    black_ratios: Sequence[float] | None = None,
     metric_runner: Callable[[list[str], str], tuple[int, str]] | None = None,
     process_priority: str | None = None,
 ) -> DownscaleComparison:
@@ -615,6 +734,7 @@ def compare_downscale_cached(
         cancel_event=cancel_event,
         target=resolved_target,
         has_vmaf=has_vmaf,
+        black_ratios=black_ratios,
         metric_runner=metric_runner,
         candidate_probe=candidate_probe,
         process_priority=process_priority,
@@ -643,6 +763,8 @@ def tune_quality_cached(
     black_ratios: Sequence[float] | None = None,
     max_probes: int = TUNE_MAX_PROBES,
     delta_max: float | None = None,
+    max_elapsed_sec: float | None = TUNE_TIME_BUDGET_SEC,
+    clock: Callable[[], float] = time.monotonic,
     metric_runner: Callable[[list[str], str], tuple[int, str]] | None = None,
     on_probe: Callable[[int, int, float], None] | None = None,
     control: PauseControl | None = None,
@@ -653,9 +775,11 @@ def tune_quality_cached(
 
     - 6a-2 화면과 인코딩 경로가 그대로 부를 수 있는 단일 진입점
     - 취소된 탐색 결과는 오염을 막으려고 저장하지 않음
+    - 제한 시간을 넘겨 수렴하지 못한 결과도 저장하지 않아, 다음 실행이 예산을 다시 씀
     - `process_priority`를 주면 샘플 인코딩을 본 인코딩과 같은 우선순위로 돌림
     """
     resolved_target = target if target is not None else TuneTarget()
+    started_at = clock()
     key = tune_cache_key(
         job,
         baseline_quality=job.baseline_quality,
@@ -666,6 +790,7 @@ def tune_quality_cached(
         cached = cache.load(key)
         if cached is not None:
             return cached.result
+    remaining = None if max_elapsed_sec is None else max(0.0, max_elapsed_sec - (clock() - started_at))
     result = tune_quality_for_video(
         job=job,
         plan=plan,
@@ -677,6 +802,8 @@ def tune_quality_cached(
         black_ratios=black_ratios,
         max_probes=max_probes,
         delta_max=delta_max,
+        max_elapsed_sec=remaining,
+        clock=clock,
         metric_runner=metric_runner,
         on_probe=on_probe,
         control=control,
@@ -684,6 +811,9 @@ def tune_quality_cached(
         process_priority=process_priority,
     )
     cancelled = cancel_event is not None and cancel_event.is_set()
-    if key is not None and not cancelled and result.reason != REASON_UNMEASURABLE:
+    # - 예산을 다 쓰고 수렴하지 못한 결과는 다음 실행이 다시 재도록 저장하지 않음
+    #   탐색 안에서 예산을 다 써 중단한 경우도 있으므로 종료 뒤 시계로 다시 판정
+    exhausted = max_elapsed_sec is not None and clock() - started_at >= max_elapsed_sec and not result.converged
+    if key is not None and not cancelled and not exhausted and result.reason != REASON_UNMEASURABLE:
         cache.save(record_from_result(key, result))
     return result

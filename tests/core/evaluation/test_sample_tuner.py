@@ -13,6 +13,7 @@ from src.core.evaluation.sample_tuner import (
     TUNE_MAX_PROBES,
     DownscaleComparison,
     QualityProbe,
+    TuneResult,
     TuneTarget,
     compare_downscale,
     format_comparison_reason,
@@ -138,6 +139,58 @@ class TestSearchQuality(unittest.TestCase):
         search_quality(_measure, 22.0, 28.0, max_probes=2)
         self.assertEqual(len(calls), 2)
 
+    def test_time_budget_stops_before_the_next_probe(self) -> None:
+        """첫 프로브를 재는 동안 예산을 넘기면 두 번째 프로브를 시작하지 않는지 확인"""
+        elapsed = {"now": 0.0}
+        calls: list[float] = []
+
+        def _clock() -> float:
+            return elapsed["now"]
+
+        def _measure(quality: float) -> QualityProbe:
+            calls.append(quality)
+            elapsed["now"] += 130.0
+            return QualityProbe(quality=quality, vmaf=99.0 - 3.0 * (quality - 22.0))
+
+        result = search_quality(_measure, 22.0, 28.0, max_elapsed_sec=120.0, clock=_clock)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(result.probes), 1)
+
+    def test_time_budget_keeps_earlier_passing_probe(self) -> None:
+        """예산을 넘겨 멈출 때 이미 통과한 값이 있으면 그 값을 유지하는지 확인"""
+        elapsed = {"now": 0.0}
+        calls: list[float] = []
+
+        def _clock() -> float:
+            return elapsed["now"]
+
+        def _measure(quality: float) -> QualityProbe:
+            calls.append(quality)
+            elapsed["now"] += 200.0
+            return QualityProbe(quality=quality, vmaf=99.0, ssim=0.999, bitrate_kbps=1000.0)
+
+        low, high = tune_bounds(22.0, delta_max=6.0)
+        result = search_quality(_measure, low, high, max_elapsed_sec=120.0, clock=_clock)
+        self.assertEqual(calls, [25.0])
+        self.assertTrue(result.converged)
+        self.assertEqual(result.best_quality, 25.0)
+
+    def test_time_budget_falls_back_cleanly_when_not_measured(self) -> None:
+        """예산을 넘겨 아무 값도 재지 못하면 기준 품질값으로 되돌리는지 확인"""
+        elapsed = {"now": 0.0}
+
+        def _clock() -> float:
+            return elapsed["now"]
+
+        def _measure(quality: float) -> QualityProbe:
+            elapsed["now"] += 200.0
+            raise RuntimeError("샘플 인코딩 실패")
+
+        result = search_quality(_measure, 22.0, 28.0, max_elapsed_sec=120.0, clock=_clock)
+        self.assertFalse(result.converged)
+        self.assertEqual(result.reason, REASON_UNMEASURABLE)
+        self.assertEqual(result.best_quality, 22.0)
+
     def test_bounds_follow_protect_limit(self) -> None:
         self.assertEqual(tune_bounds(21.5, delta_max=4.0), (21.5, 25.5))
 
@@ -195,6 +248,62 @@ class TestFormatResultReason(unittest.TestCase):
         self.assertEqual(format_result_reason(fallback), "품질값 22.0 유지 (기준 미달)")
         unmeasurable = search_quality(lambda _quality: None, 22.0, 28.0)
         self.assertEqual(format_result_reason(unmeasurable), "품질값 22.0 유지 (화질 측정 불가)")
+
+    def test_ssim_only_converged_reason_notes_substitution(self) -> None:
+        """VMAF 없이 SSIM으로 통과를 판정하면 사유에 SSIM 대체를 밝히는지 확인"""
+
+        def _measure(quality: float) -> QualityProbe:
+            ssim = 0.999 - 0.001 * (quality - 22.0)
+            return QualityProbe(quality=quality, ssim=ssim, bitrate_kbps=1000.0)
+
+        result = search_quality(_measure, 22.0, 28.0)
+        self.assertEqual(format_result_reason(result), "품질값 25.0 확인 (정밀 시험 4회, SSIM 대체)")
+
+    def test_ssim_only_fallback_reason_notes_substitution(self) -> None:
+        """SSIM으로 기준 미달 판정도 사유에 SSIM 대체를 덧붙이는지 확인"""
+
+        def _measure(quality: float) -> QualityProbe:
+            return QualityProbe(quality=quality, ssim=0.990, bitrate_kbps=1000.0)
+
+        result = search_quality(_measure, 22.0, 28.0)
+        self.assertEqual(result.reason, REASON_FALLBACK_BASELINE)
+        self.assertEqual(format_result_reason(result), "품질값 22.0 유지 (기준 미달, SSIM 대체)")
+
+    def test_vmaf_decision_ignores_ssim_only_probe(self) -> None:
+        """VMAF로 판정한 프로브가 이기면 다른 프로브가 SSIM만이어도 SSIM 대체를 붙이지 않는지 확인"""
+        result = TuneResult(
+            best_quality=28.0,
+            probes=(
+                QualityProbe(quality=22.0, ssim=0.999, bitrate_kbps=1000.0),
+                QualityProbe(quality=28.0, vmaf=97.0, ssim=0.997, bitrate_kbps=600.0),
+            ),
+            converged=True,
+            reason=REASON_CONVERGED,
+        )
+        self.assertEqual(format_result_reason(result), "품질값 28.0 확인 (정밀 시험 2회)")
+
+    def test_fallback_reason_notes_substitution_only_when_every_probe_is_ssim(self) -> None:
+        """기준 미달로 되돌린 결과는 측정 프로브가 모두 SSIM일 때만 SSIM 대체를 붙이는지 확인"""
+        mixed = TuneResult(
+            best_quality=22.0,
+            probes=(
+                QualityProbe(quality=25.0, vmaf=80.0, ssim=0.995, bitrate_kbps=900.0),
+                QualityProbe(quality=28.0, ssim=0.990, bitrate_kbps=700.0),
+            ),
+            converged=False,
+            reason=REASON_FALLBACK_BASELINE,
+        )
+        self.assertEqual(format_result_reason(mixed), "품질값 22.0 유지 (기준 미달)")
+        ssim_only = TuneResult(
+            best_quality=22.0,
+            probes=(
+                QualityProbe(quality=25.0, ssim=0.990, bitrate_kbps=900.0),
+                QualityProbe(quality=28.0, ssim=0.985, bitrate_kbps=700.0),
+            ),
+            converged=False,
+            reason=REASON_FALLBACK_BASELINE,
+        )
+        self.assertEqual(format_result_reason(ssim_only), "품질값 22.0 유지 (기준 미달, SSIM 대체)")
 
 
 class TestFormatComparisonReason(unittest.TestCase):

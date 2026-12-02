@@ -5,6 +5,7 @@
 - 기준값은 화질 분석 왕복 측정과 같은 정의(`quality_target`)를 씀
 """
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -24,6 +25,8 @@ from src.core.quality_target import (
 SAMPLE_TUNER_VERSION: int = 5
 # - 결정 18: 영상당 3~4회 샘플 인코딩을 넘기지 않음
 TUNE_MAX_PROBES: int = 4
+# - 영상 한 개 정밀 결정에 쓸 실행 시간 예산(초). 제한 시간을 넘긴 탐색은 그때까지의 결과로 멈춤
+TUNE_TIME_BUDGET_SEC: float = 120.0
 # - 인코더 품질 눈금. 정수 척도 인코더는 인코더 척도 1눈금(기준 척도 1/scale), 소수 첫째 자리 인코더는 0.1(`snap_quality`와 같은 규칙)
 QUALITY_GRANULARITY_INTEGER: float = 1.0
 QUALITY_GRANULARITY_DECIMAL: float = 0.1
@@ -163,6 +166,8 @@ def search_quality(
     max_probes: int = TUNE_MAX_PROBES,
     integer_scale: bool = False,
     encoder: str | None = None,
+    max_elapsed_sec: float | None = TUNE_TIME_BUDGET_SEC,
+    clock: Callable[[], float] = time.monotonic,
 ) -> TuneResult:
     """목표를 통과하는 가장 높은 품질값을 이진 탐색으로 찾음
 
@@ -170,6 +175,7 @@ def search_quality(
     - 통과하면 아래 경계를, 실패하면 위 경계를 옮기며 통과한 최고값만 후보로 남겨 실패한 값을 돌려주지 않음
     - 프로브 수 상한이나 인코더 눈금 미만 구간에서 멈추고, 아무 값도 통과하지 못하면 기준 품질값으로 되돌림
     - 정수 척도 인코더는 인코더 척도 1눈금 단위로만 시험해 실제 인자와 같은 품질값을 잼
+    - `max_elapsed_sec` 예산을 넘긴 뒤에는 다음 프로브를 시작하지 않고 그때까지의 결과로 멈춤
     """
     resolved_target = target if target is not None else TuneTarget()
     low_bound, high_bound = (low, high) if high >= low else (high, low)
@@ -180,6 +186,10 @@ def search_quality(
     def _snap(value: float) -> float:
         return snap_quality(value, q_min=low_bound, q_max=high_bound, integer_scale=integer_scale, encoder=encoder)
 
+    def _budget_spent() -> bool:
+        return max_elapsed_sec is not None and clock() - started_at >= max_elapsed_sec
+
+    started_at = clock()
     lo = low_bound
     hi = high_bound
     # - 상한이 아직 시험되지 않았으면 통과 직후 상한을 바로 재서 구간 전체가 통과할 때 2회로 끝냄
@@ -188,6 +198,9 @@ def search_quality(
     best_pass: float | None = None
     candidate = _snap((lo + hi) / 2.0)
     while candidate not in seen and len(probes) < max_probes:
+        # - 예산을 넘긴 뒤에는 새 프로브를 시작하지 않고, 이미 통과한 값이 있으면 그 값을 남김
+        if _budget_spent():
+            break
         seen.add(candidate)
         probe = _measure_safely(measure, candidate)
         probes.append(probe)
@@ -260,11 +273,31 @@ def relative_bitrate_saving_percent(comparison: DownscaleComparison) -> int:
 
 
 def format_result_reason(result: TuneResult) -> str:
-    """탐색 결과를 사유 한 줄로 바꿈. 6a-2 화면과 표시가 같은 표현을 쓰도록 한 곳에 둠"""
+    """탐색 결과를 사유 한 줄로 바꿈. 6a-2 화면과 표시가 같은 표현을 쓰도록 한 곳에 둠
+
+    - 측정한 프로브가 VMAF 없이 SSIM만으로 판정됐으면 사유 괄호에 SSIM 대체를 덧붙여 지표를 밝힘
+    """
     value = format_cq_value(result.best_quality)
+    note = ", SSIM 대체" if _decided_by_ssim_only(result) else ""
     if result.reason == REASON_UNMEASURABLE:
         return f"품질값 {value} 유지 (화질 측정 불가)"
     if result.reason == REASON_FALLBACK_BASELINE:
-        return f"품질값 {value} 유지 (기준 미달)"
-    return f"품질값 {value} 확인 (정밀 시험 {len(result.probes)}회)"
+        return f"품질값 {value} 유지 (기준 미달{note})"
+    return f"품질값 {value} 확인 (정밀 시험 {len(result.probes)}회{note})"
+
+
+def _decided_by_ssim_only(result: TuneResult) -> bool:
+    """판정이 VMAF 없이 SSIM만으로 이뤄졌는지
+
+    - 고른 품질값의 프로브가 VMAF 없이 SSIM만으로 판정됐으면 SSIM 대체로 판정한 것
+    - 그 값으로 잰 프로브가 없으면(기준 품질값으로 되돌린 결과) 측정한 프로브가 모두 SSIM만일 때만 참
+    - 지표를 잴 수 없는 프로브(점수 없음)는 세지 않음
+    """
+    if result.reason == REASON_UNMEASURABLE:
+        return False
+    best = result.best_probe
+    if best is not None and best.measurable:
+        return best.vmaf is None and best.ssim is not None
+    measured = [probe for probe in result.probes if probe.measurable]
+    return bool(measured) and all(probe.vmaf is None and probe.ssim is not None for probe in measured)
 

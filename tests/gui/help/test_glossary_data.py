@@ -10,6 +10,12 @@ from src.core.resolution_tiers import (
     max_resolution_dimensions,
 )
 from src.gui.help.glossary_data import GLOSSARY_TERMS
+from src.gui.table.frame_analysis_columns import (
+    ACTIVE_FRAME_FULL_TEXT,
+    ACTIVE_FRAME_HDR_TEXT,
+    ACTIVE_FRAME_KEEP_FULL_TEXT,
+    CROP_REVIEW_TEXT,
+)
 
 _OLD_SENTENCE: str = "실제 인코딩은 아직 실행하지 않습니다"
 _NEW_SENTENCE: str = "인코딩 창 요약 탭에서 시작한 뒤 실제로 인코딩합니다."
@@ -47,6 +53,33 @@ class GlossaryReencodeDescriptionTests(unittest.TestCase):
             width, height = max_resolution_dimensions(2560, 1080, tier, basis)
             with self.subTest(basis=basis):
                 self.assertIn(f"{width}x{height}", term.desc)
+
+    def test_hdr_term_explains_metadata_is_not_carried_over(self) -> None:
+        """HDR 보존 설명이 8비트 기준이 아니라 색 기준 정보 미전달을 근거로 적는지 검증"""
+        term = next(term for term in GLOSSARY_TERMS if term.term == "HDR 보존")
+        self.assertNotIn("8비트 기준이라", term.desc)
+        self.assertIn("밝기와 색 기준 정보", term.desc)
+        self.assertIn("원본을 보존", term.desc)
+        self.assertIn("10비트", term.desc)
+
+    def test_active_frame_values_match_table_constants(self) -> None:
+        """활성 화면 용어 값과 설명이 표가 쓰는 단일 기준 상수와 같은지 검증"""
+        term = next(term for term in GLOSSARY_TERMS if term.term == "활성 화면")
+        names = {value.name for value in term.values}
+        self.assertIn(ACTIVE_FRAME_FULL_TEXT, names)
+        self.assertIn(ACTIVE_FRAME_HDR_TEXT, names)
+        self.assertIn(ACTIVE_FRAME_KEEP_FULL_TEXT, names)
+        self.assertIn(CROP_REVIEW_TEXT, names)
+        self.assertNotIn("전체", names)
+        for text in (ACTIVE_FRAME_FULL_TEXT, ACTIVE_FRAME_HDR_TEXT):
+            with self.subTest(text=text):
+                self.assertIn(text, term.desc)
+
+    def test_no_term_points_to_numbered_settings_tabs(self) -> None:
+        """모든 용어의 보이는 곳 문구가 번호 탭이 아니라 설정 범주 이름을 쓰는지 검증"""
+        for term in GLOSSARY_TERMS:
+            with self.subTest(term=term.term):
+                self.assertNotIn("번째 탭", term.where)
 
     def test_compare_terms_include_modes_zoom_and_downscale_explanation(self) -> None:
         """화질 비교 용어에 모드 3종, 1:1 확대, 축소 비교 풀이가 있는지 검증"""

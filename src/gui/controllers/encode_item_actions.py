@@ -12,7 +12,11 @@ from PyQt6.QtWidgets import QMessageBox, QWidget
 from src.gui.controllers.encode_cleanup import LeftoverCleanup
 from src.gui.controllers.encode_controller import EncodeController
 from src.gui.dialogs.encode_progress_window import WINDOW_TITLE, EncodeProgressWindow
-from src.gui.dialogs.encode_resume_dialogs import ask_discard_replace, ask_forfeit
+from src.gui.dialogs.encode_resume_dialogs import (
+    ask_discard_replace,
+    ask_forfeit,
+    ask_replace_designated,
+)
 from src.gui.preview.preview_controller import PreviewController
 from src.gui.table.table_actions import missing_notice, open_media_path, reveal_path
 from src.service.encode.encode_history import EncodeHistory
@@ -99,11 +103,13 @@ class EncodeItemActions:
             self._notify(FORFEIT_BUSY_TEXT)
 
     def replace_designated(self, source: str) -> None:
-        """교체 대기 항목을 확인 없이 그대로 교체(TERMINOLOGY 그대로 교체). 실행 중이면 안내"""
+        """교체 대기 항목을 확인 창을 거쳐 원본 자리에 그대로 교체(TERMINOLOGY 그대로 교체). 실행 중이면 안내"""
         batch = self._active_batch()
         if batch is None:
             return
         batch_id, settings = batch
+        if not ask_replace_designated(self._window()):
+            return
         if self._controller.replace_designated(batch_id, settings, source):
             self._refresh_batch(batch_id)
             return

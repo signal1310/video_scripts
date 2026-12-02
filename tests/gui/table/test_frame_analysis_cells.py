@@ -12,6 +12,7 @@ from src.gui.table.frame_analysis_cells import (
     FrameAnalysisCells,
 )
 from src.gui.table.frame_analysis_columns import (
+    ACK_ICON_ACCESSIBLE_NAME,
     ACK_ICON_NAME,
     ACK_MANUAL,
     ACK_RESET,
@@ -127,6 +128,21 @@ class FrameAnalysisCellsTests(unittest.TestCase):
             self.cells.accessible_name(self.vary_ev, _ACTIVE_FRAME_COLUMN),
         )
         self.assertIsNone(self.cells.accessible_name(self.vary_ev, _NAME_COLUMN))
+
+    def test_name_cell_accessible_name_covers_warning_and_ack_icons(self) -> None:
+        """이름 셀 접근성 이름이 파일 이름과 여백 경고 아이콘, 확인 아이콘의 뜻을 함께 알리는지 검증"""
+        self.assertEqual(
+            f"both.mp4, {CROP_REVIEW_TEXT}",
+            self.cells.accessible_name(self.both_ev, _NAME_COLUMN),
+        )
+        self.cells.set_acknowledged({"both.mp4": ACK_RESET}, active=True)
+        self.assertEqual(
+            f"both.mp4, {ACK_ICON_ACCESSIBLE_NAME}",
+            self.cells.accessible_name(self.both_ev, _NAME_COLUMN),
+        )
+        self.assertEqual(
+            [ACK_ICON_NAME], self._names(self.both_ev, _NAME_COLUMN)
+        )
 
     def test_review_tooltip_appends_the_vary_sentence_when_both_flags_apply(self) -> None:
         result = self.view.result("both.mp4")

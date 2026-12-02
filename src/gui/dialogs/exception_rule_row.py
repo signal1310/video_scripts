@@ -11,9 +11,11 @@ from PyQt6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, QTimer, pyq
 from PyQt6.QtGui import (
     QColor,
     QEnterEvent,
+    QFocusEvent,
     QMouseEvent,
     QPainter,
     QPaintEvent,
+    QPen,
 )
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -53,11 +55,11 @@ SWITCH_DISABLED_OPACITY: float = 0.45
 
 
 class RuleSwitch(QCheckBox):
-    """가로 on/off 스위치. 트랙과 손잡이를 직접 그리고 마우스 클릭으로만 전환함
+    """가로 on/off 스위치. 트랙과 손잡이를 직접 그리고 마우스 클릭이나 키보드로 전환함
 
     - QCheckBox를 써서 접근성 트리에 확인 상태(checked)와 켜기/끄기 역할이 그대로 노출됨
     - 지표를 직접 그리므로 QSS의 지표 규칙을 쓰지 않음
-    - 포커스를 받지 않아 Space, Enter가 스위치를 바꾸지 못하고 마우스 클릭만 전환함
+    - 포커스를 받아 Tab으로 이동해 Space, Enter로 전환할 수 있고, 포커스가 있으면 테두리를 그림
     """
 
     def __init__(self, checked: bool, palette: ThemePalette, parent: QWidget | None = None) -> None:
@@ -67,7 +69,7 @@ class RuleSwitch(QCheckBox):
         self.setAccessibleName(SWITCH_ACCESSIBLE_NAME)
         self.setToolTip(SWITCH_TOOLTIP)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setFixedSize(SWITCH_TOTAL_WIDTH_PX, SWITCH_TOTAL_HEIGHT_PX)
         self._palette = palette
         self._hovered = False
@@ -93,12 +95,42 @@ class RuleSwitch(QCheckBox):
         self.update()
         super().leaveEvent(a0)
 
+    def focusInEvent(self, a0: QFocusEvent | None) -> None:
+        """포커스를 받으면 테두리를 그리도록 다시 그림"""
+        super().focusInEvent(a0)
+        self.update()
+
+    def focusOutEvent(self, a0: QFocusEvent | None) -> None:
+        """포커스를 잃으면 테두리를 지우도록 다시 그림"""
+        super().focusOutEvent(a0)
+        self.update()
+
     def sizeHint(self) -> QSize:
         """스위치 고정 크기"""
         return QSize(SWITCH_TOTAL_WIDTH_PX, SWITCH_TOTAL_HEIGHT_PX)
 
+    def _paint_focus_ring(self, painter: QPainter) -> None:
+        """포커스가 있으면 스위치 둘레에 강조 테두리를 그림"""
+        if not self.hasFocus():
+            return
+        pen = QPen(QColor(self._palette.accent_blue))
+        pen.setWidth(SWITCH_FOCUS_RING_PX)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        inset = SWITCH_FOCUS_RING_PX / 2
+        painter.drawRoundedRect(
+            QRectF(
+                inset,
+                inset,
+                SWITCH_TOTAL_WIDTH_PX - SWITCH_FOCUS_RING_PX,
+                SWITCH_TOTAL_HEIGHT_PX - SWITCH_FOCUS_RING_PX,
+            ),
+            SWITCH_TOTAL_HEIGHT_PX / 2,
+            SWITCH_TOTAL_HEIGHT_PX / 2,
+        )
+
     def paintEvent(self, a0: QPaintEvent | None) -> None:
-        """트랙과 손잡이를 그림"""
+        """트랙과 손잡이를 그리고 포커스가 있으면 테두리를 그림"""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         ring = SWITCH_FOCUS_RING_PX
@@ -130,6 +162,8 @@ class RuleSwitch(QCheckBox):
         painter.drawEllipse(
             QRectF(knob_x, knob_y, SWITCH_KNOB_DIAMETER_PX, SWITCH_KNOB_DIAMETER_PX)
         )
+        painter.setOpacity(1.0)
+        self._paint_focus_ring(painter)
         painter.end()
 
 

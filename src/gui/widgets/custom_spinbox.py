@@ -20,6 +20,10 @@ PAGE_STEP_MULTIPLIER: int = 10
 AUTO_REPEAT_DELAY_MS: int = 350
 AUTO_REPEAT_INTERVAL_MS: int = 60
 SPIN_CHEVRON_SIZE: int = 10
+STEP_UP_ACCESSIBLE_NAME: str = "값 올리기"
+STEP_UP_TOOLTIP: str = "입력한 값을 한 단계 올립니다."
+STEP_DOWN_ACCESSIBLE_NAME: str = "값 내리기"
+STEP_DOWN_TOOLTIP: str = "입력한 값을 한 단계 내립니다."
 OPTIONAL_MIN_BOUND: float = -1_000_000_000.0
 OPTIONAL_MAX_BOUND: float = 1_000_000_000.0
 _PARTIAL_NUMERIC_TOKENS: frozenset[str] = frozenset({"-", ".", "-.", "+"})
@@ -36,7 +40,6 @@ class _BaseCustomSpinBox(QFrame, ThemeAwareMixin):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("CustomSpinBox")
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._wheel_requires_focus: bool = wheel_requires_focus
         self._suffix: str = ""
         self._prefix: str = ""
@@ -59,6 +62,10 @@ class _BaseCustomSpinBox(QFrame, ThemeAwareMixin):
         self.edit.installEventFilter(self)
         main_layout.addWidget(self.edit, stretch=1)
 
+        # - 바깥 프레임은 Tab 순서에서 빼고 입력란만 포커스를 받아, 스핀박스마다 Tab이 한 번만 멈추게 함
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setFocusProxy(self.edit)
+
         self.suffix_label = QLabel(self)
         self.suffix_label.setObjectName("SpinSuffix")
         self.suffix_label.setVisible(False)
@@ -69,9 +76,21 @@ class _BaseCustomSpinBox(QFrame, ThemeAwareMixin):
         btn_col.setSpacing(1)
 
         pal = get_active_palette()
-        self.btn_up = self._create_step_button("SpinStepUp", "chevron-up", pal)
+        self.btn_up = self._create_step_button(
+            "SpinStepUp",
+            "chevron-up",
+            pal,
+            accessible_name=STEP_UP_ACCESSIBLE_NAME,
+            tooltip=STEP_UP_TOOLTIP,
+        )
         self.btn_up.clicked.connect(self.stepUp)
-        self.btn_down = self._create_step_button("SpinStepDown", "chevron-down", pal)
+        self.btn_down = self._create_step_button(
+            "SpinStepDown",
+            "chevron-down",
+            pal,
+            accessible_name=STEP_DOWN_ACCESSIBLE_NAME,
+            tooltip=STEP_DOWN_TOOLTIP,
+        )
         self.btn_down.clicked.connect(self.stepDown)
 
         btn_col.addWidget(self.btn_up)
@@ -79,13 +98,22 @@ class _BaseCustomSpinBox(QFrame, ThemeAwareMixin):
         main_layout.addLayout(btn_col)
 
     def _create_step_button(
-        self, obj_name: str, icon_name: str, palette: ThemePalette
+        self,
+        obj_name: str,
+        icon_name: str,
+        palette: ThemePalette,
+        *,
+        accessible_name: str,
+        tooltip: str,
     ) -> QPushButton:
         btn = QPushButton(self)
         btn.setObjectName(obj_name)
         btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
         btn.setIcon(get_icon(icon_name, palette=palette, size=SPIN_CHEVRON_SIZE))
+        # - 아이콘만 쓰는 버튼이라 접근성 이름과 툴팁으로 기능을 알림
+        btn.setAccessibleName(accessible_name)
+        btn.setToolTip(tooltip)
         btn.setAutoRepeat(True)
         btn.setAutoRepeatDelay(AUTO_REPEAT_DELAY_MS)
         btn.setAutoRepeatInterval(AUTO_REPEAT_INTERVAL_MS)

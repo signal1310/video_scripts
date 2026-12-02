@@ -85,7 +85,7 @@ def build_view_menu(
     theme_group.setExclusive(True)
     theme_actions: dict[str, QAction] = {}
     for mode, label in (
-        (ThemeManager.MODE_SYSTEM, "시스템 설정 따라가기"),
+        (ThemeManager.MODE_SYSTEM, "시스템 설정 따름"),
         (ThemeManager.MODE_DARK, "다크 테마"),
         (ThemeManager.MODE_LIGHT, "라이트 테마"),
     ):
@@ -137,7 +137,7 @@ def build_view_menu(
     act_compact_table.setCheckable(True)
 
     act_reset_sort = ctx.create_action(
-        "기본 정렬로 복원",
+        "정렬 초기화",
         callbacks.on_reset_sort or (lambda: None),
         action_id="view.reset_sort",
         icon_name="rotate-ccw",

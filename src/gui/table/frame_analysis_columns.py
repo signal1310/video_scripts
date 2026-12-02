@@ -157,6 +157,7 @@ def tier_display(tier_key: str) -> str:
 MARGINS_VARY_ICON_NAME: str = "margins-vary"
 # - 확인 처리로 고정된 행에 보이는 흐린 확인 아이콘
 ACK_ICON_NAME: str = "check"
+ACK_ICON_ACCESSIBLE_NAME: str = "확인한 활성 화면"
 # - 확인한 방법별 안내. 칩 필터 안에 고정된 행의 아이콘 툴팁과 접근성에 씀
 ACK_MANUAL_TIP: str = "확인함: 직접 지정한 활성 화면을 쓰기로 했습니다."
 ACK_RESET_TIP: str = "확인함: 자동 감지 결과를 그대로 쓰기로 했습니다."

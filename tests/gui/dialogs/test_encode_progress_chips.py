@@ -82,6 +82,16 @@ class JobChipTests(unittest.TestCase):
         self.assertEqual(chip.toolTip(), "3. clip.mp4")
         self.assertEqual(chip.accessibleName(), "3. clip.mp4")
 
+    def test_phase_badge_is_in_the_tooltip_and_accessible_name(self) -> None:
+        """배지 상태가 툴팁과 접근성 이름에 함께 담기고, 배지를 지우면 원래 이름으로 돌아가는지 검증"""
+        chip = JobChip(3, "clip.mp4")
+        chip.set_phase("재시도", "재시도 중입니다.")
+        self.assertEqual(chip.toolTip(), "3. clip.mp4\n재시도 중입니다.")
+        self.assertIn("재시도", chip.accessibleName())
+        chip.set_phase("")
+        self.assertEqual(chip.toolTip(), "3. clip.mp4")
+        self.assertEqual(chip.accessibleName(), "3. clip.mp4")
+
     def test_space_key_selects_the_chip(self) -> None:
         """탭으로 포커스를 준 칩은 스페이스바로 선택됨"""
         chip = JobChip(1, "a.mp4")

@@ -58,6 +58,7 @@ NAV_CATEGORIES: tuple[NavCategory, ...] = (
     NavCategory(3, "인코딩", "encode-clapper"),
     NavCategory(4, "단축키", "keyboard"),
 )
+NAV_TOOLTIP_TEMPLATE: str = "{label} 설정을 엽니다."
 
 RESULTS_INDEX: int = 5
 RESULTS_LABEL: str = "전체 결과"
@@ -82,7 +83,7 @@ class NavButton(QToolButton):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.setText(label)
-        self.setToolTip(label)
+        self.setToolTip(NAV_TOOLTIP_TEMPLATE.format(label=label))
         self.setAccessibleName(label)
         self.setIconSize(QSize(NAV_ICON_SIZE, NAV_ICON_SIZE))
         self.badge = QLabel(self)
@@ -347,12 +348,15 @@ class SettingsSidebar(QWidget, ThemeAwareMixin):
         )
         if self._auto_compact:
             tip = "창 폭이 좁아 아이콘 레일로 표시합니다."
+            name = "사이드바 자동 접힘"
         elif compact:
-            tip = "범주 이름 펼치기"
+            tip = "사이드바를 펼쳐 범주 이름을 표시합니다."
+            name = "사이드바 펼치기"
         else:
-            tip = "범주 이름 접기"
+            tip = "사이드바를 접어 아이콘만 표시합니다."
+            name = "사이드바 접기"
         self.btn_toggle.setToolTip(tip)
-        self.btn_toggle.setAccessibleName(tip)
+        self.btn_toggle.setAccessibleName(name)
 
     def _effective_compact(self) -> bool:
         return self._auto_compact or self._manual_collapsed

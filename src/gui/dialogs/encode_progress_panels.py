@@ -64,7 +64,7 @@ RESULT_STATUS_ORDER: tuple[str, ...] = (
 RETRY_ACCESSIBLE_NAME: str = "재시도"
 RETRY_TIP: str = "결과 파일을 원본 자리로 다시 옮깁니다. 실패하면 교체 대기로 남습니다."
 REPLACE_ACCESSIBLE_NAME: str = "그대로 교체"
-REPLACE_TIP: str = "크기가 급증한 결과 파일을 확인 없이 원본 자리에 옮깁니다. 원본은 보관 폴더로 옮겨집니다."
+REPLACE_TIP: str = "크기가 급증한 결과 파일을 확인 후 원본 자리에 옮깁니다. 원본은 보관 폴더로 옮겨집니다."
 FORFEIT_ACCESSIBLE_NAME: str = "교체 포기"
 FORFEIT_TIP: str = "이 영상을 실패로 두고 재시도하지 않습니다. 원본과 결과 파일은 그대로 남습니다."
 REVEAL_ACCESSIBLE_NAME: str = "위치 열기"
@@ -406,6 +406,8 @@ class ResultList(QWidget):
             retry_badge.setObjectName("EncodeDecodeRetryBadge")
             retry_badge.setToolTip(DECODE_RETRY_TIP)
             head.addWidget(retry_badge)
+        else:
+            retry_badge = None
         if line.replace_pending or line.leftover or line.part_left or line.compare_target:
             head.addWidget(self._action_cell(line, row))
         outer.addLayout(head)
@@ -419,12 +421,19 @@ class ResultList(QWidget):
         reason.setVisible(bool(line.reason))
         outer.addWidget(reason)
         if self._palette is not None:
-            self._style_row(row, badge, reason, line)
+            self._style_row(row, badge, reason, line, retry_badge)
         row_tip = "\n".join(part for part in (line.path_text, line.reason) if part)
         row.setToolTip(row_tip)
         return row
 
-    def _style_row(self, row: QWidget, badge: QLabel, reason: QLabel, line: ResultLine) -> None:
+    def _style_row(
+        self,
+        row: QWidget,
+        badge: QLabel,
+        reason: QLabel,
+        line: ResultLine,
+        retry_badge: QLabel | None = None,
+    ) -> None:
         palette = self._palette
         if palette is None:
             return
@@ -434,6 +443,13 @@ class ResultList(QWidget):
             background, foreground, border = colors
             badge.setStyleSheet(
                 f"QLabel#EncodeStatusBadge {{ background: {background}; color: {foreground};"
+                f" border: 1px solid {border}; border-radius: {BADGE_RADIUS_PX}px; padding: 1px 8px; font-weight: 600; }}"
+            )
+        # - 디코드 재시도 배지는 상태 배지와 달리 고정 대기색 알약으로 칠해 일반 글자와 구분
+        if retry_badge is not None:
+            background, foreground, border = palette.badge_pending
+            retry_badge.setStyleSheet(
+                f"QLabel#EncodeDecodeRetryBadge {{ background: {background}; color: {foreground};"
                 f" border: 1px solid {border}; border-radius: {BADGE_RADIUS_PX}px; padding: 1px 8px; font-weight: 600; }}"
             )
         reason.setStyleSheet(f"color: {palette.text_muted};")

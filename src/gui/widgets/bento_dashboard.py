@@ -282,8 +282,9 @@ class BentoDashboard(QWidget):
                 "• 키프레임 인코딩: 구간 이동이 끊기지 않도록 키프레임 간격을 1초로 인코딩하는 영상"
             ),
         )
+        # - 분석 전에는 측정값이 없으므로 0이 아니라 "-"로 표시해 실제 0과 구분
         self.card_net_saved.update_content(
-            "0.00 GB 절약",
+            "-",
             "과화질 절약 − 키프레임 인코딩 증가",
             tooltip=(
                 "과화질 인코딩 절약(+)에서 키프레임 인코딩 증가분(-)을 뺀 순 절약량입니다.\n"
@@ -292,7 +293,7 @@ class BentoDashboard(QWidget):
             ),
         )
         self.card_workload.update_content(
-            "0분",
+            "-",
             "실제 처리 길이 집계 대기",
             tooltip=(
                 "파일 용량(MB)이 아니라, 실제로 인코딩할 영상들의 총 재생 길이(작업량)입니다.\n"
@@ -300,8 +301,8 @@ class BentoDashboard(QWidget):
             ),
         )
         self.card_excluded.update_content(
-            "0분 절약",
-            "제외분 절약 가능 +0.0 MB",
+            "-",
+            "제외분 절약 가능 -",
             tooltip=(
                 "과화질이지만 절약 효과가 작아 인코딩에서 자동으로 제외한 파일입니다.\n"
                 "• 절약 미달: 예상 절약량이 '최소 총 절약량' 미만인 파일\n"
@@ -325,8 +326,13 @@ class BentoDashboard(QWidget):
         orig_gb = report.total_orig_mb / MB_PER_GB
         after_gb = report.total_expected_after_mb / MB_PER_GB
         net_gb = report.net_saved_mb / MB_PER_GB
+        # - 순 변화가 늘어난 경우 음수 "절약" 대신 "증가"로 표기해 방향을 오해하지 않게 함
+        if report.net_saved_mb < 0:
+            net_text = f"{abs(net_gb):,.2f} GB 증가 ({abs(report.net_saved_pct):.1f}%)"
+        else:
+            net_text = f"{net_gb:,.2f} GB 절약 ({report.net_saved_pct:.1f}%)"
         self.card_net_saved.update_content(
-            f"{net_gb:,.2f} GB 절약 ({report.net_saved_pct:.1f}%)",
+            net_text,
             f"{orig_gb:,.2f} → {after_gb:,.2f} GB",
             tooltip=(
                 f"현재 총 용량: {report.total_orig_mb:,.1f} MB ({orig_gb:,.2f} GB)\n"

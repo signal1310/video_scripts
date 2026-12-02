@@ -723,6 +723,16 @@ class PreviewSettingsPanelTests(GuiTestCase):
         self.assertEqual(self.ui.preview_seek_seconds, 30)
         self.assertEqual(len(self.changes), 1)
 
+    def test_theme_change_updates_reset_position_icon(self) -> None:
+        """테마를 바꾸면 다시 쓰는 설정 패널의 위치 초기화 아이콘 색도 새 팔레트로 갱신되는지 검증"""
+        from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
+
+        self.panel.apply_theme(DARK_PALETTE)
+        dark = self.panel._btn_reset_position.icon().pixmap(14, 14).toImage()
+        self.panel.apply_theme(LIGHT_PALETTE)
+        light = self.panel._btn_reset_position.icon().pixmap(14, 14).toImage()
+        self.assertNotEqual(dark, light)
+
     def test_background_row_writes_the_choice_and_the_outline_check(self) -> None:
         """배경 색 콤보와 영상 테두리 체크가 UI 상태에 바로 쓰이고 변경을 알리는지 검증"""
         self.assertEqual(self._combo(1).currentData(), "black")

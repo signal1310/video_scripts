@@ -11,7 +11,7 @@ from src.gui.menus.menu_callbacks import MenuBarCallbacks
 
 ANALYZE_MODE_LABELS: tuple[tuple[str, str, str], ...] = (
     (DEFAULT_ANALYZE_MODE, "빠른 분석 (고속)", "zap"),
-    ("full", "정밀 분석 (키프레임 포함)", "analyze"),
+    ("full", "정밀 분석", "analyze"),
     (FRAME_ANALYZE_MODE, "화질 분석 (축소 후보 포함)", "film"),
 )
 ANALYZE_MODE_COMMAND_IDS: dict[str, str] = {
@@ -63,7 +63,7 @@ def build_analysis_menu(
         status_tip="키프레임 측정을 생략하고 해상도, 비트레이트를 빠르게 분석합니다.",
     )
     act_analyze_full = ctx.create_action(
-        "정밀 분석 (키프레임 포함)",
+        "정밀 분석",
         callbacks.on_analyze_full,
         action_id="analyze.run_full",
         icon_name="analyze",

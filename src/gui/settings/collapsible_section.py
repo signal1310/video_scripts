@@ -16,7 +16,11 @@ from src.gui.theme import ThemeAwareMixin
 
 
 class TwistieHeader(QFrame):
-    """마우스 클릭 및 키보드(Space, Enter) 포커스 선택을 지원하는 헤더 프레임"""
+    """마우스 클릭 및 키보드(Space, Enter) 포커스 선택을 지원하는 헤더 프레임
+
+    - 접근성 이름으로 이 헤더가 섹션을 접고 펴는 역할임을 알림
+    - 키를 누르고 있을 때 반복되는 자동 반복 입력은 한 번만 처리
+    """
 
     clicked = pyqtSignal()
 
@@ -25,6 +29,7 @@ class TwistieHeader(QFrame):
         self.setObjectName("TwistieHeader")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName("섹션 접기/펼치기")
 
     def mousePressEvent(self, event: QMouseEvent | None) -> None:
         """좌클릭 시 섹션 토글 시그널 방출"""
@@ -35,10 +40,17 @@ class TwistieHeader(QFrame):
         super().mousePressEvent(event)
 
     def keyPressEvent(self, event: QKeyEvent | None) -> None:
-        """Space/Enter 키 입력 시 섹션 토글 시그널 방출"""
+        """Space/Enter 키 입력 시 섹션 토글 시그널 방출, 토글 키의 자동 반복 입력은 무시
+
+        - 화살표, PageDown 같은 이동 키의 자동 반복은 그대로 넘겨 스크롤과 포커스 이동을 살림
+        """
         if event is None:
             return
-        if event.key() in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+        toggle_keys = (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        if event.isAutoRepeat() and event.key() in toggle_keys:
+            event.accept()
+            return
+        if event.key() in toggle_keys:
             self.clicked.emit()
         super().keyPressEvent(event)
 

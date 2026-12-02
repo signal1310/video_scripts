@@ -54,6 +54,13 @@ DISCARD_BODY: str = (
 )
 DISCARD_REPLACE_BUTTON_TEXT: str = "폐기"
 DISCARD_CANCEL_TEXT: str = "취소"
+REPLACE_DESIGNATED_TITLE: str = "원본을 교체할까요?"
+REPLACE_DESIGNATED_BODY: str = (
+    "결과 파일을 원본 자리에 배치해 원본 영상 파일을 바꿉니다. 이 교체는 되돌릴 수 없으며, "
+    "결과 용량이 원본보다 커졌더라도 그대로 배치합니다."
+)
+REPLACE_DESIGNATED_BUTTON_TEXT: str = "원본 교체"
+REPLACE_DESIGNATED_CANCEL_TEXT: str = "취소"
 
 
 class ResumeChoice(Enum):
@@ -191,3 +198,21 @@ def ask_discard_replace(parent: QWidget) -> bool:
     box.setEscapeButton(cancel)
     box.exec()
     return box.clickedButton() is discard
+
+
+def ask_replace_designated(parent: QWidget) -> bool:
+    """원본 교체 확인. 원본 교체를 고르면 참, 취소나 닫기는 거짓(기본 포커스는 취소)
+
+    - 원본을 되돌릴 수 없이 바꾸므로 실행 전에 한 번 더 확인
+    """
+    box = QMessageBox(parent)
+    box.setWindowTitle(REPLACE_DESIGNATED_TITLE)
+    box.setText(REPLACE_DESIGNATED_BODY)
+    replace = box.addButton(
+        REPLACE_DESIGNATED_BUTTON_TEXT, QMessageBox.ButtonRole.DestructiveRole
+    )
+    cancel = box.addButton(REPLACE_DESIGNATED_CANCEL_TEXT, QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(cancel)
+    box.setEscapeButton(cancel)
+    box.exec()
+    return box.clickedButton() is replace

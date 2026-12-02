@@ -225,13 +225,15 @@ class JobChip(QPushButton):
         self._applied_pre_encode = pre_encode
 
     def set_phase(self, badge: str, tip: str = "") -> None:
-        """샘플 확인이나 재시도 배지를 표시하고 칩 툴팁을 갱신. 빈 문자열이면 퍼센트 표시로 복귀"""
+        """샘플 확인이나 재시도 배지를 표시하고 칩 툴팁과 접근성 이름을 갱신. 빈 문자열이면 퍼센트 표시로 복귀"""
         self._phase_badge = badge
         if badge:
             self._percent.setText(badge)
-            self.setToolTip(f"{self._full_title}\n{tip}" if tip else self._full_title)
-        else:
-            self.setToolTip(f"{self._full_title}\n{tip}" if tip else self._full_title)
+        self.setToolTip(f"{self._full_title}\n{tip}" if tip else self._full_title)
+        # - 접근성 이름은 항상 보이는 배지 상태를 담아 화면 읽기 프로그램이 진행 단계를 알 수 있게 함
+        self.setAccessibleName(
+            f"{self._full_title} {badge}" if badge else self._full_title
+        )
 
     def apply_palette(self, palette: ThemePalette) -> None:
         """팔레트 토큰으로 칠함. 선택한 칩은 이름 글자를 기본 글자 색과 굵기로 강조"""

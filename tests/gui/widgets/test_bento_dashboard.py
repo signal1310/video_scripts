@@ -137,11 +137,31 @@ class BentoDashboardLayoutTests(unittest.TestCase):
         self.assertGreater(self.dashboard.card_files.minimumSizeHint().width(), 0)
 
     def test_reset_puts_every_card_back_to_placeholder_values(self) -> None:
-        """초기화가 네 카드를 대기 문구로 되돌리는지 검증"""
+        """초기화가 네 카드를 대기 문구로 되돌리고 미측정 값을 0이 아닌 -로 두는지 검증"""
         self.dashboard.reset()
         self.assertEqual(self.dashboard.card_files.value_label.text(), "0개")
         self.assertEqual(self.dashboard.card_files.sub_label.text(), "폴더 분석 대기 중")
         self.assertTrue(self.dashboard.card_files.toolTip())
+        self.assertEqual(self.dashboard.card_net_saved.value_label.text(), "-")
+        self.assertEqual(self.dashboard.card_workload.value_label.text(), "-")
+        self.assertEqual(self.dashboard.card_excluded.value_label.text(), "-")
+        self.assertEqual(
+            self.dashboard.card_excluded.sub_label.text(), "제외분 절약 가능 -"
+        )
+        self.assertNotIn("0.00 GB 절약", self.dashboard.card_net_saved.value_label.text())
+        self.assertNotIn("0분", self.dashboard.card_workload.value_label.text())
+
+    def test_negative_net_saving_reads_as_increase(self) -> None:
+        """순 변화가 늘어난 보고서는 음수 절약이 아니라 증가로 표기하는지 검증"""
+        report = make_report(
+            [make_eval(video=make_video(filename="a.mp4"))],
+            net_saved_mb=-512.0,
+        )
+        self.dashboard.update_from_report(report)
+        text = self.dashboard.card_net_saved.value_label.text()
+        self.assertIn("GB 증가", text)
+        self.assertNotIn("-", text.split("GB")[0])
+        self.assertNotIn("절약", text)
 
     def test_update_from_report_fills_all_cards(self) -> None:
         """평가 결과가 네 카드의 값과 보조 줄을 채우고 툴팁을 남기는지 검증"""

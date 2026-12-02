@@ -196,7 +196,7 @@ def show_header_context_menu(view: TableContextHost, pos: QPoint) -> None:
     menu.addSeparator()
     add_menu_action(
         menu,
-        "기본 정렬로 복원",
+        "정렬 초기화",
         view.reset_table_sort,
         icon_name="rotate-ccw",
         palette=p,

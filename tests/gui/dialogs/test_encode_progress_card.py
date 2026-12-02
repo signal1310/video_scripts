@@ -209,6 +209,28 @@ class JobCardTests(unittest.TestCase):
                 self.card.apply_palette(other)
                 self.assertIn(other.progress_fill, self.card._bar.styleSheet())
 
+    def test_apply_palette_redraws_card_icons_for_the_new_theme(self) -> None:
+        """테마를 바꾸면 이미 만들어진 카드의 일시중지, 중지, 범례 아이콘도 새 팔레트 색으로 다시 그리는지 검증"""
+        self.card.apply_palette(DARK_PALETTE)
+        dark_pause = self.card._pause_btn.icon().pixmap(16, 16).toImage()
+        dark_info = self.card._info_label.pixmap()
+        assert dark_info is not None
+        self.card.apply_palette(LIGHT_PALETTE)
+        light_pause = self.card._pause_btn.icon().pixmap(16, 16).toImage()
+        light_info = self.card._info_label.pixmap()
+        assert light_info is not None
+        self.assertNotEqual(dark_pause, light_pause)
+        self.assertNotEqual(
+            dark_info.toImage(), light_info.toImage()
+        )
+        # - 일시중지 상태에서 테마를 바꾸면 재생 아이콘을 유지한 채 새 색으로 칠함
+        self.card.set_paused(True)
+        self.card.apply_palette(DARK_PALETTE)
+        self.assertFalse(self.card._pause_btn.icon().isNull())
+        self.assertNotEqual(
+            self.card._pause_btn.icon().pixmap(16, 16).toImage(), light_pause
+        )
+
     def test_apply_card_phase_switches_the_card_and_chip_bar_colors(self) -> None:
         """품질 시험 이벤트는 카드와 칩 막대를 주황으로, 본 인코딩 이벤트는 기본색으로 되돌림"""
         self.card.apply_palette(DARK_PALETTE)

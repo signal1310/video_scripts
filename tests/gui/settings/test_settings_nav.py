@@ -112,6 +112,14 @@ class TestSettingsNav(unittest.TestCase):
         self.assertEqual(self.sidebar.width(), WIDTH_EXPANDED)
         self.assertTrue(self.sidebar.btn_toggle.isEnabled())
 
+    def test_toggle_button_uses_noun_phrase_name_and_polite_tooltip(self) -> None:
+        """접기 버튼의 접근성 이름은 명사구, 툴팁은 존댓말 문장인지 검증"""
+        self.assertEqual(self.sidebar.btn_toggle.accessibleName(), "사이드바 접기")
+        self.assertTrue(self.sidebar.btn_toggle.toolTip().endswith("표시합니다."))
+        self.sidebar.toggle_collapsed()
+        self.assertEqual(self.sidebar.btn_toggle.accessibleName(), "사이드바 펼치기")
+        self.assertTrue(self.sidebar.btn_toggle.toolTip().endswith("표시합니다."))
+
     def test_badges_show_counts_and_hide_zero(self) -> None:
         """일치 개수 배지가 양수만 표시되고 전체 결과는 0건도 표시하는지 검증"""
         self.sidebar.set_badges({0: 3, 1: 0})
@@ -180,7 +188,8 @@ class TestSettingsNav(unittest.TestCase):
         button.set_badge(12)
         self.assertEqual(button.text(), "판별 기준")
         self.assertEqual(button.accessibleName(), "판별 기준")
-        self.assertEqual(button.toolTip(), "판별 기준")
+        self.assertTrue(button.toolTip().startswith("판별 기준"))
+        self.assertTrue(button.toolTip().endswith("엽니다."))
         self.assertLessEqual(button.badge.geometry().right(), button.width())
         button.set_compact(True)
         self.assertLessEqual(button.badge.geometry().right(), button.width())

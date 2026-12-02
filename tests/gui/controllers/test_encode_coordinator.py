@@ -949,11 +949,23 @@ class EncodeCoordinatorTests(unittest.TestCase):
         refresh.assert_not_called()
         self.assertIn("공유 위반", notice.call_args.args[2])
 
-    def test_replace_designated_needs_no_confirmation_and_refreshes_after_it(self) -> None:
-        """그대로 교체는 확인 없이 실행기에 넘기고 성공하면 행을 다시 읽음(TERMINOLOGY)"""
+    def test_replace_designated_needs_confirmation_and_refreshes_after_it(self) -> None:
+        """그대로 교체는 원본 교체 확인 창을 거쳐 실행기에 넘기고 성공하면 행을 다시 읽음(AGENTS 3.1절)"""
         self._start_with_views()
         path = resolve_source_filepath(self.root, "a.mp4")
         with (
+            mock.patch.object(
+                item_actions_module, "ask_replace_designated", return_value=False
+            ) as ask,
+            mock.patch.object(EncodeController, "replace_designated") as replace,
+        ):
+            self.coordinator._items.replace_designated(path)
+            ask.assert_called_once()
+            replace.assert_not_called()
+        with (
+            mock.patch.object(
+                item_actions_module, "ask_replace_designated", return_value=True
+            ),
             mock.patch.object(EncodeController, "replace_designated", return_value=True) as replace,
             mock.patch.object(self.coordinator._items, "_refresh_batch") as refresh,
         ):

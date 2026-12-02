@@ -19,6 +19,7 @@ from tests._gui_helpers import GuiTestCase
 _APP = QApplication.instance() or QApplication([])
 # - PyQt6 스텁이 QTest.mouseClick을 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
 _send_mouse_click: Callable[..., None] = QTest.mouseClick
+_send_key: Callable[..., None] = QTest.keyClick
 
 
 class RuleSwitchTests(GuiTestCase):
@@ -39,15 +40,19 @@ class RuleSwitchTests(GuiTestCase):
             module.SWITCH_TRACK_WIDTH_PX,
         )
 
-    def test_switch_never_takes_focus_and_keeps_default_key_handling(self) -> None:
-        """스위치가 포커스를 받지 않고 키 입력 처리도 덧붙이지 않아 Space, Enter로 바뀌지 않는지 검증"""
+    def test_switch_takes_focus_and_toggles_with_space(self) -> None:
+        """스위치가 키보드 포커스를 받아 Tab으로 이동하고 Space로 전환되는지 검증"""
         switch = RuleSwitch(True, LIGHT_PALETTE)
         self.addCleanup(switch.deleteLater)
         switch.show()
         _APP.processEvents()
-        self.assertEqual(switch.focusPolicy(), Qt.FocusPolicy.NoFocus)
-        self.assertNotIn("keyPressEvent", RuleSwitch.__dict__)
-        self.assertTrue(switch.isChecked())
+        self.assertEqual(switch.focusPolicy(), Qt.FocusPolicy.StrongFocus)
+        switch.setFocus()
+        _APP.processEvents()
+        self.assertTrue(switch.hasFocus())
+        _send_key(switch, Qt.Key.Key_Space)
+        self.assertFalse(switch.isChecked())
+        self.assertFalse(switch.grab().isNull())
 
     def test_clicking_either_end_of_the_drawn_track_toggles_the_switch(self) -> None:
         switch = RuleSwitch(False, LIGHT_PALETTE)

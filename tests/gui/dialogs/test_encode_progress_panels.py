@@ -368,6 +368,25 @@ class ResultActionTests(unittest.TestCase):
         self.assertEqual(badges[0].text(), DECODE_RETRY_BADGE)
         self.assertEqual(badges[0].toolTip(), DECODE_RETRY_TIP)
 
+    def test_decode_retry_badge_is_styled_as_a_pill_with_palette_tokens(self) -> None:
+        """디코드 재시도 배지가 일반 글자가 아니라 팔레트 대기색 알약으로 칠해지는지 검증"""
+        from src.gui.styles.palettes import DARK_PALETTE
+
+        self.results.apply_palette(DARK_PALETTE)
+        self.results.set_lines(
+            [ResultLine("a.mp4", "", "완료", "", "", source_path=self.done, decode_retry=True)]
+        )
+        item = self.results._list.item(0)
+        assert item is not None
+        widget = self.results._list.itemWidget(item)
+        assert widget is not None
+        badge = widget.findChildren(QLabel, "EncodeDecodeRetryBadge")[0]
+        sheet = badge.styleSheet()
+        self.assertIn("QLabel#EncodeDecodeRetryBadge", sheet)
+        self.assertIn(DARK_PALETTE.badge_pending[0], sheet)
+        self.assertIn(DARK_PALETTE.badge_pending[1], sheet)
+        self.assertIn("border-radius", sheet)
+
     def test_row_without_decode_retry_has_no_badge(self) -> None:
         """CPU 디코딩 재시도가 없는 행에는 배지를 두지 않음"""
         self.results.set_lines([ResultLine("a.mp4", "", "완료", "", "", source_path=self.done)])

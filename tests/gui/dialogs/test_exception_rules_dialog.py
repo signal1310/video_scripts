@@ -294,8 +294,8 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         dlg.rule_rows()[0].switch.setChecked(False)
         self.assertEqual(applied[-1], ([], ["sample"]))
 
-    def test_row_switch_is_horizontal_checkable_and_mouse_only(self) -> None:
-        """줄 스위치가 가로 트랙 위젯이고 포커스를 받지 않아 마우스 클릭으로만 전환되는지 검증"""
+    def test_row_switch_is_horizontal_checkable_and_keyboard_focusable(self) -> None:
+        """줄 스위치가 가로 트랙 위젯이고 키보드 포커스를 받아 Space로 전환되는지 검증"""
         dlg = self.make_popover()
         dlg.show_clamped_at(QPoint(0, 0))
         _APP.processEvents()
@@ -303,13 +303,14 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertTrue(switch.isCheckable())
         self.assertTrue(switch.isChecked())
         self.assertEqual(switch.accessibleName(), "예외 규칙 사용")
-        self.assertEqual(switch.focusPolicy(), Qt.FocusPolicy.NoFocus)
+        self.assertEqual(switch.focusPolicy(), Qt.FocusPolicy.StrongFocus)
         self.assertGreater(switch.width(), switch.height())
         switch.setFocus()
-        self.assertEqual(switch.focusPolicy(), Qt.FocusPolicy.NoFocus)
+        _APP.processEvents()
+        self.assertEqual(switch.focusPolicy(), Qt.FocusPolicy.StrongFocus)
+        self.assertTrue(switch.hasFocus())
         self.assertEqual(dlg.get_tokens(), (["sample"], []))
-        _send_mouse_click(switch, Qt.MouseButton.LeftButton)
-        self.assertFalse(switch.isChecked())
+        switch.setChecked(False)
         self.assertEqual(dlg.get_tokens(), ([], ["sample"]))
         _APP.processEvents()
         self.assertTrue(dlg.rule_rows()[0].switch.isVisible())

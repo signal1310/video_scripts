@@ -248,7 +248,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         self.assertEqual(dialog.sidebar.width(), 52)
         self.assertTrue(dialog.sidebar.is_compact())
         self.assertEqual(dialog.sidebar.button(2).text(), "판별 기준")
-        self.assertEqual(dialog.sidebar.button(2).toolTip(), "판별 기준")
+        self.assertEqual(dialog.sidebar.button(2).toolTip(), "판별 기준 설정을 엽니다.")
 
         dialog.resize(720, 620)
         _APP.processEvents()
@@ -261,7 +261,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         _APP.processEvents()
         dialog.sidebar.toggle_collapsed()
         self.assertEqual(dialog.sidebar.width(), 52)
-        self.assertEqual(dialog.sidebar.btn_toggle.accessibleName(), "범주 이름 펼치기")
+        self.assertEqual(dialog.sidebar.btn_toggle.accessibleName(), "사이드바 펼치기")
         dialog.sidebar.toggle_collapsed()
         self.assertEqual(dialog.sidebar.width(), WIDTH_EXPANDED)
         dialog.resize(560, 620)

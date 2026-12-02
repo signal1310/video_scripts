@@ -43,6 +43,8 @@ from src.gui.media_stage import (
 )
 from src.gui.preview.preview_info_items import INFO_GROUPS, INFO_MODE_LABELS, info_label
 from src.gui.styles.icons import get_active_palette, get_icon
+from src.gui.styles.palettes import ThemePalette
+from src.gui.theme import ThemeAwareMixin
 from src.gui.widgets.floating_popup import FloatingPopupFrame
 
 _PANEL_WIDTH_PX: int = 340
@@ -97,7 +99,7 @@ class PreviewOrderList(QListWidget):
         self.reordered.emit()
 
 
-class PreviewSettingsPanel(QWidget):
+class PreviewSettingsPanel(QWidget, ThemeAwareMixin):
     """미리 보기 설정을 모아 보여 주고 바꾸는 패널, 바뀐 값은 UI 상태에 바로 쓰고 changed로 알림
 
     - 단축키 설정은 단축키 화면이 맡아 이 패널에 두지 않음
@@ -140,13 +142,11 @@ class PreviewSettingsPanel(QWidget):
         self._label_scale.setFixedWidth(_SCALE_LABEL_WIDTH_PX)
         self._label_scale.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self._btn_reset_position = QToolButton(self)
-        self._btn_reset_position.setIcon(
-            get_icon(_RESET_ICON, color=get_active_palette().text_primary, size=_ICON_SIZE_PX)
-        )
         self._btn_reset_position.setFixedSize(_RESET_BUTTON_SIZE_PX, _RESET_BUTTON_SIZE_PX)
         self._btn_reset_position.setToolTip(_RESET_TIP)
         self._btn_reset_position.setAccessibleName(_RESET_TEXT)
         self._btn_reset_position.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._set_reset_icon(get_active_palette())
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -170,6 +170,17 @@ class PreviewSettingsPanel(QWidget):
         self._combo_layout.currentIndexChanged.connect(self._on_layout_changed)
         self._slider_scale.valueChanged.connect(self._on_scale_changed)
         self._btn_reset_position.clicked.connect(self._on_reset_position)
+        self.init_theme_listener()
+
+    def _set_reset_icon(self, palette: ThemePalette) -> None:
+        """위치 초기화 버튼 아이콘을 팔레트 글자색으로 그림"""
+        self._btn_reset_position.setIcon(
+            get_icon(_RESET_ICON, palette=palette, size=_ICON_SIZE_PX)
+        )
+
+    def apply_theme(self, palette: ThemePalette) -> None:
+        """테마가 바뀌면 다시 쓰는 팝업의 위치 초기화 아이콘 색도 현재 팔레트로 갱신"""
+        self._set_reset_icon(palette)
 
     def refresh(self) -> None:
         """UI 상태의 현재 값으로 모든 조작 요소를 맞춤, 값 변경 신호는 내보내지 않음"""

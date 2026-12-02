@@ -35,7 +35,7 @@ def build_edit_menu(
     edit_menu = menu_bar.addMenu("편집(&E)")
     assert edit_menu is not None
     act_focus_search = ctx.create_action(
-        "검색 포커스",
+        "검색창으로 이동",
         callbacks.on_focus_search,
         action_id="edit.focus_search",
         icon_name="search",
@@ -49,7 +49,7 @@ def build_edit_menu(
         status_tip="검색어 및 모든 열 필터를 기본값으로 초기화합니다.",
     )
     act_exception_editor = ctx.create_action(
-        "예외 규칙 편집기...",
+        "예외 규칙...",
         callbacks.on_open_exception_editor,
         action_id="edit.exception_editor",
         icon_name="sliders",

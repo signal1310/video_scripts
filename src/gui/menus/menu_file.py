@@ -36,7 +36,7 @@ def build_file_menu(
     file_menu = menu_bar.addMenu("파일(&F)")
     assert file_menu is not None
     act_open_dir = ctx.create_action(
-        "작업 폴더 열기...",
+        "작업 폴더 선택...",
         callbacks.on_browse_dir,
         action_id="file.open_dir",
         icon_name="folder-open",

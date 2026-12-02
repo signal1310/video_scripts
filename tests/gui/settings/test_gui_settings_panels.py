@@ -772,11 +772,11 @@ class TestShortcutsPanelTab(GuiSettingsTestCase):
         panel = ShortcutsPanel(show_search=False)
         self.addCleanup(panel.close)
 
-        panel.apply_search("검색 포커스")
+        panel.apply_search("검색창으로 이동")
 
         self.assertTrue(panel.is_row_visible("edit.focus_search"))
         self.assertFalse(panel.is_row_visible("view.show_logs"))
-        self.assertEqual(panel.search_edit.text(), "검색 포커스")
+        self.assertEqual(panel.search_edit.text(), "검색창으로 이동")
         panel.apply_search("")
         self.assertTrue(panel.is_row_visible("view.show_logs"))
 
@@ -803,7 +803,7 @@ class TestShortcutsPanelTab(GuiSettingsTestCase):
         # - 'Ctrl+F'는 'Ctrl+F1'의 부분 문자열이므로 상단 영역 접기 명령도 일치함
         self.assertTrue(panel.is_row_visible("view.toggle_top_area"))
 
-        panel.search_edit.setText("검색 포커스")
+        panel.search_edit.setText("검색창으로 이동")
         self.assertTrue(panel.is_group_visible("filter_table"))
         self.assertFalse(panel.is_group_visible("app_view"))
 
@@ -923,7 +923,7 @@ class TestShortcutsPanelTab(GuiSettingsTestCase):
             self.assertFalse(panel.set_shortcut_for("file.edit_path", "Ctrl+O"))
             self.assertEqual(panel.current_overrides(), {})
             self.assertEqual(ask.call_args.args[1], "단축키 중복 확인")
-            self.assertIn("'작업 폴더 열기' 명령에 지정되어 있습니다", ask.call_args.args[2])
+            self.assertIn("'작업 폴더 선택' 명령에 지정되어 있습니다", ask.call_args.args[2])
 
         with patch(
             "src.gui.settings.shortcuts_panel.QMessageBox.question",

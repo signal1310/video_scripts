@@ -96,6 +96,28 @@ class TestGUIWidgetsModule(GuiTestCase):
         spin.edit.setText("50")
         self.assertEqual(spin.value(), 50)
 
+    def test_custom_spinbox_step_buttons_have_accessibility_and_single_tab_stop(self) -> None:
+        """스텝 버튼이 접근성 이름과 툴팁을 갖고, 스핀박스마다 Tab이 한 번만 멈추는지 검증"""
+        from src.gui.widgets.custom_spinbox import (
+            STEP_DOWN_ACCESSIBLE_NAME,
+            STEP_UP_ACCESSIBLE_NAME,
+        )
+
+        spin = CustomIntegerSpinBox()
+        self.addCleanup(spin.deleteLater)
+        self.assertEqual(spin.btn_up.accessibleName(), STEP_UP_ACCESSIBLE_NAME)
+        self.assertTrue(spin.btn_up.toolTip())
+        self.assertEqual(spin.btn_down.accessibleName(), STEP_DOWN_ACCESSIBLE_NAME)
+        self.assertTrue(spin.btn_down.toolTip())
+        self.assertEqual(
+            spin.btn_up.focusPolicy(), Qt.FocusPolicy.NoFocus
+        )
+        self.assertEqual(
+            spin.btn_down.focusPolicy(), Qt.FocusPolicy.NoFocus
+        )
+        self.assertEqual(spin.focusPolicy(), Qt.FocusPolicy.NoFocus)
+        self.assertIs(spin.focusProxy(), spin.edit)
+
     def test_split_analyze_button_modes_and_signals(self) -> None:
         """SplitAnalyzeButton의 기본 모드(빠른 스캔), 모드 전환, 툴팁 및 시그널 방출을 검증"""
         split_btn = SplitAnalyzeButton()
@@ -595,8 +617,8 @@ class TestGUIWidgetsModule(GuiTestCase):
 
         dash = BentoDashboard()
         self.assertEqual(dash.card_files.value_label.text(), "0개")
-        self.assertEqual(dash.card_workload.value_label.text(), "0분")
-        self.assertEqual(dash.card_excluded.value_label.text(), "0분 절약")
+        self.assertEqual(dash.card_workload.value_label.text(), "-")
+        self.assertEqual(dash.card_excluded.value_label.text(), "-")
 
         v_enc = VideoProps("enc.mp4", 1280, 720, 0, 30.0, 3000, 128, 100.0, 120.0, "h264", 1.0)
         v_low = VideoProps("low.mp4", 1280, 720, 0, 30.0, 3000, 128, 20.0, 600.0, "h264", 1.0)
@@ -652,7 +674,7 @@ class TestGUIWidgetsModule(GuiTestCase):
         self.assertIn("분당 미달: 1개", dash.card_excluded.toolTip())
 
         dash.reset()
-        self.assertEqual(dash.card_workload.value_label.text(), "0분")
+        self.assertEqual(dash.card_workload.value_label.text(), "-")
 
     def test_exception_rules_dialog_crud_validation_and_toggle(self) -> None:
         """예외 규칙 팝오버의 추가, 중복/구문 검증, 삭제, 전체 토글, 되돌리기를 검증"""

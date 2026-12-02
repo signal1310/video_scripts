@@ -176,7 +176,7 @@ class TestHeaderContextMenu(unittest.TestCase):
         """열 밖을 클릭하면 열 필터 항목 없이 표시 토글과 복원 항목만 나옴을 검증"""
         actions = self._header_menu(QPoint(5000, 5))
         self.assertFalse([text for text in actions if "열 필터" in text])
-        self.assertIn("기본 정렬로 복원", actions)
+        self.assertIn("정렬 초기화", actions)
 
     def test_column_toggles_follow_visibility_and_protect_name_and_last_column(self) -> None:
         """열마다 체크 토글이 제공되고, 이름 열과 마지막 남은 표시 열은 끌 수 없으며, 토글이 호스트에 전달됨을 검증"""
@@ -197,12 +197,12 @@ class TestHeaderContextMenu(unittest.TestCase):
     def test_reset_sort_is_enabled_only_when_sorted_and_reset_columns_always(self) -> None:
         """정렬 복원은 정렬 상태가 있을 때만 활성화되고, 열 구성 복원은 항상 호출 가능함을 검증"""
         actions = self._header_menu()
-        self.assertFalse(actions["기본 정렬로 복원"].isEnabled())
+        self.assertFalse(actions["정렬 초기화"].isEnabled())
         self.host.proxy_model.sort(VideoTableModel.COL_SIZE, Qt.SortOrder.DescendingOrder)
         actions = self._header_menu()
-        self.assertTrue(actions["기본 정렬로 복원"].isEnabled())
+        self.assertTrue(actions["정렬 초기화"].isEnabled())
 
-        actions["기본 정렬로 복원"].trigger()
+        actions["정렬 초기화"].trigger()
         actions[RESET_COLUMNS_TEXT].trigger()
         self.assertEqual(self.host.calls, [("reset_sort", None), ("reset_columns", None)])
 

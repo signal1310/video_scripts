@@ -25,6 +25,7 @@ from src.gui.table.frame_analysis_columns import (
     ACTIVE_FRAME_KEEP_FULL_TEXT,
     ACTIVE_FRAME_MANUAL_NAME,
     ACTIVE_FRAME_VR_TEXT,
+    CROP_REVIEW_TEXT,
     crop_review_tooltip,
 )
 from src.gui.table.table_cell_tooltips import ratio_cell_tip
@@ -525,8 +526,8 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
         self.assertEqual(active_tip, crop_review_tooltip(ActiveRegion(1836, 1008, 42, 36, True, dark_outliers_ignored=True)))
         self.assertIn("여백 확인 필요", active_tip)
         self.assertIn("1836x1008", active_tip)
-        self.assertEqual(self.model.data(active, _ACCESSIBLE), "여백 확인 필요")
-        self.assertIsNone(self.model.data(name, _ACCESSIBLE))
+        self.assertEqual(self.model.data(active, _ACCESSIBLE), CROP_REVIEW_TEXT)
+        self.assertEqual(self.model.data(name, _ACCESSIBLE), f"a.mp4, {CROP_REVIEW_TEXT}")
         self.assertEqual(self.model.data(active, _BACKGROUND), QColor(palette.badge_pending[0]))
         self.assertIsNone(self.model.data(self.model.index(1, VideoTableModel.COL_ACTIVE_FRAME), _DECORATION))
         self.assertIsNone(self.model.data(self.model.index(1, VideoTableModel.COL_NAME), _BACKGROUND))

@@ -4,7 +4,7 @@ import html
 from collections.abc import Callable
 
 from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
-from PyQt6.QtGui import QMouseEvent, QShowEvent
+from PyQt6.QtGui import QKeyEvent, QMouseEvent, QShowEvent
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -60,6 +60,8 @@ CROP_SCAN_CANCEL_TIP: str = "진행 중인 여백 감지를 중단합니다."
 FRAME_ANALYSIS_CANCEL_NAME: str = "화질 분석 중단"
 CROP_SCAN_CANCEL_NAME: str = "여백 감지 중단"
 REEVALUATION_STATUS_TEXT: str = "판별 기준 재계산 중..."
+CHIP_ACCESSIBLE_NAME: str = "인코딩 진행 상황"
+SUMMARY_TOGGLE_ACCESSIBLE_NAME: str = "상세 합계 전환"
 
 
 class EncodeFooterChip(QFrame, ThemeAwareMixin):
@@ -77,6 +79,9 @@ class EncodeFooterChip(QFrame, ThemeAwareMixin):
         # - QSS 배경색을 그리려면 스타일 배경 속성이 필요
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        # - 키보드로도 인코딩 창을 열 수 있도록 포커스를 받고 접근성 이름을 둠
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAccessibleName(CHIP_ACCESSIBLE_NAME)
         self._status: EncodeChipStatus = EncodeChipStatus(
             state=CHIP_STATE_IDLE, done=0, total=0, percent=0, tooltip=""
         )
@@ -128,6 +133,18 @@ class EncodeFooterChip(QFrame, ThemeAwareMixin):
             return
         super().mousePressEvent(event)
 
+    def keyPressEvent(self, event: QKeyEvent | None) -> None:
+        """Space/Enter 키 입력을 인코딩 창 열기 요청으로 바꿈"""
+        if event is not None and event.key() in (
+            Qt.Key.Key_Space,
+            Qt.Key.Key_Return,
+            Qt.Key.Key_Enter,
+        ):
+            self.encode_window_requested.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
     def eventFilter(self, a0: QObject | None, a1: QEvent | None) -> bool:
         """안쪽 진행 막대와 글자를 눌러도 같은 요청을 내고 부모로 넘기지 않음"""
         if isinstance(a1, QMouseEvent) and a1.type() == QEvent.Type.MouseButtonPress:
@@ -144,19 +161,27 @@ class EncodeFooterChip(QFrame, ThemeAwareMixin):
 
 
 class _ToggleSummaryLabel(QLabel):
-    """표시와 선택 요약이 함께 있을 때 좌클릭으로 상세 범위를 전환하는 라벨"""
+    """표시와 선택 요약이 함께 있을 때 좌클릭으로 상세 범위를 전환하는 라벨
+
+    - 전환 가능한 동안에는 포커스를 받아 Space, Enter로도 같은 전환을 할 수 있음
+    """
 
     def __init__(self, on_click: Callable[[], None], parent: QWidget | None = None) -> None:
         super().__init__("", parent)
         self._on_click = on_click
         self._toggleable: bool = False
         self.setObjectName("FooterSummaryText")
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setAccessibleName(SUMMARY_TOGGLE_ACCESSIBLE_NAME)
 
     def set_toggleable(self, enabled: bool) -> None:
-        """전환 가능 여부에 따라 포인터 커서 표시를 맞춤"""
+        """전환 가능 여부에 따라 포인터 커서와 포커스 정책을 맞춤"""
         self._toggleable = enabled
         self.setCursor(
             Qt.CursorShape.PointingHandCursor if enabled else Qt.CursorShape.ArrowCursor
+        )
+        self.setFocusPolicy(
+            Qt.FocusPolicy.StrongFocus if enabled else Qt.FocusPolicy.NoFocus
         )
 
     def mousePressEvent(self, ev: QMouseEvent | None) -> None:
@@ -166,6 +191,18 @@ class _ToggleSummaryLabel(QLabel):
             ev.accept()
             return
         super().mousePressEvent(ev)
+
+    def keyPressEvent(self, ev: QKeyEvent | None) -> None:
+        """Space/Enter 키 입력을 상세 범위 전환으로 처리"""
+        if (
+            self._toggleable
+            and ev is not None
+            and ev.key() in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        ):
+            self._on_click()
+            ev.accept()
+            return
+        super().keyPressEvent(ev)
 
 
 class FooterBar(QFrame, ThemeAwareMixin):

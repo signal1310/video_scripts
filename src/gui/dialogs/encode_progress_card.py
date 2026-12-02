@@ -39,7 +39,7 @@ from src.core.encode.encode_progress_view import (
 from src.core.evaluation.sample_tuner import DECISION_KEEP_ORIGINAL
 from src.core.quality_target import format_cq_value
 from src.gui.dialogs.encode_graph_legend import GraphLegend
-from src.gui.styles.icons import create_icon_button, get_icon, set_button_icon
+from src.gui.styles.icons import create_icon_button, get_active_palette, get_icon, set_button_icon
 from src.gui.styles.palettes import ThemePalette
 from src.gui.widgets.bitrate_graph import BitrateGraph
 from src.service.encode.encode_events import (
@@ -376,16 +376,16 @@ class JobCard(QFrame):
             grid.setColumnStretch(column, 1)
         self._graph = BitrateGraph(self)
         self._legend = GraphLegend(self)
-        info = QLabel(self)
-        info.setPixmap(get_icon("info", size=INFO_ICON_PX).pixmap(INFO_ICON_PX, INFO_ICON_PX))
-        info.setToolTip(LEGEND_TIP)
-        info.setAccessibleName("그래프 범례")
+        self._info_label = QLabel(self)
+        self._set_info_icon(get_active_palette())
+        self._info_label.setToolTip(LEGEND_TIP)
+        self._info_label.setAccessibleName("그래프 범례")
         graph_title = QLabel("순간 비트레이트", self)
         graph_title.setToolTip(GRAPH_TITLE_TIP)
         graph_head = QHBoxLayout()
         graph_head.addWidget(graph_title)
         graph_head.addStretch(1)
-        graph_head.addWidget(info)
+        graph_head.addWidget(self._info_label)
         self._retry_notice = QLabel(self)
         self._retry_notice.setObjectName("EncodeRetryNotice")
         self._retry_notice.setWordWrap(True)
@@ -410,6 +410,14 @@ class JobCard(QFrame):
         layout.addWidget(self._graph)
         layout.addWidget(self._legend)
         layout.addWidget(self._notice)
+
+    def _set_info_icon(self, palette: ThemePalette) -> None:
+        """범례 안내 아이콘을 팔레트 글자색으로 다시 그림"""
+        self._info_label.setPixmap(
+            get_icon("info", palette=palette, size=INFO_ICON_PX).pixmap(
+                INFO_ICON_PX, INFO_ICON_PX
+            )
+        )
 
     def eventFilter(self, a0: QObject | None, a1: QEvent | None) -> bool:
         """카드 본문 왼쪽 더블클릭은 영상 열기 요청. 버튼이 받은 더블클릭은 버튼 쪽에서 끝남"""
@@ -439,7 +447,12 @@ class JobCard(QFrame):
     def set_paused(self, paused: bool) -> None:
         """일시중지 여부에 맞춰 버튼 아이콘과 툴팁을 바꾸고, 재개하면 장시간 안내를 숨김"""
         self._paused = paused
-        set_button_icon(self._pause_btn, "play" if paused else "pause", pad_right=0)
+        set_button_icon(
+            self._pause_btn,
+            "play" if paused else "pause",
+            palette=self._palette,
+            pad_right=0,
+        )
         self._pause_btn.setToolTip(ITEM_RESUME_TIP if paused else ITEM_PAUSE_TIP)
         if not paused:
             self._notice.setVisible(False)
@@ -481,12 +494,20 @@ class JobCard(QFrame):
         self._applied_pre_encode = pre_encode
 
     def apply_palette(self, palette: ThemePalette) -> None:
-        """카드 바탕은 내용 층 색, 테두리는 구분선 색으로 두어 창 바탕과 층을 나눔"""
+        """카드 바탕은 내용 층 색, 테두리는 구분선 색으로 두어 창 바탕과 층을 나눔
+
+        - 이미 만들어진 카드도 테마를 바꾸면 아이콘 색이 현재 팔레트를 따르도록 다시 그림
+        """
         self._palette = palette
         self.setStyleSheet(
             f"QFrame#EncodeJobCard {{ background: {palette.bg_card}; border: 1px solid {palette.border_subtle};"
             f" border-radius: 8px; }}"
         )
+        set_button_icon(
+            self._pause_btn, "play" if self._paused else "pause", palette=palette, pad_right=0
+        )
+        set_button_icon(self._stop_btn, "x", palette=palette, pad_right=0)
+        self._set_info_icon(palette)
         self._bar.setStyleSheet(bar_style(palette, pre_encode=self._pre_encode))
         self._applied_pre_encode = self._pre_encode
         bg, fg, bd = palette.badge_pending

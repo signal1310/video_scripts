@@ -10,6 +10,7 @@ from src.core.analysis.frame_analysis import ActiveRegion
 from src.core.models import ActiveFrame, VideoEvaluation
 from src.gui.styles.palettes import ThemePalette
 from src.gui.table.frame_analysis_columns import (
+    ACK_ICON_ACCESSIBLE_NAME,
     ACK_ICON_NAME,
     ACTIVE_FRAME_KEEP_FULL_ICON,
     ACTIVE_FRAME_MANUAL_ICON,
@@ -106,10 +107,19 @@ class FrameAnalysisCells:
         return self._acknowledged.get(filename)
 
     def accessible_name(self, ev: VideoEvaluation, col: int) -> str | None:
-        """활성 화면 셀이나 여백 확인 필요 셀의 접근성 이름. 그 밖의 셀은 None
+        """이름, 활성 화면 셀의 접근성 이름. 그 밖의 셀은 None
 
+        - 이름 셀은 파일 이름 뒤에 확인 아이콘의 뜻과 여백 확인 필요를 접근성 이름으로 알림
+        - 접근성 이름이 셀 표시 글자를 대신하므로 파일 이름을 앞에 둠
         - 사용자 지정 활성 화면은 연필 아이콘의 뜻을 접근성 이름으로 알림
         """
+        if col == self._name_column:
+            filename = ev.video.filename
+            if self.acknowledged_kind(filename) is not None:
+                return f"{filename}, {ACK_ICON_ACCESSIBLE_NAME}"
+            if self.review_region(ev) is not None:
+                return f"{filename}, {CROP_REVIEW_TEXT}"
+            return None
         if col != self._active_frame_column:
             return None
         if self.review_region(ev) is not None:

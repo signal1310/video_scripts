@@ -105,6 +105,20 @@ class ResumeDialogTests(unittest.TestCase):
             self.assertFalse(ask_discard_replace(self.parent))
         exec_box.assert_called_once()
 
+    def test_replace_designated_confirmation_explains_irreversible_replace(self) -> None:
+        """그대로 교체 확인은 원본 교체 경고 문구를 쓰고, 닫기나 취소는 거짓을 돌려줌"""
+        from src.gui.dialogs import encode_resume_dialogs as module
+
+        with (
+            mock.patch.object(QMessageBox, "exec", return_value=0) as exec_box,
+            mock.patch.object(QMessageBox, "setText") as set_text,
+        ):
+            self.assertFalse(module.ask_replace_designated(self.parent))
+        exec_box.assert_called_once()
+        self.assertTrue(module.REPLACE_DESIGNATED_BODY.endswith("배치합니다."))
+        self.assertTrue(module.REPLACE_DESIGNATED_BODY.startswith("결과 파일을 원본 자리에 배치해"))
+        self.assertTrue(set_text.called)
+
 
 class ResumeCleanupChoiceTests(unittest.TestCase):
     """기록 밖 임시 파일이 있을 때만 정리 버튼이 있고, 누르면 정리 선택을 돌려줌"""

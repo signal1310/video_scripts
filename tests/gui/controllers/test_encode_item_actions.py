@@ -76,18 +76,36 @@ class ItemActionsWithBatchTests(_ItemActionCase):
             self.assertTrue(self.actions.reveal_leftover("a.mp4"))
         self.assertEqual(notice.call_args.args[2], LEFTOVER_MISSING_TEXT)
 
-    def test_replace_designated_confirms_nothing_and_refreshes_after_it(self) -> None:
-        """그대로 교체는 확인 없이 실행기에 넘기고 성공하면 행을 다시 읽으며, 거부되면 실행 중 안내"""
+    def test_replace_designated_asks_for_confirmation_before_it_runs(self) -> None:
+        """그대로 교체는 원본 교체 확인을 거쳐 실행기에 넘기고, 취소하면 실행하지 않으며, 거부되면 실행 중 안내"""
         self.batch = (7, EncodeSettings.from_config(ClassifierConfig()))
+        with mock.patch.object(
+            encode_item_actions, "ask_replace_designated", return_value=False
+        ) as ask:
+            self.actions.replace_designated("a.mp4")
+        ask.assert_called_once()
+        self.controller.replace_designated.assert_not_called()
+        self.refresh.assert_not_called()
+
         self.controller.replace_designated.return_value = True
-        with mock.patch.object(encode_item_actions.QMessageBox, "information") as notice:
+        with (
+            mock.patch.object(
+                encode_item_actions, "ask_replace_designated", return_value=True
+            ),
+            mock.patch.object(encode_item_actions.QMessageBox, "information") as notice,
+        ):
             self.actions.replace_designated("a.mp4")
         self.controller.replace_designated.assert_called_once_with(7, self.batch[1], "a.mp4")
         self.refresh.assert_called_once_with(7)
         notice.assert_not_called()
 
         self.controller.replace_designated.return_value = False
-        with mock.patch.object(encode_item_actions.QMessageBox, "information") as notice:
+        with (
+            mock.patch.object(
+                encode_item_actions, "ask_replace_designated", return_value=True
+            ),
+            mock.patch.object(encode_item_actions.QMessageBox, "information") as notice,
+        ):
             self.actions.replace_designated("a.mp4")
         self.assertEqual(notice.call_args.args[2], encode_item_actions.REPLACE_BUSY_TEXT)
 

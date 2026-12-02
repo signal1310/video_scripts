@@ -6,7 +6,7 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QEvent, QPointF, Qt
-from PyQt6.QtGui import QMouseEvent
+from PyQt6.QtGui import QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from src.core.encode.encode_batch_book import (
@@ -19,9 +19,11 @@ from src.gui.styles.palettes import DARK_PALETTE
 from src.gui.styles.stylesheet import build_stylesheet
 from src.gui.widgets.footer_bar import (
     _CHIP_BAR_HEIGHT_PX,
+    CHIP_ACCESSIBLE_NAME,
     CHIP_STATE_PROPERTY,
     EncodeFooterChip,
     FooterBar,
+    _ToggleSummaryLabel,
 )
 
 _APP = QApplication.instance() or QApplication([])
@@ -57,6 +59,22 @@ class EncodeFooterChipStateTests(unittest.TestCase):
     def test_chip_is_hidden_until_a_batch_gives_a_status(self) -> None:
         """시작 전에는 칩이 보이지 않는지 검증"""
         self.assertFalse(self.chip.isVisibleTo(self.host))
+
+    def test_chip_takes_focus_and_is_keyboard_activatable(self) -> None:
+        """칩이 포커스를 받고 접근성 이름을 가지며 Space, Enter로 창 요청을 보내는지 검증"""
+        self.assertEqual(self.chip.focusPolicy(), Qt.FocusPolicy.StrongFocus)
+        self.assertEqual(self.chip.accessibleName(), CHIP_ACCESSIBLE_NAME)
+        events: list[bool] = []
+        self.chip.encode_window_requested.connect(lambda: events.append(True))
+        for key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            event = QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier)
+            self.chip.keyPressEvent(event)
+        self.assertEqual(events, [True, True, True])
+        # - 매핑되지 않은 키는 기본 처리로 넘김
+        self.chip.keyPressEvent(
+            QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_A, Qt.KeyboardModifier.NoModifier)
+        )
+        self.assertEqual(events, [True, True, True])
 
     def test_running_state_shows_progress_bar_and_percent_text(self) -> None:
         """실행 중에는 미니 진행 막대와 처리 수, 퍼센트를 함께 보이는지 검증"""
@@ -149,6 +167,30 @@ class FooterEncodeChipClickTests(unittest.TestCase):
         )
         self.assertFalse(self.chip.eventFilter(self.chip.progress_bar, event))
         self.assertEqual(self.requests, [])
+
+
+class ToggleSummaryLabelTests(unittest.TestCase):
+    """요약 라벨이 전환 가능할 때만 포커스를 받고 키로 전환하는지 검증"""
+
+    def test_toggleable_label_takes_focus_and_handles_keys(self) -> None:
+        calls: list[bool] = []
+        label = _ToggleSummaryLabel(lambda: calls.append(True))
+        self.addCleanup(label.deleteLater)
+        self.assertEqual(label.focusPolicy(), Qt.FocusPolicy.NoFocus)
+        label.set_toggleable(True)
+        self.assertEqual(label.focusPolicy(), Qt.FocusPolicy.StrongFocus)
+        self.assertTrue(label.accessibleName())
+        for key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            label.keyPressEvent(
+                QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier)
+            )
+        self.assertEqual(calls, [True, True, True])
+        label.set_toggleable(False)
+        self.assertEqual(label.focusPolicy(), Qt.FocusPolicy.NoFocus)
+        label.keyPressEvent(
+            QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier)
+        )
+        self.assertEqual(calls, [True, True, True])
 
 
 class FooterFrameAnalysisTests(unittest.TestCase):

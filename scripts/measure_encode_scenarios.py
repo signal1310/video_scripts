@@ -83,7 +83,8 @@ def _ff(*args: str) -> None:
         raise RuntimeError(f"합성 입력 생성 실패: {result.stderr[-400:]}")
 
 
-def _sha256(path: Path) -> str:
+def sha256(path: Path) -> str:
+    """파일 전체 바이트의 sha256 16진 문자열"""
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
@@ -136,7 +137,7 @@ def _streams(path: str) -> list[dict[str, Any]]:
     return list(streams) if isinstance(streams, list) else []
 
 
-def _make_job(path: Path, root: Path, purpose: GatePurpose, quality: float = MEASURE_QUALITY) -> EncodeJob:
+def make_job(path: Path, root: Path, purpose: GatePurpose, quality: float = MEASURE_QUALITY) -> EncodeJob:
     """계획 입력을 만듦. 측정용이라 축소와 표식 검사를 제외"""
     props = extract_video_props(str(path), path.name, False)
     stat = path.stat()
@@ -177,7 +178,8 @@ def _make_unprobed_job(path: Path, root: Path, purpose: GatePurpose) -> EncodeJo
     )
 
 
-def _settings(concurrency: int, *, tag_mode: str = ENCODE_TAG_MODE_VISIBLE) -> EncodeSettings:
+def settings(concurrency: int, *, tag_mode: str = ENCODE_TAG_MODE_VISIBLE) -> EncodeSettings:
+    """측정용 배치 설정 사본(원본 보관, 같은 이름 건너뜀, NVENC)"""
     return EncodeSettings(
         encoder=NVENC_ENCODER,
         container_policy="keep",
@@ -195,7 +197,7 @@ def _settings(concurrency: int, *, tag_mode: str = ENCODE_TAG_MODE_VISIBLE) -> E
     )
 
 
-def _fresh_folder(base: Path, name: str, sources: Sequence[str], src: Path) -> Path:
+def fresh_folder(base: Path, name: str, sources: Sequence[str], src: Path) -> Path:
     """시나리오마다 입력을 새로 복사한 작업 폴더를 만듦(원본 시나리오 입력은 보존)"""
     folder = base / name
     if folder.exists():
@@ -206,20 +208,22 @@ def _fresh_folder(base: Path, name: str, sources: Sequence[str], src: Path) -> P
     return folder
 
 
-def _run_batch(
+def run_batch(
     history_path: Path,
     settings: EncodeSettings,
     folder: Path,
     jobs: Sequence[EncodeJob],
     factory: Callable[[Sequence[str], Callable[[str], None]], EncodeProcess] | None = None,
 ) -> tuple[EncodeRunner, EncodeHistory, int]:
+    """작업 기록을 열고 배치를 만든 뒤 실행기를 돌려줌(호출자가 run 호출)"""
     history = EncodeHistory(str(history_path))
     batch_id = create_batch(history, settings, str(folder), jobs)
     runner = EncodeRunner(history, settings, process_factory=factory, cpu_count=os.cpu_count() or 1)
     return runner, history, batch_id
 
 
-def _row_states(history: EncodeHistory, batch_id: int) -> dict[str, tuple[str, str]]:
+def row_states(history: EncodeHistory, batch_id: int) -> dict[str, tuple[str, str]]:
+    """원본 파일 이름별 (상태 값, 사유) 사전"""
     return {
         Path(row.source_path).name: (row.state.value, row.reason) for row in history.list_items(batch_id)
     }
@@ -239,14 +243,14 @@ def scenario_tracks(base: Path, src: Path, report: dict[str, Any]) -> None:
         "s_10bit.mp4", "s_cover.mp4", "s_multi_audio.mkv", "s_wma.wmv", "s_subs.mkv",
         "s_font.mkv", "s_data.mov", "s_rotate.mp4",
     ]
-    folder = _fresh_folder(base, "tracks", names, src)
-    jobs = [_make_job(folder / n, folder, GatePurpose.KEYFRAME_FIX) for n in names]
+    folder = fresh_folder(base, "tracks", names, src)
+    jobs = [make_job(folder / n, folder, GatePurpose.KEYFRAME_FIX) for n in names]
     history_path = base / "tracks.sqlite3"
     if history_path.exists():
         history_path.unlink()
-    runner, history, batch_id = _run_batch(history_path, _settings(3), folder, jobs)
+    runner, history, batch_id = run_batch(history_path, settings(3), folder, jobs)
     runner.run(batch_id)
-    states = _row_states(history, batch_id)
+    states = row_states(history, batch_id)
     history.close()
     rows: list[dict[str, Any]] = []
     for name in names:
@@ -375,17 +379,17 @@ def _run_tag_case(
     folder.mkdir(parents=True)
     target = folder / source_path.name
     shutil.copy2(source_path, target)
-    digest_before = _sha256(target)
-    job = _make_job(target, folder, GatePurpose.KEYFRAME_FIX)
+    digest_before = sha256(target)
+    job = make_job(target, folder, GatePurpose.KEYFRAME_FIX)
     history_path = base / f"tags_{case_name}.sqlite3"
     if history_path.exists():
         history_path.unlink()
-    runner, history, batch_id = _run_batch(history_path, _settings(1, tag_mode=tag_mode), folder, [job])
+    runner, history, batch_id = run_batch(history_path, settings(1, tag_mode=tag_mode), folder, [job])
     runner.run(batch_id)
-    state, _reason = _row_states(history, batch_id).get(source_path.name, ("missing", ""))
+    state, _reason = row_states(history, batch_id).get(source_path.name, ("missing", ""))
     history.close()
     archived = folder / "_원본보관" / source_path.name
-    archive_ok = archived.exists() and _sha256(archived) == digest_before
+    archive_ok = archived.exists() and sha256(archived) == digest_before
     if not archive_ok:
         state = f"{state}(archive_mismatch)"
     return state, _find_output(folder, source_path.name), digest_before
@@ -532,14 +536,14 @@ def scenario_tags(base: Path, src: Path, report: dict[str, Any]) -> None:
 def scenario_pause_stop(base: Path, src: Path, report: dict[str, Any]) -> None:
     """일시중지와 재개, 즉시 중지: FFmpeg 자식 프로세스 상태와 결과 정리를 확인"""
     rows: list[dict[str, Any]] = []
-    folder = _fresh_folder(base, "pause", ["s_long_1080.mp4"], src)
+    folder = fresh_folder(base, "pause", ["s_long_1080.mp4"], src)
     source = folder / "s_long_1080.mp4"
-    digest_before = _sha256(source)
-    jobs = [_make_job(source, folder, GatePurpose.KEYFRAME_FIX)]
+    digest_before = sha256(source)
+    jobs = [make_job(source, folder, GatePurpose.KEYFRAME_FIX)]
     history_path = base / "pause.sqlite3"
     if history_path.exists():
         history_path.unlink()
-    runner, history, batch_id = _run_batch(history_path, _settings(1), folder, jobs)
+    runner, history, batch_id = run_batch(history_path, settings(1), folder, jobs)
     worker = threading.Thread(target=runner.run, args=(batch_id,))
     worker.start()
     time.sleep(WAIT_BEFORE_PAUSE_SEC)
@@ -550,7 +554,7 @@ def scenario_pause_stop(base: Path, src: Path, report: dict[str, Any]) -> None:
     time.sleep(PAUSE_HOLD_SEC)
     runner.resume_all()
     worker.join(timeout=TIMEOUT_SEC)
-    final_state = _row_states(history, batch_id).get("s_long_1080.mp4", ("missing", ""))
+    final_state = row_states(history, batch_id).get("s_long_1080.mp4", ("missing", ""))
     history.close()
     rows.append(
         {
@@ -559,23 +563,23 @@ def scenario_pause_stop(base: Path, src: Path, report: dict[str, Any]) -> None:
             "status_while_paused": paused_status,
             "final_state": final_state[0],
             "archive_matches_original": (folder / "_원본보관" / "s_long_1080.mp4").exists()
-            and _sha256(folder / "_원본보관" / "s_long_1080.mp4") == digest_before,
+            and sha256(folder / "_원본보관" / "s_long_1080.mp4") == digest_before,
         }
     )
-    folder2 = _fresh_folder(base, "stop", ["s_long_1080.mp4"], src)
+    folder2 = fresh_folder(base, "stop", ["s_long_1080.mp4"], src)
     source2 = folder2 / "s_long_1080.mp4"
-    digest2 = _sha256(source2)
-    jobs2 = [_make_job(source2, folder2, GatePurpose.KEYFRAME_FIX)]
+    digest2 = sha256(source2)
+    jobs2 = [make_job(source2, folder2, GatePurpose.KEYFRAME_FIX)]
     history2_path = base / "stop.sqlite3"
     if history2_path.exists():
         history2_path.unlink()
-    runner2, history2, batch2 = _run_batch(history2_path, _settings(1), folder2, jobs2)
+    runner2, history2, batch2 = run_batch(history2_path, settings(1), folder2, jobs2)
     worker2 = threading.Thread(target=runner2.run, args=(batch2,))
     worker2.start()
     time.sleep(WAIT_BEFORE_PAUSE_SEC)
     runner2.cancel_all()
     worker2.join(timeout=TIMEOUT_SEC)
-    state2 = _row_states(history2, batch2).get("s_long_1080.mp4", ("missing", ""))
+    state2 = row_states(history2, batch2).get("s_long_1080.mp4", ("missing", ""))
     history2.close()
     leftover_parts = [p.name for p in folder2.iterdir() if p.name.endswith(".part")]
     alive = [p.name() for p in psutil.Process().children(recursive=True) if "ffmpeg" in p.name().lower()]
@@ -585,7 +589,7 @@ def scenario_pause_stop(base: Path, src: Path, report: dict[str, Any]) -> None:
             "final_state": state2[0],
             "leftover_part_files": leftover_parts,
             "ffmpeg_alive_after": alive,
-            "source_unchanged": _sha256(source2) == digest2,
+            "source_unchanged": sha256(source2) == digest2,
         }
     )
     report["pause_stop"] = rows
@@ -618,20 +622,20 @@ def scenario_failures(base: Path, src: Path, report: dict[str, Any]) -> None:
         if not (src / name).exists():
             rows.append({"case": case, "state": "skipped_missing_sample"})
             continue
-        folder = _fresh_folder(base, case, [name], src)
+        folder = fresh_folder(base, case, [name], src)
         source = folder / name
-        digest = _sha256(source)
+        digest = sha256(source)
         job = (
             _make_unprobed_job(source, folder, purpose)
             if case == "broken_input"
-            else _make_job(source, folder, purpose, quality)
+            else make_job(source, folder, purpose, quality)
         )
         history_path = base / f"{case}.sqlite3"
         if history_path.exists():
             history_path.unlink()
-        runner, history, batch_id = _run_batch(history_path, _settings(1), folder, [job], factory)
+        runner, history, batch_id = run_batch(history_path, settings(1), folder, [job], factory)
         runner.run(batch_id)
-        state, reason = _row_states(history, batch_id).get(name, ("missing", ""))
+        state, reason = row_states(history, batch_id).get(name, ("missing", ""))
         history.close()
         leftover = [p.name for p in folder.iterdir() if p.name.endswith(".part")]
         rows.append(
@@ -640,7 +644,7 @@ def scenario_failures(base: Path, src: Path, report: dict[str, Any]) -> None:
                 "state": state,
                 "reason": reason,
                 "leftover_part_files": leftover,
-                "source_unchanged": _sha256(source) == digest if source.exists() else "원본 없음",
+                "source_unchanged": sha256(source) == digest if source.exists() else "원본 없음",
                 "archive_exists": (folder / "_원본보관" / name).exists(),
             }
         )
@@ -649,25 +653,25 @@ def scenario_failures(base: Path, src: Path, report: dict[str, Any]) -> None:
 
 def scenario_preview_hold(base: Path, src: Path, report: dict[str, Any]) -> None:
     """미리 보기 중 보관 실패와 재시도: 공유 삭제를 허용하지 않는 핸들로 원본을 열어 둔 상태에서 실행"""
-    folder = _fresh_folder(base, "preview", ["s_plain.mp4"], src)
+    folder = fresh_folder(base, "preview", ["s_plain.mp4"], src)
     source = folder / "s_plain.mp4"
-    digest = _sha256(source)
-    job = _make_job(source, folder, GatePurpose.KEYFRAME_FIX)
+    digest = sha256(source)
+    job = make_job(source, folder, GatePurpose.KEYFRAME_FIX)
     history_path = base / "preview.sqlite3"
     if history_path.exists():
         history_path.unlink()
-    settings = _settings(1)
-    runner, history, batch_id = _run_batch(history_path, settings, folder, [job])
+    batch_settings = settings(1)
+    runner, history, batch_id = run_batch(history_path, batch_settings, folder, [job])
     handle = _open_shared_no_delete(source)
     try:
         runner.run(batch_id)
-        held_state, held_reason = _row_states(history, batch_id).get("s_plain.mp4", ("missing", ""))
+        held_state, held_reason = row_states(history, batch_id).get("s_plain.mp4", ("missing", ""))
         held_files = {"source": source.exists(), "part": (folder / "s_plain.mp4.part").exists(),
                       "archive": (folder / "_원본보관" / "s_plain.mp4").exists()}
     finally:
         _close_handle(handle)
     runner.retry_replace_pending(batch_id)
-    after_state, after_reason = _row_states(history, batch_id).get("s_plain.mp4", ("missing", ""))
+    after_state, after_reason = row_states(history, batch_id).get("s_plain.mp4", ("missing", ""))
     history.close()
     final = folder / "s_plain.mp4"
     report["preview_hold"] = {
@@ -677,7 +681,7 @@ def scenario_preview_hold(base: Path, src: Path, report: dict[str, Any]) -> None
         "after_retry_state": after_state,
         "after_retry_reason": after_reason,
         "archive_is_original": (folder / "_원본보관" / "s_plain.mp4").exists()
-        and _sha256(folder / "_원본보관" / "s_plain.mp4") == digest,
+        and sha256(folder / "_원본보관" / "s_plain.mp4") == digest,
         "result_present": final.exists() and final.stat().st_size > 0,
         "part_left": (folder / "s_plain.mp4.part").exists(),
     }
@@ -685,23 +689,23 @@ def scenario_preview_hold(base: Path, src: Path, report: dict[str, Any]) -> None
 
 def scenario_manual_preview(base: Path, src: Path, report: dict[str, Any]) -> None:
     """미리 보기 실물 확인(사용자 조작): 내장 창으로 원본을 연 상태에서 배치하고, 닫은 뒤 재시도"""
-    folder = _fresh_folder(base, "manual", ["s_plain.mp4"], src)
+    folder = fresh_folder(base, "manual", ["s_plain.mp4"], src)
     source = folder / "s_plain.mp4"
-    job = _make_job(source, folder, GatePurpose.KEYFRAME_FIX)
+    job = make_job(source, folder, GatePurpose.KEYFRAME_FIX)
     history_path = base / "manual.sqlite3"
     if history_path.exists():
         history_path.unlink()
-    runner, history, batch_id = _run_batch(history_path, _settings(1), folder, [job])
+    runner, history, batch_id = run_batch(history_path, settings(1), folder, [job])
     print("1단계: 내장 창으로 다음 파일을 열고 재생을 시작한 뒤 Enter", flush=True)
     print(source, flush=True)
     input()
     runner.run(batch_id)
-    held = _row_states(history, batch_id).get("s_plain.mp4", ("missing", ""))
+    held = row_states(history, batch_id).get("s_plain.mp4", ("missing", ""))
     print(f"배치 결과(재생 중): {held[0]} {held[1]}", flush=True)
     print("2단계: 미리 보기 창에서 파일을 닫은 뒤 Enter", flush=True)
     input()
     runner.retry_replace_pending(batch_id)
-    after = _row_states(history, batch_id).get("s_plain.mp4", ("missing", ""))
+    after = row_states(history, batch_id).get("s_plain.mp4", ("missing", ""))
     history.close()
     report["manual_preview"] = {"during_playback": held[0], "after_close": after[0], "after_reason": after[1]}
 

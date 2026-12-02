@@ -67,7 +67,6 @@
     "src/core/settings/app_state.py::get_state_path",
     "src/cui/sorting.py::_windows_name_order_desc",
     "src/gui/constants.py::browse_directory",
-    "src/gui/controllers/restore_resolver.py::RestoreModeResolver.cancel",
     "src/gui/controllers/session_controller.py::SessionCoordinator.remove_missing_recent_dir",
     "src/gui/controllers/session_controller.py::SessionCoordinator.schedule_preview_persist",
     "src/gui/controllers/session_controller.py::SessionCoordinator.set_recursive_scan",

@@ -1,6 +1,7 @@
 """백그라운드 워커 생성, 실행 수명주기 관리 및 작업 완료/오류 결과 반영 모듈"""
 
 import logging
+import time
 from collections.abc import Callable
 from typing import Protocol
 
@@ -14,7 +15,14 @@ from src.core.diagnostics.events import (
     describe_error,
     describe_task,
 )
-from src.core.eta import ProgressEstimate, ProgressEstimator, format_rate, format_remaining
+from src.core.eta import (
+    FULL_PERCENT,
+    ProgressEstimator,
+    ProgressRange,
+    format_progress_tooltip,
+    format_remaining,
+    scale_progress,
+)
 from src.core.formatting import format_duration_hms
 from src.core.messages import (
     MSG_WORK_CANCELLED,
@@ -22,7 +30,7 @@ from src.core.messages import (
     format_restore_finished,
     format_task_start,
 )
-from src.core.models import PERCENT_MULTIPLIER, SummaryReport
+from src.core.models import SummaryReport
 from src.gui.constants import WORKER_CANCEL_WAIT_MS, WORKER_TERMINATE_WAIT_MS
 from src.gui.controllers.frame_analysis_controller import FrameAnalysisController
 from src.gui.controllers.worker import ClassifierWorker
@@ -127,12 +135,9 @@ _ANALYZE_MODE_BY_TASK: dict[str, str] = {
 }
 
 
-def _build_progress_tooltip(estimate: ProgressEstimate) -> str:
-    """진행 막대 툴팁: 경과 시간과 분석 속도(속도가 계산된 뒤에만 표시)"""
-    text = f"경과 {format_duration_hms(estimate.elapsed_sec)}"
-    if estimate.rate_per_sec is not None:
-        text += f", 분석 속도 {format_rate(estimate.rate_per_sec)}"
-    return text
+# - 복원 평가 상태 줄: 복원 2단계 평가는 일반 분석이 아님을 드러냄
+_RESTORE_EVALUATE_STATUS: str = "이전 분석 결과 복원 중"
+_EVALUATE_STATUS: str = "분석 중"
 
 
 def format_completion_status(task_type: str, report: SummaryReport | None) -> str:
@@ -147,8 +152,17 @@ class TaskRunner:
     def __init__(self, host: WorkerHost) -> None:
         self._host = host
         self._estimator: ProgressEstimator = ProgressEstimator()
+        self._eval_estimator: ProgressEstimator = ProgressEstimator()
         self._last_current: int = 0
         self._last_total: int = 0
+        self._progress_range: ProgressRange | None = None
+        self._last_pct: int = 0
+        self._restore: bool = False
+        self._run_started: float = 0.0
+        self._probe_seen: bool = False
+        self._eval_started: bool = False
+        self._probe_total: int = 0
+        self._probe_sec_per_item: float | None = None
 
     def is_running(self) -> bool:
         """현재 백그라운드 워커가 실행 중인지 반환"""
@@ -180,17 +194,28 @@ class TaskRunner:
         label: str = "작업",
         prescan: StoredRows | None = None,
         restore: bool = False,
+        progress_range: ProgressRange | None = None,
     ) -> None:
         """ClassifierWorker 인스턴스를 생성하고 시그널을 바인딩하여 비동기 시작
 
         - restore가 참이면 시작 시 이전 결과 복원 작업. 완료 로그를 영상별 대신 요약 한 줄로 남김
         - prescan을 넘기면 복원 판정이 이미 읽은 파일 목록과 저장 행을 워커가 다시 읽지 않음
+        - progress_range를 넘기면 평가 진행을 그 구간 안 퍼센트로 이어 표시(복원 2단계). 없으면 종전처럼 0~100%
         """
         if self.is_running():
             return
         self._estimator.start()
+        self._eval_estimator.start()
         self._last_current = 0
         self._last_total = 0
+        self._progress_range = progress_range
+        self._last_pct = progress_range[0] if progress_range is not None else 0
+        self._restore = restore
+        self._run_started = time.monotonic()
+        self._probe_seen = False
+        self._eval_started = False
+        self._probe_total = 0
+        self._probe_sec_per_item = None
         options = [
             text
             for text, enabled in (("하위 폴더 포함", clf.recursive), ("강제 재분석", force_reanalyze))
@@ -198,7 +223,9 @@ class TaskRunner:
         ]
         logger.info("%s", format_task_start(label, options))
         note_event(CATEGORY_ANALYSIS, describe_task(label, ACTION_START))
-        self._host.set_progress_pending()
+        # - 복원 2단계는 판정 단계가 확정 진행률을 이미 채웠으므로 무한 진행으로 되돌리지 않음
+        if progress_range is None:
+            self._host.set_progress_pending()
         self._host.set_busy_state(True, f"{label} 진행 중...")
         worker = ClassifierWorker(
             classifier=clf,
@@ -208,6 +235,9 @@ class TaskRunner:
             prescan=prescan,
         )
         worker.progress_updated.connect(self.handle_progress)
+        # - 평가 진행은 구간을 넘긴 복원 흐름에서만 막대에 이어 그림. 일반 분석은 종전처럼 파일 진행만 표시
+        if progress_range is not None:
+            worker.evaluate_progress.connect(self.handle_evaluate_progress)
         worker.task_completed.connect(
             lambda task_type, report: self.handle_completed(
                 task_type, report, restore=restore
@@ -257,16 +287,62 @@ class TaskRunner:
 
     def handle_progress(self, current: int, total: int, filename: str) -> None:
         """진행률 표시줄 및 하단 상태 문구를 현재 파일 기준으로 갱신하고 남은 시간을 함께 표시"""
+        # - 프로빙은 파일 묶음을 나눠 훑어 total이 중간에 바뀔 수 있음. 앞 묶음의 100%가 다음 묶음을 묶지 않게 진행률과 추정을 새로 잡음
+        if self._progress_range is None and (
+            total != self._last_total or current < self._last_current
+        ):
+            self._last_pct = 0
+            self._estimator.start()
         self._last_current = current
         self._last_total = total
-        pct = round((current / max(total, 1)) * PERCENT_MULTIPLIER)
-        estimate = self._estimator.estimate(current, total)
+        self._probe_seen = True
+        self._probe_total = total
+        progress_range = self._progress_range
+        if progress_range is not None:
+            # - 복원 2단계는 파일 프로빙을 앞 절반 구간에만 그려 평가가 뒤 절반을 이어 받게 함
+            progress_range = (progress_range[0], progress_range[1] // 2)
+        self._emit_progress(current, total, f"[{current}/{total}] {filename}", progress_range)
+
+    def handle_evaluate_progress(self, current: int, total: int) -> None:
+        """평가 묶음 진행을 표시줄과 남은 시간으로 반영하고, 이미 읽은 단계가 채운 진행률보다 뒤로 가지 않게 함"""
+        progress_range = self._progress_range
+        if progress_range is not None:
+            start, span = progress_range
+            # - 프로빙이 있었으면 남은 절반 구간에서, 없었으면 넘겨받은 전체 구간에서 평가 진행을 그림
+            progress_range = (
+                (start + span // 2, span - span // 2) if self._probe_seen else progress_range
+            )
+        if not self._eval_started:
+            # - 평가 ETA가 프로빙 경과 시간으로 부풀지 않도록 첫 진입에서 추정을 새로 잡고 프로빙 표본을 고정
+            self._probe_sec_per_item = (
+                self._estimator.seconds_per_item(self._probe_total) if self._probe_seen else None
+            )
+            self._eval_estimator.start()
+            self._eval_started = True
+        self._last_current = current
+        self._last_total = total
+        status = _RESTORE_EVALUATE_STATUS if self._restore else _EVALUATE_STATUS
+        self._emit_progress(current, total, f"{status} [{current}/{total}]", progress_range)
+
+    def _emit_progress(
+        self,
+        current: int,
+        total: int,
+        status_text: str,
+        progress_range: ProgressRange | None,
+    ) -> None:
+        """진행률을 진행 구간에 맞춰 계산하고 이전 값보다 작아지지 않게 표시"""
+        effective_range = (0, FULL_PERCENT) if progress_range is None else progress_range
+        pct = max(scale_progress(current, total, effective_range), self._last_pct)
+        self._last_pct = pct
+        estimator = self._eval_estimator if self._eval_started else self._estimator
+        estimate = estimator.estimate(current, total)
         self._host.set_progress(
             pct,
             f"{pct}%, {format_remaining(estimate.remaining_sec)}",
-            _build_progress_tooltip(estimate),
+            format_progress_tooltip(estimate),
         )
-        self._host.set_status_text(f"[{current}/{total}] {filename}")
+        self._host.set_status_text(status_text)
 
     def handle_completed(
         self, task_type: str, report: SummaryReport | None, *, restore: bool = False
@@ -276,9 +352,13 @@ class TaskRunner:
         restore면 영상별 결과 줄 대신 복원 요약 한 줄만 남김
         """
         analyze_mode = _ANALYZE_MODE_BY_TASK.get(task_type)
-        if analyze_mode is not None:
+        if analyze_mode is not None and self._probe_seen:
+            # - 기록은 파일 프로빙 표본으로만 남김. 평가 건수를 프로빙 경과 시간에 나눈 값은 어느 단계와도 맞지 않음
             record_seconds_per_item(
-                analyze_mode, self._estimator.seconds_per_item(self._last_total)
+                analyze_mode,
+                self._probe_sec_per_item
+                if self._probe_sec_per_item is not None
+                else self._estimator.seconds_per_item(self._probe_total),
             )
         self._host.set_progress(100)
         self._host.set_busy_state(False)
@@ -287,7 +367,7 @@ class TaskRunner:
 
         status_text = format_completion_status(task_type, report)
         if analyze_mode is not None:
-            elapsed = self._estimator.elapsed_sec()
+            elapsed = max(time.monotonic() - self._run_started, 0.0)
             if restore and report is not None:
                 log_restore_summary(report, elapsed)
             else:

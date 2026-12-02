@@ -197,6 +197,15 @@ class TestClassifierSession(unittest.TestCase):
             self.assertIsNone(session.get_cached_report())
             self.assertFalse(session.has_cache)
 
+    def test_cached_report_has_no_progress_parameter(self) -> None:
+        """프로덕션 호출자가 없던 on_progress 인자를 세션의 캐시 재평가 경로에서 뺐는지 검증"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session = ClassifierSession(tmpdir, ClassifierConfig())
+            with self.assertRaises(TypeError):
+                session.get_cached_report(lambda d, t: None)  # type: ignore[call-arg]
+            with self.assertRaises(TypeError):
+                session.cached_report_job(None, lambda d, t: None)  # type: ignore[call-arg]
+
     def test_set_root_dir_rejects_empty_path(self) -> None:
         """빈 작업 폴더 경로를 도메인 예외로 거부함을 검증"""
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -216,7 +225,9 @@ class TestClassifierSession(unittest.TestCase):
             ):
                 session.get_summary_report(ensure_keyframe=True, prescan=prescan)
             prepare.assert_called_once_with(force_keyframe=True, prescan=prescan)
-            evaluate.assert_called_once_with(ensure_keyframe=True, prescan=prescan)
+            evaluate.assert_called_once_with(
+                ensure_keyframe=True, prescan=prescan, on_progress=None
+            )
 
             progress = MagicMock()
             session.set_callbacks(on_progress=progress, on_is_cancelled=None)

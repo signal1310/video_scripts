@@ -122,11 +122,13 @@ class StoredRowsTests(_Fixture):
     def test_cancel_returns_none_and_progress_counts_checked_files(self) -> None:
         """취소되면 결과 없음, 진행 콜백은 확인한 파일 수를 알리는지 검증"""
         self._row("a.mp4", version=5)
-        counts: list[int] = []
+        counts: list[tuple[int, int]] = []
         self.assertIsNone(probe_mod.load_stored_rows(self.store, self.root, is_cancelled=lambda: True))
-        stored = probe_mod.load_stored_rows(self.store, self.root, on_progress=counts.append)
+        stored = probe_mod.load_stored_rows(
+            self.store, self.root, on_progress=lambda d, t: counts.append((d, t))
+        )
         assert stored is not None
-        self.assertEqual(counts, [1])
+        self.assertEqual(counts, [(1, 1)])
 
     def test_missing_keyframe_marks_folder_as_not_keyframe_mode(self) -> None:
         """키프레임 값이 없는 행이 있으면 복원 분석을 키프레임 제외 방식으로 고르는지 검증"""
@@ -165,6 +167,9 @@ class NoticeTextTests(unittest.TestCase):
         self.assertIn("빠른 분석 모드에서는 분석 형식이 바뀐 영상만 다시 분석합니다.", fast_breakdown)
         self.assertIn("키프레임 교정 대상인지 알 수 없습니다.", fast_breakdown)
         self.assertEqual(format_restore_progress(40), "파일 목록 확인 중(40개)")
+        self.assertEqual(
+            format_restore_progress(40, "약 15초 남음"), "파일 목록 확인 중(40개), 약 15초 남음"
+        )
 
 
 class RestoreDisplayWindowTests(_Fixture):

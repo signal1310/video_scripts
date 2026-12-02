@@ -25,7 +25,9 @@ class AnalyzeExecutorTests(unittest.TestCase):
         outcome = _execute_analyze_fast(clf, stored)
 
         clf.include_keyframe_interval.assert_called_once_with(False)
-        clf.get_summary_report.assert_called_once_with(ensure_keyframe=False, prescan=stored)
+        clf.get_summary_report.assert_called_once_with(
+            ensure_keyframe=False, prescan=stored, on_progress=None
+        )
         self.assertIsNotNone(outcome.report)
 
     def test_full_executor_forwards_prescan_rows(self) -> None:
@@ -37,7 +39,9 @@ class AnalyzeExecutorTests(unittest.TestCase):
         outcome = _execute_analyze_full(clf, stored)
 
         clf.include_keyframe_interval.assert_called_once_with(True, eager_prepare=False)
-        clf.get_summary_report.assert_called_once_with(ensure_keyframe=True, prescan=stored)
+        clf.get_summary_report.assert_called_once_with(
+            ensure_keyframe=True, prescan=stored, on_progress=None
+        )
         self.assertIsNotNone(outcome.report)
 
 
@@ -73,6 +77,19 @@ class ClassifierWorkerTests(unittest.TestCase):
         worker._handle_progress(2, 10, "clip.mp4")
 
         self.assertEqual(seen, [(2, 10, "clip.mp4")])
+
+    def test_evaluate_progress_is_emitted_before_cancel(self) -> None:
+        """평가 묶음 진행 보고가 신호로 나가고, 취소 뒤에는 중단 예외로 멈추는지 검증"""
+        worker = self._worker()
+        seen: list[tuple[int, int]] = []
+        worker.evaluate_progress.connect(lambda *args: seen.append(args))
+
+        worker._handle_evaluate_progress(250, 1000)
+        self.assertEqual(seen, [(250, 1000)])
+
+        worker.cancel()
+        with self.assertRaisesRegex(InterruptedError, MSG_ANALYSIS_CANCELLED):
+            worker._handle_evaluate_progress(500, 1000)
 
     def test_run_sets_callbacks_and_emits_the_report(self) -> None:
         """실행이 세션 콜백을 걸고 완료 결과를 신호로 넘기며 콜백을 되돌리는지 검증"""

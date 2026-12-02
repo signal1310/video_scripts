@@ -17,7 +17,7 @@ from src.core.evaluation.classification_policy import (
     EvaluationContext,
 )
 from src.core.evaluation.downscale_resolver import resolve_downscale
-from src.core.evaluation.evaluator import VideoEvaluator
+from src.core.evaluation.evaluator import EVALUATION_PROGRESS_CHUNK, VideoEvaluator
 from src.core.evaluation.size_estimator import (
     DEFAULT_UNKNOWN_KF_SEC,
     KF_CLAMP_MAX_SEC,
@@ -471,6 +471,29 @@ class TestEvaluatorModule(unittest.TestCase):
         self.assertGreater(rep.gross_saved_mb, 0.0)
         self.assertGreater(rep.keyframe_increase_mb, 0.0)
         self.assertAlmostEqual(rep.net_saved_mb, rep.gross_saved_mb - rep.keyframe_increase_mb)
+
+    def test_evaluate_all_reports_chunked_monotonic_progress_up_to_total(self) -> None:
+        """evaluate_all이 묶음 단위로 단조 증가하는 (완료, 전체)를 알리고 마지막에 전체로 끝나는지 검증"""
+        count = EVALUATION_PROGRESS_CHUNK + 7
+        videos = [_vid(f"v{index}.mp4", 2400, 30.0) for index in range(count)]
+        seen: list[tuple[int, int]] = []
+
+        rep = VideoEvaluator.evaluate_all(
+            "C:/progress", videos, self.cfg, on_progress=lambda d, t: seen.append((d, t))
+        )
+
+        self.assertEqual(rep.total_count, count)
+        self.assertEqual(seen, [(EVALUATION_PROGRESS_CHUNK, count), (count, count)])
+        dones = [done for done, _total in seen]
+        self.assertEqual(dones, sorted(dones))
+
+    def test_evaluate_all_without_callback_still_evaluates_every_video(self) -> None:
+        """콜백을 넘기지 않으면 종전처럼 콜백 없이 전체를 평가하는지 검증"""
+        videos = [_vid(f"v{index}.mp4", 2400, 30.0) for index in range(3)]
+
+        rep = VideoEvaluator.evaluate_all("C:/no-progress", videos, self.cfg)
+
+        self.assertEqual(rep.total_count, 3)
 
     def test_custom_classification_policy_injection_and_badge_tones(self) -> None:
         """우선순위 정책 체인 주입으로 판정 확장이 가능하고 SmartAction 배지 범주가 일관적인지 검증"""

@@ -394,14 +394,15 @@ def load_stored_rows(
     *,
     recursive: bool = False,
     excluded_dirnames: Collection[str] = (),
-    on_progress: Callable[[int], None] | None = None,
+    on_progress: Callable[[int, int], None] | None = None,
     is_cancelled: CancelCheck = None,
 ) -> StoredRows | None:
     """작업 폴더 파일 중 저장된 결과가 있는 행을 ffprobe 없이 읽어 표시용 행을 만듦
 
     - 판정 단계이므로 DB에 쓰지 않음(결정 30). 볼륨 위치 조회와 이름 키 조회만 쓰고 지문 읽기와 프로빙은 하지 않음
     - 이전 형식 행은 저장 값 그대로 표시하고 이름을 legacy_names에 담음
-    - 묶음마다 확인한 파일 수를 알리고, 취소되면 None. 볼륨 위치 키도 묶음마다 계산해 첫 알림 전에 모든 파일을 훑지 않음
+    - 묶음마다 확인한 파일 수와 전체 수를 알리고, 취소되면 None. 총계는 목록을 나열한 뒤 확정되므로 진행률을 확정값으로 계산할 수 있음
+    - 볼륨 위치 키도 묶음마다 계산해 첫 알림 전에 모든 파일을 훑지 않음
     - 파일 목록, 조회한 행, 훑은 범위를 결과에 담아 바로 잇는 분석이 같은 조회와 목록을 다시 하지 않게 함
     """
     entries = list_file_entries(root_dir, recursive=recursive, excluded_dirnames=excluded_dirnames)
@@ -428,7 +429,7 @@ def load_stored_rows(
             if is_legacy:
                 legacy.add(entry.filename)
         if on_progress is not None:
-            on_progress(min(start + _DISPLAY_CHUNK_SIZE, len(entries)))
+            on_progress(min(start + _DISPLAY_CHUNK_SIZE, len(entries)), len(entries))
     include_keyframe = bool(rows) and all(props.keyframe_interval is not None for props in rows)
     scope = RestoreScope(root_dir, recursive, tuple(excluded_dirnames))
     return StoredRows(

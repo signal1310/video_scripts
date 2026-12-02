@@ -11,6 +11,14 @@ from collections.abc import Callable
 
 from PyQt6.QtCore import QObject
 
+from src.core.eta import (
+    RESTORE_EVALUATION_RANGE,
+    RESTORE_SCAN_RANGE,
+    ProgressEstimator,
+    format_progress_tooltip,
+    format_remaining,
+    scale_progress,
+)
 from src.core.messages import format_restore_finished, format_restore_progress
 from src.gui.controllers.restore_resolver import RestoreModeResolver
 from src.gui.controllers.session_controller import SessionCoordinator
@@ -36,7 +44,7 @@ class RestoreFlow:
         parent: QObject,
         set_busy: Callable[[bool, str], None],
         set_status: Callable[[str, str], None],
-        set_pending: Callable[[], None],
+        set_progress: Callable[[int, str, str], None],
         apply_filters: Callable[[ClassifierSession], None],
         re_evaluate: Callable[[], None],
     ) -> None:
@@ -44,12 +52,27 @@ class RestoreFlow:
         self._tasks = tasks
         self._set_busy = set_busy
         self._set_status = set_status
-        self._set_pending = set_pending
         self._apply_filters = apply_filters
         self._re_evaluate = re_evaluate
+        self._set_progress = set_progress
+        self._estimator: ProgressEstimator = ProgressEstimator()
+        self._last_pct: int = 0
         self._resolver = RestoreModeResolver(parent)
         self._resolver.resolved.connect(self.apply_resolved)
-        self._resolver.progress.connect(lambda count: self._set_status(format_restore_progress(count), ""))
+        self._resolver.progress.connect(self._on_scan_progress)
+
+    def _on_scan_progress(self, done: int, total: int) -> None:
+        """판정 단계 진행을 확정 퍼센트와 남은 시간으로 표시(0..60% 구간)"""
+        pct = max(scale_progress(done, total, RESTORE_SCAN_RANGE), self._last_pct)
+        self._last_pct = pct
+        estimate = self._estimator.estimate(done, total)
+        tooltip = format_progress_tooltip(estimate)
+        self._set_progress(pct, f"{pct}%, {format_remaining(estimate.remaining_sec)}", tooltip)
+        # - 표본이 쌓이기 전에는 남은 시간을 붙이지 않아 상태 줄이 늘 흔들리지 않게 함
+        remaining = (
+            format_remaining(estimate.remaining_sec) if estimate.remaining_sec is not None else ""
+        )
+        self._set_status(format_restore_progress(done, remaining), tooltip)
 
     def start(self) -> None:
         """작업 폴더에 이전 분석 결과가 남아 있으면 판정을 백그라운드에서 시작"""
@@ -60,8 +83,11 @@ class RestoreFlow:
         if clf is None or self._tasks.is_running() or not is_analyzed_dir(clf.root_dir, recursive=clf.recursive):
             return
         # - 판정 대기 동안에도 진행 표시가 보이도록 먼저 바쁨 상태로 전환, 판정 결과가 복원 없음이면 해제
+        self._estimator.start()
+        self._last_pct = 0
         self._set_busy(True, RESTORE_PENDING_STATUS)
-        self._set_pending()
+        # - 목록을 나열하는 첫 알림 전까지도 확정 막대를 보여 무한 진행으로 멈추지 않게 함
+        self._set_progress(0, f"0%, {format_remaining(None)}", "")
         # - 판정과 이어지는 분석이 같은 범위를 보도록 스캔 제외 폴더를 그대로 넘김
         self._resolver.start(
             clf.root_dir,
@@ -94,4 +120,12 @@ class RestoreFlow:
             return
         self._apply_filters(clf)
         task = ClassifierWorker.TASK_ANALYZE_FULL if stored.include_keyframe else ClassifierWorker.TASK_ANALYZE_FAST
-        self._tasks.launch(clf, task, label=RESTORE_LABEL, prescan=stored, restore=True)
+        # - 판정 0..60% 다음 평가 60..100%로 이어 붙여 단일 흐름에서 막대가 뒤로 가지 않게 함
+        self._tasks.launch(
+            clf,
+            task,
+            label=RESTORE_LABEL,
+            prescan=stored,
+            restore=True,
+            progress_range=RESTORE_EVALUATION_RANGE,
+        )

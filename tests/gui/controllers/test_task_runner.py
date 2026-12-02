@@ -162,5 +162,216 @@ class TaskRunnerLifecycleTests(unittest.TestCase):
         self.assertEqual(host.frame_analysis.clear_pending_followup.call_count, 2)
 
 
+class TaskRunnerProgressTests(unittest.TestCase):
+    """복원 2단계 진행이 무한 진행이 아니라 확정 퍼센트와 남은 시간으로 이어지는지 검증"""
+
+    def test_restore_launch_does_not_revert_to_indeterminate_bar(self) -> None:
+        """진행 구간을 넘긴 복원 실행이 무한 진행 막대로 되돌리지 않는지 검증"""
+        runner, host = _runner()
+        clf = MagicMock(root_dir="C:/dummy", recursive=False)
+        with (
+            patch("src.gui.controllers.task_runner.ClassifierWorker"),
+            patch.object(runner, "_record_analyzed"),
+        ):
+            runner.launch(
+                clf,
+                ClassifierWorker.TASK_ANALYZE_FAST,
+                restore=True,
+                progress_range=(60, 40),
+            )
+
+        host.set_progress_pending.assert_not_called()
+
+    def test_normal_launch_still_shows_indeterminate_bar_until_ffprobe_reports(self) -> None:
+        """일반 분석은 종전처럼 무한 진행 막대로 시작하는지 검증"""
+        runner, host = _runner()
+        clf = MagicMock(root_dir="C:/dummy", recursive=False)
+        with (
+            patch("src.gui.controllers.task_runner.ClassifierWorker"),
+            patch.object(runner, "_record_analyzed"),
+        ):
+            runner.launch(clf, ClassifierWorker.TASK_ANALYZE_FAST)
+
+        host.set_progress_pending.assert_called_once_with()
+
+    def test_evaluate_progress_maps_into_the_restore_range_and_shows_remaining_time(self) -> None:
+        """평가 진행이 넘긴 구간 안 퍼센트로 이어지고 남은 시간 문구를 담는지 검증"""
+        runner, host = _runner()
+        clf = MagicMock(root_dir="C:/dummy", recursive=False)
+        with (
+            patch("src.gui.controllers.task_runner.ClassifierWorker"),
+            patch.object(runner, "_record_analyzed"),
+        ):
+            runner.launch(
+                clf,
+                ClassifierWorker.TASK_ANALYZE_FAST,
+                restore=True,
+                progress_range=(60, 40),
+            )
+
+        runner.handle_evaluate_progress(0, 100)
+        runner.handle_evaluate_progress(100, 100)
+
+        values = [call.args[0] for call in host.set_progress.call_args_list]
+        self.assertEqual(values, [60, 100])
+        for call in host.set_progress.call_args_list:
+            self.assertIn("%", call.args[1])
+            self.assertIn("남", call.args[1])
+
+    def test_evaluate_progress_never_jumps_backward(self) -> None:
+        """늦게 도착한 작은 완료 수가 진행률을 뒤로 돌리지 않는지 검증"""
+        runner, host = _runner()
+        clf = MagicMock(root_dir="C:/dummy", recursive=False)
+        with (
+            patch("src.gui.controllers.task_runner.ClassifierWorker"),
+            patch.object(runner, "_record_analyzed"),
+        ):
+            runner.launch(
+                clf,
+                ClassifierWorker.TASK_ANALYZE_FAST,
+                restore=True,
+                progress_range=(60, 40),
+            )
+
+        runner.handle_evaluate_progress(90, 100)
+        runner.handle_evaluate_progress(10, 100)
+
+        values = [call.args[0] for call in host.set_progress.call_args_list]
+        self.assertEqual(values, [96, 96])
+
+    def test_file_progress_without_range_still_reports_full_percent(self) -> None:
+        """진행 구간을 넘기지 않은 일반 분석은 파일 진행을 0~100%로 계산하는지 검증"""
+        runner, host = _runner()
+
+        runner.handle_progress(3, 10, "clip.mp4")
+
+        self.assertEqual(host.set_progress.call_args.args[0], 30)
+        host.set_status_text.assert_called_once_with("[3/10] clip.mp4")
+
+
+class TaskRunnerPhaseSplitTests(unittest.TestCase):
+    """단계마다 전체 수가 바뀌어도 진행률이 100%로 고정되지 않는지 검증"""
+
+    def test_restore_file_phase_reaching_full_does_not_pin_the_evaluation(self) -> None:
+        """복원 파일 프로빙이 앞 절반 구간을 다 채워도 평가가 100%로 고정되지 않는지 검증"""
+        runner, host = _runner()
+        clf = MagicMock(root_dir="C:/dummy", recursive=False)
+        with (
+            patch("src.gui.controllers.task_runner.ClassifierWorker"),
+            patch.object(runner, "_record_analyzed"),
+        ):
+            runner.launch(
+                clf,
+                ClassifierWorker.TASK_ANALYZE_FAST,
+                restore=True,
+                progress_range=(60, 40),
+            )
+
+        runner.handle_progress(30, 60, "a.mp4")
+        runner.handle_progress(60, 60, "b.mp4")
+        runner.handle_evaluate_progress(250, 1500)
+        runner.handle_evaluate_progress(1500, 1500)
+
+        values = [call.args[0] for call in host.set_progress.call_args_list]
+        # 파일 프로빙 60..80%, 평가 80..100% 구간으로 이어지고 100% 핀 고정이 없음
+        self.assertEqual(values, [70, 80, 83, 100])
+        self.assertEqual(values, sorted(values))
+
+    def test_probe_total_change_resets_the_bar_for_ordinary_analysis(self) -> None:
+        """일반 분석에서 carried_names 묶음으로 total이 바뀌면 진행률을 다시 계산하는지 검증"""
+        runner, host = _runner()
+
+        runner.handle_progress(30, 60, "a.mp4")
+        runner.handle_progress(60, 60, "b.mp4")
+        runner.handle_progress(1000, 3000, "c.mp4")
+        runner.handle_progress(3000, 3000, "d.mp4")
+
+        values = [call.args[0] for call in host.set_progress.call_args_list]
+        self.assertEqual(values, [50, 100, 33, 100])
+
+    def test_evaluation_phase_starts_a_fresh_estimate(self) -> None:
+        """평가 첫 진입이 프로빙 경과 시간을 물려받지 않아 남은 시간을 새로 계산하는지 검증"""
+        runner, host = _runner()
+        clf = MagicMock(root_dir="C:/dummy", recursive=False)
+        with (
+            patch("src.gui.controllers.task_runner.ClassifierWorker"),
+            patch.object(runner, "_record_analyzed"),
+        ):
+            runner.launch(
+                clf,
+                ClassifierWorker.TASK_ANALYZE_FAST,
+                restore=True,
+                progress_range=(60, 40),
+            )
+
+        runner.handle_progress(60, 60, "a.mp4")
+        host.set_progress.reset_mock()
+        runner.handle_evaluate_progress(250, 3000)
+
+        detail = host.set_progress.call_args.args[1]
+        self.assertIn("남은 시간 계산 중", detail)
+
+    def test_restore_evaluation_status_names_the_restore(self) -> None:
+        """복원 평가 상태 줄이 일반 분석이 아니라 복원임을 드러내는지 검증"""
+        runner, host = _runner()
+        clf = MagicMock(root_dir="C:/dummy", recursive=False)
+        with (
+            patch("src.gui.controllers.task_runner.ClassifierWorker"),
+            patch.object(runner, "_record_analyzed"),
+        ):
+            runner.launch(
+                clf,
+                ClassifierWorker.TASK_ANALYZE_FAST,
+                restore=True,
+                progress_range=(60, 40),
+            )
+
+        runner.handle_evaluate_progress(250, 3000)
+
+        self.assertEqual(host.set_status_text.call_args.args[0], "이전 분석 결과 복원 중 [250/3000]")
+
+    def test_ordinary_evaluation_status_keeps_the_analysis_wording(self) -> None:
+        """일반 분석 평가 상태 줄은 분석 중 문구를 유지하는지 검증"""
+        runner, host = _runner()
+        clf = MagicMock(root_dir="C:/dummy", recursive=False)
+        with (
+            patch("src.gui.controllers.task_runner.ClassifierWorker"),
+            patch.object(runner, "_record_analyzed"),
+        ):
+            runner.launch(clf, ClassifierWorker.TASK_ANALYZE_FAST, progress_range=(60, 40))
+
+        runner.handle_evaluate_progress(10, 100)
+
+        self.assertEqual(host.set_status_text.call_args.args[0], "분석 중 [10/100]")
+
+    def test_completion_records_the_probe_sample_not_the_evaluation(self) -> None:
+        """완료 기록이 평가 건수와 프로빙 경과를 섞지 않고 프로빙 표본만 남기는지 검증"""
+        runner, _host = _runner()
+        clf = MagicMock(root_dir="C:/dummy", recursive=False)
+        report = make_report([make_eval(video=make_video(filename="a.mp4"))])
+        with (
+            patch("src.gui.controllers.task_runner.ClassifierWorker"),
+            patch.object(runner, "_record_analyzed"),
+            patch("src.gui.controllers.task_runner.record_seconds_per_item") as record,
+        ):
+            runner.launch(clf, ClassifierWorker.TASK_ANALYZE_FAST)
+            runner.handle_progress(60, 60, "a.mp4")
+            runner.handle_evaluate_progress(3000, 3000)
+            runner.handle_completed(ClassifierWorker.TASK_ANALYZE_FAST, report)
+
+        record.assert_called_once()
+        _mode, seconds_per_item = record.call_args.args
+        self.assertIsNone(seconds_per_item)
+
+    def test_completion_without_probing_records_nothing(self) -> None:
+        """파일 프로빙 표본이 없으면 소요 시간 이력을 남기지 않는지 검증"""
+        runner, _host = _runner()
+        report = make_report([make_eval(video=make_video(filename="a.mp4"))])
+        with patch("src.gui.controllers.task_runner.record_seconds_per_item") as record:
+            runner.handle_completed(ClassifierWorker.TASK_ANALYZE_FAST, report)
+
+        record.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

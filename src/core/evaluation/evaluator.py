@@ -1,7 +1,7 @@
 """비디오 화질, 키프레임 평가 및 화질 기준값 기반 판정 코어 엔진 모듈"""
 
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 
 from src.core.codec_groups import CODEC_WEIGHT_GROUPS
@@ -47,6 +47,8 @@ from src.core.quality_target import protect_cq_continuous
 from src.core.smart_action import SmartAction
 
 LOW_QUALITY_PRESET_SPEED_MULTIPLIER: float = 0.85
+# - 대량 목록에서 항목마다 진행 알림을 보내면 알림과 시그널 비용이 평가보다 커지므로 묶음 단위로 보고
+EVALUATION_PROGRESS_CHUNK: int = 250
 # - 디코딩 부하와 저화질 보호 프리셋 가속은 미실측 추정치라 표시용 예상 시간에만 반영하고 절약 선별에는 쓰지 않음
 SOURCE_DECODE_COMPLEXITY: dict[str, float] = {
     **{alias: 1.15 for alias in CODEC_WEIGHT_GROUPS["av1"]},
@@ -322,6 +324,7 @@ class VideoEvaluator:
         encoded_history_filenames: frozenset[str] = frozenset(),
         manual_active_frames: Mapping[str, ActiveFrame] | None = None,
         cancel_event: threading.Event | None = None,
+        on_progress: Callable[[int, int], None] | None = None,
     ) -> SummaryReport:
         """전체 비디오 목록을 일괄 평가하고 인코딩 대상 수량과 총 용량 변화를 집계하여 SummaryReport를 생성
 
@@ -330,11 +333,12 @@ class VideoEvaluator:
         manual_active_frames는 파일명 -> 사용자 지정 활성 화면 맵이며, 전역 잘라내기 설정과 무관하게 직접 지정 판정에 씀
         frame_targets는 파일명 -> 화질 분석 축소 후보 규격 키 맵이며, 설정이 켜져 있을 때만 반영됨
         cancel_event는 반복마다 확인해, 설정되면 남은 영상을 평가하지 않고 중단함
+        on_progress는 묶음마다 (완료 수, 전체 수)를 알림. 항목마다 알리면 대량 목록에서 알림 자체가 병목이 되므로 묶음 단위로 보고하고 마지막 항목에서도 한 번 알림
         """
         rules = tuple(exception_rules or [])
-
+        total = len(videos)
         evaluations: list[VideoEvaluation] = []
-        for vid in videos:
+        for index, vid in enumerate(videos, start=1):
             if cancel_event is not None and cancel_event.is_set():
                 raise DomainInterruptedError(
                     MSG_WORK_CANCELLED, code=ErrorCode.WORK_CANCELLED
@@ -368,6 +372,8 @@ class VideoEvaluator:
                     manual_active_frame=_crop_active_frame(vid, manual),
                 )
             )
+            if on_progress is not None and (index % EVALUATION_PROGRESS_CHUNK == 0 or index == total):
+                on_progress(index, total)
         return _build_summary_report(root_dir, evaluations, config)
 
 

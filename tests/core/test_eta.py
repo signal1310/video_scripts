@@ -2,11 +2,14 @@ import unittest
 
 from src.core.eta import (
     MIN_SAMPLE_COUNT,
+    RESTORE_EVALUATION_RANGE,
+    RESTORE_SCAN_RANGE,
     ProgressEstimator,
     format_approx_duration,
     format_estimate_label,
     format_rate,
     format_remaining,
+    scale_progress,
 )
 
 
@@ -132,6 +135,29 @@ class TestProgressEstimator(unittest.TestCase):
 
     def test_seconds_per_item_none_without_anchor(self) -> None:
         self.assertIsNone(self.estimator.seconds_per_item(10))
+
+
+class TestScaleProgress(unittest.TestCase):
+    """진행 구간 환산이 구간 안으로 클램프되고 복원 구간이 이어 붙는지 검증"""
+
+    def test_restore_ranges_are_derived_from_one_anchor(self) -> None:
+        # 판정 0..60%, 평가는 판정 끝(60)에서 100까지 이어짐
+        self.assertEqual(RESTORE_SCAN_RANGE, (0, 60))
+        self.assertEqual(RESTORE_EVALUATION_RANGE, (60, 40))
+
+    def test_scale_progress_maps_into_the_range(self) -> None:
+        self.assertEqual(scale_progress(0, 100, (0, 60)), 0)
+        self.assertEqual(scale_progress(50, 100, (0, 60)), 30)
+        self.assertEqual(scale_progress(100, 100, (0, 60)), 60)
+        self.assertEqual(scale_progress(50, 100, (60, 40)), 80)
+        self.assertEqual(scale_progress(100, 100, (60, 40)), 100)
+
+    def test_scale_progress_clamps_out_of_range_inputs(self) -> None:
+        self.assertEqual(scale_progress(200, 100, (60, 40)), 100)
+        self.assertEqual(scale_progress(-5, 100, (0, 60)), 0)
+
+    def test_zero_total_does_not_divide_by_zero(self) -> None:
+        self.assertEqual(scale_progress(0, 0, (60, 40)), 60)
 
 
 class TestApproxFormatting(unittest.TestCase):

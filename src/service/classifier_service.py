@@ -555,11 +555,16 @@ class VideoClassifierService:
         )
 
     def evaluate_all(
-        self, ensure_keyframe: bool = False, *, prescan: StoredRows | None = None
+        self,
+        ensure_keyframe: bool = False,
+        *,
+        prescan: StoredRows | None = None,
+        on_progress: Callable[[int, int], None] | None = None,
     ) -> SummaryReport:
         """현재 캐시에 등록된 모든 비디오 대상 종합 평가 수행 및 리포트 반환
 
         prescan은 시작 복원 판정이 읽은 결과. 캐시가 없어 새로 분석할 때 행 조회와 폴더 재조회를 줄임
+        on_progress는 평가 묶음마다 (완료 수, 전체 수)를 알려 대량 목록에서도 진행률을 확정값으로 보여 줌
         """
         cache = self.prepare_cache(force_keyframe=ensure_keyframe, prescan=prescan)
 
@@ -588,6 +593,7 @@ class VideoClassifierService:
             known_encode_tag_names=tag_names,
             encoded_history_filenames=matched_names,
             manual_active_frames=frame_cache.manual_frames,
+            on_progress=on_progress,
         )
 
     def install_stored_cache(self, stored: StoredRows) -> None:
@@ -609,7 +615,10 @@ class VideoClassifierService:
         )
 
 
-    def cached_report_job(self, cancel_event: threading.Event | None = None) -> Callable[[], SummaryReport] | None:
+    def cached_report_job(
+        self,
+        cancel_event: threading.Event | None = None,
+    ) -> Callable[[], SummaryReport] | None:
         """메모리 캐시 평가를 GUI 스레드 밖에서 실행할 작업을 만듦, 입력은 호출 시점의 복사본을 씀
 
         cancel_event는 DB 조회 앞과 평가 반복에서 확인해, 설정되면 작업을 중단함

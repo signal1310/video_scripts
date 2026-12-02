@@ -8,7 +8,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from math import ceil
 
-from src.core.formatting import format_duration_ko
+from src.core.formatting import format_duration_hms, format_duration_ko
+from src.core.models import PERCENT_MULTIPLIER
 
 Clock = Callable[[], float]
 
@@ -19,6 +20,22 @@ MIN_SAMPLE_ELAPSED_SEC: float = 2.0
 APPROX_ROUND_STEP_SEC: int = 5
 APPROX_SECONDS_ONLY_LIMIT_SEC: float = 60.0
 RATE_DECIMALS: int = 1
+
+# (시작 %, 차지할 % 폭). 단계가 나눠 받는 진행 구간
+ProgressRange = tuple[int, int]
+
+FULL_PERCENT: int = int(PERCENT_MULTIPLIER)
+
+# - 복원 판정(파일 목록 확인) 0..60%, 이어지는 평가 60..100%. 한 곳에서 파생해 나눠 쓰는 곳이 어긋나지 않게 함
+RESTORE_SCAN_RANGE: ProgressRange = (0, 60)
+RESTORE_EVALUATION_RANGE: ProgressRange = (RESTORE_SCAN_RANGE[1], FULL_PERCENT - RESTORE_SCAN_RANGE[1])
+
+
+def scale_progress(done: int, total: int, progress_range: ProgressRange) -> int:
+    """완료 수를 진행 구간 안 퍼센트로 환산하고 구간 밖으로 넘지 않게 클램프"""
+    start, span = progress_range
+    fraction = done / max(total, 1)
+    return min(max(start + round(fraction * span), start), start + span)
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +128,14 @@ def format_remaining(remaining_sec: float | None) -> str:
     if remaining_sec is None:
         return "남은 시간 계산 중"
     return f"{format_approx_duration(remaining_sec)} 남음"
+
+
+def format_progress_tooltip(estimate: ProgressEstimate) -> str:
+    """진행 막대 툴팁: 경과 시간과 분석 속도(속도가 계산된 뒤에만 표시)"""
+    text = f"경과 {format_duration_hms(estimate.elapsed_sec)}"
+    if estimate.rate_per_sec is not None:
+        text += f", 분석 속도 {format_rate(estimate.rate_per_sec)}"
+    return text
 
 
 def format_estimate_label(pending_count: int, expected_sec: float | None) -> str:

@@ -162,9 +162,13 @@ def format_reanalysis_breakdown(
     return "\n".join(lines)
 
 
-def format_restore_progress(count: int) -> str:
-    """이전 분석 결과 판정 단계의 파일 확인 진행 문구"""
-    return f"파일 목록 확인 중({count}개)"
+def format_restore_progress(count: int, remaining: str = "") -> str:
+    """이전 분석 결과 판정 단계의 파일 확인 진행 문구
+
+    remaining은 남은 시간 문구. 추정 전에는 비워 두어 문구를 늘리지 않음
+    """
+    text = f"파일 목록 확인 중({count}개)"
+    return f"{text}, {remaining}" if remaining else text
 
 
 def format_restore_finished(total: int, elapsed_sec: float, encode_targets: int | None = None) -> str:

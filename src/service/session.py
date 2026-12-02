@@ -328,20 +328,28 @@ class ClassifierSession:
         return changed or bool(result.stale)
 
     def get_summary_report(
-        self, ensure_keyframe: bool = False, *, prescan: StoredRows | None = None
+        self,
+        ensure_keyframe: bool = False,
+        *,
+        prescan: StoredRows | None = None,
+        on_progress: Callable[[int, int], None] | None = None,
     ) -> SummaryReport:
         """현재 작업 폴더에 대한 구조화된 종합 분석 리포트 객체(SummaryReport)를 반환
 
         prescan은 시작 복원 판정이 이미 읽은 파일 목록과 저장 행. 복원에 이어지는 분석만 넘김
+        on_progress는 평가 묶음마다 (완료 수, 전체 수)를 알려 대량 목록에서도 진행률을 확정값으로 보여 줌
         """
         self._service.prepare_cache(force_keyframe=ensure_keyframe, prescan=prescan)
         self.sync_designations()
         self._prune_manual_target_tiers()
-        return self._service.evaluate_all(ensure_keyframe=ensure_keyframe, prescan=prescan)
+        return self._service.evaluate_all(
+            ensure_keyframe=ensure_keyframe, prescan=prescan, on_progress=on_progress
+        )
 
 
     def cached_report_job(
-        self, cancel_event: threading.Event | None = None
+        self,
+        cancel_event: threading.Event | None = None,
     ) -> Callable[[], SummaryReport] | None:
         """캐시 기준 재평가를 백그라운드에서 실행할 작업, 캐시가 없으면 None"""
         return self._service.cached_report_job(cancel_event)

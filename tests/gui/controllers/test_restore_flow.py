@@ -11,8 +11,13 @@ from PyQt6.QtCore import QObject
 from PyQt6.QtWidgets import QApplication
 
 from src.core.analysis.volume_identity import VolumeLocation
+from src.core.eta import RESTORE_EVALUATION_RANGE, RESTORE_SCAN_RANGE
 from src.gui.controllers import restore_flow as restore_flow_mod
-from src.gui.controllers.restore_flow import RESTORE_LABEL, RestoreFlow
+from src.gui.controllers.restore_flow import (
+    RESTORE_LABEL,
+    RestoreFlow,
+)
+from src.gui.controllers.task_runner import TaskRunner
 from src.gui.controllers.worker import ClassifierWorker
 from src.service import analysis_probe as probe_mod
 from src.service.analyzed_dirs import mark_analyzed_dir
@@ -31,7 +36,8 @@ def _flow() -> tuple[RestoreFlow, MagicMock, MagicMock, MagicMock, dict[str, Mag
     tasks = MagicMock()
     tasks.is_running.return_value = False
     callbacks: dict[str, MagicMock] = {
-        name: MagicMock() for name in ("set_busy", "set_status", "set_pending", "apply_filters", "re_evaluate")
+        name: MagicMock()
+        for name in ("set_busy", "set_status", "set_progress", "apply_filters", "re_evaluate")
     }
     flow = RestoreFlow(
         session,
@@ -39,7 +45,7 @@ def _flow() -> tuple[RestoreFlow, MagicMock, MagicMock, MagicMock, dict[str, Mag
         QObject(),
         callbacks["set_busy"],
         callbacks["set_status"],
-        callbacks["set_pending"],
+        callbacks["set_progress"],
         callbacks["apply_filters"],
         callbacks["re_evaluate"],
     )
@@ -169,6 +175,7 @@ class RestoreFlowApplyTests(unittest.TestCase):
             label=RESTORE_LABEL,
             prescan=stored,
             restore=True,
+            progress_range=RESTORE_EVALUATION_RANGE,
         )
 
     def test_full_keyframe_rows_restore_in_full_mode(self) -> None:
@@ -231,6 +238,106 @@ class RestoreFlowApplyTests(unittest.TestCase):
         flow.cancel()
 
         resolver.cancel.assert_called_once_with()
+
+
+class RestoreFlowProgressTests(unittest.TestCase):
+    """판정 단계가 무한 진행이 아니라 확정 퍼센트와 남은 시간을 내보내는지 검증"""
+
+    def test_start_switches_the_bar_to_determinate_before_rows_are_listed(self) -> None:
+        """목록 나열 전에도 확정 막대(0%)로 표시해 무한 진행에 머물지 않는지 검증"""
+        flow, session, _tasks, _resolver, callbacks = _flow()
+        session.classifier = MagicMock(root_dir="C:/work", recursive=False)
+
+        with (
+            patch.object(restore_flow_mod, "is_analyzed_dir", return_value=True),
+            patch.object(flow._resolver, "start"),
+        ):
+            flow.start()
+
+        value, detail, _tooltip = callbacks["set_progress"].call_args.args
+        self.assertEqual(value, 0)
+        self.assertIn("0%", detail)
+        self.assertIn("남은 시간", detail)
+
+    def test_scan_progress_is_determinate_monotonic_and_shows_remaining_time(self) -> None:
+        """판정 진행이 0..60% 구간에서 단조 증가하고 남은 시간 문구를 담는지 검증"""
+        flow, _session, _tasks, _resolver, callbacks = _flow()
+
+        for done, total in ((0, 100), (50, 100), (100, 100)):
+            flow._on_scan_progress(done, total)
+
+        values = [call.args[0] for call in callbacks["set_progress"].call_args_list]
+        self.assertEqual(values, [0, 30, RESTORE_SCAN_RANGE[1]])
+        for call in callbacks["set_progress"].call_args_list:
+            self.assertIn("%", call.args[1])
+            self.assertIn("남", call.args[1])
+
+    def test_scan_progress_never_moves_backward(self) -> None:
+        """늦게 도착한 작은 완료 수가 막대를 뒤로 돌리지 않는지 검증"""
+        flow, _session, _tasks, _resolver, callbacks = _flow()
+
+        flow._on_scan_progress(100, 100)
+        flow._on_scan_progress(10, 100)
+
+        values = [call.args[0] for call in callbacks["set_progress"].call_args_list]
+        self.assertEqual(values, [RESTORE_SCAN_RANGE[1], RESTORE_SCAN_RANGE[1]])
+
+    def test_legacy_restore_does_not_push_progress_after_busy_is_released(self) -> None:
+        """판정만으로 끝나는 이전 형식 복원이 바쁨 해제로 곧 지워질 진행률을 밀지 않는지 검증
+
+        - footer_bar.set_busy(False)가 막대를 숨기고 값을 0으로 되돌리므로 100%를 보내도 화면에 남지 않음
+        """
+        flow, session, _tasks, _resolver, callbacks = _flow()
+        session.classifier = MagicMock(root_dir="C:/work", recursive=False)
+        session.install_stored_rows.return_value = MagicMock(text="안내", tooltip="사유")
+
+        flow.apply_resolved(_stored(legacy=True))
+
+        callbacks["set_progress"].assert_not_called()
+        callbacks["set_busy"].assert_called_once_with(False, "")
+
+
+class RestoreFlowEndToEndProgressTests(unittest.TestCase):
+    """복원 흐름과 작업 실행기를 실제로 이어 붙였을 때 막대가 확정값으로 단조 증가하는지 검증"""
+
+    def test_restore_flow_advances_smoothly_from_scan_to_evaluation(self) -> None:
+        """판정 0%에서 평가 100%까지 확정 퍼센트가 뒤로 가지 않고, 판정 뒤 무한 진행으로 되돌아가지 않는지 검증"""
+        host = MagicMock()
+        host.frame_analysis = MagicMock()
+        host.active_worker = None
+        tasks = TaskRunner(host)
+        session = MagicMock()
+        clf = MagicMock(root_dir="C:/work", recursive=False)
+        session.classifier = clf
+        flow = RestoreFlow(
+            session, tasks, QObject(), host.set_busy_state, host.set_status_text,
+            host.set_progress, MagicMock(), MagicMock(),
+        )
+
+        with (
+            patch.object(restore_flow_mod, "is_analyzed_dir", return_value=True),
+            patch.object(flow._resolver, "start"),
+            patch("src.gui.controllers.task_runner.ClassifierWorker") as worker_cls,
+            patch.object(TaskRunner, "_record_analyzed"),
+        ):
+            flow.start()
+            host.set_progress_pending.reset_mock()
+            flow._on_scan_progress(500, 1000)
+            flow._on_scan_progress(1000, 1000)
+            flow.apply_resolved(_stored())
+
+            clf_worker = worker_cls.return_value
+            evaluate_callback = clf_worker.evaluate_progress.connect.call_args.args[0]
+            evaluate_callback(250, 1000)
+            evaluate_callback(500, 1000)
+
+        values = [call.args[0] for call in host.set_progress.call_args_list]
+        self.assertEqual(values, [0, 30, RESTORE_SCAN_RANGE[1], 70, 80])
+        self.assertEqual(values, sorted(values))
+        host.set_progress_pending.assert_not_called()
+        for call in host.set_progress.call_args_list:
+            self.assertIn("%", call.args[1])
+            self.assertIn("남", call.args[1])
 
 
 if __name__ == "__main__":

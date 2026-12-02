@@ -157,6 +157,32 @@ class TestClassifierServiceEncodedEvidence(unittest.TestCase):
                 job()
             hist_cls.assert_not_called()
 
+    def test_evaluate_all_forwards_progress_callback(self) -> None:
+        """evaluate_all이 평가 묶음 콜백을 넘겨 진행을 확정값으로 알리는지 검증"""
+        svc = self._service()
+        videos = [make_video(filename=f"v{index}.mp4") for index in range(3)]
+        self.registry.put(self.root, TableCache(self.root, videos, include_keyframe=False))
+        seen: list[tuple[int, int]] = []
+
+        svc.evaluate_all(on_progress=lambda d, t: seen.append((d, t)))
+
+        self.assertEqual(seen, [(3, 3)])
+
+    def test_cached_report_job_has_no_progress_parameter(self) -> None:
+        """프로덕션 호출자가 없던 on_progress 인자를 캐시 재평가 경로에서 뺐는지 검증"""
+        svc = self._service()
+        videos = [make_video(filename=f"v{index}.mp4") for index in range(2)]
+        self.registry.put(self.root, TableCache(self.root, videos, include_keyframe=False))
+
+        with self.assertRaises(TypeError):
+            svc.cached_report_job(on_progress=lambda d, t: None)  # type: ignore[call-arg]
+        with self.assertRaises(TypeError):
+            svc.evaluate_cached(lambda d, t: None)  # type: ignore[call-arg]
+
+        job = svc.cached_report_job()
+        assert job is not None
+        self.assertEqual(job().total_count, 2)
+
     def test_v5_rows_upgrade_to_v6_with_zero_ffprobe_calls_and_fill_stream_summary(self) -> None:
         """5 -> 6 업그레이드 시 ffprobe 호출 0회, 저장 응답으로 stream_summary 보완, 키프레임 버전 유지를 검증"""
         clip = os.path.join(self.root, "v5_clip.mp4")

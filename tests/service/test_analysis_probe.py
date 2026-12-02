@@ -322,7 +322,7 @@ class TestRestoreUsesFirstTwoTiers(_TierTestCase):
         self._scan()
         real = probe_mod._entry_locations
         calls: list[int] = []
-        progress: list[int] = []
+        progress: list[tuple[int, int]] = []
 
         def _counting(root_dir: str, chunk: Sequence[probe_mod.FileEntry]) -> dict[str, probe_mod.LocationKey]:
             calls.append(len(chunk))
@@ -332,9 +332,9 @@ class TestRestoreUsesFirstTwoTiers(_TierTestCase):
             patch.object(probe_mod, "_DISPLAY_CHUNK_SIZE", 2),
             patch.object(probe_mod, "_entry_locations", side_effect=_counting),
         ):
-            stored = probe_mod.load_stored_rows(self.store, self.root, on_progress=progress.append)
+            stored = probe_mod.load_stored_rows(self.store, self.root, on_progress=lambda d, t: progress.append((d, t)))
             self.assertEqual(calls, [2, 2, 1])
-            self.assertEqual(progress, [2, 4, 5])
+            self.assertEqual(progress, [(2, 5), (4, 5), (5, 5)])
             assert stored is not None
             self.assertEqual(len(stored.rows), 5)
             calls.clear()

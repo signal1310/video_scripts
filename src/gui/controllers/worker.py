@@ -25,21 +25,35 @@ class TaskOutcome:
     report: SummaryReport | None = None
 
 
-TaskExecutor = Callable[["ClassifierSession", "StoredRows | None"], TaskOutcome]
+TaskExecutor = Callable[
+    ["ClassifierSession", "StoredRows | None", Callable[[int, int], None] | None], TaskOutcome
+]
 
 
 def _execute_analyze_fast(
-    clf: ClassifierSession, prescan: StoredRows | None
+    clf: ClassifierSession,
+    prescan: StoredRows | None,
+    on_progress: Callable[[int, int], None] | None = None,
 ) -> TaskOutcome:
     clf.include_keyframe_interval(False)
-    return TaskOutcome(report=clf.get_summary_report(ensure_keyframe=False, prescan=prescan))
+    return TaskOutcome(
+        report=clf.get_summary_report(
+            ensure_keyframe=False, prescan=prescan, on_progress=on_progress
+        )
+    )
 
 
 def _execute_analyze_full(
-    clf: ClassifierSession, prescan: StoredRows | None
+    clf: ClassifierSession,
+    prescan: StoredRows | None,
+    on_progress: Callable[[int, int], None] | None = None,
 ) -> TaskOutcome:
     clf.include_keyframe_interval(True, eager_prepare=False)
-    return TaskOutcome(report=clf.get_summary_report(ensure_keyframe=True, prescan=prescan))
+    return TaskOutcome(
+        report=clf.get_summary_report(
+            ensure_keyframe=True, prescan=prescan, on_progress=on_progress
+        )
+    )
 
 
 class ClassifierWorker(QThread):
@@ -54,6 +68,7 @@ class ClassifierWorker(QThread):
     }
 
     progress_updated = pyqtSignal(int, int, str)
+    evaluate_progress = pyqtSignal(int, int)
     task_completed = pyqtSignal(str, object)
     task_cancelled = pyqtSignal(str)
     task_failed = pyqtSignal(str)
@@ -86,6 +101,12 @@ class ClassifierWorker(QThread):
             raise InterruptedError(MSG_ANALYSIS_CANCELLED)
         self.progress_updated.emit(current, total, filename)
 
+    def _handle_evaluate_progress(self, current: int, total: int) -> None:
+        """평가 묶음 진행을 신호로 넘기고, 취소되었으면 중단 예외로 멈춤"""
+        if self._cancelled:
+            raise InterruptedError(MSG_ANALYSIS_CANCELLED)
+        self.evaluate_progress.emit(current, total)
+
     def run(self) -> None:
         """선택된 작업 유형에 따라 백그라운드 스캔과 평가 실행"""
         self._classifier.set_callbacks(
@@ -102,7 +123,7 @@ class ClassifierWorker(QThread):
                     f"알 수 없는 작업 유형입니다: {self._task_type}",
                     code=ErrorCode.UNKNOWN_TASK_TYPE,
                 )
-            outcome = executor(self._classifier, self._prescan)
+            outcome = executor(self._classifier, self._prescan, self._handle_evaluate_progress)
 
             if self._cancelled:
                 self.task_cancelled.emit(MSG_ANALYSIS_CANCELLED)

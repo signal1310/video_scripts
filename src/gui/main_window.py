@@ -156,7 +156,7 @@ class MainWindow(QMainWindow):
         self.proxy_model = self.table_view.proxy_model
         self._evaluator = ReportEvaluator(self)
         self._restore_flow = RestoreFlow(
-            self._session, self._tasks, self, self.set_busy_state, self.set_status_text, self.set_progress_pending,
+            self._session, self._tasks, self, self.set_busy_state, self.set_status_text, self.set_progress,
             self.apply_filters_to_classifier, self._re_evaluate_async,
         )
         self.manual_targets = ManualTargetController(self._build_manual_target_host())

@@ -62,6 +62,8 @@ class EncoderSpec:
     is_nvenc: bool
     base_args: tuple[str, ...]
     profile: str | None
+    # - 10비트 SDR 유지 경로의 프로필. None이면 10비트 출력에도 -profile 인자를 붙이지 않음
+    ten_bit_profile: str | None
     stage: int
     available: bool
 
@@ -69,38 +71,39 @@ class EncoderSpec:
 ENCODER_SPECS: tuple[EncoderSpec, ...] = (
     EncoderSpec(
         "hevc_nvenc", "hevc", "HEVC (NVENC GPU, 기본)", "-cq:v", 0.0, 51.0, False, True,
-        NVENC_BASE_ARGS, "main", 3, True,
+        NVENC_BASE_ARGS, "main", "main10", 3, True,
     ),
     EncoderSpec(
         "libx265", "hevc", "HEVC (CPU x265)", "-crf:v", 0.0, 51.0, False, False,
-        X265_BASE_ARGS, None, 3, True,
+        X265_BASE_ARGS, None, "main10", 3, True,
     ),
     EncoderSpec(
         "h264_nvenc", "h264", "H.264 (NVENC GPU)", "-cq:v", 0.0, 51.0, False, True,
-        NVENC_BASE_ARGS, "high", 3, True,
+        NVENC_BASE_ARGS, "high", None, 3, True,
     ),
     EncoderSpec(
         "libx264", "h264", "H.264 (CPU x264)", "-crf:v", 0.0, 51.0, False, False,
-        X264_BASE_ARGS, None, 3, True,
+        X264_BASE_ARGS, None, None, 3, True,
     ),
     # - 아래 항목은 장치 확보 전이라 인자 구성을 확정하지 못함(3단계 보고 후 활성화)
     EncoderSpec(
         "hevc_qsv", "hevc", "HEVC (Intel Quick Sync)", "-global_quality", 1.0, 51.0, True, False,
-        (), None, 3, False,
+        (), None, None, 3, False,
     ),
     EncoderSpec(
         "hevc_amf", "hevc", "HEVC (AMD AMF)", None, 0.0, 51.0, True, False,
-        (), None, 3, False,
+        (), None, None, 3, False,
     ),
     # - AV1 계열은 5단계에서 활성화(결정 22). 능력 시험에 실패한 인코더는 화면 선택지에서 숨김
     # - av1_nvenc의 프로파일 옵션은 정수만 받으므로 Main을 "0"으로 지정(200 프로파일 문법 확인)
     EncoderSpec(
         "av1_nvenc", "av1", "AV1 (NVENC GPU, RTX 40+)", "-cq:v", 0.0, 63.0, False, True,
-        NVENC_BASE_ARGS, AV1_NVENC_MAIN_PROFILE, 5, True,
+        NVENC_BASE_ARGS, AV1_NVENC_MAIN_PROFILE, AV1_NVENC_MAIN_PROFILE, 5, True,
     ),
+    # - libsvtav1은 10비트에도 -profile을 받지 않음(main10을 넘기면 인코더가 실패)
     EncoderSpec(
         "libsvtav1", "av1", "AV1 (CPU SVT-AV1)", "-crf", 0.0, 63.0, True, False,
-        SVT_AV1_BASE_ARGS, None, 5, True,
+        SVT_AV1_BASE_ARGS, None, None, 5, True,
     ),
 )
 
@@ -112,6 +115,7 @@ ENCODE_REFERENCE_FAMILY: str = "h264"
 ENCODE_FAMILY_LABELS: dict[str, str] = {"hevc": "HEVC", "h264": "H.264", "av1": "AV1"}
 FAMILY_HEVC: str = "hevc"
 FAMILY_H264: str = "h264"
+FAMILY_AV1: str = "av1"
 # - 계열별로 코덱을 표준으로 담는 컨테이너 확장자(결정 8). None은 아직 확인하지 않은 계열
 # - AV1은 MP4(`av01`)와 MKV를 표준으로 담고, MOV는 원본 형식을 유지하지 않고 MP4로 저장
 FAMILY_STANDARD_CONTAINERS: dict[str, frozenset[str] | None] = {
@@ -163,12 +167,12 @@ def get_encode_codec_family(codec: str) -> str:
 
 
 def keeps_ten_bit_output(family: str, is_10bit: bool, is_hdr: bool) -> bool:
-    """10비트 SDR 원본을 HEVC로 인코딩해 10비트 출력을 유지하는지(결정 27)
+    """10비트 SDR 원본을 HEVC나 AV1로 인코딩해 10비트 출력을 유지하는지(결정 27)
 
     - H.264는 재생기와 VR 기기 호환성을 위해 8비트로 내리고, HDR 원본은 이 규칙의 대상이 아님
     - 인코딩 계획과 영향 집계가 같은 판단을 쓰도록 기준을 한곳에 둠
     """
-    return family == FAMILY_HEVC and is_10bit and not is_hdr
+    return family in (FAMILY_HEVC, FAMILY_AV1) and is_10bit and not is_hdr
 
 
 def _mb_count(width: int, height: int) -> int:

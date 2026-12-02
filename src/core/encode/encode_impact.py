@@ -275,7 +275,7 @@ def summarize_encode_impact(
         if source_ext != container:
             buckets_map[IMPACT_CONTAINER_CHANGED].append(video.filename)
         if video.is_10bit and not keeps_ten_bit_output(family, video.is_10bit, video.is_hdr):
-            # - 10비트 SDR 원본을 HEVC로 인코딩하면 10비트를 유지하므로 이 항목에 들지 않음(결정 27)
+            # - 10비트 SDR 원본을 HEVC나 AV1로 인코딩하면 10비트를 유지하므로 이 항목에 들지 않음(결정 27)
             # - HDR 원본은 판정에서 계속 보존하므로 인코딩 대상에 들지 않고, 들어와도 8비트 출력이면 손실로 셈
             buckets_map[IMPACT_TEN_BIT_TO_EIGHT].append(video.filename)
             details_map[IMPACT_TEN_BIT_TO_EIGHT].append(

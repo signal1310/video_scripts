@@ -333,12 +333,12 @@ _VIDEO_ARGS: dict[tuple[str, str, str], tuple[str, ...]] = {
     ),
     ("av1_nvenc", "ten_bit_sdr", ".mp4"): (
         "-c:v:0", "av1_nvenc", "-preset:v:0", "p4", "-tune:v:0", "hq", "-rc:v:0", "vbr", "-level:v:0", "auto",
-        "-profile:v:0", "0", "-cq:v:0", "23.9", "-pix_fmt:v:0", "yuv420p", "-g:v:0", "30", "-color_primaries:v:0",
+        "-profile:v:0", "0", "-cq:v:0", "23.9", "-pix_fmt:v:0", "p010le", "-g:v:0", "30", "-color_primaries:v:0",
         "bt709", "-color_trc:v:0", "bt709", "-colorspace:v:0", "bt709", "-color_range:v:0", "tv"
     ),
     ("av1_nvenc", "ten_bit_sdr", ".mkv"): (
         "-c:v:0", "av1_nvenc", "-preset:v:0", "p4", "-tune:v:0", "hq", "-rc:v:0", "vbr", "-level:v:0", "auto",
-        "-profile:v:0", "0", "-cq:v:0", "23.9", "-pix_fmt:v:0", "yuv420p", "-g:v:0", "30", "-color_primaries:v:0",
+        "-profile:v:0", "0", "-cq:v:0", "23.9", "-pix_fmt:v:0", "p010le", "-g:v:0", "30", "-color_primaries:v:0",
         "bt709", "-color_trc:v:0", "bt709", "-colorspace:v:0", "bt709", "-color_range:v:0", "tv"
     ),
     ("libsvtav1", "source", ".mp4"): (
@@ -374,12 +374,12 @@ _VIDEO_ARGS: dict[tuple[str, str, str], tuple[str, ...]] = {
         "tv"
     ),
     ("libsvtav1", "ten_bit_sdr", ".mp4"): (
-        "-c:v:0", "libsvtav1", "-preset:v:0", "4", "-crf:v:0", "15", "-pix_fmt:v:0", "yuv420p", "-g:v:0", "30",
+        "-c:v:0", "libsvtav1", "-preset:v:0", "4", "-crf:v:0", "15", "-pix_fmt:v:0", "yuv420p10le", "-g:v:0", "30",
         "-color_primaries:v:0", "bt709", "-color_trc:v:0", "bt709", "-colorspace:v:0", "bt709", "-color_range:v:0",
         "tv"
     ),
     ("libsvtav1", "ten_bit_sdr", ".mkv"): (
-        "-c:v:0", "libsvtav1", "-preset:v:0", "4", "-crf:v:0", "15", "-pix_fmt:v:0", "yuv420p", "-g:v:0", "30",
+        "-c:v:0", "libsvtav1", "-preset:v:0", "4", "-crf:v:0", "15", "-pix_fmt:v:0", "yuv420p10le", "-g:v:0", "30",
         "-color_primaries:v:0", "bt709", "-color_trc:v:0", "bt709", "-colorspace:v:0", "bt709", "-color_range:v:0",
         "tv"
     ),

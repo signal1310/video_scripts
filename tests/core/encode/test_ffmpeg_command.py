@@ -484,8 +484,8 @@ class TestAv1EncoderArguments(unittest.TestCase):
                 self.assertEqual(mkv_plan.container, "mkv")
                 self.assertEqual(mkv_plan.streams[1].action, "copy")
 
-    def test_ten_bit_sdr_policy_stays_hevc_only(self) -> None:
-        """10비트 SDR 원본의 10비트 유지는 HEVC만이며 AV1은 8비트 기준 형식과 Main으로 남는지 검증"""
+    def test_ten_bit_sdr_policy_keeps_ten_bit_for_hevc_and_av1(self) -> None:
+        """10비트 SDR 원본은 HEVC와 AV1 모두 10비트를 유지하고, libsvtav1은 프로필을 붙이지 않음"""
         ten_bit = parse_stream_layout(
             {
                 "streams": [
@@ -499,12 +499,14 @@ class TestAv1EncoderArguments(unittest.TestCase):
                 ]
             }
         )
-        for encoder in ("av1_nvenc", "libsvtav1"):
+        expected = {"av1_nvenc": "p010le", "libsvtav1": "yuv420p10le"}
+        for encoder, pixel_format in expected.items():
             with self.subTest(encoder=encoder):
                 plan = self._plan(encoder, layout=ten_bit)
-                self.assertEqual(plan.pixel_format, "yuv420p")
+                self.assertEqual(plan.pixel_format, pixel_format)
                 self.assertEqual(plan.downgrade_reason, "")
         self.assertEqual(self._plan("av1_nvenc", layout=ten_bit).profile, "0")
+        self.assertIsNone(self._plan("libsvtav1", layout=ten_bit).profile)
         self.assertEqual(self._plan("hevc_nvenc", layout=ten_bit).pixel_format, "p010le")
 
 

@@ -275,6 +275,12 @@ class TestTenBitImpact(unittest.TestCase):
         self.assertEqual(bucket.count, 0)
         self.assertEqual(bucket.details, ())
 
+    def test_av1_keeps_ten_bit_and_never_enters_the_loss_bucket(self) -> None:
+        """10비트 SDR 원본을 AV1로 인코딩해도 10비트를 유지하므로 8비트 변환 항목이 비어 있음"""
+        bucket = next(b for b in self._summary("av1").buckets if b.key == IMPACT_TEN_BIT_TO_EIGHT)
+        self.assertEqual(bucket.count, 0)
+        self.assertEqual(bucket.details, ())
+
     def test_h264_on_ten_bit_sdr_records_one_loss_entry_with_playback_reason(self) -> None:
         """H.264를 고른 10비트 SDR 원본은 영상당 한 항목으로 집계하고 재생 호환성 사유를 함께 적음"""
         bucket = next(b for b in self._summary("h264").buckets if b.key == IMPACT_TEN_BIT_TO_EIGHT)
@@ -286,12 +292,14 @@ class TestTenBitImpact(unittest.TestCase):
         self.assertNotIn("libx264", detail)
 
     def test_hdr_source_is_reported_as_loss_only_without_the_h264_reason(self) -> None:
-        """HDR 원본은 판정에서 보존되며, 인코딩 대상으로 들어오면 8비트 출력이라 손실로 세지만 H.264 사유는 붙지 않음"""
+        """HDR 원본은 판정에서 보존되며, 인코딩 대상으로 들어오면 HEVC와 AV1도 8비트 출력이라 손실로 셈"""
         bucket = next(b for b in self._summary("h264", is_hdr=True).buckets if b.key == IMPACT_TEN_BIT_TO_EIGHT)
         self.assertEqual(bucket.filenames, ("tenbit.mkv",))
         self.assertEqual(bucket.detail_of("tenbit.mkv"), "")
         hevc_bucket = next(b for b in self._summary("hevc", is_hdr=True).buckets if b.key == IMPACT_TEN_BIT_TO_EIGHT)
         self.assertEqual(hevc_bucket.filenames, ("tenbit.mkv",))
+        av1_bucket = next(b for b in self._summary("av1", is_hdr=True).buckets if b.key == IMPACT_TEN_BIT_TO_EIGHT)
+        self.assertEqual(av1_bucket.filenames, ("tenbit.mkv",))
 
     def test_eight_bit_source_does_not_enter_the_loss_bucket(self) -> None:
         """8비트 원본은 10비트에서 내리는 것이 아니므로 8비트 변환 항목에 들지 않음"""

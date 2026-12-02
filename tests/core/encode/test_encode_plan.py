@@ -15,7 +15,6 @@ from src.core.encode.encode_plan import (
     DEFAULT_PIXEL_FORMAT,
     NVENC_TEN_BIT_PIXEL_FORMAT,
     TEN_BIT_H264_DOWNGRADE_REASON,
-    TEN_BIT_PROFILE,
     EncodePlan,
     build_encode_plan,
     choose_container,
@@ -24,6 +23,16 @@ from src.core.encode.encode_plan import (
 )
 from src.core.encode.stream_layout import StreamLayout, parse_stream_layout
 from src.core.encoder_specs import AV1_NVENC_MAIN_PROFILE
+
+_MAIN10_PROFILE = "main10"
+# - 10비트 SDR 유지 인코더: (출력 픽셀 형식, 10비트 프로필)
+# - libsvtav1은 10비트에도 -profile을 받지 않음(main10을 넘기면 인코더가 실패)
+_TEN_BIT_KEEPERS: dict[str, tuple[str, str | None]] = {
+    "hevc_nvenc": (NVENC_TEN_BIT_PIXEL_FORMAT, _MAIN10_PROFILE),
+    "libx265": (CPU_TEN_BIT_PIXEL_FORMAT, _MAIN10_PROFILE),
+    "av1_nvenc": (NVENC_TEN_BIT_PIXEL_FORMAT, AV1_NVENC_MAIN_PROFILE),
+    "libsvtav1": (CPU_TEN_BIT_PIXEL_FORMAT, None),
+}
 
 _VIDEO: dict[str, object] = {"codec_type": "video", "codec_name": "h264", "field_order": "progressive"}
 _COVER: dict[str, object] = {"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}}
@@ -112,17 +121,19 @@ class TestTenBitSdrPixelFormat(unittest.TestCase):
             tag_value="v=1",
         )
 
-    def test_hevc_encoders_keep_ten_bit_sdr_with_main10(self) -> None:
-        """10비트 SDR 원본은 hevc_nvenc가 p010le, libx265가 yuv420p10le를 쓰고 프로필은 main10"""
-        for encoder, expected in (
-            ("hevc_nvenc", NVENC_TEN_BIT_PIXEL_FORMAT),
-            ("libx265", CPU_TEN_BIT_PIXEL_FORMAT),
-        ):
+    def test_ten_bit_encoders_keep_ten_bit_sdr(self) -> None:
+        """10비트 SDR 원본은 HEVC와 AV1 인코더가 10비트 형식과 각자의 10비트 프로필을 씀"""
+        for encoder, (expected_format, expected_profile) in _TEN_BIT_KEEPERS.items():
             with self.subTest(encoder=encoder):
                 plan = self._plan(encoder, _ten_bit_layout())
-                self.assertEqual(plan.pixel_format, expected)
-                self.assertEqual(plan.profile, TEN_BIT_PROFILE)
+                self.assertEqual(plan.pixel_format, expected_format)
+                self.assertEqual(plan.profile, expected_profile)
                 self.assertEqual(plan.downgrade_reason, "")
+
+    def test_libsvtav1_ten_bit_plan_has_no_profile_option(self) -> None:
+        """libsvtav1의 10비트 SDR 계획은 -profile 인자를 만들지 않음"""
+        plan = self._plan("libsvtav1", _ten_bit_layout())
+        self.assertIsNone(plan.profile)
 
     def test_h264_on_ten_bit_sdr_downgrades_to_eight_bit_with_reason(self) -> None:
         """10비트 SDR 원본에 H.264를 고르면 yuv420p로 내리고 재생 호환성 사유를 남김"""
@@ -138,11 +149,19 @@ class TestTenBitSdrPixelFormat(unittest.TestCase):
         """8비트 원본과 HDR 원본은 인코더와 무관하게 8비트 기준 형식을 쓰고 사유가 없음"""
         eight_bit = parse_stream_layout({"streams": [{**_VIDEO, "index": 0, "pix_fmt": "yuv420p"}]})
         hdr = _ten_bit_layout(transfer="smpte2084")
-        expected_profiles = {"hevc_nvenc": "main", "libx265": None, "h264_nvenc": "high", "libx264": None}
+        expected_profiles = {
+            "hevc_nvenc": "main",
+            "libx265": None,
+            "av1_nvenc": AV1_NVENC_MAIN_PROFILE,
+            "libsvtav1": None,
+            "h264_nvenc": "high",
+            "libx264": None,
+        }
         for encoder, expected_profile in expected_profiles.items():
             with self.subTest(encoder=encoder, source="8bit"):
                 plan = self._plan(encoder, eight_bit)
                 self.assertEqual(plan.pixel_format, DEFAULT_PIXEL_FORMAT)
+                self.assertEqual(plan.profile, expected_profile)
                 self.assertEqual(plan.downgrade_reason, "")
             with self.subTest(encoder=encoder, source="hdr"):
                 plan = self._plan(encoder, hdr)
@@ -186,32 +205,53 @@ class TestRetargetEncoder(unittest.TestCase):
             crop_filter="crop=1900:1060:10:10",
         )
 
-    def test_clone_picks_the_new_profile_and_compatible_pixel_format(self) -> None:
-        """HEVC 10비트 계획을 libsvtav1로 옮기면 8비트 형식과 프로파일 없음으로 바뀌는지 검증"""
+    def _direct(self, encoder: str) -> EncodePlan:
+        """같은 원본과 조건으로 대상 인코더의 계획을 처음부터 만든 값"""
+        return build_encode_plan(
+            source_path="in.mkv",
+            part_path="out.mkv.part",
+            output_path="out.mkv",
+            source_ext="mkv",
+            encoder=encoder,
+            quality=22.0,
+            fps=30.0,
+            layout=self._TEN_BIT,
+            container_policy=CONTAINER_POLICY_KEEP,
+            tag_value="v=1",
+            crop_filter="crop=1900:1060:10:10",
+        )
+
+    def test_clone_to_av1_encoders_matches_direct_plan(self) -> None:
+        """HEVC 10비트 계획을 AV1 인코더로 옮긴 값이 같은 조건의 직접 계획과 같은지 검증"""
         base = self._base(self._TEN_BIT)
-        self.assertEqual(base.pixel_format, NVENC_TEN_BIT_PIXEL_FORMAT)
-        self.assertEqual(base.profile, TEN_BIT_PROFILE)
+        for encoder in ("av1_nvenc", "libsvtav1"):
+            with self.subTest(encoder=encoder):
+                clone = retarget_encoder(base, encoder, self._TEN_BIT)
+                direct = self._direct(encoder)
+                self.assertEqual(clone.pixel_format, direct.pixel_format)
+                self.assertEqual(clone.profile, direct.profile)
+                self.assertEqual(clone.downgrade_reason, direct.downgrade_reason)
+                self.assertEqual(clone.crop_filter, direct.crop_filter)
 
-        svt = retarget_encoder(base, "libsvtav1", self._TEN_BIT)
-        self.assertEqual(svt.encoder, "libsvtav1")
-        self.assertEqual(svt.pixel_format, DEFAULT_PIXEL_FORMAT)
-        self.assertIsNone(svt.profile)
-        self.assertEqual(svt.crop_filter, base.crop_filter)
-        self.assertEqual(svt.downgrade_reason, "")
-
-    def test_clone_to_av1_nvenc_uses_numeric_main(self) -> None:
-        """av1_nvenc로 옮긴 복제 계획이 Main 정수 프로파일과 8비트 형식을 쓰는지 검증"""
-        clone = retarget_encoder(self._base(self._TEN_BIT), "av1_nvenc", self._TEN_BIT)
-        self.assertEqual(clone.pixel_format, DEFAULT_PIXEL_FORMAT)
-        self.assertEqual(clone.profile, AV1_NVENC_MAIN_PROFILE)
+    def test_clone_to_av1_encoders_keeps_ten_bit_sdr(self) -> None:
+        """av1_nvenc는 p010le와 Main 정수 프로파일, libsvtav1은 yuv420p10le와 프로파일 없음"""
+        nvenc = retarget_encoder(self._base(self._TEN_BIT), "av1_nvenc", self._TEN_BIT)
+        self.assertEqual(nvenc.pixel_format, NVENC_TEN_BIT_PIXEL_FORMAT)
+        self.assertEqual(nvenc.profile, AV1_NVENC_MAIN_PROFILE)
         self.assertEqual(AV1_NVENC_MAIN_PROFILE, "0")
+        self.assertEqual(nvenc.downgrade_reason, "")
+
+        svt = retarget_encoder(self._base(self._TEN_BIT), "libsvtav1", self._TEN_BIT)
+        self.assertEqual(svt.pixel_format, CPU_TEN_BIT_PIXEL_FORMAT)
+        self.assertIsNone(svt.profile)
+        self.assertEqual(svt.downgrade_reason, "")
 
     def test_clone_to_hevc_restores_ten_bit_path(self) -> None:
         """AV1 계획을 HEVC로 옮기면 10비트 SDR 유지 경로와 main10으로 돌아가는지 검증"""
         av1_plan = retarget_encoder(self._base(self._TEN_BIT), "libsvtav1", self._TEN_BIT)
         hevc = retarget_encoder(av1_plan, "libx265", self._TEN_BIT)
         self.assertEqual(hevc.pixel_format, CPU_TEN_BIT_PIXEL_FORMAT)
-        self.assertEqual(hevc.profile, TEN_BIT_PROFILE)
+        self.assertEqual(hevc.profile, _MAIN10_PROFILE)
 
     def test_clone_on_eight_bit_source_keeps_default_format(self) -> None:
         """8비트 원본 복제는 새 인코더의 기본 프로파일과 기준 형식을 쓰는지 검증"""

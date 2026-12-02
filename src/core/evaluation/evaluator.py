@@ -270,6 +270,7 @@ class VideoEvaluator:
             target_width=downscale.target_width if downscale else None,
             target_height=downscale.target_height if downscale else None,
             target_tier=downscale.tier if downscale else None,
+            target_maxrate_kbps=downscale.target_maxrate_kbps if downscale else 0,
             downscale_reason=downscale.reason if downscale else None,
             downscale_skip_reason=skip_reason,
             downscale_continuous=downscale.continuous if downscale else False,

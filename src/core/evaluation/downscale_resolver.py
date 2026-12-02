@@ -243,6 +243,10 @@ def resolve_downscale(
         return None, DownscaleSkipReason.LOW_QUALITY_AFTER_DOWNSCALE
 
     # - 위에서 저화질 보호 대상은 제외했으므로 축소 경로는 기준 품질값 그대로 인코딩하고 품질값 차이는 0
+    general_maxrate = general_maxrate_kbps(
+        corrected_target_kbps(target_opt_kbps, config.encode.encode_codec),
+        tier.max_bitrate_kbps,
+    )
     after_mb = estimate_after_size_mb(
         vid,
         target_ratio,
@@ -252,10 +256,7 @@ def resolve_downscale(
         codec_weight_ratio=codec_weight_ratio,
         base_fps=config.bitrate_model.base_fps,
         max_video_kbps=combine_video_caps_kbps(
-            general_maxrate_kbps(
-                corrected_target_kbps(target_opt_kbps, config.encode.encode_codec),
-                tier.max_bitrate_kbps,
-            ),
+            general_maxrate,
             resolve_expected_size_cap_kbps(
                 config.encode.encode_codec, out_w, out_h, vid.fps, config.encode.compat_level
             ),
@@ -274,6 +275,7 @@ def resolve_downscale(
         after_mb=after_mb,
         potential_saved_mb=vid.vid_size_MB - after_mb,
         encode_sec=estimate_encode_duration_sec(out_vid, config),
+        target_maxrate_kbps=general_maxrate,
         continuous=candidate.continuous,
     )
     return estimate, None

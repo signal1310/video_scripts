@@ -351,7 +351,7 @@ def format_maxrate_detail(ev: VideoEvaluation) -> str:
     headroom = ev.maxrate_headroom
     if tier is None or headroom is None:
         return ""
-    max_mbps = tier.max_bitrate_kbps / KBPS_PER_MBPS
+    max_mbps = ev.target_maxrate_kbps / KBPS_PER_MBPS
     avg_mbps = ev.target_optimal_kbps / KBPS_PER_MBPS
     return (
         f"최대 비트레이트 {max_mbps:.1f}Mbps가 적용됩니다. "

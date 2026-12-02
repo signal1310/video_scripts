@@ -154,6 +154,8 @@ class VideoEvaluation:
     target_width: int | None = None
     target_height: int | None = None
     target_tier: ResolutionTier | None = None
+    # - 축소 판정이 실제 인코딩 인자로 넘기는 최대 비트레이트(kbps). 축소 후보가 없으면 0
+    target_maxrate_kbps: int = 0
     downscale_reason: DownscaleReason | None = None
     downscale_skip_reason: DownscaleSkipReason | None = None
     # - 규격 박스가 아닌 연속 배율(결정 5)로 정한 출력 크기면 참. 인코딩 인자가 규격명 대신 정확한 크기를 씀
@@ -207,10 +209,10 @@ class VideoEvaluation:
 
     @property
     def maxrate_headroom(self) -> float | None:
-        """최대 비트레이트를 출력 해상도, 원본 FPS, 목표 코덱 기준 최적값으로 나눈 여유 배수 반환"""
-        if self.target_tier is None or self.target_optimal_kbps <= 0:
+        """실제 적용할 최대 비트레이트를 출력 해상도, 원본 FPS, 목표 코덱 기준 최적값으로 나눈 여유 배수 반환"""
+        if self.target_tier is None or self.target_optimal_kbps <= 0 or self.target_maxrate_kbps <= 0:
             return None
-        return self.target_tier.max_bitrate_kbps / self.target_optimal_kbps
+        return self.target_maxrate_kbps / self.target_optimal_kbps
 
     @property
     def is_maxrate_near(self) -> bool:

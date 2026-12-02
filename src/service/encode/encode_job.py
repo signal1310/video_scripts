@@ -293,7 +293,12 @@ def jobs_from_evaluations(
             output_size = (ev.target_width, ev.target_height)
             # - 판정이 확정한 크기를 그대로 넘겨 규격 박스 식과 연속 배율, 최대 해상도 기준 차이를 없앰
             scale_filter = build_output_scale_expression(*output_size, scale_algorithm)
-            maxrate = general_maxrate_kbps(corrected, tier.max_bitrate_kbps) or None
+            # - 판정이 실제 인자로 넘길 값을 이미 계산했으므로 그 값을 쓰고, 옛 기록(0)만 여기서 다시 계산
+            maxrate = (
+                ev.target_maxrate_kbps
+                or general_maxrate_kbps(corrected, tier.max_bitrate_kbps)
+                or None
+            )
         jobs.append(
             EncodeJob(
                 filename=logical,

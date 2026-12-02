@@ -5,10 +5,12 @@ import os
 import tempfile
 import unittest
 
-from src.core.config import ClassifierConfig, EncodeConfig
+from src.core.config import BitrateModelConfig, ClassifierConfig, EncodeConfig
 from src.core.encode.encode_gate import GatePurpose
 from src.core.encode_tag import ENCODE_TAG_MODE_HIDDEN
+from src.core.evaluation.evaluator import VideoEvaluator
 from src.core.evaluation.sample_tuner import DECISION_KEEP_ORIGINAL
+from src.core.messages import KBPS_PER_MBPS, format_maxrate_detail
 from src.core.models import ActiveFrame
 from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY, build_output_scale_expression
 from src.core.smart_action import SmartAction
@@ -270,6 +272,28 @@ class TestEncodeJobSerialization(unittest.TestCase):
         legacy = json.loads(job_to_json(job))
         del legacy["corrected_target_kbps"]
         self.assertIsNone(job_from_json(json.dumps(legacy)).corrected_target_kbps)
+
+    def test_maxrate_detail_shows_the_applied_value_below_the_tier_limit(self) -> None:
+        """일반 최대 비트레이트가 규격 상한보다 작아도 안내가 실제 인코딩 인자와 같은 값을 표시"""
+        tier = RESOLUTION_TIER_BY_KEY["720p"]
+        config = ClassifierConfig(
+            encode=EncodeConfig(max_resolution_tier=tier.key),
+            bitrate_model=BitrateModelConfig(base_target_kbps=800),
+        )
+        video = make_video(
+            filename="clip.mp4", width=1920, height=1080, vid_kbps=9000, vid_size_MB=500.0, duration=120.0
+        )
+        ev = VideoEvaluator.evaluate_video(video, config)
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "clip.mp4"), "wb") as handle:
+                handle.write(b"video")
+            (job,) = jobs_from_evaluations([ev], tmp, encoder=config.encode.encode_codec)
+        self.assertEqual(ev.smart_action, SmartAction.ENCODE_DOWNSCALE)
+        assert job.maxrate_kbps is not None
+        self.assertLess(job.maxrate_kbps, tier.max_bitrate_kbps)
+        detail = format_maxrate_detail(ev)
+        self.assertTrue(detail.startswith(f"최대 비트레이트 {job.maxrate_kbps / KBPS_PER_MBPS:.1f}Mbps"), detail)
+        self.assertIn(f"여유 {job.maxrate_kbps / ev.target_optimal_kbps:.1f}배", detail)
 
     def test_expected_sizes_round_trip_and_missing_keys_read_as_none(self) -> None:
         """판정 예상 용량과 예상 절약이 왕복하고, 이전 기록 JSON에 없으면 None으로 읽히는지 검증"""

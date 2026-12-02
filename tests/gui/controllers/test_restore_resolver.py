@@ -230,6 +230,20 @@ class RestoreModeResolverGenerationTests(unittest.TestCase):
 
         self.assertEqual(seen, [])
 
+    def test_invalidate_drops_the_prior_generation_result(self) -> None:
+        """무효화가 앞선 세대의 늦은 결과를 버리고 취소 이벤트를 세우는지 검증"""
+        with patch.object(restore_resolver_mod.threading, "Thread"):
+            resolver = RestoreModeResolver()
+            resolver.start("C:/work", recursive=False)
+            seen: list[object] = []
+            resolver.resolved.connect(seen.append)
+            resolver.invalidate()
+            resolver._raw_resolved.emit(1, "stale")
+            resolver._raw_resolved.emit(2, "current")
+
+        self.assertTrue(resolver._cancel.is_set())
+        self.assertEqual(seen, ["current"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

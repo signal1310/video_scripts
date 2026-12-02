@@ -25,6 +25,7 @@ from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.controllers.task_runner import TaskRunner
 from src.gui.controllers.worker import ClassifierWorker
 from src.service.analysis_probe import StoredRows
+from src.service.analysis_store import root_scope_key
 from src.service.analyzed_dirs import is_analyzed_dir
 from src.service.session import ClassifierSession
 
@@ -57,6 +58,8 @@ class RestoreFlow:
         self._set_progress = set_progress
         self._estimator: ProgressEstimator = ProgressEstimator()
         self._last_pct: int = 0
+        # - 폴더 전환으로 판정을 버릴 때 복원이 켠 바쁨 상태만 해제하도록 소유 여부를 기억
+        self._restore_pending: bool = False
         self._resolver = RestoreModeResolver(parent)
         self._resolver.resolved.connect(self.apply_resolved)
         self._resolver.progress.connect(self._on_scan_progress)
@@ -81,11 +84,14 @@ class RestoreFlow:
         # - 폴더 판정은 볼륨 위치 기록으로 하므로 드라이브 문자나 상위 폴더가 바뀌어도 같은 기록을 찾음
         # - 화면이 하위 폴더를 포함하면 하위 폴더 포함 기록이 있어야 복원하므로 분석하지 않은 하위 폴더를 몰래 분석하지 않음
         if clf is None or self._tasks.is_running() or not is_analyzed_dir(clf.root_dir, recursive=clf.recursive):
+            if not self._tasks.is_running():
+                self._discard_pending_restore()
             return
         # - 판정 대기 동안에도 진행 표시가 보이도록 먼저 바쁨 상태로 전환, 판정 결과가 복원 없음이면 해제
         self._estimator.start()
         self._last_pct = 0
         self._set_busy(True, RESTORE_PENDING_STATUS)
+        self._restore_pending = True
         # - 목록을 나열하는 첫 알림 전까지도 확정 막대를 보여 무한 진행으로 멈추지 않게 함
         self._set_progress(0, f"0%, {format_remaining(None)}", "")
         # - 판정과 이어지는 분석이 같은 범위를 보도록 스캔 제외 폴더를 그대로 넘김
@@ -94,6 +100,16 @@ class RestoreFlow:
             recursive=clf.recursive,
             excluded_dirnames=clf.service.excluded_dirnames,
         )
+
+    def _discard_pending_restore(self) -> None:
+        """분석 기록이 없는 폴더로 옮겨 갔을 때 앞선 판정을 버리고 복원이 켠 바쁨 상태를 해제
+
+        - 앞선 폴더의 판정 결과가 늦게 도착해 이 폴더 화면을 덮지 않도록 세대를 올려 무효화
+        """
+        self._resolver.invalidate()
+        if self._restore_pending:
+            self._restore_pending = False
+            self._set_busy(False, "")
 
     def cancel(self) -> None:
         """진행 중인 판정 취소"""
@@ -106,13 +122,17 @@ class RestoreFlow:
             return
         clf = self._session.classifier
         if not isinstance(stored, StoredRows) or clf is None:
-            self._set_status("", "")
-            self._set_busy(False, "")
+            self._clear_restore_state()
+            return
+        # - 폴더를 바꾼 뒤 늦게 도착한 다른 범위의 결과는 무시해 이 화면을 덮지 않음
+        if not self._scope_matches(stored, clf):
+            self._clear_restore_state()
             return
         if stored.legacy_names:
             # - 저장 결과만 보여 주고 다시 분석은 사용자가 시작(몰래 대량 재분석하지 않음)
             started = time.monotonic()
             notice = self._session.install_stored_rows(stored)
+            self._restore_pending = False
             self._set_busy(False, "")
             self._set_status(notice.text, notice.tooltip)
             self._re_evaluate()
@@ -129,3 +149,20 @@ class RestoreFlow:
             restore=True,
             progress_range=RESTORE_EVALUATION_RANGE,
         )
+
+    @staticmethod
+    def _scope_matches(stored: StoredRows, clf: ClassifierSession) -> bool:
+        """판정 결과의 범위가 지금 화면의 작업 폴더, 하위 폴더 포함 여부와 같은지 확인"""
+        scope = stored.scope
+        if scope is None:
+            return True
+        return (
+            root_scope_key(scope.root_dir) == root_scope_key(clf.root_dir)
+            and scope.recursive == clf.recursive
+        )
+
+    def _clear_restore_state(self) -> None:
+        """복원 대기 상태(상태 문구, 복원이 켠 바쁨 표시)를 해제"""
+        self._set_status("", "")
+        self._restore_pending = False
+        self._set_busy(False, "")

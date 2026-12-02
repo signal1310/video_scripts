@@ -63,7 +63,9 @@ def _flow() -> tuple[RestoreFlow, MagicMock, MagicMock, MagicMock, dict[str, Mag
     return flow, session, tasks, resolver, callbacks
 
 
-def _stored(*, legacy: bool = False, include_keyframe: bool = False) -> probe_mod.StoredRows:
+def _stored(
+    *, legacy: bool = False, include_keyframe: bool = False, root_dir: str = "C:/work", recursive: bool = False
+) -> probe_mod.StoredRows:
     """행 3개(키프레임 없음)와 훑은 범위를 담은 판정 결과"""
     rows = tuple(make_video(filename=f"v{index}.mp4", keyframe_interval=None) for index in range(3))
     entries = tuple(probe_mod.FileEntry(f"v{index}.mp4", 10, index) for index in range(3))
@@ -73,7 +75,7 @@ def _stored(*, legacy: bool = False, include_keyframe: bool = False) -> probe_mo
         include_keyframe,
         entries,
         (),
-        probe_mod.RestoreScope("C:/work", False, ("archive",)),
+        probe_mod.RestoreScope(root_dir, recursive, ("archive",)),
     )
 
 
@@ -164,6 +166,63 @@ class RestoreFlowAnalyzedDirTests(unittest.TestCase):
             flow.start()
 
         start.assert_not_called()
+
+
+class RestoreFlowStaleScopeTests(unittest.TestCase):
+    """폴더 전환 뒤 늦게 도착한 다른 범위의 판정 결과가 화면을 덮지 않는지 검증"""
+
+    def test_switching_to_an_unanalyzed_folder_invalidates_the_pending_scan(self) -> None:
+        """분석하지 않은 폴더로 옮기면 앞선 판정을 무효화하고 복원의 바쁨 표시를 해제하는지 검증"""
+        flow, session, _tasks, resolver, callbacks = _flow()
+        session.classifier = MagicMock(root_dir="C:/work", recursive=False)
+
+        with (
+            patch.object(restore_flow_mod, "is_analyzed_dir", return_value=True),
+            patch.object(resolver, "start"),
+        ):
+            flow.start()
+
+        session.classifier = MagicMock(root_dir="C:/other", recursive=False)
+        with (
+            patch.object(restore_flow_mod, "is_analyzed_dir", return_value=False),
+            patch.object(resolver, "start") as start,
+        ):
+            flow.start()
+
+        resolver.invalidate.assert_called_once_with()
+        start.assert_not_called()
+        self.assertEqual(callbacks["set_busy"].call_args.args, (False, ""))
+
+    def test_stale_rows_from_the_previous_folder_are_not_applied(self) -> None:
+        """이전 폴더의 판정 결과가 새 폴더에서 저장 결과 표시나 복원 분석을 시작하지 않는지 검증"""
+        for legacy in (True, False):
+            with self.subTest(legacy=legacy):
+                flow, session, tasks, _resolver, callbacks = _flow()
+                session.classifier = MagicMock(root_dir="C:/work", recursive=False)
+
+                with (
+                    patch.object(restore_flow_mod, "is_analyzed_dir", return_value=True),
+                    patch.object(flow._resolver, "start"),
+                ):
+                    flow.start()
+
+                session.classifier = MagicMock(root_dir="C:/other", recursive=False)
+                flow.apply_resolved(_stored(legacy=legacy, root_dir="C:/work"))
+
+                session.install_stored_rows.assert_not_called()
+                tasks.launch.assert_not_called()
+                self.assertEqual(callbacks["set_busy"].call_args.args, (False, ""))
+
+    def test_recursive_flag_mismatch_is_rejected(self) -> None:
+        """판정 범위의 하위 폴더 포함 여부가 다르면 결과를 적용하지 않는지 검증"""
+        flow, session, tasks, _resolver, callbacks = _flow()
+        session.classifier = MagicMock(root_dir="C:/work", recursive=False)
+
+        flow.apply_resolved(_stored(recursive=True))
+
+        session.install_stored_rows.assert_not_called()
+        tasks.launch.assert_not_called()
+        self.assertEqual(callbacks["set_busy"].call_args.args, (False, ""))
 
 
 class RestoreFlowApplyTests(unittest.TestCase):

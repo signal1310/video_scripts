@@ -66,6 +66,15 @@ class RestoreModeResolver(QObject):
         """
         self._cancel.set()
 
+    def invalidate(self) -> None:
+        """폴더 전환처럼 앞선 판정의 결과가 더 이상 필요 없을 때 그 판정을 버림
+
+        - 세대를 올려 이미 떠난 워커의 늦은 진행/결과가 공개 시그널로 새지 않게 함
+        - 수동 취소와 달리 결과 없음 알림도 전달하지 않음
+        """
+        self._cancel.set()
+        self._generation += 1
+
     def _forward_progress(self, generation: int, done: int, total: int) -> None:
         """현재 세대의 진행만 공개 시그널로 전달"""
         if generation != self._generation or self._cancel.is_set():

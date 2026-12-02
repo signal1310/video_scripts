@@ -51,7 +51,8 @@ def count_badge_style(palette: ThemePalette, tone: str) -> str:
     elif tone == CHIP_VARY:
         background = palette.badge_vary[2]
     else:
-        background = palette.accent_blue
+        # - 흰 글자를 얹는 채움이라 밝은 accent_blue 대신 진한 기본 버튼 파랑을 씀
+        background = palette.action_primary_bg
     foreground = palette.text_on_accent
     return (
         f"QLabel#FilterBarCountBadge {{ background-color: {background};"

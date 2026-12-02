@@ -133,7 +133,7 @@ class SegmentSwitch(QWidget):
                 f" background: {palette.bg_hover}; }}"
                 f"QPushButton#EncodeFilterChip:checked {{ background: {palette.bg_selected};"
                 f" border: 1px solid {palette.action_primary_border};"
-                f" color: {palette.accent_blue}; font-weight: 600; }}"
+                f" color: {palette.fg_accent}; font-weight: 600; }}"
             )
 
 

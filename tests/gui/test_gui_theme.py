@@ -27,6 +27,51 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 _APP = QApplication.instance() or QApplication([])
 
 
+def _parse_color(value: str) -> tuple[float, float, float, float]:
+    """팔레트 색 문자열(`#rrggbb`, `rgba(r, g, b, a)`)을 0..1 채널과 알파로 해석
+
+    - 팔레트의 반투명 색은 CSS 표기 문자열이라 QColor가 직접 해석하지 못함
+    """
+    text = value.strip()
+    if text.startswith("rgba(") and text.endswith(")"):
+        parts = [part.strip() for part in text[5:-1].split(",")]
+        channels = [
+            float(part.removesuffix("%")) / (100.0 if part.endswith("%") else 255.0)
+            for part in parts
+        ]
+        return channels[0], channels[1], channels[2], channels[3]
+    color = QColor(text)
+    return color.redF(), color.greenF(), color.blueF(), color.alphaF()
+
+
+def _luminance(value: str) -> float:
+    """WCAG 상대 휘도. sRGB 채널을 선형 값으로 되돌려 가중 합산"""
+    red, green, blue, _ = _parse_color(value)
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in (red, green, blue)]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def _contrast(foreground: str, background: str) -> float:
+    """두 색의 WCAG 대비비. 밝은 쪽을 분자로 두어 1 이상"""
+    hi, lo = sorted((_luminance(foreground), _luminance(background)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _composite(layer: str, backdrop: str) -> str:
+    """반투명 층을 불투명 배경 위에 합성한 불투명 16진 색
+
+    - QSS는 반투명 배경을 그대로 받아 실제로는 아래 표면과 섞이므로 대비는 합성색으로 재야 함
+    """
+    red, green, blue, alpha = _parse_color(layer)
+    base_red, base_green, base_blue, _ = _parse_color(backdrop)
+    mixed = (
+        red * alpha + base_red * (1 - alpha),
+        green * alpha + base_green * (1 - alpha),
+        blue * alpha + base_blue * (1 - alpha),
+    )
+    return QColor.fromRgbF(*mixed).name()
+
+
 class TestGUIThemeModule(GuiTestCase):
     """ThemeManager 팔레트, QSS 전환, SVG 아이콘 동적 색칠, 캐시 폴백 및 레지스트리 핸들 해제를 검증"""
 
@@ -266,21 +311,40 @@ class TestGUIThemeModule(GuiTestCase):
 
     def test_text_muted_meets_aa_contrast_on_surfaces(self) -> None:
         """text_muted가 카드, 기본 배경 위에서 WCAG AA 일반 텍스트 대비(4.5:1) 이상임을 검증"""
-
-        def _luminance(hex_color: str) -> float:
-            color = QColor(hex_color)
-            channels = [color.redF(), color.greenF(), color.blueF()]
-            lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
-            return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
-
-        def _contrast(fg: str, bg: str) -> float:
-            hi, lo = sorted((_luminance(fg), _luminance(bg)), reverse=True)
-            return (hi + 0.05) / (lo + 0.05)
-
         for pal in (DARK_PALETTE, LIGHT_PALETTE):
             for surface in (pal.bg_card, pal.bg_base):
                 with self.subTest(theme=pal.name, surface=surface):
                     self.assertGreaterEqual(_contrast(pal.text_muted, surface), 4.5)
+
+    def test_interactive_foreground_pairs_meet_aa_contrast(self) -> None:
+        """선택 배경, 높은 표면, 예외 강조 표면 위 핵심 글자색이 두 테마 모두 AA 대비를 넘는지 검증"""
+
+        def _pairs(pal: ThemePalette) -> list[tuple[str, str, str]]:
+            """(이름, 글자색, 배경색) 목록. 반투명 배경은 카드 위에 합성한 색을 씀"""
+            soft_on_card = _composite(pal.exception_soft, pal.bg_card)
+            return [
+                # - 선택된 설정 탭, 요약 배지, 초기화 버튼은 선택 배경 위 액센트 글자
+                ("settings_nav_checked", pal.fg_accent, pal.bg_selected),
+                ("encode_summary_badge", pal.fg_accent, pal.bg_selected),
+                ("clear_all_filters", pal.fg_accent, pal.bg_selected),
+                ("encode_summary_badge_hover", pal.fg_accent, pal.bg_hover),
+                # - 경로 자동완성 선택 줄은 진한 파랑 채움 위 흰 글자
+                ("path_autocomplete_selected", pal.text_on_accent, pal.action_primary_bg),
+                # - ffmpeg 상태 배지는 높은 표면 위 상태 글자
+                ("ffmpeg_status_error", pal.fg_danger, pal.bg_elevated),
+                ("ffmpeg_status_error_hover", pal.fg_danger, pal.bg_hover),
+                ("ffmpeg_status_ok", pal.fg_saved_pos, pal.bg_elevated),
+                # - 예외 규칙 알약, 배지, 도움말 탭은 예외 강조 표면 위 빨강 글자
+                ("exception_match_pill", pal.exception_fg, soft_on_card),
+                ("exception_match_badge", pal.exception_fg, soft_on_card),
+                ("exception_helper_tab_checked", pal.exception_fg, pal.bg_card),
+                ("exception_mode_pill", pal.exception_expr_fg, soft_on_card),
+            ]
+
+        for pal in (DARK_PALETTE, LIGHT_PALETTE):
+            for name, foreground, background in _pairs(pal):
+                with self.subTest(theme=pal.name, pair=name):
+                    self.assertGreaterEqual(_contrast(foreground, background), 4.5)
 
     def test_vary_badge_tokens_are_distinct_warm_taupe_in_both_themes(self) -> None:
         """구간별 여백 차이 배지 토큰이 두 테마에서 각자 정의되고 따뜻한 갈색 계열인지 검증"""

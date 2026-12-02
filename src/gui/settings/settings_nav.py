@@ -142,7 +142,7 @@ class NavButton(QToolButton):
     def badge_colors(self, palette: ThemePalette) -> tuple[str, str]:
         """선택 상태에 따른 배지 배경색, 글자색"""
         if self.isChecked():
-            return palette.accent_blue, palette.text_on_accent
+            return palette.action_primary_bg, palette.text_on_accent
         return palette.bg_elevated, palette.text_secondary
 
     def apply_badge_tone(self, palette: ThemePalette) -> None:
@@ -218,7 +218,7 @@ class NavButton(QToolButton):
         if not self.isEnabled():
             color = self._palette.text_muted
         elif self.isChecked():
-            color = self._palette.accent_blue
+            color = self._palette.fg_accent
         elif option.state & QStyle.StateFlag.State_MouseOver:
             color = self._palette.text_primary
         else:

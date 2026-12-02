@@ -326,7 +326,7 @@ QFrame#FilterBar QPushButton:pressed {{
 }}
 QFrame#FilterBar QPushButton#ClearAllFiltersButton {{
     background-color: {p.bg_selected};
-    color: {p.accent_blue};
+    color: {p.fg_accent};
     border: 1px solid transparent;
     border-radius: 7px;
     padding: 0px;

@@ -343,7 +343,7 @@ class TestSettingsNav(unittest.TestCase):
             self.assertIn(palette.bg_elevated, button.badge.styleSheet())
             self.assertIn(palette.text_secondary, button.badge.styleSheet())
             button.setChecked(True)
-            self.assertIn(palette.accent_blue, button.badge.styleSheet())
+            self.assertIn(palette.action_primary_bg, button.badge.styleSheet())
             self.assertIn(palette.text_on_accent, button.badge.styleSheet())
             button.setChecked(False)
             self.assertIn(palette.bg_elevated, button.badge.styleSheet())

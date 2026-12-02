@@ -350,8 +350,8 @@ class TestFilterBarCollapse(GuiTestCase):
             )
             bar.hide()
 
-    def test_reset_button_qss_uses_bg_selected_and_accent_blue(self) -> None:
-        """통합 초기화 버튼 QSS가 두 테마에서 bg_selected와 accent_blue 토큰을 쓰는지 검증"""
+    def test_reset_button_qss_uses_bg_selected_and_fg_accent(self) -> None:
+        """통합 초기화 버튼 QSS가 두 테마에서 bg_selected와 fg_accent 토큰을 쓰는지 검증"""
         from src.gui.styles.stylesheet import build_stylesheet
 
         for palette in (LIGHT_PALETTE, DARK_PALETTE):
@@ -359,7 +359,7 @@ class TestFilterBarCollapse(GuiTestCase):
             rule = (
                 "QFrame#FilterBar QPushButton#ClearAllFiltersButton {\n"
                 f"    background-color: {palette.bg_selected};\n"
-                f"    color: {palette.accent_blue};\n"
+                f"    color: {palette.fg_accent};\n"
                 "    border: 1px solid transparent;\n"
                 "    border-radius: 7px;\n"
             )
@@ -551,7 +551,7 @@ class TestFilterBarCollapse(GuiTestCase):
         clear_css = count_badge_style(DARK_PALETTE, "clear")
         self.assertIn(DARK_PALETTE.badge_pending[2], review_css)
         self.assertIn(DARK_PALETTE.badge_vary[2], vary_css)
-        self.assertIn(DARK_PALETTE.accent_blue, clear_css)
+        self.assertIn(DARK_PALETTE.action_primary_bg, clear_css)
         self.assertIn(f"padding: 0px {2}px;", review_css)
 
     def test_compact_button_swaps_icon_and_is_not_checkable(self) -> None:
@@ -770,10 +770,10 @@ class TestFilterBarCollapse(GuiTestCase):
             header.apply_theme(palette)
             self.assertFalse(bar.btn_column_preset.icon().isNull())
             self.assertFalse(bar.btn_reset_filters.icon().isNull())
-            self.assertIn(palette.accent_blue, bar._reset_filters_badge.styleSheet())
+            self.assertIn(palette.action_primary_bg, bar._reset_filters_badge.styleSheet())
             self.assertIn(palette.badge_pending[2], bar._review_filter_badge.styleSheet())
             self.assertIn(palette.badge_vary[2], bar._vary_filter_badge.styleSheet())
-            self.assertIn(palette.accent_blue, header._exception_badge.styleSheet())
+            self.assertIn(palette.action_primary_bg, header._exception_badge.styleSheet())
             self.assertEqual(header.btn_edit_exceptions.text(), "")
         self.assertEqual(bar.collapse_level, COLLAPSE_LEVEL_CHIPS)
 

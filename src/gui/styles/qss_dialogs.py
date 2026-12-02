@@ -44,7 +44,7 @@ QLabel#EncodeSummarySubtitle {{
 }}
 QLabel#EncodeSummaryBadge {{
     background-color: {p.bg_selected};
-    color: {p.accent_blue};
+    color: {p.fg_accent};
     border: 1px solid {p.action_primary_border};
     border-radius: 9px;
     padding: 1px 8px;
@@ -112,7 +112,7 @@ QPushButton#ExceptionAddButton:disabled {{
 }}
 QLabel#ExceptionMatchPill {{
     background-color: {p.exception_soft};
-    color: {p.exception_accent};
+    color: {p.exception_fg};
     border: 1px solid {p.exception_border};
     border-radius: 9px;
     padding: 1px 8px;
@@ -151,7 +151,7 @@ QPushButton#ExceptionMasterChip:hover {{
 QPushButton#ExceptionMasterChip[allOn="true"] {{
     background-color: {p.exception_soft};
     border-color: {p.exception_border};
-    color: {p.exception_accent};
+    color: {p.exception_fg};
 }}
 QPushButton#ExceptionMasterChip:disabled {{
     color: {p.text_muted};
@@ -167,7 +167,7 @@ QLabel#ExceptionUnionPill {{
 }}
 QLabel#ExceptionUnionPill[hasHits="true"] {{
     background-color: {p.exception_soft};
-    color: {p.exception_accent};
+    color: {p.exception_fg};
     border: 1px solid {p.exception_border};
 }}
 QFrame#ExceptionStripDivider {{
@@ -249,7 +249,7 @@ QLabel#ExceptionMatchBadge {{
 }}
 QLabel#ExceptionMatchBadge[hasHits="true"] {{
     background-color: {p.exception_soft};
-    color: {p.exception_accent};
+    color: {p.exception_fg};
 }}
 QPushButton#ExceptionDeleteButton {{
     background-color: transparent;
@@ -285,7 +285,7 @@ QPushButton#ExceptionHelperTab:hover {{
 }}
 QPushButton#ExceptionHelperTab:checked {{
     background-color: {p.bg_card};
-    color: {p.exception_accent};
+    color: {p.exception_fg};
     border: 1px solid {p.exception_border};
 }}
 QLabel#ExceptionHelperHint {{
@@ -304,7 +304,7 @@ QPushButton#ExceptionHelperChip {{
 QPushButton#ExceptionHelperChip:hover {{
     background-color: {p.exception_soft};
     border-color: {p.exception_border};
-    color: {p.exception_accent};
+    color: {p.exception_fg};
 }}
 QPushButton#ExceptionHelperChip[mono="true"] {{
     font-family: {FONT_STACK_MONO};
@@ -563,7 +563,7 @@ QToolButton#SettingsNavButton:hover, QToolButton#SettingsNavResults:hover {{
 }}
 QToolButton#SettingsNavButton:checked, QToolButton#SettingsNavResults:checked {{
     background-color: {p.bg_selected};
-    color: {p.accent_blue};
+    color: {p.fg_accent};
     border: 1px solid {p.action_primary_border};
 }}
 QToolButton#SettingsNavToggle {{
@@ -677,8 +677,8 @@ QPushButton#FfmpegStatusBadge[statusKind="ok"] {{
     border-color: {p.fg_saved_pos};
 }}
 QPushButton#FfmpegStatusBadge[statusKind="error"] {{
-    color: {p.action_danger_border};
-    border-color: {p.action_danger_border};
+    color: {p.fg_danger};
+    border-color: {p.fg_danger};
 }}
 QPushButton#SettingsResultButton {{
     background-color: {p.bg_card};

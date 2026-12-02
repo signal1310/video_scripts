@@ -35,6 +35,10 @@ class ThemePalette:
     # 액센트 및 버튼
     accent_blue: str
     accent_orange: str
+    # - 선택 배경 위 액센트 글자색. accent_blue는 밝은 채움에도 쓰므로 어두운 선택 배경 위 글자 대비가 모자람
+    fg_accent: str
+    # - 오류 상태 글자색. action_danger_border는 강조 테두리용이라 글자 대비가 모자람
+    fg_danger: str
     btn_bg: str
     btn_border: str
     btn_hover: str
@@ -102,6 +106,8 @@ class ThemePalette:
     exception_soft: str
     exception_border: str
     exception_expr_fg: str
+    # - exception_soft, bg_card 위 빨강 글자색. exception_accent는 채움에도 쓰므로 글자 대비가 모자람
+    exception_fg: str
 
     # 시맨틱 액션 버튼 및 강조 상태 공용 색상
     text_on_accent: str = ON_ACCENT_COLOR
@@ -159,6 +165,8 @@ DARK_PALETTE = ThemePalette(
     text_muted="#8C8C8C",
     accent_blue="#3B82F6",
     accent_orange="#E39A5B",
+    fg_accent="#93C5FD",
+    fg_danger="#F87171",
     btn_bg="#262626",
     btn_border="#383838",
     btn_hover="#303030",
@@ -207,6 +215,7 @@ DARK_PALETTE = ThemePalette(
     exception_soft="rgba(205, 92, 92, 43)",
     exception_border="rgba(220, 118, 118, 87)",
     exception_expr_fg="#E69595",
+    exception_fg="#E69595",
     progress_track_bg="#262626",
     progress_fill="#2563EB",
 )
@@ -232,6 +241,8 @@ LIGHT_PALETTE = ThemePalette(
     text_muted="#5B6B80",
     accent_blue="#2563EB",
     accent_orange="#EA580C",
+    fg_accent="#1E40AF",
+    fg_danger="#B91C1C",
     btn_bg="#F1F5F9",
     btn_border="#CBD5E1",
     btn_hover="#E2E8F0",
@@ -272,7 +283,7 @@ LIGHT_PALETTE = ThemePalette(
     fg_ratio_low="#2563EB",
     fg_kf_exceeded="#E11D48",
     fg_kf_opt="#16A34A",
-    fg_saved_pos="#15803D",
+    fg_saved_pos="#166534",
     fg_saved_neg="#D97706",
     fg_maxrate_warn="#C2410C",
     exception_accent="#CD5C5C",
@@ -280,6 +291,7 @@ LIGHT_PALETTE = ThemePalette(
     exception_soft="#FDF2F2",
     exception_border="#F2C9C9",
     exception_expr_fg="#A94444",
+    exception_fg="#A83E3E",
     progress_track_bg="#E2E8F0",
     progress_fill="#1D4ED8",
 )

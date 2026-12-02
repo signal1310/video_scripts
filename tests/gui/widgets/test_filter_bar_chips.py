@@ -30,7 +30,7 @@ class ChipSpecTests(unittest.TestCase):
         clear = count_badge_style(LIGHT_PALETTE, "clear")
         self.assertIn(DARK_PALETTE.badge_pending[2], review)
         self.assertIn(DARK_PALETTE.badge_vary[2], vary)
-        self.assertIn(LIGHT_PALETTE.accent_blue, clear)
+        self.assertIn(LIGHT_PALETTE.action_primary_bg, clear)
         for css in (review, vary, clear):
             self.assertIn("QLabel#FilterBarCountBadge {", css)
             self.assertIn("font-weight: 700;", css)

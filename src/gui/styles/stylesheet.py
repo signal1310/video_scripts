@@ -227,7 +227,7 @@ QListWidget#PathAutocompleteList::item:hover {{
 QListWidget#PathAutocompleteList::item:selected,
 QListWidget#PathAutocompleteList::item:selected:active,
 QListWidget#PathAutocompleteList::item:selected:!active {{
-    background-color: {p.accent_blue};
+    background-color: {p.action_primary_bg};
     color: {p.text_on_accent};
 }}
 QLabel#PathAutocompleteFooter {{

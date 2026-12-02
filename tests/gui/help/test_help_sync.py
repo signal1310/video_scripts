@@ -191,6 +191,9 @@ class HelpGuideSyncTests(unittest.TestCase):
             "품질값 자동 조정, 정밀 결정",
             "FFmpeg 명령 기록",
             "크기 조절 방식",
+            "연속 축소, 최대 해상도 기준",
+            "10비트 SDR 유지",
+            "AV1 인코더",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, self.text)
@@ -212,6 +215,15 @@ class HelpGuideSyncTests(unittest.TestCase):
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, self.text)
+
+    def test_hdr_faq_explains_ten_bit_sdr_keep(self) -> None:
+        """HDR FAQ가 8비트 main 프로파일 문구 대신 10비트 SDR 유지 규칙을 안내하는지 검증"""
+        self.assertNotIn("8비트 main 프로파일", self.text)
+        self.assertIn(
+            "HDR이 아닌 10비트 SDR 영상은 HEVC나 AV1로 인코딩하면 10비트를 그대로 유지하고, "
+            "H.264로 인코딩할 때만 재생 호환성을 위해 8비트로 내립니다",
+            self.text,
+        )
 
     def test_auto_apply_setting_value_is_shown(self) -> None:
         """축소 후보 자동 적용 상태가 실제 설정값을 따르는지 검증"""

@@ -189,12 +189,75 @@ class SessionTests(_ControllerCase):
             self.service,
             self.store,
             history=self.history,
-            report_provider=lambda: make_report([ev]),
+            report_provider=lambda: make_report([ev], root_dir=self.tmp.name),
         )
         self.addCleanup(controller.shutdown)
         with mock.patch.object(self.service, "probe", side_effect=self._probe):
             session = controller.build_session(self.source, 0.0)
         self.assertIs(session.evaluation, ev)
+
+    def test_session_matches_the_evaluation_in_the_same_subfolder(self) -> None:
+        """같은 basename이 상위와 하위 폴더에 함께 있어도 원본 경로가 같은 판정 결과를 고르는지 검증"""
+        shallow = make_eval(make_video(filename="clip.mp4"))
+        nested = make_eval(make_video(filename="a/clip.mp4"))
+        source_path = os.path.join(self.tmp.name, "a", "clip.mp4")
+        os.makedirs(os.path.dirname(source_path))
+        for path in (os.path.join(self.tmp.name, "clip.mp4"), source_path):
+            with open(path, "wb") as handle:
+                handle.write(b"x")
+        controller = FrameCompareController(
+            self.service,
+            self.store,
+            history=self.history,
+            report_provider=lambda: make_report([shallow, nested], root_dir=self.tmp.name),
+        )
+        self.addCleanup(controller.shutdown)
+        with mock.patch.object(self.service, "probe", side_effect=self._probe):
+            session = controller.build_session(source_path, 0.0)
+        self.assertIs(session.evaluation, nested)
+        self.assertEqual(session.filename, "clip.mp4")
+
+    def test_session_matches_the_only_nested_evaluation(self) -> None:
+        """리포트에 하위 폴더 판정 결과만 있어도 그 경로의 원본과 맞는지 검증"""
+        nested = make_eval(make_video(filename="a/clip.mp4"))
+        source_path = os.path.join(self.tmp.name, "a", "clip.mp4")
+        os.makedirs(os.path.dirname(source_path))
+        with open(source_path, "wb") as handle:
+            handle.write(b"x")
+        controller = FrameCompareController(
+            self.service,
+            self.store,
+            history=self.history,
+            report_provider=lambda: make_report([nested], root_dir=self.tmp.name),
+        )
+        self.addCleanup(controller.shutdown)
+        with mock.patch.object(self.service, "probe", side_effect=self._probe):
+            session = controller.build_session(source_path, 0.0)
+        self.assertIs(session.evaluation, nested)
+
+    def test_session_matches_the_evaluation_in_another_root_of_the_workspace(self) -> None:
+        """여러 작업 폴더에서 같은 basename이 겹쳐도 라벨이 가리키는 폴더의 판정 결과를 고르는지 검증"""
+        first_root = os.path.join(self.tmp.name, "r1")
+        second_root = os.path.join(self.tmp.name, "r2")
+        for root in (first_root, second_root):
+            os.makedirs(root)
+            with open(os.path.join(root, "clip.mp4"), "wb") as handle:
+                handle.write(b"x")
+        first = make_eval(make_video(filename="clip.mp4"))
+        second = make_eval(make_video(filename="r2/clip.mp4"))
+        controller = FrameCompareController(
+            self.service,
+            self.store,
+            history=self.history,
+            report_provider=lambda: make_report(
+                [first, second], root_dir=f"{first_root};{second_root}"
+            ),
+        )
+        self.addCleanup(controller.shutdown)
+        with mock.patch.object(self.service, "probe", side_effect=self._probe):
+            session = controller.build_session(os.path.join(second_root, "clip.mp4"), 0.0)
+        self.assertIs(session.evaluation, second)
+        self.assertEqual(session.filename, "clip.mp4")
 
     def test_session_without_a_report_has_no_evaluation(self) -> None:
         with mock.patch.object(self.service, "probe", side_effect=self._probe):

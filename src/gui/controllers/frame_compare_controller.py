@@ -226,16 +226,26 @@ class FrameCompareController:
             source_path=source_path,
             active_frame=active,
             scale_algorithm=config.encode.scale_algorithm,
-            evaluation=self._find_evaluation(filename),
+            evaluation=self._find_evaluation(source_path),
         )
 
-    def _find_evaluation(self, filename: str) -> VideoEvaluation | None:
-        """현재 표 리포트에서 파일명이 같은 판정 결과를 찾음. 없으면 None"""
+    def _find_evaluation(self, source_path: str) -> VideoEvaluation | None:
+        """현재 표 리포트에서 원본 경로가 같은 판정 결과를 찾음. 없으면 None
+
+        - 논리 파일명은 하위 폴더와 여러 작업 폴더에서 같은 basename으로 겹치므로 전체 경로로 맞춤
+        """
         report = None if self._report_provider is None else self._report_provider()
         if report is None:
             return None
         return next(
-            (ev for ev in report.evaluations if ev.video.filename == filename), None
+            (
+                ev
+                for ev in report.evaluations
+                if is_same_file_path(
+                    resolve_source_filepath(report.root_dir, ev.video.filename), source_path
+                )
+            ),
+            None,
         )
 
     def _config(self) -> ClassifierConfig:

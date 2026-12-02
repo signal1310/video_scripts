@@ -9,7 +9,7 @@
     "src/gui/help/glossary_data.py": {
       "category": "declarative-data",
       "reason": "사용자 용어 사전 항목만 담는 선언 데이터. 항목 수 증가에 따라 줄 수가 늘어나며 로직이 없음",
-      "lines": 530
+      "lines": 740
     }
   }
 }

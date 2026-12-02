@@ -195,7 +195,7 @@ def result_summary_text(result: FrameAnalysisResult | None) -> str:
 
 
 def active_frame_text(result: FrameAnalysisResult | None, *, skip_reason: SkipKind | None = None) -> str:
-    """활성 화면 셀 문구: 미측정 빈칸, HDR, VR 보호, 감지 실패, 검은 띠 크기, 전체
+    """활성 화면 셀 문구: 미측정 빈칸, HDR, VR 보호, 감지 실패, 여백 제외 크기, -(여백 없음)
 
     - VR 보호는 감지 결과를 쓰지 않으므로 스캔이 실패해도 보호 문구를 그대로 씀
     - 자동 배치가 건너뛴 HDR 행은 결과가 없을 때 HDR 문구를 쓰고, 결과가 있으면 그 결과를 보여 줌

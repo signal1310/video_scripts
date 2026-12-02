@@ -1,0 +1,61 @@
+"""판정 원리 6 ~ 9절 판정 순서, 축소 판정, 화질 분석, 내부 기준값 절 HTML 검증"""
+
+import os
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtWidgets import QApplication
+
+from src.core.analysis.frame_scan import BLACK_LUMA_THRESHOLD
+from src.core.config import ClassifierConfig
+from src.core.quality_target import PROTECT_CQ_DELTA_MAX, format_cq_value
+from src.gui.help.help_concepts_rules import (
+    downscale_html,
+    frame_analysis_html,
+    internal_thresholds_html,
+    order_html,
+)
+from src.gui.styles.palettes import LIGHT_PALETTE
+
+_APP = QApplication.instance() or QApplication([])
+
+
+class HelpConceptsRulesTests(unittest.TestCase):
+    """네 절이 앵커, 현재 설정값, 코어 상수를 반영하는지 검증"""
+
+    def test_order_html_shows_the_protect_limit(self) -> None:
+        """6절이 앵커와 연속 규칙 보호 품질값 상한을 보여 주는지 검증"""
+        cfg = ClassifierConfig()
+        limit = format_cq_value(cfg.encode.baseline_cq + PROTECT_CQ_DELTA_MAX)
+        html = order_html(cfg)
+        self.assertIn('<a name="order"></a><h3>6. 한 영상이 판정되는 순서</h3>', html)
+        self.assertIn(f"상한은 {limit}입니다", html)
+
+    def test_downscale_html_names_the_resolution_bases(self) -> None:
+        """7절이 앵커와 세 가지 최대 해상도 기준의 예시 크기를 보여 주는지 검증"""
+        html = downscale_html()
+        self.assertIn('<a name="downscale"></a><h3>7. 최대 해상도 축소 인코딩 판정</h3>', html)
+        self.assertIn("짧은 변이면", html)
+        self.assertIn("전체 픽셀 수면", html)
+        self.assertIn("가로 / 세로 한도면", html)
+
+    def test_frame_analysis_html_reflects_the_encode_settings(self) -> None:
+        """8절이 앵커와 현재 축소 후보 기준, 자동 적용 상태를 보여 주는지 검증"""
+        cfg = ClassifierConfig()
+        html = frame_analysis_html(LIGHT_PALETTE, cfg)
+        self.assertIn('<a name="frame-analysis"></a><h3>8. 화질 분석', html)
+        self.assertIn(f"SSIM {cfg.encode.roundtrip_ssim_threshold:.3f} 이상", html)
+        self.assertIn("화질 분석 축소 후보 자동 적용: ", html)
+
+    def test_internal_thresholds_html_reads_core_constants(self) -> None:
+        """9절이 앵커와 코어 상수, 현재 화질 기준값을 보여 주는지 검증"""
+        cfg = ClassifierConfig()
+        html = internal_thresholds_html(LIGHT_PALETTE, cfg)
+        self.assertIn('<a name="internal-thresholds"></a><h3>9. 내부 고정 기준값 안내</h3>', html)
+        self.assertIn(f"평균 휘도 {BLACK_LUMA_THRESHOLD} 미만", html)
+        self.assertIn(f"현재 화질 기준값은 <b>{format_cq_value(cfg.encode.baseline_cq)}</b>", html)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

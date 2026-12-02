@@ -1,5 +1,6 @@
 """판정 원리 탭의 앵커 절과 내부 고정 기준값 안내 표 검증"""
 
+import hashlib
 import os
 import unittest
 from dataclasses import replace
@@ -64,12 +65,16 @@ from src.core.resolution_tiers import (
 )
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.core.smart_action import SmartAction
-from src.gui.help import help_concepts_page
+from src.gui.help import help_concepts_rules
 from src.gui.help.help_concepts_page import build_concepts_html, example_video
-from src.gui.styles.palettes import LIGHT_PALETTE
+from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from tests._factories import make_eval
 
 _APP = QApplication.instance() or QApplication([])
+
+# - 기본 설정 렌더링 결과를 동결: 절 분리는 HTML을 한 글자도 바꾸지 않아야 함
+DARK_HTML_SHA256 = "f8b3d3dd58220793ee38b3b4f12e715ed86f57b68bbecbe61328fef597df8d61"
+LIGHT_HTML_SHA256 = "2cebb701430495819e5d79dfecb7cf484ebb6b6fa31151eb2f5e32a11166b015"
 
 
 class TestHelpConceptsPage(unittest.TestCase):
@@ -79,6 +84,18 @@ class TestHelpConceptsPage(unittest.TestCase):
         return build_concepts_html(
             LIGHT_PALETTE, cfg or ClassifierConfig(), DEFAULT_SHORTCUTS
         )
+
+    def test_rendered_html_sha256_is_frozen(self) -> None:
+        """절 분리 전후로 렌더링 결과가 한 글자도 바뀌지 않았는지 다크, 라이트 해시로 검증"""
+        for palette, expected in (
+            (DARK_PALETTE, DARK_HTML_SHA256),
+            (LIGHT_PALETTE, LIGHT_HTML_SHA256),
+        ):
+            with self.subTest(palette=expected):
+                rendered = build_concepts_html(palette, ClassifierConfig())
+                self.assertEqual(
+                    hashlib.sha256(rendered.encode("utf-8")).hexdigest(), expected
+                )
 
     def test_section_anchors_exist_for_linked_cards(self) -> None:
         """설정 화면 카드의 물음표가 가리키는 앵커가 본문에 모두 있는지 검증"""
@@ -383,7 +400,7 @@ class TestHelpConceptsPage(unittest.TestCase):
             f"(규격 상한이 없으면 {MAXRATE_HEADROOM_MULTIPLIER:.1f}배 올림 값)", html
         )
         # - 상수 값을 바꿨을 때 문구도 함께 바뀌어야 하드코딩이 아님을 확인
-        with patch.object(help_concepts_page, "MAXRATE_HEADROOM_MULTIPLIER", 1.7):
+        with patch.object(help_concepts_rules, "MAXRATE_HEADROOM_MULTIPLIER", 1.7):
             patched = self._html()
         self.assertIn("1.7배 올림 중 작은 값", patched)
         self.assertIn("(규격 상한이 없으면 1.7배 올림 값)", patched)
@@ -431,7 +448,7 @@ class TestHelpConceptsPage(unittest.TestCase):
 
     def test_max_resolution_basis_example_follows_the_shared_constants(self) -> None:
         """예시가 같은 계산 함수를 쓰므로 계산 결과를 바꾸면 문구도 바뀌는지 검증"""
-        with patch.object(help_concepts_page, "max_resolution_dimensions", return_value=(1111, 2222)):
+        with patch.object(help_concepts_rules, "max_resolution_dimensions", return_value=(1111, 2222)):
             html = self._html()
         self.assertIn("1111x2222", html)
         self.assertNotIn("2216x932", html)

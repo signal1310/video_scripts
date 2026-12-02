@@ -95,6 +95,21 @@ def split_folder_input(text: str) -> tuple[str, str]:
     return last_spec[: cut + 1], last_spec[cut + 1 :]
 
 
+def replace_last_folder_spec(current_text: str, folder: str, trailing_sep: str = "") -> str:
+    """입력 경로의 마지막 폴더 항목만 새 폴더로 바꾼 경로 문자열
+
+    - 앞선 작업 폴더 항목과 세미콜론 뒤 공백은 그대로 두어 여러 폴더 입력을 유지
+    - 세미콜론이 없으면 입력 전체를 새 폴더로 바꿈
+    """
+    cut = current_text.rfind(PATH_SPEC_SEP)
+    if cut < 0:
+        return f"{folder}{trailing_sep}"
+    head = cut + 1
+    while head < len(current_text) and current_text[head].isspace():
+        head += 1
+    return f"{current_text[:head]}{folder}{trailing_sep}"
+
+
 def is_bare_drive(text: str) -> bool:
     """구분자 없이 드라이브 문자와 콜론만 있는 입력인지"""
     return len(text) == 2 and text[1] == ":" and text[0].isalpha()
@@ -553,9 +568,9 @@ class PathAutocomplete(QObject):
         self._popup.show_listing(listing)
 
     def _on_folder_activated(self, folder: str) -> None:
-        """목록에서 고른 폴더를 입력 칸에 넣고 그 폴더로 확정"""
+        """목록에서 고른 폴더를 입력 칸의 마지막 항목에 넣고 그 경로로 확정"""
         self.close()
-        self._edit.setText(folder)
+        self._edit.setText(replace_last_folder_spec(self._edit.text(), folder))
         self._edit.returnPressed.emit()
 
     def _close_if_focus_moved(self) -> None:
@@ -568,10 +583,10 @@ class PathAutocomplete(QObject):
         self.close()
 
     def _fill_folder(self, folder: str) -> None:
-        """고른 폴더를 입력 칸에 채우고 그 아래 목록을 이어서 읽음"""
+        """고른 폴더를 입력 칸의 마지막 항목에 채우고 그 아래 목록을 이어서 읽음"""
         # - 드라이브 루트처럼 이미 구분자로 끝나는 경로에 구분자를 겹쳐 붙이지 않음
         suffix = "" if folder.endswith(("\\", "/")) else os.sep
-        self._edit.setText(f"{folder}{suffix}")
+        self._edit.setText(replace_last_folder_spec(self._edit.text(), folder, suffix))
         self._start_reading()
 
     def eventFilter(self, a0: QObject | None, a1: QEvent | None) -> bool:

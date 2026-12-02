@@ -334,22 +334,22 @@ class DataCleanupController:
         return previews
 
     def execute_cleanup(self, scope: CleanupScope, selected_keys: Sequence[CleanupItemKey]) -> str:
-        """선택한 저장 데이터를 지우고 화면과 설정 항목을 기본값으로 되돌린 뒤 결과 문구 반환"""
-        previews = self.build_preview(scope)
+        """선택한 저장 데이터를 지우고 화면과 설정 항목을 기본값으로 되돌린 뒤 결과 문구 반환
+
+        - 확보 용량은 서비스가 실제로 옮긴 파일 크기로만 셈(미리보기 용량은 남긴 파일까지 더해짐)
+        """
         storage_keys, ui_keys = partition_cleanup_keys(selected_keys)
         result = CleanupPlanResult({}, {})
-        freed_bytes = 0
         if storage_keys:
             with self._service() as service:
                 result = service.execute_storage_cleanup(storage_keys, scope, self._root_spec())
-            freed_bytes = sum(previews[key].size_bytes for key in storage_keys if key in result.cleared_counts)
             self._refresh_after_storage_cleanup(storage_keys)
         resets = self._ui_resets()
         for key in ui_keys:
             resets[key]()
         if ui_keys:
             self._deps.session.persist()
-        text = result_text(result, len(ui_keys), freed_bytes)
+        text = result_text(result, len(ui_keys), result.freed_bytes)
         self._deps.set_status(text.replace("\n", " "))
         return text
 

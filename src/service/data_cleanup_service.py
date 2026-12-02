@@ -170,10 +170,14 @@ class CleanupItemPreview:
 
 @dataclass(frozen=True, slots=True)
 class CleanupPlanResult:
-    """정리 실행 결과: 항목별 지운 건수와 항목별 실패 사유"""
+    """정리 실행 결과: 항목별 지운 건수와 항목별 실패 사유
+
+    - `freed_bytes`는 실제로 휴지통으로 옮긴 임시 파일 크기 합
+    """
 
     cleared_counts: dict[CleanupItemKey, int]
     errors: dict[CleanupItemKey, str]
+    freed_bytes: int = 0
 
 
 # - 화면이 범위별 미리보기를 요청할 때 쓰는 서명. 저장 데이터 건수를 화면 밖에서 읽을 때 재사용
@@ -314,22 +318,25 @@ class DataCleanupService:
         - 범주 3, 4 항목은 허브가 초기화하므로 여기서는 건너뜀
         - 임시 파일은 휴지통 함수로만 옮기고 원본 영상은 건드리지 않음
         - 한 항목이 실패해도 나머지 항목은 계속 진행하고 사유를 모음
+        - 확보 용량은 실제로 옮긴 파일 크기만 세므로 남긴 파일은 포함하지 않음
         """
         roots = _scope_roots(scope, root_spec)
         storage_keys, _ui_keys = partition_cleanup_keys(keys)
         cleared: dict[CleanupItemKey, int] = {}
         errors: dict[CleanupItemKey, str] = {}
+        freed_bytes = 0
         for key in storage_keys:
             try:
-                count, error = self._clear_storage_item(key, roots)
+                count, moved_bytes, error = self._clear_storage_item(key, roots)
             except (sqlite3.Error, OSError, ValueError) as failure:
                 logger.warning("데이터 정리 항목을 지우지 못했습니다: %s (%s)", key, failure)
                 errors[key] = str(failure)
                 continue
             cleared[key] = count
+            freed_bytes += moved_bytes
             if error:
                 errors[key] = error
-        return CleanupPlanResult(cleared, errors)
+        return CleanupPlanResult(cleared, errors, freed_bytes)
 
     def _count_storage_item(self, key: CleanupItemKey, roots: tuple[str, ...] | None) -> tuple[int, int]:
         """저장 데이터 항목 한 개의 건수와 파일 용량 합"""
@@ -385,13 +392,13 @@ class DataCleanupService:
             return 0, 0
         return 1, _file_size(path)
 
-    def _clear_storage_item(self, key: CleanupItemKey, roots: tuple[str, ...] | None) -> tuple[int, str]:
-        """저장 데이터 항목 한 개를 지우고 (지운 건수, 실패 사유)를 반환"""
+    def _clear_storage_item(self, key: CleanupItemKey, roots: tuple[str, ...] | None) -> tuple[int, int, str]:
+        """저장 데이터 항목 한 개를 지우고 (지운 건수, 옮긴 파일 크기, 실패 사유)를 반환"""
         if key == "part_files":
             return self._clear_part_files(roots)
         if not self._store_db_exists(key):
-            return 0, ""
-        return self._clear_store_rows(key, roots), ""
+            return 0, 0, ""
+        return self._clear_store_rows(key, roots), 0, ""
 
     def _clear_store_rows(self, key: CleanupItemKey, roots: tuple[str, ...] | None) -> int:
         """SQLite 저장소의 항목을 지우고 지운 건수 반환"""
@@ -477,20 +484,24 @@ class DataCleanupService:
             if key not in protected and path.lower().endswith(PART_SUFFIX)
         )
 
-    def _clear_part_files(self, roots: tuple[str, ...] | None) -> tuple[int, str]:
-        """임시 파일만 휴지통으로 옮기고 (옮긴 수, 실패 사유)를 반환
+    def _clear_part_files(self, roots: tuple[str, ...] | None) -> tuple[int, int, str]:
+        """임시 파일만 휴지통으로 옮기고 (옮긴 수, 옮긴 파일 크기, 실패 사유)를 반환
 
         - 휴지통이 없는 드라이브의 파일은 영구 삭제가 되므로 건드리지 않고 남긴 뒤 남긴 수를 안내
+        - 크기는 옮기기 전에 재고 옮긴 파일만 더해 남긴 파일 용량이 확보 용량에 섞이지 않게 함
         """
         moved = 0
+        moved_bytes = 0
         failed: list[str] = []
         unmovable = 0
         for path in self._part_paths(roots):
             if not _is_movable(path, self._movable_fn):
                 unmovable += 1
                 continue
+            size = _file_size(path)
             if _trash_part(path, self._trash_fn):
                 moved += 1
+                moved_bytes += size
             else:
                 failed.append(os.path.basename(path))
         reasons: list[str] = []
@@ -498,7 +509,7 @@ class DataCleanupService:
             reasons.append(PART_TRASH_FAILED_TEMPLATE.format(count=len(failed), names=", ".join(failed)))
         if unmovable:
             reasons.append(PART_UNMOVABLE_TEMPLATE.format(count=unmovable))
-        return moved, " / ".join(reasons)
+        return moved, moved_bytes, " / ".join(reasons)
 
 
 def _is_movable(path: str, movable_fn: MovableFn) -> bool:

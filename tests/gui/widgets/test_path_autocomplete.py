@@ -16,6 +16,7 @@ from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
 from PyQt6.QtGui import QFocusEvent, QInputMethodEvent, QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import QApplication, QLabel, QLineEdit, QWidget
 
+from src.core.workspace_paths import PATH_SPEC_JOIN
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.styles.qss_widgets import build_widgets_qss
 from src.gui.widgets import path_autocomplete as module
@@ -35,6 +36,7 @@ from src.gui.widgets.path_autocomplete import (
     build_listing,
     parent_folder,
     read_folder_names,
+    replace_last_folder_spec,
     resolve_listing_base,
     split_folder_input,
 )
@@ -130,6 +132,78 @@ class SplitFolderInputTests(unittest.TestCase):
     def test_unc_share_root_keeps_its_base(self) -> None:
         share = f"{_UNC_SHARE_ROOT}{_BACKSLASH}"
         self.assertEqual(split_folder_input(share), (share, ""))
+
+
+class ReplaceLastFolderSpecTests(unittest.TestCase):
+    """입력 경로의 마지막 폴더 항목만 바꾸는지 검증"""
+
+    def test_keeps_the_separator_and_the_space_after_it(self) -> None:
+        self.assertEqual(replace_last_folder_spec("A; b", "C:/x"), "A; C:/x")
+
+    def test_keeps_a_separator_without_a_space(self) -> None:
+        self.assertEqual(replace_last_folder_spec("A;b", "C:/x"), "A;C:/x")
+
+    def test_replaces_the_whole_input_without_a_separator(self) -> None:
+        self.assertEqual(replace_last_folder_spec("C:/old", "C:/x", os.sep), "C:/x" + os.sep)
+
+    def test_keeps_every_leading_folder_of_a_long_input(self) -> None:
+        self.assertEqual(replace_last_folder_spec("A; B;  c:", "C:/x"), "A; B;  C:/x")
+
+
+class MultiFolderAutocompleteTests(unittest.TestCase):
+    """여러 작업 폴더 입력에서는 마지막 항목만 바꾸고 앞선 폴더와 구분자를 남기는지 검증"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self._dir_a = os.path.join(self._tmp.name, "dir_a")
+        self._dir_b = os.path.join(self._tmp.name, "dir_b")
+        self._target = os.path.join(self._dir_b, "target")
+        for path in (self._dir_a, self._target):
+            os.makedirs(path)
+        self._host = QWidget()
+        self.addCleanup(self._host.deleteLater)
+        self._edit = QLineEdit(self._host)
+        self._autocomplete = PathAutocomplete(self._edit, self._host)
+        self.addCleanup(self._autocomplete.close)
+
+    def _prefix(self) -> str:
+        """앞선 작업 폴더와 구분자, 구분자 뒤 공백"""
+        return f"{self._dir_a}{PATH_SPEC_JOIN}"
+
+    def _open_with_target_selected(self) -> None:
+        """두 번째 작업 폴더의 하위 목록을 열어 첫 하위 폴더를 고름"""
+        self._edit.setText(f"{self._prefix()}{self._dir_b}{os.sep}")
+        self._autocomplete._on_text_edited("")
+        self.assertTrue(
+            _wait_until(
+                lambda: self._autocomplete.is_open
+                and self._autocomplete.popup.list_folders.count() > 0
+            )
+        )
+        self._autocomplete.popup.move_selection(1)
+        self._autocomplete.popup.move_selection(1)
+        self.assertEqual(self._autocomplete.popup.selected_folder(), self._target)
+
+    def test_tab_keeps_the_preceding_folder_and_separator(self) -> None:
+        self._open_with_target_selected()
+        self.assertTrue(self._autocomplete.eventFilter(self._edit, _key_event(Qt.Key.Key_Tab)))
+        self.assertEqual(self._edit.text(), f"{self._prefix()}{self._target}{os.sep}")
+
+    def test_enter_keeps_the_preceding_folder_and_separator(self) -> None:
+        self._open_with_target_selected()
+        self.assertTrue(self._autocomplete.eventFilter(self._edit, _key_event(Qt.Key.Key_Return)))
+        self.assertEqual(self._edit.text(), f"{self._prefix()}{self._target}{os.sep}")
+
+    def test_item_activation_keeps_the_preceding_folder_and_confirms_it(self) -> None:
+        submitted: list[str] = []
+        self._edit.returnPressed.connect(lambda: submitted.append(self._edit.text()))
+        self._edit.setText(f"{self._prefix()}{self._dir_b}{os.sep}")
+        self._autocomplete._on_folder_activated(self._target)
+        expected = f"{self._prefix()}{self._target}"
+        self.assertEqual(self._edit.text(), expected)
+        self.assertEqual(submitted, [expected])
+        self.assertFalse(self._autocomplete.is_open)
 
 
 class ParentFolderTests(unittest.TestCase):

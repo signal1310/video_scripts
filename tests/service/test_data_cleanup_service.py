@@ -450,6 +450,7 @@ class TestExecuteStorageCleanup(_CleanupCase):
             },
         )
         self.assertEqual(set(result.cleared_counts), set(STORAGE_CLEANUP_ITEM_KEYS))
+        self.assertEqual(result.freed_bytes, 20 + 40)
 
         # - 현재 범위 기록만 사라지고 다른 작업 폴더 기록은 그대로 남음
         self.assertEqual(self.remaining_probe_filenames(), {"root_dir_b/b.mp4"})
@@ -504,6 +505,7 @@ class TestExecuteStorageCleanup(_CleanupCase):
             self.assertTrue(os.path.isfile(paths[name]), name)
         self.assertTrue(all(path.endswith(".part") for path in self.trashed))
         self.assertEqual(len(self.trashed), 2)
+        self.assertEqual(result.freed_bytes, 20 + 30)
 
     def test_ui_reset_keys_are_skipped_and_not_reported_cleared(self) -> None:
         self.seed_records()
@@ -539,6 +541,21 @@ class TestExecuteStorageCleanup(_CleanupCase):
         self.assertEqual(result.cleared_counts, {"part_files": 0})
         self.assertIn("part_files", result.errors)
         self.assertTrue(os.path.isfile(paths["part_a"]))
+
+    def test_freed_bytes_skips_the_failed_part(self) -> None:
+        """휴지통 옮기기에 실패한 .part 크기는 확보 용량에서 빼는지 검증"""
+        paths = self.seed_records()
+
+        def refuse_a(path: str) -> bool:
+            if os.path.basename(path) == "a.mp4.part":
+                return False
+            return self._trash(path)
+
+        result = self.make_service(trash_fn=refuse_a).execute_storage_cleanup(["part_files"], CLEANUP_SCOPE_ALL)
+        self.assertEqual(result.cleared_counts, {"part_files": 1})
+        self.assertEqual(result.freed_bytes, 30)
+        self.assertTrue(os.path.isfile(paths["part_a"]))
+        self.assertFalse(os.path.isfile(paths["part_b"]))
 
     def test_one_failing_item_keeps_others_going(self) -> None:
         self.seed_records()
@@ -589,6 +606,8 @@ class TestMovablePartFiles(_CleanupCase):
         self.assertTrue(os.path.isfile(paths["part_a"]))
         self.assertFalse(os.path.isfile(paths["part_b"]))
         self.assertNotIn("a.mp4.part", [os.path.basename(path) for path in self.trashed])
+        # - 남긴 파일 용량은 확보 용량에서 빠지고 옮긴 파일 크기만 셈
+        self.assertEqual(result.freed_bytes, 30)
 
     def test_unmovable_parts_are_reported_with_the_current_scope(self) -> None:
         """현재 작업 폴더 범위에서 기록 밖 임시 파일까지 옮길 수 없는 것으로 판정하면 남기는지 검증"""
@@ -603,6 +622,18 @@ class TestMovablePartFiles(_CleanupCase):
         self.assertEqual(result.errors["part_files"], PART_UNMOVABLE_TEMPLATE.format(count=2))
         self.assertTrue(os.path.isfile(paths["part_a"]))
         self.assertTrue(os.path.isfile(paths["orphan_a"]))
+        self.assertEqual(self.trashed, [])
+        self.assertEqual(result.freed_bytes, 0)
+
+    def test_single_unmovable_part_reports_zero_freed_bytes(self) -> None:
+        """옮길 수 없는 .part 하나만 있으면 지운 건수와 확보 용량이 모두 0인지 검증"""
+        path = self.write_file(os.path.join(self.root_a, "only.mp4.part"), 25)
+        service = self.make_service(movable_fn=lambda _path: False)
+        result = service.execute_storage_cleanup(["part_files"], CLEANUP_SCOPE_CURRENT, self.root_a)
+        self.assertEqual(result.cleared_counts, {"part_files": 0})
+        self.assertEqual(result.freed_bytes, 0)
+        self.assertEqual(result.errors["part_files"], PART_UNMOVABLE_TEMPLATE.format(count=1))
+        self.assertTrue(os.path.isfile(path))
         self.assertEqual(self.trashed, [])
 
     def test_movable_fn_receives_only_part_paths(self) -> None:

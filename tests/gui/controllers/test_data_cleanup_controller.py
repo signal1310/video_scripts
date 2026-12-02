@@ -47,6 +47,7 @@ DEFAULT_COL_ORDER: tuple[int, ...] = (0, 1, 2, 3)
 DEFAULT_HIDDEN_COLS: frozenset[int] = frozenset({4})
 COLUMN_COUNT: int = 5
 SIZE_BYTES: int = 3 * 1024 * 1024
+PART_FILES_KEY: CleanupItemKey = "part_files"
 
 
 class _Header:
@@ -449,8 +450,20 @@ class _Window:
 class _Service:
     """저장 데이터 정리 서비스 대역"""
 
-    def __init__(self, fail_with: type[Exception] | None = None) -> None:
+    def __init__(
+        self,
+        fail_with: type[Exception] | None = None,
+        *,
+        cleared_counts: dict[CleanupItemKey, int] | None = None,
+        errors: dict[CleanupItemKey, str] | None = None,
+        freed_bytes: int = SIZE_BYTES,
+        preview_size: int = SIZE_BYTES,
+    ) -> None:
         self.fail_with = fail_with
+        self.cleared_counts = cleared_counts
+        self.errors = errors or {}
+        self.freed_bytes = freed_bytes
+        self.preview_size = preview_size
         self.preview_scopes: list[tuple[str, str]] = []
         self.executed: list[tuple[tuple[str, ...], str, str]] = []
 
@@ -460,7 +473,7 @@ class _Service:
         if self.fail_with is not None:
             raise self.fail_with("no root")
         return {
-            key: CleanupItemPreview(key, 1, SIZE_BYTES if key == "part_files" else 0, True)
+            key: CleanupItemPreview(key, 1, self.preview_size if key == "part_files" else 0, True)
             for key in ALL_CLEANUP_ITEM_KEYS
         }
 
@@ -469,7 +482,8 @@ class _Service:
     ) -> CleanupPlanResult:
         """저장 데이터 정리 실행 기록과 결과"""
         self.executed.append((tuple(keys), scope, root))
-        return CleanupPlanResult({key: 1 for key in keys}, {})
+        cleared = self.cleared_counts if self.cleared_counts is not None else dict.fromkeys(keys, 1)
+        return CleanupPlanResult(cleared, self.errors, self.freed_bytes)
 
 
 class _NoWidgetAccess:
@@ -809,6 +823,35 @@ class ExecuteCleanupTest(unittest.TestCase):
     def test_nothing_selected_reports_nothing_done(self) -> None:
         """선택 항목이 없으면 정리한 항목이 없다고 안내하는지 검증"""
         self.assertEqual(self.controller.execute_cleanup("all", ()), NOTHING_DONE_TEXT)
+
+    def test_no_trashed_part_omits_the_cleared_size_line(self) -> None:
+        """옮길 수 없어 남긴 임시 파일만 있으면 확보 용량 줄 없이 실패 사유만 남기는지 검증"""
+        failure = "휴지통이 없는 드라이브에 있는 임시 파일 1개는 지우지 않고 남겼습니다"
+        cleared: dict[CleanupItemKey, int] = {PART_FILES_KEY: 0}
+        errors: dict[CleanupItemKey, str] = {PART_FILES_KEY: failure}
+        self.service.cleared_counts = cleared
+        self.service.errors = errors
+        self.service.freed_bytes = 0
+        text = self.controller.execute_cleanup("current", ("part_files",))
+        self.assertEqual(self.service.executed, [(("part_files",), "current", ROOT)])
+        self.assertNotIn("정리했습니다", text)
+        self.assertIn(FAILURE_HEADER_TEXT, text)
+        self.assertIn(failure, text)
+
+    def test_cleared_size_uses_only_the_trashed_part_bytes(self) -> None:
+        """실행 완료 문구의 확보 용량이 미리보기 합이 아니라 옮긴 파일 크기만 반영하는지 검증"""
+        cleared: dict[CleanupItemKey, int] = {PART_FILES_KEY: 1}
+        errors: dict[CleanupItemKey, str] = {
+            PART_FILES_KEY: "임시 파일 1개를 휴지통으로 옮기지 못했습니다: b.mp4.part"
+        }
+        self.service.cleared_counts = cleared
+        self.service.errors = errors
+        self.service.freed_bytes = SIZE_BYTES
+        self.service.preview_size = SIZE_BYTES * 2
+        text = self.controller.execute_cleanup("current", ("part_files",))
+        self.assertIn("기록 1건", text)
+        self.assertIn(controller_module._format_size(SIZE_BYTES), text)
+        self.assertNotIn(controller_module._format_size(SIZE_BYTES * 2), text)
 
 
 class UiChecksTest(unittest.TestCase):

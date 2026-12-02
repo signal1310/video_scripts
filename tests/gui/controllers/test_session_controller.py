@@ -153,6 +153,50 @@ class ApplyFrameMinTierTests(unittest.TestCase):
         fake.persist.assert_called_once()
 
 
+class ApplySettingsClassifierLifecycleTests(unittest.TestCase):
+    """설정 확정으로 분류기가 바뀌거나 사라지면 이전 인스턴스를 닫는지 검증"""
+
+    def _coordinator(self) -> tuple[SessionCoordinator, mock.Mock]:
+        """실제 상태와 대역 위젯을 가진 세션 조율자, 이전 분류기는 DB 연결을 닫는 대역"""
+        coordinator = SessionCoordinator.__new__(SessionCoordinator)
+        coordinator.state = AppState()
+        previous = mock.Mock()
+        previous.root_dir = "C:/work"
+        coordinator.classifier = previous
+        return coordinator, previous
+
+    def _apply(self, coordinator: SessionCoordinator, new_root: str) -> None:
+        header_bar = mock.Mock()
+        header_bar.path_edit.text.return_value = "C:/work"
+        coordinator.apply_settings(
+            coordinator.state.to_classifier_config(),
+            new_root,
+            header_bar,
+            mock.Mock(),
+            mock.Mock(),
+            mock.Mock(),
+            coordinator.state.ui.theme_mode,
+        )
+
+    def test_clearing_the_root_closes_the_previous_classifier(self) -> None:
+        """작업 폴더를 비우면 사라지는 이전 분류기의 DB 연결을 닫는지 검증"""
+        coordinator, previous = self._coordinator()
+
+        self._apply(coordinator, "")
+
+        previous.close.assert_called_once()
+        self.assertIsNone(coordinator.classifier)
+
+    def test_keeping_the_same_classifier_does_not_close_it(self) -> None:
+        """같은 분류기를 그대로 쓰는 폴더 변경에서는 닫지 않는지 검증"""
+        coordinator, previous = self._coordinator()
+        with mock.patch("src.gui.controllers.session_controller.are_all_valid_dirs", return_value=True):
+            self._apply(coordinator, "C:/other")
+
+        previous.close.assert_not_called()
+        self.assertIs(coordinator.classifier, previous)
+
+
 class ManualTargetAndSelectionResetTests(unittest.TestCase):
     """정리 뒤 직접 지정과 선택 기억을 DB 기준으로 다시 맞추는지 검증"""
 

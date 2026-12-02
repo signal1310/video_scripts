@@ -300,6 +300,16 @@ class MainWindowActionTests(GuiTestCase):
         self.assertTrue(state.enabled)
         self.assertEqual(state.reason, ENCODE_RUNNING_TEXT)
 
+    def test_close_cancels_the_external_resync_and_the_restore_flow(self) -> None:
+        """창을 닫을 때 외부 변경 점검과 이전 결과 판정도 함께 멈추는지 검증"""
+        with (
+            mock.patch.object(self.window._external_resync, "reset") as reset_resync,
+            mock.patch.object(self.window._restore_flow, "cancel") as cancel_restore,
+        ):
+            self.window.close()
+        reset_resync.assert_called_once()
+        cancel_restore.assert_called_once()
+
     def test_cancel_active_task_stops_the_worker_and_the_restore_flow(self) -> None:
         """작업 취소가 백그라운드 작업과 이전 결과 판정 중단을 함께 요청하는지 검증"""
         with (

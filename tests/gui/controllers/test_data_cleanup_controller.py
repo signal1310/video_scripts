@@ -281,7 +281,13 @@ class _Encode:
 
     def __init__(self) -> None:
         self.is_running: bool = False
+        self.is_retrying: bool = False
         self.book = _EncodeBook()
+
+    @property
+    def is_busy(self) -> bool:
+        """배치나 교체 대기 재시도 실행 여부"""
+        return self.is_running or self.is_retrying
 
 
 class _Classifier:
@@ -585,6 +591,11 @@ class BusyGuardTest(unittest.TestCase):
     def test_encode_running_blocks(self) -> None:
         """인코딩이 실행 중이면 인코딩 사유를 보이는지 검증"""
         self.window._encode.is_running = True
+        self.assertEqual(self.controller.busy_reason(), ENCODE_BUSY_TEXT)
+
+    def test_retry_worker_running_blocks(self) -> None:
+        """교체 대기 재시도만 도는 중이어도 인코딩 사유로 막는지 검증"""
+        self.window._encode.is_retrying = True
         self.assertEqual(self.controller.busy_reason(), ENCODE_BUSY_TEXT)
 
     def test_idle_has_no_reason(self) -> None:

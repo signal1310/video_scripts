@@ -2,7 +2,7 @@
 
 - 저장 데이터(범주 1, 2)는 서비스가 지우고, 화면 배치와 설정(범주 3, 4)은 이 컨트롤러가 메모리 상태와 config.json에 반영
 - 미리보기는 저장 데이터를 서비스에서, 화면과 설정을 현재 화면 값과 AppState에서 읽어 실제 화면 상태와 맞춤
-- 분석, 화질 분석, 인코딩 배치가 실행 중이면 대화상자를 열지 않고 실행 확정 때 한 번 더 확인
+- 분석, 화질 분석, 인코딩 배치, 교체 대기 재시도가 실행 중이면 대화상자를 열지 않고 실행 확정 때 한 번 더 확인
 - 메인 창이 이 모듈을 임포트하므로 창 클래스를 직접 임포트하지 않고 프로토콜과 이름 조회로만 연결
 """
 
@@ -279,7 +279,7 @@ class DataCleanupController:
             return ANALYSIS_BUSY_TEXT
         if deps.frame_analysis.is_running:
             return FRAME_BUSY_TEXT
-        if deps.encode.is_running:
+        if deps.encode.is_busy:
             return ENCODE_BUSY_TEXT
         return ""
 

@@ -42,6 +42,16 @@ class RunBatchBodyTest(unittest.TestCase):
 
         self.assertEqual(sent, [BatchFinished(BATCH_ID, "디스크 오류")])
 
+    def test_messageless_exception_falls_back_to_the_exception_name(self) -> None:
+        """문구 없는 예외는 빈 문자열 대신 예외 이름을 남겨 정상 종료와 구분되는지 검증"""
+        runner = _FakeRunner(RuntimeError())
+        sent: list[QueueItem] = []
+
+        with self.assertLogs("src.gui.controllers.encode_worker", level="ERROR"):
+            run_batch_body(runner, BATCH_ID, sent.append)
+
+        self.assertEqual(sent, [BatchFinished(BATCH_ID, "RuntimeError")])
+
 
 class EncodeWorkerTest(unittest.TestCase):
     def test_worker_body_runs_in_run_method_and_reports_to_sink(self) -> None:

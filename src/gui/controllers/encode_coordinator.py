@@ -178,6 +178,14 @@ class EncodeCoordinator:
         return self._controller.is_running
 
     @property
+    def is_busy(self) -> bool:
+        """배치나 교체 대기 재시도가 실행 중이면 참
+
+        - 다른 창을 여는 판단에는 재시도도 실행 중으로 보지만, 실행 중 창 닫기 확인은 is_running만 봄
+        """
+        return self._controller.is_running or self._controller.is_retrying
+
+    @property
     def book(self) -> EncodeBatchBook:
         """현재 배치의 항목 상태 저장소"""
         return self._book

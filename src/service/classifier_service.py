@@ -145,10 +145,12 @@ def _resolve_encoded_evidence_for(
     *,
     on_progress: Callable[[int, int], None] | None = None,
     is_cancelled: CancelCheck = None,
+    cancel_event: threading.Event | None = None,
 ) -> tuple[tuple[str, ...], frozenset[str]]:
     """인코딩 이력 DB에서 태그 이름 목록과 지문 일치 파일명 집합을 조회
 
     - 파일별 경로 확인 루프는 묶음마다 (완료 수, 전체 수)를 알리고 취소를 확인
+    - cancel_event는 파일마다 확인해 큰 목록에서도 취소가 묶음 끝까지 밀리지 않게 함
     """
     if db_path is None:
         return (current_name,), frozenset()
@@ -159,6 +161,7 @@ def _resolve_encoded_evidence_for(
         candidates: dict[str, int] = {}
         total = len(videos)
         for index, video in enumerate(videos, start=1):
+            _raise_if_cancelled(cancel_event)
             if index % _PROGRESS_CHUNK_SIZE == 0 or index == total:
                 _raise_if_cancel_requested(is_cancelled)
                 if on_progress is not None:
@@ -757,7 +760,7 @@ class VideoClassifierService:
         def job() -> SummaryReport:
             _raise_if_cancelled(cancel_event)
             tag_names, matched_names = _resolve_encoded_evidence_for(
-                root_dir, videos, db_path, current_tag_name
+                root_dir, videos, db_path, current_tag_name, cancel_event=cancel_event
             )
             _raise_if_cancelled(cancel_event)
             frame_cache = _resolve_frame_cache_for(

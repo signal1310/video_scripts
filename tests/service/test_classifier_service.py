@@ -245,6 +245,34 @@ class TestClassifierServiceEncodedEvidence(unittest.TestCase):
         assert job is not None
         self.assertEqual(job().total_count, 2)
 
+    def test_cached_report_job_stops_inside_the_evidence_lookup_when_cancelled(self) -> None:
+        """근거 조회 도중 취소가 설정되면 다음 파일을 확인하기 전에 바로 중단하는지 검증"""
+        svc = self._service()
+        videos = [
+            make_video(filename=f"v{index}.mp4", fingerprint_lookup_size=1024) for index in range(3)
+        ]
+        self.registry.put(self.root, TableCache(self.root, videos, include_keyframe=False))
+        event = threading.Event()
+        visited: list[str] = []
+
+        def record_path(_root: str, filename: str) -> str:
+            visited.append(filename)
+            # - 첫 파일을 확인한 직후 취소되면 다음 파일은 확인하지 않아야 함
+            event.set()
+            return os.path.join(_root, filename)
+
+        job = svc.cached_report_job(event)
+        assert job is not None
+        with (
+            mock.patch.object(
+                classifier_service, "resolve_source_filepath", side_effect=record_path
+            ),
+            self.assertRaises(DomainInterruptedError),
+        ):
+            job()
+
+        self.assertEqual(visited, ["v0.mp4"])
+
     def test_cached_report_job_forwards_cancel_to_the_frame_cache_lookup(self) -> None:
         """캐시 재평가 작업이 화질 캐시 조회에도 취소 확인을 넘기는지 검증"""
         svc = self._service()

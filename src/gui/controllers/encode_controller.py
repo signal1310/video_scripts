@@ -14,7 +14,7 @@ from PyQt6.QtCore import QObject, QThread, QTimer, pyqtSignal
 
 from src.core.config import ClassifierConfig
 from src.core.models import VideoEvaluation
-from src.gui.controllers.encode_worker import BatchFinished, EncodeWorker, QueueItem, QueueSink
+from src.gui.controllers.encode_worker import BatchFinished, EncodeWorker, QueueItem, QueueSink, error_text
 from src.service.analysis_store import AnalysisStore
 from src.service.encode.encode_history import EncodeHistory
 from src.service.encode.encode_job import EncodeSettings, create_batch, jobs_from_evaluations
@@ -112,7 +112,7 @@ class ReplaceRetryWorker(QThread):
             self._runner.retry_replace_pending(self._batch_id, self._only_source)
         except Exception as error:
             logger.exception("교체 대기 재시도가 중단되었습니다: %s", self._batch_id)
-            self.error = str(error)
+            self.error = error_text(error)
 
 
 class EncodeController(QObject):
@@ -155,6 +155,11 @@ class EncodeController(QObject):
     def is_running(self) -> bool:
         """배치가 실행 중이면 참. 워커가 끝난 뒤 종료 항목을 배출하기 전까지도 실행 중으로 봄"""
         return self._worker is not None
+
+    @property
+    def is_retrying(self) -> bool:
+        """교체 대기 재시도 워커가 실행 중이면 참"""
+        return self._retry_worker is not None
 
     @property
     def interrupted(self) -> bool:

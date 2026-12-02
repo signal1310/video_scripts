@@ -597,6 +597,7 @@ class SessionCoordinator:
         theme_mode: str,
     ) -> bool:
         """설정 다이얼로그 확정 값을 분류기, 상태, 위젯에 반영하고 경로 변경 여부 반환"""
+        previous = self.classifier
         self.classifier, root_changed, valid_new_root = apply_settings_to_classifier(
             self.classifier,
             header_bar.path_edit.text(),
@@ -605,6 +606,9 @@ class SessionCoordinator:
             exception_tokens=self.state.ui.exception_tokens,
             recursive=self.state.ui.recursive_scan,
         )
+        # - 분류기가 빠지거나 새로 만들어지면 이전 인스턴스의 DB 연결을 먼저 닫아 핸들이 남지 않게 함
+        if previous is not None and previous is not self.classifier:
+            previous.close()
         if valid_new_root is not None:
             header_bar.set_path(valid_new_root)
             if valid_new_root:

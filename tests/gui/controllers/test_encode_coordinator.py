@@ -797,6 +797,22 @@ class EncodeCoordinatorTests(unittest.TestCase):
         self.assertTrue(self._window()._banner.isHidden())
         self.assertEqual(self.ready_to_close, 0)
 
+    def test_is_busy_includes_a_running_replace_retry_worker(self) -> None:
+        """배치가 없어도 교체 대기 재시도가 돌면 is_busy만 참이고 is_running은 거짓인지 검증"""
+        gate = threading.Event()
+        runner = _BlockingRetryRunner(gate)
+        self.coordinator._controller._make_runner = lambda _settings, _sink: cast("ControllableRunner", runner)
+        try:
+            self.assertTrue(
+                self.coordinator._controller.retry_replace(1, EncodeSettings.from_config(self.config), "a.mp4")
+            )
+            self.assertFalse(self.coordinator.is_running)
+            self.assertTrue(self.coordinator.is_busy)
+        finally:
+            gate.set()
+            self.coordinator._controller.shutdown()
+        self.assertFalse(self.coordinator.is_busy)
+
     def test_close_waits_for_a_replace_retry_before_closing_the_databases(self) -> None:
         """교체 대기 재시도가 남은 채 창을 닫으면, 그 워커가 끝날 때까지 이력과 분석 DB를 닫지 않음"""
         gate = threading.Event()

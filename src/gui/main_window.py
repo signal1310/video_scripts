@@ -945,6 +945,9 @@ class MainWindow(QMainWindow):
             self._theme_mgr.theme_changed.disconnect(self._on_theme_changed)
             self._theme_signal_connected = False
         self._save_ui_state()
+        # - 종료 중 점검이나 복원 판정이 분석 DB를 다시 열지 않게 세션을 닫기 전에 먼저 멈춤
+        self._external_resync.reset()
+        self._restore_flow.cancel()
         self._tasks.shutdown()
         self._preview.close_windows()
         self.frame_analysis.shutdown()

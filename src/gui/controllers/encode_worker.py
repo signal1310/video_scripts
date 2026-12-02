@@ -35,6 +35,14 @@ QueueItem = EncodeEvent | BatchFinished
 QueueSink = Callable[[QueueItem], None]
 
 
+def error_text(error: Exception) -> str:
+    """예외를 화면에 보일 오류 문구로 바꿈
+
+    - 문구 없는 예외는 빈 문자열이 되어 정상 종료와 구분되지 않으므로 예외 이름을 대신 씀
+    """
+    return str(error).strip() or type(error).__name__
+
+
 def run_batch_body(runner: BatchRunner, batch_id: int, sink: QueueSink) -> None:
     """배치를 실행하고 종료 항목을 보냄
 
@@ -44,7 +52,7 @@ def run_batch_body(runner: BatchRunner, batch_id: int, sink: QueueSink) -> None:
         runner.run(batch_id)
     except Exception as error:
         logger.exception("인코딩 배치 실행이 중단되었습니다: %s", batch_id)
-        sink(BatchFinished(batch_id, str(error)))
+        sink(BatchFinished(batch_id, error_text(error)))
         return
     sink(BatchFinished(batch_id, ""))
 

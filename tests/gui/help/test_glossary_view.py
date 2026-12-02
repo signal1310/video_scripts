@@ -8,6 +8,7 @@ from src.gui.help.glossary_view import (
     GLOSSARY_ALL_CATEGORY,
     build_glossary_html,
     filter_glossary_terms,
+    glossary_placeholder_values,
 )
 from src.gui.styles.palettes import DARK_PALETTE
 
@@ -63,6 +64,14 @@ class TestGlossaryView(unittest.TestCase):
         self.assertIn("1.5배", rendered)
         self.assertNotIn("{", rendered)
         self.assertNotIn("}", rendered)
+
+    def test_protect_placeholder_uses_the_continuous_limit(self) -> None:
+        """보호 품질값 자리표시자가 고정 보호값이 아니라 연속 규칙 상한(기본 28.0)을 채우는지 검증"""
+        values = glossary_placeholder_values(ClassifierConfig())
+        self.assertEqual(values["protect_cq"], "28.0")
+        rendered = build_glossary_html(GLOSSARY_TERMS, ClassifierConfig(), DARK_PALETTE)
+        self.assertIn("28.0", rendered)
+        self.assertNotIn("최대 26.0까지", rendered)
 
     def test_empty_selection_shows_guidance(self) -> None:
         """검색 결과가 없으면 안내 문구를 출력함을 검증"""

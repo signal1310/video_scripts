@@ -13,9 +13,9 @@ from src.core.config import (
 from src.core.encoder_specs import ENCODE_FAMILY_LABELS, get_encode_codec_family
 from src.core.models import QualityZone, VideoEvaluation
 from src.core.quality_target import (
+    PROTECT_CQ_DELTA_MAX,
     calc_base_bitrate_kbps,
     format_cq_value,
-    protect_cq_value,
 )
 from src.core.smart_action import SMART_ACTION_LABELS, DownscaleReason, SmartAction
 
@@ -264,7 +264,11 @@ def format_over_bitrate_desc(config: ClassifierConfig, ratio: float) -> str:
     bitrate_model = config.bitrate_model
     family = get_encode_codec_family(config.encode.encode_codec)
     weight = config.codec_weights.get_weight(family)
-    base_kbps = calc_base_bitrate_kbps(bitrate_model.base_target_kbps, config.encode.baseline_cq)
+    base_kbps = calc_base_bitrate_kbps(
+        bitrate_model.base_target_kbps,
+        config.encode.baseline_cq,
+        encoder=config.encode.encode_codec,
+    )
     over_kbps = round(base_kbps * weight * ratio)
     prefix = _format_bitrate_ref_prefix(bitrate_model, f"{ENCODE_FAMILY_LABELS[family]} 출력 기준")
     return f"{prefix} > {over_kbps:,} kbps"
@@ -307,7 +311,7 @@ def format_action_tooltip(config: ClassifierConfig) -> str:
     - 축소 인코딩 사유도 닫힌 집합(DownscaleReason)에서 만들어 새 사유가 빠지지 않게 함
     """
     std_cq = config.encode.baseline_cq
-    protect_cq = protect_cq_value(std_cq)
+    protect_cq = std_cq + PROTECT_CQ_DELTA_MAX
     descriptions: dict[str, str] = {
         SmartAction.ENCODE_OVER.action_label: (
             "화질 기준값으로 인코딩하고 1초 키프레임을 적용합니다. 영상별 직접 지정이 있으면 "

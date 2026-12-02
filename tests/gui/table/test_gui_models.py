@@ -134,7 +134,7 @@ class TestGUIModelsModule(unittest.TestCase):
         self.assertIn("시계 방향", self._header_tooltip(model, VideoTableModel.COL_ROTATE))
 
         action = self._header_tooltip(model, VideoTableModel.COL_ACTION)
-        for expected in ("품질 인코딩", "저화질 프리셋 영상", "최대 26.0까지", "보존", "품질값 열"):
+        for expected in ("품질 인코딩", "저화질 프리셋 영상", "최대 28.0까지", "보존", "품질값 열"):
             self.assertIn(expected, action)
         self.assertNotIn("품질 22.0 인코딩", action)
         self.assertNotIn("셀 툴팁", action)

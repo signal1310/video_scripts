@@ -514,7 +514,10 @@ class CUIPrinter:
         out_weight = config.codec_weights.get_weight(out_family)
         baseline_cq = config.encode.baseline_cq
         base_kbps = calc_base_bitrate_kbps(bm.base_target_kbps, baseline_cq)
-        base_over_kbps = int(base_kbps * out_weight * th.over_bitrate_ratio)
+        over_base_kbps = calc_base_bitrate_kbps(
+            bm.base_target_kbps, baseline_cq, encoder=config.encode.encode_codec
+        )
+        base_over_kbps = int(over_base_kbps * out_weight * th.over_bitrate_ratio)
         base_low_kbps = int(base_kbps * th.low_bitrate_ratio)
 
         major_sep = "=" * REPORT_SEPARATOR_WIDTH

@@ -11,8 +11,8 @@ from src.core.evaluation.size_estimator import DEFAULT_UNKNOWN_KF_SEC
 from src.core.quality_target import (
     MAXRATE_HEADROOM_MULTIPLIER,
     MAXRATE_ROUND_KBPS,
+    PROTECT_CQ_DELTA_MAX,
     format_cq_value,
-    protect_cq_value,
 )
 from src.core.settings.shortcuts import (
     DEFAULT_SHORTCUTS,
@@ -114,7 +114,7 @@ def _undo_html(shortcuts: Mapping[str, str]) -> str:
 
 def _decision_table_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
     std_cq = format_cq_value(cfg.encode.baseline_cq)
-    protect_cq = format_cq_value(protect_cq_value(cfg.encode.baseline_cq))
+    protect_cq = format_cq_value(cfg.encode.baseline_cq + PROTECT_CQ_DELTA_MAX)
     preset = f"품질 {std_cq}에서 최대 {protect_cq}"
     rows = (
         ("<b>HDR</b> (PQ, HLG, Dolby Vision)", "무관", "원본 보존 (HDR 보존, 화질 구간보다 우선)"),
@@ -199,7 +199,7 @@ def _quality_analysis_html() -> str:
 def _shipped_features_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
     enc = cfg.encode
     std_cq = format_cq_value(enc.baseline_cq)
-    protect_cq = format_cq_value(protect_cq_value(enc.baseline_cq))
+    protect_cq = format_cq_value(enc.baseline_cq + PROTECT_CQ_DELTA_MAX)
     rows = (
         (
             "화면 여백 자동 잘라내기",

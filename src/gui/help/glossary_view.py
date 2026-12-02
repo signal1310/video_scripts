@@ -8,9 +8,9 @@ from src.core.config import ClassifierConfig
 from src.core.quality_target import (
     MAXRATE_HEADROOM_MULTIPLIER,
     MAXRATE_ROUND_KBPS,
+    PROTECT_CQ_DELTA_MAX,
     PROTECT_CQ_OFFSET,
     format_cq_value,
-    protect_cq_value,
 )
 from src.gui.help.glossary_data import GLOSSARY_CATEGORIES, GLOSSARY_TERMS, GlossaryTerm
 from src.gui.help.help_blocks import GAP_HTML, card_html
@@ -53,7 +53,7 @@ def glossary_placeholder_values(config: ClassifierConfig) -> dict[str, str]:
         "min_rate": f"{savings.min_mb_per_min:g}",
         "exempt_saved": f"{savings.exempt_saved_mb:g}",
         "baseline_cq": format_cq_value(config.encode.baseline_cq),
-        "protect_cq": format_cq_value(protect_cq_value(config.encode.baseline_cq)),
+        "protect_cq": format_cq_value(config.encode.baseline_cq + PROTECT_CQ_DELTA_MAX),
         "protect_offset": format_cq_value(PROTECT_CQ_OFFSET),
         "maxrate_headroom": f"{MAXRATE_HEADROOM_MULTIPLIER:.1f}",
         "maxrate_round": str(MAXRATE_ROUND_KBPS),

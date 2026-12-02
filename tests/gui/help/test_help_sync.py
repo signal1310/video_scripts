@@ -159,8 +159,9 @@ class HelpFormulaSyncTests(unittest.TestCase):
     def test_protect_quality_value_uses_the_continuous_limit(self) -> None:
         """6절 보호 품질값 상한과 연속 규칙 문구가 코어 상수와 같은지 검증"""
         baseline = self.config.encode.baseline_cq
-        self.assertIn(format_cq_value(protect_cq_value(baseline)), self.text)
+        self.assertIn(format_cq_value(baseline + PROTECT_CQ_DELTA_MAX), self.text)
         self.assertIn(format_cq_value(PROTECT_CQ_DELTA_MAX), self.text)
+        self.assertNotIn(format_cq_value(protect_cq_value(baseline)), self.text)
         self.assertIn("K", self.text)
         self.assertIn("보호 품질값 연속 규칙", self.text)
 
@@ -197,7 +198,7 @@ class HelpGuideSyncTests(unittest.TestCase):
     def test_decision_table_uses_current_quality_values(self) -> None:
         """판정표가 현재 화질 기준값과 보호 품질값을 쓰고 고정 CQ 문구를 쓰지 않는지 검증"""
         baseline = format_cq_value(self.config.encode.baseline_cq)
-        protect = format_cq_value(protect_cq_value(self.config.encode.baseline_cq))
+        protect = format_cq_value(self.config.encode.baseline_cq + PROTECT_CQ_DELTA_MAX)
         self.assertIn(f"품질 {baseline}에서 최대 {protect}", self.text)
         self.assertNotIn("CQ26.0", self.text)
         self.assertNotIn("위험 시 품질", self.text)

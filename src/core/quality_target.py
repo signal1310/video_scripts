@@ -131,7 +131,8 @@ def quality_size_factor(delta_cq: float, *, encoder: str | None = None) -> float
 def protect_cq_value(baseline_cq: float) -> float:
     """기준 품질값에서 저화질 보호 품질값(기준 + 보호 오프셋) 산출
 
-    - 보호 오프셋을 더한 고정값이 필요한 표시와 기본값 유도에만 쓰고, 실제 인코딩 품질값은 연속 규칙을 씀
+    - 보호 오프셋을 더한 고정값은 기본 보호 품질값(DEFAULT_PROTECT_CQ) 유도에만 씀
+    - 연속 규칙의 상한은 기준 품질값 + PROTECT_CQ_DELTA_MAX이므로 표시에 이 값을 쓰지 않음
     """
     return baseline_cq + PROTECT_CQ_OFFSET
 

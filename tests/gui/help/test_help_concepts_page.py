@@ -50,9 +50,12 @@ from src.core.models import BYTES_PER_MB
 from src.core.probe_parser import BITS_PER_BYTE, BITS_PER_KBIT
 from src.core.quality_target import (
     MAXRATE_HEADROOM_MULTIPLIER,
+    PROTECT_CQ_DELTA_MAX,
     corrected_target_kbps,
     encoder_size_factor,
+    format_cq_value,
     general_maxrate_kbps,
+    protect_cq_value,
 )
 from src.core.resolution_tiers import (
     RESOLUTION_TIER_BY_KEY,
@@ -187,6 +190,19 @@ class TestHelpConceptsPage(unittest.TestCase):
         ):
             with self.subTest(constant=constant):
                 self.assertNotIn(constant, html)
+
+    def test_order_section_shows_the_continuous_protect_limit(self) -> None:
+        """6절 보호 품질값 상한이 고정 보호값이 아니라 연속 규칙 상한(기본 28.0)인지 검증"""
+        cfg = ClassifierConfig()
+        html = self._html(cfg)
+        limit = format_cq_value(cfg.encode.baseline_cq + PROTECT_CQ_DELTA_MAX)
+        self.assertEqual(limit, "28.0")
+        self.assertIn(f"상한은 {limit}입니다", html)
+        self.assertIn(f"상한은 품질 {limit}입니다", html)
+        self.assertNotIn(
+            format_cq_value(protect_cq_value(cfg.encode.baseline_cq)),
+            html,
+        )
 
     def test_early_confirm_shows_both_ssim_offsets(self) -> None:
         """조기 확정 여유폭이 SSIM 통과, 탈락 오프셋을 모두 보여 주는지 검증"""

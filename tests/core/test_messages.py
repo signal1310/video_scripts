@@ -1,14 +1,24 @@
 """판정 사유 머리글 툴팁이 분석 형식 변경 사유를 한 줄로 설명하는지 검증"""
 
+import re
 import unittest
 
-from src.core.config import ClassifierConfig
+from src.core.config import ClassifierConfig, EncodeConfig
+from src.core.encoder_specs import get_encode_codec_family
+from src.core.evaluation.quality_metrics import calc_optimal_bitrate
 from src.core.messages import (
     format_action_tooltip,
     format_keyframe_tooltip,
     format_lookup_summary,
+    format_over_bitrate_desc,
     format_reason_tooltip,
     format_restore_finished,
+)
+from src.core.quality_target import (
+    BASELINE_CQ_DEFAULT,
+    PROTECT_CQ_DELTA_MAX,
+    format_cq_value,
+    protect_cq_value,
 )
 from src.core.smart_action import (
     SMART_ACTION_LABELS,
@@ -101,6 +111,59 @@ class ActionTooltipTests(unittest.TestCase):
         for reason in DownscaleReason:
             with self.subTest(reason=reason):
                 self.assertIn(reason.value, tip)
+
+    def test_over_bitrate_tooltip_shows_the_continuous_upper_limit(self) -> None:
+        """과화질 처리 설명이 고정 보호값이 아니라 연속 규칙 상한(기본 28.0)을 안내하는지 검증"""
+        tip = format_action_tooltip(ClassifierConfig())
+        self.assertIn(f"최대 {format_cq_value(BASELINE_CQ_DEFAULT + PROTECT_CQ_DELTA_MAX)}까지", tip)
+        self.assertIn("28.0", tip)
+        self.assertNotIn(format_cq_value(protect_cq_value(BASELINE_CQ_DEFAULT)), tip)
+
+
+class OverBitrateDescTests(unittest.TestCase):
+    """과화질 기준 문구가 판정과 같은 출력 인코더 기준으로 계산되는지 검증"""
+
+    def _shown_kbps(self, cfg: ClassifierConfig) -> int:
+        desc = format_over_bitrate_desc(cfg, cfg.thresholds.over_bitrate_ratio)
+        match = re.search(r"> ([\d,]+) kbps", desc)
+        if match is None:
+            raise AssertionError(desc)
+        return int(match.group(1).replace(",", ""))
+
+    def test_over_bitrate_desc_uses_the_output_encoder_slope(self) -> None:
+        """기준 품질값 26.0과 libx265 출력에서 판정과 같은 기울기의 과화질 kbps를 표시하는지 검증"""
+        cfg = ClassifierConfig(encode=EncodeConfig(baseline_cq=26.0, encode_codec="libx265"))
+        bm = cfg.bitrate_model
+        judged_kbps = calc_optimal_bitrate(
+            bm.base_width,
+            bm.base_height,
+            bm,
+            cfg.codec_weights,
+            fps=bm.base_fps,
+            codec=get_encode_codec_family("libx265"),
+            baseline_cq=cfg.encode.baseline_cq,
+            encoder="libx265",
+        )
+        # 판정은 최적 비트레이트를 정수로 반올림한 뒤 배수를 곱하므로 표시값과 1 kbps 안쪽 차이만 허용
+        self.assertAlmostEqual(
+            self._shown_kbps(cfg), judged_kbps * cfg.thresholds.over_bitrate_ratio, delta=2.0
+        )
+
+    def test_over_bitrate_desc_differs_from_the_no_encoder_basis(self) -> None:
+        """encoder를 넘기지 않은 H.264 기준값과 다른 kbps를 표시하는지 검증"""
+        cfg = ClassifierConfig(encode=EncodeConfig(baseline_cq=26.0, encode_codec="libx265"))
+        no_encoder_kbps = calc_optimal_bitrate(
+            cfg.bitrate_model.base_width,
+            cfg.bitrate_model.base_height,
+            cfg.bitrate_model,
+            cfg.codec_weights,
+            fps=cfg.bitrate_model.base_fps,
+            codec=get_encode_codec_family("libx265"),
+            baseline_cq=cfg.encode.baseline_cq,
+        )
+        self.assertNotAlmostEqual(
+            self._shown_kbps(cfg), no_encoder_kbps * cfg.thresholds.over_bitrate_ratio, delta=1.0
+        )
 
 
 class KeyframeTooltipTests(unittest.TestCase):

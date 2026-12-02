@@ -7,9 +7,12 @@ from typing import Any, cast
 from unittest.mock import patch
 
 from src.core.config import ClassifierConfig, DisplayConfig, EncodeConfig
+from src.core.encoder_specs import get_encode_codec_family
 from src.core.evaluation.evaluator import VideoEvaluator
+from src.core.evaluation.quality_metrics import calc_optimal_bitrate
 from src.core.messages import COLUMN_LABELS, ColumnId
 from src.core.models import SavingsSummary, SummaryReport
+from src.core.quality_target import calc_base_bitrate_kbps
 from src.core.smart_action import SmartAction
 from src.core.sorting import WindowsNameOrder as CoreWindowsNameOrder
 from src.cui.cui_printer import (
@@ -361,6 +364,53 @@ class TestCUIOutputResolution(unittest.TestCase):
         with redirect_stdout(without_target):
             CUIPrinter.print_summary_report(self._report(False), cfg)
         self.assertNotIn("최대 비트레이트 적용", without_target.getvalue())
+
+
+class TestCUISummaryOutputBasis(unittest.TestCase):
+    """요약 리포트의 출력 기준 과화질 경계가 판정과 같은 출력 인코더 기울기를 쓰는지 검증"""
+
+    def _summary(self, cfg: ClassifierConfig) -> str:
+        report = make_report(
+            [VideoEvaluator.evaluate_video(make_video(vid_kbps=4000, vid_size_MB=100.0), cfg)]
+        )
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            CUIPrinter.print_summary_report(report, cfg)
+        return buf.getvalue()
+
+    def test_output_over_bitrate_uses_the_output_encoder_slope(self) -> None:
+        """기준 품질값 26.0과 libx265 출력에서 판정과 같은 과화질 kbps를 표시하는지 검증"""
+        cfg = ClassifierConfig(encode=EncodeConfig(baseline_cq=26.0, encode_codec="libx265"))
+        bm = cfg.bitrate_model
+        judged_kbps = calc_optimal_bitrate(
+            bm.base_width,
+            bm.base_height,
+            bm,
+            cfg.codec_weights,
+            fps=bm.base_fps,
+            codec=get_encode_codec_family("libx265"),
+            baseline_cq=cfg.encode.baseline_cq,
+            encoder="libx265",
+        )
+        out = self._summary(cfg)
+        expected = int(judged_kbps * cfg.thresholds.over_bitrate_ratio)
+        self.assertIn(f"출력 기준 > {expected:,} kbps", out)
+
+    def test_h264_reference_line_keeps_the_default_slope(self) -> None:
+        """기준 해상도 목표 비트레이트 줄은 출력 인코더와 무관한 H.264 기준값을 유지하는지 검증"""
+        cfg = ClassifierConfig(encode=EncodeConfig(baseline_cq=26.0, encode_codec="libx265"))
+        bm = cfg.bitrate_model
+        h264_kbps = calc_base_bitrate_kbps(bm.base_target_kbps, cfg.encode.baseline_cq)
+        out = self._summary(cfg)
+        self.assertIn(f"목표 비트레이트 : {round(h264_kbps)} kbps", out)
+
+    def test_low_bitrate_boundary_keeps_the_h264_basis(self) -> None:
+        """저화질 판별 경계가 출력 인코더 기울기가 아닌 H.264 기준값을 유지하는지 검증"""
+        cfg = ClassifierConfig(encode=EncodeConfig(baseline_cq=26.0, encode_codec="libx265"))
+        bm = cfg.bitrate_model
+        h264_kbps = calc_base_bitrate_kbps(bm.base_target_kbps, cfg.encode.baseline_cq)
+        low_kbps = int(h264_kbps * cfg.thresholds.low_bitrate_ratio)
+        self.assertIn(f"원본 기준 < {low_kbps:,} kbps", self._summary(cfg))
 
 
 if __name__ == "__main__":

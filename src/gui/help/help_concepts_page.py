@@ -95,7 +95,6 @@ from src.core.quality_target import (
     encoder_size_factor,
     format_cq_value,
     general_maxrate_kbps,
-    protect_cq_value,
     quality_size_factor,
 )
 from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY, VALID_MAX_RESOLUTION_BASES, max_resolution_dimensions
@@ -705,7 +704,7 @@ def _time_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
 
 def _order_html(cfg: ClassifierConfig) -> str:
     std_cq = format_cq_value(cfg.encode.baseline_cq)
-    protect_cq = format_cq_value(protect_cq_value(cfg.encode.baseline_cq))
+    protect_cq = format_cq_value(cfg.encode.baseline_cq + PROTECT_CQ_DELTA_MAX)
     upgrade_gain = cfg.thresholds.codec_upgrade_min_gain_ratio
     codec = cfg.encode.encode_codec
     over_ratio = cfg.thresholds.over_bitrate_ratio

@@ -400,6 +400,67 @@ class TestStartupAndShutdown(unittest.TestCase):
                 shutdown_diagnostics(runtime, now=_WHEN)
             self.assertFalse(os.path.isdir(target))
 
+    def test_shutdown_keeps_cleaning_when_hook_restore_fails(self) -> None:
+        """훅 원복이 실패해도 표식 기록과 파일 로그 비우기까지 계속하는지 검증"""
+        import sys
+        import threading
+
+        from src.core.diagnostics import hooks as hooks_mod
+
+        saved_hooks = (sys.excepthook, threading.excepthook, sys.unraisablehook)
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = start_diagnostics(directory=tmp, now=_WHEN, pid=4321)
+            flushes: list[int] = []
+            try:
+                with (
+                    patch(
+                        "src.core.diagnostics.runtime.restore_exception_hooks",
+                        side_effect=RuntimeError("원복 실패"),
+                    ),
+                    patch(
+                        "src.core.diagnostics.runtime.flush_file_logging",
+                        side_effect=lambda: flushes.append(1),
+                    ),
+                    self.assertLogs("src.diagnostics", level="WARNING") as logged,
+                ):
+                    shutdown_diagnostics(runtime, now=_WHEN)
+            finally:
+                # - 원복을 일부러 실패시켰으므로 설치된 훅을 이 자리에서 직접 되돌림
+                sys.excepthook, threading.excepthook, sys.unraisablehook = saved_hooks
+                hooks_mod.hooks_mod_set_active(None)
+            store = read_session(instance_session_path(4321, tmp))
+        self.assertEqual(flushes, [1])
+        self.assertIsNotNone(store)
+        assert store is not None
+        self.assertTrue(store.is_clean)
+        self.assertTrue(any("예외 훅 원복" in line for line in logged.output))
+
+    def test_shutdown_keeps_cleaning_when_native_close_fails(self) -> None:
+        """네이티브 로그 닫기가 실패해도 표식 기록과 파일 로그 비우기까지 계속하는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = start_diagnostics(directory=tmp, now=_WHEN, pid=4321)
+            assert runtime.native_session is not None
+            flushes: list[int] = []
+            with (
+                patch.object(
+                    runtime.native_session, "close", side_effect=RuntimeError("닫기 실패")
+                ),
+                patch(
+                    "src.core.diagnostics.runtime.flush_file_logging",
+                    side_effect=lambda: flushes.append(1),
+                ),
+                self.assertLogs("src.diagnostics", level="WARNING") as logged,
+            ):
+                shutdown_diagnostics(runtime, now=_WHEN)
+            # - 닫기를 일부러 실패시켰으므로 남은 파일 핸들을 이 자리에서 직접 놓음
+            runtime.native_session.close()
+            store = read_session(instance_session_path(4321, tmp))
+        self.assertEqual(flushes, [1])
+        self.assertIsNotNone(store)
+        assert store is not None
+        self.assertTrue(store.is_clean)
+        self.assertTrue(any("네이티브 로그 닫기" in line for line in logged.output))
+
 
 if __name__ == "__main__":
     unittest.main()

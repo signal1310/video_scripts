@@ -217,13 +217,13 @@ def shutdown_diagnostics(
         return
     # - 중복 설치로 빌려 온 묶음은 원래 런타임이 원복하므로 여기서 건드리지 않음
     if runtime.hooks_owned:
-        restore_exception_hooks(runtime.hooks)
-    detach_log_mirror(runtime.log_mirror)
+        _guard(lambda: restore_exception_hooks(runtime.hooks), "예외 훅 원복", None)
+    _guard(lambda: detach_log_mirror(runtime.log_mirror), "로그 미러 해제", None)
     runtime.log_mirror = None
-    remove_dev_log(runtime.dev_log)
+    _guard(lambda: remove_dev_log(runtime.dev_log), "개발 로그 해제", None)
     runtime.dev_log = None
     if runtime.native_session is not None:
-        runtime.native_session.close()
+        _guard(runtime.native_session.close, "네이티브 로그 닫기", None)
     info = runtime.session_info
     if info is not None and runtime.marker_path is not None:
         path = runtime.marker_path
@@ -233,7 +233,7 @@ def shutdown_diagnostics(
             except OSError:
                 logger.warning("정상 종료 표식을 기록하지 못했습니다", exc_info=True)
     # - 큐 로그는 종료 직전 줄까지 파일에 써야 마지막 기록이 남으므로 맨 끝에서 비움
-    flush_file_logging()
+    _guard(flush_file_logging, "파일 로그 비우기", None)
 
 
 def _owns_session_marker(path: str, pid: int) -> bool:

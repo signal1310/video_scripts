@@ -444,6 +444,26 @@ class TestProberModule(unittest.TestCase):
         self.assertEqual(len(progress_calls), 2)
         self.assertEqual(progress_calls[-1][:2], (2, 2))
 
+    def test_failure_reason_hides_folder_structure(self) -> None:
+        """측정 실패 사유에 박힌 경로가 파일 이름만 남는지 검증"""
+        reason = prober_mod._failure_reason(
+            DomainRuntimeError(
+                r"열기 실패: C:\Users\secret\folder\clip.mp4 를 찾을 수 없습니다",  # hygiene: ignore
+                code=ErrorCode.PROBE_FAILED,
+            )
+        )
+        self.assertEqual(reason, "열기 실패: clip.mp4 를 찾을 수 없습니다")
+        self.assertEqual(
+            prober_mod._failure_reason(
+                DomainRuntimeError("경로 없음", code=ErrorCode.PROBE_FAILED)
+            ),
+            "경로 없음",
+        )
+        self.assertEqual(
+            prober_mod._failure_reason(DomainRuntimeError("", code=ErrorCode.PROBE_FAILED)),
+            "DomainRuntimeError",
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

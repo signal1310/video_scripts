@@ -6,7 +6,8 @@
 
 from __future__ import annotations
 
-from src.core.diagnostics.breadcrumbs import base_name
+from src.core.diagnostics.breadcrumbs import summarize_message
+from src.core.paths import base_name
 from src.core.workspace_paths import parse_root_dirs
 
 CATEGORY_PREVIEW: str = "미리 보기"
@@ -51,8 +52,11 @@ def describe_folder_change(root_spec: str) -> str:
 
 
 def describe_error(message: str) -> str:
-    """오류 메시지의 첫 줄만 잘라 기록 문구 생성"""
-    first = next((line.strip() for line in message.splitlines() if line.strip()), "")
+    """오류 메시지의 첫 줄만 잘라 기록 문구 생성
+
+    - 여러 줄 스택은 첫 줄로 줄이고, 박힌 경로는 이름만 남겨 폴더 구조 노출을 막음
+    """
+    first = summarize_message(message)
     if len(first) > ERROR_LINE_LIMIT:
         return first[:ERROR_LINE_LIMIT]
     return first

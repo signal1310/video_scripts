@@ -23,6 +23,14 @@ class EncodeReasonsTest(unittest.TestCase):
         self.assertEqual(reasons.encode_retry_failed(2), "인코딩 실패(CPU 디코딩 재시도 후 종료 코드 2)")
         self.assertEqual(reasons.replace_pending(OSError("z")), "교체 대기: z")
 
+    def test_dynamic_reasons_hide_folder_structure(self) -> None:
+        """이력에 남는 사유 문구가 예외 메시지의 경로에서 파일 이름만 남기는지 검증"""
+        error = OSError(r"열기 실패: C:\Users\secret\folder\clip.mp4")  # hygiene: ignore
+        self.assertEqual(reasons.processing_error(error), "처리 중 오류: 열기 실패: clip.mp4")
+        self.assertEqual(reasons.tag_write_failed(error), "결과 태그 기록 실패: 열기 실패: clip.mp4")
+        self.assertEqual(reasons.discard_failed(error), "임시 결과 파일을 삭제하지 못했습니다: 열기 실패: clip.mp4")
+        self.assertEqual(reasons.replace_pending(error), "교체 대기: 열기 실패: clip.mp4")
+
     def test_gate_failure_pairs_state_and_reason(self) -> None:
         """게이트 불통과 판정마다 상태와 사유가 짝으로 정해지는지 검증"""
         self.assertEqual(

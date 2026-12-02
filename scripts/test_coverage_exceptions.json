@@ -6,7 +6,6 @@
     "src/core/evaluation/quality_metrics.py",
     "src/core/exceptions.py",
     "src/core/logging_setup.py",
-    "src/core/paths.py",
     "src/core/settings/ui_state.py",
     "src/core/sorting.py",
     "src/cui/cui_printer.py",

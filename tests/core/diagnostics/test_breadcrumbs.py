@@ -14,7 +14,6 @@ from src.core.diagnostics.breadcrumbs import (
     BreadcrumbTrail,
     LogBreadcrumbHandler,
     attach_log_mirror,
-    base_name,
     breadcrumbs_path,
     detach_log_mirror,
     format_event,
@@ -59,6 +58,18 @@ class TestBreadcrumbTrail(unittest.TestCase):
             trail.add("오류", "기록 실패")
             self.assertEqual(len(trail.events()), 1)
 
+    def test_add_tolerates_unpaired_surrogate(self) -> None:
+        """짝이 없는 서로게이트가 섞인 파일 이름도 예외 없이 기록하는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "breadcrumbs.log")
+            trail = BreadcrumbTrail(path)
+            trail.add("오류", "clip\ud800.mp4")
+            with open(path, encoding="utf-8", errors="strict") as handle:
+                written = handle.read()
+        self.assertEqual(len(trail.events()), 1)
+        self.assertIn("clip", written)
+        self.assertNotIn("\ud800", written)
+
     def test_rewrite_keeps_recent_events_when_file_grows(self) -> None:
         """파일이 상한을 넘으면 메모리에 남은 최근 이벤트만 다시 쓰는지 검증"""
         with tempfile.TemporaryDirectory() as tmp:
@@ -92,11 +103,6 @@ class TestBreadcrumbFormatting(unittest.TestCase):
         """분류가 비면 기타로 채우고 시각 형식을 지키는지 검증"""
         line = format_event("  ", "내용", now=datetime(2026, 1, 1, 0, 0, 0))
         self.assertEqual(line, "2026-01-01 00:00:00 [기타] 내용")
-
-    def test_base_name_hides_folder_structure(self) -> None:
-        """경로에서 파일 이름만 남기고 빈 값은 안내 문구로 바꾸는지 검증"""
-        self.assertEqual(base_name(os.path.join("C:", "videos", "clip.mp4")), "clip.mp4")
-        self.assertEqual(base_name(""), "알 수 없음")
 
     def test_format_list_event_includes_count(self) -> None:
         """여러 항목 동작이 개수와 함께 표현되는지 검증"""
@@ -138,6 +144,23 @@ class TestLogMirror(unittest.TestCase):
             events = trail.events()
         self.assertEqual(len(events), 1)
         self.assertIn("[session controller] 정밀 분석 시작", events[0])
+
+    def test_handler_collapses_watchdog_stack_to_one_line(self) -> None:
+        """감시 스택처럼 여러 줄인 경고가 한 줄로 줄고 경로도 이름만 남는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            trail = BreadcrumbTrail(breadcrumbs_path(tmp))
+            handler = LogBreadcrumbHandler(trail)
+            self.addCleanup(handler.close)
+            message = (
+                "화면 스레드가 0.60초 동안 응답하지 않았습니다: C:\\Users\\secret\\clip.mp4\n"  # hygiene: ignore
+                '  File "C:\\app\\main.py", line 10, in run\n    loop()\n'
+            )
+            handler.emit(_record("src.watchdog", logging.WARNING, message))
+            events = trail.events()
+        self.assertEqual(len(events), 1)
+        self.assertTrue(events[0].endswith("화면 스레드가 0.60초 동안 응답하지 않았습니다: clip.mp4"))
+        self.assertNotIn("File", events[0])
+        self.assertNotIn("secret", events[0])
 
     def test_attach_and_detach_log_mirror(self) -> None:
         """로그 미러를 앱 루트 로거에 중복 없이 붙이고 떼는지 검증"""

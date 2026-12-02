@@ -14,6 +14,7 @@ from src.core.encode.encode_gate import (
     transform_surge_percent,
 )
 from src.core.encode.encode_state import EncodeState
+from src.core.paths import strip_paths
 
 SOURCE_CHANGED: str = "원본 변경 또는 없음"
 SOURCE_CONTENT_CHANGED: str = "원본 내용이 바뀌어 다시 분석해야 합니다"
@@ -44,7 +45,7 @@ DISCARDED_BY_USER: str = "임시 결과 파일을 삭제하고 원본을 그대�
 
 def discard_failed(error: Exception) -> str:
     """교체 대기 항목의 임시 결과를 지우지 못한 사유"""
-    return f"임시 결과 파일을 삭제하지 못했습니다: {error}"
+    return f"임시 결과 파일을 삭제하지 못했습니다: {strip_paths(str(error))}"
 
 
 def _surge_percent(output_size_bytes: int, source_size_bytes: int) -> int:
@@ -62,13 +63,16 @@ def transform_surge_reason(output_size_bytes: int, source_size_bytes: int) -> st
 
 
 def processing_error(error: Exception) -> str:
-    """예상하지 못한 예외로 항목이 중단된 사유"""
-    return f"처리 중 오류: {error}"
+    """예상하지 못한 예외로 항목이 중단된 사유
+
+    - 이력에 남는 사유이므로 예외 메시지에 박힌 경로는 이름만 남김
+    """
+    return f"처리 중 오류: {strip_paths(str(error))}"
 
 
 def tag_write_failed(error: Exception) -> str:
     """결과 태그 기록 중 예외가 난 사유"""
-    return f"결과 태그 기록 실패: {error}"
+    return f"결과 태그 기록 실패: {strip_paths(str(error))}"
 
 
 def encode_failed(returncode: int | None) -> str:
@@ -83,7 +87,7 @@ def encode_retry_failed(returncode: int | None) -> str:
 
 def replace_pending(error: Exception) -> str:
     """결과 배치에 실패해 교체 대기로 둘 때의 사유"""
-    return f"교체 대기: {error}"
+    return f"교체 대기: {strip_paths(str(error))}"
 
 
 def replaced_designated(previous_reason: str) -> str:

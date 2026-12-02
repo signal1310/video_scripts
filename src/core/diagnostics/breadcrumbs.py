@@ -18,11 +18,30 @@ from src.core.diagnostics.paths import (
     diagnostics_file,
     read_tail_lines,
 )
-from src.core.paths import write_utf8_file
+from src.core.paths import base_name, strip_paths, write_utf8_file
+
+__all__ = [
+    "BREADCRUMB_BUFFER_SIZE",
+    "MIRRORED_LOGGER_NAMES",
+    "MIRROR_HANDLER_NAME",
+    "BreadcrumbTrail",
+    "LogBreadcrumbHandler",
+    "attach_log_mirror",
+    "base_name",
+    "breadcrumbs_path",
+    "detach_log_mirror",
+    "format_event",
+    "format_list_event",
+    "read_breadcrumb_lines",
+    "strip_paths",
+    "strip_surrogates",
+    "summarize_message",
+]
 
 BREADCRUMB_BUFFER_SIZE: int = 200
 TIME_FORMAT: str = "%Y-%m-%d %H:%M:%S"
 LINE_TEMPLATE: str = "{stamp} [{category}] {message}"
+
 # - 값싼 삭제 표식만으로는 파일이 커지므로, 시작 때 줄이고 기록 줄 수를 세어 다시 줄임
 TRIM_CHECK_INTERVAL: int = 50
 
@@ -53,7 +72,7 @@ class BreadcrumbTrail:
 
         - 파일 기록 실패는 앱 흐름을 막지 않도록 조용히 넘김
         """
-        line = format_event(category, message, now=now)
+        line = format_event(category, strip_surrogates(message), now=now)
         with self._lock:
             self._events.append(line)
         self._append(line)
@@ -68,15 +87,15 @@ class BreadcrumbTrail:
                 self._appended_since_trim = 0
                 if os.path.getsize(self._path) > BREADCRUMBS_MAX_BYTES:
                     self._rewrite_buffer()
-        except OSError:
+        except (OSError, UnicodeEncodeError):
             return
 
     def _rewrite_buffer(self) -> None:
         """파일이 상한을 넘으면 메모리에 남은 최근 이벤트만으로 다시 씀"""
         content = "\n".join(self.events()) + "\n"
         try:
-            write_utf8_file(self._path, content)
-        except OSError:
+            write_utf8_file(self._path, strip_surrogates(content))
+        except (OSError, UnicodeEncodeError):
             return
 
 
@@ -96,10 +115,15 @@ def breadcrumbs_path(directory: str | None = None) -> str:
     return diagnostics_file(BREADCRUMBS_NAME, directory)
 
 
-def base_name(path: str) -> str:
-    """사용자 폴더 구조를 최소로 노출하려고 경로에서 파일 이름만 남김"""
-    name = os.path.basename(os.path.normpath(path)) if path else ""
-    return name or "알 수 없음"
+def summarize_message(message: str) -> str:
+    """여러 줄 메시지(감시 스택 등)를 첫 줄로 줄이고 경로는 이름만 남김"""
+    first = next((line.strip() for line in message.splitlines() if line.strip()), "")
+    return strip_paths(first)
+
+
+def strip_surrogates(text: str) -> str:
+    """짝이 없는 UTF-16 서로게이트를 물음표로 바꿔 UTF-8 인코딩 오류를 막음"""
+    return text.encode("utf-8", "replace").decode("utf-8")
 
 
 def format_list_event(action: str, count: int) -> str:
@@ -139,7 +163,7 @@ class LogBreadcrumbHandler(logging.Handler):
         if not self._should_mirror(record):
             return
         try:
-            self._trail.add(_category_of(record.name), record.getMessage())
+            self._trail.add(_category_of(record.name), summarize_message(record.getMessage()))
         except Exception:
             self.handleError(record)
 

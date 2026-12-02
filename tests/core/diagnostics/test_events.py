@@ -41,6 +41,26 @@ class TestEventTexts(unittest.TestCase):
         self.assertEqual(len(describe_error("가" * (ERROR_LINE_LIMIT + 50))), ERROR_LINE_LIMIT)
         self.assertEqual(describe_error("   "), "")
 
+    def test_describe_error_hides_folder_structure(self) -> None:
+        """오류 문구에 박힌 경로가 파일 이름만 남는지 검증"""
+        windows = describe_error(
+            r"열기 실패: C:\Users\secret\folder\clip.mp4 를 찾을 수 없습니다"  # hygiene: ignore
+        )
+        self.assertEqual(windows, "열기 실패: clip.mp4 를 찾을 수 없습니다")
+
+        posix = describe_error(
+            "열기 실패: /home/secret/folder/clip.mp4 를 찾을 수 없습니다"  # hygiene: ignore
+        )
+        self.assertEqual(posix, "열기 실패: clip.mp4 를 찾을 수 없습니다")
+
+        unc = describe_error("열기 실패: " + "\\\\" + r"server\share\folder\clip.mp4")
+        self.assertEqual(unc, "열기 실패: clip.mp4")
+
+    def test_describe_error_collapses_a_multiline_stack(self) -> None:
+        """여러 줄 스택이 첫 줄로 줄고 그 안의 경로도 이름만 남는지 검증"""
+        message = "화면 스레드가 멈췄습니다: C:\\Users\\secret\\clip.mp4\nTraceback...\n  File x"  # hygiene: ignore
+        self.assertEqual(describe_error(message), "화면 스레드가 멈췄습니다: clip.mp4")
+
 
 if __name__ == "__main__":
     unittest.main()

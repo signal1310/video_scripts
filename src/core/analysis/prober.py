@@ -30,6 +30,7 @@ from src.core.messages import (
 )
 from src.core.models import VideoProps
 from src.core.mp4_xtra import read_mp4_probe_info
+from src.core.paths import strip_paths
 from src.core.probe_parser import (
     KEYFRAME_PROBE_READ_WINDOW_SEC,
     SHORT_SMALL_FOOTAGE_DURATION_SEC,
@@ -185,10 +186,13 @@ def run_ffprobe(
 
 
 def _failure_reason(exc: BaseException) -> str:
-    """예외 메시지의 첫 비어 있지 않은 줄을 실패 사유로 반환하고, 메시지가 없으면 예외 종류 이름 사용"""
+    """예외 메시지의 첫 비어 있지 않은 줄을 실패 사유로 반환하고, 메시지가 없으면 예외 종류 이름 사용
+
+    - 박힌 경로는 이름만 남겨 폴더 구조가 경고와 브레드크럼에 남지 않게 함
+    """
     for line in str(exc).splitlines():
         if line.strip():
-            return line.strip()
+            return strip_paths(line.strip())
     return exc.__class__.__name__
 
 

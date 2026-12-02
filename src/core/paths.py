@@ -1,9 +1,11 @@
-"""작업 경로(data/rootdir.txt), 실행 기준 디렉터리 조회와 UTF-8 파일 입출력 모듈"""
+"""작업 경로(data/rootdir.txt), 실행 기준 디렉터리 조회, UTF-8 파일 입출력과 경로 노출 축약 모듈"""
 
 from __future__ import annotations
 
 import contextlib
+import ntpath
 import os
+import re
 import sys
 import tempfile
 from collections.abc import Callable, Sequence
@@ -17,6 +19,13 @@ from src.core.workspace_paths import format_root_dirs, parse_root_dirs
 
 DATA_DIR_NAME: str = "data"
 ROOTDIR_FILENAME: str = "rootdir.txt"
+
+# - 메시지에 박힌 경로를 이름만 남기려는 패턴. 괄호, 쉼표 같은 문장 부호는 경로로 보지 않음
+_PATH_TAIL: str = r"[^\s\"'<>|()\[\],;]*"
+_WINDOWS_PATH_RE = re.compile(r"[A-Za-z]:[\\/]" + _PATH_TAIL)
+_UNC_PATH_RE = re.compile(r"\\\\[^\s\\/]+[\\/]" + _PATH_TAIL)
+# - 첫 조각이 단어나 온점에 붙어 있으면 분수(1/2)나 단위 표기로 보고 건드리지 않음
+_POSIX_PATH_RE = re.compile(r"(?<![\w.])/(?:[\w.\-]+/)+[\w.\-]+")
 
 DEFAULT_ROOT_DIR: str = ""
 DEFAULT_ROOTDIR_TEMPLATE: str = (
@@ -45,6 +54,26 @@ def get_data_dir() -> str:
 def get_rootdir_path() -> str:
     """data/rootdir.txt 파일의 절대 경로 반환"""
     return os.path.join(get_data_dir(), ROOTDIR_FILENAME)
+
+
+def base_name(path: str) -> str:
+    """사용자 폴더 구조를 최소로 노출하려고 경로에서 파일 이름만 남김
+
+    - 역슬래시와 슬래시를 모두 구분자로 보도록 ntpath를 씀(플랫폼과 무관하게 같은 결과)
+    """
+    name = ntpath.basename(os.path.normpath(path)) if path else ""
+    return name or "알 수 없음"
+
+
+def strip_paths(text: str) -> str:
+    """메시지에 박힌 파일 경로를 이름만 남겨 사용자 폴더 구조 노출을 막음
+
+    - Windows, UNC, POSIX 순서로 치환해 경로 구분자가 남지 않게 함
+    - 경로가 아닌 분수나 단위 표기는 첫 조각이 단어에 붙지 않으므로 건드리지 않음
+    """
+    text = _WINDOWS_PATH_RE.sub(lambda m: base_name(m.group(0)), text)
+    text = _UNC_PATH_RE.sub(lambda m: base_name(m.group(0)), text)
+    return _POSIX_PATH_RE.sub(lambda m: base_name(m.group(0)), text)
 
 
 def write_utf8_file(path: str, content: str) -> None:

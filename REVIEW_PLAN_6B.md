@@ -583,15 +583,15 @@ flowchart LR
 
 | 세션 | 대조 기준 커밋 | 판정 요약 (`PASS` / `DEFECT` / `EVOLVED` / `DOC_DRIFT` / `POLICY_PENDING` / `MANUAL_CHECK`) | 주요 발견 및 핸드오프 |
 | --- | --- | --- | --- |
-| `P1` | - | 대기 | - |
-| `P2` | - | 대기 | - |
-| `P3-A` | - | 대기 | - |
-| `P4-A` | - | 대기 | - |
-| `P5-A` | - | 대기 | - |
+| `P1` | `dc0e2d4` | `PASS` 3 / `DEFECT` low 3 / `DOC_DRIFT` 1 / `MANUAL_CHECK` 1 | `high`, `medium` 0. `low`: 빈 테스트 클래스(`tests/cui/test_classifier.py:222`), 로컬 노트북(추적 밖), 지문 모듈 테스트 공백. `ARCHITECTURE.md` 5줄 "분류 트랜잭션". 보고서 `queue/refs/review-6b/P1.md`(수동). 수정 큐 없음, `6b-3`에서 `TODO.md`로 |
+| `P2` | `dc0e2d4` | `DEFECT` medium 4, low 3 / `DOC_DRIFT` 2 | `medium` 4건 큐 에이전트 확정(7.2절, 트랙 A 끝 묶음 대기). `low` 3건과 문서 노후 2건은 7.1절. 보고서 `queue/refs/review-6b/P2.md`(수동) |
+| `P3-A` | `b1241c4` | `PASS` 2 / `DEFECT` medium 3, low 4(보고서의 high 1건을 큐 에이전트가 medium으로 낮춤) / `DOC_DRIFT` 2 / `MANUAL_CHECK` 3 | `E0-B` 전 앞당김 실행, 호환성 기준 경로는 `EVOLVED`로 제외. `P3-A-D1`(교체 대기 재시도 완료 때 인코딩 지정 미해제)은 누락이 맞지만, 다음 분석의 `sync_designations`(`session.py:348`)가 내용이 바뀐 지정을 `stale`로 판정에서 빼고(`analysis_work_records.py:434-462`), 배치 시작의 `_unchanged`도 크기, 수정 시각이 바뀐 항목을 막아 이중 재인코딩까지 가지 않음 -> `medium`. `medium` 3건은 7.2절, `low` 4건과 문서 노후 2건은 7.1절. 실기 확인 3건(절전 방지와 완료 후 동작, MP4/MOV 탐색기 태그와 재생 중 배치, NVENC 10분 일시중지)은 `6b-3`으로. 보고서 `queue/refs/review-6b/P3-A.md`(수동) |
+| `P4-A` | `dc0e2d4` | `PASS` 4 / `DEFECT` low 4 / `POLICY_PENDING` 1 / `DOC_DRIFT` 2 / `MANUAL_CHECK` 3 | `high`, `medium` 0. `low`: 기준값 이중 정의(D1, `config.py`와 `quality_target.py`/`quality_metrics.py`), `sample_points.py` 낡은 주석(D2), `encode_sample_predict.py` 떠도는 주석과 단위 상수 중복(D3), 수동 VR 토글이 같은 파일명의 다른 영상 캐시까지 삭제(D4, `frame_analysis_store.py:568`, 확인함). `POLICY_PENDING`: `libsvtav1` 상수는 12.25절 재검산값으로 승인된 진화(`P5-B`). 넘김: 정밀 결정이 축소 후보 기준 설정을 따르지 않음 -> `P6-A`, `frame_cache_loader.py:54` has_vmaf -> `P4-B`. 보고서 `queue/refs/review-6b/P4-A.md`(수동) |
+| `P5-A` | `dc0e2d4` | `PASS` 2 / `DEFECT` medium 2, low 1 / 문서 노후 4 / 실기 확인 4 | `medium` 2건 큐 에이전트 확정(7.2절). `low` 1건과 문서 노후 4건은 7.1절. 실기 확인 4건(PyAV와 CLI 폴백 일치, 회전 휴대폰 영상, HDR 톤 매핑, 20초 미만 로고 시작 영상)은 `6b-3`에서 사람 확인으로. 보고서 `queue/refs/review-6b/P5-A.md`(수동) |
 | `P5-B` | - | 대기 | - |
 | `P6-A` | - | 대기 | - |
-| `X1-a` | - | 대기 | - |
-| `X1-b` | - | 대기 | - |
+| `X1-a` | `b1241c4` | `PASS` 4 / `DEFECT` low 7(보고서의 medium 1건을 큐 에이전트가 low로 낮춤) | `X1-a-D4`(`\\?\`, `\\.\` 경로를 UNC로 오분류)는 코드 확인 결과 앱이 이런 경로를 만들지 않고(`src`에 생성 코드 없음, 폴더 선택은 일반 경로), 사용자가 직접 입력해도 결과는 분석 캐시 미스(재측정)뿐이며 위치 기록은 크기, 수정 시각, 지문으로도 대조하므로 오재사용 없음 -> `low`. 7건 모두 7.1절. 보고서 `queue/refs/review-6b/X1-a.md`(수동) |
+| `X1-b` | `b1241c4` | `PASS` 2 / `DEFECT` low 6 | `high`, `medium` 0. `low` 6건은 7.1절. 문서 노후, 실기 확인 없음. 보고서 `queue/refs/review-6b/X1-b.md`(수동) |
 | `P3-B` | - | 대기 | - |
 | `P4-B` | - | 대기 | - |
 | `P5-C` | - | 대기 | - |
@@ -601,6 +601,69 @@ flowchart LR
 | `X3-b` | - | 대기 | - |
 | `P6-B` | - | 대기 | - |
 | `E2E-1` | - | 대기 | - |
+
+### 7.1 `low` 누적 목록
+
+- 사용자 결정(2026-12-02): `low`는 수정하지 않고 보고서마다 빠짐없이 아래에 쌓음. 처리 방식(정리 카드 묶음, `TODO.md` 이관, 기존 카드에 합치기)은 점검이 끝난 뒤 사용자가 한 번에 정함(9.3절 4번 전에)
+- 세션이 끝나면 큐 에이전트가 보고서의 `low` 결함과 문서 노후를 이 표에 옮김. ID는 보고서의 것을 그대로 씀
+
+| 출처 | ID | 한 줄 요약 | 위치 |
+| --- | --- | --- | --- |
+| `P1` | `P1-D1` | 내용 없는 테스트 클래스 `TestDownscaleClassification` | `tests/cui/test_classifier.py:222` |
+| `P1` | `P1-D2` | 추적 밖 로컬 `classify.ipynb`가 제거된 `pseudo_classify_mode()` 호출(저장소 수정 불필요) | `classify.ipynb:24` |
+| `P1` | `P1-D3` | 지문 모듈 전용 테스트 없음, 서비스 `excluded_dirnames` 값 단언 없음 | `src/core/analysis/file_fingerprint.py:11`, `src/service/classifier_service.py:301` |
+| `P1` | `P1-DD1` | `ARCHITECTURE.md` 5줄 "분류 트랜잭션" 낡음 | `ARCHITECTURE.md:5` |
+| `P4-A` | `P4-A-D1` | 기준값이 상수와 `config.py` 기본값 리터럴로 이중 정의(98.0/0.996, 여유 0.15/0.10), `quality_metrics.py`의 두 여유 상수는 `src`에서 미사용 | `src/core/config.py:121-128,249-256`, `src/core/quality_target.py:54-55`, `src/core/evaluation/quality_metrics.py:26-28` |
+| `P4-A` | `P4-A-D2` | `sample_points.py` 주석이 확정 임계값을 "초기값, 4단계 보정 대상"으로 적음 | `src/core/sample_points.py:4,19,21,67` |
+| `P4-A` | `P4-A-D3` | 폐기 배수 주석이 엉뚱한 상수 위에 있고 단위 상수(`BITS_PER_KBIT` 등) 중복 정의 | `src/service/encode/encode_sample_predict.py:35-38` |
+| `P4-A` | `P4-A-D4` | 수동 VR 토글이 같은 파일명의 다른 영상 캐시까지 삭제(재측정 비용만, 사용자가 `medium` 승격 여부 판단), 테스트 독스트링과 단언이 반대 | `src/service/frame_analysis_store.py:568`, `tests/service/test_frame_analysis_store.py:347` |
+| `P4-A` | `P4-A-DD1`, `DD2` | 이 문서 4.4절의 `P4A-05`(재사용 판정은 `frame_analysis_service`), `P4A-01`(10비트 여유는 정책값, AV1 상수는 12.25절) 설명이 낡음 | `REVIEW_PLAN_6B.md` 4.4절 |
+| `P2` | `P2-D5` | `collect_setting_bounds()["baseline_cq"]` 경계 단언 없음, `quality_metrics.py` 전용 테스트 없음(기존 예외) | `tests/core/test_config.py:248-279` |
+| `P2` | `P2-D6` | `evaluator.py` 지역 변수 `use_cq26` 잔존, 예외/이미 인코딩/HDR 동시 성립 우선순위 테스트 없음 | `src/core/evaluation/evaluator.py:146`, `tests/core/evaluation/test_classification_policy.py:66` |
+| `P2` | `P2-D7` | 예외 조건식 `_SAFE_PREDICATE_ERRORS`에 `OverflowError` 없음(`10**420`급 식을 일부러 써야 발생해 `low` 유지) | `src/core/evaluation/exception_rules.py:426` |
+| `P2` | `P2-DD1` | `IMPLEMENTATION_PLAN.md` 결정 4(170줄), 5.2절(464줄)의 `CQ23.9 재인코딩` 표기가 5c 뒤 처리 종류와 품질값 열 분리와 어긋남 | `IMPLEMENTATION_PLAN.md` |
+| `P2` | `P2-DD2` | `protect_cq_value` 독스트링이 연속 규칙 상한 표시에도 쓰이는 것처럼 읽힘(`P2-D4`와 함께 정리) | `src/core/quality_target.py:131-136` |
+| `P5-A` | `P5-A-D3` | HDR 지표 명령의 아무 실패나 stderr에 `zscale`이 있으면 "톤 매핑 필터 없음"으로 분류(`Stream mapping:` 줄에 늘 들어감). HDR은 항상 보존이라 인코딩 영향 없음 | `src/core/analysis/hdr_tone_map.py:72-78`, `src/core/analysis/frame_analysis_runner.py:287-290,337-340` |
+| `P5-A` | `P5-A-DD1` | `IMPLEMENTATION_HISTORY.md` 5.5절 `5a-2` 1항의 CLI 폴백이 `blackframe,cropdetect`로 적힘. 실제는 PGM 회색조 1장과 `luma_frame_stats` | `IMPLEMENTATION_HISTORY.md:755` |
+| `P5-A` | `P5-A-DD2` | 결정 20, `5b` 1항의 합집합이 순수 `min/max`로 적힘. 실제는 3/4 다수 두께와 어두운 근거 규칙, `여백 확인 필요` 보류 | `IMPLEMENTATION_HISTORY.md` 결정 20, `src/core/analysis/frame_analysis.py:473-511` |
+| `P5-A` | `P5-A-DD3` | 결정 19 3항의 VMAF 역상승이 "바로 윗 규격 1개"로 적힘. 실제는 통과할 때까지 한 규격씩 위로 | `IMPLEMENTATION_HISTORY.md:178`, `src/core/analysis/frame_analysis_runner.py:681-711` |
+| `X1-b` | `X1-b-D1` | `cached_report_job`이 `_resolve_encoded_evidence_for`에 취소를 넘기지 않아 취소가 지연됨(잘못된 결과는 없음) | `src/service/classifier_service.py:738-740` |
+| `X1-b` | `X1-b-D2` | 본문 없는 빈 테스트 메서드 `test_crop_review_hold_applies_only_to_original_replacement` | `tests/service/test_classifier_service.py:750-751` |
+| `X1-b` | `X1-b-D3` | 지정 해제 뒤 `export_designations`에서 빠지는지 검증하는 테스트 없음 | `tests/service/test_designations_backup.py:59-175` |
+| `X1-b` | `X1-b-D4` | `designations_backup.py`에 프로덕션 호출처가 없고, `import_designations`의 `_current_videos`가 제외 폴더를 건너뛰지 않음(UI 연결 때 함께 검토) | `src/service/designations_backup.py:66-120,174-202` |
+| `X1-b` | `X1-b-D5` | `encode_ports.py` 전용 테스트 없음(기존 예외) | `src/service/encode/encode_ports.py:50-61` |
+| `X1-b` | `X1-b-D6` | `frame_analysis_schema.py`, `frame_override_rows.py`가 공용 `transaction()` 대신 `BEGIN IMMEDIATE`를 중복 작성 | `src/service/frame_analysis_schema.py:455-461`, `src/service/frame_override_rows.py:306-323` |
+| `P5-A` | `P5-A-DD4` | 결정 19, 12.19절이 검은 여백 스캔을 늘 9지점으로 전제. 실제는 측정 구간과 같아 20초 미만 1지점(`P5-A-D2` 수정과 함께 갱신) | `IMPLEMENTATION_HISTORY.md`, `IMPLEMENTATION_MEASUREMENTS.md` 12.19절 |
+| `X1-a` | `X1-a-D1` | `ui.filters.search`, `window_geometry`, `table_header_state`가 비문자열 값을 기본값 대신 `str()`로 받아들임 | `src/core/settings/state_codec.py:577,586-587` |
+| `X1-a` | `X1-a-D2` | `ui_state.py` 메타데이터 설명 낡음(`settings_tab` 0..3, `help_tab` 0..2, `analyze_mode`에 `frame` 누락), 대응 테스트 없음(기존 예외) | `src/core/settings/ui_state.py:64-80,174,178,264` |
+| `X1-a` | `X1-a-D3` | `run_ffprobe`가 비 JSON 출력에서 `DomainRuntimeError(PROBE_INVALID_OUTPUT)` 대신 `JSONDecodeError`를 올림(호출처가 잡아 크래시 없음) | `src/core/analysis/prober.py:170-175` |
+| `X1-a` | `X1-a-D4` | 장치, 확장 길이 접두사(`?`, `.` 접두사 경로)를 일반 UNC로 오분류해 다른 `volume_id` 생성(보고서 medium, 큐 에이전트가 low로 낮춤: 앱이 만들지 않는 경로이고 결과는 캐시 미스뿐) | `src/core/analysis/volume_identity.py:136-147,285-290` |
+| `X1-a` | `X1-a-D5` | `default_log_file_path`가 테스트에서 실행되지 않음(기존 예외) | `src/core/logging_setup.py:121-123` |
+| `X1-a` | `X1-a-D6` | `compare_natural_order`, `compare_natural_tokens`가 `src`에서 미사용, `sorting.py`, `exceptions.py` 대응 테스트 없음(기존 예외) | `src/core/sorting.py:36-56` |
+| `X1-a` | `X1-a-D7` | 시간 포맷터가 `NaN`/`Inf`에서 `ValueError`, `format_duration_seconds`, `format_size_header` 테스트 없음 | `src/core/formatting.py:52-78,107-118`, `src/core/eta.py:151-159` |
+| `P3-A` | `P3-A-D4` | 정밀 결정, 사전 예측 상향으로 품질값이 바뀌어도 `plan.tag_value`의 `q=`를 갱신하지 않아 출력 태그 상세 값이 실제 품질값, 이력과 다름(`encode_quality_tuner.py:326,374`는 `with_tag_quality`로 갱신함) | `src/service/encode/encode_service.py:328-332,388-390` |
+| `P3-A` | `P3-A-D5` | 완료 사유 결합에서 `tag_notice or tuning_reason`으로 조정 사유가 사라지고, `PASS_SURGE`는 `tag_notice`, `downgrade_reason`을 빠뜨림(`_join_reasons` 미사용) | `src/service/encode/encode_service.py:587,610-614` |
+| `P3-A` | `P3-A-D6` | 테스트 공백: 취소 중 HW 실패 때 CPU 재시도 금지, `prevent_sleep(True)` 상태 플래그와 복원, `process_priority` 5단계 중 3단계 | `tests/service/encode/test_encode_service.py:613-621`, `tests/core/encode/test_power_state.py:155-161`, `tests/core/encode/test_encode_process.py:81-86` |
+| `P3-A` | `P3-A-D7` | 테스트 공백: `-map_metadata 0`, `-map_chapters 0`, `-color_trc`, `-colorspace` 단언 없음 | `tests/core/encode/test_encode_command.py:146-246` |
+| `P3-A` | `P3-A-DD1` | `IMPLEMENTATION_PLAN.md` 4.4절의 `output_dirname` 기본값이 `_재인코딩결과`로 적힘. 코드 기본값은 `_인코딩결과` | `IMPLEMENTATION_PLAN.md` 4.4절, `src/core/config.py:457,459` |
+| `P3-A` | `P3-A-DD2` | `IMPLEMENTATION_PLAN.md` 4.4절 `EncodePlan` 설명의 "5단계 추가 예정: `crop`, 10-bit 프로필 값"이 미완료 표현으로 남음 | `IMPLEMENTATION_PLAN.md` 4.4절 |
+
+### 7.2 확정된 `medium` 목록(수정 큐 대기)
+
+- 2.5절대로 `medium`은 트랙 A가 끝날 때 영역별로 묶어 수정 큐에 넣음. 큐 에이전트가 코드를 직접 읽어 확정한 것만 적음
+- 묶음과 넣는 시점은 파일 겹침으로 정함. 표의 "묶음" 열이 후보이며, 넣을 때 `worker-brief` 스킬로 브리프를 씀
+
+| 출처 | ID | 확정 내용(큐 에이전트 확인) | 묶음 후보와 시점 |
+| --- | --- | --- | --- |
+| `P2` | `P2-D1` | `messages.py:267` `format_over_bitrate_desc`와 `cui_printer.py:516`이 출력 기준 과화질 kbps를 `calc_base_bitrate_kbps(..., encoder=)` 없이 계산. 판정(`calc_optimal_pair`)은 `encoder=`를 씀. `baseline_cq=22.0`이면 지수가 0이라 같고, 그 밖의 값에서 표시가 판정과 다름. 저화질 쪽(`messages.py:276`, `base_low_kbps`)은 판정도 `encoder` 없이 계산하므로 맞음 | 표시 묶음(`P2-D1`, `P2-D4`). `messages.py`, `cui_printer.py`, `help_concepts_page.py`, `help_guide_pages.py`, `glossary_view.py`, `glossary_data.py`와 대응 테스트. `help_concepts_page.py`를 `6b-1`이 나누므로 `6b-1` 전에 병합 |
+| `P2` | `P2-D4` | 연속 보호 규칙(`protect_cq_continuous`, `evaluator.py:154`)의 실제 상한은 `baseline_cq + PROTECT_CQ_DELTA_MAX`(기본 28.0)인데, 권장 처리 툴팁(`messages.py:310`), 판정 원리(`help_concepts_page.py:708`, 739줄 수식 바로 뒤 문장), 프로그램 안내(`help_guide_pages.py:117`), 용어 사전(`glossary_view.py:56` -> `glossary_data.py:229,239,274`)이 `protect_cq_value`(고정 오프셋 4.0, 기본 26.0)를 상한으로 표시 | 위와 같은 표시 묶음. `smart_action.py:232` `DEFAULT_PROTECT_CQ`는 기본값 유도용이라 범위 밖 |
+| `P2` | `P2-D2` | 키프레임 교정 품질 시험이 기준 척도 기울기로 인코더 무관 `QUALITY_BITRATE_K`(6.0)를 씀: `quality_tuning.py:157`(2차 샘플), `:175`(기본 기울기), `encode_quality_tuner.py:221,241`(결과의 `slope_k`). 절약 예측(`quality_tuning.py:228`)과 판정은 `effective_quality_bitrate_k(encoder)`(libx265 13.26, libx264 15.33, libsvtav1 3.84). 추가 확인: 실측 기울기 클램프 `SAMPLE_K_MIN`/`MAX`(4.0/12.0, `quality_tuning.py:39-40`)도 기준 척도 기준이라 libx265, libx264의 실제 기울기가 12.0으로 잘림. 수정 때 함께 인코더 기울기로 환산 | 조정 묶음(`P2-D2`, `P2-D3`). `quality_tuning.py`, `quality_target.py`, `encode_quality_tuner.py`, `sample_tuner.py`, `sample_tuner_service.py`, `encode_sample_predict.py`와 대응 테스트. `D1`(`precise-cache-args-signature`)과 `E0-B` 병합 뒤, `P6-A` 점검 전에 병합 |
+| `P2` | `P2-D3` | `snap_quality(integer_scale=True)`(`quality_target.py:217`)가 `encoder` 없이 기준 척도를 정수로 반올림한 뒤 `ffmpeg_command.py:56`이 다시 매핑하고 반올림함. libsvtav1(기울기 2.380)에서 기준 22~28이 CRF 11, 13, 15, 18, 20, 23, 25로만 가고 12, 14, 16, 17, 19, 21, 22, 24에 닿지 못함. 결정 4 승인 조건(매핑 뒤 마지막에만 반올림) 위반. 실사용 정수 척도 인코더는 libsvtav1뿐(`hevc_amf`, `hevc_qsv`는 보류). `tests/service/encode/test_encode_sample_predict.py:306-318`이 현재 동작을 고정하므로 함께 고침 | 위와 같은 조정 묶음. 스냅 단위는 인코더 척도 1눈금(기준 척도 `1 / scale`)으로 하는 안이 기본 |
+| `P5-A` | `P5-A-D1` | 설정 `검은 여백 무시 면적 상한`을 올려도 캐시 행에 반영되지 않음. `merge_crop_union`(`frame_analysis.py:603`)이 상한을 넘은 합집합을 버리고 전체 프레임만 저장하며, `apply_no_bars_ratio`(`:820-838`)는 독스트링대로 상한을 낮춘 경우만 재판정, `_is_reusable`(`frame_analysis_service.py:178-219`)은 상한을 재사용 조건에 넣지 않음. `5c-1`(`IMPLEMENTATION_HISTORY.md:787`)은 `merge_crop_union`과 캐시 조회가 이 설정을 반영하도록 요구. 2.7절 `medium` 예("설정이 저장되나 실행에 반영되지 않음")에 해당 | 화질 분석 묶음(`P5-A-D1`, `P5-A-D2`). `frame_analysis.py`, `frame_analysis_runner.py`, `frame_analysis_service.py`, `frame_analysis_record.py`(저장 열이 필요하면 `frame_analysis_schema.py`, `frame_analysis_store.py`)와 대응 테스트. 진행 표시 작업(`impl-reeval-progress-indicator`) 병합 뒤 바로. 기본안: 상한 적용 전 합집합 사각형이나 측정 당시 상한을 저장해 올린 경우도 캐시 미스로 판정 |
+| `P5-A` | `P5-A-D2` | 20초 미만 영상은 `sample_segments`(`sample_points.py:37-38`)가 `(0.0, 길이)` 1구간을 돌려주고, 러너(`frame_analysis_runner.py:550`)가 그 시작 시각만 검은 여백 스캔 지점으로 넘김. `merge_crop_union`은 상자 1개에도 최소 지점 조건 없이 확정(`frame_analysis.py:548` 이후). 검은 바탕 가운데 로고나 제목 카드로 시작하면 영상 전체가 그 상자로 잘려 인코딩되고, 상자 1개라 `여백 확인 필요` 보류도 서지 않음. 첫 키프레임이 98% 이상 검으면 감지 없음으로 끝나 문제없음 | 위와 같은 화질 분석 묶음. 기본안: 검은 여백 스캔 지점을 측정 구간과 떼어 짧은 영상도 길이 안에서 여러 키프레임을 읽고, 상자를 낸 지점이 3개 미만이면 자동 크롭을 확정하지 않음. 문서 노후 `P5-A-DD4`도 같이 고침 |
+| `P3-A` | `P3-A-D1` | `retry_replace_pending`(배치 끝 자동 재시도와 행 단위 재시도, `encode_service.py:659-696`)이 `DONE`으로 바꿀 때 `_forget_analysis_row`만 부르고 `_clear_encode_designation`을 빠뜨림. `_finish`(`:775-777`), `replace_designated_pending`(`:747-748`)은 둘 다 부름. 보고서는 high(이중 재인코딩)였으나 큐 에이전트가 낮춤: 인코딩 지정은 직접 지정 표의 한 값이고, 분석마다 `sync_designations`(`session.py:348`)가 저장한 (크기, 지문)과 지금 파일이 다른 지정을 `stale`로 판정에서 빼므로(`analysis_work_records.py:434-462`) 결과로 바뀐 파일에 지정이 붙지 않음. 확장자가 바뀌면 옛 이름 행은 없는 파일을 가리킴. 남는 영향은 DB에 죽은 지정 행이 쌓여 지정 건수에 잡히는 것과, 지문을 못 읽어 NULL인 행에서만 이중 처리 가능성 | 인코딩 실행 묶음(`P3-A-D1`, `D2`, `D3`). `encode_service.py`, `encode_paths.py`, `encode_placement.py`와 대응 테스트. `encode_service.py`를 `E0-B`가 고치므로 `E0-B` 병합 뒤 바로, `E2E-1` 전 병합 필수(재처리 방지 불변식과 기본 설정 배치에 닿음). 재현 테스트는 보고서 `P3-A-D1` 조건대로 |
+| `P3-A` | `P3-A-D2` | 제자리 결과 경로와 원본 비교가 `path_key` 대신 원문 `==`/`!=`: `encode_paths.py:167`(`candidate == source_path`), `encode_placement.py:61,68`. `clip.MP4` 원본이면 `in_place_output_path`(`:38-41`)가 `clip.mp4`를 만들어 비교가 거짓이 되고, 기본 `name_conflict=skip`(`config.py:453`)에서 `choose_free_path`가 Windows의 대소문자 무시 `exists`로 같은 이름 있음 -> 건너뜀. 대문자 확장자 영상은 기본 설정에서 모두 인코딩되지 않음. `number`면 `clip (1).mp4`로 배치(원본 손실은 없음). `resolve_output_path`만 고치면 `place_result`의 원본 교체가 `FileExistsError`로 교체 대기가 되므로 세 곳을 함께 고침 | 위와 같은 인코딩 실행 묶음. 재현 테스트는 `os.path.exists`를 대소문자 무시로 모킹해 OS와 무관하게 |
+| `P3-A` | `P3-A-D3` | `_encode_with_fallback`의 CPU 디코딩 재시도(`encode_service.py:519`)가 `sink_override`를 넘기지 않고, 반환 뒤 `_take_early_stop`을 확인하지 않음(첫 시도는 `:504-508`에서 둘 다 함). 절약 목적의 CPU 재시도 중 조기 중단이 `cancelled`로 읽혀 `DISCARDED` 대신 `PENDING`으로 돌아가 배치가 닫히지 않고 `_early_stops` 항목이 남음. 키프레임 교정, 변환 목적은 결정 33 본 인코딩 초과 감시(`RetryWatch`)가 CPU 재시도에서 꺼짐 | 위와 같은 인코딩 실행 묶음 |
 
 ---
 

@@ -55,6 +55,7 @@ from src.service.frame_override_rows import (
     MANUAL_FRAME_MATCH_COLUMNS,
     REVIEW_ACK_MATCH_COLUMNS,
     file_identity,
+    identity_check,
     optional_int,
     review_region_box,
     validated_crop_exclusion_rows,
@@ -500,10 +501,17 @@ class FrameAnalysisStore:
         """수동 VR 보호 지정을 지우고 지운 건수 반환"""
         return self._run(lambda conn: _delete_path_rows(conn, FRAME_ANALYSIS_VR_TABLE, root_dirs))
 
-    def load_vr_overrides(self, paths: Sequence[str]) -> frozenset[str]:
+    def load_vr_overrides(
+        self,
+        paths: Sequence[str],
+        *,
+        identity_overrides: Mapping[str, tuple[int, int]] | None = None,
+    ) -> frozenset[str]:
         """수동 VR 보호로 저장된 전체 경로 집합 조회
 
         - 저장 시점 내용 지문이 지금 파일과 다르면(같은 이름, 크기, 수정 시각이어도) 그 경로를 빼고 행은 남김
+        - `identity_overrides`에 있는 경로는 그 파일 대신 지정한 (크기, 수정 시각)과 맞춰 보고, 맞지 않는
+          행은 결과 파일용 지정일 수 있어 이번 조회에서만 건너뜀
         - 지문을 아직 모르는 행과 파일을 읽지 못한 행은 종전처럼 경로로만 판정
         """
 
@@ -518,8 +526,25 @@ class FrameAnalysisStore:
                 f" WHERE manual_vr = 1 AND source_path IN ({placeholders})",
                 keys,
             ).fetchall()
-            bad = mismatched_paths([(str(row[0]), optional_text(row[3])) for row in rows])
-            return frozenset(str(row[0]) for row in rows if str(row[0]) not in bad)
+            kept: list[str] = []
+            for row in rows:
+                path = str(row[0])
+                override = (
+                    None if identity_overrides is None else identity_overrides.get(path)
+                )
+                stale, _stamp, _readable = identity_check(
+                    path, optional_int(row[1]), optional_int(row[2]), override
+                )
+                if not stale:
+                    kept.append(path)
+            return frozenset(
+                _kept_with_matching_content(
+                    rows,
+                    kept,
+                    fingerprint_index=3,
+                    identity_overrides=identity_overrides,
+                )
+            )
 
         return self._run(_select)
 

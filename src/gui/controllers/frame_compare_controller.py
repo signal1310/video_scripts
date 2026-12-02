@@ -277,9 +277,9 @@ class FrameCompareController:
           영상별 지정은 저장 경로의 결과 파일이 아니라 보관 원본의 식별 값과 맞춰 봄
         - 식별 값이 보관 원본과 맞지 않는 행은 결과 파일용 지정일 수 있어 지우지 않고 무시하며,
           결과 파일 좌표로 다시 그린 사각형도 이 비교에서 걸림
+        - 분석 기록이 없어도 영상별 사용자 지정과 VR 지정은 영상 크기만으로 판정하므로 전체 프레임을
+          자동 감지 영역으로 삼아 조회하고, 자동 크롭 확인 보류는 기록이 있어야 판정하므로 건너뜀
         """
-        if record is None:
-            return None
         overrides = (
             None if identity_override is None else {source_path: identity_override}
         )
@@ -289,22 +289,33 @@ class FrameCompareController:
         manual = self._store.load_manual_active_frames(
             {source_path: (width, height)}, identity_overrides=overrides
         )
-        region = apply_no_bars_ratio(record.active_region, width, height, thresholds=thresholds)
-        excluded = source_path in excluded_paths
-        review_hold = crop_review_hold(
-            self._store,
-            source_path,
-            region,
-            identity_override=identity_override,
-            crop_enabled=config.encode.crop_black_bars,
-            is_vr_protected=record.is_vr_protected,
-            excluded=excluded,
+        vr_overrides = self._store.load_vr_overrides(
+            [source_path], identity_overrides=overrides
         )
+        excluded = source_path in excluded_paths
+        if record is None:
+            region = ActiveRegion(width, height, 0, 0, False)
+            review_hold = False
+            vr_protected = source_path in vr_overrides
+        else:
+            region = apply_no_bars_ratio(
+                record.active_region, width, height, thresholds=thresholds
+            )
+            review_hold = crop_review_hold(
+                self._store,
+                source_path,
+                region,
+                identity_override=identity_override,
+                crop_enabled=config.encode.crop_black_bars,
+                is_vr_protected=record.is_vr_protected,
+                excluded=excluded,
+            )
+            vr_protected = record.is_vr_protected or source_path in vr_overrides
         frame = resolve_crop_frame(
             region,
             crop_enabled=config.encode.crop_black_bars,
             excluded=excluded or review_hold,
-            is_vr_protected=record.is_vr_protected,
+            is_vr_protected=vr_protected,
             manual_frame=manual.get(source_path),
         )
         if frame is None or (frame.width >= width and frame.height >= height):

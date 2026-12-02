@@ -1064,6 +1064,27 @@ class TestFrameStoreDesignationFollowsContent(_StoreTestCase):
         self.assertEqual(self.store.load_vr_overrides([renamed]), frozenset({renamed}))
         self.assertEqual(self.store.load_vr_overrides([self.clip]), frozenset())
 
+    def test_vr_override_matches_the_identity_of_the_displayed_file(self) -> None:
+        """보관 원본을 띄우는 조회는 결과 파일 경로의 VR 지정을 띄우는 파일의 식별 값과 맞춰 보는지 검증
+
+        - 지정은 source_path 좌표로 저장되므로, 다른 파일을 띄우는 비교는 그 파일의 크기와 수정 시각을 기준으로 봄
+        """
+        self.store.set_vr_override(
+            source_path=self.clip, filename="Solo cam - video 2.mp4", manual_vr=True
+        )
+        stat = os.stat(self.clip)
+        identity = (stat.st_size, stat.st_mtime_ns)
+        self.assertEqual(
+            self.store.load_vr_overrides([self.clip], identity_overrides={self.clip: identity}),
+            frozenset({self.clip}),
+        )
+        self.assertEqual(
+            self.store.load_vr_overrides(
+                [self.clip], identity_overrides={self.clip: (identity[0], identity[1] + 1)}
+            ),
+            frozenset(),
+        )
+
     def test_same_name_size_and_mtime_with_other_content_is_not_applied(self) -> None:
         self.store.set_crop_exclusion(self.clip, True)
         stat = os.stat(self.clip)

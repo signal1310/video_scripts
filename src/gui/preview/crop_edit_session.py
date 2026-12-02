@@ -92,6 +92,7 @@ class CropEditSession(QObject):
         *,
         crop_enabled: bool = True,
         review_candidate: ActiveFrame | None = None,
+        manual_applied: bool = False,
     ) -> None:
         """지금 영상의 크기와 유지 영역을 반영
 
@@ -99,6 +100,7 @@ class CropEditSession(QObject):
         - 표에서 온 값이 지난번과 같으면 끌기 중이거나 저장 직후의 화면을 덮어쓰지 않음
         - 표 값이 달라졌으면(재평가 뒤) 그 값을 받아들여 화면과 열이 어긋나지 않게 함
         - 전역 잘라내기 설정이 꺼졌거나 VR처럼 프레임이 비어 오면 자동 감지 영역 대신 전체 프레임을 그림
+        - 전역 설정이 꺼져 있어도 사용자 지정 활성 화면이 적용된 영상이면 그 사각형을 그대로 그림
         - 확인 보류 영역은 표시만 하고 인코딩에 적용된 값과 별도로 둠
         """
         previous_candidate = self._candidate
@@ -107,7 +109,11 @@ class CropEditSession(QObject):
             self._dirty = False
         self._video_size = video_size
         incoming = None
-        if frame is not None and video_size is not None and crop_enabled:
+        if (
+            frame is not None
+            and video_size is not None
+            and (crop_enabled or manual_applied)
+        ):
             incoming = frame
         if path != self._path:
             self._path = path

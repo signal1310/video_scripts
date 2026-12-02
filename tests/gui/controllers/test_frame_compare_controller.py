@@ -376,6 +376,34 @@ class SessionTests(_ControllerCase):
             disabled = controller.build_session(self.source, 0.0)
         self.assertIsNone(disabled.active_frame)
 
+    def test_manual_frame_applies_without_an_analysis_record(self) -> None:
+        """분석 캐시 행이 없어도 영상별 사용자 지정 활성 화면이 비교 세션에 적용되는지 검증
+
+        - 표가 자동 감지 결과를 모르는 영상도 사용자가 직접 사각형을 그릴 수 있으므로,
+          비교 창은 기록 없이 전체 프레임을 기준으로 그 지정을 그대로 씀
+        - 수동 VR 보호는 사용자 지정보다 우선해 잘라내지 않음
+        """
+
+        def _probe(path: str) -> FrameSourceInfo:
+            return self.info(path, width=1920, height=1080)
+
+        self.store.set_manual_active_frame(
+            self.source, ActiveFrame(1280, 720, 320, 180), frame_width=1920, frame_height=1080
+        )
+        with mock.patch.object(self.service, "probe", side_effect=_probe):
+            session = self.controller.build_session(self.source, 0.0)
+        self.assertEqual(self.store.count(), 0)
+        self.assertEqual(session.active_frame, ActiveFrame(1280, 720, 320, 180))
+        self.assertEqual((session.width, session.height), (1280, 720))
+
+        self.store.set_vr_override(
+            source_path=self.source, filename="video.mp4", manual_vr=True
+        )
+        with mock.patch.object(self.service, "probe", side_effect=_probe):
+            protected = self.controller.build_session(self.source, 0.0)
+        self.assertIsNone(protected.active_frame)
+        self.assertEqual((protected.width, protected.height), (1920, 1080))
+
     def test_review_hold_stops_the_comparison_crop_until_the_user_confirms(self) -> None:
         """여백 확인 필요 영상의 비교 창이 인코더와 같이 자동 크롭을 보류하는지 검증"""
         info = self.info(self.source)

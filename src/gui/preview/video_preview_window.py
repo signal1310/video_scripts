@@ -538,10 +538,10 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
             self._set_crop_editing(False)
             return
         self._set_crop_editing(True)
-        provider = self._crop_enabled_provider
-        on = True if provider is None else provider()
+        on = self._crop_enabled_provider is None or self._crop_enabled_provider()
         self._crop_edit.set_video(self._path, (info.ev.video.width, info.ev.video.height), active,
-                                  crop_enabled=on, review_candidate=info.review_candidate)
+                                  crop_enabled=on, review_candidate=info.review_candidate,
+                                  manual_applied=info.ev.manual_active_frame_applied)
         self._crop_edit.set_enabled(True)
         self._crop_overlay.set_size_label(kept_label(self._crop_edit.frame))
         self._crop_hud.set_kept(self._crop_edit.frame)

@@ -302,6 +302,37 @@ class CropEditWindowTests(GuiTestCase):
         assert rects is not None
         self.assertEqual(rects.cuts, ())
 
+    def test_manual_frame_applied_is_drawn_even_when_the_crop_setting_is_off(self) -> None:
+        """전역 잘라내기 설정이 꺼져 있어도 사용자 지정이 적용된 영상은 겹침에 그 사각형을 그리는지 검증
+
+        - 설정 끔은 자동 감지 영역만 멈추므로, 인코딩에 실제로 적용된 사용자 지정은 재평가와 창 다시 열기 뒤에도 남아야 함
+        """
+        window = _window(self.manual, self.exclusion, crop_enabled=lambda: False)
+        self.addCleanup(window.close)
+        ev = make_eval(
+            make_video(), active_frame=_DEFAULT_FRAME, manual_active_frame_applied=True
+        )
+        info = PreviewVideoInfo(ev, ClassifierConfig(), {}, 1)
+        window.set_video_info(info)
+        window.show()
+        _APP.processEvents()
+        window._controls.crop_button.setChecked(True)
+        _APP.processEvents()
+        self.assertEqual(window._crop_edit.frame, _DEFAULT_FRAME)
+        rects = window._crop_edit.rects()
+        assert rects is not None
+        self.assertEqual(len(rects.cuts), 2)
+        self.assertEqual(window._crop_hud.size_label.text(), "1920 x 800")
+
+        window.set_video_info(info)
+        _APP.processEvents()
+        self.assertEqual(window._crop_edit.frame, _DEFAULT_FRAME)
+
+        window.hide()
+        window.show()
+        _APP.processEvents()
+        self.assertEqual(window._crop_edit.frame, _DEFAULT_FRAME)
+
     def test_reset_auto_notice_reports_the_crop_setting_when_it_is_off(self) -> None:
         """전역 자동 여백 잘라내기 설정이 꺼진 동안 자동 감지로 되돌리면 그 이유를 알리는지 검증"""
         window = _window(self.manual, self.exclusion, crop_enabled=lambda: False)

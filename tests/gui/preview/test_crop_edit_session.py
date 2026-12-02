@@ -220,6 +220,25 @@ class CropEditSessionTests(GuiTestCase):
         self.session.set_video("b.mp4", (_VIDEO_W, _VIDEO_H), ActiveFrame(600, 600, 200, 200))
         self.assertEqual(self.session.frame, ActiveFrame(600, 600, 200, 200))
 
+    def test_manual_frame_is_shown_even_when_the_crop_setting_is_off(self) -> None:
+        """전역 잘라내기 설정이 꺼져 있어도 사용자 지정이 적용된 영상은 그 사각형을 그리는지 검증
+
+        - 설정 끔은 자동 감지 영역만 멈추므로 인코딩에 실제로 적용된 사용자 지정은 겹침에 그대로 보여야 함
+        """
+        manual = ActiveFrame(600, 600, 200, 200)
+        self.session.set_video(
+            "b.mp4", (_VIDEO_W, _VIDEO_H), manual, crop_enabled=False, manual_applied=True
+        )
+        self.assertEqual(self.session.frame, manual)
+        self.session.set_video(
+            "b.mp4", (_VIDEO_W, _VIDEO_H), manual, crop_enabled=False, manual_applied=False
+        )
+        self.assertEqual(self.session.frame, ActiveFrame(_VIDEO_W, _VIDEO_H, 0, 0))
+        self.session.set_video(
+            "b.mp4", (_VIDEO_W, _VIDEO_H), manual, crop_enabled=False, manual_applied=True
+        )
+        self.assertEqual(self.session.frame, manual)
+
     def test_keep_full_requests_exclusion_and_shows_the_full_frame(self) -> None:
         self.session.request_keep_full()
         self.assertEqual(self.fulls, [None])

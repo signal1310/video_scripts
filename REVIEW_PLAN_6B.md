@@ -366,15 +366,15 @@ flowchart LR
 #### 세션 `P4-A`: 4단계 실측 상수, 측정 엔진, 화질 분석 코어, 결정 29 B 샘플 예측
 
 - **기준 문서**: `IMPLEMENTATION_HISTORY.md` 3절 결정 19, 20, 29 B/C, 5.4절, `IMPLEMENTATION_MEASUREMENTS.md` 12.16 ~ 12.18절, `IMPLEMENTATION_PLAN.md` 3절 결정 27.
-- **대조 대상**: [`quality_target.py`](src/core/quality_target.py), [`quality_metrics.py`](src/core/evaluation/quality_metrics.py), [`size_estimator.py`](src/core/evaluation/size_estimator.py), [`sample_points.py`](src/core/sample_points.py), [`quality_probe.py`](src/core/quality_probe.py), [`frame_analysis.py`](src/core/analysis/frame_analysis.py), [`frame_analysis_store.py`](src/service/frame_analysis_store.py), [`encode_sample_engine.py`](src/service/encode/encode_sample_engine.py), [`encode_sample_predict.py`](src/service/encode/encode_sample_predict.py).
+- **대조 대상**: [`quality_target.py`](src/core/quality_target.py), [`quality_metrics.py`](src/core/evaluation/quality_metrics.py), [`size_estimator.py`](src/core/evaluation/size_estimator.py), [`sample_points.py`](src/core/sample_points.py), [`quality_probe.py`](src/core/quality_probe.py), [`frame_analysis.py`](src/core/analysis/frame_analysis.py), [`frame_analysis_store.py`](src/service/frame_analysis_store.py), [`frame_analysis_service.py`](src/service/frame_analysis_service.py), [`encode_sample_engine.py`](src/service/encode/encode_sample_engine.py), [`encode_sample_predict.py`](src/service/encode/encode_sample_predict.py).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
 | --- | --- | --- |
-| `P4A-01` | 12.16 ~ 12.17절 실측 상수 코드 대조 | `ENCODER_QUALITY_BITRATE_K`, `ENCODER_SIZE_FACTORS`, 동일 VMAF 인코더 매핑 식(`to_encoder_quality`), 10-bit SDR 여유치, `ROUNDTRIP_VMAF_THRESHOLD`(98.0), `ROUNDTRIP_SSIM_THRESHOLD`(0.996)가 실측 승인 수치와 1:1 일치하는지 확인 |
+| `P4A-01` | 12.16 ~ 12.17절 실측 상수 코드 대조 | `ENCODER_QUALITY_BITRATE_K`, `ENCODER_SIZE_FACTORS`, 동일 VMAF 인코더 매핑 식(`to_encoder_quality`), `ROUNDTRIP_VMAF_THRESHOLD`(98.0), `ROUNDTRIP_SSIM_THRESHOLD`(0.996)가 실측 승인 수치와 1:1 일치하는지 확인. 10-bit SDR 여유치는 실측값이 아닌 정책값(`config.py`, `quality_metrics.py`의 "미실측")이라 실측 일치가 아니라 정책 문서와의 일치만 봄. AV1(`libsvtav1`) 상수는 12.25절 재검산값이 기준이며 `P5-B`가 대조 |
 | `P4A-02` | 공통 구간 배치 및 무효 구간 규칙(결정 19) | `sample_points.py`의 10 ~ 90% 균등 배치, 20초 미만 1구간, 겹침 회피, 검은 화면 50% 이상 제외, 최저 규격 40dB(단색) 제외, 유효 구간 중앙값 및 0건 시 측정 불가 처리 확인 |
 | `P4A-03` | VMAF/SSIM 명령 및 대체, 단일 빌더 재사용 | 4K(`vmaf_4k_v0.6.1`) vs 일반(`vmaf_v0.6.1`) 모델 선택, `libvmaf` 부재 시 SSIM 대체, 샘플 인코딩이 `build_encode_plan` + `build_sample_ffmpeg_args`를 단일 재사용하는지 확인 |
 | `P4A-04` | 결정 29 B 샘플 5구간 크기 예측 | `encode_sample_predict.py`가 절약 목적 영상의 사전 예측 크기 초과 시 본 인코딩 건너뛰고 `discarded`("사전 예측, 예상 크기가 원본보다 큼")로 처리하는지, KF 초과 영상은 제외하는지 확인 |
-| `P4A-05` | VR 감지 및 보호(결정 27), FFT 제거 확인 | `Spherical Mapping`/`Stereo 3D` 스트림 부가 정보 감지, 2:1 고해상도 추정 보호, `frame_analysis_store` 캐시 키(`is_vr_protected` 일치) 확인; 미채택 2D FFT/numpy 의존성 잔존 0건 확인 |
+| `P4A-05` | VR 감지 및 보호(결정 27), FFT 제거 확인 | `Spherical Mapping`/`Stereo 3D` 스트림 부가 정보 감지, 2:1 고해상도 추정 보호, 캐시 재사용 판정(`frame_analysis_service.py`의 `_is_reusable`이 `is_vr_protected` 일치를 봄, `frame_analysis_store`는 열 저장과 수동 토글 삭제만 담당) 확인; 미채택 2D FFT/numpy 의존성 잔존 0건 확인 |
 
 #### 세션 `P4-B`: 4단계 화질 분석 및 화질 비교 GUI 계약
 
@@ -617,7 +617,7 @@ flowchart LR
 | `P4-A` | `P4-A-D2` | `sample_points.py` 주석이 확정 임계값을 "초기값, 4단계 보정 대상"으로 적음 | `src/core/sample_points.py:4,19,21,67` |
 | `P4-A` | `P4-A-D3` | 폐기 배수 주석이 엉뚱한 상수 위에 있고 단위 상수(`BITS_PER_KBIT` 등) 중복 정의 | `src/service/encode/encode_sample_predict.py:35-38` |
 | `P4-A` | `P4-A-D4` | 수동 VR 토글이 같은 파일명의 다른 영상 캐시까지 삭제(재측정 비용만, 사용자가 `medium` 승격 여부 판단), 테스트 독스트링과 단언이 반대 | `src/service/frame_analysis_store.py:568`, `tests/service/test_frame_analysis_store.py:347` |
-| `P4-A` | `P4-A-DD1`, `DD2` | 이 문서 4.4절의 `P4A-05`(재사용 판정은 `frame_analysis_service`), `P4A-01`(10비트 여유는 정책값, AV1 상수는 12.25절) 설명이 낡음 | `REVIEW_PLAN_6B.md` 4.4절 |
+| `P4-A` | `P4-A-DD1`, `DD2` | 이 문서 4.4절의 `P4A-05`(재사용 판정은 `frame_analysis_service`), `P4A-01`(10비트 여유는 정책값, AV1 상수는 12.25절) 설명이 낡음(4.4절을 고쳐 해소함) | `REVIEW_PLAN_6B.md` 4.4절 |
 | `P2` | `P2-D5` | `collect_setting_bounds()["baseline_cq"]` 경계 단언 없음, `quality_metrics.py` 전용 테스트 없음(기존 예외) | `tests/core/test_config.py:248-279` |
 | `P2` | `P2-D6` | `evaluator.py` 지역 변수 `use_cq26` 잔존, 예외/이미 인코딩/HDR 동시 성립 우선순위 테스트 없음 | `src/core/evaluation/evaluator.py:146`, `tests/core/evaluation/test_classification_policy.py:66` |
 | `P2` | `P2-D7` | 예외 조건식 `_SAFE_PREDICATE_ERRORS`에 `OverflowError` 없음(`10**420`급 식을 일부러 써야 발생해 `low` 유지) | `src/core/evaluation/exception_rules.py:426` |

@@ -1054,6 +1054,22 @@ class TestMaxResolutionDownscale(unittest.TestCase):
         )
         self.assertAlmostEqual(ev.expected_after_mb, expected)
 
+    def test_downscale_keeps_the_pre_override_protect_quality(self) -> None:
+        """축소 후보가 출력 품질값을 기준 품질값으로 덮어써도 보호 품질값을 따로 보존하는지 검증
+
+        - 원본 규격 비교는 덮어쓰기 전 보호 품질값으로 재야 같은 기준의 표본끼리 비교하게 됨
+        """
+        cfg = _downscale_cfg("720p")
+        ev = VideoEvaluator.evaluate_video(_vid("low_src.mp4", 1650, 120.0, width=1920, height=1080), cfg)
+        self.assertEqual(ev.smart_action, SmartAction.ENCODE_DOWNSCALE)
+        self.assertEqual(ev.output_cq, cfg.encode.baseline_cq)
+        assert ev.original_output_cq is not None
+        self.assertGreater(ev.original_output_cq, cfg.encode.baseline_cq)
+
+        plain = VideoEvaluator.evaluate_video(_vid("plain.mp4", 9000, 100.0, width=1920, height=1080), self.cfg)
+        self.assertIsNone(plain.target_width)
+        self.assertEqual(plain.original_output_cq, plain.output_cq)
+
     def test_maxrate_headroom_warns_when_high_fps_eats_the_margin(self) -> None:
         """출력 기준 최적값 대비 최대 비트레이트 여유가 1.5배 미만이면 최대 BR 근접으로 판정"""
         cfg = _downscale_cfg("720p")

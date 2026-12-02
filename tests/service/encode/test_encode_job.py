@@ -13,6 +13,7 @@ from src.core.evaluation.evaluator import VideoEvaluator
 from src.core.evaluation.sample_tuner import DECISION_KEEP_ORIGINAL
 from src.core.messages import KBPS_PER_MBPS, format_maxrate_detail
 from src.core.models import ActiveFrame
+from src.core.quality_target import ROUNDTRIP_SSIM_THRESHOLD, ROUNDTRIP_VMAF_THRESHOLD
 from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY, build_output_scale_expression
 from src.core.smart_action import SmartAction
 from src.service.encode.encode_history import EncodeHistory
@@ -106,6 +107,24 @@ class TestEncodeSettingsSnapshot(unittest.TestCase):
         self.assertEqual(EncodeSettings.from_json(settings.to_json()), settings)
 
 
+    def test_roundtrip_thresholds_round_trip_and_legacy_json_reads_defaults(self) -> None:
+        """화질 기준값이 설정 사본을 왕복하고, 옛 기록 JSON에 없으면 공용 상수 기본값으로 읽히는지 검증"""
+        config = ClassifierConfig()
+        config.encode.roundtrip_vmaf_threshold = 99.0
+        config.encode.roundtrip_ssim_threshold = 0.999
+        settings = EncodeSettings.from_config(config)
+        self.assertEqual(settings.roundtrip_vmaf_threshold, 99.0)
+        self.assertEqual(settings.roundtrip_ssim_threshold, 0.999)
+        self.assertEqual(EncodeSettings.from_json(settings.to_json()), settings)
+
+        payload = json.loads(settings.to_json())
+        del payload["roundtrip_vmaf_threshold"]
+        del payload["roundtrip_ssim_threshold"]
+        restored = EncodeSettings.from_json(json.dumps(payload))
+        self.assertEqual(restored.roundtrip_vmaf_threshold, ROUNDTRIP_VMAF_THRESHOLD)
+        self.assertEqual(restored.roundtrip_ssim_threshold, ROUNDTRIP_SSIM_THRESHOLD)
+
+
 class TestEncodeJobSerialization(unittest.TestCase):
     """EncodeJob 직렬화와 배치 생성을 검증"""
 
@@ -172,6 +191,48 @@ class TestEncodeJobSerialization(unittest.TestCase):
         self.assertTrue(job.manual_downscale)
         self.assertEqual(job.downscale_decision, "")
         self.assertIsNotNone(job.original_target_kbps)
+
+    def test_original_quality_survives_jobs_from_evaluations_and_json(self) -> None:
+        """축소 후보가 출력 품질값을 덮어써도 축소 전 보호 품질값이 작업과 JSON 왕복에 남는지 검증"""
+        tier = RESOLUTION_TIER_BY_KEY["1080p"]
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "clip.mp4"), "wb") as handle:
+                handle.write(b"video")
+            ev = make_eval(
+                make_video(filename="clip.mp4", width=3840, height=2160),
+                smart_action=SmartAction.ENCODE_DOWNSCALE,
+                target_tier=tier,
+                target_width=1600,
+                target_height=900,
+                output_cq=22.0,
+                original_output_cq=26.0,
+            )
+            (job,) = jobs_from_evaluations([ev], tmp)
+        self.assertEqual(job.quality, 22.0)
+        self.assertEqual(job.original_quality, 26.0)
+        self.assertEqual(job_from_json(job_to_json(job)).original_quality, 26.0)
+
+    def test_original_quality_reads_none_from_legacy_json(self) -> None:
+        """이전 기록 JSON에 축소 전 보호 품질값이 없으면 None으로 읽히는지 검증"""
+        job = EncodeJob(
+            filename="clip.mp4",
+            root_dir="/root",
+            source_path="/root/clip.mp4",
+            source_size=1234,
+            source_mtime_ns=5678,
+            source_duration_sec=12.5,
+            source_ext="mp4",
+            fps=30.0,
+            quality=22.0,
+            purpose=GatePurpose.SAVING,
+            output_size=None,
+            scale_filter=None,
+            maxrate_kbps=None,
+            original_quality=26.0,
+        )
+        legacy = json.loads(job_to_json(job))
+        del legacy["original_quality"]
+        self.assertIsNone(job_from_json(json.dumps(legacy)).original_quality)
 
     def test_job_json_round_trip_and_create_batch(self) -> None:
         job = EncodeJob(

@@ -51,6 +51,7 @@ from src.core.quality_probe import (
     parse_vmaf_log,
     vmaf_model_for,
 )
+from src.core.quality_target import PROTECT_CQ_DELTA_MAX
 from src.core.sample_points import SegmentQuality, is_invalid_segment
 from src.service.analysis_store import ANALYSIS_DB_FILENAME
 from src.service.encode.encode_pause import PauseControl
@@ -105,6 +106,11 @@ BITS_PER_KBIT: int = 1000
 PLAN_HASH_HEX_DIGITS: int = 16
 # - 서명 입력 토큰 구분자. 인자 토큰에 나타나지 않는 문자를 써서 서로 다른 인자 목록이 겹치지 않게 함
 PLAN_SIGNATURE_SEPARATOR: str = "\n"
+# - 캐시 키 목표 문자열의 필드 구분자와 빈 구간 표기
+TARGET_KEY_SEPARATOR: str = "|"
+TARGET_KEY_NONE: str = "none"
+TARGET_KEY_VMAF: str = "vmaf"
+TARGET_KEY_SSIM: str = "ssim"
 
 
 def plan_signature(plan: EncodePlan) -> str:
@@ -657,6 +663,60 @@ def comparison_plan_hash(candidate_plan: EncodePlan, original_plan: EncodePlan) 
     return f"{plan_signature(candidate_plan)}+{plan_signature(original_plan)}"
 
 
+def segments_key(segments: Sequence[tuple[float, float]]) -> str:
+    """대표 구간 목록을 캐시 키 문자열로 변환. 구간이 없으면 측정 불가를 뜻하는 값
+
+    - 같은 구간을 같은 자릿수로 적어 검은 구간 제외 결과가 달라지면 키가 달라지게 함
+    """
+    if not segments:
+        return TARGET_KEY_NONE
+    return ",".join(f"{start:.3f}:{length:.3f}" for start, length in segments)
+
+
+def tune_target_key(
+    *,
+    target: TuneTarget,
+    delta_max: float,
+    max_probes: int,
+    has_vmaf: bool,
+    segments: Sequence[tuple[float, float]],
+) -> str:
+    """정밀 탐색 캐시 키의 목표 문자열
+
+    - 목표 기준 외에 탐색 폭, 프로브 상한, 지표 유무, 대표 구간을 넣어 어느 하나만 바뀌어도 다시 잼
+    """
+    return TARGET_KEY_SEPARATOR.join(
+        (
+            target.cache_key,
+            f"delta={delta_max:g}",
+            f"probes={max_probes}",
+            TARGET_KEY_VMAF if has_vmaf else TARGET_KEY_SSIM,
+            segments_key(segments),
+        )
+    )
+
+
+def comparison_target_key(
+    *,
+    target: TuneTarget,
+    candidate_quality: float,
+    has_vmaf: bool,
+    segments: Sequence[tuple[float, float]],
+) -> str:
+    """축소 비교 캐시 키의 목표 문자열
+
+    - 비교 기준 품질값이 달라지면 같은 계획이라도 재사용하지 않도록 후보 품질값을 넣음
+    """
+    return TARGET_KEY_SEPARATOR.join(
+        (
+            target.cache_key,
+            f"candidate={candidate_quality:g}",
+            TARGET_KEY_VMAF if has_vmaf else TARGET_KEY_SSIM,
+            segments_key(segments),
+        )
+    )
+
+
 def record_from_comparison(
     key: TuneCacheKey,
     comparison: DownscaleComparison,
@@ -691,10 +751,11 @@ def compare_downscale_cached(
     job: TuneJob,
     candidate_plan: EncodePlan,
     original_plan: EncodePlan,
-    candidate_probe: QualityProbe,
+    candidate_probe: QualityProbe | None = None,
     original_quality: float,
     cache: SampleTunerCache,
     target: TuneTarget | None = None,
+    candidate_quality: float | None = None,
     process_factory: ProcessFactory | None = None,
     ffmpeg_exec: str = FFMPEG_EXECUTABLE_DEFAULT,
     cancel_event: threading.Event | None = None,
@@ -706,16 +767,30 @@ def compare_downscale_cached(
     """축소 비교를 캐시 먼저 확인하고, 없으면 원본 옵션만 샘플 인코딩해 판정한 뒤 저장
 
     - 캐시 키에는 두 옵션의 계획 해시를 함께 넣어 어느 한쪽 계획만 바뀌어도 다시 비교
-    - 축소 옵션 프로브는 정밀 탐색이 이미 잰 값을 받아 추가 인코딩 없이 씀
-    - 취소된 비교는 오염을 막으려고 저장하지 않음
+    - 캐시 키에 후보 기준 품질값, 지표 유무, 대표 구간을 넣어 비교 조건이 바뀌면 다시 비교
+    - 축소 옵션 프로브는 정밀 탐색이 이미 잰 값을 받아 추가 인코딩 없이 씀. 주지 않으면 후보 품질값으로 잼
+    - 원본을 재지 못해 판정을 미룬 비교는 저장하지 않음(이어서 인코딩할 때 다시 비교)
+    - 취소된 비교도 오염을 막으려고 저장하지 않음
     - `process_priority`를 주면 비교 샘플도 본 인코딩과 같은 우선순위로 돌림
     """
     resolved_target = target if target is not None else TuneTarget()
+    if candidate_quality is not None:
+        resolved_candidate_quality = candidate_quality
+    elif candidate_probe is not None:
+        resolved_candidate_quality = candidate_probe.quality
+    else:
+        resolved_candidate_quality = job.baseline_quality
+    segments = tuning_segments(job.source_duration_sec, black_ratios)
     key = tune_cache_key(
         job,
         baseline_quality=original_quality,
         plan_hash=comparison_plan_hash(candidate_plan, original_plan),
-        target_key=resolved_target.cache_key,
+        target_key=comparison_target_key(
+            target=resolved_target,
+            candidate_quality=resolved_candidate_quality,
+            has_vmaf=has_vmaf,
+            segments=segments,
+        ),
     )
     if key is not None:
         cached = cache.load(key)
@@ -727,7 +802,7 @@ def compare_downscale_cached(
         job=job,
         original_plan=original_plan,
         candidate_plan=candidate_plan,
-        baseline_quality=candidate_probe.quality,
+        baseline_quality=resolved_candidate_quality,
         protect_quality=original_quality,
         ffmpeg_exec=ffmpeg_exec,
         process_factory=process_factory,
@@ -740,7 +815,8 @@ def compare_downscale_cached(
         process_priority=process_priority,
     )
     cancelled = cancel_event is not None and cancel_event.is_set()
-    if key is not None and not cancelled and comparison.original_probe.measurable:
+    cacheable = comparison.original_probe.measurable and comparison.reason != REASON_UNMEASURABLE
+    if key is not None and not cancelled and cacheable:
         cache.save(record_from_comparison(key, comparison))
     return comparison
 
@@ -780,11 +856,18 @@ def tune_quality_cached(
     """
     resolved_target = target if target is not None else TuneTarget()
     started_at = clock()
+    resolved_delta_max = PROTECT_CQ_DELTA_MAX if delta_max is None else delta_max
     key = tune_cache_key(
         job,
         baseline_quality=job.baseline_quality,
         plan_hash=plan_signature(plan),
-        target_key=resolved_target.cache_key,
+        target_key=tune_target_key(
+            target=resolved_target,
+            delta_max=resolved_delta_max,
+            max_probes=max_probes,
+            has_vmaf=has_vmaf,
+            segments=tuning_segments(job.source_duration_sec, black_ratios),
+        ),
     )
     if key is not None:
         cached = cache.load(key)

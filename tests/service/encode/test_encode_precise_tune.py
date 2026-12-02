@@ -25,6 +25,7 @@ from src.core.evaluation.sample_tuner import (
     DownscaleComparison,
     QualityProbe,
     TuneResult,
+    TuneTarget,
     compare_downscale,
     format_comparison_reason,
 )
@@ -284,6 +285,46 @@ class TestPreciseQualityTuner(_TunerCase):
         self.assertIn("SSIM 대체", phases[-1].precise_reason)
 
 
+class TestTargetForwarding(_TunerCase):
+    """배치 설정의 화질 기준이 정밀 탐색과 축소 비교에 그대로 전달되는지 확인"""
+
+    def _tuner_with_target(self, target: TuneTarget | None) -> PreciseQualityTuner:
+        self.compare_calls = []
+        comparison = DownscaleComparison(
+            True,
+            QualityProbe(quality=22.0, vmaf=99.0, ssim=0.999, bitrate_kbps=900.0),
+            QualityProbe(quality=26.0, vmaf=99.0, ssim=0.999, bitrate_kbps=1200.0),
+            COMPARE_CANDIDATE_SMALLER,
+        )
+
+        def _compare(**kwargs: Any) -> DownscaleComparison:
+            self.compare_calls.append(kwargs)
+            return comparison
+
+        return PreciseQualityTuner(
+            ffmpeg_exec="ffmpeg",
+            process_factory=lambda _args, _line: None,  # type: ignore[arg-type,return-value]
+            abort=threading.Event(),
+            emit=self.events.append,
+            cache=SampleTunerCache(os.path.join(self.tmp, "video_cache.sqlite3")),
+            tune=lambda **kwargs: self.calls.append(kwargs) or _converged(24.0),
+            compare=_compare,
+            target=target,
+        )
+
+    def test_custom_thresholds_reach_tuning_and_comparison(self) -> None:
+        """설정에서 온 VMAF/SSIM 기준이 탐색과 비교 호출에 같은 값으로 전달되는지 확인"""
+        target = TuneTarget(vmaf_min=99.0, ssim_min=0.999)
+        self._tuner_with_target(target)(7, _downscale_job(self.tmp), _downscale_plan(self.tmp))
+        self.assertEqual(self.calls[0]["target"], target)
+        self.assertEqual(self.compare_calls[0]["target"], target)
+
+    def test_default_target_matches_the_shared_roundtrip_thresholds(self) -> None:
+        """목표를 주지 않으면 왕복 측정과 같은 기본 기준을 씀"""
+        self._tuner_with_target(None)(7, _downscale_job(self.tmp), _downscale_plan(self.tmp))
+        self.assertEqual(self.calls[0]["target"], TuneTarget())
+
+
 def _converged(quality: float) -> TuneResult:
     """수렴한 탐색 결과: 그 품질값으로 목표를 넘긴 프로브 하나"""
     return TuneResult(
@@ -370,7 +411,11 @@ class TestDownscaleComparisonWiring(_TunerCase):
         )
 
     def test_original_wins_and_returns_the_original_maxrate(self) -> None:
-        """원본 옵션이 이기면 원본 화소 크기와 규격 상한 최대 비트레이트를 돌려줌"""
+        """원본 옵션이 이기면 원본 규격 확정 품질값과 규격 상한 최대 비트레이트를 돌려줌
+
+        - 축소 후보는 기준 품질값(22.0)으로 되돌려 잰 표본끼리 비교하므로 탐색 프로브(24.0)를 재사용하지 않음
+        - 확정 품질값은 탐색 값이 아니라 원본 옵션으로 잰 보호 품질값(26.0)을 씀
+        """
         comparison = DownscaleComparison(
             False,
             QualityProbe(quality=22.0, vmaf=99.0, ssim=0.999, bitrate_kbps=900.0),
@@ -383,14 +428,61 @@ class TestDownscaleComparisonWiring(_TunerCase):
         # - 원본 4K는 2160p 규격 상한(16600) 안이므로 보정 목표 4500 x 1.5를 100k 올림한 6800
         self.assertEqual(outcome.maxrate_kbps, 6800)
         self.assertIn("원본 해상도 유지", outcome.reason)
-        self.assertEqual(outcome.adopted_quality, 24.0)
+        self.assertEqual(outcome.adopted_quality, 26.0)
         self.assertEqual(len(self.compare_calls), 1)
         call = self.compare_calls[0]
         self.assertIsNone(call["original_plan"].scale_filter)
         self.assertEqual(call["original_plan"].output_size, (3840, 2160))
         self.assertEqual(call["candidate_plan"].scale_filter, "scale=1920:1080")
         self.assertEqual(call["original_quality"], 26.0)
-        self.assertEqual(call["candidate_probe"].quality, 24.0)
+        self.assertEqual(call["candidate_quality"], 22.0)
+        self.assertIsNone(call["candidate_probe"])
+
+    def test_probe_is_reused_only_when_it_matches_the_candidate_baseline(self) -> None:
+        """탐색 프로브가 축소 기준 품질값과 같을 때만 재사용하고, 다르면 다시 재도록 넘기지 않음
+
+        - 다른 품질값의 표본을 그대로 쓰면 원본과 축소를 같은 기준에서 비교하지 못함
+        """
+        result = _converged(22.0)
+        comparison = DownscaleComparison(
+            True,
+            QualityProbe(quality=22.0, vmaf=99.0, ssim=0.999, bitrate_kbps=900.0),
+            QualityProbe(quality=26.0, vmaf=99.0, ssim=0.999, bitrate_kbps=1200.0),
+            COMPARE_CANDIDATE_SMALLER,
+        )
+        self._tuner_with_compare(comparison, result)(7, _downscale_job(self.tmp), _downscale_plan(self.tmp))
+        call = self.compare_calls[0]
+        self.assertEqual(call["candidate_quality"], 22.0)
+        self.assertIsNotNone(call["candidate_probe"])
+        assert call["candidate_probe"] is not None
+        self.assertEqual(call["candidate_probe"].quality, 22.0)
+
+    def test_unmeasurable_comparison_leaves_the_decision_empty(self) -> None:
+        """원본 규격을 재지 못한 비교는 확정 판정 없이 계획한 축소 옵션과 품질값을 그대로 둠(이어서 재시도)"""
+        comparison = DownscaleComparison(
+            False,
+            QualityProbe(quality=22.0, vmaf=99.0, ssim=0.999, bitrate_kbps=900.0),
+            QualityProbe(quality=26.0),
+            REASON_UNMEASURABLE,
+        )
+        outcome = self._tuner_with_compare(comparison)(7, _downscale_job(self.tmp), _downscale_plan(self.tmp))
+        assert outcome is not None
+        self.assertEqual(outcome.decision, "")
+        self.assertIsNone(outcome.maxrate_kbps)
+        self.assertEqual(outcome.adopted_quality, 24.0)
+        self.assertIn("화질 측정 불가", outcome.reason)
+
+    def test_original_quality_falls_back_to_the_protect_quality(self) -> None:
+        """작업에 보존된 원본 보호 품질값이 없으면 판정 보호 품질값(job.quality)을 원본 옵션에 씀"""
+        comparison = DownscaleComparison(
+            False,
+            QualityProbe(quality=22.0, vmaf=99.0, ssim=0.999, bitrate_kbps=900.0),
+            QualityProbe(quality=26.0, vmaf=99.0, ssim=0.999, bitrate_kbps=800.0),
+            COMPARE_ORIGINAL_NOT_LARGER,
+        )
+        job = replace(_downscale_job(self.tmp), original_quality=27.0)
+        self._tuner_with_compare(comparison)(7, job, _downscale_plan(self.tmp))
+        self.assertEqual(self.compare_calls[0]["original_quality"], 27.0)
 
     def test_downscale_wins_and_keeps_the_planned_plan(self) -> None:
         comparison = DownscaleComparison(
@@ -506,6 +598,7 @@ class TestDownscaleComparisonWiring(_TunerCase):
         assert phases[-1] is not None
         self.assertEqual(phases[-1].precise_resolution, DECISION_KEEP_ORIGINAL)
         self.assertIn("원본 해상도 유지", phases[-1].precise_reason)
+        self.assertEqual(phases[-1].precise_quality, 26.0)
 
 
 class TestOriginalResolutionReplacement(unittest.TestCase):

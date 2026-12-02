@@ -42,6 +42,7 @@ from src.core.evaluation.sample_tuner import (
     REASON_CONVERGED,
     QualityProbe,
     TuneResult,
+    TuneTarget,
 )
 from src.core.quality_target import PROTECT_CQ_DELTA_MAX
 from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY, RESOLUTION_TIER_BY_KEY
@@ -1950,6 +1951,48 @@ class TestPreciseQualityTuneFlow(_ServiceCase):
         self.assertEqual(recorded.downscale_decision, DECISION_KEEP_DOWNSCALE)
         self.assertEqual(recorded.output_size, (1920, 1080))
         self.assertEqual(recorded.maxrate_kbps, 5400)
+
+    def test_unmeasurable_comparison_leaves_downscale_decision_empty(self) -> None:
+        """원본 규격을 재지 못한 비교는 계획 JSON의 해상도 판정을 비워 이어서 재시도하게 함
+
+        - 확정 판정이 비어 있으면 계획한 축소 옵션과 상한을 그대로 씀
+        """
+        path = self._source()
+        tuner = _FakePreciseTuner(adopted=24.0, decision="")
+        encoder = _FakeEncoder(sample_bytes=1)
+        job = self._saving_job(
+            path,
+            precise_tune=True,
+            quality=26.0,
+            output_size=(1920, 1080),
+            scale_filter="scale=1920:1080",
+            maxrate_kbps=5400,
+            source_width=3840,
+            source_height=2160,
+            original_target_kbps=2000.0,
+            original_quality=26.0,
+        )
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [job])
+        self._runner(settings, encoder=encoder, tuner=tuner).run(batch_id)
+        row = self.history.list_items(batch_id)[0]
+        args = encoder.main_calls[0]
+        self.assertTrue(any("scale=1920:1080" in token for token in args))
+        self.assertIn("5400k", args)
+        recorded = job_from_json(row.plan_json)
+        self.assertEqual(recorded.downscale_decision, "")
+        self.assertEqual(recorded.output_size, (1920, 1080))
+        self.assertEqual(recorded.maxrate_kbps, 5400)
+
+    def test_settings_roundtrip_thresholds_reach_the_tuner_target(self) -> None:
+        """배치 설정의 화질 기준이 실제 정밀 결정 실행기의 목표로 전달되는지 확인"""
+        settings = dataclasses.replace(
+            self._settings(),
+            roundtrip_vmaf_threshold=99.0,
+            roundtrip_ssim_threshold=0.999,
+        )
+        precise_tuner = self._runner(settings)._precise_tuner()
+        self.assertEqual(precise_tuner._target, TuneTarget(vmaf_min=99.0, ssim_min=0.999))
 
     def test_keyframe_fix_purpose_never_calls_the_tuner(self) -> None:
         path = self._source()

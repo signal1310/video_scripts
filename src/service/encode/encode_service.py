@@ -47,7 +47,7 @@ from src.core.encode.quality_tuning import format_saving_adjustment
 from src.core.encode.stream_layout import StreamLayout, parse_stream_layout
 from src.core.encode_tag import with_tag_quality
 from src.core.encoder_specs import get_encode_codec_family
-from src.core.evaluation.sample_tuner import DECISION_KEEP_DOWNSCALE, DECISION_KEEP_ORIGINAL
+from src.core.evaluation.sample_tuner import DECISION_KEEP_DOWNSCALE, DECISION_KEEP_ORIGINAL, TuneTarget
 from src.core.exceptions import DomainInterruptedError, DomainRuntimeError, DomainTimeoutError
 from src.service.analysis_store import AnalysisStore, compute_fingerprint, root_scope_key, scope_matches
 from src.service.encode import encode_reasons as reasons
@@ -154,6 +154,10 @@ class EncodeRunner:
                 emit=self._emit,
                 delta_max=self._settings.protect_cq_delta_max,
                 process_priority=self._settings.process_priority,
+                target=TuneTarget(
+                    vmaf_min=self._settings.roundtrip_vmaf_threshold,
+                    ssim_min=self._settings.roundtrip_ssim_threshold,
+                ),
             )
         return self._tuner
 

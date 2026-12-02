@@ -20,10 +20,12 @@ from src.core.encode.precise_tune_policy import (
 from src.core.evaluation.sample_tuner import (
     DECISION_KEEP_DOWNSCALE,
     DECISION_KEEP_ORIGINAL,
+    REASON_UNMEASURABLE,
     TUNE_MAX_PROBES,
     DownscaleComparison,
     QualityProbe,
     TuneResult,
+    TuneTarget,
     format_comparison_reason,
     format_result_reason,
 )
@@ -160,6 +162,7 @@ class PreciseQualityTuner:
         delta_max: float | None = None,
         process_priority: str | None = None,
         scan_black_ratios: BlackRatioScan | None = None,
+        target: TuneTarget | None = None,
     ) -> None:
         self._ffmpeg: str = ffmpeg_exec
         self._factory: ProcessFactory = process_factory
@@ -171,6 +174,8 @@ class PreciseQualityTuner:
         self._compare: CompareCall = compare if compare is not None else compare_downscale_cached
         self._delta_max: float | None = delta_max
         self._priority: str | None = process_priority
+        # - 배치 설정의 화질 기준을 그대로 써서 정밀 탐색과 축소 비교가 같은 목표로 판정하게 함
+        self._target: TuneTarget = target if target is not None else TuneTarget()
         self._scan_black_ratios: BlackRatioScan = (
             scan_black_ratios if scan_black_ratios is not None else self._default_black_ratios
         )
@@ -206,6 +211,7 @@ class PreciseQualityTuner:
             process_factory=self._factory,
             ffmpeg_exec=self._ffmpeg,
             cancel_event=self._abort,
+            target=self._target,
             on_probe=_on_probe,
             control=self._control,
             batch_id=batch_id,
@@ -217,13 +223,9 @@ class PreciseQualityTuner:
             return None
         adopted = result.best_quality if result.converged else previous_quality
         detail = format_result_reason(result)
-        reason = (
-            f"품질값 정밀 결정: {format_cq_value(previous_quality)} -> {format_cq_value(adopted)} / {detail}"
-            if adopted != previous_quality
-            else detail
-        )
         decision = ""
         maxrate_kbps: int | None = None
+        comparison_note = ""
         if should_compare_downscale(
             job.precise_tune,
             job.manual_downscale,
@@ -234,14 +236,23 @@ class PreciseQualityTuner:
             if self._abort.is_set():
                 return None
             if comparison is not None:
-                decision = DECISION_KEEP_DOWNSCALE if comparison.use_downscale else DECISION_KEEP_ORIGINAL
-                reason = f"{reason} / {format_comparison_reason(comparison)}"
-                if decision == DECISION_KEEP_ORIGINAL:
+                comparison_note = format_comparison_reason(comparison)
+                if comparison.reason == REASON_UNMEASURABLE:
+                    # - 원본 규격을 재지 못해 승자를 정할 수 없으면 계획한 축소 옵션과 확정 품질값을 그대로 둠
+                    pass
+                elif comparison.use_downscale:
+                    decision = DECISION_KEEP_DOWNSCALE
+                else:
+                    decision = DECISION_KEEP_ORIGINAL
+                    # - 원본 규격이 이기면 그 옵션으로 잰 보호 품질값을 확정 값으로 쓰고, 탐색 값 상세는 뺌
+                    adopted = comparison.original_probe.quality
+                    detail = ""
                     maxrate_kbps = original_resolution_maxrate_kbps(
                         job.original_target_kbps,
                         job.source_width or 0,
                         job.source_height or 0,
                     )
+        reason = self._compose_reason(previous_quality, adopted, detail, comparison_note)
         self._notify(
             batch_id, source, previous_quality, len(result.probes), TUNE_MAX_PROBES,
             current_quality=adopted, reason=reason, resolution=decision,
@@ -255,6 +266,24 @@ class PreciseQualityTuner:
             maxrate_kbps=maxrate_kbps,
         )
 
+    @staticmethod
+    def _compose_reason(previous_quality: float, adopted: float, detail: str, comparison_note: str) -> str:
+        """확정 품질값 이동과 탐색 상세, 해상도 판정 사유를 한 줄로 엮음
+
+        - 값이 바뀌면 `이전 -> 확정`을 앞에 두고, 그대로면 확정 값을 밝히는 탐색 상세로 시작
+        - 원본 규격이 이겨 탐색 값을 버린 경우에는 탐색 상세 대신 해상도 판정 사유만 남김
+        """
+        parts: list[str] = []
+        if adopted != previous_quality:
+            parts.append(f"품질값 정밀 결정: {format_cq_value(previous_quality)} -> {format_cq_value(adopted)}")
+            if detail:
+                parts.append(detail)
+        else:
+            parts.append(detail)
+        if comparison_note:
+            parts.append(comparison_note)
+        return " / ".join(part for part in parts if part)
+
     def _compare_resolution(
         self,
         job: EncodeJob,
@@ -266,8 +295,9 @@ class PreciseQualityTuner:
     ) -> DownscaleComparison | None:
         """축소 후보와 원본 규격을 같은 구간 표본으로 비교. 비교할 근거가 없으면 None
 
-        - 원본 옵션은 crop만 남기고 scale과 축소 상한을 뺀 계획이며, 품질값은 판정이 정한 보호 값(job.quality)
-        - 축소 옵션은 정밀 탐색이 이미 잰 프로브를 그대로 넘겨 추가 샘플 인코딩 없이 비교
+        - 원본 옵션은 crop만 남기고 scale과 축소 상한을 뺀 계획이며, 품질값은 판정이 정한 보호 값
+        - 축소 옵션은 기준 품질값으로 되돌려 원본(크롭) 크기로 되돌린 표본끼리 같은 기준에서 비교
+        - 탐색이 이미 잰 프로브는 그 품질값이 축소 기준 품질값과 같을 때만 재사용하고, 다르면 다시 잼
         - 정밀 탐색이 값을 정하지 못했으면(미수렴, 측정 불가) 비교도 근거가 없으므로 계획을 그대로 둠
         - 탐색과 같은 검은 구간 비율을 넘겨 두 측정이 같은 대표 구간을 쓰게 함
         """
@@ -285,16 +315,20 @@ class PreciseQualityTuner:
                 job.source_height or 0,
             ),
         )
+        candidate_quality = tune_job.baseline_quality
+        reusable = probe if probe.quality == candidate_quality else None
         return self._compare(
             job=tune_job,
             candidate_plan=plan,
             original_plan=original_plan,
-            candidate_probe=probe,
-            original_quality=job.quality,
+            candidate_probe=reusable,
+            candidate_quality=candidate_quality,
+            original_quality=job.original_quality if job.original_quality is not None else job.quality,
             cache=self._cache,
             process_factory=self._factory,
             ffmpeg_exec=self._ffmpeg,
             cancel_event=self._abort,
+            target=self._target,
             black_ratios=black_ratios,
             process_priority=self._priority,
         )

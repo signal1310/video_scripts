@@ -1355,6 +1355,61 @@ class TestCompareDownscaleCache(unittest.TestCase):
                 patched.assert_called_once()
             self.assertEqual(calls[0]["black_ratios"], (0.0, 0.9, 0.0))
 
+    def test_unmeasurable_original_keeps_comparison_undecided_and_uncached(self) -> None:
+        """원본 옵션 인코딩이 실패하고 후보만 통과해도 판정 불가로 두고 캐시에 저장하지 않는지 확인"""
+        with TemporaryDirectory() as tmp:
+            cache = self._cache(tmp)
+            comparison = compare_downscale_cached(
+                job=_job(),
+                candidate_plan=_plan(tmp, scale_filter="scale=1920:1080"),
+                original_plan=_plan(tmp),
+                candidate_probe=QualityProbe(quality=22.0, vmaf=99.0, ssim=0.999, bitrate_kbps=900.0),
+                original_quality=26.0,
+                cache=cache,
+                process_factory=_factory(),
+                # - 원본 규격 지표 명령이 실패해 원본 프로브만 점수 없이 끝남
+                metric_runner=lambda _args, _work: (1, ""),
+            )
+            self.assertFalse(comparison.use_downscale)
+            self.assertEqual(comparison.reason, REASON_UNMEASURABLE)
+            self.assertFalse(comparison.original_probe.measurable)
+            self.assertEqual(cache.count(), 0)
+
+    def test_candidate_quality_change_forces_recomparison(self) -> None:
+        """원본 보호 품질값과 두 계획이 같아도 후보 기준 품질값이 달라지면 다시 비교하는지 확인"""
+        with TemporaryDirectory() as tmp:
+            cache = self._cache(tmp)
+            tracker = _QualityTracker(at_baseline=99.0, slope=0.1)
+            first = compare_downscale_cached(
+                job=_job(),
+                candidate_plan=_plan(tmp, scale_filter="scale=1920:1080"),
+                original_plan=_plan(tmp),
+                candidate_probe=QualityProbe(quality=22.0, vmaf=99.0, ssim=0.999, bitrate_kbps=900.0),
+                original_quality=26.0,
+                cache=cache,
+                process_factory=tracker.factory,
+                metric_runner=tracker.runner,
+            )
+            self.assertTrue(first.original_probe.measurable)
+            calls: list[list[str]] = []
+
+            def _runner(args: list[str], work_dir: str) -> tuple[int, str]:
+                calls.append(args)
+                return tracker.runner(args, work_dir)
+
+            second = compare_downscale_cached(
+                job=_job(),
+                candidate_plan=_plan(tmp, scale_filter="scale=1920:1080"),
+                original_plan=_plan(tmp),
+                candidate_probe=QualityProbe(quality=24.0, vmaf=98.5, ssim=0.998, bitrate_kbps=800.0),
+                original_quality=26.0,
+                cache=cache,
+                process_factory=tracker.factory,
+                metric_runner=_runner,
+            )
+            self.assertTrue(calls)
+            self.assertTrue(second.original_probe.measurable)
+
     def test_cancelled_comparison_is_not_saved(self) -> None:
         with TemporaryDirectory() as tmp:
             cache = self._cache(tmp)
@@ -1380,6 +1435,183 @@ class TestCompareDownscaleCache(unittest.TestCase):
 
 
 
+
+
+class TestTuneCacheKeyCompleteness(unittest.TestCase):
+    """정밀 탐색 캐시 키가 탐색 조건 변화를 모두 반영하는지 확인"""
+
+    def _cache(self, tmp: str) -> SampleTunerCache:
+        return SampleTunerCache(os.path.join(tmp, "video_cache.sqlite3"))
+
+    def _prime(self, tmp: str, cache: SampleTunerCache) -> None:
+        tune_quality_cached(
+            job=_job(),
+            plan=_plan(tmp),
+            cache=cache,
+            process_factory=_QualityTracker().factory,
+            metric_runner=_QualityTracker().runner,
+        )
+        self.assertEqual(cache.count(), 1)
+
+    def _remeasured(self, tmp: str, cache: SampleTunerCache, **kwargs: object) -> list[list[str]]:
+        """조건을 바꿔 다시 탐색하고 실제로 지표 명령이 실행됐는지(재측정) 확인"""
+        calls: list[list[str]] = []
+        tracker = _QualityTracker()
+
+        def _runner(args: list[str], work_dir: str) -> tuple[int, str]:
+            calls.append(args)
+            return tracker.runner(args, work_dir)
+
+        tune_quality_cached(
+            job=_job(),
+            plan=_plan(tmp),
+            cache=cache,
+            process_factory=tracker.factory,
+            metric_runner=_runner,
+            **kwargs,  # type: ignore[arg-type]
+        )
+        return calls
+
+    def test_changing_search_conditions_forces_remeasurement(self) -> None:
+        """탐색 폭, 프로브 상한, 지표 유무, 검은 구간이 달라지면 캐시 적중 없이 다시 재는지 확인"""
+        variants: dict[str, dict[str, object]] = {
+            "delta_max": {"delta_max": 3.0},
+            "max_probes": {"max_probes": 2},
+            "has_vmaf": {"has_vmaf": False},
+            "black_ratios": {"black_ratios": (0.9, 0.0, 0.0)},
+        }
+        for name, kwargs in variants.items():
+            with self.subTest(case=name), TemporaryDirectory() as tmp:
+                cache = self._cache(tmp)
+                self._prime(tmp, cache)
+                self.assertTrue(self._remeasured(tmp, cache, **kwargs), name)
+
+    def test_segments_key_marks_empty_segments(self) -> None:
+        """대표 구간이 없으면 측정 불가를 뜻하는 값을, 있으면 같은 자릿수의 구간 목록을 돌려주는지 확인"""
+        self.assertEqual(service.segments_key(()), service.TARGET_KEY_NONE)
+        self.assertEqual(service.segments_key(((10.0, 2.0), (20.5, 3.0))), "10.000:2.000,20.500:3.000")
+        self.assertNotEqual(service.segments_key(((10.0, 2.0),)), service.segments_key(((10.0, 2.0), (20.0, 2.0))))
+
+    def test_previous_version_row_is_not_reused(self) -> None:
+        """판 5 캐시 행이 판 6에서 적중하지 않는지 확인"""
+        with TemporaryDirectory() as tmp:
+            cache = self._cache(tmp)
+            stale = SampleTuneRecord(
+                key=TuneCacheKey(
+                    filesize_bytes=1000,
+                    fingerprint="c" * 32,
+                    encoder="hevc_nvenc",
+                    baseline_quality=22.0,
+                    plan_hash=plan_signature(_plan(tmp)),
+                    target_key=(
+                        f"{TuneTarget().cache_key}|delta=6|probes=4|vmaf|"
+                        + service.segments_key(tuning_segments(600.0))
+                    ),
+                    tuner_version=5,
+                ),
+                best_quality=24.0,
+                converged=True,
+                reason=REASON_CONVERGED,
+                probes=(QualityProbe(quality=24.0, vmaf=97.0, ssim=0.997),),
+                measured_at="2026-01-01T00:00:00Z",
+            )
+            cache.save(stale)
+            self.assertEqual(cache.count(), 1)
+            calls: list[list[str]] = []
+
+            def _runner(args: list[str], work_dir: str) -> tuple[int, str]:
+                calls.append(args)
+                return _QualityTracker().runner(args, work_dir)
+
+            tune_quality_cached(
+                job=_job(),
+                plan=_plan(tmp),
+                cache=cache,
+                process_factory=_QualityTracker().factory,
+                metric_runner=_runner,
+            )
+            self.assertEqual(SAMPLE_TUNER_VERSION, 6)
+            self.assertTrue(calls)
+
+
+class TestTuneTargetThresholds(unittest.TestCase):
+    """설정에서 온 화질 기준이 실제 정밀 탐색 판정에 적용되는지 확인"""
+
+    def test_raised_vmaf_threshold_rejects_a_passing_curve(self) -> None:
+        """VMAF 기준을 99.0으로 올리면 98.5에서 멈추던 탐색이 통과하지 못하는지 확인"""
+        with TemporaryDirectory() as tmp:
+            tracker = _QualityTracker(at_baseline=98.5, slope=0.1)
+            relaxed = tune_quality_for_video(
+                job=_job(),
+                plan=_plan(tmp),
+                process_factory=tracker.factory,
+                metric_runner=tracker.runner,
+            )
+            self.assertTrue(relaxed.converged)
+            strict = tune_quality_for_video(
+                job=_job(),
+                plan=_plan(tmp),
+                process_factory=_QualityTracker(at_baseline=98.5, slope=0.1).factory,
+                metric_runner=_QualityTracker(at_baseline=98.5, slope=0.1).runner,
+                target=TuneTarget(vmaf_min=99.0),
+            )
+            self.assertFalse(strict.converged)
+            self.assertEqual(strict.reason, REASON_FALLBACK_BASELINE)
+
+    def test_raised_ssim_threshold_rejects_ssim_only_pass(self) -> None:
+        """VMAF 없이 SSIM 0.998만 통과하는 곡선이 SSIM 기준 0.999에서는 통과하지 못하는지 확인"""
+        with TemporaryDirectory() as tmp:
+            def _runner(_args: list[str], work_dir: str) -> tuple[int, str]:
+                Path(work_dir, LOG_NAME_SSIM).write_text(
+                    "n:1 Y:0.999 U:0.999 V:0.999 All:0.998 (54.0)\n", encoding="utf-8"
+                )
+                return 0, ""
+
+            relaxed = tune_quality_for_video(
+                job=_job(),
+                plan=_plan(tmp),
+                process_factory=_factory(),
+                metric_runner=_runner,
+                has_vmaf=False,
+            )
+            self.assertTrue(relaxed.converged)
+            strict = tune_quality_for_video(
+                job=_job(),
+                plan=_plan(tmp),
+                process_factory=_factory(),
+                metric_runner=_runner,
+                has_vmaf=False,
+                target=TuneTarget(ssim_min=0.999),
+            )
+            self.assertFalse(strict.converged)
+
+    def test_thresholds_change_the_cache_key(self) -> None:
+        """화질 기준이 달라지면 캐시 키가 달라 다시 재는지 확인"""
+        with TemporaryDirectory() as tmp:
+            cache = SampleTunerCache(os.path.join(tmp, "video_cache.sqlite3"))
+            tune_quality_cached(
+                job=_job(),
+                plan=_plan(tmp),
+                cache=cache,
+                process_factory=_QualityTracker().factory,
+                metric_runner=_QualityTracker().runner,
+            )
+            calls: list[list[str]] = []
+
+            def _runner(args: list[str], work_dir: str) -> tuple[int, str]:
+                calls.append(args)
+                return _QualityTracker().runner(args, work_dir)
+
+            tune_quality_cached(
+                job=_job(),
+                plan=_plan(tmp),
+                cache=cache,
+                process_factory=_QualityTracker().factory,
+                metric_runner=_runner,
+                target=TuneTarget(vmaf_min=99.0),
+            )
+            self.assertTrue(calls)
+            self.assertEqual(cache.count(), 2)
 
 
 class TestPlanSignatureIdentity(unittest.TestCase):

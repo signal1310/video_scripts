@@ -23,6 +23,8 @@ from src.core.evaluation.size_estimator import calc_keyframe_increase_ratio, est
 from src.core.models import VideoEvaluation
 from src.core.quality_target import (
     PROTECT_CQ_DELTA_MAX,
+    ROUNDTRIP_SSIM_THRESHOLD,
+    ROUNDTRIP_VMAF_THRESHOLD,
     corrected_target_kbps,
     general_maxrate_kbps,
 )
@@ -60,6 +62,9 @@ class EncodeSettings:
     early_stop_margin: float = EARLY_STOP_MARGIN
     # - 별도 폴더에 저장 모드에서 인코딩 지정을 완료 뒤에도 유지할지(배치 시작 시 설정 사본)
     keep_encode_designation_separate: bool = False
+    # - 화질 분석 왕복 측정과 품질값 정밀 결정이 공유하는 목표 화질 기준(배치 시작 시 설정 사본)
+    roundtrip_vmaf_threshold: float = ROUNDTRIP_VMAF_THRESHOLD
+    roundtrip_ssim_threshold: float = ROUNDTRIP_SSIM_THRESHOLD
 
     @classmethod
     def from_config(cls, config: ClassifierConfig) -> "EncodeSettings":
@@ -84,6 +89,8 @@ class EncodeSettings:
             sample_saving_discard_factor=execution.sample_saving_discard_factor,
             early_stop_margin=execution.early_stop_margin,
             keep_encode_designation_separate=execution.keep_encode_designation_separate,
+            roundtrip_vmaf_threshold=config.encode.roundtrip_vmaf_threshold,
+            roundtrip_ssim_threshold=config.encode.roundtrip_ssim_threshold,
         )
 
     @classmethod
@@ -112,6 +119,12 @@ class EncodeSettings:
             early_stop_margin=float(raw.get("early_stop_margin", EARLY_STOP_MARGIN)),
             keep_encode_designation_separate=bool(
                 raw.get("keep_encode_designation_separate", False)
+            ),
+            roundtrip_vmaf_threshold=float(
+                raw.get("roundtrip_vmaf_threshold", ROUNDTRIP_VMAF_THRESHOLD)
+            ),
+            roundtrip_ssim_threshold=float(
+                raw.get("roundtrip_ssim_threshold", ROUNDTRIP_SSIM_THRESHOLD)
             ),
         )
 
@@ -162,6 +175,8 @@ class EncodeJob:
     downscale_decision: str = ""
     # - 인코딩 지정 값(원본 해상도 품질 인코딩 강제). 완료 후 지정 해제 판단에 쓰며 옛 기록에는 없음
     encode_designation: bool = False
+    # - 축소 비교 원본 옵션의 보호 품질값. 축소 후보가 출력 품질값을 기준 품질값으로 덮어쓰기 전 값. 모르면 None
+    original_quality: float | None = None
 
 
 def job_to_json(job: EncodeJob) -> str:
@@ -194,6 +209,7 @@ def job_to_json(job: EncodeJob) -> str:
         "manual_downscale": job.manual_downscale,
         "downscale_decision": job.downscale_decision,
         "encode_designation": job.encode_designation,
+        "original_quality": job.original_quality,
     }
     return json.dumps(payload, ensure_ascii=False, sort_keys=True)
 
@@ -230,6 +246,7 @@ def job_from_json(text: str) -> EncodeJob:
         manual_downscale=bool(raw.get("manual_downscale", False)),
         downscale_decision=str(raw.get("downscale_decision", "")),
         encode_designation=bool(raw.get("encode_designation", False)),
+        original_quality=_optional_float(raw.get("original_quality")),
     )
 
 
@@ -339,6 +356,7 @@ def jobs_from_evaluations(
                 ),
                 manual_downscale=ev.manual_target is not None,
                 encode_designation=ev.manual_target == ENCODE_DESIGNATION_KEY,
+                original_quality=ev.original_output_cq,
             )
         )
     return jobs

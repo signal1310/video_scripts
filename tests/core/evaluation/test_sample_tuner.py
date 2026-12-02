@@ -229,6 +229,25 @@ class TestCompareDownscale(unittest.TestCase):
         self.assertTrue(probe_passes(probe, TuneTarget()))
         self.assertTrue(compare_downscale(probe, self._probe(None, 0.999, 1200.0)).use_downscale)
 
+    def test_unmeasurable_original_is_undecided_not_candidate_only_pass(self) -> None:
+        """원본 규격을 재지 못하면 후보 통과만으로 축소를 고르지 않고 판정 불가로 미루는지 확인
+
+        - 점수가 낮아 실패한 것(candidate_failed)과 구분해 원본 유지 사유가 측정 불가를 밝히게 함
+        """
+        candidate_passing = self._probe(99.0, 0.999, 900.0)
+        unmeasurable = QualityProbe(quality=26.0)
+        comparison = compare_downscale(candidate_passing, unmeasurable)
+        self.assertFalse(comparison.use_downscale)
+        self.assertEqual(comparison.reason, REASON_UNMEASURABLE)
+        self.assertEqual(
+            format_comparison_reason(comparison),
+            "품질값 정밀 결정: 원본 해상도 유지 (화질 측정 불가)",
+        )
+        scored_failure = compare_downscale(candidate_passing, self._probe(90.0, 0.999, 1200.0))
+        self.assertEqual(scored_failure.reason, "candidate_only_pass")
+        self.assertNotEqual(comparison.reason, scored_failure.reason)
+        self.assertEqual(compare_downscale(unmeasurable, self._probe(99.0, 0.999, 1200.0)).reason, REASON_UNMEASURABLE)
+
     def test_custom_target_thresholds_apply(self) -> None:
         target = TuneTarget(vmaf_min=95.0, ssim_min=0.99)
         probe = self._probe(95.5, 0.995, 800.0)

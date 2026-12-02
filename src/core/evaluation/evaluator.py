@@ -243,6 +243,8 @@ class VideoEvaluator:
         # - 축소 후에도 저화질이면 후보를 버리므로 축소 인코딩은 기준 품질값으로 진행하고,
         #   보호 품질값은 원본 해상도 비율로만 정하므로 여기서 다시 계산하지 않음
         original_target_optimal_kbps = target_opt_kbps
+        # - 축소 후보는 기준 품질값으로 인코딩하므로, 원본 규격 비교에 쓸 보호 품질값은 덮어쓰기 전에 보존
+        original_output_cq = output_cq
         if downscale is not None:
             target_opt_kbps = downscale.target_optimal_kbps
             target_ratio = downscale.target_bitrate_ratio
@@ -263,6 +265,7 @@ class VideoEvaluator:
             estimated_encode_sec=display_encode_sec,
             target_optimal_kbps=target_opt_kbps,
             original_target_optimal_kbps=original_target_optimal_kbps,
+            original_output_cq=original_output_cq,
             target_bitrate_ratio=target_ratio,
             use_low_quality_preset=decision.use_low_quality_preset,
             output_cq=output_cq,

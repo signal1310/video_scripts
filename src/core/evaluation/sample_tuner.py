@@ -22,7 +22,8 @@ from src.core.quality_target import (
 # - 판 3: 지표 모델을 계획 출력 크기가 아니라 크롭 뒤 기준 크기에서 고르고 축소 샘플을 기준 크기로 되돌림
 # - 판 4: 캐시 키를 경로와 수정 시각에서 내용 키(크기, 지문)로 바꿔 파일을 옮기거나 이름을 바꿔도 재사용
 # - 판 5: 정수 척도 인코더의 품질값 눈금을 인코더 척도 1눈금으로 바꿔 옛 판이 건너뛴 눈금을 다시 잼
-SAMPLE_TUNER_VERSION: int = 5
+# - 판 6: 캐시 키에 탐색 폭, 프로브 상한, 지표 유무, 대표 구간, 비교 후보 품질값을 넣고 원본을 재지 못한 비교는 판정을 미룸
+SAMPLE_TUNER_VERSION: int = 6
 # - 결정 18: 영상당 3~4회 샘플 인코딩을 넘기지 않음
 TUNE_MAX_PROBES: int = 4
 # - 영상 한 개 정밀 결정에 쓸 실행 시간 예산(초). 제한 시간을 넘긴 탐색은 그때까지의 결과로 멈춤
@@ -230,10 +231,14 @@ def compare_downscale(
 ) -> DownscaleComparison:
     """축소 후보와 원본 규격 중 목표를 넘으면서 비트레이트가 낮은 쪽을 고름
 
+    - 축소 후보나 원본 중 하나라도 화질을 재지 못했으면 판정 불가로 원본 해상도를 유지
     - 축소 후보가 목표를 못 넘으면 원본 유지, 후보만 넘으면 축소
     - 둘 다 넘으면 비트레이트가 낮은 쪽을 고르고, 같으면 해상도를 지키려고 원본 유지
     """
     resolved_target = target if target is not None else TuneTarget()
+    # - 원본을 재지 못했으면 후보 통과만으로 축소를 고르면 안 되므로, 판정 불가로 원본 해상도를 유지
+    if not original_probe.measurable or not candidate_probe.measurable:
+        return DownscaleComparison(False, candidate_probe, original_probe, REASON_UNMEASURABLE)
     candidate_passes = probe_passes(candidate_probe, resolved_target)
     if not candidate_passes:
         return DownscaleComparison(False, candidate_probe, original_probe, COMPARE_CANDIDATE_FAILED)

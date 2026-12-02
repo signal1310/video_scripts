@@ -41,7 +41,6 @@ from src.core.settings.ui_state import (
     DEFAULT_ANALYZE_MODE,
     DEFAULT_COLUMN_PRESET,
     DEFAULT_COMPARE_TOP_BAR_COLLAPSED,
-    DEFAULT_FILTER_SEARCH,
     DEFAULT_GROUP_BY,
     DEFAULT_PREVIEW_ALWAYS_ON_TOP,
     DEFAULT_PREVIEW_BACKGROUND,
@@ -574,7 +573,7 @@ def parse_state_mapping(raw: dict[str, Any]) -> AppState:
             shortcuts=sanitize_shortcut_overrides(ui_raw.get("shortcuts")),
             preview_info=_sanitize_preview_info(ui_raw.get("preview_info")),
             filters=UiFilterState(
-                search=str(search_raw if search_raw is not None else DEFAULT_FILTER_SEARCH),
+                search=_sanitize_str_field(search_raw),
                 columns=_sanitize_column_filters(filters_raw.get("columns")),
                 sort_keys=_sanitize_sort_keys(filters_raw.get("sort_keys")),
                 group_by=_sanitize_group_by(filters_raw.get("group_by")),
@@ -583,8 +582,8 @@ def parse_state_mapping(raw: dict[str, Any]) -> AppState:
                 ),
             ),
             layout=UiLayoutState(
-                window_geometry=str(layout_raw.get("window_geometry", "") or ""),
-                table_header_state=str(layout_raw.get("table_header_state", "") or ""),
+                window_geometry=_sanitize_str_field(layout_raw.get("window_geometry")),
+                table_header_state=_sanitize_str_field(layout_raw.get("table_header_state")),
                 settings_tab=_sanitize_tab_index(
                     layout_raw.get("settings_tab"), max_index=4
                 ),

@@ -1,5 +1,7 @@
 """CUI, GUI 공용 수치, 시간, 키프레임, 용량 서식 포맷터 모듈"""
 
+import math
+
 from src.core.config import DEFAULT_SIZE_UNIT, DisplayConfig
 from src.core.messages import LABEL_UNMEASURED
 from src.core.models import BYTES_PER_KB, MB_PER_GB, SECONDS_PER_HOUR, SECONDS_PER_MINUTE
@@ -50,7 +52,12 @@ def format_fps(fps: float, display: DisplayConfig) -> str:
 
 
 def format_duration_hms(seconds: float) -> str:
-    """초 단위 재생 시간을 'MM:SS' 또는 'HH:MM:SS' 형식으로 변환"""
+    """초 단위 재생 시간을 'MM:SS' 또는 'HH:MM:SS' 형식으로 변환
+
+    - NaN, 무한대는 표시할 수 없는 값이므로 '00:00'으로 대체
+    """
+    if not math.isfinite(seconds):
+        return "00:00"
     total_sec = max(round(seconds), 0)
     mins, secs = divmod(total_sec, SECONDS_PER_MINUTE)
     hours, mins = divmod(mins, SECONDS_PER_MINUTE)
@@ -60,7 +67,12 @@ def format_duration_hms(seconds: float) -> str:
 
 
 def format_duration_ko(seconds: float) -> str:
-    """초 단위 재생 시간을 'N시간 N분' 또는 'N분' 한글 요약 문자열로 변환"""
+    """초 단위 재생 시간을 'N시간 N분' 또는 'N분' 한글 요약 문자열로 변환
+
+    - NaN, 무한대는 표시할 수 없는 값이므로 '0분'으로 대체
+    """
+    if not math.isfinite(seconds):
+        return "0분"
     total_sec = max(round(seconds), 0)
     hours, rem = divmod(total_sec, SECONDS_PER_HOUR)
     mins, secs = divmod(rem, SECONDS_PER_MINUTE)
@@ -74,8 +86,12 @@ def format_duration_ko(seconds: float) -> str:
 
 
 def format_duration_seconds(seconds: float, display: DisplayConfig) -> str:
-    """설정 정밀도를 반영해 CUI용 초 단위 재생 시간 문자열 생성"""
-    return format_float_precision(seconds, display.duration_decimals)
+    """설정 정밀도를 반영해 CUI용 초 단위 재생 시간 문자열 생성
+
+    - NaN, 무한대는 유효한 재생 시간이 아니므로 0으로 표시
+    """
+    value = seconds if math.isfinite(seconds) else 0.0
+    return format_float_precision(value, display.duration_decimals)
 
 
 def format_ratio(ratio: float, display: DisplayConfig) -> str:

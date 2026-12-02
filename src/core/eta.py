@@ -6,7 +6,7 @@
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from math import ceil
+from math import ceil, isfinite
 
 from src.core.formatting import format_duration_hms, format_duration_ko
 from src.core.models import PERCENT_MULTIPLIER
@@ -152,7 +152,10 @@ def format_approx_duration(seconds: float) -> str:
     """초 단위 추정값을 '약 N초' 또는 '약 N분' 형식으로 변환
 
     - 60초 미만은 5초 단위로 올림해 숫자가 매 갱신마다 흔들리지 않게 함
+    - NaN, 무한대와 0 이하 값은 최소 표시 단위인 '약 5초'로 대체
     """
+    if not isfinite(seconds) or seconds <= 0:
+        return f"약 {APPROX_ROUND_STEP_SEC}초"
     rounded = max(ceil(seconds / APPROX_ROUND_STEP_SEC) * APPROX_ROUND_STEP_SEC, APPROX_ROUND_STEP_SEC)
     if rounded < APPROX_SECONDS_ONLY_LIMIT_SEC:
         return f"약 {rounded}초"

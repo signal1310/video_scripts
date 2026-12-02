@@ -278,6 +278,33 @@ class TestColumnFilterState(unittest.TestCase):
         self.assertEqual(filters.sort_keys, [("ratio", False)])
 
 
+class TestStringFields(unittest.TestCase):
+    """검색어와 창 지오메트리, 열 상태의 비문자열 값이 문자열 변환 없이 기본값으로 복원되는지 검증"""
+
+    def test_non_string_search_restores_empty(self) -> None:
+        for raw in (7, [1, 2], True):
+            with self.subTest(raw=raw):
+                self.assertEqual(_parse_ui(filters={"search": raw}).ui.filters.search, "")
+
+    def test_non_string_layout_strings_restore_empty(self) -> None:
+        for raw in (7, [1, 2], False):
+            with self.subTest(raw=raw):
+                layout = _parse_ui(
+                    layout={"window_geometry": raw, "table_header_state": raw}
+                ).ui.layout
+                self.assertEqual(layout.window_geometry, "")
+                self.assertEqual(layout.table_header_state, "")
+
+    def test_string_values_are_kept(self) -> None:
+        layout = _parse_ui(
+            filters={"search": "sample"},
+            layout={"window_geometry": "QUJD", "table_header_state": "REVG"},
+        )
+        self.assertEqual(layout.ui.filters.search, "sample")
+        self.assertEqual(layout.ui.layout.window_geometry, "QUJD")
+        self.assertEqual(layout.ui.layout.table_header_state, "REVG")
+
+
 class TestRenderStateJsonc(unittest.TestCase):
     """렌더링된 JSONC가 주석 제거 후 원본 상태로 복원되고 서식 규칙을 지키는지 검증"""
 

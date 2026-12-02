@@ -16,7 +16,7 @@ from src.core.analysis.prober import (
     probe_directory,
     run_ffprobe,
 )
-from src.core.exceptions import DomainInterruptedError
+from src.core.exceptions import DomainInterruptedError, DomainRuntimeError, ErrorCode
 from src.core.models import VideoProps
 from src.core.probe_parser import (
     collect_keyframe_times,
@@ -392,6 +392,19 @@ class TestProberModule(unittest.TestCase):
             self.assertRaises(RuntimeError),
         ):
             _ = run_ffprobe("list_output.mp4")
+
+    def test_run_ffprobe_malformed_json_raises_probe_invalid_output(self) -> None:
+        """run_ffprobe가 JSON이 아닌 출력을 JSON 파싱 오류 대신 도메인 오류로 알리는지 검증"""
+        proc = MagicMock()
+        proc.returncode = 0
+        proc.communicate.return_value = (b"not a json", b"")
+        proc.poll.return_value = 0
+        with (
+            patch("src.core.analysis.prober.subprocess.Popen", return_value=proc),
+            self.assertRaises(DomainRuntimeError) as ctx,
+        ):
+            _ = run_ffprobe("broken.mp4")
+        self.assertEqual(ctx.exception.code, ErrorCode.PROBE_INVALID_OUTPUT)
 
     def test_run_ffprobe_default_uses_show_entries_and_populate_skips_known(self) -> None:
         """run_ffprobe 기본 인자에 -show_entries가 포함되고 populate_keyframes가 기측정 항목만으로 풀 생성을 생략하는지 검증"""

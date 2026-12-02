@@ -1,11 +1,14 @@
+import math
 import unittest
 
 from src.core.config import DisplayConfig
 from src.core.formatting import (
     format_duration_hms,
     format_duration_ko,
+    format_duration_seconds,
     format_float_precision,
     format_keyframe_interval,
+    format_size_header,
     format_size_mb,
 )
 from src.core.messages import LABEL_UNMEASURED
@@ -83,6 +86,29 @@ class TestFormatting(unittest.TestCase):
         for seconds, expected in ko:
             with self.subTest(ko=seconds):
                 self.assertEqual(format_duration_ko(seconds), expected)
+
+    def test_duration_formats_handle_non_finite_values(self) -> None:
+        """NaN과 무한대 재생 시간이 예외 없이 기본 표기로 대체됨을 검증"""
+        display = DisplayConfig(duration_decimals=1)
+        for value in (math.nan, math.inf, -math.inf):
+            with self.subTest(value=value):
+                self.assertEqual(format_duration_hms(value), "00:00")
+                self.assertEqual(format_duration_ko(value), "0분")
+                self.assertEqual(format_duration_seconds(value, display), "0.0")
+
+    def test_duration_seconds_uses_display_decimals(self) -> None:
+        """CUI 초 단위 재생 시간이 설정 소수 자릿수를 따르는지 검증"""
+        self.assertEqual(format_duration_seconds(12.345, DisplayConfig(duration_decimals=1)), "12.3")
+        self.assertEqual(format_duration_seconds(0.0, DisplayConfig(duration_decimals=0)), "0")
+
+    def test_size_header_layouts(self) -> None:
+        """용량 열 헤더가 단위 설정과 줄바꿈 옵션에 맞게 만들어지는지 검증"""
+        self.assertEqual(format_size_header("용량", "auto"), "용량")
+        self.assertEqual(format_size_header("용량", "auto", multiline=True), "\n용량")
+        self.assertEqual(format_size_header("용량", "mb"), "용량 (MB)")
+        self.assertEqual(format_size_header("용량", "mb", multiline=True), "용량\n(MB)")
+        self.assertEqual(format_size_header("용량", "gb"), "용량 (GB)")
+        self.assertEqual(format_size_header("용량", "gb", multiline=True), "용량\n(GB)")
 
     def test_keyframe_interval_label_without_warning_glyph(self) -> None:
         """미측정은 레이블로, 측정값은 소수 자릿수만 적용하고 경고 기호를 붙이지 않음을 검증"""

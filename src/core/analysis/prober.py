@@ -167,7 +167,15 @@ def run_ffprobe(
                 code=ErrorCode.PROBE_FAILED,
             )
 
-        parsed = json.loads(out.decode("utf-8", errors="replace"))
+        out_text = out.decode("utf-8", errors="replace")
+        try:
+            parsed = json.loads(out_text)
+        except json.JSONDecodeError as error:
+            # - ffprobe가 JSON 대신 경고문을 내보내는 경우 원시 파싱 오류 대신 도메인 오류로 알림
+            raise DomainRuntimeError(
+                "ffprobe 출력이 JSON 형식이 아닙니다.",
+                code=ErrorCode.PROBE_INVALID_OUTPUT,
+            ) from error
         if not isinstance(parsed, dict):
             raise DomainRuntimeError(
                 "ffprobe 출력이 JSON 객체 형식이 아닙니다.",

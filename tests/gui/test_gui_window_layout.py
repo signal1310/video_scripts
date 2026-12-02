@@ -369,6 +369,23 @@ class TestGUIWindowLayout(GuiWindowTestCase):
                     VideoTableView.MIN_COL_WIDTHS[VideoTableModel.COL_NAME],
                 )
 
+    def test_restore_window_ui_state_ignores_non_ascii_geometry(self) -> None:
+        """손상된 설정의 비 ASCII 창 지오메트리가 예외 없이 무시됨을 검증"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dummy_state = os.path.join(tmpdir, "data", "config.json")
+            dummy_root = os.path.join(tmpdir, ".rootdir.test")
+            with (
+                patch("src.core.settings.app_state.get_state_path", return_value=dummy_state),
+                patch("src.core.paths.get_rootdir_path", return_value=dummy_root),
+            ):
+                win = MainWindow()
+                self.addCleanup(win.close)
+                restore_window_ui_state(
+                    win,
+                    UiLayoutState(window_geometry="창위치"),
+                    win.table_view,
+                )
+
     def _with_horizontal_range(self, mw: MainWindow) -> QScrollBar:
         """열 하나를 넓게 만들어 가로 스크롤 범위가 생기게 하고 스크롤바를 반환"""
         view = mw.table_view

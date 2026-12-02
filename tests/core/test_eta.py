@@ -1,3 +1,4 @@
+import math
 import unittest
 
 from src.core.eta import (
@@ -196,6 +197,12 @@ class TestApproxFormatting(unittest.TestCase):
         for seconds, expected in cases:
             with self.subTest(seconds=seconds):
                 self.assertEqual(format_approx_duration(seconds), expected)
+
+    def test_non_finite_and_non_positive_values_use_minimum_step(self) -> None:
+        """NaN, 무한대, 0 이하 추정값이 예외 없이 최소 표시 단위로 대체됨을 검증"""
+        for value in (math.nan, math.inf, -math.inf, 0.0, -5.0):
+            with self.subTest(value=value):
+                self.assertEqual(format_approx_duration(value), "약 5초")
 
     def test_minutes_use_korean_summary(self) -> None:
         self.assertEqual(format_approx_duration(59.9), "약 1분")

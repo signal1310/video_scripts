@@ -327,7 +327,8 @@ def restore_window_ui_state(
     top_area = window.findChild(CollapsibleTopArea)
     if top_area is not None:
         top_area.set_collapsed(layout.top_area_collapsed)
-    if layout.window_geometry:
+    # - 손상된 설정의 비 ASCII 값은 Base64가 아니므로 인코딩 단계에서 예외 없이 무시
+    if layout.window_geometry and layout.window_geometry.isascii():
         geom = QByteArray.fromBase64(layout.window_geometry.encode("ascii"))
         if not geom.isEmpty():
             window.restoreGeometry(geom)

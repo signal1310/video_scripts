@@ -20,7 +20,6 @@ import psutil
 from src.core.analysis.prober import resolve_ffprobe_executable
 from src.core.analysis.volume_identity import volume_location
 from src.core.command_history import STAGE_MAIN_ENCODE, command_scope
-from src.core.compat_level import is_l62
 from src.core.config import (
     RESULT_POLICY_ARCHIVE,
     RESULT_POLICY_REPLACE,
@@ -46,12 +45,11 @@ from src.core.encode.ffmpeg_command import (
 from src.core.encode.power_state import prevent_sleep
 from src.core.encode.quality_tuning import format_saving_adjustment
 from src.core.encode.stream_layout import StreamLayout, parse_stream_layout
-from src.core.encoder_specs import get_encode_codec_family, supports_explicit_level
+from src.core.encoder_specs import get_encode_codec_family
 from src.core.evaluation.sample_tuner import DECISION_KEEP_DOWNSCALE, DECISION_KEEP_ORIGINAL
 from src.core.exceptions import DomainInterruptedError, DomainRuntimeError, DomainTimeoutError
 from src.service.analysis_store import AnalysisStore, compute_fingerprint, root_scope_key, scope_matches
 from src.service.encode import encode_reasons as reasons
-from src.service.encode.encode_compat_level import run_compat_tune, sample_size_measure
 from src.service.encode.encode_early_stop import EarlyStopWatch
 from src.service.encode.encode_events import (
     EVENT_LONG_PAUSE,
@@ -313,8 +311,6 @@ class EncodeRunner:
         plan, source_rating = planned
         sampled_bytes: int | None = None
         adjusted_quality: float | None = None
-        compatible_quality: float | None = None
-        compatible_reason = ""
         precise_quality: float | None = None
         precise_reason = ""
         precise_previous: float | None = None
@@ -341,34 +337,6 @@ class EncodeRunner:
             if tuned.decision:
                 # - 확정한 해상도 판정을 작업 기록에 남겨 이어서 인코딩할 때 같은 비교를 반복하지 않음
                 self._update(batch_id, source, {"plan_json": job_to_json(job)})
-        # - 인코더 이름은 Windows 하드웨어 디코더일 수 있는 계획 값이 아니라 배치 설정의 인코더 이름으로 판단
-        if is_l62(self._settings.compat_level) and supports_explicit_level(self._settings.encoder):
-            # - 레벨 6.2는 자동 레벨의 비트레이트 상한이 풀려 같은 품질값에서 결과가 커지므로,
-            #   대표 구간 샘플 크기 비로 자동 설정과 같은 크기가 되는 품질값을 먼저 찾음
-            tuned_compat = run_compat_tune(
-                plan=plan,
-                baseline_quality=job.quality,
-                measure=sample_size_measure(
-                    batch_id=batch_id,
-                    source_path=source,
-                    duration_sec=job.source_duration_sec,
-                    ffmpeg_exec=self._ffmpeg,
-                    process_factory=self._factory,
-                    abort=self._abort,
-                    control=self._control,
-                    process_priority=self._settings.process_priority,
-                ),
-            )
-            if self._abort.is_set():
-                return ItemOutcome(EncodeState.PENDING)
-            if tuned_compat is None:
-                # - 샘플 측정 실패는 기준 품질값 그대로 인코딩하되 사유 줄에 남겨 결과 해석을 돕음
-                compatible_reason = reasons.COMPAT_TUNE_FAILED_REASON
-            elif tuned_compat.quality != job.quality:
-                compatible_quality = tuned_compat.quality
-                compatible_reason = tuned_compat.reason
-                job = dataclasses.replace(job, quality=compatible_quality)
-                plan = dataclasses.replace(plan, quality=compatible_quality)
         if job.purpose is GatePurpose.SAVING:
             prediction = predict_saving_size(
                 batch_id=batch_id, job=job, plan=plan, layout=layout, ffmpeg_exec=self._ffmpeg,
@@ -416,21 +384,20 @@ class EncodeRunner:
             attempt = dataclasses.replace(
                 attempt,
                 tuned_quality=adjusted_quality,
-                tuning_reason=_join_reasons(precise_reason, compatible_reason, adjust_reason),
+                tuning_reason=_join_reasons(precise_reason, adjust_reason),
             )
         elif precise_quality is not None:
             # - 정밀 결정만 적용한 경우에도 결과 목록 사유 줄에 그 값을 남김
             attempt = dataclasses.replace(
                 attempt,
                 tuned_quality=precise_quality,
-                tuning_reason=_join_reasons(precise_reason, compatible_reason),
+                tuning_reason=precise_reason,
             )
-        elif precise_reason or compatible_reason:
+        elif precise_reason:
             # - 정밀 결정이 계획한 품질값을 그대로 확인한 경우에도 판정 근거와 해상도 선택을 사유 줄에 남김
             attempt = dataclasses.replace(
                 attempt,
-                tuned_quality=compatible_quality if compatible_quality is not None else attempt.tuned_quality,
-                tuning_reason=_join_reasons(precise_reason, compatible_reason),
+                tuning_reason=precise_reason,
             )
         if attempt.cancelled or self._abort.is_set():
             self._remove_part(plan.part_path)

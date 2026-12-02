@@ -7,6 +7,7 @@ import unittest
 
 from src.core.config import BitrateModelConfig, ClassifierConfig, EncodeConfig
 from src.core.encode.encode_gate import GatePurpose
+from src.core.encode.stream_layout import parse_stream_layout
 from src.core.encode_tag import ENCODE_TAG_MODE_HIDDEN
 from src.core.evaluation.evaluator import VideoEvaluator
 from src.core.evaluation.sample_tuner import DECISION_KEEP_ORIGINAL
@@ -23,6 +24,7 @@ from src.service.encode.encode_job import (
     job_to_json,
     jobs_from_evaluations,
 )
+from src.service.encode.encode_tag_io import build_tagged_plan
 from tests._factories import make_eval, make_video
 
 
@@ -52,6 +54,44 @@ class TestEncodeSettingsSnapshot(unittest.TestCase):
         self.assertEqual(restored.protect_cq_delta_max, 6.0)
         self.assertEqual(restored.sample_saving_discard_factor, 1.05)
         self.assertEqual(restored.early_stop_margin, 1.20)
+
+    def test_from_json_ignores_the_removed_compat_level_key(self) -> None:
+        """옛 기록 JSON의 compat_level(레벨 6.2 포함) 키를 무시해 키 없는 기록과 같은 계획을 만드는지 검증"""
+        settings = EncodeSettings.from_config(ClassifierConfig())
+        payload = json.loads(settings.to_json())
+        layout = parse_stream_layout({"streams": [{"index": 0, "codec_type": "video", "codec_name": "hevc"}]})
+        job = EncodeJob(
+            filename="clip.mp4",
+            root_dir="/root",
+            source_path="/root/clip.mp4",
+            source_size=1234,
+            source_mtime_ns=5678,
+            source_duration_sec=12.5,
+            source_ext="mp4",
+            fps=30.0,
+            quality=22.0,
+            purpose=GatePurpose.SAVING,
+            output_size=None,
+            scale_filter=None,
+            maxrate_kbps=None,
+        )
+        plain = EncodeSettings.from_json(json.dumps(payload))
+        for level in ("l62", "auto"):
+            with self.subTest(compat_level=level):
+                legacy = json.loads(json.dumps(payload))
+                legacy["compat_level"] = level
+                restored = EncodeSettings.from_json(json.dumps(legacy))
+                self.assertEqual(restored, plain)
+                self.assertEqual(
+                    build_tagged_plan(
+                        job=job, settings=restored, part_path="/root/clip.mp4.part",
+                        output_path="/root/clip.mp4", layout=layout,
+                    ),
+                    build_tagged_plan(
+                        job=job, settings=plain, part_path="/root/clip.mp4.part",
+                        output_path="/root/clip.mp4", layout=layout,
+                    ),
+                )
 
     def test_from_config_copies_coefficient_settings(self) -> None:
         """품질값 자동 조절 한도와 중단 기준이 배치 설정 사본에 함께 담김을 검증"""

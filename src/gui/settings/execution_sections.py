@@ -23,7 +23,6 @@ from PyQt6.QtWidgets import (
 )
 
 from src.core.analysis.system_probe import detect_recommended_encode_speed
-from src.core.compat_level import COMPAT_LEVEL_CHOICES
 from src.core.config import (
     ENCODE_CODEC_CHOICES,
     NAME_CONFLICT_OVERWRITE,
@@ -53,7 +52,6 @@ from src.gui.settings.execution_texts import (
     TOOLTIP_AFTER_COMPLETE,
     TOOLTIP_ARCHIVE_DIR,
     TOOLTIP_CODEC,
-    TOOLTIP_COMPAT_LEVEL,
     TOOLTIP_CONCURRENT,
     TOOLTIP_FFMPEG,
     TOOLTIP_FFPROBE,
@@ -116,7 +114,6 @@ _NAME_CONFLICT_WARNING_ICON: str = "alert-triangle"
 _NAME_CONFLICT_WARNING_SIZE: int = 16
 _KEEP_DESIGNATION_KEY: str = "execution.keep_encode_designation_separate"
 _CODEC_KEY: str = "analysis.encode.encode_codec"
-_COMPAT_LEVEL_KEY: str = "analysis.encode.compat_level"
 _SPEED_KEY: str = "analysis.encode.encode_speed_factor"
 _CONTAINER_KEY: str = "execution.container_policy"
 _RESULT_POLICY_KEY: str = "execution.result_policy"
@@ -234,10 +231,6 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
         self.lbl_codec_status = QLabel("", card_encode)
         self.lbl_codec_status.setWordWrap(True)
         card_encode.add_row(self.lbl_codec_status)
-        self.combo_compat_level = make_combo_row(
-            self.rows, card_encode, EncodeConfig, "compat_level", "호환성 기준", TOOLTIP_COMPAT_LEVEL,
-            COMPAT_LEVEL_CHOICES, row_key=_COMPAT_LEVEL_KEY,
-        )
         self.spin_encode_speed, self.btn_detect_encode_speed = self._build_speed_row(card_encode)
         self.lbl_baseline = QLabel("", card_encode)
         self.lbl_baseline.setObjectName("SettingDesc")
@@ -508,7 +501,6 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             self.edit_ffmpeg.setText(cfg.ffmpeg_path)
             self.edit_ffprobe.setText(cfg.ffprobe_path)
             _select_data(self.combo_encode_codec, encode.encode_codec)
-            _select_data(self.combo_compat_level, encode.compat_level)
             self.spin_encode_speed.setValue(encode.encode_speed_factor)
             _select_data(self.combo_result_policy, cfg.result_policy)
             self.edit_archive_dir.setText(cfg.archive_dirname)
@@ -563,10 +555,9 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
         )
 
     def encode_values(self) -> dict[str, object]:
-        """목표 인코딩 방식, 호환성 기준, 기준 배속, 품질값 정밀 결정 적용 범위를 EncodeConfig 필드 이름으로 돌려줌"""
+        """목표 인코딩 방식, 기준 배속, 품질값 정밀 결정 적용 범위를 EncodeConfig 필드 이름으로 돌려줌"""
         return {
             "encode_codec": str(self.combo_encode_codec.currentData()),
-            "compat_level": str(self.combo_compat_level.currentData()),
             "encode_speed_factor": round(self.spin_encode_speed.value(), FLOAT_SETTING_ROUND_DIGITS),
             "precise_quality_mode": str(self.combo_precise_mode.currentData()),
         }

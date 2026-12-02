@@ -13,7 +13,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from src.core.compat_level import COMPAT_LEVEL_L62
 from src.core.config import CONTAINER_POLICY_MP4
 from src.core.encode.encode_plan import CONTAINER_MKV, ColorInfo, EncodePlan, build_encode_plan
 from src.core.encode.encode_process import ProcessOutcome
@@ -1176,12 +1175,11 @@ class TestPlanSignatureIdentity(unittest.TestCase):
             self.assertEqual(plan_signature(base), plan_signature(replace(base, quality=18.5)))
 
     def test_signature_changes_with_encoder_arguments(self) -> None:
-        """인코더, 호환성 기준, 픽셀 형식, 프로필이 인자를 바꾸면 서명이 달라짐"""
+        """인코더, 픽셀 형식, 프로필이 인자를 바꾸면 서명이 달라짐"""
         with TemporaryDirectory() as tmp:
             base = self._base(tmp)
             variants = {
                 "encoder": replace(base, encoder="libx265", quality=22.0),
-                "compat_level": replace(base, compat_level=COMPAT_LEVEL_L62),
                 "pixel_format": replace(base, pixel_format="p010le"),
                 "profile": replace(base, profile="main10"),
             }

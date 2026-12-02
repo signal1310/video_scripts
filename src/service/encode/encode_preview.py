@@ -113,7 +113,6 @@ def _plan_for_job(
         scale_filter=job.scale_filter,
         crop_filter=job.crop_filter,
         maxrate_kbps=job.maxrate_kbps,
-        compat_level=settings.compat_level,
         tag_mode=settings.encode_tag_mode,
         tag_name=settings.encode_tag_name,
         tag_keywords=keywords,

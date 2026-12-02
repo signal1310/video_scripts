@@ -48,15 +48,6 @@ class GlossaryReencodeDescriptionTests(unittest.TestCase):
             with self.subTest(basis=basis):
                 self.assertIn(f"{width}x{height}", term.desc)
 
-    def test_compat_term_does_not_promise_every_vr_player_supports_62(self) -> None:
-        """호환성 기준 설명이 재생 기기 확인을 권하고 샤나 동등 주장과 일괄 지원 보장을 빼는지 검증"""
-        term = next(term for term in GLOSSARY_TERMS if term.term == "호환성 기준")
-        self.assertIn("재생 기기가 감당해야 하는 기준", term.desc)
-        self.assertIn("모든 VR 재생기가 6.2를 지원한다고 보장할 수는 없으므로", term.desc)
-        self.assertIn("확인해 주세요", term.desc)
-        self.assertNotIn("샤나", term.desc)
-        self.assertNotIn("같은 결과를 냅니다", term.desc)
-
     def test_compare_terms_include_modes_zoom_and_downscale_explanation(self) -> None:
         """화질 비교 용어에 모드 3종, 1:1 확대, 축소 비교 풀이가 있는지 검증"""
         term = next(term for term in GLOSSARY_TERMS if term.term == "화질 비교")

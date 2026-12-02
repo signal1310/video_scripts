@@ -3,20 +3,16 @@
 import unittest
 from unittest import mock
 
-from src.core.compat_level import COMPAT_LEVEL_AUTO, COMPAT_LEVEL_L62
 from src.core.config import ENCODE_CODEC_CHOICES, VALID_ENCODE_CODECS, ClassifierConfig, EncodeConfig
 from src.core.encode.encode_plan import CONTAINER_MP4, choose_container
 from src.core.encode.stream_layout import parse_stream_layout
 from src.core.encoder_specs import (
     DEFAULT_ENCODER_NAME,
     ENCODER_SPECS,
-    encoder_base_args,
     get_encoder_spec,
     keep_container_block_reason,
     keep_container_exts,
-    resolve_expected_size_cap_kbps,
     resolve_level_cap_kbps,
-    supports_explicit_level,
 )
 from src.core.evaluation import evaluator as evaluator_module
 from src.core.evaluation.evaluator import VideoEvaluator
@@ -135,34 +131,6 @@ class TestLevelCap(unittest.TestCase):
         self.assertLess(tight, uncapped)
 
 
-class TestExplicitLevelArguments(unittest.TestCase):
-    """호환성 기준이 인코더 기본 인자와 명시 레벨 적용 대상에 반영되는지 검증"""
-
-    def test_l62_replaces_only_the_auto_level_token(self) -> None:
-        """레벨 6.2는 NVENC HEVC/H.264의 -level:v 값만 6.2로 바꾸고 나머지 인자는 그대로인지 검증"""
-        for encoder in ("hevc_nvenc", "h264_nvenc"):
-            with self.subTest(encoder=encoder):
-                spec = get_encoder_spec(encoder)
-                assert spec is not None
-                self.assertTrue(supports_explicit_level(encoder))
-                self.assertEqual(encoder_base_args(spec, COMPAT_LEVEL_AUTO), spec.base_args)
-                args = encoder_base_args(spec, COMPAT_LEVEL_L62)
-                self.assertEqual(len(args), len(spec.base_args))
-                level_index = spec.base_args.index("-level:v") + 1
-                self.assertEqual(args[level_index], "6.2")
-                self.assertEqual(args[:level_index], spec.base_args[:level_index])
-                self.assertEqual(args[level_index + 1:], spec.base_args[level_index + 1:])
-
-    def test_non_nvenc_encoders_ignore_the_l62_setting(self) -> None:
-        """NVENC HEVC/H.264가 아닌 인코더는 명시 레벨 대상이 아니고 인자도 그대로인지 검증"""
-        for encoder in ("libx265", "libx264", "libsvtav1", "av1_nvenc", "unknown_encoder"):
-            with self.subTest(encoder=encoder):
-                self.assertFalse(supports_explicit_level(encoder))
-                spec = get_encoder_spec(encoder)
-                if spec is not None:
-                    self.assertEqual(encoder_base_args(spec, COMPAT_LEVEL_L62), spec.base_args)
-
-
 class TestLevelCapJudgment(unittest.TestCase):
     """레벨 상한이 예상 용량에만 반영되고 판정을 바꾸지 않으며, NVENC가 아닌 인코더는 불변임을 고정"""
 
@@ -179,20 +147,13 @@ class TestLevelCapJudgment(unittest.TestCase):
         ]
         if capped:
             return [VideoEvaluator.evaluate_video(v, cfg).smart_action.value for v in vids]
-        with mock.patch.object(evaluator_module, "resolve_expected_size_cap_kbps", return_value=None):
+        with mock.patch.object(evaluator_module, "resolve_level_cap_kbps", return_value=None):
             return [VideoEvaluator.evaluate_video(v, cfg).smart_action.value for v in vids]
 
-    def test_expected_size_cap_keeps_auto_level_while_measuring_job_has_none(self) -> None:
-        """레벨 6.2에서 측정 레벨 상한은 없지만 예상 용량 모델은 자동 레벨 상한을 유지하는지 검증"""
-        for compat_level in (COMPAT_LEVEL_AUTO, COMPAT_LEVEL_L62):
-            with self.subTest(compat_level=compat_level):
-                self.assertEqual(
-                    resolve_expected_size_cap_kbps("hevc_nvenc", 3840, 2160, 60.0, compat_level),
-                    resolve_level_cap_kbps("hevc_nvenc", 3840, 2160, 60.0),
-                )
-        self.assertEqual(resolve_level_cap_kbps("hevc_nvenc", 3840, 2160, 60.0, COMPAT_LEVEL_AUTO), 40_000)
-        self.assertIsNone(resolve_level_cap_kbps("hevc_nvenc", 3840, 2160, 60.0, COMPAT_LEVEL_L62))
-        self.assertIsNone(resolve_expected_size_cap_kbps("libx265", 3840, 2160, 60.0, COMPAT_LEVEL_L62))
+    def test_auto_level_cap_is_shared_with_the_judgment_model(self) -> None:
+        """판정 예상 용량 모델이 자동 레벨 상한을 그대로 쓰고, NVENC가 아닌 인코더는 상한이 없는지 검증"""
+        self.assertEqual(resolve_level_cap_kbps("hevc_nvenc", 3840, 2160, 60.0), 40_000)
+        self.assertIsNone(resolve_level_cap_kbps("libx265", 3840, 2160, 60.0))
 
     def test_default_baseline_judgments_are_unchanged(self) -> None:
         """기본 기준 비트레이트에서는 레벨 상한이 있어도 판정이 바뀌지 않음을 검증"""

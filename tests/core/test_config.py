@@ -6,9 +6,9 @@ import unittest
 from unittest.mock import patch
 
 from src.core import paths as paths_mod
-from src.core.compat_level import COMPAT_LEVEL_AUTO, COMPAT_LEVEL_L62
 from src.core.config import (
     CORE_SETTING_COUNT,
+    DEFAULT_ENCODE_CODEC,
     DEFAULT_FRAME_ANALYSIS_MODE,
     DEFAULT_NAME_CONFLICT_POLICY,
     DEFAULT_PATHS,
@@ -50,6 +50,7 @@ from src.core.settings.shortcuts import (
     resolve_shortcuts,
     sanitize_shortcut_overrides,
 )
+from src.core.settings.state_codec import parse_state_mapping, render_state_jsonc
 from tests._sandbox import get_orig_app_base_dir
 
 
@@ -141,16 +142,23 @@ class TestConfigModule(unittest.TestCase):
                 clamped = ClassifierConfig.from_dict({"analysis": {"encode": {"baseline_cq": raw_value}}})
                 self.assertEqual(clamped.encode.baseline_cq, expected)
 
-    def test_compat_level_default_roundtrip_and_invalid_fallback(self) -> None:
-        """호환성 기준 기본값이 자동이고, 저장 왕복과 모르는 값 폴백을 지키는지 검증"""
-        self.assertEqual(ClassifierConfig().encode.compat_level, COMPAT_LEVEL_AUTO)
-        saved = ClassifierConfig(encode=EncodeConfig(compat_level=COMPAT_LEVEL_L62))
-        restored = ClassifierConfig.from_dict(saved.to_dict())
-        self.assertEqual(restored.encode.compat_level, COMPAT_LEVEL_L62)
-        for raw_value in ("unknown", "", "6.2"):
-            with self.subTest(raw=raw_value):
-                parsed = ClassifierConfig.from_dict({"analysis": {"encode": {"compat_level": raw_value}}})
-                self.assertEqual(parsed.encode.compat_level, COMPAT_LEVEL_AUTO)
+    def test_removed_compat_level_key_loads_and_is_not_saved(self) -> None:
+        """옛 설정의 analysis.encode.compat_level 키는 오류 없이 읽히고 저장에서 빠지는지 검증"""
+        parsed = ClassifierConfig.from_dict(
+            {"analysis": {"encode": {"compat_level": "l62", "encode_speed_factor": 2.0}}}
+        )
+        self.assertFalse(hasattr(parsed.encode, "compat_level"))
+        self.assertEqual(parsed.encode.encode_speed_factor, 2.0)
+        self.assertNotIn("compat_level", parsed.to_dict()["analysis"]["encode"])
+        self.assertEqual(
+            parsed.to_dict()["analysis"]["encode"]["encode_codec"], DEFAULT_ENCODE_CODEC
+        )
+        # - 실제 설정 파일 경로(JSONC 상태 코덱)도 옛 키를 버리고 저장해야 함
+        state = parse_state_mapping(
+            {"analysis": {"encode": {"compat_level": "l62", "encode_speed_factor": 2.5}}}
+        )
+        self.assertEqual(state.analysis.encode.encode_speed_factor, 2.5)
+        self.assertNotIn("compat_level", render_state_jsonc(state))
 
     def test_get_codec_weight_lookup(self) -> None:
         """대소문자, 공백 및 미등록 코덱에 대해 적절한 상대 비트레이트 가중치를 반환하는지 검증"""
@@ -248,7 +256,7 @@ class TestConfigModule(unittest.TestCase):
     def test_dataclass_metadata_bounds_and_core_setting_count(self) -> None:
         """데이터클래스 메타데이터 경계와 CORE_SETTING_COUNT, DEFAULT_PATHS 기준 정의를 검증"""
         bounds = collect_setting_bounds()
-        self.assertEqual(CORE_SETTING_COUNT, 67)
+        self.assertEqual(CORE_SETTING_COUNT, 66)
         self.assertFalse(hasattr(DEFAULT_PATHS, "root_dir"))
         self.assertEqual(DEFAULT_PATHS.recent_dirs, [])
         self.assertIn("over_bitrate_ratio", bounds)

@@ -96,7 +96,6 @@ def _criteria_keys() -> set[str]:
 def _execution_keys() -> set[str]:
     return {
         *(f"execution.{f.name}" for f in fields(ExecutionConfig)),
-        "analysis.encode.compat_level",
         "analysis.encode.encode_codec",
         "analysis.encode.encode_speed_factor",
         "analysis.encode.precise_quality_mode",
@@ -167,7 +166,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             SettingsDialog.TAB_CRITERIA: _criteria_keys(),
             SettingsDialog.TAB_EXECUTION: _execution_keys(),
         }
-        self.assertEqual(len(dialog._rows), 69)
+        self.assertEqual(len(dialog._rows), 68)
         for page, keys in expected.items():
             with self.subTest(page=page):
                 actual = {key for key, row_page in dialog._row_pages.items() if row_page == page}

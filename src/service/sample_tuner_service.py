@@ -108,7 +108,7 @@ def plan_signature(plan: EncodePlan) -> str:
 
     - 입력은 `video_identity_args`(디코딩 인자 + 고정 품질 인코딩 인자)와 출력 크기
     - 경로, 품질값, 태그, 컨테이너처럼 인자 값이 같은 변경은 키를 바꾸지 않음
-    - 인코더, 호환성 기준, 픽셀 형식, 프로필, 키프레임 간격, 필터, 최대 비트레이트, 색, 원본 코덱,
+    - 인코더, 픽셀 형식, 프로필, 키프레임 간격, 필터, 최대 비트레이트, 색, 원본 코덱,
       품질 매핑 변경은 실제 인자가 달라져 키가 바뀜
     """
     size = "" if plan.output_size is None else f"{plan.output_size[0]}x{plan.output_size[1]}"

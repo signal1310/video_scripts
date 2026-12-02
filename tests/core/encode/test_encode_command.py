@@ -5,7 +5,6 @@ from dataclasses import replace
 from datetime import datetime, timezone
 
 from src.core.app_version import APP_VERSION
-from src.core.compat_level import COMPAT_LEVEL_L62
 from src.core.encode.encode_plan import (
     ACTION_COPY,
     ACTION_DROP,
@@ -274,11 +273,11 @@ class TestFfmpegArguments(unittest.TestCase):
         )
 
     def test_video_identity_args_follow_encoder_and_gop_changes(self) -> None:
-        """인코더, 호환성 기준, 키프레임 간격 변화는 정체성 인자를 바꿈"""
+        """인코더, 픽셀 형식, 키프레임 간격 변화는 정체성 인자를 바꿈"""
         plan = _plan(_layout(_HEVC_VIDEO))
         identity = video_identity_args(plan)
         self.assertNotEqual(identity, video_identity_args(replace(plan, encoder="libx265", quality=23.9)))
-        self.assertNotEqual(identity, video_identity_args(replace(plan, compat_level=COMPAT_LEVEL_L62)))
+        self.assertNotEqual(identity, video_identity_args(replace(plan, pixel_format="p010le")))
         self.assertNotEqual(identity, video_identity_args(replace(plan, fps=24.0)))
 
 

@@ -7,7 +7,6 @@
 from dataclasses import dataclass, replace
 from enum import Enum
 
-from src.core.compat_level import DEFAULT_COMPAT_LEVEL
 from src.core.config import CONTAINER_POLICY_MP4
 from src.core.encode.stream_layout import (
     BITMAP_SUBTITLE_CODECS,
@@ -96,8 +95,6 @@ class EncodePlan:
     scale_filter: str | None = None
     crop_filter: str | None = None
     maxrate_kbps: int | None = None
-    # - 호환성 기준(자동 / 레벨 6.2 + 품질값 보정). FFmpeg 레벨 인자와 품질값 보정이 값을 따름
-    compat_level: str = DEFAULT_COMPAT_LEVEL
     pixel_format: str = DEFAULT_PIXEL_FORMAT
     profile: str | None = None
     downgrade_reason: str = ""
@@ -238,7 +235,6 @@ def build_encode_plan(
     scale_filter: str | None = None,
     crop_filter: str | None = None,
     maxrate_kbps: int | None = None,
-    compat_level: str = DEFAULT_COMPAT_LEVEL,
     tag_mode: str = ENCODE_TAG_MODE_VISIBLE,
     tag_name: str = DEFAULT_ENCODE_TAG_NAME,
     tag_keywords: tuple[str, ...] = (),
@@ -276,7 +272,6 @@ def build_encode_plan(
         scale_filter=scale_filter,
         crop_filter=crop_filter,
         maxrate_kbps=maxrate_kbps,
-        compat_level=compat_level,
         pixel_format=pixel_format,
         profile=resolve_profile(encoder, pixel_format),
         downgrade_reason=ten_bit_downgrade_reason(spec.family, layout.is_10bit, layout.is_hdr),

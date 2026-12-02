@@ -14,7 +14,11 @@ from src.core.encode.encode_plan import EncodePlan, build_encode_plan
 from src.core.encode.encode_process import ProcessOutcome
 from src.core.encode.ffmpeg_command import build_sample_ffmpeg_args
 from src.core.encode.stream_layout import StreamLayout, parse_stream_layout
-from src.core.quality_target import PROTECT_CQ_DELTA_MAX, quality_size_factor
+from src.core.quality_target import (
+    PROTECT_CQ_DELTA_MAX,
+    quality_size_factor,
+    to_encoder_quality,
+)
 from src.service.encode.encode_events import EVENT_PHASE, PHASE_SAMPLE_PREDICT, EncodeEvent, EventSink
 from src.service.encode.encode_job import EncodeJob
 from src.service.encode.encode_sample_predict import (
@@ -304,7 +308,7 @@ class TestSamplePredictionQualityAdjustment(unittest.TestCase):
         self.assertLess(size, 30_000_000)
 
     def test_integer_scale_encoder_cap_stays_within_baseline_delta_max(self) -> None:
-        """정수 척도 인코더도 반올림 뒤 상한이 기준+한도를 넘지 않고 환산 크기가 같은 품질값을 쓰는지 검증"""
+        """정수 척도 인코더는 매핑한 인코더 눈금 1단위 격자에 맞추고 상한은 기준+한도를 넘지 않는지 검증"""
         with TemporaryDirectory() as tmp:
             job = dataclasses.replace(self._job(tmp, 1000.0), quality=24.0, baseline_quality=22.0)
             quality, size = adjust_prediction_quality(
@@ -314,8 +318,13 @@ class TestSamplePredictionQualityAdjustment(unittest.TestCase):
                 baseline_quality=22.0,
             )
         assert quality is not None
-        self.assertEqual(quality, float(int(quality)))
         self.assertLessEqual(quality, 22.0 + PROTECT_CQ_DELTA_MAX)
+        # 인코더 척도로 매핑한 값이 정수 눈금이고, 마지막 매핑에서 값이 바뀌지 않아야 함
+        mapped = to_encoder_quality(quality, encoder="libsvtav1", integer_scale=True)
+        self.assertEqual(mapped, float(int(mapped)))
+        self.assertAlmostEqual(to_encoder_quality(quality, encoder="libsvtav1"), mapped, places=9)
+        # 예전 기준 척도 정수 반올림은 CRF 22를 걸러 못 썼으나, 지금은 한도 안의 CRF 24를 씀
+        self.assertEqual(mapped, 24.0)
         self.assertEqual(
             size,
             max(1, round(30_000_000 * quality_size_factor(quality - 24.0, encoder="libsvtav1"))),

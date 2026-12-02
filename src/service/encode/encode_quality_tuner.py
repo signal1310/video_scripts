@@ -28,7 +28,7 @@ from src.core.encode.quality_tuning import (
 from src.core.encode.stream_layout import StreamLayout
 from src.core.encode_tag import with_tag_quality
 from src.core.encoder_specs import get_encoder_spec
-from src.core.quality_target import PROTECT_CQ_DELTA_MAX, QUALITY_BITRATE_K
+from src.core.quality_target import PROTECT_CQ_DELTA_MAX, effective_quality_bitrate_k
 from src.service.encode.encode_events import (
     EVENT_PHASE,
     EVENT_PROGRESS,
@@ -63,6 +63,7 @@ class RetryWatch:
         slope_k: float,
         integer_scale: bool,
         request_retry: RetryRequest,
+        encoder: str | None = None,
     ) -> None:
         self._forward: EventSink = forward
         self._duration_sec: float = duration_sec
@@ -71,6 +72,7 @@ class RetryWatch:
         self._target_total_bytes: int = target_total_bytes
         self._slope_k: float = slope_k
         self._integer_scale: bool = integer_scale
+        self._encoder: str | None = encoder
         self._request_retry: RetryRequest = request_retry
         self._triggered: bool = False
         self.retry_quality: float | None = None
@@ -96,6 +98,7 @@ class RetryWatch:
             target_total_bytes=self._target_total_bytes,
             slope_k=self._slope_k,
             integer_scale=self._integer_scale,
+            encoder=self._encoder,
         )
         if new_q is None:
             return
@@ -218,7 +221,7 @@ def run_sample_tuning(
             SampleTuningResult(
                 chosen_quality=q_min,
                 predicted_video_bytes=v_orig,
-                slope_k=QUALITY_BITRATE_K,
+                slope_k=effective_quality_bitrate_k(plan.encoder),
                 passes_used=0,
                 passed_first=True,
             ),
@@ -232,13 +235,14 @@ def run_sample_tuning(
         v1_est_bytes=v1_est,
         v_target_bytes=target_spec.v_target_bytes,
         integer_scale=integer_scale,
+        encoder=plan.encoder,
     )
     if q2 is None:
         return (
             SampleTuningResult(
                 chosen_quality=q_min,
                 predicted_video_bytes=v1_est,
-                slope_k=QUALITY_BITRATE_K,
+                slope_k=effective_quality_bitrate_k(plan.encoder),
                 passes_used=1,
                 passed_first=True,
             ),
@@ -273,6 +277,7 @@ def run_sample_tuning(
         q_min=q_min,
         q_max=q_max,
         integer_scale=integer_scale,
+        encoder=plan.encoder,
     )
     return (
         SampleTuningResult(
@@ -361,6 +366,7 @@ def tune_and_encode(
                 slope_k=sample_res.slope_k,
                 integer_scale=integer_scale,
                 request_retry=_request_retry,
+                encoder=plan.encoder,
             )
             if retry_count < TUNE_MAX_RETRIES
             else None

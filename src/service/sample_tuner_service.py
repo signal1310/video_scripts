@@ -453,6 +453,7 @@ def tune_quality_for_video(
         resolved_target,
         max_probes=max_probes,
         integer_scale=integer_scale,
+        encoder=job.encoder,
     )
 
 

@@ -13,8 +13,8 @@ from src.core.encode.stream_layout import StreamLayout
 from src.core.models import BYTES_PER_KB
 from src.core.quality_target import (
     PROTECT_CQ_DELTA_MAX,
-    QUALITY_BITRATE_K,
     effective_quality_bitrate_k,
+    encoder_quality_scale,
     format_cq_value,
 )
 from src.core.quality_target import (
@@ -36,6 +36,7 @@ SAMPLE_PARALLEL_WORKERS: int = 3
 SAMPLE_PASS_FACTOR: float = 1.00
 SAMPLE_TARGET_SAFETY_FACTOR: float = 0.95
 SAMPLE_SECOND_PASS_MIN_DELTA_Q: float = 1.5
+# - 실측 기울기 클램프 구간. 인코더 척도 기준이므로 기준 척도 비교 때는 `sample_k_bounds`로 환산
 SAMPLE_K_MIN: float = 4.0
 SAMPLE_K_MAX: float = 12.0
 TUNE_RETRY_MIN_PROGRESS: float = 0.25
@@ -122,12 +123,20 @@ def estimate_full_video_bytes(sample_bytes: int, sample_duration_sec: float, ful
     return max(1, round(sample_bytes * (full_duration_sec / sample_duration_sec)))
 
 
-def snap_quality(quality: float, *, q_min: float, q_max: float, integer_scale: bool) -> float:
+def snap_quality(
+    quality: float,
+    *,
+    q_min: float,
+    q_max: float,
+    integer_scale: bool,
+    encoder: str | None = None,
+) -> float:
     """품질값을 [q_min, q_max] 범위와 인코더 눈금(정수 또는 소수 첫째 자리)에 맞춤
 
     - 정의는 `quality_target.snap_quality` 한 곳을 씀(evaluation 영역과 공유)
+    - `encoder`는 정수 눈금 스냅을 인코더 척도 1눈금 단위로 맞출 때 씀
     """
-    return _snap_quality(quality, q_min=q_min, q_max=q_max, integer_scale=integer_scale)
+    return _snap_quality(quality, q_min=q_min, q_max=q_max, integer_scale=integer_scale, encoder=encoder)
 
 
 def max_tuned_quality(
@@ -139,6 +148,16 @@ def max_tuned_quality(
     return round(baseline_quality + delta_max, QUALITY_DECIMAL_PLACES)
 
 
+def sample_k_bounds(encoder: str | None = None) -> tuple[float, float]:
+    """실측 기울기 클램프 구간을 기준 척도로 환산해 반환
+
+    - `SAMPLE_K_MIN`/`SAMPLE_K_MAX`는 인코더 척도 눈금 기준이므로, 기준 척도 delta로 잰 기울기와 비교할 때는 기울기로 나눔
+    - 같은 인코더 척도 1 변화가 기준 척도에서는 1/scale 변화이므로 기준 척도 기울기는 scale로 나눈 값이 됨
+    """
+    scale = encoder_quality_scale(encoder)
+    return (SAMPLE_K_MIN / scale, SAMPLE_K_MAX / scale)
+
+
 def choose_second_sample_quality(
     *,
     q1: float,
@@ -146,17 +165,21 @@ def choose_second_sample_quality(
     v1_est_bytes: int,
     v_target_bytes: int,
     integer_scale: bool,
+    encoder: str | None = None,
 ) -> float | None:
-    """1차 샘플이 목표를 넘으면 2차 샘플 품질값을 반환. 통과했거나 상한이면 None"""
+    """1차 샘플이 목표를 넘으면 2차 샘플 품질값을 반환. 통과했거나 상한이면 None
+
+    - 2차 품질값은 기준 척도 delta이므로 인코더 유효 지수(`effective_quality_bitrate_k`)로 폭을 정함
+    """
     if v1_est_bytes <= round(v_target_bytes * SAMPLE_PASS_FACTOR) or q1 >= q_max:
         return None
     v_aim = max(1.0, v_target_bytes * SAMPLE_TARGET_SAFETY_FACTOR)
     if v1_est_bytes <= v_aim:
         raw_q2 = q1 + SAMPLE_SECOND_PASS_MIN_DELTA_Q
     else:
-        raw_q2 = q1 + QUALITY_BITRATE_K * math.log2(v1_est_bytes / v_aim)
+        raw_q2 = q1 + effective_quality_bitrate_k(encoder) * math.log2(v1_est_bytes / v_aim)
     lower = min(q1 + SAMPLE_SECOND_PASS_MIN_DELTA_Q, q_max)
-    q2 = snap_quality(raw_q2, q_min=lower, q_max=q_max, integer_scale=integer_scale)
+    q2 = snap_quality(raw_q2, q_min=lower, q_max=q_max, integer_scale=integer_scale, encoder=encoder)
     return q2 if q2 > q1 else None
 
 
@@ -170,18 +193,23 @@ def solve_final_sample_quality(
     q_min: float,
     q_max: float,
     integer_scale: bool,
+    encoder: str | None = None,
 ) -> tuple[float, float]:
-    """두 샘플 결과로 영상별 기울기 K(클램핑)와 최종 품질값을 계산"""
-    slope_k = QUALITY_BITRATE_K
+    """두 샘플 결과로 영상별 기울기 K(클램핑)와 최종 품질값을 계산
+
+    - 기울기 기본값과 클램프 구간은 기준 척도 delta로 환산한 인코더 유효 지수 기준
+    """
+    slope_k = effective_quality_bitrate_k(encoder)
+    k_min, k_max = sample_k_bounds(encoder)
     if q2 > q1 and v2_est_bytes > 0 and v1_est_bytes > v2_est_bytes:
         measured_k = (q2 - q1) / math.log2(v1_est_bytes / v2_est_bytes)
-        slope_k = min(max(measured_k, SAMPLE_K_MIN), SAMPLE_K_MAX)
+        slope_k = min(max(measured_k, k_min), k_max)
     v_aim = max(1.0, v_target_bytes * SAMPLE_TARGET_SAFETY_FACTOR)
     anchor_q, anchor_bytes = (q2, v2_est_bytes) if v2_est_bytes > 0 else (q1, v1_est_bytes)
     if anchor_bytes <= 0:
-        return snap_quality(anchor_q, q_min=q_min, q_max=q_max, integer_scale=integer_scale), slope_k
+        return snap_quality(anchor_q, q_min=q_min, q_max=q_max, integer_scale=integer_scale, encoder=encoder), slope_k
     raw_q = anchor_q + slope_k * math.log2(anchor_bytes / v_aim)
-    return snap_quality(raw_q, q_min=q_min, q_max=q_max, integer_scale=integer_scale), slope_k
+    return snap_quality(raw_q, q_min=q_min, q_max=q_max, integer_scale=integer_scale, encoder=encoder), slope_k
 
 
 def compute_retry_quality(
@@ -192,6 +220,7 @@ def compute_retry_quality(
     target_total_bytes: int,
     slope_k: float,
     integer_scale: bool,
+    encoder: str | None = None,
 ) -> float | None:
     """본 인코딩 중 추정 크기가 허용 배수를 넘었을 때 재시도 품질값을 반환. 조건 미달이면 None"""
     if current_q >= q_max or target_total_bytes <= 0:
@@ -200,7 +229,7 @@ def compute_retry_quality(
         return None
     v_aim = max(1.0, target_total_bytes * SAMPLE_TARGET_SAFETY_FACTOR)
     raw_q = current_q + slope_k * math.log2(estimated_total_bytes / v_aim)
-    new_q = snap_quality(raw_q, q_min=current_q, q_max=q_max, integer_scale=integer_scale)
+    new_q = snap_quality(raw_q, q_min=current_q, q_max=q_max, integer_scale=integer_scale, encoder=encoder)
     if new_q - current_q < TUNE_RETRY_MIN_DELTA_Q:
         return None
     return new_q
@@ -231,6 +260,7 @@ def adjust_saving_quality(
         q_min=quality,
         q_max=round(baseline_quality + delta_max, QUALITY_DECIMAL_PLACES),
         integer_scale=integer_scale,
+        encoder=encoder,
     )
     if new_quality - quality < TUNE_RETRY_MIN_DELTA_Q:
         return None

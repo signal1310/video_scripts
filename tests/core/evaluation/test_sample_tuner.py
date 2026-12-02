@@ -23,6 +23,7 @@ from src.core.evaluation.sample_tuner import (
     search_quality,
     tune_bounds,
 )
+from src.core.quality_target import to_encoder_quality
 
 
 def _curve(vmaf_at_baseline: float, slope: float, *, baseline: float = 22.0):
@@ -81,6 +82,21 @@ class TestSearchQuality(unittest.TestCase):
         self.assertTrue(all(probe.quality == int(probe.quality) for probe in result.probes))
         self.assertEqual(quality_granularity(True), 1.0)
         self.assertEqual(quality_granularity(False), 0.1)
+
+    def test_mapped_integer_scale_probes_use_encoder_ticks(self) -> None:
+        """libsvtav1 정밀 시험은 기준 척도 정수가 아니라 인코더 척도 1눈금 간격으로 잼"""
+        result = search_quality(
+            _curve(99.9, 0.6), 20.0, 26.0, integer_scale=True, encoder="libsvtav1"
+        )
+        self.assertTrue(result.converged)
+        for probe in result.probes:
+            mapped = to_encoder_quality(probe.quality, encoder="libsvtav1", integer_scale=True)
+            self.assertEqual(mapped, float(int(mapped)))
+            self.assertAlmostEqual(
+                to_encoder_quality(probe.quality, encoder="libsvtav1"), mapped, places=9
+            )
+        self.assertAlmostEqual(quality_granularity(True, "libsvtav1"), 1.0 / 2.380)
+        self.assertEqual(quality_granularity(True), 1.0)
 
     def test_granularity_limit_stops_early(self) -> None:
         result = search_quality(_curve(99.0, 2.0), 22.0, 22.6)

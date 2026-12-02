@@ -59,6 +59,8 @@ MAXRATE_HEADROOM_MULTIPLIER: float = 1.5
 MAXRATE_ROUND_KBPS: int = 100
 # - 정수 척도 인코더의 반올림 보정값. round()의 짝수 반올림(0.5 경계) 대신 올림 방향으로 통일
 _INTEGER_SCALE_HALF: float = 0.5
+# - 정수 눈금 격자값이 범위 경계와 같은지 비교할 때 쓰는 배수(부동소수 오차 허용)
+_GRID_TOLERANCE_FACTOR: float = 1e-9
 # - 소수 척도 품질값 표기 자릿수(소수 첫째 자리)
 QUALITY_DECIMAL_PLACES: int = 1
 
@@ -209,13 +211,34 @@ def format_cq_value(quality: float) -> str:
     return f"{quality:.{QUALITY_DECIMAL_PLACES}f}"
 
 
-def snap_quality(quality: float, *, q_min: float, q_max: float, integer_scale: bool) -> float:
+def snap_quality(
+    quality: float,
+    *,
+    q_min: float,
+    q_max: float,
+    integer_scale: bool,
+    encoder: str | None = None,
+) -> float:
     """품질값을 [q_min, q_max] 범위와 인코더 눈금(정수 또는 소수 첫째 자리)에 맞춤
 
     - `encode.quality_tuning.snap_quality`와 같은 규칙이며, core 영역 사이 임포트를 피하려고 여기 둠
+    - 정수 척도는 `to_encoder_quality`와 같은 매핑을 거친 뒤 인코더 척도 1눈금을 기준 척도로 되돌린 격자에 맞춤
+      (마지막 매핑 반올림에서 값이 변하지 않도록 하려면 기준 척도 격자를 `1 / scale` 간격으로 잡아야 함)
     """
     clamped = min(max(quality, q_min), q_max)
-    if integer_scale:
-        snapped = to_encoder_quality(clamped, integer_scale=True)
-        return min(max(snapped, q_min), q_max)
-    return round(clamped, QUALITY_DECIMAL_PLACES)
+    if not integer_scale:
+        return round(clamped, QUALITY_DECIMAL_PLACES)
+    mapping = ENCODER_QUALITY_MAPPINGS.get(encoder or "")
+    if mapping is None:
+        return min(max(float(int(clamped + _INTEGER_SCALE_HALF)), q_min), q_max)
+    scale, offset = mapping
+    range_min, range_max = ENCODER_QUALITY_RANGES.get(encoder or "", DEFAULT_ENCODER_QUALITY_RANGE)
+    # - 기준 척도 값은 인코더 척도 정수점을 1/scale 간격으로 되돌린 격자에만 놓임. 그래야 `to_encoder_quality`의
+    #   마지막 반올림에서 값이 바뀌지 않고, libsvtav1처럼 기울기가 1이 아닌 인코더도 모든 CRF를 닿게 함
+    low_tick = max(math.ceil(offset + scale * q_min - _GRID_TOLERANCE_FACTOR), math.ceil(range_min))
+    high_tick = min(math.floor(offset + scale * q_max + _GRID_TOLERANCE_FACTOR), math.floor(range_max))
+    if low_tick > high_tick:
+        return q_min
+    target = min(max(offset + scale * clamped, range_min), range_max)
+    tick = min(max(math.floor(target + _INTEGER_SCALE_HALF), low_tick), high_tick)
+    return (tick - offset) / scale

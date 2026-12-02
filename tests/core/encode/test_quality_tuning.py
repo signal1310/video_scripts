@@ -21,12 +21,14 @@ from src.core.encode.quality_tuning import (
     format_tuned_reason,
     max_tuned_quality,
     resolve_video_stream_bytes,
+    sample_k_bounds,
     sample_segments,
     snap_quality,
     solve_final_sample_quality,
 )
 from src.core.encode.stream_layout import parse_stream_layout
 from src.core.encode_tag import with_tag_quality
+from src.core.quality_target import QUALITY_BITRATE_K, effective_quality_bitrate_k
 
 
 class TestSavingQualityAdjustment(unittest.TestCase):
@@ -229,6 +231,62 @@ class TestQualityTuning(unittest.TestCase):
                 )
                 self.assertNotIn("키프레임", reason)
                 self.assertEqual(reason, "품질값 22.0 유지 (품질 시험)")
+
+    def test_second_sample_uses_encoder_effective_k(self) -> None:
+        """2차 샘플 폭과 기울기 클램프가 인코더 유효 지수/척도로 환산됨을 검증"""
+        hevc_q2 = choose_second_sample_quality(
+            q1=22.0, q_max=40.0, v1_est_bytes=90_000_000, v_target_bytes=55_000_000, integer_scale=False,
+            encoder="hevc_nvenc",
+        )
+        av1_q2 = choose_second_sample_quality(
+            q1=22.0, q_max=40.0, v1_est_bytes=90_000_000, v_target_bytes=55_000_000, integer_scale=False,
+            encoder="libsvtav1",
+        )
+        assert hevc_q2 is not None and av1_q2 is not None
+        v_aim = 55_000_000 * 0.95
+        self.assertAlmostEqual(
+            hevc_q2, round(22.0 + effective_quality_bitrate_k("hevc_nvenc") * math.log2(90_000_000 / v_aim), 1)
+        )
+        self.assertAlmostEqual(
+            av1_q2, round(22.0 + effective_quality_bitrate_k("libsvtav1") * math.log2(90_000_000 / v_aim), 1)
+        )
+        self.assertLess(av1_q2, hevc_q2)
+        # 기본 기울기(libx265 13.26, libx264 15.33)는 옛 클램프 12.0에 잘리지 않음
+        k_min, k_max = sample_k_bounds("libx265")
+        self.assertAlmostEqual(k_max, SAMPLE_K_MAX / 0.43)
+        self.assertGreater(k_max, 12.0)
+        self.assertAlmostEqual(k_min, SAMPLE_K_MIN / 0.43)
+        k_min_264, k_max_264 = sample_k_bounds("libx264")
+        self.assertEqual(k_min_264, SAMPLE_K_MIN / 0.45)
+        self.assertAlmostEqual(k_max_264, SAMPLE_K_MAX / 0.45)
+        self.assertEqual(sample_k_bounds(), (SAMPLE_K_MIN, SAMPLE_K_MAX))
+
+    def test_final_sample_default_slope_uses_encoder_k(self) -> None:
+        """측정 기울기를 못 구할 때 기본 기울기도 인코더 유효 지수를 씀"""
+        _q, slope_k = solve_final_sample_quality(
+            q1=22.0,
+            v1_est_bytes=90_000_000,
+            q2=23.0,
+            v2_est_bytes=0,
+            v_target_bytes=55_000_000,
+            q_min=22.0,
+            q_max=28.0,
+            integer_scale=False,
+            encoder="libx265",
+        )
+        self.assertAlmostEqual(slope_k, effective_quality_bitrate_k("libx265"))
+        default_q, default_slope = solve_final_sample_quality(
+            q1=22.0,
+            v1_est_bytes=90_000_000,
+            q2=23.0,
+            v2_est_bytes=0,
+            v_target_bytes=55_000_000,
+            q_min=22.0,
+            q_max=28.0,
+            integer_scale=False,
+        )
+        self.assertAlmostEqual(default_slope, QUALITY_BITRATE_K)
+        self.assertGreater(default_q, 22.0)
 
     def test_max_tuned_quality_follows_setting(self) -> None:
         """품질값 자동 조절 한도 설정이 상한 계산에 반영됨"""

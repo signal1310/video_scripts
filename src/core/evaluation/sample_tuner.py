@@ -12,6 +12,7 @@ from src.core.quality_target import (
     PROTECT_CQ_DELTA_MAX,
     ROUNDTRIP_SSIM_THRESHOLD,
     ROUNDTRIP_VMAF_THRESHOLD,
+    encoder_quality_scale,
     format_cq_value,
     snap_quality,
 )
@@ -19,10 +20,11 @@ from src.core.quality_target import (
 # - 결과 캐시 무효화 판. 판정 규칙이나 탐색 방식이 바뀌면 올림
 # - 판 3: 지표 모델을 계획 출력 크기가 아니라 크롭 뒤 기준 크기에서 고르고 축소 샘플을 기준 크기로 되돌림
 # - 판 4: 캐시 키를 경로와 수정 시각에서 내용 키(크기, 지문)로 바꿔 파일을 옮기거나 이름을 바꿔도 재사용
-SAMPLE_TUNER_VERSION: int = 4
+# - 판 5: 정수 척도 인코더의 품질값 눈금을 인코더 척도 1눈금으로 바꿔 옛 판이 건너뛴 눈금을 다시 잼
+SAMPLE_TUNER_VERSION: int = 5
 # - 결정 18: 영상당 3~4회 샘플 인코딩을 넘기지 않음
 TUNE_MAX_PROBES: int = 4
-# - 인코더 품질 눈금. 정수 척도 인코더는 1.0, 소수 첫째 자리 인코더는 0.1(`snap_quality`와 같은 규칙)
+# - 인코더 품질 눈금. 정수 척도 인코더는 인코더 척도 1눈금(기준 척도 1/scale), 소수 첫째 자리 인코더는 0.1(`snap_quality`와 같은 규칙)
 QUALITY_GRANULARITY_INTEGER: float = 1.0
 QUALITY_GRANULARITY_DECIMAL: float = 0.1
 # - 6a-2 설정/화면이 그대로 쓰는 사유 코드. 문구는 서비스와 화면이 고름
@@ -41,9 +43,15 @@ DECISION_KEEP_DOWNSCALE: str = "downscale"
 _DOWNSCALE_WIN_REASONS: frozenset[str] = frozenset({COMPARE_CANDIDATE_ONLY_PASS, COMPARE_CANDIDATE_SMALLER})
 
 
-def quality_granularity(integer_scale: bool) -> float:
-    """인코더 척도에 따른 품질값 최소 간격 반환"""
-    return QUALITY_GRANULARITY_INTEGER if integer_scale else QUALITY_GRANULARITY_DECIMAL
+def quality_granularity(integer_scale: bool, encoder: str | None = None) -> float:
+    """인코더 척도에 따른 품질값 최소 간격 반환
+
+    - 정수 척도 인코더는 인코더 척도 1눈금이 기준 척도에서 `1 / scale` 간격이므로 그 값을 씀
+    """
+    if not integer_scale:
+        return QUALITY_GRANULARITY_DECIMAL
+    scale = encoder_quality_scale(encoder)
+    return QUALITY_GRANULARITY_INTEGER if scale <= 0 else QUALITY_GRANULARITY_INTEGER / scale
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,21 +162,23 @@ def search_quality(
     *,
     max_probes: int = TUNE_MAX_PROBES,
     integer_scale: bool = False,
+    encoder: str | None = None,
 ) -> TuneResult:
     """목표를 통과하는 가장 높은 품질값을 이진 탐색으로 찾음
 
     - 시작점은 주어진 구간의 중간(기본 호출은 기준 품질값과 보호 한도의 중간)
     - 통과하면 아래 경계를, 실패하면 위 경계를 옮기며 통과한 최고값만 후보로 남겨 실패한 값을 돌려주지 않음
     - 프로브 수 상한이나 인코더 눈금 미만 구간에서 멈추고, 아무 값도 통과하지 못하면 기준 품질값으로 되돌림
+    - 정수 척도 인코더는 인코더 척도 1눈금 단위로만 시험해 실제 인자와 같은 품질값을 잼
     """
     resolved_target = target if target is not None else TuneTarget()
     low_bound, high_bound = (low, high) if high >= low else (high, low)
-    granularity = quality_granularity(integer_scale)
+    granularity = quality_granularity(integer_scale, encoder)
     probes: list[QualityProbe] = []
     seen: set[float] = set()
 
     def _snap(value: float) -> float:
-        return snap_quality(value, q_min=low_bound, q_max=high_bound, integer_scale=integer_scale)
+        return snap_quality(value, q_min=low_bound, q_max=high_bound, integer_scale=integer_scale, encoder=encoder)
 
     lo = low_bound
     hi = high_bound

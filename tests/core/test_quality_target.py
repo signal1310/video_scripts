@@ -21,6 +21,7 @@ from src.core.quality_target import (
     protect_cq_value,
     quality_bitrate_k,
     quality_size_factor,
+    snap_quality,
     to_encoder_quality,
 )
 from src.core.smart_action import SmartAction
@@ -191,6 +192,64 @@ class TestEncoderScaleSlope(unittest.TestCase):
         self.assertEqual(effective_quality_bitrate_k("hevc_nvenc"), 5.8)
         self.assertEqual(effective_quality_bitrate_k("unknown"), QUALITY_BITRATE_K)
         self.assertEqual(effective_quality_bitrate_k(), QUALITY_BITRATE_K)
+
+
+class TestSnapQuality(unittest.TestCase):
+    """정수 척도 스냅이 인코더 척도 1눈금 격자에 맞는지 검증"""
+
+    def test_non_integer_scale_rounds_to_one_decimal(self) -> None:
+        self.assertEqual(snap_quality(24.44, q_min=22.0, q_max=28.0, integer_scale=False), 24.4)
+        self.assertEqual(snap_quality(30.0, q_min=22.0, q_max=28.0, integer_scale=False), 28.0)
+
+    def test_integer_scale_without_mapping_rounds_to_whole_number(self) -> None:
+        """매핑이 없는 정수 척도는 기준 척도를 그대로 정수로 반올림"""
+        self.assertEqual(snap_quality(24.4, q_min=22.0, q_max=28.0, integer_scale=True), 24.0)
+
+    def test_mapped_integer_scale_uses_every_encoder_tick(self) -> None:
+        """libsvtav1은 기준 22~28에서 CRF 11~24의 모든 눈금에 닿고, 마지막 매핑에서 값이 바뀌지 않음"""
+        reached: set[float] = set()
+        # - 기준 척도를 1/scale 간격으로 훑어 22~28 안에서 실제로 나올 수 있는 인코더 눈금을 모음
+        quality = 22.0
+        while quality <= 28.0:
+            snapped = snap_quality(
+                quality, q_min=22.0, q_max=28.0, integer_scale=True, encoder="libsvtav1"
+            )
+            mapped = to_encoder_quality(snapped, encoder="libsvtav1", integer_scale=True)
+            self.assertEqual(mapped, float(int(mapped)))
+            # 실제 FFmpeg 인자도 같은 정수로 나옴(부동소수 오차만 허용)
+            self.assertAlmostEqual(to_encoder_quality(snapped, encoder="libsvtav1"), mapped, places=9)
+            reached.add(mapped)
+            quality += 0.01
+        # - 옛 기준 척도 정수 반올림은 CRF 11, 13, 15, 18, 20, 23, 25만 냈음
+        self.assertEqual(reached, set(range(11, 25)))
+
+    def test_mapped_integer_scale_snaps_to_nearest_tick(self) -> None:
+        """기준 척도 값은 인코더 척도에서 가장 가까운 정수 눈금으로 옮겨짐"""
+        self.assertEqual(
+            to_encoder_quality(
+                snap_quality(22.0, q_min=22.0, q_max=28.0, integer_scale=True, encoder="libsvtav1"),
+                encoder="libsvtav1",
+                integer_scale=True,
+            ),
+            11.0,
+        )
+        self.assertEqual(
+            to_encoder_quality(
+                snap_quality(24.0, q_min=22.0, q_max=28.0, integer_scale=True, encoder="libsvtav1"),
+                encoder="libsvtav1",
+                integer_scale=True,
+            ),
+            15.0,
+        )
+
+    def test_mapped_integer_scale_keeps_bounds(self) -> None:
+        """격자에 맞춘 값도 [q_min, q_max] 밖으로 나가지 않음"""
+        for quality in (0.0, 18.0, 22.0, 25.3, 28.0, 33.0, 60.0):
+            snapped = snap_quality(
+                quality, q_min=22.0, q_max=28.0, integer_scale=True, encoder="libsvtav1"
+            )
+            self.assertGreaterEqual(snapped, 22.0)
+            self.assertLessEqual(snapped, 28.0)
 
 
 class TestCorrectedTargetAndMaxrate(unittest.TestCase):

@@ -14,6 +14,7 @@ from src.core.encode.encode_process import ProcessOutcome
 from src.core.encode.encode_progress import ProgressSample
 from src.core.encode.ffmpeg_command import build_sample_ffmpeg_args
 from src.core.encode.stream_layout import parse_stream_layout
+from src.core.quality_target import effective_quality_bitrate_k, to_encoder_quality
 from src.service.encode.encode_events import EVENT_PHASE, EVENT_PROGRESS, EncodeEvent
 from src.service.encode.encode_job import EncodeJob
 from src.service.encode.encode_outcome import EncodeAttempt
@@ -271,6 +272,44 @@ class TestEncodeQualityTuner(unittest.TestCase):
             )
         self.assertTrue(seen)
         self.assertEqual(set(seen), {"below_normal"})
+
+    def test_retry_watch_uses_encoder_scale_for_integer_tick(self) -> None:
+        """재시도 감시가 인코더 정수 눈금으로 스냅해 FFmpeg 인자에서 값이 바뀌지 않는지 검증"""
+        watch = RetryWatch(
+            forward=lambda _e: None,
+            duration_sec=60.0,
+            current_q=22.0,
+            q_max=28.0,
+            target_total_bytes=40_000_000,
+            slope_k=effective_quality_bitrate_k("libsvtav1"),
+            integer_scale=True,
+            request_retry=lambda _q: True,
+            encoder="libsvtav1",
+        )
+        watch(
+            EncodeEvent(
+                kind=EVENT_PROGRESS,
+                batch_id=1,
+                source_path="in.mp4",
+                sample=ProgressSample(
+                    frame=720,
+                    fps=30.0,
+                    quality=22.0,
+                    bitrate_kbps=5000.0,
+                    total_size_bytes=30_000_000,
+                    out_time_sec=24.0,
+                    speed=2.0,
+                    finished=False,
+                ),
+            )
+        )
+        retry_q = watch.retry_quality
+        assert retry_q is not None
+        self.assertGreaterEqual(retry_q, 22.0)
+        self.assertLessEqual(retry_q, 28.0)
+        mapped = to_encoder_quality(retry_q, encoder="libsvtav1", integer_scale=True)
+        self.assertEqual(mapped, float(int(mapped)))
+        self.assertAlmostEqual(to_encoder_quality(retry_q, encoder="libsvtav1"), mapped, places=9)
 
     def test_sample_group_process_propagates_pause_and_resume(self) -> None:
         """SampleGroupProcess가 등록된 프로세스에 일시중지와 재개를 전파하는지 검증"""

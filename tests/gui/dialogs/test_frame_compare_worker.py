@@ -28,6 +28,7 @@ from src.service.frame_compare_service import ExtractedFrames, FrameCompareFileM
 
 _APP = QApplication.instance() or QApplication([])
 _WAIT_SECONDS: float = 5.0
+_WAIT_DEBOUNCE_SECONDS: float = 0.4
 
 
 class _Extractor:
@@ -266,6 +267,57 @@ class ExtractionRunnerTests(unittest.TestCase):
         self.assertTrue(worker.wait(int(_WAIT_SECONDS * 1000)))
         _APP.processEvents()
         self.assertNotIn(worker, worker_module._RUNNING_WORKERS)
+
+    def test_requesting_the_loaded_frame_cancels_the_pending_debounce(self) -> None:
+        """불러온 시점을 다시 요청하면 대기 중인 디바운스 요청을 버리는지 검증"""
+        self.assertTrue(self.runner.request(_request(1.0)))
+        self._wait()
+        self.assertTrue(self.runner.request(_request(2.0, immediate=False)))
+        self.assertFalse(self.runner.request(_request(1.0)))
+        deadline = time.monotonic() + _WAIT_DEBOUNCE_SECONDS
+        while time.monotonic() < deadline:
+            _APP.processEvents()
+            time.sleep(0.01)
+        self.assertEqual(self.extractor.calls, [1.0])
+        self.assertEqual(len(self.loaded), 1)
+        self.assertEqual(self.loaded[0].time_sec, 1.0)
+        self.assertFalse(self.runner.busy)
+
+    def test_requesting_the_loaded_frame_discards_a_finished_worker_outcome(self) -> None:
+        """실행 중이던 다른 요청이 끝나며 대기시킨 결과를 버리는지 검증"""
+        started = threading.Event()
+        finish = threading.Event()
+
+        class BlockingExtractor(_Extractor):
+            def extract_pair(self, *args: object, **kwargs: object) -> ExtractedFrames:
+                if kwargs.get("time_sec") != 1.0:
+                    started.set()
+                    finish.wait(_WAIT_SECONDS)
+                return ExtractedFrames(original_bytes=b"a", compared_bytes=b"b")
+
+        runner = FrameCompareExtraction(BlockingExtractor())
+        self.addCleanup(runner.deleteLater)
+        self.addCleanup(runner.cancel)
+        loaded: list[ExtractOutcome] = []
+        runner.loaded.connect(loaded.append)
+        self.assertTrue(runner.request(_request(1.0)))
+        deadline = time.monotonic() + _WAIT_SECONDS
+        while not loaded and time.monotonic() < deadline:
+            _APP.processEvents()
+            time.sleep(0.01)
+        self.assertEqual(len(loaded), 1)
+        self.assertTrue(runner.request(_request(2.0)))
+        self.assertTrue(started.wait(_WAIT_SECONDS))
+        finish.set()
+        self.assertFalse(runner.request(_request(1.0)))
+        deadline = time.monotonic() + _WAIT_SECONDS
+        while runner.busy and time.monotonic() < deadline:
+            _APP.processEvents()
+            time.sleep(0.01)
+        _APP.processEvents()
+        self.assertEqual(len(loaded), 1)
+        self.assertEqual(loaded[0].time_sec, 1.0)
+        self.assertFalse(runner.busy)
 
     def test_stale_outcome_is_discarded(self) -> None:
         self.runner._request_id = 5

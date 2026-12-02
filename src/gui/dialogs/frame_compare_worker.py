@@ -189,8 +189,10 @@ class FrameCompareExtraction(QObject):
         """요청을 예약하고 실행을 시작했으면 참. 같은 요청을 이미 불러왔으면 거짓
 
         - 파일, 프레임 크기, 대상 키, 시점이 모두 같아야 이미 불러온 프레임을 재사용
+        - 이미 불러온 요청이면 예약과 진행 중인 추출을 취소해 뒤늦게 도착할 결과를 버림
         """
         if self._is_loaded(request):
+            self.cancel()
             return False
         self._pending = request
         if request.immediate:
@@ -214,9 +216,15 @@ class FrameCompareExtraction(QObject):
         )
 
     def cancel(self) -> None:
-        """예약과 진행 중인 추출을 취소하고 스레드 종료를 기다림"""
+        """예약과 진행 중인 추출을 취소하고 스레드 종료를 기다림
+
+        - 요청 번호를 올려 이미 대기 중인 완료 신호를 `_on_completed`가 버리게 함
+        - 이미 불러온 프레임(`_loaded`)은 그대로 두어 취소 뒤에도 재사용
+        """
         self._debounce.stop()
         self._pending = None
+        self._request_id += 1
+        self._active = None
         worker = self._worker
         self._worker = None
         if worker is not None:
@@ -235,7 +243,6 @@ class FrameCompareExtraction(QObject):
         if request is None:
             return
         self.cancel()
-        self._request_id += 1
         self._active = request
         self.started.emit()
         worker = FrameCompareWorker(

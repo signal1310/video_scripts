@@ -1,15 +1,18 @@
 import unittest
 
 from src.core.eta import (
+    FULL_PERCENT,
     MIN_SAMPLE_COUNT,
     RESTORE_EVALUATION_RANGE,
     RESTORE_SCAN_RANGE,
+    RESTORE_STAGE_WEIGHTS,
     ProgressEstimator,
     format_approx_duration,
     format_estimate_label,
     format_rate,
     format_remaining,
     scale_progress,
+    stage_progress_range,
 )
 
 
@@ -158,6 +161,31 @@ class TestScaleProgress(unittest.TestCase):
 
     def test_zero_total_does_not_divide_by_zero(self) -> None:
         self.assertEqual(scale_progress(0, 0, (60, 40)), 60)
+
+
+class TestStageProgressRange(unittest.TestCase):
+    """복원 2단계 하위 단계 구간이 60..100을 겹치지 않게 나눠 채우는지 검증"""
+
+    def test_stage_ranges_are_contiguous_and_fill_the_whole_range(self) -> None:
+        previous_end = RESTORE_EVALUATION_RANGE[0]
+        for stage, _weight in RESTORE_STAGE_WEIGHTS:
+            start, span = stage_progress_range(stage)
+            self.assertEqual(start, previous_end)
+            self.assertGreater(span, 0)
+            previous_end = start + span
+        self.assertEqual(previous_end, RESTORE_EVALUATION_RANGE[0] + RESTORE_EVALUATION_RANGE[1])
+
+    def test_stage_ranges_never_start_before_the_evaluation_range(self) -> None:
+        for stage, _weight in RESTORE_STAGE_WEIGHTS:
+            start, _span = stage_progress_range(stage)
+            self.assertGreaterEqual(start, RESTORE_EVALUATION_RANGE[0])
+
+    def test_unknown_stage_returns_the_full_range(self) -> None:
+        self.assertEqual(stage_progress_range("unknown"), RESTORE_EVALUATION_RANGE)
+
+    def test_last_stage_reaches_the_full_percent(self) -> None:
+        start, span = stage_progress_range(RESTORE_STAGE_WEIGHTS[-1][0])
+        self.assertEqual(start + span, FULL_PERCENT)
 
 
 class TestApproxFormatting(unittest.TestCase):

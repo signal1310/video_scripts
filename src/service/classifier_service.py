@@ -23,6 +23,13 @@ from src.core.analysis.prober import CancelCheck, ProgressCallback, resolve_ffpr
 from src.core.config import ClassifierConfig
 from src.core.encode.encode_impact import parse_stream_summary_layout
 from src.core.encode.encode_paths import excluded_folder_names
+from src.core.eta import (
+    PROGRESS_CHUNK_SIZE,
+    STAGE_EVALUATE,
+    STAGE_EVIDENCE,
+    STAGE_FRAME_CACHE,
+    StageProgressCallback,
+)
 from src.core.evaluation.classification_policy import (
     DEFAULT_CLASSIFICATION_POLICIES,
     ClassificationPolicy,
@@ -57,9 +64,50 @@ class DirScanInputs:
     saved_signature: DirSignature | None
 
 
+# - 파일별 stat/DB 조회 루프가 진행을 알리는 단위(파일 수)
+_PROGRESS_CHUNK_SIZE: int = PROGRESS_CHUNK_SIZE
+
+
+def _stage_reporter(
+    on_stage_progress: StageProgressCallback | None, stage: str, total: int
+) -> Callable[[int, int], None] | None:
+    """단계 이름을 붙인 (완료 수, 전체 수) 콜백을 만들어 넘김. 단계 콜백이 없으면 None"""
+    if on_stage_progress is None:
+        return None
+
+    def report(done: int, _total: int) -> None:
+        on_stage_progress(stage, done, total)
+
+    return report
+
+
+def _combine_stage_progress(
+    stage: str,
+    on_progress: Callable[[int, int], None] | None,
+    on_stage_progress: StageProgressCallback | None,
+) -> Callable[[int, int], None] | None:
+    """기존 진행 콜백과 단계 콜백을 함께 부르는 콜백을 만듦. 둘 다 없으면 None"""
+    if on_stage_progress is None:
+        return on_progress
+    if on_progress is None:
+        return lambda done, total: on_stage_progress(stage, done, total)
+
+    def report(done: int, total: int) -> None:
+        on_progress(done, total)
+        on_stage_progress(stage, done, total)
+
+    return report
+
+
 def _raise_if_cancelled(cancel_event: threading.Event | None) -> None:
     """취소 이벤트가 설정됐으면 작업 중단 예외를 냄"""
     if cancel_event is not None and cancel_event.is_set():
+        raise DomainInterruptedError(MSG_WORK_CANCELLED, code=ErrorCode.WORK_CANCELLED)
+
+
+def _raise_if_cancel_requested(is_cancelled: CancelCheck) -> None:
+    """취소 콜백이 참을 돌려주면 작업 중단 예외를 냄(함수형 취소 표시용)"""
+    if is_cancelled is not None and is_cancelled():
         raise DomainInterruptedError(MSG_WORK_CANCELLED, code=ErrorCode.WORK_CANCELLED)
 
 
@@ -75,8 +123,14 @@ def _resolve_encoded_evidence_for(
     videos: Sequence[VideoProps],
     db_path: str | None,
     current_name: str,
+    *,
+    on_progress: Callable[[int, int], None] | None = None,
+    is_cancelled: CancelCheck = None,
 ) -> tuple[tuple[str, ...], frozenset[str]]:
-    """인코딩 이력 DB에서 태그 이름 목록과 지문 일치 파일명 집합을 조회"""
+    """인코딩 이력 DB에서 태그 이름 목록과 지문 일치 파일명 집합을 조회
+
+    - 파일별 경로 확인 루프는 묶음마다 (완료 수, 전체 수)를 알리고 취소를 확인
+    """
     if db_path is None:
         return (current_name,), frozenset()
     out_hist = EncodeOutputHistory(db_path)
@@ -84,7 +138,12 @@ def _resolve_encoded_evidence_for(
         tag_names = tuple(dict.fromkeys((current_name, *out_hist.list_tag_names())))
         path_to_name: dict[str, str] = {}
         candidates: dict[str, int] = {}
-        for video in videos:
+        total = len(videos)
+        for index, video in enumerate(videos, start=1):
+            if index % _PROGRESS_CHUNK_SIZE == 0 or index == total:
+                _raise_if_cancel_requested(is_cancelled)
+                if on_progress is not None:
+                    on_progress(index, total)
             if video.fingerprint_lookup_size <= 0:
                 continue
             path = resolve_source_filepath(root_dir, video.filename)
@@ -118,6 +177,8 @@ def _resolve_frame_cache_for(
     crop_enabled: bool = True,
     thresholds: FrameAnalysisThresholds = DEFAULT_FRAME_ANALYSIS_THRESHOLDS,
     frame_targets_enabled: bool = True,
+    on_progress: Callable[[int, int], None] | None = None,
+    is_cancelled: CancelCheck = None,
 ) -> FrameCacheView:
     """화질 분석 캐시에서 잘라내기 확정 영상과 축소 후보 규격을 파일명별로 조회
 
@@ -128,6 +189,7 @@ def _resolve_frame_cache_for(
     - 사용자 지정 활성 화면은 자동 감지 결과와 영상별 제외, 전역 잘라내기 설정 끔을 덮어씀(VR 보호만 우선)
     - 어두운 근거로 지점을 무시한 영상은 사용자가 확인할 때까지 영상별 제외와 같은 경로로 자동 크롭을 보류
     - 활성 화면 면적이 현재 무시 상한을 넘으면 전체 프레임으로 되돌려 판정
+    - 파일별 stat 루프는 묶음마다 (완료 수, 전체 수)를 알리고 취소를 확인
     """
     empty = FrameCacheView({}, {}, {})
     if db_path is None:
@@ -139,15 +201,21 @@ def _resolve_frame_cache_for(
         entries: list[tuple[tuple[str, int, int], str]] = []
         path_by_name: dict[str, str] = {}
         size_by_name: dict[str, tuple[int, int]] = {}
-        for video in videos:
+        total = len(videos)
+        for index, video in enumerate(videos, start=1):
+            _raise_if_cancel_requested(is_cancelled)
             path = resolve_source_filepath(root_dir, video.filename)
             try:
                 stat = os.stat(path)
             except OSError:
-                continue
-            path_by_name[video.filename] = path
-            size_by_name[video.filename] = (video.width, video.height)
-            entries.append(((video.filename, stat.st_size, stat.st_mtime_ns), path))
+                stat = None
+            if stat is not None:
+                path_by_name[video.filename] = path
+                size_by_name[video.filename] = (video.width, video.height)
+                entries.append(((video.filename, stat.st_size, stat.st_mtime_ns), path))
+            if on_progress is not None and (index % _PROGRESS_CHUNK_SIZE == 0 or index == total):
+                on_progress(index, total)
+        _raise_if_cancel_requested(is_cancelled)
         excluded = store.load_crop_exclusions(list(path_by_name.values()))
         manual = store.load_manual_active_frames(
             {path: size_by_name[name] for name, path in path_by_name.items()}
@@ -350,12 +418,17 @@ class VideoClassifierService:
             self._store.close()
 
     def prepare_cache(
-        self, force_keyframe: bool = False, *, prescan: StoredRows | None = None
+        self,
+        force_keyframe: bool = False,
+        *,
+        prescan: StoredRows | None = None,
+        on_stage_progress: StageProgressCallback | None = None,
     ) -> TableCache:
         """인메모리 캐시의 유효성을 점검하고, 필요한 경우 키프레임 간격 정보를 추가로 로드하여 준비
 
         prescan은 시작 복원 판정이 이미 읽은 파일 목록과 저장 행. 목록 범위가 같은 때만 받고,
         넘어오면 행 조회와 디렉터리 재조회를 건너뛰어 새 분석이 같은 일을 두 번 하지 않게 함
+        on_stage_progress는 캐시/위치 확인 묶음마다 (단계, 완료 수, 전체 수)를 알림
         """
         need_keyframe: bool = self.include_keyframe or force_keyframe
         # - 판정 범위가 지금 분석 범위와 같을 때만 읽은 행과 목록을 재사용. 범위가 다르면 종전처럼 직접 조회
@@ -394,6 +467,7 @@ class VideoClassifierService:
                 prescan=reusable,
                 entries_out=entries,
                 ffprobe=resolve_ffprobe_executable(self.config.execution.ffprobe_path),
+                on_stage_progress=on_stage_progress,
             )
             self._reuse_store = True
             self._registry.put(
@@ -546,12 +620,21 @@ class VideoClassifierService:
         return self._store.sync_manual_target_designations(found, self.root_dir)
 
     def _resolve_encoded_evidence(
-        self, videos: Sequence[VideoProps]
+        self,
+        videos: Sequence[VideoProps],
+        *,
+        on_progress: Callable[[int, int], None] | None = None,
+        is_cancelled: CancelCheck = None,
     ) -> tuple[tuple[str, ...], frozenset[str]]:
         """인코딩 이력 DB에서 태그 이름 목록과 지문 일치 파일명 집합을 조회"""
         db_path = self._store.db_path if self._store is not None else None
         return _resolve_encoded_evidence_for(
-            self.root_dir, videos, db_path, self.config.execution.encode_tag_name
+            self.root_dir,
+            videos,
+            db_path,
+            self.config.execution.encode_tag_name,
+            on_progress=on_progress,
+            is_cancelled=is_cancelled,
         )
 
     def evaluate_all(
@@ -560,15 +643,24 @@ class VideoClassifierService:
         *,
         prescan: StoredRows | None = None,
         on_progress: Callable[[int, int], None] | None = None,
+        on_stage_progress: StageProgressCallback | None = None,
     ) -> SummaryReport:
         """현재 캐시에 등록된 모든 비디오 대상 종합 평가 수행 및 리포트 반환
 
         prescan은 시작 복원 판정이 읽은 결과. 캐시가 없어 새로 분석할 때 행 조회와 폴더 재조회를 줄임
         on_progress는 평가 묶음마다 (완료 수, 전체 수)를 알려 대량 목록에서도 진행률을 확정값으로 보여 줌
+        on_stage_progress는 캐시/이력/화질 캐시/평가 하위 단계마다 (단계, 완료 수, 전체 수)를 알림
         """
-        cache = self.prepare_cache(force_keyframe=ensure_keyframe, prescan=prescan)
+        cache = self.prepare_cache(
+            force_keyframe=ensure_keyframe, prescan=prescan, on_stage_progress=on_stage_progress
+        )
 
-        tag_names, matched_names = self._resolve_encoded_evidence(cache.data)
+        total = len(cache.data)
+        tag_names, matched_names = self._resolve_encoded_evidence(
+            cache.data,
+            on_progress=_stage_reporter(on_stage_progress, STAGE_EVIDENCE, total),
+            is_cancelled=self.on_is_cancelled,
+        )
         db_path = self._store.db_path if self._store is not None else None
         frame_cache = _resolve_frame_cache_for(
             self.root_dir,
@@ -580,6 +672,8 @@ class VideoClassifierService:
             crop_enabled=self.config.encode.crop_black_bars,
             thresholds=frame_thresholds_from_config(self.config),
             frame_targets_enabled=self.config.encode.auto_apply_frame_target,
+            on_progress=_stage_reporter(on_stage_progress, STAGE_FRAME_CACHE, total),
+            is_cancelled=self.on_is_cancelled,
         )
         return VideoEvaluator.evaluate_all(
             self.root_dir,
@@ -593,7 +687,7 @@ class VideoClassifierService:
             known_encode_tag_names=tag_names,
             encoded_history_filenames=matched_names,
             manual_active_frames=frame_cache.manual_frames,
-            on_progress=on_progress,
+            on_progress=_combine_stage_progress(STAGE_EVALUATE, on_progress, on_stage_progress),
         )
 
     def install_stored_cache(self, stored: StoredRows) -> None:
@@ -653,6 +747,7 @@ class VideoClassifierService:
                 crop_enabled=crop_enabled,
                 thresholds=frame_thresholds_from_config(config),
                 frame_targets_enabled=config.encode.auto_apply_frame_target,
+                is_cancelled=cancel_event.is_set if cancel_event is not None else None,
             )
             return VideoEvaluator.evaluate_all(
                 root_dir,

@@ -30,12 +30,53 @@ FULL_PERCENT: int = int(PERCENT_MULTIPLIER)
 RESTORE_SCAN_RANGE: ProgressRange = (0, 60)
 RESTORE_EVALUATION_RANGE: ProgressRange = (RESTORE_SCAN_RANGE[1], FULL_PERCENT - RESTORE_SCAN_RANGE[1])
 
+# - 복원 2단계 안에서 하위 단계가 차지하는 비중. 실제 소요가 큰 위치/캐시 확인과 화질 캐시 조회에 폭을 더 줌
+STAGE_LOCATE: str = "locate"
+STAGE_CACHE: str = "cache"
+STAGE_PROBE: str = "probe"
+STAGE_EVIDENCE: str = "evidence"
+STAGE_FRAME_CACHE: str = "frame_cache"
+STAGE_EVALUATE: str = "evaluate"
+
+RESTORE_STAGE_WEIGHTS: tuple[tuple[str, int], ...] = (
+    (STAGE_LOCATE, 14),
+    (STAGE_CACHE, 20),
+    (STAGE_PROBE, 12),
+    (STAGE_EVIDENCE, 4),
+    (STAGE_FRAME_CACHE, 30),
+    (STAGE_EVALUATE, 20),
+)
+
+StageProgressCallback = Callable[[str, int, int], None]
+
+# - 파일 목록을 훑는 루프가 묶음마다 진행을 알리는 단위(파일 수). 진행 보고를 나누는 곳들이 같은 값을 씀
+PROGRESS_CHUNK_SIZE: int = 500
+
 
 def scale_progress(done: int, total: int, progress_range: ProgressRange) -> int:
     """완료 수를 진행 구간 안 퍼센트로 환산하고 구간 밖으로 넘지 않게 클램프"""
     start, span = progress_range
     fraction = done / max(total, 1)
     return min(max(start + round(fraction * span), start), start + span)
+
+
+def stage_progress_range(stage: str, base: ProgressRange = RESTORE_EVALUATION_RANGE) -> ProgressRange:
+    """하위 단계 이름이 차지하는 진행 구간을 겹치지 않게 이어 붙여 계산
+
+    - 가중치 합과 구간 폭이 달라도 비중 비율로 나눠 마지막 단계가 구간 끝을 정확히 채움
+    - 모르는 단계는 구간 전체를 돌려줘 호출자가 표시 폭을 잃지 않게 함
+    """
+    total_weight = sum(weight for _name, weight in RESTORE_STAGE_WEIGHTS)
+    if total_weight <= 0:
+        return base
+    offset = 0
+    last_index = len(RESTORE_STAGE_WEIGHTS) - 1
+    for index, (name, weight) in enumerate(RESTORE_STAGE_WEIGHTS):
+        span = base[1] - offset if index == last_index else round(weight / total_weight * base[1])
+        if name == stage:
+            return (base[0] + offset, span)
+        offset += span
+    return base
 
 
 @dataclass(frozen=True, slots=True)

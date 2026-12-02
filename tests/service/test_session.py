@@ -223,10 +223,18 @@ class TestClassifierSession(unittest.TestCase):
                 patch.object(service, "prepare_cache") as prepare,
                 patch.object(service, "evaluate_all", return_value=MagicMock()) as evaluate,
             ):
-                session.get_summary_report(ensure_keyframe=True, prescan=prescan)
-            prepare.assert_called_once_with(force_keyframe=True, prescan=prescan)
+                stage = MagicMock()
+                session.get_summary_report(
+                    ensure_keyframe=True, prescan=prescan, on_stage_progress=stage
+                )
+            prepare.assert_called_once_with(
+                force_keyframe=True, prescan=prescan, on_stage_progress=stage
+            )
             evaluate.assert_called_once_with(
-                ensure_keyframe=True, prescan=prescan, on_progress=None
+                ensure_keyframe=True,
+                prescan=prescan,
+                on_progress=None,
+                on_stage_progress=stage,
             )
 
             progress = MagicMock()

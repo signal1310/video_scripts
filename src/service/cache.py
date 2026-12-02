@@ -12,6 +12,7 @@ from src.core.analysis.prober import (
     populate_keyframes,
     probe_directory,
 )
+from src.core.eta import STAGE_PROBE, StageProgressCallback
 from src.core.exceptions import DomainFileNotFoundError, ErrorCode
 from src.core.messages import format_invalid_root_dir_msg, format_keyframe_start
 from src.core.models import VideoProps
@@ -27,6 +28,25 @@ from src.service.analysis_store import AnalysisStore
 logger = logging.getLogger(__name__)
 
 DirSignature = tuple[tuple[str, int, int], ...]
+
+
+def _stage_probe_progress(
+    on_progress: ProgressCallback, on_stage_progress: StageProgressCallback | None
+) -> ProgressCallback:
+    """파일 프로빙 진행을 기존 콜백과 하위 단계 진행에 함께 알리는 콜백을 만듦
+
+    - 단계 콜백이 없으면 종전 콜백을 그대로 넘겨 일반 분석의 프로빙 진행과 표본 기록을 바꾸지 않음
+    """
+    if on_stage_progress is None:
+        return on_progress
+    if on_progress is None:
+        return lambda done, total, _name: on_stage_progress(STAGE_PROBE, done, total)
+
+    def report(done: int, total: int, filename: str) -> None:
+        on_progress(done, total, filename)
+        on_stage_progress(STAGE_PROBE, done, total)
+
+    return report
 
 
 def _normalize_root_key(root_dir: str, *, recursive: bool = False) -> str:
@@ -75,12 +95,14 @@ class TableCache:
         prescan: StoredRows | None = None,
         entries_out: list[FileEntry] | None = None,
         ffprobe: str = FFPROBE_EXECUTABLE_DEFAULT,
+        on_stage_progress: StageProgressCallback | None = None,
     ) -> "TableCache":
         """작업 폴더를 프로빙해 새 캐시를 생성
 
         콘솔 출력 없이 동작하므로 진행률 표시가 필요하면 on_progress를 전달
         prescan은 직전 판정이 읽은 저장 행으로, 같은 행 조회를 다시 하지 않게 함
         entries_out은 이번 조회의 파일 목록을 받아 호출자가 디렉터리 시그니처로 재사용
+        on_stage_progress는 캐시/위치 확인 묶음마다 (단계, 완료 수, 전체 수)를 알림
         """
         if not are_all_valid_dirs(root_dir):
             raise DomainFileNotFoundError(
@@ -89,11 +111,13 @@ class TableCache:
             )
 
         renamed: dict[str, str] = {}
+        # - 캐시 준비 중 파일 프로빙도 하위 단계 진행으로 함께 알려 복원 2단계 막대가 비지 않게 함
+        file_progress = _stage_probe_progress(on_progress, on_stage_progress)
         if store is None:
             data = probe_directory(
                 root_dir,
                 include_keyframe_interval=include_keyframe,
-                on_progress=on_progress,
+                on_progress=file_progress,
                 is_cancelled=is_cancelled,
                 recursive=recursive,
                 excluded_dirnames=excluded_dirnames,
@@ -105,7 +129,7 @@ class TableCache:
                 include_keyframe=include_keyframe,
                 store=store,
                 reuse_store=reuse_store,
-                on_progress=on_progress,
+                on_progress=file_progress,
                 is_cancelled=is_cancelled,
                 recursive=recursive,
                 excluded_dirnames=excluded_dirnames,
@@ -113,6 +137,7 @@ class TableCache:
                 entries_out=entries_out,
                 prescan=prescan,
                 ffprobe=ffprobe,
+                on_stage_progress=on_stage_progress,
             )
         return cls(root_dir, data, include_keyframe=include_keyframe, renamed_pairs=renamed)
 

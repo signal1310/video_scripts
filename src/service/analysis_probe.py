@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 
@@ -23,6 +23,7 @@ from src.core.analysis.probe_version_rules import (
 from src.core.analysis.prober import FFPROBE_EXECUTABLE_DEFAULT, CancelCheck, ProgressCallback, probe_files
 from src.core.analysis.storage_probe import concurrency_limit, default_worker_count, probe_storage
 from src.core.analysis.volume_identity import volume_location
+from src.core.eta import PROGRESS_CHUNK_SIZE, STAGE_CACHE, STAGE_LOCATE, StageProgressCallback
 from src.core.exceptions import DomainInterruptedError, ErrorCode
 from src.core.messages import (
     MSG_ANALYSIS_CANCELLED,
@@ -40,6 +41,7 @@ from src.core.probe_parser import (
 from src.core.workspace_paths import primary_root_dir, resolve_source_filepath
 from src.service.analysis_store import (
     AnalysisStore,
+    FileKey,
     LocationKey,
     LocationRecord,
     StoredEntry,
@@ -49,7 +51,6 @@ from src.service.analysis_store import (
 )
 
 logger = logging.getLogger(__name__)
-_DISPLAY_CHUNK_SIZE: int = 500
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,12 +104,14 @@ def probe_directory_with_store(
     entries_out: list[FileEntry] | None = None,
     prescan: StoredRows | None = None,
     ffprobe: str = FFPROBE_EXECUTABLE_DEFAULT,
+    on_stage_progress: StageProgressCallback | None = None,
 ) -> list[VideoProps]:
     """분석 캐시를 우선 사용해 작업 폴더 메타데이터를 수집하고 새로 분석한 결과를 저장
 
     reuse_store가 False면 기존 행을 읽지 않고 분석 결과로 덮어씀
     prescan은 직전 판정이 읽은 저장 행. 이름과 식별 키가 같은 행 조회를 다시 하지 않음
     entries_out을 넘기면 이번 조회에서 읽은 파일 목록을 채워 호출자가 디렉터리 시그니처로 재사용
+    on_stage_progress는 캐시/위치 확인 묶음마다 (단계, 완료 수, 전체 수)를 알려 대량 목록에서도 진행률을 채움
     """
     # - 폴더는 항상 다시 나열. 판정과 분석 사이에 바뀐 파일을 놓치지 않기 위함
     entries = list_file_entries(
@@ -122,29 +125,48 @@ def probe_directory_with_store(
         return []
     logger.info("%s", format_storage_kind(probe_storage(primary_root_dir(root_dir))))
 
+    total = len(entries)
     resolved: dict[str, VideoProps] = {}
-    pending: list[FileEntry] = entries
+    # - 캐시에서 얻지 못한 파일만 쌓음. 재사용 끔 경로는 전체 목록을 그대로 채움
+    pending: list[FileEntry] = []
     carried: dict[str, float] = {}
     raw: dict[str, bytes] = {}
     fingerprints: dict[str, str] = {}
-    locations = _entry_locations(root_dir, entries)
+    locations = _chunked_locations(root_dir, entries, on_stage_progress, is_cancelled)
     tier_hits = TierHits()
     if reuse_store:
-        located, pending, upgraded, carried, known = _resolve_by_location(
-            store, entries, locations, include_keyframe
-        )
+        upgrades: list[StoredEntry] = []
+        prescan_rows = _prescan_rows(prescan)
+        # - 판정이 읽은 행은 범위 색인을 묶음 루프 앞에서 한 번만 만들어, 묶음마다 전체 행을 다시 색인하지 않게 함
+        prescan_index = _scope_index(prescan_rows, root_dir) if prescan_rows is not None else None
+        for done, chunk in _entry_chunks(entries):
+            _raise_if_cancelled(is_cancelled)
+            located, remaining, located_upgrades, chunk_carried, known = _resolve_by_location(
+                store, chunk, locations, include_keyframe
+            )
+            tier_hits.location += len(located)
+            resolved.update(located)
+            fingerprints.update(known)
+            carried.update(chunk_carried)
+            named, remaining, name_upgrades, carried, known = _resolve_by_name(
+                store,
+                root_dir,
+                remaining,
+                include_keyframe,
+                prescan_rows,
+                carried,
+                prescan_index,
+            )
+            tier_hits.name += len(named)
+            resolved.update(named)
+            fingerprints.update(known)
+            upgrades.extend(located_upgrades)
+            upgrades.extend(name_upgrades)
+            pending.extend(remaining)
+            _report_stage(on_stage_progress, STAGE_CACHE, done, total)
+        # - 승격 저장은 묶음 조회가 모두 끝난 뒤 한 번에 반영해 DB 쓰기를 묶음 수만큼 늘리지 않음
+        store.apply((), upgrades, root_dir)
         _raise_if_cancelled(is_cancelled)
-        tier_hits.location = len(located)
-        resolved.update(located)
-        fingerprints.update(known)
-        named, pending, name_upgraded, carried, known = _resolve_by_name(
-            store, root_dir, pending, include_keyframe, _prescan_rows(prescan), carried
-        )
-        _raise_if_cancelled(is_cancelled)
-        tier_hits.name = len(named)
-        resolved.update(named)
-        fingerprints.update(known)
-        store.apply((), [*upgraded, *name_upgraded], root_dir)
         moved, pending, known = _resolve_by_fingerprint(
             store,
             root_dir,
@@ -157,6 +179,9 @@ def probe_directory_with_store(
         tier_hits.fingerprint = len(moved)
         resolved.update(moved)
         fingerprints.update(known)
+    else:
+        # - 재사용을 끄면 캐시 조회 없이 전체 목록을 그대로 프로빙하므로 복사하지 않고 참조만 옮김
+        pending = entries
     reused_count = len(resolved)
     logger.info(
         "%s",
@@ -409,10 +434,10 @@ def load_stored_rows(
     rows: list[VideoProps] = []
     legacy: set[str] = set()
     hits: list[StoredEntry] = []
-    for start in range(0, len(entries), _DISPLAY_CHUNK_SIZE):
+    for start in range(0, len(entries), PROGRESS_CHUNK_SIZE):
         if is_cancelled is not None and is_cancelled():
             return None
-        chunk = entries[start : start + _DISPLAY_CHUNK_SIZE]
+        chunk = entries[start : start + PROGRESS_CHUNK_SIZE]
         # - 볼륨 위치 계산은 폴더 단위로 캐시한 드라이브 조회를 쓰지만 묶음마다 취소 확인 뒤에 계산해 첫 진행 알림을 늦추지 않게 함
         located = _location_hits(store, chunk, _entry_locations(root_dir, chunk))
         pending = [entry for entry in chunk if entry.filename not in located]
@@ -429,7 +454,7 @@ def load_stored_rows(
             if is_legacy:
                 legacy.add(entry.filename)
         if on_progress is not None:
-            on_progress(min(start + _DISPLAY_CHUNK_SIZE, len(entries)), len(entries))
+            on_progress(min(start + PROGRESS_CHUNK_SIZE, len(entries)), len(entries))
     include_keyframe = bool(rows) and all(props.keyframe_interval is not None for props in rows)
     scope = RestoreScope(root_dir, recursive, tuple(excluded_dirnames))
     return StoredRows(
@@ -480,6 +505,38 @@ def _reuse_hit(hit: StoredEntry, include_keyframe: bool) -> tuple[VideoProps, bo
         recomputed = _recompute_from_raw(hit, include_keyframe)
         return recomputed.props, True
     return None
+
+
+def _entry_chunks(entries: Sequence[FileEntry]) -> Iterator[tuple[int, list[FileEntry]]]:
+    """파일 목록을 진행 알림 단위로 나눠 (완료 수, 묶음) 돌려줌"""
+    for start in range(0, len(entries), PROGRESS_CHUNK_SIZE):
+        yield min(start + PROGRESS_CHUNK_SIZE, len(entries)), list(entries[start : start + PROGRESS_CHUNK_SIZE])
+
+
+def _report_stage(
+    on_stage_progress: StageProgressCallback | None, stage: str, done: int, total: int
+) -> None:
+    """하위 단계 진행을 콜백이 있을 때만 알림"""
+    if on_stage_progress is not None:
+        on_stage_progress(stage, done, total)
+
+
+def _chunked_locations(
+    root_dir: str,
+    entries: Sequence[FileEntry],
+    on_stage_progress: StageProgressCallback | None,
+    is_cancelled: CancelCheck,
+) -> dict[str, LocationKey]:
+    """볼륨 위치 키를 묶음마다 계산하며 취소를 확인
+
+    - 파일마다 드라이브를 조회하므로 전체를 한 번에 계산하면 첫 진행 알림이 늦어짐
+    """
+    locations: dict[str, LocationKey] = {}
+    for done, chunk in _entry_chunks(entries):
+        _raise_if_cancelled(is_cancelled)
+        locations.update(_entry_locations(root_dir, chunk))
+        _report_stage(on_stage_progress, STAGE_LOCATE, done, len(entries))
+    return locations
 
 
 def _entry_locations(root_dir: str, entries: Sequence[FileEntry]) -> dict[str, LocationKey]:
@@ -598,14 +655,19 @@ def _resolve_by_name(
     include_keyframe: bool,
     prescan_rows: Sequence[StoredEntry] | None = None,
     carried: dict[str, float] | None = None,
+    precomputed_index: Mapping[FileKey, StoredEntry] | None = None,
 ) -> tuple[dict[str, VideoProps], list[FileEntry], list[StoredEntry], dict[str, float], dict[str, str]]:
     """이름과 식별 키가 같은 행을 재사용하고, 번호만 올려 써도 되는 옛 행은 현재 번호로 다시 저장할 목록을 반환
 
     - 반환값은 (재사용 결과, 남은 파일, 번호를 올려 저장할 행, 이어 받을 키프레임 값, 확인한 지문)
     - prescan_rows가 있으면 판정이 읽은 같은 행을 그대로 쓰고 DB를 다시 조회하지 않음. 이름이 같고 식별 키가 같은 행만 쓰므로 결과가 같음
+    - precomputed_index를 넘기면 묶음마다 판정 행 전체를 다시 색인하지 않고 그 색인을 그대로 씀
     """
-    stored = prescan_rows if prescan_rows is not None else store.fetch_by_names([entry.filename for entry in entries])
-    index = _scope_index(stored, root_dir)
+    if precomputed_index is not None:
+        index = precomputed_index
+    else:
+        stored = prescan_rows if prescan_rows is not None else store.fetch_by_names([entry.filename for entry in entries])
+        index = _scope_index(stored, root_dir)
 
     resolved: dict[str, VideoProps] = {}
     pending: list[FileEntry] = []

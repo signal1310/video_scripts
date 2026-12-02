@@ -7,6 +7,7 @@ import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
 
+from src.core.eta import STAGE_PROBE
 from src.core.models import VideoProps
 from src.service.cache import DEFAULT_CACHE_REGISTRY, CacheRegistry, TableCache
 from src.service.classifier_service import VideoClassifierService
@@ -34,6 +35,48 @@ class TestServiceAndCacheModule(unittest.TestCase):
             with patch("src.service.cache.probe_directory", return_value=[]), redirect_stdout(io.StringIO()) as out:
                 TableCache.probe(tmpdir, include_keyframe=False)
             self.assertNotIn("\r", out.getvalue())
+
+    def test_table_cache_probe_reports_each_file_probe_as_a_stage(self) -> None:
+        """캐시 준비의 파일 프로빙 진행이 probe 하위 단계로 함께 알려지는지 검증"""
+        stages: list[tuple[str, int, int]] = []
+        file_progress: list[tuple[int, int, str]] = []
+
+        def _fake_probe(*_args: object, on_progress: object = None, **_kwargs: object) -> list[VideoProps]:
+            assert callable(on_progress)
+            on_progress(1, 2, "a.mp4")
+            on_progress(2, 2, "b.mp4")
+            return []
+
+        with tempfile.TemporaryDirectory() as tmpdir, patch(
+            "src.service.cache.probe_directory", side_effect=_fake_probe
+        ):
+            TableCache.probe(
+                tmpdir,
+                include_keyframe=False,
+                on_progress=lambda d, t, name: file_progress.append((d, t, name)),
+                on_stage_progress=lambda stage, d, t: stages.append((stage, d, t)),
+            )
+
+        self.assertEqual(file_progress, [(1, 2, "a.mp4"), (2, 2, "b.mp4")])
+        self.assertEqual(stages, [(STAGE_PROBE, 1, 2), (STAGE_PROBE, 2, 2)])
+
+    def test_table_cache_probe_without_stage_callback_keeps_the_old_progress(self) -> None:
+        """단계 콜백이 없으면 파일 프로빙 콜백을 그대로 넘겨 일반 분석 진행을 바꾸지 않는지 검증"""
+        received: list[object] = []
+
+        def _fake_probe(*_args: object, on_progress: object = None, **_kwargs: object) -> list[VideoProps]:
+            received.append(on_progress)
+            return []
+
+        def callback(done: int, total: int, filename: str) -> None:
+            return None
+
+        with tempfile.TemporaryDirectory() as tmpdir, patch(
+            "src.service.cache.probe_directory", side_effect=_fake_probe
+        ):
+            TableCache.probe(tmpdir, include_keyframe=False, on_progress=callback)
+
+        self.assertEqual(received, [callback])
 
     def test_service_cache_isolation_across_multiple_root_dirs(self) -> None:
         """서로 다른 작업 디렉터리의 서비스 인스턴스가 각자의 공유 캐시를 덮어쓰지 않고 독립 보관함을 검증"""

@@ -26,9 +26,22 @@ class AnalyzeExecutorTests(unittest.TestCase):
 
         clf.include_keyframe_interval.assert_called_once_with(False)
         clf.get_summary_report.assert_called_once_with(
-            ensure_keyframe=False, prescan=stored, on_progress=None
+            ensure_keyframe=False, prescan=stored, on_progress=None, on_stage_progress=None
         )
         self.assertIsNotNone(outcome.report)
+
+    def test_fast_executor_forwards_stage_progress(self) -> None:
+        """빠른 분석 실행이 복원 하위 단계 진행 콜백을 그대로 넘기는지 검증"""
+        stored = StoredRows((), frozenset(), False)
+        clf = MagicMock()
+        clf.get_summary_report.return_value = make_report([])
+        stage = MagicMock()
+
+        _execute_analyze_fast(clf, stored, None, stage)
+
+        clf.get_summary_report.assert_called_once_with(
+            ensure_keyframe=False, prescan=stored, on_progress=None, on_stage_progress=stage
+        )
 
     def test_full_executor_forwards_prescan_rows(self) -> None:
         """정밀 분석 실행이 지연 준비 키프레임 모드와 판정 결과를 그대로 넘기는지 검증"""
@@ -40,7 +53,7 @@ class AnalyzeExecutorTests(unittest.TestCase):
 
         clf.include_keyframe_interval.assert_called_once_with(True, eager_prepare=False)
         clf.get_summary_report.assert_called_once_with(
-            ensure_keyframe=True, prescan=stored, on_progress=None
+            ensure_keyframe=True, prescan=stored, on_progress=None, on_stage_progress=None
         )
         self.assertIsNotNone(outcome.report)
 
@@ -90,6 +103,19 @@ class ClassifierWorkerTests(unittest.TestCase):
         worker.cancel()
         with self.assertRaisesRegex(InterruptedError, MSG_ANALYSIS_CANCELLED):
             worker._handle_evaluate_progress(500, 1000)
+
+    def test_stage_progress_signal_forwards_and_stops_on_cancel(self) -> None:
+        """하위 단계 진행 신호가 그대로 전달되고 취소 뒤에는 중단 예외를 내는지 검증"""
+        worker = self._worker()
+        seen: list[tuple[str, int, int]] = []
+        worker.stage_progress.connect(lambda *args: seen.append(args))
+
+        worker._handle_stage_progress("cache", 50, 100)
+        self.assertEqual(seen, [("cache", 50, 100)])
+
+        worker.cancel()
+        with self.assertRaisesRegex(InterruptedError, MSG_ANALYSIS_CANCELLED):
+            worker._handle_stage_progress("cache", 100, 100)
 
     def test_run_sets_callbacks_and_emits_the_report(self) -> None:
         """실행이 세션 콜백을 걸고 완료 결과를 신호로 넘기며 콜백을 되돌리는지 검증"""

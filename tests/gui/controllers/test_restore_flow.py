@@ -11,7 +11,16 @@ from PyQt6.QtCore import QObject
 from PyQt6.QtWidgets import QApplication
 
 from src.core.analysis.volume_identity import VolumeLocation
-from src.core.eta import RESTORE_EVALUATION_RANGE, RESTORE_SCAN_RANGE
+from src.core.eta import (
+    RESTORE_EVALUATION_RANGE,
+    RESTORE_SCAN_RANGE,
+    STAGE_CACHE,
+    STAGE_EVALUATE,
+    STAGE_FRAME_CACHE,
+    STAGE_LOCATE,
+    scale_progress,
+    stage_progress_range,
+)
 from src.gui.controllers import restore_flow as restore_flow_mod
 from src.gui.controllers.restore_flow import (
     RESTORE_LABEL,
@@ -332,12 +341,69 @@ class RestoreFlowEndToEndProgressTests(unittest.TestCase):
             evaluate_callback(500, 1000)
 
         values = [call.args[0] for call in host.set_progress.call_args_list]
-        self.assertEqual(values, [0, 30, RESTORE_SCAN_RANGE[1], 70, 80])
+        evaluate_range = stage_progress_range(STAGE_EVALUATE, RESTORE_EVALUATION_RANGE)
+        self.assertEqual(
+            values,
+            [
+                0,
+                30,
+                RESTORE_SCAN_RANGE[1],
+                scale_progress(250, 1000, evaluate_range),
+                scale_progress(500, 1000, evaluate_range),
+            ],
+        )
         self.assertEqual(values, sorted(values))
         host.set_progress_pending.assert_not_called()
         for call in host.set_progress.call_args_list:
             self.assertIn("%", call.args[1])
             self.assertIn("남", call.args[1])
+
+    def test_restore_flow_advances_through_hidden_phase2_stages(self) -> None:
+        """판정 뒤 캐시/화질 확인 하위 단계 진행이 60%에 멈추지 않고 막대를 채우는지 검증"""
+        host = MagicMock()
+        host.frame_analysis = MagicMock()
+        host.active_worker = None
+        tasks = TaskRunner(host)
+        session = MagicMock()
+        clf = MagicMock(root_dir="C:/work", recursive=False)
+        session.classifier = clf
+        flow = RestoreFlow(
+            session, tasks, QObject(), host.set_busy_state, host.set_status_text,
+            host.set_progress, MagicMock(), MagicMock(),
+        )
+
+        with (
+            patch.object(restore_flow_mod, "is_analyzed_dir", return_value=True),
+            patch.object(flow._resolver, "start"),
+            patch("src.gui.controllers.task_runner.ClassifierWorker") as worker_cls,
+            patch.object(TaskRunner, "_record_analyzed"),
+        ):
+            flow.start()
+            host.set_progress.reset_mock()
+            flow._on_scan_progress(1000, 1000)
+            flow.apply_resolved(_stored())
+
+            clf_worker = worker_cls.return_value
+            stage_callback = clf_worker.stage_progress.connect.call_args.args[0]
+            stage_callback(STAGE_LOCATE, 100, 100)
+            stage_callback(STAGE_CACHE, 100, 100)
+            stage_callback(STAGE_FRAME_CACHE, 100, 100)
+
+        values = [call.args[0] for call in host.set_progress.call_args_list]
+        self.assertEqual(values, sorted(values))
+        # 판정 끝 60%를 넘어 하위 단계가 각자 구간을 채우며 60%에 멈추지 않음
+        locate_end = stage_progress_range(STAGE_LOCATE, RESTORE_EVALUATION_RANGE)
+        cache_end = stage_progress_range(STAGE_CACHE, RESTORE_EVALUATION_RANGE)
+        frame_cache_end = stage_progress_range(STAGE_FRAME_CACHE, RESTORE_EVALUATION_RANGE)
+        self.assertEqual(
+            values[-3:],
+            [
+                locate_end[0] + locate_end[1],
+                cache_end[0] + cache_end[1],
+                frame_cache_end[0] + frame_cache_end[1],
+            ],
+        )
+        self.assertGreater(values[-1], RESTORE_SCAN_RANGE[1])
 
 
 if __name__ == "__main__":

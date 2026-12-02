@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterable, Sequence
 
 from src.core.analysis.prober import CancelCheck, ProgressCallback
 from src.core.config import ClassifierConfig
+from src.core.eta import StageProgressCallback
 from src.core.evaluation.classification_policy import ExceptionRule
 from src.core.evaluation.exception_rules import validate_exception_token
 from src.core.exceptions import DomainFileNotFoundError, DomainValueError, ErrorCode
@@ -333,17 +334,24 @@ class ClassifierSession:
         *,
         prescan: StoredRows | None = None,
         on_progress: Callable[[int, int], None] | None = None,
+        on_stage_progress: StageProgressCallback | None = None,
     ) -> SummaryReport:
         """현재 작업 폴더에 대한 구조화된 종합 분석 리포트 객체(SummaryReport)를 반환
 
         prescan은 시작 복원 판정이 이미 읽은 파일 목록과 저장 행. 복원에 이어지는 분석만 넘김
         on_progress는 평가 묶음마다 (완료 수, 전체 수)를 알려 대량 목록에서도 진행률을 확정값으로 보여 줌
+        on_stage_progress는 캐시/이력/화질 캐시/평가 하위 단계마다 (단계, 완료 수, 전체 수)를 알림
         """
-        self._service.prepare_cache(force_keyframe=ensure_keyframe, prescan=prescan)
+        self._service.prepare_cache(
+            force_keyframe=ensure_keyframe, prescan=prescan, on_stage_progress=on_stage_progress
+        )
         self.sync_designations()
         self._prune_manual_target_tiers()
         return self._service.evaluate_all(
-            ensure_keyframe=ensure_keyframe, prescan=prescan, on_progress=on_progress
+            ensure_keyframe=ensure_keyframe,
+            prescan=prescan,
+            on_progress=on_progress,
+            on_stage_progress=on_stage_progress,
         )
 
 

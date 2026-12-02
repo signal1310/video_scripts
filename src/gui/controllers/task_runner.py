@@ -17,11 +17,18 @@ from src.core.diagnostics.events import (
 )
 from src.core.eta import (
     FULL_PERCENT,
+    STAGE_CACHE,
+    STAGE_EVALUATE,
+    STAGE_EVIDENCE,
+    STAGE_FRAME_CACHE,
+    STAGE_LOCATE,
+    STAGE_PROBE,
     ProgressEstimator,
     ProgressRange,
     format_progress_tooltip,
     format_remaining,
     scale_progress,
+    stage_progress_range,
 )
 from src.core.formatting import format_duration_hms
 from src.core.messages import (
@@ -139,6 +146,16 @@ _ANALYZE_MODE_BY_TASK: dict[str, str] = {
 _RESTORE_EVALUATE_STATUS: str = "이전 분석 결과 복원 중"
 _EVALUATE_STATUS: str = "분석 중"
 
+# - 복원 2단계 하위 단계의 상태 줄 문구. 단계마다 무엇을 확인하는지 드러냄
+# - 평가는 evaluate_progress가 따로 그리므로 여기에 두지 않고, 표에 없는 단계는 표시하지 않음
+_STAGE_STATUS_TEXTS: dict[str, str] = {
+    STAGE_LOCATE: "이전 분석 위치 확인 중",
+    STAGE_CACHE: "이전 분석 캐시 확인 중",
+    STAGE_PROBE: "영상 정보 확인 중",
+    STAGE_EVIDENCE: "인코딩 이력 확인 중",
+    STAGE_FRAME_CACHE: "화질 분석 캐시 확인 중",
+}
+
 
 def format_completion_status(task_type: str, report: SummaryReport | None) -> str:
     """완료된 워커 작업 유형에 대응하는 하단 상태 표시 문자열을 생성"""
@@ -153,10 +170,14 @@ class TaskRunner:
         self._host = host
         self._estimator: ProgressEstimator = ProgressEstimator()
         self._eval_estimator: ProgressEstimator = ProgressEstimator()
+        # - 복원 2단계 하위 단계 진행률의 남은 시간 추정을 파일 프로빙 표본과 섞지 않음
+        self._stage_estimator: ProgressEstimator = ProgressEstimator()
+        self._last_stage: str = ""
         self._last_current: int = 0
         self._last_total: int = 0
         self._progress_range: ProgressRange | None = None
         self._last_pct: int = 0
+        self._last_status_text: str = ""
         self._restore: bool = False
         self._run_started: float = 0.0
         self._probe_seen: bool = False
@@ -206,10 +227,13 @@ class TaskRunner:
             return
         self._estimator.start()
         self._eval_estimator.start()
+        self._stage_estimator.start()
+        self._last_stage = ""
         self._last_current = 0
         self._last_total = 0
         self._progress_range = progress_range
         self._last_pct = progress_range[0] if progress_range is not None else 0
+        self._last_status_text = ""
         self._restore = restore
         self._run_started = time.monotonic()
         self._probe_seen = False
@@ -238,6 +262,7 @@ class TaskRunner:
         # - 평가 진행은 구간을 넘긴 복원 흐름에서만 막대에 이어 그림. 일반 분석은 종전처럼 파일 진행만 표시
         if progress_range is not None:
             worker.evaluate_progress.connect(self.handle_evaluate_progress)
+            worker.stage_progress.connect(self.handle_stage_progress)
         worker.task_completed.connect(
             lambda task_type, report: self.handle_completed(
                 task_type, report, restore=restore
@@ -299,19 +324,46 @@ class TaskRunner:
         self._probe_total = total
         progress_range = self._progress_range
         if progress_range is not None:
-            # - 복원 2단계는 파일 프로빙을 앞 절반 구간에만 그려 평가가 뒤 절반을 이어 받게 함
-            progress_range = (progress_range[0], progress_range[1] // 2)
-        self._emit_progress(current, total, f"[{current}/{total}] {filename}", progress_range)
+            # - 복원 2단계는 파일 프로빙이 자기 하위 구간만 채워 캐시/화질 확인이 뒤 구간을 이어 받게 함
+            progress_range = stage_progress_range(STAGE_PROBE, progress_range)
+        self._last_status_text = f"[{current}/{total}] {filename}"
+        self._emit_progress(current, total, self._last_status_text, progress_range)
+
+    def handle_stage_progress(self, stage: str, current: int, total: int) -> None:
+        """복원 2단계 하위 단계 진행을 자기 구간 안 퍼센트로 반영해 60% 정지 없이 단조 증가시킴
+
+        - 평가 진행은 evaluate_progress가 따로 받으므로 여기서는 무시해 같은 값을 두 번 그리지 않음
+        - 진행 구간이 없거나 표에 없는 단계는 세부 단계를 표시하지 않음(파일 진행만 씀)
+        - 남은 시간은 하위 단계 전용 추정기로 계산하고, 단계가 바뀔 때 추정을 새로 잡아 앞 단계의 큰 전체 수와 경과로 뒤 단계 ETA가 부풀지 않게 함
+        - 파일 프로빙은 handle_progress가 파일명 포함 상태 줄을 이미 갱신하므로 그 줄을 덮어쓰지 않음
+        """
+        progress_range = self._progress_range
+        if progress_range is None:
+            return
+        label = _STAGE_STATUS_TEXTS.get(stage)
+        if label is None:
+            return
+        if stage != self._last_stage:
+            self._last_stage = stage
+            self._stage_estimator.start()
+        if stage == STAGE_PROBE and self._last_status_text:
+            status_text = self._last_status_text
+        else:
+            status_text = f"{label} [{current}/{total}]"
+        self._emit_progress(
+            current,
+            total,
+            status_text,
+            stage_progress_range(stage, progress_range),
+            self._stage_estimator,
+        )
 
     def handle_evaluate_progress(self, current: int, total: int) -> None:
         """평가 묶음 진행을 표시줄과 남은 시간으로 반영하고, 이미 읽은 단계가 채운 진행률보다 뒤로 가지 않게 함"""
         progress_range = self._progress_range
         if progress_range is not None:
-            start, span = progress_range
-            # - 프로빙이 있었으면 남은 절반 구간에서, 없었으면 넘겨받은 전체 구간에서 평가 진행을 그림
-            progress_range = (
-                (start + span // 2, span - span // 2) if self._probe_seen else progress_range
-            )
+            # - 평가는 복원 2단계의 마지막 하위 구간을 이어 받음
+            progress_range = stage_progress_range(STAGE_EVALUATE, progress_range)
         if not self._eval_started:
             # - 평가 ETA가 프로빙 경과 시간으로 부풀지 않도록 첫 진입에서 추정을 새로 잡고 프로빙 표본을 고정
             self._probe_sec_per_item = (
@@ -330,12 +382,14 @@ class TaskRunner:
         total: int,
         status_text: str,
         progress_range: ProgressRange | None,
+        estimator: ProgressEstimator | None = None,
     ) -> None:
         """진행률을 진행 구간에 맞춰 계산하고 이전 값보다 작아지지 않게 표시"""
         effective_range = (0, FULL_PERCENT) if progress_range is None else progress_range
         pct = max(scale_progress(current, total, effective_range), self._last_pct)
         self._last_pct = pct
-        estimator = self._eval_estimator if self._eval_started else self._estimator
+        if estimator is None:
+            estimator = self._eval_estimator if self._eval_started else self._estimator
         estimate = estimator.estimate(current, total)
         self._host.set_progress(
             pct,

@@ -8,6 +8,7 @@ from typing import Any
 from unittest.mock import patch
 
 from src.core.analysis.volume_identity import VolumeLocation
+from src.core.eta import STAGE_CACHE, STAGE_LOCATE
 from src.core.exceptions import DomainInterruptedError
 from src.core.models import VideoProps
 from src.service import analysis_probe as probe_mod
@@ -329,7 +330,7 @@ class TestRestoreUsesFirstTwoTiers(_TierTestCase):
             return real(root_dir, chunk)
 
         with (
-            patch.object(probe_mod, "_DISPLAY_CHUNK_SIZE", 2),
+            patch.object(probe_mod, "PROGRESS_CHUNK_SIZE", 2),
             patch.object(probe_mod, "_entry_locations", side_effect=_counting),
         ):
             stored = probe_mod.load_stored_rows(self.store, self.root, on_progress=lambda d, t: progress.append((d, t)))
@@ -340,6 +341,45 @@ class TestRestoreUsesFirstTwoTiers(_TierTestCase):
             calls.clear()
             self.assertIsNone(probe_mod.load_stored_rows(self.store, self.root, is_cancelled=lambda: True))
         self.assertEqual(calls, [])
+
+    def test_probe_reports_cache_and_locate_stage_progress(self) -> None:
+        """캐시 준비가 위치 확인과 캐시 조회 하위 단계 진행을 알리는지 검증"""
+        for name in ("a.mp4", "b.mp4", "c.mp4"):
+            self._write(name, _CONTENT_A + name.encode())
+        stages: list[tuple[str, int, int]] = []
+
+        self._scan()
+        probe_mod.probe_directory_with_store(
+            self.root,
+            include_keyframe=False,
+            store=self.store,
+            reuse_store=True,
+            on_stage_progress=lambda stage, done, total: stages.append((stage, done, total)),
+        )
+
+        self.assertIn((STAGE_LOCATE, 3, 3), stages)
+        self.assertIn((STAGE_CACHE, 3, 3), stages)
+
+    def test_chunked_stage_progress_reports_each_chunk(self) -> None:
+        """위치 확인과 캐시 조회가 묶음 단위로 진행을 알리는지 검증"""
+        for name in ("a.mp4", "b.mp4", "c.mp4", "d.mp4", "e.mp4"):
+            self._write(name, _CONTENT_A + name.encode())
+        self._scan()
+        stages: list[tuple[str, int, int]] = []
+
+        with patch.object(probe_mod, "PROGRESS_CHUNK_SIZE", 2):
+            probe_mod.probe_directory_with_store(
+                self.root,
+                include_keyframe=False,
+                store=self.store,
+                reuse_store=True,
+                on_stage_progress=lambda stage, done, total: stages.append((stage, done, total)),
+            )
+
+        locate = [done for stage, done, _total in stages if stage == STAGE_LOCATE]
+        cache = [done for stage, done, _total in stages if stage == STAGE_CACHE]
+        self.assertEqual(locate, [2, 4, 5])
+        self.assertEqual(cache, [2, 4, 5])
 
     def test_load_stored_rows_writes_nothing(self) -> None:
         self._write("a.mp4", _CONTENT_A)
@@ -425,6 +465,35 @@ class TestPrescanReuse(_ProbeTestCase):
         )
         self.assertEqual(self.recorder.probed, [])
         self.assertEqual([p.filename for p in results], ["new_name.mp4"])
+
+    def test_prescan_scope_index_is_built_once_for_all_chunks(self) -> None:
+        """판정 행 범위 색인이 묶음마다 다시 만들어지지 않는지 검증"""
+        for index in range(5):
+            name = f"v{index}.mp4"
+            self._write(name, _CONTENT_A + name.encode())
+        self._scan()
+        stored = self._stored()
+        real = probe_mod._scope_index
+        calls: list[int] = []
+
+        def _counting(
+            stored_rows: Sequence[probe_mod.StoredEntry], root_dir: str
+        ) -> dict[probe_mod.FileKey, probe_mod.StoredEntry]:
+            calls.append(len(stored_rows))
+            return real(stored_rows, root_dir)
+
+        with (
+            patch.object(probe_mod, "PROGRESS_CHUNK_SIZE", 2),
+            patch.object(probe_mod, "_scope_index", side_effect=_counting),
+        ):
+            probe_mod.probe_directory_with_store(
+                self.root,
+                include_keyframe=False,
+                store=self.store,
+                prescan=stored,
+            )
+
+        self.assertEqual(calls, [5])
 
     def test_entries_out_returns_the_listed_files(self) -> None:
         """조회한 파일 목록을 넘겨 받아 디렉터리 시그니처로 쓸 수 있는지 검증"""

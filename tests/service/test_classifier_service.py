@@ -24,12 +24,14 @@ from src.core.config import (
 from src.core.encode.encode_gate import GatePurpose
 from src.core.encode_fingerprint import compute_encode_fingerprint
 from src.core.encode_tag import ENCODE_TAG_MODE_OFF, ENCODE_TAG_MODE_VISIBLE
+from src.core.eta import STAGE_EVALUATE, STAGE_EVIDENCE
 from src.core.exceptions import DomainInterruptedError
 from src.core.models import ActiveFrame, QualityZone
 from src.core.probe_parser import compress_probe_response
 from src.core.smart_action import DownscaleReason, SmartAction
 from src.core.workspace_paths import normalize_root_key
 from src.service import analysis_probe as probe_mod
+from src.service import classifier_service
 from src.service.analysis_probe import load_stored_rows
 from src.service.analysis_store import (
     ANALYSIS_TABLE_NAME,
@@ -168,6 +170,52 @@ class TestClassifierServiceEncodedEvidence(unittest.TestCase):
 
         self.assertEqual(seen, [(3, 3)])
 
+    def test_evaluate_all_reports_the_evaluation_stage_progress(self) -> None:
+        """evaluate_all이 평가 하위 단계 진행을 단계 이름과 함께 알리는지 검증"""
+        svc = self._service()
+        videos = [make_video(filename=f"v{index}.mp4") for index in range(3)]
+        self.registry.put(self.root, TableCache(self.root, videos, include_keyframe=False))
+        seen: list[tuple[str, int, int]] = []
+
+        svc.evaluate_all(
+            on_stage_progress=lambda stage, done, total: seen.append((stage, done, total))
+        )
+
+        evaluate_steps = [item for item in seen if item[0] == STAGE_EVALUATE]
+        self.assertEqual(evaluate_steps[-1], (STAGE_EVALUATE, 3, 3))
+
+    def test_stage_reporter_binds_the_stage_name_and_total(self) -> None:
+        """단계 보고 도우미가 단계 이름과 고정 전체 수를 붙여 넘기는지 검증"""
+        seen: list[tuple[str, int, int]] = []
+        reporter = classifier_service._stage_reporter(
+            lambda stage, done, total: seen.append((stage, done, total)), STAGE_EVIDENCE, 7
+        )
+        assert reporter is not None
+
+        reporter(3, 999)
+
+        self.assertEqual(seen, [(STAGE_EVIDENCE, 3, 7)])
+
+    def test_stage_reporter_is_none_without_a_stage_callback(self) -> None:
+        """단계 콜백이 없으면 단계 보고 도우미가 None인지 검증"""
+        self.assertIsNone(classifier_service._stage_reporter(None, STAGE_EVIDENCE, 7))
+
+    def test_combine_stage_progress_fans_out_to_both_callbacks(self) -> None:
+        """기존 진행 콜백과 단계 콜백이 모두 호출되는지 검증"""
+        plain: list[tuple[int, int]] = []
+        stages: list[tuple[str, int, int]] = []
+        combined = classifier_service._combine_stage_progress(
+            STAGE_EVALUATE,
+            lambda done, total: plain.append((done, total)),
+            lambda stage, done, total: stages.append((stage, done, total)),
+        )
+        assert combined is not None
+
+        combined(5, 9)
+
+        self.assertEqual(plain, [(5, 9)])
+        self.assertEqual(stages, [(STAGE_EVALUATE, 5, 9)])
+
     def test_cached_report_job_has_no_progress_parameter(self) -> None:
         """프로덕션 호출자가 없던 on_progress 인자를 캐시 재평가 경로에서 뺐는지 검증"""
         svc = self._service()
@@ -182,6 +230,22 @@ class TestClassifierServiceEncodedEvidence(unittest.TestCase):
         job = svc.cached_report_job()
         assert job is not None
         self.assertEqual(job().total_count, 2)
+
+    def test_cached_report_job_forwards_cancel_to_the_frame_cache_lookup(self) -> None:
+        """캐시 재평가 작업이 화질 캐시 조회에도 취소 확인을 넘기는지 검증"""
+        svc = self._service()
+        videos = [make_video(filename=f"v{index}.mp4") for index in range(2)]
+        self.registry.put(self.root, TableCache(self.root, videos, include_keyframe=False))
+        event = threading.Event()
+
+        with mock.patch.object(
+            classifier_service, "_resolve_frame_cache_for", wraps=_resolve_frame_cache_for
+        ) as frame_cache:
+            job = svc.cached_report_job(event)
+            assert job is not None
+            job()
+
+        self.assertEqual(frame_cache.call_args.kwargs["is_cancelled"], event.is_set)
 
     def test_v5_rows_upgrade_to_v6_with_zero_ffprobe_calls_and_fill_stream_summary(self) -> None:
         """5 -> 6 업그레이드 시 ffprobe 호출 0회, 저장 응답으로 stream_summary 보완, 키프레임 버전 유지를 검증"""

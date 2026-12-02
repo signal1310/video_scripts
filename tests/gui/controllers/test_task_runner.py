@@ -4,10 +4,34 @@ import time
 import unittest
 from unittest.mock import MagicMock, patch
 
+from src.core.eta import (
+    STAGE_CACHE,
+    STAGE_EVALUATE,
+    STAGE_FRAME_CACHE,
+    STAGE_LOCATE,
+    STAGE_PROBE,
+    ProgressEstimate,
+    ProgressEstimator,
+    scale_progress,
+    stage_progress_range,
+)
 from src.gui.controllers.task_runner import TaskRunner, format_completion_status
 from src.gui.controllers.worker import ClassifierWorker
 from src.gui.logging_bridge import GuiLogBridge
 from tests._factories import make_eval, make_report, make_video
+
+
+class _CountingEstimator(ProgressEstimator):
+    """estimate 호출을 세어 파일 진행 추정기가 하위 단계에 쓰이는지 확인하는 추정기"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: int = 0
+
+    def estimate(self, done: float, total: int) -> ProgressEstimate:
+        """호출을 세고 상위 구현에 그대로 맡김"""
+        self.calls += 1
+        return super().estimate(done, total)
 
 
 def _runner() -> tuple[TaskRunner, MagicMock]:
@@ -213,7 +237,15 @@ class TaskRunnerProgressTests(unittest.TestCase):
         runner.handle_evaluate_progress(100, 100)
 
         values = [call.args[0] for call in host.set_progress.call_args_list]
-        self.assertEqual(values, [60, 100])
+        evaluate_range = stage_progress_range(STAGE_EVALUATE, (60, 40))
+        self.assertEqual(
+            values,
+            [
+                scale_progress(0, 100, evaluate_range),
+                scale_progress(100, 100, evaluate_range),
+            ],
+        )
+        self.assertEqual(values[0], evaluate_range[0])
         for call in host.set_progress.call_args_list:
             self.assertIn("%", call.args[1])
             self.assertIn("남", call.args[1])
@@ -237,7 +269,11 @@ class TaskRunnerProgressTests(unittest.TestCase):
         runner.handle_evaluate_progress(10, 100)
 
         values = [call.args[0] for call in host.set_progress.call_args_list]
-        self.assertEqual(values, [96, 96])
+        evaluate_range = stage_progress_range(STAGE_EVALUATE, (60, 40))
+        self.assertEqual(
+            values,
+            [scale_progress(90, 100, evaluate_range), scale_progress(90, 100, evaluate_range)],
+        )
 
     def test_file_progress_without_range_still_reports_full_percent(self) -> None:
         """진행 구간을 넘기지 않은 일반 분석은 파일 진행을 0~100%로 계산하는지 검증"""
@@ -247,6 +283,158 @@ class TaskRunnerProgressTests(unittest.TestCase):
 
         self.assertEqual(host.set_progress.call_args.args[0], 30)
         host.set_status_text.assert_called_once_with("[3/10] clip.mp4")
+
+    def test_stage_progress_advances_the_restore_bar_between_stages(self) -> None:
+        """캐시/화질 확인 하위 단계 진행이 60%에서 멈추지 않고 각자 구간을 채우는지 검증"""
+        runner, host = _runner()
+        clf = MagicMock(root_dir="C:/dummy", recursive=False)
+        with (
+            patch("src.gui.controllers.task_runner.ClassifierWorker"),
+            patch.object(runner, "_record_analyzed"),
+        ):
+            runner.launch(
+                clf,
+                ClassifierWorker.TASK_ANALYZE_FAST,
+                restore=True,
+                progress_range=(60, 40),
+            )
+
+        runner.handle_stage_progress(STAGE_CACHE, 0, 100)
+        runner.handle_stage_progress(STAGE_CACHE, 100, 100)
+        runner.handle_stage_progress(STAGE_FRAME_CACHE, 100, 100)
+
+        values = [call.args[0] for call in host.set_progress.call_args_list]
+        cache_range = stage_progress_range(STAGE_CACHE, (60, 40))
+        frame_cache_range = stage_progress_range(STAGE_FRAME_CACHE, (60, 40))
+        self.assertEqual(values[0], cache_range[0])
+        self.assertEqual(values[1], cache_range[0] + cache_range[1])
+        self.assertEqual(values[2], frame_cache_range[0] + frame_cache_range[1])
+        self.assertEqual(values, sorted(values))
+        self.assertGreater(values[0], 60)
+
+    def test_stage_progress_is_ignored_for_ordinary_analysis(self) -> None:
+        """진행 구간이 없는 일반 분석은 하위 단계 진행을 표시하지 않는지 검증"""
+        runner, host = _runner()
+
+        runner.handle_stage_progress(STAGE_CACHE, 50, 100)
+
+        host.set_progress.assert_not_called()
+
+    def test_stage_progress_ignores_the_evaluation_stage(self) -> None:
+        """평가 단계는 evaluate_progress가 그리므로 하위 단계 진행에서 건너뛰는지 검증"""
+        runner, host = _runner()
+        clf = MagicMock(root_dir="C:/dummy", recursive=False)
+        with (
+            patch("src.gui.controllers.task_runner.ClassifierWorker"),
+            patch.object(runner, "_record_analyzed"),
+        ):
+            runner.launch(
+                clf,
+                ClassifierWorker.TASK_ANALYZE_FAST,
+                restore=True,
+                progress_range=(60, 40),
+            )
+
+        runner.handle_stage_progress(STAGE_EVALUATE, 50, 100)
+
+        host.set_progress.assert_not_called()
+
+    def test_stage_progress_uses_a_separate_estimator(self) -> None:
+        """하위 단계 진행이 파일 프로빙 추정기를 쓰지 않아 분석 이력 기록 표본이 유지되는지 검증"""
+        runner, _host = _runner()
+        counting = _CountingEstimator()
+        runner._estimator = counting
+        clf = MagicMock(root_dir="C:/dummy", recursive=False)
+        with (
+            patch("src.gui.controllers.task_runner.ClassifierWorker"),
+            patch.object(runner, "_record_analyzed"),
+        ):
+            runner.launch(
+                clf,
+                ClassifierWorker.TASK_ANALYZE_FAST,
+                restore=True,
+                progress_range=(60, 40),
+            )
+
+        runner.handle_progress(10, 10, "a.mp4")
+        runner.handle_progress(30, 30, "b.mp4")
+        seeded = runner._estimator.seconds_per_item(100)
+        self.assertIsNotNone(seeded)
+        probe_calls = counting.calls
+
+        runner.handle_stage_progress(STAGE_CACHE, 50, 100)
+
+        self.assertEqual(counting.calls, probe_calls)
+        self.assertEqual(runner._estimator.seconds_per_item(100), seeded)
+
+    def test_stage_change_restarts_the_stage_estimator(self) -> None:
+        """단계가 바뀔 때만 하위 단계 추정을 새로 잡아 앞 단계 표본이 뒤 단계 ETA를 부풀리지 않게 하는지 검증"""
+        runner, host = _runner()
+        clf = MagicMock(root_dir="C:/dummy", recursive=False)
+        with (
+            patch("src.gui.controllers.task_runner.ClassifierWorker"),
+            patch.object(runner, "_record_analyzed"),
+        ):
+            runner.launch(
+                clf,
+                ClassifierWorker.TASK_ANALYZE_FAST,
+                restore=True,
+                progress_range=(60, 40),
+            )
+
+        with patch.object(runner._stage_estimator, "start") as restart:
+            runner.handle_stage_progress(STAGE_LOCATE, 10, 100)
+            runner.handle_stage_progress(STAGE_LOCATE, 20, 100)
+            runner.handle_stage_progress(STAGE_CACHE, 5, 100)
+            runner.handle_stage_progress(STAGE_CACHE, 6, 100)
+
+        self.assertEqual(restart.call_count, 2)
+        host.set_status_text.assert_called_with("이전 분석 캐시 확인 중 [6/100]")
+
+    def test_probe_stage_keeps_the_current_file_status_line(self) -> None:
+        """파일 프로빙 단계 진행이 파일명이 든 상태 줄을 덮어쓰지 않는지 검증"""
+        runner, host = _runner()
+        clf = MagicMock(root_dir="C:/dummy", recursive=False)
+        with (
+            patch("src.gui.controllers.task_runner.ClassifierWorker"),
+            patch.object(runner, "_record_analyzed"),
+        ):
+            runner.launch(
+                clf,
+                ClassifierWorker.TASK_ANALYZE_FAST,
+                restore=True,
+                progress_range=(60, 40),
+            )
+
+        runner.handle_progress(7, 300, "clip.mp4")
+        host.set_status_text.reset_mock()
+
+        runner.handle_stage_progress(STAGE_PROBE, 7, 300)
+
+        host.set_status_text.assert_called_once_with("[7/300] clip.mp4")
+
+    def test_stage_progress_ignores_an_unmapped_stage(self) -> None:
+        """표에 없는 단계 이름은 전체 구간 폴백 없이 표시하지 않는지 검증"""
+        runner, host = _runner()
+        clf = MagicMock(root_dir="C:/dummy", recursive=False)
+        with (
+            patch("src.gui.controllers.task_runner.ClassifierWorker"),
+            patch.object(runner, "_record_analyzed"),
+        ):
+            runner.launch(
+                clf,
+                ClassifierWorker.TASK_ANALYZE_FAST,
+                restore=True,
+                progress_range=(60, 40),
+            )
+
+        host.set_progress.reset_mock()
+        host.set_status_text.reset_mock()
+
+        runner.handle_stage_progress("알 수 없는 단계", 5, 10)
+
+        host.set_progress.assert_not_called()
+        host.set_status_text.assert_not_called()
 
 
 class TaskRunnerPhaseSplitTests(unittest.TestCase):
@@ -273,8 +461,18 @@ class TaskRunnerPhaseSplitTests(unittest.TestCase):
         runner.handle_evaluate_progress(1500, 1500)
 
         values = [call.args[0] for call in host.set_progress.call_args_list]
-        # 파일 프로빙 60..80%, 평가 80..100% 구간으로 이어지고 100% 핀 고정이 없음
-        self.assertEqual(values, [70, 80, 83, 100])
+        # 파일 프로빙은 자기 하위 구간만, 평가는 마지막 하위 구간을 이어 받아 100% 핀 고정이 없음
+        probe_range = stage_progress_range(STAGE_PROBE, (60, 40))
+        evaluate_range = stage_progress_range(STAGE_EVALUATE, (60, 40))
+        self.assertEqual(
+            values,
+            [
+                scale_progress(30, 60, probe_range),
+                scale_progress(60, 60, probe_range),
+                scale_progress(250, 1500, evaluate_range),
+                100,
+            ],
+        )
         self.assertEqual(values, sorted(values))
 
     def test_probe_total_change_resets_the_bar_for_ordinary_analysis(self) -> None:

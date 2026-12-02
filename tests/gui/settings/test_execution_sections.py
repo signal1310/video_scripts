@@ -162,10 +162,10 @@ class ExecutionTabPanelTests(GuiTestCase):
         )
 
     def test_rows_cover_every_execution_key_and_the_two_encode_keys(self) -> None:
-        """실행 설정 17개 필드마다 행이 있고, 목표 인코딩 방식, 기준 배속, 품질값 정밀 결정 행이 추가로 있는지 검증"""
+        """실행 설정 18개 필드마다 행이 있고, 목표 인코딩 방식, 기준 배속, 품질값 정밀 결정 행이 추가로 있는지 검증"""
         panel = self._panel()
         self.assertEqual(panel.row_keys, _EXECUTION_KEYS | _ENCODE_KEYS)
-        self.assertEqual(len(_EXECUTION_KEYS), 17)
+        self.assertEqual(len(_EXECUTION_KEYS), 18)
 
     def test_every_row_has_a_tooltip(self) -> None:
         """모든 설정 행에 세부 설명 툴팁이 있는지 검증"""
@@ -339,6 +339,26 @@ class ExecutionTabPanelTests(GuiTestCase):
             [(combo.itemText(index), combo.itemData(index)) for index in range(combo.count())],
             list(PRECISE_QUALITY_MODE_CHOICES),
         )
+
+    def test_precise_time_budget_row_is_in_the_auto_quality_card(self) -> None:
+        """정밀 결정 제한 시간 행이 자동 품질 조절 및 중단 기준 카드 안에서 값 왕복과 초기화를 지원하는지 검증"""
+        panel = self._panel()
+        row = panel.rows["execution.precise_tune_time_budget_sec"]
+        card = _ancestor_of_type(row, SettingsGroupCard)
+        self.assertIsInstance(card, SettingsGroupCard)
+        assert isinstance(card, SettingsGroupCard)
+        self.assertEqual(card.title_text, "자동 품질 조절 및 중단 기준")
+        self.assertEqual(panel.spin_precise_time_budget.value(), 120.0)
+
+        cfg = _non_default_config()
+        cfg.precise_tune_time_budget_sec = 180.0
+        panel.load(cfg, _non_default_encode())
+        self.assertEqual(panel.spin_precise_time_budget.value(), 180.0)
+        self.assertEqual(panel.read().precise_tune_time_budget_sec, 180.0)
+
+        row.reset_to_default()
+        self.assertEqual(panel.spin_precise_time_budget.value(), 120.0)
+        self.assertEqual(panel.read().precise_tune_time_budget_sec, 120.0)
 
     def test_priority_and_name_conflict_are_in_the_advanced_section(self) -> None:
         """인코딩 우선순위, 같은 이름, 태그 이름, FFmpeg 경로가 고급 설정 접이식 영역 안에 있는지 검증"""

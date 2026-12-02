@@ -64,6 +64,7 @@ from src.gui.settings.execution_texts import (
     TOOLTIP_KEEP_ENCODE_DESIGNATION,
     TOOLTIP_NAME_CONFLICT,
     TOOLTIP_OUTPUT_DIR,
+    TOOLTIP_PRECISE_TIME_BUDGET,
     TOOLTIP_PREVENT_SLEEP,
     TOOLTIP_PRIORITY,
     TOOLTIP_RESULT_POLICY,
@@ -335,6 +336,11 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             self.rows, card_auto, EncodeConfig, "precise_quality_mode", _PRECISE_MODE_TITLE,
             _TOOLTIP_PRECISE_MODE, PRECISE_QUALITY_MODE_CHOICES, row_key=_PRECISE_MODE_KEY,
         )
+        self.spin_precise_time_budget = make_float_spin_row(
+            self.rows, card_auto, ExecutionConfig, "precise_tune_time_budget_sec",
+            "정밀 결정 제한 시간", TOOLTIP_PRECISE_TIME_BUDGET, 10.0, 0, "초",
+            row_key="execution.precise_tune_time_budget_sec",
+        )
         section_advanced.add_widget(card_auto)
 
         card_detail = SettingsGroupCard(icon_name="file-text", title=_CARD_DETAIL_TITLE)
@@ -523,6 +529,7 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             self.spin_sample_discard.setValue(round(cfg.sample_saving_discard_factor * PERCENT_SCALE))
             self.spin_early_stop.setValue(round(cfg.early_stop_margin * PERCENT_SCALE))
             _select_data(self.combo_precise_mode, encode.precise_quality_mode)
+            self.spin_precise_time_budget.setValue(cfg.precise_tune_time_budget_sec)
             self._tag_name = cfg.encode_tag_name
             self.edit_tag_name.setText(cfg.encode_tag_name)
             self.lbl_tag_error.setVisible(False)
@@ -558,6 +565,9 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             sample_saving_discard_factor=self.spin_sample_discard.value() / PERCENT_SCALE,
             early_stop_margin=self.spin_early_stop.value() / PERCENT_SCALE,
             keep_encode_designation_separate=bool(self.combo_keep_designation.currentData()),
+            precise_tune_time_budget_sec=round(
+                self.spin_precise_time_budget.value(), FLOAT_SETTING_ROUND_DIGITS
+            ),
         )
 
     def encode_values(self) -> dict[str, object]:

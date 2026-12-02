@@ -20,6 +20,7 @@ from src.core.encode.encode_concurrency import AUTO_JOBS_CPU, AUTO_JOBS_HARDWARE
 from src.core.encode.ffmpeg_capability import MIN_FFMPEG_VERSION
 from src.core.encode_tag import ENCODE_TAG_MODE_HIDDEN, ENCODE_TAG_MODE_OFF, ENCODE_TAG_MODE_VISIBLE
 from src.core.encoder_specs import ENCODE_FAMILY_LABELS, keep_container_block_reason, keep_container_exts
+from src.core.quality_target import TUNE_TIME_BUDGET_SEC
 
 CODEC_AVAILABLE_TEXT: str = "이 PC에서 사용 가능"
 CODEC_UNAVAILABLE_PREFIX: str = "이 PC에서 사용할 수 없음: "
@@ -102,6 +103,13 @@ TOOLTIP_KEEP_ENCODE_DESIGNATION: str = (
     "인코딩 지정한 영상이 별도 폴더에 저장 모드로 인코딩이 끝나도 지정을 유지합니다. "
     "같은 영상을 다시 인코딩할 때 씁니다. 원본 교체와 원본 보관 후 교체 모드에서는 "
     "설정과 관계없이 파일이 교체되면 지정이 항상 해제됩니다."
+)
+TOOLTIP_PRECISE_TIME_BUDGET: str = (
+    "품질값 정밀 결정에서 영상 한 개에 쓸 최대 시간입니다. "
+    "이 시간을 넘기면 정밀 탐색을 멈추고, 그때까지 화질 기준을 통과한 가장 높은 품질값으로 인코딩합니다. "
+    "통과한 값이 없으면 계획한 기준 품질값을 그대로 씁니다. "
+    "끝까지 수렴하지 못한 측정은 저장하지 않으므로 다음 실행에서 다시 잽니다. "
+    f"기본값은 {TUNE_TIME_BUDGET_SEC:.0f}초입니다."
 )
 KEEP_ENCODE_DESIGNATION_CHOICES: tuple[tuple[str, bool], ...] = (
     ("사용 안 함 (기본)", False),

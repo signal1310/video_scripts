@@ -63,6 +63,11 @@ _INTEGER_SCALE_HALF: float = 0.5
 _GRID_TOLERANCE_FACTOR: float = 1e-9
 # - 소수 척도 품질값 표기 자릿수(소수 첫째 자리)
 QUALITY_DECIMAL_PLACES: int = 1
+# - 영상 한 개 품질값 정밀 결정에 쓸 기본 실행 시간 예산(초). 넘긴 탐색은 그때까지의 결과로 멈춤
+TUNE_TIME_BUDGET_SEC: float = 120.0
+# - 설정에서 고를 수 있는 정밀 결정 시간 예산 하한과 상한(초)
+TUNE_TIME_BUDGET_MIN_SEC: float = 10.0
+TUNE_TIME_BUDGET_MAX_SEC: float = 600.0
 
 
 def quality_bitrate_k(encoder: str | None = None) -> float:

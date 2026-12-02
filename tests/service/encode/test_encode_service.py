@@ -44,7 +44,7 @@ from src.core.evaluation.sample_tuner import (
     TuneResult,
     TuneTarget,
 )
-from src.core.quality_target import PROTECT_CQ_DELTA_MAX
+from src.core.quality_target import PROTECT_CQ_DELTA_MAX, TUNE_TIME_BUDGET_SEC
 from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY, RESOLUTION_TIER_BY_KEY
 from src.core.smart_action import SmartAction
 from src.core.workspace_paths import normalize_root_key
@@ -1993,6 +1993,14 @@ class TestPreciseQualityTuneFlow(_ServiceCase):
         )
         precise_tuner = self._runner(settings)._precise_tuner()
         self.assertEqual(precise_tuner._target, TuneTarget(vmaf_min=99.0, ssim_min=0.999))
+
+    def test_settings_time_budget_reaches_the_tuner(self) -> None:
+        """배치 설정의 정밀 결정 제한 시간이 실제 정밀 결정 실행기로 전달되는지 확인"""
+        settings = dataclasses.replace(self._settings(), precise_tune_time_budget_sec=180.0)
+        precise_tuner = self._runner(settings)._precise_tuner()
+        self.assertEqual(precise_tuner._time_budget_sec, 180.0)
+        default_tuner = self._runner(self._settings())._precise_tuner()
+        self.assertEqual(default_tuner._time_budget_sec, TUNE_TIME_BUDGET_SEC)
 
     def test_keyframe_fix_purpose_never_calls_the_tuner(self) -> None:
         path = self._source()

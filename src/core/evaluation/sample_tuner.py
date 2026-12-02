@@ -13,6 +13,7 @@ from src.core.quality_target import (
     PROTECT_CQ_DELTA_MAX,
     ROUNDTRIP_SSIM_THRESHOLD,
     ROUNDTRIP_VMAF_THRESHOLD,
+    TUNE_TIME_BUDGET_SEC,
     encoder_quality_scale,
     format_cq_value,
     snap_quality,
@@ -26,8 +27,8 @@ from src.core.quality_target import (
 SAMPLE_TUNER_VERSION: int = 6
 # - 결정 18: 영상당 3~4회 샘플 인코딩을 넘기지 않음
 TUNE_MAX_PROBES: int = 4
-# - 영상 한 개 정밀 결정에 쓸 실행 시간 예산(초). 제한 시간을 넘긴 탐색은 그때까지의 결과로 멈춤
-TUNE_TIME_BUDGET_SEC: float = 120.0
+# - 영상 한 개 정밀 결정에 쓸 실행 시간 예산(초). 정의는 `quality_target`이 단일 기준이며 여기서 재노출
+# - 제한 시간을 넘긴 탐색은 그때까지의 결과로 멈춤
 # - 인코더 품질 눈금. 정수 척도 인코더는 인코더 척도 1눈금(기준 척도 1/scale), 소수 첫째 자리 인코더는 0.1(`snap_quality`와 같은 규칙)
 QUALITY_GRANULARITY_INTEGER: float = 1.0
 QUALITY_GRANULARITY_DECIMAL: float = 0.1

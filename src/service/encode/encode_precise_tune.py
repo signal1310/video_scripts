@@ -29,7 +29,7 @@ from src.core.evaluation.sample_tuner import (
     format_comparison_reason,
     format_result_reason,
 )
-from src.core.quality_target import format_cq_value
+from src.core.quality_target import TUNE_TIME_BUDGET_SEC, format_cq_value
 from src.service.encode.encode_events import (
     EVENT_PHASE,
     PHASE_PRECISE_TUNE,
@@ -163,6 +163,7 @@ class PreciseQualityTuner:
         process_priority: str | None = None,
         scan_black_ratios: BlackRatioScan | None = None,
         target: TuneTarget | None = None,
+        time_budget_sec: float = TUNE_TIME_BUDGET_SEC,
     ) -> None:
         self._ffmpeg: str = ffmpeg_exec
         self._factory: ProcessFactory = process_factory
@@ -174,6 +175,8 @@ class PreciseQualityTuner:
         self._compare: CompareCall = compare if compare is not None else compare_downscale_cached
         self._delta_max: float | None = delta_max
         self._priority: str | None = process_priority
+        # - 영상 한 개 정밀 탐색의 최대 경과 시간. 넘기면 그때까지의 결과로 멈춤
+        self._time_budget_sec: float = time_budget_sec
         # - 배치 설정의 화질 기준을 그대로 써서 정밀 탐색과 축소 비교가 같은 목표로 판정하게 함
         self._target: TuneTarget = target if target is not None else TuneTarget()
         self._scan_black_ratios: BlackRatioScan = (
@@ -218,6 +221,7 @@ class PreciseQualityTuner:
             delta_max=self._delta_max,
             black_ratios=black_ratios,
             process_priority=self._priority,
+            max_elapsed_sec=self._time_budget_sec,
         )
         if self._abort.is_set():
             return None

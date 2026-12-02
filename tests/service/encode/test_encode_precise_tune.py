@@ -29,6 +29,7 @@ from src.core.evaluation.sample_tuner import (
     compare_downscale,
     format_comparison_reason,
 )
+from src.core.quality_target import TUNE_TIME_BUDGET_SEC
 from src.service.encode.encode_events import PHASE_PRECISE_TUNE, EncodeEvent
 from src.service.encode.encode_job import EncodeJob
 from src.service.encode.encode_precise_tune import (
@@ -212,6 +213,39 @@ class TestPreciseQualityTuner(_TunerCase):
         self.assertEqual(call["job"].encoder, "hevc_nvenc")
         self.assertEqual(call["job"].baseline_quality, 22.0)
         self.assertTrue(callable(call["on_probe"]))
+
+    def test_tuner_forwards_time_budget_as_max_elapsed_sec(self) -> None:
+        """time_budget_sec를 정밀 탐색의 max_elapsed_sec로 넘기고, 기본값은 공용 상수인지 확인"""
+        result = TuneResult(
+            best_quality=24.0,
+            probes=(QualityProbe(quality=24.0, vmaf=98.5, ssim=0.998),),
+            converged=True,
+            reason=REASON_CONVERGED,
+        )
+        cache = SampleTunerCache(os.path.join(self.tmp, "video_cache.sqlite3"))
+        default_tuner = PreciseQualityTuner(
+            ffmpeg_exec="ffmpeg",
+            process_factory=lambda _args, _line: None,  # type: ignore[arg-type,return-value]
+            abort=threading.Event(),
+            emit=self.events.append,
+            cache=cache,
+            tune=lambda **kwargs: self.calls.append(kwargs) or result,
+        )
+        default_tuner(7, _job(self.tmp), _plan(self.tmp))
+        self.assertEqual(self.calls[0]["max_elapsed_sec"], TUNE_TIME_BUDGET_SEC)
+
+        self.calls.clear()
+        custom_tuner = PreciseQualityTuner(
+            ffmpeg_exec="ffmpeg",
+            process_factory=lambda _args, _line: None,  # type: ignore[arg-type,return-value]
+            abort=threading.Event(),
+            emit=self.events.append,
+            cache=cache,
+            tune=lambda **kwargs: self.calls.append(kwargs) or result,
+            time_budget_sec=180.0,
+        )
+        custom_tuner(7, _job(self.tmp), _plan(self.tmp))
+        self.assertEqual(self.calls[0]["max_elapsed_sec"], 180.0)
 
     def test_tuner_forwards_scanned_black_ratios_to_search(self) -> None:
         """주입한 검은 구간 비율 스캔 결과를 정밀 탐색에 그대로 넘기는지 확인"""

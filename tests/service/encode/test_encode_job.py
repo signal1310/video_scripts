@@ -13,7 +13,11 @@ from src.core.evaluation.evaluator import VideoEvaluator
 from src.core.evaluation.sample_tuner import DECISION_KEEP_ORIGINAL
 from src.core.messages import KBPS_PER_MBPS, format_maxrate_detail
 from src.core.models import ActiveFrame
-from src.core.quality_target import ROUNDTRIP_SSIM_THRESHOLD, ROUNDTRIP_VMAF_THRESHOLD
+from src.core.quality_target import (
+    ROUNDTRIP_SSIM_THRESHOLD,
+    ROUNDTRIP_VMAF_THRESHOLD,
+    TUNE_TIME_BUDGET_SEC,
+)
 from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY, build_output_scale_expression
 from src.core.smart_action import SmartAction
 from src.service.encode.encode_history import EncodeHistory
@@ -123,6 +127,23 @@ class TestEncodeSettingsSnapshot(unittest.TestCase):
         restored = EncodeSettings.from_json(json.dumps(payload))
         self.assertEqual(restored.roundtrip_vmaf_threshold, ROUNDTRIP_VMAF_THRESHOLD)
         self.assertEqual(restored.roundtrip_ssim_threshold, ROUNDTRIP_SSIM_THRESHOLD)
+
+    def test_precise_tune_time_budget_round_trip_and_legacy_json_reads_default(self) -> None:
+        """정밀 결정 제한 시간이 설정 사본을 왕복하고, 옛 기록 JSON에 없으면 기본값으로 읽히는지 검증"""
+        config = ClassifierConfig()
+        settings = EncodeSettings.from_config(config)
+        self.assertEqual(settings.precise_tune_time_budget_sec, TUNE_TIME_BUDGET_SEC)
+        self.assertEqual(EncodeSettings.from_json(settings.to_json()), settings)
+
+        config.execution.precise_tune_time_budget_sec = 180.0
+        custom = EncodeSettings.from_config(config)
+        self.assertEqual(custom.precise_tune_time_budget_sec, 180.0)
+        self.assertEqual(EncodeSettings.from_json(custom.to_json()), custom)
+
+        payload = json.loads(custom.to_json())
+        del payload["precise_tune_time_budget_sec"]
+        restored = EncodeSettings.from_json(json.dumps(payload))
+        self.assertEqual(restored.precise_tune_time_budget_sec, TUNE_TIME_BUDGET_SEC)
 
 
 class TestEncodeJobSerialization(unittest.TestCase):

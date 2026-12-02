@@ -158,6 +158,7 @@ class EncodeRunner:
                     vmaf_min=self._settings.roundtrip_vmaf_threshold,
                     ssim_min=self._settings.roundtrip_ssim_threshold,
                 ),
+                time_budget_sec=self._settings.precise_tune_time_budget_sec,
             )
         return self._tuner
 

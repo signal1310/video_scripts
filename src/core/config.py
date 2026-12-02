@@ -18,6 +18,9 @@ from src.core.quality_target import (
     BASELINE_CQ_DEFAULT,
     BASELINE_CQ_MAX,
     BASELINE_CQ_MIN,
+    TUNE_TIME_BUDGET_MAX_SEC,
+    TUNE_TIME_BUDGET_MIN_SEC,
+    TUNE_TIME_BUDGET_SEC,
     clamp_baseline_cq,
 )
 from src.core.resolution_tiers import (
@@ -538,6 +541,13 @@ class ExecutionConfig:
         default=1.20,
         metadata=setting_meta("인코딩 중 자동 중단 기준 (원본 크기 대비 배수)", (1.00, 2.00)),
     )
+    precise_tune_time_budget_sec: float = field(
+        default=TUNE_TIME_BUDGET_SEC,
+        metadata=setting_meta(
+            "정밀 결정 제한 시간 (영상당 최대 경과 시간, 초)",
+            (TUNE_TIME_BUDGET_MIN_SEC, TUNE_TIME_BUDGET_MAX_SEC),
+        ),
+    )
 
 
 DEFAULT_PATHS = PathsConfig()
@@ -550,7 +560,7 @@ DEFAULT_DISPLAY = DisplayConfig()
 DEFAULT_CUI = CuiConfig()
 DEFAULT_DIAGNOSTICS = DiagnosticsConfig()
 
-# 분류기 핵심 세부 설정 항목 총 개수 (analysis 37 + display 10 + cui 1 + execution 17 + diagnostics 1)
+# 분류기 핵심 세부 설정 항목 총 개수 (analysis 37 + display 10 + cui 1 + execution 18 + diagnostics 1)
 CORE_SETTING_COUNT: int = (
     len(fields(ThresholdsConfig))
     + len(fields(SavingsConfig))
@@ -669,6 +679,10 @@ def _parse_execution_section(raw: Mapping[str, Any]) -> ExecutionConfig:
     except ValueError:
         parsed.encode_tag_name = DEFAULT_ENCODE_TAG_NAME
     parsed.concurrent_jobs = min(max(parsed.concurrent_jobs, 0), CONCURRENT_JOBS_MAX)
+    parsed.precise_tune_time_budget_sec = min(
+        max(parsed.precise_tune_time_budget_sec, TUNE_TIME_BUDGET_MIN_SEC),
+        TUNE_TIME_BUDGET_MAX_SEC,
+    )
     defaults = ExecutionConfig()
     for attr in ("archive_dirname", "output_dirname"):
         default = getattr(defaults, attr)

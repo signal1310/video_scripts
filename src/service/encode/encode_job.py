@@ -25,6 +25,7 @@ from src.core.quality_target import (
     PROTECT_CQ_DELTA_MAX,
     ROUNDTRIP_SSIM_THRESHOLD,
     ROUNDTRIP_VMAF_THRESHOLD,
+    TUNE_TIME_BUDGET_SEC,
     corrected_target_kbps,
     general_maxrate_kbps,
 )
@@ -65,6 +66,8 @@ class EncodeSettings:
     # - 화질 분석 왕복 측정과 품질값 정밀 결정이 공유하는 목표 화질 기준(배치 시작 시 설정 사본)
     roundtrip_vmaf_threshold: float = ROUNDTRIP_VMAF_THRESHOLD
     roundtrip_ssim_threshold: float = ROUNDTRIP_SSIM_THRESHOLD
+    # - 영상 한 개 품질값 정밀 결정에 쓸 실행 시간 예산(초, 배치 시작 시 설정 사본)
+    precise_tune_time_budget_sec: float = TUNE_TIME_BUDGET_SEC
 
     @classmethod
     def from_config(cls, config: ClassifierConfig) -> "EncodeSettings":
@@ -91,6 +94,7 @@ class EncodeSettings:
             keep_encode_designation_separate=execution.keep_encode_designation_separate,
             roundtrip_vmaf_threshold=config.encode.roundtrip_vmaf_threshold,
             roundtrip_ssim_threshold=config.encode.roundtrip_ssim_threshold,
+            precise_tune_time_budget_sec=execution.precise_tune_time_budget_sec,
         )
 
     @classmethod
@@ -125,6 +129,9 @@ class EncodeSettings:
             ),
             roundtrip_ssim_threshold=float(
                 raw.get("roundtrip_ssim_threshold", ROUNDTRIP_SSIM_THRESHOLD)
+            ),
+            precise_tune_time_budget_sec=float(
+                raw.get("precise_tune_time_budget_sec", TUNE_TIME_BUDGET_SEC)
             ),
         )
 

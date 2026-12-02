@@ -256,7 +256,7 @@ class TestConfigModule(unittest.TestCase):
     def test_dataclass_metadata_bounds_and_core_setting_count(self) -> None:
         """데이터클래스 메타데이터 경계와 CORE_SETTING_COUNT, DEFAULT_PATHS 기준 정의를 검증"""
         bounds = collect_setting_bounds()
-        self.assertEqual(CORE_SETTING_COUNT, 66)
+        self.assertEqual(CORE_SETTING_COUNT, 67)
         self.assertFalse(hasattr(DEFAULT_PATHS, "root_dir"))
         self.assertEqual(DEFAULT_PATHS.recent_dirs, [])
         self.assertIn("over_bitrate_ratio", bounds)
@@ -281,6 +281,7 @@ class TestConfigModule(unittest.TestCase):
             "protect_cq_delta_max",
             "sample_saving_discard_factor",
             "early_stop_margin",
+            "precise_tune_time_budget_sec",
         ):
             with self.subTest(key=key):
                 self.assertIn(key, bounds)
@@ -326,6 +327,34 @@ class TestConfigModule(unittest.TestCase):
             {"analysis": {"encode": {"frame_analysis_min_tier": "8k"}}}
         )
         self.assertEqual(invalid.encode.frame_analysis_min_tier, "1080p")
+
+    def test_precise_tune_time_budget_default_roundtrip_and_clamp(self) -> None:
+        """정밀 결정 제한 시간의 기본값, 범위 경계, 왕복과 범위 밖 값 보정을 검증"""
+        bounds = collect_setting_bounds()
+        self.assertEqual(bounds["precise_tune_time_budget_sec"], (10.0, 600.0))
+        cfg = ClassifierConfig()
+        self.assertEqual(cfg.execution.precise_tune_time_budget_sec, 120.0)
+
+        cfg.execution.precise_tune_time_budget_sec = 180.0
+        payload = cfg.to_dict()
+        self.assertEqual(payload["execution"]["precise_tune_time_budget_sec"], 180.0)
+        self.assertEqual(
+            ClassifierConfig.from_dict(payload).execution.precise_tune_time_budget_sec, 180.0
+        )
+
+        low = ClassifierConfig.from_dict(
+            {"execution": {"precise_tune_time_budget_sec": -5.0}}
+        )
+        self.assertEqual(low.execution.precise_tune_time_budget_sec, 10.0)
+        high = ClassifierConfig.from_dict(
+            {"execution": {"precise_tune_time_budget_sec": 5000.0}}
+        )
+        self.assertEqual(high.execution.precise_tune_time_budget_sec, 600.0)
+        # - 옛 설정 파일에는 키가 없으므로 기본값으로 채워야 함
+        self.assertEqual(
+            ClassifierConfig.from_dict({"execution": {}}).execution.precise_tune_time_budget_sec,
+            120.0,
+        )
 
     def test_keep_encode_designation_separate_default_and_roundtrip(self) -> None:
         """별도 폴더 저장 후 인코딩 지정 유지 설정의 기본값(꺼짐)과 왕복을 검증"""

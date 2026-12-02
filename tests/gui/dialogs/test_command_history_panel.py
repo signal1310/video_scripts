@@ -15,6 +15,7 @@ from src.core.command_history import (
     STAGE_MAIN_ENCODE,
     STAGE_PROBING,
     CommandRecord,
+    format_command_line,
     record_finish,
     record_start,
 )
@@ -61,7 +62,7 @@ def _record(
         stage=stage,
         target_name=target,
         args=args,
-        display=" ".join(args),
+        display=format_command_line(args),
         elapsed_sec=elapsed,
         exit_code=exit_code,
         source_path=source_path,
@@ -202,6 +203,7 @@ class CommandHistoryPanelTests(GuiTestCase):
 
     def test_copy_button_copies_selected_command_lines(self) -> None:
         """행을 선택하고 복사하면 선택한 명령줄만 줄바꿈으로 이어 붙여 복사되는지 검증"""
+        self.panel.set_records([_record(1), _record(2), _record(3, target="A&B.mp4")])
         self.panel.table.selectRow(0)
         selection = self.panel.table.selectionModel()
         assert selection is not None
@@ -217,8 +219,10 @@ class CommandHistoryPanelTests(GuiTestCase):
         clipboard.setText("")
         self.panel.btn_copy.click()
         self.assertEqual(
-            clipboard.text(), "\n".join([self.records[0].display, self.records[2].display])
+            clipboard.text(),
+            "\n".join([_record(1).display, _record(3, target="A&B.mp4").display]),
         )
+        self.assertIn('"C:/work/A&B.mp4"', clipboard.text())
 
     def test_copy_button_without_selection_keeps_clipboard(self) -> None:
         """선택이 없으면 복사 버튼이 클립보드를 바꾸지 않는지 검증"""

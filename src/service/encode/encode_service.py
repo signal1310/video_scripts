@@ -45,6 +45,7 @@ from src.core.encode.ffmpeg_command import (
 from src.core.encode.power_state import prevent_sleep
 from src.core.encode.quality_tuning import format_saving_adjustment
 from src.core.encode.stream_layout import StreamLayout, parse_stream_layout
+from src.core.encode_tag import with_tag_quality
 from src.core.encoder_specs import get_encode_codec_family
 from src.core.evaluation.sample_tuner import DECISION_KEEP_DOWNSCALE, DECISION_KEEP_ORIGINAL
 from src.core.exceptions import DomainInterruptedError, DomainRuntimeError, DomainTimeoutError
@@ -323,9 +324,15 @@ class EncodeRunner:
             precise_previous = tuned.previous_quality
             if tuned.adopted_quality != tuned.previous_quality:
                 # - 정밀 결정이 고른 값은 이어지는 사전 예측과 본 인코딩에 그대로 씀
+                #   처리 표식 태그의 q도 실제 인코딩 품질값과 맞춰야 이력과 어긋나지 않음
                 precise_quality = tuned.adopted_quality
                 job = dataclasses.replace(job, quality=precise_quality)
-                plan = dataclasses.replace(plan, quality=precise_quality)
+                plan = dataclasses.replace(
+                    plan,
+                    quality=precise_quality,
+                    tag_value=with_tag_quality(plan.tag_value, precise_quality),
+                )
+                base_quality = precise_quality
             precise_reason = tuned.reason
             precise_resolution = tuned.decision
             if tuned.decision == DECISION_KEEP_ORIGINAL:
@@ -351,13 +358,19 @@ class EncodeRunner:
                 sampled_bytes = prediction.predicted_total_bytes
             if prediction.exceeds_original:
                 return ItemOutcome(EncodeState.DISCARDED, reasons.SAMPLE_PREDICT_REASON, sample_predicted_bytes=sampled_bytes)
+            pre_adjust_quality = job.quality
             if prediction.adjusted_quality is not None:
                 # - 추가 샘플 없이 예측 비트레이트로 올린 품질값을 본 인코딩 계획에 반영
+                #   처리 표식 태그의 q도 올린 품질값으로 맞춰 실제 인코딩과 이력에 남게 함
                 adjusted_quality = prediction.adjusted_quality
                 job = dataclasses.replace(job, quality=adjusted_quality)
-                plan = dataclasses.replace(plan, quality=adjusted_quality)
+                plan = dataclasses.replace(
+                    plan,
+                    quality=adjusted_quality,
+                    tag_value=with_tag_quality(plan.tag_value, adjusted_quality),
+                )
             self._emit(main_phase_event(
-                batch_id, source, job.quality, adjusted_quality=adjusted_quality,
+                batch_id, source, pre_adjust_quality, adjusted_quality=adjusted_quality,
                 precise_quality=precise_quality, precise_reason=precise_reason,
                 previous_quality=precise_previous, precise_resolution=precise_resolution,
             ))
@@ -559,33 +572,30 @@ class EncodeRunner:
             tag_exempt=tag_exempt,
         )
         if verdict is GateVerdict.PASS:
-            done_reason = tag_notice or attempt.tuning_reason
+            # - 태그 미기록 안내와 품질값 조정 사유를 함께 남겨, 한쪽 문구가 다른 쪽을 지우지 않게 함
+            done_reason = _join_reasons(attempt.tuning_reason, tag_notice)
             if plan.downgrade_reason:
                 # - 10비트 원본을 8비트로 저장한 사유를 결과 사유에 남김(결정 27)
-                done_reason = (
-                    f"{plan.downgrade_reason} / {done_reason}" if done_reason else plan.downgrade_reason
-                )
+                done_reason = _join_reasons(plan.downgrade_reason, done_reason)
             surge = self._transform_surge_reason(job, output_bytes)
             if surge is not None:
-                reason = f"{done_reason} / {surge}" if done_reason else surge
                 return outcome_with_tuning(
-                    self._place(job, plan, attempt.decode_retry, reason), attempt)
+                    self._place(job, plan, attempt.decode_retry, _join_reasons(done_reason, surge)), attempt)
             return outcome_with_tuning(self._place(job, plan, attempt.decode_retry, done_reason), attempt)
         if verdict is GateVerdict.PASS_SURGE:
             # - 원본 교체는 결과가 상한을 넘었으므로 원본을 건드리지 않고 교체 대기로 남겨 사용자가 판단하게 함
             #   (강제 교체는 기존 교체 대기 재시도 경로를 그대로 씀)
+            surge_reason = reasons.transform_surge_reason(output_bytes, job.source_size)
             if self._settings.result_policy == RESULT_POLICY_REPLACE:
                 return outcome_with_tuning(ItemOutcome(
                     EncodeState.REPLACE_PENDING,
-                    reasons.transform_surge_reason(output_bytes, job.source_size),
+                    surge_reason,
                     decode_retry=attempt.decode_retry,
                     output_size=output_bytes), attempt)
             # - 원본을 남기는 모드는 배치해도 되돌릴 수 있으므로 완료로 두고 사유에 급증 폭을 남김
-            # - 급증 사유를 앞에 두어 `is_transform_surge_reason`(접두사 판정)이 품질값 조정 사유가 붙어도 참이 되게 함
-            reason = reasons.transform_surge_reason(output_bytes, job.source_size)
-            tuned = attempt.tuning_reason
-            if tuned:
-                reason = f"{reason} / {tuned}"
+            # - 급증 사유를 앞에 두어 `is_transform_surge_reason`(접두사 판정)이 다른 사유가 붙어도 참이 되게 함
+            reason = _join_reasons(
+                surge_reason, plan.downgrade_reason, attempt.tuning_reason, tag_notice)
             return outcome_with_tuning(self._place(job, plan, attempt.decode_retry, reason), attempt)
         self._remove_part(part)
         state, reason = reasons.gate_failure(verdict)

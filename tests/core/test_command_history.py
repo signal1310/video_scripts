@@ -239,6 +239,13 @@ class FormattingTests(unittest.TestCase):
         self.assertEqual(format_command_line([""]), '""')
         self.assertEqual(format_command_line(['a"b']), '"a\\"b"')
 
+    def test_format_command_line_quotes_cmd_metacharacters(self) -> None:
+        """명령 해석 문자가 든 인자도 감싸 복사한 줄을 명령 프롬프트에 붙여도 한 명령으로 남는지 검증"""
+        self.assertEqual(format_command_line(["-i", "C:/work/A&B.mp4"]), '-i "C:/work/A&B.mp4"')
+        self.assertEqual(format_command_line(["A|B.mp4"]), '"A|B.mp4"')
+        self.assertEqual(format_command_line(["A B;%!^()<>.mp4"]), '"A B;%!^()<>.mp4"')
+        self.assertEqual(format_command_line(["C:/work/A.mp4"]), "C:/work/A.mp4")
+
     def test_target_name_of_strips_folders(self) -> None:
         """대상 경로에서 파일 이름만 남기고 빈 값은 빈 문자열로 두는지 검증"""
         self.assertEqual(target_name_of("C:\\clips\\clip.mp4"), "clip.mp4")

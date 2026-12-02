@@ -3,7 +3,7 @@
 - 기록은 메모리에만 두며 저장하지 않음. 표시용 대상 이름은 이름만 남기고, 영상 열 툴팁에 쓸 원본 경로는 이 메모리 버퍼에만 둠
 - 변경 알림은 어느 스레드에서든 올 수 있으므로 GUI는 신호로 넘겨 받아 화면 스레드에서 반영
 - 소요 시간은 `time.perf_counter`로 재서 시간 함수를 패치하는 테스트와 간섭하지 않음
-- 표시용 명령줄 인용은 이 모듈의 지역 규칙을 쓰며, 계획 인자 빌더(`ffmpeg_command.py`)는 건드리지 않음
+- 표시용 명령줄은 계획 인자 빌더(`ffmpeg_command.py`)의 인용 규칙을 그대로 써서 복사한 줄을 명령 프롬프트에 붙여도 갈리지 않게 함
 """
 
 from __future__ import annotations
@@ -17,6 +17,8 @@ from collections.abc import Callable, Generator, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
+
+from src.core.encode.ffmpeg_command import format_command_line
 
 COMMAND_HISTORY_LIMIT: int = 2000
 
@@ -36,9 +38,6 @@ COMMAND_STAGES: tuple[str, ...] = (
     STAGE_VMAF,
     STAGE_CAPABILITY,
 )
-
-# - 공백이나 따옴표가 없는 인자는 그대로 보이고, 있으면 큰따옴표로 감싸 사람이 읽는 표시를 만듦
-_QUOTE_NEEDED_CHARS: frozenset[str] = frozenset({" ", "\t", '"'})
 
 _LOCK = threading.Lock()
 _ENTRIES: deque[_Entry] = deque(maxlen=COMMAND_HISTORY_LIMIT)
@@ -138,20 +137,6 @@ class CommandHandle:
             if elapsed_sec is None
             else max(0.0, elapsed_sec)
         )
-
-
-def _quote_arg(arg: str) -> str:
-    """공백이나 따옴표가 있으면 큰따옴표로 감싼 표시용 인자"""
-    if not arg:
-        return '""'
-    if any(char in _QUOTE_NEEDED_CHARS for char in arg):
-        return '"' + arg.replace('"', '\\"') + '"'
-    return arg
-
-
-def format_command_line(args: Sequence[str]) -> str:
-    """인자 목록을 사람이 읽는 한 줄 명령줄로 표시"""
-    return " ".join(_quote_arg(arg) for arg in args)
 
 
 def target_name_of(path: str) -> str:

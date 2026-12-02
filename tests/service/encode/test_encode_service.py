@@ -74,6 +74,7 @@ from src.service.encode.encode_reasons import (
     REPLACE_FORFEITED,
     SAMPLE_PREDICT_REASON,
     SOURCE_CONTENT_CHANGED,
+    TAG_NOT_RECORDED,
 )
 from src.service.encode.encode_resume import find_unrecorded_parts, prepare_resume
 from src.service.encode.encode_service import EncodeRunner
@@ -1990,6 +1991,96 @@ class TestPreciseQualityTuneFlow(_ServiceCase):
         assert main[0] is not None
         self.assertEqual(main[0].precise_quality, 25.0)
         self.assertEqual(main[0].previous_quality, 22.0)
+
+
+class TestQualityDisplayConsistency(_ServiceCase):
+    """정밀 결정과 사전 예측으로 품질값이 바뀔 때 진행 이벤트, 사유, 출력 태그가 같은 값을 가리키는지 검증"""
+
+    _SOURCE_SIZE_BYTES: int = 600_000_000
+    _TARGET_KBPS: float = 2000.0
+    # - 23.0에서 사전 예측 조정이 25.0으로 올라가는 예측 비트레이트
+    _PREDICTION_KBPS: int = 2515
+
+    def _segment_bytes(self, kbps: int) -> int:
+        """목표 예측 비트레이트에 맞는 구간당 샘플 바이트 수"""
+        return round(kbps / 0.004)
+
+    def _run_saving(self, path: str, *, encoder: _FakeEncoder, tuner: Any) -> ItemRow:
+        job = dataclasses.replace(
+            self._job(path), precise_tune=True, corrected_target_kbps=self._TARGET_KBPS
+        )
+        batch_id = create_batch(self.history, self._settings(), self.root, [job])
+        self._runner(self._settings(), encoder=encoder, tuner=tuner).run(batch_id)
+        return self.history.list_items(batch_id)[0]
+
+    def test_main_phase_event_and_reason_start_from_post_precise_quality(self) -> None:
+        """정밀 결정 22 -> 23 뒤 사전 예측 23 -> 25가 이벤트와 사유에 23에서 시작해 보이는지 검증"""
+        path = self._source(size=self._SOURCE_SIZE_BYTES)
+        encoder = _FakeEncoder(sample_bytes=self._segment_bytes(self._PREDICTION_KBPS))
+        item = self._run_saving(path, encoder=encoder, tuner=_FakePreciseTuner(adopted=23.0))
+        self.assertIs(item.state, EncodeState.DONE)
+        self.assertEqual(item.tuned_quality, 25.0)
+        self.assertTrue(item.reason.endswith(format_saving_adjustment(23.0, 25.0)), item.reason)
+
+        main = [event.phase for event in self.events if event.phase is not None and event.phase.stage == PHASE_MAIN]
+        assert main[0] is not None
+        self.assertEqual(main[0].baseline_quality, 23.0)
+        self.assertEqual(main[0].current_quality, 25.0)
+        self.assertEqual(main[0].adjusted_quality, 25.0)
+        self.assertEqual(main[0].precise_quality, 23.0)
+
+    def test_output_tag_quality_follows_precise_and_prediction_changes(self) -> None:
+        """정밀 결정과 사전 예측이 바꾼 품질값이 출력 태그 상세 값 q=에 반영되는지 검증"""
+        path = self._source("clip.mkv", size=self._SOURCE_SIZE_BYTES)
+        encoder = _FakeEncoder(sample_bytes=self._segment_bytes(self._PREDICTION_KBPS))
+        item = self._run_saving(path, encoder=encoder, tuner=_FakePreciseTuner(adopted=23.0))
+        self.assertIs(item.state, EncodeState.DONE)
+        tag_args = [
+            args[index + 1]
+            for args in encoder.main_calls
+            for index, token in enumerate(args)
+            if token == "-metadata"
+        ]
+        details = [value for value in tag_args if value.startswith("VIDEO_SCRIPTS_ENCODE=")]
+        self.assertEqual(len(details), 1)
+        self.assertIn(";q=25.0;", details[0])
+        self.assertNotIn(";q=22.0;", details[0])
+
+    def test_pass_reason_keeps_tag_notice_and_tuning_reason(self) -> None:
+        """완료 사유가 태그 미기록 안내와 품질값 조정 사유를 함께 남기는지 검증"""
+        path = self._source(size=self._SOURCE_SIZE_BYTES)
+        encoder = _FakeEncoder(sample_bytes=self._segment_bytes(self._PREDICTION_KBPS))
+        with mock.patch(
+            "src.service.encode.encode_service.write_result_tags",
+            return_value=(True, TAG_NOT_RECORDED),
+        ):
+            item = self._run_saving(path, encoder=encoder, tuner=_FakePreciseTuner(adopted=23.0))
+        self.assertIs(item.state, EncodeState.DONE)
+        self.assertIn(TAG_NOT_RECORDED, item.reason)
+        self.assertIn(format_saving_adjustment(23.0, 25.0), item.reason)
+
+    def test_pass_surge_reason_keeps_downgrade_and_tag_notice(self) -> None:
+        """급증 상한을 넘어 배치한 결과 사유가 급증 폭, 8비트 안내, 태그 안내를 모두 남기는지 검증"""
+        source = _layout(codec="hevc")
+        source["streams"][0]["pix_fmt"] = "yuv420p10le"
+        source["streams"][0]["color_transfer"] = "bt709"
+        path = self._source("clip.mkv")
+        job = dataclasses.replace(self._job(path), purpose=GatePurpose.TRANSFORM)
+        settings = self._settings(result_policy=RESULT_POLICY_ARCHIVE)
+        batch_id = create_batch(self.history, settings, self.root, [job])
+        encoder = _FakeEncoder(output_bytes=int(SOURCE_BYTES * 1.4))
+        with mock.patch(
+            "src.service.encode.encode_service.write_result_tags",
+            return_value=(True, TAG_NOT_RECORDED),
+        ):
+            self._runner(
+                settings, probe=_FakeProbe(source=source), encoder=encoder,
+            ).run(batch_id)
+        item = self.history.list_items(batch_id)[0]
+        self.assertIs(item.state, EncodeState.DONE)
+        self.assertTrue(is_transform_surge_reason(item.reason), item.reason)
+        self.assertIn(TEN_BIT_H264_DOWNGRADE_REASON, item.reason)
+        self.assertIn(TAG_NOT_RECORDED, item.reason)
 
 
 PROGRESS_STEP_SEC: float = 6.0

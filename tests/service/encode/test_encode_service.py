@@ -31,7 +31,7 @@ from src.core.encode.encode_gate import (
     surge_done_badge,
 )
 from src.core.encode.encode_paths import part_path_of
-from src.core.encode.encode_plan import TEN_BIT_H264_DOWNGRADE_REASON
+from src.core.encode.encode_plan import TEN_BIT_H264_DOWNGRADE_REASON, ColorInfo, DecodeMode, EncodePlan
 from src.core.encode.encode_process import ProcessOutcome
 from src.core.encode.encode_progress import EARLY_STOP_MARGIN, EARLY_STOP_MIN_PROGRESS, LONG_RUN_NOTICE_SEC
 from src.core.encode.encode_state import EncodeState
@@ -66,6 +66,7 @@ from src.service.encode.encode_job import (
     resolve_workers,
 )
 from src.service.encode.encode_precise_tune import PreciseQualityTuner, PreciseTuneOutcome
+from src.service.encode.encode_quality_tuner import RetryWatch
 from src.service.encode.encode_reasons import (
     DISCARDED_BY_USER,
     EARLY_STOP_REASON,
@@ -821,6 +822,31 @@ class TestReplaceOverCapActions(_ServiceCase):
         runner = self._runner(settings, store=store)
         self.assertTrue(runner.replace_designated_pending(item.batch_id, path))
         store.clear_manual_targets.assert_called_once_with([self.root], ["clip.mkv"])
+
+    def test_retry_replace_pending_clears_the_encode_designation(self) -> None:
+        """교체 대기 재시도로 완료된 지정 영상도 `_finish`와 같이 인코딩 지정이 해제됨"""
+        path = self._source("clip.mp4")
+        job = dataclasses.replace(self._job(path), encode_designation=True)
+        settings = self._settings()
+        real_rename = os.rename
+        failures: list[int] = []
+
+        def flaky_rename(src: str, dst: str) -> None:
+            # - 실행 중 시도와 실행 끝의 자동 재시도, 두 번 모두 실패하도록 해 교체 대기 상태가 남게 함
+            if len(failures) < 2 and src == path:
+                failures.append(1)
+                raise PermissionError("공유 위반")
+            real_rename(src, dst)
+
+        with mock.patch("src.service.encode.encode_placement.os.rename", side_effect=flaky_rename):
+            batch_id = create_batch(self.history, settings, self.root, [job])
+            self._runner(settings).run(batch_id)
+        self.assertIs(self.history.list_items(batch_id)[0].state, EncodeState.REPLACE_PENDING)
+        store = mock.Mock()
+
+        self._runner(settings, store=store).retry_replace_pending(batch_id)
+        self.assertIs(self.history.list_items(batch_id)[0].state, EncodeState.DONE)
+        store.clear_manual_targets.assert_called_once_with([self.root], ["clip.mp4"])
 
     def test_discard_designated_deletes_the_temp_result_and_keeps_the_original(self) -> None:
         """사용자가 폐기를 고른 교체 대기 항목은 임시 결과를 지우고 폐기로 바꾸며 원본은 그대로임"""
@@ -2352,6 +2378,114 @@ class TestTenBitDowngradeReason(_ServiceCase):
         )
         self.assertIs(item.state, EncodeState.DONE)
         self.assertNotIn(TEN_BIT_H264_DOWNGRADE_REASON, item.reason)
+
+
+class _HwFailThenProgressEncoder(_ProgressEncoder):
+    """하드웨어 디코딩 첫 본 인코딩만 실패하고 CPU 재시도는 진행 줄을 흘리는 가짜"""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.hw_failed: bool = False
+
+    def factory(self, args: Sequence[str], on_line: Any) -> "_HwFailThenProgressProcess":
+        return _HwFailThenProgressProcess(self, list(args), on_line)
+
+
+class _HwFailThenProgressProcess(_ProgressProcess):
+    def __init__(self, owner: _HwFailThenProgressEncoder, args: list[str], on_line: Any) -> None:
+        super().__init__(owner, args, on_line)
+        self._hw_owner: _HwFailThenProgressEncoder = owner
+
+    def wait(self, timeout: float | None = None) -> ProcessOutcome:
+        is_sample = os.path.basename(self._args[-1]).startswith("seg_")
+        if not is_sample and "-hwaccel" in self._args and not self._hw_owner.hw_failed:
+            self._hw_owner.hw_failed = True
+            return ProcessOutcome(returncode=1, cancelled=False, stderr_tail=("ffmpeg error",))
+        return super().wait(timeout)
+
+
+class TestCpuDecodeRetry(_ServiceCase):
+    """CPU 디코딩 재시도도 첫 시도와 같이 조기 중단을 확인하고 결정 33 감시를 타는지 검증(P3-A-D3)"""
+
+    def _runner_with(self, encoder: _HwFailThenProgressEncoder, clock_box: list[float]) -> EncodeRunner:
+        runner = EncodeRunner(
+            self.history,
+            self._settings(),
+            probe=_FakeProbe(source=_layout(codec="hevc")),
+            process_factory=encoder.factory,
+            on_event=self.events.append,
+            cpu_count=1,
+            clock=lambda: clock_box[0],
+        )
+        self.addCleanup(runner.close_output_history)
+        return runner
+
+    def _plan(self, path: str) -> EncodePlan:
+        return EncodePlan(
+            source_path=path, part_path=path + ".part", output_path=path, container="mp4",
+            encoder="libx264", quality=22.0, source_codec="hevc", fps=30.0,
+            decode_mode=DecodeMode.SHANA_DEFAULT, streams=(), tag_value=TAG_VALUE, color=ColorInfo(),
+        )
+
+    def test_cpu_retry_early_stop_discards_the_item_and_consumes_the_record(self) -> None:
+        """CPU 재시도 중 조기 중단이면 대기로 되돌리지 않고 폐기하며, 조기 중단 기록도 남기지 않음"""
+        clock_box = [CLOCK_START_SEC]
+        encoder = _HwFailThenProgressEncoder(factors={"a.mp4": 1.5}, clock_box=clock_box)
+        path = self._source("a.mp4")
+        job = self._job(path)
+        batch_id = create_batch(self.history, self._settings(), self.root, [job])
+        runner = self._runner_with(encoder, clock_box)
+
+        runner.run(batch_id)
+
+        item = self.history.list_items(batch_id)[0]
+        self.assertIs(item.state, EncodeState.DISCARDED)
+        self.assertEqual(item.reason, EARLY_STOP_REASON)
+        assert item.early_stop_progress is not None
+        self.assertGreaterEqual(item.early_stop_progress, EARLY_STOP_MIN_PROGRESS)
+        self.assertEqual(len(encoder.main_calls), 2)
+        self.assertIn("-hwaccel", encoder.main_calls[0])
+        self.assertNotIn("-hwaccel", encoder.main_calls[1])
+        self.assertFalse(os.path.exists(path + ".part"))
+        self.assertIsNone(runner._take_early_stop(path))
+
+    def test_cpu_retry_request_with_zero_exit_goes_through_normal_gate(self) -> None:
+        """CPU 재시도가 중단 요청을 받았어도 종료 코드 0이면 폐기가 아니라 일반 사후 게이트로 보냄"""
+        clock_box = [CLOCK_START_SEC]
+        encoder = _HwFailThenProgressEncoder(
+            factors={"a.mp4": 1.5}, clock_box=clock_box, exit_zero_on_cancel=True
+        )
+        path = self._source("a.mp4")
+        batch_id = create_batch(self.history, self._settings(), self.root, [self._job(path)])
+        self._runner_with(encoder, clock_box).run(batch_id)
+
+        item = self.history.list_items(batch_id)[0]
+        self.assertIs(item.state, EncodeState.DONE)
+        self.assertNotEqual(item.reason, EARLY_STOP_REASON)
+        self.assertTrue(item.decode_retry)
+
+    def test_cpu_retry_goes_through_the_retry_watch(self) -> None:
+        """CPU 재시도도 결정 33 본 인코딩 감시를 그대로 타서 재시도 요청이 감시에 닿음"""
+        clock_box = [CLOCK_START_SEC]
+        encoder = _HwFailThenProgressEncoder(factors={"a.mp4": 8.0}, clock_box=clock_box)
+        path = self._source("a.mp4")
+        job = dataclasses.replace(
+            self._job(path), purpose=GatePurpose.KEYFRAME_FIX, source_duration_sec=100.0
+        )
+        forwarded: list[EncodeEvent] = []
+        watch = RetryWatch(
+            forward=forwarded.append, duration_sec=100.0, current_q=job.quality,
+            q_max=job.quality + 10.0, target_total_bytes=SOURCE_BYTES, slope_k=6.0,
+            integer_scale=False, request_retry=lambda _quality: True,
+        )
+        runner = self._runner_with(encoder, clock_box)
+
+        attempt = runner._encode_with_fallback(1, job, self._plan(path), sink_override=watch)
+
+        self.assertIsNotNone(watch.retry_quality)
+        self.assertTrue(forwarded)
+        self.assertTrue(attempt.decode_retry)
+        self.assertIsNone(attempt.failure)
 
 
 if __name__ == "__main__":

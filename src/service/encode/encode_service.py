@@ -483,7 +483,15 @@ class EncodeRunner:
                 EncodeState.FAILED, reasons.encode_failed(first.returncode), "\n".join(first.stderr_tail),
             ))
         self._remove_part(plan.part_path)
-        retry = self._run_ffmpeg(batch_id, job, dataclasses.replace(plan, decode_mode=DecodeMode.CPU_ONLY))
+        retry = self._run_ffmpeg(
+            batch_id, job, dataclasses.replace(plan, decode_mode=DecodeMode.CPU_ONLY), sink_override=sink_override
+        )
+        early = self._take_early_stop(job.source_path)
+        if early is not None:
+            # - CPU 재시도도 첫 시도와 같은 규칙으로: 종료 코드 0이면 결과가 완성된 것이므로 일반 사후 게이트로 보냄
+            return EncodeAttempt(decode_retry=True) if retry.returncode == 0 else EncodeAttempt(
+                decode_retry=True, early_stop=early
+            )
         if retry.cancelled:
             return EncodeAttempt(cancelled=True)
         if retry.returncode == 0:
@@ -630,6 +638,7 @@ class EncodeRunner:
 
         - only_source를 주면 그 원본 경로의 항목만 다시 배치(결과 목록의 행 단위 재시도)
         - 크기 급증으로 보류한 항목은 배치 끝 자동 재시도에서만 건너뛰어, 사용자가 다시 시도를 고르면 교체함
+        - 완료하면 `_finish`와 같이 인코딩 지정을 해제해 교체된 결과에 지정이 남지 않게 함
         """
         try:
             for row in self._history.list_items(batch_id):
@@ -658,6 +667,7 @@ class EncodeRunner:
                     quality=row.tuned_quality if row.tuned_quality is not None else job.quality,
                     tag_mode=self._settings.encode_tag_mode, tag_name=self._settings.encode_tag_name)
                 self._forget_analysis_row(job)
+                self._clear_encode_designation(job)
         finally:
             if self._owns_output_history:
                 self._output_history.close()

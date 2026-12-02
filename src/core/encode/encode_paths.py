@@ -164,7 +164,7 @@ def resolve_output_path(
         )
     else:
         candidate = in_place_output_path(source_path, container)
-    if candidate == source_path:
+    if path_key(candidate) == path_key(source_path):
         return candidate
     if effective == NAME_CONFLICT_OVERWRITE and path_key(candidate) not in reserved:
         return candidate

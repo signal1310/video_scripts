@@ -3,6 +3,7 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from src.core.analysis.file_manager import get_video_filenames
 from src.core.config import (
@@ -11,6 +12,7 @@ from src.core.config import (
     NAME_CONFLICT_SETTINGS_SUBDIR,
     NAME_CONFLICT_SKIP,
     RESULT_POLICY_ARCHIVE,
+    RESULT_POLICY_REPLACE,
     RESULT_POLICY_SEPARATE,
     ExecutionConfig,
 )
@@ -185,6 +187,28 @@ class TestSettingsDefinedOutput(unittest.TestCase):
                     exists=lambda candidate, taken=existing: candidate == taken,
                 )
                 self.assertEqual(path, os.path.join(_ROOT, "clip (1).mp4"))
+
+
+class TestCaseInsensitiveSourceMatch(unittest.TestCase):
+    """대문자 확장자 원본도 같은 파일로 보고 결과 경로를 건너뛰지 않음(P3-A-D2)"""
+
+    def test_uppercase_extension_source_keeps_the_in_place_candidate(self) -> None:
+        """`clip.MP4` 원본이면 `clip.mp4` 결과가 같은 파일이므로 이름 충돌로 건너뛰지 않음"""
+        source = os.path.join(_ROOT, "clip.MP4")
+        existing = {source.lower()}
+        with mock.patch("os.path.normcase", str.lower):
+            path = resolve_output_path(
+                source_path=source,
+                root_dir=_ROOT,
+                output_dirname="_인코딩결과",
+                container="mp4",
+                name_conflict=NAME_CONFLICT_SKIP,
+                result_policy=RESULT_POLICY_REPLACE,
+                encoder="libx264",
+                quality=23.0,
+                exists=lambda candidate: candidate.lower() in existing,
+            )
+        self.assertEqual(path, os.path.join(_ROOT, "clip.mp4"))
 
 
 class TestScanSkipsEncodeFolders(unittest.TestCase):

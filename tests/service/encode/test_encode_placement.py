@@ -3,6 +3,7 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from src.core.config import (
     NAME_CONFLICT_NUMBER,
@@ -167,6 +168,74 @@ class TestArchiveUntouched(_PlacementCase):
             )
         self.assertEqual(os.path.getsize(source), SOURCE_BYTES)
         self.assertEqual(os.path.getsize(final), OLD_RESULT_BYTES)
+
+
+class TestCaseInsensitiveSourceMatch(_PlacementCase):
+    """대소문자만 다른 결과 경로를 원본과 같은 파일로 보고 원본 교체로 처리(P3-A-D2)"""
+
+    def _fake_case_insensitive_fs(self, files: dict[str, int]) -> dict[str, list[tuple[str, str]]]:
+        """대소문자 무시 파일 시스템을 흉내 내는 os 함수 묶음과 호출 기록"""
+        entries = {os.path.normcase(path).lower(): (path, size) for path, size in files.items()}
+        calls: dict[str, list[tuple[str, str]]] = {"rename": [], "replace": [], "remove": []}
+
+        def exists(path: str) -> bool:
+            return path.lower() in entries
+
+        def rename(src: str, dst: str) -> None:
+            calls["rename"].append((src, dst))
+            entries[dst.lower()] = entries.pop(src.lower())
+
+        def replace(src: str, dst: str) -> None:
+            calls["replace"].append((src, dst))
+            entries[dst.lower()] = entries.pop(src.lower())
+
+        def remove(path: str) -> None:
+            calls["remove"].append((path, ""))
+            entries.pop(path.lower(), None)
+
+        patches = (
+            mock.patch("os.path.exists", side_effect=exists),
+            mock.patch("os.path.normcase", str.lower),
+            mock.patch("src.service.encode.encode_placement.os.rename", side_effect=rename),
+            mock.patch("src.service.encode.encode_placement.os.replace", side_effect=replace),
+            mock.patch("src.service.encode.encode_placement.os.remove", side_effect=remove),
+            mock.patch("src.service.encode.encode_placement.os.makedirs"),
+            mock.patch("src.service.encode.encode_placement.os.utime"),
+        )
+        for patcher in patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self._entries = entries
+        return calls
+
+    def test_uppercase_extension_source_is_replaced_in_place(self) -> None:
+        """`clip.MP4` 원본도 대소문자만 다른 결과 경로면 덮어쓰기 대상으로 보고 원본을 지우지 않음"""
+        source = os.path.join(self.root, "clip.MP4")
+        final = os.path.join(self.root, "clip.mp4")
+        part = final + ".part"
+        calls = self._fake_case_insensitive_fs({source: SOURCE_BYTES, part: RESULT_BYTES})
+
+        self._place(source=source, part=part, final=final, policy=RESULT_POLICY_REPLACE,
+                    name_conflict=NAME_CONFLICT_OVERWRITE)
+
+        self.assertEqual(calls["replace"], [(part, final)])
+        self.assertEqual(calls["rename"], [])
+        self.assertEqual(calls["remove"], [])
+        self.assertEqual(self._entries[final.lower()][1], RESULT_BYTES)
+
+    def test_different_extension_source_is_removed_after_placing(self) -> None:
+        """확장자가 실제로 다르면 결과를 배치한 뒤 원본을 지움(같은 파일로 오인하지 않음)"""
+        source = os.path.join(self.root, "clip.mkv")
+        final = os.path.join(self.root, "clip.mp4")
+        part = final + ".part"
+        calls = self._fake_case_insensitive_fs({source: SOURCE_BYTES, part: RESULT_BYTES})
+
+        self._place(source=source, part=part, final=final, policy=RESULT_POLICY_REPLACE,
+                    name_conflict=NAME_CONFLICT_OVERWRITE)
+
+        self.assertEqual(calls["rename"], [(part, final)])
+        self.assertEqual(calls["replace"], [])
+        self.assertEqual(calls["remove"], [(source, "")])
 
 
 if __name__ == "__main__":

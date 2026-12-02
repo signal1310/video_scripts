@@ -15,7 +15,7 @@ from src.core.config import (
     RESULT_POLICY_REPLACE,
     RESULT_POLICY_SEPARATE,
 )
-from src.core.encode.encode_paths import archive_path_of
+from src.core.encode.encode_paths import archive_path_of, path_key
 
 
 def move_without_overwrite(source: str, destination: str) -> None:
@@ -58,13 +58,17 @@ def place_result(
                 raise
         else:
             os.makedirs(os.path.dirname(final), exist_ok=True)
-            replace_target = (final == source and policy == RESULT_POLICY_REPLACE) or (
-                overwrites_existing_result(policy, name_conflict)
-            )
+            replace_target = (
+                path_key(final) == path_key(source) and policy == RESULT_POLICY_REPLACE
+            ) or overwrites_existing_result(policy, name_conflict)
             if replace_target:
                 os.replace(part, final)
             else:
                 move_without_overwrite(part, final)
-    if policy == RESULT_POLICY_REPLACE and final != source and os.path.exists(source):
+    if (
+        policy == RESULT_POLICY_REPLACE
+        and path_key(final) != path_key(source)
+        and os.path.exists(source)
+    ):
         os.remove(source)
     os.utime(final, ns=(time.time_ns(), mtime_ns))

@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 
 from src.core.app_version import APP_VERSION
+from src.core.compat_level import COMPAT_LEVEL_L62
 from src.core.encode.encode_plan import (
     ACTION_COPY,
     ACTION_DROP,
@@ -18,7 +19,12 @@ from src.core.encode.encode_plan import (
     build_encode_plan,
     choose_container,
 )
-from src.core.encode.ffmpeg_command import build_ffmpeg_args, resolve_ffmpeg_executable
+from src.core.encode.ffmpeg_command import (
+    IDENTITY_QUALITIES,
+    build_ffmpeg_args,
+    resolve_ffmpeg_executable,
+    video_identity_args,
+)
 from src.core.encode.stream_layout import StreamLayout, parse_stream_layout
 from src.core.encode_tag import ENCODE_TAG_KEY, build_encode_tag, parse_encode_tag
 
@@ -243,6 +249,37 @@ class TestFfmpegArguments(unittest.TestCase):
         args = self._args(_plan(_layout(_HEVC_VIDEO)))
         self.assertEqual(args[args.index("-color_primaries:v:0") + 1], "bt709")
         self.assertEqual(args[args.index("-color_range:v:0") + 1], "tv")
+
+    def test_video_identity_args_use_fixed_qualities_and_mp4_arguments(self) -> None:
+        """video_identity_args는 디코딩 인자와 고정 품질 두 벌의 인코딩 인자를 컨테이너와 무관하게 돌려줌"""
+        plan = _plan(_layout(_HEVC_VIDEO), quality=23.9)
+        args = video_identity_args(plan)
+        self.assertIsInstance(args, tuple)
+        self.assertEqual(args[:4], ("-threads", "0", "-thread_type", "frame"))
+        self.assertIn("-hwaccel", args)
+        quality_positions = [index for index, token in enumerate(args) if token == "-cq:v:0"]
+        self.assertEqual(len(quality_positions), len(IDENTITY_QUALITIES))
+        self.assertEqual([args[index + 1] for index in quality_positions], ["22.0", "30.0"])
+        self.assertEqual(args[args.index("-tag:v:0") + 1], "hvc1")
+        self.assertEqual(args.count("-c:v:0"), len(IDENTITY_QUALITIES))
+
+    def test_video_identity_args_ignore_container_quality_and_source_path(self) -> None:
+        """컨테이너, 품질값, 원본 경로는 정체성 인자를 바꾸지 않음"""
+        mp4 = _plan(_layout(_HEVC_VIDEO), quality=23.9, fps=29.97)
+        mkv = _plan(_layout(_HEVC_VIDEO), source_ext=".mkv", quality=18.0, fps=29.97)
+        self.assertEqual(video_identity_args(mp4), video_identity_args(mkv))
+        self.assertEqual(
+            video_identity_args(mp4),
+            video_identity_args(replace(mp4, source_path="videos/other.mp4")),
+        )
+
+    def test_video_identity_args_follow_encoder_and_gop_changes(self) -> None:
+        """인코더, 호환성 기준, 키프레임 간격 변화는 정체성 인자를 바꿈"""
+        plan = _plan(_layout(_HEVC_VIDEO))
+        identity = video_identity_args(plan)
+        self.assertNotEqual(identity, video_identity_args(replace(plan, encoder="libx265", quality=23.9)))
+        self.assertNotEqual(identity, video_identity_args(replace(plan, compat_level=COMPAT_LEVEL_L62)))
+        self.assertNotEqual(identity, video_identity_args(replace(plan, fps=24.0)))
 
 
 if __name__ == "__main__":

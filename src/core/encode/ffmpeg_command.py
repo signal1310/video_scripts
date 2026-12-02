@@ -108,6 +108,22 @@ def _video_encode_args(plan: EncodePlan, out_index: int) -> list[str]:
     return args
 
 
+IDENTITY_QUALITIES: tuple[float, ...] = (22.0, 30.0)
+
+
+def video_identity_args(plan: EncodePlan) -> tuple[str, ...]:
+    """계획의 실제 영상 인자 정체성. 캐시 키가 인코더 인자 변화를 따라가게 하는 입력
+
+    - 디코딩 인자(`_decode_args`)를 그대로 넣어 원본 코덱과 디코딩 구성 변화를 반영
+    - 인코딩 인자는 컨테이너를 MP4로 고정하고 품질값만 `IDENTITY_QUALITIES`의 고정값으로 바꿔 만듦
+    - 품질값 자체는 키에서 빼되, 인코더 품질 매핑이나 척도가 바뀌면 고정 품질의 인자도 바뀌어 드러남
+    """
+    args: list[str] = list(_decode_args(plan))
+    for quality in IDENTITY_QUALITIES:
+        args += _video_encode_args(replace(plan, container=CONTAINER_MP4, quality=quality), 0)
+    return tuple(args)
+
+
 def _metadata_args(plan: EncodePlan) -> list[str]:
     """원본의 옛 표식을 항상 지우고, MKV는 KEYWORDS와 상세 값을 FFmpeg 인자로 기록
 

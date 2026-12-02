@@ -16,7 +16,11 @@ from collections.abc import Callable, Sequence
 
 from src.core.analysis.frame_analysis_runner import ProcessStderrRunner
 from src.core.encode.encode_plan import EncodePlan
-from src.core.encode.ffmpeg_command import FFMPEG_EXECUTABLE_DEFAULT, build_sample_ffmpeg_args
+from src.core.encode.ffmpeg_command import (
+    FFMPEG_EXECUTABLE_DEFAULT,
+    build_sample_ffmpeg_args,
+    video_identity_args,
+)
 from src.core.encode.quality_tuning import sample_segments
 from src.core.encoder_specs import get_encoder_spec
 from src.core.evaluation.sample_tuner import (
@@ -95,19 +99,20 @@ TUNABLE_SEGMENT_COUNT: int = 3
 BITS_PER_BYTE: int = 8
 BITS_PER_KBIT: int = 1000
 PLAN_HASH_HEX_DIGITS: int = 16
+# - 서명 입력 토큰 구분자. 인자 토큰에 나타나지 않는 문자를 써서 서로 다른 인자 목록이 겹치지 않게 함
+PLAN_SIGNATURE_SEPARATOR: str = "\n"
 
 
 def plan_signature(plan: EncodePlan) -> str:
-    """크롭/축소/비트레이트 상한 계획을 캐시 키용 짧은 해시로 변환"""
-    parts = "|".join(
-        (
-            plan.crop_filter or "",
-            plan.scale_filter or "",
-            "" if plan.output_size is None else f"{plan.output_size[0]}x{plan.output_size[1]}",
-            "" if plan.maxrate_kbps is None else str(plan.maxrate_kbps),
-            plan.pixel_format,
-        )
-    )
+    """계획의 실제 인코딩/디코딩 인자를 캐시 키용 짧은 해시로 변환
+
+    - 입력은 `video_identity_args`(디코딩 인자 + 고정 품질 인코딩 인자)와 출력 크기
+    - 경로, 품질값, 태그, 컨테이너처럼 인자 값이 같은 변경은 키를 바꾸지 않음
+    - 인코더, 호환성 기준, 픽셀 형식, 프로필, 키프레임 간격, 필터, 최대 비트레이트, 색, 원본 코덱,
+      품질 매핑 변경은 실제 인자가 달라져 키가 바뀜
+    """
+    size = "" if plan.output_size is None else f"{plan.output_size[0]}x{plan.output_size[1]}"
+    parts = PLAN_SIGNATURE_SEPARATOR.join((*video_identity_args(plan), size))
     return hashlib.sha256(parts.encode("utf-8")).hexdigest()[:PLAN_HASH_HEX_DIGITS]
 
 

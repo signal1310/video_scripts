@@ -13,8 +13,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
+from src.core.compat_level import COMPAT_LEVEL_L62
 from src.core.config import CONTAINER_POLICY_MP4
-from src.core.encode.encode_plan import EncodePlan, build_encode_plan
+from src.core.encode.encode_plan import CONTAINER_MKV, ColorInfo, EncodePlan, build_encode_plan
 from src.core.encode.encode_process import ProcessOutcome
 from src.core.encode.stream_layout import parse_stream_layout
 from src.core.evaluation.sample_tuner import (
@@ -1146,4 +1147,74 @@ class TestCompareDownscaleCache(unittest.TestCase):
 
 
 
+
+
+
+class TestPlanSignatureIdentity(unittest.TestCase):
+    """정밀 결정 캐시 키가 실제 인코딩/디코딩 인자만 따르는지 확인"""
+
+    def _base(self, tmp: str) -> EncodePlan:
+        return _plan(tmp)
+
+    def test_signature_ignores_paths_quality_tags_and_container(self) -> None:
+        """경로, 품질값, 태그, 컨테이너는 인자 값이 같으므로 서명이 같음"""
+        with TemporaryDirectory() as tmp:
+            base = self._base(tmp)
+            same = replace(
+                base,
+                source_path=os.path.join(tmp, "other.mp4"),
+                part_path=os.path.join(tmp, "other.mp4.part"),
+                output_path=os.path.join(tmp, "other.mp4"),
+                quality=31.0,
+                tag_mode="off",
+                tag_name="other",
+                tag_value="v=9",
+                tag_keywords=("a", "b"),
+                container=CONTAINER_MKV,
+            )
+            self.assertEqual(plan_signature(base), plan_signature(same))
+            self.assertEqual(plan_signature(base), plan_signature(replace(base, quality=18.5)))
+
+    def test_signature_changes_with_encoder_arguments(self) -> None:
+        """인코더, 호환성 기준, 픽셀 형식, 프로필이 인자를 바꾸면 서명이 달라짐"""
+        with TemporaryDirectory() as tmp:
+            base = self._base(tmp)
+            variants = {
+                "encoder": replace(base, encoder="libx265", quality=22.0),
+                "compat_level": replace(base, compat_level=COMPAT_LEVEL_L62),
+                "pixel_format": replace(base, pixel_format="p010le"),
+                "profile": replace(base, profile="main10"),
+            }
+            signature = plan_signature(base)
+            for name, variant in variants.items():
+                with self.subTest(case=name):
+                    self.assertNotEqual(signature, plan_signature(variant))
+
+    def test_signature_changes_with_gop_filter_size_maxrate_color_and_codec(self) -> None:
+        """키프레임 간격(fps), 자르기/축소, 출력 크기, 최대 비트레이트, 색, 원본 코덱이 서명을 바꿈"""
+        with TemporaryDirectory() as tmp:
+            base = self._base(tmp)
+            variants = {
+                "fps": replace(base, fps=24.0),
+                "crop_filter": replace(base, crop_filter="crop=1280:720:0:0"),
+                "scale_filter": replace(base, scale_filter="scale=1280:720"),
+                "output_size": replace(base, output_size=(1280, 720)),
+                "maxrate_kbps": replace(base, maxrate_kbps=8000),
+                "color": replace(base, color=ColorInfo(primaries="bt2020", transfer="smpte2084")),
+                "source_codec": replace(base, source_codec="h264"),
+            }
+            signature = plan_signature(base)
+            for name, variant in variants.items():
+                with self.subTest(case=name):
+                    self.assertNotEqual(signature, plan_signature(variant))
+
+    def test_signature_follows_encoder_quality_mapping(self) -> None:
+        """인코더 품질값 매핑이 바뀌면 같은 계획도 서명이 달라짐"""
+        with TemporaryDirectory() as tmp:
+            plan = replace(self._base(tmp), encoder="libx265", quality=22.0)
+            before = plan_signature(plan)
+            with mock.patch.dict("src.core.quality_target.ENCODER_QUALITY_MAPPINGS", {"libx265": (0.5, 9.0)}):
+                after = plan_signature(plan)
+            self.assertNotEqual(before, after)
+            self.assertEqual(before, plan_signature(plan))
 

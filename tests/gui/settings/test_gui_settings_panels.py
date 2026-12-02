@@ -165,6 +165,37 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
 
         self.assertEqual(len(saves), 1)
 
+    def test_restore_defaults_emits_applied_for_standard_rows(self) -> None:
+        """기준 초기화가 기준점 행까지 되돌리면 적용 신호를 한 번 보내고 한 번만 저장하는지 검증"""
+        dialog, _root = self._criteria_dialog()
+        dialog.criteria_panel.spin_over_ratio.setValue(3.10)
+        _APP.processEvents()
+        baseline_row = dialog._rows["analysis.encode.baseline_cq"]
+        assert isinstance(baseline_row, SettingRow)
+        baseline_spin = baseline_row.value_widget
+        assert isinstance(baseline_spin, QDoubleSpinBox)
+        baseline_spin.setValue(24.0)
+        _APP.processEvents()
+        self.assertEqual(dialog._cfg.encode.baseline_cq, 24.0)
+
+        applied: list[ClassifierConfig] = []
+        dialog.settings_applied.connect(lambda cfg, _applied_root: applied.append(cfg))
+        saves: list[str] = []
+        original = type(dialog)._persist
+
+        def counting(self_: object, *, root_dir: str | None = None) -> None:
+            saves.append(root_dir or "")
+            original(self_, root_dir=root_dir)  # type: ignore[arg-type]
+
+        with patch.object(type(dialog), "_persist", counting):
+            dialog.criteria_panel.restore_defaults()
+            _APP.processEvents()
+
+        self.assertEqual(len(applied), 1)
+        self.assertEqual(applied[0].encode.baseline_cq, 22.0)
+        self.assertEqual(dialog._cfg.encode.baseline_cq, 22.0)
+        self.assertEqual(len(saves), 1)
+
     def test_tuner_row_exposes_the_shared_setting_row_interface(self) -> None:
         """튜너 행이 저장 키, 제목, 설명, 값 위젯을 설정 행 공용 인터페이스로 제공하는지 검증"""
         panel = self._tuner_panel()

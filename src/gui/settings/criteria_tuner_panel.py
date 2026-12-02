@@ -30,6 +30,7 @@ from src.gui.settings.settings_advanced_cards import (
     build_criteria_margin_card,
     build_scaling_card,
 )
+from src.gui.settings.settings_field_bindings import apply_setting_values
 from src.gui.settings.settings_group_card import SettingsGroupCard
 from src.gui.settings.tuner_slider_row import TunerRowSpec, TunerSliderRow
 from src.gui.styles.palettes import ThemePalette
@@ -308,6 +309,15 @@ class CriteriaTunerPanel(QWidget, ThemeAwareMixin):
         """기준 비트레이트 모델 변경을 모든 튜너 행의 실시간 예시에 반영"""
         self._config = config
         self._update_examples()
+
+    def has_standard_changes(self, cfg: ClassifierConfig) -> bool:
+        """기준점 입력 행 값이 주어진 설정과 다른지 반환
+
+        - 슬라이더 행과 달리 기준점 행은 설정 병합 대상이 아니므로 행 입력값과 직접 비교
+        """
+        rows: dict[str, SettingRow | TunerSliderRow] = dict(self._standard_rows)
+        return apply_setting_values(cfg, rows) != cfg
+
 
     def current_thresholds(self) -> ThresholdsConfig:
         """현재 슬라이더 입력값을 ThresholdsConfig로 반환"""

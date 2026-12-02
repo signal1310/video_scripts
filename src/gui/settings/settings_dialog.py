@@ -760,9 +760,10 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
         self, thresholds: ThresholdsConfig, savings: SavingsConfig
     ) -> None:
         self._cfg = merge_tuner_criteria(self._cfg, thresholds, savings)
+        standard_changed = self.criteria_panel.has_standard_changes(self._cfg)
         self._app_state.apply_classifier_config(self._cfg)
         self.criteria_changed.emit(thresholds, savings)
-        self._auto_save(notify=False)
+        self._auto_save(notify=standard_changed)
 
     def sync_criteria(
         self,

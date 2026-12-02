@@ -24,6 +24,8 @@ from src.core.config import (
     DEFAULT_BITRATE_MODEL,
     DEFAULT_SAVINGS,
     DEFAULT_THRESHOLDS,
+    NAME_CONFLICT_NUMBER,
+    NAME_CONFLICT_SKIP,
     AnalysisConfig,
     BitrateModelConfig,
     ClassifierConfig,
@@ -685,6 +687,33 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
                 continue
             self.assertLessEqual(row.minimumSizeHint().width(), row.width(), key)
             self.assertLessEqual(row.width(), viewport.width(), key)
+
+    def test_combo_default_labels_match_config_field_defaults(self) -> None:
+        """(기본) 표시가 붙은 선택 항목이 그 설정 필드의 실제 기본값인지 검증"""
+        dialog, _root, _path = self._isolated_dialog()
+        checked = 0
+        for key, row in dialog._rows.items():
+            widget = row.value_widget
+            if not isinstance(widget, QComboBox):
+                continue
+            target = split_setting_key(key)
+            if target is None:
+                continue
+            section, field_name = target
+            default = resolve_field_default(SETTING_SECTION_TYPES[section], field_name)
+            for index in range(widget.count()):
+                if "(기본)" not in widget.itemText(index):
+                    continue
+                checked += 1
+                with self.subTest(key=key, label=widget.itemText(index)):
+                    self.assertEqual(widget.itemData(index), default)
+        self.assertGreater(checked, 0)
+
+        combo = dialog.execution_panel.combo_name_conflict
+        self.assertEqual(combo.itemText(combo.findData(NAME_CONFLICT_SKIP)), "건너뜀 (기본)")
+        self.assertEqual(
+            combo.itemText(combo.findData(NAME_CONFLICT_NUMBER)), "번호 붙여 저장"
+        )
 
     def test_autosave_writes_changes_and_settings_applied(self) -> None:
         """행 값을 바꾸면 저장 버튼 없이 signals와 data/config.json에 반영되는지 검증"""

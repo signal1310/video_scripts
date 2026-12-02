@@ -143,8 +143,8 @@ PRIORITY_CHOICES: tuple[tuple[str, str], ...] = (
     ("낮음", "low"),
 )
 NAME_CONFLICT_CHOICES: tuple[tuple[str, str], ...] = (
-    ("건너뜀", NAME_CONFLICT_SKIP),
-    ("번호 붙여 저장 (기본)", NAME_CONFLICT_NUMBER),
+    ("건너뜀 (기본)", NAME_CONFLICT_SKIP),
+    ("번호 붙여 저장", NAME_CONFLICT_NUMBER),
     ("덮어쓰기 (별도 폴더만)", NAME_CONFLICT_OVERWRITE),
     ("설정별 하위 폴더에 저장 (별도 폴더만)", NAME_CONFLICT_SETTINGS_SUBDIR),
 )

@@ -1872,6 +1872,31 @@ class TestPreciseQualityTuneFlow(_ServiceCase):
         self.assertNotIn("5400k", args)
         self.assertEqual(item.reason, "품질값 정밀 결정: 26.0 -> 26.0 (품질값 26.0 확인 (정밀 시험 2회))")
 
+    def test_original_resolution_decision_carries_the_updated_maxrate_to_the_main_phase_event(self) -> None:
+        """원본 해상도 확정 뒤 본 인코딩 단계 이벤트의 최대 비트레이트가 바뀐 상한(3000)을 싣는지 검증
+
+        - 진행 카드 그래프가 배치 시작 때의 5400을 계속 그리지 않도록 하는 계약
+        """
+        path = self._source()
+        tuner = _FakePreciseTuner(adopted=26.0, decision=DECISION_KEEP_ORIGINAL, maxrate_kbps=3000)
+        job = self._saving_job(
+            path,
+            precise_tune=True,
+            quality=26.0,
+            output_size=(1920, 1080),
+            scale_filter="scale=1920:1080",
+            maxrate_kbps=5400,
+            source_width=3840,
+            source_height=2160,
+            original_target_kbps=2000.0,
+        )
+        item = self._run_job(job, tuner=tuner, encoder=_FakeEncoder(sample_bytes=1))
+        self.assertIs(item.state, EncodeState.DONE)
+        main = [event.phase for event in self.events if event.phase is not None and event.phase.stage == PHASE_MAIN]
+        assert main
+        self.assertEqual(main[0].maxrate_kbps, 3000)
+        self.assertNotIn(5400, [phase.maxrate_kbps for phase in main])
+
     def test_original_resolution_decision_is_recorded_in_the_job_json(self) -> None:
         """확정한 해상도 판정을 계획 JSON에 남겨 이어서 인코딩할 때 비교를 반복하지 않음"""
         path = self._source()

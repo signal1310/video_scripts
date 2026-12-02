@@ -502,6 +502,28 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertTrue(card._retry_notice.isHidden())
         self.assertEqual(card._values[9].text(), "26.6 (기준 22.0)")
 
+    def test_main_phase_event_updates_the_card_graph_max_line(self) -> None:
+        """정밀 결정이 원본 해상도를 채택해 상한이 바뀌면 본 인코딩 단계 이벤트로 그래프 최대 기준선을 고침"""
+        self._start_running()
+        card = self.window._cards[self.job_path]
+        self.window._jobs[self.job_path] = dataclasses.replace(
+            self.window._jobs[self.job_path], maxrate_kbps=5400
+        )
+        self.window._maxrates[self.job_path] = 5400
+        self.window._refresh_card_graph(self.job_path, card, 0.0)
+        self.assertIn("최대 5400kbps", [entry.text for entry in card._legend.entries()])
+        self.controller.event_received.emit(
+            EncodeEvent(
+                EVENT_PHASE,
+                1,
+                self.job_path,
+                phase=TuningPhase(stage=PHASE_MAIN, baseline_quality=26.0, current_quality=26.0, maxrate_kbps=3000),
+            )
+        )
+        texts = [entry.text for entry in card._legend.entries()]
+        self.assertIn("최대 3000kbps", texts)
+        self.assertNotIn("최대 5400kbps", texts)
+
     def test_long_pause_notice_and_item_pause_signal_update_the_card(self) -> None:
         """장시간 안내 이벤트가 안내를 보이게 하고, 개별 일시중지 신호가 카드 상태와 기록을 바꾸는지 검증"""
         self._start_running()

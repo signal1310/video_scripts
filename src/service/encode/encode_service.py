@@ -373,6 +373,7 @@ class EncodeRunner:
                 batch_id, source, pre_adjust_quality, adjusted_quality=adjusted_quality,
                 precise_quality=precise_quality, precise_reason=precise_reason,
                 previous_quality=precise_previous, precise_resolution=precise_resolution,
+                maxrate_kbps=plan.maxrate_kbps,
             ))
         if job.purpose in (GatePurpose.TRANSFORM, GatePurpose.KEYFRAME_FIX, GatePurpose.COMPAT):
             # - 변환 우선, 키프레임 교정, 호환 인코딩은 크기를 지키는 것이 목적이 아니므로

@@ -85,6 +85,7 @@ from src.service.encode.encode_events import (
     EVENT_PHASE,
     EVENT_PROGRESS,
     EVENT_STATE,
+    PHASE_MAIN,
     EncodeEvent,
     TuningPhase,
 )
@@ -191,6 +192,8 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         self._last_positions: dict[str, float] = {}
         self._fractions: dict[str, float] = {}
         self._phases: dict[str, TuningPhase] = {}
+        # - 정밀 결정이 원본 해상도를 채택해 바뀐 최대 비트레이트. 본 인코딩 단계 이벤트가 채움
+        self._maxrates: dict[str, int | None] = {}
         self._result_rows: dict[str, ResultRow] = {}
         self._discard_rows: dict[str, DiscardRow] = {}
         self._run: RunScope = RunScope()
@@ -270,6 +273,7 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         self._discard_rows = {}
         self._last_positions = {}
         self._phases = {}
+        self._maxrates = {path: job.maxrate_kbps for path, job in self._jobs.items()}
         self._started_at = time.monotonic()
         self._batch_paused = False
         self._finished = False
@@ -578,6 +582,9 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         if job is None:
             return
         self._phases[path] = phase
+        if phase.stage == PHASE_MAIN:
+            # - 정밀 결정이 원본 해상도를 채택하면 계획의 상한이 바뀌므로 카드 그래프 기준선도 함께 고침
+            self._maxrates[path] = phase.maxrate_kbps
         card = self._cards.get(path) or self._add_card(path)
         apply_card_phase(
             card,
@@ -588,6 +595,8 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
             set_chip_progress=lambda frac: self._tabs.set_progress(card, frac),
             set_chip_pre_encode=lambda pre: self._tabs.set_pre_encode(card, pre),
         )
+        if phase.stage == PHASE_MAIN:
+            self._refresh_card_graph(path, card, self._now())
 
     def _on_progress(self, event: EncodeEvent, sample: ProgressSample) -> None:
         path = event.source_path
@@ -745,7 +754,8 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         job = self._jobs.get(path)
         if job is None:
             return
-        max_kbps = None if job.maxrate_kbps is None else float(job.maxrate_kbps)
+        maxrate = self._maxrates.get(path, job.maxrate_kbps)
+        max_kbps = None if maxrate is None else float(maxrate)
         card.refresh_graph(now_sec, max_kbps, original_kbps(job.source_size, job.source_duration_sec))
 
     def _refresh_results(self) -> None:

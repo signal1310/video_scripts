@@ -9,6 +9,7 @@ from src.core.encode.ffmpeg_capability import FfmpegCapability
 from src.gui.settings.execution_status import (
     STATUS_OBJECT_ERROR,
     STATUS_OBJECT_NORMAL,
+    STATUS_TOOLTIP_ACTION,
     CodecStatus,
     codec_choices,
     codec_status,
@@ -25,10 +26,15 @@ def _capability(
     *,
     usable: bool = True,
     version: tuple[int, int] | None = (6, 1),
+    version_text: str = "6.1",
+    executable: str = "ffmpeg",
     encoders: frozenset[str] = frozenset(),
+    filters: frozenset[str] = frozenset(),
     reason: str = "",
 ) -> FfmpegCapability:
-    return FfmpegCapability("ffmpeg", "ffmpeg version", version, encoders=encoders, usable=usable, reason=reason)
+    return FfmpegCapability(
+        executable, version_text, version, encoders=encoders, filters=filters, usable=usable, reason=reason
+    )
 
 
 def _cache(returncode: int | None) -> EncoderTrialCache:
@@ -45,25 +51,63 @@ def _run_now(task: Callable[[], None]) -> None:
 
 
 class FfmpegStatusTests(unittest.TestCase):
-    """FFmpeg 확인 결과별 상태 문구와 객체 이름을 검증"""
+    """FFmpeg 확인 결과별 상태 문구, 툴팁과 객체 이름을 검증"""
 
-    def test_usable_version_shows_major_and_minor(self) -> None:
-        """버전을 아는 사용 가능 FFmpeg는 버전을 보여 주는지 검증"""
-        self.assertEqual(ffmpeg_status(_capability()), (STATUS_OBJECT_NORMAL, "사용 가능: FFmpeg 6.1"))
+    def test_usable_version_shows_the_probed_version_text_and_vmaf(self) -> None:
+        """버전을 아는 사용 가능 FFmpeg는 확인한 버전 문자열과 VMAF 지원 여부를 보여 주는지 검증"""
+        status = ffmpeg_status(_capability())
+        self.assertEqual(status.object_name, STATUS_OBJECT_NORMAL)
+        self.assertEqual(status.text, "사용 가능: FFmpeg 6.1, VMAF 미지원")
+        self.assertIn("VMAF 미지원", status.text)
+
+    def test_date_build_version_text_is_used_instead_of_the_parsed_tuple(self) -> None:
+        """날짜형 빌드는 최소 버전으로 바뀐 튜플이 아니라 확인한 버전 문자열을 그대로 보여 주는지 검증"""
+        status = ffmpeg_status(
+            _capability(
+                version=(5, 1),
+                version_text="2024-12-26-git-fe04b93afa-full_build-www.gyan.dev",
+                filters=frozenset({"libvmaf"}),
+            )
+        )
+        self.assertEqual(
+            status.text, "사용 가능: FFmpeg 2024-12-26-git-fe04b93afa-full_build-www.gyan.dev, VMAF 지원"
+        )
+        self.assertNotIn("FFmpeg 5.1", status.text)
+
+    def test_tooltip_reports_executable_version_vmaf_and_encoder_count(self) -> None:
+        """툴팁이 실행 파일 경로, 버전, VMAF 지원 사유, 인코더 수와 다시 확인 안내를 담는지 검증"""
+        status = ffmpeg_status(
+            _capability(
+                executable="C:/tools/ffmpeg.exe",
+                encoders=frozenset({"libx265", "hevc_nvenc"}),
+                filters=frozenset({"libvmaf"}),
+            )
+        )
+        self.assertIn("실행 파일: C:/tools/ffmpeg.exe", status.tooltip)
+        self.assertIn("버전: 6.1", status.tooltip)
+        self.assertIn("VMAF 지원", status.tooltip)
+        self.assertIn("인코더 2개", status.tooltip)
+        self.assertTrue(status.tooltip.endswith(STATUS_TOOLTIP_ACTION))
+
+    def test_missing_vmaf_tooltip_explains_the_ssim_fallback(self) -> None:
+        """libvmaf가 없으면 툴팁이 SSIM 대체를 안내하는지 검증"""
+        status = ffmpeg_status(_capability())
+        self.assertIn("VMAF 미지원:", status.tooltip)
+        self.assertIn("SSIM", status.tooltip)
 
     def test_usable_without_version_says_it_is_used_as_is(self) -> None:
-        """버전을 모르는 FFmpeg는 그대로 쓴다는 안내를 보여 주는지 검증"""
-        self.assertEqual(
-            ffmpeg_status(_capability(version=None)),
-            (STATUS_OBJECT_NORMAL, "사용 가능: 버전을 확인하지 못해 그대로 사용합니다"),
-        )
+        """버전 문자열을 읽지 못한 FFmpeg는 그대로 쓴다는 안내를 보여 주는지 검증"""
+        status = ffmpeg_status(_capability(version=None, version_text=""))
+        self.assertEqual(status.object_name, STATUS_OBJECT_NORMAL)
+        self.assertEqual(status.text, "사용 가능: 버전을 확인하지 못해 그대로 사용합니다")
+        self.assertIn("버전: 확인하지 못함", status.tooltip)
 
     def test_unusable_shows_reason_in_error_style(self) -> None:
         """사용할 수 없는 FFmpeg는 사유를 오류 스타일로 보여 주는지 검증"""
-        self.assertEqual(
-            ffmpeg_status(_capability(usable=False, version=None, reason="찾을 수 없음")),
-            (STATUS_OBJECT_ERROR, "사용할 수 없음: 찾을 수 없음"),
-        )
+        status = ffmpeg_status(_capability(usable=False, version=None, version_text="", reason="찾을 수 없음"))
+        self.assertEqual(status.object_name, STATUS_OBJECT_ERROR)
+        self.assertEqual(status.text, "사용할 수 없음: 찾을 수 없음")
+        self.assertIn("참고: 찾을 수 없음", status.tooltip)
 
 
 class CodecStatusTests(unittest.TestCase):

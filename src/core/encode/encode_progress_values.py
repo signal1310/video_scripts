@@ -41,6 +41,7 @@ class ResultRow:
 
     - archive_path: 원본 교체 정책에서 보관한 원본 경로(별도 폴더 저장이면 None)
     - compare_ready: 원본과 결과 파일이 모두 있어 화질 비교를 열 수 있는지
+    - decode_retry: 하드웨어 디코딩 실패 뒤 CPU 디코딩으로 다시 인코딩한 항목인지
     """
 
     source_path: str
@@ -50,6 +51,7 @@ class ResultRow:
     expected_delta_mb: float | None
     archive_path: str | None = None
     compare_ready: bool = False
+    decode_retry: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +101,7 @@ class ResultLine:
     tone: int = TONE_NONE
     compare_target: bool = False
     compare_ready: bool = False
+    decode_retry: bool = False
     surge_done: bool = False
     surge_pending: bool = False
 
@@ -185,6 +188,7 @@ def result_lines(
                 part_left=part_left,
                 compare_target=state in (EncodeState.DONE, EncodeState.REPLACE_PENDING),
                 compare_ready=row is not None and row.compare_ready,
+                decode_retry=row is not None and row.decode_retry,
                 surge_done=surge_done_badge(state, reason) is not None,
                 # - 급증 상한 초과로 보류한 교체 대기 행만 그대로 교체 버튼을 받음(TERMINOLOGY 그대로 교체)
                 surge_pending=state is EncodeState.REPLACE_PENDING and is_transform_surge_reason(reason),

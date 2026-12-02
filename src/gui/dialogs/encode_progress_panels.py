@@ -77,6 +77,10 @@ TRASH_ACCESSIBLE_NAME: str = "휴지통으로 이동"
 TRASH_TIP: str = "이 영상이 쓰려던 임시 파일을 휴지통으로 옮깁니다. 확인 창을 한 번 거칩니다."
 DISCARD_ACCESSIBLE_NAME: str = "결과 폐기"
 DISCARD_TIP: str = "이 영상의 임시 결과 파일을 지우고 원본을 그대로 둡니다. 확인 창을 한 번 거칩니다."
+DECODE_RETRY_BADGE: str = "CPU 디코딩 재시도"
+DECODE_RETRY_TIP: str = (
+    "하드웨어 디코딩에 실패해 CPU 디코딩으로 다시 시도해 인코딩을 마친 영상입니다."
+)
 
 
 class TotalsPanel(QWidget):
@@ -397,6 +401,11 @@ class ResultList(QWidget):
         name.setFont(name_font)
         head.addWidget(badge)
         head.addWidget(name, stretch=1)
+        if line.decode_retry:
+            retry_badge = QLabel(DECODE_RETRY_BADGE, row)
+            retry_badge.setObjectName("EncodeDecodeRetryBadge")
+            retry_badge.setToolTip(DECODE_RETRY_TIP)
+            head.addWidget(retry_badge)
         if line.replace_pending or line.leftover or line.part_left or line.compare_target:
             head.addWidget(self._action_cell(line, row))
         outer.addLayout(head)

@@ -32,8 +32,13 @@ class TestVersionParsing(unittest.TestCase):
         self.assertEqual(parse_ffmpeg_version("ffmpeg version n6.1"), ("n6.1", (6, 1)))
 
     def test_date_builds_are_judged_by_the_5_1_release_date(self) -> None:
-        """2023년 2월 이후 날짜형 빌드는 최소 버전 이상, 그 이전은 오래된 빌드(0.0)로 판정함을 검증"""
-        self.assertEqual(parse_ffmpeg_version(_VERSION_OUTPUT)[1], MIN_FFMPEG_VERSION)
+        """2023년 2월 이후 날짜형 빌드는 최소 버전 이상, 그 이전은 오래된 빌드(0.0)로 판정함을 검증
+
+        - 판정은 (연도, 월)로 하지만 화면 표기는 확인한 버전 문자열을 그대로 써야 날짜형 빌드가 5.1로 보이지 않음
+        """
+        text, version = parse_ffmpeg_version(_VERSION_OUTPUT)
+        self.assertEqual(version, MIN_FFMPEG_VERSION)
+        self.assertEqual(text, "2024-12-26-git-fe04b93afa-full_build-www.gyan.dev")
         self.assertEqual(parse_ffmpeg_version("ffmpeg version 2021-03-01-git-abc")[1], (0, 0))
 
     def test_unrecognized_output_gives_no_version(self) -> None:

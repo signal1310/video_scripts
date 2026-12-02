@@ -338,6 +338,7 @@ def tune_and_encode(
                 stage=PHASE_MAIN,
                 baseline_quality=job.quality,
                 current_quality=sample_q,
+                maxrate_kbps=active_plan.maxrate_kbps,
             ),
         )
     )

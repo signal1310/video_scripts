@@ -16,6 +16,8 @@ from src.core.encode.encode_progress_values import TONE_GREW, TONE_SAVED, Result
 from src.gui.dialogs.encode_progress_panels import (
     COMPARE_DISABLED_TIP,
     COMPARE_TIP,
+    DECODE_RETRY_BADGE,
+    DECODE_RETRY_TIP,
     ResultList,
     TotalsPanel,
     finished_speed_text,
@@ -351,6 +353,29 @@ class ResultActionTests(unittest.TestCase):
         palette = DARK_PALETTE
         self.assertIn(palette.badge_pending[0], badge.styleSheet())
         self.assertIn(palette.badge_pending[1], badge.styleSheet())
+
+    def test_decode_retry_row_shows_the_cpu_decode_retry_badge(self) -> None:
+        """CPU 디코딩 재시도로 완료한 행은 배지와 안내 툴팁으로 그 사실을 보여 줌"""
+        self.results.set_lines(
+            [ResultLine("a.mp4", "", "완료", "", "", source_path=self.done, decode_retry=True)]
+        )
+        item = self.results._list.item(0)
+        assert item is not None
+        widget = self.results._list.itemWidget(item)
+        assert widget is not None
+        badges = widget.findChildren(QLabel, "EncodeDecodeRetryBadge")
+        self.assertEqual(len(badges), 1)
+        self.assertEqual(badges[0].text(), DECODE_RETRY_BADGE)
+        self.assertEqual(badges[0].toolTip(), DECODE_RETRY_TIP)
+
+    def test_row_without_decode_retry_has_no_badge(self) -> None:
+        """CPU 디코딩 재시도가 없는 행에는 배지를 두지 않음"""
+        self.results.set_lines([ResultLine("a.mp4", "", "완료", "", "", source_path=self.done)])
+        item = self.results._list.item(0)
+        assert item is not None
+        widget = self.results._list.itemWidget(item)
+        assert widget is not None
+        self.assertEqual(widget.findChildren(QLabel, "EncodeDecodeRetryBadge"), [])
 
     def test_refreshing_without_replace_pending_removes_the_buttons(self) -> None:
         self.results.set_lines([ResultLine("a.mp4", "", "실패", "", "", source_path=self.pending)])

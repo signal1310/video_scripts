@@ -94,6 +94,30 @@ class ResultFeedTests(unittest.TestCase):
         self.feed.record(self.batch_id, self.source)
         self.assertFalse(self.window.set_result.call_args.args[0].compare_ready)
 
+    def test_done_row_carries_the_cpu_decode_retry_flag(self) -> None:
+        """CPU 디코딩으로 다시 인코딩해 완료한 항목은 결과 줄에 그 사실을 넘김"""
+        output = os.path.join(self.root, "_인코딩결과", _NAME)
+        self.history.update_item(
+            self.batch_id,
+            self.source,
+            {"state": EncodeState.DONE, "output_path": output, "output_size": 40, "decode_retry": True},
+        )
+        self.feed.record(self.batch_id, self.source)
+        row = self.window.set_result.call_args.args[0]
+        self.assertTrue(row.decode_retry)
+
+    def test_done_row_without_decode_retry_keeps_the_flag_clear(self) -> None:
+        """CPU 디코딩 재시도 없이 끝난 항목은 결과 줄의 표시를 세우지 않음"""
+        output = os.path.join(self.root, "_인코딩결과", _NAME)
+        self.history.update_item(
+            self.batch_id,
+            self.source,
+            {"state": EncodeState.DONE, "output_path": output, "output_size": 40, "decode_retry": False},
+        )
+        self.feed.record(self.batch_id, self.source)
+        row = self.window.set_result.call_args.args[0]
+        self.assertFalse(row.decode_retry)
+
     def test_discarded_row_passes_the_estimate_when_the_run_was_stopped_early(self) -> None:
         """조기 중단으로 폐기된 항목은 추정 크기를 측정 크기로 넘기고 추정 표시를 참으로 둠"""
         self.history.update_item(

@@ -23,6 +23,15 @@ class EncodeEventsTests(unittest.TestCase):
         self.assertEqual(event.phase.baseline_quality, 24.0)
         self.assertEqual(event.phase.current_quality, 24.0)
 
+    def test_main_phase_event_carries_the_plan_maxrate_for_the_graph(self) -> None:
+        """본 인코딩 단계 이벤트가 계획의 최대 비트레이트를 실어 진행 카드 그래프 기준선을 맞추는지 검증"""
+        event = main_phase_event(3, "C:/work/a.mp4", 24.0, maxrate_kbps=3000)
+        assert event.phase is not None
+        self.assertEqual(event.phase.maxrate_kbps, 3000)
+        default = main_phase_event(3, "C:/work/a.mp4", 24.0)
+        assert default.phase is not None
+        self.assertIsNone(default.phase.maxrate_kbps)
+
     def test_progress_relay_emits_progress_for_a_complete_block(self) -> None:
         events: list[EncodeEvent] = []
         relay = ProgressRelay(

@@ -55,6 +55,7 @@ class ResultFeed:
                 expected_delta_mb=job.expected_delta_mb,
                 archive_path=row.archive_path,
                 compare_ready=pair is not None,
+                decode_retry=row.decode_retry,
             )
         )
 

@@ -37,7 +37,13 @@ from src.core.encode.ffmpeg_capability import FfmpegCapability, probe_ffmpeg_cap
 from src.core.encode_tag import normalize_tag_name
 from src.core.encoder_specs import get_encode_codec_family
 from src.gui.settings.collapsible_section import CollapsibleSection
-from src.gui.settings.execution_status import STATUS_OBJECT_ERROR, codec_choices, codec_status, ffmpeg_status
+from src.gui.settings.execution_status import (
+    STATUS_OBJECT_ERROR,
+    STATUS_TOOLTIP_ACTION,
+    codec_choices,
+    codec_status,
+    ffmpeg_status,
+)
 from src.gui.settings.execution_texts import (
     AFTER_COMPLETE_CHOICES,
     CONTAINER_CHOICES,
@@ -124,7 +130,7 @@ _SPEED_BUTTON_LABEL: str = "시스템 자동 감지"
 _SPEED_BUTTON_ICON: str = "search"
 _TRIAL_POLL_INTERVAL_MS: int = 200
 _STATUS_PENDING_TEXT: str = "FFmpeg 상태: 확인 전"
-_STATUS_TOOLTIP: str = "FFmpeg 상태를 다시 확인하고 고급 설정을 엽니다."
+_STATUS_TOOLTIP: str = STATUS_TOOLTIP_ACTION
 _BASELINE_LINK_TEXT: str = "판별 기준에서 변경"
 _TOOLTIP_PROTECT_DELTA: str = (
     "키프레임을 교정할 때 목표 크기에 맞추려고 품질값을 올릴 수 있는 최대 폭입니다. "
@@ -590,16 +596,17 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
         - 아이콘은 QSS가 바꿀 수 없으므로 정상이면 저장 증가 색, 오류면 위험 테두리 색으로 직접 그림
         """
         active = palette if palette is not None else get_active_palette()
-        object_name, text = ffmpeg_status(capability)
-        is_error = object_name == STATUS_OBJECT_ERROR
-        self.btn_ffmpeg_status.setText(text)
+        status = ffmpeg_status(capability)
+        is_error = status.object_name == STATUS_OBJECT_ERROR
+        self.btn_ffmpeg_status.setText(status.text)
+        self.btn_ffmpeg_status.setToolTip(status.tooltip)
         icon_name = "alert-triangle" if is_error else "check-circle"
         icon_color = active.action_danger_border if is_error else active.fg_saved_pos
         self.btn_ffmpeg_status.setIcon(
             get_icon(icon_name, color=icon_color, size=RESET_ICON_SIZE)
         )
         self.btn_ffmpeg_status.setProperty("statusKind", "error" if is_error else "ok")
-        self.btn_ffmpeg_status.setAccessibleName(f"FFmpeg 상태, {text}")
+        self.btn_ffmpeg_status.setAccessibleName(f"FFmpeg 상태, {status.text}")
         _repolish(self.btn_ffmpeg_status)
 
 

@@ -122,7 +122,7 @@ def _fake_recommend(target_codec: str = "hevc_nvenc") -> SystemSpeedRecommendati
 
 
 def _usable(version: tuple[int, int] | None = (6, 1)) -> FfmpegCapability:
-    return FfmpegCapability("ffmpeg", "ffmpeg version 6.1", version, usable=True)
+    return FfmpegCapability("ffmpeg", "6.1", version, usable=True)
 
 
 def _non_default_config() -> ExecutionConfig:
@@ -357,16 +357,29 @@ class ExecutionTabPanelTests(GuiTestCase):
         )
 
     def test_usable_ffmpeg_shows_version_on_the_status_badge(self) -> None:
-        """사용 가능한 FFmpeg는 상태 배지에 확인한 버전을 보여 주는지 검증"""
+        """사용 가능한 FFmpeg는 상태 배지에 확인한 버전과 VMAF 지원 여부를 보여 주는지 검증"""
         panel = ExecutionTabPanel(
             ExecutionConfig(), EncodeConfig(), probe=_probe_returning(_usable((6, 1))), trial=_trial_returning(),
         )
 
         panel.refresh_ffmpeg_status()
 
-        self.assertEqual(panel.btn_ffmpeg_status.text(), "사용 가능: FFmpeg 6.1")
+        self.assertEqual(panel.btn_ffmpeg_status.text(), "사용 가능: FFmpeg 6.1, VMAF 미지원")
         self.assertEqual(panel.btn_ffmpeg_status.property("statusKind"), "ok")
         self.assertFalse(panel.btn_ffmpeg_status.icon().isNull())
+
+    def test_status_badge_tooltip_reports_the_executable_version_and_vmaf(self) -> None:
+        """상태 배지 툴팁이 실행 파일 경로, 버전, VMAF 지원을 담는지 검증"""
+        panel = ExecutionTabPanel(
+            ExecutionConfig(), EncodeConfig(), probe=_probe_returning(_usable((6, 1))), trial=_trial_returning(),
+        )
+
+        panel.refresh_ffmpeg_status()
+
+        tooltip = panel.btn_ffmpeg_status.toolTip()
+        self.assertIn("실행 파일: ffmpeg", tooltip)
+        self.assertIn("버전: 6.1", tooltip)
+        self.assertIn("VMAF 미지원", tooltip)
 
     def test_unusable_ffmpeg_shows_reason_and_expands_advanced(self) -> None:
         """사용할 수 없는 FFmpeg는 사유를 오류 상태로 보이고 고급 설정을 펼치는지 검증"""

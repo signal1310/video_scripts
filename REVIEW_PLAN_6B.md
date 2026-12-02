@@ -19,7 +19,7 @@
 
 | 일 | 담당 | 쓰는 것 |
 | --- | --- | --- |
-| 점검 세션 17회(`X1`~`X3`는 a, b로 나눔) | 점검 하위 에이전트 | 0.3절 지시문 |
+| 점검 세션 20회(`X1`~`X3`는 a, b로, `X4`는 a~c로 나눔) | 점검 하위 에이전트 | 0.3절 지시문 |
 | 결함 확정, 기록판, 핸드오프 | 큐 에이전트 | 0.4절 |
 | `E2E-0` 측정 스크립트 | 브리지 워커 1회 | 8.1절 카드 |
 | `E2E-1` 실행 검증 | 큐 에이전트 | 8.2절 절차 |
@@ -33,7 +33,7 @@
 | --- | --- | --- | --- |
 | 큐 에이전트(사용자가 띄움) | Opus | high | 감사 지적 기각, 병합, 멈춤 판단. 큐 루프만 돌 때는 Sonnet high도 되나 결함 확정과 사용자 질문 준비는 Opus |
 | `P2`, `P3-A`, `P4-A`, `P5-A`, `P5-B`, `P6-A` | Opus | high | 비파괴 불변식, 결과 배치, 수식, 상수, 캐시 무효화 대조 |
-| `P3-B`, `P4-B`, `P5-C`, `P6-B`, `X2-a`, `X2-b`, `X3-a`, `X3-b` | Sonnet | high | GUI 계약과 목록형 확인. 빠짐없이 읽는 것이 중요 |
+| `P3-B`, `P4-B`, `P5-C`, `P6-B`, `X2-a`, `X2-b`, `X3-a`, `X3-b`, `X4-a`, `X4-b`, `X4-c` | Sonnet | high | GUI 계약과 목록형 확인. 빠짐없이 읽는 것이 중요 |
 | `P1`, `X1-a`, `X1-b` | Sonnet | medium | 심볼 검색과 왕복 확인 위주 |
 
 - Haiku는 근거 없는 `PASS` 위험 때문에, max는 비용과 시간 초과 전례(`REVIEW.md` 7.2절) 때문에 쓰지 않음
@@ -214,7 +214,7 @@ PASS n / DEFECT high n, medium n, low n / EVOLVED n / DOC_DRIFT n / POLICY_PENDI
 
 ---
 
-## 3. 전체 검토 로드맵 (18개 세션: 계획서 대조 11, 추가 범위 6(`X1`~`X3`를 a, b로 나눔), 실행 검증 1)
+## 3. 전체 검토 로드맵 (21개 세션: 계획서 대조 11, 추가 범위 9(`X1`~`X3`를 a, b로, `X4`를 a~c로 나눔), 실행 검증 1)
 
 다른 에이전트가 브리지 큐에서 GUI/설정/F1 도움말(`src/gui/settings/**`, `src/gui/dialogs/exception_rules_dialog.py`, `src/gui/widgets/path_autocomplete.py`, `src/gui/preview/**`, `src/gui/help/**`)을 수정 중이므로, **트랙 A(안정된 코어/서비스 1 ~ 6단계)**를 먼저 완주하고 **트랙 B(GUI/F1/메타 문서)**를 이어서 진행하는 순서를 권장함.
 
@@ -272,6 +272,7 @@ flowchart LR
 | 트랙 A 끝 | **X1** 기반과 저장(4.7절) | `core` 직속, `core/analysis` 나머지, `core/settings`, `core/encode`의 진행/요약/배치 기록, `service` 직속과 `service/encode` 나머지(`analysis_probe`, `classifier_service`, `designations_backup`, `analysis_work_records` 등) | DB 동시 접근과 연결 닫기, 손상 보존, 설정 왕복과 잘못된 값 정규화, 되돌리기 기록, 내용 식별 키, 취소 이벤트 | `core` / `service` 2회 |
 | 트랙 B | **X2** 앱 틀과 컨트롤러(4.7절) | `gui` 직속, `gui/controllers`, `gui/menus` | 워커와 Qt 객체 경계, 창 종료 순서, `QThread` 취소와 대기, 실행 중 설정 변경, 신호 중복 연결, 실패 때 버튼 상태 복구 | 직속과 메뉴 / 컨트롤러 2회 |
 | 트랙 B | **X3** 위젯과 스타일, 진단(4.7절) | `gui/widgets`, `gui/styles`, `core/diagnostics` | 하드코딩 색, 임시 문구, 접근성 이름, 키보드 경로, 로그에 개인 경로나 파일 이름이 남는 범위 | 위젯 / 나머지 2회 |
+| 트랙 B(사용자 결정 2026-12-02) | **X4** `gui` 하위 패키지 보조 모듈(4.7절) | `P5-C`가 열지 않은 소스 103개(`gui/table` 40, `gui/dialogs` 32, `gui/preview` 14, `gui/settings` 17). 계획서 세션이 이름으로 지정하지 않았고 `X2`, `X3`도 맡지 않은 모듈 | 보조 모듈 단독 계약(상태 복원, 경계 입력, 신호 연결, 문구와 접근성, 위젯 수명) | 표 / 대화상자 / 미리 보기와 설정 3회 |
 | 마지막 | **E2E-1** 실행 검증 | 깨끗한 `main`, 합성 영상과 `_ref/clips` 사본 | `measure_encode_scenarios.py`와 새 `measure_e2e_6b.py`(`E2E-0`)로 게이트 목적 4종(절약, 변환, 키프레임 교정, 호환. 축소는 목적이 아니라 절약이나 변환에 속함), 3개 결과 정책, 일시중지, 즉시 중지, 이어 하기, 디스크 부족, 이름 충돌을 실행하고 원본 해시 무변경 확인(8절) | - |
 
 - `E2E-1`은 검토 담당이 직접 실행하며 원본이 아닌 작업 폴더 사본만 씀. 정적 대조로 잡을 수 없는 항목을 맡음
@@ -541,6 +542,26 @@ flowchart LR
 | `X3-07` | 진단 기록의 개인 정보 | `report`, `dev_report`, `breadcrumbs`, `native_log`, `events`: 홈 경로, 파일 이름, 장치 이름이 보고서와 로그에 남는 범위와 가리기 |
 | `X3-08` | 진단 파일과 훅 | `paths`, `settings`, `hooks`, `watchdog`, `runtime`, `timings`, `session`, `dev_logging`: 파일 크기 상한과 오래된 파일 정리, 예외 훅 중복 설치, 감시 스레드 종료 |
 
+#### 세션 `X4-a`, `X4-b`, `X4-c`: `gui` 하위 패키지 보조 모듈(2026-12-02 사용자 결정으로 추가)
+
+- 배경: `P5-C`가 대상 245개 중 211개를 열지 않았고 이유가 일괄 문구였음. 그중 소스 103개는 `X2`, `X3`의 대상도 아님. 이름을 지정한 모듈은 이미 `P3-B`, `P4-B`, `P5-C`가 읽었으므로 이 세션은 **아래 목록의 모듈을 하나도 빠짐없이 열어** 읽음. 테스트는 판정에 필요한 만큼만 대조
+- 모듈 목록은 `queue/refs/review-6b/P5-C.md` 5절 "열지 않은 파일" 표의 `src` 항목이 기준(`__init__.py` 제외)
+- 한 세션 30개 상한을 표(40개)가 넘지만 표 모듈은 대부분 50~150줄의 작은 파일이라 한 세션으로 둠. 시간 초과면 `X4-a`를 앞뒤로 나눔
+- 이미 확정된 지적은 ID만 참조(7.1절, 7.2절)
+
+| ID | 세션 | 대조 항목 | 확인 포인트 |
+| --- | --- | --- | --- |
+| `X4-01` | a | 모델과 정렬, 필터 | `table_model`, `proxy_model`, `row_spans`, `numeric_buckets`, `table_value_collection`, `column_filters`, `column_filter_values`, `column_filter_popover`, `filter_checklist_widget`, `filter_header_view`: 빈 값, `NaN`, 0, 음수, 같은 값 정렬 안정성, 필터 해제 뒤 원래 순서와 선택 유지, 키보드 조작 |
+| `X4-02` | a | 열 상태 왕복 | `column_layout_state`, `column_sizing`, `column_history`, `table_column_resize`, `group_collapse_state`: 저장 -> 복원 같은 값, 알 수 없는 열 무시, 되돌리기 기록, 숨긴 열이 정렬과 그룹에 남는 방식 |
+| `X4-03` | a | 표시 문구와 접근성 | `table_display_values`, `table_cell_tooltips`, `table_tooltips`, `table_column_formats`, `frame_analysis_cells`, `frame_analysis_columns`, `delegates`, `table_cell_fonts`, `table_column_styles`, `reanalysis_blur_delegate`, `table_empty_overlay`, `table_overlay_layout`: 하드코딩 색 0건(팔레트 토큰), `TERMINOLOGY.md` 표준어, 영상 행 상세 정보 툴팁(3.1절), 근거 없는 초기 문구 |
+| `X4-04` | a | 상호작용과 수명 | `video_table_view`, `table_actions`, `table_command_actions`, `table_context_menu`, `table_drag`, `table_selection_keeper`, `table_top_restore`, `table_viewport_restore`, `table_relayout`, `table_state_sync`, `table_search_highlight`, `table_grouping`: 신호 한 번만 연결, 없는 파일 처리, 지연 호출은 `call_later`(수명 결합), 더블클릭 재생과 스페이스바 미리 보기 |
+| `X4-05` | b | 확인과 되돌릴 수 없는 동작 | `encode_confirm_dialogs`, `encode_resume_dialogs`, `encode_countdown_dialog`, `encode_cleanup_window`, `log_dialog`: 색만으로 알리지 않음(아이콘, 경고 영역, 재확인), 기본 버튼이 안전한 쪽, 취소 경로 |
+| `X4-06` | b | 인코딩 진행 부품 | `encode_progress_card`, `encode_progress_chips`, `encode_progress_panels`, `encode_progress_banner`, `encode_graph_legend`, `encode_summary_view`, `encode_impact_tree`, `encode_pending_list`, `encode_flow_layout`, `command_history_panel`: 0, 큰 값, 빈 데이터, 초기 더미 문구, 선과 범례 값 일치, 접근성 이름 |
+| `X4-07` | b | 화질 비교 창 부품 | `frame_compare_canvas`, `frame_compare_gl`, `frame_compare_layout`, `frame_compare_meta`, `frame_compare_playback_rules`, `frame_compare_player`, `frame_compare_shortcuts`, `frame_compare_status`, `frame_compare_styles`, `frame_compare_worker`: 워커 취소와 종료 대기, 창 수명, 단축키 중복, 팔레트 토큰, 재생기 소스 정리 |
+| `X4-08` | b | 규칙, 내보내기, 정리 | `exception_rule_completer`, `exception_rule_helpers`, `exception_rule_row`, `exception_rules_support`, `export_panel`, `exporters`, `data_cleanup_preview_loader`: 잘못된 규칙식 입력, 내보내기 파일명과 덮어쓰기, 로더 취소 |
+| `X4-09` | c | 미리 보기 부품 | `stage`, `video_preview_controls`, `video_preview_overlay`, `preview_keys`, `preview_playback`, `preview_controller`, `preview_window_owner`, `preview_info_items`, `preview_info_presenter`, `preview_settings_panel`, `crop_edit`, `crop_hud`, `crop_overlay`, `crop_resize_guard`: 재생기 소스 해제와 창 파괴 순서, 키 경로, 정보 항목이 `preview_info` 설정 키와 일치(`test_info_keys_match_table_column_ids` 기준), 크롭 편집 경계(영상 밖, 최소 크기) |
+| `X4-10` | c | 설정 화면 부품 | `setting_row`, `setting_controls`, `settings_field_bindings`, `settings_form_fields`, `settings_group_card`, `collapsible_section`, `settings_nav`, `settings_search`, `settings_search_controller`, `settings_search_view`, `shortcut_row`, `shortcuts_panel`, `criteria_tuner_panel`, `tuner_slider_row`, `diagnostics_card`, `execution_status`, `execution_texts`: 설정 키 변경 때 동기화 대상(`AGENTS.md` 5절), 범위 경계와 잘못된 입력, 검색 결과가 모든 설정 행을 덮음, 단축키 중복 검출 |
+
 ---
 
 ## 5. 전 페이즈 공통 횡단 점검
@@ -589,16 +610,19 @@ flowchart LR
 | `P4-A` | `dc0e2d4` | `PASS` 4 / `DEFECT` low 4 / `POLICY_PENDING` 1 / `DOC_DRIFT` 2 / `MANUAL_CHECK` 3 | `high`, `medium` 0. `low`: 기준값 이중 정의(D1, `config.py`와 `quality_target.py`/`quality_metrics.py`), `sample_points.py` 낡은 주석(D2), `encode_sample_predict.py` 떠도는 주석과 단위 상수 중복(D3), 수동 VR 토글이 같은 파일명의 다른 영상 캐시까지 삭제(D4, `frame_analysis_store.py:568`, 확인함). `POLICY_PENDING`: `libsvtav1` 상수는 12.25절 재검산값으로 승인된 진화(`P5-B`). 넘김: 정밀 결정이 축소 후보 기준 설정을 따르지 않음 -> `P6-A`, `frame_cache_loader.py:54` has_vmaf -> `P4-B`. 보고서 `queue/refs/review-6b/P4-A.md`(수동) |
 | `P5-A` | `dc0e2d4` | `PASS` 2 / `DEFECT` medium 2, low 1 / 문서 노후 4 / 실기 확인 4 | `medium` 2건 큐 에이전트 확정(7.2절). `low` 1건과 문서 노후 4건은 7.1절. 실기 확인 4건(PyAV와 CLI 폴백 일치, 회전 휴대폰 영상, HDR 톤 매핑, 20초 미만 로고 시작 영상)은 `6b-3`에서 사람 확인으로. 보고서 `queue/refs/review-6b/P5-A.md`(수동) |
 | `P5-B` | `6f5a30e` | `PASS` 1 / `DEFECT` medium 2, low 1(보고서의 medium 4건 중 1건을 low로, 1건을 문서 노후로 바꿈) / `EVOLVED` 2 / `DOC_DRIFT` 4 / `MANUAL_CHECK` 1 | `E0-B`, `D2` 병합 뒤 실행, `P5B-06`(호환성 기준)과 `P5B-04`(AV1 10비트 유지)는 `EVOLVED`. `P5-B-D3`(방안 A, B가 목표에 인코더 크기 계수를 곱함)은 코드가 `corrected_target_kbps`를 최대 비트레이트, 사전 예측, 표시에 한결같이 쓰고 계수는 12.17절 확정값(실제 출력/모델 예측 중앙값)이라 모델 목표에 그대로 1.5를 곱하면 실제 출력 척도와 어긋남 -> 결정 6 서술이 낡은 것으로 보고 `P5-B-DD4`. `P5-B-D4`(연속 배율 분수 근사로 4픽셀 경계 초과)는 산술은 맞지만 경계 바로 아래 배율에서만 4픽셀 큰 후보가 생기고 원본, 배치 영향 없음 -> `low`. `medium` 2건은 7.2절, `low` 1건과 문서 노후 4건은 7.1절. 실기 확인 1건(AV1 10비트 출력의 필터 협상과 최종 스트림)은 `6b-3`으로. 10비트 전용 용량 계수 승인값은 근거 미확인 1건(U5 답변대로 현행값 유지). 보고서 `queue/refs/review-6b/P5-B.md`(수동) |
-| `P6-A` | - | 대기 | - |
+| `P6-A` | `4876083` | `DEFECT` medium 8, low 2(보고서의 medium 1건을 low로 낮춤) / 이관 `PASS` 1 / `EVOLVED` 1 / 실기 확인 1 | 체크리스트 4개 모두 `DEFECT`. 이관 항목 중 최대 해상도 기준에 따른 후보 크기 선정은 `PASS`, 축소 후보 VMAF/SSIM 기준은 `P6-A-D8`. 호환성 기준 무효화는 `EVOLVED`. `P6-A-D4`(비교 캐시가 후보 품질을 구별하지 않음)는 축소 경로의 `job.quality`가 기준 품질(`evaluator.py:246-250`)이라 기준 품질 변경은 비교 키(`original_quality`)도 바꿈. 같은 기준 품질에서 후보 프로브가 달라지는 경우는 탐색 입력이 키에 없는 `D3`에서만 생김 -> `D3`과 같은 원인으로 `low`, `D3` 수정에 함께 넣음. `medium` 8건은 7.2절, `low` 2건은 7.1절. 실기 확인 1건(합성 패턴의 실제 수렴과 경과 시간)은 `6b-3`으로. 보고서 `queue/refs/review-6b/P6-A.md`(수동) |
 | `X1-a` | `b1241c4` | `PASS` 4 / `DEFECT` low 7(보고서의 medium 1건을 큐 에이전트가 low로 낮춤) | `X1-a-D4`(`\\?\`, `\\.\` 경로를 UNC로 오분류)는 코드 확인 결과 앱이 이런 경로를 만들지 않고(`src`에 생성 코드 없음, 폴더 선택은 일반 경로), 사용자가 직접 입력해도 결과는 분석 캐시 미스(재측정)뿐이며 위치 기록은 크기, 수정 시각, 지문으로도 대조하므로 오재사용 없음 -> `low`. 7건 모두 7.1절. 보고서 `queue/refs/review-6b/X1-a.md`(수동) |
 | `X1-b` | `b1241c4` | `PASS` 2 / `DEFECT` low 6 | `high`, `medium` 0. `low` 6건은 7.1절. 문서 노후, 실기 확인 없음. 보고서 `queue/refs/review-6b/X1-b.md`(수동) |
 | `P3-B` | `3a9ed4c` | `PASS` 1 / `DEFECT` high 1, medium 6, low 1(보고서의 medium 1건을 low로 낮춤) / `EVOLVED` 1 / 실기 확인 3 | `P3-B-D08`(수동 교체 재시도 중 앱 종료)은 `high` 유지: `EncodeController.is_running`과 `shutdown()`이 `_worker`만 보고 `_retry_worker`(`ReplaceRetryWorker`, 자식 `QThread`)를 보지 않아(`encode_controller.py:153-157,293-306`) 조정자가 곧바로 이력, 분석 DB를 닫고(`encode_coordinator.py:523-529`) 창이 닫힘. 실행 중인 `QThread`가 파괴되면 앱이 비정상 종료되고, 원본 보관 정책에서는 원본 이동과 결과 이동 사이(`encode_placement.py:50-57`)에서 끊길 수 있음. 원본은 보관 폴더, 결과는 `.part`로 남고 기록은 교체 대기 그대로라 다음 재시도로 복구되므로 원본 손실은 아님(크래시와 종료 대기 누락으로 `high`). `E2E-1` 전 병합 필수. `P3-B-D06`(열린 창의 시작 버튼이 FFmpeg 미달을 반영하지 않음)은 누르면 `_start_from_window`가 다시 확인해 사유를 알리고 막으므로(`encode_coordinator.py:300-310`) `low`. `medium` 6건은 7.2절, `low` 1건은 7.1절. 실기 확인 3건(FFmpeg 상태와 CPU 재시도 표시, 진행 카드와 그래프, 종료와 교체 재시도)은 `6b-3`으로. 보고서 `queue/refs/review-6b/P3-B.md`(수동) |
 | `P4-B` | `3a9ed4c` | `DEFECT` medium 1, low 3(보고서의 medium 2건을 low로 낮춤) / 실기 확인 1 | `P4-B-D2`(새 결과 없는 중단에도 숨긴 열 자동 표시)는 `_maybe_show_columns`가 캐시 결과만으로도 열을 엶을 확인했으나(`frame_analysis_controller.py:767-777,848-860`) 사용자가 다시 숨길 수 있는 열 표시뿐이라 `low`. `P4-B-D4`(스트림 요약이 빈 수동 VR 보호 영상의 MP4 경고 누락)는 `encode_impact.py:246-249`에서 정보 없음으로 넘어감을 확인했으나, 요약이 비는 경우는 저장된 프로브 원문이 없을 때뿐이고 그 영상은 요약의 정보 없음 항목으로 이미 표시되므로 `low`. 이관 항목 `has_vmaf`는 테스트 공백 `low`(`P4-B-D1`). 기존 `P4-A-D4`는 재확인만 하고 중복 집계하지 않음. 실기 확인 1건(150%, 200% 화면 배율의 1:1)은 `6b-3`으로. 보고서 `queue/refs/review-6b/P4-B.md`(수동) |
-| `P5-C` | - | 대기 | - |
+| `P5-C` | `4876083` | `PASS` 1 / `DEFECT` medium 4, low 1 / `EVOLVED` 1 / 실기 확인 3 | medium 4건 모두 코드로 확인해 유지(7.2절). `low` 1건은 7.1절. 중복 제외: `P3-B-D06`, `P4-B-D2`, `P4-B-D3`. **범위 대비 얕음**: 대상 245개 중 211개를 열지 않았고 이유가 일괄 문구라 PASS(`P5C-01`)와 DEFECT 행의 정상 경로는 읽은 구간에 한함. `gui/table`, `gui/settings`, `gui/dialogs`, `gui/preview` 보조 모듈은 다른 세션의 정독 대상도 아니므로 보충 여부를 사용자가 정함. 실기 확인 3건(단일 창과 테마, 하이브리드 재생과 회전, 휴지통 없는 드라이브)은 `6b-3`으로. 보고서 `queue/refs/review-6b/P5-C.md`(수동) |
 | `X2-a` | - | 대기 | - |
 | `X2-b` | - | 대기 | - |
 | `X3-a` | - | 대기 | - |
 | `X3-b` | - | 대기 | - |
+| `X4-a` | - | 대기 | - |
+| `X4-b` | - | 대기 | - |
+| `X4-c` | - | 대기 | - |
 | `P6-B` | - | 대기 | - |
 | `E2E-1` | - | 대기 | - |
 
@@ -655,6 +679,9 @@ flowchart LR
 | `P3-B` | `P3-B-D06` | 열린 인코딩 창의 시작 버튼이 대상 수만 보고 FFmpeg 미달을 반영하지 않음(누르면 조정자가 다시 확인해 사유를 알리고 막음). 보고서 medium, 큐 에이전트가 low로 낮춤 | `src/gui/controllers/encode_coordinator.py:300-310`, `src/gui/dialogs/encode_progress_window.py:253-256,512-533` |
 | `P4-B` | `P4-B-D1` | SSIM 대체 캐시가 GUI 캐시 복원(`frame_cache_loader`) 뒤에도 같은 지표로 표시되는지 단언하는 테스트 없음(동작은 저장된 `metric_used`를 씀) | `src/gui/controllers/frame_cache_loader.py:47-57,127-132` |
 | `P4-B` | `P4-B-D2` | 기존 캐시만 있고 새 결과 없이 첫 화질 분석을 중단해도 숨긴 활성 화면, 축소 후보 열을 자동 표시하고 폴더별 자동 표시 기회를 써 버림. 보고서 medium, 큐 에이전트가 low로 낮춤(열 표시뿐) | `src/gui/controllers/frame_analysis_controller.py:767-777,848-860` |
+| `P6-A` | `P6-A-D4` | 축소 비교 캐시 키가 원본 품질과 두 계획 서명만 쓰고 후보 프로브 품질을 넣지 않음. 기준 품질이 바뀌면 원본 품질도 바뀌어 키가 달라지므로 실제로는 `D3`(탐색 입력 누락)에서만 생김. 보고서 medium, 큐 에이전트가 low로 낮추고 `D3` 수정 묶음에 함께 넣음 | `src/service/sample_tuner_service.py:106-116,594-620` |
+| `P6-A` | `P6-A-D10` | 캐시 판 회귀 테스트가 5판을 4판으로 되돌려도 통과(4판 행을 현재 키로 조회해 미적중을 단언하는 테스트 없음) | `tests/service/test_sample_tuner_service.py:683-713` |
+| `P5-C` | `P5-C-D4` | BMP 폴백의 두 FFmpeg 추출에서 비교 대상 쪽이 먼저 실패해도 원본 추출의 `result()`를 먼저 기다려 취소와 오류 안내가 늦음(반대 순서 테스트 없음) | `src/service/frame_compare_service.py:470-496` |
 | `P4-B` | `P4-B-D4` | 스트림 요약이 빈 영상은 영향 집계에서 정보 없음으로 넘어가 수동 VR 보호를 지정해도 MP4 입체 정보 소실 경고가 없음. 보고서 medium, 큐 에이전트가 low로 낮춤(요약이 비는 경우가 드물고 정보 없음으로 이미 표시) | `src/core/encode/encode_impact.py:246-249,284-285` |
 
 ### 7.2 확정된 `medium` 목록(수정 큐 대기)
@@ -682,6 +709,18 @@ flowchart LR
 | `P3-B` | `P3-B-D02` | CPU 디코딩 재시도로 완료된 영상의 `decode_retry`가 이력에는 저장되나 결과 목록(`encode_result_feed.py:29-59`의 `ResultRow`)에 전달되지 않아 표시가 없음. 결정 11 승인 조건(결과 목록 해당 파일에 표시) 위반 | 진행 창과 FFmpeg 상태 묶음(`P3-B-D02`, `D03`, `D05`). `encode_result_feed.py`, `encode_progress_window.py`, `encode_events.py`, `encode_service.py`, `execution_status.py`, `ffmpeg_capability.py`와 대응 테스트. `encode_service.py`를 `fix-history-and-progress-display`가 고치는 중이라 그 병합 뒤 |
 | `P3-B` | `P3-B-D03` | 설정의 FFmpeg 상태(`execution_status.py:35-42`)가 버전 튜플만 표시해 경로와 `libvmaf` 지원이 없고, 날짜형 빌드는 `parse_ffmpeg_version`이 최소 버전으로 바꾼 값이라 "FFmpeg 5.1"로 보임(`ffmpeg_capability.py:45-62`). 결정 11 승인 조건(경로, 버전, 인코더, `libvmaf`, 사유) 위반 | 위와 같은 묶음. 기본안: `executable`, `version_text`, `has_vmaf`를 상태 문구에 씀 |
 | `P3-B` | `P3-B-D05` | 정밀 결정이 원본 해상도를 채택해 최대 비트레이트를 바꿔도 진행 카드 그래프는 배치 시작 때 받은 `job.maxrate_kbps`를 계속 씀(`encode_progress_window.py:744-749`). 실제 명령의 `-maxrate`와 선이 다름 | 위와 같은 묶음. 기본안: 단계 이벤트에 바뀐 상한을 실어 보냄 |
+| `P6-A` | `P6-A-D1` | `selective`가 축소 후보와 두 경계 여유(+-0.15)만 고르고 과화질 분기가 없어(`precise_tune_policy.py:39-49`), 경계에서 먼 과화질 절약 대상이 빠짐. 결정 18(`IMPLEMENTATION_HISTORY.md:159`)은 과화질을 경계와 별도로 선택 | 정책 묶음(단독). `precise_tune_policy.py`와 대응 테스트. 실행 중 작업과 겹치지 않아 바로. `test_selective_takes_downscale_candidates_and_boundary_ratios`의 경계 밖 거짓 기대를 함께 고침 |
+| `P6-A` | `P6-A-D5` | 정밀 탐색에 경과 시간 상한이 없음. 탐색 루프는 횟수와 눈금으로만 끝나고(`sample_tuner.py:189-205`) 서비스는 취소 신호만 넘김. 6단계 수용 기준(`IMPLEMENTATION_PLAN.md:515` 탐색 시간 상한) 미충족 | 표본, 시간, 표시 묶음(`P6-A-D5`, `D6`, `D7`). `sample_tuner.py`, `sample_tuner_service.py`, `encode_precise_tune.py`와 대응 테스트. 실행 중 작업과 겹치지 않아 바로. 상한값은 새 명명 상수로 두고 값은 사람 확인 항목으로 남김(결정 18의 1~3분은 미측정 추정) |
+| `P6-A` | `P6-A-D6` | VMAF가 없어 SSIM으로 결정해도 결과 사유(`format_result_reason`, `sample_tuner.py:262-269`)에 지표가 없음. 결정 18의 "SSIM(표시)" 미충족 | 위와 같은 묶음 |
+| `P6-A` | `P6-A-D7` | 실행 경로(`encode_precise_tune.py:190-202`)가 `black_ratios`를 넘기지 않아 검은 구간을 거르지 않고, 넘겨도 모두 걸러지면 첫 구간을 다시 넣음(`sample_tuner_service.py:128-140`). 검은 화면 표본만으로 높은 품질값이 통과할 수 있음. 결정 19 공통 규칙은 유효 구간이 없으면 측정 불가 | 위와 같은 묶음. 기본안: 화질 분석 결과의 검은 비율을 넘기고, 유효 구간이 없으면 측정 불가로 기존 계획 유지 |
+| `P6-A` | `P6-A-D2` | 축소 비교에서 원본은 `job.quality`(축소 경로에서는 기준 품질, `evaluator.py:246-250`), 후보는 탐색 최적 프로브 품질로 잼(`encode_precise_tune.py:259-279`, `sample_tuner_service.py:500-534`). 결정 18의 `[원본 + 보호 품질값]` vs `[축소 + 기준 품질값]`과 다르고, 원본이 이겨도 축소용으로 찾은 `adopted` 품질값을 원본 해상도 계획에 적용(`encode_service.py:324-339`) | 비교와 캐시 묶음(`P6-A-D2`, `D3`(+`D4`), `D8`, `D9`). `encode_precise_tune.py`, `sample_tuner_service.py`, `sample_tuner.py`, `encode_service.py`와 대응 테스트. 표본, 시간, 표시 묶음과 같은 파일이고 `encode_service.py`를 `fix-history-and-progress-display`가 고치므로 둘 다 병합된 뒤. 키가 바뀌므로 캐시 판을 올림 |
+| `P6-A` | `P6-A-D3` | 탐색 캐시 키가 파일, 계획 서명, 기준 품질, 목표 지표만 쓰고 `delta_max`(설정 `protect_cq_delta_max`)를 넣지 않음(`sample_tuner_service.py:658-679`). 보호 한도를 줄여도 새 상한 밖의 옛 값을 재사용 | 위와 같은 비교와 캐시 묶음. `D4`(비교 키에 후보 품질 없음)를 함께 고침 |
+| `P6-A` | `P6-A-D8` | 설정 `roundtrip_vmaf_threshold`, `roundtrip_ssim_threshold`(`config.py:242-249`)를 실행 경로가 `TuneTarget`으로 넘기지 않아 탐색, 비교, 캐시 키가 모두 기본 상수를 씀. `TuneTarget` 독스트링은 화질 분석 왕복 기준과 같은 값을 전제. 2.7절 `medium` 예("설정이 저장되나 실행에 반영되지 않음") | 위와 같은 비교와 캐시 묶음 |
+| `P6-A` | `P6-A-D9` | 원본 샘플 인코딩이 실패해 점수가 없으면 `probe_passes`가 거짓이라 "후보만 통과"로 축소를 확정(`sample_tuner.py:223-228`). 비교 캐시는 저장하지 않지만 작업 JSON에 축소 결정을 남겨(`encode_service.py:335-339`) 이어 하기에서 다시 비교하지 않음 | 위와 같은 비교와 캐시 묶음. 기본안: 원본이 측정 불가면 비교 미확정으로 기존 계획 유지, 결정 비움 |
+| `P5-C` | `P5-C-D2` | 화질 비교의 `_crop_frame`(`frame_compare_controller.py:281-282`)이 분석 행이 없으면 직접 지정 조회 전에 `None`을 돌려줌. 판정과 인코딩은 분석 행 없이도 직접 지정을 씀(`classifier_service.py:329-338`). 빠른 분석만 한 영상에 B로 지정하거나 분석 캐시만 정리하면 비교 화면이 전체 프레임과 전체 크기 기준 축소 비교를 보여 줌 | 활성 화면 표시 묶음(`P5-C-D2`, `D3`). `frame_compare_controller.py`, `crop_edit_session.py`, `video_preview_window.py`와 대응 테스트. `video_preview_window.py`는 줄 여유가 0이라 3.2절대로 닿는 부분을 응집 단위로 먼저 분리하거나 수정을 `crop_edit_session.py` 쪽에 둠. 큐가 비어 있어 바로 |
+| `P5-C` | `P5-C-D3` | 미리 보기 창이 전역 `crop_black_bars`를 `crop_enabled`로 넘기고(`video_preview_window.py:541-544`), 편집 세션은 꺼져 있으면 받은 활성 화면을 버리고 전체 프레임을 그림(`crop_edit_session.py:110-127`). 코어(`frame_analysis.py:297-304`)는 설정 끔이 자동 감지만 멈추고 직접 지정은 유지. 설정을 끈 채 B를 켜면 실제 적용 중인 직접 지정 대신 전체 화면이 보이고, 그 상태에서 끌면 직접 지정을 덮어쓸 수 있음 | 위와 같은 활성 화면 표시 묶음. 기본안: 직접 지정 여부를 따로 넘겨 설정 끔에서도 직접 지정 영역을 그림 |
+| `P5-C` | `P5-C-D1` | 정리 완료 용량이 미리 보기 크기 합을 그대로 씀(`data_cleanup_controller.py:345`). `_clear_part_files`는 휴지통이 없어 남긴 파일과 이동 실패를 빼고 옮긴 수만 돌려주지만(`data_cleanup_service.py:480-501`), 키가 있으면 용량 전부를 더해 0건 이동에도 "임시 파일 N을 정리했습니다"가 나옴 | 정리와 자동완성 묶음(`P5-C-D1`, `D5`). `data_cleanup_controller.py`, `data_cleanup_service.py`, `path_autocomplete.py`와 대응 테스트. 서로 다른 파일이라 작은 작업 하나로 묶음. 큐가 비어 있어 바로. 기본안: 서비스가 옮긴 파일 크기 합을 함께 돌려줌 |
+| `P5-C` | `P5-C-D5` | 세미콜론으로 여러 작업 폴더를 입력한 뒤 마지막 항목의 자동완성을 고르면 `_on_folder_activated`, `_fill_folder`가 `setText`로 입력 전체를 바꿔(`path_autocomplete.py:555-559,570-575`) 앞선 폴더가 사라지고, 활성화는 `returnPressed`까지 보내 마지막 폴더만으로 작업 폴더를 확정함 | 위와 같은 묶음. 기본안: 마지막 구분자 뒤만 바꾸고 앞부분과 구분자를 유지. Tab, Enter, 항목 활성화 각각 테스트 |
 | `P4-B` | `P4-B-D3` | 화질 비교 1:1이 논리 배율 1.0이라(`frame_compare.py:56-60`, `frame_compare_canvas.py:288-299`) 화면 배율 150%에서 원본 1화소가 물리 1.5화소로 보간됨. 결정 34와 `TERMINOLOGY.md`의 1:1(원본 화소 1개 = 물리 픽셀 1개) 위반. GL 경로도 같은 논리 크기를 투영 | 화질 비교 배율 묶음(단독). `frame_compare.py`, `frame_compare_canvas.py`, `frame_compare_gl.py`와 대응 테스트. 실행 중 작업과 겹치지 않아 바로. 실기 확인 `6b-3` |
 
 ---

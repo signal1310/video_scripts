@@ -924,11 +924,11 @@ Code map (main <hash>, reviewer-read): <fill from grep just before queueing>
 
 | 항목 | task_slug | 상태 | 병합 커밋 | 비고 |
 | :---: | :--- | :---: | :---: | :--- |
-| `D0` | `encode-golden-args` | 대기 | - | 가장 먼저 |
-| `D1` | `precise-cache-args-signature` | 대기 | - | |
-| `D2` | `av1-ten-bit-keep` | 대기 | - | `205` 뒤 |
-| `D3` | `applied-maxrate-display` | 대기 | - | |
-| `E0-B` | `remove-compat-level`, `remove-compat-level-engine` | 대기 | - | `D0`~`D3`, `205` 뒤 |
+| `D0` | `encode-golden-args` | 병합 | `4fb16b3` | 가장 먼저 |
+| `D1` | `precise-cache-args-signature` | 병합 | `5bea50f` | |
+| `D2` | `av1-ten-bit-keep` | 병합 | `3c95d28` | `205` 뒤 |
+| `D3` | `applied-maxrate-display` | 병합 | `6f54aee` | |
+| `E0-B` | `remove-compat-level`, `remove-compat-level-engine` | 병합 | `6f5a30e` | `D0`~`D3`, `205` 뒤. 설정 제거와 엔진 제거를 한 커밋으로 확인, 엔진 단독 커밋은 찾지 못함 |
 | `E0-A` | `drop-shana-naming`, `drop-inert-nvenc-maxrate-args` | 대기 | - | `6b` 마감 뒤 |
 | `E0-C` | `measure-policy-core`, `measure-policy-modes` | 대기 | - | |
 | `U5` | - | 대기 | - | `B0` 전 질문 |

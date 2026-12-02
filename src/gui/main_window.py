@@ -148,6 +148,7 @@ class MainWindow(QMainWindow):
             self.set_status_text,
             lambda kf: self.start_analyze(include_keyframe=kf, force_reanalyze=False),
             self._re_evaluate_async,
+            is_encoding=lambda: self._encode.is_running,
         )
         self.top_area = widgets.top_area
         self.footer_bar = widgets.footer_bar
@@ -181,6 +182,8 @@ class MainWindow(QMainWindow):
         self.frame_compare = attach_frame_compare(self, self._preview)
         self._encode = EncodeCoordinator(self, self._session, self._is_analysis_busy, self._preview, self.close, compare_files=self.frame_compare.open_path)
         self._encode.attach_view(self.table_model.set_encode_book, self.footer_bar.set_encode_status)
+        # - 인코딩 중에는 외부 변경 점검을 쉬고, 배치가 끝나면 그동안의 변경을 한 번 반영
+        self._encode.attach_batch_finished(self._external_resync.on_encode_finished)
         self.table_model.set_previous_discard_provider(self._encode.previous_discard_paths)
         self.footer_bar.encode_window_requested.connect(self._encode.open_progress_window)
         self.table_view.current_video_changed.connect(self._preview.on_table_current_changed)
@@ -314,7 +317,9 @@ class MainWindow(QMainWindow):
             on_open_preview_settings=self._preview.show_settings,
             on_reveal_selected=tv.reveal_selected,
             on_copy_selected_names=self._table_slot(tv.copy_selected_names, "선택한 {}개 파일명을 클립보드에 복사했습니다."),
-            on_copy_selected_paths=self._table_slot(tv.copy_selected_paths, "선택한 {}개 전체 경로를 클립보드에 복사했습니다."),
+            on_copy_selected_paths=self._table_slot(
+                tv.copy_selected_paths, "선택한 {}개 전체 경로를 클립보드에 복사했습니다.", keep_notice=True
+            ),
             on_add_selected_exception=self._table_slot(
                 tv.add_selected_to_exceptions, "선택한 {}개 항목을 예외 규칙에 추가했습니다.", require_idle=True
             ),
@@ -439,14 +444,25 @@ class MainWindow(QMainWindow):
         *,
         require_idle: bool = False,
         zero_status: str = "",
+        keep_notice: bool = False,
     ) -> Callable[[], None]:
         def _invoke() -> None:
             if require_idle and self._tasks.is_running():
                 return
-            if (count := action()) is None:
+            notices: list[str] = []
+            if keep_notice:
+                # - 표가 작업 중에 내는 누락 안내를 모아 성공 문구와 함께 남김(덮어쓰지 않음)
+                self.table_view.file_notice.connect(notices.append)
+            try:
+                count = action()
+            finally:
+                if keep_notice:
+                    self.table_view.file_notice.disconnect(notices.append)
+            if count is None:
                 return
             if count > 0:
-                self.set_status_text(status_template.format(count))
+                text = status_template.format(count)
+                self.set_status_text(f"{text} {notices[-1]}" if notices else text)
             elif zero_status:
                 self.set_status_text(zero_status)
 

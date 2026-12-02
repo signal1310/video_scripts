@@ -56,24 +56,25 @@ def attach_external_resync(
     on_status: Callable[[str], None],
     on_reanalyze: Callable[[bool], None],
     on_reevaluate: Callable[[], None],
+    *,
+    is_encoding: Callable[[], bool],
 ) -> "ExternalResyncCoordinator":
-    """표의 드래그 완료와 없는 파일 안내 시그널을 점검 코디네이터와 하단 안내에 연결해 코디네이터를 만듦"""
+    """표의 드래그 완료와 없는 파일 안내 시그널을 점검 코디네이터와 하단 안내에 연결해 코디네이터를 만듦
+
+    - 인코딩 여부는 필수로 받음. 인코딩 중 점검을 쉬려면 창이 실제 배치 실행 여부를 넘겨야 함
+    """
     coordinator = ExternalResyncCoordinator(
         get_scan_inputs=session.external_scan_inputs,
         is_busy=tasks.is_running,
         on_reanalyze=on_reanalyze,
         on_prune=session.prune_external,
         on_reevaluate=on_reevaluate,
+        is_encoding=is_encoding,
     )
     table_view.external_drag_finished.connect(coordinator.on_drag_finished)
     table_view.file_notice.connect(on_status)
     table_view.file_notice.connect(coordinator.on_missing_file)
     return coordinator
-
-
-def _not_encoding() -> bool:
-    """인코딩 여부를 알리지 않는 기본값"""
-    return False
 
 
 class ExternalResyncCoordinator(QObject):
@@ -89,7 +90,7 @@ class ExternalResyncCoordinator(QObject):
         on_reanalyze: Callable[[bool], None],
         on_prune: Callable[[DirSignature], None],
         on_reevaluate: Callable[[], None],
-        is_encoding: Callable[[], bool] = _not_encoding,
+        is_encoding: Callable[[], bool],
     ) -> None:
         super().__init__()
         self._get_scan_inputs = get_scan_inputs

@@ -520,6 +520,17 @@ class EncodeCoordinatorTests(unittest.TestCase):
         self.coordinator._on_batch_finished(None)
         self.assertEqual(self.changed_count, 1)
 
+    def test_batch_finished_hook_runs_after_the_batch_state_is_cleared(self) -> None:
+        """배치 완료 훅은 상태 정리가 끝난 뒤 한 번 불리고 실행 중 여부는 이미 거짓인지 검증"""
+        calls: list[object] = []
+
+        def record(finished: object) -> None:
+            calls.append((finished, self.coordinator.is_running))
+
+        self.coordinator.attach_batch_finished(record)
+        self.coordinator._on_batch_finished(None)
+        self.assertEqual(calls, [(None, False)])
+
     def test_close_shuts_down_the_controller_and_releases_stores(self) -> None:
         """창 종료 때 실행 컨트롤러를 정리하고 이력과 분석 DB 연결을 닫는지 검증"""
         with mock.patch.object(EncodeController, "shutdown") as shutdown:

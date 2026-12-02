@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import QApplication
 
 from src.core.config import ClassifierConfig
 from src.core.models import SummaryReport
+from src.gui.controllers.encode_coordinator import EncodeCoordinator
 from src.gui.dialogs.log_dialog import LogTab
 from src.gui.main_window import MainWindow
 from src.service.analysis_store import AnalysisStore
@@ -38,6 +39,23 @@ class MainWindowActionTests(GuiTestCase):
         classifier = ClassifierSession(root_dir=work.name, config=ClassifierConfig(), store=store)
         self.window = MainWindow(classifier=classifier)
         self.addCleanup(self.window.close)
+
+    def test_external_resync_uses_the_encode_batch_state(self) -> None:
+        """외부 변경 점검이 인코딩 배치 실행 여부를 그대로 읽는지 검증"""
+        self.assertFalse(self.window._external_resync._is_encoding())
+        with mock.patch.object(
+            EncodeCoordinator, "is_running", new_callable=mock.PropertyMock, return_value=True
+        ):
+            self.assertTrue(self.window._external_resync._is_encoding())
+
+    def test_encode_batch_end_restarts_the_external_resync_check(self) -> None:
+        """인코딩 배치 완료가 외부 변경 점검의 즉시 재확인으로 이어지는지 검증"""
+        self.assertEqual(
+            self.window._encode._batch_finished_cb, self.window._external_resync.on_encode_finished
+        )
+        with mock.patch.object(self.window._external_resync, "request") as request:
+            self.window._encode._on_batch_finished(None)
+        request.assert_called_once_with(immediate=True)
 
     def test_focus_search_moves_focus_and_selects_the_search_text(self) -> None:
         """검색 포커스 동작이 검색 입력의 글을 전체 선택하는지 검증"""

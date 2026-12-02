@@ -80,6 +80,18 @@ class MissingFileWindowTests(GuiTestCase):
         self.assertEqual(copied, 1)
         self.assertEqual(self.mw.footer_bar.lbl_status.text(), MSG_MISSING_EXCLUDED.format(count=1))
 
+    def test_copy_of_the_remaining_paths_keeps_the_missing_file_notice(self) -> None:
+        """메뉴의 전체 경로 복사에서 남은 경로를 복사해도 누락 안내가 성공 문구에 묻히지 않는지 검증"""
+        self._remove_b()
+        self.mw.table_view.select_filenames({"a.mp4", "b.mp4"})
+        self.mw.menu.act_copy_paths.trigger()
+        status = self.mw.footer_bar.lbl_status.text()
+        clipboard = QApplication.clipboard()
+        assert clipboard is not None
+        self.assertIn("a.mp4", clipboard.text())
+        self.assertIn(MSG_MISSING_EXCLUDED.format(count=1), status)
+        self.assertIn("전체 경로를 클립보드에 복사했습니다", status)
+
     def _evaluation_names(self) -> list[str]:
         report = self.mw.current_report
         if report is None:

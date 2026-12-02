@@ -163,6 +163,7 @@ class EncodeCoordinator:
         self._open_settings: Callable[[], None] = lambda: None
         self._asked_roots: set[str] = set()
         self._on_changed: Callable[[], None] | None = None
+        self._batch_finished_cb: Callable[[object], None] | None = None
         self._on_book_changed: Callable[[EncodeBatchBook], None] | None = None
         self._on_status_changed: Callable[[EncodeChipStatus], None] | None = None
         self._header_bar: HeaderBar | None = None
@@ -189,6 +190,10 @@ class EncodeCoordinator:
         """항목 상태가 바뀔 때 표에는 상태 저장소를, 하단 칩에는 상태 묶음을 넘길 함수를 등록"""
         self._on_book_changed = on_book_changed
         self._on_status_changed = on_status_changed
+
+    def attach_batch_finished(self, on_batch_finished: Callable[[object], None]) -> None:
+        """배치가 끝나 상태 정리가 끝난 뒤 부를 함수를 등록(인코딩 중 쉬던 외부 변경 점검 재개)"""
+        self._batch_finished_cb = on_batch_finished
 
     def attach_menu(
         self,
@@ -571,6 +576,9 @@ class EncodeCoordinator:
                 self._progress_window.set_close_pending(False)
             self._on_ready_to_close()
             return
+        # - 인코딩 중 막아 둔 외부 변경 점검을 배치가 끝난 뒤 한 번 다시 실행
+        if self._batch_finished_cb is not None:
+            self._batch_finished_cb(finished)
         if (
             isinstance(finished, BatchFinished)
             and not finished.error

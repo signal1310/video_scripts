@@ -35,6 +35,8 @@ from src.core.analysis.frame_compare import (
     format_percent,
     split_ratio_for_x,
     step_zoom,
+    to_display_scale,
+    to_draw_scale,
     wheel_zoom_factor,
     zoom_around,
     zoom_preset_scale,
@@ -257,8 +259,8 @@ class FrameCompareCanvas(QOpenGLWidget):
         self.update()
 
     def scale(self) -> float:
-        """현재 배율"""
-        return self._transform.scale
+        """현재 화면 표시 배율. 100%면 원본 화소 1개를 장치 화소 1개로 그림"""
+        return to_display_scale(self._transform.scale, self.devicePixelRatioF())
 
     def has_image(self) -> bool:
         """표시 중인 프레임이 있는지"""
@@ -291,15 +293,16 @@ class FrameCompareCanvas(QOpenGLWidget):
         if dimensions is None:
             return
         view_width, view_height = self._view_size()
-        target = zoom_preset_scale(preset, view_width, view_height, dimensions[0], dimensions[1])
+        dpr = self.devicePixelRatioF()
+        draw_scale = zoom_preset_scale(preset, view_width, view_height, dimensions[0], dimensions[1], dpr)
         self._fit_mode = preset == ZOOM_FIT
         if preset == ZOOM_FIT:
             self._recompute_fit(emit=True)
             return
-        self._zoom_to(target)
+        self._zoom_to(to_display_scale(draw_scale, dpr))
 
     def apply_zoom_scale(self, scale: float) -> bool:
-        """지정 배율을 화면 가운데 기준으로 적용. 표시할 프레임이 없으면 거짓"""
+        """지정 표시 배율을 화면 가운데 기준으로 적용. 표시할 프레임이 없으면 거짓"""
         if self._primary_payload() is None:
             return False
         self._zoom_to(scale)
@@ -307,23 +310,24 @@ class FrameCompareCanvas(QOpenGLWidget):
 
     def zoom_step(self, direction: int) -> None:
         """+/- 단계 확대, 축소"""
-        current = self._transform.scale if self._transform.scale > 0 else 1.0
-        self._zoom_to(step_zoom(current, direction))
+        self._zoom_to(step_zoom(self.scale(), direction))
 
     def percent_text(self) -> str:
         """현재 배율 퍼센트 문구"""
-        return format_percent(self._transform.scale)
+        return format_percent(self.scale())
 
     def _zoom_to(self, target: float) -> None:
+        """표시 배율을 화면 가운데 기준으로 적용"""
         dimensions = self._reference_dimensions()
         if dimensions is None:
             return
         view_width, view_height = self._view_size()
         current = self._transform.scale if self._transform.scale > 0 else 1.0
+        target_draw = to_draw_scale(target, self.devicePixelRatioF())
         self._fit_mode = False
         self._transform = zoom_around(
             self._transform,
-            target / current,
+            target_draw / current,
             cursor_x=view_width / 2,
             cursor_y=view_height / 2,
             image_width=dimensions[0],
@@ -331,7 +335,7 @@ class FrameCompareCanvas(QOpenGLWidget):
             view_width=view_width,
             view_height=view_height,
         )
-        self.scale_changed.emit(self._transform.scale)
+        self.scale_changed.emit(self.scale())
         self.update()
 
     def _primary_payload(self) -> FramePayload | None:
@@ -351,7 +355,7 @@ class FrameCompareCanvas(QOpenGLWidget):
         view_width, view_height = self._view_size()
         self._transform = fit_transform(view_width, view_height, dimensions[0], dimensions[1])
         if emit:
-            self.scale_changed.emit(self._transform.scale)
+            self.scale_changed.emit(self.scale())
         self.update()
 
     def _set_mouse_peek(self, show_original: bool) -> None:
@@ -382,7 +386,7 @@ class FrameCompareCanvas(QOpenGLWidget):
         view_width, view_height = self._view_size()
         if self._fit_mode:
             self._transform = fit_transform(view_width, view_height, dimensions[0], dimensions[1])
-            self.scale_changed.emit(self._transform.scale)
+            self.scale_changed.emit(self.scale())
         else:
             self._transform = clamp_transform(self._transform, dimensions[0], dimensions[1], view_width, view_height)
         self.update()
@@ -629,13 +633,13 @@ class FrameCompareCanvas(QOpenGLWidget):
                 widget_width=float(self.width()),
                 widget_height=float(self.height()),
                 dpr=self.devicePixelRatioF(),
-                smooth=self._transform.scale < 1.0,
+                scale=self._transform.scale,
             )
             painter.endNativePainting()
             if drawn:
                 return
         painter.save()
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self._transform.scale < 1.0)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self.scale() < 1.0)
         painter.translate(origin_x + self._transform.offset_x, self._transform.offset_y)
         painter.scale(self._transform.scale, self._transform.scale)
         target = QRectF(0.0, 0.0, float(reference_width), float(reference_height))
@@ -784,7 +788,7 @@ class FrameCompareCanvas(QOpenGLWidget):
             view_width=view_width,
             view_height=view_height,
         )
-        self.scale_changed.emit(self._transform.scale)
+        self.scale_changed.emit(self.scale())
         self.zoomed_manually.emit()
         self.update()
         event.accept()

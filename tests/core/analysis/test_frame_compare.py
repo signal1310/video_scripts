@@ -30,6 +30,7 @@ from src.core.analysis.frame_compare import (
     clamp_time_sec,
     clamp_transform,
     default_target_key,
+    device_ratio,
     end_margin_ms,
     fit_offset,
     fit_scale,
@@ -52,6 +53,8 @@ from src.core.analysis.frame_compare import (
     source_detail,
     split_ratio_for_x,
     step_zoom,
+    to_display_scale,
+    to_draw_scale,
     wheel_zoom_factor,
     zoom_around,
     zoom_preset_scale,
@@ -454,6 +457,31 @@ class ZoomTests(unittest.TestCase):
         self.assertEqual(zoom_preset_scale(ZOOM_ONE_TO_ONE, 960, 540, 3840, 2160), 1.0)
         self.assertEqual(zoom_preset_scale(ZOOM_TWO_HUNDRED, 960, 540, 3840, 2160), 2.0)
         self.assertEqual(zoom_preset_scale("unknown", 960, 540, 3840, 2160), 1.0)
+
+    def test_one_to_one_preset_divides_by_device_pixel_ratio(self) -> None:
+        """1:1은 원본 화소 1개를 장치 화소 1개로 그리도록 화면 배율로 나눈 그리기 배율을 냄"""
+        # - dpr 1.0이면 그리기 배율 그대로
+        self.assertEqual(zoom_preset_scale(ZOOM_ONE_TO_ONE, 960, 540, 3840, 2160, 1.0), 1.0)
+        # - dpr 1.5면 표시 배율 1.0을 1.5로 나눈 2/3
+        self.assertAlmostEqual(zoom_preset_scale(ZOOM_ONE_TO_ONE, 960, 540, 3840, 2160, 1.5), 1.0 / 1.5)
+        # - 200%, 400%도 장치 화소 기준 표시 배율을 유지하도록 함께 나눔
+        self.assertAlmostEqual(zoom_preset_scale(ZOOM_TWO_HUNDRED, 960, 540, 3840, 2160, 1.5), 2.0 / 1.5)
+        # - 맞춤은 화면 크기에 맞춘 그리기 배율이라 화면 배율과 무관
+        self.assertEqual(zoom_preset_scale(ZOOM_FIT, 960, 540, 3840, 2160, 1.5), 0.25)
+        self.assertEqual(zoom_preset_scale(ZOOM_FIT, 960, 540, 3840, 2160, 2.0), 0.25)
+
+    def test_device_pixel_ratios_round_trip_and_clamp_low_values(self) -> None:
+        """그리기 배율과 표시 배율 환산이 서로 되돌아오고, 화면 배율은 1 미만으로 내려가지 않음"""
+        self.assertEqual(device_ratio(1.5), 1.5)
+        self.assertEqual(device_ratio(2.0), 2.0)
+        self.assertEqual(device_ratio(0.75), 1.0)
+        self.assertEqual(device_ratio(1.0), 1.0)
+        for dpr in (1.0, 1.5, 2.0):
+            for display in (1.0, 2.0, 4.0):
+                self.assertAlmostEqual(to_display_scale(to_draw_scale(display, dpr), dpr), display)
+        # - 장치 화소 기준 100%는 그리기 배율 1/dpr
+        self.assertAlmostEqual(to_draw_scale(1.0, 1.5), 1.0 / 1.5)
+        self.assertEqual(to_display_scale(1.0 / 1.5, 1.5), 1.0)
 
     def test_step_zoom_respects_limits(self) -> None:
         self.assertAlmostEqual(step_zoom(1.0, 1), 1.25)

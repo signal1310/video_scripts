@@ -22,6 +22,7 @@ from PyQt6.QtOpenGL import (
     QOpenGLVersionProfile,
 )
 
+from src.core.analysis.frame_compare import device_ratio, to_display_scale
 from src.gui.dialogs.frame_compare_player import frame_display_size
 
 # - 슬롯 번호: 원본과 비교 대상을 각자 텍스처 3장으로 유지해 분할선 드래그, 확대, 이동 시 재업로드를 생략
@@ -400,7 +401,7 @@ def compute_scissor_rect(
     clip: QRectF, widget_width: float, widget_height: float, dpr: float
 ) -> tuple[int, int, int, int]:
     """위젯 논리 클립 사각형을 OpenGL 가위 사각형(x, y_from_bottom, w, h)으로 변환"""
-    scale = max(dpr, 1.0)
+    scale = device_ratio(dpr)
     fb_w = max(round(widget_width * scale), 0)
     fb_h = max(round(widget_height * scale), 0)
     x0 = max(0, min(fb_w, round(clip.left() * scale)))
@@ -411,6 +412,15 @@ def compute_scissor_rect(
     gl_h = max(0, y1 - y0)
     gl_y = max(0, fb_h - y1)
     return x0, gl_y, gl_w, gl_h
+
+
+def should_smooth_scale(scale: float, dpr: float) -> bool:
+    """그리기 배율이 원본 화소를 장치 화소보다 작게 그리는지(축소 보간 필요 여부)
+
+    - 화면 배율을 곱해 장치 화소 기준으로 판정해야 150%처럼 1이 아닌 배율에서도 맞음
+    - 1:1은 원본 화소 1개가 장치 화소 1개에 그대로 대응해 거짓
+    """
+    return to_display_scale(scale, dpr) < 1.0
 
 
 def plane_upload_specs(pixel_format: QVideoFrameFormat.PixelFormat, width: int, height: int) -> tuple[PlaneUploadSpec, ...]:
@@ -591,7 +601,7 @@ class CompareGLRenderer:
             frame.unmap()
 
     def _apply_filter(self, slot: _TextureSlot, *, smooth: bool) -> None:
-        """축소 시 선형 보간, 100% 이상 확대 시 최근접 보간으로 전환"""
+        """축소 시 선형 보간, 1:1 이상 확대 시 최근접 보간으로 전환"""
         gl = self._gl
         if gl is None or slot.filter_linear == smooth:
             return
@@ -614,9 +624,13 @@ class CompareGLRenderer:
         widget_width: float,
         widget_height: float,
         dpr: float,
-        smooth: bool,
+        scale: float,
     ) -> bool:
-        """지정 슬롯의 프레임을 대상 사각형과 클립 영역에 GPU 셰이더로 그림"""
+        """지정 슬롯의 프레임을 대상 사각형과 클립 영역에 GPU 셰이더로 그림
+
+        - 보간 여부는 원본 화소 대 장치 화소 비로 정함. 1:1에서는 원본 화소 1개가
+          장치 화소 1개에 대응하므로 최근접 보간을 써 1:1 픽셀 비교를 보존함
+        """
         gl = self._gl
         program = self._program
         if gl is None or program is None or not (0 <= slot_index < len(self._slots)):
@@ -626,14 +640,14 @@ class CompareGLRenderer:
         slot = self._slots[slot_index]
         if not self._upload_slot(slot, frame, generation):
             return False
-        self._apply_filter(slot, smooth=smooth)
+        self._apply_filter(slot, smooth=should_smooth_scale(scale, dpr))
 
-        scale = max(dpr, 1.0)
-        fb_w = max(round(widget_width * scale), 1)
-        fb_h = max(round(widget_height * scale), 1)
+        fb_scale = device_ratio(dpr)
+        fb_w = max(round(widget_width * fb_scale), 1)
+        fb_h = max(round(widget_height * fb_scale), 1)
         scissor_enabled = False
         if clip is not None:
-            sx, sy, sw, sh = compute_scissor_rect(clip, widget_width, widget_height, scale)
+            sx, sy, sw, sh = compute_scissor_rect(clip, widget_width, widget_height, fb_scale)
             if sw <= 0 or sh <= 0:
                 return True
             gl.glEnable(GL_SCISSOR_TEST)

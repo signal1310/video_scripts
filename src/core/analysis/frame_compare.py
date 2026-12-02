@@ -61,6 +61,8 @@ ZOOM_PRESET_SCALES: dict[str, float] = {
 MIN_SCALE: float = 0.05
 MAX_SCALE: float = 8.0
 ZOOM_STEP_FACTOR: float = 1.25
+# - 화면 배율이 1보다 작은 환경은 창 크기만큼 그리는 Qt 쪽 계산과 맞춰 1로 올림
+MIN_DEVICE_PIXEL_RATIO: float = 1.0
 SPLIT_MIN_RATIO: float = 0.05
 SPLIT_MAX_RATIO: float = 0.95
 # - 같은 프레임을 두 번 추출하지 않도록 요청 시각을 1ms 단위로 맞춤
@@ -495,13 +497,40 @@ def clamp_scale(scale: float) -> float:
     return min(max(scale, MIN_SCALE), MAX_SCALE)
 
 
+def device_ratio(dpr: float) -> float:
+    """논리 픽셀 1개에 대응하는 장치 화소 수, 1 미만은 1로 올림
+
+    - 창 크기와 가위 사각형을 장치 화소로 옮기는 Qt 계산과 같은 하한을 씀
+    """
+    return max(dpr, MIN_DEVICE_PIXEL_RATIO)
+
+
+def to_display_scale(draw_scale: float, dpr: float) -> float:
+    """그리기 배율을 화면 표시 배율로 환산(100%면 원본 화소 1개가 장치 화소 1개)"""
+    return draw_scale * device_ratio(dpr)
+
+
+def to_draw_scale(display_scale: float, dpr: float) -> float:
+    """화면 표시 배율을 그리기 배율(논리 픽셀 좌표계)로 환산"""
+    return display_scale / device_ratio(dpr)
+
+
 def zoom_preset_scale(
-    preset: str, view_width: float, view_height: float, image_width: int, image_height: int
+    preset: str,
+    view_width: float,
+    view_height: float,
+    image_width: int,
+    image_height: int,
+    dpr: float = 1.0,
 ) -> float:
-    """배율 버튼(맞춤, 1:1, 200%, 400%)의 배율"""
+    """배율 버튼(맞춤, 1:1, 200%, 400%)의 그리기 배율
+
+    - 1:1은 원본 화소 1개를 장치 화소 1개로 그려야 하므로 표시 배율을 화면 배율로 나눔
+    - 맞춤은 화면 크기에 맞춘 그리기 배율이라 화면 배율과 무관
+    """
     if preset == ZOOM_FIT:
         return clamp_scale(fit_scale(view_width, view_height, image_width, image_height))
-    return clamp_scale(ZOOM_PRESET_SCALES.get(preset, 1.0))
+    return clamp_scale(to_draw_scale(ZOOM_PRESET_SCALES.get(preset, 1.0), dpr))
 
 
 def step_zoom(scale: float, direction: int) -> float:

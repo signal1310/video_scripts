@@ -185,6 +185,36 @@ class CanvasTests(GuiTestCase):
         self.canvas.apply_zoom_preset("fit")
         self.assertAlmostEqual(self.canvas.scale(), 2.0)
 
+    def test_one_to_one_zoom_uses_one_source_pixel_per_physical_pixel(self) -> None:
+        """1:1 배율이 화면 배율만큼 그리기 배율을 나눠 장치 화소 기준 100%가 되는지 검증"""
+        self.canvas.set_images(_image(), _image())
+        with mock.patch.object(self.canvas, "devicePixelRatioF", return_value=1.5):
+            self.canvas.apply_zoom_preset("1")
+            # - dpr 1.5에서 1:1은 그리기 배율 1/1.5이고 표시 배율은 1.0
+            self.assertAlmostEqual(self.canvas._transform.scale, 1.0 / 1.5)
+            self.assertAlmostEqual(self.canvas.scale(), 1.0)
+            self.assertEqual(self.canvas.percent_text(), "100%")
+            # - 200%는 장치 화소 기준 표시 배율이라 그리기 배율 2/1.5
+            self.canvas.apply_zoom_preset("200")
+            self.assertAlmostEqual(self.canvas._transform.scale, 2.0 / 1.5)
+            self.assertAlmostEqual(self.canvas.scale(), 2.0)
+            # - 단계 확대도 표시 배율 기준으로 오르내림
+            self.canvas.zoom_step(-1)
+            self.assertAlmostEqual(self.canvas.scale(), 2.0 / 1.25)
+            # - 지정한 표시 배율은 그리기 배율로 환산해 적용
+            self.assertTrue(self.canvas.apply_zoom_scale(4.0))
+            self.assertAlmostEqual(self.canvas._transform.scale, 4.0 / 1.5)
+            self.assertAlmostEqual(self.canvas.scale(), 4.0)
+
+    def test_one_to_one_zoom_is_unchanged_at_dpr_one(self) -> None:
+        """화면 배율 1에서는 1:1 그리기 배율이 1.0으로 그대로인지 검증"""
+        self.canvas.set_images(_image(), _image())
+        with mock.patch.object(self.canvas, "devicePixelRatioF", return_value=1.0):
+            self.canvas.apply_zoom_preset("1")
+            self.assertAlmostEqual(self.canvas._transform.scale, 1.0)
+            self.assertAlmostEqual(self.canvas.scale(), 1.0)
+            self.assertEqual(self.canvas.percent_text(), "100%")
+
     def test_resize_keeps_fit_mode_and_clamps_manual_zoom(self) -> None:
         self.canvas.set_images(_image(), _image())
         self.canvas.resize(800, 400)
@@ -331,6 +361,46 @@ class CanvasFramePaintTests(GuiTestCase):
                 image_image.pixelColor(*point),
                 f"point {point} differs between the frame and image paths",
             )
+
+    def _drawn_scales(self) -> list[float]:
+        """직전 그리기에서 페인터에 적용된 그리기 배율
+
+        - QPainter 경로는 `painter.scale`로 배율을 걸고 원본 사각형을 그리므로,
+          이 값에 화면 배율을 곱하면 원본 화소당 장치 화소 수가 됨
+        """
+        scales: list[float] = []
+        original_scale = QPainter.scale
+
+        def record(painter: QPainter, sx: float, sy: float) -> None:
+            scales.append(sx)
+            original_scale(painter, sx, sy)
+
+        with mock.patch.object(QPainter, "scale", record):
+            self.canvas.repaint()
+        return scales
+
+    def test_one_to_one_paint_at_dpr_1_5_targets_one_physical_pixel_per_source_pixel(self) -> None:
+        """dpr 1.5의 1:1 그리기가 그리기 배율 1/1.5로 나가 원본 화소 1개를 장치 화소 1개에 그리는지 검증
+
+        - 페인터 배율 x 화면 배율이 원본 화소당 장치 화소 수이므로 1이어야 함
+        """
+        full = self._marked_image()
+        compared = _image(400, 200, "#00FF00")
+        self.canvas.set_images(FramePayload.of_image(full), FramePayload.of_image(compared))
+        with mock.patch.object(self.canvas, "devicePixelRatioF", return_value=1.5):
+            self.canvas.apply_zoom_preset("1")
+            self.assertAlmostEqual(self.canvas._transform.scale, 1.0 / 1.5)
+            scales = self._drawn_scales()
+        self.assertEqual(len(scales), 2)
+        for scale in scales:
+            self.assertAlmostEqual(scale * 1.5, 1.0)
+        # - 화면 배율이 1이면 그리기 배율도 1이라 장치 화소 1개당 원본 화소 1개
+        with mock.patch.object(self.canvas, "devicePixelRatioF", return_value=1.0):
+            self.canvas.apply_zoom_preset("1")
+            scales = self._drawn_scales()
+        self.assertEqual(len(scales), 2)
+        for scale in scales:
+            self.assertAlmostEqual(scale, 1.0)
 
     def test_frame_pair_without_a_crop_draws_the_same_target_as_the_image_pair(self) -> None:
         """크롭이 없으면 프레임이 이미지와 같은 대상 사각형, 같은 기준 크기로 그려지는지 검증"""

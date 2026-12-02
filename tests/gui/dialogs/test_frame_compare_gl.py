@@ -46,6 +46,7 @@ from src.gui.dialogs.frame_compare_gl import (
     frame_viewport_uv,
     is_gl_supported_frame,
     plane_upload_specs,
+    should_smooth_scale,
 )
 
 _APP = QApplication.instance() or QApplication([])
@@ -302,6 +303,20 @@ class PureGLMathTests(unittest.TestCase):
         self.assertEqual(compute_scissor_rect(QRectF(0, 0, 200, 100), 400.0, 200.0, 1.0), (0, 100, 200, 100))
         self.assertEqual(compute_scissor_rect(QRectF(100, 0, 100, 50), 400.0, 200.0, 2.0), (200, 300, 200, 100))
 
+    def test_smooth_scale_follows_device_pixel_ratio(self) -> None:
+        """1:1 표시는 장치 화소 1개당 원본 화소 1개라 보간하지 않고, 축소만 보간함
+
+        - dpr 1.5에서 표시 100%는 그리기 배율 1/1.5라 장치 화소 기준으로는 1:1
+        """
+        self.assertFalse(should_smooth_scale(1.0, 1.0))
+        self.assertFalse(should_smooth_scale(1.0 / 1.5, 1.5))
+        self.assertFalse(should_smooth_scale(1.0 / 2.0, 2.0))
+        self.assertTrue(should_smooth_scale(0.5 / 1.5, 1.5))
+        self.assertTrue(should_smooth_scale(0.5, 1.0))
+        self.assertFalse(should_smooth_scale(2.0 / 1.5, 1.5))
+        # - 화면 배율이 1 미만이면 창 계산처럼 1로 올려 판정
+        self.assertTrue(should_smooth_scale(0.5, 0.5))
+
     def test_plane_upload_specs_and_helpers(self) -> None:
         yuv = plane_upload_specs(QVideoFrameFormat.PixelFormat.Format_YUV420P, 16, 8)
         self.assertEqual([(s.width, s.height, s.gl_format, s.bytes_per_pixel) for s in yuv], [
@@ -383,7 +398,7 @@ class CompareGLRendererTests(unittest.TestCase):
                 widget_width=200.0,
                 widget_height=400.0,
                 dpr=1.0,
-                smooth=True,
+                scale=1.0,
             )
         )
         self.assertEqual(len(gl.tex_image_calls), 3)
@@ -406,14 +421,14 @@ class CompareGLRendererTests(unittest.TestCase):
                 widget_width=200.0,
                 widget_height=400.0,
                 dpr=1.0,
-                smooth=False,
+                scale=4.0,
             )
         )
         self.assertEqual(len(gl.tex_image_calls), 3)
         self.assertEqual(len(gl.tex_sub_calls), 0)
         self.assertTrue(any(param == GL_NEAREST for _pname, param in gl.filter_params))
 
-        # - 새 세대 같은 크기: glTexSubImage2D로 재할당 없이 갱신
+        # - 새 세대 같은 크기, 축소 배율: glTexSubImage2D로 재할당 없이 갱신하며 선형 보간
         self.assertTrue(
             renderer.draw_frame(
                 slot_index=SLOT_ORIGINAL,
@@ -425,11 +440,11 @@ class CompareGLRendererTests(unittest.TestCase):
                 widget_width=200.0,
                 widget_height=400.0,
                 dpr=1.0,
-                smooth=True,
+                scale=0.5,
             )
         )
         self.assertEqual(len(gl.tex_sub_calls), 3)
-        self.assertTrue(any(param == GL_LINEAR for _pname, param in gl.filter_params))
+        self.assertEqual(gl.filter_params[-1], (GL_TEXTURE_MAG_FILTER, GL_LINEAR))
 
         # - NV12 슬롯: 2평면(LUMINANCE + LUMINANCE_ALPHA)과 uFormat=1
         nv12_frame = _make_video_frame(16, 8, pixel_format=QVideoFrameFormat.PixelFormat.Format_NV12)
@@ -444,7 +459,7 @@ class CompareGLRendererTests(unittest.TestCase):
                 widget_width=200.0,
                 widget_height=400.0,
                 dpr=1.0,
-                smooth=True,
+                scale=1.0,
             )
         )
         # - 빈 클립 사각형은 업로드만 하고 그리기를 건너뜀
@@ -460,7 +475,7 @@ class CompareGLRendererTests(unittest.TestCase):
                 widget_width=200.0,
                 widget_height=400.0,
                 dpr=1.0,
-                smooth=True,
+                scale=1.0,
             )
         )
         self.assertEqual(gl.draw_count, before_draws + 1)
@@ -480,7 +495,7 @@ class CompareGLRendererTests(unittest.TestCase):
                 widget_width=200.0,
                 widget_height=400.0,
                 dpr=1.0,
-                smooth=True,
+                scale=1.0,
             )
         )
         self.assertEqual(len(gl.tex_sub_calls), sub_before + 2)
@@ -489,6 +504,42 @@ class CompareGLRendererTests(unittest.TestCase):
         self.assertFalse(renderer.is_ready())
         self.assertEqual(len(gl.deleted), 1)
         self.assertEqual(len(gl.deleted[0]), 6)
+
+    def test_draw_frame_keeps_nearest_filter_at_one_to_one_with_fractional_dpr(self) -> None:
+        """dpr 1.5의 1:1 그리기(그리기 배율 1/1.5)가 보간 없이 최근접 필터를 쓰는지 검증"""
+        renderer, gl, _shader = self._ready_renderer()
+        frame = _make_video_frame(16, 8)
+        self.assertTrue(
+            renderer.draw_frame(
+                slot_index=SLOT_ORIGINAL,
+                frame=frame,
+                generation=1,
+                target=QRectF(0.0, 0.0, 16.0 / 1.5, 8.0 / 1.5),
+                clip=None,
+                crop=None,
+                widget_width=200.0,
+                widget_height=200.0,
+                dpr=1.5,
+                scale=1.0 / 1.5,
+            )
+        )
+        self.assertEqual(gl.filter_params[-1], (GL_TEXTURE_MAG_FILTER, GL_NEAREST))
+        # - 표시 100%보다 작은 축소는 선형 보간으로 되돌아감
+        self.assertTrue(
+            renderer.draw_frame(
+                slot_index=SLOT_ORIGINAL,
+                frame=frame,
+                generation=1,
+                target=QRectF(0.0, 0.0, 8.0 / 1.5, 4.0 / 1.5),
+                clip=None,
+                crop=None,
+                widget_width=200.0,
+                widget_height=200.0,
+                dpr=1.5,
+                scale=0.5 / 1.5,
+            )
+        )
+        self.assertEqual(gl.filter_params[-1], (GL_TEXTURE_MAG_FILTER, GL_LINEAR))
 
     def test_draw_frame_rejects_unready_unsupported_or_unmappable_frames(self) -> None:
         unready = CompareGLRenderer()
@@ -504,7 +555,7 @@ class CompareGLRendererTests(unittest.TestCase):
                 widget_width=16.0,
                 widget_height=8.0,
                 dpr=1.0,
-                smooth=True,
+                scale=1.0,
             )
         )
         renderer, _gl, _shader = self._ready_renderer()
@@ -520,7 +571,7 @@ class CompareGLRendererTests(unittest.TestCase):
                 widget_width=16.0,
                 widget_height=8.0,
                 dpr=1.0,
-                smooth=True,
+                scale=1.0,
             )
         )
         with mock.patch.object(yuv_frame, "map", return_value=False):
@@ -535,7 +586,7 @@ class CompareGLRendererTests(unittest.TestCase):
                     widget_width=16.0,
                     widget_height=8.0,
                     dpr=1.0,
-                    smooth=True,
+                    scale=1.0,
                 )
             )
         with mock.patch.object(yuv_frame, "mappedBytes", return_value=0):
@@ -550,7 +601,7 @@ class CompareGLRendererTests(unittest.TestCase):
                     widget_width=16.0,
                     widget_height=8.0,
                     dpr=1.0,
-                    smooth=True,
+                    scale=1.0,
                 )
             )
 

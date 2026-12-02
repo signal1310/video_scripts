@@ -291,7 +291,9 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         settle_reevaluation(mw)
 
         with patch.object(
-            mw._evaluator, "submit", wraps=mw._evaluator.submit
+            mw._evaluator,
+            "submit_with_progress",
+            wraps=mw._evaluator.submit_with_progress,
         ) as submit:
             threshold.setValue(10.0)
             settle_reevaluation(mw)

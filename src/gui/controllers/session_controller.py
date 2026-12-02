@@ -36,6 +36,7 @@ from src.core.workspace_paths import (
     normalize_root_spec,
     parse_root_dirs,
 )
+from src.gui.controllers.reevaluation_progress import ReevaluationProgress
 from src.gui.table.column_presets import store_preset_layout
 from src.gui.table.table_state_sync import (
     apply_saved_filters,
@@ -72,6 +73,8 @@ if TYPE_CHECKING:
     from src.gui.table.video_table_view import VideoTableView
     from src.gui.theme import ThemeManager
     from src.gui.widgets import FilterTuningBar, HeaderBar
+    from src.gui.widgets.bento_dashboard import BentoDashboard
+    from src.gui.widgets.footer_bar import FooterBar
 
 
 def _root_keys(spec: str) -> tuple[str, ...]:
@@ -660,26 +663,50 @@ class SessionCoordinator:
         evaluator: "ReportEvaluator",
         on_report: Callable[[SummaryReport], None],
         on_done: Callable[[], None],
-    ) -> None:
+        *,
+        dashboard: "BentoDashboard | None" = None,
+        footer_bar: "FooterBar | None" = None,
+    ) -> ReevaluationProgress | None:
         """메모리 캐시 재평가를 백그라운드에서 실행, 결과 적용 뒤 on_done 호출, 캐시가 없으면 바로 on_done
 
         - 새 요청이 이전 작업을 대체하거나 창이 닫히면 그 작업을 중단할 수 있게 취소 이벤트를 함께 넘김
+        - dashboard와 footer_bar를 넘기면 재계산 시작/진행/완료를 카드 배지와 하단 진행 표시에 반영
+        - 진행은 최신 요청만 GUI 스레드로 전달되므로, 대체된 요청의 진행 보고는 표시에 닿지 않음
         """
         cancel_event = threading.Event()
-        job = (
-            self.classifier.cached_report_job(cancel_event)
-            if self.classifier is not None
+        progress = (
+            ReevaluationProgress(dashboard, footer_bar)
+            if dashboard is not None and footer_bar is not None
             else None
         )
-        if job is None:
-            on_done()
-            return
+
+        def build_job(report_progress: Callable[[int, int], None]) -> Callable[[], SummaryReport] | None:
+            if self.classifier is None:
+                return None
+            return self.classifier.cached_report_job(cancel_event, report_progress)
 
         def apply(report: SummaryReport) -> None:
+            if progress is not None:
+                progress.finish()
             on_report(report)
             on_done()
 
-        evaluator.submit(job, apply, cancel_event=cancel_event)
+        def drop() -> None:
+            if progress is not None:
+                progress.finish()
+
+        started = evaluator.submit_with_progress(
+            build_job,
+            apply,
+            cancel_event=cancel_event,
+            on_progress=progress.update if progress is not None else None,
+            on_dropped=drop,
+            on_start=progress.start if progress is not None else None,
+        )
+        if not started:
+            on_done()
+            return None
+        return progress
 
     def set_preview_audio(self, volume_percent: int, muted: bool) -> None:
         """미리 보기 창의 음량과 음소거 상태를 AppState에 반영하고 슬라이더 드래그마다 저장하지 않도록 지연"""

@@ -59,6 +59,7 @@ FRAME_ANALYSIS_CANCEL_TIP: str = "진행 중인 화질 분석을 중단합니다
 CROP_SCAN_CANCEL_TIP: str = "진행 중인 여백 감지를 중단합니다."
 FRAME_ANALYSIS_CANCEL_NAME: str = "화질 분석 중단"
 CROP_SCAN_CANCEL_NAME: str = "여백 감지 중단"
+REEVALUATION_STATUS_TEXT: str = "판별 기준 재계산 중..."
 
 
 class EncodeFooterChip(QFrame, ThemeAwareMixin):
@@ -185,6 +186,14 @@ class FooterBar(QFrame, ThemeAwareMixin):
         # - 바쁨 상태에서 띄운 문구. 바쁨이 끝날 때 아직 그대로면 지워서 이전 문구가 남지 않게 함
         self._busy_status_text: str = ""
         self._frame_progress_text: str = ""
+        # - 재계산 진행은 일반 작업이나 화질 분석이 막대를 쓰는 동안은 미뤄 두었다가 그 작업이 끝나면 그린다
+        self._busy: bool = False
+        self._reevaluation_active: bool = False
+        self._reevaluation_percent: int = 0
+        self._reevaluation_remaining: str = ""
+        self._reevaluation_tooltip: str = ""
+        # - 재계산이 덮어쓰기 전에 보이던 안내. 재계산이 끝나면 이 문구로 되돌려 복원 안내 같은 문구가 사라지지 않게 함
+        self._pre_reevaluation_status: tuple[str, str] | None = None
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(16, 10, 16, 10)
@@ -339,6 +348,80 @@ class FooterBar(QFrame, ThemeAwareMixin):
         self.lbl_status.setToolTip(tooltip)
         self.lbl_status.setVisible(bool(text))
 
+    def _other_progress_active(self) -> bool:
+        """일반 작업이나 화질 분석이 같은 진행 막대나 상태 줄을 쓰는 중인지"""
+        return self._busy or bool(self._frame_progress_text)
+
+    def active_reevaluation_percent(self) -> int:
+        """재계산 진행 막대가 지금까지 그린 퍼센트, 재계산 중이 아니면 0"""
+        return self._reevaluation_percent if self._reevaluation_active else 0
+
+    def set_reevaluation_progress(
+        self, percent: int, remaining: str = "", tooltip: str = ""
+    ) -> None:
+        """판별 기준 재계산 진행을 하단 상태 줄과 진행 막대에 표시
+
+        - 일반 작업이나 화질 분석이 진행 중이면 그 표시를 덮지 않고, 그 작업이 끝난 뒤 이어서 그린다
+        - 표시를 시작할 때 보이던 안내 문구는 저장해 두었다가 정리할 때 되돌려, 복원 안내 같은 문구가 사라지지 않게 한다
+        - 진행 중에 다른 작업이 새 안내를 띄우면 그 문구를 덮지 않고, 정리할 때도 그 새 문구를 그대로 둔다
+        """
+        if not self._reevaluation_active:
+            self._pre_reevaluation_status = None
+            if not self._other_progress_active():
+                # - 다른 작업의 진행 문구는 그 작업이 끝나며 지워지므로 되살리지 않음
+                self._pre_reevaluation_status = (
+                    self.lbl_status.text(),
+                    self.lbl_status.toolTip(),
+                )
+                self.set_status_text(REEVALUATION_STATUS_TEXT, tooltip)
+        self._reevaluation_active = True
+        self._reevaluation_percent = max(0, min(percent, _PROGRESS_MAX_PERCENT))
+        self._reevaluation_remaining = remaining
+        self._reevaluation_tooltip = tooltip
+        self._apply_reevaluation_display()
+
+    def clear_reevaluation_progress(self) -> None:
+        """재계산 진행 표시를 지우고, 덮어쓰기 전 안내가 있으면 되돌리며, 다른 작업이 막대를 쓰는 중이면 그 표시는 건드리지 않음"""
+        if not self._reevaluation_active:
+            return
+        had_focus_text = self.lbl_status.text() == REEVALUATION_STATUS_TEXT
+        previous_status = self._pre_reevaluation_status
+        self._pre_reevaluation_status = None
+        self._reevaluation_active = False
+        self._reevaluation_percent = 0
+        self._reevaluation_remaining = ""
+        self._reevaluation_tooltip = ""
+        if had_focus_text and not self._other_progress_active():
+            if previous_status is None:
+                self.set_status_text("")
+            else:
+                self.set_status_text(previous_status[0], previous_status[1])
+        if not self._other_progress_active():
+            self.progress_bar.setVisible(False)
+            self.progress_bar.setValue(0)
+            self.progress_bar.setFormat("")
+            self.progress_bar.setToolTip("")
+
+    def _apply_reevaluation_display(self) -> None:
+        """다른 작업이 막대를 쓰지 않을 때만 재계산 상태 줄과 진행 막대를 다시 그림
+
+        - 상태 줄은 비었거나 이미 재계산 문구일 때만 다시 써서, 진행 중에 다른 작업이 띄운 오류, 중단, 알림 문구를 덮지 않음
+        - 그런 새 문구가 들어오면 완료 때 되돌릴 문구를 비워 그 문구를 보존
+        """
+        if not self._reevaluation_active or self._other_progress_active():
+            return
+        if self.lbl_status.text() in ("", REEVALUATION_STATUS_TEXT):
+            self.set_status_text(REEVALUATION_STATUS_TEXT, self._reevaluation_tooltip)
+        else:
+            self._pre_reevaluation_status = None
+        self.progress_bar.setRange(0, _PROGRESS_MAX_PERCENT)
+        self.progress_bar.setValue(self._reevaluation_percent)
+        self.progress_bar.setFormat(
+            f"%p%, {self._reevaluation_remaining}" if self._reevaluation_remaining else "%p%"
+        )
+        self.progress_bar.setToolTip(self._reevaluation_tooltip)
+        self.progress_bar.setVisible(True)
+
     def set_frame_analysis_progress(
         self,
         completed: int,
@@ -424,6 +507,8 @@ class FooterBar(QFrame, ThemeAwareMixin):
         if self._frame_progress_text and self.lbl_status.text() == self._frame_progress_text:
             self.set_status_text("")
         self._frame_progress_text = ""
+        # - 화질 분석이 막대를 놓았으니 미뤄 둔 재계산 진행을 이어서 그림
+        self._apply_reevaluation_display()
 
     def set_progress(self, value: int, detail: str = "", tooltip: str = "") -> None:
         """진행률 값, 막대 안 문구, 툴팁을 설정하며 무한 진행 상태를 해제"""
@@ -438,6 +523,7 @@ class FooterBar(QFrame, ThemeAwareMixin):
 
     def set_busy(self, busy: bool, status_msg: str = "") -> None:
         """작업 진행 여부에 따라 프로그레스 바 가시성, 버튼 활성화 상태 및 상태 메시지를 갱신"""
+        self._busy = busy
         self.progress_bar.setVisible(busy)
         if not busy:
             self.progress_bar.setValue(0)
@@ -446,6 +532,9 @@ class FooterBar(QFrame, ThemeAwareMixin):
         elif not busy:
             self._clear_busy_status_text()
         self._busy_status_text = status_msg if busy else ""
+        # - 일반 작업이 막대를 놓은 뒤 미뤄 둔 재계산 진행을 이어서 그림
+        if not busy:
+            self._apply_reevaluation_display()
 
     def _clear_busy_status_text(self) -> None:
         """바쁨 상태 문구가 그대로 남아 있을 때만 지움. 다른 작업이 설정한 완료, 취소 문구는 보존"""

@@ -118,6 +118,25 @@ def _policies_for(legacy_names: frozenset[str]) -> tuple[ClassificationPolicy, .
     return (make_legacy_format_policy(legacy_names), *DEFAULT_CLASSIFICATION_POLICIES)
 
 
+def _combine_revaluation_progress(
+    on_progress: Callable[[int, int], None],
+    total_videos: int,
+    offset: int,
+) -> Callable[[int, int], None]:
+    """한 단계의 (완료, 전체)를 캐시 확인 + 평가 두 단계로 이은 전체 진행으로 환산
+
+    - 화질 분석 캐시 확인(앞 절반)과 평가(뒤 절반)를 단일 흐름으로 보여, 막대가 뒤로 가지 않게 함
+    - 한쪽 단계가 0개면 다른 단계만으로 전체를 채워 진행이 멈추지 않게 함
+    """
+    span = max(total_videos * 2, 2)
+
+    def report(done: int, total: int) -> None:
+        step = round(done / max(total, 1) * total_videos) if total_videos else 0
+        on_progress(min(offset + step, span), span)
+
+    return report
+
+
 def _resolve_encoded_evidence_for(
     root_dir: str,
     videos: Sequence[VideoProps],
@@ -712,10 +731,12 @@ class VideoClassifierService:
     def cached_report_job(
         self,
         cancel_event: threading.Event | None = None,
+        on_progress: Callable[[int, int], None] | None = None,
     ) -> Callable[[], SummaryReport] | None:
         """메모리 캐시 평가를 GUI 스레드 밖에서 실행할 작업을 만듦, 입력은 호출 시점의 복사본을 씀
 
         cancel_event는 DB 조회 앞과 평가 반복에서 확인해, 설정되면 작업을 중단함
+        on_progress는 화질 분석 캐시 확인과 평가를 한 흐름(전체 = 영상 수 x 2)으로 합쳐 (완료 수, 전체 수)를 알림
         """
         cache = self.cache
         if cache is None:
@@ -747,6 +768,11 @@ class VideoClassifierService:
                 crop_enabled=crop_enabled,
                 thresholds=frame_thresholds_from_config(config),
                 frame_targets_enabled=config.encode.auto_apply_frame_target,
+                on_progress=(
+                    _combine_revaluation_progress(on_progress, len(videos), 0)
+                    if on_progress is not None
+                    else None
+                ),
                 is_cancelled=cancel_event.is_set if cancel_event is not None else None,
             )
             return VideoEvaluator.evaluate_all(
@@ -762,6 +788,11 @@ class VideoClassifierService:
                 encoded_history_filenames=matched_names,
                 manual_active_frames=frame_cache.manual_frames,
                 cancel_event=cancel_event,
+                on_progress=(
+                    _combine_revaluation_progress(on_progress, len(videos), len(videos))
+                    if on_progress is not None
+                    else None
+                ),
             )
 
         return job

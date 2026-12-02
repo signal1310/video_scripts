@@ -43,7 +43,6 @@
     "src/gui/table/table_overlay_layout.py",
     "src/gui/table/table_tooltips.py",
     "src/gui/theme.py",
-    "src/gui/widgets/bento_dashboard.py",
     "src/gui/widgets/collapsible_top_area.py",
     "src/gui/widgets/custom_spinbox.py",
     "src/gui/widgets/edge_fade_overlay.py",

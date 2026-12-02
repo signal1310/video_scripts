@@ -5,6 +5,7 @@ from PyQt6.QtGui import QMouseEvent, QWheelEvent
 from PyQt6.QtWidgets import (
     QApplication,
     QFrame,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QScrollArea,
@@ -25,6 +26,20 @@ _CARD_SPACING_PX = 10
 _CARD_MIN_WIDTH_PX = 180
 _WHEEL_ANGLE_DIVISOR = 120
 _WHEEL_STEP_PX = 48
+# - 재계산 중 이전 기준 수치를 유지한 채 흐리게 보이는 불투명도
+_REEVALUATING_OPACITY: float = 0.55
+_NORMAL_OPACITY: float = 1.0
+CALC_BADGE_TEXT: str = "계산 중"
+CALC_BADGE_TIP: str = "판별 기준을 다시 계산하는 동안 이전 결과를 보여 줍니다."
+
+
+def _set_label_opacity(label: QLabel, opacity: float) -> None:
+    """라벨에 불투명도 효과를 적용해 재계산 중 이전 수치를 흐리게 표시"""
+    effect = label.graphicsEffect()
+    if not isinstance(effect, QGraphicsOpacityEffect):
+        effect = QGraphicsOpacityEffect(label)
+        label.setGraphicsEffect(effect)
+    effect.setOpacity(opacity)
 
 
 class BentoCard(QFrame):
@@ -48,6 +63,22 @@ class BentoCard(QFrame):
         self.title_label = QLabel(title)
         self.title_label.setObjectName("CardTitle")
 
+        # - 재계산 중에만 제목 줄 오른쪽에 뜨는 배지, 숨겨도 폭을 유지해 카드 폭이 흔들리지 않게 함
+        self.calc_badge = QLabel(CALC_BADGE_TEXT)
+        self.calc_badge.setObjectName("CardCalcBadge")
+        self.calc_badge.setToolTip(CALC_BADGE_TIP)
+        badge_policy = self.calc_badge.sizePolicy()
+        badge_policy.setRetainSizeWhenHidden(True)
+        self.calc_badge.setSizePolicy(badge_policy)
+        self.calc_badge.setVisible(False)
+
+        title_row = QHBoxLayout()
+        title_row.setContentsMargins(0, 0, 0, 0)
+        title_row.setSpacing(6)
+        title_row.addWidget(self.title_label)
+        title_row.addStretch(1)
+        title_row.addWidget(self.calc_badge, alignment=Qt.AlignmentFlag.AlignVCenter)
+
         self.value_label = QLabel(initial_value)
         self.value_label.setObjectName(
             "CardValueHighlight" if highlight else "CardValue"
@@ -57,9 +88,21 @@ class BentoCard(QFrame):
         self.sub_label.setObjectName("CardSubtext")
         self.sub_label.setWordWrap(False)
 
-        layout.addWidget(self.title_label)
+        layout.addLayout(title_row)
         layout.addWidget(self.value_label)
         layout.addWidget(self.sub_label)
+
+    def set_reevaluating(self, active: bool) -> None:
+        """재계산 중이면 배지를 띄우고 이전 수치를 흐리게, 끝나면 원래 불투명도로 복구"""
+        self.calc_badge.setVisible(active)
+        opacity = _REEVALUATING_OPACITY if active else _NORMAL_OPACITY
+        _set_label_opacity(self.value_label, opacity)
+        _set_label_opacity(self.sub_label, opacity)
+
+    @property
+    def reevaluating(self) -> bool:
+        """이 카드가 재계산 중 표시 상태인지 여부"""
+        return not self.calc_badge.isHidden()
 
     def minimumSizeHint(self) -> QSize:
         """텍스트가 잘리지 않도록 라벨 폭을 최소 폭에 반영하고, 부족한 폭은 대시보드 가로 스크롤로 처리"""
@@ -217,6 +260,16 @@ class BentoDashboard(QWidget):
             return False
 
         return super().eventFilter(a0, a1)
+
+    def set_reevaluating(self, active: bool) -> None:
+        """4개 카드의 재계산 중 배지와 흐림 표시를 일괄 전환"""
+        for card in (
+            self.card_files,
+            self.card_net_saved,
+            self.card_workload,
+            self.card_excluded,
+        ):
+            card.set_reevaluating(active)
 
     def reset(self) -> None:
         """대시보드 4개 핵심 지표 카드를 초기 대기 상태로 초기화"""

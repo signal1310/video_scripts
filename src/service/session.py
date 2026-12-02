@@ -358,9 +358,13 @@ class ClassifierSession:
     def cached_report_job(
         self,
         cancel_event: threading.Event | None = None,
+        on_progress: Callable[[int, int], None] | None = None,
     ) -> Callable[[], SummaryReport] | None:
-        """캐시 기준 재평가를 백그라운드에서 실행할 작업, 캐시가 없으면 None"""
-        return self._service.cached_report_job(cancel_event)
+        """캐시 기준 재평가를 백그라운드에서 실행할 작업, 캐시가 없으면 None
+
+        on_progress는 화질 분석 캐시 확인과 평가를 한 흐름으로 합친 (완료 수, 전체 수)를 알림
+        """
+        return self._service.cached_report_job(cancel_event, on_progress)
 
     def get_cached_report(self) -> SummaryReport | None:
         """디스크 재스캔 없이 메모리 캐시 기준 리포트를 반환하고 캐시가 없으면 None 반환"""

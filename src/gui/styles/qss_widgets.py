@@ -52,6 +52,15 @@ QLabel#CardValueHighlight {{
     font-weight: 700;
     color: {p.card_highlight_val};
 }}
+QLabel#CardCalcBadge {{
+    font-size: 8pt;
+    font-weight: 700;
+    color: {p.accent_blue};
+    background-color: {p.subtitle_bg};
+    border: 1px solid {p.subtitle_border};
+    border-radius: 8px;
+    padding: 0px 6px;
+}}
 QLineEdit[invalid="true"] {{
     border: 1px solid {p.action_danger_border};
 }}

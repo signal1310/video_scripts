@@ -197,14 +197,24 @@ class TestClassifierSession(unittest.TestCase):
             self.assertIsNone(session.get_cached_report())
             self.assertFalse(session.has_cache)
 
-    def test_cached_report_has_no_progress_parameter(self) -> None:
-        """프로덕션 호출자가 없던 on_progress 인자를 세션의 캐시 재평가 경로에서 뺐는지 검증"""
+    def test_cached_report_job_forwards_progress_callback(self) -> None:
+        """세션의 캐시 재평가 작업이 진행 보고기를 서비스까지 넘기는지 검증"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            session = ClassifierSession(tmpdir, ClassifierConfig())
+            seen: list[tuple[int, int]] = []
+            with patch.object(
+                session._service, "cached_report_job", return_value=None
+            ) as service_job:
+                self.assertIsNone(session.cached_report_job(None, lambda d, t: seen.append((d, t))))
+            service_job.assert_called_once()
+            self.assertTrue(callable(service_job.call_args.args[1]))
+
+    def test_get_cached_report_takes_no_progress_parameter(self) -> None:
+        """진행 보고 없이 결과만 돌려주는 get_cached_report는 진행 인자를 받지 않는지 검증"""
         with tempfile.TemporaryDirectory() as tmpdir:
             session = ClassifierSession(tmpdir, ClassifierConfig())
             with self.assertRaises(TypeError):
                 session.get_cached_report(lambda d, t: None)  # type: ignore[call-arg]
-            with self.assertRaises(TypeError):
-                session.cached_report_job(None, lambda d, t: None)  # type: ignore[call-arg]
 
     def test_set_root_dir_rejects_empty_path(self) -> None:
         """빈 작업 폴더 경로를 도메인 예외로 거부함을 검증"""

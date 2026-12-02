@@ -152,6 +152,238 @@ class ReportEvaluatorTests(unittest.TestCase):
         self.assertEqual(executed, [1, 20])
         self.assertEqual(delivered, [20])
 
+    def test_progress_is_reported_for_the_latest_request(self) -> None:
+        """작업이 부르는 진행 보고가 GUI 스레드로 전달되는지 검증"""
+        seen: list[tuple[int, int]] = []
+
+        def build_job(report_progress: Callable[[int, int], None]) -> Callable[[], SummaryReport]:
+            def job() -> SummaryReport:
+                report_progress(1, 4)
+                report_progress(4, 4)
+                return make_report([])
+
+            return job
+
+        self.evaluator.submit_with_progress(
+            build_job, lambda _report: None, on_progress=lambda done, total: seen.append((done, total))
+        )
+        self.assertTrue(self._wait_until(lambda: not self.evaluator.pending))
+        self.assertEqual(seen, [(1, 4), (4, 4)])
+
+    def test_build_job_returning_none_reports_not_started(self) -> None:
+        """캐시가 없어 작업을 만들지 못하면 대기 없이 False를 돌려주는지 검증"""
+        started = self.evaluator.submit_with_progress(
+            lambda _progress: None, lambda _report: None
+        )
+        self.assertFalse(started)
+        self.assertFalse(self.evaluator.pending)
+
+    def test_on_start_not_called_when_job_is_missing(self) -> None:
+        """작업을 만들지 못하면 on_start를 부르지 않아 진행 표시를 켜지 않는지 검증"""
+        starts: list[int] = []
+        started = self.evaluator.submit_with_progress(
+            lambda _progress: None,
+            lambda _report: None,
+            on_start=lambda: starts.append(1),
+        )
+        self.assertFalse(started)
+        self.assertEqual(starts, [])
+
+    def test_submit_after_shutdown_skips_build_job_and_on_start(self) -> None:
+        """창 종료 뒤 제출은 작업 생성과 진행 표시를 건너뛰고 False를 돌려주는지 검증
+
+        - 닫힌 창의 위젯을 늦게 도착한 신호가 건드리면 삭제된 Qt 객체 접근으로 프로세스가 중단됨
+        """
+        self.evaluator.shutdown()
+        built: list[int] = []
+        starts: list[int] = []
+
+        def build_job(_report_progress: Callable[[int, int], None]) -> Callable[[], SummaryReport]:
+            built.append(1)
+            return lambda: make_report([])
+
+        started = self.evaluator.submit_with_progress(
+            build_job,
+            lambda _report: None,
+            on_start=lambda: starts.append(1),
+        )
+        self.assertFalse(started)
+        self.assertEqual(built, [])
+        self.assertEqual(starts, [])
+
+    def test_progress_of_a_superseded_request_is_dropped(self) -> None:
+        """앞선 요청의 진행 보고는 대체된 뒤 버려지고 최신 요청 진행만 남는지 검증"""
+        first_seen: list[tuple[int, int]] = []
+        second_seen: list[tuple[int, int]] = []
+        first_started = threading.Event()
+        first_cancel = threading.Event()
+        second_cancel = threading.Event()
+
+        def build_first(report_progress: Callable[[int, int], None]) -> Callable[[], SummaryReport]:
+            def job() -> SummaryReport:
+                first_started.set()
+                if not first_cancel.wait(_WAIT_SEC):
+                    raise AssertionError("취소 신호가 오지 않음")
+                report_progress(1, 4)
+                raise InterruptedError("작업이 중단되었습니다")
+
+            return job
+
+        def build_second(report_progress: Callable[[int, int], None]) -> Callable[[], SummaryReport]:
+            def job() -> SummaryReport:
+                report_progress(1, 2)
+                return make_report([])
+
+            return job
+
+        self.evaluator.submit_with_progress(
+            build_first,
+            lambda _report: None,
+            cancel_event=first_cancel,
+            on_progress=lambda done, total: first_seen.append((done, total)),
+        )
+        self.assertTrue(first_started.wait(_WAIT_SEC))
+        self.evaluator.submit_with_progress(
+            build_second,
+            lambda _report: None,
+            cancel_event=second_cancel,
+            on_progress=lambda done, total: second_seen.append((done, total)),
+        )
+        self.assertTrue(self._wait_until(lambda: not self.evaluator.pending))
+        self.assertEqual(first_seen, [])
+        self.assertEqual(second_seen, [(1, 2)])
+
+    def test_superseded_progress_reports_are_ignored_by_the_worker(self) -> None:
+        """작업 도중 대체된 요청의 진행 보고기가 더 이상 시그널을 내지 않는지 검증"""
+        delivered: list[tuple[int, int]] = []
+        first_started = threading.Event()
+        release_first = threading.Event()
+        first_cancel = threading.Event()
+
+        def build_first(report_progress: Callable[[int, int], None]) -> Callable[[], SummaryReport]:
+            def job() -> SummaryReport:
+                first_started.set()
+                release_first.wait(_WAIT_SEC)
+                report_progress(1, 4)
+                return make_report([])
+
+            return job
+
+        self.evaluator.submit_with_progress(
+            build_first,
+            lambda _report: None,
+            cancel_event=first_cancel,
+            on_progress=lambda done, total: delivered.append((done, total)),
+        )
+        self.assertTrue(first_started.wait(_WAIT_SEC))
+        self.evaluator.submit(lambda: make_report([]), lambda _report: None)
+        release_first.set()
+        self.assertTrue(self._wait_until(lambda: not self.evaluator.pending))
+        self.assertEqual(delivered, [])
+
+    def test_dropped_callback_runs_when_the_job_fails(self) -> None:
+        """작업이 예외로 끝난 마지막 요청도 on_dropped로 정리되는지 검증"""
+        dropped: list[int] = []
+
+        def build_job(_report_progress: Callable[[int, int], None]) -> Callable[[], SummaryReport]:
+            def job() -> SummaryReport:
+                raise RuntimeError("평가 실패")
+
+            return job
+
+        with self.assertLogs("src.gui.controllers.report_evaluator", level="ERROR"):
+            self.evaluator.submit_with_progress(
+                build_job, lambda _report: None, on_dropped=lambda: dropped.append(1)
+            )
+            self.assertTrue(self._wait_until(lambda: dropped == [1]))
+        self.assertFalse(self.evaluator.pending)
+
+    def test_superseded_request_does_not_trigger_dropped_callback(self) -> None:
+        """대체된 앞선 요청은 on_dropped를 부르지 않고, 정리는 최신 요청에 맡기는지 검증"""
+        dropped: list[int] = []
+        first_started = threading.Event()
+        first_cancel = threading.Event()
+
+        def build_first(_report_progress: Callable[[int, int], None]) -> Callable[[], SummaryReport]:
+            def job() -> SummaryReport:
+                first_started.set()
+                if not first_cancel.wait(_WAIT_SEC):
+                    raise AssertionError("취소 신호가 오지 않음")
+                raise InterruptedError("작업이 중단되었습니다")
+
+            return job
+
+        self.evaluator.submit_with_progress(
+            build_first,
+            lambda _report: None,
+            cancel_event=first_cancel,
+            on_dropped=lambda: dropped.append(1),
+        )
+        self.assertTrue(first_started.wait(_WAIT_SEC))
+        self.evaluator.submit(lambda: make_report([]), lambda _report: None)
+        self.assertTrue(self._wait_until(lambda: not self.evaluator.pending))
+        self.assertEqual(dropped, [])
+
+    def test_missing_job_cancels_the_running_request_and_clears_pending(self) -> None:
+        """작업을 만들지 못한 제출이 앞선 요청을 취소하고 정리해 대기 표시가 남지 않는지 검증
+
+        - 캐시가 사라진 뒤 들어온 제출이 `_latest`만 올리고 끝나면 앞선 평가는 계속 돌고 pending이 참으로 남음
+        """
+        dropped: list[int] = []
+        started = threading.Event()
+        cancel_event = threading.Event()
+
+        def build_first(report_progress: Callable[[int, int], None]) -> Callable[[], SummaryReport]:
+            def job() -> SummaryReport:
+                started.set()
+                if not cancel_event.wait(_WAIT_SEC):
+                    raise AssertionError("취소 신호가 오지 않음")
+                raise InterruptedError("작업이 중단되었습니다")
+
+            return job
+
+        self.evaluator.submit_with_progress(
+            build_first,
+            lambda _report: None,
+            cancel_event=cancel_event,
+            on_dropped=lambda: dropped.append(1),
+        )
+        self.assertTrue(started.wait(_WAIT_SEC))
+        self.assertTrue(self.evaluator.pending)
+
+        second = self.evaluator.submit_with_progress(lambda _progress: None, lambda _report: None)
+
+        self.assertFalse(second)
+        self.assertFalse(self.evaluator.pending)
+        self.assertTrue(cancel_event.is_set())
+        self.assertEqual(dropped, [1])
+
+    def test_on_start_failure_clears_state_and_allows_later_submit(self) -> None:
+        """진행 표시 시작이 예외를 내도 대기 상태가 풀리고 다음 제출이 정상 실행되는지 검증
+
+        - 미시작 워커가 남으면 이후 제출이 스레드를 만들지 않아 결과가 오지 않고 종료도 실패함
+        """
+
+        def boom() -> None:
+            raise RuntimeError("wrapped C/C++ object of type FooterBar has been deleted")
+
+        with self.assertRaises(RuntimeError):
+            self.evaluator.submit_with_progress(
+                lambda _progress: lambda: make_report([]),
+                lambda _report: None,
+                on_start=boom,
+            )
+        self.assertFalse(self.evaluator.pending)
+
+        delivered: list[SummaryReport] = []
+        self.assertTrue(
+            self.evaluator.submit_with_progress(
+                lambda _progress: lambda: make_report([]), delivered.append
+            )
+        )
+        self.assertTrue(self._wait_until(lambda: len(delivered) == 1))
+        self.assertFalse(self.evaluator.pending)
+
     def _wait_until(self, predicate: Callable[[], bool]) -> bool:
         """이벤트를 처리하며 조건이 참이 될 때까지 기다리고, 시간 안에 참이면 참을 돌려줌"""
         end = time.monotonic() + _WAIT_SEC

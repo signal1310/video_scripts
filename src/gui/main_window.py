@@ -533,8 +533,8 @@ class MainWindow(QMainWindow):
     def _re_evaluate_async(self, on_done: Callable[[], None] | None = None) -> None:
         """캐시 재평가를 백그라운드에서 수행해 설정 변경과 미리 보기 재생 중에도 GUI 입력이 멈추지 않게 하고, 결과 적용 뒤 on_done 호출"""
         self._session.submit_cached_reevaluation(
-            self._evaluator, self.apply_report, on_done or (lambda: None)
-        )
+            self._evaluator, self.apply_report, on_done or (lambda: None),
+            dashboard=self.dashboard, footer_bar=self.footer_bar)
 
     def _on_analyze_mode_changed(self, mode: str) -> None:
         self._app_state.ui.analyze_mode = mode

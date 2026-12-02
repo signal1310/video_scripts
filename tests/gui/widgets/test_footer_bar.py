@@ -295,5 +295,100 @@ class FooterEncodeStatusTests(unittest.TestCase):
         self.assertEqual(requests, [True])
 
 
+class FooterReevaluationProgressTests(unittest.TestCase):
+    """재계산 진행 표시가 다른 작업의 진행 막대를 덮지 않는지 검증"""
+
+    def setUp(self) -> None:
+        self.footer = FooterBar()
+        self.addCleanup(self.footer.deleteLater)
+
+    def test_progress_sets_status_line_and_bar(self) -> None:
+        """재계산 진행이 상태 줄, 퍼센트, 남은 시간, 툴팁을 함께 표시하는지 검증"""
+        self.footer.set_reevaluation_progress(40, "약 10초 남음", "경과 00:00:05")
+        self.assertEqual(self.footer.lbl_status.text(), "판별 기준 재계산 중...")
+        self.assertEqual(self.footer.lbl_status.toolTip(), "경과 00:00:05")
+        self.assertEqual(self.footer.progress_bar.value(), 40)
+        self.assertEqual(self.footer.progress_bar.format(), "%p%, 약 10초 남음")
+        self.assertEqual(self.footer.progress_bar.toolTip(), "경과 00:00:05")
+        self.assertFalse(self.footer.progress_bar.isHidden())
+
+    def test_progress_is_clamped_to_full_percent(self) -> None:
+        """퍼센트가 0..100을 넘지 않는지 검증"""
+        self.footer.set_reevaluation_progress(240)
+        self.assertEqual(self.footer.progress_bar.value(), 100)
+        self.footer.set_reevaluation_progress(-30)
+        self.assertEqual(self.footer.progress_bar.value(), 0)
+
+    def test_frame_analysis_progress_is_not_overwritten(self) -> None:
+        """화질 분석 진행 중에는 재계산 표시가 덮지 않고, 화질 분석이 끝나면 이어서 그리는지 검증"""
+        self.footer.set_frame_analysis_progress(1, 3, "a.mp4")
+        self.footer.set_reevaluation_progress(55)
+        self.assertEqual(self.footer.lbl_status.text(), "화질 분석 진행 중... (1/3) a.mp4")
+        self.footer.clear_frame_analysis_progress()
+        self.assertEqual(self.footer.lbl_status.text(), "판별 기준 재계산 중...")
+        self.assertEqual(self.footer.progress_bar.value(), 55)
+
+    def test_clear_keeps_another_work_indicator(self) -> None:
+        """다른 작업이 막대를 쓰는 중에 재계산 표시를 지워도 그 표시를 건드리지 않는지 검증"""
+        self.footer.set_busy(True, "분석 중...")
+        self.footer.set_reevaluation_progress(30)
+        self.footer.clear_reevaluation_progress()
+        self.assertEqual(self.footer.lbl_status.text(), "분석 중...")
+
+    def test_clear_without_active_progress_does_nothing(self) -> None:
+        """재계산 표시가 없을 때 정리를 불러도 상태 줄을 지우지 않는지 검증"""
+        self.footer.set_status_text("완료되었습니다.")
+        self.footer.clear_reevaluation_progress()
+        self.assertEqual(self.footer.lbl_status.text(), "완료되었습니다.")
+
+    def test_clear_restores_the_status_shown_before_progress(self) -> None:
+        """재계산이 덮어쓰기 전에 보이던 안내와 툴팁을 정리할 때 되돌리는지 검증"""
+        notice = "이 폴더의 영상 중 3개를 다시 분석해야 합니다"
+        self.footer.set_status_text(notice, "이전 형식 1개, 키프레임 간격 2개")
+        self.footer.set_reevaluation_progress(10)
+        self.assertEqual(self.footer.lbl_status.text(), "판별 기준 재계산 중...")
+        self.footer.clear_reevaluation_progress()
+        self.assertEqual(self.footer.lbl_status.text(), notice)
+        self.assertEqual(self.footer.lbl_status.toolTip(), "이전 형식 1개, 키프레임 간격 2개")
+        self.assertTrue(self.footer.progress_bar.isHidden())
+
+    def test_clear_keeps_a_text_that_replaced_the_progress_text(self) -> None:
+        """재계산 문구가 중간에 다른 문구로 바뀌었으면 정리가 덮어쓰지 않는지 검증"""
+        self.footer.set_status_text("이전 안내")
+        self.footer.set_reevaluation_progress(10)
+        self.footer.set_status_text("나중 안내")
+        self.footer.clear_reevaluation_progress()
+        self.assertEqual(self.footer.lbl_status.text(), "나중 안내")
+
+    def test_progress_tick_does_not_overwrite_a_newer_error_text(self) -> None:
+        """재계산 도중에 들어온 오류 문구를 진행 틱이 덮지 않고, 끝난 뒤에도 남는지 검증"""
+        self.footer.set_reevaluation_progress(30)
+        self.footer.set_status_text("오류 발생: ffprobe 실패")
+        self.footer.set_reevaluation_progress(60, "약 10초 남음")
+        self.assertEqual(self.footer.lbl_status.text(), "오류 발생: ffprobe 실패")
+        self.assertEqual(self.footer.progress_bar.value(), 60)
+        self.footer.clear_reevaluation_progress()
+        self.assertEqual(self.footer.lbl_status.text(), "오류 발생: ffprobe 실패")
+
+    def test_progress_tick_does_not_overwrite_a_notice_text(self) -> None:
+        """재계산 도중 띄운 알림 문구가 진행 틱과 완료 정리에 지워지지 않는지 검증"""
+        self.footer.set_status_text("이전 형식 3개를 다시 분석해야 합니다")
+        self.footer.set_reevaluation_progress(20)
+        self.assertEqual(self.footer.lbl_status.text(), "판별 기준 재계산 중...")
+        self.footer.set_status_text("여백 잘라내기 제외를 켰습니다.")
+        self.footer.set_reevaluation_progress(40)
+        self.assertEqual(self.footer.lbl_status.text(), "여백 잘라내기 제외를 켰습니다.")
+        self.footer.clear_reevaluation_progress()
+        self.assertEqual(self.footer.lbl_status.text(), "여백 잘라내기 제외를 켰습니다.")
+
+    def test_busy_finish_keeps_the_cancelled_message(self) -> None:
+        """재계산 도중 들어온 중단 문구가 재계산 정리 뒤에도 남는지 검증"""
+        self.footer.set_reevaluation_progress(10)
+        self.footer.set_busy(True, "작업 중...")
+        self.footer.set_busy(False, "작업 중단: 사용자 요청")
+        self.footer.clear_reevaluation_progress()
+        self.assertEqual(self.footer.lbl_status.text(), "작업 중단: 사용자 요청")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

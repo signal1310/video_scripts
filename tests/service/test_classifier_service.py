@@ -216,14 +216,28 @@ class TestClassifierServiceEncodedEvidence(unittest.TestCase):
         self.assertEqual(plain, [(5, 9)])
         self.assertEqual(stages, [(STAGE_EVALUATE, 5, 9)])
 
-    def test_cached_report_job_has_no_progress_parameter(self) -> None:
-        """프로덕션 호출자가 없던 on_progress 인자를 캐시 재평가 경로에서 뺐는지 검증"""
+    def test_cached_report_job_reports_combined_progress(self) -> None:
+        """캐시 재평가 작업이 캐시 확인과 평가를 합친 (완료 수, 전체 수)를 진행으로 알리는지 검증"""
+        svc = self._service()
+        videos = [make_video(filename=f"v{index}.mp4") for index in range(2)]
+        self.registry.put(self.root, TableCache(self.root, videos, include_keyframe=False))
+        seen: list[tuple[int, int]] = []
+
+        job = svc.cached_report_job(on_progress=lambda done, total: seen.append((done, total)))
+        assert job is not None
+        job()
+
+        self.assertTrue(seen)
+        # - 영상 2개를 캐시 확인(0..2) + 평가(2..4) 두 단계로 이어 붙이므로 전체는 4
+        self.assertTrue(all(total == 4 for _done, total in seen))
+        self.assertEqual(max(done for done, _total in seen), 4)
+
+    def test_evaluate_cached_takes_no_progress_parameter(self) -> None:
+        """재평가 진행을 만들지 않는 evaluate_cached는 진행 인자를 받지 않는지 검증"""
         svc = self._service()
         videos = [make_video(filename=f"v{index}.mp4") for index in range(2)]
         self.registry.put(self.root, TableCache(self.root, videos, include_keyframe=False))
 
-        with self.assertRaises(TypeError):
-            svc.cached_report_job(on_progress=lambda d, t: None)  # type: ignore[call-arg]
         with self.assertRaises(TypeError):
             svc.evaluate_cached(lambda d, t: None)  # type: ignore[call-arg]
 

@@ -1,23 +1,30 @@
 """세션 코디네이터의 설정 반영 단위 테스트"""
 
 import os
+import threading
 import unittest
+from collections.abc import Callable
 from typing import cast
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QApplication, QHeaderView
+from PyQt6.QtCore import QCoreApplication, QEvent, Qt
+from PyQt6.QtWidgets import QApplication, QHeaderView, QWidget
 
 from src.core.analysis.frame_analysis import ActiveRegion
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
+from src.core.models import SummaryReport
 from src.core.settings.state_codec import AppState
 from src.core.settings.ui_state import ColumnFilterSnapshot
+from src.gui.controllers.report_evaluator import ReportEvaluator
 from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.table_model import VideoTableModel
-from tests._factories import make_eval, make_video
+from src.gui.widgets.bento_dashboard import BentoDashboard
+from src.gui.widgets.footer_bar import REEVALUATION_STATUS_TEXT, FooterBar
+from src.service.session import ClassifierSession
+from tests._factories import make_eval, make_report, make_video
 
 _APP = QApplication.instance() or QApplication([])
 _STALE_ACTION_VALUE: str = "품질 23.9 인코딩"
@@ -180,6 +187,207 @@ class ManualTargetAndSelectionResetTests(unittest.TestCase):
         coordinator.clear_saved_selections()
         self.assertEqual(coordinator._saved_selections_by_root, {})
         self.assertIsNone(coordinator._pending_selection_save)
+
+
+class SubmitCachedReevaluationTests(unittest.TestCase):
+    """캐시 재평가 제출이 진행 표시를 만들고 결과와 실패에서 정리하는지 검증"""
+
+    class _FakeEvaluator:
+        """제출 인자를 붙잡아 두고 호출자가 결과 적용과 실패 정리를 직접 흉내 내는 대역"""
+
+        def __init__(self, started: bool = True) -> None:
+            self.started = started
+            self.build_job: Callable[[Callable[[int, int], None]], Callable[[], SummaryReport] | None] | None = None
+            self.on_done: Callable[[SummaryReport], None] | None = None
+            self.on_progress: Callable[[int, int], None] | None = None
+            self.on_dropped: Callable[[], None] | None = None
+            self.on_start: Callable[[], None] | None = None
+            self.start_calls: int = 0
+
+        def submit_with_progress(
+            self,
+            build_job: Callable[[Callable[[int, int], None]], Callable[[], SummaryReport] | None],
+            on_done: Callable[[SummaryReport], None],
+            *,
+            cancel_event: threading.Event | None = None,
+            on_progress: Callable[[int, int], None] | None = None,
+            on_dropped: Callable[[], None] | None = None,
+            on_start: Callable[[], None] | None = None,
+        ) -> bool:
+            """넘어온 콜백을 붙잡아 두고 시작 여부만 돌려줌
+
+            - 실제 구현처럼 작업이 확정된 뒤에만 on_start를 불러, 닫힌 창에서 진행 표시를 켜지 않는지 볼 수 있음
+            """
+            self.build_job = build_job
+            self.on_done = on_done
+            self.on_progress = on_progress
+            self.on_dropped = on_dropped
+            self.on_start = on_start
+            if self.started and on_start is not None:
+                self.start_calls += 1
+                on_start()
+            return self.started
+
+    def _coordinator(self, classifier: object) -> SessionCoordinator:
+        """분류기와 상태만 가진 세션 조율자"""
+        coordinator = SessionCoordinator.__new__(SessionCoordinator)
+        coordinator.state = AppState()
+        coordinator.classifier = cast("ClassifierSession | None", classifier)
+        return coordinator
+
+    def _progress_widgets(self) -> tuple[BentoDashboard, FooterBar]:
+        dashboard = BentoDashboard()
+        self.addCleanup(dashboard.deleteLater)
+        footer_bar = FooterBar()
+        self.addCleanup(footer_bar.deleteLater)
+        return dashboard, footer_bar
+
+    def test_started_job_shows_progress_and_finishes_after_apply(self) -> None:
+        """제출이 진행 표시를 켜고, 결과 적용 전에 배지와 상태 줄을 되돌리는지 검증"""
+        report = make_report([])
+        classifier = mock.Mock()
+        classifier.cached_report_job.return_value = lambda: report
+        coordinator = self._coordinator(classifier)
+        dashboard, footer_bar = self._progress_widgets()
+        evaluator = self._FakeEvaluator()
+        applied: list[SummaryReport] = []
+        done: list[bool] = []
+
+        progress = coordinator.submit_cached_reevaluation(
+            cast("ReportEvaluator", evaluator),
+            applied.append,
+            lambda: done.append(True),
+            dashboard=dashboard,
+            footer_bar=footer_bar,
+        )
+
+        self.assertIsNotNone(progress)
+        self.assertTrue(dashboard.card_files.reevaluating)
+        self.assertEqual(footer_bar.lbl_status.text(), REEVALUATION_STATUS_TEXT)
+        self.assertEqual(evaluator.start_calls, 1)
+        assert evaluator.build_job is not None
+        self.assertIsNotNone(evaluator.build_job(lambda _d, _t: None))
+        assert evaluator.on_progress is not None
+        evaluator.on_progress(2, 4)
+        self.assertEqual(footer_bar.progress_bar.value(), 50)
+        assert evaluator.on_done is not None
+        evaluator.on_done(report)
+        self.assertEqual(applied, [report])
+        self.assertEqual(done, [True])
+        self.assertFalse(dashboard.card_files.reevaluating)
+        self.assertEqual(footer_bar.lbl_status.text(), "")
+
+    def test_not_started_job_finishes_immediately(self) -> None:
+        """캐시가 없어 시작하지 못하면 진행 표시를 바로 되돌리고 on_done만 부르는지 검증"""
+        coordinator = self._coordinator(mock.Mock())
+        dashboard, footer_bar = self._progress_widgets()
+        evaluator = self._FakeEvaluator(started=False)
+        done: list[bool] = []
+        applied: list[SummaryReport] = []
+
+        progress = coordinator.submit_cached_reevaluation(
+            cast("ReportEvaluator", evaluator),
+            applied.append,
+            lambda: done.append(True),
+            dashboard=dashboard,
+            footer_bar=footer_bar,
+        )
+
+        self.assertIsNone(progress)
+        self.assertEqual(done, [True])
+        self.assertEqual(applied, [])
+        self.assertEqual(evaluator.start_calls, 0)
+        self.assertFalse(dashboard.card_files.reevaluating)
+        self.assertEqual(footer_bar.lbl_status.text(), "")
+
+    def test_failure_cleans_up_the_progress_display(self) -> None:
+        """작업이 결과 없이 끝나면 실패 정리 콜백이 진행 표시를 되돌리는지 검증"""
+        coordinator = self._coordinator(mock.Mock())
+        dashboard, footer_bar = self._progress_widgets()
+        evaluator = self._FakeEvaluator()
+
+        coordinator.submit_cached_reevaluation(
+            cast("ReportEvaluator", evaluator),
+            lambda _report: None,
+            lambda: None,
+            dashboard=dashboard,
+            footer_bar=footer_bar,
+        )
+        assert evaluator.on_dropped is not None
+        evaluator.on_dropped()
+        self.assertFalse(dashboard.card_files.reevaluating)
+        self.assertEqual(footer_bar.lbl_status.text(), "")
+
+    def test_without_widgets_no_progress_is_shown(self) -> None:
+        """진행 위젯을 넘기지 않으면 진행 표시 없이 제출하는지 검증"""
+        classifier = mock.Mock()
+        classifier.cached_report_job.return_value = lambda: make_report([])
+        coordinator = self._coordinator(classifier)
+        evaluator = self._FakeEvaluator()
+
+        progress = coordinator.submit_cached_reevaluation(
+            cast("ReportEvaluator", evaluator), lambda _report: None, lambda: None
+        )
+
+        self.assertIsNone(progress)
+        self.assertIsNone(evaluator.on_progress)
+
+    def test_closed_evaluator_does_not_touch_the_progress_widgets(self) -> None:
+        """창이 닫힌 평가기에 늦게 도착한 제출은 위젯을 건드리지 않고 on_done만 부르는지 검증
+
+        - 닫힌 창의 위젯을 늦은 신호가 건드리면 삭제된 Qt 객체 접근으로 프로세스가 중단됨
+        """
+        classifier = mock.Mock()
+        classifier.cached_report_job.return_value = lambda: make_report([])
+        coordinator = self._coordinator(classifier)
+        dashboard, footer_bar = self._progress_widgets()
+        evaluator = ReportEvaluator()
+        evaluator.shutdown()
+        done: list[bool] = []
+
+        progress = coordinator.submit_cached_reevaluation(
+            evaluator,
+            lambda _report: None,
+            lambda: done.append(True),
+            dashboard=dashboard,
+            footer_bar=footer_bar,
+        )
+
+        self.assertIsNone(progress)
+        self.assertEqual(done, [True])
+        self.assertFalse(dashboard.card_files.reevaluating)
+        self.assertEqual(footer_bar.lbl_status.text(), "")
+        classifier.cached_report_job.assert_not_called()
+
+    def test_disposed_progress_widgets_are_not_touched_after_close(self) -> None:
+        """위젯이 실제로 파괴된 뒤 늦은 제출이 와도 예외 없이 on_done만 부르는지 검증
+
+        - 창을 닫고 지연 삭제가 처리된 뒤 외부 스캔 신호가 도착하는 순서를 재현함
+        """
+        classifier = mock.Mock()
+        classifier.cached_report_job.return_value = lambda: make_report([])
+        coordinator = self._coordinator(classifier)
+        holder = QWidget()
+        dashboard = BentoDashboard(holder)
+        footer_bar = FooterBar(holder)
+        evaluator = ReportEvaluator()
+        evaluator.shutdown()
+        done: list[bool] = []
+
+        holder.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+        progress = coordinator.submit_cached_reevaluation(
+            evaluator,
+            lambda _report: None,
+            lambda: done.append(True),
+            dashboard=dashboard,
+            footer_bar=footer_bar,
+        )
+
+        self.assertIsNone(progress)
+        self.assertEqual(done, [True])
+        classifier.cached_report_job.assert_not_called()
 
 
 if __name__ == "__main__":

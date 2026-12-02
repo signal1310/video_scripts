@@ -134,7 +134,7 @@ video_scripts 저장소(<저장소 경로>)의 읽기 전용 점검 세션 <세�
 | --- | --- |
 | 2단계 초기값 `K=6.0`, `+4.0` 고정 보호 품질값 (결정 2, 4) | 4단계 인코더별 실측 `K`/크기 보정(`P4-A`), 5단계 연속 보호 품질값 식(`P5-B`) |
 | 3단계 고정 8규격 + 16:9 박스 + 고정 `-maxrate` (결정 5, 6) | 5단계 연속 배율 + `최대 해상도 기준` 3모드 + 일반화 `-maxrate` + 방안 B 0초 상향(`P5-B`) |
-| 3단계 8-bit `main` 고정, H.264/HEVC 4종 활성, `-level:v auto` 고정 (결정 22, 25, 27) | 5단계 10-bit SDR 유지(`p010le`/`yuv420p10le`/`main10`), AV1 2종 시험 기반 활성, `호환성 기준`(자동 / 레벨 6.2 보정)(`P5-B`) |
+| 3단계 8-bit `main` 고정, H.264/HEVC 4종 활성, `-level:v auto` 고정 (결정 22, 25, 27) | 5단계 10-bit SDR 유지(`p010le`/`yuv420p10le`/`main10`), AV1 2종 시험 기반 활성(레벨 호환성 설정은 `E0-B`에서 제거, `auto` 고정)(`P5-B`) |
 | 3단계 커밋 4 `+use_metadata_tags` 표식 및 MP4 커버 제외 (결정 9) | 3단계 커밋 4b `Xtra`/`KEYWORDS` 3단계 기록 + 이력 + 커버 유지(결정 28, `P3-A`) |
 | 3단계 커밋 5 별도 진행 창 + 기존 설정 탭 (결정 23, 24) | 5단계 `5c-4` 단일 통합 인코딩 창(요약/진행/결과 3탭), `5c-5` 5범주 환경 설정(`P5-C`) |
 | 4단계 `4b`/`4d` 9구간 전체 `blackdetect`/`cropdetect` + 후보 표시만 (결정 19, 20) | 5단계 `5a` PyAV 9지점 키프레임/적응형 `split` SSIM, `5b` 4면 비대칭 크롭/평탄 여백/보류, `5c` 축소 후보 기본 자동 반영(`P5-A`, `P5-C`) |
@@ -412,12 +412,12 @@ flowchart LR
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
 | --- | --- | --- |
-| `P5B-01` | `5d-2` 방안 A(일반화 `maxrate` + 연속 보호 품질값) | `target_optimal_kbps x 1.4~1.5` 100k 올림 + 규격 상한 캡핑(`-bufsize` 2배), 축소 경로(및 정밀 결정 원본 선택)에만 적용, $Q_{\text{protect}} = \text{clamp}(Q_{\text{base}} + K \log_2(1/r_{\text{target}}),\ Q_{\text{base}},\ Q_{\text{base}} + 6.0)$ 확인 |
-| `P5B-02` | `5d-2` 방안 B(0초 품질값 자동 상향) | 샘플 5구간 예측 비트레이트가 목표(`target_optimal_kbps x 1.15`) 초과 시 추가 샘플 없이 $\Delta Q = K \log_2(\text{예측}/\text{목표})$로 상향(상한 `Q_base + 6.0`), 진행 창과 결과 사유 기록 확인 |
+| `P5B-01` | `5d-2` 방안 A(일반화 `maxrate` + 연속 보호 품질값) | `corrected_target_kbps x 1.4~1.5` 100k 올림 + 규격 상한 캡핑(`-bufsize` 2배), 축소 경로(및 정밀 결정 원본 선택)에만 적용, $Q_{\text{protect}} = \text{clamp}(Q_{\text{base}} + K \log_2(1/r_{\text{target}}),\ Q_{\text{base}},\ Q_{\text{base}} + 6.0)$ 확인 |
+| `P5B-02` | `5d-2` 방안 B(0초 품질값 자동 상향) | 샘플 5구간 예측 비트레이트가 목표(`corrected_target_kbps x 1.15`) 초과 시 추가 샘플 없이 $\Delta Q = K \log_2(\text{예측}/\text{목표})$로 상향(상한 `Q_base + 6.0`), 진행 창과 결과 사유 기록 확인 |
 | `P5B-03` | `5d-3` 연속 배율 축소, `최대 해상도 기준`, 겹침 규칙(결정 5) | $s = (r_{\text{src}}/r_{\text{low}})^{1/(2\alpha)}$, `OUTPUT_DIM_ALIGN`(4) 내림, 95% 미세 축소 가드, `max_resolution_basis`(`short_side` 기본 / `pixel_area` / `box`), 겹침 우선순위(직접 지정 > 화질 분석/최대해상도/비트레이트맞춤 중 가장 작은 크기)와 동률 사유 표시 순서(최대 해상도 > 화질 분석 > 비트레이트 맞춤), 스케일러 기본값이 12.25절 확정안과 일치하는지 확인 |
 | `P5B-04` | `5d-4` 10-bit SDR 유지 파이프라인(결정 27) | `is_10bit and not is_hdr` 원본에서 HEVC CPU `yuv420p10le`/NVENC `p010le` + `main10` 프로필 적용, 디코딩->필터(`crop`, `scale`)->인코딩 구간에 8-bit 중간 변환 없음, H.264 선택 시 8-bit 유지 및 사유 안내(`ten_bit_downgrade_reason`), 예상 용량 10-bit 계수 확인 |
 | `P5B-05` | `5d-5` AV1 활성화(결정 22, 12.25절) | `av1_nvenc`(`-profile:v 0`, `-cq:v` 0 ~ 63 소수)와 `libsvtav1`(`-preset:v 4`, `-crf` 0 ~ 63 정수)가 `encoder_specs.py`에서 활성, `encoder_trial.py` 실패 시 선택지 숨김, 컨테이너 규칙(MP4/MKV 유지, MOV 등 MP4 전환), 샘플 예측/탐색/정밀결정/태그/용량 계수 연동 확인 |
-| `P5B-06` | `5d-6` 호환성 기준(결정 25, 27) | `analysis.encode.compat_level`(`auto` 기본 / `l62`), `auto`는 `-level:v auto` 및 예상 용량 레벨 상한 반영, `l62`는 NVENC HEVC/H.264에 `-level:v 6.2` + 대표 구간 샘플 크기 비 2% 이내 품질값 보정 및 결과 사유 기록, VR 영상 기본 `auto` 강제 확인 |
+| `P5B-06` | `5d-6` 레벨 상한(`E0-B` 이후) | `E0-B`로 `compat_level` 설정 제거 뒤 `-level:v auto` 및 예상 용량 레벨 상한 반영, VR 영상 포함 일관 동작 확인 |
 | `P5B-07` | `5e` FFmpeg 명령 조회 및 기록 | `command_history.py` 링 버퍼(최대 2000건, 비영속, 원본 영상 경로 보존), `ffmpeg_command.py` 한 줄 명령/영상 인자 요약, 표 `인자` 열(기본 숨김)/복사/작업 기록 탭 연결 확인 |
 
 #### 세션 `P5-C`: `5c` UX/설정 개편 및 `5f` 미리 보기/비교 통합
@@ -900,7 +900,10 @@ Code map (main 7248e2d, reviewer-read):
 
 1. 준비: 깨끗한 `main`, 워커 0개. 작업 폴더는 시스템 임시 폴더 아래 새 폴더(`<임시>/e2e6b`). `_ref/clips` 파일은 **파일 단위로 복사해서** 씀(폴더째 복사 금지, `_재인코딩결과`는 제외). `input/video17_legacy_xvid.avi`를 작업 폴더의 `input`에 둬야 폐기 행이 생김. 급증 행은 관측되지 않으면 `해당 없음`으로 기록
 2. 실행
-   - `python -I -X utf8 scripts/measure_encode_scenarios.py all --work <임시>/e2e6b`
+   - `python -I -X utf8 scripts/measure_encode_scenarios.py tracks --work <임시>/e2e6b`
+   - `python -I -X utf8 scripts/measure_encode_scenarios.py tags --work <임시>/e2e6b`
+   - `python -I -X utf8 scripts/measure_encode_scenarios.py pause --work <임시>/e2e6b`
+   - `python -I -X utf8 scripts/measure_encode_scenarios.py failures --work <임시>/e2e6b`
    - `python -I -X utf8 scripts/measure_e2e_6b.py all --work <임시>/e2e6b`
    - 실물 확인용 1건: `video7` 사본을 `KEYFRAME_FIX`, `archive_original`로 1회(`measure_e2e_6b.py policies --clip <video7 사본>` 실행 중 `KEYFRAME_FIX`와 `archive_original` 행만 확인)
 3. 합격 기준(행마다 확인, 하나라도 어긋나면 `high` 결함으로 핸드오프)

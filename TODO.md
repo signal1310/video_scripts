@@ -24,8 +24,6 @@
 * **(예정) 도움말에 예외 규칙 문법 예시 보강** (2026-11-28 사용자 요청): 편집기 UI는 간결하게 유지하고, 도움말([`help_concepts_page.py`](src/gui/help/help_concepts_page.py) 등)에 내장 함수(`abs`, `min`, `max`, `round`, `len`), 문자열 메서드(`lower`, `startswith`, `endswith` 등), 비교/논리/삼항/인덱싱 연산자, `lambda v:` 문법의 실전 예시를 정리해 안내
 * **(예정) 다중 폴더 배치 큐**: 복수 폴더 드래그 앤 드롭 등록과 순차 분석, 분류
   * 현황: 드롭 처리([`window_layout.py`](src/gui/window_layout.py) `handle_drop_dirs_event`)는 Shift 또는 Ctrl을 누른 채 드롭하면 작업 폴더를 추가하고, 그 밖에는 단일 작업 폴더로 전환. 순차 분석 큐는 미구현
-* **(예정) 회색, 흰색 등 비검은 단색 화면 여백 감지 확장** (2026-11-27 사용자 확정): 현재 [`frame_scan.py`](src/core/analysis/frame_scan.py)는 어두운 여백(`Y <= 24`)만 감지함. 중간 회색, 흰색, 컬러 단색 레터박스/필러박스도 평탄도(줄 안 편차)와 경계 계단 기준으로 감지하도록 확장(오감지 방지를 위한 다지점 합의와 보류 기준을 함께 설계)
-  * 진행(2026-11-28): 브리지 큐 155(`_ref` 실측과 규칙 설계, video24 기준, 오감지 표) 완료와 규칙 사용자 확인, 큐 156(구현, video23 안쪽 한 줄 규칙 포함) 대기
 * **(보류) 검은 여백이 구간마다 다른 영상을 여러 영상으로 분할**: 모음집처럼 구간마다 검은 여백이 다른 영상은 지금 모든 구간의 합집합(가장 넓은 활성 영역)으로 한 번에 잘라내므로 어느 구간도 잘리지 않지만, 구간별로 더 잘라낼 수는 없음(2026-11-25 사용자 제안)
   * 보류 사유: 1입력 1출력 불변식과 충돌. 원본은 사후 게이트 통과 뒤 교체하고 재인코딩 이력과 재처리 방지 키도 입력 하나에 출력 하나를 전제함. 컷 지점의 오디오/영상 동기와 키프레임 정확도, 결과 파일 이름과 태그 규칙도 정해야 함. 한 출력 안에서는 구간마다 크기를 바꿀 수 없고 같은 크기로 패딩하면 잘라낸 의미가 사라짐
   * 선행 후보: 구간별 여백 차이 알림(활성 화면 열 툴팁), 활성 화면 수동 조절(영상별 덮어쓰기). 분할이 필요해지면 구간 경계 제안, 사용자 확인, 출력 여러 개와 원본 처리 정책을 정하는 별도 기능으로 설계
@@ -36,7 +34,7 @@
   * 검토: 크기 초과 파일의 공통 특성(컨테이너, 트랙 수, 자막과 글꼴 첨부, 키프레임 간격)을 분석해 평가 보정 규칙을 정하고, 결과 크기 초과 건을 기록(`encode_item.output_size`)으로 모아 예측 오차를 측정
   * 현황: 게이트 폐기 항목은 결과 크기를 기록하고(새 실행부터), 재인코딩 목록의 폐기 행이 예상과 측정 크기를 보여 줌
   * 2026-11-20 키프레임 우선 게이트(`ecc047d`, 결정 10 개정): 키프레임 초과 영상은 크기로 폐기하지 않음. 위 배치 14의 video14와 video15도 이제 원본보다 커도 배치됨. 예상 절약 빗나감과 조기 중단 예측 문제는 그대로 남음
-  * 조기 중단(결정 29 A), 샘플 크기 예측(결정 29 B), 품질값 자동 조정(결정 33)과 `5d`(일반화 `maxrate`, 연속 축소, 10비트 SDR, AV1 활성화, 호환성 기준)는 구현 완료. 남은 것은 실사용 정확도 확인과 아래 영상공학 최선 정책 전환(`E4`)에서의 상수 일괄 재보정
+  * 조기 중단(결정 29 A), 샘플 크기 예측(결정 29 B), 품질값 자동 조정(결정 33)과 `5d`(일반화 `maxrate`, 연속 축소, 10비트 SDR, AV1 활성화)는 구현 완료. 남은 것은 실사용 정확도 확인과 아래 영상공학 최선 정책 전환(`E4`)에서의 상수 일괄 재보정
 * **(예정) 샤나인코더 의존성 폐지 및 영상공학 최선 정책 전환** (2026-11-30 사용자 요청, 상세 분석과 단계별 계획은 [`VIDEO_ENGINEERING_POLICY_PLAN.md`](VIDEO_ENGINEERING_POLICY_PLAN.md))
   * 방향: 샤나 동치 제약과 문구를 걷어내고, 인코딩 정책을 같은 화질에서의 용량, 지각 화질, 재생 호환성, 시간의 실측으로 정함. 실측에서 이득이 없으면 값은 유지하고 근거만 바꿈
   * 핵심 조건: 키프레임 간격 `1초`를 기본으로 유지, 인자와 판정 상수는 한 병합에서 함께 교체, 검증용 표본 분리
@@ -90,7 +88,7 @@
 
 ### 6.1. 우선 분리 대상
 
-* **(예정) 표와 뷰**: [`video_table_view.py`](src/gui/table/video_table_view.py)는 열 폭 계산과 적용, 이름 열 맞춤, 맨 위 행과 스크롤 위치 복원, 선택과 행 동작이 한 클래스에 혼재. 열 폭 관리자와 스크롤 위치 복원 도우미로 분리 검토(테스트가 `_width_timer` 등 내부 속성을 참조하므로 함께 정리). 이어서 [`table_grouping.py`](src/gui/table/table_grouping.py)와 [`table_model.py`](src/gui/table/table_model.py)의 분리 경계를 검토
+* **(예정) 표와 뷰**: [`video_table_view.py`](src/gui/table/video_table_view.py), [`table_model.py`](src/gui/table/table_model.py), [`table_grouping.py`](src/gui/table/table_grouping.py)는 1000줄 하드 상한에 근접해 있으며 예외 등재를 두지 않음(`X4-a-D6`). 해당 파일을 수정할 일이 생기면 먼저 열 폭 관리, 스크롤 복원, 상태 열 조회, 프록시 경계 단위로 분리한 뒤 기능 변경을 넣음
 * **(예정) 메인 창 배선**: [`main_window.py`](src/gui/main_window.py)는 기능을 더하기 전에 먼저 분리. 미리 보기 배선, 설정 반영 핸들러, 표 상태 동기화 연결을 별도 컨트롤러로 이동 검토
   * 분리 보류 사유(2026-11-16): 설정, 튜너, 도움말 핸들러가 `_session`, `_tasks`, `_app_state`, `dialogs` 등 MainWindow 비공개 속성에 의존. 옮기면 비공개 접근이 모듈 경계를 넘거나 테스트 참조(`open_tuner`, `_on_criteria_changed` 등)를 함께 고쳐야 함
   * [`window_layout.py`](src/gui/window_layout.py)는 필터바 배선, 표 표시, 묶기 연결이 섞여 같은 문제를 공유(2026-11-25 정기 리뷰). 표 표시와 묶기 연결을 별도 모듈로 분리하는 안을 다음 GUI 작업 착수 전에 검토
@@ -98,7 +96,7 @@
 
 ### 6.2. 화면 조립 모듈
 
-* **(선택) 사용자 작업 단위 분리**: [`settings_dialog.py`](src/gui/settings/settings_dialog.py), [`help_concepts_page.py`](src/gui/help/help_concepts_page.py), [`encode_progress_window.py`](src/gui/dialogs/encode_progress_window.py), [`encode_progress_card.py`](src/gui/dialogs/encode_progress_card.py), [`encode_progress_panels.py`](src/gui/dialogs/encode_progress_panels.py), [`frame_compare_view.py`](src/gui/dialogs/frame_compare_view.py), [`video_preview_window.py`](src/gui/preview/video_preview_window.py), [`header_bar.py`](src/gui/widgets/header_bar.py), [`table_columns.py`](src/gui/table/table_columns.py)**: 소프트 상한 초과 보고 대상. 탭, 카드, 패널 등 사용자 동작 영역 단위로 위젯을 나눌 수 있는지 검토
+* **(선택) 사용자 작업 단위 분리**: [`settings_dialog.py`](src/gui/settings/settings_dialog.py), [`encode_progress_window.py`](src/gui/dialogs/encode_progress_window.py), [`encode_progress_card.py`](src/gui/dialogs/encode_progress_card.py), [`encode_progress_panels.py`](src/gui/dialogs/encode_progress_panels.py), [`frame_compare_view.py`](src/gui/dialogs/frame_compare_view.py), [`video_preview_window.py`](src/gui/preview/video_preview_window.py), [`header_bar.py`](src/gui/widgets/header_bar.py), [`table_columns.py`](src/gui/table/table_columns.py): 소프트 상한 초과 보고 대상. 탭, 카드, 패널 등 사용자 동작 영역 단위로 위젯을 나눌 수 있는지 검토
 
 ### 6.3. 서비스와 코어 실행 모듈
 
@@ -137,9 +135,13 @@
 * **(추후) 재평가 취소 신호**: 창 종료 때 `ReportEvaluator.shutdown`이 진행 중 재평가를 시간 제한 없이 기다림(`7f9cc64`). 영상이 아주 많은 폴더에서는 창 닫기가 몇 초 멈출 수 있음. 재평가 작업에 취소 신호(`threading.Event`)를 넘겨 창 종료 때 중단하고 연결을 닫는 방식 검토
 * **(추후) FFmpeg 능력 확인 캐시**: 재인코딩 시작 조건의 FFmpeg 확인은 실행 파일 경로별로 앱 실행 중 한 번만 함(`EncodeCoordinator`). 경로를 비운 채(PATH) 실행 중 FFmpeg를 설치하면 재시작해야 반영됨. 설정 탭 FFmpeg 상태 새로 고침과 캐시를 맞출지 검토
 * **(추후) `check.ps1` 병렬 실행의 1초 타임아웃 간헐 실패**: `tests.tools.test_check_runner`의 `test_fault_timeout_dumps_stack_inside_shard`가 병렬 검사에서 가끔 실패하고 단독 실행은 통과(2026-11-19). 2026-11-20 구현 작업 중 병렬 검증에서 두 번 더 실패했고 단독 실행과 재실행은 통과(테스트 대응 예외 항목에는 추가하지 않음). 원인 미조사
-* **(추후) 실행 여부가 실행마다 달라지는 함수 2개**: 타이머로 호출되는 함수라 테스트가 타이머 시점에 기대고 있어 간헐적으로 실행되지 않음. 임시로 불안정 목록(`nondeterministic_functions`)에 두었고, 목표는 테스트가 함수를 직접 호출하거나 타이머를 직접 발동해 결정적으로 만든 뒤 목록에서 지우는 것
-  * [`MainWindow._prewarm_settings_dialog`](src/gui/main_window.py): `call_later(self, _SETTINGS_PREWARM_DELAY_MS, ...)`로 예약됨. 창이 일찍 닫히면 실행되지 않음(측정 10회 중 2회 미실행)
+* **(추후) 실행 여부가 실행마다 달라지는 함수(남은 1건)**: 타이머로 호출되는 함수라 테스트가 타이머 시점에 기대고 있어 간헐적으로 실행되지 않음. 임시로 불안정 목록(`nondeterministic_functions`)에 두었고, 목표는 테스트가 함수를 직접 호출하거나 타이머를 직접 발동해 결정적으로 만든 뒤 목록에서 지우는 것
   * [`SessionCoordinator.flush_pending_selection`](src/gui/controllers/session_controller.py): 선택 저장 디바운스 단발 타이머(`FILTER_PERSIST_DEBOUNCE_MS`)의 timeout 슬롯. 타이머가 만료되기 전에 테스트가 끝나면 실행되지 않음(측정 중 1회 확인)
+* **(선택) `6b` 전수 점검 이관 목록(2026-12-03, `REVIEW_PLAN_6B.md` 7.1.1절)**:
+  * **테스트 공백**: `P1-D1`/`P1-D3`(지문, `excluded_dirnames`), `P2-D5`/`P2-D6`(`baseline_cq` 경계, 정책 우선순위), `P3-A-D6`/`P3-A-D7`(취소 중 CPU 재시도 금지, 절전, 메타데이터/색 인자), `P4-B-D1`(SSIM 캐시 복원), `P5-C-D4`(BMP 폴백 반대 순서), `P6-A-D10`(4판 미적중), `P6-B-D8`(도움말/CUI), `X1-a-D2`/`D5`/`D6`, `X1-b-D2`/`D3`/`D5`, `X2-a-D5`/`D7`~`D9`, `X2-b-D7`/`D8`, `X3-a-D3`, `X3-b-D8`, `X4-a-D1`~`D3`/`D7`, `X4-c-D6`
+  * **미사용 코드/상수**: `designations_backup.py` 프로덕션 호출처 없음(`X1-b-D4`), `compare_natural_order`/`compare_natural_tokens`(`X1-a-D6`), `on_frame_analysis_selected`/`all` 미사용 콜백(`X2-a-D6`), `CARD_BORDER_PX`(`X2-a-D8`), `btn_clear_col_filters`/`set_column_filter_count`(`X3-a-D8`), 미사용 팔레트 토큰 6개(`X3-b-D2`), 미참조 번들 SVG `search-dark.svg`/`search-light.svg`(`X3-b-D3`), `PendingQueueList._palette`(`X4-b-D13`)
+  * **낡은 주석, 중복 정의**: 기준값 이중 정의(`P4-A-D1`), `sample_points.py` 4단계 보정 주석(`P4-A-D2`), `encode_sample_predict.py` 폐기 배수 주석과 단위 상수 중복(`P4-A-D3`), `BEGIN IMMEDIATE` 중복(`X1-b-D6`), `"separate_output"` 리터럴(`X4-b-D6`), 문구 내 상수 직접 기재(`X4-c-D5`), `PreviewKeyRouter` 분기 중복(`X4-c-D7`), `column_sizing.py` 모듈 독스트링 확인(`X4-a-DD2`)
+  * **현행 유지 결정**: 명령 기록 표 영상 열 더블클릭은 명령 복사 유지(`X4-b-D11`)
 
 ## 8. 메타 문서 자동 최신화
 

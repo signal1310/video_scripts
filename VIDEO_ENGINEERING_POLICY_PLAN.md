@@ -169,6 +169,17 @@
 - `IMPLEMENTATION_HISTORY.md`, `IMPLEMENTATION_MEASUREMENTS.md`는 과거 기록이므로 고치지 않음. `IMPLEMENTATION_PLAN.md`는 현재 규칙으로 읽히는 문장만 고침
 - 완료 조건: `src`와 `scripts`에서 `샤나|shana` 0건, `tests`는 금지어 검사 3곳만. `test_hygiene`에 `src` 재유입 금지 검사를 추가
 
+### 3.8 비트레이트 기준 분리와 화질 기준값 양방향 연동
+- **[확인]** 현재 `base_target_kbps`(720p 30fps H.264 `1500 kbps`)가 "원본 저화질 판정 기준(`source_kbps`)"과 "인코더 출력 크기 기준(`target_kbps`)"을 함께 맡아 세 가지 모순이 생김
+  1. **이중 눈금**: 화질 등급 판정(`resolve_quality_zone`)은 `ENCODER_SIZE_FACTORS` 없이 `1500 kbps` 기준 `r_out`을 쓰고, 예상 용량(`size_estimator`)은 `ENCODER_SIZE_FACTORS`(예: `hevc_nvenc 2.60`)를 곱해 `1.2 < r_out < ~2.6` 구간 영상이 "과화질이지만 예상 절약 0 MB라 `PASS_LOW_SAVED`"로 탈락함
+  2. **원본 저화질 기준 흔들림과 기울기 불일치**: `calc_optimal_pair`가 `source_kbps`에도 `baseline_cq`를 넣고(`K=6.0` 고정), `target_kbps`는 인코더별 `K / scale`을 써서 `baseline_cq`를 바꾸면 원본 저화질 보호 경계가 흔들리고 `libx265`/`libx264`에서 `source`/`target` 비율이 틀어짐
+  3. **UI 설명과 이중 조정 함정**: 설정창은 `base_target_kbps`를 "화질 기준값 수준"으로 설명하지만 실제 코드는 `REFERENCE_CQ = 22.0` 고정 원점으로 환산하며, 현재 `baseline_cq`와 인코더 조합의 실제 예상 출력 비트레이트가 보이지 않음
+- 방향(`E3-4`, `E1-I` 새 상수와 `E2`/`E3-1`~`E3-3` 반영 뒤 적용)
+  1. **기준 분리**: `source_opt_kbps`(원본 저화질 판정 `r_src`)는 `baseline_cq`와 인코더에서 분리해 객관적 기준(`base_target_kbps` 기반)으로 고정하고, `target_output_kbps`(과화질/절약 판정 `r_out`)는 선택된 인코더와 `baseline_cq`, `ENCODER_SIZE_FACTORS`를 모두 반영한 예상 출력 비트레이트로 통일. `size_estimator`는 보정된 `r_out`을 그대로 써 중복 보정을 제거
+  2. **양방향 연동 UI**: 설정창 `화질 기준값(baseline_cq)`과 `예상 출력 비트레이트(720p 30fps, 현재 인코더 기준)`를 역변환 수식으로 양방향 실시간 연동(저장 원천은 `baseline_cq` 단일 유지, 인코더 변경 시 비트레이트 표시 자동 갱신)
+  3. **고급 기준 분리**: 기존 `base_target_kbps`(원본 저화질 기준 비트레이트)와 `base_width`, `base_height`, `base_fps`는 역할과 설명을 명확히 해 `고급 기준` 영역으로 분리
+  4. **기본 `baseline_cq` 유지 여부**: `E1-I`에서 새 인자 기준 `ENCODER_SIZE_FACTORS`가 확정된 뒤 `G1`에서 `22.0` 유지 또는 조정안을 함께 결정
+
 ---
 
 ## 4. 측정 규칙(`E1`)
@@ -351,17 +362,20 @@ ffmpeg -v error -i in.mp4 -map 0:v:0 -pix_fmt yuv420p10le -f md5 -
 5. 상수는 변형별로 두지 않음. 대체 인자의 크기가 권장 상수의 예상과 `+-10%`를 넘게 다르면(`E1-I`에서 확인) 그 옵션은 채택하지 않음
 6. 정밀 결정 캐시는 `D1`의 서명이 인자를 담으므로 변형이 바뀌면 자동으로 다른 키가 됨. 별도 처리 금지
 
-### 5.5 `E3` 축소 정책
-- `E1-G` 결론에 따라 최대 비트레이트 규칙 통일, 연속 배율 승격 또는 제거, 스케일러. 결정 5, 6 개정 표를 먼저 승인
-- 수용 기준: 축소 표본의 크기가 `B0`보다 커지면 같은 화질 기준으로 정당화되어야 함
-- 진행(항목마다 독립 병합, `KEEP`이면 코드 변경 없이 근거 문장만)
+### 5.5 `E3` 축소 및 비트레이트 기준 모델 정책
+- `E1-G` 결론에 따라 최대 비트레이트 규칙 통일, 연속 배율 승격 또는 제거, 스케일러를 반영하고, 이어서 3.8절의 비트레이트 기준 분리와 설정창 양방향 연동(`E3-4`)을 적용. 결정 2, 3, 5, 6 개정 표를 먼저 승인
+- 수용 기준: 축소 표본의 크기가 `B0`보다 커지면 같은 화질 기준으로 정당화되어야 하며, `E3-4` 반영 뒤 `과화질` 판정과 예상 용량 절약이 같은 눈금으로 일치해야 함
+- 진행(항목마다 독립 병합, `E3-1`~`E3-3`이 `KEEP`이면 코드 변경 없이 근거 문장만)
   1. `E3-1` 최대 비트레이트: 판정(`downscale_resolver.py`), 명령(`encode_job.py`), 정밀 결정(`precise_tune_policy.py`), F1 예시(`help_concepts_page.py`)의 네 곳이 같은 함수를 쓰는지 `grep -rn general_maxrate_kbps src`로 확인한 뒤 함수 하나만 바꿈
   2. `E3-2` 연속 배율: 제거면 `DownscaleEstimate.continuous`와 그 분기, 문구, 테스트, F1을 같이 지움. 승격이면 `fit_tier`가 없을 때의 동작과 규격 상한을 `G1` 표에 먼저 적어 승인
   3. `E3-3` 스케일러, `accurate_rnd`: 바꾸면 화질 분석 임계값(98.0/0.996) 판정이 18개에서 같은지 확인하고 방식 버전을 올림. 버전 규칙은 `frame_analysis.py`의 버전 상수 주석(보간 오프셋이 옛 값과 겹치지 않고 `CROP_SCAN_VERSION`과도 겹치지 않아야 함). 판정이 1개라도 바뀌면 사용자에게 물음
+  4. `E3-4` 비트레이트 기준 분리와 양방향 연동 UI(7.10절, 코어와 UI 2건 분리):
+     - `E3-4a`(코어): `calc_optimal_pair`에서 `source_opt_kbps`를 `baseline_cq`에서 분리하고 `target_output_kbps`에 `ENCODER_SIZE_FACTORS`를 통합, `size_estimator` 중복 보정 제거, `quality_target.py`에 `baseline_cq <-> 720p 30fps 예상 출력 비트레이트` 역변환 순수 함수 추가
+     - `E3-4b`(UI): 설정창 `화질 기준값` <-> `예상 출력 비트레이트(720p 30fps)` 양방향 실시간 연동(저장값은 `baseline_cq` 단일 유지), `base_target_kbps`(원본 저화질 기준)와 `base_width`/`base_height`/`base_fps`를 `고급 기준`으로 분리. UI 문구는 `TERMINOLOGY.md`와 `IMPLEMENTATION_PLAN.md` 0.2절, 11절 절차를 따름
 - 설정 왕복이 바뀌면 `setting` 스킬, 문구가 바뀌면 `TERMINOLOGY.md`를 먼저 고침
 
 ### 5.6 `E4` 종합 검증
-- 전 표본을 실제 `EncodeRunner`로 인코딩해 예측/실제, 폐기, 조기 중단, 처리 시간, 트랙 보존을 `B0`와 대조. 상수가 빗나가면 해당 `E2` 항목을 되돌림
+- 전 표본을 실제 `EncodeRunner`로 인코딩해 예측/실제, 폐기, 조기 중단, 처리 시간, 트랙 보존, `E3-4` 기준 분리 뒤 과화질/저화질 판정 정합성을 `B0`와 대조. 상수가 빗나가면 해당 `E2`/`E3` 항목을 되돌림
 - 실기: 이 PC 재생, 사용자의 VR 기기와 AI 변환 도구, 구형 재생기
 - 순서
   1. `REVIEW_PLAN_6B.md`의 `E2E-1`을 다시 실행해 모두 통과
@@ -371,7 +385,7 @@ ffmpeg -v error -i in.mp4 -map 0:v:0 -pix_fmt yuv420p10le -f md5 -
   5. 실기 확인 항목을 사람 확인으로 올리고 답을 기다림
 
 ### 5.7 `E5` 마감
-- F1 네 탭, `TERMINOLOGY.md`, `README.md`, `ARCHITECTURE.md`, 결정 5, 6, 7, 14, 22, 25 개정, 4.3절 인코더 표, 6.1절 수용 기준, `TODO.md` 동기화
+- F1 네 탭, `TERMINOLOGY.md`, `README.md`, `ARCHITECTURE.md`, 결정 2, 3, 5, 6, 7, 14, 22, 25 개정, 4.3절 인코더 표, 6.1절 수용 기준, `TODO.md` 동기화
 - 계획서 본문의 샤나 근거는 역사 문서로 옮기고 정기 통합 리뷰 1회
 - 담당 나누기: F1, README, ARCHITECTURE, TERMINOLOGY는 워커(`help-sync-after-policy`, `allow_gui: true`, 파일 8개 이하로 나눔). 계획서, 역사 문서, 측정 기록, `TODO.md`는 검토 담당
 - 완료 확인: `grep -rniE "샤나|shana" src scripts README.md ARCHITECTURE.md TERMINOLOGY.md` 0줄, F1 수식 예시가 새 상수로 계산됨(`test_help_sync`), `check.ps1` 통과와 트리 해시 기록
@@ -408,7 +422,7 @@ ffmpeg -v error -i in.mp4 -map 0:v:0 -pix_fmt yuv420p10le -f md5 -
 2. 질문은 `human-check` 스킬 양식(배경, 경과, 사용자 관점의 문제, 선택지, 답이 없으면, 답하는 법)으로 쓰고 카드의 빈칸을 실측값으로 채움. 채팅 질문과 브리지 사람 확인 항목(`결정 필요`)을 함께 남김
 3. 카드의 추천은 2026-11-30 기준이므로 실측이 다르면 추천을 바꾸고 그 이유를 적음
 4. 답을 받으면 6.2절 상태와 6.1절 표에 날짜와 함께 옮기고, 영향받는 절과 계획서 8절 결정의 개정 필요 여부를 확인함
-5. 한 시점에 묻는 것은 그 시점의 항목만. `G1`에서는 `U2`, `U4`와 `E1` 채택/유지 표를 한 번에 물음
+5. 한 시점에 묻는 것은 그 시점의 항목만. `G1`에서는 `U2`, `U4`, `E1` 채택/유지 표와 함께 `E1-I` 새 크기 계수 기준 기본 `baseline_cq`(22.0 유지 또는 조정) 방향을 한 번에 물음
 
 ### 6.4 결정 카드
 
@@ -881,6 +895,27 @@ Run the touched test modules with `unittest -b`, Ruff and BasedPyright on the to
 Code map (main <hash>, reviewer-read): <fill from grep just before queueing>
 ```
 
+### 7.10 `E3-4` 비트레이트 기준 분리와 양방향 연동 UI 카드 개요(2건)
+
+- 시작 조건: `E2`와 `E3-1`~`E3-3` 병합 완료, `G1`에서 기본 `baseline_cq` 방향 확정
+- 상세 `Code map`과 줄 번호는 `E3-3` 병합 뒤 `grep`으로 채워 큐에 넣음
+
+1. `E3-4a` (`task_slug: bitrate-basis-split`, `mode: implement`)
+   - 대상: `src/core/quality_target.py`, `src/core/evaluation/quality_metrics.py`, `src/core/evaluation/size_estimator.py`, `src/core/evaluation/evaluator.py`, `src/core/evaluation/downscale_resolver.py`, `src/service/encode/encode_job.py`, 대응 테스트
+   - 핵심 변경:
+     - `calc_optimal_pair`에서 `source_opt_kbps`는 `baseline_cq` 인자를 쓰지 않고 객관적 원본 기준(`base_target_kbps`)으로 고정
+     - `target_output_kbps`는 선택 인코더의 `baseline_cq` 환산과 `ENCODER_SIZE_FACTORS`를 포함한 실측 보정 출력 비트레이트로 통일
+     - `size_estimator.calc_stream_bitrate_factor`에서 `encoder_size_factor` 중복 곱셈을 제거하고 보정된 `r_out` 단일 기준으로 계산
+     - `quality_target.py`에 720p 30fps 기준 `baseline_cq <-> expected_output_kbps` 양방향 변환 순수 함수(`expected_output_kbps_for_quality`, `quality_for_expected_output_kbps`)와 단위 테스트 추가
+   - 수용 기준: `baseline_cq` 변경 시 `source_opt_kbps`와 `r_src`가 불변, `r_out > over_bitrate_ratio` 영상에서 `size_estimator`가 0 MB 절약으로 모순 탈락하지 않음, 역변환 왕복 오차 `<= 0.1 CQ`, 골든 FFmpeg 인자 불변(기본 `baseline_cq` 유지 시)
+2. `E3-4b` (`task_slug: bitrate-quality-sync-ui`, `mode: implement`, `after: bitrate-basis-split`, `allow_gui: true`)
+   - 대상: `src/gui/settings/settings_advanced_cards.py`, `src/gui/settings/criteria_tuner_panel.py`, `src/gui/settings/settings_dialog.py`, `src/gui/settings/execution_sections.py`, `TERMINOLOGY.md`, 대응 GUI 테스트
+   - 핵심 변경:
+     - 설정창 `화질 기준값` 행과 연동되는 `예상 출력 비트레이트 (720p 30fps)` 스핀박스를 두고 양방향 실시간 동기화(순환 시그널 차단, 저장 키는 `analysis.encode.baseline_cq` 단일 유지)
+     - 인코더 선택 변경 시 `baseline_cq`는 유지하고 `예상 출력 비트레이트` 표시를 새 인코더 기준으로 즉시 갱신
+     - `base_target_kbps`(원본 저화질 기준 비트레이트)와 `base_width`, `base_height`, `base_fps`를 `고급 기준` 영역으로 분리하고 설명을 실제 동작에 맞게 정비
+   - 수용 기준: `화질 기준값 -> 비트레이트`, `비트레이트 -> 화질 기준값`, `인코더 변경 -> 비트레이트 갱신` GUI 테스트 통과, 새 설정 키 추가 없음(`config.json` 호환 유지), 실제 화면 확인을 사람 확인 항목으로 남김
+
 ---
 
 ## 8. 진행 기록판
@@ -900,6 +935,8 @@ Code map (main <hash>, reviewer-read): <fill from grep just before queueing>
 | `B0` | - | 대기 | - | 12.28절 |
 | `U3` | - | 대기 | - | `E1` 전 질문 |
 | `E1-A`~`E1-I` | - | 대기 | - | 12.29절부터 |
-| `G1`(`U2`, `U4`) | - | 대기 | - | |
+| `G1`(`U2`, `U4`, 기본 `baseline_cq`) | - | 대기 | - | |
 | `E2-0`~`E2-4` | `encode-args-revision`, `encode-policy-*` | 대기 | - | |
-| `E3`, `E4`, `E5` | - | 대기 | - | |
+| `E3-1`~`E3-3` | `encode-policy-downscale-*` | 대기 | - | 축소 정책 |
+| `E3-4` | `bitrate-basis-split`, `bitrate-quality-sync-ui` | 대기 | - | 기준 분리 + 양방향 연동 UI |
+| `E4`, `E5` | - | 대기 | - | 종합 검증, 마감 |

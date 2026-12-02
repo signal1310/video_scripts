@@ -50,6 +50,23 @@ def sample_segments(
     return tuple(segments)
 
 
+def crop_scan_points(duration_sec: float, count: int = DEFAULT_SEGMENT_COUNT) -> tuple[float, ...]:
+    """검은 여백 스캔 지점 시각. 측정 구간과 독립이라 짧은 영상도 여러 지점을 봄
+
+    - 20초 이상은 측정 구간 시작 시각과 같은 지점을 씀
+    - 20초 미만은 측정 구간이 한 개라도 띠 판정을 지점 하나로 확정하지 않도록 10%~90% 구간에 고르게 배치
+    """
+    if duration_sec <= 0 or count <= 0:
+        return ()
+    if duration_sec >= SAMPLE_SHORT_VIDEO_THRESHOLD_SEC:
+        return tuple(start for start, _length in sample_segments(duration_sec, count))
+    start = duration_sec * SAMPLE_RANGE_START_RATIO
+    end = duration_sec * SAMPLE_RANGE_END_RATIO
+    if count == 1:
+        return (start,)
+    return tuple(start + (end - start) * index / (count - 1) for index in range(count))
+
+
 @dataclass(frozen=True, slots=True)
 class SegmentQuality:
     """구간 한 개의 무효 판정 입력과 측정 지표"""

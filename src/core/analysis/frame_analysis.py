@@ -41,6 +41,8 @@ from src.core.resolution_tiers import (
 
 # - 활성 화면 면적이 전체의 90%를 넘으면 검은 띠가 없는 것으로 봄(결정 20 초기값 승인)
 ACTIVE_AREA_NO_BARS_RATIO: float = 0.90
+# - 검은 띠 판정을 확정하는 최소 지점 상자 수. 로고나 인트로 상자 하나로 자동 크롭을 확정하지 않음
+MIN_CROP_SCAN_BOXES: int = 3
 # - 각 면의 검은 여백 두께가 축 길이의 2%(또는 8px) 미만이면 어두운 가장자리 노이즈로 보고 프레임 끝으로 스냅
 EDGE_SNAP_RATIO: float = 0.02
 EDGE_SNAP_MIN_PX: int = 8
@@ -530,6 +532,7 @@ def merge_crop_union(
     thresholds: FrameAnalysisThresholds = DEFAULT_FRAME_ANALYSIS_THRESHOLDS,
     darkness: Sequence[EdgeDarkness | None] | None = None,
     flat_faces: Collection[str] = (),
+    min_boxes: int = 1,
 ) -> ActiveRegion:
     """검출 사각형 전체를 포함하는 합집합 영역을 활성 화면으로 확정
 
@@ -538,6 +541,8 @@ def merge_crop_union(
     - 면별 여백이 노이즈 기준 미만이면 프레임 끝으로 스냅하고, 시작 좌표와 크기를 짝수로 정렬
     - 합집합 면적이 기준 면적 비율을 넘거나 원본 전체 크기와 같으면 검은 띠 없음 처리
     - 합집합으로 확정한 영역에는 구간별 여백 차이 여부를 함께 기록(판정은 바꾸지 않음)
+    - `boxes`가 `min_boxes`보다 적으면 띠 판정 근거가 모자라므로 전체 프레임으로 둠. 로고나 인트로 상자
+      하나로 자동 크롭을 확정하지 않기 위한 기준
     - `darkness`는 `boxes`와 같은 순서의 지점별 어두운 면 두께. 다수 두께와 어긋나는 지점을 무시하려면
       그 지점의 어두운 구간이 채택 경계까지 이어져야 함
     - `flat_faces`는 평탄 여백 규칙이 합의로 자른 면 이름. 그 면은 노이즈 스냅을 건너뛰어 4K에서 2% 미만의
@@ -546,6 +551,8 @@ def merge_crop_union(
       전체 프레임으로 되돌리면 안쪽 경계를 채택하지 않았으므로 세우지 않음
     """
     if is_vr or not boxes or frame_width <= 0 or frame_height <= 0:
+        return ActiveRegion(frame_width, frame_height, 0, 0, False)
+    if len(boxes) < min_boxes:
         return ActiveRegion(frame_width, frame_height, 0, 0, False)
     vary = margins_vary(boxes, frame_width, frame_height)
     evidence: Sequence[EdgeDarkness | None] = (

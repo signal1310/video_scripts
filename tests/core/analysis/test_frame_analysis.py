@@ -14,6 +14,7 @@ from src.core.analysis.frame_analysis import (
     MARGIN_VARY_EXTRA_RATIO,
     MARGIN_VARY_MIN_POINTS,
     METRIC_CROP_ONLY,
+    MIN_CROP_SCAN_BOXES,
     ROUND_POINT_INDICES,
     ROUNDTRIP_SSIM_THRESHOLD,
     ROUNDTRIP_VMAF_THRESHOLD,
@@ -165,6 +166,21 @@ class TestCropDetection(unittest.TestCase):
             merge_crop_union([CropBox(0, 0, 0, 0)], 200, 200), ActiveRegion(200, 200, 0, 0, False)
         )
 
+
+    def test_too_few_boxes_for_the_minimum_keeps_the_full_frame(self) -> None:
+        """지점 상자가 최소 수보다 적으면 로고나 인트로 상자 하나로 자동 크롭을 확정하지 않는지 검증"""
+        single = [CropBox(720, 1080, 600, 0)]
+        self.assertEqual(
+            merge_crop_union(single, 1920, 1080, min_boxes=MIN_CROP_SCAN_BOXES),
+            ActiveRegion(1920, 1080, 0, 0, False),
+        )
+        enough = single * MIN_CROP_SCAN_BOXES
+        self.assertEqual(
+            merge_crop_union(enough, 1920, 1080, min_boxes=MIN_CROP_SCAN_BOXES),
+            ActiveRegion(720, 1080, 600, 0, True),
+        )
+        # - 기본값은 1이라 기존 단일 상자 판정이 그대로임
+        self.assertEqual(merge_crop_union(single, 1920, 1080), ActiveRegion(720, 1080, 600, 0, True))
 
     def test_full_frame_fallback_does_not_flag_ignored_outliers(self) -> None:
         """어두운 근거로 지점을 무시했더라도 전체 프레임으로 되돌리면 안내 플래그를 세우지 않음"""

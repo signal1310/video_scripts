@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from multiprocessing import get_context
 
 from src.core.analysis.frame_analysis import (
+    ACTIVE_AREA_NO_BARS_RATIO,
     DEFAULT_FRAME_ANALYSIS_THRESHOLDS,
     ActiveRegion,
     FrameAnalysisThresholds,
@@ -175,6 +176,25 @@ def _expected_vr(request: FrameAnalysisRequest) -> bool:
     )
 
 
+def _measured_no_bars_ratio(record: FrameAnalysisRecord) -> float:
+    """행을 잴 때 쓴 검은 여백 면적 상한. 이 값이 없던 행은 저장 전 기본값으로 잰 것으로 봄"""
+    return ACTIVE_AREA_NO_BARS_RATIO if record.no_bars_ratio is None else record.no_bars_ratio
+
+
+def _area_limit_raised(record: FrameAnalysisRecord, thresholds: FrameAnalysisThresholds) -> bool:
+    """면적 상한을 올려 이전 상한에서 버린 검은 띠가 다시 적용될 수 있는 행인지
+
+    - 검은 띠 없음으로 저장된 행의 상한보다 지금 상한이 높으면 다시 스캔해야 함
+    - VR 보호, 감지 실패, 구간 없는 행은 띠 판정을 다시 할 근거가 없어 그대로 씀
+    """
+    if record.is_vr_protected or is_failed_crop_scan(record) or record.total_segments == 0:
+        return False
+    return (
+        not record.active_region.has_black_bars
+        and thresholds.active_area_no_bars_ratio > _measured_no_bars_ratio(record)
+    )
+
+
 def _is_reusable(
     record: FrameAnalysisRecord | None,
     request: FrameAnalysisRequest,
@@ -191,12 +211,16 @@ def _is_reusable(
       측정 불가로 알아보며, 모든 지점이 검은 화면이면 감지는 성공한 것이므로 재사용함
     - 전체 화질 분석은 같은 방식 버전과 같은 지표 행만 재사용하며 감지 전용 행과 감지 실패 행은 다시 잼
     - 톤 매핑 여부가 다른 행은 다른 측정이므로 재사용하지 않아, 톤 매핑 전에 잰 HDR 결과를 다시 잼
+    - 면적 상한을 올리면 이전 상한에서 버린 검은 띠를 다시 스캔하고, 상한을 낮춰 활성 화면이 전체 프레임으로
+      되돌아가는 행은 규격 점수를 전체 프레임에서 다시 잼
     - 기준이 바뀌어도 저장된 점수로 최종 후보가 확정되면 다시 재지 않고 재판정 결과를 씀
     """
     # - VR 보호 여부에 따라 측정 영역 자체가 달라지므로, 내용이 같은 사본이라도 보호 여부가 다르면 다시 잼
     if record is None or record.is_vr_protected != _expected_vr(request):
         return False
     if record.hdr_tonemapped != request.is_hdr:
+        return False
+    if _area_limit_raised(record, thresholds):
         return False
     if crop_only:
         if is_failed_crop_scan(record):
@@ -211,6 +235,9 @@ def _is_reusable(
     region = apply_no_bars_ratio(
         record.active_region, request.width, request.height, thresholds=thresholds
     )
+    # - 상한을 낮춰 전체 프레임으로 되돌아가면 활성 화면이 줄어든 규격 점수가 아니므로 다시 잼
+    if record.active_region.has_black_bars and not region.has_black_bars:
+        return False
     return can_reuse_tier_scores(
         record.tier_scores,
         use_vmaf=metric_name == METRIC_VMAF,
@@ -273,6 +300,7 @@ def _rejudged_result(
         analysis_version=base.analysis_version,
         hdr_tonemapped=base.hdr_tonemapped,
         unmeasurable_reason=base.unmeasurable_reason,
+        no_bars_ratio=base.no_bars_ratio,
     )
 
 

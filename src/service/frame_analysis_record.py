@@ -46,6 +46,8 @@ RECORD_COLUMN_TYPES: tuple[tuple[str, str], ...] = (
     ("fingerprint", "TEXT"),
     ("hdr_tonemapped", "INTEGER"),
     ("unmeasurable_reason", "TEXT"),
+    # - 측정할 때 쓴 검은 여백 면적 상한. 없던 행은 NULL이라 현재 상한으로 다시 스캔
+    ("no_bars_ratio", "REAL"),
 )
 RECORD_COLUMNS: tuple[str, ...] = tuple(name for name, _sql_type in RECORD_COLUMN_TYPES)
 
@@ -87,6 +89,8 @@ class FrameAnalysisRecord:
     hdr_tonemapped: bool = False
     # - 측정하지 못한 이유. 측정 불가 표시의 안내에 씀
     unmeasurable_reason: str = ""
+    # - 측정할 때 쓴 검은 여백 면적 상한. 이 값이 없던 행은 기본값으로 잰 것으로 보고 다시 스캔
+    no_bars_ratio: float | None = None
 
     @property
     def content_key(self) -> ContentKey:
@@ -167,6 +171,7 @@ def row_to_record(row: sqlite3.Row | tuple[object, ...]) -> FrameAnalysisRecord:
         fingerprint=str(values["fingerprint"]),
         hdr_tonemapped=bool(values["hdr_tonemapped"]),
         unmeasurable_reason="" if values["unmeasurable_reason"] is None else str(values["unmeasurable_reason"]),
+        no_bars_ratio=None if values["no_bars_ratio"] is None else float(values["no_bars_ratio"]),
     )
 
 
@@ -197,6 +202,7 @@ def record_to_row(record: FrameAnalysisRecord) -> tuple[object, ...]:
         record.fingerprint,
         int(record.hdr_tonemapped),
         record.unmeasurable_reason,
+        record.no_bars_ratio,
     )
 
 
@@ -233,6 +239,7 @@ def record_from_result(
         fingerprint=request.fingerprint,
         hdr_tonemapped=result.hdr_tonemapped,
         unmeasurable_reason=result.unmeasurable_reason,
+        no_bars_ratio=result.no_bars_ratio,
     )
 
 
@@ -252,4 +259,5 @@ def result_from_record(record: FrameAnalysisRecord) -> FrameAnalysisResult:
         analysis_version=record.analysis_version,
         hdr_tonemapped=record.hdr_tonemapped,
         unmeasurable_reason=record.unmeasurable_reason,
+        no_bars_ratio=record.no_bars_ratio,
     )

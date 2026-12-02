@@ -24,14 +24,17 @@ from src.core.analysis.frame_analysis_runner import (
     ProcessStderrRunner,
     analyze_frames,
 )
-from src.core.analysis.frame_margins import NON_DARK_MIN_LINES, FlatSide, FlatSides
+from src.core.analysis.frame_margins import EMPTY_FLAT_SIDES, NON_DARK_MIN_LINES, FlatSide, FlatSides
 from src.core.analysis.frame_scan import LumaPointStats
 from src.core.analysis.hdr_tone_map import tonemap_filter_chain
 from src.core.quality_probe import VMAF_MODEL_4K, VMAF_MODEL_DEFAULT, ssim_db_from_score
+from src.core.sample_points import crop_scan_points
 from tests._frame_analysis_fakes import FakeStderrRunner
 
 _DURATION_SEC: float = 20.0
 _SEGMENT_COUNT: int = 9
+# - 검은 여백 스캔 지점은 측정 구간과 독립이라 20초 영상에서 구간 수와 다를 수 있음
+_SCAN_POINT_COUNT: int = len(crop_scan_points(_DURATION_SEC))
 
 
 def _side(run: int, *, step: float = 20.0) -> FlatSide:
@@ -116,7 +119,7 @@ class TestAnalyzeFrames(_RunnerTestCase):
         self.assertEqual(result.valid_segment_count, 1)
         self.assertEqual(result.total_segment_count, _SEGMENT_COUNT)
         self.assertEqual(result.analysis_version, 558)
-        self.assertEqual(runner.count_commands("pgm"), _SEGMENT_COUNT)
+        self.assertEqual(runner.count_commands("pgm"), _SCAN_POINT_COUNT)
 
     def test_fast_mode_uses_half_second_segments_and_fast_seek(self) -> None:
         runner = FakeStderrRunner()
@@ -403,6 +406,91 @@ class TestAnalyzeFrames(_RunnerTestCase):
         self.assertEqual(result.active_region, ActiveRegion(width - margin, height, margin, 0, True))
         self.assertFalse(result.active_region.margins_vary)
 
+    def test_short_video_scans_multiple_points_and_needs_several_boxes(self) -> None:
+        """20초 미만도 여러 지점을 스캔하고, 상자 하나로는 자동 크롭을 확정하지 않는지 검증
+
+        - 측정 구간은 하나지만 로고나 인트로 상자 하나로 전체를 자르지 않아야 함
+        """
+        calls: list[int] = []
+
+        def stats_one_box(data: bytes, line_size: int, width: int, height: int) -> LumaPointStats:
+            del data, line_size, width, height
+            calls.append(1)
+            if len(calls) == 1:
+                return LumaPointStats(CropBox(640, 360, 640, 360), 0.0, EdgeDarkness(0, 0, 0, 0), EMPTY_FLAT_SIDES)
+            return LumaPointStats(None, 0.99, EdgeDarkness(0, 0, 0, 0), EMPTY_FLAT_SIDES)
+
+        result = analyze_frames(
+            source_path="movie.mp4",
+            width=1920,
+            height=1080,
+            duration_sec=10.0,
+            work_dir=self.work_dir,
+            runner=FakeStderrRunner(frame_size=(1920, 1080)),
+            ffmpeg_executable="ffmpeg",
+            has_vmaf=False,
+            crop_only=True,
+            scan_stats_runner=stats_one_box,
+        )
+        self.assertEqual(len(calls), len(crop_scan_points(10.0)))
+        self.assertGreater(len(crop_scan_points(10.0)), 1)
+        self.assertEqual(result.total_segment_count, len(crop_scan_points(10.0)))
+        self.assertEqual(result.valid_segment_count, 1)
+        self.assertFalse(result.active_region.has_black_bars)
+        self.assertEqual(result.active_region, ActiveRegion(1920, 1080, 0, 0, False))
+
+    def test_short_video_full_analysis_keeps_one_metric_segment(self) -> None:
+        """짧은 영상의 전체 분석은 스캔만 여러 지점이고 측정 구간 수는 그대로인지 검증"""
+        result = self.analyze(
+            FakeStderrRunner(), width=1920, height=1080, duration_sec=10.0, has_vmaf=False
+        )
+        self.assertEqual(result.total_segment_count, 1)
+        self.assertEqual(result.valid_segment_count, 1)
+
+    def test_short_video_keeps_metric_segment_when_only_first_scan_point_is_black(self) -> None:
+        """짧은 영상 구간 하나는 시작 시각 지점이 검은 화면이어도 나머지 지점으로 측정하는지 검증
+
+        - 구간 하나가 영상 전체를 덮으므로 10% 지점의 인트로 검은 화면만으로 측정 불가가 되면 안 됨
+        """
+        calls: list[int] = []
+
+        def stats_black_intro(data: bytes, line_size: int, width: int, height: int) -> LumaPointStats:
+            del data, line_size, width, height
+            calls.append(1)
+            black_ratio = 1.0 if len(calls) == 1 else 0.0
+            return LumaPointStats(None, black_ratio, EdgeDarkness(0, 0, 0, 0), EMPTY_FLAT_SIDES)
+
+        result = analyze_frames(
+            source_path="movie.mp4",
+            width=1920,
+            height=1080,
+            duration_sec=10.0,
+            work_dir=self.work_dir,
+            runner=FakeStderrRunner(frame_size=(1920, 1080)),
+            ffmpeg_executable="ffmpeg",
+            has_vmaf=False,
+            scan_stats_runner=stats_black_intro,
+        )
+        self.assertEqual(len(calls), len(crop_scan_points(10.0)))
+        self.assertEqual(result.total_segment_count, 1)
+        self.assertEqual(result.valid_segment_count, 1)
+        self.assertFalse(result.unmeasurable)
+
+    def test_short_video_scan_uses_evenly_spaced_points(self) -> None:
+        """짧은 영상 스캔이 10%~90% 구간의 지점을 쓰는지 검증"""
+        starts: list[str] = []
+
+        def record_point(args: list[str]) -> None:
+            if any(token == "pgm" for token in args):
+                starts.append(args[args.index("-ss") + 1])
+
+        runner = FakeStderrRunner(on_call=record_point)
+        self.analyze(runner, duration_sec=10.0, crop_only=True)
+        self.assertEqual(
+            starts,
+            [f"{point:.3f}" for point in crop_scan_points(10.0)],
+        )
+
     def test_crop_only_scan_runs_no_metric_commands_and_keeps_only_crop_fields(self) -> None:
         """여백 감지 전용 실행이 1단계 스캔만 하고 축소 후보와 지표를 비우는지 검증"""
         runner = FakeStderrRunner(boxes=[(720, 1080, 600, 0)])
@@ -414,16 +502,16 @@ class TestAnalyzeFrames(_RunnerTestCase):
             on_stage=lambda stage, _done, _total: stages.append(stage),
             crop_only=True,
         )
-        self.assertEqual(runner.count_commands("pgm"), _SEGMENT_COUNT)
+        self.assertEqual(runner.count_commands("pgm"), _SCAN_POINT_COUNT)
         self.assertEqual(runner.count_commands("-filter_complex"), 0)
-        self.assertEqual(stages, [STAGE_SCAN] * _SEGMENT_COUNT)
+        self.assertEqual(stages, [STAGE_SCAN] * _SCAN_POINT_COUNT)
         self.assertEqual(result.active_region, ActiveRegion(720, 1080, 600, 0, True))
         self.assertEqual(result.metric_used, METRIC_CROP_ONLY)
         self.assertEqual(result.vmaf_model, "")
         self.assertEqual(result.tier_scores, ())
         self.assertIsNone(result.candidate_tier)
-        self.assertEqual(result.valid_segment_count, _SEGMENT_COUNT)
-        self.assertEqual(result.total_segment_count, _SEGMENT_COUNT)
+        self.assertEqual(result.valid_segment_count, _SCAN_POINT_COUNT)
+        self.assertEqual(result.total_segment_count, _SCAN_POINT_COUNT)
         self.assertFalse(result.unmeasurable)
         self.assertEqual(result.analysis_version, CROP_SCAN_VERSION)
 
@@ -432,14 +520,14 @@ class TestAnalyzeFrames(_RunnerTestCase):
         failed_points = self.analyze(FakeStderrRunner(black_returncode=1), crop_only=True)
         self.assertTrue(failed_points.unmeasurable)
         self.assertEqual(failed_points.valid_segment_count, 0)
-        self.assertEqual(failed_points.total_segment_count, _SEGMENT_COUNT)
+        self.assertEqual(failed_points.total_segment_count, _SCAN_POINT_COUNT)
 
     def test_crop_only_all_black_points_stays_measurable(self) -> None:
         """모든 지점이 검은 화면인 감지 전용 결과는 감지에 성공했으므로 측정 불가가 아님"""
         black = self.analyze(FakeStderrRunner(black_frame=True), crop_only=True)
         self.assertFalse(black.unmeasurable)
         self.assertEqual(black.valid_segment_count, 0)
-        self.assertEqual(black.total_segment_count, _SEGMENT_COUNT)
+        self.assertEqual(black.total_segment_count, _SCAN_POINT_COUNT)
         self.assertEqual(black.active_region, ActiveRegion(3840, 2160, 0, 0, False))
 
     def test_crop_only_zero_duration_is_not_a_scan_failure(self) -> None:
@@ -466,15 +554,15 @@ class TestAnalyzeFrames(_RunnerTestCase):
             nonlocal scanned
             if any(token == "pgm" for token in args):
                 scanned += 1
-                if scanned == _SEGMENT_COUNT:
+                if scanned == _SCAN_POINT_COUNT:
                     runner.black_returncode = 1
 
         runner.on_call = fail_last_point
         result = self.analyze(runner, crop_only=True)
-        self.assertEqual(runner.count_commands("pgm"), _SEGMENT_COUNT)
+        self.assertEqual(runner.count_commands("pgm"), _SCAN_POINT_COUNT)
         self.assertFalse(result.unmeasurable)
         self.assertEqual(result.valid_segment_count, 0)
-        self.assertEqual(result.total_segment_count, _SEGMENT_COUNT)
+        self.assertEqual(result.total_segment_count, _SCAN_POINT_COUNT)
 
     def test_crop_only_keeps_vr_protection(self) -> None:
         """감지 전용 실행도 VR 보호 결과와 전체 프레임을 유지하는지 검증"""

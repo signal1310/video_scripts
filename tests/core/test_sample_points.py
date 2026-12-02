@@ -10,7 +10,9 @@ from src.core.sample_points import (
     FLAT_ROUNDTRIP_SSIM_DB,
     SAMPLE_SEGMENT_COUNT,
     SAMPLE_SEGMENT_DURATION_SEC,
+    SAMPLE_SHORT_VIDEO_THRESHOLD_SEC,
     SegmentQuality,
+    crop_scan_points,
     is_invalid_segment,
     median_valid_metric,
     sample_segments,
@@ -59,6 +61,33 @@ class TestSamplePoints(unittest.TestCase):
         self.assertEqual(len(sample_segments(60.0)), DEFAULT_SEGMENT_COUNT)
         self.assertEqual(len(sample_segments(22.5)), DEFAULT_SEGMENT_COUNT)
         self.assertEqual(len(sample_segments(22.4)), DEFAULT_SEGMENT_COUNT - 1)
+
+    def test_crop_scan_points_match_segment_starts_for_long_videos(self) -> None:
+        """20초 이상은 측정 구간 시작 시각을 그대로 스캔 지점으로 쓰는지 검증"""
+        self.assertEqual(
+            crop_scan_points(60.0),
+            tuple(start for start, _length in sample_segments(60.0)),
+        )
+        self.assertEqual(
+            crop_scan_points(SAMPLE_SHORT_VIDEO_THRESHOLD_SEC),
+            tuple(start for start, _length in sample_segments(SAMPLE_SHORT_VIDEO_THRESHOLD_SEC)),
+        )
+
+    def test_crop_scan_points_spread_over_the_range_for_short_videos(self) -> None:
+        """20초 미만은 구간이 하나여도 10%~90% 구간에 고르게 스캔 지점을 두는지 검증"""
+        points = crop_scan_points(10.0)
+        self.assertEqual(len(points), DEFAULT_SEGMENT_COUNT)
+        self.assertAlmostEqual(points[0], 1.0, places=6)
+        self.assertAlmostEqual(points[-1], 9.0, places=6)
+        self.assertEqual(list(points), sorted(points))
+        for previous, current in itertools.pairwise(points):
+            self.assertAlmostEqual(current - previous, points[1] - points[0], places=6)
+
+    def test_crop_scan_points_handle_degenerate_durations(self) -> None:
+        self.assertEqual(crop_scan_points(0.0), ())
+        self.assertEqual(crop_scan_points(-1.0), ())
+        self.assertEqual(len(crop_scan_points(2.0, 1)), 1)
+        self.assertAlmostEqual(crop_scan_points(2.0, 1)[0], 0.2, places=6)
 
     def test_invalid_segment_by_black_ratio_or_flat_roundtrip(self) -> None:
         black = SegmentQuality(0.0, 2.0, black_ratio=BLACK_RATIO_INVALID_THRESHOLD)

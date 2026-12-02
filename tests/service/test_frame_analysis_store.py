@@ -284,6 +284,43 @@ class TestFrameAnalysisStore(_StoreTestCase):
         self.assertFalse(loaded.crop_scan_failed)
         self.assertEqual(restart.count(), 1)
 
+    def test_no_bars_ratio_roundtrip_and_old_table_gets_a_null_column(self) -> None:
+        """면적 상한이 캐시에 저장되고, 이 열이 없던 내용 키 표에는 NULL 열이 더해지는지 검증"""
+        record = replace(make_frame_record("clip.mp4"), no_bars_ratio=0.95)
+        self.store.save(record)
+        self.assertAlmostEqual(
+            self.store.load_many([record.content_key])[record.content_key].no_bars_ratio or 0.0,
+            0.95,
+        )
+        old_db = os.path.join(self.tmp_dir, "old_cache.sqlite3")
+        conn = sqlite3.connect(old_db)
+        conn.execute(
+            "CREATE TABLE frame_analysis_cache ("
+            "filename TEXT NOT NULL, filesize_bytes INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, "
+            "active_width INTEGER NOT NULL, active_height INTEGER NOT NULL, active_x INTEGER NOT NULL, "
+            "active_y INTEGER NOT NULL, has_black_bars INTEGER NOT NULL, metric_used TEXT NOT NULL, "
+            "vmaf_model TEXT NOT NULL, tier_scores_json TEXT NOT NULL, candidate_tier TEXT, "
+            "valid_segments INTEGER NOT NULL, total_segments INTEGER NOT NULL, "
+            "unmeasurable INTEGER NOT NULL, is_vr_protected INTEGER NOT NULL, measured_at TEXT NOT NULL, "
+            "analysis_version INTEGER NOT NULL, margins_vary INTEGER NOT NULL DEFAULT 0, "
+            "dark_outliers_ignored INTEGER NOT NULL DEFAULT 0, "
+            "crop_scan_failed INTEGER NOT NULL DEFAULT 0, fingerprint TEXT, "
+            "hdr_tonemapped INTEGER NOT NULL DEFAULT 0, unmeasurable_reason TEXT, "
+            "PRIMARY KEY (filesize_bytes, fingerprint)) WITHOUT ROWID"
+        )
+        conn.execute(
+            "INSERT INTO frame_analysis_cache VALUES ('old.mp4', 200, 2, 1920, 1080, 0, 0, 0, "
+            "'vmaf', 'vmaf_v0.6.1', '[]', NULL, 9, 9, 0, 0, '2026-01-01T00:00:00Z', 558, 0, 0, 0, "
+            "'f', 0, '')"
+        )
+        conn.commit()
+        conn.close()
+        restart = FrameAnalysisStore(old_db)
+        self.addCleanup(restart.close)
+        loaded = restart.load_many([(200, "f")])[(200, "f")]
+        self.assertIsNone(loaded.no_bars_ratio)
+        self.assertEqual(loaded.filename, "old.mp4")
+
     def test_margins_vary_flag_roundtrips_through_sqlite(self) -> None:
         record = replace(make_frame_record("clip.mp4"), margins_vary=True)
         self.store.save(record)

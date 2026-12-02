@@ -279,6 +279,47 @@ class TestFrameAnalysisService(_ServiceTestCase):
         result = service.load_results([_request("a.mp4")])["a.mp4"]
         self.assertFalse(result.active_region.has_black_bars)
 
+    def test_raised_area_limit_rescans_a_no_bars_row(self) -> None:
+        """면적 상한을 올리면 90~95% 띠를 버린 줄로 저장한 행을 다시 스캔해 띠를 적용하는지 검증"""
+        boxes = [(1920, 1000, 0, 40)] * 9
+        first_runner = FakeStderrRunner(boxes=boxes)
+        first = self.make_service(first_runner)
+        request = _request("a.mp4")
+        relaxed = first.analyze_batch([request])["a.mp4"]
+        self.assertFalse(relaxed.active_region.has_black_bars)
+        self.assertGreater(first_runner.count_commands("pgm"), 0)
+
+        strict_runner = FakeStderrRunner(boxes=boxes)
+        strict = self.make_service(
+            strict_runner, thresholds=FrameAnalysisThresholds(active_area_no_bars_ratio=0.95)
+        )
+        self.assertEqual(strict.count_cached([request]), 0)
+        result = strict.analyze_batch([request])["a.mp4"]
+        self.assertGreater(strict_runner.count_commands("pgm"), 0)
+        self.assertTrue(result.active_region.has_black_bars)
+        self.assertEqual(result.active_region.to_active_frame(), ActiveFrame(1920, 1000, 0, 40))
+        record = self.store.load_many([request.content_key])[request.content_key]
+        self.assertAlmostEqual(record.no_bars_ratio or 0.0, 0.95)
+        self.assertEqual(strict.count_cached([request]), 1)
+
+    def test_crop_only_raised_area_limit_rescans_a_no_bars_row(self) -> None:
+        """감지 전용 행도 면적 상한을 올리면 다시 스캔해 이전에 버린 띠를 적용하는지 검증"""
+        boxes = [(1920, 1000, 0, 40)] * 9
+        first = self.make_service(FakeStderrRunner(boxes=boxes))
+        request = _request("a.mp4")
+        relaxed = first.analyze_batch([request], crop_only=True)["a.mp4"]
+        self.assertFalse(relaxed.active_region.has_black_bars)
+
+        strict_runner = FakeStderrRunner(boxes=boxes)
+        strict = self.make_service(
+            strict_runner, thresholds=FrameAnalysisThresholds(active_area_no_bars_ratio=0.95)
+        )
+        self.assertEqual(strict.count_cached([request], crop_only=True), 0)
+        result = strict.analyze_batch([request], crop_only=True)["a.mp4"]
+        self.assertGreater(strict_runner.count_commands("pgm"), 0)
+        self.assertTrue(result.active_region.has_black_bars)
+        self.assertEqual(result.active_region.to_active_frame(), ActiveFrame(1920, 1000, 0, 40))
+
     def test_count_cached_reports_only_reusable_rows(self) -> None:
         """실행 전 캐시 재사용 가능 건수를 세고 force면 0으로 보는지 검증"""
         service = self.make_service(FakeStderrRunner())

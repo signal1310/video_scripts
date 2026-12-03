@@ -19,6 +19,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QCloseEvent
 from PyQt6.QtWidgets import QApplication, QListWidget, QWidget
 
+from src.core import encoder_specs
 from src.core.config import (
     NAME_CONFLICT_OVERWRITE,
     RESULT_POLICY_ARCHIVE,
@@ -60,7 +61,7 @@ from src.service.analysis_store import AnalysisStore
 from src.service.encode.encode_events import EVENT_LONG_PAUSE, EVENT_PROGRESS, EVENT_STATE, EncodeEvent
 from src.service.encode.encode_history import EncodeHistory, ItemRow, NewItem
 from src.service.encode.encode_job import EncodeJob, EncodeSettings, job_to_json
-from src.service.encode.encode_reasons import PART_LEFT
+from src.service.encode.encode_reasons import PART_LEFT, RESUME_ARGS_CHANGED
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import make_menu_callbacks
 
@@ -1121,6 +1122,21 @@ class EncodeCoordinatorTests(unittest.TestCase):
         self.assertEqual(resume.call_args.args[0], batch_id)
         self.assertEqual(resume.call_args.args[1].encoder, EncodeSettings.from_config(self.config).encoder)
         self.assertIsNotNone(self.coordinator._progress_window)
+
+    def test_resume_passes_the_stored_args_revision_and_skips_an_older_batch(self) -> None:
+        """저장된 설정의 인자 판을 넘겨, 옛 판 배치의 대기 항목은 이어서 인코딩하지 않고 제외"""
+        batch_id = self._resumable_batch(self.root, "old.mp4")
+        with (
+            mock.patch.object(encoder_specs, "ENCODE_ARGS_REVISION", 1),
+            mock.patch.object(coordinator_module, "ask_resume", return_value=ResumeChoice.RESUME) as ask,
+            mock.patch.object(EncodeController, "resume"),
+        ):
+            self.coordinator.check_resume(self.root)
+        count = ask.call_args.args[1]
+        self.assertEqual((count.resumable, count.excluded), (0, 1))
+        item = self.coordinator._history.list_items(batch_id)[0]
+        self.assertIs(item.state, EncodeState.SKIPPED)
+        self.assertEqual(item.reason, RESUME_ARGS_CHANGED)
 
     def test_deferred_resume_skips_a_folder_that_the_user_already_left(self) -> None:
         """분석 중 미뤄 둔 이어서 인코딩 확인은 그사이 작업 폴더가 바뀌었으면 옛 폴더 배치를 묻지 않음"""

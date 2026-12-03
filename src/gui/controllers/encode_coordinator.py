@@ -413,7 +413,10 @@ class EncodeCoordinator:
         """이어서 인코딩 확인. 정리를 고르면 정리 창을 연 뒤 기록 밖 목록을 새로 읽어 다시 묻는다"""
         while True:
             unrecorded = find_unrecorded_parts(parse_root_dirs(batch.root_dir), self._history.recorded_part_paths())
-            choice = ask_resume(self._parent, count_resume(self._history, batch.batch_id), unrecorded)
+            settings = EncodeSettings.from_json(batch.settings_json)
+            choice = ask_resume(
+                self._parent, count_resume(self._history, batch.batch_id, settings.args_revision), unrecorded
+            )
             if choice is not ResumeChoice.CLEANUP:
                 return choice
             self._cleanup.open(root_dir, self._output_dirname())
@@ -515,7 +518,7 @@ class EncodeCoordinator:
     def _resume_batch(self, batch: BatchRow) -> None:
         """기록된 배치를 준비하고 이어서 실행. 진행 창에는 기록된 상태와 결과를 그대로 보여 줌"""
         settings = EncodeSettings.from_json(batch.settings_json)
-        prepare_resume(self._history, batch.batch_id)
+        prepare_resume(self._history, batch.batch_id, settings.args_revision)
         rows = self._history.list_items(batch.batch_id)
         self._batch_id = batch.batch_id
         self._batch_settings = settings

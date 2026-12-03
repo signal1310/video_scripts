@@ -384,7 +384,7 @@ def resume_rows(
     history.close()
     history = EncodeHistory(str(history_path))
     try:
-        prepare_resume(history, batch_id)
+        prepare_resume(history, batch_id, batch_settings.args_revision)
         runner2 = EncodeRunner(history, batch_settings, cpu_count=os.cpu_count() or 1)
         runner2.run(batch_id)
         row = history.get_item(batch_id, str(source))

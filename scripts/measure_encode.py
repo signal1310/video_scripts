@@ -30,6 +30,7 @@ from typing import Any
 REPO_ROOT: Path = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
+from src.core import encoder_specs  # noqa: E402
 from src.core.analysis.prober import extract_video_props, run_ffprobe  # noqa: E402
 from src.core.config import RESULT_POLICY_SEPARATE  # noqa: E402
 from src.core.encode.encode_gate import GatePurpose, judge_result, summarize_probe  # noqa: E402
@@ -239,6 +240,26 @@ def _iso_seconds(text: str | None) -> float | None:
     return datetime.fromisoformat(text).timestamp()
 
 
+def run_settings(label: LabelSpec, output_dirname: str, concurrency: int) -> EncodeSettings:
+    """측정 실행 배치의 설정 사본. 인자 판은 배치를 만드는 시점의 현행 값을 기록"""
+    return EncodeSettings(
+        encoder=label.encoder,
+        container_policy="keep",
+        result_policy=RESULT_POLICY_SEPARATE,
+        archive_dirname="_원본보관",
+        output_dirname=output_dirname,
+        name_conflict="skip",
+        process_priority=PRIORITY_NORMAL,
+        ffmpeg_path="",
+        ffprobe_path="",
+        concurrent_jobs=concurrency,
+        prevent_sleep=True,
+        after_complete="none",
+        # - 새 배치는 현행 인자 판을 기록해, 나중에 이어서 인코딩할 때 옛 판으로 오인해 제외하지 않게 함
+        args_revision=encoder_specs.ENCODE_ARGS_REVISION,
+    )
+
+
 def cmd_run(args: argparse.Namespace) -> None:
     """라벨 하나를 실제 EncodeRunner로 배치 실행하고 항목별 결과를 JSON으로 저장"""
     work = Path(args.work)
@@ -259,20 +280,7 @@ def cmd_run(args: argparse.Namespace) -> None:
     db_path = run_dir / f"{args.name}.sqlite3"
     if db_path.exists():
         db_path.unlink()
-    settings = EncodeSettings(
-        encoder=label.encoder,
-        container_policy="keep",
-        result_policy=RESULT_POLICY_SEPARATE,
-        archive_dirname="_원본보관",
-        output_dirname=output_dirname,
-        name_conflict="skip",
-        process_priority=PRIORITY_NORMAL,
-        ffmpeg_path="",
-        ffprobe_path="",
-        concurrent_jobs=args.concurrency,
-        prevent_sleep=True,
-        after_complete="none",
-    )
+    settings = run_settings(label, output_dirname, args.concurrency)
     history = EncodeHistory(str(db_path))
     batch_id = create_batch(history, settings, str(input_dir), jobs)
 

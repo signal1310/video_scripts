@@ -15,6 +15,7 @@ from src.gui.dialogs import encode_resume_dialogs
 from src.gui.dialogs.encode_resume_dialogs import (
     EXCLUDED_LINE,
     REPLACE_LINE,
+    RESUME_LINE,
     RESUME_SCOPE_LINE,
     ResumeChoice,
     ResumeDialog,
@@ -39,11 +40,25 @@ class ResumeBodyTests(unittest.TestCase):
         self.assertEqual(with_excluded[-1], RESUME_SCOPE_LINE)
         self.assertEqual(without[-1], RESUME_SCOPE_LINE)
 
+    def test_excluded_line_does_not_claim_the_source_changed(self) -> None:
+        """제외 개수에는 인자 판이 바뀐 항목도 들어가므로 원본이 바뀌었다고 단정하지 않음"""
+        line = EXCLUDED_LINE.format(count=3)
+        self.assertNotIn("원본", line)
+        self.assertIn("건너뜀", line)
+        self.assertIn("3개", line)
+
     def test_replace_only_batch_does_not_say_zero_videos_can_be_resumed(self) -> None:
         """재개할 영상이 없고 교체 대기만 있으면 '0개 이어서 인코딩' 문장 대신 교체 대기 개수를 말함"""
         lines = resume_body_lines(ResumeCount(resumable=0, excluded=0, replace_pending=2))
         self.assertFalse(any("0개" in line for line in lines))
         self.assertIn(REPLACE_LINE.format(count=2), lines)
+
+
+    def test_all_excluded_batch_keeps_the_current_lines(self) -> None:
+        """재개 대상이 모두 제외된 배치는 지금처럼 재개 0개 문장과 제외 문장을 함께 보여 줌"""
+        lines = resume_body_lines(ResumeCount(resumable=0, excluded=2, replace_pending=0))
+        self.assertIn(RESUME_LINE.format(count=0), lines)
+        self.assertIn(EXCLUDED_LINE.format(count=2), lines)
 
 
 class ResumeDialogTests(unittest.TestCase):

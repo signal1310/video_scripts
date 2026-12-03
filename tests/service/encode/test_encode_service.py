@@ -16,6 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 from unittest import mock
 
+from src.core import encoder_specs
 from src.core.config import (
     NAME_CONFLICT_OVERWRITE,
     NAME_CONFLICT_SETTINGS_SUBDIR,
@@ -1139,7 +1140,7 @@ class TestResume(_ServiceCase):
         with open(changed_src, "wb") as handle:
             handle.write(b"changed" * 5)
 
-        report = prepare_resume(self.history, batch_id)
+        report = prepare_resume(self.history, batch_id, settings.args_revision)
 
         self.assertEqual((report.resumable, report.excluded, report.removed_parts), (2, 1, 1))
         states = {i.source_path: i.state for i in self.history.list_items(batch_id)}
@@ -1148,6 +1149,20 @@ class TestResume(_ServiceCase):
         self.assertFalse(os.path.exists(recorded_part))
         self.assertTrue(os.path.exists(unrecorded_part))
         self.assertEqual(find_unrecorded_parts([self.root], recorded=set()), [unrecorded_part])
+
+    def test_a_skipped_item_can_be_started_again_in_a_new_batch(self) -> None:
+        """인자 판 변경으로 건너뛴 영상은 새 배치에서 다시 인코딩 대상이 됨"""
+        path = self._source()
+        batch_id = create_batch(self.history, self._settings(), self.root, [self._job(path)])
+
+        with mock.patch.object(encoder_specs, "ENCODE_ARGS_REVISION", 1):
+            prepare_resume(self.history, batch_id, 0)
+
+        self.assertIs(self.history.list_items(batch_id)[0].state, EncodeState.SKIPPED)
+        item = self._run_one(path, self._settings())
+        self.assertIs(item.state, EncodeState.DONE)
+        self.assertGreaterEqual(os.path.getsize(path), OUTPUT_BYTES)
+        self.assertLess(os.path.getsize(path), SOURCE_BYTES)
 
 
 class TestNoOverwriteAndClaims(_ServiceCase):
@@ -1266,7 +1281,7 @@ class TestInterruptedReplacement(_ServiceCase):
             {"state": EncodeState.RUNNING, "part_path": part, "output_path": path, "archive_path": archive},
         )
 
-        report = prepare_resume(self.history, batch_id)
+        report = prepare_resume(self.history, batch_id, self._settings().args_revision)
 
         self.assertEqual((report.resumable, report.excluded, report.removed_parts), (0, 0, 0))
         item = self.history.list_items(batch_id)[0]

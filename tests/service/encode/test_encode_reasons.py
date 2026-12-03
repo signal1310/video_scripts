@@ -72,6 +72,7 @@ class EncodeReasonsTest(unittest.TestCase):
             reasons.LARGER_THAN_SOURCE,
             reasons.INTEGRITY_FAILED,
             reasons.RESUME_SOURCE_CHANGED,
+            reasons.RESUME_ARGS_CHANGED,
             reasons.ARCHIVE_INTERRUPTED,
         ):
             self.assertTrue(text)

@@ -15,6 +15,8 @@ SVT_AV1_BASE_ARGS: tuple[str, ...] = ("-preset:v", "4")
 # - av1_nvenc의 `-profile` 타입은 정수이며, AV1 Main은 0(문자열 main은 파싱에서 거부됨)
 AV1_NVENC_MAIN_PROFILE: str = "0"
 DEFAULT_ENCODER_NAME: str = "hevc_nvenc"
+# - 인코딩 인자 구성의 판. 올리면 옛 판으로 시작한 배치의 대기 항목을 이어서 인코딩하지 않고 제외
+ENCODE_ARGS_REVISION: int = 0
 
 MACROBLOCK_SIZE_PX: int = 16
 # - (레벨 식별자 ffprobe 표기, MaxLumaPs, MaxLumaSr, Main 프로파일 MaxBR kbps)

@@ -4,7 +4,9 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
+from src.core import encoder_specs
 from src.core.config import BitrateModelConfig, ClassifierConfig, EncodeConfig
 from src.core.encode.encode_gate import GatePurpose
 from src.core.encode.stream_layout import parse_stream_layout
@@ -144,6 +146,24 @@ class TestEncodeSettingsSnapshot(unittest.TestCase):
         del payload["precise_tune_time_budget_sec"]
         restored = EncodeSettings.from_json(json.dumps(payload))
         self.assertEqual(restored.precise_tune_time_budget_sec, TUNE_TIME_BUDGET_SEC)
+
+
+    def test_args_revision_round_trip_and_legacy_json_reads_zero(self) -> None:
+        """인자 판이 설정 사본을 왕복하고, 옛 기록 JSON에 없으면 판 0으로 읽히는지 검증"""
+        settings = EncodeSettings.from_config(ClassifierConfig())
+        self.assertEqual(settings.args_revision, encoder_specs.ENCODE_ARGS_REVISION)
+        self.assertEqual(EncodeSettings.from_json(settings.to_json()), settings)
+
+        payload = json.loads(settings.to_json())
+        del payload["args_revision"]
+        self.assertEqual(EncodeSettings.from_json(json.dumps(payload)).args_revision, 0)
+
+    def test_from_config_reads_the_current_args_revision(self) -> None:
+        """from_config가 현행 인자 판 상수를 그대로 담는지 검증"""
+        with mock.patch.object(encoder_specs, "ENCODE_ARGS_REVISION", 3):
+            settings = EncodeSettings.from_config(ClassifierConfig())
+        self.assertEqual(settings.args_revision, 3)
+        self.assertEqual(json.loads(settings.to_json())["args_revision"], 3)
 
 
 class TestEncodeJobSerialization(unittest.TestCase):

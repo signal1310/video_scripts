@@ -1,13 +1,15 @@
-"""이어서 인코딩 준비: 진행 중 항목 되돌림, 원본 변경 제외, 기록된 임시 파일 정리, 중단 복구
+"""이어서 인코딩 준비: 진행 중 항목 되돌림, 원본 변경과 인자 판 변경 제외, 기록된 임시 파일 정리, 중단 복구
 
 - 기록에 없는 임시 파일은 삭제하지 않고 목록으로만 돌려줌(결정 16)
 - 대화상자 개수는 count_resume으로 먼저 읽고, 사용자가 이어서 인코딩을 고른 뒤에만 prepare_resume이 기록을 바꿈
+- 배치를 시작한 인자 판이 현행과 다르면 대기 항목을 인코딩하지 않고 제외해, 옛 인자와 새 인자가 한 배치에 섞이지 않게 함
 """
 
 import os
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 
+from src.core import encoder_specs
 from src.core.encode.encode_paths import PART_SUFFIX, part_path_of
 from src.core.encode.encode_state import EncodeState
 from src.service.encode import encode_reasons as reasons
@@ -32,11 +34,13 @@ class ResumeCount:
     replace_pending: int = 0
 
 
-def count_resume(history: EncodeHistory, batch_id: int) -> ResumeCount:
+def count_resume(history: EncodeHistory, batch_id: int, args_revision: int) -> ResumeCount:
     """prepare_resume이 나눌 항목 수를 기록을 바꾸지 않고 셈
 
     - 보관 뒤 끊긴 항목과 이미 교체 대기인 항목은 재개 대상이 아니라 교체 대기 개수로 셈
+    - 배치의 인자 판이 현행과 다르면 대기 항목은 모두 제외 개수로 셈
     """
+    revision_changed = args_revision != encoder_specs.ENCODE_ARGS_REVISION
     resumable = 0
     excluded = 0
     replace_pending = 0
@@ -46,6 +50,8 @@ def count_resume(history: EncodeHistory, batch_id: int) -> ResumeCount:
         elif row.state in (EncodeState.RUNNING, EncodeState.PENDING):
             if _interrupted_after_archive(row):
                 replace_pending += 1
+            elif revision_changed:
+                excluded += 1
             elif _same_stat(row):
                 resumable += 1
             else:
@@ -66,12 +72,13 @@ def leftover_part_path(row: ItemRow) -> str | None:
     return None
 
 
-def prepare_resume(history: EncodeHistory, batch_id: int) -> ResumeReport:
-    """이어서 인코딩 전에 진행 중 항목을 대기로 되돌리고, 원본이 바뀐 항목과 기록된 임시 파일을 정리
+def prepare_resume(history: EncodeHistory, batch_id: int, args_revision: int) -> ResumeReport:
+    """이어서 인코딩 전에 진행 중 항목을 대기로 되돌리고, 원본이나 인자 판이 바뀐 항목과 기록된 임시 파일을 정리
 
     - 기록에 경로가 있는 .part만 지우고, 기록에 없는 .part는 건드리지 않음(결정 16)
     - 원본 크기나 수정 시각이 기록과 다르면 건너뜀으로 바꿔 재개 대상에서 뺌
     - 원본을 보관 폴더로 옮긴 뒤 결과 배치 전에 끊긴 항목은 결과를 지우지 않고 교체 대기로 둠
+    - 배치의 인자 판이 현행과 다르면 대기 항목을 건너뜀으로 바꾸고 그 항목이 기록한 .part만 지움
     """
     for row in history.list_items(batch_id):
         if row.state not in (EncodeState.RUNNING, EncodeState.PENDING) or row.part_path is None:
@@ -83,11 +90,20 @@ def prepare_resume(history: EncodeHistory, batch_id: int) -> ResumeReport:
                 {"state": EncodeState.REPLACE_PENDING, "reason": reasons.ARCHIVE_INTERRUPTED},
             )
     history.reset_running(batch_id)
+    revision_changed = args_revision != encoder_specs.ENCODE_ARGS_REVISION
     resumable = 0
     excluded = 0
     removed = 0
     for row in history.list_items(batch_id):
         if row.state is not EncodeState.PENDING:
+            continue
+        if revision_changed:
+            if row.part_path is not None and os.path.exists(row.part_path):
+                os.remove(row.part_path)
+                removed += 1
+            fields = {"state": EncodeState.SKIPPED, "reason": reasons.RESUME_ARGS_CHANGED}
+            history.update_item(batch_id, row.source_path, fields)
+            excluded += 1
             continue
         stat_ok = _same_stat(row)
         if not stat_ok:

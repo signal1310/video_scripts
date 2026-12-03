@@ -11,6 +11,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from src.core import encoder_specs
 from src.core.config import BitrateModelConfig, ClassifierConfig, ExecutionConfig, ThresholdsConfig
 from src.core.encode.encode_concurrency import resolve_concurrency
 from src.core.encode.encode_gate import GatePurpose, purpose_for_evaluation
@@ -68,6 +69,8 @@ class EncodeSettings:
     roundtrip_ssim_threshold: float = ROUNDTRIP_SSIM_THRESHOLD
     # - 영상 한 개 품질값 정밀 결정에 쓸 실행 시간 예산(초, 배치 시작 시 설정 사본)
     precise_tune_time_budget_sec: float = TUNE_TIME_BUDGET_SEC
+    # - 배치를 시작한 인코딩 인자 판(ENCODE_ARGS_REVISION). 이어서 인코딩 때 현행 판과 비교
+    args_revision: int = 0
 
     @classmethod
     def from_config(cls, config: ClassifierConfig) -> "EncodeSettings":
@@ -95,6 +98,7 @@ class EncodeSettings:
             roundtrip_vmaf_threshold=config.encode.roundtrip_vmaf_threshold,
             roundtrip_ssim_threshold=config.encode.roundtrip_ssim_threshold,
             precise_tune_time_budget_sec=execution.precise_tune_time_budget_sec,
+            args_revision=encoder_specs.ENCODE_ARGS_REVISION,
         )
 
     @classmethod
@@ -133,6 +137,7 @@ class EncodeSettings:
             precise_tune_time_budget_sec=float(
                 raw.get("precise_tune_time_budget_sec", TUNE_TIME_BUDGET_SEC)
             ),
+            args_revision=int(raw.get("args_revision", 0)),
         )
 
     def to_json(self) -> str:

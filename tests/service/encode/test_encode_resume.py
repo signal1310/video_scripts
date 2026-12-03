@@ -3,10 +3,17 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 
+from src.core import encoder_specs
 from src.core.encode.encode_state import EncodeState
 from src.service.encode.encode_history import EncodeHistory, ItemRow, NewItem
-from src.service.encode.encode_reasons import ARCHIVE_INTERRUPTED, PART_LEFT, RESUME_SOURCE_CHANGED
+from src.service.encode.encode_reasons import (
+    ARCHIVE_INTERRUPTED,
+    PART_LEFT,
+    RESUME_ARGS_CHANGED,
+    RESUME_SOURCE_CHANGED,
+)
 from src.service.encode.encode_resume import (
     ResumeCount,
     count_resume,
@@ -45,7 +52,7 @@ class ResumeTest(unittest.TestCase):
             {"state": EncodeState.RUNNING, "part_path": part, "archive_path": archive},
         )
 
-        prepare_resume(self.history, batch_id)
+        prepare_resume(self.history, batch_id, 0)
 
         row = self.history.list_items(batch_id)[0]
         self.assertIs(row.state, EncodeState.REPLACE_PENDING)
@@ -62,7 +69,7 @@ class ResumeTest(unittest.TestCase):
         with open(orphan, "wb") as handle:
             handle.write(b"o")
 
-        report = prepare_resume(self.history, batch_id)
+        report = prepare_resume(self.history, batch_id, 0)
 
         self.assertEqual((report.resumable, report.excluded, report.removed_parts), (0, 1, 0))
         row = self.history.list_items(batch_id)[0]
@@ -84,11 +91,11 @@ class ResumeTest(unittest.TestCase):
             ],
         )
 
-        before = count_resume(self.history, batch_id)
+        before = count_resume(self.history, batch_id, 0)
 
         self.assertEqual((before.resumable, before.excluded), (1, 1))
         self.assertTrue(all(row.state is EncodeState.PENDING for row in self.history.list_items(batch_id)))
-        report = prepare_resume(self.history, batch_id)
+        report = prepare_resume(self.history, batch_id, 0)
         self.assertEqual((report.resumable, report.excluded), (before.resumable, before.excluded))
 
     def test_count_resume_skips_items_interrupted_after_archive(self) -> None:
@@ -103,7 +110,7 @@ class ResumeTest(unittest.TestCase):
         batch_id = self.history.create_batch(self.root, "{}", [NewItem(source, SOURCE_SIZE, SOURCE_MTIME_NS, "{}")])
         self.history.update_item(batch_id, source, {"state": EncodeState.RUNNING, "part_path": part, "archive_path": archive})
 
-        self.assertEqual(count_resume(self.history, batch_id), ResumeCount(resumable=0, excluded=0, replace_pending=1))
+        self.assertEqual(count_resume(self.history, batch_id, 0), ResumeCount(resumable=0, excluded=0, replace_pending=1))
 
     def test_count_resume_counts_replace_pending_items_apart_from_resumable_ones(self) -> None:
         """교체 대기 항목은 재개 개수에 넣지 않고 교체 대기 개수로 따로 셈(교체만 남은 배치의 문장용)"""
@@ -111,7 +118,126 @@ class ResumeTest(unittest.TestCase):
         batch_id = self.history.create_batch(self.root, "{}", [NewItem(pending, SOURCE_SIZE, SOURCE_MTIME_NS, "{}")])
         self.history.update_item(batch_id, pending, {"state": EncodeState.REPLACE_PENDING, "reason": "교체 실패"})
 
-        self.assertEqual(count_resume(self.history, batch_id), ResumeCount(resumable=0, excluded=0, replace_pending=1))
+        self.assertEqual(count_resume(self.history, batch_id, 0), ResumeCount(resumable=0, excluded=0, replace_pending=1))
+
+    def test_count_resume_counts_every_pending_item_as_excluded_when_the_revision_changed(self) -> None:
+        """배치의 인자 판이 현행과 다르면 대기 항목은 재개가 아니라 제외 개수로 셈"""
+        same = _make_source(self.root, "same.mp4", b"data", SOURCE_MTIME_NS)
+        batch_id = self.history.create_batch(self.root, "{}", [NewItem(same, SOURCE_SIZE, SOURCE_MTIME_NS, "{}")])
+
+        with mock.patch.object(encoder_specs, "ENCODE_ARGS_REVISION", 1):
+            changed = count_resume(self.history, batch_id, 0)
+            unchanged = count_resume(self.history, batch_id, 1)
+
+        self.assertEqual((changed.resumable, changed.excluded), (0, 1))
+        self.assertEqual((unchanged.resumable, unchanged.excluded), (1, 0))
+
+    def test_changed_revision_skips_pending_items_and_removes_only_recorded_parts(self) -> None:
+        """인자 판이 바뀌면 대기 항목을 모두 건너뜀으로 바꾸고, 그 항목이 기록한 임시 파일만 지우며 원본은 두드리지 않음"""
+        first = _make_source(self.root, "first.mp4", b"data", SOURCE_MTIME_NS)
+        second = _make_source(self.root, "second.mp4", b"data", SOURCE_MTIME_NS)
+        recorded = _make_source(self.root, "first.mp4.part", b"partial", SOURCE_MTIME_NS)
+        orphan = _make_source(self.root, "orphan.mp4.part", b"orphan", SOURCE_MTIME_NS)
+        batch_id = self.history.create_batch(
+            self.root,
+            "{}",
+            [
+                NewItem(first, SOURCE_SIZE, SOURCE_MTIME_NS, "{}"),
+                NewItem(second, SOURCE_SIZE, SOURCE_MTIME_NS, "{}"),
+            ],
+        )
+        self.history.update_item(batch_id, first, {"state": EncodeState.RUNNING, "part_path": recorded})
+
+        with mock.patch.object(encoder_specs, "ENCODE_ARGS_REVISION", 1):
+            report = prepare_resume(self.history, batch_id, 0)
+
+        self.assertEqual((report.resumable, report.excluded, report.removed_parts), (0, 2, 1))
+        rows = {row.source_path: row for row in self.history.list_items(batch_id)}
+        for source in (first, second):
+            self.assertIs(rows[source].state, EncodeState.SKIPPED)
+            self.assertEqual(rows[source].reason, RESUME_ARGS_CHANGED)
+            self.assertEqual(os.path.getsize(source), SOURCE_SIZE)
+            self.assertEqual(os.stat(source).st_mtime_ns, SOURCE_MTIME_NS)
+        self.assertFalse(os.path.exists(recorded))
+        self.assertTrue(os.path.exists(orphan))
+
+    def test_same_revision_keeps_the_current_behavior(self) -> None:
+        """판이 같으면 지금까지처럼 원본이 같은 항목은 재개하고 원본이 바뀐 항목만 제외"""
+        same = _make_source(self.root, "same.mp4", b"data", SOURCE_MTIME_NS)
+        changed = _make_source(self.root, "changed.mp4", b"longer-data", SOURCE_MTIME_NS)
+        batch_id = self.history.create_batch(
+            self.root,
+            "{}",
+            [
+                NewItem(same, SOURCE_SIZE, SOURCE_MTIME_NS, "{}"),
+                NewItem(changed, SOURCE_SIZE, SOURCE_MTIME_NS, "{}"),
+            ],
+        )
+
+        with mock.patch.object(encoder_specs, "ENCODE_ARGS_REVISION", 1):
+            report = prepare_resume(self.history, batch_id, 1)
+
+        self.assertEqual((report.resumable, report.excluded), (1, 1))
+        rows = {row.source_path: row for row in self.history.list_items(batch_id)}
+        self.assertIs(rows[same].state, EncodeState.PENDING)
+        self.assertIs(rows[changed].state, EncodeState.SKIPPED)
+        self.assertEqual(rows[changed].reason, RESUME_SOURCE_CHANGED)
+
+    def test_changed_revision_leaves_done_failed_and_replace_pending_rows_untouched(self) -> None:
+        """인자 판이 바뀌어도 완료, 실패, 교체 대기 행은 상태와 사유를 바꾸지 않음"""
+        pending = _make_source(self.root, "pending.mp4", b"data", SOURCE_MTIME_NS)
+        done = _make_source(self.root, "done.mp4", b"data", SOURCE_MTIME_NS)
+        failed = _make_source(self.root, "failed.mp4", b"data", SOURCE_MTIME_NS)
+        replacing = _make_source(self.root, "replacing.mp4", b"data", SOURCE_MTIME_NS)
+        batch_id = self.history.create_batch(
+            self.root,
+            "{}",
+            [
+                NewItem(path, SOURCE_SIZE, SOURCE_MTIME_NS, "{}")
+                for path in (pending, done, failed, replacing)
+            ],
+        )
+        self.history.update_item(batch_id, done, {"state": EncodeState.DONE, "reason": "완료"})
+        self.history.update_item(batch_id, failed, {"state": EncodeState.FAILED, "reason": "실패"})
+        self.history.update_item(batch_id, replacing, {"state": EncodeState.REPLACE_PENDING, "reason": "교체 대기"})
+
+        with mock.patch.object(encoder_specs, "ENCODE_ARGS_REVISION", 1):
+            report = prepare_resume(self.history, batch_id, 0)
+
+        self.assertEqual((report.resumable, report.excluded), (0, 1))
+        rows = {row.source_path: row for row in self.history.list_items(batch_id)}
+        self.assertIs(rows[pending].state, EncodeState.SKIPPED)
+        self.assertIs(rows[done].state, EncodeState.DONE)
+        self.assertEqual(rows[done].reason, "완료")
+        self.assertIs(rows[failed].state, EncodeState.FAILED)
+        self.assertEqual(rows[failed].reason, "실패")
+        self.assertIs(rows[replacing].state, EncodeState.REPLACE_PENDING)
+        self.assertEqual(rows[replacing].reason, "교체 대기")
+
+        """인자 판이 바뀌어도 보관 뒤 끊긴 항목은 결과를 지우거나 건너뛰지 않고 교체 대기로 둠"""
+        source = os.path.join(self.root, "e.mp4")
+        archive = os.path.join(self.root, "_orig", "e.mp4")
+        part = os.path.join(self.root, "e.mp4.part")
+        os.makedirs(os.path.dirname(archive))
+        for path in (archive, part):
+            with open(path, "wb") as handle:
+                handle.write(b"data")
+        batch_id = self.history.create_batch(self.root, "{}", [NewItem(source, SOURCE_SIZE, SOURCE_MTIME_NS, "{}")])
+        self.history.update_item(
+            batch_id,
+            source,
+            {"state": EncodeState.RUNNING, "part_path": part, "archive_path": archive},
+        )
+
+        with mock.patch.object(encoder_specs, "ENCODE_ARGS_REVISION", 1):
+            report = prepare_resume(self.history, batch_id, 0)
+
+        self.assertEqual((report.resumable, report.excluded, report.removed_parts), (0, 0, 0))
+        row = self.history.list_items(batch_id)[0]
+        self.assertIs(row.state, EncodeState.REPLACE_PENDING)
+        self.assertEqual(row.reason, ARCHIVE_INTERRUPTED)
+        self.assertTrue(os.path.exists(part))
+        self.assertTrue(os.path.exists(archive))
 
     def test_leftover_part_is_the_recorded_part_or_the_planned_part_of_a_part_left_failure(self) -> None:
         """교체 대기와 실패 행이 가리키는 임시 파일: 기록된 임시 파일, 또는 임시 파일 때문에 실패한 행의 결과 경로에 붙은 임시 파일"""

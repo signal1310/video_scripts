@@ -28,6 +28,7 @@ import psutil
 REPO_ROOT: Path = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
+from src.core import encoder_specs  # noqa: E402
 from src.core.analysis.prober import extract_video_props, run_ffprobe  # noqa: E402
 from src.core.config import RESULT_POLICY_ARCHIVE  # noqa: E402
 from src.core.encode.encode_gate import GatePurpose  # noqa: E402
@@ -194,6 +195,8 @@ def settings(concurrency: int, *, tag_mode: str = ENCODE_TAG_MODE_VISIBLE) -> En
         prevent_sleep=False,
         after_complete="none",
         encode_tag_mode=tag_mode,
+        # - 새 배치는 현행 인자 판을 기록해, 나중에 이어서 인코딩할 때 옛 판으로 오인해 제외하지 않게 함
+        args_revision=encoder_specs.ENCODE_ARGS_REVISION,
     )
 
 

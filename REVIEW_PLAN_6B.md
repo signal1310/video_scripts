@@ -91,7 +91,7 @@ video_scripts 저장소(<저장소 경로>)의 읽기 전용 점검 세션 <세�
 ### 1.2 기준선 스냅샷 (`97bad47` 측정, 착수 시 스크립트 출력이 기준)
 
 - **코드 규모**: `src/` 342개 모듈(패키지 초기화 파일 제외, 약 98,000줄), `tests/` 대응 테스트 스위트.
-- **구현 현황**: 1 ~ 4단계, 5단계(`5f`, `5a`, `5b`, `5c`, `5d-1` ~ `5d-6`, `5e`), 6단계 `6a`와 `6b` 1차 F1 갱신(`5db49e8`)까지 `main` 병합 완료. `6b` 최종 점검과 정기 통합 리뷰가 남은 상태.
+- **구현 현황**: 1 ~ 4단계, 5단계(`5f`, `5a`, `5b`, `5c`, `5d-1` ~ `5d-6`, `5e`), 6단계 `6a`와 `6b` 1차 F1 갱신(`5db49e8`)까지 `main` 병합 완료. 이 문장은 계획 수립 시점(2026-11-30)의 기록이며 `6b` 최종 점검은 2026-12-03에 끝남(9.3절 종료 기록).
 - **모듈 크기 현황** (`scripts/verify_module_size.py`):
   - 하드 상한(1000줄) 초과 0건, 소프트 상한(500줄) 초과 보고 66건.
   - 1000줄 경계 임박 5건: [`video_preview_window.py`](src/gui/preview/video_preview_window.py) (**1000줄, 여유 0**), [`table_model.py`](src/gui/table/table_model.py) (**1000줄, 여유 0**), [`video_table_view.py`](src/gui/table/video_table_view.py) (999줄), `settings_dialog.py` (996줄), `help_concepts_page.py` (992줄).
@@ -934,7 +934,7 @@ Code map (main 7248e2d, reviewer-read):
 
 `E0-B`가 병합되면 큐 에이전트가 아래 두 카드를 새 브리지 큐 항목으로 등록해 순서대로 실행함.
 
-### 9.1 `6b-1` 판정 원리 탭 분리
+### 9.1 `6b-1` 판정 원리 탭 분리(병합 완료, `7cabdcc`)
 
 ```
 task_slug: help-concepts-split
@@ -970,7 +970,7 @@ Code map (main ce83dc4, reviewer-read):
 - ARCHITECTURE.md:263 gui/help rows.
 ```
 
-### 9.2 `6b-2` 프로그램 안내 탭 사실 정정
+### 9.2 `6b-2` 프로그램 안내 탭 사실 정정(병합 완료, `f1d4e08`)
 
 ```
 task_slug: help-guide-facts
@@ -997,10 +997,16 @@ Code map (main ce83dc4, reviewer-read):
 - tests/gui/help/test_help_sync.py:183 test_guide_lists_shipped_features.
 ```
 
-### 9.3 `6b-3` 마감(큐 에이전트)
+### 9.3 `6b-3` 마감(큐 에이전트, 완료 2026-12-03)
 
 1. 7절 기록판이 모두 끝남, `high`와 `medium`은 병합되었거나 사용자가 보류 승인
 2. 사람 확인 항목 중 변경 요청이 남은 것을 큐 항목 번호와 짝지어 목록으로 만들고 큐 에이전트가 처리함
 3. `IMPLEMENTATION_PLAN.md` 13.5절 "정기 리뷰 기록"에 `eccf941~<마지막 세션 시작 HEAD>`를 `6b` 전수 대조로 갈음했다고 적음(`U6`)
 4. `TODO.md`에 `low` 결함과 실기 확인 항목을 옮김
 5. `check.ps1` 통과와 트리 해시, 메타 문서 커밋은 사용자의 "커밋" 뒤
+
+#### 9.3.1 `6b` 종료 기록(2026-12-03)
+
+- 점검 세션 20개, `E2E-0`, `E2E-1`과 수정 병합(`high` 0건 잔존, `medium` 전부 병합, `low`는 7.1.1절 처분대로 정리 묶음 병합, `TODO.md` 이관, 기록만)이 모두 끝남
+- 사용자 실기 확인은 `TODO.md` 6b 이관 목록의 체크리스트(A~F)로 넘김. 실행 검증으로 끝나지 않는 항목이며 `6b`의 종료 조건이 아님
+- 다음 단계는 `VIDEO_ENGINEERING_POLICY_PLAN.md`(`E0-A`, `E0-C`부터). 순서는 `IMPLEMENTATION_PLAN.md` 13.5절 표(순서 7)가 기준

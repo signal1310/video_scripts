@@ -957,7 +957,8 @@ Code map (main <hash>, reviewer-read): <fill from grep just before queueing>
 | `U5` | - | 답변 | - | 2026-12-02, 6.2절 |
 | `B0` | - | 측정 완료(2026-12-03), 재현 통과 | - | 12.31절. `EncodeRunner` 기준 실행은 `E4` 직전 |
 | `U3` | - | 사전 답변 | - | 6.5절 |
-| `E1-A`~`E1-I` | - | 대기 | - | 12.29절부터 |
+| `E1-A`, `E1-B` | - | 완료(2026-12-04): NVENC 채택 후보 없음 | - | 12.32절 |
+| `E1-C`~`E1-I` | - | 진행 중(`E1-C` 시작) | - | 12.33절부터 |
 | `G1`(`U2`, `U4`, 기본 `baseline_cq`) | - | 대기 | - | |
 | `E2-0`~`E2-4` | `encode-args-revision`, `encode-policy-*` | `E2-0` 병합 | `b113a30` | `E2-1`~`E2-4` 대기 |
 | `E3-1`~`E3-3` | `encode-policy-downscale-*` | 대기 | - | 축소 정책 |

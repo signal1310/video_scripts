@@ -1,0 +1,304 @@
+"""정책 측정의 순수 계산: 지표 로그 해석, 구간/크기 환산, 화질 축 보간
+
+- 외부 프로세스나 캐시를 다루지 않아 단위 테스트에서 그대로 부를 수 있음
+- `measure_policy`가 곡선 한 점을 기록할 때 이 함수들만 씀
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from scripts.measure_5d_quality import SEGMENT_SEC, SEGMENT_START_SEC
+
+from src.core.quality_probe import VMAF_THREADS
+
+LOW5_FRACTION: float = 0.05
+BYTES_PER_KBPS_NUMERATOR: float = 8.0
+BASELINE_QUALITY: float = 22.0
+TEN_BIT_PIXEL_FORMAT: str = "yuv420p10le"
+SCALE_FLAGS: str = "bicubic"
+FAILURE_TAIL_CHARS: int = 400
+# - ADOPT 판정에 쓰는 필수 지표: 하나라도 없으면 그 점은 실패로 보고 캐시하지 않음
+REQUIRED_METRIC_FIELDS: tuple[str, ...] = ("vmaf", "neg", "vmaf_low5", "xpsnr_y", "ssim", "cambi")
+
+
+@dataclass(frozen=True, slots=True)
+class CurveMetrics:
+    """화질 곡선 한 점의 지표 묶음(실패한 지표는 None)"""
+
+    vmaf: float | None = None
+    neg: float | None = None
+    vmaf_low5: float | None = None
+    xpsnr_y: float | None = None
+    ssim: float | None = None
+    cambi: float | None = None
+
+    def as_fields(self) -> dict[str, float | None]:
+        """결과 행에 붙일 지표 키"""
+        return {
+            "vmaf": self.vmaf,
+            "neg": self.neg,
+            "vmaf_low5": self.vmaf_low5,
+            "xpsnr_y": self.xpsnr_y,
+            "ssim": self.ssim,
+            "cambi": self.cambi,
+        }
+
+
+def common_geometry(width: int | None, height: int | None) -> str:
+    """두 비교 스트림을 같은 크기로 맞추는 필터 조각
+
+    - 축소 변형은 기준 구간과 geometry가 달라 libvmaf와 xpsnr이 프레임 크기 불일치로 실패함
+    - 왜곡 스트림을 원본(기준 구간) 크기로 되돌려 같은 크기에서 비교함(4.2절, 5.3절 `E1-G`)
+    - 기준 스트림도 같은 필터를 거치지만 원본 크기라 화소는 그대로임
+    """
+    if width and height:
+        return f"scale={width}:{height}:flags={SCALE_FLAGS},"
+    return ""
+
+
+def precision_convert(ten_bit: bool) -> str:
+    """10비트 비교에서 양쪽 정밀도를 `yuv420p10le`로 맞추는 조각(4.2절)"""
+    return f"format={TEN_BIT_PIXEL_FORMAT}," if ten_bit else ""
+
+
+def xpsnr_filter(*, width: int | None = None, height: int | None = None, ten_bit: bool = False) -> str:
+    """XPSNR 그래프. `setpts` 없이 크기와 정밀도만 맞춤
+
+    - 실제 mp4에서 `setpts`를 붙이면 FFmpeg가 죽음(0xC0000409)
+    """
+    geometry = common_geometry(width, height)
+    depth = precision_convert(ten_bit)
+    return f"[0:v]{geometry}{depth}settb=AVTB[d];[1:v]{geometry}{depth}settb=AVTB[r];[d][r]xpsnr"
+
+
+def metric_filter(
+    model: str,
+    log_name: str,
+    *,
+    width: int | None = None,
+    height: int | None = None,
+    ten_bit: bool = False,
+) -> str:
+    """주/보조 지표(VMAF-NEG, VMAF, CAMBI, SSIM)를 한 번에 재는 lavfi 필터 그래프
+
+    - `width`/`height`를 주면 두 스트림을 그 크기로 맞춰 축소 변형도 비교 가능하게 함
+    - `ten_bit`이면 양쪽을 `yuv420p10le`로 맞춰 정밀도를 지킴
+
+    - 모델 목록 구분자 `:`는 필터 옵션 값 안에서 역슬래시 한 번만 붙여 이스케이프해야 함(두 번이면 `Option not found`)
+    """
+    models = f"version={model}\\:name=vmaf|version={model}neg\\:name=neg"
+    features = "name=cambi|name=float_ssim"
+    geometry = common_geometry(width, height)
+    depth = precision_convert(ten_bit)
+    return (
+        f"[0:v]{geometry}{depth}settb=AVTB,setpts=PTS-STARTPTS[d];"
+        f"[1:v]{geometry}{depth}settb=AVTB,setpts=PTS-STARTPTS[r];"
+        f"[d][r]libvmaf=model='{models}':feature='{features}':"
+        f"log_fmt=json:log_path={log_name}:n_threads={VMAF_THREADS}"
+    )
+
+def low5(frames: object) -> float | None:
+    """프레임별 VMAF를 오름차순 정렬해 하위 5% 평균(최소 1프레임)"""
+    if not isinstance(frames, list):
+        return None
+    scores: list[float] = []
+    for frame in frames:
+        if not isinstance(frame, dict):
+            continue
+        metrics = frame.get("metrics")
+        value = metrics.get("vmaf") if isinstance(metrics, dict) else None
+        if isinstance(value, (int, float)):
+            scores.append(float(value))
+    if not scores:
+        return None
+    scores.sort()
+    count = max(1, int(len(scores) * LOW5_FRACTION))
+    return sum(scores[:count]) / count
+
+
+def parse_curve_log(text: str) -> CurveMetrics:
+    """libvmaf JSON 로그에서 VMAF, VMAF-NEG, CAMBI, SSIM 평균과 하위 5% VMAF를 읽음"""
+    try:
+        data: object = json.loads(text)
+    except json.JSONDecodeError:
+        return CurveMetrics()
+    if not isinstance(data, dict):
+        return CurveMetrics()
+    pooled = data.get("pooled_metrics")
+    pooled = pooled if isinstance(pooled, dict) else {}
+
+    def mean(name: str) -> float | None:
+        entry = pooled.get(name)
+        value = entry.get("mean") if isinstance(entry, dict) else None
+        return float(value) if isinstance(value, (int, float)) else None
+
+    return CurveMetrics(
+        vmaf=mean("vmaf"),
+        neg=mean("neg"),
+        vmaf_low5=low5(data.get("frames")),
+        ssim=mean("float_ssim"),
+        cambi=mean("cambi"),
+    )
+
+
+def parse_xpsnr_y(text: str) -> float | None:
+    """xpsnr 필터 stderr의 `XPSNR  y:` 값(FFmpeg는 `XPSNR` 뒤에 공백 두 칸)"""
+    match = re.search(r"XPSNR\s+y:[ \t]*([0-9.]+)", text)
+    if match is None:
+        return None
+    try:
+        return float(match.group(1))
+    except ValueError:
+        return None
+
+
+def missing_metrics(metrics: CurveMetrics) -> list[str]:
+    """필수 지표 중 값이 없는 항목 이름"""
+    fields = metrics.as_fields()
+    return [name for name in REQUIRED_METRIC_FIELDS if fields.get(name) is None]
+
+
+def metric_failure_detail(prefix: str, stderr: str) -> str:
+    """지표 실패 사유에 실패한 명령의 stderr를 남김(다음 실행에서 원인을 볼 수 있게 함)"""
+    tail = stderr.strip()[-FAILURE_TAIL_CHARS:]
+    return f"{prefix}\n{tail}" if tail else prefix
+
+
+def missing_metric_detail(stage: str, stderr: str, missing: Sequence[str]) -> str:
+    """필수 지표 누락 사유(무엇이 없고 그 명령이 무엇을 냈는지)"""
+    return metric_failure_detail(f"{stage} 누락: {','.join(missing)}", stderr)
+
+
+def kbps_of(size_bytes: int, duration_sec: float = SEGMENT_SEC) -> float | None:
+    """주 영상 패킷 합을 실제 구간 길이로 kbps 환산"""
+    if size_bytes <= 0 or duration_sec <= 0:
+        return None
+    return round(size_bytes * BYTES_PER_KBPS_NUMERATOR / duration_sec / 1000.0, 1)
+
+
+def segment_bounds(duration_sec: float | None) -> tuple[float, float]:
+    """4.1절 구간: 10초 지점 6초, 16초보다 짧으면 `min(10, 길이 - 6)`, 6초 이하면 전체
+
+    - 길이를 모르면 기본 구간(10초 지점 6초)을 씀
+    """
+    if duration_sec is None:
+        return SEGMENT_START_SEC, SEGMENT_SEC
+    if duration_sec <= SEGMENT_SEC:
+        return 0.0, duration_sec
+    return min(SEGMENT_START_SEC, duration_sec - SEGMENT_SEC), SEGMENT_SEC
+
+
+def parse_packet_bytes(text: str) -> int:
+    """`ffprobe -show_entries packet=size` 출력의 패킷 크기 합"""
+    total = 0
+    for line in text.splitlines():
+        token = line.strip()
+        if not token:
+            continue
+        try:
+            total += int(token)
+        except ValueError:
+            return 0
+    return total
+
+
+def points(rows: Sequence[dict[str, Any]], key: str = "neg") -> list[tuple[float, float]]:
+    """곡선 행을 (kbps, 지표) 점으로 변환. 값이 없는 행은 버림"""
+    result: list[tuple[float, float]] = []
+    for row in rows:
+        kbps = row.get("kbps")
+        metric = row.get(key)
+        if isinstance(kbps, (int, float)) and isinstance(metric, (int, float)):
+            result.append((float(kbps), float(metric)))
+    return result
+
+
+def metric_pairs(rows: Sequence[dict[str, Any]], key: str) -> list[tuple[float, float]]:
+    """곡선 행을 (VMAF-NEG, 지표) 점으로 변환. 둘 중 하나라도 없는 행은 버림"""
+    pairs: list[tuple[float, float]] = []
+    for row in rows:
+        neg = row.get("neg")
+        value = row.get(key)
+        if isinstance(neg, (int, float)) and isinstance(value, (int, float)):
+            pairs.append((float(neg), float(value)))
+    return pairs
+
+
+def interpolate(points_in: Sequence[tuple[float, float]], metric: float) -> float | None:
+    """(지표, 값) 점 목록에서 지표 위치의 값을 선형 보간(범위 밖은 None)"""
+    ordered = sorted(points_in, key=lambda point: point[0])
+    for index in range(len(ordered) - 1):
+        low_metric, low_value = ordered[index]
+        high_metric, high_value = ordered[index + 1]
+        if low_metric <= metric <= high_metric and high_metric > low_metric:
+            ratio = (metric - low_metric) / (high_metric - low_metric)
+            return low_value + (high_value - low_value) * ratio
+    return None
+
+
+def baseline_neg(base_rows: Sequence[dict[str, Any]]) -> float | None:
+    """현행 곡선에서 기준 품질값(22)의 VMAF-NEG. 점이 없으면 화질값 축으로 보간"""
+    values: list[tuple[float, float]] = []
+    for row in base_rows:
+        quality = row.get("quality")
+        neg = row.get("neg")
+        if isinstance(quality, (int, float)) and isinstance(neg, (int, float)):
+            values.append((float(quality), float(neg)))
+    if len(values) < 2:
+        return None
+    return interpolate(values, BASELINE_QUALITY)
+
+
+def cambi_delta(
+    base_rows: Sequence[dict[str, Any]],
+    cand_rows: Sequence[dict[str, Any]],
+    key: str = "cambi",
+    *,
+    anchor_neg: float | None = None,
+) -> float | None:
+    """현행 22의 VMAF-NEG와 같은 화질에서 보간한 후보 지표와 현행 지표의 차(후보 - 현행)
+
+    - 같은 화질 점은 `anchor_neg`(현행 22의 VMAF-NEG)이며, 없으면 현행 곡선의 화질값들에서 각각 보간해 평균
+    """
+    base_pairs = metric_pairs(base_rows, key)
+    cand_pairs = metric_pairs(cand_rows, key)
+    if len(base_pairs) < 2 or len(cand_pairs) < 2:
+        return None
+    anchors = [anchor_neg] if anchor_neg is not None else [neg for neg, _value in metric_pairs(base_rows, "neg")]
+    if not anchors:
+        return None
+    differences: list[float] = []
+    for neg in anchors:
+        cand_value = interpolate(cand_pairs, neg)
+        base_value = interpolate(base_pairs, neg)
+        if cand_value is not None and base_value is not None:
+            differences.append(cand_value - base_value)
+    return sum(differences) / len(differences) if differences else None
+
+
+def time_ratio_of(rows: Sequence[dict[str, Any]]) -> float:
+    """조정용 합계 기준 후보/현행 시간 비율(현행 합계가 0이면 1.0)"""
+    base = sum(float(row.get("base_seconds") or 0.0) for row in rows)
+    candidate = sum(float(row.get("candidate_seconds") or 0.0) for row in rows)
+    return candidate / base if base > 0 else 1.0
+
+
+def worst_of(rows: Sequence[dict[str, Any]]) -> float | None:
+    """BD-Rate 최댓값(가장 나쁜 표본)"""
+    values = [float(row["bd_rate"]) for row in rows if row.get("bd_rate") is not None]
+    return max(values) if values else None
+
+
+def median_bd_rate(rows: Sequence[dict[str, Any]]) -> float | None:
+    """BD-Rate 중앙값"""
+    values = [float(row["bd_rate"]) for row in rows if row.get("bd_rate") is not None]
+    if not values:
+        return None
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    return ordered[middle] if len(ordered) % 2 == 1 else (ordered[middle - 1] + ordered[middle]) / 2.0

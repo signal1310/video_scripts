@@ -497,7 +497,7 @@ class EncodeRunner:
         if first.returncode == 0:
             return EncodeAttempt()
         hw_source = plan.source_codec.lower() in HW_DECODE_SOURCE_CODECS
-        if not (hw_source and plan.decode_mode is DecodeMode.SHANA_DEFAULT) or self._abort.is_set():
+        if not (hw_source and plan.decode_mode is DecodeMode.AUTO) or self._abort.is_set():
             return EncodeAttempt(failure=ItemOutcome(
                 EncodeState.FAILED, reasons.encode_failed(first.returncode), "\n".join(first.stderr_tail),
             ))

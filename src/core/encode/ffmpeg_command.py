@@ -36,14 +36,14 @@ BUFSIZE_MULTIPLIER: int = 2
 # - 진행 값은 stdout으로 기계 판독 형식을 내보내고, 사람이 읽는 통계 줄은 끔
 PROGRESS_ARGS: tuple[str, ...] = ("-progress", "pipe:1", "-nostats")
 CONTAINER_FORMAT_NAMES: dict[str, str] = {"mp4": "mp4", "mkv": "matroska", "mov": "mov"}
-# - 샤나 동치 기준 HEVC 출력은 mp4/mov에서 hvc1 태그를 써야 재생기가 인식(결정 27)
+# - HEVC 출력은 mp4/mov에서 hvc1 태그를 써야 재생기가 인식(결정 27)
 HEVC_MP4_TAG: str = "hvc1"
 
 
 def _decode_args(plan: EncodePlan) -> list[str]:
-    """입력 디코딩 옵션. 샤나 기본 구성은 HEVC와 AV1만 하드웨어 자동 디코딩, CPU 전용은 하드웨어 디코딩을 쓰지 않음"""
+    """입력 디코딩 옵션. 자동 구성은 HEVC와 AV1만 하드웨어 자동 디코딩, CPU 전용은 하드웨어 디코딩을 쓰지 않음"""
     args = ["-threads", THREADS_ARG, "-thread_type", THREAD_TYPE_ARG]
-    if plan.decode_mode is DecodeMode.SHANA_DEFAULT and plan.source_codec.lower() in HW_DECODE_SOURCE_CODECS:
+    if plan.decode_mode is DecodeMode.AUTO and plan.source_codec.lower() in HW_DECODE_SOURCE_CODECS:
         args += ["-hwaccel", "auto"]
     return args
 

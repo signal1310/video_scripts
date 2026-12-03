@@ -11,7 +11,7 @@ BASELINE_CQ_MIN: float = 16.0
 BASELINE_CQ_MAX: float = 30.0
 # - base_target_kbps는 척도 22.0에서의 720p 30fps H.264 적정 비트레이트로 고정하고, 기준 품질값이 바뀌면 B_base(Q)로 환산
 REFERENCE_CQ: float = 22.0
-# - 저화질 보호 품질값 오프셋. 3단계에서 샤나 동치 값으로 고정
+# - 저화질 보호 품질값 오프셋. 3단계 실측에서 정한 값으로 고정
 PROTECT_CQ_OFFSET: float = 4.0
 # - 품질값 1 변화당 비트레이트 배수의 지수(2^(-delta/K)). 미등록 인코더의 기본값
 QUALITY_BITRATE_K: float = 6.0

@@ -1,7 +1,7 @@
 """영상 한 개의 인코딩 계획 데이터와 컨테이너, 스트림 처리 규칙을 정의하는 모듈
 
 - 판정 결과와 스트림 목록, 설정 사본을 받아 FFmpeg 인자를 만들 수 있는 불변 계획을 산출
-- 디코딩 기본 구성은 결정 14 실측 확정값(샤나 기본 구성)
+- 디코딩 기본 구성은 결정 14 실측 확정값(HEVC와 AV1은 하드웨어, 나머지는 CPU, 12.9절)
 """
 
 from dataclasses import dataclass, replace
@@ -47,9 +47,9 @@ ACTION_DROP: str = "drop"
 
 
 class DecodeMode(Enum):
-    """디코딩 구성. 기본값은 샤나 기본 구성(결정 14 확정, HEVC와 AV1은 하드웨어 자동, 나머지는 소프트웨어)"""
+    """디코딩 구성. 기본값은 HEVC와 AV1을 하드웨어로 디코딩하고 나머지는 CPU로 디코딩(12.9절 실측)"""
 
-    SHANA_DEFAULT = "shana_default"
+    AUTO = "auto"
     CPU_ONLY = "cpu_only"
 
 
@@ -263,7 +263,7 @@ def build_encode_plan(
         quality=quality,
         source_codec=primary.codec_name,
         fps=fps,
-        decode_mode=DecodeMode.SHANA_DEFAULT,
+        decode_mode=DecodeMode.AUTO,
         streams=plan_stream_actions(layout, container),
         tag_value=tag_value,
         color=color,

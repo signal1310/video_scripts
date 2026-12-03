@@ -16,6 +16,27 @@ from scripts.verify_hygiene import (
     scan_text,
 )
 
+from tests._repo_root import REPO_ROOT
+
+
+def forbidden_product_words() -> tuple[str, ...]:
+    """제품 이름 금지어 목록(조각을 이어 붙여 이 파일 자신은 검사에 걸리지 않게 함)"""
+    return ("샤" + "나", "sh" + "ana")
+
+
+def find_product_word_offenders(root: pathlib.Path) -> list[str]:
+    """`src`와 `scripts` 아래 .py 파일에서 금지어가 나온 위치를 상대 경로와 줄 번호로 모음"""
+    forbidden = tuple(word.lower() for word in forbidden_product_words())
+    offenders: list[str] = []
+    for base in ("src", "scripts"):
+        for path in sorted((root / base).rglob("*.py")):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for number, line in enumerate(text.splitlines(), start=1):
+                lowered = line.lower()
+                if any(word in lowered for word in forbidden):
+                    offenders.append(f"{path.relative_to(root).as_posix()}:{number}")
+    return offenders
+
 
 class TestVerifyHygiene(unittest.TestCase):
     """저장소 위생 및 로컬 환경 유출 방지 스크립트 단위 테스트"""
@@ -105,6 +126,27 @@ class TestVerifyHygiene(unittest.TestCase):
             without_line.format(),
             "[HYGIENE FAIL] .env (forbidden file)",
         )
+
+    def test_src_and_scripts_py_files_do_not_name_the_third_party_encoder(self) -> None:
+        """src와 scripts의 .py 파일에 제품 이름 금지어가 남지 않았음을 검증"""
+        self.assertEqual(find_product_word_offenders(REPO_ROOT), [])
+
+    def test_product_word_check_catches_hangul_and_latin_forms(self) -> None:
+        """금지어 검사가 한글 표기와 영문 표기(대소문자 무시)를 모두 잡고, 무관한 단어는 통과시킴을 검증"""
+        hangul, latin = forbidden_product_words()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = pathlib.Path(tmpdir)
+            for base in ("src", "scripts"):
+                (root / base).mkdir(parents=True, exist_ok=True)
+            (root / "src" / "clean.py").write_text("VALUE = 1\n", encoding="utf-8")
+            self.assertEqual(find_product_word_offenders(root), [])
+
+            (root / "src" / "clean.py").write_text(f"# {hangul} 언급\n", encoding="utf-8")
+            (root / "scripts" / "tool.py").write_text(f"NAME = '{latin.upper()}'\n", encoding="utf-8")
+            self.assertEqual(
+                find_product_word_offenders(root),
+                ["src/clean.py:1", "scripts/tool.py:1"],
+            )
 
     def test_run_hygiene_check_and_main_exit_codes(self) -> None:
         """run_hygiene_check 및 main CLI 진입점이 정상/금지 경로/로컬 정보 위반에 따라 0/1 종료 코드를 반환하는지 검증"""

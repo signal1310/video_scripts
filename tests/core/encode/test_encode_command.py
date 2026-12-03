@@ -206,12 +206,12 @@ class TestFfmpegArguments(unittest.TestCase):
         x265 = self._args(_plan(_layout(_HEVC_VIDEO), encoder="libx265", maxrate=8000))
         self.assertNotIn("-b:v:0", x265)
 
-    def test_decode_options_follow_shana_default_only_for_hw_codecs(self) -> None:
-        """샤나 기본 디코딩은 HEVC에만 하드웨어 자동을 쓰고 H.264에는 쓰지 않으며, 스레드 옵션은 항상 붙음을 검증"""
+    def test_decode_options_enable_hwaccel_only_for_hw_codecs(self) -> None:
+        """자동 디코딩 구성은 HEVC에만 하드웨어 자동을 쓰고 H.264에는 쓰지 않으며, 스레드 옵션은 항상 붙음을 검증"""
         hevc_args = self._args(_plan(_layout(_HEVC_VIDEO)))
         self.assertLess(hevc_args.index("-hwaccel"), hevc_args.index("-i"))
         h264_plan = _plan(_layout({**_HEVC_VIDEO, "codec_name": "h264"}))
-        self.assertIs(h264_plan.decode_mode, DecodeMode.SHANA_DEFAULT)
+        self.assertIs(h264_plan.decode_mode, DecodeMode.AUTO)
         h264_args = self._args(h264_plan)
         self.assertNotIn("-hwaccel", h264_args)
         self.assertEqual(h264_args[h264_args.index("-threads") + 1], "0")

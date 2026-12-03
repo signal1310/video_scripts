@@ -2591,7 +2591,7 @@ class TestCpuDecodeRetry(_ServiceCase):
         return EncodePlan(
             source_path=path, part_path=path + ".part", output_path=path, container="mp4",
             encoder="libx264", quality=22.0, source_codec="hevc", fps=30.0,
-            decode_mode=DecodeMode.SHANA_DEFAULT, streams=(), tag_value=TAG_VALUE, color=ColorInfo(),
+            decode_mode=DecodeMode.AUTO, streams=(), tag_value=TAG_VALUE, color=ColorInfo(),
         )
 
     def test_cpu_retry_early_stop_discards_the_item_and_consumes_the_record(self) -> None:

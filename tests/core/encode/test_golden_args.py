@@ -143,14 +143,14 @@ _VIDEO_ARGS: dict[tuple[str, str, str], tuple[str, ...]] = {
     ("hevc_nvenc", "downscale", ".mp4"): (
         "-c:v:0", "hevc_nvenc", "-preset:v:0", "p4", "-tune:v:0", "hq", "-rc:v:0", "vbr", "-level:v:0", "auto",
         "-profile:v:0", "main", "-cq:v:0", "23.9", "-pix_fmt:v:0", "yuv420p", "-filter:v:0", "scale=1280:720",
-        "-b:v:0", "0", "-maxrate:v:0", "8000k", "-bufsize:v:0", "16000k", "-tag:v:0", "hvc1", "-g:v:0", "30",
+        "-maxrate:v:0", "8000k", "-tag:v:0", "hvc1", "-g:v:0", "30",
         "-color_primaries:v:0", "bt709", "-color_trc:v:0", "bt709", "-colorspace:v:0", "bt709", "-color_range:v:0",
         "tv"
     ),
     ("hevc_nvenc", "downscale", ".mkv"): (
         "-c:v:0", "hevc_nvenc", "-preset:v:0", "p4", "-tune:v:0", "hq", "-rc:v:0", "vbr", "-level:v:0", "auto",
         "-profile:v:0", "main", "-cq:v:0", "23.9", "-pix_fmt:v:0", "yuv420p", "-filter:v:0", "scale=1280:720",
-        "-b:v:0", "0", "-maxrate:v:0", "8000k", "-bufsize:v:0", "16000k", "-g:v:0", "30", "-color_primaries:v:0",
+        "-maxrate:v:0", "8000k", "-g:v:0", "30", "-color_primaries:v:0",
         "bt709", "-color_trc:v:0", "bt709", "-colorspace:v:0", "bt709", "-color_range:v:0", "tv"
     ),
     ("hevc_nvenc", "ten_bit_sdr", ".mp4"): (
@@ -234,13 +234,13 @@ _VIDEO_ARGS: dict[tuple[str, str, str], tuple[str, ...]] = {
     ("h264_nvenc", "downscale", ".mp4"): (
         "-c:v:0", "h264_nvenc", "-preset:v:0", "p4", "-tune:v:0", "hq", "-rc:v:0", "vbr", "-level:v:0", "auto",
         "-profile:v:0", "high", "-cq:v:0", "25.2", "-pix_fmt:v:0", "yuv420p", "-filter:v:0", "scale=1280:720",
-        "-b:v:0", "0", "-maxrate:v:0", "8000k", "-bufsize:v:0", "16000k", "-g:v:0", "30", "-color_primaries:v:0",
+        "-maxrate:v:0", "8000k", "-g:v:0", "30", "-color_primaries:v:0",
         "bt709", "-color_trc:v:0", "bt709", "-colorspace:v:0", "bt709", "-color_range:v:0", "tv"
     ),
     ("h264_nvenc", "downscale", ".mkv"): (
         "-c:v:0", "h264_nvenc", "-preset:v:0", "p4", "-tune:v:0", "hq", "-rc:v:0", "vbr", "-level:v:0", "auto",
         "-profile:v:0", "high", "-cq:v:0", "25.2", "-pix_fmt:v:0", "yuv420p", "-filter:v:0", "scale=1280:720",
-        "-b:v:0", "0", "-maxrate:v:0", "8000k", "-bufsize:v:0", "16000k", "-g:v:0", "30", "-color_primaries:v:0",
+        "-maxrate:v:0", "8000k", "-g:v:0", "30", "-color_primaries:v:0",
         "bt709", "-color_trc:v:0", "bt709", "-colorspace:v:0", "bt709", "-color_range:v:0", "tv"
     ),
     ("h264_nvenc", "ten_bit_sdr", ".mp4"): (
@@ -322,13 +322,13 @@ _VIDEO_ARGS: dict[tuple[str, str, str], tuple[str, ...]] = {
     ("av1_nvenc", "downscale", ".mp4"): (
         "-c:v:0", "av1_nvenc", "-preset:v:0", "p4", "-tune:v:0", "hq", "-rc:v:0", "vbr", "-level:v:0", "auto",
         "-profile:v:0", "0", "-cq:v:0", "23.9", "-pix_fmt:v:0", "yuv420p", "-filter:v:0", "scale=1280:720",
-        "-b:v:0", "0", "-maxrate:v:0", "8000k", "-bufsize:v:0", "16000k", "-g:v:0", "30", "-color_primaries:v:0",
+        "-maxrate:v:0", "8000k", "-g:v:0", "30", "-color_primaries:v:0",
         "bt709", "-color_trc:v:0", "bt709", "-colorspace:v:0", "bt709", "-color_range:v:0", "tv"
     ),
     ("av1_nvenc", "downscale", ".mkv"): (
         "-c:v:0", "av1_nvenc", "-preset:v:0", "p4", "-tune:v:0", "hq", "-rc:v:0", "vbr", "-level:v:0", "auto",
         "-profile:v:0", "0", "-cq:v:0", "23.9", "-pix_fmt:v:0", "yuv420p", "-filter:v:0", "scale=1280:720",
-        "-b:v:0", "0", "-maxrate:v:0", "8000k", "-bufsize:v:0", "16000k", "-g:v:0", "30", "-color_primaries:v:0",
+        "-maxrate:v:0", "8000k", "-g:v:0", "30", "-color_primaries:v:0",
         "bt709", "-color_trc:v:0", "bt709", "-colorspace:v:0", "bt709", "-color_range:v:0", "tv"
     ),
     ("av1_nvenc", "ten_bit_sdr", ".mp4"): (

@@ -197,14 +197,16 @@ class TestFfmpegArguments(unittest.TestCase):
         self.assertEqual(x265[x265.index("-crf:v:0") + 1], "18.3")
         self.assertNotIn("-level:v:0", x265)
 
-    def test_maxrate_for_nvenc_sets_zero_bitrate_and_double_bufsize(self) -> None:
-        """축소 경로의 NVENC는 -b:v 0과 -maxrate, 2배 -bufsize를 쓰고, libx265는 -b:v를 쓰지 않음을 검증"""
+    def test_maxrate_for_nvenc_sets_only_maxrate(self) -> None:
+        """축소 경로의 NVENC는 -maxrate만 쓰고, libx265는 -bufsize까지 씀을 검증"""
         nvenc = self._args(_plan(_layout(_HEVC_VIDEO), maxrate=8000))
-        self.assertEqual(nvenc[nvenc.index("-b:v:0") + 1], "0")
         self.assertEqual(nvenc[nvenc.index("-maxrate:v:0") + 1], "8000k")
-        self.assertEqual(nvenc[nvenc.index("-bufsize:v:0") + 1], "16000k")
+        self.assertNotIn("-b:v:0", nvenc)
+        self.assertNotIn("-bufsize:v:0", nvenc)
         x265 = self._args(_plan(_layout(_HEVC_VIDEO), encoder="libx265", maxrate=8000))
         self.assertNotIn("-b:v:0", x265)
+        self.assertEqual(x265[x265.index("-maxrate:v:0") + 1], "8000k")
+        self.assertEqual(x265[x265.index("-bufsize:v:0") + 1], "16000k")
 
     def test_decode_options_enable_hwaccel_only_for_hw_codecs(self) -> None:
         """자동 디코딩 구성은 HEVC에만 하드웨어 자동을 쓰고 H.264에는 쓰지 않으며, 스레드 옵션은 항상 붙음을 검증"""

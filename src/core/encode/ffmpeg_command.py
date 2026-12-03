@@ -85,14 +85,13 @@ def _video_encode_args(plan: EncodePlan, out_index: int) -> list[str]:
     if filter_chain:
         args += ["-filter:v:" + str(out_index), filter_chain]
     if plan.maxrate_kbps is not None:
-        if spec.is_nvenc:
-            args += [_vopt("-b:v", out_index), "0"]
-        args += [
-            _vopt("-maxrate", out_index),
-            f"{plan.maxrate_kbps}k",
-            _vopt("-bufsize", out_index),
-            f"{plan.maxrate_kbps * BUFSIZE_MULTIPLIER}k",
-        ]
+        args += [_vopt("-maxrate", out_index), f"{plan.maxrate_kbps}k"]
+        # NVENC는 -rc vbr과 -cq에서 -b:v 0과 -bufsize를 무시하므로 붙이지 않음
+        if not spec.is_nvenc:
+            args += [
+                _vopt("-bufsize", out_index),
+                f"{plan.maxrate_kbps * BUFSIZE_MULTIPLIER}k",
+            ]
     if spec.family == "hevc" and plan.container != CONTAINER_MKV:
         args += ["-tag:v:" + str(out_index), HEVC_MP4_TAG]
     args += [_vopt("-g", out_index), str(plan.gop_frames)]

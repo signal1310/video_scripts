@@ -38,6 +38,7 @@ from scripts.measure_policy import (
     valid_point_count,
     xpsnr_filter,
 )
+from scripts.policy_metrics import merge_records, row_identity
 
 from src.core.encode.stream_layout import KIND_VIDEO, StreamInfo, StreamLayout
 from src.core.models import VideoProps
@@ -460,6 +461,51 @@ class CacheKeyTests(unittest.TestCase):
         first = cache_key("10:video7", 1000, 10.0, 6.0, "hevc_nvenc", (("-preset:v:0", "p5"),), 22.0, "ffmpeg 7")
         second = cache_key("10:video7", 1000, 10.0, 6.0, "hevc_nvenc", (("-preset:v:0", "p5"),), 22.0, "ffmpeg 7")
         self.assertEqual(first, second)
+
+
+class RowIdentityTests(unittest.TestCase):
+    """이어 쓰기 신원: 명령별로 한 행씩 남는 모드가 서로 덮어쓰지 않는지"""
+
+    def test_decode_rows_are_identified_by_clip(self) -> None:
+        rows = [
+            {"clip": "video7", "hw_md5": "a", "sw_md5": "a", "equal": True, "hw_sec": 1.0, "sw_sec": 2.0},
+            {"clip": "video4", "hw_md5": "b", "sw_md5": "b", "equal": True, "hw_sec": 1.0, "sw_sec": 2.0},
+        ]
+        merged = merge_records(Path("decode.json"), rows)
+        self.assertEqual(sorted(row["clip"] for row in merged), ["video4", "video7"])
+
+    def test_constants_rows_are_identified_by_encoder(self) -> None:
+        rows = [
+            {"encoder": "hevc_nvenc", "k": 5.8},
+            {"encoder": "libx265", "k": 5.7},
+        ]
+        merged = merge_records(Path("constants.json"), rows)
+        self.assertEqual(sorted(row["encoder"] for row in merged), ["hevc_nvenc", "libx265"])
+
+    def test_curve_and_summary_identity_unchanged(self) -> None:
+        curve = {"clip": "video7", "encoder": "hevc_nvenc", "variant": "p5", "quality": 22.0}
+        summary = {"variant": "p5", "verdict": "ADOPT"}
+        self.assertEqual(row_identity(curve), ("video7", "hevc_nvenc", "p5", 22.0))
+        self.assertEqual(row_identity(summary), ("p5",))
+
+    def test_resume_merge_keeps_previous_rows_and_overwrites_matching(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp, "decode.json")
+            output.write_text(
+                json.dumps(
+                    [
+                        {"clip": "video7", "hw_md5": "old", "sw_md5": "old", "equal": True, "hw_sec": 1.0, "sw_sec": 1.0},
+                        {"clip": "video4", "hw_md5": "keep", "sw_md5": "keep", "equal": True, "hw_sec": 1.0, "sw_sec": 1.0},
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            new_row = {"clip": "video7", "hw_md5": "new", "sw_md5": "new", "equal": True, "hw_sec": 2.0, "sw_sec": 2.0}
+            merged = merge_records(output, [new_row])
+            by_clip = {row["clip"]: row for row in merged}
+            self.assertEqual(len(merged), 2)
+            self.assertEqual(by_clip["video7"]["hw_md5"], "new")
+            self.assertEqual(by_clip["video4"]["hw_md5"], "keep")
 
 
 class VariantParseTests(unittest.TestCase):

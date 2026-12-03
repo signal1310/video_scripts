@@ -1,4 +1,4 @@
-"""정책 측정의 순수 계산: 지표 로그 해석, 구간/크기 환산, 화질 축 보간
+"""정책 측정의 순수 계산: 지표 로그 해석, 구간/크기 환산, 화질 축 보간, 행 이어 쓰기
 
 - 외부 프로세스나 캐시를 다루지 않아 단위 테스트에서 그대로 부를 수 있음
 - `measure_policy`가 곡선 한 점을 기록할 때 이 함수들만 씀
@@ -6,10 +6,12 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from scripts.measure_5d_quality import SEGMENT_SEC, SEGMENT_START_SEC
@@ -207,6 +209,35 @@ def parse_packet_bytes(text: str) -> int:
     return total
 
 
+def parse_packet_times(text: str) -> list[tuple[float, bool]]:
+    """`ffprobe -show_entries packet=pts_time,flags -of csv=p=0` 출력을 (시각, 키프레임) 목록으로 해석"""
+    entries: list[tuple[float, bool]] = []
+    for line in text.splitlines():
+        parts = [part.strip() for part in line.strip().split(",")]
+        if len(parts) < 2:
+            continue
+        try:
+            moment = float(parts[0])
+        except ValueError:
+            continue
+        entries.append((moment, "K" in parts[1]))
+    return entries
+
+
+def max_keyframe_gap(entries: Sequence[tuple[float, bool]]) -> float | None:
+    """키프레임 시각 사이 최대 간격(초). 키프레임이 2개 미만이면 None"""
+    moments = sorted(moment for moment, is_key in entries if is_key)
+    if len(moments) < 2:
+        return None
+    return round(max(later - earlier for earlier, later in itertools.pairwise(moments)), 3)
+
+
+def parse_md5_line(text: str) -> str | None:
+    """`ffmpeg -f md5 -` 출력의 마지막 `MD5=...` 값"""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return lines[-1].split("=")[-1] if lines else None
+
+
 def points(rows: Sequence[dict[str, Any]], key: str = "neg") -> list[tuple[float, float]]:
     """곡선 행을 (kbps, 지표) 점으로 변환. 값이 없는 행은 버림"""
     result: list[tuple[float, float]] = []
@@ -302,3 +333,38 @@ def median_bd_rate(rows: Sequence[dict[str, Any]]) -> float | None:
     ordered = sorted(values)
     middle = len(ordered) // 2
     return ordered[middle] if len(ordered) % 2 == 1 else (ordered[middle - 1] + ordered[middle]) / 2.0
+
+
+def row_identity(row: dict[str, Any]) -> tuple[Any, ...]:
+    """이어 쓰기에서 같은 측정으로 볼 키
+
+    - 곡선 행은 (표본, 인코더, 변형, 품질)
+    - decode 행은 표본마다 한 행이라 `clip`만 씀(변형/품질 열이 없음)
+    - constants 행은 인코더마다 한 행이라 `encoder`만 씀(`E1-I`가 인코더별로 돌려도 행이 남게)
+    - summary 행은 변형마다 한 행이라 `variant`만 씀
+    """
+    if "quality" in row:
+        return (row.get("clip"), row.get("encoder"), row.get("variant"), row.get("quality"))
+    if "hw_md5" in row or "sw_md5" in row:
+        return ("decode", row.get("clip"))
+    if "variant" in row:
+        return (row.get("variant"),)
+    if "encoder" in row:
+        return ("constants", row.get("encoder"))
+    return ("variant",)
+
+
+def merge_records(path: Path, records: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """이전 결과 파일의 행을 유지한 채 새 행으로 덮어씀(새 행이 없으면 빈 목록을 돌려줌)"""
+    previous: list[dict[str, Any]] = []
+    if path.is_file():
+        try:
+            loaded: object = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            loaded = None
+        if isinstance(loaded, list):
+            previous = [row for row in loaded if isinstance(row, dict)]
+    merged: dict[tuple[Any, ...], dict[str, Any]] = {row_identity(row): row for row in previous}
+    for row in records:
+        merged[row_identity(row)] = row
+    return list(merged.values())

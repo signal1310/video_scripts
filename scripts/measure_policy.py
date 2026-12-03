@@ -42,6 +42,7 @@ from scripts.policy_metrics import (  # noqa: E402
     cambi_delta,
     kbps_of,
     median_bd_rate,
+    merge_records,
     metric_failure_detail,
     metric_filter,
     missing_metric_detail,
@@ -364,8 +365,14 @@ def measure_curve_point(
     *,
     start_sec: float,
     duration_sec: float,
+    extra: Callable[[Path], dict[str, Any]] | None = None,
+    ten_bit: bool | None = None,
 ) -> dict[str, Any]:
-    """변형 x 품질값 한 점의 크기, 지표, 소요 시간 기록"""
+    """변형 x 품질값 한 점의 크기, 지표, 소요 시간 기록
+
+    - `extra`는 결과 파일이 남아 있을 때만 불러 추가 열(키프레임 간격, 레벨 등)을 붙임
+    - `ten_bit`은 지표 비교 정밀도를 강제할 때 씀(8비트 원본의 10비트 출력 비교)
+    """
     out_name = f"{facts.index}_{variant.name}_q{quality:g}.mp4"
     out_path = Path(tool.env.out_dir, out_name)
     row: dict[str, Any] = {
@@ -385,7 +392,9 @@ def measure_curve_point(
         row["stderr_tail"] = result.stderr[-FAILURE_TAIL_CHARS:]
         row.update(CurveMetrics().as_fields())
         return row
-    metrics, ok, detail = measure_curve_metrics(tool, out_path, reference, facts)
+    if extra is not None:
+        row.update(extra(out_path))
+    metrics, ok, detail = measure_curve_metrics(tool, out_path, reference, facts, ten_bit=ten_bit)
     row.update(metrics.as_fields())
     row["stderr_tail"] = "" if ok else detail
     if not ok:
@@ -395,19 +404,19 @@ def measure_curve_point(
 
 
 def measure_curve_metrics(
-    tool: Tool, distorted: Path, reference: Path, facts: ClipFacts
+    tool: Tool, distorted: Path, reference: Path, facts: ClipFacts, *, ten_bit: bool | None = None
 ) -> tuple[CurveMetrics, bool, str]:
     """한 점의 주/보조 지표를 VMAF 로그 한 번과 XPSNR 한 번으로 잼
 
     - 축소 변형도 비교할 수 있게 두 스트림을 원본(기준 구간) 크기로 맞춤(4.2절)
-    - 10비트 표본은 양쪽을 `yuv420p10le`로 맞춰 정밀도를 지킴
+    - 10비트 표본은 양쪽을 `yuv420p10le`로 맞춰 정밀도를 지킴(`ten_bit`을 주면 그 값을 씀)
     - VMAF나 XPSNR 명령이 실패했거나 필수 지표가 하나라도 없으면 실패로 봄(불완전한 행을 캐시하지 않기 위함)
     - 실패하면 세 번째 값에 실패한 명령의 stderr 요약을 담아 원인을 남김
     """
     model = vmaf_model_for(facts.props.width, facts.props.height)
     width: int = facts.props.width
     height: int = facts.props.height
-    ten_bit: bool = facts.layout.is_10bit
+    depth: bool = facts.layout.is_10bit if ten_bit is None else ten_bit
     log_path = Path(tool.env.out_dir, LOG_NAME_CURVE)
     log_path.unlink(missing_ok=True)
     base = parse_curve_log("")
@@ -422,7 +431,7 @@ def measure_curve_metrics(
             "-i",
             str(reference),
             "-lavfi",
-            metric_filter(model, LOG_NAME_CURVE, width=width, height=height, ten_bit=ten_bit),
+            metric_filter(model, LOG_NAME_CURVE, width=width, height=height, ten_bit=depth),
             "-f",
             "null",
             "-",
@@ -440,7 +449,7 @@ def measure_curve_metrics(
             "-i",
             str(reference),
             "-lavfi",
-            xpsnr_filter(width=width, height=height, ten_bit=ten_bit),
+            xpsnr_filter(width=width, height=height, ten_bit=depth),
             "-f",
             "null",
             "-",
@@ -589,10 +598,15 @@ def same_as_base(row: dict[str, Any], base_row: dict[str, Any]) -> bool | None:
 
 
 def row_failed(row: dict[str, Any]) -> bool:
-    """행이 실패인지(종료 코드가 0이 아니거나 필수 지표 또는 MD5가 없음)"""
+    """행이 실패인지(종료 코드가 0이 아니거나 필수 지표 또는 MD5가 없음)
+
+    - decode 행은 두 MD5가 모두 있어야 성공. MD5가 같지 않은 것은 측정 결과이지 실행 실패가 아님
+    """
     code = row.get("exit_code")
     if isinstance(code, int) and code != EXIT_OK:
         return True
+    if "hw_md5" in row or "sw_md5" in row:
+        return row.get("hw_md5") is None or row.get("sw_md5") is None
     if "md5" in row:
         return row.get("md5") is None
     if "neg" in row:
@@ -615,30 +629,6 @@ def cached_measure(cache: Cache, key: str, factory: Callable[[], dict[str, Any]]
     if not row_failed(row):
         cache.put(key, row)
     return row
-
-
-def row_identity(row: dict[str, Any]) -> tuple[Any, ...]:
-    """이어 쓰기에서 같은 측정으로 볼 키(표본, 인코더, 변형, 품질 또는 변형 단독)"""
-    if "quality" in row:
-        return (row.get("clip"), row.get("encoder"), row.get("variant"), row.get("quality"))
-    return (row.get("variant"),)
-
-
-def merge_records(path: Path, records: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
-    """이전 결과 파일의 행을 유지한 채 새 행으로 덮어씀(새 행이 없으면 빈 목록을 돌려줌)"""
-    previous: list[dict[str, Any]] = []
-    if path.is_file():
-        try:
-            loaded: object = json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            loaded = None
-        if isinstance(loaded, list):
-            previous = [row for row in loaded if isinstance(row, dict)]
-    merged: dict[tuple[Any, ...], dict[str, Any]] = {row_identity(row): row for row in previous}
-    for row in records:
-        merged[row_identity(row)] = row
-    return list(merged.values())
-
 
 
 class LazyClip:
@@ -922,8 +912,11 @@ def run_summary(
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """명령줄 인자 해석(4.4절 공통 인자와 하위 명령)"""
-    parser = argparse.ArgumentParser(description="정책 측정 도구(noop, curve, summary)")
-    parser.add_argument("command", choices=("noop", "curve", "summary"))
+    parser = argparse.ArgumentParser(description="정책 측정 도구(noop, curve, summary, gop, tenbit, level, scale, decode, constants, baseline)")
+    parser.add_argument(
+        "command",
+        choices=("noop", "curve", "summary", "gop", "tenbit", "level", "scale", "decode", "constants", "baseline"),
+    )
     parser.add_argument("--clips-dir", type=Path, required=True, help="실측 클립 폴더(읽기만 함)")
     parser.add_argument("--out-dir", type=Path, required=True, help="출력 폴더(임시)")
     parser.add_argument("--set", dest="set_name", choices=("tune", "holdout"), default="tune")
@@ -951,7 +944,14 @@ def build_tool(args: argparse.Namespace) -> Tool:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI 진입점. 시간 때문에 남으면 3, 실패하면 1"""
+    """CLI 진입점. 시간 때문에 남으면 3, 실패하면 1
+
+    - 하위 명령 실행기는 `policy_modes`에 있음. 그 모듈이 이 모듈을 기반으로 하므로
+      모듈 수준에서 가져오면 순환 참조가 되어 호출할 때 가져옴
+    """
+    from importlib import import_module
+
+    dispatch = import_module("scripts.policy_modes").dispatch
     args = parse_args(argv)
     if not args.clips_dir.is_dir():
         print(f"클립 폴더가 없습니다: {args.clips_dir}", file=sys.stderr)
@@ -963,22 +963,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_FAIL
     tool = build_tool(args)
     clips = tuple(part.strip() for part in args.clips.split(",") if part.strip())
-    selected = clip_selection(tool.env, args.set_name, clips)
-    if args.command == "noop":
-        records = run_noop(tool, encoder=args.encoder, variants=variants, clips=selected)
-    elif args.command == "curve":
-        records = run_curve(tool, encoder=args.encoder, variants=variants, clips=selected)
-    else:
-        tune = select_clips(tool.env, clips, exact=False) if clips else clip_selection(tool.env, "tune", ())
-        holdout = clip_selection(tool.env, "holdout", ())
-        records = run_summary(
-            tool,
-            encoder=args.encoder,
-            variants=variants,
-            clips_tune=tune,
-            clips_holdout=holdout,
-            tune_allocated=tune_allocation(clips),
-        )
+    records = dispatch(
+        tool, command=args.command, encoder=args.encoder,
+        variants=variants, clip_prefixes=clips, set_name=args.set_name,
+    )
     output = Path(tool.env.out_dir, f"{args.command}.json")
     merged = merge_records(output, records)
     if records or merged:

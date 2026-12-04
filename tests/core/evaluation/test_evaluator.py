@@ -1651,13 +1651,18 @@ class TestQualityTargetJudgment(unittest.TestCase):
         _use_legacy_size_model(self)
 
     def test_baseline_cq_lowers_target_bitrate_and_relabels_action(self) -> None:
-        """기준 품질값을 24.0으로 올리면 최적 비트레이트가 낮아지고 품질값 열의 값이 24.0이 됨을 검증"""
+        """기준 품질값을 24.0으로 올리면 목표 인코딩 기준 비트레이트만 낮아지고 품질값 열의 값이 24.0이 됨을 검증
+
+        - 원본 저화질 판정 기준(source)은 화질 기준값과 분리해 두므로 바뀌지 않음
+        """
         vid = _vid("over.mp4", 2500, 60.0)
         default_ev = VideoEvaluator.evaluate_video(vid, ClassifierConfig())
         cfg_24 = ClassifierConfig(encode=EncodeConfig(baseline_cq=24.0))
         ev_24 = VideoEvaluator.evaluate_video(vid, cfg_24)
 
-        self.assertLess(ev_24.optimal_kbps, default_ev.optimal_kbps)
+        self.assertEqual(ev_24.optimal_kbps, default_ev.optimal_kbps)
+        self.assertAlmostEqual(ev_24.bitrate_ratio, default_ev.bitrate_ratio)
+        self.assertLess(ev_24.target_optimal_kbps, default_ev.target_optimal_kbps)
         self.assertEqual(ev_24.smart_action, SmartAction.ENCODE_OVER)
         self.assertEqual(ev_24.action_label, "품질 인코딩")
         self.assertEqual(ev_24.planned_cq, 24.0)

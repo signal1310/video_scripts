@@ -7,19 +7,23 @@ from src.core.quality_target import (
     BASELINE_CQ_DEFAULT,
     BASELINE_CQ_MAX,
     BASELINE_CQ_MIN,
+    ENCODER_SIZE_FACTORS,
     PROTECT_CQ_DELTA_MAX,
     PROTECT_CQ_OFFSET,
     QUALITY_BITRATE_K,
+    REFERENCE_OUTPUT_TARGET_KBPS,
     calc_base_bitrate_kbps,
     clamp_baseline_cq,
     corrected_target_kbps,
     effective_quality_bitrate_k,
     encoder_size_factor,
+    expected_output_kbps_for_quality,
     format_cq_value,
     general_maxrate_kbps,
     protect_cq_continuous,
     protect_cq_value,
     quality_bitrate_k,
+    quality_for_expected_output_kbps,
     quality_size_factor,
     snap_quality,
     to_encoder_quality,
@@ -281,6 +285,67 @@ class TestCorrectedTargetAndMaxrate(unittest.TestCase):
         self.assertEqual(general_maxrate_kbps(0.0, 2800), 0)
         self.assertEqual(general_maxrate_kbps(-100.0), 0)
         self.assertEqual(general_maxrate_kbps(float("nan")), 0)
+
+
+class TestExpectedOutputBitrate(unittest.TestCase):
+    """720p 30fps 기준 화질 기준값과 예상 출력 비트레이트의 양방향 환산을 검증"""
+
+    _CQ_STEPS: tuple[float, ...] = tuple(
+        BASELINE_CQ_MIN + step * 0.5 for step in range(int((BASELINE_CQ_MAX - BASELINE_CQ_MIN) / 0.5) + 1)
+    )
+
+    def test_default_baseline_matches_reference_target_times_size_factor(self) -> None:
+        """기본 화질 기준값의 예상 출력은 기준 비트레이트에 인코더 크기 계수를 곱한 값임을 검증"""
+        for encoder in ENCODER_SIZE_FACTORS:
+            with self.subTest(encoder=encoder):
+                self.assertAlmostEqual(
+                    expected_output_kbps_for_quality(BASELINE_CQ_DEFAULT, encoder),
+                    REFERENCE_OUTPUT_TARGET_KBPS * encoder_size_factor(encoder),
+                )
+        self.assertAlmostEqual(
+            expected_output_kbps_for_quality(BASELINE_CQ_DEFAULT), float(REFERENCE_OUTPUT_TARGET_KBPS)
+        )
+
+    def test_round_trip_error_stays_within_tenth_of_a_cq_step(self) -> None:
+        """허용 화질 기준값 범위의 모든 격자점에서 왕복 오차가 0.1 CQ 이하임을 검증"""
+        for encoder in (None, *ENCODER_SIZE_FACTORS):
+            for baseline_cq in self._CQ_STEPS:
+                with self.subTest(encoder=encoder, baseline_cq=baseline_cq):
+                    kbps = expected_output_kbps_for_quality(baseline_cq, encoder)
+                    self.assertAlmostEqual(
+                        quality_for_expected_output_kbps(kbps, encoder), baseline_cq, delta=0.1
+                    )
+                    back = expected_output_kbps_for_quality(
+                        quality_for_expected_output_kbps(kbps, encoder), encoder
+                    )
+                    self.assertAlmostEqual(back / kbps, 1.0, delta=0.01)
+
+    def test_higher_cq_lowers_expected_output(self) -> None:
+        """화질 기준값이 커질수록 예상 출력 비트레이트가 낮아짐을 검증"""
+        for encoder in ENCODER_SIZE_FACTORS:
+            with self.subTest(encoder=encoder):
+                previous = expected_output_kbps_for_quality(BASELINE_CQ_MIN, encoder)
+                for baseline_cq in self._CQ_STEPS[1:]:
+                    current = expected_output_kbps_for_quality(baseline_cq, encoder)
+                    self.assertLess(current, previous)
+                    previous = current
+
+    def test_encoder_size_factor_scales_the_expected_output(self) -> None:
+        """같은 화질 기준값에서 인코더 크기 계수가 큰 인코더는 예상 출력이 그만큼 큼을 검증"""
+        plain = expected_output_kbps_for_quality(BASELINE_CQ_DEFAULT)
+        for encoder in ENCODER_SIZE_FACTORS:
+            with self.subTest(encoder=encoder):
+                self.assertAlmostEqual(
+                    expected_output_kbps_for_quality(BASELINE_CQ_DEFAULT, encoder) / plain,
+                    encoder_size_factor(encoder),
+                )
+
+    def test_unusable_bitrate_falls_back_to_default_quality(self) -> None:
+        """0 이하이거나 비유한 비트레이트는 화질 기준값을 정할 수 없어 기본값을 씀을 검증"""
+        self.assertEqual(quality_for_expected_output_kbps(0.0, "hevc_nvenc"), BASELINE_CQ_DEFAULT)
+        self.assertEqual(quality_for_expected_output_kbps(-1.0), BASELINE_CQ_DEFAULT)
+        self.assertEqual(quality_for_expected_output_kbps(float("nan")), BASELINE_CQ_DEFAULT)
+        self.assertEqual(quality_for_expected_output_kbps(float("inf")), BASELINE_CQ_DEFAULT)
 
 
 class TestContinuousProtectQuality(unittest.TestCase):

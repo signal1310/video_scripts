@@ -139,7 +139,13 @@ def resolve_quality_zone(
 
 
 def calc_optimal_pair(vid: VideoProps, config: ClassifierConfig) -> tuple[int, int]:
-    """원본 코덱 기준 최적 비트레이트와 목표 인코딩 코덱 기준 최적 비트레이트 쌍 산출"""
+    """원본 코덱 기준 최적 비트레이트와 목표 인코딩 코덱 기준 최적 비트레이트 쌍 산출
+
+    - 원본 기준(source)은 화질 기준값과 인코더에서 분리해 기본 화질 기준값의 객관적 기준으로 고정함.
+      그래야 사용자가 화질 기준값을 바꿔도 원본 저화질 보호 경계(r_src)가 흔들리지 않음
+    - 목표 기준(target)은 선택 인코더의 화질 기준값 환산을 반영한 모델 목표 비트레이트이며,
+      과화질 판정(r_out)과 예상 출력 비트레이트의 모델 값으로 씀
+    """
     source_kbps = calc_optimal_bitrate(
         vid.width,
         vid.height,
@@ -147,7 +153,7 @@ def calc_optimal_pair(vid: VideoProps, config: ClassifierConfig) -> tuple[int, i
         config.codec_weights,
         vid.fps,
         vid.codec,
-        config.encode.baseline_cq,
+        BASELINE_CQ_DEFAULT,
     )
     target_kbps = calc_optimal_bitrate(
         vid.width,

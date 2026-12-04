@@ -11,6 +11,10 @@ BASELINE_CQ_MIN: float = 16.0
 BASELINE_CQ_MAX: float = 30.0
 # - base_target_kbps는 척도 22.0에서의 720p 30fps H.264 적정 비트레이트로 고정하고, 기준 품질값이 바뀌면 B_base(Q)로 환산
 REFERENCE_CQ: float = 22.0
+# - 화질 기준값과 예상 출력 비트레이트를 서로 환산하는 기준 영상(1280x720, 30fps, H.264)
+# - 비트레이트 모델의 기본 기준과 같아 해상도, FPS, 코덱 계수가 모두 1이므로, 예상 출력은 기준 비트레이트에
+#   화질 기준값 환산과 인코더 크기 보정 계수만 반영한 값
+REFERENCE_OUTPUT_TARGET_KBPS: int = 1500
 # - 저화질 보호 품질값 오프셋. 3단계 실측에서 정한 값으로 고정
 PROTECT_CQ_OFFSET: float = 4.0
 # - 품질값 1 변화당 비트레이트 배수의 지수(2^(-delta/K)). 미등록 인코더의 기본값
@@ -152,6 +156,35 @@ def corrected_target_kbps(
     - 같은 VMAF 매핑 뒤에도 남는 인코더별 실제/예측 편차를 목표 쪽에 반영해 실제 출력과 비교 가능하게 함
     """
     return target_optimal_kbps * encoder_size_factor(encoder)
+
+
+def expected_output_kbps_for_quality(
+    baseline_cq: float, encoder: str | None = None
+) -> float:
+    """화질 기준값과 인코더에서 720p 30fps 기준 영상의 예상 출력 비트레이트(kbps) 산출
+
+    - 기준 비트레이트를 화질 기준값의 B_base(Q)로 환산하고 인코더 크기 보정 계수를 곱함
+    - 기준 영상은 비트레이트 모델의 기본 기준(1280x720, 30fps, H.264)이라 해상도와 FPS, 코덱 계수가 모두 1
+    - 설정창이 화질 기준값과 예상 출력 비트레이트를 양방향으로 보여 줄 때 쓸 단일 정의
+    """
+    base_kbps = calc_base_bitrate_kbps(
+        REFERENCE_OUTPUT_TARGET_KBPS, baseline_cq, encoder=encoder
+    )
+    return corrected_target_kbps(base_kbps, encoder)
+
+
+def quality_for_expected_output_kbps(
+    kbps: float, encoder: str | None = None
+) -> float:
+    """720p 30fps 기준 영상의 예상 출력 비트레이트(kbps)를 화질 기준값으로 되돌린 값 산출
+
+    - `expected_output_kbps_for_quality`의 역변환이며 Q = 22.0 - (K / scale) * log2(kbps / (B_ref * E))
+    - 입력이 0 이하이거나 값이 아니면 화질 기준값을 정할 수 없으므로 기본값을 돌려줌
+    """
+    if not math.isfinite(kbps) or kbps <= 0:
+        return BASELINE_CQ_DEFAULT
+    ratio = kbps / (REFERENCE_OUTPUT_TARGET_KBPS * encoder_size_factor(encoder))
+    return REFERENCE_CQ - effective_quality_bitrate_k(encoder) * math.log2(ratio)
 
 
 def general_maxrate_kbps(

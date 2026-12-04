@@ -67,6 +67,14 @@ def make_facts(path: Path, *, fps: float = FPS, keyframe_interval: float | None 
     return ClipFacts(index=0, path=path, props=props, layout=StreamLayout(streams=(video,)))
 
 
+def make_cover_facts(path: Path) -> ClipFacts:
+    """커버 아트(첨부 이미지)가 첫 영상 스트림이고 실제 영상이 그 뒤에 있는 클립 정보"""
+    base = make_facts(path)
+    cover = StreamInfo(index=0, kind=KIND_VIDEO, codec_name="mjpeg", is_attached_pic=True)
+    video = StreamInfo(index=1, kind=KIND_VIDEO, codec_name="hevc", pix_fmt="yuv420p", bits_per_raw_sample=8)
+    return ClipFacts(index=base.index, path=base.path, props=base.props, layout=StreamLayout(streams=(cover, video)))
+
+
 class FakeRunner:
     """인코딩 결과 파일과 명령별 출력을 돌려주는 가짜 실행기
 
@@ -450,6 +458,27 @@ class DecodeTests(unittest.TestCase):
                 args = policy_modes.decode_args(tool, path, hardware=hardware)
                 self.assertEqual(args[args.index("-pix_fmt") + 1], "yuv420p10le")
 
+    def test_decode_args_pick_the_primary_video_stream(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            path = make_clip(directory)
+            tool = build_tool(directory, FakeRunner())
+            args = policy_modes.decode_args(tool, path, hardware=False, video_index=1)
+            self.assertEqual(args[args.index("-map") + 1], "0:1")
+
+    def test_decode_run_maps_real_video_when_cover_art_comes_first(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            clip = make_clip(directory)
+            runner = FakeRunner()
+            tool = build_tool(directory, runner)
+            # - 커버 아트(v:0)가 앞에 있는 클립 정보를 돌려주도록 클립 로드를 바꿈
+            tool._load_clip = lambda _path, _index: make_cover_facts(clip)
+            policy_modes.run_decode(tool, clips=(clip,))
+            md5_calls = [call for call in runner.calls if "md5" in call]
+            self.assertEqual(len(md5_calls), 2)
+            self.assertTrue(all(call[call.index("-map") + 1] == "0:1" for call in md5_calls))
+
     def test_row_keys_and_equal_flag(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
@@ -553,7 +582,7 @@ def make_4k_facts(path: Path) -> ClipFacts:
 
 
 class ConstantsTests(unittest.TestCase):
-    """4.4절 constants: K, 매핑, 크기 계수, 키프레임 증가율을 기존 함수로만 계산"""
+    """4.4절 constants: 측정 변형의 K, 크기 계수와 기존 상수의 출처 표시"""
 
     def test_row_keys_and_k_uses_quality_probe(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -565,15 +594,54 @@ class ConstantsTests(unittest.TestCase):
             row = records[0]
             self.assertEqual(
                 set(row),
-                {"encoder", "k", "mapping", "size_factor", "keyframe_increase", "clips", "residuals"},
+                {
+                    "encoder",
+                    "measured_variant",
+                    "k",
+                    "mapping",
+                    "mapping_source",
+                    "size_factor",
+                    "keyframe_increase",
+                    "keyframe_increase_source",
+                    "clips",
+                    "residuals",
+                },
             )
             self.assertEqual(row["encoder"], "hevc_nvenc")
             self.assertEqual(row["clips"], ["video7"])
             self.assertIsNotNone(row["k"])
-            # - 기준 인코더(hevc_nvenc)는 품질 매핑이 없어 None
+            # - 기준 인코더(hevc_nvenc)는 품질 매핑이 없어 None, 출처도 없음
             self.assertIsNone(row["mapping"])
+            self.assertIsNone(row["mapping_source"])
             self.assertIsNotNone(row["size_factor"])
             self.assertIsNotNone(row["keyframe_increase"])
+            self.assertEqual(row["measured_variant"], "current")
+
+    def test_non_refitted_values_are_labelled(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            clip = make_clip(directory)
+            record: list[tuple[str, float, tuple[tuple[str, str], ...]]] = []
+            tool = build_tool(directory, FakeRunner(), record=record)
+            records = policy_modes.run_constants(tool, encoder="libx265", clips=(clip,))
+            row = records[0]
+            # - 매핑과 키프레임 증가율은 기존 상수/모델 값이라 다시 맞추지 않았음을 표시
+            self.assertEqual(row["mapping"], {"slope": 0.43, "offset": 8.8})
+            self.assertEqual(row["mapping_source"], policy_modes.MAPPING_SOURCE_EXISTING)
+            self.assertEqual(row["keyframe_increase_source"], policy_modes.KEYFRAME_SOURCE_MODEL)
+
+    def test_candidate_variant_is_measured(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            clip = make_clip(directory)
+            record: list[tuple[str, float, tuple[tuple[str, str], ...]]] = []
+            tool = build_tool(directory, FakeRunner(), record=record)
+            candidate = policy_modes.Variant("p5", (("-preset:v:0", "p5"),))
+            records = policy_modes.run_constants(tool, encoder="hevc_nvenc", clips=(clip,), variants=(candidate,))
+            self.assertEqual(records[0]["measured_variant"], "p5")
+            # - 모든 측정이 후보 변형 인자로 돌았는지
+            self.assertTrue(record)
+            self.assertTrue(all(options == candidate.options for _encoder, _quality, options in record))
 
     def test_k_matches_quality_probe_fit(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -777,7 +845,7 @@ def plain_encode_args(
 class DispatchTests(unittest.TestCase):
     """`main`이 새 하위 명령을 받아 결과 파일을 남기고 기존 캐시 공유를 지키는지"""
 
-    def _run_main(self, directory: Path, command: str, runner: FakeRunner) -> int:
+    def _run_main(self, directory: Path, command: str, runner: FakeRunner, extra: list[str] | None = None) -> int:
         with mock.patch.object(measure_policy, "subprocess_runner", runner), mock.patch.object(
             measure_policy, "ffmpeg_version_line", return_value="ffmpeg test"
         ), mock.patch.object(
@@ -796,6 +864,7 @@ class DispatchTests(unittest.TestCase):
                     str(directory),
                     "--clips",
                     "video7",
+                    *(extra or []),
                 ]
             )
 
@@ -814,6 +883,41 @@ class DispatchTests(unittest.TestCase):
         for command in ("noop", "curve", "summary", "gop", "tenbit", "level", "scale", "decode", "constants", "baseline"):
             args = measure_policy.parse_args([command, "--clips-dir", "a", "--out-dir", "b"])
             self.assertEqual(args.command, command)
+
+    def test_constants_dispatch_passes_the_candidate_variant(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            make_clip(directory)
+            record: list[tuple[str, float, tuple[tuple[str, str], ...]]] = []
+            runner = FakeRunner()
+            tool = build_tool(directory, runner, record=record)
+            rows = policy_modes.dispatch(
+                tool,
+                command="constants",
+                encoder="hevc_nvenc",
+                variants=(policy_modes.Variant("p5", (("-preset:v:0", "p5"),)),),
+                clip_prefixes=("video7",),
+                set_name="tune",
+            )
+            self.assertEqual(rows[0]["measured_variant"], "p5")
+            self.assertTrue(record)
+            self.assertTrue(all(options == (("-preset:v:0", "p5"),) for _encoder, _quality, options in record))
+
+    def test_constants_output_labels_non_refitted_values(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            make_clip(directory)
+            rows = policy_modes.dispatch(
+                build_tool(directory, FakeRunner()),
+                command="constants",
+                encoder="libx265",
+                variants=(),
+                clip_prefixes=("video7",),
+                set_name="tune",
+            )
+            row = rows[0]
+            self.assertEqual(row["mapping_source"], policy_modes.MAPPING_SOURCE_EXISTING)
+            self.assertEqual(row["keyframe_increase_source"], policy_modes.KEYFRAME_SOURCE_MODEL)
 
     def test_each_mode_uses_its_own_cache_namespace(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

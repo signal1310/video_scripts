@@ -24,7 +24,6 @@ from scripts.frame_analysis_common import (  # noqa: E402
     STDERR_KEEP_CHARS,
     Cache,
     ClipFacts,
-    CommandOutcome,
     Env,
 )
 from scripts.measure_5d_quality import (  # noqa: E402
@@ -50,6 +49,7 @@ from scripts.policy_metrics import (  # noqa: E402
     missing_metrics,
     paired_time_seconds,
     parse_curve_log,
+    parse_md5_line,
     parse_packet_bytes,
     parse_xpsnr_y,
     point_measured,
@@ -130,11 +130,6 @@ def subprocess_runner(args: list[str], work_dir: Path) -> RunResult:
         completed.stderr.decode("utf-8", errors="replace")[-STDERR_KEEP_CHARS:],
         time.monotonic() - started,
     )
-
-
-def run_result_to_outcome(result: RunResult) -> CommandOutcome:
-    """RunResult를 공통 실행 결과 형식으로 변환"""
-    return CommandOutcome(result.returncode, result.seconds, result.stderr)
 
 
 def maxrate_option(options: Sequence[tuple[str, str]]) -> int | None:
@@ -247,10 +242,6 @@ class Tool:
     def run(self, args: list[str]) -> RunResult:
         """임의의 외부 명령 실행(지표, 패킷 MD5)"""
         return self._runner(args, Path(self.env.out_dir))
-
-    def clip_size(self, facts: ClipFacts) -> int:
-        """캐시 키에 넣는 클립 파일 크기"""
-        return facts.path.stat().st_size
 
     def signature(self, encoder: str, quality: float) -> str:
         """제품 샘플 인자 서명(같은 도구 실행 안에서 한 번만 계산)"""
@@ -507,8 +498,7 @@ def measure_md5(
         ]
     )
     out_path.unlink(missing_ok=True)
-    lines = [line.strip() for line in digest.stdout.splitlines() if line.strip()]
-    row["md5"] = lines[-1].split("=")[-1] if lines else None
+    row["md5"] = parse_md5_line(digest.stdout)
     if digest.returncode != 0:
         row["exit_code"] = digest.returncode
         row["stderr_tail"] = digest.stderr[-FAILURE_TAIL_CHARS:]

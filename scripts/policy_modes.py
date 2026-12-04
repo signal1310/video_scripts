@@ -32,6 +32,7 @@ from scripts.measure_policy import (
 )
 from scripts.policy_alloc import clip_selection, summary_selection
 from scripts.policy_metrics import max_keyframe_gap, parse_md5_line, parse_packet_times
+from scripts.policy_reference import map_selector, primary_video_index
 
 from src.core.config import ClassifierConfig
 from src.core.encode.encode_plan import (
@@ -70,7 +71,9 @@ LEVEL_MAXRATES_KBPS: tuple[int, ...] = (60_000, 80_000, 120_000)
 SCALER_ALGORITHMS: tuple[str, ...] = ("bicubic", "lanczos", "spline")
 ACCURATE_RND_SUFFIX: str = "+accurate_rnd"
 SCALE_TIER_KEY: str = "1080p"
-BASE_ENCODER: str = "hevc_nvenc"
+# - constants 행에서 다시 맞추지 않고 기존 상수/모델 값을 그대로 옮긴 열의 출처 표시
+MAPPING_SOURCE_EXISTING: str = "existing-mapping"
+KEYFRAME_SOURCE_MODEL: str = "model-value"
 EXTRADATA_LINE_RE: re.Pattern[str] = re.compile(r"^[0-9a-f]{8}: (.{0,39})")
 # - 4.2절 디코더 일치 명령: 10비트 표본의 하위 비트 차이가 8비트로 깎이지 않도록 양쪽을 yuv420p10le로 맞춤
 DECODE_PIXEL_FORMAT: str = "yuv420p10le"
@@ -397,8 +400,11 @@ def run_level(tool: Tool, *, encoder: str, clips: Sequence[Path]) -> list[dict[s
 
 
 
-def decode_args(tool: Tool, path: Path, *, hardware: bool) -> list[str]:
-    """한 구간을 디코딩해 원본 화소 MD5를 내는 FFmpeg 인자(하드웨어 자동 디코딩 여부)"""
+def decode_args(tool: Tool, path: Path, *, hardware: bool, video_index: int | None = None) -> list[str]:
+    """한 구간을 디코딩해 원본 화소 MD5를 내는 FFmpeg 인자(하드웨어 자동 디코딩 여부)
+
+    - `video_index`는 커버 아트를 제외한 주 영상 스트림 인덱스(제품과 같은 스트림을 디코딩)
+    """
     start_sec, duration_sec = tool.segment(path)
     args = [tool.env.ffmpeg, "-hide_banner", "-nostdin", "-v", "error"]
     if hardware:
@@ -411,7 +417,7 @@ def decode_args(tool: Tool, path: Path, *, hardware: bool) -> list[str]:
         "-t",
         f"{duration_sec:.3f}",
         "-map",
-        "0:v:0",
+        map_selector(video_index),
         "-c:v",
         "rawvideo",
         "-pix_fmt",
@@ -423,9 +429,11 @@ def decode_args(tool: Tool, path: Path, *, hardware: bool) -> list[str]:
     return args
 
 
-def decode_once(tool: Tool, path: Path, *, hardware: bool) -> tuple[str | None, float]:
+def decode_once(
+    tool: Tool, path: Path, *, hardware: bool, video_index: int | None = None
+) -> tuple[str | None, float]:
     """한 번 디코딩해 화소 MD5와 소요 시간을 잼(실패하면 MD5는 None)"""
-    result = tool.run(decode_args(tool, path, hardware=hardware))
+    result = tool.run(decode_args(tool, path, hardware=hardware, video_index=video_index))
     digest = parse_md5_line(result.stdout) if result.returncode == 0 else None
     return digest, round(result.seconds, 2)
 
@@ -435,17 +443,19 @@ def run_decode(tool: Tool, *, clips: Sequence[Path]) -> list[dict[str, Any]]:
 
     - 다른 모드와 같이 디코딩을 시작하기 전에 시간 예산을 보고, 다 쓰면 `stopped`만 세움
     - MD5가 없는 쪽(하드웨어 미지원 등)은 실패이고, 두 MD5가 모두 있을 때만 일치 여부를 판단함
+    - 주 영상 스트림 인덱스는 클립 정보를 로드해 정함(커버 아트가 앞에 있어도 실제 영상을 씀)
     """
     records: list[dict[str, Any]] = []
-    for path in clips:
+    for index, path in enumerate(clips):
         if tool.exhausted():
             tool.stopped = True
             return records
-        hw_md5, hw_sec = decode_once(tool, path, hardware=True)
+        video_index = primary_video_index(tool.load(path, CLIP_FIRST_INDEX + index))
+        hw_md5, hw_sec = decode_once(tool, path, hardware=True, video_index=video_index)
         if tool.exhausted():
             tool.stopped = True
             return records
-        sw_md5, sw_sec = decode_once(tool, path, hardware=False)
+        sw_md5, sw_sec = decode_once(tool, path, hardware=False, video_index=video_index)
         equal = None if hw_md5 is None or sw_md5 is None else hw_md5 == sw_md5
         records.append(
             {
@@ -650,17 +660,29 @@ def current_point(
     quality: float,
     *,
     purpose: str,
+    variant: Variant | None = None,
 ) -> dict[str, Any] | None:
-    """현행 인자 한 점(constants, baseline용)"""
+    """현행 인자 한 점(constants, baseline용)
+
+    - `variant`를 주면 그 변형 인자로 잼(`--variant` 후보를 재는 constants)
+    """
     return measure_once(
         tool,
         clip,
         path,
         encoder,
-        Variant(BASE_VARIANT_NAME, ()),
+        variant if variant is not None else Variant(BASE_VARIANT_NAME, ()),
         quality,
         purpose=purpose,
     )
+
+
+def constants_variant(variants: Sequence[Variant]) -> Variant:
+    """`constants`가 잴 변형(넘어온 후보 중 첫 옵션 변형, 없으면 현행 인자)"""
+    for variant in variants:
+        if variant.options:
+            return variant
+    return Variant(BASE_VARIANT_NAME, ())
 
 
 def run_constants(
@@ -668,14 +690,19 @@ def run_constants(
     *,
     encoder: str,
     clips: Sequence[Path],
+    variants: Sequence[Variant] = (),
     qualities: Sequence[float] = QUALITY_GRID,
 ) -> list[dict[str, Any]]:
-    """채택 인자로 K, 매핑, 크기 계수, 키프레임 증가율(4.4절 constants)
+    """측정 변형의 K, 크기 계수와 기존 상수(매핑, 키프레임 증가율)(4.4절 constants)
 
+    - `variants` 후보가 있으면 그 변형 인자로 재고, 없으면 제품 인자 그대로 잼
     - K와 크기 계수는 `fit_quality_slope_k`, `median_size_ratio`로만 계산
+    - 매핑은 `ENCODER_QUALITY_MAPPINGS` 값, 키프레임 증가율은 제품 용량 모델 값이라 다시 맞추지 않고
+      `mapping_source`, `keyframe_increase_source`로 출처를 남김
     - 표본마다 크기가 달라 K, 키프레임 증가율은 표본별 값의 중앙값을 씀
     """
     config = config_for(encoder)
+    variant = constants_variant(variants)
     slopes: list[float] = []
     actual_bytes: list[float] = []
     predicted_bytes: list[float] = []
@@ -691,7 +718,7 @@ def run_constants(
         points: list[tuple[float, float]] = []
         actual = 0.0
         for quality in qualities:
-            point = current_point(tool, clip, path, encoder, quality, purpose="curve")
+            point = current_point(tool, clip, path, encoder, quality, purpose="curve", variant=variant)
             if point is None:
                 return []
             size = measured_bytes(point, duration_sec)
@@ -721,10 +748,13 @@ def run_constants(
     return [
         {
             "encoder": encoder,
+            "measured_variant": variant.name,
             "k": rounded(median_or_none(slopes)),
             "mapping": None if mapping is None else {"slope": mapping[0], "offset": mapping[1]},
+            "mapping_source": MAPPING_SOURCE_EXISTING if mapping is not None else None,
             "size_factor": rounded(median_size_ratio(actual_bytes, predicted_bytes)),
             "keyframe_increase": rounded(median_or_none(increases)),
+            "keyframe_increase_source": KEYFRAME_SOURCE_MODEL if increases else None,
             "clips": sorted(labels),
             "residuals": residuals,
         }
@@ -780,7 +810,7 @@ def dispatch(
     """하위 명령 하나를 실행해 결과 행 목록을 돌려줌(4.4절 명령 표)
 
     - 접두사가 있으면 그 접두사로, 없으면 `--set` 배정 표본으로 클립을 고름
-    - 변형을 받는 명령(noop, curve, summary)만 `variants`를 쓰고 나머지는 명령별 변형을 만듬
+    - 변형을 받는 명령(noop, curve, summary, constants)만 `variants`를 쓰고 나머지는 명령별 변형을 만듬
     """
     if command == "summary":
         try:
@@ -813,6 +843,6 @@ def dispatch(
     if command == "decode":
         return run_decode(tool, clips=clips)
     if command == "constants":
-        return run_constants(tool, encoder=encoder, clips=clips)
+        return run_constants(tool, encoder=encoder, clips=clips, variants=variants)
     return run_baseline(tool, encoder=encoder, clips=clips)
 

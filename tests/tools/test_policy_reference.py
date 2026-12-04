@@ -7,7 +7,9 @@ from pathlib import Path
 from scripts.frame_analysis_common import ClipFacts, CommandOutcome, Env
 from scripts.policy_reference import (
     build_reference_args,
+    map_selector,
     pending_path,
+    primary_video_index,
     reference_name,
     reference_pixel_format,
     reference_segment,
@@ -17,8 +19,10 @@ from src.core.encode.stream_layout import KIND_VIDEO, StreamInfo, StreamLayout
 from src.core.models import VideoProps
 
 
-def make_facts(path: Path, *, pix_fmt: str = "yuv420p", bits_per_raw_sample: int = 8) -> ClipFacts:
-    """ffprobe 없이 만든 클립 정보(픽셀 형식만 다르게)"""
+def make_facts(
+    path: Path, *, pix_fmt: str = "yuv420p", bits_per_raw_sample: int = 8, video_index: int = 0
+) -> ClipFacts:
+    """ffprobe 없이 만든 클립 정보(픽셀 형식과 주 영상 스트림 인덱스만 다르게)"""
     props = VideoProps(
         filename=path.name,
         width=3840,
@@ -32,13 +36,32 @@ def make_facts(path: Path, *, pix_fmt: str = "yuv420p", bits_per_raw_sample: int
         codec="hevc",
     )
     video = StreamInfo(
-        index=0,
+        index=video_index,
         kind=KIND_VIDEO,
         codec_name="hevc",
         pix_fmt=pix_fmt,
         bits_per_raw_sample=bits_per_raw_sample,
     )
     return ClipFacts(index=0, path=path, props=props, layout=StreamLayout(streams=(video,)))
+
+
+def make_cover_facts(path: Path) -> ClipFacts:
+    """커버 아트(첨부 이미지)가 첫 영상 스트림이고 실제 영상이 그 뒤에 있는 클립 정보"""
+    props = VideoProps(
+        filename=path.name,
+        width=3840,
+        height=2160,
+        rotate_type=0,
+        fps=30.0,
+        vid_kbps=5000,
+        aud_kbps=128,
+        vid_size_MB=10.0,
+        duration=20.0,
+        codec="hevc",
+    )
+    cover = StreamInfo(index=0, kind=KIND_VIDEO, codec_name="mjpeg", is_attached_pic=True)
+    video = StreamInfo(index=1, kind=KIND_VIDEO, codec_name="hevc", pix_fmt="yuv420p", bits_per_raw_sample=8)
+    return ClipFacts(index=0, path=path, props=props, layout=StreamLayout(streams=(cover, video)))
 
 
 class FakeReferenceRunner:
@@ -71,19 +94,40 @@ class ReferenceArgsTests(unittest.TestCase):
     """무손실 인자를 직접 만들고 제품 품질 매핑에 기대지 않는지"""
 
     def test_exact_lossless_arguments(self) -> None:
+        facts = make_facts(Path("in.mp4"))
         args = build_reference_args(
-            "ffmpeg", "in.mp4", "out.mp4", 10.0, 6.0, reference_pixel_format(make_facts(Path("in.mp4")))
+            "ffmpeg", "in.mp4", "out.mp4", 10.0, 6.0, reference_pixel_format(facts), video_index=primary_video_index(facts)
         )
         self.assertEqual(
             args,
             [
                 "ffmpeg", "-hide_banner", "-nostdin", "-y",
                 "-ss", "10.000", "-i", "in.mp4", "-t", "6.000",
-                "-map", "0:v:0", "-an", "-sn", "-dn",
+                "-map", "0:0", "-an", "-sn", "-dn",
                 "-c:v", "libx264", "-crf", "0", "-pix_fmt", "yuv420p",
                 "-fps_mode", "passthrough", "out.mp4",
             ],
         )
+
+    def test_cover_art_is_skipped_in_favour_of_the_real_video(self) -> None:
+        # - 커버 아트가 v:0이면 `-map 0:v:0`이 이미지를 뽑으므로 주 영상 인덱스를 그대로 넘김
+        facts = make_cover_facts(Path("in.mp4"))
+        args = build_reference_args(
+            "ffmpeg", "in.mp4", "out.mp4", 10.0, 6.0, reference_pixel_format(facts), video_index=primary_video_index(facts)
+        )
+        self.assertEqual(args[args.index("-map") + 1], "0:1")
+
+    def test_primary_video_index_skips_attached_picture(self) -> None:
+        self.assertEqual(primary_video_index(make_facts(Path("a.mp4"))), 0)
+        self.assertEqual(primary_video_index(make_cover_facts(Path("a.mp4"))), 1)
+        no_video = ClipFacts(
+            index=0, path=Path("a.mp4"), props=make_facts(Path("a.mp4")).props, layout=StreamLayout(streams=())
+        )
+        self.assertIsNone(primary_video_index(no_video))
+
+    def test_map_selector_falls_back_to_first_video_stream(self) -> None:
+        self.assertEqual(map_selector(None), "0:v:0")
+        self.assertEqual(map_selector(2), "0:2")
 
     def test_ten_bit_arguments_keep_precision(self) -> None:
         facts = make_facts(Path("in.mp4"), pix_fmt="yuv420p10le", bits_per_raw_sample=10)
@@ -201,7 +245,7 @@ class ReferenceSegmentTests(unittest.TestCase):
             failing = FakeReferenceRunner(returncode=1, partial_bytes=b"partial")
             env.encode_runner = failing  # type: ignore[assignment]
             self.assertIsNone(reference_segment(env, make_facts(clip), 10.0, 6.0))
-            cache_path = Path(directory, reference_name(make_facts(clip), 10.0, 6.0, "yuv420p"))
+            cache_path = Path(directory, reference_name(make_facts(clip), 10.0, 6.0, "yuv420p", 0))
             self.assertFalse(cache_path.exists())
             self.assertFalse(pending_path(cache_path).exists())
             # - 다시 실행하면 기준 구간을 새로 인코딩해 완성본을 만듦
@@ -220,7 +264,7 @@ class ReferenceSegmentTests(unittest.TestCase):
             clip = directory / "video7.mp4"
             clip.write_bytes(b"0" * 10)
             env = build_env(directory)
-            cache_path = Path(directory, reference_name(make_facts(clip), 10.0, 6.0, "yuv420p"))
+            cache_path = Path(directory, reference_name(make_facts(clip), 10.0, 6.0, "yuv420p", 0))
             # - 중단된 인코딩이 남긴 임시 파일과 캐시 위치의 빈 파일을 모두 무시함
             pending_path(cache_path).write_bytes(b"stale-temp")
             cache_path.write_bytes(b"")
@@ -233,13 +277,28 @@ class ReferenceSegmentTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), b"0" * 32)
             self.assertFalse(pending_path(cache_path).exists())
 
-    def test_name_includes_size_and_pixel_format(self) -> None:
+    def test_name_includes_size_pixel_format_and_video_index(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
             clip = directory / "video7.mp4"
             clip.write_bytes(b"0" * 10)
-            name = reference_name(make_facts(clip), 10.0, 6.0, "yuv420p")
-            self.assertEqual(name, "ref_lossless_video7_10_yuv420p_10_6.mp4")
+            name = reference_name(make_facts(clip), 10.0, 6.0, "yuv420p", 0)
+            self.assertEqual(name, "ref_lossless_video7_10_yuv420p_v0_10_6.mp4")
+            # - 커버 아트 뒤 영상은 인덱스가 달라 같은 표본이라도 옛 기준 구간을 재사용하지 않음
+            cover_name = reference_name(make_cover_facts(clip), 10.0, 6.0, "yuv420p", 1)
+            self.assertEqual(cover_name, "ref_lossless_video7_10_yuv420p_v1_10_6.mp4")
+
+    def test_cover_art_segment_maps_the_real_video_stream(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            clip = directory / "video7.mp4"
+            clip.write_bytes(b"0" * 10)
+            env = build_env(directory)
+            runner = FakeReferenceRunner()
+            env.encode_runner = runner  # type: ignore[assignment]
+            path = reference_segment(env, make_cover_facts(clip), 10.0, 6.0)
+            self.assertIsNotNone(path)
+            self.assertEqual(runner.calls[0][runner.calls[0].index("-map") + 1], "0:1")
 
 
 class ToolReferenceWiringTests(unittest.TestCase):

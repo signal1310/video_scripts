@@ -26,6 +26,21 @@ def reference_pixel_format(facts: ClipFacts) -> str:
     return TEN_BIT_PIXEL_FORMAT if facts.layout.is_10bit else EIGHT_BIT_PIXEL_FORMAT
 
 
+def primary_video_index(facts: ClipFacts) -> int | None:
+    """커버 아트(첨부 이미지)를 제외한 첫 영상 스트림의 절대 인덱스
+
+    - 제품(`stream_layout.primary_video`)과 같은 스트림을 골라야 커버 아트가 앞에 있어도 실제 영상을 뽑음
+    - 영상 스트림이 없으면 None
+    """
+    video = facts.layout.primary_video
+    return None if video is None else video.index
+
+
+def map_selector(video_index: int | None) -> str:
+    """기준 구간과 디코더 명령의 `-map` 값(주 영상 스트림 인덱스, 없으면 첫 영상 스트림)"""
+    return "0:v:0" if video_index is None else f"0:{video_index}"
+
+
 def reference_codec_args(pixel_format: str) -> list[str]:
     """픽셀 형식별 참 무손실 인코더 인자"""
     if pixel_format == TEN_BIT_PIXEL_FORMAT:
@@ -33,10 +48,13 @@ def reference_codec_args(pixel_format: str) -> list[str]:
     return ["-c:v", "libx264", "-crf", LOSSLESS_CRF]
 
 
-def reference_name(facts: ClipFacts, start_sec: float, duration_sec: float, pixel_format: str) -> str:
-    """기준 구간 파일 이름(원본 크기와 픽셀 형식을 넣어 옛 파일을 재사용하지 않음)"""
+def reference_name(
+    facts: ClipFacts, start_sec: float, duration_sec: float, pixel_format: str, video_index: int | None = None
+) -> str:
+    """기준 구간 파일 이름(원본 크기, 픽셀 형식, 주 영상 인덱스를 넣어 옛 파일을 재사용하지 않음)"""
     size = facts.path.stat().st_size
-    return f"{REFERENCE_PREFIX}_{facts.label}_{size}_{pixel_format}_{start_sec:.0f}_{duration_sec:.0f}.mp4"
+    index = "none" if video_index is None else str(video_index)
+    return f"{REFERENCE_PREFIX}_{facts.label}_{size}_{pixel_format}_v{index}_{start_sec:.0f}_{duration_sec:.0f}.mp4"
 
 
 def build_reference_args(
@@ -46,6 +64,8 @@ def build_reference_args(
     start_sec: float,
     duration_sec: float,
     pixel_format: str,
+    *,
+    video_index: int | None = None,
 ) -> list[str]:
     """짧은 구간을 무손실로 뽑는 FFmpeg 인자(제품 품질 매핑을 거치지 않음)"""
     return [
@@ -60,7 +80,7 @@ def build_reference_args(
         "-t",
         f"{max(0.1, duration_sec):.3f}",
         "-map",
-        "0:v:0",
+        map_selector(video_index),
         "-an",
         "-sn",
         "-dn",
@@ -93,13 +113,24 @@ def reference_segment(env: Env, facts: ClipFacts, start_sec: float, duration_sec
     - 인코딩은 같은 폴더의 임시 파일로 받고, 성공 뒤에만 캐시 경로로 옮김
     """
     pixel_format = reference_pixel_format(facts)
-    out_path = Path(env.out_dir, reference_name(facts, start_sec, duration_sec, pixel_format))
+    video_index = primary_video_index(facts)
+    out_path = Path(
+        env.out_dir, reference_name(facts, start_sec, duration_sec, pixel_format, video_index)
+    )
     if is_complete(out_path):
         return out_path
     temp_path = pending_path(out_path)
     out_path.unlink(missing_ok=True)
     temp_path.unlink(missing_ok=True)
-    args = build_reference_args(env.ffmpeg, str(facts.path), str(temp_path), start_sec, duration_sec, pixel_format)
+    args = build_reference_args(
+        env.ffmpeg,
+        str(facts.path),
+        str(temp_path),
+        start_sec,
+        duration_sec,
+        pixel_format,
+        video_index=video_index,
+    )
     outcome = env.encode_runner(args, str(env.out_dir))
     if outcome.returncode != 0 or not is_complete(temp_path):
         temp_path.unlink(missing_ok=True)

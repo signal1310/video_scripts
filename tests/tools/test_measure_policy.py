@@ -1,9 +1,11 @@
 """정책 측정 도구 검증: 캐시 키 구성, 두 번째 실행 무프로세스, 시간 예산, 판정 키
 
 - 실제 FFmpeg를 시작하지 않고 가짜 실행기로 파일만 만들거나 MD5 줄을 돌려줌
+- 실제 FFmpeg 검증(`RealFfmpegGeometryTests`)은 `POLICY_REAL_FFMPEG_TESTS=1`일 때만 실행
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -1074,8 +1076,124 @@ class SummaryExtensionTests(unittest.TestCase):
             self.assertAlmostEqual(time_ratio_of([row]), 1.0, places=6)
 
 
+VMAF_LOG: str = (
+    '{"frames": [{"metrics": {"vmaf": 85.0}}, {"metrics": {"vmaf": 86.0}}],'
+    ' "pooled_metrics": {"vmaf": {"mean": 85.5}, "neg": {"mean": 84.0},'
+    ' "cambi": {"mean": 0.9}, "float_ssim": {"mean": 0.97}}}'
+)
+# - 실제 FFmpeg 실행이 필요한 검증만 켜는 환경 변수(기본 단위 테스트는 가짜 실행기만 씀)
+REAL_FFMPEG_ENV: str = "POLICY_REAL_FFMPEG_TESTS"
+# - 실제 FFmpeg가 크기 불일치로 실패할 때 내는 마지막 줄들
+MISMATCH_STDERR: str = (
+    "[Parsed_libvmaf_4 @ 000001] Error reinitializing filters!\n"
+    "[fc#0 @ 000002] Task finished with error code: -22 (Invalid argument)\n"
+    "Conversion failed!"
+)
+
+
+def real_ffmpeg_enabled() -> bool:
+    """실제 FFmpeg 검증을 켰는지"""
+    return os.environ.get(REAL_FFMPEG_ENV, "").strip() not in ("", "0")
+
+
+class MetricCommandRunner:
+    """지표 명령 출력만 돌려주고 넘어온 FFmpeg 인자를 기록하는 가짜 실행기
+
+    - libvmaf 명령이면 로그 파일을 만들고, xpsnr 명령이면 XPSNR 줄을 돌려줘 지표가 모두 채워지게 함
+    """
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    def __call__(self, args: list[str], work_dir: Path) -> RunResult:
+        self.calls.append(args)
+        joined = " ".join(args)
+        if "libvmaf" in joined:
+            Path(work_dir, measure_policy.LOG_NAME_CURVE).write_text(VMAF_LOG, encoding="utf-8")
+            return RunResult(0, "", "", 0.1)
+        if "xpsnr" in joined:
+            return RunResult(0, "", XPSNR_LINE, 0.1)
+        return RunResult(0, "", "unexpected command", 0.1)
+
+    def filter_graph(self, marker: str) -> str:
+        """`marker`(libvmaf, xpsnr) 명령이 받은 lavfi 필터 그래프"""
+        call = next(call for call in self.calls if marker in " ".join(call))
+        return call[call.index("-lavfi") + 1]
+
+
 class SyntheticGeometryTests(unittest.TestCase):
-    """축소 변형과 10비트 원본에서 지표가 같은 크기와 정밀도로 도는지(짧은 합성 픽스처)"""
+    """축소 변형과 10비트 원본에서 지표 명령이 같은 크기와 정밀도로 만들어지는지(가짜 실행기)"""
+
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        self.directory = Path(self._temp.name)
+
+    def tearDown(self) -> None:
+        self._temp.cleanup()
+
+    def _tool(self) -> tuple[Tool, MetricCommandRunner]:
+        runner = MetricCommandRunner()
+        env = Env(clips_dir=self.directory, out_dir=self.directory, ffmpeg="ffmpeg", ffprobe="ffprobe")
+        return Tool(env, runner=runner, ffmpeg_version="ffmpeg test"), runner
+
+    def _paths(self) -> tuple[Path, Path]:
+        source = self.directory / "src8.mp4"
+        distorted = self.directory / "dist8.mp4"
+        source.write_bytes(b"0" * 10)
+        distorted.write_bytes(b"0" * 10)
+        return source, distorted
+
+    def test_downscaled_variant_gets_metrics_at_reference_geometry(self) -> None:
+        source, distorted = self._paths()
+        tool, runner = self._tool()
+        facts = make_sized_facts(source, width=320, height=180, ten_bit=False)
+        metrics, ok, detail = measure_policy.measure_curve_metrics(tool, distorted, source, facts)
+        self.assertTrue(ok, detail)
+        self.assertIsNotNone(metrics.neg)
+        self.assertIsNotNone(metrics.xpsnr_y)
+        # - 축소 변형이 원본 크기로 되돌아가 비교되고, 8비트는 정밀도 변환이 없음
+        for marker in ("libvmaf", "xpsnr"):
+            graph = runner.filter_graph(marker)
+            self.assertIn("[0:v]scale=320:180:flags=bicubic", graph)
+            self.assertNotIn("format=", graph)
+
+    def test_ten_bit_variant_compares_at_ten_bit_precision(self) -> None:
+        source, distorted = self._paths()
+        tool, runner = self._tool()
+        facts = make_sized_facts(source, width=320, height=180, ten_bit=True)
+        metrics, ok, detail = measure_policy.measure_curve_metrics(tool, distorted, source, facts)
+        self.assertTrue(ok, detail)
+        self.assertIsNotNone(metrics.neg)
+        self.assertIsNotNone(metrics.vmaf)
+        for marker in ("libvmaf", "xpsnr"):
+            graph = runner.filter_graph(marker)
+            self.assertIn("[0:v]scale=320:180:flags=bicubic,format=yuv420p10le", graph)
+
+    def test_mismatched_geometry_without_alignment_fails(self) -> None:
+        # - 크기 맞춤이 빠진 그래프가 실패하면 그 이유(ffmpeg stderr)를 지표 실패 사유로 남기는지
+        class MismatchRunner(MetricCommandRunner):
+            def __call__(self, args: list[str], work_dir: Path) -> RunResult:
+                if "libvmaf" in " ".join(args):
+                    self.calls.append(args)
+                    return RunResult(1, "", MISMATCH_STDERR, 0.1)
+                return super().__call__(args, work_dir)
+
+        source, distorted = self._paths()
+        runner = MismatchRunner()
+        env = Env(clips_dir=self.directory, out_dir=self.directory, ffmpeg="ffmpeg", ffprobe="ffprobe")
+        tool = Tool(env, runner=runner, ffmpeg_version="ffmpeg test")
+        # - 정렬 없는 그래프에는 scale이 없고, 그 명령이 실패하면 실패 사유가 남음
+        self.assertNotIn("scale=", metric_filter("vmaf_v0.6.1", "bad.json"))
+        facts = make_sized_facts(source, width=320, height=180, ten_bit=False)
+        _metrics, ok, detail = measure_policy.measure_curve_metrics(tool, distorted, source, facts)
+        self.assertFalse(ok)
+        self.assertIn("vmaf 실행 실패", detail)
+        self.assertIn("Error reinitializing filters", detail)
+
+
+@unittest.skipUnless(real_ffmpeg_enabled(), f"실제 FFmpeg 검증은 {REAL_FFMPEG_ENV}=1일 때만 실행")
+class RealFfmpegGeometryTests(unittest.TestCase):
+    """짧은 합성 픽스처로 실제 지표 명령이 도는지(옵트인, 기본 테스트는 시작하지 않음)"""
 
     def setUp(self) -> None:
         if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
@@ -1145,6 +1263,8 @@ class SyntheticGeometryTests(unittest.TestCase):
             ]
         )
         self.assertNotEqual(result.returncode, 0)
+        # - 실패 이유가 크기 불일치(필터 재초기화)임을 문구로 확인
+        self.assertIn("Error reinitializing filters", result.stderr)
 
 
 if __name__ == "__main__":

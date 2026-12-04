@@ -26,10 +26,13 @@ def tune_rows(rates: list[float | None], **extra: float | None) -> list[dict[str
 
 
 class BdRateTests(unittest.TestCase):
-    """BD-Rate 수용 기준: 동일, 10%차, 겹침 없음, 3점, 좌우 교환"""
+    """BD-Rate 수용 기준: 동일, 10%차, 겹침 없음, 3점, 좌우 교환, 경계 겹침"""
 
     def test_identical_curves_are_zero(self) -> None:
-        self.assertAlmostEqual(bd_rate(REFERENCE, REFERENCE) or 0.0, 0.0, delta=1e-6)
+        value = bd_rate(REFERENCE, REFERENCE)
+        self.assertIsNotNone(value)
+        assert value is not None
+        self.assertAlmostEqual(value, 0.0, delta=1e-6)
 
     def test_ten_percent_less_bitrate_is_minus_ten(self) -> None:
         value = bd_rate(REFERENCE, scaled(REFERENCE, 0.9))
@@ -47,12 +50,28 @@ class BdRateTests(unittest.TestCase):
         other = [(kbps, metric + 40.0) for kbps, metric in REFERENCE]
         self.assertIsNone(bd_rate(REFERENCE, other))
 
+    def test_empty_curve_is_none(self) -> None:
+        self.assertIsNone(bd_rate([], REFERENCE))
+        self.assertIsNone(bd_rate(REFERENCE, []))
+
     def test_three_point_curves_are_none(self) -> None:
         self.assertIsNone(bd_rate(REFERENCE[:3], scaled(REFERENCE[:3], 0.9)))
 
     def test_points_that_do_not_increase_are_dropped(self) -> None:
         saturated = [*REFERENCE, (8000.0, 94.0)]
-        self.assertAlmostEqual(bd_rate(REFERENCE, saturated) or 0.0, 0.0, delta=1e-6)
+        value = bd_rate(REFERENCE, saturated)
+        self.assertIsNotNone(value)
+        assert value is not None
+        self.assertAlmostEqual(value, 0.0, delta=1e-6)
+
+    def test_exact_half_overlap_is_accepted(self) -> None:
+        # - 짧은 곡선 범위(30)의 정확히 50%(15)만 겹치면 통과(경계는 이상 포함)
+        reference = [(1000.0, 70.0), (1500.0, 80.0), (2000.0, 90.0), (2500.0, 100.0)]
+        candidate = [(900.0, 85.0), (1300.0, 95.0), (1900.0, 105.0), (2900.0, 115.0)]
+        self.assertIsNotNone(bd_rate(reference, candidate))
+        # - 겹침이 15에 못 미치면(14.9) None
+        narrow = [(900.0, 85.1), (1300.0, 95.0), (1900.0, 105.0), (2900.0, 115.2)]
+        self.assertIsNone(bd_rate(reference, narrow))
 
 
 class JudgeTests(unittest.TestCase):
@@ -78,6 +97,15 @@ class JudgeTests(unittest.TestCase):
 
     def test_allocated_default_is_row_count(self) -> None:
         self.assertEqual(judge(tune_rows([-9.0] * 7), [], 1.0), "ADOPT")
+
+    def test_allocation_ten_needs_seven_measured(self) -> None:
+        # - 10 * 0.70 = 7.0, 측정 7개는 통과(경계는 이상 포함), 6개는 표본 부족
+        self.assertEqual(judge(tune_rows([-9.0] * 7), [], 1.0, allocated_tune=10), "ADOPT")
+        self.assertEqual(decide(tune_rows([-9.0] * 6), [], 1.0, allocated_tune=10)[1], "sample-shortage")
+
+    def test_empty_tune_rows_are_sample_shortage(self) -> None:
+        self.assertEqual(decide([], [], 1.0), ("KEEP", "sample-shortage"))
+        self.assertEqual(decide([], [], 1.0, allocated_tune=10), ("KEEP", "sample-shortage"))
 
     def test_exact_three_percent_is_not_small_gain(self) -> None:
         self.assertEqual(judge(tune_rows([-3.0] * 10), [], 1.0), "ADOPT")

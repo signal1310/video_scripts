@@ -338,6 +338,9 @@ class VideoTableView(QTableView):
         if hidden and not was_hidden and (width := self.columnWidth(col_idx)) > 0:
             self._last_col_widths[col_idx] = width
         super().setColumnHidden(col_idx, hidden)
+        if not hidden and was_hidden:
+            # - 숨긴 동안 잰 내용 폭이 없으므로, 다시 보이면 그 열의 폭을 재도록 예약
+            self._width_timer.start()
         if not hidden and was_hidden and remembered > 0 and self.columnWidth(col_idx) != remembered:
             self._set_col_width_programmatic(col_idx, remembered)
             if col_idx != VideoTableModel.COL_NAME:
@@ -371,16 +374,34 @@ class VideoTableView(QTableView):
         self._width_timer.start()
 
     def _refresh_content_widths(self) -> None:
+        """지금 보이는 열의 내용 폭만 다시 재고 적용
+
+        - 숨긴 열은 값 읽기(예정 명령의 파일 확인 등)가 비싸므로 재지 않고, 다시 표시할 때 재측정을 예약
+        """
         self._content_widths = measure_column_content_widths(
-            self.table_model, self.font(), self._text_widths
+            self.table_model,
+            self.font(),
+            self._text_widths,
+            skip_columns=self._hidden_columns(),
         )
         self._apply_column_widths()
         self.fit_name_column_to_contents()
 
+    def _hidden_columns(self) -> frozenset[int]:
+        """지금 숨긴 열 집합"""
+        return frozenset(
+            col
+            for col in range(self.table_model.columnCount())
+            if self.isColumnHidden(col)
+        )
+
     def _apply_column_widths(self) -> None:
-        """열별 최소 폭과 내용 폭 중 큰 값을 적용하고 사용자가 조절한 열은 현재 폭 이상을 유지"""
+        """열별 최소 폭과 내용 폭 중 큰 값을 적용하고 사용자가 조절한 열은 현재 폭 이상을 유지
+
+        - 숨긴 열은 내용 폭을 재지 않으므로 건드리지 않고, 숨기기 전 폭을 그대로 기억에 남겨 다시 표시할 때 씀
+        """
         for col in range(self.table_model.columnCount()):
-            if col == VideoTableModel.COL_NAME:
+            if col == VideoTableModel.COL_NAME or self.isColumnHidden(col):
                 continue
             floor = max(self.MIN_COL_WIDTHS.get(col, 0), self._content_widths.get(col, 0))
             target = max(floor, self.column_width_for_state(col)) if col in self._user_resized_cols else floor

@@ -113,5 +113,25 @@ class TestDeferredColumnWidths(GuiTestCase):
         self.assertGreater(view.columnWidth(VideoTableModel.COL_OUT_BITRATE), 0)
 
 
+class TestHiddenColumnWidthSkipping(GuiTestCase):
+    """숨긴 열은 내용 폭을 재지 않고, 다시 표시하면 재측정을 예약함을 검증"""
+
+    def test_hidden_columns_are_not_measured_but_unhiding_reschedules(self) -> None:
+        view = VideoTableView()
+        view.resize(1200, 600)
+        view.show()
+        self.addCleanup(view.close)
+        view.table_model.set_data_source(_evaluations(_ROW_COUNT), root_dir="C:/work")
+        _APP.processEvents()
+        hidden = VideoTableModel.COL_FFMPEG_ARGS
+        self.assertTrue(view.isColumnHidden(hidden))
+        self.assertNotIn(hidden, view._content_widths)
+        view.setColumnHidden(hidden, False)
+        self.assertTrue(view._width_timer.isActive())
+        _APP.processEvents()
+        self.assertIn(hidden, view._content_widths)
+        self.assertGreater(view.columnWidth(hidden), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

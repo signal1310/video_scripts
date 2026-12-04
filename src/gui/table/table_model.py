@@ -329,6 +329,23 @@ class VideoTableModel(QAbstractTableModel):
             return self._evaluations[row]
         return None
 
+    def evaluation_at(self, row: int) -> VideoEvaluation | None:
+        """지정 표시 행의 VideoEvaluation을 역할 조회 없이 반환
+
+        - 그룹 재구성처럼 행마다 평가가 필요한 경로가 `data()`의 역할 비교 연쇄를 거치지 않게 함
+        """
+        return self.get_evaluation_row(row)
+
+    def display_text_at(self, row: int, col: int) -> Any:
+        """지정 표시 행, 열의 표시 문자열을 QModelIndex 없이 반환
+
+        - 열 폭 측정처럼 행마다 셀 표시 값만 필요한 경로가 인덱스 생성과 역할 비교를 거치지 않게 함
+        """
+        ev = self.get_evaluation_row(row)
+        if ev is None:
+            return None
+        return self._display_data(ev, col)
+
     def get_sort_value(self, row: int, col: int) -> Any:
         """지정 행, 열의 정렬 기준 값을 QModelIndex 생성 없이 반환"""
         if not 0 <= row < len(self._order):

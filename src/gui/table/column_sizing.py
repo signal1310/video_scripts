@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont, QFontMetrics
 from PyQt6.QtWidgets import QTableView, QWidget
@@ -340,15 +342,16 @@ def _widest_cell_text(
     )
     widest = 0
     for row in range(0, row_count, stride):
-        index = model.index(row, col)
-        text = index.data(Qt.ItemDataRole.DisplayRole)
+        text = model.display_text_at(row, col)
         if not text:
             continue
         text_str = str(text)
         if shared_widths is not None:
             cell_widths = shared_widths
         else:
-            cell_font = _font_or_bold(index.data(Qt.ItemDataRole.FontRole), bold_font)
+            cell_font = _font_or_bold(
+                model.index(row, col).data(Qt.ItemDataRole.FontRole), bold_font
+            )
             cell_widths = cache.for_font(cell_font)
         widest = max(widest, bold_widths.advance(text_str), cell_widths.advance(text_str))
     return widest
@@ -360,10 +363,13 @@ def measure_column_content_widths(
     cache: TextWidthCache,
     *,
     cell_padding: int = CELL_PADDING_PX,
+    skip_columns: Collection[int] = (),
 ) -> dict[int, int]:
     """표본 행의 표시 텍스트와 헤더 단어의 최대 폭으로 파일명 열을 제외한 열별 필요 폭을 계산
 
     - 배지로 그리는 열은 델리게이트의 배지 폭도 필요 폭에 넣어 굵은 글꼴, 여백 때문에 배지가 잘리지 않게 함
+    - skip_columns는 지금 숨긴 열로, 표시되지 않는 열의 표시 값을 읽지 않아 재측정 비용을 줄임
+      (다시 표시하면 호출자가 재측정을 예약해야 그 열의 내용 폭이 반영됨)
     """
     row_count = model.rowCount()
     if row_count <= 0:
@@ -375,7 +381,7 @@ def measure_column_content_widths(
     stride = max(1, row_count // CONTENT_SAMPLE_ROWS)
     widths: dict[int, int] = {}
     for col in range(model.columnCount()):
-        if col == VideoTableModel.COL_NAME:
+        if col == VideoTableModel.COL_NAME or col in skip_columns:
             continue
         widest_text = _widest_cell_text(model, col, stride, bold_widths, bold_font, cache)
         header_text = model.headerData(

@@ -508,6 +508,53 @@ class VideoGroupProxyIncrementalTests(unittest.TestCase):
             self.assertEqual(spy.call_count, 0)
         self.assertEqual(group.group_count, 1)
 
+    def test_rebuild_reads_evaluations_without_role_dispatch(self) -> None:
+        """그룹 재구성이 행마다 EVAL_ROLE 조회를 하지 않는지 검증
+
+        - 재구성 비용이 행 수에 곱해지는 역할 비교 연쇄를 없앤 수정의 구조적 확인
+        - 폴더 묶기는 값 조회가 아예 없고, 열 묶기는 그룹 열의 표시 값만 읽음
+        - 값은 그대로여야 하므로 재구성 결과도 한 번 더 대조
+        """
+        evals = [
+            make_eval(video=make_video(filename=f"folder{i % 5}/clip{i}.mp4", codec="h264"))
+            for i in range(60)
+        ]
+        _model, proxy, group = _make_chain(evals)
+        codec_group = f"{GROUP_BY_COLUMN_PREFIX}{VideoTableModel.COL_CODEC}"
+        original_data = VideoTableModel.data
+        roles: list[int] = []
+
+        def spy_data(self: VideoTableModel, index: QModelIndex, role: int = 0) -> Any:
+            roles.append(role)
+            return original_data(self, index, role)
+
+        with mock.patch.object(VideoTableModel, "data", autospec=True, side_effect=spy_data) as data_spy:
+            group.set_group_by(GROUP_BY_FOLDER)
+            data_spy.reset_mock()
+            roles.clear()
+            group._rebuild()
+            self.assertEqual(data_spy.call_count, 0, "폴더 묶기 재구성이 셀 값을 읽음")
+            group.set_group_by(codec_group)
+            data_spy.reset_mock()
+            roles.clear()
+            group._rebuild()
+            self.assertNotIn(int(VideoTableModel.EVAL_ROLE), roles, "재구성이 역할 조회를 함")
+            self.assertLessEqual(data_spy.call_count, len(evals), "행마다 셀 값을 두 번 이상 읽음")
+            fresh = self._fresh(proxy, codec_group)
+            self.assertEqual(self._snapshot(group, proxy), self._snapshot(fresh, proxy))
+
+    def test_evaluation_accessor_matches_role_lookup(self) -> None:
+        """그룹 프록시의 직접 접근 결과가 원본 행의 EVAL_ROLE 값과 같은지 검증"""
+        model = VideoTableModel(config=ClassifierConfig())
+        model.set_data_source(_sample_evals(), root_dir=_ROOT_DIR)
+        proxy = VideoSortFilterProxyModel()
+        proxy.setSourceModel(model)
+        for row, expected in enumerate(model.evaluations):
+            self.assertIs(model.evaluation_at(row), expected)
+            self.assertIsNotNone(proxy.evaluation_at(row))
+        self.assertIsNone(model.evaluation_at(len(model.evaluations)))
+        self.assertIsNone(proxy.evaluation_at(proxy.rowCount()))
+
     def test_selection_kept_and_groups_rebuilt_only_on_rebuild(self) -> None:
         """그룹이 그대로면 선택을 보존하고, 재구성할 때만 groups_rebuilt를 내는지 검증"""
         from src.gui.table.video_table_view import VideoTableView

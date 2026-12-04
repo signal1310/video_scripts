@@ -149,11 +149,25 @@ class VideoSortFilterProxyModel(QSortFilterProxyModel):
             return []
         result: list[VideoEvaluation] = []
         for proxy_row in range(self.rowCount()):
-            src_row = self.mapToSource(self.index(proxy_row, 0)).row()
-            ev = model.get_evaluation_row(src_row)
+            ev = self.evaluation_at(proxy_row)
             if ev is not None:
                 result.append(ev)
         return result
+
+    def evaluation_at(self, proxy_row: int) -> VideoEvaluation | None:
+        """프록시 행의 평가를 역할 조회 없이 반환
+
+        - 그룹 재구성처럼 행마다 평가가 필요한 경로가 `data(EVAL_ROLE)`의 역할 비교 연쇄를 거치지 않게 함
+        """
+        model = self.sourceModel()
+        if not isinstance(model, VideoTableModel):
+            return None
+        if not 0 <= proxy_row < self.rowCount():
+            return None
+        source_index = self.mapToSource(self.index(proxy_row, 0))
+        if not source_index.isValid():
+            return None
+        return model.get_evaluation_row(source_index.row())
 
     @property
     def sort_stack(self) -> list[tuple[int, Qt.SortOrder]]:

@@ -40,6 +40,7 @@ from src.gui.constants import FONT_TABLE_BADGE_PT, FONT_UI_FAMILY
 from src.gui.styles.icons import get_icon
 from src.gui.table.column_filters import ColumnDataType
 from src.gui.table.delegates import NameAccentDelegate
+from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.row_spans import contiguous_row_ranges
 from src.gui.table.table_columns import COL_DEF_MAP, COL_DEFS
 from src.gui.table.table_model import VideoTableModel
@@ -316,14 +317,22 @@ class VideoGroupProxyModel(QAbstractProxyModel):
         source = self.sourceModel()
         if source is None:
             return None
+        # - 표 모델과 필터 프록시는 역할 조회를 건너뛰는 직접 접근자를 제공
+        if isinstance(source, VideoSortFilterProxyModel):
+            return source.evaluation_at(source_row)
+        if isinstance(source, VideoTableModel):
+            return source.evaluation_at(source_row)
         ev = source.data(source.index(source_row, 0), VideoTableModel.EVAL_ROLE)
         return ev if isinstance(ev, VideoEvaluation) else None
 
     def _group_criteria(self, source_row: int) -> str:
         """소스 행이 속한 그룹의 표시 이름"""
+        return self._group_label_of(source_row, self._evaluation(source_row))
+
+    def _group_label_of(self, source_row: int, ev: VideoEvaluation | None) -> str:
+        """이미 읽은 평가로 그룹 표시 이름을 계산해 행마다 평가를 다시 읽지 않게 함"""
         column = parse_group_by_column(self._group_by)
         if column is None:
-            ev = self._evaluation(source_row)
             return ROOT_GROUP_LABEL if ev is None else _folder_label(ev.video.filename)
         source = self.sourceModel()
         if source is None:
@@ -348,7 +357,9 @@ class VideoGroupProxyModel(QAbstractProxyModel):
             return
         group_index_by_label: dict[str, int] = {}
         for source_row in range(count):
-            label = self._group_criteria(source_row)
+            # - 행마다 평가를 한 번만 읽어 그룹 이름과 예상 절약을 함께 계산
+            ev = self._evaluation(source_row)
+            label = self._group_label_of(source_row, ev)
             group_index = group_index_by_label.get(label)
             if group_index is None:
                 group_index = len(self._groups)
@@ -357,7 +368,7 @@ class VideoGroupProxyModel(QAbstractProxyModel):
                 self._rows_by_group.append([])
             group = self._groups[group_index]
             group.count += 1
-            saved = self._saved_mb(source_row)
+            saved = 0.0 if ev is None else ev.preview_delta_mb
             group.saved_mb += saved
             self._row_saved.append(saved)
             self._video_rows.append(group_index)

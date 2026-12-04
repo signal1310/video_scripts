@@ -3,6 +3,8 @@
 import os
 import unittest
 from dataclasses import replace
+from typing import Any
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -343,3 +345,38 @@ class EveryColumnHasMinimumWidthTests(unittest.TestCase):
         model = VideoTableModel()
         missing = [col for col in range(model.columnCount()) if col not in MIN_COL_WIDTHS]
         self.assertEqual(missing, [])
+
+
+class SkippedHiddenColumnWidthTests(unittest.TestCase):
+    """숨긴 열을 건너뛰는 폭 측정이 보이는 열 폭은 그대로 두고 그 열 값만 읽지 않는지 검증"""
+
+    def test_skipped_columns_keep_other_widths(self) -> None:
+        model = VideoTableModel()
+        model.set_data_source(_evaluations(6), root_dir="C:/work")
+        hidden = VideoTableModel.COL_SIZE
+        full = measure_column_content_widths(model, QFont(), TextWidthCache())
+        skipped = measure_column_content_widths(
+            model, QFont(), TextWidthCache(), skip_columns=frozenset({hidden})
+        )
+        self.assertNotIn(hidden, skipped)
+        for col, width in skipped.items():
+            self.assertEqual(width, full[col], f"열 {col}의 폭이 달라짐")
+
+    def test_skipped_columns_are_not_read(self) -> None:
+        """건너뛴 열의 표시 값을 읽지 않으므로 그 열 값 계산이 아예 호출되지 않는지 검증"""
+        model = VideoTableModel()
+        model.set_data_source(_evaluations(4), root_dir="C:/work")
+        hidden = VideoTableModel.COL_ENCODE_STATE
+        read: list[int] = []
+        original = model.display_text_at
+
+        def spy(row: int, col: int) -> Any:
+            read.append(col)
+            return original(row, col)
+
+        with mock.patch.object(model, "display_text_at", side_effect=spy):
+            measure_column_content_widths(
+                model, QFont(), TextWidthCache(), skip_columns=frozenset({hidden})
+            )
+        self.assertNotIn(hidden, read)
+        self.assertIn(VideoTableModel.COL_SIZE, read)

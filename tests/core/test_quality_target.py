@@ -114,9 +114,11 @@ class TestEncoderCalibration(unittest.TestCase):
         self.assertEqual(quality_bitrate_k("libsvtav1"), 9.145)
         self.assertEqual(quality_bitrate_k("unknown"), QUALITY_BITRATE_K)
         self.assertEqual(quality_bitrate_k(), QUALITY_BITRATE_K)
-        self.assertEqual(encoder_size_factor("hevc_nvenc"), 2.60)
-        self.assertEqual(encoder_size_factor("libx265"), 1.66)
-        self.assertEqual(encoder_size_factor("libsvtav1"), 3.064)
+        self.assertEqual(encoder_size_factor("hevc_nvenc"), 2.75)
+        self.assertEqual(encoder_size_factor("h264_nvenc"), 2.41)
+        self.assertEqual(encoder_size_factor("libx265"), 2.56)
+        self.assertEqual(encoder_size_factor("libx264"), 2.32)
+        self.assertEqual(encoder_size_factor("libsvtav1"), 4.305)
         self.assertEqual(encoder_size_factor("unknown"), 1.0)
         self.assertEqual(encoder_size_factor(), 1.0)
 
@@ -257,8 +259,12 @@ class TestCorrectedTargetAndMaxrate(unittest.TestCase):
 
     def test_corrected_target_applies_encoder_size_factor(self) -> None:
         """보정 목표는 모델 목표에 인코더 크기 계수를 곱한 값임을 검증"""
-        self.assertAlmostEqual(corrected_target_kbps(1500, "hevc_nvenc"), 3900.0)
-        self.assertAlmostEqual(corrected_target_kbps(1500, "libx265"), 2490.0)
+        self.assertAlmostEqual(
+            corrected_target_kbps(1500, "hevc_nvenc"), 1500 * encoder_size_factor("hevc_nvenc")
+        )
+        self.assertAlmostEqual(
+            corrected_target_kbps(1500, "libx265"), 1500 * encoder_size_factor("libx265")
+        )
         self.assertAlmostEqual(corrected_target_kbps(1500), 1500.0)
         self.assertAlmostEqual(corrected_target_kbps(1500, "unknown"), 1500.0)
 

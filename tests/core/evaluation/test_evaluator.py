@@ -36,6 +36,7 @@ from src.core.models import (
 from src.core.quality_target import (
     PROTECT_CQ_DELTA_MAX,
     corrected_target_kbps,
+    encoder_size_factor,
     general_maxrate_kbps,
     protect_cq_continuous,
     quality_size_factor,
@@ -1885,7 +1886,8 @@ class TestEncoderCalibration(unittest.TestCase):
         after = estimate_after_size_mb(
             vid, 2.5, _RATE, cap_at_original=False, codec_weight_ratio=0.8, encoder="hevc_nvenc"
         )
-        self.assertAlmostEqual(after, fixed + stream * (2.60 * min(1.0, 1.0 / 2.5, 0.8)))
+        size_factor = encoder_size_factor("hevc_nvenc")
+        self.assertAlmostEqual(after, fixed + stream * (size_factor * min(1.0, 1.0 / 2.5, 0.8)))
 
     def test_keyframe_exceeded_expected_size_is_capped_at_decision_33_target(self) -> None:
         """키프레임 초과 영상의 예상 크기가 결정 33 목표 크기를 넘지 않는지 검증"""

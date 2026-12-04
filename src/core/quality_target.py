@@ -24,13 +24,13 @@ ENCODER_QUALITY_BITRATE_K: dict[str, float] = {
     "libx264": 6.9,
     "libsvtav1": 9.145,
 }
-# - 같은 VMAF 매핑 뒤에도 남는 인코더 출력 크기 편차(실제/예측 중앙값, 12.17절 확정, libsvtav1은 12.25절 200 재검산)
+# - 같은 VMAF 매핑 뒤에도 남는 인코더 출력 크기 편차(실제/예측 중앙값, IMPLEMENTATION_MEASUREMENTS.md 12.38절 재측정)
 ENCODER_SIZE_FACTORS: dict[str, float] = {
-    "hevc_nvenc": 2.60,
+    "hevc_nvenc": 2.75,
     "h264_nvenc": 2.41,
-    "libx265": 1.66,
-    "libx264": 2.36,
-    "libsvtav1": 3.064,
+    "libx265": 2.56,
+    "libx264": 2.32,
+    "libsvtav1": 4.305,
 }
 # - 기준 인코더(hevc_nvenc) 품질값을 같은 VMAF의 인코더 척도로 옮기는 선형 매핑(기울기, 절편)
 # - libsvtav1은 프리셋 4의 q22/q26 실측이 CRF 11/20이 되는 값(12.25절 200 재검산)

@@ -73,8 +73,9 @@ from tests._factories import make_eval
 _APP = QApplication.instance() or QApplication([])
 
 # - 기본 설정 렌더링 결과를 동결: 절 분리는 HTML을 한 글자도 바꾸지 않아야 함
-DARK_HTML_SHA256 = "a18f41630523c0e7cd4e900f488faa80b42317fae1a7dc5f8b2326f2e46e82db"
-LIGHT_HTML_SHA256 = "074b897a78f56e46279c86d664e5dae196463f0fff7ed5f30f50d961dbc30db3"
+# - 인코더 크기 보정 계수와 그로 인한 예상 용량이 이 화면에 나오므로 계수를 다시 맞추면 해시도 함께 갱신
+DARK_HTML_SHA256 = "5dfa69dee7d89d94ddc780369a14cd6d33336eb2b3fbe17cf24501327a5d4519"
+LIGHT_HTML_SHA256 = "de152557b657deeb61f9ed0227e6a03143247fbcde918fde40696ac43fb8f185"
 
 
 class TestHelpConceptsPage(unittest.TestCase):

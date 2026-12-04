@@ -19,6 +19,7 @@ from src.core.quality_target import (
     ROUNDTRIP_SSIM_THRESHOLD,
     ROUNDTRIP_VMAF_THRESHOLD,
     TUNE_TIME_BUDGET_SEC,
+    encoder_size_factor,
 )
 from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY, build_output_scale_expression
 from src.core.smart_action import SmartAction
@@ -403,14 +404,14 @@ class TestEncodeJobSerialization(unittest.TestCase):
             )
             (job,) = jobs_from_evaluations([downscaled], tmp, encoder="hevc_nvenc")
             (plain,) = jobs_from_evaluations([downscaled], tmp)
-        self.assertEqual(job.corrected_target_kbps, 3900.0)
+        self.assertEqual(job.corrected_target_kbps, 1500.0 * encoder_size_factor("hevc_nvenc"))
         self.assertEqual(job.maxrate_kbps, tier.max_bitrate_kbps)
         # - 인코더를 주지 않으면 계수 1.0이므로 보정값이 모델 목표 그대로이고 여유 배수만 적용
         self.assertEqual(plain.corrected_target_kbps, 1500.0)
         self.assertEqual(plain.maxrate_kbps, 2300)
 
         restored = job_from_json(job_to_json(job))
-        self.assertEqual(restored.corrected_target_kbps, 3900.0)
+        self.assertEqual(restored.corrected_target_kbps, 1500.0 * encoder_size_factor("hevc_nvenc"))
         legacy = json.loads(job_to_json(job))
         del legacy["corrected_target_kbps"]
         self.assertIsNone(job_from_json(json.dumps(legacy)).corrected_target_kbps)

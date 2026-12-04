@@ -165,6 +165,21 @@ def missing_metrics(metrics: CurveMetrics) -> list[str]:
     return [name for name in REQUIRED_METRIC_FIELDS if fields.get(name) is None]
 
 
+def point_measured(row: dict[str, Any]) -> bool:
+    """곡선 행이 성공한 점인지(모든 필수 지표와 양의 패킷 크기)
+
+    - 확장 여부를 정하는 실행 시점 판단과 캐시에서 읽는 요약이 같은 기준을 씀
+    - 지표 하나가 빠지거나 실패한 행은 유효점이 아니므로 34, 38 확장과 점 수에 넣지 않음
+    """
+    code = row.get("exit_code")
+    if isinstance(code, int) and code != 0:
+        return False
+    kbps = row.get("kbps")
+    if not isinstance(kbps, (int, float)) or kbps <= 0:
+        return False
+    return all(isinstance(row.get(name), (int, float)) for name in REQUIRED_METRIC_FIELDS)
+
+
 def metric_failure_detail(prefix: str, stderr: str) -> str:
     """지표 실패 사유에 실패한 명령의 stderr를 남김(다음 실행에서 원인을 볼 수 있게 함)"""
     tail = stderr.strip()[-FAILURE_TAIL_CHARS:]
@@ -273,16 +288,16 @@ def interpolate(points_in: Sequence[tuple[float, float]], metric: float) -> floa
 
 
 def baseline_neg(base_rows: Sequence[dict[str, Any]]) -> float | None:
-    """현행 곡선에서 기준 품질값(22)의 VMAF-NEG. 점이 없으면 화질값 축으로 보간"""
-    values: list[tuple[float, float]] = []
+    """현행 곡선의 기준 품질값(22) VMAF-NEG. 그 품질값을 잰 행이 없으면 None
+
+    - 다른 품질값에서 보간하지 않음: CAMBI와 하위 5%의 비교 기준은 실제로 잰 현행 22 행이어야 함
+    """
     for row in base_rows:
         quality = row.get("quality")
         neg = row.get("neg")
-        if isinstance(quality, (int, float)) and isinstance(neg, (int, float)):
-            values.append((float(quality), float(neg)))
-    if len(values) < 2:
-        return None
-    return interpolate(values, BASELINE_QUALITY)
+        if isinstance(quality, (int, float)) and float(quality) == BASELINE_QUALITY:
+            return float(neg) if isinstance(neg, (int, float)) else None
+    return None
 
 
 def cambi_delta(
@@ -294,22 +309,43 @@ def cambi_delta(
 ) -> float | None:
     """현행 22의 VMAF-NEG와 같은 화질에서 보간한 후보 지표와 현행 지표의 차(후보 - 현행)
 
-    - 같은 화질 점은 `anchor_neg`(현행 22의 VMAF-NEG)이며, 없으면 현행 곡선의 화질값들에서 각각 보간해 평균
+    - 같은 화질 점은 `anchor_neg`(현행 22의 VMAF-NEG)이며, 기준 행이 없어 앵커가 없으면 보조 비교를 하지 않음
     """
+    if anchor_neg is None:
+        return None
     base_pairs = metric_pairs(base_rows, key)
     cand_pairs = metric_pairs(cand_rows, key)
     if len(base_pairs) < 2 or len(cand_pairs) < 2:
         return None
-    anchors = [anchor_neg] if anchor_neg is not None else [neg for neg, _value in metric_pairs(base_rows, "neg")]
-    if not anchors:
+    cand_value = interpolate(cand_pairs, anchor_neg)
+    base_value = interpolate(base_pairs, anchor_neg)
+    if cand_value is None or base_value is None:
         return None
-    differences: list[float] = []
-    for neg in anchors:
-        cand_value = interpolate(cand_pairs, neg)
-        base_value = interpolate(base_pairs, neg)
-        if cand_value is not None and base_value is not None:
-            differences.append(cand_value - base_value)
-    return sum(differences) / len(differences) if differences else None
+    return cand_value - base_value
+
+
+def paired_time_seconds(
+    base_rows: Sequence[dict[str, Any]], cand_rows: Sequence[dict[str, Any]]
+) -> tuple[float, float]:
+    """양쪽에 모두 측정된 품질값에서만 더한 (현행, 후보) 소요 시간 합
+
+    - 34, 38처럼 한쪽만 늘린 점은 어느 쪽 합에도 넣지 않아 같은 조건의 시간을 비교함
+    - 품질값이 없는 행은 짝을 지을 수 없으므로 두 합 모두에서 뺌
+    """
+    base_seconds: dict[float, float] = {}
+    for row in base_rows:
+        quality = row.get("quality")
+        if isinstance(quality, (int, float)):
+            base_seconds[float(quality)] = float(row.get("encode_sec") or 0.0)
+    base_total = 0.0
+    cand_total = 0.0
+    for row in cand_rows:
+        quality = row.get("quality")
+        if not isinstance(quality, (int, float)) or float(quality) not in base_seconds:
+            continue
+        base_total += base_seconds.pop(float(quality))
+        cand_total += float(row.get("encode_sec") or 0.0)
+    return base_total, cand_total
 
 
 def time_ratio_of(rows: Sequence[dict[str, Any]]) -> float:

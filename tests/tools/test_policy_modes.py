@@ -17,6 +17,7 @@ from scripts import measure_policy, policy_modes
 from scripts.frame_analysis_common import ClipFacts, Env
 from scripts.measure_5d_quality import SEGMENT_SEC
 from scripts.measure_policy import RunResult, Tool
+from scripts.policy_cache import CACHE_SCHEMA
 from scripts.policy_modes import CURVE_KEYS
 
 from src.core.encode.stream_layout import KIND_VIDEO, StreamInfo, StreamLayout
@@ -24,6 +25,8 @@ from src.core.encoder_specs import resolve_level_cap_kbps
 from src.core.evaluation.quality_metrics import calc_optimal_pair
 from src.core.evaluation.size_estimator import estimate_after_size_mb, estimate_video_stream_mb
 from src.core.models import VideoProps
+from src.core.quality_target import corrected_target_kbps, general_maxrate_kbps
+from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY
 
 DURATION_SEC: float = 20.0
 FPS: float = 30.0
@@ -173,6 +176,12 @@ def build_tool(
         load_clip=lambda path, index: make_facts(path, fps=fps),
         record=[] if record is None else record,
     )
+
+
+def real_tool(out_dir: Path) -> Tool:
+    """제품 계획 빌더를 그대로 쓰는 도구(제품 인자 검증용)"""
+    env = Env(clips_dir=out_dir, out_dir=out_dir, ffmpeg="ffmpeg", ffprobe="ffprobe")
+    return Tool(env, runner=FakeRunner(), ffmpeg_version="ffmpeg version test", max_minutes=None)
 
 
 def make_clip(directory: Path, name: str = "video7.mp4") -> Path:
@@ -355,6 +364,51 @@ class ScaleTests(unittest.TestCase):
             {row.maxrate_rule for row in rows if row.variant.name.startswith("maxrate_")},
             {"current", "tier", "formula"},
         )
+
+    def test_maxrate_targets_are_computed_from_output_size(self) -> None:
+        facts = make_4k_facts(Path("video10.mp4"))
+        config = policy_modes.config_for("libx265")
+        rules = policy_modes.maxrate_rules(facts, config, "libx265")
+        # - 제품과 같이 1080p 출력 속성으로 최적 비트레이트를 계산(원본 4K 속성이면 대상이 더 큼)
+        fit = policy_modes.calc_scaled_dimensions(3840, 2160, RESOLUTION_TIER_BY_KEY["1080p"])
+        self.assertEqual(fit, (1920, 1080))
+        _src, target = calc_optimal_pair(policy_modes.output_props(facts, fit), config)
+        expected_formula = general_maxrate_kbps(corrected_target_kbps(float(target), "libx265"), None)
+        expected_current = general_maxrate_kbps(
+            corrected_target_kbps(float(target), "libx265"), RESOLUTION_TIER_BY_KEY["1080p"].max_bitrate_kbps
+        )
+        self.assertEqual(rules["formula"], expected_formula)
+        self.assertEqual(rules["current"], expected_current)
+        # - 3840x2160 원본을 1920x1080으로 줄이면 일반화 식 상한은 9000kbps
+        self.assertEqual(rules["formula"], 9000)
+        self.assertLess(rules["formula"], general_maxrate_kbps(
+            corrected_target_kbps(float(calc_optimal_pair(facts.props, config)[1]), "libx265"), None
+        ))
+
+    def test_maxrate_variant_args_carry_product_cap_and_bufsize(self) -> None:
+        facts = make_4k_facts(Path("video10.mp4"))
+        config = policy_modes.config_for("libx265")
+        rules = policy_modes.maxrate_rules(facts, config, "libx265")
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            tool = real_tool(directory)
+            options = (
+                ("-filter", policy_modes.scale_expression(1920, 1080, "bicubic")),
+                ("-maxrate", f"{rules['formula']}k"),
+            )
+            args = tool._encode_args(facts, "libx265", 22.0, options, directory / "o.mp4")
+            self.assertEqual(args[args.index("-maxrate:v:0") + 1], f"{rules['formula']}k")
+            # - CPU 인코더는 제품과 같이 최대 비트레이트의 2배 bufsize가 붙음
+            self.assertEqual(args[args.index("-bufsize:v:0") + 1], f"{rules['formula'] * 2}k")
+
+    def test_nvenc_maxrate_variant_has_no_bufsize(self) -> None:
+        facts = make_4k_facts(Path("video10.mp4"))
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            tool = real_tool(directory)
+            args = tool._encode_args(facts, "hevc_nvenc", 22.0, (("-maxrate", "9000k"),), directory / "o.mp4")
+            self.assertEqual(args[args.index("-maxrate:v:0") + 1], "9000k")
+            self.assertNotIn("-bufsize:v:0", args)
 
     def test_row_keys_add_output_size_scaler_and_rule(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -540,8 +594,51 @@ class ConstantsTests(unittest.TestCase):
             self.assertEqual(records[0]["mapping"], {"slope": 0.43, "offset": 8.8})
 
 
+class ShortDurRunner(FakeRunner):
+    """짧은 클립(3초) 길이를 돌려주는 실행기"""
+
+    def _probe(self, args: list[str]) -> RunResult:
+        if "format=duration" in args:
+            return RunResult(0, "3.0\n", "", 0.1)
+        return super()._probe(args)
+
+
 class BaselineTests(unittest.TestCase):
     """4.4절 baseline: 현행 인자 전 표본 곡선과 예상 용량 오차"""
+
+    def test_predicted_segment_mb_scales_with_row_quality(self) -> None:
+        facts = make_4k_facts(Path("video10.mp4"))
+        config = policy_modes.config_for("hevc_nvenc")
+        low = policy_modes.predicted_segment_mb(facts, config, "hevc_nvenc", quality=22.0)
+        high = policy_modes.predicted_segment_mb(facts, config, "hevc_nvenc", quality=30.0)
+        # - 품질값이 높을수록(저화질) 예상이 작음: q22 고정 예상과 섞이지 않음
+        self.assertGreater(low, high)
+        self.assertAlmostEqual(
+            policy_modes.predicted_segment_mb(facts, config, "hevc_nvenc"),
+            low,
+            places=9,
+        )
+
+    def test_predicted_segment_mb_scales_with_segment_duration(self) -> None:
+        facts = make_facts(Path("video7.mp4"))
+        config = policy_modes.config_for("hevc_nvenc")
+        six = policy_modes.predicted_segment_mb(facts, config, "hevc_nvenc", quality=22.0, duration_sec=SEGMENT_SEC)
+        three = policy_modes.predicted_segment_mb(facts, config, "hevc_nvenc", quality=22.0, duration_sec=3.0)
+        self.assertAlmostEqual(three, six / 2.0, places=9)
+
+    def test_baseline_expected_mb_follows_each_row(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            clip = make_clip(directory)
+            tool = build_tool(directory, ShortDurRunner())
+            records = policy_modes.run_baseline(tool, encoder="hevc_nvenc", clips=(clip,), qualities=(18.0, 30.0))
+            # - 3초 구간: 짧은 클립은 실제 구간 길이로, 행마다 그 품질값으로 예상해야 함
+            by_quality = {row["quality"]: row for row in records}
+            self.assertGreater(by_quality[18.0]["expected_mb"], by_quality[30.0]["expected_mb"])
+            facts = make_facts(clip)
+            config = policy_modes.config_for("hevc_nvenc")
+            expected = policy_modes.predicted_segment_mb(facts, config, "hevc_nvenc", quality=18.0, duration_sec=3.0)
+            self.assertAlmostEqual(by_quality[18.0]["expected_mb"], round(expected, 3), places=3)
 
     def test_row_keys_add_expected_actual_ratio(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -726,8 +823,8 @@ class DispatchTests(unittest.TestCase):
             curve_key = tool.key(clip, "hevc_nvenc", 22.0, (), "curve")
             gop_key = tool.key(clip, "hevc_nvenc", 22.0, (("-g", "30"),), "gop")
             self.assertNotEqual(curve_key, gop_key)
-            self.assertTrue(curve_key.startswith("policy|curve:video7|"))
-            self.assertTrue(gop_key.startswith("policy|gop:video7|"))
+            self.assertTrue(curve_key.startswith(f"{CACHE_SCHEMA}|curve:video7|"))
+            self.assertTrue(gop_key.startswith(f"{CACHE_SCHEMA}|gop:video7|"))
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import statistics
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -24,14 +25,12 @@ from scripts.measure_policy import (
     Tool,
     Variant,
     cached_measure,
-    clip_selection,
     measure_curve_point,
     run_curve,
     run_noop,
     run_summary,
-    select_clips,
-    tune_allocation,
 )
+from scripts.policy_alloc import clip_selection, summary_selection
 from scripts.policy_metrics import max_keyframe_gap, parse_md5_line, parse_packet_times
 
 from src.core.config import ClassifierConfig
@@ -47,7 +46,7 @@ from src.core.evaluation.size_estimator import (
     estimate_after_size_mb,
     estimate_video_stream_mb,
 )
-from src.core.models import QualityZone
+from src.core.models import QualityZone, VideoProps
 from src.core.quality_probe import fit_quality_slope_k, median_size_ratio
 from src.core.quality_target import (
     ENCODER_QUALITY_MAPPINGS,
@@ -533,10 +532,19 @@ def source_ratio_of(facts: ClipFacts, config: ClassifierConfig) -> float:
     return facts.props.vid_kbps / source_kbps if source_kbps > 0 else 0.0
 
 
+def output_props(facts: ClipFacts, output_size: tuple[int, int]) -> VideoProps:
+    """출력 해상도로 바꾼 클립 속성(제품이 축소 후 화면 크기로 목표를 계산하는 것과 같은 입력)"""
+    return replace(facts.props, width=output_size[0], height=output_size[1])
+
+
 def maxrate_rules(facts: ClipFacts, config: ClassifierConfig, encoder: str) -> dict[str, int]:
-    """최대 비트레이트 3안(현행 규격 상한, 규격 상한만, 일반화 식만) kbps"""
+    """최대 비트레이트 3안(현행 규격 상한, 규격 상한만, 일반화 식만) kbps
+
+    - 제품(`downscale_resolver`)과 같이 출력 해상도 속성으로 최적 비트레이트 쌍을 계산
+    """
     tier = RESOLUTION_TIER_BY_KEY[SCALE_TIER_KEY]
-    _source_kbps, target_kbps = calc_optimal_pair(facts.props, config)
+    fit_size = calc_scaled_dimensions(facts.props.width, facts.props.height, tier)
+    _source_kbps, target_kbps = calc_optimal_pair(output_props(facts, fit_size), config)
     corrected = corrected_target_kbps(float(target_kbps), encoder)
     return {
         "current": general_maxrate_kbps(corrected, tier.max_bitrate_kbps),
@@ -566,12 +574,21 @@ def run_scale(tool: Tool, *, encoder: str, clips: Sequence[Path]) -> list[dict[s
 
 
 
-def predicted_segment_mb(facts: ClipFacts, config: ClassifierConfig, encoder: str | None) -> float:
-    """제품 용량 모델이 예측하는 6초 구간 영상 스트림 용량(MB)
+def predicted_segment_mb(
+    facts: ClipFacts,
+    config: ClassifierConfig,
+    encoder: str | None,
+    *,
+    quality: float = BASELINE_QUALITY,
+    duration_sec: float = SEGMENT_SEC,
+) -> float:
+    """제품 용량 모델이 예측하는 한 구간의 영상 스트림 용량(MB)
 
     - 판정 엔진(`evaluator.py` 167~183행)과 같은 입력을 넘김: 화질 구간이 과화질이면 원본 크기 상한,
       NVENC 자동 레벨 상한(`resolve_level_cap_kbps`)과 인코더 크기 보정(`encoder`)
     - `encoder`를 주면 그 인코더의 크기 보정 계수를 넣고, None이면 보정 없이 예측
+    - `quality`는 그 행의 품질값, `duration_sec`은 실제 잰 구간 길이: 둘 다 넘겨야 다른 품질값 행과
+      짧은 클립의 실제 구간에 맞는 예상이 나옴
     - 모델 함수는 `estimate_after_size_mb`만 쓰고 다시 구현하지 않음
     """
     if facts.props.duration <= 0:
@@ -606,9 +623,10 @@ def predicted_segment_mb(facts: ClipFacts, config: ClassifierConfig, encoder: st
             facts.props.height,
             facts.props.fps,
         ),
+        output_delta_cq=quality - config.encode.baseline_cq,
         encoder=encoder,
     )
-    return max(0.0, after_mb - other_mb) * SEGMENT_SEC / facts.props.duration
+    return max(0.0, after_mb - other_mb) * duration_sec / facts.props.duration
 
 
 def keyframe_increase(facts: ClipFacts, config: ClassifierConfig) -> float | None:
@@ -684,7 +702,8 @@ def run_constants(
         slope = fit_quality_slope_k(points)
         if slope is not None:
             slopes.append(slope)
-        predicted = predicted_segment_mb(facts, config, None)
+        # - 크기 계수는 잰 q22 크기와 비교하므로 예상도 q22와 그 클립의 실제 구간 길이로 계산
+        predicted = predicted_segment_mb(facts, config, None, quality=BASELINE_QUALITY, duration_sec=duration_sec)
         if actual > 0 and predicted > 0:
             actual_bytes.append(actual)
             predicted_bytes.append(predicted * MB_BYTES)
@@ -725,13 +744,14 @@ def run_baseline(
     for index, path in enumerate(clips):
         clip = clip_holder(tool, path, index)
         facts = clip.facts()
-        expected_mb = predicted_segment_mb(facts, config, encoder)
         duration_sec = clip.segment()[1]
         for quality in qualities:
             point = current_point(tool, clip, path, encoder, quality, purpose="curve")
             if point is None:
                 return records
             actual_mb = measured_bytes(point, duration_sec) / MB_BYTES
+            # - 그 행의 품질값과 실제 구간 길이로 예상해 q22 6초 값과 비교하는 오류를 없앰
+            expected_mb = predicted_segment_mb(facts, config, encoder, quality=quality, duration_sec=duration_sec)
             records.append(
                 curve_row(
                     point,
@@ -763,11 +783,11 @@ def dispatch(
     - 변형을 받는 명령(noop, curve, summary)만 `variants`를 쓰고 나머지는 명령별 변형을 만듬
     """
     if command == "summary":
-        tune = (
-            select_clips(tool.env, clip_prefixes, exact=False)
-            if clip_prefixes
-            else clip_selection(tool.env, "tune", ())
-        )
+        try:
+            tune, tune_allocated = summary_selection(tool.env, clip_prefixes)
+        except ValueError as error:
+            print(str(error), file=sys.stderr)
+            return []
         holdout = clip_selection(tool.env, "holdout", ())
         return run_summary(
             tool,
@@ -775,7 +795,7 @@ def dispatch(
             variants=variants,
             clips_tune=tune,
             clips_holdout=holdout,
-            tune_allocated=tune_allocation(clip_prefixes),
+            tune_allocated=tune_allocated,
         )
     clips = clip_selection(tool.env, set_name, clip_prefixes)
     if command == "noop":

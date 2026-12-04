@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +34,7 @@ from scripts.measure_5d_quality import (  # noqa: E402
     set_video_option,
 )
 from scripts.policy_bdrate import MIN_POINTS, bd_rate, clean_points, decide  # noqa: E402
+from scripts.policy_cache import cache_key, ffmpeg_version_line, sample_args_signature  # noqa: E402
 from scripts.policy_metrics import (  # noqa: E402
     FAILURE_TAIL_CHARS,
     REQUIRED_METRIC_FIELDS,
@@ -47,9 +48,11 @@ from scripts.policy_metrics import (  # noqa: E402
     metric_filter,
     missing_metric_detail,
     missing_metrics,
+    paired_time_seconds,
     parse_curve_log,
     parse_packet_bytes,
     parse_xpsnr_y,
+    point_measured,
     points,
     segment_bounds,
     time_ratio_of,
@@ -69,12 +72,6 @@ EXTENSION_QUALITIES: tuple[float, ...] = (34.0, 38.0)
 NOOP_QUALITIES: tuple[float, ...] = (22.0, 30.0)
 BASE_VARIANT_NAME: str = "current"
 SECONDS_PER_MINUTE: float = 60.0
-# - 4.1절 표본 배정(읽기 전용, 결과를 본 뒤 바꾸지 않음)
-TUNE_CLIPS: tuple[str, ...] = (
-    "video1", "video2", "video3", "video6", "video7", "video9",
-    "video10", "video13", "video14", "video16", "video17",
-)
-HOLDOUT_CLIPS: tuple[str, ...] = ("video4", "video5", "video8", "video11", "video15", "video18")
 LOG_NAME_CURVE: str = "curve_vmaf.json"
 DURATION_CACHE_PREFIX: str = "duration"
 CACHE_FIELD_DURATION: str = "duration"
@@ -102,44 +99,6 @@ def parse_variant(text: str) -> Variant:
             raise ValueError(f"옵션 이름이 비었습니다: {text}")
         options.append((option.strip(), value.strip()))
     return Variant(name.strip(), tuple(sorted(options)))
-
-
-def cache_key(
-    clip_name: str,
-    clip_size: int,
-    start_sec: float,
-    duration_sec: float,
-    encoder: str,
-    options: Sequence[tuple[str, str]],
-    quality: float,
-    ffmpeg_version: str,
-) -> str:
-    """측정 한 건의 캐시 키. 나열한 모든 부분이 키를 바꿈"""
-    parts = [
-        "policy",
-        clip_name,
-        str(clip_size),
-        f"{start_sec:.3f}",
-        f"{duration_sec:.3f}",
-        encoder,
-        "|".join(f"{name}={value}" for name, value in sorted(options)),
-        f"{quality:g}",
-        ffmpeg_version.strip(),
-    ]
-    return "|".join(parts)
-
-
-def ffmpeg_version_line(ffmpeg: str) -> str:
-    """ffmpeg -version 첫 줄(캐시 키의 build 판 구분)"""
-    completed = subprocess.run(
-        [ffmpeg, "-version"],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        check=False,
-    )
-    first = completed.stdout.decode("utf-8", errors="replace").splitlines()
-    return first[0].strip() if first else ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,6 +137,18 @@ def run_result_to_outcome(result: RunResult) -> CommandOutcome:
     return CommandOutcome(result.returncode, result.seconds, result.stderr)
 
 
+def maxrate_option(options: Sequence[tuple[str, str]]) -> int | None:
+    """변형 옵션의 `-maxrate` 값을 kbps 정수로(없으면 None)"""
+    for name, value in options:
+        if name == "-maxrate":
+            text = value.removesuffix("k")
+            try:
+                return int(text)
+            except ValueError:
+                return None
+    return None
+
+
 class Tool:
     """측정 환경, 실행기, 시간 예산을 묶은 도구
 
@@ -208,6 +179,7 @@ class Tool:
         )
         self._load_clip: Callable[[Path, int], ClipFacts] = load_clip if load_clip is not None else env.load
         self.stopped: bool = False
+        self._signatures: dict[tuple[str, float], str] = {}
 
     def exhausted(self) -> bool:
         """시간 예산을 다 썼는지 여부(다음 인코딩을 시작하면 안 되는 상태, 예산이 없으면 항상 거짓)"""
@@ -251,8 +223,14 @@ class Tool:
         start_sec: float = SEGMENT_START_SEC,
         duration_sec: float = SEGMENT_SEC,
     ) -> list[str]:
-        """제품 계획과 샘플 인자 빌더로 만든 뒤 변형 옵션만 덮어쓴 인자 목록"""
+        """제품 계획과 샘플 인자 빌더로 만든 뒤 변형 옵션만 덮어쓴 인자 목록
+
+        - `-maxrate` 변형은 계획의 최대 비트레이트로 넣어 제품과 같이 CPU에 2배 bufsize가 붙게 함
+        """
         plan = self.env.plan(facts, encoder, quality)
+        maxrate_kbps = maxrate_option(options)
+        if maxrate_kbps is not None and maxrate_kbps > 0:
+            plan = replace(plan, maxrate_kbps=maxrate_kbps)
         args = build_sample_ffmpeg_args(
             plan,
             start_sec=start_sec,
@@ -274,6 +252,15 @@ class Tool:
         """캐시 키에 넣는 클립 파일 크기"""
         return facts.path.stat().st_size
 
+    def signature(self, encoder: str, quality: float) -> str:
+        """제품 샘플 인자 서명(같은 도구 실행 안에서 한 번만 계산)"""
+        cache_key_pair = (encoder, quality)
+        cached = self._signatures.get(cache_key_pair)
+        if cached is None:
+            cached = sample_args_signature(self.env, encoder, quality)
+            self._signatures[cache_key_pair] = cached
+        return cached
+
     def key(
         self,
         path: Path,
@@ -293,6 +280,7 @@ class Tool:
             options,
             quality,
             self.ffmpeg_version,
+            self.signature(encoder, quality),
         )
 
     def duration(self, path: Path) -> float | None:
@@ -527,57 +515,6 @@ def measure_md5(
     return row
 
 
-def assignment(name: str) -> tuple[str, ...]:
-    """`--set` 값에 맞는 표본 접두사 목록(4.1절 표)"""
-    return TUNE_CLIPS if name == "tune" else HOLDOUT_CLIPS
-
-
-def matches_assignment(stem: str, name: str) -> bool:
-    """배정 표본 이름이 클립 줄기와 같은지를 봄
-
-    - 파일 이름이 `video1_4k24`처럼 뒤에 구분자가 붙은 접두사는 같은 표본으로 봄
-    - `video1`이 `video10`, `video11`까지 잡지 않도록 이름 뒤 첫 글자가 글자/숫자이면 다른 표본
-    """
-    if stem == name:
-        return True
-    if not stem.startswith(name):
-        return False
-    return not stem[len(name)].isalnum()
-
-
-def select_clips(env: Env, names: Sequence[str], *, exact: bool) -> list[Path]:
-    """이름 목록에 맞는 클립 파일을 고름
-
-    - `exact`는 4.1절 배정 표본용(이름 경계를 지킴), 아니면 사용자가 준 `--clips` 접두사용
-    """
-    if not names:
-        return env.select(())
-    if not exact:
-        return env.select(tuple(names))
-    paths = sorted(path for path in env.clips_dir.iterdir() if path.is_file())
-    return [path for path in paths if any(matches_assignment(path.stem, name) for name in names)]
-
-
-def clip_selection(env: Env, set_name: str, clips: Sequence[str]) -> list[Path]:
-    """`--clips`가 있으면 접두사로, 없으면 배정 표본을 정확한 이름으로 고름"""
-    if clips:
-        return select_clips(env, clips, exact=False)
-    return select_clips(env, assignment(set_name), exact=True)
-
-
-def tune_allocation(clips: Sequence[str]) -> int:
-    """커버리지 분모가 되는 조정용 표본 수
-
-    - `--clips`가 없으면 4.1절 배정 전체
-    - `--clips`는 파일 이름 접두사이므로, 그 접두사가 가리키는 조정용 배정 표본을 셈(폴더에 파일이 없어도 분모에 넣음)
-    - 배정 표본과 하나도 맞지 않는 접두사는 요청 하나를 표본 하나로 셈
-    """
-    if not clips:
-        return len(TUNE_CLIPS)
-    selected = [name for name in TUNE_CLIPS if any(name.startswith(prefix) for prefix in clips)]
-    return len(selected) or len(clips)
-
-
 def base_variant(variants: Sequence[Variant]) -> Variant:
     """현행 기준 변형(옵션이 없는 첫 변형, 없으면 `current`)"""
     for variant in variants:
@@ -747,8 +684,12 @@ def run_curve(
 
 
 def valid_point_count(rows: Sequence[dict[str, Any]]) -> int:
-    """BD-Rate에 쓸 수 있는 유효점(두 축이 모두 증가) 수"""
-    return len(clean_points(points(rows)))
+    """BD-Rate에 쓸 수 있는 유효점(모든 필수 지표가 있고 두 축이 모두 증가) 수
+
+    - 지표가 실패한 행은 캐시에 남지 않으므로, 확장 판단에서도 성공점만 세야 요약과 점 수가 맞음
+    """
+    measured = [row for row in rows if point_measured(row)]
+    return len(clean_points(points(measured)))
 
 
 def run_curve_variant(
@@ -832,13 +773,18 @@ def curve_rows_with_extensions(
     """한 변형의 곡선 행. 유효점이 4개 미만이면 34, 38을 차례로 더함(4.2절)
 
     - 현행과 후보를 따로 늘림: 한쪽만 포화로 모자라도 다른 쪽 격자점을 버리지 않음
+    - 유효점 판정은 실행 시점 확장과 같은 `point_measured` 기준(모든 필수 지표가 있는 점)을 씀
     """
-    rows = [row for q in qualities if (row := curve_row(tool, path, encoder, variant, q)) is not None]
+    rows = [
+        row
+        for q in qualities
+        if (row := curve_row(tool, path, encoder, variant, q)) is not None and point_measured(row)
+    ]
     for extra in EXTENSION_QUALITIES:
-        if len(clean_points(points(rows))) >= MIN_POINTS:
+        if valid_point_count(rows) >= MIN_POINTS:
             break
         extra_row = curve_row(tool, path, encoder, variant, extra)
-        if extra_row is not None:
+        if extra_row is not None and point_measured(extra_row):
             rows.append(extra_row)
     return rows
 
@@ -854,12 +800,11 @@ def summarize_variant(
     """표본 하나의 BD-Rate와 보조 지표, 시간 비율
 
     - 현행과 후보가 각자 부족한 만큼 34, 38로 늘린 점을 캐시에서 읽음
-    - 시간은 각 변형에서 실제로 측정된 점만 더함
+    - 시간은 양쪽 모두 측정된 품질값에서만 더함(한쪽만 늘린 점은 두 합에서 모두 뺌)
     """
     base_rows = curve_rows_with_extensions(tool, path, encoder, base, qualities)
     cand_rows = curve_rows_with_extensions(tool, path, encoder, variant, qualities)
-    base_seconds = sum(float(row.get("encode_sec") or 0.0) for row in base_rows)
-    cand_seconds = sum(float(row.get("encode_sec") or 0.0) for row in cand_rows)
+    base_seconds, cand_seconds = paired_time_seconds(base_rows, cand_rows)
     anchor = baseline_neg(base_rows)
     return {
         "clip": path.stem,

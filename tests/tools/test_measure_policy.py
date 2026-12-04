@@ -4,6 +4,7 @@
 """
 
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -11,6 +12,7 @@ import time
 import unittest
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 from scripts import measure_policy
@@ -20,9 +22,7 @@ from scripts.measure_policy import (
     Tool,
     Variant,
     baseline_neg,
-    cache_key,
     cambi_delta,
-    clip_selection,
     has_failures,
     kbps_of,
     metric_filter,
@@ -34,11 +34,11 @@ from scripts.measure_policy import (
     run_summary,
     same_as_base,
     segment_bounds,
-    select_clips,
     valid_point_count,
     xpsnr_filter,
 )
-from scripts.policy_metrics import merge_records, row_identity
+from scripts.policy_alloc import TUNE_CLIPS, tune_allocation
+from scripts.policy_metrics import merge_records, row_identity, time_ratio_of
 
 from src.core.encode.stream_layout import KIND_VIDEO, StreamInfo, StreamLayout
 from src.core.models import VideoProps
@@ -144,6 +144,27 @@ XPSNR_LINE: str = (
 )
 
 
+def measured_row(
+    kbps: float, neg: float, *, encode_sec: float = 1.0, quality: float | None = None, **extra: Any
+) -> dict[str, Any]:
+    """필수 지표가 모두 있는 성공 곡선 행(유효점 판정을 통과함)"""
+    row: dict[str, Any] = {
+        "kbps": kbps,
+        "vmaf": neg + 3.0,
+        "neg": neg,
+        "vmaf_low5": neg - 4.0,
+        "xpsnr_y": kbps / 100.0,
+        "ssim": 0.97,
+        "cambi": 0.9,
+        "encode_sec": encode_sec,
+        "exit_code": 0,
+    }
+    if quality is not None:
+        row["quality"] = quality
+    row.update(extra)
+    return row
+
+
 class XpsnrControlRunner(FakeRunner):
     """XPSNR 실행 결과를 테스트에서 바꿀 수 있는 실행기(VMAF는 그대로 성공)"""
 
@@ -192,42 +213,6 @@ def build_tool(
         reference_provider=lambda facts, start, duration: out_dir / "ref.mkv",
         load_clip=lambda path, index: make_facts(path),
     )
-
-
-class SelectionTests(unittest.TestCase):
-    """4.1절 배정 표본은 이름 경계를 지키고 `--clips`는 접두사로 고르는지"""
-
-    def _clips(self, directory: Path) -> None:
-        for name in ("video1_4k24.mp4", "video10_phone.mp4", "video11.mp4", "video12.mp4", "video15.mp4"):
-            (directory / name).write_bytes(b"0" * 4)
-
-    def test_assignment_does_not_match_longer_numbers(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            directory = Path(temp)
-            self._clips(directory)
-            env = Env(clips_dir=directory, out_dir=directory, ffmpeg="ffmpeg", ffprobe="ffprobe")
-            selected = select_clips(env, ("video1",), exact=True)
-            self.assertEqual([path.name for path in selected], ["video1_4k24.mp4"])
-
-    def test_tune_and_holdout_sets_are_disjoint_and_skip_excluded(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            directory = Path(temp)
-            self._clips(directory)
-            env = Env(clips_dir=directory, out_dir=directory, ffmpeg="ffmpeg", ffprobe="ffprobe")
-            tune = [path.name for path in clip_selection(env, "tune", ())]
-            holdout = [path.name for path in clip_selection(env, "holdout", ())]
-            self.assertEqual(tune, ["video10_phone.mp4", "video1_4k24.mp4"])
-            self.assertEqual(holdout, ["video11.mp4", "video15.mp4"])
-            self.assertNotIn("video12.mp4", tune + holdout)
-
-    def test_user_clips_keep_prefix_matching(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            directory = Path(temp)
-            self._clips(directory)
-            env = Env(clips_dir=directory, out_dir=directory, ffmpeg="ffmpeg", ffprobe="ffprobe")
-            selected = [path.name for path in clip_selection(env, "tune", ("video1",))]
-            expected = ["video10_phone.mp4", "video11.mp4", "video12.mp4", "video15.mp4", "video1_4k24.mp4"]
-            self.assertEqual(selected, expected)
 
 
 class ArgsAndOutDirTests(unittest.TestCase):
@@ -405,22 +390,39 @@ class MetricTests(unittest.TestCase):
             {"neg": 80.0, "cambi": 0.8},
             {"neg": 88.0, "cambi": 1.2},
         ]
-        # - 같은 VMAF-NEG에서 CAMBI가 0.9 높은 후보
+        # - 같은 VMAF-NEG(80)에서 CAMBI가 0.9 높은 후보
         cand_rows = [
             {"neg": 70.0, "cambi": 1.4},
             {"neg": 80.0, "cambi": 1.7},
             {"neg": 88.0, "cambi": 2.1},
         ]
-        self.assertAlmostEqual(cambi_delta(base_rows, cand_rows) or 0.0, 0.9, places=6)
+        self.assertAlmostEqual(cambi_delta(base_rows, cand_rows, anchor_neg=80.0) or 0.0, 0.9, places=6)
 
     def test_cambi_delta_interpolates_between_qualities(self) -> None:
         base_rows = [{"neg": 70.0, "cambi": 1.0}, {"neg": 90.0, "cambi": 2.0}]
         cand_rows = [{"neg": 80.0, "cambi": 3.0}, {"neg": 100.0, "cambi": 4.0}]
-        # - 70은 후보 범위(80~100) 밖이라 건너뛰고, 90에서 후보 3.5 대 현행 2.0
-        self.assertAlmostEqual(cambi_delta(base_rows, cand_rows) or 0.0, 1.5, places=6)
+        # - 앵커 90에서 후보 3.5 대 현행 2.0
+        self.assertAlmostEqual(cambi_delta(base_rows, cand_rows, anchor_neg=90.0) or 0.0, 1.5, places=6)
 
     def test_cambi_delta_needs_two_points(self) -> None:
-        self.assertIsNone(cambi_delta([{"neg": 80.0, "cambi": 1.0}], [{"neg": 80.0, "cambi": 2.0}]))
+        self.assertIsNone(cambi_delta([{"neg": 80.0, "cambi": 1.0}], [{"neg": 80.0, "cambi": 2.0}], anchor_neg=80.0))
+
+    def test_cambi_delta_without_anchor_is_not_measured(self) -> None:
+        # - 기준 행(현행 22)이 없으면 다른 품질값에서 평균 내지 않고 측정 안 됨으로 남김
+        base_rows = [{"neg": 70.0, "cambi": 1.0}, {"neg": 90.0, "cambi": 2.0}]
+        cand_rows = [{"neg": 80.0, "cambi": 3.0}, {"neg": 100.0, "cambi": 4.0}]
+        self.assertIsNone(cambi_delta(base_rows, cand_rows))
+        self.assertIsNone(cambi_delta(base_rows, cand_rows, key="vmaf_low5"))
+
+    def test_baseline_neg_uses_only_the_measured_q22_row(self) -> None:
+        rows = [
+            {"quality": 18.0, "neg": 70.0},
+            {"quality": 26.0, "neg": 88.0},
+        ]
+        # - 기준 품질값(22) 행이 없으면 보간하지 않음
+        self.assertIsNone(baseline_neg(rows))
+        rows.append({"quality": 22.0, "neg": 80.0})
+        self.assertAlmostEqual(baseline_neg(rows) or 0.0, 80.0, places=6)
 
     def test_cambi_delta_uses_baseline_quality_anchor(self) -> None:
         base_rows = [
@@ -437,30 +439,6 @@ class MetricTests(unittest.TestCase):
         self.assertAlmostEqual(anchor or 0.0, 80.0, places=6)
         # - 현행 22의 VMAF-NEG(80)에서 후보 CAMBI는 1.62, 현행은 0.8
         self.assertAlmostEqual(cambi_delta(base_rows, cand_rows, anchor_neg=anchor) or 0.0, 0.82, places=6)
-
-
-class CacheKeyTests(unittest.TestCase):
-    """캐시 키가 나열한 모든 부분에 반응하는지"""
-
-    def test_every_listed_part_changes_the_key(self) -> None:
-        base = cache_key("10:video7", 1000, 10.0, 6.0, "hevc_nvenc", (("-preset:v:0", "p5"),), 22.0, "ffmpeg 7")
-        variants = {
-            "clip": cache_key("10:video8", 1000, 10.0, 6.0, "hevc_nvenc", (("-preset:v:0", "p5"),), 22.0, "ffmpeg 7"),
-            "size": cache_key("10:video7", 1001, 10.0, 6.0, "hevc_nvenc", (("-preset:v:0", "p5"),), 22.0, "ffmpeg 7"),
-            "start": cache_key("10:video7", 1000, 11.0, 6.0, "hevc_nvenc", (("-preset:v:0", "p5"),), 22.0, "ffmpeg 7"),
-            "duration": cache_key("10:video7", 1000, 10.0, 7.0, "hevc_nvenc", (("-preset:v:0", "p5"),), 22.0, "ffmpeg 7"),
-            "encoder": cache_key("10:video7", 1000, 10.0, 6.0, "libx265", (("-preset:v:0", "p5"),), 22.0, "ffmpeg 7"),
-            "options": cache_key("10:video7", 1000, 10.0, 6.0, "hevc_nvenc", (("-preset:v:0", "p6"),), 22.0, "ffmpeg 7"),
-            "quality": cache_key("10:video7", 1000, 10.0, 6.0, "hevc_nvenc", (("-preset:v:0", "p5"),), 26.0, "ffmpeg 7"),
-            "version": cache_key("10:video7", 1000, 10.0, 6.0, "hevc_nvenc", (("-preset:v:0", "p5"),), 22.0, "ffmpeg 8"),
-        }
-        for name, key in variants.items():
-            self.assertNotEqual(base, key, name)
-
-    def test_identical_parts_give_identical_key(self) -> None:
-        first = cache_key("10:video7", 1000, 10.0, 6.0, "hevc_nvenc", (("-preset:v:0", "p5"),), 22.0, "ffmpeg 7")
-        second = cache_key("10:video7", 1000, 10.0, 6.0, "hevc_nvenc", (("-preset:v:0", "p5"),), 22.0, "ffmpeg 7")
-        self.assertEqual(first, second)
 
 
 class RowIdentityTests(unittest.TestCase):
@@ -788,12 +766,22 @@ class CurveExtensionTests(unittest.TestCase):
 
     def test_valid_point_count_ignores_saturated_points(self) -> None:
         rows = [
-            {"kbps": 1000.0, "neg": 82.0},
-            {"kbps": 1200.0, "neg": 82.0},
-            {"kbps": 1400.0, "neg": 82.0},
-            {"kbps": 1600.0, "neg": 82.0},
+            measured_row(1000.0, 82.0),
+            measured_row(1200.0, 82.0),
+            measured_row(1400.0, 82.0),
+            measured_row(1600.0, 82.0),
         ]
         self.assertEqual(valid_point_count(rows), 1)
+
+    def test_valid_point_count_drops_rows_with_failed_metrics(self) -> None:
+        rows = [
+            measured_row(1000.0, 78.0),
+            measured_row(1200.0, 82.0),
+            # - XPSNR이 실패한 행: 지표가 없으므로 유효점이 아님
+            {**measured_row(1400.0, 86.0), "xpsnr_y": None, "exit_code": 1},
+            measured_row(1600.0, 90.0),
+        ]
+        self.assertEqual(valid_point_count(rows), 3)
 
     def test_curve_measuring_adds_extension_points_when_saturated(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -821,6 +809,25 @@ class CurveExtensionTests(unittest.TestCase):
             qualities = sorted(row["quality"] for row in records if row["variant"] == "p5")
             self.assertEqual(qualities, [18.0, 22.0, 26.0, 30.0])
 
+    def test_curve_measuring_extends_when_one_of_four_points_failed(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            clip = directory / "video7.mp4"
+            clip.write_bytes(b"0" * 10)
+            tool = build_tool(directory, OneFailedPointRunner())
+            variant = Variant("p5", (("-preset:v:0", "p5"),))
+            records = run_curve(
+                tool, encoder="hevc_nvenc", variants=[variant], clips=(clip,), qualities=(18.0, 22.0, 26.0, 30.0)
+            )
+            # - q22의 XPSNR이 실패하면 유효점이 3개라 34를 더 재고, 그때 4점이 채워져 38은 재지 않음
+            qualities = sorted(row["quality"] for row in records if row["variant"] == "p5")
+            self.assertEqual(qualities, [18.0, 22.0, 26.0, 30.0, 34.0])
+            failed = next(row for row in records if row["quality"] == 22.0 and row["variant"] == "p5")
+            self.assertEqual(failed["exit_code"], measure_policy.EXIT_FAIL)
+            self.assertTrue(row_failed(failed))
+            # - 실패한 점은 캐시에 남지 않아 다음 실행에서 다시 잼
+            self.assertIsNone(tool.env.cache.get(tool.key(clip, "hevc_nvenc", 22.0, variant.options, "curve")))
+
 
 class FlatMetricRunner(FakeRunner):
     """비트레이트만 오르고 화질이 같은 포화 곡선을 흉내내는 실행기"""
@@ -831,6 +838,23 @@ class FlatMetricRunner(FakeRunner):
             ' "pooled_metrics": {"vmaf": {"mean": 82.0}, "neg": {"mean": 82.0},'
             ' "cambi": {"mean": 0.9}, "float_ssim": {"mean": 0.97}}}'
         )
+
+
+class OneFailedPointRunner(FakeRunner):
+    """q22 한 점만 XPSNR이 실패하는 실행기(지표 실패 행은 캐시되지 않음)"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.quality: float | None = None
+
+    def __call__(self, args: list[str], work_dir: Path) -> RunResult:
+        if args[0] == "ffmpeg" and "xpsnr" in " ".join(args) and self.quality == 22.0:
+            self.calls.append(args)
+            return RunResult(0, "", "Error reinitializing filters", 0.2)
+        if args[0] not in ("ffmpeg", "ffprobe"):
+            match = re.search(r"_q([0-9.]+)\.mp4$", args[0])
+            self.quality = float(match.group(1)) if match else None
+        return super().__call__(args, work_dir)
 
 
 class SummaryTests(unittest.TestCase):
@@ -850,8 +874,8 @@ class SummaryTests(unittest.TestCase):
             qualities = (18.0, 22.0, 26.0, 30.0)
             for path in (tune, holdout):
                 for quality in qualities:
-                    base_row = {"kbps": 1000.0 + quality, "neg": 80.0 + quality / 10, "encode_sec": 1.0}
-                    cand_row = {"kbps": (1000.0 + quality) * 0.9, "neg": 80.0 + quality / 10, "encode_sec": 1.2}
+                    base_row = measured_row(1000.0 + quality, 80.0 + quality / 10, encode_sec=1.0, quality=quality)
+                    cand_row = measured_row((1000.0 + quality) * 0.9, 80.0 + quality / 10, encode_sec=1.2, quality=quality)
                     tool.env.cache.put(tool.key(path, "hevc_nvenc", quality, base.options, "curve"), base_row)
                     tool.env.cache.put(tool.key(path, "hevc_nvenc", quality, variant.options, "curve"), cand_row)
             runner.calls.clear()
@@ -874,10 +898,27 @@ class SummaryTests(unittest.TestCase):
 
     def _fill_curve(self, tool: Tool, path: Path, base: Variant, variant: Variant, qualities: Sequence[float]) -> None:
         for quality in qualities:
-            base_row = {"kbps": 1000.0 + quality, "neg": 80.0 + quality / 10, "encode_sec": 1.0}
-            cand_row = {"kbps": (1000.0 + quality) * 0.9, "neg": 80.0 + quality / 10, "encode_sec": 1.2}
+            base_row = measured_row(1000.0 + quality, 80.0 + quality / 10, encode_sec=1.0, quality=quality)
+            cand_row = measured_row((1000.0 + quality) * 0.9, 80.0 + quality / 10, encode_sec=1.2, quality=quality)
             tool.env.cache.put(tool.key(path, "hevc_nvenc", quality, base.options, "curve"), base_row)
             tool.env.cache.put(tool.key(path, "hevc_nvenc", quality, variant.options, "curve"), cand_row)
+
+    def test_summary_without_measured_q22_leaves_aux_comparison_unmeasured(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            path = directory / "video7.mp4"
+            path.write_bytes(b"0" * 10)
+            tool = build_tool(directory, FakeRunner())
+            base = Variant("current", ())
+            variant = Variant("p5", (("-preset:v:0", "p5"),))
+            # - 26, 30, 34, 38만 잰 표본: 현행 22 행이 없어 보조 비교를 하지 않음
+            self._fill_curve(tool, path, base, variant, (26.0, 30.0, 34.0, 38.0))
+            rows = measure_policy.curve_rows_with_extensions(tool, path, "hevc_nvenc", base, (18.0, 22.0, 26.0, 30.0))
+            self.assertEqual([row["quality"] for row in rows], [26.0, 30.0, 34.0, 38.0])
+            row = measure_policy.summarize_variant(tool, path, "hevc_nvenc", variant, base, (18.0, 22.0, 26.0, 30.0))
+            self.assertIsNone(row["cambi"])
+            self.assertIsNone(row["vmaf_low5"])
+            self.assertIsNone(measure_policy.baseline_neg(rows))
 
     def test_missing_assigned_clips_cannot_become_adopt(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -897,7 +938,7 @@ class SummaryTests(unittest.TestCase):
                 clips_tune=(present,),
                 clips_holdout=(),
                 qualities=qualities,
-                tune_allocated=len(measure_policy.TUNE_CLIPS),
+                tune_allocated=len(TUNE_CLIPS),
             )
             self.assertEqual(records[0]["verdict"], "KEEP")
             self.assertEqual(records[0]["reason"], "sample-shortage")
@@ -918,33 +959,16 @@ class SummaryTests(unittest.TestCase):
                 variants=[variant],
                 clips_tune=(present,),
                 clips_holdout=(),
-                tune_allocated=measure_policy.tune_allocation(("video7",)),
+                tune_allocated=tune_allocation(("video7",)),
             )
             self.assertEqual(records[0]["verdict"], "ADOPT")
-
-
-class AllocationTests(unittest.TestCase):
-    """커버리지 분모가 4.1절 배정과 `--clips` 요청을 따르는지"""
-
-    def test_default_allocation_is_full_tune_set(self) -> None:
-        self.assertEqual(measure_policy.tune_allocation(()), len(measure_policy.TUNE_CLIPS))
-
-    def test_assigned_prefix_counts_missing_files(self) -> None:
-        self.assertEqual(measure_policy.tune_allocation(("video7",)), 1)
-        self.assertEqual(measure_policy.tune_allocation(("video7", "video9")), 2)
-        # - 파일 이름 접두사이므로 video1은 video1, video10, video13, video14, video16, video17을 가리킴
-        self.assertEqual(measure_policy.tune_allocation(("video1",)), 6)
-        self.assertEqual(measure_policy.tune_allocation(("video1_4k24",)), 1)
-
-    def test_unassigned_prefix_counts_as_one_clip(self) -> None:
-        self.assertEqual(measure_policy.tune_allocation(("custom_clip",)), 1)
 
 
 class SummaryExtensionTests(unittest.TestCase):
     """4.2절: 현행과 후보가 각자 부족한 만큼 34, 38을 읽는지"""
 
     def _put(self, tool: Tool, path: Path, variant: Variant, quality: float, kbps: float, neg: float, seconds: float) -> None:
-        row = {"quality": quality, "kbps": kbps, "neg": neg, "encode_sec": seconds}
+        row = measured_row(kbps, neg, encode_sec=seconds, quality=quality)
         tool.env.cache.put(tool.key(path, "hevc_nvenc", quality, variant.options, "curve"), row)
 
     def _populate_base(self, tool: Tool, path: Path, base: Variant) -> None:
@@ -968,7 +992,8 @@ class SummaryExtensionTests(unittest.TestCase):
                 self._put(tool, path, variant, quality, kbps, neg, 2.0)
             row = measure_policy.summarize_variant(tool, path, "hevc_nvenc", variant, base, (18.0, 22.0, 26.0, 30.0))
             self.assertIsNotNone(row["bd_rate"])
-            self.assertAlmostEqual(row["base_seconds"], 6.0, places=6)
+            # - 공통 품질값(18, 22, 26, 30)만 더함: 양쪽에 없는 34, 38은 두 합에서 모두 뺌
+            self.assertAlmostEqual(row["base_seconds"], 4.0, places=6)
             self.assertAlmostEqual(row["candidate_seconds"], 8.0, places=6)
             self.assertEqual(row["measured"], 4)
 
@@ -989,8 +1014,64 @@ class SummaryExtensionTests(unittest.TestCase):
             row = measure_policy.summarize_variant(tool, path, "hevc_nvenc", variant, base, (18.0, 22.0, 26.0, 30.0))
             self.assertIsNotNone(row["bd_rate"])
             self.assertEqual(row["measured"], 6)
-            self.assertAlmostEqual(row["candidate_seconds"], 12.0, places=6)
+            # - 공통 품질값(18, 22, 26, 30)만 더함: 후보만 늘린 34, 38은 두 합에서 모두 뺌
+            self.assertAlmostEqual(row["candidate_seconds"], 8.0, places=6)
             self.assertAlmostEqual(row["base_seconds"], 4.0, places=6)
+
+    def test_cached_summary_skips_failed_point_and_extends(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            path = directory / "video7.mp4"
+            path.write_bytes(b"0" * 10)
+            tool = build_tool(directory, FakeRunner())
+            base = Variant("current", ())
+            variant = Variant("p5", (("-preset:v:0", "p5"),))
+            # - 격자 4점 중 30이 지표 실패(모든 필수 지표 없음)면 유효점은 3개라 34, 38을 읽어야 함
+            for quality, kbps, neg in (
+                (18.0, 700.0, 78.0), (22.0, 900.0, 82.0), (26.0, 1100.0, 86.0), (30.0, 1300.0, 90.0),
+            ):
+                self._put(tool, path, base, quality, kbps, neg, 1.0)
+                self._put(tool, path, variant, quality, kbps, neg, 1.0)
+            failed = measured_row(1300.0, 90.0, quality=30.0, xpsnr_y=None, exit_code=1)
+            tool.env.cache.put(tool.key(path, "hevc_nvenc", 30.0, variant.options, "curve"), failed)
+            # - 34는 화질이 26과 같아 유효점이 늘지 않으므로 38까지 읽음
+            self._put(tool, path, variant, 34.0, 1800.0, 86.0, 1.0)
+            self._put(tool, path, variant, 38.0, 4500.0, 98.0, 1.0)
+            rows = measure_policy.curve_rows_with_extensions(
+                tool, path, "hevc_nvenc", variant, (18.0, 22.0, 26.0, 30.0)
+            )
+            self.assertEqual([row["quality"] for row in rows], [18.0, 22.0, 26.0, 34.0, 38.0])
+            row = measure_policy.summarize_variant(tool, path, "hevc_nvenc", variant, base, (18.0, 22.0, 26.0, 30.0))
+            # - 실패한 30은 후보 점 수에도 시간 합에도 넣지 않음(짝이 있는 18, 22, 26만 더함)
+            self.assertEqual(row["measured"], 5)
+            self.assertAlmostEqual(row["candidate_seconds"], 3.0, places=6)
+            self.assertAlmostEqual(row["base_seconds"], 3.0, places=6)
+
+    def test_asymmetric_extension_points_do_not_inflate_time_ratio(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            path = directory / "video7.mp4"
+            path.write_bytes(b"0" * 10)
+            tool = build_tool(directory, FakeRunner())
+            base = Variant("current", ())
+            variant = Variant("p5", (("-preset:v:0", "p5"),))
+            # - 현행은 격자 4점이 모두 유효, 후보는 26, 30이 눌려 34, 38을 더 읽음
+            for quality, kbps, neg in (
+                (18.0, 700.0, 78.0), (22.0, 900.0, 82.0), (26.0, 1100.0, 86.0), (30.0, 1300.0, 90.0),
+            ):
+                self._put(tool, path, base, quality, kbps, neg, 2.0)
+            for quality, kbps, neg in (
+                (18.0, 630.0, 78.0), (22.0, 810.0, 82.0), (26.0, 990.0, 82.0), (30.0, 1170.0, 82.0),
+            ):
+                self._put(tool, path, variant, quality, kbps, neg, 2.0)
+            self._put(tool, path, variant, 34.0, 1800.0, 90.0, 2.0)
+            self._put(tool, path, variant, 38.0, 4500.0, 97.0, 2.0)
+            row = measure_policy.summarize_variant(tool, path, "hevc_nvenc", variant, base, (18.0, 22.0, 26.0, 30.0))
+            self.assertEqual(row["measured"], 6)
+            # - 점마다 같은 속도(2초)이므로 짝이 있는 4점만 더하면 양쪽 8초, 비율 1.0
+            self.assertAlmostEqual(row["base_seconds"], 8.0, places=6)
+            self.assertAlmostEqual(row["candidate_seconds"], 8.0, places=6)
+            self.assertAlmostEqual(time_ratio_of([row]), 1.0, places=6)
 
 
 class SyntheticGeometryTests(unittest.TestCase):

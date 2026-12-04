@@ -962,8 +962,8 @@ Code map (main <hash>, reviewer-read): <fill from grep just before queueing>
 | `E1-D` | - | 완료(2026-12-04): 2초 선택지 추가 안 함, VFR 간격 이상 기록 | - | 12.34절 |
 | `E1-E` | - | 완료(2026-12-04): `hevc_nvenc` 10비트 `ADOPT`(`U4` 대기), `libx265` `SPLIT`, `libsvtav1` `KEEP` | - | 12.35절. 시험 파일은 사람 확인으로 전달 |
 | `E1-F`, `E1-G` | - | 완료(2026-12-04): 4K 상한, 스케일러, 연속 배율 모두 현행 유지 | - | 12.36절, 12.37절 |
-| `E1-I` | - | 진행 중 | - | 12.38절 |
-| `G1`(`U2`, `U4`, 기본 `baseline_cq`) | - | 대기 | - | |
+| `E1-I` | - | 완료(2026-12-04): 크기 계수 4종 갱신 후보 | - | 12.38절 |
+| `G1`(`U2`, `U4`, 기본 `baseline_cq`) | - | 진행 중(규칙 자동 확정) | - | 6.5절. `U2` 1초 유지 확정 |
 | `E2-0`~`E2-4` | `encode-args-revision`, `encode-policy-*` | `E2-0` 병합 | `b113a30` | `E2-1`~`E2-4` 대기 |
 | `E3-1`~`E3-3` | `encode-policy-downscale-*` | 대기 | - | 축소 정책 |
 | `E3-4` | `bitrate-basis-split`, `bitrate-quality-sync-ui` | 대기 | - | 기준 분리 + 양방향 연동 UI |

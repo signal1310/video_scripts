@@ -230,6 +230,14 @@ class HelpGuideSyncTests(unittest.TestCase):
         expected = "사용" if self.config.encode.auto_apply_frame_target else "사용 안 함"
         self.assertIn(f"자동 적용 설정은 {expected}입니다", self.text)
 
+    def test_decision_table_reads_the_codec_upgrade_gain_setting(self) -> None:
+        """판정표의 코덱 전환 최소 배수가 설정값에서 계산되고 고정값을 쓰지 않는지 검증"""
+        cfg = ClassifierConfig()
+        cfg.thresholds.codec_upgrade_min_gain_ratio = 1.42
+        text = _strip_tags(build_guide_html(LIGHT_PALETTE, None, cfg))
+        self.assertIn("코덱 압축 성능 차이 ≥ 1.42배", text)
+        self.assertNotIn("코덱 압축 성능 차이 ≥ 1.25배", text)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

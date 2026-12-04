@@ -116,6 +116,7 @@ def _decision_table_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
     std_cq = format_cq_value(cfg.encode.baseline_cq)
     protect_cq = format_cq_value(cfg.encode.baseline_cq + PROTECT_CQ_DELTA_MAX)
     preset = f"품질 {std_cq}에서 최대 {protect_cq}"
+    upgrade_gain = cfg.thresholds.codec_upgrade_min_gain_ratio
     rows = (
         ("<b>HDR</b> (PQ, HLG, Dolby Vision)", "무관", "원본 보존 (HDR 보존, 화질 구간보다 우선)"),
         ("<b>최대 해상도 초과</b> (최대 해상도 설정 시)", "무관", "대상 (축소 인코딩, 절약 기준 통과 시, 키프레임 초과 또는 구형 코덱 호환이면 기준과 무관)"),
@@ -124,7 +125,7 @@ def _decision_table_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
         ("<b>구형 코덱 호환 옵션</b> (WMV3, VC-1, VP8 등)", "무관", "대상 (코덱 호환, 절약 기준 없이 인코딩)"),
         ("<b>인트라 전용 코덱</b> (MJPEG, ProRes, DNxHD)", "무관", "대상 (코덱 전환, 절약 기준 통과 시)"),
         ("<b>과화질</b> (출력 코덱 기준)", "정상 또는 초과", "대상 (절약 기준 통과 시, 키프레임 초과면 기준과 무관)"),
-        ("<b>적정</b> (코덱 압축 성능 차이 ≥ 1.25배, 기본 설정에서 H.264 원본 포함)", "정상", "대상 (코덱 전환, 절약 기준 통과 시), 미달이면 원본 보존 (전환 절약 미달)"),
+        (f"<b>적정</b> (코덱 압축 성능 차이 ≥ {upgrade_gain:.2f}배, 기본 설정에서 H.264 원본 포함)", "정상", "대상 (코덱 전환, 절약 기준 통과 시), 미달이면 원본 보존 (전환 절약 미달)"),
         ("<b>적정</b>", "정상", "원본 보존"),
         ("<b>적정</b>", "초과", f"대상 ({preset} + 1초 키프레임)"),
         ("<b>저화질</b> (원본 코덱 기준)", "정상", "원본 보존"),

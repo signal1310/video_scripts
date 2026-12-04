@@ -9,7 +9,11 @@ from PyQt6.QtWidgets import QApplication
 
 from src.core.analysis.frame_scan import BLACK_LUMA_THRESHOLD
 from src.core.config import ClassifierConfig
-from src.core.quality_target import PROTECT_CQ_DELTA_MAX, format_cq_value
+from src.core.quality_target import (
+    PROTECT_CQ_DELTA_MAX,
+    expected_output_kbps_for_quality,
+    format_cq_value,
+)
 from src.gui.help.help_concepts_rules import (
     downscale_html,
     frame_analysis_html,
@@ -47,6 +51,30 @@ class HelpConceptsRulesTests(unittest.TestCase):
         self.assertIn('<a name="frame-analysis"></a><h3>8. 화질 분석', html)
         self.assertIn(f"SSIM {cfg.encode.roundtrip_ssim_threshold:.3f} 이상", html)
         self.assertIn("화질 분석 축소 후보 자동 적용: ", html)
+
+    def test_internal_thresholds_html_names_the_output_bitrate_pair(self) -> None:
+        """9절 끝 문단이 예상 출력 비트레이트와 기준 목표 비트레이트를 함수 값으로 보여 주는지 검증"""
+        cfg = ClassifierConfig()
+        codec = cfg.encode.encode_codec
+        base_target = cfg.bitrate_model.base_target_kbps
+        html = internal_thresholds_html(LIGHT_PALETTE, cfg)
+        expected_kbps = round(
+            expected_output_kbps_for_quality(cfg.encode.baseline_cq, codec, base_target)
+        )
+        self.assertIn("<b>예상 출력 비트레이트</b>", html)
+        self.assertIn("720p 30fps 기준 영상", html)
+        self.assertIn(f"<b>{expected_kbps:,} kbps</b>", html)
+        self.assertIn(f"<b>{base_target:,} kbps</b>", html)
+        # - 기준 목표 비트레이트를 바꾸면 표시도 그 값에서 다시 계산되는지 확인
+        cfg.bitrate_model.base_target_kbps = 1600
+        other = internal_thresholds_html(LIGHT_PALETTE, cfg)
+        other_kbps = round(
+            expected_output_kbps_for_quality(
+                cfg.encode.baseline_cq, codec, cfg.bitrate_model.base_target_kbps
+            )
+        )
+        self.assertIn(f"<b>{other_kbps:,} kbps</b>", other)
+        self.assertIn("<b>1,600 kbps</b>", other)
 
     def test_internal_thresholds_html_reads_core_constants(self) -> None:
         """9절이 앵커와 코어 상수, 현재 화질 기준값을 보여 주는지 검증"""

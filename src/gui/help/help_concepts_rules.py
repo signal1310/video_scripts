@@ -57,6 +57,7 @@ from src.core.quality_target import (
     ROUNDTRIP_VMAF_THRESHOLD,
     effective_quality_bitrate_k,
     encoder_size_factor,
+    expected_output_kbps_for_quality,
     format_cq_value,
 )
 from src.core.resolution_tiers import (
@@ -346,6 +347,10 @@ def internal_thresholds_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
             fixed_table,
             GAP_HTML,
             f"<p>현재 화질 기준값은 <b>{format_cq_value(cfg.encode.baseline_cq)}</b>이며, "
-            "설정을 바꾸면 화질 분석 기준과 예상 용량 계산에 함께 반영됩니다.</p>",
+            "설정을 바꾸면 화질 분석 기준과 예상 용량 계산에 함께 반영됩니다. "
+            f"이 값과 짝인 <b>예상 출력 비트레이트</b>는 720p 30fps 기준 영상을 지금 목표 인코딩 방식"
+            f"(<b>{html.escape(get_encode_codec_label(cfg.encode.encode_codec))}</b>)으로 인코딩했을 때 "
+            f"<b>{round(expected_output_kbps_for_quality(cfg.encode.baseline_cq, cfg.encode.encode_codec, cfg.bitrate_model.base_target_kbps)):,} kbps</b>이며, "
+            f"출발점인 <b>기준 목표 비트레이트</b>는 <b>{cfg.bitrate_model.base_target_kbps:,} kbps</b>입니다.</p>",
         )
     )

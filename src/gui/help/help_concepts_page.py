@@ -13,7 +13,14 @@ from src.core.evaluation.quality_metrics import (
     calc_optimal_bitrate,
 )
 from src.core.messages import format_over_bitrate_desc
-from src.core.quality_target import calc_base_bitrate_kbps, effective_quality_bitrate_k
+from src.core.quality_target import (
+    ENCODER_SIZE_FACTORS,
+    calc_base_bitrate_kbps,
+    effective_quality_bitrate_k,
+    expected_output_kbps_for_quality,
+    format_cq_value,
+    quality_for_expected_output_kbps,
+)
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.gui.help.help_blocks import (
     callout_html,
@@ -76,6 +83,28 @@ def _optimal_bitrate_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
     base_kbps = calc_base_bitrate_kbps(
         bm.base_target_kbps, cfg.encode.baseline_cq, encoder=codec
     )
+    # - 화질 기준값과 예상 출력 비트레이트는 저장 값이 화질 기준값 하나인 짝이라 기준 영상 출력으로 보여 줌
+    expected_kbps = round(
+        expected_output_kbps_for_quality(
+            cfg.encode.baseline_cq, codec, bm.base_target_kbps
+        )
+    )
+    restated_cq = format_cq_value(
+        quality_for_expected_output_kbps(expected_kbps, codec, bm.base_target_kbps)
+    )
+    # - 인코더 크기 보정 계수 폭이 같은 화질 기준값의 예상 출력을 얼마나 벌리는지 상수에서 계산
+    encoder_outputs = {
+        name: expected_output_kbps_for_quality(
+            cfg.encode.baseline_cq, name, bm.base_target_kbps
+        )
+        for name in ENCODER_SIZE_FACTORS
+    }
+    lowest_output = round(min(encoder_outputs.values()))
+    highest_output = round(max(encoder_outputs.values()))
+    factor_span = (
+        min(ENCODER_SIZE_FACTORS.values()),
+        max(ENCODER_SIZE_FACTORS.values()),
+    )
     optimal = calc_optimal_bitrate(
         EXAMPLE_WIDTH,
         EXAMPLE_HEIGHT,
@@ -107,6 +136,17 @@ def _optimal_bitrate_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
             "기준 영상 하나를 정해 두고 그 대비 얼마나 더 필요한지 곱해서 "
             "<b>최적 BR(B<sub>opt</sub>)</b>을 계산합니다. 코덱 계수만 다르게 넣어 "
             "<b>원본 코덱</b> 기준과 <b>목표 인코딩 코덱</b>(출력) 기준 두 값을 구합니다.</p>",
+            f"<p><b>화질 기준값과 예상 출력 비트레이트</b>는 같은 설정을 두 단위로 보여 주는 짝입니다. "
+            f"설정의 <b>고급 기준</b> 접이식 구역에 있는 <b>기준 목표 비트레이트</b>(현재 <b>{bm.base_target_kbps:,} kbps</b>)가 "
+            f"720p 30fps 기준 영상에서 화질 기준값 수준의 화질을 내는 출발점이고, 화질 기준값은 그 값을 품질 목표에 맞춰 환산한 값입니다. "
+            f"설정의 <b>예상 출력 비트레이트</b> 행은 이 화질 기준값과 목표 인코딩 방식, 기준 목표 비트레이트로 "
+            f"720p 30fps 기준 영상을 인코딩했을 때의 출력 비트레이트이며, 지금 값이면 <b>{expected_kbps:,} kbps</b>입니다. "
+            f"한쪽을 바꾸면 다른 쪽이 곧바로 다시 계산되고(예상 출력 비트레이트를 바꾸면 화질 기준값을 설정 행의 눈금에 맞춤), "
+            f"저장되는 값은 화질 기준값 하나입니다. 예상 출력에는 인코더 크기 보정 계수가 곱해져 "
+            f"같은 화질이어도 인코더마다 값이 다르며, 지금 화질 기준값에서 인코더별 예상 출력은 "
+            f"약 <b>{lowest_output:,} ~ {highest_output:,} kbps</b>(보정 {factor_span[0]:.2f} ~ {factor_span[1]:.2f}배)입니다. "
+            f"현재 목표 인코딩 방식({label})의 예상 출력은 {expected_kbps:,} kbps이고, "
+            f"이 값을 다시 화질 기준값으로 되돌리면 {restated_cq}입니다.</p>",
             formula_html(
                 p,
                 (

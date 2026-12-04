@@ -151,7 +151,7 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         term="비트레이트 비율",
         shorts=("BR 비율", ),
         where="표 열 (기본 숨김)",
-        desc="현재 비트레이트를 원본 코덱 기준 최적 비트레이트로 나눈 값입니다. 1.0배면 기준과 같고, 0.8배 미만이면 저화질로 보고 인코딩에서 보호하는 근거입니다.",
+        desc="현재 비트레이트를 원본 코덱 기준 최적 비트레이트로 나눈 값입니다. 1.0배면 기준과 같고, {low_ratio}배 미만이면 저화질로 보고 인코딩에서 보호하는 근거입니다.",
         values=(),
         example="",
         keywords="비율 배수 r 원본 저화질",
@@ -161,7 +161,7 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         term="출력 BR 비율",
         shorts=("출력 BR 비율", ),
         where="표 열 (기본 숨김)",
-        desc="현재 비트레이트를 설정한 목표 인코딩 코덱 기준 최적 비트레이트로 나눈 값입니다. 1.2배를 넘으면 인코딩 후 용량을 줄일 수 있는 과화질로 판정하고, 예상 용량 계산에도 쓰입니다.",
+        desc="현재 비트레이트를 설정한 목표 인코딩 코덱 기준 최적 비트레이트로 나눈 값입니다. {over_ratio}배를 넘으면 인코딩 후 용량을 줄일 수 있는 과화질로 판정하고, 예상 용량 계산에도 쓰입니다.",
         values=(),
         example="",
         keywords="출력 목표 코덱 과화질 r",
@@ -739,7 +739,7 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         values=(), example="기본값은 120초이며 10초에서 600초 사이로 정할 수 있습니다.", keywords="정밀 결정 제한 시간 precise_tune_time_budget_sec 시간 예산 초"),
     GlossaryTerm(
         category="quality", term="보호 품질값 연속 규칙", shorts=(), where="판정 원리 6절, 권장 처리 툴팁",
-        desc="저화질 프리셋이 쓰는 품질값 규칙입니다. 화질 기준값(현재 {baseline_cq})에 고정값을 더하지 않고, 현재 비트레이트를 목표 인코딩 코덱 기준 최적 비트레이트(출력 BR 비율, 인코더 크기 보정 없음)로 나눈 비율 r에 따라 유효 지수 K와 log2(1/r)로 올립니다. 목표에 가까울수록 올리는 폭이 작고, 상한은 화질 기준값보다 6.0 높은 값입니다.",
+        desc="저화질 프리셋이 쓰는 품질값 규칙입니다. 화질 기준값(현재 {baseline_cq})에 고정값을 더하지 않고, 현재 비트레이트를 목표 인코딩 코덱 기준 최적 비트레이트(출력 BR 비율, 인코더 크기 보정 없음)로 나눈 비율 r에 따라 유효 지수 K와 log2(1/r)로 올립니다. 목표에 가까울수록 올리는 폭이 작고, 상한은 화질 기준값보다 {protect_offset} 높은 값입니다.",
         values=(), example="표의 품질값 열에는 26.0처럼 계산된 값이 그대로 표시됩니다.", keywords="보호 품질값 연속 규칙 protect_cq_continuous 저화질 프리셋"),
     GlossaryTerm(
         category="flow", term="FFmpeg 명령 기록", shorts=(), where="작업 기록 창(Ctrl+L) 탭",

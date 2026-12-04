@@ -9,6 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtWidgets import QApplication
 
 from src.core.config import ClassifierConfig
+from src.core.quality_target import PROTECT_CQ_OFFSET, format_cq_value
 from src.core.settings.shortcuts import SHORTCUT_SPECS, WINDOW_SHORTCUT_GROUPS
 from src.gui.help.glossary_data import GLOSSARY_TERMS
 from src.gui.help.glossary_view import build_glossary_html, glossary_placeholder_values
@@ -53,6 +54,16 @@ class GlossaryPlaceholderTests(unittest.TestCase):
         """렌더링된 용어 사전 본문에 중괄호 자리표시자가 남지 않는지 검증"""
         html = build_glossary_html(GLOSSARY_TERMS, ClassifierConfig(), LIGHT_PALETTE)
         self.assertIsNone(_PLACEHOLDER.search(_strip_tags(html)))
+
+    def test_glossary_ratio_and_protect_values_follow_the_settings(self) -> None:
+        """용어 사전의 저화질, 과화질 배수와 보호 오프셋이 설정값과 상수를 그대로 따르는지 검증"""
+        cfg = ClassifierConfig()
+        cfg.thresholds.low_bitrate_ratio = 0.71
+        cfg.thresholds.over_bitrate_ratio = 1.37
+        text = _strip_tags(build_glossary_html(GLOSSARY_TERMS, cfg, LIGHT_PALETTE))
+        self.assertIn("0.71배 미만이면 저화질로 보고", text)
+        self.assertIn("1.37배를 넘으면", text)
+        self.assertIn(f"화질 기준값보다 {format_cq_value(PROTECT_CQ_OFFSET)} 높은 값", text)
 
     def test_required_terms_exist(self) -> None:
         """5, 6단계에서 추가한 용어가 사전에 있는지 검증"""

@@ -50,13 +50,16 @@ from src.core.evaluation.size_estimator import (
 from src.core.models import BYTES_PER_MB
 from src.core.probe_parser import BITS_PER_BYTE, BITS_PER_KBIT
 from src.core.quality_target import (
+    ENCODER_SIZE_FACTORS,
     MAXRATE_HEADROOM_MULTIPLIER,
     PROTECT_CQ_DELTA_MAX,
     corrected_target_kbps,
     encoder_size_factor,
+    expected_output_kbps_for_quality,
     format_cq_value,
     general_maxrate_kbps,
     protect_cq_value,
+    quality_for_expected_output_kbps,
 )
 from src.core.resolution_tiers import (
     RESOLUTION_TIER_BY_KEY,
@@ -75,8 +78,9 @@ _APP = QApplication.instance() or QApplication([])
 # - 기본 설정 렌더링 결과를 동결: 절 분리는 HTML을 한 글자도 바꾸지 않아야 함
 # - 인코더 크기 보정 계수와 그로 인한 예상 용량이 이 화면에 나오므로 계수를 다시 맞추면 해시도 함께 갱신
 # - hevc_nvenc 계수를 3.25로 다시 탐색한 값(12.39절)에 맞춰 표시 배수와 예상 용량이 달라진 해시로 갱신
-DARK_HTML_SHA256 = "91fd00f566eb2ff9119c6ae7719c2354b9127a8ea170d5918aeb5b1d1f7f4850"
-LIGHT_HTML_SHA256 = "5535210eea19cfb821a843d5727f2fedfc45e9c4871eabec7a67f7eed9063f6d"
+# - 화질 기준값과 예상 출력 비트레이트 짝 설명 문단이 들어간 렌더링 결과로 갱신
+DARK_HTML_SHA256 = "e3dc5dc3ed223afe102a3103c666e79fcc6865ed8e599a14e757946c41743145"
+LIGHT_HTML_SHA256 = "ac93093f2fe8c58d791bf87a0567e1505aca205227d3c82ba86c0829310b81ee"
 
 
 class TestHelpConceptsPage(unittest.TestCase):
@@ -457,6 +461,54 @@ class TestHelpConceptsPage(unittest.TestCase):
             html = self._html()
         self.assertIn("1111x2222", html)
         self.assertNotIn("2216x932", html)
+
+    def test_optimal_bitrate_section_explains_the_output_bitrate_pair(self) -> None:
+        """1절이 화질 기준값과 예상 출력 비트레이트의 양방향 환산과 인코더 보정을 설명하는지 검증"""
+        cfg = ClassifierConfig()
+        codec = cfg.encode.encode_codec
+        base_target = cfg.bitrate_model.base_target_kbps
+        html = self._html(cfg)
+        expected_kbps = round(
+            expected_output_kbps_for_quality(cfg.encode.baseline_cq, codec, base_target)
+        )
+        self.assertIn("<b>화질 기준값과 예상 출력 비트레이트</b>는 같은 설정을 두 단위로 보여 주는 짝입니다.", html)
+        self.assertIn("<b>고급 기준</b>", html)
+        self.assertIn(
+            "한쪽을 바꾸면 다른 쪽이 곧바로 다시 계산되고(예상 출력 비트레이트를 바꾸면 화질 기준값을 설정 행의 눈금에 맞춤)",
+            html,
+        )
+        self.assertIn("720p 30fps 기준 영상", html)
+        self.assertIn(f"<b>{base_target:,} kbps</b>", html)
+        self.assertIn(f"<b>{expected_kbps:,} kbps</b>", html)
+        outputs = {
+            name: expected_output_kbps_for_quality(
+                cfg.encode.baseline_cq, name, base_target
+            )
+            for name in ENCODER_SIZE_FACTORS
+        }
+        self.assertIn(
+            f"약 <b>{round(min(outputs.values())):,} ~ {round(max(outputs.values())):,} kbps</b>",
+            html,
+        )
+        self.assertIn(
+            f"(보정 {min(ENCODER_SIZE_FACTORS.values()):.2f} ~ "
+            f"{max(ENCODER_SIZE_FACTORS.values()):.2f}배)",
+            html,
+        )
+        restated = format_cq_value(
+            quality_for_expected_output_kbps(expected_kbps, codec, base_target)
+        )
+        self.assertIn(f"되돌리면 {restated}입니다", html)
+        # - 화질 기준값을 바꾸면 함께 움직여야 하므로 고정 숫자가 아님을 확인
+        cfg.encode.baseline_cq = 26.0
+        other = self._html(cfg)
+        other_kbps = round(
+            expected_output_kbps_for_quality(
+                cfg.encode.baseline_cq, codec, cfg.bitrate_model.base_target_kbps
+            )
+        )
+        self.assertIn(f"<b>{other_kbps:,} kbps</b>", other)
+        self.assertNotIn(f"<b>{expected_kbps:,} kbps</b>", other)
 
     def test_no_retired_terms_in_concepts_html(self) -> None:
         """판정 원리 본문에 폐기어와 가운뎃점이 남지 않았는지 검증"""

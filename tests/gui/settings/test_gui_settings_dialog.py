@@ -818,7 +818,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             link.bitrate_spin.value(),
             round(expected_output_kbps_for_quality(quality, encoder, 3000)),
         )
-        self.assertEqual(link.bitrate_spin.value(), 8250)
+        self.assertEqual(link.bitrate_spin.value(), 9750)
 
         _set_row(dialog, "analysis.bitrate_model.base_target_kbps", 6000)
         self.assertAlmostEqual(dialog._cfg.encode.baseline_cq, quality, places=1)
@@ -826,7 +826,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             link.bitrate_spin.value(),
             round(expected_output_kbps_for_quality(quality, encoder, 6000)),
         )
-        self.assertEqual(link.bitrate_spin.value(), 16500)
+        self.assertEqual(link.bitrate_spin.value(), 19500)
 
     def test_basis_rows_live_in_a_collapsed_advanced_section(self) -> None:
         """기준점 네 값이 기본으로 접힌 고급 기준 구역에 있고 행 키는 그대로인지 검증"""

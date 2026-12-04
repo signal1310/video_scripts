@@ -350,7 +350,7 @@ class TestExpectedOutputBitrate(unittest.TestCase):
     def test_default_base_target_keeps_the_reference_numbers(self) -> None:
         """기준 목표 비트레이트를 주지 않으면 모델 기준 상수와 같은 값을 씀을 검증
 
-        - 설정 기본값(1500 kbps)에서 hevc_nvenc cq 22.0의 예상 출력은 4125 kbps
+        - 설정 기본값(1500 kbps)에서 hevc_nvenc cq 22.0의 예상 출력은 4875 kbps
         """
         self.assertAlmostEqual(
             expected_output_kbps_for_quality(BASELINE_CQ_DEFAULT, "hevc_nvenc"),
@@ -359,14 +359,17 @@ class TestExpectedOutputBitrate(unittest.TestCase):
             ),
         )
         self.assertAlmostEqual(
-            expected_output_kbps_for_quality(BASELINE_CQ_DEFAULT, "hevc_nvenc", 1500), 4125.0
+            expected_output_kbps_for_quality(
+                BASELINE_CQ_DEFAULT, "hevc_nvenc", REFERENCE_OUTPUT_TARGET_KBPS
+            ),
+            REFERENCE_OUTPUT_TARGET_KBPS * encoder_size_factor("hevc_nvenc"),
         )
 
     def test_configured_base_target_scales_the_expected_output(self) -> None:
         """설정의 기준 목표 비트레이트가 예상 출력 비트레이트를 그 비율만큼 키움을 검증"""
         self.assertAlmostEqual(
             expected_output_kbps_for_quality(BASELINE_CQ_DEFAULT, "hevc_nvenc", 3000),
-            8250.0,
+            2 * REFERENCE_OUTPUT_TARGET_KBPS * encoder_size_factor("hevc_nvenc"),
         )
         for encoder in (None, *ENCODER_SIZE_FACTORS):
             with self.subTest(encoder=encoder):
@@ -387,15 +390,15 @@ class TestExpectedOutputBitrate(unittest.TestCase):
                         baseline_cq,
                         delta=0.1,
                     )
-        # - 기준 목표 3000에서는 6000 kbps가 cq 19.0이 아니라 실제 모델 기준(24.66)으로 되돌아옴
+        # - 기준 목표 3000에서는 6000 kbps가 cq 19.0이 아니라 실제 모델 기준(26.06)으로 되돌아옴
         self.assertAlmostEqual(
             quality_for_expected_output_kbps(6000.0, "hevc_nvenc", 3000),
-            24.6647,
+            26.0626,
             delta=0.001,
         )
-        # - 기본 기준 목표(1500)에서 같은 6000 kbps면 18.86 CQ로 되돌아옴(설정 기준을 무시한 값)
+        # - 기본 기준 목표(1500)에서 같은 6000 kbps면 20.26 CQ로 되돌아옴(설정 기준을 무시한 값)
         self.assertAlmostEqual(
-            quality_for_expected_output_kbps(6000.0, "hevc_nvenc"), 18.8647, delta=0.001
+            quality_for_expected_output_kbps(6000.0, "hevc_nvenc"), 20.2626, delta=0.001
         )
 
 

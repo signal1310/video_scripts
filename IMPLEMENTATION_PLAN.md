@@ -676,6 +676,7 @@ stateDiagram-v2
 ### 13.5 다음 작업
 - **정기 리뷰 기록(`REVIEW.md` 8절)**: 검토 담당이 직접 읽은 구간만 적음. 기록에 없는 구간은 미리뷰.
   - **완료 구간(2026-12-03, `U6` 확정)**: `eccf941` ~ `74c0516` (`6b` 읽기 전용 17개 세션 + `E2E-1` 전수 대조 및 수정 병합으로 갈음)
+  - **완료 구간(2026-12-05, `E5` 정기 통합 리뷰, 검토 담당 직접 읽음)**: `74c0516` ~ `56e41e4`의 `src` 변경 24개 파일 542줄 전체(core, service, gui 컨트롤러와 대화상자, 설정창 연동, F1). 병합 사이 상호작용(인자 판 `ENCODE_ARGS_REVISION`과 크기 계수 갱신, `calc_optimal_pair` 원본 기준 고정과 `expected_output_kbps_for_quality`, 이어 하기 `args_revision` 기본값 0)과 계층, 모듈 크기(`verify_module_size.py` 통과)를 확인. 결함은 없었고 기준 정의 중복 한 건만 `TODO.md`에 올림(`REFERENCE_OUTPUT_TARGET_KBPS`와 설정 기본 `base_target_kbps` 둘 다 1500). 읽지 않은 범위: `tests/`(+3368줄)와 `scripts/`(+2528줄, `E0-C` 측정 도구)는 브랜치별 감사와 `check.ps1`(`main` 트리 `7a720b7bf9`)로 갈음. 검토 중 `main`에서 `E3-4b` 병합 테스트 4건이 옛 계수 값으로 실패하는 것을 발견해 수정 병합(`4bab556`)
 - **다음 순서(2026-12-03 갱신, 전체 순서의 단일 기준)**: `6b` 상세는 [`REVIEW_PLAN_6B.md`](REVIEW_PLAN_6B.md), 정책 전환 상세는 [`VIDEO_ENGINEERING_POLICY_PLAN.md`](VIDEO_ENGINEERING_POLICY_PLAN.md)(아래 '정책 문서')
 
 | 순서 | 단계 | 작업 | 시작 조건 | 끝 조건 |

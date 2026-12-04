@@ -29,8 +29,10 @@ ENCODER_QUALITY_BITRATE_K: dict[str, float] = {
     "libsvtav1": 9.145,
 }
 # - 같은 VMAF 매핑 뒤에도 남는 인코더 출력 크기 편차(실제/예측 중앙값, IMPLEMENTATION_MEASUREMENTS.md 12.38절 재측정)
+# - hevc_nvenc은 레벨 상한이 없는 모델에 1회 적합한 값이라 제품 모델과 비례하지 않으므로 제품 모델 자체에서 다시 탐색한 값(12.39절)
+#   quality 22에서 실제/예상 편차 중앙값이 0.261 -> 0.205(튠 11편), 0.138 -> 0.109(홀드아웃 6편)
 ENCODER_SIZE_FACTORS: dict[str, float] = {
-    "hevc_nvenc": 2.75,
+    "hevc_nvenc": 3.25,
     "h264_nvenc": 2.41,
     "libx265": 2.56,
     "libx264": 2.32,

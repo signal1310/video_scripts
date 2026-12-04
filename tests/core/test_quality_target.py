@@ -118,7 +118,7 @@ class TestEncoderCalibration(unittest.TestCase):
         self.assertEqual(quality_bitrate_k("libsvtav1"), 9.145)
         self.assertEqual(quality_bitrate_k("unknown"), QUALITY_BITRATE_K)
         self.assertEqual(quality_bitrate_k(), QUALITY_BITRATE_K)
-        self.assertEqual(encoder_size_factor("hevc_nvenc"), 2.75)
+        self.assertEqual(encoder_size_factor("hevc_nvenc"), 3.25)
         self.assertEqual(encoder_size_factor("h264_nvenc"), 2.41)
         self.assertEqual(encoder_size_factor("libx265"), 2.56)
         self.assertEqual(encoder_size_factor("libx264"), 2.32)

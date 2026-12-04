@@ -74,8 +74,9 @@ _APP = QApplication.instance() or QApplication([])
 
 # - 기본 설정 렌더링 결과를 동결: 절 분리는 HTML을 한 글자도 바꾸지 않아야 함
 # - 인코더 크기 보정 계수와 그로 인한 예상 용량이 이 화면에 나오므로 계수를 다시 맞추면 해시도 함께 갱신
-DARK_HTML_SHA256 = "5dfa69dee7d89d94ddc780369a14cd6d33336eb2b3fbe17cf24501327a5d4519"
-LIGHT_HTML_SHA256 = "de152557b657deeb61f9ed0227e6a03143247fbcde918fde40696ac43fb8f185"
+# - hevc_nvenc 계수를 3.25로 다시 탐색한 값(12.39절)에 맞춰 표시 배수와 예상 용량이 달라진 해시로 갱신
+DARK_HTML_SHA256 = "91fd00f566eb2ff9119c6ae7719c2354b9127a8ea170d5918aeb5b1d1f7f4850"
+LIGHT_HTML_SHA256 = "5535210eea19cfb821a843d5727f2fedfc45e9c4871eabec7a67f7eed9063f6d"
 
 
 class TestHelpConceptsPage(unittest.TestCase):

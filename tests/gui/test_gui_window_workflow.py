@@ -244,8 +244,8 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
             report = mw.current_report
             assert report is not None
             self.assertEqual(report.encoded_count, 1)
-            self.assertAlmostEqual(report.net_saved_mb, 18.484, places=3)
-            self.assertEqual(mw.dashboard.card_net_saved.value_label.text(), "0.02 GB 절약 (18.5%)")
+            self.assertAlmostEqual(report.net_saved_mb, 10.141, places=3)
+            self.assertEqual(mw.dashboard.card_net_saved.value_label.text(), "0.01 GB 절약 (10.1%)")
             self.assertEqual(mw.table_model.get_evaluation_row(0), report.evaluations[0])
 
             threshold.setValue(70.0)

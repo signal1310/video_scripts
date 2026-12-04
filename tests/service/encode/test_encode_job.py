@@ -421,7 +421,8 @@ class TestEncodeJobSerialization(unittest.TestCase):
         tier = RESOLUTION_TIER_BY_KEY["720p"]
         config = ClassifierConfig(
             encode=EncodeConfig(max_resolution_tier=tier.key),
-            bitrate_model=BitrateModelConfig(base_target_kbps=800),
+            # - 보정 목표에 여유 배수를 곱해도 720p 규격 상한 아래에 남는 기준 비트레이트
+            bitrate_model=BitrateModelConfig(base_target_kbps=650),
         )
         video = make_video(
             filename="clip.mp4", width=1920, height=1080, vid_kbps=9000, vid_size_MB=500.0, duration=120.0

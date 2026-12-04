@@ -16,6 +16,7 @@ from src.core.quality_target import (
     TUNE_TIME_BUDGET_SEC,
     encoder_quality_scale,
     format_cq_value,
+    protect_cq_upper_bound,
     snap_quality,
 )
 
@@ -133,8 +134,9 @@ def tune_bounds(baseline_quality: float, *, delta_max: float = PROTECT_CQ_DELTA_
     """탐색 구간 반환: 기준 품질값부터 품질값 자동 조절 한도까지
 
     - 저화질 보호가 허용하는 폭을 넘지 않게 하려고 상한을 자동 조절 한도로 둠
+    - 자동 조절 한도는 절대 상한 40을 넘지 않음
     """
-    return (baseline_quality, baseline_quality + delta_max)
+    return (baseline_quality, protect_cq_upper_bound(baseline_quality, delta_max))
 
 
 def _measure_safely(

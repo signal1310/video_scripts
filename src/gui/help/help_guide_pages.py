@@ -11,8 +11,8 @@ from src.core.evaluation.size_estimator import DEFAULT_UNKNOWN_KF_SEC
 from src.core.quality_target import (
     MAXRATE_HEADROOM_MULTIPLIER,
     MAXRATE_ROUND_KBPS,
-    PROTECT_CQ_DELTA_MAX,
     format_cq_value,
+    protect_cq_upper_bound,
 )
 from src.core.settings.shortcuts import (
     DEFAULT_SHORTCUTS,
@@ -114,7 +114,7 @@ def _undo_html(shortcuts: Mapping[str, str]) -> str:
 
 def _decision_table_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
     std_cq = format_cq_value(cfg.encode.baseline_cq)
-    protect_cq = format_cq_value(cfg.encode.baseline_cq + PROTECT_CQ_DELTA_MAX)
+    protect_cq = format_cq_value(protect_cq_upper_bound(cfg.encode.baseline_cq))
     preset = f"품질 {std_cq}에서 최대 {protect_cq}"
     upgrade_gain = cfg.thresholds.codec_upgrade_min_gain_ratio
     rows = (
@@ -201,7 +201,7 @@ def _quality_analysis_html() -> str:
 def _shipped_features_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
     enc = cfg.encode
     std_cq = format_cq_value(enc.baseline_cq)
-    protect_cq = format_cq_value(enc.baseline_cq + PROTECT_CQ_DELTA_MAX)
+    protect_cq = format_cq_value(protect_cq_upper_bound(enc.baseline_cq))
     rows = (
         (
             "화면 여백 자동 잘라내기",

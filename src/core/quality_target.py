@@ -56,6 +56,9 @@ ENCODER_QUALITY_RANGES: dict[str, tuple[float, float]] = {
 DEFAULT_ENCODER_QUALITY_RANGE: tuple[float, float] = (0.0, 51.0)
 # - 5단계 연속 보호 품질값의 상한 차이. 초기값
 PROTECT_CQ_DELTA_MAX: float = 6.0
+# - 저화질 보호와 품질값 자동 조정이 올린 값의 절대 상한
+# - 이 위는 평균 VMAF 77.7, 최악 영상 59.6으로 보호 단계에 부족(IMPLEMENTATION_MEASUREMENTS.md 12.44절)
+PROTECT_CQ_ABSOLUTE_MAX: float = 40.0
 # - 화질 분석 왕복 측정과 품질값 정밀 결정이 공유하는 목표 화질 기준(12.17절 승인)
 ROUNDTRIP_VMAF_THRESHOLD: float = 98.0
 ROUNDTRIP_SSIM_THRESHOLD: float = 0.996
@@ -145,7 +148,7 @@ def protect_cq_value(baseline_cq: float) -> float:
     """기준 품질값에서 저화질 보호 품질값(기준 + 보호 오프셋) 산출
 
     - 보호 오프셋을 더한 고정값은 기본 보호 품질값(DEFAULT_PROTECT_CQ) 유도에만 씀
-    - 연속 규칙의 상한은 기준 품질값 + PROTECT_CQ_DELTA_MAX이므로 표시에 이 값을 쓰지 않음
+    - 연속 규칙의 상한은 `protect_cq_upper_bound`(기준 + 자동 조절 한도, 절대 상한 40)이므로 표시에 이 값을 쓰지 않음
     """
     return baseline_cq + PROTECT_CQ_OFFSET
 
@@ -210,19 +213,34 @@ def general_maxrate_kbps(
     return int(rounded)
 
 
+def protect_cq_upper_bound(
+    baseline_cq: float, delta_max: float = PROTECT_CQ_DELTA_MAX
+) -> float:
+    """기준 품질값에서 자동 조정으로 올릴 수 있는 상한 산출
+
+    - 기준 + delta_max와 절대 상한 중 작은 값을 쓰되, 기준이 이미 절대 상한 이상이면 기준을 그대로 둠
+      (설정 범위가 허용하지 않는 값이더라도 이미 정한 기준보다 낮추지 않음)
+    - 상한이 필요한 곳은 이 함수 하나만 씀
+    """
+    return min(baseline_cq + delta_max, max(baseline_cq, PROTECT_CQ_ABSOLUTE_MAX))
+
+
 def protect_cq_continuous(
     baseline_cq: float, target_ratio: float, encoder: str | None = None
 ) -> float:
     """비트레이트 비율(r)에 따라 기준 품질값에서 올린 저화질 보호 품질값 산출
 
     - r = 현재 비트레이트 / 보정 목표 비트레이트이며, 목표에 가까울수록 오프셋이 작아짐
-    - delta = 유효 지수 K * log2(1 / r)를 0부터 PROTECT_CQ_DELTA_MAX까지 제한
+    - delta = 유효 지수 K * log2(1 / r)를 0부터 자동 조정 상한까지 제한
     - r이 0 이하이거나 값이 아니면 목표를 알 수 없으므로 기준 품질값 그대로 둠
     """
     if not math.isfinite(target_ratio) or target_ratio <= 0:
         return baseline_cq
     delta = effective_quality_bitrate_k(encoder) * math.log2(1.0 / target_ratio)
-    return baseline_cq + min(max(delta, 0.0), PROTECT_CQ_DELTA_MAX)
+    return min(
+        baseline_cq + max(delta, 0.0),
+        protect_cq_upper_bound(baseline_cq),
+    )
 
 
 def to_encoder_quality(

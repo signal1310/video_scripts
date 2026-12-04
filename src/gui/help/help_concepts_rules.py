@@ -52,6 +52,7 @@ from src.core.quality_target import (
     ENCODER_SIZE_FACTORS,
     MAXRATE_HEADROOM_MULTIPLIER,
     MAXRATE_ROUND_KBPS,
+    PROTECT_CQ_ABSOLUTE_MAX,
     PROTECT_CQ_DELTA_MAX,
     QUALITY_BITRATE_K,
     ROUNDTRIP_SSIM_THRESHOLD,
@@ -60,6 +61,7 @@ from src.core.quality_target import (
     encoder_size_factor,
     expected_output_kbps_for_quality,
     format_cq_value,
+    protect_cq_upper_bound,
 )
 from src.core.resolution_tiers import (
     RESOLUTION_TIER_BY_KEY,
@@ -79,7 +81,7 @@ from src.gui.styles.palettes import ThemePalette
 def order_html(cfg: ClassifierConfig) -> str:
     """판정 순서 절 HTML 조립"""
     std_cq = format_cq_value(cfg.encode.baseline_cq)
-    protect_cq = format_cq_value(cfg.encode.baseline_cq + PROTECT_CQ_DELTA_MAX)
+    protect_cq = format_cq_value(protect_cq_upper_bound(cfg.encode.baseline_cq))
     upgrade_gain = cfg.thresholds.codec_upgrade_min_gain_ratio
     codec = cfg.encode.encode_codec
     over_ratio = cfg.thresholds.over_bitrate_ratio
@@ -111,7 +113,8 @@ def order_html(cfg: ClassifierConfig) -> str:
         f"출력 BR 비율 r(현재 비트레이트 ÷ 목표 인코딩 코덱 기준 최적 비트레이트, 인코더 크기 보정 없음)에 따라 "
         f"<code>품질 = {std_cq} + clamp(K<sub>유효</sub> × log<sub>2</sub>(1/r), 0, "
         f"{format_cq_value(PROTECT_CQ_DELTA_MAX)})</code>로 정합니다. "
-        f"목표에 가까울수록 올리는 폭이 작아지고, 상한은 {protect_cq}입니다. "
+        f"목표에 가까울수록 올리는 폭이 작아지고, 올린 값은 절대 상한 "
+        f"{format_cq_value(PROTECT_CQ_ABSOLUTE_MAX)}을 넘지 않아 상한은 {protect_cq}입니다. "
         f"현재 <b>{html.escape(get_encode_codec_label(codec))}</b>의 <code>K<sub>유효</sub></code>는 "
         f"<code>{effective_quality_bitrate_k(codec):.2f}</code>입니다.</p>"
         f"<p><b>최대 비트레이트</b>: 축소 인코딩과, 정밀 결정이 원본 해상도를 고른 영상에만 "

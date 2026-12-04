@@ -13,9 +13,9 @@ from src.core.config import (
 from src.core.encoder_specs import ENCODE_FAMILY_LABELS, get_encode_codec_family
 from src.core.models import QualityZone, VideoEvaluation
 from src.core.quality_target import (
-    PROTECT_CQ_DELTA_MAX,
     calc_base_bitrate_kbps,
     format_cq_value,
+    protect_cq_upper_bound,
 )
 from src.core.smart_action import SMART_ACTION_LABELS, DownscaleReason, SmartAction
 
@@ -319,7 +319,7 @@ def format_action_tooltip(config: ClassifierConfig) -> str:
     - 축소 인코딩 사유도 닫힌 집합(DownscaleReason)에서 만들어 새 사유가 빠지지 않게 함
     """
     std_cq = config.encode.baseline_cq
-    protect_cq = std_cq + PROTECT_CQ_DELTA_MAX
+    protect_cq = protect_cq_upper_bound(std_cq)
     descriptions: dict[str, str] = {
         SmartAction.ENCODE_OVER.action_label: (
             "화질 기준값으로 인코딩하고 1초 키프레임을 적용합니다. 영상별 직접 지정이 있으면 "

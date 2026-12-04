@@ -194,6 +194,12 @@ class TestSearchQuality(unittest.TestCase):
     def test_bounds_follow_protect_limit(self) -> None:
         self.assertEqual(tune_bounds(21.5, delta_max=4.0), (21.5, 25.5))
 
+    def test_bounds_respect_absolute_cap(self) -> None:
+        """한도를 그대로 더하면 절대 상한을 넘는 기준값에서도 40에서 멈춤을 검증"""
+        self.assertEqual(tune_bounds(36.0, delta_max=6.0), (36.0, 40.0))
+        self.assertEqual(tune_bounds(36.0, delta_max=15.0), (36.0, 40.0))
+        self.assertEqual(tune_bounds(30.0, delta_max=6.0), (30.0, 36.0))
+
 
 class TestCompareDownscale(unittest.TestCase):
     """축소 후보와 원본 규격의 승자 판정 표"""

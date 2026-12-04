@@ -8,6 +8,7 @@ from src.core.quality_target import (
     BASELINE_CQ_MAX,
     BASELINE_CQ_MIN,
     ENCODER_SIZE_FACTORS,
+    PROTECT_CQ_ABSOLUTE_MAX,
     PROTECT_CQ_DELTA_MAX,
     PROTECT_CQ_OFFSET,
     QUALITY_BITRATE_K,
@@ -21,6 +22,7 @@ from src.core.quality_target import (
     format_cq_value,
     general_maxrate_kbps,
     protect_cq_continuous,
+    protect_cq_upper_bound,
     protect_cq_value,
     quality_bitrate_k,
     quality_for_expected_output_kbps,
@@ -426,6 +428,21 @@ class TestContinuousProtectQuality(unittest.TestCase):
         self.assertEqual(
             protect_cq_continuous(22.0, 0.01, "libx265"), 22.0 + PROTECT_CQ_DELTA_MAX
         )
+
+    def test_absolute_cap_limits_high_baseline(self) -> None:
+        """화질 기준값이 높으면 기준 + 한도 대신 절대 상한 40에서 멈춤을 검증"""
+        self.assertEqual(
+            protect_cq_continuous(BASELINE_CQ_MAX, 1e-6), PROTECT_CQ_ABSOLUTE_MAX
+        )
+        # - 기준 30 + 6 = 36은 절대 상한 아래라 그대로 36
+        self.assertEqual(protect_cq_continuous(30.0, 1e-6), 36.0)
+        # - 기준 36 + 2 = 38은 절대 상한 아래라 그대로 38
+        self.assertEqual(protect_cq_upper_bound(BASELINE_CQ_MAX, 2.0), 38.0)
+
+    def test_absolute_cap_never_lowers_baseline_above_it(self) -> None:
+        """설정 범위 밖 기준값이 절대 상한 위여도 기준보다 낮추지 않음을 검증"""
+        self.assertEqual(protect_cq_continuous(44.0, 1e-6), 44.0)
+        self.assertEqual(protect_cq_upper_bound(44.0), 44.0)
 
     def test_ratio_between_uses_effective_k(self) -> None:
         """경계 사이 값은 유효 지수 K * log2(1/r)만큼 기준에서 올라감을 검증"""

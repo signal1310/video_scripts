@@ -135,7 +135,7 @@ _STATUS_TOOLTIP: str = STATUS_TOOLTIP_ACTION
 _BASELINE_LINK_TEXT: str = "판별 기준에서 변경"
 _TOOLTIP_PROTECT_DELTA: str = (
     "키프레임을 교정할 때 목표 크기에 맞추려고 품질값을 올릴 수 있는 최대 폭입니다. "
-    "값이 클수록 품질을 더 낮춰 크기를 줄이며, 기본값은 6.0입니다."
+    "값이 클수록 품질을 더 낮춰 크기를 줄이며, 올린 값은 40을 넘지 않고 기본값은 6.0입니다."
 )
 _TOOLTIP_SAMPLE_DISCARD: str = (
     "본 인코딩 전에 대표 구간을 먼저 인코딩해 예상 크기를 재고, "

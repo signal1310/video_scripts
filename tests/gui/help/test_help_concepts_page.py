@@ -80,8 +80,9 @@ _APP = QApplication.instance() or QApplication([])
 # - hevc_nvenc 계수를 3.25로 다시 탐색한 값(12.39절)에 맞춰 표시 배수와 예상 용량이 달라진 해시로 갱신
 # - 화질 기준값과 예상 출력 비트레이트 짝 설명 문단이 들어간 렌더링 결과로 갱신
 # - 기준 영상이 고급 기준의 기준 해상도와 FPS를 따른다는 설명 문단으로 갱신
-DARK_HTML_SHA256 = "c725b5a8e5abb0ea2e0bee302194122ea4dd08ae8bf45e73c5708a9264c6ed0a"
-LIGHT_HTML_SHA256 = "e048e9f416d42df63f44489d1f626757540c7d6869210b2b4e5328c6833502c6"
+# - 보호 값 절대 상한 40을 밝히는 6절 문장으로 갱신
+DARK_HTML_SHA256 = "e4ba6dbc22bee520a848f621a63b984cba727fd1c3f10afa0ff5a5fe1742bccc"
+LIGHT_HTML_SHA256 = "7f1d86d9575fa45ab019a26803a571d87c78f6f3f69486ad4b7b788f2aa9db70"
 
 
 class TestHelpConceptsPage(unittest.TestCase):

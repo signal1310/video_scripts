@@ -16,6 +16,7 @@ from src.core.quality_target import (
     effective_quality_bitrate_k,
     encoder_quality_scale,
     format_cq_value,
+    protect_cq_upper_bound,
 )
 from src.core.quality_target import (
     snap_quality as _snap_quality,
@@ -144,8 +145,8 @@ def max_tuned_quality(
     *,
     delta_max: float = PROTECT_CQ_DELTA_MAX,
 ) -> float:
-    """키프레임 교정 품질값 상한(기준 + 설정된 자동 조절 한도)"""
-    return round(baseline_quality + delta_max, QUALITY_DECIMAL_PLACES)
+    """키프레임 교정 품질값 상한(기준 + 설정된 자동 조절 한도, 절대 상한 40 이내)"""
+    return round(protect_cq_upper_bound(baseline_quality, delta_max), QUALITY_DECIMAL_PLACES)
 
 
 def sample_k_bounds(encoder: str | None = None) -> tuple[float, float]:
@@ -249,7 +250,7 @@ def adjust_saving_quality(
 
     - 목표는 보정 목표 비트레이트 x SAMPLE_TARGET_TOLERANCE이며, 넘은 만큼 유효 지수 K로 품질값을 올림
     - 올린 폭이 TUNE_RETRY_MIN_DELTA_Q 미만이면 샘플 편차와 구분되지 않으므로 조정하지 않음
-    - 상한은 기준 품질값 + delta_max이므로 저화질 보호 품질값을 넘기지 않음
+    - 상한은 기준 품질값 + delta_max와 절대 상한 중 작은 값이므로 저화질 보호 품질값을 넘기지 않음
     """
     aim = corrected_target_kbps * SAMPLE_TARGET_TOLERANCE
     if aim <= 0 or predicted_video_kbps <= aim:
@@ -258,7 +259,7 @@ def adjust_saving_quality(
     new_quality = snap_quality(
         raw,
         q_min=quality,
-        q_max=round(baseline_quality + delta_max, QUALITY_DECIMAL_PLACES),
+        q_max=max_tuned_quality(baseline_quality, delta_max=delta_max),
         integer_scale=integer_scale,
         encoder=encoder,
     )

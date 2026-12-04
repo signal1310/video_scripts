@@ -294,6 +294,13 @@ class TestQualityTuning(unittest.TestCase):
         self.assertEqual(max_tuned_quality(22.0, delta_max=4.0), 26.0)
         self.assertEqual(max_tuned_quality(22.0, delta_max=0.0), 22.0)
 
+    def test_max_tuned_quality_respects_absolute_cap(self) -> None:
+        """한도를 그대로 더하면 절대 상한을 넘는 기준값에서는 40에서 멈춤을 검증"""
+        self.assertEqual(max_tuned_quality(36.0, delta_max=6.0), 40.0)
+        self.assertEqual(max_tuned_quality(30.0, delta_max=6.0), 36.0)
+        self.assertEqual(max_tuned_quality(36.0, delta_max=2.0), 38.0)
+        self.assertEqual(max_tuned_quality(36.0, delta_max=15.0), 40.0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

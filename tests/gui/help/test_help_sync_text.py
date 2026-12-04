@@ -9,7 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtWidgets import QApplication
 
 from src.core.config import ClassifierConfig
-from src.core.quality_target import PROTECT_CQ_OFFSET, format_cq_value
+from src.core.quality_target import PROTECT_CQ_DELTA_MAX, format_cq_value
 from src.core.settings.shortcuts import SHORTCUT_SPECS, WINDOW_SHORTCUT_GROUPS
 from src.gui.help.glossary_data import GLOSSARY_TERMS
 from src.gui.help.glossary_view import build_glossary_html, glossary_placeholder_values
@@ -63,7 +63,7 @@ class GlossaryPlaceholderTests(unittest.TestCase):
         text = _strip_tags(build_glossary_html(GLOSSARY_TERMS, cfg, LIGHT_PALETTE))
         self.assertIn("0.71배 미만이면 저화질로 보고", text)
         self.assertIn("1.37배를 넘으면", text)
-        self.assertIn(f"화질 기준값보다 {format_cq_value(PROTECT_CQ_OFFSET)} 높은 값", text)
+        self.assertIn(f"화질 기준값보다 {format_cq_value(PROTECT_CQ_DELTA_MAX)} 높은 값", text)
 
     def test_required_terms_exist(self) -> None:
         """5, 6단계에서 추가한 용어가 사전에 있는지 검증"""

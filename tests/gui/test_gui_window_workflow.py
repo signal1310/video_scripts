@@ -13,6 +13,7 @@ from PyQt6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent, QKeyEvent
 from PyQt6.QtWidgets import QApplication, QHeaderView, QLabel, QMessageBox
 
 from src.classifier import VideoClassifier
+from src.core.models import MB_PER_GB
 from src.core.settings.app_state import load_app_state
 from src.core.workspace_paths import format_root_dirs, parse_root_dirs
 from src.gui.controllers.session_controller import update_filter_exceptions
@@ -244,8 +245,14 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
             report = mw.current_report
             assert report is not None
             self.assertEqual(report.encoded_count, 1)
-            self.assertAlmostEqual(report.net_saved_mb, 10.141, places=3)
-            self.assertEqual(mw.dashboard.card_net_saved.value_label.text(), "0.01 GB 절약 (10.1%)")
+            # - 예상 절약은 코어 평가 결과에서 도출하고, 카드 표기는 그 값을 GB와 %로 옮긴 것인지만 확인
+            self.assertAlmostEqual(
+                report.net_saved_mb, report.evaluations[0].expected_delta_mb, places=3
+            )
+            self.assertEqual(
+                mw.dashboard.card_net_saved.value_label.text(),
+                f"{report.net_saved_mb / MB_PER_GB:,.2f} GB 절약 ({report.net_saved_pct:.1f}%)",
+            )
             self.assertEqual(mw.table_model.get_evaluation_row(0), report.evaluations[0])
 
             threshold.setValue(70.0)

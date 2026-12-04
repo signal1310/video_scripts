@@ -24,8 +24,8 @@ EXPECTED_BITRATE_ROW_KEY: str = "ui.expected_output_kbps"
 BASE_TARGET_KBPS_ROW_KEY: str = "analysis.bitrate_model.base_target_kbps"
 # - 화질 기준값 행의 증감 단위(낮출수록 고화질)
 QUALITY_STEP: float = 0.5
-# - 예상 출력 비트레이트 증감 단위(kbps). 화질 기준값 한 눈금(0.5)이 인코더에 따라 90~170 kbps라
-#   100 kbps면 화살표 한 번에 화질 기준값이 한두 눈금 움직임
+# - 예상 출력 비트레이트 증감 단위(kbps). 인코더 크기 보정이 큰 인코더는 화질 기준값 한 눈금이
+#   이 단위보다 커서 역산 값이 현재 화질 기준값으로 되돌아감(증감 경로에서 한 눈금 보정으로 처리)
 BITRATE_STEP_KBPS: int = 100
 
 
@@ -209,20 +209,29 @@ class BaselineBitrateLink:
         if self._bitrate_spin.edit.isModified():
             return
         self._discard_draft()
-        self._apply_bitrate(kbps)
+        self._apply_bitrate(kbps, from_step=True)
 
-    def _apply_bitrate(self, kbps: int) -> None:
+    def _apply_bitrate(self, kbps: int, *, from_step: bool = False) -> None:
         """예상 출력 비트레이트를 화질 기준값으로 환산해 눈금에 맞춰 확정하고 표시를 다시 맞춤
 
         - 화질 기준값 입력은 시그널을 막지 않아 저장 경로(행 값 변경 알림)를 그대로 태움
+        - from_step이면 증감 경로라, 역산 화질이 현재 값으로 스냅될 때 kbps 변화 방향으로 한 눈금 옮김.
+          인코더 크기 보정이 큰 인코더는 한 눈금의 kbps 폭이 증감 단위보다 커서 이 보정이 없으면
+          화살표, 휠, 방향키가 값을 움직이지 못함
         """
         if self._syncing:
             return
         encoder = self._encoder_provider()
         base_target_kbps = self._base_target_provider()
+        current = self._quality_spin.value()
         quality = snap_quality(
             quality_for_expected_output_kbps(float(kbps), encoder, base_target_kbps)
         )
+        if from_step and quality == current:
+            direction = (
+                self._direction_for_step(kbps, current, encoder, base_target_kbps)
+            )
+            quality = snap_quality(current + direction * QUALITY_STEP)
         previous = self._syncing
         self._syncing = True
         try:
@@ -230,3 +239,16 @@ class BaselineBitrateLink:
         finally:
             self._syncing = previous
         self._sync_bitrate_display(self._quality_spin.value(), encoder, base_target_kbps)
+
+    def _direction_for_step(
+        self, kbps: int, quality: float, encoder: str | None, base_target_kbps: float
+    ) -> int:
+        """증감 조작의 화질 기준값 이동 방향(+1/-1) 반환
+
+        - 표시 값이 증감 전 값과 같으면 증감이 일어나지 않은 것이므로 움직이지 않음
+        - 비트레이트가 커졌으면 고화질 방향(화질 기준값 감소)이므로 -1
+        """
+        current_display = _display_kbps(quality, encoder, base_target_kbps)
+        if kbps == current_display:
+            return 0
+        return -1 if kbps > current_display else 1

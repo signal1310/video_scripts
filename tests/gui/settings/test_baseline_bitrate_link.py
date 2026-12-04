@@ -221,6 +221,73 @@ class LinkSyncTests(unittest.TestCase):
             harness.bitrate.setValue(harness.bitrate.value())
         self.assertAlmostEqual(harness.quality.value(), first, places=1)
 
+    def test_one_step_up_moves_quality_one_notch_to_higher_quality(self) -> None:
+        """기본값에서 한 단계 올리면 화질 기준값이 한 눈금 낮아지고 표시 비트레이트가 커지는지 검증"""
+        harness = _LinkHarness()
+        before_display = harness.bitrate.value()
+        self.assertAlmostEqual(harness.quality.value(), BASELINE_CQ_DEFAULT, places=1)
+        harness.bitrate.stepUp()
+        self.assertAlmostEqual(
+            harness.quality.value(), BASELINE_CQ_DEFAULT - QUALITY_STEP, places=1
+        )
+        self.assertGreater(harness.bitrate.value(), before_display)
+        self.assertEqual(
+            harness.bitrate.value(),
+            round(
+                expected_output_kbps_for_quality(
+                    BASELINE_CQ_DEFAULT - QUALITY_STEP, "hevc_nvenc"
+                )
+            ),
+        )
+
+    def test_one_step_down_moves_quality_one_notch_to_lower_quality(self) -> None:
+        """기본값에서 한 단계 내리면 화질 기준값이 한 눈금 높아지고 표시 비트레이트가 작아지는지 검증"""
+        harness = _LinkHarness()
+        before_display = harness.bitrate.value()
+        harness.bitrate.stepDown()
+        self.assertAlmostEqual(
+            harness.quality.value(), BASELINE_CQ_DEFAULT + QUALITY_STEP, places=1
+        )
+        self.assertLess(harness.bitrate.value(), before_display)
+        self.assertEqual(
+            harness.bitrate.value(),
+            round(
+                expected_output_kbps_for_quality(
+                    BASELINE_CQ_DEFAULT + QUALITY_STEP, "hevc_nvenc"
+                )
+            ),
+        )
+
+    def test_typed_input_still_uses_the_bitrate_inverse(self) -> None:
+        """직접 입력한 값을 확정하면 증감 보정 없이 비트레이트 역산 값으로 화질 기준값을 정하는지 검증"""
+        harness = _LinkHarness()
+        edit = harness.bitrate.edit
+        edit.selectAll()
+        edit.insert("4800")
+        edit.editingFinished.emit()
+        expected_quality = snap_quality(
+            quality_for_expected_output_kbps(4800.0, "hevc_nvenc")
+        )
+        self.assertAlmostEqual(harness.quality.value(), expected_quality, places=1)
+        self.assertAlmostEqual(harness.quality.value(), BASELINE_CQ_DEFAULT, places=1)
+        self.assertEqual(
+            harness.bitrate.value(),
+            round(expected_output_kbps_for_quality(expected_quality, "hevc_nvenc")),
+        )
+
+    def test_repeated_steps_stop_at_the_quality_range_ends(self) -> None:
+        """같은 방향으로 계속 증감해도 화질 기준값이 허용 범위를 넘지 않는지 검증"""
+        harness = _LinkHarness()
+        for _ in range(60):
+            harness.bitrate.stepDown()
+        self.assertAlmostEqual(harness.quality.value(), BASELINE_CQ_MAX, places=1)
+        self.assertGreaterEqual(harness.bitrate.value(), harness.bitrate.minimum())
+        harness = _LinkHarness()
+        for _ in range(60):
+            harness.bitrate.stepUp()
+        self.assertAlmostEqual(harness.quality.value(), BASELINE_CQ_MIN, places=1)
+        self.assertLessEqual(harness.bitrate.value(), harness.bitrate.maximum())
+
     def test_bitrate_range_follows_the_encoder(self) -> None:
         """인코더에 따라 예상 출력 비트레이트 입력의 허용 범위가 다시 잡히는지 검증"""
         harness = _LinkHarness("libx264")

@@ -373,9 +373,9 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
     bitrate_row = SettingRow(
         key=EXPECTED_BITRATE_ROW_KEY,
         title="예상 출력 비트레이트",
-        desc="지금 화질 기준값과 목표 인코딩 방식, 기준 목표 비트레이트로 인코딩할 때 720p 30fps 기준 영상의 "
-        "예상 출력 비트레이트입니다. 화질 기준값과 같은 설정을 kbps로 보여 주는 값이라, 여기서 바꾼 값은 "
-        "화질 기준값에 반영됩니다.",
+        desc="지금 화질 기준값과 목표 인코딩 방식, 기준 목표 비트레이트로 인코딩할 때 고급 기준의 기준 해상도와 FPS"
+        "(기본 720p 30fps)를 지닌 기준 영상의 예상 출력 비트레이트입니다. 화질 기준값과 같은 설정을 kbps로 "
+        "보여 주는 값이라, 여기서 바꾼 값은 화질 기준값에 반영됩니다.",
         editor=bitrate_spin,
         default_val=None,
         unit="kbps",
@@ -399,8 +399,8 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
         BitrateModelConfig,
         "base_target_kbps",
         "기준 목표 비트레이트",
-        "720p 30fps 기준 영상이 화질 기준값 수준의 화질을 내기에 충분하다고 보는 비트레이트입니다. "
-        "원본 코덱 기준 저화질 보호 판정과 화질 기준값 환산의 출발점이라, 올리면 저화질 보호 대상이 줄고 내리면 늘어납니다. "
+        "고급 기준의 기준 해상도와 FPS(기본 720p 30fps)를 지닌 기준 영상이 화질 기준값 수준의 화질을 내기에 충분하다고 보는 비트레이트입니다. "
+        "원본 코덱 기준 저화질 보호 판정과 화질 기준값 환산의 출발점이라, 올리면 최적 비트레이트가 커져 저화질 보호 대상이 늘고 내리면 줄어듭니다. "
         "예상 출력 비트레이트는 이 값을 화질 기준값과 인코더에 맞춰 환산한 값입니다.",
         50,
         "kbps",

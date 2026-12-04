@@ -125,7 +125,8 @@ class BitrateBaseCardTests(unittest.TestCase):
         self.assertIn(EXPECTED_BITRATE_ROW_KEY, self.rows)
         row = self.rows[EXPECTED_BITRATE_ROW_KEY]
         self.assertEqual(row.title, "예상 출력 비트레이트")
-        self.assertIn("720p 30fps 기준 영상", row.desc)
+        # - 기준 영상이 고급 기준의 해상도와 FPS를 따르고 기본값을 밝힌다는 근거를 설명
+        self.assertIn("고급 기준의 기준 해상도와 FPS(기본 720p 30fps)를 지닌 기준 영상", row.desc)
         self.assertIn("화질 기준값", row.desc)
         # - 기준 목표 비트레이트에서 환산한다는 근거를 설명
         self.assertIn("기준 목표 비트레이트", row.desc)
@@ -153,7 +154,7 @@ class BitrateBaseCardTests(unittest.TestCase):
         """기준점 설명이 저화질 보호 판정과 모델 기준이라는 뜻, 값에 따라 판정이 달라진다는 뜻을 적는지 검증"""
         target = self.rows["analysis.bitrate_model.base_target_kbps"].desc
         self.assertIn("저화질 보호 판정", target)
-        self.assertIn("내리면 늘어납니다", target)
+        self.assertIn("올리면 최적 비트레이트가 커져 저화질 보호 대상이 늘고 내리면 줄어듭니다", target)
         for key in (
             "analysis.bitrate_model.base_width",
             "analysis.bitrate_model.base_height",

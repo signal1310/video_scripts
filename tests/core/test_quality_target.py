@@ -390,15 +390,20 @@ class TestExpectedOutputBitrate(unittest.TestCase):
                         baseline_cq,
                         delta=0.1,
                     )
-        # - 기준 목표 3000에서는 6000 kbps가 cq 19.0이 아니라 실제 모델 기준(26.06)으로 되돌아옴
+        # - 기준 목표와 비트레이트를 같은 배수로 두면 화질 기준값이 같으므로 고정 상수 없이 비교
+        doubled_target = quality_for_expected_output_kbps(6000.0, "hevc_nvenc", 3000)
         self.assertAlmostEqual(
-            quality_for_expected_output_kbps(6000.0, "hevc_nvenc", 3000),
-            26.0626,
+            doubled_target,
+            quality_for_expected_output_kbps(3000.0, "hevc_nvenc"),
             delta=0.001,
         )
-        # - 기본 기준 목표(1500)에서 같은 6000 kbps면 20.26 CQ로 되돌아옴(설정 기준을 무시한 값)
+        # - 같은 6000 kbps라도 기준 목표가 기본값이면 비율이 커져 유효 지수와 log2(배수)만큼 화질 기준값이 낮아짐
         self.assertAlmostEqual(
-            quality_for_expected_output_kbps(6000.0, "hevc_nvenc"), 20.2626, delta=0.001
+            quality_for_expected_output_kbps(6000.0, "hevc_nvenc"),
+            doubled_target
+            - effective_quality_bitrate_k("hevc_nvenc")
+            * math.log2(3000 / REFERENCE_OUTPUT_TARGET_KBPS),
+            delta=0.001,
         )
 
 

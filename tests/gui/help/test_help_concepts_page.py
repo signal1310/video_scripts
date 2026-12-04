@@ -79,8 +79,9 @@ _APP = QApplication.instance() or QApplication([])
 # - 인코더 크기 보정 계수와 그로 인한 예상 용량이 이 화면에 나오므로 계수를 다시 맞추면 해시도 함께 갱신
 # - hevc_nvenc 계수를 3.25로 다시 탐색한 값(12.39절)에 맞춰 표시 배수와 예상 용량이 달라진 해시로 갱신
 # - 화질 기준값과 예상 출력 비트레이트 짝 설명 문단이 들어간 렌더링 결과로 갱신
-DARK_HTML_SHA256 = "e3dc5dc3ed223afe102a3103c666e79fcc6865ed8e599a14e757946c41743145"
-LIGHT_HTML_SHA256 = "ac93093f2fe8c58d791bf87a0567e1505aca205227d3c82ba86c0829310b81ee"
+# - 기준 영상이 고급 기준의 기준 해상도와 FPS를 따른다는 설명 문단으로 갱신
+DARK_HTML_SHA256 = "fe2d5ed0eb7f686f8d0f6c88e41e32e6005be26f6b2c8f9456f4abc72bf7d300"
+LIGHT_HTML_SHA256 = "b3799436e7bbebcbd5841cb224fcea8ce331bea8699c1991b4caa64d672fcc18"
 
 
 class TestHelpConceptsPage(unittest.TestCase):
@@ -477,7 +478,7 @@ class TestHelpConceptsPage(unittest.TestCase):
             "한쪽을 바꾸면 다른 쪽이 곧바로 다시 계산되고(예상 출력 비트레이트를 바꾸면 화질 기준값을 설정 행의 눈금에 맞춤)",
             html,
         )
-        self.assertIn("720p 30fps 기준 영상", html)
+        self.assertIn("고급 기준의 기준 해상도와 FPS(기본 720p 30fps)를 지닌 기준 영상", html)
         self.assertIn(f"<b>{base_target:,} kbps</b>", html)
         self.assertIn(f"<b>{expected_kbps:,} kbps</b>", html)
         outputs = {

@@ -321,7 +321,7 @@ class VideoGroupProxyModel(QAbstractProxyModel):
         if isinstance(source, VideoSortFilterProxyModel):
             return source.evaluation_at(source_row)
         if isinstance(source, VideoTableModel):
-            return source.evaluation_at(source_row)
+            return source.get_evaluation_row(source_row)
         ev = source.data(source.index(source_row, 0), VideoTableModel.EVAL_ROLE)
         return ev if isinstance(ev, VideoEvaluation) else None
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Callable
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont, QFontMetrics
@@ -342,7 +342,8 @@ def _widest_cell_text(
     )
     widest = 0
     for row in range(0, row_count, stride):
-        text = model.display_text_at(row, col)
+        ev = model.get_evaluation_row(row)
+        text = None if ev is None else model.display_data(ev, col)
         if not text:
             continue
         text_str = str(text)
@@ -363,12 +364,12 @@ def measure_column_content_widths(
     cache: TextWidthCache,
     *,
     cell_padding: int = CELL_PADDING_PX,
-    skip_columns: Collection[int] = (),
+    is_hidden: Callable[[int], bool] = lambda _col: False,
 ) -> dict[int, int]:
     """표본 행의 표시 텍스트와 헤더 단어의 최대 폭으로 파일명 열을 제외한 열별 필요 폭을 계산
 
     - 배지로 그리는 열은 델리게이트의 배지 폭도 필요 폭에 넣어 굵은 글꼴, 여백 때문에 배지가 잘리지 않게 함
-    - skip_columns는 지금 숨긴 열로, 표시되지 않는 열의 표시 값을 읽지 않아 재측정 비용을 줄임
+    - is_hidden이 참인 열은 표시 값을 읽지 않아 재측정 비용을 줄임
       (다시 표시하면 호출자가 재측정을 예약해야 그 열의 내용 폭이 반영됨)
     """
     row_count = model.rowCount()
@@ -381,7 +382,7 @@ def measure_column_content_widths(
     stride = max(1, row_count // CONTENT_SAMPLE_ROWS)
     widths: dict[int, int] = {}
     for col in range(model.columnCount()):
-        if col == VideoTableModel.COL_NAME or col in skip_columns:
+        if col == VideoTableModel.COL_NAME or is_hidden(col):
             continue
         widest_text = _widest_cell_text(model, col, stride, bold_widths, bold_font, cache)
         header_text = model.headerData(

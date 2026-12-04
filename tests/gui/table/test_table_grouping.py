@@ -550,9 +550,9 @@ class VideoGroupProxyIncrementalTests(unittest.TestCase):
         proxy = VideoSortFilterProxyModel()
         proxy.setSourceModel(model)
         for row, expected in enumerate(model.evaluations):
-            self.assertIs(model.evaluation_at(row), expected)
+            self.assertIs(model.get_evaluation_row(row), expected)
             self.assertIsNotNone(proxy.evaluation_at(row))
-        self.assertIsNone(model.evaluation_at(len(model.evaluations)))
+        self.assertIsNone(model.get_evaluation_row(len(model.evaluations)))
         self.assertIsNone(proxy.evaluation_at(proxy.rowCount()))
 
     def test_selection_kept_and_groups_rebuilt_only_on_rebuild(self) -> None:

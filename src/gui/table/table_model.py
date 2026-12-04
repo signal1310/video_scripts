@@ -329,23 +329,6 @@ class VideoTableModel(QAbstractTableModel):
             return self._evaluations[row]
         return None
 
-    def evaluation_at(self, row: int) -> VideoEvaluation | None:
-        """지정 표시 행의 VideoEvaluation을 역할 조회 없이 반환
-
-        - 그룹 재구성처럼 행마다 평가가 필요한 경로가 `data()`의 역할 비교 연쇄를 거치지 않게 함
-        """
-        return self.get_evaluation_row(row)
-
-    def display_text_at(self, row: int, col: int) -> Any:
-        """지정 표시 행, 열의 표시 문자열을 QModelIndex 없이 반환
-
-        - 열 폭 측정처럼 행마다 셀 표시 값만 필요한 경로가 인덱스 생성과 역할 비교를 거치지 않게 함
-        """
-        ev = self.get_evaluation_row(row)
-        if ev is None:
-            return None
-        return self._display_data(ev, col)
-
     def get_sort_value(self, row: int, col: int) -> Any:
         """지정 행, 열의 정렬 기준 값을 QModelIndex 생성 없이 반환"""
         if not 0 <= row < len(self._order):
@@ -747,7 +730,7 @@ class VideoTableModel(QAbstractTableModel):
         - 화질 분석 결과, 인코딩 배치, 예정 명령은 워커 스레드에서 읽을 수 없으므로 GUI 스레드에서 복사
         - CSV 내보내기가 표 셀과 같은 값을 쓰도록 표시 값 계산을 그대로 넘김
         """
-        return {col: self._display_data(ev, col) for col in self.MODEL_STATE_COLUMNS}
+        return {col: self.display_data(ev, col) for col in self.MODEL_STATE_COLUMNS}
 
     def planned_command_line(self, ev: VideoEvaluation) -> str | None:
         """영상의 예정 FFmpeg 명령줄, 만들 수 없으면 None. 우클릭 복사가 그대로 넘김"""
@@ -794,7 +777,8 @@ class VideoTableModel(QAbstractTableModel):
         """칩 필터가 켜진 동안 확인 아이콘을 보일 행의 확인 방법"""
         return self._cells.acknowledged_kind(filename)
 
-    def _display_data(self, ev: VideoEvaluation, col: int) -> Any:
+    def display_data(self, ev: VideoEvaluation, col: int) -> Any:
+        """영상 평가의 지정 열 표시 값을 QModelIndex와 역할 조회 없이 반환"""
         if col == self.COL_ENCODE_STATE:
             return self._encode_label(ev)
         if col == self.COL_FFMPEG_ARGS:
@@ -929,7 +913,7 @@ class VideoTableModel(QAbstractTableModel):
         ev: VideoEvaluation = self._evaluations[index.row()]
         col = index.column()
         if role == int(Qt.ItemDataRole.DisplayRole):
-            return self._display_data(ev, col)
+            return self.display_data(ev, col)
         if role == int(Qt.ItemDataRole.DecorationRole):
             return self._decoration_data(ev, col)
         if role == int(Qt.ItemDataRole.ForegroundRole):

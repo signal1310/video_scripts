@@ -356,7 +356,7 @@ class SkippedHiddenColumnWidthTests(unittest.TestCase):
         hidden = VideoTableModel.COL_SIZE
         full = measure_column_content_widths(model, QFont(), TextWidthCache())
         skipped = measure_column_content_widths(
-            model, QFont(), TextWidthCache(), skip_columns=frozenset({hidden})
+            model, QFont(), TextWidthCache(), is_hidden=lambda col: col == hidden
         )
         self.assertNotIn(hidden, skipped)
         for col, width in skipped.items():
@@ -368,15 +368,15 @@ class SkippedHiddenColumnWidthTests(unittest.TestCase):
         model.set_data_source(_evaluations(4), root_dir="C:/work")
         hidden = VideoTableModel.COL_ENCODE_STATE
         read: list[int] = []
-        original = model.display_text_at
+        original = model.display_data
 
-        def spy(row: int, col: int) -> Any:
+        def spy(ev: VideoEvaluation, col: int) -> Any:
             read.append(col)
-            return original(row, col)
+            return original(ev, col)
 
-        with mock.patch.object(model, "display_text_at", side_effect=spy):
+        with mock.patch.object(model, "display_data", side_effect=spy):
             measure_column_content_widths(
-                model, QFont(), TextWidthCache(), skip_columns=frozenset({hidden})
+                model, QFont(), TextWidthCache(), is_hidden=lambda col: col == hidden
             )
         self.assertNotIn(hidden, read)
         self.assertIn(VideoTableModel.COL_SIZE, read)

@@ -37,6 +37,7 @@ from src.core.paths import (
     get_rootdir_path,
     set_root_dir,
 )
+from src.core.quality_target import BASELINE_CQ_MAX, BASELINE_CQ_MIN
 from src.core.resolution_tiers import DEFAULT_SCALE_ALGORITHM, RESOLUTION_TIERS
 from src.core.settings.shortcuts import (
     DEFAULT_SHORTCUTS,
@@ -133,8 +134,8 @@ class TestConfigModule(unittest.TestCase):
         self.assertEqual(baseline_parsed.encode.baseline_cq, 23.9)
         self.assertEqual(ClassifierConfig.from_dict({"analysis": {"encode": {}}}).encode.baseline_cq, 22.0)
         for raw_value, expected in (
-            (1e9, 30.0),
-            (-1e9, 16.0),
+            (1e9, BASELINE_CQ_MAX),
+            (-1e9, BASELINE_CQ_MIN),
             ("nan", 22.0),
             ("inf", 22.0),
         ):

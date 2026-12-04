@@ -8,7 +8,7 @@ import math
 
 BASELINE_CQ_DEFAULT: float = 22.0
 BASELINE_CQ_MIN: float = 16.0
-BASELINE_CQ_MAX: float = 30.0
+BASELINE_CQ_MAX: float = 36.0
 # - base_target_kbps는 척도 22.0에서의 720p 30fps H.264 적정 비트레이트로 고정하고, 기준 품질값이 바뀌면 B_base(Q)로 환산
 REFERENCE_CQ: float = 22.0
 # - 화질 기준값과 예상 출력 비트레이트를 서로 환산하는 기준 영상(1280x720, 30fps, H.264)

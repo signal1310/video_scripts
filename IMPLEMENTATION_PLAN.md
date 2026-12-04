@@ -422,7 +422,7 @@ stateDiagram-v2
 | 단계 | 섹션(제안) | 키(제안) | 형식, 기본, 범위 | 화면 용어(11절) |
 | :--- | :--- | :--- | :--- | :--- |
 | 1 | `paths` | `dir_standard_cq22`, `dir_low_quality_keyframe`, `dir_downscale_prefix` | 제거 | - |
-| 2 | `analysis.encode` | `baseline_cq` | float, 22.0, 16.0~30.0 | 화질 기준값 |
+| 2 | `analysis.encode` | `baseline_cq` | float, 22.0, 16.0~36.0 | 화질 기준값 |
 | 3 | `execution`(신규) | `ffmpeg_path`, `ffprobe_path` | str, 빈 값(PATH) | 보류 |
 | 3 | `execution` | `result_policy` | `archive_original`/`separate_output`/`replace_original`, 기본 `archive_original` | 결과 파일 처리 |
 | 3 | `execution` | `archive_dirname`, `output_dirname` | str, `_원본보관`, `_인코딩결과` | - |

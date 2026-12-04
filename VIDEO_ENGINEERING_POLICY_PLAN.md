@@ -960,7 +960,8 @@ Code map (main <hash>, reviewer-read): <fill from grep just before queueing>
 | `E1-A`, `E1-B` | - | 완료(2026-12-04): NVENC 채택 후보 없음 | - | 12.32절 |
 | `E1-C`, `E1-H` | - | 완료(2026-12-04): CPU 채택 후보 없음, 디코더 MD5 일치 | - | 12.33절 |
 | `E1-D` | - | 완료(2026-12-04): 2초 선택지 추가 안 함, VFR 간격 이상 기록 | - | 12.34절 |
-| `E1-E`~`E1-G`, `E1-I` | - | 진행 중(`E1-E` 시작) | - | 12.35절부터 |
+| `E1-E` | - | 완료(2026-12-04): `hevc_nvenc` 10비트 `ADOPT`(`U4` 대기), `libx265` `SPLIT`, `libsvtav1` `KEEP` | - | 12.35절. 시험 파일은 사람 확인으로 전달 |
+| `E1-F`, `E1-G`, `E1-I` | - | 진행 중(`E1-F` 시작) | - | 12.36절부터 |
 | `G1`(`U2`, `U4`, 기본 `baseline_cq`) | - | 대기 | - | |
 | `E2-0`~`E2-4` | `encode-args-revision`, `encode-policy-*` | `E2-0` 병합 | `b113a30` | `E2-1`~`E2-4` 대기 |
 | `E3-1`~`E3-3` | `encode-policy-downscale-*` | 대기 | - | 축소 정책 |

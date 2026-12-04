@@ -92,6 +92,9 @@
 
 ## 5. 표준화 잔여
 
+* **(예정) 용어 전체 점검 때 알고리즘 이름 영어 표기 검토**
+  * `크기 조절 방식` 선택지와 `확대 표시 방식` 항목의 알고리즘 이름(쌍선형, 쌍삼차, 최근접, 란초스 등)을 `Bilinear`, `Bicubic`, `Nearest Neighbor`, `Lanczos`처럼 영어로 바꿀지 모든 구현이 끝난 뒤 용어만 따로 점검할 때 결정(사용자 요청 2026-12-05)
+  * 현재 `bicubic`과 `bicublin`이 둘 다 `쌍삼차`로 표기되는 문제도 이때 함께 해결
 * **(추후) 다국어(i18n) 대비 카탈로그**
   * [`models.py`](src/core/models.py)(`QualityZone`, `SmartAction`), [`file_manager.py`](src/core/analysis/file_manager.py) 경고 등에서 한국어 직결을 제거하고 식별자/코드와 파라미터를 반환
   * GUI(`PyQt6`), CUI, Jupyter 겸용 순수 파이썬 `gettext(.po/.mo)` 또는 `locales/*.json` + `t(key, **params)`로 [`messages.py`](src/core/messages.py) 확장

@@ -155,9 +155,11 @@ GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)
 
 ### 결정 2. 기준 품질과 판정 모델
 - 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 2
+- 현행(2026-12-04 `E5` 개정): 기본 `baseline_cq` 22.0 유지(정책 문서 8절 `G1`). 원본 저화질 판정 기준(`source_opt_kbps`)은 화질 기준값과 인코더에서 분리해 기본값 22.0으로 고정하고, 과화질 판정 기준(`target_opt_kbps`)만 선택 인코더의 화질 기준값 환산을 따름(`E3-4a` `4e1f8bf`, [`calc_optimal_pair`](src/core/evaluation/quality_metrics.py)). 인코더별 `K`와 품질값 매핑은 현행 유지(12.38절, 품질 척도로 환산하면 측정값과 같은 범위). 설정창은 화질 기준값과 720p 30fps 예상 출력 비트레이트를 양방향으로 환산해 보여 주고 저장값은 `baseline_cq` 하나(`E3-4b` `6673072`)
 
 ### 결정 3. 목표 품질값 반영 용량 추정
 - 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 3
+- 현행(2026-12-04 `E5` 개정): 영상 스트림 예상 용량에 $2^{-\Delta/(K/\text{scale})}$와 인코더 크기 보정 계수(`ENCODER_SIZE_FACTORS`)를 곱하고, 레벨 상한(결정 25)과 최대 비트레이트(결정 6)를 상한으로 씀([`size_estimator.py`](src/core/evaluation/size_estimator.py)). 크기 보정 계수는 `hevc_nvenc` 3.25(12.39절, 제품 모델로 다시 찾은 값), `libx265` 2.56, `libx264` 2.32, `libsvtav1` 4.305(12.38절), `h264_nvenc` 2.41 유지(12.38절 측정 2.413). `E4`에서 품질값 22의 예상 용량 오차 중앙값이 모든 인코더에서 `B0` 이하(12.40절). `av1_nvenc`는 이 PC에서 열리지 않아 실측 없음(계수 1.0)
 
 ### 결정 4. 저화질 보호 품질값
 - 3단계: 기준 + 4.0 고정(샤나 동치)
@@ -171,11 +173,13 @@ GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)
 - 적용: 2단계(상수), 3단계(+4), 5단계(연속 식)
 
 ### 결정 5. 해상도 축소
-- 3단계: 현행 8규격 + 16:9 박스 + 규격 고정 `-maxrate`(샤나 동치)
+- 규격 축소: 8규격 + 16:9 박스(3단계부터). 최대 비트레이트는 결정 6
 - 5단계 연속 배율: $s = (r_{\text{src}}/r_{\text{low}})^{1/(2\alpha)}$, $\alpha$ = `area_scaling_exponent`. 크기는 `OUTPUT_DIM_ALIGN`(4) 배수 내림
+  - 비트레이트 맞춤 후보로 현행 유지(승격하지 않음): `E1-G`에서 적용되는 표본이 2개이고 한 점 비교라 승격 기준(`fit_tier` 대비 BD-Rate -2% 이상)을 평가하지 못함(12.37절)
 - 미세 축소 가드: [`MIN_DOWNSCALE_AREA_RATIO`](src/core/resolution_tiers.py)(95%) 유지, 4단계 실측 후 변경 여부 결정
 - 최대 해상도 기준: 기본 `short_side`, 선택 `pixel_area`, `box`(`2560x1080`에 1080p 상한: 축소 안 함 / 약 2216x932 / 1920x808)
 - 스케일러: 3단계 FFmpeg 기본, 5단계 `bicubic` 유지(12.25절 확정, `크기 조절 방식` 설정 제공)
+  - `E1-G` 재측정에서도 기본 `bicubic` 유지: 축소되는 영상만의 4점 BD-Rate에서 `spline`은 `KEEP`, `lanczos`는 `SPLIT`(VMAF-NEG와 XPSNR은 이득, SSIM은 반대. `hevc_nvenc` 조정용 중앙값 -3.76%가 `video2` 한 표본을 빼면 -1.95%). 8비트 `accurate_rnd`는 용량과 화질 변화가 없어 넣지 않음(12.37절, 12.41절)
 - **승인 조건: 축소 기준이 겹칠 때(2026-11-23 화질 분석 축소 후보 기본 자동 반영 확정)**
   1. 영상별 직접 지정(`축소 안 함` 포함)이 있으면 그것만 사용
   2. 없으면 화질 분석 `축소 후보`(결정 19, 자동 반영 설정 기본 켬)를 우선 반영하되, 최대 해상도 상한이나 비트레이트 맞춤(켜진 경우)이 더 작은 크기를 요구하면 적용 가능한 후보 중 **가장 작은 출력 크기**를 채택
@@ -188,10 +192,13 @@ GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)
 - 적용 범위: 축소 경로(및 결정 29 B 절약 목적 샘플 예측 경로)
 - **방안 A(5단계 일반화 `maxrate`)**: 고정 규격 상한(예: 720p `2800k`)만 쓰면 사용자가 설정한 기준 비트레이트(`base_target_kbps = 1500`)보다 평균 비트레이트(예: 720p `2200kbps`)가 과투입될 수 있음. 출력 해상도와 프레임레이트 기준의 보정 목표 비트레이트(`corrected_target_kbps`, 12.17절 인코더 크기 계수 반영)에 여유 배수(초기값 `1.4`~`1.5`, 100k 올림, 규격 고정 상한을 넘지 않도록 캡핑)를 곱해 `-maxrate`와 `-bufsize`(2배)를 설정값(`base_target_kbps`)에 연동하여 산출
 - **방안 B(결정 29 B 샘플 5구간 예측 기반 추가 시간 0초 품질값 자동 상향)**: 본 인코딩 전 이미 실행하는 결정 29 B 샘플 5구간 시험 인코딩의 예측 영상 비트레이트가 목표 비트레이트(`corrected_target_kbps` x 허용 배수, 초기값 `1.15`)를 초과하면, **추가 샘플 인코딩 시간 0초**로 결정 33의 기울기 식($\Delta Q = K \log_2(\text{예측 비트레이트} / \text{목표 비트레이트})$)을 재사용해 목표 비트레이트에 맞는 품질값(CQ/CRF, 상한 `Q_base + 6.0`)으로 즉시 자동 상향한 뒤 본 인코딩을 실행
+- 현행(2026-12-04 `E5` 개정): `-maxrate`는 방안 A 산식(보정 목표 비트레이트 x `MAXRATE_HEADROOM_MULTIPLIER` 1.5, 100k 올림)과 규격 상한 중 작은 값([`general_maxrate_kbps`](src/core/quality_target.py)) 유지. 근거는 12.37절 `E1-G`: 산식만 쓰면 기준과 같아(중앙값 +0.3%/-0.1%) 실제 제한은 규격 상한이 걸고, 한 점 비교라 규칙 사이 우열을 가리지 못해 `E3-1` `KEEP`. 규격 상한이 움직임 큰 영상을 크게 깎는 점(`video9` -66%)은 곡선으로 재지 않은 약점(12.39.1절)
+- 명령 인자: NVENC는 `-maxrate`만 쓰고 `-b:v 0`, `-bufsize`는 쓰지 않음(CQ 모드에서 무시되어 바이트가 같음, 정책 문서 2.1절 13번, `E0-A` `815ca1f`). CPU 인코더는 `-maxrate`와 `-bufsize`(2배)
 - 적용: 3단계(고정값), 5단계 `5d`(방안 A+B 결합)
 
 ### 결정 7. 키프레임과 프레임 타이밍
 - 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 7
+- 현행(2026-12-04 `E5` 개정): 키프레임 간격 1초(`-g <round(fps)>`) 유지, `-force_key_frames`는 쓰지 않음. 2초 선택지는 인코더별 크기 절감 중앙값이 2.85~4.79%로 4% 이상인 것이 `h264_nvenc`뿐이라 추가하지 않음(12.34절 `E1-D`, 정책 문서 6.5절 `U2`). VFR 원본은 평균 fps로 환산한 프레임 수 때문에 느린 구간의 간격이 1초를 넘음(합성 표본 1.752초, 12.34절, `TODO.md` 2절)
 
 ### 결정 8. 출력 컨테이너와 스트림 보존
 - 컨테이너: 원본 유지 우선(`.mp4`, `.mkv`, `.mov`). `.avi`, `.wmv`, `.flv`, `.webm`, `.ts`는 `.mp4`, 비호환 트랙이 있으면 `.mkv`. 설정 "항상 MP4" 제공
@@ -209,7 +216,7 @@ GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)
 | 메타데이터, 챕터 | `-map_metadata 0`, `-map_chapters 0` |
 
 - 색 정보: `color_primaries`, `color_trc`, `colorspace`, `color_range`를 출력에 명시 전달(bt709, bt2020 SDR 포함)
-- 회전: FFmpeg 자동 회전, 출력 크기는 표시 기준. 샤나와 같이 화면을 돌려 저장하고 회전 정보는 남기지 않음(12.3절)
+- 회전: FFmpeg 자동 회전, 출력 크기는 표시 기준. 화면을 돌려 저장하고 회전 정보는 남기지 않음(12.3절)
 - MP4/MOV의 HEVC는 `-tag:v hvc1`(결정 27)
 - 적용: 3단계
 
@@ -230,6 +237,7 @@ GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)
 
 ### 결정 14. 디코딩 구성
 - 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 14
+- 현행(2026-12-04 `E5` 개정): 기본 `DecodeMode.AUTO`(HEVC, AV1 원본만 `-hwaccel auto`, 나머지 CPU), 하드웨어 디코딩 실패 시 CPU로 1회 재시도. 근거는 12.9절 속도 비교와 12.33절 `E1-H`(H.264, 4K HEVC, 10비트 HEVC 표본에서 하드웨어와 CPU 디코딩의 화소 MD5 일치, 속도 이득은 4K HEVC만 약간 있어 현행 유지). AV1 원본은 표본이 없어 확인 못 함
 
 ### 결정 15. 인터레이스 원본
 - 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 15
@@ -255,8 +263,8 @@ GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)
 ### 결정 22. 인코더와 장치 조합
 - 구조: 출력 코덱(H.264, HEVC, AV1) x 장치(CPU, NVIDIA, AMD, Intel)를 하나의 인코더 정의 표(4.3절)로 정의하고, 명령줄 빌더는 이 표만 참조
 - 활성화 순서
-  - 3단계: H.264/HEVC 계열 6개 중 활성 4개(`libx264`, `libx265`, `h264_nvenc`, `hevc_nvenc`). `hevc_amf`, `hevc_qsv`는 인자 미확정과 테스트 PC 장치 부재로 보류(2026-11-18 승인, 13절). 샤나 기준이 있는 것은 `hevc_nvenc`, `libx265`. 나머지는 인자 단위 테스트 + 장치가 있을 때 수동 확인, 4단계 보정 전 항등 매핑
-  - 4단계 보정 후: AV1 계열(`av1_nvenc`, `libsvtav1`)
+  - 3단계: H.264/HEVC 계열 6개 중 활성 4개(`libx264`, `libx265`, `h264_nvenc`, `hevc_nvenc`). `hevc_amf`, `hevc_qsv`는 인자 미확정과 테스트 PC 장치 부재로 보류(2026-11-18 승인, 13절). 기본 인자의 근거는 4.3절 표(12.32절, 12.33절 실측)이고, 인자 목록은 골든 인자 테스트([`test_golden_args.py`](tests/core/encode/test_golden_args.py))가 고정
+  - 4단계 보정 후: AV1 계열(`av1_nvenc`, `libsvtav1`). `av1_nvenc`는 이 PC에서 열리지 않아 실측 없음(12.31절, `K` 기본 6.0, 매핑 항등, 크기 계수 1.0)
 - `h264_amf`, `h264_qsv`, `av1_amf`, `av1_qsv` 등은 표에 행만 추가하면 되도록 구조를 두되 이번 범위에서는 추가하지 않음
 - 적용: 3단계, 5단계(AV1)
 
@@ -268,7 +276,8 @@ GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)
 
 ### 결정 25. NVENC 레벨 상한과 품질값
 - 사실: `-level:v auto`는 해상도, fps에 맞는 레벨(4K 60fps는 5.1)을 고르고, 명시한 최대 비트레이트가 없으면 그 레벨 최대 비트레이트를 상한으로 적용. 고비트레이트 4K 60fps에서 CQ22, CQ26이 모두 약 36Mbps로 같아짐. `-b:v 0`, `-tier high`로는 안 풀리고 `-level:v 6.2` 또는 큰 `-maxrate`로 풀림(CQ22 약 84Mbps, CQ26 약 50Mbps). 상한이 풀리면 이 표본의 CQ22 결과가 원본(약 72Mbps)보다 커짐(12.5절)
-- 3단계: 샤나와 같이 상한 유지. 예상 용량 계산에 레벨 상한 반영(결정 3)
+- 자동 레벨 상한 유지(근거: 재생 호환과 용량 안전, 정책 문서 6.1절 `U1`). 예상 용량 계산에 레벨 상한 반영(결정 3)
+  - 12.36절 `E1-F`: `-maxrate` 60M/80M/120M을 주면 `hevc_nvenc` `video10` +86~+207%, `video11` +86~+149%로 용량이 +10% 기준을 크게 넘고 같은 크기의 VMAF 이득을 입증하지 못해 `KEEP`. 4K 고움직임 영상이 main 티어 상한에 걸려 VMAF-NEG 96.2 근처에서 멈추는 것은 알려진 한계
 - 5단계 완료(10-bit SDR 유지, AV1 활성화, `E0-B`에서 레벨 호환성 설정 제거 -> `-level:v auto` 고정)
 - 적용: 3단계, 4단계
 
@@ -276,9 +285,9 @@ GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)
 - 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 26
 
 ### 결정 27. VR 재생 호환성과 AI 2D->3D 변환 호환성
-- **HEVC 코덱 태그**: MP4/MOV 출력의 HEVC는 모든 인코더에서 `-tag:v hvc1`. 샤나 NVENC 결과는 `hev1`, x265 결과는 `hvc1`이었음(확인). 태그는 컨테이너 정보만 바꾸므로 영상 데이터 바이트 일치 기준(6.1절)에 영향 없음. 3단계부터 적용
+- **HEVC 코덱 태그**: MP4/MOV 출력의 HEVC는 모든 인코더에서 `-tag:v hvc1`. 태그는 컨테이너 정보만 바꾸므로 영상 데이터에 영향 없음. 3단계부터 적용
 - **색 정보 보존**: 결정 8의 색 정보 전달(bt709, bt2020 SDR 등)을 손실 없이 유지. HDR 원본은 계속 보존 판정
-- **10-bit 파이프라인**: 5단계 10-bit SDR 유지 시 디코딩 -> 필터 -> 인코딩 전 구간에서 8-bit 중간 변환 금지(`yuv420p10le`/`p010le`, HEVC `main10`). 3단계는 샤나 동치로 8-bit
+- **10-bit 파이프라인**: 5단계 10-bit SDR 유지 시 디코딩 -> 필터 -> 인코딩 전 구간에서 8-bit 중간 변환 금지(`yuv420p10le`/`p010le`, HEVC `main10`). AV1도 10-bit SDR 원본을 10-bit로 유지(`D2` `3c95d28`). 8-bit 원본은 8-bit 출력 유지: `E1-E`에서 `hevc_nvenc` 10-bit 승격은 `ADOPT`(조정용 BD-Rate 중앙값 -5.45%, 시간 1.05배)지만 `U4` 기기 확인 전에는 켜지 않고(`E2-3` 대기), `libx265`는 `SPLIT`, `libsvtav1`은 `KEEP`(12.35절)
 - **VR 영상 보호**
   - 스트림 부가 정보에 구면 투영(Spherical Mapping) 또는 입체(Stereo 3D) 정보가 있으면 VR 영상으로 판단
   - VR 영상은 검은 띠 잘라내기 미적용(어안 180도 영상의 원 밖 검은 영역이 잘리면 투영이 깨짐), 해당 부가 정보를 출력에 보존(MP4 구면 정보 기록에 필요한 FFmpeg 옵션 확인 포함)
@@ -343,19 +352,19 @@ flowchart LR
 ### 4.3 인코더 정의 표(`encoder_specs.py`)
 각 행 필드: 인코더 이름, 코덱 계열, 장치, 품질 옵션, 척도 범위, 소수 허용, 기본 인자, 10-bit 인자, 최대 비트레이트 지원, 활성 단계
 
-| 인코더 | 계열/장치 | 품질 옵션(척도, 소수) | 3단계 기본 인자(샤나 동치 근거) | 활성 |
+| 인코더 | 계열/장치 | 품질 옵션(척도, 소수) | 기본 인자(실측 근거, 2026-12-04 `E5` 개정) | 활성 |
 | :--- | :--- | :--- | :--- | :--- |
-| `hevc_nvenc` | HEVC/NVIDIA | `-cq:v`(0~51, 소수) | `-preset:v p4 -tune:v hq -rc vbr -cq:v Q -profile:v main -level:v auto`(12.5절 바이트 일치) | 3 |
-| `libx265` | HEVC/CPU | `-crf:v`(0~51, 소수) | `-preset:v medium -crf:v Q`(12.5절 바이트 일치) | 3 |
-| `h264_nvenc` | H.264/NVIDIA | `-cq:v`(0~51, 소수) | `hevc_nvenc`와 같은 구성, `-profile:v high`(샤나 기준 없음) | 3 |
-| `libx264` | H.264/CPU | `-crf:v`(0~51, 소수) | `-preset:v medium -crf:v Q`(샤나 기준 없음) | 3 |
+| `hevc_nvenc` | HEVC/NVIDIA | `-cq:v`(0~51, 소수) | `-preset:v p4 -tune:v hq -rc vbr -cq:v Q -profile:v main -level:v auto`, 10-bit 유지는 `-profile:v main10`(12.32절 NVENC 옵션 14종 모두 `KEEP`, 가장 큰 절감 `-preset p7` -1.91%에 시간 2.14배. 레벨 상한은 12.36절 `KEEP`) | 3 |
+| `libx265` | HEVC/CPU | `-crf:v`(0~51, 소수) | `-preset:v medium -crf:v Q`, 10-bit 유지는 `main10`(12.33절 `KEEP`: `-preset slow` -18.24%지만 시간 2.45배로 `U3` 상한 2.0배 초과, `no-sao=1` -2.71%로 기준 -3.0% 미달) | 3 |
+| `h264_nvenc` | H.264/NVIDIA | `-cq:v`(0~51, 소수) | `hevc_nvenc`와 같은 구성, `-profile:v high`(12.32절 옵션 11종 모두 `KEEP`) | 3 |
+| `libx264` | H.264/CPU | `-crf:v`(0~51, 소수) | `-preset:v medium -crf:v Q`(12.33절 `KEEP`: `-preset slow` -1.64%, `-aq-mode 3` -0.81%) | 3 |
 | `hevc_amf` | HEVC/AMD | 정수 | 품질 모드 인자는 3단계에서 FFmpeg 문서와 장치로 확정 후 사용자 보고 | 3 (보류, 13절) |
 | `hevc_qsv` | HEVC/Intel | `-global_quality`(1~51, 정수) | 같음 | 3 (보류, 13절) |
-| `av1_nvenc` | AV1/NVIDIA | `-cq:v`(0~63, 소수) | `hevc_nvenc`와 같은 구성, `-profile:v 0`(Main 정수, 12.25절 200 문법 확인). 활성은 5단계, 능력 시험 실패 시 선택지 숨김 | 5 |
-| `libsvtav1` | AV1/CPU | `-crf`(0~63, 정수) | `-preset:v 4`(medium) + `-crf Q`(12.25절 200 프리셋 4 재검산) | 5 |
+| `av1_nvenc` | AV1/NVIDIA | `-cq:v`(0~63, 소수) | `hevc_nvenc`와 같은 구성, `-profile:v 0`(Main 정수, 12.25절 200 문법 확인, 10-bit 유지도 `0`). 활성은 5단계, 능력 시험 실패 시 선택지 숨김. 이 PC에서 열리지 않아 실측 없음(12.31절) | 5 |
+| `libsvtav1` | AV1/CPU | `-crf`(0~63, 정수) | `-preset:v 4`(medium) + `-crf Q`, 10-bit 유지에도 `-profile` 없음(12.25절 200 프리셋 4 재검산, 12.33절 `KEEP`: `-preset 6` +11.98%, `tune=0` +1.85%) | 5 |
 
 - 모든 인코더 공통 추가 인자(3단계): 결정 7 키프레임 인자, `-fps_mode passthrough`, 결정 8 매핑, 색 정보, HEVC는 `-tag:v hvc1`(MP4/MOV), 처리 표식(커밋 4까지 MP4/MOV `-movflags +use_metadata_tags`와 태그, 커밋 4b부터 결정 28)
-- 축소 경로: `-vf <scale 식>`(NVENC는 샤나 동치로 `-b:v 0 -maxrate <규격값> -bufsize <2배>`, x265는 같은 값을 `-maxrate`/`-bufsize`로)
+- 축소 경로: `-filter:v <크롭, scale 식>`. 최대 비트레이트는 결정 6이며 NVENC는 `-maxrate`만, CPU 인코더는 `-maxrate`와 `-bufsize`(2배)
 
 ### 4.4 데이터 형식
 
@@ -368,12 +377,12 @@ flowchart LR
 | `encoder` | `str` | 4.3절 이름 |
 | `quality` | `float` | 판정 척도(기본 인코더 척도) 품질값. 명령줄 생성 때 `to_encoder_quality`로 인코더 척도로 바꿈(정수 인코더는 이때 반올림) |
 | `source_codec`, `fps` | `str`, `float` | 하드웨어 디코딩 대상 판단, `-g round(fps)` 계산 |
-| `decode_mode` | `DecodeMode` | `SHANA_DEFAULT`(기본, 결정 14 확정), `CPU_ONLY`(재시도). 결정 14 실측으로 추가 구성은 없음(12.9절) |
+| `decode_mode` | `DecodeMode` | `AUTO`(기본, 결정 14 확정), `CPU_ONLY`(재시도). 결정 14 실측으로 추가 구성은 없음(12.9절) |
 | `streams` | `tuple[StreamAction, ...]` | 원본 인덱스, 종류, 처리(`encode`, `copy`, `transcode:aac`, `transcode:mov_text`, `drop`), 사유, 커버 여부 |
 | `tag_value` | `str` | 처리 표식 값 |
 | `color` | `ColorInfo` | primaries, transfer, space, range |
 | `is_vr` | `bool` | 결정 27 |
-| `output_size`, `scale_filter`, `maxrate_kbps` | `tuple[int, int] \| None`, `str \| None`, `int \| None` | 축소 경로만. `-bufsize`는 `maxrate_kbps`의 2배로 명령줄 생성 때 계산 |
+| `output_size`, `scale_filter`, `maxrate_kbps` | `tuple[int, int] \| None`, `str \| None`, `int \| None` | 축소 경로만. CPU 인코더의 `-bufsize`는 `maxrate_kbps`의 2배로 명령줄 생성 때 계산(NVENC는 `-maxrate`만) |
 | `pixel_format` | `str` | 3단계 `yuv420p`. 5단계 10-bit 유지 시 10-bit 값 |
 | `gop_frames` | 속성 | `max(1, round(fps))` |
 
@@ -507,7 +516,7 @@ stateDiagram-v2
 | :--- | :--- |
 | 1 | 5.1절 수용 기준 |
 | 2 | 5.2절 수용 기준 |
-| 3 | (1) 같은 인자에서 `hevc_nvenc`, `libx265` 출력의 **영상 스트림 패킷 바이트가 샤나 결과(`_ref/shana/`)와 일치**. 판정상 해당 프리셋 대상이 아닌 조합도 인자가 같으면 비교. WMV처럼 샤나가 실패한 조합은 우리 출력의 무결성만 확인 (2) 같은 동시 실행 수(NVENC 3, x265 2)에서 배치 경과 시간이 샤나의 120% 이내(12.2절 기준값, 미리 보기 미사용) (3) 트랙 보존 100% 또는 사유 기록 (4) 취소, 실패, 게이트 미통과 시 원본 무변경 100% | 예외: `libx265`에 VBV(`-maxrate`, `-bufsize`)를 쓰는 라벨(`x265_1080p`)은 x265 자체가 VBV에서 비결정적이라(공식 문서 Threading 절 "VBV introduces non-determinism in the encoder ... regardless of the amount of frame parallelism", 커밋 4에서 같은 인자 3회 실행 MD5 3종 확인) 바이트 일치 대신 무결성으로 판정(2026-11-18 사용자 수용)
+| 3 | 완료(2026-11-21). 2026-12-04 `E5` 개정: 샤나 결과와의 영상 바이트 일치와 샤나 대비 처리 시간 기준은 정책 전환으로 폐지(정책 문서 1.3절, 개정 전 원문은 `IMPLEMENTATION_HISTORY.md` 부록 A). 현행 기준 (1) 인자 변경은 골든 인자 테스트(`test_golden_args.py`)의 차이가 승인 항목의 행뿐이고 정책 문서 4.3절 판정을 통과 (2) 예상 용량 오차, 절약 목적 폐기 건수, 처리 시간이 기준선 `B0`(12.31절)보다 나빠지지 않음(`E4` 합격, 12.40절) (3) 트랙 보존 100% 또는 사유 기록 (4) 취소, 실패, 게이트 미통과 시 원본 무변경 100% |
 | 4 | 5.4절 수용 기준 |
 | 5 | 3단계 결과 대비 같은 크기에서 VMAF 같거나 높음, 같은 VMAF에서 크기 같거나 작음. 인자가 달라지므로 크기 +-3%, VMAF 차 0.5 이하 비교는 이 단계부터 적용 |
 | 6 | 5.6절 수용 기준 |
@@ -525,7 +534,7 @@ stateDiagram-v2
 | :--- | :--- |
 | 반복 재인코딩(세대 손실) | 재인코딩 태그(결정 9, 28, 기본 켬)와 재인코딩 이력(결정 28, 항상), 통합 테스트로 태그 유지와 이동 후 이력 일치 확인. 끔의 한계는 사용자에게 안내 |
 | 원본 손실 | `.part`, 게이트 통과 전 무변경, 보관 기본, 이름 충돌 실패, 같은 볼륨 이동, 교체 대기 |
-| 샤나 대비 열위 | 바이트 일치 기준, 처리 시간 기준, 12절 기준선 |
+| 정책 전환 뒤 열위 | 기준선 `B0`(12.31절) 대비 BD-Rate 채택 기준(정책 문서 4.3절), `E4` 종합 검증(12.40절) |
 | 실측 없는 상수 | 초기값 표시, 4단계 보정 |
 | FFmpeg 빌드 편차 | 능력 프로빙, 최소 버전, 대체 표시 |
 | HW 인코더 세션, 드라이버 | 동시성 설정, 디코딩 재시도, 일시중지 장시간 안내 |

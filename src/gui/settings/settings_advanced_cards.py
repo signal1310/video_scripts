@@ -6,7 +6,7 @@
 from typing import Any
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QComboBox, QDoubleSpinBox
+from PyQt6.QtWidgets import QComboBox, QDoubleSpinBox, QVBoxLayout, QWidget
 
 from src.core.config import (
     BitrateModelConfig,
@@ -24,6 +24,14 @@ from src.core.resolution_tiers import (
     SCALE_ALGORITHM_CHOICES,
     SCALE_ALGORITHMS,
 )
+from src.gui.settings.baseline_bitrate_link import (
+    BASELINE_CQ_ROW_KEY,
+    BITRATE_STEP_KBPS,
+    EXPECTED_BITRATE_ROW_KEY,
+    QUALITY_STEP,
+)
+from src.gui.settings.collapsible_section import CollapsibleSection
+from src.gui.settings.setting_controls import format_setting_tooltip
 from src.gui.settings.setting_row import (
     SettingRow,
     make_combo_row,
@@ -54,9 +62,17 @@ MAX_RESOLUTION_BASIS_TOOLTIPS: dict[str, str] = {
 
 
 class _CardRowBuilder:
-    def __init__(self, card: SettingsGroupCard, rows: dict[str, SettingRow]) -> None:
-        self._card = card
+    def __init__(
+        self,
+        card: SettingsGroupCard,
+        rows: dict[str, SettingRow],
+        container: QVBoxLayout | None = None,
+    ) -> None:
         self._rows = rows
+        # - 카드 안 접이식 구역에 행을 넣을 때는 카드 대신 그 구역의 본문 레이아웃을 씀
+        self._container: QVBoxLayout | SettingsGroupCard = (
+            container if container is not None else card
+        )
 
     def flt(
         self,
@@ -72,7 +88,7 @@ class _CardRowBuilder:
     ) -> QDoubleSpinBox:
         return make_float_spin_row(
             self._rows,
-            self._card,
+            self._container,
             cfg_cls,
             attr,
             title,
@@ -96,7 +112,7 @@ class _CardRowBuilder:
     ) -> CustomIntegerSpinBox:
         return make_int_spin_row(
             self._rows,
-            self._card,
+            self._container,
             cfg_cls,
             attr,
             title,
@@ -118,7 +134,7 @@ class _CardRowBuilder:
     ) -> QDoubleSpinBox:
         return make_percent_row(
             self._rows,
-            self._card,
+            self._container,
             cfg_cls,
             attr,
             title,
@@ -139,7 +155,7 @@ class _CardRowBuilder:
     ) -> QComboBox:
         return make_combo_row(
             self._rows,
-            self._card,
+            self._container,
             cfg_cls,
             attr,
             title,
@@ -320,7 +336,11 @@ def build_frame_threshold_card(rows: dict[str, SettingRow]) -> SettingsGroupCard
 
 
 def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
-    """비트레이트 기준점(화질 기준값, 기준 목표 비트레이트, 기준 해상도, 기준 FPS) 카드 생성"""
+    """화질 기준값, 예상 출력 비트레이트와 고급 기준(기준 목표 비트레이트, 기준 해상도, 기준 FPS) 카드 생성
+
+    - 화질 기준값과 예상 출력 비트레이트는 같은 설정을 다른 단위로 보여 주는 두 행이며 저장 값은 화질 기준값 하나
+    - 기준점 네 값은 저화질 보호 판정과 모델 환산의 출발점이라 기본으로 접힌 `고급 기준` 구역에 둠
+    """
     card, b = _card(
         rows,
         "gauge",
@@ -335,48 +355,89 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
         "인코딩할 때 목표로 삼는 화질 기준값입니다. 다른 프로그램의 CQ(NVENC), CRF(x264, x265)에 해당합니다. "
         "낮을수록 고화질이며, 같은 값이어도 인코더에 따라 결과 크기와 화질이 다릅니다. "
         "기준 목표 비트레이트를 이 값에 맞춰 환산합니다. 기본값은 22.0입니다.",
-        0.5,
+        QUALITY_STEP,
         1,
-        row_key="analysis.encode.baseline_cq",
+        row_key=BASELINE_CQ_ROW_KEY,
     )
-    b.integer(
+
+    bitrate_spin = CustomIntegerSpinBox(
+        minimum=0,
+        maximum=1,
+        step=BITRATE_STEP_KBPS,
+        value=0,
+        wheel_requires_focus=True,
+    )
+    bitrate_spin.setSuffix(" kbps")
+    bitrate_spin.setFixedWidth(108)
+    # - 표시 행이라 기본값 비교 대상이 없어(항상 기본값) 복원 버튼은 숨김
+    bitrate_row = SettingRow(
+        key=EXPECTED_BITRATE_ROW_KEY,
+        title="예상 출력 비트레이트",
+        desc="지금 화질 기준값과 목표 인코딩 방식, 기준 목표 비트레이트로 인코딩할 때 720p 30fps 기준 영상의 "
+        "예상 출력 비트레이트입니다. 화질 기준값과 같은 설정을 kbps로 보여 주는 값이라, 여기서 바꾼 값은 "
+        "화질 기준값에 반영됩니다.",
+        editor=bitrate_spin,
+        default_val=None,
+        unit="kbps",
+    )
+    rows[EXPECTED_BITRATE_ROW_KEY] = bitrate_row
+    # - 표시 전용 행이라 저장 키를 툴팁에 넣지 않고, 값의 뜻과 기준 영상만 설명
+    display_tooltip = format_setting_tooltip(bitrate_row.desc)
+    bitrate_row.setToolTip(display_tooltip)
+    bitrate_row.lbl_title.setToolTip(display_tooltip)
+    card.add_row(bitrate_row)
+
+    # - 기준점 네 값은 카드 안 접이식 구역에 두고, 첫 펼침 전에는 자리를 차지하지 않게 함
+    section = CollapsibleSection(title="고급 기준", is_expanded=False)
+    basis_host = QWidget()
+    basis_layout = QVBoxLayout(basis_host)
+    basis_layout.setContentsMargins(0, 0, 0, 0)
+    basis_layout.setSpacing(0)
+    section.add_widget(basis_host)
+    basis = _CardRowBuilder(card, rows, basis_layout)
+    basis.integer(
         BitrateModelConfig,
         "base_target_kbps",
         "기준 목표 비트레이트",
-        "기준 해상도와 FPS의 H.264 영상이 화질 기준값 수준의 화질을 내기에 충분하다고 보는 비트레이트입니다. "
-        "모든 계산의 출발점이라 올리면 과화질 판정이 줄고, 내리면 늘어납니다.",
+        "720p 30fps 기준 영상이 화질 기준값 수준의 화질을 내기에 충분하다고 보는 비트레이트입니다. "
+        "원본 코덱 기준 저화질 보호 판정과 화질 기준값 환산의 출발점이라, 올리면 저화질 보호 대상이 줄고 내리면 늘어납니다. "
+        "예상 출력 비트레이트는 이 값을 화질 기준값과 인코더에 맞춰 환산한 값입니다.",
         50,
         "kbps",
         row_key="analysis.bitrate_model.base_target_kbps",
     )
-    b.integer(
+    basis.integer(
         BitrateModelConfig,
         "base_width",
         "기준 해상도 너비",
-        "기준선이 되는 해상도의 너비 픽셀 수입니다. 다른 영상은 이 해상도와 화면 면적을 비교해 필요한 비트레이트를 계산합니다.",
+        "비트레이트 모델이 기준으로 삼는 해상도의 너비 픽셀 수입니다. 영상마다 이 해상도와 화면 면적을 비교해 "
+        "필요한 비트레이트를 환산하므로, 바꾸면 같은 영상의 저화질 보호 판정과 예상 용량이 함께 달라집니다.",
         10,
         "px",
         row_key="analysis.bitrate_model.base_width",
     )
-    b.integer(
+    basis.integer(
         BitrateModelConfig,
         "base_height",
         "기준 해상도 높이",
-        "기준선이 되는 해상도의 높이 픽셀 수입니다. 너비와 곱한 면적이 다른 영상과의 비교 기준이 됩니다.",
+        "비트레이트 모델이 기준으로 삼는 해상도의 높이 픽셀 수입니다. 너비와 곱한 면적이 다른 영상과의 비교 기준이 되므로, "
+        "바꾸면 같은 영상의 판정과 예상 용량이 함께 달라집니다.",
         10,
         "px",
         row_key="analysis.bitrate_model.base_height",
     )
-    b.flt(
+    basis.flt(
         BitrateModelConfig,
         "base_fps",
         "기준 FPS",
-        "기준선이 되는 FPS입니다. 이보다 프레임이 많은 영상은 비트레이트가 더 필요하다고 보정하며, 미세한 차이는 무시합니다.",
+        "비트레이트 모델이 기준으로 삼는 FPS입니다. 이보다 프레임이 많은 영상은 비트레이트가 더 필요하다고 보정하며 "
+        "미세한 차이는 무시합니다. 바꾸면 프레임이 많은 영상의 판정과 예상 용량이 함께 달라집니다.",
         1.0,
         1,
         "fps",
         row_key="analysis.bitrate_model.base_fps",
     )
+    card.add_row(section)
     return card
 def build_console_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
     """콘솔 표 파일명 최대 길이 카드 생성"""

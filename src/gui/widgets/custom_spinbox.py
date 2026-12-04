@@ -260,11 +260,16 @@ class CustomIntegerSpinBox(_BaseCustomSpinBox):
             self.valueChanged.emit(clamped)
             self.textChanged.emit(str(clamped))
 
-    def setRange(self, minimum: int, maximum: int) -> None:
-        """허용 최소, 최대값 범위 설정 및 현재값 재보정"""
+    def setRange(self, minimum: int, maximum: int, *, preserve_text: bool = False) -> None:
+        """허용 최소, 최대값 범위 설정 및 현재값 재보정
+
+        - preserve_text이면 범위만 바꾸고 입력 중인 글자는 그대로 둠(값 확정은 입력 완료 시점에 호출자가 함)
+        """
         self._min = minimum
         self._max = maximum
         self._validator.setRange(minimum, maximum)
+        if preserve_text:
+            return
         self.setValue(self._value)
 
     def setMinimum(self, minimum: int) -> None:

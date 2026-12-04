@@ -1,0 +1,249 @@
+"""화질 기준값/예상 출력 비트레이트 양방향 동기화와 고급 기준 구역 검증"""
+
+import os
+import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtWidgets import QApplication
+
+from src.core.quality_target import (
+    BASELINE_CQ_DEFAULT,
+    BASELINE_CQ_MAX,
+    BASELINE_CQ_MIN,
+    expected_output_kbps_for_quality,
+    quality_for_expected_output_kbps,
+)
+from src.gui.settings.baseline_bitrate_link import (
+    BITRATE_STEP_KBPS,
+    QUALITY_STEP,
+    BaselineBitrateLink,
+    bitrate_range_for_encoder,
+    snap_quality,
+)
+from src.gui.settings.setting_controls import ScrollSafeDoubleSpinBox
+from src.gui.widgets.custom_spinbox import CustomIntegerSpinBox
+
+APP = QApplication.instance() or QApplication([])
+
+
+class _LinkHarness:
+    """화질 기준값, 예상 출력 비트레이트 두 입력과 링크를 묶은 시험용 묶음"""
+
+    def __init__(self, encoder: str | None = "hevc_nvenc") -> None:
+        self.encoder = encoder
+        self.quality = ScrollSafeDoubleSpinBox()
+        self.quality.setRange(BASELINE_CQ_MIN, BASELINE_CQ_MAX)
+        self.quality.setSingleStep(QUALITY_STEP)
+        self.quality.setDecimals(1)
+        self.bitrate = CustomIntegerSpinBox(
+            minimum=0, maximum=1, step=BITRATE_STEP_KBPS, value=0
+        )
+        self.quality.setValue(BASELINE_CQ_DEFAULT)
+        self.link = BaselineBitrateLink(
+            quality_spin=self.quality,
+            bitrate_spin=self.bitrate,
+            encoder_provider=lambda: self.encoder,
+        )
+        self.link.refresh()
+
+
+class BitrateRangeTests(unittest.TestCase):
+    """화질 기준값 범위와 예상 출력 비트레이트 범위의 환산 검증"""
+
+    def test_range_spans_quality_bounds_in_reverse(self) -> None:
+        """화질 기준값이 낮을수록 비트레이트가 커지므로 범위 양 끝이 뒤집혀 대응하는지 검증"""
+        low, high = bitrate_range_for_encoder("hevc_nvenc")
+        self.assertEqual(low, round(expected_output_kbps_for_quality(BASELINE_CQ_MAX, "hevc_nvenc")))
+        self.assertEqual(high, round(expected_output_kbps_for_quality(BASELINE_CQ_MIN, "hevc_nvenc")))
+        self.assertLess(low, high)
+
+    def test_encoder_changes_the_range(self) -> None:
+        """인코더가 바뀌면 같은 화질 기준값의 비트레이트 범위도 달라지는지 검증"""
+        self.assertNotEqual(
+            bitrate_range_for_encoder("hevc_nvenc"),
+            bitrate_range_for_encoder("libx264"),
+        )
+
+
+class SnapQualityTests(unittest.TestCase):
+    """비트레이트에서 되돌린 화질 기준값의 눈금 맞춤 검증"""
+
+    def test_rounds_to_half_step(self) -> None:
+        """화질 기준값이 0.5 눈금으로 반올림되는지 검증"""
+        self.assertEqual(snap_quality(22.24), 22.0)
+        self.assertEqual(snap_quality(22.26), 22.5)
+
+    def test_clamps_to_baseline_bounds(self) -> None:
+        """범위를 벗어난 값이 화질 기준값 허용 범위로 잘리는지 검증"""
+        self.assertEqual(snap_quality(5.0), BASELINE_CQ_MIN)
+        self.assertEqual(snap_quality(99.0), BASELINE_CQ_MAX)
+
+
+class LinkSyncTests(unittest.TestCase):
+    """두 입력이 되돌이 없이 서로를 갱신하는지 검증"""
+
+    def _type(self, harness: _LinkHarness, text: str) -> None:
+        """사용자가 직접 입력한 것처럼 편집란 글자를 바꿈(시그널을 그대로 발생시키는 경로)"""
+        harness.bitrate.edit.selectAll()
+        harness.bitrate.edit.insert(text)
+
+    def test_quality_edit_updates_the_bitrate(self) -> None:
+        """화질 기준값을 바꾸면 예상 출력 비트레이트가 그 값 기준으로 다시 계산되는지 검증"""
+        harness = _LinkHarness()
+        harness.quality.setValue(18.0)
+        self.assertEqual(
+            harness.bitrate.value(),
+            round(expected_output_kbps_for_quality(18.0, "hevc_nvenc")),
+        )
+
+    def test_bitrate_edit_stores_the_matching_quality(self) -> None:
+        """예상 출력 비트레이트를 바꾸면 화질 기준값이 0.5 눈금 값으로 함께 바뀌는지 검증"""
+        harness = _LinkHarness()
+        target_kbps = 4000
+        harness.bitrate.setValue(target_kbps)
+        expected_quality = snap_quality(
+            quality_for_expected_output_kbps(float(target_kbps), "hevc_nvenc")
+        )
+        self.assertAlmostEqual(harness.quality.value(), expected_quality, places=1)
+        # - 다시 표시한 비트레이트는 저장된 화질 기준값에서 계산한 값이라 왕복해도 화질 기준값이 흔들리지 않음
+        self.assertEqual(
+            harness.bitrate.value(),
+            round(expected_output_kbps_for_quality(expected_quality, "hevc_nvenc")),
+        )
+        harness.bitrate.setValue(harness.bitrate.value())
+        self.assertAlmostEqual(harness.quality.value(), expected_quality, places=1)
+
+    def test_typing_waits_for_the_edit_to_finish(self) -> None:
+        """키보드로 입력하는 동안에는 화질 기준값과 입력 글자를 건드리지 않고 확정 때 반영하는지 검증"""
+        harness = _LinkHarness()
+        before = harness.quality.value()
+        edit = harness.bitrate.edit
+        edit.selectAll()
+        edit.insert("4000")
+        self.assertEqual(edit.text(), "4000")
+        self.assertEqual(harness.quality.value(), before)
+        edit.editingFinished.emit()
+        expected_quality = snap_quality(quality_for_expected_output_kbps(4000.0, "hevc_nvenc"))
+        self.assertAlmostEqual(harness.quality.value(), expected_quality, places=1)
+        self.assertEqual(
+            harness.bitrate.value(),
+            round(expected_output_kbps_for_quality(expected_quality, "hevc_nvenc")),
+        )
+
+    def test_uncommitted_typing_survives_a_refresh(self) -> None:
+        """입력 중 글자가 있는데 다른 행이 프로그램 갱신을 일으켜도 그 글자를 지우지 않는지 검증"""
+        harness = _LinkHarness()
+        self._type(harness, "4000")
+        harness.link.refresh()
+        self.assertEqual(harness.bitrate.edit.text(), "4000")
+        self.assertEqual(harness.bitrate.value(), 4000)
+        self.assertAlmostEqual(harness.quality.value(), BASELINE_CQ_DEFAULT, places=1)
+        harness.bitrate.edit.editingFinished.emit()
+        self.assertAlmostEqual(
+            harness.quality.value(),
+            snap_quality(quality_for_expected_output_kbps(4000.0, "hevc_nvenc")),
+            places=1,
+        )
+
+    def test_uncommitted_typing_survives_an_encoder_change(self) -> None:
+        """입력 중에 목표 인코딩 방식이 바뀌어도 글자를 지우지 않고, 확정 때 그 인코더 기준으로 반영하는지 검증"""
+        harness = _LinkHarness("hevc_nvenc")
+        self._type(harness, "3300")
+        harness.encoder = "libx264"
+        harness.link.refresh()
+        self.assertEqual(harness.bitrate.edit.text(), "3300")
+        self.assertEqual(harness.bitrate.value(), 3300)
+        self.assertAlmostEqual(harness.quality.value(), BASELINE_CQ_DEFAULT, places=1)
+        harness.bitrate.edit.editingFinished.emit()
+        expected_quality = snap_quality(
+            quality_for_expected_output_kbps(3300.0, "libx264")
+        )
+        self.assertAlmostEqual(harness.quality.value(), expected_quality, places=1)
+        self.assertEqual(
+            harness.bitrate.value(),
+            round(expected_output_kbps_for_quality(expected_quality, "libx264")),
+        )
+
+    def test_typing_is_discarded_when_the_quality_changes_from_outside(self) -> None:
+        """입력 중에 화질 기준값이 바깥에서 바뀌면 낡은 글자를 버리고 새 화질 기준값 표시로 채우는지 검증"""
+        harness = _LinkHarness()
+        self._type(harness, "4000")
+        harness.quality.setValue(19.0)
+        self.assertEqual(
+            harness.bitrate.value(),
+            round(expected_output_kbps_for_quality(19.0, "hevc_nvenc")),
+        )
+        harness.bitrate.edit.editingFinished.emit()
+        self.assertAlmostEqual(harness.quality.value(), 19.0, places=1)
+
+    def test_typing_outside_the_new_range_is_discarded(self) -> None:
+        """입력 중인 글자가 바뀐 허용 범위를 벗어나면 버리고 계산된 값으로 채우는지 검증"""
+        harness = _LinkHarness("hevc_nvenc")
+        _, high = bitrate_range_for_encoder("hevc_nvenc")
+        self._type(harness, str(high))
+        harness.encoder = "libx264"
+        harness.link.refresh()
+        new_low, new_high = bitrate_range_for_encoder("libx264")
+        self.assertLess(new_high, high)
+        self.assertEqual(
+            harness.bitrate.value(),
+            round(expected_output_kbps_for_quality(BASELINE_CQ_DEFAULT, "libx264")),
+        )
+        harness.bitrate.edit.editingFinished.emit()
+        self.assertAlmostEqual(harness.quality.value(), BASELINE_CQ_DEFAULT, places=1)
+        self.assertLessEqual(new_low, harness.bitrate.value())
+
+    def test_step_while_typing_uses_the_stepped_value_not_the_old_display(self) -> None:
+        """입력 중 증감 조작을 하면 입력 중이던 글자 대신 증감된 값을 확정하는지 검증"""
+        harness = _LinkHarness()
+        self._type(harness, "4000")
+        harness.bitrate.stepDown()
+        stepped = 4000 - BITRATE_STEP_KBPS
+        expected_quality = snap_quality(
+            quality_for_expected_output_kbps(float(stepped), "hevc_nvenc")
+        )
+        self.assertAlmostEqual(harness.quality.value(), expected_quality, places=1)
+        expected_display = round(
+            expected_output_kbps_for_quality(expected_quality, "hevc_nvenc")
+        )
+        self.assertEqual(harness.bitrate.value(), expected_display)
+        self.assertEqual(harness.bitrate.edit.text(), str(expected_display))
+        # - 입력 중이던 4000이 그대로 확정되지 않았음을 확인(확정됐다면 화질 기준값이 22.0 그대로)
+        self.assertNotAlmostEqual(harness.quality.value(), BASELINE_CQ_DEFAULT, places=1)
+
+    def test_rounding_does_not_drift_over_repeated_edits(self) -> None:
+        """같은 비트레이트를 여러 번 다시 넣어도 화질 기준값이 한 방향으로 밀리지 않는지 검증"""
+        harness = _LinkHarness()
+        harness.bitrate.setValue(2500)
+        first = harness.quality.value()
+        for _ in range(5):
+            harness.bitrate.setValue(harness.bitrate.value())
+        self.assertAlmostEqual(harness.quality.value(), first, places=1)
+
+    def test_bitrate_range_follows_the_encoder(self) -> None:
+        """인코더에 따라 예상 출력 비트레이트 입력의 허용 범위가 다시 잡히는지 검증"""
+        harness = _LinkHarness("libx264")
+        self.assertEqual(
+            (harness.bitrate.minimum(), harness.bitrate.maximum()),
+            bitrate_range_for_encoder("libx264"),
+        )
+
+    def test_refresh_keeps_quality_and_moves_only_the_display(self) -> None:
+        """인코더만 바뀌었을 때 화질 기준값은 그대로이고 비트레이트 표시만 새 기준이 되는지 검증"""
+        harness = _LinkHarness("hevc_nvenc")
+        harness.quality.setValue(20.0)
+        before = harness.bitrate.value()
+        harness.encoder = "libx264"
+        harness.link.refresh()
+        self.assertAlmostEqual(harness.quality.value(), 20.0, places=1)
+        self.assertNotEqual(harness.bitrate.value(), before)
+        self.assertEqual(
+            harness.bitrate.value(),
+            round(expected_output_kbps_for_quality(20.0, "libx264")),
+        )
+
+
+if __name__ == "__main__":
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    unittest.main(verbosity=2)

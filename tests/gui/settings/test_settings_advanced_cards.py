@@ -10,6 +10,11 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QComboBox
 
 from src.core.resolution_tiers import MAX_RESOLUTION_BASIS_CHOICES
+from src.gui.settings.baseline_bitrate_link import (
+    BASELINE_CQ_ROW_KEY,
+    EXPECTED_BITRATE_ROW_KEY,
+)
+from src.gui.settings.collapsible_section import CollapsibleSection
 from src.gui.settings.setting_row import SettingRow
 from src.gui.settings.settings_advanced_cards import (
     MAX_RESOLUTION_BASIS_TOOLTIPS,
@@ -104,6 +109,58 @@ class TenBitSdrMarginCardTests(unittest.TestCase):
         desc = self.rows[self._ROW_KEY].desc
         self.assertNotIn("색 경계가 뭉개질 수 있어", desc)
         self.assertNotIn("비-HDR 10비트 영상은 8비트로 줄일 때", desc)
+
+
+class BitrateBaseCardTests(unittest.TestCase):
+    """비트레이트 기준점 카드의 예상 출력 비트레이트 행과 고급 기준 구역 검증"""
+
+    def setUp(self) -> None:
+        self.rows: dict[str, SettingRow] = {}
+        self.card = build_bitrate_base_card(self.rows)
+        self.addCleanup(self.card.deleteLater)
+
+    def test_expected_bitrate_row_is_registered_next_to_the_quality_row(self) -> None:
+        """화질 기준값 바로 다음에 예상 출력 비트레이트 표시 행이 붙는지 검증"""
+        self.assertIn(BASELINE_CQ_ROW_KEY, self.rows)
+        self.assertIn(EXPECTED_BITRATE_ROW_KEY, self.rows)
+        row = self.rows[EXPECTED_BITRATE_ROW_KEY]
+        self.assertEqual(row.title, "예상 출력 비트레이트")
+        self.assertIn("720p 30fps 기준 영상", row.desc)
+        self.assertIn("화질 기준값", row.desc)
+        # - 기준 목표 비트레이트에서 환산한다는 근거를 설명
+        self.assertIn("기준 목표 비트레이트", row.desc)
+        # - 저장 키가 없는 표시 행이라 툴팁에도 설정 키를 넣지 않음
+        self.assertNotIn("설정 키", row.toolTip())
+
+    def test_basis_rows_are_inside_a_collapsed_section(self) -> None:
+        """기준점 네 값이 기본으로 접힌 고급 기준 구역 안에 있고 부제를 두지 않는지 검증"""
+        section = self.card.findChild(CollapsibleSection)
+        assert section is not None
+        self.assertEqual(section.lbl_title.text(), "고급 기준")
+        self.assertFalse(section.is_expanded())
+        # - TERMINOLOGY.md에 없는 부제("(모델 출발점)")는 두지 않음
+        self.assertFalse(hasattr(section, "lbl_sub"))
+        for key in (
+            "analysis.bitrate_model.base_target_kbps",
+            "analysis.bitrate_model.base_width",
+            "analysis.bitrate_model.base_height",
+            "analysis.bitrate_model.base_fps",
+        ):
+            with self.subTest(key=key):
+                self.assertTrue(section.isAncestorOf(self.rows[key]))
+
+    def test_basis_descriptions_state_what_changing_them_does(self) -> None:
+        """기준점 설명이 저화질 보호 판정과 모델 기준이라는 뜻, 값에 따라 판정이 달라진다는 뜻을 적는지 검증"""
+        target = self.rows["analysis.bitrate_model.base_target_kbps"].desc
+        self.assertIn("저화질 보호 판정", target)
+        self.assertIn("내리면 늘어납니다", target)
+        for key in (
+            "analysis.bitrate_model.base_width",
+            "analysis.bitrate_model.base_height",
+            "analysis.bitrate_model.base_fps",
+        ):
+            with self.subTest(key=key):
+                self.assertIn("바꾸면", self.rows[key].desc)
 
 
 if __name__ == "__main__":

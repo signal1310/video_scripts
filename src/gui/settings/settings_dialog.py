@@ -446,6 +446,7 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
                 general_advanced,
                 resolution_advanced,
                 self.criteria_panel.section_advanced,
+                self.criteria_panel.section_basis,
                 self.execution_panel.section_advanced,
             )
             if section is not None

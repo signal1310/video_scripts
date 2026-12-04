@@ -38,8 +38,13 @@ from src.core.config import (
     ThresholdsConfig,
 )
 from src.core.paths import ROOTDIR_FILENAME, get_root_dir
+from src.core.quality_target import (
+    expected_output_kbps_for_quality,
+    quality_for_expected_output_kbps,
+)
 from src.core.settings.app_state import CONFIG_FILENAME, DATA_DIR_NAME, AppState, load_app_state, save_app_state
 from src.core.settings.ui_state import UiFilterState, UiState
+from src.gui.settings.baseline_bitrate_link import snap_quality
 from src.gui.settings.setting_row import resolve_field_default
 from src.gui.settings.settings_dialog import SettingsDialog
 from src.gui.settings.settings_field_bindings import (
@@ -89,6 +94,8 @@ def _criteria_keys() -> set[str]:
         *(f"analysis.thresholds.{f.name}" for f in fields(ThresholdsConfig)),
         *(f"analysis.savings.{f.name}" for f in fields(SavingsConfig)),
         "analysis.encode.baseline_cq",
+        # - 예상 출력 비트레이트는 화질 기준값을 kbps로 보여 주는 표시 전용 행(설정 키 아님)
+        "ui.expected_output_kbps",
         "analysis.encode.force_legacy_compat",
         *(f"analysis.codec_weights.{f.name}" for f in fields(CodecWeightsConfig)),
         *(f"analysis.bitrate_model.{f.name}" for f in fields(BitrateModelConfig)),
@@ -159,7 +166,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
     """설정 대화상자의 배치, 바인딩, 검색, 저장과 초기화 검증"""
 
     def test_rows_cover_every_setting_by_category(self) -> None:
-        """범주별 행이 69개 설정(코어 67 + GUI 2)을 빠짐없이 덮는지 검증"""
+        """범주별 행이 70개 행(코어 67 설정 + GUI 3, 예상 출력 비트레이트 표시 행 포함)을 빠짐없이 덮는지 검증"""
         dialog, _root, _path = self._isolated_dialog()
 
         expected = {
@@ -168,7 +175,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             SettingsDialog.TAB_CRITERIA: _criteria_keys(),
             SettingsDialog.TAB_EXECUTION: _execution_keys(),
         }
-        self.assertEqual(len(dialog._rows), 69)
+        self.assertEqual(len(dialog._rows), 70)
         for page, keys in expected.items():
             with self.subTest(page=page):
                 actual = {key for key, row_page in dialog._row_pages.items() if row_page == page}
@@ -736,6 +743,110 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             default_kbps,
         )
 
+
+    def test_expected_bitrate_row_follows_and_rewrites_the_quality_value(self) -> None:
+        """예상 출력 비트레이트 행이 화질 기준값과 양방향으로 맞춰지고 저장 키를 새로 만들지 않는지 검증"""
+        dialog, _root, state_path = self._isolated_dialog()
+        link = dialog.criteria_panel.baseline_link
+        base_target = dialog._cfg.bitrate_model.base_target_kbps
+        self.assertEqual(link.bitrate_spin.value(), round(
+            expected_output_kbps_for_quality(
+                dialog._cfg.encode.baseline_cq,
+                dialog._cfg.encode.encode_codec,
+                base_target,
+            )
+        ))
+
+        # 화질 기준값을 바꾸면 예상 출력 비트레이트 표시만 따라 바뀜
+        _set_row(dialog, "analysis.encode.baseline_cq", 19.0)
+        self.assertAlmostEqual(dialog._cfg.encode.baseline_cq, 19.0, places=1)
+        self.assertEqual(
+            link.bitrate_spin.value(),
+            round(
+                expected_output_kbps_for_quality(
+                    19.0, dialog._cfg.encode.encode_codec, base_target
+                )
+            ),
+        )
+
+        # 예상 출력 비트레이트를 바꾸면 화질 기준값이 0.5 눈금으로 저장됨
+        link.bitrate_spin.setValue(6000)
+        stored = dialog._cfg.encode.baseline_cq
+        self.assertAlmostEqual(
+            stored,
+            snap_quality(
+                quality_for_expected_output_kbps(
+                    6000.0, dialog._cfg.encode.encode_codec, base_target
+                )
+            ),
+            places=1,
+        )
+        saved = self._read_saved(state_path)
+        self.assertAlmostEqual(saved["analysis"]["encode"]["baseline_cq"], stored, places=1)
+        # 표시 행은 저장 파일의 설정 키로 남지 않음(ui는 화면 상태라 따로 저장됨)
+        self.assertNotIn("expected_output_kbps", saved["analysis"]["encode"])
+        self.assertNotIn(
+            "expected_output_kbps", str(saved.get("analysis", {}))
+        )
+
+    def test_encoder_change_refreshes_only_the_expected_bitrate(self) -> None:
+        """목표 인코딩 방식을 바꾸면 화질 기준값은 그대로이고 예상 출력 비트레이트만 새 기준이 되는지 검증"""
+        dialog, _root, _state_path = self._isolated_dialog()
+        dialog.set_active_tab(SettingsDialog.TAB_EXECUTION)
+        _set_row(dialog, "analysis.encode.baseline_cq", 20.0)
+        before_quality = dialog._cfg.encode.baseline_cq
+        base_target = dialog._cfg.bitrate_model.base_target_kbps
+        combo = dialog.execution_panel.combo_encode_codec
+        combo.setCurrentIndex(combo.findData("libx264"))
+        _APP.processEvents()
+
+        link = dialog.criteria_panel.baseline_link
+        self.assertAlmostEqual(dialog._cfg.encode.baseline_cq, before_quality, places=1)
+        self.assertAlmostEqual(link._quality_spin.value(), before_quality, places=1)
+        self.assertEqual(
+            link.bitrate_spin.value(),
+            round(expected_output_kbps_for_quality(before_quality, "libx264", base_target)),
+        )
+
+    def test_base_target_change_refreshes_the_expected_bitrate(self) -> None:
+        """기준 목표 비트레이트를 바꾸면 같은 화질 기준값의 예상 출력 비트레이트 표시가 새 값 기준이 되는지 검증"""
+        dialog, _root, _state_path = self._isolated_dialog()
+        link = dialog.criteria_panel.baseline_link
+        quality = dialog._cfg.encode.baseline_cq
+        encoder = dialog._cfg.encode.encode_codec
+        self.assertEqual(
+            link.bitrate_spin.value(),
+            round(expected_output_kbps_for_quality(quality, encoder, 3000)),
+        )
+        self.assertEqual(link.bitrate_spin.value(), 8250)
+
+        _set_row(dialog, "analysis.bitrate_model.base_target_kbps", 6000)
+        self.assertAlmostEqual(dialog._cfg.encode.baseline_cq, quality, places=1)
+        self.assertEqual(
+            link.bitrate_spin.value(),
+            round(expected_output_kbps_for_quality(quality, encoder, 6000)),
+        )
+        self.assertEqual(link.bitrate_spin.value(), 16500)
+
+    def test_basis_rows_live_in_a_collapsed_advanced_section(self) -> None:
+        """기준점 네 값이 기본으로 접힌 고급 기준 구역에 있고 행 키는 그대로인지 검증"""
+        dialog, _root, _path = self._isolated_dialog()
+        section = dialog.criteria_panel.section_basis
+        assert section is not None
+        self.assertFalse(section.is_expanded())
+        self.assertEqual(section.lbl_title.text(), "고급 기준")
+        for key in (
+            "analysis.bitrate_model.base_target_kbps",
+            "analysis.bitrate_model.base_width",
+            "analysis.bitrate_model.base_height",
+            "analysis.bitrate_model.base_fps",
+        ):
+            with self.subTest(key=key):
+                self.assertIsNotNone(dialog._rows[key])
+                self.assertFalse(section.content_widget.isVisibleTo(section))
+                self.assertTrue(
+                    section.content_widget.isAncestorOf(dialog._rows[key].lbl_title)
+                )
 
     def test_reset_defaults_persists_unified_state(self) -> None:
         """전체 초기화 확인 시 data/config.json, 테마, 위젯 값이 초기화되고 취소 시 유지됨을 검증"""

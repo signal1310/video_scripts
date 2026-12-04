@@ -1,6 +1,7 @@
 """판별 기준 범주 페이지(화질, 키프레임, 절약, 비트레이트 기준점, 고급 기준) 모듈"""
 
 from dataclasses import replace
+from typing import cast
 
 from PyQt6.QtCore import QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
@@ -17,6 +18,12 @@ from src.core.config import (
     EncodeConfig,
     SavingsConfig,
     ThresholdsConfig,
+)
+from src.gui.settings.baseline_bitrate_link import (
+    BASE_TARGET_KBPS_ROW_KEY,
+    BASELINE_CQ_ROW_KEY,
+    EXPECTED_BITRATE_ROW_KEY,
+    BaselineBitrateLink,
 )
 from src.gui.settings.collapsible_section import CollapsibleSection
 from src.gui.settings.setting_controls import (
@@ -35,6 +42,7 @@ from src.gui.settings.settings_group_card import SettingsGroupCard
 from src.gui.settings.tuner_slider_row import TunerRowSpec, TunerSliderRow
 from src.gui.styles.palettes import ThemePalette
 from src.gui.theme import ThemeAwareMixin
+from src.gui.widgets.custom_spinbox import CustomIntegerSpinBox
 
 _TUNER_DEBOUNCE_MS: int = 120
 PAGE_TITLE: str = "판별 기준"
@@ -262,6 +270,21 @@ class CriteriaTunerPanel(QWidget, ThemeAwareMixin):
         card_bitrate = build_bitrate_base_card(self._standard_rows)
         self._cards.append(card_bitrate)
         body_layout.addWidget(card_bitrate)
+        # - 화질 기준값과 예상 출력 비트레이트는 저장 값이 화질 기준값 하나이므로 두 입력을 서로 맞춤
+        self.section_basis: CollapsibleSection | None = card_bitrate.findChild(
+            CollapsibleSection
+        )
+        self.baseline_link = BaselineBitrateLink(
+            quality_spin=cast(
+                "QDoubleSpinBox", self._standard_rows[BASELINE_CQ_ROW_KEY].value_widget
+            ),
+            bitrate_spin=cast(
+                "CustomIntegerSpinBox",
+                self._standard_rows[EXPECTED_BITRATE_ROW_KEY].value_widget,
+            ),
+            encoder_provider=self._current_encoder,
+            base_target_provider=self._current_base_target_kbps,
+        )
 
         self.section_advanced = CollapsibleSection(
             title="고급 설정",
@@ -280,12 +303,21 @@ class CriteriaTunerPanel(QWidget, ThemeAwareMixin):
 
         basis_key = "analysis.savings.selection_basis"
         for key, row in self._standard_rows.items():
+            if key == EXPECTED_BITRATE_ROW_KEY:
+                # - 예상 출력 비트레이트 행은 화질 기준값 행이 저장 값을 가지므로, 이 행이 값을 확정해도
+                #   화질 기준값 행의 변경 알림으로 저장 경로가 한 번만 돌게 함
+                continue
             handler = (
                 self._on_selection_basis_changed
                 if key == basis_key
                 else self._on_standard_row_changed
             )
             row.value_changed.connect(handler)
+
+        # - 기준 목표 비트레이트는 예상 출력 비트레이트 표시의 출발점이라, 값이 바뀌면 표시도 새 값으로 맞춤
+        self._standard_rows[BASE_TARGET_KBPS_ROW_KEY].value_changed.connect(
+            self._on_base_target_changed
+        )
 
         # - 테스트와 외부 호출이 쓰는 직접 참조 별칭 유지
         self.spin_over_ratio: QDoubleSpinBox = self._rows["over_bitrate_ratio"].spin
@@ -295,6 +327,8 @@ class CriteriaTunerPanel(QWidget, ThemeAwareMixin):
         self.spin_min_mb_per_min: QDoubleSpinBox = self._rows["min_mb_per_min"].spin
         self.spin_exempt_saved: QDoubleSpinBox = self._rows["exempt_saved_mb"].spin
         self.chk_exempt_saved: QCheckBox | None = self._rows["exempt_saved_mb"].chk_enable
+        # - 처음 화면에도 저장 값과 같은 예상 출력 비트레이트가 보이도록 한 번 맞춤
+        self.baseline_link.refresh()
 
 
     def set_hints_visible(self, visible: bool) -> None:
@@ -306,9 +340,13 @@ class CriteriaTunerPanel(QWidget, ThemeAwareMixin):
             row.set_hint_visible(visible)
 
     def set_config(self, config: ClassifierConfig) -> None:
-        """기준 비트레이트 모델 변경을 모든 튜너 행의 실시간 예시에 반영"""
+        """기준 비트레이트 모델 변경을 모든 튜너 행의 실시간 예시에 반영
+
+        - 목표 인코딩 방식이 바뀌면 같은 화질 기준값의 예상 출력 비트레이트 표시도 새 인코더 기준으로 다시 맞힘
+        """
         self._config = config
         self._update_examples()
+        self.baseline_link.refresh()
 
     def has_standard_changes(self, cfg: ClassifierConfig) -> bool:
         """기준점 입력 행 값이 주어진 설정과 다른지 반환
@@ -385,7 +423,10 @@ class CriteriaTunerPanel(QWidget, ThemeAwareMixin):
             }
             for key, value in defaults.items():
                 self._rows[key].set_value(value)
-            for row in self._standard_rows.values():
+            for key, row in self._standard_rows.items():
+                if key == EXPECTED_BITRATE_ROW_KEY:
+                    # - 표시 행은 저장 값이 없어 되돌릴 기본값도 없음. 화질 기준값이 곧 이 값
+                    continue
                 row.reset_to_default()
             self._update_examples()
             self._update_reset_all_state()
@@ -432,12 +473,31 @@ class CriteriaTunerPanel(QWidget, ThemeAwareMixin):
         self._update_reset_all_state()
         self.changed.emit()
 
+    def _current_encoder(self) -> str | None:
+        """현재 목표 인코딩 방식. 예상 출력 비트레이트 환산 기준"""
+        return self._config.encode.encode_codec or None
+
+    def _current_base_target_kbps(self) -> float:
+        """현재 기준 목표 비트레이트. 예상 출력 비트레이트 환산 출발점
+
+        - 이 행은 설정 사본이 저장되기 전에도 사용자가 바로 바꿀 수 있으므로 입력 위젯 값을 기준으로 삼음
+        """
+        spin = cast(
+            "CustomIntegerSpinBox",
+            self._standard_rows[BASE_TARGET_KBPS_ROW_KEY].value_widget,
+        )
+        return float(spin.value())
+
     def _on_selection_basis_changed(self) -> None:
         if self._syncing:
             return
         self._update_examples()
         self._update_reset_all_state()
         self.changed.emit()
+
+    def _on_base_target_changed(self) -> None:
+        """기준 목표 비트레이트 행이 바뀌면 예상 출력 비트레이트 표시를 새 값으로 다시 맞춤"""
+        self.baseline_link.refresh()
 
     def _update_examples(self) -> None:
         basis = self.selection_basis_combo.currentData()

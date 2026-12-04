@@ -720,6 +720,39 @@ class BaselineTests(unittest.TestCase):
             self.assertGreater(records[0]["actual_mb"] or 0.0, 0.0)
             self.assertGreater(records[0]["ratio"] or 0.0, 0.0)
 
+    def test_baseline_rows_carry_requested_qualities_only(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            clip = make_clip(directory)
+            tool = build_tool(directory, FakeRunner())
+            records = policy_modes.run_baseline(
+                tool, encoder="hevc_nvenc", clips=(clip,), qualities=(34.0, 38.0)
+            )
+            self.assertEqual(sorted(row["quality"] for row in records), [34.0, 38.0])
+            self.assertNotIn(22.0, {row["quality"] for row in records})
+            row = records[0]
+            # - 행마다 그 품질값의 지표와 크기, 예상/실제 비율을 함께 남김
+            for field in ("vmaf", "neg", "ssim", "xpsnr_y", "cambi", "kbps", "expected_mb", "actual_mb", "ratio"):
+                self.assertIsNotNone(row[field], field)
+            self.assertAlmostEqual(
+                row["ratio"] or 0.0, round((row["actual_mb"] or 0.0) / (row["expected_mb"] or 1.0), 3), places=3
+            )
+
+    def test_baseline_quality_values_do_not_share_cache_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            clip = make_clip(directory)
+            tool = build_tool(directory, FakeRunner())
+            records = policy_modes.run_baseline(
+                tool, encoder="hevc_nvenc", clips=(clip,), qualities=(34.0, 38.0)
+            )
+            self.assertEqual(len(records), 2)
+            self.assertNotEqual(records[0]["kbps"], records[1]["kbps"])
+            self.assertNotEqual(
+                tool.key(clip, "hevc_nvenc", 34.0, (), "curve"),
+                tool.key(clip, "hevc_nvenc", 38.0, (), "curve"),
+            )
+
     def test_predicted_segment_mb_uses_model_function(self) -> None:
         facts = make_facts(Path("video7.mp4"))
         config = policy_modes.config_for("hevc_nvenc")
@@ -918,6 +951,39 @@ class DispatchTests(unittest.TestCase):
             row = rows[0]
             self.assertEqual(row["mapping_source"], policy_modes.MAPPING_SOURCE_EXISTING)
             self.assertEqual(row["keyframe_increase_source"], policy_modes.KEYFRAME_SOURCE_MODEL)
+
+    def test_baseline_dispatch_passes_qualities_list(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            make_clip(directory)
+            tool = build_tool(directory, FakeRunner())
+            with mock.patch.object(policy_modes, "run_baseline", return_value=[]) as patched:
+                policy_modes.dispatch(
+                    tool,
+                    command="baseline",
+                    encoder="hevc_nvenc",
+                    variants=(),
+                    clip_prefixes=("video7",),
+                    set_name="tune",
+                    qualities=(34.0, 38.0, 42.0),
+                )
+            self.assertEqual(patched.call_args.kwargs["qualities"], (34.0, 38.0, 42.0))
+
+    def test_baseline_dispatch_defaults_to_quality_grid(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            make_clip(directory)
+            tool = build_tool(directory, FakeRunner())
+            with mock.patch.object(policy_modes, "run_baseline", return_value=[]) as patched:
+                policy_modes.dispatch(
+                    tool,
+                    command="baseline",
+                    encoder="hevc_nvenc",
+                    variants=(),
+                    clip_prefixes=("video7",),
+                    set_name="tune",
+                )
+            self.assertEqual(patched.call_args.kwargs["qualities"], measure_policy.QUALITY_GRID)
 
     def test_each_mode_uses_its_own_cache_namespace(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

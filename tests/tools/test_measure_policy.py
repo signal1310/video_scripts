@@ -705,6 +705,102 @@ class FailureAndResumeTests(unittest.TestCase):
         self.assertTrue(same_as_base({"md5": "abc", "exit_code": 0}, {"md5": "abc", "exit_code": 0}))
 
 
+class QualitiesOptionTests(unittest.TestCase):
+    """`--qualities`는 baseline만 받고 값 검증을 통과한 목록만 넘기는지"""
+
+    def test_baseline_accepts_comma_separated_qualities(self) -> None:
+        self.assertEqual(measure_policy.parse_qualities("baseline", "34,38,42"), (34.0, 38.0, 42.0))
+
+    def test_absent_option_keeps_default_grid(self) -> None:
+        self.assertIsNone(measure_policy.parse_qualities("baseline", None))
+
+    def test_empty_list_is_rejected(self) -> None:
+        for text in ("", ",", "34,,38"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                measure_policy.parse_qualities("baseline", text)
+
+    def test_non_numeric_value_is_rejected(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            measure_policy.parse_qualities("baseline", "abc")
+        self.assertIn("숫자가 아닙니다", str(raised.exception))
+
+    def test_non_finite_value_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            measure_policy.parse_qualities("baseline", "nan")
+
+    def test_duplicate_value_is_rejected(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            measure_policy.parse_qualities("baseline", "34,34")
+        self.assertIn("중복", str(raised.exception))
+
+    def test_out_of_range_value_is_rejected(self) -> None:
+        for text in ("-1", "64"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                measure_policy.parse_qualities("baseline", text)
+
+    def test_unsorted_value_is_rejected(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            measure_policy.parse_qualities("baseline", "38,34")
+        self.assertIn("오름차순", str(raised.exception))
+
+    def test_other_commands_reject_qualities(self) -> None:
+        with self.assertRaises(ValueError) as raised:
+            measure_policy.parse_qualities("curve", "34,38")
+        self.assertIn("baseline", str(raised.exception))
+
+    def test_parser_stores_raw_qualities_text(self) -> None:
+        args = measure_policy.parse_args(
+            ["baseline", "--clips-dir", "a", "--out-dir", "b", "--qualities", "34,38,42"]
+        )
+        self.assertEqual(args.qualities, "34,38,42")
+        self.assertIsNone(measure_policy.parse_args(["baseline", "--clips-dir", "a", "--out-dir", "b"]).qualities)
+
+    def test_main_exits_nonzero_on_invalid_qualities(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            (directory / "video7.mp4").write_bytes(b"0" * 10)
+            code = self._run_main(directory, "baseline", ["--qualities", "abc"])
+            self.assertEqual(code, measure_policy.EXIT_FAIL)
+
+    def test_main_exits_nonzero_when_non_baseline_command_gets_qualities(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            (directory / "video7.mp4").write_bytes(b"0" * 10)
+            code = self._run_main(directory, "curve", ["--qualities", "34,38"])
+            self.assertEqual(code, measure_policy.EXIT_FAIL)
+
+    def test_main_writes_only_requested_qualities(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            (directory / "video7.mp4").write_bytes(b"0" * 10)
+            code = self._run_main(directory, "baseline", ["--qualities", "34,38"])
+            self.assertEqual(code, measure_policy.EXIT_OK)
+            rows = json.loads((directory / "baseline.json").read_text(encoding="utf-8"))
+            self.assertEqual(sorted(row["quality"] for row in rows), [34.0, 38.0])
+            self.assertTrue(all(row["clip"] == "video7" for row in rows))
+
+    def _run_main(self, directory: Path, command: str, extra: list[str]) -> int:
+        with mock.patch.object(measure_policy, "subprocess_runner", FakeRunner()), mock.patch.object(
+            measure_policy, "ffmpeg_version_line", return_value="ffmpeg test"
+        ), mock.patch.object(measure_policy.Tool, "_encode_args", FakeTool._encode_args), mock.patch.object(
+            measure_policy.Tool, "load", lambda self, path, index: make_facts(path)
+        ), mock.patch.object(
+            measure_policy.Tool, "reference", lambda self, facts, start, duration: Path(self.env.out_dir, "ref.mkv")
+        ):
+            return measure_policy.main(
+                [
+                    command,
+                    "--clips-dir",
+                    str(directory),
+                    "--out-dir",
+                    str(directory),
+                    "--clips",
+                    "video7",
+                    *extra,
+                ]
+            )
+
+
 class MainExitTests(unittest.TestCase):
     """`main`이 실패를 종료 코드 1로 알리고 이어 쓰기가 이전 행을 지우지 않는지"""
 

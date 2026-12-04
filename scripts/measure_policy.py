@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import subprocess
 import sys
 import time
@@ -70,6 +71,8 @@ EXIT_TIME_LEFT: int = 3
 QUALITY_GRID: tuple[float, ...] = (18.0, 22.0, 26.0, 30.0)
 EXTENSION_QUALITIES: tuple[float, ...] = (34.0, 38.0)
 NOOP_QUALITIES: tuple[float, ...] = (22.0, 30.0)
+QUALITY_MIN: float = 0.0
+QUALITY_MAX: float = 63.0
 BASE_VARIANT_NAME: str = "current"
 SECONDS_PER_MINUTE: float = 60.0
 LOG_NAME_CURVE: str = "curve_vmaf.json"
@@ -99,6 +102,37 @@ def parse_variant(text: str) -> Variant:
             raise ValueError(f"옵션 이름이 비었습니다: {text}")
         options.append((option.strip(), value.strip()))
     return Variant(name.strip(), tuple(sorted(options)))
+
+
+def parse_qualities(command: str, text: str | None) -> tuple[float, ...] | None:
+    """`--qualities` 값을 품질값 목록으로 해석(하위 명령별 허용 여부 포함)
+
+    - baseline만 임의 품질값을 받음: 다른 명령의 품질 집합은 판정 규칙이 고정함
+    - 값은 0..63 유한값, 중복 없이 오름차순이어야 함
+    """
+    if text is None:
+        return None
+    if command != "baseline":
+        raise ValueError(f"--qualities는 baseline 명령에서만 쓸 수 있습니다: {command}")
+    values: list[float] = []
+    for chunk in text.split(","):
+        chunk = chunk.strip()
+        if not chunk:
+            raise ValueError(f"품질값이 비었습니다: {text}")
+        try:
+            value = float(chunk)
+        except ValueError:
+            raise ValueError(f"품질값이 숫자가 아닙니다: {chunk}") from None
+        if not math.isfinite(value):
+            raise ValueError(f"품질값이 유한값이 아닙니다: {chunk}")
+        if not QUALITY_MIN <= value <= QUALITY_MAX:
+            raise ValueError(f"품질값은 {QUALITY_MIN:g}에서 {QUALITY_MAX:g} 사이여야 합니다: {chunk}")
+        values.append(value)
+    if len(set(values)) != len(values):
+        raise ValueError(f"품질값이 중복됩니다: {text}")
+    if values != sorted(values):
+        raise ValueError(f"품질값은 오름차순이어야 합니다: {text}")
+    return tuple(values)
 
 
 @dataclass(frozen=True, slots=True)
@@ -859,6 +893,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--encoder", default="hevc_nvenc", help="인코더 이름")
     parser.add_argument("--max-minutes", type=float, default=None, help="이어 하기 시간 예산(분, 없으면 제한 없이 끝까지)")
     parser.add_argument("--variant", action="append", default=[], help="이름=옵션=값,옵션=값")
+    parser.add_argument(
+        "--qualities",
+        default=None,
+        help="baseline 품질값 목록(쉼표 구분, 예: 34,38,42). 없으면 기본 격자",
+    )
     parser.add_argument("--ffmpeg", default="ffmpeg", help="FFmpeg 실행 파일")
     parser.add_argument("--ffprobe", default="ffprobe", help="ffprobe 실행 파일")
     return parser.parse_args(argv)
@@ -893,6 +932,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_FAIL
     try:
         variants = [parse_variant(text) for text in args.variant]
+        qualities = parse_qualities(args.command, args.qualities)
     except ValueError as error:
         print(str(error), file=sys.stderr)
         return EXIT_FAIL
@@ -901,6 +941,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     records = dispatch(
         tool, command=args.command, encoder=args.encoder,
         variants=variants, clip_prefixes=clips, set_name=args.set_name,
+        qualities=qualities,
     )
     output = Path(tool.env.out_dir, f"{args.command}.json")
     merged = merge_records(output, records)

@@ -806,11 +806,13 @@ def dispatch(
     variants: Sequence[Variant],
     clip_prefixes: Sequence[str],
     set_name: str,
+    qualities: Sequence[float] | None = None,
 ) -> list[dict[str, Any]]:
     """하위 명령 하나를 실행해 결과 행 목록을 돌려줌(4.4절 명령 표)
 
     - 접두사가 있으면 그 접두사로, 없으면 `--set` 배정 표본으로 클립을 고름
     - 변형을 받는 명령(noop, curve, summary, constants)만 `variants`를 쓰고 나머지는 명령별 변형을 만듬
+    - `qualities`는 baseline만 씀. 나머지 명령의 품질 집합은 판정 규칙이 고정함
     """
     if command == "summary":
         try:
@@ -844,5 +846,7 @@ def dispatch(
         return run_decode(tool, clips=clips)
     if command == "constants":
         return run_constants(tool, encoder=encoder, clips=clips, variants=variants)
-    return run_baseline(tool, encoder=encoder, clips=clips)
+    return run_baseline(
+        tool, encoder=encoder, clips=clips, qualities=QUALITY_GRID if qualities is None else qualities
+    )
 

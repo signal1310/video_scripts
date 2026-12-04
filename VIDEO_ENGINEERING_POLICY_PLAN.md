@@ -963,8 +963,8 @@ Code map (main <hash>, reviewer-read): <fill from grep just before queueing>
 | `E1-E` | - | 완료(2026-12-04): `hevc_nvenc` 10비트 `ADOPT`(`U4` 대기), `libx265` `SPLIT`, `libsvtav1` `KEEP` | - | 12.35절. 시험 파일은 사람 확인으로 전달 |
 | `E1-F`, `E1-G` | - | 완료(2026-12-04): 4K 상한, 스케일러, 연속 배율 모두 현행 유지 | - | 12.36절, 12.37절 |
 | `E1-I` | - | 완료(2026-12-04): 크기 계수 4종 갱신 후보 | - | 12.38절 |
-| `G1`(`U2`, `U4`, 기본 `baseline_cq`) | - | 진행 중(규칙 자동 확정) | - | 6.5절. `U2` 1초 유지 확정 |
-| `E2-0`~`E2-4` | `encode-args-revision`, `encode-policy-*` | `E2-0` 병합 | `b113a30` | `E2-1`~`E2-4` 대기 |
+| `G1`(`U2`, `U4`, 기본 `baseline_cq`) | - | 완료(2026-12-04): 표는 사람 확인으로 기록, `baseline_cq` 22.0 유지, `U2` 1초 유지 | - | 6.5절 |
+| `E2-0`~`E2-4` | `encode-args-revision`, `encode-policy-*` | `E2-0` 병합 | `b113a30` | `E2-1`, `E2-2`, `E2-4`는 채택 없어 건너뜀. `E2-3`(10비트)은 `U4` 답 대기. 크기 계수 갱신 1건(`E2-S`)만 진행 |
 | `E3-1`~`E3-3` | `encode-policy-downscale-*` | 대기 | - | 축소 정책 |
 | `E3-4` | `bitrate-basis-split`, `bitrate-quality-sync-ui` | 대기 | - | 기준 분리 + 양방향 연동 UI |
 | `E4`, `E5` | - | 대기 | - | 종합 검증, 마감 |

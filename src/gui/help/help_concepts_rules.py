@@ -46,6 +46,7 @@ from src.core.evaluation.quality_metrics import FPS_HYSTERESIS_TOLERANCE
 from src.core.evaluation.size_estimator import (
     STATIC_SCREEN_RATIO_THRESHOLD,
 )
+from src.core.messages import format_reference_video
 from src.core.quality_target import (
     ENCODER_QUALITY_BITRATE_K,
     ENCODER_SIZE_FACTORS,
@@ -348,7 +349,9 @@ def internal_thresholds_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
             GAP_HTML,
             f"<p>현재 화질 기준값은 <b>{format_cq_value(cfg.encode.baseline_cq)}</b>이며, "
             "설정을 바꾸면 화질 분석 기준과 예상 용량 계산에 함께 반영됩니다. "
-            f"이 값과 짝인 <b>예상 출력 비트레이트</b>는 고급 기준의 기준 해상도와 FPS(기본 720p 30fps)를 지닌 기준 영상을 지금 목표 인코딩 방식"
+            f"이 값과 짝인 <b>예상 출력 비트레이트</b>는 고급 기준의 기준 해상도와 FPS"
+            f"({format_reference_video(cfg.bitrate_model.base_width, cfg.bitrate_model.base_height, cfg.bitrate_model.base_fps)})를 "
+            f"지닌 기준 영상을 지금 목표 인코딩 방식"
             f"(<b>{html.escape(get_encode_codec_label(cfg.encode.encode_codec))}</b>)으로 인코딩했을 때 "
             f"<b>{round(expected_output_kbps_for_quality(cfg.encode.baseline_cq, cfg.encode.encode_codec, cfg.bitrate_model.base_target_kbps)):,} kbps</b>이며, "
             f"출발점인 <b>기준 목표 비트레이트</b>는 <b>{cfg.bitrate_model.base_target_kbps:,} kbps</b>입니다.</p>",

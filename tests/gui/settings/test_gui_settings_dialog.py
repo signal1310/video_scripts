@@ -44,7 +44,10 @@ from src.core.quality_target import (
 )
 from src.core.settings.app_state import CONFIG_FILENAME, DATA_DIR_NAME, AppState, load_app_state, save_app_state
 from src.core.settings.ui_state import UiFilterState, UiState
-from src.gui.settings.baseline_bitrate_link import snap_quality
+from src.gui.settings.baseline_bitrate_link import (
+    EXPECTED_BITRATE_ROW_KEY,
+    snap_quality,
+)
 from src.gui.settings.setting_row import resolve_field_default
 from src.gui.settings.settings_dialog import SettingsDialog
 from src.gui.settings.settings_field_bindings import (
@@ -789,6 +792,28 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             "expected_output_kbps", str(saved.get("analysis", {}))
         )
 
+    def test_out_of_range_bitrate_input_shows_an_inline_notice(self) -> None:
+        """예상 출력 비트레이트 행이 범위를 벗어난 입력을 조정했을 때 행 아래에 안내를 남기는지 검증"""
+        dialog, _root, _state_path = self._isolated_dialog()
+        link = dialog.criteria_panel.baseline_link
+        row = dialog.criteria_panel.standard_rows[EXPECTED_BITRATE_ROW_KEY]
+        low = link.bitrate_spin.minimum()
+        self.assertTrue(row.lbl_notice.isHidden())
+
+        link.bitrate_spin.edit.selectAll()
+        link.bitrate_spin.edit.insert("100")
+        link.bitrate_spin.edit.editingFinished.emit()
+
+        self.assertEqual(link.bitrate_spin.value(), low)
+        self.assertIn(f"{low:,} kbps", row.lbl_notice.text())
+        self.assertIn("밖이라", row.lbl_notice.text())
+        self.assertFalse(row.lbl_notice.isHidden())
+
+        # 화질 기준값을 바꾸면 안내를 지움
+        _set_row(dialog, "analysis.encode.baseline_cq", 25.0)
+        self.assertEqual(row.lbl_notice.text(), "")
+        self.assertTrue(row.lbl_notice.isHidden())
+
     def test_encoder_change_refreshes_only_the_expected_bitrate(self) -> None:
         """목표 인코딩 방식을 바꾸면 화질 기준값은 그대로이고 예상 출력 비트레이트만 새 기준이 되는지 검증"""
         dialog, _root, _state_path = self._isolated_dialog()
@@ -825,6 +850,26 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             link.bitrate_spin.value(),
             round(expected_output_kbps_for_quality(quality, encoder, 6000)),
         )
+
+    def test_basis_resolution_change_refreshes_the_bitrate_descriptions(self) -> None:
+        """기준 해상도와 FPS를 바꾸면 기준 영상 문구와 툴팁이 그 값으로 다시 만들어지는지 검증"""
+        dialog, _root, _state_path = self._isolated_dialog()
+        row = dialog.criteria_panel.standard_rows[EXPECTED_BITRATE_ROW_KEY]
+        target_row = dialog.criteria_panel.standard_rows[
+            "analysis.bitrate_model.base_target_kbps"
+        ]
+        self.assertIn("(1280x720, 30fps)", row.desc)
+        self.assertIn("(1280x720, 30fps)", target_row.desc)
+
+        _set_row(dialog, "analysis.bitrate_model.base_width", 1920)
+        _set_row(dialog, "analysis.bitrate_model.base_height", 1080)
+        _set_row(dialog, "analysis.bitrate_model.base_fps", 60.0)
+
+        self.assertIn("(1920x1080, 60fps)", row.desc)
+        self.assertIn("(1920x1080, 60fps)", row.toolTip())
+        self.assertIn("(1920x1080, 60fps)", target_row.desc)
+        self.assertIn("(1920x1080, 60fps)", target_row.toolTip())
+        self.assertNotIn("1280x720", row.toolTip())
 
     def test_basis_rows_live_in_a_collapsed_advanced_section(self) -> None:
         """기준점 네 값이 기본으로 접힌 고급 기준 구역에 있고 행 키는 그대로인지 검증"""

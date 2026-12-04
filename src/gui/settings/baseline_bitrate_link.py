@@ -22,11 +22,52 @@ from src.gui.widgets.custom_spinbox import CustomIntegerSpinBox
 BASELINE_CQ_ROW_KEY: str = "analysis.encode.baseline_cq"
 EXPECTED_BITRATE_ROW_KEY: str = "ui.expected_output_kbps"
 BASE_TARGET_KBPS_ROW_KEY: str = "analysis.bitrate_model.base_target_kbps"
+BASE_WIDTH_ROW_KEY: str = "analysis.bitrate_model.base_width"
+BASE_HEIGHT_ROW_KEY: str = "analysis.bitrate_model.base_height"
+BASE_FPS_ROW_KEY: str = "analysis.bitrate_model.base_fps"
 # - 화질 기준값 행의 증감 단위(낮출수록 고화질)
 QUALITY_STEP: float = 0.5
 # - 예상 출력 비트레이트 증감 단위(kbps). 인코더 크기 보정이 큰 인코더는 화질 기준값 한 눈금이
 #   이 단위보다 커서 역산 값이 현재 화질 기준값으로 되돌아감(증감 경로에서 한 눈금 보정으로 처리)
 BITRATE_STEP_KBPS: int = 100
+
+
+def format_kbps(kbps: int) -> str:
+    """비트레이트 정수를 천 단위 쉼표가 있는 kbps 문자열로 표기"""
+    return f"{kbps:,} kbps"
+
+
+def format_range(low: int, high: int) -> str:
+    """허용 범위 두 끝을 `1,874~9,986 kbps` 형태로 표기"""
+    return f"{low:,}~{high:,} kbps"
+
+
+def range_notice(low: int, high: int) -> str:
+    """현재 인코더에서 입력할 수 있는 예상 출력 비트레이트 범위 안내 문구 반환"""
+    return (
+        "현재 목표 인코딩 방식에서 입력할 수 있는 범위는 "
+        f"{format_range(low, high)}입니다."
+    )
+
+
+def input_correction_notice(typed: int, low: int, high: int, shown: int) -> str:
+    """직접 입력한 값이 범위 밖이거나 눈금에 맞춰 조정되었을 때 보여 줄 안내 문구 반환
+
+    - 범위 밖이면 허용 범위와 실제로 맞춘 값을, 범위 안이면 화질 기준값 눈금에 맞춘 값을 알림
+    - 조정이 없으면 빈 문자열
+    """
+    if not low <= typed <= high:
+        return (
+            f"입력하신 {format_kbps(typed)}는 현재 목표 인코딩 방식에서 입력할 수 있는 범위"
+            f"({format_range(low, high)}) 밖이라 {format_kbps(shown)}로 맞췄습니다."
+        )
+    if typed != shown:
+        return (
+            f"입력하신 {format_kbps(typed)}는 화질 기준값(0.5 단위)에 맞춰 "
+            f"{format_kbps(shown)}로 조정되었습니다."
+        )
+    return ""
+
 
 
 def bitrate_range_for_encoder(
@@ -93,6 +134,7 @@ class BaselineBitrateLink:
         bitrate_spin: CustomIntegerSpinBox,
         encoder_provider: Callable[[], str | None],
         base_target_provider: Callable[[], float] | None = None,
+        notice_provider: Callable[[str], None] | None = None,
     ) -> None:
         self._quality_spin = quality_spin
         self._bitrate_spin = bitrate_spin
@@ -103,7 +145,11 @@ class BaselineBitrateLink:
             if base_target_provider is not None
             else lambda: float(REFERENCE_OUTPUT_TARGET_KBPS)
         )
+        # - 행 아래 인라인 안내 줄에 보정 문구를 넘기는 콜백. 없으면 안내하지 않음
+        self._notice_provider = notice_provider
         self._syncing: bool = False
+        # - 직전에 표시를 맞춘 인코더. 인코더가 바뀌면 허용 범위도 달라지므로 그때만 범위를 안내
+        self._encoder: str | None = None
         # - 사용자가 입력 중인 글자. 프로그램이 표시를 다시 계산할 때 이 글자를 지우지 않도록 보관
         self._pending_text: str | None = None
         # - 입력을 시작한 시점의 화질 기준값. 그 뒤 화질 기준값이 바뀌면 입력 중인 글자는 낡은 값이라 버림
@@ -122,10 +168,24 @@ class BaselineBitrateLink:
         """현재 화질 기준값, 인코더와 기준 목표 비트레이트로 허용 범위와 표시를 다시 맞춤
 
         - 인코더나 기준 목표 비트레이트가 바뀌면 같은 화질 기준값이라도 출력 크기가 달라지므로 표시만 갱신
+        - 목표 인코딩 방식이 바뀌어 허용 범위가 달라졌으면 새 범위를 안내해, 입력할 수 있는 값이 왜
+          달라졌는지 알 수 있게 함
         """
-        self._sync_bitrate_display(
-            self._quality_spin.value(), self._encoder_provider(), self._base_target_provider()
-        )
+        encoder = self._encoder_provider()
+        base_target_kbps = self._base_target_provider()
+        previous_encoder = self._encoder
+        self._encoder = encoder
+        self._sync_bitrate_display(self._quality_spin.value(), encoder, base_target_kbps)
+        if previous_encoder is None or encoder == previous_encoder:
+            self._set_notice("")
+            return
+        low, high = bitrate_range_for_encoder(encoder, base_target_kbps)
+        self._set_notice(range_notice(low, high))
+
+    def _set_notice(self, text: str) -> None:
+        """인라인 보정 안내 문구를 바꿈(콜백이 없으면 아무것도 하지 않음)"""
+        if self._notice_provider is not None:
+            self._notice_provider(text)
 
     def _is_typing(self) -> bool:
         """사용자가 직접 입력했지만 아직 확정하지 않은 글자가 있는지 반환
@@ -179,12 +239,16 @@ class BaselineBitrateLink:
             self._syncing = previous
 
     def _on_quality_changed(self, quality: float) -> None:
-        """화질 기준값 입력이 바뀌면 예상 출력 비트레이트 표시만 따라 갱신"""
+        """화질 기준값 입력이 바뀌면 예상 출력 비트레이트 표시만 따라 갱신
+
+        - 화질 기준값이 바뀌면 앞서 보여 준 보정 안내는 더 이상 그 값과 무관하므로 지움
+        """
         if self._syncing:
             return
         self._sync_bitrate_display(
             quality, self._encoder_provider(), self._base_target_provider()
         )
+        self._set_notice("")
 
     def _on_bitrate_text_edited(self, text: str) -> None:
         """직접 입력한 글자를 기록해 두어, 프로그램이 표시를 다시 채울 때 그 글자를 지우지 않게 함"""
@@ -193,9 +257,14 @@ class BaselineBitrateLink:
         self._pending_text = text
 
     def _on_bitrate_edit_finished(self) -> None:
-        """직접 입력이 끝나면 확정된 값을 화질 기준값에 반영(입력 중에는 연동을 미룸)"""
+        """직접 입력이 끝나면 확정된 값을 화질 기준값에 반영(입력 중에는 연동을 미룸)
+
+        - 입력란 글자는 스핀박스가 확정하면서 허용 범위로 자른 값으로 다시 쓰므로, 사용자가 실제로
+          입력한 글자는 버리기 전에 따로 붙잡아 보정 안내에 씀
+        """
+        typed_text = self._pending_text
         self._discard_draft()
-        self._apply_bitrate(self._bitrate_spin.value())
+        self._apply_bitrate(self._bitrate_spin.value(), typed_text=typed_text)
 
     def _on_bitrate_changed(self, kbps: int) -> None:
         """증감 버튼, 휠, 방향키로 바뀐 예상 출력 비트레이트를 화질 기준값에 반영
@@ -203,21 +272,37 @@ class BaselineBitrateLink:
         - 키보드로 입력하는 도중에는 자릿수마다 범위 보정과 표시 재작성이 일어나 입력을 방해하므로
           입력이 확정될 때까지 미룸
         - 증감 조작은 입력란 글자를 스핀박스가 다시 쓰므로 그때는 입력 중이던 글자를 버리고 새 값으로 확정
+        - 입력 중인 글자가 허용 범위를 벗어나 스핀박스가 잘라 낸 결과는 입력이 확정될 때 안내와 함께
+          반영해야 하므로 여기서는 건너뜀
         """
         if self._syncing:
             return
         if self._bitrate_spin.edit.isModified():
             return
+        if self._pending_clamp() == kbps:
+            return
         self._discard_draft()
         self._apply_bitrate(kbps, from_step=True)
 
-    def _apply_bitrate(self, kbps: int, *, from_step: bool = False) -> None:
+    def _pending_clamp(self) -> int | None:
+        """입력 중인 글자를 허용 범위로 자른 값 반환, 입력 중인 숫자가 없으면 None"""
+        pending = self._pending_text
+        if pending is None or not pending.strip().isdigit():
+            return None
+        value = int(pending.strip())
+        return min(max(value, self._bitrate_spin.minimum()), self._bitrate_spin.maximum())
+
+    def _apply_bitrate(
+        self, kbps: int, *, from_step: bool = False, typed_text: str | None = None
+    ) -> None:
         """예상 출력 비트레이트를 화질 기준값으로 환산해 눈금에 맞춰 확정하고 표시를 다시 맞춤
 
         - 화질 기준값 입력은 시그널을 막지 않아 저장 경로(행 값 변경 알림)를 그대로 태움
         - from_step이면 증감 경로라, 역산 화질이 현재 값으로 스냅될 때 kbps 변화 방향으로 한 눈금 옮김.
           인코더 크기 보정이 큰 인코더는 한 눈금의 kbps 폭이 증감 단위보다 커서 이 보정이 없으면
           화살표, 휠, 방향키가 값을 움직이지 못함
+        - typed_text가 있으면 직접 입력 경로라, 입력값이 범위 밖이거나 눈금에 맞춰 조정되었을 때
+          그 사실을 인라인 안내로 알림
         """
         if self._syncing:
             return
@@ -239,6 +324,20 @@ class BaselineBitrateLink:
         finally:
             self._syncing = previous
         self._sync_bitrate_display(self._quality_spin.value(), encoder, base_target_kbps)
+        self._set_notice(self._correction_notice(typed_text, encoder, base_target_kbps))
+
+    def _correction_notice(
+        self, typed_text: str | None, encoder: str | None, base_target_kbps: float
+    ) -> str:
+        """직접 입력값이 조정되었으면 그 사실을 알리는 문구 반환, 아니면 빈 문자열
+
+        - 입력 글자가 숫자가 아니면 조정 여부를 따질 수 없으므로 안내하지 않음
+        """
+        if typed_text is None or not typed_text.strip().isdigit():
+            return ""
+        low, high = bitrate_range_for_encoder(encoder, base_target_kbps)
+        shown = _display_kbps(self._quality_spin.value(), encoder, base_target_kbps)
+        return input_correction_notice(int(typed_text.strip()), low, high, shown)
 
     def _direction_for_step(
         self, kbps: int, quality: float, encoder: str | None, base_target_kbps: float

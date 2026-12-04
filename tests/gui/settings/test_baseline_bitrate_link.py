@@ -19,6 +19,7 @@ from src.gui.settings.baseline_bitrate_link import (
     QUALITY_STEP,
     BaselineBitrateLink,
     bitrate_range_for_encoder,
+    format_range,
     snap_quality,
 )
 from src.gui.settings.setting_controls import ScrollSafeDoubleSpinBox
@@ -32,6 +33,7 @@ class _LinkHarness:
 
     def __init__(self, encoder: str | None = "hevc_nvenc") -> None:
         self.encoder = encoder
+        self.notices: list[str] = []
         self.quality = ScrollSafeDoubleSpinBox()
         self.quality.setRange(BASELINE_CQ_MIN, BASELINE_CQ_MAX)
         self.quality.setSingleStep(QUALITY_STEP)
@@ -44,8 +46,14 @@ class _LinkHarness:
             quality_spin=self.quality,
             bitrate_spin=self.bitrate,
             encoder_provider=lambda: self.encoder,
+            notice_provider=self.notices.append,
         )
         self.link.refresh()
+
+    @property
+    def notice(self) -> str:
+        """마지막으로 표시한 안내 문구 반환(없으면 빈 문자열)"""
+        return self.notices[-1] if self.notices else ""
 
 
 class BitrateRangeTests(unittest.TestCase):
@@ -309,6 +317,80 @@ class LinkSyncTests(unittest.TestCase):
             harness.bitrate.value(),
             round(expected_output_kbps_for_quality(20.0, "libx264")),
         )
+
+
+class InputCorrectionNoticeTests(unittest.TestCase):
+    """직접 입력값이 범위나 눈금에 맞춰 조정될 때 인라인 안내를 남기는지 검증"""
+
+    def _type(self, harness: _LinkHarness, text: str) -> None:
+        """사용자가 직접 입력하고 입력을 마친 것처럼 편집란 글자를 바꿈"""
+        harness.bitrate.edit.selectAll()
+        harness.bitrate.edit.insert(text)
+        harness.bitrate.edit.editingFinished.emit()
+
+    def test_low_out_of_range_input_reports_the_range_and_the_adjusted_value(self) -> None:
+        """범위보다 낮은 값을 넣으면 허용 범위와 맞춘 값을 안내하는지 검증"""
+        harness = _LinkHarness("hevc_nvenc")
+        low, high = bitrate_range_for_encoder("hevc_nvenc")
+        harness.quality.setValue(22.0)
+        self._type(harness, "1500")
+        self.assertEqual(harness.bitrate.value(), low)
+        self.assertIn("1500 kbps", harness.notice.replace(",", ""))
+        self.assertIn(format_range(low, high), harness.notice)
+        self.assertIn("밖이라", harness.notice)
+        self.assertIn("맞췄습니다", harness.notice)
+
+    def test_high_out_of_range_input_reports_the_range_and_the_adjusted_value(self) -> None:
+        """범위보다 높은 값을 넣으면 허용 범위와 맞춘 값을 안내하는지 검증
+
+        - 입력 검증기가 최댓값과 같은 자릿수까지만 받아 주므로 그 자릿수의 최대 수를 넣음
+        """
+        harness = _LinkHarness("hevc_nvenc")
+        low, high = bitrate_range_for_encoder("hevc_nvenc")
+        harness.quality.setValue(22.0)
+        self._type(harness, "9" * len(str(high)))
+        self.assertEqual(harness.bitrate.value(), high)
+        self.assertIn(format_range(low, high), harness.notice)
+        self.assertIn("밖이라", harness.notice)
+
+    def test_in_range_input_shows_no_notice(self) -> None:
+        """허용 범위 안이면서 눈금에 그대로 맞는 값은 안내를 남기지 않는지 검증"""
+        harness = _LinkHarness("hevc_nvenc")
+        harness.quality.setValue(22.0)
+        typed = harness.bitrate.value()
+        self._type(harness, str(typed))
+        self.assertEqual(harness.bitrate.value(), typed)
+        self.assertEqual(harness.notice, "")
+
+    def test_snapped_input_reports_the_quality_step_adjustment(self) -> None:
+        """범위 안이지만 화질 기준값 눈금에 맞춰 조정되면 그 사실을 안내하는지 검증"""
+        harness = _LinkHarness("hevc_nvenc")
+        harness.quality.setValue(22.0)
+        typed = harness.bitrate.value() + 100
+        self._type(harness, str(typed))
+        self.assertNotEqual(harness.bitrate.value(), typed)
+        self.assertIn("0.5 단위", harness.notice)
+        self.assertIn("조정되었습니다", harness.notice)
+
+    def test_notice_is_cleared_when_the_quality_changes(self) -> None:
+        """화질 기준값이 다시 바뀌면 앞서 남긴 안내를 지우는지 검증"""
+        harness = _LinkHarness("hevc_nvenc")
+        harness.quality.setValue(22.0)
+        self._type(harness, "1500")
+        self.assertNotEqual(harness.notice, "")
+        harness.quality.setValue(24.0)
+        self.assertEqual(harness.notice, "")
+
+    def test_encoder_change_announces_the_new_range(self) -> None:
+        """목표 인코딩 방식이 바뀌어 허용 범위가 달라지면 새 범위를 안내하는지 검증"""
+        harness = _LinkHarness("hevc_nvenc")
+        harness.encoder = "libx264"
+        harness.link.refresh()
+        low, high = bitrate_range_for_encoder("libx264")
+        self.assertIn(format_range(low, high), harness.notice)
+        # - 같은 인코더로 다시 맞추면 안내를 되풀이하지 않음
+        harness.link.refresh()
+        self.assertEqual(harness.notice, "")
 
 
 if __name__ == "__main__":

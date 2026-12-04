@@ -26,6 +26,7 @@ from src.core.settings.app_state import (
     MAX_RECENT_DIRS,
     NOTEBOOK_FILENAME,
     AppState,
+    build_default_notebook_payload,
     ensure_default_config_files,
     ensure_default_notebook_file,
     get_state_path,
@@ -373,6 +374,16 @@ class TestAppStateModule(unittest.TestCase):
                 ensure_default_notebook_file()
                 with open(notebook_path, encoding="utf-8") as f:
                     self.assertEqual(f.read(), custom_nb)
+
+    def test_default_notebook_template_does_not_state_a_fixed_bitrate_fact(self) -> None:
+        """기본 노트북 템플릿 주석이 고정 해상도나 비트레이트 사실을 단정하지 않는지 검증"""
+        sources = "".join(
+            "".join(cell.get("source", []))
+            for cell in build_default_notebook_payload()["cells"]
+        )
+        self.assertNotIn("1440kbps", sources)
+        self.assertNotIn("720p 기준 HEVC 출력", sources)
+        self.assertIn("기본값 1.2", sources)
 
     def test_jsonc_comments_and_string_literal_preservation(self) -> None:
         """JSONC 주석, 후행 쉼표 파싱 시 문자열 리터럴 내부의 //와 블록 주석 기호가 보존됨을 검증"""

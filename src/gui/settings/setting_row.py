@@ -88,6 +88,8 @@ class SettingRow(QFrame, ThemeAwareMixin):
             if default_val is not None and str(default_val) != ""
             else ""
         )
+        # - 표시 전용 행은 설정 키가 없으므로 툴팁에 키 줄을 넣지 않음
+        self._tooltip_includes_key: bool = True
         self._apply_tooltip()
 
         # 2. 우측 입력 컨트롤 및 기본값 복원 버튼
@@ -119,6 +121,13 @@ class SettingRow(QFrame, ThemeAwareMixin):
         self.lbl_hint.setVisible(bool(desc))
         self._hint_on: bool = True
 
+        # - 입력값이 조정되었을 때만 잠깐 덧붙이는 안내 줄. 문구가 없으면 자리를 차지하지 않음
+        self.lbl_notice = QLabel("", self)
+        self.lbl_notice.setObjectName("TunerHintLabel")
+        self.lbl_notice.setWordWrap(True)
+        outer_layout.addWidget(self.lbl_notice)
+        self.lbl_notice.setVisible(False)
+
         self._connect_editor_signals()
         self._update_reset_button_state()
         self.init_theme_listener()
@@ -128,20 +137,36 @@ class SettingRow(QFrame, ThemeAwareMixin):
         self._hint_on = bool(visible)
         self.lbl_hint.setVisible(bool(visible and self.desc))
 
+    def set_notice(self, text: str) -> None:
+        """입력값이 조정되었다는 인라인 안내 문구를 바꾸고, 빈 문구면 줄을 숨김
+
+        - 쉬운 설명 표시 설정과 무관하게 항상 보이는 보정 안내라 lbl_hint와 따로 둠
+        """
+        self.lbl_notice.setText(text)
+        self.lbl_notice.setVisible(bool(text))
+
     @property
     def value_widget(self) -> QWidget:
         """값을 읽고 쓰는 실제 입력 위젯 반환(행 단위 저장, 복원에 사용)"""
         return self._value_widget
 
-    def set_desc(self, desc: str) -> None:
-        """설명 문장과 툴팁을 바꿈. 다른 설정에 따라 설명이 달라지는 행에 쓰며 쉬운 설명 표시 상태는 유지"""
+    def set_desc(self, desc: str, *, include_setting_key: bool = True) -> None:
+        """설명 문장과 툴팁을 바꿈. 다른 설정에 따라 설명이 달라지는 행에 쓰며 쉬운 설명 표시 상태는 유지
+
+        - 표시 전용 행처럼 설정 키가 없는 행은 include_setting_key를 False로 두어 툴팁에 키를 넣지 않음
+        """
         self.desc = desc
+        self._tooltip_includes_key = include_setting_key
         self.lbl_hint.setText(desc)
         self.lbl_hint.setVisible(bool(self._hint_on and desc))
         self._apply_tooltip()
 
     def _apply_tooltip(self) -> None:
-        full_tooltip = format_setting_tooltip(self.desc, self._default_text, setting_key=self.key)
+        full_tooltip = format_setting_tooltip(
+            self.desc,
+            self._default_text,
+            setting_key=self.key if self._tooltip_includes_key else "",
+        )
         if full_tooltip:
             self.setToolTip(full_tooltip)
             self.lbl_title.setToolTip(full_tooltip)

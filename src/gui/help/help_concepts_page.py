@@ -12,7 +12,7 @@ from src.core.evaluation.quality_metrics import (
     MIN_OPTIMAL_BITRATE_KBPS,
     calc_optimal_bitrate,
 )
-from src.core.messages import format_over_bitrate_desc
+from src.core.messages import format_over_bitrate_desc, format_reference_video
 from src.core.quality_target import (
     ENCODER_SIZE_FACTORS,
     calc_base_bitrate_kbps,
@@ -138,7 +138,7 @@ def _optimal_bitrate_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
             "<b>원본 코덱</b> 기준과 <b>목표 인코딩 코덱</b>(출력) 기준 두 값을 구합니다.</p>",
             f"<p><b>화질 기준값과 예상 출력 비트레이트</b>는 같은 설정을 두 단위로 보여 주는 짝입니다. "
             f"설정의 <b>고급 기준</b> 접이식 구역에 있는 <b>기준 목표 비트레이트</b>(현재 <b>{bm.base_target_kbps:,} kbps</b>)가 "
-            f"고급 기준의 기준 해상도와 FPS(기본 720p 30fps)를 지닌 기준 영상에서 화질 기준값 수준의 화질을 내는 출발점이고, 화질 기준값은 그 값을 품질 목표에 맞춰 환산한 값입니다. "
+            f"고급 기준의 기준 해상도와 FPS({format_reference_video(bm.base_width, bm.base_height, bm.base_fps)})를 지닌 기준 영상에서 화질 기준값 수준의 화질을 내는 출발점이고, 화질 기준값은 그 값을 품질 목표에 맞춰 환산한 값입니다. "
             f"설정의 <b>예상 출력 비트레이트</b> 행은 이 화질 기준값과 목표 인코딩 방식, 기준 목표 비트레이트로 "
             f"같은 기준 영상을 인코딩했을 때의 출력 비트레이트이며, 지금 값이면 <b>{expected_kbps:,} kbps</b>입니다. "
             f"한쪽을 바꾸면 다른 쪽이 곧바로 다시 계산되고(예상 출력 비트레이트를 바꾸면 화질 기준값을 설정 행의 눈금에 맞춤), "

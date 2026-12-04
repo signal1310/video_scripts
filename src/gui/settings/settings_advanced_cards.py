@@ -9,6 +9,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QComboBox, QDoubleSpinBox, QVBoxLayout, QWidget
 
 from src.core.config import (
+    DEFAULT_ENCODE_CODEC,
     BitrateModelConfig,
     CodecWeightsConfig,
     CuiConfig,
@@ -16,6 +17,9 @@ from src.core.config import (
     EncodeConfig,
     ThresholdsConfig,
 )
+from src.core.encoder_specs import get_encode_codec_label
+from src.core.messages import format_reference_video
+from src.core.quality_target import BASELINE_CQ_MAX, BASELINE_CQ_MIN, format_cq_value
 from src.core.resolution_tiers import (
     MAX_RESOLUTION_BASIS_BOX,
     MAX_RESOLUTION_BASIS_CHOICES,
@@ -29,9 +33,9 @@ from src.gui.settings.baseline_bitrate_link import (
     BITRATE_STEP_KBPS,
     EXPECTED_BITRATE_ROW_KEY,
     QUALITY_STEP,
+    bitrate_range_for_encoder,
 )
 from src.gui.settings.collapsible_section import CollapsibleSection
-from src.gui.settings.setting_controls import format_setting_tooltip
 from src.gui.settings.setting_row import (
     SettingRow,
     make_combo_row,
@@ -335,6 +339,48 @@ def build_frame_threshold_card(rows: dict[str, SettingRow]) -> SettingsGroupCard
     return card
 
 
+def base_target_kbps_desc(base_width: int, base_height: int, base_fps: float) -> str:
+    """기준 목표 비트레이트 행 설명 생성(현재 기준 해상도와 FPS를 그대로 담음)
+
+    - 고급 기준 값이 바뀌면 문구의 기준 영상도 함께 바뀌어야 하므로 값에서 문장을 만듦
+    - 해상도 규격별 최대 비트레이트 상한은 기본 기준으로 계산한 고정값이라 이 값과 따로 움직임을 밝힘
+    """
+    reference = format_reference_video(base_width, base_height, base_fps)
+    return (
+        f"고급 기준의 기준 해상도와 FPS({reference})를 지닌 기준 영상이 화질 기준값 수준의 화질을 "
+        "내기에 충분하다고 보는 비트레이트입니다. "
+        "원본 코덱 기준 저화질 보호 판정과 화질 기준값 환산의 출발점이라, 올리면 최적 비트레이트가 커져 "
+        "저화질 보호 대상이 늘고 내리면 줄어듭니다. "
+        "예상 출력 비트레이트는 이 값을 화질 기준값과 인코더에 맞춰 환산한 값입니다. "
+        "해상도 규격별 최대 비트레이트 상한은 기본 기준으로 계산한 고정값이라 이 값을 따르지 않습니다."
+    )
+
+
+def expected_bitrate_desc(
+    encoder: str | None,
+    base_target_kbps: float,
+    base_width: int,
+    base_height: int,
+    base_fps: float,
+) -> str:
+    """예상 출력 비트레이트 행 설명 생성(현재 인코더의 허용 범위와 기준 영상을 담음)
+
+    - 숫자는 고급 기준의 기준 영상에 대한 대표값이며 실제 출력은 영상 내용에 따라 달라진다는 점을 밝힘
+    - 화질 기준값 범위(16.0~30.0)가 고정이라 허용 범위는 인코더와 기준 목표 비트레이트로만 달라짐
+    """
+    low, high = bitrate_range_for_encoder(encoder, base_target_kbps)
+    reference = format_reference_video(base_width, base_height, base_fps)
+    return (
+        f"지금 화질 기준값과 목표 인코딩 방식({get_encode_codec_label(encoder or DEFAULT_ENCODE_CODEC)}), "
+        f"기준 목표 비트레이트로 고급 기준의 기준 영상({reference})을 인코딩할 때의 예상 출력 비트레이트입니다. "
+        "기준 영상에 대한 대표값이라 실제 비트레이트는 영상 내용에 따라 달라집니다. "
+        f"화질 기준값은 {format_cq_value(BASELINE_CQ_MIN)}~{format_cq_value(BASELINE_CQ_MAX)} 범위라 "
+        "입력할 수 있는 비트레이트 범위는 인코더마다 다르며, "
+        f"지금 목표 인코딩 방식에서는 {low:,}~{high:,} kbps입니다. "
+        "화질 기준값과 같은 설정을 kbps로 보여 주는 값이라, 여기서 바꾼 값은 화질 기준값에 반영됩니다."
+    )
+
+
 def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
     """화질 기준값, 예상 출력 비트레이트와 고급 기준(기준 목표 비트레이트, 기준 해상도, 기준 FPS) 카드 생성
 
@@ -370,21 +416,25 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
     bitrate_spin.setSuffix(" kbps")
     bitrate_spin.setFixedWidth(108)
     # - 표시 행이라 기본값 비교 대상이 없어(항상 기본값) 복원 버튼은 숨김
+    default_model = BitrateModelConfig()
+    bitrate_desc = expected_bitrate_desc(
+        DEFAULT_ENCODE_CODEC,
+        default_model.base_target_kbps,
+        default_model.base_width,
+        default_model.base_height,
+        default_model.base_fps,
+    )
     bitrate_row = SettingRow(
         key=EXPECTED_BITRATE_ROW_KEY,
         title="예상 출력 비트레이트",
-        desc="지금 화질 기준값과 목표 인코딩 방식, 기준 목표 비트레이트로 인코딩할 때 고급 기준의 기준 해상도와 FPS"
-        "(기본 720p 30fps)를 지닌 기준 영상의 예상 출력 비트레이트입니다. 화질 기준값과 같은 설정을 kbps로 "
-        "보여 주는 값이라, 여기서 바꾼 값은 화질 기준값에 반영됩니다.",
+        desc=bitrate_desc,
         editor=bitrate_spin,
         default_val=None,
         unit="kbps",
     )
     rows[EXPECTED_BITRATE_ROW_KEY] = bitrate_row
     # - 표시 전용 행이라 저장 키를 툴팁에 넣지 않고, 값의 뜻과 기준 영상만 설명
-    display_tooltip = format_setting_tooltip(bitrate_row.desc)
-    bitrate_row.setToolTip(display_tooltip)
-    bitrate_row.lbl_title.setToolTip(display_tooltip)
+    bitrate_row.set_desc(bitrate_desc, include_setting_key=False)
     card.add_row(bitrate_row)
 
     # - 기준점 네 값은 카드 안 접이식 구역에 두고, 첫 펼침 전에는 자리를 차지하지 않게 함
@@ -395,13 +445,14 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
     basis_layout.setSpacing(0)
     section.add_widget(basis_host)
     basis = _CardRowBuilder(card, rows, basis_layout)
+    default_model = BitrateModelConfig()
     basis.integer(
         BitrateModelConfig,
         "base_target_kbps",
         "기준 목표 비트레이트",
-        "고급 기준의 기준 해상도와 FPS(기본 720p 30fps)를 지닌 기준 영상이 화질 기준값 수준의 화질을 내기에 충분하다고 보는 비트레이트입니다. "
-        "원본 코덱 기준 저화질 보호 판정과 화질 기준값 환산의 출발점이라, 올리면 최적 비트레이트가 커져 저화질 보호 대상이 늘고 내리면 줄어듭니다. "
-        "예상 출력 비트레이트는 이 값을 화질 기준값과 인코더에 맞춰 환산한 값입니다.",
+        base_target_kbps_desc(
+            default_model.base_width, default_model.base_height, default_model.base_fps
+        ),
         50,
         "kbps",
         row_key="analysis.bitrate_model.base_target_kbps",

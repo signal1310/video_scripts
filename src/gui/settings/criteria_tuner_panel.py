@@ -20,7 +20,10 @@ from src.core.config import (
     ThresholdsConfig,
 )
 from src.gui.settings.baseline_bitrate_link import (
+    BASE_FPS_ROW_KEY,
+    BASE_HEIGHT_ROW_KEY,
     BASE_TARGET_KBPS_ROW_KEY,
+    BASE_WIDTH_ROW_KEY,
     BASELINE_CQ_ROW_KEY,
     EXPECTED_BITRATE_ROW_KEY,
     BaselineBitrateLink,
@@ -32,10 +35,12 @@ from src.gui.settings.setting_controls import (
 )
 from src.gui.settings.setting_row import SettingRow, make_combo_row
 from src.gui.settings.settings_advanced_cards import (
+    base_target_kbps_desc,
     build_bitrate_base_card,
     build_codecs_card,
     build_criteria_margin_card,
     build_scaling_card,
+    expected_bitrate_desc,
 )
 from src.gui.settings.settings_field_bindings import apply_setting_values
 from src.gui.settings.settings_group_card import SettingsGroupCard
@@ -284,6 +289,7 @@ class CriteriaTunerPanel(QWidget, ThemeAwareMixin):
             ),
             encoder_provider=self._current_encoder,
             base_target_provider=self._current_base_target_kbps,
+            notice_provider=self._set_bitrate_notice,
         )
 
         self.section_advanced = CollapsibleSection(
@@ -318,6 +324,13 @@ class CriteriaTunerPanel(QWidget, ThemeAwareMixin):
         self._standard_rows[BASE_TARGET_KBPS_ROW_KEY].value_changed.connect(
             self._on_base_target_changed
         )
+        # - 기준 해상도와 FPS는 표시 문구의 기준 영상을 바꾸므로 설명도 함께 다시 만듦
+        for key in (
+            BASE_WIDTH_ROW_KEY,
+            BASE_HEIGHT_ROW_KEY,
+            BASE_FPS_ROW_KEY,
+        ):
+            self._standard_rows[key].value_changed.connect(self._refresh_bitrate_desc)
 
         # - 테스트와 외부 호출이 쓰는 직접 참조 별칭 유지
         self.spin_over_ratio: QDoubleSpinBox = self._rows["over_bitrate_ratio"].spin
@@ -347,6 +360,7 @@ class CriteriaTunerPanel(QWidget, ThemeAwareMixin):
         self._config = config
         self._update_examples()
         self.baseline_link.refresh()
+        self._refresh_bitrate_desc()
 
     def has_standard_changes(self, cfg: ClassifierConfig) -> bool:
         """기준점 입력 행 값이 주어진 설정과 다른지 반환
@@ -496,8 +510,46 @@ class CriteriaTunerPanel(QWidget, ThemeAwareMixin):
         self.changed.emit()
 
     def _on_base_target_changed(self) -> None:
-        """기준 목표 비트레이트 행이 바뀌면 예상 출력 비트레이트 표시를 새 값으로 다시 맞춤"""
+        """기준 목표 비트레이트 행이 바뀌면 예상 출력 비트레이트 표시를 새 값으로 다시 맞춤
+
+        - 허용 범위 문구도 이 값에 비례하므로 설명을 함께 다시 만듦
+        """
         self.baseline_link.refresh()
+        self._refresh_bitrate_desc()
+
+    def _set_bitrate_notice(self, text: str) -> None:
+        """예상 출력 비트레이트 행 아래에 보정 안내 문구를 표시"""
+        self._standard_rows[EXPECTED_BITRATE_ROW_KEY].set_notice(text)
+
+    def _refresh_bitrate_desc(self) -> None:
+        """고급 기준 값이 바뀌면 기준 영상을 담은 두 행 설명을 다시 만듦
+
+        - 예상 출력 비트레이트 행은 현재 인코더의 허용 범위까지 담으므로 함께 갱신
+        """
+        base_width = self._current_int(BASE_WIDTH_ROW_KEY)
+        base_height = self._current_int(BASE_HEIGHT_ROW_KEY)
+        base_fps = self._current_float(BASE_FPS_ROW_KEY)
+        self._standard_rows[BASE_TARGET_KBPS_ROW_KEY].set_desc(
+            base_target_kbps_desc(base_width, base_height, base_fps)
+        )
+        desc = expected_bitrate_desc(
+            self._current_encoder(),
+            self._current_base_target_kbps(),
+            base_width,
+            base_height,
+            base_fps,
+        )
+        self._standard_rows[EXPECTED_BITRATE_ROW_KEY].set_desc(
+            desc, include_setting_key=False
+        )
+
+    def _current_int(self, key: str) -> int:
+        """기준 행 입력 위젯의 정수 값 반환"""
+        return int(cast("CustomIntegerSpinBox", self._standard_rows[key].value_widget).value())
+
+    def _current_float(self, key: str) -> float:
+        """기준 행 입력 위젯의 실수 값 반환"""
+        return float(cast("QDoubleSpinBox", self._standard_rows[key].value_widget).value())
 
     def _update_examples(self) -> None:
         basis = self.selection_basis_combo.currentData()

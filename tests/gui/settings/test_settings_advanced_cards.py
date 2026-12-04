@@ -9,10 +9,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QComboBox
 
+from src.core.config import DEFAULT_ENCODE_CODEC
 from src.core.resolution_tiers import MAX_RESOLUTION_BASIS_CHOICES
 from src.gui.settings.baseline_bitrate_link import (
     BASELINE_CQ_ROW_KEY,
     EXPECTED_BITRATE_ROW_KEY,
+    bitrate_range_for_encoder,
 )
 from src.gui.settings.collapsible_section import CollapsibleSection
 from src.gui.settings.setting_row import SettingRow
@@ -125,13 +127,28 @@ class BitrateBaseCardTests(unittest.TestCase):
         self.assertIn(EXPECTED_BITRATE_ROW_KEY, self.rows)
         row = self.rows[EXPECTED_BITRATE_ROW_KEY]
         self.assertEqual(row.title, "예상 출력 비트레이트")
-        # - 기준 영상이 고급 기준의 해상도와 FPS를 따르고 기본값을 밝힌다는 근거를 설명
-        self.assertIn("고급 기준의 기준 해상도와 FPS(기본 720p 30fps)를 지닌 기준 영상", row.desc)
+        # - 기준 영상이 고급 기준의 해상도와 FPS를 따르고 그 값을 그대로 보여 준다는 근거를 설명
+        self.assertIn("고급 기준의 기준 영상(1280x720, 30fps)", row.desc)
         self.assertIn("화질 기준값", row.desc)
         # - 기준 목표 비트레이트에서 환산한다는 근거를 설명
         self.assertIn("기준 목표 비트레이트", row.desc)
         # - 저장 키가 없는 표시 행이라 툴팁에도 설정 키를 넣지 않음
         self.assertNotIn("설정 키", row.toolTip())
+
+    def test_expected_bitrate_desc_states_the_reference_and_the_encoder_range(self) -> None:
+        """설명이 기준 영상 대표값, 화질 기준값 범위, 현재 인코더의 허용 범위를 밝히는지 검증
+
+        - 비트레이트는 영상 내용에 따라 달라지는 대표값임을 알림
+        - 화질 기준값 범위(16.0~30.0) 때문에 허용 범위가 인코더마다 달라짐을 알림
+        - 지금 목표 인코딩 방식의 범위를 숫자로 보여 줌
+        """
+        desc = self.rows[EXPECTED_BITRATE_ROW_KEY].desc
+        low, high = bitrate_range_for_encoder(DEFAULT_ENCODE_CODEC)
+        self.assertIn("대표값이라 실제 비트레이트는 영상 내용에 따라 달라집니다", desc)
+        self.assertIn("16.0~30.0 범위", desc)
+        self.assertIn("인코더마다 다르며", desc)
+        self.assertIn(f"{low:,}~{high:,} kbps", desc)
+        self.assertIn("HEVC (NVENC GPU, 기본)", desc)
 
     def test_basis_rows_are_inside_a_collapsed_section(self) -> None:
         """기준점 네 값이 기본으로 접힌 고급 기준 구역 안에 있고 부제를 두지 않는지 검증"""
@@ -155,6 +172,14 @@ class BitrateBaseCardTests(unittest.TestCase):
         target = self.rows["analysis.bitrate_model.base_target_kbps"].desc
         self.assertIn("저화질 보호 판정", target)
         self.assertIn("올리면 최적 비트레이트가 커져 저화질 보호 대상이 늘고 내리면 줄어듭니다", target)
+        # - 해상도 규격별 최대 비트레이트 상한은 이 값과 따로 움직이는 고정값임을 밝힘
+        self.assertIn(
+            "해상도 규격별 최대 비트레이트 상한은 기본 기준으로 계산한 고정값이라 이 값을 따르지 않습니다",
+            target,
+        )
+        # - 기준 영상은 고정 문구 대신 설정값을 담아 보여 줌
+        self.assertIn("고급 기준의 기준 해상도와 FPS(1280x720, 30fps)", target)
+        self.assertNotIn("기본 720p 30fps", target)
         for key in (
             "analysis.bitrate_model.base_width",
             "analysis.bitrate_model.base_height",

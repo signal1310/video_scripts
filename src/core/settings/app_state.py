@@ -76,7 +76,7 @@ def build_default_notebook_payload() -> dict[str, Any]:
                 "from src import *\n",
                 "classifier = VideoClassifier()\n",
                 "classifier.add_exception_rule(lambda v: 'keep_origin' in v.filename)\n",
-                "# 필요 시 과화질 경계 배수 즉시 변경 가능 (기본값 1.2, 720p 기준 HEVC 출력은 1440kbps 초과)\n",
+                "# 필요 시 과화질 경계 배수 즉시 변경 가능 (기본값 1.2, 화질 기준값과 고급 기준에 따라 달라짐)\n",
                 "# classifier.set_over_bitrate_ratio(1.2)\n",
                 "\n",
                 "classifier.print(sort_by=\"saved\", limit=30)\n",

@@ -38,7 +38,7 @@ def format_kbps(kbps: int) -> str:
 
 
 def format_range(low: int, high: int) -> str:
-    """허용 범위 두 끝을 `1,874~9,986 kbps` 형태로 표기"""
+    """허용 범위 두 끝을 `{하한}~{상한} kbps` 형태로 표기"""
     return f"{low:,}~{high:,} kbps"
 
 

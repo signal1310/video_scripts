@@ -10,6 +10,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QComboBox
 
 from src.core.config import DEFAULT_ENCODE_CODEC
+from src.core.quality_target import BASELINE_CQ_MAX, BASELINE_CQ_MIN
 from src.core.resolution_tiers import MAX_RESOLUTION_BASIS_CHOICES
 from src.gui.settings.baseline_bitrate_link import (
     BASELINE_CQ_ROW_KEY,
@@ -139,13 +140,13 @@ class BitrateBaseCardTests(unittest.TestCase):
         """설명이 기준 영상 대표값, 화질 기준값 범위, 현재 인코더의 허용 범위를 밝히는지 검증
 
         - 비트레이트는 영상 내용에 따라 달라지는 대표값임을 알림
-        - 화질 기준값 범위(16.0~30.0) 때문에 허용 범위가 인코더마다 달라짐을 알림
+        - 화질 기준값 범위 때문에 허용 범위가 인코더마다 달라짐을 알림
         - 지금 목표 인코딩 방식의 범위를 숫자로 보여 줌
         """
         desc = self.rows[EXPECTED_BITRATE_ROW_KEY].desc
         low, high = bitrate_range_for_encoder(DEFAULT_ENCODE_CODEC)
         self.assertIn("대표값이라 실제 비트레이트는 영상 내용에 따라 달라집니다", desc)
-        self.assertIn("16.0~30.0 범위", desc)
+        self.assertIn(f"{BASELINE_CQ_MIN}~{BASELINE_CQ_MAX} 범위", desc)
         self.assertIn("인코더마다 다르며", desc)
         self.assertIn(f"{low:,}~{high:,} kbps", desc)
         self.assertIn("HEVC (NVENC GPU, 기본)", desc)

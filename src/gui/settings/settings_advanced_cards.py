@@ -366,7 +366,7 @@ def expected_bitrate_desc(
     """예상 출력 비트레이트 행 설명 생성(현재 인코더의 허용 범위와 기준 영상을 담음)
 
     - 숫자는 고급 기준의 기준 영상에 대한 대표값이며 실제 출력은 영상 내용에 따라 달라진다는 점을 밝힘
-    - 화질 기준값 범위(16.0~30.0)가 고정이라 허용 범위는 인코더와 기준 목표 비트레이트로만 달라짐
+    - 화질 기준값 범위가 고정이라 허용 범위는 인코더와 기준 목표 비트레이트로만 달라짐
     """
     low, high = bitrate_range_for_encoder(encoder, base_target_kbps)
     reference = format_reference_video(base_width, base_height, base_fps)

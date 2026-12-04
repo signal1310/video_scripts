@@ -333,9 +333,10 @@ class InputCorrectionNoticeTests(unittest.TestCase):
         harness = _LinkHarness("hevc_nvenc")
         low, high = bitrate_range_for_encoder("hevc_nvenc")
         harness.quality.setValue(22.0)
-        self._type(harness, "1500")
+        typed = low - 100
+        self._type(harness, str(typed))
         self.assertEqual(harness.bitrate.value(), low)
-        self.assertIn("1500 kbps", harness.notice.replace(",", ""))
+        self.assertIn(f"{typed} kbps", harness.notice.replace(",", ""))
         self.assertIn(format_range(low, high), harness.notice)
         self.assertIn("밖이라", harness.notice)
         self.assertIn("맞췄습니다", harness.notice)

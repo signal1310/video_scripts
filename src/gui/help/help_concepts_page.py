@@ -14,13 +14,20 @@ from src.core.evaluation.quality_metrics import (
 )
 from src.core.messages import format_over_bitrate_desc, format_reference_video
 from src.core.quality_target import (
+    BASELINE_CQ_DEFAULT,
+    BASELINE_CQ_MAX,
+    BASELINE_CQ_MIN,
     ENCODER_SIZE_FACTORS,
+    MAXRATE_HEADROOM_MULTIPLIER,
+    MAXRATE_ROUND_KBPS,
+    PROTECT_CQ_DELTA_MAX,
     calc_base_bitrate_kbps,
     effective_quality_bitrate_k,
     expected_output_kbps_for_quality,
     format_cq_value,
     quality_for_expected_output_kbps,
 )
+from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY, Orientation
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.gui.help.help_blocks import (
     callout_html,
@@ -30,6 +37,7 @@ from src.gui.help.help_blocks import (
     inline_cmd,
     note_html,
     render_styles,
+    striped_table_html,
 )
 from src.gui.help.help_concepts_cost import savings_html, size_html, time_html
 from src.gui.help.help_concepts_example import (
@@ -46,7 +54,27 @@ from src.gui.help.help_concepts_rules import (
     internal_thresholds_html,
     order_html,
 )
+from src.gui.settings.baseline_bitrate_link import (
+    QUALITY_STEP,
+    bitrate_range_for_encoder,
+    format_range,
+)
 from src.gui.styles.palettes import ThemePalette
+
+# - 실측한 화질 기준값의 마지막 값(IMPLEMENTATION_MEASUREMENTS.md 12.31절). 허용 범위 상한이 아니라
+#   이보다 높은 값에는 실측 근거가 없다는 경고 기준
+MEASURED_BASELINE_CQ_MAX: float = 30.0
+# - 12.31절 측정 표본의 화질 기준값별 평균 VMAF. 표본 평균이라 영상마다 다름
+MEASURED_VMAF_AT_MAX: float = 94.0
+MEASURED_VMAF_AT_DEFAULT: float = 97.0
+# - 최적 비트레이트 예 표의 행(해상도 규격 키, FPS). 표기는 규격 표기에서 만들어 계산과 어긋나지 않게 함
+_BITRATE_EXAMPLE_ROWS: tuple[tuple[str, float], ...] = (
+    ("720p", 30.0),
+    ("1080p", 30.0),
+    ("1080p", 60.0),
+    ("2160p", 30.0),
+    ("2160p", 60.0),
+)
 
 
 def _outline_html() -> str:
@@ -67,6 +95,121 @@ def _outline_html() -> str:
         "</ol>"
         "<p>수식이 어렵게 느껴지면 각 절의 <b>쉽게 말하면</b> 상자와 <b>계산 예시</b>만 읽어도 충분합니다. "
         "표시된 숫자는 모두 현재 설정값을 반영하며, 설정을 바꾸면 이 화면도 함께 바뀝니다.</p>"
+    )
+
+
+def _basis_usage_html(cfg: ClassifierConfig) -> str:
+    """기준 목표 비트레이트가 판정에서 하는 역할 절 HTML 조립"""
+    bm = cfg.bitrate_model
+    low_ratio = cfg.thresholds.low_bitrate_ratio
+    protect_limit = format_cq_value(cfg.encode.baseline_cq + PROTECT_CQ_DELTA_MAX)
+    return "".join(
+        (
+            "<h4>기준 목표 비트레이트는 어디에 쓰이나</h4>",
+            "<ul>",
+            f"<li><b>인코더에 전달되지 않습니다</b>: 인코더가 받는 값은 화질 기준값입니다. "
+            f"기준 목표 비트레이트({bm.base_target_kbps:,} kbps)는 판정에만 쓰는 기준선이며 인코딩 명령에 들어가지 않습니다.</li>",
+            "<li><b>원본 화질을 가르는 눈금</b>: 영상마다 그 영상의 해상도, FPS, 코덱 가중치로 최적 비트레이트를 계산하고, "
+            "원본 비트레이트를 그 값으로 나눠 저화질, 적정, 과화질을 판정합니다. "
+            f"저화질은 이 비율이 {low_ratio:.2f}배 미만일 때입니다.</li>",
+            "<li><b>저화질 보호의 기준</b>: 원본이 저화질 구간에 들면 보호 품질값으로 인코딩해 결과가 원본보다 커지지 않게 합니다. "
+            f"보호 품질값은 화질 기준값에서 최대 {format_cq_value(PROTECT_CQ_DELTA_MAX)}만큼만 올리며, 상한은 {protect_limit}입니다.</li>",
+            "<li><b>예상 용량과 최대 비트레이트</b>: 판정한 최적 비트레이트가 예상 용량 계산에 쓰이고, "
+            f"축소 인코딩과 정밀 결정 영상의 최대 비트레이트는 보정 목표 비트레이트의 {MAXRATE_HEADROOM_MULTIPLIER:.1f}배를 "
+            f"{MAXRATE_ROUND_KBPS}k 단위로 올린 값과 해상도 규격 상한 중 작은 값입니다.</li>",
+            "<li><b>해상도 규격 상한은 고정값</b>: 해상도 규격마다 정해 둔 최대 비트레이트 상한은 "
+            "기본 기준으로 미리 계산해 둔 값이며, 이 값을 바꿔도 함께 움직이지 않습니다.</li>",
+            "</ul>",
+        )
+    )
+
+
+def _advanced_basis_html(cfg: ClassifierConfig) -> str:
+    """고급 기준을 따로 둔 이유와 세 값이 한 묶음으로 움직이는 점을 설명하는 절 HTML 조립"""
+    bm = cfg.bitrate_model
+    reference = format_reference_video(bm.base_width, bm.base_height, bm.base_fps)
+    return "".join(
+        (
+            "<h4>왜 고급 기준으로 따로 두었나</h4>",
+            "<p>출력 화질은 화질 기준값 하나로 정해집니다. 화질 기준값을 낮추면 더 좋은 화질로, 높이면 더 작은 파일로 "
+            "인코딩되며 이 값만 바꾸면 원하는 결과를 얻을 수 있습니다. "
+            "반면 기준 목표 비트레이트, 기준 해상도, 기준 FPS는 모든 영상의 판정을 한꺼번에 옮기므로 "
+            "평소에는 건드릴 필요가 없어 고급 기준으로 따로 모았습니다.</p>",
+            f"<p>세 값은 한 묶음으로 동작합니다. 지금 기준은 {reference}이며, "
+            "여기서 기준 목표 비트레이트를 올리면 모든 영상의 최적 비트레이트가 함께 올라가고, "
+            "기준 해상도나 기준 FPS만 올리면 같은 영상의 최적 비트레이트가 오히려 낮아집니다. "
+            "값을 바꿀 때는 나머지 두 값도 함께 확인해 주세요.</p>",
+        )
+    )
+
+
+def _bitrate_examples_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
+    """해상도와 FPS별 최적 비트레이트 예 표 HTML 조립"""
+    bm = cfg.bitrate_model
+    weights = cfg.codec_weights
+    reference_codec = "h264"
+    rows: list[tuple[str, str, str, str]] = []
+    for tier_key, fps in _BITRATE_EXAMPLE_ROWS:
+        tier = RESOLUTION_TIER_BY_KEY[tier_key]
+        width, height = tier.box(Orientation.LANDSCAPE)
+        optimal = calc_optimal_bitrate(
+            width, height, bm, weights, fps, reference_codec, cfg.encode.baseline_cq
+        )
+        rows.append(
+            (
+                html.escape(f"{tier.display}, {fps:g}fps"),
+                f"{area_factor(bm, width, height):.2f}",
+                f"{fps_factor(bm, fps):.2f}",
+                f"<b>{optimal:,} kbps</b>",
+            )
+        )
+    table = striped_table_html(
+        p,
+        ("영상", "K<sub>면적</sub>", "K<sub>fps</sub>", "최적 비트레이트"),
+        rows,
+        first_col_width_pct=34,
+    )
+    return "".join(
+        (
+            "<h4>해상도와 FPS별 최적 비트레이트 예</h4>",
+            f"<p>현재 기준 목표 비트레이트({bm.base_target_kbps:,} kbps)와 화질 기준값"
+            f"({format_cq_value(cfg.encode.baseline_cq)}), 기준 영상 코덱인 H.264 가중치"
+            f"({weights.h264:.2f})로 계산한 값입니다. 원본 코덱과 목표 인코딩 방식이 다르면 "
+            "여기에 각 코덱 가중치가 곱해지므로 실제 판정 기준은 이 값과 달라집니다.</p>",
+            table,
+        )
+    )
+
+
+def _quality_range_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
+    """화질 기준값 범위와 체감, 실측 범위 주의 절 HTML 조립"""
+    encoder = cfg.encode.encode_codec
+    label = html.escape(get_encode_codec_label(encoder))
+    low, high = bitrate_range_for_encoder(encoder, cfg.bitrate_model.base_target_kbps)
+    return "".join(
+        (
+            "<h4>화질 기준값 범위와 체감</h4>",
+            "<ul>",
+            f"<li><b>고를 수 있는 범위</b>: 화질 기준값은 {format_cq_value(BASELINE_CQ_MIN)}부터 "
+            f"{format_cq_value(BASELINE_CQ_MAX)}까지이며, 설정 행은 {QUALITY_STEP:g} 단위로 움직입니다.</li>",
+            f"<li><b>예상 출력 비트레이트 범위</b>: 현재 목표 인코딩 방식({label})에서 이 범위에 대응하는 "
+            f"예상 출력 비트레이트는 <b>{format_range(low, high)}</b>입니다. 인코더마다 출력 크기가 달라 "
+            "같은 화질 기준값이라도 범위가 다릅니다.</li>",
+            "<li><b>범위를 벗어난 입력</b>: 위 범위 밖의 kbps를 입력하면 가장 가까운 허용 값으로 맞추고, "
+            "화질 기준값 눈금에도 맞춰 조정한 뒤 그 사실을 행 아래에 안내합니다.</li>",
+            "<li><b>표시 값의 뜻</b>: 예상 출력 비트레이트는 기준 영상에서의 대표값이며, 실제 출력 비트레이트는 "
+            "영상 내용에 따라 달라집니다.</li>",
+            "</ul>",
+            callout_html(
+                p,
+                f"<b>주의</b> 화질 기준값 {format_cq_value(MEASURED_BASELINE_CQ_MAX)}을 넘는 값은 실측하지 않았습니다. "
+                f"마지막으로 측정한 값이 {format_cq_value(MEASURED_BASELINE_CQ_MAX)}이므로 그보다 높은 값은 "
+                "실제 영상에서 결과를 확인해 주세요. "
+                f"측정 표본에서 화질 기준값 {format_cq_value(MEASURED_BASELINE_CQ_MAX)}의 평균 VMAF는 약 "
+                f"{MEASURED_VMAF_AT_MAX:.0f}점이었고, 기본값 {format_cq_value(BASELINE_CQ_DEFAULT)}에서는 약 "
+                f"{MEASURED_VMAF_AT_DEFAULT:.0f}점이었습니다. 표본 평균이며 영상마다 다릅니다.",
+            ),
+        )
     )
 
 
@@ -191,6 +334,10 @@ def _optimal_bitrate_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
             "비현실적으로 낮아지는 것을 막습니다.</li>",
             "</ul>",
             card_html(p, example),
+            _basis_usage_html(cfg),
+            _advanced_basis_html(cfg),
+            _bitrate_examples_html(p, cfg),
+            _quality_range_html(p, cfg),
         )
     )
 

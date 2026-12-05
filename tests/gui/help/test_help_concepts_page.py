@@ -32,12 +32,17 @@ from src.core.encode.precise_tune_policy import (
     PRECISE_TUNE_COMPARE_TOLERANCE,
     should_precise_tune,
 )
-from src.core.encoder_specs import get_encode_codec_family, resolve_level_cap_kbps
+from src.core.encoder_specs import (
+    get_encode_codec_family,
+    get_encode_codec_label,
+    resolve_level_cap_kbps,
+)
 from src.core.evaluation.classification_policy import CODEC_UPGRADE_MIN_GAIN_RATIO
 from src.core.evaluation.evaluator import VideoEvaluator
 from src.core.evaluation.quality_metrics import (
     SAME_OR_BETTER_CODEC_OVER_MARGIN,
     TEN_BIT_SDR_OVER_MARGIN,
+    calc_optimal_bitrate,
     calc_optimal_pair,
 )
 from src.core.evaluation.size_estimator import (
@@ -50,8 +55,12 @@ from src.core.evaluation.size_estimator import (
 from src.core.models import BYTES_PER_MB
 from src.core.probe_parser import BITS_PER_BYTE, BITS_PER_KBIT
 from src.core.quality_target import (
+    BASELINE_CQ_DEFAULT,
+    BASELINE_CQ_MAX,
+    BASELINE_CQ_MIN,
     ENCODER_SIZE_FACTORS,
     MAXRATE_HEADROOM_MULTIPLIER,
+    MAXRATE_ROUND_KBPS,
     PROTECT_CQ_DELTA_MAX,
     corrected_target_kbps,
     encoder_size_factor,
@@ -64,12 +73,24 @@ from src.core.quality_target import (
 from src.core.resolution_tiers import (
     RESOLUTION_TIER_BY_KEY,
     VALID_MAX_RESOLUTION_BASES,
+    Orientation,
     max_resolution_dimensions,
 )
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.core.smart_action import SmartAction
 from src.gui.help import help_concepts_rules
-from src.gui.help.help_concepts_page import build_concepts_html, example_video
+from src.gui.help.help_concepts_page import (
+    MEASURED_BASELINE_CQ_MAX,
+    MEASURED_VMAF_AT_DEFAULT,
+    MEASURED_VMAF_AT_MAX,
+    build_concepts_html,
+    example_video,
+)
+from src.gui.settings.baseline_bitrate_link import (
+    QUALITY_STEP,
+    bitrate_range_for_encoder,
+    format_range,
+)
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from tests._factories import make_eval
 
@@ -80,9 +101,16 @@ _APP = QApplication.instance() or QApplication([])
 # - hevc_nvenc 계수를 3.25로 다시 탐색한 값(12.39절)에 맞춰 표시 배수와 예상 용량이 달라진 해시로 갱신
 # - 화질 기준값과 예상 출력 비트레이트 짝 설명 문단이 들어간 렌더링 결과로 갱신
 # - 기준 영상이 고급 기준의 기준 해상도와 FPS를 따른다는 설명 문단으로 갱신
+# - 기준 목표 비트레이트가 판정에 쓰이는 곳을 설명하는 하위 절이 들어간 렌더링 결과로 갱신
+# - 고급 기준을 따로 둔 이유와 세 값이 한 묶음으로 움직인다는 하위 절로 갱신
+# - 해상도와 FPS별 최적 비트레이트 예 표가 들어간 렌더링 결과로 갱신
+# - 화질 기준값 범위와 체감, 실측 범위 주의가 들어간 렌더링 결과로 갱신
+# - 새 하위 절을 수식과 계산 예시 뒤로 옮긴 순서의 렌더링 결과로 갱신
+# - 해상도 규격 상한 문구에서 규격 목록 나열을 덜어 낸 렌더링 결과로 갱신
+# - 세 값의 방향 문구에서 판정 강약 표현을 덜어 낸 렌더링 결과로 갱신
 # - 보호 값 절대 상한 40을 밝히는 6절 문장으로 갱신
-DARK_HTML_SHA256 = "e4ba6dbc22bee520a848f621a63b984cba727fd1c3f10afa0ff5a5fe1742bccc"
-LIGHT_HTML_SHA256 = "7f1d86d9575fa45ab019a26803a571d87c78f6f3f69486ad4b7b788f2aa9db70"
+DARK_HTML_SHA256 = "fc13c61ecceb8d7d9094ba639a0b999b29371e469f79e3be4ca07224b7103475"
+LIGHT_HTML_SHA256 = "7e03d58473bbe8112f511839d7b3d03b93dba0ca3959ae03005876f00cb2278f"
 
 
 class TestHelpConceptsPage(unittest.TestCase):
@@ -520,6 +548,160 @@ class TestHelpConceptsPage(unittest.TestCase):
         for retired in ("프레임레이트", "교정", "·", "무결성 검사"):
             with self.subTest(retired=retired):
                 self.assertNotIn(retired, html)
+
+
+class TestBitrateBasisHelp(unittest.TestCase):
+    """기준 목표 비트레이트, 고급 기준, 최적 비트레이트 예, 화질 기준값 범위 도움말 검증"""
+
+    def _html(self, cfg: ClassifierConfig | None = None) -> str:
+        return build_concepts_html(LIGHT_PALETTE, cfg or ClassifierConfig())
+
+    def test_basis_usage_section_renders_current_values(self) -> None:
+        """기준 목표 비트레이트 용도 절이 현재 설정값과 코어 상수로 채워지는지 검증"""
+        cfg = ClassifierConfig()
+        html = self._html(cfg)
+        self.assertIn("<h4>기준 목표 비트레이트는 어디에 쓰이나</h4>", html)
+        self.assertIn("인코더에 전달되지 않습니다", html)
+        self.assertIn(f"기준 목표 비트레이트({cfg.bitrate_model.base_target_kbps:,} kbps)", html)
+        self.assertIn(f"저화질은 이 비율이 {cfg.thresholds.low_bitrate_ratio:.2f}배 미만", html)
+        self.assertIn(
+            f"최대 {format_cq_value(PROTECT_CQ_DELTA_MAX)}만큼만 올리며, "
+            f"상한은 {format_cq_value(cfg.encode.baseline_cq + PROTECT_CQ_DELTA_MAX)}",
+            html,
+        )
+        self.assertIn(
+            f"보정 목표 비트레이트의 {MAXRATE_HEADROOM_MULTIPLIER:.1f}배를 "
+            f"{MAXRATE_ROUND_KBPS}k 단위로 올린 값",
+            html,
+        )
+        self.assertIn("해상도 규격 상한은 고정값", html)
+
+    def test_advanced_basis_section_explains_the_set(self) -> None:
+        """고급 기준 절이 분리 이유와 세 값의 방향, 현재 기준 영상을 보여 주는지 검증"""
+        cfg = ClassifierConfig()
+        html = self._html(cfg)
+        self.assertIn("<h4>왜 고급 기준으로 따로 두었나</h4>", html)
+        self.assertIn("출력 화질은 화질 기준값 하나로 정해집니다", html)
+        self.assertIn("기준 목표 비트레이트를 올리면 모든 영상의 최적 비트레이트가 함께 올라가", html)
+        self.assertIn("기준 해상도나 기준 FPS만 올리면 같은 영상의 최적 비트레이트가 오히려 낮아집니다", html)
+        self.assertIn("지금 기준은 1280x720, 30fps이며", html)
+        # - 기준 해상도와 FPS를 바꾸면 기준 영상 표기와 계산이 함께 따라가는지 확인
+        cfg.bitrate_model.base_width = 1920
+        cfg.bitrate_model.base_height = 1080
+        cfg.bitrate_model.base_fps = 60.0
+        resized = self._html(cfg)
+        self.assertIn("지금 기준은 1920x1080, 60fps이며", resized)
+        self.assertNotIn("지금 기준은 1280x720, 30fps이며", resized)
+
+    def test_bitrate_example_table_matches_calc_optimal_bitrate(self) -> None:
+        """최적 비트레이트 예 표의 다섯 행이 calc_optimal_bitrate 결과와 같은지 검증"""
+        cfg = ClassifierConfig()
+        html = self._html(cfg)
+        self.assertIn("<h4>해상도와 FPS별 최적 비트레이트 예</h4>", html)
+        for key, fps in (
+            ("720p", 30.0),
+            ("1080p", 30.0),
+            ("1080p", 60.0),
+            ("2160p", 30.0),
+            ("2160p", 60.0),
+        ):
+            tier = RESOLUTION_TIER_BY_KEY[key]
+            width, height = tier.box(Orientation.LANDSCAPE)
+            optimal = calc_optimal_bitrate(
+                width,
+                height,
+                cfg.bitrate_model,
+                cfg.codec_weights,
+                fps,
+                "h264",
+                cfg.encode.baseline_cq,
+            )
+            with self.subTest(key=key, fps=fps):
+                self.assertIn(f"<b>{optimal:,} kbps</b>", html)
+                self.assertIn(f"{tier.display}, {fps:g}fps", html)
+
+    def test_bitrate_example_table_follows_the_settings(self) -> None:
+        """기준 목표 비트레이트와 화질 기준값을 바꾸면 예 표 숫자도 바뀌는지 검증"""
+        cfg = ClassifierConfig()
+        before_row = self._example_row(cfg)
+        cfg.bitrate_model.base_target_kbps = 2000
+        cfg.encode.baseline_cq = 26.0
+        after = self._html(cfg)
+        self.assertIn(self._example_row(cfg), after)
+        self.assertNotIn(before_row, after)
+        self.assertIn("현재 기준 목표 비트레이트(2,000 kbps)", after)
+        self.assertIn("화질 기준값(26.0)", after)
+
+    def _example_row(self, cfg: ClassifierConfig) -> str:
+        """720p 30fps 행의 최적 비트레이트 표기 반환"""
+        optimal = calc_optimal_bitrate(
+            1280,
+            720,
+            cfg.bitrate_model,
+            cfg.codec_weights,
+            30.0,
+            "h264",
+            cfg.encode.baseline_cq,
+        )
+        return f"<b>{optimal:,} kbps</b>"
+
+    def test_quality_range_section_reads_the_constants(self) -> None:
+        """화질 기준값 범위 절이 코어 상수와 설정 창 범위 함수를 그대로 쓰는지 검증"""
+        cfg = ClassifierConfig()
+        codec = cfg.encode.encode_codec
+        low, high = bitrate_range_for_encoder(codec, cfg.bitrate_model.base_target_kbps)
+        html = self._html(cfg)
+        self.assertIn("<h4>화질 기준값 범위와 체감</h4>", html)
+        self.assertIn(
+            f"화질 기준값은 {format_cq_value(BASELINE_CQ_MIN)}부터 "
+            f"{format_cq_value(BASELINE_CQ_MAX)}까지",
+            html,
+        )
+        self.assertIn(f"<b>{format_range(low, high)}</b>", html)
+        self.assertIn(f"설정 행은 {QUALITY_STEP:g} 단위로 움직입니다", html)
+        self.assertIn("표본 평균이며 영상마다 다릅니다", html)
+
+    def test_quality_range_uses_the_encoder_specific_range(self) -> None:
+        """목표 인코딩 방식을 바꾸면 예상 출력 비트레이트 범위와 라벨이 함께 바뀌는지 검증"""
+        cfg = ClassifierConfig()
+        other = ClassifierConfig()
+        other.encode.encode_codec = "libx265"
+        nvenc_low, nvenc_high = bitrate_range_for_encoder(
+            cfg.encode.encode_codec, cfg.bitrate_model.base_target_kbps
+        )
+        x265_low, x265_high = bitrate_range_for_encoder(
+            "libx265", other.bitrate_model.base_target_kbps
+        )
+        self.assertNotEqual((nvenc_low, nvenc_high), (x265_low, x265_high))
+        html = self._html(other)
+        self.assertIn(f"<b>{format_range(x265_low, x265_high)}</b>", html)
+        self.assertNotIn(f"<b>{format_range(nvenc_low, nvenc_high)}</b>", html)
+        self.assertIn(get_encode_codec_label("libx265"), html)
+
+    def test_measured_quality_warning_uses_the_named_constants(self) -> None:
+        """실측 경고가 마지막 측정값과 VMAF 상수를 그대로 쓰는지 검증"""
+        html = self._html()
+        self.assertIn(
+            f"화질 기준값 {format_cq_value(MEASURED_BASELINE_CQ_MAX)}을 넘는 값은 실측하지 않았습니다",
+            html,
+        )
+        self.assertIn(f"평균 VMAF는 약 {MEASURED_VMAF_AT_MAX:.0f}점", html)
+        self.assertIn(f"에서는 약 {MEASURED_VMAF_AT_DEFAULT:.0f}점", html)
+        self.assertIn(f"기본값 {format_cq_value(BASELINE_CQ_DEFAULT)}", html)
+
+    def test_new_sections_avoid_fixed_720p_wording(self) -> None:
+        """새 절과 예 표에 고정 720p 30fps 표기가 남지 않았는지 검증"""
+        html = self._html()
+        start = html.find("<h4>기준 목표 비트레이트는 어디에 쓰이나</h4>")
+        end = html.find("<h2>", start)
+        self.assertNotEqual(start, -1)
+        new_region = html[start:end] if end != -1 else html[start:]
+        self.assertNotIn("720p 30fps", new_region)
+        table_start = html.find("해상도와 FPS별 최적 비트레이트 예")
+        table_end = html.find("<h4>", table_start)
+        self.assertNotEqual(table_start, -1)
+        table_region = html[table_start:table_end] if table_end != -1 else html[table_start:]
+        self.assertNotIn("720p 30fps", table_region)
 
 
 if __name__ == "__main__":

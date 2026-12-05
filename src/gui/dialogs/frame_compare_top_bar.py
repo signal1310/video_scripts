@@ -24,10 +24,18 @@ from PyQt6.QtWidgets import (
 
 from src.core.analysis.frame_compare import ZOOM_FIT, ZOOM_PRESETS, ComparePlan
 from src.core.settings.shortcuts import format_tooltip_with_shortcut
+from src.core.settings.ui_state import (
+    COMPARE_MAGNIFY_FILTER_LABELS,
+    COMPARE_MAGNIFY_FILTER_TIP,
+    COMPARE_MAGNIFY_FILTER_TIPS,
+    DEFAULT_COMPARE_MAGNIFY_FILTER,
+    VALID_COMPARE_MAGNIFY_FILTERS,
+)
 from src.gui.dialogs import frame_compare_layout as layout
 from src.gui.dialogs.frame_compare_canvas import FrameCompareCanvas
 from src.gui.dialogs.frame_compare_meta import CompareMeta, build_meta_row, build_score_label
 from src.gui.menus.manual_target_menu import FRAME_CANDIDATE_SUFFIX
+from src.gui.menus.menu_base import enable_menu_tooltips
 from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.styles.palettes import ThemePalette
 
@@ -60,6 +68,8 @@ class CompareTopBar(QObject):
         collapsed: bool = False,
         on_collapsed_changed: Callable[[bool], None] | None = None,
         on_apply_output: Callable[[], None] | None = None,
+        on_magnify_filter: Callable[[str], None] | None = None,
+        magnify_filter: str = DEFAULT_COMPARE_MAGNIFY_FILTER,
     ) -> None:
         super().__init__(window)
         self._window = window
@@ -69,6 +79,8 @@ class CompareTopBar(QObject):
         self._on_target = on_target
         self._on_apply_output = on_apply_output
         self._on_collapsed_changed = on_collapsed_changed
+        self._on_magnify_filter = on_magnify_filter
+        self._magnify_filter: str = magnify_filter
         self._collapsed: bool = False
         self._overlay_visible: bool = False
         self._safety_check: Callable[[], bool] | None = None
@@ -93,6 +105,13 @@ class CompareTopBar(QObject):
         first.addWidget(self.zoom_buttons[ZOOM_FIT].parentWidget())
         self.zoom_input = self._zoom_input()
         first.addWidget(self.zoom_input)
+        self.magnify_button, self.magnify_menu = self._menu_button(
+            "CompareMagnifyButton",
+            "확대 표시 방식",
+            COMPARE_MAGNIFY_FILTER_TIP,
+            icon_only=True,
+        )
+        first.addWidget(self.magnify_button)
         self.target_button, self.target_menu = self._menu_button(
             "CompareTargetButton", "비교 대상", layout.TARGET_MENU_TIP
         )
@@ -149,6 +168,8 @@ class CompareTopBar(QObject):
         zoom_editor = self.zoom_input.lineEdit()
         if zoom_editor is not None:
             zoom_editor.installEventFilter(self)
+        self.rebuild_magnify_menu(self._magnify_filter)
+        self._theme_magnify_button(get_active_palette())
         self.set_collapsed(collapsed)
 
     def set_safety_check(self, check: Callable[[], bool]) -> None:
@@ -226,8 +247,8 @@ class CompareTopBar(QObject):
         self._canvas.set_top_inset(0)
 
     def close_open_menu(self) -> bool:
-        """비교 대상이나 출력 해상도 메뉴가 열려 있으면 닫고 참, 아니면 거짓"""
-        for menu in (self.output_menu, self.target_menu):
+        """비교 대상, 출력 해상도, 확대 표시 방식 메뉴가 열려 있으면 닫고 참, 아니면 거짓"""
+        for menu in (self.output_menu, self.target_menu, self.magnify_menu):
             if menu.isVisible():
                 menu.close()
                 return True
@@ -372,6 +393,7 @@ class CompareTopBar(QObject):
         self.output_button.setIcon(
             get_icon("chevron-down", color=palette.media_muted, size=layout.ICON_SIZE)
         )
+        self._theme_magnify_button(palette)
         self._theme_apply_output(self.apply_output_button.isEnabled())
         self._update_collapse_button()
         self._repolish()
@@ -454,9 +476,13 @@ class CompareTopBar(QObject):
         return spin
 
     def _menu_button(
-        self, object_name: str, accessible_name: str, tip: str
+        self, object_name: str, accessible_name: str, tip: str, *, icon_only: bool = False
     ) -> tuple[QToolButton, QMenu]:
-        """드롭다운 메뉴를 여는 텍스트 겸 아이콘 버튼과 그 메뉴"""
+        """드롭다운 메뉴를 여는 버튼과 그 메뉴
+
+        - `icon_only`면 글자 없이 아이콘만 보이는 버튼으로, 기능 이름은 접근성 이름과 툴팁이 맡음
+        - 아이콘은 테마 적용 때 `apply_theme`이 팔레트 색으로 다시 그림
+        """
         button = QToolButton(self.container)
         button.setObjectName(object_name)
         button.setToolTip(tip)
@@ -464,10 +490,57 @@ class CompareTopBar(QObject):
         button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        if icon_only:
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+            button.setFixedSize(layout.BUTTON_SIZE, layout.BUTTON_SIZE)
+            button.setIconSize(QSize(layout.ICON_SIZE, layout.ICON_SIZE))
+        else:
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         menu = QMenu(button)
+        # - 항목 툴팁은 메뉴가 표시를 켜야 보이므로 상단 바 드롭다운 모두 적용
+        enable_menu_tooltips(menu)
         button.setMenu(menu)
         return button, menu
+
+    def rebuild_magnify_menu(self, current: str) -> None:
+        """확대 표시 방식 네 항목을 다시 채우고 현재 값을 체크
+
+        - 항목 이름과 툴팁은 TERMINOLOGY.md 6.21절 승인 문구를 그대로 씀
+        """
+        self.magnify_menu.clear()
+        for key in VALID_COMPARE_MAGNIFY_FILTERS:
+            action = QAction(COMPARE_MAGNIFY_FILTER_LABELS[key], self.magnify_menu)
+            action.setData(key)
+            action.setCheckable(True)
+            action.setChecked(key == current)
+            action.setToolTip(COMPARE_MAGNIFY_FILTER_TIPS[key])
+            action.triggered.connect(lambda _checked=False, value=key: self._choose_magnify_filter(value))
+            self.magnify_menu.addAction(action)
+
+    def _choose_magnify_filter(self, value: str) -> None:
+        """메뉴에서 고른 확대 표시 방식으로 체크를 옮기고 변경을 알림"""
+        self._magnify_filter = value
+        self._set_magnify_checks(value)
+        if self._on_magnify_filter is not None:
+            self._on_magnify_filter(value)
+
+    def _set_magnify_checks(self, current: str) -> None:
+        """메뉴 항목 체크를 현재 확대 표시 방식에 맞춤"""
+        self._magnify_filter = current
+        for action in self.magnify_menu.actions():
+            action.setChecked(action.data() == current)
+
+    def set_magnify_filter(self, current: str) -> None:
+        """설정 팝업 등 다른 곳에서 바뀐 확대 표시 방식을 메뉴 체크에 반영"""
+        if current == self._magnify_filter:
+            return
+        self._set_magnify_checks(current)
+
+    def _theme_magnify_button(self, palette: ThemePalette) -> None:
+        """확대 표시 방식 메뉴 버튼 아이콘을 팔레트 글자색으로 그림"""
+        self.magnify_button.setIcon(
+            get_icon("sliders", color=palette.media_fg, size=layout.ICON_SIZE)
+        )
 
     def _read_top_margin(self) -> int:
         wrapper_layout = None if self._wrap is None else self._wrap.layout()

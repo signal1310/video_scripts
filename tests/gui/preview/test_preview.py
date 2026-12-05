@@ -742,6 +742,22 @@ class PreviewControllerInfoTests(GuiTestCase):
         self.assertEqual(self.ui.preview_seek_seconds, 30)
         self.assertEqual(self.saved, [1])
 
+    def test_magnify_filter_change_from_the_panel_is_saved(self) -> None:
+        """설정 팝업에서 확대 표시 방식을 바꾸면 공용 상태에 남고 저장을 요청하는지 검증"""
+        self.controller.show_settings()
+        popup = self.parent.findChildren(PreviewSettingsPopup)[0]
+        self.addCleanup(popup.close)
+        panel = popup._panel
+        panel._combo_magnify.setCurrentIndex(panel._combo_magnify.findData("nearest"))
+        self.assertEqual(self.ui.compare_magnify_filter, "nearest")
+        self.assertEqual(len(self.saved), 1)
+
+    def test_top_bar_choice_from_the_compare_view_is_saved(self) -> None:
+        """상단 바 메뉴에서 고른 확대 표시 방식을 컨트롤러가 저장하는지 검증"""
+        self.controller._set_magnify_filter("lanczos")
+        self.assertEqual(self.ui.compare_magnify_filter, "lanczos")
+        self.assertEqual(len(self.saved), 1)
+
 
 class PlaybackRateAndLargeSeekTests(unittest.TestCase):
     """배속 메뉴와 저장, 플레이어 반영, Shift 좌우키의 큰 구간 이동을 검증"""

@@ -20,6 +20,7 @@ from PyQt6.QtOpenGL import QOpenGLShader, QOpenGLShaderProgram
 from PyQt6.QtWidgets import QApplication
 
 from src.gui.dialogs.frame_compare_gl import (
+    _FRAGMENT_SHADER_SRC,
     COLOR_MATRIX_BT601,
     COLOR_MATRIX_BT709,
     COLOR_MATRIX_BT2020,
@@ -32,6 +33,10 @@ from src.gui.dialogs.frame_compare_gl import (
     GL_SCISSOR_TEST,
     GL_TEXTURE_MAG_FILTER,
     GL_TEXTURE_MIN_FILTER,
+    MAGNIFY_MODE_BICUBIC,
+    MAGNIFY_MODE_LANCZOS,
+    MAGNIFY_MODE_LINEAR,
+    MAGNIFY_MODE_NEAREST,
     SLOT_COMPARED,
     SLOT_ORIGINAL,
     CompareGLRenderer,
@@ -45,7 +50,10 @@ from src.gui.dialogs.frame_compare_gl import (
     frame_rotation_degrees,
     frame_viewport_uv,
     is_gl_supported_frame,
+    magnify_shader_mode,
+    magnify_texture_linear,
     plane_upload_specs,
+    sanitize_magnify_filter,
     should_smooth_scale,
 )
 
@@ -317,6 +325,50 @@ class PureGLMathTests(unittest.TestCase):
         # - 화면 배율이 1 미만이면 창 계산처럼 1로 올려 판정
         self.assertTrue(should_smooth_scale(0.5, 0.5))
 
+    def test_magnify_filter_choice_maps_to_shader_and_texture_mode(self) -> None:
+        """100% 미만은 선택과 관계없이 선형, 100%와 400%는 선택대로 셰이더와 필터가 정해지는지 검증"""
+        for scale, dpr in ((0.5, 1.0), (0.5 / 1.5, 1.5), (0.25, 2.0)):
+            for choice in ("nearest", "bilinear", "bicubic", "lanczos"):
+                self.assertTrue(
+                    magnify_texture_linear(scale, dpr, choice),
+                    f"texture filter must stay linear below 100% ({scale}, {dpr}, {choice})",
+                )
+                self.assertEqual(magnify_shader_mode(scale, dpr, choice), MAGNIFY_MODE_LINEAR)
+
+        expected = (
+            ("nearest", MAGNIFY_MODE_NEAREST, False),
+            ("bilinear", MAGNIFY_MODE_LINEAR, True),
+            ("bicubic", MAGNIFY_MODE_BICUBIC, True),
+            ("lanczos", MAGNIFY_MODE_LANCZOS, True),
+        )
+        for scale, dpr in ((1.0, 1.0), (1.0 / 1.5, 1.5), (4.0, 1.0), (4.0 / 1.5, 1.5)):
+            for choice, mode, linear in expected:
+                self.assertEqual(magnify_shader_mode(scale, dpr, choice), mode)
+                self.assertEqual(magnify_texture_linear(scale, dpr, choice), linear)
+
+    def test_magnify_filter_unknown_value_falls_back_to_bicubic(self) -> None:
+        """알 수 없는 값은 선명하게(기본)로 되돌려 쌍삼차로 그리는지 검증"""
+        self.assertEqual(sanitize_magnify_filter("cubic"), "bicubic")
+        self.assertEqual(sanitize_magnify_filter(""), "bicubic")
+        self.assertEqual(sanitize_magnify_filter("lanczos"), "lanczos")
+        self.assertEqual(magnify_shader_mode(2.0, 1.0, "unknown"), MAGNIFY_MODE_BICUBIC)
+
+    def test_fragment_shader_contains_kernel_branches(self) -> None:
+        """프래그먼트 셰이더가 확대 표시 방식 유니폼, 두 커널 분기, 뷰포트 경계 탭 제한을 담는지 검증"""
+        self.assertIn("uniform int uMagnifyMode;", _FRAGMENT_SHADER_SRC)
+        self.assertIn("uniform vec2 uTexel0;", _FRAGMENT_SHADER_SRC)
+        self.assertIn("uniform vec2 uTexel1;", _FRAGMENT_SHADER_SRC)
+        self.assertIn("sample_bicubic", _FRAGMENT_SHADER_SRC)
+        self.assertIn("sample_lanczos", _FRAGMENT_SHADER_SRC)
+        self.assertIn("mode == 2", _FRAGMENT_SHADER_SRC)
+        self.assertIn("mode == 3", _FRAGMENT_SHADER_SRC)
+        self.assertIn("apply_rotation(vTex, uRotation)", _FRAGMENT_SHADER_SRC)
+        # - 커널 탭은 뷰포트 안쪽 반 텍셀 경계로 잘라야 패딩과 크롭 밖 화소를 섞지 않음
+        self.assertIn("vec2 clamp_tap(vec2 tc, vec4 vp, vec2 texel)", _FRAGMENT_SHADER_SRC)
+        self.assertIn("vec4 sample_bicubic(sampler2D tex, vec2 uv, vec2 texel, vec4 vp)", _FRAGMENT_SHADER_SRC)
+        self.assertIn("vec4 sample_lanczos(sampler2D tex, vec2 uv, vec2 texel, vec4 vp)", _FRAGMENT_SHADER_SRC)
+        self.assertEqual(_FRAGMENT_SHADER_SRC.count("clamp_tap("), 3)
+
     def test_plane_upload_specs_and_helpers(self) -> None:
         yuv = plane_upload_specs(QVideoFrameFormat.PixelFormat.Format_YUV420P, 16, 8)
         self.assertEqual([(s.width, s.height, s.gl_format, s.bytes_per_pixel) for s in yuv], [
@@ -409,7 +461,7 @@ class CompareGLRendererTests(unittest.TestCase):
         self.assertIn(GL_SCISSOR_TEST, gl.enabled)
         self.assertIn(GL_SCISSOR_TEST, gl.disabled)
 
-        # - 같은 세대(분할선 드래그 등): 텍스처 업로드 0건, 필터만 NEAREST로 변경
+        # - 같은 세대(분할선 드래그 등): 텍스처 업로드 0건, 픽셀 그대로면 필터만 NEAREST로 변경
         self.assertTrue(
             renderer.draw_frame(
                 slot_index=SLOT_ORIGINAL,
@@ -422,6 +474,7 @@ class CompareGLRendererTests(unittest.TestCase):
                 widget_height=400.0,
                 dpr=1.0,
                 scale=4.0,
+                magnify_filter="nearest",
             )
         )
         self.assertEqual(len(gl.tex_image_calls), 3)
@@ -506,7 +559,10 @@ class CompareGLRendererTests(unittest.TestCase):
         self.assertEqual(len(gl.deleted[0]), 6)
 
     def test_draw_frame_keeps_nearest_filter_at_one_to_one_with_fractional_dpr(self) -> None:
-        """dpr 1.5의 1:1 그리기(그리기 배율 1/1.5)가 보간 없이 최근접 필터를 쓰는지 검증"""
+        """1:1 그리기(dpr 1.5의 그리기 배율 1/1.5)에서 픽셀 그대로를 고르면 최근접 필터를 쓰는지 검증
+
+        - 기본값(선명하게)은 텍스처를 선형으로 두고 셰이더 커널이 정확히 한 점을 샘플링함
+        """
         renderer, gl, _shader = self._ready_renderer()
         frame = _make_video_frame(16, 8)
         self.assertTrue(
@@ -521,10 +577,27 @@ class CompareGLRendererTests(unittest.TestCase):
                 widget_height=200.0,
                 dpr=1.5,
                 scale=1.0 / 1.5,
+                magnify_filter="nearest",
             )
         )
         self.assertEqual(gl.filter_params[-1], (GL_TEXTURE_MAG_FILTER, GL_NEAREST))
-        # - 표시 100%보다 작은 축소는 선형 보간으로 되돌아감
+        self.assertTrue(
+            renderer.draw_frame(
+                slot_index=SLOT_ORIGINAL,
+                frame=frame,
+                generation=1,
+                target=QRectF(0.0, 0.0, 16.0 / 1.5, 8.0 / 1.5),
+                clip=None,
+                crop=None,
+                widget_width=200.0,
+                widget_height=200.0,
+                dpr=1.5,
+                scale=1.0 / 1.5,
+                magnify_filter="bicubic",
+            )
+        )
+        self.assertEqual(gl.filter_params[-1], (GL_TEXTURE_MAG_FILTER, GL_LINEAR))
+        # - 표시 100%보다 작은 축소는 선택과 관계없이 선형 보간으로 되돌아감
         self.assertTrue(
             renderer.draw_frame(
                 slot_index=SLOT_ORIGINAL,
@@ -537,8 +610,59 @@ class CompareGLRendererTests(unittest.TestCase):
                 widget_height=200.0,
                 dpr=1.5,
                 scale=0.5 / 1.5,
+                magnify_filter="nearest",
             )
         )
+        self.assertEqual(gl.filter_params[-1], (GL_TEXTURE_MAG_FILTER, GL_LINEAR))
+
+    def test_draw_frame_passes_magnify_mode_and_texel_size_to_shader(self) -> None:
+        """확대 표시 방식이 셰이더 유니폼과 텍스처 필터로 전달되는지 검증"""
+        renderer, gl, shader = self._ready_renderer()
+        frame = _make_video_frame(16, 8)
+        target = QRectF(0.0, 0.0, 64.0, 32.0)
+
+        def draw(magnify_filter: str, scale: float) -> None:
+            self.assertTrue(
+                renderer.draw_frame(
+                    slot_index=SLOT_ORIGINAL,
+                    frame=frame,
+                    generation=1,
+                    target=target,
+                    clip=None,
+                    crop=None,
+                    widget_width=200.0,
+                    widget_height=200.0,
+                    dpr=1.0,
+                    scale=scale,
+                    magnify_filter=magnify_filter,
+                )
+            )
+
+        # - 400% 확대: 선택이 셰이더 모드와 텍스처 필터로 그대로 전달됨
+        draw("bicubic", 4.0)
+        self.assertEqual(shader.uniforms["uMagnifyMode"], MAGNIFY_MODE_BICUBIC)
+        self.assertEqual(gl.filter_params[-1], (GL_TEXTURE_MAG_FILTER, GL_LINEAR))
+        texel0 = shader.uniforms["uTexel0"]
+        texel1 = shader.uniforms["uTexel1"]
+        self.assertAlmostEqual(texel0.x(), 1.0 / 16.0)
+        self.assertAlmostEqual(texel0.y(), 1.0 / 8.0)
+        self.assertAlmostEqual(texel1.x(), 1.0 / 8.0)
+        self.assertAlmostEqual(texel1.y(), 1.0 / 4.0)
+
+        draw("lanczos", 4.0)
+        self.assertEqual(shader.uniforms["uMagnifyMode"], MAGNIFY_MODE_LANCZOS)
+        filter_calls = len(gl.filter_params)
+        # - 같은 세대에서 필터 값이 같으면 텍스처 매개변수를 다시 설정하지 않음
+        draw("lanczos", 4.0)
+        self.assertEqual(len(gl.filter_params), filter_calls)
+
+        draw("nearest", 2.0)
+        self.assertEqual(shader.uniforms["uMagnifyMode"], MAGNIFY_MODE_NEAREST)
+        self.assertEqual(gl.filter_params[-1], (GL_TEXTURE_MAG_FILTER, GL_NEAREST))
+
+        # - 50% 축소: 선택과 관계없이 기존 선형 축소 화면
+        draw("nearest", 0.5)
+        self.assertEqual(shader.uniforms["uMagnifyMode"], MAGNIFY_MODE_LINEAR)
         self.assertEqual(gl.filter_params[-1], (GL_TEXTURE_MAG_FILTER, GL_LINEAR))
 
     def test_draw_frame_rejects_unready_unsupported_or_unmappable_frames(self) -> None:

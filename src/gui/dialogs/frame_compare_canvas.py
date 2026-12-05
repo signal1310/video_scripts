@@ -41,7 +41,11 @@ from src.core.analysis.frame_compare import (
     zoom_around,
     zoom_preset_scale,
 )
-from src.core.settings.ui_state import DEFAULT_PREVIEW_BACKGROUND
+from src.core.settings.ui_state import (
+    COMPARE_MAGNIFY_NEAREST,
+    DEFAULT_COMPARE_MAGNIFY_FILTER,
+    DEFAULT_PREVIEW_BACKGROUND,
+)
 from src.gui.dialogs.frame_compare_gl import (
     SLOT_COMPARED,
     SLOT_ORIGINAL,
@@ -96,6 +100,8 @@ class FrameCompareCanvas(QOpenGLWidget):
         # - 영상 뒤 배경 색과 바깥 경계 점선은 미리 보기 설정을 그대로 따름
         self._background: str = DEFAULT_PREVIEW_BACKGROUND
         self._frame_outline: bool = False
+        # - 100% 이상으로 확대할 때 프레임을 그리는 방식. 설정 값을 뷰가 넘겨 줌
+        self._magnify_filter: str = DEFAULT_COMPARE_MAGNIFY_FILTER
         # - 그릴 한 장은 재생 중이면 디코딩 프레임, 정지 화면이면 이미지를 담은 페이로드
         self._original: FramePayload | None = None
         self._compared: FramePayload | None = None
@@ -137,6 +143,17 @@ class FrameCompareCanvas(QOpenGLWidget):
         self._background = background
         self._frame_outline = outline
         self.apply_palette(palette)
+
+    def set_magnify_filter(self, magnify_filter: str) -> None:
+        """100% 이상으로 확대할 때의 그리기 방식을 바꾸고 프레임을 다시 읽지 않고 다시 그림"""
+        if magnify_filter == self._magnify_filter:
+            return
+        self._magnify_filter = magnify_filter
+        self.update()
+
+    def magnify_filter(self) -> str:
+        """지금 100% 이상 확대에 쓰는 그리기 방식"""
+        return self._magnify_filter
 
     def apply_palette(self, palette: ThemePalette) -> None:
         """팔레트 토큰으로 바탕과 라벨 색을 맞춤
@@ -634,12 +651,19 @@ class FrameCompareCanvas(QOpenGLWidget):
                 widget_height=float(self.height()),
                 dpr=self.devicePixelRatioF(),
                 scale=self._transform.scale,
+                magnify_filter=self._magnify_filter,
             )
             painter.endNativePainting()
             if drawn:
                 return
         painter.save()
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self.scale() < 1.0)
+        # - 100% 미만 축소는 지금처럼 항상 부드럽게 줄임. 100%를 넘겨 확대할 때는 픽셀 그대로만 끄고,
+        #   쌍삼차와 란초스는 QPainter가 지원하지 않아 부드럽게(쌍선형)로 대신 그림
+        display_scale = self.scale()
+        smooth = display_scale < 1.0 or (
+            display_scale > 1.0 and self._magnify_filter != COMPARE_MAGNIFY_NEAREST
+        )
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, smooth)
         painter.translate(origin_x + self._transform.offset_x, self._transform.offset_y)
         painter.scale(self._transform.scale, self._transform.scale)
         target = QRectF(0.0, 0.0, float(reference_width), float(reference_height))

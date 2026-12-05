@@ -28,6 +28,7 @@ from src.core.models import SummaryReport, VideoEvaluation
 from src.core.resolution_tiers import KEEP_RESOLUTION_KEY, RESOLUTION_TIER_BY_KEY
 from src.core.settings.shortcuts import format_tooltip_with_shortcut
 from src.core.settings.ui_state import (
+    DEFAULT_COMPARE_MAGNIFY_FILTER,
     DEFAULT_PREVIEW_BACKGROUND,
     DEFAULT_PREVIEW_PLAYBACK_RATE,
     PREVIEW_LARGE_SEEK_MULTIPLIER,
@@ -124,6 +125,8 @@ class FrameCompareView(QWidget):
         on_collapsed_changed: Callable[[bool], None] | None = None,
         apply_manual_target: Callable[[VideoEvaluation, str | None], bool] | None = None,
         cycle_background: Callable[[], str] | None = None,
+        magnify_filter: Callable[[], str] | None = None,
+        on_magnify_filter_changed: Callable[[str], None] | None = None,
     ) -> None:
         super().__init__(parent)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -145,6 +148,12 @@ class FrameCompareView(QWidget):
         self._palette: ThemePalette = DARK_PALETTE
         self._stage_background: str = DEFAULT_PREVIEW_BACKGROUND
         self._stage_outline: bool = False
+        # - 확대 표시 방식은 저장까지 부모 창이 맡고, 뷰는 값 읽기와 캔버스 반영만 함
+        self._get_magnify_filter = magnify_filter
+        self._on_magnify_filter_changed = on_magnify_filter_changed
+        self._magnify_filter: str = (
+            DEFAULT_COMPARE_MAGNIFY_FILTER if magnify_filter is None else magnify_filter()
+        )
         self._build()
         self._status = CompareStatusIndicator(self._stage, self)
         self._extraction = FrameCompareExtraction(extractor, self)
@@ -195,9 +204,12 @@ class FrameCompareView(QWidget):
             collapsed=self._initial_collapsed,
             on_collapsed_changed=self._on_collapsed_changed,
             on_apply_output=self._apply_selected_target,
+            on_magnify_filter=self.set_magnify_filter,
+            magnify_filter=self._magnify_filter,
         )
         self._canvas.zoomed_manually.connect(self._top.on_manual_zoom)
         self._top.zoom_input.editingFinished.connect(self._top.commit_zoom_input)
+        self._canvas.set_magnify_filter(self._magnify_filter)
 
     def apply_theme(self, palette: ThemePalette) -> None:
         """팔레트 토큰으로 캔버스와 상단 바 색, 아이콘을 맞춤"""
@@ -221,6 +233,35 @@ class FrameCompareView(QWidget):
                 style.unpolish(wrap)
                 style.polish(wrap)
             wrap.update()
+
+    def set_magnify_filter(self, magnify_filter: str) -> None:
+        """100% 이상으로 확대할 때의 그리기 방식을 캔버스와 상단 바 메뉴에 반영하고 저장을 요청
+
+        - 프레임을 다시 읽지 않고 다음 그리기부터 새 방식으로 그려, 설정 팝업과 메뉴가 같은 값을 보임
+        """
+        self._magnify_filter = magnify_filter
+        self._canvas.set_magnify_filter(magnify_filter)
+        self._top.set_magnify_filter(magnify_filter)
+        if self._on_magnify_filter_changed is not None:
+            self._on_magnify_filter_changed(magnify_filter)
+
+    def magnify_filter(self) -> str:
+        """지금 쓰는 확대 표시 방식"""
+        return self._magnify_filter
+
+    def sync_magnify_filter(self) -> None:
+        """부모 창에서 바뀐 설정을 다시 읽어 캔버스와 상단 바 메뉴에 반영
+
+        - 설정 팝업 콤보로 바꾼 값을 위쪽 메뉴 체크와 맞추기 위함
+        """
+        if self._get_magnify_filter is None:
+            return
+        magnify_filter = self._get_magnify_filter()
+        if magnify_filter == self._magnify_filter:
+            return
+        self._magnify_filter = magnify_filter
+        self._canvas.set_magnify_filter(magnify_filter)
+        self._top.set_magnify_filter(magnify_filter)
 
     def load_session(self, session: CompareSession, *, auto_play: bool = False) -> None:
         """새 비교 대상을 뷰에 올리고 재생 엔진과 프레임을 그 대상으로 다시 엶
@@ -714,6 +755,7 @@ class FrameCompareView(QWidget):
         return not (
             self._top.target_menu.isVisible()
             or self._top.output_menu.isVisible()
+            or self._top.magnify_menu.isVisible()
             or self._top.zoom_input.hasFocus()
             or self._is_guide_open()
         )

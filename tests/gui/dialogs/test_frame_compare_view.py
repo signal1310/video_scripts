@@ -771,6 +771,45 @@ class CloseAndFullscreenTests(_ViewCase):
 
 
 
+    def test_top_bar_menu_choice_updates_the_canvas_and_reports_it(self) -> None:
+        """상단 바 메뉴에서 고른 확대 표시 방식이 캔버스에 넘어가고 부모 창에 알려지는지 검증"""
+        changes: list[str] = []
+        view = FrameCompareView(
+            self.extractor,
+            lambda: 5,
+            lambda: self.shortcuts,
+            lambda: False,
+            lambda: False,
+            magnify_filter=lambda: "bicubic",
+            on_magnify_filter_changed=changes.append,
+        )
+        self.addCleanup(view.deleteLater)
+        action = next(a for a in view._top.magnify_menu.actions() if a.data() == "nearest")
+        action.trigger()
+        self.assertEqual(changes, ["nearest"])
+        self.assertEqual(view.magnify_filter(), "nearest")
+        self.assertEqual(view._canvas.magnify_filter(), "nearest")
+
+    def test_sync_magnify_filter_reads_the_parent_value(self) -> None:
+        """설정 팝업에서 바뀐 값이 뷰를 다시 만들지 않고 캔버스와 메뉴 체크에 반영되는지 검증"""
+        state = {"value": "bicubic"}
+        view = FrameCompareView(
+            self.extractor,
+            lambda: 5,
+            lambda: self.shortcuts,
+            lambda: False,
+            lambda: False,
+            magnify_filter=lambda: state["value"],
+        )
+        self.addCleanup(view.deleteLater)
+        self.assertEqual(view._canvas.magnify_filter(), "bicubic")
+        state["value"] = "lanczos"
+        view.sync_magnify_filter()
+        self.assertEqual(view._canvas.magnify_filter(), "lanczos")
+        checked = [a.data() for a in view._top.magnify_menu.actions() if a.isChecked()]
+        self.assertEqual(checked, ["lanczos"])
+
+
 class PlaybackTests(_ViewCase):
     """재생 단축키, 일시중지 정밀 프레임, 재생 중 이동, 끝 도달, 정리"""
 

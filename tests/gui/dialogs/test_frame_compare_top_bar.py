@@ -38,6 +38,7 @@ class CompareTopBarTests(GuiTestCase):
         self.zooms: list[str] = []
         self.targets: list[str] = []
         self.collapsed_changes: list[bool] = []
+        self.magnify_changes: list[str] = []
         self.stage = layout.build_stage(self.window, lambda _scale: None, lambda _side: None)
         self.top = CompareTopBar(
             self.window,
@@ -46,6 +47,7 @@ class CompareTopBarTests(GuiTestCase):
             on_zoom=self.zooms.append,
             on_target=self.targets.append,
             on_collapsed_changed=self.collapsed_changes.append,
+            on_magnify_filter=self.magnify_changes.append,
         )
         self.window.show()
         _APP.processEvents()
@@ -211,6 +213,43 @@ class CompareTopBarTests(GuiTestCase):
         self.assertTrue(action.isChecked())
         action.trigger()
         self.assertEqual(self.targets, ["1080p"])
+
+    def test_magnify_menu_is_icon_only_and_choosing_moves_the_check(self) -> None:
+        """확대 표시 방식 메뉴가 아이콘 전용 접근성 이름과 툴팁을 갖고, 고르면 체크가 옮겨지며 알리는지 검증"""
+        button = self.top.magnify_button
+        self.assertEqual(button.accessibleName(), "확대 표시 방식")
+        self.assertEqual(
+            button.toolTip(),
+            "100% 이상으로 확대할 때 화면에 그리는 방식을 고릅니다. 인코딩 결과에는 영향이 없습니다.",
+        )
+        self.assertEqual(button.text(), "")
+        self.assertFalse(button.icon().isNull())
+        self.assertEqual(button.toolButtonStyle(), Qt.ToolButtonStyle.ToolButtonIconOnly)
+        actions = self.top.magnify_menu.actions()
+        self.assertEqual(
+            [action.text() for action in actions],
+            ["픽셀 그대로", "부드럽게", "선명하게 (기본)", "가장 선명하게"],
+        )
+        checked = [action.data() for action in actions if action.isChecked()]
+        self.assertEqual(checked, ["bicubic"])
+        self.assertEqual(actions[0].toolTip(), "화소를 네모 그대로 키웁니다. 1:1 픽셀 비교에 알맞습니다.")
+        actions[0].trigger()
+        self.assertEqual(self.magnify_changes, ["nearest"])
+        checked = [action.data() for action in actions if action.isChecked()]
+        self.assertEqual(checked, ["nearest"])
+
+    def test_magnify_menu_shows_its_item_tooltips(self) -> None:
+        """확대 표시 방식 메뉴가 항목 툴팁을 표시하도록 켜져 있는지 검증"""
+        self.assertTrue(self.top.magnify_menu.toolTipsVisible())
+
+    def test_set_magnify_filter_keeps_the_menu_check_in_sync(self) -> None:
+        """설정 팝업에서 바뀐 값이 메뉴 체크에 반영되고, 같은 값이면 다시 그리지 않는지 검증"""
+        self.top.set_magnify_filter("lanczos")
+        checked = [action.data() for action in self.top.magnify_menu.actions() if action.isChecked()]
+        self.assertEqual(checked, ["lanczos"])
+        self.top.set_magnify_filter("lanczos")
+        checked = [action.data() for action in self.top.magnify_menu.actions() if action.isChecked()]
+        self.assertEqual(checked, ["lanczos"])
 
     def test_output_row_shows_the_value_and_apply_button_state(self) -> None:
         """출력 드롭다운 문구와 이 규격으로 지정 버튼의 활성, 툴팁, 클릭 연결을 검증"""

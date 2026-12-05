@@ -151,6 +151,37 @@ class ModeSwitcherTests(GuiTestCase):
         assert wrap is not None
         self.assertEqual(wrap.property("stagebg"), "white")
 
+    def test_magnify_filter_syncs_to_the_compare_view(self) -> None:
+        """확대 표시 방식이 비교 뷰를 만들 때와 바뀐 뒤에 캔버스와 메뉴 체크에 반영되는지 검증"""
+        self.magnify_value: list[str] = ["lanczos"]
+        self.magnify_changes: list[str] = []
+        self.switcher = PreviewModeSwitcher(
+            self.stack,
+            self.normal_page,
+            self.compare_page,
+            self.controls,
+            self.info,
+            get_seek_seconds=lambda: 5,
+            get_shortcuts=lambda: DEFAULT_SHORTCUTS,
+            get_extractor=_Extractor,
+            seek_normal=lambda _ms: None,
+            step_normal=lambda _direction: None,
+            toggle_normal=lambda: None,
+            magnify_filter=lambda: self.magnify_value[0],
+            on_magnify_filter_changed=self.magnify_changes.append,
+        )
+        self.switcher.show_session(
+            _session(self.path), auto_play=False, rate=1.0, volume=100, muted=False
+        )
+        view = self.switcher.view
+        assert view is not None
+        self.assertEqual(view._canvas.magnify_filter(), "lanczos")
+        self.magnify_value[0] = "nearest"
+        self.switcher.sync_magnify_filter()
+        self.assertEqual(view._canvas.magnify_filter(), "nearest")
+        checked = [a.data() for a in view._top.magnify_menu.actions() if a.isChecked()]
+        self.assertEqual(checked, ["nearest"])
+
     def test_first_compare_view_applies_the_active_palette_to_canvas_labels(self) -> None:
         """비교 뷰를 처음 만들 때 세 라벨에 현재 팔레트의 HUD 색이 적용되는지 검증"""
         self.switcher.show_session(

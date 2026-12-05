@@ -490,9 +490,14 @@ class CanvasFrameModeTests(GuiTestCase):
         return image
 
     def test_frame_pair_draws_the_same_pixels_as_the_cropped_copy_in_every_mode(self) -> None:
-        """프레임을 직접 그려도 잘라낸 복사본을 그린 화면과 세 모드 모두 같은지 검증"""
+        """프레임을 직접 그려도 잘라낸 복사본을 그린 화면과 세 모드 모두 같은지 검증
+
+        - 작은 프레임은 맞춤에서 2배로 확대되므로, 화소가 같은지 보려면 픽셀 그대로를 고름
+        - 다른 방식은 100%를 넘는 확대에서 부드럽게 그리는 것이 의도된 동작
+        """
         full = self._marked_image()
         compared = _image(200, 100, "#00FF00")
+        self.canvas.set_magnify_filter("nearest")
         for mode in (MODE_SPLIT, MODE_TOGGLE, MODE_SIDE):
             with self.subTest(mode=mode):
                 self.canvas.set_mode(mode)
@@ -627,6 +632,61 @@ class CanvasSourceRectTests(GuiTestCase):
         self.assertIsNone(self.canvas._original_crop)
         self.assertEqual(self.canvas._reference_dimensions(), (400, 200))
         self.canvas.grab()
+
+
+class CanvasMagnifyFilterTests(GuiTestCase):
+    """확대 표시 방식이 렌더러로 전달되고 프레임을 다시 읽지 않고 다시 칠하는지"""
+
+    def setUp(self) -> None:
+        self.canvas = FrameCompareCanvas()
+        self.addCleanup(self.canvas.deleteLater)
+        self.canvas.resize(400, 200)
+        self.canvas.show()
+        _APP.processEvents()
+
+    def test_canvas_forwards_the_magnify_filter_to_the_renderer(self) -> None:
+        """캔버스가 지금 고른 확대 표시 방식을 draw_frame 인자로 넘기는지 검증"""
+        self.canvas.set_images(_image(400, 200), _image(400, 200, "#0000FF"))
+        # - GL 지원 프레임이 없을 때도 렌더러 호출 인자는 넘어가므로 가짜 렌더러로 확인
+        renderer = mock.MagicMock()
+        renderer.is_ready.return_value = True
+        frame = FramePayload.of_frame(QVideoFrame(_image(400, 200)))
+        self.canvas._original = frame
+        self.canvas._gl_renderer = renderer
+        with mock.patch(
+            "src.gui.dialogs.frame_compare_canvas.is_gl_supported_frame", return_value=True
+        ):
+            self.canvas.set_magnify_filter("lanczos")
+            self.assertEqual(self.canvas.magnify_filter(), "lanczos")
+            target = QImage(self.canvas.size(), QImage.Format.Format_RGB32)
+            painter = QPainter(target)
+            try:
+                self.canvas._paint_payload(painter, frame, 0.0, allow_gl=True)
+            finally:
+                painter.end()
+        forwarded = [call.kwargs["magnify_filter"] for call in renderer.draw_frame.call_args_list]
+        self.assertTrue(forwarded)
+        self.assertTrue(all(value == "lanczos" for value in forwarded))
+
+    def test_changing_the_option_repaints_without_setting_new_images(self) -> None:
+        """방식을 바꾸면 새 프레임을 받지 않고 다시 칠하고, 같은 값이면 다시 칠하지 않는지 검증"""
+        self.canvas.set_images(_image(400, 200), _image(400, 200, "#0000FF"))
+        original = self.canvas._original
+        compared = self.canvas._compared
+        repaints: list[int] = []
+        original_update = self.canvas.update
+
+        def record(*args: object) -> None:
+            repaints.append(1)
+            original_update(*args)
+
+        self.canvas.update = record
+        self.canvas.set_magnify_filter("bilinear")
+        self.canvas.set_magnify_filter("bilinear")
+        self.canvas.set_magnify_filter("nearest")
+        self.assertEqual(len(repaints), 2)
+        self.assertIs(self.canvas._original, original)
+        self.assertIs(self.canvas._compared, compared)
 
 
 class CanvasStageTests(GuiTestCase):

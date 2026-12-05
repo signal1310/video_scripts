@@ -409,6 +409,30 @@ class _TaskRunner:
         return self.running
 
 
+class _PreviewWindow:
+    """열린 미리 보기 창 대역"""
+
+    def __init__(self, owner: "_Preview") -> None:
+        self._owner = owner
+
+    def refresh_stage_style(self) -> None:
+        """무대 스타일 새로 고침 횟수 기록"""
+        self._owner.stage_refreshes += 1
+
+
+class _Preview:
+    """미리 보기 컨트롤러 대역. 내장 창과 무대 스타일 새로 고침 요청만 흉내 냄"""
+
+    def __init__(self) -> None:
+        self.stage_refreshes: int = 0
+        self.builtin_window: _PreviewWindow | None = None
+
+    def make_window(self) -> _PreviewWindow:
+        """열린 미리 보기 창을 붙임"""
+        self.builtin_window = _PreviewWindow(self)
+        return self.builtin_window
+
+
 class _Window:
     """메인 창 대역. 컨트롤러가 이름으로 찾는 비공개 구성 요소까지 제공"""
 
@@ -416,6 +440,7 @@ class _Window:
         self._session = _Session(state or AppState())
         self._encode = _Encode()
         self._theme_mgr = _Theme()
+        self._preview = _Preview()
         self.re_evaluate_calls: int = 0
         self.clear_analysis_view_calls: int = 0
         self.sync_calls: int = 0
@@ -1114,6 +1139,13 @@ class UiResetsTest(unittest.TestCase):
         state.ui.preview_frame_outline = True
         self.assertTrue(self.controller._general_display_changed())
 
+    def test_magnify_filter_counts_as_a_general_display_change(self) -> None:
+        """확대 표시 방식 변경을 일반 표시 설정 변경으로 보는지 검증"""
+        state = self.window._session.state
+        self.assertFalse(self.controller._general_display_changed())
+        state.ui.compare_magnify_filter = "nearest"
+        self.assertTrue(self.controller._general_display_changed())
+
     def test_general_display_reset_restores_the_stage_background_and_outline(self) -> None:
         """일반 표시 설정 초기화가 배경 색과 영상 테두리도 기본값으로 되돌리는지 검증"""
         state = self.window._session.state
@@ -1122,6 +1154,24 @@ class UiResetsTest(unittest.TestCase):
         self.controller._reset_general_display()
         self.assertEqual(state.ui.preview_background, "black")
         self.assertFalse(state.ui.preview_frame_outline)
+
+    def test_general_display_reset_restores_the_magnify_filter(self) -> None:
+        """일반 표시 설정 초기화가 확대 표시 방식을 선명하게(기본)로 되돌리는지 검증"""
+        state = self.window._session.state
+        state.ui.compare_magnify_filter = "lanczos"
+        self.controller._reset_general_display()
+        self.assertEqual(state.ui.compare_magnify_filter, "bicubic")
+
+    def test_general_display_reset_refreshes_the_open_preview_stage(self) -> None:
+        """일반 표시 설정 초기화가 열려 있는 미리 보기 창에 배경, 테두리, 확대 표시 방식을 다시 적용하는지 검증"""
+        self.window._preview.make_window()
+        self.controller._reset_general_display()
+        self.assertEqual(self.window._preview.stage_refreshes, 1)
+
+    def test_general_display_reset_without_a_preview_window_is_quiet(self) -> None:
+        """미리 보기 창을 만든 적이 없으면 초기화가 새로 고침을 요청하지 않는지 검증"""
+        self.controller._reset_general_display()
+        self.assertEqual(self.window._preview.stage_refreshes, 0)
 
     def test_shortcuts_are_reset(self) -> None:
         """사용자 지정 단축키를 지우고 컨트롤러에 적용하는지 검증"""

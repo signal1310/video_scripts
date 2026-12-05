@@ -163,6 +163,8 @@ class PreviewModeSwitcher(QObject):
         on_compare_top_bar_collapsed_changed: Callable[[bool], None] | None = None,
         apply_manual_target: Callable[[VideoEvaluation, str | None], bool] | None = None,
         cycle_background: Callable[[], str] | None = None,
+        magnify_filter: Callable[[], str] | None = None,
+        on_magnify_filter_changed: Callable[[str], None] | None = None,
         set_toggling_window_flag: Callable[[bool], None] | None = None,
     ) -> None:
         super().__init__(compare_page)
@@ -181,6 +183,8 @@ class PreviewModeSwitcher(QObject):
         self._on_compare_top_bar_collapsed_changed = on_compare_top_bar_collapsed_changed
         self._apply_manual_target = apply_manual_target
         self._cycle_background = cycle_background
+        self._get_magnify_filter = magnify_filter
+        self._on_magnify_filter_changed = on_magnify_filter_changed
         self._set_toggling_window_flag = set_toggling_window_flag
         self._compare_mode: bool = False
         self._view: FrameCompareView | None = None
@@ -293,6 +297,14 @@ class PreviewModeSwitcher(QObject):
         if self._view is not None:
             self._view.set_stage_style(background, outline)
 
+    def sync_magnify_filter(self) -> None:
+        """저장된 확대 표시 방식을 비교 뷰 캔버스와 상단 바 메뉴에 반영
+
+        - 설정 팝업 콤보에서 바꾼 값을 위쪽 메뉴 체크와 맞춤. 뷰가 없으면 만들 때 읽어 감
+        """
+        if self._view is not None:
+            self._view.sync_magnify_filter()
+
     def notice_area_global(self) -> QRect | None:
         """공용 토스트를 놓을 비교 캔버스 영역, 비교 모드가 아니면 None"""
         if not self._compare_mode or self._view is None:
@@ -355,6 +367,8 @@ class PreviewModeSwitcher(QObject):
                 on_collapsed_changed=self._on_compare_top_bar_collapsed_changed,
                 apply_manual_target=self._apply_manual_target,
                 cycle_background=self._cycle_background,
+                magnify_filter=self._get_magnify_filter,
+                on_magnify_filter_changed=self._on_magnify_filter_changed,
             )
             view.apply_theme(get_active_palette())
             view.set_stage_style(self._stage_background, self._stage_outline)

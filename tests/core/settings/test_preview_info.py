@@ -749,10 +749,23 @@ class PreviewSettingsPanelTests(GuiTestCase):
         self.assertEqual(len(self.changes), 2)
 
     def test_mode_and_layout_changes_are_written_to_state(self) -> None:
-        self._select(self._combo(2), INFO_MODE_DETAIL)
-        self._select(self._combo(3), INFO_LAYOUT_SINGLE_LINE)
+        self._select(self._combo(3), INFO_MODE_DETAIL)
+        self._select(self._combo(4), INFO_LAYOUT_SINGLE_LINE)
         self.assertEqual(self.ui.preview_info.mode, INFO_MODE_DETAIL)
         self.assertEqual(self.ui.preview_info.layout, INFO_LAYOUT_SINGLE_LINE)
+
+    def test_magnify_filter_row_writes_the_choice(self) -> None:
+        """확대 표시 방식 콤보가 기본값을 보여 주고 고른 값을 UI 상태에 쓰는지 검증"""
+        combo = self._combo(2)
+        self.assertEqual(combo.accessibleName(), "확대 표시 방식")
+        self.assertEqual(combo.currentData(), "bicubic")
+        self.assertEqual(
+            [combo.itemText(index) for index in range(combo.count())],
+            ["픽셀 그대로", "부드럽게", "선명하게 (기본)", "가장 선명하게"],
+        )
+        self._select(combo, "lanczos")
+        self.assertEqual(self.ui.compare_magnify_filter, "lanczos")
+        self.assertEqual(len(self.changes), 1)
 
     def _summary_box_by_key(self) -> dict[str, QCheckBox]:
         item_boxes = [box for box in self.panel.findChildren(QCheckBox) if box.objectName() != "PreviewStageOutlineCheck"]
@@ -822,9 +835,10 @@ class PreviewSettingsPanelTests(GuiTestCase):
         self.ui.preview_background = "gray"
         self.ui.preview_frame_outline = True
         self.panel.refresh()
-        self.assertEqual(self._combo(2).currentData(), INFO_MODE_SUMMARY)
+        self.assertEqual(self._combo(3).currentData(), INFO_MODE_SUMMARY)
         self.assertEqual(self._combo(0).currentData(), 10)
         self.assertEqual(self._combo(1).currentData(), "gray")
+        self.assertEqual(self._combo(2).currentData(), "bicubic")
         outline = next(
             box for box in self.panel.findChildren(QCheckBox) if box.objectName() == "PreviewStageOutlineCheck"
         )

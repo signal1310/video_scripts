@@ -128,6 +128,21 @@ class TestParseStateMapping(unittest.TestCase):
         self.assertEqual(copied.preview_background, "white")
         self.assertTrue(copied.preview_frame_outline)
 
+    def test_compare_magnify_filter_defaults_and_roundtrips(self) -> None:
+        """확대 표시 방식이 없거나 잘못된 값이면 선명하게(기본)로 되돌아가고 유효한 값은 저장 후 복원되는지 검증"""
+        self.assertEqual(_parse_ui().ui.compare_magnify_filter, "bicubic")
+        self.assertEqual(_parse_ui(compare_magnify_filter="lanczos").ui.compare_magnify_filter, "lanczos")
+        self.assertEqual(_parse_ui(compare_magnify_filter="nearest").ui.compare_magnify_filter, "nearest")
+        self.assertEqual(_parse_ui(compare_magnify_filter="").ui.compare_magnify_filter, "bicubic")
+        self.assertEqual(_parse_ui(compare_magnify_filter="cubic").ui.compare_magnify_filter, "bicubic")
+        self.assertEqual(_parse_ui(compare_magnify_filter=3).ui.compare_magnify_filter, "bicubic")
+        state = _parse_ui(compare_magnify_filter="bilinear")
+        text = render_state_jsonc(state)
+        self.assertIn('"compare_magnify_filter": "bilinear"', text)
+        restored = parse_state_mapping(json.loads(strip_jsonc_comments(text)))
+        self.assertEqual(restored.ui.compare_magnify_filter, "bilinear")
+        self.assertEqual(state.ui.copy().compare_magnify_filter, "bilinear")
+
     def test_compare_top_bar_collapsed_is_sanitized_and_roundtrips(self) -> None:
         """화질 비교 상단 바 접힘 상태가 기본값, 문자열 표기, 저장 후 복원에서 같은 값으로 유지되는지 검증"""
         self.assertFalse(_parse_ui().ui.compare_top_bar_collapsed)

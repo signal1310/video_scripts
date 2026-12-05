@@ -453,7 +453,7 @@ class PreviewController(QObject):
         return PreviewSettingsPopup(panel, parent)
 
     def _on_settings_changed(self) -> None:
-        """설정 패널의 변경을 저장 예약하고 열린 창의 정보 표시와 무대 배경을 갱신"""
+        """설정 패널의 변경을 저장 예약하고 열린 창의 정보 표시와 무대 배경, 확대 표시 방식을 갱신"""
         self._persist()
         if self._window is not None:
             self._window.refresh_info()
@@ -465,6 +465,14 @@ class PreviewController(QObject):
         ui.preview_background = next_stage_background(ui.preview_background)
         self._persist()
         return ui.preview_background
+
+    def _set_magnify_filter(self, magnify_filter: str) -> None:
+        """상단 바 메뉴에서 고른 확대 표시 방식을 저장
+
+        - 비교 뷰는 이미 스스로 캔버스와 메뉴 체크를 맞추므로 여기서는 저장만 함
+        """
+        self._get_ui().compare_magnify_filter = magnify_filter
+        self._persist()
 
     def _ensure_window(self) -> VideoPreviewWindow:
         """내장 창을 처음 요청할 때만 만들어 표와 설정 요청을 연결하고 소유자 정책을 적용"""
@@ -490,6 +498,8 @@ class PreviewController(QObject):
             on_compare_top_bar_collapsed_changed=self._on_compare_top_bar_collapsed_changed,
             get_stage_background=lambda: self._get_ui().preview_background,
             get_frame_outline=lambda: self._get_ui().preview_frame_outline,
+            get_magnify_filter=lambda: self._get_ui().compare_magnify_filter,
+            on_magnify_filter_changed=self._set_magnify_filter,
             cycle_background=self._cycle_preview_background,
             apply_compare_manual_target=self._compare_manual_target,
             apply_manual_active_frame=self._apply_manual_active_frame,

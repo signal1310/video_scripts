@@ -75,6 +75,12 @@ QToolButton#CompareApplyOutputButton:hover {{ background: {palette.media_track};
 QToolButton#CompareApplyOutputButton:disabled {{
     background: transparent; border: 1px solid {palette.media_track};
 }}
+QToolButton#CompareMagnifyButton {{
+    color: {palette.media_fg}; background: {palette.media_overlay_bg};
+    border: 1px solid {palette.media_track}; border-radius: {_RADII}; padding: 0px;
+}}
+QToolButton#CompareMagnifyButton:hover {{ background: {palette.media_track}; }}
+QToolButton#CompareMagnifyButton::menu-indicator {{ image: none; width: 0px; }}
 QWidget#CompareSegmented {{
     background: {palette.media_overlay_bg}; border: 1px solid {palette.media_track};
     border-radius: {_RADII};

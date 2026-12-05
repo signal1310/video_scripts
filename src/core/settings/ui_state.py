@@ -99,6 +99,38 @@ VALID_PREVIEW_BACKGROUNDS: tuple[str, ...] = (
 DEFAULT_PREVIEW_BACKGROUND: str = PREVIEW_BACKGROUND_BLACK
 # - 영상 바깥 경계 점선 표시. 기본은 꺼서 지금 화면을 바꾸지 않음
 DEFAULT_PREVIEW_FRAME_OUTLINE: bool = False
+
+# - 화질 비교 창에서 100% 이상으로 확대했을 때 원본과 결과를 그리는 방식(TERMINOLOGY.md 6.21절)
+COMPARE_MAGNIFY_NEAREST: str = "nearest"
+COMPARE_MAGNIFY_BILINEAR: str = "bilinear"
+COMPARE_MAGNIFY_BICUBIC: str = "bicubic"
+COMPARE_MAGNIFY_LANCZOS: str = "lanczos"
+VALID_COMPARE_MAGNIFY_FILTERS: tuple[str, ...] = (
+    COMPARE_MAGNIFY_NEAREST,
+    COMPARE_MAGNIFY_BILINEAR,
+    COMPARE_MAGNIFY_BICUBIC,
+    COMPARE_MAGNIFY_LANCZOS,
+)
+DEFAULT_COMPARE_MAGNIFY_FILTER: str = COMPARE_MAGNIFY_BICUBIC
+# - 설정 콤보, 상단 바 메뉴, 상태 저장이 같은 문구를 쓰도록 값과 표시 이름을 한 곳에서 정의
+COMPARE_MAGNIFY_FILTER_LABELS: dict[str, str] = {
+    COMPARE_MAGNIFY_NEAREST: "픽셀 그대로",
+    COMPARE_MAGNIFY_BILINEAR: "부드럽게",
+    COMPARE_MAGNIFY_BICUBIC: "선명하게 (기본)",
+    COMPARE_MAGNIFY_LANCZOS: "가장 선명하게",
+}
+COMPARE_MAGNIFY_FILTER_TIPS: dict[str, str] = {
+    COMPARE_MAGNIFY_NEAREST: "화소를 네모 그대로 키웁니다. 1:1 픽셀 비교에 알맞습니다.",
+    COMPARE_MAGNIFY_BILINEAR: "이웃 화소를 섞어 매끈하게 키웁니다. 윤곽이 조금 흐려집니다.",
+    COMPARE_MAGNIFY_BICUBIC: "윤곽을 살리면서 매끈하게 키웁니다.",
+    COMPARE_MAGNIFY_LANCZOS: "가장 또렷하게 키웁니다. 윤곽 주변에 얇은 테두리가 생길 수 있습니다.",
+}
+COMPARE_MAGNIFY_FILTER_TIP: str = (
+    "100% 이상으로 확대할 때 화면에 그리는 방식을 고릅니다. 인코딩 결과에는 영향이 없습니다."
+)
+COMPARE_MAGNIFY_FILTER_DESCRIPTION: str = (
+    "화질 비교 창에서 100% 이상으로 확대할 때만 그리는 방식이 바뀝니다. 인코딩 결과에는 영향이 없습니다."
+)
 # - 화질 비교 상단 조작 바의 접힘 상태는 창을 다시 열 때 이어서 적용
 DEFAULT_COMPARE_TOP_BAR_COLLAPSED: bool = False
 PREVIEW_VOLUME_MAX: int = 100
@@ -295,6 +327,12 @@ class UiState:
         default=DEFAULT_PREVIEW_FRAME_OUTLINE,
         metadata=setting_meta("미리 보기와 화질 비교 창 영상 바깥 경계에 점선을 그릴지 여부"),
     )
+    compare_magnify_filter: str = field(
+        default=DEFAULT_COMPARE_MAGNIFY_FILTER,
+        metadata=setting_meta(
+            '화질 비교 창에서 100% 이상 확대할 때 그리는 방식: "nearest" | "bilinear" | "bicubic" | "lanczos"'
+        ),
+    )
     compare_top_bar_collapsed: bool = field(
         default=DEFAULT_COMPARE_TOP_BAR_COLLAPSED,
         metadata=setting_meta("화질 비교 상단 조작 바를 접어 둘지 여부"),
@@ -346,6 +384,7 @@ class UiState:
             preview_always_on_top=self.preview_always_on_top,
             preview_background=self.preview_background,
             preview_frame_outline=self.preview_frame_outline,
+            compare_magnify_filter=self.compare_magnify_filter,
             compare_top_bar_collapsed=self.compare_top_bar_collapsed,
             recursive_scan=self.recursive_scan,
             show_setting_hints=self.show_setting_hints,

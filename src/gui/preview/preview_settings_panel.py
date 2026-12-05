@@ -35,7 +35,15 @@ from src.core.settings.preview_info import (
     INFO_SCALE_MIN,
     INFO_SCALE_STEP,
 )
-from src.core.settings.ui_state import VALID_PREVIEW_SEEK_SECONDS, UiState
+from src.core.settings.ui_state import (
+    COMPARE_MAGNIFY_FILTER_DESCRIPTION,
+    COMPARE_MAGNIFY_FILTER_LABELS,
+    COMPARE_MAGNIFY_FILTER_TIP,
+    COMPARE_MAGNIFY_FILTER_TIPS,
+    VALID_COMPARE_MAGNIFY_FILTERS,
+    VALID_PREVIEW_SEEK_SECONDS,
+    UiState,
+)
 from src.gui.media_stage import (
     STAGE_BACKGROUND_LABELS,
     STAGE_BACKGROUND_TIP,
@@ -128,6 +136,14 @@ class PreviewSettingsPanel(QWidget, ThemeAwareMixin):
             tuple((key, label) for key, label in STAGE_BACKGROUND_LABELS.items())
         )
         self._combo_background.setToolTip(STAGE_BACKGROUND_TIP)
+        self._combo_magnify = self._make_combo(
+            tuple((key, COMPARE_MAGNIFY_FILTER_LABELS[key]) for key in VALID_COMPARE_MAGNIFY_FILTERS)
+        )
+        self._combo_magnify.setToolTip(COMPARE_MAGNIFY_FILTER_TIP)
+        self._combo_magnify.setAccessibleName("확대 표시 방식")
+        self._label_magnify_desc = QLabel(COMPARE_MAGNIFY_FILTER_DESCRIPTION, self)
+        self._label_magnify_desc.setObjectName("SettingDesc")
+        self._label_magnify_desc.setWordWrap(True)
         self._check_outline = QCheckBox(self)
         self._check_outline.setObjectName("PreviewStageOutlineCheck")
         self._check_outline.setAccessibleName("영상 테두리")
@@ -155,6 +171,8 @@ class PreviewSettingsPanel(QWidget, ThemeAwareMixin):
         layout.addWidget(self._separator())
         layout.addLayout(self._row("배경 색", self._combo_background))
         layout.addLayout(self._row("영상 테두리", self._check_outline))
+        layout.addLayout(self._row("확대 표시 방식", self._combo_magnify))
+        layout.addWidget(self._label_magnify_desc)
         layout.addWidget(self._separator())
         layout.addLayout(self._row("정보 표시", self._combo_mode))
         layout.addLayout(self._row("정보 배치", self._combo_layout, self._btn_reset_position))
@@ -165,6 +183,7 @@ class PreviewSettingsPanel(QWidget, ThemeAwareMixin):
         self.refresh()
         self._combo_seek.currentIndexChanged.connect(self._on_seek_changed)
         self._combo_background.currentIndexChanged.connect(self._on_background_changed)
+        self._combo_magnify.currentIndexChanged.connect(self._on_magnify_changed)
         self._check_outline.toggled.connect(self._on_outline_toggled)
         self._combo_mode.currentIndexChanged.connect(self._on_mode_changed)
         self._combo_layout.currentIndexChanged.connect(self._on_layout_changed)
@@ -188,6 +207,12 @@ class PreviewSettingsPanel(QWidget, ThemeAwareMixin):
         info = ui.preview_info
         self._select(self._combo_seek, ui.preview_seek_seconds)
         self._select(self._combo_background, ui.preview_background)
+        self._select(self._combo_magnify, ui.compare_magnify_filter)
+        self._combo_magnify.setToolTip(
+            COMPARE_MAGNIFY_FILTER_TIPS.get(
+                ui.compare_magnify_filter, COMPARE_MAGNIFY_FILTER_TIP
+            )
+        )
         self._set_checked(self._check_outline, ui.preview_frame_outline)
         self._select(self._combo_mode, info.mode)
         self._select(self._combo_layout, info.layout)
@@ -327,6 +352,16 @@ class PreviewSettingsPanel(QWidget, ThemeAwareMixin):
     def _on_outline_toggled(self, checked: bool) -> None:
         """영상 테두리 체크를 UI 상태에 쓰고 변경을 알림"""
         self._get_ui().preview_frame_outline = checked
+        self.changed.emit()
+
+    def _on_magnify_changed(self, _index: int) -> None:
+        """확대 표시 방식 콤보를 UI 상태에 쓰고 변경을 알림
+
+        - 이 값은 화질 비교 창이 100% 이상으로 확대할 때만 쓰고 인코딩에는 쓰지 않음
+        """
+        key = str(self._combo_magnify.currentData())
+        self._get_ui().compare_magnify_filter = key
+        self._combo_magnify.setToolTip(COMPARE_MAGNIFY_FILTER_TIPS.get(key, COMPARE_MAGNIFY_FILTER_TIP))
         self.changed.emit()
 
     def _on_mode_changed(self, _index: int) -> None:

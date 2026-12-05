@@ -101,15 +101,11 @@ _DIALOG_DEFAULT_HEIGHT: int = 620
 _DIALOG_MIN_WIDTH: int = 460
 _DIALOG_MIN_HEIGHT: int = 420
 _SEARCH_PLACEHOLDER: str = "설정 이름, 설명 검색..."
-_PIN_TOOLTIP: str = (
-    "설정 창을 앱의 다른 창보다 위에 고정합니다. 다른 프로그램 창은 가리지 않습니다."
-)
+_PIN_TOOLTIP: str = "설정 창을 앱의 다른 창보다 위에 고정합니다. 다른 프로그램 창은 가리지 않습니다."
 _UNPIN_TOOLTIP: str = "항상 위에 표시를 풀어 앱의 다른 창 뒤로 갈 수 있게 합니다."
 _HELP_TOOLTIP: str = "사용 가이드를 엽니다. (F1)"
 _INTERNAL_REFERENCE_TEXT: str = "내부 기준값 보기"
-_INTERNAL_REFERENCE_TOOLTIP: str = (
-    "사용 가이드 판정 원리 탭의 내부 고정 기준값 안내로 이동합니다."
-)
+_INTERNAL_REFERENCE_TOOLTIP: str = "사용 가이드 판정 원리 탭의 내부 고정 기준값 안내로 이동합니다."
 _INTERNAL_REFERENCE_ANCHOR: str = "internal-thresholds"
 _NO_RESULT_TEXT: str = "일치하는 설정이 없습니다."
 
@@ -750,6 +746,7 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
         mine.preview_always_on_top = ui.preview_always_on_top
         mine.preview_background = ui.preview_background
         mine.preview_frame_outline = ui.preview_frame_outline
+        mine.compare_magnify_filter = ui.compare_magnify_filter
         mine.compare_top_bar_collapsed = ui.compare_top_bar_collapsed
         mine.preview_info = replace(
             ui.preview_info,

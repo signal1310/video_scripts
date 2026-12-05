@@ -118,6 +118,8 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         *,
         get_stage_background: Callable[[], str] | None = None,
         get_frame_outline: Callable[[], bool] | None = None,
+        get_magnify_filter: Callable[[], str] | None = None,
+        on_magnify_filter_changed: Callable[[str], None] | None = None,
         cycle_background: Callable[[], str] | None = None,
         get_compare_top_bar_collapsed: Callable[[], bool] | None = None,
         on_compare_top_bar_collapsed_changed: Callable[[bool], None] | None = None,
@@ -233,6 +235,8 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
             on_compare_top_bar_collapsed_changed=on_compare_top_bar_collapsed_changed,
             apply_manual_target=apply_compare_manual_target,
             cycle_background=self._cycle_stage_background,
+            magnify_filter=get_magnify_filter,
+            on_magnify_filter_changed=on_magnify_filter_changed,
             set_toggling_window_flag=self._set_toggling_window_flag,
         )
         self._audio_sync = preview_modes.PreviewAudioSync(
@@ -397,12 +401,8 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         """비교 모드 전환 담당의 신호를 창의 재생기, 저장값, 알림에 연결"""
         modes = self._modes
         modes.step_requested.connect(self.step_requested)
-        modes.position_changed.connect(
-            lambda sec: self._controls.set_position(round(sec * _MS_PER_SECOND))
-        )
-        modes.duration_changed.connect(
-            lambda sec: self._controls.set_duration(round(sec * _MS_PER_SECOND))
-        )
+        modes.position_changed.connect(lambda sec: self._controls.set_position(round(sec * _MS_PER_SECOND)))
+        modes.duration_changed.connect(lambda sec: self._controls.set_duration(round(sec * _MS_PER_SECOND)))
         modes.playing_changed.connect(self._controls.set_playing)
         modes.rate_changed.connect(self._on_compare_rate_changed)
         modes.mute_toggled.connect(self._audio_sync.on_mute_toggled)
@@ -490,8 +490,9 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         return (width, height)
 
     def refresh_stage_style(self) -> None:
-        """배경 색과 영상 테두리 설정을 두 모드에 바로 반영"""
+        """바뀐 배경 색, 영상 테두리, 확대 표시 방식을 두 모드에 바로 반영"""
         self._apply_stage_style()
+        self._modes.sync_magnify_filter()
 
     def _apply_stage_style(self) -> None:
         """저장된 배경 색과 영상 테두리를 무대, 창 배경, 비교 모드에 함께 반영
@@ -996,4 +997,3 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         info = self._video_info
         info_fps = 0.0 if info is None else float(info.ev.video.fps)
         return preview_modes.resolve_preview_frame_rate(self._player, info_fps)
-

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from PyQt6.QtCore import QRect, QRectF
-from PyQt6.QtGui import QOpenGLContext, QVector4D
+from PyQt6.QtGui import QOpenGLContext, QVector2D, QVector4D
 from PyQt6.QtMultimedia import QVideoFrame, QVideoFrameFormat
 from PyQt6.QtOpenGL import (
     QOpenGLShader,
@@ -23,6 +23,14 @@ from PyQt6.QtOpenGL import (
 )
 
 from src.core.analysis.frame_compare import device_ratio, to_display_scale
+from src.core.settings.ui_state import (
+    COMPARE_MAGNIFY_BICUBIC,
+    COMPARE_MAGNIFY_BILINEAR,
+    COMPARE_MAGNIFY_LANCZOS,
+    COMPARE_MAGNIFY_NEAREST,
+    DEFAULT_COMPARE_MAGNIFY_FILTER,
+    VALID_COMPARE_MAGNIFY_FILTERS,
+)
 from src.gui.dialogs.frame_compare_player import frame_display_size
 
 # - 슬롯 번호: 원본과 비교 대상을 각자 텍스처 3장으로 유지해 분할선 드래그, 확대, 이동 시 재업로드를 생략
@@ -75,6 +83,12 @@ GL_SCISSOR_TEST: int = 0x0C11
 GL_BLEND: int = 0x0BE2
 GL_TRIANGLE_STRIP: int = 0x0005
 
+# - 프래그먼트 셰이더 샘플링 방식(uMagnifyMode 유니폼 값)
+MAGNIFY_MODE_NEAREST: int = 0
+MAGNIFY_MODE_LINEAR: int = 1
+MAGNIFY_MODE_BICUBIC: int = 2
+MAGNIFY_MODE_LANCZOS: int = 3
+
 _VERTEX_SHADER_SRC: str = """
 #version 120
 attribute vec2 aPos;
@@ -96,6 +110,9 @@ uniform int uRotation;
 uniform int uColorMatrix;
 uniform int uFullRange;
 uniform vec4 uViewportUv;
+uniform int uMagnifyMode;
+uniform vec2 uTexel0;
+uniform vec2 uTexel1;
 varying vec2 vTex;
 
 vec2 apply_rotation(vec2 t, int deg) {
@@ -105,19 +122,93 @@ vec2 apply_rotation(vec2 t, int deg) {
     return t;
 }
 
+float cubic_weight(float x) {
+    float ax = abs(x);
+    if (ax <= 1.0) return (1.5 * ax - 2.5) * ax * ax + 1.0;
+    if (ax < 2.0) return ((-0.5 * ax + 2.5) * ax - 4.0) * ax + 2.0;
+    return 0.0;
+}
+
+float sinc_weight(float x) {
+    float px = 3.14159265 * x;
+    if (abs(px) < 0.00001) return 1.0;
+    return sin(px) / px;
+}
+
+float lanczos_weight(float x) {
+    float ax = abs(x);
+    if (ax >= 3.0) return 0.0;
+    return sinc_weight(x) * sinc_weight(x / 3.0);
+}
+
+// - 탭 좌표를 뷰포트 안쪽 반 텍셀 경계로 자름. 크롭 경계나 패딩 밖 화소를 섞지 않게 함
+vec2 clamp_tap(vec2 tc, vec4 vp, vec2 texel) {
+    vec2 lo = vp.xy + texel * 0.5;
+    vec2 hi = vp.xy + vp.zw - texel * 0.5;
+    return clamp(tc, min(lo, hi), max(lo, hi));
+}
+
+// - 쌍삼차(Catmull-Rom) 4x4 탭. 텍스처 좌표계에서 탭 간격은 평면 텍셀 크기임
+vec4 sample_bicubic(sampler2D tex, vec2 uv, vec2 texel, vec4 vp) {
+    vec2 pos = uv / texel - 0.5;
+    vec2 base = floor(pos);
+    vec2 frac = pos - base;
+    vec4 acc = vec4(0.0);
+    float total = 0.0;
+    for (int j = -1; j <= 2; j++) {
+        float wy = cubic_weight(float(j) - frac.y);
+        for (int i = -1; i <= 2; i++) {
+            float wx = cubic_weight(float(i) - frac.x);
+            float w = wx * wy;
+            vec2 tc = clamp_tap((base + vec2(float(i), float(j)) + 0.5) * texel, vp, texel);
+            acc += texture2D(tex, tc) * w;
+            total += w;
+        }
+    }
+    return acc / max(total, 0.00001);
+}
+
+// - 란초스 3엽 6x6 탭. 쌍삼차보다 윤곽이 또렷하고 주변에 얇은 테두리가 생길 수 있음
+vec4 sample_lanczos(sampler2D tex, vec2 uv, vec2 texel, vec4 vp) {
+    vec2 pos = uv / texel - 0.5;
+    vec2 base = floor(pos);
+    vec2 frac = pos - base;
+    vec4 acc = vec4(0.0);
+    float total = 0.0;
+    for (int j = -2; j <= 3; j++) {
+        float wy = lanczos_weight(float(j) - frac.y);
+        if (wy == 0.0) continue;
+        for (int i = -2; i <= 3; i++) {
+            float wx = lanczos_weight(float(i) - frac.x);
+            if (wx == 0.0) continue;
+            float w = wx * wy;
+            vec2 tc = clamp_tap((base + vec2(float(i), float(j)) + 0.5) * texel, vp, texel);
+            acc += texture2D(tex, tc) * w;
+            total += w;
+        }
+    }
+    return acc / max(total, 0.00001);
+}
+
+vec4 sample_plane(sampler2D tex, vec2 uv, vec2 texel, int mode, vec4 vp) {
+    if (mode == 2) return sample_bicubic(tex, uv, texel, vp);
+    if (mode == 3) return sample_lanczos(tex, uv, texel, vp);
+    return texture2D(tex, uv);
+}
+
 void main() {
     vec2 rot_uv = apply_rotation(vTex, uRotation);
     vec2 uv = uViewportUv.xy + rot_uv * uViewportUv.zw;
-    float y = texture2D(uPlane0, uv).r;
+    float y = sample_plane(uPlane0, uv, uTexel0, uMagnifyMode, uViewportUv).r;
     float u;
     float v;
     if (uFormat == 1) {
-        vec4 uv_sample = texture2D(uPlane1, uv);
+        vec4 uv_sample = sample_plane(uPlane1, uv, uTexel1, uMagnifyMode, uViewportUv);
         u = uv_sample.r;
         v = uv_sample.a;
     } else {
-        u = texture2D(uPlane1, uv).r;
-        v = texture2D(uPlane2, uv).r;
+        u = sample_plane(uPlane1, uv, uTexel1, uMagnifyMode, uViewportUv).r;
+        v = sample_plane(uPlane2, uv, uTexel1, uMagnifyMode, uViewportUv).r;
     }
     float yy;
     float uu;
@@ -423,6 +514,43 @@ def should_smooth_scale(scale: float, dpr: float) -> bool:
     return to_display_scale(scale, dpr) < 1.0
 
 
+def sanitize_magnify_filter(magnify_filter: str) -> str:
+    """저장된 확대 표시 방식이 목록에 없으면 선명하게(기본)로 되돌림"""
+    return magnify_filter if magnify_filter in VALID_COMPARE_MAGNIFY_FILTERS else DEFAULT_COMPARE_MAGNIFY_FILTER
+
+
+def magnify_texture_linear(scale: float, dpr: float, magnify_filter: str) -> bool:
+    """텍스처 하드웨어 보간(GLenum)을 켤지 판정
+
+    - 100% 미만(축소)은 선택과 관계없이 지금처럼 선형 보간을 씀
+    - 100% 이상에서는 픽셀 그대로만 최근접을 쓰고, 나머지는 셰이더 탭이
+      하드웨어 보간 위치를 활용하도록 선형을 유지함
+    """
+    if should_smooth_scale(scale, dpr):
+        return True
+    return sanitize_magnify_filter(magnify_filter) != COMPARE_MAGNIFY_NEAREST
+
+
+def magnify_shader_mode(scale: float, dpr: float, magnify_filter: str) -> int:
+    """프래그먼트 셰이더가 평면을 샘플링하는 방식(0=한 점, 1=하드웨어 보간)
+
+    - 100% 미만은 하드웨어 선형 보간 한 점 샘플로 기존 축소 화면을 그대로 유지
+    - 100% 이상에서 쌍삼차(Catmull-Rom)와 란초스만 탭을 늘린 커널을 씀
+    """
+    if should_smooth_scale(scale, dpr):
+        return MAGNIFY_MODE_LINEAR
+    chosen = sanitize_magnify_filter(magnify_filter)
+    if chosen == COMPARE_MAGNIFY_NEAREST:
+        return MAGNIFY_MODE_NEAREST
+    if chosen == COMPARE_MAGNIFY_BILINEAR:
+        return MAGNIFY_MODE_LINEAR
+    if chosen == COMPARE_MAGNIFY_LANCZOS:
+        return MAGNIFY_MODE_LANCZOS
+    if chosen == COMPARE_MAGNIFY_BICUBIC:
+        return MAGNIFY_MODE_BICUBIC
+    return MAGNIFY_MODE_LINEAR
+
+
 def plane_upload_specs(pixel_format: QVideoFrameFormat.PixelFormat, width: int, height: int) -> tuple[PlaneUploadSpec, ...]:
     """픽셀 포맷과 프레임 크기에 따른 텍스처 평면별 업로드 규격"""
     chroma_w = width // 2
@@ -437,6 +565,17 @@ def plane_upload_specs(pixel_format: QVideoFrameFormat.PixelFormat, width: int, 
         PlaneUploadSpec(1, chroma_w, chroma_h, GL_LUMINANCE, 1),
         PlaneUploadSpec(2, chroma_w, chroma_h, GL_LUMINANCE, 1),
     )
+
+
+def _plane_texel_size(slot: _TextureSlot, plane_index: int) -> QVector2D:
+    """평면 텍스처 한 화소가 정규화 UV에서 차지하는 크기(1/너비, 1/높이)
+
+    - 셰이더 커널 탭 간격으로 씀. 업로드 전이거나 크기가 0이면 화면을 바꾸지 않는 0으로 둠
+    """
+    width, height, _gl_format = slot.plane_specs[plane_index]
+    if width <= 0 or height <= 0:
+        return QVector2D(0.0, 0.0)
+    return QVector2D(1.0 / width, 1.0 / height)
 
 
 def _default_gl_factory(context: QOpenGLContext) -> GLFunctionsProtocol | None:
@@ -600,17 +739,21 @@ class CompareGLRenderer:
         finally:
             frame.unmap()
 
-    def _apply_filter(self, slot: _TextureSlot, *, smooth: bool) -> None:
-        """축소 시 선형 보간, 1:1 이상 확대 시 최근접 보간으로 전환"""
+    def _apply_filter(self, slot: _TextureSlot, *, linear: bool) -> None:
+        """축소나 부드러운 확대는 선형 보간, 픽셀 그대로 확대는 최근접 보간으로 전환
+
+        - 셰이더 커널(쌍삼차, 란초스)도 하드웨어 보간 위치를 쓰므로 선형을 유지함
+        - 같은 값이면 텍스처 매개변수를 다시 설정하지 않아 분할선 드래그, 이동에서 비용이 없음
+        """
         gl = self._gl
-        if gl is None or slot.filter_linear == smooth:
+        if gl is None or slot.filter_linear == linear:
             return
-        mode = GL_LINEAR if smooth else GL_NEAREST
+        mode = GL_LINEAR if linear else GL_NEAREST
         for tid in slot.textures:
             gl.glBindTexture(GL_TEXTURE_2D, tid)
             gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mode)
             gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mode)
-        slot.filter_linear = smooth
+        slot.filter_linear = linear
 
     def draw_frame(
         self,
@@ -625,11 +768,15 @@ class CompareGLRenderer:
         widget_height: float,
         dpr: float,
         scale: float,
+        magnify_filter: str = DEFAULT_COMPARE_MAGNIFY_FILTER,
     ) -> bool:
         """지정 슬롯의 프레임을 대상 사각형과 클립 영역에 GPU 셰이더로 그림
 
-        - 보간 여부는 원본 화소 대 장치 화소 비로 정함. 1:1에서는 원본 화소 1개가
-          장치 화소 1개에 대응하므로 최근접 보간을 써 1:1 픽셀 비교를 보존함
+        - 100% 미만 축소는 선택과 관계없이 선형 보간 한 점 샘플로 그려 지금 화면을 유지함
+        - 100% 이상은 `magnify_filter`를 따라 최근접, 하드웨어 선형, 쌍삼차, 란초스 중 하나로 그림.
+          쌍삼차와 란초스는 YUV 평면을 커널로 샘플링한 뒤 RGB로 바꿈
+        - 셰이더 컴파일에 실패하면 렌더러가 준비되지 않아 호출 쪽이 부드럽게(선형) 폴백으로 그리므로,
+          알 수 없는 값도 선형으로 다룸
         """
         gl = self._gl
         program = self._program
@@ -640,7 +787,8 @@ class CompareGLRenderer:
         slot = self._slots[slot_index]
         if not self._upload_slot(slot, frame, generation):
             return False
-        self._apply_filter(slot, smooth=should_smooth_scale(scale, dpr))
+        self._apply_filter(slot, linear=magnify_texture_linear(scale, dpr, magnify_filter))
+        magnify_mode = magnify_shader_mode(scale, dpr, magnify_filter)
 
         fb_scale = device_ratio(dpr)
         fb_w = max(round(widget_width * fb_scale), 1)
@@ -676,6 +824,9 @@ class CompareGLRenderer:
         program.setUniformValue("uColorMatrix", slot.color_matrix)
         program.setUniformValue("uFullRange", slot.full_range)
         program.setUniformValue("uViewportUv", QVector4D(vp_u0, vp_v0, vp_uw, vp_vh))
+        program.setUniformValue("uMagnifyMode", magnify_mode)
+        program.setUniformValue("uTexel0", _plane_texel_size(slot, 0))
+        program.setUniformValue("uTexel1", _plane_texel_size(slot, 1))
 
         gl.glBegin(GL_TRIANGLE_STRIP)
         gl.glVertexAttrib2f(1, u0, v1)

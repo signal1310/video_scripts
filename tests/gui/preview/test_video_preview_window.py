@@ -407,6 +407,7 @@ class PreviewStageStyleTests(GuiTestCase):
             PreviewPositionMemory(),
             get_stage_background=lambda: state.preview_background,
             get_frame_outline=lambda: state.preview_frame_outline,
+            get_magnify_filter=lambda: state.compare_magnify_filter,
         )
         self.addCleanup(window.deleteLater)
         self.addCleanup(window.hide)
@@ -452,6 +453,71 @@ class PreviewStageStyleTests(GuiTestCase):
         window.apply_theme(DARK_PALETTE)
         self.assertEqual(window._modes._stage_background, "gray")
         self.assertTrue(window._modes._stage_outline)
+
+
+    def test_refresh_stage_style_also_forwards_the_magnify_filter(self) -> None:
+        """설정 팝업에서 바꾼 확대 표시 방식이 새로 고침 때 열린 비교 뷰 캔버스에 반영되는지 검증"""
+        state = UiState()
+        window = self._window(state)
+        window.set_compare_extractor(_Extractor())
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "clip.mp4")
+            with open(path, "wb") as handle:
+                handle.write(b"not a real video")
+            window.show_path(path)
+            _APP.processEvents()
+            window.show_compare_session(_compare_session(path))
+            _APP.processEvents()
+            view = window._modes.view
+            assert view is not None
+            self.assertEqual(view._canvas.magnify_filter(), "bicubic")
+            state.compare_magnify_filter = "lanczos"
+            window.refresh_stage_style()
+            self.assertEqual(view._canvas.magnify_filter(), "lanczos")
+
+
+class PreviewMagnifyFilterPanelTests(GuiTestCase):
+    """설정 팝업의 확대 표시 방식 콤보가 저장값을 보여 주고 바꾼 값을 상태와 변경 신호에 반영하는지"""
+
+    def _panel(self, state: UiState) -> tuple[PreviewSettingsPanel, list[int]]:
+        panel = PreviewSettingsPanel(lambda: state, ClassifierConfig)
+        self.addCleanup(panel.deleteLater)
+        changes: list[int] = []
+        panel.changed.connect(lambda: changes.append(1))
+        return panel, changes
+
+    def test_combo_shows_the_stored_value_and_writes_the_change(self) -> None:
+        state = UiState()
+        state.compare_magnify_filter = "bilinear"
+        panel, changes = self._panel(state)
+        combo = panel._combo_magnify
+        self.assertEqual(combo.accessibleName(), "확대 표시 방식")
+        self.assertEqual(
+            combo.toolTip(),
+            "이웃 화소를 섞어 매끈하게 키웁니다. 윤곽이 조금 흐려집니다.",
+        )
+        self.assertEqual(combo.currentData(), "bilinear")
+        self.assertEqual(
+            [combo.itemText(index) for index in range(combo.count())],
+            ["픽셀 그대로", "부드럽게", "선명하게 (기본)", "가장 선명하게"],
+        )
+        combo.setCurrentIndex(combo.findData("lanczos"))
+        self.assertEqual(state.compare_magnify_filter, "lanczos")
+        self.assertEqual(len(changes), 1)
+        self.assertEqual(combo.toolTip(), "가장 또렷하게 키웁니다. 윤곽 주변에 얇은 테두리가 생길 수 있습니다.")
+
+    def test_refresh_reads_the_state_without_emitting_change(self) -> None:
+        """새로 고침이 콤보 값과 툴팁을 저장값에 맞추고 변경 신호는 내보내지 않는지 검증"""
+        state = UiState()
+        panel, changes = self._panel(state)
+        state.compare_magnify_filter = "nearest"
+        panel.refresh()
+        self.assertEqual(panel._combo_magnify.currentData(), "nearest")
+        self.assertEqual(
+            panel._combo_magnify.toolTip(),
+            "화소를 네모 그대로 키웁니다. 1:1 픽셀 비교에 알맞습니다.",
+        )
+        self.assertEqual(changes, [])
 
 
 class PreviewStageShortcutTests(GuiTestCase):

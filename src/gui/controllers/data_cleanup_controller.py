@@ -89,6 +89,8 @@ ENCODE_ATTR: str = "_encode"
 THEME_ATTR: str = "_theme_mgr"
 RE_EVALUATE_ATTR: str = "_re_evaluate_async"
 CLEAR_ANALYSIS_VIEW_ATTR: str = "_clear_analysis_view"
+PREVIEW_ATTR: str = "_preview"
+REFRESH_STAGE_STYLE_ATTR: str = "refresh_stage_style"
 
 SYNC_WIDGETS_ATTR: str = "_sync_widgets_from_session"
 USER_RESIZED_NAME_ATTR: str = "_user_resized_name_col"
@@ -157,6 +159,7 @@ class DataCleanupDeps:
     re_evaluate: Callable[[], None]
     # - 분석 캐시를 지우면 메모리 재평가가 결과를 못 만들므로 창의 분석 뷰를 직접 비울 때 씀
     clear_analysis_view: Callable[[], None] | None
+    refresh_preview_stage_style: Callable[[], None]
     set_status: Callable[[str], None]
     is_analysis_busy: Callable[[], bool]
 
@@ -164,6 +167,18 @@ class DataCleanupDeps:
 def _member(owner: object, name: str) -> Any:
     """이름으로 메인 창 구성 요소 조회. 창 모듈과의 임포트 순환을 피하려고 이름으로 받음"""
     return getattr(owner, name, None)
+
+
+def _refresh_preview_stage_style(window: object) -> None:
+    """열린 미리 보기 창에 바뀐 배경 색, 영상 테두리, 확대 표시 방식을 다시 적용
+
+    - 창은 처음 미리 보기 때 만들어지므로 없으면 아무 것도 하지 않고, 다음에 만들 때 저장값을 읽음
+    """
+    preview = _member(window, PREVIEW_ATTR)
+    preview_window = _member(preview, "builtin_window")
+    refresh = _member(preview_window, REFRESH_STAGE_STYLE_ATTR)
+    if callable(refresh):
+        refresh()
 
 
 def _resolve_deps(window: CleanupWindowPort) -> DataCleanupDeps:
@@ -187,6 +202,7 @@ def _resolve_deps(window: CleanupWindowPort) -> DataCleanupDeps:
         sync_widgets=cast("Callable[[], None]", _member(window, SYNC_WIDGETS_ATTR)),
         re_evaluate=cast("Callable[[], None]", _member(window, RE_EVALUATE_ATTR)),
         clear_analysis_view=cast("Callable[[], None] | None", _member(window, CLEAR_ANALYSIS_VIEW_ATTR)),
+        refresh_preview_stage_style=lambda: _refresh_preview_stage_style(window),
         set_status=window.set_status_text,
         is_analysis_busy=window.task_runner.is_running,
     )
@@ -510,6 +526,7 @@ class DataCleanupController:
             or ui.preview_always_on_top != base_ui.preview_always_on_top
             or ui.preview_background != base_ui.preview_background
             or ui.preview_frame_outline != base_ui.preview_frame_outline
+            or ui.compare_magnify_filter != base_ui.compare_magnify_filter
             or ui.compare_top_bar_collapsed != base_ui.compare_top_bar_collapsed
         )
 
@@ -620,6 +637,7 @@ class DataCleanupController:
         ui.preview_always_on_top = base_ui.preview_always_on_top
         ui.preview_background = base_ui.preview_background
         ui.preview_frame_outline = base_ui.preview_frame_outline
+        ui.compare_magnify_filter = base_ui.compare_magnify_filter
         ui.compare_top_bar_collapsed = base_ui.compare_top_bar_collapsed
         ui.preview_info = base_ui.preview_info
         ui.recursive_scan = base_ui.recursive_scan
@@ -628,6 +646,8 @@ class DataCleanupController:
         deps.table_display.set_compact(base_ui.compact_table)
         deps.theme.set_mode(DEFAULT_THEME_MODE)
         deps.sync_widgets()
+        # - 열려 있는 비교 뷰는 스스로 값을 다시 읽지 않으므로 배경, 테두리, 확대 표시 방식을 다시 적용
+        deps.refresh_preview_stage_style()
         self._apply_config_reset()
 
     def _reset_shortcuts(self) -> None:

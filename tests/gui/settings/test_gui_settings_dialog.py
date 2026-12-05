@@ -3,12 +3,14 @@
 import os
 import tempfile
 import unittest
+from collections.abc import Callable
 from dataclasses import fields
 from typing import Any, cast
 from unittest.mock import patch
 
-from PyQt6.QtCore import QEvent, QObject
+from PyQt6.QtCore import QEvent, QObject, Qt
 from PyQt6.QtGui import QFont
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -39,13 +41,14 @@ from src.core.config import (
 )
 from src.core.paths import ROOTDIR_FILENAME, get_root_dir
 from src.core.quality_target import (
-    expected_output_kbps_for_quality,
     quality_for_expected_output_kbps,
 )
 from src.core.settings.app_state import CONFIG_FILENAME, DATA_DIR_NAME, AppState, load_app_state, save_app_state
 from src.core.settings.ui_state import UiFilterState, UiState
 from src.gui.settings.baseline_bitrate_link import (
     EXPECTED_BITRATE_ROW_KEY,
+    bitrate_range_for_encoder,
+    display_kbps,
     snap_quality,
 )
 from src.gui.settings.setting_row import resolve_field_default
@@ -64,6 +67,9 @@ from src.gui.theme import ThemeManager
 from tests._gui_settings_base import GuiSettingsTestCase, count_pixels_by_lightness
 
 _APP = QApplication.instance() or QApplication([])
+# - PyQt6 스텁이 QTest 키 전송을 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
+_send_key_clicks: Callable[..., None] = QTest.keyClicks
+_send_key_click: Callable[..., None] = QTest.keyClick
 
 
 def _general_keys() -> set[str]:
@@ -761,27 +767,26 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         dialog, _root, state_path = self._isolated_dialog()
         link = dialog.criteria_panel.baseline_link
         base_target = dialog._cfg.bitrate_model.base_target_kbps
-        self.assertEqual(link.bitrate_spin.value(), round(
-            expected_output_kbps_for_quality(
+        self.assertEqual(
+            link.bitrate_spin.value(),
+            display_kbps(
                 dialog._cfg.encode.baseline_cq,
                 dialog._cfg.encode.encode_codec,
                 base_target,
-            )
-        ))
-
-        # 화질 기준값을 바꾸면 예상 출력 비트레이트 표시만 따라 바뀜
-        _set_row(dialog, "analysis.encode.baseline_cq", 19.0)
-        self.assertAlmostEqual(dialog._cfg.encode.baseline_cq, 19.0, places=1)
-        self.assertEqual(
-            link.bitrate_spin.value(),
-            round(
-                expected_output_kbps_for_quality(
-                    19.0, dialog._cfg.encode.encode_codec, base_target
-                )
             ),
         )
 
-        # 예상 출력 비트레이트를 바꾸면 화질 기준값이 0.5 눈금으로 저장됨
+        # 화질 기준값을 바꾸면 예상 출력 비트레이트 표시만 따라 바뀜
+        _set_row(dialog, "analysis.encode.baseline_cq", 19.0)
+        self.assertAlmostEqual(dialog._cfg.encode.baseline_cq, 19.0, places=2)
+        self.assertEqual(
+            link.bitrate_spin.value(),
+            display_kbps(
+                19.0, dialog._cfg.encode.encode_codec, base_target
+            ),
+        )
+
+        # 예상 출력 비트레이트를 바꾸면 화질 기준값이 0.25 눈금으로 저장됨
         link.bitrate_spin.setValue(6000)
         stored = dialog._cfg.encode.baseline_cq
         self.assertAlmostEqual(
@@ -791,15 +796,41 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
                     6000.0, dialog._cfg.encode.encode_codec, base_target
                 )
             ),
-            places=1,
+            places=2,
         )
         saved = self._read_saved(state_path)
-        self.assertAlmostEqual(saved["analysis"]["encode"]["baseline_cq"], stored, places=1)
+        self.assertAlmostEqual(saved["analysis"]["encode"]["baseline_cq"], stored, places=2)
         # 표시 행은 저장 파일의 설정 키로 남지 않음(ui는 화면 상태라 따로 저장됨)
         self.assertNotIn("expected_output_kbps", saved["analysis"]["encode"])
         self.assertNotIn(
             "expected_output_kbps", str(saved.get("analysis", {}))
         )
+
+    def test_out_of_range_bitrate_typed_with_real_keys_is_clamped_and_noticed(self) -> None:
+        """예상 출력 비트레이트 행에서 범위 밖 값을 실제 키로 입력하고 Enter를 눌러도 보정과 안내가 되는지 검증"""
+        dialog, _root, _state_path = self._isolated_dialog()
+        link = dialog.criteria_panel.baseline_link
+        row = dialog.criteria_panel.standard_rows[EXPECTED_BITRATE_ROW_KEY]
+        low, _high = bitrate_range_for_encoder(
+            dialog._cfg.encode.encode_codec, dialog._cfg.bitrate_model.base_target_kbps
+        )
+        self.assertEqual(row.lbl_notice.text(), "")
+
+        edit = link.bitrate_spin.edit
+        link.bitrate_spin.show()
+        self.addCleanup(link.bitrate_spin.close)
+        _APP.processEvents()
+        edit.setFocus()
+        _APP.processEvents()
+        edit.selectAll()
+        _send_key_clicks(edit, "700")
+        _send_key_click(edit, Qt.Key.Key_Return)
+
+        self.assertEqual(link.bitrate_spin.value(), low)
+        self.assertEqual(edit.text(), str(low))
+        self.assertIn("700 kbps", row.lbl_notice.text())
+        self.assertIn("밖이라", row.lbl_notice.text())
+        self.assertFalse(row.lbl_notice.isHidden())
 
     def test_out_of_range_bitrate_input_shows_an_inline_notice(self) -> None:
         """예상 출력 비트레이트 행이 범위를 벗어난 입력을 조정했을 때 행 아래에 안내를 남기는지 검증"""
@@ -835,11 +866,11 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         _APP.processEvents()
 
         link = dialog.criteria_panel.baseline_link
-        self.assertAlmostEqual(dialog._cfg.encode.baseline_cq, before_quality, places=1)
-        self.assertAlmostEqual(link._quality_spin.value(), before_quality, places=1)
+        self.assertAlmostEqual(dialog._cfg.encode.baseline_cq, before_quality, places=2)
+        self.assertAlmostEqual(link._quality_spin.value(), before_quality, places=2)
         self.assertEqual(
             link.bitrate_spin.value(),
-            round(expected_output_kbps_for_quality(before_quality, "libx264", base_target)),
+            display_kbps(before_quality, "libx264", base_target),
         )
 
     def test_base_target_change_refreshes_the_expected_bitrate(self) -> None:
@@ -850,14 +881,14 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         encoder = dialog._cfg.encode.encode_codec
         self.assertEqual(
             link.bitrate_spin.value(),
-            round(expected_output_kbps_for_quality(quality, encoder, 3000)),
+            display_kbps(quality, encoder, 3000),
         )
 
         _set_row(dialog, "analysis.bitrate_model.base_target_kbps", 6000)
-        self.assertAlmostEqual(dialog._cfg.encode.baseline_cq, quality, places=1)
+        self.assertAlmostEqual(dialog._cfg.encode.baseline_cq, quality, places=2)
         self.assertEqual(
             link.bitrate_spin.value(),
-            round(expected_output_kbps_for_quality(quality, encoder, 6000)),
+            display_kbps(quality, encoder, 6000),
         )
 
     def test_basis_resolution_change_refreshes_the_bitrate_descriptions(self) -> None:

@@ -21,6 +21,7 @@ from src.core.encode.encode_gate import GatePurpose, purpose_for_evaluation
 from src.core.encode.encode_progress_values import saved_summary_text, size_text
 from src.core.encode.encode_state import EncodeState
 from src.core.models import VideoEvaluation
+from src.core.quality_target import format_cq_value
 
 BRIEF_TITLE: str = "배치 요약"
 BRIEF_NET_CAPTION: str = "예상 순 절약"
@@ -108,7 +109,7 @@ def brief_values(
         target=f"{len(evaluations)}개",
         size_change=f"{size_text(current_mb)} -> {size_text(expected_mb)}",
         net_saved=delta_text(net_mb),
-        encoder=f"{encoder_label}, 화질 기준값 {baseline_quality:.1f}",
+        encoder=f"{encoder_label}, 화질 기준값 {format_cq_value(baseline_quality)}",
         result_policy=result_policy_label,
         net_saved_grew=net_saved_grew(net_mb),
     )

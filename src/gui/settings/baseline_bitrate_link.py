@@ -5,6 +5,7 @@
 - 환산 수학은 `src.core.quality_target`의 순수 함수를 그대로 쓰고 이 모듈은 표시와 눈금 맞춤만 담당
 """
 
+import math
 from collections.abc import Callable
 
 from PyQt6.QtWidgets import QDoubleSpinBox
@@ -25,11 +26,13 @@ BASE_TARGET_KBPS_ROW_KEY: str = "analysis.bitrate_model.base_target_kbps"
 BASE_WIDTH_ROW_KEY: str = "analysis.bitrate_model.base_width"
 BASE_HEIGHT_ROW_KEY: str = "analysis.bitrate_model.base_height"
 BASE_FPS_ROW_KEY: str = "analysis.bitrate_model.base_fps"
-# - 화질 기준값 행의 증감 단위(낮출수록 고화질)
-QUALITY_STEP: float = 0.5
+# - 화질 기준값 행의 증감 단위(낮출수록 고화질). hevc_nvenc 실측에서 0.25 단위까지 결과가 갈림
+QUALITY_STEP: float = 0.25
 # - 예상 출력 비트레이트 증감 단위(kbps). 인코더 크기 보정이 큰 인코더는 화질 기준값 한 눈금이
 #   이 단위보다 커서 역산 값이 현재 화질 기준값으로 되돌아감(증감 경로에서 한 눈금 보정으로 처리)
 BITRATE_STEP_KBPS: int = 100
+# - 예상 출력 비트레이트 표시와 허용 범위를 맞추는 단위(kbps). 증감 단위보다 작아 화살표가 값에 닿음
+BITRATE_DISPLAY_KBPS: int = 10
 
 
 def format_kbps(kbps: int) -> str:
@@ -40,6 +43,24 @@ def format_kbps(kbps: int) -> str:
 def format_range(low: int, high: int) -> str:
     """허용 범위 두 끝을 `{하한}~{상한} kbps` 형태로 표기"""
     return f"{low:,}~{high:,} kbps"
+
+
+def round_display_kbps(kbps: float) -> int:
+    """예상 출력 비트레이트를 표시 단위(BITRATE_DISPLAY_KBPS)의 가장 가까운 배수로 반올림
+
+    - 반올림 방향을 위로 고정해 1005처럼 정확히 중간인 값도 위 배수로 붙임
+    """
+    return math.floor(kbps / BITRATE_DISPLAY_KBPS + 0.5) * BITRATE_DISPLAY_KBPS
+
+
+def round_range_low_kbps(kbps: float) -> int:
+    """허용 범위의 하한을 표시 단위로 올려 범위 안쪽으로 맞춤(화면에 보이는 끝값을 그대로 받게 함)"""
+    return math.ceil(kbps / BITRATE_DISPLAY_KBPS) * BITRATE_DISPLAY_KBPS
+
+
+def round_range_high_kbps(kbps: float) -> int:
+    """허용 범위의 상한을 표시 단위로 내려 범위 안쪽으로 맞춤(화면에 보이는 끝값을 그대로 받게 함)"""
+    return math.floor(kbps / BITRATE_DISPLAY_KBPS) * BITRATE_DISPLAY_KBPS
 
 
 def range_notice(low: int, high: int) -> str:
@@ -63,11 +84,10 @@ def input_correction_notice(typed: int, low: int, high: int, shown: int) -> str:
         )
     if typed != shown:
         return (
-            f"입력하신 {format_kbps(typed)}는 화질 기준값(0.5 단위)에 맞춰 "
+            f"입력하신 {format_kbps(typed)}는 화질 기준값({QUALITY_STEP:g} 단위)에 맞춰 "
             f"{format_kbps(shown)}로 조정되었습니다."
         )
     return ""
-
 
 
 def bitrate_range_for_encoder(
@@ -77,24 +97,29 @@ def bitrate_range_for_encoder(
 
     - 화질 기준값이 낮을수록 고화질이라 비트레이트가 커지므로 최솟값은 상한(CQ_MAX)에서 나옴
     - base_target_kbps는 설정의 기준 목표 비트레이트이며, 환산 결과를 그 값에 비례해 키움
+    - 표시 단위로 좁힌 끝을 돌려주어 화면에 보이는 끝값을 그대로 입력할 수 있게 함
     """
     low = expected_output_kbps_for_quality(BASELINE_CQ_MAX, encoder, base_target_kbps)
     high = expected_output_kbps_for_quality(BASELINE_CQ_MIN, encoder, base_target_kbps)
-    return (round(low), round(high))
+    rounded_low = round_range_low_kbps(low)
+    rounded_high = round_range_high_kbps(high)
+    return (rounded_low, max(rounded_high, rounded_low))
 
 
 def snap_quality(value: float) -> float:
-    """화질 기준값을 설정 행 눈금(0.5)과 허용 범위에 맞춤"""
-    stepped = round(value / QUALITY_STEP) * QUALITY_STEP
-    return min(max(stepped, BASELINE_CQ_MIN), BASELINE_CQ_MAX)
+    """화질 기준값을 설정 행 눈금(QUALITY_STEP)과 허용 범위에 맞춤"""
+    stepped = math.floor(value / QUALITY_STEP + 0.5) * QUALITY_STEP
+    return min(max(round(stepped, 2), BASELINE_CQ_MIN), BASELINE_CQ_MAX)
 
 
-def _display_kbps(
+def display_kbps(
     quality: float, encoder: str | None, base_target_kbps: float
 ) -> int:
     """화질 기준값과 인코더에서 보여 줄 예상 출력 비트레이트(kbps) 정수"""
     low, high = bitrate_range_for_encoder(encoder, base_target_kbps)
-    shown = round(expected_output_kbps_for_quality(quality, encoder, base_target_kbps))
+    shown = round_display_kbps(
+        expected_output_kbps_for_quality(quality, encoder, base_target_kbps)
+    )
     return min(max(shown, low), high)
 
 
@@ -122,7 +147,7 @@ class BaselineBitrateLink:
     """화질 기준값과 예상 출력 비트레이트 두 입력을 서로 맞추는 조정자
 
     - 사용자가 화질 기준값을 바꾸면 예상 출력 비트레이트만 다시 계산해 표시(저장 값 변화 없음)
-    - 사용자가 예상 출력 비트레이트를 바꾸면 화질 기준값을 0.5 눈금으로 맞춰 저장하고, 저장된 값으로
+    - 사용자가 예상 출력 비트레이트를 바꾸면 화질 기준값을 0.25 눈금으로 맞춰 저장하고, 저장된 값으로
       비트레이트를 다시 표시
     - 프로그램이 다른 쪽 값을 채우는 동안에는 시그널을 막아 되돌이 갱신과 반올림 어긋남을 막음
     """
@@ -231,7 +256,7 @@ class BaselineBitrateLink:
             blocked = self._bitrate_spin.blockSignals(True)
             try:
                 self._bitrate_spin.setValue(
-                    _display_kbps(quality, encoder, base_target_kbps)
+                    display_kbps(quality, encoder, base_target_kbps)
                 )
             finally:
                 self._bitrate_spin.blockSignals(blocked)
@@ -336,7 +361,7 @@ class BaselineBitrateLink:
         if typed_text is None or not typed_text.strip().isdigit():
             return ""
         low, high = bitrate_range_for_encoder(encoder, base_target_kbps)
-        shown = _display_kbps(self._quality_spin.value(), encoder, base_target_kbps)
+        shown = display_kbps(self._quality_spin.value(), encoder, base_target_kbps)
         return input_correction_notice(int(typed_text.strip()), low, high, shown)
 
     def _direction_for_step(
@@ -347,7 +372,7 @@ class BaselineBitrateLink:
         - 표시 값이 증감 전 값과 같으면 증감이 일어나지 않은 것이므로 움직이지 않음
         - 비트레이트가 커졌으면 고화질 방향(화질 기준값 감소)이므로 -1
         """
-        current_display = _display_kbps(quality, encoder, base_target_kbps)
+        current_display = display_kbps(quality, encoder, base_target_kbps)
         if kbps == current_display:
             return 0
         return -1 if kbps > current_display else 1

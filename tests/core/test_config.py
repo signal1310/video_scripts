@@ -132,6 +132,18 @@ class TestConfigModule(unittest.TestCase):
         self.assertEqual(cfg.encode.baseline_cq, 22.0)
         baseline_parsed = ClassifierConfig.from_dict({"analysis": {"encode": {"baseline_cq": 23.9}}})
         self.assertEqual(baseline_parsed.encode.baseline_cq, 23.9)
+        # - 넓힌 눈금(0.25)의 값도 저장 파일에서 그대로 읽힘
+        quarter_parsed = ClassifierConfig.from_dict(
+            {"analysis": {"encode": {"baseline_cq": 22.25}}}
+        )
+        self.assertEqual(quarter_parsed.encode.baseline_cq, 22.25)
+        half_parsed = ClassifierConfig.from_dict(
+            {"analysis": {"encode": {"baseline_cq": 22.5}}}
+        )
+        self.assertEqual(half_parsed.encode.baseline_cq, 22.5)
+        self.assertEqual(
+            half_parsed.to_dict()["analysis"]["encode"]["baseline_cq"], 22.5
+        )
         self.assertEqual(ClassifierConfig.from_dict({"analysis": {"encode": {}}}).encode.baseline_cq, 22.0)
         for raw_value, expected in (
             (1e9, BASELINE_CQ_MAX),

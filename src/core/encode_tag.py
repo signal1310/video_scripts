@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from src.core.app_version import APP_VERSION
+from src.core.quality_target import format_cq_value
 
 ENCODE_TAG_KEY: str = "video_scripts_encode"
 ENCODE_TAG_VERSION: int = 1
@@ -49,7 +50,7 @@ def build_encode_tag(encoder: str, quality: float, at: datetime) -> str:
         (
             f"v={ENCODE_TAG_VERSION}",
             f"enc={encoder}",
-            f"q={quality:.1f}",
+            f"q={format_cq_value(quality)}",
             f"at={at.strftime(_TIME_FORMAT)}",
             f"app={APP_VERSION}",
         )
@@ -61,7 +62,7 @@ def with_tag_quality(tag_value: str, quality: float) -> str:
     if not tag_value:
         return tag_value
     parts = [
-        f"q={quality:.1f}" if part.startswith("q=") else part
+        f"q={format_cq_value(quality)}" if part.startswith("q=") else part
         for part in tag_value.split(_FIELD_SEPARATOR)
     ]
     return _FIELD_SEPARATOR.join(parts)

@@ -26,6 +26,8 @@ STEP_DOWN_ACCESSIBLE_NAME: str = "값 내리기"
 STEP_DOWN_TOOLTIP: str = "입력한 값을 한 단계 내립니다."
 OPTIONAL_MIN_BOUND: float = -1_000_000_000.0
 OPTIONAL_MAX_BOUND: float = 1_000_000_000.0
+# - 입력을 넓게 받는 정수 스핀박스의 검증 상한. 입력 가능한 최대 자릿수만 정하고 범위 보정은 확정 시점에 함
+LENIENT_INPUT_MAX: int = 99_999_999
 _PARTIAL_NUMERIC_TOKENS: frozenset[str] = frozenset({"-", ".", "-.", "+"})
 
 
@@ -232,14 +234,19 @@ class CustomIntegerSpinBox(_BaseCustomSpinBox):
         parent: QWidget | None = None,
         *,
         wheel_requires_focus: bool = False,
+        lenient_input: bool = False,
     ) -> None:
         self._min: int = minimum
         self._max: int = maximum
         self._step: int = max(step, 1)
         self._value: int = max(minimum, min(value, maximum))
+        self._lenient_input: bool = lenient_input
         super().__init__(parent, wheel_requires_focus=wheel_requires_focus)
 
-        self._validator = QIntValidator(self._min, self._max, self)
+        # - 입력을 넓게 받으면 범위 밖 글자도 확정할 수 있어 Enter와 포커스 이탈이 항상 editingFinished로 이어짐
+        #   (범위로 좁힌 검증기는 범위 밖 글자를 Intermediate로 보아 그 신호를 보내지 않음)
+        validator_max = LENIENT_INPUT_MAX if lenient_input else self._max
+        self._validator = QIntValidator(0 if lenient_input else self._min, validator_max, self)
         self.edit.setValidator(self._validator)
         self.edit.textChanged.connect(self._on_text_changed)
         self.edit.editingFinished.connect(self._on_editing_finished)
@@ -267,7 +274,9 @@ class CustomIntegerSpinBox(_BaseCustomSpinBox):
         """
         self._min = minimum
         self._max = maximum
-        self._validator.setRange(minimum, maximum)
+        # - 입력을 넓게 받는 동안에는 검증기를 범위로 다시 좁히지 않음(좁히면 확정 신호가 끊김)
+        if not self._lenient_input:
+            self._validator.setRange(minimum, maximum)
         if preserve_text:
             return
         self.setValue(self._value)

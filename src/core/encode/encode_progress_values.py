@@ -15,11 +15,11 @@ from src.core.encode.encode_progress_view import NO_VALUE_TEXT, progress_fractio
 from src.core.encode.encode_state import EncodeState
 from src.core.formatting import format_size_mb
 from src.core.models import BYTES_PER_KB
+from src.core.quality_target import format_cq_value
 from src.core.resolution_tiers import find_source_tier
 
 BYTES_PER_MB: int = BYTES_PER_KB * BYTES_PER_KB
 SIZE_DECIMALS: int = 1
-QUALITY_DECIMALS: int = 1
 NO_SCALE_TEXT: str = "축소 안 함"
 SIZE_CHANGE_ARROW: str = " → "
 DISCARD_EXPECTED_LABEL: str = "판정 예상"
@@ -224,8 +224,8 @@ def frames_text(frame: int | None) -> str:
 
 
 def quality_text(quality: float | None) -> str:
-    """품질 값을 소수 한 자리로 바꿈. 값이 없으면 정보 없음"""
-    return NO_VALUE_TEXT if quality is None else f"{quality:.{QUALITY_DECIMALS}f}"
+    """품질 값을 표기용 문자열로 바꿈. 값이 없으면 정보 없음"""
+    return NO_VALUE_TEXT if quality is None else format_cq_value(quality)
 
 
 def resolution_text(output_size: tuple[int, int] | None) -> str:

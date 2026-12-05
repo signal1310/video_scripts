@@ -52,6 +52,7 @@ from src.core.encode.encode_summary import (
 )
 from src.core.encode_tag import ENCODE_TAG_MODE_HIDDEN, ENCODE_TAG_MODE_OFF, ENCODE_TAG_MODE_VISIBLE
 from src.core.models import VideoEvaluation
+from src.core.quality_target import format_cq_value
 from src.gui.dialogs.encode_flow_layout import FlowLayout
 from src.gui.dialogs.encode_impact_tree import EncodeImpactTree, SummaryMedia
 from src.gui.dialogs.encode_progress_chips import FilterChip
@@ -539,7 +540,7 @@ class EncodeSummaryView(QWidget):
         tag_text = TAG_CHIP_TEXTS[plan.settings.encode_tag_mode].format(tag_name=plan.settings.encode_tag_name)
         self.btn_settings.setToolTip(
             SETTINGS_CHIP_TIP
-            + f"\n화질 기준값 {plan.baseline_quality:.1f}, 목표 인코딩 방식 {plan.target_codec_label}, "
+            + f"\n화질 기준값 {format_cq_value(plan.baseline_quality)}, 목표 인코딩 방식 {plan.target_codec_label}, "
             + f"{result_policy_label(plan.settings.result_policy)}, {tag_text}"
         )
 

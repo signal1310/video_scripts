@@ -402,7 +402,7 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
         "낮을수록 고화질이며, 같은 값이어도 인코더에 따라 결과 크기와 화질이 다릅니다. "
         "기준 목표 비트레이트를 이 값에 맞춰 환산합니다. 기본값은 22.0입니다.",
         QUALITY_STEP,
-        1,
+        2,
         row_key=BASELINE_CQ_ROW_KEY,
     )
 
@@ -412,6 +412,9 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
         step=BITRATE_STEP_KBPS,
         value=0,
         wheel_requires_focus=True,
+        # - 범위 밖 값을 입력하고 Enter나 포커스 이탈을 해도 확정 신호가 오도록 입력을 넓게 받음
+        #   (범위 보정과 안내는 화질 기준값 연동이 확정 시점에 처리)
+        lenient_input=True,
     )
     bitrate_spin.setSuffix(" kbps")
     bitrate_spin.setFixedWidth(108)

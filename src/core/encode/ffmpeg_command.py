@@ -23,7 +23,7 @@ from src.core.encode.encode_tag_plan import format_mkv_keywords
 from src.core.encode.stream_layout import KIND_ATTACHMENT, KIND_AUDIO, KIND_SUBTITLE, KIND_VIDEO
 from src.core.encode_tag import ENCODE_TAG_MODE_OFF
 from src.core.encoder_specs import get_encoder_spec
-from src.core.quality_target import to_encoder_quality
+from src.core.quality_target import format_cq_value, to_encoder_quality
 
 FFMPEG_EXECUTABLE_DEFAULT: str = "ffmpeg"
 HW_DECODE_SOURCE_CODECS: frozenset[str] = frozenset({"hevc", "av1"})
@@ -56,7 +56,7 @@ def _quality_text(plan: EncodePlan, integer_scale: bool) -> str:
     value = to_encoder_quality(
         plan.quality, encoder=plan.encoder, integer_scale=integer_scale
     )
-    return str(int(value)) if integer_scale else f"{value:.1f}"
+    return str(int(value)) if integer_scale else format_cq_value(value)
 
 
 def _vopt(flag: str, out_index: int) -> str:

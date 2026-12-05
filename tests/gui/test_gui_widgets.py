@@ -96,6 +96,32 @@ class TestGUIWidgetsModule(GuiTestCase):
         spin.edit.setText("50")
         self.assertEqual(spin.value(), 50)
 
+    def test_custom_integer_spinbox_lenient_input_commits_out_of_range_text(self) -> None:
+        """lenient_input이면 범위 밖 글자도 확정되고 값은 범위로 보정되는지 검증"""
+        strict = CustomIntegerSpinBox(minimum=10, maximum=100, value=10)
+        self.addCleanup(strict.deleteLater)
+        lenient = CustomIntegerSpinBox(
+            minimum=10, maximum=100, value=10, lenient_input=True
+        )
+        self.addCleanup(lenient.deleteLater)
+
+        # - 좁힌 검증기는 범위 밖 글자를 중간 상태로 보아 확정 신호를 보내지 않음
+        strict.edit.setText("700")
+        lenient.edit.setText("700")
+        self.assertFalse(strict.edit.hasAcceptableInput())
+        self.assertTrue(lenient.edit.hasAcceptableInput())
+        self.assertEqual(lenient.edit.text(), "700")
+        lenient.edit.editingFinished.emit()
+        self.assertEqual(lenient.value(), 100)
+        self.assertEqual(lenient.edit.text(), "100")
+
+        # - 범위를 다시 잡아도 넓힌 검증기는 그대로라 확정 신호가 계속 발생
+        lenient.setRange(20, 90, preserve_text=True)
+        lenient.edit.setText("500")
+        lenient.edit.editingFinished.emit()
+        self.assertEqual(lenient.value(), 90)
+        self.assertEqual(lenient.edit.text(), "90")
+
     def test_custom_spinbox_step_buttons_have_accessibility_and_single_tab_stop(self) -> None:
         """스텝 버튼이 접근성 이름과 툴팁을 갖고, 스핀박스마다 Tab이 한 번만 멈추는지 검증"""
         from src.gui.widgets.custom_spinbox import (

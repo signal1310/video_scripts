@@ -107,9 +107,16 @@ class TestEncoderQualityAndFormat(unittest.TestCase):
         self.assertEqual(to_encoder_quality(23.9, integer_scale=False), 23.9)
 
     def test_quality_value_is_shown_with_one_decimal(self) -> None:
-        """품질값 표기가 소수 첫째 자리로 고정됨을 검증"""
+        """품질값 표기가 0.5 눈금 값에서는 소수 첫째 자리로 고정됨을 검증"""
         self.assertEqual(format_cq_value(22.0), "22.0")
         self.assertEqual(format_cq_value(23.9), "23.9")
+        self.assertEqual(format_cq_value(22.5), "22.5")
+
+    def test_quarter_grid_value_is_shown_with_two_decimals(self) -> None:
+        """0.25 눈금 중 0.5 눈금에 없는 값만 소수 둘째 자리로 표기되는지 검증"""
+        self.assertEqual(format_cq_value(22.25), "22.25")
+        self.assertEqual(format_cq_value(22.75), "22.75")
+        self.assertEqual(format_cq_value(36.25), "36.25")
 
 
 class TestEncoderCalibration(unittest.TestCase):

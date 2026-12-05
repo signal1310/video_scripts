@@ -36,6 +36,7 @@ from src.core.encode.encoder_trial import SHARED_ENCODER_TRIAL_CACHE, EncoderTri
 from src.core.encode.ffmpeg_capability import FfmpegCapability, probe_ffmpeg_capability
 from src.core.encode_tag import normalize_tag_name
 from src.core.encoder_specs import get_encode_codec_family
+from src.core.quality_target import format_cq_value
 from src.gui.settings.collapsible_section import CollapsibleSection
 from src.gui.settings.execution_status import (
     STATUS_OBJECT_ERROR,
@@ -503,7 +504,7 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
 
     def set_baseline_cq(self, value: float) -> None:
         """인코딩 카드 하단에 현재 적용 화질 기준값을 표시"""
-        self.lbl_baseline.setText(f"적용 화질 기준값: {value:.1f}")
+        self.lbl_baseline.setText(f"적용 화질 기준값: {format_cq_value(value)}")
 
     def load(self, cfg: ExecutionConfig, encode: EncodeConfig) -> None:
         """설정 값을 입력 위젯에 반영. 반영 중에는 changed를 보내지 않고 추천 배속도 바꾸지 않음"""

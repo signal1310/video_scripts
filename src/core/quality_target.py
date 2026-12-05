@@ -72,6 +72,10 @@ _INTEGER_SCALE_HALF: float = 0.5
 _GRID_TOLERANCE_FACTOR: float = 1e-9
 # - 소수 척도 품질값 표기 자릿수(소수 첫째 자리)
 QUALITY_DECIMAL_PLACES: int = 1
+# - 품질값 표기가 소수 둘째 자리를 쓰는 눈금 간격. 0.25 눈금 중 0.5 눈금에 없는 값만 둘째 자리까지 씀
+QUALITY_FINE_STEP: float = 0.25
+# - 눈금 위 값인지 비교할 때 쓰는 부동소수 오차 허용 배수
+_GRID_EPSILON: float = 1e-9
 # - 영상 한 개 품질값 정밀 결정에 쓸 기본 실행 시간 예산(초). 넘긴 탐색은 그때까지의 결과로 멈춤
 TUNE_TIME_BUDGET_SEC: float = 120.0
 # - 설정에서 고를 수 있는 정밀 결정 시간 예산 하한과 상한(초)
@@ -269,7 +273,10 @@ def to_encoder_quality(
 
 
 def format_cq_value(quality: float) -> str:
-    """품질값 표기는 소수 첫째 자리로 고정(예: 22.0, 23.9)"""
+    """품질값 표기. 0.25 눈금 중 0.5 눈금에 없는 값만 소수 둘째 자리로 씀(예: 22.0, 22.5, 22.25)"""
+    fine_ticks = quality / QUALITY_FINE_STEP
+    if abs(fine_ticks - round(fine_ticks)) <= _GRID_EPSILON and round(fine_ticks) % 2:
+        return f"{quality:.{QUALITY_DECIMAL_PLACES + 1}f}"
     return f"{quality:.{QUALITY_DECIMAL_PLACES}f}"
 
 

@@ -28,6 +28,7 @@ from src.core.command_history import (
 )
 from src.core.encode.encode_plan import EncodePlan
 from src.core.encode.ffmpeg_command import FFMPEG_EXECUTABLE_DEFAULT, build_sample_ffmpeg_args
+from src.core.quality_target import format_cq_value
 from src.core.resolution_tiers import DEFAULT_SCALE_ALGORITHM, scale_filter
 
 METRIC_VMAF: str = "vmaf"
@@ -320,7 +321,7 @@ def encode_sample_segments(
     """구간별 샘플 인코딩 결과 바이트 목록 반환. 실패한 구간은 0"""
     sizes: list[int] = []
     for index, (start_sec, duration_sec) in enumerate(segments):
-        part_path = os.path.join(work_dir, f"sample_{index}_{quality:.1f}.mp4")
+        part_path = os.path.join(work_dir, f"sample_{index}_{format_cq_value(quality)}.mp4")
         args = build_sample_ffmpeg_args(
             plan,
             start_sec=start_sec,

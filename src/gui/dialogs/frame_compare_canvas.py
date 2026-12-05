@@ -42,7 +42,6 @@ from src.core.analysis.frame_compare import (
     zoom_preset_scale,
 )
 from src.core.settings.ui_state import (
-    COMPARE_MAGNIFY_NEAREST,
     DEFAULT_COMPARE_MAGNIFY_FILTER,
     DEFAULT_PREVIEW_BACKGROUND,
 )
@@ -50,7 +49,9 @@ from src.gui.dialogs.frame_compare_gl import (
     SLOT_COMPARED,
     SLOT_ORIGINAL,
     CompareGLRenderer,
+    framebuffer_logical_size,
     is_gl_supported_frame,
+    magnify_paint_smooth,
 )
 from src.gui.dialogs.frame_compare_player import FramePayload, frame_display_size
 from src.gui.media_stage import (
@@ -279,6 +280,18 @@ class FrameCompareCanvas(QOpenGLWidget):
         """현재 화면 표시 배율. 100%면 원본 화소 1개를 장치 화소 1개로 그림"""
         return to_display_scale(self._transform.scale, self.devicePixelRatioF())
 
+    def _stage_fill_rect(self) -> QRectF:
+        """배경을 채울 논리 사각형. 프레임버퍼의 마지막 장치 화소 열/행까지 덮음
+
+        - 소수 화면 배율에서는 위젯 논리 크기에 배율을 곱한 값이 정수가 아니어서
+          `self.rect()`만 채우면 오른쪽과 아래에 장치 화소 한 줄이 채워지지 않고
+          이전 영상 화소가 남음
+        """
+        width, height = framebuffer_logical_size(
+            float(self.width()), float(self.height()), self.devicePixelRatioF()
+        )
+        return QRectF(0.0, 0.0, width, height)
+
     def has_image(self) -> bool:
         """표시 중인 프레임이 있는지"""
         return self._original is not None or self._compared is not None
@@ -476,12 +489,13 @@ class FrameCompareCanvas(QOpenGLWidget):
         - 새로 받은 디코딩 프레임을 그릴 때는 소요 시간을 재 알림. 비싼 그리기가
           UI 스레드를 오래 잡으면 재생 엔진이 그 값을 받아 갱신 간격을 늘림
         - 지연된 한 번만 재므로 창 크기 변경, 분할선 드래그 같은 다시 그리기는 알리지 않음
+        - 배경은 위젯 논리 사각형이 아니라 올림한 장치 화소 전체를 덮는 사각형으로 채움
         """
         measuring = self._pending_frame_paint
         self._pending_frame_paint = False
         started = time.perf_counter() if measuring else 0.0
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor(stage_color(self._palette, self._background)))
+        painter.fillRect(self._stage_fill_rect(), QColor(stage_color(self._palette, self._background)))
         if self._mode == MODE_SIDE:
             self._paint_side(painter, allow_gl=allow_gl)
         elif self._mode == MODE_TOGGLE:
@@ -660,9 +674,7 @@ class FrameCompareCanvas(QOpenGLWidget):
         # - 100% 미만 축소는 지금처럼 항상 부드럽게 줄임. 100%를 넘겨 확대할 때는 픽셀 그대로만 끄고,
         #   쌍삼차와 란초스는 QPainter가 지원하지 않아 부드럽게(쌍선형)로 대신 그림
         display_scale = self.scale()
-        smooth = display_scale < 1.0 or (
-            display_scale > 1.0 and self._magnify_filter != COMPARE_MAGNIFY_NEAREST
-        )
+        smooth = magnify_paint_smooth(display_scale, self._magnify_filter)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, smooth)
         painter.translate(origin_x + self._transform.offset_x, self._transform.offset_y)
         painter.scale(self._transform.scale, self._transform.scale)

@@ -644,6 +644,20 @@ class CanvasMagnifyFilterTests(GuiTestCase):
         self.canvas.show()
         _APP.processEvents()
 
+    def _smooth_hints(self) -> list[bool]:
+        """직전 그리기에서 SmoothPixmapTransform 힌트로 넘어간 값들"""
+        hints: list[bool] = []
+        original = QPainter.setRenderHint
+
+        def record(painter: QPainter, hint: QPainter.RenderHint, on: bool = True) -> None:
+            if hint == QPainter.RenderHint.SmoothPixmapTransform:
+                hints.append(on)
+            original(painter, hint, on)
+
+        with mock.patch.object(QPainter, "setRenderHint", record):
+            self.canvas.repaint()
+        return hints
+
     def test_canvas_forwards_the_magnify_filter_to_the_renderer(self) -> None:
         """캔버스가 지금 고른 확대 표시 방식을 draw_frame 인자로 넘기는지 검증"""
         self.canvas.set_images(_image(400, 200), _image(400, 200, "#0000FF"))
@@ -667,6 +681,24 @@ class CanvasMagnifyFilterTests(GuiTestCase):
         forwarded = [call.kwargs["magnify_filter"] for call in renderer.draw_frame.call_args_list]
         self.assertTrue(forwarded)
         self.assertTrue(all(value == "lanczos" for value in forwarded))
+
+    def test_paused_one_to_one_paint_keeps_the_chosen_magnify_smoothing(self) -> None:
+        """정지 화면 1:1 그리기가 확대 표시 방식대로 부드러움 힌트를 거는지 검증
+
+        - GL 경로는 1:1에서도 픽셀 그대로만 최근접이라, QPainter 폴백도 같은 규칙이어야 함
+        """
+        self.canvas.set_images(_image(400, 200), _image(400, 200, "#0000FF"))
+        self.assertAlmostEqual(self.canvas.scale(), 1.0)
+        for choice in ("bilinear", "bicubic", "lanczos"):
+            with self.subTest(magnify_filter=choice):
+                self.canvas.set_magnify_filter(choice)
+                hints = self._smooth_hints()
+                self.assertTrue(hints)
+                self.assertTrue(all(hints))
+        self.canvas.set_magnify_filter("nearest")
+        hints = self._smooth_hints()
+        self.assertTrue(hints)
+        self.assertFalse(any(hints))
 
     def test_changing_the_option_repaints_without_setting_new_images(self) -> None:
         """방식을 바꾸면 새 프레임을 받지 않고 다시 칠하고, 같은 값이면 다시 칠하지 않는지 검증"""
@@ -705,6 +737,43 @@ class CanvasStageTests(GuiTestCase):
         _APP.processEvents()
         image = _render(self.canvas)
         return image.pixelColor(2, 2).name().upper()
+
+    def test_stage_fill_rect_covers_the_whole_framebuffer(self) -> None:
+        """배경 채움 사각형이 소수 화면 배율에서도 마지막 장치 화소 열/행까지 덮는지 검증
+
+        - 위젯 논리 크기 401x301에 배율을 곱하면 정수가 아니어서, 논리 사각형만 채우면
+          올림한 프레임버퍼의 마지막 장치 화소 열/행이 비어 이전 영상이 남음
+        """
+        fills: list[tuple[float, float]] = []
+        original = QPainter.fillRect
+
+        def record(painter: QPainter, rect: QRectF, color: QColor | Qt.GlobalColor) -> None:
+            fills.append((rect.width(), rect.height()))
+            original(painter, rect, color)
+
+        self.canvas.resize(401, 301)
+        _APP.processEvents()
+        expected = {
+            1.0: (401, 301),
+            1.25: (502, 377),
+            1.5: (602, 452),
+            1.75: (702, 527),
+        }
+        for dpr, device_size in expected.items():
+            with self.subTest(dpr=dpr):
+                fills.clear()
+                with (
+                    mock.patch.object(self.canvas, "devicePixelRatioF", return_value=dpr),
+                    mock.patch.object(QPainter, "fillRect", record),
+                ):
+                    self.canvas.repaint()
+                self.assertTrue(fills)
+                width, height = fills[0]
+                # - 채움 폭/높이에 배율을 곱하면 올림한 장치 크기와 같거나 커야 함
+                self.assertGreaterEqual(width * dpr, device_size[0] - 0.5)
+                self.assertGreaterEqual(height * dpr, device_size[1] - 0.5)
+                self.assertAlmostEqual(width * dpr, device_size[0])
+                self.assertAlmostEqual(height * dpr, device_size[1])
 
     def test_chosen_background_fills_the_area_outside_the_frame(self) -> None:
         self.canvas.set_images(_image(), _image(color="#0000FF"))

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from math import ceil
 from typing import Any, Protocol
 
 from PyQt6.QtCore import QRect, QRectF
@@ -488,13 +489,33 @@ def compute_gl_quad_ndc(
     return ndc_left, ndc_right, ndc_bottom, ndc_top
 
 
+def framebuffer_size(widget_width: float, widget_height: float, dpr: float) -> tuple[int, int]:
+    """논리 크기를 장치 화소 프레임버퍼 크기로 올림 변환
+
+    - `QOpenGLWidget` 프레임버퍼는 논리 크기에 화면 배율을 곱한 값을 올림한 정수 크기
+    - 반올림하면 소수 화면 배율에서 한 화소 모자라 마지막 장치 열/행이 이전 화면으로 남음
+    """
+    scale = device_ratio(dpr)
+    return max(ceil(widget_width * scale), 0), max(ceil(widget_height * scale), 0)
+
+
+def framebuffer_logical_size(widget_width: float, widget_height: float, dpr: float) -> tuple[float, float]:
+    """프레임버퍼 전체를 덮는 논리 좌표 크기
+
+    - 위젯 논리 사각형을 그대로 채우면 올림으로 생긴 부분 장치 화소가 남으므로,
+      올림한 장치 화소 수를 다시 장치 배율로 나눠 마지막 열과 행까지 덮는 크기를 만듦
+    """
+    scale = device_ratio(dpr)
+    fb_w, fb_h = framebuffer_size(widget_width, widget_height, dpr)
+    return fb_w / scale, fb_h / scale
+
+
 def compute_scissor_rect(
     clip: QRectF, widget_width: float, widget_height: float, dpr: float
 ) -> tuple[int, int, int, int]:
     """위젯 논리 클립 사각형을 OpenGL 가위 사각형(x, y_from_bottom, w, h)으로 변환"""
     scale = device_ratio(dpr)
-    fb_w = max(round(widget_width * scale), 0)
-    fb_h = max(round(widget_height * scale), 0)
+    fb_w, fb_h = framebuffer_size(widget_width, widget_height, dpr)
     x0 = max(0, min(fb_w, round(clip.left() * scale)))
     x1 = max(0, min(fb_w, round(clip.right() * scale)))
     y0 = max(0, min(fb_h, round(clip.top() * scale)))
@@ -519,16 +540,26 @@ def sanitize_magnify_filter(magnify_filter: str) -> str:
     return magnify_filter if magnify_filter in VALID_COMPARE_MAGNIFY_FILTERS else DEFAULT_COMPARE_MAGNIFY_FILTER
 
 
+def magnify_paint_smooth(display_scale: float, magnify_filter: str) -> bool:
+    """장치 화소 기준 표시 배율과 확대 표시 방식으로 부드러운 보간 여부 판정
+
+    - 100% 미만(축소)은 선택과 관계없이 선형 보간을 씀
+    - 100% 이상에서는 픽셀 그대로만 최근접을 쓰고, 나머지는 셰이더 탭이
+      하드웨어 보간 위치를 활용하도록 선형을 유지함
+    - GL 경로의 텍스처 필터와 `QPainter` 폴백 경로의 렌더 힌트가 같은 규칙을
+      쓰도록 판정을 이 한 곳에 둠
+    """
+    if display_scale < 1.0:
+        return True
+    return sanitize_magnify_filter(magnify_filter) != COMPARE_MAGNIFY_NEAREST
+
+
 def magnify_texture_linear(scale: float, dpr: float, magnify_filter: str) -> bool:
     """텍스처 하드웨어 보간(GLenum)을 켤지 판정
 
-    - 100% 미만(축소)은 선택과 관계없이 지금처럼 선형 보간을 씀
-    - 100% 이상에서는 픽셀 그대로만 최근접을 쓰고, 나머지는 셰이더 탭이
-      하드웨어 보간 위치를 활용하도록 선형을 유지함
+    - 그리기 배율을 화면 배율로 환산해 `magnify_paint_smooth`와 같은 규칙을 씀
     """
-    if should_smooth_scale(scale, dpr):
-        return True
-    return sanitize_magnify_filter(magnify_filter) != COMPARE_MAGNIFY_NEAREST
+    return magnify_paint_smooth(to_display_scale(scale, dpr), magnify_filter)
 
 
 def magnify_shader_mode(scale: float, dpr: float, magnify_filter: str) -> int:
@@ -791,8 +822,9 @@ class CompareGLRenderer:
         magnify_mode = magnify_shader_mode(scale, dpr, magnify_filter)
 
         fb_scale = device_ratio(dpr)
-        fb_w = max(round(widget_width * fb_scale), 1)
-        fb_h = max(round(widget_height * fb_scale), 1)
+        fb_w, fb_h = framebuffer_size(widget_width, widget_height, dpr)
+        fb_w = max(fb_w, 1)
+        fb_h = max(fb_h, 1)
         scissor_enabled = False
         if clip is not None:
             sx, sy, sw, sh = compute_scissor_rect(clip, widget_width, widget_height, fb_scale)

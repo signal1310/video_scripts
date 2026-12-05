@@ -49,7 +49,10 @@ from src.gui.dialogs.frame_compare_gl import (
     frame_color_params,
     frame_rotation_degrees,
     frame_viewport_uv,
+    framebuffer_logical_size,
+    framebuffer_size,
     is_gl_supported_frame,
+    magnify_paint_smooth,
     magnify_shader_mode,
     magnify_texture_linear,
     plane_upload_specs,
@@ -99,6 +102,7 @@ class _FakeGL:
         self.disabled: list[int] = []
         self.deleted: list[Any] = []
         self.attribs: list[tuple[int, float, float]] = []
+        self.viewport_calls: list[tuple[int, int, int, int]] = []
         self.draw_count: int = 0
 
     def initializeOpenGLFunctions(self) -> bool:
@@ -157,7 +161,7 @@ class _FakeGL:
         self.tex_sub_calls.append((width, height, format))
 
     def glViewport(self, x: int, y: int, width: int, height: int) -> None:
-        del x, y, width, height
+        self.viewport_calls.append((x, y, width, height))
 
     def glEnable(self, cap: int) -> None:
         self.enabled.append(cap)
@@ -311,6 +315,62 @@ class PureGLMathTests(unittest.TestCase):
         self.assertEqual(compute_scissor_rect(QRectF(0, 0, 200, 100), 400.0, 200.0, 1.0), (0, 100, 200, 100))
         self.assertEqual(compute_scissor_rect(QRectF(100, 0, 100, 50), 400.0, 200.0, 2.0), (200, 300, 200, 100))
 
+    def test_framebuffer_size_ceils_fractional_device_pixel_ratios(self) -> None:
+        """프레임버퍼 크기가 논리 크기 x 배율을 올림해 실제 장치 크기와 맞는지 검증
+
+        - 올림과 반올림이 갈리는 폭을 함께 확인(1439*1.75 = 2518.25 -> 올림 2519, 반올림 2518)
+        """
+        cases = (
+            (100.0, 100.0, 1.0, (100, 100)),
+            (100.0, 100.0, 1.25, (125, 125)),
+            (101.0, 101.0, 1.25, (127, 127)),
+            (100.0, 100.0, 1.5, (150, 150)),
+            (101.0, 101.0, 1.5, (152, 152)),
+            (100.0, 100.0, 1.75, (175, 175)),
+            (101.0, 101.0, 1.75, (177, 177)),
+            (1439.0, 1439.0, 1.75, (2519, 2519)),
+            (0.0, 0.0, 1.75, (0, 0)),
+        )
+        for width, height, dpr, expected in cases:
+            with self.subTest(width=width, dpr=dpr):
+                self.assertEqual(framebuffer_size(width, height, dpr), expected)
+        # - 화면 배율 하한 1 미만은 1로 올려 계산
+        self.assertEqual(framebuffer_size(101.0, 101.0, 0.5), (101, 101))
+        # - 올림이 반올림보다 넓은 경우(2518.25 -> 2519)를 명시적으로 확인
+        self.assertGreater(framebuffer_size(1439.0, 1439.0, 1.75)[0], round(1439.0 * 1.75))
+
+    def test_framebuffer_logical_size_covers_every_device_pixel(self) -> None:
+        """배경 채움 논리 크기가 마지막 장치 화소 열/행까지 덮는지 검증"""
+        expected = {
+            1.0: (101.0, 101.0),
+            1.25: (127 / 1.25, 127 / 1.25),
+            1.5: (152 / 1.5, 152 / 1.5),
+            1.75: (177 / 1.75, 177 / 1.75),
+        }
+        for dpr, size in expected.items():
+            with self.subTest(dpr=dpr):
+                width, height = framebuffer_logical_size(101.0, 101.0, dpr)
+                self.assertAlmostEqual(width, size[0])
+                self.assertAlmostEqual(height, size[1])
+                # - 이 논리 크기를 채우면 올림한 장치 화소 수 전체를 덮음
+                self.assertGreaterEqual(width * dpr, framebuffer_size(101.0, 101.0, dpr)[0])
+                self.assertGreaterEqual(width, 101.0)
+
+    def test_scissor_rect_flips_y_on_the_ceil_framebuffer_height(self) -> None:
+        """가위 사각형의 y 뒤집기가 반올림이 아니라 올림한 프레임버퍼 높이를 쓰는지 검증"""
+        # - 1439*1.75 = 2518.25: 올림 2519, 반올림 2518이라 y 뒤집기 결과가 1 화소 갈림
+        _x, y, _width, _height = compute_scissor_rect(
+            QRectF(0.0, 0.0, 1439.0, 719.5), 1439.0, 1439.0, 1.75
+        )
+        self.assertEqual(y, 2519 - 1259)
+        # - 가위 사각형은 올림한 프레임버퍼 폭/높이를 넘지 않음
+        x, _y, width, height = compute_scissor_rect(
+            QRectF(0.0, 0.0, 1439.0, 1439.0), 1439.0, 1439.0, 1.75
+        )
+        self.assertEqual((x, width), (0, 2518))
+        self.assertLessEqual(width, 2519)
+        self.assertLessEqual(height, 2519)
+
     def test_smooth_scale_follows_device_pixel_ratio(self) -> None:
         """1:1 표시는 장치 화소 1개당 원본 화소 1개라 보간하지 않고, 축소만 보간함
 
@@ -345,6 +405,23 @@ class PureGLMathTests(unittest.TestCase):
             for choice, mode, linear in expected:
                 self.assertEqual(magnify_shader_mode(scale, dpr, choice), mode)
                 self.assertEqual(magnify_texture_linear(scale, dpr, choice), linear)
+
+    def test_magnify_paint_smooth_matches_the_gl_texture_rule(self) -> None:
+        """표시 배율 0.5, 1.0, 2.0에서 네 방식의 부드러움 판정이 GL 필터와 같은지 검증
+
+        - 100% 미만은 방식과 관계없이 부드럽게, 100% 이상은 픽셀 그대로만 최근접
+        """
+        filters = ("nearest", "bilinear", "bicubic", "lanczos")
+        for scale in (0.5, 1.0, 2.0):
+            for choice in filters:
+                with self.subTest(scale=scale, magnify_filter=choice):
+                    smooth = magnify_paint_smooth(scale, choice)
+                    self.assertEqual(smooth, choice != "nearest" or scale < 1.0)
+                    self.assertEqual(smooth, magnify_texture_linear(scale, 1.0, choice))
+        # - 픽셀 그대로는 100%에서도 최근접이라 부드럽지 않음
+        self.assertFalse(magnify_paint_smooth(1.0, "nearest"))
+        # - 알 수 없는 값은 기본(쌍삼차)처럼 부드럽게
+        self.assertTrue(magnify_paint_smooth(1.0, "unknown"))
 
     def test_magnify_filter_unknown_value_falls_back_to_bicubic(self) -> None:
         """알 수 없는 값은 선명하게(기본)로 되돌려 쌍삼차로 그리는지 검증"""
@@ -614,6 +691,27 @@ class CompareGLRendererTests(unittest.TestCase):
             )
         )
         self.assertEqual(gl.filter_params[-1], (GL_TEXTURE_MAG_FILTER, GL_LINEAR))
+
+    def test_draw_frame_viewport_matches_the_ceil_framebuffer_size(self) -> None:
+        """draw_frame 뷰포트가 소수 화면 배율에서 올림한 실제 프레임버퍼 크기를 쓰는지 검증"""
+        renderer, gl, _shader = self._ready_renderer()
+        frame = _make_video_frame(16, 8)
+        self.assertTrue(
+            renderer.draw_frame(
+                slot_index=SLOT_ORIGINAL,
+                frame=frame,
+                generation=1,
+                target=QRectF(0.0, 0.0, 16.0, 8.0),
+                clip=None,
+                crop=None,
+                widget_width=1439.0,
+                widget_height=809.0,
+                dpr=1.75,
+                scale=1.0,
+            )
+        )
+        # - 1439*1.75 = 2518.25 -> 2519, 809*1.75 = 1415.75 -> 1416 (반올림은 2518, 1416)
+        self.assertEqual(gl.viewport_calls[-1], (0, 0, 2519, 1416))
 
     def test_draw_frame_passes_magnify_mode_and_texel_size_to_shader(self) -> None:
         """확대 표시 방식이 셰이더 유니폼과 텍스처 필터로 전달되는지 검증"""

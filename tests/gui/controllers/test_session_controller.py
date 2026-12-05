@@ -276,6 +276,32 @@ class ScaleAlgorithmDesignationTests(unittest.TestCase):
             coordinator.clear_scale_algorithms()
         persist.assert_not_called()
 
+    def test_designation_changes_invalidate_the_planned_commands(self) -> None:
+        """지정을 바꾸면 표의 예정 명령 캐시를 비우도록 연결한 콜백을 부르는지 검증
+
+        인자 열이 지정 전 방식으로 만든 명령을 그대로 보여 주지 않게 하려면 캐시를 비워야 함
+        """
+        classifier = mock.Mock()
+        classifier.manual_target_store = {}
+        classifier.scale_algorithm_store = {}
+        coordinator = self._coordinator(classifier)
+        invalidated: list[bool] = []
+        coordinator.planned_commands_changed = lambda: invalidated.append(True)
+        with mock.patch.object(SessionCoordinator, "persist"):
+            coordinator.apply_scale_algorithm(["a.mp4"], "lanczos")
+            coordinator.clear_scale_algorithms()
+        self.assertEqual(len(invalidated), 2)
+
+    def test_missing_invalidation_hook_is_tolerated(self) -> None:
+        """캐시 무효화 연결이 없어도 지정 변경이 실패하지 않는지 검증"""
+        classifier = mock.Mock()
+        classifier.manual_target_store = {}
+        classifier.scale_algorithm_store = {}
+        coordinator = self._coordinator(classifier)
+        coordinator.planned_commands_changed = None
+        with mock.patch.object(SessionCoordinator, "persist"):
+            coordinator.apply_scale_algorithm(["a.mp4"], "lanczos")
+
 
 class SubmitCachedReevaluationTests(unittest.TestCase):
     """캐시 재평가 제출이 진행 표시를 만들고 결과와 실패에서 정리하는지 검증"""

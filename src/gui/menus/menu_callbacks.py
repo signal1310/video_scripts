@@ -42,6 +42,9 @@ class MenuBarCallbacks:
     on_set_manual_target: Callable[[str | None], object]
     on_clear_manual_targets: Callable[[], None]
     get_selected_evaluations: Callable[[], list[VideoEvaluation]]
+    on_set_scale_algorithm: Callable[[str | None], object] | None = None
+    # - 파일명 -> 직접 지정한 크기 조절 방식. 선택 행의 체크 상태를 정하는 데 씀
+    get_scale_algorithm_override: Callable[[str], str | None] | None = None
     on_reset_sort: Callable[[], None] | None = None
     get_column_visibility: Callable[[], list[tuple[int, str, bool, bool]]] | None = None
     on_set_column_visible: Callable[[int, bool], None] | None = None

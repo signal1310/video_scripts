@@ -981,6 +981,27 @@ class FfmpegArgsTooltipTests(unittest.TestCase):
             self.model.planned_command_line(make_eval(make_video(filename="a.mp4")))
         self.assertEqual(planned.call_args.kwargs["scale_algorithm"], "lanczos")
 
+    def test_provider_reset_recomputes_with_the_new_algorithm(self) -> None:
+        """지정 변경 뒤 공급 함수를 다시 걸면 새 방식으로 다시 계산하는지 검증
+
+        세션 조율자의 지정 변경 진입점이 이 경로로 캐시를 비우므로, 비우지 않으면 인자 열이 옛 방식을 유지함
+        """
+        algorithm = {"value": "area"}
+        self.model.set_scale_algorithm_provider(lambda _name: algorithm["value"])
+        ev = make_eval(make_video(filename="a.mp4"))
+        with mock.patch(
+            "src.gui.table.table_model.planned_command_for_evaluation",
+            return_value=PlannedCommand(command_line="ffmpeg -i a.mp4", summary="", approximate=False),
+        ) as planned:
+            self.model.planned_command_line(ev)
+            self.assertEqual(planned.call_args.kwargs["scale_algorithm"], "area")
+            algorithm["value"] = "lanczos"
+            self.model.planned_command_line(ev)
+            planned.assert_called_once()
+            self.model.set_scale_algorithm_provider(lambda _name: algorithm["value"])
+            self.model.planned_command_line(ev)
+        self.assertEqual(planned.call_args.kwargs["scale_algorithm"], "lanczos")
+
     def test_planned_command_falls_back_to_the_global_scale_algorithm(self) -> None:
         """공급 함수가 없으면 예정 명령이 전역 설정 방식을 쓰는지 검증"""
         with mock.patch(

@@ -66,7 +66,9 @@ from src.gui.table.column_history import (
     ColumnHistoryRecorder,
 )
 from src.gui.table.table_actions import open_root_in_explorer
+from src.gui.table.table_context_menu import set_scale_algorithm_applier
 from src.gui.table.table_model import VideoTableModel
+from src.gui.table.table_tooltips import scale_override_for, set_scale_override_provider
 from src.gui.theme import ThemeManager
 from src.gui.window_layout import (
     MainWindowCallbacks,
@@ -187,6 +189,19 @@ class MainWindow(QMainWindow):
         self.table_model.set_previous_discard_provider(self._encode.previous_discard_paths)
         # - 예정 명령도 실제 배치와 같은 영상별 축소 보간 방식을 쓰게 함
         self.table_model.set_scale_algorithm_provider(self._encode.scale_algorithm_for)
+        # - 행 툴팁과 우클릭 메뉴가 같은 지정 값을 보도록 조회 함수와 지정 처리 함수를 한 곳에 등록
+        set_scale_override_provider(
+            lambda name: (
+                self._session.classifier.scale_algorithm_override(name)
+                if self._session.classifier is not None
+                else None
+            )
+        )
+        set_scale_algorithm_applier(self.manual_targets.request_scale_algorithm)
+        # - 지정이 바뀌면 예정 명령이 달라지므로 공급 함수를 다시 걸어 인자 열 캐시를 비움
+        self._session.planned_commands_changed = lambda: self.table_model.set_scale_algorithm_provider(
+            self._encode.scale_algorithm_for
+        )
         self.footer_bar.encode_window_requested.connect(self._encode.open_progress_window)
         self.table_view.current_video_changed.connect(self._preview.on_table_current_changed)
         # - 정보 표시가 표 값을 그대로 보여 주므로 선택 수, 평가 결과, 임시 출력 해상도, 표시 설정이 바뀌면 다시 읽음
@@ -331,6 +346,10 @@ class MainWindow(QMainWindow):
             on_show_help=self._open_help, on_open_data_cleanup=self._data_cleanup.open_dialog,
             on_set_manual_target=lambda value: tv.set_manual_target_for(None, value),
             on_clear_manual_targets=self.manual_targets.clear,
+            on_set_scale_algorithm=lambda value: self.manual_targets.request_scale_algorithm(
+                tv.get_selected_evaluations(), value
+            ),
+            get_scale_algorithm_override=scale_override_for,
             get_selected_evaluations=tv.get_selected_evaluations,
             on_open_tuner=self.open_tuner,
             on_open_settings=lambda: self.open_settings(active_tab=SettingsDialog.TAB_ENVIRONMENT),

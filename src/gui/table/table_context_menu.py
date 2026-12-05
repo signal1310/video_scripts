@@ -13,6 +13,10 @@ from src.gui.menus.manual_target_menu import (
     MANUAL_TARGET_MENU_TITLE,
     fill_manual_target_menu,
 )
+from src.gui.menus.scale_algorithm_menu import (
+    SCALE_ALGORITHM_MENU_TITLE,
+    fill_scale_algorithm_menu,
+)
 from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.styles.palettes import ThemePalette
 from src.gui.table.column_filter_popover import ColumnFilterPopover
@@ -20,9 +24,11 @@ from src.gui.table.filter_header_view import FilterHeaderView
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.table_command_actions import copy_ffmpeg_commands
 from src.gui.table.table_model import VideoTableModel
+from src.gui.table.table_tooltips import scale_override_for
 
 _MENU_ICON_SIZE: int = 14
 _MANUAL_TARGET_ICON: str = "monitor"
+_SCALE_ALGORITHM_ICON: str = "sliders"
 _VR_PROTECT_LABEL: str = "VR 영상으로 보호"
 _CROP_EXCLUDE_LABEL: str = "여백 잘라내기 제외"
 _COMPARE_LABEL: str = "화질 비교..."
@@ -34,6 +40,7 @@ _CROP_EXCLUDE_TIP: str = (
     "화면 여백이 감지되어도 이 영상은 인코딩할 때 화면 여백을 잘라내지 않습니다."
 )
 RowCompareOpener = Callable[[VideoEvaluation], None]
+RowScaleAlgorithmApplier = Callable[[list[VideoEvaluation], "str | None"], object]
 # - (대상 영상 목록, 검은 여백만 감지 여부)를 받는 화질 분석 실행 함수
 RowFrameAnalysisOpener = Callable[[list[VideoEvaluation], bool], None]
 _FRAME_ANALYSIS_LABEL: str = "선택 영상 화질 분석"
@@ -44,6 +51,22 @@ _CROP_ICON: str = "crop"
 
 _row_compare_opener: RowCompareOpener | None = None
 _row_frame_analysis_opener: RowFrameAnalysisOpener | None = None
+# - 크기 조절 방식 지정은 표 뷰 메서드 대신 등록 함수로 넘겨 표 뷰의 메서드 수를 늘리지 않음
+_scale_algorithm_applier: RowScaleAlgorithmApplier | None = None
+
+
+def set_scale_algorithm_applier(applier: RowScaleAlgorithmApplier | None) -> None:
+    """크기 조절 방식 지정 요청을 처리할 함수를 등록. 창이 끝날 때 None으로 지움"""
+    global _scale_algorithm_applier
+    _scale_algorithm_applier = applier
+
+
+def apply_scale_algorithm(evals: list[VideoEvaluation], value: str | None) -> int:
+    """등록된 함수로 대상 영상의 크기 조절 방식을 지정하고 처리한 영상 수 반환"""
+    if _scale_algorithm_applier is None:
+        return 0
+    _scale_algorithm_applier(evals, value)
+    return len(evals)
 
 
 def set_row_compare_opener(opener: RowCompareOpener | None) -> None:
@@ -339,6 +362,17 @@ def show_row_context_menu(
         targets,
         lambda value: view.set_manual_target_for(targets, value),
         on_apply_candidates=lambda: view.table_model.apply_frame_analysis_candidates(targets),
+    )
+    scale_algorithm_menu = menu.addMenu(
+        get_icon(_SCALE_ALGORITHM_ICON, palette=p, size=_MENU_ICON_SIZE),
+        SCALE_ALGORITHM_MENU_TITLE,
+    )
+    assert scale_algorithm_menu is not None
+    fill_scale_algorithm_menu(
+        scale_algorithm_menu,
+        targets,
+        lambda value: apply_scale_algorithm(targets, value),
+        override_of=scale_override_for,
     )
     menu.addSeparator()
     vr_act = QAction(_VR_PROTECT_LABEL, menu)

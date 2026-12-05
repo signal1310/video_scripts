@@ -829,7 +829,7 @@ class VideoTableModel(QAbstractTableModel):
         return _ROW_TONE_BY_LABEL[label](pal)
 
     def _row_tooltip(self, ev: VideoEvaluation) -> str:
-        """파일 이름 셀의 종합 행 툴팁(코덱 표기 반영)"""
+        """파일 이름 셀의 종합 행 툴팁(코덱 표기, 직접 지정한 크기 조절 방식 반영)"""
         return format_row_tooltip(
             ev, self._root_dir, get_encode_codec_label(self._config.encode.encode_codec)
         )

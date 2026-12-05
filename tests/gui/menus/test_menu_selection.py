@@ -7,9 +7,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtWidgets import QApplication, QMainWindow
 
+from src.gui.menus.manual_target_menu import MANUAL_TARGET_MENU_TITLE
 from src.gui.menus.menu_base import MenuContext
 from src.gui.menus.menu_edit import build_edit_menu
 from src.gui.menus.menu_selection import build_selection_actions
+from src.gui.menus.scale_algorithm_menu import SCALE_ALGORITHM_MENU_TITLE
 from tests._gui_helpers import make_menu_callbacks, menu_bar_of
 
 _APP = QApplication.instance() or QApplication([])
@@ -26,8 +28,14 @@ class SelectionActionsTests(unittest.TestCase):
         self.callbacks.on_copy_selected_names = lambda: self.fired.append("copy")
         self.ctx = MenuContext(self.window)
         edit = build_edit_menu(self.ctx, menu_bar_of(self.window), self.callbacks)
-        self.actions = build_selection_actions(self.ctx, edit.menu, self.callbacks, lambda: None)
+        self.actions = build_selection_actions(self.ctx, edit.menu, self.callbacks, lambda: None, lambda: None)
         self.edit_texts = [a.text() for a in edit.menu.actions() if not a.isSeparator()]
+
+    def test_scale_algorithm_submenu_is_next_to_the_resolution_menu(self) -> None:
+        """크기 조절 방식 지정 서브메뉴가 출력 해상도 지정 바로 뒤에 붙는지 검증"""
+        self.assertIn(SCALE_ALGORITHM_MENU_TITLE, self.edit_texts)
+        index = self.edit_texts.index(SCALE_ALGORITHM_MENU_TITLE)
+        self.assertEqual(self.edit_texts[index - 1], MANUAL_TARGET_MENU_TITLE)
 
     def test_moved_items_are_not_left_in_the_edit_menu(self) -> None:
         """재생, 미리 보기, 위치 열기가 편집 메뉴에 남지 않았는지 검증"""

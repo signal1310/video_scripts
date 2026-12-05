@@ -44,6 +44,7 @@ from src.gui.widgets.filter_bar import FilterTuningBar
 from src.gui.widgets.footer_bar import FooterBar
 from src.service.frame_analysis_record import FrameAnalysisRecord
 from src.service.frame_analysis_store import FrameAnalysisStore
+from src.service.session import ClassifierSession
 from tests._factories import make_eval, make_report, make_video
 from tests._frame_analysis_fakes import make_failed_crop_result, make_frame_record, make_result
 
@@ -528,6 +529,30 @@ class ControllerTests(_ControllerCase):
         self.view.table_model.modelReset.emit()
         self.assertTrue(self.menu.calls)
         controller.refresh_actions()
+
+    def test_folder_scale_algorithms_reads_effective_values(self) -> None:
+        """지정 맵에 남은 값이 아니라 실행 경로와 같은 유효값을 넘기는지 검증
+
+        낡음으로 빠진 지정(b.mp4)은 전역 방식으로 바뀌어 요청에 담겨야 함
+        """
+
+        class _Classifier:
+            scale_algorithms: ClassVar[dict[str, str]] = {"a.mp4": "lanczos", "b.mp4": "sinc"}
+
+            def effective_scale_algorithm(self, filename: str) -> str:
+                return "bicubic" if filename == "b.mp4" else self.scale_algorithms[filename]
+
+        controller = self.make_controller()
+        controller._host = replace(
+            controller._host, classifier_provider=lambda: cast("ClassifierSession", _Classifier())
+        )
+        self.assertEqual(
+            controller._folder_scale_algorithms(), {"a.mp4": "lanczos", "b.mp4": "bicubic"}
+        )
+
+    def test_folder_scale_algorithms_is_empty_without_a_session(self) -> None:
+        """세션이 없으면 빈 사본을 돌려주는지 검증"""
+        self.assertEqual(self.make_controller()._folder_scale_algorithms(), {})
 
     def test_reload_cached_applies_manual_vr_names(self) -> None:
         self.store.set_vr_override(

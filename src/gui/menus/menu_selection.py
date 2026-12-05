@@ -1,4 +1,4 @@
-"""선택 영상 조작(미리 보기 설정, 복사), 예외 규칙, 출력 해상도 지정 항목을 편집 메뉴 끝에 조립하는 모듈"""
+"""선택 영상 조작(미리 보기 설정, 복사), 예외 규칙, 출력 해상도 지정, 크기 조절 방식 지정 항목을 편집 메뉴 끝에 조립하는 모듈"""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -9,11 +9,12 @@ from PyQt6.QtWidgets import QMenu
 from src.gui.menus.manual_target_menu import MANUAL_TARGET_MENU_TITLE
 from src.gui.menus.menu_base import MenuContext
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
+from src.gui.menus.scale_algorithm_menu import SCALE_ALGORITHM_MENU_TITLE
 
 
 @dataclass(frozen=True)
 class SelectionActions:
-    """선택 영상 조작 항목이 만든 액션과 출력 해상도 지정 서브메뉴(재생, 미리 보기, 위치 열기는 파일 메뉴에 있음)"""
+    """선택 영상 조작 항목이 만든 액션과 직접 지정 서브메뉴 두 개(재생, 미리 보기, 위치 열기는 파일 메뉴에 있음)"""
 
     act_preview_settings: QAction
     act_copy_names: QAction
@@ -21,6 +22,7 @@ class SelectionActions:
     act_add_exception: QAction
     act_remove_exception: QAction
     manual_target_menu: QMenu
+    scale_algorithm_menu: QMenu
 
 
 def build_selection_actions(
@@ -28,8 +30,9 @@ def build_selection_actions(
     menu: QMenu,
     callbacks: MenuBarCallbacks,
     on_manual_target_about_to_show: Callable[[], None],
+    on_scale_algorithm_about_to_show: Callable[[], None],
 ) -> SelectionActions:
-    """선택 영상 조작 항목을 주어진 메뉴 끝에 추가하며, 출력 해상도 지정 서브메뉴는 열릴 때마다 호출자가 채움"""
+    """선택 영상 조작 항목을 주어진 메뉴 끝에 추가하며, 직접 지정 서브메뉴는 열릴 때마다 호출자가 채움"""
     act_preview_settings = ctx.create_action(
         "미리 보기 설정...",
         callbacks.on_open_preview_settings or (lambda: None),
@@ -75,6 +78,10 @@ def build_selection_actions(
     assert manual_target_menu is not None
     manual_target_menu.aboutToShow.connect(on_manual_target_about_to_show)
     ctx.register_icon(manual_target_menu, "monitor")
+    scale_algorithm_menu = menu.addMenu(SCALE_ALGORITHM_MENU_TITLE)
+    assert scale_algorithm_menu is not None
+    scale_algorithm_menu.aboutToShow.connect(on_scale_algorithm_about_to_show)
+    ctx.register_icon(scale_algorithm_menu, "sliders")
     return SelectionActions(
         act_preview_settings=act_preview_settings,
         act_copy_names=act_copy_names,
@@ -82,4 +89,5 @@ def build_selection_actions(
         act_add_exception=act_add_exception,
         act_remove_exception=act_remove_exception,
         manual_target_menu=manual_target_menu,
+        scale_algorithm_menu=scale_algorithm_menu,
     )

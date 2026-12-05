@@ -316,6 +316,10 @@ class ClassifierSession:
         """영상 한 개에 적용할 축소 보간 방식. 영상별 지정이 없으면 전역 설정을 따름"""
         return self._service.effective_scale_algorithm(filename)
 
+    def scale_algorithm_override(self, filename: str) -> str | None:
+        """영상 한 개의 크기 조절 방식 직접 지정 값. 지정이 없거나 이번 판정에서 빠진 낡은 지정이면 None"""
+        return self._service.scale_algorithms.get(filename)
+
     def set_scale_algorithm(self, filenames: Iterable[str], value: str | None) -> None:
         """현재 작업 폴더의 파일들에 크기 조절 방식을 지정하고, None이면 전역 설정으로 되돌림
 

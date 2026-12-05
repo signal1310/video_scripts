@@ -4,7 +4,7 @@ import unittest
 from typing import cast
 from unittest import mock
 
-from PyQt6.QtWidgets import QApplication, QWidget
+from PyQt6.QtWidgets import QApplication, QMessageBox, QWidget
 
 from src.core.config import ClassifierConfig
 from src.core.models import VideoEvaluation
@@ -46,24 +46,37 @@ class _Table:
         self.selected = set(names)
 
 
+class _Classifier:
+    """지정 수를 세는 분류 세션 대역"""
+
+    def __init__(self) -> None:
+        self.manual_target_tiers: dict[str, str] = {"a.mp4": "720p"}
+        self.scale_algorithms: dict[str, str] = {}
+
+
 class _Session:
     def __init__(self) -> None:
         self.applied: list[tuple[list[str], str | None]] = []
+        self.applied_scales: list[tuple[list[str], str | None]] = []
         self.cleared = 0
-        self.count = 1
+        self.cleared_scales = 0
+        self.classifier = _Classifier()
         self.min_tiers: list[str] = []
 
     def apply_manual_targets(self, filenames: list[str], value: str | None) -> None:
         self.applied.append((list(filenames), value))
 
+    def apply_scale_algorithm(self, filenames: list[str], value: str | None) -> None:
+        self.applied_scales.append((list(filenames), value))
+
     def apply_frame_min_tier(self, min_tier: str) -> None:
         self.min_tiers.append(min_tier)
 
-    def manual_target_count(self) -> int:
-        return self.count
-
     def clear_manual_targets(self) -> None:
         self.cleared += 1
+
+    def clear_scale_algorithms(self) -> None:
+        self.cleared_scales += 1
 
 
 def _snapshot() -> UndoableSnapshot:
@@ -87,7 +100,8 @@ class ManualTargetControllerTests(unittest.TestCase):
         self.notes: list[str] = []
         self.changes: list[str] = []
         self.busy: bool = False
-        session = mock.Mock(wraps=self.session, spec=["apply_manual_targets", "manual_target_count", "clear_manual_targets", "apply_frame_min_tier"])
+        session = mock.Mock(wraps=self.session, spec=["apply_manual_targets", "manual_target_count", "clear_manual_targets", "apply_frame_min_tier", "apply_scale_algorithm", "clear_scale_algorithms", "classifier"])
+        session.classifier = self.session.classifier
         table_view = mock.Mock(wraps=self.table, spec=["get_selected_filenames", "select_filenames", "table_model"])
         table_view.table_model = self.table.table_model
         self.host = ManualTargetHost(
@@ -163,13 +177,49 @@ class ManualTargetControllerTests(unittest.TestCase):
             self.controller.clear()
         self.assertTrue(ask.called)
         self.assertEqual(self.session.cleared, 1)
+        self.assertEqual(self.session.cleared_scales, 1)
         self.assertEqual(self.changes, ["출력 해상도 직접 지정 모두 해제"])
 
     def test_clear_returns_without_records(self) -> None:
-        self.session.count = 0
+        self.session.classifier.manual_target_tiers = {}
+        self.session.classifier.scale_algorithms = {}
         self.controller.clear()
         self.assertEqual(self.session.cleared, 0)
+        self.assertEqual(self.session.cleared_scales, 0)
         self.assertEqual(_pending_output_tiers(None, ["a.mp4"]), {})
+
+    def test_clear_runs_when_only_scale_overrides_exist(self) -> None:
+        """출력 해상도 지정이 없어도 크기 조절 방식 지정이 있으면 확인 후 둘 다 해제하는지 검증"""
+        self.session.classifier.manual_target_tiers = {}
+        self.session.classifier.scale_algorithms = {"a.mp4": "area", "b.mp4": "sinc"}
+        with mock.patch(
+            "src.gui.controllers.manual_target_controller.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Yes,
+        ) as ask:
+            self.controller.clear()
+        self.assertIn("출력 해상도와 크기 조절 방식 2개", ask.call_args[0][2])
+        self.assertEqual((self.session.cleared, self.session.cleared_scales), (1, 1))
+
+    def test_request_scale_algorithm_applies_and_records_history(self) -> None:
+        """선택 영상에 방식을 지정하고 안내, 되돌리기 기록을 남기는지 검증"""
+        self.assertTrue(self.controller.request_scale_algorithm(self.evals, "lanczos"))
+        self.assertEqual(self.session.applied_scales, [(["a.mp4", "b.mp4"], "lanczos")])
+        self.assertEqual(self.changes, ["크기 조절 방식 지정"])
+        self.assertEqual(self.notes[-1], "선택 2개 영상 크기 조절 방식 지정: 란초스")
+
+    def test_request_scale_algorithm_clears_with_auto(self) -> None:
+        """자동 선택이 대상 행의 지정을 풀고 설정값 문구로 안내하는지 검증"""
+        self.assertTrue(self.controller.request_scale_algorithm(self.evals, None))
+        self.assertEqual(self.session.applied_scales, [(["a.mp4", "b.mp4"], None)])
+        self.assertEqual(self.notes[-1], "선택 2개 영상 크기 조절 방식 지정: 자동")
+
+    def test_request_scale_algorithm_ignores_busy_and_empty_selection(self) -> None:
+        """작업 중이거나 선택이 없으면 저장하지 않고 거짓을 돌려주는지 검증"""
+        self.busy = True
+        self.assertFalse(self.controller.request_scale_algorithm(self.evals, "area"))
+        self.busy = False
+        self.assertFalse(self.controller.request_scale_algorithm([], "area"))
+        self.assertEqual(self.session.applied_scales, [])
 
 
 if __name__ == "__main__":

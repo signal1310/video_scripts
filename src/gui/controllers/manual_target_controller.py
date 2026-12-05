@@ -1,4 +1,4 @@
-"""선택 영상의 출력 해상도 직접 지정과 모두 해제 요청을 재평가, 저장, 되돌리기 기록에 연결하는 컨트롤러 모듈"""
+"""선택 영상의 출력 해상도, 크기 조절 방식 직접 지정과 모두 해제 요청을 재평가, 저장, 되돌리기 기록에 연결하는 컨트롤러 모듈"""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -15,6 +15,7 @@ from src.core.settings.undo_history import UndoableSnapshot
 from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.controllers.shortcuts_controller import manual_target_history_label, manual_target_label
 from src.gui.menus.manual_target_menu import is_manual_target_blocked
+from src.gui.menus.scale_algorithm_menu import scale_algorithm_label
 from src.gui.table.video_table_view import VideoTableView
 
 _CLEAR_ALL_HISTORY_LABEL: str = "출력 해상도 직접 지정 모두 해제"
@@ -24,6 +25,9 @@ _FRAME_CANDIDATES_NONE: str = "선택한 영상에 화질 분석 축소 후보�
 _CLEAR_CONFIRM_TITLE: str = "출력 해상도 직접 지정 해제"
 _APPLIED_NOTICE: str = "선택 {count}개 영상 출력 해상도 지정: {label}"
 _SKIPPED_SUFFIX: str = " (제외 {skipped}개)"
+# - 크기 조절 방식 지정은 예외, HDR 행에도 저장하므로 출력 해상도처럼 제외하지 않음
+SCALE_ALGORITHM_HISTORY_LABEL: str = "크기 조절 방식 지정"
+SCALE_ALGORITHM_APPLIED_NOTICE: str = "선택 {count}개 영상 크기 조절 방식 지정: {label}"
 
 
 @dataclass(frozen=True)
@@ -91,6 +95,34 @@ class ManualTargetController:
         host.session.apply_frame_min_tier(min_tier)
         host.record_change("화질 분석 대상 해상도", before)
 
+    def request_scale_algorithm(self, evals: list[VideoEvaluation], value: str | None) -> bool:
+        """선택 영상에 크기 조절 방식을 지정하거나 자동으로 되돌리고, 재분석 없이 다시 평가
+
+        - 작업 중이거나 지정할 영상이 없으면 아무 것도 하지 않고 거짓
+        - 지정은 예외, HDR 행에도 저장하고, 자동은 모든 행의 지정을 풀어 설정의 전역 방식으로 되돌림
+        """
+        host = self._host
+        targets = [ev.video.filename for ev in evals]
+        if host.is_busy() or not targets:
+            return False
+        selected = host.table_view.get_selected_filenames()
+        before = host.capture_state()
+        host.session.apply_scale_algorithm(targets, value)
+        host.re_evaluate(lambda: host.table_view.select_filenames(selected))
+        host.record_change(SCALE_ALGORITHM_HISTORY_LABEL, before)
+        notice = SCALE_ALGORITHM_APPLIED_NOTICE.format(
+            count=len(targets), label=scale_algorithm_label(value)
+        )
+        host.notify(notice)
+        return True
+
+    def _designation_count(self) -> int:
+        """현재 작업 폴더의 직접 지정 영상 수(출력 해상도 지정과 크기 조절 방식 지정의 합)"""
+        classifier = self._host.session.classifier
+        if classifier is None:
+            return 0
+        return len(classifier.manual_target_tiers) + len(classifier.scale_algorithms)
+
     def apply_candidates(self, evals: list[VideoEvaluation]) -> None:
         """선택 영상마다 화질 분석 축소 후보 규격을 개별 적용하고, 후보가 없거나 차단된 행은 건너뜀"""
         host = self._host
@@ -126,17 +158,18 @@ class ManualTargetController:
         )
 
     def clear(self) -> None:
-        """현재 작업 폴더의 직접 지정을 확인 후 모두 해제, 지정이 없으면 묻지 않고 종료"""
+        """현재 작업 폴더의 직접 지정과 크기 조절 방식 지정을 확인 후 모두 해제, 지정이 없으면 묻지 않고 종료"""
         host = self._host
         if host.is_busy():
             return
-        count = host.session.manual_target_count()
+        count = self._designation_count()
         if count == 0 or not self._confirm_clear(count):
             return
         selected = host.table_view.get_selected_filenames()
         before = host.capture_state()
         host.table_view.table_model.set_pending_output_tiers({})
         host.session.clear_manual_targets()
+        host.session.clear_scale_algorithms()
         host.re_evaluate(lambda: host.table_view.select_filenames(selected))
         host.record_change(_CLEAR_ALL_HISTORY_LABEL, before)
 
@@ -144,8 +177,8 @@ class ManualTargetController:
         answer = QMessageBox.question(
             self._host.parent,
             _CLEAR_CONFIRM_TITLE,
-            f"현재 작업 폴더에서 직접 지정한 출력 해상도 {count}개를 모두 해제할까요?\n"
-            "해제한 영상은 자동 판정으로 돌아갑니다. (되돌리기로 다시 복구할 수 있습니다.)",
+            f"현재 작업 폴더에서 직접 지정한 출력 해상도와 크기 조절 방식 {count}개를 모두 해제할까요?\n"
+            "해제한 영상은 자동 판정과 설정의 크기 조절 방식으로 돌아갑니다. (되돌리기로 다시 복구할 수 있습니다.)",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )

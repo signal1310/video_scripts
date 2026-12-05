@@ -264,6 +264,9 @@ class RestoreNotice:
 class SessionCoordinator:
     """GUI 세션 상태(AppState), 분류 세션, 위젯, 메뉴 동기화를 조율"""
 
+    # - 크기 조절 방식 지정이 바뀌면 표의 예정 명령 캐시를 비우도록 메인 창이 연결(없으면 그냥 저장만)
+    planned_commands_changed: Callable[[], None] | None = None
+
     def __init__(
         self,
         classifier: ClassifierSession | None,
@@ -336,11 +339,14 @@ class SessionCoordinator:
         self._commit_manual_targets()
 
     def _commit_manual_targets(self) -> None:
+        """직접 지정과 크기 조절 방식 맵을 상태에 옮겨 저장하고, 예정 FFmpeg 인자가 바뀌므로 표 캐시도 다시 계산하게 함"""
         if self.classifier is None:
             return
         self.state.ui.manual_target_tiers = self.classifier.manual_target_store
         self.state.ui.scale_algorithms = self.classifier.scale_algorithm_store
         self.persist()
+        if self.planned_commands_changed is not None:
+            self.planned_commands_changed()
 
     def sync_manual_targets_after_report(self) -> None:
         """재분석 후 이름 변경 이관이나 정리로 바뀐 직접 지정, 크기 조절 방식 맵을 상태와 DB에 반영"""

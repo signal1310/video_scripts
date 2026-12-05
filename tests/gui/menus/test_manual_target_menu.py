@@ -16,12 +16,12 @@ from src.gui.menus.manual_target_menu import (
     MANUAL_TARGET_AUTO_LABEL,
     MANUAL_TARGET_CLEAR_ALL_LABEL,
     MANUAL_TARGET_KEEP_LABEL,
-    _menu_text,
     build_manual_target_options,
     fill_manual_target_menu,
     is_manual_target_blocked,
     manual_target_action_id,
     manual_target_label,
+    menu_text,
     tier_menu_label,
 )
 from tests._factories import make_eval, make_video
@@ -66,8 +66,8 @@ class ManualTargetMenuTests(unittest.TestCase):
         self.assertEqual(manual_target_action_id("keep"), "manual_target.keep")
         self.assertEqual(manual_target_action_id("encode"), "manual_target.encode")
         self.assertEqual(manual_target_action_id("720p"), "manual_target.720p")
-        self.assertEqual(_menu_text("자동", "Ctrl+0"), "자동\tCtrl+0")
-        self.assertEqual(_menu_text("자동", ""), "자동")
+        self.assertEqual(menu_text("자동", "Ctrl+0"), "자동\tCtrl+0")
+        self.assertEqual(menu_text("자동", ""), "자동")
 
     def test_encode_designation_option_state_and_tooltip(self) -> None:
         """인코딩 지정 항목이 자동보다 위에 있고, 선택 행이 모두 지정됐을 때만 체크되며 승인 툴팁을 가짐"""
@@ -105,6 +105,19 @@ class ManualTargetMenuTests(unittest.TestCase):
         spec = SHORTCUT_SPEC_BY_ID["manual_target.encode"]
         self.assertEqual(spec.group_key, "manual_target")
         self.assertEqual(DEFAULT_SHORTCUTS["manual_target.encode"], "")
+
+    def test_scale_algorithm_open_menu_spec_has_no_default_key(self) -> None:
+        """크기 조절 방식 메뉴 열기 명령이 같은 그룹에 기본 키 없이 등록되는지 검증"""
+        from src.core.settings.shortcuts import DEFAULT_SHORTCUTS, SHORTCUT_SPECS
+
+        spec = next(s for s in SHORTCUT_SPECS if s.action_id == "scale_algorithm.open_menu")
+        self.assertEqual(spec.group_key, "manual_target")
+        self.assertEqual(spec.label, "크기 조절 방식 지정 메뉴 열기")
+        self.assertEqual(DEFAULT_SHORTCUTS["scale_algorithm.open_menu"], "")
+        ids = [s.action_id for s in SHORTCUT_SPECS]
+        self.assertEqual(
+            ids.index("scale_algorithm.open_menu"), ids.index("manual_target.open_menu") + 1
+        )
 
     def test_fill_marks_the_frame_analysis_candidate_tier(self) -> None:
         """비교 창 출력 드롭다운에서 후보 규격만 (축소 후보) 표기를 받는지 검증"""

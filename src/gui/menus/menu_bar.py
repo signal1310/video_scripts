@@ -26,6 +26,7 @@ from src.gui.menus.menu_encode import apply_start_state, build_encode_menu
 from src.gui.menus.menu_file import build_file_menu
 from src.gui.menus.menu_selection import build_selection_actions
 from src.gui.menus.menu_view import THEME_ICON_NAMES, build_view_menu
+from src.gui.menus.scale_algorithm_menu import fill_scale_algorithm_menu
 from src.gui.styles.icons import get_icon
 from src.gui.styles.palettes import ThemePalette
 from src.gui.theme import ThemeManager
@@ -81,7 +82,11 @@ class MainMenuController:
         encode_menu = build_encode_menu(self._ctx, menu_bar, callbacks)
         encode_menu.menu.aboutToShow.connect(self.refresh_encode_state)
         selection_actions = build_selection_actions(
-            self._ctx, edit_menu.menu, callbacks, self._refresh_manual_target_menu
+            self._ctx,
+            edit_menu.menu,
+            callbacks,
+            self._refresh_manual_target_menu,
+            self._refresh_scale_algorithm_menu,
         )
         self._build_help_menu(menu_bar, callbacks)
         # - 상태 표시줄이 없는 창에서도 항목 설명이 호버 툴팁으로 보이도록 모든 메뉴에 한 번에 적용
@@ -142,6 +147,7 @@ class MainMenuController:
         self.act_add_exception = selection_actions.act_add_exception
         self.act_remove_exception = selection_actions.act_remove_exception
         self.manual_target_menu = selection_actions.manual_target_menu
+        self.scale_algorithm_menu = selection_actions.scale_algorithm_menu
 
         self._busy: bool = False
         self._has_selection: bool = False
@@ -283,6 +289,7 @@ class MainMenuController:
         self.act_add_exception.setEnabled(idle and sel_ok)
         self.act_remove_exception.setEnabled(idle and sel_ok)
         self.manual_target_menu.setEnabled(idle)
+        self.scale_algorithm_menu.setEnabled(idle)
         self.act_undo.setEnabled(idle and self._can_undo)
         self.act_redo.setEnabled(idle and self._can_redo)
         self.act_restore_selection.setEnabled(idle and self._can_restore_selection)
@@ -360,6 +367,20 @@ class MainMenuController:
             self._callbacks.get_selected_evaluations(),
             self._callbacks.on_set_manual_target,
             on_clear_all=self._callbacks.on_clear_manual_targets,
+            shortcuts=self._shortcut_keys,
+        )
+
+    def _refresh_scale_algorithm_menu(self) -> None:
+        """하위 메뉴를 열 때 현재 선택 행 기준으로 크기 조절 방식 항목의 체크 상태를 다시 계산"""
+        on_select = self._callbacks.on_set_scale_algorithm
+        if on_select is None:
+            return
+        override_of = self._callbacks.get_scale_algorithm_override
+        fill_scale_algorithm_menu(
+            self.scale_algorithm_menu,
+            self._callbacks.get_selected_evaluations(),
+            on_select,
+            override_of=override_of or (lambda _name: None),
             shortcuts=self._shortcut_keys,
         )
 

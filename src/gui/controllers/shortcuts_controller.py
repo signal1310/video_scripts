@@ -39,7 +39,10 @@ from src.gui.menus.manual_target_menu import (
     manual_target_label,
 )
 from src.gui.menus.menu_bar import MainMenuController
+from src.gui.menus.scale_algorithm_menu import fill_scale_algorithm_menu
 from src.gui.table.column_layout_state import capture_column_state, restore_column_state
+from src.gui.table.table_context_menu import apply_scale_algorithm
+from src.gui.table.table_tooltips import scale_override_for
 from src.gui.table.video_table_view import VideoTableView
 from src.gui.widgets.collapsible_top_area import CollapsibleTopArea
 from src.gui.widgets.filter_bar import FilterTuningBar
@@ -53,6 +56,7 @@ _COMPARE_ID: str = "classify.compare_selected"
 # - 단일 키(Space)를 쓰는 표 전용 명령. 창 범위로 두면 포커스된 버튼, 체크박스의 Space 입력을 가로챔
 _TABLE_SCOPED_ACTION_IDS: frozenset[str] = frozenset({"classify.preview_selected"})
 _CLEAR_ALL_ID: str = "manual_target.clear_all"
+_SCALE_ALGORITHM_OPEN_ID: str = "scale_algorithm.open_menu"
 _MANUAL_TARGET_PREFIX: str = "manual_target."
 _NO_SELECTION_TEXT: str = "영상을 먼저 선택해 주세요."
 _DISABLED_FALLBACK_TEXT: str = "선택한 영상에는 이 출력 해상도를 지정할 수 없습니다."
@@ -289,6 +293,23 @@ class ShortcutsController:
         menu.popup(self._popup_anchor())
         return menu
 
+    def popup_scale_algorithm_menu(self) -> QMenu | None:
+        """선택 행 위치에 크기 조절 방식 지정 팝업 메뉴를 띄우고 메뉴 객체를 반환"""
+        if self._host.is_busy():
+            return None
+        menu = QMenu(self._host.window)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        evals = self._host.table_view.get_selected_evaluations()
+        fill_scale_algorithm_menu(
+            menu,
+            evals,
+            lambda value: apply_scale_algorithm(evals, value),
+            override_of=scale_override_for,
+            shortcuts=self._effective,
+        )
+        menu.popup(self._popup_anchor())
+        return menu
+
     def _sync_history_menu(self) -> None:
         self._host.menu.update_undo_redo_state(
             can_undo=self._history.can_undo,
@@ -454,11 +475,16 @@ class ShortcutsController:
             return host.toggle_compare
         if action_id == "manual_target.open_menu":
             return self._open_manual_target_popup
+        if action_id == _SCALE_ALGORITHM_OPEN_ID:
+            return self._open_scale_algorithm_popup
         value = _value_from_manual_action_id(action_id)
         return lambda: self._run_manual_target(value)
 
     def _open_manual_target_popup(self) -> None:
         self.popup_manual_target_menu()
+
+    def _open_scale_algorithm_popup(self) -> None:
+        self.popup_scale_algorithm_menu()
 
     def _run_manual_target(self, value: str | None) -> None:
         self.trigger_manual_target(value)

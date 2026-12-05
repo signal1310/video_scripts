@@ -5,6 +5,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication
 
 from src.core.encode.encode_batch_book import (
@@ -36,7 +37,7 @@ from src.gui.table.table_column_formats import (
     reason_foreground,
 )
 from src.gui.table.table_model import VideoTableModel
-from src.gui.table.table_tooltips import format_row_tooltip
+from src.gui.table.table_tooltips import format_row_tooltip, set_scale_override_provider
 from tests._factories import make_eval, make_video
 
 _APP = QApplication.instance() or QApplication([])
@@ -168,6 +169,49 @@ class EmptyQualityValueCellTests(unittest.TestCase):
         display = format_quality_value_display(kept, VideoTableModel().config)
         self.assertEqual(display, LABEL_EMPTY_CELL)
         self.assertIn(f"품질값: {LABEL_EMPTY_CELL}", format_row_tooltip(kept, "C:/work", "HEVC"))
+
+
+class ScaleOverrideTooltipTests(unittest.TestCase):
+    """행 상세 툴팁의 직접 지정한 크기 조절 방식 줄을 검증"""
+
+    def setUp(self) -> None:
+        self.addCleanup(set_scale_override_provider, None)
+
+    def test_override_adds_one_line_with_the_label(self) -> None:
+        """지정이 있으면 표시 이름과 직접 지정 표기가 한 줄 붙는지 검증"""
+        set_scale_override_provider(lambda name: "lanczos" if name == "a.mp4" else None)
+        ev = make_eval(video=make_video(filename="a.mp4"))
+        tip = format_row_tooltip(ev, "C:/work", "HEVC")
+        self.assertTrue(tip.endswith("크기 조절 방식: 란초스 (직접 지정)"))
+        self.assertEqual(tip.count("크기 조절 방식:"), 1)
+
+    def test_without_override_no_scale_line(self) -> None:
+        """지정이 없으면 그 줄을 넣지 않는지 검증"""
+        set_scale_override_provider(lambda _name: None)
+        ev = make_eval(video=make_video(filename="a.mp4"))
+        self.assertNotIn("크기 조절 방식:", format_row_tooltip(ev, "C:/work", "HEVC"))
+
+    def test_unregistered_provider_adds_no_line(self) -> None:
+        """조회 함수를 등록하지 않았으면 그 줄을 넣지 않는지 검증"""
+        set_scale_override_provider(None)
+        ev = make_eval(video=make_video(filename="a.mp4"))
+        self.assertNotIn("크기 조절 방식:", format_row_tooltip(ev, "C:/work", "HEVC"))
+
+    def test_unknown_override_value_falls_back_to_the_raw_value(self) -> None:
+        """모르는 값은 원문 그대로 표시해 저장 값 손상을 숨기지 않는지 검증"""
+        set_scale_override_provider(lambda _name: "bogus")
+        ev = make_eval(video=make_video(filename="a.mp4"))
+        tip = format_row_tooltip(ev, "C:/work", "HEVC")
+        self.assertTrue(tip.endswith("크기 조절 방식: bogus (직접 지정)"))
+
+    def test_table_model_row_tooltip_follows_the_registered_provider(self) -> None:
+        """표 모델의 행 툴팁이 등록된 조회 함수 값을 그대로 보여 주는지 검증"""
+        set_scale_override_provider(lambda name: "area" if name == "a.mp4" else None)
+        model = VideoTableModel()
+        model.set_data_source([make_eval(video=make_video(filename="a.mp4"))], root_dir="C:/work")
+        index = model.index(0, VideoTableModel.COL_NAME)
+        tip = str(model.data(index, int(Qt.ItemDataRole.ToolTipRole)))
+        self.assertIn("크기 조절 방식: 영역 평균 (직접 지정)", tip)
 
 
 if __name__ == "__main__":

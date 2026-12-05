@@ -35,6 +35,8 @@ from src.service.session import ClassifierSession
 logger = logging.getLogger(__name__)
 
 FORMAT_NAME: str = "video_scripts_designations"
+# - 형식 1은 출력 해상도, 사용자 지정 활성 화면, 잘라내기 제외, 수동 VR 보호에 더해 크기 조절 방식 지정을 담음.
+#   크기 조절 방식은 같은 버전에 더한 종류라 예전 파일에는 없어도 되고, 이를 모르는 예전 프로그램은 잘못된 항목으로 셈
 FORMAT_VERSION: int = 1
 # - 지정 종류 값. JSON의 `kind`와 각 종류의 저장 값 JSON 키 접두로 씀
 KIND_MANUAL_TARGET: str = "manual_target"

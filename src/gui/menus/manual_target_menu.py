@@ -168,7 +168,7 @@ def build_manual_target_options(evals: Sequence[VideoEvaluation]) -> list[Manual
     return options
 
 
-def _menu_text(label: str, shortcut_key: str) -> str:
+def menu_text(label: str, shortcut_key: str) -> str:
     """단축키가 있으면 탭 뒤에 붙여 메뉴 우측에 표시, 표시 전용이며 실제 바인딩은 컨트롤러가 담당"""
     return f"{label}\t{shortcut_key}" if shortcut_key else label
 
@@ -196,7 +196,7 @@ def fill_manual_target_menu(
         label = option.label
         if candidate_tier is not None and option.value == candidate_tier:
             label += FRAME_CANDIDATE_SUFFIX
-        act = QAction(_menu_text(label, shortcut_key), menu)
+        act = QAction(menu_text(label, shortcut_key), menu)
         act.setCheckable(True)
         act.setChecked(option.checked)
         act.setEnabled(option.enabled)
@@ -218,7 +218,7 @@ def fill_manual_target_menu(
     if on_clear_all is not None:
         menu.addSeparator()
         clear_act = QAction(
-            _menu_text(MANUAL_TARGET_CLEAR_ALL_LABEL, keys.get("manual_target.clear_all", "")),
+            menu_text(MANUAL_TARGET_CLEAR_ALL_LABEL, keys.get("manual_target.clear_all", "")),
             menu,
         )
         clear_act.triggered.connect(lambda _checked=False: on_clear_all())

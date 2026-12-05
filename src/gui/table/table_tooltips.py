@@ -1,5 +1,6 @@
 """테이블 행과 열 헤더의 상세 툴팁 문자열 생성 모듈"""
 
+from collections.abc import Callable
 from dataclasses import replace
 
 from src.core.analysis.file_manager import resolve_video_filepath
@@ -15,12 +16,28 @@ from src.core.messages import (
 )
 from src.core.models import DownscaleSkipReason, VideoEvaluation
 from src.core.quality_target import format_cq_value
-from src.core.resolution_tiers import KEEP_RESOLUTION_KEY
+from src.core.resolution_tiers import KEEP_RESOLUTION_KEY, SCALE_ALGORITHM_BY_VALUE
 from src.gui.constants import SAVED_COLOR_THRESHOLD_MB
 
 _SAVED_PER_MIN_EXAMPLE_MINUTES: int = 10
 _NOT_DOWNSCALED_TEXT: str = "축소 대상이 아니어서 원본 해상도를 유지합니다."
 _MANUAL_KEEP_TEXT: str = "직접 지정으로 축소하지 않습니다."
+# - 직접 지정한 크기 조절 방식 줄. 지정 값은 설정과 같은 표시 이름을 씀
+SCALE_OVERRIDE_LINE_PREFIX: str = "크기 조절 방식: "
+SCALE_OVERRIDE_SUFFIX: str = " (직접 지정)"
+# - 파일명 -> 영상별 지정 값 조회 함수. 표와 작업 기록 창이 같은 줄을 쓰도록 모듈 하나에 등록
+_scale_override_provider: Callable[[str], str | None] | None = None
+
+
+def set_scale_override_provider(provider: Callable[[str], str | None] | None) -> None:
+    """영상별 직접 지정 값을 구하는 함수를 등록(창이 끝날 때 None으로 지움)"""
+    global _scale_override_provider
+    _scale_override_provider = provider
+
+
+def scale_override_for(filename: str) -> str | None:
+    """영상 한 개의 크기 조절 방식 직접 지정 값. 조회 함수가 없거나 지정이 없으면 None"""
+    return None if _scale_override_provider is None else _scale_override_provider(filename)
 CONTINUOUS_DOWNSCALE_LABEL: str = "연속 배율"
 
 
@@ -118,8 +135,27 @@ def format_output_res_tooltip(ev: VideoEvaluation, cfg: ClassifierConfig) -> str
     return _NOT_DOWNSCALED_TEXT
 
 
-def format_row_tooltip(ev: VideoEvaluation, root_dir: str, target_codec_label: str) -> str:
-    """테이블 행 호버 시 표시할 파일, 회전 출처, 품질, 판정 사유 상세 툴팁 생성"""
+def _scale_override_line(filename: str) -> str:
+    """등록된 조회 함수로 직접 지정한 크기 조절 방식 줄을 만듦. 지정이 없으면 빈 문자열"""
+    if _scale_override_provider is None:
+        return ""
+    value = _scale_override_provider(filename)
+    if not value:
+        return ""
+    algorithm = SCALE_ALGORITHM_BY_VALUE.get(value)
+    label = algorithm.label if algorithm is not None else value
+    return f"\n{SCALE_OVERRIDE_LINE_PREFIX}{label}{SCALE_OVERRIDE_SUFFIX}"
+
+
+def format_row_tooltip(
+    ev: VideoEvaluation,
+    root_dir: str,
+    target_codec_label: str,
+) -> str:
+    """테이블 행 호버 시 표시할 파일, 회전 출처, 품질, 판정 사유 상세 툴팁 생성
+
+    - 영상별로 직접 지정한 크기 조절 방식은 등록된 조회 함수로 찾아 한 줄 덧붙임
+    """
     vid = ev.video
     full_path = resolve_video_filepath(root_dir, vid).replace("\\", "/")
     kf_str = (
@@ -165,4 +201,5 @@ def format_row_tooltip(ev: VideoEvaluation, root_dir: str, target_codec_label: s
         f"권장 처리: {ev.action_label} ({ev.option_label})\n"
         f"품질값: {quality_detail}\n"
         f"판정 사유: {ev.reason_label} — {ev.smart_action.reason_description}"
+        f"{_scale_override_line(vid.filename)}"
     )

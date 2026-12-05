@@ -14,6 +14,7 @@ from src.core.models import VideoEvaluation
 from src.core.settings.shortcuts import RESET_COLUMNS_TEXT
 from src.core.smart_action import SmartAction
 from src.gui.menus.manual_target_menu import MANUAL_TARGET_MENU_TITLE
+from src.gui.menus.scale_algorithm_menu import SCALE_ALGORITHM_MENU_TITLE
 from src.gui.table.column_filter_popover import ColumnFilterPopover
 from src.gui.table.column_filters import ColumnFilterRule
 from src.gui.table.filter_header_view import FilterHeaderView
@@ -21,12 +22,15 @@ from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.table_command_actions import COPIED_NOTICE, NO_COMMAND_NOTICE
 from src.gui.table.table_context_menu import (
     add_menu_action,
+    apply_scale_algorithm,
     set_row_compare_opener,
     set_row_frame_analysis_opener,
+    set_scale_algorithm_applier,
     show_header_context_menu,
     show_row_context_menu,
 )
 from src.gui.table.table_model import VideoTableModel
+from src.gui.table.table_tooltips import set_scale_override_provider
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import GuiTestCase
 
@@ -254,12 +258,13 @@ class TestRowContextMenu(unittest.TestCase):
                 _FFMPEG_COPY_SINGLE,
                 "선택 항목 예외 규칙에 추가",
                 MANUAL_TARGET_MENU_TITLE,
+                SCALE_ALGORITHM_MENU_TITLE,
                 "VR 영상으로 보호",
                 "여백 잘라내기 제외",
             ],
         )
         for text, action in actions.items():
-            if text != MANUAL_TARGET_MENU_TITLE:
+            if text not in (MANUAL_TARGET_MENU_TITLE, SCALE_ALGORITHM_MENU_TITLE):
                 action.trigger()
         self.assertEqual(
             self.host.calls,
@@ -284,6 +289,7 @@ class TestRowContextMenu(unittest.TestCase):
                 "선택한 2개 항목을 예외 규칙에 추가",
                 "선택한 3개 항목을 예외 규칙에서 제거",
                 MANUAL_TARGET_MENU_TITLE,
+                SCALE_ALGORITHM_MENU_TITLE,
                 "VR 영상으로 보호",
                 "여백 잘라내기 제외",
             ],
@@ -435,6 +441,57 @@ class TestRowFrameAnalysisEntries(unittest.TestCase):
         actions = self._actions([self.clicked])
         actions["선택 영상 화질 분석"].trigger()
         actions["선택 영상 여백 감지"].trigger()
+
+
+class TestScaleAlgorithmSubmenu(unittest.TestCase):
+    """행 우클릭 크기 조절 방식 지정 하위 메뉴의 체크 표시와 지정 전달을 검증"""
+
+    def setUp(self) -> None:
+        """호스트를 준비하고 종료 시 등록 함수와 헤더 필터 위젯을 정리"""
+        self.host = _Host()
+        self.calls: list[tuple[list[VideoEvaluation], str | None]] = []
+        self.addCleanup(self.host.filter_header.close)
+        self.addCleanup(set_scale_algorithm_applier, None)
+        self.addCleanup(set_scale_override_provider, None)
+        set_scale_algorithm_applier(lambda evals, value: self.calls.append((evals, value)))
+
+    def _submenu(self, targets: list[VideoEvaluation], overrides: dict[str, str]) -> dict[str, QAction]:
+        set_scale_override_provider(lambda name: overrides.get(name))
+        actions = _capture(
+            lambda: show_row_context_menu(self.host, QPoint(3, 3), targets[0], targets, [], [])
+        )
+        submenu = actions[SCALE_ALGORITHM_MENU_TITLE].menu()
+        assert submenu is not None
+        return {action.text(): action for action in submenu.actions() if not action.isSeparator()}
+
+    def test_check_state_follows_the_common_override(self) -> None:
+        """선택 행이 모두 같은 지정이면 그 항목만, 섞이면 아무 항목도 체크하지 않는지 검증"""
+        targets = [make_eval(make_video(filename="a.mp4")), make_eval(make_video(filename="b.mp4"))]
+        same = self._submenu(targets, {"a.mp4": "lanczos", "b.mp4": "lanczos"})
+        self.assertTrue(same["란초스"].isChecked())
+        self.assertFalse(same["자동"].isChecked())
+
+        mixed = self._submenu(targets, {"a.mp4": "lanczos"})
+        self.assertFalse(any(action.isChecked() for action in mixed.values()))
+
+        untouched = self._submenu(targets, {})
+        self.assertTrue(untouched["자동"].isChecked())
+
+    def test_choosing_a_value_forwards_targets_and_value(self) -> None:
+        """항목 선택 시 대상 목록과 지정 값(자동은 None)이 등록 함수로 전달되는지 검증"""
+        targets = [make_eval(make_video(filename="a.mp4")), make_eval(make_video(filename="b.mp4"))]
+        items = self._submenu(targets, {})
+        items["영역 평균"].trigger()
+        items["자동"].trigger()
+        self.assertEqual(self.calls, [(targets, "area"), (targets, None)])
+
+    def test_unregistered_applier_ignores_the_choice(self) -> None:
+        """지정 처리 함수를 등록하기 전에는 항목을 눌러도 아무 일도 없고 예외도 나지 않는지 검증"""
+        set_scale_algorithm_applier(None)
+        items = self._submenu([make_eval(make_video(filename="a.mp4"))], {})
+        items["영역 평균"].trigger()
+        self.assertEqual(apply_scale_algorithm([], "area"), 0)
+        self.assertEqual(self.calls, [])
 
 
 class TestManualTargetSubmenu(unittest.TestCase):

@@ -214,9 +214,17 @@ class FrameAnalysisController:
         self.refresh_actions()
 
     def _folder_scale_algorithms(self) -> dict[str, str]:
-        """현재 작업 폴더의 영상별 축소 보간 방식 사본. 세션이 없으면 빈 사본"""
+        """현재 작업 폴더의 영상별 축소 보간 방식 사본. 세션이 없으면 빈 사본
+
+        - 실행 경로와 같은 유효값을 넘겨, 낡음으로 빠진 지정이 옛 방식 캐시를 다시 쓰지 않게 함
+        """
         classifier = self._host.classifier_provider()
-        return {} if classifier is None else dict(classifier.scale_algorithms)
+        if classifier is None:
+            return {}
+        return {
+            filename: classifier.effective_scale_algorithm(filename)
+            for filename in classifier.scale_algorithms
+        }
 
     def _clear_cached_state(self) -> None:
         """표에 반영했던 캐시 결과와 영상별 지정을 지움(칩 개수는 표 반영 뒤의 갱신에 맡김)"""

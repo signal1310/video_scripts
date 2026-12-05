@@ -92,6 +92,8 @@ def fill_scale_algorithm_menu(
         )
         act.setCheckable(True)
         act.setChecked(option.checked)
+        # - 선택한 영상이 없으면 눌러도 적용할 대상이 없으므로 출력 해상도 지정 메뉴처럼 항목을 비활성
+        act.setEnabled(bool(evals))
         act.setToolTip(option.tooltip)
         act.setStatusTip(option.tooltip)
         act.triggered.connect(lambda _checked=False, v=option.value: on_select(v))

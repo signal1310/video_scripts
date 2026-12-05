@@ -103,6 +103,21 @@ class ScaleAlgorithmMenuTests(unittest.TestCase):
         next(action for action in actions if action.text().startswith(SCALE_ALGORITHM_AUTO_LABEL)).trigger()
         self.assertEqual(chosen, ["area", None])
 
+    def test_items_are_disabled_when_no_video_is_selected(self) -> None:
+        """선택한 영상이 없으면 모든 항목이 비활성이고, 있으면 모두 활성인지 검증"""
+        empty = QMenu()
+        self.addCleanup(empty.deleteLater)
+        fill_scale_algorithm_menu(empty, [], lambda _value: None, override_of=_override_of({}))
+        self.assertFalse(any(action.isEnabled() for action in empty.actions()))
+        filled = QMenu()
+        self.addCleanup(filled.deleteLater)
+        fill_scale_algorithm_menu(
+            filled,
+            [make_eval(video=make_video(filename="a.mp4"))],
+            lambda _value: None,
+            override_of=_override_of({}),
+        )
+        self.assertTrue(all(action.isEnabled() for action in filled.actions()))
 
 if __name__ == "__main__":
     unittest.main()

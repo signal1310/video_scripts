@@ -30,7 +30,6 @@ from src.core.resolution_tiers import (
 )
 from src.gui.settings.baseline_bitrate_link import (
     BASELINE_CQ_ROW_KEY,
-    BITRATE_STEP_KBPS,
     EXPECTED_BITRATE_ROW_KEY,
     QUALITY_STEP,
     bitrate_range_for_encoder,
@@ -377,7 +376,8 @@ def expected_bitrate_desc(
         f"화질 기준값은 {format_cq_value(BASELINE_CQ_MIN)}~{format_cq_value(BASELINE_CQ_MAX)} 범위라 "
         "입력할 수 있는 비트레이트 범위는 인코더마다 다르며, "
         f"지금 목표 인코딩 방식에서는 {low:,}~{high:,} kbps입니다. "
-        "화질 기준값과 같은 설정을 kbps로 보여 주는 값이라, 여기서 바꾼 값은 화질 기준값에 반영됩니다."
+        "화질 기준값과 같은 설정을 kbps로 보여 주는 값이라, 여기서 바꾼 값은 화질 기준값에 반영됩니다. "
+        f"화살표, 휠, 방향키로 조절하면 화질 기준값 눈금({QUALITY_STEP:g} 단위)만큼 함께 움직입니다."
     )
 
 
@@ -409,7 +409,6 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
     bitrate_spin = CustomIntegerSpinBox(
         minimum=0,
         maximum=1,
-        step=BITRATE_STEP_KBPS,
         value=0,
         wheel_requires_focus=True,
         # - 범위 밖 값을 입력하고 Enter나 포커스 이탈을 해도 확정 신호가 오도록 입력을 넓게 받음

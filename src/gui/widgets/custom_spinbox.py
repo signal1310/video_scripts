@@ -1,5 +1,7 @@
 """직접 입력, 방향키, 마우스 휠, 연속 증감을 지원하는 커스텀 스핀박스 모듈"""
 
+from collections.abc import Callable
+
 from PyQt6.QtCore import QEvent, QLocale, QObject, Qt, pyqtSignal
 from PyQt6.QtGui import QDoubleValidator, QIntValidator, QKeyEvent, QWheelEvent
 from PyQt6.QtWidgets import (
@@ -241,6 +243,8 @@ class CustomIntegerSpinBox(_BaseCustomSpinBox):
         self._step: int = max(step, 1)
         self._value: int = max(minimum, min(value, maximum))
         self._lenient_input: bool = lenient_input
+        # - 증감을 위젯 값이 아니라 다른 값에 연결할 때 쓰는 대체 처리. 없으면 위젯 값을 직접 증감
+        self._step_handler: Callable[[int], None] | None = None
         super().__init__(parent, wheel_requires_focus=wheel_requires_focus)
 
         # - 입력을 넓게 받으면 범위 밖 글자도 확정할 수 있어 Enter와 포커스 이탈이 항상 editingFinished로 이어짐
@@ -305,7 +309,18 @@ class CustomIntegerSpinBox(_BaseCustomSpinBox):
         """1회 증감 단위 반환"""
         return self._step
 
+    def set_step_handler(self, handler: Callable[[int], None] | None) -> None:
+        """화살표, 휠, 키 증감을 대신 처리할 콜백 등록
+
+        - 등록하면 위젯 값은 콜백이 정하고, 콜백이 표시 값을 다시 채움(화질 기준값처럼 증감 단위가
+          kbps와 다른 값을 이 입력으로 움직일 때 씀)
+        """
+        self._step_handler = handler
+
     def _step_by(self, steps: int) -> None:
+        if self._step_handler is not None:
+            self._step_handler(steps)
+            return
         self.setValue(self._value + self._step * steps)
 
     def _on_text_changed(self, text: str) -> None:

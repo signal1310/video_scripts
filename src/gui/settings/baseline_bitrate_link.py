@@ -28,10 +28,7 @@ BASE_HEIGHT_ROW_KEY: str = "analysis.bitrate_model.base_height"
 BASE_FPS_ROW_KEY: str = "analysis.bitrate_model.base_fps"
 # - 화질 기준값 행의 증감 단위(낮출수록 고화질). hevc_nvenc 실측에서 0.25 단위까지 결과가 갈림
 QUALITY_STEP: float = 0.25
-# - 예상 출력 비트레이트 증감 단위(kbps). 인코더 크기 보정이 큰 인코더는 화질 기준값 한 눈금이
-#   이 단위보다 커서 역산 값이 현재 화질 기준값으로 되돌아감(증감 경로에서 한 눈금 보정으로 처리)
-BITRATE_STEP_KBPS: int = 100
-# - 예상 출력 비트레이트 표시와 허용 범위를 맞추는 단위(kbps). 증감 단위보다 작아 화살표가 값에 닿음
+# - 예상 출력 비트레이트 표시와 허용 범위를 맞추는 단위(kbps)
 BITRATE_DISPLAY_KBPS: int = 10
 
 
@@ -182,6 +179,8 @@ class BaselineBitrateLink:
         self._bitrate_spin.valueChanged.connect(self._on_bitrate_changed)
         self._bitrate_spin.edit.textEdited.connect(self._on_bitrate_text_edited)
         self._bitrate_spin.edit.editingFinished.connect(self._on_bitrate_edit_finished)
+        # - 화살표, 휠, 키 증감은 kbps 단위가 아니라 화질 기준값 눈금(QUALITY_STEP)으로 움직임
+        self._bitrate_spin.set_step_handler(self._on_step_requested)
         self._quality_spin.valueChanged.connect(self._on_quality_changed)
 
     @property
@@ -292,13 +291,13 @@ class BaselineBitrateLink:
         self._apply_bitrate(self._bitrate_spin.value(), typed_text=typed_text)
 
     def _on_bitrate_changed(self, kbps: int) -> None:
-        """증감 버튼, 휠, 방향키로 바뀐 예상 출력 비트레이트를 화질 기준값에 반영
+        """예상 출력 비트레이트 값이 바뀌면 화질 기준값에 반영
 
         - 키보드로 입력하는 도중에는 자릿수마다 범위 보정과 표시 재작성이 일어나 입력을 방해하므로
           입력이 확정될 때까지 미룸
-        - 증감 조작은 입력란 글자를 스핀박스가 다시 쓰므로 그때는 입력 중이던 글자를 버리고 새 값으로 확정
         - 입력 중인 글자가 허용 범위를 벗어나 스핀박스가 잘라 낸 결과는 입력이 확정될 때 안내와 함께
           반영해야 하므로 여기서는 건너뜀
+        - 화살표, 휠, 키 증감은 위젯 값이 아니라 `_on_step_requested`가 화질 기준값 눈금으로 처리
         """
         if self._syncing:
             return
@@ -307,7 +306,34 @@ class BaselineBitrateLink:
         if self._pending_clamp() == kbps:
             return
         self._discard_draft()
-        self._apply_bitrate(kbps, from_step=True)
+        self._apply_bitrate(kbps)
+
+    def _on_step_requested(self, steps: int) -> None:
+        """예상 출력 비트레이트의 화살표, 휠, 키 증감을 화질 기준값 눈금으로 옮김
+
+        - 비트레이트가 커지는 방향(양수 steps)이 고화질 방향(화질 기준값 감소)이므로 부호를 뒤집음
+        - PageUp, PageDown의 배수는 스핀박스가 정한 steps에 그대로 실려 QUALITY_STEP 배수로 환산됨
+        - 화질 기준값 한계에 닿으면 값이 그대로라 아무 일도 하지 않고 안내도 남기지 않음
+        - 입력 중이던 글자는 증감 때와 같이 버리고 새 화질 기준값의 표시로 채움
+        """
+        if self._syncing:
+            return
+        self._discard_draft()
+        encoder = self._encoder_provider()
+        base_target_kbps = self._base_target_provider()
+        current = self._quality_spin.value()
+        quality = snap_quality(current - steps * QUALITY_STEP)
+        if quality == current:
+            self._sync_bitrate_display(current, encoder, base_target_kbps)
+            return
+        previous = self._syncing
+        self._syncing = True
+        try:
+            self._quality_spin.setValue(quality)
+        finally:
+            self._syncing = previous
+        self._sync_bitrate_display(self._quality_spin.value(), encoder, base_target_kbps)
+        self._set_notice("")
 
     def _pending_clamp(self) -> int | None:
         """입력 중인 글자를 허용 범위로 자른 값 반환, 입력 중인 숫자가 없으면 None"""
@@ -317,15 +343,10 @@ class BaselineBitrateLink:
         value = int(pending.strip())
         return min(max(value, self._bitrate_spin.minimum()), self._bitrate_spin.maximum())
 
-    def _apply_bitrate(
-        self, kbps: int, *, from_step: bool = False, typed_text: str | None = None
-    ) -> None:
+    def _apply_bitrate(self, kbps: int, *, typed_text: str | None = None) -> None:
         """예상 출력 비트레이트를 화질 기준값으로 환산해 눈금에 맞춰 확정하고 표시를 다시 맞춤
 
         - 화질 기준값 입력은 시그널을 막지 않아 저장 경로(행 값 변경 알림)를 그대로 태움
-        - from_step이면 증감 경로라, 역산 화질이 현재 값으로 스냅될 때 kbps 변화 방향으로 한 눈금 옮김.
-          인코더 크기 보정이 큰 인코더는 한 눈금의 kbps 폭이 증감 단위보다 커서 이 보정이 없으면
-          화살표, 휠, 방향키가 값을 움직이지 못함
         - typed_text가 있으면 직접 입력 경로라, 입력값이 범위 밖이거나 눈금에 맞춰 조정되었을 때
           그 사실을 인라인 안내로 알림
         """
@@ -333,15 +354,9 @@ class BaselineBitrateLink:
             return
         encoder = self._encoder_provider()
         base_target_kbps = self._base_target_provider()
-        current = self._quality_spin.value()
         quality = snap_quality(
             quality_for_expected_output_kbps(float(kbps), encoder, base_target_kbps)
         )
-        if from_step and quality == current:
-            direction = (
-                self._direction_for_step(kbps, current, encoder, base_target_kbps)
-            )
-            quality = snap_quality(current + direction * QUALITY_STEP)
         previous = self._syncing
         self._syncing = True
         try:
@@ -363,16 +378,3 @@ class BaselineBitrateLink:
         low, high = bitrate_range_for_encoder(encoder, base_target_kbps)
         shown = display_kbps(self._quality_spin.value(), encoder, base_target_kbps)
         return input_correction_notice(int(typed_text.strip()), low, high, shown)
-
-    def _direction_for_step(
-        self, kbps: int, quality: float, encoder: str | None, base_target_kbps: float
-    ) -> int:
-        """증감 조작의 화질 기준값 이동 방향(+1/-1) 반환
-
-        - 표시 값이 증감 전 값과 같으면 증감이 일어나지 않은 것이므로 움직이지 않음
-        - 비트레이트가 커졌으면 고화질 방향(화질 기준값 감소)이므로 -1
-        """
-        current_display = display_kbps(quality, encoder, base_target_kbps)
-        if kbps == current_display:
-            return 0
-        return -1 if kbps > current_display else 1

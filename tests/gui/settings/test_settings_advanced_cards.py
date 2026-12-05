@@ -15,6 +15,7 @@ from src.core.resolution_tiers import MAX_RESOLUTION_BASIS_CHOICES
 from src.gui.settings.baseline_bitrate_link import (
     BASELINE_CQ_ROW_KEY,
     EXPECTED_BITRATE_ROW_KEY,
+    QUALITY_STEP,
     bitrate_range_for_encoder,
 )
 from src.gui.settings.collapsible_section import CollapsibleSection
@@ -150,6 +151,15 @@ class BitrateBaseCardTests(unittest.TestCase):
         self.assertIn("인코더마다 다르며", desc)
         self.assertIn(f"{low:,}~{high:,} kbps", desc)
         self.assertIn("HEVC (NVENC GPU, 기본)", desc)
+
+    def test_expected_bitrate_desc_states_the_arrow_follows_the_quality_grid(self) -> None:
+        """설명이 화살표, 휠, 방향키 증감이 화질 기준값 눈금을 따르고 kbps 고정 단위가 아님을 밝히는지 검증"""
+        desc = self.rows[EXPECTED_BITRATE_ROW_KEY].desc
+        self.assertIn(
+            f"화살표, 휠, 방향키로 조절하면 화질 기준값 눈금({QUALITY_STEP:g} 단위)만큼 함께 움직입니다",
+            desc,
+        )
+        self.assertNotIn("100 kbps", desc)
 
     def test_basis_rows_are_inside_a_collapsed_section(self) -> None:
         """기준점 네 값이 기본으로 접힌 고급 기준 구역 안에 있고 부제를 두지 않는지 검증"""

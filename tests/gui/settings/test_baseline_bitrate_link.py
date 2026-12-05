@@ -21,7 +21,6 @@ from src.core.quality_target import (
 )
 from src.gui.settings.baseline_bitrate_link import (
     BITRATE_DISPLAY_KBPS,
-    BITRATE_STEP_KBPS,
     QUALITY_STEP,
     BaselineBitrateLink,
     bitrate_range_for_encoder,
@@ -31,7 +30,7 @@ from src.gui.settings.baseline_bitrate_link import (
     snap_quality,
 )
 from src.gui.settings.setting_controls import ScrollSafeDoubleSpinBox
-from src.gui.widgets.custom_spinbox import CustomIntegerSpinBox
+from src.gui.widgets.custom_spinbox import PAGE_STEP_MULTIPLIER, CustomIntegerSpinBox
 
 APP = QApplication.instance() or QApplication([])
 # - PyQt6 스텁이 QTest 키 전송을 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
@@ -58,7 +57,6 @@ class _LinkHarness:
         self.bitrate = CustomIntegerSpinBox(
             minimum=0,
             maximum=1,
-            step=BITRATE_STEP_KBPS,
             value=0,
             lenient_input=True,
         )
@@ -259,14 +257,11 @@ class LinkSyncTests(unittest.TestCase):
         self.assertLessEqual(new_low, harness.bitrate.value())
 
     def test_step_while_typing_uses_the_stepped_value_not_the_old_display(self) -> None:
-        """입력 중 증감 조작을 하면 입력 중이던 글자 대신 증감된 값을 확정하는지 검증"""
+        """입력 중 증감 조작을 하면 입력 중이던 글자 대신 화질 기준값 한 눈금 증감 값을 확정하는지 검증"""
         harness = _LinkHarness()
         self._type(harness, "4000")
         harness.bitrate.stepDown()
-        stepped = 4000 - BITRATE_STEP_KBPS
-        expected_quality = snap_quality(
-            quality_for_expected_output_kbps(float(stepped), "hevc_nvenc")
-        )
+        expected_quality = snap_quality(BASELINE_CQ_DEFAULT + QUALITY_STEP)
         self.assertAlmostEqual(harness.quality.value(), expected_quality, places=2)
         expected_display = _display(expected_quality)
         self.assertEqual(harness.bitrate.value(), expected_display)
@@ -330,28 +325,29 @@ class LinkSyncTests(unittest.TestCase):
             _display(expected_quality),
         )
 
-    def test_arrow_step_moves_quality_at_least_one_grid_step(self) -> None:
-        """범위 안에서는 화살표 증감이 화질 기준값을 최소 한 눈금(0.25) 움직이는지 검증"""
-        for encoder in ("hevc_nvenc", "libx264", "libx265", "libsvtav1", "h264_nvenc"):
+    def test_arrow_step_moves_quality_exactly_one_grid_step(self) -> None:
+        """화살표 증감이 화질 기준값을 정확히 한 눈금(0.25)씩 움직이는지 검증
+
+        - 인코더 크기 보정이 커서 한 눈금의 kbps 폭이 큰 libsvtav1도 같은 눈금으로 움직여야 함
+        """
+        encoders = ("hevc_nvenc", "libx264", "libsvtav1", "libx265", "h264_nvenc")
+        for encoder in encoders:
             for direction in (1, -1):
                 with self.subTest(encoder=encoder, direction=direction):
                     harness = _LinkHarness(encoder)
-                    previous = harness.quality.value()
-                    for _ in range(120):
+                    expected = BASELINE_CQ_DEFAULT
+                    for _ in range(3):
                         if direction > 0:
                             harness.bitrate.stepUp()
                         else:
                             harness.bitrate.stepDown()
-                        quality = harness.quality.value()
-                        interior = (
-                            previous > BASELINE_CQ_MIN + 1e-9
-                            and previous < BASELINE_CQ_MAX - 1e-9
+                        expected -= direction * QUALITY_STEP
+                        self.assertAlmostEqual(
+                            harness.quality.value(), expected, places=2
                         )
-                        if interior:
-                            self.assertGreaterEqual(
-                                abs(quality - previous), QUALITY_STEP - 1e-9
-                            )
-                        previous = quality
+                        self.assertEqual(
+                            harness.bitrate.value(), _display(expected, encoder)
+                        )
 
     def test_repeated_steps_stop_at_the_quality_range_ends(self) -> None:
         """같은 방향으로 계속 증감해도 화질 기준값이 허용 범위를 넘지 않는지 검증"""
@@ -366,7 +362,61 @@ class LinkSyncTests(unittest.TestCase):
         self.assertAlmostEqual(harness.quality.value(), BASELINE_CQ_MIN, places=2)
         self.assertLessEqual(harness.bitrate.value(), harness.bitrate.maximum())
 
-    def test_bitrate_range_follows_the_encoder(self) -> None:
+    def test_five_steps_up_then_down_returns_to_the_start(self) -> None:
+        """다섯 번 올린 뒤 다섯 번 내리면 화질 기준값과 표시가 처음과 정확히 같은지 검증"""
+        for encoder in ("hevc_nvenc", "libx264", "libsvtav1"):
+            with self.subTest(encoder=encoder):
+                harness = _LinkHarness(encoder)
+                start_quality = harness.quality.value()
+                start_display = harness.bitrate.value()
+                for _ in range(5):
+                    harness.bitrate.stepUp()
+                for _ in range(5):
+                    harness.bitrate.stepDown()
+                self.assertAlmostEqual(harness.quality.value(), start_quality, places=6)
+                self.assertEqual(harness.bitrate.value(), start_display)
+
+    def test_steps_at_the_quality_bounds_do_nothing(self) -> None:
+        """화질 기준값 상한과 하한에서는 증감이 값을 바꾸지 않고 안내도 남기지 않는지 검증"""
+        harness = _LinkHarness("libsvtav1")
+        harness.quality.setValue(BASELINE_CQ_MAX)
+        harness.link.refresh()
+        display_at_max = harness.bitrate.value()
+        harness.bitrate.stepDown()
+        self.assertAlmostEqual(harness.quality.value(), BASELINE_CQ_MAX, places=2)
+        self.assertEqual(harness.bitrate.value(), display_at_max)
+        self.assertEqual(harness.notice, "")
+
+        harness.quality.setValue(BASELINE_CQ_MIN)
+        harness.link.refresh()
+        display_at_min = harness.bitrate.value()
+        harness.bitrate.stepUp()
+        self.assertAlmostEqual(harness.quality.value(), BASELINE_CQ_MIN, places=2)
+        self.assertEqual(harness.bitrate.value(), display_at_min)
+        self.assertEqual(harness.notice, "")
+
+    def test_page_steps_move_ten_grid_steps(self) -> None:
+        """PageUp, PageDown은 한 번에 열 눈금(2.5)만큼 화질 기준값을 움직이는지 검증"""
+        harness = _LinkHarness("libx264")
+        harness.bitrate._step_by(PAGE_STEP_MULTIPLIER)
+        self.assertAlmostEqual(
+            harness.quality.value(),
+            BASELINE_CQ_DEFAULT - PAGE_STEP_MULTIPLIER * QUALITY_STEP,
+            places=2,
+        )
+        self.assertEqual(
+            harness.bitrate.value(),
+            _display(BASELINE_CQ_DEFAULT - PAGE_STEP_MULTIPLIER * QUALITY_STEP, "libx264"),
+        )
+
+    def test_step_handler_leaves_other_spin_boxes_alone(self) -> None:
+        """증감 대체 처리를 등록하지 않은 정수 스핀박스는 예전처럼 singleStep으로 움직이는지 검증"""
+        spin = CustomIntegerSpinBox(minimum=0, maximum=1000, step=100, value=500)
+        spin.stepUp()
+        self.assertEqual(spin.value(), 600)
+        spin._step_by(-PAGE_STEP_MULTIPLIER)
+        self.assertEqual(spin.value(), 0)
+
         """인코더에 따라 예상 출력 비트레이트 입력의 허용 범위가 다시 잡히는지 검증"""
         harness = _LinkHarness("libx264")
         self.assertEqual(

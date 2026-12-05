@@ -88,8 +88,6 @@
     "src/gui/widgets/custom_spinbox.py::OptionalNumberSpinBox.setDefaultAnchor",
     "src/gui/widgets/custom_spinbox.py::OptionalNumberSpinBox.setSingleStep",
     "src/gui/widgets/custom_spinbox.py::OptionalNumberSpinBox.singleStep",
-    "src/gui/widgets/custom_spinbox.py::_BaseCustomSpinBox._handle_step_key",
-    "src/gui/widgets/custom_spinbox.py::_BaseCustomSpinBox.keyPressEvent",
     "src/gui/widgets/custom_spinbox.py::_BaseCustomSpinBox.prefix",
     "src/gui/widgets/custom_spinbox.py::_BaseCustomSpinBox.setPrefix",
     "src/gui/window_layout.py::_as_void_slot._call",

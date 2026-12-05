@@ -299,6 +299,7 @@ class _SyncCacheWorker:
         root_dir: str,
         config: ClassifierConfig,
         token: int,
+        **_: object,
     ) -> None:
         self.completed = _Signal()
         self.cancelled = 0
@@ -335,6 +336,7 @@ class _DeferredCacheWorker(_SyncCacheWorker):
         root_dir: str,
         config: ClassifierConfig,
         token: int,
+        **_: object,
     ) -> None:
         # - 시작 시점에는 읽지 않아 화면 스레드 경로가 파일을 읽지 않는지 확인할 수 있게 함
         self.completed = _Signal()

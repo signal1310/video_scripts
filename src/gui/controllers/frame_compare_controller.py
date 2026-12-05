@@ -60,14 +60,22 @@ from src.service.frame_override_rows import review_region_box
 from src.service.session import ClassifierSession
 
 
-def build_compare_service(config: ClassifierConfig, history: EncodeHistory) -> FrameCompareService:
-    """설정의 FFmpeg, FFprobe 경로와 축소 보간 방식, 임시 작업 폴더로 서비스 생성"""
+def build_compare_service(
+    config: ClassifierConfig,
+    history: EncodeHistory,
+    *,
+    scale_algorithm: str | None = None,
+) -> FrameCompareService:
+    """설정의 FFmpeg, FFprobe 경로와 축소 보간 방식, 임시 작업 폴더로 서비스 생성
+
+    - scale_algorithm을 주면 그 영상의 지정 방식을, 없으면 설정의 전역 방식을 씀
+    """
     return FrameCompareService(
         ffmpeg_executable=config.execution.ffmpeg_path.strip() or "ffmpeg",
         ffprobe_executable=config.execution.ffprobe_path.strip() or "ffprobe",
         work_dir=os.path.join(tempfile.gettempdir(), WORK_DIR_NAME),
         history=history,
-        scale_algorithm=config.encode.scale_algorithm,
+        scale_algorithm=scale_algorithm or config.encode.scale_algorithm,
     )
 
 
@@ -129,14 +137,24 @@ class FrameCompareController:
         preview: PreviewController | None = None,
         config_provider: Callable[[], ClassifierConfig] | None = None,
         report_provider: Callable[[], SummaryReport | None] | None = None,
+        scale_algorithm_provider: Callable[[str], str] | None = None,
     ) -> None:
         self._service: FrameCompareService = service
         self._service_factory: Callable[[], FrameCompareService] | None = service_factory
         self._history: EncodeHistory | None = history
         self._store: FrameAnalysisStore = store
         self._preview: PreviewController | None = preview
+        self._scale_algorithm_provider: Callable[[str], str] | None = scale_algorithm_provider
         self._config_provider: Callable[[], ClassifierConfig] | None = config_provider
         self._report_provider: Callable[[], SummaryReport | None] | None = report_provider
+        # - 마지막으로 만든 비교 세션의 축소 보간 방식. 프레임 추출이 세션과 같은 방식으로 왕복하게 함
+        self._extraction_algorithm: str | None = None
+
+    def _scale_algorithm_for(self, filename: str) -> str:
+        """영상 한 개에 쓸 축소 보간 방식. 영상별 지정이 없으면 설정의 전역 방식을 씀"""
+        if self._scale_algorithm_provider is not None:
+            return self._scale_algorithm_provider(filename)
+        return self._config().encode.scale_algorithm
 
     @property
     def service(self) -> FrameCompareService:
@@ -182,7 +200,15 @@ class FrameCompareController:
             return _error_session(source_path, str(error))
         result = None if pair is None else self._result_source(pair[1])
         filename = os.path.basename(source_path)
-        record = self._load_record(original_path, filename, info.size_bytes, info.mtime_ns)
+        evaluation = self._find_evaluation(source_path)
+        # - 영상별 지정은 작업 폴더 안 논리 파일명으로 저장되므로, 표 판정이 있으면 그 이름으로 찾음
+        lookup_name = filename if evaluation is None else evaluation.video.filename
+        algorithm = self._scale_algorithm_for(lookup_name)
+        self._extraction_algorithm = algorithm
+        record = self._load_record(
+            original_path, filename, info.size_bytes, info.mtime_ns, algorithm=algorithm
+        )
+        # - 캐시 행은 지금 영상별 방식으로 잰 것만 쓰므로 분석 버전도 같은 방식 기준
         config = self._config()
         thresholds = frame_thresholds_from_config(config)
         candidate = None if record is None else self._rejudged_candidate(record, thresholds)
@@ -225,8 +251,8 @@ class FrameCompareController:
             height=info.height if active is None else active.height,
             source_path=source_path,
             active_frame=active,
-            scale_algorithm=config.encode.scale_algorithm,
-            evaluation=self._find_evaluation(source_path),
+            scale_algorithm=algorithm,
+            evaluation=evaluation,
         )
 
     def _find_evaluation(self, source_path: str) -> VideoEvaluation | None:
@@ -342,7 +368,10 @@ class FrameCompareController:
         frame_height: int,
         cancel_event: threading.Event,
     ) -> ExtractedFrames:
-        """비교 뷰가 요청한 프레임 쌍을 지금 서비스로 추출"""
+        """비교 뷰가 요청한 프레임 쌍을 지금 서비스로 추출
+
+        - 마지막으로 만든 비교 세션의 축소 보간 방식을 그대로 써, 세션이 고른 영상별 방식과 왕복을 맞춤
+        """
         return self._service.extract_pair(
             original,
             compared,
@@ -350,6 +379,7 @@ class FrameCompareController:
             frame_width=frame_width,
             frame_height=frame_height,
             cancel_event=cancel_event,
+            scale_algorithm=self._extraction_algorithm,
         )
 
     def release_decoders(self) -> None:
@@ -386,11 +416,12 @@ class FrameCompareController:
         return None if crop_filter is None else ActiveFrame.from_crop_filter(crop_filter)
 
     def _load_record(
-        self, path: str, filename: str, size_bytes: int, mtime_ns: int
+        self, path: str, filename: str, size_bytes: int, mtime_ns: int, *, algorithm: str
     ) -> FrameAnalysisRecord | None:
         """캐시 행을 내용 지문으로 읽되 지금 분석 방식의 버전과 다르면 무시
 
-        - 분석 방식이 바뀐 뒤 남은 캐시는 후보와 활성 화면이 지금 판정과 어긋남
+        - 분석 방식이나 축소 보간 방식이 바뀐 뒤 남은 캐시는 후보와 활성 화면이 지금 판정과 어긋남
+        - algorithm은 이 영상에 쓸 축소 보간 방식이며, 캐시 버전도 그 방식 기준으로 비교
         - 지문은 저장된 값에서 찾고, 없으면 파일을 읽어 구함(이름이 바뀌어도 같은 측정을 씀)
         """
         fingerprints = self._store.resolve_content_keys([((filename, size_bytes, mtime_ns), path)])
@@ -400,13 +431,10 @@ class FrameCompareController:
         record = self._store.load_many([(size_bytes, fingerprint)]).get((size_bytes, fingerprint))
         if record is None:
             return None
-        provider = self._config_provider
-        config = ClassifierConfig() if provider is None else provider()
+        config = self._config()
         if not is_usable_analysis_version(
             record.analysis_version,
-            analysis_version_for_mode(
-                config.encode.frame_analysis_mode, config.encode.scale_algorithm
-            ),
+            analysis_version_for_mode(config.encode.frame_analysis_mode, algorithm),
         ):
             return None
         return record
@@ -460,6 +488,13 @@ def attach_frame_compare(
         classifier = window.classifier
         return classifier.config if classifier is not None else ClassifierConfig()
 
+    def scale_algorithm_provider(filename: str) -> str:
+        """영상 한 개의 축소 보간 방식. 영상별 지정이 없으면 전역 설정을 씀(배치와 같은 기준)"""
+        classifier = window.classifier
+        if classifier is None:
+            return config_provider().encode.scale_algorithm
+        return classifier.effective_scale_algorithm(filename)
+
     controller = FrameCompareController(
         build_compare_service(config_provider(), history),
         store,
@@ -468,6 +503,7 @@ def attach_frame_compare(
         preview=preview,
         config_provider=config_provider,
         report_provider=lambda: window.current_report,
+        scale_algorithm_provider=scale_algorithm_provider,
     )
 
     def open_row(ev: VideoEvaluation) -> None:

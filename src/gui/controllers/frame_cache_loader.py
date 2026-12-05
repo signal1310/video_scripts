@@ -11,7 +11,7 @@ import logging
 import os
 import tempfile
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from PyQt6.QtCore import QObject, QThread, pyqtSignal
@@ -47,7 +47,11 @@ class FrameCacheSnapshot:
 def frame_cache_service(
     store: FrameAnalysisStore, config: ClassifierConfig
 ) -> FrameAnalysisService:
-    """표에 캐시 결과와 여백 확인 표시를 반영할 때 쓰는 서비스(측정 실행 없이 조회만)"""
+    """표에 캐시 결과와 여백 확인 표시를 반영할 때 쓰는 서비스(측정 실행 없이 조회만)
+
+    - 영상별 축소 보간 방식은 요청(`FrameAnalysisRequest.scale_algorithm`)에 실려 오므로
+      서비스 기본 방식은 요청에 없는 영상에만 적용됨
+    """
     return FrameAnalysisService(
         store,
         work_dir=FRAME_ANALYSIS_WORK_DIR,
@@ -109,10 +113,13 @@ def run_frame_cache_load(
     root_dir: str,
     config: ClassifierConfig,
     cancel_event: threading.Event,
+    *,
+    scale_algorithm_for: Callable[[str], str] | None = None,
 ) -> FrameCacheSnapshot | None:
     """캐시 결과와 영상별 지정을 읽어 표에 반영할 값 묶음을 만듦, 취소되었으면 None
 
     - 내용 지문과 지정 내용 확인까지 이 함수 안에서 하므로 화면 스레드는 파일을 읽지 않음
+    - scale_algorithm_for를 주면 영상별 보간 방식을 요청에 담아 그 방식으로 잰 캐시만 씀
     - 취소는 파일을 읽는 동안과 조회 경계마다 확인해 워커 스레드가 곧 끝나게 함
     """
     if cancel_event.is_set():
@@ -120,7 +127,11 @@ def run_frame_cache_load(
     paths = source_paths(evaluations, root_dir)
     overrides = store.load_vr_overrides(paths)
     requests = build_requests(
-        evaluations, root_dir, overrides, is_cancelled=cancel_event.is_set
+        evaluations,
+        root_dir,
+        overrides,
+        is_cancelled=cancel_event.is_set,
+        scale_algorithm_for=scale_algorithm_for,
     )
     if cancel_event.is_set():
         return None
@@ -157,6 +168,8 @@ class FrameCacheLoadWorker(QThread):
         root_dir: str,
         config: ClassifierConfig,
         token: int,
+        *,
+        scale_algorithms: dict[str, str] | None = None,
     ) -> None:
         super().__init__()
         self._store = store
@@ -164,6 +177,8 @@ class FrameCacheLoadWorker(QThread):
         self._root_dir = root_dir
         self._config = config
         self._token = token
+        # - 워커는 화면 스레드의 분류 세션에 닿지 않도록 영상별 방식을 미리 받은 사본만 씀
+        self._scale_algorithms = {} if scale_algorithms is None else dict(scale_algorithms)
         self._cancel_event = threading.Event()
 
     def cancel(self) -> None:
@@ -179,6 +194,9 @@ class FrameCacheLoadWorker(QThread):
                 self._root_dir,
                 self._config,
                 self._cancel_event,
+                scale_algorithm_for=lambda name: self._scale_algorithms.get(
+                    name, self._config.encode.scale_algorithm
+                ),
             )
         except Exception:
             logger.exception("화질 분석 캐시를 읽지 못했습니다")
@@ -218,8 +236,13 @@ class FrameCacheLoader(QObject):
         root_dir: str,
         config: ClassifierConfig,
         on_done: Callable[[FrameCacheSnapshot | None], None],
+        *,
+        scale_algorithms: Mapping[str, str] | None = None,
     ) -> None:
-        """캐시 적재를 워커 스레드에서 시작하고 앞선 적재는 취소"""
+        """캐시 적재를 워커 스레드에서 시작하고 앞선 적재는 취소
+
+        - scale_algorithms는 이 작업 폴더의 영상별 축소 보간 방식 사본. 없으면 전역 방식을 씀
+        """
         if self._closed:
             return
         self.cancel()
@@ -227,7 +250,14 @@ class FrameCacheLoader(QObject):
         self._root_dir = root_dir
         self._on_done = on_done
         self._workers = [worker for worker in self._workers if not worker.isFinished()]
-        worker = FrameCacheLoadWorker(self._store, evaluations, root_dir, config, self._latest)
+        worker = FrameCacheLoadWorker(
+            self._store,
+            evaluations,
+            root_dir,
+            config,
+            self._latest,
+            scale_algorithms={} if scale_algorithms is None else dict(scale_algorithms),
+        )
         worker.completed.connect(self._deliver)
         self._workers.append(worker)
         worker.start()

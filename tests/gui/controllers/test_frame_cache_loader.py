@@ -161,6 +161,7 @@ class _ManualWorker:
         root_dir: str,
         config: ClassifierConfig,
         token: int,
+        **_: object,
     ) -> None:
         self.completed = _Signal()
         self.root_dir = root_dir

@@ -38,7 +38,12 @@ from src.core.settings.app_state import (
 )
 from src.core.settings.state_codec import strip_jsonc_comments
 from src.core.settings.ui_state import UiFilterState, UiLayoutState, UiState
-from src.service.analysis_store import load_manual_target_store, save_manual_target_store
+from src.service.analysis_store import (
+    load_manual_target_store,
+    load_scale_algorithm_store,
+    save_manual_target_store,
+    save_scale_algorithm_store,
+)
 
 
 @contextmanager
@@ -193,6 +198,23 @@ class TestAppStateModule(unittest.TestCase):
 
             save_manual_target_store({})
             self.assertNotIn(work, load_manual_target_store({}))
+
+    def test_scale_algorithms_are_saved_copied_and_reset(self) -> None:
+        """크기 조절 방식 지정 맵도 전용 DB에 저장되고, 복사본은 독립적이며, 상태 파일에는 기록되지 않음을 검증"""
+        with tempfile.TemporaryDirectory() as tmpdir, _isolated_data_paths(tmpdir):
+            work = os.path.normpath(tmpdir)
+            state = AppState()
+            state.ui.scale_algorithms = {work: {"a.mp4": "lanczos"}}
+            save_scale_algorithm_store(state.ui.scale_algorithms)
+            self.assertEqual(load_scale_algorithm_store().get(work), {"a.mp4": "lanczos"})
+            self.assertEqual(load_app_state().ui.scale_algorithms, {})
+
+            copied = state.copy()
+            copied.ui.scale_algorithms[work]["a.mp4"] = "area"
+            self.assertEqual(state.ui.scale_algorithms, {work: {"a.mp4": "lanczos"}})
+
+            save_scale_algorithm_store({})
+            self.assertNotIn(work, load_scale_algorithm_store())
 
     def test_shortcut_overrides_are_saved_copied_and_reset(self) -> None:
         """단축키 오버라이드가 저장과 불러오기에서 유지되고, 복사본은 독립적이며, 초기화하면 비워짐을 검증"""

@@ -36,9 +36,10 @@ from src.gui.table.frame_analysis_columns import (
     FrameSnapshotChange,
     is_frame_analysis_column,
 )
+from src.gui.table.planned_commands import PlannedCommandCache
 from src.gui.table.row_spans import contiguous_row_ranges
 from src.gui.table.table_cell_fonts import FONT_KINDS, CellFonts
-from src.gui.table.table_cell_tooltips import FFMPEG_ARGS_NO_COMMAND_TIP, ffmpeg_args_line
+from src.gui.table.table_cell_tooltips import append_ffmpeg_args, ffmpeg_command_tip
 from src.gui.table.table_column_formats import (
     encode_state_badge,
     encode_state_icon_name,
@@ -166,7 +167,7 @@ class VideoTableModel(QAbstractTableModel):
         self._previous_provider: Callable[[Sequence[VideoEvaluation], str], frozenset[str]] | None = None
         self._encode_label_cache: dict[str, str | None] = {}
         # - 예정 FFmpeg 명령은 행마다 한 번만 계산(열 표시와 툴팁이 함께 씀), 데이터, 설정 교체 시 비움
-        self._planned_cache: dict[str, PlannedCommand | None] = {}
+        self._planned = PlannedCommandCache()
         self._config: ClassifierConfig = config or ClassifierConfig()
         self._filter_summaries: dict[int, str] = {}
         self._color_cache: dict[str, QColor] = {}
@@ -228,7 +229,7 @@ class VideoTableModel(QAbstractTableModel):
             config.encode.crop_black_bars != self._config.encode.crop_black_bars
         )
         self._config = config
-        self._planned_cache.clear()
+        self._planned.clear()
         self._emit_all_headers_changed()
         if crop_changed:
             self._reset_frame_sort_cache((self.COL_ACTIVE_FRAME,))
@@ -316,7 +317,7 @@ class VideoTableModel(QAbstractTableModel):
         )
         self._previous_discards = self._resolve_previous_discards(root_dir)
         self._encode_label_cache.clear()
-        self._planned_cache.clear()
+        self._planned.clear()
 
     @property
     def evaluations(self) -> list[VideoEvaluation]:
@@ -669,6 +670,14 @@ class VideoTableModel(QAbstractTableModel):
         self._previous_provider = provider
         self._encode_label_cache.clear()
 
+    def set_scale_algorithm_provider(self, provider: Callable[[str], str]) -> None:
+        """영상별 축소 보간 방식을 구하는 함수를 연결해 예정 명령이 실제 배치와 같은 방식을 쓰게 함
+
+        - 계획 열은 방식이 바뀌면 값이 달라지므로 캐시를 비움
+        """
+        self._planned.scale_algorithm_provider = provider
+        self._planned.clear()
+
     def set_encode_book(self, book: EncodeBatchBook) -> None:
         """인코딩 배치의 항목 상태 저장소와 이전 폐기 목록을 갱신하고 상태 열을 다시 그림
 
@@ -677,7 +686,7 @@ class VideoTableModel(QAbstractTableModel):
         self._encode_book = book
         self._previous_discards = self._resolve_previous_discards(self._root_dir)
         self._encode_label_cache.clear()
-        self._planned_cache.clear()
+        self._planned.clear()
         # - 진행 중 -> 완료 전환은 행 배경도 함께 바꾸므로 상태 열만이 아니라 행 전체를 다시 그림
         self._emit_rows_changed(0, self.columnCount() - 1)
 
@@ -712,17 +721,11 @@ class VideoTableModel(QAbstractTableModel):
         """영상의 예정 FFmpeg 명령. 행마다 한 번만 계산해 인자 열과 툴팁이 재사용
 
         - 명령을 만들 수 없으면 표시용 계획이 돌아올 수 있으므로 명령줄이 비었는지도 확인해야 함
+        - 축소 보간 방식은 실제 배치와 같이 영상별 지정을 먼저 봄(없으면 전역 설정)
         """
-        cached = self._planned_cache.get(ev.video.filename)
-        if cached is None and ev.video.filename not in self._planned_cache:
-            cached = planned_command_for_evaluation(ev, self._config, root_dir=self._root_dir)
-            self._planned_cache[ev.video.filename] = cached
-        return cached
-
-    def _with_ffmpeg_args(self, ev: VideoEvaluation, tip: str) -> str:
-        """셀 툴팁 끝에 예정 FFmpeg 영상 인자 한 줄을 덧붙임. 명령을 만들 수 없으면 원래 문구만"""
-        extra = ffmpeg_args_line(self._planned_for(ev))
-        return f"{tip}\n{extra}" if extra else tip
+        return self._planned.for_evaluation(
+            ev, self._config, self._root_dir, planned_command_for_evaluation
+        )
 
     def model_state_cell_values(self, ev: VideoEvaluation) -> dict[int, Any]:
         """표시 값이 모델 상태에서 오는 열의 셀 값
@@ -739,14 +742,11 @@ class VideoTableModel(QAbstractTableModel):
 
     def _ffmpeg_command_tip(self, ev: VideoEvaluation) -> str:
         """인자 열 셀 툴팁: 붙여 넣어 실행할 전체 명령줄. 명령이 없으면 그 사유"""
-        planned = self._planned_for(ev)
-        if planned is None:
-            if not ev.is_encode_target:
-                return FFMPEG_ARGS_NO_COMMAND_TIP
-            return COL_DEF_MAP[self.COL_FFMPEG_ARGS].tooltip_factory(self._config)
-        if not planned.command_line:
-            return planned.skip_reason or COL_DEF_MAP[self.COL_FFMPEG_ARGS].tooltip_factory(self._config)
-        return planned.command_line
+        return ffmpeg_command_tip(
+            self._planned_for(ev),
+            is_target=ev.is_encode_target,
+            default_tip=COL_DEF_MAP[self.COL_FFMPEG_ARGS].tooltip_factory(self._config),
+        )
 
     def is_review_flagged(self, filename: str) -> bool:
         """파일명이 여백 확인 필요 표시 대상인지 여부"""
@@ -975,7 +975,7 @@ class VideoTableModel(QAbstractTableModel):
             if col == self.COL_FFMPEG_ARGS:
                 return self._ffmpeg_command_tip(ev)
             if col == self.COL_OUTPUT_RES:
-                return self._with_ffmpeg_args(ev, format_output_res_tooltip(ev, self._config))
+                return append_ffmpeg_args(format_output_res_tooltip(ev, self._config), self._planned_for(ev))
             if is_frame_analysis_column(col):
                 return self._frame_view.tooltip(
                     ev.video.filename, col, crop_enabled=self._config.encode.crop_black_bars
@@ -987,7 +987,7 @@ class VideoTableModel(QAbstractTableModel):
             if col == self.COL_ACTION:
                 col_def = COL_DEF_MAP[col]
                 assert col_def.cell_tooltip is not None
-                return self._with_ffmpeg_args(ev, col_def.cell_tooltip(ev))
+                return append_ffmpeg_args(col_def.cell_tooltip(ev), self._planned_for(ev))
             cell_tooltip = COL_DEF_MAP[col].cell_tooltip
             if cell_tooltip is None:
                 return COL_DEF_MAP[col].tooltip_factory(self._config)

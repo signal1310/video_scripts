@@ -410,6 +410,19 @@ class FrameAnalysisService:
         # - 실행기를 주입한 테스트는 스캔도 같은 프로세스에서 돌려 실제 FFmpeg 없이 결과를 맞춤
         self._use_process_scan: bool = runner is None if use_process_scan is None else use_process_scan
 
+    def _version_for(self, request: FrameAnalysisRequest) -> int:
+        """요청 영상의 화질 분석 캐시 버전. 영상별 보간 방식이 있으면 그 방식으로 계산
+
+        - 영상별 지정이 없는 요청은 서비스 기본 방식의 버전을 그대로 써, 기본 방식 캐시 행을 함께 재사용
+        """
+        if not request.scale_algorithm:
+            return self._analysis_version
+        return analysis_version_for_mode(self._mode, request.scale_algorithm)
+
+    def _algorithm_for(self, request: FrameAnalysisRequest) -> str:
+        """요청 영상의 축소 보간 방식. 요청에 없으면 서비스 기본 방식"""
+        return request.scale_algorithm or self._scale_algorithm
+
     def analyze_batch(
         self,
         requests: Sequence[FrameAnalysisRequest],
@@ -460,7 +473,7 @@ class FrameAnalysisService:
                 record,
                 request,
                 metric_name,
-                self._analysis_version,
+                self._version_for(request),
                 crop_only=request_crop_only,
                 thresholds=self._thresholds,
             ):
@@ -490,7 +503,7 @@ class FrameAnalysisService:
                 prefer_pyav=not runner_injected,
                 crop_only=request_crop_only,
                 thresholds=self._thresholds,
-                scale_algorithm=self._scale_algorithm,
+                scale_algorithm=self._algorithm_for(request),
                 scan_stats_runner=stats_runner,
                 is_hdr=request.is_hdr,
             )
@@ -552,7 +565,7 @@ class FrameAnalysisService:
                 cached.get(request.content_key),
                 request,
                 metric_name,
-                self._analysis_version,
+                self._version_for(request),
                 crop_only=crop_only or request.filename in crop_only_names,
                 thresholds=self._thresholds,
             )
@@ -602,7 +615,7 @@ class FrameAnalysisService:
         frames: dict[str, ActiveFrame] = {}
         for request in requests:
             record = _usable_record(
-                loaded.get(request.filename), request, self._analysis_version
+                loaded.get(request.filename), request, self._version_for(request)
             )
             if record is None:
                 continue
@@ -666,7 +679,7 @@ class FrameAnalysisService:
         statuses: dict[str, CropReviewStatus] = {}
         for request in requests:
             record = _usable_record(
-                records.get(request.filename), request, self._analysis_version
+                records.get(request.filename), request, self._version_for(request)
             )
             if record is None:
                 continue
@@ -693,7 +706,7 @@ class FrameAnalysisService:
         results: dict[str, FrameAnalysisResult] = {}
         for request in requests:
             record = _usable_record(
-                records.get(request.filename), request, self._analysis_version
+                records.get(request.filename), request, self._version_for(request)
             )
             if record is None:
                 continue

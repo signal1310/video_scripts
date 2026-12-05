@@ -16,6 +16,7 @@ from src.service.designations_backup import (
     KIND_CROP_EXCLUSION,
     KIND_MANUAL_FRAME,
     KIND_MANUAL_TARGET,
+    KIND_SCALE_ALGORITHM,
     KIND_VR_OVERRIDE,
     ImportResult,
     export_designations,
@@ -60,10 +61,13 @@ class TestExportDesignations(_BackupTestCase):
     """네 종류 지정의 내보내기 형식과 범위 검증"""
 
     def test_round_trip_exports_all_kinds_with_content_key(self) -> None:
-        """네 종류 지정이 경로, 크기, 지문, 저장 값과 함께 JSON으로 나가는지 검증"""
+        """다섯 종류 지정이 경로, 크기, 지문, 저장 값과 함께 JSON으로 나가는지 검증"""
         path = self._make_video(self.root, "clip.mp4", b"payload-1")
         self.analysis_store.write_manual_targets(
             {normalize_root_key(self.root): {"clip.mp4": ENCODE_DESIGNATION_KEY}}
+        )
+        self.analysis_store.write_scale_algorithms(
+            {normalize_root_key(self.root): {"clip.mp4": "lanczos"}}
         )
         self.frame_store.set_manual_active_frame(path, _frame(), frame_width=1920, frame_height=1080)
         self.frame_store.set_crop_exclusion(path, True)
@@ -71,13 +75,14 @@ class TestExportDesignations(_BackupTestCase):
 
         count = export_designations(self.analysis_store, self.frame_store, None, self.backup_path)
 
-        self.assertEqual(count, 4)
+        self.assertEqual(count, 5)
         with open(self.backup_path, encoding="utf-8") as handle:
             document = json.load(handle)
         self.assertEqual(document["format"], "video_scripts_designations")
         self.assertEqual(document["version"], 1)
         by_kind = {entry["kind"]: entry for entry in document["entries"]}
         self.assertEqual(by_kind[KIND_MANUAL_TARGET]["tier"], ENCODE_DESIGNATION_KEY)
+        self.assertEqual(by_kind[KIND_SCALE_ALGORITHM]["algorithm"], "lanczos")
         self.assertEqual(by_kind[KIND_MANUAL_FRAME]["manual_width"], _frame().width)
         self.assertIs(by_kind[KIND_CROP_EXCLUSION][KIND_CROP_EXCLUSION], True)
         self.assertIs(by_kind[KIND_VR_OVERRIDE][KIND_VR_OVERRIDE], True)
@@ -182,10 +187,13 @@ class TestImportDesignations(_BackupTestCase):
         return ClassifierSession(self.root, ClassifierConfig())
 
     def _prepare_backup(self) -> str:
-        """네 종류 지정을 저장하고 백업을 만들어 영상 경로를 돌려줌"""
+        """다섯 종류 지정을 저장하고 백업을 만들어 영상 경로를 돌려줌"""
         path = self._make_video(self.root, "clip.mp4", b"payload-1")
         self.analysis_store.write_manual_targets(
             {normalize_root_key(self.root): {"clip.mp4": ENCODE_DESIGNATION_KEY}}
+        )
+        self.analysis_store.write_scale_algorithms(
+            {normalize_root_key(self.root): {"clip.mp4": "lanczos"}}
         )
         self.frame_store.set_manual_active_frame(path, _frame(), frame_width=1920, frame_height=1080)
         self.frame_store.set_crop_exclusion(path, True)
@@ -194,14 +202,15 @@ class TestImportDesignations(_BackupTestCase):
         return path
 
     def _clear_all(self) -> None:
-        """네 종류 지정을 모두 지움(캐시 분실 재현)"""
+        """다섯 종류 지정을 모두 지움(캐시 분실 재현)"""
         self.analysis_store.clear_manual_targets()
+        self.analysis_store.clear_scale_algorithms()
         self.frame_store.clear_manual_active_frames()
         self.frame_store.clear_crop_exclusions()
         self.frame_store.clear_vr_overrides()
 
     def test_import_restores_all_kinds_after_cache_loss(self) -> None:
-        """캐시를 비운 뒤 불러오면 네 종류 지정이 모두 돌아오는지 검증"""
+        """캐시를 비운 뒤 불러오면 다섯 종류 지정이 모두 돌아오는지 검증"""
         path = self._prepare_backup()
         self._clear_all()
 
@@ -209,11 +218,13 @@ class TestImportDesignations(_BackupTestCase):
             self._session(), self.analysis_store, self.frame_store, self.backup_path, [self.root]
         )
 
-        self.assertEqual(result.applied, 4)
+        self.assertEqual(result.applied, 5)
         self.assertEqual(result.unmatched, 0)
         self.assertEqual(result.skipped_invalid, 0)
         targets = self.analysis_store.read_manual_targets({})[normalize_root_key(self.root)]
         self.assertEqual(targets["clip.mp4"], ENCODE_DESIGNATION_KEY)
+        algorithms = self.analysis_store.read_scale_algorithms()[normalize_root_key(self.root)]
+        self.assertEqual(algorithms["clip.mp4"], "lanczos")
         frames = self.frame_store.load_manual_active_frames({path: (1920, 1080)})
         self.assertEqual(frames[path].width, _frame().width)
         self.assertIn(path, self.frame_store.load_crop_exclusions([path]))
@@ -230,10 +241,12 @@ class TestImportDesignations(_BackupTestCase):
             self._session(), self.analysis_store, self.frame_store, self.backup_path, [self.root]
         )
 
-        self.assertEqual(result.applied, 4)
+        self.assertEqual(result.applied, 5)
         self.assertEqual(result.unmatched, 0)
         targets = self.analysis_store.read_manual_targets({})[normalize_root_key(self.root)]
         self.assertEqual(targets["renamed.mp4"], ENCODE_DESIGNATION_KEY)
+        algorithms = self.analysis_store.read_scale_algorithms()[normalize_root_key(self.root)]
+        self.assertEqual(algorithms["renamed.mp4"], "lanczos")
         self.assertIn(renamed, self.frame_store.load_vr_overrides([renamed]))
 
     def test_unmatched_and_malformed_entries_are_counted(self) -> None:
@@ -258,7 +271,7 @@ class TestImportDesignations(_BackupTestCase):
             self._session(), self.analysis_store, self.frame_store, self.backup_path, [self.root]
         )
 
-        self.assertEqual(result.applied, 4)
+        self.assertEqual(result.applied, 5)
         self.assertEqual(result.unmatched, 1)
         self.assertEqual(result.skipped_invalid, 1)
 
@@ -449,6 +462,33 @@ class TestImportDesignations(_BackupTestCase):
         self.assertEqual(result, ImportResult(applied=2, unmatched=0, skipped_invalid=0))
         self.assertEqual(self.frame_store.load_crop_exclusions([path]), set())
         self.assertEqual(self.frame_store.load_vr_overrides([path]), set())
+
+    def test_invalid_scale_algorithm_value_is_skipped(self) -> None:
+        """모르는 크기 조절 방식 값은 저장 규격이 거부해 건너뛰는지 검증"""
+        path = self._make_video(self.root, "clip.mp4", b"abc")
+        document = {
+            "format": "video_scripts_designations",
+            "version": 1,
+            "entries": [
+                {
+                    "kind": KIND_SCALE_ALGORITHM,
+                    "path": path,
+                    "filesize_bytes": os.stat(path).st_size,
+                    "fingerprint": None,
+                    "algorithm": "bogus",
+                }
+            ],
+        }
+        with open(self.backup_path, "w", encoding="utf-8") as handle:
+            json.dump(document, handle)
+
+        with self.assertLogs("src.service.designations_backup", level="WARNING"):
+            result = import_designations(
+                self._session(), self.analysis_store, self.frame_store, self.backup_path, [self.root]
+            )
+
+        self.assertEqual(result, ImportResult(applied=0, unmatched=0, skipped_invalid=1))
+        self.assertEqual(self.analysis_store.read_scale_algorithms(), {})
 
 
 if __name__ == "__main__":

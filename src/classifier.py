@@ -18,8 +18,10 @@ from src.cui.cui_printer import ConsoleProgressReporter, CUIPrinter, SortKey
 from src.cui.sorting import SortTarget
 from src.service.analysis_store import (
     load_manual_target_store,
+    load_scale_algorithm_store,
     open_default_store,
     save_manual_target_store,
+    save_scale_algorithm_store,
 )
 from src.service.analysis_timing import MODE_FAST, MODE_FULL, record_seconds_per_item
 from src.service.session import ClassifierSession
@@ -80,6 +82,8 @@ class VideoClassifier(ClassifierSession):
         self._filename_maxlen: int = cfg.cui.filename_maxlen
         # - 디스크의 직접 지정 맵을 불러온 뒤에만 저장 시 맵 전체를 기록하도록 구분
         self._manual_target_store_loaded: bool = False
+        # - 디스크의 크기 조절 방식 지정 맵을 불러왔는지. 불러온 세션만 저장 시 전체를 기록
+        self._scale_algorithm_store_loaded: bool = False
         if (
             config is None
             and loaded_state is not None
@@ -88,6 +92,7 @@ class VideoClassifier(ClassifierSession):
             self.set_exception_tokens(loaded_state.ui.exception_tokens)
         if config is None and loaded_state is not None:
             self.set_manual_target_store(load_manual_target_store(loaded_state.ui.manual_target_tiers))
+            self.set_scale_algorithm_store(load_scale_algorithm_store())
 
     @property
     def filename_maxlen(self) -> int:
@@ -98,6 +103,11 @@ class VideoClassifier(ClassifierSession):
         """디스크 또는 외부에서 불러온 직접 지정 맵을 적용하고 불러온 상태로 표시"""
         super().set_manual_target_store(store)
         self._manual_target_store_loaded = True
+
+    def set_scale_algorithm_store(self, store: dict[str, dict[str, str]]) -> None:
+        """디스크 또는 외부에서 불러온 크기 조절 방식 지정 맵을 적용하고 불러온 상태로 표시"""
+        super().set_scale_algorithm_store(store)
+        self._scale_algorithm_store_loaded = True
 
     def set_config(self, config: ClassifierConfig) -> None:
         """분류기 내부 설정(ClassifierConfig)을 갱신하고 콘솔 파일명 너비를 동기화"""
@@ -174,6 +184,9 @@ class VideoClassifier(ClassifierSession):
         if self._manual_target_store_loaded:
             state.ui.manual_target_tiers = self.manual_target_store
             save_manual_target_store(state.ui.manual_target_tiers)
+        if self._scale_algorithm_store_loaded:
+            state.ui.scale_algorithms = self.scale_algorithm_store
+            save_scale_algorithm_store(state.ui.scale_algorithms)
         if save_root_dir:
             state.paths.recent_dirs = record_recent_dir(
                 state.paths.recent_dirs, self.root_dir
@@ -190,6 +203,7 @@ class VideoClassifier(ClassifierSession):
         self.set_config(state.to_classifier_config())
         self.set_exception_tokens(state.ui.exception_tokens)
         self.set_manual_target_store(load_manual_target_store(state.ui.manual_target_tiers))
+        self.set_scale_algorithm_store(load_scale_algorithm_store())
         self.set_recursive(state.ui.recursive_scan)
         effective_root = resolve_effective_root_dir()
         if effective_root and effective_root != self.root_dir:

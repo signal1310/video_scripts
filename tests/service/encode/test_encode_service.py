@@ -1464,9 +1464,11 @@ class TestEncodeDesignationClear(_ServiceCase):
         store.write_manual_targets(
             {normalize_root_key(self.root): {"desig.mp4": ENCODE_DESIGNATION_KEY}}
         )
+        store.write_scale_algorithms({normalize_root_key(self.root): {"desig.mp4": "lanczos"}})
         item = self._run_designated(store, result_policy=RESULT_POLICY_REPLACE, keep=True)
         self.assertIs(item.state, EncodeState.DONE)
         self.assertEqual(store.read_manual_targets({}), {})
+        self.assertEqual(store.read_scale_algorithms(), {})
 
     def test_done_in_separate_policy_clears_designation_when_setting_off(self) -> None:
         """별도 폴더에 저장 모드에서 유지 설정이 꺼져 있으면 완료 뒤 지정을 해제"""
@@ -1484,11 +1486,16 @@ class TestEncodeDesignationClear(_ServiceCase):
         store.write_manual_targets(
             {normalize_root_key(self.root): {"desig.mp4": ENCODE_DESIGNATION_KEY}}
         )
+        store.write_scale_algorithms({normalize_root_key(self.root): {"desig.mp4": "lanczos"}})
         item = self._run_designated(store, result_policy=RESULT_POLICY_SEPARATE, keep=True)
         self.assertIs(item.state, EncodeState.DONE)
         self.assertEqual(
             store.read_manual_targets({}),
             {normalize_root_key(self.root): {"desig.mp4": ENCODE_DESIGNATION_KEY}},
+        )
+        self.assertEqual(
+            store.read_scale_algorithms(),
+            {normalize_root_key(self.root): {"desig.mp4": "lanczos"}},
         )
 
     def test_non_designated_job_never_touches_designations(self) -> None:

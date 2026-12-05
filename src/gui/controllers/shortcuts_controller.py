@@ -146,6 +146,7 @@ class ShortcutsController:
             exception_tokens=tuple(ui.exception_tokens),
             disabled_exception_tokens=tuple(ui.disabled_exception_tokens),
             manual_target_tiers=copy_manual_targets(ui.manual_target_tiers),
+            scale_algorithms=copy_manual_targets(ui.scale_algorithms),
             selected_filenames=frozenset(self._host.table_view.get_selected_filenames()),
             shortcuts=dict(ui.shortcuts),
             theme_mode=ui.theme_mode,
@@ -334,9 +335,12 @@ class ShortcutsController:
             state.ui.exception_tokens = list(target.exception_tokens)
             state.ui.disabled_exception_tokens = list(target.disabled_exception_tokens)
             state.ui.manual_target_tiers = copy_manual_targets(target.manual_target_tiers)
+            state.ui.scale_algorithms = copy_manual_targets(target.scale_algorithms)
             classifier = self._host.session.classifier
             if classifier is not None:
                 classifier.set_config(state.to_classifier_config())
+                classifier.set_manual_target_store(state.ui.manual_target_tiers)
+                classifier.set_scale_algorithm_store(state.ui.scale_algorithms)
             refresh = True
         if target.analyze_mode != other.analyze_mode:
             state.ui.analyze_mode = target.analyze_mode

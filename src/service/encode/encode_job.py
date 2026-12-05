@@ -7,7 +7,7 @@ import dataclasses
 import json
 import logging
 import os
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -279,6 +279,7 @@ def jobs_from_evaluations(
     keyframe_increase_rate: float = DEFAULT_KEYFRAME_INCREASE_RATE,
     base_fps: float = DEFAULT_BASE_FPS,
     scale_algorithm: str = DEFAULT_SCALE_ALGORITHM,
+    scale_algorithm_for: Callable[[str], str] | None = None,
     encoder: str = "",
     baseline_quality: float | None = None,
     config: ClassifierConfig | None = None,
@@ -286,6 +287,8 @@ def jobs_from_evaluations(
     """인코딩 대상 판정만 골라 계획 입력을 만듦. 파일을 읽지 못하면 경고 후 제외
 
     - scale_algorithm은 설정의 축소 보간 방식이며, 축소 대상의 scale 필터에 그대로 넣음
+    - scale_algorithm_for를 주면 영상별 보간 방식을 그 파일명으로 물어 scale 필터에 씀
+      (영상별 지정이 없으면 호출자가 전역 값을 그대로 돌려줌)
     - encoder는 배치 인코더이며, 보정 목표 비트레이트와 최대 비트레이트를 이 인코더 계수로 계산
     - baseline_quality는 설정의 화질 기준값이며, 품질값 자동 조정 상한의 기준. 모르면 None
     - config를 주면 설정의 품질값 정밀 결정 적용 범위로 영상별 대상 여부를 정해 기록에 남김
@@ -295,6 +298,11 @@ def jobs_from_evaluations(
         if not ev.is_encode_target:
             continue
         logical = ev.video.filename
+        algorithm = (
+            scale_algorithm
+            if scale_algorithm_for is None
+            else scale_algorithm_for(logical)
+        )
         source = resolve_source_filepath(root_spec, logical)
         root, _relative = split_logical_filename(root_spec, logical)
         try:
@@ -316,7 +324,7 @@ def jobs_from_evaluations(
         if ev.is_downscaled and ev.target_width is not None and ev.target_height is not None and tier is not None:
             output_size = (ev.target_width, ev.target_height)
             # - 판정이 확정한 크기를 그대로 넘겨 규격 박스 식과 연속 배율, 최대 해상도 기준 차이를 없앰
-            scale_filter = build_output_scale_expression(*output_size, scale_algorithm)
+            scale_filter = build_output_scale_expression(*output_size, algorithm)
             # - 판정이 실제 인자로 넘길 값을 이미 계산했으므로 그 값을 쓰고, 옛 기록(0)만 여기서 다시 계산
             maxrate = (
                 ev.target_maxrate_kbps

@@ -1012,6 +1012,29 @@ class _Host:
         return None
 
 
+class _HostWithClassifier(_Host):
+    """영상별 크기 조절 방식 지정을 가진 분류 세션을 가진 호스트"""
+
+    def __init__(self, report: SummaryReport | None, algorithms: Mapping[str, str]) -> None:
+        super().__init__(report)
+        self._classifier: ClassifierSession = cast("ClassifierSession", _ClassifierStub(algorithms))
+
+    @property
+    def classifier(self) -> ClassifierSession | None:
+        return self._classifier
+
+
+class _ClassifierStub:
+    """영상별 지정만 돌려주는 분류 세션 대역"""
+
+    def __init__(self, algorithms: Mapping[str, str]) -> None:
+        self._algorithms: dict[str, str] = dict(algorithms)
+        self.config: ClassifierConfig = ClassifierConfig()
+
+    def effective_scale_algorithm(self, filename: str) -> str:
+        return self._algorithms.get(filename, self.config.encode.scale_algorithm)
+
+
 class _Dialogs:
     """단축키 리스너 등록만 흉내 내는 대화상자 조율자"""
 
@@ -1092,6 +1115,19 @@ class AttachTests(GuiTestCase):
         assert apply_target is not None
         self.assertTrue(apply_target(ev, "1080p"))
         self.assertEqual(host.manual_targets.calls, [([ev], "1080p")])
+
+    def test_attached_controller_resolves_the_per_video_scale_algorithm(self) -> None:
+        """영상별 크기 조절 방식 지정이 비교·미리 보기에도 배치와 같은 기준으로 전달되는지 검증"""
+        host = _HostWithClassifier(make_report([], root_dir="C:/work"), {"designated.mp4": "lanczos"})
+        self.addCleanup(host.table_view.deleteLater)
+        controller = attach_frame_compare(
+            cast("FrameCompareWindowHost", host), cast("PreviewController", _Preview())
+        )
+        self.addCleanup(controller.shutdown)
+        self.assertEqual(controller._scale_algorithm_for("designated.mp4"), "lanczos")
+        self.assertEqual(
+            controller._scale_algorithm_for("other.mp4"), ClassifierConfig().encode.scale_algorithm
+        )
 
 
 if __name__ == "__main__":

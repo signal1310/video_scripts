@@ -293,8 +293,39 @@ class FrameCompareService:
         frame_width: int,
         frame_height: int,
         cancel_event: threading.Event,
+        scale_algorithm: str | None = None,
     ) -> ExtractedFrames:
         """같은 시점의 원본과 비교 대상 프레임을 반환
+
+        - scale_algorithm은 이 영상의 축소 보간 방식. 없으면 서비스 기본 방식을 씀
+        - 파일이 없으면 `FrameCompareFileMissing`, 실행 실패는 `FrameCompareExecutionError`
+        - 메모리 디코더를 먼저 쓰고, 지원하지 않는 코덱이나 회전 영상이면 FFmpeg 경로로 대체
+        """
+        algorithm = self._scale_algorithm if scale_algorithm is None else normalize_scale_algorithm(
+            scale_algorithm
+        )
+        return self._extract_with_algorithm(
+            original,
+            compared,
+            time_sec=time_sec,
+            frame_width=frame_width,
+            frame_height=frame_height,
+            cancel_event=cancel_event,
+            algorithm=algorithm,
+        )
+
+    def _extract_with_algorithm(
+        self,
+        original: FrameSource,
+        compared: FrameSource,
+        *,
+        time_sec: float,
+        frame_width: int,
+        frame_height: int,
+        cancel_event: threading.Event,
+        algorithm: str,
+    ) -> ExtractedFrames:
+        """주어진 보간 방식으로 두 프레임을 추출
 
         - 파일이 없으면 `FrameCompareFileMissing`, 실행 실패는 `FrameCompareExecutionError`
         - 메모리 디코더를 먼저 쓰고, 지원하지 않는 코덱이나 회전 영상이면 FFmpeg 경로로 대체
@@ -313,6 +344,7 @@ class FrameCompareService:
                     frame_width=frame_width,
                     frame_height=frame_height,
                     cancel_event=cancel_event,
+                    algorithm=algorithm,
                 )
             except (InterruptedError, FrameCompareFileMissing):
                 raise
@@ -336,6 +368,7 @@ class FrameCompareService:
                     original_output=original_output,
                     compared_output=compared_output,
                     cancel_event=cancel_event,
+                    algorithm=algorithm,
                 )
             return self._extract_parallel(
                 original,
@@ -346,6 +379,7 @@ class FrameCompareService:
                 original_output=original_output,
                 compared_output=compared_output,
                 cancel_event=cancel_event,
+                algorithm=algorithm,
             )
 
     def _extract_with_decoders(
@@ -357,6 +391,7 @@ class FrameCompareService:
         frame_width: int,
         frame_height: int,
         cancel_event: threading.Event,
+        algorithm: str,
     ) -> ExtractedFrames:
         """메모리 디코더로 두 프레임을 읽음. 같은 파일 축소 비교는 왕복 프레임을 함께 만듦"""
         tier = compared.tier
@@ -368,7 +403,7 @@ class FrameCompareService:
                 frame_height=frame_height,
                 cancel_event=cancel_event,
                 crop=compared.crop,
-                algorithm=self._scale_algorithm,
+                algorithm=algorithm,
             )
             return ExtractedFrames(b"", b"", original_frame, compared_frame)
         first = self._decoder_for(original.path)
@@ -430,6 +465,7 @@ class FrameCompareService:
         original_output: str,
         compared_output: str,
         cancel_event: threading.Event,
+        algorithm: str,
     ) -> ExtractedFrames:
         """축소 비교의 두 프레임을 한 번의 디코딩으로 추출"""
         args = build_downscale_pair_command(
@@ -441,7 +477,7 @@ class FrameCompareService:
             compared_output=compared_output,
             frame_width=frame_width,
             frame_height=frame_height,
-            algorithm=self._scale_algorithm,
+            algorithm=algorithm,
         )
         returncode, stderr = self._run(args, cancel_event, source_path=source.path)
         self._ensure_output(returncode, stderr, original_output)
@@ -462,6 +498,7 @@ class FrameCompareService:
         original_output: str,
         compared_output: str,
         cancel_event: threading.Event,
+        algorithm: str,
     ) -> ExtractedFrames:
         """서로 다른 두 파일을 병렬로 추출하고, 한쪽 실패나 취소 시 다른 쪽도 멈춤
 
@@ -477,6 +514,7 @@ class FrameCompareService:
                     frame_height=frame_height,
                     output_path=original_output,
                     cancel_event=cancel_event,
+                    algorithm=algorithm,
                 ),
                 pool.submit(
                     self._extract_one,
@@ -486,6 +524,7 @@ class FrameCompareService:
                     frame_height=frame_height,
                     output_path=compared_output,
                     cancel_event=cancel_event,
+                    algorithm=algorithm,
                 ),
             )
             try:
@@ -505,6 +544,7 @@ class FrameCompareService:
         frame_height: int,
         output_path: str,
         cancel_event: threading.Event,
+        algorithm: str,
     ) -> bytes:
         """프레임 한 장을 추출해 무압축 BMP 바이트로 읽음"""
         args = build_frame_extract_command(
@@ -514,7 +554,7 @@ class FrameCompareService:
             output_path=output_path,
             frame_width=frame_width,
             frame_height=frame_height,
-            algorithm=self._scale_algorithm,
+            algorithm=algorithm,
         )
         returncode, stderr = self._run(args, cancel_event, source_path=source.path)
         self._ensure_output(returncode, stderr, output_path)

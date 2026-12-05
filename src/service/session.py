@@ -12,7 +12,12 @@ from src.core.evaluation.exception_rules import validate_exception_token
 from src.core.exceptions import DomainFileNotFoundError, DomainValueError, ErrorCode
 from src.core.messages import format_invalid_root_dir_msg
 from src.core.models import SummaryReport, VideoProps
-from src.core.resolution_tiers import copy_manual_targets, is_valid_manual_target
+from src.core.resolution_tiers import (
+    SCALE_ALGORITHM_BY_VALUE,
+    copy_manual_targets,
+    is_valid_manual_target,
+    normalize_scale_algorithm,
+)
 from src.core.workspace_paths import (
     are_all_valid_dirs,
     format_root_dirs,
@@ -58,8 +63,11 @@ class ClassifierSession:
         self._exception_tokens: list[str] = []
         # - 작업 폴더 경로 -> 파일명 -> 규격 키 또는 축소 안 함 값. 현재 작업 폴더 몫만 서비스에 동기화
         self._manual_target_store: dict[str, dict[str, str]] = {}
-        # - 저장한 뒤 같은 경로의 내용이 바뀌어 판정에 쓰지 않을 (작업 폴더 키, 파일명). 행은 남겨 둠
-        self._stale_designations: frozenset[tuple[str, str]] = frozenset()
+        # - 작업 폴더 경로 -> 파일명 -> 크기 조절 방식 값. 현재 작업 폴더 몫만 서비스에 동기화
+        self._scale_algorithm_store: dict[str, dict[str, str]] = {}
+        # - 표마다 따로 둔 낡음 표시. 한 표의 낡은 행이 다른 표의 지정을 막지 않게 함
+        self._stale_manual_targets: frozenset[tuple[str, str]] = frozenset()
+        self._stale_scale_algorithms: frozenset[tuple[str, str]] = frozenset()
 
     @property
     def service(self) -> VideoClassifierService:
@@ -219,7 +227,8 @@ class ClassifierSession:
             merged.setdefault(normalize_root_key(root), {}).update(entries)
         self._manual_target_store = {root: entries for root, entries in merged.items() if entries}
         # - 저장된 지정을 다시 불러왔으므로 이전 스캔의 낡음 표시는 더 이상 유효하지 않음
-        self._stale_designations = frozenset()
+        self._stale_manual_targets = frozenset()
+        self._stale_scale_algorithms = frozenset()
         self._sync_manual_targets()
 
     def set_manual_target_tier(self, filenames: Iterable[str], value: str | None) -> None:
@@ -239,8 +248,8 @@ class ClassifierSession:
                 entries[name] = value
                 chosen.append(name)
             # - 사용자가 지금 고른 지정은 내용이 바뀐 것으로 보지 않으므로 이전 낡음 표시를 지움
-            self._stale_designations = frozenset(
-                item for item in self._stale_designations if item != (key, name)
+            self._stale_manual_targets = frozenset(
+                item for item in self._stale_manual_targets if item != (key, name)
             )
         if chosen:
             # - 같은 경로의 내용이 바뀐 뒤 다시 지정한 값도 그 내용에 붙도록 저장된 내용 키를 지금 파일로 맞춤
@@ -252,20 +261,98 @@ class ClassifierSession:
         """현재 작업 폴더의 출력 해상도 직접 지정을 모두 해제"""
         key = normalize_root_key(self.root_dir)
         self._manual_target_store.pop(key, None)
-        self._stale_designations = frozenset(
-            item for item in self._stale_designations if item[0] != key
+        self._stale_manual_targets = frozenset(
+            item for item in self._stale_manual_targets if item[0] != key
         )
         self._sync_manual_targets()
 
     def _prune_manual_target_tiers(self) -> None:
-        """분석 시점에 작업 폴더에 없는 파일명의 직접 지정 항목을 삭제"""
-        entries = self._manual_target_store.get(normalize_root_key(self.root_dir))
-        if not entries:
+        """분석 시점에 작업 폴더에 없는 파일명의 직접 지정, 크기 조절 방식 지정 항목을 삭제"""
+        key = normalize_root_key(self.root_dir)
+        if not (
+            self._manual_target_store.get(key) or self._scale_algorithm_store.get(key)
+        ):
             return
         known = self._service.known_video_filenames()
-        for name in [name for name in entries if name not in known]:
-            del entries[name]
-        self._drop_empty_manual_targets()
+        for store in (self._manual_target_store, self._scale_algorithm_store):
+            entries = store.get(key)
+            if not entries:
+                continue
+            for name in [name for name in entries if name not in known]:
+                del entries[name]
+            if not entries:
+                del store[key]
+        self._sync_manual_targets()
+
+    @property
+    def scale_algorithms(self) -> dict[str, str]:
+        """현재 작업 폴더의 크기 조절 방식 지정 맵(파일명 -> 보간 방식) 사본 반환"""
+        return dict(self._scale_algorithm_store.get(normalize_root_key(self.root_dir), {}))
+
+    @property
+    def scale_algorithm_store(self) -> dict[str, dict[str, str]]:
+        """전체 작업 폴더의 크기 조절 방식 지정 맵 사본 반환(저장용, 항목이 없는 폴더 제외)"""
+        return copy_manual_targets(self._scale_algorithm_store, drop_empty=True)
+
+    def set_scale_algorithm_store(self, store: dict[str, dict[str, str]]) -> None:
+        """저장된 전체 작업 폴더의 크기 조절 방식 지정 맵을 적용하고 현재 작업 폴더 몫을 평가에 반영
+
+        - 모르는 보간 방식 값은 버려 전역 설정을 따르게 함
+        """
+        merged: dict[str, dict[str, str]] = {}
+        for root, entries in store.items():
+            merged.setdefault(normalize_root_key(root), {}).update(
+                {
+                    name: normalize_scale_algorithm(value)
+                    for name, value in entries.items()
+                    if value in SCALE_ALGORITHM_BY_VALUE
+                }
+            )
+        self._scale_algorithm_store = {root: entries for root, entries in merged.items() if entries}
+        # - 되돌리기와 백업 가져오기로 저장 값을 다시 불러왔으므로 이전 스캔의 낡음 표시는 더 이상 유효하지 않음
+        self._stale_manual_targets = frozenset()
+        self._stale_scale_algorithms = frozenset()
+        self._sync_manual_targets()
+
+    def effective_scale_algorithm(self, filename: str) -> str:
+        """영상 한 개에 적용할 축소 보간 방식. 영상별 지정이 없으면 전역 설정을 따름"""
+        return self._service.effective_scale_algorithm(filename)
+
+    def set_scale_algorithm(self, filenames: Iterable[str], value: str | None) -> None:
+        """현재 작업 폴더의 파일들에 크기 조절 방식을 지정하고, None이면 전역 설정으로 되돌림
+
+        - 바뀐 영상의 분석 캐시 버전이 달라지도록 그 영상 행의 내용 키를 지금 파일로 다시 읽음
+        """
+        if value is not None and value not in SCALE_ALGORITHM_BY_VALUE:
+            raise DomainValueError(
+                "크기 조절 방식 값이 올바르지 않습니다.",
+                code=ErrorCode.MANUAL_TARGET_INVALID,
+            )
+        key = normalize_root_key(self.root_dir)
+        entries = self._scale_algorithm_store.setdefault(key, {})
+        chosen: list[str] = []
+        for name in filenames:
+            if value is None:
+                entries.pop(name, None)
+            else:
+                entries[name] = value
+                chosen.append(name)
+            self._stale_scale_algorithms = frozenset(
+                item for item in self._stale_scale_algorithms if item != (key, name)
+            )
+        if chosen:
+            self._service.refresh_scale_algorithm_identities(chosen)
+        if not entries:
+            del self._scale_algorithm_store[key]
+        self._sync_manual_targets()
+
+    def clear_scale_algorithms(self) -> None:
+        """현재 작업 폴더의 크기 조절 방식 지정을 모두 해제"""
+        key = normalize_root_key(self.root_dir)
+        self._scale_algorithm_store.pop(key, None)
+        self._stale_scale_algorithms = frozenset(
+            item for item in self._stale_scale_algorithms if item[0] != key
+        )
         self._sync_manual_targets()
 
     def _drop_empty_manual_targets(self) -> None:
@@ -279,54 +366,119 @@ class ClassifierSession:
         """현재 작업 폴더의 직접 지정 맵을 서비스에 복사해 전달(평가 경로가 세션 저장소를 직접 참조하지 않도록 함)
 
         - 같은 경로의 내용이 바뀐 지정은 행은 남기되 이번 판정에서만 빼서 다른 영상에 붙지 않게 함
+        - 크기 조절 방식 지정도 표마다의 낡음 기준으로 따로 걸러 넘김
         """
         key = normalize_root_key(self.root_dir)
-        stale_names = {name for root, name in self._stale_designations if root == key}
+        stale_targets = {name for root, name in self._stale_manual_targets if root == key}
+        stale_algorithms = {
+            name for root, name in self._stale_scale_algorithms if root == key
+        }
         self._service.manual_targets = {
             name: tier
             for name, tier in self._manual_target_store.get(key, {}).items()
-            if name not in stale_names
+            if name not in stale_targets
+        }
+        self._service.scale_algorithms = {
+            name: algorithm
+            for name, algorithm in self._scale_algorithm_store.get(key, {}).items()
+            if name not in stale_algorithms
         }
 
     def sync_designations(self) -> bool:
-        """스캔에서 찾은 내용으로 영상별 직접 지정(출력 해상도 지정 포함)을 새 경로에 붙임
+        """스캔에서 찾은 내용으로 영상별 직접 지정(출력 해상도 지정, 크기 조절 방식 지정 포함)을 새 경로에 붙임
 
         - 옮긴 지정은 메모리 맵에서도 옛 이름을 지우고 새 이름으로 옮김
         - 복사한 지정은 원본을 그대로 두고 새 이름을 더함
         - 같은 경로의 내용이 바뀐 지정은 행을 남기고 이번 판정에서만 빼 둠
         """
         result = self._service.sync_designations()
-        self._stale_designations = result.stale
+        self._stale_manual_targets = result.targets.stale
+        self._stale_scale_algorithms = result.algorithms.stale
+        changed = self._apply_designation_moves(
+            self._manual_target_store, result.targets.moved, result.targets.copied
+        )
+        changed = (
+            self._apply_designation_moves(
+                self._scale_algorithm_store, result.algorithms.moved, result.algorithms.copied
+            )
+            or changed
+        )
         current = self._manual_target_store.setdefault(normalize_root_key(self.root_dir), {})
-        changed = False
-        handled: set[str] = set()
-        for old, new in result.moved:
-            handled.add(old[1])
-            tier = self._manual_target_store.get(old[0], {}).pop(old[1], None)
-            if tier is None:
-                continue
-            self._manual_target_store.setdefault(new[0], {})[new[1]] = tier
-            changed = True
-        for old, new in result.copied:
-            handled.add(old[1])
-            tier = self._manual_target_store.get(old[0], {}).get(old[1])
-            if tier is None:
-                continue
-            self._manual_target_store.setdefault(new[0], {}).setdefault(new[1], tier)
-            changed = True
-        # - 아직 DB에 저장되지 않은 메모리 지정은 스캔이 지문으로 찾은 이름 변경 쌍으로 옮김
+        # - 표마다 자기가 옮기고 복사한 이름을 따로 기억해, 다른 표의 이관이 이름 변경 처리를 막지 않게 함
         cache = self._service.cache
-        for old_name, new_name in (cache.renamed_pairs if cache is not None else {}).items():
-            if old_name in handled or old_name not in current or new_name in current:
-                continue
-            current[new_name] = current.pop(old_name)
-            changed = True
+        renamed = cache.renamed_pairs if cache is not None else {}
+        changed = (
+            self._apply_renamed_pairs(
+                current,
+                renamed,
+                {old[1] for old, _new in [*result.targets.moved, *result.targets.copied]},
+            )
+            or changed
+        )
+        current_algorithms = self._scale_algorithm_store.setdefault(
+            normalize_root_key(self.root_dir), {}
+        )
+        changed = (
+            self._apply_renamed_pairs(
+                current_algorithms,
+                renamed,
+                {old[1] for old, _new in [*result.algorithms.moved, *result.algorithms.copied]},
+            )
+            or changed
+        )
         if changed:
             self._manual_target_store = {
                 root: kept for root, kept in self._manual_target_store.items() if kept
             }
+            self._scale_algorithm_store = {
+                root: kept for root, kept in self._scale_algorithm_store.items() if kept
+            }
         self._sync_manual_targets()
-        return changed or bool(result.stale)
+        return changed or bool(result.targets.stale or result.algorithms.stale)
+
+    def _apply_renamed_pairs(
+        self,
+        current: dict[str, str],
+        renamed: dict[str, str],
+        handled: set[str],
+    ) -> bool:
+        """아직 DB에 저장되지 않은 메모리 지정을 스캔이 지문으로 찾은 이름 변경 쌍으로 옮김
+
+        - 스캔이 이미 옮기거나 복사한 이름은 다시 옮기지 않음
+        - 옮길 지정이 없거나 새 이름에 이미 지정이 있으면 그대로 둠
+        """
+        changed = False
+        for old_name, new_name in renamed.items():
+            if old_name in handled or old_name not in current or new_name in current:
+                continue
+            current[new_name] = current.pop(old_name)
+            changed = True
+        return changed
+
+    def _apply_designation_moves(
+        self,
+        store: dict[str, dict[str, str]],
+        moved: Iterable[tuple[tuple[str, str], tuple[str, str]]],
+        copied: Iterable[tuple[tuple[str, str], tuple[str, str]]],
+    ) -> bool:
+        """한 지정 저장소에 스캔이 찾은 옮김, 복사를 반영하고 바뀐 것이 있는지 반환
+
+        - 지정이 없는 저장소(다른 종류의 지정만 있는 영상)는 그대로 둠
+        """
+        changed = False
+        for old, new in moved:
+            value = store.get(old[0], {}).pop(old[1], None)
+            if value is None:
+                continue
+            store.setdefault(new[0], {})[new[1]] = value
+            changed = True
+        for old, new in copied:
+            value = store.get(old[0], {}).get(old[1])
+            if value is None:
+                continue
+            store.setdefault(new[0], {}).setdefault(new[1], value)
+            changed = True
+        return changed
 
     def get_summary_report(
         self,

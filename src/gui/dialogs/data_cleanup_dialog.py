@@ -114,8 +114,13 @@ CONFIRM_TITLE: str = "데이터 정리 확인"
 CONFIRM_SETTINGS_TEXT_TEMPLATE: str = "설정 및 규칙 {count}개 항목을 초기화합니다. 초기화한 설정은 되돌릴 수 없습니다."
 CONFIRM_HISTORY_TEXT: str = "인코딩 완료 이력을 지웁니다. 지운 기록은 되돌릴 수 없습니다."
 CONFIRM_TARGETS_TEXT: str = "영상별 출력 해상도 직접 지정을 지웁니다. 지운 지정은 되돌릴 수 없습니다."
+CONFIRM_SCALE_TEXT: str = "영상별 크기 조절 방식 지정을 지웁니다. 지운 지정은 되돌릴 수 없습니다."
 CONFIRM_QUESTION_TEXT: str = "계속할까요?"
-CONFIRM_ITEM_KEYS: tuple[CleanupItemKey, ...] = ("encode_output_history", "manual_targets")
+CONFIRM_ITEM_KEYS: tuple[CleanupItemKey, ...] = (
+    "encode_output_history",
+    "manual_targets",
+    "scale_algorithms",
+)
 CATEGORY_SUBTITLES: dict[CleanupCategory, str] = {
     "encode": "(기록과 임시 파일)",
     "analysis": "(캐시와 영상별 지정)",
@@ -134,7 +139,7 @@ PRESET_TOOLTIPS: dict[CleanupPresetKey, str] = {
     "part_only": "분류: 인코딩 기록 및 임시 파일\n중간에 끊긴 인코딩이 남긴 .part 임시 파일을 휴지통으로 옮깁니다. 휴지통이 없는 드라이브의 파일은 남깁니다.",
     "retry_encode": "분류: 인코딩 기록 및 임시 파일\n임시 파일, 이전 폐기 기록, 인코딩 완료 이력을 지워 같은 영상을 다시 인코딩 대상으로 되돌립니다.",
     "frame_only": "분류: 분석 캐시 및 영상별 지정\n화질 분석과 여백 감지 결과를 지워 다음 분석 때 다시 계산합니다.",
-    "reanalyze_fresh": "분류: 분석 캐시 및 영상별 지정\n영상 분석 캐시, 화질 분석 캐시, 영상별 출력 해상도, 화면 여백 제외, 사용자 지정 활성 화면, 수동 VR 보호 지정을 지웁니다.",
+    "reanalyze_fresh": "분류: 분석 캐시 및 영상별 지정\n영상 분석 캐시, 화질 분석 캐시, 영상별 출력 해상도, 영상별 크기 조절 방식, 화면 여백 제외, 사용자 지정 활성 화면, 수동 VR 보호 지정을 지웁니다.",
     "reset_layout": "분류: 화면 배치 및 기록\n표 열 순서와 너비, 표시 열, 정렬과 그룹, 창 크기와 위치, 최근 폴더 기억을 기본값으로 되돌립니다.",
     "reset_all": "위의 모든 항목과 설정, 단축키, 예외 규칙까지 기본값으로 되돌립니다. 설정은 되돌릴 수 없습니다.",
 }
@@ -145,6 +150,7 @@ ITEM_TOOLTIPS: dict[CleanupItemKey, str] = {
     "probe_cache": "영상 정보(길이, 해상도, 비트레이트)를 측정해 둔 분석 캐시를 지웁니다. 다음 분석에서 영상을 다시 읽습니다.",
     "frame_cache": "화질 분석과 화면 여백 감지 결과 캐시를 지웁니다.",
     "manual_targets": "영상별로 직접 지정한 출력 해상도 지정을 모두 해제합니다.",
+    "scale_algorithms": "영상별로 직접 지정한 크기 조절 방식 지정을 모두 해제합니다.",
     "crop_exclusions": "화면 여백 잘라내기에서 제외한 영상 지정을 모두 해제합니다.",
     "crop_review_acks": "여백 확인 필요 표시를 확인한 기록을 모두 지워 다음 분석에서 경고를 다시 띄웁니다.",
     "manual_active_frames": "영상별 사용자 지정 활성 화면을 모두 해제합니다.",
@@ -198,7 +204,11 @@ def confirm_text(keys: Sequence[CleanupItemKey]) -> str:
     """확인 창 본문: 고른 항목 종류별 문장을 모아 한 상자에 담음"""
     settings_count = sum(1 for key in keys if is_irreversible_key(key))
     lines = [CONFIRM_SETTINGS_TEXT_TEMPLATE.format(count=settings_count)] if settings_count else []
-    kinds = (("encode_output_history", CONFIRM_HISTORY_TEXT), ("manual_targets", CONFIRM_TARGETS_TEXT))
+    kinds = (
+        ("encode_output_history", CONFIRM_HISTORY_TEXT),
+        ("manual_targets", CONFIRM_TARGETS_TEXT),
+        ("scale_algorithms", CONFIRM_SCALE_TEXT),
+    )
     lines.extend(text for key, text in kinds if key in keys)
     return "\n".join([*lines, CONFIRM_QUESTION_TEXT])
 

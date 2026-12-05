@@ -1181,7 +1181,7 @@ class TestServiceDesignationFollowsContent(unittest.TestCase):
         result = service.sync_designations()
         key = normalize_root_key(self.root)
         self.assertEqual(
-            result.moved,
+            result.targets.moved,
             [((key, "clip.mp4"), (key, "renamed.mp4"))],
         )
         self.assertEqual(

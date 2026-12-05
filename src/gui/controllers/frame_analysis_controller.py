@@ -208,9 +208,15 @@ class FrameAnalysisController:
                 report.root_dir,
                 self._host.config_provider(),
                 self._apply_snapshot,
+                scale_algorithms=self._folder_scale_algorithms(),
             )
         self._apply_results(show_columns=False)
         self.refresh_actions()
+
+    def _folder_scale_algorithms(self) -> dict[str, str]:
+        """현재 작업 폴더의 영상별 축소 보간 방식 사본. 세션이 없으면 빈 사본"""
+        classifier = self._host.classifier_provider()
+        return {} if classifier is None else dict(classifier.scale_algorithms)
 
     def _clear_cached_state(self) -> None:
         """표에 반영했던 캐시 결과와 영상별 지정을 지움(칩 개수는 표 반영 뒤의 갱신에 맡김)"""
@@ -635,7 +641,21 @@ class FrameAnalysisController:
         """실행 대상의 요청 목록. 같은 폴더를 미리 적재했으면 그 요청의 지문을 재사용"""
         overrides = self._store.load_vr_overrides(source_paths(targets, root_dir))
         cached = list(loaded) if loaded is not None and root_dir == self._report_root else []
-        return build_requests(targets, root_dir, overrides, cached=cached)
+        return build_requests(
+            targets,
+            root_dir,
+            overrides,
+            cached=cached,
+            scale_algorithm_for=self._scale_algorithm_for,
+        )
+
+    def _scale_algorithm_for(self, filename: str) -> str:
+        """영상 한 개의 축소 보간 방식. 영상별 지정이 없으면 설정의 전역 방식을 씀"""
+        config = self._host.config_provider()
+        classifier = self._host.classifier_provider()
+        if classifier is None:
+            return config.encode.scale_algorithm
+        return classifier.effective_scale_algorithm(filename)
 
     def _on_progress(
         self, completed: int, total: int, filename: str, result: FrameAnalysisResult | None = None

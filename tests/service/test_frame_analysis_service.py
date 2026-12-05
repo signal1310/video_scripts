@@ -945,6 +945,25 @@ class TestFrameAnalysisService(_ServiceTestCase):
             record.analysis_version, analysis_version_for_mode("balanced", "lanczos")
         )
 
+    def test_request_scale_algorithm_gives_only_that_video_its_own_cache_row(self) -> None:
+        """영상별 보간 방식이 담긴 요청만 다른 캐시 버전을 쓰고 이웃 요청은 기본 버전을 그대로 쓰는지 검증"""
+        service = self.make_service(FakeStderrRunner(), scale_algorithm="bicubic")
+        plain = _request("a.mp4")
+        overridden = replace(_request("b.mp4"), scale_algorithm="lanczos")
+        service.analyze_batch([plain, overridden])
+        records = self.store.load_many([plain.content_key, overridden.content_key])
+        self.assertEqual(
+            records[plain.content_key].analysis_version,
+            analysis_version_for_mode("balanced", "bicubic"),
+        )
+        self.assertEqual(
+            records[overridden.content_key].analysis_version,
+            analysis_version_for_mode("balanced", "lanczos"),
+        )
+        # - 영상별 방식이 없는 요청은 기본 방식 캐시 행을 그대로 재사용
+        self.assertEqual(service.count_cached([plain]), 1)
+        self.assertEqual(service.load_results([overridden])["b.mp4"].candidate_tier is not None, True)
+
     def test_default_algorithm_keeps_the_existing_analysis_version(self) -> None:
         """기본 보간 방식은 기존 화질 분석 방식의 캐시 버전을 그대로 쓰는지 검증"""
         self.assertEqual(analysis_version_for_mode("balanced"), FRAME_ANALYSIS_VERSION)

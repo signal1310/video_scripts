@@ -363,6 +363,12 @@ class UiState:
         metadata=setting_meta("작업 폴더별 출력 해상도 직접 지정, 폴더 -> 파일명 -> 규격 키 또는 keep")
         | {"storage": "db"},
     )
+    scale_algorithms: dict[str, dict[str, str]] = field(
+        default_factory=dict,
+        # - 전용 DB 테이블이 원본이라 상태 파일에는 기록하지 않음
+        metadata=setting_meta("작업 폴더별 크기 조절 방식 지정, 폴더 -> 파일명 -> 보간 방식 값")
+        | {"storage": "db"},
+    )
     shortcuts: dict[str, str] = field(
         default_factory=dict,
         metadata=setting_meta("사용자 지정 단축키 (명령 ID -> 단축키 문자열, 빈 문자열은 해제)"),
@@ -392,6 +398,7 @@ class UiState:
             exception_tokens=list(self.exception_tokens),
             disabled_exception_tokens=list(self.disabled_exception_tokens),
             manual_target_tiers=copy_manual_targets(self.manual_target_tiers),
+            scale_algorithms=copy_manual_targets(self.scale_algorithms),
             shortcuts=dict(self.shortcuts),
             preview_info=replace(
                 self.preview_info,

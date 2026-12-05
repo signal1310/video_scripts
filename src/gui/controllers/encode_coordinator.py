@@ -241,6 +241,13 @@ class EncodeCoordinator:
     def _output_dirname(self) -> str:
         return EncodeSettings.from_config(self._session.state.to_classifier_config()).output_dirname
 
+    def scale_algorithm_for(self, filename: str) -> str:
+        """영상 한 개의 축소 보간 방식. 영상별 지정이 없으면 전역 설정을 씀(배치와 같은 기준)"""
+        classifier = self._session.classifier
+        if classifier is None:
+            return self._session.state.to_classifier_config().encode.scale_algorithm
+        return classifier.effective_scale_algorithm(filename)
+
     def start_state(self) -> StartState:
         """현재 조건으로 시작 항목 상태를 계산. FFmpeg 확인은 경로별로 한 번만 하고, 인코더는 시험 캐시를 씀"""
         config = self._session.state.to_classifier_config()
@@ -349,7 +356,13 @@ class EncodeCoordinator:
         if plan is not None:
             window.set_plan(plan)
         self._book.start(resolve_source_filepath(report.root_dir, ev.video.filename) for ev in targets)
-        batch_id = self._controller.start(config, targets, report.root_dir, report.root_dir)
+        batch_id = self._controller.start(
+            config,
+            targets,
+            report.root_dir,
+            report.root_dir,
+            scale_algorithm_for=self.scale_algorithm_for,
+        )
         logger.info("인코딩 배치 시작: 대상 %d개", self._book.total())
         note_event(CATEGORY_ENCODE, describe_task(ENCODE_LABEL, ACTION_START))
         if batch_id is not None:

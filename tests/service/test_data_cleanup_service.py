@@ -46,7 +46,7 @@ from src.service.frame_analysis_record import FrameAnalysisRecord
 from src.service.frame_analysis_store import FrameAnalysisStore
 from src.service.session import normalize_root_key
 
-_CATEGORY_SIZES: dict[str, int] = {"encode": 3, "analysis": 7, "layout": 6, "settings": 5}
+_CATEGORY_SIZES: dict[str, int] = {"encode": 3, "analysis": 8, "layout": 6, "settings": 5}
 _ROW_SIZE: int = 100
 _ROW_MTIME: int = 1
 
@@ -202,6 +202,12 @@ class _CleanupCase(unittest.TestCase):
                 normalize_root_key(self.root_b): {"b.mp4": "1080p"},
             }
         )
+        self.analysis_store.write_scale_algorithms(
+            {
+                normalize_root_key(self.root_a): {"a.mp4": "lanczos"},
+                normalize_root_key(self.root_b): {"b.mp4": "lanczos"},
+            }
+        )
         self.frame_store.set_crop_exclusion(paths["crop_a"], True)
         self.frame_store.set_crop_exclusion(paths["crop_b"], True)
         self.frame_store.set_manual_active_frame(
@@ -250,11 +256,11 @@ class _CleanupCase(unittest.TestCase):
 
 
 class TestCleanupItemCatalog(unittest.TestCase):
-    """4범주 21개 항목과 6개 프리셋 구성, 항목 분류와 나누기"""
+    """4범주 22개 항목과 6개 프리셋 구성, 항목 분류와 나누기"""
 
-    def test_catalog_covers_twenty_one_keys_in_four_categories(self) -> None:
-        self.assertEqual(len(ALL_CLEANUP_ITEM_KEYS), 21)
-        self.assertEqual(len(set(ALL_CLEANUP_ITEM_KEYS)), 21)
+    def test_catalog_covers_twenty_two_keys_in_four_categories(self) -> None:
+        self.assertEqual(len(ALL_CLEANUP_ITEM_KEYS), 22)
+        self.assertEqual(len(set(ALL_CLEANUP_ITEM_KEYS)), 22)
         self.assertEqual(
             {category: len(keys) for category, keys in CATEGORY_CLEANUP_ITEM_KEYS.items()}, _CATEGORY_SIZES
         )
@@ -278,7 +284,7 @@ class TestCleanupItemCatalog(unittest.TestCase):
         self.assertEqual(set(CLEANUP_PRESETS["reanalyze_fresh"]), set(CATEGORY_CLEANUP_ITEM_KEYS["analysis"]))
         self.assertEqual(set(CLEANUP_PRESETS["reset_layout"]), set(CATEGORY_CLEANUP_ITEM_KEYS["layout"]))
         self.assertEqual(set(CLEANUP_PRESETS["reset_all"]), set(ALL_CLEANUP_ITEM_KEYS))
-        self.assertEqual(len(CLEANUP_PRESETS["reset_all"]), 21)
+        self.assertEqual(len(CLEANUP_PRESETS["reset_all"]), 22)
         self.assertEqual(
             {preset: CLEANUP_PRESET_LABELS[preset] for preset in CLEANUP_PRESETS},
             {
@@ -323,6 +329,7 @@ class TestPreviewCounts(_CleanupCase):
             "encode_output_history": 2,
             "probe_cache": 2,
             "manual_targets": 1,
+            "scale_algorithms": 1,
             "frame_cache": 1,
             "crop_exclusions": 1,
             "crop_review_acks": 1,
@@ -343,6 +350,7 @@ class TestPreviewCounts(_CleanupCase):
             "encode_output_history": 4,
             "probe_cache": 3,
             "manual_targets": 2,
+            "scale_algorithms": 2,
             "frame_cache": 2,
             "crop_exclusions": 2,
             "crop_review_acks": 2,
@@ -442,6 +450,7 @@ class TestExecuteStorageCleanup(_CleanupCase):
                 "encode_output_history": 2,
                 "probe_cache": 2,
                 "manual_targets": 1,
+                "scale_algorithms": 1,
                 "frame_cache": 1,
                 "crop_exclusions": 1,
                 "crop_review_acks": 1,
@@ -456,6 +465,10 @@ class TestExecuteStorageCleanup(_CleanupCase):
         self.assertEqual(self.remaining_probe_filenames(), {"root_dir_b/b.mp4"})
         self.assertEqual(
             self.analysis_store.read_manual_targets({}), {normalize_root_key(self.root_b): {"b.mp4": "1080p"}}
+        )
+        self.assertEqual(
+            self.analysis_store.read_scale_algorithms(),
+            {normalize_root_key(self.root_b): {"b.mp4": "lanczos"}},
         )
         self.assertEqual(self.output_history.count_outputs(), 1)
         self.assertEqual(self.encode_history.count_discarded(), 1)
@@ -483,6 +496,7 @@ class TestExecuteStorageCleanup(_CleanupCase):
         self.assertEqual(result.cleared_counts["encode_output_history"], 4)
         self.assertEqual(result.cleared_counts["probe_cache"], 3)
         self.assertEqual(result.cleared_counts["manual_targets"], 2)
+        self.assertEqual(result.cleared_counts["scale_algorithms"], 2)
         self.assertEqual(result.cleared_counts["frame_cache"], 2)
         self.assertEqual(result.cleared_counts["crop_exclusions"], 2)
         self.assertEqual(result.cleared_counts["crop_review_acks"], 2)
@@ -491,6 +505,7 @@ class TestExecuteStorageCleanup(_CleanupCase):
 
         self.assertEqual(self.remaining_probe_filenames(), set())
         self.assertEqual(self.analysis_store.read_manual_targets({}), {})
+        self.assertEqual(self.analysis_store.read_scale_algorithms(), {})
         self.assertEqual(self.output_history.count_outputs(), 0)
         self.assertEqual(self.encode_history.count_discarded(), 0)
         self.assertEqual(self.encode_history.count_completed_history(), 0)

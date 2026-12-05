@@ -52,9 +52,11 @@ from src.gui.window_layout import (
 from src.service.analysis_probe import StoredRows
 from src.service.analysis_store import (
     load_manual_target_store,
+    load_scale_algorithm_store,
     load_table_selection,
     open_default_store,
     save_manual_target_store,
+    save_scale_algorithm_store,
     save_table_selection,
 )
 from src.service.analysis_timing import MODE_FAST, MODE_FULL, average_seconds_per_item
@@ -103,8 +105,9 @@ def resolve_initial_directory(
 def load_initial_state(classifier: ClassifierSession | None) -> AppState:
     """통합 설정 파일(data/config.json)을 로드하고, 기존 분류기 보유 시 해당 설정, 경로, 예외 규칙을 동기화"""
     state = load_app_state()
-    # - 출력 해상도 직접 지정은 전용 DB 테이블이 원본이며, 설정 파일의 옛 맵은 테이블 최초 생성 때만 옮김
+    # - 출력 해상도 직접 지정과 크기 조절 방식 지정은 전용 DB 테이블이 원본이며, 설정 파일의 옛 맵은 테이블 최초 생성 때만 옮김
     state.ui.manual_target_tiers = load_manual_target_store(state.ui.manual_target_tiers)
+    state.ui.scale_algorithms = load_scale_algorithm_store()
     if classifier is not None:
         state.apply_classifier_config(classifier.config)
         state.paths.recent_dirs = record_recent_roots(
@@ -114,6 +117,8 @@ def load_initial_state(classifier: ClassifierSession | None) -> AppState:
             state.ui.exception_tokens = list(classifier.exception_tokens)
         if classifier.manual_target_store:
             state.ui.manual_target_tiers = classifier.manual_target_store
+        if classifier.scale_algorithm_store:
+            state.ui.scale_algorithms = classifier.scale_algorithm_store
     return state
 
 
@@ -265,8 +270,9 @@ class SessionCoordinator:
         initial_dir: str | None,
     ) -> None:
         self.state: AppState = load_initial_state(classifier)
-        # - 마지막으로 DB에 기록한 직접 지정 맵, 달라졌을 때만 다시 기록
+        # - 마지막으로 DB에 기록한 직접 지정, 크기 조절 방식 맵, 달라졌을 때만 다시 기록
         self._saved_manual_targets: dict[str, dict[str, str]] | None = None
+        self._saved_scale_algorithms: dict[str, dict[str, str]] | None = None
         self.initial_dir: str = resolve_initial_directory(classifier, initial_dir)
         self.classifier: ClassifierSession | None = create_initial_classifier(
             classifier, self.initial_dir, self.state
@@ -279,17 +285,20 @@ class SessionCoordinator:
         self.attach_manual_targets()
 
     def attach_manual_targets(self) -> None:
-        """저장된 출력 해상도 직접 지정 맵을 분류 세션에 적용"""
+        """저장된 출력 해상도 직접 지정 맵과 크기 조절 방식 지정 맵을 분류 세션에 적용"""
         if self.classifier is not None:
             self.classifier.set_manual_target_store(self.state.ui.manual_target_tiers)
+            self.classifier.set_scale_algorithm_store(self.state.ui.scale_algorithms)
 
     def reload_manual_targets(self) -> None:
-        """저장 데이터 정리 뒤 출력 해상도 직접 지정 맵을 DB에서 다시 읽어 상태와 분류 세션에 반영
+        """저장 데이터 정리 뒤 직접 지정 맵을 DB에서 다시 읽어 상태와 분류 세션에 반영
 
         - 지운 지정이 메모리에 남아 다음 저장 때 되살아나지 않도록 저장 기준도 함께 비움
         """
         self.state.ui.manual_target_tiers = load_manual_target_store({})
         self._saved_manual_targets = copy_manual_targets(self.state.ui.manual_target_tiers)
+        self.state.ui.scale_algorithms = load_scale_algorithm_store()
+        self._saved_scale_algorithms = copy_manual_targets(self.state.ui.scale_algorithms)
         self.attach_manual_targets()
 
     def apply_manual_targets(self, filenames: list[str], value: str | None) -> None:
@@ -312,20 +321,39 @@ class SessionCoordinator:
         self.classifier.clear_manual_target_tiers()
         self._commit_manual_targets()
 
+    def apply_scale_algorithm(self, filenames: list[str], value: str | None) -> None:
+        """선택 영상의 크기 조절 방식을 세션에 설정하고 상태에 반영해 저장"""
+        if self.classifier is None:
+            return
+        self.classifier.set_scale_algorithm(filenames, value)
+        self._commit_manual_targets()
+
+    def clear_scale_algorithms(self) -> None:
+        """현재 작업 폴더의 크기 조절 방식 지정을 모두 해제하고 상태에 반영해 저장"""
+        if self.classifier is None:
+            return
+        self.classifier.clear_scale_algorithms()
+        self._commit_manual_targets()
+
     def _commit_manual_targets(self) -> None:
         if self.classifier is None:
             return
         self.state.ui.manual_target_tiers = self.classifier.manual_target_store
+        self.state.ui.scale_algorithms = self.classifier.scale_algorithm_store
         self.persist()
 
     def sync_manual_targets_after_report(self) -> None:
-        """재분석 후 이름 변경 이관이나 정리로 바뀐 출력 해상도 직접 지정 맵을 상태와 DB에 반영"""
+        """재분석 후 이름 변경 이관이나 정리로 바뀐 직접 지정, 크기 조절 방식 맵을 상태와 DB에 반영"""
         if self.classifier is None:
             return
         latest = self.classifier.manual_target_store
+        algorithms = self.classifier.scale_algorithm_store
         if latest != self.state.ui.manual_target_tiers:
             self.state.ui.manual_target_tiers = latest
             self._save_manual_targets_if_changed()
+        if algorithms != self.state.ui.scale_algorithms:
+            self.state.ui.scale_algorithms = algorithms
+            self._save_scale_algorithms_if_changed()
 
     def external_scan_inputs(self) -> DirScanInputs | None:
         """외부 변경 점검 입력 복사본, 분류 세션이나 캐시가 없으면 None"""
@@ -378,6 +406,7 @@ class SessionCoordinator:
         except Exception:
             logging.getLogger(__name__).warning("통합 설정 파일 저장 실패", exc_info=True)
         self._save_manual_targets_if_changed()
+        self._save_scale_algorithms_if_changed()
 
     def _save_manual_targets_if_changed(self) -> None:
         """출력 해상도 직접 지정 맵이 마지막 저장과 다를 때만 전용 DB 테이블에 기록"""
@@ -386,6 +415,14 @@ class SessionCoordinator:
             return
         save_manual_target_store(current)
         self._saved_manual_targets = current
+
+    def _save_scale_algorithms_if_changed(self) -> None:
+        """크기 조절 방식 지정 맵이 마지막 저장과 다를 때만 전용 DB 테이블에 기록"""
+        current = copy_manual_targets(self.state.ui.scale_algorithms)
+        if current == self._saved_scale_algorithms:
+            return
+        save_scale_algorithm_store(current)
+        self._saved_scale_algorithms = current
 
     def refresh_recent_menu(
         self, menu: "MainMenuController", current_path: str

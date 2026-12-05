@@ -101,6 +101,7 @@ ANALYSIS_STORAGE_KEYS: frozenset[CleanupItemKey] = frozenset(
         "probe_cache",
         "frame_cache",
         "manual_targets",
+        "scale_algorithms",
         "crop_exclusions",
         "crop_review_acks",
         "manual_active_frames",
@@ -397,8 +398,8 @@ class DataCleanupController:
             classifier = deps.session.classifier
             if classifier is not None:
                 classifier.invalidate_cache()
-            # - 지운 직접 지정이 메모리에 남거나 다음 저장 때 되살아나지 않도록 DB에서 다시 읽음
-            if "manual_targets" in cleared:
+            # - 지운 지정이 메모리에 남거나 다음 저장 때 되살아나지 않도록 DB에서 다시 읽음
+            if cleared & {"manual_targets", "scale_algorithms"}:
                 deps.session.reload_manual_targets()
             deps.session.attach_manual_targets()
             # - 분석 캐시를 지우면 메모리 재평가가 결과를 만들지 못해 이전 리포트가 그대로 남으므로 표를 먼저 비움

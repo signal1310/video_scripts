@@ -832,6 +832,12 @@ class ExecuteCleanupTest(unittest.TestCase):
         self.controller.execute_cleanup("current", ("probe_cache",))
         self.assertEqual(self.window._session.reload_calls, 0)
 
+    def test_scale_algorithms_are_reloaded_from_db_after_storage_cleanup(self) -> None:
+        """크기 조절 방식 지정을 지운 뒤 메모리와 저장 기준을 DB 값으로 다시 읽는지 검증"""
+        self.controller.execute_cleanup("current", ("scale_algorithms",))
+        self.assertEqual(self.window._session.reload_calls, 1)
+        self.assertEqual(self.window._session.attach_calls, 2)
+
     def test_probe_cache_cleanup_clears_analysis_view_and_encode_state(self) -> None:
         """분석 캐시를 지우면 남은 리포트와 인코딩 버튼 상태를 즉시 비우는지 검증"""
         self.controller.execute_cleanup("current", ("probe_cache",))

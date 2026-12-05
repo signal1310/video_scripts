@@ -1,8 +1,8 @@
 """영상별 직접 지정의 JSON 백업 내보내기와 불러오기 모듈
 
 - 분석 캐시(`video_cache.sqlite3`)가 비워지거나 파일을 잃어도 영상별 지정을 되살릴 수 있게
-  네 종류의 지정(출력 해상도 직접 지정, 사용자 지정 활성 화면, 잘라내기 제외, 수동 VR 보호)을
-  JSON 파일로 남기고 다시 적용함
+  다섯 종류의 지정(출력 해상도 직접 지정, 크기 조절 방식 지정, 사용자 지정 활성 화면,
+  잘라내기 제외, 수동 VR 보호)을 JSON 파일로 남기고 다시 적용함
 - 불러오기는 지금 파일의 내용 키(크기, 내용 지문)를 먼저 찾고, 없으면 같은 경로와 크기로 짝지음
   (이름이 바뀐 영상도 내용이 같으면 찾음)
 - 원본 미디어는 읽어 지문을 계산할 때만 접근하고 내용은 바꾸지 않음
@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from src.core.analysis.file_manager import is_video_file
 from src.core.exceptions import DomainValueError, ErrorCode
 from src.core.models import ActiveFrame
-from src.core.resolution_tiers import is_valid_manual_target
+from src.core.resolution_tiers import SCALE_ALGORITHM_BY_VALUE, is_valid_manual_target
 from src.core.workspace_paths import (
     is_within_roots,
     logical_name_for_path,
@@ -38,12 +38,16 @@ FORMAT_NAME: str = "video_scripts_designations"
 FORMAT_VERSION: int = 1
 # - 지정 종류 값. JSON의 `kind`와 각 종류의 저장 값 JSON 키 접두로 씀
 KIND_MANUAL_TARGET: str = "manual_target"
+KIND_SCALE_ALGORITHM: str = "scale_algorithm"
 KIND_MANUAL_FRAME: str = "manual_active_frame"
 KIND_CROP_EXCLUSION: str = "crop_exclusion"
 KIND_VR_OVERRIDE: str = "vr_override"
+# - 크기 조절 방식 항목의 저장 값 JSON 키. 저장 표의 값 열 이름과 같은 `algorithm`
+_SCALE_ALGORITHM_VALUE_KEY: str = "algorithm"
 # - 종류별 저장 값 JSON 키
 _VALUE_KEYS: dict[str, tuple[str, ...]] = {
     KIND_MANUAL_TARGET: ("tier",),
+    KIND_SCALE_ALGORITHM: (_SCALE_ALGORITHM_VALUE_KEY,),
     KIND_MANUAL_FRAME: ("manual_x", "manual_y", "manual_width", "manual_height"),
     KIND_CROP_EXCLUSION: (KIND_CROP_EXCLUSION,),
     KIND_VR_OVERRIDE: (KIND_VR_OVERRIDE,),
@@ -87,7 +91,27 @@ def export_designations(
         if root_dirs is not None and not is_within_roots(located, root_dirs):
             continue
         entries.append(
-            _entry(KIND_MANUAL_TARGET, located, row.filesize_bytes, row.fingerprint, {"tier": row.tier})
+            _entry(KIND_MANUAL_TARGET, located, row.filesize_bytes, row.fingerprint, {"tier": row.value})
+        )
+    for row in analysis_store.read_scale_algorithm_rows():
+        located = _resolve_target_path(row.root_key, row.filename)
+        if located is None:
+            logger.warning(
+                "크기 조절 방식 지정 행의 경로를 만들지 못해 건너뜁니다: %s %s",
+                row.root_key,
+                row.filename,
+            )
+            continue
+        if root_dirs is not None and not is_within_roots(located, root_dirs):
+            continue
+        entries.append(
+            _entry(
+                KIND_SCALE_ALGORITHM,
+                located,
+                row.filesize_bytes,
+                row.fingerprint,
+                {_SCALE_ALGORITHM_VALUE_KEY: row.value},
+            )
         )
     for row in frame_store.read_manual_active_frame_rows(root_dirs):
         values = {key: getattr(row, key) for key in _VALUE_KEYS[KIND_MANUAL_FRAME]}
@@ -313,6 +337,8 @@ def _apply(
     try:
         if kind == KIND_MANUAL_TARGET:
             _apply_manual_target(session, analysis_store, entry, target)
+        elif kind == KIND_SCALE_ALGORITHM:
+            _apply_scale_algorithm(session, analysis_store, entry, target)
         elif kind == KIND_MANUAL_FRAME:
             _apply_manual_frame(frame_store, entry, target)
         elif kind == KIND_CROP_EXCLUSION:
@@ -357,12 +383,47 @@ def _apply_manual_target(
     key = normalize_root_key(session.root_dir)
     merged: dict[str, dict[str, str]] = {}
     for row in analysis_store.read_manual_target_rows():
-        merged.setdefault(normalize_root_key(row.root_key), {})[row.filename] = row.tier
+        merged.setdefault(normalize_root_key(row.root_key), {})[row.filename] = row.value
     for root, values in session.manual_target_store.items():
         merged.setdefault(normalize_root_key(root), {}).update(values)
     merged.setdefault(key, {})[filename] = value
     session.set_manual_target_store(merged)
     analysis_store.write_manual_targets(merged)
+
+
+def _apply_scale_algorithm(
+    session: ClassifierSession,
+    analysis_store: AnalysisStore,
+    entry: dict[str, object],
+    target: str,
+) -> None:
+    """크기 조절 방식 지정 항목을 세션의 저장 규격으로 적용
+
+    - 세션 맵에 반영하고 분석 캐시 저장소의 전용 표에도 그대로 기록해 백업 불러오기만으로 지정이 남게 함
+    - 표 전체를 교체 저장하므로 저장되어 있던 모든 행을 시작점으로 삼아 다른 작업 폴더의 지정을 지우지 않음
+    """
+    value = entry[_SCALE_ALGORITHM_VALUE_KEY]
+    if not isinstance(value, str) or value not in SCALE_ALGORITHM_BY_VALUE:
+        raise DomainValueError(
+            "크기 조절 방식 값이 올바르지 않습니다.",
+            code=ErrorCode.MANUAL_TARGET_INVALID,
+        )
+    located = logical_name_for_path(target, session.root_dir)
+    if located is None:
+        raise DomainValueError(
+            "영상이 현재 작업 폴더 안에 있지 않아 지정을 적용할 수 없습니다.",
+            code=ErrorCode.ROOT_DIR_INVALID,
+        )
+    filename = located[1]
+    key = normalize_root_key(session.root_dir)
+    merged: dict[str, dict[str, str]] = {}
+    for row in analysis_store.read_scale_algorithm_rows():
+        merged.setdefault(normalize_root_key(row.root_key), {})[row.filename] = row.value
+    for root, values in session.scale_algorithm_store.items():
+        merged.setdefault(normalize_root_key(root), {}).update(values)
+    merged.setdefault(key, {})[filename] = value
+    session.set_scale_algorithm_store(merged)
+    analysis_store.write_scale_algorithms(merged)
 
 
 def _entry_int(entry: dict[str, object], key: str) -> int:

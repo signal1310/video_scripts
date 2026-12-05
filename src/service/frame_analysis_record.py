@@ -130,6 +130,8 @@ class FrameAnalysisRequest:
     # - 소스가 HDR이라 톤 매핑을 거쳐 재야 하는지. 같은 파일이라도 이 값이 다르면 다른 측정으로 봄
     is_hdr: bool = False
     fingerprint: str = ""
+    # - 이 영상에 적용할 축소 보간 방식. 비어 있으면 실행 서비스의 기본 방식을 따름
+    scale_algorithm: str = ""
 
     @property
     def content_key(self) -> ContentKey:

@@ -969,6 +969,29 @@ class FfmpegArgsTooltipTests(unittest.TestCase):
         self.assertEqual(tip, NAME_EXISTS)
         self.assertNotIn("FFmpeg 인자", action_tip)
 
+    def test_planned_command_uses_the_per_video_scale_algorithm(self) -> None:
+        """영상별 크기 조절 방식 지정이 예정 명령에도 그대로 전달되는지 검증"""
+        self.model.set_scale_algorithm_provider(
+            lambda name: "lanczos" if name == "a.mp4" else ClassifierConfig().encode.scale_algorithm
+        )
+        with mock.patch(
+            "src.gui.table.table_model.planned_command_for_evaluation",
+            return_value=PlannedCommand(command_line="ffmpeg -i a.mp4", summary="", approximate=False),
+        ) as planned:
+            self.model.planned_command_line(make_eval(make_video(filename="a.mp4")))
+        self.assertEqual(planned.call_args.kwargs["scale_algorithm"], "lanczos")
+
+    def test_planned_command_falls_back_to_the_global_scale_algorithm(self) -> None:
+        """공급 함수가 없으면 예정 명령이 전역 설정 방식을 쓰는지 검증"""
+        with mock.patch(
+            "src.gui.table.table_model.planned_command_for_evaluation",
+            return_value=PlannedCommand(command_line="ffmpeg -i a.mp4", summary="", approximate=False),
+        ) as planned:
+            self.model.planned_command_line(make_eval(make_video(filename="a.mp4")))
+        self.assertEqual(
+            planned.call_args.kwargs["scale_algorithm"], self.model.config.encode.scale_algorithm
+        )
+
 class DataSourceUpdateTests(unittest.TestCase):
     """같은 파일 목록을 다시 적재할 때 행 초기화 없이 값만 바꾸는지 검증"""
 

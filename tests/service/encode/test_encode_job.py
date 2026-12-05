@@ -370,6 +370,35 @@ class TestEncodeJobSerialization(unittest.TestCase):
         self.assertTrue(job.scale_filter.endswith(":flags=lanczos"))
         self.assertEqual(job.scale_filter, build_output_scale_expression(1600, 1000, "lanczos"))
 
+    def test_scale_algorithm_for_applies_per_video(self) -> None:
+        """영상별 보간 방식이 있으면 그 영상 필터에만 쓰고 이웃은 전역 방식을 쓰는지 검증"""
+        tier = RESOLUTION_TIER_BY_KEY["1080p"]
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("a.mp4", "b.mp4"):
+                with open(os.path.join(tmp, name), "wb") as handle:
+                    handle.write(b"video")
+            evaluations = [
+                make_eval(
+                    make_video(filename=name),
+                    smart_action=SmartAction.ENCODE_DOWNSCALE,
+                    target_tier=tier,
+                    target_width=1600,
+                    target_height=1000,
+                )
+                for name in ("a.mp4", "b.mp4")
+            ]
+            jobs = jobs_from_evaluations(
+                evaluations,
+                tmp,
+                scale_algorithm="bicubic",
+                scale_algorithm_for=lambda name: "lanczos" if name == "a.mp4" else "bicubic",
+            )
+        by_name = {job.filename: job for job in jobs}
+        assert by_name["a.mp4"].scale_filter is not None
+        assert by_name["b.mp4"].scale_filter is not None
+        self.assertTrue(by_name["a.mp4"].scale_filter.endswith(":flags=lanczos"))
+        self.assertTrue(by_name["b.mp4"].scale_filter.endswith(":flags=bicubic"))
+
     def test_continuous_downscale_passes_its_exact_size(self) -> None:
         """연속 배율 축소는 규격 박스 식이 아니라 판정이 정한 정확한 크기를 scale 필터로 넘김"""
         tier = RESOLUTION_TIER_BY_KEY["720p"]

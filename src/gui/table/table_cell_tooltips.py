@@ -193,3 +193,23 @@ def ffmpeg_args_line(planned: PlannedCommand | None) -> str:
     if not planned.command_line:
         return f"FFmpeg 명령을 만들 수 없습니다. {planned.skip_reason}" if planned.skip_reason else ""
     return f"FFmpeg 인자: {planned.summary}{plan_approximation_note(planned)}"
+
+
+def append_ffmpeg_args(tip: str, planned: PlannedCommand | None) -> str:
+    """셀 툴팁 끝에 예정 FFmpeg 영상 인자 한 줄을 덧붙임. 명령을 만들 수 없으면 원래 문구만"""
+    extra = ffmpeg_args_line(planned)
+    return f"{tip}\n{extra}" if extra else tip
+
+
+def ffmpeg_command_tip(
+    planned: PlannedCommand | None, *, is_target: bool, default_tip: str
+) -> str:
+    """인자 열 셀 툴팁: 붙여 넣어 실행할 전체 명령줄. 명령이 없으면 그 사유
+
+    - 계획을 만들 수 없고 인코딩 대상도 아니면 배치 대상이 아니라는 문구를 씀
+    """
+    if planned is None:
+        return default_tip if is_target else FFMPEG_ARGS_NO_COMMAND_TIP
+    if not planned.command_line:
+        return planned.skip_reason or default_tip
+    return planned.command_line

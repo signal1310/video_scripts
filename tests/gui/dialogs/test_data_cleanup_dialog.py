@@ -1,4 +1,4 @@
-"""통합 데이터 정리 및 초기화 대화상자 검증: 범위 전환, 프리셋, 21개 체크박스, 경고와 확인, 테마
+"""통합 데이터 정리 및 초기화 대화상자 검증: 범위 전환, 프리셋, 22개 체크박스, 경고와 확인, 테마
 
 - 미리보기와 확인은 대역 함수를 주입해 실제 저장 데이터를 건드리지 않음
 - 저장 데이터 건수는 백그라운드 결과로 채워지므로, 스레드 시작을 대역으로 바꿔 실행 순서를 결정적으로 만듦
@@ -121,7 +121,7 @@ class DataCleanupDialogStructureTest(_ImmediateLoaderCase):
         self.assertEqual(dialog.windowTitle(), "데이터 정리 및 초기화")
         self.assertEqual(len(dialog._sections), 4)
         self.assertEqual(len(dialog._select_all), 4)
-        self.assertEqual(len(dialog._badges), 21)
+        self.assertEqual(len(dialog._badges), 22)
         self.assertEqual(tuple(dialog._checkboxes), ALL_CLEANUP_ITEM_KEYS)
         for key, checkbox in dialog._checkboxes.items():
             self.assertEqual(checkbox.text(), CLEANUP_ITEM_LABELS[key])
@@ -241,7 +241,7 @@ class DataCleanupDialogPresetTest(_ImmediateLoaderCase):
                 ),
                 "reanalyze_fresh": (
                     "분류: 분석 캐시 및 영상별 지정\n"
-                    "영상 분석 캐시, 화질 분석 캐시, 영상별 출력 해상도, 화면 여백 제외, 사용자 지정 활성 화면, 수동 VR 보호 지정을 지웁니다."
+                    "영상 분석 캐시, 화질 분석 캐시, 영상별 출력 해상도, 영상별 크기 조절 방식, 화면 여백 제외, 사용자 지정 활성 화면, 수동 VR 보호 지정을 지웁니다."
                 ),
                 "reset_layout": (
                     "분류: 화면 배치 및 기록\n"
@@ -391,6 +391,7 @@ class DataCleanupDialogConfirmTest(_ImmediateLoaderCase):
         "criteria_settings",
         "encode_output_history",
         "manual_targets",
+        "scale_algorithms",
     )
     _NO_CONFIRM: tuple[CleanupItemKey, ...] = (
         "part_files",
@@ -446,11 +447,13 @@ class DataCleanupDialogConfirmTest(_ImmediateLoaderCase):
             ("criteria_settings",),
             ("encode_output_history",),
             ("manual_targets",),
+            ("scale_algorithms",),
         )
         expected_lines = (
             "설정 및 규칙 1개 항목을 초기화합니다",
             "인코딩 완료 이력을 지웁니다",
             "영상별 출력 해상도 직접 지정을 지웁니다",
+            "영상별 크기 조절 방식 지정을 지웁니다",
         )
         for keys, line in zip(single_kinds, expected_lines, strict=True):
             with self.subTest(keys=keys):
@@ -496,11 +499,12 @@ class DataCleanupDialogConfirmTest(_ImmediateLoaderCase):
             "계속할까요?",
         )
         combined = dialog_module.confirm_text(
-            ("encode_output_history", "discarded_history", "manual_targets")
+            ("encode_output_history", "discarded_history", "manual_targets", "scale_algorithms")
         )
         self.assertNotIn("설정 및 규칙", combined)
         self.assertIn("인코딩 완료 이력", combined)
         self.assertIn("영상별 출력 해상도 직접 지정", combined)
+        self.assertIn("영상별 크기 조절 방식 지정", combined)
         self.assertTrue(combined.endswith("계속할까요?"))
         settings_and_history = dialog_module.confirm_text(
             ("criteria_settings", "exception_rules", "encode_output_history")
@@ -512,11 +516,23 @@ class DataCleanupDialogConfirmTest(_ImmediateLoaderCase):
     def test_request_confirm_keys_filters_irreversible_items(self) -> None:
         """요청이 확인 대상 항목만 따로 모으는지 검증"""
         request = DataCleanupRequest(
-            "all", ("part_files", "encode_output_history", "manual_targets", "criteria_settings")
+            "all",
+            (
+                "part_files",
+                "encode_output_history",
+                "manual_targets",
+                "scale_algorithms",
+                "criteria_settings",
+            ),
         )
         self.assertEqual(
             request.confirm_keys,
-            ("encode_output_history", "manual_targets", "criteria_settings"),
+            (
+                "encode_output_history",
+                "manual_targets",
+                "scale_algorithms",
+                "criteria_settings",
+            ),
         )
         self.assertEqual(DataCleanupRequest("all", ()).confirm_keys, ())
 

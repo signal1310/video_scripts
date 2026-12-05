@@ -242,6 +242,16 @@ class EncodeCoordinatorTests(unittest.TestCase):
         """시작 전에는 실행 중이 아닌지 검증"""
         self.assertFalse(self.coordinator.is_running)
 
+    def test_scale_algorithm_for_uses_the_classifier_designation(self) -> None:
+        """영상별 크기 조절 방식 지정이 있으면 그 값을, 없으면 전역 설정을 쓰는지 검증"""
+        self.session.classifier = mock.Mock()
+        self.session.classifier.effective_scale_algorithm.return_value = "lanczos"
+        self.assertEqual(self.coordinator.scale_algorithm_for("a.mp4"), "lanczos")
+        self.session.classifier = None
+        self.assertEqual(
+            self.coordinator.scale_algorithm_for("a.mp4"), self.config.encode.scale_algorithm
+        )
+
     def test_ready_state_enables_the_start_item(self) -> None:
         """대상, FFmpeg, 인코더가 모두 갖춰지면 시작 항목이 활성인지 검증"""
         state = self.coordinator.start_state()

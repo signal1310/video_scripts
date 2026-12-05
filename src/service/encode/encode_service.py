@@ -774,6 +774,8 @@ class EncodeRunner:
 
         - 원본 교체, 원본 보관 후 교체 모드는 결과가 원본을 대체하므로 2중 재압축을 막으려면 항상 해제
         - 별도 폴더에 저장 모드는 설정을 켠 경우에만 유지하고, 꺼진 기본값에서는 해제
+        - 출력 해상도 직접 지정과 크기 조절 방식 지정을 함께 해제해, 남은 행이 다음 스캔에서
+          낡은 지정으로 쌓이지 않게 함
         """
         if not job.encode_designation:
             return
@@ -786,6 +788,7 @@ class EncodeRunner:
         if self._store is None:
             return
         self._store.clear_manual_targets([job.root_dir], [job.filename])
+        self._store.clear_scale_algorithms([job.root_dir], [job.filename])
 
     def _forget_analysis_row(self, job: EncodeJob) -> None:
         """원본 행을 분석 캐시에서 지워 다음 분석이 결과 파일을 새로 읽게 함

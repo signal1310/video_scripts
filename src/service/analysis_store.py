@@ -104,8 +104,9 @@ from src.service.analysis_store_schema import (
     expected_table_info as expected_table_info,
 )
 from src.service.analysis_work_records import (
-    ManualTargetRow,
-    ManualTargetSync,
+    SCALE_ALGORITHM_TABLE,
+    WorkValueRow,
+    WorkValueSync,
     clear_manual_targets,
     clear_table_selections,
     count_manual_targets,
@@ -116,6 +117,7 @@ from src.service.analysis_work_records import (
     read_table_selection,
     refresh_manual_target_identities,
     sync_manual_target_designations,
+    sync_scale_algorithm_designations,
     write_manual_targets,
     write_table_selection,
 )
@@ -694,17 +696,38 @@ class AnalysisStore:
         """영상별 출력 해상도 직접 지정 건수. root_dirs를 주면 그 작업 폴더 키의 지정만 셈"""
         return self._run(lambda conn: count_manual_targets(conn, root_dirs), 0)
 
+    def count_scale_algorithms(self, root_dirs: Sequence[str] | None = None) -> int:
+        """영상별 크기 조절 방식 지정 건수. root_dirs를 주면 그 작업 폴더 키의 지정만 셈"""
+        return self._run(
+            lambda conn: count_manual_targets(conn, root_dirs, table=SCALE_ALGORITHM_TABLE), 0
+        )
+
     def manual_target_sizes(self) -> set[int]:
         """출력 해상도 직접 지정 행이 남긴 파일 크기 집합(스캔 지문 대조 범위 축소용)"""
         return self._run_isolated(manual_target_sizes, set())
 
+    def scale_algorithm_sizes(self) -> set[int]:
+        """크기 조절 방식 지정 행이 남긴 파일 크기 집합(스캔 지문 대조 범위 축소용)"""
+        return self._run_isolated(
+            lambda conn: manual_target_sizes(conn, table=SCALE_ALGORITHM_TABLE), set()
+        )
+
     def sync_manual_target_designations(
         self, found: Mapping[str, ContentIdentity], root_dir: str
-    ) -> ManualTargetSync:
+    ) -> WorkValueSync:
         """스캔이 확인한 내용 키로 출력 해상도 직접 지정을 새 경로(다른 작업 폴더 포함)에 붙임"""
         return self._run_isolated(
             lambda conn: sync_manual_target_designations(conn, found=found, root_spec=root_dir),
-            ManualTargetSync(),
+            WorkValueSync(),
+        )
+
+    def sync_scale_algorithm_designations(
+        self, found: Mapping[str, ContentIdentity], root_dir: str
+    ) -> WorkValueSync:
+        """스캔이 확인한 내용 키로 크기 조절 방식 지정을 새 경로(다른 작업 폴더 포함)에 붙임"""
+        return self._run_isolated(
+            lambda conn: sync_scale_algorithm_designations(conn, found=found, root_spec=root_dir),
+            WorkValueSync(),
         )
 
     def clear_manual_targets(self, root_dirs: Sequence[str] | None = None, filenames: Sequence[str] | None = None) -> int:
@@ -713,6 +736,20 @@ class AnalysisStore:
         - filenames를 주면 정리 범위 안에서 그 파일명 행만 지움(인코딩 완료 후 인코딩 지정 자동 해제)
         """
         return self._run(lambda conn: clear_manual_targets(conn, root_dirs, filenames), 0)
+
+    def clear_scale_algorithms(
+        self, root_dirs: Sequence[str] | None = None, filenames: Sequence[str] | None = None
+    ) -> int:
+        """영상별 크기 조절 방식 지정을 지우고 지운 건수 반환
+
+        - filenames를 주면 정리 범위 안에서 그 파일명 행만 지움
+        """
+        return self._run(
+            lambda conn: clear_manual_targets(
+                conn, root_dirs, filenames, table=SCALE_ALGORITHM_TABLE
+            ),
+            0,
+        )
 
     def count_table_selections(self, root_dirs: Sequence[str] | None = None) -> int:
         """표 선택 기억(작업 폴더별 선택 파일명) 건수. root_dirs를 주면 그 작업 폴더 키만 셈"""
@@ -733,9 +770,25 @@ class AnalysisStore:
         fallback = copy_manual_targets(legacy)
         return self._run(lambda conn: read_manual_targets(conn, fallback), fallback)
 
+    def read_scale_algorithms(self) -> dict[str, dict[str, str]]:
+        """작업 폴더별 크기 조절 방식 지정 맵을 전용 테이블에서 읽음
+
+        - 종전 설정 파일에만 있던 맵이 없으므로 옛 맵 이전 없이 표만 만듬
+        - DB를 쓸 수 없으면 빈 맵을 반환해 영상별 지정 없이 전역 설정을 따르게 함
+        """
+        return self._run(
+            lambda conn: read_manual_targets(conn, {}, table=SCALE_ALGORITHM_TABLE), {}
+        )
+
     def write_manual_targets(self, store: Mapping[str, Mapping[str, str]]) -> None:
         """작업 폴더별 직접 지정 맵 전체를 전용 테이블에 한 트랜잭션으로 교체 저장"""
         self._run(lambda conn: write_manual_targets(conn, store), None)
+
+    def write_scale_algorithms(self, store: Mapping[str, Mapping[str, str]]) -> None:
+        """작업 폴더별 크기 조절 방식 지정 맵 전체를 전용 테이블에 한 트랜잭션으로 교체 저장"""
+        self._run(
+            lambda conn: write_manual_targets(conn, store, table=SCALE_ALGORITHM_TABLE), None
+        )
 
     def refresh_manual_target_identities(
         self, root_dir: str, filenames: Iterable[str]
@@ -753,9 +806,28 @@ class AnalysisStore:
             lambda conn: refresh_manual_target_identities(conn, targets), 0
         )
 
-    def read_manual_target_rows(self) -> list[ManualTargetRow]:
+    def refresh_scale_algorithm_identities(self, root_dir: str, filenames: Iterable[str]) -> int:
+        """크기 조절 방식 지정 행의 내용 키를 지금 파일에서 다시 읽어 채움. 채운 행 수 반환"""
+        key = normalize_root_key(root_dir)
+        targets = [(key, name) for name in dict.fromkeys(filenames) if name]
+        if not targets:
+            return 0
+        return self._run_isolated(
+            lambda conn: refresh_manual_target_identities(
+                conn, targets, table=SCALE_ALGORITHM_TABLE
+            ),
+            0,
+        )
+
+    def read_manual_target_rows(self) -> list[WorkValueRow]:
         """출력 해상도 직접 지정 행 전체를 저장 값 그대로 읽음. 백업에 씀"""
         return self._run(read_manual_target_rows, [])
+
+    def read_scale_algorithm_rows(self) -> list[WorkValueRow]:
+        """크기 조절 방식 지정 행 전체를 저장 값 그대로 읽음. 백업에 씀"""
+        return self._run(
+            lambda conn: read_manual_target_rows(conn, table=SCALE_ALGORITHM_TABLE), []
+        )
 
     def read_table_selection(self, root_key: str) -> set[str]:
         """작업 폴더에 마지막으로 선택되어 있던 영상 파일명 집합을 전용 테이블에서 읽음"""
@@ -864,6 +936,24 @@ def save_manual_target_store(store: Mapping[str, Mapping[str, str]]) -> None:
     db = open_default_store()
     try:
         db.write_manual_targets(store)
+    finally:
+        db.close()
+
+
+def load_scale_algorithm_store() -> dict[str, dict[str, str]]:
+    """기본 DB에서 영상별 크기 조절 방식 지정 맵을 읽는 편의 함수"""
+    store = open_default_store()
+    try:
+        return store.read_scale_algorithms()
+    finally:
+        store.close()
+
+
+def save_scale_algorithm_store(store: Mapping[str, Mapping[str, str]]) -> None:
+    """기본 DB에 영상별 크기 조절 방식 지정 맵 전체를 저장하는 편의 함수"""
+    db = open_default_store()
+    try:
+        db.write_scale_algorithms(store)
     finally:
         db.close()
 

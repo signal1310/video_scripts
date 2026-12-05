@@ -120,11 +120,16 @@ def _plan_for_job(
 
 
 def planned_command_for_evaluation(
-    ev: VideoEvaluation, config: ClassifierConfig, *, root_dir: str = ""
+    ev: VideoEvaluation,
+    config: ClassifierConfig,
+    *,
+    root_dir: str = "",
+    scale_algorithm: str | None = None,
 ) -> PlannedCommand | None:
     """영상 한 개의 예정 FFmpeg 명령과 인자 요약. 계획 자체를 만들 수 없거나 인코딩 대상이 아니면 None
 
     - 인코딩 대상이 아닌 행은 배치가 인코딩하지 않으므로 예정 명령을 만들지 않음
+    - scale_algorithm은 이 영상의 축소 보간 방식. 없으면 전역 설정을 씀
     - 스트림 구성 요약이 없으면 주 영상 한 개로 근사하고 approximate를 참으로 표시
     - 결과 경로를 쓸 수 없어 배치가 건너뛸 항목은 빈 명령과 skip_reason을 돌려줌
     """
@@ -136,7 +141,7 @@ def planned_command_for_evaluation(
         root_dir,
         keyframe_increase_rate=config.thresholds.keyframe_1s_increase_rate,
         base_fps=config.bitrate_model.base_fps,
-        scale_algorithm=config.encode.scale_algorithm,
+        scale_algorithm=scale_algorithm or config.encode.scale_algorithm,
         encoder=settings.encoder,
     )
     if not jobs:

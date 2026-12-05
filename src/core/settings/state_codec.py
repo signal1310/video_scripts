@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, fields, is_dataclass, replace
 from typing import Any
 
@@ -17,7 +18,7 @@ from src.core.config import (
     PathsConfig,
 )
 from src.core.messages import ColumnId
-from src.core.resolution_tiers import is_valid_manual_target
+from src.core.resolution_tiers import SCALE_ALGORITHM_BY_VALUE, is_valid_manual_target
 from src.core.settings.preview_info import (
     DEFAULT_DETAIL_INFO_KEYS,
     DEFAULT_INFO_ANCHOR_X,
@@ -475,6 +476,16 @@ def _get_dict(parent: dict[str, Any], key: str) -> dict[str, Any]:
 
 def _sanitize_manual_target_tiers(raw: Any) -> dict[str, dict[str, str]]:
     """작업 폴더별 직접 지정 맵에서 문자열이며 규격 키 또는 축소 안 함인 항목만 남기고 나머지는 자동 판정으로 되돌림"""
+    return _sanitize_value_map(raw, is_valid_manual_target)
+
+
+def _sanitize_scale_algorithms(raw: Any) -> dict[str, dict[str, str]]:
+    """작업 폴더별 크기 조절 방식 지정 맵에서 지원하는 보간 방식만 남기고 나머지는 전역 설정으로 되돌림"""
+    return _sanitize_value_map(raw, lambda value: value in SCALE_ALGORITHM_BY_VALUE)
+
+
+def _sanitize_value_map(raw: Any, is_valid: Callable[[str], bool]) -> dict[str, dict[str, str]]:
+    """작업 폴더별 지정 맵에서 값이 문자열이고 is_valid를 통과하는 항목만 남김"""
     if not isinstance(raw, dict):
         return {}
     raw_map: dict[str, Any] = raw
@@ -484,9 +495,9 @@ def _sanitize_manual_target_tiers(raw: Any) -> dict[str, dict[str, str]]:
             continue
         entry_map: dict[str, Any] = entries
         valid = {
-            name: tier
-            for name, tier in entry_map.items()
-            if isinstance(tier, str) and is_valid_manual_target(tier)
+            name: value
+            for name, value in entry_map.items()
+            if isinstance(value, str) and is_valid(value)
         }
         if valid:
             store[root] = valid
@@ -578,6 +589,7 @@ def parse_state_mapping(raw: dict[str, Any]) -> AppState:
             manual_target_tiers=_sanitize_manual_target_tiers(
                 ui_raw.get("manual_target_tiers")
             ),
+            scale_algorithms=_sanitize_scale_algorithms(ui_raw.get("scale_algorithms")),
             shortcuts=sanitize_shortcut_overrides(ui_raw.get("shortcuts")),
             preview_info=_sanitize_preview_info(ui_raw.get("preview_info")),
             filters=UiFilterState(

@@ -62,11 +62,13 @@ def build_requests(
     *,
     cached: Sequence[FrameAnalysisRequest] = (),
     is_cancelled: Callable[[], bool] | None = None,
+    scale_algorithm_for: Callable[[str], str] | None = None,
 ) -> list[FrameAnalysisRequest]:
     """평가 결과와 원본 파일 정보로 화질 분석 요청 목록 생성, 없는 파일은 건너뜀
 
     - 내용 지문은 여기서 파일을 읽어 채우고, 읽지 못하면 비워 두어 실행 서비스가 다시 시도하게 함
     - cached에 같은 파일(이름, 크기, 수정 시각)의 요청이 있으면 읽지 않고 그 지문을 씀
+    - scale_algorithm_for를 주면 영상별 축소 보간 방식을 그 파일명으로 물어 요청에 담음
     - is_cancelled가 참이 되면 남은 파일을 읽지 않고 지금까지 만든 목록을 돌려줌
     """
     known = {request.key: request.fingerprint for request in cached if request.fingerprint}
@@ -100,6 +102,11 @@ def build_requests(
                 manual_vr=path in overrides,
                 is_hdr=ev.video.is_hdr,
                 fingerprint=fingerprint,
+                scale_algorithm=(
+                    ""
+                    if scale_algorithm_for is None
+                    else scale_algorithm_for(ev.video.filename)
+                ),
             )
         )
     return requests

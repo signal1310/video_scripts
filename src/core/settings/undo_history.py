@@ -29,6 +29,7 @@ class UndoableSnapshot:
     exception_tokens: tuple[str, ...]
     disabled_exception_tokens: tuple[str, ...]
     manual_target_tiers: dict[str, dict[str, str]]
+    scale_algorithms: dict[str, dict[str, str]] = field(default_factory=dict)
     selected_filenames: frozenset[str] = field(default_factory=frozenset)
     shortcuts: dict[str, str] = field(default_factory=dict)
     theme_mode: str = DEFAULT_THEME_MODE
@@ -48,6 +49,7 @@ class UndoableSnapshot:
             and self.exception_tokens == other.exception_tokens
             and self.disabled_exception_tokens == other.disabled_exception_tokens
             and self.manual_target_tiers == other.manual_target_tiers
+            and self.scale_algorithms == other.scale_algorithms
         )
 
     def same_state(self, other: UndoableSnapshot) -> bool:
@@ -72,6 +74,7 @@ class UndoableSnapshot:
             exception_tokens=self.exception_tokens,
             disabled_exception_tokens=self.disabled_exception_tokens,
             manual_target_tiers=copy_manual_targets(self.manual_target_tiers),
+            scale_algorithms=copy_manual_targets(self.scale_algorithms),
             selected_filenames=self.selected_filenames,
             shortcuts=dict(self.shortcuts),
             theme_mode=self.theme_mode,

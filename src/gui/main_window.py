@@ -185,6 +185,8 @@ class MainWindow(QMainWindow):
         # - 인코딩 중에는 외부 변경 점검을 쉬고, 배치가 끝나면 그동안의 변경을 한 번 반영
         self._encode.attach_batch_finished(self._external_resync.on_encode_finished)
         self.table_model.set_previous_discard_provider(self._encode.previous_discard_paths)
+        # - 예정 명령도 실제 배치와 같은 영상별 축소 보간 방식을 쓰게 함
+        self.table_model.set_scale_algorithm_provider(self._encode.scale_algorithm_for)
         self.footer_bar.encode_window_requested.connect(self._encode.open_progress_window)
         self.table_view.current_video_changed.connect(self._preview.on_table_current_changed)
         # - 정보 표시가 표 값을 그대로 보여 주므로 선택 수, 평가 결과, 임시 출력 해상도, 표시 설정이 바뀌면 다시 읽음

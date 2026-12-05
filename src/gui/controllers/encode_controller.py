@@ -172,8 +172,13 @@ class EncodeController(QObject):
         evaluations: Sequence[VideoEvaluation],
         root_spec: str,
         root_dir: str,
+        *,
+        scale_algorithm_for: Callable[[str], str] | None = None,
     ) -> int | None:
-        """대상 판정으로 배치를 기록하고 워커를 시작. 대상이 없으면 기록하지 않고 None"""
+        """대상 판정으로 배치를 기록하고 워커를 시작. 대상이 없으면 기록하지 않고 None
+
+        - scale_algorithm_for는 영상별 축소 보간 방식을 파일명으로 묻는 함수. 없으면 전역 설정을 씀
+        """
         if self.is_running:
             raise RuntimeError("인코딩이 이미 실행 중입니다")
         jobs = jobs_from_evaluations(
@@ -182,6 +187,7 @@ class EncodeController(QObject):
             keyframe_increase_rate=config.thresholds.keyframe_1s_increase_rate,
             base_fps=config.bitrate_model.base_fps,
             scale_algorithm=config.encode.scale_algorithm,
+            scale_algorithm_for=scale_algorithm_for,
             encoder=config.encode.encode_codec,
             baseline_quality=config.encode.baseline_cq,
             config=config,

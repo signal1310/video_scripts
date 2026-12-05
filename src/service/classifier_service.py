@@ -41,10 +41,11 @@ from src.core.exceptions import DomainFileNotFoundError, DomainInterruptedError,
 from src.core.messages import MSG_WORK_CANCELLED, format_invalid_root_dir_msg
 from src.core.models import ActiveFrame, SummaryReport, VideoProps
 from src.core.quality_probe import METRIC_VMAF
+from src.core.resolution_tiers import normalize_scale_algorithm
 from src.core.workspace_paths import are_all_valid_dirs, parse_root_dirs, resolve_source_filepath
 from src.service.analysis_probe import FileEntry, StoredRows, count_pending_files
 from src.service.analysis_store import AnalysisStore, FileKey
-from src.service.analysis_work_records import ManualTargetSync
+from src.service.analysis_work_records import DesignationSyncs
 from src.service.cache import DEFAULT_CACHE_REGISTRY, CacheRegistry, DirSignature, TableCache
 from src.service.designation_content import ContentIdentity
 from src.service.encode.encode_output_history import EncodeOutputHistory
@@ -196,6 +197,7 @@ def _resolve_frame_cache_for(
     db_path: str | None,
     *,
     analysis_version: int = FRAME_ANALYSIS_VERSION,
+    version_for: Callable[[str], int] | None = None,
     crop_enabled: bool = True,
     thresholds: FrameAnalysisThresholds = DEFAULT_FRAME_ANALYSIS_THRESHOLDS,
     frame_targets_enabled: bool = True,
@@ -211,6 +213,7 @@ def _resolve_frame_cache_for(
     - 사용자 지정 활성 화면은 자동 감지 결과와 영상별 제외, 전역 잘라내기 설정 끔을 덮어씀(VR 보호만 우선)
     - 어두운 근거로 지점을 무시한 영상은 사용자가 확인할 때까지 영상별 제외와 같은 경로로 자동 크롭을 보류
     - 활성 화면 면적이 현재 무시 상한을 넘으면 전체 프레임으로 되돌려 판정
+    - version_for를 주면 영상별 보간 방식이 반영된 분석 버전을 그 영상 행에만 적용
     - 파일별 stat 루프는 묶음마다 (완료 수, 전체 수)를 알리고 취소를 확인
     """
     empty = FrameCacheView({}, {}, {})
@@ -284,7 +287,10 @@ def _resolve_frame_cache_for(
         frame_targets: dict[str, str] = {}
         manual_frames: dict[str, ActiveFrame] = {}
         for name, record in records.items():
-            if not is_usable_analysis_version(record.analysis_version, analysis_version):
+            if not is_usable_analysis_version(
+                record.analysis_version,
+                analysis_version if version_for is None else version_for(name),
+            ):
                 continue
             width, height = size_by_name.get(name, (0, 0))
             region = apply_no_bars_ratio(
@@ -372,6 +378,8 @@ class VideoClassifierService:
         self.exception_rules: list[ExceptionRule] = []
         # - 현재 작업 폴더의 파일명 -> 규격 키 또는 축소 안 함 직접 지정 맵, 세션이 동기화
         self.manual_targets: dict[str, str] = {}
+        # - 현재 작업 폴더의 파일명 -> 크기 조절 방식 지정 맵. 없는 영상은 전역 설정을 따름
+        self.scale_algorithms: dict[str, str] = {}
 
         self._registry: CacheRegistry = registry
         self._store: AnalysisStore | None = store
@@ -560,14 +568,16 @@ class VideoClassifierService:
         )
 
     def designation_sizes(self) -> set[int]:
-        """지정 행(경로 지정 표와 출력 해상도 직접 지정)이 남긴 파일 크기 집합
+        """지정 행(경로 지정 표, 출력 해상도 직접 지정, 크기 조절 방식 지정)이 남긴 파일 크기 집합
 
         - 내용이 같은 파일은 크기도 같으므로, 스캔이 이 크기의 파일만 지문을 확인하게 좁힘
         """
         db_path = self._store.db_path if self._store is not None else None
         if db_path is None:
             return set()
-        sizes = self._store.manual_target_sizes() if self._store is not None else set()
+        sizes: set[int] = set()
+        if self._store is not None:
+            sizes = self._store.manual_target_sizes() | self._store.scale_algorithm_sizes()
         store = FrameAnalysisStore(db_path)
         try:
             return sizes | store.designation_sizes()
@@ -583,6 +593,25 @@ class VideoClassifierService:
         if self._store is None:
             return 0
         return self._store.refresh_manual_target_identities(self.root_dir, filenames)
+
+    def refresh_scale_algorithm_identities(self, filenames: Sequence[str]) -> int:
+        """현재 작업 폴더 크기 조절 방식 지정 행의 내용 키를 지금 파일에서 다시 읽어 채움"""
+        if self._store is None:
+            return 0
+        return self._store.refresh_scale_algorithm_identities(self.root_dir, filenames)
+
+    def effective_scale_algorithm(self, filename: str) -> str:
+        """영상 한 개에 적용할 축소 보간 방식. 영상별 지정이 없으면 전역 설정을 따름"""
+        override = self.scale_algorithms.get(filename)
+        if override is None:
+            return self.config.encode.scale_algorithm
+        return normalize_scale_algorithm(override)
+
+    def analysis_version_for(self, filename: str) -> int:
+        """영상 한 개의 화질 분석 캐시 버전. 영상별 보간 방식이 있으면 그 방식으로 계산"""
+        return analysis_version_for_mode(
+            self.config.encode.frame_analysis_mode, self.effective_scale_algorithm(filename)
+        )
 
     def scan_content_identities(self) -> dict[str, ContentIdentity]:
         """작업 폴더 영상 중 지정 행과 크기가 같은 파일의 내용 키(크기, 지문)를 확인
@@ -623,11 +652,13 @@ class VideoClassifierService:
             if (fingerprint := fingerprints.get(key)) is not None
         }
 
-    def sync_designations(self) -> ManualTargetSync:
+    def sync_designations(self) -> DesignationSyncs:
         """스캔이 확인한 내용 키로 영상별 직접 지정을 새 경로(다른 작업 폴더 포함)에 붙임
 
-        - 경로 지정 표(수동 VR 보호, 잘라내기 제외, 사용자 지정 활성 화면)와 출력 해상도 직접 지정을 함께 옮김
+        - 경로 지정 표(수동 VR 보호, 잘라내기 제외, 사용자 지정 활성 화면), 출력 해상도 직접 지정,
+          크기 조절 방식 지정을 함께 옮김
         - 옛 경로의 파일이 사라졌으면 옮기고 남아 있으면 복사하며, 이미 지정이 있는 경로는 건드리지 않음
+        - 돌려주는 결과는 두 지정 표를 따로 담아, 표마다 자기 낡음 행만 판정에서 빼게 함
         """
         found = self.scan_content_identities()
         db_path = self._store.db_path if self._store is not None else None
@@ -638,8 +669,10 @@ class VideoClassifierService:
             finally:
                 store.close()
         if self._store is None:
-            return ManualTargetSync()
-        return self._store.sync_manual_target_designations(found, self.root_dir)
+            return DesignationSyncs()
+        targets = self._store.sync_manual_target_designations(found, self.root_dir)
+        algorithms = self._store.sync_scale_algorithm_designations(found, self.root_dir)
+        return DesignationSyncs(targets=targets, algorithms=algorithms)
 
     def _resolve_encoded_evidence(
         self,
@@ -691,6 +724,7 @@ class VideoClassifierService:
             analysis_version=analysis_version_for_mode(
                 self.config.encode.frame_analysis_mode, self.config.encode.scale_algorithm
             ),
+            version_for=self.analysis_version_for,
             crop_enabled=self.config.encode.crop_black_bars,
             thresholds=frame_thresholds_from_config(self.config),
             frame_targets_enabled=self.config.encode.auto_apply_frame_target,
@@ -755,6 +789,16 @@ class VideoClassifierService:
         active_version = analysis_version_for_mode(
             config.encode.frame_analysis_mode, config.encode.scale_algorithm
         )
+        algorithms = dict(self.scale_algorithms)
+
+        def version_for(filename: str) -> int:
+            override = algorithms.get(filename)
+            if override is None:
+                return active_version
+            return analysis_version_for_mode(
+                config.encode.frame_analysis_mode, normalize_scale_algorithm(override)
+            )
+
         crop_enabled = config.encode.crop_black_bars
 
         def job() -> SummaryReport:
@@ -768,6 +812,7 @@ class VideoClassifierService:
                 videos,
                 db_path,
                 analysis_version=active_version,
+                version_for=version_for,
                 crop_enabled=crop_enabled,
                 thresholds=frame_thresholds_from_config(config),
                 frame_targets_enabled=config.encode.auto_apply_frame_target,

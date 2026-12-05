@@ -108,13 +108,16 @@ class EncodePlan:
         return max(1, round(self.fps))
 
 
-def resolve_pixel_format(encoder: str, layout: StreamLayout) -> str:
-    """출력 픽셀 형식을 고른다(결정 27)
+def resolve_pixel_format(encoder: str, layout: StreamLayout, ten_bit_output: bool = False) -> str:
+    """출력 픽셀 형식을 고른다(결정 27, E2-3)
 
     - 10비트 SDR 원본을 HEVC나 AV1로 인코딩하면 10비트 유지(NVENC는 p010le, CPU는 yuv420p10le)
+    - ten_bit_output이 켜져 있으면 8비트 SDR 원본도 같은 계열에서 10비트로 올려 저장
     """
     spec = get_encoder_spec(encoder)
-    if spec is None or not keeps_ten_bit_output(spec.family, layout.is_10bit, layout.is_hdr):
+    if spec is None or not keeps_ten_bit_output(
+        spec.family, layout.is_10bit or ten_bit_output, layout.is_hdr
+    ):
         return DEFAULT_PIXEL_FORMAT
     return NVENC_TEN_BIT_PIXEL_FORMAT if spec.is_nvenc else CPU_TEN_BIT_PIXEL_FORMAT
 
@@ -200,7 +203,9 @@ def plan_stream_actions(layout: StreamLayout, container: str) -> tuple[StreamAct
     return tuple(actions)
 
 
-def retarget_encoder(plan: EncodePlan, encoder: str, layout: StreamLayout) -> EncodePlan:
+def retarget_encoder(
+    plan: EncodePlan, encoder: str, layout: StreamLayout, ten_bit_output: bool = False
+) -> EncodePlan:
     """같은 계획을 다른 인코더로 옮길 때 인코더 종속 값(픽셀 형식, 프로필, 비트 깊이 사유)을 다시 계산
 
     - 측정 스크립트가 계획을 복제해 인코더만 바꾸면 기준 인코더의 픽셀 형식과 프로필이 남음
@@ -209,7 +214,7 @@ def retarget_encoder(plan: EncodePlan, encoder: str, layout: StreamLayout) -> En
     spec = get_encoder_spec(encoder)
     if spec is None or not spec.available:
         raise ValueError(f"사용할 수 없는 인코더입니다: {encoder}")
-    pixel_format = resolve_pixel_format(encoder, layout)
+    pixel_format = resolve_pixel_format(encoder, layout, ten_bit_output)
     return replace(
         plan,
         encoder=encoder,
@@ -238,6 +243,7 @@ def build_encode_plan(
     tag_mode: str = ENCODE_TAG_MODE_VISIBLE,
     tag_name: str = DEFAULT_ENCODE_TAG_NAME,
     tag_keywords: tuple[str, ...] = (),
+    ten_bit_output: bool = False,
 ) -> EncodePlan:
     """판정과 스트림 목록으로 인코딩 계획을 만든다. 주 영상이 없거나 인코더가 사용 불가면 ValueError"""
     spec = get_encoder_spec(encoder)
@@ -247,7 +253,7 @@ def build_encode_plan(
     if primary is None:
         raise ValueError("주 영상 스트림이 없어 인코딩 계획을 만들 수 없습니다")
     container = choose_container(source_ext, layout, container_policy, spec.family)
-    pixel_format = resolve_pixel_format(encoder, layout)
+    pixel_format = resolve_pixel_format(encoder, layout, ten_bit_output)
     color = ColorInfo(
         primaries=primary.color_primaries,
         transfer=primary.color_transfer,

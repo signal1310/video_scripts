@@ -160,5 +160,6 @@ def build_tagged_plan(
         tag_mode=tag_plan.mode,
         tag_name=tag_plan.tag_name,
         tag_keywords=tag_plan.keywords,
+        ten_bit_output=settings.ten_bit_output,
     )
     return plan, source_rating

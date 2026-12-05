@@ -130,6 +130,22 @@ class PlannedCommandTests(unittest.TestCase):
         self.assertIn("yuv420p", h264.command_line)
         self.assertNotIn("main10", h264.command_line)
 
+    def test_eight_bit_source_uses_ten_bit_command_when_the_setting_is_on(self) -> None:
+        """8비트 원본도 설정이 켜져 있으면 예정 명령이 실제 인코딩과 같은 10비트 형식을 보임"""
+        summary = '[{"kind": "video", "codec": "h264", "attached_pic": false, "pix_fmt": "yuv420p"}]'
+        ev = make_eval(
+            make_video(filename="eightbit.mp4", stream_summary=summary),
+            smart_action=SmartAction.ENCODE_OVER,
+        )
+        off = planned_command_for_evaluation(ev, _config())
+        assert off is not None
+        self.assertIn("yuv420p", off.command_line)
+        self.assertNotIn("main10", off.command_line)
+        on = planned_command_for_evaluation(ev, _config(ten_bit_output=True))
+        assert on is not None
+        self.assertIn("p010le", on.command_line)
+        self.assertIn("main10", on.command_line)
+
     def test_old_summary_without_pixel_format_uses_ten_bit_command(self) -> None:
         """픽셀 형식이 없는 이전 요약도 판정의 10비트 값을 써서 실제 인코딩과 같은 10비트 명령을 보임"""
         ev = make_eval(

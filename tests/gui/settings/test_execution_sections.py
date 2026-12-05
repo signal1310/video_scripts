@@ -49,6 +49,7 @@ _SPEED_KEY: str = "analysis.encode.encode_speed_factor"
 _PRECISE_MODE_KEY: str = "analysis.encode.precise_quality_mode"
 _ENCODE_KEYS: frozenset[str] = frozenset({_CODEC_KEY, _SPEED_KEY, _PRECISE_MODE_KEY})
 _CONTAINER_KEY: str = "execution.container_policy"
+_TEN_BIT_OUTPUT_KEY: str = "execution.ten_bit_output"
 _EXECUTION_KEYS: frozenset[str] = frozenset(f"execution.{f.name}" for f in dataclasses.fields(ExecutionConfig))
 _RECOMMEND_TARGET: str = "src.gui.settings.execution_sections.detect_recommended_encode_speed"
 _POLL_WAIT_SEC: float = 3.0
@@ -140,6 +141,7 @@ def _non_default_config() -> ExecutionConfig:
         name_conflict=NAME_CONFLICT_SKIP,
         encode_tag_mode=ENCODE_TAG_MODE_HIDDEN,
         encode_tag_name="sample_tag",
+        ten_bit_output=True,
     )
 
 
@@ -162,10 +164,10 @@ class ExecutionTabPanelTests(GuiTestCase):
         )
 
     def test_rows_cover_every_execution_key_and_the_two_encode_keys(self) -> None:
-        """실행 설정 18개 필드마다 행이 있고, 목표 인코딩 방식, 기준 배속, 품질값 정밀 결정 행이 추가로 있는지 검증"""
+        """실행 설정 19개 필드마다 행이 있고, 목표 인코딩 방식, 기준 배속, 품질값 정밀 결정 행이 추가로 있는지 검증"""
         panel = self._panel()
         self.assertEqual(panel.row_keys, _EXECUTION_KEYS | _ENCODE_KEYS)
-        self.assertEqual(len(_EXECUTION_KEYS), 18)
+        self.assertEqual(len(_EXECUTION_KEYS), 19)
 
     def test_every_row_has_a_tooltip(self) -> None:
         """모든 설정 행에 세부 설명 툴팁이 있는지 검증"""
@@ -225,6 +227,27 @@ class ExecutionTabPanelTests(GuiTestCase):
 
         self.assertAlmostEqual(panel.spin_encode_speed.value(), 4.5)
         self.assertEqual(emitted, [True])
+
+    def test_ten_bit_output_row_loads_saves_and_explains_the_trade_off(self) -> None:
+        """8비트 원본의 10비트 출력 행이 기본 끄기, 값 왕복, 크기 절약과 구형 기기 경고 문구를 갖는지 검증"""
+        panel = self._panel()
+        combo = panel.combo_ten_bit_output
+        self.assertEqual(combo.currentText(), "끄기 (8비트 유지)")
+        self.assertFalse(panel.read().ten_bit_output)
+        tooltip = panel.rows[_TEN_BIT_OUTPUT_KEY].toolTip()
+        self.assertIn("파일 크기가 줄고", tooltip)
+        self.assertIn("오래된 TV, 폰, VR 기기, AI 변환 도구에서는 재생되지 않을 수 있", tooltip)
+
+        combo.setCurrentIndex(combo.findData(True))
+        self.assertTrue(panel.read().ten_bit_output)
+
+        panel.load(_non_default_config(), _non_default_encode())
+        self.assertTrue(panel.read().ten_bit_output)
+        self.assertEqual(combo.currentText(), "켜기 (10비트 출력)")
+
+        panel.rows[_TEN_BIT_OUTPUT_KEY].reset_to_default()
+        self.assertFalse(panel.read().ten_bit_output)
+        self.assertEqual(combo.currentText(), "끄기 (8비트 유지)")
 
     def test_output_format_description_follows_the_target_codec(self) -> None:
         """출력 형식 설명이 목표 인코딩 방식에 따라 바뀌고, 비트맵 자막 문장을 항상 포함하는지 검증"""

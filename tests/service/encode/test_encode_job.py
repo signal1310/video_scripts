@@ -159,6 +159,19 @@ class TestEncodeSettingsSnapshot(unittest.TestCase):
         del payload["args_revision"]
         self.assertEqual(EncodeSettings.from_json(json.dumps(payload)).args_revision, 0)
 
+    def test_ten_bit_output_round_trip_and_legacy_json_reads_false(self) -> None:
+        """10비트 출력 설정이 배치 사본을 왕복하고, 옛 작업 기록에 없으면 꺼짐으로 읽히는지 검증"""
+        config = ClassifierConfig()
+        self.assertFalse(EncodeSettings.from_config(config).ten_bit_output)
+        config.execution.ten_bit_output = True
+        settings = EncodeSettings.from_config(config)
+        self.assertTrue(settings.ten_bit_output)
+        self.assertEqual(EncodeSettings.from_json(settings.to_json()), settings)
+
+        payload = json.loads(settings.to_json())
+        del payload["ten_bit_output"]
+        self.assertFalse(EncodeSettings.from_json(json.dumps(payload)).ten_bit_output)
+
     def test_from_config_reads_the_current_args_revision(self) -> None:
         """from_config가 현행 인자 판 상수를 그대로 담는지 검증"""
         with mock.patch.object(encoder_specs, "ENCODE_ARGS_REVISION", 3):

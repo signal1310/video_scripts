@@ -88,6 +88,15 @@ TOOLTIP_NAME_CONFLICT: str = (
     "하나 더 만들어 설정이 다른 결과와 섞이지 않게 합니다. 같은 하위 폴더 안에 같은 이름이 있으면 번호를 "
     "붙여 저장합니다. 원본 보관 폴더와 원본 파일은 어떤 선택에서도 덮어쓰지 않습니다."
 )
+TOOLTIP_TEN_BIT_OUTPUT: str = (
+    "8비트 원본을 HEVC나 AV1로 인코딩할 때 10비트로 저장할지 정합니다. "
+    "켜면 8비트 원본도 10비트로 저장합니다. 끄면 지금처럼 8비트로 저장합니다. "
+    "10비트로 저장하면 같은 화질에서 파일 크기가 줄고(hevc_nvenc 약 5%, libx265 약 10%, libsvtav1 약 5%) "
+    "하늘처럼 부드럽게 이어지는 곳의 색 띠 현상이 줄어듭니다. "
+    "다만 libx265와 libsvtav1은 인코딩 시간이 약 1.3배 걸립니다. "
+    "오래된 TV, 폰, VR 기기, AI 변환 도구에서는 재생되지 않을 수 있으니 재생 기기를 확인한 뒤 켜세요. "
+    "H.264 인코더와 HDR 원본에는 적용되지 않습니다."
+)
 TOOLTIP_TAG_MODE: str = (
     "결과 파일에 인코딩 표시를 남기는 방식입니다. 태그와 숨은 기록: 탐색기 태그와 숨은 기록을 모두 남깁니다(기본). "
     "숨은 기록만: 탐색기 태그 칸에는 보이지 않고 숨은 기록만 남깁니다. "
@@ -114,6 +123,10 @@ TOOLTIP_PRECISE_TIME_BUDGET: str = (
 KEEP_ENCODE_DESIGNATION_CHOICES: tuple[tuple[str, bool], ...] = (
     ("사용 안 함 (기본)", False),
     ("유지", True),
+)
+TEN_BIT_OUTPUT_CHOICES: tuple[tuple[str, bool], ...] = (
+    ("끄기 (8비트 유지)", False),
+    ("켜기 (10비트 출력)", True),
 )
 
 RESULT_POLICY_CHOICES: tuple[tuple[str, str], ...] = (

@@ -56,6 +56,7 @@ from src.gui.settings.execution_texts import (
     RESULT_POLICY_CHOICES,
     SPEED_DESC,
     TAG_MODE_CHOICES,
+    TEN_BIT_OUTPUT_CHOICES,
     TOOLTIP_AFTER_COMPLETE,
     TOOLTIP_ARCHIVE_DIR,
     TOOLTIP_CODEC,
@@ -72,6 +73,7 @@ from src.gui.settings.execution_texts import (
     TOOLTIP_SPEED_DETECT,
     TOOLTIP_TAG_MODE,
     TOOLTIP_TAG_NAME,
+    TOOLTIP_TEN_BIT_OUTPUT,
     build_container_desc,
 )
 from src.gui.settings.setting_controls import (
@@ -124,6 +126,7 @@ _KEEP_DESIGNATION_KEY: str = "execution.keep_encode_designation_separate"
 _CODEC_KEY: str = "analysis.encode.encode_codec"
 _SPEED_KEY: str = "analysis.encode.encode_speed_factor"
 _CONTAINER_KEY: str = "execution.container_policy"
+_TEN_BIT_OUTPUT_KEY: str = "execution.ten_bit_output"
 _RESULT_POLICY_KEY: str = "execution.result_policy"
 _ARCHIVE_KEY: str = "execution.archive_dirname"
 _OUTPUT_KEY: str = "execution.output_dirname"
@@ -255,6 +258,11 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
         baseline_layout.addWidget(self.btn_edit_criteria)
         baseline_layout.addStretch(1)
         card_encode.add_row(baseline_row)
+        self.combo_ten_bit_output = make_combo_row(
+            self.rows, card_encode, ExecutionConfig, "ten_bit_output", "8비트 원본의 10비트 출력",
+            TOOLTIP_TEN_BIT_OUTPUT, TEN_BIT_OUTPUT_CHOICES, row_key=_TEN_BIT_OUTPUT_KEY,
+        )
+        self.rows[_TEN_BIT_OUTPUT_KEY].enable_stacked_title()
 
 
         card_result = self._new_card(body_layout, "folder", _CARD_RESULT_TITLE)
@@ -519,6 +527,7 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             self.edit_archive_dir.setText(cfg.archive_dirname)
             self.edit_output_dir.setText(cfg.output_dirname)
             _select_data(self.combo_container, cfg.container_policy)
+            _select_data(self.combo_ten_bit_output, cfg.ten_bit_output)
             self.spin_concurrent.setValue(cfg.concurrent_jobs)
             _select_data(self.combo_prevent_sleep, cfg.prevent_sleep)
             _select_data(self.combo_after_complete, cfg.after_complete)
@@ -555,6 +564,7 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             output_dirname=self.edit_output_dir.text().strip()
             or str(resolve_field_default(ExecutionConfig, "output_dirname")),
             container_policy=str(self.combo_container.currentData()),
+            ten_bit_output=bool(self.combo_ten_bit_output.currentData()),
             concurrent_jobs=self.spin_concurrent.value(),
             prevent_sleep=bool(self.combo_prevent_sleep.currentData()),
             after_complete=str(self.combo_after_complete.currentData()),

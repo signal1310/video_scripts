@@ -116,6 +116,7 @@ def _plan_for_job(
         tag_mode=settings.encode_tag_mode,
         tag_name=settings.encode_tag_name,
         tag_keywords=keywords,
+        ten_bit_output=settings.ten_bit_output,
     )
 
 

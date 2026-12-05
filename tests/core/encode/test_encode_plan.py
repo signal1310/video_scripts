@@ -170,6 +170,78 @@ class TestTenBitSdrPixelFormat(unittest.TestCase):
                 self.assertEqual(plan.downgrade_reason, "")
 
 
+class TestTenBitOutputFromEightBitSource(unittest.TestCase):
+    """8비트 SDR 원본을 10비트로 올려 저장하는 설정(E2-3)의 픽셀 형식과 프로필을 검증"""
+
+    _EIGHT_BIT = parse_stream_layout({"streams": [{**_VIDEO, "index": 0, "pix_fmt": "yuv420p"}]})
+    _HDR = parse_stream_layout(
+        {"streams": [{**_VIDEO, "index": 0, "pix_fmt": "yuv420p10le", "color_transfer": "smpte2084"}]}
+    )
+
+    def _plan(self, encoder: str, layout: StreamLayout, *, ten_bit_output: bool) -> EncodePlan:
+        return build_encode_plan(
+            source_path="in.mp4",
+            part_path="out.mp4.part",
+            output_path="out.mp4",
+            source_ext="mp4",
+            encoder=encoder,
+            quality=22.0,
+            fps=30.0,
+            layout=layout,
+            container_policy=CONTAINER_POLICY_KEEP,
+            tag_value="v=1",
+            ten_bit_output=ten_bit_output,
+        )
+
+    def test_hevc_and_av1_raise_eight_bit_sources_to_ten_bit(self) -> None:
+        """켜면 8비트 SDR 원본도 HEVC와 AV1에서 10비트 형식과 10비트 프로필을 씀"""
+        for encoder, (expected_format, expected_profile) in _TEN_BIT_KEEPERS.items():
+            with self.subTest(encoder=encoder):
+                plan = self._plan(encoder, self._EIGHT_BIT, ten_bit_output=True)
+                self.assertEqual(plan.pixel_format, expected_format)
+                self.assertEqual(plan.profile, expected_profile)
+                self.assertEqual(plan.downgrade_reason, "")
+
+    def test_h264_and_hdr_inputs_stay_eight_bit(self) -> None:
+        """H.264 인코더와 HDR 원본은 설정이 켜져 있어도 기준 형식과 기존 프로필을 유지"""
+        expected_profiles = {
+            "h264_nvenc": "high",
+            "libx264": None,
+        }
+        for encoder, expected_profile in expected_profiles.items():
+            with self.subTest(encoder=encoder):
+                plan = self._plan(encoder, self._EIGHT_BIT, ten_bit_output=True)
+                self.assertEqual(plan.pixel_format, DEFAULT_PIXEL_FORMAT)
+                self.assertEqual(plan.profile, expected_profile)
+        hdr_profiles = {
+            "hevc_nvenc": "main",
+            "libx265": None,
+            "av1_nvenc": AV1_NVENC_MAIN_PROFILE,
+            "libsvtav1": None,
+        }
+        for encoder, expected_profile in hdr_profiles.items():
+            with self.subTest(encoder=encoder, source="hdr"):
+                plan = self._plan(encoder, self._HDR, ten_bit_output=True)
+                self.assertEqual(plan.pixel_format, DEFAULT_PIXEL_FORMAT)
+                self.assertEqual(plan.profile, expected_profile)
+
+    def test_setting_off_keeps_todays_eight_bit_output(self) -> None:
+        """끄면 8비트 원본 결과가 기존과 같은 기준 형식과 프로필을 씀"""
+        plan = self._plan("hevc_nvenc", self._EIGHT_BIT, ten_bit_output=False)
+        self.assertEqual(plan.pixel_format, DEFAULT_PIXEL_FORMAT)
+        self.assertEqual(plan.profile, "main")
+
+    def test_retarget_with_the_flag_uses_the_new_encoder_ten_bit_path(self) -> None:
+        """복제 경로도 플래그를 받아 새 인코더의 10비트 형식으로 다시 계산"""
+        base = self._plan("hevc_nvenc", self._EIGHT_BIT, ten_bit_output=False)
+        clone = retarget_encoder(base, "libx265", self._EIGHT_BIT, ten_bit_output=True)
+        self.assertEqual(clone.pixel_format, CPU_TEN_BIT_PIXEL_FORMAT)
+        self.assertEqual(clone.profile, _MAIN10_PROFILE)
+        kept = retarget_encoder(base, "libx265", self._EIGHT_BIT)
+        self.assertEqual(kept.pixel_format, DEFAULT_PIXEL_FORMAT)
+        self.assertIsNone(kept.profile)
+
+
 class TestRetargetEncoder(unittest.TestCase):
     """계획을 다른 인코더로 옮길 때 인코더 종속 값이 다시 계산되는지 검증(측정, 정밀 결정 복제 경로)"""
 

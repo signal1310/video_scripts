@@ -71,6 +71,8 @@ class EncodeSettings:
     precise_tune_time_budget_sec: float = TUNE_TIME_BUDGET_SEC
     # - 배치를 시작한 인코딩 인자 판(ENCODE_ARGS_REVISION). 이어서 인코딩 때 현행 판과 비교
     args_revision: int = 0
+    # - 8비트 SDR 원본을 HEVC나 AV1 계열에서 10비트로 출력할지(배치 시작 시 설정 사본)
+    ten_bit_output: bool = False
 
     @classmethod
     def from_config(cls, config: ClassifierConfig) -> "EncodeSettings":
@@ -99,6 +101,7 @@ class EncodeSettings:
             roundtrip_ssim_threshold=config.encode.roundtrip_ssim_threshold,
             precise_tune_time_budget_sec=execution.precise_tune_time_budget_sec,
             args_revision=encoder_specs.ENCODE_ARGS_REVISION,
+            ten_bit_output=execution.ten_bit_output,
         )
 
     @classmethod
@@ -138,6 +141,7 @@ class EncodeSettings:
                 raw.get("precise_tune_time_budget_sec", TUNE_TIME_BUDGET_SEC)
             ),
             args_revision=int(raw.get("args_revision", 0)),
+            ten_bit_output=bool(raw.get("ten_bit_output", False)),
         )
 
     def to_json(self) -> str:

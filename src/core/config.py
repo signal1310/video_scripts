@@ -485,6 +485,13 @@ class ExecutionConfig:
         default=CONTAINER_POLICY_KEEP,
         metadata=setting_meta('출력 형식: "keep"(원본 형식 유지) | "mp4"(항상 MP4)'),
     )
+    ten_bit_output: bool = field(
+        default=False,
+        metadata=setting_meta(
+            "8비트 SDR 원본을 HEVC나 AV1로 인코딩할 때 10비트로 저장 "
+            "(끄면 8비트 유지, H.264 인코더에는 적용 안 함)"
+        ),
+    )
     concurrent_jobs: int = field(
         default=0,
         metadata=setting_meta(
@@ -560,7 +567,7 @@ DEFAULT_DISPLAY = DisplayConfig()
 DEFAULT_CUI = CuiConfig()
 DEFAULT_DIAGNOSTICS = DiagnosticsConfig()
 
-# 분류기 핵심 세부 설정 항목 총 개수 (analysis 37 + display 10 + cui 1 + execution 18 + diagnostics 1)
+# 분류기 핵심 세부 설정 항목 총 개수 (analysis 37 + display 10 + cui 1 + execution 19 + diagnostics 1)
 CORE_SETTING_COUNT: int = (
     len(fields(ThresholdsConfig))
     + len(fields(SavingsConfig))

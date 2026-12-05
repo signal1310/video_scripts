@@ -100,7 +100,7 @@ class ManualTargetControllerTests(unittest.TestCase):
         self.notes: list[str] = []
         self.changes: list[str] = []
         self.busy: bool = False
-        session = mock.Mock(wraps=self.session, spec=["apply_manual_targets", "manual_target_count", "clear_manual_targets", "apply_frame_min_tier", "apply_scale_algorithm", "clear_scale_algorithms", "classifier"])
+        session = mock.Mock(wraps=self.session, spec=["apply_manual_targets", "clear_manual_targets", "apply_frame_min_tier", "apply_scale_algorithm", "clear_scale_algorithms", "classifier"])
         session.classifier = self.session.classifier
         table_view = mock.Mock(wraps=self.table, spec=["get_selected_filenames", "select_filenames", "table_model"])
         table_view.table_model = self.table.table_model

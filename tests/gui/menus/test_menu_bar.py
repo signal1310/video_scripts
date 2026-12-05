@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import QApplication, QMainWindow
 from src.core.encode.encode_start_state import ENCODE_RUNNING_TEXT, ENCODER_CHECKING_TEXT, StartState
 from src.gui.menus.menu_bar import MainMenuController
 from src.gui.widgets.header_bar import HeaderBar
+from tests._factories import make_eval, make_video
 from tests._gui_helpers import make_menu_callbacks, menu_bar_of
 
 _APP = QApplication.instance() or QApplication([])
@@ -206,6 +207,27 @@ class MainMenuControllerEncodeTests(unittest.TestCase):
         self.assertTrue(self.menu.act_open_data_cleanup.isEnabled())
         self.assertTrue(self.menu.act_encode_data_cleanup.isEnabled())
 
+    def test_opening_the_scale_algorithm_menu_refills_it_from_the_selection(self) -> None:
+        """하위 메뉴를 열면 선택 영상 기준으로 항목을 다시 채우고, 적용 콜백이 없으면 비워 두는지 검증"""
+        callbacks = make_menu_callbacks()
+        chosen: list[str | None] = []
+        callbacks.on_set_scale_algorithm = chosen.append
+        callbacks.get_scale_algorithm_override = lambda _name: "area"
+        callbacks.get_selected_evaluations = lambda: [make_eval(video=make_video(filename="a.mp4"))]
+        window = QMainWindow()
+        self.addCleanup(window.deleteLater)
+        controller = MainMenuController(window, callbacks)
+        controller.scale_algorithm_menu.aboutToShow.emit()
+        actions = controller.scale_algorithm_menu.actions()
+        self.assertTrue(actions)
+        self.assertTrue(all(action.isEnabled() for action in actions))
+        self.assertEqual([action.text() for action in actions if action.isChecked()], ["영역 평균"])
+        callbacks.on_set_scale_algorithm = None
+        controller.scale_algorithm_menu.aboutToShow.emit()
+        self.assertEqual(
+            [action.text() for action in controller.scale_algorithm_menu.actions()],
+            [action.text() for action in actions],
+        )
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

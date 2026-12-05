@@ -8,11 +8,11 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QPoint
-from PyQt6.QtWidgets import QApplication, QMenu, QWidget
+from PyQt6.QtWidgets import QApplication, QLineEdit, QMenu, QPlainTextEdit, QSpinBox, QTextEdit, QWidget
 
 from src.core.config import ClassifierConfig
 from src.core.models import VideoEvaluation
-from src.gui.controllers.shortcuts_controller import ShortcutHost, ShortcutsController
+from src.gui.controllers.shortcuts_controller import ShortcutHost, ShortcutsController, _is_text_input
 from src.gui.menus.scale_algorithm_menu import SCALE_ALGORITHM_AUTO_LABEL
 from src.gui.table.table_context_menu import set_scale_algorithm_applier
 from src.gui.table.table_model import VideoTableModel
@@ -139,6 +139,26 @@ class PopupMenuTests(unittest.TestCase):
         """선택 행이 없으면 표 위쪽 가운데를 팝업 기준점으로 삼는지 검증"""
         anchor = self.controller._popup_anchor()
         self.assertGreaterEqual(anchor.x(), 0)
+
+
+class TextInputGuardTests(unittest.TestCase):
+    """앱 되돌리기와 입력창 되돌리기를 가르는 텍스트 입력창 판정 검증"""
+
+    def test_editable_text_widgets_are_text_inputs(self) -> None:
+        """줄 편집기와 여러 줄 편집기는 입력창으로 보는지 검증"""
+        for widget in (QLineEdit(), QTextEdit(), QPlainTextEdit()):
+            self.addCleanup(widget.deleteLater)
+            self.assertTrue(_is_text_input(widget))
+
+    def test_spin_box_inner_editor_and_other_widgets_are_not(self) -> None:
+        """스핀박스 안쪽 편집칸, 일반 위젯, None은 앱 되돌리기 대상으로 두는지 검증"""
+        spin = QSpinBox()
+        self.addCleanup(spin.deleteLater)
+        self.assertFalse(_is_text_input(spin.lineEdit()))
+        plain = QWidget()
+        self.addCleanup(plain.deleteLater)
+        self.assertFalse(_is_text_input(plain))
+        self.assertFalse(_is_text_input(None))
 
 
 if __name__ == "__main__":

@@ -179,6 +179,21 @@ class TestStaleRowsAreScopedPerTable(_SessionTestCase):
         self.assertEqual(session.service.scale_algorithms, {"a.mp4": "lanczos"})
         self.assertEqual(session.effective_scale_algorithm("a.mp4"), "lanczos")
 
+    def test_restoring_one_store_keeps_the_other_tables_stale_marks(self) -> None:
+        self._video("a.mp4")
+        session = self._session()
+        session.set_manual_target_tier(["a.mp4"], "720p")
+        self.store.write_manual_targets(session.manual_target_store)
+        session.set_scale_algorithm(["a.mp4"], "lanczos")
+        self._persist_algorithms(session)
+        self._poison_fingerprint("manual_target", "a.mp4")
+        self._sync_after_content_change(session)
+        self.assertEqual(session.service.manual_targets, {})
+        # - 크기 조절 방식 맵만 다시 적용해도 내용이 바뀐 출력 해상도 지정은 다시 판정에 쓰이지 않음
+        session.set_scale_algorithm_store(session.scale_algorithm_store)
+        self.assertEqual(session.service.manual_targets, {})
+        self.assertEqual(session.service.scale_algorithms, {"a.mp4": "lanczos"})
+
 
 class TestRenamedPairsReachBothTables(_SessionTestCase):
     """DB에 저장되지 않은 메모리 지정도 스캔이 찾은 이름 변경 쌍으로 표마다 옮기는지"""

@@ -233,6 +233,50 @@ class ManualTargetAndSelectionResetTests(unittest.TestCase):
         self.assertIsNone(coordinator._pending_selection_save)
 
 
+class ScaleAlgorithmDesignationTests(unittest.TestCase):
+    """영상별 크기 조절 방식 지정이 세션에 설정되고 상태에 반영되어 저장되는지 검증"""
+
+    def _coordinator(self, classifier: mock.Mock | None) -> SessionCoordinator:
+        coordinator = SessionCoordinator.__new__(SessionCoordinator)
+        coordinator.state = AppState()
+        coordinator.classifier = cast("ClassifierSession | None", classifier)
+        return coordinator
+
+    def test_apply_sets_the_algorithm_and_persists_both_maps(self) -> None:
+        """지정하면 세션에 값을 넣고 두 지정 맵을 상태에 옮겨 저장하는지 검증"""
+        classifier = mock.Mock()
+        classifier.manual_target_store = {"root": {"a.mp4": "720p"}}
+        classifier.scale_algorithm_store = {"root": {"a.mp4": "lanczos"}}
+        coordinator = self._coordinator(classifier)
+        with mock.patch.object(SessionCoordinator, "persist") as persist:
+            coordinator.apply_scale_algorithm(["a.mp4"], "lanczos")
+        classifier.set_scale_algorithm.assert_called_once_with(["a.mp4"], "lanczos")
+        self.assertEqual(coordinator.state.ui.scale_algorithms, {"root": {"a.mp4": "lanczos"}})
+        self.assertEqual(coordinator.state.ui.manual_target_tiers, {"root": {"a.mp4": "720p"}})
+        persist.assert_called_once_with()
+
+    def test_clear_removes_every_algorithm_and_persists(self) -> None:
+        """모두 해제하면 세션에서 비우고 빈 맵을 상태에 옮겨 저장하는지 검증"""
+        classifier = mock.Mock()
+        classifier.manual_target_store = {}
+        classifier.scale_algorithm_store = {}
+        coordinator = self._coordinator(classifier)
+        coordinator.state.ui.scale_algorithms = {"root": {"a.mp4": "lanczos"}}
+        with mock.patch.object(SessionCoordinator, "persist") as persist:
+            coordinator.clear_scale_algorithms()
+        classifier.clear_scale_algorithms.assert_called_once_with()
+        self.assertEqual(coordinator.state.ui.scale_algorithms, {})
+        persist.assert_called_once_with()
+
+    def test_without_a_session_nothing_happens(self) -> None:
+        """세션이 없으면 두 동작 모두 저장하지 않는지 검증"""
+        coordinator = self._coordinator(None)
+        with mock.patch.object(SessionCoordinator, "persist") as persist:
+            coordinator.apply_scale_algorithm(["a.mp4"], "lanczos")
+            coordinator.clear_scale_algorithms()
+        persist.assert_not_called()
+
+
 class SubmitCachedReevaluationTests(unittest.TestCase):
     """캐시 재평가 제출이 진행 표시를 만들고 결과와 실패에서 정리하는지 검증"""
 

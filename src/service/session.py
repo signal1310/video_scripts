@@ -228,7 +228,6 @@ class ClassifierSession:
         self._manual_target_store = {root: entries for root, entries in merged.items() if entries}
         # - 저장된 지정을 다시 불러왔으므로 이전 스캔의 낡음 표시는 더 이상 유효하지 않음
         self._stale_manual_targets = frozenset()
-        self._stale_scale_algorithms = frozenset()
         self._sync_manual_targets()
 
     def set_manual_target_tier(self, filenames: Iterable[str], value: str | None) -> None:
@@ -310,7 +309,6 @@ class ClassifierSession:
             )
         self._scale_algorithm_store = {root: entries for root, entries in merged.items() if entries}
         # - 되돌리기와 백업 가져오기로 저장 값을 다시 불러왔으므로 이전 스캔의 낡음 표시는 더 이상 유효하지 않음
-        self._stale_manual_targets = frozenset()
         self._stale_scale_algorithms = frozenset()
         self._sync_manual_targets()
 

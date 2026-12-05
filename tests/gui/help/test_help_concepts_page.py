@@ -109,8 +109,9 @@ _APP = QApplication.instance() or QApplication([])
 # - 해상도 규격 상한 문구에서 규격 목록 나열을 덜어 낸 렌더링 결과로 갱신
 # - 세 값의 방향 문구에서 판정 강약 표현을 덜어 낸 렌더링 결과로 갱신
 # - 보호 값 절대 상한 40을 밝히는 6절 문장으로 갱신
-DARK_HTML_SHA256 = "fc13c61ecceb8d7d9094ba639a0b999b29371e469f79e3be4ca07224b7103475"
-LIGHT_HTML_SHA256 = "7e03d58473bbe8112f511839d7b3d03b93dba0ca3959ae03005876f00cb2278f"
+# - 예상 출력 비트레이트를 10kbps 단위로 표기한 렌더링 결과로 갱신
+DARK_HTML_SHA256 = "6f157ea45e5e74855308f41cb513e9a512ebf5200eb4f2aecff1daab2fd45a26"
+LIGHT_HTML_SHA256 = "dd42047e4107badb23040c7b8416d4ad5cd4cf466a173dd01ca96abbe845b60a"
 
 
 class TestHelpConceptsPage(unittest.TestCase):

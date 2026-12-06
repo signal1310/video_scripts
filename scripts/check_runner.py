@@ -43,6 +43,8 @@ SHARD_TIMEOUT_SEC: int = 300
 # - 바깥 예비 제한 시간은 샤드 안쪽 faulthandler보다 길어야 스택이 먼저 남음
 SHARD_KILL_MARGIN_SEC: int = 30
 FAILURE_TAIL_LINES: int = 60
+# - 실제 FFmpeg를 쓰는 테스트는 이 변수가 켜져야 돌고 아니면 스킵되어 검증 기록이 남지 않으므로, 검사에서는 기본으로 켬(사용자가 직접 정한 값이 우선)
+REAL_FFMPEG_ENV: str = "POLICY_REAL_FFMPEG_TESTS"
 LOG_DIR_NAME: str = "video-scripts-check"
 LOG_FILE_NAME: str = "last.log"
 # - 샤드 수는 논리 코어 수를 이 값으로 나눈 몫(최소 1). 물리 코어 기준은 측정에서 뚜렷이 빠르지 않아 쓰지 않음
@@ -466,6 +468,11 @@ class VerifiedRecord:
     fingerprint: Fingerprint
 
 
+def build_env(base: Mapping[str, str]) -> dict[str, str]:
+    """샤드와 단계에 넘길 환경 변수. 실제 FFmpeg 테스트를 기본으로 켜고 UTF-8 모드를 강제"""
+    return {REAL_FFMPEG_ENV: "1", **base, "PYTHONUTF8": "1"}
+
+
 def short_hash(tree: str) -> str:
     """사람이 보는 짧은 트리 해시"""
     return tree[:SHORT_HASH_LEN]
@@ -731,7 +738,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
     root: str = args.root
     unit_flag = "-v" if args.verbose else "-b"
-    env: dict[str, str] = {**os.environ, "PYTHONUTF8": "1"}
+    env = build_env(os.environ)
     started = time.monotonic()
 
     last_path = resolve_log_path(root)

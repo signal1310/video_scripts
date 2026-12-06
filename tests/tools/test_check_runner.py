@@ -16,12 +16,14 @@ from scripts.check_runner import (
     LOG_DIR_NAME,
     LOG_FILE_NAME,
     LOG_KEEP_COUNT,
+    REAL_FFMPEG_ENV,
     RUFF_FIX_LABEL,
     SHARD_WRAPPER,
     TIMINGS_FILE_NAME,
     CommandResult,
     CommandSpec,
     apply_ruff_fixes,
+    build_env,
     confirm_flaky_tests,
     coverage_progress_line,
     default_shard_count,
@@ -551,6 +553,22 @@ class FlakyLedgerWiringTests(unittest.TestCase):
         self.assertEqual(confirm_flaky_tests(self.last, "TREE", self.now), "")
         self.assertEqual(confirm_flaky_tests(None, "TREE", self.now), "")
         self.assertEqual(confirm_flaky_tests(self.last, None, self.now), "")
+
+
+class BuildEnvTests(unittest.TestCase):
+    """샤드 환경 변수 구성"""
+
+    def test_real_ffmpeg_tests_default_on_but_user_value_wins(self) -> None:
+        """실제 FFmpeg 테스트를 기본으로 켜되 사용자가 정한 값은 덮어쓰지 않고, UTF-8 모드는 항상 켜는지 검증"""
+        self.assertEqual(build_env({})[REAL_FFMPEG_ENV], "1")
+        self.assertEqual(build_env({REAL_FFMPEG_ENV: "0"})[REAL_FFMPEG_ENV], "0")
+        self.assertEqual(build_env({"PYTHONUTF8": "0"})["PYTHONUTF8"], "1")
+
+    def test_env_name_matches_the_test_gate(self) -> None:
+        """실행기가 켜는 변수 이름이 테스트가 확인하는 이름과 같은지 검증"""
+        from tests.tools.test_measure_policy import REAL_FFMPEG_ENV as GATE
+
+        self.assertEqual(REAL_FFMPEG_ENV, GATE)
 
 
 if __name__ == "__main__":

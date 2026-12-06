@@ -3,6 +3,7 @@
 - `scripts/check.ps1`에서 호출. 인자는 저장소 루트와 상세 출력 여부(`--verbose`)
 - 로그는 Git 공용 디렉터리(`git rev-parse --git-common-dir`) 아래에 둬서 작업 트리가 달라도 같은 위치를 봄
 - 실패한 샤드는 자동으로 다시 실행하지 않음. 간헐 실패를 가리지 않기 위함
+- 실패한 테스트는 간헐 실패 장부(`flaky_ledger.py`)에 쌓고, 같은 트리가 다음 실행에서 통과하면 간헐 실패로 확정해 알림. `--flaky-report`는 장부 집계를 출력
 - 전체 검사가 스킵 없이 통과하면 작업 트리 지문과 환경 지문을 검증 기록으로 남기고, 같은 지문이면 전체 검사를 생략
 """
 
@@ -25,6 +26,18 @@ from collections.abc import Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
+
+REPO_ROOT: pathlib.Path = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+
+from scripts.flaky_ledger import (  # noqa: E402
+    LEDGER_FILE_NAME,
+    confirm_passed_tree,
+    format_report,
+    import_failure_logs,
+    read_events,
+    summarize,
+)
 
 SHARD_TIMEOUT_SEC: int = 300
 # - 바깥 예비 제한 시간은 샤드 안쪽 faulthandler보다 길어야 스택이 먼저 남음
@@ -322,6 +335,44 @@ def resolve_log_path(root: str) -> pathlib.Path | None:
 def failure_log_name(now: datetime) -> str:
     """실패 로그 파일 이름. 실행 시각을 마이크로초까지 붙여 같은 이름이 겹치지 않게 함"""
     return FAILURE_LOG_PREFIX + now.strftime(FAILURE_LOG_TIME_FORMAT) + ".log"
+
+
+def failure_log_time(name: str) -> datetime:
+    """실패 로그 파일 이름에 담긴 실행 시각"""
+    stem = name.removeprefix(FAILURE_LOG_PREFIX).removesuffix(".log")
+    return datetime.strptime(stem, FAILURE_LOG_TIME_FORMAT)
+
+
+def list_failure_logs(log_dir: pathlib.Path) -> list[tuple[datetime, pathlib.Path]]:
+    """로그 디렉터리의 실패 로그를 오래된 순으로. 디렉터리가 없으면 빈 목록"""
+    if not log_dir.is_dir():
+        return []
+    names = sorted(entry.name for entry in log_dir.iterdir() if entry.is_file() and FAILURE_LOG_RE.fullmatch(entry.name))
+    return [(failure_log_time(name), log_dir / name) for name in names]
+
+
+def record_flaky_failures(last_path: pathlib.Path | None, tree: str | None, results: Sequence[CommandResult]) -> None:
+    """남은 실패 로그를 장부로 가져옴. 이번 실행이 실패했으면 가장 최근 로그에 이 트리를 붙임
+
+    - 이번 실행의 실패 로그는 가져오기 전에 prune이 지우지 않도록 `save_run_logs` 뒤에 호출
+    """
+    if last_path is None:
+        return
+    logs = list_failure_logs(last_path.parent)
+    trees: dict[pathlib.Path, str] = {}
+    if tree is not None and logs and any(res.failed for res in results):
+        trees[logs[-1][1]] = tree
+    import_failure_logs(last_path.parent / LEDGER_FILE_NAME, logs, trees)
+
+
+def confirm_flaky_tests(last_path: pathlib.Path | None, tree: str | None, now: datetime) -> str:
+    """통과한 트리에서 전에 실패했던 테스트를 간헐 실패로 확정하고 알림 문구를 반환. 없으면 빈 문자열"""
+    if last_path is None or tree is None:
+        return ""
+    tests = confirm_passed_tree(last_path.parent / LEDGER_FILE_NAME, tree, now)
+    if not tests:
+        return ""
+    return "간헐 실패 확정(같은 트리에서 실패 뒤 통과):\n" + "\n".join(f"  {test}" for test in tests) + "\n"
 
 
 def prune_failure_logs(log_dir: pathlib.Path) -> None:
@@ -640,6 +691,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("root", help="저장소 루트 경로")
     parser.add_argument("--verbose", action="store_true", help="통과한 샤드 출력도 표시")
     parser.add_argument("--force", action="store_true", help="검증 기록을 무시하고 전체 검사, 통과하면 기록 갱신")
+    parser.add_argument("--flaky-report", action="store_true", help="간헐 실패 장부를 집계해 출력하고 끝냄")
     return parser.parse_args(argv)
 
 
@@ -683,6 +735,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     started = time.monotonic()
 
     last_path = resolve_log_path(root)
+    if args.flaky_report:
+        record_flaky_failures(last_path, None, [])
+        ledger = last_path.parent / LEDGER_FILE_NAME if last_path is not None else None
+        events = read_events(ledger) if ledger is not None else []
+        print(format_report(summarize(events)), flush=True)
+        return 0
     changed, fix_result = apply_ruff_fixes(root, venv_script(root, "ruff.exe"), env)
     if fix_result.returncode not in (0, RUFF_VIOLATIONS_EXIT_CODE):
         log_text = _save_run(last_path, [fix_result], time.monotonic() - started)
@@ -714,6 +772,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     shard_end = len(step_specs) + len(shard_specs)
     log_text = _save_run(last_path, results, total_sec)
+    record_flaky_failures(last_path, fingerprint.tree if fingerprint is not None else None, results)
     save_timings(last_path, records, results[len(step_specs) : shard_end], discover_test_modules(root).keys())
 
     step_results = results[: len(step_specs)]
@@ -754,6 +813,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         _print_text(coverage_results[-1].output)
     if fingerprint is not None and verified_dir is not None and can_record(results):
         save_verified(verified_dir, fingerprint, total, datetime.now())
+    if fingerprint is not None:
+        # - 스킵이 있어 검증 기록을 못 남기는 통과도 같은 트리의 이전 실패는 간헐 실패로 확정
+        _print_text(confirm_flaky_tests(last_path, fingerprint.tree, datetime.now()))
     tree_line = f"검증한 트리: {short_hash(fingerprint.tree)}\n" if fingerprint is not None else ""
     print(
         f"Ran {total} tests in {len(shard_results)} parallel shards\n"

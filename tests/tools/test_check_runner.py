@@ -22,19 +22,23 @@ from scripts.check_runner import (
     CommandResult,
     CommandSpec,
     apply_ruff_fixes,
+    confirm_flaky_tests,
     coverage_progress_line,
     default_shard_count,
     describe_failure,
     discover_test_modules,
     failure_log_name,
+    failure_log_time,
     format_exit_code,
     format_failure,
+    list_failure_logs,
     load_timings,
     main,
     module_name,
     parse_timings,
     plan_shards,
     prune_failure_logs,
+    record_flaky_failures,
     render_log,
     resolve_log_path,
     run_all,
@@ -44,6 +48,7 @@ from scripts.check_runner import (
     shard_command,
     write_log,
 )
+from scripts.flaky_ledger import KIND_FAIL, LEDGER_FILE_NAME, read_events
 
 from tests._repo_root import REPO_ROOT as _REPO_ROOT
 
@@ -495,6 +500,57 @@ class MainFixOrderTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(events, ["fix"])
         self.assertIn(f"FAILED: {RUFF_FIX_LABEL}", out)
+
+
+class FlakyLedgerWiringTests(unittest.TestCase):
+    """실패 로그를 장부로 넘기고 통과한 트리를 확정하는 연결"""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.log_dir = pathlib.Path(tmp.name)
+        self.last = self.log_dir / LOG_FILE_NAME
+        self.now = datetime(2026, 12, 6, 10, 0, 0)
+
+    def _failed_result(self) -> CommandResult:
+        return CommandResult(CommandSpec("shard", ["x"]), 1, "FAIL: test_a (pkg.Case)\n", 0.1, False)
+
+    def test_failure_log_name_round_trips_to_its_time(self) -> None:
+        """실패 로그 이름에서 실행 시각을 되돌리고 목록은 오래된 순인지 검증"""
+        later = datetime(2026, 12, 6, 11, 0, 0, 5)
+        for when in (later, self.now):
+            (self.log_dir / failure_log_name(when)).write_text("", encoding="utf-8")
+        self.assertEqual(failure_log_time(failure_log_name(later)), later)
+        self.assertEqual([when for when, _ in list_failure_logs(self.log_dir)], [self.now, later])
+        self.assertEqual(list_failure_logs(self.log_dir / "missing"), [])
+
+    def test_failed_run_attaches_its_tree_to_the_newest_log(self) -> None:
+        """이번 실행이 실패했으면 가장 최근 실패 로그의 실패에 트리를 붙이고, 옛 로그는 트리 없이 가져오는지 검증"""
+        old = self.log_dir / failure_log_name(self.now)
+        new = self.log_dir / failure_log_name(datetime(2026, 12, 6, 11, 0, 0))
+        old.write_text("FAIL: test_old (pkg.Case)\n", encoding="utf-8")
+        new.write_text("FAIL: test_a (pkg.Case)\n", encoding="utf-8")
+        record_flaky_failures(self.last, "TREE", [self._failed_result()])
+        events = read_events(self.log_dir / LEDGER_FILE_NAME)
+        self.assertEqual({event["test"]: event["tree"] for event in events}, {"pkg.Case.test_old": None, "pkg.Case.test_a": "TREE"})
+        self.assertTrue(all(event["kind"] == KIND_FAIL for event in events))
+
+    def test_nothing_is_recorded_without_a_log_dir_or_failure_logs(self) -> None:
+        """로그 경로가 없거나 실패 로그가 없으면 장부를 만들지 않는지 검증"""
+        record_flaky_failures(None, "TREE", [self._failed_result()])
+        record_flaky_failures(self.last, "TREE", [])
+        self.assertFalse((self.log_dir / LEDGER_FILE_NAME).exists())
+
+    def test_passing_the_same_tree_confirms_and_announces_once(self) -> None:
+        """같은 트리의 이전 실패를 간헐 실패로 확정해 알리고, 두 번째에는 알리지 않는지 검증"""
+        (self.log_dir / failure_log_name(self.now)).write_text("FAIL: test_a (pkg.Case)\n", encoding="utf-8")
+        record_flaky_failures(self.last, "TREE", [self._failed_result()])
+        message = confirm_flaky_tests(self.last, "TREE", self.now)
+        self.assertIn("간헐 실패 확정", message)
+        self.assertIn("pkg.Case.test_a", message)
+        self.assertEqual(confirm_flaky_tests(self.last, "TREE", self.now), "")
+        self.assertEqual(confirm_flaky_tests(None, "TREE", self.now), "")
+        self.assertEqual(confirm_flaky_tests(self.last, None, self.now), "")
 
 
 if __name__ == "__main__":

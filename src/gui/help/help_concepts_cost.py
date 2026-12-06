@@ -109,6 +109,7 @@ def size_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
         base_fps=cfg.bitrate_model.base_fps,
         output_delta_cq=output_delta,
         encoder=codec,
+        ten_bit_output=cfg.execution.ten_bit_output,
     )
     kf_target_mb = other_mb + stream_mb * (1.0 + kf_ratio)
     # - 평가와 같은 상한을 다시 계산: 축소 인코딩만 규격 상한을 포함한 최대 비트레이트를 쓰고,
@@ -136,6 +137,7 @@ def size_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
         output_delta_cq=output_delta,
         max_video_kbps=cap_kbps,
         encoder=codec,
+        ten_bit_output=cfg.execution.ten_bit_output,
     )
     # - 상한은 증가율과 품질 계수를 반영한 뒤의 영상 스트림과 비교하므로 그 값을 그대로 보여 줌
     stream_after_mb = plain_mb - other_mb

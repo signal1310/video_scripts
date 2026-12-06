@@ -6,6 +6,8 @@
 
 import math
 
+from src.core.encoder_specs import get_encode_codec_family, keeps_ten_bit_output
+
 BASELINE_CQ_DEFAULT: float = 22.0
 BASELINE_CQ_MIN: float = 16.0
 BASELINE_CQ_MAX: float = 36.0
@@ -37,6 +39,14 @@ ENCODER_SIZE_FACTORS: dict[str, float] = {
     "libx265": 2.56,
     "libx264": 2.32,
     "libsvtav1": 4.305,
+}
+# - 8비트 SDR 원본을 10비트 색으로 저장할 때 같은 VMAF-NEG 품질에서 남는 출력 크기 비(10비트 / 8비트)
+# - IMPLEMENTATION_MEASUREMENTS.md 12.35절 BD-Rate 중앙값(hevc_nvenc -5.45~-5.5%, libx265 -9.8%, libsvtav1 -4.7%)을 1 - 절약률로 옮긴 값
+# - 1.0은 변화 없음. 등록되지 않은 인코더와 H.264처럼 10비트 출력이 적용되지 않는 경우에 씀
+TEN_BIT_OUTPUT_SIZE_FACTORS: dict[str, float] = {
+    "hevc_nvenc": 0.945,
+    "libx265": 0.902,
+    "libsvtav1": 0.953,
 }
 # - 기준 인코더(hevc_nvenc) 품질값을 같은 VMAF의 인코더 척도로 옮기는 선형 매핑(기울기, 절편)
 # - libsvtav1은 프리셋 4의 q22/q26 실측이 CRF 11/20이 되는 값(12.25절 200 재검산)
@@ -112,6 +122,44 @@ def encoder_size_factor(encoder: str | None = None) -> float:
     if encoder is None:
         return 1.0
     return ENCODER_SIZE_FACTORS.get(encoder, 1.0)
+
+
+def ten_bit_output_applies(
+    encoder_family: str, is_10bit: bool, is_hdr: bool, ten_bit_output: bool
+) -> bool:
+    """8비트 SDR 원본을 10비트로 저장하는 설정이 이 영상과 계열에 적용되는지
+
+    - 설정이 켜져 있고, 원본이 아직 10비트가 아니고 HDR도 아니며, 10비트 출력을 유지하는 계열(HEVC, AV1)일 때만 참
+    - 계열 판단은 `keeps_ten_bit_output`을 그대로 써서 인코딩 계획과 같은 규칙을 공유
+    """
+    return ten_bit_output and not is_10bit and not is_hdr and keeps_ten_bit_output(
+        encoder_family, True, is_hdr
+    )
+
+
+def ten_bit_output_size_factor(encoder: str, applies: bool) -> float:
+    """10비트 출력이 적용되는 영상의 예상 크기에 곱하는 계수. 적용되지 않으면 1.0
+
+    - 측정하지 않은 인코더는 변화 없다고 보고 1.0
+    """
+    if not applies:
+        return 1.0
+    return TEN_BIT_OUTPUT_SIZE_FACTORS.get(encoder, 1.0)
+
+
+def ten_bit_output_size_factor_for(
+    encoder: str | None,
+    is_10bit: bool,
+    is_hdr: bool,
+    ten_bit_output: bool,
+) -> float:
+    """인코더 이름과 원본 특성으로 바로 구한 10비트 출력 크기 계수. None과 미등록 이름은 1.0"""
+    if encoder is None:
+        return 1.0
+    applies = ten_bit_output_applies(
+        get_encode_codec_family(encoder), is_10bit, is_hdr, ten_bit_output
+    )
+    return ten_bit_output_size_factor(encoder, applies)
 
 
 def clamp_baseline_cq(value: float) -> float:

@@ -1,11 +1,13 @@
 import threading
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 from src.core.config import (
     VALID_ENCODE_CODECS,
     ClassifierConfig,
     EncodeConfig,
+    ExecutionConfig,
     SavingsConfig,
     ThresholdsConfig,
 )
@@ -35,6 +37,7 @@ from src.core.models import (
 )
 from src.core.quality_target import (
     PROTECT_CQ_DELTA_MAX,
+    TEN_BIT_OUTPUT_SIZE_FACTORS,
     corrected_target_kbps,
     encoder_size_factor,
     general_maxrate_kbps,
@@ -1914,6 +1917,51 @@ class TestEncoderCalibration(unittest.TestCase):
         self.assertEqual(ev.quality_zone, QualityZone.OVER)
         self.assertEqual(ev.smart_action, SmartAction.PASS_LOW_SAVED)
         self.assertEqual(ev.expected_after_mb, vid.vid_size_MB)
+
+
+    def test_ten_bit_output_setting_scales_the_estimate_for_8bit_sources(self) -> None:
+        """10비트 출력 설정을 켜면 8비트 SDR 원본의 예상 용량만 실측 계수만큼 줄고 10비트 원본은 그대로임을 검증"""
+        vid = _vid("over.mp4", 30000, 120.0, width=1920, height=1080)
+        ten_bit_vid = replace(vid, is_10bit=True)
+        off = ClassifierConfig()
+        on = ClassifierConfig(execution=ExecutionConfig(ten_bit_output=True))
+
+        before = VideoEvaluator.evaluate_video(vid, off)
+        after = VideoEvaluator.evaluate_video(vid, on)
+        stream = estimate_video_stream_mb(vid)
+        other = vid.vid_size_MB - stream
+        factor = TEN_BIT_OUTPUT_SIZE_FACTORS["hevc_nvenc"]
+        self.assertAlmostEqual(
+            after.expected_after_mb, other + (before.expected_after_mb - other) * factor
+        )
+        self.assertLess(after.expected_after_mb, before.expected_after_mb)
+
+        self.assertAlmostEqual(
+            VideoEvaluator.evaluate_video(ten_bit_vid, on).expected_after_mb,
+            VideoEvaluator.evaluate_video(ten_bit_vid, off).expected_after_mb,
+        )
+
+    def test_ten_bit_output_setting_keeps_h264_and_hdr_estimates(self) -> None:
+        """H.264 인코더와 HDR 원본은 10비트 출력 설정을 켜도 예상 용량이 같음을 검증"""
+        cfg_on = ClassifierConfig(execution=ExecutionConfig(ten_bit_output=True))
+        cfg_off = ClassifierConfig()
+        for encoder in ("h264_nvenc", "libx264"):
+            cfg_h264_on = ClassifierConfig(
+                encode=EncodeConfig(encode_codec=encoder),
+                execution=ExecutionConfig(ten_bit_output=True),
+            )
+            cfg_h264_off = ClassifierConfig(encode=EncodeConfig(encode_codec=encoder))
+            vid = _vid("over.mp4", 30000, 120.0, width=1920, height=1080)
+            self.assertAlmostEqual(
+                VideoEvaluator.evaluate_video(vid, cfg_h264_on).expected_after_mb,
+                VideoEvaluator.evaluate_video(vid, cfg_h264_off).expected_after_mb,
+                msg=encoder,
+            )
+        hdr = _vid("hdr.mp4", 30000, 120.0, width=1920, height=1080, is_hdr=True)
+        self.assertEqual(
+            VideoEvaluator.evaluate_video(hdr, cfg_on).expected_after_mb,
+            VideoEvaluator.evaluate_video(hdr, cfg_off).expected_after_mb,
+        )
 
 
 class TestEvaluateAllCancellation(unittest.TestCase):

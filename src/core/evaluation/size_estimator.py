@@ -6,7 +6,11 @@
 
 from src.core.models import BYTES_PER_MB, VideoProps
 from src.core.probe_parser import BITS_PER_BYTE, BITS_PER_KBIT
-from src.core.quality_target import encoder_size_factor, quality_size_factor
+from src.core.quality_target import (
+    encoder_size_factor,
+    quality_size_factor,
+    ten_bit_output_size_factor_for,
+)
 
 KF_CLAMP_MIN_SEC: float = 1.0
 KF_CLAMP_MAX_SEC: float = 10.0
@@ -108,12 +112,14 @@ def estimate_after_size_mb(
     max_video_kbps: float | None = None,
     output_delta_cq: float = 0.0,
     encoder: str | None = None,
+    ten_bit_output: bool = False,
 ) -> float:
     """출력 코덱 기준 비트레이트 비율(r_out)과 코덱 전환 비율로 예상 인코딩 후 파일 크기(MB) 산출
 
     - other: 오디오와 컨테이너 등 인코딩으로 줄지 않는 용량
     - 비트레이트 배수는 calc_stream_bitrate_factor와 같은 식을 씀
     - output_delta_cq: 출력 품질값과 기준 품질값의 차이(delta), 2^(-delta/(K/scale)) 용량 계수 적용
+    - ten_bit_output: 8비트 SDR 원본을 HEVC나 AV1로 10비트 저장할 때의 실측 크기 계수를 영상 스트림에 곱함
     - cap_at_original: 과화질 인코딩은 원본보다 커지지 않는 것으로 제한
     - max_video_kbps: 최대 비트레이트(-maxrate)로 영상 스트림 비트레이트 상한 적용, 키프레임 증가분과 품질 계수 포함 후 적용
     """
@@ -131,7 +137,12 @@ def estimate_after_size_mb(
         source_ratio=source_ratio,
     )
     quality_factor = quality_size_factor(output_delta_cq, encoder=encoder)
-    stream_after_mb = stream_mb * bitrate_factor * keyframe_factor * quality_factor
+    ten_bit_factor = ten_bit_output_size_factor_for(
+        encoder, vid.is_10bit, vid.is_hdr, ten_bit_output
+    )
+    stream_after_mb = (
+        stream_mb * bitrate_factor * keyframe_factor * quality_factor * ten_bit_factor
+    )
     if max_video_kbps is not None and vid.duration > 0:
         stream_after_mb = min(
             stream_after_mb, stream_mb_at_kbps(max_video_kbps, vid.duration)

@@ -3,6 +3,7 @@
 import math
 import unittest
 
+from src.core.encoder_specs import get_encode_codec_family
 from src.core.quality_target import (
     BASELINE_CQ_DEFAULT,
     BASELINE_CQ_MAX,
@@ -13,6 +14,7 @@ from src.core.quality_target import (
     PROTECT_CQ_OFFSET,
     QUALITY_BITRATE_K,
     REFERENCE_OUTPUT_TARGET_KBPS,
+    TEN_BIT_OUTPUT_SIZE_FACTORS,
     calc_base_bitrate_kbps,
     clamp_baseline_cq,
     corrected_target_kbps,
@@ -28,6 +30,9 @@ from src.core.quality_target import (
     quality_for_expected_output_kbps,
     quality_size_factor,
     snap_quality,
+    ten_bit_output_applies,
+    ten_bit_output_size_factor,
+    ten_bit_output_size_factor_for,
     to_encoder_quality,
 )
 from src.core.smart_action import SmartAction
@@ -499,6 +504,60 @@ class TestActionLabelRendering(unittest.TestCase):
         self.assertEqual(SmartAction.ENCODE_COMPAT.action_label, "코덱 호환 인코딩")
         self.assertEqual(SmartAction.ENCODE_DOWNSCALE.action_label, "축소 재인코딩")
         self.assertEqual(SmartAction.ENCODE_OVER.option_label, "품질 22.0 + 1초 키프레임")
+
+
+class TestTenBitOutputSizeFactor(unittest.TestCase):
+    """8비트 SDR 원본의 10비트 출력 설정이 예상 크기 계수에 적용되는 범위를 검증"""
+
+    def test_only_hevc_and_av1_families_apply(self) -> None:
+        """켜짐, 8비트 SDR 조건에서 HEVC와 AV1 계열만 적용되고 H.264는 적용되지 않음을 검증"""
+        for encoder in ENCODER_SIZE_FACTORS:
+            family = get_encode_codec_family(encoder)
+            applies = ten_bit_output_applies(family, False, False, True)
+            self.assertEqual(applies, family in ("hevc", "av1"), encoder)
+            applied = ten_bit_output_size_factor(encoder, applies)
+            if family in ("hevc", "av1"):
+                self.assertEqual(applied, TEN_BIT_OUTPUT_SIZE_FACTORS[encoder], encoder)
+            else:
+                self.assertEqual(applied, 1.0, encoder)
+
+    def test_setting_off_keeps_every_encoder_unchanged(self) -> None:
+        """설정이 꺼져 있으면 모든 인코더의 계수가 1.0임을 검증"""
+        for encoder in ENCODER_SIZE_FACTORS:
+            self.assertEqual(
+                ten_bit_output_size_factor_for(encoder, False, False, False), 1.0, encoder
+            )
+
+    def test_ten_bit_and_hdr_sources_are_not_double_counted(self) -> None:
+        """이미 10비트인 SDR 원본과 HDR 원본은 모든 인코더에서 계수가 1.0임을 검증"""
+        for encoder in ENCODER_SIZE_FACTORS:
+            self.assertEqual(
+                ten_bit_output_size_factor_for(encoder, True, False, True), 1.0, encoder
+            )
+            self.assertEqual(
+                ten_bit_output_size_factor_for(encoder, False, True, True), 1.0, encoder
+            )
+            self.assertEqual(
+                ten_bit_output_size_factor_for(encoder, True, True, True), 1.0, encoder
+            )
+
+    def test_h264_stays_unchanged_when_setting_is_on(self) -> None:
+        """H.264 인코더는 설정이 켜져도 10비트 출력이 적용되지 않아 1.0임을 검증"""
+        for encoder in ("h264_nvenc", "libx264"):
+            self.assertFalse(ten_bit_output_applies("h264", False, False, True))
+            self.assertEqual(ten_bit_output_size_factor(encoder, False), 1.0)
+
+    def test_measured_factors_match_the_12_35_savings(self) -> None:
+        """실측 절약률(hevc_nvenc 5.5%, libx265 9.8%, libsvtav1 4.7%)을 1 - 절약률로 둔 값을 검증"""
+        self.assertAlmostEqual(TEN_BIT_OUTPUT_SIZE_FACTORS["hevc_nvenc"], 1.0 - 0.055)
+        self.assertAlmostEqual(TEN_BIT_OUTPUT_SIZE_FACTORS["libx265"], 1.0 - 0.098)
+        self.assertAlmostEqual(TEN_BIT_OUTPUT_SIZE_FACTORS["libsvtav1"], 1.0 - 0.047)
+
+    def test_unregistered_encoder_and_none_stay_unchanged(self) -> None:
+        """측정하지 않은 인코더와 인코더 미지정은 계수 1.0임을 검증"""
+        self.assertEqual(ten_bit_output_size_factor("hevc_qsv", True), 1.0)
+        self.assertEqual(ten_bit_output_size_factor_for(None, False, False, True), 1.0)
+        self.assertEqual(ten_bit_output_size_factor_for("unknown", False, False, True), 1.0)
 
 
 if __name__ == "__main__":

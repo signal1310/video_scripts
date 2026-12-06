@@ -263,6 +263,7 @@ def resolve_downscale(
         ),
         output_delta_cq=0.0,
         encoder=config.encode.encode_codec,
+        ten_bit_output=config.execution.ten_bit_output,
     )
     estimate = DownscaleEstimate(
         tier=tier,

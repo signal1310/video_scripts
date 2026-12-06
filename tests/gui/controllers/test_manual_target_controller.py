@@ -99,6 +99,7 @@ class ManualTargetControllerTests(unittest.TestCase):
         self.session = _Session()
         self.notes: list[str] = []
         self.changes: list[str] = []
+        self.reloads: list[bool] = []
         self.busy: bool = False
         session = mock.Mock(wraps=self.session, spec=["apply_manual_targets", "clear_manual_targets", "apply_frame_min_tier", "apply_scale_algorithm", "clear_scale_algorithms", "classifier"])
         session.classifier = self.session.classifier
@@ -113,6 +114,7 @@ class ManualTargetControllerTests(unittest.TestCase):
             capture_state=_snapshot,
             record_change=lambda label, before: self.changes.append(label),
             notify=self.notes.append,
+            reload_frame_analysis=lambda: self.reloads.append(True),
         )
         self.controller = ManualTargetController(self.host)
         self.evals = [make_eval(video=make_video(filename="a.mp4")), make_eval(video=make_video(filename="b.mp4"))]
@@ -173,12 +175,38 @@ class ManualTargetControllerTests(unittest.TestCase):
         self.assertEqual(self.session.applied, [(["a.mp4", "b.mp4"], None)])
 
     def test_clear_asks_and_clears_when_confirmed(self) -> None:
-        with mock.patch("src.gui.controllers.manual_target_controller.QMessageBox.question", return_value=mock.ANY) as ask:
+        with mock.patch(
+            "src.gui.controllers.manual_target_controller.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Yes,
+        ) as ask:
             self.controller.clear()
         self.assertTrue(ask.called)
+        # - 제목이 출력 해상도만이 아니라 두 종류의 직접 지정을 함께 이름 붙이는지 확인
+        self.assertEqual(ask.call_args[0][1], "직접 지정 해제")
+        self.assertNotIn("·", ask.call_args[0][1])
         self.assertEqual(self.session.cleared, 1)
         self.assertEqual(self.session.cleared_scales, 1)
-        self.assertEqual(self.changes, ["출력 해상도 직접 지정 모두 해제"])
+        self.assertEqual(self.changes, ["직접 지정 모두 해제"])
+        self.assertNotIn("·", self.changes[0])
+
+    def test_clear_reloads_frame_analysis_only_when_scale_overrides_existed(self) -> None:
+        """방식 지정을 지웠을 때만 화질 분석 캐시를 다시 읽고, 출력 해상도만 지웠을 때는 읽지 않는지 검증"""
+        self.session.classifier.manual_target_tiers = {"a.mp4": "720p"}
+        self.session.classifier.scale_algorithms = {}
+        with mock.patch(
+            "src.gui.controllers.manual_target_controller.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Yes,
+        ):
+            self.controller.clear()
+        self.assertEqual(self.reloads, [])
+
+        self.session.classifier.scale_algorithms = {"a.mp4": "lanczos"}
+        with mock.patch(
+            "src.gui.controllers.manual_target_controller.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Yes,
+        ):
+            self.controller.clear()
+        self.assertEqual(self.reloads, [True])
 
     def test_clear_returns_without_records(self) -> None:
         self.session.classifier.manual_target_tiers = {}
@@ -201,11 +229,27 @@ class ManualTargetControllerTests(unittest.TestCase):
         self.assertEqual((self.session.cleared, self.session.cleared_scales), (1, 1))
 
     def test_request_scale_algorithm_applies_and_records_history(self) -> None:
-        """선택 영상에 방식을 지정하고 안내, 되돌리기 기록을 남기는지 검증"""
+        """선택 영상에 방식을 지정하고 안내, 되돌리기 기록, 화질 분석 캐시 재적재를 남기는지 검증"""
         self.assertTrue(self.controller.request_scale_algorithm(self.evals, "lanczos"))
         self.assertEqual(self.session.applied_scales, [(["a.mp4", "b.mp4"], "lanczos")])
-        self.assertEqual(self.changes, ["크기 조절 방식 지정"])
+        self.assertEqual(self.changes, ["크기 조절 방식 지정 (란초스, 2개)"])
         self.assertEqual(self.notes[-1], "선택 2개 영상 크기 조절 방식 지정: 란초스")
+        # - 방식이 바뀌면 표의 활성 화면과 축소 후보 값도 새 측정으로 바뀌어야 함
+        self.assertEqual(self.reloads, [True])
+
+    def test_request_scale_algorithm_label_reflects_value_and_count(self) -> None:
+        """지정 값과 대상 개수가 모두 단계 라벨에 담기고, 다른 값은 다른 라벨이 되는지 검증"""
+        evals = [
+            make_eval(video=make_video(filename="a.mp4")),
+            make_eval(video=make_video(filename="b.mp4")),
+            make_eval(video=make_video(filename="c.mp4")),
+        ]
+        self.assertTrue(self.controller.request_scale_algorithm(evals, "area"))
+        self.assertTrue(self.controller.request_scale_algorithm(evals[:1], "lanczos"))
+        self.assertEqual(
+            self.changes,
+            ["크기 조절 방식 지정 (영역 평균, 3개)", "크기 조절 방식 지정 (란초스, 1개)"],
+        )
 
     def test_request_scale_algorithm_clears_with_auto(self) -> None:
         """자동 선택이 대상 행의 지정을 풀고 설정값 문구로 안내하는지 검증"""

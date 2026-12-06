@@ -107,16 +107,21 @@ class ManualTargetMenuTests(unittest.TestCase):
         self.assertEqual(DEFAULT_SHORTCUTS["manual_target.encode"], "")
 
     def test_scale_algorithm_open_menu_spec_has_no_default_key(self) -> None:
-        """크기 조절 방식 메뉴 열기 명령이 같은 그룹에 기본 키 없이 등록되는지 검증"""
-        from src.core.settings.shortcuts import DEFAULT_SHORTCUTS, SHORTCUT_SPECS
+        """크기 조절 방식 메뉴 열기 명령이 전용 그룹에 기본 키 없이 등록되는지 검증"""
+        from src.core.settings.shortcuts import DEFAULT_SHORTCUTS, SHORTCUT_GROUPS, SHORTCUT_SPECS
 
         spec = next(s for s in SHORTCUT_SPECS if s.action_id == "scale_algorithm.open_menu")
-        self.assertEqual(spec.group_key, "manual_target")
+        self.assertEqual(spec.group_key, "scale_algorithm")
         self.assertEqual(spec.label, "크기 조절 방식 지정 메뉴 열기")
         self.assertEqual(DEFAULT_SHORTCUTS["scale_algorithm.open_menu"], "")
-        ids = [s.action_id for s in SHORTCUT_SPECS]
+        group = next(group for group in SHORTCUT_GROUPS if group.key == "scale_algorithm")
+        self.assertEqual(group.title, "크기 조절 방식 지정")
+        # - 명령이 새 그룹으로 옮겨가 옛 출력 해상도 그룹에는 더 이상 없다는 것을 함께 확인
+        manual_ids = [s.action_id for s in SHORTCUT_SPECS if s.group_key == "manual_target"]
+        self.assertNotIn("scale_algorithm.open_menu", manual_ids)
         self.assertEqual(
-            ids.index("scale_algorithm.open_menu"), ids.index("manual_target.open_menu") + 1
+            [s.action_id for s in SHORTCUT_SPECS if s.group_key == "scale_algorithm"],
+            ["scale_algorithm.open_menu"],
         )
 
     def test_fill_marks_the_frame_analysis_candidate_tier(self) -> None:

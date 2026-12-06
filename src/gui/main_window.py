@@ -290,6 +290,8 @@ class MainWindow(QMainWindow):
             capture_state=lambda: self.shortcuts.capture(),
             record_change=lambda label, before: self.shortcuts.record_change(label, before),
             notify=lambda text: self._preview.notify(text),
+            # - 화질 분석 컨트롤러는 이 컨트롤러보다 뒤에 만들어져 지연 호출로 연결
+            reload_frame_analysis=lambda: self.frame_analysis.reload_cached(),
         )
 
     def _build_shortcut_host(self) -> ShortcutHost:
@@ -976,6 +978,9 @@ class MainWindow(QMainWindow):
         self._encode.close()
         self._evaluator.shutdown()
         self._session.close()
+        # - 창이 닫힌 뒤 표 툴팁과 우클릭 메뉴가 이 창의 세션을 다시 잡지 않도록 전역 등록을 비움
+        set_scale_override_provider(None)
+        set_scale_algorithm_applier(None)
         self._log_bridge.detach()
         self.dialogs.close_all()
         super().closeEvent(event)

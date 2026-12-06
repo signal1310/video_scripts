@@ -623,11 +623,11 @@ class TestConfigModule(unittest.TestCase):
 class TestShortcutSchema(unittest.TestCase):
     """단축키 카탈로그, 오버라이드 정규화, 충돌 해소, 툴팁 표기 규칙 검증"""
 
-    def test_catalog_has_88_unique_commands_in_10_groups(self) -> None:
-        """명령 88종이 액션 ID 중복 없이 10개 기능 그룹에 모두 속함을 검증"""
+    def test_catalog_has_88_unique_commands_in_11_groups(self) -> None:
+        """명령 88종이 액션 ID 중복 없이 11개 기능 그룹에 모두 속함을 검증"""
         self.assertEqual(len(SHORTCUT_SPECS), 88)
         self.assertEqual(len(SHORTCUT_SPEC_BY_ID), len(SHORTCUT_SPECS))
-        self.assertEqual(len(SHORTCUT_GROUPS), 10)
+        self.assertEqual(len(SHORTCUT_GROUPS), 11)
         group_keys = {group.key for group in SHORTCUT_GROUPS}
         self.assertEqual({spec.group_key for spec in SHORTCUT_SPECS}, group_keys)
 

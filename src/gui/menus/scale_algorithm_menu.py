@@ -42,6 +42,11 @@ def scale_algorithm_label(value: str | None) -> str:
     return algorithm.label if algorithm is not None else value
 
 
+def scale_algorithm_history_label(value: str | None, count: int) -> str:
+    """되돌리기 스택에 표시할 크기 조절 방식 지정 단계 라벨, 적용한 영상 수를 함께 표시"""
+    return f"{SCALE_ALGORITHM_MENU_TITLE} ({scale_algorithm_label(value)}, {count}개)"
+
+
 def _common_value(
     evals: Sequence[VideoEvaluation], override_of: OverrideLookup
 ) -> tuple[bool, str | None]:

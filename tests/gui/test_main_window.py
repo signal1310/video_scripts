@@ -17,6 +17,8 @@ from src.core.models import SummaryReport
 from src.gui.controllers.encode_coordinator import EncodeCoordinator
 from src.gui.dialogs.log_dialog import LogTab
 from src.gui.main_window import MainWindow
+from src.gui.table.table_context_menu import apply_scale_algorithm
+from src.gui.table.table_tooltips import scale_override_for
 from src.service.analysis_store import AnalysisStore
 from src.service.session import ClassifierSession
 from tests._factories import make_report
@@ -194,6 +196,31 @@ class MainWindowActionTests(GuiTestCase):
         with mock.patch.object(self.window._session, "schedule_preview_persist") as schedule:
             self.window._on_preview_settings_changed()
         schedule.assert_called_once()
+
+    def test_scale_algorithm_change_reloads_the_frame_analysis_cache(self) -> None:
+        """방식 지정 요청이 화질 분석 컨트롤러의 캐시 재적재로 이어지는지 창 배선까지 확인"""
+        from tests._factories import make_eval, make_video
+
+        with (
+            mock.patch.object(self.window._session, "submit_cached_reevaluation"),
+            mock.patch.object(self.window.frame_analysis, "reload_cached") as reloaded,
+        ):
+            self.window.manual_targets.request_scale_algorithm(
+                [make_eval(video=make_video(filename="a.mp4"))], "lanczos"
+            )
+        reloaded.assert_called_once_with()
+
+    def test_close_event_clears_the_scale_algorithm_registrations(self) -> None:
+        """창을 닫으면 표 툴팁과 우클릭 메뉴가 쓰는 전역 등록이 비워지는지 검증"""
+        classifier = self.window._session.classifier
+        assert classifier is not None
+        classifier.set_scale_algorithm(["a.mp4"], "lanczos")
+        self.assertEqual(scale_override_for("a.mp4"), "lanczos")
+
+        self.window.close()
+
+        self.assertIsNone(scale_override_for("a.mp4"))
+        self.assertEqual(apply_scale_algorithm([], "area"), 0)
 
     def test_analysis_estimate_is_empty_without_a_classifier(self) -> None:
         """분류 세션이 없으면 분석 예상 문구가 빈 문자열인지 검증"""

@@ -15,18 +15,17 @@ from src.core.settings.undo_history import UndoableSnapshot
 from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.controllers.shortcuts_controller import manual_target_history_label, manual_target_label
 from src.gui.menus.manual_target_menu import is_manual_target_blocked
-from src.gui.menus.scale_algorithm_menu import scale_algorithm_label
+from src.gui.menus.scale_algorithm_menu import scale_algorithm_history_label, scale_algorithm_label
 from src.gui.table.video_table_view import VideoTableView
 
-_CLEAR_ALL_HISTORY_LABEL: str = "출력 해상도 직접 지정 모두 해제"
+_CLEAR_ALL_HISTORY_LABEL: str = "직접 지정 모두 해제"
 _FRAME_CANDIDATES_HISTORY_LABEL: str = "화질 분석 후보 적용"
 _FRAME_CANDIDATES_NOTICE: str = "선택 {count}개 영상에 화질 분석 후보를 적용했습니다."
 _FRAME_CANDIDATES_NONE: str = "선택한 영상에 화질 분석 축소 후보가 없습니다."
-_CLEAR_CONFIRM_TITLE: str = "출력 해상도 직접 지정 해제"
+_CLEAR_CONFIRM_TITLE: str = "직접 지정 해제"
 _APPLIED_NOTICE: str = "선택 {count}개 영상 출력 해상도 지정: {label}"
 _SKIPPED_SUFFIX: str = " (제외 {skipped}개)"
 # - 크기 조절 방식 지정은 예외, HDR 행에도 저장하므로 출력 해상도처럼 제외하지 않음
-SCALE_ALGORITHM_HISTORY_LABEL: str = "크기 조절 방식 지정"
 SCALE_ALGORITHM_APPLIED_NOTICE: str = "선택 {count}개 영상 크기 조절 방식 지정: {label}"
 
 
@@ -42,6 +41,7 @@ class ManualTargetHost:
     capture_state: Callable[[], UndoableSnapshot]
     record_change: Callable[[str, UndoableSnapshot], None]
     notify: Callable[[str], None]
+    reload_frame_analysis: Callable[[], None]
 
 
 def _pending_output_tiers(value: str | None, targets: list[str]) -> dict[str, ResolutionTier | None]:
@@ -109,7 +109,9 @@ class ManualTargetController:
         before = host.capture_state()
         host.session.apply_scale_algorithm(targets, value)
         host.re_evaluate(lambda: host.table_view.select_filenames(selected))
-        host.record_change(SCALE_ALGORITHM_HISTORY_LABEL, before)
+        # - 지정이 바뀌면 그 영상의 화질 분석 캐시 버전이 달라지므로 표의 활성 화면과 축소 후보를 새 방식 측정값으로 다시 읽음
+        host.reload_frame_analysis()
+        host.record_change(scale_algorithm_history_label(value, len(targets)), before)
         notice = SCALE_ALGORITHM_APPLIED_NOTICE.format(
             count=len(targets), label=scale_algorithm_label(value)
         )
@@ -165,12 +167,17 @@ class ManualTargetController:
         count = self._designation_count()
         if count == 0 or not self._confirm_clear(count):
             return
+        classifier = host.session.classifier
+        has_scale = classifier is not None and bool(classifier.scale_algorithms)
         selected = host.table_view.get_selected_filenames()
         before = host.capture_state()
         host.table_view.table_model.set_pending_output_tiers({})
         host.session.clear_manual_targets()
         host.session.clear_scale_algorithms()
         host.re_evaluate(lambda: host.table_view.select_filenames(selected))
+        # - 지운 방식 지정 영상은 화질 분석 캐시 버전이 전역 방식으로 돌아가므로 표를 다시 읽음
+        if has_scale:
+            host.reload_frame_analysis()
         host.record_change(_CLEAR_ALL_HISTORY_LABEL, before)
 
     def _confirm_clear(self, count: int) -> bool:

@@ -15,6 +15,7 @@ from src.gui.menus.scale_algorithm_menu import (
     build_scale_algorithm_options,
     fill_scale_algorithm_menu,
     scale_algorithm_action_id,
+    scale_algorithm_history_label,
     scale_algorithm_label,
 )
 from tests._factories import make_eval, make_video
@@ -80,6 +81,13 @@ class ScaleAlgorithmMenuTests(unittest.TestCase):
         self.assertEqual(scale_algorithm_action_id("lanczos"), "scale_algorithm.lanczos")
         self.assertEqual(scale_algorithm_label(None), SCALE_ALGORITHM_AUTO_LABEL)
         self.assertEqual(scale_algorithm_label("lanczos"), "란초스")
+
+    def test_history_label_matches_output_resolution_format(self) -> None:
+        """되돌리기 단계 라벨이 출력 해상도 지정과 같은 형식으로 값과 개수를 담는지 검증"""
+        self.assertEqual(scale_algorithm_history_label("lanczos", 2), "크기 조절 방식 지정 (란초스, 2개)")
+        self.assertEqual(scale_algorithm_history_label(None, 1), "크기 조절 방식 지정 (자동, 1개)")
+        self.assertEqual(scale_algorithm_history_label("area", 3), "크기 조절 방식 지정 (영역 평균, 3개)")
+        self.assertNotIn(_MIDDLE_DOT, scale_algorithm_history_label("lanczos", 2))
 
     def test_fill_builds_checkable_actions_without_middle_dot(self) -> None:
         """채운 메뉴가 체크 가능한 항목이고 어떤 문구에도 가운뎃점이 없는지 검증"""

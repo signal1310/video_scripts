@@ -53,15 +53,15 @@ def _run_now(task: Callable[[], None]) -> None:
 class FfmpegStatusTests(unittest.TestCase):
     """FFmpeg 확인 결과별 상태 문구, 툴팁과 객체 이름을 검증"""
 
-    def test_usable_version_shows_the_probed_version_text_and_vmaf(self) -> None:
-        """버전을 아는 사용 가능 FFmpeg는 확인한 버전 문자열과 VMAF 지원 여부를 보여 주는지 검증"""
+    def test_usable_version_shows_vmaf_in_badge_and_version_in_tooltip(self) -> None:
+        """버전을 아는 사용 가능 FFmpeg는 배지에 VMAF 지원 여부만, 확인한 버전 문자열은 툴팁에 보여 주는지 검증"""
         status = ffmpeg_status(_capability())
         self.assertEqual(status.object_name, STATUS_OBJECT_NORMAL)
-        self.assertEqual(status.text, "사용 가능: FFmpeg 6.1, VMAF 미지원")
-        self.assertIn("VMAF 미지원", status.text)
+        self.assertEqual(status.text, "사용 가능: FFmpeg, VMAF 미지원")
+        self.assertIn("버전: 6.1", status.tooltip)
 
-    def test_date_build_version_text_is_used_instead_of_the_parsed_tuple(self) -> None:
-        """날짜형 빌드는 최소 버전으로 바뀐 튜플이 아니라 확인한 버전 문자열을 그대로 보여 주는지 검증"""
+    def test_date_build_version_text_stays_out_of_the_badge_and_in_the_tooltip(self) -> None:
+        """날짜형 빌드의 긴 버전 문자열은 배지를 늘리지 않고 툴팁에 그대로 보이며 최소 버전 튜플로 바뀌지 않는지 검증"""
         status = ffmpeg_status(
             _capability(
                 version=(5, 1),
@@ -69,10 +69,9 @@ class FfmpegStatusTests(unittest.TestCase):
                 filters=frozenset({"libvmaf"}),
             )
         )
-        self.assertEqual(
-            status.text, "사용 가능: FFmpeg 2024-12-26-git-fe04b93afa-full_build-www.gyan.dev, VMAF 지원"
-        )
-        self.assertNotIn("FFmpeg 5.1", status.text)
+        self.assertEqual(status.text, "사용 가능: FFmpeg, VMAF 지원")
+        self.assertIn("버전: 2024-12-26-git-fe04b93afa-full_build-www.gyan.dev", status.tooltip)
+        self.assertNotIn("5.1", status.tooltip)
 
     def test_tooltip_reports_executable_version_vmaf_and_encoder_count(self) -> None:
         """툴팁이 실행 파일 경로, 버전, VMAF 지원 사유, 인코더 수와 다시 확인 안내를 담는지 검증"""

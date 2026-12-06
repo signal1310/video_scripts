@@ -71,7 +71,7 @@ def _ffmpeg_tooltip(capability: FfmpegCapability) -> str:
 def ffmpeg_status(capability: FfmpegCapability) -> FfmpegStatus:
     """FFmpeg 확인 결과를 상태 배지 값으로 돌려줌
 
-    - 날짜형 빌드는 해석한 (주, 부) 값이 최소 버전으로 바뀌므로, 확인한 버전 문자열을 그대로 씀
+    - 날짜형 빌드의 버전 문자열은 길어 최소 너비에서 배지가 잘리므로, 배지에는 싣지 않고 툴팁에 확인한 문자열을 그대로 씀
     - 경로, 버전, VMAF 지원, 인코더 수, 사유는 툴팁에 담고, 사용할 수 없으면 사유를 오류 스타일로 둠
     """
     tooltip = _ffmpeg_tooltip(capability)
@@ -81,7 +81,7 @@ def ffmpeg_status(capability: FfmpegCapability) -> FfmpegStatus:
         # - 버전을 읽지 못해도 VMAF 지원 여부는 툴팁에 남기고 배지 문구는 짧게 유지
         return FfmpegStatus(STATUS_OBJECT_NORMAL, f"사용 가능: {_UNKNOWN_VERSION_TEXT}", tooltip)
     vmaf = VMAF_SUPPORTED_TEXT if capability.has_vmaf else VMAF_MISSING_TEXT
-    return FfmpegStatus(STATUS_OBJECT_NORMAL, f"사용 가능: FFmpeg {capability.version_text}, {vmaf}", tooltip)
+    return FfmpegStatus(STATUS_OBJECT_NORMAL, f"사용 가능: FFmpeg, {vmaf}", tooltip)
 
 
 def codec_status(capability: FfmpegCapability | None, codec: str, cache: EncoderTrialCache) -> CodecStatus:

@@ -259,7 +259,7 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
         baseline_layout.addStretch(1)
         card_encode.add_row(baseline_row)
         self.combo_ten_bit_output = make_combo_row(
-            self.rows, card_encode, ExecutionConfig, "ten_bit_output", "8비트 원본의 10비트 출력",
+            self.rows, card_encode, ExecutionConfig, "ten_bit_output", "8비트 원본을 10비트 색으로 저장",
             TOOLTIP_TEN_BIT_OUTPUT, TEN_BIT_OUTPUT_CHOICES, row_key=_TEN_BIT_OUTPUT_KEY,
         )
         self.rows[_TEN_BIT_OUTPUT_KEY].enable_stacked_title()

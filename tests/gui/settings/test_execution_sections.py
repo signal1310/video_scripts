@@ -232,22 +232,22 @@ class ExecutionTabPanelTests(GuiTestCase):
         """8비트 원본의 10비트 출력 행이 기본 끄기, 값 왕복, 크기 절약과 구형 기기 경고 문구를 갖는지 검증"""
         panel = self._panel()
         combo = panel.combo_ten_bit_output
-        self.assertEqual(combo.currentText(), "끄기 (8비트 유지)")
+        self.assertEqual(combo.currentText(), "사용 안 함 (기본)")
         self.assertFalse(panel.read().ten_bit_output)
         tooltip = panel.rows[_TEN_BIT_OUTPUT_KEY].toolTip()
-        self.assertIn("파일 크기가 줄고", tooltip)
-        self.assertIn("오래된 TV, 폰, VR 기기, AI 변환 도구에서는 재생되지 않을 수 있", tooltip)
+        self.assertIn("파일이 약 5~10% 작아지고", tooltip)
+        self.assertIn("오래된 TV, 폰, VR 기기에서는 재생되지 않을 수 있", tooltip)
 
         combo.setCurrentIndex(combo.findData(True))
         self.assertTrue(panel.read().ten_bit_output)
 
         panel.load(_non_default_config(), _non_default_encode())
         self.assertTrue(panel.read().ten_bit_output)
-        self.assertEqual(combo.currentText(), "켜기 (10비트 출력)")
+        self.assertEqual(combo.currentText(), "사용")
 
         panel.rows[_TEN_BIT_OUTPUT_KEY].reset_to_default()
         self.assertFalse(panel.read().ten_bit_output)
-        self.assertEqual(combo.currentText(), "끄기 (8비트 유지)")
+        self.assertEqual(combo.currentText(), "사용 안 함 (기본)")
 
     def test_output_format_description_follows_the_target_codec(self) -> None:
         """출력 형식 설명이 목표 인코딩 방식에 따라 바뀌고, 비트맵 자막 문장을 항상 포함하는지 검증"""
@@ -407,7 +407,7 @@ class ExecutionTabPanelTests(GuiTestCase):
 
         panel.refresh_ffmpeg_status()
 
-        self.assertEqual(panel.btn_ffmpeg_status.text(), "사용 가능: FFmpeg 6.1, VMAF 미지원")
+        self.assertEqual(panel.btn_ffmpeg_status.text(), "사용 가능: FFmpeg, VMAF 미지원")
         self.assertEqual(panel.btn_ffmpeg_status.property("statusKind"), "ok")
         self.assertFalse(panel.btn_ffmpeg_status.icon().isNull())
 

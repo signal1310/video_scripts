@@ -56,6 +56,9 @@ _POLL_WAIT_SEC: float = 3.0
 _POLL_STEP_SEC: float = 0.01
 _COLOR_TOLERANCE: int = 24
 _SAME_ROW_TOLERANCE_PX: int = 4
+_NARROW_PANEL_WIDTH: int = 420
+_NORMAL_PANEL_WIDTH: int = 700
+_PANEL_HEIGHT: int = 640
 
 
 def _trial_returning(returncode: int = 0) -> EncoderTrialCache:
@@ -407,7 +410,8 @@ class ExecutionTabPanelTests(GuiTestCase):
 
         panel.refresh_ffmpeg_status()
 
-        self.assertEqual(panel.btn_ffmpeg_status.text(), "사용 가능: FFmpeg, VMAF 미지원")
+        # - 배치 전에는 폭이 좁은 기본값이라 표시 문구가 말줄임되므로, 줄이기 전 문구로 확인
+        self.assertEqual(panel.btn_ffmpeg_status.full_text, "사용 가능: FFmpeg, VMAF 미지원")
         self.assertEqual(panel.btn_ffmpeg_status.property("statusKind"), "ok")
         self.assertFalse(panel.btn_ffmpeg_status.icon().isNull())
 
@@ -424,6 +428,45 @@ class ExecutionTabPanelTests(GuiTestCase):
         self.assertIn("버전: 6.1", tooltip)
         self.assertIn("VMAF 미지원", tooltip)
 
+    def test_status_badge_elides_a_long_reason_within_a_narrow_panel(self) -> None:
+        """좁은 폭에서 긴 사유를 가진 오류 배지가 카드 안으로 줄어들고, 전체 문구는 툴팁과 접근성 이름에 남는지 검증"""
+        reason = "FFmpeg를 찾을 수 없습니다. 설정에서 경로를 지정하고 다시 확인하세요"
+        missing = FfmpegCapability("ffmpeg", "", None, usable=False, reason=reason)
+        panel = ExecutionTabPanel(
+            ExecutionConfig(), EncodeConfig(), probe=_probe_returning(missing), trial=_trial_returning(),
+        )
+        self.addCleanup(panel.close)
+        panel.resize(_NARROW_PANEL_WIDTH, _PANEL_HEIGHT)
+        panel.show()
+        _APP.processEvents()
+        panel.refresh_ffmpeg_status()
+        _APP.processEvents()
+
+        button = panel.btn_ffmpeg_status
+        self.assertLessEqual(button.width(), panel.width())
+        self.assertTrue(button.text().endswith("…"))
+        self.assertIn(f"사용할 수 없음: {reason}", button.toolTip())
+        self.assertIn(f"사용할 수 없음: {reason}", button.accessibleName())
+
+    def test_status_badge_keeps_the_ok_text_whole_at_a_normal_width(self) -> None:
+        """보통 폭에서는 정상 배지 문구가 줄지 않고 그대로 보이는지 검증"""
+        panel = ExecutionTabPanel(
+            ExecutionConfig(), EncodeConfig(), probe=_probe_returning(_usable((6, 1))), trial=_trial_returning(),
+        )
+        self.addCleanup(panel.close)
+        panel.resize(_NORMAL_PANEL_WIDTH, _PANEL_HEIGHT)
+        panel.show()
+        _APP.processEvents()
+        with mock.patch(
+            "src.gui.settings.execution_sections.get_active_palette",
+            return_value=LIGHT_PALETTE,
+        ):
+            panel.refresh_ffmpeg_status()
+        _APP.processEvents()
+
+        self.assertEqual(panel.btn_ffmpeg_status.text(), "사용 가능: FFmpeg, VMAF 미지원")
+        self.assertLessEqual(panel.btn_ffmpeg_status.width(), panel.width())
+
     def test_unusable_ffmpeg_shows_reason_and_expands_advanced(self) -> None:
         """사용할 수 없는 FFmpeg는 사유를 오류 상태로 보이고 고급 설정을 펼치는지 검증"""
         missing = FfmpegCapability(
@@ -433,7 +476,11 @@ class ExecutionTabPanelTests(GuiTestCase):
 
         panel.refresh_ffmpeg_status()
 
-        self.assertEqual(panel.btn_ffmpeg_status.text(), "사용할 수 없음: FFmpeg를 찾을 수 없습니다. 설정에서 경로를 지정하세요")
+        # - 배치 전에는 폭이 좁은 기본값이라 표시 문구가 말줄임되므로, 줄이기 전 문구로 확인
+        self.assertEqual(
+            panel.btn_ffmpeg_status.full_text,
+            "사용할 수 없음: FFmpeg를 찾을 수 없습니다. 설정에서 경로를 지정하세요",
+        )
         self.assertEqual(panel.btn_ffmpeg_status.property("statusKind"), "error")
         assert panel.section_advanced is not None
         self.assertTrue(panel.section_advanced.is_expanded())

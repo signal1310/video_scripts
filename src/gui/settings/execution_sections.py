@@ -102,6 +102,7 @@ from src.gui.settings.settings_group_card import SettingsGroupCard
 from src.gui.styles.icons import create_icon_button, get_active_palette, get_icon, set_button_icon
 from src.gui.styles.palettes import ThemePalette
 from src.gui.theme import ThemeAwareMixin
+from src.gui.widgets.eliding_button import ElidingPushButton
 
 PAGE_TITLE: str = "인코딩"
 _PATH_EDIT_WIDTH: int = 260
@@ -214,10 +215,10 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
         header_row.setContentsMargins(2, 0, 2, 0)
         header_row.setSpacing(8)
         header_row.addStretch(1)
-        self.btn_ffmpeg_status = QPushButton(_STATUS_PENDING_TEXT, self)
+        self.btn_ffmpeg_status = ElidingPushButton(_STATUS_PENDING_TEXT, self)
         self.btn_ffmpeg_status.setObjectName("FfmpegStatusBadge")
         self.btn_ffmpeg_status.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_ffmpeg_status.setToolTip(_STATUS_TOOLTIP)
+        self.btn_ffmpeg_status.set_tooltip_text(_STATUS_TOOLTIP)
         self.btn_ffmpeg_status.setAccessibleName("FFmpeg 상태")
         self.btn_ffmpeg_status.clicked.connect(self._on_status_badge_clicked)
         header_row.addWidget(self.btn_ffmpeg_status)
@@ -619,8 +620,8 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
         active = palette if palette is not None else get_active_palette()
         status = ffmpeg_status(capability)
         is_error = status.object_name == STATUS_OBJECT_ERROR
-        self.btn_ffmpeg_status.setText(status.text)
-        self.btn_ffmpeg_status.setToolTip(status.tooltip)
+        self.btn_ffmpeg_status.set_full_text(status.text)
+        self.btn_ffmpeg_status.set_tooltip_text(status.tooltip)
         icon_name = "alert-triangle" if is_error else "check-circle"
         icon_color = active.action_danger_border if is_error else active.fg_saved_pos
         self.btn_ffmpeg_status.setIcon(
@@ -629,6 +630,8 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
         self.btn_ffmpeg_status.setProperty("statusKind", "error" if is_error else "ok")
         self.btn_ffmpeg_status.setAccessibleName(f"FFmpeg 상태, {status.text}")
         _repolish(self.btn_ffmpeg_status)
+        # - 스타일을 다시 입히면 안쪽 여백이 바뀌어 글자 영역도 달라지므로 그 폭으로 다시 줄임
+        self.btn_ffmpeg_status.refresh_text()
 
 
     def _refresh_codec_status(self) -> None:

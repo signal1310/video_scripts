@@ -1,7 +1,7 @@
 """영상별 출력 해상도 직접 지정 하위 메뉴의 항목 상태 규칙과 메뉴 구성 모듈"""
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import QMenu
@@ -182,14 +182,26 @@ def fill_manual_target_menu(
     on_apply_candidates: Callable[[], None] | None = None,
     shortcuts: Mapping[str, str] | None = None,
     candidate_tier: str | None = None,
+    include_encode_designation: bool = True,
 ) -> None:
     """하위 메뉴 항목을 다시 구성하고, 화질 분석 후보 적용과 전체 해제 항목은 지정 시에만 추가
 
     - candidate_tier는 화질 분석 축소 후보 규격으로, 그 항목에 (축소 후보) 표기를 덧붙임
+    - include_encode_designation이 거짓이면 `인코딩 지정` 항목을 빼고, 그 값으로 지정된 행은 자동으로 봄
+      (화질 비교 창의 출력 드롭다운은 해상도만 다루므로 인코딩 강제 지정을 보이지 않음)
     """
     menu.clear()
     keys: Mapping[str, str] = shortcuts or {}
+    if not include_encode_designation:
+        evals = [
+            replace(ev, manual_target=None)
+            if ev.manual_target == ENCODE_DESIGNATION_KEY
+            else ev
+            for ev in evals
+        ]
     for index, option in enumerate(build_manual_target_options(evals)):
+        if not include_encode_designation and option.value == ENCODE_DESIGNATION_KEY:
+            continue
         if index == _SEPARATOR_BEFORE_INDEX:
             menu.addSeparator()
         shortcut_key = keys.get(manual_target_action_id(option.value), "")

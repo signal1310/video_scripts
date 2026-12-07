@@ -18,6 +18,8 @@ SVG_TEMPLATES: dict[str, str] = {
     "chevron-down": '<path d="M6 9l6 6 6-6"/>',
     "chevron-left": '<path d="M15 18l-6-6 6-6"/>',
     "chevron-right": '<path d="M9 18l6-6-6-6"/>',
+    "arrow-right": '<path d="M4 12h15"/><path d="m14 7 5 5-5 5"/>',
+    "magnifier-plus": '<circle cx="10" cy="10" r="6"/><path d="M14.5 14.5 21 21"/><path d="M7 10h6"/><path d="M10 7v6"/>',
     "plus": '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
     "minus": '<line x1="5" y1="12" x2="19" y2="12"/>',
     "search": '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',

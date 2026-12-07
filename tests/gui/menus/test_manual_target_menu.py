@@ -137,6 +137,33 @@ class ManualTargetMenuTests(unittest.TestCase):
         self.assertEqual(manual_target_label(KEEP_RESOLUTION_KEY), MANUAL_TARGET_KEEP_LABEL)
         self.assertEqual(manual_target_label(None), MANUAL_TARGET_AUTO_LABEL)
 
+    def test_fill_excludes_encode_designation_when_requested(self) -> None:
+        """기본 호출에는 `인코딩 지정`이 있고, 제외를 요청하면 빠지며 그 값은 자동으로 보는지 검증"""
+        from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY
+        from src.gui.menus.manual_target_menu import ENCODE_DESIGNATION_LABEL
+
+        default_menu = QMenu()
+        self.addCleanup(default_menu.deleteLater)
+        fill_manual_target_menu(default_menu, [make_eval()], lambda _value: None)
+        default_texts = [a.text() for a in default_menu.actions() if not a.isSeparator()]
+        self.assertIn(ENCODE_DESIGNATION_LABEL, default_texts)
+
+        compare_menu = QMenu()
+        self.addCleanup(compare_menu.deleteLater)
+        designated = make_eval(manual_target=ENCODE_DESIGNATION_KEY)
+        fill_manual_target_menu(
+            compare_menu,
+            [designated],
+            lambda _value: None,
+            include_encode_designation=False,
+        )
+        texts = [a.text() for a in compare_menu.actions() if not a.isSeparator()]
+        self.assertNotIn(ENCODE_DESIGNATION_LABEL, texts)
+        checked = [
+            a.text().split("\t")[0] for a in compare_menu.actions() if a.isChecked()
+        ]
+        self.assertEqual(checked, [MANUAL_TARGET_AUTO_LABEL])
+
     def test_fill_adds_candidate_and_clear_entries(self) -> None:
         menu = QMenu()
         self.addCleanup(menu.deleteLater)

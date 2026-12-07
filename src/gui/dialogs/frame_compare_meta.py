@@ -25,6 +25,8 @@ from src.gui.dialogs.frame_compare_canvas import FrameCompareCanvas
 from src.gui.dialogs.frame_compare_layout import (
     ORIGINAL_PATH_TIP,
     RESULT_PATH_TIP,
+    TARGET_LABEL_PREFIX,
+    compare_target_name,
 )
 from src.service.frame_compare_decoder import DecodedFrame
 
@@ -120,7 +122,7 @@ def sync_target_labels(
         meta.target.setToolTip(RESULT_PATH_TIP.format(path=target.path))
     else:
         meta.target.setToolTip(target.tooltip)
-    target_button.setText(target.label)
+    target_button.setText(f"{TARGET_LABEL_PREFIX}{compare_target_name(target)}")
     canvas.set_labels(plan.original.label, target.label, target.tooltip)
 
 

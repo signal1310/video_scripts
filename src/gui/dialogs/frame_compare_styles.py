@@ -62,7 +62,7 @@ QToolButton#CompareTargetButton:hover, QToolButton#CompareCollapseButton:hover {
 QToolButton#CompareTargetButton::menu-indicator {{ image: none; width: 0px; }}
 QToolButton#CompareOutputButton {{
     color: {palette.media_fg}; background: {palette.media_overlay_bg};
-    border: 1px solid {palette.media_track}; border-radius: {_RADII}; padding: 4px 8px;
+    border: 1px solid {palette.action_primary_border}; border-radius: {_RADII}; padding: 4px 8px;
 }}
 QToolButton#CompareOutputButton:hover {{ background: {palette.media_track}; }}
 QToolButton#CompareOutputButton::menu-indicator {{ image: none; width: 0px; }}
@@ -81,13 +81,30 @@ QToolButton#CompareMagnifyButton {{
 }}
 QToolButton#CompareMagnifyButton:hover {{ background: {palette.media_track}; }}
 QToolButton#CompareMagnifyButton::menu-indicator {{ image: none; width: 0px; }}
+QFrame#CompareZoomGroup {{
+    background: {palette.media_overlay_bg}; border: 1px solid {palette.media_track};
+    border-radius: 10px;
+}}
+QFrame#CompareZoomGroup QWidget#CompareSegmented {{
+    background: transparent; border: none;
+}}
+QFrame#CompareZoomGroup QSpinBox#CompareZoomInput {{
+    background: transparent; border: none;
+}}
+QFrame#CompareZoomGroup QSpinBox#CompareZoomInput:focus {{
+    border: none; border-bottom: 1px solid {palette.media_fg};
+}}
+QFrame#CompareZoomGroup QToolButton#CompareMagnifyButton {{
+    background: transparent; border: none;
+}}
+QFrame#CompareZoomGroup QFrame#CompareZoomSeparator {{ background: {palette.media_track}; border: none; }}
 QWidget#CompareSegmented {{
     background: {palette.media_overlay_bg}; border: 1px solid {palette.media_track};
     border-radius: {_RADII};
 }}
 QWidget#CompareSegmented QToolButton {{
     border: 0; background: transparent; color: {palette.media_muted};
-    border-radius: 4px; padding: 3px 10px;
+    border-radius: 4px; padding: 3px 3px;
 }}
 QWidget#CompareSegmented QToolButton:hover {{ background: {palette.media_track}; color: {palette.media_fg}; }}
 QWidget#CompareSegmented QToolButton:checked {{

@@ -25,7 +25,11 @@ from src.core.analysis.frame_compare import (
     shift_time_sec,
 )
 from src.core.models import SummaryReport, VideoEvaluation
-from src.core.resolution_tiers import KEEP_RESOLUTION_KEY, RESOLUTION_TIER_BY_KEY
+from src.core.resolution_tiers import (
+    ENCODE_DESIGNATION_KEY,
+    KEEP_RESOLUTION_KEY,
+    RESOLUTION_TIER_BY_KEY,
+)
 from src.core.settings.shortcuts import format_tooltip_with_shortcut
 from src.core.settings.ui_state import (
     DEFAULT_COMPARE_MAGNIFY_FILTER,
@@ -69,9 +73,13 @@ _MS_PER_SECOND: int = 1000
 
 
 def _output_text(ev: VideoEvaluation) -> str:
-    """출력 드롭다운에 보여 줄 현재 값, 자동 판정이면 판정된 규격을 괄호로 덧붙임"""
-    if ev.manual_target is not None:
-        return manual_target_label(ev.manual_target)
+    """출력 드롭다운에 보여 줄 현재 값, 자동 판정이면 판정된 규격을 괄호로 덧붙임
+
+    - 인코딩 지정은 해상도 지정이 아니므로 자동처럼 보이고, 판정 규격이 있으면 괄호로 덧붙임
+    """
+    manual = ev.manual_target
+    if manual is not None and manual != ENCODE_DESIGNATION_KEY:
+        return manual_target_label(manual)
     tier = ev.target_tier
     if tier is None:
         return MANUAL_TARGET_AUTO_LABEL
@@ -79,17 +87,22 @@ def _output_text(ev: VideoEvaluation) -> str:
 
 
 def _effective_output_tier(ev: VideoEvaluation | None) -> str | None:
-    """지금 적용 중인 출력 규격 키. 직접 지정이 있으면 그 값, 자동이면 판정된 규격"""
+    """지금 적용 중인 출력 규격 키. 직접 지정이 있으면 그 값, 자동이면 판정된 규격
+
+    - 인코딩 지정은 해상도가 아니므로 자동과 같이 판정 규격을 적용 중인 것으로 봄
+    """
     if ev is None:
         return None
-    if ev.manual_target is not None:
-        return None if ev.manual_target == KEEP_RESOLUTION_KEY else ev.manual_target
+    manual = ev.manual_target
+    if manual is not None and manual != ENCODE_DESIGNATION_KEY:
+        return None if manual == KEEP_RESOLUTION_KEY else manual
     return None if ev.target_tier is None else ev.target_tier.key
 
 
 def _applied_reason(ev: VideoEvaluation) -> str:
     """지금 출력 규격이 정해진 사유 표기"""
-    if ev.manual_target is not None:
+    manual = ev.manual_target
+    if manual is not None and manual != ENCODE_DESIGNATION_KEY:
         return DownscaleReason.MANUAL.value
     return "자동 판정" if ev.downscale_reason is None else ev.downscale_reason.value
 
@@ -342,6 +355,7 @@ class FrameCompareView(QWidget):
             self._apply_output,
             shortcuts=self._get_shortcuts(),
             candidate_tier=candidate,
+            include_encode_designation=False,
         )
         self._sync_output_state()
 
@@ -401,6 +415,8 @@ class FrameCompareView(QWidget):
             self.notice_requested.emit(OUTPUT_BLOCKED_NOTICE)
             return
         if ev.manual_target == value:
+            return
+        if value is None and ev.manual_target == ENCODE_DESIGNATION_KEY:
             return
         if not self._apply_manual_target(ev, value):
             self.notice_requested.emit(OUTPUT_BUSY_NOTICE)

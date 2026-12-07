@@ -7,11 +7,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 
 from PyQt6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer
 from PyQt6.QtGui import QAction, QEnterEvent, QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import (
     QButtonGroup,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QMenu,
@@ -45,9 +47,20 @@ AUTO_HIDE_MS: int = 600
 TOP_HOTZONE_PX: int = 44
 DOCK_TOP_GAP_PX: int = 6
 LABEL_CLEARANCE_PX: int = 8
-BAR_MARGIN_H: int = 12
+BAR_MARGIN_H: int = 6
 BAR_MARGIN_V: int = 6
-ROW_SPACING: int = 8
+ROW_SPACING: int = 4
+
+
+@dataclass(frozen=True, slots=True)
+class ZoomGroupParts:
+    """배율 상자 하나에 담는 위젯 묶음: 상자, 배율 세그먼트, 배율 입력, 확대 표시 방식 버튼과 메뉴"""
+
+    group: QFrame
+    buttons: dict[str, QToolButton]
+    input: QSpinBox
+    magnify_button: QToolButton
+    magnify_menu: QMenu
 
 
 class CompareTopBar(QObject):
@@ -95,27 +108,20 @@ class CompareTopBar(QObject):
 
         first = QHBoxLayout()
         first.setSpacing(ROW_SPACING)
+        self.first_row = first
         self.filename = QLabel("", self.container)
         self.filename.setObjectName("CompareFileName")
         self.filename.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         first.addWidget(self.filename, stretch=1)
         self.mode_buttons = self._segmented(layout.MODE_LABELS, layout.MODE_TIPS, on_mode)
         first.addWidget(self.mode_buttons["split"].parentWidget())
-        self.zoom_buttons = self._segmented(ZOOM_PRESETS, layout.ZOOM_TIPS, on_zoom)
-        first.addWidget(self.zoom_buttons[ZOOM_FIT].parentWidget())
-        self.zoom_input = self._zoom_input()
-        first.addWidget(self.zoom_input)
-        self.magnify_button, self.magnify_menu = self._menu_button(
-            "CompareMagnifyButton",
-            "확대 표시 방식",
-            COMPARE_MAGNIFY_FILTER_TIP,
-            icon_only=True,
-        )
-        first.addWidget(self.magnify_button)
-        self.target_button, self.target_menu = self._menu_button(
-            "CompareTargetButton", "비교 대상", layout.TARGET_MENU_TIP
-        )
-        first.addWidget(self.target_button)
+        zoom_parts = self._zoom_group(on_zoom)
+        self.zoom_group = zoom_parts.group
+        self.zoom_buttons = zoom_parts.buttons
+        self.zoom_input = zoom_parts.input
+        self.magnify_button = zoom_parts.magnify_button
+        self.magnify_menu = zoom_parts.magnify_menu
+        first.addWidget(self.zoom_group)
         self.collapse_button = QToolButton(self.container)
         self.collapse_button.setObjectName("CompareCollapseButton")
         self.collapse_button.setFixedSize(layout.BUTTON_SIZE, layout.BUTTON_SIZE)
@@ -128,6 +134,7 @@ class CompareTopBar(QObject):
 
         second = QHBoxLayout()
         second.setSpacing(ROW_SPACING)
+        self.second_row = second
         self.meta: CompareMeta = build_meta_row(self.container)
         meta_row = self.meta.original.parentWidget()
         self.score = build_score_label(self.container)
@@ -136,6 +143,16 @@ class CompareTopBar(QObject):
             meta_layout = meta_row.layout()
             if meta_layout is not None:
                 meta_layout.addWidget(self.score)
+        self.target_button, self.target_menu = self._menu_button(
+            "CompareTargetButton", "비교 대상", layout.TARGET_MENU_TIP
+        )
+        second.addWidget(self.target_button)
+        self.arrow_icon = QLabel("", self.container)
+        self.arrow_icon.setObjectName("CompareArrowIcon")
+        self.arrow_icon.setFixedSize(QSize(layout.ARROW_ICON_SIZE + 4, layout.ICON_SIZE))
+        self.arrow_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.arrow_icon.setAccessibleName("비교에서 출력으로")
+        second.addWidget(self.arrow_icon)
         self.output_button, self.output_menu = self._menu_button(
             "CompareOutputButton", "출력 해상도", layout.OUTPUT_MENU_TIP
         )
@@ -169,7 +186,7 @@ class CompareTopBar(QObject):
         if zoom_editor is not None:
             zoom_editor.installEventFilter(self)
         self.rebuild_magnify_menu(self._magnify_filter)
-        self._theme_magnify_button(get_active_palette())
+        self.apply_theme(get_active_palette())
         self.set_collapsed(collapsed)
 
     def set_safety_check(self, check: Callable[[], bool]) -> None:
@@ -291,7 +308,7 @@ class CompareTopBar(QObject):
         """
         self.target_menu.clear()
         for target in plan.targets:
-            label = target.label
+            label = layout.compare_target_name(target)
             if plan.candidate_tier is not None and target.key == plan.candidate_tier:
                 label += FRAME_CANDIDATE_SUFFIX
             action = QAction(label, self.target_menu)
@@ -386,12 +403,20 @@ class CompareTopBar(QObject):
             button.setChecked(key == preset)
 
     def apply_theme(self, palette: ThemePalette) -> None:
-        """아이콘과 오버레이 속성 스타일을 현재 팔레트로 맞춤"""
+        """아이콘과 오버레이 속성 스타일을 현재 팔레트로 맞춤
+
+        - 비교 버튼은 `eye`, 출력 버튼은 `download` 아이콘을 앞에 둠(프로토타입 L3 표기)
+        """
         self.target_button.setIcon(
-            get_icon("chevron-down", color=palette.media_muted, size=layout.ICON_SIZE)
+            get_icon("eye", color=palette.media_muted, size=layout.ICON_SIZE)
         )
         self.output_button.setIcon(
-            get_icon("chevron-down", color=palette.media_muted, size=layout.ICON_SIZE)
+            get_icon("download", color=palette.accent_blue, size=layout.ICON_SIZE)
+        )
+        self.arrow_icon.setPixmap(
+            get_icon(
+                "arrow-right", color=palette.media_muted, size=layout.ARROW_ICON_SIZE
+            ).pixmap(QSize(layout.ARROW_ICON_SIZE, layout.ARROW_ICON_SIZE))
         )
         self._theme_magnify_button(palette)
         self._theme_apply_output(self.apply_output_button.isEnabled())
@@ -435,12 +460,14 @@ class CompareTopBar(QObject):
         items: tuple[tuple[str, str], ...],
         tips: dict[str, str],
         on_click: Callable[[str], None],
+        *,
+        parent: QWidget | None = None,
     ) -> dict[str, QToolButton]:
-        host = QWidget(self.container)
+        host = QWidget(self.container if parent is None else parent)
         host.setObjectName("CompareSegmented")
         row = QHBoxLayout(host)
-        row.setContentsMargins(2, 2, 2, 2)
-        row.setSpacing(2)
+        row.setContentsMargins(1, 1, 1, 1)
+        row.setSpacing(1)
         group = QButtonGroup(host)
         group.setExclusive(True)
         buttons: dict[str, QToolButton] = {}
@@ -458,8 +485,37 @@ class CompareTopBar(QObject):
             buttons[key] = button
         return buttons
 
-    def _zoom_input(self) -> QSpinBox:
-        spin = QSpinBox(self.container)
+    def _zoom_group(self, on_zoom: Callable[[str], None]) -> ZoomGroupParts:
+        """배율 세그먼트, 배율 입력, 확대 표시 방식 버튼을 한 테두리 상자로 묶음
+
+        - 확대 표시 방식 아이콘 버튼은 이 상자 맨 끝에 둠(프로토타입 P2 배치)
+        - 안쪽 위젯은 자체 테두리를 숨겨 상자 테두리 하나만 보이게 함(테마 QSS 담당)
+        """
+        group = QFrame(self.container)
+        group.setObjectName("CompareZoomGroup")
+        row = QHBoxLayout(group)
+        row.setContentsMargins(1, 1, 1, 1)
+        row.setSpacing(1)
+        zoom_buttons = self._segmented(ZOOM_PRESETS, layout.ZOOM_TIPS, on_zoom, parent=group)
+        row.addWidget(zoom_buttons[ZOOM_FIT].parentWidget())
+        zoom_input = self._zoom_input(group)
+        row.addWidget(zoom_input)
+        separator = QFrame(group)
+        separator.setObjectName("CompareZoomSeparator")
+        separator.setFixedWidth(1)
+        separator.setFrameShape(QFrame.Shape.VLine)
+        row.addWidget(separator)
+        magnify_button, magnify_menu = self._menu_button(
+            "CompareMagnifyButton",
+            "확대 표시 방식",
+            COMPARE_MAGNIFY_FILTER_TIP,
+            icon_only=True,
+        )
+        row.addWidget(magnify_button)
+        return ZoomGroupParts(group, zoom_buttons, zoom_input, magnify_button, magnify_menu)
+
+    def _zoom_input(self, parent: QWidget | None = None) -> QSpinBox:
+        spin = QSpinBox(self.container if parent is None else parent)
         spin.setObjectName("CompareZoomInput")
         spin.setRange(layout.ZOOM_INPUT_MIN_PERCENT, layout.ZOOM_INPUT_MAX_PERCENT)
         spin.setSuffix("%")
@@ -537,9 +593,9 @@ class CompareTopBar(QObject):
         self._set_magnify_checks(current)
 
     def _theme_magnify_button(self, palette: ThemePalette) -> None:
-        """확대 표시 방식 메뉴 버튼 아이콘을 팔레트 글자색으로 그림"""
+        """확대 표시 방식 메뉴 버튼 아이콘을 돋보기(플러스)로 팔레트 글자색으로 그림"""
         self.magnify_button.setIcon(
-            get_icon("sliders", color=palette.media_fg, size=layout.ICON_SIZE)
+            get_icon("magnifier-plus", color=palette.media_fg, size=layout.ICON_SIZE)
         )
 
     def _read_top_margin(self) -> int:

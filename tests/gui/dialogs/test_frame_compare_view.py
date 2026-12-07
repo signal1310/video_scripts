@@ -350,14 +350,14 @@ class LoadSessionTests(_ViewCase):
     def test_default_target_is_result_and_frames_load(self) -> None:
         self.load()
         self.assertEqual(self.view._top.filename.text(), "video.mp4")
-        self.assertEqual(self.view._top.target_button.text(), "결과")
+        self.assertEqual(self.view._top.target_button.text(), "비교 결과")
         self.assertIn("원본 3840x2160", self.view._top.meta.original.text())
         self.assertIn("결과 1920x1080", self.view._top.meta.target.text())
         self.assertEqual(self.view._top.meta.time.text(), "시점 00:10.000")
         labels = [action.text() for action in self.view._top.target_menu.actions()]
         self.assertEqual(labels[0], "결과")
-        self.assertIn("1080p 축소 비교 (축소 후보)", labels)
-        self.assertIn("900p 축소 비교", labels)
+        self.assertIn("1080p 축소 (축소 후보)", labels)
+        self.assertIn("900p 축소", labels)
         self.assertIsNotNone(self.view._canvas._original)
         self.assertTrue(self.view._stage.overlay.isHidden())
         self.assertEqual(self.extractor.calls[0][2], 10.0)
@@ -458,7 +458,7 @@ class LoadSessionTests(_ViewCase):
         self.assertFalse(self.view._top.score.isHidden())
         self.assertEqual(self.view._top.score.text(), "화질 분석 1080p: VMAF 98.7, SSIM 0.9983")
         self.assertIn("VMAF는 100에 가까울수록", self.view._top.score.toolTip())
-        self.assertEqual(self.view._top.target_button.text(), "1080p 축소 비교")
+        self.assertEqual(self.view._top.target_button.text(), "비교 1080p 축소")
 
     def test_plan_without_target_shows_error_overlay(self) -> None:
         plan = ComparePlan(
@@ -488,7 +488,7 @@ class LoadSessionTests(_ViewCase):
         self.view.set_target("1080p")
         _wait(self.view)
         self.assertIn("축소", self.view._top.meta.target.toolTip())
-        self.assertEqual(self.view._top.target_button.text(), "1080p 축소 비교")
+        self.assertEqual(self.view._top.target_button.text(), "비교 1080p 축소")
 
     def test_notice_area_starts_below_the_top_inset(self) -> None:
         self.load()
@@ -1348,6 +1348,57 @@ class OutputControlTests(_ViewCase):
         self.load(evaluation=self.evaluation())
         self.view._apply_selected_target()
         self.assertEqual(self.applied, [])
+
+    def test_output_menu_excludes_encode_designation(self) -> None:
+        """비교 창 출력 드롭다운에는 `인코딩 지정` 항목이 없는지 검증"""
+        from src.gui.menus.manual_target_menu import ENCODE_DESIGNATION_LABEL
+
+        self.load(evaluation=self.evaluation())
+        texts = [
+            action.text().split("\t")[0]
+            for action in self.view._top.output_menu.actions()
+            if not action.isSeparator()
+        ]
+        self.assertNotIn(ENCODE_DESIGNATION_LABEL, texts)
+
+    def test_encode_designation_target_shows_the_automatic_text(self) -> None:
+        """직접 지정이 인코딩 지정 키면 출력 버튼이 자동 문구를 보이고, 규격 항목은 자동만 체크되는지 검증"""
+        from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY
+        from src.gui.menus.manual_target_menu import ENCODE_DESIGNATION_LABEL
+
+        self.load(evaluation=self.evaluation(manual_target=ENCODE_DESIGNATION_KEY))
+        top = self.view._top
+        self.assertEqual(top.output_button.text(), "출력 자동 (1080p)")
+        checked = [
+            action.text().split("\t")[0]
+            for action in top.output_menu.actions()
+            if action.isChecked()
+        ]
+        self.assertEqual(checked, ["자동"])
+        self.assertNotIn(ENCODE_DESIGNATION_LABEL, [a.text() for a in top.output_menu.actions()])
+
+    def test_auto_on_an_encode_designated_row_does_nothing(self) -> None:
+        """직접 지정이 인코딩 지정이면 이미 자동으로 보이므로 자동 선택이 표를 지우지 않는지 검증"""
+        from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY
+
+        ev = self.evaluation(manual_target=ENCODE_DESIGNATION_KEY)
+        self.load(evaluation=ev)
+        notices: list[str] = []
+        self.view.notice_requested.connect(notices.append)
+        self.view._apply_output(None)
+        self.assertEqual(self.applied, [])
+        self.assertEqual(notices, [])
+        self.assertEqual(self.view._evaluation, ev)
+
+    def test_auto_on_a_tier_row_still_clears_the_manual_target(self) -> None:
+        """직접 지정이 규격 키인 행에서는 자동 선택이 여전히 지정을 지우는지 검증"""
+        ev = self.evaluation(manual_target="720p")
+        self.load(evaluation=ev)
+        self.view._apply_output(None)
+        self.assertEqual(self.applied, [(ev, None)])
+        updated = self.view._evaluation
+        assert updated is not None
+        self.assertIsNone(updated.manual_target)
 
     def test_open_output_menu_blocks_auto_hide(self) -> None:
         self.load(evaluation=self.evaluation())

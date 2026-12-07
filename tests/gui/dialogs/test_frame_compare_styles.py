@@ -33,7 +33,8 @@ class StylesheetTests(unittest.TestCase):
         for rule in (output_rule, apply_rule):
             self.assertIn(f"color: {DARK_PALETTE.media_fg};", rule)
             self.assertIn(f"background: {DARK_PALETTE.media_overlay_bg};", rule)
-            self.assertIn(f"border: 1px solid {DARK_PALETTE.media_track};", rule)
+        self.assertIn(f"border: 1px solid {DARK_PALETTE.action_primary_border};", output_rule)
+        self.assertIn(f"border: 1px solid {DARK_PALETTE.media_track};", apply_rule)
         self.assertIn(
             "QToolButton#CompareOutputButton::menu-indicator { image: none; width: 0px; }", sheet
         )

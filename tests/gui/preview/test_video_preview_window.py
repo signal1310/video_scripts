@@ -494,7 +494,7 @@ class PreviewMagnifyFilterPanelTests(GuiTestCase):
         self.assertEqual(combo.accessibleName(), "확대 표시 방식")
         self.assertEqual(
             combo.toolTip(),
-            "이웃 화소를 섞어 매끈하게 키웁니다. 윤곽이 조금 흐려집니다.",
+            "쌍선형(Bilinear) 보간입니다. 이웃 화소를 섞어 매끈하게 키웁니다. 윤곽이 조금 흐려집니다.",
         )
         self.assertEqual(combo.currentData(), "bilinear")
         self.assertEqual(
@@ -504,7 +504,7 @@ class PreviewMagnifyFilterPanelTests(GuiTestCase):
         combo.setCurrentIndex(combo.findData("lanczos"))
         self.assertEqual(state.compare_magnify_filter, "lanczos")
         self.assertEqual(len(changes), 1)
-        self.assertEqual(combo.toolTip(), "가장 또렷하게 키웁니다. 윤곽 주변에 얇은 테두리가 생길 수 있습니다.")
+        self.assertEqual(combo.toolTip(), "란초스(Lanczos) 보간입니다. 가장 또렷하게 키웁니다. 윤곽 주변에 얇은 테두리가 생길 수 있습니다.")
 
     def test_refresh_reads_the_state_without_emitting_change(self) -> None:
         """새로 고침이 콤보 값과 툴팁을 저장값에 맞추고 변경 신호는 내보내지 않는지 검증"""
@@ -515,7 +515,7 @@ class PreviewMagnifyFilterPanelTests(GuiTestCase):
         self.assertEqual(panel._combo_magnify.currentData(), "nearest")
         self.assertEqual(
             panel._combo_magnify.toolTip(),
-            "화소를 네모 그대로 키웁니다. 1:1 픽셀 비교에 알맞습니다.",
+            "최근접(Nearest) 보간입니다. 화소를 네모 그대로 키웁니다. 1:1 픽셀 비교에 알맞습니다.",
         )
         self.assertEqual(changes, [])
 

@@ -207,8 +207,8 @@ class CompareTopBarTests(GuiTestCase):
         )
         self.top.rebuild_target_menu(plan)
         labels = [action.text() for action in self.top.target_menu.actions()]
-        self.assertIn("1080p 축소 비교 (축소 후보)", labels)
-        self.assertNotIn("1440p 축소 비교 (축소 후보)", labels)
+        self.assertIn("1080p 축소 (축소 후보)", labels)
+        self.assertNotIn("1440p 축소 (축소 후보)", labels)
         action = next(a for a in self.top.target_menu.actions() if a.data() == "1080p")
         self.assertTrue(action.isChecked())
         action.trigger()
@@ -232,7 +232,7 @@ class CompareTopBarTests(GuiTestCase):
         )
         checked = [action.data() for action in actions if action.isChecked()]
         self.assertEqual(checked, ["bicubic"])
-        self.assertEqual(actions[0].toolTip(), "화소를 네모 그대로 키웁니다. 1:1 픽셀 비교에 알맞습니다.")
+        self.assertEqual(actions[0].toolTip(), "최근접(Nearest) 보간입니다. 화소를 네모 그대로 키웁니다. 1:1 픽셀 비교에 알맞습니다.")
         actions[0].trigger()
         self.assertEqual(self.magnify_changes, ["nearest"])
         checked = [action.data() for action in actions if action.isChecked()]
@@ -409,9 +409,74 @@ class CompareTopBarTests(GuiTestCase):
         self.top.apply_theme(LIGHT_PALETTE)
         self.assertFalse(self.top.collapse_button.icon().isNull())
         self.assertFalse(self.top.target_button.icon().isNull())
+        self.assertFalse(self.top.output_button.icon().isNull())
+        self.assertFalse(self.top.magnify_button.icon().isNull())
+        self.assertFalse(self.top.arrow_icon.pixmap().isNull())
         self.stage.canvas.resize(500, 300)
         QApplication.sendEvent(self.stage.canvas, QEvent(QEvent.Type.Resize))
         self.assertLessEqual(self.top.container.width(), max(self.stage.canvas.width(), 1))
+
+    def test_row1_keeps_only_view_controls(self) -> None:
+        """1줄은 파일명, 모드, 배율 상자, 접기 버튼만 담고 비교 버튼은 없는지 검증"""
+        row1 = self.top.first_row
+        widgets: list[QWidget | None] = []
+        for index in range(row1.count()):
+            item = row1.itemAt(index)
+            assert item is not None
+            widgets.append(item.widget())
+        self.assertIn(self.top.filename, widgets)
+        self.assertIn(self.top.mode_buttons["split"].parentWidget(), widgets)
+        self.assertIn(self.top.zoom_group, widgets)
+        self.assertIn(self.top.collapse_button, widgets)
+        self.assertNotIn(self.top.target_button, widgets)
+        self.assertNotIn(self.top.output_button, widgets)
+
+    def test_row2_orders_target_arrow_output_and_apply(self) -> None:
+        """2줄이 메타 다음에 비교, 화살표, 출력, 지정 버튼 순서로 놓이는지 검증"""
+        row2 = self.top.second_row
+        order: list[QWidget] = []
+        for index in range(row2.count()):
+            item = row2.itemAt(index)
+            assert item is not None
+            widget = item.widget()
+            if widget is not None:
+                order.append(widget)
+        target_index = order.index(self.top.target_button)
+        self.assertLess(target_index, order.index(self.top.arrow_icon))
+        self.assertLess(order.index(self.top.arrow_icon), order.index(self.top.output_button))
+        self.assertLess(order.index(self.top.output_button), order.index(self.top.apply_output_button))
+
+    def test_magnify_button_sits_inside_the_zoom_group(self) -> None:
+        """확대 표시 방식 버튼이 배율 상자 안에 들어 있는지 검증"""
+        self.assertEqual(self.top.magnify_button.parent(), self.top.zoom_group)
+        self.assertEqual(self.top.zoom_input.parent(), self.top.zoom_group)
+
+    def test_row1_fits_a_narrow_korean_window(self) -> None:
+        """한글 720px 폭 창에서도 1줄 고정 조작이 넘치지 않는지 측정으로 검증(오프스크린은 글자가 네모)
+
+        - 상단 바는 캔버스 폭을 따라가므로, 720px 창의 캔버스 폭에서 무대 틀 좌우 여백과 상단 바 여백을 뺀 값과 비교
+        """
+        from src.gui.dialogs.frame_compare_styles import build_compare_qss
+        from src.gui.styles.palettes import DARK_PALETTE
+
+        self.top.apply_theme(DARK_PALETTE)
+        self.window.setStyleSheet(build_compare_qss(DARK_PALETTE))
+        wrap = self.stage.canvas.parentWidget()
+        assert wrap is not None
+        wrap_layout = wrap.layout()
+        assert wrap_layout is not None
+        wrap_margins = wrap_layout.contentsMargins()
+        side_margins = wrap_margins.left() + wrap_margins.right()
+        canvas_width = layout.WINDOW_MIN_WIDTH_PX - side_margins
+        container_layout = self.top.container.layout()
+        assert container_layout is not None
+        bar_margins = container_layout.contentsMargins()
+        available = canvas_width - bar_margins.left() - bar_margins.right()
+        self.assertGreater(available, 0)
+        _APP.processEvents()
+        self.assertLessEqual(self.top.first_row.minimumSize().width(), available)
+
+
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from PyQt6.QtCore import QEvent, QObject, Qt
 from PyQt6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-from src.core.analysis.frame_compare import ZOOM_FIT
+from src.core.analysis.frame_compare import ZOOM_FIT, FrameSource
 from src.gui.dialogs.frame_compare_canvas import (
     MODE_SIDE,
     MODE_SPLIT,
@@ -28,7 +28,14 @@ WINDOW_MIN_HEIGHT_PX: int = 520
 CANVAS_MIN_HEIGHT_PX: int = 300
 ICON_SIZE: int = 16
 BUTTON_SIZE: int = 28
-TARGET_MENU_TIP: str = "비교할 대상을 고릅니다."
+ARROW_ICON_SIZE: int = 14
+TARGET_MENU_TIP: str = (
+    "원본과 나란히 볼 화면을 고릅니다. 결과 파일이나, 원본을 그 해상도로 줄였다 되돌린 화면을 볼 수 있습니다. "
+    "보기만 하며 저장되지 않습니다."
+)
+TARGET_LABEL_PREFIX: str = "비교 "
+COMPARE_TARGET_LABEL_TEMPLATE: str = "{tier} 축소"
+
 MODE_TIPS: dict[str, str] = {
     MODE_SPLIT: "세로 분할선을 드래그해 원본과 비교 대상을 나눠 봅니다.",
     MODE_TOGGLE: "같은 자리에서 원본과 비교 대상을 바꿔 봅니다. 마우스를 누르고 있는 동안에는 원본이 보입니다.",
@@ -48,19 +55,20 @@ ZOOM_TIPS: dict[str, str] = {
 ZOOM_BADGE_TIP: str = "현재 화면 배율입니다. 마우스 휠로 바꾸거나 10%~800% 값을 직접 입력할 수 있습니다."
 ZOOM_INPUT_MIN_PERCENT: int = 10
 ZOOM_INPUT_MAX_PERCENT: int = 800
-ZOOM_INPUT_WIDTH_PX: int = 76
+ZOOM_INPUT_WIDTH_PX: int = 48
 COLLAPSE_TIP: str = "상단 조작 바를 접어 영상을 넓게 봅니다."
 EXPAND_TIP: str = "상단 조작 바를 다시 펼칩니다."
 OUTPUT_LABEL_PREFIX: str = "출력 "
 OUTPUT_MENU_TIP: str = (
-    "이 영상의 출력 해상도를 직접 지정합니다. "
+    "이 영상을 인코딩할 해상도를 정합니다. 자동은 화질 분석 판정을 따르고, "
+    "규격을 고르면 표에 직접 지정으로 저장됩니다(되돌리기 가능). "
     "화질 분석에서 잰 축소 후보 규격은 (축소 후보)로 표시합니다."
 )
 OUTPUT_UNAVAILABLE_TIP: str = "표에 판정 결과가 있어야 출력 해상도를 지정할 수 있습니다."
 APPLY_OUTPUT_NAME: str = "이 규격으로 지정"
 APPLY_OUTPUT_TIP_TEMPLATE: str = "지금 비교 중인 {tier} 규격을 이 영상의 출력 해상도로 지정합니다."
 APPLY_OUTPUT_SAME_TIP_TEMPLATE: str = "이미 {tier} 규격으로 적용되어 있습니다 ({reason})."
-APPLY_OUTPUT_RESULT_TIP: str = "결과 파일을 비교할 때는 규격을 지정할 수 없습니다. 축소 비교를 선택해 주세요."
+APPLY_OUTPUT_RESULT_TIP: str = "결과 파일을 비교할 때는 규격을 지정할 수 없습니다. 축소 항목을 선택해 주세요."
 APPLY_OUTPUT_BLOCKED_TIP: str = "예외 규칙 대상이거나 HDR 영상은 출력 해상도를 지정하지 않습니다."
 APPLY_OUTPUT_NO_EVAL_TIP: str = "표에 판정 결과가 있어야 출력 해상도를 지정할 수 있습니다."
 GUIDE_TITLE: str = "화질 비교 창 단축키"
@@ -108,6 +116,17 @@ RESULT_PATH_TIP: str = "결과 파일: {path}"
 LOADING_TEXT: str = "프레임을 불러오는 중..."
 ERROR_TITLE: str = "프레임을 불러오지 못했습니다."
 PILL_MARGIN_PX: int = 10
+
+
+def compare_target_name(target: FrameSource) -> str:
+    """비교 드롭다운 항목과 버튼에 쓰는 이름, 결과는 `결과`, 축소는 `{규격} 축소`
+
+    - 캔버스 라벨(`FrameSource.label`, `{규격} 축소 비교`)은 그대로 두고 메뉴와 버튼 문구만 짧게 씀
+    """
+    tier = target.tier
+    if tier is None:
+        return target.label
+    return COMPARE_TARGET_LABEL_TEMPLATE.format(tier=tier.display)
 
 
 @dataclass(frozen=True, slots=True)

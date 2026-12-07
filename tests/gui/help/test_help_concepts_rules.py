@@ -67,7 +67,7 @@ class HelpConceptsRulesTests(unittest.TestCase):
         )
         self.assertIn(f"<b>{expected_kbps:,} kbps</b>", html)
         self.assertIn(f"<b>{base_target:,} kbps</b>", html)
-        # - 기준 해상도와 FPS를 바꾸면 문구의 기준 영상도 그 값으로 바뀌는지 확인
+        # - 기준 영상 구역의 해상도와 FPS를 바꾸면 문구의 기준 영상도 그 값으로 바뀌는지 확인
         cfg.bitrate_model.base_width = 1920
         cfg.bitrate_model.base_height = 1080
         cfg.bitrate_model.base_fps = 60.0
@@ -75,7 +75,7 @@ class HelpConceptsRulesTests(unittest.TestCase):
         self.assertIn(
             "기준 영상 구역의 해상도와 FPS(1920x1080, 60fps)를 지닌 기준 영상", resized
         )
-        # - 기준 목표 비트레이트를 바꾸면 표시도 그 값에서 다시 계산되는지 확인
+        # - 목표 비트레이트를 바꾸면 표시도 그 값에서 다시 계산되는지 확인
         cfg.bitrate_model.base_target_kbps = 1600
         other = internal_thresholds_html(LIGHT_PALETTE, cfg)
         other_kbps = round(

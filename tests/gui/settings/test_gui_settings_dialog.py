@@ -854,7 +854,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         )
 
     def test_base_target_change_refreshes_the_expected_bitrate(self) -> None:
-        """기준 목표 비트레이트를 바꾸면 같은 화질 기준값의 예상 출력 비트레이트 표시가 새 값 기준이 되는지 검증"""
+        """목표 비트레이트를 바꾸면 같은 화질 기준값의 예상 출력 비트레이트 표시가 새 값 기준이 되는지 검증"""
         dialog, _root, _state_path = self._isolated_dialog()
         link = dialog.criteria_panel.baseline_link
         quality = dialog._cfg.encode.baseline_cq
@@ -903,7 +903,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         self.assertEqual(dialog._cfg.bitrate_model.base_target_kbps, 1000)
 
     def test_basis_resolution_change_refreshes_the_bitrate_descriptions(self) -> None:
-        """기준 해상도와 FPS를 바꾸면 기준 영상 문구와 툴팁이 그 값으로 다시 만들어지는지 검증"""
+        """기준 영상 구역의 해상도와 FPS를 바꾸면 기준 영상 문구와 툴팁이 그 값으로 다시 만들어지는지 검증"""
         dialog, _root, _state_path = self._isolated_dialog()
         row = dialog.criteria_panel.standard_rows[EXPECTED_BITRATE_ROW_KEY]
         target_row = dialog.criteria_panel.standard_rows["analysis.bitrate_model.base_target_kbps"]

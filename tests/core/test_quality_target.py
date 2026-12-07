@@ -370,7 +370,7 @@ class TestExpectedOutputBitrate(unittest.TestCase):
         self.assertEqual(quality_for_expected_output_kbps(float("inf")), BASELINE_CQ_DEFAULT)
 
     def test_default_base_target_keeps_the_reference_numbers(self) -> None:
-        """기준 목표 비트레이트를 주지 않으면 모델 기준 상수와 같은 값을 씀을 검증
+        """목표 비트레이트를 주지 않으면 모델 기준 상수와 같은 값을 씀을 검증
 
         - 설정 기본값(1500 kbps)에서 hevc_nvenc cq 22.0의 예상 출력은 4875 kbps
         """
@@ -388,7 +388,7 @@ class TestExpectedOutputBitrate(unittest.TestCase):
         )
 
     def test_configured_base_target_scales_the_expected_output(self) -> None:
-        """설정의 기준 목표 비트레이트가 예상 출력 비트레이트를 그 비율만큼 키움을 검증"""
+        """설정의 목표 비트레이트가 예상 출력 비트레이트를 그 비율만큼 키움을 검증"""
         self.assertAlmostEqual(
             expected_output_kbps_for_quality(BASELINE_CQ_DEFAULT, "hevc_nvenc", 3000),
             2 * REFERENCE_OUTPUT_TARGET_KBPS * encoder_size_factor("hevc_nvenc"),
@@ -402,7 +402,7 @@ class TestExpectedOutputBitrate(unittest.TestCase):
                 self.assertAlmostEqual(doubled / plain, 2.0, delta=1e-9)
 
     def test_configured_base_target_round_trips_within_tenth_of_a_cq_step(self) -> None:
-        """기준 목표 비트레이트를 3000으로 둔 경우에도 왕복 오차가 0.1 CQ 이하임을 검증"""
+        """목표 비트레이트를 3000으로 둔 경우에도 왕복 오차가 0.1 CQ 이하임을 검증"""
         for encoder in (None, *ENCODER_SIZE_FACTORS):
             for baseline_cq in self._CQ_STEPS:
                 with self.subTest(encoder=encoder, baseline_cq=baseline_cq):

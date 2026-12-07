@@ -47,7 +47,7 @@ class HelpConceptsExampleTests(unittest.TestCase):
         self.assertAlmostEqual(doubled, 2.0**bm.area_scaling_exponent)
 
     def test_fps_factor_ignores_the_hysteresis_band(self) -> None:
-        """기준 FPS 근처는 1.0이고 크게 넘으면 지수를 따르는지 검증"""
+        """기준 영상의 FPS 근처는 1.0이고 크게 넘으면 지수를 따르는지 검증"""
         bm = ClassifierConfig().bitrate_model
         self.assertEqual(fps_factor(bm, bm.base_fps), 1.0)
         self.assertAlmostEqual(

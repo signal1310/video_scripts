@@ -92,6 +92,21 @@ class GuiTestCaseCleanupTests(unittest.TestCase):
         shared[0].deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
+    def test_child_window_of_disposed_parent_is_also_deleted(self) -> None:
+        """부모 위젯을 지워 자식 창이 최상위로 바뀌면 그 창도 같은 정리에서 지우는지 검증
+
+        - 미리 보기 창은 소유자 위젯이 지워질 때 부모를 놓아 최상위 창으로 남음
+        - 첫 회차의 정리 대상에는 없던 창이라 다시 훑지 않으면 프로세스에 남음
+        """
+        before = snapshot_top_level_widgets()
+        parent = QWidget()
+        child = QWidget(parent, Qt.WindowType.Window)
+
+        dispose_new_top_level_widgets(before)
+
+        self.assertTrue(sip.isdeleted(parent))
+        self.assertTrue(sip.isdeleted(child))
+
     def test_media_sources_are_released_before_dispose(self) -> None:
         """정리 대상 위젯의 재생기 소스가 파괴 전에 비워지는지 검증
 

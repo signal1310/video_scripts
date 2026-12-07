@@ -24,7 +24,7 @@ from src.gui.dialogs.exception_rules_dialog import ExceptionRulesDialog
 from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.widgets import floating_popup as popup_module
-from tests._gui_helpers import GuiTestCase
+from tests._gui_helpers import GuiTestCase, wait_until
 
 _APP = QApplication.instance() or QApplication([])
 # - PyQt6 스텁이 QTest.mouseClick을 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
@@ -563,8 +563,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         _APP.processEvents()
         dlg.input_rule.setText("v.")
         dlg.input_rule.setCursorPosition(2)
-        _APP.processEvents()
-        self.assertTrue(dlg.completer.is_open)
+        self.assertTrue(wait_until(lambda: dlg.completer.is_open))
         self.assertTrue(
             dlg.completer.eventFilter(
                 dlg.input_rule,

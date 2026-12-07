@@ -28,7 +28,7 @@ from src.gui.widgets.row_group_menu import (
     row_group_button_padding_style,
     set_highlighted_action,
 )
-from tests._gui_helpers import GuiTestCase
+from tests._gui_helpers import GuiTestCase, wait_until
 
 _APP = QApplication.instance() or QApplication([])
 # - PyQt6 스텁이 QTest 정적 메서드를 인스턴스 메서드로 선언해 형식 검사가 실패하므로 호출 가능한 형태로 받음
@@ -235,7 +235,7 @@ class TestRowGroupMenuInFilterBar(GuiTestCase):
         bar.row_group_selected.connect(selected.append)
         bar._row_group_menu.popup(bar.mapToGlobal(bar.rect().bottomLeft()))
         _APP.processEvents()
-        self.assertTrue(bar._row_group_menu.isVisible())
+        self.assertTrue(wait_until(bar._row_group_menu.isVisible))
 
         _send_key_click(bar._row_group_menu, Qt.Key.Key_Down)
         _APP.processEvents()

@@ -303,8 +303,11 @@ class PreviewControllerTests(GuiTestCase):
         self.assertEqual(table.current, 1)
 
 
-class VideoPreviewWindowTests(unittest.TestCase):
-    """위아래 방향키의 목록 이동 요청, 좌우 방향키 구간 이동, 영상 교체, Space와 Esc 닫기를 검증"""
+class VideoPreviewWindowTests(GuiTestCase):
+    """위아래 방향키의 목록 이동 요청, 좌우 방향키 구간 이동, 영상 교체, Space와 Esc 닫기를 검증
+
+    - 남긴 창을 테스트 뒤 지우도록 GuiTestCase를 상속함
+    """
 
     def setUp(self) -> None:
         self.paths = _make_videos(self, 3)
@@ -415,8 +418,11 @@ def _wait_until(predicate: Callable[[], bool], timeout_seconds: float) -> bool:
     return predicate()
 
 
-class PreviewEndOfMediaTests(unittest.TestCase):
-    """끝까지 재생된 뒤에도 프레임이 유지되고, 이후 탐색 때 프레임이 다시 출력되는지 실제 영상으로 검증"""
+class PreviewEndOfMediaTests(GuiTestCase):
+    """끝까지 재생된 뒤에도 프레임이 유지되고, 이후 탐색 때 프레임이 다시 출력되는지 실제 영상으로 검증
+
+    - 남긴 창을 테스트 뒤 지우도록 GuiTestCase를 상속함
+    """
 
     def test_end_holds_last_frame_seek_back_works_and_play_restarts(self) -> None:
         clip = _make_clip(self, duration_seconds=1)
@@ -465,8 +471,11 @@ class PreviewEndOfMediaTests(unittest.TestCase):
             self.assertTrue(_wait_until(lambda: player.position() < half, _END_TIMEOUT_SECONDS))
 
 
-class PreviewEndSeekRegressionTests(unittest.TestCase):
-    """끝 도달 뒤 구간 이동 키와 재생이 같은 영상을 이어 쓰고 표 행을 바꾸지 않는지 검증"""
+class PreviewEndSeekRegressionTests(GuiTestCase):
+    """끝 도달 뒤 구간 이동 키와 재생이 같은 영상을 이어 쓰고 표 행을 바꾸지 않는지 검증
+
+    - 남긴 창을 테스트 뒤 지우도록 GuiTestCase를 상속함
+    """
 
     def _window_with_clip(self) -> tuple[VideoPreviewWindow, QMediaPlayer, str, list[int], list[str]]:
         clip = _make_clip(self, duration_seconds=2)
@@ -759,8 +768,11 @@ class PreviewControllerInfoTests(GuiTestCase):
         self.assertEqual(len(self.saved), 1)
 
 
-class PlaybackRateAndLargeSeekTests(unittest.TestCase):
-    """배속 메뉴와 저장, 플레이어 반영, Shift 좌우키의 큰 구간 이동을 검증"""
+class PlaybackRateAndLargeSeekTests(GuiTestCase):
+    """배속 메뉴와 저장, 플레이어 반영, Shift 좌우키의 큰 구간 이동을 검증
+
+    - 남긴 창을 테스트 뒤 지우도록 GuiTestCase를 상속함
+    """
 
     def setUp(self) -> None:
         self.state = UiState()
@@ -889,8 +901,11 @@ class PreviewPinTests(GuiTestCase):
             self.assertFalse(overlay.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
 
 
-class PreviewShortcutTests(unittest.TestCase):
-    """미리 보기 창 명령이 단축키 설정 값으로 바뀌고, 바뀐 뒤에는 기본 키가 동작하지 않는지 검증"""
+class PreviewShortcutTests(GuiTestCase):
+    """미리 보기 창 명령이 단축키 설정 값으로 바뀌고, 바뀐 뒤에는 기본 키가 동작하지 않는지 검증
+
+    - 전체 화면 상태로 남긴 창은 최상위 위젯 정리가 지우도록 GuiTestCase를 상속함
+    """
 
     def _window(self, shortcuts: dict[str, str]) -> VideoPreviewWindow:
         window = _make_window({**DEFAULT_SHORTCUTS, **shortcuts})

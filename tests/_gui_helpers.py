@@ -24,9 +24,15 @@ from src.gui.menus.menu_callbacks import MenuBarCallbacks
 MODIFIER_KEYS: tuple[Qt.Key, ...] = (Qt.Key.Key_Control, Qt.Key.Key_Shift, Qt.Key.Key_Alt, Qt.Key.Key_Meta)
 # - PyQt6 스텁이 QTest.keyRelease를 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
 _send_key_release: Callable[..., None] = QTest.keyRelease
+_qt_wait: Callable[[int], None] = cast("Callable[[int], None]", QTest.qWait)
 # - 창을 만들 때마다 FFmpeg를 하위 프로세스로 세 번 실행하는 비용을 프로세스 안에서 경로별 한 번으로 줄임
 _PROBE_TARGET: str = "src.gui.controllers.encode_coordinator.probe_ffmpeg_capability"
 _cached_probe = functools.lru_cache(maxsize=None)(probe_ffmpeg_capability)
+
+# - 창을 지울 때 자식 창이 최상위로 바뀌는 경우가 있어 몇 회 더 훑어 정리함
+# - 미리 보기 창은 소유자 위젯이 지워질 때 `PreviewOwnerTracker`가 부모를 풀어 최상위로 남으므로
+#   한 회차로 끝내면 삭제 대상 집합에 없던 창이 그대로 남음
+_DISPOSE_ROUNDS: int = 3
 
 # - 재생기 클래스의 원본 소스 지정/조회 구현. PyQt6 내장 메서드를 클래스에 그대로 되돌리면 인스턴스 호출이
 #   바인딩되지 않으므로 원본은 이 이름으로만 보관하고, 복원할 때는 아래 파이썬 래퍼를 설치한다
@@ -129,17 +135,21 @@ def dispose_new_top_level_widgets(before: set[QWidget]) -> None:
     - 기록 이전 위젯(setUpClass에서 만든 공유 창 등)은 같은 클래스의 다른 테스트가 쓰므로 남김
     - 부모가 있는 창(메뉴, 팝업)은 부모 삭제와 함께 정리되므로 따로 지우지 않음
     - 재생기 소스를 쥔 채 파괴하면 Qt FFmpeg 백엔드가 접근 위반으로 죽으므로 삭제 전에 비움
+    - 부모를 지우면 그 자식 창이 최상위로 바뀌므로(미리 보기 창의 소유자 해제) 빈 회차가 나올 때까지 다시 훑음
     """
     app = QApplication.instance()
     if not isinstance(app, QApplication):
         return
-    doomed = [widget for widget in app.topLevelWidgets() if widget not in before and widget.parentWidget() is None]
-    release_media_sources(*doomed)
-    for widget in doomed:
-        # - 소스를 놓는 사이 앞서 걸어 둔 지연 삭제가 처리되어 이미 지워진 위젯이 있음
-        if not sip.isdeleted(widget):
-            widget.deleteLater()
-    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    for _ in range(_DISPOSE_ROUNDS):
+        doomed = [widget for widget in app.topLevelWidgets() if widget not in before and widget.parentWidget() is None]
+        if not doomed:
+            return
+        release_media_sources(*doomed)
+        for widget in doomed:
+            # - 소스를 놓는 사이 앞서 걸어 둔 지연 삭제가 처리되어 이미 지워진 위젯이 있음
+            if not sip.isdeleted(widget):
+                widget.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 def release_media_sources(*roots: QWidget) -> None:
@@ -158,6 +168,22 @@ def release_media_sources(*roots: QWidget) -> None:
             continue
         player.stop()
         player.setSource(QUrl())
+
+
+def wait_until(predicate: Callable[[], bool], timeout_ms: int = 1000, step_ms: int = 10) -> bool:
+    """조건이 참이 될 때까지 이벤트 루프를 돌리며 기다림. 시간이 다하면 False
+
+    - 팝업 표시처럼 이벤트 루프가 여러 번 돌아야 끝나는 상태를 한 번의 processEvents로 단정하지 않게 함
+    - 조건 없이 시간만 흘려보내지 않도록 술어를 필수로 받음
+    """
+    waited = 0
+    while True:
+        if predicate():
+            return True
+        if waited >= timeout_ms:
+            return False
+        _qt_wait(step_ms)
+        waited += step_ms
 
 
 def release_modifier_keys() -> None:

@@ -14,19 +14,11 @@ from src.gui.main_window import MainWindow
 from src.gui.table.table_actions import MSG_MISSING_EXCLUDED, MSG_MISSING_REFRESH
 from src.service.cache import DEFAULT_CACHE_REGISTRY, TableCache
 from tests._factories import make_video
-from tests._gui_helpers import GuiTestCase, isolate_app_state
+from tests._gui_helpers import GuiTestCase, isolate_app_state, isolate_clipboard
 from tests.gui.controllers.test_external_resync import drain_scan_threads
 
 _APP = QApplication.instance() or QApplication([])
 _WAIT_SEC: float = 10.0
-
-
-def _settle(seconds: float) -> None:
-    """신호와 지연 갱신이 처리되도록 이벤트만 흘려보냄"""
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        _APP.processEvents()
-        time.sleep(0.01)
 
 
 def _wait(predicate: Callable[[], bool], timeout: float = _WAIT_SEC) -> bool:
@@ -51,6 +43,8 @@ class MissingFileWindowTests(GuiTestCase):
             with open(os.path.join(self.root, name), "wb") as f:
                 f.write(b"v")
         self.videos = [make_video(filename="a.mp4"), make_video(filename="b.mp4")]
+        # - 복사 동작이 실제 시스템 클립보드를 덮어쓰지 않도록 창 생성 전에 메모리 대역으로 바꿈
+        self.clipboard = isolate_clipboard(self)
         self.mw = MainWindow(initial_dir=self.root)
         self.addCleanup(self.mw.close)
         self.mw.set_working_directory(self.root)
@@ -86,9 +80,7 @@ class MissingFileWindowTests(GuiTestCase):
         self.mw.table_view.select_filenames({"a.mp4", "b.mp4"})
         self.mw.menu.act_copy_paths.trigger()
         status = self.mw.footer_bar.lbl_status.text()
-        clipboard = QApplication.clipboard()
-        assert clipboard is not None
-        self.assertIn("a.mp4", clipboard.text())
+        self.assertIn("a.mp4", self.clipboard.text())
         self.assertIn(MSG_MISSING_EXCLUDED.format(count=1), status)
         self.assertIn("전체 경로를 클립보드에 복사했습니다", status)
 
@@ -116,21 +108,35 @@ class TopFileAfterRemovalTests(GuiTestCase):
         videos = [make_video(filename=name) for name in names]
         mw = MainWindow(initial_dir=root)
         self.addCleanup(mw.close)
+        # - 스크롤과 뷰포트 맨 위 행은 창이 실제 크기로 배치되어야 계산되므로 보여 준 뒤 확인함
+        mw.resize(1000, 600)
+        mw.show()
         mw.set_working_directory(root)
         DEFAULT_CACHE_REGISTRY.put(root, TableCache(root, list(videos), include_keyframe=False))
         clf = mw.ensure_classifier()
         assert clf is not None
         mw.apply_report(clf.get_summary_report(ensure_keyframe=False))
         self.assertTrue(_wait(lambda: mw.table_view.proxy_model.rowCount() == len(names)))
-        mw.table_view.scrollTo(mw.table_view.group_model.index(30, 0))
-        _settle(0.2)
-        before = mw.table_view.top_visible_row_key()
+        view = mw.table_view
+        bar = view.verticalScrollBar()
+        assert bar is not None
+        self.assertTrue(_wait(lambda: bar.maximum() > 0), "표에 세로 스크롤 범위가 생기지 않음")
+        view.scrollTo(view.group_model.index(30, 0), view.ScrollHint.PositionAtTop)
+        # - 스크롤 값은 바로 정해지지만 뷰포트 맨 위 행은 레이아웃이 한 번 더 돌아야 바뀌므로
+        #   고정 시간을 흘리는 대신 맨 위 행이 실제로 자리 잡았는지 기다림
+        self.assertTrue(_wait(lambda: view.rowAt(0) == 30), "스크롤이 표에 반영되지 않음")
+        before = view.top_visible_row_key()
         assert before is not None
         os.remove(os.path.join(root, "v002.mp4"))
         mw._external_resync.request(immediate=True)
-        self.assertTrue(_wait(lambda: mw.table_view.proxy_model.rowCount() == len(names) - 1))
-        _settle(0.3)
-        after = mw.table_view.top_visible_row_key()
+        self.assertTrue(_wait(lambda: view.proxy_model.rowCount() == len(names) - 1))
+        # - 행이 빠진 뒤 기준 영상을 다시 맨 위에 놓는 스크롤도 이벤트 루프 뒤에 반영되므로
+        #   고정 시간 대기 대신 같은 영상이 맨 위에 남을 때까지 기다림
+        self.assertTrue(
+            _wait(lambda: (view.top_visible_row_key() or ("", -1))[0] == before[0]),
+            f"맨 위 영상이 {before[0]}에서 바뀜: {view.top_visible_row_key()}",
+        )
+        after = view.top_visible_row_key()
         assert after is not None
         self.assertEqual(after[0], before[0])
 

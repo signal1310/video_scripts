@@ -38,7 +38,7 @@ from src.gui.dialogs.command_history_panel import (
     video_tooltip_of,
 )
 from src.gui.dialogs.log_dialog import LogDialog, LogTab
-from tests._gui_helpers import GuiTestCase
+from tests._gui_helpers import GuiTestCase, isolate_clipboard
 
 _APP = QApplication.instance() or QApplication([])
 _BASE_TIME = datetime(2026, 11, 25, 12, 0, 0)
@@ -73,6 +73,8 @@ class CommandHistoryPanelTests(GuiTestCase):
     """표 열, 행 값, 툴팁, 단계 필터, 검색, 복사, 지우기, 빈 상태 문구를 검증"""
 
     def setUp(self) -> None:
+        # - 복사 버튼이 실제 시스템 클립보드를 덮어쓰지 않도록 패널 생성 전에 메모리 대역으로 바꿈
+        self.clipboard = isolate_clipboard(self)
         self.records: list[CommandRecord] = [
             _record(1),
             _record(2, stage=STAGE_PROBING, target="probe.mkv", elapsed=None),
@@ -214,20 +216,16 @@ class CommandHistoryPanelTests(GuiTestCase):
             selection.SelectionFlag.Select | selection.SelectionFlag.Rows,
         )
         self.assertEqual(len(self.panel.selected_command_lines()), 2)
-        clipboard = QApplication.clipboard()
-        assert clipboard is not None
-        clipboard.setText("")
         self.panel.btn_copy.click()
         self.assertEqual(
-            clipboard.text(),
+            self.clipboard.text(),
             "\n".join([_record(1).display, _record(3, target="A&B.mp4").display]),
         )
-        self.assertIn('"C:/work/A&B.mp4"', clipboard.text())
+        self.assertIn('"C:/work/A&B.mp4"', self.clipboard.text())
 
     def test_copy_button_without_selection_keeps_clipboard(self) -> None:
         """선택이 없으면 복사 버튼이 클립보드를 바꾸지 않는지 검증"""
-        clipboard = QApplication.clipboard()
-        assert clipboard is not None
+        clipboard = self.clipboard
         clipboard.setText("기존 내용")
         self.panel.btn_copy.click()
         self.assertEqual(clipboard.text(), "기존 내용")

@@ -8,17 +8,19 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6 import sip
 from PyQt6.QtCore import QCoreApplication, QEvent, Qt, QUrl
-from PyQt6.QtGui import QGuiApplication, QKeyEvent
+from PyQt6.QtGui import QClipboard, QGuiApplication, QKeyEvent
 from PyQt6.QtMultimedia import QMediaPlayer
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from tests._gui_helpers import (
     _ORIGINAL_SOURCE,
+    FakeClipboard,
     GuiTestCase,
     _guarded_set_source,
     _real_set_source,
     _real_source,
     dispose_new_top_level_widgets,
+    isolate_clipboard,
     real_media_playback,
     release_media_sources,
     snapshot_top_level_widgets,
@@ -217,6 +219,40 @@ class GuiTestCaseCleanupTests(unittest.TestCase):
         self.assertEqual(len(result.failures), 1)
         self.assertIn("수식키", result.failures[0][1])
         self.assertEqual(QGuiApplication.keyboardModifiers(), Qt.KeyboardModifier.NoModifier)
+
+
+class ClipboardIsolationTests(unittest.TestCase):
+    """클립보드 격리 헬퍼가 실제 시스템 클립보드를 건드리지 않고 테스트 뒤에 되돌리는지 검증"""
+
+    def test_isolate_clipboard_swaps_in_a_memory_fake_and_restores_after_run(self) -> None:
+        """대역으로 바뀐 클립보드에 쓴 값이 메모리에만 남고, 테스트가 끝나면 원래 클립보드로 돌아오는지 검증"""
+        seen: list[FakeClipboard] = []
+
+        class UsesFakeClipboardProbe(GuiTestCase):
+            """헬퍼가 돌려준 대역에 값을 쓰는 가짜 케이스"""
+
+            def test_writes_to_the_fake_clipboard(self) -> None:
+                """대역이 실제 클립보드를 대신하고 있는지 확인한 뒤 값을 씀"""
+                fake = isolate_clipboard(self)
+                seen.append(fake)
+                self.assertIs(QApplication.clipboard(), fake)
+                fake.setText("가짜 내용")
+
+        result = unittest.TestResult()
+        UsesFakeClipboardProbe("test_writes_to_the_fake_clipboard").run(result)
+        self.assertEqual(result.errors, [])
+        self.assertEqual(result.failures, [])
+        self.assertEqual(seen[0].text(), "가짜 내용")
+        self.assertIsNot(QApplication.clipboard(), seen[0])
+        self.assertIsInstance(QApplication.clipboard(), QClipboard)
+
+    def test_fake_clipboard_starts_empty_and_keeps_only_text(self) -> None:
+        """대역이 빈 텍스트로 시작해 마지막으로 지정한 값만 돌려주는지 검증"""
+        fake = FakeClipboard()
+        self.assertEqual(fake.text(), "")
+        fake.setText("첫 값")
+        fake.setText("둘째 값")
+        self.assertEqual(fake.text(), "둘째 값")
 
 
 if __name__ == "__main__":

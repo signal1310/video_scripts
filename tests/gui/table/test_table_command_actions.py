@@ -16,6 +16,7 @@ from src.gui.table.table_command_actions import (
 )
 from src.gui.table.table_model import VideoTableModel
 from tests._factories import make_eval, make_video
+from tests._gui_helpers import isolate_clipboard
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 _APP = QApplication.instance() or QApplication([])
@@ -143,8 +144,7 @@ class PreservedRowsAreNotCopiedTests(unittest.TestCase):
         ]
         model.set_data_source(preserved, root_dir="work")
         footer = _Footer()
-        clipboard = QApplication.clipboard()
-        assert clipboard is not None
+        clipboard = isolate_clipboard(self)
         clipboard.setText("sentinel")
 
         count = copy_ffmpeg_commands(model, preserved, _Window(footer))

@@ -36,7 +36,7 @@ from src.gui.table.table_context_menu import (
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.table_tooltips import set_scale_override_provider
 from tests._factories import make_eval, make_video
-from tests._gui_helpers import GuiTestCase
+from tests._gui_helpers import GuiTestCase, isolate_clipboard
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 _APP = QApplication.instance() or QApplication([])
@@ -369,6 +369,8 @@ class TestRowContextMenuCopyFeedback(unittest.TestCase):
 
     def setUp(self) -> None:
         """상태 줄을 가진 최상위 창 안에 표 뷰 대역 호스트를 둠"""
+        # - 복사 항목이 실제 시스템 클립보드를 덮어쓰지 않도록 창 생성 전에 메모리 대역으로 바꿈
+        self.clipboard = isolate_clipboard(self)
         self.window = _TopLevelWindow(_Footer())
         self.host = _Host(self.window)
         self.addCleanup(self.host.filter_header.close)
@@ -392,8 +394,7 @@ class TestRowContextMenuCopyFeedback(unittest.TestCase):
 
     def test_skipped_targets_leave_the_clipboard_and_report_no_command(self) -> None:
         """모든 선택 영상이 건너뛰면 클립보드를 그대로 두고 복사할 명령이 없음을 알림"""
-        clipboard = QApplication.clipboard()
-        assert clipboard is not None
+        clipboard = self.clipboard
         clipboard.setText("sentinel")
         with patch.object(self.host.table_model, "planned_command_line", return_value=None):
             actions = self._row_menu([self.clicked, self.other])

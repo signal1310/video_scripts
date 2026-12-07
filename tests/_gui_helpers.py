@@ -255,6 +255,34 @@ class GuiTestCase(unittest.TestCase):
         return result
 
 
+class FakeClipboard:
+    """시스템 클립보드 대신 텍스트만 메모리에 보관하는 대역"""
+
+    def __init__(self) -> None:
+        self._text: str = ""
+
+    def text(self) -> str:
+        """마지막으로 지정한 텍스트 반환"""
+        return self._text
+
+    def setText(self, text: str) -> None:
+        """텍스트를 메모리에만 기록"""
+        self._text = text
+
+
+def isolate_clipboard(case: unittest.TestCase) -> FakeClipboard:
+    """테스트 동안 `QApplication.clipboard`를 메모리 대역으로 바꾸고 끝나면 되돌림
+
+    - 실제 시스템 클립보드를 읽거나 덮어쓰지 않아 다른 테스트와 사용자의 클립보드 내용을 건드리지 않음
+    - 클립보드 클래스는 `QApplication`이 아니라 `QGuiApplication`에 있어 상속 조회되는 클래스 속성을 바꿈
+    """
+    fake = FakeClipboard()
+    patcher = patch.object(QGuiApplication, "clipboard", return_value=fake)
+    patcher.start()
+    case.addCleanup(patcher.stop)
+    return fake
+
+
 def isolate_app_state(case: unittest.TestCase, root: str) -> None:
     """설정 JSON, 작업 폴더 기록, 분석 캐시 DB 경로를 지정 폴더 아래로 돌리고 테스트 종료 시 복원"""
     targets = {

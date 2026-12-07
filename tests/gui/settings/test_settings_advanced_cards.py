@@ -24,11 +24,13 @@ from src.gui.settings.baseline_bitrate_link import (
     QUALITY_STEP,
     bitrate_range_for_encoder,
 )
+from src.gui.settings.bitrate_explainer import IntentGuide
 from src.gui.settings.collapsible_section import CollapsibleSection
 from src.gui.settings.resolution_pair_editor import ResolutionSettingRow
 from src.gui.settings.setting_row import SettingRow
 from src.gui.settings.settings_advanced_cards import (
     MAX_RESOLUTION_BASIS_TOOLTIPS,
+    REFERENCE_SECTION_TOOLTIP,
     build_bitrate_base_card,
     build_codecs_card,
     build_console_card,
@@ -169,12 +171,14 @@ class BitrateBaseCardTests(unittest.TestCase):
         )
         self.assertNotIn("100 kbps", desc)
 
-    def test_basis_rows_are_inside_an_expanded_reference_section(self) -> None:
-        """기준 영상 값이 기본으로 펼친 기준 영상 구역 안에 있고 부제를 두지 않는지 검증"""
+    def test_basis_rows_are_inside_a_collapsed_reference_section(self) -> None:
+        """기준 영상 값이 기본으로 접힌 기준 영상 구역 안에 있고 부제를 두지 않는지 검증"""
         section = self.card.findChild(CollapsibleSection)
         assert section is not None
         self.assertEqual(section.lbl_title.text(), "기준 영상")
-        self.assertTrue(section.is_expanded())
+        # - 구역은 접힌 채 시작하고, 접힌 헤더 줄에 구역 내용 요약을 그대로 보여 줌
+        self.assertFalse(section.is_expanded())
+        self.assertIsNotNone(section.lbl_summary)
         # - TERMINOLOGY.md에 없는 부제는 두지 않음
         self.assertFalse(hasattr(section, "lbl_sub"))
         for key in (
@@ -186,6 +190,43 @@ class BitrateBaseCardTests(unittest.TestCase):
         ):
             with self.subTest(key=key):
                 self.assertTrue(section.isAncestorOf(self.rows[key]))
+
+    def test_reference_section_header_explains_the_term(self) -> None:
+        """접힌 구역 헤더 툴팁이 기준 영상의 뜻을 존댓말로 풀어 쓰는지 검증"""
+        section = self.card.findChild(CollapsibleSection)
+        assert section is not None
+        tooltip = section.header.toolTip()
+        self.assertEqual(tooltip, REFERENCE_SECTION_TOOLTIP)
+        # - 표준어 `기준 영상`을 그대로 쓰고, 인코딩 결과물이 아닌 판정 기준값임을 밝힘
+        self.assertIn("기준 영상", tooltip)
+        self.assertIn("인코딩 결과물이 아니라", tooltip)
+        self.assertIn("판단합니다", tooltip)
+
+    def test_intent_target_button_expands_the_collapsed_section_before_focus(self) -> None:
+        """목표 비트레이트로 이동 버튼이 접힌 구역을 펼친 뒤 목표 비트레이트 입력칸에 포커스를 주는지 검증"""
+        from PyQt6.QtWidgets import QVBoxLayout, QWidget
+
+        section = self.card.findChild(CollapsibleSection)
+        intent = self.card.findChild(IntentGuide)
+        assert section is not None
+        assert intent is not None
+        # - 포커스는 보이는 위젯에만 갈 수 있으므로 카드를 화면에 올린 뒤 누름
+        host = QWidget()
+        self.addCleanup(host.deleteLater)
+        layout = QVBoxLayout(host)
+        layout.addWidget(self.card)
+        host.resize(520, 1200)
+        host.show()
+        _APP.processEvents()
+        self.assertFalse(section.is_expanded())
+        intent.row_target.btn_action.click()
+        _APP.processEvents()
+        self.assertTrue(section.is_expanded())
+        focused = QApplication.focusWidget()
+        self.assertIsNotNone(focused)
+        assert focused is not None
+        # - 목표 비트레이트 행의 화면 입력칸은 코덱 단위 스핀을 감싼 편집 위젯이라 그 안쪽에 포커스가 감
+        self.assertTrue(intent._target_editor.isAncestorOf(focused))
 
     def test_basis_descriptions_state_what_changing_them_does(self) -> None:
         """설명이 저화질 보호 판정과 모델 기준이라는 뜻, 값에 따라 판정이 달라진다는 뜻을 적는지 검증"""
@@ -308,6 +349,45 @@ class BitrateBaseCardTests(unittest.TestCase):
         self.assertIn("목표 비트레이트를 이 코덱 단위로 보여 줄 뿐", desc)
         self.assertIn("저장되는 값은 바뀌지 않습니다", desc)
         self.assertNotIn("고급 기준", desc)
+
+
+class BitrateRowChipTests(unittest.TestCase):
+    """품질 행 단위 칩이 행 입력칸과 같은 높이에 서는지 검증"""
+
+    def setUp(self) -> None:
+        from PyQt6.QtWidgets import QVBoxLayout, QWidget
+
+        self.rows: dict[str, SettingRow] = {}
+        self.card = build_bitrate_base_card(self.rows)
+        self.addCleanup(self.card.deleteLater)
+        self.host = QWidget()
+        self.addCleanup(self.host.deleteLater)
+        layout = QVBoxLayout(self.host)
+        layout.addWidget(self.card)
+        layout.addStretch(1)
+        self.host.resize(520, 1400)
+        self.host.show()
+        _APP.processEvents()
+        section = self.card.findChild(CollapsibleSection)
+        assert section is not None
+        section.set_expanded(True)
+        _APP.processEvents()
+
+    def test_chips_are_vertically_centered_against_the_row_editor(self) -> None:
+        """세 품질 행의 칩 세로 중심이 그 행 입력칸 세로 중심과 1px 안에서 맞는지 검증"""
+        for key in (
+            BASELINE_CQ_ROW_KEY,
+            EXPECTED_BITRATE_ROW_KEY,
+            BASE_TARGET_KBPS_ROW_KEY,
+        ):
+            with self.subTest(key=key):
+                row = self.rows[key]
+                chip = row.chip_label
+                editor = row.editor
+                self.assertTrue(chip.isVisibleTo(row))
+                chip_center = chip.mapTo(row, chip.rect().center()).y()
+                editor_center = editor.mapTo(row, editor.rect().center()).y()
+                self.assertLessEqual(abs(chip_center - editor_center), 1)
 
 
 if __name__ == "__main__":

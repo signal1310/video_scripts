@@ -115,6 +115,8 @@ class ResolutionRowLayoutTests(unittest.TestCase):
         self.addCleanup(card.deleteLater)
         section = card.findChild(CollapsibleSection)
         assert section is not None
+        # - 구역은 접힌 채 시작하므로 행 배치를 재려면 먼저 펼침
+        section.set_expanded(True)
         card.resize(width, 900)
         card.show()
         _APP.processEvents()

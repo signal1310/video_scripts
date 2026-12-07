@@ -149,6 +149,13 @@ class CollapsibleSection(QWidget, ThemeAwareMixin):
         label.setToolTip(text)
         return label
 
+    def set_header_tooltip(self, text: str) -> None:
+        """헤더에 마우스를 올렸을 때 보여 줄 설명 문구를 지정
+
+        - 헤더 안의 라벨은 마우스 이벤트를 헤더로 넘기므로 툴팁은 헤더에 둠
+        """
+        self.header.setToolTip(text)
+
     def set_summary(self, text: str) -> None:
         """헤더 요약 문장을 바꾸고, 라벨이 없으면 만들어 붙임(빈 문구면 숨김)"""
         self._summary = text

@@ -981,13 +981,17 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         self.assertEqual(row.width_spin.value(), model.base_width)
         self.assertEqual(row.height_spin.value(), model.base_height)
 
-    def test_basis_rows_live_in_an_expanded_reference_section(self) -> None:
-        """기준 영상 값이 기본으로 펼친 기준 영상 구역에 있고 행 키는 그대로인지 검증"""
+    def test_basis_rows_live_in_a_collapsed_reference_section(self) -> None:
+        """기준 영상 값이 기본으로 접힌 기준 영상 구역에 있고 행 키는 그대로인지 검증
+
+        - 구역은 접힌 채 시작하고, 펼치면 구역 본문 안에 네 행이 그대로 있음
+        """
         dialog, _root, _path = self._isolated_dialog()
         section = dialog.criteria_panel.section_basis
         assert section is not None
-        self.assertTrue(section.is_expanded())
+        self.assertFalse(section.is_expanded())
         self.assertEqual(section.lbl_title.text(), "기준 영상")
+        section.set_expanded(True)
         for key in (
             "analysis.bitrate_model.base_target_kbps",
             "analysis.bitrate_model.base_width",

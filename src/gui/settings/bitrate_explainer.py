@@ -7,15 +7,17 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QEvent, Qt
 from PyQt6.QtGui import QResizeEvent
 from PyQt6.QtWidgets import (
+    QApplication,
     QBoxLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -59,6 +61,8 @@ _CHIP_TEXT_SPACING: int = 8
 # - 의도 안내에서 목적과 설명을 한 줄에 두는 최소 여유 폭. 이보다 좁으면 설명을 아래 줄로 내림
 _INTENT_INLINE_EXTRA: int = 220
 _INTENT_SPACING: int = 6
+# - 두 의도 사이 세로 여백. 첫 줄 설명과 둘째 줄 목적이 붙어 보이지 않게 상자 기본 간격의 두 배로 둠
+INTENT_ROW_GAP: int = 10
 
 
 @dataclass(frozen=True)
@@ -263,11 +267,37 @@ class BitrateExplainer(QFrame, ThemeAwareMixin):
 
 
 def _focus_editor(widget: QWidget) -> None:
-    """입력 위젯에 포커스를 주고, 글자 입력칸이면 내용을 골라 바로 덮어쓸 수 있게 함"""
+    """입력 위젯에 포커스를 주고, 글자 입력칸이면 내용을 골라 바로 덮어쓸 수 있게 함
+
+    - 입력칸이 화면 밖에 있으면 보이도록 스크롤해, 포커스만 옮겨 아무것도 보이지 않는 일을 막음
+    """
     widget.setFocus()
     edit = getattr(widget, "edit", None)
     if isinstance(edit, QLineEdit):
         edit.selectAll()
+    _scroll_into_view(widget)
+
+
+def _scroll_into_view(widget: QWidget) -> None:
+    """위젯을 담은 설정 스크롤 영역이 그 위젯을 보이도록 스크롤
+
+    - 접힌 구역을 펼친 직후에는 대기 중인 배치 요청이 남아 위치가 아직 이전 값이라 먼저 처리함
+    """
+    scroll = _enclosing_scroll_area(widget)
+    if scroll is None:
+        return
+    QApplication.sendPostedEvents(None, int(QEvent.Type.LayoutRequest))
+    scroll.ensureWidgetVisible(widget)
+
+
+def _enclosing_scroll_area(widget: QWidget) -> QScrollArea | None:
+    """위젯을 감싸는 가장 가까운 설정 스크롤 영역(없으면 None)"""
+    parent = widget.parentWidget()
+    while parent is not None:
+        if isinstance(parent, QScrollArea):
+            return parent
+        parent = parent.parentWidget()
+    return None
 
 
 class _IntentRow(QWidget):
@@ -364,6 +394,11 @@ class IntentGuide(QFrame):
         self.lbl_title.setWordWrap(True)
         layout.addWidget(self.lbl_title)
 
+        # - 두 목적은 따로 묶어 상자 폭을 가득 채우게 하고, 사이 여백만 상자 기본 간격보다 넓게 둠
+        self.rows_layout = QVBoxLayout()
+        self.rows_layout.setContentsMargins(0, 0, 0, 0)
+        self.rows_layout.setSpacing(INTENT_ROW_GAP)
+
         self.row_output = _IntentRow(
             "원하는 결과 크기가 있습니다",
             "예상 출력 비트레이트에 kbps를 입력하면 화질 기준값이 맞춰집니다.",
@@ -373,7 +408,7 @@ class IntentGuide(QFrame):
             on_clicked=self.focus_expected,
             parent=self,
         )
-        layout.addWidget(self.row_output)
+        self.rows_layout.addWidget(self.row_output)
 
         self.row_target = _IntentRow(
             "내 기준의 적정 비트레이트가 있습니다",
@@ -385,7 +420,8 @@ class IntentGuide(QFrame):
             on_clicked=self.focus_target,
             parent=self,
         )
-        layout.addWidget(self.row_target)
+        self.rows_layout.addWidget(self.row_target)
+        layout.addLayout(self.rows_layout)
 
     def focus_expected(self) -> None:
         """예상 출력 비트레이트 입력칸으로 이동해 바로 입력할 수 있게 함"""

@@ -115,8 +115,9 @@ _APP = QApplication.instance() or QApplication([])
 # - 예상 출력 비트레이트를 10kbps 단위로 표기한 렌더링 결과로 갱신
 # - 설정 구역 이름을 기준 영상으로 다듬은 문구에 맞춰 렌더링 결과로 갱신
 # - 1절에 세 숫자 체계 단위 표와 목표 비트레이트가 판정용 잣대라는 짧은 짝 문단을 넣은 결과로 갱신
-DARK_HTML_SHA256 = "5ec70b18f353a60a630d9bc808b40a289fe114025216066e6e05d328de2b5159"
-LIGHT_HTML_SHA256 = "9dcc82f86ef65715f62b312d37010113cd4b90fa9ea0930e8f9e61df8668c78b"
+# - 기준 영상 구역이 접힌 채 시작한다는 문구로 갱신
+DARK_HTML_SHA256 = "a5762d56baaa0e041073ac2631c0844d29d05a814fbaa73f6fad1e63a63bc9b7"
+LIGHT_HTML_SHA256 = "83bdbb4542c8fd11fa6a56990d03ceaa5048c080d4e4c23901d170eb815a2b16"
 
 
 class TestHelpConceptsPage(unittest.TestCase):
@@ -641,7 +642,7 @@ class TestBitrateBasisHelp(unittest.TestCase):
         html = self._html(cfg)
         self.assertIn("<h4>왜 기준 영상을 따로 두었나</h4>", html)
         self.assertIn("출력 화질은 화질 기준값 하나로 정해집니다", html)
-        self.assertIn("이 구역은 기본으로 펼쳐 두고", html)
+        self.assertIn("이 구역은 접힌 채 시작하고", html)
         self.assertIn("목표 비트레이트를 올리면 모든 영상의 최적 비트레이트가 함께 올라가", html)
         self.assertIn("해상도나 FPS만 올리면 같은 영상의 최적 비트레이트가 오히려 낮아집니다", html)
         self.assertIn("지금 기준은 1280x720, 30fps이며", html)

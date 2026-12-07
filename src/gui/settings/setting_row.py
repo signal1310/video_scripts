@@ -115,7 +115,8 @@ class SettingRow(QFrame, ThemeAwareMixin):
         self.chip_label = QLabel("", self._title_box)
         self.chip_label.setObjectName("SettingUnitChip")
         self.chip_label.setVisible(False)
-        title_row.addWidget(self.chip_label, 0, Qt.AlignmentFlag.AlignTop)
+        # - 제목이 여러 줄로 늘어나도 칩은 행 값 입력칸과 같은 높이에 서도록 세로 중앙에 맞춤
+        title_row.addWidget(self.chip_label, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self._default_text: str = (
             f"{default_val}{(' ' + unit) if unit else ''}"

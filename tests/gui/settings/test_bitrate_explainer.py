@@ -6,7 +6,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox
+from PyQt6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox, QWidget
 
 from src.core.config import (
     DEFAULT_ENCODE_CODEC,
@@ -24,6 +24,7 @@ from src.gui.settings.base_bitrate_unit import codec_unit_chip_text
 from src.gui.settings.baseline_bitrate_link import display_kbps
 from src.gui.settings.bitrate_explainer import (
     ENCODER_LIST_SEPARATOR,
+    INTENT_ROW_GAP,
     OUTPUT_CHIP_TEXT,
     QUALITY_CHIP_TEXT,
     BitrateExplainer,
@@ -33,6 +34,7 @@ from src.gui.settings.bitrate_explainer import (
     explain_content,
 )
 from src.gui.settings.criteria_tuner_panel import CriteriaTunerPanel
+from src.gui.settings.setting_row import SettingRow
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.styles.stylesheet import build_stylesheet
 from src.gui.widgets.custom_spinbox import CustomIntegerSpinBox
@@ -299,6 +301,103 @@ class IntentGuideTests(unittest.TestCase):
         _APP.processEvents()
         self.assertTrue(row._fits_inline())
 
+    def test_rows_fill_the_same_width_with_the_named_gap(self) -> None:
+        """두 목적 행이 서로 같은 폭으로 상자를 가득 채우고 사이 여백이 명명 상수인지 검증"""
+        self.assertEqual(self.guide.rows_layout.spacing(), INTENT_ROW_GAP)
+        self.host.setFixedWidth(720)
+        _APP.processEvents()
+        output = self.guide.row_output.geometry()
+        target = self.guide.row_target.geometry()
+        # - 한 행이 다른 행보다 좁으면 버튼 정렬이 어긋나 보이므로 두 행 폭을 같게 유지
+        self.assertEqual(output.width(), target.width())
+        self.assertEqual(output.x(), target.x())
+        self.assertEqual(output.width(), self.guide.rows_layout.geometry().width())
+        self.assertEqual(target.y() - (output.y() + output.height()), INTENT_ROW_GAP)
+
+
+class IntentGuideScrollTests(unittest.TestCase):
+    """의도 안내 버튼이 입력칸을 화면 안으로 스크롤하는지 검증"""
+
+    def setUp(self) -> None:
+        from PyQt6.QtWidgets import QFrame, QScrollArea, QVBoxLayout, QWidget
+
+        from src.gui.settings.baseline_bitrate_link import (
+            BASE_TARGET_KBPS_ROW_KEY,
+            EXPECTED_BITRATE_ROW_KEY,
+        )
+        from src.gui.settings.collapsible_section import CollapsibleSection as _Section
+        from src.gui.settings.settings_advanced_cards import build_bitrate_base_card
+
+        self.rows: dict[str, SettingRow] = {}
+        self.card = build_bitrate_base_card(self.rows)
+        self.addCleanup(self.card.deleteLater)
+
+        self.scroll = QScrollArea()
+        self.addCleanup(self.scroll.deleteLater)
+        self.scroll.setWidgetResizable(True)
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        layout.addWidget(self.card)
+        spacer = QFrame()
+        # - 카드 아래를 길게 비워 접힌 구역을 펼칠 때 스크롤 범위가 남도록 함
+        spacer.setMinimumHeight(3000)
+        layout.addWidget(spacer)
+        self.scroll.setWidget(body)
+        self.scroll.resize(420, 260)
+        self.scroll.show()
+        _APP.processEvents()
+
+        found_viewport = self.scroll.viewport()
+        found_bar = self.scroll.verticalScrollBar()
+        found_section = self.card.findChild(_Section)
+        found_intent = self.card.findChild(IntentGuide)
+        assert found_viewport is not None
+        assert found_bar is not None
+        assert found_section is not None
+        assert found_intent is not None
+        self.viewport: QWidget = found_viewport
+        self.bar = found_bar
+        self.section: _Section = found_section
+        self.intent: IntentGuide = found_intent
+        self.intent.setVisible(True)
+        _APP.processEvents()
+        self._expected = self.rows[EXPECTED_BITRATE_ROW_KEY].editor
+        self._target = self.rows[BASE_TARGET_KBPS_ROW_KEY].editor
+
+    def _assert_inside_viewport(self, editor: QWidget) -> None:
+        """입력칸이 스크롤 영역 안에 완전히 들어왔는지 검증"""
+        top = editor.mapTo(self.viewport, editor.rect().topLeft()).y()
+        bottom = top + editor.height()
+        self.assertGreaterEqual(top, 0)
+        self.assertLessEqual(bottom, self.viewport.height())
+
+    def _assert_focus_inside(self, editor: QWidget) -> None:
+        """포커스가 그 입력칸이나 그 안쪽 위젯으로 옮겨졌는지 검증"""
+        focused = QApplication.focusWidget()
+        self.assertIsNotNone(focused)
+        assert focused is not None
+        self.assertTrue(focused is editor or editor.isAncestorOf(focused))
+
+    def test_expected_button_scrolls_the_editor_into_view(self) -> None:
+        """예상 출력으로 이동 버튼이 입력칸을 화면 안으로 스크롤하고 포커스를 주는지 검증"""
+        self.bar.setValue(0)
+        _APP.processEvents()
+        self.intent.row_output.btn_action.click()
+        _APP.processEvents()
+        self._assert_inside_viewport(self._expected)
+        self._assert_focus_inside(self._expected)
+
+    def test_target_button_expands_scrolls_and_focuses(self) -> None:
+        """목표 비트레이트로 이동 버튼이 구역을 펼치고 입력칸을 화면 안으로 스크롤하는지 검증"""
+        self.bar.setValue(0)
+        _APP.processEvents()
+        self.assertFalse(self.section.is_expanded())
+        self.intent.row_target.btn_action.click()
+        _APP.processEvents()
+        self.assertTrue(self.section.is_expanded())
+        self._assert_inside_viewport(self._target)
+        self._assert_focus_inside(self._target)
+
 
 class PanelHintsAndChipTests(unittest.TestCase):
     """카드의 단위 칩 표시와 쉬운 설명 연동 검증"""
@@ -310,8 +409,14 @@ class PanelHintsAndChipTests(unittest.TestCase):
         _APP.processEvents()
 
     def test_all_three_chips_are_visible_with_hints_off(self) -> None:
-        """쉬운 설명을 꺼도 세 단위 칩은 그대로 보이는지 검증"""
+        """쉬운 설명을 꺼도 세 단위 칩은 그대로 보이는지 검증
+
+        - 기준 영상 구역은 접힌 채 시작하므로 그 안의 목표 비트레이트 칩은 구역을 펼친 뒤 확인
+        """
         self.panel.set_hints_visible(False)
+        section = self.panel.section_basis
+        assert section is not None
+        section.set_expanded(True)
         _APP.processEvents()
         rows = self.panel.standard_rows
         for key, text in (

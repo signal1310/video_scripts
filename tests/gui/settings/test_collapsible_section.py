@@ -186,5 +186,21 @@ class CollapsibleSectionSummaryTests(unittest.TestCase):
         self.assertIsNone(section.findChild(QLabel, "TwistieSummary"))
 
 
+class CollapsibleSectionHeaderTooltipTests(unittest.TestCase):
+    """헤더 툴팁 설정이 접기 헤더 위에 그대로 붙는지 검증"""
+
+    _TOOLTIP = "기준 영상은 판정의 잣대로 삼는 영상입니다."
+
+    def test_set_header_tooltip_lands_on_the_collapse_header(self) -> None:
+        """set_header_tooltip이 접기 헤더 위젯의 툴팁을 바꾸는지 검증"""
+        section = CollapsibleSection("기준 영상")
+        self.addCleanup(section.deleteLater)
+        self.assertEqual(section.header.toolTip(), "")
+        section.set_header_tooltip(self._TOOLTIP)
+        self.assertEqual(section.header.toolTip(), self._TOOLTIP)
+        # - 헤더 안 라벨은 마우스 이벤트를 헤더로 넘기므로 헤더 위에서 툴팁이 뜸
+        self.assertTrue(section.lbl_title.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

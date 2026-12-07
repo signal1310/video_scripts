@@ -68,6 +68,12 @@ from src.gui.widgets.custom_spinbox import CustomIntegerSpinBox
 
 HELP_TOOLTIP_TEMPLATE: str = "이 항목의 계산 원리를 사용 가이드 판정 원리 탭에서 엽니다."
 SCALE_ALGORITHM_SETTING_TITLE: str = "크기 조절 방식"
+# - 접힌 채 시작하는 `기준 영상` 구역 헤더의 풀이 툴팁. 구역 이름의 뜻을 처음 보는 사람에게 풀어 씀
+REFERENCE_SECTION_TOOLTIP: str = (
+    "기준 영상은 저화질/과화질 판정의 잣대로 삼는 영상입니다. "
+    "여기서 정한 해상도, FPS, 코덱의 목표 비트레이트를 기준으로 삼아 모든 영상의 비트레이트가 "
+    "낮은지 높은지 판단합니다. 인코딩 결과물이 아니라 판정 기준값입니다."
+)
 # - 선택지 툴팁의 예시 크기는 resolution_tiers의 계산 결과(2560x1080, 1080p 상한)와 같아야 함
 MAX_RESOLUTION_BASIS_TOOLTIPS: dict[str, str] = {
     MAX_RESOLUTION_BASIS_SHORT_SIDE: (
@@ -402,7 +408,8 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
     """화질 기준값, 예상 출력 비트레이트와 기준 영상(코덱, 해상도, FPS, 목표 비트레이트) 카드 생성
 
     - 화질 기준값과 예상 출력 비트레이트는 같은 설정을 다른 단위로 보여 주는 두 행이며 저장 값은 화질 기준값 하나
-    - 기준 영상 네 값은 저화질 보호 판정과 모델 환산의 출발점이라 기본으로 펼친 `기준 영상` 구역에 둠
+    - 기준 영상 네 값은 저화질 보호 판정과 모델 환산의 출발점이라 `기준 영상` 구역에 두고,
+      접힌 줄에 요약을 보여 주며 헤더 툴팁으로 구역의 뜻을 풀어 씀
     - 카드 맨 위 의도 안내와 두 품질 행 아래 해설 상자는 세 숫자 체계를 화면 안에서 풀어 주며 쉬운 설명을 따름
     """
     card, b = _card(
@@ -467,7 +474,7 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
     # - 기준 영상 값은 카드 안 접이식 구역에 모으고, 구역 헤더 요약은 기준 영상 값으로 채움
     section = CollapsibleSection(
         title="기준 영상",
-        is_expanded=True,
+        is_expanded=False,
         summary=reference_summary_text(
             codec=DEFAULT_BASE_CODEC,
             width=default_model.base_width,
@@ -480,6 +487,7 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
         ),
     )
     basis_host = QWidget()
+    section.set_header_tooltip(REFERENCE_SECTION_TOOLTIP)
     basis_layout = QVBoxLayout(basis_host)
     basis_layout.setContentsMargins(0, 0, 0, 0)
     basis_layout.setSpacing(0)

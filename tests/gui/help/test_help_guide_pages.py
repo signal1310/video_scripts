@@ -20,6 +20,12 @@ class QualityGuideSectionTests(unittest.TestCase):
         self.assertIn("분할선, 즉시 전환, 좌우 비교", html)
         self.assertIn("외부 플레이어도 함께", html)
 
+    def test_output_resolution_menu_path_is_the_encode_menu(self) -> None:
+        """출력 해상도 지정 안내가 편집 메뉴가 아니라 인코딩 메뉴 경로를 쓰는지 검증"""
+        html = build_guide_html(LIGHT_PALETTE)
+        self.assertIn("인코딩 &gt; 출력 해상도 지정", html)
+        self.assertNotIn("편집 &gt; 출력 해상도 지정", html)
+
     def test_maxrate_feature_limits_scope_to_downscale(self) -> None:
         """최대 비트레이트 안내가 일반 인코딩에는 적용되지 않고 배지 여유 기준을 밝히는지 검증"""
         html = build_guide_html(LIGHT_PALETTE)

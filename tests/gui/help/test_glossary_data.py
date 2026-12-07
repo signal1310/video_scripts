@@ -81,6 +81,14 @@ class GlossaryReencodeDescriptionTests(unittest.TestCase):
             with self.subTest(term=term.term):
                 self.assertNotIn("번째 탭", term.where)
 
+    def test_where_fields_follow_the_current_menu_locations(self) -> None:
+        """옮겨진 항목의 보이는 곳이 새 메뉴 위치를 쓰는지 검증"""
+        terms = {term.term: term for term in GLOSSARY_TERMS}
+        self.assertIn("Ctrl+T", terms["판별 기준"].where)
+        self.assertNotIn("편집 메뉴", terms["판별 기준"].where)
+        self.assertIn("데이터 정리 및 초기화", terms["분석"].desc)
+        self.assertNotIn("데이터 정리 창에서", terms["분석"].desc)
+
     def test_compare_terms_include_modes_zoom_and_downscale_explanation(self) -> None:
         """화질 비교 용어에 모드 3종, 1:1 확대, 축소 비교 풀이가 있는지 검증"""
         term = next(term for term in GLOSSARY_TERMS if term.term == "화질 비교")

@@ -78,7 +78,7 @@ def format_est_encode_time_tooltip(cfg: ClassifierConfig) -> str:
         "(폴더 분석이나 파일 이동 시간이 아님)\n"
         f"계산: (영상 재생 길이 × 1080p {cfg.bitrate_model.base_fps:g}fps 대비 해상도, FPS 작업량 배수 × 원본 디코딩 부하 × 목표 프리셋 계수) ÷ "
         f"기준 배속({cfg.encode.encode_speed_factor:.1f}배속)\n"
-        f"적용 기준: {get_encode_codec_label(cfg.encode.encode_codec)} (설정 > 환경 설정에서 조정)\n"
+        f"적용 기준: {get_encode_codec_label(cfg.encode.encode_codec)} (파일 > 설정...에서 조정)\n"
         "표기: 일반 색상은 실제 인코딩 대상의 예상 시간, 회색은 원본 보존 행을 인코딩할 경우의 참고값"
     )
 

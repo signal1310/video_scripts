@@ -29,6 +29,13 @@ class _Swatch(QWidget):
         self._entry: LegendEntry = entry
         self.setFixedSize(SWATCH_WIDTH_PX, SWATCH_HEIGHT_PX)
 
+    def set_entry(self, entry: LegendEntry) -> None:
+        """표본이 그릴 색, 모양, 굵기 값을 교체하고 다시 그림"""
+        if entry == self._entry:
+            return
+        self._entry = entry
+        self.update()
+
     def paintEvent(self, _event: QPaintEvent | None) -> None:
         """가운데 높이에 표본 선 하나를 그림"""
         painter = QPainter(self)
@@ -57,9 +64,10 @@ class GraphLegend(QWidget):
         return self._entries
 
     def set_entries(self, entries: Sequence[LegendEntry]) -> None:
-        """범례 항목을 다시 채움. 같은 항목이면 위젯을 재생성하지 않고, 바뀔 때만 갱신"""
+        """범례 항목을 다시 채움. 항목 수가 같으면 위젯을 그대로 두고 글자와 표본만 갱신, 다를 때만 재생성"""
         next_entries = tuple(entries)
-        if next_entries == self._entries:
+        if len(next_entries) == len(self._items):
+            self._update_items(next_entries)
             return
         self.setUpdatesEnabled(False)
         try:
@@ -74,6 +82,20 @@ class GraphLegend(QWidget):
             self.setVisible(bool(self._items))
         finally:
             self.setUpdatesEnabled(True)
+
+    def _update_items(self, entries: tuple[LegendEntry, ...]) -> None:
+        """같은 수의 항목 위젯을 재사용해 글자와 표본 값만 교체(진행 틱마다 위젯을 새로 만들지 않음)"""
+        if entries == self._entries:
+            return
+        self._entries = entries
+        for item, entry in zip(self._items, entries, strict=True):
+            swatch = item.findChild(_Swatch)
+            label = item.findChild(QLabel)
+            if swatch is not None:
+                swatch.set_entry(entry)
+            if label is not None:
+                label.setText(entry.text)
+            item.update()
 
     def apply_palette(self, palette: ThemePalette) -> None:
         """설명 글자는 흐린 글자 토큰으로 칠함"""

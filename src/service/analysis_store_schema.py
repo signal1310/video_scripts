@@ -391,13 +391,51 @@ def _recreate_table(conn: sqlite3.Connection) -> None:
     _ensure_aux_tables(conn)
 
 
+def _schema_is_current(conn: sqlite3.Connection) -> bool:
+    """버전과 내용 표, 보조 표, 인덱스가 모두 현재 구성이면 참
+
+    - `SCHEMA_VERSION`은 내용 표와 보조 표, 두 인덱스의 DDL 전체를 해시하므로 표 구조가 바뀌면 버전도 바뀜
+    - 읽기만 하므로 쓰기 잠금(BEGIN IMMEDIATE)을 잡지 않아 인코딩 워커가 잠금을 쥔 동안에도 대기하지 않음
+    - 표나 인덱스가 하나라도 없으면 거짓을 돌려 기존 트랜잭션 경로가 복구하게 함
+    """
+    if int(conn.execute("PRAGMA user_version").fetchone()[0]) != SCHEMA_VERSION:
+        return False
+    required = (
+        (ANALYSIS_TABLE_NAME, "table"),
+        (LEGACY_TABLE_NAME, "table"),
+        (LOCATION_TABLE_NAME, "table"),
+        (LEGACY_INDEX_NAME, "index"),
+        (LOCATION_INDEX_NAME, "index"),
+    )
+    names = tuple(name for name, _type in required)
+    present = {
+        (str(row[0]), str(row[1]))
+        for row in conn.execute(
+            f"SELECT name, type FROM sqlite_master WHERE name IN ({', '.join('?' for _ in names)})",
+            names,
+        ).fetchall()
+    }
+    if not all(pair in present for pair in required):
+        return False
+    # - 반쯤 변환된 표(열이나 기본 키가 다른 표)를 버전만 보고 넘기지 않도록 내용 표와 보조 표 구성도 대조
+    actual = _actual_columns(conn)
+    if sorted(actual) != sorted(expected_table_info()):
+        return False
+    return _table_shape_ok(conn, LEGACY_TABLE_NAME, LEGACY_COLUMNS, LEGACY_KEY_COLUMN_NAMES) and _table_shape_ok(
+        conn, LOCATION_TABLE_NAME, LOCATION_COLUMNS, LOCATION_KEY_COLUMN_NAMES
+    )
+
+
 def ensure_schema(conn: sqlite3.Connection, *, log: logging.Logger = logger) -> None:
     """분석 캐시 테이블을 현재 스키마로 맞추며, 기존 행은 열 추가나 내용 행 이전으로 보존
 
+    - 버전과 표, 인덱스가 모두 현재 구성이면 쓰기 트랜잭션 없이 바로 반환(잠금 대기 방지)
     - 테이블이 없으면 새로 만들고, 구조가 같으면 버전 번호만 맞춤
     - 열 추가만 필요하면 ALTER TABLE로 덧붙이고, 그 밖의 변경은 옛 파일명 키를 조회 키로 옮긴 뒤 내용 행으로 합침
     - 옮기기나 교체가 실패하면 DatabaseError로 올라가 손상본 보존 경로(_open_with_recovery)가 처리
     """
+    if _schema_is_current(conn):
+        return
     exists = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (ANALYSIS_TABLE_NAME,)
     ).fetchone()

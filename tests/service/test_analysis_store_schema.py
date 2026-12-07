@@ -1,6 +1,10 @@
 """분석 캐시 스키마 정의 및 마이그레이션 단위 테스트"""
 
+import os
+import shutil
 import sqlite3
+import tempfile
+import time
 import unittest
 
 from src.service.analysis_store_schema import (
@@ -49,6 +53,48 @@ class TestAnalysisStoreSchema(unittest.TestCase):
             )
         ]
         self.assertEqual(location_pk, list(LOCATION_KEY_COLUMN_NAMES))
+
+    def test_ensure_schema_uses_lock_free_fast_path_under_write_lock(self) -> None:
+        """현재 버전의 DB를 다른 연결이 쓰기 잠금으로 쥔 동안에도 ensure_schema가 대기 없이 반환"""
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        db_path = os.path.join(tmp, "cache.sqlite3")
+        setup = sqlite3.connect(db_path, isolation_level=None)
+        self.addCleanup(setup.close)
+        setup.execute("PRAGMA journal_mode = WAL")
+        ensure_schema(setup)
+
+        blocker = sqlite3.connect(db_path, isolation_level=None, timeout=0.01)
+        self.addCleanup(blocker.close)
+        blocker.execute("BEGIN IMMEDIATE")
+
+        fast = sqlite3.connect(db_path, isolation_level=None, timeout=0.01)
+        self.addCleanup(fast.close)
+        start = time.monotonic()
+        ensure_schema(fast)
+        elapsed = time.monotonic() - start
+        blocker.execute("ROLLBACK")
+        self.assertLess(elapsed, 1.0)
+
+    def test_ensure_schema_repairs_older_version(self) -> None:
+        """user_version이 옛 값이면 빠른 경로를 지나 트랜잭션 경로로 복구하고 현재 버전으로 맞춤"""
+        conn = sqlite3.connect(":memory:", isolation_level=None)
+        self.addCleanup(conn.close)
+        ensure_schema(conn)
+        conn.execute("PRAGMA user_version = 0")
+        ensure_schema(conn)
+        self.assertEqual(int(conn.execute("PRAGMA user_version").fetchone()[0]), SCHEMA_VERSION)
+
+    def test_ensure_schema_recreates_missing_aux_table(self) -> None:
+        """보조 표가 없으면 빠른 경로를 지나 트랜잭션 경로가 다시 만듦"""
+        conn = sqlite3.connect(":memory:", isolation_level=None)
+        self.addCleanup(conn.close)
+        ensure_schema(conn)
+        conn.execute(f"DROP TABLE {LOCATION_TABLE_NAME}")
+        ensure_schema(conn)
+        rows = conn.execute(f"PRAGMA table_info({LOCATION_TABLE_NAME})").fetchall()
+        self.assertTrue(rows)
+
 
 
 if __name__ == "__main__":

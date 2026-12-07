@@ -4,6 +4,7 @@ import logging
 import os
 import sqlite3
 import tempfile
+import time
 import unittest
 from typing import Any
 from unittest.mock import patch
@@ -273,6 +274,22 @@ class TestStoreQueryPlan(_StoreTestCase):
 
 class TestStoreFailureHandling(_StoreTestCase):
     """DB 잠금이나 경로 오류 시 예외 없이 빈 결과로 물러나고 파일을 지우지 않는지 검증"""
+
+    def test_read_manual_targets_returns_without_waiting_on_write_lock(self) -> None:
+        """다른 연결이 쓰기 잠금을 쥔 채로도 read_manual_targets는 잠금 대기 없이 반환(스키마가 이미 최신)"""
+        self.store.count()
+        blocker = sqlite3.connect(self.db_path, isolation_level=None)
+        self.addCleanup(blocker.close)
+        blocker.execute("BEGIN IMMEDIATE")
+        with patch.object(store_mod, "SQLITE_BUSY_TIMEOUT_SEC", 0.01):
+            fresh = AnalysisStore(self.db_path)
+            self.addCleanup(fresh.close)
+            start = time.monotonic()
+            result = fresh.read_manual_targets({})
+            elapsed = time.monotonic() - start
+        blocker.execute("ROLLBACK")
+        self.assertEqual(result, {})
+        self.assertLess(elapsed, 1.0)
 
     def test_locked_database_skips_writes_without_deleting_file(self) -> None:
         self.store.count()

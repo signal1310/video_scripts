@@ -5,7 +5,7 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QCoreApplication, QEvent, Qt
 from PyQt6.QtWidgets import QApplication, QLabel
 
 from src.gui.dialogs.encode_graph_legend import TEXT_OBJECT_NAME, GraphLegend
@@ -57,6 +57,34 @@ class GraphLegendTests(unittest.TestCase):
         legend = GraphLegend()
         legend.set_entries(_ENTRIES)
         self.assertGreater(legend.heightForWidth(120), legend.heightForWidth(800))
+
+    def test_same_length_entries_update_widgets_in_place(self) -> None:
+        """항목 수가 같으면 위젯을 그대로 두고 글자와 값만 갱신(진행 틱마다 재생성하지 않음)"""
+        legend = GraphLegend()
+        legend.set_entries(_ENTRIES)
+        items_before = list(legend.findChildren(QLabel))
+        next_entries: tuple[LegendEntry, ...] = (
+            LegendEntry("원본 18409kbps", "#888888", Qt.PenStyle.SolidLine, 1.0),
+            LegendEntry("최대 32717kbps", "#EA580C", Qt.PenStyle.DashLine, 1.5),
+            LegendEntry("최고 99999kbps", "#475569", Qt.PenStyle.DotLine, 1.0),
+        )
+        legend.set_entries(next_entries)
+        items_after = list(legend.findChildren(QLabel))
+        self.assertEqual([id(label) for label in items_before], [id(label) for label in items_after])
+        self.assertEqual(items_after[2].text(), "최고 99999kbps")
+        self.assertEqual(legend.entries(), next_entries)
+
+    def test_different_length_rebuilds_the_right_number_of_items(self) -> None:
+        """항목 수가 바뀌면 위젯을 다시 만들어 항목 수만큼 남김"""
+        legend = GraphLegend()
+        legend.set_entries(_ENTRIES)
+        legend.set_entries(_ENTRIES[:2])
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
+        self.assertEqual(len(legend.findChildren(QLabel)), 2)
+        self.assertEqual(legend.entries(), _ENTRIES[:2])
+        legend.set_entries(())
+        self.assertTrue(legend.isHidden())
+
 
 
 if __name__ == "__main__":

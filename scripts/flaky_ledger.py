@@ -3,6 +3,8 @@
 - 장부는 로그 디렉터리의 `flaky-ledger.jsonl`에 한 줄에 사건 하나로 덧붙임(커밋하지 않음)
 - `fail` 사건: 검사에서 실패한 테스트와 그때의 작업 트리 해시. 트리를 모르는 옛 실패 로그는 트리 없이 가져옴
 - `confirmed` 사건: 같은 트리 해시로 다시 실행해 통과한 실패 테스트. 코드가 같은데 결과가 달랐으므로 간헐 실패. 같은 실행 안 재실행(`auto-retry`)과 다음 실행 통과 모두 이 사건으로 기록
+- `resolved` 사건: 간헐 실패를 정리 루틴으로 고친 기록. 테스트가 확정된 뒤로만 유효하고, 그 뒤에 다시 실패나 확정이 오면 자동으로 다시 열림
+- 열림 판정: 확정 사건이 있고 마지막 `fail`/`confirmed`보다 늦은 `resolved`가 없으면 열린 확정
 - 가져오기는 사건 키(시각, 테스트)로 중복을 막아 여러 번 불러도 같은 결과
 """
 
@@ -18,6 +20,7 @@ from datetime import datetime
 LEDGER_FILE_NAME: str = "flaky-ledger.jsonl"
 KIND_FAIL: str = "fail"
 KIND_CONFIRMED: str = "confirmed"
+KIND_RESOLVED: str = "resolved"
 # - 확정 사건의 계기. 검사 통과(`check-pass`)와 같은 실행 안 재실행(`auto-retry`)을 구분
 SOURCE_AUTO_RETRY: str = "auto-retry"
 # - 실패 줄 `FAIL: test_x (pkg.mod.Class) (subtest 설명)`에서 테스트 이름과 클래스 경로만 뽑음
@@ -28,12 +31,23 @@ REPORT_TOP_COUNT: int = 15
 
 @dataclass(frozen=True)
 class LedgerRow:
-    """테스트 하나의 장부 집계"""
+    """테스트 하나의 장부 집계
+
+    - `resolved`: 열린 확정이 정리 사건으로 닫혔는지
+    - `source`: 마지막 확정 사건의 계기(`auto-retry` 또는 수동 확정이라 빈 문자열)
+    """
 
     test: str
     fails: int
     confirmed: int
     last_seen: str
+    resolved: bool = False
+    source: str = ""
+
+    @property
+    def open(self) -> bool:
+        """열린 확정: 확정이 있고 아직 정리되지 않음"""
+        return self.confirmed > 0 and not self.resolved
 
 
 def failed_test_ids(text: str) -> list[str]:
@@ -147,32 +161,77 @@ def confirm_retried_tests(
 
 
 def summarize(events: Sequence[Mapping[str, str | None]]) -> list[LedgerRow]:
-    """테스트별 실패 횟수, 확정 횟수, 마지막 실패 시각. 확정 많은 순, 실패 많은 순, 이름 순"""
+    """테스트별 실패 횟수, 확정 횟수, 마지막 실패 시각, 정리 여부. 확정 많은 순, 실패 많은 순, 이름 순
+
+    - 정리 여부는 그 테스트의 마지막 사건이 `resolved`이고 확정이 있을 때만 참(뒤에 실패나 확정이 오면 다시 열림)
+    """
     fails: dict[str, int] = {}
     confirmed: dict[str, int] = {}
     last_seen: dict[str, str] = {}
+    source: dict[str, str] = {}
+    resolved: dict[str, bool] = {}
     for event in events:
         test = event.get("test")
         if test is None:
             continue
-        if event.get("kind") == KIND_FAIL:
+        kind = event.get("kind")
+        if kind == KIND_FAIL:
             fails[test] = fails.get(test, 0) + 1
             last_seen[test] = max(last_seen.get(test, ""), event.get("time") or "")
-        elif event.get("kind") == KIND_CONFIRMED:
+            resolved[test] = False
+        elif kind == KIND_CONFIRMED:
             confirmed[test] = confirmed.get(test, 0) + 1
-    rows = [LedgerRow(test, fails.get(test, 0), confirmed.get(test, 0), last_seen.get(test, "")) for test in fails]
+            source[test] = event.get("source") or ""
+            resolved[test] = False
+        elif kind == KIND_RESOLVED:
+            resolved[test] = True
+    rows = [
+        LedgerRow(
+            test,
+            fails.get(test, 0),
+            confirmed.get(test, 0),
+            last_seen.get(test, ""),
+            resolved.get(test, False) and confirmed.get(test, 0) > 0,
+            source.get(test, ""),
+        )
+        for test in fails
+    ]
     return sorted(rows, key=lambda row: (-row.confirmed, -row.fails, row.test))
 
 
+def resolve_tests(ledger_path: pathlib.Path, tests: Sequence[str], note: str, now: datetime) -> list[str]:
+    """정리한 테스트를 닫는 `resolved` 사건을 덧붙이고 실제로 닫은 테스트 이름을 반환
+
+    - 열린 확정이 아니면(이미 정리됐거나 확정이 없음) 사건을 남기지 않음
+    - `note`에 커밋 해시처럼 근거가 되는 짧은 설명을 담음
+    """
+    events = read_events(ledger_path)
+    open_tests = {row.test for row in summarize(events) if row.open}
+    stamp = now.strftime(TIME_LABEL_FORMAT)
+    targets = [test for test in dict.fromkeys(tests) if test in open_tests]
+    append_events(
+        ledger_path,
+        [{"kind": KIND_RESOLVED, "time": stamp, "test": test, "note": note} for test in targets],
+    )
+    return targets
+
+
 def format_report(rows: Sequence[LedgerRow]) -> str:
-    """장부 집계를 확정과 미확정으로 나눠 보여 주는 텍스트"""
+    """장부 집계를 열린 확정, 미확정, 정리됨으로 나눠 보여 주는 텍스트
+
+    - 열린 확정을 먼저, 그다음 미확정을 보이고, 정리된 수는 숫자로만 알림
+    """
     if not rows:
         return "간헐 실패 장부: 기록 없음"
-    confirmed = [row for row in rows if row.confirmed > 0]
+    open_confirmed = [row for row in rows if row.open]
+    resolved = [row for row in rows if row.confirmed > 0 and not row.open]
     unconfirmed = [row for row in rows if row.confirmed == 0]
-    lines = [f"간헐 실패 장부: 실패한 테스트 {len(rows)}개, 간헐 실패 확정 {len(confirmed)}개"]
-    lines.append("확정(같은 트리에서 재실행해 통과):")
-    lines.extend(_row_lines(confirmed))
+    lines = [
+        f"간헐 실패 장부: 실패한 테스트 {len(rows)}개, 간헐 실패 확정 {len(open_confirmed) + len(resolved)}개"
+        f" (열림 {len(open_confirmed)}개, 정리됨 {len(resolved)}개)"
+    ]
+    lines.append("열린 확정(정리 대상):")
+    lines.extend(_row_lines(open_confirmed))
     lines.append("미확정(재실행 기록 없음, 정상 실패일 수 있음):")
     lines.extend(_row_lines(unconfirmed[:REPORT_TOP_COUNT]))
     if len(unconfirmed) > REPORT_TOP_COUNT:

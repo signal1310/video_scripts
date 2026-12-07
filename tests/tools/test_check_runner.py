@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import os
 import pathlib
 import sys
@@ -17,6 +18,7 @@ from scripts.check_runner import (
     LOG_DIR_NAME,
     LOG_FILE_NAME,
     LOG_KEEP_COUNT,
+    OPEN_BACKLOG_REMINDER_THRESHOLD,
     REAL_FFMPEG_ENV,
     RETRY_LABEL,
     RETRY_WARNING_HEADER,
@@ -36,12 +38,14 @@ from scripts.check_runner import (
     discover_test_modules,
     failure_log_name,
     failure_log_time,
+    flaky_backlog_reminder,
     format_exit_code,
     format_failure,
     list_failure_logs,
     load_timings,
     main,
     module_name,
+    open_backlog_count,
     parse_timings,
     plan_shards,
     prune_failure_logs,
@@ -733,6 +737,57 @@ class BuildEnvTests(unittest.TestCase):
         from tests.tools.test_measure_policy import REAL_FFMPEG_ENV as GATE
 
         self.assertEqual(REAL_FFMPEG_ENV, GATE)
+
+
+class BacklogReminderTests(unittest.TestCase):
+    """실행 끝 정리 안내 줄이 임계값에서만 나오는지 검증"""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.log_dir = pathlib.Path(tmp.name)
+        self.last = self.log_dir / LOG_FILE_NAME
+
+    def _write_open_confirmed(self, count: int) -> None:
+        """열린 확정 테스트 `count`개를 담은 장부를 씀"""
+        events: list[dict[str, str | None]] = []
+        for index in range(count):
+            test = f"tests.test_mod.Case.test_{index}"
+            events.append({"kind": KIND_FAIL, "time": "2026-12-06 09:00:00", "test": test, "tree": "T"})
+            events.append({"kind": KIND_CONFIRMED, "time": "2026-12-06 09:01:00", "test": test, "tree": "T", "source": "auto-retry"})
+        self.log_dir.mkdir(parents=True, exist_ok=True)
+        (self.log_dir / LEDGER_FILE_NAME).write_text(
+            "\n".join(json.dumps(event, ensure_ascii=False) for event in events) + "\n", encoding="utf-8"
+        )
+
+    def test_reminder_is_silent_below_threshold_and_appears_at_threshold(self) -> None:
+        """임계값 미만은 빈 문자열이고 임계값 이상은 테스트 수와 루틴 안내를 담은 한 줄을 내는지 검증"""
+        self._write_open_confirmed(OPEN_BACKLOG_REMINDER_THRESHOLD - 1)
+        self.assertEqual(open_backlog_count(self.last), OPEN_BACKLOG_REMINDER_THRESHOLD - 1)
+        self.assertEqual(flaky_backlog_reminder(self.last), "")
+        self._write_open_confirmed(OPEN_BACKLOG_REMINDER_THRESHOLD)
+        self.assertIn(f"열린 확정 {OPEN_BACKLOG_REMINDER_THRESHOLD}개", flaky_backlog_reminder(self.last))
+        self.assertIn("flaky-sweep", flaky_backlog_reminder(self.last))
+
+    def test_no_ledger_or_log_path_is_silent(self) -> None:
+        """장부가 없거나 로그 경로가 없으면 0개로 보고 아무것도 출력하지 않는지 검증"""
+        self.assertEqual(open_backlog_count(None), 0)
+        self.assertEqual(open_backlog_count(self.last), 0)
+        self.assertEqual(flaky_backlog_reminder(None), "")
+        self.assertEqual(flaky_backlog_reminder(self.last), "")
+
+    def test_main_prints_reminder_without_changing_the_exit_code(self) -> None:
+        """검사 실행 끝에 안내 한 줄을 덧붙이고, 원래 종료 코드는 그대로인지 검증"""
+        self._write_open_confirmed(OPEN_BACKLOG_REMINDER_THRESHOLD)
+        out = io.StringIO()
+        with (
+            patch("scripts.check_runner._run_checks", return_value=0),
+            patch("scripts.check_runner.resolve_log_path", return_value=self.last),
+            contextlib.redirect_stdout(out),
+        ):
+            code = main(["root"])
+        self.assertEqual(code, 0)
+        self.assertIn(f"열린 확정 {OPEN_BACKLOG_REMINDER_THRESHOLD}개", out.getvalue())
 
 
 if __name__ == "__main__":

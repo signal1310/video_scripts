@@ -8,6 +8,7 @@ from datetime import datetime
 from scripts.flaky_ledger import (
     KIND_CONFIRMED,
     KIND_FAIL,
+    KIND_RESOLVED,
     LedgerRow,
     append_events,
     confirm_passed_tree,
@@ -16,6 +17,7 @@ from scripts.flaky_ledger import (
     format_report,
     import_failure_logs,
     read_events,
+    resolve_tests,
     summarize,
 )
 
@@ -137,6 +139,69 @@ class ReportTests(unittest.TestCase):
         """미확정 목록이 길면 일부만 보여 주고 나머지는 개수로 알리는지 검증"""
         rows = [LedgerRow(f"t{index}", 1, 0, "t") for index in range(20)]
         self.assertIn("외 5개", format_report(rows))
+
+
+class ResolvedTests(unittest.TestCase):
+    """정리 사건으로 닫기와 다시 열림"""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ledger = pathlib.Path(tmp.name) / "ledger.jsonl"
+
+    def test_resolve_closes_an_open_confirmed_test_then_a_new_fail_reopens_it(self) -> None:
+        """확정된 테스트를 정리하면 열림에서 빠지고, 뒤에 실패가 오면 자동으로 다시 열리는지 검증"""
+        append_events(
+            self.ledger,
+            [
+                {"kind": KIND_FAIL, "time": "2026-12-06 09:00:00", "test": "a", "tree": "T"},
+                {"kind": KIND_CONFIRMED, "time": "2026-12-06 09:10:00", "test": "a", "tree": "T", "source": "auto-retry"},
+            ],
+        )
+        self.assertEqual(resolve_tests(self.ledger, ["a", "b"], "abc123", _NOW), ["a"])
+        self.assertEqual(resolve_tests(self.ledger, ["a"], "abc123", _NOW), [])
+        row = summarize(read_events(self.ledger))[0]
+        self.assertFalse(row.open)
+        self.assertTrue(row.resolved)
+        self.assertEqual(row.confirmed, 1)
+
+        append_events(self.ledger, [{"kind": KIND_FAIL, "time": "2026-12-06 11:00:00", "test": "a", "tree": "U"}])
+        reopened = summarize(read_events(self.ledger))[0]
+        self.assertTrue(reopened.open)
+        self.assertFalse(reopened.resolved)
+
+    def test_old_lines_without_resolved_kind_summarize_the_same(self) -> None:
+        """`resolved` 종류가 없는 옛 줄만 있어도 집계와 순서가 그대로인지 검증"""
+        events: list[dict[str, str | None]] = [
+            {"kind": KIND_FAIL, "test": "y", "time": "2026-12-05 09:00:00"},
+            {"kind": KIND_FAIL, "test": "y", "time": "2026-12-06 09:00:00"},
+            {"kind": KIND_CONFIRMED, "test": "y", "tree": "T"},
+            {"kind": KIND_FAIL, "test": "x", "time": "2026-12-05 08:00:00"},
+        ]
+        rows = summarize(events)
+        self.assertEqual([row.test for row in rows], ["y", "x"])
+        self.assertEqual(rows[0], LedgerRow("y", 2, 1, "2026-12-06 09:00:00", False, ""))
+        self.assertTrue(rows[0].open)
+        self.assertFalse(rows[1].open)
+
+    def test_resolve_ignores_unconfirmed_tests(self) -> None:
+        """확정이 없는 테스트에는 정리 사건을 남기지 않는지 검증"""
+        append_events(self.ledger, [{"kind": KIND_FAIL, "time": "2026-12-06 09:00:00", "test": "u", "tree": "T"}])
+        self.assertEqual(resolve_tests(self.ledger, ["u"], "note", _NOW), [])
+        self.assertFalse(any(event["kind"] == KIND_RESOLVED for event in read_events(self.ledger)))
+
+    def test_report_lists_open_confirmed_first_and_counts_resolved(self) -> None:
+        """보고서가 열린 확정을 먼저 보이고 정리된 수를 숫자로 알리는지 검증"""
+        text = format_report(
+            [
+                LedgerRow("open.t", 3, 2, "t", False, "auto-retry"),
+                LedgerRow("done.t", 1, 1, "t", True, ""),
+                LedgerRow("fresh.t", 1, 0, "t"),
+            ]
+        )
+        self.assertIn("열림 1개, 정리됨 1개", text)
+        self.assertLess(text.index("open.t"), text.index("미확정"))
+        self.assertNotIn("done.t", text)
 
 
 if __name__ == "__main__":

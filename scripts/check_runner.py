@@ -4,6 +4,7 @@
 - 로그는 Git 공용 디렉터리(`git rev-parse --git-common-dir`) 아래에 둬서 작업 트리가 달라도 같은 위치를 봄
 - 실패한 샤드의 테스트는 한 번만 재실행. 재실행에 모두 통과하면 간헐 실패로 보고 통과 처리하며 장부에 확정 기록(`--no-retry`는 재실행하지 않음)
 - 실패한 테스트는 간헐 실패 장부(`flaky_ledger.py`)에 쌓고, 같은 트리가 다음 실행에서 통과하면 간헐 실패로 확정해 알림. `--flaky-report`는 장부 집계를 출력
+- 실행 끝에 열린 확정 백로그가 임계값 이상이면 정리 루틴 안내 한 줄을 덧붙임(종료 코드에는 영향 없음)
 - 전체 검사가 스킵 없이 통과하면 작업 트리 지문과 환경 지문을 검증 기록으로 남기고, 같은 지문이면 전체 검사를 생략
 """
 
@@ -46,6 +47,8 @@ SHARD_TIMEOUT_SEC: int = 300
 SHARD_KILL_MARGIN_SEC: int = 30
 # - 실패한 샤드의 재실행 전체에 주는 제한 시간. 테스트가 다시 느려져도 검사가 끝나게 함
 RETRY_TIMEOUT_SEC: int = 300
+# - 통과, 실패와 무관하게 실행 끝에 열린 확정 백로그가 이 수 이상이면 정리 루틴을 한 줄로 알림(진행을 막지 않음)
+OPEN_BACKLOG_REMINDER_THRESHOLD: int = 5
 FAILURE_TAIL_LINES: int = 60
 # - 실제 FFmpeg를 쓰는 테스트는 이 변수가 켜져야 돌고 아니면 스킵되어 검증 기록이 남지 않으므로, 검사에서는 기본으로 켬(사용자가 직접 정한 값이 우선)
 REAL_FFMPEG_ENV: str = "POLICY_REAL_FFMPEG_TESTS"
@@ -383,6 +386,24 @@ def confirm_flaky_tests(last_path: pathlib.Path | None, tree: str | None, now: d
     if not tests:
         return ""
     return "간헐 실패 확정(같은 트리에서 실패 뒤 통과):\n" + "\n".join(f"  {test}" for test in tests) + "\n"
+
+
+def open_backlog_count(last_path: pathlib.Path | None) -> int:
+    """장부의 열린 확정 테스트 수. 로그 경로가 없으면 0"""
+    if last_path is None:
+        return 0
+    ledger = last_path.parent / LEDGER_FILE_NAME
+    if not ledger.is_file():
+        return 0
+    return sum(1 for row in summarize(read_events(ledger)) if row.open)
+
+
+def flaky_backlog_reminder(last_path: pathlib.Path | None) -> str:
+    """실행 끝에 붙일 정리 안내 한 줄. 열린 확정이 임계값 이상일 때만 반환하고 아니면 빈 문자열"""
+    count = open_backlog_count(last_path)
+    if count < OPEN_BACKLOG_REMINDER_THRESHOLD:
+        return ""
+    return f"간헐 실패 장부: 열린 확정 {count}개 (정리 루틴: flaky-sweep 스킬)"
 
 
 def prune_failure_logs(log_dir: pathlib.Path) -> None:
@@ -777,6 +798,18 @@ def save_timings(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    """검사를 실행하고 종료 코드를 반환. 실행 끝에 열린 확정 백로그가 임계값 이상이면 정리 안내 한 줄을 덧붙임
+
+    - 안내 줄은 종료 코드에 영향을 주지 않고, 장부가 없으면 아무것도 출력하지 않음
+    """
+    code = _run_checks(argv)
+    args = _parse_args(argv)
+    if not args.flaky_report:
+        _print_text(flaky_backlog_reminder(resolve_log_path(args.root)))
+    return code
+
+
+def _run_checks(argv: Sequence[str] | None = None) -> int:
     """Ruff 안전 자동 수정, 지문 확인, 정적 검사, 위생 검사, 단위 테스트 샤드를 실행하고 종료 코드를 반환
 
     - 자동 수정은 가장 먼저 순차로 실행해, 지문과 이후 검사가 고친 내용을 보게 함

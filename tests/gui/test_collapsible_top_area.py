@@ -32,7 +32,7 @@ from src.gui.window_layout import (
     format_top_area_summary,
     restore_window_ui_state,
 )
-from tests._gui_helpers import GuiTestCase
+from tests._gui_helpers import GuiTestCase, wait_until
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 _APP = QApplication.instance() or QApplication([])
@@ -161,11 +161,18 @@ class CollapsibleTopAreaWidgetTests(GuiTestCase):
         self.area.resize(600, self.area.sizeHint().height())
         self.host.show()
         self.addCleanup(self.area.set_summary_text, "")
-        QApplication.processEvents()
         expand = self.area.expand_button
         icon = self.area.folder_icon
         summary = self.area.summary_label
         first_tab = self.area.tab_button(0)
+        # - 창 표시 뒤 레이아웃이 확정되어야 줄 순서 좌표가 정해지므로 조건이 될 때까지 기다림
+        self.assertTrue(
+            wait_until(
+                lambda: expand.geometry().left() == HEADER_PADDING_X_PX
+                and expand.geometry().right() < icon.geometry().left()
+                and summary.isVisibleTo(self.area)
+            )
+        )
         self.assertEqual(expand.geometry().left(), HEADER_PADDING_X_PX)
         self.assertLess(expand.geometry().right(), icon.geometry().left())
         self.assertLess(icon.geometry().right(), summary.geometry().left())
@@ -223,7 +230,12 @@ class CollapsibleTopAreaWidgetTests(GuiTestCase):
         icon = self.area.folder_icon
         self.area.resize(600, self.area.sizeHint().height())
         self.host.show()
-        QApplication.processEvents()
+        # - 창 표시 뒤 폴더 이름과 아이콘 사이 간격이 확정되므로 조건이 될 때까지 기다림
+        self.assertTrue(
+            wait_until(
+                lambda: summary.geometry().left() - icon.geometry().right() - 1 == HEADER_SPACING_PX
+            )
+        )
         self.assertEqual(summary.geometry().left() - icon.geometry().right() - 1, HEADER_SPACING_PX)
 
     def test_left_click_on_the_summary_expands_and_right_click_does_not(self) -> None:

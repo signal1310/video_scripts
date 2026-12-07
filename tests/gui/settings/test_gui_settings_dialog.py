@@ -72,6 +72,7 @@ from src.gui.settings.settings_nav import WIDTH_EXPANDED
 from src.gui.settings.tuner_slider_row import TunerSliderRow
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.theme import ThemeManager
+from tests._gui_helpers import wait_until
 from tests._gui_settings_base import GuiSettingsTestCase, count_pixels_by_lightness
 
 _APP = QApplication.instance() or QApplication([])
@@ -304,19 +305,29 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             widget.setFont(font)
         divider = dialog.findChild(QFrame, "SettingsHeaderDivider")
         assert divider is not None
+        sidebar = dialog.sidebar
+        content = dialog.tab_widget.parentWidget()
+        assert content is not None
+
+        def layout_is_settled() -> bool:
+            """크기 변경이 레이아웃 처리까지 끝나 사이드바와 내용 칸 좌표가 확정되었는지"""
+            return (
+                sidebar.geometry().bottom() == dialog.rect().bottom()
+                and content.x() == sidebar.geometry().right() + 1
+                and content.geometry().right() == dialog.rect().right()
+            )
+
         for width, height in ((720, 620), (560, 620)):
             with self.subTest(width=width):
                 dialog.resize(width, height)
-                _APP.processEvents()
-                sidebar = dialog.sidebar
+                # - 크기 변경 뒤 배치는 레이아웃 처리를 거쳐 확정되므로 조건이 될 때까지 기다림
+                self.assertTrue(wait_until(layout_is_settled))
                 self.assertEqual(sidebar.x(), 0)
                 self.assertEqual(sidebar.geometry().bottom(), dialog.rect().bottom())
                 self.assertEqual(divider.width(), dialog.width())
                 self.assertEqual(divider.height(), 1)
                 self.assertEqual(divider.geometry().bottom(), sidebar.geometry().top() - 1)
                 self.assertEqual(sidebar.width(), WIDTH_EXPANDED if width >= 620 else 52)
-                content = dialog.tab_widget.parentWidget()
-                assert content is not None
                 self.assertEqual(content.x(), sidebar.geometry().right() + 1)
                 self.assertEqual(content.geometry().right(), dialog.rect().right())
 
@@ -342,7 +353,6 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         """사이드바 범주 버튼을 누르면 해당 페이지로 전환되는지 검증"""
         dialog, _root, _path = self._isolated_dialog()
         dialog.show()
-        _APP.processEvents()
 
         dialog.sidebar.button(SettingsDialog.TAB_EXECUTION).click()
         self.assertEqual(dialog.tab_widget.currentIndex(), SettingsDialog.TAB_EXECUTION)
@@ -677,25 +687,43 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         dialog, _root, _path = self._isolated_dialog()
         dialog.set_active_tab(SettingsDialog.TAB_GENERAL)
         dialog.show()
-        _APP.processEvents()
         font = QFont(dialog.font())
         font.setPointSize(13)
         for widget in (dialog, *dialog.findChildren(QWidget)):
             widget.setFont(font)
         dialog.resize(720, 620)
-        _APP.processEvents()
-
-        self.assertLessEqual(dialog.minimumSizeHint().width(), 720)
-        self.assertEqual(dialog.sidebar.width(), WIDTH_EXPANDED)
-        divider = dialog.findChild(QFrame, "SettingsHeaderDivider")
-        assert divider is not None
-        self.assertLessEqual(divider.geometry().bottom(), dialog.sidebar.geometry().top())
-        self.assertEqual(dialog.sidebar.x(), 0)
-        self.assertEqual(dialog.sidebar.geometry().bottom(), dialog.rect().bottom())
 
         scroll = dialog._page_scrolls[SettingsDialog.TAB_GENERAL]
         viewport = scroll.viewport()
         assert viewport is not None
+        divider = dialog.findChild(QFrame, "SettingsHeaderDivider")
+        assert divider is not None
+        # - 글꼴 변경과 크기 조정은 레이아웃 처리를 거쳐 반영되고, 세로 스크롤바가 생기면 뷰포트 폭이 다시 줄어드므로
+        #   행 폭까지 함께 확정될 때까지 기다림
+        def rows_fit_the_viewport() -> bool:
+            if dialog.sidebar.width() != WIDTH_EXPANDED:
+                return False
+            if dialog.sidebar.geometry().bottom() != dialog.rect().bottom():
+                return False
+            if divider.geometry().bottom() > dialog.sidebar.geometry().top():
+                return False
+            if viewport.width() < 380:
+                return False
+            for key in _general_keys():
+                row = dialog._rows[key]
+                if not row.isVisible():
+                    continue
+                if row.minimumSizeHint().width() > row.width() or row.width() > viewport.width():
+                    return False
+            return True
+
+        self.assertTrue(wait_until(rows_fit_the_viewport))
+        self.assertLessEqual(dialog.minimumSizeHint().width(), 720)
+        self.assertEqual(dialog.sidebar.width(), WIDTH_EXPANDED)
+        self.assertLessEqual(divider.geometry().bottom(), dialog.sidebar.geometry().top())
+        self.assertEqual(dialog.sidebar.x(), 0)
+        self.assertEqual(dialog.sidebar.geometry().bottom(), dialog.rect().bottom())
+
         self.assertGreaterEqual(viewport.width(), 380)
         for key in _general_keys():
             row = dialog._rows[key]

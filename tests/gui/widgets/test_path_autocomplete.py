@@ -50,6 +50,8 @@ _UNC_PREFIX: str = _BACKSLASH * 2
 _UNC_SHARE_ROOT: str = f"{_UNC_PREFIX}server{_BACKSLASH}share"
 _HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
 _FOOTER_OBJECT_NAME: str = "PathAutocompleteFooter"
+# - 폴더 읽기 워커 스레드 이름. 취소한 읽기가 끝났는지 확인할 때 그 스레드를 찾는 데 씀
+_LOADER_THREAD_NAME: str = "path-autocomplete"
 
 
 def _qss_rule(qss: str, selector: str) -> str:
@@ -386,8 +388,10 @@ class BareDriveListingTests(unittest.TestCase):
             loader.request(self._tmp.name + os.sep, PATH_AC_MAX_FOLDERS)
             loader.cancel()
         gate.set()
-        _APP.processEvents()
-        time.sleep(_POLL_INTERVAL_SEC * 10)
+        # - 고정 시간 대기 대신 읽기 워커가 끝날 때까지 기다려 결과 전달 여부가 확정된 뒤에 단정함
+        for thread in threading.enumerate():
+            if thread.name == _LOADER_THREAD_NAME:
+                thread.join(_POLL_TIMEOUT_SEC)
         _APP.processEvents()
         self.assertEqual(received, [])
 
@@ -477,6 +481,10 @@ class FolderAutocompletePopupTests(unittest.TestCase):
         self._anchor.resize(40, 24)
         self._popup.show_for(self._anchor)
         footer = self._popup._footer_layout
+        # - 표시 직후에는 배치가 확정되기 전이므로 폭이 안내 폭 이상이 될 때까지 기다림
+        self.assertTrue(
+            _wait_until(lambda: self._popup.width() >= footer.sizeHint().width())
+        )
         self.assertGreaterEqual(self._popup.width(), footer.sizeHint().width())
         self._popup.close()
 
@@ -491,6 +499,8 @@ class FolderAutocompletePopupTests(unittest.TestCase):
         other.resize(200, 24)
         self._popup.show_for(self._anchor)
         self._popup.show_reading(other)
+        # - 표시 직후에는 창이 아직 보이지 않을 수 있으므로 조건이 될 때까지 기다림
+        self.assertTrue(_wait_until(self._popup.isVisible))
         self.assertTrue(self._popup.isVisible())
         self.assertEqual(self._popup.count_text, READING_NOTICE)
         self.assertIs(self._popup._anchor, other)
@@ -503,7 +513,8 @@ class FolderAutocompletePopupTests(unittest.TestCase):
         _APP.processEvents()
         popup = self._popup
         popup.show_for(self._anchor)
-        _APP.processEvents()
+        # - 팝업 표시는 이벤트 처리를 거쳐 확정되므로 조건이 될 때까지 기다림
+        self.assertTrue(_wait_until(popup.isVisible))
         self.assertTrue(popup.isVisible())
         self.addCleanup(popup.close)
         seen: list[QPoint] = []
@@ -516,6 +527,7 @@ class FolderAutocompletePopupTests(unittest.TestCase):
         _APP.processEvents()
         self.assertEqual(self._host.pos(), QPoint(140, 130))
         self.assertEqual(self._anchor.pos(), start)
+        self.assertTrue(_wait_until(lambda: seen == [popup._anchor_point()]))
         self.assertEqual(seen, [popup._anchor_point()])
 
     def test_popup_keeps_width_and_rows_when_anchor_moves(self) -> None:
@@ -525,7 +537,14 @@ class FolderAutocompletePopupTests(unittest.TestCase):
         self._popup.show_for(self._anchor)
         _APP.processEvents()
         self._popup.show_listing(self._listing(parent=None))
-        _APP.processEvents()
+        # - 목록 표시와 재배치는 이벤트 처리를 거쳐 확정되므로 조건이 될 때까지 기다림
+        self.assertTrue(
+            _wait_until(
+                lambda: self._popup.isVisible()
+                and self._popup.list_folders.count() == 2
+                and self._popup.count_text == "2개 폴더"
+            )
+        )
         self.assertTrue(self._popup.isVisible())
         self.addCleanup(self._popup.close)
         width = self._popup.width()
@@ -541,6 +560,7 @@ class FolderAutocompletePopupTests(unittest.TestCase):
         anchor = QLineEdit(self._host)
         anchor.show()
         self._popup.show_for(anchor)
+        self.assertTrue(_wait_until(self._popup.isVisible))
         self.assertTrue(self._popup.isVisible())
         QWidget.deleteLater(anchor)
         _APP.processEvents()
@@ -722,6 +742,11 @@ class PathAutocompleteTests(unittest.TestCase):
     def test_typing_reads_subfolders_after_the_debounce(self) -> None:
         self._edit.setText(self._tmp.name + os.sep)
         self._autocomplete._on_text_edited("")
+        # - 실제 디바운스를 기다리는 대신 타이머가 발동한 것과 같은 자리에서 콜백을 실행해 시점을 고정함
+        self.assertTrue(self._autocomplete._timer.isActive())
+        self._autocomplete._timer.stop()
+        self._autocomplete._timer.timeout.emit()
+        self.assertEqual(self._autocomplete.request_id, 1)
         self._wait_open()
         self.assertEqual(_item_text(self._autocomplete.popup, 0), PARENT_ROW_TEXT)
         self.assertEqual(self._autocomplete.popup.count_text, "4개 폴더")
@@ -779,8 +804,11 @@ class PathAutocompleteTests(unittest.TestCase):
         self._autocomplete._on_text_edited("")
         self._wait_open()
         focus_out = QFocusEvent(QEvent.Type.FocusOut, Qt.FocusReason.OtherFocusReason)
-        self.assertFalse(self._autocomplete.eventFilter(self._edit, focus_out))
-        _APP.processEvents()
+        # - 포커스 위젯은 프로세스 전역이라 앞선 테스트의 창이 남아 있으면 닫기 판정이 뒤집히므로
+        #   "아무 위젯도 포커스를 받지 않은" 상태를 직접 만들어 검증 대상을 고정함
+        with mock.patch.object(module.QApplication, "focusWidget", staticmethod(lambda: None)):
+            self.assertFalse(self._autocomplete.eventFilter(self._edit, focus_out))
+            _APP.processEvents()
         self.assertTrue(self._autocomplete.is_open)
 
     def test_moving_focus_to_another_widget_closes_the_list(self) -> None:
@@ -1050,7 +1078,13 @@ class PathAutocompleteInputMethodTests(unittest.TestCase):
         typing = os.path.join(self._tmp.name, "새폴더") + os.sep
         self._edit.setText(typing)
         self._autocomplete._on_text_edited(typing)
-        self._wait_open()
+        # - 새 읽기가 끝나기 전에는 앞 목록이 그대로 남아 있으므로 새 목록이 반영될 때까지 기다림
+        self.assertTrue(
+            _wait_until(
+                lambda: self._autocomplete.is_open
+                and self._rows() == [PARENT_ROW_TEXT, "child"]
+            )
+        )
         self.assertEqual(self._rows(), [PARENT_ROW_TEXT, "child"])
 
     def test_enter_while_composing_is_not_consumed(self) -> None:

@@ -33,7 +33,7 @@ from src.gui.styles.qss_preview import build_preview_qss
 from src.gui.theme import ThemeManager
 from src.service.frame_compare_service import ExtractedFrames
 from tests._factories import make_eval, make_report, make_video
-from tests._gui_helpers import GuiTestCase, activate_and_focus, release_modifier_keys
+from tests._gui_helpers import GuiTestCase, activate_and_focus, release_modifier_keys, wait_until
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -140,6 +140,8 @@ class ShowPathAtTests(GuiTestCase):
             with open(path, "wb") as handle:
                 handle.write(b"not a real video")
             self.window.show_path_at(path, 12.5, QRect(30, 40, 640, 360))
+        # - 창 표시와 배치는 이벤트 처리를 거쳐 확정되므로 기하가 맞을 때까지 기다림
+        self.assertTrue(wait_until(lambda: self.window.geometry() == QRect(30, 40, 640, 360)))
         self.assertEqual(self.window.geometry(), QRect(30, 40, 640, 360))
         self.assertEqual(self.window._playback._pending_position_ms, 12500)
         self.assertEqual(self.window.current_path, path)
@@ -777,7 +779,8 @@ class PinToggleTests(GuiTestCase):
             _APP.processEvents()
             window.move(35, 45)
             window.resize(700, 400)
-            _APP.processEvents()
+            # - 창 배치는 이벤트 처리를 거쳐 확정되므로 기준 기하를 그때 읽음
+            self.assertTrue(wait_until(lambda: window.width() == 700 and window.height() == 400))
             geometry = window.geometry()
             window.set_owner(owner)
             _APP.processEvents()

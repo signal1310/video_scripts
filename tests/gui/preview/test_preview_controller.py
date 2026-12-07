@@ -24,7 +24,7 @@ from src.gui.dialogs.frame_compare_meta import CompareSession
 from src.gui.preview import preview_controller as module
 from src.gui.preview.preview_controller import PreviewController
 from tests._factories import make_eval, make_video
-from tests._gui_helpers import GuiTestCase
+from tests._gui_helpers import GuiTestCase, wait_until
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -784,7 +784,10 @@ class PreviewOwnerPolicyTests(GuiTestCase):
             window = self.controller.builtin_window
             assert window is not None
             self.addCleanup(_release_window, window)
-            _APP.processEvents()
+            # - 비교 뷰 표시와 소유자 지정은 이벤트 처리를 거쳐 반영되므로 조건이 될 때까지 기다림
+            self.assertTrue(
+                wait_until(lambda: window.isVisible() and window.parentWidget() is progress)
+            )
             self.assertIs(window.parentWidget(), progress)
             self.harness.table.current_video_path.return_value = second
             self.controller.on_table_current_changed()

@@ -30,7 +30,7 @@ from src.gui.settings.shortcut_row import ShortcutCaptureButton
 from src.gui.settings.shortcuts_panel import ShortcutsPanel, key_event_to_shortcut_str
 from src.gui.theme import ThemeManager
 from src.gui.widgets.custom_spinbox import CustomIntegerSpinBox
-from tests._gui_helpers import isolate_app_state
+from tests._gui_helpers import activate_and_focus, isolate_app_state, wait_until
 from tests._gui_settings_base import GuiSettingsTestCase
 from tests._sandbox import reset_sandbox_files
 
@@ -599,7 +599,16 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
 
         def assert_single_line_title(width: int) -> None:
             dialog.resize(width, 620)
-            _APP.processEvents()
+            # - 크기 변경은 레이아웃 처리를 거쳐 반영되므로 제목 폭이 확정될 때까지 기다림
+            self.assertTrue(
+                wait_until(
+                    lambda: row.lbl_title.geometry().right() <= row.width()
+                    and row.minimumSizeHint().width() <= row.width()
+                    and row.lbl_title.width()
+                    >= row.lbl_title.fontMetrics().horizontalAdvance(row.title)
+                ),
+                f"{width}px에서 제목 배치가 확정되지 않음",
+            )
             self.assertLessEqual(row.lbl_title.geometry().right(), row.width(), width)
             # - 행 최소 폭이 실제 폭을 넘지 않아 가로 스크롤이 생기지 않음
             self.assertLessEqual(row.minimumSizeHint().width(), row.width(), width)
@@ -654,9 +663,8 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
 
         # - 좁은 폭에서도 콤보와 복원 버튼이 키보드 포커스를 받을 수 있음
         dialog.resize(460, 620)
-        _APP.processEvents()
-        combo.setFocus()
-        _APP.processEvents()
+        self.assertTrue(wait_until(lambda: combo.width() == row.editor.width()))
+        self.assertTrue(activate_and_focus(combo))
         self.assertTrue(combo.hasFocus())
         self.assertNotEqual(
             row.btn_reset.focusPolicy(), Qt.FocusPolicy.NoFocus

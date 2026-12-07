@@ -18,7 +18,7 @@ from src.gui.widgets.floating_popup import (
     FloatingPopupFrame,
     inherit_stays_on_top,
 )
-from tests._gui_helpers import GuiTestCase
+from tests._gui_helpers import GuiTestCase, activate_and_focus, wait_until
 
 _APP = QApplication.instance() or QApplication([])
 # - QApplication.instance()의 스텁 반환형은 QCoreApplication이라 화면, 포커스 조회는 앱 인스턴스로 받음
@@ -439,17 +439,24 @@ class AnchoredFollowingTests(GuiTestCase):
         shown: list[bool] = []
         self.popup.showEvent = lambda _event: shown.append(True)  # type: ignore[method-assign]
         self.host.move(300, 200)
-        _APP.processEvents()
-        anchor = self.host.mapToGlobal(QPoint(10, self.host.height()))
-        self.assertEqual(
-            self.popup.mapToGlobal(QPoint(0, 0)),
-            QPoint(anchor.x(), anchor.y() - self.popup.height()),
-        )
+
+        def follows_the_anchor() -> bool:
+            anchor = self.host.mapToGlobal(QPoint(10, self.host.height()))
+            return self.popup.mapToGlobal(QPoint(0, 0)) == QPoint(
+                anchor.x(), anchor.y() - self.popup.height()
+            )
+
+        # - 호스트 이동은 이벤트 루프를 거쳐 팝업에 전달되므로 좌표가 맞을 때까지 기다림
+        self.assertTrue(wait_until(follows_the_anchor))
         self.assertTrue(self.popup.isVisible())
         self.assertEqual(shown, [])
         self.host.resize(600, 300)
-        _APP.processEvents()
-        self.assertEqual(self.popup.mapToGlobal(QPoint(0, 0)).x(), anchor.x())
+
+        def x_follows_the_anchor() -> bool:
+            anchor = self.host.mapToGlobal(QPoint(10, self.host.height()))
+            return self.popup.mapToGlobal(QPoint(0, 0)).x() == anchor.x()
+
+        self.assertTrue(wait_until(x_follows_the_anchor))
         self.assertTrue(self.popup.isVisible())
 
     def test_reposition_keeps_content_and_focus(self) -> None:
@@ -457,7 +464,7 @@ class AnchoredFollowingTests(GuiTestCase):
         self.addCleanup(field.deleteLater)
         self._show_anchored()
         field.setFocus()
-        _APP.processEvents()
+        self.assertTrue(activate_and_focus(field))
         self.host.move(200, 150)
         _APP.processEvents()
         self.assertEqual(field.text(), "입력 중")
@@ -545,6 +552,16 @@ class AnchoredFollowingTests(GuiTestCase):
         popup.resize(120, 80)
         popup.show_clamped_at(QPoint(10_000, 10_000))
         try:
+            # - 표시 직후에는 창 프레임이 확정되기 전이므로 화면 안으로 보정된 상태가 될 때까지 기다림
+            def clamped_inside() -> bool:
+                x = popup.mapToGlobal(QPoint(0, 0)).x()
+                return (
+                    avail.contains(popup.mapToGlobal(popup.rect().center()))
+                    and x + popup.width() <= avail.right()
+                    and x > avail.left()
+                )
+
+            self.assertTrue(wait_until(clamped_inside))
             x = popup.mapToGlobal(QPoint(0, 0)).x()
             self.assertTrue(avail.contains(popup.mapToGlobal(popup.rect().center())))
             self.assertLessEqual(x + popup.width(), avail.right())
@@ -556,6 +573,7 @@ class AnchoredFollowingTests(GuiTestCase):
         """호스트 창을 낮추면 팝업을 경계 높이로 줄여 창 안에 두는지 검증
 
         - 크기를 맞춘 뒤 다시 `adjustSize`를 부르면 늘어난 높이가 되살아나 창 밖으로 나감
+        - 호스트 크기 변경은 이벤트 루프를 거쳐 팝업에 닿으므로 높이가 줄 때까지 기다림
         """
         self.host.setGeometry(100, 100, 900, 420)
         _APP.processEvents()
@@ -567,11 +585,15 @@ class AnchoredFollowingTests(GuiTestCase):
             self.assertEqual(self._outside_host(popup), 0)
             open_height = popup.height()
             self.host.resize(900, 300)
-            _APP.processEvents()
+            self.assertTrue(
+                wait_until(lambda: popup.height() <= 300 and self._outside_host(popup) == 0)
+            )
             self.assertLessEqual(popup.height(), 300)
             self.assertEqual(self._outside_host(popup), 0)
             self.host.resize(900, 200)
-            _APP.processEvents()
+            self.assertTrue(
+                wait_until(lambda: popup.height() < open_height and self._outside_host(popup) == 0)
+            )
             self.assertLess(popup.height(), open_height)
             self.assertEqual(self._outside_host(popup), 0)
         finally:

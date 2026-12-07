@@ -22,7 +22,7 @@ from src.gui.widgets.shortcut_guide_popover import (
     build_guide_qss,
     build_shortcut_entries,
 )
-from tests._gui_helpers import GuiTestCase
+from tests._gui_helpers import GuiTestCase, wait_until
 
 _APP = QApplication.instance() or QApplication([])
 _ACTIONS = ("compare.zoom_in", "preview.frame_forward")
@@ -130,11 +130,18 @@ class PopoverTests(GuiTestCase):
         self.assertTrue(self.button._hide_timer.isActive())
 
     def test_show_for_opens_above_the_button_without_accepting_focus(self) -> None:
-        """호버 표시가 포커스를 받지 않는 창 속성으로 열리는지 검증"""
+        """호버 표시가 포커스를 받지 않는 창 속성으로 열리는지 검증
+
+        - 표시와 배치는 이벤트 루프를 한 번 더 돌아야 확정되므로 한 번의 처리로 단정하지 않음
+        """
         self.popover.set_entries("제목", ())
         self.popover.show_for(self.button)
-        _APP.processEvents()
-        self.assertTrue(self.popover.is_open())
+        self.assertTrue(
+            wait_until(
+                lambda: self.popover.is_open()
+                and self.popover.contains_global(self.popover.frameGeometry().center())
+            )
+        )
         self.assertTrue(self.popover.contains_global(self.popover.frameGeometry().center()))
         self.assertTrue(
             self.popover.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus

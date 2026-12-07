@@ -28,6 +28,7 @@ from src.gui.settings.settings_nav import (
 from src.gui.styles.icons import get_active_palette
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE, ThemePalette
 from src.gui.styles.qss_dialogs import build_dialogs_qss
+from tests._gui_helpers import wait_until
 from tests._gui_settings_base import count_pixels_by_lightness
 
 _APP = QApplication.instance() or QApplication([])
@@ -190,6 +191,8 @@ class TestSettingsNav(unittest.TestCase):
         self.assertEqual(button.accessibleName(), "판별 기준")
         self.assertTrue(button.toolTip().startswith("판별 기준"))
         self.assertTrue(button.toolTip().endswith("엽니다."))
+        # - 배지 자리 계산은 스타일시트가 적용된 폭을 쓰므로 표시와 함께 확정될 때까지 기다림
+        self.assertTrue(wait_until(lambda: button.badge.geometry().right() <= button.width()))
         self.assertLessEqual(button.badge.geometry().right(), button.width())
         button.set_compact(True)
         self.assertLessEqual(button.badge.geometry().right(), button.width())
@@ -210,7 +213,14 @@ class TestSettingsNav(unittest.TestCase):
         self.assertGreater(button.badge.geometry().left(), icon_right)
         self.assertLessEqual(button.badge.geometry().right(), button.width())
         button.show()
-        _APP.processEvents()
+        # - 표시 뒤 폴리시와 스타일시트가 반영되면 배지 폭이 바뀌므로 다시 계산될 때까지 기다림
+        self.assertTrue(
+            wait_until(
+                lambda: button.badge.isVisible()
+                and button.badge.geometry().left() > icon_right
+                and button.badge.geometry().right() <= button.width()
+            )
+        )
         self.assertGreater(button.badge.geometry().left(), icon_right)
         self.assertLessEqual(button.badge.geometry().right(), button.width())
 

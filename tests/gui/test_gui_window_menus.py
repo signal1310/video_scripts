@@ -27,7 +27,7 @@ from src.gui.table.column_layout_state import COL_INDEX_TO_ID, decode_column_lay
 from src.gui.table.table_model import VideoTableModel
 from src.gui.theme import ThemeManager
 from src.service.cache import DEFAULT_CACHE_REGISTRY, TableCache
-from tests._gui_helpers import assert_independent_window, isolate_app_state
+from tests._gui_helpers import assert_independent_window, isolate_app_state, wait_until
 from tests._gui_window_base import GuiWindowTestCase
 
 _APP = QApplication.instance() or QApplication([])
@@ -390,9 +390,14 @@ class TestGUIWindowMenus(GuiWindowTestCase):
         self.assertFalse(mw.header_bar.isVisible())
 
         mw.menu.act_exception_editor.trigger()
-        _APP.processEvents()
         dialog = mw.dialogs.exception_dialog
         assert dialog is not None
+        # - 팝오버 표시와 가운데 배치는 이벤트 처리를 거쳐 확정되므로 조건이 될 때까지 기다림
+        self.assertTrue(
+            wait_until(
+                lambda: dialog.isVisible() and mw.frameGeometry().contains(dialog.mapToGlobal(dialog.rect().center()))
+            )
+        )
         self.assertTrue(dialog.isVisible())
         self.assertTrue(dialog._toggle_rect_global.isEmpty())
 

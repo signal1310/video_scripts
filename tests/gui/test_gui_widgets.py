@@ -53,7 +53,7 @@ from src.gui.widgets.footer_bar import (
 from src.gui.widgets.header_bar import TOP_AREA_COLLAPSE_ICON, HeaderBar, SplitAnalyzeButton
 from src.gui.widgets.row_group_menu import row_group_action_row
 from tests._factories import make_video
-from tests._gui_helpers import GuiTestCase
+from tests._gui_helpers import GuiTestCase, wait_until
 
 # 헤드리스 테스트 환경을 위한 오프스크린 설정
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -1993,10 +1993,17 @@ class TestGUIWidgetsModule(GuiTestCase):
         view.resize(760, 480)
         view.show()
         self.addCleanup(view.close)
-        _APP.processEvents()
 
         vp = view.viewport()
         assert vp is not None
+        # - 첫 표시에서는 뷰포트 크기가 이벤트 처리 뒤에 확정되므로 오버레이가 같은 크기가 될 때까지 기다림
+        self.assertTrue(
+            wait_until(
+                lambda: view.empty_overlay.isVisible()
+                and view.empty_overlay.geometry() == vp.rect()
+                and view.empty_overlay.guide_card.isVisible()
+            )
+        )
         self.assertIs(view.empty_overlay.parent(), vp)
         self.assertEqual(view.empty_overlay.geometry(), vp.rect())
         self.assertGreater(view.empty_overlay.height(), 100)
@@ -2008,7 +2015,7 @@ class TestGUIWidgetsModule(GuiTestCase):
         assert hbar is not None
         self.assertGreater(hbar.maximum(), 0)
         hbar.setValue(min(180, hbar.maximum()))
-        _APP.processEvents()
+        self.assertTrue(wait_until(lambda: view.empty_overlay.geometry() == vp.rect()))
         self.assertEqual(view.empty_overlay.geometry(), vp.rect())
 
         hbar.setValue(0)
@@ -2046,10 +2053,17 @@ class TestGUIWidgetsModule(GuiTestCase):
         container.resize(820, 460)
         container.show()
         self.addCleanup(container.close)
-        _APP.processEvents()
 
         vp = view.viewport()
         assert vp is not None
+        # - 최초 표시에서는 뷰포트 크기가 레이아웃 처리 뒤에 확정되므로 오버레이가 동기화될 때까지 기다림
+        self.assertTrue(
+            wait_until(
+                lambda: vp.height() > 100
+                and view.empty_overlay.geometry() == vp.rect()
+                and view.empty_overlay.guide_card.isVisible()
+            )
+        )
         self.assertGreater(vp.height(), 100)
         self.assertEqual(view.empty_overlay.geometry(), vp.rect())
         self.assertTrue(view.empty_overlay.guide_card.isVisible())
@@ -2057,12 +2071,20 @@ class TestGUIWidgetsModule(GuiTestCase):
         self.assertFalse(view.empty_overlay.btn_action.isVisible())
 
         container.resize(1120, 620)
-        _APP.processEvents()
+
+        def overlay_center_offset() -> int:
+            overlay_center_x = view.empty_overlay.mapTo(
+                container, view.empty_overlay.rect().center()
+            ).x()
+            return abs(overlay_center_x - container.rect().center().x())
+
+        self.assertTrue(
+            wait_until(
+                lambda: view.empty_overlay.geometry() == vp.rect() and overlay_center_offset() <= 1
+            )
+        )
         self.assertEqual(view.empty_overlay.geometry(), vp.rect())
-        overlay_center_x = view.empty_overlay.mapTo(
-            container, view.empty_overlay.rect().center()
-        ).x()
-        self.assertLessEqual(abs(overlay_center_x - container.rect().center().x()), 1)
+        self.assertLessEqual(overlay_center_offset(), 1)
 
     def test_bento_dashboard_cards_have_concept_tooltips(self) -> None:
         """BentoDashboard 4개 카드가 대기, 집계 상태 모두에서 배경 개념 툴팁을 제공함을 검증"""

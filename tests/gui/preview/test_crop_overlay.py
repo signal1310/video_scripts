@@ -32,7 +32,7 @@ from src.gui.preview.video_preview_window import VideoPreviewWindow
 from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.styles.palettes import DARK_PALETTE
 from tests._factories import make_eval, make_video
-from tests._gui_helpers import GuiTestCase
+from tests._gui_helpers import GuiTestCase, wait_until
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -720,11 +720,17 @@ class CropPreviewWindowTests(GuiTestCase):
         button.setChecked(True)
         _APP.processEvents()
         self.window.resize(1000, 700)
-        _APP.processEvents()
+
+        def overlay_matches_video() -> bool:
+            video_rect = QRect(self.window._video.mapToGlobal(QPoint(0, 0)), self.window._video.size())
+            return overlay.geometry() == video_rect
+
+        # - 크기 변경과 이동은 무대 레이아웃을 거쳐 겹침에 반영되므로 조건이 될 때까지 기다림
+        self.assertTrue(wait_until(overlay_matches_video))
         video_rect = QRect(self.window._video.mapToGlobal(QPoint(0, 0)), self.window._video.size())
         self.assertEqual(overlay.geometry(), video_rect)
         self.window.move(self.window.pos() + QPoint(40, 30))
-        _APP.processEvents()
+        self.assertTrue(wait_until(overlay_matches_video))
         moved_rect = QRect(self.window._video.mapToGlobal(QPoint(0, 0)), self.window._video.size())
         self.assertEqual(overlay.geometry(), moved_rect)
 

@@ -26,7 +26,7 @@ from src.gui.window_layout import (
     set_window_base_title,
     strip_encode_title_prefix,
 )
-from tests._gui_helpers import isolate_app_state
+from tests._gui_helpers import isolate_app_state, wait_until
 from tests._gui_window_base import GuiWindowTestCase, left_click
 
 _APP = QApplication.instance() or QApplication([])
@@ -36,10 +36,13 @@ class TestGUIWindowLayout(GuiWindowTestCase):
     """MainWindow 표 레이아웃, 오버레이, 바닥글 요약, 창 크기와 헤더 복원 검증"""
 
     def test_table_has_focus_after_startup_so_space_previews_the_restored_selection(self) -> None:
-        """표 전용 Space 미리 보기가 시작 직후 동작하도록 포커스가 표에 놓임을 검증"""
+        """표 전용 Space 미리 보기가 시작 직후 동작하도록 포커스가 표에 놓임을 검증
+
+        - 표 포커스는 창 생성 뒤 0ms 지연 호출로 예약되므로 이벤트 처리 한 번으로 단정하지 않고 기다림
+        """
         win = MainWindow()
         self.addCleanup(win.close)
-        QApplication.processEvents()
+        self.assertTrue(wait_until(lambda: win.focusWidget() is win.table_view))
         self.assertIs(win.focusWidget(), win.table_view)
 
     def test_clean_status_messages(self) -> None:

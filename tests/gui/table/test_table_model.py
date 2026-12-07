@@ -156,6 +156,69 @@ class EncodeStateColumnModelTests(unittest.TestCase):
         self.assertEqual(changed, [(0, 0, 1, last_col)])
 
 
+class EncodeBookRepaintRangeTests(unittest.TestCase):
+    """배치 상태 이벤트가 표기가 바뀐 행만 다시 그리라고 알리는지 검증"""
+
+    _ROW_COUNT = 4
+
+    def setUp(self) -> None:
+        self.model = VideoTableModel()
+        self.model.set_data_source(
+            [make_eval(make_video(filename=f"v{i}.mp4")) for i in range(self._ROW_COUNT)],
+            root_dir=_ROOT,
+        )
+        self.paths = [
+            resolve_source_filepath(_ROOT, f"v{i}.mp4") for i in range(self._ROW_COUNT)
+        ]
+        self.book = EncodeBatchBook()
+        self.book.start(self.paths)
+        self.changed: list[tuple[int, int, int, int]] = []
+        self.model.dataChanged.connect(
+            lambda top, bottom, _roles: self.changed.append(
+                (top.row(), top.column(), bottom.row(), bottom.column())
+            )
+        )
+
+    def _ranges(self) -> list[tuple[int, int]]:
+        return [(top, bottom) for top, _col, bottom, _last in self.changed]
+
+    def test_progress_of_one_row_repaints_only_that_row(self) -> None:
+        """한 행만 진행 상태로 바뀌면 그 행 전체 열 구간만 다시 그리라고 알리는지 검증"""
+        self.model.set_encode_book(self.book)
+        self.changed.clear()
+        self.book.apply(self.paths[2], EncodeState.RUNNING, "")
+        self.model.set_encode_book(self.book)
+        self.assertEqual(self._ranges(), [(2, 2)])
+        self.assertEqual(self.changed[0][1], 0)
+        self.assertEqual(self.changed[0][3], self.model.columnCount() - 1)
+
+    def test_unchanged_book_event_emits_nothing(self) -> None:
+        """배치 상태가 그대로면 다시 그리기 알림이 없는지 검증"""
+        self.model.set_encode_book(self.book)
+        self.changed.clear()
+        self.model.set_encode_book(self.book)
+        self.assertEqual(self.changed, [])
+
+    def test_two_non_adjacent_rows_repaint_two_ranges(self) -> None:
+        """떨어진 두 행이 바뀌면 그 두 행만 구간 두 개로 알리는지 검증"""
+        self.model.set_encode_book(self.book)
+        self.changed.clear()
+        self.book.apply(self.paths[0], EncodeState.DONE, "")
+        self.book.apply(self.paths[3], EncodeState.FAILED, "실패")
+        self.model.set_encode_book(self.book)
+        self.assertEqual(self._ranges(), [(0, 0), (3, 3)])
+
+    def test_previous_discard_change_repaints_every_row(self) -> None:
+        """이전 폐기 집합이 바뀌면 어느 행이든 바뀔 수 있어 전체 행을 다시 그리는지 검증"""
+        discards: list[frozenset[str]] = [frozenset({self.paths[1]})]
+        self.model.set_previous_discard_provider(lambda _evals, _root: discards[0])
+        self.model.set_encode_book(self.book)
+        self.changed.clear()
+        discards[0] = frozenset({self.paths[1], self.paths[2]})
+        self.model.set_encode_book(self.book)
+        self.assertEqual(self._ranges(), [(0, self._ROW_COUNT - 1)])
+
+
 class RowToneRoleTests(unittest.TestCase):
     """인코딩 진행, 일시중지 행의 배경색과 왼쪽 띠 색 노출을 검증"""
 

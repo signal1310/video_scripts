@@ -37,7 +37,7 @@ from src.gui.table.frame_analysis_columns import (
     is_frame_analysis_column,
 )
 from src.gui.table.planned_commands import PlannedCommandCache
-from src.gui.table.row_spans import contiguous_row_ranges
+from src.gui.table.row_spans import RowSpan, contiguous_row_ranges
 from src.gui.table.table_cell_fonts import FONT_KINDS, CellFonts
 from src.gui.table.table_cell_tooltips import append_ffmpeg_args, ffmpeg_command_tip
 from src.gui.table.table_column_formats import (
@@ -57,6 +57,7 @@ from src.gui.table.table_display_values import (
     display_text_for,
     foreground_color,
 )
+from src.gui.table.table_encode_changes import changed_encode_row_spans
 from src.gui.table.table_search_highlight import CELL_ICON_WIDTH_ROLE
 from src.gui.table.table_tooltips import format_output_res_tooltip, format_row_tooltip
 from src.gui.table.table_value_collection import (
@@ -282,11 +283,14 @@ class VideoTableModel(QAbstractTableModel):
         if cfg_updated:
             self.config_changed.emit()
 
-    def _emit_rows_changed(self, first_col: int, last_col: int, roles: list[int] | None = None) -> None:
-        """모든 행의 지정 열 구간이 바뀌었음을 알림. 행 초기화 대신 보이는 셀만 다시 그림"""
-        if self._evaluations:
-            last = len(self._evaluations) - 1
-            self.dataChanged.emit(self.index(0, first_col), self.index(last, last_col), roles or [])
+    def _emit_rows_changed(
+        self, first_col: int, last_col: int, roles: list[int] | None = None, spans: list[RowSpan] | None = None
+    ) -> None:
+        """지정 열 구간이 바뀌었음을 알림. `spans`를 주면 그 행 구간만, 없으면 모든 행"""
+        if not self._evaluations:
+            return
+        for first, last in spans if spans is not None else [(0, len(self._evaluations) - 1)]:
+            self.dataChanged.emit(self.index(first, first_col), self.index(last, last_col), roles or [])
 
     def _resolve_previous_discards(self, root_dir: str) -> frozenset[str]:
         """이전 폐기 기록과 원본이 같아 대상에서 뺄 원본 경로 집합(공급 함수가 없으면 빈 집합)"""
@@ -558,11 +562,7 @@ class VideoTableModel(QAbstractTableModel):
         if any(col in FRAME_ANALYSIS_COLUMNS for col, _order in self._sort_stack):
             self.set_sort_stack(self._sort_stack)
         rows = {self._row_of_filename[name] for name in partial if name in self._row_of_filename}
-        for first, last in contiguous_row_ranges(rows):
-            self.dataChanged.emit(
-                self.index(first, self.COL_ACTIVE_FRAME),
-                self.index(last, self.COL_QUALITY_METRIC),
-            )
+        self._emit_rows_changed(self.COL_ACTIVE_FRAME, self.COL_QUALITY_METRIC, spans=contiguous_row_ranges(rows))
 
     def _reset_frame_sort_cache(self, columns: Iterable[int]) -> None:
         """지정 열의 정렬 키와 순위 캐시를 비움"""
@@ -679,16 +679,18 @@ class VideoTableModel(QAbstractTableModel):
         self._planned.clear()
 
     def set_encode_book(self, book: EncodeBatchBook) -> None:
-        """인코딩 배치의 항목 상태 저장소와 이전 폐기 목록을 갱신하고 상태 열을 다시 그림
-
-        - 배치는 결과 파일을 만들거나 같은 이름 충돌을 없애므로 예정 명령 캐시를 비움(파일 존재 확인 결과가 낡지 않게)
-        """
-        self._encode_book = book
-        self._previous_discards = self._resolve_previous_discards(self._root_dir)
+        """배치 저장소와 이전 폐기 목록을 갱신하고 표기가 바뀐 행만 다시 그림"""
+        # - 처음 연결이나 이전 폐기 집합 변경은 전 행이 바뀔 수 있어, 배치는 이름 충돌을 없애므로 예정 명령 캐시까지 함께 갱신
+        previous = [self._encode_label(ev) for ev in self._evaluations]
+        discards = self._resolve_previous_discards(self._root_dir)
+        repaint_all = self._encode_book is not book or discards != self._previous_discards
+        self._encode_book, self._previous_discards = book, discards
         self._encode_label_cache.clear()
         self._planned.clear()
-        # - 진행 중 -> 완료 전환은 행 배경도 함께 바꾸므로 상태 열만이 아니라 행 전체를 다시 그림
-        self._emit_rows_changed(0, self.columnCount() - 1)
+        current = [self._encode_label(ev) for ev in self._evaluations]
+        # - 진행 중 -> 완료 전환은 행 배경도 함께 바뀌므로 바뀐 행은 상태 열이 아니라 행 전체 열을 다시 그림
+        spans = changed_encode_row_spans(previous, current, repaint_all=repaint_all)
+        self._emit_rows_changed(0, self.columnCount() - 1, spans=spans)
 
     def _encode_label(self, ev: VideoEvaluation) -> str | None:
         """영상의 인코딩 상태 표기. 배치 상태가 있으면 그것을, 없고 이전 폐기 기록이 있으면 이전 폐기, 배치 전 인코딩 대상이면 대상, 그 밖은 None

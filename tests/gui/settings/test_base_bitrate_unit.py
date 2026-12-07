@@ -251,7 +251,7 @@ class BaseBitrateCodecLinkTests(unittest.TestCase):
             with self.subTest(codec=codec):
                 self._select(codec)
                 self.assertEqual(self.link.chip_text, expected)
-                self.assertEqual(self.row.editor_widget.chip.text(), codec_unit_chip_text(codec))
+                self.assertEqual(self.row.chip_label.text(), codec_unit_chip_text(codec))
 
     def test_typed_codec_unit_value_is_stored_in_neutral_units(self) -> None:
         """HEVC 단위로 입력한 1600이 코덱 중립 저장 값 2000으로 되돌아 저장되는지 검증"""

@@ -28,6 +28,7 @@ from src.gui.settings.setting_controls import (
     format_setting_tooltip,
 )
 from src.gui.styles.palettes import ThemePalette
+from src.gui.styles.stylesheet import set_state_value
 from src.gui.theme import ThemeAwareMixin
 from src.gui.widgets.custom_spinbox import CustomIntegerSpinBox
 
@@ -39,6 +40,28 @@ COMBO_WIDTH_PADDING: int = 10
 # - 제목과 입력 컨트롤 사이 간격, 입력 컨트롤과 복원 버튼 사이 간격
 _TITLE_CTRL_SPACING: int = 6
 _CTRL_SPACING: int = 4
+# - 제목 오른쪽 단위 칩과 제목 사이 간격
+_CHIP_SPACING: int = 7
+# - 단위 칩의 종류를 담는 동적 속성 이름. 팔레트 토큰별 색 규칙을 고르는 데 씀
+CHIP_KIND_PROPERTY: str = "chipKind"
+CHIP_KIND_QUALITY: str = "quality"
+CHIP_KIND_OUTPUT: str = "output"
+# - 목표 비트레이트 행의 칩만 기준 코덱에 따라 이름이 바뀌므로 색 종류를 따로 둠
+CHIP_KIND_CODEC: str = "codec"
+# - 종류별 칩 툴팁. 칩 문구가 무엇의 단위인지 풀어 쓰며, 어느 행의 칩인지와 무관하게 같은 문장을 씀
+CHIP_TOOLTIPS: dict[str, str] = {
+    CHIP_KIND_QUALITY: (
+        "인코더의 화질 눈금입니다. 낮을수록 고화질이며, kbps가 아니라 화질을 고르는 값입니다."
+    ),
+    CHIP_KIND_OUTPUT: (
+        "선택한 인코더가 기준 영상을 인코딩했을 때 나올 것으로 예상하는 kbps입니다. "
+        "인코더마다 같은 화질에서도 값이 다릅니다."
+    ),
+    CHIP_KIND_CODEC: (
+        "기준 영상이 이 화질을 내기에 충분하다고 보는 비트레이트를 고른 코덱 단위로 환산한 값입니다. "
+        "저화질/과화질 판정에 쓰는 계산 기준이며 인코더가 실제로 내는 값이 아닙니다."
+    ),
+}
 
 
 class SettingRow(QFrame, ThemeAwareMixin):
@@ -83,6 +106,17 @@ class SettingRow(QFrame, ThemeAwareMixin):
         # - 큰 글꼴에서도 행이 가로로 넘치지 않게 제목 줄바꿈을 허용
         self.lbl_title.setWordWrap(True)
 
+        # - 제목과 칩을 한 묶음으로 두어 좁은 폭에서도 제목만 줄바꿈되고 칩은 잘리지 않게 함
+        self._title_box = QWidget(self)
+        title_row = QHBoxLayout(self._title_box)
+        title_row.setContentsMargins(0, 0, 0, 0)
+        title_row.setSpacing(_CHIP_SPACING)
+        title_row.addWidget(self.lbl_title, 1)
+        self.chip_label = QLabel("", self._title_box)
+        self.chip_label.setObjectName("SettingUnitChip")
+        self.chip_label.setVisible(False)
+        title_row.addWidget(self.chip_label, 0, Qt.AlignmentFlag.AlignTop)
+
         self._default_text: str = (
             f"{default_val}{(' ' + unit) if unit else ''}"
             if default_val is not None and str(default_val) != ""
@@ -110,7 +144,7 @@ class SettingRow(QFrame, ThemeAwareMixin):
 
         self._title_inline: bool = True
         self._stack_title_if_narrow: bool = False
-        top_layout.addWidget(self.lbl_title, 1)
+        top_layout.addWidget(self._title_box, 1)
         top_layout.addWidget(self._ctrl_box)
         outer_layout.addLayout(top_layout)
 
@@ -131,6 +165,18 @@ class SettingRow(QFrame, ThemeAwareMixin):
         self._connect_editor_signals()
         self._update_reset_button_state()
         self.init_theme_listener()
+
+    def set_chip(self, text: str, tooltip: str = "", kind: str = "") -> None:
+        """제목 오른쪽 단위 칩 문구와 툴팁을 바꿈. 빈 문구면 칩을 숨김
+
+        - 칩은 값의 단위를 알리는 표시라 쉬운 설명 설정과 무관하게 항상 보임
+        - kind는 팔레트 토큰으로 칩 색을 고르는 동적 속성 값
+        """
+        self.chip_label.setText(text)
+        self.chip_label.setToolTip(tooltip)
+        if kind:
+            set_state_value(self.chip_label, CHIP_KIND_PROPERTY, kind)
+        self.chip_label.setVisible(bool(text))
 
     def set_hint_visible(self, visible: bool) -> None:
         """인라인 설정 설명 라벨 표시 여부를 전환"""
@@ -177,11 +223,18 @@ class SettingRow(QFrame, ThemeAwareMixin):
         self._apply_title_placement(inline=self._title_fits_inline())
 
     def _title_fits_inline(self) -> bool:
-        """제목 전체가 입력 컨트롤 옆 한 줄에 들어가는지 여부. 한 줄에 못 넣으면 제목을 컨트롤 위 줄로 올림"""
+        """제목과 칩이 입력 컨트롤 옆 한 줄에 들어가는지 여부. 한 줄에 못 넣으면 제목을 컨트롤 위 줄로 올림
+
+        - 줄바꿈 라벨과 그 묶음 위젯의 sizeHint는 이미 배치된 폭에 눌린 값이라, 줄바꿈 전 자연 폭을 글꼴 측정으로 구함
+        - 칩은 줄바꿈하지 않으므로 sizeHint 폭을 그대로 더함
+        """
         layout = self.layout()
         margins = layout.contentsMargins() if layout is not None else QMargins()
         spare = self.width() - margins.left() - margins.right() - self._ctrl_box.sizeHint().width()
-        return self.lbl_title.fontMetrics().horizontalAdvance(self.title) <= spare - _TITLE_CTRL_SPACING
+        title_width = self.lbl_title.fontMetrics().horizontalAdvance(self.lbl_title.text())
+        if self.chip_label.isVisibleTo(self):
+            title_width += _CHIP_SPACING + self.chip_label.sizeHint().width()
+        return title_width <= spare - _TITLE_CTRL_SPACING
 
     def _apply_title_placement(self, *, inline: bool) -> None:
         """제목과 컨트롤을 한 줄에 둘지, 제목을 위 줄에 두고 컨트롤을 아래 줄에 둘지 정함

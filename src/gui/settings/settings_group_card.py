@@ -99,6 +99,15 @@ class SettingsGroupCard(QWidget, ThemeAwareMixin):
         self.body_layout.addWidget(row_widget)
         self._update_row_styling()
 
+    def insert_row(self, index: int, row_widget: QWidget) -> None:
+        """지정 위치에 설정 행 위젯을 끼워 넣고 첫/마지막 행의 스타일 속성을 갱신
+
+        - 카드 맨 위에 두는 안내 상자처럼 행 순서가 고정된 위젯에 씀
+        """
+        self._rows.insert(index, row_widget)
+        self.body_layout.insertWidget(index, row_widget)
+        self._update_row_styling()
+
     def _emit_help(self) -> None:
         """카드 도움말 버튼 요청을 사용 가이드 앵커와 함께 알림"""
         self.help_requested.emit(self.help_anchor)

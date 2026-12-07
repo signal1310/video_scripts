@@ -3,11 +3,12 @@
 import math
 import unittest
 
-from src.core.encoder_specs import get_encode_codec_family
+from src.core.encoder_specs import AVAILABLE_ENCODER_NAMES, get_encode_codec_family
 from src.core.quality_target import (
     BASELINE_CQ_DEFAULT,
     BASELINE_CQ_MAX,
     BASELINE_CQ_MIN,
+    DEFAULT_NATIVE_QUALITY_KIND,
     ENCODER_SIZE_FACTORS,
     PROTECT_CQ_ABSOLUTE_MAX,
     PROTECT_CQ_DELTA_MAX,
@@ -20,10 +21,13 @@ from src.core.quality_target import (
     clamp_baseline_cq,
     corrected_target_kbps,
     effective_quality_bitrate_k,
+    encoder_quality_kind,
     encoder_size_factor,
     expected_output_kbps_for_quality,
+    expected_output_kbps_per_encoder,
     format_cq_value,
     general_maxrate_kbps,
+    native_encoder_quality,
     protect_cq_continuous,
     protect_cq_upper_bound,
     protect_cq_value,
@@ -32,6 +36,7 @@ from src.core.quality_target import (
     quality_size_factor,
     reference_kbps_in_codec_unit,
     reference_video_optimal_kbps,
+    round_display_kbps,
     snap_quality,
     ten_bit_output_applies,
     ten_bit_output_size_factor,
@@ -612,6 +617,106 @@ class TestTenBitOutputSizeFactor(unittest.TestCase):
         self.assertEqual(ten_bit_output_size_factor("hevc_qsv", True), 1.0)
         self.assertEqual(ten_bit_output_size_factor_for(None, False, False, True), 1.0)
         self.assertEqual(ten_bit_output_size_factor_for("unknown", False, False, True), 1.0)
+
+
+class EncoderQualityKindTests(unittest.TestCase):
+    """인코더가 받는 품질 옵션 표기(CQ, CRF) 검증"""
+
+    def test_nvenc_encoders_use_cq_and_cpu_encoders_use_crf(self) -> None:
+        """NVENC 인코더는 CQ, x264, x265, SVT-AV1은 CRF로 표기되는지 검증"""
+        for encoder in ("hevc_nvenc", "h264_nvenc", "av1_nvenc"):
+            with self.subTest(encoder=encoder):
+                self.assertEqual(encoder_quality_kind(encoder), "CQ")
+        for encoder in ("libx265", "libx264", "libsvtav1"):
+            with self.subTest(encoder=encoder):
+                self.assertEqual(encoder_quality_kind(encoder), "CRF")
+
+    def test_unregistered_encoder_and_none_fall_back_to_generic_kind(self) -> None:
+        """미등록 인코더와 인코더 미지정은 CQ, CRF를 지어내지 않는지 검증"""
+        self.assertEqual(encoder_quality_kind("unknown"), DEFAULT_NATIVE_QUALITY_KIND)
+        self.assertEqual(encoder_quality_kind(None), DEFAULT_NATIVE_QUALITY_KIND)
+
+
+class NativeEncoderQualityTests(unittest.TestCase):
+    """기준 척도 품질값을 목표 인코더 척도로 옮기는 규칙 검증"""
+
+    def test_baseline_encoder_keeps_the_value(self) -> None:
+        """기준 인코더(hevc_nvenc)는 값이 그대로인지 검증"""
+        self.assertAlmostEqual(native_encoder_quality(22.0, "hevc_nvenc"), 22.0)
+
+    def test_other_encoders_use_the_same_mapping_as_to_encoder_quality(self) -> None:
+        """다른 인코더는 `to_encoder_quality`와 같은 값을 내는지 검증"""
+        for encoder in ("libx265", "libx264", "h264_nvenc"):
+            with self.subTest(encoder=encoder):
+                self.assertAlmostEqual(
+                    native_encoder_quality(22.0, encoder),
+                    to_encoder_quality(22.0, encoder=encoder),
+                )
+
+    def test_integer_scale_encoders_are_rounded(self) -> None:
+        """정수 눈금 인코더(libsvtav1)는 정수로 반올림되는지 검증"""
+        self.assertEqual(
+            native_encoder_quality(22.0, "libsvtav1"),
+            to_encoder_quality(22.0, encoder="libsvtav1", integer_scale=True),
+        )
+
+    def test_unregistered_encoder_keeps_the_value(self) -> None:
+        """인코더 정의가 없으면 기준 척도 값을 그대로 돌려주는지 검증"""
+        self.assertEqual(native_encoder_quality(24.5, "unknown"), 24.5)
+
+
+class ExpectedOutputPerEncoderTests(unittest.TestCase):
+    """같은 화질 기준값에서 인코더별 예상 출력 목록 검증"""
+
+    def test_one_entry_per_available_encoder_in_definition_order(self) -> None:
+        """고를 수 있는 인코더마다 한 항목씩 정의 순서대로 나오는지 검증"""
+        pairs = expected_output_kbps_per_encoder(22.0)
+        self.assertEqual([name for name, _ in pairs], list(AVAILABLE_ENCODER_NAMES))
+
+    def test_av1_nvenc_is_listed_even_without_a_measured_size_factor(self) -> None:
+        """크기 보정 계수 표에 없는 지원 인코더(av1_nvenc)도 목록에 나오는지 검증
+
+        - 목록에서 빠지면 그 인코더를 골랐을 때 해설 목록의 강조가 사라짐
+        """
+        self.assertNotIn("av1_nvenc", ENCODER_SIZE_FACTORS)
+        names = [name for name, _ in expected_output_kbps_per_encoder(22.0)]
+        self.assertIn("av1_nvenc", names)
+        self.assertEqual(dict(expected_output_kbps_per_encoder(22.0))["av1_nvenc"], 1500)
+
+    def test_reference_video_values_match_the_size_factors(self) -> None:
+        """기본 설정에서 알려진 예상 출력 값과 같은지 검증
+
+        - 표시 규칙(10 kbps 단위 반올림)을 목록에도 그대로 적용해 4,875는 4,880으로 보임
+        """
+        self.assertEqual(
+            dict(expected_output_kbps_per_encoder(22.0)),
+            {
+                "hevc_nvenc": 4880,
+                "libx265": 3840,
+                "h264_nvenc": 3620,
+                "libx264": 3480,
+                "av1_nvenc": 1500,
+                "libsvtav1": 6460,
+            },
+        )
+
+    def test_values_follow_the_quality_and_target_bitrate(self) -> None:
+        """화질 기준값과 목표 비트레이트가 바뀌면 값도 함께 바뀌는지 검증"""
+        higher = dict(expected_output_kbps_per_encoder(20.0))
+        self.assertGreater(higher["hevc_nvenc"], 4880)
+        doubled = dict(expected_output_kbps_per_encoder(22.0, 3000.0))
+        self.assertEqual(doubled["hevc_nvenc"], 9750)
+
+    def test_values_use_the_shared_display_rounding(self) -> None:
+        """목록 값이 표시 단위 반올림과 같은 규칙을 쓰는지 검증(4,875가 4,875로 남지 않음)"""
+        self.assertEqual(round_display_kbps(4875.0), 4880)
+        self.assertEqual(
+            dict(expected_output_kbps_per_encoder(22.0)),
+            {
+                name: round_display_kbps(expected_output_kbps_for_quality(22.0, name))
+                for name in AVAILABLE_ENCODER_NAMES
+            },
+        )
 
 
 if __name__ == "__main__":

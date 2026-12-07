@@ -6,7 +6,12 @@
 
 import math
 
-from src.core.encoder_specs import get_encode_codec_family, keeps_ten_bit_output
+from src.core.encoder_specs import (
+    AVAILABLE_ENCODER_NAMES,
+    get_encode_codec_family,
+    get_encoder_spec,
+    keeps_ten_bit_output,
+)
 
 BASELINE_CQ_DEFAULT: float = 22.0
 BASELINE_CQ_MIN: float = 16.0
@@ -78,6 +83,8 @@ MAXRATE_HEADROOM_MULTIPLIER: float = 1.5
 MAXRATE_ROUND_KBPS: int = 100
 # - 정수 척도 인코더의 반올림 보정값. round()의 짝수 반올림(0.5 경계) 대신 올림 방향으로 통일
 _INTEGER_SCALE_HALF: float = 0.5
+# - 예상 출력 비트레이트를 화면에 보여 주는 단위(kbps). 같은 값을 여러 곳에서 같은 숫자로 보이게 하는 단일 규칙
+BITRATE_DISPLAY_KBPS: int = 10
 # - 정수 눈금 격자값이 범위 경계와 같은지 비교할 때 쓰는 배수(부동소수 오차 허용)
 _GRID_TOLERANCE_FACTOR: float = 1e-9
 # - 소수 척도 품질값 표기 자릿수(소수 첫째 자리)
@@ -160,6 +167,15 @@ def ten_bit_output_size_factor_for(
         get_encode_codec_family(encoder), is_10bit, is_hdr, ten_bit_output
     )
     return ten_bit_output_size_factor(encoder, applies)
+
+
+def round_display_kbps(kbps: float) -> int:
+    """예상 출력 비트레이트를 표시 단위(BITRATE_DISPLAY_KBPS)의 가장 가까운 배수로 반올림
+
+    - 반올림 방향을 위로 고정해 1005처럼 정확히 중간인 값도 위 배수로 붙임
+    - 해설 문구와 인코더별 목록도 같은 규칙을 써서 같은 값이 카드 안에서 다르게 보이지 않게 함
+    """
+    return math.floor(kbps / BITRATE_DISPLAY_KBPS + 0.5) * BITRATE_DISPLAY_KBPS
 
 
 def clamp_baseline_cq(value: float) -> float:
@@ -354,6 +370,50 @@ def to_encoder_quality(
     high = range_max if quality_max is None else quality_max
     mapped = min(max(offset + scale * quality, low), high)
     return float(int(mapped + _INTEGER_SCALE_HALF)) if integer_scale else mapped
+
+
+# - 인코더 품질 옵션 이름(하이픈, 스트림 지정자 제외)을 사용자 표기로 옮기는 표
+_NATIVE_QUALITY_KIND_BY_OPTION: dict[str, str] = {"cq": "CQ", "crf": "CRF"}
+# - 위 표에 없는 품질 옵션을 쓰는 인코더의 일반 표기
+DEFAULT_NATIVE_QUALITY_KIND: str = "품질값"
+
+
+def encoder_quality_kind(encoder: str | None = None) -> str:
+    """인코더가 받는 품질 옵션의 사용자 표기(CQ, CRF) 반환. 미등록 인코더는 일반 표기"""
+    spec = get_encoder_spec(encoder or "")
+    option = spec.quality_option if spec is not None else None
+    if not option:
+        return DEFAULT_NATIVE_QUALITY_KIND
+    return _NATIVE_QUALITY_KIND_BY_OPTION.get(
+        option.lstrip("-").split(":")[0].lower(), DEFAULT_NATIVE_QUALITY_KIND
+    )
+
+
+def native_encoder_quality(quality: float, encoder: str | None = None) -> float:
+    """기준 척도 품질값을 목표 인코더가 실제로 받는 품질값으로 변환
+
+    - 인코더 정의의 정수 눈금 여부를 반영해 정수 인코더는 반올림한 값을 돌려줌
+    - 인코더 정의가 없으면 기준 척도 그대로
+    """
+    spec = get_encoder_spec(encoder or "")
+    if spec is None:
+        return quality
+    return to_encoder_quality(quality, encoder=encoder, integer_scale=spec.integer_scale)
+
+
+def expected_output_kbps_per_encoder(
+    baseline_cq: float,
+    base_target_kbps: float = REFERENCE_OUTPUT_TARGET_KBPS,
+) -> list[tuple[str, int]]:
+    """같은 화질 기준값에서 인코더별로 예상되는 출력 비트레이트(kbps 정수) 목록
+
+    - 목록은 설정 선택지와 같은 지원 인코더 정의(AVAILABLE_ENCODER_NAMES) 순서를 지켜 화면 순서를 고정
+    - 크기 보정 계수를 측정하지 않은 인코더는 모델 기본값(1.0)으로 계산해 선택했을 때도 강조가 사라지지 않게 함
+    """
+    return [
+        (name, round_display_kbps(expected_output_kbps_for_quality(baseline_cq, name, base_target_kbps)))
+        for name in AVAILABLE_ENCODER_NAMES
+    ]
 
 
 def format_cq_value(quality: float) -> str:

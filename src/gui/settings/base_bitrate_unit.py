@@ -9,7 +9,7 @@ from collections.abc import Callable
 from typing import cast
 
 from PyQt6.QtCore import QObject
-from PyQt6.QtWidgets import QComboBox, QDoubleSpinBox, QHBoxLayout, QLabel, QWidget
+from PyQt6.QtWidgets import QComboBox, QDoubleSpinBox, QHBoxLayout, QWidget
 
 from src.core.config import BASE_CODEC_CHOICES, BitrateModelConfig, CodecWeightsConfig
 from src.core.evaluation.quality_metrics import reference_codec_weight
@@ -30,6 +30,8 @@ from src.gui.settings.baseline_bitrate_link import (
 from src.gui.settings.collapsible_section import CollapsibleSection
 from src.gui.settings.setting_controls import format_setting_tooltip
 from src.gui.settings.setting_row import (
+    CHIP_KIND_CODEC,
+    CHIP_TOOLTIPS,
     SettingRow,
     resolve_field_bounds,
     resolve_field_default,
@@ -96,21 +98,18 @@ def reference_summary_text(*, codec: str, width: int, height: int, fps: float, k
 
 
 class CodecUnitSpinEditor(QWidget):
-    """코덱 단위 표시 스핀과 단위 칩을 한 줄로 묶는 편집 위젯
+    """코덱 단위 표시 스핀을 감싸는 편집 위젯
 
-    - 값 입력칸 옆에 단위 칩을 두어 화면 값이 어떤 코덱 단위인지 밝힘
+    - 코덱 단위를 알리는 칩은 행 제목 오른쪽(`SettingRow.chip_label`)에 두어 제목과 함께 읽히게 함
     """
 
-    def __init__(self, display_spin: CustomIntegerSpinBox, chip_text: str, parent: QWidget | None = None) -> None:
+    def __init__(self, display_spin: CustomIntegerSpinBox, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.display_spin = display_spin
-        self.chip = QLabel(chip_text, self)
-        self.chip.setObjectName("SettingUnitChip")
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
         layout.addWidget(display_spin)
-        layout.addWidget(self.chip)
 
 
 class BaseTargetKbpsRow(SettingRow):
@@ -141,7 +140,8 @@ class BaseTargetKbpsRow(SettingRow):
         )
         self.display_spin.setSuffix(" kbps")
         self.display_spin.setFixedWidth(TARGET_KBPS_SPIN_WIDTH)
-        self.editor_widget = CodecUnitSpinEditor(self.display_spin, codec_unit_chip_text(codec))
+        # - 코덱 단위 칩은 행 제목 오른쪽에 두어 제목과 함께 읽히게 함
+        self.editor_widget = CodecUnitSpinEditor(self.display_spin)
         super().__init__(
             key=BASE_TARGET_KBPS_ROW_KEY,
             title=title,
@@ -151,6 +151,8 @@ class BaseTargetKbpsRow(SettingRow):
             unit="kbps",
             value_widget=self.stored_spin,
         )
+        # - 첫 화면에도 고른 기준 코덱 단위가 제목 옆에 보이게 함
+        self.set_chip(codec_unit_chip_text(codec), CHIP_TOOLTIPS[CHIP_KIND_CODEC], CHIP_KIND_CODEC)
 
     def set_codec_default_display(self, default_text: str) -> None:
         """복원 버튼과 툴팁에 보이는 기본값 표기를 화면 코덱 단위 문구로 바꿈
@@ -210,7 +212,7 @@ class BaseBitrateCodecLink(QObject):
     @property
     def chip_text(self) -> str:
         """현재 단위 칩 문구 반환"""
-        return self._row.editor_widget.chip.text()
+        return self._row.chip_label.text()
 
     def refresh(self) -> None:
         """현재 코덱과 가중치로 단위 칩 문구, 기본값 표기, 표시 허용 범위와 표시 값을 다시 맞춤
@@ -223,7 +225,7 @@ class BaseBitrateCodecLink(QObject):
         self._codec = codec
         self._weight = weight
         chip_text = codec_unit_chip_text(codec)
-        self._row.editor_widget.chip.setText(chip_text)
+        self._row.set_chip(chip_text, CHIP_TOOLTIPS[CHIP_KIND_CODEC], CHIP_KIND_CODEC)
         self._row.set_codec_default_display(
             f"{codec_unit_kbps(self._row.default_val, weight):,} kbps, {chip_text}"
         )

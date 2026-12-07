@@ -522,6 +522,63 @@ QLabel#TunerHintLabel {{
     color: {p.text_secondary};
     padding-left: 2px;
 }}
+QFrame#BitrateExplainerBox {{
+    background-color: {p.card_highlight_bg};
+    border: 1px solid {p.card_highlight_border};
+    border-radius: 8px;
+    margin-top: 4px;
+    margin-bottom: 4px;
+}}
+QLabel#BitrateExplainerHeader {{
+    font-size: 8.5pt;
+    font-weight: 600;
+    color: {p.card_highlight_val};
+}}
+QLabel#BitrateExplainerText {{
+    font-size: 8.5pt;
+    color: {p.text_secondary};
+}}
+QLabel#BitrateExplainerListHeading {{
+    font-size: 8pt;
+    color: {p.text_muted};
+}}
+QLabel#BitrateExplainerEncoderList {{
+    font-size: 8pt;
+    color: {p.text_secondary};
+}}
+QFrame#IntentGuideBox {{
+    background-color: {p.bg_elevated};
+    border: 1px solid {p.border_subtle};
+    border-radius: 8px;
+    margin-top: 4px;
+    margin-bottom: 6px;
+}}
+QLabel#IntentGuideTitle {{
+    font-size: 8.5pt;
+    color: {p.text_secondary};
+}}
+QLabel#IntentGoalLabel {{
+    font-size: 9pt;
+    font-weight: 700;
+    color: {p.text_primary};
+}}
+QLabel#IntentHowLabel {{
+    font-size: 8.5pt;
+    color: {p.text_secondary};
+}}
+QPushButton#IntentActionButton {{
+    background-color: {p.btn_bg};
+    color: {p.text_primary};
+    border: 1px solid {p.btn_border};
+    border-radius: 6px;
+    padding: 2px 10px;
+    font-size: 8.5pt;
+    font-weight: 600;
+    min-height: 20px;
+}}
+QPushButton#IntentActionButton:hover {{
+    background-color: {p.btn_hover};
+}}
 QLabel#HintExampleLabel {{
     font-size: 8.5pt;
     font-weight: 600;

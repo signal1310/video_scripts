@@ -70,6 +70,21 @@ QLabel#SettingUnitChip {{
     border-radius: 8px;
     padding: 1px 7px;
 }}
+QLabel#SettingUnitChip[chipKind="quality"] {{
+    color: {p.badge_low[1]};
+    background-color: {p.badge_low[0]};
+    border: 1px solid {p.badge_low[2]};
+}}
+QLabel#SettingUnitChip[chipKind="output"] {{
+    color: {p.badge_pending[1]};
+    background-color: {p.badge_pending[0]};
+    border: 1px solid {p.badge_pending[2]};
+}}
+QLabel#SettingUnitChip[chipKind="codec"] {{
+    color: {p.badge_optimal[1]};
+    background-color: {p.badge_optimal[0]};
+    border: 1px solid {p.badge_optimal[2]};
+}}
 QLineEdit[invalid="true"] {{
     border: 1px solid {p.action_danger_border};
 }}

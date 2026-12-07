@@ -45,9 +45,18 @@ from src.gui.settings.baseline_bitrate_link import (
     QUALITY_STEP,
     bitrate_range_for_encoder,
 )
+from src.gui.settings.bitrate_explainer import (
+    OUTPUT_CHIP_TEXT,
+    QUALITY_CHIP_TEXT,
+    BitrateExplainer,
+    IntentGuide,
+)
 from src.gui.settings.collapsible_section import CollapsibleSection
 from src.gui.settings.resolution_pair_editor import make_resolution_row
 from src.gui.settings.setting_row import (
+    CHIP_KIND_OUTPUT,
+    CHIP_KIND_QUALITY,
+    CHIP_TOOLTIPS,
     SettingRow,
     make_combo_row,
     make_float_spin_row,
@@ -394,6 +403,7 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
 
     - 화질 기준값과 예상 출력 비트레이트는 같은 설정을 다른 단위로 보여 주는 두 행이며 저장 값은 화질 기준값 하나
     - 기준 영상 네 값은 저화질 보호 판정과 모델 환산의 출발점이라 기본으로 펼친 `기준 영상` 구역에 둠
+    - 카드 맨 위 의도 안내와 두 품질 행 아래 해설 상자는 세 숫자 체계를 화면 안에서 풀어 주며 쉬운 설명을 따름
     """
     card, b = _card(
         rows,
@@ -413,6 +423,7 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
         2,
         row_key=BASELINE_CQ_ROW_KEY,
     )
+    rows[BASELINE_CQ_ROW_KEY].set_chip(QUALITY_CHIP_TEXT, CHIP_TOOLTIPS[CHIP_KIND_QUALITY], CHIP_KIND_QUALITY)
 
     bitrate_spin = CustomIntegerSpinBox(
         minimum=0,
@@ -445,7 +456,13 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
     rows[EXPECTED_BITRATE_ROW_KEY] = bitrate_row
     # - 표시 전용 행이라 저장 키를 툴팁에 넣지 않고, 값의 뜻과 기준 영상만 설명
     bitrate_row.set_desc(bitrate_desc, include_setting_key=False)
+    bitrate_row.set_chip(OUTPUT_CHIP_TEXT, CHIP_TOOLTIPS[CHIP_KIND_OUTPUT], CHIP_KIND_OUTPUT)
     card.add_row(bitrate_row)
+
+    # - 두 품질 행 아래에서 세 숫자 체계를 현재 값으로 풀어 주는 해설 상자. 문구는 패널이 채움
+    explainer = BitrateExplainer()
+    explainer.setVisible(False)
+    card.add_row(explainer)
 
     # - 기준 영상 값은 카드 안 접이식 구역에 모으고, 구역 헤더 요약은 기준 영상 값으로 채움
     section = CollapsibleSection(
@@ -508,6 +525,15 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
     rows[BASE_TARGET_KBPS_ROW_KEY] = target_row
     basis_layout.addWidget(target_row)
     card.add_row(section)
+
+    # - 카드 맨 위에서 목적에 맞는 입력칸으로 안내. 버튼은 해당 행 입력칸으로 포커스를 옮김
+    intent = IntentGuide(
+        bitrate_spin,
+        target_row.display_spin,
+        expand_target=lambda: section.set_expanded(True),
+    )
+    intent.setVisible(False)
+    card.insert_row(0, intent)
     return card
 
 

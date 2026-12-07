@@ -13,9 +13,11 @@ from PyQt6.QtWidgets import QDoubleSpinBox
 from src.core.quality_target import (
     BASELINE_CQ_MAX,
     BASELINE_CQ_MIN,
+    BITRATE_DISPLAY_KBPS,
     REFERENCE_OUTPUT_TARGET_KBPS,
     expected_output_kbps_for_quality,
     quality_for_expected_output_kbps,
+    round_display_kbps,
 )
 from src.gui.widgets.custom_spinbox import CustomIntegerSpinBox
 
@@ -29,8 +31,6 @@ BASE_FPS_ROW_KEY: str = "analysis.bitrate_model.base_fps"
 BASE_CODEC_ROW_KEY: str = "analysis.bitrate_model.base_codec"
 # - 화질 기준값 행의 증감 단위(낮출수록 고화질). hevc_nvenc 실측에서 0.25 단위까지 결과가 갈림
 QUALITY_STEP: float = 0.25
-# - 예상 출력 비트레이트 표시와 허용 범위를 맞추는 단위(kbps)
-BITRATE_DISPLAY_KBPS: int = 10
 
 
 def format_kbps(kbps: int) -> str:
@@ -41,14 +41,6 @@ def format_kbps(kbps: int) -> str:
 def format_range(low: int, high: int) -> str:
     """허용 범위 두 끝을 `{하한}~{상한} kbps` 형태로 표기"""
     return f"{low:,}~{high:,} kbps"
-
-
-def round_display_kbps(kbps: float) -> int:
-    """예상 출력 비트레이트를 표시 단위(BITRATE_DISPLAY_KBPS)의 가장 가까운 배수로 반올림
-
-    - 반올림 방향을 위로 고정해 1005처럼 정확히 중간인 값도 위 배수로 붙임
-    """
-    return math.floor(kbps / BITRATE_DISPLAY_KBPS + 0.5) * BITRATE_DISPLAY_KBPS
 
 
 def round_range_low_kbps(kbps: float) -> int:

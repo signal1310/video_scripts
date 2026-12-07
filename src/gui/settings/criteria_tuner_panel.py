@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
 )
 
 from src.core.config import (
+    DEFAULT_ENCODE_CODEC,
     DEFAULT_SAVINGS,
     DEFAULT_THRESHOLDS,
     SAVINGS_BASIS_CHOICES,
@@ -21,6 +22,7 @@ from src.core.config import (
     SavingsConfig,
     ThresholdsConfig,
 )
+from src.core.evaluation.quality_metrics import reference_codec_weight
 from src.gui.settings.base_bitrate_unit import (
     BaseBitrateCodecLink,
     BaseReferenceSummary,
@@ -35,6 +37,12 @@ from src.gui.settings.baseline_bitrate_link import (
     BASELINE_CQ_ROW_KEY,
     EXPECTED_BITRATE_ROW_KEY,
     BaselineBitrateLink,
+)
+from src.gui.settings.bitrate_explainer import (
+    BitrateExplainer,
+    ExplainerInput,
+    IntentGuide,
+    explain_content,
 )
 from src.gui.settings.collapsible_section import CollapsibleSection
 from src.gui.settings.resolution_pair_editor import RESOLUTION_CARRIER_KEYS
@@ -288,6 +296,9 @@ class CriteriaTunerPanel(QWidget, ThemeAwareMixin):
         card_bitrate = build_bitrate_base_card(self._standard_rows)
         self._cards.append(card_bitrate)
         body_layout.addWidget(card_bitrate)
+        # - 카드 안 해설 상자와 의도 안내는 세 숫자 체계 안내라 쉬운 설명 표시를 따름
+        self.bitrate_explainer: BitrateExplainer | None = card_bitrate.findChild(BitrateExplainer)
+        self.intent_guide: IntentGuide | None = card_bitrate.findChild(IntentGuide)
         # - 화질 기준값과 예상 출력 비트레이트는 저장 값이 화질 기준값 하나이므로 두 입력을 서로 맞춤
         self.section_basis: CollapsibleSection | None = card_bitrate.findChild(CollapsibleSection)
         # - 기준 영상 구역 헤더 요약은 남이 바꾼 값도 그대로 반영하도록 행 입력값에서 다시 만듦
@@ -356,6 +367,18 @@ class CriteriaTunerPanel(QWidget, ThemeAwareMixin):
         ):
             self._standard_rows[key].value_changed.connect(self._refresh_bitrate_desc)
 
+        # - 해설 상자는 화질 기준값, 인코더, 코덱, 해상도, FPS, 목표 비트레이트가 바뀔 때마다 다시 만듦
+        for key in (
+            BASELINE_CQ_ROW_KEY,
+            EXPECTED_BITRATE_ROW_KEY,
+            BASE_TARGET_KBPS_ROW_KEY,
+            BASE_CODEC_ROW_KEY,
+            BASE_WIDTH_ROW_KEY,
+            BASE_HEIGHT_ROW_KEY,
+            BASE_FPS_ROW_KEY,
+        ):
+            self._standard_rows[key].value_changed.connect(self._refresh_explainer)
+
         # - 테스트와 외부 호출이 쓰는 직접 참조 별칭 유지
         self.spin_over_ratio: QDoubleSpinBox = self._rows["over_bitrate_ratio"].spin
         self.spin_low_ratio: QDoubleSpinBox = self._rows["low_bitrate_ratio"].spin
@@ -366,14 +389,50 @@ class CriteriaTunerPanel(QWidget, ThemeAwareMixin):
         self.chk_exempt_saved: QCheckBox | None = self._rows["exempt_saved_mb"].chk_enable
         # - 처음 화면에도 저장 값과 같은 예상 출력 비트레이트가 보이도록 한 번 맞춤
         self.baseline_link.refresh()
+        # - 해설 상자와 의도 안내가 처음부터 현재 설정 값을 담도록 한 번 채움
+        self._refresh_explainer()
+        self._apply_hints_visibility()
 
     def set_hints_visible(self, visible: bool) -> None:
-        """모든 기준 행의 쉬운 설명, 실시간 예시 표시 여부를 일괄 전환"""
+        """모든 기준 행의 쉬운 설명, 실시간 예시 표시 여부를 일괄 전환
+
+        - 비트레이트 기준점 카드의 해설 상자와 의도 안내도 같은 설정을 따름
+        """
         self._show_hints = visible
         for row in self._rows.values():
             row.set_hint_visible(visible)
         for row in self._standard_rows.values():
             row.set_hint_visible(visible)
+        self._apply_hints_visibility()
+
+    def _apply_hints_visibility(self) -> None:
+        """해설 상자와 의도 안내를 쉬운 설명 표시 상태에 맞춤"""
+        if self.bitrate_explainer is not None:
+            self.bitrate_explainer.setVisible(self._show_hints)
+        if self.intent_guide is not None:
+            self.intent_guide.setVisible(self._show_hints)
+
+    def _refresh_explainer(self) -> None:
+        """현재 행 입력값과 설정으로 해설 상자 문구를 다시 만듦
+
+        - 값은 행 입력 위젯에서 읽어 설정 저장 전에도 화면에 보이는 값을 그대로 씀
+        """
+        if self.bitrate_explainer is None:
+            return
+        self.bitrate_explainer.set_content(
+            explain_content(
+                ExplainerInput(
+                    baseline_cq=self._current_float(BASELINE_CQ_ROW_KEY),
+                    encoder=self._current_encoder() or DEFAULT_ENCODE_CODEC,
+                    base_target_kbps=self._current_base_target_kbps(),
+                    codec=self._current_base_codec(),
+                    codec_weight=reference_codec_weight(self._current_codec_weights(), self._current_base_codec()),
+                    width=self._current_int(BASE_WIDTH_ROW_KEY),
+                    height=self._current_int(BASE_HEIGHT_ROW_KEY),
+                    fps=self._current_float(BASE_FPS_ROW_KEY),
+                )
+            )
+        )
 
     def set_config(self, config: ClassifierConfig) -> None:
         """기준 비트레이트 모델 변경을 모든 튜너 행의 실시간 예시에 반영
@@ -386,6 +445,7 @@ class CriteriaTunerPanel(QWidget, ThemeAwareMixin):
         self.baseline_link.refresh()
         self.base_target_link.refresh()
         self._refresh_bitrate_desc()
+        self._refresh_explainer()
         if self.base_reference_summary is not None:
             self.base_reference_summary.refresh()
 

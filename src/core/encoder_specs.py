@@ -102,6 +102,10 @@ ENCODER_SPECS: tuple[EncoderSpec, ...] = (
 )
 
 ENCODER_BY_NAME: dict[str, EncoderSpec] = {spec.name: spec for spec in ENCODER_SPECS}
+# - 설정 선택지와 예상 출력 목록이 함께 쓰는, 능력 시험을 통과해 고를 수 있는 인코더 이름(정의 순서)
+AVAILABLE_ENCODER_NAMES: tuple[str, ...] = tuple(
+    spec.name for spec in ENCODER_SPECS if spec.available
+)
 _ENCODE_CODEC_LABELS: dict[str, str] = {spec.name: spec.label for spec in ENCODER_SPECS}
 # - 목표 인코더가 속한 코덱 그룹 별칭으로, CODEC_WEIGHT_GROUPS의 키와 동일한 이름 사용. 미활성 인코더도 계열은 판정에 필요
 ENCODE_CODEC_FAMILY: dict[str, str] = {spec.name: spec.family for spec in ENCODER_SPECS}

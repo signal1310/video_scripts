@@ -887,7 +887,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         weight = reference_codec_weight(CodecWeightsConfig(), "hevc_vp9")
         self.assertEqual(row.stored_spin.value(), 3000)
         self.assertEqual(row.display_spin.value(), codec_unit_kbps(3000, weight))
-        self.assertEqual(row.editor_widget.chip.text(), "HEVC / VP9 환산")
+        self.assertEqual(row.chip_label.text(), "HEVC / VP9 환산")
 
         row.display_spin.setValue(1200)
         _APP.processEvents()

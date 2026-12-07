@@ -13,7 +13,7 @@ from src.core.encode_tag import (
     VALID_ENCODE_TAG_MODES,
     normalize_tag_name,
 )
-from src.core.encoder_specs import DEFAULT_ENCODER_NAME, ENCODER_SPECS
+from src.core.encoder_specs import AVAILABLE_ENCODER_NAMES, DEFAULT_ENCODER_NAME, get_encode_codec_label
 from src.core.quality_target import (
     BASELINE_CQ_DEFAULT,
     BASELINE_CQ_MAX,
@@ -138,9 +138,9 @@ class ThresholdsConfig:
 
 DEFAULT_ENCODE_CODEC: str = DEFAULT_ENCODER_NAME
 DEFAULT_ENCODE_SPEED_FACTOR: float = 1.0
-# - 인코더 정의는 encoder_specs.ENCODER_SPECS가 단일 기준이며, 여기서는 사용 가능한 항목만 선택지로 파생
+# - 인코더 정의는 encoder_specs가 단일 기준이며, 설정 선택지와 예상 출력 목록이 같은 지원 인코더 목록을 공유
 ENCODE_CODEC_CHOICES: tuple[tuple[str, str], ...] = tuple(
-    (spec.label, spec.name) for spec in ENCODER_SPECS if spec.available
+    (get_encode_codec_label(name), name) for name in AVAILABLE_ENCODER_NAMES
 )
 VALID_ENCODE_CODECS: tuple[str, ...] = tuple(code for _, code in ENCODE_CODEC_CHOICES)
 

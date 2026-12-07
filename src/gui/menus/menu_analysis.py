@@ -10,9 +10,9 @@ from src.gui.menus.menu_base import MenuContext
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
 
 ANALYZE_MODE_LABELS: tuple[tuple[str, str, str], ...] = (
-    (DEFAULT_ANALYZE_MODE, "기본 모드: 빠른 분석 (고속)", "zap"),
-    ("full", "기본 모드: 정밀 분석", "analyze"),
-    (FRAME_ANALYZE_MODE, "기본 모드: 화질 분석 (축소 후보 포함)", "film"),
+    (DEFAULT_ANALYZE_MODE, "빠른 분석 (고속)", "zap"),
+    ("full", "정밀 분석", "analyze"),
+    (FRAME_ANALYZE_MODE, "화질 분석 (축소 후보 포함)", "film"),
 )
 ANALYZE_MODE_COMMAND_IDS: dict[str, str] = {
     DEFAULT_ANALYZE_MODE: "analyze.mode_fast",

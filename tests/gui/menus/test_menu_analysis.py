@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtWidgets import QApplication, QMainWindow
 
-from src.gui.menus.menu_analysis import build_analysis_menu
+from src.gui.menus.menu_analysis import ANALYZE_MODE_COMMAND_IDS, build_analysis_menu
 from src.gui.menus.menu_base import MenuContext
 from tests._gui_helpers import make_menu_callbacks
 
@@ -27,7 +27,8 @@ class AnalysisMenuTests(unittest.TestCase):
         callbacks = make_menu_callbacks()
         callbacks.on_frame_analysis_selected = lambda: self.triggered.append("selected")
         callbacks.on_frame_analysis_all = lambda: self.triggered.append("all")
-        self.menu = build_analysis_menu(MenuContext(self.window), bar, callbacks)
+        self.context = MenuContext(self.window)
+        self.menu = build_analysis_menu(self.context, bar, callbacks)
 
     def test_crop_scan_actions_use_the_crop_icon(self) -> None:
         """여백 감지 두 항목이 film, analyze가 아닌 crop 아이콘을 쓰는지 검증"""
@@ -71,22 +72,21 @@ class AnalysisMenuTests(unittest.TestCase):
         self.menu.act_frame_analysis_all.trigger()
         self.assertEqual(self.triggered, ["selected", "all"])
 
-    def test_default_mode_items_name_the_default_mode_prefix(self) -> None:
-        """기본 분석 모드 라디오 항목이 실행 항목과 겹치지 않도록 기본 모드 접두사를 쓰는지 검증"""
+    def test_default_mode_items_use_plain_analysis_labels(self) -> None:
+        """기본 분석 모드 라디오 항목이 접두사 없는 분석 이름과 같은 명령 id를 쓰는지 검증"""
         labels = [action.text() for action in self.menu.analyze_mode_menu.actions()]
         self.assertEqual(
             labels,
             [
-                "기본 모드: 빠른 분석 (고속)",
-                "기본 모드: 정밀 분석",
-                "기본 모드: 화질 분석 (축소 후보 포함)",
+                "빠른 분석 (고속)",
+                "정밀 분석",
+                "화질 분석 (축소 후보 포함)",
             ],
         )
-        run_labels = {
-            self.menu.act_analyze_fast.text(),
-            self.menu.act_analyze_full.text(),
-        }
-        self.assertEqual(run_labels & set(labels), set())
+        self.assertTrue(self.menu.analyze_mode_group.isExclusive())
+        for mode_key, action in self.menu.analyze_mode_actions.items():
+            self.assertTrue(action.isCheckable())
+            self.assertIs(action, self.context.actions[ANALYZE_MODE_COMMAND_IDS[mode_key]])
 
 
 if __name__ == "__main__":

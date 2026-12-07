@@ -116,7 +116,7 @@ class FrameAnalysisHost:
     report_provider: Callable[[], SummaryReport | None]
     config_provider: Callable[[], ClassifierConfig]
     classifier_provider: Callable[[], ClassifierSession | None]
-    start_analysis: Callable[[bool, bool], object]
+    start_analysis: Callable[[bool], object]
     is_busy: Callable[[], bool]
     re_evaluate: Callable[[Callable[[], None]], None]
     apply_candidates: Callable[[list[VideoEvaluation]], None]
@@ -315,34 +315,34 @@ class FrameAnalysisController:
         report = self._host.report_provider()
         self._start(list(report.evaluations) if report is not None else [], crop_only=True)
 
-    def run_mode(self, mode: str, *, force_reanalyze: bool = False) -> None:
+    def run_mode(self, mode: str) -> None:
         """상단 분할 버튼 모드에 맞는 분석을 시작하고, 정밀, 화질 분석은 필요한 다음 단계를 잇게 함"""
         if mode == SplitAnalyzeButton.MODE_FRAME:
-            self.run_frame_mode(force_reanalyze=force_reanalyze)
+            self.run_frame_mode()
         elif mode == SplitAnalyzeButton.MODE_FULL:
-            self.run_full_analysis(force_reanalyze=force_reanalyze)
+            self.run_full_analysis()
         else:
-            self._host.start_analysis(False, force_reanalyze)
+            self._host.start_analysis(False)
 
-    def _start_chained_analysis(self, followup: str, *, force_reanalyze: bool) -> None:
+    def _start_chained_analysis(self, followup: str) -> None:
         """정밀 분석을 시작하고, 실제로 시작된 경우에만 완료 뒤 후속 단계를 예약"""
         if self._host.is_busy() or self.is_running:
             return
         self._pending_followup = followup
-        started = self._host.start_analysis(True, force_reanalyze)
+        started = self._host.start_analysis(True)
         if started is False:
             self._pending_followup = ""
 
-    def run_full_analysis(self, *, force_reanalyze: bool = False) -> None:
+    def run_full_analysis(self) -> None:
         """정밀 분석을 시작하고, 검은 여백 자동 자르기가 켜져 있으면 완료 뒤 감지를 이어서 실행"""
         followup = FOLLOWUP_CROP if self._host.config_provider().encode.crop_black_bars else ""
-        self._start_chained_analysis(followup, force_reanalyze=force_reanalyze)
+        self._start_chained_analysis(followup)
 
-    def run_frame_mode(self, *, force_reanalyze: bool = False) -> None:
+    def run_frame_mode(self) -> None:
         """화질 분석을 시작하고, 키프레임이 없으면 정밀 분석을 먼저 돌린 뒤 이어서 실행"""
         report = self._host.report_provider()
         if report is None or count_keyframe_missing(report.evaluations) > 0:
-            self._start_chained_analysis(FOLLOWUP_FRAME, force_reanalyze=force_reanalyze)
+            self._start_chained_analysis(FOLLOWUP_FRAME)
             return
         self.analyze_all()
 
@@ -913,7 +913,7 @@ class FrameAnalysisWindow(Protocol):
         """하단 상태 줄 문구 설정"""
         ...
 
-    def start_analyze(self, include_keyframe: bool = True, force_reanalyze: bool = False) -> None:
+    def start_analyze(self, include_keyframe: bool = True) -> None:
         """빠른 분석 또는 정밀 분석 백그라운드 작업 시작"""
         ...
 
@@ -947,8 +947,8 @@ def attach_frame_analysis(
         classifier = window.classifier
         return classifier.config if classifier is not None else ClassifierConfig()
 
-    def _start_meta_analysis(include_keyframe: bool, force_reanalyze: bool) -> bool:
-        window.start_analyze(include_keyframe=include_keyframe, force_reanalyze=force_reanalyze)
+    def _start_meta_analysis(include_keyframe: bool) -> bool:
+        window.start_analyze(include_keyframe=include_keyframe)
         return is_busy()
 
     host = FrameAnalysisHost(

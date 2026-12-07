@@ -28,7 +28,6 @@ class MenuBarCallbacks:
     on_shortcut_analyze: Callable[[], None]
     on_analyze_fast: Callable[[], None]
     on_analyze_full: Callable[[], None]
-    on_force_reanalyze: Callable[[], None]
     on_cancel: Callable[[], None]
     on_play_selected: Callable[[], None]
     on_preview_selected: Callable[[], None]

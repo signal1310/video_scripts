@@ -250,6 +250,19 @@ class TestAppStateModule(unittest.TestCase):
                 json.dump(parsed, f)
             self.assertEqual(load_app_state().ui.shortcuts, {})
 
+    def test_removed_force_reanalyze_shortcut_override_is_ignored(self) -> None:
+        """사라진 강제 재분석 명령의 단축키 저장값이 남아 있어도 오류 없이 버려지는지 검증"""
+        with tempfile.TemporaryDirectory() as tmpdir, _isolated_data_paths(tmpdir) as (_root, state_path):
+            save_app_state(AppState())
+
+            with open(state_path, encoding="utf-8") as f:
+                parsed = json.loads(strip_jsonc_comments(f.read()))
+            parsed["ui"]["shortcuts"] = {"analyze.force_reanalyze": "Shift+F5"}
+            with open(state_path, "w", encoding="utf-8") as f:
+                json.dump(parsed, f)
+
+            self.assertEqual(load_app_state().ui.shortcuts, {})
+
     def test_manual_tier_keys_of_one_folder_in_different_spellings_merge_in_session(self) -> None:
         """표기가 다른 옛 키로 저장된 같은 폴더의 직접 지정이 세션에 적용되면 한 항목으로 합쳐짐을 검증"""
         from src.core.config import ClassifierConfig

@@ -127,7 +127,7 @@ class TestGUIWindowMenus(GuiWindowTestCase):
             for name in (
                 "act_open_dir", "recent_menu", "act_export_csv", "act_exception_editor", "act_open_settings",
                 "theme_menu", "columns_menu", "act_reset_sort", "act_show_logs", "act_analyze_default",
-                "act_force_reanalyze", "analyze_mode_menu", "act_play_selected", "act_copy_paths", "act_help",
+                "analyze_mode_menu", "act_play_selected", "act_copy_paths", "act_help",
             )
             if getattr(menu, name).icon().isNull()
         ]
@@ -181,21 +181,56 @@ class TestGUIWindowMenus(GuiWindowTestCase):
         self.assertEqual(theme_mgr.mode, ThemeManager.MODE_LIGHT)
         self.assertTrue(light.isChecked())
 
-    def test_analyze_mode_menu_and_force_reanalyze(self) -> None:
-        """기본 스캔 모드 전환이 헤더와 저장 상태에 반영되고, 강제 재스캔이 fast/full 설정을 전달함을 검증"""
+    def test_analyze_mode_menu_switches_the_default_mode(self) -> None:
+        """기본 분석 모드 전환이 헤더와 저장 상태에 반영됨을 검증"""
         mw, _, _ = self._menu_window()
         mw.menu._analyze_mode_actions["full"].trigger()
         self.assertEqual(mw.header_bar.current_analyze_mode, "full")
         self.assertEqual(load_app_state().ui.analyze_mode, "full")
-        with patch.object(mw, "start_analyze") as mock_analyze:
-            mw.menu.act_force_reanalyze.trigger()
-        mock_analyze.assert_called_once_with(include_keyframe=True, force_reanalyze=True)
 
         mw.menu._analyze_mode_actions["fast"].trigger()
         self.assertEqual(mw.header_bar.current_analyze_mode, "fast")
-        with patch.object(mw, "start_analyze") as mock_analyze:
-            mw.menu.act_force_reanalyze.trigger()
-        mock_analyze.assert_called_once_with(include_keyframe=False, force_reanalyze=True)
+
+    def test_current_mode_analyze_runs_the_header_mode_unless_a_task_is_running(self) -> None:
+        """현재 모드로 분석이 헤더 모드로 실행되고, 작업 중이면 시작하지 않음을 검증"""
+        mw, _, _ = self._menu_window()
+        with patch.object(mw.frame_analysis, "run_mode") as run_mode:
+            mw._run_mode_analyze()
+        run_mode.assert_called_once_with(mw.header_bar.current_analyze_mode)
+        with (
+            patch.object(mw._tasks, "is_running", return_value=True),
+            patch.object(mw.frame_analysis, "run_mode") as busy_run_mode,
+        ):
+            mw._run_mode_analyze()
+        busy_run_mode.assert_not_called()
+
+    def test_analyze_menu_order_matches_the_approved_layout(self) -> None:
+        """분석 메뉴 항목 순서와 구분선 배치가 승인된 구성을 따르는지 검증"""
+        mw, _, _ = self._menu_window()
+        menu_bar = mw.menuBar()
+        assert menu_bar is not None
+        analyze_menu = next(
+            action.menu() for action in menu_bar.actions() if action.text() == "분석(&A)"
+        )
+        assert analyze_menu is not None
+        self.assertEqual(
+            [action.text() for action in analyze_menu.actions()],
+            [
+                "현재 모드로 분석",
+                "빠른 분석 (고속)",
+                "정밀 분석",
+                "",
+                "선택 영상 화질 분석",
+                "전체 영상 화질 분석",
+                "선택 영상 여백 감지",
+                "전체 영상 여백 감지",
+                "",
+                "기본 분석 모드",
+                "하위 폴더 포함",
+                "",
+                "진행 중인 작업 중단",
+            ],
+        )
 
     def test_columns_menu_toggles_visibility_and_reset_sort_clears_indicator(self) -> None:
         """표시할 열 메뉴의 항목 구성과 토글, 기본 정렬 복원의 정렬 표시 해제를 검증"""

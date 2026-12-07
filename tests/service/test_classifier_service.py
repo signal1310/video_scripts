@@ -1277,7 +1277,7 @@ class TestPrepareCachePrescanReuse(unittest.TestCase):
         self.assertGreater(fetch.call_count, 0)
 
     def test_reuse_is_disabled_when_the_store_reuse_is_off(self) -> None:
-        """강제 재분석으로 저장 행 재사용을 끄면 판정 결과를 무시하고 전부 다시 분석하는지 검증"""
+        """분석 캐시를 비워 저장 행 재사용을 끄면 판정 결과를 무시하고 전부 다시 분석하는지 검증"""
         stored = self._stored()
         svc = self._service()
         svc.invalidate_cache()

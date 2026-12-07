@@ -143,7 +143,6 @@ SHORTCUT_SPECS: tuple[ShortcutSpec, ...] = (
     ShortcutSpec("file", "file.export_csv", "CSV 파일로 내보내기", "Ctrl+E", "작업 기록 창의 내보내기 탭을 열어 내용을 미리 보고 CSV 파일로 저장합니다."),
     ShortcutSpec("file", "file.exit", "종료", "Ctrl+Q", "애플리케이션을 종료합니다."),
     ShortcutSpec("analyze", "analyze.run_default", "현재 모드로 분석", "F5", "현재 선택된 분석 모드(빠른 분석, 정밀 분석, 화질 분석)를 실행합니다."),
-    ShortcutSpec("analyze", "analyze.force_reanalyze", "강제 재분석 (캐시 무시 정밀 분석)", "Shift+F5", "기존 캐시를 무시하고 작업 폴더 전체를 다시 정밀 분석합니다."),
     ShortcutSpec("analyze", "analyze.run_fast", "빠른 분석 (고속)", "", "키프레임 측정을 생략하고 해상도, 비트레이트를 빠르게 분석합니다."),
     ShortcutSpec("analyze", "analyze.run_full", "정밀 분석", "", "키프레임 간격 실측을 포함한 전체 정밀 분석을 실행합니다."),
     ShortcutSpec("analyze", "analyze.crop_selected", "선택 영상 여백 감지", "", "선택한 영상의 화면 여백을 빠르게 감지합니다."),

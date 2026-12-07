@@ -71,6 +71,23 @@ class AnalysisMenuTests(unittest.TestCase):
         self.menu.act_frame_analysis_all.trigger()
         self.assertEqual(self.triggered, ["selected", "all"])
 
+    def test_default_mode_items_name_the_default_mode_prefix(self) -> None:
+        """기본 분석 모드 라디오 항목이 실행 항목과 겹치지 않도록 기본 모드 접두사를 쓰는지 검증"""
+        labels = [action.text() for action in self.menu.analyze_mode_menu.actions()]
+        self.assertEqual(
+            labels,
+            [
+                "기본 모드: 빠른 분석 (고속)",
+                "기본 모드: 정밀 분석",
+                "기본 모드: 화질 분석 (축소 후보 포함)",
+            ],
+        )
+        run_labels = {
+            self.menu.act_analyze_fast.text(),
+            self.menu.act_analyze_full.text(),
+        }
+        self.assertEqual(run_labels & set(labels), set())
+
 
 if __name__ == "__main__":
     unittest.main()

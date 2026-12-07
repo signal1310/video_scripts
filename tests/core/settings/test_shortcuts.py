@@ -31,6 +31,14 @@ class EncodeShortcutTests(unittest.TestCase):
         self.assertEqual(spec.group_key, "analyze")
         self.assertEqual(spec.default_key, "")
 
+    def test_force_reanalyze_command_is_removed_and_shift_f5_is_free(self) -> None:
+        """강제 재분석 명령이 카탈로그에서 사라지고 Shift+F5를 다른 명령이 쓰지 않는지 검증"""
+        self.assertNotIn("analyze.force_reanalyze", DEFAULT_SHORTCUTS)
+        self.assertNotIn("Shift+F5", DEFAULT_SHORTCUTS.values())
+        self.assertFalse(
+            [spec.action_id for spec in SHORTCUT_SPECS if spec.action_id == "analyze.force_reanalyze"]
+        )
+
     def test_settings_item_is_registered_without_a_default_key(self) -> None:
         """인코딩 설정 항목이 등록되어 있고 기본 키는 비어 있는지 검증"""
         spec = next(spec for spec in SHORTCUT_SPECS if spec.action_id == "encode.open_settings")

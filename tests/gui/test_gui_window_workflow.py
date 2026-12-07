@@ -1004,9 +1004,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
                             os.path.normpath(dir_a),
                         )
                         self.assertIsNotNone(mw.classifier)
-                        mock_task_analyze.assert_called_once_with(
-                            include_keyframe=False, force_reanalyze=False
-                        )
+                        mock_task_analyze.assert_called_once_with(include_keyframe=False)
                 finally:
                     mw.close()
                     mw.deleteLater()

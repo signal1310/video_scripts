@@ -190,9 +190,7 @@ class TaskRunner:
         worker = self._host.active_worker
         return worker is not None and worker.isRunning()
 
-    def start_analyze(
-        self, include_keyframe: bool = True, force_reanalyze: bool = False
-    ) -> None:
+    def start_analyze(self, include_keyframe: bool = True) -> None:
         """빠른 분석 또는 정밀 분석 워커를 실행"""
         clf = self._host.ensure_classifier()
         if clf is None:
@@ -204,14 +202,13 @@ class TaskRunner:
             else ClassifierWorker.TASK_ANALYZE_FAST
         )
         label = "정밀 분석" if include_keyframe else "빠른 분석"
-        self.launch(clf, task, force_reanalyze=force_reanalyze, label=label)
+        self.launch(clf, task, label=label)
 
     def launch(
         self,
         clf: ClassifierSession,
         task_type: str,
         *,
-        force_reanalyze: bool = False,
         label: str = "작업",
         prescan: StoredRows | None = None,
         restore: bool = False,
@@ -240,11 +237,7 @@ class TaskRunner:
         self._eval_started = False
         self._probe_total = 0
         self._probe_sec_per_item = None
-        options = [
-            text
-            for text, enabled in (("하위 폴더 포함", clf.recursive), ("강제 재분석", force_reanalyze))
-            if enabled
-        ]
+        options = ["하위 폴더 포함"] if clf.recursive else []
         logger.info("%s", format_task_start(label, options))
         note_event(CATEGORY_ANALYSIS, describe_task(label, ACTION_START))
         # - 복원 2단계는 판정 단계가 확정 진행률을 이미 채웠으므로 무한 진행으로 되돌리지 않음
@@ -254,7 +247,6 @@ class TaskRunner:
         worker = ClassifierWorker(
             classifier=clf,
             task_type=task_type,
-            force_reanalyze=force_reanalyze,
             parent=self._host.as_widget(),
             prescan=prescan,
         )

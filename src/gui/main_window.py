@@ -149,7 +149,7 @@ class MainWindow(QMainWindow):
             self._session,
             self._tasks,
             self.set_status_text,
-            lambda kf: self.start_analyze(include_keyframe=kf, force_reanalyze=False),
+            lambda kf: self.start_analyze(include_keyframe=kf),
             self._re_evaluate_async,
             is_encoding=lambda: self._encode.is_running,
         )
@@ -268,7 +268,7 @@ class MainWindow(QMainWindow):
             on_append_exceptions=lambda kws: update_filter_exceptions(self.filter_bar, kws, add=True),
             on_remove_exceptions=lambda kws: update_filter_exceptions(self.filter_bar, kws, add=False),
             on_selection_changed=self._on_selection_changed,
-            on_shortcut_analyze=lambda: self._run_mode_analyze(force_reanalyze=False),
+            on_shortcut_analyze=self._run_mode_analyze,
             on_reset_filters=self._on_reset_filters,
             on_show_logs=self.show_log_dialog,
             on_export_csv=self.export_csv,
@@ -331,7 +331,6 @@ class MainWindow(QMainWindow):
             on_close_window=self.close,
             on_set_theme_mode=self._theme_mgr.set_mode,
             on_reset_columns=lambda: self.table_display.reset_columns(),
-            on_force_reanalyze=lambda: self._run_mode_analyze(force_reanalyze=True),
             on_play_selected=self._table_slot(tv.play_selected, "선택한 {}개 영상을 재생했습니다."),
             on_preview_selected=self._preview.preview_selected,
             on_open_preview_settings=self._preview.show_settings,
@@ -456,11 +455,9 @@ class MainWindow(QMainWindow):
         """표의 숨김 열이 바뀐 뒤 필터 바와 보기 메뉴의 열 프리셋 표시를 다시 맞춤"""
         self.table_display.sync_preset()
 
-    def _run_mode_analyze(self, *, force_reanalyze: bool) -> None:
+    def _run_mode_analyze(self) -> None:
         if not self._tasks.is_running():
-            self.frame_analysis.run_mode(
-                self.header_bar.current_analyze_mode, force_reanalyze=force_reanalyze
-            )
+            self.frame_analysis.run_mode(self.header_bar.current_analyze_mode)
 
     def _table_slot(
         self,
@@ -875,7 +872,7 @@ class MainWindow(QMainWindow):
         self.dashboard.update_from_report(report)
         self._preview.sync_compare_report(report)
 
-    def start_analyze(self, include_keyframe: bool = True, force_reanalyze: bool = False) -> None:
+    def start_analyze(self, include_keyframe: bool = True) -> None:
         """백그라운드 비디오 메타데이터 스캔 시작"""
         if self._tasks.is_running():
             return
@@ -890,7 +887,7 @@ class MainWindow(QMainWindow):
             self.set_working_directory(chosen)
             if not self._current_root_dir():
                 return
-        self._tasks.start_analyze(include_keyframe=include_keyframe, force_reanalyze=force_reanalyze)
+        self._tasks.start_analyze(include_keyframe=include_keyframe)
 
     def cancel_active_task(self) -> None:
         """진행 중인 백그라운드 작업과 이전 분석 결과 판정 중단 요청

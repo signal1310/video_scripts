@@ -331,7 +331,6 @@ def make_menu_callbacks() -> MenuBarCallbacks:
         on_shortcut_analyze=lambda: None,
         on_analyze_fast=lambda: None,
         on_analyze_full=lambda: None,
-        on_force_reanalyze=lambda: None,
         on_cancel=lambda: None,
         on_play_selected=lambda: None,
         on_preview_selected=lambda: None,

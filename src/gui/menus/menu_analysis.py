@@ -1,4 +1,4 @@
-"""분석 메뉴(분석 실행, 강제 재분석, 기본 분석 모드, 중단) 항목 조립 모듈"""
+"""분석 메뉴(분석 실행, 기본 분석 모드, 중단) 항목 조립 모듈"""
 
 from dataclasses import dataclass
 
@@ -10,9 +10,9 @@ from src.gui.menus.menu_base import MenuContext
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
 
 ANALYZE_MODE_LABELS: tuple[tuple[str, str, str], ...] = (
-    (DEFAULT_ANALYZE_MODE, "빠른 분석 (고속)", "zap"),
-    ("full", "정밀 분석", "analyze"),
-    (FRAME_ANALYZE_MODE, "화질 분석 (축소 후보 포함)", "film"),
+    (DEFAULT_ANALYZE_MODE, "기본 모드: 빠른 분석 (고속)", "zap"),
+    ("full", "기본 모드: 정밀 분석", "analyze"),
+    (FRAME_ANALYZE_MODE, "기본 모드: 화질 분석 (축소 후보 포함)", "film"),
 )
 ANALYZE_MODE_COMMAND_IDS: dict[str, str] = {
     DEFAULT_ANALYZE_MODE: "analyze.mode_fast",
@@ -28,7 +28,6 @@ class AnalysisMenu:
     act_analyze_default: QAction
     act_analyze_fast: QAction
     act_analyze_full: QAction
-    act_force_reanalyze: QAction
     act_frame_analysis_selected: QAction
     act_frame_analysis_all: QAction
     act_crop_scan_selected: QAction
@@ -69,13 +68,6 @@ def build_analysis_menu(
         icon_name="analyze",
         status_tip="키프레임 간격 실측을 포함한 전체 정밀 분석을 실행합니다.",
     )
-    act_force_reanalyze = ctx.create_action(
-        "강제 재분석 (캐시 무시 정밀 분석)",
-        callbacks.on_force_reanalyze,
-        action_id="analyze.force_reanalyze",
-        icon_name="refresh-cw",
-        status_tip="기존 캐시를 비우고 작업 폴더 전체를 다시 정밀 분석합니다.",
-    )
     act_cancel = ctx.create_action(
         "진행 중인 작업 중단",
         callbacks.on_cancel,
@@ -115,7 +107,6 @@ def build_analysis_menu(
     analyze_menu.addAction(act_analyze_default)
     analyze_menu.addAction(act_analyze_fast)
     analyze_menu.addAction(act_analyze_full)
-    analyze_menu.addAction(act_force_reanalyze)
     analyze_menu.addSeparator()
     analyze_menu.addAction(act_frame_analysis_selected)
     analyze_menu.addAction(act_frame_analysis_all)
@@ -165,7 +156,6 @@ def build_analysis_menu(
         act_analyze_default=act_analyze_default,
         act_analyze_fast=act_analyze_fast,
         act_analyze_full=act_analyze_full,
-        act_force_reanalyze=act_force_reanalyze,
         act_frame_analysis_selected=act_frame_analysis_selected,
         act_frame_analysis_all=act_frame_analysis_all,
         act_crop_scan_selected=act_crop_scan_selected,

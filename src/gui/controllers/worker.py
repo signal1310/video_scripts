@@ -93,14 +93,12 @@ class ClassifierWorker(QThread):
         self,
         classifier: ClassifierSession,
         task_type: str,
-        force_reanalyze: bool = False,
         parent: Any | None = None,
         prescan: StoredRows | None = None,
     ) -> None:
         super().__init__(parent)
         self._classifier = classifier
         self._task_type = task_type
-        self._force_reanalyze = force_reanalyze
         self._prescan = prescan
         self._cancelled: bool = False
 
@@ -136,9 +134,6 @@ class ClassifierWorker(QThread):
             on_is_cancelled=self.is_cancelled,
         )
         try:
-            if self._force_reanalyze:
-                self._classifier.invalidate_cache()
-
             executor = self._TASK_EXECUTORS.get(self._task_type)
             if executor is None:
                 raise DomainValueError(

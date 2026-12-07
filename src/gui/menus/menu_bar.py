@@ -132,7 +132,6 @@ class MainMenuController:
         self.act_analyze_default = analysis_menu.act_analyze_default
         self.act_analyze_fast = analysis_menu.act_analyze_fast
         self.act_analyze_full = analysis_menu.act_analyze_full
-        self.act_force_reanalyze = analysis_menu.act_force_reanalyze
         self.act_frame_selected = analysis_menu.act_frame_analysis_selected
         self.act_frame_all = analysis_menu.act_frame_analysis_all
         self.act_crop_selected = analysis_menu.act_crop_scan_selected
@@ -271,7 +270,6 @@ class MainMenuController:
             self.act_analyze_default,
             self.act_analyze_fast,
             self.act_analyze_full,
-            self.act_force_reanalyze,
             self.act_recursive,
             self.act_add_exception,
             self.act_remove_exception,

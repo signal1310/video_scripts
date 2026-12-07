@@ -385,7 +385,7 @@ class _ControllerCase(unittest.TestCase):
         self.shown_modes: list[bool] = []
         self.notifications: list[str] = []
         self.reevaluated = 0
-        self.started: list[tuple[bool, bool]] = []
+        self.started: list[bool] = []
         # - 캐시 적재를 테스트 안에서 바로 끝내 결정적으로 검증(실제 스레드 경로는 frame_cache_loader 테스트가 확인)
         sync_worker = mock.patch(
             "src.gui.controllers.frame_cache_loader.FrameCacheLoadWorker", _SyncCacheWorker
@@ -427,9 +427,7 @@ class _ControllerCase(unittest.TestCase):
             report_provider=lambda: report if report is not None else self.report,
             config_provider=(lambda: config) if config is not None else ClassifierConfig,
             classifier_provider=lambda: None,
-            start_analysis=lambda include_keyframe, force_reanalyze: self.started.append(
-                (include_keyframe, force_reanalyze)
-            ),
+            start_analysis=lambda include_keyframe: self.started.append(include_keyframe),
             is_busy=lambda: False,
             re_evaluate=self._re_evaluate,
             apply_candidates=lambda evals: self.notifications.append(f"apply:{len(evals)}"),
@@ -1410,7 +1408,7 @@ class _FakeWindow:
         self.current_report: SummaryReport | None = case.report
         self.classifier: object | None = mock.Mock(config=ClassifierConfig())
         self.statuses: list[str] = []
-        self.started: list[tuple[bool, bool]] = []
+        self.started: list[bool] = []
         self.preset_syncs: int = 0
 
     def sync_preset(self) -> None:
@@ -1419,8 +1417,8 @@ class _FakeWindow:
     def set_status_text(self, text: str, tooltip: str = "") -> None:
         self.statuses.append(text)
 
-    def start_analyze(self, include_keyframe: bool = True, force_reanalyze: bool = False) -> None:
-        self.started.append((include_keyframe, force_reanalyze))
+    def start_analyze(self, include_keyframe: bool = True) -> None:
+        self.started.append(include_keyframe)
 
 
 class AttachTests(_ControllerCase):
@@ -1666,7 +1664,7 @@ class FrameAnalysisStartRulesTests(_ControllerCase):
         ev = make_eval(video=make_video(filename="a.mp4", keyframe_interval=None))
         controller = self.make_controller(report=make_report([ev], root_dir=self.root))
         controller.run_frame_mode()
-        self.assertEqual(self.started, [(True, False)])
+        self.assertEqual(self.started, [True])
         self.assertFalse(controller.is_running)
         with mock.patch(
             "src.gui.controllers.frame_analysis_controller.probe_ffmpeg_capability",
@@ -1694,7 +1692,7 @@ class FrameAnalysisStartRulesTests(_ControllerCase):
         enabled.encode.crop_black_bars = True
         controller = self.make_controller(config=enabled)
         controller.run_full_analysis()
-        self.assertEqual(self.started, [(True, False)])
+        self.assertEqual(self.started, [True])
         with mock.patch(
             "src.gui.controllers.frame_analysis_controller.probe_ffmpeg_capability",
             return_value=self._capability(),
@@ -1715,22 +1713,22 @@ class FrameAnalysisStartRulesTests(_ControllerCase):
         """상단 분할 버튼 모드별로 화질 분석, 정밀 분석, 빠른 분석을 고르는지 검증"""
         controller = self.make_controller()
         controller.run_mode("fast")
-        self.assertEqual(self.started, [(False, False)])
+        self.assertEqual(self.started, [False])
         controller = self.make_controller()
         controller.run_full_analysis = mock.Mock()
         controller.run_mode("full")
-        controller.run_full_analysis.assert_called_once_with(force_reanalyze=False)
+        controller.run_full_analysis.assert_called_once_with()
         controller = self.make_controller()
         controller.run_frame_mode = mock.Mock()
         controller.run_mode("frame")
-        controller.run_frame_mode.assert_called_once_with(force_reanalyze=False)
+        controller.run_frame_mode.assert_called_once_with()
 
     def test_cancel_clears_the_pending_follow_up_stage(self) -> None:
         """정밀 분석이 중단되면 예약된 후속 단계가 실행되지 않는지 검증"""
         ev = make_eval(video=make_video(filename="a.mp4", keyframe_interval=None))
         controller = self.make_controller(report=make_report([ev], root_dir=self.root))
         controller.run_frame_mode()
-        self.assertEqual(self.started, [(True, False)])
+        self.assertEqual(self.started, [True])
         controller.clear_pending_followup()
         controller.on_analysis_finished()
         self.assertFalse(controller.is_running)

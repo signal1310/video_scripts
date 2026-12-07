@@ -24,6 +24,7 @@ from src.service.data_cleanup_service import (
     CleanupItemPreview,
     CleanupScope,
 )
+from tests._gui_helpers import wait_until
 
 _APP = QApplication.instance() or QApplication([])
 COUNT: int = 3
@@ -149,18 +150,21 @@ class PreviewLoaderDefaultSpawnTest(unittest.TestCase):
     """실제 스레드를 띄우는 기본 경로"""
 
     def test_default_spawn_runs_thread_and_releases_it(self) -> None:
-        """기본 스레드 시작 경로가 결과를 전하고 완료 뒤 보관 목록에서 빠지는지 검증"""
+        """기본 스레드 시작 경로가 결과를 전하고 완료 뒤 보관 목록에서 빠지는지 검증
+
+        - 완료 신호는 화면 스레드 이벤트 처리로 전달되므로, 신호 도착과 보관 목록 정리를
+          한 번의 processEvents로 단정하지 않고 조건 대기로 확인
+        """
         recorder = _Recorder()
         loader = PreviewLoader(recorder.preview)
         received: list[object] = []
         loader.ready.connect(received.append)
         loader.start("current")
-        QApplication.processEvents()
         for thread in list(loader_module._LIVE_THREADS):
             self.assertTrue(thread.wait(THREAD_WAIT_MS))
-        QApplication.processEvents()
+        self.assertTrue(wait_until(lambda: len(received) == 1, timeout_ms=THREAD_WAIT_MS))
+        self.assertTrue(wait_until(lambda: not loader_module._LIVE_THREADS, timeout_ms=THREAD_WAIT_MS))
         self.assertEqual(len(received), 1)
-        self.assertEqual(loader_module._LIVE_THREADS, set())
 
 
 if __name__ == "__main__":

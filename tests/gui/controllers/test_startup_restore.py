@@ -13,6 +13,7 @@ from src.classifier import VideoClassifier
 from src.core.settings.app_state import AppState, save_app_state
 from src.core.settings.ui_state import GROUP_BY_FOLDER, UiFilterState, UiState
 from src.gui.controllers.data_cleanup_controller import DataCleanupController
+from src.gui.controllers.restore_flow import RestoreFlow
 from src.gui.main_window import MainWindow
 from src.service.analysis_probe import resolve_restore_keyframe_mode
 from src.service.analysis_store import AnalysisStore, StoredEntry, compute_fingerprint
@@ -269,11 +270,27 @@ class TestStartupRestoreWindow(GuiTestCase):
         self.assertEqual(probe.call_args[0][1], ["new.mp4"])
 
     def test_folder_without_previous_results_stays_empty(self) -> None:
-        """이전 분석 결과가 없는 폴더는 시작 시 분석을 돌리지 않고 빈 표로 두는지 검증"""
+        """이전 분석 결과가 없는 폴더는 시작 시 분석을 돌리지 않고 빈 표로 두는지 검증
+
+        - 고정 시간 동안 결과가 오지 않기를 기다리는 대신, 시작 복원 판정이 실제로 실행된 시점까지
+          기다린 뒤 분석이 시작되지 않았음과 표가 비었음을 확인
+        """
         _write_clip(self.work, "fresh.mp4", b"f" * 64)
-        with patch("src.service.analysis_probe.probe_files") as probe:
+        started: list[int] = []
+        original_start = RestoreFlow.start
+
+        def tracked_start(flow: RestoreFlow) -> None:
+            started.append(1)
+            original_start(flow)
+
+        with (
+            patch.object(RestoreFlow, "start", tracked_start),
+            patch("src.service.analysis_probe.probe_files") as probe,
+        ):
             mw = self._open_window()
-            _wait_until(lambda: False, _QUIET_WAIT_SEC)
+            self.assertTrue(_wait_until(lambda: started == [1], _RESTORE_WAIT_SEC))
+            # - 판정이 끝난 뒤 도착할 수 있는 지연 호출까지 처리한 상태에서 확인
+            QApplication.processEvents()
         self.assertIsNone(mw.current_report)
         probe.assert_not_called()
 

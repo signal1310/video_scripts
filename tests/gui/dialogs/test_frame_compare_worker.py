@@ -28,7 +28,6 @@ from src.service.frame_compare_service import ExtractedFrames, FrameCompareFileM
 
 _APP = QApplication.instance() or QApplication([])
 _WAIT_SECONDS: float = 5.0
-_WAIT_DEBOUNCE_SECONDS: float = 0.4
 
 
 class _Extractor:
@@ -204,12 +203,14 @@ class ExtractionRunnerTests(unittest.TestCase):
         self.assertEqual(self.extractor.calls, [1.0, 1.0])
 
     def test_debounced_request_runs_after_the_timer(self) -> None:
+        """디바운스 요청이 타이머가 울린 뒤 실행되는지 검증
+
+        - 실제 대기 시간을 기다리지 않고 디바운스 타이머의 신호를 직접 울려 실행
+        """
         self.assertTrue(self.runner.request(_request(3.0, immediate=False)))
         self.assertFalse(self.runner.busy)
-        deadline = time.monotonic() + _WAIT_SECONDS
-        while not self.extractor.calls and time.monotonic() < deadline:
-            _APP.processEvents()
-            time.sleep(0.01)
+        self.assertTrue(self.runner._debounce.isActive())
+        self.runner._debounce.timeout.emit()
         self._wait()
         self.assertEqual(self.extractor.calls, [3.0])
         self.assertEqual(len(self.loaded), 1)
@@ -222,12 +223,12 @@ class ExtractionRunnerTests(unittest.TestCase):
         self.assertTrue(self.runner.request(_request(1.0)))
 
     def test_cancel_before_start_drops_the_pending_request(self) -> None:
+        """디바운스 대기 중 취소하면 예약이 비어 다음 타이머 울림에서도 추출하지 않는지 검증"""
         self.runner.request(_request(4.0, immediate=False))
         self.runner.cancel()
-        deadline = time.monotonic() + 0.3
-        while time.monotonic() < deadline:
-            _APP.processEvents()
-            time.sleep(0.01)
+        # - 남은 대기 시간을 흘려보내지 않고 디바운스 타이머를 직접 울려 예약이 비었음을 확인
+        self.assertFalse(self.runner._debounce.isActive())
+        self.runner._start_pending()
         self.assertEqual(self.extractor.calls, [])
         self.assertFalse(self.runner.busy)
 
@@ -269,15 +270,19 @@ class ExtractionRunnerTests(unittest.TestCase):
         self.assertNotIn(worker, worker_module._RUNNING_WORKERS)
 
     def test_requesting_the_loaded_frame_cancels_the_pending_debounce(self) -> None:
-        """불러온 시점을 다시 요청하면 대기 중인 디바운스 요청을 버리는지 검증"""
+        """불러온 시점을 다시 요청하면 대기 중인 디바운스 요청을 버리는지 검증
+
+        - 디바운스 만료를 기다리지 않고 타이머가 멈췄는지와 예약이 비었는지로 확인한 뒤,
+          타이머 울림을 직접 실행해도 추출이 시작되지 않는지 봄
+        """
         self.assertTrue(self.runner.request(_request(1.0)))
         self._wait()
         self.assertTrue(self.runner.request(_request(2.0, immediate=False)))
+        self.assertTrue(self.runner._debounce.isActive())
         self.assertFalse(self.runner.request(_request(1.0)))
-        deadline = time.monotonic() + _WAIT_DEBOUNCE_SECONDS
-        while time.monotonic() < deadline:
-            _APP.processEvents()
-            time.sleep(0.01)
+        self.assertFalse(self.runner._debounce.isActive())
+        self.assertIsNone(self.runner._pending)
+        self.runner._start_pending()
         self.assertEqual(self.extractor.calls, [1.0])
         self.assertEqual(len(self.loaded), 1)
         self.assertEqual(self.loaded[0].time_sec, 1.0)

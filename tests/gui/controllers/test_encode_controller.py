@@ -32,6 +32,8 @@ from tests._factories import make_eval, make_video
 _APP = QApplication.instance() or QApplication([])
 _WAIT_SEC: float = 5.0
 _SOURCE_NAME: str = "a.mp4"
+# - 종료 정리가 재시도 워커를 기다리는지 보려고 재시도 본문을 풀어 주는 지연. 종료는 이 지연 전에 복귀하면 안 됨
+_RETRY_RELEASE_DELAY_SEC: float = 0.2
 
 
 def _wait(predicate: Callable[[], bool], timeout_sec: float = _WAIT_SEC) -> bool:
@@ -383,24 +385,26 @@ class ResumeRetryForfeitTests(unittest.TestCase):
             self.assertFalse(self.controller.replace_designated(1, self.settings, "a.mp4"))
 
     def test_shutdown_waits_for_a_replace_retry_worker_finishing(self) -> None:
-        """교체 재시도 워커가 도는 중에는 실행 중으로 보지 않지만, 종료 정리는 그 워커가 끝날 때까지 기다림"""
+        """교체 재시도 워커가 도는 중에는 실행 중으로 보지 않지만, 종료 정리는 그 워커가 끝날 때까지 기다림
+
+        - 고정 시간을 기다려 종료 스레드의 생존을 보는 대신, 재시도 본문이 끝났다는 표식이
+          `shutdown` 복귀 뒤에 서 있는지로 기다림을 확인
+        """
         runner = _FakeRunner(_discard_event)
         gate = threading.Event()
+        finished = threading.Event()
 
         def blocked_retry(_batch_id: int, _only_source: str | None = None) -> None:
             gate.wait(_WAIT_SEC)
+            finished.set()
 
         with mock.patch.object(runner, "retry_replace_pending", side_effect=blocked_retry):
             self.controller._make_runner = lambda _settings, _sink: runner
             self.assertTrue(self.controller.retry_replace(1, self.settings, "a.mp4"))
             self.assertFalse(self.controller.is_running)
-            returner = threading.Thread(target=self.controller.shutdown)
-            returner.start()
-            time.sleep(0.05)
-            self.assertTrue(returner.is_alive())
-            gate.set()
-            returner.join(_WAIT_SEC)
-        self.assertFalse(returner.is_alive())
+            threading.Timer(_RETRY_RELEASE_DELAY_SEC, gate.set).start()
+            self.controller.shutdown()
+        self.assertTrue(finished.is_set())
         self.assertIsNone(self.controller._retry_worker)
         self.assertEqual(self.retry_done, [])
 

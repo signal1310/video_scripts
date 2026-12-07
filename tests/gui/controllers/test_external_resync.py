@@ -154,17 +154,27 @@ class ExternalResyncCoordinatorTests(unittest.TestCase):
         self.assertEqual(self.calls, ["prune:1", "reevaluate"])
 
     def test_busy_state_skips_the_check_entirely(self) -> None:
-        """바쁨 상태에서는 점검을 시작하지 않는지 검증"""
+        """바쁨 상태에서는 점검을 시작하지 않는지 검증
+
+        - 바쁨 판정은 요청 안에서 동기로 끝나 스레드를 띄우지 않으므로, 고정 시간 대기 대신
+          시그니처 계산이 한 번도 불리지 않았는지로 확인
+        """
         _write(os.path.join(self.root, "a.mp4"))
         self.saved = ()
         self.busy = True
         coordinator = self._coordinator()
-        coordinator.request(immediate=True)
-        _wait(lambda: False, timeout_sec=0.3)
+        with patch.object(resync, "compute_dir_signature") as scan:
+            coordinator.request(immediate=True)
+            drain_scan_threads()
+            scan.assert_not_called()
         self.assertEqual(self.calls, [])
 
     def test_activation_requests_within_interval_are_ignored(self) -> None:
-        """활성화 요청은 직전 점검 뒤 최소 간격 안이면 무시되고, 즉시 요청은 간격을 적용하지 않는지 검증"""
+        """활성화 요청은 직전 점검 뒤 최소 간격 안이면 무시되고, 즉시 요청은 간격을 적용하지 않는지 검증
+
+        - 간격 판정은 요청 안에서 동기로 끝나므로, 고정 시간을 기다리지 않고 앞선 점검이 화면 스레드에
+          적용될 때까지 기다린 뒤 두 번째 요청이 실행/대기 표시를 만들지 않았는지로 확인
+        """
         _write(os.path.join(self.root, "a.mp4"))
         coordinator = self._coordinator()
         real_scan = resync.compute_dir_signature
@@ -181,29 +191,41 @@ class ExternalResyncCoordinatorTests(unittest.TestCase):
         ):
             coordinator.request(immediate=False)
             self.assertTrue(_wait(lambda: len(finished) == 1))
-            _wait(lambda: False, timeout_sec=0.1)
+            # - 점검 결과가 화면 스레드에 적용돼 실행 중 표시가 내려가야 다음 요청이 간격 판정에 닿음
+            self.assertTrue(_wait(lambda: not coordinator._running))
             coordinator.request(immediate=False)
-            _wait(lambda: False, timeout_sec=0.3)
+            self.assertFalse(coordinator._running)
+            self.assertFalse(coordinator._pending)
             self.assertEqual(scan.call_count, 1)
             coordinator.request(immediate=True)
             self.assertTrue(_wait(lambda: scan.call_count == 2))
             self.assertTrue(_wait(lambda: len(finished) == 2))
 
     def test_request_during_scan_runs_once_more_after_it_finishes(self) -> None:
-        """실행 중 요청은 동시에 돌지 않고 끝난 뒤 한 번 더 실행되는지 검증"""
+        """실행 중 요청은 동시에 돌지 않고 끝난 뒤 한 번 더 실행되는지 검증
+
+        - 첫 점검을 게이트로 붙잡아 두 번째 요청이 반드시 실행 중에 도착하게 하고,
+          남는 점검이 없는지는 실행 중 표시와 대기 표시가 모두 내려간 뒤에 확인
+        """
         _write(os.path.join(self.root, "a.mp4"))
         coordinator = self._coordinator()
         real_scan = resync.compute_dir_signature
+        gate = threading.Event()
+        started = threading.Event()
 
-        def slow_scan(*args: object, **kwargs: object) -> object:
-            time.sleep(0.2)
+        def blocked_scan(*args: object, **kwargs: object) -> object:
+            started.set()
+            gate.wait(_WAIT_SEC)
             return real_scan(*args, **kwargs)  # type: ignore[arg-type]
 
-        with patch.object(resync, "compute_dir_signature", side_effect=slow_scan) as scan:
+        with patch.object(resync, "compute_dir_signature", side_effect=blocked_scan) as scan:
             coordinator.request(immediate=True)
+            self.assertTrue(started.wait(_WAIT_SEC))
             coordinator.request(immediate=True)
+            gate.set()
             self.assertTrue(_wait(lambda: scan.call_count == 2))
-            _wait(lambda: False, timeout_sec=0.3)
+            self.assertTrue(_wait(lambda: not coordinator._running and not coordinator._pending))
+            drain_scan_threads()
             self.assertEqual(scan.call_count, 2)
 
     def test_reset_cancels_a_running_scan_without_applying_it(self) -> None:
@@ -215,22 +237,25 @@ class ExternalResyncCoordinatorTests(unittest.TestCase):
         os.remove(gone)
         real_scan = resync.compute_dir_signature
         started = threading.Event()
+        gate = threading.Event()
 
-        def slow_scan(*args: object, **kwargs: object) -> object:
+        def blocked_scan(*args: object, **kwargs: object) -> object:
             started.set()
-            time.sleep(0.2)
+            gate.wait(_WAIT_SEC)
             return real_scan(*args, **kwargs)  # type: ignore[arg-type]
 
         coordinator = self._coordinator()
-        with patch.object(resync, "compute_dir_signature", side_effect=slow_scan):
+        with patch.object(resync, "compute_dir_signature", side_effect=blocked_scan):
             coordinator.request(immediate=True)
             self.assertTrue(started.wait(_WAIT_SEC))
             coordinator.reset()
-            _wait(lambda: False, timeout_sec=0.4)
+            gate.set()
+            drain_scan_threads()
         self.assertEqual(self.calls, [])
         self.saved = None
         coordinator.request(immediate=True)
-        self.assertTrue(_wait(lambda: self.calls == []))
+        drain_scan_threads()
+        self.assertEqual(self.calls, [])
 
 
 class PruneKeepsSignatureStableTests(unittest.TestCase):

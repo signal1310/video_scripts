@@ -336,7 +336,11 @@ class TestStallWatchdogWiring(unittest.TestCase):
             diagnostics_qt.stop_gui_diagnostics()
 
     def test_heartbeat_timer_ticks_once_the_application_exists(self) -> None:
-        """앱이 준비된 뒤 켠 하트비트 타이머가 실제로 감시기에 박자를 보내는지 검증"""
+        """앱이 준비된 뒤 켠 하트비트 타이머가 실제로 감시기에 박자를 보내는지 검증
+
+        - 실제 타이머 박동을 시간에 기대어 기다리는 대신, 시작 직후 한 번 울린 박자와 타이머의
+          timeout 신호를 직접 울려 배선을 확인
+        """
         diagnostics_qt.start_gui_diagnostics(developer_mode=True)
         try:
             with patch.object(diagnostics_qt, "MainThreadWatchdog") as watchdog_factory:
@@ -344,8 +348,13 @@ class TestStallWatchdogWiring(unittest.TestCase):
                 self.assertIs(watchdog, watchdog_factory.return_value)
                 watchdog_factory.return_value.start.assert_called_once_with()
                 beats = watchdog_factory.return_value.beat
-                self._pump_until(lambda: beats.call_count >= 2)
-                self.assertGreaterEqual(beats.call_count, 2)
+                self.assertEqual(beats.call_count, 1)
+                heartbeat = diagnostics_qt._heartbeat
+                assert heartbeat is not None
+                self.assertTrue(heartbeat.isActive())
+                heartbeat.timeout.emit()
+                heartbeat.timeout.emit()
+                self.assertEqual(beats.call_count, 3)
         finally:
             diagnostics_qt.stop_gui_diagnostics()
 
@@ -364,7 +373,9 @@ class TestStallWatchdogWiring(unittest.TestCase):
         try:
             watchdog.beat()
             clock.advance(0.6)
-            self._wait_until(lambda: detector.is_reported)
+            # - 감시기는 보고 표시를 먼저 세우고 기록 함수를 부르므로, 표시가 아니라 기록 도착을 기다려야
+            #   두 번째 단언이 기록 함수 호출 전에 실행되지 않음
+            self._wait_until(lambda: len(reports) == 1)
             self.assertEqual(len(reports), 1)
             watchdog.beat()
             self.assertFalse(detector.is_reported)
@@ -379,14 +390,6 @@ class TestStallWatchdogWiring(unittest.TestCase):
         """조건이 참이 될 때까지 기다림(감시 스레드가 스스로 확인을 돎)"""
         deadline = time.monotonic() + timeout_sec
         while not done() and time.monotonic() < deadline:
-            time.sleep(0.005)
-
-    @staticmethod
-    def _pump_until(done: Callable[[], bool], timeout_sec: float = 2.0) -> None:
-        """조건이 참이 될 때까지 이벤트 루프를 돌려 타이머를 울림"""
-        deadline = time.monotonic() + timeout_sec
-        while not done() and time.monotonic() < deadline:
-            QApplication.processEvents()
             time.sleep(0.005)
 
 

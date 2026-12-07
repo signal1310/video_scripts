@@ -91,15 +91,15 @@ class MatchActionTests(unittest.TestCase):
             shortcuts.match_action(DEFAULT_SHORTCUTS, ("C",)), "compare.toggle_original"
         )
         self.assertEqual(
-            shortcuts.match_action(DEFAULT_SHORTCUTS, ("Ctrl+B",)),
+            shortcuts.match_action(DEFAULT_SHORTCUTS, ("Shift+Space",)),
             "classify.compare_selected",
         )
 
-    def test_shift_space_override_still_matches_the_compare_toggle(self) -> None:
-        """사용자가 Shift+Space로 다시 지정하면 그 표기로 전환 명령이 매칭되는지 검증"""
-        custom = _shortcuts_with(**{"classify.compare_selected": "Shift+Space"})
+    def test_ctrl_b_override_still_matches_the_compare_toggle(self) -> None:
+        """사용자가 Ctrl+B로 직접 지정하면 그 표기로 전환 명령이 매칭되는지 검증"""
+        custom = _shortcuts_with(**{"classify.compare_selected": "Ctrl+B"})
         self.assertEqual(
-            shortcuts.match_action(custom, ("Shift+Space",)),
+            shortcuts.match_action(custom, ("Ctrl+B",)),
             "classify.compare_selected",
         )
         candidates = shortcuts.pressed_candidates(
@@ -148,22 +148,27 @@ class CompareShortcutPressedTests(unittest.TestCase):
     def test_default_key_matches_and_other_keys_do_not(self) -> None:
         self.assertTrue(
             shortcuts.compare_shortcut_pressed(
+                _event(Qt.Key.Key_Space, Qt.KeyboardModifier.ShiftModifier), DEFAULT_SHORTCUTS
+            )
+        )
+        self.assertFalse(
+            shortcuts.compare_shortcut_pressed(
                 _event(Qt.Key.Key_B, Qt.KeyboardModifier.ControlModifier), DEFAULT_SHORTCUTS
             )
         )
         self.assertFalse(
-            shortcuts.compare_shortcut_pressed(_event(Qt.Key.Key_B), DEFAULT_SHORTCUTS)
+            shortcuts.compare_shortcut_pressed(_event(Qt.Key.Key_Space), DEFAULT_SHORTCUTS)
         )
 
     def test_custom_key_replaces_the_default(self) -> None:
-        """사용자가 키를 바꾸면 그 키만 전환으로 보고 기본 Ctrl+B는 무시하는지 검증"""
+        """사용자가 키를 바꾸면 그 키만 전환으로 보고 기본 Shift+Space는 무시하는지 검증"""
         custom = _shortcuts_with(**{"classify.compare_selected": "F5"})
         self.assertTrue(
             shortcuts.compare_shortcut_pressed(_event(Qt.Key.Key_F5), custom)
         )
         self.assertFalse(
             shortcuts.compare_shortcut_pressed(
-                _event(Qt.Key.Key_B, Qt.KeyboardModifier.ControlModifier), custom
+                _event(Qt.Key.Key_Space, Qt.KeyboardModifier.ShiftModifier), custom
             )
         )
 
@@ -235,17 +240,17 @@ class KeyControllerTests(unittest.TestCase):
         self.assertTrue(self.controller.handle(_event(Qt.Key.Key_Escape)))
         self.assertEqual(self.calls[-1], "close")
 
-    def test_ctrl_b_requests_the_preview_instead_of_closing(self) -> None:
-        """Ctrl+B가 창을 닫지 않고 미리 보기 전환으로 동작하는지 검증"""
+    def test_shift_space_requests_the_preview_instead_of_closing(self) -> None:
+        """Shift+Space가 창을 닫지 않고 미리 보기 전환으로 동작하는지 검증"""
         self.assertTrue(
-            self.controller.handle(_event(Qt.Key.Key_B, Qt.KeyboardModifier.ControlModifier))
+            self.controller.handle(_event(Qt.Key.Key_Space, Qt.KeyboardModifier.ShiftModifier))
         )
         self.assertEqual(self.calls, ["preview"])
 
-    def test_shift_space_is_no_longer_a_compare_key_by_default(self) -> None:
-        """기본 단축키가 Ctrl+B로 바뀐 뒤 Shift+Space는 미리 보기 전환으로 처리하지 않는지 검증"""
+    def test_ctrl_b_is_no_longer_a_compare_key_by_default(self) -> None:
+        """기본 단축키가 Shift+Space로 돌아온 뒤 Ctrl+B는 미리 보기 전환으로 처리하지 않는지 검증"""
         self.assertFalse(
-            self.controller.handle(_event(Qt.Key.Key_Space, Qt.KeyboardModifier.ShiftModifier))
+            self.controller.handle(_event(Qt.Key.Key_B, Qt.KeyboardModifier.ControlModifier))
         )
         self.assertEqual(self.calls, [])
 

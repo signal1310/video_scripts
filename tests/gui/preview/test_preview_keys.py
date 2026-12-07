@@ -129,19 +129,28 @@ class CompareActionTests(unittest.TestCase):
         self.assertTrue(router.handle_key(event))
         self.assertEqual(toggles, [True])
 
-    def test_default_ctrl_b_matches_and_shift_space_is_left_alone(self) -> None:
-        """기본 Ctrl+B는 전환으로 처리하고 Shift+Space는 더 이상 전환으로 보지 않는지 검증"""
+    def test_default_shift_space_toggles_and_ctrl_b_is_left_alone(self) -> None:
+        """기본 Shift+Space는 전환으로 처리하고 Ctrl+B는 더 이상 전환으로 보지 않는지 검증"""
         toggles: list[bool] = []
-        router = self._router("Ctrl+B", toggles)
+        router = self._router("Shift+Space", toggles)
         ctrl_b = QKeyEvent(
             QEvent.Type.KeyPress, Qt.Key.Key_B, Qt.KeyboardModifier.ControlModifier
         )
-        self.assertTrue(router.handle_key(ctrl_b))
+        self.assertFalse(router.handle_key(ctrl_b))
         shift_space = QKeyEvent(
             QEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.ShiftModifier
         )
-        self.assertFalse(router.handle_key(shift_space))
+        self.assertTrue(router.handle_key(shift_space))
         self.assertEqual(toggles, [True])
+
+    def test_plain_space_still_previews_instead_of_switching(self) -> None:
+        """Shift 없는 Space는 화질 비교 전환이 아니라 미리 보기 닫기로 남는지 검증"""
+        toggles: list[bool] = []
+        router = self._router("Shift+Space", toggles)
+        self.assertTrue(
+            router.handle_key(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier))
+        )
+        self.assertEqual(toggles, [])
 
 
 class CropToggleActionTests(unittest.TestCase):

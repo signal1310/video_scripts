@@ -772,6 +772,26 @@ class TestShortcutSchema(unittest.TestCase):
         self.assertEqual(conflict.action_id, "file.open_dir")
         self.assertIsNone(find_conflict_action(effective, "file.edit_path", "Shift+F5x"))
 
+    def test_saved_ctrl_b_compare_override_survives_the_default_change(self) -> None:
+        """예전 기본값이던 Ctrl+B를 저장한 사용자는 그 선택이 유지되고 새 기본값이 덮어쓰지 않음을 검증"""
+        saved = sanitize_shortcut_overrides({"classify.compare_selected": "Ctrl+B"})
+        self.assertEqual(saved, {"classify.compare_selected": "Ctrl+B"})
+        effective = resolve_shortcuts(saved)
+        self.assertEqual(effective["classify.compare_selected"], "Ctrl+B")
+        self.assertEqual(diff_shortcut_overrides(effective), saved)
+
+    def test_defaults_only_settings_pick_up_the_new_compare_default(self) -> None:
+        """저장값이 기본값뿐이면 새 기본 Shift+Space가 적용되고 충돌이 없음을 검증"""
+        self.assertEqual(sanitize_shortcut_overrides({"classify.compare_selected": "Shift+Space"}), {})
+        effective = resolve_shortcuts(sanitize_shortcut_overrides({}))
+        self.assertEqual(effective["classify.compare_selected"], "Shift+Space")
+        owners = [action_id for action_id, key in effective.items() if key == "Shift+Space"]
+        self.assertEqual(owners, ["classify.compare_selected"])
+        self.assertEqual(effective["classify.preview_selected"], "Space")
+        self.assertIsNone(
+            find_conflict_action(effective, "classify.compare_selected", "Shift+Space")
+        )
+
     def test_tooltip_appends_shortcut_in_requested_bracket_style(self) -> None:
         """툴팁에 단축키를 대괄호 또는 소괄호로 덧붙이며 빈 단축키는 문구만 남김을 검증"""
         self.assertEqual(format_tooltip_with_shortcut("작업 폴더 열기", "Ctrl+O"), "작업 폴더 열기 [Ctrl+O]")

@@ -952,22 +952,8 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.window._results.compare_requested.emit(self.job_path)
         self.assertEqual(self.media.compared, [self.job_path])
 
-    def test_ctrl_b_on_a_result_row_opens_the_compare_window(self) -> None:
-        """결과 목록에서 Ctrl+B를 누르면 선택한 행의 원본으로 화질 비교를 요청하는지 검증"""
-        self.book.apply(self.job_path, EncodeState.DONE)
-        self.window.refresh_rows()
-        self.window._view_switch.setCurrentIndex(2)
-        self.window._results._list.setCurrentRow(0)
-        QApplication.sendEvent(
-            self.window._results._list,
-            QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_B, Qt.KeyboardModifier.ControlModifier),
-        )
-        self.assertEqual(self.media.compared, [self.job_path])
-        self.assertEqual(self.media.previewed, [])
-        release_modifier_keys()
-
-    def test_shift_space_on_a_result_row_no_longer_opens_the_compare_window(self) -> None:
-        """기본 단축키가 Ctrl+B로 바뀐 뒤 Shift+Space는 비교를 요청하지 않는지 검증"""
+    def test_shift_space_on_a_result_row_opens_the_compare_window(self) -> None:
+        """결과 목록에서 Shift+Space를 누르면 선택한 행의 원본으로 화질 비교를 요청하는지 검증"""
         self.book.apply(self.job_path, EncodeState.DONE)
         self.window.refresh_rows()
         self.window._view_switch.setCurrentIndex(2)
@@ -976,23 +962,37 @@ class EncodeProgressWindowTests(unittest.TestCase):
             self.window._results._list,
             QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.ShiftModifier),
         )
+        self.assertEqual(self.media.compared, [self.job_path])
+        self.assertEqual(self.media.previewed, [])
+        release_modifier_keys()
+
+    def test_ctrl_b_on_a_result_row_does_nothing_by_default(self) -> None:
+        """기본 단축키가 Shift+Space로 돌아온 뒤 Ctrl+B는 비교를 요청하지 않는지 검증"""
+        self.book.apply(self.job_path, EncodeState.DONE)
+        self.window.refresh_rows()
+        self.window._view_switch.setCurrentIndex(2)
+        self.window._results._list.setCurrentRow(0)
+        QApplication.sendEvent(
+            self.window._results._list,
+            QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_B, Qt.KeyboardModifier.ControlModifier),
+        )
         self.assertEqual(self.media.compared, [])
         self.assertEqual(self.media.previewed, [])
         release_modifier_keys()
 
-    def test_ctrl_b_on_the_progress_card_opens_the_compare_window(self) -> None:
-        """진행 카드가 보이는 상태에서 Ctrl+B를 누르면 그 영상의 화질 비교를 요청하는지 검증"""
+    def test_shift_space_on_the_progress_card_opens_the_compare_window(self) -> None:
+        """진행 카드가 보이는 상태에서 Shift+Space를 누르면 그 영상의 화질 비교를 요청하는지 검증"""
         self._start_running()
         self.window._view_switch.setCurrentIndex(1)
         QApplication.sendEvent(
             self.window,
-            QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_B, Qt.KeyboardModifier.ControlModifier),
+            QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.ShiftModifier),
         )
         self.assertEqual(self.media.compared, [self.job_path])
         release_modifier_keys()
 
-    def test_custom_compare_shortcut_replaces_ctrl_b(self) -> None:
-        """화질 비교 전환 키를 바꾸면 진행 창도 그 키만 받고 Ctrl+B는 무시하는지 검증"""
+    def test_custom_compare_shortcut_replaces_the_default(self) -> None:
+        """화질 비교 전환 키를 바꾸면 진행 창도 그 키만 받고 Shift+Space는 무시하는지 검증"""
         window = EncodeProgressWindow(
             cast("EncodeController", self.controller),
             self.book,
@@ -1007,7 +1007,7 @@ class EncodeProgressWindowTests(unittest.TestCase):
         window._view_switch.setCurrentIndex(1)
         QApplication.sendEvent(
             window,
-            QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_B, Qt.KeyboardModifier.ControlModifier),
+            QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.ShiftModifier),
         )
         release_modifier_keys()
         self.assertEqual(self.media.compared, [])
@@ -1258,8 +1258,8 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertIn("파일명:", tooltip)
         self.assertIn("체크를 해제하면 이번 배치에서 제외합니다.", tooltip)
 
-    def test_ctrl_b_on_the_selected_pending_row_opens_the_compare_window(self) -> None:
-        """시작 전 진행 탭에서 선택한 대기열 영상은 Ctrl+B로 화질 비교를 엶"""
+    def test_compare_current_on_the_selected_pending_row_opens_the_compare_window(self) -> None:
+        """시작 전 진행 탭에서 선택한 대기열 영상은 화질 비교 전환으로 화질 비교를 엶"""
         window = self._fresh_window()
         window.set_plan(_plan(self.job_path))
         pending_list = window._pending.findChild(QListWidget, "EncodePendingList")

@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import QApplication, QLabel
 from src.classifier import VideoClassifier
 from src.core.config import SavingsConfig, ThresholdsConfig
 from src.core.settings.preview_info import INFO_MODE_SUMMARY
-from src.core.settings.shortcuts import REDO_SECONDARY_SHORTCUT
+from src.core.settings.shortcuts import DEFAULT_SHORTCUTS, REDO_SECONDARY_SHORTCUT
 from src.gui.controllers.session_controller import update_filter_exceptions
 from src.gui.main_window import MainWindow
 from src.service.analysis_store import load_manual_target_store
@@ -83,6 +83,17 @@ class TestResolutionShortcutsAndHistory(GuiTestCase):
         release_key(mw, Qt.Key.Key_ParenRight, modifiers)
         release_key(mw, Qt.Key.Key_Shift)
         release_key(mw, Qt.Key.Key_Control)
+
+    def test_compare_toggle_binds_shift_space_in_the_main_window(self) -> None:
+        """메인 표의 화질 비교 전환이 Shift+Space에만 바인딩되고 Ctrl+B는 비어 있는지 검증"""
+        mw, _ = self._build_window()
+        self.assertIn("Shift+Space", _shortcut_strings(mw.menu.act_compare))
+        self.assertIsNone(_action_for_key(mw, "Ctrl+B"))
+        self.assertIn("Space", _shortcut_strings(mw.menu.act_preview_selected))
+        self.assertEqual(
+            DEFAULT_SHORTCUTS["classify.compare_selected"],
+            "Shift+Space",
+        )
 
     def test_each_command_shortcut_is_bound_to_exactly_one_action(self) -> None:
         """기본 단축키가 액션마다 한 번씩만 바인딩되어 Qt의 모호한 단축키 충돌이 없음을 검증"""

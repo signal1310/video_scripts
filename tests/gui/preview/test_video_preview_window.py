@@ -33,7 +33,7 @@ from src.gui.styles.qss_preview import build_preview_qss
 from src.gui.theme import ThemeManager
 from src.service.frame_compare_service import ExtractedFrames
 from tests._factories import make_eval, make_report, make_video
-from tests._gui_helpers import GuiTestCase, release_modifier_keys
+from tests._gui_helpers import GuiTestCase, activate_and_focus, release_modifier_keys
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -224,7 +224,7 @@ class ShowPathAtTests(GuiTestCase):
 
     def test_compare_button_tooltip_mentions_the_toggle_shortcut(self) -> None:
         """화질 비교 버튼 툴팁에 전환 단축키 표기가 붙는지 검증"""
-        self.assertIn("Ctrl+B", self.window._controls.compare_button.toolTip())
+        self.assertIn("Shift+Space", self.window._controls.compare_button.toolTip())
 
 
 class PlaybackSyncTests(GuiTestCase):
@@ -1096,6 +1096,19 @@ def _compare_session(path: str) -> CompareSession:
     )
 
 
+def _compare_session_with_target(path: str) -> CompareSession:
+    """비교 대상 드롭다운이 활성인 세션, 대상 버튼이 포커스를 받을 수 있는 상태"""
+    plan = ComparePlan(
+        original=FrameSource(key="원본", path=path, label="원본"),
+        targets=(FrameSource(key="result", path=path, label="인코딩 결과"),),
+        default_key="result",
+    )
+    return CompareSession(
+        plan=plan, duration_sec=100.0, fps=30.0, filename="clip.mp4", position_sec=12.5,
+        source_path=path,
+    )
+
+
 class SingleWindowCompareTests(GuiTestCase):
     """같은 창 안에서 일반 미리 보기와 화질 비교 모드를 오가는지"""
 
@@ -1140,14 +1153,40 @@ class SingleWindowCompareTests(GuiTestCase):
         self.assertEqual(window.current_path, self.path)
         self.assertEqual(window._playback._pending_position_ms, 12500)
 
-    def test_ctrl_b_toggles_within_the_same_window(self) -> None:
-        """Ctrl+B가 창을 숨기지 않고 같은 창 안에서 비교 모드로 바꾸는지 검증"""
+    def test_shift_space_toggles_within_the_same_window(self) -> None:
+        """Shift+Space가 창을 숨기지 않고 같은 창 안에서 비교 모드로 바꾸는지 검증"""
         window = self.window
         requests: list[tuple[str, float]] = []
         window.compare_requested.connect(lambda path, pos: requests.append((path, pos)))
-        _press(self.window, Qt.Key.Key_B, Qt.KeyboardModifier.ControlModifier)
+        _press(self.window, Qt.Key.Key_Space, Qt.KeyboardModifier.ShiftModifier)
         self.assertEqual(requests, [(self.path, window.position_sec)])
         self.assertTrue(window.isVisible())
+
+    def test_shift_space_switches_out_even_when_the_target_button_has_focus(self) -> None:
+        """비교 대상 드롭다운 버튼에 포커스가 있어도 Shift+Space는 메뉴를 열지 않고 미리 보기로 돌아감
+
+        - 버튼은 Space를 클릭으로 처리하므로 포커스를 준 채로 눌러도 창 필터가 먼저 전환을 처리해야 함
+        """
+        window = self.window
+        window.show_compare_session(_compare_session_with_target(self.path))
+        _APP.processEvents()
+        view = window._modes.view
+        assert view is not None
+        target = view._top.target_button
+        # - 실제 코드는 이 버튼을 NoFocus로 두지만, 포커스를 받았을 때 Space를 클릭으로 삼키지 않는지 확인하려고 테스트에서만 포커스를 줌
+        target.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        window.activateWindow()
+        self.assertTrue(activate_and_focus(target))
+        self.assertTrue(target.hasFocus())
+        with mock.patch.object(window, "isActiveWindow", return_value=True):
+            QApplication.sendEvent(
+                target,
+                QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.ShiftModifier),
+            )
+        release_modifier_keys()
+        self.assertFalse(window.compare_mode)
+        self.assertFalse(view._top.target_menu.isVisible())
+        self.assertIs(window._stack.currentWidget(), window._normal_page)
 
     def test_leaving_compare_by_opening_another_video_saves_the_compare_position(self) -> None:
         """비교 모드에서 다른 영상을 열 때 비교 뷰 시점을 잃지 않는지 검증"""

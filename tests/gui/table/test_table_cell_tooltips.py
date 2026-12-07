@@ -98,6 +98,19 @@ class CellTooltipTests(unittest.TestCase):
             f"{SmartAction.PASS_OPTIMAL.reason_label}: {SmartAction.PASS_OPTIMAL.reason_description}",
         )
 
+    def test_reason_cell_tip_names_the_manual_encode_and_exclude_designations(self) -> None:
+        """인코딩 지정, 인코딩 제외 행은 그 직접 지정을 한 줄로 알리고 판정 사유를 덧붙이지 않는지 검증"""
+        from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY, ENCODE_EXCLUDE_KEY
+        from src.gui.table.table_cell_tooltips import (
+            ENCODE_DESIGNATION_REASON_TIP,
+            ENCODE_EXCLUDE_REASON_TIP,
+        )
+
+        designated = make_eval(make_video(), manual_target=ENCODE_DESIGNATION_KEY)
+        excluded = make_eval(make_video(), manual_target=ENCODE_EXCLUDE_KEY)
+        self.assertEqual(reason_cell_tip(designated), ENCODE_DESIGNATION_REASON_TIP)
+        self.assertEqual(reason_cell_tip(excluded), ENCODE_EXCLUDE_REASON_TIP)
+
     def test_quality_value_cell_tip_separates_preserved_and_reanalysis_rows(self) -> None:
         """품질값 셀 툴팁이 원본 보존 행과 재분석 필요 행에 서로 다른 사유를 알리는지 검증"""
         preserved = make_eval(

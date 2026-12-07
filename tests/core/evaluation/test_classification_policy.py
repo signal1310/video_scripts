@@ -12,7 +12,7 @@ from src.core.evaluation.classification_policy import (
     should_use_low_quality_preset,
 )
 from src.core.models import ActiveFrame, QualityZone
-from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY, RESOLUTION_TIER_BY_KEY
+from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY, ENCODE_EXCLUDE_KEY, RESOLUTION_TIER_BY_KEY
 from src.core.smart_action import DownscaleReason, SmartAction
 from tests._factories import make_video
 
@@ -171,6 +171,39 @@ class TestClassificationPolicy(unittest.TestCase):
         self.assertEqual(
             _run_policies(_make_context(potential_saved_mb=0.5, downscale=auto_downscale)),
             SmartAction.PASS_LOW_SAVED,
+        )
+
+    def test_manual_exclude_preserves_original_before_other_steps(self) -> None:
+        """인코딩 제외는 이미 인코딩, HDR, 축소 후보, 인코딩 지정과 겹쳐도 원본 보존으로 판정하는지 검증"""
+        encoded_vid = make_video(has_encode_tag=True)
+        hdr_vid = make_video(is_hdr=True)
+        manual_downscale = DownscaleEstimate(
+            tier=RESOLUTION_TIER_BY_KEY["720p"],
+            reason=DownscaleReason.MANUAL,
+            target_width=1280,
+            target_height=720,
+            target_optimal_kbps=1000,
+            target_bitrate_ratio=1.2,
+            source_ratio_at_target=1.2,
+            after_mb=15.0,
+            potential_saved_mb=20.0,
+            encode_sec=20.0,
+        )
+        for video in (encoded_vid, hdr_vid, make_video(filename="plain.mp4")):
+            with self.subTest(filename=video.filename):
+                ctx = _make_context(
+                    video=video, manual_target=ENCODE_EXCLUDE_KEY, downscale=manual_downscale
+                )
+                self.assertEqual(_run_policies(ctx), SmartAction.PASS_MANUAL_EXCLUDE)
+                self.assertFalse(SmartAction.PASS_MANUAL_EXCLUDE.is_encode)
+        # - 예외 규칙은 그대로 앞서고, 제외를 풀면 자동 판정으로 돌아감
+        excluded_exception = _make_context(
+            is_exception_matched=True, manual_target=ENCODE_EXCLUDE_KEY
+        )
+        self.assertEqual(_run_policies(excluded_exception), SmartAction.PASS_EXCEPTION)
+        self.assertEqual(
+            _run_policies(_make_context(video=encoded_vid, manual_target=None)),
+            SmartAction.PASS_ALREADY_ENCODED,
         )
 
     def test_manual_active_frame_applies_even_when_crop_disabled(self) -> None:

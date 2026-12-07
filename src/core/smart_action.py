@@ -54,6 +54,7 @@ class SmartAction(Enum):
     PASS_LOW_PER_MIN = "pass_low_per_min"
     PASS_CODEC_SAVED = "pass_codec_saved"
     PASS_EXCEPTION = "pass_exception"
+    PASS_MANUAL_EXCLUDE = "pass_manual_exclude"
     PASS_HDR = "pass_hdr"
     PASS_ALREADY_ENCODED = "pass_already_encoded"
     LEGACY_FORMAT = "legacy_format"
@@ -203,6 +204,13 @@ _SMART_ACTION_META: dict[SmartAction, _SmartActionMeta] = {
         "예외 규칙",
         "예외 규칙 제외",
         "상단 예외 규칙(키워드 또는 조건식)에 해당하여 인코딩 대상에서 제외되었습니다.",
+    ),
+    SmartAction.PASS_MANUAL_EXCLUDE: _SmartActionMeta(
+        ActionBadgeTone.PASS,
+        "보존",
+        "인코딩 제외",
+        "인코딩 불필요",
+        "영상별로 인코딩 제외를 지정해 판정과 관계없이 인코딩 대상에서 빼고 원본을 보존합니다.",
     ),
     SmartAction.PASS_HDR: _SmartActionMeta(
         ActionBadgeTone.PASS,

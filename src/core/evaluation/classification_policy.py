@@ -7,7 +7,11 @@ from src.core.config import SAVINGS_BASIS_ENCODE, ClassifierConfig
 from src.core.encode_tag import has_tag_name_keyword
 from src.core.evaluation.size_estimator import STATIC_SCREEN_RATIO_THRESHOLD
 from src.core.models import SECONDS_PER_MINUTE, ActiveFrame, QualityZone, VideoProps
-from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY, ResolutionTier
+from src.core.resolution_tiers import (
+    ENCODE_DESIGNATION_KEY,
+    ENCODE_EXCLUDE_KEY,
+    ResolutionTier,
+)
 from src.core.smart_action import DownscaleReason, SmartAction
 
 LEGACY_COMPAT_CODECS: frozenset[str] = frozenset({
@@ -70,7 +74,7 @@ class EvaluationContext:
     source_codec_weight: float = 1.0
     target_codec_weight: float = 1.0
     downscale: DownscaleEstimate | None = None
-    # - 영상별 직접 지정 값(규격 키, 축소 안 함, 인코딩 지정). 직접 지정 판정에 쓰이며 자동 판정이면 None
+    # - 영상별 직접 지정 값(규격 키, 축소 안 함, 인코딩 지정, 인코딩 제외). 직접 지정 판정에 쓰이며 자동 판정이면 None
     manual_target: str | None = None
     # - 사용자 지정 활성 화면이 잘라내기에 적용된 영상이면 그 영역. 직접 지정이 없으면 None
     manual_active_frame: ActiveFrame | None = None
@@ -198,6 +202,17 @@ def _policy_exception_rule(ctx: EvaluationContext) -> ClassificationDecision | N
     )
     if matched:
         return ClassificationDecision(SmartAction.PASS_EXCEPTION)
+    return None
+
+
+def _policy_manual_exclude(ctx: EvaluationContext) -> ClassificationDecision | None:
+    """영상별 인코딩 제외 지정을 다른 판정보다 먼저 따르는 원본 보존 판정
+
+    - 예외 규칙 다음에 두어 같은 영상이 인코딩 지정, 이미 인코딩, HDR, 축소 후보와 겹쳐도 제외가 이김
+    - 직접 지정 값은 영상마다 하나이므로 인코딩 제외를 지정하면 인코딩 지정, 축소 안 함, 규격 지정을 대체함
+    """
+    if ctx.manual_target == ENCODE_EXCLUDE_KEY:
+        return ClassificationDecision(SmartAction.PASS_MANUAL_EXCLUDE)
     return None
 
 
@@ -374,6 +389,7 @@ def _policy_low_zone(ctx: EvaluationContext) -> ClassificationDecision | None:
 
 DEFAULT_CLASSIFICATION_POLICIES: tuple[ClassificationPolicy, ...] = (
     _policy_exception_rule,
+    _policy_manual_exclude,
     _policy_already_encoded,
     _policy_hdr,
     _policy_manual_encode,

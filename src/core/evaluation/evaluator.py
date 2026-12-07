@@ -221,9 +221,10 @@ class VideoEvaluator:
             encoded_history_filenames=encoded_history_filenames,
         )
         decision = cls.resolve_decision(ctx, policies=policies)
-        # - 예외 규칙, HDR 보존, 이미 인코딩 영상은 축소를 검토하지 않으므로 출력 해상도 정보도 남기지 않음
+        # - 예외 규칙, 인코딩 제외, HDR 보존, 이미 인코딩 영상은 축소를 검토하지 않으므로 출력 해상도 정보도 남기지 않음
         if decision.smart_action in (
             SmartAction.PASS_EXCEPTION,
+            SmartAction.PASS_MANUAL_EXCLUDE,
             SmartAction.PASS_HDR,
             SmartAction.PASS_ALREADY_ENCODED,
         ):

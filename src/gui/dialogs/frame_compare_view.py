@@ -26,7 +26,7 @@ from src.core.analysis.frame_compare import (
 )
 from src.core.models import SummaryReport, VideoEvaluation
 from src.core.resolution_tiers import (
-    ENCODE_DESIGNATION_KEY,
+    ENCODE_DESIGNATION_KEYS,
     KEEP_RESOLUTION_KEY,
     RESOLUTION_TIER_BY_KEY,
 )
@@ -75,10 +75,10 @@ _MS_PER_SECOND: int = 1000
 def _output_text(ev: VideoEvaluation) -> str:
     """출력 드롭다운에 보여 줄 현재 값, 자동 판정이면 판정된 규격을 괄호로 덧붙임
 
-    - 인코딩 지정은 해상도 지정이 아니므로 자동처럼 보이고, 판정 규격이 있으면 괄호로 덧붙임
+    - 인코딩 지정, 인코딩 제외는 해상도 지정이 아니므로 자동처럼 보이고, 판정 규격이 있으면 괄호로 덧붙임
     """
     manual = ev.manual_target
-    if manual is not None and manual != ENCODE_DESIGNATION_KEY:
+    if manual is not None and manual not in ENCODE_DESIGNATION_KEYS:
         return manual_target_label(manual)
     tier = ev.target_tier
     if tier is None:
@@ -89,12 +89,12 @@ def _output_text(ev: VideoEvaluation) -> str:
 def _effective_output_tier(ev: VideoEvaluation | None) -> str | None:
     """지금 적용 중인 출력 규격 키. 직접 지정이 있으면 그 값, 자동이면 판정된 규격
 
-    - 인코딩 지정은 해상도가 아니므로 자동과 같이 판정 규격을 적용 중인 것으로 봄
+    - 인코딩 지정, 인코딩 제외는 해상도가 아니므로 자동과 같이 판정 규격을 적용 중인 것으로 봄
     """
     if ev is None:
         return None
     manual = ev.manual_target
-    if manual is not None and manual != ENCODE_DESIGNATION_KEY:
+    if manual is not None and manual not in ENCODE_DESIGNATION_KEYS:
         return None if manual == KEEP_RESOLUTION_KEY else manual
     return None if ev.target_tier is None else ev.target_tier.key
 
@@ -102,7 +102,7 @@ def _effective_output_tier(ev: VideoEvaluation | None) -> str | None:
 def _applied_reason(ev: VideoEvaluation) -> str:
     """지금 출력 규격이 정해진 사유 표기"""
     manual = ev.manual_target
-    if manual is not None and manual != ENCODE_DESIGNATION_KEY:
+    if manual is not None and manual not in ENCODE_DESIGNATION_KEYS:
         return DownscaleReason.MANUAL.value
     return "자동 판정" if ev.downscale_reason is None else ev.downscale_reason.value
 
@@ -416,7 +416,7 @@ class FrameCompareView(QWidget):
             return
         if ev.manual_target == value:
             return
-        if value is None and ev.manual_target == ENCODE_DESIGNATION_KEY:
+        if value is None and ev.manual_target in ENCODE_DESIGNATION_KEYS:
             return
         if not self._apply_manual_target(ev, value):
             self.notice_requested.emit(OUTPUT_BUSY_NOTICE)

@@ -8,6 +8,7 @@ from PyQt6.QtWidgets import QMessageBox, QWidget
 from src.core.models import VideoEvaluation
 from src.core.resolution_tiers import (
     ENCODE_DESIGNATION_KEY,
+    ENCODE_EXCLUDE_KEY,
     RESOLUTION_TIER_BY_KEY,
     ResolutionTier,
 )
@@ -62,7 +63,7 @@ class ManualTargetController:
         """선택 영상에 출력 해상도를 지정하거나 자동으로 되돌리고, 재분석 없이 다시 평가
 
         - 작업 중이거나 지정할 영상이 없으면 아무 것도 하지 않고 거짓
-        - 인코딩 지정은 토글로, 선택 행이 모두 지정돼 있으면 해제 요청으로 바꿈
+        - 인코딩 지정, 인코딩 제외는 토글로, 선택 행이 모두 그 값이면 해제 요청으로 바꿈
         """
         host = self._host
         # - 규격, 축소 안 함 지정은 예외, HDR 행에 저장하지 않아 나중에 예외를 풀어도 되살아나지 않게 함. 자동은 옛 값을 풀도록 모든 행에 적용
@@ -73,7 +74,7 @@ class ManualTargetController:
         ]
         if host.is_busy() or not targets:
             return False
-        if value == ENCODE_DESIGNATION_KEY:
+        if value in (ENCODE_DESIGNATION_KEY, ENCODE_EXCLUDE_KEY):
             open_evals = [ev for ev in evals if not is_manual_target_blocked(ev)]
             if open_evals and all(ev.manual_target == value for ev in open_evals):
                 value = None

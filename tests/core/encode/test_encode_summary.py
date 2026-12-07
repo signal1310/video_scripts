@@ -24,6 +24,7 @@ from src.core.encode.encode_summary import (
     done_badge,
     done_count,
     final_speed_text,
+    is_transform_target,
     net_saved_grew,
     net_saved_text,
     saving_text,
@@ -32,6 +33,7 @@ from src.core.encode.encode_summary import (
     target_count,
     target_line,
 )
+from src.core.resolution_tiers import ENCODE_EXCLUDE_KEY
 from src.core.smart_action import SmartAction
 from tests._factories import make_eval, make_video
 
@@ -202,6 +204,18 @@ class DesignationCountTests(unittest.TestCase):
         counts = designation_counts([keyframe, compat, plain])
         self.assertEqual(counts.transform, 2)
         self.assertEqual(counts.saving, 1)
+
+    def test_exclude_designation_is_not_counted_as_transform(self) -> None:
+        """인코딩 제외로 지정한 영상은 대상 목록에 섞여도 변환 우선으로 세지 않는지 검증"""
+        excluded = make_eval(
+            video=make_video(filename="x.mp4"),
+            smart_action=SmartAction.PASS_MANUAL_EXCLUDE,
+            manual_target=ENCODE_EXCLUDE_KEY,
+        )
+        self.assertFalse(is_transform_target(excluded))
+        counts = designation_counts([excluded])
+        self.assertEqual((counts.transform, counts.saving), (0, 1))
+        self.assertEqual(designation_line(counts), "")
 
     def test_lines_show_the_split_the_designation_and_the_caution(self) -> None:
         """대상 줄과 직접 지정 줄, 주의 줄 문구를 만들고 대상이 없으면 빈 문자열로 둠"""

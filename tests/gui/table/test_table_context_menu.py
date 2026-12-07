@@ -3,6 +3,7 @@
 import os
 import unittest
 from collections.abc import Callable
+from typing import cast
 from unittest.mock import patch
 
 from PyQt6.QtCore import QPoint, Qt
@@ -594,6 +595,21 @@ class TestManualTargetSubmenu(unittest.TestCase):
         items = self._submenu([hdr])
         self.assertFalse(items["360p (640x360)"].isEnabled())
         self.assertEqual(items["360p (640x360)"].toolTip(), self._HDR_TIP)
+
+    def test_exclude_entry_is_present_and_checked_for_excluded_rows(self) -> None:
+        """행 우클릭 하위 메뉴에 `인코딩 제외`가 있고, 선택 행이 모두 제외면 체크되며 그 값을 호스트로 넘김을 검증"""
+        from src.core.resolution_tiers import ENCODE_EXCLUDE_KEY
+        from src.gui.menus.manual_target_menu import ENCODE_EXCLUDE_LABEL, ENCODE_EXCLUDE_TIP
+
+        items = self._submenu([make_eval(make_video(), manual_target=ENCODE_EXCLUDE_KEY)])
+        exclude = items[ENCODE_EXCLUDE_LABEL]
+        self.assertTrue(exclude.isChecked())
+        self.assertTrue(exclude.isEnabled())
+        self.assertEqual(exclude.toolTip(), ENCODE_EXCLUDE_TIP)
+        exclude.trigger()
+        method, args = self.host.calls[-1]
+        payload = cast("tuple[list[VideoEvaluation], str | None]", args)
+        self.assertEqual((method, payload[1]), ("manual", ENCODE_EXCLUDE_KEY))
 
     def test_small_source_disables_only_tiers_it_cannot_shrink_to(self) -> None:
         """박스 안의 원본은 의미 있는 축소 대상이 아니므로 규격만 비활성화하고 축소 안 함, 자동은 유지함을 검증"""

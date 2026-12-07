@@ -6,6 +6,9 @@ from src.core.evaluation import quality_metrics
 from src.core.resolution_tiers import (
     DEFAULT_MAX_RESOLUTION_BASIS,
     DEFAULT_SCALE_ALGORITHM,
+    ENCODE_DESIGNATION_KEY,
+    ENCODE_EXCLUDE_KEY,
+    KEEP_RESOLUTION_KEY,
     MAX_RESOLUTION_BASIS_CHOICES,
     RESOLUTION_TIERS,
     SCALE_ALGORITHM_CHOICES,
@@ -24,6 +27,7 @@ from src.core.resolution_tiers import (
     find_source_tier,
     is_meaningful_downscale,
     is_near_same_size,
+    is_valid_manual_target,
     max_resolution_dimensions,
     normalize_scale_algorithm,
     orientation_of,
@@ -325,6 +329,23 @@ class TestCopyManualTargets(unittest.TestCase):
         source = {"C:/work": {"a.mp4": "720p"}, "C:/empty": {}}
         self.assertEqual(copy_manual_targets(source), source)
         self.assertEqual(copy_manual_targets(source, drop_empty=True), {"C:/work": {"a.mp4": "720p"}})
+
+
+class TestManualTargetValidation(unittest.TestCase):
+    """영상별 직접 지정 값 판별이 규격, 축소 안 함, 인코딩 지정, 인코딩 제외를 모두 받는지 검증"""
+
+    def test_valid_values_cover_tiers_and_special_keys(self) -> None:
+        for tier in RESOLUTION_TIERS:
+            with self.subTest(value=tier.key):
+                self.assertTrue(is_valid_manual_target(tier.key))
+        for value in (KEEP_RESOLUTION_KEY, ENCODE_DESIGNATION_KEY, ENCODE_EXCLUDE_KEY):
+            with self.subTest(value=value):
+                self.assertTrue(is_valid_manual_target(value))
+
+    def test_unknown_value_is_rejected(self) -> None:
+        for value in ("", "encode_exclude", "720", "keep ", "excluded"):
+            with self.subTest(value=value):
+                self.assertFalse(is_valid_manual_target(value))
 
 
 if __name__ == "__main__":

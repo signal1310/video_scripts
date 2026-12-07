@@ -46,6 +46,7 @@ from src.core.quality_target import (
 )
 from src.core.resolution_tiers import (
     ENCODE_DESIGNATION_KEY,
+    ENCODE_EXCLUDE_KEY,
     continuous_dimensions,
     is_near_same_size,
 )
@@ -460,6 +461,38 @@ class TestEvaluatorModule(unittest.TestCase):
         # - 지정이 없으면 원래 판정(이미 인코딩, 적정 보존)으로 돌아감
         rep_plain = VideoEvaluator.evaluate_all("C:/designated", [tagged], self.cfg)
         self.assertEqual(rep_plain.evaluations[0].smart_action, SmartAction.PASS_ALREADY_ENCODED)
+
+    def test_encode_exclude_keeps_tagged_and_optimal_videos_preserved(self) -> None:
+        """인코딩 제외는 인코딩 대상이 아니게 하고, 이미 인코딩한 영상도 보존하며, 해제하면 자동 판정으로 돌아가는지 검증"""
+        tagged = _vid("tagged_excluded.mp4", 6000, 60.0, kf=5.0, has_encode_tag=True)
+        over = _vid("over_excluded.mp4", 6000, 60.0, kf=5.0)
+        store = {tagged.filename: ENCODE_EXCLUDE_KEY, over.filename: ENCODE_EXCLUDE_KEY}
+        rep = VideoEvaluator.evaluate_all("C:/excluded", [tagged, over], self.cfg, manual_targets=store)
+        for ev in rep.evaluations:
+            with self.subTest(filename=ev.video.filename):
+                self.assertEqual(ev.smart_action, SmartAction.PASS_MANUAL_EXCLUDE)
+                self.assertFalse(ev.is_encode_target)
+                self.assertEqual(ev.expected_delta_mb, 0.0)
+                self.assertIsNone(ev.target_tier)
+                self.assertIsNone(ev.target_width)
+                self.assertEqual(ev.reason_label, "인코딩 제외")
+        self.assertEqual(sum(1 for ev in rep.evaluations if ev.is_encode_target), 0)
+        # - 자동으로 되돌리면 원래 판정(이미 인코딩 보존, 과화질 인코딩 대상)으로 복귀
+        cleared = VideoEvaluator.evaluate_all("C:/excluded", [tagged, over], self.cfg)
+        self.assertEqual(
+            [ev.smart_action for ev in cleared.evaluations],
+            [SmartAction.PASS_ALREADY_ENCODED, SmartAction.ENCODE_OVER],
+        )
+        self.assertEqual(sum(1 for ev in cleared.evaluations if ev.is_encode_target), 1)
+        # - 인코딩 지정을 다시 고르면 제외 대신 인코딩 대상이 됨(영상 하나에 값 하나)
+        resigned = VideoEvaluator.evaluate_all(
+            "C:/excluded",
+            [tagged],
+            self.cfg,
+            manual_targets={tagged.filename: ENCODE_DESIGNATION_KEY},
+        )
+        self.assertEqual(resigned.evaluations[0].smart_action, SmartAction.ENCODE_MANUAL)
+        self.assertTrue(resigned.evaluations[0].is_encode_target)
 
     def test_summary_report_aggregation_empty_and_normal(self) -> None:
         """SummaryReport 집계 시 빈 디렉터리 및 다중 파일에서의 누적/순수 절감량 계산 정확성을 검증"""

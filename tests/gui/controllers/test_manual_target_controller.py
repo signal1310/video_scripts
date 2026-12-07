@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import QApplication, QMessageBox, QWidget
 
 from src.core.config import ClassifierConfig
 from src.core.models import VideoEvaluation
-from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY
+from src.core.resolution_tiers import ENCODE_EXCLUDE_KEY, RESOLUTION_TIER_BY_KEY
 from src.core.settings.undo_history import UndoableSnapshot
 from src.gui.controllers.manual_target_controller import (
     ManualTargetController,
@@ -172,6 +172,22 @@ class ManualTargetControllerTests(unittest.TestCase):
             make_eval(video=make_video(filename="b.mp4"), manual_target=ENCODE_DESIGNATION_KEY),
         ]
         self.assertTrue(self.controller.request(designated, ENCODE_DESIGNATION_KEY))
+        self.assertEqual(self.session.applied, [(["a.mp4", "b.mp4"], None)])
+
+    def test_encode_exclude_toggles_all_and_undo_restores(self) -> None:
+        """인코딩 제외 선택이 모든 선택 행에 지정되고, 이미 모두 제외면 다시 눌렀을 때 해제되는지 검증"""
+        self.assertTrue(self.controller.request(self.evals, ENCODE_EXCLUDE_KEY))
+        self.assertEqual(self.session.applied, [(["a.mp4", "b.mp4"], ENCODE_EXCLUDE_KEY)])
+        self.assertEqual(self.changes, ["출력 해상도 지정 (인코딩 제외, 2개)"])
+        self.assertEqual(self.table.table_model.pending, {"a.mp4": None, "b.mp4": None})
+
+        self.session.applied.clear()
+        self.changes.clear()
+        excluded = [
+            make_eval(video=make_video(filename="a.mp4"), manual_target=ENCODE_EXCLUDE_KEY),
+            make_eval(video=make_video(filename="b.mp4"), manual_target=ENCODE_EXCLUDE_KEY),
+        ]
+        self.assertTrue(self.controller.request(excluded, ENCODE_EXCLUDE_KEY))
         self.assertEqual(self.session.applied, [(["a.mp4", "b.mp4"], None)])
 
     def test_clear_asks_and_clears_when_confirmed(self) -> None:

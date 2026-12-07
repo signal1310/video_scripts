@@ -9,6 +9,8 @@ from PyQt6.QtWidgets import QMenu
 from src.core.models import VideoEvaluation
 from src.core.resolution_tiers import (
     ENCODE_DESIGNATION_KEY,
+    ENCODE_DESIGNATION_KEYS,
+    ENCODE_EXCLUDE_KEY,
     KEEP_RESOLUTION_KEY,
     RESOLUTION_TIER_BY_KEY,
     RESOLUTION_TIERS,
@@ -26,9 +28,13 @@ ENCODE_DESIGNATION_TIP: str = (
     "판정과 관계없이 이 영상을 인코딩하도록 지정합니다. "
     "인코딩이 끝나거나 다시 누르면 해제됩니다."
 )
+ENCODE_EXCLUDE_LABEL: str = "인코딩 제외"
+ENCODE_EXCLUDE_TIP: str = (
+    "이 영상을 판정과 관계없이 인코딩 대상에서 빼고 원본을 보존합니다. 다시 누르면 해제됩니다."
+)
 MANUAL_TARGET_CLEAR_ALL_LABEL: str = "직접 지정 모두 해제"
 MANUAL_TARGET_CLEAR_ALL_TIP: str = (
-    "출력 해상도, 크기 조절 방식, 인코딩 지정을 모두 해제합니다."
+    "출력 해상도, 크기 조절 방식, 인코딩 지정, 인코딩 제외를 모두 해제합니다."
 )
 FRAME_CANDIDATES_LABEL: str = "화질 분석 후보 적용"
 FRAME_CANDIDATE_SUFFIX: str = " (축소 후보)"
@@ -36,13 +42,18 @@ FRAME_CANDIDATES_TIP: str = (
     "화질 분석에서 축소 후보가 있는 영상의 출력 해상도를 후보 규격으로 지정합니다. "
     "후보가 없거나 예외 규칙, HDR 영상은 건너뜁니다."
 )
-_SEPARATOR_BEFORE_INDEX: int = 3
+_SEPARATOR_BEFORE_INDEX: int = 4
 _EXCEPTION_BLOCK_TEXT: str = "예외 규칙 대상이라 처리하지 않습니다."
 _HDR_BLOCK_TEXT: str = "HDR 영상은 색 정보 보호를 위해 처리하지 않습니다."
 _NO_MEANINGFUL_DOWNSCALE_TEXT: str = "선택한 영상 중 이 규격으로 의미 있게 축소되는 영상이 없습니다."
 _BLOCKED_ACTIONS: frozenset[SmartAction] = frozenset(
     {SmartAction.PASS_EXCEPTION, SmartAction.PASS_HDR}
 )
+# - 해상도를 정하지 않는 인코딩 지정 값의 승인 툴팁. 비교 창 출력 드롭다운은 이 값을 숨김
+_DESIGNATION_TIPS: dict[str, str] = {
+    ENCODE_DESIGNATION_KEY: ENCODE_DESIGNATION_TIP,
+    ENCODE_EXCLUDE_KEY: ENCODE_EXCLUDE_TIP,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +109,8 @@ def manual_target_label(value: str | None) -> str:
         return MANUAL_TARGET_KEEP_LABEL
     if value == ENCODE_DESIGNATION_KEY:
         return ENCODE_DESIGNATION_LABEL
+    if value == ENCODE_EXCLUDE_KEY:
+        return ENCODE_EXCLUDE_LABEL
     tier = RESOLUTION_TIER_BY_KEY.get(value)
     return tier.display if tier is not None else value
 
@@ -111,15 +124,16 @@ def _manual_target_size(ev: VideoEvaluation) -> tuple[int, int]:
 def build_manual_target_options(evals: Sequence[VideoEvaluation]) -> list[ManualTargetOption]:
     """선택 행 기준으로 자동, 축소 안 함, 규격 항목의 활성, 체크, 비활성 사유를 계산
 
-    - 보존 대상(예외 규칙, HDR)만 선택했으면 인코딩 지정, 축소 안 함과 규격 항목을 모두 비활성화
+    - 보존 대상(예외 규칙, HDR)만 선택했으면 인코딩 지정, 인코딩 제외, 축소 안 함과 규격 항목을 모두 비활성화
     - 그 규격으로 의미 있게 축소되는 보존 대상이 아닌 행이 하나도 없으면 그 규격 항목만 비활성화
     - 자동은 설정 해제 용도이므로 행이 있으면 항상 활성화
-    - 인코딩 지정은 보존 대상이 아닌 행에 판정과 관계없이 지정하고, 선택 행이 모두 지정돼 있으면 체크
+    - 인코딩 지정, 인코딩 제외는 보존 대상이 아닌 행에 판정과 관계없이 지정하고, 선택 행이 모두 그 값이면 체크
     - 규격 판별은 is_meaningful_downscale을 그대로 사용하되 잘라내기 확정 영상은 활성 화면 크기로 판정
     """
     if not evals:
         return [
             ManualTargetOption(ENCODE_DESIGNATION_KEY, ENCODE_DESIGNATION_LABEL, False, False, ""),
+            ManualTargetOption(ENCODE_EXCLUDE_KEY, ENCODE_EXCLUDE_LABEL, False, False, ""),
             ManualTargetOption(None, MANUAL_TARGET_AUTO_LABEL, False, False, ""),
             ManualTargetOption(KEEP_RESOLUTION_KEY, MANUAL_TARGET_KEEP_LABEL, False, False, ""),
             *(
@@ -138,6 +152,13 @@ def build_manual_target_options(evals: Sequence[VideoEvaluation]) -> list[Manual
             ENCODE_DESIGNATION_LABEL,
             bool(open_evals),
             _all_checked(open_evals, ENCODE_DESIGNATION_KEY),
+            all_blocked_tooltip,
+        ),
+        ManualTargetOption(
+            ENCODE_EXCLUDE_KEY,
+            ENCODE_EXCLUDE_LABEL,
+            bool(open_evals),
+            _all_checked(open_evals, ENCODE_EXCLUDE_KEY),
             all_blocked_tooltip,
         ),
         ManualTargetOption(None, MANUAL_TARGET_AUTO_LABEL, True, _all_checked(auto_basis, None), ""),
@@ -190,20 +211,19 @@ def fill_manual_target_menu(
     """하위 메뉴 항목을 다시 구성하고, 화질 분석 후보 적용과 전체 해제 항목은 지정 시에만 추가
 
     - candidate_tier는 화질 분석 축소 후보 규격으로, 그 항목에 (축소 후보) 표기를 덧붙임
-    - include_encode_designation이 거짓이면 `인코딩 지정` 항목을 빼고, 그 값으로 지정된 행은 자동으로 봄
-      (화질 비교 창의 출력 드롭다운은 해상도만 다루므로 인코딩 강제 지정을 보이지 않음)
+    - include_encode_designation이 거짓이면 `인코딩 지정`, `인코딩 제외` 항목을 빼고, 그 값으로 지정된 행은 자동으로 봄
+      (화질 비교 창의 출력 드롭다운은 해상도만 다루므로 인코딩 지정과 제외를 보이지 않음)
     """
     menu.clear()
     keys: Mapping[str, str] = shortcuts or {}
-    if not include_encode_designation:
+    hidden_values = () if include_encode_designation else ENCODE_DESIGNATION_KEYS
+    if hidden_values:
         evals = [
-            replace(ev, manual_target=None)
-            if ev.manual_target == ENCODE_DESIGNATION_KEY
-            else ev
+            replace(ev, manual_target=None) if ev.manual_target in hidden_values else ev
             for ev in evals
         ]
     for index, option in enumerate(build_manual_target_options(evals)):
-        if not include_encode_designation and option.value == ENCODE_DESIGNATION_KEY:
+        if option.value in hidden_values:
             continue
         if index == _SEPARATOR_BEFORE_INDEX:
             menu.addSeparator()
@@ -215,9 +235,10 @@ def fill_manual_target_menu(
         act.setCheckable(True)
         act.setChecked(option.checked)
         act.setEnabled(option.enabled)
-        if option.value == ENCODE_DESIGNATION_KEY:
-            act.setToolTip(ENCODE_DESIGNATION_TIP)
-            act.setStatusTip(ENCODE_DESIGNATION_TIP)
+        designation_tip = _DESIGNATION_TIPS.get(option.value or "")
+        if designation_tip is not None:
+            act.setToolTip(designation_tip)
+            act.setStatusTip(designation_tip)
         elif option.tooltip:
             act.setToolTip(option.tooltip)
             act.setStatusTip(option.tooltip)

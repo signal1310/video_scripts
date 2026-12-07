@@ -16,12 +16,17 @@ from src.core.messages import (
 )
 from src.core.models import DownscaleSkipReason, VideoEvaluation
 from src.core.quality_target import format_cq_value
-from src.core.resolution_tiers import KEEP_RESOLUTION_KEY, SCALE_ALGORITHM_BY_VALUE
+from src.core.resolution_tiers import (
+    ENCODE_EXCLUDE_KEY,
+    KEEP_RESOLUTION_KEY,
+    SCALE_ALGORITHM_BY_VALUE,
+)
 from src.gui.constants import SAVED_COLOR_THRESHOLD_MB
 
 _SAVED_PER_MIN_EXAMPLE_MINUTES: int = 10
 _NOT_DOWNSCALED_TEXT: str = "축소 대상이 아니어서 원본 해상도를 유지합니다."
 _MANUAL_KEEP_TEXT: str = "직접 지정으로 축소하지 않습니다."
+_MANUAL_EXCLUDE_TEXT: str = "직접 지정으로 인코딩 대상에서 빼 원본을 보존합니다."
 # - 직접 지정한 크기 조절 방식 줄. 지정 값은 설정과 같은 표시 이름을 씀
 SCALE_OVERRIDE_LINE_PREFIX: str = "크기 조절 방식: "
 SCALE_OVERRIDE_SUFFIX: str = " (직접 지정)"
@@ -119,6 +124,8 @@ def format_output_res_tooltip(ev: VideoEvaluation, cfg: ClassifierConfig) -> str
         return f"{crop_line}\n해상도는 줄이지 않습니다."
     if ev.manual_target == KEEP_RESOLUTION_KEY:
         return _MANUAL_KEEP_TEXT
+    if ev.manual_target == ENCODE_EXCLUDE_KEY:
+        return _MANUAL_EXCLUDE_TEXT
     skip_reason = ev.downscale_skip_reason
     if skip_reason is not None:
         basis = _basis_tier(ev, cfg)

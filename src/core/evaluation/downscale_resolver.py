@@ -15,6 +15,7 @@ from src.core.models import DownscaleSkipReason, VideoProps
 from src.core.quality_target import corrected_target_kbps, general_maxrate_kbps
 from src.core.resolution_tiers import (
     ENCODE_DESIGNATION_KEY,
+    ENCODE_EXCLUDE_KEY,
     KEEP_RESOLUTION_KEY,
     RESOLUTION_TIER_BY_KEY,
     RESOLUTION_TIERS,
@@ -152,7 +153,11 @@ def select_output_candidate(
     - 후보는 모두 실제 출력 크기를 담고, 출력 화소 수가 가장 작은 것을 쓰며 같은 크기면
       최대 해상도, 화질 분석 축소, 비트레이트 맞춤 순으로 사유를 정함
     """
-    if manual_target in (KEEP_RESOLUTION_KEY, ENCODE_DESIGNATION_KEY):
+    if manual_target in (
+        KEEP_RESOLUTION_KEY,
+        ENCODE_DESIGNATION_KEY,
+        ENCODE_EXCLUDE_KEY,
+    ):
         return None
     if manual_target in RESOLUTION_TIER_BY_KEY:
         tier = RESOLUTION_TIER_BY_KEY[manual_target]

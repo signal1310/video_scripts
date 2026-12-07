@@ -68,6 +68,12 @@ KEEP_RESOLUTION_KEY: str = "keep"
 # - 영상별 직접 지정 값으로서 인코딩을 강제하는 저장 계약값(규격 키와 겹치지 않음)
 ENCODE_DESIGNATION_KEY: str = "encode"
 
+# - 영상별 직접 지정 값으로서 인코딩 대상에서 빼는 저장 계약값(규격 키와 겹치지 않음)
+ENCODE_EXCLUDE_KEY: str = "exclude"
+
+# - 해상도를 정하지 않는 인코딩 지정 값. 화질 비교 창은 이 값을 자동 판정처럼 다룸
+ENCODE_DESIGNATION_KEYS: tuple[str, ...] = (ENCODE_DESIGNATION_KEY, ENCODE_EXCLUDE_KEY)
+
 # - 최대 해상도 상한을 비교할 기준. 저장 값과 설정 선택지 계약값이며 표시 문구는 GUI가 붙임
 MAX_RESOLUTION_BASIS_SHORT_SIDE: str = "short_side"
 MAX_RESOLUTION_BASIS_PIXEL_AREA: str = "pixel_area"
@@ -86,8 +92,11 @@ MAX_RESOLUTION_BASIS_CHOICES: tuple[tuple[str, str], ...] = (
 
 
 def is_valid_manual_target(value: str) -> bool:
-    """영상별 직접 지정 값이 인코딩 지정, 축소 안 함 또는 규격 키인지 판별"""
-    return value in (KEEP_RESOLUTION_KEY, ENCODE_DESIGNATION_KEY) or value in RESOLUTION_TIER_BY_KEY
+    """영상별 직접 지정 값이 인코딩 지정, 인코딩 제외, 축소 안 함 또는 규격 키인지 판별"""
+    return (
+        value in (KEEP_RESOLUTION_KEY, ENCODE_DESIGNATION_KEY, ENCODE_EXCLUDE_KEY)
+        or value in RESOLUTION_TIER_BY_KEY
+    )
 
 
 def copy_manual_targets(

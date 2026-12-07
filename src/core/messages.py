@@ -408,5 +408,6 @@ def format_reason_tooltip(config: ClassifierConfig) -> str:
         f"• {SmartAction.PASS_HDR.reason_label}: HDR 영상은 색 정보 보호를 위해 원본을 보존합니다.\n"
         f"• {SmartAction.PASS_ALREADY_ENCODED.reason_label}: 이미 인코딩된 영상이라 원본을 보존합니다. 출력 해상도를 직접 지정하거나 사용자 지정 활성 화면을 적용하면 다시 판정합니다.\n"
         f"• {SmartAction.LEGACY_FORMAT.reason_label}: 분석 형식이 바뀌어 다시 분석하기 전까지 인코딩 대상에서 제외합니다.\n"
-        f"• {SmartAction.PASS_EXCEPTION.reason_label}: 예외 규칙(키워드 또는 조건식)에 해당해 인코딩 대상에서 제외되었습니다."
+        f"• {SmartAction.PASS_EXCEPTION.reason_label}: 예외 규칙(키워드 또는 조건식)에 해당해 인코딩 대상에서 제외되었습니다.\n"
+        f"• {SmartAction.PASS_MANUAL_EXCLUDE.reason_label}: 영상별 인코딩 제외 지정으로 인코딩 대상에서 빼고 원본을 보존합니다."
     )

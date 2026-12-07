@@ -10,7 +10,12 @@ from src.core.evaluation.downscale_resolver import (
     select_output_candidate,
 )
 from src.core.models import DownscaleSkipReason, VideoProps
-from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY, KEEP_RESOLUTION_KEY, RESOLUTION_TIER_BY_KEY
+from src.core.resolution_tiers import (
+    ENCODE_DESIGNATION_KEY,
+    ENCODE_EXCLUDE_KEY,
+    KEEP_RESOLUTION_KEY,
+    RESOLUTION_TIER_BY_KEY,
+)
 from src.core.smart_action import DownscaleReason
 from tests._legacy_model import use_legacy_size_model
 
@@ -61,11 +66,11 @@ class TestSelectOutputCandidate(unittest.TestCase):
     def setUp(self) -> None:
         use_legacy_size_model(self)
 
-    def test_keep_and_encode_designation_return_none(self) -> None:
-        """축소 안 함과 인코딩 지정은 다른 후보를 만들지 않음"""
+    def test_keep_encode_and_exclude_designation_return_none(self) -> None:
+        """축소 안 함, 인코딩 지정, 인코딩 제외는 다른 후보를 만들지 않음"""
         vid = _vid(9000, 1920, 1080)
         cfg = _downscale_cfg("720p")
-        for target in (KEEP_RESOLUTION_KEY, ENCODE_DESIGNATION_KEY):
+        for target in (KEEP_RESOLUTION_KEY, ENCODE_DESIGNATION_KEY, ENCODE_EXCLUDE_KEY):
             with self.subTest(target=target):
                 self.assertIsNone(
                     select_output_candidate(vid, cfg, _source_ratio(vid, cfg), target)

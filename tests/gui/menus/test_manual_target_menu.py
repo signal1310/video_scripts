@@ -35,7 +35,10 @@ class ManualTargetMenuTests(unittest.TestCase):
     def test_options_cover_auto_keep_and_tiers(self) -> None:
         options = build_manual_target_options([make_eval()])
         labels = [option.label for option in options]
-        self.assertEqual(labels[:3], ["인코딩 지정", MANUAL_TARGET_AUTO_LABEL, MANUAL_TARGET_KEEP_LABEL])
+        self.assertEqual(
+            labels[:4],
+            ["인코딩 지정", "인코딩 제외", MANUAL_TARGET_AUTO_LABEL, MANUAL_TARGET_KEEP_LABEL],
+        )
         self.assertTrue(build_manual_target_options([])[0].enabled is False)
         self.assertTrue(any(option.value == "720p" for option in options))
         self.assertEqual(tier_menu_label(next(t for t in RESOLUTION_TIERS if t.key == "720p")), "720p (1280x720)")
@@ -47,8 +50,8 @@ class ManualTargetMenuTests(unittest.TestCase):
         self.assertTrue(is_manual_target_blocked(exception))
         options = build_manual_target_options([hdr, exception])
         self.assertFalse(options[0].enabled)
-        self.assertFalse(options[2].enabled)
-        self.assertIn("예외 규칙", options[2].tooltip)
+        self.assertFalse(options[3].enabled)
+        self.assertIn("예외 규칙", options[3].tooltip)
 
     def test_active_frame_sets_the_meaningful_downscale_limit(self) -> None:
         """잘라내기 확정 행은 원본 해상도가 아니라 활성 화면 크기로 규격 항목을 여는지 검증"""
@@ -98,6 +101,38 @@ class ManualTargetMenuTests(unittest.TestCase):
         self.assertTrue(encode_action.isCheckable())
         self.assertEqual(encode_action.toolTip(), ENCODE_DESIGNATION_TIP)
 
+    def test_encode_exclude_option_state_and_tooltip(self) -> None:
+        """인코딩 제외 항목이 인코딩 지정 바로 뒤에 있고, 선택 행이 모두 제외면 체크되며 해제 안내 툴팁을 가짐"""
+        from src.core.resolution_tiers import ENCODE_EXCLUDE_KEY
+        from src.gui.menus.manual_target_menu import ENCODE_EXCLUDE_LABEL, ENCODE_EXCLUDE_TIP
+
+        options = build_manual_target_options([make_eval()])
+        self.assertEqual(options[1].value, ENCODE_EXCLUDE_KEY)
+        self.assertEqual(options[1].label, ENCODE_EXCLUDE_LABEL)
+        self.assertTrue(options[1].enabled)
+        self.assertFalse(options[1].checked)
+        excluded = make_eval(manual_target=ENCODE_EXCLUDE_KEY)
+        self.assertTrue(build_manual_target_options([excluded])[1].checked)
+        self.assertFalse(build_manual_target_options([excluded, make_eval()])[1].checked)
+        hdr = make_eval(video=make_video(filename="hdr.mp4"), smart_action=SmartAction.PASS_HDR)
+        self.assertFalse(build_manual_target_options([hdr])[1].enabled)
+        self.assertEqual(manual_target_label(ENCODE_EXCLUDE_KEY), ENCODE_EXCLUDE_LABEL)
+        menu = QMenu()
+        self.addCleanup(menu.deleteLater)
+        fill_manual_target_menu(menu, [excluded], lambda _value: None)
+        exclude_action = next(
+            action for action in menu.actions() if action.text().split("\t")[0] == ENCODE_EXCLUDE_LABEL
+        )
+        self.assertTrue(exclude_action.isCheckable())
+        self.assertTrue(exclude_action.isChecked())
+        self.assertEqual(exclude_action.toolTip(), ENCODE_EXCLUDE_TIP)
+
+    def test_clear_all_tip_mentions_the_exclusion(self) -> None:
+        """직접 지정 모두 해제 툴팁이 인코딩 제외도 지운다는 것을 알리는지 검증"""
+        from src.gui.menus.manual_target_menu import MANUAL_TARGET_CLEAR_ALL_TIP
+
+        self.assertIn("인코딩 제외", MANUAL_TARGET_CLEAR_ALL_TIP)
+
     def test_encode_designation_action_id_has_no_default_key(self) -> None:
         """인코딩 지정 명령이 단축키 목록에 ID 전용으로 등록되고 기본 키는 없음"""
         from src.core.settings.shortcuts import DEFAULT_SHORTCUTS, SHORTCUT_SPEC_BY_ID
@@ -138,27 +173,29 @@ class ManualTargetMenuTests(unittest.TestCase):
         self.assertEqual(manual_target_label(None), MANUAL_TARGET_AUTO_LABEL)
 
     def test_fill_excludes_encode_designation_when_requested(self) -> None:
-        """기본 호출에는 `인코딩 지정`이 있고, 제외를 요청하면 빠지며 그 값은 자동으로 보는지 검증"""
-        from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY
-        from src.gui.menus.manual_target_menu import ENCODE_DESIGNATION_LABEL
+        """기본 호출에는 `인코딩 지정`, `인코딩 제외`가 있고, 제외를 요청하면 둘 다 빠지며 그 값은 자동으로 보는지 검증"""
+        from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY, ENCODE_EXCLUDE_KEY
+        from src.gui.menus.manual_target_menu import ENCODE_DESIGNATION_LABEL, ENCODE_EXCLUDE_LABEL
 
         default_menu = QMenu()
         self.addCleanup(default_menu.deleteLater)
         fill_manual_target_menu(default_menu, [make_eval()], lambda _value: None)
         default_texts = [a.text() for a in default_menu.actions() if not a.isSeparator()]
         self.assertIn(ENCODE_DESIGNATION_LABEL, default_texts)
+        self.assertIn(ENCODE_EXCLUDE_LABEL, default_texts)
 
         compare_menu = QMenu()
         self.addCleanup(compare_menu.deleteLater)
         designated = make_eval(manual_target=ENCODE_DESIGNATION_KEY)
         fill_manual_target_menu(
             compare_menu,
-            [designated],
+            [designated, make_eval(manual_target=ENCODE_EXCLUDE_KEY)],
             lambda _value: None,
             include_encode_designation=False,
         )
         texts = [a.text() for a in compare_menu.actions() if not a.isSeparator()]
         self.assertNotIn(ENCODE_DESIGNATION_LABEL, texts)
+        self.assertNotIn(ENCODE_EXCLUDE_LABEL, texts)
         checked = [
             a.text().split("\t")[0] for a in compare_menu.actions() if a.isChecked()
         ]

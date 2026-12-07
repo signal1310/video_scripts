@@ -22,6 +22,7 @@ from src.core.encode.encode_progress_values import saved_summary_text, size_text
 from src.core.encode.encode_state import EncodeState
 from src.core.models import VideoEvaluation
 from src.core.quality_target import format_cq_value
+from src.core.resolution_tiers import ENCODE_EXCLUDE_KEY
 
 BRIEF_TITLE: str = "배치 요약"
 BRIEF_NET_CAPTION: str = "예상 순 절약"
@@ -190,7 +191,10 @@ def is_transform_target(evaluation: VideoEvaluation) -> bool:
 
     - `jobs_from_evaluations`와 같은 기준으로 게이트 목적을 구해 변환 우선만 셈(인코딩 지정, 사용자 지정 활성 화면,
       키프레임 초과, 호환 인코딩)
+    - 인코딩 제외로 지정한 영상은 직접 지정 대상이 아니므로, 대상 목록에 섞여도 변환 우선으로 세지 않음
     """
+    if evaluation.manual_target == ENCODE_EXCLUDE_KEY:
+        return False
     return (
         purpose_for_evaluation(
             evaluation.smart_action,

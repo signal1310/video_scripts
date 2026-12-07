@@ -12,6 +12,7 @@ from src.core.config import ClassifierConfig, DisplayConfig, EncodeConfig, Savin
 from src.core.evaluation.evaluator import VideoEvaluator
 from src.core.messages import MAXRATE_NEAR_NOTICE
 from src.core.models import ActiveFrame, DownscaleSkipReason, QualityZone, VideoEvaluation, VideoProps
+from src.core.resolution_tiers import ENCODE_EXCLUDE_KEY
 from src.core.smart_action import SMART_ACTION_REASONS, SmartAction
 from src.gui.menus.manual_target_menu import is_manual_target_blocked
 from src.gui.table import table_tooltips as tooltips_module
@@ -1109,6 +1110,16 @@ class TestOutputResolutionColumn(unittest.TestCase):
             "1080p로 줄이면 원본과 크기가 거의 같아 축소하지 않았습니다.",
         )
         self.assertEqual(format_output_res_tooltip(big_eval, cfg), "직접 지정으로 축소하지 않습니다.")
+        excluded_eval = VideoEvaluator.evaluate_all(
+            "",
+            [big_video],
+            cfg,
+            manual_targets={"big.mp4": ENCODE_EXCLUDE_KEY},
+        ).evaluations[0]
+        self.assertEqual(
+            format_output_res_tooltip(excluded_eval, cfg),
+            "직접 지정으로 인코딩 대상에서 빼 원본을 보존합니다.",
+        )
 
 
 class TestBitrateFitOutputColumn(unittest.TestCase):

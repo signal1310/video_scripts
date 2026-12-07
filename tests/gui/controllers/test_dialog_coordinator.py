@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import QApplication, QWidget
 from src.gui.controllers import dialog_coordinator as module
 from src.gui.controllers.dialog_coordinator import DialogCoordinator
 from src.gui.widgets.header_bar import HeaderBar
-from tests._gui_helpers import GuiTestCase
+from tests._gui_helpers import GuiTestCase, wait_until
 
 _APP = QApplication.instance() or QApplication([])
 # - QApplication.instance()의 스텁 반환형은 QCoreApplication이라 화면 조회는 앱 인스턴스로 받음
@@ -129,13 +129,18 @@ class DialogCoordinatorExceptionPopoverTests(GuiTestCase):
         """헤더 바 없이 연 팝오버가 부모 창을 옮기면 새 창 가운데를 기준으로 다시 놓이는지 검증
 
         - 오프스크린 창의 프레임 사각형은 첫 표시 뒤에 확정되므로 절대 이동량 대신 두 시점의 가운데와 비교
+        - 표시와 이동 반영은 이벤트 처리를 거쳐 확정되므로 한 번의 처리로 단정하지 않고 조건이 될 때까지 기다림
         """
         dialog = self._open()
+        self.assertTrue(
+            wait_until(lambda: dialog.mapToGlobal(QPoint(0, 0)).x() == self._expected_center_x(dialog))
+        )
         before_x = dialog.mapToGlobal(QPoint(0, 0)).x()
-        self.assertEqual(before_x, self._expected_center_x(dialog))
 
         self.parent.move(-200, 140)
-        _APP.processEvents()
+        self.assertTrue(
+            wait_until(lambda: dialog.mapToGlobal(QPoint(0, 0)).x() == self._expected_center_x(dialog))
+        )
 
         after_x = dialog.mapToGlobal(QPoint(0, 0)).x()
         self.assertLess(after_x, before_x)

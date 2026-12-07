@@ -7,7 +7,6 @@
 import os
 import tempfile
 import threading
-import time
 import unittest
 from unittest import mock
 
@@ -45,7 +44,7 @@ from src.service.frame_compare_service import (
     FrameCompareFileMissing,
 )
 from tests._factories import make_eval, make_report, make_video
-from tests._gui_helpers import GuiTestCase, release_modifier_keys
+from tests._gui_helpers import GuiTestCase, activate_and_focus, release_modifier_keys, wait_until
 
 _APP = QApplication.instance() or QApplication([])
 _WAIT_SECONDS: float = 5.0
@@ -186,10 +185,8 @@ class _FakeEngine(QObject):
 
 
 def _wait(view: FrameCompareView) -> None:
-    deadline = time.monotonic() + _WAIT_SECONDS
-    while view._extraction.busy and time.monotonic() < deadline:
-        _APP.processEvents()
-        time.sleep(0.01)
+    """진행 중인 추출이 끝날 때까지 이벤트 루프를 돌림"""
+    wait_until(lambda: not view._extraction.busy, timeout_ms=int(_WAIT_SECONDS * 1000))
     _APP.processEvents()
 
 
@@ -399,7 +396,7 @@ class LoadSessionTests(_ViewCase):
         _wait(view)
         self.assertTrue(view._canvas.has_image())
         view.load_session(self.session(source_path=other, filename="other.mp4", position_sec=0.0))
-        self.assertTrue(arrived.wait(_WAIT_SECONDS))
+        self.assertTrue(wait_until(arrived.is_set, timeout_ms=int(_WAIT_SECONDS * 1000)))
         self.assertFalse(view._canvas.has_image())
         released.set()
         _wait(view)
@@ -444,7 +441,7 @@ class LoadSessionTests(_ViewCase):
         _wait(view)
         self.assertTrue(view._canvas.has_image())
         view.set_time(5.0, immediate=True)
-        self.assertTrue(arrived.wait(_WAIT_SECONDS))
+        self.assertTrue(wait_until(arrived.is_set, timeout_ms=int(_WAIT_SECONDS * 1000)))
         self.assertTrue(view._canvas.has_image())
         released.set()
         _wait(view)
@@ -753,14 +750,11 @@ class CloseAndFullscreenTests(_ViewCase):
         top = self.view._top
         self.view.set_zoom_preset("1")
         top.zoom_input.setValue(250)
-        top.zoom_input.setFocus(Qt.FocusReason.MouseFocusReason)
-        _APP.processEvents()
-        self.assertTrue(top.zoom_input.hasFocus())
+        self.assertTrue(activate_and_focus(top.zoom_input))
         QApplication.sendEvent(
             top.zoom_input, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier)
         )
-        _APP.processEvents()
-        self.assertFalse(top.zoom_input.hasFocus())
+        self.assertTrue(wait_until(lambda: not top.zoom_input.hasFocus()))
         self.assertEqual(top.zoom_input.value(), 100)
         self.assertAlmostEqual(self.view._canvas.scale(), 1.0)
         self.assertTrue(top.zoom_buttons["1"].isChecked())
@@ -1161,11 +1155,7 @@ class ErrorAndThreadTests(_ViewCase):
 
         view = self.make_view(_Blocking())
         view.load_session(self.session())
-        deadline = time.monotonic() + _WAIT_SECONDS
-        while not started.is_set() and time.monotonic() < deadline:
-            _APP.processEvents()
-            time.sleep(0.01)
-        self.assertTrue(started.is_set())
+        self.assertTrue(wait_until(started.is_set, timeout_ms=int(_WAIT_SECONDS * 1000)))
         view.stop_playback()
         self.assertFalse(view._extraction.busy)
         self.assertTrue(cancelled)

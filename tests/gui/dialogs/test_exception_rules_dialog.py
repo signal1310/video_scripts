@@ -24,7 +24,7 @@ from src.gui.dialogs.exception_rules_dialog import ExceptionRulesDialog
 from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.widgets import floating_popup as popup_module
-from tests._gui_helpers import GuiTestCase, wait_until
+from tests._gui_helpers import GuiTestCase, activate_and_focus, wait_until
 
 _APP = QApplication.instance() or QApplication([])
 # - PyQt6 스텁이 QTest.mouseClick을 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
@@ -115,21 +115,22 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertIs(box.parentWidget(), dlg._composer_bar)
 
     def test_composer_box_focus_and_invalid_states_follow_input(self) -> None:
-        """입력 포커스와 오류 상태가 테두리 상자의 동적 속성으로 반영되는지 검증"""
+        """입력 포커스와 오류 상태가 테두리 상자의 동적 속성으로 반영되는지 검증
+
+        - 포커스 이벤트는 창 활성화와 이벤트 처리 뒤에 도착하므로 조건이 될 때까지 기다림
+        """
         dlg = self.make_popover()
         dlg.show_clamped_at(QPoint(0, 0))
         _APP.processEvents()
         self.assertEqual(dlg._composer_box.property("invalid"), "false")
-        dlg.input_rule.setFocus()
-        _APP.processEvents()
-        self.assertEqual(dlg._composer_box.property("focused"), "true")
+        self.assertTrue(activate_and_focus(dlg.input_rule))
+        self.assertTrue(wait_until(lambda: dlg._composer_box.property("focused") == "true"))
         dlg.input_rule.setText("v.duration <")
         self.assertEqual(dlg._composer_box.property("invalid"), "true")
         dlg.input_rule.setText("")
         self.assertEqual(dlg._composer_box.property("invalid"), "false")
         dlg.input_rule.clearFocus()
-        _APP.processEvents()
-        self.assertEqual(dlg._composer_box.property("focused"), "false")
+        self.assertTrue(wait_until(lambda: dlg._composer_box.property("focused") == "false"))
 
     def test_add_button_icon_uses_muted_color_when_disabled(self) -> None:
         """추가 버튼 아이콘이 비활성일 때 흐린 글자색, 활성일 때 강조 글자색으로 그려지는지 검증"""
@@ -305,15 +306,11 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertEqual(switch.accessibleName(), "예외 규칙 사용")
         self.assertEqual(switch.focusPolicy(), Qt.FocusPolicy.StrongFocus)
         self.assertGreater(switch.width(), switch.height())
-        switch.setFocus()
-        _APP.processEvents()
-        self.assertEqual(switch.focusPolicy(), Qt.FocusPolicy.StrongFocus)
-        self.assertTrue(switch.hasFocus())
+        self.assertTrue(activate_and_focus(switch))
         self.assertEqual(dlg.get_tokens(), (["sample"], []))
         switch.setChecked(False)
         self.assertEqual(dlg.get_tokens(), ([], ["sample"]))
-        _APP.processEvents()
-        self.assertTrue(dlg.rule_rows()[0].switch.isVisible())
+        self.assertTrue(wait_until(lambda: dlg.rule_rows()[0].switch.isVisible()))
 
     def test_clear_all_is_one_undoable_operation(self) -> None:
         """모두 삭제가 확인을 거쳐 한 번의 기록으로 동작하고 실행 취소 한 번에 켜짐 상태와 순서까지 복원하는지 검증"""
@@ -397,8 +394,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
         dlg.add_rule("sample")
         dlg.input_rule.clear()
-        dlg.input_rule.setFocus()
-        self.assertTrue(dlg.input_rule.hasFocus())
+        self.assertTrue(activate_and_focus(dlg.input_rule))
         event = QKeyEvent(
             QEvent.Type.KeyPress, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier
         )
@@ -528,8 +524,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         _APP.processEvents()
         dlg.input_rule.setText("v.")
         dlg.input_rule.setCursorPosition(2)
-        _APP.processEvents()
-        self.assertTrue(dlg.completer.is_open)
+        self.assertTrue(wait_until(lambda: dlg.completer.is_open))
         event = QKeyEvent(
             QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier
         )
@@ -545,7 +540,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
         dlg.input_rule.setText("v.fil")
         dlg.input_rule.setCursorPosition(5)
-        _APP.processEvents()
+        self.assertTrue(wait_until(lambda: dlg.completer.is_open))
         self.assertTrue(
             dlg.completer.eventFilter(
                 dlg.input_rule,
@@ -795,7 +790,13 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         initial_height = dlg.height()
         for index in range(11):
             self.assertTrue(dlg.add_rule(f"rule{index}"))
-        _APP.processEvents()
+        self.assertTrue(
+            wait_until(
+                lambda: dlg.height() > initial_height
+                and dlg.height() <= host.height()
+                and self._outside_host(dlg, host) == 0
+            )
+        )
         self.assertGreater(dlg.height(), initial_height)
         self.assertLessEqual(dlg.height(), host.height())
         self.assertLessEqual(dlg.scroll_area.height(), module._LIST_MAX_HEIGHT_PX)
@@ -804,9 +805,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertTrue(dlg.input_rule.isVisible())
         self.assertTrue(dlg.btn_add.isVisible())
         self.assertTrue(dlg.master_chip.isVisible())
-        dlg.input_rule.setFocus()
-        _APP.processEvents()
-        self.assertTrue(dlg.input_rule.hasFocus())
+        self.assertTrue(activate_and_focus(dlg.input_rule))
         self.assertEqual(dlg.input_rule.text(), "")
 
     def test_consecutive_shrinks_reduce_the_list_height(self) -> None:
@@ -854,7 +853,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.addCleanup(dlg.close)
         full_height = dlg.sizeHint().height()
         dlg.show_anchored(lambda: host.mapToGlobal(QPoint(20, 60)))
-        _APP.processEvents()
+        self.assertTrue(wait_until(lambda: dlg.height() <= host.height()))
         self.assertLessEqual(dlg.height(), host.height())
         self.assertLess(dlg.scroll_area.height(), module._LIST_MAX_HEIGHT_PX)
         self.assertLess(dlg.height(), full_height)
@@ -930,19 +929,34 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         )
         self.addCleanup(dlg.close)
         dlg.show_anchored(lambda: host.mapToGlobal(QPoint(20, 60)))
-        _APP.processEvents()
+        self.assertTrue(
+            wait_until(lambda: self._outside_host(dlg, host) == 0 and dlg.height() <= host.height())
+        )
         self.assertEqual(self._outside_host(dlg, host), 0)
         self.assertLessEqual(dlg.height(), host.height())
 
         host.resize(900, 300)
-        _APP.processEvents()
+
+        def shrunk_to_the_tight_host() -> bool:
+            if self._outside_host(dlg, host) != 0:
+                return False
+            scroll = dlg.scroll_area.height()
+            return 0 < scroll <= module._MIN_LIST_HEIGHT_PX
+
+        self.assertTrue(wait_until(shrunk_to_the_tight_host))
         self.assertGreater(dlg.scroll_area.height(), 0)
         self.assertLessEqual(dlg.scroll_area.height(), module._MIN_LIST_HEIGHT_PX)
         self.assertEqual(self._outside_host(dlg, host), 0)
         shrunk = dlg.height()
 
         host.resize(900, 900)
-        _APP.processEvents()
+
+        def grown_back() -> bool:
+            if self._outside_host(dlg, host) != 0:
+                return False
+            return dlg.height() > shrunk and dlg.height() == dlg.sizeHint().height()
+
+        self.assertTrue(wait_until(grown_back))
         self.assertGreater(dlg.height(), shrunk)
         self.assertEqual(dlg.height(), dlg.sizeHint().height())
         self.assertLessEqual(dlg.height(), host.height())
@@ -1021,7 +1035,10 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertEqual(dlg.get_tokens()[0], ["sample"])
 
     def test_escape_after_switching_rows_cancels_only_the_new_editor(self) -> None:
-        """줄을 바꾼 뒤 Esc를 누르면 새 줄 편집만 취소되고 확정한 초안은 남는지 검증"""
+        """줄을 바꾼 뒤 Esc를 누르면 새 줄 편집만 취소되고 확정한 초안은 남는지 검증
+
+        - 새 줄 입력 칸의 포커스는 마우스 처리 뒤 예약 호출로 잡히므로 키 입력 전에 조건을 기다림
+        """
         dlg = self.make_popover(active=("sample", "other"))
         dlg.show_clamped_at(QPoint(0, 0))
         _APP.processEvents()
@@ -1034,6 +1051,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         _APP.processEvents()
         second_edit = dlg.rule_rows()[1].inline_edit
         assert second_edit is not None
+        self.assertTrue(wait_until(second_edit.hasFocus))
         _send_key_clicks(second_edit, "_y")
         self.assertEqual(second_edit.text(), "_y")
         event = QKeyEvent(
@@ -1086,11 +1104,12 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         dlg = ExceptionRulesDialog(["long_rule_" * 14, "b"], ["c"], parent=host, videos=make_videos())
         self.addCleanup(dlg.close)
         dlg.show_anchored(lambda: host.mapToGlobal(QPoint(10, 40)))
-        _APP.processEvents()
+        self.assertTrue(wait_until(lambda: dlg.width() < 520 and dlg.width() <= host.width()))
         self.assertLess(dlg.width(), 520)
         self.assertLessEqual(dlg.width(), host.width())
-        right = dlg.mapToGlobal(QPoint(dlg.width() - 1, 0)).x()
         host_right = host.mapToGlobal(QPoint(host.width() - 1, 0)).x()
+        self.assertTrue(wait_until(lambda: dlg.mapToGlobal(QPoint(dlg.width() - 1, 0)).x() <= host_right))
+        right = dlg.mapToGlobal(QPoint(dlg.width() - 1, 0)).x()
         self.assertLessEqual(right, host_right)
         self.assertEqual(dlg.input_rule.width() > 0, True)
         self.assertTrue(dlg.btn_clear.isVisible())

@@ -24,6 +24,7 @@ from src.gui.dialogs.encode_progress_chips import (
     chip_columns,
 )
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
+from tests._gui_helpers import wait_until
 
 _APP = QApplication.instance() or QApplication([])
 _ELLIPSIS: str = "…"
@@ -138,12 +139,30 @@ class CardChipsTests(unittest.TestCase):
         self.assertEqual(self.chips.chip_count(), 2)
         self.assertIs(self.chips._stack.currentWidget(), self.first)
 
+    def _row_count(self) -> int:
+        """지금 칩들이 놓인 줄 수. 레이아웃이 배정한 좌표를 읽음"""
+        return len({chip.geometry().y() for _, chip in self.chips._entries})
+
+    def _wait_rows(self, expected: int) -> None:
+        """칩 줄 수가 기대값이 되고 칩 폭이 확정될 때까지 이벤트 루프를 돌림
+
+        - 칩 배치는 크기 변경 뒤 레이아웃 요청이 처리되어야 좌표와 폭에 반영됨
+        - 배치 전에는 모든 칩이 (0, 0)에 기본 폭으로 있으므로 줄 수만 보면 아직 확정되지 않은 상태를 통과시킴
+        """
+
+        def laid_out() -> bool:
+            if self._row_count() != expected:
+                return False
+            return all(chip.width() >= CHIP_MIN_WIDTH_PX for _, chip in self.chips._entries)
+
+        self.assertTrue(wait_until(laid_out))
+
     def test_three_chips_share_one_row_at_equal_widths_in_a_460px_window(self) -> None:
         """칩 세 개는 한 줄에 같은 폭으로 놓이고, 칩 높이는 안쪽 레이아웃 최소 높이 이상임"""
         self.chips.resize(_CHIP_WIDTH_PX, 120)
         self.chips.show()
         self._add_three_cards()
-        QApplication.processEvents()
+        self._wait_rows(1)
         geometries = [chip.geometry() for _, chip in self.chips._entries]
         self.assertEqual(len({geometry.y() for geometry in geometries}), 1)
         widths = [geometry.width() for geometry in geometries]
@@ -157,10 +176,9 @@ class CardChipsTests(unittest.TestCase):
         self.chips.resize(_CHIP_WIDTH_PX, 200)
         self.chips.show()
         self._add_three_cards()
-        QApplication.processEvents()
+        self._wait_rows(1)
         self.chips.resize(_NARROW_WIDTH_PX, 200)
-        QApplication.processEvents()
-        self.assertEqual(len({chip.geometry().y() for _, chip in self.chips._entries}), 2)
+        self._wait_rows(2)
         for _, chip in self.chips._entries:
             self.assertGreaterEqual(chip.width(), chip.minimumSizeHint().width())
             self.assertGreaterEqual(chip.height(), chip.minimumSizeHint().height())

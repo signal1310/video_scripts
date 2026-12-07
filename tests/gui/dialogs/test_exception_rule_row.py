@@ -14,7 +14,7 @@ from src.gui.dialogs import exception_rule_row as module
 from src.gui.dialogs.exception_rule_row import ClickableLabel, RuleRow, RuleSwitch
 from src.gui.dialogs.exception_rules_support import RuleEntry
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
-from tests._gui_helpers import GuiTestCase
+from tests._gui_helpers import GuiTestCase, activate_and_focus
 
 _APP = QApplication.instance() or QApplication([])
 # - PyQt6 스텁이 QTest.mouseClick을 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
@@ -47,9 +47,7 @@ class RuleSwitchTests(GuiTestCase):
         switch.show()
         _APP.processEvents()
         self.assertEqual(switch.focusPolicy(), Qt.FocusPolicy.StrongFocus)
-        switch.setFocus()
-        _APP.processEvents()
-        self.assertTrue(switch.hasFocus())
+        self.assertTrue(activate_and_focus(switch))
         _send_key(switch, Qt.Key.Key_Space)
         self.assertFalse(switch.isChecked())
         self.assertFalse(switch.grab().isNull())

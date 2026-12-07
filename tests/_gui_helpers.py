@@ -186,6 +186,20 @@ def wait_until(predicate: Callable[[], bool], timeout_ms: int = 1000, step_ms: i
         waited += step_ms
 
 
+def activate_and_focus(widget: QWidget, timeout_ms: int = 1000) -> bool:
+    """위젯의 창을 활성화한 뒤 포커스를 주고, 실제로 포커스를 받았는지 기다려 확인
+
+    - 같은 프로세스에 앞선 창이 활성 상태로 남아 있으면 `setFocus()`만으로는 `hasFocus()`가 거짓이므로
+      창 활성화를 먼저 함(오프스크린에서도 같은 규칙)
+    - 포커스 이동은 표시와 같은 이벤트 처리 뒤에 반영되므로 한 번의 `processEvents()`로 단정하지 않음
+    """
+    # - PyQt6 스텁이 QWidget.window()를 None 허용으로 선언함
+    window = cast("QWidget", widget.window())
+    window.activateWindow()
+    widget.setFocus()
+    return wait_until(widget.hasFocus, timeout_ms=timeout_ms)
+
+
 def release_modifier_keys() -> None:
     """수식키 떼기 이벤트를 창 시스템 경로로 보내 전역 수식키 상태를 비움
 

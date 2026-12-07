@@ -57,7 +57,7 @@ from src.service.encode.encode_events import (
 )
 from src.service.encode.encode_job import EncodeSettings, jobs_from_evaluations
 from tests._factories import make_eval, make_video
-from tests._gui_helpers import release_modifier_keys
+from tests._gui_helpers import release_modifier_keys, wait_until
 
 _APP = QApplication.instance() or QApplication([])
 _NAME: str = "a.mp4"
@@ -692,8 +692,8 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.window.close()
         self.assertFalse(self.window.isVisible())
         self.window.show()
-        _APP.processEvents()
         self.addCleanup(self.window.hide)
+        self.assertTrue(wait_until(lambda: self.window.size() == QSize(520, 700)))
         self.assertEqual(self.window.size(), QSize(520, 700))
 
     def _use_large_font(self) -> None:

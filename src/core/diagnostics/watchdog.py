@@ -1,6 +1,8 @@
 """메인 스레드가 멈출 때 그 순간의 호출 스택을 남기는 감시 모듈
 
 - 메인 스레드는 100ms마다 `beat()`로 살아 있음을 알리고, 감시 스레드는 그 간격이 임계값을 넘으면 스택을 한 번 남김
+- 멈춤 기록에는 메인 스레드 스택과 함께 다른 살아 있는 스레드의 마지막 프레임 몇 개를 덧붙임
+  (메인 스택이 `app.exec()`처럼 얕게 끝나면 어느 스레드가 GIL을 붙들고 있었는지 알 수 없으므로)
 - 감시 스레드는 Qt에 접근하지 않음. 파일과 표준 logging만 씀
 - 시계, 스택 공급자, 기록 함수를 주입할 수 있어 테스트가 실제로 멈추지 않고 경계를 검증함
 """
@@ -13,6 +15,7 @@ import threading
 import time
 import traceback
 from collections.abc import Callable
+from types import FrameType
 
 APP_LOGGER_NAME: str = "src"
 STALL_THRESHOLD_SEC: float = 0.5
@@ -23,11 +26,17 @@ STALL_LOG_TEMPLATE: str = (
 NO_STACK_TEXT: str = "호출 스택을 읽지 못했습니다."
 WATCHDOG_THREAD_NAME: str = "video_scripts_stall_watchdog"
 STOP_JOIN_TIMEOUT_SEC: float = 1.0
+# - 다른 스레드는 마지막 프레임 몇 개와 스레드 수 상한만 남겨 로그 크기를 묶음
+MAX_THREAD_FRAMES: int = 6
+MAX_REPORTED_THREADS: int = 32
+THREAD_STACK_TEMPLATE: str = "[스레드 {name}]\n{stack}"
 
 _current_frames = sys._current_frames  # pyright: ignore[reportPrivateUsage]
 
 # - 감시 스레드가 임계값을 넘겼다고 판단할 때 부르는 기록 함수
 StallSink = Callable[[float, str], None]
+# - 스레드 식별자별 현재 프레임을 돌려주는 공급자
+FramesProvider = Callable[[], dict[int, FrameType]]
 
 
 def default_sink(elapsed_sec: float, stack_text: str) -> None:
@@ -37,13 +46,47 @@ def default_sink(elapsed_sec: float, stack_text: str) -> None:
     )
 
 
-def main_thread_stack() -> str:
-    """메인 스레드의 현재 호출 스택 문구 반환. 프레임을 얻지 못하면 안내 문구"""
+def _main_thread_stack_from(frames: dict[int, FrameType]) -> str:
+    """프레임 사전에서 메인 스레드 스택 문구를 만듦. 프레임을 얻지 못하면 안내 문구"""
     ident = threading.main_thread().ident
-    frame = _current_frames().get(ident) if ident is not None else None
+    frame = frames.get(ident) if ident is not None else None
     if frame is None:
         return NO_STACK_TEXT
     return "".join(traceback.format_stack(frame))
+
+
+def main_thread_stack() -> str:
+    """메인 스레드의 현재 호출 스택 문구 반환. 프레임을 얻지 못하면 안내 문구"""
+    return _main_thread_stack_from(_current_frames())
+
+
+def _last_frames_text(frame: FrameType) -> str:
+    """스레드 프레임에서 마지막 몇 개 프레임만 문구로 만듦"""
+    return "".join(traceback.format_stack(frame)[-MAX_THREAD_FRAMES:])
+
+
+def stall_stack_text(frames_provider: FramesProvider | None = None) -> str:
+    """멈춤 순간의 메인 스레드 스택과 다른 스레드의 마지막 프레임 몇 개
+
+    - 감시 스레드 자신은 뺌(항상 대기 중이라 원인 파악에 도움이 되지 않음)
+    - 다른 스레드 프레임을 하나도 얻지 못하면 기존처럼 메인 스레드 스택 문구만 돌려줌
+    """
+    frames = (frames_provider or _current_frames)()
+    main_text = _main_thread_stack_from(frames)
+    main_thread = threading.main_thread()
+    blocks: list[str] = []
+    for thread in threading.enumerate():
+        if thread is main_thread or thread.name == WATCHDOG_THREAD_NAME:
+            continue
+        if len(blocks) >= MAX_REPORTED_THREADS:
+            break
+        frame = frames.get(thread.ident) if thread.ident is not None else None
+        if frame is None:
+            continue
+        blocks.append(THREAD_STACK_TEMPLATE.format(name=thread.name, stack=_last_frames_text(frame)))
+    if not blocks:
+        return main_text
+    return main_text + "\n\n" + "".join(blocks)
 
 
 class StallDetector:
@@ -59,7 +102,7 @@ class StallDetector:
         *,
         threshold: float = STALL_THRESHOLD_SEC,
         clock: Callable[[], float] | None = None,
-        stack_provider: Callable[[], str] = main_thread_stack,
+        stack_provider: Callable[[], str] = stall_stack_text,
         sink: StallSink = default_sink,
     ) -> None:
         self._threshold = max(0.0, threshold)

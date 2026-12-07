@@ -29,6 +29,7 @@ from src.core.encode.ffmpeg_capability import FfmpegCapability
 from src.core.encode_tag import ENCODE_TAG_MODE_HIDDEN
 from src.gui.settings import settings_dialog as dialog_module
 from src.gui.settings.collapsible_section import CollapsibleSection
+from src.gui.settings.execution_ffmpeg_probe import FfmpegProbeThread, run_probe_thread_now
 from src.gui.settings.execution_sections import ExecutionTabPanel
 from src.gui.settings.execution_texts import (
     CODEC_AVAILABLE_TEXT,
@@ -156,10 +157,18 @@ class ExecutionTabPanelTests(GuiTestCase):
     """패널 단위의 행 구성, 값 왕복, 상태 확인, 목표 인코딩 방식 연결, 검증 동작을 검증"""
 
     def setUp(self) -> None:
-        """추천 배속은 실제 시스템을 조회하지 않도록 고정 함수로 바꿈"""
+        """추천 배속은 실제 시스템을 조회하지 않도록 고정 함수로 바꿈
+
+        - FFmpeg 상태 확인은 기본적으로 같은 흐름에서 실행해 결과를 바로 확인하고, 배경 실행 동작은 따로 주입해 검증
+        """
         patcher = mock.patch(_RECOMMEND_TARGET, side_effect=_fake_recommend)
         self.recommend = patcher.start()
         self.addCleanup(patcher.stop)
+        spawn_patcher = mock.patch(
+            "src.gui.settings.execution_sections.start_probe_thread", run_probe_thread_now
+        )
+        spawn_patcher.start()
+        self.addCleanup(spawn_patcher.stop)
 
     def _panel(self, cfg: ExecutionConfig | None = None, encode: EncodeConfig | None = None) -> ExecutionTabPanel:
         return ExecutionTabPanel(
@@ -333,11 +342,18 @@ class ExecutionTabPanelTests(GuiTestCase):
             ok_image = _icon_image(panel.btn_ffmpeg_status.icon())
             self.assertTrue(_contains_color(ok_image, LIGHT_PALETTE.fg_saved_pos))
 
-            missing = FfmpegCapability("ffmpeg", "", None, usable=False, reason="찾을 수 없습니다")
-            panel._probe = _probe_returning(missing)
-            panel.refresh_ffmpeg_status()
-            error_image = _icon_image(panel.btn_ffmpeg_status.icon())
-            self.assertTrue(_contains_color(error_image, LIGHT_PALETTE.action_danger_border))
+        missing = FfmpegCapability("ffmpeg", "", None, usable=False, reason="찾을 수 없습니다")
+        error_panel = ExecutionTabPanel(
+            ExecutionConfig(), EncodeConfig(), probe=_probe_returning(missing), trial=_trial_returning(),
+        )
+        self.addCleanup(error_panel.close)
+        with mock.patch(
+            "src.gui.settings.execution_sections.get_active_palette",
+            return_value=LIGHT_PALETTE,
+        ):
+            error_panel.refresh_ffmpeg_status()
+            error_image = _icon_image(error_panel.btn_ffmpeg_status.icon())
+        self.assertTrue(_contains_color(error_image, LIGHT_PALETTE.action_danger_border))
 
     def test_auto_quality_card_has_help_anchor(self) -> None:
         """자동 품질 조절 카드가 내부 기준값 앵커 도움말 버튼을 가지는지 검증"""
@@ -499,6 +515,164 @@ class ExecutionTabPanelTests(GuiTestCase):
         self.assertEqual(calls, [""])
         assert panel.section_advanced is not None
         self.assertTrue(panel.section_advanced.is_expanded())
+
+    def test_status_badge_shows_pending_text_until_the_probe_finishes(self) -> None:
+        """배경 확인이 끝나기 전에는 중립 문구를 보이고, 결과가 오면 배지가 바뀌는지 검증"""
+        pending: list[FfmpegProbeThread] = []
+        panel = ExecutionTabPanel(
+            ExecutionConfig(), EncodeConfig(), probe=_probe_returning(_usable((6, 1))),
+            trial=_trial_returning(), probe_spawn=pending.append,
+        )
+        self.addCleanup(panel.close)
+
+        panel.refresh_ffmpeg_status()
+
+        self.assertEqual(panel.btn_ffmpeg_status.full_text, "FFmpeg 상태 확인 중")
+        self.assertEqual(panel.btn_ffmpeg_status.property("statusKind"), "")
+        self.assertEqual(len(pending), 1)
+
+        pending[0].run()
+
+        self.assertEqual(panel.btn_ffmpeg_status.full_text, "사용 가능: FFmpeg, VMAF 미지원")
+        self.assertEqual(panel.btn_ffmpeg_status.property("statusKind"), "ok")
+
+    def test_stale_path_probe_result_is_ignored(self) -> None:
+        """확인 중 경로가 바뀌면 이전 경로의 결과를 버리고 새 경로 결과만 반영하는지 검증"""
+        pending: list[FfmpegProbeThread] = []
+        panel = ExecutionTabPanel(
+            ExecutionConfig(), EncodeConfig(), probe=_probe_returning(_usable((6, 1))),
+            trial=_trial_returning(), probe_spawn=pending.append,
+        )
+        self.addCleanup(panel.close)
+
+        panel.refresh_ffmpeg_status()
+        panel.edit_ffmpeg.setText("tools/other_ffmpeg.exe")
+        panel.refresh_ffmpeg_status()
+        self.assertEqual(len(pending), 2)
+
+        pending[0].run()
+        self.assertEqual(panel.btn_ffmpeg_status.full_text, "FFmpeg 상태 확인 중")
+
+        pending[1].run()
+        self.assertEqual(panel.btn_ffmpeg_status.full_text, "사용 가능: FFmpeg, VMAF 미지원")
+
+    def test_clicking_the_badge_forces_a_new_probe_despite_the_cache(self) -> None:
+        """확인 결과가 캐시에 있어도 배지를 누르면 다시 확인하는지 검증"""
+        calls: list[str] = []
+
+        def recording(path: str) -> FfmpegCapability:
+            calls.append(path)
+            return _usable()
+
+        panel = ExecutionTabPanel(ExecutionConfig(), EncodeConfig(), probe=recording, trial=_trial_returning())
+        self.addCleanup(panel.close)
+
+        panel.refresh_ffmpeg_status()
+        self.assertEqual(calls, [""])
+        panel.refresh_ffmpeg_status()
+        self.assertEqual(calls, [""])
+
+        panel.btn_ffmpeg_status.click()
+
+        self.assertEqual(calls, ["", ""])
+
+    def test_panel_leaves_pending_state_when_the_probe_raises(self) -> None:
+        """확인 함수가 예외를 던져도 상태 배지가 확인 중에 머물지 않고 사용 불가를 보이는지 검증"""
+
+        def failing(_path: str) -> FfmpegCapability:
+            raise ValueError("잘못된 경로")
+
+        pending: list[FfmpegProbeThread] = []
+        panel = ExecutionTabPanel(
+            ExecutionConfig(), EncodeConfig(), probe=failing,
+            trial=_trial_returning(), probe_spawn=pending.append,
+        )
+        self.addCleanup(panel.close)
+
+        panel.refresh_ffmpeg_status()
+        self.assertEqual(panel.btn_ffmpeg_status.full_text, "FFmpeg 상태 확인 중")
+
+        pending[0].run()
+
+        self.assertEqual(panel.btn_ffmpeg_status.property("statusKind"), "error")
+        self.assertIn("FFmpeg 상태를 확인하지 못했습니다", panel.btn_ffmpeg_status.full_text)
+
+    def test_forced_recheck_keeps_the_filtered_codec_list_until_the_result_arrives(self) -> None:
+        """같은 경로를 다시 확인하는 동안 이전 결과의 인코더 목록과 상태 문구를 유지하는지 검증"""
+        capability = FfmpegCapability(
+            "ffmpeg", "ffmpeg version 6.1", (6, 1), encoders=frozenset({"hevc_nvenc"}), usable=True,
+        )
+        pending: list[FfmpegProbeThread] = []
+        panel = ExecutionTabPanel(
+            ExecutionConfig(), EncodeConfig(), probe=_probe_returning(capability),
+            trial=_trial_returning(), probe_spawn=pending.append,
+        )
+        self.addCleanup(panel.close)
+        panel.refresh_ffmpeg_status()
+        pending[0].run()
+        before = [panel.combo_encode_codec.itemData(i) for i in range(panel.combo_encode_codec.count())]
+        self.assertEqual(before, ["hevc_nvenc"])
+
+        panel.btn_ffmpeg_status.click()
+
+        self.assertEqual(panel.btn_ffmpeg_status.full_text, "FFmpeg 상태 확인 중")
+        self.assertEqual(
+            [panel.combo_encode_codec.itemData(i) for i in range(panel.combo_encode_codec.count())],
+            before,
+        )
+        self.assertEqual(panel.lbl_codec_status.text(), CODEC_AVAILABLE_TEXT)
+
+    def test_changed_path_clears_the_previous_capability_while_checking(self) -> None:
+        """경로가 바뀌면 이전 결과를 버려 새 경로를 확인하는 동안 목록을 전체로 되돌리는지 검증"""
+        capability = FfmpegCapability(
+            "ffmpeg", "ffmpeg version 6.1", (6, 1), encoders=frozenset({"hevc_nvenc"}), usable=True,
+        )
+        pending: list[FfmpegProbeThread] = []
+        panel = ExecutionTabPanel(
+            ExecutionConfig(), EncodeConfig(), probe=_probe_returning(capability),
+            trial=_trial_returning(), probe_spawn=pending.append,
+        )
+        self.addCleanup(panel.close)
+        panel.refresh_ffmpeg_status()
+        pending[0].run()
+
+        panel.edit_ffmpeg.setText("tools/other_ffmpeg.exe")
+        panel.refresh_ffmpeg_status()
+
+        self.assertEqual(
+            len([panel.combo_encode_codec.itemData(i) for i in range(panel.combo_encode_codec.count())]),
+            len(ENCODE_CODEC_CHOICES),
+        )
+        self.assertEqual(panel.lbl_codec_status.text(), "")
+
+    def test_cached_path_applies_without_spawning_a_probe(self) -> None:
+        """같은 경로를 이미 확인했으면 배경 확인을 다시 시작하지 않고 바로 적용하는지 검증"""
+        calls: list[str] = []
+
+        def recording(path: str) -> FfmpegCapability:
+            calls.append(path)
+            return _usable()
+
+        first_spawns: list[FfmpegProbeThread] = []
+        first = ExecutionTabPanel(
+            ExecutionConfig(), EncodeConfig(), probe=recording, trial=_trial_returning(),
+            probe_spawn=first_spawns.append,
+        )
+        self.addCleanup(first.close)
+        first.refresh_ffmpeg_status()
+        self.assertEqual(len(first_spawns), 1)
+        first_spawns[0].run()
+
+        second_spawns: list[FfmpegProbeThread] = []
+        second = ExecutionTabPanel(
+            ExecutionConfig(), EncodeConfig(), probe=recording, trial=_trial_returning(),
+            probe_spawn=second_spawns.append,
+        )
+        self.addCleanup(second.close)
+        second.refresh_ffmpeg_status()
+
+        self.assertEqual(second_spawns, [])
+        self.assertEqual(second.btn_ffmpeg_status.full_text, "사용 가능: FFmpeg, VMAF 미지원")
 
     def test_codec_status_follows_the_encoder_list_and_the_trial_result(self) -> None:
         """목표 인코딩 방식이 목록에 있고 시험에 성공하면 사용 가능을 보여 주는지 검증"""

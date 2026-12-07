@@ -7,6 +7,7 @@
 """
 
 from collections.abc import Callable
+from typing import cast
 
 from PyQt6.QtCore import QEvent, QObject, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QShowEvent
@@ -38,6 +39,11 @@ from src.core.encode_tag import normalize_tag_name
 from src.core.encoder_specs import get_encode_codec_family
 from src.core.quality_target import format_cq_value
 from src.gui.settings.collapsible_section import CollapsibleSection
+from src.gui.settings.execution_ffmpeg_probe import (
+    FfmpegProbeLoader,
+    FfmpegProbeThread,
+    start_probe_thread,
+)
 from src.gui.settings.execution_status import (
     STATUS_OBJECT_ERROR,
     STATUS_TOOLTIP_ACTION,
@@ -136,6 +142,10 @@ _SPEED_BUTTON_LABEL: str = "시스템 자동 감지"
 _SPEED_BUTTON_ICON: str = "search"
 _TRIAL_POLL_INTERVAL_MS: int = 200
 _STATUS_PENDING_TEXT: str = "FFmpeg 상태: 확인 전"
+# - 확인이 진행되는 동안의 문구. 결과를 알 수 없으므로 정상, 오류 어느 쪽도 아닌 중립 상태로 둠
+_STATUS_CHECKING_TEXT: str = "FFmpeg 상태 확인 중"
+_STATUS_CHECKING_TOOLTIP: str = "FFmpeg 실행 파일의 버전과 인코더, 필터를 확인하는 중입니다."
+_STATUS_CHECKING_ICON: str = "info"
 _STATUS_TOOLTIP: str = STATUS_TOOLTIP_ACTION
 _BASELINE_LINK_TEXT: str = "판별 기준에서 변경"
 _TOOLTIP_PROTECT_DELTA: str = (
@@ -176,9 +186,16 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
         parent: QWidget | None = None,
         probe: Callable[[str], FfmpegCapability] = probe_ffmpeg_capability,
         trial: EncoderTrialCache = SHARED_ENCODER_TRIAL_CACHE,
+        probe_spawn: Callable[[FfmpegProbeThread], None] | None = None,
     ) -> None:
         super().__init__(parent)
-        self._probe: Callable[[str], FfmpegCapability] = probe
+        # - 시험에 주입한 실행기를 쓰고, 없으면 배경 스레드로 띄움. 기본 인자에 함수 개체를 묶으면 시험이 바꿀 수 없음
+        self._ffmpeg_probe: FfmpegProbeLoader = FfmpegProbeLoader(
+            probe,
+            spawn=probe_spawn if probe_spawn is not None else start_probe_thread,
+            parent=self,
+        )
+        self._ffmpeg_probe.ready.connect(self._on_probe_ready)
         self._trial: EncoderTrialCache = trial
         self._trial_poll: QTimer = QTimer(self)
         self._trial_poll.setSingleShot(True)
@@ -186,6 +203,7 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
         self._trial_poll.timeout.connect(self._refresh_codec_status)
         self._loading: bool = True
         self._probed_path: str | None = None
+        self._pending_status: bool = False
         self._capability: FfmpegCapability | None = None
         self._tag_name: str = cfg.encode_tag_name
         self._policy_hidden: set[str] = set()
@@ -496,7 +514,9 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             pad_right=0,
         )
         self._set_name_conflict_warning_icon(palette)
-        if self._capability is not None:
+        if self._pending_status:
+            self._set_pending_status()
+        elif self._capability is not None:
             self._set_status(self._capability, palette)
 
     def _set_name_conflict_warning_icon(self, palette: ThemePalette | None = None) -> None:
@@ -595,20 +615,64 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
         for row in self.rows.values():
             row.set_hint_visible(visible)
 
-    def refresh_ffmpeg_status(self) -> None:
-        """FFmpeg 경로를 확인해 상태 배지를 갱신. 사용할 수 없으면 고급 설정을 펼침"""
+    def refresh_ffmpeg_status(self, *, force: bool = False) -> None:
+        """FFmpeg 경로를 확인해 상태 배지를 갱신. 사용할 수 없으면 고급 설정을 펼침
+
+        - 확인 결과가 캐시에 있으면 바로 적용하고, 없으면 화면 스레드를 막지 않도록 배경에서 확인
+        - 경로가 같고 이미 확인한 상태면 다시 시작하지 않음
+        - 새 확인을 시작하면 이전 세대의 결과는 버림
+        - 경로가 그대로면 이전 결과를 남겨 다시 확인하는 동안 목록이 넓어지지 않게 함
+        """
         path = self.edit_ffmpeg.text().strip()
-        capability = self._probe(path)
+        path_changed = path != self._probed_path
+        if not force and not path_changed and (
+            self._pending_status or self._capability is not None
+        ):
+            return
+        cached = self._ffmpeg_probe.cached(path)
+        if not force and cached is not None:
+            self._apply_capability(path, cached)
+            return
+        self._probed_path = path
+        if path_changed:
+            self._capability = None
+        self._pending_status = True
+        self._set_pending_status()
+        self._refresh_codec_status()
+        self._ffmpeg_probe.start(path)
+
+    def _on_probe_ready(self, path: str, capability: object) -> None:
+        """배경 확인 결과를 화면 스레드에서 적용. 그사이 경로가 바뀌었으면 버림"""
+        if path != self._probed_path:
+            return
+        self._apply_capability(path, cast("FfmpegCapability", capability))
+
+    def _apply_capability(self, path: str, capability: FfmpegCapability) -> None:
+        """확인 결과를 상태 배지와 목표 인코딩 방식 줄에 반영하고, 쓸 수 없으면 고급 설정을 펼침"""
         self._probed_path = path
         self._capability = capability
+        self._pending_status = False
         self._set_status(capability)
         if not capability.usable and self.section_advanced is not None:
             self.section_advanced.set_expanded(True)
         self._refresh_codec_status()
 
+    def _set_pending_status(self) -> None:
+        """확인 중에는 결과를 알 수 없으므로 중립 색과 짧은 문구로 둠"""
+        active = get_active_palette()
+        self.btn_ffmpeg_status.set_full_text(_STATUS_CHECKING_TEXT)
+        self.btn_ffmpeg_status.set_tooltip_text(_STATUS_CHECKING_TOOLTIP)
+        self.btn_ffmpeg_status.setIcon(
+            get_icon(_STATUS_CHECKING_ICON, color=active.text_secondary, size=RESET_ICON_SIZE)
+        )
+        self.btn_ffmpeg_status.setProperty("statusKind", "")
+        self.btn_ffmpeg_status.setAccessibleName(f"FFmpeg 상태, {_STATUS_CHECKING_TEXT}")
+        _repolish(self.btn_ffmpeg_status)
+        self.btn_ffmpeg_status.refresh_text()
+
     def _on_status_badge_clicked(self) -> None:
         """상태 배지를 누르면 지금 상태를 다시 확인하고 고급 설정을 펼침"""
-        self.refresh_ffmpeg_status()
+        self.refresh_ffmpeg_status(force=True)
         if self.section_advanced is not None:
             self.section_advanced.set_expanded(True)
 

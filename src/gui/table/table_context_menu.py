@@ -10,8 +10,11 @@ from PyQt6.QtWidgets import QMenu, QWidget
 from src.core.models import VideoEvaluation
 from src.core.settings.shortcuts import RESET_COLUMNS_TEXT
 from src.gui.menus.manual_target_menu import (
+    MANUAL_TARGET_CLEAR_ALL_LABEL,
+    MANUAL_TARGET_CLEAR_ALL_TIP,
     MANUAL_TARGET_MENU_TITLE,
     fill_manual_target_menu,
+    menu_text,
 )
 from src.gui.menus.scale_algorithm_menu import (
     SCALE_ALGORITHM_MENU_TITLE,
@@ -22,6 +25,7 @@ from src.gui.styles.palettes import ThemePalette
 from src.gui.table.column_filter_popover import ColumnFilterPopover
 from src.gui.table.filter_header_view import FilterHeaderView
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
+from src.gui.table.table_clear_all_hook import clear_all_hook_of
 from src.gui.table.table_command_actions import copy_ffmpeg_commands
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.table_tooltips import scale_override_for
@@ -374,6 +378,13 @@ def show_row_context_menu(
         lambda value: apply_scale_algorithm(targets, value),
         override_of=scale_override_for,
     )
+    # - 두 하위 메뉴 밖에 두어 이름과 위치가 출력 해상도뿐 아니라 세 지정을 모두 해제함을 드러냄
+    hook = clear_all_hook_of(view)
+    clear_act = QAction(menu_text(MANUAL_TARGET_CLEAR_ALL_LABEL, hook.shortcut_key), menu)
+    clear_act.setToolTip(MANUAL_TARGET_CLEAR_ALL_TIP)
+    clear_act.setStatusTip(MANUAL_TARGET_CLEAR_ALL_TIP)
+    clear_act.triggered.connect(lambda _checked=False: hook.trigger())
+    menu.addAction(clear_act)
     menu.addSeparator()
     vr_act = QAction(_VR_PROTECT_LABEL, menu)
     vr_act.setCheckable(True)

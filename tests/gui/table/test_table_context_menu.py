@@ -11,14 +11,18 @@ from PyQt6.QtWidgets import QApplication, QMenu, QWidget
 
 from src.core.config import ClassifierConfig
 from src.core.models import VideoEvaluation
-from src.core.settings.shortcuts import RESET_COLUMNS_TEXT
+from src.core.settings.shortcuts import DEFAULT_SHORTCUTS, RESET_COLUMNS_TEXT
 from src.core.smart_action import SmartAction
-from src.gui.menus.manual_target_menu import MANUAL_TARGET_MENU_TITLE
+from src.gui.menus.manual_target_menu import (
+    MANUAL_TARGET_CLEAR_ALL_LABEL,
+    MANUAL_TARGET_MENU_TITLE,
+)
 from src.gui.menus.scale_algorithm_menu import SCALE_ALGORITHM_MENU_TITLE
 from src.gui.table.column_filter_popover import ColumnFilterPopover
 from src.gui.table.column_filters import ColumnFilterRule
 from src.gui.table.filter_header_view import FilterHeaderView
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
+from src.gui.table.table_clear_all_hook import clear_all_hook_of
 from src.gui.table.table_command_actions import COPIED_NOTICE, NO_COMMAND_NOTICE
 from src.gui.table.table_context_menu import (
     add_menu_action,
@@ -72,6 +76,10 @@ class _Host(QWidget):
         self.hidden: set[int] = set()
         self.calls: list[tuple[str, object]] = []
         self.viewport_widget = QWidget()
+        # - 직접 지정 모두 해제 배관은 표 뷰 밖에 있으므로 테스트 호스트가 직접 등록
+        clear_all_hook_of(self).set_handler(
+            lambda: self.calls.append(("clear_all", None))
+        )
 
     def isColumnHidden(self, column: int, /) -> bool:
         return column in self.hidden
@@ -218,6 +226,8 @@ class TestHeaderContextMenu(unittest.TestCase):
 
 _FFMPEG_COPY_SINGLE = "FFmpeg 명령 복사"
 _FFMPEG_COPY_MULTI = "선택한 2개 FFmpeg 명령 복사"
+# - 우클릭 메뉴의 직접 지정 모두 해제 항목은 라벨 뒤에 단축키를 탭으로 붙여 표시
+_CLEAR_ALL_ENTRY = f"{MANUAL_TARGET_CLEAR_ALL_LABEL}\t{DEFAULT_SHORTCUTS['manual_target.clear_all']}"
 
 
 class TestRowContextMenu(unittest.TestCase):
@@ -259,6 +269,7 @@ class TestRowContextMenu(unittest.TestCase):
                 "선택 항목 예외 규칙에 추가",
                 MANUAL_TARGET_MENU_TITLE,
                 SCALE_ALGORITHM_MENU_TITLE,
+                _CLEAR_ALL_ENTRY,
                 "VR 영상으로 보호",
                 "여백 잘라내기 제외",
             ],
@@ -268,7 +279,14 @@ class TestRowContextMenu(unittest.TestCase):
                 action.trigger()
         self.assertEqual(
             self.host.calls,
-            [("play", targets), ("reveal", self.clicked), ("names", targets), ("paths", targets), ("add_exc", targets)],
+            [
+                ("play", targets),
+                ("reveal", self.clicked),
+                ("names", targets),
+                ("paths", targets),
+                ("add_exc", targets),
+                ("clear_all", None),
+            ],
         )
 
     def test_multiple_targets_use_counts_and_removal_entry(self) -> None:
@@ -290,6 +308,7 @@ class TestRowContextMenu(unittest.TestCase):
                 "선택한 3개 항목을 예외 규칙에서 제거",
                 MANUAL_TARGET_MENU_TITLE,
                 SCALE_ALGORITHM_MENU_TITLE,
+                _CLEAR_ALL_ENTRY,
                 "VR 영상으로 보호",
                 "여백 잘라내기 제외",
             ],

@@ -41,6 +41,7 @@ from src.gui.menus.manual_target_menu import (
 from src.gui.menus.menu_bar import MainMenuController
 from src.gui.menus.scale_algorithm_menu import fill_scale_algorithm_menu
 from src.gui.table.column_layout_state import capture_column_state, restore_column_state
+from src.gui.table.table_clear_all_hook import clear_all_hook_of
 from src.gui.table.table_context_menu import apply_scale_algorithm
 from src.gui.table.table_tooltips import scale_override_for
 from src.gui.table.video_table_view import VideoTableView
@@ -203,6 +204,9 @@ class ShortcutsController:
                 [QKeySequence(key) for key in self._keys_for(spec.action_id, effective)]
             )
         self._host.table_view.set_play_shortcut(effective[_PLAY_ID])
+        clear_all_hook_of(self._host.table_view).set_shortcut_key(
+            effective[_CLEAR_ALL_ID]
+        )
         self._apply_tooltips(effective)
         self._host.menu.set_shortcut_keys(effective)
         self._host.dialogs.sync_shortcuts(effective)
@@ -469,8 +473,6 @@ class ShortcutsController:
             return host.refresh_folder
         if action_id == "edit.clear_column_filters":
             return host.clear_column_filters
-        if action_id == _CLEAR_ALL_ID:
-            return host.clear_manual_targets
         if action_id == _COMPARE_ID:
             return host.toggle_compare
         if action_id == "manual_target.open_menu":

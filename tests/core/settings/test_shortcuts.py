@@ -145,6 +145,13 @@ class BackgroundShortcutTests(unittest.TestCase):
 class ShortcutLabelTests(unittest.TestCase):
     """열 복원 명령의 표시명과 설명이 동작(너비, 표시, 순서)과 일치하는지 검증"""
 
+    def test_clear_all_spec_uses_the_short_label(self) -> None:
+        """직접 지정 모두 해제 명령이 출력 해상도에 한정되지 않는 짧은 표시명을 쓰는지 검증"""
+        spec = next(spec for spec in SHORTCUT_SPECS if spec.action_id == "manual_target.clear_all")
+        self.assertEqual(spec.group_key, "manual_target")
+        self.assertEqual(spec.label, "직접 지정 모두 해제")
+        self.assertEqual(spec.default_key, "Ctrl+Shift+0")
+
     def test_reset_columns_spec_describes_width_visibility_and_order(self) -> None:
         spec = next(spec for spec in SHORTCUT_SPECS if spec.action_id == "view.reset_columns")
         self.assertEqual(spec.label, "기본 열 너비, 표시, 순서 복원")

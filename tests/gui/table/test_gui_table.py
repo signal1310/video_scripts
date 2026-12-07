@@ -63,7 +63,7 @@ class TestResolutionShortcutsAndHistory(GuiTestCase):
         return mw, work.name
 
     def test_shift_digit_press_triggers_its_action_through_symbol_key(self) -> None:
-        """US 자판에서 Ctrl+Shift+0을 누르면 기호 키 이벤트로 도착해도 출력 해상도 직접 지정 모두 해제가 한 번 실행됨을 검증"""
+        """US 자판에서 Ctrl+Shift+0을 누르면 기호 키 이벤트로 도착해도 직접 지정 모두 해제가 한 번 실행됨을 검증"""
         mw, _ = self._build_window()
         mw.show()
         self.addCleanup(mw.close)

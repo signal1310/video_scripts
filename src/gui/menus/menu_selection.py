@@ -1,4 +1,4 @@
-"""선택 영상 조작(미리 보기 설정, 복사), 예외 규칙, 출력 해상도 지정, 크기 조절 방식 지정 항목을 편집 메뉴 끝에 조립하는 모듈"""
+"""선택 영상 조작(미리 보기 설정, 복사), 예외 규칙, 출력 해상도 지정, 크기 조절 방식 지정, 직접 지정 모두 해제 항목을 편집 메뉴 끝에 조립하는 모듈"""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -6,7 +6,11 @@ from dataclasses import dataclass
 from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import QMenu
 
-from src.gui.menus.manual_target_menu import MANUAL_TARGET_MENU_TITLE
+from src.gui.menus.manual_target_menu import (
+    MANUAL_TARGET_CLEAR_ALL_LABEL,
+    MANUAL_TARGET_CLEAR_ALL_TIP,
+    MANUAL_TARGET_MENU_TITLE,
+)
 from src.gui.menus.menu_base import MenuContext
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
 from src.gui.menus.scale_algorithm_menu import SCALE_ALGORITHM_MENU_TITLE
@@ -23,6 +27,7 @@ class SelectionActions:
     act_remove_exception: QAction
     manual_target_menu: QMenu
     scale_algorithm_menu: QMenu
+    act_clear_manual_targets: QAction
 
 
 def build_selection_actions(
@@ -82,6 +87,15 @@ def build_selection_actions(
     assert scale_algorithm_menu is not None
     scale_algorithm_menu.aboutToShow.connect(on_scale_algorithm_about_to_show)
     ctx.register_icon(scale_algorithm_menu, "sliders")
+    # - 두 하위 메뉴 밖에 두어 이름과 위치가 출력 해상도뿐 아니라 세 지정을 모두 해제함을 드러냄
+    act_clear_manual_targets = ctx.create_action(
+        MANUAL_TARGET_CLEAR_ALL_LABEL,
+        callbacks.on_clear_manual_targets,
+        action_id="manual_target.clear_all",
+        icon_name="x",
+        status_tip=MANUAL_TARGET_CLEAR_ALL_TIP,
+    )
+    menu.addAction(act_clear_manual_targets)
     return SelectionActions(
         act_preview_settings=act_preview_settings,
         act_copy_names=act_copy_names,
@@ -90,4 +104,5 @@ def build_selection_actions(
         act_remove_exception=act_remove_exception,
         manual_target_menu=manual_target_menu,
         scale_algorithm_menu=scale_algorithm_menu,
+        act_clear_manual_targets=act_clear_manual_targets,
     )

@@ -7,7 +7,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtWidgets import QApplication, QMainWindow
 
-from src.gui.menus.manual_target_menu import MANUAL_TARGET_MENU_TITLE
+from src.gui.menus.manual_target_menu import (
+    MANUAL_TARGET_CLEAR_ALL_LABEL,
+    MANUAL_TARGET_MENU_TITLE,
+)
 from src.gui.menus.menu_base import MenuContext
 from src.gui.menus.menu_edit import build_edit_menu
 from src.gui.menus.menu_selection import build_selection_actions
@@ -53,6 +56,27 @@ class SelectionActionsTests(unittest.TestCase):
         """파일명 복사 항목이 콜백을 호출하는지 검증"""
         self.actions.act_copy_names.trigger()
         self.assertEqual(self.fired, ["copy"])
+
+    def test_clear_all_sits_below_both_submenus_and_outside_them(self) -> None:
+        """직접 지정 모두 해제가 두 하위 메뉴 밖 편집 메뉴에 그 아래로 붙는지 검증"""
+        index = self.edit_texts.index(MANUAL_TARGET_CLEAR_ALL_LABEL)
+        self.assertEqual(self.edit_texts[index - 1], SCALE_ALGORITHM_MENU_TITLE)
+        manual_submenu = self.actions.manual_target_menu
+        self.assertNotIn(MANUAL_TARGET_CLEAR_ALL_LABEL, [a.text() for a in manual_submenu.actions()])
+        scale_submenu = self.actions.scale_algorithm_menu
+        self.assertNotIn(MANUAL_TARGET_CLEAR_ALL_LABEL, [a.text() for a in scale_submenu.actions()])
+
+    def test_clear_all_action_calls_its_callback(self) -> None:
+        """직접 지정 모두 해제 항목이 콜백을 호출하는지 검증"""
+        cleared: list[bool] = []
+        self.callbacks.on_clear_manual_targets = lambda: cleared.append(True)
+        window = QMainWindow()
+        self.addCleanup(window.deleteLater)
+        ctx = MenuContext(window)
+        edit = build_edit_menu(ctx, menu_bar_of(window), self.callbacks)
+        actions = build_selection_actions(ctx, edit.menu, self.callbacks, lambda: None, lambda: None)
+        actions.act_clear_manual_targets.trigger()
+        self.assertEqual(cleared, [True])
 
 
 if __name__ == "__main__":

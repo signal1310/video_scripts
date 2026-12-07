@@ -148,6 +148,7 @@ class MainMenuController:
         self.act_remove_exception = selection_actions.act_remove_exception
         self.manual_target_menu = selection_actions.manual_target_menu
         self.scale_algorithm_menu = selection_actions.scale_algorithm_menu
+        self.act_clear_manual_targets = selection_actions.act_clear_manual_targets
 
         self._busy: bool = False
         self._has_selection: bool = False
@@ -290,6 +291,7 @@ class MainMenuController:
         self.act_remove_exception.setEnabled(idle and sel_ok)
         self.manual_target_menu.setEnabled(idle)
         self.scale_algorithm_menu.setEnabled(idle)
+        self.act_clear_manual_targets.setEnabled(idle)
         self.act_undo.setEnabled(idle and self._can_undo)
         self.act_redo.setEnabled(idle and self._can_redo)
         self.act_restore_selection.setEnabled(idle and self._can_restore_selection)
@@ -366,7 +368,6 @@ class MainMenuController:
             self.manual_target_menu,
             self._callbacks.get_selected_evaluations(),
             self._callbacks.on_set_manual_target,
-            on_clear_all=self._callbacks.on_clear_manual_targets,
             shortcuts=self._shortcut_keys,
         )
 

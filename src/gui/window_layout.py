@@ -58,6 +58,7 @@ from src.gui.table.column_sizing import (
     apply_compact_mode,
     auto_fit_visible_columns,
 )
+from src.gui.table.table_clear_all_hook import clear_all_hook_of
 from src.gui.table.table_grouping_coordinator import (
     RowGroupingCoordinator,
     attach_row_grouping,
@@ -263,6 +264,7 @@ def build_main_window_widgets(
     table_view.exception_keywords_added.connect(callbacks.on_append_exceptions)
     table_view.exception_keywords_removed.connect(callbacks.on_remove_exceptions)
     table_view.manual_target_requested.connect(callbacks.on_manual_targets_requested)
+    clear_all_hook_of(table_view).set_handler(callbacks.on_manual_targets_cleared)
     table_view.selection_changed.connect(callbacks.on_selection_changed)
     table_view.analyze_fast_requested.connect(callbacks.on_analyze_fast)
     table_view.analyze_full_requested.connect(callbacks.on_analyze_full)

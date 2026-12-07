@@ -769,17 +769,20 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
             {normalize_root_key(work.name): {"big.mp4": "720p"}},
         )
 
-        # - 단축키 표시가 탭 뒤에 붙으므로 라벨 부분으로 항목을 찾음
+        # - 직접 지정 모두 해제는 해상도 하위 메뉴 안이 아니라 편집 메뉴에서 두 하위 메뉴 옆에 있음
         items = {
             action.text().split("\t")[0]: action
             for action in mw.menu.manual_target_menu.actions()
             if not action.isSeparator()
         }
         self.assertTrue(items["720p (1280x720)"].isChecked())
-        self.assertTrue(items["직접 지정 모두 해제"].isEnabled())
+        self.assertNotIn("직접 지정 모두 해제", items)
+        clear_all = mw.menu.act_clear_manual_targets
+        self.assertEqual(clear_all.text(), "직접 지정 모두 해제")
+        self.assertTrue(clear_all.isEnabled())
         applied = mw.current_report
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
-            items["직접 지정 모두 해제"].trigger()
+            clear_all.trigger()
         deadline = time.monotonic() + ASYNC_WAIT_SECONDS
         while mw.current_report is applied and time.monotonic() < deadline:
             _APP.processEvents()
@@ -821,6 +824,41 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
 
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
             mw.manual_targets.clear()
+        self.assertEqual(load_manual_target_store({}), {})
+
+    def test_row_menu_clear_all_reaches_the_window(self) -> None:
+        """우클릭 메뉴의 직접 지정 모두 해제가 창이 등록한 배관을 거쳐 편집 메뉴와 같은 동작을 함을 검증"""
+        from src.gui.table.table_clear_all_hook import clear_all_hook_of
+        from src.service.session import normalize_root_key
+
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        isolate_app_state(self, work.name)
+        clf = VideoClassifier(root_dir=work.name)
+        videos = [make_video(filename="big.mp4", vid_kbps=9000, vid_size_MB=500.0, duration=120.0)]
+        DEFAULT_CACHE_REGISTRY.put(work.name, TableCache(work.name, videos, include_keyframe=True))
+        mw = MainWindow(classifier=clf)
+        self.addCleanup(mw.close)
+        mw.apply_report(clf.get_summary_report(ensure_keyframe=False))
+        self.assertEqual(
+            load_manual_target_store({}),
+            {},
+        )
+
+        mw.table_view.selectAll()
+        mw.table_view.set_manual_target_for(None, "720p")
+        self.assertEqual(
+            load_manual_target_store({}),
+            {normalize_root_key(work.name): {"big.mp4": "720p"}},
+        )
+
+        hook = clear_all_hook_of(mw.table_view)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            self.assertTrue(hook.trigger())
+        deadline = time.monotonic() + ASYNC_WAIT_SECONDS
+        while load_manual_target_store({}) and time.monotonic() < deadline:
+            _APP.processEvents()
+            time.sleep(0.01)
         self.assertEqual(load_manual_target_store({}), {})
 
     def test_manual_target_skips_exception_rows_until_auto_clears_them(self) -> None:

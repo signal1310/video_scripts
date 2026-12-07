@@ -27,6 +27,9 @@ ENCODE_DESIGNATION_TIP: str = (
     "인코딩이 끝나거나 다시 누르면 해제됩니다."
 )
 MANUAL_TARGET_CLEAR_ALL_LABEL: str = "직접 지정 모두 해제"
+MANUAL_TARGET_CLEAR_ALL_TIP: str = (
+    "출력 해상도, 크기 조절 방식, 인코딩 지정을 모두 해제합니다."
+)
 FRAME_CANDIDATES_LABEL: str = "화질 분석 후보 적용"
 FRAME_CANDIDATE_SUFFIX: str = " (축소 후보)"
 FRAME_CANDIDATES_TIP: str = (
@@ -233,5 +236,9 @@ def fill_manual_target_menu(
             menu_text(MANUAL_TARGET_CLEAR_ALL_LABEL, keys.get("manual_target.clear_all", "")),
             menu,
         )
+        # - 하위 메뉴 안에서는 해상도만 지우는 것으로 읽히므로 편집 메뉴와 우클릭 메뉴는
+        #   이 항목을 두 하위 메뉴 옆에 두고, 단축키 팝업만 이 자리를 그대로 씀
+        clear_act.setToolTip(MANUAL_TARGET_CLEAR_ALL_TIP)
+        clear_act.setStatusTip(MANUAL_TARGET_CLEAR_ALL_TIP)
         clear_act.triggered.connect(lambda _checked=False: on_clear_all())
         menu.addAction(clear_act)

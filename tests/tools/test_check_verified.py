@@ -220,7 +220,7 @@ class MainVerificationFlowTests(unittest.TestCase):
             return CommandResult(spec=spec, returncode=self.retry_returncode, output=output, elapsed_sec=0.1, timed_out=False)
         if spec.label.startswith("shard"):
             self.shard_calls.append(spec.label)
-            output = "Ran 3 tests in 0.1s\nOK" if self.shard_returncode == 0 else "FAILED (failures=1)"
+            output = "Ran 3 tests in 0.1s\nOK" if self.shard_returncode == 0 else "FAIL: test_x (tests.test_one.A)\nRan 3 tests in 0.1s\nFAILED (failures=1)"
             return CommandResult(spec=spec, returncode=self.shard_returncode, output=output, elapsed_sec=0.1, timed_out=False)
         return CommandResult(spec=spec, returncode=0, output="", elapsed_sec=0.0, timed_out=False)
 

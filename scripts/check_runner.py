@@ -3,6 +3,7 @@
 - `scripts/check.ps1`에서 호출. 인자는 저장소 루트와 상세 출력 여부(`--verbose`)
 - 로그는 Git 공용 디렉터리(`git rev-parse --git-common-dir`) 아래에 둬서 작업 트리가 달라도 같은 위치를 봄
 - 실패한 샤드의 테스트는 한 번만 재실행. 재실행에 모두 통과하면 간헐 실패로 보고 통과 처리하며 장부에 확정 기록(`--no-retry`는 재실행하지 않음)
+  - 샤드 요약의 실패 수와 파싱한 테스트 id 수가 다르거나, 픽스처/임포트 실패 줄이 섞이거나, 샤드가 죽었으면 빠진 실패가 생기므로 그 샤드는 모듈 전체로 재실행하고 장부에 확정하지 않음
 - 실패한 테스트는 간헐 실패 장부(`flaky_ledger.py`)에 쌓고, 같은 트리가 다음 실행에서 통과하면 간헐 실패로 확정해 알림. `--flaky-report`는 장부 집계를 출력
 - 실행 끝에 열린 확정 백로그가 임계값 이상이면 정리 루틴 안내 한 줄을 덧붙임(종료 코드에는 영향 없음)
 - 전체 검사가 스킵 없이 통과하면 작업 트리 지문과 환경 지문을 검증 기록으로 남기고, 같은 지문이면 전체 검사를 생략
@@ -32,10 +33,10 @@ REPO_ROOT: pathlib.Path = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.flaky_ledger import (  # noqa: E402
+    FAIL_ID_RE,
     LEDGER_FILE_NAME,
     confirm_passed_tree,
     confirm_retried_tests,
-    failed_test_ids,
     format_report,
     import_failure_logs,
     read_events,
@@ -79,6 +80,12 @@ RUFF_VIOLATIONS_EXIT_CODE: int = 1
 TEST_SUMMARY_RE: re.Pattern[str] = re.compile(r"^Ran (\d+) tests?", re.MULTILINE)
 FAULT_TIMEOUT_RE: re.Pattern[str] = re.compile(r"^Timeout \(\d+:\d{2}:\d{2}\)!", re.MULTILINE)
 FAIL_LINE_RE: re.Pattern[str] = re.compile(r"^(?:FAIL|ERROR): .+$", re.MULTILINE)
+# - 모듈별 실행이 끝날 때 남는 unittest 요약 줄. 샤드는 모듈을 하나씩 돌리므로 여러 줄일 수 있음
+FAILED_SUMMARY_RE: re.Pattern[str] = re.compile(r"^FAILED \([^)\n]*\)\s*$", re.MULTILINE)
+SUMMARY_COUNT_RE: re.Pattern[str] = re.compile(r"(?:failures|errors)=(\d+)")
+# - 개별 재실행 대상이 될 수 없는 머리 줄. 픽스처 실패나 임포트 실패는 모듈 전체로만 재현됨
+FIXTURE_LABELS: frozenset[str] = frozenset({"setUpClass", "tearDownClass", "setUpModule", "tearDownModule"})
+LOADER_FAILED_CLASS: str = "unittest.loader._FailedTest"
 EXIT_LABELS: dict[int, str] = {
     0x1: "테스트 실패 또는 처리되지 않은 예외",
     0xFFFFFFFF: "바깥에서 강제 종료되었을 수 있음(Stop-Process 등)",
@@ -96,6 +103,8 @@ COVERAGE_DATA_NAME: str = ".coverage"
 # - 재실행은 실패한 테스트만 다시 돌리므로 커버리지도 샤드와 같은 병렬 디렉터리에 별도 파일로 남겨 합치기 대상에 넣음
 RETRY_LABEL: str = "간헐 실패 재실행"
 RETRY_WARNING_HEADER: str = "간헐 실패 통과(같은 트리에서 재실행 1회에 통과, 장부에 기록함):"
+# - id를 뽑지 못해 모듈 전체로 재실행한 경우는 테스트 id가 없어 장부에 확정할 수 없음. 기록하지 않았다는 점을 헤더에 밝힘
+RETRY_WARNING_HEADER_MODULES: str = "간헐 실패 통과(같은 트리에서 모듈 전체 재실행 1회에 통과, 장부에 기록하지 않음):"
 RETRY_FAILED_NOTE: str = "재실행 1회를 시도했지만 아래 테스트가 계속 실패함"
 SHARD_WRAPPER: str = (
     "import faulthandler, json, os, sys, time, unittest\n"
@@ -717,18 +726,54 @@ def run_all(
     return results
 
 
-def retry_targets(failed_shards: Sequence[CommandResult]) -> tuple[list[str], list[str]]:
-    """실패한 샤드의 재실행 대상. (실패 테스트 id, id를 못 뽑은 샤드의 모듈)
+def failure_summary_count(output: str) -> int | None:
+    """샤드 출력의 unittest 요약 줄(`FAILED (...)`)이 보고한 실패와 오류 수의 합. 샤드는 모듈을 하나씩 실행하므로 요약을 합산하고, 요약이 없으면 None"""
+    summaries = FAILED_SUMMARY_RE.findall(output)
+    return sum(int(count) for summary in summaries for count in SUMMARY_COUNT_RE.findall(summary)) if summaries else None
 
-    - 출력에서 실패한 테스트 id를 우선 뽑고, 프로세스 강제 종료처럼 id가 없는 샤드는 모듈 목록으로 재실행
+
+def test_id_from_line(line: str) -> str | None:
+    """`FAIL:`/`ERROR:` 머리 줄 하나에서 개별 재실행할 수 있는 테스트 id. 픽스처 실패나 로더 실패는 None
+
+    - `ERROR: setUpClass (pkg.mod.Class)`와 `unittest.loader._FailedTest`는 테스트 id가 아니라 재실행 대상이 될 수 없음
+    """
+    match = FAIL_ID_RE.match(line)
+    if match is None:
+        return None
+    name, owner = match.group(1), match.group(2)
+    return None if name in FIXTURE_LABELS or owner.endswith(LOADER_FAILED_CLASS) else f"{owner}.{name}"
+
+
+def retryable_test_ids(result: CommandResult) -> list[str] | None:
+    """샤드 하나를 실패 테스트 id만으로 재실행해도 되는지 판정. id 목록 또는 None(모듈 전체 재실행)
+
+    - id로만 재실행하면 파싱에서 빠진 실패는 다시 돌지 않고, 재실행 통과만 보고 전체 통과로 처리되어 진짜 실패가 간헐 실패로 섞임
+    - 요약의 `N+M`과 구분되는 `FAIL:`/`ERROR:` 머리 줄 수가 같고 모든 머리 줄이 실행 가능한 테스트 id일 때만 id 재실행
+    - 픽스처/로더 실패 줄, 요약 없는 출력 잘림, 샤드 사망(`timed_out`, 샤드 안 제한 시간)은 모듈 전체로 재실행
+    """
+    if result.timed_out or result.fault_timeout or result.returncode != 1:
+        return None
+    reported = failure_summary_count(result.output)
+    headers = list(dict.fromkeys(FAIL_LINE_RE.findall(result.output)))
+    if reported is None or reported != len(headers):
+        return None
+    names = [test_id_from_line(header) for header in headers]
+    return None if None in names else [name for name in names if name]
+
+
+def retry_targets(failed_shards: Sequence[CommandResult]) -> tuple[list[str], list[str]]:
+    """실패한 샤드의 재실행 대상. (실패 테스트 id, id만으로 재실행할 수 없어 모듈 목록으로 재실행할 샤드의 모듈)
+
+    - 출력에서 실패한 테스트 id를 모두 뽑았고 샤드 요약의 실패 수와 일치하면 id로 재실행
+    - 프로세스 강제 종료나 출력 잘림처럼 id를 다 뽑았는지 확인할 수 없으면 모듈 전체로 재실행
     - 샤드 사이 중복은 한 번만. 두 목록을 이어 하나의 프로세스로 실행
     """
     ids: list[str] = []
     modules: list[str] = []
     seen: set[str] = set()
     for res in failed_shards:
-        found = failed_test_ids(res.output)
-        target = ids if found else modules
+        found = retryable_test_ids(res)
+        target = ids if found is not None else modules
         for name in found or list(res.spec.modules):
             if name not in seen:
                 seen.add(name)
@@ -925,10 +970,11 @@ def _run_checks(argv: Sequence[str] | None = None) -> int:
         print(coverage_results[-1].spec.label, flush=True)
         _print_text(coverage_results[-1].output)
     if retried_pass:
-        # - 재실행에 통과한 테스트를 장부에 바로 확정하고, 긴 출력에 묻히지 않게 눈에 띄는 블록으로 알림
+        # - 재실행에 통과한 테스트 id만 장부에 확정. 모듈 이름은 테스트가 아니므로 확정 사건으로 남기지 않음
         if fingerprint is not None and last_path is not None:
             confirm_retried_tests(last_path.parent / LEDGER_FILE_NAME, fingerprint.tree, retried_ids, datetime.now())
-        _print_text(RETRY_WARNING_HEADER)
+        # - 긴 출력에 묻히지 않게 눈에 띄는 블록으로 알림. 모듈 재실행만 있었으면 장부 기록이 없다는 점도 밝힘
+        _print_text(RETRY_WARNING_HEADER if retried_ids else RETRY_WARNING_HEADER_MODULES)
         _print_text("\n".join(f"  {name}" for name in [*retried_ids, *retried_modules]))
     if fingerprint is not None and verified_dir is not None:
         if retried_pass and retry_result is not None:

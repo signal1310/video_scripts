@@ -22,6 +22,7 @@ from scripts.check_runner import (
     REAL_FFMPEG_ENV,
     RETRY_LABEL,
     RETRY_WARNING_HEADER,
+    RETRY_WARNING_HEADER_MODULES,
     RUFF_FIX_LABEL,
     SHARD_WRAPPER,
     TIMINGS_FILE_NAME,
@@ -682,20 +683,89 @@ class AutoRetryTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertFalse((self.log_dir / "verified").exists())
 
+    def test_shard_with_unparsed_failure_retries_modules_and_writes_no_confirmed_event(self) -> None:
+        """요약보다 id가 적은 샤드는 모듈 전체로 재실행하고 경고에 모듈을 보이며, 모듈 이름은 확정 사건으로 남기지 않는지 검증"""
+        code, out, retry_calls, ran = self._run(
+            shard_output=(
+                "FAIL: test_x (tests.test_a.A)\n"
+                "ERROR: setUpClass (tests.test_a.B)\n"
+                "Ran 2 tests\nFAILED (failures=1, errors=1)\n"
+            ),
+            shard_modules=("tests.test_a", "tests.test_b"),
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(retry_calls, [["tests.test_a", "tests.test_b"]])
+        self.assertIn(RETRY_WARNING_HEADER_MODULES, out)
+        self.assertIn("tests.test_a", out)
+        self.assertTrue(any(label.startswith("[5/5]") for label in ran))
+        confirmed = [
+            event["test"]
+            for event in read_events(self.log_dir / LEDGER_FILE_NAME)
+            if event["kind"] == KIND_CONFIRMED
+        ]
+        self.assertNotIn("tests.test_a", confirmed)
+        self.assertNotIn("tests.test_b", confirmed)
+
 
 class RetryTargetTests(unittest.TestCase):
     """재실행 대상 뽑기와 검증 기록 가능 여부 계산"""
 
     def test_ids_are_preferred_and_crashing_shards_fall_back_to_modules(self) -> None:
-        """실패 id가 있는 샤드는 id로, 없는 샤드는 모듈로 재실행 대상을 만들고 중복을 합치는지 검증"""
+        """실패 id를 모두 뽑은 샤드는 id로, 죽은 샤드는 모듈로 재실행 대상을 만들고 중복을 합치는지 검증"""
         failed = [
-            _result(output="FAIL: test_x (tests.test_a.A)\n", modules=("tests.test_a",)),
+            _result(output="FAIL: test_x (tests.test_a.A)\nRan 1 test\nFAILED (failures=1)\n", modules=("tests.test_a",)),
             _result(returncode=0xC0000409, output="", modules=("tests.test_b", "tests.test_c")),
-            _result(output="ERROR: test_y (tests.test_d.B)\n", modules=("tests.test_d",)),
+            _result(output="ERROR: test_y (tests.test_d.B)\nRan 1 test\nFAILED (errors=1)\n", modules=("tests.test_d",)),
         ]
         ids, modules = retry_targets(failed)
         self.assertEqual(ids, ["tests.test_a.A.test_x", "tests.test_d.B.test_y"])
         self.assertEqual(modules, ["tests.test_b", "tests.test_c"])
+
+    def test_shard_with_more_failures_than_parsed_ids_retries_whole_module_list(self) -> None:
+        """요약이 실패 2개를 보고하는데 id를 하나만 뽑으면 그 샤드는 모듈 전체로 재실행하는지 검증"""
+        failed = [
+            _result(
+                output=(
+                    "FAIL: test_x (tests.test_a.A)\n"
+                    "ERROR: tests.test_a (unittest.loader._FailedTest)\n"
+                    "Ran 2 tests\nFAILED (failures=1, errors=1)\n"
+                ),
+                modules=("tests.test_a", "tests.backup"),
+            )
+        ]
+        ids, modules = retry_targets(failed)
+        self.assertEqual(ids, [])
+        self.assertEqual(modules, ["tests.test_a", "tests.backup"])
+
+    def test_shard_without_summary_line_retries_whole_module_list(self) -> None:
+        """출력이 잘려 요약 줄이 없는 샤드는 id가 있어도 모듈 전체로 재실행하는지 검증"""
+        for timed_out in (False, True):
+            failed = [
+                _result(
+                    output="FAIL: test_x (tests.test_a.A)\n",
+                    modules=("tests.test_a", "tests.test_b"),
+                    timed_out=timed_out,
+                )
+            ]
+            ids, modules = retry_targets(failed)
+            self.assertEqual(ids, [])
+            self.assertEqual(modules, ["tests.test_a", "tests.test_b"])
+
+    def test_subtest_duplicate_ids_still_retry_by_id(self) -> None:
+        """subTest가 같은 id를 여러 번 보고해도 요약과 id가 맞으면 id로 재실행하는지 검증"""
+        failed = [
+            _result(
+                output=(
+                    "FAIL: test_x (tests.test_a.A) (i=1)\n"
+                    "FAIL: test_x (tests.test_a.A) (i=2)\n"
+                    "Ran 1 test\nFAILED (failures=2)\n"
+                ),
+                modules=("tests.test_a",),
+            )
+        ]
+        ids, modules = retry_targets(failed)
+        self.assertEqual(ids, ["tests.test_a.A.test_x"])
+        self.assertEqual(modules, [])
 
     def test_verified_record_needs_retry_pass_and_no_skips(self) -> None:
         """재실행이 통과하고 어디에도 스킵이 없을 때만 검증 기록을 남기는지 검증"""

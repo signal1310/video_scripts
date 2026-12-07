@@ -4,6 +4,10 @@ import os
 import unittest
 from typing import Any
 
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtWidgets import QApplication
+
 from src.core.settings.ui_state import GROUP_BY_FOLDER, GROUP_BY_NONE, UiState
 from src.gui.table.table_grouping_coordinator import (
     RowGroupingCoordinator,
@@ -11,8 +15,9 @@ from src.gui.table.table_grouping_coordinator import (
 )
 from src.gui.table.video_table_view import VideoTableView
 from tests._factories import make_eval, make_video
+from tests._gui_helpers import GuiTestCase
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+_APP = QApplication.instance() or QApplication([])
 _ROOT_DIR = "C:/work"
 
 
@@ -57,7 +62,7 @@ def _evals() -> list[Any]:
     ]
 
 
-class RowGroupingCoordinatorTests(unittest.TestCase):
+class RowGroupingCoordinatorTests(GuiTestCase):
     """실제 표 뷰에서 묶기 적용과 버튼, 메뉴 항목, 저장 상태 동기화 검증"""
 
     def setUp(self) -> None:

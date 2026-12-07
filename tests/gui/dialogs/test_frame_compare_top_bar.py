@@ -14,6 +14,7 @@ from src.core.analysis.frame_compare import resolve_compare_plan, result_target
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.gui.dialogs import frame_compare_layout as layout
 from src.gui.dialogs.frame_compare_canvas import MODE_SIDE, MODE_SPLIT, MODE_TOGGLE
+from src.gui.dialogs.frame_compare_meta import sync_target_labels
 from src.gui.dialogs.frame_compare_top_bar import TOP_HOTZONE_PX, CompareTopBar
 from src.gui.styles.palettes import LIGHT_PALETTE
 from tests._gui_helpers import GuiTestCase
@@ -277,7 +278,7 @@ class CompareTopBarTests(GuiTestCase):
             on_target=lambda _target: None,
             on_apply_output=lambda: applied.append(True),
         )
-        self.assertEqual(top.output_button.text(), "출력 -")
+        self.assertEqual(top.output_button.text(), "출력: -")
         self.assertFalse(top.output_button.isEnabled())
         self.assertFalse(top.apply_output_button.isEnabled())
         self.assertEqual(top.apply_output_button.accessibleName(), layout.APPLY_OUTPUT_NAME)
@@ -285,7 +286,7 @@ class CompareTopBarTests(GuiTestCase):
         top.set_output_state(
             "자동 (1080p)", enabled=True, action_enabled=True, tip="열기", action_tip="지정"
         )
-        self.assertEqual(top.output_button.text(), "출력 자동 (1080p)")
+        self.assertEqual(top.output_button.text(), "출력: 자동 (1080p)")
         self.assertTrue(top.output_button.isEnabled())
         self.assertEqual(top.output_button.toolTip(), "열기")
         self.assertTrue(top.apply_output_button.isEnabled())
@@ -465,6 +466,42 @@ class CompareTopBarTests(GuiTestCase):
         """확대 표시 방식 버튼이 배율 상자 안에 들어 있는지 검증"""
         self.assertEqual(self.top.magnify_button.parent(), self.top.zoom_group)
         self.assertEqual(self.top.zoom_input.parent(), self.top.zoom_group)
+
+    def test_labels_separate_the_name_from_the_value_within_a_small_width_budget(self) -> None:
+        """비교, 출력 버튼이 `라벨: 값` 모양이고 늘어난 폭이 콜론 하나 분량 이하인지 검증
+
+        - 드롭다운 항목 이름과 눈으로 갈리도록 콜론만 더하고, 상단 바 폭 예산은 거의 그대로 둠
+        """
+        plan = resolve_compare_plan(
+            source_path=__file__,
+            width=3840,
+            height=2160,
+            size_bytes=1024,
+            result=result_target("out.mp4", width=1280, height=720, size_bytes=1024),
+        )
+        self.top.rebuild_target_menu(plan)
+        target = next(t for t in plan.targets if t.key == plan.default_key)
+        sync_target_labels(
+            self.top.meta, self.top.target_button, self.stage.canvas, plan, target
+        )
+        self.top.set_output_state(
+            "자동 (1080p)", enabled=True, action_enabled=True, tip="열기", action_tip="지정"
+        )
+        _APP.processEvents()
+        self.assertEqual(self.top.target_button.text(), "비교: 인코딩 결과")
+        self.assertEqual(self.top.output_button.text(), "출력: 자동 (1080p)")
+        label_separator_px = self.top.target_button.fontMetrics().horizontalAdvance(": ")
+        new_target = self.top.target_button.sizeHint().width()
+        new_output = self.top.output_button.sizeHint().width()
+        self.top.target_button.setText(f"비교 {layout.compare_target_name(target)}")
+        self.top.output_button.setText("출력 자동 (1080p)")
+        _APP.processEvents()
+        self.assertLessEqual(
+            new_target - self.top.target_button.sizeHint().width(), label_separator_px
+        )
+        self.assertLessEqual(
+            new_output - self.top.output_button.sizeHint().width(), label_separator_px
+        )
 
     def test_row1_fits_a_narrow_korean_window(self) -> None:
         """한글 720px 폭 창에서도 1줄 고정 조작이 넘치지 않는지 측정으로 검증(오프스크린은 글자가 네모)

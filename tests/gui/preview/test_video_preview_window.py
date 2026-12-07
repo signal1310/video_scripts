@@ -1231,7 +1231,7 @@ class SingleWindowCompareTests(GuiTestCase):
         assert view is not None
         evaluation = make_eval(make_video(filename="clip.mp4"))
         window.sync_compare_report(make_report([evaluation]))
-        self.assertEqual(view._top.output_button.text(), "출력 자동")
+        self.assertEqual(view._top.output_button.text(), "출력: 자동")
 
     def test_compare_mode_forwards_unhandled_keys_to_the_main_window(self) -> None:
         """비교 뷰가 쓰지 않는 전역 키가 메인 창 명령으로 넘어가는지 검증"""

@@ -46,6 +46,7 @@ from src.gui.controllers.encode_controller import EncodeController
 from src.gui.controllers.encode_item_actions import EncodeItemActions, notify_text
 from src.gui.controllers.encode_result_feed import SHOWN_STATES, ResultFeed
 from src.gui.controllers.encode_worker import BatchFinished
+from src.gui.controllers.manual_target_reload import ManualTargetReloader
 from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.diagnostics_qt import note_event
 from src.gui.dialogs.encode_confirm_dialogs import ask_close
@@ -123,6 +124,7 @@ class EncodeCoordinator:
         on_ready_to_close: Callable[[], object],
         completion: CompletionFlow | None = None,
         compare_files: CompareOpener | None = None,
+        manual_reload: ManualTargetReloader | None = None,
     ) -> None:
         self._parent: QWidget = parent
         self._session: SessionCoordinator = session
@@ -147,6 +149,12 @@ class EncodeCoordinator:
         self._capability_cache: tuple[str, FfmpegCapability] | None = None
         self._progress_window: EncodeProgressWindow | None = None
         self._results: ResultFeed = ResultFeed(self._history, self._ensure_progress_window)
+        # - 완료 이벤트마다 두 지정 맵을 다시 읽되, 읽기는 워커 스레드가 맡고 적용 뒤에 화면을 갱신
+        self._manual_reload: ManualTargetReloader = (
+            manual_reload
+            if manual_reload is not None
+            else ManualTargetReloader(session, on_applied=self._notify_changed)
+        )
         self._compare_files: CompareOpener | None = compare_files
         self._items: EncodeItemActions = EncodeItemActions(
             self._controller,
@@ -564,6 +572,7 @@ class EncodeCoordinator:
         """창 종료 때 실행 중 배치를 멈추고 이력과 분석 DB 연결을 닫음. 독립 창인 진행 창도 함께 숨김"""
         if self._progress_window is not None:
             self._progress_window.hide()
+        self._manual_reload.close()
         self._controller.shutdown()
         self._history.close()
         self._store.close()
@@ -627,8 +636,8 @@ class EncodeCoordinator:
                 self._results.record(event.batch_id, event.source_path)
             if event.state is EncodeState.DONE:
                 # - 실행기가 지운 인코딩 지정이 메모리에 남아 다음 저장 때 되살아나지 않도록 DB에서 다시 읽음
-                self._session.reload_manual_targets()
-                self._notify_changed()
+                # - 읽기는 워커 스레드가 맡고, 읽은 결과를 적용하거나 읽기에 실패한 뒤에 화면 갱신을 알려 화면 스레드를 막지 않음
+                self._manual_reload.request()
             self._notify_book_changed()
         elif event.kind == EVENT_LONG_PAUSE:
             logger.info(

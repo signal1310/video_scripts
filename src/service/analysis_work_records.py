@@ -27,7 +27,7 @@ from src.service.designation_content import (
     optional_text,
     plan_content_moves,
 )
-from src.service.frame_override_rows import add_missing_columns, optional_int
+from src.service.frame_override_rows import add_missing_columns, optional_int, table_exists
 from src.service.sql_transaction import transaction
 
 logger = logging.getLogger(__name__)
@@ -79,10 +79,7 @@ class WorkValueTable:
 
     def ensure(self, conn: sqlite3.Connection) -> bool:
         """표가 없으면 만들고 이번 호출에서 새로 만들었는지 반환"""
-        exists = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (self.name,)
-        ).fetchone()
-        if exists is None:
+        if not table_exists(conn, self.name):
             conn.execute(self.create_sql)
             return True
         add_missing_columns(conn, self.added_columns)
@@ -164,15 +161,18 @@ def read_manual_targets(
 ) -> dict[str, dict[str, str]]:
     """작업 폴더별 영상 지정 값 맵을 읽고, 테이블을 처음 만드는 때만 옛 맵(legacy)을 옮김
 
-    - 테이블 생성과 옛 맵 이전을 한 트랜잭션으로 묶어 중간 실패 시 이전이 반복되지 않게 함
+    - 표가 이미 있으면 쓰기 잠금(BEGIN IMMEDIATE) 없이 SELECT만 해, 인코딩 워커가 쓰는 동안에도 대기하지 않음
+    - 표가 없을 때만 생성과 옛 맵 이전을 한 트랜잭션으로 묶어 중간 실패 시 이전이 반복되지 않게 함
     - 옛 설정 파일에만 있던 출력 해상도 직접 지정을 옮길 때 legacy를 주며, 새 표는 빈 맵으로 읽음
     """
-    with transaction(conn):
-        if table.ensure(conn):
-            conn.executemany(table.upsert_sql, _work_rows(legacy))
-        rows = conn.execute(
-            f"SELECT root_key, filename, {table.value_column} FROM {table.name}"
-        ).fetchall()
+    if not table_exists(conn, table.name):
+        with transaction(conn):
+            # - 확인과 생성 사이에 다른 연결이 먼저 만들었으면 ensure가 그 표를 그대로 두고 False를 돌려줌
+            if table.ensure(conn):
+                conn.executemany(table.upsert_sql, _work_rows(legacy))
+    rows = conn.execute(
+        f"SELECT root_key, filename, {table.value_column} FROM {table.name}"
+    ).fetchall()
     result: dict[str, dict[str, str]] = {}
     for root, name, value in rows:
         result.setdefault(str(root), {})[str(name)] = str(value)

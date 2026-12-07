@@ -46,6 +46,14 @@ REVIEW_ACK_MATCH_COLUMNS: tuple[str, ...] = (
 )
 
 
+def table_exists(conn: sqlite3.Connection, name: str) -> bool:
+    """표가 DB에 이미 있는지. 읽기 전에 쓰기 잠금이 필요한지 가리는 판정"""
+    return (
+        conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
+        is not None
+    )
+
+
 def add_missing_columns(
     conn: sqlite3.Connection, additions: Sequence[tuple[str, str, str]]
 ) -> None:

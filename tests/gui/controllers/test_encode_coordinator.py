@@ -52,6 +52,7 @@ from src.gui.controllers import encode_item_actions as item_actions_module
 from src.gui.controllers.encode_controller import ControllableRunner, EncodeController
 from src.gui.controllers.encode_coordinator import CompareOpener, EncodeCoordinator
 from src.gui.controllers.encode_worker import BatchFinished
+from src.gui.controllers.manual_target_reload import ManualTargetMaps, ManualTargetReloader
 from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.dialogs.encode_progress_window import EncodeProgressWindow
 from src.gui.dialogs.encode_resume_dialogs import ResumeChoice
@@ -134,6 +135,20 @@ def _plan_job(path: str) -> EncodeJob:
     )
 
 
+class _RecordingReloader:
+    """완료 이벤트마다 지정 맵 다시 읽기 요청을 기록하는 대역. 실제 스레드나 DB를 만들지 않음"""
+
+    def __init__(self) -> None:
+        self.requests: int = 0
+        self.closed: int = 0
+
+    def request(self) -> None:
+        self.requests += 1
+
+    def close(self) -> None:
+        self.closed += 1
+
+
 class EncodeCoordinatorTests(unittest.TestCase):
     """소유자 하나의 시작 흐름과 정리 동작을 검증"""
 
@@ -159,8 +174,14 @@ class EncodeCoordinatorTests(unittest.TestCase):
         self._patch("src.gui.controllers.encode_coordinator.SHARED_ENCODER_TRIAL_CACHE", self.trial)
         self._patch("src.gui.controllers.encode_coordinator.probe_ffmpeg_capability", self._probe)
         self.ready_to_close: int = 0
+        self.reloader = _RecordingReloader()
         self.coordinator = EncodeCoordinator(
-            self.parent, self.session, lambda: self.busy, self.preview, self._on_ready_to_close
+            self.parent,
+            self.session,
+            lambda: self.busy,
+            self.preview,
+            self._on_ready_to_close,
+            manual_reload=cast("Any", self.reloader),
         )
         self.report: Any = _report(self.root, [make_eval(make_video(filename="a.mp4"))])
         self.coordinator.attach_menu(
@@ -191,51 +212,82 @@ class EncodeCoordinatorTests(unittest.TestCase):
     def _on_ready_to_close(self) -> None:
         self.ready_to_close += 1
 
-    def _reload_session_with_sandbox_db(self) -> mock.Mock:
-        """reload_manual_targets가 샌드박스 DB를 실제로 다시 읽도록 세션 조율자를 세우고 반환"""
-        session = self.session
+    def test_done_event_requests_a_manual_target_reload(self) -> None:
+        """완료 이벤트가 실행기가 지운 인코딩 지정을 다시 읽도록 재읽기 요청을 한 번 보내는지 검증"""
+        self.coordinator._on_event(EncodeEvent(EVENT_STATE, 1, "C:/work/a.mp4", state=EncodeState.DONE))
+        self.assertEqual(self.reloader.requests, 1)
+
+    def test_done_event_is_refreshed_even_when_the_reload_read_fails(self) -> None:
+        """다시 읽기가 실패해도 완료 이벤트가 메뉴와 헤더의 인코딩 상태 갱신을 알리는지 검증"""
+        session = mock.Mock()
+        session.state.ui.manual_target_tiers = {}
+        session.state.ui.scale_algorithms = {}
+
+        def failing() -> ManualTargetMaps:
+            raise RuntimeError("DB 잠금")
+
+        reloader = ManualTargetReloader(
+            session,
+            on_applied=self.coordinator._notify_changed,
+            read_maps=failing,
+            start_background=lambda run: run(),
+        )
+        self.addCleanup(reloader.close)
+        self.coordinator._manual_reload = reloader
+        with self.assertLogs("src.gui.controllers.manual_target_reload", level="ERROR"):
+            self.coordinator._on_event(EncodeEvent(EVENT_STATE, 1, "C:/work/a.mp4", state=EncodeState.DONE))
+        self.assertEqual(self.changed_count, 1)
+
+    def test_done_reload_keeps_a_cleared_designation_from_being_saved_back(self) -> None:
+        """완료 뒤 실제 세션과 샌드박스 DB로 다시 읽으면 실행기가 지운 지정이 다음 저장에서 되살아나지 않는지 검증"""
         store = AnalysisStore(os.path.join(self.root, "manual_targets.sqlite3"))
         self.addCleanup(store.close)
-        self._sandbox_store = store
-
-        def reload() -> None:
-            loaded = store.read_manual_targets({})
-            session.state.ui.manual_target_tiers = loaded
-            session.classifier.manual_target_store = loaded
-
-        session.reload_manual_targets.side_effect = reload
-        return session
-
-    def test_done_event_reloads_manual_targets_from_the_db(self) -> None:
-        """완료 이벤트가 실행기가 지운 인코딩 지정을 DB에서 다시 읽어 메모리에서도 지우는지 검증"""
-        session = self._reload_session_with_sandbox_db()
+        store.write_manual_targets({"root": {"a.mp4": "encode"}})
+        session = SessionCoordinator.__new__(SessionCoordinator)
+        session.state = mock.Mock()
         session.state.ui.manual_target_tiers = {"root": {"a.mp4": "encode"}}
-        session.classifier.manual_target_store = {"root": {"a.mp4": "encode"}}
-        session.classifier.set_manual_target_store = mock.Mock()
+        session.state.ui.scale_algorithms = {}
+        session._saved_manual_targets = {"root": {"a.mp4": "encode"}}
+        session._saved_scale_algorithms = {}
+        session.classifier = None
+
+        def read() -> ManualTargetMaps:
+            # - 실행기가 그 영상의 지정을 DB에서 지운 뒤의 상태를 흉내 냄
+            store.clear_manual_targets()
+            return store.read_manual_targets({}), store.read_scale_algorithms()
+
+        reloader = ManualTargetReloader(
+            session,
+            on_applied=self.coordinator._notify_changed,
+            read_maps=read,
+            start_background=lambda run: run(),
+        )
+        self.addCleanup(reloader.close)
+        self.coordinator._manual_reload = reloader
         self.coordinator._on_event(EncodeEvent(EVENT_STATE, 1, "C:/work/a.mp4", state=EncodeState.DONE))
         self.assertEqual(session.state.ui.manual_target_tiers, {})
-        self.assertEqual(session.classifier.manual_target_store, {})
-
-    def test_manual_target_edit_after_done_does_not_restore_cleared_value(self) -> None:
-        """완료 뒤 다른 영상의 직접 지정을 저장해도 지워진 인코딩 지정이 DB에 되살아나지 않는지 검증"""
-        self._reload_session_with_sandbox_db()
-        stale = {"root": {"a.mp4": "encode"}}
-        session = self.session
-        session.state.ui.manual_target_tiers = stale
-        session.classifier.manual_target_store = stale
-        self.coordinator._on_event(EncodeEvent(EVENT_STATE, 1, "C:/work/a.mp4", state=EncodeState.DONE))
-        store = self._sandbox_store
-        # - 완료 뒤 다른 영상에 직접 지정을 더하고 저장 기준은 완료 전 메모리 맵
-        saver = SessionCoordinator.__new__(SessionCoordinator)
-        saver.state = mock.Mock()
-        saver.state.ui.manual_target_tiers = {**session.state.ui.manual_target_tiers, "root": {"b.mp4": "720p"}}
-        saver._saved_manual_targets = stale
+        self.assertEqual(session._saved_manual_targets, {})
+        self.assertEqual(self.changed_count, 1)
+        # - 완료 뒤 다른 영상의 지정을 저장해도 지워진 지정이 DB에 되살아나지 않아야 함
+        session.state.ui.manual_target_tiers = {"root": {"b.mp4": "720p"}}
         with mock.patch(
             "src.gui.controllers.session_controller.save_manual_target_store",
-            lambda value: store.write_manual_targets(value),
+            store.write_manual_targets,
         ):
-            saver._save_manual_targets_if_changed()
+            session._save_manual_targets_if_changed()
         self.assertEqual(store.read_manual_targets({}), {"root": {"b.mp4": "720p"}})
+
+    def test_other_states_do_not_request_a_reload(self) -> None:
+        """완료가 아닌 상태 이벤트는 지정 맵을 다시 읽지 않는지 검증"""
+        for state in (EncodeState.RUNNING, EncodeState.FAILED, EncodeState.DISCARDED):
+            with self.subTest(state=state):
+                self.coordinator._on_event(EncodeEvent(EVENT_STATE, 1, "C:/work/a.mp4", state=state))
+        self.assertEqual(self.reloader.requests, 0)
+
+    def test_close_stops_pending_reloads_so_no_result_reaches_the_closed_session(self) -> None:
+        """창을 닫을 때 재읽기 조율자도 닫아 남은 결과가 닫힌 세션에 적용되지 않게 하는지 검증"""
+        self.coordinator.close()
+        self.assertEqual(self.reloader.closed, 1)
 
 
     def test_not_running_before_any_start(self) -> None:

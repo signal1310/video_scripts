@@ -26,7 +26,7 @@ from src.service.frame_analysis_record import (
     record_to_row,
     row_to_record,
 )
-from src.service.frame_override_rows import add_missing_columns
+from src.service.frame_override_rows import add_missing_columns, table_exists
 
 logger = logging.getLogger(__name__)
 
@@ -51,11 +51,6 @@ _NULLABLE_COLUMNS: frozenset[str] = frozenset(
 def _allows_null(name: str, primary_key: Sequence[str]) -> bool:
     """그 열이 NULL을 허용하는지. 기본 키 열은 WITHOUT ROWID 표에서 SQLite가 NOT NULL로 보고함"""
     return name in _NULLABLE_COLUMNS and name not in primary_key
-
-
-def table_exists(conn: sqlite3.Connection, table: str) -> bool:
-    """표가 있는지 확인"""
-    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is not None
 
 
 def table_columns(conn: sqlite3.Connection, table: str) -> dict[str, tuple[str, bool, int]]:

@@ -14,7 +14,8 @@ class _ConnTestCase(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.conn = sqlite3.connect(os.path.join(tmp.name, "cache.sqlite3"), isolation_level=None)
+        self.db_path = os.path.join(tmp.name, "cache.sqlite3")
+        self.conn = sqlite3.connect(self.db_path, isolation_level=None)
         self.addCleanup(self.conn.close)
         roots = tempfile.TemporaryDirectory()
         self.addCleanup(roots.cleanup)
@@ -60,6 +61,38 @@ class TestManualTargets(_ConnTestCase):
         self.assertEqual(records.count_manual_targets(self.conn, [self.root_a]), 0)
         self.assertEqual(records.clear_manual_targets(self.conn, [self.root_a]), 0)
         self.assertEqual(records.count_manual_targets(self.conn), 1)
+
+    def test_read_does_not_wait_for_another_writer_when_the_table_exists(self) -> None:
+        """다른 연결이 쓰기 잠금을 잡고 있어도 표가 있으면 기다리지 않고 저장된 행을 읽는지 검증"""
+        records.write_manual_targets(self.conn, {self.key_a: {"a.mp4": "720p"}})
+        records.read_manual_targets(self.conn, {}, table=records.SCALE_ALGORITHM_TABLE)
+        reader = sqlite3.connect(self.db_path, timeout=0.2, isolation_level=None)
+        self.addCleanup(reader.close)
+        writer = sqlite3.connect(self.db_path, isolation_level=None)
+        self.addCleanup(writer.close)
+        writer.execute("BEGIN IMMEDIATE")
+        try:
+            self.assertEqual(records.read_manual_targets(reader, {}), {self.key_a: {"a.mp4": "720p"}})
+            self.assertEqual(
+                records.read_manual_targets(reader, {}, table=records.SCALE_ALGORITHM_TABLE), {}
+            )
+        finally:
+            writer.execute("ROLLBACK")
+
+    def test_first_read_still_migrates_the_legacy_map_once(self) -> None:
+        """표가 없을 때는 읽기가 표를 만들며 옛 맵을 한 번만 옮기는지 검증"""
+        reader = sqlite3.connect(self.db_path, isolation_level=None)
+        self.addCleanup(reader.close)
+        legacy = {self.key_a: {"a.mp4": "720p"}}
+        self.assertEqual(records.read_manual_targets(reader, legacy), legacy)
+        self.assertIsNotNone(
+            reader.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='manual_target'"
+            ).fetchone()
+        )
+        self.assertEqual(
+            records.read_manual_targets(reader, {self.key_b: {"b.mp4": "keep"}}), legacy
+        )
 
 
 class TestManualTargetDesignations(_ConnTestCase):

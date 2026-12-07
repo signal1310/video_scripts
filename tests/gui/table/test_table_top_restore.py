@@ -33,7 +33,7 @@ from src.gui.table.video_table_view import VideoTableView
 from src.service.analysis_store import AnalysisStore
 from src.service.cache import DEFAULT_CACHE_REGISTRY
 from tests._factories import make_video
-from tests._gui_helpers import GuiTestCase, isolate_app_state
+from tests._gui_helpers import GuiTestCase, isolate_app_state, wait_until
 from tests._sandbox import reset_sandbox_files
 
 # 헤드리스 테스트 환경을 위한 오프스크린 설정
@@ -51,6 +51,9 @@ _ROOT_DIR: str = "C:/work"
 # - 메인 창 수준 재현에서 실제처럼 큰 표를 쓰기 위한 행 수
 _WINDOW_ROW_COUNT: int = 5000
 _WINDOW_INSERTED_COUNT: int = 250
+# - 뷰포트 맨 위 행이 재구성 결과로 바뀌기를 기다리는 상한. 정착 시간(ANCHOR_SETTLE_MS)보다 짧게 두어
+#   이 대기가 정착 타이머를 울려 기준을 풀지 않게 함
+_LAYOUT_SETTLE_MS: int = 1000
 
 
 def _evaluations(
@@ -78,11 +81,47 @@ class TestTableTopRestore(GuiTestCase):
         self.view.table_model.set_data_source(evals, root_dir=_ROOT_DIR)
         _APP.processEvents()
 
+    def _load_and_wait_for_horizontal_range(self) -> None:
+        """행을 반영하고, 열 폭 계산으로 가로 스크롤 범위가 생길 때까지 기다림
+
+        - 가로 범위는 이벤트 루프에서 끝나는 열 폭 계산 뒤에 생기므로 단발 processEvents로는 부족함
+        """
+        self._load(self.evals)
+        bar = self.view.horizontalScrollBar()
+        assert bar is not None
+        self.assertTrue(
+            wait_until(lambda: bar.maximum() > 0, timeout_ms=_LAYOUT_SETTLE_MS),
+            "행 반영 뒤 가로 스크롤 범위가 생기지 않음",
+        )
+
+    def _wait_for_top_row(self, row: int, view: VideoTableView | None = None) -> None:
+        """뷰포트 맨 위 행이 row로 자리 잡을 때까지 기다림
+
+        - 세로 스크롤 값은 재구성 신호 안에서 바로 정해지지만, 뷰포트의 맨 위 행은 레이아웃이
+          한 번 더 돌아야 반영되므로 단발 processEvents 뒤 값을 단정하지 않음
+        """
+        target = self.view if view is None else view
+        self.assertTrue(
+            wait_until(lambda: target.rowAt(0) == row, timeout_ms=_LAYOUT_SETTLE_MS),
+            f"뷰포트 맨 위 행이 {row}가 아님: {target.rowAt(0)}",
+        )
+
+    def _assert_top_key(self, filename: str, row: int) -> None:
+        """뷰포트 맨 위 영상 키가 (filename, row)로 자리 잡을 때까지 기다린 뒤 검증"""
+        expected = (filename, row)
+        self.assertTrue(
+            wait_until(
+                lambda: self.view.top_visible_row_key() == expected,
+                timeout_ms=_LAYOUT_SETTLE_MS,
+            ),
+            f"맨 위 영상이 {expected}가 아님: {self.view.top_visible_row_key()}",
+        )
+
     def test_top_row_key_follows_scroll(self) -> None:
         """스크롤한 뒤 맨 위에 보이는 행의 파일명과 행 번호를 반환함을 검증"""
         self._load(self.evals)
         self.view.scrollTo(self.view.group_model.index(120, 0), self.view.ScrollHint.PositionAtTop)
-        _APP.processEvents()
+        self._wait_for_top_row(120)
         top = self.view.top_visible_row_key()
         self.assertIsNotNone(top)
         assert top is not None
@@ -98,7 +137,7 @@ class TestTableTopRestore(GuiTestCase):
         """행이 아직 없을 때 요청한 복원이 분석 결과가 들어온 뒤 저장한 파일을 맨 위로 옮김을 검증"""
         self.view.request_top_restore("f150.mp4", 150)
         self._load(self.evals)
-        self.assertEqual(self.view.top_visible_row_key(), ("f150.mp4", 150))
+        self._assert_top_key("f150.mp4", 150)
 
     def test_missing_file_falls_back_to_saved_row(self) -> None:
         """저장한 파일이 표에 없으면 저장한 행 번호 근처로 이동함을 검증"""
@@ -127,14 +166,12 @@ class TestTableTopRestore(GuiTestCase):
         self.view.request_top_restore("f150.mp4", 150)
         self._load(self.evals)
         _APP.processEvents()
-        self.assertEqual(self.view.top_visible_row_key(), ("f150.mp4", 150))
+        self._assert_top_key("f150.mp4", 150)
 
         self._load([*_evaluations(_INSERTED_COUNT, prefix="a"), *self.evals])
         _APP.processEvents()
 
-        top = self.view.top_visible_row_key()
-        assert top is not None
-        self.assertEqual(top, ("f150.mp4", 150 + _INSERTED_COUNT))
+        self._assert_top_key("f150.mp4", 150 + _INSERTED_COUNT)
         self.assertEqual(self.view.rowAt(0), 150 + _INSERTED_COUNT)
 
     def test_horizontal_scroll_is_kept_when_rows_are_rebuilt_above_the_anchor(self) -> None:
@@ -143,33 +180,29 @@ class TestTableTopRestore(GuiTestCase):
         - 스크롤 기준 복원은 그 행이 보이도록 가로 스크롤까지 옮기므로 위치를 되돌려야 함
         """
         self.view.request_top_restore("f150.mp4", 150)
-        self._load(self.evals)
-        _APP.processEvents()
+        self._load_and_wait_for_horizontal_range()
         bar = self.view.horizontalScrollBar()
         assert bar is not None
-        self.assertGreater(bar.maximum(), 0)
         bar.setValue(120)
 
         self._load([*_evaluations(_INSERTED_COUNT, prefix="a"), *self.evals])
         _APP.processEvents()
 
-        self.assertEqual(self.view.top_visible_row_key(), ("f150.mp4", 150 + _INSERTED_COUNT))
+        self._assert_top_key("f150.mp4", 150 + _INSERTED_COUNT)
         self.assertEqual(bar.value(), 120)
 
     def test_horizontal_scroll_is_kept_when_anchor_rows_disappear_above(self) -> None:
         """설정 변경 재평가처럼 위쪽 행이 빠져 기준 영상 행이 당겨져도 가로 스크롤 위치가 남음을 검증"""
         self.view.request_top_restore("f150.mp4", 150)
-        self._load(self.evals)
-        _APP.processEvents()
+        self._load_and_wait_for_horizontal_range()
         bar = self.view.horizontalScrollBar()
         assert bar is not None
-        self.assertGreater(bar.maximum(), 0)
         bar.setValue(120)
 
         self._load(self.evals[100:])
         _APP.processEvents()
 
-        self.assertEqual(self.view.top_visible_row_key(), ("f150.mp4", 50))
+        self._assert_top_key("f150.mp4", 50)
         self.assertEqual(bar.value(), 120)
 
     def test_restored_horizontal_scroll_survives_a_rebuild_of_the_anchor(self) -> None:
@@ -182,13 +215,17 @@ class TestTableTopRestore(GuiTestCase):
         _APP.processEvents()
         bar = self.view.horizontalScrollBar()
         assert bar is not None
-        self.assertEqual(bar.value(), 200)
+        # - 가로 스크롤 복원은 열 폭 계산으로 범위가 생긴 뒤에 적용되므로 값이 자리 잡을 때까지 기다림
+        self.assertTrue(
+            wait_until(lambda: bar.value() == 200, timeout_ms=_LAYOUT_SETTLE_MS),
+            f"복원한 가로 스크롤이 200이 아님: {bar.value()}",
+        )
 
         self._load([*_evaluations(_INSERTED_COUNT, prefix="a"), *self.evals])
         _APP.processEvents()
 
         self.assertIsNone(restore.pending_left)
-        self.assertEqual(self.view.top_visible_row_key(), ("f150.mp4", 150 + _INSERTED_COUNT))
+        self._assert_top_key("f150.mp4", 150 + _INSERTED_COUNT)
         self.assertEqual(bar.value(), 200)
 
     def test_anchor_survives_a_rebuild_before_the_saved_file_arrives(self) -> None:
@@ -203,7 +240,7 @@ class TestTableTopRestore(GuiTestCase):
 
         self._load(self.evals)
         _APP.processEvents()
-        self.assertEqual(self.view.top_visible_row_key(), ("f150.mp4", 150))
+        self._assert_top_key("f150.mp4", 150)
 
     def test_layout_change_from_frame_results_keeps_the_same_video_on_top(self) -> None:
         """정렬 순서를 다시 계산하는 layoutChanged 뒤에도 저장한 영상이 맨 위에 남음을 검증"""
@@ -211,13 +248,13 @@ class TestTableTopRestore(GuiTestCase):
         self.view.request_top_restore("f150.mp4", 150)
         self._load(self.evals)
         _APP.processEvents()
-        self.assertEqual(self.view.top_visible_row_key(), ("f150.mp4", _ROW_COUNT - 1 - 150))
+        self._assert_top_key("f150.mp4", _ROW_COUNT - 1 - 150)
 
         # - 정렬을 되돌리면 기준 영상의 행이 150으로 바뀌므로, 기준을 다시 찾아 맨 위에 놓아야 함
         self.view.proxy_model.sort(VideoTableModel.COL_NAME, Qt.SortOrder.AscendingOrder)
         _APP.processEvents()
 
-        self.assertEqual(self.view.top_visible_row_key(), ("f150.mp4", 150))
+        self._assert_top_key("f150.mp4", 150)
         self.assertEqual(self.view.rowAt(0), 150)
 
     def test_group_headers_keep_the_same_video_on_top(self) -> None:
@@ -227,14 +264,18 @@ class TestTableTopRestore(GuiTestCase):
         self.view.request_top_restore("g1/f150.mp4", 150)
         self._load(grouped)
         _APP.processEvents()
-        self.assertEqual(self.view.top_visible_row_key(), ("g1/f150.mp4", 151))
+        self._assert_top_key("g1/f150.mp4", 151)
 
         self._load([*_evaluations(_INSERTED_COUNT, folder="a0/"), *grouped])
         _APP.processEvents()
 
-        top = self.view.top_visible_row_key()
-        assert top is not None
-        self.assertEqual(top[0], "g1/f150.mp4")
+        self.assertTrue(
+            wait_until(
+                lambda: (self.view.top_visible_row_key() or ("", -1))[0] == "g1/f150.mp4",
+                timeout_ms=_LAYOUT_SETTLE_MS,
+            ),
+            f"맨 위 영상이 g1/f150.mp4가 아님: {self.view.top_visible_row_key()}",
+        )
         self.assertFalse(self.view.group_model.is_group_row(self.view.rowAt(0)))
 
     def test_user_scroll_ends_the_anchor_so_later_rebuilds_do_not_move_the_view(self) -> None:
@@ -246,7 +287,8 @@ class TestTableTopRestore(GuiTestCase):
         scroll_bar = self.view.verticalScrollBar()
         assert scroll_bar is not None
         scroll_bar.triggerAction(QAbstractSlider.SliderAction.SliderPageStepAdd)
-        _APP.processEvents()
+        # - 세로 스크롤은 행 단위라 스크롤 값이 곧 맨 위 행이며, 뷰포트 반영은 이벤트 루프 뒤에 이뤄짐
+        self._wait_for_top_row(scroll_bar.value())
         moved = self.view.top_visible_row_key()
         assert moved is not None
         self.assertFalse(self.view.top_restore.active)
@@ -254,6 +296,7 @@ class TestTableTopRestore(GuiTestCase):
         self._load([*_evaluations(_INSERTED_COUNT, prefix="a"), *self.evals])
         _APP.processEvents()
         # - 기준이 풀린 뒤에는 화면 스크롤 값이 그대로라 같은 행에 다른 영상이 남음
+        self._wait_for_top_row(moved[1])
         after = self.view.top_visible_row_key()
         assert after is not None
         self.assertEqual(after[1], moved[1])
@@ -318,11 +361,12 @@ class TestTableTopRestore(GuiTestCase):
         self.view.top_restore.settle()
         self.assertFalse(self.view.top_restore.active)
 
+        # - 기준 적용으로 정해진 맨 위 행이 뷰포트에 반영된 뒤 값을 기준으로 삼음
+        self._wait_for_top_row(150)
         before_row = self.view.rowAt(0)
         self._load([*_evaluations(_INSERTED_COUNT, prefix="a"), *self.evals])
-        _APP.processEvents()
         # - 기준이 풀린 뒤에는 스크롤 값을 다시 맞추지 않아 화면 행 위치가 그대로임
-        self.assertEqual(self.view.rowAt(0), before_row)
+        self._wait_for_top_row(before_row)
 
     def test_settling_interval_is_long_enough_for_one_frame_result_batch(self) -> None:
         """정착 시간이 화질 분석 결과 반영 간격보다 길어 진행 중인 반영이 기준을 풀지 않음을 검증"""
@@ -378,6 +422,8 @@ class TestTableTopRestore(GuiTestCase):
         top = view.top_visible_row_key()
         assert top is not None
         self.assertEqual(top[0], "g1/f150.mp4")
+        # - 기준 적용으로 정해진 맨 위 행이 뷰포트에 반영되는 것은 레이아웃이 한 번 더 돈 뒤임
+        self._wait_for_top_row(top[1], view=view)
         self.assertEqual(top[1], view.rowAt(0))
 
     def test_layout_restored_from_the_state_file_survives_two_rebuilds(self) -> None:
@@ -467,7 +513,12 @@ class TestStartupTopRestoreWindow(GuiTestCase):
         return mw
 
     def test_saved_file_stays_on_top_after_the_analysis_report_rebuilds_rows(self) -> None:
-        """시작 좌표 복원 뒤 분석 결과 반영이 위쪽에 행을 넣어도 저장한 영상이 맨 위에 남음을 검증"""
+        """시작 좌표 복원 뒤 분석 결과 반영이 위쪽에 행을 넣어도 저장한 영상이 맨 위에 남음을 검증
+
+        - 기준 재적용은 모델 초기화 신호 안에서 끝나므로, 두 재구성 사이에 이벤트 루프를 돌리지 않음
+        - 재구성 사이에 이벤트를 처리하면 한 번의 처리에 5초 넘게 걸리는 부하에서 정착 타이머가 먼저
+          울려 기준이 풀리고, 두 번째 재구성이 저장했던 영상을 맨 위로 놓지 못함
+        """
         names = [f"v{index:04d}.mp4" for index in range(_WINDOW_ROW_COUNT)]
         evaluations = self._write_videos(names)
         self._save_anchor("v1500.mp4", 1500)
@@ -475,20 +526,24 @@ class TestStartupTopRestoreWindow(GuiTestCase):
         mw = self._open_window()
         table = mw.table_view
         table.table_model.set_data_source(evaluations, root_dir=self.work)
-        QApplication.processEvents()
-        self.assertEqual(table.top_visible_row_key(), ("v1500.mp4", 1500))
+        # - 배치 갱신 전에도 기준 영상의 행은 모델에서 바로 계산되므로 이벤트 처리를 기다리지 않음
+        self.assertTrue(table.top_restore.active)
+        self.assertEqual(table.top_restore.current_key(), ("v1500.mp4", 1500))
 
         # - 화질 분석 결과와 정렬이 늦게 반영되어 기준 영상 위로 행이 끼어드는 상황
         older = self._write_videos([f"a{index:04d}.mp4" for index in range(_WINDOW_INSERTED_COUNT)])
         table.table_model.set_data_source(
             [*older, *evaluations], root_dir=self.work
         )
-        QApplication.processEvents()
 
-        top = table.top_visible_row_key()
-        assert top is not None
-        self.assertEqual(top, ("v1500.mp4", 1500 + _WINDOW_INSERTED_COUNT))
-        self.assertEqual(table.rowAt(0), 1500 + _WINDOW_INSERTED_COUNT)
+        expected_row = 1500 + _WINDOW_INSERTED_COUNT
+        # - 뷰포트 맨 위 행은 배치 갱신 뒤에 반영되므로 그 값이 자리를 잡을 때까지 기다림
+        self.assertTrue(
+            wait_until(lambda: table.rowAt(0) == expected_row, timeout_ms=_LAYOUT_SETTLE_MS),
+            f"맨 위 행이 {expected_row}가 아님: {table.rowAt(0)}",
+        )
+        self.assertEqual(table.top_visible_row_key(), ("v1500.mp4", expected_row))
+        self.assertEqual(table.rowAt(0), expected_row)
 
     """맨 위 영상 저장 필드의 직렬화 왕복과 잘못된 행 번호 보정을 검증"""
 

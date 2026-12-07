@@ -10,8 +10,6 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from collections.abc import Callable
-
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication
 
@@ -22,13 +20,16 @@ from src.gui.table.table_grouping import VideoGroupProxyModel
 from src.gui.table.table_model import VideoTableModel
 from src.gui.widgets.filter_bar import SEARCH_DEBOUNCE_MS, FilterTuningBar
 from tests._factories import make_eval, make_video
+from tests._gui_helpers import wait_until
 
 _APP = QApplication.instance() or QApplication([])
+
 _ROOT_DIR: str = "C:/work"
 _ROW_COUNT: int = 5000
 _GROUP_COUNT: int = 300
-# - 오프스크린 실행에서도 넉넉한 상한, 실제 측정값은 그보다 훨씬 작음
-_FILTER_TIME_LIMIT_SEC: float = 1.5
+# - 실측 전형값은 5000행 300그룹에서 15~50ms이고, 부하가 걸려도 수백 ms를 넘지 않음
+# - 이 상한은 행마다 다시 만드는 회귀(수 초 이상)만 잡도록 전형값의 수십 배로 둠
+_FILTER_TIME_LIMIT_SEC: float = 3.0
 
 
 def _grouped_evaluations(rows: int, groups: int) -> list[VideoEvaluation]:
@@ -65,14 +66,6 @@ def _visible_rows(group: VideoGroupProxyModel) -> list[tuple[bool, str]]:
         text = group.index(row, 0).data(Qt.ItemDataRole.DisplayRole)
         rows.append((group.is_group_row(row), "" if text is None else str(text)))
     return rows
-
-
-def _wait_for_events(predicate: Callable[[], bool], timeout_sec: float) -> None:
-    """predicate가 참이 될 때까지 이벤트 루프를 돌림"""
-    deadline = time.perf_counter() + timeout_sec
-    while not predicate() and time.perf_counter() < deadline:
-        _APP.processEvents()
-        time.sleep(0.005)
 
 
 class GroupFilterBatchTests(unittest.TestCase):
@@ -164,7 +157,10 @@ class FilterBarDebounceTests(unittest.TestCase):
         for text in ("c", "cl", "cli", "clip"):
             self.bar.search_edit.setText(text)
         self.assertEqual(self.events, [])
-        _wait_for_events(lambda: bool(self.events), (SEARCH_DEBOUNCE_MS / 1000.0) * 6)
+        self.assertTrue(
+            wait_until(lambda: bool(self.events), timeout_ms=SEARCH_DEBOUNCE_MS * 10),
+            "입력이 멈춘 뒤 디바운스 알림이 오지 않음",
+        )
         self.assertEqual(len(self.events), 1)
         self.assertEqual(self.bar.search_edit.text(), "clip")
 

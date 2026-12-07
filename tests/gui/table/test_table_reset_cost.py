@@ -14,7 +14,7 @@ from src.gui.table.column_sizing import TextWidthCache, measure_column_content_w
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.video_table_view import VideoTableView
 from tests._factories import make_video
-from tests._gui_helpers import GuiTestCase
+from tests._gui_helpers import GuiTestCase, wait_until
 
 # 헤드리스 테스트 환경을 위한 오프스크린 설정
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -122,14 +122,19 @@ class TestHiddenColumnWidthSkipping(GuiTestCase):
         view.show()
         self.addCleanup(view.close)
         view.table_model.set_data_source(_evaluations(_ROW_COUNT), root_dir="C:/work")
-        _APP.processEvents()
+        self.assertTrue(
+            wait_until(lambda: not view._width_timer.isActive()),
+            "열 폭 계산 예약이 끝나지 않음",
+        )
         hidden = VideoTableModel.COL_FFMPEG_ARGS
         self.assertTrue(view.isColumnHidden(hidden))
         self.assertNotIn(hidden, view._content_widths)
         view.setColumnHidden(hidden, False)
         self.assertTrue(view._width_timer.isActive())
-        _APP.processEvents()
-        self.assertIn(hidden, view._content_widths)
+        self.assertTrue(
+            wait_until(lambda: hidden in view._content_widths),
+            "다시 표시한 열의 내용 폭이 계산되지 않음",
+        )
         self.assertGreater(view.columnWidth(hidden), 0)
 
 

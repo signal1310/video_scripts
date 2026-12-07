@@ -19,7 +19,7 @@ from src.gui.table.table_viewport_restore import (
 )
 from src.gui.table.video_table_view import VideoTableView
 from tests._factories import make_video
-from tests._gui_helpers import GuiTestCase
+from tests._gui_helpers import GuiTestCase, wait_until
 
 # 헤드리스 테스트 환경을 위한 오프스크린 설정
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -27,6 +27,9 @@ _APP = QApplication.instance() or QApplication([])
 
 _ROW_COUNT: int = 120
 _ROOT_DIR: str = "C:/work"
+# - 모델 재구성 뒤 뷰포트 위치가 자리를 잡기를 기다리는 상한. 정착 시간보다 짧게 두어
+#   이 대기가 포커스 예약 타이머를 울리지 않게 함
+_LAYOUT_SETTLE_MS: int = 1000
 
 
 def _evaluations(count: int = _ROW_COUNT) -> list[VideoEvaluation]:
@@ -48,7 +51,13 @@ class TableViewportRestoreTests(GuiTestCase):
 
     def _load(self) -> None:
         self.view.table_model.set_data_source(self.evals, root_dir=_ROOT_DIR)
-        _APP.processEvents()
+        # - 열 폭 계산이 이벤트 루프에서 끝나야 가로 스크롤 범위가 생기므로, 단발 processEvents 대신 그 범위를 기다림
+        bar = self.view.horizontalScrollBar()
+        assert bar is not None
+        self.assertTrue(
+            wait_until(lambda: bar.maximum() > 0, timeout_ms=_LAYOUT_SETTLE_MS),
+            "행 반영 뒤 가로 스크롤 범위가 생기지 않음",
+        )
 
     def test_capture_returns_zero_and_empty_name_for_empty_table(self) -> None:
         """행이 없으면 가로 스크롤 0과 빈 파일명을 저장함을 검증"""

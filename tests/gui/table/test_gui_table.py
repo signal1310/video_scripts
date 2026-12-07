@@ -2,7 +2,6 @@
 
 import os
 import tempfile
-import time
 import unittest
 from collections import Counter
 
@@ -20,12 +19,15 @@ from src.service.analysis_store import load_manual_target_store
 from src.service.cache import DEFAULT_CACHE_REGISTRY, TableCache
 from src.service.session import normalize_root_key
 from tests._factories import make_video
-from tests._gui_helpers import GuiTestCase, isolate_app_state, release_key
+from tests._gui_helpers import GuiTestCase, isolate_app_state, release_key, wait_until
 from tests._sandbox import reset_sandbox_files
 
 # 헤드리스 테스트 환경을 위한 오프스크린 설정
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 _APP = QApplication.instance() or QApplication([])
+
+# - 백그라운드 재평가가 끝나 표와 정보 표시가 같은 값을 보일 때까지 기다리는 상한
+_REEVALUATE_TIMEOUT_MS: int = 5000
 
 
 def _shortcut_strings(action: QAction) -> list[str]:
@@ -243,15 +245,18 @@ class TestManualTargetNotice(GuiTestCase):
         action = _action_for_key(mw, "Ctrl+4")
         assert action is not None
         action.trigger()
-        deadline = time.monotonic() + 5.0
-        while time.monotonic() < deadline and mw._tasks.is_running():
-            QApplication.processEvents()
-            time.sleep(0.01)
-        for _ in range(20):
-            QApplication.processEvents()
-            time.sleep(0.01)
 
         model = mw.table_view.table_model
+        # - 재평가는 백그라운드에서 끝나 표 모델과 오버레이가 같은 결과를 보일 때까지 기다림
+        self.assertTrue(
+            wait_until(
+                lambda: not mw._tasks.is_running()
+                and str(model.data(model.index(0, model.COL_OUTPUT_RES))) != "-"
+                and f"<td>{model.data(model.index(0, model.COL_OUTPUT_RES))}</td>" in overlay.text(),
+                timeout_ms=_REEVALUATE_TIMEOUT_MS,
+            ),
+            f"재평가 결과가 표와 정보 표시에 반영되지 않음: {overlay.text()}",
+        )
         output_res = str(model.data(model.index(0, model.COL_OUTPUT_RES)))
         self.assertIn("h264", overlay.text())
         self.assertIn(f"<td>{output_res}</td>", overlay.text())

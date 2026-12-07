@@ -9,6 +9,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QComboBox, QDoubleSpinBox, QVBoxLayout, QWidget
 
 from src.core.config import (
+    BASE_CODEC_CHOICES,
     DEFAULT_ENCODE_CODEC,
     BitrateModelConfig,
     CodecWeightsConfig,
@@ -489,6 +490,15 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
         1,
         "fps",
         row_key="analysis.bitrate_model.base_fps",
+    )
+    basis.combo(
+        BitrateModelConfig,
+        "base_codec",
+        "코덱",
+        "기준 영상이 어떤 코덱인지 고릅니다. 목표 비트레이트를 이 코덱 단위로 보여 줄 뿐, 저화질 보호 판정과 "
+        "저장되는 값은 바뀌지 않습니다.",
+        BASE_CODEC_CHOICES,
+        row_key="analysis.bitrate_model.base_codec",
     )
     card.add_row(section)
     return card

@@ -13,6 +13,7 @@ from src.core.evaluation.quality_metrics import (
     calc_optimal_bitrate,
     calc_optimal_pair,
     classify_quality_zone,
+    reference_codec_weight,
     resolve_quality_zone,
 )
 from src.core.models import QualityZone, VideoProps
@@ -134,6 +135,31 @@ class TestCalcOptimalPair(unittest.TestCase):
                 encoder="hevc_nvenc",
             ),
         )
+
+
+class TestReferenceCodecWeight(unittest.TestCase):
+    """기준 코덱 이름에서 코덱 가중치를 읽는 규칙 검증"""
+
+    def test_valid_names_return_the_configured_weight(self) -> None:
+        """유효한 네 이름이 그 코덱 가중치 설정값을 그대로 돌려줌을 검증"""
+        cfg = ClassifierConfig()
+        self.assertEqual(reference_codec_weight(cfg.codec_weights, "h264"), 1.0)
+        self.assertEqual(reference_codec_weight(cfg.codec_weights, "hevc_vp9"), 0.8)
+        self.assertEqual(reference_codec_weight(cfg.codec_weights, "av1"), 0.65)
+        self.assertEqual(reference_codec_weight(cfg.codec_weights, "legacy"), 1.3)
+
+    def test_non_default_weights_follow_the_setting(self) -> None:
+        """코덱 가중치를 바꾸면 기준 코덱 가중치도 그 값을 따라감을 검증"""
+        cfg = ClassifierConfig()
+        cfg.codec_weights.av1 = 0.55
+        self.assertAlmostEqual(reference_codec_weight(cfg.codec_weights, "av1"), 0.55)
+
+    def test_unknown_name_falls_back_to_one(self) -> None:
+        """미등록 이름과 빈 값은 1.0을 돌려줌을 검증"""
+        cfg = ClassifierConfig()
+        for invalid in ("h265", "", "avc"):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(reference_codec_weight(cfg.codec_weights, invalid), 1.0)
 
 
 class TestQualityZone(unittest.TestCase):

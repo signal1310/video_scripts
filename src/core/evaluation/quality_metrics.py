@@ -5,6 +5,7 @@
 """
 
 from src.core.config import (
+    VALID_BASE_CODECS,
     BitrateModelConfig,
     ClassifierConfig,
     CodecWeightsConfig,
@@ -26,6 +27,16 @@ MIN_ENCODE_SPEED_FACTOR: float = 0.01
 SAME_OR_BETTER_CODEC_OVER_MARGIN: float = 0.15
 # - 8-bit 출력 프리셋으로 인코딩할 때 컬러 밴딩 위험을 덜기 위한 보수적 여유치(미실측)
 TEN_BIT_SDR_OVER_MARGIN: float = 0.10
+
+
+def reference_codec_weight(codec_weights: CodecWeightsConfig, base_codec: str) -> float:
+    """기준 코덱 이름에 대응하는 코덱 가중치 반환. 유효하지 않은 이름은 1.0
+
+    - `base_codec` 값은 `CodecWeightsConfig`의 가중치 속성 이름과 같으므로 그대로 속성으로 읽음
+    """
+    if base_codec in VALID_BASE_CODECS:
+        return float(getattr(codec_weights, base_codec))
+    return 1.0
 
 
 def _calc_resolution_fps_factors(

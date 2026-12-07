@@ -347,6 +347,28 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
         self.assertTrue(event.isAccepted())
         self.assertGreater(spin.value(), before)
 
+    def test_base_codec_row_saves_restores_and_resets(self) -> None:
+        """기준 코덱 행의 저장, 복원, 기본값 되돌림이 data/config.json에 반영되는지 검증"""
+        dlg, _root, state_path = self._isolated_dialog()
+        key = "analysis.bitrate_model.base_codec"
+        row = dlg._rows[key]
+        combo = row.value_widget
+        assert isinstance(combo, QComboBox)
+        self.assertEqual(combo.currentData(), "h264")
+
+        combo.setCurrentIndex(combo.findData("av1"))
+        _APP.processEvents()
+        self.assertEqual(dlg._cfg.bitrate_model.base_codec, "av1")
+        self.assertEqual(self._read_saved(state_path)["analysis"]["bitrate_model"]["base_codec"], "av1")
+
+        row.btn_reset.click()
+        _APP.processEvents()
+        self.assertEqual(dlg._cfg.bitrate_model.base_codec, "h264")
+        self.assertEqual(combo.currentData(), "h264")
+        self.assertEqual(
+            self._read_saved(state_path)["analysis"]["bitrate_model"]["base_codec"], "h264"
+        )
+
     def test_row_reset_button_hides_without_shifting_editor(self) -> None:
         """개별 복원 버튼이 숨겨져도 입력 위젯의 x 좌표가 흔들리지 않음을 검증"""
         dlg = self._advanced_dialog()

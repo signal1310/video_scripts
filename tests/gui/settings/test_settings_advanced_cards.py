@@ -199,6 +199,32 @@ class BitrateBaseCardTests(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertIn("바꾸면", self.rows[key].desc)
 
+    def test_base_codec_row_is_a_combo_with_the_four_codec_labels(self) -> None:
+        """기준 코덱 행이 코덱 가중치 카드와 같은 네 선택지를 가진 콤보인지 검증"""
+        key = "analysis.bitrate_model.base_codec"
+        self.assertIn(key, self.rows)
+        combo = self.rows[key].value_widget
+        self.assertIsInstance(combo, QComboBox)
+        assert isinstance(combo, QComboBox)
+        labels = [combo.itemText(i) for i in range(combo.count())]
+        values = [combo.itemData(i) for i in range(combo.count())]
+        self.assertEqual(labels, ["AV1", "HEVC / VP9", "H.264", "구형 코덱"])
+        self.assertEqual(values, ["av1", "hevc_vp9", "h264", "legacy"])
+        # - 행의 기준 기본값은 h264이며 값 주입은 설정 대화상자가 함
+        self.assertEqual(self.rows[key].default_val, "h264")
+
+    def test_base_codec_row_lives_inside_the_basis_section_with_a_plain_language_desc(self) -> None:
+        """기준 코덱 행이 접힌 구역 안에 있고 판정과 저장 값이 바뀌지 않는다고 적는지 검증"""
+        key = "analysis.bitrate_model.base_codec"
+        section = self.card.findChild(CollapsibleSection)
+        assert section is not None
+        self.assertTrue(section.isAncestorOf(self.rows[key]))
+        self.assertEqual(self.rows[key].title, "코덱")
+        desc = self.rows[key].desc
+        self.assertIn("목표 비트레이트를 이 코덱 단위로 보여 줄 뿐", desc)
+        self.assertIn("저장되는 값은 바뀌지 않습니다", desc)
+        self.assertNotIn("고급 기준", desc)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

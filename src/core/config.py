@@ -154,6 +154,17 @@ SAVINGS_BASIS_CHOICES: tuple[tuple[str, str], ...] = (
 )
 
 
+# - 기준 코덱 값은 `CodecWeightsConfig`의 가중치 속성 이름과 같아야 하며, 그 이름으로 가중치를 찾음
+DEFAULT_BASE_CODEC: str = "h264"
+VALID_BASE_CODECS: tuple[str, ...] = ("av1", "hevc_vp9", "h264", "legacy")
+BASE_CODEC_CHOICES: tuple[tuple[str, str], ...] = (
+    ("AV1", "av1"),
+    ("HEVC / VP9", "hevc_vp9"),
+    ("H.264", "h264"),
+    ("구형 코덱", "legacy"),
+)
+
+
 @dataclass(slots=True)
 class SavingsConfig:
     """과화질 인코딩 대상의 절약량, 분당 절약량, 대용량 예외 기준 설정"""
@@ -299,6 +310,12 @@ class CodecWeightsConfig:
 class BitrateModelConfig:
     """해상도, FPS 비선형 스케일링 기준 비트레이트 모델 설정"""
 
+    base_codec: str = field(
+        default=DEFAULT_BASE_CODEC,
+        metadata=setting_meta(
+            "기준 영상 코덱 (목표 비트레이트를 보여 줄 단위, 판정과 저장 값은 그대로)"
+        ),
+    )
     base_width: int = field(
         default=1280,
         metadata=setting_meta("기준 해상도 너비 (px)", (320, 7680)),
@@ -567,7 +584,7 @@ DEFAULT_DISPLAY = DisplayConfig()
 DEFAULT_CUI = CuiConfig()
 DEFAULT_DIAGNOSTICS = DiagnosticsConfig()
 
-# 분류기 핵심 세부 설정 항목 총 개수 (analysis 37 + display 10 + cui 1 + execution 19 + diagnostics 1)
+# 분류기 핵심 세부 설정 항목 총 개수 (analysis 38 + display 10 + cui 1 + execution 19 + diagnostics 1)
 CORE_SETTING_COUNT: int = (
     len(fields(ThresholdsConfig))
     + len(fields(SavingsConfig))
@@ -656,6 +673,13 @@ def _parse_savings_section(raw: Mapping[str, Any]) -> SavingsConfig:
     parsed = parse_typed_section(raw, DEFAULT_SAVINGS, SavingsConfig)
     if parsed.selection_basis not in VALID_SAVINGS_BASES:
         parsed.selection_basis = SAVINGS_BASIS_PLAYBACK
+    return parsed
+
+
+def _parse_bitrate_model_section(raw: Mapping[str, Any]) -> BitrateModelConfig:
+    parsed = parse_typed_section(raw, DEFAULT_BITRATE_MODEL, BitrateModelConfig)
+    if parsed.base_codec not in VALID_BASE_CODECS:
+        parsed.base_codec = DEFAULT_BASE_CODEC
     return parsed
 
 
@@ -807,10 +831,8 @@ class ClassifierConfig:
                 DEFAULT_CODEC_WEIGHTS_CONFIG,
                 CodecWeightsConfig,
             ),
-            bitrate_model=parse_typed_section(
+            bitrate_model=_parse_bitrate_model_section(
                 bm_raw if isinstance(bm_raw, Mapping) else {},
-                DEFAULT_BITRATE_MODEL,
-                BitrateModelConfig,
             ),
             display=_parse_display_section(display_map),
             cui=parse_typed_section(cui_map, DEFAULT_CUI, CuiConfig),

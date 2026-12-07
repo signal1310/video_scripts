@@ -15,6 +15,7 @@ from src.core.quality_target import (
     QUALITY_BITRATE_K,
     REFERENCE_OUTPUT_TARGET_KBPS,
     TEN_BIT_OUTPUT_SIZE_FACTORS,
+    base_kbps_from_codec_unit,
     calc_base_bitrate_kbps,
     clamp_baseline_cq,
     corrected_target_kbps,
@@ -29,6 +30,8 @@ from src.core.quality_target import (
     quality_bitrate_k,
     quality_for_expected_output_kbps,
     quality_size_factor,
+    reference_kbps_in_codec_unit,
+    reference_video_optimal_kbps,
     snap_quality,
     ten_bit_output_applies,
     ten_bit_output_size_factor,
@@ -419,6 +422,57 @@ class TestExpectedOutputBitrate(unittest.TestCase):
             * math.log2(3000 / REFERENCE_OUTPUT_TARGET_KBPS),
             delta=0.001,
         )
+
+
+class TestReferenceCodecUnit(unittest.TestCase):
+    """코덱 단위 환산과 기준 영상 최적 비트레이트, 예상 출력 상수의 실측값을 검증"""
+
+    def test_reference_video_optimal_matches_defaults(self) -> None:
+        """기본 기준(1500 kbps, Q 22.0, 가중치 1.0)의 기준 영상 최적은 1500임을 검증"""
+        self.assertAlmostEqual(
+            reference_video_optimal_kbps(1500, BASELINE_CQ_DEFAULT, 1.0), 1500.0
+        )
+        # - hevc_vp9 가중치 0.8이면 1500 x 0.8 = 1200
+        self.assertAlmostEqual(
+            reference_video_optimal_kbps(1500, BASELINE_CQ_DEFAULT, 0.8), 1200.0
+        )
+
+    def test_reference_video_optimal_rounds_at_higher_quality(self) -> None:
+        """Q 28.0, hevc_nvenc, 가중치 1.0이면 732 kbps로 반올림됨을 검증"""
+        value = reference_video_optimal_kbps(
+            1500, 28.0, 1.0, encoder="hevc_nvenc"
+        )
+        self.assertEqual(round(value), 732)
+
+    def test_reference_video_optimal_scales_with_codec_weight(self) -> None:
+        """코덱 가중치가 기준 영상 최적 비트레이트에 그대로 곱해짐을 검증"""
+        for weight in (0.65, 0.8, 1.0, 1.3):
+            with self.subTest(weight=weight):
+                self.assertAlmostEqual(
+                    reference_video_optimal_kbps(1500, BASELINE_CQ_DEFAULT, weight),
+                    1500 * weight,
+                )
+
+    def test_expected_output_constants_match_measurements(self) -> None:
+        """인코더별 Q 22.0 예상 출력이 실측 상수(4875, 3480, 6457.5)와 일치함을 검증"""
+        self.assertAlmostEqual(expected_output_kbps_for_quality(22.0, "hevc_nvenc"), 4875.0)
+        self.assertAlmostEqual(expected_output_kbps_for_quality(22.0, "libx264"), 3480.0)
+        self.assertAlmostEqual(expected_output_kbps_for_quality(22.0, "libsvtav1"), 6457.5)
+
+    def test_unit_conversion_round_trips_within_tight_tolerance(self) -> None:
+        """코덱 단위 환산과 역환산이 1e-9 이내로 왕복함을 검증"""
+        for weight in (0.65, 0.8, 1.0, 1.3):
+            with self.subTest(weight=weight):
+                shown = reference_kbps_in_codec_unit(1500.0, weight)
+                back = base_kbps_from_codec_unit(shown, weight)
+                self.assertAlmostEqual(back, 1500.0, delta=1e-9)
+
+    def test_unusable_weight_returns_input_unchanged(self) -> None:
+        """가중치가 0 이하이거나 비유한 값이면 되돌릴 수 없어 입력을 그대로 돌려줌을 검증"""
+        self.assertEqual(base_kbps_from_codec_unit(1500.0, 0.0), 1500.0)
+        self.assertEqual(base_kbps_from_codec_unit(1500.0, -0.5), 1500.0)
+        self.assertEqual(base_kbps_from_codec_unit(1500.0, float("nan")), 1500.0)
+        self.assertEqual(base_kbps_from_codec_unit(1500.0, float("inf")), 1500.0)
 
 
 class TestContinuousProtectQuality(unittest.TestCase):

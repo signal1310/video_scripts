@@ -89,7 +89,7 @@ class TestAppStateModule(unittest.TestCase):
                         exempt_saved_mb=80.0,
                     ),
                     encode=EncodeConfig(force_legacy_compat=True),
-                    bitrate_model=BitrateModelConfig(base_target_kbps=2400),
+                    bitrate_model=BitrateModelConfig(base_target_kbps=2400, base_codec="av1"),
                 ),
                 display=DisplayConfig(
                     fps_decimals=3,
@@ -121,6 +121,7 @@ class TestAppStateModule(unittest.TestCase):
             self.assertTrue(os.path.isfile(state_path))
             self.assertEqual(load_app_state().to_dict(), state.to_dict())
             self.assertTrue(load_app_state().analysis.encode.force_legacy_compat)
+            self.assertEqual(load_app_state().analysis.bitrate_model.base_codec, "av1")
             self.assertEqual(get_root_dir(), tmpdir)
             self.assertEqual(resolve_effective_root_dir(), tmpdir)
             with open(state_path, encoding="utf-8") as f:
@@ -294,7 +295,7 @@ class TestAppStateModule(unittest.TestCase):
                         recent_dirs=[tmpdir],
                     ),
                     analysis=AnalysisConfig(
-                        bitrate_model=BitrateModelConfig(base_target_kbps=3800),
+                        bitrate_model=BitrateModelConfig(base_target_kbps=3800, base_codec="legacy"),
                     ),
                     ui=UiState(
                         theme_mode="light",
@@ -320,6 +321,10 @@ class TestAppStateModule(unittest.TestCase):
             self.assertEqual(
                 reset.analysis.bitrate_model.base_target_kbps,
                 DEFAULT_BITRATE_MODEL.base_target_kbps,
+            )
+            self.assertEqual(
+                reset.analysis.bitrate_model.base_codec,
+                DEFAULT_BITRATE_MODEL.base_codec,
             )
             self.assertEqual(get_root_dir(), tmpdir)
             self.assertEqual(reset.paths.recent_dirs, [tmpdir])

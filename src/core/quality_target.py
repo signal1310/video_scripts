@@ -186,6 +186,42 @@ def calc_base_bitrate_kbps(
     )
 
 
+def reference_kbps_in_codec_unit(base_kbps: float, codec_weight: float) -> float:
+    """코덱 중립 단위(가중치 1.0)의 기준 비트레이트를 주어진 코덱 가중치 단위로 환산
+
+    - 저장 값은 코덱 중립 단위 그대로이고 표시 단위만 바꿀 때 씀
+    """
+    return base_kbps * codec_weight
+
+
+def base_kbps_from_codec_unit(shown_kbps: float, codec_weight: float) -> float:
+    """코덱 가중치 단위로 보이는 비트레이트를 코덱 중립 단위(가중치 1.0)로 되돌림
+
+    - 가중치가 0 이하이거나 유한하지 않으면 되돌릴 수 없으므로 입력을 그대로 돌려줌
+    """
+    if not math.isfinite(codec_weight) or codec_weight <= 0:
+        return shown_kbps
+    return shown_kbps / codec_weight
+
+
+def reference_video_optimal_kbps(
+    base_target_kbps: float,
+    baseline_cq: float,
+    codec_weight: float,
+    *,
+    encoder: str | None = None,
+) -> float:
+    """기준 영상이 화질 기준값에서 필요로 하는 비트레이트를 코덱 가중치 단위로 산출
+
+    - 화질 기준값 환산 B_base(Q)에 코덱 가중치를 곱해 그 코덱 단위의 기준 영상 최적 비트레이트를 구함
+    - 설정창의 목표 비트레이트 행(품질 척도 환산)이 쓰는 값이며 예상 출력 비트레이트와는 다름
+    """
+    return reference_kbps_in_codec_unit(
+        calc_base_bitrate_kbps(base_target_kbps, baseline_cq, encoder=encoder),
+        codec_weight,
+    )
+
+
 def quality_size_factor(delta_cq: float, *, encoder: str | None = None) -> float:
     """출력 품질값과 기준 품질값의 차이(delta)에 따른 영상 스트림 용량 계수 2^(-delta/(K / scale)) 산출
 

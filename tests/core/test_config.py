@@ -8,6 +8,7 @@ from unittest.mock import patch
 from src.core import paths as paths_mod
 from src.core.config import (
     CORE_SETTING_COUNT,
+    DEFAULT_BITRATE_MODEL,
     DEFAULT_ENCODE_CODEC,
     DEFAULT_FRAME_ANALYSIS_MODE,
     DEFAULT_NAME_CONFLICT_POLICY,
@@ -19,6 +20,7 @@ from src.core.config import (
     PRECISE_QUALITY_MODE_SELECTIVE,
     SAVINGS_BASIS_ENCODE,
     SAVINGS_BASIS_PLAYBACK,
+    VALID_BASE_CODECS,
     VALID_NAME_CONFLICT_POLICIES,
     VALID_PRECISE_QUALITY_MODES,
     BitrateModelConfig,
@@ -269,7 +271,7 @@ class TestConfigModule(unittest.TestCase):
     def test_dataclass_metadata_bounds_and_core_setting_count(self) -> None:
         """데이터클래스 메타데이터 경계와 CORE_SETTING_COUNT, DEFAULT_PATHS 기준 정의를 검증"""
         bounds = collect_setting_bounds()
-        self.assertEqual(CORE_SETTING_COUNT, 68)
+        self.assertEqual(CORE_SETTING_COUNT, 69)
         self.assertFalse(hasattr(DEFAULT_PATHS, "root_dir"))
         self.assertEqual(DEFAULT_PATHS.recent_dirs, [])
         self.assertIn("over_bitrate_ratio", bounds)
@@ -427,6 +429,36 @@ class TestConfigModule(unittest.TestCase):
             {"analysis": {"encode": {"max_resolution_basis": "diagonal"}}}
         )
         self.assertEqual(unknown.encode.max_resolution_basis, "short_side")
+
+    def test_base_codec_default_roundtrip_and_unknown_fallback(self) -> None:
+        """기준 코덱의 기본값, 네 가지 유효 값 왕복, 미지 값과 비문자 값의 기본 복귀를 검증"""
+        self.assertEqual(DEFAULT_BITRATE_MODEL.base_codec, "h264")
+        self.assertEqual(ClassifierConfig().bitrate_model.base_codec, "h264")
+        for codec in VALID_BASE_CODECS:
+            with self.subTest(codec=codec):
+                parsed = ClassifierConfig.from_dict(
+                    {"analysis": {"bitrate_model": {"base_codec": codec}}}
+                )
+                self.assertEqual(parsed.bitrate_model.base_codec, codec)
+                self.assertEqual(
+                    ClassifierConfig.from_dict(parsed.to_dict()).bitrate_model.base_codec,
+                    codec,
+                )
+        for invalid in ("h265", "", "H264", 3, None, ["av1"]):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(
+                    ClassifierConfig.from_dict(
+                        {"analysis": {"bitrate_model": {"base_codec": invalid}}}
+                    ).bitrate_model.base_codec,
+                    "h264",
+                )
+        # - 기준 코덱은 목표 비트레이트 저장 값을 바꾸지 않음
+        self.assertEqual(
+            ClassifierConfig.from_dict(
+                {"analysis": {"bitrate_model": {"base_codec": "av1", "base_target_kbps": 2100}}}
+            ).bitrate_model.base_target_kbps,
+            2100,
+        )
 
     def test_to_dict_covers_all_section_fields_via_dataclasses(self) -> None:
         """ClassifierConfig.to_dict가 모든 하위 설정 데이터클래스 필드를 누락 없이 직렬화, 역직렬화함을 검증"""

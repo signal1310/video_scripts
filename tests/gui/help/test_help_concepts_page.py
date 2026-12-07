@@ -100,9 +100,9 @@ _APP = QApplication.instance() or QApplication([])
 # - 인코더 크기 보정 계수와 그로 인한 예상 용량이 이 화면에 나오므로 계수를 다시 맞추면 해시도 함께 갱신
 # - hevc_nvenc 계수를 3.25로 다시 탐색한 값(12.39절)에 맞춰 표시 배수와 예상 용량이 달라진 해시로 갱신
 # - 화질 기준값과 예상 출력 비트레이트 짝 설명 문단이 들어간 렌더링 결과로 갱신
-# - 기준 영상이 고급 기준의 기준 해상도와 FPS를 따른다는 설명 문단으로 갱신
-# - 기준 목표 비트레이트가 판정에 쓰이는 곳을 설명하는 하위 절이 들어간 렌더링 결과로 갱신
-# - 고급 기준을 따로 둔 이유와 세 값이 한 묶음으로 움직인다는 하위 절로 갱신
+# - 기준 영상이 기준 영상 구역의 해상도와 FPS를 따른다는 설명 문단으로 갱신
+# - 목표 비트레이트가 판정에 쓰이는 곳을 설명하는 하위 절이 들어간 렌더링 결과로 갱신
+# - 기준 영상 구역을 따로 둔 이유와 세 값이 한 묶음으로 움직인다는 하위 절로 갱신
 # - 해상도와 FPS별 최적 비트레이트 예 표가 들어간 렌더링 결과로 갱신
 # - 화질 기준값 범위와 체감, 실측 범위 주의가 들어간 렌더링 결과로 갱신
 # - 새 하위 절을 수식과 계산 예시 뒤로 옮긴 순서의 렌더링 결과로 갱신
@@ -110,8 +110,9 @@ _APP = QApplication.instance() or QApplication([])
 # - 세 값의 방향 문구에서 판정 강약 표현을 덜어 낸 렌더링 결과로 갱신
 # - 보호 값 절대 상한 40을 밝히는 6절 문장으로 갱신
 # - 예상 출력 비트레이트를 10kbps 단위로 표기한 렌더링 결과로 갱신
-DARK_HTML_SHA256 = "6f157ea45e5e74855308f41cb513e9a512ebf5200eb4f2aecff1daab2fd45a26"
-LIGHT_HTML_SHA256 = "dd42047e4107badb23040c7b8416d4ad5cd4cf466a173dd01ca96abbe845b60a"
+# - 고급 기준을 기준 영상 구역으로 다듬은 문구에 맞춰 렌더링 결과로 갱신
+DARK_HTML_SHA256 = "c4bd4fe5f3543afcf4a2466225cdb8117175300edf4a5028094479bdcde45186"
+LIGHT_HTML_SHA256 = "4c20894456c236bc06536234949dcd46db2b5d619ead1406add47aec9ed4f7da"
 
 
 class TestHelpConceptsPage(unittest.TestCase):
@@ -503,14 +504,15 @@ class TestHelpConceptsPage(unittest.TestCase):
             expected_output_kbps_for_quality(cfg.encode.baseline_cq, codec, base_target)
         )
         self.assertIn("<b>화질 기준값과 예상 출력 비트레이트</b>는 같은 설정을 두 단위로 보여 주는 짝입니다.", html)
-        self.assertIn("<b>고급 기준</b>", html)
+        self.assertIn("<b>기준 영상</b>", html)
         self.assertIn(
             "한쪽을 바꾸면 다른 쪽이 곧바로 다시 계산되고(예상 출력 비트레이트를 바꾸면 화질 기준값을 설정 행의 눈금에 맞춤)",
             html,
         )
         self.assertIn(
-            "고급 기준의 기준 해상도와 FPS(1280x720, 30fps)를 지닌 기준 영상", html
+            "그 구역의 해상도와 FPS(1280x720, 30fps)를 지닌 기준 영상", html
         )
+        self.assertIn("단위 칩에 그 코덱 이름을 적습니다", html)
         self.assertIn(f"<b>{base_target:,} kbps</b>", html)
         self.assertIn(f"<b>{expected_kbps:,} kbps</b>", html)
         outputs = {
@@ -552,18 +554,18 @@ class TestHelpConceptsPage(unittest.TestCase):
 
 
 class TestBitrateBasisHelp(unittest.TestCase):
-    """기준 목표 비트레이트, 고급 기준, 최적 비트레이트 예, 화질 기준값 범위 도움말 검증"""
+    """목표 비트레이트, 기준 영상, 최적 비트레이트 예, 화질 기준값 범위 도움말 검증"""
 
     def _html(self, cfg: ClassifierConfig | None = None) -> str:
         return build_concepts_html(LIGHT_PALETTE, cfg or ClassifierConfig())
 
     def test_basis_usage_section_renders_current_values(self) -> None:
-        """기준 목표 비트레이트 용도 절이 현재 설정값과 코어 상수로 채워지는지 검증"""
+        """목표 비트레이트 용도 절이 현재 설정값과 코어 상수로 채워지는지 검증"""
         cfg = ClassifierConfig()
         html = self._html(cfg)
-        self.assertIn("<h4>기준 목표 비트레이트는 어디에 쓰이나</h4>", html)
+        self.assertIn("<h4>목표 비트레이트는 어디에 쓰이나</h4>", html)
         self.assertIn("인코더에 전달되지 않습니다", html)
-        self.assertIn(f"기준 목표 비트레이트({cfg.bitrate_model.base_target_kbps:,} kbps)", html)
+        self.assertIn(f"목표 비트레이트({cfg.bitrate_model.base_target_kbps:,} kbps)", html)
         self.assertIn(f"저화질은 이 비율이 {cfg.thresholds.low_bitrate_ratio:.2f}배 미만", html)
         self.assertIn(
             f"최대 {format_cq_value(PROTECT_CQ_DELTA_MAX)}만큼만 올리며, "
@@ -578,13 +580,14 @@ class TestBitrateBasisHelp(unittest.TestCase):
         self.assertIn("해상도 규격 상한은 고정값", html)
 
     def test_advanced_basis_section_explains_the_set(self) -> None:
-        """고급 기준 절이 분리 이유와 세 값의 방향, 현재 기준 영상을 보여 주는지 검증"""
+        """기준 영상 절이 분리 이유와 세 값의 방향, 현재 기준 영상을 보여 주는지 검증"""
         cfg = ClassifierConfig()
         html = self._html(cfg)
-        self.assertIn("<h4>왜 고급 기준으로 따로 두었나</h4>", html)
+        self.assertIn("<h4>왜 기준 영상을 따로 두었나</h4>", html)
         self.assertIn("출력 화질은 화질 기준값 하나로 정해집니다", html)
-        self.assertIn("기준 목표 비트레이트를 올리면 모든 영상의 최적 비트레이트가 함께 올라가", html)
-        self.assertIn("기준 해상도나 기준 FPS만 올리면 같은 영상의 최적 비트레이트가 오히려 낮아집니다", html)
+        self.assertIn("이 구역은 기본으로 펼쳐 두고", html)
+        self.assertIn("목표 비트레이트를 올리면 모든 영상의 최적 비트레이트가 함께 올라가", html)
+        self.assertIn("해상도나 FPS만 올리면 같은 영상의 최적 비트레이트가 오히려 낮아집니다", html)
         self.assertIn("지금 기준은 1280x720, 30fps이며", html)
         # - 기준 해상도와 FPS를 바꾸면 기준 영상 표기와 계산이 함께 따라가는지 확인
         cfg.bitrate_model.base_width = 1920
@@ -622,7 +625,7 @@ class TestBitrateBasisHelp(unittest.TestCase):
                 self.assertIn(f"{tier.display}, {fps:g}fps", html)
 
     def test_bitrate_example_table_follows_the_settings(self) -> None:
-        """기준 목표 비트레이트와 화질 기준값을 바꾸면 예 표 숫자도 바뀌는지 검증"""
+        """목표 비트레이트와 화질 기준값을 바꾸면 예 표 숫자도 바뀌는지 검증"""
         cfg = ClassifierConfig()
         before_row = self._example_row(cfg)
         cfg.bitrate_model.base_target_kbps = 2000
@@ -630,7 +633,7 @@ class TestBitrateBasisHelp(unittest.TestCase):
         after = self._html(cfg)
         self.assertIn(self._example_row(cfg), after)
         self.assertNotIn(before_row, after)
-        self.assertIn("현재 기준 목표 비트레이트(2,000 kbps)", after)
+        self.assertIn("현재 목표 비트레이트(2,000 kbps)", after)
         self.assertIn("화질 기준값(26.0)", after)
 
     def _example_row(self, cfg: ClassifierConfig) -> str:
@@ -693,7 +696,7 @@ class TestBitrateBasisHelp(unittest.TestCase):
     def test_new_sections_avoid_fixed_720p_wording(self) -> None:
         """새 절과 예 표에 고정 720p 30fps 표기가 남지 않았는지 검증"""
         html = self._html()
-        start = html.find("<h4>기준 목표 비트레이트는 어디에 쓰이나</h4>")
+        start = html.find("<h4>목표 비트레이트는 어디에 쓰이나</h4>")
         end = html.find("<h2>", start)
         self.assertNotEqual(start, -1)
         new_region = html[start:end] if end != -1 else html[start:]

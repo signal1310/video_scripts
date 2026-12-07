@@ -7,18 +7,25 @@ from collections.abc import Callable
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QApplication, QComboBox
+from PyQt6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox
 
-from src.core.config import DEFAULT_ENCODE_CODEC
+from src.core.config import DEFAULT_ENCODE_CODEC, CodecWeightsConfig
 from src.core.quality_target import BASELINE_CQ_MAX, BASELINE_CQ_MIN
 from src.core.resolution_tiers import MAX_RESOLUTION_BASIS_CHOICES
+from src.gui.settings.base_bitrate_unit import BaseReferenceSummary
 from src.gui.settings.baseline_bitrate_link import (
+    BASE_CODEC_ROW_KEY,
+    BASE_FPS_ROW_KEY,
+    BASE_HEIGHT_ROW_KEY,
+    BASE_TARGET_KBPS_ROW_KEY,
+    BASE_WIDTH_ROW_KEY,
     BASELINE_CQ_ROW_KEY,
     EXPECTED_BITRATE_ROW_KEY,
     QUALITY_STEP,
     bitrate_range_for_encoder,
 )
 from src.gui.settings.collapsible_section import CollapsibleSection
+from src.gui.settings.resolution_pair_editor import ResolutionSettingRow
 from src.gui.settings.setting_row import SettingRow
 from src.gui.settings.settings_advanced_cards import (
     MAX_RESOLUTION_BASIS_TOOLTIPS,
@@ -33,6 +40,7 @@ from src.gui.settings.settings_advanced_cards import (
     build_scaling_card,
 )
 from src.gui.settings.settings_group_card import SettingsGroupCard
+from src.gui.widgets.custom_spinbox import CustomIntegerSpinBox
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -116,7 +124,7 @@ class TenBitSdrMarginCardTests(unittest.TestCase):
 
 
 class BitrateBaseCardTests(unittest.TestCase):
-    """비트레이트 기준점 카드의 예상 출력 비트레이트 행과 고급 기준 구역 검증"""
+    """비트레이트 기준점 카드의 예상 출력 비트레이트 행과 기준 영상 구역 검증"""
 
     def setUp(self) -> None:
         self.rows: dict[str, SettingRow] = {}
@@ -129,11 +137,11 @@ class BitrateBaseCardTests(unittest.TestCase):
         self.assertIn(EXPECTED_BITRATE_ROW_KEY, self.rows)
         row = self.rows[EXPECTED_BITRATE_ROW_KEY]
         self.assertEqual(row.title, "예상 출력 비트레이트")
-        # - 기준 영상이 고급 기준의 해상도와 FPS를 따르고 그 값을 그대로 보여 준다는 근거를 설명
-        self.assertIn("고급 기준의 기준 영상(1280x720, 30fps)", row.desc)
+        # - 기준 영상이 기준 영상 구역의 해상도와 FPS를 따르고 그 값을 그대로 보여 준다는 근거를 설명
+        self.assertIn("기준 영상(1280x720, 30fps)", row.desc)
         self.assertIn("화질 기준값", row.desc)
-        # - 기준 목표 비트레이트에서 환산한다는 근거를 설명
-        self.assertIn("기준 목표 비트레이트", row.desc)
+        # - 목표 비트레이트에서 환산한다는 근거를 설명
+        self.assertIn("목표 비트레이트", row.desc)
         # - 저장 키가 없는 표시 행이라 툴팁에도 설정 키를 넣지 않음
         self.assertNotIn("설정 키", row.toolTip())
 
@@ -161,26 +169,27 @@ class BitrateBaseCardTests(unittest.TestCase):
         )
         self.assertNotIn("100 kbps", desc)
 
-    def test_basis_rows_are_inside_a_collapsed_section(self) -> None:
-        """기준점 네 값이 기본으로 접힌 고급 기준 구역 안에 있고 부제를 두지 않는지 검증"""
+    def test_basis_rows_are_inside_an_expanded_reference_section(self) -> None:
+        """기준 영상 값이 기본으로 펼친 기준 영상 구역 안에 있고 부제를 두지 않는지 검증"""
         section = self.card.findChild(CollapsibleSection)
         assert section is not None
-        self.assertEqual(section.lbl_title.text(), "고급 기준")
-        self.assertFalse(section.is_expanded())
-        # - TERMINOLOGY.md에 없는 부제("(모델 출발점)")는 두지 않음
+        self.assertEqual(section.lbl_title.text(), "기준 영상")
+        self.assertTrue(section.is_expanded())
+        # - TERMINOLOGY.md에 없는 부제는 두지 않음
         self.assertFalse(hasattr(section, "lbl_sub"))
         for key in (
-            "analysis.bitrate_model.base_target_kbps",
-            "analysis.bitrate_model.base_width",
-            "analysis.bitrate_model.base_height",
-            "analysis.bitrate_model.base_fps",
+            BASE_CODEC_ROW_KEY,
+            BASE_WIDTH_ROW_KEY,
+            BASE_HEIGHT_ROW_KEY,
+            BASE_FPS_ROW_KEY,
+            BASE_TARGET_KBPS_ROW_KEY,
         ):
             with self.subTest(key=key):
                 self.assertTrue(section.isAncestorOf(self.rows[key]))
 
     def test_basis_descriptions_state_what_changing_them_does(self) -> None:
-        """기준점 설명이 저화질 보호 판정과 모델 기준이라는 뜻, 값에 따라 판정이 달라진다는 뜻을 적는지 검증"""
-        target = self.rows["analysis.bitrate_model.base_target_kbps"].desc
+        """설명이 저화질 보호 판정과 모델 기준이라는 뜻, 값에 따라 판정이 달라진다는 뜻을 적는지 검증"""
+        target = self.rows[BASE_TARGET_KBPS_ROW_KEY].desc
         self.assertIn("저화질 보호 판정", target)
         self.assertIn("올리면 최적 비트레이트가 커져 저화질 보호 대상이 늘고 내리면 줄어듭니다", target)
         # - 해상도 규격별 최대 비트레이트 상한은 이 값과 따로 움직이는 고정값임을 밝힘
@@ -189,19 +198,94 @@ class BitrateBaseCardTests(unittest.TestCase):
             target,
         )
         # - 기준 영상은 고정 문구 대신 설정값을 담아 보여 줌
-        self.assertIn("고급 기준의 기준 해상도와 FPS(1280x720, 30fps)", target)
+        self.assertIn("기준 영상(1280x720, 30fps)", target)
         self.assertNotIn("기본 720p 30fps", target)
-        for key in (
-            "analysis.bitrate_model.base_width",
-            "analysis.bitrate_model.base_height",
-            "analysis.bitrate_model.base_fps",
-        ):
+        for key in (BASE_WIDTH_ROW_KEY, BASE_HEIGHT_ROW_KEY, BASE_FPS_ROW_KEY):
             with self.subTest(key=key):
                 self.assertIn("바꾸면", self.rows[key].desc)
 
+    def test_reference_section_keeps_the_codec_resolution_fps_target_order(self) -> None:
+        """구역 안 행 순서가 코덱, 해상도, FPS, 목표 비트레이트이고 제목에 기준을 쓰지 않는지 검증"""
+        rows_in_order = [
+            self.rows[key]
+            for key in (
+                BASE_CODEC_ROW_KEY,
+                BASE_WIDTH_ROW_KEY,
+                BASE_FPS_ROW_KEY,
+                BASE_TARGET_KBPS_ROW_KEY,
+            )
+        ]
+        self.assertEqual(
+            [row.title for row in rows_in_order],
+            ["코덱", "해상도", "FPS", "목표 비트레이트"],
+        )
+        for row in rows_in_order:
+            with self.subTest(title=row.title):
+                self.assertNotIn("기준", row.title)
+
+    def test_resolution_row_pairs_two_spins_on_one_visual_line(self) -> None:
+        """해상도 행이 너비와 높이 두 스핀을 한 복합 입력으로 묶는지 검증"""
+        row = self.rows[BASE_WIDTH_ROW_KEY]
+        self.assertIsInstance(row, ResolutionSettingRow)
+        assert isinstance(row, ResolutionSettingRow)
+        self.assertEqual(row.title, "해상도")
+        self.assertEqual(row.value_widget, row.width_spin)
+        # - 저장 키는 기존 두 값 그대로이고 높이는 화면에 넣지 않는 캐리어 행이 담당
+        carry = self.rows[BASE_HEIGHT_ROW_KEY]
+        self.assertEqual(carry.key, BASE_HEIGHT_ROW_KEY)
+        self.assertTrue(carry.isHidden())
+        self.assertEqual(carry.value_widget, row.height_spin)
+
+    def test_reference_section_summary_states_the_defaults(self) -> None:
+        """요약이 기본 기준 영상의 코덱, 해상도, FPS, 화질 기준값과 kbps를 한 문장으로 담는지 검증"""
+        section = self.card.findChild(CollapsibleSection)
+        assert section is not None
+        label = section.lbl_summary
+        assert label is not None
+        self.assertEqual(
+            label.text(),
+            "H.264 1280x720, 30fps, 화질 기준값 22.0에서 1,500 kbps",
+        )
+        self.assertEqual(label.toolTip(), label.text())
+
+    def test_reference_section_summary_follows_a_value_change(self) -> None:
+        """구역 안 값이 바뀌면 요약 문장도 그 값과 코덱 가중치로 다시 만들어지는지 검증"""
+        section = self.card.findChild(CollapsibleSection)
+        assert section is not None
+        summary = BaseReferenceSummary(
+            section, self.rows, codec_weights_provider=CodecWeightsConfig
+        )
+        self.addCleanup(summary.deleteLater)
+        label = section.lbl_summary
+        assert label is not None
+
+        resolution = self.rows[BASE_WIDTH_ROW_KEY]
+        assert isinstance(resolution, ResolutionSettingRow)
+        resolution.width_spin.setValue(1920)
+        resolution.height_spin.setValue(1080)
+        fps_spin = self.rows[BASE_FPS_ROW_KEY].value_widget
+        assert isinstance(fps_spin, QDoubleSpinBox)
+        fps_spin.setValue(60)
+        kbps_spin = self.rows[BASE_TARGET_KBPS_ROW_KEY].value_widget
+        assert isinstance(kbps_spin, CustomIntegerSpinBox)
+        kbps_spin.setValue(3000)
+        self.assertEqual(
+            label.text(),
+            "H.264 1920x1080, 60fps, 화질 기준값 22.0에서 3,000 kbps",
+        )
+
+        combo = self.rows[BASE_CODEC_ROW_KEY].value_widget
+        assert isinstance(combo, QComboBox)
+        combo.setCurrentIndex(combo.findData("hevc_vp9"))
+        # - HEVC / VP9 가중치 0.80을 곱한 값을 코덱 단위 kbps로 보여 줌
+        self.assertEqual(
+            label.text(),
+            "HEVC / VP9 1920x1080, 60fps, 화질 기준값 22.0에서 2,400 kbps",
+        )
+
     def test_base_codec_row_is_a_combo_with_the_four_codec_labels(self) -> None:
         """기준 코덱 행이 코덱 가중치 카드와 같은 네 선택지를 가진 콤보인지 검증"""
-        key = "analysis.bitrate_model.base_codec"
+        key = BASE_CODEC_ROW_KEY
         self.assertIn(key, self.rows)
         combo = self.rows[key].value_widget
         self.assertIsInstance(combo, QComboBox)
@@ -214,8 +298,8 @@ class BitrateBaseCardTests(unittest.TestCase):
         self.assertEqual(self.rows[key].default_val, "h264")
 
     def test_base_codec_row_lives_inside_the_basis_section_with_a_plain_language_desc(self) -> None:
-        """기준 코덱 행이 접힌 구역 안에 있고 판정과 저장 값이 바뀌지 않는다고 적는지 검증"""
-        key = "analysis.bitrate_model.base_codec"
+        """기준 코덱 행이 기준 영상 구역 안에 있고 판정과 저장 값이 바뀌지 않는다고 적는지 검증"""
+        key = BASE_CODEC_ROW_KEY
         section = self.card.findChild(CollapsibleSection)
         assert section is not None
         self.assertTrue(section.isAncestorOf(self.rows[key]))

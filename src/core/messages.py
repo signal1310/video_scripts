@@ -253,7 +253,7 @@ def format_invalid_root_dir_msg(root_dir: str) -> str:
 
 
 def format_reference_video(width: int, height: int, fps: float) -> str:
-    """고급 기준의 기준 해상도와 FPS를 `1280x720, 30fps` 형태로 표기
+    """설정의 기준 영상 해상도와 FPS를 `1280x720, 30fps` 형태로 표기
 
     - 화질 기준값과 예상 출력 비트레이트를 환산하는 기준 영상을 설정값 그대로 보여 줄 때 씀
     """

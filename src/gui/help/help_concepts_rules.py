@@ -325,7 +325,7 @@ def internal_thresholds_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
         (
             "FPS 미세 오차 무시",
             f"+{FPS_HYSTERESIS_TOLERANCE:g} FPS",
-            "기준 FPS와 이만큼 차이는 같은 FPS로 보고 보정하지 않습니다.",
+            "기준 영상의 FPS와 이만큼 차이는 같은 FPS로 보고 보정하지 않습니다.",
         ),
         (
             "결과 파일 손상 검사 길이 오차",
@@ -352,11 +352,11 @@ def internal_thresholds_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
             GAP_HTML,
             f"<p>현재 화질 기준값은 <b>{format_cq_value(cfg.encode.baseline_cq)}</b>이며, "
             "설정을 바꾸면 화질 분석 기준과 예상 용량 계산에 함께 반영됩니다. "
-            f"이 값과 짝인 <b>예상 출력 비트레이트</b>는 고급 기준의 기준 해상도와 FPS"
+            f"이 값과 짝인 <b>예상 출력 비트레이트</b>는 기준 영상 구역의 해상도와 FPS"
             f"({format_reference_video(cfg.bitrate_model.base_width, cfg.bitrate_model.base_height, cfg.bitrate_model.base_fps)})를 "
             f"지닌 기준 영상을 지금 목표 인코딩 방식"
             f"(<b>{html.escape(get_encode_codec_label(cfg.encode.encode_codec))}</b>)으로 인코딩했을 때 "
             f"<b>{round(expected_output_kbps_for_quality(cfg.encode.baseline_cq, cfg.encode.encode_codec, cfg.bitrate_model.base_target_kbps)):,} kbps</b>이며, "
-            f"출발점인 <b>기준 목표 비트레이트</b>는 <b>{cfg.bitrate_model.base_target_kbps:,} kbps</b>입니다.</p>",
+            f"출발점인 <b>목표 비트레이트</b>는 <b>{cfg.bitrate_model.base_target_kbps:,} kbps</b>입니다.</p>",
         )
     )

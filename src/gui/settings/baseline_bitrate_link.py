@@ -26,6 +26,7 @@ BASE_TARGET_KBPS_ROW_KEY: str = "analysis.bitrate_model.base_target_kbps"
 BASE_WIDTH_ROW_KEY: str = "analysis.bitrate_model.base_width"
 BASE_HEIGHT_ROW_KEY: str = "analysis.bitrate_model.base_height"
 BASE_FPS_ROW_KEY: str = "analysis.bitrate_model.base_fps"
+BASE_CODEC_ROW_KEY: str = "analysis.bitrate_model.base_codec"
 # - 화질 기준값 행의 증감 단위(낮출수록 고화질). hevc_nvenc 실측에서 0.25 단위까지 결과가 갈림
 QUALITY_STEP: float = 0.25
 # - 예상 출력 비트레이트 표시와 허용 범위를 맞추는 단위(kbps)
@@ -93,7 +94,7 @@ def bitrate_range_for_encoder(
     """화질 기준값 범위의 양 끝을 예상 출력 비트레이트(kbps) 범위로 환산
 
     - 화질 기준값이 낮을수록 고화질이라 비트레이트가 커지므로 최솟값은 상한(CQ_MAX)에서 나옴
-    - base_target_kbps는 설정의 기준 목표 비트레이트이며, 환산 결과를 그 값에 비례해 키움
+    - base_target_kbps는 설정의 목표 비트레이트이며, 환산 결과를 그 값에 비례해 키움
     - 표시 단위로 좁힌 끝을 돌려주어 화면에 보이는 끝값을 그대로 입력할 수 있게 함
     """
     low = expected_output_kbps_for_quality(BASELINE_CQ_MAX, encoder, base_target_kbps)
@@ -127,7 +128,7 @@ def fill_expected_bitrate_range(
     *,
     keep_text: bool = False,
 ) -> None:
-    """예상 출력 비트레이트 입력의 허용 범위를 인코더와 기준 목표 비트레이트에 맞춰 다시 잡음(시그널을 보내지 않음)
+    """예상 출력 비트레이트 입력의 허용 범위를 인코더와 목표 비트레이트에 맞춰 다시 잡음(시그널을 보내지 않음)
 
     - 범위를 좁히면 Qt가 값을 자르면서 시그널을 보낼 수 있어, 호출자가 저장 값을 잘못 건드리지 않게 막음
     - keep_text이면 사용자가 입력 중인 글자는 그대로 두고 허용 범위만 바꿈
@@ -161,7 +162,7 @@ class BaselineBitrateLink:
         self._quality_spin = quality_spin
         self._bitrate_spin = bitrate_spin
         self._encoder_provider = encoder_provider
-        # - 기준 목표 비트레이트 공급자를 주지 않으면 모델의 기준 상수를 그대로 씀
+        # - 목표 비트레이트 공급자를 주지 않으면 모델의 기준 상수를 그대로 씀
         self._base_target_provider: Callable[[], float] = (
             base_target_provider
             if base_target_provider is not None
@@ -189,9 +190,9 @@ class BaselineBitrateLink:
         return self._bitrate_spin
 
     def refresh(self) -> None:
-        """현재 화질 기준값, 인코더와 기준 목표 비트레이트로 허용 범위와 표시를 다시 맞춤
+        """현재 화질 기준값, 인코더와 목표 비트레이트로 허용 범위와 표시를 다시 맞춤
 
-        - 인코더나 기준 목표 비트레이트가 바뀌면 같은 화질 기준값이라도 출력 크기가 달라지므로 표시만 갱신
+        - 인코더나 목표 비트레이트가 바뀌면 같은 화질 기준값이라도 출력 크기가 달라지므로 표시만 갱신
         - 목표 인코딩 방식이 바뀌어 허용 범위가 달라졌으면 새 범위를 안내해, 입력할 수 있는 값이 왜
           달라졌는지 알 수 있게 함
         """
@@ -237,7 +238,7 @@ class BaselineBitrateLink:
         """예상 출력 비트레이트 입력 값을 화질 기준값에 맞춰 채움(시그널 차단, 재진입 무시)
 
         - 사용자가 입력 중인 글자는 지우지 않고 허용 범위만 다시 잡으며, 그 글자는 입력이 확정될 때
-          그 시점의 인코더와 기준 목표 비트레이트 기준으로 화질 기준값에 반영됨
+          그 시점의 인코더와 목표 비트레이트 기준으로 화질 기준값에 반영됨
         - 입력 시작 뒤 화질 기준값이 바뀌었거나 새 허용 범위를 벗어난 글자는 낡은 값이라 버림
         """
         previous = self._syncing

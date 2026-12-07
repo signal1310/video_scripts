@@ -39,18 +39,26 @@ from src.core.config import (
     SavingsConfig,
     ThresholdsConfig,
 )
+from src.core.evaluation.quality_metrics import reference_codec_weight
 from src.core.paths import ROOTDIR_FILENAME, get_root_dir
 from src.core.quality_target import (
     quality_for_expected_output_kbps,
 )
 from src.core.settings.app_state import CONFIG_FILENAME, DATA_DIR_NAME, AppState, load_app_state, save_app_state
 from src.core.settings.ui_state import UiFilterState, UiState
+from src.gui.settings.base_bitrate_unit import (
+    BaseTargetKbpsRow,
+    codec_unit_kbps,
+)
 from src.gui.settings.baseline_bitrate_link import (
+    BASE_CODEC_ROW_KEY,
+    BASE_TARGET_KBPS_ROW_KEY,
     EXPECTED_BITRATE_ROW_KEY,
     bitrate_range_for_encoder,
     display_kbps,
     snap_quality,
 )
+from src.gui.settings.resolution_pair_editor import ResolutionSettingRow
 from src.gui.settings.setting_row import resolve_field_default
 from src.gui.settings.settings_dialog import SettingsDialog
 from src.gui.settings.settings_field_bindings import (
@@ -107,8 +115,9 @@ def _criteria_keys() -> set[str]:
         "ui.expected_output_kbps",
         "analysis.encode.force_legacy_compat",
         *(f"analysis.codec_weights.{f.name}" for f in fields(CodecWeightsConfig)),
+        # - 해상도 높이는 너비와 한 행(해상도)으로 묶여 검색 목록에서는 너비 키로만 잡힘
         *(f"analysis.bitrate_model.{f.name}" for f in fields(BitrateModelConfig)),
-    }
+    } - {"analysis.bitrate_model.base_height"}
 
 
 def _execution_keys() -> set[str]:
@@ -175,7 +184,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
     """설정 대화상자의 배치, 바인딩, 검색, 저장과 초기화 검증"""
 
     def test_rows_cover_every_setting_by_category(self) -> None:
-        """범주별 행이 72개 행(코어 69 설정 + GUI 3, 예상 출력 비트레이트 표시 행 포함)을 빠짐없이 덮는지 검증"""
+        """범주별 행이 71개 행(코어 69 설정 + GUI 3, 예상 출력 비트레이트 표시 행 포함, 해상도 높이는 너비 행에 합쳐짐)을 빠짐없이 덮는지 검증"""
         dialog, _root, _path = self._isolated_dialog()
 
         expected = {
@@ -184,15 +193,13 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             SettingsDialog.TAB_CRITERIA: _criteria_keys(),
             SettingsDialog.TAB_EXECUTION: _execution_keys(),
         }
-        self.assertEqual(len(dialog._rows), 72)
+        self.assertEqual(len(dialog._rows), 71)
         for page, keys in expected.items():
             with self.subTest(page=page):
                 actual = {key for key, row_page in dialog._row_pages.items() if row_page == page}
                 self.assertEqual(actual, keys)
         self.assertEqual(set(dialog._rows), set().union(*expected.values()))
-        self.assertEqual(
-            dialog.shortcuts_panel.matching_count(""), len(dialog.shortcuts_panel._rows)
-        )
+        self.assertEqual(dialog.shortcuts_panel.matching_count(""), len(dialog.shortcuts_panel._rows))
 
     def test_every_setting_round_trips_to_the_config(self) -> None:
         """설정 64개를 모두 바꾸면 설정 객체에 반영되고, 화면 값과 저장 값이 같은지 검증"""
@@ -286,7 +293,6 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         self.assertEqual(dialog.sidebar.width(), 52)
         self.assertFalse(dialog.sidebar.btn_toggle.isEnabled())
 
-
     def test_sidebar_sits_flush_under_the_divider(self) -> None:
         """13pt 큰 글꼴에서도 사이드바가 창 왼쪽과 아래에 밀착하고 내용 칸은 여백을 지키는지 검증"""
         dialog, _root, _path = self._isolated_dialog()
@@ -308,9 +314,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
                 self.assertEqual(divider.width(), dialog.width())
                 self.assertEqual(divider.height(), 1)
                 self.assertEqual(divider.geometry().bottom(), sidebar.geometry().top() - 1)
-                self.assertEqual(
-                    sidebar.width(), WIDTH_EXPANDED if width >= 620 else 52
-                )
+                self.assertEqual(sidebar.width(), WIDTH_EXPANDED if width >= 620 else 52)
                 content = dialog.tab_widget.parentWidget()
                 assert content is not None
                 self.assertEqual(content.x(), sidebar.geometry().right() + 1)
@@ -342,9 +346,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
 
         dialog.sidebar.button(SettingsDialog.TAB_EXECUTION).click()
         self.assertEqual(dialog.tab_widget.currentIndex(), SettingsDialog.TAB_EXECUTION)
-        self.assertTrue(
-            dialog.sidebar.button(SettingsDialog.TAB_EXECUTION).isChecked()
-        )
+        self.assertTrue(dialog.sidebar.button(SettingsDialog.TAB_EXECUTION).isChecked())
 
     def test_sync_preview_settings_keeps_the_compare_top_bar_collapsed(self) -> None:
         """미리 보기 설정 동기화가 화질 비교 상단 바 접힘 상태를 옛 값으로 덮지 않는지 검증"""
@@ -554,9 +556,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         dialog.search_edit.setText("VMAF")
         _APP.processEvents()
 
-        visible = [
-            i for i in SettingsDialog.CATEGORY_TABS if not dialog.sidebar.button(i).isHidden()
-        ]
+        visible = [i for i in SettingsDialog.CATEGORY_TABS if not dialog.sidebar.button(i).isHidden()]
         self.assertEqual(visible, [SettingsDialog.TAB_RESOLUTION])
         self.assertEqual(dialog.sidebar.button(SettingsDialog.TAB_RESOLUTION).badge.text(), "2")
         self.assertFalse(dialog.sidebar.btn_results.isHidden())
@@ -592,9 +592,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         dialog.search_edit.setText("존재하지않는설정검색어")
         _APP.processEvents()
 
-        self.assertTrue(
-            all(dialog.sidebar.button(i).isHidden() for i in SettingsDialog.CATEGORY_TABS)
-        )
+        self.assertTrue(all(dialog.sidebar.button(i).isHidden() for i in SettingsDialog.CATEGORY_TABS))
         self.assertEqual(dialog.tab_widget.currentIndex(), SettingsDialog.TAB_RESULTS)
         self.assertEqual(dialog.sidebar.btn_results.badge.text(), "0")
         message = dialog.results_view.findChild(QLabel)
@@ -610,9 +608,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         _APP.processEvents()
 
         buttons = [
-            button
-            for button in dialog.results_view.findChildren(QPushButton)
-            if "단축키 /" not in button.text()
+            button for button in dialog.results_view.findChildren(QPushButton) if "단축키 /" not in button.text()
         ]
         self.assertGreaterEqual(len(buttons), 1)
         buttons[0].click()
@@ -630,9 +626,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
 
         self.assertFalse(dialog.sidebar.button(SettingsDialog.TAB_SHORTCUTS).isHidden())
         shortcut_buttons = [
-            button
-            for button in dialog.results_view.findChildren(QPushButton)
-            if "단축키 /" in button.text()
+            button for button in dialog.results_view.findChildren(QPushButton) if "단축키 /" in button.text()
         ]
         self.assertTrue(shortcut_buttons)
         shortcut_buttons[0].click()
@@ -678,7 +672,6 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         self.assertEqual([anchor for _cfg, anchor in anchors], ["", "optimal-bitrate", "internal-thresholds"])
         self.assertIsInstance(anchors[0][0], ClassifierConfig)
 
-
     def test_large_font_layout_keeps_rows_inside_the_dialog(self) -> None:
         """13pt 큰 글꼴에서도 기본 폭 720px 안에서 행이 잘리지 않고 배치되는지 검증"""
         dialog, _root, _path = self._isolated_dialog()
@@ -698,9 +691,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         assert divider is not None
         self.assertLessEqual(divider.geometry().bottom(), dialog.sidebar.geometry().top())
         self.assertEqual(dialog.sidebar.x(), 0)
-        self.assertEqual(
-            dialog.sidebar.geometry().bottom(), dialog.rect().bottom()
-        )
+        self.assertEqual(dialog.sidebar.geometry().bottom(), dialog.rect().bottom())
 
         scroll = dialog._page_scrolls[SettingsDialog.TAB_GENERAL]
         viewport = scroll.viewport()
@@ -736,9 +727,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
 
         combo = dialog.execution_panel.combo_name_conflict
         self.assertEqual(combo.itemText(combo.findData(NAME_CONFLICT_SKIP)), "건너뜀 (기본)")
-        self.assertEqual(
-            combo.itemText(combo.findData(NAME_CONFLICT_NUMBER)), "번호 붙여 저장"
-        )
+        self.assertEqual(combo.itemText(combo.findData(NAME_CONFLICT_NUMBER)), "번호 붙여 저장")
 
     def test_autosave_writes_changes_and_settings_applied(self) -> None:
         """행 값을 바꾸면 저장 버튼 없이 signals와 data/config.json에 반영되는지 검증"""
@@ -761,7 +750,6 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             default_kbps,
         )
 
-
     def test_expected_bitrate_row_follows_and_rewrites_the_quality_value(self) -> None:
         """예상 출력 비트레이트 행이 화질 기준값과 양방향으로 맞춰지고 저장 키를 새로 만들지 않는지 검증"""
         dialog, _root, state_path = self._isolated_dialog()
@@ -781,9 +769,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         self.assertAlmostEqual(dialog._cfg.encode.baseline_cq, 19.0, places=2)
         self.assertEqual(
             link.bitrate_spin.value(),
-            display_kbps(
-                19.0, dialog._cfg.encode.encode_codec, base_target
-            ),
+            display_kbps(19.0, dialog._cfg.encode.encode_codec, base_target),
         )
 
         # 예상 출력 비트레이트를 바꾸면 화질 기준값이 0.25 눈금으로 저장됨
@@ -791,20 +777,14 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         stored = dialog._cfg.encode.baseline_cq
         self.assertAlmostEqual(
             stored,
-            snap_quality(
-                quality_for_expected_output_kbps(
-                    6000.0, dialog._cfg.encode.encode_codec, base_target
-                )
-            ),
+            snap_quality(quality_for_expected_output_kbps(6000.0, dialog._cfg.encode.encode_codec, base_target)),
             places=2,
         )
         saved = self._read_saved(state_path)
         self.assertAlmostEqual(saved["analysis"]["encode"]["baseline_cq"], stored, places=2)
         # 표시 행은 저장 파일의 설정 키로 남지 않음(ui는 화면 상태라 따로 저장됨)
         self.assertNotIn("expected_output_kbps", saved["analysis"]["encode"])
-        self.assertNotIn(
-            "expected_output_kbps", str(saved.get("analysis", {}))
-        )
+        self.assertNotIn("expected_output_kbps", str(saved.get("analysis", {})))
 
     def test_out_of_range_bitrate_typed_with_real_keys_is_clamped_and_noticed(self) -> None:
         """예상 출력 비트레이트 행에서 범위 밖 값을 실제 키로 입력하고 Enter를 눌러도 보정과 안내가 되는지 검증"""
@@ -891,18 +871,51 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             display_kbps(quality, encoder, 6000),
         )
 
+    def test_base_target_row_shows_the_codec_unit_and_saves_the_neutral_value(self) -> None:
+        """목표 비트레이트 행이 고른 코덱 단위로 보이고 저장 값은 코덱 중립 단위인지 검증
+
+        - HEVC / VP9(가중치 0.80)를 고르면 저장 3000이 2,400 kbps로 보임
+        - 화면에서 입력한 값은 코덱 중립 단위로 되돌려 저장되어 기존 설정 키가 그대로 유지됨
+        """
+        dialog, _root, state_path = self._isolated_dialog()
+        row = dialog.criteria_panel.standard_rows[BASE_TARGET_KBPS_ROW_KEY]
+        assert isinstance(row, BaseTargetKbpsRow)
+        combo = dialog.criteria_panel.standard_rows[BASE_CODEC_ROW_KEY].value_widget
+        assert isinstance(combo, QComboBox)
+        _set_row(dialog, "analysis.bitrate_model.base_codec", "hevc_vp9")
+
+        weight = reference_codec_weight(CodecWeightsConfig(), "hevc_vp9")
+        self.assertEqual(row.stored_spin.value(), 3000)
+        self.assertEqual(row.display_spin.value(), codec_unit_kbps(3000, weight))
+        self.assertEqual(row.editor_widget.chip.text(), "HEVC / VP9 환산")
+
+        row.display_spin.setValue(1200)
+        _APP.processEvents()
+        self.assertEqual(row.stored_spin.value(), 1500)
+        self.assertEqual(
+            self._read_saved(state_path)["analysis"]["bitrate_model"]["base_target_kbps"],
+            1500,
+        )
+
+        row.display_spin.setValue(800)
+        _APP.processEvents()
+        self.assertEqual(row.stored_spin.value(), 1000)
+        self.assertEqual(dialog._cfg.bitrate_model.base_target_kbps, 1000)
+
     def test_basis_resolution_change_refreshes_the_bitrate_descriptions(self) -> None:
         """기준 해상도와 FPS를 바꾸면 기준 영상 문구와 툴팁이 그 값으로 다시 만들어지는지 검증"""
         dialog, _root, _state_path = self._isolated_dialog()
         row = dialog.criteria_panel.standard_rows[EXPECTED_BITRATE_ROW_KEY]
-        target_row = dialog.criteria_panel.standard_rows[
-            "analysis.bitrate_model.base_target_kbps"
-        ]
+        target_row = dialog.criteria_panel.standard_rows["analysis.bitrate_model.base_target_kbps"]
         self.assertIn("(1280x720, 30fps)", row.desc)
         self.assertIn("(1280x720, 30fps)", target_row.desc)
 
-        _set_row(dialog, "analysis.bitrate_model.base_width", 1920)
-        _set_row(dialog, "analysis.bitrate_model.base_height", 1080)
+        resolution = dialog.criteria_panel.standard_rows["analysis.bitrate_model.base_width"]
+        assert isinstance(resolution, ResolutionSettingRow)
+        resolution.width_spin.setValue(1920)
+        _APP.processEvents()
+        resolution.height_spin.setValue(1080)
+        _APP.processEvents()
         _set_row(dialog, "analysis.bitrate_model.base_fps", 60.0)
 
         self.assertIn("(1920x1080, 60fps)", row.desc)
@@ -911,13 +924,42 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         self.assertIn("(1920x1080, 60fps)", target_row.toolTip())
         self.assertNotIn("1280x720", row.toolTip())
 
-    def test_basis_rows_live_in_a_collapsed_advanced_section(self) -> None:
-        """기준점 네 값이 기본으로 접힌 고급 기준 구역에 있고 행 키는 그대로인지 검증"""
+    def test_resolution_row_saves_and_resets_both_keys(self) -> None:
+        """해상도 한 행의 두 스핀 변경이 두 저장 키에 함께 반영되고 복원이 둘을 되돌리는지 검증"""
+        dialog, _root, state_path = self._isolated_dialog()
+        row = dialog.criteria_panel.standard_rows["analysis.bitrate_model.base_width"]
+        assert isinstance(row, ResolutionSettingRow)
+
+        row.width_spin.setValue(1920)
+        _APP.processEvents()
+        saved = self._read_saved(state_path)["analysis"]["bitrate_model"]
+        self.assertEqual(saved["base_width"], 1920)
+        self.assertEqual(saved["base_height"], BitrateModelConfig().base_height)
+
+        row.height_spin.setValue(1080)
+        _APP.processEvents()
+        saved = self._read_saved(state_path)["analysis"]["bitrate_model"]
+        self.assertEqual(saved["base_width"], 1920)
+        self.assertEqual(saved["base_height"], 1080)
+        self.assertEqual(dialog._cfg.bitrate_model.base_width, 1920)
+        self.assertEqual(dialog._cfg.bitrate_model.base_height, 1080)
+
+        row.btn_reset.click()
+        _APP.processEvents()
+        model = BitrateModelConfig()
+        saved = self._read_saved(state_path)["analysis"]["bitrate_model"]
+        self.assertEqual(saved["base_width"], model.base_width)
+        self.assertEqual(saved["base_height"], model.base_height)
+        self.assertEqual(row.width_spin.value(), model.base_width)
+        self.assertEqual(row.height_spin.value(), model.base_height)
+
+    def test_basis_rows_live_in_an_expanded_reference_section(self) -> None:
+        """기준 영상 값이 기본으로 펼친 기준 영상 구역에 있고 행 키는 그대로인지 검증"""
         dialog, _root, _path = self._isolated_dialog()
         section = dialog.criteria_panel.section_basis
         assert section is not None
-        self.assertFalse(section.is_expanded())
-        self.assertEqual(section.lbl_title.text(), "고급 기준")
+        self.assertTrue(section.is_expanded())
+        self.assertEqual(section.lbl_title.text(), "기준 영상")
         for key in (
             "analysis.bitrate_model.base_target_kbps",
             "analysis.bitrate_model.base_width",
@@ -925,11 +967,8 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             "analysis.bitrate_model.base_fps",
         ):
             with self.subTest(key=key):
-                self.assertIsNotNone(dialog._rows[key])
-                self.assertFalse(section.content_widget.isVisibleTo(section))
-                self.assertTrue(
-                    section.content_widget.isAncestorOf(dialog._rows[key].lbl_title)
-                )
+                self.assertIsNotNone(dialog.criteria_panel.standard_rows[key])
+                self.assertTrue(section.content_widget.isAncestorOf(dialog.criteria_panel.standard_rows[key].lbl_title))
 
     def test_reset_defaults_persists_unified_state(self) -> None:
         """전체 초기화 확인 시 data/config.json, 테마, 위젯 값이 초기화되고 취소 시 유지됨을 검증"""
@@ -1004,7 +1043,6 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
                 self.assertEqual(reloaded.ui.filters.search, "")
                 self.assertEqual(reloaded.ui.theme_mode, "system")
 
-
     def test_theme_switch_updates_icons(self) -> None:
         """테마 전환 시 콤보박스, 탐색 버튼, 설정 행 복원 버튼 아이콘이 고대비로 바뀌는지 검증"""
         tm = ThemeManager()
@@ -1068,17 +1106,13 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
                 tm.set_mode(ThemeManager.MODE_LIGHT)
 
                 self.assertIn(tm.current_palette.bg_card, dlg.styleSheet())
-                self.assertGreater(
-                    count_pixels_by_lightness(dlg.btn_help.icon(), max_lightness=50), 0
-                )
+                self.assertGreater(count_pixels_by_lightness(dlg.btn_help.icon(), max_lightness=50), 0)
                 self.assertGreater(
                     count_pixels_by_lightness(dlg.sidebar.btn_toggle.icon(), max_lightness=50),
                     0,
                 )
                 tm.set_mode(ThemeManager.MODE_DARK)
-                self.assertGreater(
-                    count_pixels_by_lightness(dlg.btn_help.icon(), min_lightness=200), 0
-                )
+                self.assertGreater(count_pixels_by_lightness(dlg.btn_help.icon(), min_lightness=200), 0)
                 self.assertGreater(
                     count_pixels_by_lightness(dlg.sidebar.button(1).icon(), min_lightness=200),
                     0,
@@ -1127,4 +1161,3 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
-

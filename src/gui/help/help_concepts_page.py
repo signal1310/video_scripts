@@ -99,16 +99,16 @@ def _outline_html() -> str:
 
 
 def _basis_usage_html(cfg: ClassifierConfig) -> str:
-    """기준 목표 비트레이트가 판정에서 하는 역할 절 HTML 조립"""
+    """목표 비트레이트가 판정에서 하는 역할 절 HTML 조립"""
     bm = cfg.bitrate_model
     low_ratio = cfg.thresholds.low_bitrate_ratio
     protect_limit = format_cq_value(cfg.encode.baseline_cq + PROTECT_CQ_DELTA_MAX)
     return "".join(
         (
-            "<h4>기준 목표 비트레이트는 어디에 쓰이나</h4>",
+            "<h4>목표 비트레이트는 어디에 쓰이나</h4>",
             "<ul>",
             f"<li><b>인코더에 전달되지 않습니다</b>: 인코더가 받는 값은 화질 기준값입니다. "
-            f"기준 목표 비트레이트({bm.base_target_kbps:,} kbps)는 판정에만 쓰는 기준선이며 인코딩 명령에 들어가지 않습니다.</li>",
+            f"목표 비트레이트({bm.base_target_kbps:,} kbps)는 판정에만 쓰는 기준선이며 인코딩 명령에 들어가지 않습니다.</li>",
             "<li><b>원본 화질을 가르는 눈금</b>: 영상마다 그 영상의 해상도, FPS, 코덱 가중치로 최적 비트레이트를 계산하고, "
             "원본 비트레이트를 그 값으로 나눠 저화질, 적정, 과화질을 판정합니다. "
             f"저화질은 이 비율이 {low_ratio:.2f}배 미만일 때입니다.</li>",
@@ -125,19 +125,20 @@ def _basis_usage_html(cfg: ClassifierConfig) -> str:
 
 
 def _advanced_basis_html(cfg: ClassifierConfig) -> str:
-    """고급 기준을 따로 둔 이유와 세 값이 한 묶음으로 움직이는 점을 설명하는 절 HTML 조립"""
+    """기준 영상 구역을 따로 둔 이유와 세 값이 한 묶음으로 움직이는 점을 설명하는 절 HTML 조립"""
     bm = cfg.bitrate_model
     reference = format_reference_video(bm.base_width, bm.base_height, bm.base_fps)
     return "".join(
         (
-            "<h4>왜 고급 기준으로 따로 두었나</h4>",
+            "<h4>왜 기준 영상을 따로 두었나</h4>",
             "<p>출력 화질은 화질 기준값 하나로 정해집니다. 화질 기준값을 낮추면 더 좋은 화질로, 높이면 더 작은 파일로 "
             "인코딩되며 이 값만 바꾸면 원하는 결과를 얻을 수 있습니다. "
-            "반면 기준 목표 비트레이트, 기준 해상도, 기준 FPS는 모든 영상의 판정을 한꺼번에 옮기므로 "
-            "평소에는 건드릴 필요가 없어 고급 기준으로 따로 모았습니다.</p>",
+            "반면 목표 비트레이트, 해상도, FPS는 모든 영상의 판정을 한꺼번에 옮기므로 "
+            "평소에는 건드릴 필요가 없어 설정의 <b>기준 영상</b> 구역에 모아 두었습니다. "
+            "이 구역은 기본으로 펼쳐 두고, 접은 줄에도 코덱, 해상도, FPS, 목표 비트레이트를 한 문장으로 요약해 보여 줍니다.</p>",
             f"<p>세 값은 한 묶음으로 동작합니다. 지금 기준은 {reference}이며, "
-            "여기서 기준 목표 비트레이트를 올리면 모든 영상의 최적 비트레이트가 함께 올라가고, "
-            "기준 해상도나 기준 FPS만 올리면 같은 영상의 최적 비트레이트가 오히려 낮아집니다. "
+            "여기서 목표 비트레이트를 올리면 모든 영상의 최적 비트레이트가 함께 올라가고, "
+            "해상도나 FPS만 올리면 같은 영상의 최적 비트레이트가 오히려 낮아집니다. "
             "값을 바꿀 때는 나머지 두 값도 함께 확인해 주세요.</p>",
         )
     )
@@ -172,7 +173,7 @@ def _bitrate_examples_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
     return "".join(
         (
             "<h4>해상도와 FPS별 최적 비트레이트 예</h4>",
-            f"<p>현재 기준 목표 비트레이트({bm.base_target_kbps:,} kbps)와 화질 기준값"
+            f"<p>현재 목표 비트레이트({bm.base_target_kbps:,} kbps)와 화질 기준값"
             f"({format_cq_value(cfg.encode.baseline_cq)}), 기준 영상 코덱인 H.264 가중치"
             f"({weights.h264:.2f})로 계산한 값입니다. 원본 코덱과 목표 인코딩 방식이 다르면 "
             "여기에 각 코덱 가중치가 곱해지므로 실제 판정 기준은 이 값과 달라집니다.</p>",
@@ -280,9 +281,10 @@ def _optimal_bitrate_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
             "<b>최적 BR(B<sub>opt</sub>)</b>을 계산합니다. 코덱 계수만 다르게 넣어 "
             "<b>원본 코덱</b> 기준과 <b>목표 인코딩 코덱</b>(출력) 기준 두 값을 구합니다.</p>",
             f"<p><b>화질 기준값과 예상 출력 비트레이트</b>는 같은 설정을 두 단위로 보여 주는 짝입니다. "
-            f"설정의 <b>고급 기준</b> 접이식 구역에 있는 <b>기준 목표 비트레이트</b>(현재 <b>{bm.base_target_kbps:,} kbps</b>)가 "
-            f"고급 기준의 기준 해상도와 FPS({format_reference_video(bm.base_width, bm.base_height, bm.base_fps)})를 지닌 기준 영상에서 화질 기준값 수준의 화질을 내는 출발점이고, 화질 기준값은 그 값을 품질 목표에 맞춰 환산한 값입니다. "
-            f"설정의 <b>예상 출력 비트레이트</b> 행은 이 화질 기준값과 목표 인코딩 방식, 기준 목표 비트레이트로 "
+            f"설정의 <b>기준 영상</b> 구역에 있는 <b>목표 비트레이트</b>(현재 <b>{bm.base_target_kbps:,} kbps</b>)가 "
+            f"그 구역의 해상도와 FPS({format_reference_video(bm.base_width, bm.base_height, bm.base_fps)})를 지닌 기준 영상에서 화질 기준값 수준의 화질을 내는 출발점이고, 화질 기준값은 그 값을 품질 목표에 맞춰 환산한 값입니다. "
+            f"목표 비트레이트 행은 저장 값을 구역의 <b>코덱</b>에서 고른 코덱 단위로 환산해 보여 주며, 단위 칩에 그 코덱 이름을 적습니다. "
+            f"설정의 <b>예상 출력 비트레이트</b> 행은 이 화질 기준값과 목표 인코딩 방식, 목표 비트레이트로 "
             f"같은 기준 영상을 인코딩했을 때의 출력 비트레이트이며, 지금 값이면 <b>{expected_kbps:,} kbps</b>입니다. "
             f"한쪽을 바꾸면 다른 쪽이 곧바로 다시 계산되고(예상 출력 비트레이트를 바꾸면 화질 기준값을 설정 행의 눈금에 맞춤), "
             f"저장되는 값은 화질 기준값 하나입니다. 예상 출력에는 인코더 크기 보정 계수가 곱해져 "
@@ -325,7 +327,7 @@ def _optimal_bitrate_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
             "만 요구합니다.</li>",
             f"<li><b>프레임 지수 β ({bm.fps_scaling_exponent:.2f})</b>: 프레임이 많을수록 데이터가 늘지만 "
             "연속된 장면은 서로 비슷해 비례하지는 않습니다. 29.97fps와 30fps처럼 미세한 차이는 같은 구간으로 보고, "
-            f"기준 FPS + {FPS_HYSTERESIS_TOLERANCE:g}fps를 넘을 때만 가중합니다. "
+            f"기준 영상의 FPS + {FPS_HYSTERESIS_TOLERANCE:g}fps를 넘을 때만 가중합니다. "
             f"(예: 60fps는 <code>{fps_60_scale:.2f}배</code> 보정)</li>",
             f"<li><b>코덱 가중치 C<sub>코덱</sub></b>: H.264(<code>{cw.h264:.2f}</code>) 대비 같은 화질에 필요한 비율입니다. "
             f"현재 설정은 AV1 <code>{cw.av1:.2f}</code>, HEVC/VP9 <code>{cw.hevc_vp9:.2f}</code>, "

@@ -504,6 +504,10 @@ QLabel#TwistieSubtitle {{
     font-size: 8.5pt;
     color: {p.text_secondary};
 }}
+QLabel#TwistieSummary {{
+    font-size: 8.5pt;
+    color: {p.text_secondary};
+}}
 QLabel#SettingTitle {{
     font-size: 9.5pt;
     font-weight: 500;

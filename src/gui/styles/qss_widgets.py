@@ -61,6 +61,15 @@ QLabel#CardCalcBadge {{
     border-radius: 8px;
     padding: 0px 6px;
 }}
+QLabel#SettingUnitChip {{
+    font-size: 8pt;
+    font-weight: 600;
+    color: {p.subtitle_text};
+    background-color: {p.subtitle_bg};
+    border: 1px solid {p.subtitle_border};
+    border-radius: 8px;
+    padding: 1px 7px;
+}}
 QLineEdit[invalid="true"] {{
     border: 1px solid {p.action_danger_border};
 }}

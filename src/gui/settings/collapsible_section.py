@@ -14,6 +14,9 @@ from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.styles.palettes import ThemePalette
 from src.gui.theme import ThemeAwareMixin
 
+# - 요약 문장을 제목과 같은 왼쪽 선에 맞추는 들여쓰기(화살표 16px + 간격 6px)
+SUMMARY_INDENT: int = 22
+
 
 class TwistieHeader(QFrame):
     """마우스 클릭 및 키보드(Space, Enter) 포커스 선택을 지원하는 헤더 프레임
@@ -66,11 +69,15 @@ class CollapsibleSection(QWidget, ThemeAwareMixin):
         subtitle: str = "",
         is_expanded: bool = False,
         parent: QWidget | None = None,
+        *,
+        summary: str = "",
     ) -> None:
         super().__init__(parent)
         self._title = title
         self._subtitle = subtitle
+        self._summary = summary
         self._is_expanded = is_expanded
+        self.lbl_summary: QLabel | None = None
 
         self._init_ui()
         self.init_theme_listener()
@@ -80,9 +87,14 @@ class CollapsibleSection(QWidget, ThemeAwareMixin):
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(4)
 
-        # 1. 헤더 (화살표 아이콘 + 제목 + 설명 문구)
+        # 1. 헤더 (화살표 아이콘 + 제목 + 설명 문구, 제목 아래 요약 문장)
         self.header = TwistieHeader(self)
-        h_layout = QHBoxLayout(self.header)
+        header_layout = QVBoxLayout(self.header)
+        header_layout.setContentsMargins(0, 0, 0, 0)
+        header_layout.setSpacing(0)
+        self._header_layout = header_layout
+
+        h_layout = QHBoxLayout()
         h_layout.setContentsMargins(4, 4, 6, 4)
         h_layout.setSpacing(6)
 
@@ -103,6 +115,12 @@ class CollapsibleSection(QWidget, ThemeAwareMixin):
             h_layout.addWidget(self.lbl_sub)
 
         h_layout.addStretch(1)
+        header_layout.addLayout(h_layout)
+
+        # - 요약 문장은 본문이 아니라 헤더에 두어 접힌 상태에서도 구역 내용을 읽을 수 있게 함
+        if self._summary:
+            self.lbl_summary = self._build_summary_label(self._summary)
+            header_layout.addWidget(self.lbl_summary)
 
         self.header.clicked.connect(self.toggle)
         root_layout.addWidget(self.header)
@@ -116,6 +134,33 @@ class CollapsibleSection(QWidget, ThemeAwareMixin):
 
         self.set_expanded(self._is_expanded)
         self._update_icons(get_active_palette())
+
+    def _build_summary_label(self, text: str) -> QLabel:
+        """헤더 요약 문장 라벨 생성(줄바꿈 허용, 말줄임 없음, 툴팁에 전문)
+
+        - 요약은 제목 아래에서 제목과 같은 왼쪽 선에 서도록 들여씀
+        """
+        label = QLabel(text, self.header)
+        label.setObjectName("TwistieSummary")
+        label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        # - 좁은 폭에서도 잘리지 않게 줄바꿈을 허용하고, 마우스 이벤트는 헤더 클릭으로 넘김
+        label.setWordWrap(True)
+        label.setContentsMargins(SUMMARY_INDENT, 0, 6, 4)
+        label.setToolTip(text)
+        return label
+
+    def set_summary(self, text: str) -> None:
+        """헤더 요약 문장을 바꾸고, 라벨이 없으면 만들어 붙임(빈 문구면 숨김)"""
+        self._summary = text
+        if self.lbl_summary is None:
+            if not text:
+                return
+            self.lbl_summary = self._build_summary_label(text)
+            self._header_layout.addWidget(self.lbl_summary)
+            return
+        self.lbl_summary.setText(text)
+        self.lbl_summary.setToolTip(text)
+        self.lbl_summary.setVisible(bool(text))
 
     def toggle(self) -> None:
         """현재 접힘/펼침 상태를 반전 전환"""

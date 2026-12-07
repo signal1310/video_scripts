@@ -397,7 +397,7 @@ class TestCUISummaryOutputBasis(unittest.TestCase):
         self.assertIn(f"출력 기준 > {expected:,} kbps", out)
 
     def test_h264_reference_line_keeps_the_default_slope(self) -> None:
-        """기준 해상도 목표 비트레이트 줄은 출력 인코더와 무관한 H.264 기준값을 유지하는지 검증"""
+        """기준 영상 목표 비트레이트 줄은 출력 인코더와 무관한 H.264 기준값을 유지하는지 검증"""
         cfg = ClassifierConfig(encode=EncodeConfig(baseline_cq=26.0, encode_codec="libx265"))
         bm = cfg.bitrate_model
         h264_kbps = calc_base_bitrate_kbps(bm.base_target_kbps, cfg.encode.baseline_cq)

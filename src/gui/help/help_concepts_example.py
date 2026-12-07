@@ -29,7 +29,7 @@ def area_factor(bm: BitrateModelConfig, width: int, height: int) -> float:
 
 
 def fps_factor(bm: BitrateModelConfig, fps: float) -> float:
-    """기준 FPS 대비 프레임 배수(K_fps). 무시 오차 이내면 1.0"""
+    """기준 영상 FPS 대비 프레임 배수(K_fps). 무시 오차 이내면 1.0"""
     if fps > bm.base_fps + FPS_HYSTERESIS_TOLERANCE:
         return (fps / bm.base_fps) ** bm.fps_scaling_exponent
     return 1.0

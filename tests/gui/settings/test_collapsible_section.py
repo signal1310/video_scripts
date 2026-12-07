@@ -140,5 +140,51 @@ class CollapsibleSectionTests(unittest.TestCase):
         self.assertIs(item.widget(), label)
 
 
+class CollapsibleSectionSummaryTests(unittest.TestCase):
+    """헤더 요약 문장 라벨의 줄바꿈, 툴팁, 갱신, 생략 조건 검증"""
+
+    _SUMMARY = "H.264 1280x720, 30fps, 화질 기준값 22.0에서 1,500 kbps"
+
+    def test_summary_label_wraps_and_shows_full_text_as_tooltip(self) -> None:
+        """요약 라벨이 줄바꿈을 허용하고 툴팁에 전문을 담는지 검증"""
+        section = CollapsibleSection("기준 영상", is_expanded=True, summary=self._SUMMARY)
+        self.addCleanup(section.deleteLater)
+        label = section.lbl_summary
+        assert label is not None
+        self.assertTrue(label.wordWrap())
+        self.assertEqual(label.text(), self._SUMMARY)
+        self.assertEqual(label.toolTip(), self._SUMMARY)
+        self.assertFalse(label.isHidden())
+
+    def test_summary_stays_visible_when_the_section_collapses(self) -> None:
+        """요약 라벨이 본문이 아니라 헤더에 있어 접힌 상태에서도 보이는지 검증"""
+        section = CollapsibleSection("기준 영상", is_expanded=True, summary=self._SUMMARY)
+        self.addCleanup(section.deleteLater)
+        section.toggle()
+        label = section.lbl_summary
+        assert label is not None
+        self.assertFalse(section.is_expanded())
+        self.assertFalse(label.isHidden())
+        self.assertFalse(section.content_widget.isVisible())
+
+    def test_set_summary_updates_the_text_and_the_tooltip(self) -> None:
+        """set_summary가 라벨 문구와 툴팁을 함께 바꾸는지 검증"""
+        section = CollapsibleSection("기준 영상", summary=self._SUMMARY)
+        self.addCleanup(section.deleteLater)
+        label = section.lbl_summary
+        assert label is not None
+        new_text = "AV1 1920x1080, 60fps, 화질 기준값 22.0에서 3,000 kbps"
+        section.set_summary(new_text)
+        self.assertEqual(label.text(), new_text)
+        self.assertEqual(label.toolTip(), new_text)
+
+    def test_section_without_a_summary_has_no_summary_label(self) -> None:
+        """요약 없이 만든 구역에 요약 라벨을 두지 않는지 검증"""
+        section = CollapsibleSection("제목", "설명")
+        self.addCleanup(section.deleteLater)
+        self.assertIsNone(section.lbl_summary)
+        self.assertIsNone(section.findChild(QLabel, "TwistieSummary"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

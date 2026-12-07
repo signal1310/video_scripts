@@ -16,7 +16,7 @@ from src.core.models import QualityZone, VideoProps
 from src.core.quality_target import BASELINE_CQ_DEFAULT, calc_base_bitrate_kbps
 
 MIN_OPTIMAL_BITRATE_KBPS: int = 100
-# - 기준 FPS 근처의 미세 오차로 보정이 걸리지 않도록 두는 불감대(dead band) 여유치
+# - 기준 영상 FPS 근처의 미세 오차로 보정이 걸리지 않도록 두는 불감대(dead band) 여유치
 FPS_HYSTERESIS_TOLERANCE: float = 2.0
 REFERENCE_ENCODE_WIDTH: int = 1920
 REFERENCE_ENCODE_HEIGHT: int = 1080

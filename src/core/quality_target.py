@@ -260,7 +260,7 @@ def expected_output_kbps_for_quality(
 
     - 기준 비트레이트를 화질 기준값의 B_base(Q)로 환산하고 인코더 크기 보정 계수를 곱함
     - 기준 영상은 비트레이트 모델의 기본 기준(1280x720, 30fps, H.264)이라 해상도와 FPS, 코덱 계수가 모두 1
-    - base_target_kbps는 설정의 기준 목표 비트레이트이며, 기본값은 모델의 기준 상수와 같음
+    - base_target_kbps는 설정의 목표 비트레이트이며, 기본값은 모델의 기준 상수와 같음
     - 설정창이 화질 기준값과 예상 출력 비트레이트를 양방향으로 보여 줄 때 쓸 단일 정의
     """
     base_kbps = calc_base_bitrate_kbps(base_target_kbps, baseline_cq, encoder=encoder)
@@ -275,7 +275,7 @@ def quality_for_expected_output_kbps(
     """720p 30fps 기준 영상의 예상 출력 비트레이트(kbps)를 화질 기준값으로 되돌린 값 산출
 
     - `expected_output_kbps_for_quality`의 역변환이며 Q = 22.0 - (K / scale) * log2(kbps / (B_ref * E))
-    - base_target_kbps는 설정의 기준 목표 비트레이트이며, 기본값은 모델의 기준 상수와 같음
+    - base_target_kbps는 설정의 목표 비트레이트이며, 기본값은 모델의 기준 상수와 같음
     - 입력이 0 이하이거나 값이 아니면 화질 기준값을 정할 수 없으므로 기본값을 돌려줌
     """
     if not math.isfinite(kbps) or kbps <= 0:

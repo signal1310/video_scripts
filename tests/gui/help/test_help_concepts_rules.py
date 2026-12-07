@@ -53,7 +53,7 @@ class HelpConceptsRulesTests(unittest.TestCase):
         self.assertIn("화질 분석 축소 후보 자동 적용: ", html)
 
     def test_internal_thresholds_html_names_the_output_bitrate_pair(self) -> None:
-        """9절 끝 문단이 예상 출력 비트레이트와 기준 목표 비트레이트를 함수 값으로 보여 주는지 검증"""
+        """9절 끝 문단이 예상 출력 비트레이트와 목표 비트레이트를 함수 값으로 보여 주는지 검증"""
         cfg = ClassifierConfig()
         codec = cfg.encode.encode_codec
         base_target = cfg.bitrate_model.base_target_kbps
@@ -63,7 +63,7 @@ class HelpConceptsRulesTests(unittest.TestCase):
         )
         self.assertIn("<b>예상 출력 비트레이트</b>", html)
         self.assertIn(
-            "고급 기준의 기준 해상도와 FPS(1280x720, 30fps)를 지닌 기준 영상", html
+            "기준 영상 구역의 해상도와 FPS(1280x720, 30fps)를 지닌 기준 영상", html
         )
         self.assertIn(f"<b>{expected_kbps:,} kbps</b>", html)
         self.assertIn(f"<b>{base_target:,} kbps</b>", html)
@@ -73,7 +73,7 @@ class HelpConceptsRulesTests(unittest.TestCase):
         cfg.bitrate_model.base_fps = 60.0
         resized = internal_thresholds_html(LIGHT_PALETTE, cfg)
         self.assertIn(
-            "고급 기준의 기준 해상도와 FPS(1920x1080, 60fps)를 지닌 기준 영상", resized
+            "기준 영상 구역의 해상도와 FPS(1920x1080, 60fps)를 지닌 기준 영상", resized
         )
         # - 기준 목표 비트레이트를 바꾸면 표시도 그 값에서 다시 계산되는지 확인
         cfg.bitrate_model.base_target_kbps = 1600

@@ -318,19 +318,19 @@ class BitrateModelConfig:
     )
     base_width: int = field(
         default=1280,
-        metadata=setting_meta("기준 해상도 너비 (px)", (320, 7680)),
+        metadata=setting_meta("기준 영상 해상도 너비 (px)", (320, 7680)),
     )
     base_height: int = field(
         default=720,
-        metadata=setting_meta("기준 해상도 높이 (px)", (240, 4320)),
+        metadata=setting_meta("기준 영상 해상도 높이 (px)", (240, 4320)),
     )
     base_target_kbps: int = field(
         default=1500,
-        metadata=setting_meta("기준 해상도, FPS 목표 비트레이트 (kbps)", (100, 50000)),
+        metadata=setting_meta("기준 영상 해상도, FPS의 목표 비트레이트 (kbps)", (100, 50000)),
     )
     base_fps: float = field(
         default=30.0,
-        metadata=setting_meta("기준 FPS", (1.0, 240.0)),
+        metadata=setting_meta("기준 영상 FPS", (1.0, 240.0)),
     )
     area_scaling_exponent: float = field(
         default=0.82,

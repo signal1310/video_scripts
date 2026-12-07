@@ -211,7 +211,7 @@ def build_resolution_page(
     body_layout: QVBoxLayout,
     advanced: CollapsibleSection,
 ) -> SettingsPageForm:
-    """해상도 및 분석 범주 페이지(화질 분석 및 검은 여백, 자동 해상도 축소, 고급 기준) 조립"""
+    """해상도 및 분석 범주 페이지(화질 분석 및 검은 여백, 자동 해상도 축소, 판별 여유) 조립"""
     rows: dict[str, SettingRow] = {}
     cards: list[SettingsGroupCard] = []
 

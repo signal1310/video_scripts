@@ -1,4 +1,4 @@
-"""보기 메뉴(테마, 표시할 열, 정렬, 로그, 상단 영역) 항목 조립 모듈"""
+"""보기 메뉴(테마, 표시할 열, 열 프리셋, 상단 영역 접기, 좁게 보기, 초기화) 항목 조립 모듈"""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -12,6 +12,7 @@ from src.gui.menus.menu_callbacks import MenuBarCallbacks
 from src.gui.theme import ThemeManager
 from src.gui.widgets.collapsible_top_area import toggle_top_area
 
+VIEW_MENU_TITLE: str = "보기(&V)"
 THEME_ICON_NAMES: dict[str, str] = {
     ThemeManager.MODE_SYSTEM: "monitor",
     ThemeManager.MODE_DARK: "moon",
@@ -33,6 +34,7 @@ class ViewMenu:
     theme_actions: dict[str, QAction]
     columns_menu: QMenu
     act_reset_sort: QAction
+    act_reset_filters: QAction
     act_reset_columns: QAction
     act_show_logs: QAction
     act_toggle_top_area: QAction
@@ -77,7 +79,7 @@ def build_view_menu(
 ) -> ViewMenu:
     """보기 메뉴를 만들어 반환하며, 표시할 열 서브메뉴는 열릴 때마다 호출자가 채움"""
     window = ctx.window
-    view_menu = menu_bar.addMenu("보기(&V)")
+    view_menu = menu_bar.addMenu(VIEW_MENU_TITLE)
     assert view_menu is not None
     theme_menu = view_menu.addMenu("테마")
     assert theme_menu is not None
@@ -143,6 +145,13 @@ def build_view_menu(
         icon_name="rotate-ccw",
         status_tip="테이블 정렬 상태를 기본 파일명 자연 정렬로 초기화합니다.",
     )
+    act_reset_filters = ctx.create_action(
+        "필터 초기화",
+        callbacks.on_reset_filters,
+        action_id="edit.reset_filters",
+        icon_name="rotate-ccw",
+        status_tip="검색어 및 모든 열 필터를 기본값으로 초기화합니다.",
+    )
     act_reset_columns = ctx.create_action(
         RESET_COLUMNS_TEXT,
         callbacks.on_reset_columns,
@@ -164,20 +173,19 @@ def build_view_menu(
         status_tip="작업 폴더, 분석 요약, 필터 영역을 접거나 펼칩니다.",
     )
     view_menu.addAction(act_toggle_top_area)
-    view_menu.addSeparator()
-    view_menu.addAction(act_reset_sort)
-    view_menu.addAction(act_reset_columns)
-    view_menu.addSeparator()
-    view_menu.addAction(act_fit_all_columns)
     view_menu.addAction(act_compact_table)
     view_menu.addSeparator()
-    view_menu.addAction(act_show_logs)
+    view_menu.addAction(act_reset_filters)
+    view_menu.addAction(act_reset_sort)
+    view_menu.addAction(act_reset_columns)
+    view_menu.addAction(act_fit_all_columns)
     return ViewMenu(
         theme_menu=theme_menu,
         theme_group=theme_group,
         theme_actions=theme_actions,
         columns_menu=columns_menu,
         act_reset_sort=act_reset_sort,
+        act_reset_filters=act_reset_filters,
         act_reset_columns=act_reset_columns,
         act_show_logs=act_show_logs,
         act_toggle_top_area=act_toggle_top_area,

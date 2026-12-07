@@ -1,4 +1,4 @@
-"""인코딩 메뉴의 단일 창 열기 항목, 상태 반영과 콜백 연결을 검증"""
+"""인코딩 메뉴의 창 열기 항목, 단축키 유지, 상태 반영과 콜백 연결 검증"""
 
 import os
 import unittest
@@ -14,8 +14,6 @@ from src.core.encode.encode_start_state import ENCODE_RUNNING_TEXT, StartState
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS, SHORTCUT_SPEC_BY_ID
 from src.gui.menus.menu_base import MenuContext
 from src.gui.menus.menu_encode import (
-    DATA_CLEANUP_DESCRIPTION,
-    DATA_CLEANUP_TEXT,
     ENCODE_MENU_TITLE,
     OPEN_WINDOW_TEXT,
     START_DESCRIPTION,
@@ -44,31 +42,26 @@ class EncodeMenuTests(unittest.TestCase):
         self.menu = build_encode_menu(self.ctx, menu_bar_of(self.window), self.callbacks)
 
     def test_menu_title_and_items_are_in_order(self) -> None:
-        """인코딩 메뉴가 창 열기, 설정, 데이터 정리 세 항목을 이 순서로 가지는지 검증"""
+        """인코딩 메뉴가 창 열기 하나와 구분선만 두는지 검증"""
         titles = [action.text() for action in menu_bar_of(self.window).actions()]
         self.assertIn(ENCODE_MENU_TITLE, titles)
-        self.assertEqual(
-            [a.text() for a in self.menu.menu.actions() if not a.isSeparator()],
-            [
-                OPEN_WINDOW_TEXT,
-                "인코딩 설정...",
-                DATA_CLEANUP_TEXT,
-            ],
-        )
-        self.assertEqual(DATA_CLEANUP_TEXT, "데이터 정리 및 초기화...")
-        self.assertEqual(
-            DATA_CLEANUP_DESCRIPTION,
-            "기록, 캐시, 임시 파일과 화면 배치, 설정을 한 창에서 골라 정리합니다.",
-        )
-
-    def test_separator_sits_between_settings_and_data_cleanup(self) -> None:
-        """설정 항목과 데이터 정리 항목 사이에 구분선이 하나 있는지 검증"""
         actions = self.menu.menu.actions()
-        self.assertEqual(len(actions), 4)
+        self.assertEqual([a.text() for a in actions if not a.isSeparator()], [OPEN_WINDOW_TEXT])
+        self.assertEqual(len(actions), 2)
         self.assertIs(actions[0], self.menu.act_start)
-        self.assertIs(actions[1], self.menu.act_settings)
-        self.assertTrue(actions[2].isSeparator())
-        self.assertIs(actions[3], self.menu.act_data_cleanup)
+        self.assertTrue(actions[1].isSeparator())
+
+    def test_removed_items_are_gone_from_the_menu(self) -> None:
+        """인코딩 설정과 중복 데이터 정리 항목이 메뉴에서 빠졌는지 검증"""
+        texts = [action.text() for action in self.menu.menu.actions()]
+        self.assertNotIn("인코딩 설정...", texts)
+        self.assertNotIn("데이터 정리 및 초기화...", texts)
+
+    def test_settings_command_stays_as_a_menu_less_action(self) -> None:
+        """인코딩 설정이 메뉴에 없어도 같은 명령 ID와 콜백으로 남는지 검증"""
+        self.assertIs(self.ctx.actions["encode.open_settings"], self.menu.act_settings)
+        self.menu.act_settings.trigger()
+        self.assertEqual(self.started, ["settings"])
 
     def test_window_item_opens_the_window_under_the_start_shortcut(self) -> None:
         """창 열기 항목이 encode.start와 Ctrl+G 하나로만 연결되는지 검증"""
@@ -88,30 +81,27 @@ class EncodeMenuTests(unittest.TestCase):
         """비활성 사유를 툴팁으로 보이도록 메뉴의 툴팁 표시가 켜져 있는지 검증"""
         self.assertTrue(self.menu.menu.toolTipsVisible())
 
-    def test_items_are_registered_under_their_shortcut_ids(self) -> None:
-        """남은 항목이 단축키 명령 ID로 등록되어 단축키 컨트롤러가 찾을 수 있는지 검증"""
-        self.assertIs(self.ctx.actions["encode.start"], self.menu.act_start)
-        self.assertIs(self.ctx.actions["encode.open_settings"], self.menu.act_settings)
-        self.assertIs(self.ctx.actions["encode.open_data_cleanup"], self.menu.act_data_cleanup)
-
     def test_disabled_state_shows_the_reason_in_tooltip_and_status_tip(self) -> None:
         """비활성 상태는 사유를 툴팁과 상태 표시줄 문구로 같이 보이는지 검증"""
-        apply_start_state(self.menu.act_start, StartState(enabled=False, reason=ENCODE_RUNNING_TEXT, pending=False))
+        apply_start_state(
+            self.menu.act_start, StartState(enabled=False, reason=ENCODE_RUNNING_TEXT, pending=False)
+        )
         self.assertFalse(self.menu.act_start.isEnabled())
         self.assertEqual(self.menu.act_start.toolTip(), ENCODE_RUNNING_TEXT)
         self.assertEqual(self.menu.act_start.statusTip(), ENCODE_RUNNING_TEXT)
 
     def test_enabled_state_shows_the_description(self) -> None:
         """활성 상태는 기능 설명을 툴팁과 상태 표시줄 문구로 보이는지 검증"""
-        apply_start_state(self.menu.act_start, StartState(enabled=True, reason="", pending=False))
+        apply_start_state(
+            self.menu.act_start, StartState(enabled=True, reason="", pending=False)
+        )
         self.assertTrue(self.menu.act_start.isEnabled())
         self.assertEqual(self.menu.act_start.statusTip(), START_DESCRIPTION)
 
-    def test_triggering_the_items_calls_their_callbacks(self) -> None:
-        """두 항목을 실행하면 각 콜백이 호출되는지 검증"""
+    def test_triggering_the_window_item_calls_its_callback(self) -> None:
+        """창 열기 항목을 실행하면 그 콜백이 호출되는지 검증"""
         self.menu.act_start.trigger()
-        self.menu.act_settings.trigger()
-        self.assertEqual(self.started, ["start", "settings"])
+        self.assertEqual(self.started, ["start"])
 
     def test_window_shortcut_opens_the_window_while_running(self) -> None:
         """진행 중에도 Ctrl+G가 창 열기 콜백을 부르는지 검증"""
@@ -129,22 +119,6 @@ class EncodeMenuTests(unittest.TestCase):
         )
         _send_key_sequence(target, key)
         self.assertEqual(self.started, ["start"])
-
-
-
-class DataCleanupItemTests(unittest.TestCase):
-    """인코딩 메뉴의 데이터 정리 항목이 파일 메뉴와 같은 콜백을 부르는지 검증"""
-
-    def test_data_cleanup_item_opens_the_same_dialog_callback(self) -> None:
-        window = QMainWindow()
-        self.addCleanup(window.deleteLater)
-        fired: list[str] = []
-        callbacks = make_menu_callbacks()
-        callbacks.on_open_data_cleanup = lambda: fired.append("cleanup")
-        menu = build_encode_menu(MenuContext(window), menu_bar_of(window), callbacks)
-        menu.act_data_cleanup.trigger()
-        self.assertEqual(fired, ["cleanup"])
-        self.assertEqual(menu.act_data_cleanup.statusTip(), DATA_CLEANUP_DESCRIPTION)
 
 
 if __name__ == "__main__":

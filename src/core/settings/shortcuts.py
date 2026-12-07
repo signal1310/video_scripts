@@ -53,6 +53,8 @@ class ShortcutSpec:
     description: str
 
 
+# - 메인 표 우클릭 메뉴와 파일 메뉴가 같은 이름을 쓰도록 한곳에 둠
+COMPARE_MENU_TEXT: str = "화질 비교..."
 RESET_COLUMNS_TEXT: str = "기본 열 너비, 표시, 순서 복원"
 RESET_COLUMNS_DESCRIPTION: str = (
     "지금 열 프리셋을 기본으로 바꾸고 열 너비를 내용 폭 기준 기본 너비로, "
@@ -181,7 +183,7 @@ SHORTCUT_SPECS: tuple[ShortcutSpec, ...] = (
     ShortcutSpec("filter_table", "edit.clear_column_filters", "모든 열 필터 해제", "", "적용된 모든 열 헤더 필터를 해제합니다."),
     ShortcutSpec("filter_table", "view.reset_sort", "정렬 초기화", "", "테이블 정렬 상태를 기본 파일명 자연 정렬로 초기화합니다."),
     ShortcutSpec("filter_table", "view.reset_columns", RESET_COLUMNS_TEXT, "", RESET_COLUMNS_DESCRIPTION),
-    ShortcutSpec("app_view", "edit.open_settings", "환경 설정", "Ctrl+,", "환경 설정 탭을 엽니다."),
+    ShortcutSpec("app_view", "edit.open_settings", "환경 설정", "Ctrl+,", "마지막으로 연 탭으로 환경 설정을 엽니다."),
     ShortcutSpec("app_view", "edit.open_tuner", "판별 기준 조정", "Ctrl+T", "판별 기준 실시간 조정 탭을 엽니다."),
     ShortcutSpec("app_view", "edit.open_shortcuts", "단축키 설정", "Ctrl+K", "단축키 사용자 지정 탭을 엽니다."),
     ShortcutSpec("app_view", "view.show_logs", "작업 기록 보기", "Ctrl+L", "작업 기록 창의 로그 탭을 엽니다."),

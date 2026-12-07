@@ -53,7 +53,6 @@ from src.gui.widgets.header_bar import HeaderBar
 _UNDO_ID: str = "edit.undo"
 _REDO_ID: str = "edit.redo"
 _PLAY_ID: str = "classify.play_selected"
-_COMPARE_ID: str = "classify.compare_selected"
 # - 단일 키(Space)를 쓰는 표 전용 명령. 창 범위로 두면 포커스된 버튼, 체크박스의 Space 입력을 가로챔
 _TABLE_SCOPED_ACTION_IDS: frozenset[str] = frozenset({"classify.preview_selected"})
 _CLEAR_ALL_ID: str = "manual_target.clear_all"
@@ -469,12 +468,8 @@ class ShortcutsController:
         host = self._host
         if action_id == "file.edit_path":
             return lambda: host.header_bar.begin_path_edit()
-        if action_id == "file.refresh":
-            return host.refresh_folder
         if action_id == "edit.clear_column_filters":
             return host.clear_column_filters
-        if action_id == _COMPARE_ID:
-            return host.toggle_compare
         if action_id == "manual_target.open_menu":
             return self._open_manual_target_popup
         if action_id == _SCALE_ALGORITHM_OPEN_ID:

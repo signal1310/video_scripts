@@ -83,37 +83,43 @@ class MainMenuController:
         encode_menu.menu.aboutToShow.connect(self.refresh_encode_state)
         selection_actions = build_selection_actions(
             self._ctx,
-            edit_menu.menu,
+            encode_menu.menu,
             callbacks,
             self._refresh_manual_target_menu,
             self._refresh_scale_algorithm_menu,
         )
-        self._build_help_menu(menu_bar, callbacks)
+        self._build_help_menu(menu_bar, callbacks, view_menu.act_show_logs)
         # - 상태 표시줄이 없는 창에서도 항목 설명이 호버 툴팁으로 보이도록 모든 메뉴에 한 번에 적용
         enable_menu_bar_tooltips(menu_bar)
         self.act_open_dir = file_menu.act_open_dir
         self.act_add_dir = file_menu.act_add_dir
         self.recent_menu = file_menu.recent_menu
         self.act_clear_recent_dirs = file_menu.act_clear_recent_dirs
+        self.act_refresh = file_menu.act_refresh
         self.act_open_explorer = file_menu.act_open_explorer
         self.act_export_csv = file_menu.act_export_csv
+        self.act_open_settings = file_menu.act_open_settings
+        self.act_preview_settings = file_menu.act_preview_settings
         self.act_open_data_cleanup = file_menu.act_open_data_cleanup
         self.act_exit = file_menu.act_exit
         self.act_focus_search = edit_menu.act_focus_search
-        self.act_reset_filters = edit_menu.act_reset_filters
         self.act_exception_editor = edit_menu.act_exception_editor
         self.act_open_tuner = edit_menu.act_open_tuner
-        self.act_open_settings = edit_menu.act_open_settings
         self.act_undo = edit_menu.act_undo
         self.act_redo = edit_menu.act_redo
         self.act_restore_selection = edit_menu.act_restore_selection
         self.act_redo_selection = edit_menu.act_redo_selection
         self.act_open_shortcuts = edit_menu.act_open_shortcuts
+        self.act_copy_names = edit_menu.act_copy_names
+        self.act_copy_paths = edit_menu.act_copy_paths
+        self.act_add_exception = edit_menu.act_add_exception
+        self.act_remove_exception = edit_menu.act_remove_exception
         self.theme_menu = view_menu.theme_menu
         self.theme_group = view_menu.theme_group
         self._theme_actions = view_menu.theme_actions
         self.columns_menu = view_menu.columns_menu
         self.act_reset_sort = view_menu.act_reset_sort
+        self.act_reset_filters = view_menu.act_reset_filters
         self.act_reset_columns = view_menu.act_reset_columns
         self.act_show_logs = view_menu.act_show_logs
         self.act_toggle_top_area = view_menu.act_toggle_top_area
@@ -138,14 +144,10 @@ class MainMenuController:
         self._analyze_mode_actions = analysis_menu.analyze_mode_actions
         self.act_play_selected = file_menu.act_play_selected
         self.act_preview_selected = file_menu.act_preview_selected
+        self.act_compare = file_menu.act_compare
         self.act_reveal_selected = file_menu.act_reveal_selected
         self.act_start_encode = encode_menu.act_start
         self.act_open_encode_settings = encode_menu.act_settings
-        self.act_encode_data_cleanup = encode_menu.act_data_cleanup
-        self.act_copy_names = selection_actions.act_copy_names
-        self.act_copy_paths = selection_actions.act_copy_paths
-        self.act_add_exception = selection_actions.act_add_exception
-        self.act_remove_exception = selection_actions.act_remove_exception
         self.manual_target_menu = selection_actions.manual_target_menu
         self.scale_algorithm_menu = selection_actions.scale_algorithm_menu
         self.act_clear_manual_targets = selection_actions.act_clear_manual_targets
@@ -169,7 +171,7 @@ class MainMenuController:
         self._encode_poll.start(0)
 
     def _build_help_menu(
-        self, menu_bar: QMenuBar, callbacks: MenuBarCallbacks
+        self, menu_bar: QMenuBar, callbacks: MenuBarCallbacks, act_show_logs: QAction
     ) -> None:
         help_menu = menu_bar.addMenu("도움말(&H)")
         assert help_menu is not None
@@ -181,6 +183,8 @@ class MainMenuController:
             status_tip="프로그램 안내, 판정 원리, 예외 조건식 및 단축키 가이드를 엽니다.",
         )
         help_menu.addAction(self.act_help)
+        # - 작업 기록 보기는 보기 메뉴에서 도움말로 옮기되 같은 액션을 그대로 씀
+        help_menu.addAction(act_show_logs)
 
     def refresh_icons(self, palette: ThemePalette) -> None:
         """활성 테마 팔레트에 맞춰 메뉴 액션, 서브메뉴 아이콘 색상을 일괄 갱신"""
@@ -261,8 +265,8 @@ class MainMenuController:
         for act in (
             self.act_open_dir,
             self.act_add_dir,
+            self.act_refresh,
             self.act_open_data_cleanup,
-            self.act_encode_data_cleanup,
             self.act_exception_editor,
             self.act_analyze_default,
             self.act_analyze_fast,
@@ -282,6 +286,7 @@ class MainMenuController:
         for act in (
             self.act_play_selected,
             self.act_preview_selected,
+            self.act_compare,
             self.act_reveal_selected,
             self.act_copy_names,
             self.act_copy_paths,

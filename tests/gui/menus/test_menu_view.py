@@ -5,11 +5,12 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import QApplication, QMainWindow
 
 from src.core.settings.shortcuts import RESET_COLUMNS_DESCRIPTION, RESET_COLUMNS_TEXT
 from src.gui.menus.menu_base import MenuContext
-from src.gui.menus.menu_view import build_view_menu
+from src.gui.menus.menu_view import VIEW_MENU_TITLE, build_view_menu
 from src.gui.theme import ThemeManager
 from tests._gui_helpers import make_menu_callbacks, menu_bar_of
 
@@ -24,17 +25,31 @@ class ViewMenuTests(unittest.TestCase):
         self.addCleanup(self.window.deleteLater)
         self.selected: list[str] = []
         self.reset_columns: list[str] = []
+        self.reset_filters: list[str] = []
         self.columns_refreshed: list[str] = []
         callbacks = make_menu_callbacks()
         callbacks.on_reset_columns = lambda: self.reset_columns.append("reset")
+        callbacks.on_reset_filters = lambda: self.reset_filters.append("reset")
         callbacks.on_select_column_preset = self.selected.append
         callbacks.column_presets = {"default": "기본", "specs": "기술 사양"}
+        self.ctx = MenuContext(self.window)
+        self.menu_bar = menu_bar_of(self.window)
         self.view_menu = build_view_menu(
-            MenuContext(self.window),
-            menu_bar_of(self.window),
+            self.ctx,
+            self.menu_bar,
             callbacks,
             lambda: self.columns_refreshed.append("columns"),
         )
+
+    def _menu_actions(self) -> list[QAction]:
+        """메뉴 막대에서 찾은 보기 메뉴의 항목 목록"""
+        menu = next(
+            action.menu()
+            for action in self.menu_bar.actions()
+            if action.text() == VIEW_MENU_TITLE
+        )
+        assert menu is not None
+        return menu.actions()
 
     def test_column_preset_submenu_lists_callbacks_presets(self) -> None:
         """프리셋 서브메뉴가 호출자가 준 이름과 순서로 항목을 만드는지 검증"""
@@ -70,6 +85,43 @@ class ViewMenuTests(unittest.TestCase):
             {ThemeManager.MODE_SYSTEM, ThemeManager.MODE_DARK, ThemeManager.MODE_LIGHT},
         )
         self.assertTrue(all(act.isCheckable() for act in actions.values()))
+
+    def test_items_are_in_the_approved_order(self) -> None:
+        """보기 메뉴가 테마, 표시할 열, 열 프리셋, 접기, 좁게 보기, 초기화 순서인지 검증"""
+        texts = [
+            "---" if action.isSeparator() else action.text()
+            for action in self._menu_actions()
+        ]
+        self.assertEqual(
+            texts,
+            [
+                "테마",
+                "표시할 열",
+                "열 프리셋",
+                "상단 영역 접기/펼치기",
+                "좁게 보기",
+                "---",
+                "필터 초기화",
+                "정렬 초기화",
+                RESET_COLUMNS_TEXT,
+                "모든 열 너비 맞춤",
+            ],
+        )
+
+    def test_reset_filters_moved_in_and_keeps_its_command(self) -> None:
+        """필터 초기화가 보기 메뉴로 옮겨 와 기존 명령 ID와 콜백을 유지하는지 검증"""
+        act = self.view_menu.act_reset_filters
+        self.assertEqual(act.text(), "필터 초기화")
+        self.assertIs(self.ctx.actions["edit.reset_filters"], act)
+        act.trigger()
+        self.assertEqual(self.reset_filters, ["reset"])
+
+    def test_show_logs_left_the_view_menu(self) -> None:
+        """작업 기록 보기가 보기 메뉴에서 빠지고 액션만 남는지 검증"""
+        texts = [action.text() for action in self._menu_actions()]
+        self.assertNotIn("작업 기록 보기", texts)
+        self.assertEqual(self.view_menu.act_show_logs.text(), "작업 기록 보기")
+        self.assertIs(self.ctx.actions["view.show_logs"], self.view_menu.act_show_logs)
 
 
 if __name__ == "__main__":

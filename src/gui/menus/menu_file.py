@@ -1,13 +1,23 @@
-"""파일 메뉴(작업 폴더, 최근 폴더, 내보내기, 캐시, 종료) 항목 조립 모듈"""
+"""파일 메뉴(작업 폴더, 최근 폴더, 선택 영상, 내보내기, 설정, 종료) 항목 조립 모듈"""
 
 from dataclasses import dataclass
 
 from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import QMenu, QMenuBar
 
+from src.core.settings.shortcuts import COMPARE_MENU_TEXT
 from src.gui.menus.menu_base import MenuContext
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
-from src.gui.menus.menu_encode import DATA_CLEANUP_DESCRIPTION, DATA_CLEANUP_TEXT
+
+REFRESH_TEXT: str = "현재 작업 폴더 새로고침"
+REFRESH_DESCRIPTION: str = "현재 작업 폴더를 다시 읽어 표를 새로고침합니다."
+COMPARE_DESCRIPTION: str = "현재 영상의 미리 보기와 화질 비교 창을 전환하거나 화질 비교 창을 엽니다."
+PREVIEW_SETTINGS_TEXT: str = "미리 보기 설정..."
+PREVIEW_SETTINGS_DESCRIPTION: str = "구간 이동 간격, 배경 색, 정보 표시를 설정합니다."
+SETTINGS_TEXT: str = "설정..."
+SETTINGS_DESCRIPTION: str = "마지막으로 연 탭의 환경 설정을 엽니다."
+DATA_CLEANUP_TEXT: str = "데이터 정리 및 초기화..."
+DATA_CLEANUP_DESCRIPTION: str = "기록, 캐시, 임시 파일과 화면 배치, 설정을 한 창에서 골라 정리합니다."
 
 
 @dataclass(frozen=True)
@@ -18,13 +28,17 @@ class FileMenu:
     act_add_dir: QAction
     recent_menu: QMenu
     act_clear_recent_dirs: QAction
+    act_refresh: QAction
     act_open_explorer: QAction
-    act_export_csv: QAction
-    act_open_data_cleanup: QAction
-    act_exit: QAction
     act_play_selected: QAction
     act_preview_selected: QAction
+    act_compare: QAction
     act_reveal_selected: QAction
+    act_export_csv: QAction
+    act_open_settings: QAction
+    act_preview_settings: QAction
+    act_open_data_cleanup: QAction
+    act_exit: QAction
 
 
 def build_file_menu(
@@ -63,6 +77,14 @@ def build_file_menu(
         icon_name="x",
     )
 
+    act_refresh = ctx.create_action(
+        REFRESH_TEXT,
+        callbacks.on_refresh_folder or (lambda: None),
+        action_id="file.refresh",
+        icon_name="refresh-cw",
+        status_tip=REFRESH_DESCRIPTION,
+    )
+    file_menu.addAction(act_refresh)
     act_open_explorer = ctx.create_action(
         "탐색기에서 작업 폴더 열기",
         callbacks.on_open_explorer,
@@ -87,6 +109,13 @@ def build_file_menu(
         icon_name="eye",
         status_tip="선택한 비디오 파일을 미리 봅니다.",
     )
+    act_compare = ctx.create_action(
+        COMPARE_MENU_TEXT,
+        callbacks.on_compare_selected or (lambda: None),
+        action_id="classify.compare_selected",
+        icon_name="compare",
+        status_tip=COMPARE_DESCRIPTION,
+    )
     act_reveal_selected = ctx.create_action(
         "탐색기에서 위치 열기",
         callbacks.on_reveal_selected,
@@ -96,6 +125,7 @@ def build_file_menu(
     )
     file_menu.addAction(act_play_selected)
     file_menu.addAction(act_preview_selected)
+    file_menu.addAction(act_compare)
     file_menu.addAction(act_reveal_selected)
     file_menu.addSeparator()
 
@@ -109,6 +139,21 @@ def build_file_menu(
     file_menu.addAction(act_export_csv)
     file_menu.addSeparator()
 
+    # - 네 곳에 흩어져 있던 같은 설정 창 열기를 한 항목으로 모으고, 탭은 창이 기억한 마지막 탭을 씀
+    act_open_settings = ctx.create_action(
+        SETTINGS_TEXT,
+        callbacks.on_open_settings,
+        action_id="edit.open_settings",
+        icon_name="settings",
+        status_tip=SETTINGS_DESCRIPTION,
+    )
+    act_preview_settings = ctx.create_action(
+        PREVIEW_SETTINGS_TEXT,
+        callbacks.on_open_preview_settings or (lambda: None),
+        action_id="classify.preview_settings",
+        icon_name="sliders",
+        status_tip=PREVIEW_SETTINGS_DESCRIPTION,
+    )
     act_open_data_cleanup = ctx.create_action(
         DATA_CLEANUP_TEXT,
         callbacks.on_open_data_cleanup,
@@ -116,6 +161,8 @@ def build_file_menu(
         icon_name="trash",
         status_tip=DATA_CLEANUP_DESCRIPTION,
     )
+    file_menu.addAction(act_open_settings)
+    file_menu.addAction(act_preview_settings)
     file_menu.addAction(act_open_data_cleanup)
     file_menu.addSeparator()
 
@@ -132,11 +179,15 @@ def build_file_menu(
         act_add_dir=act_add_dir,
         recent_menu=recent_menu,
         act_clear_recent_dirs=act_clear_recent_dirs,
+        act_refresh=act_refresh,
         act_open_explorer=act_open_explorer,
-        act_export_csv=act_export_csv,
-        act_open_data_cleanup=act_open_data_cleanup,
-        act_exit=act_exit,
         act_play_selected=act_play_selected,
         act_preview_selected=act_preview_selected,
+        act_compare=act_compare,
         act_reveal_selected=act_reveal_selected,
+        act_export_csv=act_export_csv,
+        act_open_settings=act_open_settings,
+        act_preview_settings=act_preview_settings,
+        act_open_data_cleanup=act_open_data_cleanup,
+        act_exit=act_exit,
     )

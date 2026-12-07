@@ -16,7 +16,6 @@
     "src/gui/log_file.py",
     "src/gui/logging_bridge.py",
     "src/gui/menus/dynamic_menus.py",
-    "src/gui/menus/menu_edit.py",
     "src/gui/preview/preview_info_presenter.py",
     "src/gui/preview/preview_settings_panel.py",
     "src/gui/preview/video_preview_overlay.py",

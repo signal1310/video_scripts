@@ -343,16 +343,16 @@ class TestStartupRestoreWindow(GuiTestCase):
             mw.add_working_directory(third)
             self.assertEqual(check.call_count, 2)
 
-    def test_encode_menu_data_cleanup_item_opens_the_cleanup_dialog(self) -> None:
-        """인코딩 메뉴의 데이터 정리 항목은 실행 중이 아니면 데이터 정리 창을 연다"""
+    def test_file_menu_data_cleanup_item_opens_the_cleanup_dialog(self) -> None:
+        """파일 메뉴의 데이터 정리 항목은 실행 중이 아니면 데이터 정리 창을 연다"""
         mw = self._open_window()
         with patch("src.gui.controllers.data_cleanup_controller.DataCleanupDialog") as dialog:
             dialog.return_value.exec.return_value = 0
-            mw.menu.act_encode_data_cleanup.trigger()
+            mw.menu.act_open_data_cleanup.trigger()
         dialog.assert_called_once()
         self.assertIs(dialog.call_args.kwargs["parent"], mw)
 
-    def test_encode_menu_data_cleanup_item_is_blocked_while_a_batch_runs(self) -> None:
+    def test_file_menu_data_cleanup_item_is_blocked_while_a_batch_runs(self) -> None:
         """인코딩이 실행 중이면 데이터 정리 창을 열지 않고 사유만 알린다"""
         mw = self._open_window()
         with (
@@ -364,7 +364,7 @@ class TestStartupRestoreWindow(GuiTestCase):
                 DataCleanupController, "busy_reason", return_value="인코딩이 실행 중입니다."
             ),
         ):
-            mw.menu.act_encode_data_cleanup.trigger()
+            mw.menu.act_open_data_cleanup.trigger()
         dialog.assert_not_called()
         message_box.information.assert_called_once()
 

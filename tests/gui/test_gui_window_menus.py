@@ -98,7 +98,7 @@ class TestGUIWindowMenus(GuiWindowTestCase):
         self.assertEqual(dialog.tab_widget.currentIndex(), SettingsDialog.TAB_CRITERIA)
         mw.menu.act_open_settings.trigger()
         self.assertIs(mw.dialogs.settings_dialog, dialog)
-        self.assertEqual(dialog.tab_widget.currentIndex(), SettingsDialog.TAB_ENVIRONMENT)
+        self.assertEqual(dialog.tab_widget.currentIndex(), SettingsDialog.TAB_CRITERIA)
 
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
             dialog.btn_reset_defaults.click()

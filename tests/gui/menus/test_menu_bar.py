@@ -198,14 +198,55 @@ class MainMenuControllerEncodeTests(unittest.TestCase):
             self.assertFalse(action.isEnabled())
             self.assertEqual(action.toolTip(), FRAME_ANALYSIS_BUSY_TEXT)
             self.assertEqual(action.statusTip(), FRAME_ANALYSIS_BUSY_TEXT)
-    def test_data_cleanup_items_are_disabled_together_while_busy(self) -> None:
-        """작업 실행 중에는 파일과 인코딩 메뉴의 데이터 정리 항목이 함께 비활성화되는지 검증"""
+    def test_data_cleanup_item_is_disabled_while_busy(self) -> None:
+        """작업 실행 중에는 파일 메뉴의 데이터 정리 항목이 비활성화되는지 검증"""
         self.menu.set_busy(True)
         self.assertFalse(self.menu.act_open_data_cleanup.isEnabled())
-        self.assertFalse(self.menu.act_encode_data_cleanup.isEnabled())
+        self.assertFalse(self.menu.act_refresh.isEnabled())
         self.menu.set_busy(False)
         self.assertTrue(self.menu.act_open_data_cleanup.isEnabled())
-        self.assertTrue(self.menu.act_encode_data_cleanup.isEnabled())
+        self.assertTrue(self.menu.act_refresh.isEnabled())
+
+    def test_compare_item_follows_selection_state(self) -> None:
+        """화질 비교 항목이 선택 행 유무에 맞춰 활성 상태를 바꾸는지 검증"""
+        self.assertFalse(self.menu.act_compare.isEnabled())
+        self.menu.update_selection_state(2)
+        self.assertTrue(self.menu.act_compare.isEnabled())
+        self.menu.update_selection_state(0)
+        self.assertFalse(self.menu.act_compare.isEnabled())
+
+    def test_menu_bar_matches_the_approved_menu_b_structure(self) -> None:
+        """여섯 최상위 메뉴와 각 메뉴 항목 문구, 구분선이 승인된 구성과 같은지 검증"""
+        bar = menu_bar_of(self.window)
+        self.assertEqual(
+            [action.text() for action in bar.actions()],
+            ["파일(&F)", "편집(&E)", "보기(&V)", "분석(&A)", "인코딩(&N)", "도움말(&H)"],
+        )
+        texts = {action.text(): action.menu() for action in bar.actions()}
+        helper_menu = texts["도움말(&H)"]
+        assert helper_menu is not None
+        self.assertEqual(
+            [action.text() for action in helper_menu.actions()],
+            ["사용 가이드...", "작업 기록 보기"],
+        )
+        encode_menu = texts["인코딩(&N)"]
+        assert encode_menu is not None
+        self.assertEqual(
+            [action.text() for action in encode_menu.actions() if not action.isSeparator()],
+            ["인코딩 창 열기", "출력 해상도 지정", "크기 조절 방식 지정", "직접 지정 모두 해제"],
+        )
+        file_menu = texts["파일(&F)"]
+        assert file_menu is not None
+        file_texts = [action.text() for action in file_menu.actions()]
+        for expected in (
+            "현재 작업 폴더 새로고침",
+            "화질 비교...",
+            "설정...",
+            "미리 보기 설정...",
+            "데이터 정리 및 초기화...",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, file_texts)
 
     def test_opening_the_scale_algorithm_menu_refills_it_from_the_selection(self) -> None:
         """하위 메뉴를 열면 선택 영상 기준으로 항목을 다시 채우고, 적용 콜백이 없으면 비워 두는지 검증"""

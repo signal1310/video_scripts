@@ -56,6 +56,7 @@ from src.gui.dialogs.log_dialog import LogTab
 from src.gui.footer_summary import build_footer_summary_spec, summarize_rows
 from src.gui.help.help_dialog import HelpDialog
 from src.gui.logging_bridge import GuiLogBridge
+from src.gui.main_window_menu_wiring import wire_menu_only_callbacks
 from src.gui.menus.menu_bar import FRAME_ANALYSIS_RUNNING_TEXT, MainMenuController
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
 from src.gui.preview.preview_controller import PreviewController
@@ -354,7 +355,7 @@ class MainWindow(QMainWindow):
             get_scale_algorithm_override=scale_override_for,
             get_selected_evaluations=tv.get_selected_evaluations,
             on_open_tuner=self.open_tuner,
-            on_open_settings=lambda: self.open_settings(active_tab=SettingsDialog.TAB_ENVIRONMENT),
+            on_open_settings=self.open_settings,
             on_reset_sort=tv.reset_table_sort, get_column_visibility=self._get_column_visibility,
             on_set_column_visible=lambda col, vis: self.table_display.set_column_visible(col, vis),
             on_set_analyze_mode=lambda mode: self.header_bar.split_analyze.set_mode(mode, emit_signal=True),
@@ -375,6 +376,7 @@ class MainWindow(QMainWindow):
             zero_status="복원했던 선택을 해제 상태로 되돌렸습니다.",
         )
         callbacks.on_open_shortcuts = lambda: self.open_settings(active_tab=SettingsDialog.TAB_SHORTCUTS)
+        wire_menu_only_callbacks(callbacks, self.refresh_current_folder, self.frame_compare.toggle)
         self._encode.attach_menu(
             callbacks,
             get_report=lambda: self.current_report,

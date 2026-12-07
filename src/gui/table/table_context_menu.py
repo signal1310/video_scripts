@@ -8,7 +8,7 @@ from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import QMenu, QWidget
 
 from src.core.models import VideoEvaluation
-from src.core.settings.shortcuts import RESET_COLUMNS_TEXT
+from src.core.settings.shortcuts import COMPARE_MENU_TEXT, RESET_COLUMNS_TEXT
 from src.gui.menus.manual_target_menu import (
     MANUAL_TARGET_CLEAR_ALL_LABEL,
     MANUAL_TARGET_CLEAR_ALL_TIP,
@@ -35,7 +35,7 @@ _MANUAL_TARGET_ICON: str = "monitor"
 _SCALE_ALGORITHM_ICON: str = "sliders"
 _VR_PROTECT_LABEL: str = "VR 영상으로 보호"
 _CROP_EXCLUDE_LABEL: str = "여백 잘라내기 제외"
-_COMPARE_LABEL: str = "화질 비교..."
+_COMPARE_LABEL: str = COMPARE_MENU_TEXT
 _COMPARE_ICON: str = "compare"
 _VR_PROTECT_TIP: str = (
     "여백 감지와 잘라내기에서만 보호하며 축소 후보는 정상 측정합니다."

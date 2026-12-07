@@ -7,6 +7,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from collections.abc import Sequence
 from datetime import datetime
 from unittest.mock import patch
 
@@ -17,13 +18,17 @@ from scripts.check_runner import (
     LOG_FILE_NAME,
     LOG_KEEP_COUNT,
     REAL_FFMPEG_ENV,
+    RETRY_LABEL,
+    RETRY_WARNING_HEADER,
     RUFF_FIX_LABEL,
     SHARD_WRAPPER,
     TIMINGS_FILE_NAME,
     CommandResult,
     CommandSpec,
+    Fingerprint,
     apply_ruff_fixes,
     build_env,
+    can_record_retried,
     confirm_flaky_tests,
     coverage_progress_line,
     default_shard_count,
@@ -43,14 +48,16 @@ from scripts.check_runner import (
     record_flaky_failures,
     render_log,
     resolve_log_path,
+    retry_targets,
     run_all,
     run_command,
+    run_retry,
     save_run_logs,
     save_timings,
     shard_command,
     write_log,
 )
-from scripts.flaky_ledger import KIND_FAIL, LEDGER_FILE_NAME, read_events
+from scripts.flaky_ledger import KIND_CONFIRMED, KIND_FAIL, LEDGER_FILE_NAME, read_events
 
 from tests._repo_root import REPO_ROOT as _REPO_ROOT
 
@@ -553,6 +560,163 @@ class FlakyLedgerWiringTests(unittest.TestCase):
         self.assertEqual(confirm_flaky_tests(self.last, "TREE", self.now), "")
         self.assertEqual(confirm_flaky_tests(None, "TREE", self.now), "")
         self.assertEqual(confirm_flaky_tests(self.last, None, self.now), "")
+
+
+class AutoRetryTests(unittest.TestCase):
+    """실패한 샤드를 한 번 재실행해 간헐 실패를 걸러 내고 장부에 확정 기록하는 동작"""
+
+    def _run(
+        self,
+        *,
+        shard_returncode: int = 1,
+        shard_output: str = "FAIL: test_x (tests.test_a.A)\nRan 1 test\nFAILED (failures=1)\n",
+        shard_modules: tuple[str, ...] = ("tests.test_a",),
+        retry_returncode: int = 0,
+        retry_output: str = "Ran 1 test\nOK\n",
+        extra_args: tuple[str, ...] = (),
+    ) -> tuple[int, str, list[list[str]], list[str]]:
+        """정적 검사는 통과하고 샤드 하나가 실패하는 실행을 흉내 냄. (종료 코드, 출력, 재실행 대상들, 따라온 명령 라벨)"""
+        step_specs = [
+            CommandSpec("[1/5] a", ["a"]),
+            CommandSpec("[2/5] b", ["b"]),
+            CommandSpec("[3/5] c", ["c"]),
+        ]
+        shard_specs = [CommandSpec("shard 1/1", ["cmd"], None, shard_modules)]
+        shard_result = CommandResult(shard_specs[0], shard_returncode, shard_output, 0.1, False)
+        retry_calls: list[list[str]] = []
+        ran: list[str] = []
+
+        def fake_retry(root: str, targets: Sequence[str], unit_flag: str, env: dict[str, str]) -> CommandResult:
+            retry_calls.append(list(targets))
+            spec = CommandSpec(RETRY_LABEL, ["retry"])
+            return CommandResult(spec, retry_returncode, retry_output, 0.0, False)
+
+        def fake_run(spec: CommandSpec, cwd: str, env: dict[str, str]) -> CommandResult:
+            ran.append(spec.label)
+            return CommandResult(spec, 0, "Ran 1 test\nOK\n", 0.0, False)
+
+        def fake_run_all(
+            root: str, specs: Sequence[CommandSpec], followups: Sequence[CommandSpec], env: dict[str, str]
+        ) -> list[CommandResult]:
+            return [CommandResult(spec, 0, "", 0.0, False) for spec in step_specs] + [shard_result]
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.log_dir = pathlib.Path(tmp.name)
+        last = self.log_dir / LOG_FILE_NAME
+        fingerprint = Fingerprint(tree="T" * 40, env="E" * 40)
+        out = io.StringIO()
+        with (
+            patch("scripts.check_runner.apply_ruff_fixes", return_value=([], CommandResult(step_specs[0], 0, "", 0.0, False))),
+            patch("scripts.check_runner.build_specs", return_value=(step_specs, shard_specs)),
+            patch("scripts.check_runner.run_all", fake_run_all),
+            patch("scripts.check_runner.run_retry", fake_retry),
+            patch("scripts.check_runner.run_command", fake_run),
+            patch("scripts.check_runner.current_fingerprint", return_value=fingerprint),
+            patch("scripts.check_runner.resolve_log_path", return_value=last),
+            contextlib.redirect_stdout(out),
+        ):
+            code = main([tmp.name, *extra_args])
+        return code, out.getvalue(), retry_calls, ran
+
+    def test_passing_retry_turns_failure_into_pass_with_warning_and_ledger(self) -> None:
+        """실패한 샤드의 id가 재실행에 통과하면 종료 코드 0, 경고 블록, 확정 사건이 남는지 검증"""
+        code, out, retry_calls, ran = self._run()
+        self.assertEqual(code, 0)
+        self.assertEqual(retry_calls, [["tests.test_a.A.test_x"]])
+        self.assertIn(RETRY_WARNING_HEADER, out)
+        self.assertIn("tests.test_a.A.test_x", out)
+        self.assertIn("\nOK", out)
+        events = read_events(self.log_dir / LEDGER_FILE_NAME)
+        confirmed = [event for event in events if event["kind"] == KIND_CONFIRMED]
+        self.assertEqual([event["test"] for event in confirmed], ["tests.test_a.A.test_x"])
+        self.assertEqual(confirmed[0]["source"], "auto-retry")
+        self.assertEqual(confirmed[0]["tree"], "T" * 40)
+        # - 재실행이 통과하면 커버리지 합치기와 대응 검사를 지금 실행
+        self.assertTrue(any(label.startswith("[5/5]") for label in ran))
+
+    def test_still_failing_id_keeps_failure_and_shows_retry_result(self) -> None:
+        """재실행에도 같은 id가 실패하면 종료 코드 1로 실패하고 재실행 결과를 보여 주는지 검증"""
+        code, out, retry_calls, ran = self._run(
+            retry_returncode=1,
+            retry_output="FAIL: test_x (tests.test_a.A)\nRan 1 test\nFAILED (failures=1)\n",
+        )
+        self.assertEqual(code, 1)
+        self.assertEqual(retry_calls, [["tests.test_a.A.test_x"]])
+        self.assertIn(RETRY_LABEL, out)
+        self.assertNotIn(RETRY_WARNING_HEADER, out)
+        self.assertFalse(any(label.startswith("[5/5]") for label in ran))
+        self.assertEqual([e["kind"] for e in read_events(self.log_dir / LEDGER_FILE_NAME)], [KIND_FAIL])
+
+    def test_shard_without_ids_is_retried_by_module_list(self) -> None:
+        """출력에서 실패 id를 못 뽑은 샤드(프로세스 중단)는 모듈 목록으로 재실행하는지 검증"""
+        code, _out, retry_calls, _ran = self._run(
+            shard_returncode=0xC0000409,
+            shard_output="",
+            shard_modules=("tests.core.test_a", "tests.core.test_b"),
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(retry_calls, [["tests.core.test_a", "tests.core.test_b"]])
+
+    def test_no_retry_keeps_previous_failure_behavior(self) -> None:
+        """`--no-retry`는 재실행을 하지 않고 기존처럼 실패로 끝나는지 검증"""
+        code, out, retry_calls, _ran = self._run(extra_args=("--no-retry",))
+        self.assertEqual(code, 1)
+        self.assertEqual(retry_calls, [])
+        self.assertIn("FAILED: shard 1/1", out)
+
+    def test_passing_run_never_calls_retry(self) -> None:
+        """샤드가 모두 통과하면 재실행 함수를 아예 부르지 않는지 검증"""
+        code, out, retry_calls, _ran = self._run(shard_returncode=0, shard_output="Ran 1 test\nOK\n")
+        self.assertEqual(code, 0)
+        self.assertEqual(retry_calls, [])
+        self.assertNotIn(RETRY_WARNING_HEADER, out)
+
+    def test_skipped_test_blocks_verified_record_even_after_retry(self) -> None:
+        """재실행으로 실패를 풀어도 원래 샤드에 스킵이 있으면 검증 기록을 남기지 않는지 검증"""
+        code, _out, _retry, _ran = self._run(shard_output="FAIL: test_x (tests.test_a.A)\nskipped=1\n")
+        self.assertEqual(code, 0)
+        self.assertFalse((self.log_dir / "verified").exists())
+
+
+class RetryTargetTests(unittest.TestCase):
+    """재실행 대상 뽑기와 검증 기록 가능 여부 계산"""
+
+    def test_ids_are_preferred_and_crashing_shards_fall_back_to_modules(self) -> None:
+        """실패 id가 있는 샤드는 id로, 없는 샤드는 모듈로 재실행 대상을 만들고 중복을 합치는지 검증"""
+        failed = [
+            _result(output="FAIL: test_x (tests.test_a.A)\n", modules=("tests.test_a",)),
+            _result(returncode=0xC0000409, output="", modules=("tests.test_b", "tests.test_c")),
+            _result(output="ERROR: test_y (tests.test_d.B)\n", modules=("tests.test_d",)),
+        ]
+        ids, modules = retry_targets(failed)
+        self.assertEqual(ids, ["tests.test_a.A.test_x", "tests.test_d.B.test_y"])
+        self.assertEqual(modules, ["tests.test_b", "tests.test_c"])
+
+    def test_verified_record_needs_retry_pass_and_no_skips(self) -> None:
+        """재실행이 통과하고 어디에도 스킵이 없을 때만 검증 기록을 남기는지 검증"""
+        passed = [_result(returncode=0, output="Ran 1 test\nOK\n")]
+        skipped = [_result(returncode=1, output="skipped=1\n")]
+        self.assertTrue(can_record_retried(passed, _result(returncode=0, output="OK\n")))
+        self.assertFalse(can_record_retried(passed, _result(returncode=1, output="FAILED\n")))
+        self.assertFalse(can_record_retried(skipped, _result(returncode=0, output="OK\n")))
+        self.assertFalse(can_record_retried(passed, _result(returncode=0, output="skipped=1\n")))
+
+    def test_run_retry_builds_one_shard_command_from_targets(self) -> None:
+        """재실행이 대상을 하나의 샤드 래퍼 명령으로 묶고 결과를 그대로 돌려주는지 검증"""
+        captured: list[CommandSpec] = []
+        sentinel = _result(returncode=0, output="OK\n")
+
+        def fake_run(spec: CommandSpec, cwd: str, env: dict[str, str]) -> CommandResult:
+            captured.append(spec)
+            return sentinel
+
+        with patch("scripts.check_runner.run_command", fake_run):
+            result = run_retry("R", ["tests.test_a.A.test_x", "tests.test_b"], "-b", {})
+        self.assertIs(result, sentinel)
+        self.assertEqual(captured[0].label, RETRY_LABEL)
+        self.assertIn(SHARD_WRAPPER, captured[0].command)
+        self.assertEqual(captured[0].command[-3:], ["-b", "tests.test_a.A.test_x", "tests.test_b"])
 
 
 class BuildEnvTests(unittest.TestCase):

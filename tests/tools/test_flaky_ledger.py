@@ -11,6 +11,7 @@ from scripts.flaky_ledger import (
     LedgerRow,
     append_events,
     confirm_passed_tree,
+    confirm_retried_tests,
     failed_test_ids,
     format_report,
     import_failure_logs,
@@ -92,6 +93,19 @@ class LedgerFileTests(unittest.TestCase):
         kinds = [(event["kind"], event["test"]) for event in read_events(self.ledger)]
         self.assertIn((KIND_CONFIRMED, "a"), kinds)
         self.assertNotIn((KIND_CONFIRMED, "b"), kinds)
+
+    def test_retried_tests_are_confirmed_once_with_source(self) -> None:
+        """재실행 통과 테스트를 같은 트리에서 한 번만 확정하고 계기를 담는지, 집계가 계속 읽는지 검증"""
+        self.assertEqual(confirm_retried_tests(self.ledger, "T", ["a", "a", "b"], _NOW, source="auto-retry"), ["a", "b"])
+        events = read_events(self.ledger)
+        self.assertEqual(
+            [(event["kind"], event["test"], event["tree"], event["source"]) for event in events],
+            [(KIND_CONFIRMED, "a", "T", "auto-retry"), (KIND_CONFIRMED, "b", "T", "auto-retry")],
+        )
+        self.assertEqual(confirm_retried_tests(self.ledger, "T", ["a", "b"], _NOW), [])
+        rows = summarize([{"kind": KIND_FAIL, "test": "a", "time": "1"}, *events])
+        self.assertEqual({row.test: row.confirmed for row in rows}, {"a": 1})
+
 
 
 class ReportTests(unittest.TestCase):

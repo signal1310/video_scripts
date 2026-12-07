@@ -12,6 +12,8 @@ from datetime import datetime
 from unittest.mock import patch
 
 from scripts.check_runner import (
+    RETRY_LABEL,
+    RETRY_WARNING_HEADER,
     VERIFIED_DIR_NAME,
     VERIFIED_FILE_RE,
     VERIFIED_KEEP_COUNT,
@@ -206,9 +208,16 @@ class MainVerificationFlowTests(unittest.TestCase):
         self.log_path = pathlib.Path(self._logs.name, "video-scripts-check", "last.log")
         self.shard_calls: list[str] = []
         self.shard_returncode = 0
+        # - 재실행(같은 테스트를 한 번 더 돌림)은 대상 테스트가 실제로 통과할 때만 통과로 흉내 냄. 기본은 계속 실패
+        self.retry_returncode = 1
+        self.retry_calls: list[str] = []
         self.packages: list[tuple[str, str]] = [("PyQt6", "6.7.1")]
 
     def _fake_run(self, spec: CommandSpec, cwd: str, env: dict[str, str]) -> CommandResult:
+        if spec.label == RETRY_LABEL:
+            self.retry_calls.append(spec.label)
+            output = "Ran 3 tests in 0.1s\nOK" if self.retry_returncode == 0 else "FAILED (failures=1)"
+            return CommandResult(spec=spec, returncode=self.retry_returncode, output=output, elapsed_sec=0.1, timed_out=False)
         if spec.label.startswith("shard"):
             self.shard_calls.append(spec.label)
             output = "Ran 3 tests in 0.1s\nOK" if self.shard_returncode == 0 else "FAILED (failures=1)"
@@ -293,6 +302,16 @@ class MainVerificationFlowTests(unittest.TestCase):
         code, _out = self._run()
         self.assertEqual(code, 1)
         self.assertEqual(self._verified_files(), [])
+
+    def test_retry_pass_is_recorded_with_warning(self) -> None:
+        """실패한 테스트가 한 번 재실행에 통과하면 경고와 함께 종료 코드 0으로 끝나고 검증 기록을 남기는지 검증"""
+        self.shard_returncode = 1
+        self.retry_returncode = 0
+        code, out = self._run()
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.retry_calls), 1)
+        self.assertIn(RETRY_WARNING_HEADER, out)
+        self.assertEqual(len(self._verified_files()), 1)
 
 
 if __name__ == "__main__":

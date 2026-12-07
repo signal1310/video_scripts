@@ -2,7 +2,7 @@
 
 - `scripts/check.ps1`에서 호출. 인자는 저장소 루트와 상세 출력 여부(`--verbose`)
 - 로그는 Git 공용 디렉터리(`git rev-parse --git-common-dir`) 아래에 둬서 작업 트리가 달라도 같은 위치를 봄
-- 실패한 샤드는 자동으로 다시 실행하지 않음. 간헐 실패를 가리지 않기 위함
+- 실패한 샤드의 테스트는 한 번만 재실행. 재실행에 모두 통과하면 간헐 실패로 보고 통과 처리하며 장부에 확정 기록(`--no-retry`는 재실행하지 않음)
 - 실패한 테스트는 간헐 실패 장부(`flaky_ledger.py`)에 쌓고, 같은 트리가 다음 실행에서 통과하면 간헐 실패로 확정해 알림. `--flaky-report`는 장부 집계를 출력
 - 전체 검사가 스킵 없이 통과하면 작업 트리 지문과 환경 지문을 검증 기록으로 남기고, 같은 지문이면 전체 검사를 생략
 """
@@ -33,6 +33,8 @@ sys.path.insert(0, str(REPO_ROOT))
 from scripts.flaky_ledger import (  # noqa: E402
     LEDGER_FILE_NAME,
     confirm_passed_tree,
+    confirm_retried_tests,
+    failed_test_ids,
     format_report,
     import_failure_logs,
     read_events,
@@ -42,6 +44,8 @@ from scripts.flaky_ledger import (  # noqa: E402
 SHARD_TIMEOUT_SEC: int = 300
 # - 바깥 예비 제한 시간은 샤드 안쪽 faulthandler보다 길어야 스택이 먼저 남음
 SHARD_KILL_MARGIN_SEC: int = 30
+# - 실패한 샤드의 재실행 전체에 주는 제한 시간. 테스트가 다시 느려져도 검사가 끝나게 함
+RETRY_TIMEOUT_SEC: int = 300
 FAILURE_TAIL_LINES: int = 60
 # - 실제 FFmpeg를 쓰는 테스트는 이 변수가 켜져야 돌고 아니면 스킵되어 검증 기록이 남지 않으므로, 검사에서는 기본으로 켬(사용자가 직접 정한 값이 우선)
 REAL_FFMPEG_ENV: str = "POLICY_REAL_FFMPEG_TESTS"
@@ -86,6 +90,10 @@ EXIT_LABELS: dict[int, str] = {
 COVERAGE_ENV: str = "VIDEO_SCRIPTS_COVERAGE_FILE"
 COVERAGE_DIR_NAME: str = "coverage"
 COVERAGE_DATA_NAME: str = ".coverage"
+# - 재실행은 실패한 테스트만 다시 돌리므로 커버리지도 샤드와 같은 병렬 디렉터리에 별도 파일로 남겨 합치기 대상에 넣음
+RETRY_LABEL: str = "간헐 실패 재실행"
+RETRY_WARNING_HEADER: str = "간헐 실패 통과(같은 트리에서 재실행 1회에 통과, 장부에 기록함):"
+RETRY_FAILED_NOTE: str = "재실행 1회를 시도했지만 아래 테스트가 계속 실패함"
 SHARD_WRAPPER: str = (
     "import faulthandler, json, os, sys, time, unittest\n"
     "faulthandler.dump_traceback_later(float(sys.argv[1]), exit=True)\n"
@@ -688,6 +696,44 @@ def run_all(
     return results
 
 
+def retry_targets(failed_shards: Sequence[CommandResult]) -> tuple[list[str], list[str]]:
+    """실패한 샤드의 재실행 대상. (실패 테스트 id, id를 못 뽑은 샤드의 모듈)
+
+    - 출력에서 실패한 테스트 id를 우선 뽑고, 프로세스 강제 종료처럼 id가 없는 샤드는 모듈 목록으로 재실행
+    - 샤드 사이 중복은 한 번만. 두 목록을 이어 하나의 프로세스로 실행
+    """
+    ids: list[str] = []
+    modules: list[str] = []
+    seen: set[str] = set()
+    for res in failed_shards:
+        found = failed_test_ids(res.output)
+        target = ids if found else modules
+        for name in found or list(res.spec.modules):
+            if name not in seen:
+                seen.add(name)
+                target.append(name)
+    return ids, modules
+
+
+def run_retry(root: str, targets: Sequence[str], unit_flag: str, env: dict[str, str]) -> CommandResult:
+    """실패한 테스트(또는 모듈)만 샤드 래퍼로 한 번 다시 실행. 커버리지도 같은 병렬 디렉터리에 별도 파일로 남김
+
+    - 커버리지 데이터 이름(`data_suffix=True`)이 프로세스마다 달라 같은 디렉터리에 쌓이고 합치기에 포함됨
+    """
+    spec = CommandSpec(
+        label=RETRY_LABEL,
+        command=shard_command(venv_script(root, "python.exe"), targets, unit_flag, timeout_sec=RETRY_TIMEOUT_SEC),
+        timeout_sec=RETRY_TIMEOUT_SEC + SHARD_KILL_MARGIN_SEC,
+    )
+    return run_command(spec, root, env)
+
+
+def can_record_retried(results: Sequence[CommandResult], retry_result: CommandResult) -> bool:
+    """재실행으로 샤드 실패를 해소한 실행의 검증 기록 가능 여부. 재실행 통과와 원래, 재실행 결과의 스킵 없음이 조건"""
+    if retry_result.failed or "skipped=" in retry_result.output:
+        return False
+    return not any("skipped=" in res.output for res in results)
+
 def _print_text(text: str) -> None:
     if text:
         print(text, end="" if text.endswith("\n") else "\n", flush=True)
@@ -699,6 +745,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser.add_argument("--verbose", action="store_true", help="통과한 샤드 출력도 표시")
     parser.add_argument("--force", action="store_true", help="검증 기록을 무시하고 전체 검사, 통과하면 기록 갱신")
     parser.add_argument("--flaky-report", action="store_true", help="간헐 실패 장부를 집계해 출력하고 끝냄")
+    parser.add_argument("--no-retry", action="store_true", help="실패한 테스트를 재실행하지 않음(기존 동작)")
     return parser.parse_args(argv)
 
 
@@ -770,16 +817,37 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     records = load_timings(last_path.parent / TIMINGS_FILE_NAME if last_path is not None else None)
     step_specs, shard_specs = build_specs(root, unit_flag, records)
+    shard_end = len(step_specs) + len(shard_specs)
+    retry_result: CommandResult | None = None
+    retried_ids: list[str] = []
+    retried_modules: list[str] = []
     with tempfile.TemporaryDirectory() as parallel_dir:
         data_file = coverage_data_file(last_path, parallel_dir)
         run_env = {**env, COVERAGE_ENV: os.path.join(parallel_dir, COVERAGE_DATA_NAME)}
         followups = coverage_specs(root, parallel_dir, data_file)
         results = run_all(root, [*step_specs, *shard_specs], followups, run_env)
+        steps_ok = not any(res.failed for res in results[: len(step_specs)])
+        failed_shards = [res for res in results[len(step_specs) : shard_end] if res.failed]
+        # - 통계/목록 검사 실패가 아니라 실제 테스트 실패일 때만, 정적 검사가 통과했을 때만 재실행
+        if failed_shards and steps_ok and not args.no_retry:
+            retried_ids, retried_modules = retry_targets(failed_shards)
+            targets = [*retried_ids, *retried_modules]
+            if targets:
+                retry_result = run_retry(root, targets, unit_flag, run_env)
+                # - 재실행이 통과하면 실패한 테스트가 커버리지 데이터를 남겼으므로 지금 합치고 대응 검사를 함
+                if not retry_result.failed:
+                    for spec in followups:
+                        res = run_command(spec, root, run_env)
+                        results.append(res)
+                        if res.failed:
+                            break
     total_sec = time.monotonic() - started
 
-    shard_end = len(step_specs) + len(shard_specs)
-    log_text = _save_run(last_path, results, total_sec)
-    record_flaky_failures(last_path, fingerprint.tree if fingerprint is not None else None, results)
+    log_results = [*results, *([retry_result] if retry_result is not None else [])]
+    log_text = _save_run(last_path, log_results, total_sec)
+    record_flaky_failures(
+        last_path, fingerprint.tree if fingerprint is not None else None, log_results
+    )
     save_timings(last_path, records, results[len(step_specs) : shard_end], discover_test_modules(root).keys())
 
     step_results = results[: len(step_specs)]
@@ -797,9 +865,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         for res in shard_results:
             _print_text(res.output)
     failed = [res for res in shard_results if res.failed]
-    if failed:
-        for res in failed:
-            print(format_failure(res, log_text), flush=True)
+    retried_pass = retry_result is not None and not retry_result.failed
+    if failed and not retried_pass:
+        if retry_result is not None:
+            print(RETRY_FAILED_NOTE, flush=True)
+            print(format_failure(retry_result, log_text), flush=True)
+        else:
+            for res in failed:
+                print(format_failure(res, log_text), flush=True)
         return 1
     total = sum(
         int(match.group(1))
@@ -818,8 +891,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     if coverage_results:
         print(coverage_results[-1].spec.label, flush=True)
         _print_text(coverage_results[-1].output)
-    if fingerprint is not None and verified_dir is not None and can_record(results):
-        save_verified(verified_dir, fingerprint, total, datetime.now())
+    if retried_pass:
+        # - 재실행에 통과한 테스트를 장부에 바로 확정하고, 긴 출력에 묻히지 않게 눈에 띄는 블록으로 알림
+        if fingerprint is not None and last_path is not None:
+            confirm_retried_tests(last_path.parent / LEDGER_FILE_NAME, fingerprint.tree, retried_ids, datetime.now())
+        _print_text(RETRY_WARNING_HEADER)
+        _print_text("\n".join(f"  {name}" for name in [*retried_ids, *retried_modules]))
+    if fingerprint is not None and verified_dir is not None:
+        if retried_pass and retry_result is not None:
+            recordable = can_record_retried(results, retry_result)
+        else:
+            recordable = can_record(results)
+        if recordable:
+            save_verified(verified_dir, fingerprint, total, datetime.now())
     if fingerprint is not None:
         # - 스킵이 있어 검증 기록을 못 남기는 통과도 같은 트리의 이전 실패는 간헐 실패로 확정
         _print_text(confirm_flaky_tests(last_path, fingerprint.tree, datetime.now()))

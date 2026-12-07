@@ -2,7 +2,7 @@
 
 - 장부는 로그 디렉터리의 `flaky-ledger.jsonl`에 한 줄에 사건 하나로 덧붙임(커밋하지 않음)
 - `fail` 사건: 검사에서 실패한 테스트와 그때의 작업 트리 해시. 트리를 모르는 옛 실패 로그는 트리 없이 가져옴
-- `confirmed` 사건: 같은 트리 해시로 다시 실행해 통과한 실패 테스트. 코드가 같은데 결과가 달랐으므로 간헐 실패
+- `confirmed` 사건: 같은 트리 해시로 다시 실행해 통과한 실패 테스트. 코드가 같은데 결과가 달랐으므로 간헐 실패. 같은 실행 안 재실행(`auto-retry`)과 다음 실행 통과 모두 이 사건으로 기록
 - 가져오기는 사건 키(시각, 테스트)로 중복을 막아 여러 번 불러도 같은 결과
 """
 
@@ -18,6 +18,8 @@ from datetime import datetime
 LEDGER_FILE_NAME: str = "flaky-ledger.jsonl"
 KIND_FAIL: str = "fail"
 KIND_CONFIRMED: str = "confirmed"
+# - 확정 사건의 계기. 검사 통과(`check-pass`)와 같은 실행 안 재실행(`auto-retry`)을 구분
+SOURCE_AUTO_RETRY: str = "auto-retry"
 # - 실패 줄 `FAIL: test_x (pkg.mod.Class) (subtest 설명)`에서 테스트 이름과 클래스 경로만 뽑음
 FAIL_ID_RE: re.Pattern[str] = re.compile(r"^(?:FAIL|ERROR): (\S+) \(([\w.]+)\)", re.MULTILINE)
 TIME_LABEL_FORMAT: str = "%Y-%m-%d %H:%M:%S"
@@ -117,6 +119,31 @@ def confirm_passed_tree(ledger_path: pathlib.Path, tree: str, now: datetime) -> 
         [{"kind": KIND_CONFIRMED, "time": stamp, "test": test, "tree": tree} for test in tests],
     )
     return tests
+
+
+def confirm_retried_tests(
+    ledger_path: pathlib.Path,
+    tree: str,
+    tests: Sequence[str],
+    now: datetime,
+    source: str = SOURCE_AUTO_RETRY,
+) -> list[str]:
+    """같은 실행 안에서 재실행해 통과한 테스트를 간헐 실패로 확정하고 새로 확정한 테스트 이름을 반환
+
+    - 검사가 끝나기 전에 바로 기록해, 다음 전체 통과를 기다리지 않아도 장부에 남음
+    - 같은 (트리, 테스트)는 한 번만 확정. 사건 모양은 `confirm_passed_tree`와 같고 계기를 `source`에 담음
+    """
+    events = read_events(ledger_path)
+    confirmed = {
+        event.get("test") for event in events if event.get("kind") == KIND_CONFIRMED and event.get("tree") == tree
+    }
+    stamp = now.strftime(TIME_LABEL_FORMAT)
+    fresh = [test for test in dict.fromkeys(tests) if test not in confirmed]
+    append_events(
+        ledger_path,
+        [{"kind": KIND_CONFIRMED, "time": stamp, "test": test, "tree": tree, "source": source} for test in fresh],
+    )
+    return fresh
 
 
 def summarize(events: Sequence[Mapping[str, str | None]]) -> list[LedgerRow]:

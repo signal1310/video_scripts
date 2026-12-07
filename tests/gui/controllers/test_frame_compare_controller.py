@@ -180,7 +180,7 @@ class SessionTests(_ControllerCase):
         assert target is not None
         self.assertEqual(target.label, "1080p 축소 비교")
         self.assertEqual(session.scores[0].tier, "1080p")
-        self.assertEqual(session.plan.targets[0].label, "결과")
+        self.assertEqual(session.plan.targets[0].label, "인코딩 결과")
 
     def test_session_carries_the_matching_report_evaluation(self) -> None:
         """비교 세션이 표 판정 결과를 실어 출력 해상도 1클릭 지정에 쓰는지 검증"""

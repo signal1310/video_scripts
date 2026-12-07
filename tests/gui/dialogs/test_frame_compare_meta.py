@@ -89,11 +89,11 @@ class SyncTests(GuiTestCase):
         compare_meta.sync_target_labels(self.meta, self.target_button, self.canvas, plan, target)
         self.assertEqual(self.meta.original.text(), "원본 3840x2160 1.42 GB")
         self.assertEqual(self.meta.original.toolTip(), "원본 파일: a.mp4")
-        self.assertEqual(self.meta.target.text(), "결과 1920x1080 1 KB")
+        self.assertEqual(self.meta.target.text(), "인코딩 결과 1920x1080 1 KB")
         self.assertEqual(self.meta.target.toolTip(), "결과 파일: b.mp4")
-        self.assertEqual(self.target_button.text(), "비교 결과")
+        self.assertEqual(self.target_button.text(), "비교 인코딩 결과")
         self.assertEqual(self.canvas._left_label.text(), "원본")
-        self.assertEqual(self.canvas._right_label.text(), "결과")
+        self.assertEqual(self.canvas._right_label.text(), "인코딩 결과")
 
     def test_sync_target_labels_keeps_the_roundtrip_tooltip(self) -> None:
         plan = resolve_compare_plan(source_path=self.source, width=3840, height=2160, size_bytes=1024)

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from PyQt6.QtCore import QEvent, QObject, Qt
 from PyQt6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-from src.core.analysis.frame_compare import ZOOM_FIT, FrameSource
+from src.core.analysis.frame_compare import RESULT_TARGET_KEY, ZOOM_FIT, FrameSource
 from src.gui.dialogs.frame_compare_canvas import (
     MODE_SIDE,
     MODE_SPLIT,
@@ -30,11 +30,13 @@ ICON_SIZE: int = 16
 BUTTON_SIZE: int = 28
 ARROW_ICON_SIZE: int = 14
 TARGET_MENU_TIP: str = (
-    "원본과 나란히 볼 화면을 고릅니다. 결과 파일이나, 원본을 그 해상도로 줄였다 되돌린 화면을 볼 수 있습니다. "
+    "원본과 나란히 볼 화면을 고릅니다. 인코딩 결과는 실제로 인코딩한 파일이라 코덱 압축으로 생긴 "
+    "화질 차이가 담겨 있고, 축소 항목은 원본을 그 해상도로 줄였다 되돌린 화면이라 해상도 변화만 흉내 냅니다. "
     "보기만 하며 저장되지 않습니다."
 )
 TARGET_LABEL_PREFIX: str = "비교 "
 COMPARE_TARGET_LABEL_TEMPLATE: str = "{tier} 축소"
+RESULT_MENU_LABEL_TEMPLATE: str = "{label} ({resolution})"
 
 MODE_TIPS: dict[str, str] = {
     MODE_SPLIT: "세로 분할선을 드래그해 원본과 비교 대상을 나눠 봅니다.",
@@ -119,14 +121,27 @@ PILL_MARGIN_PX: int = 10
 
 
 def compare_target_name(target: FrameSource) -> str:
-    """비교 드롭다운 항목과 버튼에 쓰는 이름, 결과는 `결과`, 축소는 `{규격} 축소`
+    """비교 버튼에 쓰는 이름, 결과는 `인코딩 결과`, 축소는 `{규격} 축소`
 
-    - 캔버스 라벨(`FrameSource.label`, `{규격} 축소 비교`)은 그대로 두고 메뉴와 버튼 문구만 짧게 씀
+    - 캔버스 라벨(`FrameSource.label`, `{규격} 축소 비교`)은 그대로 두고 버튼 문구만 짧게 씀
     """
     tier = target.tier
     if tier is None:
         return target.label
     return COMPARE_TARGET_LABEL_TEMPLATE.format(tier=tier.display)
+
+
+def compare_target_menu_name(target: FrameSource) -> str:
+    """비교 드롭다운 항목 이름. 결과는 실제로 나온 해상도를 함께 보여 줌
+
+    - 결과 항목은 코덱 압축 결과라 어느 규격으로 인코딩되었는지 이름에 드러내야 축소 항목과 구분됨
+    - 상세 문구의 첫 토큰이 `{너비}x{높이}`, 두 번째 토큰은 파일 크기
+    """
+    if target.key == RESULT_TARGET_KEY:
+        resolution = target.detail.split(" ", 1)[0]
+        label = compare_target_name(target)
+        return RESULT_MENU_LABEL_TEMPLATE.format(label=label, resolution=resolution)
+    return compare_target_name(target)
 
 
 @dataclass(frozen=True, slots=True)

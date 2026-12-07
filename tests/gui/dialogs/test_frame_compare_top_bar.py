@@ -10,7 +10,7 @@ from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
 from PyQt6.QtGui import QColor, QImage, QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import QApplication, QWidget
 
-from src.core.analysis.frame_compare import resolve_compare_plan
+from src.core.analysis.frame_compare import resolve_compare_plan, result_target
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.gui.dialogs import frame_compare_layout as layout
 from src.gui.dialogs.frame_compare_canvas import MODE_SIDE, MODE_SPLIT, MODE_TOGGLE
@@ -199,6 +199,21 @@ class CompareTopBarTests(GuiTestCase):
         self.assertTrue(actions[0].isChecked())
         actions[0].trigger()
         self.assertEqual(self.targets, [plan.targets[0].key])
+
+    def test_target_menu_shows_the_result_resolution_and_keeps_downscale_names(self) -> None:
+        """결과 항목은 이름에 실제 해상도를 붙이고, 축소 항목 이름은 그대로인지 검증"""
+        plan = resolve_compare_plan(
+            source_path=__file__,
+            width=3840,
+            height=2160,
+            size_bytes=1024,
+            result=result_target("out.mp4", width=1280, height=720, size_bytes=1024),
+        )
+        self.top.rebuild_target_menu(plan)
+        labels = [action.text() for action in self.top.target_menu.actions()]
+        self.assertEqual(labels[0], "인코딩 결과 (1280x720)")
+        self.assertIn("1080p 축소", labels)
+        self.assertNotIn("(1280x720)", labels[1])
 
     def test_target_menu_marks_the_frame_analysis_candidate(self) -> None:
         """화질 분석 축소 후보 규격만 메뉴에서 (축소 후보)로 표시되고 기본 선택인지 검증"""

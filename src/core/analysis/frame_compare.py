@@ -23,10 +23,13 @@ from src.core.resolution_tiers import (
 from src.core.sample_points import SAMPLE_RANGE_END_RATIO, SAMPLE_RANGE_START_RATIO
 
 RESULT_TARGET_KEY: str = "result"
-RESULT_TARGET_LABEL: str = "결과"
+RESULT_TARGET_LABEL: str = "인코딩 결과"
 ORIGINAL_LABEL: str = "원본"
 DOWNSCALE_LABEL_TEMPLATE: str = "{tier} 축소 비교"
-RESULT_TARGET_TIP: str = "원본과 인코딩 결과를 같은 시점에서 비교합니다."
+RESULT_TARGET_TIP: str = (
+    "원본과 실제로 인코딩한 결과 파일을 같은 시점에서 비교합니다. "
+    "인코딩 결과에는 코덱 압축으로 생긴 화질 차이가 담겨 있습니다."
+)
 DOWNSCALE_TIP_TEMPLATE: str = (
     "원본 프레임을 {tier} 규격으로 줄였다가 원본 크기로 되돌린 비교 프레임입니다. "
     "축소 과정에서 생기는 화질 차이를 봅니다."

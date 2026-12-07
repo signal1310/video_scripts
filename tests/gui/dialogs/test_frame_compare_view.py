@@ -347,12 +347,13 @@ class LoadSessionTests(_ViewCase):
     def test_default_target_is_result_and_frames_load(self) -> None:
         self.load()
         self.assertEqual(self.view._top.filename.text(), "video.mp4")
-        self.assertEqual(self.view._top.target_button.text(), "비교 결과")
+        self.assertEqual(self.view._top.target_button.text(), "비교 인코딩 결과")
         self.assertIn("원본 3840x2160", self.view._top.meta.original.text())
-        self.assertIn("결과 1920x1080", self.view._top.meta.target.text())
+        self.assertIn("인코딩 결과 1920x1080", self.view._top.meta.target.text())
         self.assertEqual(self.view._top.meta.time.text(), "시점 00:10.000")
         labels = [action.text() for action in self.view._top.target_menu.actions()]
-        self.assertEqual(labels[0], "결과")
+        self.assertIn("인코딩 결과", labels[0])
+        self.assertIn("1920x1080", labels[0])
         self.assertIn("1080p 축소 (축소 후보)", labels)
         self.assertIn("900p 축소", labels)
         self.assertIsNotNone(self.view._canvas._original)

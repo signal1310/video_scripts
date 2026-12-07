@@ -8,6 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QEvent, Qt
 from PyQt6.QtWidgets import QApplication, QFrame, QLabel, QSlider, QToolButton, QWidget
 
+from src.core.analysis.frame_compare import build_downscale_targets, result_target
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.gui.dialogs import frame_compare_layout as layout
 from src.gui.preview.video_preview_controls import PlaybackControls
@@ -66,6 +67,20 @@ class StageTests(GuiTestCase):
         stage.canvas.set_top_inset(0)
         self.assertEqual(stage.canvas._left_label.y(), base_y)
 
+
+
+class TargetNameTests(unittest.TestCase):
+    """비교 버튼과 드롭다운 항목 이름"""
+
+    def test_result_action_shows_label_and_resolution_while_button_stays_short(self) -> None:
+        target = result_target("out.mp4", width=1280, height=720, size_bytes=1024)
+        self.assertEqual(layout.compare_target_name(target), "인코딩 결과")
+        self.assertEqual(layout.compare_target_menu_name(target), "인코딩 결과 (1280x720)")
+
+    def test_downscale_names_keep_the_tier_form(self) -> None:
+        target = build_downscale_targets("a.mp4", 3840, 2160)[0]
+        self.assertEqual(layout.compare_target_name(target), "1440p 축소")
+        self.assertEqual(layout.compare_target_menu_name(target), "1440p 축소")
 
 
 class TimelineTests(GuiTestCase):

@@ -304,11 +304,12 @@ class CompareTopBar(QObject):
     def rebuild_target_menu(self, plan: ComparePlan) -> None:
         """비교 대상 드롭다운 항목을 다시 채우고 기본 대상에 체크를 둠
 
-        - 화질 분석 축소 후보 규격은 메뉴에서만 (축소 후보)를 덧붙이고 캔버스 라벨은 그대로 둠
+        - 결과 항목은 실제로 나온 해상도를 함께 보여 주고, 화질 분석 축소 후보 규격은 메뉴에서만
+          (축소 후보)를 덧붙이며 캔버스 라벨은 그대로 둠
         """
         self.target_menu.clear()
         for target in plan.targets:
-            label = layout.compare_target_name(target)
+            label = layout.compare_target_menu_name(target)
             if plan.candidate_tier is not None and target.key == plan.candidate_tier:
                 label += FRAME_CANDIDATE_SUFFIX
             action = QAction(label, self.target_menu)

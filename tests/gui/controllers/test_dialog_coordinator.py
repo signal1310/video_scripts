@@ -1,6 +1,7 @@
 """비모달 창 조율자의 로그 버퍼 초기화, 최근 폴더 경고, 예외 규칙 팝오버 위치 추적 검증"""
 
 import os
+import tempfile
 import unittest
 from typing import cast
 from unittest import mock
@@ -8,12 +9,13 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QPoint
-from PyQt6.QtWidgets import QApplication, QWidget
+from PyQt6.QtWidgets import QApplication, QScrollBar, QWidget
 
+from src.core.config import ClassifierConfig
 from src.gui.controllers import dialog_coordinator as module
 from src.gui.controllers.dialog_coordinator import DialogCoordinator
 from src.gui.widgets.header_bar import HeaderBar
-from tests._gui_helpers import GuiTestCase, wait_until
+from tests._gui_helpers import GuiTestCase, isolate_app_state, wait_until
 
 _APP = QApplication.instance() or QApplication([])
 # - QApplication.instance()의 스텁 반환형은 QCoreApplication이라 화면 조회는 앱 인스턴스로 받음
@@ -146,6 +148,59 @@ class DialogCoordinatorExceptionPopoverTests(GuiTestCase):
         self.assertLess(after_x, before_x)
         self.assertEqual(after_x, self._expected_center_x(dialog))
         self.assertTrue(dialog.isVisible())
+
+
+class DialogCoordinatorSettingsScrollTests(GuiTestCase):
+    """설정 창을 다시 열 때 마지막 페이지의 세로 스크롤이 복원되는지 검증"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        isolate_app_state(self, self._tmp.name)
+        self.parent = QWidget()
+        self.parent.setGeometry(100, 100, 900, 600)
+        self.parent.show()
+        self.addCleanup(self.parent.close)
+        _APP.processEvents()
+        self.coordinator = DialogCoordinator(
+            parent=self.parent,
+            on_status=lambda _text: None,
+            on_settings_applied=lambda _config, _root: None,
+        )
+        self.addCleanup(self.coordinator.close_all)
+
+    def _open(self) -> module.SettingsDialog:
+        dialog = self.coordinator.open_settings(
+            ClassifierConfig(),
+            self._tmp.name,
+            active_tab=module.SettingsDialog.TAB_RESOLUTION,
+        )
+        _APP.processEvents()
+        return dialog
+
+    def _bar(self, dialog: module.SettingsDialog) -> QScrollBar:
+        """해상도 및 분석 페이지의 세로 스크롤 막대"""
+        bar = dialog._page_scrolls[module.SettingsDialog.TAB_RESOLUTION].verticalScrollBar()
+        assert bar is not None
+        return bar
+
+    def test_second_open_restores_the_scroll_of_the_last_page(self) -> None:
+        """첫 창에서 스크롤한 페이지 값을 창을 닫은 뒤 새로 열어도 복원하는지 검증"""
+        first = self._open()
+        bar = self._bar(first)
+        self.assertTrue(wait_until(lambda: bar.maximum() > 0))
+        bar.setValue(80)
+        scrolled = bar.value()
+        self.assertGreater(scrolled, 0)
+
+        first.close()
+        _APP.processEvents()
+        self.coordinator._settings_dialog = None
+
+        second = self._open()
+
+        self.assertIsNot(second, first)
+        self.assertEqual(self._bar(second).value(), scrolled)
 
 
 if __name__ == "__main__":

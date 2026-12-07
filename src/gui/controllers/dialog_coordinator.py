@@ -18,6 +18,7 @@ from src.gui.dialogs.log_dialog import LogDialog, LogTab
 from src.gui.help.help_dialog import HelpDialog
 from src.gui.log_file import open_log_file
 from src.gui.settings.settings_dialog import SettingsDialog
+from src.gui.settings.settings_scroll_memory import SettingsScrollMemory
 from src.gui.table.table_model import VideoTableModel
 from src.gui.widgets.header_bar import HeaderBar
 
@@ -61,6 +62,7 @@ class DialogCoordinator:
             None
         )
         self._settings_dialog: SettingsDialog | None = None
+        self._settings_scrolls = SettingsScrollMemory()
         self._log_dialog: LogDialog | None = None
         self._help_dialog: HelpDialog | None = None
         self._exception_dialog: ExceptionRulesDialog | None = None
@@ -198,6 +200,7 @@ class DialogCoordinator:
         if self._on_redo is not None:
             dlg.redo_requested.connect(self._on_redo)
         dlg.set_history_shortcuts(*self._history_keys)
+        self._settings_scrolls.bind(dlg, dlg.tab_widget)
         return dlg
 
     def open_tuner(

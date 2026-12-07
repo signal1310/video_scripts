@@ -41,6 +41,9 @@ from src.gui.logging_bridge import GuiLogBridge
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 _APP = QApplication.instance() or QApplication([])
+# - 스레드 종료와 크로스 스레드 시그널 도착을 기다리는 한도. 부하가 큰 검사에서도 놓치지 않게 넉넉히 둠
+THREAD_JOIN_TIMEOUT_SEC: float = 30.0
+EVENT_DELIVERY_TIMEOUT_SEC: float = 30.0
 
 
 class TestDomainExceptions(unittest.TestCase):
@@ -128,10 +131,18 @@ class TestLoggingSetupAndGuiBridge(unittest.TestCase):
 
         thread = threading.Thread(target=_worker_log)
         thread.start()
-        thread.join(timeout=2.0)
-        _APP.processEvents()
+        # - 부하가 큰 검사에서도 스레드가 끝나도록 넉넉히 기다리고, 끝나지 않았으면 이 자리에서 실패로 드러냄
+        thread.join(timeout=THREAD_JOIN_TIMEOUT_SEC)
+        self.assertFalse(thread.is_alive(), "로그를 남기는 스레드가 제 시간에 끝나지 않았습니다")
 
-        self.assertTrue(any(line.endswith("[INFO] 스레드 로그 메시지") for line in received))
+        # - 크로스 스레드 시그널은 큐에 쌓였다가 이벤트 처리 때 전달되므로, 도착할 때까지 한도 안에서 처리기를 돌림
+        deadline = time.monotonic() + EVENT_DELIVERY_TIMEOUT_SEC
+        wanted = "[INFO] 스레드 로그 메시지"
+        while not any(line.endswith(wanted) for line in received) and time.monotonic() < deadline:
+            _APP.processEvents()
+            time.sleep(0.01)
+
+        self.assertTrue(any(line.endswith(wanted) for line in received))
 
         bridge.detach()
         logging.getLogger("src.service.cache").warning("분리 이후 경고")

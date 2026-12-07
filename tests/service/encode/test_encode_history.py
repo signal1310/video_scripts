@@ -4,6 +4,7 @@ import os
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -14,6 +15,10 @@ from src.core.workspace_paths import format_root_dirs
 from src.service.analysis_store import ANALYSIS_TABLE_NAME, AnalysisStore
 from src.service.encode import encode_history
 from src.service.encode.encode_history import ENCODE_BATCH_TABLE, ENCODE_ITEM_TABLE, EncodeHistory, NewItem
+
+# - 쓰기 스레드들이 같은 시점에 출발하도록 장벽을 기다리는 한도와, 끝나기를 기다리는 한도
+THREAD_START_WAIT_SEC: float = 30.0
+THREAD_JOIN_TIMEOUT_SEC: float = 30.0
 
 
 def _items(*names: str) -> list[NewItem]:
@@ -184,13 +189,26 @@ class TestThreadedWrites(_HistoryCase):
     """워커 스레드마다 연결을 따로 써도 모든 갱신이 남음"""
 
     def test_parallel_updates_from_threads_all_persist(self) -> None:
+        """여러 스레드가 같은 임시 DB에 동시에 써도 잠금 재시도 뒤 모든 갱신이 남는지 검증"""
         names = [f"item{i}.mp4" for i in range(8)]
-        batch_id = self.history.create_batch("C:/work", "{}", _items(*names))
+        # - 실제 쓰기 경쟁에서는 잠금 재시도에 실제 백오프가 필요하므로, 재시도를 건너뛰는 대신 짧게 쉬는 저장소를 씀
+        history = EncodeHistory(self.db_path, sleep=lambda delay: time.sleep(delay))
+        # - addCleanup은 tearDown의 임시 폴더 삭제보다 늦게 돌아 Windows에서 열린 DB 파일 때문에 삭제가 실패하므로, 이 테스트 안에서 닫음
+        try:
+            self._check_parallel_updates(history, names)
+        finally:
+            history.close()
+
+    def _check_parallel_updates(self, history: EncodeHistory, names: list[str]) -> None:
+        batch_id = history.create_batch("C:/work", "{}", _items(*names))
         errors: list[BaseException] = []
+        start = threading.Barrier(len(names))
 
         def worker(name: str) -> None:
             try:
-                self.history.update_item(batch_id, name, {"state": EncodeState.DONE, "output_size": 1})
+                # - 모든 스레드가 같은 시점에 쓰기를 시도해 잠금 경쟁을 실제로 만들고, 재시도 경로를 확실히 지나가게 함
+                start.wait(timeout=THREAD_START_WAIT_SEC)
+                history.update_item(batch_id, name, {"state": EncodeState.DONE, "output_size": 1})
             except BaseException as error:
                 errors.append(error)
 
@@ -198,9 +216,10 @@ class TestThreadedWrites(_HistoryCase):
         for thread in threads:
             thread.start()
         for thread in threads:
-            thread.join()
+            thread.join(timeout=THREAD_JOIN_TIMEOUT_SEC)
+        self.assertFalse(any(thread.is_alive() for thread in threads), "쓰기 스레드가 제 시간에 끝나지 않았습니다")
         self.assertEqual(errors, [])
-        self.assertTrue(all(i.state is EncodeState.DONE for i in self.history.list_items(batch_id)))
+        self.assertTrue(all(i.state is EncodeState.DONE for i in history.list_items(batch_id)))
 
 
 class TestIsolationFromAnalysisCache(_HistoryCase):

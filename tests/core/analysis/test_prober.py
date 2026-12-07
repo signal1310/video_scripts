@@ -27,6 +27,9 @@ from src.core.probe_parser import (
     safe_dict,
 )
 
+# - 실행 중 워커가 취소 이벤트를 기다리는 한도. 제한 시간이 풀리기 전에 취소가 와야 함을 보장하려고 넉넉히 둠
+WORKER_CANCEL_WAIT_SEC: float = 30.0
+
 
 class TestProberModule(unittest.TestCase):
     """ffprobe 출력 파싱, 분수형 FPS 계산, 회전 각도 추출 및 스트림 필터링의 예외 방어력을 검증"""
@@ -296,7 +299,8 @@ class TestProberModule(unittest.TestCase):
 
         def worker(task: int, cancel_event: threading.Event) -> int:
             started.set()
-            cancel_event.wait(timeout=5.0)
+            # - 시간 만료로 깨어나 거짓을 관찰하지 않도록, 취소 이벤트가 올 때까지 넉넉히 기다림
+            cancel_event.wait(timeout=WORKER_CANCEL_WAIT_SEC)
             observed.append(cancel_event.is_set())
             return task
 

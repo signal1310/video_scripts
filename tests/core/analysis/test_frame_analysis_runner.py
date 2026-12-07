@@ -641,9 +641,10 @@ class TestProcessStderrRunner(_RunnerTestCase):
             ProcessStderrRunner(cancel_event=cancel)([sys.executable, "-c", "pass"], self.work_dir)
 
     def test_timeout_raises_timeout_error(self) -> None:
+        # - 자식이 오래 자도록 두어, 부하로 부모 폴링이 늦어도 제한 시간 초과 경로가 자식 종료보다 먼저 오게 함
         runner = ProcessStderrRunner(timeout_sec=0.1)
         with self.assertRaises(TimeoutError):
-            runner([sys.executable, "-c", "import time; time.sleep(5)"], self.work_dir)
+            runner([sys.executable, "-c", "import time; time.sleep(60)"], self.work_dir)
 
 
 if __name__ == "__main__":

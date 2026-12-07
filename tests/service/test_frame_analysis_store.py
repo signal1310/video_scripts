@@ -7,6 +7,7 @@ import time
 import unittest
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from typing import Any
 from unittest.mock import patch
 
 from src.core import workspace_paths as paths_module
@@ -27,6 +28,9 @@ from src.service.frame_override_rows import (
     validated_manual_rows,
 )
 from tests._frame_analysis_fakes import make_frame_record
+
+# - 파일 수정 시각을 테스트가 직접 정해, 쓰기 순서나 파일 시스템 시계 정밀도에 기대지 않음
+SHARED_MTIME_NS: int = 1_600_000_000_000_000_000
 
 
 class _StoreTestCase(unittest.TestCase):
@@ -632,12 +636,27 @@ class TestFrameStoreChangedFileIdentity(_StoreTestCase):
         self.addCleanup(
             lambda: blocker.execute("ROLLBACK") if blocker.in_transaction else None
         )
+        # - 정리 연결이 짧은 잠금 대기로 열리는지 직접 확인하려고, 연결 인자를 기록
+        connect_calls: list[dict[str, Any]] = []
+        real_connect = sqlite3.connect
+
+        def _recording_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+            connect_calls.append(dict(kwargs))
+            return real_connect(*args, **kwargs)
+
         started = time.monotonic()
-        with self.assertLogs("src.service.frame_analysis_store", level="WARNING") as logs:
+        # - 정리 대기를 아주 짧게 낮춰, 잠금을 오래 기다리는 구현과 확실히 구분되게 함
+        with (
+            patch("src.service.frame_analysis_store.ROW_CLEANUP_BUSY_TIMEOUT_SEC", 0.01),
+            patch("src.service.frame_analysis_store.sqlite3.connect", _recording_connect),
+            self.assertLogs("src.service.frame_analysis_store", level="WARNING") as logs,
+        ):
             result = self.store.load_manual_active_frames({self.clip: (1280, 720)})
         elapsed = time.monotonic() - started
         self.assertEqual(result, {})
         self.assertEqual(len(logs.records), 1)
+        self.assertIn(0.01, [call.get("timeout") for call in connect_calls])
+        # - 공유 연결의 긴 잠금 대기(SQLITE_BUSY_TIMEOUT_SEC)를 쓰지 않고 짧게 포기했는지 시각으로도 확인
         self.assertLess(elapsed, SQLITE_BUSY_TIMEOUT_SEC)
         blocker.execute("ROLLBACK")
         self.assertEqual(self.store.count_manual_active_frames(), 1)
@@ -1001,6 +1020,8 @@ class TestFrameStoreDesignationFollowsContent(_StoreTestCase):
         self.clip = os.path.join(self.root, "Solo cam - video 2.mp4")
         with open(self.clip, "wb") as handle:
             handle.write(b"v" * 4096)
+        # - 기준 영상의 수정 시각을 테스트 전체가 공유하는 상수로 고정해, 뒤따르는 쓰기 시각에 기대지 않음
+        os.utime(self.clip, ns=(SHARED_MTIME_NS, SHARED_MTIME_NS))
 
     def _identity(self, path: str) -> tuple[int, str]:
         stat = os.stat(path)
@@ -1087,13 +1108,20 @@ class TestFrameStoreDesignationFollowsContent(_StoreTestCase):
 
     def test_same_name_size_and_mtime_with_other_content_is_not_applied(self) -> None:
         self.store.set_crop_exclusion(self.clip, True)
+        self._rewrite_clip_with_same_identity()
+        self.assertEqual(self.store.load_crop_exclusions([self.clip]), frozenset())
+        self.assertEqual(self._crop_paths(), {self.clip})
+
+    def _rewrite_clip_with_same_identity(self) -> None:
+        """영상 내용만 바꾸고 크기와 수정 시각은 그대로 두기
+
+        - 수정 시각을 방금 읽은 값에 기대지 않고 테스트가 정한 상수로 다시 맞춰, 파일 시스템 시계 정밀도와 무관하게 함
+        """
         stat = os.stat(self.clip)
         with open(self.clip, "wb") as handle:
             handle.write(b"w" * stat.st_size)
-        os.utime(self.clip, ns=(stat.st_atime_ns, stat.st_mtime_ns))
-        self.assertEqual(os.stat(self.clip).st_mtime_ns, stat.st_mtime_ns)
-        self.assertEqual(self.store.load_crop_exclusions([self.clip]), frozenset())
-        self.assertEqual(self._crop_paths(), {self.clip})
+        os.utime(self.clip, ns=(SHARED_MTIME_NS, SHARED_MTIME_NS))
+        self.assertEqual(os.stat(self.clip).st_mtime_ns, SHARED_MTIME_NS)
 
     def test_same_content_copy_moves_after_the_source_is_gone(self) -> None:
         self.store.set_crop_exclusion(self.clip, True)

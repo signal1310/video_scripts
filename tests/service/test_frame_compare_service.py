@@ -340,9 +340,10 @@ class RunnerTests(_Base):
             )
 
     def test_timeout_raises(self) -> None:
+        # - 자식이 오래 자도록 두어, 부하로 부모 폴링이 늦어도 제한 시간 초과 경로가 자식 종료보다 먼저 오게 함
         with self.assertRaises(TimeoutError):
             run_ffmpeg_frame(
-                [sys.executable, "-c", "import time; time.sleep(5)"],
+                [sys.executable, "-c", "import time; time.sleep(60)"],
                 threading.Event(),
                 timeout_sec=0.1,
             )

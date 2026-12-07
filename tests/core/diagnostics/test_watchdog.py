@@ -15,6 +15,9 @@ from src.core.diagnostics.watchdog import (
     main_thread_stack,
 )
 
+# - 감시 스레드가 첫 확인을 할 때까지 기다리는 한도. 부하가 큰 검사에서도 놓치지 않게 넉넉히 둠
+CHECK_WAIT_TIMEOUT_SEC: float = 30.0
+
 
 class _FakeClock:
     """호출할 때마다 지정한 값을 차례로 돌려주는 시계 대역"""
@@ -130,7 +133,8 @@ class MainThreadWatchdogTests(unittest.TestCase):
         )
         watchdog.start()
         try:
-            self.assertTrue(checked.wait(timeout=2.0))
+            # - 부하가 큰 검사에서도 스레드가 첫 확인을 하도록 넉넉히 기다리고, 결과를 그대로 단언에 씀
+            self.assertTrue(checked.wait(timeout=CHECK_WAIT_TIMEOUT_SEC))
             self.assertTrue(watchdog.is_running)
         finally:
             watchdog.stop()

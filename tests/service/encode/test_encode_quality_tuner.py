@@ -22,6 +22,11 @@ from src.service.encode.encode_pause import PauseControl
 from src.service.encode.encode_quality_tuner import RetryWatch, tune_and_encode
 from src.service.encode.encode_sample_engine import SampleGroupProcess
 
+# - 대역 샘플 프로세스가 취소를 기다리는 시간. 취소가 오지 않아도 스스로 끝나도록 넉넉히 둠
+STOP_WAIT_SEC: float = 10.0
+# - 취소를 거는 보조 스레드가 실행 시작을 기다리는 한도. 부하가 커도 시작 신호를 놓치지 않게 함
+GATE_WAIT_SEC: float = 10.0
+
 
 class _FakeSampleProcess:
     """샘플 출력 파일을 지정 크기로 만들어 주는 가짜 프로세스"""
@@ -197,7 +202,7 @@ class TestEncodeQualityTuner(unittest.TestCase):
                         self._gate.set()
 
                     def wait(self, timeout: float | None = None) -> ProcessOutcome:
-                        self._stop.wait(2.0)
+                        self._stop.wait(STOP_WAIT_SEC)
                         return ProcessOutcome(returncode=None, cancelled=self._stop.is_set(), stderr_tail=())
 
                     def cancel(self) -> None:
@@ -224,7 +229,8 @@ class TestEncodeQualityTuner(unittest.TestCase):
                     source: str = src,
                     ev: threading.Event = abort,
                 ) -> None:
-                    gate.wait(1.0)
+                    # - 시작 신호가 늦게 와도 취소를 놓치지 않도록 넉넉히 기다림
+                    gate.wait(GATE_WAIT_SEC)
                     if cancel_one:
                         ctrl.cancel_one(source)
                     else:
@@ -240,7 +246,8 @@ class TestEncodeQualityTuner(unittest.TestCase):
                     run_main=lambda _p, _w: EncodeAttempt(), cancel_for_retry=lambda: True,
                     remove_part=lambda _p: None, control=control,
                 )
-                stopper.join(1.0)
+                stopper.join(GATE_WAIT_SEC)
+                self.assertFalse(stopper.is_alive(), "취소를 거는 스레드가 제 시간에 끝나지 않았습니다")
                 self.assertTrue(attempt.cancelled)
                 self.assertGreaterEqual(len(cancelled_procs), 1)
 

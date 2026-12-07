@@ -18,6 +18,8 @@ from src.service.cache import TableCache
 _CONTENT_A: bytes = b"video-content-A" * 4096
 _CONTENT_B: bytes = b"video-content-B-longer" * 4096
 _REMOTE_VOLUME_ID: str = "vol:deadbeef"
+# - 파일 수정 시각을 테스트가 직접 정해, 쓰기 순서나 파일 시스템 시계 정밀도에 기대지 않음
+SHARED_MTIME_NS: int = 1_600_000_000_000_000_000
 
 
 def _fake_props(filename: str, *, include_keyframe: bool, width: int = 1920) -> VideoProps:
@@ -524,10 +526,13 @@ class TestScopeAwareReuse(_ProbeTestCase):
             os.makedirs(path)
             with open(os.path.join(path, "same.mp4"), "wb") as handle:
                 handle.write(content)
+        # - 수정 시각을 두 파일 모두 같은 상수로 맞춰, 쓰기 순서나 파일 시스템 시계 정밀도에 기대지 않음
+        for root in (root_a, root_b):
+            os.utime(os.path.join(root, "same.mp4"), ns=(SHARED_MTIME_NS, SHARED_MTIME_NS))
         stat = os.stat(os.path.join(root_a, "same.mp4"))
         other = os.stat(os.path.join(root_b, "same.mp4"))
         self.assertEqual((stat.st_size, other.st_size), (4096, 4096))
-        os.utime(os.path.join(root_b, "same.mp4"), ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        self.assertEqual((stat.st_mtime_ns, other.st_mtime_ns), (SHARED_MTIME_NS, SHARED_MTIME_NS))
 
         props_a = _fake_props("same.mp4", include_keyframe=False, width=640)
         props_b = _fake_props("same.mp4", include_keyframe=False, width=1920)

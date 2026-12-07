@@ -88,6 +88,8 @@ OUTPUT_BYTES: int = 400
 DURATION_SEC: float = 600.0
 MTIME_NS: int = 1_600_000_000 * 1_000_000_000
 TAG_VALUE: str = "v=1;enc=libx264;q=22.0;at=2026-11-18T00:00:00Z"
+# - 실행기 스레드가 끝나기를 기다리는 한도. 부하가 큰 검사에서도 끝나도록 넉넉히 두고, 넘기면 실패로 드러냄
+WORKER_SETTLE_TIMEOUT_SEC: float = 30.0
 
 
 def _layout(*, field_order: str = "progressive", codec: str = "h264") -> dict[str, Any]:
@@ -371,6 +373,24 @@ class _ServiceCase(unittest.TestCase):
         batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
         self._runner(settings, probe=probe, encoder=encoder, tuner=tuner).run(batch_id)
         return self.history.list_items(batch_id)[0]
+
+    def start_runner_thread(self, runner: EncodeRunner, batch_id: int) -> threading.Thread:
+        """실행기를 별도 스레드에서 돌려 돌려줌. 끝나기를 기다릴 때는 join_runner_thread를 씀"""
+        worker = threading.Thread(target=runner.run, args=(batch_id,))
+        worker.start()
+        return worker
+
+    def join_runner_thread(self, worker: threading.Thread) -> None:
+        """실행 스레드가 넉넉한 한도 안에 끝났는지 확인
+
+        - 예전처럼 짧은 한도로 join만 하고 넘어가면, 느린 환경에서 스레드가 아직 기록을 쓰는 중에
+          단언이 도는 경쟁이 생김. 끝나지 않았으면 상태 단언 대신 이 자리에서 분명히 실패시킴
+        """
+        worker.join(timeout=WORKER_SETTLE_TIMEOUT_SEC)
+        self.assertFalse(
+            worker.is_alive(),
+            f"실행기 스레드가 {WORKER_SETTLE_TIMEOUT_SEC:.0f}초 안에 끝나지 않았습니다",
+        )
 
 
 class TestPlacementPolicies(_ServiceCase):
@@ -674,11 +694,10 @@ class TestCancelStopAndReplace(_ServiceCase):
         settings = self._settings()
         batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
         runner = self._runner(settings, encoder=encoder)
-        worker = threading.Thread(target=runner.run, args=(batch_id,))
-        worker.start()
+        worker = self.start_runner_thread(runner, batch_id)
         self.assertTrue(encoder.started.wait(timeout=10.0))
         runner.cancel_all()
-        worker.join(timeout=10.0)
+        self.join_runner_thread(worker)
         item = self.history.list_items(batch_id)[0]
         self.assertIs(item.state, EncodeState.PENDING)
         self.assertFalse(os.path.exists(path + ".part"))
@@ -692,12 +711,11 @@ class TestCancelStopAndReplace(_ServiceCase):
         settings = self._settings(concurrent_jobs=1)
         batch_id = create_batch(self.history, settings, self.root, [self._job(first), self._job(second)])
         runner = self._runner(settings, encoder=encoder)
-        worker = threading.Thread(target=runner.run, args=(batch_id,))
-        worker.start()
+        worker = self.start_runner_thread(runner, batch_id)
         self.assertTrue(encoder.started.wait(timeout=10.0))
         runner.request_stop_after_current()
         block.set()
-        worker.join(timeout=10.0)
+        self.join_runner_thread(worker)
         states = {i.source_path: i.state for i in self.history.list_items(batch_id)}
         self.assertIs(states[first], EncodeState.DONE)
         self.assertIs(states[second], EncodeState.PENDING)
@@ -1019,8 +1037,7 @@ class TestPauseAndLongPauseNotice(_ServiceCase):
         settings = self._settings()
         batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
         runner = self._runner(settings, encoder=encoder, clock=lambda: now[0])
-        worker = threading.Thread(target=runner.run, args=(batch_id,))
-        worker.start()
+        worker = self.start_runner_thread(runner, batch_id)
         self.assertTrue(encoder.started.wait(timeout=10.0))
 
         runner.pause_all()
@@ -1037,7 +1054,7 @@ class TestPauseAndLongPauseNotice(_ServiceCase):
         self.assertEqual(len([e for e in self.events if e.kind == EVENT_LONG_PAUSE]), 1)
 
         block.set()
-        worker.join(timeout=10.0)
+        self.join_runner_thread(worker)
         self.assertIs(self.history.list_items(batch_id)[0].state, EncodeState.DONE)
 
 
@@ -1405,10 +1422,11 @@ class TestContentFingerprintGate(_ServiceCase):
         path = self._source()
         store = self._analysis_store()
         self._record(store, path)
-        original_mtime = os.stat(path).st_mtime_ns
         with open(path, "wb") as handle:
             handle.write(b"t" * SOURCE_BYTES)
-        os.utime(path, ns=(original_mtime, original_mtime))
+        # - 수정 시각을 방금 읽은 값이 아니라 테스트가 정한 상수로 되돌려, 파일 시스템 시계 정밀도에 기대지 않음
+        os.utime(path, ns=(MTIME_NS, MTIME_NS))
+        self.assertEqual(os.stat(path).st_mtime_ns, MTIME_NS)
 
         item = self._run_with_store(path, store)
 
@@ -2397,8 +2415,7 @@ class TestItemControls(_ServiceCase):
         settings = self._settings()
         batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
         runner = self._runner(settings, encoder=encoder, clock=lambda: now[0])
-        worker = threading.Thread(target=runner.run, args=(batch_id,))
-        worker.start()
+        worker = self.start_runner_thread(runner, batch_id)
         self.assertTrue(encoder.started.wait(timeout=10.0))
         return runner, encoder, worker, block, batch_id
 
@@ -2416,7 +2433,7 @@ class TestItemControls(_ServiceCase):
         self.assertEqual(encoder.suspend_depth, 0)
         self.assertFalse(runner.resume_one(path))
         block.set()
-        worker.join(timeout=10.0)
+        self.join_runner_thread(worker)
         self.assertIs(self.history.list_items(batch_id)[0].state, EncodeState.DONE)
 
     def test_resume_one_is_refused_while_the_whole_batch_is_paused(self) -> None:
@@ -2430,14 +2447,14 @@ class TestItemControls(_ServiceCase):
         self.assertGreaterEqual(encoder.paused, 1)
         self.assertEqual(encoder.suspend_depth, 0)
         block.set()
-        worker.join(timeout=10.0)
+        self.join_runner_thread(worker)
 
     def test_cancel_one_returns_the_item_to_pending_and_keeps_the_batch_open(self) -> None:
         path = self._source()
         now = [1000.0]
         runner, _encoder, worker, _block, batch_id = self._start_blocked(path, now)
         runner.cancel_one(path)
-        worker.join(timeout=10.0)
+        self.join_runner_thread(worker)
         self.assertIs(self.history.list_items(batch_id)[0].state, EncodeState.PENDING)
         self.assertFalse(os.path.exists(path + ".part"))
         self.assertIn(batch_id, [row.batch_id for row in self.history.list_open_batches()])
@@ -2454,7 +2471,7 @@ class TestItemControls(_ServiceCase):
             self.assertEqual(encoder.suspend_depth, 0)
         finally:
             block.set()
-            worker.join(timeout=10.0)
+            self.join_runner_thread(worker)
 
     def _run_with_stop_after_on_first_item(self, *, cancel_stop: bool) -> dict[str, EncodeState]:
         """첫 영상 실행 중에 현재 영상 후 중지를 요청하고, 취소 여부에 따라 대기 영상의 최종 상태를 돌려줌"""
@@ -2465,8 +2482,7 @@ class TestItemControls(_ServiceCase):
         settings = self._settings()
         batch_id = create_batch(self.history, settings, self.root, [self._job(first), self._job(second)])
         runner = self._runner(settings, encoder=encoder, clock=lambda: 1000.0)
-        worker = threading.Thread(target=runner.run, args=(batch_id,))
-        worker.start()
+        worker = self.start_runner_thread(runner, batch_id)
         try:
             self.assertTrue(encoder.started.wait(timeout=10.0))
             runner.request_stop_after_current()
@@ -2474,7 +2490,7 @@ class TestItemControls(_ServiceCase):
                 runner.cancel_stop_after_current()
         finally:
             block.set()
-            worker.join(timeout=10.0)
+            self.join_runner_thread(worker)
         return {row.source_path: row.state for row in self.history.list_items(batch_id)}
 
     def test_stop_after_without_cancel_leaves_the_waiting_item_pending(self) -> None:
@@ -2508,8 +2524,7 @@ class TestItemControls(_ServiceCase):
             cpu_count=1,
             clock=lambda: 1000.0,
         )
-        worker = threading.Thread(target=runner.run, args=(batch_id,))
-        worker.start()
+        worker = self.start_runner_thread(runner, batch_id)
         try:
             self.assertTrue(encoder.launched.acquire(timeout=10.0))
             self.assertTrue(encoder.launched.acquire(timeout=10.0))
@@ -2519,7 +2534,7 @@ class TestItemControls(_ServiceCase):
             runner.cancel_stop_after_current()
         finally:
             gates["b.mp4.part"].set()
-            worker.join(timeout=10.0)
+            self.join_runner_thread(worker)
         states = {row.source_path: row.state for row in self.history.list_items(batch_id)}
         self.assertIs(states[third], EncodeState.DONE)
 
@@ -2531,7 +2546,7 @@ class TestItemControls(_ServiceCase):
             runner, _encoder, worker, block, _batch_id = self._start_blocked(path, now)
             runner.pause_all()
             runner.cancel_all()
-            worker.join(timeout=10.0)
+            self.join_runner_thread(worker)
             block.set()
             timer_cls.return_value.cancel.assert_called()
             now[0] += LONG_RUN_NOTICE_SEC + 1.0

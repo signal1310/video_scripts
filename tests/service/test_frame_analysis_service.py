@@ -32,6 +32,9 @@ from src.service.frame_analysis_store import FrameAnalysisStore
 from src.service.frame_override_rows import review_region_box
 from tests._frame_analysis_fakes import FakeStderrRunner, fake_fingerprint, make_frame_record
 
+# - 파일 수정 시각을 테스트가 직접 정해, 쓰기 순서나 파일 시스템 시계 정밀도에 기대지 않음
+SHARED_MTIME_NS: int = 1_600_000_000_000_000_000
+
 
 def _request(
     filename: str,
@@ -191,8 +194,11 @@ class TestFrameAnalysisService(_ServiceTestCase):
             handle.write(b"a" * 256)
         with open(second, "wb") as handle:
             handle.write(b"b" * 256)
-        os.utime(second, ns=(os.stat(first).st_atime_ns, os.stat(first).st_mtime_ns))
+        # - 두 파일의 수정 시각을 같은 상수로 맞춰, 쓰기 순서나 파일 시스템 시계 정밀도에 기대지 않음
+        os.utime(first, ns=(SHARED_MTIME_NS, SHARED_MTIME_NS))
+        os.utime(second, ns=(SHARED_MTIME_NS, SHARED_MTIME_NS))
         stat = os.stat(first)
+        self.assertEqual(os.stat(second).st_mtime_ns, SHARED_MTIME_NS)
         runner = FakeStderrRunner()
         service = self.make_service(runner)
         service.analyze_batch(

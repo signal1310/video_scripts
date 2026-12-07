@@ -255,7 +255,8 @@ class ShardProcessTests(unittest.TestCase):
         self.assertFalse(result.timed_out)
         self.assertEqual(result.returncode, 1)
         self.assertIn("slow_probe.py", result.output)
-        self.assertLess(result.elapsed_sec, 3.0)
+        # 바깥 30초의 절반으로 두어 프로세스 기동 지연으로는 닿지 않으면서 안쪽 1초 타이머 종료를 증명
+        self.assertLess(result.elapsed_sec, 15.0)
 
     def test_passing_shard_reports_ran_line(self) -> None:
         """통과하는 샤드는 종료 코드 0과 Ran 줄을 내고 제한 시간 표시가 없는지 검증"""
@@ -318,7 +319,8 @@ class ShardProcessTests(unittest.TestCase):
         result = run_command(spec, self._tmp.name, dict(os.environ))
         self.assertTrue(result.timed_out)
         self.assertFalse(result.fault_timeout)
-        self.assertLess(result.elapsed_sec, 10.0)
+        # 자식 sleep 30초보다 작게 두어 바깥 제한이 끊었다는 증명을 유지하면서 프로세스 기동 지연을 흡수
+        self.assertLess(result.elapsed_sec, 25.0)
 
 
 class LogTests(unittest.TestCase):

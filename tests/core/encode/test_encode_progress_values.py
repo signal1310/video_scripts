@@ -3,6 +3,7 @@
 import os
 import unittest
 
+from src.core.encode.encode_discard_detail import DiscardReasons
 from src.core.encode.encode_progress_values import (
     TONE_GREW,
     TONE_NONE,
@@ -177,6 +178,45 @@ class TestDiscardRows(unittest.TestCase):
         self.assertEqual(lines[0].change, "판정 예상 60.0 MB, 결과 130.0 MB")
         self.assertEqual((lines[0].delta, lines[0].tone), ("(원본보다 30.0 MB 큼)", TONE_GREW))
         self.assertEqual(lines[0].path_text, "")
+
+    def test_only_discarded_lines_carry_a_detail(self) -> None:
+        """폐기 줄만 내막을 담고 완료, 실패 줄은 그대로인지 검증"""
+        root = os.path.join("work", "root")
+        discarded = os.path.join(root, "a.mp4")
+        done = os.path.join(root, "b.mp4")
+        failed = os.path.join(root, "c.mp4")
+        items = [
+            (discarded, EncodeState.DISCARDED, "진행 중 중단, 예상 크기가 원본보다 큼"),
+            (done, EncodeState.DONE, ""),
+            (failed, EncodeState.FAILED, "인코딩 실패"),
+        ]
+        results = {done: ResultRow(done, os.path.join(root, "_인코딩결과", "b.mp4"), 100 * MB_BYTES, 40 * MB_BYTES, None)}
+        discards = {discarded: DiscardRow(discarded, 100 * MB_BYTES, 60 * MB_BYTES, 130 * MB_BYTES, estimated=True)}
+        lines = result_lines(items, results, {path: root for path in (discarded, done, failed)}, discards=discards)
+        self.assertIsNotNone(lines[0].discard_detail)
+        assert lines[0].discard_detail is not None
+        self.assertEqual(lines[0].discard_detail.stage, "진행 중 판정")
+        self.assertIsNone(lines[1].discard_detail)
+        self.assertIsNone(lines[2].discard_detail)
+        self.assertEqual((lines[1].change, lines[1].delta), ("100.0 MB → 40.0 MB", "-60.0 MB (-60%)"))
+
+    def test_discard_detail_reads_the_reason_constants_passed_in(self) -> None:
+        """사유 문구 묶음을 넘기면 사유만으로 단계를 가리고, 넘기지 않아도 줄은 만들림"""
+        path = os.path.join("work", "root", "a.mp4")
+        discards = {path: DiscardRow(path, 100 * MB_BYTES, 60 * MB_BYTES, 130 * MB_BYTES, estimated=False)}
+        reasons = DiscardReasons(early_stop="조기 중단 사유")
+        lines = result_lines(
+            [(path, EncodeState.DISCARDED, "조기 중단 사유")],
+            {},
+            {},
+            discards=discards,
+            discard_reasons=reasons,
+        )
+        assert lines[0].discard_detail is not None
+        self.assertEqual(lines[0].discard_detail.stage, "진행 중 판정")
+        plain = result_lines([(path, EncodeState.DISCARDED, "조기 중단 사유")], {}, {}, discards=discards)
+        assert plain[0].discard_detail is not None
+        self.assertEqual(plain[0].discard_detail.stage, "사후 검사")
 
     def test_surge_done_line_is_flagged_for_the_caution_badge(self) -> None:
         """급증 상한을 넘고 배치된 완료 줄만 주의 배지 표시 플래그가 서는지 검증(안 A)"""

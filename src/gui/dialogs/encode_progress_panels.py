@@ -8,9 +8,10 @@
 
 import html
 from collections.abc import Callable, Mapping, Sequence
+from functools import partial
 
 from PyQt6.QtCore import QSize, Qt, pyqtBoundSignal, pyqtSignal
-from PyQt6.QtGui import QKeyEvent, QResizeEvent
+from PyQt6.QtGui import QKeyEvent, QMouseEvent, QResizeEvent
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QFrame,
@@ -30,9 +31,11 @@ from src.core.encode.encode_batch_book import (
     STATUS_REPLACE_PENDING,
     STATUS_SKIPPED,
 )
+from src.core.encode.encode_discard_detail import detail_tooltip
 from src.core.encode.encode_gate import DONE_SURGE_BADGE
 from src.core.encode.encode_progress_values import TONE_GREW, TONE_SAVED, ResultLine
 from src.core.encode.encode_progress_view import speed_text
+from src.gui.dialogs.encode_discard_panel import DiscardDetailPanel
 from src.gui.dialogs.encode_flow_layout import FlowLayout
 from src.gui.dialogs.encode_progress_chips import FilterChip
 from src.gui.dialogs.frame_compare_shortcuts import compare_shortcut_pressed
@@ -81,6 +84,10 @@ DECODE_RETRY_BADGE: str = "CPU 디코딩 재시도"
 DECODE_RETRY_TIP: str = (
     "하드웨어 디코딩에 실패해 CPU 디코딩으로 다시 시도해 인코딩을 마친 영상입니다."
 )
+EXPAND_ACCESSIBLE_NAME: str = "자세히"
+EXPAND_TIP: str = "결과 폐기 내용을 펼치거나 접습니다."
+EXPAND_ICON_COLLAPSED: str = "chevron-down"
+EXPAND_ICON_EXPANDED: str = "chevron-up"
 
 
 class TotalsPanel(QWidget):
@@ -208,6 +215,21 @@ def _emitter(signal: pyqtBoundSignal, source: str) -> Callable[[], None]:
     return lambda: signal.emit(source)
 
 
+class _ResultRow(QWidget):
+    """결과 목록 한 줄의 위젯. 줄을 누르면 clicked를 보내 펼침을 바꿈
+
+    - 자식 글자는 마우스 사건을 받지 않고 줄로 넘기며, 버튼은 사건을 직접 받아 중복 발신을 막음
+    """
+
+    clicked = pyqtSignal()
+
+    def mouseReleaseEvent(self, event: QMouseEvent | None) -> None:
+        """왼쪽 버튼을 떼면 줄 클릭으로 알림"""
+        if event is not None and event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
+
+
 class ResultList(QWidget):
     """인코딩 결과 목록. 상태 필터 칩으로 보는 상태를 고르고, 행마다 상태 배지, 이름, 크기 줄, 사유 줄을 보여 줌
 
@@ -235,6 +257,8 @@ class ResultList(QWidget):
         self._lines: list[ResultLine] = []
         self._palette: ThemePalette | None = None
         self._filter: str = FILTER_ALL_KEY
+        # - 펼친 결과 폐기 줄의 원본 경로. 갱신해도 같은 영상이면 펼침을 유지함
+        self._expanded: set[str] = set()
         self._chips: dict[str, FilterChip] = {}
         self._chip_host: QWidget = QWidget(self)
         self._chip_flow: FlowLayout = FlowLayout(self._chip_host)
@@ -318,6 +342,8 @@ class ResultList(QWidget):
         selected = self._source_at(self._list.currentRow())
         new_lines = list(lines)
         keep = {line.source_path for line in new_lines}
+        # - 사라진 줄의 펼침 기록은 지워, 같은 영상이 다시 들어와도 접힌 채로 시작하게 함
+        self._expanded &= keep
         for row in reversed(range(len(self._lines))):
             if self._lines[row].source_path not in keep:
                 self._remove_row(row)
@@ -373,7 +399,7 @@ class ResultList(QWidget):
         del self._lines[row]
 
     def _refit_rows(self) -> None:
-        """행 높이를 목록 폭에 맞춰 다시 잼. 줄바꿈된 사유와 이름이 잘리지 않게 함"""
+        """행 높이를 목록 폭에 맞춰 다시 잼. 줄바꿈된 사유와 이름, 펼친 상세 패널이 잘리지 않게 함"""
         viewport = self._list.viewport()
         width = 0 if viewport is None else viewport.width()
         for index in range(self._list.count()):
@@ -384,9 +410,56 @@ class ResultList(QWidget):
             height = widget.heightForWidth(width) if widget.hasHeightForWidth() else widget.sizeHint().height()
             item.setSizeHint(QSize(width, max(height, 0)))
 
+    def _panel_of(self, source: str) -> DiscardDetailPanel | None:
+        """원본 경로가 같은 줄의 상세 패널. 없으면 None"""
+        row = self._row_of_source(source)
+        item = None if row is None else self._list.item(row)
+        widget = None if item is None else self._list.itemWidget(item)
+        return None if widget is None else widget.findChild(DiscardDetailPanel)
+
+    def is_expanded(self, source: str) -> bool:
+        """그 원본의 상세 패널을 펼쳐 두었는지"""
+        return source in self._expanded
+
+    def toggle_discard(self, source: str) -> None:
+        """결과 폐기 줄의 상세 패널을 펼치거나 접고, 목록 항목 높이를 다시 잼. 상세가 없는 줄은 그대로 둠"""
+        self._toggle_discard(source)
+
+    def _toggle_discard(self, source: str) -> None:
+        panel = self._panel_of(source)
+        if panel is None:
+            return
+        expanded = source not in self._expanded
+        if expanded:
+            self._expanded.add(source)
+        else:
+            self._expanded.discard(source)
+        panel.setVisible(expanded)
+        self._sync_expand_button(source, expanded)
+        self._refit_rows()
+
+    def _sync_expand_button(self, source: str, expanded: bool) -> None:
+        """펼침 상태에 맞춰 펼침 버튼의 아이콘을 바꿈"""
+        row = self._row_of_source(source)
+        item = None if row is None else self._list.item(row)
+        widget = None if item is None else self._list.itemWidget(item)
+        if widget is None:
+            return
+        button = widget.findChild(QPushButton, "EncodeDiscardExpand")
+        if button is None:
+            return
+        set_button_icon(
+            button,
+            EXPAND_ICON_EXPANDED if expanded else EXPAND_ICON_COLLAPSED,
+            pad_right=0,
+            palette=self._palette,
+        )
+
     def _row_widget(self, line: ResultLine) -> QWidget:
-        row = QWidget(self._list.viewport())
+        row = _ResultRow(self._list.viewport())
         row.setObjectName("EncodeResultRow")
+        expanded = line.source_path in self._expanded
+        row.clicked.connect(partial(self._toggle_discard, line.source_path))
         outer = QVBoxLayout(row)
         outer.setContentsMargins(ROW_PADDING_PX, ROW_PADDING_PX, ROW_PADDING_PX, ROW_PADDING_PX)
         outer.setSpacing(ROW_GAP_PX)
@@ -408,6 +481,23 @@ class ResultList(QWidget):
             head.addWidget(retry_badge)
         else:
             retry_badge = None
+        expand: QPushButton | None = None
+        if line.discard_detail is not None:
+            expand = create_icon_button(
+                row,
+                EXPAND_TIP,
+                partial(row.clicked.emit),
+                accessible_name=EXPAND_ACCESSIBLE_NAME,
+                fixed_size=ACTION_BUTTON_PX,
+                object_name="EncodeDiscardExpand",
+            )
+            set_button_icon(
+                expand,
+                EXPAND_ICON_EXPANDED if expanded else EXPAND_ICON_COLLAPSED,
+                pad_right=0,
+                palette=self._palette,
+            )
+            head.addWidget(expand)
         if line.replace_pending or line.leftover or line.part_left or line.compare_target:
             head.addWidget(self._action_cell(line, row))
         outer.addLayout(head)
@@ -420,9 +510,18 @@ class ResultList(QWidget):
         reason.setWordWrap(True)
         reason.setVisible(bool(line.reason))
         outer.addWidget(reason)
+        panel: DiscardDetailPanel | None = None
+        if line.discard_detail is not None:
+            panel = DiscardDetailPanel(line.discard_detail, row)
+            panel.setVisible(expanded)
+            if self._palette is not None:
+                panel.apply_palette(self._palette)
+            outer.addWidget(panel)
         if self._palette is not None:
             self._style_row(row, badge, reason, line, retry_badge)
         row_tip = "\n".join(part for part in (line.path_text, line.reason) if part)
+        if line.discard_detail is not None:
+            row_tip = "\n".join(part for part in (row_tip, detail_tooltip(line.discard_detail)) if part)
         row.setToolTip(row_tip)
         return row
 

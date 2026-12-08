@@ -15,9 +15,10 @@ from PyQt6.QtWidgets import QApplication, QListWidget, QListWidgetItem, QMessage
 
 from src.core.config import CONTAINER_POLICY_KEEP, RESULT_POLICY_REPLACE, ClassifierConfig
 from src.core.encode.encode_batch_book import EncodeBatchBook
+from src.core.encode.encode_discard_detail import STAGE_EARLY_STOP
 from src.core.encode.encode_impact import summarize_encode_impact
 from src.core.encode.encode_progress import ProgressSample
-from src.core.encode.encode_progress_values import ResultRow
+from src.core.encode.encode_progress_values import DiscardRow, ResultRow
 from src.core.encode.encode_state import EncodeState
 from src.core.encode.encode_summary import brief_values, target_line
 from src.core.workspace_paths import resolve_source_filepath
@@ -26,6 +27,7 @@ from src.gui.dialogs import encode_progress_window as window_module
 from src.gui.dialogs.encode_confirm_dialogs import ask_stop
 from src.gui.dialogs.encode_progress_card import NO_POSITION_TIP
 from src.gui.dialogs.encode_progress_layout import COLLAPSE_ICON_EXPANDED, COLLAPSE_NAME, EXPAND_NAME
+from src.gui.dialogs.encode_progress_panels import EXPAND_ACCESSIBLE_NAME
 from src.gui.dialogs.encode_progress_window import (
     ALL_STOP_CONFIRM_TEXT,
     ITEM_STOP_CONFIRM_TEXT,
@@ -56,6 +58,7 @@ from src.service.encode.encode_events import (
     TuningPhase,
 )
 from src.service.encode.encode_job import EncodeSettings, jobs_from_evaluations
+from src.service.encode.encode_reasons import EARLY_STOP_REASON
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import release_modifier_keys, wait_until
 
@@ -246,6 +249,20 @@ class EncodeProgressWindowTests(unittest.TestCase):
             expected.pixmap(_ICON_SIZE_PX, _ICON_SIZE_PX).toImage(),
         )
 
+
+    def test_discarded_item_shows_the_detail_panel_with_stage_and_numbers(self) -> None:
+        """폐기 항목이 결과 목록에 들어오면 사유 문구로 단계를 가려 상세 패널과 자세히 버튼을 붙임"""
+        self.window.set_discard(
+            DiscardRow(self.job_path, 100 * 1024 * 1024, 60 * 1024 * 1024, 130 * 1024 * 1024, estimated=True)
+        )
+        self.book.apply(self.job_path, EncodeState.DISCARDED, EARLY_STOP_REASON)
+        self.window.refresh_rows()
+        self.assertEqual(self.window._results.status_text(0), "결과 폐기")
+        line = self.window._results._lines[0]
+        assert line.discard_detail is not None
+        self.assertEqual(line.discard_detail.stage, STAGE_EARLY_STOP)
+        names = [b.accessibleName() for b in self.window._results.action_buttons(0)]
+        self.assertIn(EXPAND_ACCESSIBLE_NAME, names)
 
     def test_overall_remaining_uses_running_progress_so_it_shrinks_as_the_encode_advances(self) -> None:
         """완료 항목이 없어도 진행 중 영상의 진행 비율로 전체 남은 시간을 추정하고, 진행이 늘면 남은 시간이 줄어듦"""

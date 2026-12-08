@@ -3,6 +3,11 @@
 from src.gui.constants import FONT_STACK_MONO, FONT_STACK_UI
 from src.gui.styles.palettes import ThemePalette
 
+# - 결과 폐기 펼침 패널의 위젯 이름. 패널 모듈과 QSS 선택자가 같은 이름을 씀
+DISCARD_STAGE_CHIP_OBJECT: str = "EncodeDiscardStageChip"
+DISCARD_FIELD_LABEL_OBJECT: str = "EncodeDiscardFieldLabel"
+DISCARD_FIELD_VALUE_OBJECT: str = "EncodeDiscardFieldValue"
+
 
 def build_dialogs_qss(p: ThemePalette) -> str:
     """전달된 팔레트로 설정, 도움말, 작업 기록, 예외 규칙 대화상자 QSS 문자열 반환"""
@@ -764,5 +769,39 @@ QPushButton#SettingsResultButton {{
 QPushButton#SettingsResultButton:hover {{
     background-color: {p.bg_hover};
     border-color: {p.border_focus};
+}}
+"""
+
+
+def build_discard_panel_qss(p: ThemePalette) -> str:
+    """결과 목록의 결과 폐기 펼침 패널 QSS 문자열 반환. 단계 칩은 지금 단계만 강조"""
+    return f"""
+QFrame#EncodeDiscardPanel {{
+    background-color: {p.bg_elevated};
+    border: 1px solid {p.border_subtle};
+    border-radius: 6px;
+}}
+QLabel#{DISCARD_STAGE_CHIP_OBJECT} {{
+    background-color: {p.bg_input};
+    color: {p.text_muted};
+    border: 1px solid {p.border_subtle};
+    border-radius: 8px;
+    padding: 1px 8px;
+}}
+QLabel#{DISCARD_STAGE_CHIP_OBJECT}[current="true"] {{
+    background-color: {p.bg_selected};
+    color: {p.fg_accent};
+    border: 1px solid {p.action_primary_border};
+    font-weight: 600;
+}}
+QLabel#{DISCARD_FIELD_LABEL_OBJECT} {{
+    color: {p.text_muted};
+    background: transparent;
+    border: none;
+}}
+QLabel#{DISCARD_FIELD_VALUE_OBJECT} {{
+    color: {p.text_primary};
+    background: transparent;
+    border: none;
 }}
 """

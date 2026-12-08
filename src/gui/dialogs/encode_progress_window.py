@@ -23,6 +23,7 @@ from src.core.encode.encode_batch_book import (
     STATUS_RUNNING,
     EncodeBatchBook,
 )
+from src.core.encode.encode_discard_detail import DiscardReasons
 from src.core.encode.encode_impact import restrict_summary
 from src.core.encode.encode_progress import ProgressSample
 from src.core.encode.encode_progress_run import RunScope
@@ -90,7 +91,12 @@ from src.service.encode.encode_events import (
     TuningPhase,
 )
 from src.service.encode.encode_job import EncodeJob
-from src.service.encode.encode_reasons import LARGER_THAN_SOURCE, PART_LEFT
+from src.service.encode.encode_reasons import (
+    EARLY_STOP_REASON,
+    LARGER_THAN_SOURCE,
+    PART_LEFT,
+    SAMPLE_PREDICT_REASON,
+)
 
 REFRESH_INTERVAL_MS: int = 1000
 WINDOW_MIN_WIDTH_PX: int = 460
@@ -112,6 +118,12 @@ STOPPED_HEADER_TEMPLATE: str = "인코딩을 중지했습니다. 완료 {done}�
 PROCESSING_HEADER_TEMPLATE: str = "전체 {processed}/{total} 처리"
 WAITING_HEADER_TEMPLATE: str = "시작 대기 ({included}개)"
 START_BLOCKED_TEXT: str = "인코딩할 영상이 선택되지 않았습니다."
+# - 폐기 단계를 사유 문구로 가릴 때 쓰는 서비스 문구 묶음. core는 service를 가져오지 않으므로 여기서 넘김
+DISCARD_REASONS: DiscardReasons = DiscardReasons(
+    early_stop=EARLY_STOP_REASON,
+    sample_predict=SAMPLE_PREDICT_REASON,
+    larger_than_source=LARGER_THAN_SOURCE,
+)
 
 
 def pending_rows(plan: EncodeStartPlan) -> list[PendingRow]:
@@ -768,6 +780,7 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
                 PART_LEFT,
                 discards=self._discard_rows,
                 larger_reason=LARGER_THAN_SOURCE,
+                discard_reasons=DISCARD_REASONS,
             )
         )
         self._view_switch.setTabText(RESULT_TAB_INDEX, RESULT_TAB_TEMPLATE.format(count=self._results.row_count()))

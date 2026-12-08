@@ -3,11 +3,30 @@
 import unittest
 
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
-from src.gui.styles.qss_dialogs import build_dialogs_qss
+from src.gui.styles.qss_dialogs import (
+    DISCARD_FIELD_LABEL_OBJECT,
+    DISCARD_FIELD_VALUE_OBJECT,
+    DISCARD_STAGE_CHIP_OBJECT,
+    build_dialogs_qss,
+    build_discard_panel_qss,
+)
 
 
 class TestQssDialogs(unittest.TestCase):
     """양쪽 팔레트에서 대화상자 전용 QSS와 대표 선택자가 생성되는지 검증"""
+
+    def test_discard_panel_qss_uses_palette_tokens_only(self) -> None:
+        """결과 폐기 펼침 패널 QSS가 양쪽 팔레트 토큰만 쓰고 현재 단계 강조 선택자를 두는지 검증"""
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            qss = build_discard_panel_qss(palette)
+            self.assertIn("QFrame#EncodeDiscardPanel", qss)
+            self.assertIn(f"QLabel#{DISCARD_STAGE_CHIP_OBJECT}", qss)
+            self.assertIn(f'QLabel#{DISCARD_STAGE_CHIP_OBJECT}[current="true"]', qss)
+            self.assertIn(f"QLabel#{DISCARD_FIELD_LABEL_OBJECT}", qss)
+            self.assertIn(f"QLabel#{DISCARD_FIELD_VALUE_OBJECT}", qss)
+            self.assertIn(palette.bg_elevated, qss)
+            self.assertIn(palette.fg_accent, qss)
+            self.assertIn(palette.action_primary_border, qss)
 
     def test_build_dialogs_qss_for_both_palettes(self) -> None:
         for palette in (DARK_PALETTE, LIGHT_PALETTE):

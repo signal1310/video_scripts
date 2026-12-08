@@ -8,16 +8,20 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QEvent, Qt
-from PyQt6.QtGui import QKeyEvent
+from PyQt6.QtCore import QEvent, QPointF, Qt
+from PyQt6.QtGui import QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QWidget
 
-from src.core.encode.encode_progress_values import TONE_GREW, TONE_SAVED, ResultLine
+from src.core.encode.encode_discard_detail import discard_detail
+from src.core.encode.encode_progress_values import TONE_GREW, TONE_SAVED, DiscardRow, ResultLine
+from src.gui.dialogs.encode_discard_panel import DiscardDetailPanel
 from src.gui.dialogs.encode_progress_panels import (
     COMPARE_DISABLED_TIP,
     COMPARE_TIP,
     DECODE_RETRY_BADGE,
     DECODE_RETRY_TIP,
+    EXPAND_ACCESSIBLE_NAME,
+    EXPAND_TIP,
     ResultList,
     TotalsPanel,
     finished_speed_text,
@@ -25,6 +29,7 @@ from src.gui.dialogs.encode_progress_panels import (
 from src.gui.styles.palettes import LIGHT_PALETTE
 
 _APP = QApplication.instance() or QApplication([])
+MB_BYTES: int = 1024 * 1024
 
 
 def _shortcuts() -> dict[str, str]:
@@ -278,6 +283,144 @@ class ResultFilterTests(unittest.TestCase):
     def test_chip_click_applies_the_filter(self) -> None:
         self.results._chips["실패"].click()
         self.assertEqual(self.results.visible_rows(), [1])
+
+
+class ResultDiscardDetailTests(unittest.TestCase):
+    """결과 폐기 행의 펼침: 자세히 버튼, 펼침/접힘 높이 변화, 갱신 뒤 유지, 다른 상태에는 버튼 없음"""
+
+    def setUp(self) -> None:
+        self.results = ResultList(_shortcuts)
+        self.addCleanup(self.results.deleteLater)
+        self.source = "root/discard.mp4"
+        self.detail = discard_detail(
+            DiscardRow(self.source, 100 * MB_BYTES, 60 * MB_BYTES, 130 * MB_BYTES, estimated=True), ""
+        )
+
+    def _discard_line(self) -> ResultLine:
+        return ResultLine(
+            "discard.mp4",
+            "",
+            "결과 폐기",
+            "판정 예상 60.0 MB, 추정 130.0 MB",
+            "진행 중 중단, 예상 크기가 원본보다 큼",
+            source_path=self.source,
+            delta="원본보다 30.0 MB 큼",
+            tone=TONE_GREW,
+            discard_detail=self.detail,
+        )
+
+    def _row_height(self, row: int) -> int:
+        item = self.results._list.item(row)
+        assert item is not None
+        return item.sizeHint().height()
+
+    def _panel(self) -> DiscardDetailPanel | None:
+        item = self.results._list.item(0)
+        assert item is not None
+        widget = self.results._list.itemWidget(item)
+        assert widget is not None
+        return widget.findChild(DiscardDetailPanel)
+
+    def test_discard_row_has_the_expand_button_with_accessible_name_and_tip(self) -> None:
+        """폐기 행 머리에 아이콘만 있는 자세히 버튼이 접근성 이름과 툴팁을 가지고 붙음"""
+        self.results.set_lines([self._discard_line()])
+        buttons = [b for b in self.results.action_buttons(0) if b.accessibleName() == EXPAND_ACCESSIBLE_NAME]
+        self.assertEqual(len(buttons), 1)
+        self.assertEqual(buttons[0].text(), "")
+        self.assertEqual(buttons[0].toolTip(), EXPAND_TIP)
+
+    def test_non_discard_rows_have_no_expand_button_and_no_panel(self) -> None:
+        """완료, 실패 행에는 자세히 버튼도 상세 패널도 없음"""
+        self.results.set_lines(
+            [
+                _done(),
+                ResultLine("b.mp4", "", "실패", "", "인코딩 실패", source_path="root/b.mp4"),
+            ]
+        )
+        self.assertEqual(self.results.action_buttons(0), [])
+        self.assertEqual(self.results.action_buttons(1), [])
+        item = self.results._list.item(0)
+        assert item is not None
+        widget = self.results._list.itemWidget(item)
+        assert widget is not None
+        self.assertIsNone(widget.findChild(DiscardDetailPanel))
+
+    def test_expanding_and_collapsing_changes_the_row_height(self) -> None:
+        """펼치면 행 높이가 커지고 다시 접으면 줄어듦"""
+        self.results.set_lines([self._discard_line()])
+        self.results.resize(480, 400)
+        self.results.show()
+        self.results._refit_rows()
+        collapsed = self._row_height(0)
+        self.results.toggle_discard(self.source)
+        QApplication.processEvents()
+        expanded = self._row_height(0)
+        self.assertGreater(expanded, collapsed)
+        self.results.toggle_discard(self.source)
+        QApplication.processEvents()
+        self.assertEqual(self._row_height(0), collapsed)
+
+    def test_expansion_state_survives_a_refresh_of_the_same_source(self) -> None:
+        """같은 원본 경로로 다시 갱신해도 펼침이 유지되고 다른 영상이 들어오면 접힌 채로 시작"""
+        self.results.set_lines([self._discard_line()])
+        self.results.toggle_discard(self.source)
+        self.assertTrue(self.results.is_expanded(self.source))
+        self.results.set_lines([self._discard_line()])
+        self.assertTrue(self.results.is_expanded(self.source))
+        panel = self._panel()
+        assert panel is not None
+        self.assertFalse(panel.isHidden())
+
+    def test_row_tooltip_carries_the_same_detail_text(self) -> None:
+        """펼치지 않아도 행 툴팁에 단계와 격자 문구가 들어감"""
+        self.results.set_lines([self._discard_line()])
+        item = self.results._list.item(0)
+        assert item is not None
+        widget = self.results._list.itemWidget(item)
+        assert widget is not None
+        tip = widget.toolTip()
+        self.assertIn("진행 중 판정", tip)
+        self.assertIn("해볼 수 있는 것", tip)
+
+    def test_clicking_the_row_toggles_the_panel(self) -> None:
+        """줄 왼쪽 버튼을 떼면 펼침이 바뀌고, 상세가 없는 줄을 눌러도 아무 일도 없음"""
+        self.results.set_lines([_done("b.mp4"), self._discard_line()])
+        item = self.results._list.item(1)
+        assert item is not None
+        widget = self.results._list.itemWidget(item)
+        assert widget is not None
+        QApplication.sendEvent(widget, self._release_event())
+        self.assertTrue(self.results.is_expanded(self.source))
+        QApplication.sendEvent(widget, self._release_event())
+        self.assertFalse(self.results.is_expanded(self.source))
+        done_item = self.results._list.item(0)
+        assert done_item is not None
+        done_widget = self.results._list.itemWidget(done_item)
+        assert done_widget is not None
+        QApplication.sendEvent(done_widget, self._release_event())
+        self.assertEqual(self.results.row_count(), 2)
+
+    def test_expand_button_click_flips_the_state_once(self) -> None:
+        """자세히 버튼을 눌러도 펼침이 한 번만 바뀜(버튼이 줄 클릭을 함께 보내지 않음)"""
+        self.results.set_lines([self._discard_line()])
+        self.results.resize(480, 400)
+        self.results.show()
+        QApplication.processEvents()
+        buttons = [b for b in self.results.action_buttons(0) if b.accessibleName() == EXPAND_ACCESSIBLE_NAME]
+        buttons[0].click()
+        self.assertTrue(self.results.is_expanded(self.source))
+        buttons[0].click()
+        self.assertFalse(self.results.is_expanded(self.source))
+
+    def _release_event(self) -> QMouseEvent:
+        return QMouseEvent(
+            QEvent.Type.MouseButtonRelease,
+            QPointF(5.0, 5.0),
+            QPointF(5.0, 5.0),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
 
 
 class ResultActionTests(unittest.TestCase):

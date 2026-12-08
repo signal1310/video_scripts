@@ -9,6 +9,17 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from src.core.encode.encode_batch_book import STATUS_BY_STATE
+from src.core.encode.encode_discard_detail import (
+    DISCARD_ESTIMATE_LABEL,
+    DISCARD_EXPECTED_LABEL,
+    DISCARD_LARGER_WORD,
+    DISCARD_RESULT_LABEL,
+    DISCARD_SAMPLE_LABEL,
+    DISCARD_SMALLER_WORD,
+    DiscardDetail,
+    DiscardReasons,
+    discard_detail,
+)
 from src.core.encode.encode_gate import is_transform_surge_reason, surge_done_badge
 from src.core.encode.encode_progress import BITS_PER_BYTE, KBIT
 from src.core.encode.encode_progress_view import NO_VALUE_TEXT, progress_fraction, speed_text
@@ -22,13 +33,7 @@ BYTES_PER_MB: int = BYTES_PER_KB * BYTES_PER_KB
 SIZE_DECIMALS: int = 1
 NO_SCALE_TEXT: str = "축소 안 함"
 SIZE_CHANGE_ARROW: str = " → "
-DISCARD_EXPECTED_LABEL: str = "판정 예상"
-DISCARD_RESULT_LABEL: str = "결과"
-DISCARD_ESTIMATE_LABEL: str = "추정"
-DISCARD_SAMPLE_LABEL: str = "사전 예측"
 DISCARD_NO_MEASURE_TEXT: str = "결과 크기 기록 없음"
-DISCARD_LARGER_WORD: str = "큼"
-DISCARD_SMALLER_WORD: str = "작음"
 TONE_SAVED: int = -1
 TONE_NONE: int = 0
 TONE_GREW: int = 1
@@ -104,6 +109,8 @@ class ResultLine:
     decode_retry: bool = False
     surge_done: bool = False
     surge_pending: bool = False
+    # - 결과 폐기 줄만 내막을 담음. 화면은 펼침 패널과 행 툴팁에 같은 문구를 씀
+    discard_detail: DiscardDetail | None = None
 
 
 _UNFINISHED_STATES: frozenset[EncodeState] = frozenset({EncodeState.PENDING, EncodeState.RUNNING})
@@ -149,12 +156,14 @@ def result_lines(
     part_left_reason: str = "",
     discards: Mapping[str, DiscardRow] | None = None,
     larger_reason: str = "",
+    discard_reasons: DiscardReasons | None = None,
 ) -> list[ResultLine]:
-    """끝난 항목만 골라 결과 줄을 만듦. 완료 결과가 있으면 결과 경로와 크기 변화를, 폐기 항목이면 폐기 크기 문구를 채우고, 없으면 빈 표시
+    """끝난 항목만 골라 결과 줄을 만듦. 완료 결과가 있으면 결과 경로와 크기 변화를, 폐기 항목이면 폐기 크기 문구와 내막을 채우고, 없으면 빈 표시
 
     - 임시 파일이 남은 줄(교체 대기, 결과 임시 파일이 있는 실패, 같은 자리 임시 파일 때문에 실패)은 위치 열기를 받음
     - 같은 자리 임시 파일 때문에 실패한 줄(part_left_reason과 사유가 같음)은 정리 조작도 받음
     - 결과가 원본보다 크다는 사유(larger_reason)는 크기 줄과 같은 뜻이라 뺌
+    - discard_reasons: 폐기 단계를 사유 문구로 가릴 때 쓰는 서비스 문구 묶음. 없으면 행의 표시만으로 판단
     """
     lines: list[ResultLine] = []
     for path, state, reason in items:
@@ -192,6 +201,7 @@ def result_lines(
                 surge_done=surge_done_badge(state, reason) is not None,
                 # - 급증 상한 초과로 보류한 교체 대기 행만 그대로 교체 버튼을 받음(TERMINOLOGY 그대로 교체)
                 surge_pending=state is EncodeState.REPLACE_PENDING and is_transform_surge_reason(reason),
+                discard_detail=None if discard is None else discard_detail(discard, reason, discard_reasons),
             )
         )
     return lines

@@ -34,7 +34,7 @@ from tests._factories import make_eval, make_video
 _APP = QApplication.instance() or QApplication([])
 _STALE_ACTION_VALUE: str = "품질 23.9 인코딩"
 _STALE_BUCKET_KEY: str = "ratio:lt_0.10"
-_STALE_ACTIVE_FRAME_VALUE: str = "전체"
+_STALE_ACTIVE_FRAME_VALUE: str = "사라진 활성 화면 표기"
 _STALE_ENCODE_STATE_VALUE: str = "이미 재인코딩"
 _LOGGER_NAME: str = "src.gui.table.table_state_sync"
 

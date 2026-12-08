@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import QApplication
 
 from src.core.config import ClassifierConfig, DisplayConfig, EncodeConfig, SavingsConfig
 from src.core.evaluation.evaluator import VideoEvaluator
-from src.core.messages import MAXRATE_NEAR_NOTICE
+from src.core.messages import LABEL_FULL_FRAME_CELL, MAXRATE_NEAR_NOTICE
 from src.core.models import ActiveFrame, DownscaleSkipReason, QualityZone, VideoEvaluation, VideoProps
 from src.core.resolution_tiers import ENCODE_EXCLUDE_KEY
 from src.core.smart_action import SMART_ACTION_REASONS, SmartAction
@@ -30,6 +30,7 @@ from src.gui.table.numeric_buckets import (
     resolve_numeric_bucket,
 )
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
+from src.gui.table.table_column_formats import SORT_RANK_FULL_FRAME, SORT_RANK_SIZED
 from src.gui.table.table_columns import COL_DEF_MAP
 from src.gui.table.table_model import VideoTableModel, format_duration
 from src.gui.table.table_tooltips import format_output_res_tooltip
@@ -1009,21 +1010,30 @@ class TestOutputResolutionColumn(unittest.TestCase):
         self.palette = ThemeManager().current_palette
 
     def test_value_is_filled_only_for_downscaled_rows(self) -> None:
-        """축소 대상 행에만 출력 해상도가 채워지고 나머지 행은 -로 표시"""
+        """축소 대상 행에만 출력 해상도가 채워지고 나머지 행은 전체로 표시"""
         self.assertTrue(self.evals[0].is_downscaled)
         self.assertFalse(self.evals[1].is_downscaled)
         self.assertEqual(self.model.data(self.model.index(0, self.col), Qt.ItemDataRole.DisplayRole), "1280x720")
-        self.assertEqual(self.model.data(self.model.index(1, self.col), Qt.ItemDataRole.DisplayRole), "-")
+        self.assertEqual(
+            self.model.data(self.model.index(1, self.col), Qt.ItemDataRole.DisplayRole),
+            LABEL_FULL_FRAME_CELL,
+        )
 
-    def test_sort_key_is_pixel_count_and_zero_for_non_targets(self) -> None:
-        """정렬 키는 출력 화소 수이며 축소 대상이 아닌 행은 0"""
-        self.assertEqual(self.model.get_sort_value(0, self.col), 1280 * 720)
-        self.assertEqual(self.model.get_sort_value(1, self.col), 0)
+    def test_sort_key_puts_full_frame_rows_after_sizes(self) -> None:
+        """정렬 키는 (묶음 순위, 면적)이며 축소 대상이 아닌 행은 원본 면적으로 뒤 묶음에 둠"""
+        in_box = self.evals[1]
+        self.assertEqual(self.model.get_sort_value(0, self.col), (SORT_RANK_SIZED, 1280 * 720))
+        self.assertEqual(
+            self.model.get_sort_value(1, self.col),
+            (SORT_RANK_FULL_FRAME, in_box.video.width * in_box.video.height),
+        )
 
     def test_filter_bucket_and_reason_label(self) -> None:
-        """필터 구간은 규격 표시명이고 비대상은 축소 안 함, 사유 열은 최대 해상도 초과 표기를 따름"""
+        """필터 구간은 규격 표시명이고 비대상은 전체, 사유 열은 최대 해상도 초과 표기를 따름"""
         self.assertEqual(VideoTableModel.get_filter_value(self.evals[0], self.col), "720p")
-        self.assertEqual(VideoTableModel.get_filter_value(self.evals[1], self.col), "축소 안 함")
+        self.assertEqual(
+            VideoTableModel.get_filter_value(self.evals[1], self.col), LABEL_FULL_FRAME_CELL
+        )
         self.assertEqual(
             VideoTableModel.get_filter_value(self.evals[0], VideoTableModel.COL_REASON), "최대 해상도 초과"
         )
@@ -1067,6 +1077,23 @@ class TestOutputResolutionColumn(unittest.TestCase):
         self.assertEqual(fg(near, self.palette), self.palette.fg_maxrate_warn)
         self.assertEqual(format_output_res_tooltip(near, self.cfg).splitlines()[0], MAXRATE_NEAR_NOTICE)
         self.assertIsNone(fg(self.evals[0], self.palette))
+
+    def test_full_frame_cell_is_muted_and_not_bold(self) -> None:
+        """`전체` 셀은 강조하지 않는 흐린 글자색과 굵기 없는 글꼴을 쓰고 크기 셀은 그대로 둠"""
+        index_full = self.model.index(1, self.col)
+        fg_full = self.model.data(index_full, int(Qt.ItemDataRole.ForegroundRole))
+        self.assertEqual(fg_full.name().lower(), QColor(self.palette.text_muted).name().lower())
+        font_full = self.model.data(index_full, int(Qt.ItemDataRole.FontRole))
+        self.assertIsInstance(font_full, QFont)
+        assert isinstance(font_full, QFont)
+        self.assertFalse(font_full.bold())
+
+        index_sized = self.model.index(0, self.col)
+        self.assertIsNone(self.model.data(index_sized, int(Qt.ItemDataRole.ForegroundRole)))
+        font_sized = self.model.data(index_sized, int(Qt.ItemDataRole.FontRole))
+        self.assertIsInstance(font_sized, QFont)
+        assert isinstance(font_sized, QFont)
+        self.assertTrue(font_sized.bold())
 
     def test_skipped_downscale_tooltips_explain_reason_from_real_evaluation(self) -> None:
         """실제 평가에서 축소 후보가 버려진 두 사례가 설정 상한 규격 기준의 사유 문구를 표시"""

@@ -8,6 +8,7 @@ from dataclasses import replace
 from src.core.config import ClassifierConfig
 from src.core.encode.encode_gate import DONE_SURGE_BADGE
 from src.core.encode.encode_previous_discard import PREVIOUS_DISCARD_LABEL
+from src.core.messages import LABEL_FULL_FRAME_CELL
 from src.core.settings.ui_state import ColumnFilterSnapshot
 from src.gui.table.column_filters import (
     ColumnDataType,
@@ -58,6 +59,17 @@ _ACTIVE_FRAME_VALUE_SET: frozenset[str] = frozenset(
 _ENCODE_STATE_VALUE_SET: frozenset[str] = frozenset(
     {"", *ENCODE_STATE_LABELS, DONE_SURGE_BADGE, PREVIOUS_DISCARD_LABEL}
 )
+# - 예전 표기를 새 표기로 옮겨 저장 필터가 표를 비우지 않게 하는 열별 대응표. 원본 그대로를 뜻하던
+#   `-`는 지금 `전체` 셀 문구와 같은 값을 가리키므로 복원 때 옮김
+_LEGACY_VALUE_RENAMES: dict[int, dict[str, str]] = {
+    VideoTableModel.COL_OUTPUT_RES: {"-": LABEL_FULL_FRAME_CELL},
+    ACTIVE_FRAME_COLUMN: {"-": LABEL_FULL_FRAME_CELL},
+}
+
+
+def _rename_legacy_value(col: int, value: str) -> str:
+    """열의 예전 표기 값을 현재 표기로 옮김, 대응이 없으면 그대로"""
+    return _LEGACY_VALUE_RENAMES.get(col, {}).get(value, value)
 
 
 def _is_active_frame_value(value: str, config: ClassifierConfig | None) -> bool:
@@ -98,7 +110,7 @@ def prune_stale_values(
 ) -> ColumnFilterSnapshot | None:
     """열의 닫힌 값 집합에 없는 선택 값을 버린 스냅샷, 남는 조건이 없으면 None
 
-    - 사라진 값은 현재 표기로 옮기지 않고 버림
+    - 표기가 바뀐 예전 값은 현재 표기로 옮기고, 사라진 값은 옮기지 않고 버림
     - 열거형 열은 스펙의 값 집합으로 판정
     - 필터 값을 계산하지 않는 열은 표시 값 집합을 따로 정의한 열(활성 화면, 축소 후보, 측정 지표, 인코딩 상태)만 판정
     - 활성 화면 열의 전체 화면 유지 문구는 잘라내기 설정이 꺼져 있으면 표시되지 않으므로 그 값도 버림
@@ -112,7 +124,8 @@ def prune_stale_values(
     is_displayed = _display_value_predicate(col, spec, config)
     if is_displayed is None:
         return snapshot
-    kept = tuple(value for value in snapshot.selected_values if is_displayed(value))
+    renamed = tuple(_rename_legacy_value(col, value) for value in snapshot.selected_values)
+    kept = tuple(value for value in renamed if is_displayed(value))
     if kept == snapshot.selected_values:
         return snapshot
     if not kept:

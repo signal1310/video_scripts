@@ -14,10 +14,17 @@ from src.core.analysis.frame_analysis import (
     is_failed_crop_scan,
 )
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
+from src.core.messages import LABEL_FULL_FRAME_CELL
 from src.core.models import ActiveFrame, VideoEvaluation
 from src.core.quality_probe import METRIC_SSIM, METRIC_VMAF
 from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY, RESOLUTION_TIERS
 from src.gui.frame_analysis_skip import SkipKind, skip_reason_tooltip
+from src.gui.table.table_column_formats import (
+    SORT_RANK_FULL_FRAME,
+    SORT_RANK_SIZED,
+    SORT_RANK_UNMEASURED,
+)
+from src.gui.table.table_column_styles import FONT_MONO
 
 if TYPE_CHECKING:
     from src.gui.styles.palettes import ThemePalette
@@ -29,7 +36,7 @@ FRAME_ANALYSIS_COLUMNS: frozenset[int] = frozenset(
     {ACTIVE_FRAME_COLUMN, DOWNSCALE_CANDIDATE_COLUMN, QUALITY_METRIC_COLUMN}
 )
 
-ACTIVE_FRAME_FULL_TEXT: str = "-"
+ACTIVE_FRAME_FULL_TEXT: str = LABEL_FULL_FRAME_CELL
 ACTIVE_FRAME_VR_TEXT: str = "VR 보호"
 # - 자동 배치가 건너뛴 HDR 행의 활성 화면 셀 표시 문구. 우클릭 분석으로 잰 결과가 있으면 그 결과를 보여 줌
 ACTIVE_FRAME_HDR_TEXT: str = "HDR"
@@ -269,14 +276,21 @@ def active_frame_tooltip(
     return tip
 
 
-def active_frame_sort_value(result: FrameAnalysisResult | None) -> tuple[int, int]:
-    """활성 화면 정렬 값: 미측정을 가장 앞에 두고 화면 면적 비교
+def active_frame_sort_value(
+    result: FrameAnalysisResult | None, *, frame_area: int = 0
+) -> tuple[int, int]:
+    """활성 화면 정렬 값 (묶음 순위, 면적)
 
+    - 미측정을 가장 앞에 두고, 여백을 잘라낸 크기는 화면 면적으로 비교
+    - 여백이 없는 `전체` 행은 크기 값 뒤 묶음에 모아 원본 프레임 면적(frame_area)으로 정렬
     - HDR 문구만 있는 행은 측정값이 없으므로 미측정과 같은 자리에 둠
     """
     if result is None:
-        return (0, 0)
-    return (1, result.active_region.width * result.active_region.height)
+        return (SORT_RANK_UNMEASURED, 0)
+    active = result.active_region
+    if not active.has_black_bars:
+        return (SORT_RANK_FULL_FRAME, frame_area)
+    return (SORT_RANK_SIZED, active.width * active.height)
 
 
 def downscale_candidate_text(
@@ -612,6 +626,24 @@ class FrameAnalysisResults:
             return False
         return result.active_region.has_black_bars
 
+    def is_full_frame(self, filename: str, *, crop_enabled: bool = True) -> bool:
+        """활성 화면 셀이 원본 프레임을 그대로 쓰는 `전체`를 보여 주는 행인지
+
+        - 셀 문구를 그대로 만들어 판정해 표시와 흐림, 굵기 판단이 어긋나지 않게 함
+        """
+        return (
+            self.display(filename, ACTIVE_FRAME_COLUMN, crop_enabled=crop_enabled)
+            == ACTIVE_FRAME_FULL_TEXT
+        )
+
+    def font_kind(self, filename: str, col: int, *, crop_enabled: bool = True) -> str | None:
+        """활성 화면 셀 글꼴 종류. `전체`는 굵기 없이, 나머지는 열 기본 글꼴을 씀"""
+        if col != ACTIVE_FRAME_COLUMN or not self.is_full_frame(
+            filename, crop_enabled=crop_enabled
+        ):
+            return None
+        return FONT_MONO
+
     def display(self, filename: str, col: int, *, crop_enabled: bool = True) -> str:
         """화질 분석 열의 표시 문구
 
@@ -686,10 +718,10 @@ class FrameAnalysisResults:
         if col == ACTIVE_FRAME_COLUMN:
             manual = self._manual_frames.get(filename)
             if manual is not None:
-                return (1, manual.width * manual.height)
+                return (SORT_RANK_SIZED, manual.width * manual.height)
             if crop_enabled and self.is_keep_full(filename):
-                return (1, frame_area)
-            return active_frame_sort_value(result)
+                return (SORT_RANK_SIZED, frame_area)
+            return active_frame_sort_value(result, frame_area=frame_area)
         if col == DOWNSCALE_CANDIDATE_COLUMN:
             return downscale_candidate_sort_value(
                 result, skip_reason=self._skip_reasons.get(filename)
@@ -746,15 +778,18 @@ class FrameAnalysisResults:
         *,
         crop_enabled: bool = True,
     ) -> str | None:
-        """활성 화면 글자색. 검은 여백 잘라내기를 쓰지 않는 영상은 흐리게 표시
+        """활성 화면 글자색. 원본 그대로와 잘라내기를 쓰지 않는 영상은 흐리게 표시
 
         - 사용자 지정 활성 화면은 제외 지정보다 우선하므로 흐리게 표시하지 않음
         - 잘라내기를 쓰는 동안 제외 지정 행은 전체 화면 유지 알약으로 바뀌므로 흐리게 두지 않음
         - 잘라내기 설정이 꺼져 있으면 검은 띠가 있는 행을 취소선과 함께 옅은 글자로 표시
+        - 여백이 없어 `전체`로 표시하는 행은 강조하지 않는 흐린 글자로 표시
         """
-        if not self.strikeout(filename, col, crop_enabled=crop_enabled):
-            return None
-        return palette.fg_cell_inactive
+        if self.strikeout(filename, col, crop_enabled=crop_enabled):
+            return palette.fg_cell_inactive
+        if self.is_full_frame(filename, crop_enabled=crop_enabled):
+            return palette.text_muted
+        return None
 
 
 def is_frame_analysis_column(col: int) -> bool:

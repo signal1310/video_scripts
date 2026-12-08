@@ -105,6 +105,7 @@ from src.gui.table.table_column_styles import (
     fg_keyframe,
     fg_saved_per_min,
     fg_saved_size,
+    font_output_res,
     font_saved_per_min,
     font_saved_size,
 )
@@ -455,13 +456,14 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
             18, ColumnDataType.ENUM, preset_values=OUTPUT_RES_FILTER_LABELS
         ),
         tooltip_factory=_static_tip(
-            "축소 인코딩 영상의 결과 해상도입니다. 축소 대상이 아니면 -로 표시합니다."
+            "축소 인코딩 영상의 결과 해상도입니다. 자르지도 줄이지도 않으면 전체로 표시합니다."
         ),
         filter_value=output_res_filter_value,
         sort_value=output_res_sort_value,
         display_value=format_output_res_display,
         foreground_getter=fg_output_res,
         font_kind=FONT_MONO_BOLD,
+        font_kind_getter=font_output_res,
         align=ALIGN_CENTER,
     ),
     TableColumnDef(
@@ -469,7 +471,7 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
         header=COLUMN_LABELS[ColumnId.ACTIVE_FRAME].full,
         spec=ColumnSpec(19, ColumnDataType.CATEGORY),
         tooltip_factory=_static_tip(
-            "화질 분석으로 찾은 화면 여백을 뺀 활성 화면입니다. 여백이 없으면 -로 표시합니다."
+            "화질 분석으로 찾은 화면 여백을 뺀 활성 화면입니다. 여백이 없으면 전체로 표시합니다."
         ),
         filter_value=no_filter_value,
         align=ALIGN_CENTER,

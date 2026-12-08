@@ -893,6 +893,12 @@ class VideoTableModel(QAbstractTableModel):
                 )
                 if strike:
                     return self._strikeout_font(col)
+                # - 원본 그대로를 뜻하는 `전체` 셀은 값을 강조하지 않도록 굵기 없는 글꼴을 씀
+                frame_kind = self._frame_view.font_kind(
+                    ev.video.filename, col, crop_enabled=self._config.encode.crop_black_bars
+                )
+                if frame_kind is not None:
+                    return self._fonts.for_kind(frame_kind)
             col_def = COL_DEF_MAP.get(col)
             if col_def is None:
                 return None

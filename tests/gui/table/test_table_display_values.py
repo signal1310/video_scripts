@@ -3,6 +3,7 @@
 import unittest
 
 from src.core.config import ClassifierConfig
+from src.core.messages import LABEL_FULL_FRAME_CELL
 from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY
 from src.gui.table.table_display_values import comparable_sort_key, display_text_for
 from src.gui.table.table_model import VideoTableModel
@@ -21,7 +22,7 @@ class TableDisplayValuesTests(unittest.TestCase):
         )
         self.assertEqual(
             display_text_for(ev, VideoTableModel.COL_OUTPUT_RES, ClassifierConfig(), {"a.mp4": None}),
-            "-",
+            LABEL_FULL_FRAME_CELL,
         )
         self.assertIsNone(display_text_for(ev, 999, ClassifierConfig(), {}))
 

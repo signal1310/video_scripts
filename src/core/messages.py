@@ -113,6 +113,8 @@ LABEL_UNMEASURED_DETAIL: str = "미측정 (정밀 분석 시 측정됨)"
 LABEL_NO_QUALITY_VALUE: str = "품질값 없음"
 # - 값이 없는 셀 공통 표기, GUI 표와 CUI 표가 같은 글자를 씀
 LABEL_EMPTY_CELL: str = "-"
+# - 원본 프레임을 그대로 써서 자르지도 줄이지도 않은 셀 표기(출력 해상도, 활성 화면 열)
+LABEL_FULL_FRAME_CELL: str = "전체"
 
 # 공용 중단, 오류 메시지
 MSG_ANALYSIS_CANCELLED: str = "사용자에 의해 분석 작업이 중단되었습니다."

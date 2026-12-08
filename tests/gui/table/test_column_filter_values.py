@@ -11,6 +11,8 @@ from PyQt6.QtWidgets import QApplication
 from src.core.analysis.frame_analysis import ActiveRegion
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
 from src.core.config import ClassifierConfig
+from src.core.messages import LABEL_FULL_FRAME_CELL
+from src.core.models import ActiveFrame
 from src.core.settings.ui_state import ColumnFilterSnapshot
 from src.gui.table.column_filter_values import prune_stale_values
 from src.gui.table.column_filters import ColumnFilterRule, rule_to_snapshot
@@ -24,6 +26,7 @@ from src.gui.table.frame_analysis_columns import (
 from src.gui.table.numeric_buckets import NumericBucketKind, build_numeric_buckets, resolve_numeric_bucket
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.table_model import VideoTableModel
+from src.gui.table.table_state_sync import apply_saved_filters
 from tests._factories import make_eval, make_video
 
 _APP = QApplication.instance() or QApplication([])
@@ -54,6 +57,21 @@ def _barred_result() -> FrameAnalysisResult:
     """화면 여백가 있는 활성 화면 결과. 전체 화면 유지 필터 확인에 씀"""
     return FrameAnalysisResult(
         active_region=ActiveRegion(734, 444, 593, 138, True),
+        metric_used="vmaf",
+        vmaf_model="vmaf_v0.6.1",
+        tier_scores=(),
+        candidate_tier=None,
+        valid_segment_count=5,
+        total_segment_count=5,
+        unmeasurable=False,
+        is_vr_protected=False,
+    )
+
+
+def _full_frame_result() -> FrameAnalysisResult:
+    """화면 여백이 없어 활성 화면이 원본 전체인 결과. `전체` 필터 확인에 씀"""
+    return FrameAnalysisResult(
+        active_region=ActiveRegion(1280, 720, 0, 0, False),
         metric_used="vmaf",
         vmaf_model="vmaf_v0.6.1",
         tier_scores=(),
@@ -247,6 +265,57 @@ class KeepFullFilterConfigChangeTests(unittest.TestCase):
         """여백 확인 필요가 유효 값이 되어도 다른 임의 문구는 그대로 버리는지 검증"""
         snapshot = ColumnFilterSnapshot(selected_values=("사라진 값",))
         self.assertIsNone(prune_stale_values(snapshot, ACTIVE_FRAME_COLUMN, None))
+
+
+class LegacyFullFrameFilterRestoreTests(unittest.TestCase):
+    """예전 `-` 값으로 저장한 필터가 `전체`와 같은 행을 남기는지 검증"""
+
+    def test_active_frame_dash_is_renamed_to_full_frame(self) -> None:
+        snapshot = ColumnFilterSnapshot(selected_values=("-",))
+        kept = prune_stale_values(snapshot, ACTIVE_FRAME_COLUMN, None)
+        assert kept is not None
+        self.assertEqual(kept.selected_values, (ACTIVE_FRAME_FULL_TEXT,))
+
+    def test_output_res_dash_is_renamed_to_full_frame(self) -> None:
+        snapshot = ColumnFilterSnapshot(selected_values=("-",))
+        kept = prune_stale_values(snapshot, VideoTableModel.COL_OUTPUT_RES, None)
+        assert kept is not None
+        self.assertEqual(kept.selected_values, (LABEL_FULL_FRAME_CELL,))
+
+    def test_restored_dash_filter_matches_the_same_rows_as_full_frame(self) -> None:
+        """`-`를 담아 저장한 필터가 `전체` 필터와 같은 행을 남기는지 검증"""
+        model = VideoTableModel(config=ClassifierConfig())
+        model.set_data_source(
+            [
+                make_eval(video=make_video(filename="a.mp4")),
+                make_eval(
+                    video=make_video(filename="b.mp4", width=1920, height=1080),
+                    active_frame=ActiveFrame(1600, 1000, 260, 40),
+                ),
+            ],
+            root_dir="C:/work",
+        )
+        model.set_frame_analysis_results(
+            {"a.mp4": _full_frame_result(), "b.mp4": _barred_result()}
+        )
+        rows: list[int] = []
+        for column, value in (
+            ("output_res", "-"),
+            ("output_res", LABEL_FULL_FRAME_CELL),
+            ("active_frame", "-"),
+            ("active_frame", ACTIVE_FRAME_FULL_TEXT),
+        ):
+            proxy = VideoSortFilterProxyModel()
+            proxy.setSourceModel(model)
+            apply_saved_filters(
+                proxy,
+                {column: ColumnFilterSnapshot(selected_values=(value,))},
+            )
+            rows.append(proxy.rowCount())
+        # - 예전 `-`는 `전체`로 옮겨진 뒤 같은 행을 남김(출력 해상도는 크기가 바뀌지 않은 행 전체)
+        self.assertEqual(rows[0], rows[1])
+        self.assertEqual(rows[2], rows[3])
+        self.assertEqual(rows[2], 1)
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ from src.core.formatting import (
     format_float_precision,
     format_keyframe_interval,
 )
-from src.core.messages import LABEL_EMPTY_CELL
+from src.core.messages import LABEL_EMPTY_CELL, LABEL_FULL_FRAME_CELL
 from src.core.models import QualityZone, VideoEvaluation
 from src.core.quality_target import format_cq_value
 from src.core.resolution_tiers import RESOLUTION_TIERS
@@ -37,14 +37,16 @@ from src.gui.styles.palettes import ThemePalette
 
 HALF_TURN_DEG: int = 180
 SAVED_PER_MIN_DECIMALS: int = 1
-OUTPUT_RES_NOT_DOWNSCALED_LABEL: str = "축소 안 함"
-OUTPUT_RES_NOT_DOWNSCALED_CELL: str = "-"
 OUTPUT_RES_CONTINUOUS_LABEL: str = "연속 배율"
 OUTPUT_RES_FILTER_LABELS: tuple[str, ...] = (
-    OUTPUT_RES_NOT_DOWNSCALED_LABEL,
+    LABEL_FULL_FRAME_CELL,
     *(tier.display for tier in RESOLUTION_TIERS),
     OUTPUT_RES_CONTINUOUS_LABEL,
 )
+# - 출력 해상도와 활성 화면 정렬의 묶음 순위: 미측정 빈칸, 크기 표시, 원본 그대로(전체)
+SORT_RANK_UNMEASURED: int = 0
+SORT_RANK_SIZED: int = 1
+SORT_RANK_FULL_FRAME: int = 2
 
 BADGE_BY_ZONE: dict[QualityZone, Callable[[ThemePalette], tuple[str, str, str]]] = {
     QualityZone.OVER: lambda p: p.badge_over,
@@ -155,30 +157,42 @@ def output_res_filter_value(ev: VideoEvaluation) -> str:
     """출력 해상도 필터 값
 
     - 연속 배율 축소는 규격명이 실제 크기와 달라 `연속 배율`로 묶음
+    - 크기가 바뀌지 않는 영상은 셀과 같은 `전체` 한 값으로 묶음
     """
     if not ev.is_downscaled or ev.target_tier is None:
-        return OUTPUT_RES_NOT_DOWNSCALED_LABEL
+        return LABEL_FULL_FRAME_CELL
     if ev.downscale_continuous:
         return OUTPUT_RES_CONTINUOUS_LABEL
     return ev.target_tier.display
 
 
-def output_res_sort_value(ev: VideoEvaluation) -> int:
-    """출력 해상도 정렬 값. 축소하면 출력 화소 수, 여백만 잘라내면 활성 화면 화소 수"""
+def output_res_sort_value(ev: VideoEvaluation) -> tuple[int, int]:
+    """출력 해상도 정렬 값 (묶음 순위, 면적)
+
+    - 축소하면 출력 화소 수, 여백만 잘라내면 활성 화면 화소 수로 크기 묶음에 둠
+    - 원본 그대로면 원본 프레임 면적으로 `전체` 묶음에 모아 크기 값 뒤에 놓음
+    """
     if ev.is_downscaled:
-        return (ev.target_width or 0) * (ev.target_height or 0)
+        return (SORT_RANK_SIZED, (ev.target_width or 0) * (ev.target_height or 0))
     frame = ev.active_frame
-    return 0 if frame is None else frame.width * frame.height
+    if frame is not None:
+        return (SORT_RANK_SIZED, frame.width * frame.height)
+    return (SORT_RANK_FULL_FRAME, ev.video.width * ev.video.height)
+
+
+def is_full_frame_output_res(ev: VideoEvaluation) -> bool:
+    """자르지도 줄이지도 않아 원본 프레임을 그대로 쓰는 행인지(출력 해상도 셀 `전체`)"""
+    return not ev.is_downscaled and ev.active_frame is None
 
 
 def format_output_res_display(ev: VideoEvaluation, _cfg: ClassifierConfig) -> str:
-    """출력 해상도 표시 문자열. 크기가 바뀌면 실제 최종 픽셀, 그대로면 `-`"""
+    """출력 해상도 표시 문자열. 크기가 바뀌면 실제 최종 픽셀, 그대로면 `전체`"""
     if ev.is_downscaled:
         return f"{ev.target_width}x{ev.target_height}"
     frame = ev.active_frame
     if frame is not None:
         return f"{frame.width}x{frame.height}"
-    return OUTPUT_RES_NOT_DOWNSCALED_CELL
+    return LABEL_FULL_FRAME_CELL
 
 
 def format_quality_value_display(ev: VideoEvaluation, _cfg: ClassifierConfig) -> str:
@@ -188,8 +202,10 @@ def format_quality_value_display(ev: VideoEvaluation, _cfg: ClassifierConfig) ->
 
 
 def fg_output_res(ev: VideoEvaluation, p: ThemePalette) -> str | None:
-    """출력 해상도 글자색, 최대 비트레이트에 가까우면 경고색"""
-    return p.fg_maxrate_warn if ev.is_downscaled and ev.is_maxrate_near else None
+    """출력 해상도 글자색. 최대 비트레이트에 가까우면 경고색, 원본 그대로면 흐린 색"""
+    if ev.is_downscaled and ev.is_maxrate_near:
+        return p.fg_maxrate_warn
+    return p.text_muted if is_full_frame_output_res(ev) else None
 
 
 def format_saved_per_min_display(ev: VideoEvaluation, _cfg: ClassifierConfig) -> str:

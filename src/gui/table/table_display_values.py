@@ -8,14 +8,12 @@ from collections.abc import Mapping
 from typing import Any
 
 from src.core.config import ClassifierConfig
+from src.core.messages import LABEL_FULL_FRAME_CELL
 from src.core.models import VideoEvaluation
 from src.core.resolution_tiers import ResolutionTier
 from src.gui.styles.palettes import ThemePalette
 from src.gui.table.frame_analysis_columns import FrameAnalysisResults, is_frame_analysis_column
-from src.gui.table.table_column_formats import (
-    OUTPUT_RES_NOT_DOWNSCALED_CELL,
-    encode_state_foreground,
-)
+from src.gui.table.table_column_formats import encode_state_foreground
 from src.gui.table.table_columns import COL_DEF_MAP
 
 OUTPUT_RES_COLUMN_INDEX: int = 18
@@ -64,7 +62,7 @@ def display_text_for(
         return None
     if col == output_res_col and ev.video.filename in pending_tiers:
         tier = pending_tiers[ev.video.filename]
-        return tier.display if tier is not None else OUTPUT_RES_NOT_DOWNSCALED_CELL
+        return tier.display if tier is not None else LABEL_FULL_FRAME_CELL
     if col_def.display_value is not None:
         return col_def.display_value(ev, config)
     val = col_def.filter_value(ev)

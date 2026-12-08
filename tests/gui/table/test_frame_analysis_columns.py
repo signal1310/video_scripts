@@ -1,10 +1,17 @@
 """화질 분석 표 열 세 개의 셀 문구, 정렬 값, 필터, 툴팁 검증"""
 
+import os
 import unittest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QApplication
 
 from src.core.analysis.frame_analysis import CROP_SCAN_VERSION, ActiveRegion, TierScore
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
 from src.core.config import ClassifierConfig
+from src.core.messages import LABEL_FULL_FRAME_CELL
 from src.core.models import ActiveFrame, VideoEvaluation
 from src.gui.frame_analysis_skip import SkipKind, skip_reason_tooltip
 from src.gui.styles.palettes import DARK_PALETTE as _PALETTE
@@ -39,13 +46,21 @@ from src.gui.table.frame_analysis_columns import (
     result_summary_text,
     tier_display,
 )
+from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.table_column_formats import (
+    SORT_RANK_FULL_FRAME,
+    SORT_RANK_SIZED,
+    SORT_RANK_UNMEASURED,
     format_output_res_display,
     output_res_sort_value,
 )
+from src.gui.table.table_column_styles import FONT_MONO
 from src.gui.table.table_display_values import foreground_color
+from src.gui.table.table_model import VideoTableModel
 from src.gui.table.table_tooltips import format_output_res_tooltip
 from tests._factories import make_eval, make_video
+
+_APP = QApplication.instance() or QApplication([])
 
 # - 표 툴팁에 덧붙는 구간별 여백 차이 안내 문장(정확한 문구 확인용)
 _MARGINS_VARY_SENTENCE: str = (
@@ -254,11 +269,13 @@ class FrameAnalysisTextTests(unittest.TestCase):
             f"{active_frame_text(result)}, {downscale_candidate_text(result)}, "
             f"{quality_metric_text(result)}",
         )
-        self.assertEqual(result_summary_text(result), "-, 720p, VMAF")
+        self.assertEqual(result_summary_text(result), f"{ACTIVE_FRAME_FULL_TEXT}, 720p, VMAF")
 
     def test_sort_values_distinguish_missing_keep_and_candidates(self) -> None:
-        self.assertEqual(active_frame_sort_value(None), (0, 0))
-        self.assertEqual(active_frame_sort_value(_result()), (1, 1920 * 1080))
+        self.assertEqual(active_frame_sort_value(None), (SORT_RANK_UNMEASURED, 0))
+        # - 여백이 없어 `전체`로 표시하는 행은 원본 프레임 면적으로 뒤 묶음에 둠
+        self.assertEqual(active_frame_sort_value(_result()), (2, 0))
+        self.assertEqual(active_frame_sort_value(_result(), frame_area=3840 * 2160), (2, 3840 * 2160))
         self.assertEqual(downscale_candidate_sort_value(None), (0, 0))
         self.assertEqual(downscale_candidate_sort_value(_result(unmeasurable=True, candidate=None)), (1, 0))
         self.assertEqual(downscale_candidate_sort_value(_result(candidate=None)), (2, 0))
@@ -642,10 +659,12 @@ class FrameAnalysisResultsTests(unittest.TestCase):
             foreground_color(ev_a, ACTIVE_FRAME_COLUMN, _PALETTE, frame_view=view,
                              encode_label=None, encode_state_col=99)
         )
-        self.assertIsNone(
+        # - 여백이 없는 행은 원본 그대로를 뜻하는 `전체`라 강조하지 않는 흐린 글자를 씀
+        self.assertEqual(
             foreground_color(ev_b, ACTIVE_FRAME_COLUMN, _PALETTE, frame_view=view,
                              encode_label=None, encode_state_col=99, crop_enabled=False),
-            "화면 여백가 없는 행은 흐리게 표시하지 않음",
+            _PALETTE.text_muted,
+            "여백이 없는 행은 흐린 글자로 표시",
         )
         view.set_manual_frames({"a.mp4": ActiveFrame(1600, 1000, 260, 40)})
         self.assertIsNone(view.foreground("a.mp4", ACTIVE_FRAME_COLUMN, _PALETTE, crop_enabled=False))
@@ -675,6 +694,29 @@ class FrameAnalysisResultsTests(unittest.TestCase):
         self.assertIsNone(
             foreground_color(ev, 0, _PALETTE, frame_view=view, encode_label=None, encode_state_col=99)
         )
+
+    def test_full_frame_cell_is_muted_and_not_bold_while_keep_full_stays(self) -> None:
+        """`전체` 활성 화면 셀은 흐린 글자색과 굵기 없는 글꼴을, `전체 화면 유지`는 기존 알약 그대로 둠"""
+        view = FrameAnalysisResults()
+        view.set_results(
+            {
+                "full.mp4": _result(),
+                "keep.mp4": _result(active=ActiveRegion(1600, 1000, 260, 40, True)),
+                "sized.mp4": _result(active=ActiveRegion(1920, 800, 0, 140, True)),
+            }
+        )
+        view.set_crop_excluded(["keep.mp4"])
+        self.assertEqual(
+            view.foreground("full.mp4", ACTIVE_FRAME_COLUMN, _PALETTE), _PALETTE.text_muted
+        )
+        self.assertEqual(view.font_kind("full.mp4", ACTIVE_FRAME_COLUMN), FONT_MONO)
+        self.assertEqual(view.display("keep.mp4", ACTIVE_FRAME_COLUMN), ACTIVE_FRAME_KEEP_FULL_TEXT)
+        self.assertIsNone(view.foreground("keep.mp4", ACTIVE_FRAME_COLUMN, _PALETTE))
+        self.assertIsNone(view.font_kind("keep.mp4", ACTIVE_FRAME_COLUMN))
+        self.assertIsNone(view.foreground("sized.mp4", ACTIVE_FRAME_COLUMN, _PALETTE))
+        self.assertIsNone(view.font_kind("sized.mp4", ACTIVE_FRAME_COLUMN))
+        # - 다른 화질 분석 열은 이 글꼴 특례를 쓰지 않음
+        self.assertIsNone(view.font_kind("full.mp4", DOWNSCALE_CANDIDATE_COLUMN))
 
 
 class CropReviewMarkerTests(unittest.TestCase):
@@ -718,7 +760,7 @@ class CropReviewMarkerTests(unittest.TestCase):
         self.assertEqual(
             view.filter_values("a.mp4", ACTIVE_FRAME_COLUMN), ("1836x1008", CROP_REVIEW_TEXT)
         )
-        self.assertEqual(view.filter_values("b.mp4", ACTIVE_FRAME_COLUMN), ("-",))
+        self.assertEqual(view.filter_values("b.mp4", ACTIVE_FRAME_COLUMN), (ACTIVE_FRAME_FULL_TEXT,))
         self.assertEqual(view.filter_values("a.mp4", QUALITY_METRIC_COLUMN), ("VMAF",))
 
     def test_special_filter_value_adds_a_filter_only_entry(self) -> None:
@@ -756,6 +798,61 @@ class CropReviewMarkerTests(unittest.TestCase):
         self.assertEqual(view.display("a.mp4", ACTIVE_FRAME_COLUMN), "1600x1000")
 
 
+class FullFrameSortOrderTests(unittest.TestCase):
+    """`전체` 묶음이 크기 값 뒤에 오고 묶음 안에서 원본 면적 순서로 정렬되는지 검증"""
+
+    def _model(self) -> VideoTableModel:
+        model = VideoTableModel(config=ClassifierConfig())
+        model.set_data_source(
+            [
+                make_eval(video=make_video(filename="unmeasured.mp4", width=640, height=360)),
+                make_eval(video=make_video(filename="sized720.mp4", width=1920, height=1080)),
+                make_eval(video=make_video(filename="sized1080.mp4", width=3840, height=2160)),
+                make_eval(video=make_video(filename="full4k.mp4", width=3840, height=2160)),
+                make_eval(video=make_video(filename="full720.mp4", width=1280, height=720)),
+            ],
+            root_dir="C:/work",
+        )
+        model.set_frame_analysis_results(
+            {
+                "sized720.mp4": _result(active=ActiveRegion(1280, 720, 0, 360, True)),
+                "sized1080.mp4": _result(active=ActiveRegion(1920, 1080, 0, 0, True)),
+                "full4k.mp4": _result(),
+                "full720.mp4": _result(active=ActiveRegion(1280, 720, 0, 0, False)),
+            }
+        )
+        return model
+
+    def _names(self, order: Qt.SortOrder, col: int) -> list[str]:
+        model = self._model()
+        proxy = VideoSortFilterProxyModel()
+        proxy.setSourceModel(model)
+        proxy.sort(col, order)
+        names: list[str] = []
+        for row in range(proxy.rowCount()):
+            index = proxy.index(row, VideoTableModel.COL_NAME)
+            names.append(str(proxy.data(index, Qt.ItemDataRole.DisplayRole)))
+        return names
+
+    def test_active_frame_group_sits_after_sized_values_both_orders(self) -> None:
+        """오름차순은 미측정, 720, 1080, 전체(720), 전체(4K), 내림차순은 그 역순인지 검증"""
+        ascending = self._names(Qt.SortOrder.AscendingOrder, ACTIVE_FRAME_COLUMN)
+        self.assertEqual(
+            ascending,
+            [
+                "unmeasured.mp4",
+                "sized720.mp4",
+                "sized1080.mp4",
+                "full720.mp4",
+                "full4k.mp4",
+            ],
+        )
+        self.assertEqual(
+            self._names(Qt.SortOrder.DescendingOrder, ACTIVE_FRAME_COLUMN),
+            list(reversed(ascending)),
+        )
+
+
 class OutputResolutionDisplayTests(unittest.TestCase):
     """출력 해상도 열 표기 정규화: 실제 최종 픽셀, 여백 단계 툴팁, 그대로면 `-` 검증"""
 
@@ -769,13 +866,39 @@ class OutputResolutionDisplayTests(unittest.TestCase):
         """축소 없이 여백만 잘라낸 영상은 활성 화면 픽셀과 그 면적으로 표시, 정렬"""
         ev = self._cropped()
         self.assertEqual(format_output_res_display(ev, ClassifierConfig()), "1600x1000")
-        self.assertEqual(output_res_sort_value(ev), 1600 * 1000)
+        self.assertEqual(output_res_sort_value(ev), (SORT_RANK_SIZED, 1600 * 1000))
 
-    def test_unchanged_output_shows_dash(self) -> None:
-        """여백도 축소도 적용되지 않으면 `-`로 표시"""
-        ev = make_eval(video=make_video(filename="a.mp4"))
-        self.assertEqual(format_output_res_display(ev, ClassifierConfig()), "-")
-        self.assertEqual(output_res_sort_value(ev), 0)
+    def test_unchanged_output_shows_full_frame_label(self) -> None:
+        """여백도 축소도 적용되지 않으면 `전체`로 표시하고 원본 면적으로 정렬"""
+        ev = make_eval(video=make_video(filename="a.mp4", width=3840, height=2160))
+        self.assertEqual(format_output_res_display(ev, ClassifierConfig()), LABEL_FULL_FRAME_CELL)
+        self.assertEqual(
+            output_res_sort_value(ev), (SORT_RANK_FULL_FRAME, 3840 * 2160)
+        )
+
+    def test_full_frame_group_sorts_after_sized_values(self) -> None:
+        """미측정, 크기, `전체` 순서로 묶이고 `전체` 안에서는 원본 면적 순서인지 검증"""
+        sized_720 = make_eval(
+            video=make_video(filename="720.mp4", width=1920, height=1080),
+            active_frame=ActiveFrame(1280, 720, 0, 0),
+        )
+        sized_1080 = make_eval(
+            video=make_video(filename="1080.mp4", width=1920, height=1080),
+            active_frame=ActiveFrame(1920, 1080, 0, 0),
+        )
+        full_small = make_eval(video=make_video(filename="full720.mp4", width=1280, height=720))
+        full_large = make_eval(video=make_video(filename="full4k.mp4", width=3840, height=2160))
+        keys = [output_res_sort_value(ev) for ev in (sized_720, sized_1080, full_large, full_small)]
+        self.assertEqual(
+            keys,
+            [
+                (SORT_RANK_SIZED, 1280 * 720),
+                (SORT_RANK_SIZED, 1920 * 1080),
+                (SORT_RANK_FULL_FRAME, 3840 * 2160),
+                (SORT_RANK_FULL_FRAME, 1280 * 720),
+            ],
+        )
+        self.assertEqual(sorted(keys)[2:], [keys[3], keys[2]])
 
     def test_tooltip_lists_crop_step(self) -> None:
         """툴팁은 원본에서 활성 화면으로 바뀐 크기를 함께 보여 줌"""

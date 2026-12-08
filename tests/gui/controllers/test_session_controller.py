@@ -113,7 +113,7 @@ class RestoreTableStateTests(unittest.TestCase):
     def test_stale_active_frame_filter_is_removed_and_persisted(self) -> None:
         """이전 표기의 활성 화면 선택은 복원 뒤 저장 상태에서도 지우고 저장을 예약하는지 검증"""
         coordinator = self._coordinator(
-            {"active_frame": ColumnFilterSnapshot(selected_values=("전체",))}
+            {"active_frame": ColumnFilterSnapshot(selected_values=("옛 표기",))}
         )
         result = FrameAnalysisResult(
             active_region=ActiveRegion(1920, 1080, 0, 0, False),

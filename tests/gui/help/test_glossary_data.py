@@ -2,6 +2,7 @@
 
 import unittest
 
+from src.core.messages import LABEL_FULL_FRAME_CELL
 from src.core.resolution_tiers import (
     MAX_RESOLUTION_BASIS_BOX,
     MAX_RESOLUTION_BASIS_PIXEL_AREA,
@@ -70,7 +71,9 @@ class GlossaryReencodeDescriptionTests(unittest.TestCase):
         self.assertIn(ACTIVE_FRAME_HDR_TEXT, names)
         self.assertIn(ACTIVE_FRAME_KEEP_FULL_TEXT, names)
         self.assertIn(CROP_REVIEW_TEXT, names)
-        self.assertNotIn("전체", names)
+        # - 원본 그대로를 뜻하는 `전체`와 영상별 제외를 뜻하는 `전체 화면 유지`는 다른 값으로 둠
+        self.assertEqual(ACTIVE_FRAME_FULL_TEXT, LABEL_FULL_FRAME_CELL)
+        self.assertNotEqual(ACTIVE_FRAME_FULL_TEXT, ACTIVE_FRAME_KEEP_FULL_TEXT)
         for text in (ACTIVE_FRAME_FULL_TEXT, ACTIVE_FRAME_HDR_TEXT):
             with self.subTest(text=text):
                 self.assertIn(text, term.desc)

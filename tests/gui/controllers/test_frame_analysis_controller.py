@@ -1232,7 +1232,7 @@ class LiveRefreshTests(_ControllerCase):
         with self.assertLogs("src.gui.controllers.frame_analysis_controller", level="INFO") as logs:
             worker.progress.emit(1, 1, "a.mp4", _result())
             controller._flush_timer.timeout.emit()
-        self.assertEqual(logs.output, ["INFO:src.gui.controllers.frame_analysis_controller:화질 분석 결과: a.mp4, -, 720p, VMAF"])
+        self.assertEqual(logs.output, ["INFO:src.gui.controllers.frame_analysis_controller:화질 분석 결과: a.mp4, 전체, 720p, VMAF"])
 
     def test_crop_scan_results_are_logged_as_crop_scan_including_the_final_flush(self) -> None:
         """여백 감지의 결과 줄이 타이머 플러시와 완료 시 마지막 플러시 모두 여백 감지 이름으로 남는지 검증"""

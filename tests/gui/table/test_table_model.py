@@ -22,6 +22,7 @@ from src.core.smart_action import SmartAction
 from src.core.workspace_paths import resolve_source_filepath
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.table.frame_analysis_columns import (
+    ACTIVE_FRAME_FULL_TEXT,
     ACTIVE_FRAME_HDR_TEXT,
     ACTIVE_FRAME_KEEP_FULL_TEXT,
     ACTIVE_FRAME_MANUAL_NAME,
@@ -372,7 +373,7 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
             (ACTIVE_FRAME_HDR_TEXT,),
         )
         self.model.set_frame_analysis_results({"hdr.mp4": self.result})
-        self.assertEqual(self.model.data(active, _DISPLAY), "-")
+        self.assertEqual(self.model.data(active, _DISPLAY), ACTIVE_FRAME_FULL_TEXT)
 
     def test_columns_show_values_tooltips_and_filters(self) -> None:
         empty = self.model.index(0, VideoTableModel.COL_ACTIVE_FRAME)
@@ -382,7 +383,7 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
         self.assertEqual(self.model.data(index, _DISPLAY), "720p")
         self.assertIn("SSIM으로 대신", self.model.data(index, _TOOLTIP))
         self.assertEqual(self.model.data(self.model.index(0, VideoTableModel.COL_QUALITY_METRIC), _DISPLAY), "SSIM (대체)")
-        self.assertEqual(self.model.get_filter_value_for(self.evals[0], VideoTableModel.COL_ACTIVE_FRAME), "-")
+        self.assertEqual(self.model.get_filter_value_for(self.evals[0], VideoTableModel.COL_ACTIVE_FRAME), ACTIVE_FRAME_FULL_TEXT)
         self.assertEqual(self.model.collect_column_value_counts(VideoTableModel.COL_DOWNSCALE_CANDIDATE), [("", 1), ("720p", 1)])
         self.model.set_sort_stack([(VideoTableModel.COL_DOWNSCALE_CANDIDATE, Qt.SortOrder.AscendingOrder)])
         self.assertEqual(self.model.get_sort_value(1, VideoTableModel.COL_DOWNSCALE_CANDIDATE), (3, 720))
@@ -674,10 +675,10 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
         self.model.apply_frame_snapshot(manual_frames={})
         self.model.set_frame_analysis_results({"a.mp4": vr_result, "b.mp4": self.result})
         self.assertEqual(self.model.data(index, _DISPLAY), ACTIVE_FRAME_VR_TEXT)
-        # - 화면 여백가 없는 행은 제외로 지정해도 전체 화면 유지 알약이 아니라 `-` 그대로
+        # - 화면 여백가 없는 행은 제외로 지정해도 전체 화면 유지 알약이 아니라 `전체` 그대로
         self.assertEqual(
             self.model.data(self.model.index(1, VideoTableModel.COL_ACTIVE_FRAME), _DISPLAY),
-            "-",
+            ACTIVE_FRAME_FULL_TEXT,
         )
 
     def test_keep_full_returns_to_muted_size_when_crop_setting_is_off(self) -> None:
@@ -762,12 +763,12 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
         self.assertEqual(values, ("1836x1008", "여백 확인 필요"))
         self.assertEqual(
             self.model.get_filter_values_for(self.evals[1], VideoTableModel.COL_ACTIVE_FRAME),
-            ("-",),
+            (ACTIVE_FRAME_FULL_TEXT,),
         )
         counts = dict(self.model.collect_column_value_counts(VideoTableModel.COL_ACTIVE_FRAME))
         self.assertEqual(counts["1836x1008"], 1)
         self.assertEqual(counts["여백 확인 필요"], 1)
-        self.assertEqual(counts["-"], 1)
+        self.assertEqual(counts[ACTIVE_FRAME_FULL_TEXT], 1)
 
 
 class EncodeTargetLabelTests(unittest.TestCase):

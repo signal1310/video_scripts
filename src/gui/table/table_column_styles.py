@@ -3,6 +3,7 @@
 from src.core.models import VideoEvaluation
 from src.gui.constants import SAVED_COLOR_THRESHOLD_MB
 from src.gui.styles.palettes import ThemePalette
+from src.gui.table.table_column_formats import is_full_frame_output_res
 
 FONT_MONO: str = "mono"
 FONT_MONO_BOLD: str = "mono_bold"
@@ -71,3 +72,8 @@ def fg_est_encode_time(ev: VideoEvaluation, p: ThemePalette) -> str | None:
     if ev.is_encode_target:
         return None
     return p.text_secondary if ev.estimated_encode_sec > 0 else p.fg_cell_muted
+
+
+def font_output_res(ev: VideoEvaluation) -> str:
+    """출력 해상도 셀 폰트 굵기. 원본 그대로를 뜻하는 `전체`는 굵기 없이 표시"""
+    return FONT_MONO if is_full_frame_output_res(ev) else FONT_MONO_BOLD

@@ -19,13 +19,12 @@ from src.core.encode.encode_batch_book import (
     STATUS_RUNNING_PAUSED,
     STATUS_SKIPPED,
 )
-from src.core.messages import LABEL_EMPTY_CELL
+from src.core.messages import LABEL_EMPTY_CELL, LABEL_FULL_FRAME_CELL
 from src.core.smart_action import ActionBadgeTone, SmartAction
 from src.gui.styles.palettes import DARK_PALETTE
 from src.gui.table.table_column_formats import (
     BADGE_BY_REASON,
     KEYFRAME_EXCEEDED_ICON,
-    OUTPUT_RES_NOT_DOWNSCALED_CELL,
     action_badge,
     action_foreground,
     encode_state_badge,
@@ -153,9 +152,9 @@ class DurationFormatTests(unittest.TestCase):
         self.assertEqual(format_duration(59.0), "00:59")
         self.assertEqual(format_duration(3725.0), "01:02:05")
 
-    def test_not_downscaled_cell_is_the_dash(self) -> None:
-        """축소하지 않은 출력 해상도 칸은 대시 한 글자인지 검증"""
-        self.assertEqual(OUTPUT_RES_NOT_DOWNSCALED_CELL, "-")
+    def test_not_downscaled_cell_is_the_full_frame_label(self) -> None:
+        """축소하지 않은 출력 해상도 칸은 원본 그대로를 뜻하는 공용 문구 한 글자인지 검증"""
+        self.assertEqual(LABEL_FULL_FRAME_CELL, "전체")
 
 
 class EmptyQualityValueCellTests(unittest.TestCase):

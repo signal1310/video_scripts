@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from src.core.messages import LABEL_FULL_FRAME_CELL
 from src.gui.table.frame_analysis_columns import (
     ACTIVE_FRAME_FAILED_TEXT,
     ACTIVE_FRAME_FULL_TEXT,
@@ -593,8 +594,9 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
     ),
     GlossaryTerm(
         category="action", term="출력 해상도", shorts=(), where="표 열, 필터, 툴팁",
-        desc="축소 인코딩 영상의 결과 해상도입니다. 축소 대상이 아니면 -로 표시합니다. 정렬은 화소 수 기준입니다.",
-        values=(), example="", keywords="출력 해상도 결과 해상도 target 1280x720",
+        desc=f"축소 인코딩 영상의 결과 해상도입니다. 자르지도 줄이지도 않아 원본 프레임을 그대로 쓰면 {LABEL_FULL_FRAME_CELL}로 표시합니다. 정렬은 화소 수 기준이며 {LABEL_FULL_FRAME_CELL}는 크기 표시 값 뒤에 원본 화소 수 순서로 모입니다.",
+        values=(GlossaryValue(LABEL_FULL_FRAME_CELL, "자르지도 줄이지도 않아 원본 프레임을 그대로 씁니다."),),
+        example="", keywords="출력 해상도 결과 해상도 target 1280x720 전체",
     ),
     GlossaryTerm(
         category="action", term="축소 인코딩", shorts=(), where="설정, 판정 원리",

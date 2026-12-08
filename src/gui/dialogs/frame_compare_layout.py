@@ -118,6 +118,8 @@ ORIGINAL_PATH_TIP: str = "원본 파일: {path}"
 RESULT_PATH_TIP: str = "결과 파일: {path}"
 LOADING_TEXT: str = "프레임을 불러오는 중..."
 ERROR_TITLE: str = "프레임을 불러오지 못했습니다."
+PLAN_ERROR_TITLE: str = "비교할 대상이 없습니다."
+COMPARE_UNAVAILABLE_TITLE: str = "비교할 수 없습니다."
 PILL_MARGIN_PX: int = 10
 
 

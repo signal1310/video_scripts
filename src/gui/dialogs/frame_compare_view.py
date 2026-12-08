@@ -17,6 +17,7 @@ from PyQt6.QtGui import QKeyEvent
 from PyQt6.QtWidgets import QVBoxLayout, QWidget
 
 from src.core.analysis.frame_compare import (
+    MISSING_ORIGINAL_REASON,
     ZOOM_FIT,
     ComparePlan,
     FrameSource,
@@ -302,7 +303,7 @@ class FrameCompareView(QWidget):
         self._sync_position_widgets()
         self._sync_target_static()
         if not session.plan.can_compare:
-            self._show_error(session.plan.reason)
+            self._show_plan_error(session.plan.reason)
             return
         self._reload_playback()
         if auto_play:
@@ -659,6 +660,15 @@ class FrameCompareView(QWidget):
         """오류 오버레이를 표시"""
         self._status.show_error(body)
 
+    def _show_plan_error(self, body: str) -> None:
+        """비교 계획 사유 오버레이를 표시, 원본이 없으면 그에 맞는 제목을 씀"""
+        title = (
+            layout.COMPARE_UNAVAILABLE_TITLE
+            if body == MISSING_ORIGINAL_REASON
+            else layout.PLAN_ERROR_TITLE
+        )
+        self._status.show_plan_error(body, title)
+
     def _sync_position_widgets(self) -> None:
         """현재 시점을 메타 줄에 반영하고 부모 창의 재생 바에 알림"""
         compare_meta.sync_position(self._top.meta, self._position_sec)
@@ -667,8 +677,12 @@ class FrameCompareView(QWidget):
     def _sync_target_static(self) -> None:
         """비교 대상 라벨, 경로 툴팁, 캔버스 라벨, 점수 칩을 맞춤"""
         plan = self._plan()
+        if plan is None:
+            return
         target = self._target()
-        if plan is None or target is None:
+        if target is None:
+            compare_meta.clear_target(self._top.meta, self._top.target_button, self._canvas, plan)
+            self._top.score.hide()
             return
         compare_meta.sync_target_labels(
             self._top.meta, self._top.target_button, self._canvas, plan, target

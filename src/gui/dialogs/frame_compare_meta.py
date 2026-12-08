@@ -122,6 +122,23 @@ def sync_target_labels(
     canvas.set_labels(plan.original.label, target.label, target.tooltip)
 
 
+def clear_target(
+    meta: CompareMeta,
+    target_button: LabelValueButton,
+    canvas: FrameCompareCanvas,
+    plan: ComparePlan,
+) -> None:
+    """계획에 비교 대상이 없을 때 상단 바 값과 캔버스 라벨을 계획 값만으로 다시 씀
+
+    - 이전 세션의 대상 문구가 남지 않도록 원본 문구만 계획에서 다시 채움
+    """
+    meta.original.setText(f"원본 {plan.original.detail}" if plan.original.detail else "")
+    meta.target.setText("")
+    meta.target.setToolTip("")
+    target_button.set_value_text("")
+    canvas.set_labels(plan.original.label, "", "")
+
+
 def show_score(
     score_label: QLabel, target: FrameSource, scores: tuple[TierScore, ...]
 ) -> None:

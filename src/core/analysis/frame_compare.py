@@ -16,6 +16,7 @@ from src.core.models import BYTES_PER_KB, ActiveFrame
 from src.core.resolution_tiers import (
     DEFAULT_SCALE_ALGORITHM,
     RESOLUTION_TIER_BY_KEY,
+    RESOLUTION_TIERS,
     ResolutionTier,
     calc_scaled_dimensions,
     scale_filter,
@@ -206,6 +207,22 @@ def result_target(output_path: str, *, width: int, height: int, size_bytes: int)
     )
 
 
+def _downscale_target(
+    source_path: str, width: int, height: int, tier: ResolutionTier, crop: ActiveFrame | None
+) -> FrameSource:
+    """규격 하나를 축소 비교 대상으로 만듦, 표시 문구와 툴팁은 규격 기준"""
+    out_width, out_height = calc_scaled_dimensions(width, height, tier)
+    return FrameSource(
+        key=tier.key,
+        path=source_path,
+        label=DOWNSCALE_LABEL_TEMPLATE.format(tier=tier.display),
+        detail=resolution_text(out_width, out_height),
+        tooltip=DOWNSCALE_TIP_TEMPLATE.format(tier=tier.display),
+        tier_key=tier.key,
+        crop=crop,
+    )
+
+
 def build_downscale_targets(
     source_path: str,
     width: int,
@@ -217,21 +234,28 @@ def build_downscale_targets(
     - 규격 표시는 규격 이름을, 상세 문구는 규격으로 줄인 크기를 씀
     - crop이 있으면 두 프레임 모두 그 활성 화면 영역으로 맞춘 뒤 왕복 비교함
     """
-    targets: list[FrameSource] = []
-    for tier in candidate_tiers_for(width, height):
+    return tuple(
+        _downscale_target(source_path, width, height, tier, crop)
+        for tier in candidate_tiers_for(width, height)
+    )
+
+
+def build_nearest_downscale_target(
+    source_path: str,
+    width: int,
+    height: int,
+    crop: ActiveFrame | None = None,
+) -> FrameSource | None:
+    """의미 있는 축소가 하나도 없을 때 쓰는 가장 가까운 규격 하나, 없으면 None
+
+    - 규격 박스를 조금 넘는 원본도 실제로 줄어드는 가장 높은 규격을 대상으로 씀
+    - 화면보다 확실히 작아지는 규격이 없으면(가장 작은 규격 이하 영상) None
+    """
+    for tier in reversed(RESOLUTION_TIERS):
         out_width, out_height = calc_scaled_dimensions(width, height, tier)
-        targets.append(
-            FrameSource(
-                key=tier.key,
-                path=source_path,
-                label=DOWNSCALE_LABEL_TEMPLATE.format(tier=tier.display),
-                detail=resolution_text(out_width, out_height),
-                tooltip=DOWNSCALE_TIP_TEMPLATE.format(tier=tier.display),
-                tier_key=tier.key,
-                crop=crop,
-            )
-        )
-    return tuple(targets)
+        if out_width * out_height < width * height:
+            return _downscale_target(source_path, width, height, tier, crop)
+    return None
 
 
 def default_target_key(targets: tuple[FrameSource, ...], candidate_tier: str | None) -> str | None:
@@ -260,6 +284,7 @@ def resolve_compare_plan(
 
     - 원본 파일이 없으면 축소 비교도 할 수 없으므로 사유를 남기고 대상을 비움
     - 결과가 있으면 목록 맨 앞에 두고, 축소 비교 항목은 항상 뒤에 붙임
+    - 결과도 의미 있는 축소도 없으면 실제로 줄어드는 가장 가까운 규격 하나를 대상으로 씀
     - active_frame이 있으면 축소 비교는 잘라낸 활성 화면 크기를 기준으로 계산
     - result_crop은 결과 파일을 만든 인코딩 계획의 크롭이며, 결과 비교에서만 원본에 적용
     """
@@ -277,7 +302,12 @@ def resolve_compare_plan(
     downscale = build_downscale_targets(source_path, crop_width, crop_height, active_frame)
     targets = ((result,) if result is not None else ()) + downscale
     if not targets:
-        return ComparePlan(original=original, targets=(), default_key=None, reason=NO_TARGET_REASON)
+        nearest = build_nearest_downscale_target(
+            source_path, crop_width, crop_height, active_frame
+        )
+        if nearest is None:
+            return ComparePlan(original=original, targets=(), default_key=None, reason=NO_TARGET_REASON)
+        targets = (nearest,)
     return ComparePlan(
         original=original,
         targets=targets,

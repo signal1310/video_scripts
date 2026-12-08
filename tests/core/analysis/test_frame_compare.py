@@ -23,6 +23,7 @@ from src.core.analysis.frame_compare import (
     build_downscale_pair_command,
     build_downscale_targets,
     build_frame_extract_command,
+    build_nearest_downscale_target,
     choose_original_path,
     clamp_end_position_ms,
     clamp_offset,
@@ -176,6 +177,41 @@ class DownscaleTargetTests(_Files):
         self.assertEqual(downscale.label, "1080p 축소 비교")
         self.assertEqual(result.detail, "1920x1080 580 MB")
         self.assertEqual(result.tooltip, RESULT_TARGET_TIP)
+
+    def test_plan_offers_the_nearest_tier_when_no_meaningful_downscale_exists(self) -> None:
+        """규격 박스를 조금 넘는 작은 원본은 결과가 없어도 가장 가까운 규격 하나로 비교하는지 검증"""
+        source = self.make("small.mp4")
+        self.assertEqual(build_downscale_targets(source, 644, 360), ())
+        target = build_nearest_downscale_target(source, 644, 360)
+        assert target is not None
+        self.assertEqual(target.key, "360p")
+        self.assertEqual(target.detail, "640x356")
+        self.assertEqual(target.label, "360p 축소 비교")
+        self.assertEqual(target.tooltip, DOWNSCALE_TIP_TEMPLATE.format(tier="360p"))
+        self.assertEqual(target.path, source)
+
+        plan = resolve_compare_plan(source_path=source, width=644, height=360, size_bytes=10)
+        self.assertTrue(plan.can_compare)
+        self.assertEqual([item.key for item in plan.targets], ["360p"])
+        self.assertEqual(plan.default_key, "360p")
+        self.assertEqual(plan.reason, "")
+
+    def test_result_and_four_k_plans_do_not_gain_the_weak_target(self) -> None:
+        """결과가 있거나 정상 축소 목록이 있는 계획에는 약한 대상을 덧붙이지 않는지 검증"""
+        source = self.make("source.mp4")
+        result = result_target("out.mp4", width=1920, height=1080, size_bytes=1024)
+        plan = resolve_compare_plan(
+            source_path=source, width=3840, height=2160, size_bytes=1024**3, result=result
+        )
+        self.assertEqual(
+            [item.key for item in plan.targets],
+            [RESULT_TARGET_KEY, "1440p", "1080p", "900p", "720p", "540p", "480p", "360p"],
+        )
+        self.assertEqual(plan.default_key, RESULT_TARGET_KEY)
+        self.assertIsNone(build_nearest_downscale_target(source, 640, 360))
+        below = resolve_compare_plan(source_path=source, width=640, height=360, size_bytes=10)
+        self.assertFalse(below.can_compare)
+        self.assertEqual(below.reason, NO_TARGET_REASON)
 
     def test_active_frame_crop_drives_downscale_targets(self) -> None:
         """잘라내기 확정 영상은 활성 화면 크기로 축소 규격을 계산하고 대상을 그 영역으로 맞추는지 검증"""

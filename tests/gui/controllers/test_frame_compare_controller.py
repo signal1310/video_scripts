@@ -637,6 +637,25 @@ class SessionTests(_ControllerCase):
             session = controller.build_session(self.source, 0.0)
         self.assertEqual(session.scale_algorithm, "lanczos")
 
+    def test_small_video_without_a_result_gets_one_nearest_target(self) -> None:
+        """결과가 없고 의미 있는 축소 규격도 없는 작은 영상도 비교 대상 하나를 갖는지 검증"""
+        info = self.info(self.source, width=644, height=360)
+
+        def probe(path: str) -> FrameSourceInfo:
+            del path
+            return info
+
+        with mock.patch.object(self.service, "probe", side_effect=probe):
+            session = self.controller.build_session(self.source, 0.0)
+        self.assertTrue(session.plan.can_compare)
+        self.assertEqual(len(session.plan.targets), 1)
+        self.assertEqual(session.plan.targets[0].key, "360p")
+        self.assertEqual(session.plan.default_key, "360p")
+        target = session.plan.target("360p")
+        assert target is not None
+        self.assertEqual(target.label, "360p 축소 비교")
+        self.assertEqual(target.detail, "640x356")
+
     def _finish_archive_encode(self) -> None:
         """원본 교체 모드로 끝난 인코딩 기록을 남겨 비교 상대를 보관 원본으로 만듦"""
         batch = self.history.create_batch(

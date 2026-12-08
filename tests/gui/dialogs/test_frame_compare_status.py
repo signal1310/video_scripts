@@ -69,6 +69,14 @@ class StatusIndicatorTests(GuiTestCase):
         self.assertEqual(self.stage.body.text(), "파일이 없습니다.")
         self.assertTrue(self.stage.pill.isHidden())
 
+    def test_plan_error_uses_its_own_title(self) -> None:
+        """대상이 없는 계획 사유는 프레임 오류와 다른 제목으로 표시하는지 검증"""
+        self.indicator.show_plan_error("비교할 대상이 없습니다. ...")
+        self.assertFalse(self.stage.overlay.isHidden())
+        self.assertEqual(self.stage.title.text(), layout.PLAN_ERROR_TITLE)
+        self.assertNotEqual(self.stage.title.text(), layout.ERROR_TITLE)
+        self.assertEqual(self.stage.body.text(), "비교할 대상이 없습니다. ...")
+
     def test_message_without_body_clears_the_previous_body(self) -> None:
         """본문 없는 안내가 이전 오류 본문을 남기지 않는지 검증"""
         self.indicator.show_error("이전 사유")

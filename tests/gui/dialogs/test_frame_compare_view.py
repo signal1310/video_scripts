@@ -458,6 +458,31 @@ class LoadSessionTests(_ViewCase):
         self.assertIn("VMAF는 100에 가까울수록", self.view._top.score.toolTip())
         self.assertEqual(self.view._top.target_button.value_label.text(), "1080p 축소")
 
+    def test_plan_without_target_clears_the_previous_session_values(self) -> None:
+        """대상 없는 계획을 열면 이전 세션의 비교 대상 문구와 점수 칩이 남지 않는지 검증"""
+        self.load(scores=(TierScore(tier="1080p", ssim=0.9983, vmaf=98.7),))
+        self.view.set_target("1080p")
+        _wait(self.view)
+        self.assertEqual(self.view._top.target_button.value_label.text(), "1080p 축소")
+        self.assertFalse(self.view._top.score.isHidden())
+        plan = ComparePlan(
+            original=FrameSource(key="원본", path=self.source, label="원본", detail="640x360 5 MB"),
+            targets=(),
+            default_key=None,
+            reason=NO_TARGET_REASON,
+        )
+        self.view.load_session(
+            CompareSession(plan=plan, duration_sec=100.0, fps=30.0, filename="small.mp4")
+        )
+        self.assertEqual(self.view._top.meta.original.text(), "원본 640x360 5 MB")
+        self.assertEqual(self.view._top.meta.target.text(), "")
+        self.assertEqual(self.view._top.meta.target.toolTip(), "")
+        self.assertEqual(self.view._top.target_button.value_label.text(), "")
+        self.assertEqual(self.view._canvas._left_label.text(), "원본")
+        self.assertEqual(self.view._canvas._right_label.text(), "")
+        self.assertNotIn("인코딩 결과", self.view._top.meta.original.text())
+        self.assertTrue(self.view._top.score.isHidden())
+
     def test_plan_without_target_shows_error_overlay(self) -> None:
         plan = ComparePlan(
             original=FrameSource(key="원본", path=self.source, label="원본"),
@@ -468,12 +493,13 @@ class LoadSessionTests(_ViewCase):
         session = CompareSession(plan=plan, duration_sec=100.0, fps=30.0, filename="video.mp4")
         self.view.load_session(session)
         self.assertFalse(self.view._stage.overlay.isHidden())
-        self.assertEqual(self.view._stage.title.text(), layout.ERROR_TITLE)
+        self.assertEqual(self.view._stage.title.text(), layout.PLAN_ERROR_TITLE)
         self.assertEqual(self.view._stage.body.text(), NO_TARGET_REASON)
 
     def test_missing_original_uses_the_approved_reason(self) -> None:
         os.remove(self.source)
         self.view.load_session(self.session())
+        self.assertEqual(self.view._stage.title.text(), layout.COMPARE_UNAVAILABLE_TITLE)
         self.assertEqual(self.view._stage.body.text(), "원본 파일이 없어 비교할 수 없습니다.")
 
     def test_meta_tooltips_show_the_full_paths_of_both_files(self) -> None:

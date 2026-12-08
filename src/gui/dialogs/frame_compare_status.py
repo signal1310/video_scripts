@@ -9,7 +9,12 @@ from __future__ import annotations
 
 from PyQt6.QtCore import QObject, QTimer
 
-from src.gui.dialogs.frame_compare_layout import ERROR_TITLE, LOADING_TEXT, CompareStage
+from src.gui.dialogs.frame_compare_layout import (
+    ERROR_TITLE,
+    LOADING_TEXT,
+    PLAN_ERROR_TITLE,
+    CompareStage,
+)
 
 LOADING_OVERLAY_DELAY_MS: int = 250
 NOTICE_MARGIN_PX: int = 10
@@ -52,6 +57,13 @@ class CompareStatusIndicator(QObject):
     def show_error(self, body: str) -> None:
         """오류 사유를 캔버스 전체 오버레이에 표시"""
         self._show_message(ERROR_TITLE, body)
+
+    def show_plan_error(self, body: str, title: str = PLAN_ERROR_TITLE) -> None:
+        """비교 계획이 대상을 못 만든 사유를 프레임 오류와 다른 제목으로 표시
+
+        - 프레임을 못 읽은 것이 아니므로 `frame_compare_layout`의 계획 사유 제목을 씀
+        """
+        self._show_message(title, body)
 
     def notice_top_offset(self) -> int:
         """공용 토스트를 놓을 위쪽 여백, 접힘 오버레이와 로딩 알약 아래"""

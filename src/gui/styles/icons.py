@@ -287,6 +287,8 @@ ASSETS_DIR: str = os.path.abspath(
 _ICON_CACHE_SUBDIR: str = "video_classifier_icons"
 _QSS_ICON_STROKE_WIDTH: float = 2.2
 CHECK_QSS_STROKE_WIDTH: float = 2.6
+# - 메뉴 체크 표시 크기. QSS 배경 이미지는 SVG 고유 크기로 그리므로 미리 줄여 둠
+MENU_CHECK_MARK_PX: int = 14
 
 
 def _get_icon_cache_dir() -> str:
@@ -304,17 +306,23 @@ def resolve_qss_icon_path(
     *,
     color: str | None = None,
     stroke_width: float = _QSS_ICON_STROKE_WIDTH,
+    size: int | None = None,
+    variant: str = "",
 ) -> str:
     """QSS url() 참조용 SVG 파일 경로 반환
 
-    정적 번들 에셋 일치 시 디스크 쓰기 없이 재사용하고, 누락, 불일치 시 사용자 캐시 경로에 지연 생성
+    - 정적 번들 에셋 일치 시 디스크 쓰기 없이 재사용하고, 누락, 불일치 시 사용자 캐시 경로에 지연 생성
+    - 같은 이름을 색, 굵기, 고유 크기만 달리한 여러 규칙이 참조하면 마지막 규칙이 앞 규칙의 파일을 덮어쓰므로, variant와 size를 파일 이름에 붙여 분리
+    - size는 QSS 배경 이미지처럼 파일 고유 크기로 그리는 자리에 씀
     """
-    filename = f"{name}-{palette.name}.svg"
+    suffix = f"-{variant}" if variant else ""
+    size_suffix = f"-{size}px" if size is not None else ""
+    filename = f"{name}{suffix}{size_suffix}-{palette.name}.svg"
     bundled_path = os.path.join(ASSETS_DIR, filename)
     resolved_color = color if color is not None else palette.text_primary
-    content = build_svg_xml(
-        name, color=resolved_color, stroke_width=stroke_width
-    )
+    content = build_svg_xml(name, color=resolved_color, stroke_width=stroke_width)
+    if size is not None:
+        content = content.replace('width="24" height="24"', f'width="{size}" height="{size}"')
 
     if os.path.isfile(bundled_path):
         try:

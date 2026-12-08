@@ -3,7 +3,11 @@
 from PyQt6.QtWidgets import QWidget
 
 from src.gui.constants import FONT_STACK_UI
-from src.gui.styles.icons import CHECK_QSS_STROKE_WIDTH, resolve_qss_icon_path
+from src.gui.styles.icons import (
+    CHECK_QSS_STROKE_WIDTH,
+    MENU_CHECK_MARK_PX,
+    resolve_qss_icon_path,
+)
 from src.gui.styles.palettes import ThemePalette
 from src.gui.styles.qss_dialogs import build_dialogs_qss
 from src.gui.styles.qss_preview import build_preview_qss
@@ -39,6 +43,30 @@ def _build_common_qss(p: ThemePalette) -> str:
     up_arrow_rule = f'image: url("{up_arrow}");' if up_arrow else ""
     down_arrow_rule = f'image: url("{down_arrow}");' if down_arrow else ""
     check_icon_rule = f'image: url("{check_icon}");' if check_icon else ""
+    menu_check_icon = resolve_qss_icon_path(
+        "check",
+        p,
+        color=p.accent_blue,
+        stroke_width=CHECK_QSS_STROKE_WIDTH,
+        size=MENU_CHECK_MARK_PX,
+        variant="menu",
+    )
+    menu_check_muted_icon = resolve_qss_icon_path(
+        "check",
+        p,
+        color=p.text_muted,
+        stroke_width=CHECK_QSS_STROKE_WIDTH,
+        size=MENU_CHECK_MARK_PX,
+        variant="menu-muted",
+    )
+    menu_check_rule = (
+        f'background-image: url("{menu_check_icon}");' if menu_check_icon else ""
+    )
+    menu_check_muted_rule = (
+        f'background-image: url("{menu_check_muted_icon}");'
+        if menu_check_muted_icon
+        else ""
+    )
     return f"""
 QMainWindow, QDialog {{
     background-color: {p.bg_base};
@@ -297,11 +325,35 @@ QMenu {{
     padding: 4px;
 }}
 QMenu::icon {{
-    left: 8px;
+    /* 체크 표시 자리를 비켜 두어 아이콘과 겹치지 않게 함 */
+    left: 26px;
 }}
 QMenu::item {{
-    padding: 6px 20px 6px 10px;
+    padding: 6px 20px 6px 42px;
     border-radius: 4px;
+}}
+/* 아이콘이 있는 항목에서는 Qt가 체크 표시 자리에 아이콘을 그려 indicator를 아예 그리지 않으므로,
+   기본 indicator는 폭을 없애 중복을 막고 체크 표시는 항목 배경 이미지로 그림 */
+QMenu::indicator {{
+    width: 0px;
+    height: 0px;
+}}
+QMenu::item:checked {{
+    color: {p.accent_blue};
+    font-weight: 600;
+    background-position: left center;
+    background-repeat: no-repeat;
+    {menu_check_rule}
+}}
+QMenu::item:checked:selected {{
+    background-position: left center;
+    background-repeat: no-repeat;
+    {menu_check_rule}
+}}
+QMenu::item:checked:disabled {{
+    background-position: left center;
+    background-repeat: no-repeat;
+    {menu_check_muted_rule}
 }}
 QMenu::item:selected {{
     background-color: {p.bg_selected};
@@ -310,10 +362,6 @@ QMenu::item:selected {{
 QMenu::item:disabled {{
     color: {p.text_muted};
     background-color: transparent;
-}}
-QMenu::item:checked {{
-    color: {p.accent_blue};
-    font-weight: 600;
 }}
 QMenu::separator {{
     height: 1px;

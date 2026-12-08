@@ -819,6 +819,165 @@ class CanvasStageTests(GuiTestCase):
                 self.assertNotEqual(inside.name().upper(), outline.name().upper())
 
 
+class CanvasMarginModeTests(GuiTestCase):
+    """결과 비교에서 원본의 잘린 여백을 함께 보여 주는 표시 검증
+
+    - 오프스크린이라 한글은 판단하지 않고, 기준 크기, 그리기 사각형, 이동 제한과 화소만 잰다
+    """
+
+    FULL_WIDTH: int = 400
+    FULL_HEIGHT: int = 200
+    CROP = QRect(100, 50, 200, 100)
+
+    def setUp(self) -> None:
+        self.canvas = FrameCompareCanvas()
+        self.addCleanup(self.canvas.deleteLater)
+        self.canvas.resize(400, 200)
+        self.canvas.show()
+        _APP.processEvents()
+
+    def _original(self) -> QImage:
+        """바깥 여백은 파랑, 활성 화면은 빨강인 원본 전체 프레임"""
+        image = _image(self.FULL_WIDTH, self.FULL_HEIGHT, "#0000FF")
+        painter = QPainter(image)
+        painter.fillRect(self.CROP, QColor("#FF0000"))
+        painter.end()
+        return image
+
+    def _load(self, *, outline: bool) -> None:
+        self.canvas.apply_stage_style(DARK_PALETTE, "black", outline)
+        self.canvas.set_images(
+            self._original(), _image(self.CROP.width(), self.CROP.height(), "#00FF00"), crop=self.CROP
+        )
+
+    def _image_draws(self) -> list[tuple[QRectF, QRectF]]:
+        """직전 그리기의 (대상 사각형, 원본 사각형) 쌍"""
+        draws: list[tuple[QRectF, QRectF]] = []
+        original_draw = QPainter.drawImage
+
+        def record(painter: QPainter, target: QRectF, image: QImage, source: QRectF) -> None:
+            draws.append((QRectF(target), QRectF(source)))
+            original_draw(painter, target, image, source)
+
+        with mock.patch.object(QPainter, "drawImage", record):
+            self.canvas.repaint()
+        return draws
+
+    def _crop_rect(self) -> QRectF:
+        """화면 좌표의 활성 화면 사각형"""
+        transform = self.canvas._transform
+        return QRectF(
+            transform.offset_x,
+            transform.offset_y,
+            self.CROP.width() * transform.scale,
+            self.CROP.height() * transform.scale,
+        )
+
+    def _full_rect(self) -> QRectF:
+        """화면 좌표의 원본 전체 사각형"""
+        transform = self.canvas._transform
+        return QRectF(
+            transform.offset_x - self.CROP.x() * transform.scale,
+            transform.offset_y - self.CROP.y() * transform.scale,
+            self.FULL_WIDTH * transform.scale,
+            self.FULL_HEIGHT * transform.scale,
+        )
+
+    def test_outline_off_keeps_drawing_only_the_crop_area(self) -> None:
+        self._load(outline=False)
+        self.assertEqual(self.canvas._reference_dimensions(), (200, 100))
+        draws = self._image_draws()
+        self.assertEqual(len(draws), 2)
+        for target, _source in draws:
+            self.assertEqual((target.width(), target.height()), (200.0, 100.0))
+        # - 원본은 잘린 영역만 그리므로 원본 사각형이 크롭과 같음
+        source = draws[0][1]
+        self.assertEqual(
+            (source.x(), source.y(), source.width(), source.height()), (100.0, 50.0, 200.0, 100.0)
+        )
+
+    def test_outline_on_draws_the_full_original_and_the_result_inside_the_crop(self) -> None:
+        """맞춤에서 활성 화면이 화면을 채우고 원본 전체 사각형은 화면보다 큰지 검증"""
+        self._load(outline=True)
+        # - 기준 크기는 여백을 뺀 활성 화면 크기 그대로
+        self.assertEqual(self.canvas._reference_dimensions(), (200, 100))
+        self.assertAlmostEqual(self.canvas.scale(), 2.0)
+        targets = [target for target, _source in self._image_draws()]
+        self.assertEqual(len(targets), 2)
+        # - 원본은 자르지 않은 전체 크기, 결과는 활성 화면 크기로 그려짐
+        self.assertEqual(targets[0], QRectF(0.0, 0.0, 400.0, 200.0))
+        self.assertEqual(targets[1], QRectF(0.0, 0.0, 200.0, 100.0))
+        # - 원본 전체 사각형이 화면보다 커서 여백이 화면 밖으로 넘침
+        self.assertGreater(self._full_rect().width(), self.canvas.width())
+        self.assertAlmostEqual(self._full_rect().x(), -2.0 * self.CROP.x())
+
+    def test_panning_and_zooming_out_reaches_the_margin(self) -> None:
+        """이동 제한과 최소 배율이 원본 전체 크기까지 넓어지는지 검증"""
+        self._load(outline=True)
+        self.canvas.apply_zoom_preset("fit")
+        full_fit = min(
+            self.canvas.width() / self.FULL_WIDTH, self.canvas.height() / self.FULL_HEIGHT
+        )
+        # - 여백 모드에서는 맞춤 배율(2배)보다 더 줄여 원본 전체를 볼 수 있어야 함
+        self.assertLess(self.canvas._min_scale(), full_fit + 1e-9)
+        self.canvas.apply_zoom_scale(full_fit)
+        self.assertAlmostEqual(self.canvas.scale(), full_fit, places=4)
+        self.assertAlmostEqual(self._full_rect().x(), 0.0, places=4)
+        self.assertAlmostEqual(self._full_rect().y(), 0.0, places=4)
+        self.canvas.apply_zoom_preset("400")
+        QApplication.sendEvent(
+            self.canvas, _mouse(QEvent.Type.MouseButtonPress, 200, 100, Qt.MouseButton.LeftButton)
+        )
+        QApplication.sendEvent(self.canvas, _mouse(QEvent.Type.MouseMove, 390, 190, Qt.MouseButton.NoButton))
+        QApplication.sendEvent(
+            self.canvas, _mouse(QEvent.Type.MouseButtonRelease, 390, 190, Qt.MouseButton.NoButton)
+        )
+        # - 여백은 활성 화면 왼쪽 위 바깥이라 음수 오프셋 쪽으로 끌어 와야 보임
+        self.assertLess(self._full_rect().x(), 0.0)
+
+    def test_margin_mode_draws_outlines_for_the_full_frame_and_the_crop(self) -> None:
+        """점선이 원본 전체 사각형과 결과 사각형 두 곳에 그려지는지 화소로 검증"""
+        self._load(outline=True)
+        # - 원본 전체가 화면 안에 들어오는 배율이라 두 점선의 윗변을 모두 볼 수 있음
+        self.canvas.apply_zoom_scale(0.5)
+        _APP.processEvents()
+        image = _render(self.canvas)
+        outline = QColor(DARK_PALETTE.media_stage_outline).name().upper()
+
+        def has_line(top: float) -> bool:
+            rows = range(max(0, round(top) - 2), max(1, round(top)))
+            return any(
+                image.pixelColor(x, y).name().upper() == outline
+                for y in rows
+                for x in range(0, image.width())
+            )
+
+        self.assertTrue(has_line(self._full_rect().top()))
+        self.assertTrue(has_line(self._crop_rect().top()))
+
+    def test_margin_mode_keeps_the_result_area_empty_in_the_margin_zone(self) -> None:
+        """분할선, 즉시 전환, 좌우 비교에서 결과가 활성 화면 크기로만 그려지는지 검증
+
+        - 원본은 자르지 않은 전체 크기로 그려지고, 결과는 활성 화면 크기로만 그려져
+          여백 구역에는 결과 화면이 나타나지 않음
+        """
+        self._load(outline=True)
+        self.canvas.apply_zoom_scale(0.5)
+        full = QRectF(0.0, 0.0, float(self.FULL_WIDTH), float(self.FULL_HEIGHT))
+        crop_size = QRectF(0.0, 0.0, float(self.CROP.width()), float(self.CROP.height()))
+        for mode in (MODE_SPLIT, MODE_SIDE):
+            with self.subTest(mode=mode):
+                self.canvas.set_mode(mode)
+                targets = [target for target, _source in self._image_draws()]
+                self.assertEqual(targets, [full, crop_size])
+        # - 즉시 전환은 한 쪽만 그리므로 원본을 볼 때 여백, 결과를 볼 때 활성 화면만 그려짐
+        self.canvas.set_mode(MODE_TOGGLE)
+        self.canvas.set_original_pinned(True)
+        self.assertEqual([target for target, _source in self._image_draws()], [full])
+        self.canvas.set_original_pinned(False)
+        self.assertEqual([target for target, _source in self._image_draws()], [crop_size])
+
+
 class CanvasFramePaintCostTests(GuiTestCase):
     """새 디코딩 프레임을 실제로 그릴 때만 소요 시간을 알리는지"""
 

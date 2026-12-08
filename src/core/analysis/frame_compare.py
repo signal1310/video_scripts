@@ -83,6 +83,7 @@ class FrameSource:
 
     - tier_key가 없으면 파일 프레임을 그대로 쓰고, 있으면 그 규격으로 줄였다 되돌린 프레임을 씀
     - crop이 있으면 이 소스의 프레임만 그 영역으로 자름(축소 비교는 원본과 대상 모두, 결과 비교는 원본만)
+    - full_frame이면 crop을 적용하지 않고 원본 전체를 추출해, 여백을 화면에서 함께 보여 줄 수 있게 함
     """
 
     key: str
@@ -92,6 +93,7 @@ class FrameSource:
     tooltip: str = ""
     tier_key: str | None = None
     crop: ActiveFrame | None = None
+    full_frame: bool = False
 
     @property
     def tier(self) -> ResolutionTier | None:
@@ -99,6 +101,11 @@ class FrameSource:
         if self.tier_key is None:
             return None
         return RESOLUTION_TIER_BY_KEY.get(self.tier_key)
+
+    @property
+    def extract_crop(self) -> ActiveFrame | None:
+        """프레임 추출에 적용할 크롭, 원본 전체를 남기는 소스면 None"""
+        return None if self.full_frame else self.crop
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,14 +131,17 @@ class ComparePlan:
         default = next((item for item in self.targets if item.key == self.default_key), None)
         return default or (self.targets[0] if self.targets else None)
 
-    def original_for(self, target: FrameSource | None) -> FrameSource:
+    def original_for(self, target: FrameSource | None, *, full_frame: bool = False) -> FrameSource:
         """비교 대상에 맞춘 원본 프레임 소스
 
         - 축소 비교는 대상이 담은 활성 화면 크롭으로 원본도 같은 영역만 씀
         - 결과 파일 비교는 결과를 만든 계획의 크롭(없으면 전체 프레임)을 씀
+        - full_frame이면 결과 비교에서 크롭을 화면 표시용으로만 넘기고 원본 프레임은 자르지 않음
         """
         if target is not None and target.tier_key is not None:
             return replace(self.original, crop=target.crop)
+        if full_frame and self.original.crop is not None:
+            return replace(self.original, full_frame=True)
         return self.original
 
 
@@ -383,15 +393,17 @@ def build_frame_extract_command(
 
     - 축소 비교는 규격으로 줄였다 원본 크기로 되돌린 프레임을 씀
     - 결과 파일 비교는 원본만 활성 화면으로 잘라 결과 파일과 픽셀을 1:1로 맞춤
+    - 여백까지 보여 주는 결과 비교는 자르지 않은 원본 전체를 추출하고, 자를 사각형은 화면이 넘겨받음
     - 무압축 BMP는 4K에서도 압축과 해제 지연이 없어 정지 화면이 빠르게 표시됨
     - 파이프 대신 임시 파일로 받아 큰 프레임에서도 교착이 생기지 않게 함
     """
     args = _frame_input_args(ffmpeg_executable, source.path, time_sec)
     tier = source.tier
+    crop = source.extract_crop
     if tier is not None:
-        args += ["-vf", roundtrip_filter(frame_width, frame_height, tier, source.crop, algorithm)]
-    elif source.crop is not None:
-        args += ["-vf", source.crop.crop_filter_expr()]
+        args += ["-vf", roundtrip_filter(frame_width, frame_height, tier, crop, algorithm)]
+    elif crop is not None:
+        args += ["-vf", crop.crop_filter_expr()]
     args += _frame_output_args(output_path)
     return args
 
@@ -418,8 +430,9 @@ def build_downscale_pair_command(
         f"split=2[base][down];[down]"
         f"{roundtrip_filter(frame_width, frame_height, tier, algorithm=algorithm)}[rt]"
     )
-    if source.crop is not None:
-        split_filter = f"{source.crop.crop_filter_expr()},{split_filter}"
+    crop = source.extract_crop
+    if crop is not None:
+        split_filter = f"{crop.crop_filter_expr()},{split_filter}"
     args = _frame_input_args(ffmpeg_executable, source.path, time_sec)
     args += ["-filter_complex", split_filter]
     args += ["-map", "[base]", *_frame_output_args(original_output)]
@@ -526,9 +539,9 @@ def clamp_offset(offset: float, scaled_size: float, view_size: float) -> float:
     return min(0.0, max(view_size - scaled_size, offset))
 
 
-def clamp_scale(scale: float) -> float:
+def clamp_scale(scale: float, min_scale: float = MIN_SCALE) -> float:
     """배율을 허용 범위 안으로 제한"""
-    return min(max(scale, MIN_SCALE), MAX_SCALE)
+    return min(max(scale, min_scale), MAX_SCALE)
 
 
 def device_ratio(dpr: float) -> float:
@@ -567,10 +580,10 @@ def zoom_preset_scale(
     return clamp_scale(to_draw_scale(ZOOM_PRESET_SCALES.get(preset, 1.0), dpr))
 
 
-def step_zoom(scale: float, direction: int) -> float:
+def step_zoom(scale: float, direction: int, min_scale: float = MIN_SCALE) -> float:
     """+/- 단계 확대, 축소 배율. direction이 0보다 크면 확대"""
     factor = ZOOM_STEP_FACTOR if direction > 0 else 1.0 / ZOOM_STEP_FACTOR
-    return clamp_scale(scale * factor)
+    return clamp_scale(scale * factor, min_scale)
 
 
 @dataclass(frozen=True, slots=True)
@@ -588,9 +601,14 @@ def clamp_transform(
     image_height: int,
     view_width: float,
     view_height: float,
+    *,
+    min_scale: float = MIN_SCALE,
 ) -> ViewTransform:
-    """배율과 오프셋을 화면 범위에 맞춤"""
-    scale = clamp_scale(transform.scale)
+    """배율과 오프셋을 화면 범위에 맞춤
+
+    - min_scale은 화면에 보여 줄 대상보다 큰 프레임을 함께 다룰 때(여백까지 보기) 최소 배율을 넓힘
+    """
+    scale = clamp_scale(transform.scale, min_scale)
     return ViewTransform(
         scale=scale,
         offset_x=clamp_offset(transform.offset_x, image_width * scale, view_width),
@@ -608,18 +626,21 @@ def zoom_around(
     image_height: int,
     view_width: float,
     view_height: float,
+    min_scale: float = MIN_SCALE,
 ) -> ViewTransform:
     """커서 아래 영상 지점이 같은 자리에 남도록 배율을 바꿈"""
     scale = transform.scale if transform.scale > 0 else 1.0
     image_x = (cursor_x - transform.offset_x) / scale
     image_y = (cursor_y - transform.offset_y) / scale
-    target = clamp_scale(scale * factor)
+    target = clamp_scale(scale * factor, min_scale)
     moved = ViewTransform(
         scale=target,
         offset_x=cursor_x - image_x * target,
         offset_y=cursor_y - image_y * target,
     )
-    return clamp_transform(moved, image_width, image_height, view_width, view_height)
+    return clamp_transform(
+        moved, image_width, image_height, view_width, view_height, min_scale=min_scale
+    )
 
 
 def fit_transform(

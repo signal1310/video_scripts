@@ -235,7 +235,9 @@ class FrameCompareView(QWidget):
         """미리 보기 설정의 배경 색과 영상 테두리를 캔버스와 무대 틀에 바로 반영
 
         - 무대 틀은 캔버스 가장자리의 얇은 띠라 배경 색에 맞춰 QSS 동적 속성을 바꿈
+        - 테두리 표시가 바뀌면 여백 표시도 바뀌므로 결과 비교 프레임을 그 방식으로 다시 읽음
         """
+        outline_changed = outline != self._stage_outline
         self._stage_background = background
         self._stage_outline = outline
         self._canvas.apply_stage_style(self._palette, background, outline)
@@ -247,6 +249,19 @@ class FrameCompareView(QWidget):
                 style.unpolish(wrap)
                 style.polish(wrap)
             wrap.update()
+        if outline_changed:
+            self._reload_stage_frames()
+
+    def _reload_stage_frames(self) -> None:
+        """여백 표시 방식이 바뀐 결과 비교의 정밀 프레임을 다시 읽음
+
+        - 재생 중에는 다음 일시중지 프레임 요청이 새 방식을 그대로 쓰므로 그때 반영됨
+        - 원본 소스가 달라지면(자르기 여부) 이미 불러온 프레임을 재사용하지 않음
+        """
+        session = self._session
+        if session is None or not session.plan.can_compare or self._engine.is_playing():
+            return
+        self._request_precise_frame()
 
     def set_magnify_filter(self, magnify_filter: str) -> None:
         """100% 이상으로 확대할 때의 그리기 방식을 캔버스와 상단 바 메뉴에 반영하고 저장을 요청
@@ -549,7 +564,11 @@ class FrameCompareView(QWidget):
         return "" if self._session is None else self._session.source_path
 
     def _on_playback_frames(self, pair: object) -> None:
-        """재생 중 프레임 쌍을 캔버스에 그림"""
+        """재생 중 프레임 쌍을 캔버스에 그림
+
+        - 재생 원본은 자르지 않은 디코딩 프레임이고 `crop`은 그릴 사각형이라,
+          여백 표시 모드가 같은 사각형으로 원본 전체와 결과 영역을 함께 그림
+        """
         if not isinstance(pair, FramePair):
             return
         self._apply_frames(pair.original, pair.compared, crop=pair.crop)
@@ -573,7 +592,11 @@ class FrameCompareView(QWidget):
         self._sync_position_widgets()
 
     def _on_frames_extracted(self, outcome: object) -> None:
-        """정밀 추출 프레임을 캔버스에 반영, 읽지 못한 이미지는 오류로 표시"""
+        """정밀 추출 프레임을 캔버스에 반영, 읽지 못한 이미지는 오류로 표시
+
+        - 여백 표시 중이면 원본 이미지가 자르지 않은 전체라, 자를 사각형을 함께 넘겨
+          결과 영역만 결과 파일 자리에 그리게 함
+        """
         if not isinstance(outcome, ExtractOutcome) or outcome.frames is None:
             return
         original = compare_meta.frame_image(
@@ -586,7 +609,9 @@ class FrameCompareView(QWidget):
             self._show_error(IMAGE_DECODE_ERROR)
             return
         self._apply_frames(
-            FramePayload.of_image(original), FramePayload.of_image(compared)
+            FramePayload.of_image(original),
+            FramePayload.of_image(compared),
+            crop=self._margin_crop_rect(self._target()),
         )
 
     def _on_extraction_failed(self, outcome: object) -> None:
@@ -619,7 +644,7 @@ class FrameCompareView(QWidget):
             return
         self._extraction.request(
             ExtractionRequest(
-                original=plan.original_for(target),
+                original=plan.original_for(target, full_frame=self._show_full_margin(target)),
                 compared=target,
                 frame_width=session.width,
                 frame_height=session.height,
@@ -629,8 +654,34 @@ class FrameCompareView(QWidget):
             )
         )
 
+    def _show_full_margin(self, target: FrameSource | None) -> bool:
+        """인코딩 결과의 잘린 여백까지 원본에서 함께 보여 줄지
+
+        - 영상 테두리 표시가 켜져 있을 때만 원본을 자르지 않고, 결과를 만든 계획에 크롭이 있어야 함
+        - 축소 비교는 두 쪽을 같은 영역으로 맞춰야 하므로 대상이 아님
+        """
+        plan = self._plan()
+        if not self._stage_outline or plan is None or target is None:
+            return False
+        if target.tier_key is not None:
+            return False
+        return plan.original.crop is not None
+
+    def _margin_crop_rect(self, target: FrameSource | None) -> QRect | None:
+        """여백 표시 중일 때 캔버스에 넘길 원본의 활성 화면 사각형"""
+        plan = self._plan()
+        if plan is None or not self._show_full_margin(target):
+            return None
+        crop = plan.original.crop
+        if crop is None:
+            return None
+        return QRect(crop.x, crop.y, crop.width, crop.height)
+
     def _reload_playback(self) -> None:
-        """현재 대상의 원본과 비교 파일로 재생 엔진을 채움"""
+        """현재 대상의 원본과 비교 파일로 재생 엔진을 채움
+
+        - 재생 프레임은 항상 자르지 않은 전체 디코딩 프레임이라, 크롭은 캔버스가 그릴 사각형으로만 쓰임
+        """
         plan = self._plan()
         target = self._target()
         session = self._session

@@ -69,6 +69,7 @@ class _Extractor:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, float, int, int]] = []
         self.crops: list[tuple[object, object]] = []
+        self.full_frames: list[bool] = []
         self.failure: Exception | None = None
         self.released: int = 0
 
@@ -84,6 +85,7 @@ class _Extractor:
     ) -> ExtractedFrames:
         self.calls.append((original.path, compared.path, time_sec, frame_width, frame_height))
         self.crops.append((original.crop, compared.crop))
+        self.full_frames.append(original.full_frame)
         if self.failure is not None:
             raise self.failure
         return ExtractedFrames(original_bytes=_ORIGINAL_BYTES, compared_bytes=_COMPARED_BYTES)
@@ -677,6 +679,66 @@ class BackgroundCycleViewTests(_ViewCase):
         wrap = self.view._canvas.parentWidget()
         assert wrap is not None
         self.assertEqual(wrap.property("stagebg"), "white")
+
+
+class MarginStageViewTests(_ViewCase):
+    """여백이 잘린 결과 비교에서 테두리 표시가 원본 전체 추출로 이어지는지"""
+
+    CROP = ActiveFrame(1216, 2160, 1312, 0)
+
+    def test_result_comparison_extracts_the_full_original_when_the_outline_is_on(self) -> None:
+        self.view.set_stage_style("black", True)
+        self.load(active_frame=self.CROP, result_crop=self.CROP)
+        self.assertEqual(self.extractor.crops[-1], (self.CROP, None))
+        self.assertTrue(self.extractor.full_frames[-1])
+        # - 캔버스에는 같은 사각형을 함께 넘겨 결과 영역만 결과 자리에 그리게 함
+        #   (가짜 프레임은 40x20이라 범위를 벗어나 캔버스가 사각형을 버림)
+        rect = self.view._margin_crop_rect(self.view._target())
+        assert rect is not None
+        self.assertEqual((rect.x(), rect.y(), rect.width(), rect.height()), (1312, 0, 1216, 2160))
+
+    def test_outline_off_keeps_the_cropped_extraction(self) -> None:
+        self.load(active_frame=self.CROP, result_crop=self.CROP)
+        self.assertEqual(self.extractor.crops[-1], (self.CROP, None))
+        self.assertFalse(self.extractor.full_frames[-1])
+        self.assertIsNone(self.view._canvas._original_crop)
+
+    def test_downscale_comparison_is_never_full_frame(self) -> None:
+        """축소 비교는 두 쪽을 같은 영역으로 맞춰야 하므로 여백 표시 대상이 아님을 검증"""
+        self.view.set_stage_style("black", True)
+        self.load(active_frame=self.CROP, result_crop=self.CROP)
+        self.view.set_target("1080p")
+        _wait(self.view)
+        self.assertEqual(self.extractor.crops[-1], (self.CROP, self.CROP))
+        self.assertFalse(self.extractor.full_frames[-1])
+
+    def test_toggling_the_outline_while_open_reloads_the_frame(self) -> None:
+        """열어 둔 결과 비교에서 테두리 표시를 바꾸면 원본을 새 방식으로 다시 읽는지 검증"""
+        self.load(active_frame=self.CROP, result_crop=self.CROP)
+        self.assertEqual(len(self.extractor.full_frames), 1)
+        self.view.set_stage_style("black", True)
+        _wait(self.view)
+        self.assertEqual(len(self.extractor.full_frames), 2)
+        self.assertTrue(self.extractor.full_frames[-1])
+        self.view.set_stage_style("black", False)
+        _wait(self.view)
+        self.assertEqual(len(self.extractor.full_frames), 3)
+        self.assertFalse(self.extractor.full_frames[-1])
+
+    def test_outline_change_without_a_session_does_nothing(self) -> None:
+        self.view.set_stage_style("black", True)
+        self.assertEqual(self.extractor.full_frames, [])
+
+    def test_outline_change_while_playing_waits_for_the_next_pause_frame(self) -> None:
+        """재생 중에는 프레임을 다시 읽지 않고 일시중지 때 새 방식으로 읽는지 검증"""
+        self.load(active_frame=self.CROP, result_crop=self.CROP)
+        with mock.patch.object(self.view._engine, "is_playing", return_value=True):
+            self.view.set_stage_style("black", True)
+        self.assertEqual(len(self.extractor.full_frames), 1)
+        _wait(self.view)
+        self.view.pause_playback()
+        _wait(self.view)
+        self.assertTrue(self.extractor.full_frames[-1])
 
 
 class CloseAndFullscreenTests(_ViewCase):

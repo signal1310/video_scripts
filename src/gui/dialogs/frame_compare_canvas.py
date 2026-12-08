@@ -28,9 +28,11 @@ from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 from PyQt6.QtWidgets import QLabel, QWidget
 
 from src.core.analysis.frame_compare import (
+    MIN_SCALE,
     ZOOM_FIT,
     ViewTransform,
     clamp_transform,
+    fit_scale,
     fit_transform,
     format_percent,
     split_ratio_for_x,
@@ -140,9 +142,13 @@ class FrameCompareCanvas(QOpenGLWidget):
         """팔레트와 영상 뒤 배경 색, 바깥 경계 점선 표시를 함께 맞춤
 
         - 라벨 색은 팔레트만 따르므로 팔레트 적용도 함께 부름
+        - 점선 표시가 바뀌면 여백 표시 모드도 바뀌므로 이동 제한 안으로 다시 맞춤
         """
+        margin_changed = outline != self._frame_outline
         self._background = background
         self._frame_outline = outline
+        if margin_changed:
+            self._transform = self._clamped(self._transform)
         self.apply_palette(palette)
 
     def set_magnify_filter(self, magnify_filter: str) -> None:
@@ -203,9 +209,27 @@ class FrameCompareCanvas(QOpenGLWidget):
         if reset_view or previous_size is None or new_size is None or previous_size != new_size:
             self.fit()
             return
-        view_width, view_height = self._view_size()
-        self._transform = clamp_transform(self._transform, new_size[0], new_size[1], view_width, view_height)
+        self._transform = self._clamped(self._transform)
         self.update()
+
+    def _clamped(self, transform: ViewTransform) -> ViewTransform:
+        """현재 모드의 이동 제한 안으로 배율과 오프셋을 맞춤
+
+        - 여백 표시 모드면 원본 전체 사각형으로 제한해 화면 밖 여백까지 끌어 볼 수 있게 함
+        """
+        dimensions = self._limit_dimensions()
+        if dimensions is None:
+            return transform
+        view_width, view_height = self._view_size()
+        clamped = clamp_transform(
+            self._to_full_transform(transform),
+            dimensions[0],
+            dimensions[1],
+            view_width,
+            view_height,
+            min_scale=self._min_scale(),
+        )
+        return self._from_full_transform(clamped)
 
     def _valid_crop(self, original: FramePayload | None, crop: QRect | None) -> QRect | None:
         """원본 프레임 안에 들어가는 사각형만 채택. 벗어나면 잘라내지 않음"""
@@ -214,6 +238,13 @@ class FrameCompareCanvas(QOpenGLWidget):
         if crop.x() < 0 or crop.y() < 0 or crop.right() >= original.width() or crop.bottom() >= original.height():
             return None
         return crop
+
+    def _margin_mode(self) -> bool:
+        """여백 표시 모드인지: 경계 점선이 켜지고 결과 비교 원본에 자를 사각형이 있을 때
+
+        - 점선이 꺼져 있으면 지금처럼 원본을 자른 영역만 그려 화면이 바뀌지 않음
+        """
+        return self._frame_outline and self._original_crop is not None and self._original is not None
 
     def _reference_size(self, original: FramePayload | None, compared: FramePayload | None) -> tuple[int, int] | None:
         """두 프레임이 겹쳐 그려질 기준 크기. 원본의 그릴 사각형을 먼저 쓰고 없으면 한 장 크기"""
@@ -225,6 +256,57 @@ class FrameCompareCanvas(QOpenGLWidget):
     def _reference_dimensions(self) -> tuple[int, int] | None:
         """지금 두 프레임이 그려지는 기준 크기. 배율, 이동 제한, 맞춤도 이 크기를 씀"""
         return self._reference_size(self._original, self._compared)
+
+    def _limit_dimensions(self) -> tuple[int, int] | None:
+        """이동 제한과 최소 배율에 쓰는 크기. 여백 표시 모드면 원본 전체 크기"""
+        if self._margin_mode():
+            original = self._original
+            if original is not None:
+                return original.width(), original.height()
+        return self._reference_dimensions()
+
+    def _min_scale(self) -> float:
+        """허용하는 최소 배율. 여백 표시 모드면 원본 전체가 화면에 들어오는 배율까지 넓힘"""
+        dimensions = self._limit_dimensions()
+        if not self._margin_mode() or dimensions is None:
+            return MIN_SCALE
+        view_width, view_height = self._view_size()
+        return min(MIN_SCALE, fit_scale(view_width, view_height, dimensions[0], dimensions[1]))
+
+    def _margin_offset(self) -> tuple[float, float]:
+        """여백 표시 모드에서 원본 전체를 그릴 때 기준 사각형 왼쪽 위에서 밀리는 거리
+
+        - 자를 사각형의 왼쪽 위가 기준 사각형 자리에 오도록 원본 전체를 옮김
+        """
+        crop = self._original_crop
+        if crop is None:
+            return 0.0, 0.0
+        return -crop.x() * self._transform.scale, -crop.y() * self._transform.scale
+
+    def _to_full_transform(self, transform: ViewTransform) -> ViewTransform:
+        """자를 사각형 기준 오프셋을 원본 전체 기준 오프셋으로 옮김
+
+        - 이동 제한은 원본 전체 사각형에 걸어야 화면 밖 여백까지 끌어 볼 수 있음
+        """
+        crop = self._original_crop
+        if not self._margin_mode() or crop is None:
+            return transform
+        return ViewTransform(
+            scale=transform.scale,
+            offset_x=transform.offset_x - crop.x() * transform.scale,
+            offset_y=transform.offset_y - crop.y() * transform.scale,
+        )
+
+    def _from_full_transform(self, transform: ViewTransform) -> ViewTransform:
+        """원본 전체 기준 오프셋을 다시 자를 사각형 기준으로 되돌림"""
+        crop = self._original_crop
+        if not self._margin_mode() or crop is None:
+            return transform
+        return ViewTransform(
+            scale=transform.scale,
+            offset_x=transform.offset_x + crop.x() * transform.scale,
+            offset_y=transform.offset_y + crop.y() * transform.scale,
+        )
 
     def set_labels(self, original: str, compared: str, compared_tooltip: str) -> None:
         """좌우 비교 라벨 문구와 축소 비교 풀이 툴팁"""
@@ -340,30 +422,36 @@ class FrameCompareCanvas(QOpenGLWidget):
 
     def zoom_step(self, direction: int) -> None:
         """+/- 단계 확대, 축소"""
-        self._zoom_to(step_zoom(self.scale(), direction))
+        self._zoom_to(step_zoom(self.scale(), direction, self._min_scale()))
 
     def percent_text(self) -> str:
         """현재 배율 퍼센트 문구"""
         return format_percent(self.scale())
 
     def _zoom_to(self, target: float) -> None:
-        """표시 배율을 화면 가운데 기준으로 적용"""
-        dimensions = self._reference_dimensions()
+        """표시 배율을 화면 가운데 기준으로 적용
+
+        - 여백 표시 모드에서는 원본 전체 사각형 자리에서 배율을 바꾼 뒤 화면 변환으로 되돌림
+        """
+        dimensions = self._limit_dimensions()
         if dimensions is None:
             return
         view_width, view_height = self._view_size()
         current = self._transform.scale if self._transform.scale > 0 else 1.0
         target_draw = to_draw_scale(target, self.devicePixelRatioF())
         self._fit_mode = False
-        self._transform = zoom_around(
-            self._transform,
-            target_draw / current,
-            cursor_x=view_width / 2,
-            cursor_y=view_height / 2,
-            image_width=dimensions[0],
-            image_height=dimensions[1],
-            view_width=view_width,
-            view_height=view_height,
+        self._transform = self._from_full_transform(
+            zoom_around(
+                self._to_full_transform(self._transform),
+                target_draw / current,
+                cursor_x=view_width / 2,
+                cursor_y=view_height / 2,
+                image_width=dimensions[0],
+                image_height=dimensions[1],
+                view_width=view_width,
+                view_height=view_height,
+                min_scale=self._min_scale(),
+            )
         )
         self.scale_changed.emit(self.scale())
         self.update()
@@ -418,7 +506,7 @@ class FrameCompareCanvas(QOpenGLWidget):
             self._transform = fit_transform(view_width, view_height, dimensions[0], dimensions[1])
             self.scale_changed.emit(self.scale())
         else:
-            self._transform = clamp_transform(self._transform, dimensions[0], dimensions[1], view_width, view_height)
+            self._transform = self._clamped(self._transform)
         self.update()
 
     def set_top_inset(self, inset_px: int) -> None:
@@ -514,7 +602,7 @@ class FrameCompareCanvas(QOpenGLWidget):
                 generation=generation,
                 allow_gl=allow_gl,
             )
-            self._paint_stage_outline(painter, origin_x)
+            self._paint_stage_outline(painter, origin_x, show_original_frame=showing)
         else:
             self._paint_split(painter, allow_gl=allow_gl)
         self._update_badge_text()
@@ -523,10 +611,19 @@ class FrameCompareCanvas(QOpenGLWidget):
         if measuring:
             self.frame_painted.emit(time.perf_counter() - started)
 
-    def _paint_stage_outline(self, painter: QPainter, origin_x: float) -> None:
+    def _paint_stage_outline(
+        self,
+        painter: QPainter,
+        origin_x: float,
+        *,
+        show_original_frame: bool = True,
+        original_clip: QRectF | None = None,
+    ) -> None:
         """켜져 있으면 지금 그려진 영상 사각형 바깥에 점선을 그림
 
         - 영상 사각형은 배율과 오프셋으로 정해지므로 확대, 이동, 창 크기 변경을 그대로 따름
+        - 여백 표시 모드면 원본이 그려지는 영역 안에서 원본 전체 사각형에도 점선을 그려,
+          잘릴 여백의 바깥 경계를 함께 보여 줌
         """
         if not self._frame_outline:
             return
@@ -537,16 +634,39 @@ class FrameCompareCanvas(QOpenGLWidget):
             payload.width(),
             payload.height(),
         )
-        frame = stage_frame_rect(
-            (reference_width, reference_height),
-            self._transform.scale,
-            self._transform.offset_x,
-            self._transform.offset_y,
-            origin_x,
-        )
         painter.setPen(make_outline_pen(self._palette.media_stage_outline))
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRect(stage_outline_rect(frame))
+        painter.drawRect(
+            stage_outline_rect(
+                stage_frame_rect(
+                    (reference_width, reference_height),
+                    self._transform.scale,
+                    self._transform.offset_x,
+                    self._transform.offset_y,
+                    origin_x,
+                )
+            )
+        )
+        original = self._original
+        if not show_original_frame or not self._margin_mode() or original is None:
+            return
+        margin_x, margin_y = self._margin_offset()
+        if original_clip is not None:
+            painter.save()
+            painter.setClipRect(original_clip)
+        painter.drawRect(
+            stage_outline_rect(
+                stage_frame_rect(
+                    (original.width(), original.height()),
+                    self._transform.scale,
+                    self._transform.offset_x + margin_x,
+                    self._transform.offset_y + margin_y,
+                    origin_x,
+                )
+            )
+        )
+        if original_clip is not None:
+            painter.restore()
 
     def _paint_side(self, painter: QPainter, *, allow_gl: bool) -> None:
         half = (self.width() - SIDE_GAP_PX) / 2
@@ -563,7 +683,7 @@ class FrameCompareCanvas(QOpenGLWidget):
             clip=left_clip,
             allow_gl=allow_gl,
         )
-        self._paint_stage_outline(painter, 0.0)
+        self._paint_stage_outline(painter, 0.0, original_clip=left_clip)
         painter.restore()
         right_x = half + SIDE_GAP_PX
         right_clip = QRectF(
@@ -580,7 +700,7 @@ class FrameCompareCanvas(QOpenGLWidget):
             clip=right_clip,
             allow_gl=allow_gl,
         )
-        self._paint_stage_outline(painter, right_x)
+        self._paint_stage_outline(painter, right_x, show_original_frame=False)
         painter.restore()
         painter.fillRect(int(half), 0, SIDE_GAP_PX, self.height(), QColor(self._palette.border_subtle))
 
@@ -619,8 +739,26 @@ class FrameCompareCanvas(QOpenGLWidget):
         )
         painter.restore()
         # - 두 프레임이 같은 사각형에 겹쳐 그려지므로 점선은 나중에 한 번만 그려 양쪽에서 보이게 함
-        self._paint_stage_outline(painter, 0.0)
+        # - 여백 표시 모드의 원본 전체 점선은 원본이 보이는 왼쪽 영역 안에서만 그림
+        self._paint_stage_outline(painter, 0.0, original_clip=left_clip)
         self._paint_divider(painter, divider_x)
+
+    def _payload_layout(
+        self, payload: FramePayload, crop: QRect | None
+    ) -> tuple[float, float, float, float, QRect | None]:
+        """한 장을 그릴 대상 크기, 기준 사각형에서 밀리는 거리, 남길 크롭
+
+        - 여백 표시 모드의 원본은 자르지 않은 전체를 크롭 자리에 맞춰 밀어 그리고,
+          크롭 사각형은 그리기에서 쓰지 않음
+        """
+        if self._margin_mode() and crop is not None:
+            margin_x, margin_y = self._margin_offset()
+            return float(payload.width()), float(payload.height()), margin_x, margin_y, None
+        reference_width, reference_height = self._reference_size(self._original, self._compared) or (
+            payload.width(),
+            payload.height(),
+        )
+        return float(reference_width), float(reference_height), 0.0, 0.0, crop
 
     def _paint_payload(
         self,
@@ -637,10 +775,7 @@ class FrameCompareCanvas(QOpenGLWidget):
         """한 장을 대상 사각형에 그림. GL 지원 재생 프레임은 GPU 셰이더로, 그 밖은 `QPainter`로 그림"""
         if payload is None:
             return
-        reference_width, reference_height = self._reference_size(self._original, self._compared) or (
-            payload.width(),
-            payload.height(),
-        )
+        target_width, target_height, shift_x, shift_y, draw_crop = self._payload_layout(payload, crop)
         if (
             allow_gl
             and payload.frame is not None
@@ -648,10 +783,10 @@ class FrameCompareCanvas(QOpenGLWidget):
             and is_gl_supported_frame(payload.frame)
         ):
             target_widget = QRectF(
-                origin_x + self._transform.offset_x,
-                self._transform.offset_y,
-                reference_width * self._transform.scale,
-                reference_height * self._transform.scale,
+                origin_x + self._transform.offset_x + shift_x,
+                self._transform.offset_y + shift_y,
+                target_width * self._transform.scale,
+                target_height * self._transform.scale,
             )
             painter.beginNativePainting()
             drawn = self._gl_renderer.draw_frame(
@@ -660,7 +795,7 @@ class FrameCompareCanvas(QOpenGLWidget):
                 generation=generation,
                 target=target_widget,
                 clip=clip,
-                crop=crop,
+                crop=draw_crop,
                 widget_width=float(self.width()),
                 widget_height=float(self.height()),
                 dpr=self.devicePixelRatioF(),
@@ -676,13 +811,15 @@ class FrameCompareCanvas(QOpenGLWidget):
         display_scale = self.scale()
         smooth = magnify_paint_smooth(display_scale, self._magnify_filter)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, smooth)
-        painter.translate(origin_x + self._transform.offset_x, self._transform.offset_y)
+        painter.translate(
+            origin_x + self._transform.offset_x + shift_x, self._transform.offset_y + shift_y
+        )
         painter.scale(self._transform.scale, self._transform.scale)
-        target = QRectF(0.0, 0.0, float(reference_width), float(reference_height))
+        target = QRectF(0.0, 0.0, target_width, target_height)
         if payload.frame is not None:
-            self._paint_frame(painter, payload.frame, target, crop)
+            self._paint_frame(painter, payload.frame, target, draw_crop)
         elif payload.image is not None:
-            painter.drawImage(target, payload.image, self._source_rect(payload.image, crop))
+            painter.drawImage(target, payload.image, self._source_rect(payload.image, draw_crop))
         painter.restore()
 
     def _paint_frame(self, painter: QPainter, frame: QVideoFrame, target: QRectF, crop: QRect | None) -> None:
@@ -769,22 +906,25 @@ class FrameCompareCanvas(QOpenGLWidget):
             self.update()
             return
         if self._dragging == "pan" and self._pan_origin is not None:
-            dimensions = self._reference_dimensions()
+            dimensions = self._limit_dimensions()
             if dimensions is None:
                 return
             origin, start_x, start_y = self._pan_origin
-            view_width, view_height = self._view_size()
             self._fit_mode = False
-            self._transform = clamp_transform(
-                ViewTransform(
-                    scale=self._transform.scale,
-                    offset_x=start_x + (point.x() - origin.x()),
-                    offset_y=start_y + (point.y() - origin.y()),
-                ),
-                dimensions[0],
-                dimensions[1],
-                view_width,
-                view_height,
+            self._transform = self._from_full_transform(
+                clamp_transform(
+                    self._to_full_transform(
+                        ViewTransform(
+                            scale=self._transform.scale,
+                            offset_x=start_x + (point.x() - origin.x()),
+                            offset_y=start_y + (point.y() - origin.y()),
+                        )
+                    ),
+                    dimensions[0],
+                    dimensions[1],
+                    *self._view_size(),
+                    min_scale=self._min_scale(),
+                )
             )
             self.update()
             return
@@ -805,24 +945,31 @@ class FrameCompareCanvas(QOpenGLWidget):
         )
 
     def wheelEvent(self, event: QWheelEvent | None) -> None:
-        """커서 아래 지점을 고정한 채 배율을 바꿈"""
+        """커서 아래 지점을 고정한 채 배율을 바꿈
+
+        - 여백 표시 모드에서는 원본 전체 좌표로 바꾼 뒤 화면 변환으로 되돌려,
+          여백 위에서도 같은 지점이 커서 아래에 남음
+        """
         if event is None:
             return
-        dimensions = self._reference_dimensions()
+        dimensions = self._limit_dimensions()
         if dimensions is None:
             return
         cursor_x, cursor_y = self._local_view_point(event.position())
         view_width, view_height = self._view_size()
         self._fit_mode = False
-        self._transform = zoom_around(
-            self._transform,
-            wheel_zoom_factor(event.angleDelta().y()),
-            cursor_x=cursor_x,
-            cursor_y=cursor_y,
-            image_width=dimensions[0],
-            image_height=dimensions[1],
-            view_width=view_width,
-            view_height=view_height,
+        self._transform = self._from_full_transform(
+            zoom_around(
+                self._to_full_transform(self._transform),
+                wheel_zoom_factor(event.angleDelta().y()),
+                cursor_x=cursor_x,
+                cursor_y=cursor_y,
+                image_width=dimensions[0],
+                image_height=dimensions[1],
+                view_width=view_width,
+                view_height=view_height,
+                min_scale=self._min_scale(),
+            )
         )
         self.scale_changed.emit(self.scale())
         self.zoomed_manually.emit()

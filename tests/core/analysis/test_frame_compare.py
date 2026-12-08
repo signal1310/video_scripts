@@ -429,6 +429,58 @@ class CommandTests(_Files):
         )
         self.assertEqual(args[args.index("-vf") + 1], "crop=1216:2160:1312:0")
 
+    def test_full_frame_original_skips_the_crop_filter(self) -> None:
+        """여백까지 보여 줄 때 원본 전체를 추출하고, 끄면 지금처럼 잘라내는지 검증"""
+        crop = ActiveFrame(1216, 2160, 1312, 0)
+        full = FrameSource(key="원본", path="in.mp4", label="원본", crop=crop, full_frame=True)
+        args = build_frame_extract_command(
+            ffmpeg_executable="ffmpeg",
+            source=full,
+            time_sec=2.0,
+            output_path="a.bmp",
+            frame_width=3840,
+            frame_height=2160,
+        )
+        self.assertNotIn("-vf", args)
+        self.assertIsNone(full.extract_crop)
+        cropped = FrameSource(key="원본", path="in.mp4", label="원본", crop=crop)
+        kept = build_frame_extract_command(
+            ffmpeg_executable="ffmpeg",
+            source=cropped,
+            time_sec=2.0,
+            output_path="a.bmp",
+            frame_width=3840,
+            frame_height=2160,
+        )
+        self.assertEqual(kept[kept.index("-vf") + 1], "crop=1216:2160:1312:0")
+
+    def test_original_for_keeps_the_crop_only_for_full_frame_result_comparison(self) -> None:
+        """결과 비교에서만 크롭을 화면 표시용으로 남긴 채 원본 전체 추출로 바꾸는지 검증"""
+        result = result_target("out.mp4", width=1216, height=2160, size_bytes=1024)
+        active = ActiveFrame(1216, 2160, 1312, 0)
+        plan = resolve_compare_plan(
+            source_path=self.make("source.mp4"),
+            width=3840,
+            height=2160,
+            size_bytes=2048,
+            result=result,
+            active_frame=active,
+            result_crop=active,
+        )
+        result_source = plan.target(RESULT_TARGET_KEY)
+        assert result_source is not None
+        old = plan.original_for(result_source)
+        self.assertFalse(old.full_frame)
+        self.assertEqual(old.extract_crop, active)
+        full = plan.original_for(result_source, full_frame=True)
+        self.assertTrue(full.full_frame)
+        self.assertEqual(full.crop, active)
+        self.assertIsNone(full.extract_crop)
+        # - 축소 비교는 두 쪽을 같은 영역으로 맞춰야 하므로 원본 전체 추출로 바꾸지 않음
+        downscale = plan.target("1080p")
+        assert downscale is not None
+        self.assertFalse(plan.original_for(downscale, full_frame=True).full_frame)
+
     def test_plan_keeps_the_result_crop_out_of_full_frame_downscale_originals(self) -> None:
         """결과 비교의 원본 크롭은 결과를 만든 계획에서 오고, 축소 비교는 활성 화면을 쓰는지 검증"""
         result = result_target("out.mp4", width=1216, height=2160, size_bytes=1024)

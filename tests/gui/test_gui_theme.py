@@ -10,15 +10,16 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QColor, QPalette
-from PyQt6.QtWidgets import QApplication, QCheckBox, QWidget
+from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtGui import QAction, QColor, QPalette
+from PyQt6.QtWidgets import QApplication, QCheckBox, QMenu, QWidget
 
 import src.gui.styles.icons as icons_mod
 from src.gui.dialogs.exception_rules_dialog import ExceptionRulesDialog
 from src.gui.help.help_dialog import HelpDialog
 from src.gui.styles.icons import build_svg_xml, get_active_palette, get_icon
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE, ThemePalette
+from src.gui.styles.stylesheet import MENU_HAS_CHECKABLE_PROPERTY, MENU_HAS_ICONS_PROPERTY
 from src.gui.theme import ThemeManager, apply_window_title_bar_theme, build_qpalette, build_stylesheet
 from tests._gui_helpers import GuiTestCase
 
@@ -444,6 +445,35 @@ class TestGUIThemeModule(GuiTestCase):
         ):
             mgr.set_mode(ThemeManager.MODE_SYSTEM)
         self.assertEqual(unset_before_resolve, [True])
+
+    def test_event_filter_sets_the_menu_check_slot_and_still_syncs_title_bars(self) -> None:
+        """메뉴 표시 이벤트는 체크 표시 자리 속성을, 일반 창 표시는 제목 표시줄 테마를 처리하는지 검증"""
+        mgr = ThemeManager()
+        self.addCleanup(mgr.set_mode, mgr.mode)
+        menu = QMenu()
+        self.addCleanup(menu.close)
+        action = QAction("인코딩 지정", menu)
+        action.setCheckable(True)
+        menu.addAction(action)
+
+        show_event = QEvent(QEvent.Type.Show)
+        self.assertFalse(mgr.eventFilter(menu, show_event))
+        self.assertEqual(menu.property(MENU_HAS_CHECKABLE_PROPERTY), "true")
+        self.assertEqual(menu.property(MENU_HAS_ICONS_PROPERTY), "false")
+
+        window = QWidget()
+        self.addCleanup(window.close)
+        with patch("src.gui.theme.apply_window_title_bar_theme") as apply_title:
+            self.assertFalse(mgr.eventFilter(window, QEvent(QEvent.Type.Show)))
+        apply_title.assert_called_once_with(window, mgr.current_palette.is_dark)
+
+        with (
+            patch("src.gui.theme.apply_menu_check_slot") as apply_slot,
+            patch("src.gui.theme.apply_window_title_bar_theme") as apply_title,
+        ):
+            self.assertFalse(mgr.eventFilter(window, QEvent(QEvent.Type.Hide)))
+        apply_slot.assert_not_called()
+        apply_title.assert_not_called()
 
     def test_scheme_change_signal_ignored_while_applying_the_theme(self) -> None:
         """QStyleHints를 바꾸며 올라온 색상 모드 신호로 테마를 다시 계산하지 않는지 검증"""

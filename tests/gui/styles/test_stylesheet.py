@@ -2,6 +2,7 @@
 
 import re
 import unittest
+from unittest import mock
 
 from PyQt6.QtGui import QAction, QColor
 from PyQt6.QtWidgets import QApplication, QLineEdit, QMenu
@@ -12,7 +13,15 @@ from src.gui.styles.qss_dialogs import build_dialogs_qss
 from src.gui.styles.qss_preview import build_preview_qss
 from src.gui.styles.qss_table import build_table_qss
 from src.gui.styles.qss_widgets import build_widgets_qss
-from src.gui.styles.stylesheet import _build_common_qss, build_stylesheet, set_state_property
+from src.gui.styles.stylesheet import (
+    MENU_CHECK_LEFT_PAD_ICON_PX,
+    MENU_HAS_CHECKABLE_PROPERTY,
+    MENU_HAS_ICONS_PROPERTY,
+    _build_common_qss,
+    apply_menu_check_slot,
+    build_stylesheet,
+    set_state_property,
+)
 from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
@@ -93,20 +102,33 @@ class TestStylesheet(GuiTestCase):
         return match.group(1)
 
     def test_menu_check_mark_uses_themed_image_rule(self) -> None:
-        """빌드한 스타일시트의 메뉴 체크 표시가 다크, 라이트 모두 테마 SVG 배경 이미지를 참조하는지 검증"""
+        """빌드한 스타일시트의 메뉴 체크 표시가 다크, 라이트 모두 테마 SVG 배경 이미지를 참조하는지 검증
+
+        - 체크할 항목이 없는 메뉴는 자리를 비우지 않으므로 체크 그림 규칙은 체크 가능 메뉴 선택자에만 있음
+        """
         for palette in (DARK_PALETTE, LIGHT_PALETTE):
             qss = build_stylesheet(palette)
-            checked = self._qss_block(qss, "QMenu::item:checked")
+            base = self._qss_block(qss, "QMenu::item:checked")
+            self.assertIn("background-position: left center;", base)
+            self.assertIn("background-repeat: no-repeat;", base)
+            self.assertNotIn("background-image", base)
+            checked_selector = 'QMenu[hasCheckable="true"]::item:checked'
+            checked = self._qss_block(qss, checked_selector)
             self.assertIn("background-image: url(", checked)
-            self.assertIn(f"check-menu-{MENU_CHECK_MARK_PX}px-{palette.name}.svg", checked)
-            self.assertIn("background-position: left center;", checked)
-            self.assertIn("background-repeat: no-repeat;", checked)
+            self.assertIn(f"-{MENU_CHECK_MARK_PX}px-{palette.name}.svg", checked)
             # - 선택 배경과 비활성 상태에서도 체크 표시가 유지되어야 함
-            for selector in ("QMenu::item:checked:selected", "QMenu::item:checked:disabled"):
+            for selector in (
+                'QMenu[hasCheckable="true"]::item:checked:selected',
+                'QMenu[hasCheckable="true"]::item:checked:disabled',
+            ):
                 self.assertIn("background-image: url(", self._qss_block(qss, selector))
             self.assertIn(
-                f"check-menu-muted-{MENU_CHECK_MARK_PX}px-{palette.name}.svg",
-                self._qss_block(qss, "QMenu::item:checked:disabled"),
+                "check-menu-muted",
+                self._qss_block(qss, 'QMenu[hasCheckable="true"]::item:checked:disabled'),
+            )
+            self.assertIn(
+                f"-{MENU_CHECK_MARK_PX}px-{palette.name}.svg",
+                self._qss_block(qss, 'QMenu[hasCheckable="true"]::item:checked:disabled'),
             )
 
     def test_menu_indicator_is_collapsed_so_icons_keep_the_check_column(self) -> None:
@@ -116,9 +138,66 @@ class TestStylesheet(GuiTestCase):
             indicator = self._qss_block(qss, "QMenu::indicator")
             self.assertIn("width: 0px;", indicator)
             self.assertIn("height: 0px;", indicator)
-            # - 아이콘 자리(26px)와 체크 표시 자리(padding-left 42px)가 겹치지 않아야 함
-            self.assertIn("left: 26px;", self._qss_block(qss, "QMenu::icon"))
-            self.assertIn("padding: 6px 20px 6px 42px;", self._qss_block(qss, "QMenu::item"))
+            # - 아이콘 칸은 원래 자리를 쓰고, 체크 표시 자리는 체크 가능 메뉴의 항목 여백으로만 비움
+            self.assertIn("left: 8px;", self._qss_block(qss, "QMenu::icon"))
+            self.assertIn("padding: 6px 20px 6px 10px;", self._qss_block(qss, "QMenu::item"))
+            self.assertIn(
+                "padding: 6px 20px 6px 32px;",
+                self._qss_block(qss, 'QMenu[hasCheckable="true"]::item'),
+            )
+
+    def test_menu_check_slot_rules_apply_only_to_checkable_menus(self) -> None:
+        """체크 표시 자리 여백과 아이콘 행 그림 규칙이 속성 선택자 아래에만 있는지 검증"""
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            qss = build_stylesheet(palette)
+            slot_item = self._qss_block(
+                qss, f'QMenu[{MENU_HAS_CHECKABLE_PROPERTY}="true"]::item'
+            )
+            self.assertIn("padding: 6px 20px 6px 32px;", slot_item)
+            for state in (":checked", ":checked:selected"):
+                selector = (
+                    f'QMenu[{MENU_HAS_CHECKABLE_PROPERTY}="true"]'
+                    f'[{MENU_HAS_ICONS_PROPERTY}="true"]::item{state}'
+                )
+                self.assertIn(
+                    f"check-menu-icon-l{MENU_CHECK_LEFT_PAD_ICON_PX}px-",
+                    self._qss_block(qss, selector),
+                )
+
+    def test_apply_menu_check_slot_sets_properties_from_menu_actions(self) -> None:
+        """메뉴 내용에 따라 체크 자리 속성이 정해지고 두 번째 호출은 다시 적용하지 않는지 검증"""
+        cases = (
+            ("plain", False, False),
+            ("checkable", True, False),
+            ("icon", False, True),
+            ("both", True, True),
+        )
+        for name, checkable, with_icon in cases:
+            with self.subTest(case=name):
+                menu = QMenu()
+                self.addCleanup(menu.close)
+                action = QAction("항목", menu)
+                action.setCheckable(checkable)
+                if with_icon:
+                    action.setIcon(get_icon("encode-clapper", palette=DARK_PALETTE, size=14))
+                menu.addAction(action)
+
+                apply_menu_check_slot(menu)
+                self.assertEqual(
+                    menu.property(MENU_HAS_CHECKABLE_PROPERTY),
+                    "true" if checkable else "false",
+                )
+                self.assertEqual(
+                    menu.property(MENU_HAS_ICONS_PROPERTY),
+                    "true" if with_icon else "false",
+                )
+
+                # - 두 번째 호출은 이미 맞는 속성을 다시 심지 않음
+                with mock.patch(
+                    "src.gui.styles.stylesheet.set_state_property"
+                ) as set_property:
+                    apply_menu_check_slot(menu)
+                set_property.assert_not_called()
 
     def test_menu_check_mark_renders_on_icon_row_and_plain_row(self) -> None:
         """실제 메뉴를 그려 아이콘 있는 체크 항목과 없는 체크 항목 모두 체크 표시 픽셀이 있는지 검증

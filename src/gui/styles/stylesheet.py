@@ -1,6 +1,6 @@
 """활성 테마 팔레트 기반 PyQt6 전체 QSS 스타일시트 조립 및 공통 규칙 모듈"""
 
-from PyQt6.QtWidgets import QWidget
+from PyQt6.QtWidgets import QMenu, QWidget
 
 from src.gui.constants import FONT_STACK_UI
 from src.gui.styles.icons import (
@@ -33,6 +33,39 @@ def set_state_value(widget: QWidget, name: str, value: str) -> None:
         style.polish(widget)
 
 
+# - 메뉴 항목 글자가 시작하는 기준 여백과, 체크 표시 자리로 더 비워 두는 폭
+MENU_ITEM_PADDING_LEFT_PX: int = 10
+MENU_CHECK_SLOT_PX: int = 22
+# - 체크 표시 그림을 항목 왼쪽에서 오른쪽으로 미는 폭. QSS background-position의 숫자 지정을
+#   Qt가 무시하고 늘 왼쪽에 붙이므로 그림 파일 자체에 이만큼 여백을 넣어 자리를 맞춤
+#   - 아이콘이 없는 메뉴: 항목 여백 다음 자리
+#   - 아이콘이 있는 메뉴: Qt가 아이콘 칸을 따로 비우므로 그 칸을 지난 자리
+MENU_CHECK_LEFT_PAD_PLAIN_PX: int = 13
+MENU_CHECK_LEFT_PAD_ICON_PX: int = 33
+# - 같은 메뉴의 모든 행이 같은 글자 시작 자리를 쓰도록, 체크 가능한 항목이 있는 메뉴에만 켜는 속성
+MENU_HAS_CHECKABLE_PROPERTY: str = "hasCheckable"
+MENU_HAS_ICONS_PROPERTY: str = "hasIcons"
+
+
+def apply_menu_check_slot(menu: QMenu) -> None:
+    """메뉴 내용을 보고 체크 표시 자리 여부 속성을 정해 첫 표시부터 폭과 자리를 맞춤
+
+    - 체크 가능한 항목이 없는 메뉴는 자리를 비우지 않아 이전 배치 그대로 그림
+    - 속성이 바뀌면 스타일을 다시 적용하고 크기를 다시 계산해 첫 페인트부터 맞는 폭을 씀
+    """
+    has_checkable = any(action.isCheckable() for action in menu.actions())
+    has_icons = any(not action.icon().isNull() for action in menu.actions())
+    for name, value in (
+        (MENU_HAS_CHECKABLE_PROPERTY, has_checkable),
+        (MENU_HAS_ICONS_PROPERTY, has_icons),
+    ):
+        expected = "true" if value else "false"
+        if menu.property(name) == expected:
+            continue
+        set_state_property(menu, name, value)
+        menu.adjustSize()
+
+
 def _build_common_qss(p: ThemePalette) -> str:
     """위젯 유형 공통 규칙과 둘 이상 영역이 공유하는 QSS 문자열 반환"""
     up_arrow = resolve_qss_icon_path("chevron-up", p)
@@ -50,6 +83,7 @@ def _build_common_qss(p: ThemePalette) -> str:
         stroke_width=CHECK_QSS_STROKE_WIDTH,
         size=MENU_CHECK_MARK_PX,
         variant="menu",
+        left_pad=MENU_CHECK_LEFT_PAD_PLAIN_PX,
     )
     menu_check_muted_icon = resolve_qss_icon_path(
         "check",
@@ -58,6 +92,25 @@ def _build_common_qss(p: ThemePalette) -> str:
         stroke_width=CHECK_QSS_STROKE_WIDTH,
         size=MENU_CHECK_MARK_PX,
         variant="menu-muted",
+        left_pad=MENU_CHECK_LEFT_PAD_PLAIN_PX,
+    )
+    menu_check_icon_row_icon = resolve_qss_icon_path(
+        "check",
+        p,
+        color=p.accent_blue,
+        stroke_width=CHECK_QSS_STROKE_WIDTH,
+        size=MENU_CHECK_MARK_PX,
+        variant="menu-icon",
+        left_pad=MENU_CHECK_LEFT_PAD_ICON_PX,
+    )
+    menu_check_icon_row_muted_icon = resolve_qss_icon_path(
+        "check",
+        p,
+        color=p.text_muted,
+        stroke_width=CHECK_QSS_STROKE_WIDTH,
+        size=MENU_CHECK_MARK_PX,
+        variant="menu-icon-muted",
+        left_pad=MENU_CHECK_LEFT_PAD_ICON_PX,
     )
     menu_check_rule = (
         f'background-image: url("{menu_check_icon}");' if menu_check_icon else ""
@@ -65,6 +118,16 @@ def _build_common_qss(p: ThemePalette) -> str:
     menu_check_muted_rule = (
         f'background-image: url("{menu_check_muted_icon}");'
         if menu_check_muted_icon
+        else ""
+    )
+    menu_check_icon_row_rule = (
+        f'background-image: url("{menu_check_icon_row_icon}");'
+        if menu_check_icon_row_icon
+        else ""
+    )
+    menu_check_icon_row_muted_rule = (
+        f'background-image: url("{menu_check_icon_row_muted_icon}");'
+        if menu_check_icon_row_muted_icon
         else ""
     )
     return f"""
@@ -325,11 +388,10 @@ QMenu {{
     padding: 4px;
 }}
 QMenu::icon {{
-    /* 체크 표시 자리를 비켜 두어 아이콘과 겹치지 않게 함 */
-    left: 26px;
+    left: 8px;
 }}
 QMenu::item {{
-    padding: 6px 20px 6px 42px;
+    padding: 6px 20px 6px 10px;
     border-radius: 4px;
 }}
 /* 아이콘이 있는 항목에서는 Qt가 체크 표시 자리에 아이콘을 그려 indicator를 아예 그리지 않으므로,
@@ -338,22 +400,37 @@ QMenu::indicator {{
     width: 0px;
     height: 0px;
 }}
+/* 체크 가능한 항목이 있는 메뉴만 아이콘과 글자 사이에 체크 표시 자리를 비워 둠
+   - 체크할 항목이 없는 메뉴는 이 규칙을 받지 않아 글자가 아이콘 바로 뒤에서 시작함
+   - 자리를 비우는 메뉴에서는 체크하지 않은 행도 같은 자리를 비워 글자 시작 자리를 맞춤
+   - 아이콘이 있는 메뉴는 Qt가 아이콘 칸을 따로 비우므로 글자만 그만큼 더 밀려남 */
+QMenu[hasCheckable="true"]::item {{
+    padding: 6px 20px 6px 32px;
+}}
 QMenu::item:checked {{
     color: {p.accent_blue};
     font-weight: 600;
     background-position: left center;
     background-repeat: no-repeat;
+}}
+QMenu[hasCheckable="true"]::item:checked {{
     {menu_check_rule}
 }}
-QMenu::item:checked:selected {{
-    background-position: left center;
-    background-repeat: no-repeat;
+QMenu[hasCheckable="true"]::item:checked:selected {{
     {menu_check_rule}
 }}
-QMenu::item:checked:disabled {{
-    background-position: left center;
-    background-repeat: no-repeat;
+QMenu[hasCheckable="true"]::item:checked:disabled {{
     {menu_check_muted_rule}
+}}
+/* 아이콘 칸을 지난 자리에 체크 표시를 그리려면 그림을 그만큼 더 밀어야 함 */
+QMenu[hasCheckable="true"][hasIcons="true"]::item:checked {{
+    {menu_check_icon_row_rule}
+}}
+QMenu[hasCheckable="true"][hasIcons="true"]::item:checked:selected {{
+    {menu_check_icon_row_rule}
+}}
+QMenu[hasCheckable="true"][hasIcons="true"]::item:checked:disabled {{
+    {menu_check_icon_row_muted_rule}
 }}
 QMenu::item:selected {{
     background-color: {p.bg_selected};

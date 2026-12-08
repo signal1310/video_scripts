@@ -105,6 +105,8 @@
   * `unittest`에서 기준 언어(`ko`)와 추가 언어팩 간 키, 플레이스홀더(`{count}`, `{kbps}` 등) 일치 검증
   * 도입 시 메시지 키 네이밍을 `gui.label.*`, `cui.header.*`(짧은 명사구)와 `tooltip.*`, `desc.*`, `error.*`, `cui.report.*`(존댓말 문장)로 분리
 
+* **(선택) `call_later` 규칙 예외 후보 확인**(2026-12-09): [`exception_rule_row.py`](src/gui/dialogs/exception_rule_row.py)의 `_schedule_focus`가 `QTimer.singleShot(0, self._focus_edit)`를 씀. 지연 호출은 `call_later`로 창 수명에 묶는다는 전역 규칙(`AGENTS.md` 2절)과 어긋나는지 읽어 보고, 어긋나면 `call_later`로 바꾸거나 예외 사유를 주석으로 남김
+
 ## 6. 구조 개편 (모듈 크기)
 
 > `scripts/verify_module_size.py`가 소프트 상한(500줄) 초과와 화이트리스트 기록 대비 증가를 보고하는 모듈입니다. 정확한 줄 수는 스크립트 출력을 기준으로 하고 문서에는 적지 않습니다. 하드 상한은 1000줄입니다.
@@ -235,4 +237,5 @@
   * 역할 경계: `docs/plans/`는 기능 단위의 결정과 순서, 브리지 `queue/`는 워커 브리프(단계 하나)를 맡고 두 층을 합치지 않음
   * 도입 조건: `encode-history`를 두세 번 처리해 점검 항목이 안정되었을 때, 또는 두 번째 계획이 `ready`가 되었을 때
   * 도입할 때 같이 할 일: 스킬 원본은 `.agents/skills/next-plan/SKILL.md`에 쓰고 `python scripts/sync_skills.py --write`로 사본 생성, `README.md` 스킬 표와 `ARCHITECTURE.md` 스킬 목록 갱신, `AGENTS.md` 0.1 문서 지도에 `docs/plans/INDEX.md` 추가(이 줄은 스킬 도입과 별개로 첫 커밋 때 넣어도 됨)
-* **(선택) `INDEX.md` 정합성 검사**: `docs/plans/` 하위 폴더와 `INDEX.md` 표의 계획 이름이 어긋나거나 표의 링크가 끊기면 실패하는 검사를 `verify_hygiene.py`나 `test_metadata_sync`에 추가. 계획이 3개 이상 쌓여 표를 손으로 맞추기 번거로워질 때 도입
+* **(선택) `INDEX.md` 정합성 검사**: `docs/plans/` 하위 폴더와 `INDEX.md` 표의 계획 이름이 어긋나거나 표의 링크가 끊기거나, 각 `PLAN.md` 머리말에 규칙 절, 승인 표, 단계표, 진행 기록 위치 줄이 없거나 적용 범위 경로가 존재하지 않으면 실패하는 검사를 `verify_hygiene.py`나 `test_metadata_sync`에 추가. 계획이 3개 이상 쌓여 표를 손으로 맞추기 번거로워질 때 도입
+* **(추후) 계획 규칙 자동 안내 스크립트(`scripts/`에 신설)**: 변경 파일 목록과 `INDEX.md`의 적용 범위를 대조해 `check.ps1` 끝에 "이 변경은 계획 X 범위: 규칙 절 확인" 안내를 출력하고, 검토 담당도 병합 전에 같은 안내를 받게 함. 규칙에 ID와 적용 조건 태그(`gui`, `용어`, `실측`)를 붙이는 방안은 계획 규칙이 둘 이상의 계획에서 쌓인 뒤 검토. 지금은 `PLAN.md` 머리말의 위치 줄, `INDEX.md`의 적용 범위 열, 브리프의 `Plan:` 줄로 시작

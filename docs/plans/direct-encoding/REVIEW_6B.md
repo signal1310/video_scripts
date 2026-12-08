@@ -1001,7 +1001,7 @@ Code map (main ce83dc4, reviewer-read):
 
 1. 7절 기록판이 모두 끝남, `high`와 `medium`은 병합되었거나 사용자가 보류 승인
 2. 사람 확인 항목 중 변경 요청이 남은 것을 큐 항목 번호와 짝지어 목록으로 만들고 큐 에이전트가 처리함
-3. `docs/plans/direct-encoding/PLAN.md` 13.5절 "정기 리뷰 기록"에 `eccf941~<마지막 세션 시작 HEAD>`를 `6b` 전수 대조로 갈음했다고 적음(`U6`)
+3. `docs/plans/REVIEW_LOG.md`에 `eccf941~<마지막 세션 시작 HEAD>`를 `6b` 전수 대조로 갈음했다고 적음(`U6`)
 4. `TODO.md`에 `low` 결함과 실기 확인 항목을 옮김
 5. `check.ps1` 통과와 트리 해시, 메타 문서 커밋은 사용자의 "커밋" 뒤
 

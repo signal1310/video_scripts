@@ -4,10 +4,22 @@
 
 ## 폴더 규칙
 
-- 계획 하나가 `docs/plans/<이름>/` 폴더 하나. `PLAN.md`(결정, 범위, 단계표), 선택으로 `HISTORY.md`(끝난 단계의 구현 기록), `refs/`(조사 결과, 시안 경로, 실측)
+- 계획 하나가 `docs/plans/<이름>/` 폴더 하나. `PLAN.md`(결정, 범위, 단계표), 선택으로 `HISTORY.md`(끝난 단계의 구현 기록), `MEASUREMENTS.md`(실측), `refs/`(조사 결과, 시안 경로)
 - 상태는 폴더를 옮겨 바꾸지 않고 이 표와 `PLAN.md` 머리말에서 바꿈. 끝난 계획만 `docs/plans/done/`으로 폴더째 옮김
-- 단계는 `PLAN.md`의 단계 번호(예: `2-1`)로 부르고, 브리지 브리프 본문에 `계획 이름 + 단계 번호`를 적어 잇는다
-- 이 폴더는 메타 문서이므로 한글을 제외한 ASCII 밖 문자를 쓰지 않고 커밋은 사용자의 "커밋" 지시 뒤에만 함
+- 단계는 `PLAN.md`의 단계 번호(예: `2-1`)로 부르고, 브리지 브리프 본문에 `Plan: <이름> <단계 번호>` 줄을 적어 잇는다
+- 계획 고유 규칙은 그 계획의 규칙 절에만 둠. 적용 범위 열의 경로에 걸리는 파일을 고치면 그 계획 `PLAN.md`의 규칙 절을 먼저 읽고, 브리프에는 `Plan:` 줄과 함께 규칙 절을 먼저 읽으라고 적음
+- 규칙이 둘 이상의 계획에 쓰이면 `AGENTS.md`나 `REVIEW.md`의 전역 규칙으로 올리고 계획서에는 올렸다는 포인터만 남김
+- 정기 리뷰 기록은 계획 하나에 속하지 않으므로 `docs/plans/REVIEW_LOG.md`에 둠
+- 계획서는 메타 문서이므로 워커가 고치지 않고(브리지 `forbiddenFiles`가 `docs/plans/**`를 막음) 검토 담당이 편집함. 한글을 제외한 ASCII 밖 문자를 쓰지 않고 커밋은 사용자의 "커밋" 지시 뒤에만 함
+
+## PLAN.md 공통 구성
+
+메타 문서가 절 번호 대신 이름으로 부를 수 있도록 `PLAN.md` 머리말에 아래 네 가지의 위치를 한 줄로 적음. 해당 없는 항목은 "없음"으로 적음.
+
+- 규칙 절: 그 계획에만 적용되는 작업 규칙
+- 승인 표: 사용자가 승인한 결정과 문구. 수정 금지
+- 단계표: 단계 번호, 상태, 선행 조건, 순서
+- 진행 기록: 완료 커밋과 승인된 편차
 
 ## 상태 값
 
@@ -24,15 +36,16 @@
 
 위에서 아래로 처리하되 `hold`는 막힌 이유가 풀릴 때까지 건너뜀. 순서를 바꿀 때는 표의 줄을 옮김.
 
-| 순서 | 계획 | 상태 | 선행 계획 | 막힌 이유 | 모델 등급 | 다음 한 걸음 |
-|---|---|---|---|---|---|---|
-| 1 | [encode-history](encode-history/PLAN.md) | `deciding` | - | E2, E3 시안 확정. 2-0 조사는 direct-encoding 마무리와 대청소 리팩터링 뒤 | 구현 Sonnet, 2-0 조사 Opus | E2와 E3 시안을 한 파일로 만들어 비교 |
-| 2 | [direct-encoding](direct-encoding/PLAN.md) | `hold` | - | `U4` 기기 재생 확인(사람 확인 대기). `REVIEW_6B.md`는 이 계획의 6b 단계 점검 계획서로 같은 폴더에 둠 | Sonnet | 후속 작업 `size-estimate-ten-bit`(예상 용량이 10비트 출력 설정을 반영하지 않는 한계). 순서 기준은 `PLAN.md` 13.5절 |
-| 3 | [video-engineering-policy](video-engineering-policy/PLAN.md) | `hold` | direct-encoding | 순서와 남은 일은 direct-encoding `PLAN.md` 13.5절 표가 기준. 거의 구현됨 | Sonnet | 남은 항목 확인 후 `done/`으로 이동할지 결정 |
+| 순서 | 계획 | 상태 | 선행 계획 | 적용 범위 | 막힌 이유 | 모델 등급 | 다음 한 걸음 |
+|---|---|---|---|---|---|---|---|
+| 1 | [encode-history](encode-history/PLAN.md) | `deciding` | - | 착수 때 정함(2-0 조사 뒤) | E2, E3 시안 확정. 2-0 조사는 direct-encoding 마무리와 대청소 리팩터링 뒤 | 구현 Sonnet, 2-0 조사 Opus | E2와 E3 시안을 한 파일로 만들어 비교 |
+| 2 | [direct-encoding](direct-encoding/PLAN.md) | `hold` | - | `src/core/encode/**`, `src/service/encode/**`, `src/gui/dialogs/encode_*` | `U4` 기기 재생 확인(사람 확인 대기). `REVIEW_6B.md`는 이 계획의 6b 단계 점검 계획서로 같은 폴더에 둠 | Sonnet | 후속 작업 `size-estimate-ten-bit`(예상 용량이 10비트 출력 설정을 반영하지 않는 한계). 순서 기준은 `PLAN.md` 13.5절 |
+| 3 | [video-engineering-policy](video-engineering-policy/PLAN.md) | `hold` | direct-encoding | `src/core/encode/**`, `scripts/policy_*` | 순서와 남은 일은 direct-encoding `PLAN.md` 13.5절 표가 기준. 거의 구현됨 | Sonnet | 남은 항목 확인 후 `done/`으로 이동할지 결정 |
 
 ## 열 설명
 
 - 선행 계획: 먼저 끝나거나 순서 기준이 되는 계획의 폴더 이름. 없으면 `-`
+- 적용 범위: 이 계획의 규칙 절이 적용되는 경로. 계획이 겹치는 경로는 둘 다 적고, 병합 때 보정함
 - 막힌 이유: 없으면 `-`. 있으면 풀리는 조건을 적음
 - 모델 등급: 구현은 Sonnet, 해석과 설계 조사가 큰 단계는 Opus. Opus가 필요해지거나 불필요해지면 사용자에게 먼저 알림
 - 다음 한 걸음: 시작하면 바로 할 일을 한 줄로

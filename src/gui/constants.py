@@ -91,6 +91,7 @@ COMPACT_VALUE_OFF: str = "false"
 PRESET_DEFAULT: str = "default"
 PRESET_QUALITY: str = "quality"
 PRESET_SPECS: str = "specs"
+PRESET_ENCODE: str = "encode"
 PRESET_ALL: str = "all"
 PRESET_CUSTOM: str = "custom"
 CUSTOM_PRESET_LABEL: str = "사용자 지정"
@@ -98,6 +99,7 @@ COLUMN_PRESETS: dict[str, str] = {
     PRESET_DEFAULT: "기본",
     PRESET_QUALITY: "화질, 해상도",
     PRESET_SPECS: "기술 사양",
+    PRESET_ENCODE: "인코딩",
     PRESET_ALL: "전체",
 }
 
@@ -151,6 +153,7 @@ __all__ = [
     "PRESET_ALL",
     "PRESET_CUSTOM",
     "PRESET_DEFAULT",
+    "PRESET_ENCODE",
     "PRESET_QUALITY",
     "PRESET_SPECS",
     "THRESHOLD_BOUNDS",

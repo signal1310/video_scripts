@@ -17,6 +17,7 @@ from src.gui.constants import (
     COLUMN_PRESETS,
     PRESET_ALL,
     PRESET_DEFAULT,
+    PRESET_ENCODE,
     PRESET_QUALITY,
     PRESET_SPECS,
 )
@@ -183,6 +184,37 @@ class PresetOrderDefinitionTests(unittest.TestCase):
         )
         self.assertNotIn(VideoTableModel.COL_ACTION, order)
 
+    def test_encode_preset_answers_state_decision_reason_result_then_args(self) -> None:
+        """인코딩 프리셋이 인코딩 상태, 판단, 방식과 결과, 소요 시간, FFmpeg 인자 순서인지 검증"""
+        order = PRESET_VISIBLE_ORDERS[PRESET_ENCODE]
+        self.assertEqual(
+            order,
+            (
+                VideoTableModel.COL_NAME,
+                VideoTableModel.COL_ENCODE_STATE,
+                VideoTableModel.COL_ACTION,
+                VideoTableModel.COL_REASON,
+                VideoTableModel.COL_QUALITY_VALUE,
+                VideoTableModel.COL_OUTPUT_RES,
+                VideoTableModel.COL_CODEC,
+                VideoTableModel.COL_SIZE,
+                VideoTableModel.COL_AFTER_SIZE,
+                VideoTableModel.COL_SAVED_SIZE,
+                VideoTableModel.COL_OUT_BITRATE,
+                VideoTableModel.COL_EST_ENCODE_TIME,
+                VideoTableModel.COL_FFMPEG_ARGS,
+            ),
+        )
+        self.assertEqual(len(order), 13)
+        self.assertEqual(
+            hidden_columns_for_preset(PRESET_ENCODE), ALL_COLUMNS - frozenset(order)
+        )
+        self.assertEqual(
+            PRESET_COL_ORDERS[PRESET_ENCODE], order + tuple(
+                col for col in DEFAULT_COL_ORDER if col not in order
+            )
+        )
+
     def test_all_preset_shows_every_column_in_default_order(self) -> None:
         """전체 프리셋이 모든 열을 기본 순서로 보이는 상태로 두는지 검증"""
         self.assertEqual(PRESET_VISIBLE_ORDERS[PRESET_ALL], DEFAULT_COL_ORDER)
@@ -217,6 +249,16 @@ class PresetApplyTests(unittest.TestCase):
         self.assertEqual(_hidden_columns(self.view), hidden_columns_for_preset(PRESET_SPECS))
         self.assertIn(VideoTableModel.COL_CODEC, _visible_columns(self.view))
         self.assertNotIn(VideoTableModel.COL_ACTION, _visible_columns(self.view))
+
+    def test_apply_encode_preset_sets_the_state_first_order(self) -> None:
+        """인코딩 프리셋 기본 배치 적용이 프리셋 순서와 숨김 열을 표에 그대로 반영하는지 검증"""
+        apply_preset_default(self.view, PRESET_ENCODE)
+        self.assertEqual(_visual_columns(self.view), list(PRESET_COL_ORDERS[PRESET_ENCODE]))
+        self.assertEqual(_hidden_columns(self.view), hidden_columns_for_preset(PRESET_ENCODE))
+        visible = _visible_columns(self.view)
+        self.assertEqual(visible, list(PRESET_VISIBLE_ORDERS[PRESET_ENCODE]))
+        self.assertEqual(visible[1], VideoTableModel.COL_ENCODE_STATE)
+        self.assertEqual(visible[-1], VideoTableModel.COL_FFMPEG_ARGS)
 
     def test_unknown_preset_applies_the_default_layout(self) -> None:
         """알 수 없는 프리셋 키를 적용하면 기본 프리셋 배치가 되는지 검증"""
@@ -515,6 +557,26 @@ class LayoutMigrationAndStateTests(unittest.TestCase):
         )
         self.assertEqual(restored.ui.layout, state.ui.layout)
 
+    def test_encode_preset_round_trips_through_the_state_file(self) -> None:
+        """저장된 encode 프리셋 키와 그 배치가 저장 문자열을 거쳐 그대로 복원되는지 검증"""
+        payload = {
+            "ui": {
+                "layout": {
+                    "column_preset": PRESET_ENCODE,
+                    "column_preset_layouts": {
+                        PRESET_ENCODE: '{"version": 2, "columns": {}}',
+                    },
+                }
+            }
+        }
+        state = parse_state_mapping(payload)
+        self.assertEqual(state.ui.layout.column_preset, PRESET_ENCODE)
+        rendered = render_state_jsonc(state)
+        restored = parse_state_mapping(
+            json.loads(strip_jsonc_comments(rendered))
+        )
+        self.assertEqual(restored.ui.layout, state.ui.layout)
+
     def test_missing_and_unknown_preset_state_falls_back_to_defaults(self) -> None:
         """새 키가 없는 저장 파일과 알 수 없는 프리셋 키가 기본값으로 정규화되는지 검증"""
         legacy = parse_state_mapping({"ui": {"layout": {"table_header_state": "legacy"}}})
@@ -592,6 +654,29 @@ class PresetUserLayoutWindowTests(GuiTestCase):
         self.assertEqual(_visual_columns(view), user_order)
         self.assertEqual(mw._app_state.ui.layout.column_preset, PRESET_DEFAULT)
         self.assertEqual(mw.filter_bar.btn_column_preset.text(), "열: 기본")
+
+    def test_encode_preset_keeps_other_preset_layouts_and_resets_to_its_order(self) -> None:
+        """인코딩 프리셋을 거쳐 다른 프리셋으로 돌아오면 그 프리셋 사용자 배치가 복원되고 초기화는 인코딩 순서로 되돌리는지 검증"""
+        mw = self._build_window()
+        view = mw.table_view
+        mw.table_display.apply_preset(PRESET_SPECS)
+        self._edit_layout(view, VideoTableModel.COL_SIZE, 1)
+        specs_user_order = _visual_columns(view)
+
+        mw.table_display.apply_preset(PRESET_ENCODE)
+        self.assertEqual(_visual_columns(view), list(PRESET_COL_ORDERS[PRESET_ENCODE]))
+        self.assertEqual(mw.filter_bar.btn_column_preset.text(), "열: 인코딩")
+        self.assertFalse(view.isColumnHidden(VideoTableModel.COL_FFMPEG_ARGS))
+        self.assertTrue(view.isColumnHidden(VideoTableModel.COL_WIDTH))
+
+        self._edit_layout(view, VideoTableModel.COL_FFMPEG_ARGS, 1)
+        self.assertTrue(mw.menu.act_reset_column_preset.isEnabled())
+        mw.menu.act_reset_column_preset.trigger()
+        self.assertEqual(_visual_columns(view), list(PRESET_COL_ORDERS[PRESET_ENCODE]))
+        self.assertNotIn(PRESET_ENCODE, mw._app_state.ui.layout.column_preset_layouts)
+
+        mw.table_display.apply_preset(PRESET_SPECS)
+        self.assertEqual(_visual_columns(view), specs_user_order)
 
     def test_switching_presets_keeps_a_user_resized_shared_width(self) -> None:
         """프리셋 A의 순서를 바꾼 뒤 프리셋 B에서 열 폭을 조절하고 A로 돌아오면 순서는 복원되고 폭은 공용으로 유지되는지 검증"""

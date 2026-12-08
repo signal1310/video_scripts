@@ -10,6 +10,7 @@ from src.gui.constants import (
     PRESET_ALL,
     PRESET_CUSTOM,
     PRESET_DEFAULT,
+    PRESET_ENCODE,
     PRESET_QUALITY,
     PRESET_SPECS,
 )
@@ -60,6 +61,22 @@ _SPECS_VISIBLE_ORDER: tuple[int, ...] = (
     VideoTableModel.COL_SIZE,
     VideoTableModel.COL_AFTER_SIZE,
 )
+# - 인코딩 프리셋은 지금의 인코딩 상태, 인코딩 여부와 이유, 방식과 결과, 소요 시간, 실제 FFmpeg 인자 순서
+_ENCODE_VISIBLE_ORDER: tuple[int, ...] = (
+    VideoTableModel.COL_NAME,
+    VideoTableModel.COL_ENCODE_STATE,
+    VideoTableModel.COL_ACTION,
+    VideoTableModel.COL_REASON,
+    VideoTableModel.COL_QUALITY_VALUE,
+    VideoTableModel.COL_OUTPUT_RES,
+    VideoTableModel.COL_CODEC,
+    VideoTableModel.COL_SIZE,
+    VideoTableModel.COL_AFTER_SIZE,
+    VideoTableModel.COL_SAVED_SIZE,
+    VideoTableModel.COL_OUT_BITRATE,
+    VideoTableModel.COL_EST_ENCODE_TIME,
+    VideoTableModel.COL_FFMPEG_ARGS,
+)
 
 
 def _order_with_rest(visible_order: tuple[int, ...]) -> tuple[int, ...]:
@@ -76,6 +93,7 @@ PRESET_VISIBLE_ORDERS: dict[str, tuple[int, ...]] = {
     PRESET_DEFAULT: _DEFAULT_VISIBLE_ORDER,
     PRESET_QUALITY: _QUALITY_VISIBLE_ORDER,
     PRESET_SPECS: _SPECS_VISIBLE_ORDER,
+    PRESET_ENCODE: _ENCODE_VISIBLE_ORDER,
     PRESET_ALL: DEFAULT_COL_ORDER,
 }
 # - 모든 프리셋이 28개 열의 전체 순서를 가지므로 순서 적용 때 누락 열이 생기지 않음
@@ -83,6 +101,7 @@ PRESET_COL_ORDERS: dict[str, tuple[int, ...]] = {
     PRESET_DEFAULT: DEFAULT_COL_ORDER,
     PRESET_QUALITY: _order_with_rest(_QUALITY_VISIBLE_ORDER),
     PRESET_SPECS: _order_with_rest(_SPECS_VISIBLE_ORDER),
+    PRESET_ENCODE: _order_with_rest(_ENCODE_VISIBLE_ORDER),
     PRESET_ALL: DEFAULT_COL_ORDER,
 }
 PRESET_VISIBLE_COLS: dict[str, frozenset[int]] = {

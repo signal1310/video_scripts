@@ -257,7 +257,7 @@ class TestGUIWindowMenus(GuiWindowTestCase):
         menu = mw.menu
         self.assertEqual(
             [act.text() for act in menu.preset_menu.actions() if not act.isSeparator()],
-            ["기본", "화질, 해상도", "기술 사양", "전체", "이 프리셋을 기본 배치로 되돌리기"],
+            ["기본", "화질, 해상도", "기술 사양", "인코딩", "전체", "이 프리셋을 기본 배치로 되돌리기"],
         )
         menu._preset_actions["specs"].trigger()
         self.assertTrue(menu._preset_actions["specs"].isChecked())

@@ -23,6 +23,7 @@ from src.gui.constants import (
     COMPACT_PROPERTY,
     PRESET_CUSTOM,
     PRESET_DEFAULT,
+    PRESET_ENCODE,
     PRESET_QUALITY,
     PRESET_SPECS,
     preset_label,
@@ -221,16 +222,18 @@ class BadgeColumnWidthTests(unittest.TestCase):
 
 
 class ColumnPresetTests(unittest.TestCase):
-    """열 프리셋 4종의 숨김 열 계산, 라벨, 현재 상태 감지를 검증"""
+    """열 프리셋 5종의 숨김 열 계산, 라벨, 현재 상태 감지를 검증"""
 
-    def test_presets_cover_four_korean_labels(self) -> None:
+    def test_presets_cover_five_korean_labels(self) -> None:
         self.assertEqual(COLUMN_PRESETS, {
             PRESET_DEFAULT: "기본",
             PRESET_QUALITY: "화질, 해상도",
             PRESET_SPECS: "기술 사양",
+            PRESET_ENCODE: "인코딩",
             PRESET_ALL: "전체",
         })
         self.assertEqual(preset_label(PRESET_SPECS), "기술 사양")
+        self.assertEqual(preset_label(PRESET_ENCODE), "인코딩")
         self.assertEqual(preset_label(PRESET_CUSTOM), "사용자 지정")
         self.assertEqual(preset_label("unknown"), "사용자 지정")
 

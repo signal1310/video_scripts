@@ -33,10 +33,11 @@ DEFAULT_GROUP_BY: str = GROUP_BY_NONE
 # - 접힌 그룹 이름 저장 상한. 그룹 수가 많은 폴더에서 상태 파일이 비대해지지 않게 함
 MAX_COLLAPSED_GROUP_LABELS: int = 500
 
-# - 열 프리셋 키: 기본, 화질/해상도, 기술 사양, 전체. GUI 상수와 저장 검증이 같은 값을 씀
+# - 열 프리셋 키: 기본, 화질/해상도, 기술 사양, 인코딩, 전체. GUI 상수와 저장 검증이 같은 값을 씀
 COLUMN_PRESET_DEFAULT: str = "default"
 COLUMN_PRESET_QUALITY: str = "quality"
 COLUMN_PRESET_SPECS: str = "specs"
+COLUMN_PRESET_ENCODE: str = "encode"
 COLUMN_PRESET_ALL: str = "all"
 DEFAULT_COLUMN_PRESET: str = COLUMN_PRESET_DEFAULT
 VALID_COLUMN_PRESETS: tuple[str, ...] = (
@@ -44,6 +45,7 @@ VALID_COLUMN_PRESETS: tuple[str, ...] = (
     COLUMN_PRESET_QUALITY,
     COLUMN_PRESET_SPECS,
     COLUMN_PRESET_ALL,
+    COLUMN_PRESET_ENCODE,
 )
 
 DEFAULT_THEME_MODE: str = "system"
@@ -232,7 +234,7 @@ class UiLayoutState:
     column_preset: str = field(
         default=DEFAULT_COLUMN_PRESET,
         metadata=setting_meta(
-            '마지막으로 적용한 열 프리셋: "default" | "quality" | "specs" | "all"'
+            '마지막으로 적용한 열 프리셋: "default" | "quality" | "specs" | "encode" | "all"'
         ),
     )
     column_preset_layouts: dict[str, str] = field(

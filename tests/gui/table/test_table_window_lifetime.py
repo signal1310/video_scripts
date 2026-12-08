@@ -80,7 +80,7 @@ class TableChildWidgetLifetimeTests(GuiTestCase):
         with patch.object(QMenu, "exec", new=lambda menu, *_a: None):
             for _ in range(_ROUNDS):
                 show_header_context_menu(self.view, QPoint(0, 0))
-                show_row_context_menu(self.view, QPoint(3, 3), self.ev, [self.ev], [], [])
+                show_row_context_menu(self.view, QPoint(3, 3), self.ev, [self.ev], [])
         _flush_deferred_deletes()
         self.assertLessEqual(len(self.view.findChildren(QMenu)), _MAX_LEFT_OVER)
 

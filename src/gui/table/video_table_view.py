@@ -996,5 +996,5 @@ class VideoTableView(QTableView):
             e.video.filename == clicked_ev.video.filename for e in selected_evals
         )
         targets = selected_evals if in_selection else [clicked_ev]
-        to_add, to_remove = self._split_exception_stems(targets)
-        show_row_context_menu(self, pos, clicked_ev, targets, to_add, to_remove)
+        _, to_remove = self._split_exception_stems(targets)
+        show_row_context_menu(self, pos, clicked_ev, targets, to_remove)

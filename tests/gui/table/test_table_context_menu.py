@@ -117,10 +117,6 @@ class _Host(QWidget):
         self.calls.append(("paths", evals))
         return 0
 
-    def add_selected_to_exceptions(self, evals: list[VideoEvaluation] | None = None) -> int:
-        self.calls.append(("add_exc", evals))
-        return 0
-
     def remove_selected_from_exceptions(self, evals: list[VideoEvaluation] | None = None) -> int:
         self.calls.append(("remove_exc", evals))
         return 0
@@ -251,13 +247,13 @@ class TestRowContextMenu(unittest.TestCase):
         self.clicked = make_eval(make_video(filename="clicked.mp4"))
         self.other = make_eval(make_video(filename="other.mp4"))
 
-    def _row_menu(self, targets: list[VideoEvaluation], *, to_add: list[str], to_remove: list[str]) -> dict[str, QAction]:
-        return _capture(lambda: show_row_context_menu(self.host, QPoint(3, 3), self.clicked, targets, to_add, to_remove))
+    def _row_menu(self, targets: list[VideoEvaluation], *, to_remove: list[str]) -> dict[str, QAction]:
+        return _capture(lambda: show_row_context_menu(self.host, QPoint(3, 3), self.clicked, targets, to_remove))
 
     def test_single_target_uses_singular_labels_and_forwards_calls(self) -> None:
         """대상이 1개면 단수 문구를 쓰고 각 항목이 대상 목록, 클릭한 행을 호스트에 전달함을 검증"""
         targets = [self.clicked]
-        actions = self._row_menu(targets, to_add=["clicked"], to_remove=[])
+        actions = self._row_menu(targets, to_remove=[])
         self.assertEqual(
             list(actions),
             [
@@ -269,7 +265,6 @@ class TestRowContextMenu(unittest.TestCase):
                 "선택 파일명 복사",
                 "선택 전체 경로 복사",
                 _FFMPEG_COPY_SINGLE,
-                "선택 항목 예외 규칙에 추가",
                 ENCODE_DESIGNATION_LABEL,
                 ENCODE_EXCLUDE_LABEL,
                 MANUAL_TARGET_MENU_TITLE,
@@ -294,7 +289,6 @@ class TestRowContextMenu(unittest.TestCase):
                 ("reveal", self.clicked),
                 ("names", targets),
                 ("paths", targets),
-                ("add_exc", targets),
                 ("clear_all", None),
             ],
         )
@@ -302,7 +296,7 @@ class TestRowContextMenu(unittest.TestCase):
     def test_multiple_targets_use_counts_and_removal_entry(self) -> None:
         """대상이 여러 개면 개수를 문구에 넣고, 제거할 키워드가 있을 때만 제거 항목이 나타남을 검증"""
         targets = [self.clicked, self.other]
-        actions = self._row_menu(targets, to_add=["a", "b"], to_remove=["c", "d", "e"])
+        actions = self._row_menu(targets, to_remove=["c", "d", "e"])
         self.assertEqual(
             list(actions),
             [
@@ -314,7 +308,6 @@ class TestRowContextMenu(unittest.TestCase):
                 "선택한 2개 파일명 복사",
                 "선택한 2개 전체 경로 복사",
                 _FFMPEG_COPY_MULTI,
-                "선택한 2개 항목을 예외 규칙에 추가",
                 "선택한 3개 항목을 예외 규칙에서 제거",
                 ENCODE_DESIGNATION_LABEL,
                 ENCODE_EXCLUDE_LABEL,
@@ -328,9 +321,12 @@ class TestRowContextMenu(unittest.TestCase):
         actions["선택한 3개 항목을 예외 규칙에서 제거"].trigger()
         self.assertEqual(self.host.calls, [("remove_exc", targets)])
 
-        only_remove = self._row_menu([self.clicked], to_add=[], to_remove=["c"])
-        self.assertIn("선택 항목 예외 규칙에서 제거", only_remove)
-        self.assertFalse([text for text in only_remove if "추가" in text])
+        # - 예외 규칙이 아닌 행을 우클릭해도 추가 항목은 나오지 않고, 예외 규칙 행만 제거 항목을 받음
+        not_exception = self._row_menu([self.clicked], to_remove=[])
+        self.assertFalse([text for text in not_exception if "예외 규칙" in text])
+        exception_row = self._row_menu([self.clicked], to_remove=["c"])
+        self.assertIn("선택 항목 예외 규칙에서 제거", exception_row)
+        self.assertFalse([text for text in exception_row if "추가" in text])
 
     def test_crop_exclusion_check_reflects_selection_and_toggles(self) -> None:
         """잘라내기 제외 체크가 선택 영상의 저장 상태를 따르고 전환을 모델에 넘기는지 검증"""
@@ -341,12 +337,12 @@ class TestRowContextMenu(unittest.TestCase):
             toggle_crop_exclusion=lambda evals, excluded: calls.append((list(evals), excluded)),
         )
         self.host.table_model.apply_frame_snapshot(crop_excluded=["clicked.mp4"])
-        actions = self._row_menu([self.clicked], to_add=[], to_remove=[])
+        actions = self._row_menu([self.clicked], to_remove=[])
         self.assertTrue(actions["여백 잘라내기 제외"].isChecked())
         actions["여백 잘라내기 제외"].trigger()
         self.assertEqual(calls, [([self.clicked], False)])
 
-        mixed = self._row_menu([self.clicked, self.other], to_add=[], to_remove=[])
+        mixed = self._row_menu([self.clicked, self.other], to_remove=[])
         self.assertFalse(mixed["여백 잘라내기 제외"].isChecked())
 
     def test_ffmpeg_copy_entry_is_enabled_from_selection_without_planning(self) -> None:
@@ -356,7 +352,7 @@ class TestRowContextMenu(unittest.TestCase):
             "planned_command_line",
             side_effect=AssertionError("메뉴 생성 중 예정 명령을 계산하면 안 됩니다"),
         ):
-            actions = self._row_menu([self.clicked, self.other], to_add=[], to_remove=[])
+            actions = self._row_menu([self.clicked, self.other], to_remove=[])
         self.assertTrue(actions[_FFMPEG_COPY_MULTI].isEnabled())
         self.copy_mock.assert_not_called()
 
@@ -365,14 +361,14 @@ class TestRowContextMenu(unittest.TestCase):
 
     def test_ffmpeg_copy_entry_is_disabled_without_targets(self) -> None:
         """선택 영상이 없으면 복사 항목을 비활성화함을 검증"""
-        actions = self._row_menu([], to_add=[], to_remove=[])
+        actions = self._row_menu([], to_remove=[])
         self.assertFalse(actions["선택한 0개 FFmpeg 명령 복사"].isEnabled())
 
     def test_menu_is_not_shown_without_viewport(self) -> None:
         """뷰포트가 없으면 메뉴를 띄우지 않음을 검증"""
         self.host.viewport = lambda: None
         with patch.object(QMenu, "exec") as exec_mock:
-            show_row_context_menu(self.host, QPoint(0, 0), self.clicked, [self.clicked], [], [])
+            show_row_context_menu(self.host, QPoint(0, 0), self.clicked, [self.clicked], [])
         exec_mock.assert_not_called()
 
 
@@ -392,7 +388,7 @@ class TestRowContextMenuCopyFeedback(unittest.TestCase):
 
     def _row_menu(self, targets: list[VideoEvaluation]) -> dict[str, QAction]:
         return _capture(
-            lambda: show_row_context_menu(self.host, QPoint(3, 3), self.clicked, targets, [], [])
+            lambda: show_row_context_menu(self.host, QPoint(3, 3), self.clicked, targets, [])
         )
 
     def test_copy_reports_the_count_through_the_top_level_footer(self) -> None:
@@ -427,7 +423,7 @@ class TestRowCompareEntry(unittest.TestCase):
 
     def _actions(self, targets: list[VideoEvaluation]) -> dict[str, QAction]:
         return _capture(
-            lambda: show_row_context_menu(self.host, QPoint(3, 3), self.clicked, targets, [], [])
+            lambda: show_row_context_menu(self.host, QPoint(3, 3), self.clicked, targets, [])
         )
 
     def test_entry_opens_the_clicked_video_even_with_multiple_selected(self) -> None:
@@ -455,7 +451,7 @@ class TestRowFrameAnalysisEntries(unittest.TestCase):
 
     def _actions(self, targets: list[VideoEvaluation]) -> dict[str, QAction]:
         return _capture(
-            lambda: show_row_context_menu(self.host, QPoint(3, 3), self.clicked, targets, [], [])
+            lambda: show_row_context_menu(self.host, QPoint(3, 3), self.clicked, targets, [])
         )
 
     def test_entries_run_all_selected_videos_with_the_right_mode(self) -> None:
@@ -490,7 +486,7 @@ class TestScaleAlgorithmSubmenu(unittest.TestCase):
     def _submenu(self, targets: list[VideoEvaluation], overrides: dict[str, str]) -> dict[str, QAction]:
         set_scale_override_provider(lambda name: overrides.get(name))
         actions = _capture(
-            lambda: show_row_context_menu(self.host, QPoint(3, 3), targets[0], targets, [], [])
+            lambda: show_row_context_menu(self.host, QPoint(3, 3), targets[0], targets, [])
         )
         submenu = actions[SCALE_ALGORITHM_MENU_TITLE].menu()
         assert submenu is not None
@@ -542,7 +538,7 @@ class TestManualTargetSubmenu(unittest.TestCase):
 
     def _submenu(self, targets: list[VideoEvaluation]) -> dict[str, QAction]:
         actions = _capture(
-            lambda: show_row_context_menu(self.host, QPoint(3, 3), targets[0], targets, [], [])
+            lambda: show_row_context_menu(self.host, QPoint(3, 3), targets[0], targets, [])
         )
         submenu = actions[MANUAL_TARGET_MENU_TITLE].menu()
         assert submenu is not None
@@ -620,7 +616,6 @@ class TestManualTargetSubmenu(unittest.TestCase):
                 excluded,
                 [excluded],
                 [],
-                [],
             )
         )
         exclude = actions[ENCODE_EXCLUDE_LABEL]
@@ -631,6 +626,17 @@ class TestManualTargetSubmenu(unittest.TestCase):
         method, args = self.host.calls[-1]
         payload = cast("tuple[list[VideoEvaluation], str | None]", args)
         self.assertEqual((method, payload[1]), ("manual", ENCODE_EXCLUDE_KEY))
+
+    def test_encode_designation_entries_have_icons(self) -> None:
+        """행 우클릭 메뉴의 인코딩 지정, 인코딩 제외 최상위 항목이 테마 아이콘을 가지는지 검증"""
+        target = make_eval(make_video(filename="a.mp4"))
+        actions = _capture(
+            lambda: show_row_context_menu(self.host, QPoint(3, 3), target, [target], [])
+        )
+        for label in (ENCODE_DESIGNATION_LABEL, ENCODE_EXCLUDE_LABEL):
+            icon = actions[label].icon()
+            self.assertFalse(icon.isNull(), label)
+            self.assertFalse(icon.pixmap(14, 14).isNull(), label)
 
     def test_small_source_disables_only_tiers_it_cannot_shrink_to(self) -> None:
         """박스 안의 원본은 의미 있는 축소 대상이 아니므로 규격만 비활성화하고 축소 안 함, 자동은 유지함을 검증"""

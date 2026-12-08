@@ -41,6 +41,7 @@ from src.gui.menus.manual_target_menu import (
 )
 from src.gui.menus.menu_bar import MainMenuController
 from src.gui.menus.scale_algorithm_menu import fill_scale_algorithm_menu
+from src.gui.styles.icons import get_active_palette
 from src.gui.table.column_layout_state import capture_column_state, restore_column_state
 from src.gui.table.table_clear_all_hook import clear_all_hook_of
 from src.gui.table.table_context_menu import apply_scale_algorithm
@@ -303,7 +304,11 @@ class ShortcutsController:
             note_encode_replacement=True,
         )
         actions = build_encode_designation_actions(
-            menu, evals, self.trigger_manual_target, shortcuts=self._effective
+            menu,
+            evals,
+            self.trigger_manual_target,
+            get_active_palette(),
+            shortcuts=self._effective,
         )
         anchor = menu.actions()[0] if menu.actions() else None
         for act in actions.values():

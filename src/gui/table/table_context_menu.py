@@ -132,12 +132,6 @@ class TableContextHost(Protocol):
         """대상 영상 전체 경로 클립보드 복사"""
         ...
 
-    def add_selected_to_exceptions(
-        self, evals: list[VideoEvaluation] | None = None
-    ) -> int:
-        """대상 영상 예외 규칙 추가"""
-        ...
-
     def remove_selected_from_exceptions(
         self, evals: list[VideoEvaluation] | None = None
     ) -> int:
@@ -262,10 +256,9 @@ def show_row_context_menu(
     pos: QPoint,
     clicked_ev: VideoEvaluation,
     targets: list[VideoEvaluation],
-    to_add: list[str],
     to_remove: list[str],
 ) -> None:
-    """테이블 행 우클릭 시 재생, 화질 비교, 화질 분석, 탐색기 열기, 복사, 예외 규칙 토글, 출력 해상도 지정 메뉴 표시"""
+    """테이블 행 우클릭 시 재생, 화질 비교, 화질 분석, 탐색기 열기, 복사, 예외 규칙 제거, 출력 해상도 지정 메뉴 표시"""
     count = len(targets)
     p = get_active_palette()
     parent_widget = view if isinstance(view, QWidget) else None
@@ -335,17 +328,6 @@ def show_row_context_menu(
     #   복사할 때 화면 스레드에서 계산하며, 캐시가 빈 행만 그때 확인함
     copy_commands.setEnabled(count > 0)
 
-    if to_add:
-        add_n = len(to_add)
-        add_menu_action(
-            menu,
-            "선택 항목 예외 규칙에 추가"
-            if add_n == 1
-            else f"선택한 {add_n}개 항목을 예외 규칙에 추가",
-            lambda: view.add_selected_to_exceptions(targets),
-            icon_name="ban",
-            palette=p,
-        )
     if to_remove:
         rem_n = len(to_remove)
         add_menu_action(
@@ -360,7 +342,7 @@ def show_row_context_menu(
 
     menu.addSeparator()
     designation_actions = build_encode_designation_actions(
-        menu, targets, lambda value: view.set_manual_target_for(targets, value)
+        menu, targets, lambda value: view.set_manual_target_for(targets, value), p
     )
     for act in designation_actions.values():
         menu.addAction(act)

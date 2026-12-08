@@ -118,6 +118,20 @@ class SelectionActionsTests(unittest.TestCase):
             any(a.isChecked() for a in self.actions.encode_designation_actions.values())
         )
 
+    def test_encode_designation_menu_bar_actions_keep_labels_and_icons(self) -> None:
+        """메뉴 막대의 두 항목이 체크 가능한 문구와 테마 아이콘 등록을 그대로 유지하는지 검증
+
+        - 메뉴 막대 아이콘은 창 생성 뒤 테마 적용 단계에서 등록 목록으로 입히므로 등록 상태를 확인
+        """
+        for value, label, icon_name in (
+            (ENCODE_DESIGNATION_KEY, ENCODE_DESIGNATION_LABEL, "encode-clapper"),
+            (ENCODE_EXCLUDE_KEY, ENCODE_EXCLUDE_LABEL, "ban"),
+        ):
+            action = self.actions.encode_designation_actions[value]
+            self.assertEqual(action.text(), label)
+            self.assertTrue(action.isCheckable())
+            self.assertIn((action, icon_name), self.ctx.icon_targets)
+
     def test_sync_shows_the_assigned_shortcut_key(self) -> None:
         """단축키를 배정하면 두 최상위 항목 문구에 탭 뒤 키가 붙는지 검증"""
         sync_encode_designation_actions(

@@ -54,11 +54,10 @@ class VideoTableViewActionTests(GuiTestCase):
             self.view._on_context_menu(self._row_center(0))
 
         menu.assert_called_once()
-        view, _pos, clicked, targets, to_add, to_remove = menu.call_args.args
+        view, _pos, clicked, targets, to_remove = menu.call_args.args
         self.assertIs(view, self.view)
         self.assertEqual(clicked.video.filename, _EXISTING)
         self.assertEqual([ev.video.filename for ev in targets], [_EXISTING])
-        self.assertEqual(to_add, ["keep"])
         self.assertEqual(to_remove, [])
 
     def test_row_context_menu_ignores_empty_space_and_missing_root(self) -> None:

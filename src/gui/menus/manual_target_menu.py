@@ -19,6 +19,8 @@ from src.core.resolution_tiers import (
     is_meaningful_downscale,
 )
 from src.core.smart_action import SmartAction
+from src.gui.styles.icons import get_icon
+from src.gui.styles.palettes import ThemePalette
 
 MANUAL_TARGET_MENU_TITLE: str = "출력 해상도 지정"
 MANUAL_TARGET_AUTO_LABEL: str = "자동"
@@ -48,6 +50,12 @@ FRAME_CANDIDATES_TIP: str = (
     "후보가 없거나 예외 규칙, HDR 영상은 건너뜁니다."
 )
 _SEPARATOR_BEFORE_VALUE: str = RESOLUTION_TIERS[-1].key
+_MENU_ICON_SIZE: int = 14
+# - 메뉴 막대 항목(menu_selection)과 같은 아이콘을 씀. 인코딩 지정은 단축키 그룹 `encode_designation`과 같은 아이콘
+_DESIGNATION_ICONS: dict[str, str] = {
+    ENCODE_DESIGNATION_KEY: "encode-clapper",
+    ENCODE_EXCLUDE_KEY: "ban",
+}
 _EXCEPTION_BLOCK_TEXT: str = "예외 규칙 대상이라 처리하지 않습니다."
 _HDR_BLOCK_TEXT: str = "HDR 영상은 색 정보 보호를 위해 처리하지 않습니다."
 _NO_MEANINGFUL_DOWNSCALE_TEXT: str = "선택한 영상 중 이 규격으로 의미 있게 축소되는 영상이 없습니다."
@@ -243,6 +251,7 @@ def build_encode_designation_actions(
     menu: QMenu,
     evals: Sequence[VideoEvaluation],
     on_select: Callable[[str | None], object],
+    palette: ThemePalette,
     *,
     shortcuts: Mapping[str, str] | None = None,
 ) -> dict[str, QAction]:
@@ -250,12 +259,13 @@ def build_encode_designation_actions(
 
     - 두 값은 영상 하나에 하나만 저장되므로 하위 메뉴가 아니라 같은 높이의 체크 항목으로 둠
     - 실행은 컨트롤러의 request 토글을 그대로 거치므로 하위 메뉴 항목과 같은 진입점을 씀
+    - 아이콘은 팔레트를 받아 테마를 따르고, 체크 표시는 Qt 기본 표시를 그대로 씀
     """
     keys = shortcuts or {}
     actions: dict[str, QAction] = {}
     for option in encode_designation_options(evals):
         assert option.value is not None
-        act = QAction(menu)
+        act = QAction(get_icon(_DESIGNATION_ICONS[option.value], palette=palette, size=_MENU_ICON_SIZE), "", menu)
         act.setCheckable(True)
         apply_encode_designation_action(act, option, keys.get(manual_target_action_id(option.value), ""))
         act.triggered.connect(lambda _checked=False, v=option.value: on_select(v))

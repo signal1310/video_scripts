@@ -8,12 +8,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QBuffer, QIODevice
 from PyQt6.QtGui import QImage
-from PyQt6.QtWidgets import QApplication, QLabel, QToolButton, QWidget
+from PyQt6.QtWidgets import QApplication, QLabel, QWidget
 
 from src.core.analysis.frame_analysis import TierScore
 from src.core.analysis.frame_compare import ComparePlan, FrameSource, resolve_compare_plan, result_target
 from src.gui.dialogs import frame_compare_layout as layout
 from src.gui.dialogs import frame_compare_meta as compare_meta
+from src.gui.widgets.label_value_button import LabelValueButton
 from src.service.frame_compare_decoder import DecodedFrame
 from tests._gui_helpers import GuiTestCase
 
@@ -73,7 +74,9 @@ class SyncTests(GuiTestCase):
         stage = layout.build_stage(self.parent, lambda _scale: None, lambda _side: None)
         self.addCleanup(stage.overlay.deleteLater)
         self.canvas = stage.canvas
-        self.target_button = QToolButton(self.parent)
+        self.target_button = LabelValueButton(
+            layout.TARGET_LABEL_TEXT, icon_size=layout.ICON_SIZE, min_height=layout.BUTTON_SIZE, parent=self.parent
+        )
         self.addCleanup(self.target_button.deleteLater)
         self.score_label = compare_meta.build_score_label(self.parent)
         self.addCleanup(self.score_label.deleteLater)
@@ -91,7 +94,7 @@ class SyncTests(GuiTestCase):
         self.assertEqual(self.meta.original.toolTip(), "원본 파일: a.mp4")
         self.assertEqual(self.meta.target.text(), "인코딩 결과 1920x1080 1 KB")
         self.assertEqual(self.meta.target.toolTip(), "결과 파일: b.mp4")
-        self.assertEqual(self.target_button.text(), "비교: 인코딩 결과")
+        self.assertEqual(self.target_button.value_label.text(), "인코딩 결과")
         self.assertEqual(self.canvas._left_label.text(), "원본")
         self.assertEqual(self.canvas._right_label.text(), "인코딩 결과")
 

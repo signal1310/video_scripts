@@ -2,13 +2,15 @@
 
 import os
 import unittest
+from collections.abc import Callable
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
+from PyQt6.QtCore import QEvent, QPoint, QPointF, QSize, Qt
 from PyQt6.QtGui import QColor, QImage, QKeyEvent, QMouseEvent
-from PyQt6.QtWidgets import QApplication, QWidget
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication, QToolButton, QWidget
 
 from src.core.analysis.frame_compare import resolve_compare_plan, result_target
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
@@ -16,10 +18,14 @@ from src.gui.dialogs import frame_compare_layout as layout
 from src.gui.dialogs.frame_compare_canvas import MODE_SIDE, MODE_SPLIT, MODE_TOGGLE
 from src.gui.dialogs.frame_compare_meta import sync_target_labels
 from src.gui.dialogs.frame_compare_top_bar import TOP_HOTZONE_PX, CompareTopBar
+from src.gui.styles.icons import get_icon
 from src.gui.styles.palettes import LIGHT_PALETTE
+from src.gui.widgets.label_value_button import PADDING_X_PX, PADDING_Y_PX
 from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
+# - PyQt6 스텁이 QTest.mouseClick을 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
+_send_mouse_click: Callable[..., None] = QTest.mouseClick
 
 
 def _image() -> QImage:
@@ -278,7 +284,7 @@ class CompareTopBarTests(GuiTestCase):
             on_target=lambda _target: None,
             on_apply_output=lambda: applied.append(True),
         )
-        self.assertEqual(top.output_button.text(), "출력: -")
+        self.assertEqual(top.output_button.value_label.text(), "-")
         self.assertFalse(top.output_button.isEnabled())
         self.assertFalse(top.apply_output_button.isEnabled())
         self.assertEqual(top.apply_output_button.accessibleName(), layout.APPLY_OUTPUT_NAME)
@@ -286,7 +292,7 @@ class CompareTopBarTests(GuiTestCase):
         top.set_output_state(
             "자동 (1080p)", enabled=True, action_enabled=True, tip="열기", action_tip="지정"
         )
-        self.assertEqual(top.output_button.text(), "출력: 자동 (1080p)")
+        self.assertEqual(top.output_button.value_label.text(), "자동 (1080p)")
         self.assertTrue(top.output_button.isEnabled())
         self.assertEqual(top.output_button.toolTip(), "열기")
         self.assertTrue(top.apply_output_button.isEnabled())
@@ -467,10 +473,19 @@ class CompareTopBarTests(GuiTestCase):
         self.assertEqual(self.top.magnify_button.parent(), self.top.zoom_group)
         self.assertEqual(self.top.zoom_input.parent(), self.top.zoom_group)
 
-    def test_labels_separate_the_name_from_the_value_within_a_small_width_budget(self) -> None:
-        """비교, 출력 버튼이 `라벨: 값` 모양이고 늘어난 폭이 콜론 하나 분량 이하인지 검증
+    def _activate_bar_layout(self) -> None:
+        """상단 바를 펼친 폭으로 배치해 자식 위젯의 실제 geometry를 확정"""
+        container_layout = self.top.container.layout()
+        assert container_layout is not None
+        self.top.container.resize(900, self.top.container.sizeHint().height())
+        container_layout.activate()
+        _APP.processEvents()
 
-        - 드롭다운 항목 이름과 눈으로 갈리도록 콜론만 더하고, 상단 바 폭 예산은 거의 그대로 둠
+    def test_label_and_value_are_split_by_a_divider_within_the_width_budget(self) -> None:
+        """값 버튼이 흐린 라벨, 세로 구분선, 접두 없는 값으로 나뉘고 폭 증가가 예산 안인지 검증
+
+        - 라벨은 `비교`, `출력` 한 단어만 두고 값에는 접두를 붙이지 않음
+        - 이전 `비교: ` 콜론 표기보다 버튼 폭이 버튼당 14px 넘게 늘지 않아야 720px 창 예산이 유지됨
         """
         plan = resolve_compare_plan(
             source_path=__file__,
@@ -487,21 +502,69 @@ class CompareTopBarTests(GuiTestCase):
         self.top.set_output_state(
             "자동 (1080p)", enabled=True, action_enabled=True, tip="열기", action_tip="지정"
         )
-        _APP.processEvents()
-        self.assertEqual(self.top.target_button.text(), "비교: 인코딩 결과")
-        self.assertEqual(self.top.output_button.text(), "출력: 자동 (1080p)")
-        label_separator_px = self.top.target_button.fontMetrics().horizontalAdvance(": ")
-        new_target = self.top.target_button.sizeHint().width()
-        new_output = self.top.output_button.sizeHint().width()
-        self.top.target_button.setText(f"비교 {layout.compare_target_name(target)}")
-        self.top.output_button.setText("출력 자동 (1080p)")
-        _APP.processEvents()
-        self.assertLessEqual(
-            new_target - self.top.target_button.sizeHint().width(), label_separator_px
+        self._activate_bar_layout()
+        buttons = (self.top.target_button, self.top.output_button)
+        for button, label, value in zip(
+            buttons, ("비교", "출력"), ("인코딩 결과", "자동 (1080p)"), strict=True
+        ):
+            self.assertEqual(button.name_label.text(), label)
+            self.assertEqual(button.value_label.text(), value)
+            self.assertNotIn(":", button.value_label.text())
+            self.assertEqual(button.text(), "")
+            self.assertIs(button.divider.parentWidget(), button)
+            self.assertGreater(
+                button.divider.geometry().left(), button.name_label.geometry().right()
+            )
+            self.assertLess(
+                button.divider.geometry().left(), button.value_label.geometry().left()
+            )
+            self.assertEqual(button.divider.width(), 1)
+        prefix_width_allowance = 14
+        for button, prefix_value, icon_name in zip(
+            buttons,
+            ("비교: 인코딩 결과", "출력: 자동 (1080p)"),
+            ("eye", "download"),
+            strict=True,
+        ):
+            reference = QToolButton(self.window)
+            reference.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            reference.setIconSize(QSize(layout.ICON_SIZE, layout.ICON_SIZE))
+            reference.setIcon(
+                get_icon(icon_name, color=LIGHT_PALETTE.media_fg, size=layout.ICON_SIZE)
+            )
+            reference.setText(prefix_value)
+            reference.setStyleSheet(
+                f"padding: {PADDING_Y_PX}px {PADDING_X_PX}px;"
+            )
+            self.addCleanup(reference.deleteLater)
+            self.assertLessEqual(
+                button.sizeHint().width() - reference.sizeHint().width(),
+                prefix_width_allowance,
+            )
+
+    def test_clicking_the_dim_label_opens_the_menu(self) -> None:
+        """라벨과 값 위젯이 마우스를 통과시켜 버튼처럼 메뉴를 여는지 검증"""
+        self.top.rebuild_target_menu(
+            resolve_compare_plan(
+                source_path=__file__, width=3840, height=2160, size_bytes=1024
+            )
         )
-        self.assertLessEqual(
-            new_output - self.top.output_button.sizeHint().width(), label_separator_px
-        )
+        self._activate_bar_layout()
+        button = self.top.target_button
+        for child in (button.name_label, button.value_label):
+            self.assertTrue(
+                child.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            )
+            _send_mouse_click(
+                child,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+                QPoint(child.width() // 2, child.height() // 2),
+            )
+            _APP.processEvents()
+            self.assertTrue(self.top.target_menu.isVisible())
+            self.top.close_open_menu()
+            _APP.processEvents()
 
     def test_row1_fits_a_narrow_korean_window(self) -> None:
         """한글 720px 폭 창에서도 1줄 고정 조작이 넘치지 않는지 측정으로 검증(오프스크린은 글자가 네모)

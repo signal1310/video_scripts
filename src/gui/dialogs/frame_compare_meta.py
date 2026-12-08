@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from PyQt6.QtGui import QImage
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QWidget
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 from src.core.analysis.frame_analysis import TierScore
 from src.core.analysis.frame_compare import (
@@ -22,12 +22,8 @@ from src.core.analysis.frame_compare import (
 from src.core.models import ActiveFrame, VideoEvaluation
 from src.core.resolution_tiers import DEFAULT_SCALE_ALGORITHM, RESOLUTION_TIER_BY_KEY
 from src.gui.dialogs.frame_compare_canvas import FrameCompareCanvas
-from src.gui.dialogs.frame_compare_layout import (
-    ORIGINAL_PATH_TIP,
-    RESULT_PATH_TIP,
-    TARGET_LABEL_PREFIX,
-    compare_target_name,
-)
+from src.gui.dialogs.frame_compare_layout import ORIGINAL_PATH_TIP, RESULT_PATH_TIP, compare_target_name
+from src.gui.widgets.label_value_button import LabelValueButton
 from src.service.frame_compare_decoder import DecodedFrame
 
 ROW_SPACING_PX: int = 8
@@ -109,7 +105,7 @@ def sync_position(meta: CompareMeta, position_sec: float) -> None:
 
 def sync_target_labels(
     meta: CompareMeta,
-    target_button: QToolButton,
+    target_button: LabelValueButton,
     canvas: FrameCompareCanvas,
     plan: ComparePlan,
     target: FrameSource,
@@ -122,7 +118,7 @@ def sync_target_labels(
         meta.target.setToolTip(RESULT_PATH_TIP.format(path=target.path))
     else:
         meta.target.setToolTip(target.tooltip)
-    target_button.setText(f"{TARGET_LABEL_PREFIX}{compare_target_name(target)}")
+    target_button.set_value_text(compare_target_name(target))
     canvas.set_labels(plan.original.label, target.label, target.tooltip)
 
 

@@ -347,7 +347,7 @@ class LoadSessionTests(_ViewCase):
     def test_default_target_is_result_and_frames_load(self) -> None:
         self.load()
         self.assertEqual(self.view._top.filename.text(), "video.mp4")
-        self.assertEqual(self.view._top.target_button.text(), "비교: 인코딩 결과")
+        self.assertEqual(self.view._top.target_button.value_label.text(), "인코딩 결과")
         self.assertIn("원본 3840x2160", self.view._top.meta.original.text())
         self.assertIn("인코딩 결과 1920x1080", self.view._top.meta.target.text())
         self.assertEqual(self.view._top.meta.time.text(), "시점 00:10.000")
@@ -456,7 +456,7 @@ class LoadSessionTests(_ViewCase):
         self.assertFalse(self.view._top.score.isHidden())
         self.assertEqual(self.view._top.score.text(), "화질 분석 1080p: VMAF 98.7, SSIM 0.9983")
         self.assertIn("VMAF는 100에 가까울수록", self.view._top.score.toolTip())
-        self.assertEqual(self.view._top.target_button.text(), "비교: 1080p 축소")
+        self.assertEqual(self.view._top.target_button.value_label.text(), "1080p 축소")
 
     def test_plan_without_target_shows_error_overlay(self) -> None:
         plan = ComparePlan(
@@ -486,7 +486,7 @@ class LoadSessionTests(_ViewCase):
         self.view.set_target("1080p")
         _wait(self.view)
         self.assertIn("축소", self.view._top.meta.target.toolTip())
-        self.assertEqual(self.view._top.target_button.text(), "비교: 1080p 축소")
+        self.assertEqual(self.view._top.target_button.value_label.text(), "1080p 축소")
 
     def test_notice_area_starts_below_the_top_inset(self) -> None:
         self.load()
@@ -1237,7 +1237,7 @@ class OutputControlTests(_ViewCase):
     def test_without_a_report_the_output_controls_stay_disabled(self) -> None:
         self.load()
         top = self.view._top
-        self.assertEqual(top.output_button.text(), "출력: -")
+        self.assertEqual(top.output_button.value_label.text(), "-")
         self.assertFalse(top.output_button.isEnabled())
         self.assertEqual(top.output_button.toolTip(), layout.OUTPUT_UNAVAILABLE_TIP)
         self.assertFalse(top.apply_output_button.isEnabled())
@@ -1249,7 +1249,7 @@ class OutputControlTests(_ViewCase):
         """자동 판정 규격을 함께 보이고, 후보 규격과 단축키를 출력 메뉴에 표시하는지 검증"""
         self.load(evaluation=self.evaluation())
         top = self.view._top
-        self.assertEqual(top.output_button.text(), "출력: 자동 (1080p)")
+        self.assertEqual(top.output_button.value_label.text(), "자동 (1080p)")
         labels = [action.text() for action in top.output_menu.actions()]
         marked = [label for label in labels if "(축소 후보)" in label]
         self.assertEqual(len(marked), 1)
@@ -1272,7 +1272,7 @@ class OutputControlTests(_ViewCase):
         top.apply_output_button.click()
         self.assertEqual(self.applied, [(ev, "720p")])
         self.assertEqual(notices, ["출력 해상도 지정: 720p"])
-        self.assertEqual(top.output_button.text(), "출력: 720p")
+        self.assertEqual(top.output_button.value_label.text(), "720p")
         self.assertFalse(top.apply_output_button.isEnabled())
         self.assertEqual(
             top.apply_output_button.toolTip(),
@@ -1290,7 +1290,7 @@ class OutputControlTests(_ViewCase):
         self.assertEqual(
             [value for _ev, value in self.applied], [KEEP_RESOLUTION_KEY, None]
         )
-        self.assertEqual(self.view._top.output_button.text(), "출력: 자동")
+        self.assertEqual(self.view._top.output_button.value_label.text(), "자동")
         self.assertTrue(self.view._top.apply_output_button.isEnabled())
 
     def test_busy_table_keeps_the_previous_value(self) -> None:
@@ -1301,7 +1301,7 @@ class OutputControlTests(_ViewCase):
         self.view.notice_requested.connect(notices.append)
         self.view._top.apply_output_button.click()
         self.assertEqual(notices, [view_module.OUTPUT_BUSY_NOTICE])
-        self.assertEqual(self.view._top.output_button.text(), "출력: 자동 (1080p)")
+        self.assertEqual(self.view._top.output_button.value_label.text(), "자동 (1080p)")
 
     def test_blocked_rows_show_the_reason_and_ignore_the_button(self) -> None:
         self.load(evaluation=self.evaluation(smart_action=SmartAction.PASS_EXCEPTION))
@@ -1318,7 +1318,7 @@ class OutputControlTests(_ViewCase):
     def test_manual_target_value_is_shown_and_disables_the_same_tier(self) -> None:
         self.load(evaluation=self.evaluation(manual_target="720p"))
         self.view.set_target("720p")
-        self.assertEqual(self.view._top.output_button.text(), "출력: 720p")
+        self.assertEqual(self.view._top.output_button.value_label.text(), "720p")
         self.assertFalse(self.view._top.apply_output_button.isEnabled())
         self.assertEqual(
             self.view._top.apply_output_button.toolTip(),
@@ -1359,7 +1359,7 @@ class OutputControlTests(_ViewCase):
 
         self.load(evaluation=self.evaluation(manual_target=ENCODE_DESIGNATION_KEY))
         top = self.view._top
-        self.assertEqual(top.output_button.text(), "출력: 자동 (1080p)")
+        self.assertEqual(top.output_button.value_label.text(), "자동 (1080p)")
         checked = [
             action.text().split("\t")[0]
             for action in top.output_menu.actions()
@@ -1405,7 +1405,7 @@ class OutputControlTests(_ViewCase):
         self.load(evaluation=self.evaluation())
         self.view.set_target("720p")
         self.view._apply_output("720p")
-        self.assertEqual(self.view._top.output_button.text(), "출력: 720p")
+        self.assertEqual(self.view._top.output_button.value_label.text(), "720p")
         updated = make_eval(
             make_video(filename="video.mp4"),
             target_tier=RESOLUTION_TIER_BY_KEY["720p"],
@@ -1414,7 +1414,7 @@ class OutputControlTests(_ViewCase):
             downscale_reason=DownscaleReason.FRAME_ANALYSIS,
         )
         self.view.sync_report(make_report([updated]))
-        self.assertEqual(self.view._top.output_button.text(), "출력: 자동 (720p)")
+        self.assertEqual(self.view._top.output_button.value_label.text(), "자동 (720p)")
         self.assertFalse(self.view._top.apply_output_button.isEnabled())
         self.assertEqual(
             self.view._top.apply_output_button.toolTip(),
@@ -1433,7 +1433,7 @@ class OutputControlTests(_ViewCase):
         self.assertTrue(self.view._top.apply_output_button.isEnabled())
         self.view.sync_evaluation(self.evaluation(manual_target="720p"))
         self.assertFalse(self.view._top.apply_output_button.isEnabled())
-        self.assertEqual(self.view._top.output_button.text(), "출력: 720p")
+        self.assertEqual(self.view._top.output_button.value_label.text(), "720p")
 
 
 class CompareTopBarStateTests(GuiTestCase):

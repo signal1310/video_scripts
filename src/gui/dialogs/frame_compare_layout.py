@@ -34,8 +34,8 @@ TARGET_MENU_TIP: str = (
     "화질 차이가 담겨 있고, 축소 항목은 원본을 그 해상도로 줄였다 되돌린 화면이라 해상도 변화만 흉내 냅니다. "
     "보기만 하며 저장되지 않습니다."
 )
-# - 버튼의 라벨과 현재 값 사이를 콜론으로 갈라 드롭다운 항목 이름과 같은 모양으로 읽히지 않게 함
-TARGET_LABEL_PREFIX: str = "비교: "
+# - 버튼의 라벨과 현재 값을 세로 구분선으로 갈라 드롭다운 항목 이름과 같은 모양으로 읽히지 않게 함
+TARGET_LABEL_TEXT: str = "비교"
 COMPARE_TARGET_LABEL_TEMPLATE: str = "{tier} 축소"
 RESULT_MENU_LABEL_TEMPLATE: str = "{label} ({resolution})"
 
@@ -61,7 +61,7 @@ ZOOM_INPUT_MAX_PERCENT: int = 800
 ZOOM_INPUT_WIDTH_PX: int = 48
 COLLAPSE_TIP: str = "상단 조작 바를 접어 영상을 넓게 봅니다."
 EXPAND_TIP: str = "상단 조작 바를 다시 펼칩니다."
-OUTPUT_LABEL_PREFIX: str = "출력: "
+OUTPUT_LABEL_TEXT: str = "출력"
 OUTPUT_MENU_TIP: str = (
     "이 영상을 인코딩할 해상도를 정합니다. 자동은 화질 분석 판정을 따르고, "
     "규격을 고르면 표에 직접 지정으로 저장됩니다(되돌리기 가능). "

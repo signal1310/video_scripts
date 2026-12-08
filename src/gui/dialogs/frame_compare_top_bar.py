@@ -40,6 +40,7 @@ from src.gui.menus.manual_target_menu import FRAME_CANDIDATE_SUFFIX
 from src.gui.menus.menu_base import enable_menu_tooltips
 from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.styles.palettes import ThemePalette
+from src.gui.widgets.label_value_button import LabelValueButton
 
 TOP_BAR_OBJECT: str = "CompareTopBar"
 OVERLAY_PROPERTY: str = "overlay"
@@ -143,8 +144,8 @@ class CompareTopBar(QObject):
             meta_layout = meta_row.layout()
             if meta_layout is not None:
                 meta_layout.addWidget(self.score)
-        self.target_button, self.target_menu = self._menu_button(
-            "CompareTargetButton", "비교 대상", layout.TARGET_MENU_TIP
+        self.target_button, self.target_menu = self._label_button(
+            "CompareTargetButton", "비교 대상", layout.TARGET_MENU_TIP, layout.TARGET_LABEL_TEXT
         )
         second.addWidget(self.target_button)
         self.arrow_icon = QLabel("", self.container)
@@ -153,8 +154,8 @@ class CompareTopBar(QObject):
         self.arrow_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.arrow_icon.setAccessibleName("비교에서 출력으로")
         second.addWidget(self.arrow_icon)
-        self.output_button, self.output_menu = self._menu_button(
-            "CompareOutputButton", "출력 해상도", layout.OUTPUT_MENU_TIP
+        self.output_button, self.output_menu = self._label_button(
+            "CompareOutputButton", "출력 해상도", layout.OUTPUT_MENU_TIP, layout.OUTPUT_LABEL_TEXT
         )
         second.addWidget(self.output_button)
         self.apply_output_button = QToolButton(self.container)
@@ -286,7 +287,7 @@ class CompareTopBar(QObject):
         action_tip: str,
     ) -> None:
         """출력 해상도 드롭다운 문구와 이 규격으로 지정 버튼의 활성, 툴팁을 맞춤"""
-        self.output_button.setText(f"{layout.OUTPUT_LABEL_PREFIX}{value_text}")
+        self.output_button.set_value_text(value_text)
         self.output_button.setEnabled(enabled)
         self.output_button.setToolTip(tip)
         self.apply_output_button.setEnabled(action_enabled)
@@ -407,7 +408,10 @@ class CompareTopBar(QObject):
         """아이콘과 오버레이 속성 스타일을 현재 팔레트로 맞춤
 
         - 비교 버튼은 `eye`, 출력 버튼은 `download` 아이콘을 앞에 둠(프로토타입 L3 표기)
+        - 라벨과 값의 글자색은 QSS가 아니라 팔레트로 칠하므로 두 버튼에 팔레트를 넘김
         """
+        self.target_button.apply_palette(palette)
+        self.output_button.apply_palette(palette)
         self.target_button.setIcon(
             get_icon("eye", color=palette.media_muted, size=layout.ICON_SIZE)
         )
@@ -510,7 +514,6 @@ class CompareTopBar(QObject):
             "CompareMagnifyButton",
             "확대 표시 방식",
             COMPARE_MAGNIFY_FILTER_TIP,
-            icon_only=True,
         )
         row.addWidget(magnify_button)
         return ZoomGroupParts(group, zoom_buttons, zoom_input, magnify_button, magnify_menu)
@@ -533,31 +536,49 @@ class CompareTopBar(QObject):
         return spin
 
     def _menu_button(
-        self, object_name: str, accessible_name: str, tip: str, *, icon_only: bool = False
+        self, object_name: str, accessible_name: str, tip: str
     ) -> tuple[QToolButton, QMenu]:
-        """드롭다운 메뉴를 여는 버튼과 그 메뉴
+        """글자 없이 아이콘만 보이는 드롭다운 버튼과 그 메뉴
 
-        - `icon_only`면 글자 없이 아이콘만 보이는 버튼으로, 기능 이름은 접근성 이름과 툴팁이 맡음
+        - 기능 이름은 접근성 이름과 툴팁이 맡음
         - 아이콘은 테마 적용 때 `apply_theme`이 팔레트 색으로 다시 그림
         """
         button = QToolButton(self.container)
+        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        button.setFixedSize(layout.BUTTON_SIZE, layout.BUTTON_SIZE)
+        button.setIconSize(QSize(layout.ICON_SIZE, layout.ICON_SIZE))
+        return button, self._attach_menu(button, object_name, accessible_name, tip)
+
+    def _label_button(
+        self, object_name: str, accessible_name: str, tip: str, label: str
+    ) -> tuple[LabelValueButton, QMenu]:
+        """흐린 라벨, 세로 구분선, 현재 값을 담은 드롭다운 버튼과 그 메뉴
+
+        - 라벨과 값의 색을 달리하려면 버튼 글자 하나로는 안 되어 값을 자식 라벨로 나눔
+        """
+        button = LabelValueButton(
+            label,
+            icon_size=layout.ICON_SIZE,
+            min_height=layout.BUTTON_SIZE,
+            parent=self.container,
+        )
+        return button, self._attach_menu(button, object_name, accessible_name, tip)
+
+    def _attach_menu(
+        self, button: QToolButton, object_name: str, accessible_name: str, tip: str
+    ) -> QMenu:
+        """버튼에 이름, 툴팁, 눌림 동작과 메뉴를 붙임"""
         button.setObjectName(object_name)
         button.setToolTip(tip)
         button.setAccessibleName(accessible_name)
         button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
         button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        if icon_only:
-            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-            button.setFixedSize(layout.BUTTON_SIZE, layout.BUTTON_SIZE)
-            button.setIconSize(QSize(layout.ICON_SIZE, layout.ICON_SIZE))
-        else:
-            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         menu = QMenu(button)
         # - 항목 툴팁은 메뉴가 표시를 켜야 보이므로 상단 바 드롭다운 모두 적용
         enable_menu_tooltips(menu)
         button.setMenu(menu)
-        return button, menu
+        return menu
 
     def rebuild_magnify_menu(self, current: str) -> None:
         """확대 표시 방식 네 항목을 다시 채우고 현재 값을 체크

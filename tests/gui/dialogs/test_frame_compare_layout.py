@@ -82,15 +82,13 @@ class TargetNameTests(unittest.TestCase):
         self.assertEqual(layout.compare_target_name(target), "1440p 축소")
         self.assertEqual(layout.compare_target_menu_name(target), "1440p 축소")
 
-    def test_button_prefix_separates_the_label_from_the_value(self) -> None:
-        """버튼 문구가 `라벨: 값` 모양이고 드롭다운 항목 이름은 접두 없이 남는지 검증"""
-        self.assertEqual(layout.TARGET_LABEL_PREFIX, "비교: ")
-        self.assertEqual(layout.OUTPUT_LABEL_PREFIX, "출력: ")
+    def test_label_constants_stay_short_of_the_dropdown_item_names(self) -> None:
+        """버튼 라벨이 접두 없이 `비교`, `출력`이고 드롭다운 항목 이름은 접두 없이 남는지 검증"""
+        self.assertEqual(layout.TARGET_LABEL_TEXT, "비교")
+        self.assertEqual(layout.OUTPUT_LABEL_TEXT, "출력")
         target = result_target("out.mp4", width=1280, height=720, size_bytes=1024)
-        button_text = f"{layout.TARGET_LABEL_PREFIX}{layout.compare_target_name(target)}"
-        self.assertEqual(button_text, "비교: 인코딩 결과")
+        self.assertEqual(layout.compare_target_name(target), "인코딩 결과")
         self.assertEqual(layout.compare_target_menu_name(target), "인코딩 결과 (1280x720)")
-        self.assertNotIn("비교:", layout.compare_target_menu_name(target))
 
 
 class TimelineTests(GuiTestCase):

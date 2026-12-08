@@ -20,6 +20,7 @@ from src.core.resolution_tiers import (
     ResolutionTier,
     calc_scaled_dimensions,
     scale_filter,
+    tier_box_constrains,
 )
 from src.core.sample_points import SAMPLE_RANGE_END_RATIO, SAMPLE_RANGE_START_RATIO
 
@@ -248,12 +249,12 @@ def build_nearest_downscale_target(
 ) -> FrameSource | None:
     """의미 있는 축소가 하나도 없을 때 쓰는 가장 가까운 규격 하나, 없으면 None
 
-    - 규격 박스를 조금 넘는 원본도 실제로 줄어드는 가장 높은 규격을 대상으로 씀
-    - 화면보다 확실히 작아지는 규격이 없으면(가장 작은 규격 이하 영상) None
+    - 규격 박스가 원본을 실제로 줄이는 가장 높은 규격을 대상으로 씀
+    - 박스 안 원본은 4의 배수 정렬만으로 크기가 줄어들 뿐이므로 규격으로 세지 않음
+    - 어떤 규격 박스도 원본을 줄이지 못하면(가장 작은 규격 이하 영상) None
     """
     for tier in reversed(RESOLUTION_TIERS):
-        out_width, out_height = calc_scaled_dimensions(width, height, tier)
-        if out_width * out_height < width * height:
+        if tier_box_constrains(width, height, tier):
             return _downscale_target(source_path, width, height, tier, crop)
     return None
 

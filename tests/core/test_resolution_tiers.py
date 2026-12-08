@@ -32,6 +32,7 @@ from src.core.resolution_tiers import (
     normalize_scale_algorithm,
     orientation_of,
     scale_filter,
+    tier_box_constrains,
 )
 
 _TIER_BY_KEY = {tier.key: tier for tier in RESOLUTION_TIERS}
@@ -99,6 +100,18 @@ class TestDownscaleJudgement(unittest.TestCase):
         tier = _TIER_BY_KEY["480p"]
         self.assertEqual(calc_scaled_dimensions(864, 480, tier), (852, 472))
         self.assertFalse(is_meaningful_downscale(864, 480, tier))
+
+    def test_box_constrains_only_when_the_box_really_shrinks(self) -> None:
+        """박스가 원본보다 크면 4의 배수 내림만 생겨 거짓, 한 변이라도 작으면 참"""
+        tier_4k = _TIER_BY_KEY["2160p"]
+        self.assertFalse(tier_box_constrains(242, 180, tier_4k))
+        self.assertFalse(tier_box_constrains(3840, 2160, tier_4k))
+        self.assertTrue(tier_box_constrains(3844, 2160, tier_4k))
+        tier_360 = _TIER_BY_KEY["360p"]
+        self.assertFalse(tier_box_constrains(640, 360, tier_360))
+        self.assertTrue(tier_box_constrains(644, 360, tier_360))
+        self.assertTrue(tier_box_constrains(360, 644, tier_360))
+        self.assertFalse(tier_box_constrains(180, 242, tier_360))
 
     def test_source_tier_examples(self) -> None:
         """원본을 축소 없이 담는 가장 작은 규격과 세로형, 장변 초과 사례 판정"""

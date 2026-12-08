@@ -196,6 +196,39 @@ class DownscaleTargetTests(_Files):
         self.assertEqual(plan.default_key, "360p")
         self.assertEqual(plan.reason, "")
 
+    def test_tiny_videos_get_no_nearest_target(self) -> None:
+        """모든 규격 박스보다 작은 영상은 4의 배수 정렬만으로 줄어들 뿐이라 대상을 만들지 않는지 검증"""
+        source = self.make("tiny.mp4")
+        for width, height in ((242, 180), (320, 240)):
+            self.assertEqual(build_downscale_targets(source, width, height), ())
+            self.assertIsNone(build_nearest_downscale_target(source, width, height))
+            plan = resolve_compare_plan(
+                source_path=source, width=width, height=height, size_bytes=10
+            )
+            self.assertFalse(plan.can_compare)
+            self.assertEqual(plan.targets, ())
+            self.assertEqual(plan.reason, NO_TARGET_REASON)
+
+    def test_nearest_target_uses_the_highest_box_that_really_shrinks(self) -> None:
+        """의미 있는 축소 목록에 없는 규격도 박스가 원본을 실제로 줄이면 가장 높은 규격으로 쓰는지 검증"""
+        source = self.make("slightly-above.mp4")
+        target = build_nearest_downscale_target(source, 1930, 1090)
+        assert target is not None
+        self.assertEqual(target.key, "1080p")
+        self.assertEqual(target.detail, "1912x1080")
+        self.assertEqual(target.label, "1080p 축소 비교")
+
+    def test_nearest_target_follows_the_portrait_box(self) -> None:
+        """세로형 영상은 세로형 박스로 가장 가까운 규격을 고르고, 박스보다 작으면 None인지 검증"""
+        source = self.make("portrait.mp4")
+        target = build_nearest_downscale_target(source, 1090, 1930)
+        assert target is not None
+        self.assertEqual(target.key, "1080p")
+        self.assertEqual(target.detail, "1080x1912")
+        self.assertIsNone(build_nearest_downscale_target(source, 180, 242))
+        plan = resolve_compare_plan(source_path=source, width=180, height=242, size_bytes=10)
+        self.assertEqual(plan.reason, NO_TARGET_REASON)
+
     def test_result_and_four_k_plans_do_not_gain_the_weak_target(self) -> None:
         """결과가 있거나 정상 축소 목록이 있는 계획에는 약한 대상을 덧붙이지 않는지 검증"""
         source = self.make("source.mp4")

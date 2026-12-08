@@ -267,7 +267,7 @@ class StageConstantTests(unittest.TestCase):
         """단계 상수가 모두 필터 목록에 들어 있고 중복이 없는지 검증"""
         self.assertEqual(
             COMMAND_STAGES,
-            ("화질 분석", "샘플 인코딩", "본 인코딩", "화질 비교", "프로빙", "VMAF 측정", "능력 시험"),
+            ("화질 분석", "샘플 인코딩", "본 인코딩", "전후 비교", "프로빙", "VMAF 측정", "능력 시험"),
         )
         self.assertEqual(len(set(COMMAND_STAGES)), len(COMMAND_STAGES))
 

@@ -539,7 +539,7 @@ class EncodeSummaryView(QWidget):
         self.brief_target_line.setToolTip(f"{BRIEF_TARGET_TIP}\n{self._designation_tip_suffix}")
 
     def compare_current(self) -> None:
-        """현재 트리 영상의 화질 비교를 요청"""
+        """현재 트리 영상의 전후 비교를 요청"""
         self.tree.compare_current()
 
     def apply_theme(self, palette: ThemePalette) -> None:

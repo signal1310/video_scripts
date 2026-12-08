@@ -93,8 +93,8 @@ class GlossaryReencodeDescriptionTests(unittest.TestCase):
         self.assertNotIn("데이터 정리 창에서", terms["분석"].desc)
 
     def test_compare_terms_include_modes_zoom_and_downscale_explanation(self) -> None:
-        """화질 비교 용어에 모드 3종, 1:1 확대, 축소 비교 풀이가 있는지 검증"""
-        term = next(term for term in GLOSSARY_TERMS if term.term == "화질 비교")
+        """전후 비교 용어에 모드 3종, 1:1 확대, 축소 비교 풀이가 있는지 검증"""
+        term = next(term for term in GLOSSARY_TERMS if term.term == "전후 비교")
         values = {value.name: value.meaning for value in term.values}
         self.assertEqual(set(values), {"분할선", "즉시 전환", "좌우 비교", "1:1", "축소 비교"})
         self.assertIn("100%", values["1:1"])

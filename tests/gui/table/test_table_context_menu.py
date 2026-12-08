@@ -260,7 +260,7 @@ class TestRowContextMenu(unittest.TestCase):
             list(actions),
             [
                 "선택 영상 재생",
-                "화질 비교...",
+                "전후 비교...",
                 "선택 영상 화질 분석",
                 "선택 영상 여백 감지",
                 "탐색기에서 위치 열기",
@@ -303,7 +303,7 @@ class TestRowContextMenu(unittest.TestCase):
             list(actions),
             [
                 "선택한 2개 영상 재생",
-                "화질 비교...",
+                "전후 비교...",
                 "선택 영상 화질 분석",
                 "선택 영상 여백 감지",
                 "탐색기에서 위치 열기",
@@ -429,7 +429,7 @@ class TestRowContextMenuCopyFeedback(unittest.TestCase):
 
 
 class TestRowCompareEntry(unittest.TestCase):
-    """행 우클릭 화질 비교 항목이 등록한 열기 함수를 우클릭한 영상 하나로 부르는지"""
+    """행 우클릭 전후 비교 항목이 등록한 열기 함수를 우클릭한 영상 하나로 부르는지"""
 
     def setUp(self) -> None:
         self.host = _Host()
@@ -446,14 +446,14 @@ class TestRowCompareEntry(unittest.TestCase):
     def test_entry_opens_the_clicked_video_even_with_multiple_selected(self) -> None:
         opened: list[VideoEvaluation] = []
         set_row_compare_opener(opened.append)
-        self._actions([self.clicked, self.other])["화질 비교..."].trigger()
+        self._actions([self.clicked, self.other])["전후 비교..."].trigger()
         self.assertEqual(opened, [self.clicked])
 
     def test_entry_does_nothing_without_a_registered_opener(self) -> None:
         set_row_compare_opener(None)
         actions = self._actions([self.clicked])
-        self.assertIn("화질 비교...", actions)
-        actions["화질 비교..."].trigger()
+        self.assertIn("전후 비교...", actions)
+        actions["전후 비교..."].trigger()
 
 
 class TestRowFrameAnalysisEntries(unittest.TestCase):

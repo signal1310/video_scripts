@@ -282,7 +282,7 @@ def build_scale_algorithm_card(rows: dict[str, SettingRow]) -> SettingsGroupCard
         EncodeConfig,
         "scale_algorithm",
         SCALE_ALGORITHM_SETTING_TITLE,
-        "해상도 축소와 화질 분석, 화질 비교에 같은 보간 방식을 씁니다. "
+        "해상도 축소와 화질 분석, 전후 비교에 같은 보간 방식을 씁니다. "
         "방식을 바꾸면 기존 화질 분석 결과를 다시 재야 하므로 다음 분석에서 새로 잽니다. "
         "기본값은 FFmpeg 기본값과 같은 bicubic입니다.",
         SCALE_ALGORITHM_CHOICES,

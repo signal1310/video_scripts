@@ -1,8 +1,8 @@
-"""화질 비교 결과 재생의 끊김 실측: GUI 스레드 정지, 프레임 간격, CPU 점유, 프레임 한 장 비용
+"""전후 비교 결과 재생의 끊김 실측: GUI 스레드 정지, 프레임 간격, CPU 점유, 프레임 한 장 비용
 
 - `_ref` 클립은 `--ref-dir`로 받아 `TemporaryDirectory`에 복사만 하고 원본을 쓰지 않음
 - 결과 인코딩은 제품 인자 빌더(`build_encode_plan`, `build_ffmpeg_args`)를 그대로 씀
-- 화질 비교 뷰(`FrameCompareView`)를 실제 창 시스템 창에 올려 재생하고, 두 재생기 싱크의
+- 전후 비교 뷰(`FrameCompareView`)를 실제 창 시스템 창에 올려 재생하고, 두 재생기 싱크의
   `videoFrameChanged`와 캔버스 `Paint` 이벤트로 화면 갱신 간격을 잼
 - 멈춤은 앱 감시 로그 경로(`MainThreadWatchdog`, `StallDetector`)를 그대로 써서 잼
 - 사용 예(경로는 모두 인자로 받음):
@@ -556,7 +556,7 @@ def make_session(original: Path, result: Path, ffprobe: str) -> tuple[CompareSes
 
 
 def build_view() -> tuple[FrameCompareView, FrameCompareCanvas]:
-    """화질 비교 뷰를 실제 창으로 만들고 캔버스를 찾음"""
+    """전후 비교 뷰를 실제 창으로 만들고 캔버스를 찾음"""
     view = FrameCompareView(
         _StubExtractor(),
         lambda: SEEK_SECONDS,
@@ -880,7 +880,7 @@ def print_report(results: list[RunResult], fps: float) -> None:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """명령줄 인자 해석"""
-    parser = argparse.ArgumentParser(description="화질 비교 결과 재생 끊김 실측")
+    parser = argparse.ArgumentParser(description="전후 비교 결과 재생 끊김 실측")
     parser.add_argument("--ref-dir", type=Path, required=True, help="클립 폴더(읽기만 함)")
     parser.add_argument("--clip", default="video10", help="클립 이름 접두사")
     parser.add_argument("--rates", default="1,5", help="쉼표 구분 재생 배속")

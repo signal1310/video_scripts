@@ -1,4 +1,4 @@
-"""화질 비교 컨트롤러 검증: 세션 계획 구성, 추출 위임, 미리 보기 라우팅, 종료 정리, 진입점 연결
+"""전후 비교 컨트롤러 검증: 세션 계획 구성, 추출 위임, 미리 보기 라우팅, 종료 정리, 진입점 연결
 
 - 프로빙은 가짜로 바꾸고, 캐시 저장소와 인코딩 이력은 임시 DB를 씀
 - 창은 미리 보기 컨트롤러가 하나만 가지므로 이 컨트롤러는 미리 보기 대역으로 라우팅만 확인
@@ -1070,7 +1070,7 @@ class AttachTests(GuiTestCase):
     """attach가 행 우클릭과 미리 보기 비교 연결을 컨트롤러에 연결하는지"""
 
     def test_selected_source_path_reads_the_topmost_selected_row(self) -> None:
-        """화질 비교 전환이 표에서 가장 위에 선택된 영상 경로를 읽는지 검증"""
+        """전후 비교 전환이 표에서 가장 위에 선택된 영상 경로를 읽는지 검증"""
         host = _Host(None)
         self.addCleanup(host.table_view.deleteLater)
         with mock.patch.object(

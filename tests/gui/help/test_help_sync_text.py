@@ -85,7 +85,7 @@ class ShortcutTableCoverageTests(unittest.TestCase):
     """고급 활용 탭 단축키 표가 창 전용 명령을 빠짐없이 담는지 검증"""
 
     def test_preview_and_compare_groups_are_complete(self) -> None:
-        """미리 보기, 화질 비교 창의 모든 기본 단축키가 표에 있는지 검증"""
+        """미리 보기, 전후 비교 창의 모든 기본 단축키가 표에 있는지 검증"""
         text = _strip_tags(build_syntax_shortcuts_html(LIGHT_PALETTE))
         for spec in SHORTCUT_SPECS:
             if spec.group_key not in WINDOW_SHORTCUT_GROUPS:

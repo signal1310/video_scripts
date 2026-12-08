@@ -85,7 +85,7 @@ class FileMenuStructureTests(unittest.TestCase):
         )
 
     def test_new_and_moved_items_call_their_callbacks(self) -> None:
-        """새로고침, 화질 비교, 설정, 선택 영상 항목이 각 콜백을 부르는지 검증"""
+        """새로고침, 전후 비교, 설정, 선택 영상 항목이 각 콜백을 부르는지 검증"""
         self.menu.act_refresh.trigger()
         self.menu.act_compare.trigger()
         self.menu.act_open_settings.trigger()
@@ -97,7 +97,7 @@ class FileMenuStructureTests(unittest.TestCase):
         )
 
     def test_compare_item_shares_the_row_menu_label(self) -> None:
-        """화질 비교 항목이 표 우클릭 메뉴와 같은 이름을 쓰는지 검증"""
+        """전후 비교 항목이 표 우클릭 메뉴와 같은 이름을 쓰는지 검증"""
         self.assertEqual(self.menu.act_compare.text(), COMPARE_MENU_TEXT)
 
     def test_settings_item_is_the_environment_settings_entry(self) -> None:

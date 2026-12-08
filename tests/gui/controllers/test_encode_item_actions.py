@@ -130,7 +130,7 @@ class ItemActionsWithBatchTests(_ItemActionCase):
         self.assertEqual(notice.call_args.args[2], encode_item_actions.DISCARD_BUSY_TEXT)
 
     def test_compare_files_delegates_to_the_injected_opener(self) -> None:
-        """화질 비교 요청은 주입한 열기 함수로 원본 경로를 넘김"""
+        """전후 비교 요청은 주입한 열기 함수로 원본 경로를 넘김"""
         calls: list[str] = []
         self.actions._compare_files = calls.append
         self.actions.compare_files("/work/a.mp4")

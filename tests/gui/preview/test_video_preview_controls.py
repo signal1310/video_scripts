@@ -1,4 +1,4 @@
-"""미리 보기 조작 바 검증: 화질 비교 버튼의 위치, 접근성 이름, 툴팁, 신호와 볼륨 슬라이더 연결"""
+"""미리 보기 조작 바 검증: 전후 비교 버튼의 위치, 접근성 이름, 툴팁, 신호와 볼륨 슬라이더 연결"""
 
 import os
 import unittest
@@ -15,7 +15,7 @@ _APP = QApplication.instance() or QApplication([])
 
 
 class CompareButtonTests(GuiTestCase):
-    """화질 비교 버튼과 설정 버튼의 순서"""
+    """전후 비교 버튼과 설정 버튼의 순서"""
 
     def setUp(self) -> None:
         self.controls = PlaybackControls()
@@ -25,8 +25,8 @@ class CompareButtonTests(GuiTestCase):
 
     def test_compare_button_has_accessible_name_and_approved_tooltip(self) -> None:
         button = self.controls.compare_button
-        self.assertEqual(button.accessibleName(), "화질 비교")
-        self.assertEqual(button.toolTip(), "현재 재생 시점으로 화질 비교 창으로 전환합니다.")
+        self.assertEqual(button.accessibleName(), "전후 비교")
+        self.assertEqual(button.toolTip(), "현재 재생 시점으로 전후 비교 창으로 전환합니다.")
         self.assertEqual(button.focusPolicy(), Qt.FocusPolicy.NoFocus)
         self.assertFalse(button.icon().isNull())
 
@@ -97,7 +97,7 @@ class CompareButtonTests(GuiTestCase):
         controls = PlaybackControls()
         self.addCleanup(controls.deleteLater)
         controls.set_compare_mode(
-            True, guide_title="화질 비교 창 단축키", guide_actions=("preview.toggle_playback",)
+            True, guide_title="전후 비교 창 단축키", guide_actions=("preview.toggle_playback",)
         )
         self.assertFalse(controls.compare_button.isHidden())
         self.assertTrue(controls.compare_button.isChecked())
@@ -117,13 +117,13 @@ class CompareButtonTests(GuiTestCase):
         self.assertEqual(time_label.text(), "00:30 / 01:05")
 
     def test_compare_button_accessible_name_follows_the_mode(self) -> None:
-        """비교 모드 전환에 맞춰 화질 비교 버튼의 접근성 이름이 바뀌는지 검증"""
+        """비교 모드 전환에 맞춰 전후 비교 버튼의 접근성 이름이 바뀌는지 검증"""
         controls = PlaybackControls()
         self.addCleanup(controls.deleteLater)
-        self.assertEqual(controls.compare_button.accessibleName(), "화질 비교")
+        self.assertEqual(controls.compare_button.accessibleName(), "전후 비교")
 
         controls.set_compare_mode(
-            True, guide_title="화질 비교 창 단축키", guide_actions=("preview.toggle_playback",)
+            True, guide_title="전후 비교 창 단축키", guide_actions=("preview.toggle_playback",)
         )
         self.assertEqual(controls.compare_button.accessibleName(), "일반 미리 보기")
         self.assertIn("일반 미리 보기로 돌아갑니다.", controls.compare_button.toolTip())
@@ -131,7 +131,7 @@ class CompareButtonTests(GuiTestCase):
         controls.set_compare_mode(
             False, guide_title="미리 보기 창 단축키", guide_actions=("preview.toggle_playback",)
         )
-        self.assertEqual(controls.compare_button.accessibleName(), "화질 비교")
+        self.assertEqual(controls.compare_button.accessibleName(), "전후 비교")
 
     def test_compare_button_swaps_between_compare_and_single_icons(self) -> None:
         """비교 모드가 켜지면 단일 화면 복귀 아이콘, 꺼지면 비교 아이콘으로 바뀌는지 검증"""
@@ -147,7 +147,7 @@ class CompareButtonTests(GuiTestCase):
         )
 
         controls.set_compare_mode(
-            True, guide_title="화질 비교 창 단축키", guide_actions=("preview.toggle_playback",)
+            True, guide_title="전후 비교 창 단축키", guide_actions=("preview.toggle_playback",)
         )
         _APP.processEvents()
         self.assertEqual(
@@ -172,14 +172,14 @@ class CompareButtonTests(GuiTestCase):
 
         controls = PlaybackControls(None, lambda: DEFAULT_SHORTCUTS)
         self.addCleanup(controls.deleteLater)
-        controls.set_guide_mode("화질 비교 창 단축키", ("preview.toggle_playback",))
+        controls.set_guide_mode("전후 비교 창 단축키", ("preview.toggle_playback",))
         guide = controls.guide_button
         guide.open_guide()
         _APP.processEvents()
         self.assertTrue(guide.is_guide_open())
         popover = guide._popover
         assert popover is not None
-        self.assertEqual(popover._title.text(), "화질 비교 창 단축키")
+        self.assertEqual(popover._title.text(), "전후 비교 창 단축키")
         self.assertEqual(len(popover._entries), 1)
         guide.close_guide()
 

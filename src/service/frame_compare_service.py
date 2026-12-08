@@ -1,4 +1,4 @@
-"""화질 비교 프레임 추출 실행과 비교 가능한 최근 결과 파일 조회 서비스
+"""전후 비교 프레임 추출 실행과 비교 가능한 최근 결과 파일 조회 서비스
 
 - 메모리 상주 PyAV 디코더를 먼저 쓰고, 지원하지 않는 코덱이나 실행기 주입 시 FFmpeg로 대체
 - FFmpeg 경로는 무압축 BMP 임시 파일로 받아 4K에서도 압축, 해제 지연이 없고, 취소 시 실행 중 프로세스를 즉시 종료
@@ -58,7 +58,7 @@ PAIR_EXTRACT_WORKERS: int = 2
 FILE_MISSING_TEXT: str = "파일이 이동되었거나 삭제되었는지 확인해 주세요."
 FFMPEG_ERROR_TEMPLATE: str = "FFmpeg로 프레임을 추출하지 못했습니다: {reason}"
 PROBE_ERROR_TEMPLATE: str = "영상 정보를 읽지 못했습니다: {reason}"
-CANCEL_MESSAGE: str = "화질 비교 프레임 추출이 취소되었습니다"
+CANCEL_MESSAGE: str = "전후 비교 프레임 추출이 취소되었습니다"
 COMPARABLE_STATES: frozenset[EncodeState] = frozenset({EncodeState.DONE, EncodeState.REPLACE_PENDING})
 
 FrameRunner = Callable[[list[str], threading.Event], tuple[int, str]]

@@ -1,4 +1,4 @@
-"""화질 비교 뷰어의 비교 쌍 해석, 프레임 추출 인자, 시점과 배율 계산 순수 함수 모듈
+"""전후 비교 뷰어의 비교 쌍 해석, 프레임 추출 인자, 시점과 배율 계산 순수 함수 모듈
 
 - 비교 쌍과 하위 규격은 `frame_analysis.py`, `resolution_tiers.py`, `sample_points.py` 기준을 재사용
 - 프로세스 실행과 파일 읽기는 `frame_compare_service.py`, 화면 표시는 GUI가 맡음

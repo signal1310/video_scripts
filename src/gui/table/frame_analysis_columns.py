@@ -160,7 +160,7 @@ def tier_display(tier_key: str) -> str:
     return tier.display if tier is not None else tier_key
 
 
-# - 구간별 여백 차이 표시 아이콘 이름. 화질 비교의 compare와 다른 전용 아이콘을 씀
+# - 구간별 여백 차이 표시 아이콘 이름. 전후 비교의 compare와 다른 전용 아이콘을 씀
 MARGINS_VARY_ICON_NAME: str = "margins-vary"
 # - 확인 처리로 고정된 행에 보이는 흐린 확인 아이콘
 ACK_ICON_NAME: str = "check"

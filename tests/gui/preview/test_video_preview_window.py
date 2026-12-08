@@ -1,4 +1,4 @@
-"""내장 미리 보기 창 검증: 화질 비교 요청의 경로와 시점 전달, 볼륨 저장 연결, 구간 제한, 시점 이어받기"""
+"""내장 미리 보기 창 검증: 전후 비교 요청의 경로와 시점 전달, 볼륨 저장 연결, 구간 제한, 시점 이어받기"""
 
 import os
 import tempfile
@@ -79,7 +79,7 @@ def _make_window(
 
 
 class CompareRequestTests(GuiTestCase):
-    """미리 보기 조작 바의 화질 비교 요청"""
+    """미리 보기 조작 바의 전후 비교 요청"""
 
     def setUp(self) -> None:
         self.saved: list[tuple[int, bool]] = []
@@ -127,7 +127,7 @@ class ClampSeekTests(unittest.TestCase):
 
 
 class ShowPathAtTests(GuiTestCase):
-    """화질 비교 창에서 돌아올 때 시점과 창 영역을 이어받는지"""
+    """전후 비교 창에서 돌아올 때 시점과 창 영역을 이어받는지"""
 
     def setUp(self) -> None:
         self.window = _make_window()
@@ -225,7 +225,7 @@ class ShowPathAtTests(GuiTestCase):
             self.assertEqual(self.window.position_sec, 2.5)
 
     def test_compare_button_tooltip_mentions_the_toggle_shortcut(self) -> None:
-        """화질 비교 버튼 툴팁에 전환 단축키 표기가 붙는지 검증"""
+        """전후 비교 버튼 툴팁에 전환 단축키 표기가 붙는지 검증"""
         self.assertIn("Shift+Space", self.window._controls.compare_button.toolTip())
 
 
@@ -652,7 +652,7 @@ class PreviewWindowStackingTests(GuiTestCase):
         self.assertTrue(popup.windowFlags() & Qt.WindowType.Tool)
 
     def test_compare_button_uses_the_transparent_tool_button_rule(self) -> None:
-        """화질 비교 버튼에 투명 배경 도구 버튼 규칙이 있어 네이티브 회색 바탕이 깔리지 않는지 검증"""
+        """전후 비교 버튼에 투명 배경 도구 버튼 규칙이 있어 네이티브 회색 바탕이 깔리지 않는지 검증"""
         sheet = build_preview_qss(LIGHT_PALETTE)
         self.assertIn("QToolButton#PreviewCompareButton,", sheet)
         compare_rule = sheet.split("QToolButton#PreviewSettingsButton,", 1)[1].split("}", 1)[0]
@@ -1113,7 +1113,7 @@ def _compare_session_with_target(path: str) -> CompareSession:
 
 
 class SingleWindowCompareTests(GuiTestCase):
-    """같은 창 안에서 일반 미리 보기와 화질 비교 모드를 오가는지"""
+    """같은 창 안에서 일반 미리 보기와 전후 비교 모드를 오가는지"""
 
     def setUp(self) -> None:
         self.window = _make_window()
@@ -1150,7 +1150,7 @@ class SingleWindowCompareTests(GuiTestCase):
         self.assertFalse(window.compare_mode)
         self.assertFalse(window._controls.compare_button.isChecked())
         self.assertIn(
-            "현재 재생 시점으로 화질 비교 창으로 전환합니다.",
+            "현재 재생 시점으로 전후 비교 창으로 전환합니다.",
             window._controls.compare_button.toolTip(),
         )
         self.assertEqual(window.current_path, self.path)
@@ -1373,7 +1373,7 @@ class MinimizeLifecycleTests(GuiTestCase):
         self.assertTrue(self.window.isVisible())
 
     def test_compare_session_restores_a_minimized_window(self) -> None:
-        """최소화된 창에서 화질 비교를 열면 최소화를 풀고 비교 모드로 보이는지 검증"""
+        """최소화된 창에서 전후 비교를 열면 최소화를 풀고 비교 모드로 보이는지 검증"""
         self.window.set_compare_extractor(_Extractor())
         self._show_minimized()
         self.window.show_compare_session(_compare_session(self.path))
@@ -1413,7 +1413,7 @@ class CompareSessionWindowStateTests(GuiTestCase):
         self.assertTrue(self.window.isVisible())
         self.assertTrue(self.window.compare_mode)
         self.assertEqual(self.window.current_path, self.path)
-        self.assertEqual(self.window.windowTitle(), "화질 비교 - clip.mp4")
+        self.assertEqual(self.window.windowTitle(), "전후 비교 - clip.mp4")
         self.assertEqual(self.window._controls.audio_state(), (30, True))
         self.assertEqual(self.window._controls._playback_rate, 1.5)
         self.assertTrue(self.window._key_filter_installed)

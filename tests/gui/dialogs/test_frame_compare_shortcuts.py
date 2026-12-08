@@ -1,4 +1,4 @@
-"""화질 비교 단축키 해석 검증: 키 후보, 우선순위, 확대 별칭, 닫기 순서, 툴팁"""
+"""전후 비교 단축키 해석 검증: 키 후보, 우선순위, 확대 별칭, 닫기 순서, 툴팁"""
 
 import os
 import unittest
@@ -120,7 +120,7 @@ class MatchActionTests(unittest.TestCase):
         self.assertIsNone(shortcuts.match_action(custom, ("Shift+=",)))
 
     def test_shift_b_matches_the_background_cycle_in_the_compare_window(self) -> None:
-        """화질 비교 창에서도 Shift+B가 배경 색 전환 명령으로 매칭되는지 검증"""
+        """전후 비교 창에서도 Shift+B가 배경 색 전환 명령으로 매칭되는지 검증"""
         candidates = shortcuts.pressed_candidates(
             _event(Qt.Key.Key_B, Qt.KeyboardModifier.ShiftModifier)
         )
@@ -143,7 +143,7 @@ class MatchActionTests(unittest.TestCase):
 
 
 class CompareShortcutPressedTests(unittest.TestCase):
-    """여러 창이 함께 쓰는 화질 비교 전환 키 판정"""
+    """여러 창이 함께 쓰는 전후 비교 전환 키 판정"""
 
     def test_default_key_matches_and_other_keys_do_not(self) -> None:
         self.assertTrue(
@@ -304,7 +304,7 @@ class KeyControllerTests(unittest.TestCase):
         self.assertEqual(notices, [])
 
     def test_shift_b_cycles_the_background_through_the_handler(self) -> None:
-        """화질 비교 창의 Shift+B가 부모 창의 배경 색 전환을 부르고 알림은 따로 띄우는지 검증"""
+        """전후 비교 창의 Shift+B가 부모 창의 배경 색 전환을 부르고 알림은 따로 띄우는지 검증"""
         cycles: list[bool] = []
         handlers = shortcuts.CompareShortcutHandlers(
             set_mode=lambda _mode: None,

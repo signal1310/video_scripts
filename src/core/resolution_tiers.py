@@ -71,7 +71,7 @@ ENCODE_DESIGNATION_KEY: str = "encode"
 # - 영상별 직접 지정 값으로서 인코딩 대상에서 빼는 저장 계약값(규격 키와 겹치지 않음)
 ENCODE_EXCLUDE_KEY: str = "exclude"
 
-# - 해상도를 정하지 않는 인코딩 지정 값. 화질 비교 창은 이 값을 자동 판정처럼 다룸
+# - 해상도를 정하지 않는 인코딩 지정 값. 전후 비교 창은 이 값을 자동 판정처럼 다룸
 ENCODE_DESIGNATION_KEYS: tuple[str, ...] = (ENCODE_DESIGNATION_KEY, ENCODE_EXCLUDE_KEY)
 
 # - 최대 해상도 상한을 비교할 기준. 저장 값과 설정 선택지 계약값이며 표시 문구는 GUI가 붙임

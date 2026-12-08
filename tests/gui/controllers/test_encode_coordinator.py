@@ -1055,7 +1055,7 @@ class EncodeCoordinatorTests(unittest.TestCase):
         self.assertEqual(notice.call_count, 2)
 
     def test_compare_files_from_the_progress_window_passes_the_window_as_owner(self) -> None:
-        """진행 창의 화질 비교 요청이 미리 보기 창의 소유자로 진행 창을 넘기는지 검증"""
+        """진행 창의 전후 비교 요청이 미리 보기 창의 소유자로 진행 창을 넘기는지 검증"""
         calls: list[tuple[str, object]] = []
         self.coordinator._compare_files = _recording_opener(calls)
         self.coordinator._ensure_progress_window()

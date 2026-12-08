@@ -1,4 +1,4 @@
-"""화질 비교 뷰의 다크 시네마 스타일 시트
+"""전후 비교 뷰의 다크 시네마 스타일 시트
 
 - 하단 재생 바와 공용 미리 보기 규칙은 부모 창이 `build_preview_qss`로 적용하므로, 이 모듈은 상단 바, 캔버스, 오버레이, 알약만 더함
 - 라이트, 다크 테마와 무관하게 미리 보기와 같은 영상 팔레트 토큰으로 칠함
@@ -15,7 +15,7 @@ _CHIP_RADII = "8px"
 
 
 def build_compare_qss(palette: ThemePalette) -> str:
-    """미리 보기 QSS 위에 더하는 화질 비교 전용 규칙"""
+    """미리 보기 QSS 위에 더하는 전후 비교 전용 규칙"""
     return f"""
 QWidget#CompareTopBar {{
     background: {palette.media_bg}; border-bottom: 1px solid {palette.media_track};

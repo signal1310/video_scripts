@@ -208,7 +208,7 @@ class MainMenuControllerEncodeTests(unittest.TestCase):
         self.assertTrue(self.menu.act_refresh.isEnabled())
 
     def test_compare_item_follows_selection_state(self) -> None:
-        """화질 비교 항목이 선택 행 유무에 맞춰 활성 상태를 바꾸는지 검증"""
+        """전후 비교 항목이 선택 행 유무에 맞춰 활성 상태를 바꾸는지 검증"""
         self.assertFalse(self.menu.act_compare.isEnabled())
         self.menu.update_selection_state(2)
         self.assertTrue(self.menu.act_compare.isEnabled())
@@ -247,7 +247,7 @@ class MainMenuControllerEncodeTests(unittest.TestCase):
         file_texts = [action.text() for action in file_menu.actions()]
         for expected in (
             "현재 작업 폴더 새로고침",
-            "화질 비교...",
+            "전후 비교...",
             "설정...",
             "미리 보기 설정...",
             "데이터 정리 및 초기화...",

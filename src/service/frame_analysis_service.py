@@ -100,7 +100,7 @@ def crop_review_status(
     - 직접 지정을 저장했거나, 자동 감지로 되돌리기나 전체 화면 유지를 골라 확인 표시를 남겼거나,
       영상별 잘라내기 제외로 이미 전체 화면을 쓰는 영상은 확인한 것으로 보고 표시와 보류를 모두 품
     - 잘라내기 설정 끔과 VR 보호는 기존 확정 규칙대로 전체 화면을 쓰며 표시도 하지 않음
-    - 표와 화질 비교가 같은 판정을 쓰도록 `review_holds_automatic_crop`을 기준으로 삼음
+    - 표와 전후 비교가 같은 판정을 쓰도록 `review_holds_automatic_crop`을 기준으로 삼음
     """
     if excluded:
         return CropReviewStatus(flagged=False, hold_applies=False)

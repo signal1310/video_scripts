@@ -308,7 +308,7 @@ class TestValidatedRows(_StoreTestCase):
     def test_review_ack_row_of_another_file_is_skipped_without_cleanup(self) -> None:
         """여백 확인 표시도 다른 파일의 식별 값과 맞춰 보는 조회에서는 맞지 않는 행을 지우지 않음
 
-        - 원본 보관/교체 모드에서 화질 비교를 열 때 확인 표시가 지워지면 여백 확인 필요 경고가 되살아남
+        - 원본 보관/교체 모드에서 전후 비교를 열 때 확인 표시가 지워지면 여백 확인 필요 경고가 되살아남
         """
         stat = os.stat(self.clip)
         stored = (1600, 1000, 260, 40)

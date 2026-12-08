@@ -1,4 +1,4 @@
-"""화질 비교 배치 검증: 캔버스와 알약, 하단 한 줄 재생 바, 전체화면과 단축키 안내 버튼"""
+"""전후 비교 배치 검증: 캔버스와 알약, 하단 한 줄 재생 바, 전체화면과 단축키 안내 버튼"""
 
 import os
 import unittest
@@ -92,7 +92,7 @@ class TargetNameTests(unittest.TestCase):
 
 
 class TimelineTests(GuiTestCase):
-    """화질 비교 모드의 공용 하단 재생 바 구성과 신호"""
+    """전후 비교 모드의 공용 하단 재생 바 구성과 신호"""
 
     def setUp(self) -> None:
         self.parent = QWidget()
@@ -126,7 +126,7 @@ class TimelineTests(GuiTestCase):
         return button
 
     def test_compare_guide_actions_include_the_background_cycle(self) -> None:
-        """화질 비교 창 단축키 안내와 조작 바가 배경 색 전환 명령을 받는지 검증"""
+        """전후 비교 창 단축키 안내와 조작 바가 배경 색 전환 명령을 받는지 검증"""
         self.assertIn("preview.cycle_background", layout.COMPARE_GUIDE_ACTIONS)
         controls = PlaybackControls(
             None,

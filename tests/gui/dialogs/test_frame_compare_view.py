@@ -1,4 +1,4 @@
-"""화질 비교 뷰 검증: 세션 적재, 상단 접기, 사용자 지정 단축키, 재생 신호, 전체화면 요청, 오류, 정리
+"""전후 비교 뷰 검증: 세션 적재, 상단 접기, 사용자 지정 단축키, 재생 신호, 전체화면 요청, 오류, 정리
 
 - 추출기는 가짜로 바꿔 실제 미디어와 FFmpeg 없이 확인
 - 재생은 가짜 엔진으로 바꿔 시점, 재생 상태, 배속, 음소거 신호만 확인
@@ -657,7 +657,7 @@ class InteractionTests(_ViewCase):
 
 
 class BackgroundCycleViewTests(_ViewCase):
-    """화질 비교 뷰의 Shift+B 배경 색 전환이 캔버스와 무대 틀에 반영되는지"""
+    """전후 비교 뷰의 Shift+B 배경 색 전환이 캔버스와 무대 틀에 반영되는지"""
 
     def test_shift_b_without_a_parent_keeps_the_current_background(self) -> None:
         """부모 콜백 없이 Shift+B를 눌러도 배경 색이 바뀌지 않는지 검증"""
@@ -1248,7 +1248,7 @@ class ShortcutSyncTests(_ViewCase):
 
 
 class OutputControlTests(_ViewCase):
-    """화질 비교 창 출력 해상도 드롭다운과 이 규격으로 지정 버튼"""
+    """전후 비교 창 출력 해상도 드롭다운과 이 규격으로 지정 버튼"""
 
     def evaluation(self, **overrides: object) -> VideoEvaluation:
         """표 판정 결과 대역, 기본은 화질 분석에서 1080p 축소 후보가 나온 영상"""

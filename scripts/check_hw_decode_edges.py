@@ -1,4 +1,4 @@
-"""화질 비교 재생의 하단 줄 복제(깨짐) 확인: 디코더 방식별 같은 미디어 시각 비교
+"""전후 비교 재생의 하단 줄 복제(깨짐) 확인: 디코더 방식별 같은 미디어 시각 비교
 
 - `_ref` 클립은 받은 경로에서 읽기만 하고, 디코딩은 Qt 멀티미디어 재생기 그대로 씀
 - 각 디코더 모드(`none`, `d3d11va`, `d3d12va`)에서 같은 미디어 시각의 프레임을 받아
@@ -281,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
     - 모드마다 자식 프로세스를 새로 띄워 하드웨어 장치 종류가 고정되는 문제를 피함
     - 자식은 `--mode`로 자기 한 모드만 재고 JSON을 표준 출력으로 돌려줌
     """
-    parser = argparse.ArgumentParser(description="화질 비교 재생 디코더별 하단 줄 복제 확인")
+    parser = argparse.ArgumentParser(description="전후 비교 재생 디코더별 하단 줄 복제 확인")
     parser.add_argument("--ref-dir", type=Path, required=True, help="클립 폴더(읽기만 함)")
     parser.add_argument("--modes", default=",".join(DEFAULT_MODES), help="쉼표 구분 디코더 모드")
     parser.add_argument("--clip", default="", help="클립 접두사(비우면 회전 표본과 4K 표본)")

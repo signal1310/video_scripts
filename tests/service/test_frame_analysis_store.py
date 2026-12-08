@@ -740,7 +740,7 @@ class TestFrameStoreChangedFileIdentity(_StoreTestCase):
     def test_crop_review_ack_of_a_result_file_survives_an_archived_original_lookup(self) -> None:
         """원본 보관/교체 모드의 보관 원본 식별 값으로 조회해도 결과 파일의 확인 표시는 남음
 
-        - 화질 비교 창을 열기만 해도 확인 표시가 지워지면 여백 확인 필요 경고가 표에 다시 나타남
+        - 전후 비교 창을 열기만 해도 확인 표시가 지워지면 여백 확인 필요 경고가 표에 다시 나타남
         """
         region = ActiveRegion(1600, 1000, 260, 40, has_black_bars=True, dark_outliers_ignored=True)
         box = review_region_box(region)

@@ -337,7 +337,7 @@ class PreviewKeyRouter:
         )
 
     def _compare_action(self, event: QKeyEvent) -> bool:
-        """화질 비교 전환 단축키면 같은 창의 모드 전환을 요청
+        """전후 비교 전환 단축키면 같은 창의 모드 전환을 요청
 
         - 사용자가 지정한 키가 비어 있으면 전환 키를 두지 않음
         """

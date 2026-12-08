@@ -29,7 +29,7 @@ _APP = QApplication.instance() or QApplication([])
 
 
 def _shortcuts() -> dict[str, str]:
-    """화질 비교 전환 기본 단축키만 담은 설정"""
+    """전후 비교 전환 기본 단축키만 담은 설정"""
     return {"classify.compare_selected": "Ctrl+B"}
 
 
@@ -43,7 +43,7 @@ class _FakeMedia:
         """영상 미리 보기"""
 
     def compare_files(self, source: str) -> None:
-        """화질 비교"""
+        """전후 비교"""
 
 
 class ProgressLayoutTests(unittest.TestCase):

@@ -50,7 +50,7 @@ class ResultFeedTests(unittest.TestCase):
         self.assertFalse(row.compare_ready)
 
     def test_done_row_reports_comparable_pair_with_archive(self) -> None:
-        """원본 보관 파일과 결과 파일이 모두 있으면 화질 비교 가능으로 표시하고 보관 경로를 넘김"""
+        """원본 보관 파일과 결과 파일이 모두 있으면 전후 비교 가능으로 표시하고 보관 경로를 넘김"""
         output = os.path.join(self.root, "out.mp4")
         archive = os.path.join(self.root, "source_원본보관.mp4")
         for path in (output, archive):
@@ -78,7 +78,7 @@ class ResultFeedTests(unittest.TestCase):
         self.assertFalse(row.compare_ready)
 
     def test_pending_row_requires_source_and_part_files(self) -> None:
-        """교체 대기는 원본과 임시 결과 파일이 모두 있어야 화질 비교 가능으로 표시함"""
+        """교체 대기는 원본과 임시 결과 파일이 모두 있어야 전후 비교 가능으로 표시함"""
         part = os.path.join(self.root, "source.mp4.part")
         self.history.update_item(
             self.batch_id,

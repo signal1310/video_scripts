@@ -85,7 +85,7 @@ class TestResolutionShortcutsAndHistory(GuiTestCase):
         release_key(mw, Qt.Key.Key_Control)
 
     def test_compare_toggle_binds_shift_space_in_the_main_window(self) -> None:
-        """메인 표의 화질 비교 전환이 Shift+Space에만 바인딩되고 Ctrl+B는 비어 있는지 검증"""
+        """메인 표의 전후 비교 전환이 Shift+Space에만 바인딩되고 Ctrl+B는 비어 있는지 검증"""
         mw, _ = self._build_window()
         self.assertIn("Shift+Space", _shortcut_strings(mw.menu.act_compare))
         self.assertIsNone(_action_for_key(mw, "Ctrl+B"))

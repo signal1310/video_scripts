@@ -476,7 +476,7 @@ class TestHelpConceptsPage(unittest.TestCase):
                 )
 
     def test_downscale_comparison_uses_the_distinct_term(self) -> None:
-        """정밀 결정 뒤 해상도 비교가 화질 비교 창의 축소 비교와 구분되는지 검증"""
+        """정밀 결정 뒤 해상도 비교가 전후 비교 창의 축소 비교와 구분되는지 검증"""
         html = self._html()
         self.assertIn("원본/축소 해상도 비교", html)
         self.assertNotIn("아직 판정에 연결하지 않았습니다", html)

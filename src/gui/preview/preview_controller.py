@@ -196,7 +196,7 @@ class PreviewController(QObject):
         auto_play: bool = False,
         owner: QWidget | None = None,
     ) -> None:
-        """같은 창 안에서 화질 비교 모드로 엶
+        """같은 창 안에서 전후 비교 모드로 엶
 
         - position_sec이 없으면 이번 실행에서 기억한 시점, 그것도 없으면 처음부터 엶
         - owner는 비교를 요청한 창. 핀을 켠 창은 그 창을 소유자로 두어 소유 창 활성화가 다른 창을 가리지 않게 함
@@ -235,7 +235,7 @@ class PreviewController(QObject):
             self.open_compare(path)
 
     def _on_compare_requested(self, path: str, position_sec: float) -> None:
-        """미리 보기 창의 화질 비교 버튼과 전환 단축키 요청을 같은 창의 비교 모드로 넘김"""
+        """미리 보기 창의 전후 비교 버튼과 전환 단축키 요청을 같은 창의 비교 모드로 넘김"""
         if not path:
             return
         was_playing = self._window is not None and self._window.is_playing
@@ -253,7 +253,7 @@ class PreviewController(QObject):
         self._apply_owner()
 
     def _on_compare_top_bar_collapsed_changed(self, collapsed: bool) -> None:
-        """화질 비교 상단 조작 바의 접힘 상태를 저장 예약, 다음에 비교 모드로 들어갈 때 이어서 적용"""
+        """전후 비교 상단 조작 바의 접힘 상태를 저장 예약, 다음에 비교 모드로 들어갈 때 이어서 적용"""
         self._get_ui().compare_top_bar_collapsed = collapsed
         self._persist()
 

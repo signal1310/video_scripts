@@ -357,7 +357,7 @@ class PreviewSettingsPanel(QWidget, ThemeAwareMixin):
     def _on_magnify_changed(self, _index: int) -> None:
         """확대 표시 방식 콤보를 UI 상태에 쓰고 변경을 알림
 
-        - 이 값은 화질 비교 창이 100% 이상으로 확대할 때만 쓰고 인코딩에는 쓰지 않음
+        - 이 값은 전후 비교 창이 100% 이상으로 확대할 때만 쓰고 인코딩에는 쓰지 않음
         """
         key = str(self._combo_magnify.currentData())
         self._get_ui().compare_magnify_filter = key

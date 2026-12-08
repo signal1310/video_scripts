@@ -1,4 +1,4 @@
-"""화질 비교 뷰의 사용자 지정 단축키 해석, 실행 결과 문구, 동적 툴팁
+"""전후 비교 뷰의 사용자 지정 단축키 해석, 실행 결과 문구, 동적 툴팁
 
 - 뷰 전용 `compare.*` 명령이 미리 보기 공용 `preview.*` 키보다 먼저 매칭됨
 - 확대, 축소 기본 키는 같은 키의 Shift 기호와 넘패드 표기도 함께 받음
@@ -131,7 +131,7 @@ def _no_cycle() -> str:
 
 @dataclass(frozen=True, slots=True)
 class CompareShortcutHandlers:
-    """단축키 하나가 부를 화질 비교 뷰 동작 묶음과 실행 결과 알림 수단"""
+    """단축키 하나가 부를 전후 비교 뷰 동작 묶음과 실행 결과 알림 수단"""
 
     set_mode: Callable[[str], None]
     toggle_original: Callable[[], None]
@@ -258,7 +258,7 @@ def pressed_candidates(event: QKeyEvent) -> tuple[str, ...]:
 
 
 def compare_shortcut_pressed(event: QKeyEvent, shortcuts: Mapping[str, str]) -> bool:
-    """화질 비교 전환 단축키 입력인지, 설정을 비웠으면 어떤 키도 해당하지 않음
+    """전후 비교 전환 단축키 입력인지, 설정을 비웠으면 어떤 키도 해당하지 않음
 
     - 넘패드와 그룹 전환 보조 플래그가 붙어도 같은 키로 판정
     """
@@ -294,7 +294,7 @@ def match_action(shortcuts: Mapping[str, str], candidates: tuple[str, ...]) -> s
 
 
 class CompareKeyController:
-    """화질 비교 창 키 입력을 고정 닫기와 사용자 지정 단축키로 나눠 처리
+    """전후 비교 창 키 입력을 고정 닫기와 사용자 지정 단축키로 나눠 처리
 
     - Space, Esc는 메뉴, 단축키 안내, 전체화면, 창 순서로 닫음
     - 배율 입력 칸에 포커스가 있으면 창 단축키를 가로채지 않음

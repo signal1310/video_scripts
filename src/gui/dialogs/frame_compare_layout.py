@@ -1,4 +1,4 @@
-"""화질 비교 뷰의 캔버스 배치와 문구
+"""전후 비교 뷰의 캔버스 배치와 문구
 
 - 상단 2줄 조작 바는 `frame_compare_top_bar.py`, 하단 재생 바는 부모 창의 공용 `PlaybackControls`, 뷰 동작은 `frame_compare_view.py`가 맡음
 - 화면 문구와 배치는 승인된 프로토타입과 `TERMINOLOGY.md` 6.16절, 6.17절을 따름
@@ -20,7 +20,7 @@ from src.gui.dialogs.frame_compare_canvas import (
     FrameCompareCanvas,
 )
 
-WINDOW_TITLE: str = "화질 비교"
+WINDOW_TITLE: str = "전후 비교"
 WINDOW_WIDTH_PX: int = 1180
 WINDOW_HEIGHT_PX: int = 820
 WINDOW_MIN_WIDTH_PX: int = 720
@@ -74,7 +74,7 @@ APPLY_OUTPUT_SAME_TIP_TEMPLATE: str = "이미 {tier} 규격으로 적용되어 �
 APPLY_OUTPUT_RESULT_TIP: str = "결과 파일을 비교할 때는 규격을 지정할 수 없습니다. 축소 항목을 선택해 주세요."
 APPLY_OUTPUT_BLOCKED_TIP: str = "예외 규칙 대상이거나 HDR 영상은 출력 해상도를 지정하지 않습니다."
 APPLY_OUTPUT_NO_EVAL_TIP: str = "표에 판정 결과가 있어야 출력 해상도를 지정할 수 있습니다."
-GUIDE_TITLE: str = "화질 비교 창 단축키"
+GUIDE_TITLE: str = "전후 비교 창 단축키"
 MODE_ACTION_IDS: dict[str, str] = {
     MODE_SPLIT: "compare.mode_split",
     MODE_TOGGLE: "compare.mode_toggle",
@@ -86,7 +86,7 @@ ZOOM_ACTION_IDS: dict[str, str] = {
     "200": "",
     "400": "",
 }
-# - 화질 비교 창이 받는 명령 순서: 화질 비교 전용이 미리 보기 공용 키보다 우선함
+# - 전후 비교 창이 받는 명령 순서: 전후 비교 전용이 미리 보기 공용 키보다 우선함
 COMPARE_ACTION_ORDER: tuple[str, ...] = (
     "compare.mode_split",
     "compare.mode_toggle",

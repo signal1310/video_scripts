@@ -1,4 +1,4 @@
-"""화질 비교 캔버스용 OpenGL 2.0 YUV/NV12 셰이더 렌더러
+"""전후 비교 캔버스용 OpenGL 2.0 YUV/NV12 셰이더 렌더러
 
 - 디코딩된 `QVideoFrame`(YUV420P, NV12)을 CPU RGB 변환 없이 GPU 텍스처로 올려 색 변환, 회전, 크롭, 스케일을 한 번에 그림
 - `QOpenGLWidget`의 `paintGL` 안에서 `QPainter.beginNativePainting`과 `endNativePainting` 사이에 호출

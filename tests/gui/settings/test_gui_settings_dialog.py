@@ -359,7 +359,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         self.assertTrue(dialog.sidebar.button(SettingsDialog.TAB_EXECUTION).isChecked())
 
     def test_sync_preview_settings_keeps_the_compare_top_bar_collapsed(self) -> None:
-        """미리 보기 설정 동기화가 화질 비교 상단 바 접힘 상태를 옛 값으로 덮지 않는지 검증"""
+        """미리 보기 설정 동기화가 전후 비교 상단 바 접힘 상태를 옛 값으로 덮지 않는지 검증"""
         dialog, _root, _path = self._isolated_dialog()
         ui = dialog._app_state.ui.copy()
         ui.compare_top_bar_collapsed = True

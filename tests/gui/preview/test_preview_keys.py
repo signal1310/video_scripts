@@ -91,7 +91,7 @@ class BlockingTests(unittest.TestCase):
 
 
 class CompareActionTests(unittest.TestCase):
-    """사용자 지정 화질 비교 전환 단축키 판정"""
+    """사용자 지정 전후 비교 전환 단축키 판정"""
 
     def _router(self, key: str, toggles: list[bool]) -> keys.PreviewKeyRouter:
         handlers = keys.PreviewActionHandlers(
@@ -144,7 +144,7 @@ class CompareActionTests(unittest.TestCase):
         self.assertEqual(toggles, [True])
 
     def test_plain_space_still_previews_instead_of_switching(self) -> None:
-        """Shift 없는 Space는 화질 비교 전환이 아니라 미리 보기 닫기로 남는지 검증"""
+        """Shift 없는 Space는 전후 비교 전환이 아니라 미리 보기 닫기로 남는지 검증"""
         toggles: list[bool] = []
         router = self._router("Shift+Space", toggles)
         self.assertTrue(

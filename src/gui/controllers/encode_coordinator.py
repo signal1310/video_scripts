@@ -101,7 +101,7 @@ def batch_in_roots(batch_spec: str, root_spec: str) -> bool:
 
 
 class CompareOpener(Protocol):
-    """진행 창의 결과 목록에서 요청한 화질 비교를 미리 보기 창의 비교 모드로 넘기는 열기 함수"""
+    """진행 창의 결과 목록에서 요청한 전후 비교를 미리 보기 창의 비교 모드로 넘기는 열기 함수"""
 
     def __call__(self, source: str, *, owner: QWidget | None = None) -> None:
         """원본 경로와 비교를 요청한 창을 받아 비교 모드를 엶"""
@@ -175,7 +175,7 @@ class EncodeCoordinator:
         self._on_book_changed: Callable[[EncodeBatchBook], None] | None = None
         self._on_status_changed: Callable[[EncodeChipStatus], None] | None = None
         self._header_bar: HeaderBar | None = None
-        # - 진행 창도 표, 미리 보기와 같은 화질 비교 전환 단축키를 읽도록 최신 설정을 넘김
+        # - 진행 창도 표, 미리 보기와 같은 전후 비교 전환 단축키를 읽도록 최신 설정을 넘김
         self._get_shortcuts: Callable[[], Mapping[str, str]] = lambda: resolve_shortcuts(
             self._session.state.ui.shortcuts
         )
@@ -458,7 +458,7 @@ class EncodeCoordinator:
         window.activateWindow()
 
     def _compare_from_progress(self, source: str) -> None:
-        """진행 창의 결과 목록에서 요청한 화질 비교를 진행 창을 소유자로 넘겨 엶
+        """진행 창의 결과 목록에서 요청한 전후 비교를 진행 창을 소유자로 넘겨 엶
 
         - 미리 보기 창의 소유자를 진행 창으로 두어, 미리 보기 활성화가 메인 창을 진행 창 위로 올리지 않게 함
         """

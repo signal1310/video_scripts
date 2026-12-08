@@ -346,7 +346,7 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         self.hide()
 
     def keyPressEvent(self, event: QKeyEvent | None) -> None:
-        """화질 비교 전환 단축키는 지금 보는 영상을 화질 비교 창으로 엶"""
+        """전후 비교 전환 단축키는 지금 보는 영상을 전후 비교 창으로 엶"""
         if event is not None and compare_shortcut_pressed(event, self._get_shortcuts()):
             self._compare_current()
             event.accept()

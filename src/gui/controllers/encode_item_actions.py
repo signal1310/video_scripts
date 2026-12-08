@@ -61,7 +61,7 @@ class EncodeItemActions:
         self._compare_files: Callable[[str], None] | None = compare_files
 
     def compare_files(self, source: str) -> None:
-        """완료, 교체 대기 항목의 원본과 결과 파일을 화질 비교 창으로 엶"""
+        """완료, 교체 대기 항목의 원본과 결과 파일을 전후 비교 창으로 엶"""
         if self._compare_files is not None:
             self._compare_files(source)
 

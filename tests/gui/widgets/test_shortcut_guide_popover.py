@@ -75,7 +75,7 @@ class PopoverTests(GuiTestCase):
         self.addCleanup(self.host.deleteLater)
         self.host.resize(600, 400)
         self.button = ShortcutGuideButton(
-            self.host, lambda: DEFAULT_SHORTCUTS, _ACTIONS, title="화질 비교 창 단축키"
+            self.host, lambda: DEFAULT_SHORTCUTS, _ACTIONS, title="전후 비교 창 단축키"
         )
         self.host.show()
         _APP.processEvents()
@@ -89,8 +89,8 @@ class PopoverTests(GuiTestCase):
             ShortcutEntry("다음 프레임", ".", True),
             ShortcutEntry("재생", "K", False),
         ]
-        self.popover.set_entries("화질 비교 창 단축키", entries)
-        self.assertEqual(self.popover._title.text(), "화질 비교 창 단축키")
+        self.popover.set_entries("전후 비교 창 단축키", entries)
+        self.assertEqual(self.popover._title.text(), "전후 비교 창 단축키")
         self.assertEqual(self.popover._grid.count(), 6)
         keys = self.popover.findChildren(QLabel, "ShortcutGuideKey")
         self.assertEqual([label.text() for label in keys], ["=", ".", "K"])

@@ -72,7 +72,7 @@ FORFEIT_ACCESSIBLE_NAME: str = "교체 포기"
 FORFEIT_TIP: str = "이 영상을 실패로 두고 재시도하지 않습니다. 원본과 결과 파일은 그대로 남습니다."
 REVEAL_ACCESSIBLE_NAME: str = "위치 열기"
 REVEAL_TIP: str = "탐색기에서 이 파일을 선택해 엽니다."
-COMPARE_ACCESSIBLE_NAME: str = "화질 비교"
+COMPARE_ACCESSIBLE_NAME: str = "전후 비교"
 COMPARE_TIP: str = "원본과 결과 파일을 비교합니다."
 COMPARE_DISABLED_TIP: str = "원본 파일이 없어 비교할 수 없습니다."
 COMPARE_ICON: str = "compare"
@@ -183,7 +183,7 @@ def _status_rank(status: str) -> int:
 
 
 class _ResultListWidget(QListWidget):
-    """결과 목록. 스페이스바는 미리 보기, 화질 비교 전환 단축키는 화질 비교 요청으로 넘기고, 창 폭이 바뀌면 알림"""
+    """결과 목록. 스페이스바는 미리 보기, 전후 비교 전환 단축키는 전후 비교 요청으로 넘기고, 창 폭이 바뀌면 알림"""
 
     space_pressed = pyqtSignal(bool)
     resized = pyqtSignal()

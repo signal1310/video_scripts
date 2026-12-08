@@ -1,4 +1,4 @@
-"""화질 비교 세션 구성, 프레임 추출과 진입점 라우팅 컨트롤러
+"""전후 비교 세션 구성, 프레임 추출과 진입점 라우팅 컨트롤러
 
 - 원본 프로빙, 최근 완료 결과, 캐시된 화질 분석 점수를 모아 미리 보기 창의 비교 모드에 넘길 세션을 만듦
 - 표 행 우클릭과 진행 창 결과 목록, 미리 보기 전환 단축키를 같은 단일 창으로 보냄
@@ -106,7 +106,7 @@ def crop_review_hold(
     is_vr_protected: bool,
     excluded: bool,
 ) -> bool:
-    """서비스와 같은 확인 표시를 읽어 화질 비교의 자동 크롭 보류 여부를 판정
+    """서비스와 같은 확인 표시를 읽어 전후 비교의 자동 크롭 보류 여부를 판정
 
     - 표와 인코딩이 쓰는 `crop_review_status`를 그대로 불러 같은 기준을 씀
     - 사용자 지정 활성 화면 판정은 호출자가 `resolve_crop_frame`에 넘기므로 여기서는 확인 표시만 읽음
@@ -181,7 +181,7 @@ class FrameCompareController:
         self._preview.open_compare(source, position_sec, auto_play=auto_play, owner=owner)
 
     def toggle(self) -> None:
-        """화질 비교 전환 단축키를 미리 보기 컨트롤러에 넘김"""
+        """전후 비교 전환 단축키를 미리 보기 컨트롤러에 넘김"""
         if self._preview is not None:
             self._preview.toggle_compare()
 

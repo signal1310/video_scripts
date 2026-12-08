@@ -1,4 +1,4 @@
-"""화질 비교 세션 정보와 메타 줄, 점수 칩, 재생 위치 표시 동기화
+"""전후 비교 세션 정보와 메타 줄, 점수 칩, 재생 위치 표시 동기화
 
 - 세션은 창이 여는 영상 한 건의 비교 계획과 재생 정보, 캐시된 화질 분석 점수를 담음
 - 표시 갱신은 위젯을 직접 조작하되 계산과 문구는 `frame_compare.py` 순수 함수를 재사용
@@ -44,7 +44,7 @@ class CompareMeta:
 
 @dataclass(frozen=True, slots=True)
 class CompareSession:
-    """화질 비교 창이 여는 영상 한 건의 비교 계획, 재생 정보와 캐시된 화질 분석 점수"""
+    """전후 비교 창이 여는 영상 한 건의 비교 계획, 재생 정보와 캐시된 화질 분석 점수"""
 
     plan: ComparePlan
     duration_sec: float

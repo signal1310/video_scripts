@@ -85,7 +85,7 @@ def apply_scale_algorithm(evals: list[VideoEvaluation], value: str | None) -> in
 
 
 def set_row_compare_opener(opener: RowCompareOpener | None) -> None:
-    """행 우클릭 메뉴의 화질 비교 항목이 부를 함수를 등록. 창이 끝날 때 None으로 지움"""
+    """행 우클릭 메뉴의 전후 비교 항목이 부를 함수를 등록. 창이 끝날 때 None으로 지움"""
     global _row_compare_opener
     _row_compare_opener = opener
 
@@ -249,7 +249,7 @@ def show_header_context_menu(view: TableContextHost, pos: QPoint) -> None:
 
 
 def _open_row_compare(ev: VideoEvaluation) -> None:
-    """등록된 화질 비교 열기 함수로 우클릭한 영상 하나를 넘김"""
+    """등록된 전후 비교 열기 함수로 우클릭한 영상 하나를 넘김"""
     if _row_compare_opener is not None:
         _row_compare_opener(ev)
 
@@ -267,7 +267,7 @@ def show_row_context_menu(
     targets: list[VideoEvaluation],
     to_remove: list[str],
 ) -> None:
-    """테이블 행 우클릭 시 재생, 화질 비교, 화질 분석, 탐색기 열기, 복사, 예외 규칙 제거, 출력 해상도 지정 메뉴 표시"""
+    """테이블 행 우클릭 시 재생, 전후 비교, 화질 분석, 탐색기 열기, 복사, 예외 규칙 제거, 출력 해상도 지정 메뉴 표시"""
     count = len(targets)
     p = get_active_palette()
     parent_widget = view if isinstance(view, QWidget) else None

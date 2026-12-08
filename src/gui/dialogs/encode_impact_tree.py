@@ -3,7 +3,7 @@
 - 집계 항목 제목은 항목별 수를 붙이고, 변환 항목은 해당 수와 전체 대상을 함께 씀
 - 집계 항목에는 분류 배지(영상 변환, 스트림, 태그)를 붙이고 1, 2순위 항목은 기본으로 펼침
 - 영상 행은 이름과 우측 정렬 변환 내역을 두 칸으로 나누고, 메인 표와 같은 상세 툴팁, 더블클릭 재생,
-  스페이스바 미리 보기, 화질 비교 전환 단축키를 제공
+  스페이스바 미리 보기, 전후 비교 전환 단축키를 제공
 - 문구는 TERMINOLOGY.md 6.6절과 6.17절이 기준 정의
 """
 
@@ -132,7 +132,7 @@ IMPACT_TOOLTIPS: dict[str, str] = {
 
 
 class SummaryMedia(Protocol):
-    """요약 탭 영상 행이 쓰는 열기, 미리 보기, 화질 비교"""
+    """요약 탭 영상 행이 쓰는 열기, 미리 보기, 전후 비교"""
 
     def open_file(self, path: str) -> None:
         """영상 파일을 기본 플레이어로 연다"""
@@ -141,11 +141,11 @@ class SummaryMedia(Protocol):
         """영상 파일을 미리 보기 창으로 연다"""
 
     def compare_files(self, source: str) -> None:
-        """원본과 결과 파일을 화질 비교 창으로 연다"""
+        """원본과 결과 파일을 전후 비교 창으로 연다"""
 
 
 class _ImpactItemTree(QTreeWidget):
-    """집계 목록 트리. 스페이스바는 미리 보기, 화질 비교 단축키는 화질 비교로 넘기고 항목 줄은 한 번 클릭으로 펼치거나 접음"""
+    """집계 목록 트리. 스페이스바는 미리 보기, 전후 비교 단축키는 전후 비교로 넘기고 항목 줄은 한 번 클릭으로 펼치거나 접음"""
 
     preview_key_pressed = pyqtSignal()
     compare_key_pressed = pyqtSignal()
@@ -326,7 +326,7 @@ class EncodeImpactTree(QWidget):
         self._media.preview_file(path)
 
     def compare_current(self) -> None:
-        """화질 비교 전환 단축키: 현재 영상 행을 화질 비교로 넘김"""
+        """전후 비교 전환 단축키: 현재 영상 행을 전후 비교로 넘김"""
         ev, path = self._current_row()
         if ev is None:
             return

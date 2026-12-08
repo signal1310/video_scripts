@@ -53,7 +53,7 @@ VALID_THEME_MODES: tuple[str, ...] = ("system", "dark", "light")
 
 DEFAULT_PREVIEW_SEEK_SECONDS: int = 5
 VALID_PREVIEW_SEEK_SECONDS: tuple[int, ...] = (1, 3, 5, 10, 30)
-# - 미리 보기 설정 간격의 몇 배를 크게 이동으로 볼지. 미리 보기 창과 화질 비교 창이 함께 씀
+# - 미리 보기 설정 간격의 몇 배를 크게 이동으로 볼지. 미리 보기 창과 전후 비교 창이 함께 씀
 PREVIEW_LARGE_SEEK_MULTIPLIER: int = 6
 # - 0.25부터 3배까지는 0.25 또는 0.5 간격, 3배 이후는 0.5 간격으로 8배까지
 VALID_PREVIEW_PLAYBACK_RATES: tuple[float, ...] = (
@@ -89,7 +89,7 @@ def shift_playback_rate(current: float, step: int) -> float:
     return rates[index]
 DEFAULT_PREVIEW_FULLSCREEN: bool = False
 DEFAULT_PREVIEW_ALWAYS_ON_TOP: bool = True
-# - 미리 보기와 화질 비교 창 영상 뒤 배경 색. 기본 검정은 지금과 같은 화면
+# - 미리 보기와 전후 비교 창 영상 뒤 배경 색. 기본 검정은 지금과 같은 화면
 PREVIEW_BACKGROUND_BLACK: str = "black"
 PREVIEW_BACKGROUND_GRAY: str = "gray"
 PREVIEW_BACKGROUND_WHITE: str = "white"
@@ -102,7 +102,7 @@ DEFAULT_PREVIEW_BACKGROUND: str = PREVIEW_BACKGROUND_BLACK
 # - 영상 바깥 경계 점선 표시. 기본은 꺼서 지금 화면을 바꾸지 않음
 DEFAULT_PREVIEW_FRAME_OUTLINE: bool = False
 
-# - 화질 비교 창에서 100% 이상으로 확대했을 때 원본과 결과를 그리는 방식(TERMINOLOGY.md 6.21절)
+# - 전후 비교 창에서 100% 이상으로 확대했을 때 원본과 결과를 그리는 방식(TERMINOLOGY.md 6.21절)
 COMPARE_MAGNIFY_NEAREST: str = "nearest"
 COMPARE_MAGNIFY_BILINEAR: str = "bilinear"
 COMPARE_MAGNIFY_BICUBIC: str = "bicubic"
@@ -131,9 +131,9 @@ COMPARE_MAGNIFY_FILTER_TIP: str = (
     "100% 이상으로 확대할 때 화면에 그리는 방식을 고릅니다. 인코딩 결과에는 영향이 없습니다."
 )
 COMPARE_MAGNIFY_FILTER_DESCRIPTION: str = (
-    "화질 비교 창에서 100% 이상으로 확대할 때만 그리는 방식이 바뀝니다. 인코딩 결과에는 영향이 없습니다."
+    "전후 비교 창에서 100% 이상으로 확대할 때만 그리는 방식이 바뀝니다. 인코딩 결과에는 영향이 없습니다."
 )
-# - 화질 비교 상단 조작 바의 접힘 상태는 창을 다시 열 때 이어서 적용
+# - 전후 비교 상단 조작 바의 접힘 상태는 창을 다시 열 때 이어서 적용
 DEFAULT_COMPARE_TOP_BAR_COLLAPSED: bool = False
 PREVIEW_VOLUME_MAX: int = 100
 DEFAULT_PREVIEW_VOLUME: int = PREVIEW_VOLUME_MAX
@@ -323,21 +323,21 @@ class UiState:
     )
     preview_background: str = field(
         default=DEFAULT_PREVIEW_BACKGROUND,
-        metadata=setting_meta('미리 보기와 화질 비교 창 영상 뒤 배경 색: "black" | "gray" | "white"'),
+        metadata=setting_meta('미리 보기와 전후 비교 창 영상 뒤 배경 색: "black" | "gray" | "white"'),
     )
     preview_frame_outline: bool = field(
         default=DEFAULT_PREVIEW_FRAME_OUTLINE,
-        metadata=setting_meta("미리 보기와 화질 비교 창 영상 바깥 경계에 점선을 그릴지 여부"),
+        metadata=setting_meta("미리 보기와 전후 비교 창 영상 바깥 경계에 점선을 그릴지 여부"),
     )
     compare_magnify_filter: str = field(
         default=DEFAULT_COMPARE_MAGNIFY_FILTER,
         metadata=setting_meta(
-            '화질 비교 창에서 100% 이상 확대할 때 그리는 방식: "nearest" | "bilinear" | "bicubic" | "lanczos"'
+            '전후 비교 창에서 100% 이상 확대할 때 그리는 방식: "nearest" | "bilinear" | "bicubic" | "lanczos"'
         ),
     )
     compare_top_bar_collapsed: bool = field(
         default=DEFAULT_COMPARE_TOP_BAR_COLLAPSED,
-        metadata=setting_meta("화질 비교 상단 조작 바를 접어 둘지 여부"),
+        metadata=setting_meta("전후 비교 상단 조작 바를 접어 둘지 여부"),
     )
     recursive_scan: bool = field(
         default=False,

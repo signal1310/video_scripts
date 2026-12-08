@@ -132,6 +132,18 @@ class TestMetadataSync(unittest.TestCase):
             self.assertIn(term, terminology)
             self.assertIn(term, glossary_terms)
 
+    def test_compare_feature_old_name_absent_from_gui_and_core_sources(self) -> None:
+        """전후 비교로 개명한 창의 옛 이름이 src/gui, src/core 소스에 다시 들어오지 않는지 검증"""
+        # - 검사 대상 문자열을 쪼개 두어 저장소 전체 옛 이름 검색에 이 테스트가 걸리지 않게 함
+        banned = "화질 " + "비교"
+        offenders: list[str] = []
+        for package in ("gui", "core"):
+            for path in sorted((_REPO_ROOT / "src" / package).rglob("*.py")):
+                text = path.read_text(encoding="utf-8")
+                if banned in text:
+                    offenders.append(path.relative_to(_REPO_ROOT).as_posix())
+        self.assertEqual(offenders, [], "옛 이름이 남은 모듈")
+
     def test_src_modules_documented_in_architecture_and_readme(self) -> None:
         """src 모듈과 ARCHITECTURE.md 양방향 일치 및 문서 전반 유령 모듈 참조 부재를 검증"""
         arch_text = (_REPO_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")

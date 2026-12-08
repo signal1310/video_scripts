@@ -657,10 +657,10 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         category="quality", term="VMAF", shorts=(), where="측정 지표 열, 축소 후보 툴팁", desc="원본과 다시 만든 영상의 화질 차이를 0~100으로 나타내는 지표입니다. 높을수록 원본과 비슷합니다. 이 PC의 FFmpeg에 VMAF 기능이 없으면 SSIM으로 대신 재고 측정 지표에 SSIM (대체)로 표시합니다.",
         values=(), example="", keywords="VMAF libvmaf SSIM 대체 측정 지표"),
     GlossaryTerm(
-        category="quality", term="화질 비교", shorts=(), where="화질 비교 창, 미리 보기 조작 바, 메인 표 우클릭, 진행 창 결과 목록",
+        category="quality", term="전후 비교", shorts=(), where="전후 비교 창, 미리 보기 조작 바, 메인 표 우클릭, 진행 창 결과 목록",
         desc="원본과 결과 또는 축소 비교 프레임을 같은 시점의 정지 프레임으로 확인하는 창입니다. 확대하거나 옮겨도 두 프레임의 픽셀 위치와 배율이 함께 움직입니다.",
         values=(GlossaryValue("분할선", "세로 분할선을 드래그해 한 화면에서 원본과 비교 대상을 나눠 봅니다."), GlossaryValue("즉시 전환", "같은 자리에서 원본과 비교 대상을 C 키나 마우스 누르기로 바꿔 봅니다."), GlossaryValue("좌우 비교", "두 화면을 나란히 두고 같은 위치와 배율로 봅니다."), GlossaryValue("1:1", "원본 픽셀 100% 크기로 표시합니다. 200%, 400%까지 확대할 수 있습니다."), GlossaryValue("축소 비교", "원본 프레임을 규격으로 줄였다가 원본 크기로 되돌린 프레임으로, 축소 과정의 화질 차이를 봅니다.")),
-        example="", keywords="화질 비교 분할선 즉시 전환 좌우 비교 1:1 확대 축소 비교"),
+        example="", keywords="전후 비교 분할선 즉시 전환 좌우 비교 1:1 확대 축소 비교"),
     GlossaryTerm(
         category="quality", term="SSIM", shorts=(), where="측정 지표 열, 축소 후보 툴팁, 설정의 축소 후보 SSIM 기준",
         desc="원본과 다시 만든 영상의 구조가 얼마나 비슷한지 0~1로 나타내는 지표입니다. 1에 가까울수록 원본과 비슷하며, VMAF를 쓸 수 없을 때 대신 씁니다.",
@@ -739,7 +739,7 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         values=(), example="", keywords="FFmpeg 명령 기록 command history 실행 인자 복사"),
     GlossaryTerm(
         category="criteria", term="크기 조절 방식", shorts=(), where="설정의 고급 해상도 축소 보간 카드",
-        desc="해상도를 줄일 때 쓰는 보간 방식을 고르는 설정입니다. 값은 FFmpeg scale의 flags 이름 그대로이며 인코딩, 화질 분석, 화질 비교가 같은 값을 씁니다. 바꾸면 화질 분석 결과를 새 방식으로 다시 잽니다.",
+        desc="해상도를 줄일 때 쓰는 보간 방식을 고르는 설정입니다. 값은 FFmpeg scale의 flags 이름 그대로이며 인코딩, 화질 분석, 전후 비교가 같은 값을 씁니다. 바꾸면 화질 분석 결과를 새 방식으로 다시 잽니다.",
         values=(), example="", keywords="크기 조절 방식 scale_algorithm 보간 bicubic lanczos"),
 )
 

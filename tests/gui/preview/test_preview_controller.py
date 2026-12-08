@@ -304,7 +304,7 @@ class PreviewControllerTests(unittest.TestCase):
             self.assertEqual(window._controls._btn_toggle.toolTip(), "재생 [X]")
 
     def test_builtin_window_compare_signal_opens_the_same_window_compare_mode(self) -> None:
-        """내장 창을 만들면 화질 비교 신호가 컨트롤러를 거쳐 같은 창의 비교 모드로 이어짐"""
+        """내장 창을 만들면 전후 비교 신호가 컨트롤러를 거쳐 같은 창의 비교 모드로 이어짐"""
         window = mock.Mock()
         window.current_path = ""
         window.is_playing = True
@@ -507,7 +507,7 @@ class PreviewControllerTests(unittest.TestCase):
             _APP.processEvents()
             self.assertTrue(window.isVisible())
             self.assertEqual(window.current_path, path)
-            self.assertEqual(window.windowTitle(), "화질 비교 - clip.mp4")
+            self.assertEqual(window.windowTitle(), "전후 비교 - clip.mp4")
             self.assertEqual(window._controls.audio_state(), (25, True))
             self.assertEqual(window._controls._playback_rate, 1.25)
             self.assertTrue(window._key_filter_installed)

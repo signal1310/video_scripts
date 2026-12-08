@@ -42,7 +42,7 @@ _APP = QApplication.instance() or QApplication([])
 
 
 def _shortcuts() -> dict[str, str]:
-    """화질 비교 전환 기본 단축키만 담은 설정"""
+    """전후 비교 전환 기본 단축키만 담은 설정"""
     return {"classify.compare_selected": "Ctrl+B"}
 
 
@@ -220,7 +220,7 @@ class EncodeImpactTreeTests(unittest.TestCase):
         self.assertFalse(delegate.sizeHint(option, detail_index).isEmpty())
 
     def test_space_previews_and_ctrl_b_compares_the_current_row(self) -> None:
-        """스페이스바는 미리 보기, Ctrl+B는 화질 비교로 절대 경로를 넘김"""
+        """스페이스바는 미리 보기, Ctrl+B는 전후 비교로 절대 경로를 넘김"""
         self.tree.set_summary(_summary(2, ("clip.mp4", "scale.mp4")), self.evaluations, self.root, "HEVC")
         self.tree.tree.setCurrentItem(self._child(1))
         self.tree.tree.keyPressEvent(

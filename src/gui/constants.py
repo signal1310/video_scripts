@@ -68,7 +68,7 @@ SAVED_COLOR_THRESHOLD_MB: float = 0.05
 # 강조 배경 위 아이콘/텍스트 공통 전경색
 ON_ACCENT_COLOR: str = "#FFFFFF"
 
-# 미리 보기, 화질 비교 창 공용 재생 알림 문구
+# 미리 보기, 전후 비교 창 공용 재생 알림 문구
 PLAY_NOTICE: str = "재생"
 PAUSE_NOTICE: str = "일시중지"
 FRAME_BACKWARD_NOTICE: str = "이전 프레임"

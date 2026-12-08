@@ -1,4 +1,4 @@
-"""화질 비교 창의 프레임 쌍 추출 실행기: 요청 결과, 워커 본문, 전용 스레드, 요청 조율
+"""전후 비교 창의 프레임 쌍 추출 실행기: 요청 결과, 워커 본문, 전용 스레드, 요청 조율
 
 - 워커 본문은 스레드 밖 함수(`run_extract_body`)로 분리해 직접 테스트
 - 취소는 결과를 보내지 않고, 파일 부재와 실행 오류는 구분해 넘김
@@ -25,7 +25,7 @@ _RUNNING_WORKERS: set[FrameCompareWorker] = set()
 
 
 class FrameExtractor(Protocol):
-    """화질 비교 창이 쓰는 프레임 추출기"""
+    """전후 비교 창이 쓰는 프레임 추출기"""
 
     def extract_pair(
         self,

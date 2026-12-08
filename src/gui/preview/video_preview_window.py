@@ -1,4 +1,4 @@
-"""선택 영상을 앱 안에서 재생하고 같은 창에서 화질 비교 뷰로 전환하는 미리 보기 창 모듈
+"""선택 영상을 앱 안에서 재생하고 같은 창에서 전후 비교 뷰로 전환하는 미리 보기 창 모듈
 
 - 일반 모드는 `QVideoWidget` 하드웨어 가속, 비교 모드는 `FrameCompareView` + PyAV 정밀 추출을 씀
 - OS 최상위 창은 하나뿐이고, 하단 재생 바와 단축키 알림 토스트도 하나만 둠
@@ -89,7 +89,7 @@ class PositionMemory(Protocol):
 
 
 class VideoPreviewWindow(QWidget, ThemeAwareMixin):
-    """일반 미리 보기와 화질 비교 뷰를 한 창에서 전환하는 미리 보기 창
+    """일반 미리 보기와 전후 비교 뷰를 한 창에서 전환하는 미리 보기 창
 
     좌우 방향키는 구간 이동, 위아래 방향키는 목록의 이전, 다음 영상 요청(step_requested)으로 넘김.
     영상 목록은 창이 아니라 호출자(표)가 관리
@@ -322,7 +322,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
 
     @property
     def compare_mode(self) -> bool:
-        """지금 화질 비교 뷰를 보고 있는지"""
+        """지금 전후 비교 뷰를 보고 있는지"""
         return self._modes.compare_mode
 
     @property
@@ -356,7 +356,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._playback.clear_pending_position()
         self._pending_for = None
         self._path = session.source_path
-        self.setWindowTitle(f"화질 비교 - {session.filename}")
+        self.setWindowTitle(f"전후 비교 - {session.filename}")
         volume_percent, muted = self._get_audio()
         self._controls.set_audio_state(volume_percent, muted)
         self._audio_sync.apply_audio(volume_percent, muted)
@@ -957,7 +957,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         )
 
     def _on_compare_requested(self) -> None:
-        """화질 비교 버튼과 전환 단축키를 비교 모드 진입이나 해제로 나눔"""
+        """전후 비교 버튼과 전환 단축키를 비교 모드 진입이나 해제로 나눔"""
         if self._modes.compare_mode:
             self.leave_compare()
         elif self._path:

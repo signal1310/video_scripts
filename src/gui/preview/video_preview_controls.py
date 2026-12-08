@@ -1,4 +1,4 @@
-"""미리 보기 창과 화질 비교 창이 함께 쓰는 하단 재생 바 모듈"""
+"""미리 보기 창과 전후 비교 창이 함께 쓰는 하단 재생 바 모듈"""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ _PAUSE_TEXT: str = "일시중지"
 _MUTE_TEXT: str = "음소거"
 _UNMUTE_TEXT: str = "음소거 해제"
 _SETTINGS_TEXT: str = "미리 보기 설정"
-_COMPARE_TEXT: str = "화질 비교"
+_COMPARE_TEXT: str = "전후 비교"
 _PREVIEW_SINGLE_TEXT: str = "일반 미리 보기"
 _FRAME_BACK_TEXT: str = "이전 프레임"
 _FRAME_FORWARD_TEXT: str = "다음 프레임"
@@ -46,7 +46,7 @@ _FULLSCREEN_TEXT: str = "전체화면 전환"
 _FULLSCREEN_EXIT_TEXT: str = "전체화면 해제"
 _PIN_TEXT: str = "항상 위에 표시"
 _PIN_EXIT_TEXT: str = "항상 위에 표시 해제"
-_COMPARE_TIP: str = "현재 재생 시점으로 화질 비교 창으로 전환합니다."
+_COMPARE_TIP: str = "현재 재생 시점으로 전후 비교 창으로 전환합니다."
 _COMPARE_EXIT_TIP: str = "일반 미리 보기로 돌아갑니다."
 _CROP_TEXT: str = "여백 미리 보기"
 _CROP_EXIT_TEXT: str = "여백 미리 보기 해제"
@@ -266,7 +266,7 @@ class PlaybackControls(QWidget):
 
     @property
     def compare_button(self) -> QToolButton:
-        """화질 비교 요청을 보내는 아이콘 버튼"""
+        """전후 비교 요청을 보내는 아이콘 버튼"""
         return self._btn_compare
 
     @property
@@ -475,7 +475,7 @@ class PlaybackControls(QWidget):
         )
 
     def _apply_compare_tip(self) -> None:
-        """지금 모드에 맞는 화질 비교 버튼 툴팁과 전환 단축키 표기"""
+        """지금 모드에 맞는 전후 비교 버튼 툴팁과 전환 단축키 표기"""
         tip = _COMPARE_EXIT_TIP if self._compare_mode else _COMPARE_TIP
         self._btn_compare.setToolTip(
             format_tooltip_with_shortcut(
@@ -516,10 +516,10 @@ class PlaybackControls(QWidget):
         self._btn_settings.setIcon(get_icon(_SETTINGS_ICON, color=palette.media_fg, size=_ICON_SIZE))
 
     def _refresh_compare_button(self) -> None:
-        """화질 비교 버튼 아이콘과 접근성 이름을 지금 모드에 맞춤
+        """전후 비교 버튼 아이콘과 접근성 이름을 지금 모드에 맞춤
 
         - 비교 모드에서는 누르면 단일 화면으로 돌아간다는 뜻의 `preview-single`
-        - 평소에는 화질 비교 진입을 뜻하는 `compare`
+        - 평소에는 전후 비교 진입을 뜻하는 `compare`
         """
         palette = get_active_palette()
         icon_name = _PREVIEW_SINGLE_ICON if self._compare_mode else _COMPARE_ICON

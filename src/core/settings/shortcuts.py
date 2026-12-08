@@ -7,11 +7,11 @@ from typing import Any, Literal
 from src.core.resolution_tiers import RESOLUTION_TIERS, Orientation, ResolutionTier
 
 REDO_SECONDARY_SHORTCUT: str = "Ctrl+Shift+Z"
-# - 미리 보기와 화질 비교 뷰가 공유하는 전환 명령 식별자
+# - 미리 보기와 전후 비교 뷰가 공유하는 전환 명령 식별자
 COMPARE_ACTION_ID: str = "classify.compare_selected"
 PREVIEW_SHORTCUT_GROUP: str = "preview"
 COMPARE_SHORTCUT_GROUP: str = "compare"
-# - 미리 보기와 화질 비교 창이 열린 동안만 쓰는 그룹이라 앱 전역 단축키로 바인딩하지 않음
+# - 미리 보기와 전후 비교 창이 열린 동안만 쓰는 그룹이라 앱 전역 단축키로 바인딩하지 않음
 WINDOW_SHORTCUT_GROUPS: frozenset[str] = frozenset({PREVIEW_SHORTCUT_GROUP, COMPARE_SHORTCUT_GROUP})
 # - 단독 Enter는 Return과 같은 입력이므로 기본값 비교가 어긋나지 않도록 한 표기로 통일
 _ENTER_ALIAS: str = "Enter"
@@ -54,7 +54,7 @@ class ShortcutSpec:
 
 
 # - 메인 표 우클릭 메뉴와 파일 메뉴가 같은 이름을 쓰도록 한곳에 둠
-COMPARE_MENU_TEXT: str = "화질 비교..."
+COMPARE_MENU_TEXT: str = "전후 비교..."
 RESET_COLUMNS_TEXT: str = "기본 열 너비, 표시, 순서 복원"
 RESET_COLUMNS_DESCRIPTION: str = (
     "지금 열 프리셋을 기본으로 바꾸고 열 너비를 내용 폭 기준 기본 너비로, "
@@ -72,7 +72,7 @@ SHORTCUT_GROUPS: tuple[ShortcutGroup, ...] = (
     ShortcutGroup("scale_algorithm", "크기 조절 방식 지정", "sliders"),
     ShortcutGroup("exception", "예외 규칙 관리", "ban"),
     ShortcutGroup(PREVIEW_SHORTCUT_GROUP, "미리 보기 창", "eye"),
-    ShortcutGroup(COMPARE_SHORTCUT_GROUP, "화질 비교 창", "compare"),
+    ShortcutGroup(COMPARE_SHORTCUT_GROUP, "전후 비교 창", "compare"),
     ShortcutGroup("filter_table", "검색, 필터 및 표 정렬", "filter"),
     ShortcutGroup("app_view", "설정, 화면 및 도움말", "settings"),
 )
@@ -122,7 +122,7 @@ _PREVIEW_SPECS: tuple[ShortcutSpec, ...] = (
     ShortcutSpec(PREVIEW_SHORTCUT_GROUP, "preview.cycle_background", "배경 색 전환", "Shift+B", "영상 뒤 배경 색을 검정, 회색, 흰색 순서로 바꿉니다."),
 )
 
-# - 화질 비교 창 전용 명령: 창이 열린 동안만 키 입력을 처리하도록 앱 전역 단축키로 바인딩하지 않음
+# - 전후 비교 창 전용 명령: 창이 열린 동안만 키 입력을 처리하도록 앱 전역 단축키로 바인딩하지 않음
 _COMPARE_SPECS: tuple[ShortcutSpec, ...] = (
     ShortcutSpec(COMPARE_SHORTCUT_GROUP, "compare.mode_split", "분할선 모드", "1", "세로 분할선으로 원본과 비교 대상을 나눠 봅니다."),
     ShortcutSpec(COMPARE_SHORTCUT_GROUP, "compare.mode_toggle", "즉시 전환 모드", "2", "같은 자리에서 원본과 비교 대상을 바꿔 봅니다."),
@@ -162,7 +162,7 @@ SHORTCUT_SPECS: tuple[ShortcutSpec, ...] = (
     ShortcutSpec("selection", "edit.redo_selection", "선택 복원 되돌리기", "Alt+Y", "복원했던 이전 선택을 취소하고 복원 직전의 선택 상태로 되돌립니다."),
     ShortcutSpec("selection", "classify.play_selected", "선택 영상 재생", "Return", "선택한 영상을 기본 미디어 플레이어로 재생합니다."),
     ShortcutSpec("selection", "classify.preview_selected", "미리 보기", "Space", "선택한 영상을 미리 봅니다. 다시 누르거나 Esc를 누르면 닫힙니다."),
-    ShortcutSpec("selection", "classify.compare_selected", "화질 비교 전환", "Shift+Space", "현재 영상의 미리 보기와 화질 비교 창을 전환하거나 화질 비교 창을 엽니다."),
+    ShortcutSpec("selection", "classify.compare_selected", "전후 비교 전환", "Shift+Space", "현재 영상의 미리 보기와 전후 비교 창을 전환하거나 전후 비교 창을 엽니다."),
     ShortcutSpec("selection", "classify.reveal_selected", "탐색기에서 위치 열기", "Ctrl+Shift+R", "선택한 영상 파일의 위치를 파일 탐색기에서 엽니다."),
     ShortcutSpec("selection", "classify.copy_names", "선택 파일명 복사", "Ctrl+C", "선택한 행의 파일명을 클립보드에 복사합니다."),
     ShortcutSpec("selection", "classify.copy_paths", "선택 전체 경로 복사", "Ctrl+Shift+C", "선택한 행의 전체 절대 경로를 클립보드에 복사합니다."),

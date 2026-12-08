@@ -38,7 +38,7 @@ _APP = QApplication.instance() or QApplication([])
 
 
 def _shortcuts() -> dict[str, str]:
-    """화질 비교 전환 기본 단축키만 담은 설정"""
+    """전후 비교 전환 기본 단축키만 담은 설정"""
     return {"classify.compare_selected": "Ctrl+B"}
 _LARGE_FONT_PT: float = 13.0
 # - 바뀌기 전 2x2 카드의 기본 글꼴 높이와 13pt 최소 폭. 새 카드가 넘지 않아야 함
@@ -459,7 +459,7 @@ class EncodeSummaryViewTests(unittest.TestCase):
         self.assertTrue(self.view.badge.isHidden())
 
     def test_compare_current_uses_the_tree_row(self) -> None:
-        """현재 트리 영상의 화질 비교가 미디어 대역으로 넘어감"""
+        """현재 트리 영상의 전후 비교가 미디어 대역으로 넘어감"""
         self.view.set_plan(_plan(self.path))
         group = self.view.tree.tree.topLevelItem(0)
         assert group is not None

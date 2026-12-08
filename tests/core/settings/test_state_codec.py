@@ -144,7 +144,7 @@ class TestParseStateMapping(unittest.TestCase):
         self.assertEqual(state.ui.copy().compare_magnify_filter, "bilinear")
 
     def test_compare_top_bar_collapsed_is_sanitized_and_roundtrips(self) -> None:
-        """화질 비교 상단 바 접힘 상태가 기본값, 문자열 표기, 저장 후 복원에서 같은 값으로 유지되는지 검증"""
+        """전후 비교 상단 바 접힘 상태가 기본값, 문자열 표기, 저장 후 복원에서 같은 값으로 유지되는지 검증"""
         self.assertFalse(_parse_ui().ui.compare_top_bar_collapsed)
         self.assertTrue(_parse_ui(compare_top_bar_collapsed=True).ui.compare_top_bar_collapsed)
         state = _parse_ui(compare_top_bar_collapsed="on")

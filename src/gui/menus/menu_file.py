@@ -11,7 +11,7 @@ from src.gui.menus.menu_callbacks import MenuBarCallbacks
 
 REFRESH_TEXT: str = "현재 작업 폴더 새로고침"
 REFRESH_DESCRIPTION: str = "현재 작업 폴더를 다시 읽어 표를 새로고침합니다."
-COMPARE_DESCRIPTION: str = "현재 영상의 미리 보기와 화질 비교 창을 전환하거나 화질 비교 창을 엽니다."
+COMPARE_DESCRIPTION: str = "현재 영상의 미리 보기와 전후 비교 창을 전환하거나 전후 비교 창을 엽니다."
 PREVIEW_SETTINGS_TEXT: str = "미리 보기 설정..."
 PREVIEW_SETTINGS_DESCRIPTION: str = "구간 이동 간격, 배경 색, 정보 표시를 설정합니다."
 SETTINGS_TEXT: str = "설정..."

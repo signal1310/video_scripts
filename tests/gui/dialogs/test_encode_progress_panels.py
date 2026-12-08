@@ -33,7 +33,7 @@ MB_BYTES: int = 1024 * 1024
 
 
 def _shortcuts() -> dict[str, str]:
-    """화질 비교 전환 기본 단축키만 담은 설정"""
+    """전후 비교 전환 기본 단축키만 담은 설정"""
     return {"classify.compare_selected": "Ctrl+B"}
 
 
@@ -593,14 +593,14 @@ class ResultLeftoverActionTests(unittest.TestCase):
 
 
 class ResultCompareTests(unittest.TestCase):
-    """완료, 교체 대기 행의 화질 비교 버튼: 표시 조건, 순서, 활성과 비활성 사유, 원본 경로 신호"""
+    """완료, 교체 대기 행의 전후 비교 버튼: 표시 조건, 순서, 활성과 비활성 사유, 원본 경로 신호"""
 
     def setUp(self) -> None:
         self.results = ResultList(_shortcuts)
         self.addCleanup(self.results.deleteLater)
 
     def _button(self, row: int) -> QPushButton:
-        matches = [b for b in self.results.action_buttons(row) if b.accessibleName() == "화질 비교"]
+        matches = [b for b in self.results.action_buttons(row) if b.accessibleName() == "전후 비교"]
         self.assertEqual(len(matches), 1)
         return matches[0]
 
@@ -623,10 +623,10 @@ class ResultCompareTests(unittest.TestCase):
                 ),
             ]
         )
-        self.assertEqual([b.accessibleName() for b in self.results.action_buttons(0)], ["화질 비교"])
+        self.assertEqual([b.accessibleName() for b in self.results.action_buttons(0)], ["전후 비교"])
         self.assertEqual(
             [b.accessibleName() for b in self.results.action_buttons(1)],
-            ["화질 비교", "재시도", "교체 포기", "결과 폐기", "위치 열기"],
+            ["전후 비교", "재시도", "교체 포기", "결과 폐기", "위치 열기"],
         )
 
     def test_compare_button_enabled_state_and_reason(self) -> None:

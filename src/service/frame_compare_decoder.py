@@ -1,4 +1,4 @@
-"""화질 비교 시점 프레임을 메모리에 상주시켜 빠르게 꺼내는 PyAV 디코더
+"""전후 비교 시점 프레임을 메모리에 상주시켜 빠르게 꺼내는 PyAV 디코더
 
 - 같은 파일의 컨테이너와 비디오 스트림을 한 번만 열어 두고 재사용해 매 요청의 컨테이너 열기 비용을 없앰
 - 직전 프레임 바로 뒤 요청은 시크 없이 다음 프레임만 읽어 1프레임 이동을 수 밀리초로 줄임
@@ -54,7 +54,7 @@ def pyav_interpolation(algorithm: str) -> str:
     value = normalize_scale_algorithm(algorithm)
     return PYAV_INTERPOLATION_OVERRIDES.get(value, value.upper())
 
-CANCEL_MESSAGE: str = "화질 비교 프레임 디코딩이 취소되었습니다"
+CANCEL_MESSAGE: str = "전후 비교 프레임 디코딩이 취소되었습니다"
 NO_VIDEO_STREAM_TEXT: str = "영상 스트림이 없어 프레임을 읽지 못했습니다."
 FRAME_MISSING_TEXT: str = "요청한 시점의 프레임이 없습니다."
 ROTATION_UNSUPPORTED_TEXT: str = "회전된 영상은 FFmpeg 경로로 프레임을 읽습니다."

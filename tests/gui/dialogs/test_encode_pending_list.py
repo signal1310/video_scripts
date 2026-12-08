@@ -26,12 +26,12 @@ _APP = QApplication.instance() or QApplication([])
 
 
 def _shortcuts() -> dict[str, str]:
-    """화질 비교 전환 기본 단축키만 담은 설정"""
+    """전후 비교 전환 기본 단축키만 담은 설정"""
     return {"classify.compare_selected": "Ctrl+B"}
 
 
 class _FakeMedia:
-    """대기열 영상 행의 열기, 미리 보기, 화질 비교 요청을 기록하는 대역"""
+    """대기열 영상 행의 열기, 미리 보기, 전후 비교 요청을 기록하는 대역"""
 
     def __init__(self) -> None:
         self.opened: list[str] = []
@@ -135,7 +135,7 @@ class PendingQueueListTests(unittest.TestCase):
         self.assertEqual(self.list.current_path(), self.path)
 
     def test_row_actions_open_preview_and_compare_the_selected_video(self) -> None:
-        """더블클릭은 재생, 스페이스바는 미리 보기, 화질 비교 단축키는 비교로 절대 경로를 넘김"""
+        """더블클릭은 재생, 스페이스바는 미리 보기, 전후 비교 단축키는 비교로 절대 경로를 넘김"""
         self._set_rows([PendingRow(self.path, "sub/a.mp4", PENDING_TIP)])
         self._items().setCurrentRow(0)
         self._press_space()

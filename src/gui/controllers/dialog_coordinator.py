@@ -480,7 +480,7 @@ class DialogCoordinator:
     def register_shortcut_listener(
         self, listener: Callable[[Mapping[str, str]], None]
     ) -> None:
-        """단축키 변경을 받을 리스너(미리 보기, 화질 비교 창)를 등록"""
+        """단축키 변경을 받을 리스너(미리 보기, 전후 비교 창)를 등록"""
         self._shortcut_listeners.append(listener)
 
     def sync_shortcuts(self, shortcuts: Mapping[str, str]) -> None:

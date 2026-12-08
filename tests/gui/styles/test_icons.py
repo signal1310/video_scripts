@@ -206,11 +206,11 @@ class IconButtonTests(unittest.TestCase):
     def test_create_icon_button_sets_properties_and_click(self) -> None:
         clicks: list[bool] = []
         button = create_icon_button(
-            None, "툴팁", lambda: clicks.append(True), accessible_name="화질 비교", fixed_size=30
+            None, "툴팁", lambda: clicks.append(True), accessible_name="전후 비교", fixed_size=30
         )
         self.addCleanup(button.deleteLater)
         self.assertEqual((button.width(), button.height()), (30, 30))
-        self.assertEqual(button.accessibleName(), "화질 비교")
+        self.assertEqual(button.accessibleName(), "전후 비교")
         self.assertEqual(button.toolTip(), "툴팁")
         button.click()
         self.assertEqual(clicks, [True])

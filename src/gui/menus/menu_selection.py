@@ -140,13 +140,18 @@ def sync_encode_designation_actions(
     evals: Sequence[VideoEvaluation],
     *,
     shortcuts: Mapping[str, str],
+    blocked_reason: str = "",
 ) -> None:
-    """메뉴를 열 때 선택 행의 직접 지정 값과 단축키 표시에 맞춰 두 최상위 항목 상태를 갱신"""
+    """메뉴를 열 때 선택 행의 직접 지정 값과 단축키 표시에 맞춰 두 최상위 항목 상태를 갱신
+
+    - blocked_reason은 선택과 별개로 막는 사유(작업 중)로, 있으면 두 항목을 비활성으로 두고 그 사유를 툴팁에 씀
+    """
     for option in encode_designation_options(evals):
         assert option.value is not None
         apply_encode_designation_action(
             actions[option.value],
             option,
             shortcuts.get(manual_target_action_id(option.value), ""),
+            blocked_reason=blocked_reason,
         )
 

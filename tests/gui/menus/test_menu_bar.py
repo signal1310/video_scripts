@@ -305,6 +305,37 @@ class MainMenuControllerEncodeTests(unittest.TestCase):
         # - 컨트롤러가 살아 있는 동안 메뉴 액션이 같은 객체를 가리킴
         self.assertIsNotNone(controller.menu_bar)
 
+    def test_opening_the_encode_menu_keeps_the_designation_items_locked_while_busy(self) -> None:
+        """작업 중에 인코딩 메뉴를 열어도 두 최상위 항목이 비활성과 사유를 유지하고, 작업이 끝나면 다시 활성인지 검증"""
+        from src.gui.menus.manual_target_menu import MANUAL_TARGET_BUSY_TIP
+
+        callbacks = make_menu_callbacks()
+        callbacks.get_selected_evaluations = lambda: [make_eval(video=make_video(filename="a.mp4"))]
+        window = QMainWindow()
+        self.addCleanup(window.deleteLater)
+        controller = MainMenuController(window, callbacks)
+        controller.update_selection_state(1)
+        encode_menu = next(
+            action.menu()
+            for action in menu_bar_of(window).actions()
+            if action.text() == "인코딩(&N)"
+        )
+        assert encode_menu is not None
+        controller.set_busy(True)
+        encode_menu.aboutToShow.emit()
+        for value in ("manual_target.encode", "manual_target.exclude"):
+            action = controller.action_for(value)
+            assert action is not None
+            self.assertFalse(action.isEnabled())
+            self.assertEqual(action.toolTip(), MANUAL_TARGET_BUSY_TIP)
+            self.assertEqual(action.statusTip(), MANUAL_TARGET_BUSY_TIP)
+        controller.set_busy(False)
+        encode_menu.aboutToShow.emit()
+        for value in ("manual_target.encode", "manual_target.exclude"):
+            action = controller.action_for(value)
+            assert action is not None
+            self.assertTrue(action.isEnabled())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

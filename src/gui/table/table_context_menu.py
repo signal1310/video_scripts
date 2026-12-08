@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import QMenu, QWidget
 from src.core.models import VideoEvaluation
 from src.core.settings.shortcuts import COMPARE_MENU_TEXT, RESET_COLUMNS_TEXT
 from src.gui.menus.manual_target_menu import (
+    MANUAL_TARGET_BUSY_TIP,
     MANUAL_TARGET_CLEAR_ALL_LABEL,
     MANUAL_TARGET_CLEAR_ALL_TIP,
     MANUAL_TARGET_MENU_TIP,
@@ -59,6 +60,14 @@ _row_compare_opener: RowCompareOpener | None = None
 _row_frame_analysis_opener: RowFrameAnalysisOpener | None = None
 # - 크기 조절 방식 지정은 표 뷰 메서드 대신 등록 함수로 넘겨 표 뷰의 메서드 수를 늘리지 않음
 _scale_algorithm_applier: RowScaleAlgorithmApplier | None = None
+# - 인코딩 지정, 인코딩 제외의 작업 중 잠금도 표 뷰를 거치지 않고 등록 함수로 받음
+_busy_provider: Callable[[], bool] | None = None
+
+
+def set_busy_provider(provider: Callable[[], bool] | None) -> None:
+    """백그라운드 작업 실행 여부를 알려 줄 함수를 등록. 창이 끝날 때 None으로 지움"""
+    global _busy_provider
+    _busy_provider = provider
 
 
 def set_scale_algorithm_applier(applier: RowScaleAlgorithmApplier | None) -> None:
@@ -262,6 +271,8 @@ def show_row_context_menu(
     count = len(targets)
     p = get_active_palette()
     parent_widget = view if isinstance(view, QWidget) else None
+    # - 인코딩 지정, 인코딩 제외는 컨트롤러가 작업 중 요청을 거절하므로 그때 비활성과 사유를 함께 보여 줌
+    blocked_reason = MANUAL_TARGET_BUSY_TIP if _busy_provider is not None and _busy_provider() else ""
     menu = QMenu(parent_widget)
     add_menu_action(
         menu,
@@ -342,7 +353,11 @@ def show_row_context_menu(
 
     menu.addSeparator()
     designation_actions = build_encode_designation_actions(
-        menu, targets, lambda value: view.set_manual_target_for(targets, value), p
+        menu,
+        targets,
+        lambda value: view.set_manual_target_for(targets, value),
+        p,
+        blocked_reason=blocked_reason,
     )
     for act in designation_actions.values():
         menu.addAction(act)

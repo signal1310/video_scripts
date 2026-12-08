@@ -17,7 +17,7 @@ from src.gui.menus.dynamic_menus import (
     fill_columns_menu,
     fill_recent_dirs_menu,
 )
-from src.gui.menus.manual_target_menu import fill_manual_target_menu
+from src.gui.menus.manual_target_menu import MANUAL_TARGET_BUSY_TIP, fill_manual_target_menu
 from src.gui.menus.menu_analysis import build_analysis_menu
 from src.gui.menus.menu_base import MenuContext, enable_menu_bar_tooltips
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
@@ -381,11 +381,16 @@ class MainMenuController:
         )
 
     def _refresh_encode_designation_actions(self) -> None:
-        """인코딩 메뉴를 열 때 인코딩 지정, 인코딩 제외 최상위 항목의 체크, 활성 상태를 다시 계산"""
+        """인코딩 메뉴를 열 때 인코딩 지정, 인코딩 제외 최상위 항목의 체크, 활성 상태를 다시 계산
+
+        - option.enabled는 선택만 알므로 그대로 덮어쓰면 작업 중 잠금이 풀림. 이웃 직접 지정 항목과 같은
+          작업 중 조건을 함께 적용하고, 막는 사유를 툴팁으로 보여 줌
+        """
         sync_encode_designation_actions(
             self._encode_designation_actions,
             self._callbacks.get_selected_evaluations(),
             shortcuts=self._shortcut_keys,
+            blocked_reason=MANUAL_TARGET_BUSY_TIP if self._busy else "",
         )
 
     def _refresh_scale_algorithm_menu(self) -> None:

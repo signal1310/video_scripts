@@ -17,6 +17,7 @@ from src.core.smart_action import SmartAction
 from src.gui.menus.manual_target_menu import (
     ENCODE_DESIGNATION_LABEL,
     ENCODE_EXCLUDE_LABEL,
+    MANUAL_TARGET_BUSY_TIP,
     MANUAL_TARGET_CLEAR_ALL_LABEL,
     MANUAL_TARGET_MENU_TITLE,
 )
@@ -30,6 +31,7 @@ from src.gui.table.table_command_actions import COPIED_NOTICE, NO_COMMAND_NOTICE
 from src.gui.table.table_context_menu import (
     add_menu_action,
     apply_scale_algorithm,
+    set_busy_provider,
     set_row_compare_opener,
     set_row_frame_analysis_opener,
     set_scale_algorithm_applier,
@@ -363,6 +365,21 @@ class TestRowContextMenu(unittest.TestCase):
         """선택 영상이 없으면 복사 항목을 비활성화함을 검증"""
         actions = self._row_menu([], to_remove=[])
         self.assertFalse(actions["선택한 0개 FFmpeg 명령 복사"].isEnabled())
+
+    def test_designation_entries_are_disabled_with_the_busy_reason(self) -> None:
+        """작업 중에는 행 우클릭 메뉴의 인코딩 지정, 인코딩 제외도 비활성과 사유를 보이는지 검증"""
+        busy = True
+        self.addCleanup(set_busy_provider, None)
+        set_busy_provider(lambda: busy)
+        actions = self._row_menu([self.clicked], to_remove=[])
+        for label in (ENCODE_DESIGNATION_LABEL, ENCODE_EXCLUDE_LABEL):
+            self.assertFalse(actions[label].isEnabled())
+            self.assertEqual(actions[label].toolTip(), MANUAL_TARGET_BUSY_TIP)
+            self.assertEqual(actions[label].statusTip(), MANUAL_TARGET_BUSY_TIP)
+        busy = False
+        actions = self._row_menu([self.clicked], to_remove=[])
+        for label in (ENCODE_DESIGNATION_LABEL, ENCODE_EXCLUDE_LABEL):
+            self.assertTrue(actions[label].isEnabled())
 
     def test_menu_is_not_shown_without_viewport(self) -> None:
         """뷰포트가 없으면 메뉴를 띄우지 않음을 검증"""

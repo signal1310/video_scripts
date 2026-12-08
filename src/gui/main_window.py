@@ -67,7 +67,7 @@ from src.gui.table.column_history import (
     ColumnHistoryRecorder,
 )
 from src.gui.table.table_actions import open_root_in_explorer
-from src.gui.table.table_context_menu import set_scale_algorithm_applier
+from src.gui.table.table_context_menu import set_busy_provider, set_scale_algorithm_applier
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.table_tooltips import scale_override_for, set_scale_override_provider
 from src.gui.theme import ThemeManager
@@ -199,6 +199,7 @@ class MainWindow(QMainWindow):
             )
         )
         set_scale_algorithm_applier(self.manual_targets.request_scale_algorithm)
+        set_busy_provider(self._tasks.is_running)
         # - 지정이 바뀌면 예정 명령이 달라지므로 공급 함수를 다시 걸어 인자 열 캐시를 비움
         self._session.planned_commands_changed = lambda: self.table_model.set_scale_algorithm_provider(
             self._encode.scale_algorithm_for
@@ -980,6 +981,7 @@ class MainWindow(QMainWindow):
         # - 창이 닫힌 뒤 표 툴팁과 우클릭 메뉴가 이 창의 세션을 다시 잡지 않도록 전역 등록을 비움
         set_scale_override_provider(None)
         set_scale_algorithm_applier(None)
+        set_busy_provider(None)
         self._log_bridge.detach()
         self.dialogs.close_all()
         super().closeEvent(event)

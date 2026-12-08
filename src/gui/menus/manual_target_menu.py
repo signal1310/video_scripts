@@ -39,6 +39,7 @@ ENCODE_EXCLUDE_LABEL: str = "인코딩 제외"
 ENCODE_EXCLUDE_TIP: str = (
     "자동 판정과 관계없이 이 영상을 인코딩 대상에서 빼고 원본을 보존합니다. 다시 누르면 해제됩니다."
 )
+MANUAL_TARGET_BUSY_TIP: str = "작업 중에는 출력 해상도를 지정할 수 없습니다."
 MANUAL_TARGET_CLEAR_ALL_LABEL: str = "직접 지정 모두 해제"
 MANUAL_TARGET_CLEAR_ALL_TIP: str = (
     "출력 해상도, 크기 조절 방식, 인코딩 지정, 인코딩 제외를 모두 해제합니다."
@@ -233,16 +234,21 @@ def encode_designation_options(evals: Sequence[VideoEvaluation]) -> list[ManualT
 
 
 def apply_encode_designation_action(
-    action: QAction, option: ManualTargetOption, shortcut_key: str
+    action: QAction,
+    option: ManualTargetOption,
+    shortcut_key: str,
+    *,
+    blocked_reason: str = "",
 ) -> None:
     """최상위 인코딩 지정, 인코딩 제외 항목의 문구, 체크, 활성, 툴팁을 option 값으로 맞춤
 
     - 메뉴를 열 때마다 상태만 갱신하므로 단축키 바인딩이 걸린 액션을 다시 만들지 않음
+    - blocked_reason은 선택과 별개로 막는 사유(작업 중)이며, 있으면 선택과 관계없이 비활성으로 두고 그 사유를 툴팁으로 보여 줌
     """
-    tip = _action_tip(option, note_replacement=True)
+    tip = blocked_reason or _action_tip(option, note_replacement=True)
     action.setText(menu_text(option.label, shortcut_key))
     action.setChecked(option.checked)
-    action.setEnabled(option.enabled)
+    action.setEnabled(option.enabled and not blocked_reason)
     action.setToolTip(tip)
     action.setStatusTip(tip)
 
@@ -254,12 +260,14 @@ def build_encode_designation_actions(
     palette: ThemePalette,
     *,
     shortcuts: Mapping[str, str] | None = None,
+    blocked_reason: str = "",
 ) -> dict[str, QAction]:
     """행 우클릭 메뉴에 둘 인코딩 지정, 인코딩 제외 최상위 체크 항목을 만들어 값별로 반환
 
     - 두 값은 영상 하나에 하나만 저장되므로 하위 메뉴가 아니라 같은 높이의 체크 항목으로 둠
     - 실행은 컨트롤러의 request 토글을 그대로 거치므로 하위 메뉴 항목과 같은 진입점을 씀
     - 아이콘은 팔레트를 받아 테마를 따르고, 체크 표시는 Qt 기본 표시를 그대로 씀
+    - blocked_reason(작업 중)이 있으면 선택과 관계없이 두 항목을 비활성으로 두고 그 사유를 툴팁에 씀
     """
     keys = shortcuts or {}
     actions: dict[str, QAction] = {}
@@ -267,7 +275,12 @@ def build_encode_designation_actions(
         assert option.value is not None
         act = QAction(get_icon(_DESIGNATION_ICONS[option.value], palette=palette, size=_MENU_ICON_SIZE), "", menu)
         act.setCheckable(True)
-        apply_encode_designation_action(act, option, keys.get(manual_target_action_id(option.value), ""))
+        apply_encode_designation_action(
+            act,
+            option,
+            keys.get(manual_target_action_id(option.value), ""),
+            blocked_reason=blocked_reason,
+        )
         act.triggered.connect(lambda _checked=False, v=option.value: on_select(v))
         actions[option.value] = act
     return actions

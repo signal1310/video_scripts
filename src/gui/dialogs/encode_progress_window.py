@@ -51,6 +51,7 @@ from src.core.encode.encode_progress_values import (
 )
 from src.core.encode.encode_progress_view import clock_text
 from src.core.encode.encode_state import EncodeState
+from src.core.encode.encode_summary import attention_box
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.gui.dialogs.encode_confirm_dialogs import ask_stop
 from src.gui.dialogs.encode_pending_list import PENDING_TIP, PendingRow
@@ -829,13 +830,15 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         self._percent.setText(f"{round(overall / PROGRESS_STEPS * 100)}%")
         speed_summary, average_speed = self._refresh_totals(elapsed)
         if self._book.has_batch:
+            items = self._book.items()
             self._summary.set_live(
-                self._book.items(),
+                items,
                 self._result_rows,
                 speed_summary,
                 average_speed,
                 clock_text(elapsed),
                 finished=self._finished,
+                attention=attention_box(items, self._discard_rows, DISCARD_REASONS),
             )
         for path, card in self._cards.items():
             self._refresh_card_graph(path, card, elapsed)

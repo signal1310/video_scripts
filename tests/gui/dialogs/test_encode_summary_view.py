@@ -8,13 +8,13 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtGui import QFont
-from PyQt6.QtWidgets import QApplication, QLabel, QWidget
+from PyQt6.QtWidgets import QApplication, QLabel, QScrollArea, QWidget
 
 from src.core.config import CONTAINER_POLICY_KEEP, RESULT_POLICY_REPLACE, ClassifierConfig
 from src.core.encode.encode_impact import summarize_encode_impact
-from src.core.encode.encode_progress_values import ResultRow
+from src.core.encode.encode_progress_values import DiscardRow, ResultRow
 from src.core.encode.encode_state import EncodeState
-from src.core.encode.encode_summary import BRIEF_NET_CAPTION
+from src.core.encode.encode_summary import BRIEF_NET_CAPTION, attention_box
 from src.core.encode_tag import ENCODE_TAG_MODE_HIDDEN, ENCODE_TAG_MODE_OFF, ENCODE_TAG_MODE_VISIBLE
 from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY
 from src.gui.dialogs.encode_summary_view import (
@@ -22,8 +22,14 @@ from src.gui.dialogs.encode_summary_view import (
     BRIEF_NET_TIP,
     BRIEF_NET_VALUE_PX,
     BRIEF_TARGET_TIP,
+    BRIEF_TOGGLE_COLLAPSE_NAME,
+    BRIEF_TOGGLE_EXPAND_NAME,
+    BRIEF_TOGGLE_EXPAND_TIP,
     FINAL_NET_SAVED_CAPTION,
+    RESULT_COMPARE_TIP,
+    RESULT_NET_TIP,
     SETTINGS_LINK_TEXT,
+    TREE_MIN_HEIGHT_PX,
     EncodeStartPlan,
     EncodeSummaryView,
     result_policy_label,
@@ -52,6 +58,13 @@ _VIEW_WIDTH_PX: int = 900
 _SHORT_VIEW_HEIGHT_PX: int = 640
 _TALL_VIEW_HEIGHT_PX: int = 1000
 _CARD_HEIGHT_TOLERANCE_PX: int = 2
+# - 완료 화면 검증: 사용자 화면과 같은 16개, 480x720 창, 평균 배속과 경과
+_FINISHED_COUNT: int = 16
+_NARROW_VIEW_WIDTH_PX: int = 480
+_PAGE_HEIGHT_PX: int = 660
+_OLD_TREE_HEIGHT_PX: int = 314
+_AVERAGE_SPEED: float = 8.28
+_ELAPSED_TEXT: str = "13:03"
 
 
 class _FakeMedia:
@@ -631,6 +644,233 @@ class EncodeSummaryViewTests(unittest.TestCase):
         self.assertNotIsInstance(self.view, ThemeAwareMixin)
         for widget in self.view.findChildren(QWidget):
             self.assertIsNotNone(widget.parentWidget())
+
+
+class _FinishedCase(GuiTestCase):
+    """완료 뒤 화면 검증대: 계획과 항목, 폐기 값을 만드는 도우미
+
+    - test_ 메서드는 아래 두 검증 클래스가 나누어 담음
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = self._tmp.name
+        self.view = EncodeSummaryView(_FakeMedia(), get_shortcuts=_shortcuts)
+        self.addCleanup(self.view.deleteLater)
+        self.plan = _multi_plan(self.root, _FINISHED_COUNT)
+        self.view.set_plan(self.plan)
+
+    def _finish(self, items: list[tuple[str, EncodeState, str]], discards: dict[str, DiscardRow] | None = None) -> None:
+        """주어진 항목으로 완료 상태를 채움"""
+        rows = {
+            path: ResultRow(
+                source_path=path,
+                output_path=os.path.join(self.root, f"out{index}.mp4"),
+                source_bytes=300 * 1024 * 1024,
+                output_bytes=100 * 1024 * 1024,
+                expected_delta_mb=200.0,
+            )
+            for index, (path, state, _reason) in enumerate(items)
+            if state is EncodeState.DONE
+        }
+        self.view.set_live(
+            items,
+            rows,
+            "",
+            _AVERAGE_SPEED,
+            _ELAPSED_TEXT,
+            finished=True,
+            attention=attention_box(items, discards or {}),
+        )
+        _APP.processEvents()
+
+    def _items(self, *, discarded: int = 1) -> list[tuple[str, EncodeState, str]]:
+        """완료 개수에서 폐기 몇 개를 뺀 항목 목록"""
+        paths = self.plan.paths
+        done_count = _FINISHED_COUNT - discarded
+        return [(path, EncodeState.DONE, "") for path in paths[:done_count]] + [
+            (path, EncodeState.DISCARDED, "결과가 원본보다 큼") for path in paths[done_count:_FINISHED_COUNT]
+        ]
+
+    def _layout_widgets(self) -> list[QWidget]:
+        """배치에 놓인 위젯을 순서대로 모음"""
+        layout = self.view.layout()
+        assert layout is not None
+        widgets: list[QWidget] = []
+        for index in range(layout.count()):
+            item = layout.itemAt(index)
+            assert item is not None
+            widget = item.widget()
+            assert widget is not None
+            widgets.append(widget)
+        return widgets
+
+    def _discards(self, count: int) -> dict[str, DiscardRow]:
+        """폐기 항목의 잰 크기 값 묶음"""
+        return {
+            path: DiscardRow(
+                source_path=path,
+                source_bytes=300 * 1024 * 1024,
+                expected_bytes=100 * 1024 * 1024,
+                measured_bytes=330 * 1024 * 1024,
+                estimated=True,
+            )
+            for path in self.plan.paths[_FINISHED_COUNT - count : _FINISHED_COUNT]
+        }
+
+
+class EncodeSummaryFinishedResultTests(_FinishedCase):
+    """완료 성적 카드와 주의 상자의 문구와 표시를 검증"""
+
+    def test_finished_result_card_sits_first_and_has_no_parentheses(self) -> None:
+        """완료 뒤에는 성적 카드가 맨 위에 서고, 타일과 두 줄에 괄호 설명이 없음"""
+        self._finish(self._items())
+        first = self._layout_widgets()[0]
+        self.assertIs(first, self.view.result_card)
+        self.assertFalse(self.view.result_card.isHidden())
+        self.assertEqual(self.view.result_net_caption.text(), FINAL_NET_SAVED_CAPTION)
+        self.assertTrue(self.view.result_net_value.text())
+        for widget in (
+            self.view.result_net_caption,
+            self.view.result_net_value,
+            self.view.result_size_line,
+            self.view.result_speed_line,
+            self.view.attention_box.title,
+        ):
+            with self.subTest(widget=widget.objectName()):
+                self.assertNotIn("(", widget.text())
+                self.assertNotIn(")", widget.text())
+        self.assertIn(f"총 소요 {_ELAPSED_TEXT}", self.view.result_speed_line.text())
+        self.assertIn("평균", self.view.result_speed_line.text())
+        self.assertIn(RESULT_COMPARE_TIP, self.view.result_size_line.toolTip())
+        self.assertEqual(self.view.result_tile.toolTip(), RESULT_NET_TIP)
+
+    def test_finished_hides_live_labels_tag_sentence_and_warning(self) -> None:
+        """완료 뒤에는 진행 중 한 줄 값, 태그 문장, 원본 교체 경고를 화면에서 뺌"""
+        self._finish(self._items())
+        self.assertTrue(self.view.live_saving.isHidden())
+        self.assertTrue(self.view.live_speed.isHidden())
+        self.assertTrue(self.view.tag_label.isHidden())
+        self.assertTrue(self.view.warning_box.isHidden())
+        self.assertIn("인코딩 태그를 기록합니다", self.view.tree_head.toolTip())
+
+    def test_attention_box_replaces_the_single_count_banner(self) -> None:
+        """완료 뒤 주의 상자는 항목 줄을 보여 주고, 기존 개수 배너는 숨김"""
+        self._finish(self._items(discarded=2), self._discards(2))
+        self.assertTrue(self.view.attention.isHidden())
+        self.assertFalse(self.view.attention_box.isHidden())
+        self.assertEqual(self.view.attention_box.title.text(), "주의가 필요한 영상 2개")
+        self.assertEqual(self.view.attention_box.item_count(), 2)
+
+    def test_attention_row_button_reaches_the_status_signal(self) -> None:
+        """주의 상자 줄 버튼이 보기 요청을 그 상태와 함께 넘김"""
+        received: list[tuple[str, str]] = []
+        self.view.status_requested.connect(lambda status: received.append(("status", status)))
+        self._finish(self._items(discarded=3), self._discards(3))
+        self.view.attention_box.rows[0].button.click()
+        self.view.attention_box.rows[1].button.click()
+        self.assertEqual(received, [("status", "결과 폐기"), ("status", "결과 폐기")])
+
+
+class EncodeSummaryFinishedLayoutTests(_FinishedCase):
+    """완료 뒤 배치: 시작 때 카드 접기와 트리가 남는 높이를 받는지 검증"""
+
+    def test_brief_card_is_collapsed_and_shorter_after_finish(self) -> None:
+        """시작 때 카드는 완료 뒤 한 줄로 접혀 내용만 있는 카드보다 낮고, 버튼으로 다시 펼 수 있음"""
+        self.view.resize(_VIEW_WIDTH_PX, _TALL_VIEW_HEIGHT_PX)
+        self.view.show()
+        _APP.processEvents()
+        expanded = self.view.brief_card.height()
+        self.assertFalse(self.view.is_brief_collapsed())
+        self.assertFalse(self.view.brief_body.isHidden())
+        self._finish(self._items(discarded=3))
+        collapsed = self.view.brief_card.height()
+        self.assertTrue(self.view.is_brief_collapsed())
+        self.assertTrue(self.view.brief_body.isHidden())
+        self.assertFalse(self.view.brief_summary.isHidden())
+        self.assertLess(collapsed, expanded)
+        self.assertEqual(self.view.btn_brief_toggle.accessibleName(), BRIEF_TOGGLE_EXPAND_NAME)
+        self.assertEqual(self.view.btn_brief_toggle.toolTip(), BRIEF_TOGGLE_EXPAND_TIP)
+        self.assertIn("화질 기준값", self.view.brief_summary.text())
+        self.assertIn("대상", self.view.brief_summary.text())
+        self.view.btn_brief_toggle.click()
+        _APP.processEvents()
+        self.assertFalse(self.view.is_brief_collapsed())
+        self.assertFalse(self.view.brief_body.isHidden())
+        self.assertEqual(self.view.btn_brief_toggle.accessibleName(), BRIEF_TOGGLE_COLLAPSE_NAME)
+
+    def test_new_plan_expands_the_card_again(self) -> None:
+        """완료 뒤 새 계획을 받으면 카드를 다시 펼치고 성적 카드를 숨김"""
+        self._finish(self._items())
+        self.view.set_plan(self.plan)
+        self.assertFalse(self.view.is_brief_collapsed())
+        self.assertFalse(self.view.brief_body.isHidden())
+        self.assertTrue(self.view.result_card.isHidden())
+        self.assertTrue(self.view.attention_box.isHidden())
+
+    def test_tree_keeps_its_minimum_height_at_a_small_window(self) -> None:
+        """480x720 창에서 트리가 최소 높이 이상이고, 바뀌기 전보다 높으며 페이지가 스크롤되지 않음"""
+        page = QScrollArea()
+        self.addCleanup(page.deleteLater)
+        page.setWidgetResizable(True)
+        page.setWidget(self.view)
+        page.resize(_NARROW_VIEW_WIDTH_PX, _PAGE_HEIGHT_PX)
+        page.show()
+        _APP.processEvents()
+        self.view.set_plan(self.plan)
+        self._finish(self._items(discarded=3))
+        _APP.processEvents()
+        self.assertGreaterEqual(self.view.tree.minimumHeight(), TREE_MIN_HEIGHT_PX)
+        self.assertGreaterEqual(self.view.tree.geometry().height(), TREE_MIN_HEIGHT_PX)
+        # - 바뀌기 전 같은 창에서 잰 값(메인 1de38a1, 314px)보다 높고, 페이지가 넘쳐 스크롤되지 않음
+        self.assertGreater(self.view.tree.geometry().height(), _OLD_TREE_HEIGHT_PX)
+        viewport = page.viewport()
+        assert viewport is not None
+        self.assertLessEqual(self.view.minimumSizeHint().height(), viewport.height())
+        # - 완료 뒤 순서는 성적 카드, 주의 상자, 상태 칩, 트리 제목, 트리, 접힌 배치 요약
+        self.assertEqual(
+            self._layout_widgets(),
+            [
+                self.view.result_card,
+                self.view.attention_box,
+                self.view.status_host,
+                self.view.tree_head,
+                self.view.tree,
+                self.view.brief_card,
+            ],
+        )
+
+    def test_start_wait_and_running_layouts_stay_the_same(self) -> None:
+        """시작 대기와 진행 중 배치는 기존 순서 그대로이고 성적 카드와 주의 상자를 두지 않음"""
+        start_widgets = self._layout_widgets()
+        self.assertEqual(
+            start_widgets,
+            [
+                self.view.brief_card,
+                self.view.live_saving,
+                self.view.live_speed,
+                self.view.status_host,
+                self.view.attention,
+                self.view.warning_box,
+                self.view.tag_label,
+                self.view.tree_head,
+                self.view.tree,
+                self.view.result_card,
+                self.view.attention_box,
+            ],
+        )
+        self.assertTrue(self.view.result_card.isHidden())
+        self.assertTrue(self.view.attention_box.isHidden())
+        self.view.set_live(
+            [(self.plan.paths[0], EncodeState.RUNNING, "")], {}, "현재 1.00배, 평균 1.00배", 1.0, "00:10", finished=False
+        )
+        _APP.processEvents()
+        self.assertFalse(self.view.live_saving.isHidden())
+        self.assertFalse(self.view.live_speed.isHidden())
+        self.assertTrue(self.view.result_card.isHidden())
+        self.assertTrue(self.view.attention_box.isHidden())
+        self.assertEqual(self._layout_widgets(), start_widgets)
 
 
 class EncodeSummaryViewLayoutTests(GuiTestCase):

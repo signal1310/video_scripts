@@ -44,6 +44,9 @@ QLabel#EncodeBriefValue {{
 QLabel#EncodeBriefLine {{
     color: {p.text_muted};
 }}
+QLabel#EncodeBriefSummary {{
+    color: {p.text_secondary};
+}}
 QFrame#EncodeBriefChip {{
     background-color: {p.bg_elevated};
     border: 1px solid {p.border_subtle};

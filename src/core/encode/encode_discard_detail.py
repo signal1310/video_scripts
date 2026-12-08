@@ -54,6 +54,9 @@ HINT_LABEL: str = "해볼 수 있는 것"
 HINT_TEXT: str = "영상별로 직접 지정하거나 인코더나 화질 기준값을 바꾸면 다시 인코딩합니다."
 DIFFERENCE_TEMPLATE: str = "원본보다 {size} {word}"
 DETAIL_STAGE_TEMPLATE: str = "단계: {stage}"
+# - 요약은 상자 한 줄에 들어가야 하므로 값들을 쉼표로 잇고, 문장은 첫 마침표에서 끊음
+SUMMARY_SEPARATOR: str = ", "
+SUMMARY_SENTENCE_END: str = "."
 
 
 class DiscardRowLike(Protocol):
@@ -162,6 +165,27 @@ def detail_tooltip(detail: DiscardDetail) -> str:
     lines = [DETAIL_STAGE_TEMPLATE.format(stage=detail.stage)]
     lines.extend(f"{field.label}: {field.value}" for field in detail_fields(detail))
     return "\n".join(lines)
+
+
+def detail_summary(detail: DiscardDetail) -> str:
+    """상자 한 줄에 넣을 요약. 걸러 낸 단계와 잰 크기, 원본 대비 차이를 쉼표로 이어 씀
+
+    - 잰 크기가 없으면 단계에 그 뒤 처리 첫 문장을 붙여, 크기를 지어내지 않고 원본이 그대로임을 전함
+    """
+    parts = [detail.stage]
+    if detail.measured_text:
+        parts.append(f"{detail.measured_label} {detail.measured_text}")
+    if detail.difference_text:
+        parts.append(detail.difference_text)
+    if len(parts) == 1:
+        parts.append(_first_sentence(detail.outcome_text))
+    return SUMMARY_SEPARATOR.join(parts)
+
+
+def _first_sentence(text: str) -> str:
+    """문장 하나만 남김. 마침표 뒤가 있으면 그 앞까지만 씀"""
+    head, _sep, _tail = text.partition(SUMMARY_SENTENCE_END)
+    return head
 
 
 def _stage(row: DiscardRowLike, reason: str, reasons: DiscardReasons) -> str:

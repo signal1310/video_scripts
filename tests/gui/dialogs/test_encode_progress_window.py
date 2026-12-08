@@ -1266,12 +1266,13 @@ class EncodeProgressWindowTests(unittest.TestCase):
         """배치를 마친 뒤 새 계획을 받아도 진행 상태 갱신이 새 브리핑을 덮어쓰지 않음"""
         self._start_running()
         self.controller.batch_finished.emit(object())
-        self.assertFalse(self.window._summary.live_saving.isHidden())
+        self.assertFalse(self.window._summary.result_card.isHidden())
         self.window.set_plan(_plan(self.job_path))
         self.window._refresh_all()
         self.assertFalse(self.window._summary.brief_card.isHidden())
         self.assertTrue(self.window._summary.status_host.isHidden())
         self.assertTrue(self.window._summary.live_saving.isHidden())
+        self.assertTrue(self.window._summary.result_card.isHidden())
         self.assertEqual(self.window._header.text(), "시작 대기 (1개)")
 
     def test_idle_notice_hides_while_the_pending_queue_has_rows(self) -> None:

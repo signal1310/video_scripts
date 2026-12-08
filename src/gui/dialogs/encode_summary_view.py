@@ -1,7 +1,8 @@
 """인코딩 창 요약 탭: 시작 전 브리핑, 진행 중 대조, 완료 후 성적표와 영상 변환 트리
 
 - 시작 전에는 배치 요약 카드(강조 타일 하나와 보조 두 줄), 원본 교체 경고, 인코딩 태그 안내, 영상 변환 트리, 설정 링크 하나를 보여 줌
-- 진행 중과 완료 후에는 상태 분포 칩, 완료분 절약 대조, 현재/평균 속도, 주의 안내, 진행 배지를 보여 줌
+- 진행 중에는 상태 분포 칩, 완료분 절약 대조, 현재/평균 속도, 주의 안내, 진행 배지를 보여 줌
+- 완료 후에는 성적 카드와 주의 상자를 앞에 두고 시작 때 카드를 한 줄로 접어, 남는 높이를 영상 변환 트리에 넘김
 - 색은 팔레트 토큰만 쓰고, 문구는 TERMINOLOGY.md 6.6절, 6.17절이 기준 정의
 """
 
@@ -25,6 +26,7 @@ from src.core.encode.encode_batch_book import EncodeState
 from src.core.encode.encode_impact import EncodeImpactSummary
 from src.core.encode.encode_progress_values import (
     ResultRow,
+    saved_summary_text,
     saved_totals,
     total_size_change_text,
 )
@@ -32,9 +34,11 @@ from src.core.encode.encode_progress_view import speed_text
 from src.core.encode.encode_summary import (
     BRIEF_NET_CAPTION,
     BRIEF_TITLE,
+    AttentionBox,
     BriefValues,
     DesignationCounts,
     attention_text,
+    brief_summary_text,
     brief_values,
     delta_text,
     designation_caution_line,
@@ -58,6 +62,7 @@ from src.core.encode.encode_summary import (
 from src.core.encode_tag import ENCODE_TAG_MODE_HIDDEN, ENCODE_TAG_MODE_OFF, ENCODE_TAG_MODE_VISIBLE
 from src.core.models import VideoEvaluation
 from src.core.quality_target import format_cq_value
+from src.gui.dialogs.encode_attention_box import AttentionItemsBox
 from src.gui.dialogs.encode_flow_layout import FlowLayout
 from src.gui.dialogs.encode_impact_tree import EncodeImpactTree, SummaryMedia
 from src.gui.dialogs.encode_progress_chips import FilterChip
@@ -123,6 +128,23 @@ ATTENTION_ACCESSIBLE_NAME: str = "결과 탭 열기"
 ATTENTION_TIP: str = "결과 탭으로 이동해 주의가 필요한 영상을 확인합니다."
 RESULT_TAB_ICON: str = "file-text"
 SETTINGS_LINK_TEXT: str = "인코딩 설정"
+# - 완료 뒤 트리가 받는 최소 높이. 표 행 여덟 줄 남짓으로, 창이 작으면 페이지만 스크롤됨
+TREE_MIN_HEIGHT_PX: int = 200
+RESULT_NET_TIP: str = (
+    "인코딩을 마친 영상에서 실제로 줄어든 용량입니다. 음수는 오히려 늘어남을 뜻합니다."
+)
+RESULT_SIZE_TIP: str = "인코딩을 마친 영상의 원본 용량 합계와 결과 용량 합계입니다."
+RESULT_COMPARE_TIP: str = (
+    "판정 단계에서 예상한 절약과 마친 뒤 실제로 줄어든 양을 견줍니다. "
+    "실제가 예상보다 크면 처음 판정보다 더 많이 줄었다는 뜻입니다."
+)
+RESULT_SPEED_TIP: str = "배치 전체를 시작한 뒤 흐른 시간과, 처리한 영상 길이를 그 시간으로 나눈 평균 배속입니다."
+BRIEF_TOGGLE_EXPAND_NAME: str = "시작 때 설정 보기"
+BRIEF_TOGGLE_COLLAPSE_NAME: str = "시작 때 설정 접기"
+BRIEF_TOGGLE_EXPAND_TIP: str = "완료 전에 정한 인코더와 대상, 목적 칩을 펼쳐 봅니다."
+BRIEF_TOGGLE_COLLAPSE_TIP: str = "인코더와 대상, 목적 칩을 한 줄로 접습니다."
+BRIEF_TOGGLE_ICON_COLLAPSED: str = "chevron-down"
+BRIEF_TOGGLE_ICON_EXPANDED: str = "chevron-up"
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,6 +253,7 @@ class EncodeSummaryView(QWidget):
         self._target_text: str = ""
         self._size_change_text: str = ""
         self._designation_tip_suffix: str = ""
+        self._brief_collapsed: bool = False
         (
             self.brief_card,
             self.brief_tile,
@@ -241,16 +264,27 @@ class EncodeSummaryView(QWidget):
             self.brief_chips,
             self.designation_caution,
             self.btn_settings,
+            self.btn_brief_toggle,
+            self.brief_summary,
+            self.brief_body,
         ) = self._build_brief_card()
         self.live_saving = self._build_live_label()
         self.live_speed = self._build_live_label()
+        self.result_card, self.result_tile, self.result_net_caption, self.result_net_value, self.result_size_line, self.result_speed_line = (
+            self._build_result_card()
+        )
         self.status_host, self.status_flow = self._build_chip_host()
         self.attention, self.lbl_attention_icon, self.lbl_attention, self.btn_attention = self._build_attention()
+        self.attention_box = AttentionItemsBox(self)
+        self.attention_box.status_requested.connect(self.status_requested.emit)
+        self.attention_box.results_requested.connect(self.results_requested.emit)
         self.warning_box, self.lbl_warning_icon, self.lbl_warning = self._build_warning_box()
         self.tag_label = self._build_tag_label()
         self.tree_head, self.lbl_section, self.lbl_subtitle, self.badge = self._build_tree_head()
         self.tree = EncodeImpactTree(self._media, self, get_shortcuts=get_shortcuts)
         self.tree.setVisible(False)
+        self.tree.setMinimumHeight(TREE_MIN_HEIGHT_PX)
+        self._finished: bool = False
         self._layout_body()
 
     def _layout_body(self) -> None:
@@ -261,19 +295,62 @@ class EncodeSummaryView(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
-        for widget in (
+        self._body_layout: QVBoxLayout = layout
+        for widget in self._layout_widgets():
+            layout.addWidget(widget)
+        self.tree_head.setVisible(False)
+        self._lay_out(finished=False)
+
+    def _layout_widgets(self) -> tuple[QWidget, ...]:
+        """배치에 참여하는 모든 위젯. `_lay_out`이 이 목록을 먼저 걷어 내고 다시 놓음"""
+        return (
             self.brief_card,
             self.live_saving,
             self.live_speed,
+            self.result_card,
             self.status_host,
             self.attention,
+            self.attention_box,
             self.warning_box,
             self.tag_label,
             self.tree_head,
-        ):
-            layout.addWidget(widget)
-        layout.addWidget(self.tree, 1)
-        self.tree_head.setVisible(False)
+            self.tree,
+        )
+
+    def _lay_out(self, *, finished: bool) -> None:
+        """완료 전과 완료 후의 위젯 순서를 정함. 남는 높이는 어느 쪽이든 트리가 받음
+
+        - 완료 후: 성적 카드, 주의 상자, 상태 칩, 트리 순서로 쌓고 시작 때 카드는 맨 아래로 접어 둠
+        - 완료 전: 기존 순서 그대로 두어 시작 대기와 진행 중 화면을 바꾸지 않음
+        """
+        if finished:
+            order = (
+                self.result_card,
+                self.attention_box,
+                self.status_host,
+                self.tree_head,
+                self.tree,
+                self.brief_card,
+            )
+        else:
+            order = (
+                self.brief_card,
+                self.live_saving,
+                self.live_speed,
+                self.status_host,
+                self.attention,
+                self.warning_box,
+                self.tag_label,
+                self.tree_head,
+                self.tree,
+                self.result_card,
+                self.attention_box,
+            )
+        self._finished = finished
+        for widget in self._layout_widgets():
+            self._body_layout.removeWidget(widget)
+        for widget in order:
+            self._body_layout.addWidget(widget, 1 if widget is self.tree else 0)
 
     def _build_live_label(self) -> QLabel:
         """진행 중과 완료 후에만 보이는 한 줄 값 라벨"""
@@ -282,6 +359,65 @@ class EncodeSummaryView(QWidget):
         label.setWordWrap(True)
         label.setVisible(False)
         return label
+
+    def _build_result_card(
+        self,
+    ) -> tuple[QFrame, QFrame, QLabel, QLabel, QLabel, QLabel]:
+        """완료 성적 카드: 최종 순 절약 타일 하나와, 용량 변화 줄과 속도 줄을 나란히 둠
+
+        - 시작 때 카드의 큰 타일을 그대로 써서 완료 뒤 화면 맨 위에 결과를 세움
+        - 예상과 실제의 비교는 괄호 대신 타일과 줄 툴팁에 담음
+        """
+        card = QFrame(self)
+        card.setObjectName("EncodeBriefCard")
+        card.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        row = QHBoxLayout(card)
+        row.setContentsMargins(
+            BRIEF_CARD_MARGIN_H_PX, BRIEF_CARD_MARGIN_V_PX, BRIEF_CARD_MARGIN_H_PX, BRIEF_CARD_MARGIN_V_PX
+        )
+        row.setSpacing(BRIEF_CONTENT_SPACING_PX)
+        tile, caption, value = self._result_net_tile(card)
+        lines = QVBoxLayout()
+        lines.setContentsMargins(0, 0, 0, 0)
+        lines.setSpacing(2)
+        size_line = self._brief_secondary(label_parent=card, tip=RESULT_COMPARE_TIP)
+        speed_line = self._brief_secondary(label_parent=card, tip=RESULT_SPEED_TIP)
+        size_line.setToolTip(f"{RESULT_SIZE_TIP}\n{RESULT_COMPARE_TIP}")
+        lines.addStretch(1)
+        lines.addWidget(size_line)
+        lines.addWidget(speed_line)
+        lines.addStretch(1)
+        row.addWidget(tile, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addLayout(lines, 1)
+        card.setVisible(False)
+        return card, tile, caption, value, size_line, speed_line
+
+    def _result_net_tile(self, parent: QWidget) -> tuple[QFrame, QLabel, QLabel]:
+        """완료 카드의 강조 타일. 최종 순 절약 이름과 큰 굵은 값을 둠"""
+        tile = QFrame(parent)
+        tile.setObjectName("EncodeBriefTile")
+        tile.setToolTip(RESULT_NET_TIP)
+        column = QVBoxLayout(tile)
+        column.setContentsMargins(
+            BRIEF_TILE_MARGIN_H_PX, BRIEF_TILE_MARGIN_V_PX, BRIEF_TILE_MARGIN_H_PX, BRIEF_TILE_MARGIN_V_PX
+        )
+        column.setSpacing(0)
+        caption = QLabel(FINAL_NET_SAVED_CAPTION, tile)
+        caption.setObjectName("EncodeBriefCaption")
+        caption.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        value = QLabel(tile)
+        value.setObjectName("EncodeBriefValue")
+        value.setWordWrap(True)
+        font = QFont(value.font())
+        font.setPixelSize(BRIEF_NET_VALUE_PX)
+        font.setBold(True)
+        value.setFont(font)
+        for label in (caption, value):
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            label.setToolTip(RESULT_NET_TIP)
+        column.addWidget(caption, 0, Qt.AlignmentFlag.AlignHCenter)
+        column.addWidget(value, 0, Qt.AlignmentFlag.AlignHCenter)
+        return tile, caption, value
 
     def _build_chip_host(self) -> tuple[QWidget, FlowLayout]:
         """칩을 담는 칸과 칸 폭에 맞춘 흐름 배치. 칩이 없으면 숨김"""
@@ -340,8 +476,11 @@ class EncodeSummaryView(QWidget):
 
     def _build_brief_card(
         self,
-    ) -> tuple[QFrame, QFrame, QLabel, QLabel, QLabel, QLabel, BriefChipRow, QLabel, QPushButton]:
-        """배치 요약 카드. 제목 줄 아래 한 줄에 강조 타일 하나와 보조 줄 묶음을 나란히 둠"""
+    ) -> tuple[QFrame, QFrame, QLabel, QLabel, QLabel, QLabel, BriefChipRow, QLabel, QPushButton, QPushButton, QLabel, QWidget]:
+        """배치 요약 카드. 제목 줄 아래 한 줄에 강조 타일 하나와 보조 줄 묶음을 나란히 둠
+
+        - 완료 뒤에는 내용을 `brief_body`에 담아 두고 한 줄 요약만 남겨 접음
+        """
         card = QFrame(self)
         card.setObjectName("EncodeBriefCard")
         # - 카드가 세로로 늘어나지 않고 내용 높이(sizeHint)를 유지하도록 최대 크기로 둠
@@ -361,21 +500,37 @@ class EncodeSummaryView(QWidget):
         btn_settings.setAccessibleName(SETTINGS_LINK_TEXT)
         btn_settings.setToolTip(SETTINGS_CHIP_TIP)
         btn_settings.clicked.connect(self.settings_requested.emit)
+        btn_toggle = create_icon_button(
+            card,
+            BRIEF_TOGGLE_COLLAPSE_TIP,
+            self._toggle_brief,
+            accessible_name=BRIEF_TOGGLE_COLLAPSE_NAME,
+            fixed_size=BUTTON_PX,
+        )
+        set_button_icon(btn_toggle, BRIEF_TOGGLE_ICON_EXPANDED, pad_right=0)
+        summary_label = QLabel(card)
+        summary_label.setObjectName("EncodeBriefSummary")
+        summary_label.setWordWrap(True)
+        summary_label.setTextFormat(Qt.TextFormat.PlainText)
+        summary_label.setVisible(False)
         head.addWidget(title)
-        head.addStretch(1)
+        head.addSpacing(BRIEF_CONTENT_SPACING_PX)
+        head.addWidget(summary_label, 1)
         head.addWidget(btn_settings)
+        head.addWidget(btn_toggle)
         outer.addLayout(head)
-        content = QHBoxLayout()
-        content.setContentsMargins(0, 0, 0, 0)
-        content.setSpacing(BRIEF_CONTENT_SPACING_PX)
-        tile, net_caption, net_value = self._brief_net_tile(card)
+        body = QWidget(card)
+        body_row = QHBoxLayout(body)
+        body_row.setContentsMargins(0, 0, 0, 0)
+        body_row.setSpacing(BRIEF_CONTENT_SPACING_PX)
+        tile, net_caption, net_value = self._brief_net_tile(body)
         lines = QVBoxLayout()
         lines.setContentsMargins(0, 0, 0, 0)
         lines.setSpacing(2)
-        target_line_label = self._brief_secondary(label_parent=card, tip=BRIEF_TARGET_TIP)
-        encoder_line_label = self._brief_secondary(label_parent=card, tip=BRIEF_ENCODER_TIP)
-        brief_chips = BriefChipRow(card)
-        designation_caution = QLabel(card)
+        target_line_label = self._brief_secondary(label_parent=body, tip=BRIEF_TARGET_TIP)
+        encoder_line_label = self._brief_secondary(label_parent=body, tip=BRIEF_ENCODER_TIP)
+        brief_chips = BriefChipRow(body)
+        designation_caution = QLabel(body)
         designation_caution.setObjectName("EncodeBriefCaution")
         designation_caution.setWordWrap(True)
         designation_caution.setTextFormat(Qt.TextFormat.PlainText)
@@ -386,9 +541,10 @@ class EncodeSummaryView(QWidget):
         lines.addWidget(brief_chips)
         lines.addWidget(designation_caution)
         lines.addStretch(1)
-        content.addWidget(tile, 0, Qt.AlignmentFlag.AlignVCenter)
-        content.addLayout(lines, 1)
-        outer.addLayout(content)
+        body_row.addWidget(tile, 0, Qt.AlignmentFlag.AlignVCenter)
+        body_row.addLayout(lines, 1)
+        self.brief_body = body
+        outer.addWidget(body)
         return (
             card,
             tile,
@@ -399,6 +555,9 @@ class EncodeSummaryView(QWidget):
             brief_chips,
             designation_caution,
             btn_settings,
+            btn_toggle,
+            summary_label,
+            body,
         )
 
     def _brief_net_tile(self, parent: QWidget) -> tuple[QFrame, QLabel, QLabel]:
@@ -472,21 +631,28 @@ class EncodeSummaryView(QWidget):
         self._set_tag(plan.settings)
         self._set_warning(plan.settings, len(plan.evaluations))
         self._update_settings_tip(plan)
+        self.result_card.setVisible(False)
         self.live_saving.setVisible(False)
         self.live_speed.setVisible(False)
         self.status_host.setVisible(False)
         self.attention.setVisible(False)
+        self.attention_box.setVisible(False)
         self.badge.setVisible(False)
+        self._lay_out(finished=False)
+        self.set_brief_collapsed(False)
 
     def set_resumed(self) -> None:
         """작업 기록에서 이어서 시작한 배치는 브리핑 없이 상태 칩과 성적만 보여 줌"""
         self._plan = None
         self.brief_card.setVisible(False)
+        self.result_card.setVisible(False)
+        self.attention_box.setVisible(False)
         self.warning_box.setVisible(False)
         self.tag_label.setVisible(False)
         self.tree.setVisible(False)
         self.tree_head.setVisible(False)
         self.badge.setVisible(False)
+        self._lay_out(finished=False)
 
     def set_live(
         self,
@@ -497,41 +663,106 @@ class EncodeSummaryView(QWidget):
         elapsed_text: str,
         *,
         finished: bool,
+        attention: AttentionBox | None = None,
     ) -> None:
         """진행 중 또는 완료 후 상태 분포, 절약 대조, 속도, 주의 안내, 진행 배지를 갱신
 
-        - 완료 후에는 원본 교체 경고를 숨기고 최종 성적에 최종 용량 변화를 함께 씀
+        - 완료 후에는 원본 교체 경고를 숨기고 최종 성적을 성적 카드로 옮기며, 시작 때 카드를 한 줄로 접음
+        - attention을 넘기면 주의 상자를 그 값으로 채우고, 없으면 기존 한 줄 안내를 씀
         """
         counts = status_counts(items)
         self._refresh_status_chips(counts)
         self.status_host.setVisible(True)
         actual_mb, expected_mb = saved_totals(results.values())
+        comparison = saved_summary_text(actual_mb, expected_mb)
         size_change = total_size_change_text(results.values()) if finished else ""
         self.live_saving.setText(saving_text(actual_mb, expected_mb, finished=finished, size_change=size_change))
         self.live_speed.setText(
             final_speed_text(elapsed_text, speed_text(average_speed)) if finished else speed_summary
         )
-        self.live_saving.setVisible(True)
-        self.live_speed.setVisible(True)
-        text = attention_text(counts)
-        self.attention.setVisible(bool(text))
-        self.lbl_attention.setText(text)
         if finished:
-            self.warning_box.setVisible(False)
+            self._set_finished_layout(size_change, elapsed_text, average_speed, comparison, attention)
+        else:
+            self.attention_box.setVisible(False)
+            self.live_saving.setVisible(True)
+            self.live_speed.setVisible(True)
+            text = attention_text(counts)
+            self.attention.setVisible(bool(text))
+            self.lbl_attention.setText(text)
         self._set_net_saved(finished, results.values())
         if self._plan is not None:
             self.badge.setText(done_badge(done_count(items), target_count(items)))
             self.badge.setVisible(True)
+
+    def _set_finished_layout(
+        self,
+        size_change: str,
+        elapsed_text: str,
+        average_speed: float | None,
+        comparison: str,
+        attention: AttentionBox | None,
+    ) -> None:
+        """완료 뒤 화면: 성적 카드를 맨 위에 세우고 시작 때 카드를 한 줄로 접음
+
+        - 성적 카드에는 최종 용량 변화와 총 소요, 평균 배속을 줄마다 씀
+        - 예상과 실제의 비교는 괄호 대신 용량 줄 툴팁에 담고, 원본 교체 경고와 인코딩 태그 문장은 화면에서 뺌
+        """
+        self.live_saving.setVisible(False)
+        self.live_speed.setVisible(False)
+        self.attention.setVisible(False)
+        self.warning_box.setVisible(False)
+        self.tag_label.setVisible(False)
+        self._show_attention_box(attention)
+        self.result_size_line.setText(size_change)
+        self.result_size_line.setToolTip(f"{RESULT_SIZE_TIP}\n{RESULT_COMPARE_TIP}\n{comparison}")
+        self.result_speed_line.setText(final_speed_text(elapsed_text, speed_text(average_speed)))
+        self.result_card.setVisible(True)
+        self._lay_out(finished=True)
+        self.set_brief_collapsed(True)
+
+    def _show_attention_box(self, attention: AttentionBox | None) -> None:
+        """주의 상자를 주어진 값으로 채우거나, 값이 없으면 숨김"""
+        if attention is None:
+            self.attention_box.setVisible(False)
+            return
+        self.attention_box.set_box(attention)
 
     @property
     def target_text(self) -> str:
         """브리핑 대상 줄에 보이는 대상 수 문구(예: 12개, 1/2개)"""
         return self._target_text
 
+    def set_brief_collapsed(self, collapsed: bool) -> None:
+        """시작 때 배치 요약 카드를 한 줄 요약으로 접거나 다시 펼침
+
+        - 접으면 한 줄 요약이 보이고 내용은 숨으며, 펼치면 그 반대. 버튼 아이콘과 이름도 함께 바꿈
+        """
+        self._brief_collapsed = collapsed
+        self.brief_body.setVisible(not collapsed)
+        self.brief_summary.setVisible(collapsed)
+        name = BRIEF_TOGGLE_EXPAND_NAME if collapsed else BRIEF_TOGGLE_COLLAPSE_NAME
+        tip = BRIEF_TOGGLE_EXPAND_TIP if collapsed else BRIEF_TOGGLE_COLLAPSE_TIP
+        icon = BRIEF_TOGGLE_ICON_COLLAPSED if collapsed else BRIEF_TOGGLE_ICON_EXPANDED
+        self.btn_brief_toggle.setAccessibleName(name)
+        self.btn_brief_toggle.setToolTip(tip)
+        set_button_icon(self.btn_brief_toggle, icon, palette=self._palette, pad_right=0)
+        self.btn_brief_toggle.setVisible(collapsed or self._finished)
+        self.updateGeometry()
+
+    def is_brief_collapsed(self) -> bool:
+        """지금 시작 때 카드가 접혀 있는지"""
+        return self._brief_collapsed
+
+    def _toggle_brief(self) -> None:
+        """접기 버튼: 지금 상태의 반대로 접거나 펼침"""
+        self.set_brief_collapsed(not self._brief_collapsed)
+
     def set_excluded_count(self, included: int, total: int) -> None:
         """시작 전 대기열에서 제외한 영상 수를 반영해 대상 수를 다시 표시"""
         self._target_text = f"{total}개" if included >= total else f"{included}/{total}개"
-        self.brief_target_line.setText(target_line(self._target_text, self._size_change_text))
+        target = target_line(self._target_text, self._size_change_text)
+        self.brief_target_line.setText(target)
+        self._refresh_brief_summary(target, self.brief_encoder_line.text())
         self._apply_target_tip()
 
     def _apply_target_tip(self) -> None:
@@ -551,7 +782,14 @@ class EncodeSummaryView(QWidget):
         self.lbl_warning_icon.setPixmap(pixmap)
         self.lbl_attention_icon.setPixmap(pixmap)
         set_button_icon(self.btn_attention, RESULT_TAB_ICON, palette=palette, size=SUMMARY_ICON_SIZE, pad_right=0)
+        set_button_icon(
+            self.btn_brief_toggle,
+            BRIEF_TOGGLE_ICON_COLLAPSED if self._brief_collapsed else BRIEF_TOGGLE_ICON_EXPANDED,
+            palette=palette,
+            pad_right=0,
+        )
         self.btn_settings.setStyleSheet(_settings_chip_style(palette))
+        self.attention_box.apply_palette(palette)
         for chip in self._status_chips.values():
             chip.apply_palette(palette)
         self._paint_net_saved()
@@ -568,6 +806,7 @@ class EncodeSummaryView(QWidget):
         self._designation_tip_suffix = designation_summary_line(counts)
         self._apply_target_tip()
         self._set_brief_chips(counts)
+        self._refresh_brief_summary(target_line(values.target, values.size_change), values.encoder)
         caution = designation_caution_line(counts)
         self.designation_caution.setText(caution)
         self.designation_caution.setVisible(bool(caution))
@@ -593,6 +832,17 @@ class EncodeSummaryView(QWidget):
         )
         self.brief_chips.setVisible(True)
 
+    def _chip_texts(self) -> str:
+        """목적 칩 두 문구를 쉼표로 이은 한 줄. 칩이 없으면 빈 문자열"""
+        if self.brief_chips.isHidden():
+            return ""
+        texts = (self.brief_chips.saving_chip.full_text(), self.brief_chips.transform_chip.full_text())
+        return ", ".join(text for text in texts if text)
+
+    def _refresh_brief_summary(self, target_text: str, encoder_text: str) -> None:
+        """접힌 카드의 한 줄 요약을 지금 대상, 인코더, 칩 문구로 다시 씀"""
+        self.brief_summary.setText(brief_summary_text(target_text, encoder_text, self._chip_texts()))
+
     def _set_net_saved(self, finished: bool, rows: Iterable[ResultRow]) -> None:
         """완료 후에는 순 절약 타일을 최종 값으로 바꾸고, 그 밖에는 예상 값을 그대로 둠"""
         completed = list(rows)
@@ -602,6 +852,8 @@ class EncodeSummaryView(QWidget):
         delta_mb = 0.0 if actual_mb is None else actual_mb
         self.brief_net_caption.setText(FINAL_NET_SAVED_CAPTION)
         self.brief_net_value.setText(delta_text(delta_mb))
+        self.result_net_caption.setText(FINAL_NET_SAVED_CAPTION)
+        self.result_net_value.setText(delta_text(delta_mb))
         self._net_saved_grew = net_saved_grew(delta_mb)
         self._paint_net_saved()
 
@@ -612,6 +864,7 @@ class EncodeSummaryView(QWidget):
             return
         color = palette.fg_maxrate_warn if self._net_saved_grew else palette.fg_saved_pos
         self.brief_net_value.setStyleSheet(f"color: {color};")
+        self.result_net_value.setStyleSheet(f"color: {color};")
         self._paint_designation_caution()
 
     def _paint_designation_caution(self) -> None:
@@ -622,10 +875,15 @@ class EncodeSummaryView(QWidget):
         self.designation_caution.setStyleSheet(f"color: {palette.fg_maxrate_warn};")
 
     def _set_tag(self, settings: EncodeSettings) -> None:
-        """태그 안내 문장과 툴팁을 기록 방식에 맞춤"""
+        """태그 안내 문장과 툴팁을 기록 방식에 맞춤
+
+        - 완료 뒤에는 이 문장을 화면에서 숨기고 트리 제목 툴팁에 함께 담음
+        """
         self.tag_label.setText(TAG_NOTICES[settings.encode_tag_mode])
         terms = [line.format(tag_name=settings.encode_tag_name) for line in TAG_TERM_LINES]
-        self.tag_label.setToolTip("\n".join([TAG_RECORD_LINES[settings.encode_tag_mode], "", *terms]))
+        tooltip = "\n".join([TAG_RECORD_LINES[settings.encode_tag_mode], "", *terms])
+        self.tag_label.setToolTip(tooltip)
+        self.tree_head.setToolTip(f"{TAG_NOTICES[settings.encode_tag_mode]}\n{tooltip}")
         self.tag_label.setVisible(True)
 
     def _set_warning(self, settings: EncodeSettings, count: int) -> None:

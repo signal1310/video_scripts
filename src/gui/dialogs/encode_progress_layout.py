@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -278,7 +279,10 @@ def build_progress_widgets(
     pending = PendingQueueList(media, parent, get_shortcuts=get_shortcuts)
     pages = QStackedWidget(parent)
     summary_scroll = QScrollArea(pages)
+    # - 요약 탭은 내용의 최소 높이를 지키고, 창이 그보다 작을 때만 페이지 전체가 스크롤됨.
+    #   창이 넉넉하면 트리가 남는 높이를 다 받아 제 스크롤만 씀
     summary_scroll.setWidgetResizable(True)
+    summary_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     summary_scroll.setFrameShape(QFrame.Shape.NoFrame)
     summary_scroll.setWidget(summary)
     progress_page = QWidget(pages)

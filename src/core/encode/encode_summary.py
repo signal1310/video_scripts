@@ -2,8 +2,10 @@
 
 - 시작 전 브리핑, 진행 중 대조, 완료 후 성적표가 같은 계산을 공유하도록 값 생성을 한곳에 둠
 - 화면은 이 모듈이 만든 문자열을 그대로 표시하고, 색과 배치만 맡음
+- 완료 성적 카드와 주의 상자도 여기서 값만 만들고, 줄 배치는 화면이 맡음
 """
 
+import os
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
@@ -16,6 +18,12 @@ from src.core.encode.encode_batch_book import (
     STATUS_REPLACE_PENDING,
     STATUS_RUNNING,
     STATUS_SKIPPED,
+)
+from src.core.encode.encode_discard_detail import (
+    DiscardReasons,
+    DiscardRowLike,
+    detail_summary,
+    discard_detail,
 )
 from src.core.encode.encode_gate import (
     TRANSFORM_SIZE_SURGE_RATIO,
@@ -49,6 +57,11 @@ STATUS_CHIP_ORDER: tuple[str, ...] = (
 ATTENTION_STATUS_ORDER: tuple[str, ...] = (STATUS_DISCARDED, STATUS_FAILED, STATUS_REPLACE_PENDING)
 ATTENTION_TEMPLATE: str = "주의가 필요한 영상 {count}개: {items}"
 ATTENTION_DETAIL_TEMPLATE: str = "{status} {count}"
+ATTENTION_BOX_TITLE_TEMPLATE: str = "주의가 필요한 영상 {count}개"
+ATTENTION_MORE_TEMPLATE: str = "외 {count}개"
+# - 완료 상자에 한 번에 보이는 줄 수. 넘는 항목은 외 N개 줄로 결과 탭에 맡김
+ATTENTION_ROW_LIMIT: int = 3
+BRIEF_SUMMARY_SEPARATOR: str = ", "
 DONE_BADGE_TEMPLATE: str = "{done}/{total}개 완료"
 SAVING_COUNT_NAME: str = "용량 절약"
 TRANSFORM_COUNT_NAME: str = "변환 우선"
@@ -81,6 +94,26 @@ class BriefValues:
     net_saved_grew: bool
 
 
+@dataclass(frozen=True, slots=True)
+class AttentionItem:
+    """주의 상자 한 줄: 상태 배지, 영상 이름, 한 줄 사유, 원본 경로"""
+
+    status: str
+    name: str
+    reason: str
+    source_path: str
+
+
+@dataclass(frozen=True, slots=True)
+class AttentionBox:
+    """주의 상자 값 묶음. title은 제목, items는 보이는 줄, more_text는 남는 줄 안내, total은 전체 개수"""
+
+    title: str
+    items: tuple[AttentionItem, ...] = ()
+    more_text: str = ""
+    total: int = 0
+
+
 def delta_text(delta_mb: float) -> str:
     """절약은 양수, 증가는 음수로 받은 값을 문장으로 바꿈
 
@@ -106,6 +139,15 @@ def net_saved_grew(delta_mb: float) -> bool:
 def target_line(target: str, size_change: str) -> str:
     """대상 수와 예상 용량 변화를 한 줄로 씀"""
     return f"대상 {target}, {size_change}"
+
+
+def brief_summary_text(target: str, encoder: str, chips: str) -> str:
+    """접힌 배치 요약 한 줄: 인코더와 화질 기준값, 대상과 용량 변화, 목적 칩 문구를 쉼표로 이어 씀
+
+    - 완료 뒤 시작 때 카드를 접어도 무엇으로 몇 개를 인코딩했는지 한 줄로 남김. 빈 값은 뺌
+    """
+    parts = [part for part in (encoder, target, chips) if part]
+    return BRIEF_SUMMARY_SEPARATOR.join(parts)
 
 
 def brief_values(
@@ -154,6 +196,54 @@ def attention_text(counts: Mapping[str, int]) -> str:
         return ""
     total = sum(counts.get(status, 0) for status in ATTENTION_STATUS_ORDER)
     return ATTENTION_TEMPLATE.format(count=total, items=", ".join(parts))
+
+
+def attention_box(
+    items: Iterable[tuple[str, EncodeState, str]],
+    discards: Mapping[str, DiscardRowLike] | None = None,
+    reasons: DiscardReasons | None = None,
+) -> AttentionBox:
+    """주의가 필요한 항목을 상자 값으로 만듦. 상태 순서대로 모으고 앞의 몇 줄만 남김
+
+    - 폐기 줄은 폐기 상세에서 한 줄 사유를 만들고, 실패와 교체 대기는 항목 사유의 첫 줄을 씀
+    - 남는 항목은 외 N개 문구로 묶어 결과 탭에 맡김
+    """
+    rows: list[AttentionItem] = []
+    order = {status: index for index, status in enumerate(ATTENTION_STATUS_ORDER)}
+    for path, state, reason in items:
+        status = STATUS_BY_STATE[state]
+        if status not in order:
+            continue
+        rows.append(
+            AttentionItem(
+                status=status,
+                name=os.path.basename(path),
+                reason=_attention_reason(path, status, reason, discards, reasons),
+                source_path=path,
+            )
+        )
+    rows.sort(key=lambda row: order[row.status])
+    shown = tuple(rows[:ATTENTION_ROW_LIMIT])
+    hidden = len(rows) - len(shown)
+    return AttentionBox(
+        title=ATTENTION_BOX_TITLE_TEMPLATE.format(count=len(rows)),
+        items=shown,
+        more_text="" if hidden <= 0 else ATTENTION_MORE_TEMPLATE.format(count=hidden),
+        total=len(rows),
+    )
+
+
+def _attention_reason(
+    path: str,
+    status: str,
+    reason: str,
+    discards: Mapping[str, DiscardRowLike] | None,
+    reasons: DiscardReasons | None,
+) -> str:
+    """주의 항목 한 줄 사유. 폐기는 상세에서, 나머지는 항목 사유의 첫 줄에서 가져옴"""
+    if status == STATUS_DISCARDED and discards is not None and path in discards:
+        return detail_summary(discard_detail(discards[path], reason, reasons))
+    return reason.splitlines()[0] if reason else ""
 
 
 def done_badge(done: int, total: int) -> str:

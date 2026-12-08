@@ -1,5 +1,6 @@
 """인코딩 창 요약 탭의 순수 값 계산(encode_summary) 단위 테스트"""
 
+import os
 import unittest
 
 from src.core.encode.encode_batch_book import (
@@ -11,10 +12,14 @@ from src.core.encode.encode_batch_book import (
     STATUS_RUNNING,
     STATUS_SKIPPED,
 )
+from src.core.encode.encode_discard_detail import DiscardReasons
+from src.core.encode.encode_progress_values import DiscardRow
 from src.core.encode.encode_state import EncodeState
 from src.core.encode.encode_summary import (
     NET_SAVED_EPSILON_MB,
+    attention_box,
     attention_text,
+    brief_summary_text,
     brief_values,
     delta_text,
     designation_caution_line,
@@ -40,6 +45,8 @@ from src.core.encode.encode_summary import (
 from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY, ENCODE_EXCLUDE_KEY
 from src.core.smart_action import SmartAction
 from tests._factories import make_eval, make_video
+
+MB_BYTES: int = 1024 * 1024
 
 
 class EncodeSummaryTests(unittest.TestCase):
@@ -145,6 +152,86 @@ class EncodeSummaryTests(unittest.TestCase):
         self.assertEqual(attention_text({STATUS_DONE: 3}), "")
         text = attention_text({STATUS_DISCARDED: 1, STATUS_FAILED: 2, STATUS_DONE: 3})
         self.assertEqual(text, "주의가 필요한 영상 3개: 결과 폐기 1, 실패 2")
+
+class AttentionBoxTests(unittest.TestCase):
+    """완료 상자의 주의 줄: 0, 1, 3, 5개 항목과 세 상태, 한 줄 사유를 검증"""
+
+    def test_no_attention_items_gives_an_empty_title_count(self) -> None:
+        """주의 항목이 없으면 0개 제목에 줄도 안내도 없음"""
+        box = attention_box([("a.mp4", EncodeState.DONE, "")])
+        self.assertEqual(box.title, "주의가 필요한 영상 0개")
+        self.assertEqual(box.items, ())
+        self.assertEqual(box.more_text, "")
+        self.assertEqual(box.total, 0)
+
+    def test_one_item_keeps_every_field(self) -> None:
+        """한 항목은 상태, 이름, 한 줄 사유를 그대로 담고 외 N개 줄은 없음"""
+        box = attention_box([(os.path.join("root", "video6.mp4"), EncodeState.DISCARDED, "결과가 원본보다 큼")])
+        self.assertEqual(box.title, "주의가 필요한 영상 1개")
+        self.assertEqual(len(box.items), 1)
+        item = box.items[0]
+        self.assertEqual(item.status, STATUS_DISCARDED)
+        self.assertEqual(item.name, "video6.mp4")
+        self.assertEqual(item.reason, "결과가 원본보다 큼")
+        self.assertEqual(item.source_path, os.path.join("root", "video6.mp4"))
+        self.assertEqual(box.more_text, "")
+
+    def test_three_items_are_all_shown_and_five_leave_two_in_the_more_row(self) -> None:
+        """상한 세 줄까지 보이고, 넘는 항목은 외 N개 줄로 묶임"""
+        for count, shown, more in ((3, 3, ""), (5, 3, "외 2개")):
+            with self.subTest(count=count):
+                items = [(f"v{index}.mp4", EncodeState.FAILED, "오류") for index in range(count)]
+                box = attention_box(items)
+                self.assertEqual(len(box.items), shown)
+                self.assertEqual(box.total, count)
+                self.assertEqual(box.title, f"주의가 필요한 영상 {count}개")
+                self.assertEqual(box.more_text, more)
+
+    def test_rows_follow_the_attention_status_order(self) -> None:
+        """교체 대기, 실패, 결과 폐기가 섞여도 폐기, 실패, 교체 대기 순서로 놓임"""
+        items = [
+            ("p.mp4", EncodeState.REPLACE_PENDING, "교체 대기: 접근 거부"),
+            ("f.mp4", EncodeState.FAILED, "인코딩 실패(종료 코드 1)"),
+            ("d.mp4", EncodeState.DISCARDED, "결과가 원본보다 큼"),
+        ]
+        box = attention_box(items)
+        self.assertEqual([item.status for item in box.items], [STATUS_DISCARDED, STATUS_FAILED, STATUS_REPLACE_PENDING])
+        self.assertEqual(
+            [item.name for item in box.items],
+            ["d.mp4", "f.mp4", "p.mp4"],
+        )
+
+    def test_discarded_rows_use_the_discard_detail_summary(self) -> None:
+        """결과 폐기 줄의 사유는 폐기 상세의 한 줄 요약이고, 실패는 넘어온 사유 첫 줄을 씀"""
+        source = os.path.join("root", "d.mp4")
+        discards = {
+            source: DiscardRow(
+                source_path=source,
+                source_bytes=100 * MB_BYTES,
+                expected_bytes=60 * MB_BYTES,
+                measured_bytes=130 * MB_BYTES,
+                estimated=True,
+            )
+        }
+        reasons = DiscardReasons(early_stop="진행 중 중단, 예상 크기가 원본보다 큼")
+        box = attention_box(
+            [
+                (source, EncodeState.DISCARDED, reasons.early_stop),
+                ("f.mp4", EncodeState.FAILED, "인코딩 실패(종료 코드 1)\n두 번째 줄"),
+            ],
+            discards,
+            reasons,
+        )
+        self.assertEqual(box.items[0].reason, "진행 중 판정, 추정 130.0 MB, 원본보다 30.0 MB 큼")
+        self.assertEqual(box.items[1].reason, "인코딩 실패(종료 코드 1)")
+
+    def test_brief_summary_line_joins_encoder_target_and_chips(self) -> None:
+        """접힌 배치 요약은 인코더, 대상, 칩 문구를 쉼표로 잇고 빈 값은 뺌"""
+        self.assertEqual(
+            brief_summary_text("대상 16개, 5.1 GB -> 2.4 GB", "HEVC, 화질 기준값 28.5", "용량 절약 10개"),
+            "HEVC, 화질 기준값 28.5, 대상 16개, 5.1 GB -> 2.4 GB, 용량 절약 10개",
+        )
+        self.assertEqual(brief_summary_text("대상 1개", "", ""), "대상 1개")
 
     def test_saving_and_speed_text_switch_between_live_and_final(self) -> None:
         """진행 중에는 완료분, 완료 후에는 최종 성적과 총 소요 시간을 씀

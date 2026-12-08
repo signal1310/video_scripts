@@ -12,6 +12,7 @@ from src.core.encode.encode_discard_detail import (
     STAGE_SAMPLE,
     DiscardReasons,
     detail_fields,
+    detail_summary,
     detail_tooltip,
     discard_detail,
 )
@@ -120,6 +121,22 @@ class FieldTests(unittest.TestCase):
         """사유 문구를 넘기지 않아도 행의 표시만으로 단계를 정함"""
         detail = discard_detail(_row(estimated=True), "")
         self.assertEqual(detail.stage, STAGE_EARLY_STOP)
+
+    def test_summary_is_one_line_with_stage_size_and_difference(self) -> None:
+        """상자 한 줄 요약은 단계와 잰 크기, 원본 대비 차이를 괄호 없이 이어 씀"""
+        detail = discard_detail(_row(estimated=True), REASONS.early_stop, REASONS)
+        summary = detail_summary(detail)
+        self.assertNotIn("\n", summary)
+        self.assertNotIn("(", summary)
+        self.assertEqual(
+            summary,
+            "진행 중 판정, 추정 130.0 MB, 원본보다 30.0 MB 큼",
+        )
+
+    def test_summary_without_a_measure_keeps_only_the_outcome(self) -> None:
+        """잰 크기가 없으면 단계와 그 뒤 처리 첫 문장만 남겨 크기를 지어내지 않음"""
+        detail = discard_detail(_row(expected=None, measured=None), REASONS.early_stop, REASONS)
+        self.assertEqual(detail_summary(detail), "진행 중 판정, 임시 결과 파일은 지웠고 원본은 그대로입니다")
 
 
 if __name__ == "__main__":

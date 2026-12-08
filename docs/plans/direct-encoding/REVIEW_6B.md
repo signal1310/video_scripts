@@ -408,7 +408,7 @@ flowchart LR
 #### 세션 `P5-B`: `5d-1` ~ `5d-6` 화질 고도화 및 `5e` FFmpeg 명령 조회
 
 - **기준 문서**: `docs/plans/direct-encoding/PLAN.md` 3절 결정 4, 5, 6, 8, 22, 25, 27, 4.3 ~ 4.4절, 5.5절 `5d` 잔여 재수립, `docs/plans/direct-encoding/HISTORY.md` 5.5절 `5e`, `docs/plans/direct-encoding/MEASUREMENTS.md` 12.25절.
-- **대조 대상**: [`resolution_tiers.py`](../../../src/core/resolution_tiers.py), [`downscale_resolver.py`](../../../src/core/evaluation/downscale_resolver.py), [`encoder_specs.py`](../../../src/core/encoder_specs.py), [`encode_plan.py`](../../../src/core/encode/encode_plan.py), [`ffmpeg_command.py`](../../../src/core/encode/ffmpeg_command.py), [`compat_level.py`](../../../src/core/compat_level.py), [`encoder_trial.py`](../../../src/core/encode/encoder_trial.py), [`encode_compat_level.py`](../../../src/service/encode/encode_compat_level.py), [`encode_sample_predict.py`](../../../src/service/encode/encode_sample_predict.py), [`command_history.py`](../../../src/core/command_history.py).
+- **대조 대상**: [`resolution_tiers.py`](../../../src/core/resolution_tiers.py), [`downscale_resolver.py`](../../../src/core/evaluation/downscale_resolver.py), [`encoder_specs.py`](../../../src/core/encoder_specs.py), [`encode_plan.py`](../../../src/core/encode/encode_plan.py), [`ffmpeg_command.py`](../../../src/core/encode/ffmpeg_command.py), `compat_level.py`, [`encoder_trial.py`](../../../src/core/encode/encoder_trial.py), `encode_compat_level.py`, [`encode_sample_predict.py`](../../../src/service/encode/encode_sample_predict.py), [`command_history.py`](../../../src/core/command_history.py).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
 | --- | --- | --- |

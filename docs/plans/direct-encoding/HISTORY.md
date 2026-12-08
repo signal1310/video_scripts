@@ -14,7 +14,7 @@
 - 승인 표기는 고치지 않음(`REVIEW.md`). 이후 단계에서 바뀐 내용은 계획서 13.2절과 코드가 기준
 
 ### 결정 1. 실행 구조
-- 규칙: 직접 인코딩 단일 경로. 1단계에서 제거: 실제 분류, 분류 되돌리기, `pseudo_classify_mode`, [`classify_manifest.py`](../../../src/core/classify_manifest.py), [`file_manager.py`](../../../src/core/analysis/file_manager.py)의 이동/복원, `shana_presets/`, 분류 폴더명 설정, 관련 메뉴, 단축키, 작업 유형, 표시 열
+- 규칙: 직접 인코딩 단일 경로. 1단계에서 제거: 실제 분류, 분류 되돌리기, `pseudo_classify_mode`, `classify_manifest.py`, [`file_manager.py`](../../../src/core/analysis/file_manager.py)의 이동/복원, `shana_presets/`, 분류 폴더명 설정, 관련 메뉴, 단축키, 작업 유형, 표시 열
 - 유지: 분석, 판정, 권장 처리, 예상 용량, 예외 규칙, 영상별 출력 해상도 지정, 미리 보기
 - 코드 식별자의 "분류" 계열(`ClassifierConfig`, `classification_policy.py`)은 판정 의미로 남으므로 개명하지 않음
 - 샤나는 제품 의존성이 아니며 개발 비교 기준(`_ref/shana/`)으로만 사용. 프리셋 XML은 Git 이력에 남음
@@ -349,7 +349,7 @@
 
 ### 결정 31. 내장 미리 보기의 원본 잠금 해제(2026-11-19 사용자 결정, 커밋 4a-2 구현 완료)
 - **배경**: 내장 창은 파일 경로를 재생기에 직접 넘겨 삭제 공유를 허용하지 않는 핸들을 열었고, 재생 중 배치가 `교체 대기`(WinError 32)로 남았음(12.9절)
-- **방식(Windows)**: `CreateFileW`로 읽기, 쓰기, 삭제 공유를 허용하는 읽기 전용 핸들을 열고 `msvcrt.open_osfhandle`과 `QFile.open`(핸들 자동 닫기)으로 감싸 `QMediaPlayer.setSourceDevice`에 넘김. 재생기 소스를 비울 때 `QFile`을 닫아 핸들 해제. 구현은 위젯 밖 도우미 [shared_file_handle.py](../../../src/gui/preview/shared_file_handle.py)
+- **방식(Windows)**: `CreateFileW`로 읽기, 쓰기, 삭제 공유를 허용하는 읽기 전용 핸들을 열고 `msvcrt.open_osfhandle`과 `QFile.open`(핸들 자동 닫기)으로 감싸 `QMediaPlayer.setSourceDevice`에 넘김. 재생기 소스를 비울 때 `QFile`을 닫아 핸들 해제. 구현은 위젯 밖 도우미 [shared_file_handle.py](../../../src/gui/shared_file_handle.py)
 - **대체**: 다른 OS이거나 열기에 실패하면 기존 `setSource`로 대체하고 경고 로그
 - **결과**: 재생 중 원본 이름 바꾸기, 삭제, 배치가 성공하고 재생은 계속됨. 탐색 지연은 기존 방식과 같음(12.10절). QuickLook은 원래 잠그지 않음
 

@@ -1,8 +1,8 @@
 # 샤나인코더 의존성 폐지와 영상공학 최선 정책 전환 계획서
 
-> 기준일: 2026-11-30 (`main` `ce83dc4` 기준). 코드, `IMPLEMENTATION_MEASUREMENTS.md`, 로컬 FFmpeg 시험으로 확인한 사실과 설계 제약은 2절에 정리함
+> 기준일: 2026-11-30 (`main` `ce83dc4` 기준). 코드, `docs/plans/direct-encoding/MEASUREMENTS.md`, 로컬 FFmpeg 시험으로 확인한 사실과 설계 제약은 2절에 정리함
 >
-> 전체 작업 순서는 `IMPLEMENTATION_PLAN.md` 13.5절이 단일 기준이고, 이 문서는 선행 작업 `D0`~`D3`과 `E0`~`E5`의 내용만 정함
+> 전체 작업 순서는 `docs/plans/direct-encoding/PLAN.md` 13.5절이 단일 기준이고, 이 문서는 선행 작업 `D0`~`D3`과 `E0`~`E5`의 내용만 정함
 >
 > 표기: **[확인]** 은 코드나 실행으로 직접 본 것, **[가설]** 은 `E1`에서 재야 하는 것. 가설은 실측 없이 제품에 넣지 않음
 
@@ -13,9 +13,9 @@
 이 문서는 지휘하는 에이전트가 설계를 새로 하지 않고 그대로 실행하도록 씀. 판단이 필요한 곳은 사용자에게 묻거나(6절) 보수적인 쪽이 이미 정해져 있음.
 
 ### 0.1 읽는 순서
-- 지휘 에이전트는 사용자가 띄운 큐 에이전트 하나이며, 이 문서와 `REVIEW.md`의 "검토 담당"도 같은 에이전트를 가리킴(역할과 모델은 `REVIEW_PLAN_6B.md` 0.1절)
+- 지휘 에이전트는 사용자가 띄운 큐 에이전트 하나이며, 이 문서와 `REVIEW.md`의 "검토 담당"도 같은 에이전트를 가리킴(역할과 모델은 `docs/plans/direct-encoding/REVIEW_6B.md` 0.1절)
 1. `AGENTS.md`, `REVIEW.md` 7절, 브리지 `AGENTS.md`의 1.1, 1.2, 1.7절, `tasks.md`
-2. `IMPLEMENTATION_PLAN.md` 13.5절 순서 표에서 지금 순서를 찾음(0.2절)
+2. `docs/plans/direct-encoding/PLAN.md` 13.5절 순서 표에서 지금 순서를 찾음(0.2절)
 3. 이 문서의 해당 단계(5절)와 그 작업 카드(7절). 근거가 필요할 때만 2, 3절
 
 ### 0.2 지금 단계를 찾는 법
@@ -29,7 +29,7 @@
 | 4 | `205`가 병합됐는가 | `tasks.md`, `git log --oneline` | 기다림. 이 문서의 일이 아님 |
 | 5 | AV1 10비트가 유지되는가 | `grep -n "ten_bit_profile" src/core/encoder_specs.py` | `D2`(7.3절) |
 | 6 | 호환성 기준이 사라졌는가 | `grep -rl compat_level src --include=*.py` 0줄(이름이 비슷한 `force_legacy_compat`는 별개) | `E0-B`(7.5절) |
-| 7 | `6b`가 끝났는가 | `REVIEW_PLAN_6B.md` 2.6절 6항목 | `6b`를 먼저 끝냄 |
+| 7 | `6b`가 끝났는가 | `docs/plans/direct-encoding/REVIEW_6B.md` 2.6절 6항목 | `6b`를 먼저 끝냄 |
 | 8 | 샤나 참조가 없는가 | `grep -rni -e 샤나 -e shana src scripts --include=*.py` 0줄 | `E0-A`(7.6절) |
 | 9 | 측정 도구가 있는가 | `ls scripts/measure_policy.py scripts/policy_modes.py` | `E0-C`(7.7절) |
 | 10 | `U5`의 답이 있는가 | 6.2절 상태 | 카드대로 묻고 멈춤 |
@@ -167,7 +167,7 @@
 ### 3.7 탈샤나 정리 범위
 - **[확인]** `src` 13줄(8개 파일), `tests` 6줄(명령, 인코더 정의 테스트)과 금지어 검사 3줄(`test_hygiene`, `test_presets_and_notebooks`), `scripts/measure_encode.py` 19줄
 - 사용자 노출 문구 2곳과 `TERMINOLOGY.md`는 `205`가 처리하고 나머지는 `E0-A`
-- `IMPLEMENTATION_HISTORY.md`, `IMPLEMENTATION_MEASUREMENTS.md`는 과거 기록이므로 고치지 않음. `IMPLEMENTATION_PLAN.md`는 현재 규칙으로 읽히는 문장만 고침
+- `docs/plans/direct-encoding/HISTORY.md`, `docs/plans/direct-encoding/MEASUREMENTS.md`는 과거 기록이므로 고치지 않음. `docs/plans/direct-encoding/PLAN.md`는 현재 규칙으로 읽히는 문장만 고침
 - 완료 조건: `src`와 `scripts`에서 `샤나|shana` 0건, `tests`는 금지어 검사 3곳만. `test_hygiene`에 `src` 재유입 금지 검사를 추가
 
 ### 3.8 비트레이트 기준 분리와 화질 기준값 양방향 연동
@@ -372,14 +372,14 @@ ffmpeg -v error -i in.mp4 -map 0:v:0 -pix_fmt yuv420p10le -f md5 -
   3. `E3-3` 스케일러, `accurate_rnd`: 바꾸면 화질 분석 임계값(98.0/0.996) 판정이 18개에서 같은지 확인하고 방식 버전을 올림. 버전 규칙은 `frame_analysis.py`의 버전 상수 주석(보간 오프셋이 옛 값과 겹치지 않고 `CROP_SCAN_VERSION`과도 겹치지 않아야 함). 판정이 1개라도 바뀌면 사용자에게 물음
   4. `E3-4` 비트레이트 기준 분리와 양방향 연동 UI(7.10절, 코어와 UI 2건 분리):
      - `E3-4a`(코어): `calc_optimal_pair`에서 `source_opt_kbps`를 `baseline_cq`에서 분리하고 `target_output_kbps`에 `ENCODER_SIZE_FACTORS`를 통합, `size_estimator` 중복 보정 제거, `quality_target.py`에 `baseline_cq <-> 720p 30fps 예상 출력 비트레이트` 역변환 순수 함수 추가
-     - `E3-4b`(UI): 설정창 `화질 기준값` <-> `예상 출력 비트레이트(720p 30fps)` 양방향 실시간 연동(저장값은 `baseline_cq` 단일 유지), `base_target_kbps`(원본 저화질 기준)와 `base_width`/`base_height`/`base_fps`를 `고급 기준`으로 분리. UI 문구는 `TERMINOLOGY.md`와 `IMPLEMENTATION_PLAN.md` 0.2절, 11절 절차를 따름
+     - `E3-4b`(UI): 설정창 `화질 기준값` <-> `예상 출력 비트레이트(720p 30fps)` 양방향 실시간 연동(저장값은 `baseline_cq` 단일 유지), `base_target_kbps`(원본 저화질 기준)와 `base_width`/`base_height`/`base_fps`를 `고급 기준`으로 분리. UI 문구는 `TERMINOLOGY.md`와 `docs/plans/direct-encoding/PLAN.md` 0.2절, 11절 절차를 따름
 - 설정 왕복이 바뀌면 `setting` 스킬, 문구가 바뀌면 `TERMINOLOGY.md`를 먼저 고침
 
 ### 5.6 `E4` 종합 검증
 - 전 표본을 실제 `EncodeRunner`로 인코딩해 예측/실제, 폐기, 조기 중단, 처리 시간, 트랙 보존, `E3-4` 기준 분리 뒤 과화질/저화질 판정 정합성을 `B0`와 대조. 상수가 빗나가면 해당 `E2`/`E3` 항목을 되돌림
 - 실기: 이 PC 재생, 사용자의 VR 기기와 AI 변환 도구, 구형 재생기
 - 순서
-  1. `REVIEW_PLAN_6B.md`의 `E2E-1`을 다시 실행해 모두 통과
+  1. `docs/plans/direct-encoding/REVIEW_6B.md`의 `E2E-1`을 다시 실행해 모두 통과
   2. `baseline`을 전 표본에 다시 실행해 12절에 `B0`와 나란히 적음
   3. 합격: 인코더별 예상 용량 오차 중앙값의 1에서 벗어난 정도가 `B0` 이하, 최댓값 `B0 x 1.05` 이하, 폐기와 조기 중단 건수 `B0` 이하, 트랙 수 불일치 0건, 처리 시간이 `U3`에서 허용한 비율 이하
   4. 하나라도 어긋나면 마지막에 병합한 `E2`/`E3`부터 하나씩 `git revert`하고 2번을 다시 함. 되돌린 뒤 `ENCODE_ARGS_REVISION`은 **내리지 않고 하나 더 올림**
@@ -406,7 +406,7 @@ ffmpeg -v error -i in.mp4 -map 0:v:0 -pix_fmt yuv420p10le -f md5 -
 | # | 결정 | 확정 내용 | 적용 |
 | :---: | :--- | :--- | :--- |
 | `U1` | `호환성 기준` 설정 | 설정과 `l62` 보정을 제거. 자동 레벨 상한은 재생 호환과 용량 안전 근거로 유지 | 순서 4 `E0-B`. 계획서 결정 25, 27 개정 문구도 그때 작성 |
-| `U6` | 밀린 정기 리뷰(`eccf941` 이후) | `6b` 전수 대조(`REVIEW_PLAN_6B.md`)로 갈음 | 전 세션이 끝난 뒤 계획서 13.5절에 기준 커밋을 기록 |
+| `U6` | 밀린 정기 리뷰(`eccf941` 이후) | `6b` 전수 대조(`docs/plans/direct-encoding/REVIEW_6B.md`)로 갈음 | 전 세션이 끝난 뒤 계획서 13.5절에 기준 커밋을 기록 |
 
 ### 6.2 미결정 목록과 묻는 시점
 사용자가 실제로 정해야 할 때 정하겠다고 지정한 항목임(2026-11-30). **운영 모드가 `자동`이어도 추천안으로 진행하지 않고 멈춰 물음**(`REVIEW.md` 7.6절 게이트 8의 사용자 개별 지정 항목). 순서 번호는 계획서 13.5절 표.
@@ -805,7 +805,7 @@ after: drop-inert-nvenc-maxrate-args
 allowed_paths: scripts/measure_policy.py, scripts/policy_bdrate.py, tests/tools/test_policy_bdrate.py, tests/tools/test_measure_policy.py
 timeout_minutes: 40
 
-Read AGENTS.md and sections 4 and 5.3 of VIDEO_ENGINEERING_POLICY_PLAN.md first. Build the measurement tool.
+Read AGENTS.md and sections 4 and 5.3 of docs/plans/video-engineering-policy/PLAN.md first. Build the measurement tool.
 No new dependency (no numpy). Do not edit src/ or the existing measure_* scripts; import from them.
 1. scripts/policy_bdrate.py, pure functions: bd_rate(reference, candidate) where each side is a list of
    (kbps, metric) points. Sort by metric, drop points that do not strictly increase in both axes, require 4 points
@@ -840,7 +840,7 @@ after: measure-policy-core
 allowed_paths: scripts/measure_policy.py, scripts/policy_modes.py, tests/tools/test_measure_policy.py, tests/tools/test_policy_modes.py
 timeout_minutes: 40
 
-Read AGENTS.md and section 4.4 of VIDEO_ENGINEERING_POLICY_PLAN.md first. Add the remaining subcommands:
+Read AGENTS.md and section 4.4 of docs/plans/video-engineering-policy/PLAN.md first. Add the remaining subcommands:
 `gop`, `tenbit`, `level`, `scale`, `decode`, `constants` and `baseline`, one function each in
 scripts/policy_modes.py, sharing the cache and the metric command of measure-policy-core. Do not edit src/.
 Acceptance: for every subcommand a test with a fake runner checks the exact FFmpeg variant options and the keys of

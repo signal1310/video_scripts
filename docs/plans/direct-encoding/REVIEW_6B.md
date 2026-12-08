@@ -10,7 +10,7 @@
 
 ### 0.1 역할과 띄우는 법
 
-- 사용자는 세션 하나만 띄움. 그 세션이 **큐 에이전트**이며 `REVIEW.md`의 "검토 담당", `VIDEO_ENGINEERING_POLICY_PLAN.md`의 "지휘 에이전트"와 같음
+- 사용자는 세션 하나만 띄움. 그 세션이 **큐 에이전트**이며 `REVIEW.md`의 "검토 담당", `docs/plans/video-engineering-policy/PLAN.md`의 "지휘 에이전트"와 같음
 - 읽기 전용 점검은 세션 ID 하나마다 **점검 하위 에이전트**에 맡김. 기본 절차는 **수동**이며, 사용자가 원하면 세션마다 자동을 선택할 수 있음
   - 수동(기본): 큐 에이전트가 다음 세션의 0.3절 지시문을 실제 값으로 채워 채팅으로 주고, 사용자가 원하는 에이전트(Claude가 아니어도 됨)의 새 대화에 붙여 넣어 실행함. 특정 세션을 지정하려면 "`<세션 ID>` 지시문 줘"라고 하면 됨
   - 자동(선택): 사용자가 자동 실행을 요청한 세션만 큐 에이전트가 Agent 도구로 띄움(종류 `general-purpose`, 백그라운드). Explore와 Plan 종류는 보고서 파일을 쓸 수 없어 쓰지 않음
@@ -44,7 +44,7 @@
 
 1. 7절 기록판에서 상태가 `대기`이고 `queue/refs/review-6b/<세션 ID>.md` 보고서가 아직 없는 첫 줄(3절 표의 순서, `X1`~`X3`는 a 다음 b)
 2. 그 세션의 대상 파일이 실행 중인 브리지 작업의 `allowed_paths`에 들면 건너뛰고 다음 줄
-3. 트랙 B(`P3-B` 이후)는 `IMPLEMENTATION_PLAN.md` 13.5절 순서 4(`E0-B`)가 병합된 뒤에만 시작. 트랙 A의 `P3-A`, `P5-B`, `P6-A`도 `D1`, `D2`, `E0-B`가 고치는 파일(`encode_plan.py`, `encode_job.py`, `sample_tuner_service.py`와 호환성 기준 코드)을 읽으므로 `E0-B` 병합 뒤로 미룸. 그러면 호환성 기준 항목(`P5B-06`, `P6A-04`의 일부)이 `EVOLVED`로 바로 정리되고 읽기도 한 번으로 끝남. 그 전에는 `P1`, `P2`, `P4-A`, `P5-A`, `X1-a`, `X1-b`만 진행
+3. 트랙 B(`P3-B` 이후)는 `docs/plans/direct-encoding/PLAN.md` 13.5절 순서 4(`E0-B`)가 병합된 뒤에만 시작. 트랙 A의 `P3-A`, `P5-B`, `P6-A`도 `D1`, `D2`, `E0-B`가 고치는 파일(`encode_plan.py`, `encode_job.py`, `sample_tuner_service.py`와 호환성 기준 코드)을 읽으므로 `E0-B` 병합 뒤로 미룸. 그러면 호환성 기준 항목(`P5B-06`, `P6A-04`의 일부)이 `EVOLVED`로 바로 정리되고 읽기도 한 번으로 끝남. 그 전에는 `P1`, `P2`, `P4-A`, `P5-A`, `X1-a`, `X1-b`만 진행
 4. 모든 읽기 전용 세션이 끝나면 `E2E-0` -> `E2E-1` -> `6b-3`
 
 ### 0.3 점검 하위 에이전트 지시문(`<>`만 채움)
@@ -56,7 +56,7 @@
 ```
 video_scripts 저장소(<저장소 경로>)의 읽기 전용 점검 세션 <세션 ID>를 맡습니다. 시작 HEAD는 <hash>입니다.
 0. 이 대화에는 다른 맥락이 없습니다. 필요한 규칙과 범위는 아래 파일에 모두 있으니 추측하지 말고 읽습니다.
-1. AGENTS.md, REVIEW_PLAN_6B.md 2절(판정 태그, 절차, 실행 규칙), 2.7절(보고서 양식)과 <세션 절 번호>절을 읽습니다.
+1. AGENTS.md, docs/plans/direct-encoding/REVIEW_6B.md 2절(판정 태그, 절차, 실행 규칙), 2.7절(보고서 양식)과 <세션 절 번호>절을 읽습니다.
 2. <hash> 커밋의 파일만 읽습니다. 저장소 파일, 큐, 설정을 고치지 않고, 커밋, check.ps1, 앱 실행, 워커 시작, 하위 에이전트 시작을 하지 않습니다. 쓰는 파일은 보고서 하나뿐입니다.
 3. 체크리스트 ID마다 판정 태그 하나와 근거(파일:줄, 테스트 이름)를 적습니다. 근거를 찾지 못하면 PASS로 적지 않고 "미확인"으로 적습니다.
 4. 지적은 확인하는 즉시 보고서 파일 <브리지 폴더>/queue/refs/review-6b/<세션 ID>.md에 덧붙입니다.
@@ -94,20 +94,20 @@ video_scripts 저장소(<저장소 경로>)의 읽기 전용 점검 세션 <세�
 - **구현 현황**: 1 ~ 4단계, 5단계(`5f`, `5a`, `5b`, `5c`, `5d-1` ~ `5d-6`, `5e`), 6단계 `6a`와 `6b` 1차 F1 갱신(`5db49e8`)까지 `main` 병합 완료. 이 문장은 계획 수립 시점(2026-11-30)의 기록이며 `6b` 최종 점검은 2026-12-03에 끝남(9.3절 종료 기록).
 - **모듈 크기 현황** (`scripts/verify_module_size.py`):
   - 하드 상한(1000줄) 초과 0건, 소프트 상한(500줄) 초과 보고 66건.
-  - 1000줄 경계 임박 5건: [`video_preview_window.py`](src/gui/preview/video_preview_window.py) (**1000줄, 여유 0**), [`table_model.py`](src/gui/table/table_model.py) (**1000줄, 여유 0**), [`video_table_view.py`](src/gui/table/video_table_view.py) (999줄), `settings_dialog.py` (996줄), `help_concepts_page.py` (992줄).
-  - 화이트리스트 20% 초과 경고 2건: [`config.py`](src/core/config.py) (836줄 / 기록 644줄), [`glossary_data.py`](src/gui/help/glossary_data.py) (744줄 / 기록 530줄).
-- **테스트 대응 예외 현황** ([`test_coverage_exceptions.json`](scripts/test_coverage_exceptions.json)):
+  - 1000줄 경계 임박 5건: [`video_preview_window.py`](../../../src/gui/preview/video_preview_window.py) (**1000줄, 여유 0**), [`table_model.py`](../../../src/gui/table/table_model.py) (**1000줄, 여유 0**), [`video_table_view.py`](../../../src/gui/table/video_table_view.py) (999줄), `settings_dialog.py` (996줄), `help_concepts_page.py` (992줄).
+  - 화이트리스트 20% 초과 경고 2건: [`config.py`](../../../src/core/config.py) (836줄 / 기록 644줄), [`glossary_data.py`](../../../src/gui/help/glossary_data.py) (744줄 / 기록 530줄).
+- **테스트 대응 예외 현황** ([`test_coverage_exceptions.json`](../../../scripts/test_coverage_exceptions.json)):
   - 기준선 234건 -> 잔여 **104건** (`modules_without_test` 51건, `unexecuted_functions` 52건, `nondeterministic_functions` 1건).
 
 ### 1.3 기준 문서 5종 역할
 
 | 문서 | 대조 시 역할 |
 | --- | --- |
-| [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) | 활성 결정(4, 5, 6, 8, 22, 25, 27), 아키텍처/인코더 표/데이터 형식(4절), 1/2/`5d`/6단계 명세(5절), 수용 기준(6절), 결정 요약 표(8절), 유효 규칙과 열린 항목(13.2, 13.4절) |
-| [`IMPLEMENTATION_HISTORY.md`](IMPLEMENTATION_HISTORY.md) | 완료 결정 원문(결정 1 ~ 3, 7, 9 ~ 21, 23, 24, 26, 28 ~ 34), 3단계/4단계/5단계 완료 하위 단계 명세(5.3 ~ 5.5절), 용어 승인 기록(11절) |
-| [`IMPLEMENTATION_MEASUREMENTS.md`](IMPLEMENTATION_MEASUREMENTS.md) | 12.1 ~ 12.27절 실측 수치와 확정 상수 근거 (`K`, 크기 보정 계수, VMAF/SSIM 경계, 평탄 여백, 5d-1 스케일러/연속축소/10비트/AV1/레벨 6.2) |
-| [`TERMINOLOGY.md`](TERMINOLOGY.md) | 사용자 노출 문구, 열 이름, 표 값, 결과 사유, 금지어, 폭별 표기(BR/KF) 단일 기준 |
-| [`ARCHITECTURE.md`](ARCHITECTURE.md) / [`AGENTS.md`](AGENTS.md) | 3계층 단방향 의존성, 패키지 배치, 5절 도메인 불변식, 정적/테스트/위생 규칙 |
+| [`docs/plans/direct-encoding/PLAN.md`](PLAN.md) | 활성 결정(4, 5, 6, 8, 22, 25, 27), 아키텍처/인코더 표/데이터 형식(4절), 1/2/`5d`/6단계 명세(5절), 수용 기준(6절), 결정 요약 표(8절), 유효 규칙과 열린 항목(13.2, 13.4절) |
+| [`docs/plans/direct-encoding/HISTORY.md`](HISTORY.md) | 완료 결정 원문(결정 1 ~ 3, 7, 9 ~ 21, 23, 24, 26, 28 ~ 34), 3단계/4단계/5단계 완료 하위 단계 명세(5.3 ~ 5.5절), 용어 승인 기록(11절) |
+| [`docs/plans/direct-encoding/MEASUREMENTS.md`](MEASUREMENTS.md) | 12.1 ~ 12.27절 실측 수치와 확정 상수 근거 (`K`, 크기 보정 계수, VMAF/SSIM 경계, 평탄 여백, 5d-1 스케일러/연속축소/10비트/AV1/레벨 6.2) |
+| [`TERMINOLOGY.md`](../../../TERMINOLOGY.md) | 사용자 노출 문구, 열 이름, 표 값, 결과 사유, 금지어, 폭별 표기(BR/KF) 단일 기준 |
+| [`ARCHITECTURE.md`](../../../ARCHITECTURE.md) / [`AGENTS.md`](../../../AGENTS.md) | 3계층 단방향 의존성, 패키지 배치, 5절 도메인 불변식, 정적/테스트/위생 규칙 |
 
 ---
 
@@ -123,7 +123,7 @@ video_scripts 저장소(<저장소 경로>)의 읽기 전용 점검 세션 <세�
 | `DEFECT` | 계획서 요구 누락, 수식/상수 불일치, 불변식 위반, 논리 버그 (`high` / `medium` / `low`) | 큐 에이전트용 결함 핸드오프 목록에 등록 |
 | `EVOLVED` | 앞단계 명세가 뒷단계의 승인된 결정으로 의도적 교체/확장됨 | 뒷단계 세션 체크리스트로 검증 책임 이관 |
 | `DOC_DRIFT` | 코드는 최신 승인 방향대로 정상 동작하나 계획서/도움말/문서가 낡음 | 메타 문서 또는 `6b` F1 갱신 목록에 등록 |
-| `POLICY_PENDING` | 코드는 현재 계획과 맞지만 `VIDEO_ENGINEERING_POLICY_PLAN.md`가 바꾸거나 없앨 예정인 항목 | 현재 동작의 안전(원본 보존, 오류, 크래시)만 확인하고 수치와 문구는 깊이 대조하지 않음(2.4절) |
+| `POLICY_PENDING` | 코드는 현재 계획과 맞지만 `docs/plans/video-engineering-policy/PLAN.md`가 바꾸거나 없앨 예정인 항목 | 현재 동작의 안전(원본 보존, 오류, 크래시)만 확인하고 수치와 문구는 깊이 대조하지 않음(2.4절) |
 | `MANUAL_CHECK` | 실제 FFmpeg/NVENC/VR 기기, 휴지통/전원, 라이트/다크 육안 등 코드만으로 판정 불가 | 실기 확인 체크리스트에 모아 사용자에게 보고 |
 
 ### 2.2 앞단계 -> 뒷단계 진화 매핑표 (오탐 방지 기준)
@@ -296,8 +296,8 @@ flowchart LR
 
 ### 4.1 1단계 (`P1`): 분류 실행 경로 제거
 
-- **기준 문서**: `IMPLEMENTATION_PLAN.md` 5.1절, 10절, `IMPLEMENTATION_HISTORY.md` 3절 결정 1, 21.
-- **대조 대상**: `src/` 전체 심볼 검색, [`config.py`](src/core/config.py), [`file_fingerprint.py`](src/core/analysis/file_fingerprint.py), [`file_manager.py`](src/core/analysis/file_manager.py), [`encode_paths.py`](src/core/encode/encode_paths.py), [`AGENTS.md`](AGENTS.md) 5절.
+- **기준 문서**: `docs/plans/direct-encoding/PLAN.md` 5.1절, 10절, `docs/plans/direct-encoding/HISTORY.md` 3절 결정 1, 21.
+- **대조 대상**: `src/` 전체 심볼 검색, [`config.py`](../../../src/core/config.py), [`file_fingerprint.py`](../../../src/core/analysis/file_fingerprint.py), [`file_manager.py`](../../../src/core/analysis/file_manager.py), [`encode_paths.py`](../../../src/core/encode/encode_paths.py), [`AGENTS.md`](../../../AGENTS.md) 5절.
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
 | --- | --- | --- |
@@ -310,8 +310,8 @@ flowchart LR
 
 ### 4.2 2단계 (`P2`): 판정 모델 정비
 
-- **기준 문서**: `IMPLEMENTATION_PLAN.md` 5.2절, 3절 결정 4, `IMPLEMENTATION_HISTORY.md` 3절 결정 2, 3.
-- **대조 대상**: [`config.py`](src/core/config.py), [`models.py`](src/core/models.py), [`smart_action.py`](src/core/smart_action.py), [`quality_target.py`](src/core/quality_target.py), [`evaluator.py`](src/core/evaluation/evaluator.py), [`quality_metrics.py`](src/core/evaluation/quality_metrics.py), [`size_estimator.py`](src/core/evaluation/size_estimator.py), [`classification_policy.py`](src/core/evaluation/classification_policy.py), [`exception_rules.py`](src/core/evaluation/exception_rules.py).
+- **기준 문서**: `docs/plans/direct-encoding/PLAN.md` 5.2절, 3절 결정 4, `docs/plans/direct-encoding/HISTORY.md` 3절 결정 2, 3.
+- **대조 대상**: [`config.py`](../../../src/core/config.py), [`models.py`](../../../src/core/models.py), [`smart_action.py`](../../../src/core/smart_action.py), [`quality_target.py`](../../../src/core/quality_target.py), [`evaluator.py`](../../../src/core/evaluation/evaluator.py), [`quality_metrics.py`](../../../src/core/evaluation/quality_metrics.py), [`size_estimator.py`](../../../src/core/evaluation/size_estimator.py), [`classification_policy.py`](../../../src/core/evaluation/classification_policy.py), [`exception_rules.py`](../../../src/core/evaluation/exception_rules.py).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
 | --- | --- | --- |
@@ -328,9 +328,9 @@ flowchart LR
 
 #### 세션 `P3-A`: 3단계 코어/서비스 및 도메인 불변식
 
-- **기준 문서**: `IMPLEMENTATION_HISTORY.md` 3절 결정 7, 9, 10, 11, 14, 15, 16, 17, 24, 28, 29 A, 30, 31, 33, 5.3절, `IMPLEMENTATION_PLAN.md` 3절 결정 8, 4.4 ~ 4.5절, 13.2절, `AGENTS.md` 5절.
+- **기준 문서**: `docs/plans/direct-encoding/HISTORY.md` 3절 결정 7, 9, 10, 11, 14, 15, 16, 17, 24, 28, 29 A, 30, 31, 33, 5.3절, `docs/plans/direct-encoding/PLAN.md` 3절 결정 8, 4.4 ~ 4.5절, 13.2절, `AGENTS.md` 5절.
 - **대조 대상**:
-  - `src/core/`: [`encode_tag.py`](src/core/encode_tag.py), [`app_version.py`](src/core/app_version.py), [`mp4_boxes.py`](src/core/mp4_boxes.py), [`mp4_xtra.py`](src/core/mp4_xtra.py), [`encode_fingerprint.py`](src/core/encode_fingerprint.py), [`file_sharing.py`](src/core/file_sharing.py), [`probe_parser.py`](src/core/probe_parser.py)
+  - `src/core/`: [`encode_tag.py`](../../../src/core/encode_tag.py), [`app_version.py`](../../../src/core/app_version.py), [`mp4_boxes.py`](../../../src/core/mp4_boxes.py), [`mp4_xtra.py`](../../../src/core/mp4_xtra.py), [`encode_fingerprint.py`](../../../src/core/encode_fingerprint.py), [`file_sharing.py`](../../../src/core/file_sharing.py), [`probe_parser.py`](../../../src/core/probe_parser.py)
   - `src/core/encode/`: `stream_layout.py`, `encode_plan.py`, `encode_tag_plan.py`, `ffmpeg_command.py`, `ffmpeg_capability.py`, `encode_progress.py`, `encode_state.py`, `encode_paths.py`, `encode_gate.py`, `encode_previous_discard.py`, `encode_concurrency.py`, `power_state.py`, `encode_process.py`, `quality_tuning.py`, `encode_leftovers.py`
   - `src/service/encode/`: `encode_service.py`, `encode_placement.py`, `encode_resume.py`, `encode_history.py`, `encode_output_history.py`, `encode_tag_io.py`, `encode_early_stop.py`, `encode_quality_tuner.py`, `encode_path_claims.py`, `encode_pause.py`, `encode_outcome.py`, `encode_job.py`, `encode_reasons.py`
   - `src/service/`: `analysis_store.py`, `analysis_store_schema.py`
@@ -349,8 +349,8 @@ flowchart LR
 
 #### 세션 `P3-B`: 3단계 GUI, 설정, 외부 갱신 계약
 
-- **기준 문서**: `IMPLEMENTATION_HISTORY.md` 3절 결정 11, 16, 17, 23, 24, 32, 5.3절 커밋 5, `IMPLEMENTATION_PLAN.md` 13.2절.
-- **대조 대상**: [`execution_sections.py`](src/gui/settings/execution_sections.py), [`encode_coordinator.py`](src/gui/controllers/encode_coordinator.py), [`encode_controller.py`](src/gui/controllers/encode_controller.py), [`external_resync.py`](src/gui/controllers/external_resync.py), [`encode_close.py`](src/core/encode/encode_close.py), `src/gui/dialogs/encode_*` (진행 창, 확인/재개/카운트다운/영향 트리).
+- **기준 문서**: `docs/plans/direct-encoding/HISTORY.md` 3절 결정 11, 16, 17, 23, 24, 32, 5.3절 커밋 5, `docs/plans/direct-encoding/PLAN.md` 13.2절.
+- **대조 대상**: [`execution_sections.py`](../../../src/gui/settings/execution_sections.py), [`encode_coordinator.py`](../../../src/gui/controllers/encode_coordinator.py), [`encode_controller.py`](../../../src/gui/controllers/encode_controller.py), [`external_resync.py`](../../../src/gui/controllers/external_resync.py), [`encode_close.py`](../../../src/core/encode/encode_close.py), `src/gui/dialogs/encode_*` (진행 창, 확인/재개/카운트다운/영향 트리).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
 | --- | --- | --- |
@@ -366,8 +366,8 @@ flowchart LR
 
 #### 세션 `P4-A`: 4단계 실측 상수, 측정 엔진, 화질 분석 코어, 결정 29 B 샘플 예측
 
-- **기준 문서**: `IMPLEMENTATION_HISTORY.md` 3절 결정 19, 20, 29 B/C, 5.4절, `IMPLEMENTATION_MEASUREMENTS.md` 12.16 ~ 12.18절, `IMPLEMENTATION_PLAN.md` 3절 결정 27.
-- **대조 대상**: [`quality_target.py`](src/core/quality_target.py), [`quality_metrics.py`](src/core/evaluation/quality_metrics.py), [`size_estimator.py`](src/core/evaluation/size_estimator.py), [`sample_points.py`](src/core/sample_points.py), [`quality_probe.py`](src/core/quality_probe.py), [`frame_analysis.py`](src/core/analysis/frame_analysis.py), [`frame_analysis_store.py`](src/service/frame_analysis_store.py), [`frame_analysis_service.py`](src/service/frame_analysis_service.py), [`encode_sample_engine.py`](src/service/encode/encode_sample_engine.py), [`encode_sample_predict.py`](src/service/encode/encode_sample_predict.py).
+- **기준 문서**: `docs/plans/direct-encoding/HISTORY.md` 3절 결정 19, 20, 29 B/C, 5.4절, `docs/plans/direct-encoding/MEASUREMENTS.md` 12.16 ~ 12.18절, `docs/plans/direct-encoding/PLAN.md` 3절 결정 27.
+- **대조 대상**: [`quality_target.py`](../../../src/core/quality_target.py), [`quality_metrics.py`](../../../src/core/evaluation/quality_metrics.py), [`size_estimator.py`](../../../src/core/evaluation/size_estimator.py), [`sample_points.py`](../../../src/core/sample_points.py), [`quality_probe.py`](../../../src/core/quality_probe.py), [`frame_analysis.py`](../../../src/core/analysis/frame_analysis.py), [`frame_analysis_store.py`](../../../src/service/frame_analysis_store.py), [`frame_analysis_service.py`](../../../src/service/frame_analysis_service.py), [`encode_sample_engine.py`](../../../src/service/encode/encode_sample_engine.py), [`encode_sample_predict.py`](../../../src/service/encode/encode_sample_predict.py).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
 | --- | --- | --- |
@@ -379,8 +379,8 @@ flowchart LR
 
 #### 세션 `P4-B`: 4단계 화질 분석 및 화질 비교 GUI 계약
 
-- **기준 문서**: `IMPLEMENTATION_HISTORY.md` 3절 결정 19, 34, 5.4절 `4d`/`4e`, `IMPLEMENTATION_PLAN.md` 13.2절 `4d`/`4e` 편차.
-- **대조 대상**: [`frame_analysis_columns.py`](src/gui/table/frame_analysis_columns.py), [`frame_analysis_cells.py`](src/gui/table/frame_analysis_cells.py), [`frame_analysis_controller.py`](src/gui/controllers/frame_analysis_controller.py), `src/gui/dialogs/frame_compare*.py`, [`exporters.py`](src/gui/dialogs/exporters.py).
+- **기준 문서**: `docs/plans/direct-encoding/HISTORY.md` 3절 결정 19, 34, 5.4절 `4d`/`4e`, `docs/plans/direct-encoding/PLAN.md` 13.2절 `4d`/`4e` 편차.
+- **대조 대상**: [`frame_analysis_columns.py`](../../../src/gui/table/frame_analysis_columns.py), [`frame_analysis_cells.py`](../../../src/gui/table/frame_analysis_cells.py), [`frame_analysis_controller.py`](../../../src/gui/controllers/frame_analysis_controller.py), `src/gui/dialogs/frame_compare*.py`, [`exporters.py`](../../../src/gui/dialogs/exporters.py).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
 | --- | --- | --- |
@@ -394,8 +394,8 @@ flowchart LR
 
 #### 세션 `P5-A`: `5a`, `5b`, `5b-2` 화질 분석 고속화 및 4면 여백/크롭 일원화
 
-- **기준 문서**: `IMPLEMENTATION_HISTORY.md` 3절 결정 19, 20, 5.5절 `5a-1` ~ `5b-2`, `IMPLEMENTATION_PLAN.md` 5.7절(`PyAV` vs `ffmpeg.exe`), `IMPLEMENTATION_MEASUREMENTS.md` 12.19, 12.21 ~ 12.23절.
-- **대조 대상**: [`frame_analysis.py`](src/core/analysis/frame_analysis.py), [`frame_scan.py`](src/core/analysis/frame_scan.py), [`frame_margins.py`](src/core/analysis/frame_margins.py), [`hdr_tone_map.py`](src/core/analysis/hdr_tone_map.py), [`frame_fast_metrics.py`](src/core/analysis/frame_fast_metrics.py), [`frame_analysis_runner.py`](src/core/analysis/frame_analysis_runner.py), [`frame_analysis_service.py`](src/service/frame_analysis_service.py).
+- **기준 문서**: `docs/plans/direct-encoding/HISTORY.md` 3절 결정 19, 20, 5.5절 `5a-1` ~ `5b-2`, `docs/plans/direct-encoding/PLAN.md` 5.7절(`PyAV` vs `ffmpeg.exe`), `docs/plans/direct-encoding/MEASUREMENTS.md` 12.19, 12.21 ~ 12.23절.
+- **대조 대상**: [`frame_analysis.py`](../../../src/core/analysis/frame_analysis.py), [`frame_scan.py`](../../../src/core/analysis/frame_scan.py), [`frame_margins.py`](../../../src/core/analysis/frame_margins.py), [`hdr_tone_map.py`](../../../src/core/analysis/hdr_tone_map.py), [`frame_fast_metrics.py`](../../../src/core/analysis/frame_fast_metrics.py), [`frame_analysis_runner.py`](../../../src/core/analysis/frame_analysis_runner.py), [`frame_analysis_service.py`](../../../src/service/frame_analysis_service.py).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
 | --- | --- | --- |
@@ -407,8 +407,8 @@ flowchart LR
 
 #### 세션 `P5-B`: `5d-1` ~ `5d-6` 화질 고도화 및 `5e` FFmpeg 명령 조회
 
-- **기준 문서**: `IMPLEMENTATION_PLAN.md` 3절 결정 4, 5, 6, 8, 22, 25, 27, 4.3 ~ 4.4절, 5.5절 `5d` 잔여 재수립, `IMPLEMENTATION_HISTORY.md` 5.5절 `5e`, `IMPLEMENTATION_MEASUREMENTS.md` 12.25절.
-- **대조 대상**: [`resolution_tiers.py`](src/core/resolution_tiers.py), [`downscale_resolver.py`](src/core/evaluation/downscale_resolver.py), [`encoder_specs.py`](src/core/encoder_specs.py), [`encode_plan.py`](src/core/encode/encode_plan.py), [`ffmpeg_command.py`](src/core/encode/ffmpeg_command.py), [`compat_level.py`](src/core/compat_level.py), [`encoder_trial.py`](src/core/encode/encoder_trial.py), [`encode_compat_level.py`](src/service/encode/encode_compat_level.py), [`encode_sample_predict.py`](src/service/encode/encode_sample_predict.py), [`command_history.py`](src/core/command_history.py).
+- **기준 문서**: `docs/plans/direct-encoding/PLAN.md` 3절 결정 4, 5, 6, 8, 22, 25, 27, 4.3 ~ 4.4절, 5.5절 `5d` 잔여 재수립, `docs/plans/direct-encoding/HISTORY.md` 5.5절 `5e`, `docs/plans/direct-encoding/MEASUREMENTS.md` 12.25절.
+- **대조 대상**: [`resolution_tiers.py`](../../../src/core/resolution_tiers.py), [`downscale_resolver.py`](../../../src/core/evaluation/downscale_resolver.py), [`encoder_specs.py`](../../../src/core/encoder_specs.py), [`encode_plan.py`](../../../src/core/encode/encode_plan.py), [`ffmpeg_command.py`](../../../src/core/encode/ffmpeg_command.py), [`compat_level.py`](../../../src/core/compat_level.py), [`encoder_trial.py`](../../../src/core/encode/encoder_trial.py), [`encode_compat_level.py`](../../../src/service/encode/encode_compat_level.py), [`encode_sample_predict.py`](../../../src/service/encode/encode_sample_predict.py), [`command_history.py`](../../../src/core/command_history.py).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
 | --- | --- | --- |
@@ -422,8 +422,8 @@ flowchart LR
 
 #### 세션 `P5-C`: `5c` UX/설정 개편 및 `5f` 미리 보기/비교 통합
 
-- **기준 문서**: `IMPLEMENTATION_HISTORY.md` 5.5절 `5c-1` ~ `5c-6d`, `5f`, `IMPLEMENTATION_PLAN.md` 0.4절, 5.5절(2026-11-25 설정 UI 노출 합의), 13.2절 `5f` 편차.
-- **대조 대상**: `src/gui/settings/`, `src/gui/table/`, `src/gui/dialogs/`(통합 인코딩 창, 데이터 정리, 예외 규칙), `src/gui/preview/`, [`frame_compare_decoder.py`](src/service/frame_compare_decoder.py), [`frame_compare_service.py`](src/service/frame_compare_service.py), [`data_cleanup_service.py`](src/service/data_cleanup_service.py).
+- **기준 문서**: `docs/plans/direct-encoding/HISTORY.md` 5.5절 `5c-1` ~ `5c-6d`, `5f`, `docs/plans/direct-encoding/PLAN.md` 0.4절, 5.5절(2026-11-25 설정 UI 노출 합의), 13.2절 `5f` 편차.
+- **대조 대상**: `src/gui/settings/`, `src/gui/table/`, `src/gui/dialogs/`(통합 인코딩 창, 데이터 정리, 예외 규칙), `src/gui/preview/`, [`frame_compare_decoder.py`](../../../src/service/frame_compare_decoder.py), [`frame_compare_service.py`](../../../src/service/frame_compare_service.py), [`data_cleanup_service.py`](../../../src/service/data_cleanup_service.py).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
 | --- | --- | --- |
@@ -438,8 +438,8 @@ flowchart LR
 
 #### 세션 `P6-A`: `6a` 품질값 정밀 결정
 
-- **기준 문서**: `IMPLEMENTATION_PLAN.md` 5.6절 `6a`, `IMPLEMENTATION_HISTORY.md` 3절 결정 18.
-- **대조 대상**: [`precise_tune_policy.py`](src/core/encode/precise_tune_policy.py), [`sample_tuner.py`](src/core/evaluation/sample_tuner.py), [`sample_tuner_service.py`](src/service/sample_tuner_service.py), [`sample_tuner_cache.py`](src/service/sample_tuner_cache.py), [`encode_precise_tune.py`](src/service/encode/encode_precise_tune.py).
+- **기준 문서**: `docs/plans/direct-encoding/PLAN.md` 5.6절 `6a`, `docs/plans/direct-encoding/HISTORY.md` 3절 결정 18.
+- **대조 대상**: [`precise_tune_policy.py`](../../../src/core/encode/precise_tune_policy.py), [`sample_tuner.py`](../../../src/core/evaluation/sample_tuner.py), [`sample_tuner_service.py`](../../../src/service/sample_tuner_service.py), [`sample_tuner_cache.py`](../../../src/service/sample_tuner_cache.py), [`encode_precise_tune.py`](../../../src/service/encode/encode_precise_tune.py).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
 | --- | --- | --- |
@@ -450,16 +450,16 @@ flowchart LR
 
 #### 세션 `P6-B`: `6b` F1 도움말, 용어, CUI/노트북, 최종 점검
 
-- **기준 문서**: `IMPLEMENTATION_PLAN.md` 5.6절 `6b`, 6.1 ~ 6.2절, 13.2절, 13.4절, `TERMINOLOGY.md`, `AGENTS.md` 1 ~ 6절.
-- **대조 대상**: `src/gui/help/`(6모듈), `tests/gui/help/`(7모듈), `src/cui/`(3모듈), [`classifier.py`](src/classifier.py), [`TERMINOLOGY.md`](TERMINOLOGY.md), [`ARCHITECTURE.md`](ARCHITECTURE.md), [`README.md`](README.md), [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md), [`TODO.md`](TODO.md).
+- **기준 문서**: `docs/plans/direct-encoding/PLAN.md` 5.6절 `6b`, 6.1 ~ 6.2절, 13.2절, 13.4절, `TERMINOLOGY.md`, `AGENTS.md` 1 ~ 6절.
+- **대조 대상**: `src/gui/help/`(6모듈), `tests/gui/help/`(7모듈), `src/cui/`(3모듈), [`classifier.py`](../../../src/classifier.py), [`TERMINOLOGY.md`](../../../TERMINOLOGY.md), [`ARCHITECTURE.md`](../../../ARCHITECTURE.md), [`README.md`](../../../README.md), [`docs/plans/direct-encoding/PLAN.md`](PLAN.md), [`TODO.md`](../../../TODO.md).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
 | --- | --- | --- |
-| `P6B-01` | `프로그램 안내` 탭([`help_guide_pages.py`](src/gui/help/help_guide_pages.py)) | 4단계 작업 흐름, 판정표, FAQ(8비트 낡은 문구 정정), 주요 기능 표에 `5d-3` ~ `5d-5` 반영(`5d-6` 호환성 기준은 `E0-B` 제거 대상이라 제외), `205` 설정 설명과 모순 없음 확인 |
-| `P6B-02` | `판정 원리` 탭([`help_concepts_page.py`](src/gui/help/help_concepts_page.py)) | 1000줄 상한 여유 확보(`6b-1` 분리 결과 확인, 기준선 992줄), 1 ~ 7절 수식/예시가 실제 `VideoEvaluator`/`estimate_after_size_mb`/`5d` 연속축소, 10비트, AV1과 일치하고 제거된 `호환성 기준`(레벨 6.2) 잔여 문구가 없는지 확인 |
-| `P6B-03` | `용어 사전`/`고급 활용` 탭 및 동기화 테스트 | [`glossary_data.py`](src/gui/help/glossary_data.py) 자리표시자/신규 용어/금지 문자 검사, 창 전용 단축키 표 누락 없음, [`test_help_sync.py`](tests/gui/help/test_help_sync.py)에 `5d` 항목 단언 포함 여부 확인 |
+| `P6B-01` | `프로그램 안내` 탭([`help_guide_pages.py`](../../../src/gui/help/help_guide_pages.py)) | 4단계 작업 흐름, 판정표, FAQ(8비트 낡은 문구 정정), 주요 기능 표에 `5d-3` ~ `5d-5` 반영(`5d-6` 호환성 기준은 `E0-B` 제거 대상이라 제외), `205` 설정 설명과 모순 없음 확인 |
+| `P6B-02` | `판정 원리` 탭([`help_concepts_page.py`](../../../src/gui/help/help_concepts_page.py)) | 1000줄 상한 여유 확보(`6b-1` 분리 결과 확인, 기준선 992줄), 1 ~ 7절 수식/예시가 실제 `VideoEvaluator`/`estimate_after_size_mb`/`5d` 연속축소, 10비트, AV1과 일치하고 제거된 `호환성 기준`(레벨 6.2) 잔여 문구가 없는지 확인 |
+| `P6B-03` | `용어 사전`/`고급 활용` 탭 및 동기화 테스트 | [`glossary_data.py`](../../../src/gui/help/glossary_data.py) 자리표시자/신규 용어/금지 문자 검사, 창 전용 단축키 표 누락 없음, [`test_help_sync.py`](../../../tests/gui/help/test_help_sync.py)에 `5d` 항목 단언 포함 여부 확인 |
 | `P6B-04` | `TERMINOLOGY.md` 전수 대조 및 CUI/노트북 계약 | 금지어(스캔, 프리뷰, 절감, 탐색, 검은 띠, 가운뎃점 등) 잔존 검색, `from src import *` 노트북 템플릿 계약, CUI 표 헤더/정렬 일치 확인 |
-| `P6B-05` | `IMPLEMENTATION_PLAN.md` 및 `TODO.md` 정합성 | `0.4절`/`5.5절`/`13.2절`/`13.5절`의 `5d`/AV1 노후 표기 목록, `13.4절` 열린 항목 재분류(해소 vs 미해소 vs 실기 확인), 메타 문서 커밋 후보 정리 |
+| `P6B-05` | `docs/plans/direct-encoding/PLAN.md` 및 `TODO.md` 정합성 | `0.4절`/`5.5절`/`13.2절`/`13.5절`의 `5d`/AV1 노후 표기 목록, `13.4절` 열린 항목 재분류(해소 vs 미해소 vs 실기 확인), 메타 문서 커밋 후보 정리 |
 
 ### 4.7 추가 범위 (`X1`, `X2`, `X3`): 계획서 항목 밖 모듈
 
@@ -570,13 +570,13 @@ flowchart LR
 
 1. **계층 및 의존성 (`AGENTS.md` 1절)**:
    - `gui`/`cui` -> `service` -> `core` 단방향 유지, `core` 영역 간 직접 import 금지.
-   - 기존 알려진 과제([`TODO.md`](TODO.md#L106)): [`messages.py`](src/core/messages.py)의 `storage_probe.py` 역참조 외 신규 역참조가 생겼는지 확인.
+   - 기존 알려진 과제([`TODO.md`](../../../TODO.md#L106)): [`messages.py`](../../../src/core/messages.py)의 `storage_probe.py` 역참조 외 신규 역참조가 생겼는지 확인.
 2. **모듈 크기 및 구조 건전성 (`AGENTS.md` 1절)**:
    - 1000줄 경계 임박 5건(`video_preview_window.py` 1000, `table_model.py` 1000, `video_table_view.py` 999, `settings_dialog.py` 996, `help_concepts_page.py` 992)과 화이트리스트 20% 초과 2건(`config.py` 836, `glossary_data.py` 744)의 책임 분리 또는 기록 갱신 필요 여부 판정.
 3. **테스트 품질 및 커버리지 (`AGENTS.md` 3.2절, 결정 12)**:
    - `check.ps1` 단위 테스트가 FFmpeg 없이 결정적으로 동작하는지, 실제 `data/`, `_ref/`, 레지스트리 비접촉 격리가 유지되는지, Qt 미디어 소스 `release_media_sources` 정리 누락이 없는지 확인.
-   - [`test_coverage_exceptions.json`](scripts/test_coverage_exceptions.json) 잔여 104건 중 이미 해소되었거나 죽은 코드로 제거 가능한 항목 분류.
-4. **열린 항목 및 실기 확인 대장 (`IMPLEMENTATION_PLAN.md` 13.4절)**:
+   - [`test_coverage_exceptions.json`](../../../scripts/test_coverage_exceptions.json) 잔여 104건 중 이미 해소되었거나 죽은 코드로 제거 가능한 항목 분류.
+4. **열린 항목 및 실기 확인 대장 (`docs/plans/direct-encoding/PLAN.md` 13.4절)**:
    - 코드만으로 검증할 수 없는 항목(휴지통 없는 드라이브 `QFile.moveToTrash`, 탐색기 다중 선택, 실제 절전/종료 카운트다운, 인코딩 중 메인 창 닫기, 진행 창/F1 라이트와 다크 고DPI 레이아웃, 전체 남은 시간 추정 안정성, 한국어 Windows 태그 칸 및 `moov` 선두 MP4 편집)의 최신 확인 상태를 정리.
 
 ---
@@ -585,18 +585,18 @@ flowchart LR
 
 계획 수립 과정에서 실제 코드와 문서를 읽어 이미 확인한 항목임. 도움말과 문서 항목은 9절 카드 및 해당 세션에서 최종 확인하고, 코드로 확정한 결함(`D1`~`D3`)은 검토 세션에서 중복 탐색하지 않고 선행 수정으로 넘김.
 
-1. **`[DEFECT / low]` [`help_guide_pages.py`](src/gui/help/help_guide_pages.py#L161-L163)**: HDR FAQ에 `"현재 인코딩 설정은 8비트 main 프로파일이라"` 낡은 문구 잔존(`5d-4` 10비트 SDR 유지 반영 필요, 9.2절 `6b-2`).
-2. **`[DEFECT / medium]` [`help_guide_pages.py`](src/gui/help/help_guide_pages.py#L197-L251), [`test_help_sync.py`](tests/gui/help/test_help_sync.py)**: 주요 기능 표에 `5d-3` ~ `5d-5` 누락(`5d-6` 호환성 기준은 `E0-B`에서 제거하므로 제외), 동기화 테스트에 `5d` 검증 단언 없음(9.2절 `6b-2`와 진행 중인 `205` 병합 결과를 합쳐 `P6-B`에서 최종 판정).
-3. **`[DEFECT / medium]` [`help_concepts_page.py`](src/gui/help/help_concepts_page.py) (992줄)**: 1000줄 하드 상한까지 8줄 여유뿐이어서 `6b` 보강 전 섹션 분리가 선행되어야 함(9.1절 `6b-1`).
-4. **`[DOC_DRIFT]` [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)**: `4.4절` 설정 표의 세부 반영 상태는 `P1`~`P5-A`에서 대조.
-5. **`[DOC_DRIFT]`** `IMPLEMENTATION_PLAN.md`의 NVENC 축소 설명: CQ 모드에서 `-b:v 0`과 `-bufsize`는 효과가 없음(실행 확인). `E0-A`에서 정리.
+1. **`[DEFECT / low]` [`help_guide_pages.py`](../../../src/gui/help/help_guide_pages.py#L161-L163)**: HDR FAQ에 `"현재 인코딩 설정은 8비트 main 프로파일이라"` 낡은 문구 잔존(`5d-4` 10비트 SDR 유지 반영 필요, 9.2절 `6b-2`).
+2. **`[DEFECT / medium]` [`help_guide_pages.py`](../../../src/gui/help/help_guide_pages.py#L197-L251), [`test_help_sync.py`](../../../tests/gui/help/test_help_sync.py)**: 주요 기능 표에 `5d-3` ~ `5d-5` 누락(`5d-6` 호환성 기준은 `E0-B`에서 제거하므로 제외), 동기화 테스트에 `5d` 검증 단언 없음(9.2절 `6b-2`와 진행 중인 `205` 병합 결과를 합쳐 `P6-B`에서 최종 판정).
+3. **`[DEFECT / medium]` [`help_concepts_page.py`](../../../src/gui/help/help_concepts_page.py) (992줄)**: 1000줄 하드 상한까지 8줄 여유뿐이어서 `6b` 보강 전 섹션 분리가 선행되어야 함(9.1절 `6b-1`).
+4. **`[DOC_DRIFT]` [`docs/plans/direct-encoding/PLAN.md`](PLAN.md)**: `4.4절` 설정 표의 세부 반영 상태는 `P1`~`P5-A`에서 대조.
+5. **`[DOC_DRIFT]`** `docs/plans/direct-encoding/PLAN.md`의 NVENC 축소 설명: CQ 모드에서 `-b:v 0`과 `-bufsize`는 효과가 없음(실행 확인). `E0-A`에서 정리.
 
-코드 대조로 이미 확정한 결함과 보류 항목(검토 세션에서 다시 찾지 않음. `D1`~`D3` 수정 명세는 `VIDEO_ENGINEERING_POLICY_PLAN.md` 5.1절):
+코드 대조로 이미 확정한 결함과 보류 항목(검토 세션에서 다시 찾지 않음. `D1`~`D3` 수정 명세는 `docs/plans/video-engineering-policy/PLAN.md` 5.1절):
 
-6. **`[DEFECT / medium]` `D1` [`sample_tuner_service.py`](src/service/sample_tuner_service.py#L100-L111)**: 정밀 결정 캐시의 `plan_signature`에 호환성 기준, 인코더 인자, 프로필, GOP가 없고 목표 키에도 없음. 호환성 기준을 바꿔도 옛 결과를 재사용(`P6A-04`).
-7. **`[DEFECT / medium]` `D2` [`encode_plan.py`](src/core/encode/encode_plan.py)**: AV1로 10비트 SDR 원본을 인코딩하면 8비트로 내려가고, 영향 확인 목록의 사유는 빈 문자열(`P5B-04`, `P5B-05`).
-8. **`[DEFECT / low]` `D3` [`messages.py`](src/core/messages.py#L344), [`models.py`](src/core/models.py#L209)**: 최대 비트레이트 안내와 여유 배수가 실제 적용 값이 아니라 규격 상한으로 계산됨(`P5B-01`).
-9. **`[POLICY_PENDING]`** [`encode_service.py`](src/service/encode/encode_service.py#L344): 레벨 6.2에서 정밀 결정이 고른 품질값을 크기 추종 보정이 다시 덮어씀. 고치지 않고 `E0-B` 제거로 해소.
+6. **`[DEFECT / medium]` `D1` [`sample_tuner_service.py`](../../../src/service/sample_tuner_service.py#L100-L111)**: 정밀 결정 캐시의 `plan_signature`에 호환성 기준, 인코더 인자, 프로필, GOP가 없고 목표 키에도 없음. 호환성 기준을 바꿔도 옛 결과를 재사용(`P6A-04`).
+7. **`[DEFECT / medium]` `D2` [`encode_plan.py`](../../../src/core/encode/encode_plan.py)**: AV1로 10비트 SDR 원본을 인코딩하면 8비트로 내려가고, 영향 확인 목록의 사유는 빈 문자열(`P5B-04`, `P5B-05`).
+8. **`[DEFECT / low]` `D3` [`messages.py`](../../../src/core/messages.py#L344), [`models.py`](../../../src/core/models.py#L209)**: 최대 비트레이트 안내와 여유 배수가 실제 적용 값이 아니라 규격 상한으로 계산됨(`P5B-01`).
+9. **`[POLICY_PENDING]`** [`encode_service.py`](../../../src/service/encode/encode_service.py#L344): 레벨 6.2에서 정밀 결정이 고른 품질값을 크기 추종 보정이 다시 덮어씀. 고치지 않고 `E0-B` 제거로 해소.
 
 ---
 
@@ -641,23 +641,23 @@ flowchart LR
 | `P4-A` | `P4-A-D2` | `sample_points.py` 주석이 확정 임계값을 "초기값, 4단계 보정 대상"으로 적음 | `src/core/sample_points.py:4,19,21,67` |
 | `P4-A` | `P4-A-D3` | 폐기 배수 주석이 엉뚱한 상수 위에 있고 단위 상수(`BITS_PER_KBIT` 등) 중복 정의 | `src/service/encode/encode_sample_predict.py:35-38` |
 | `P4-A` | `P4-A-D4` | 수동 VR 토글이 같은 파일명의 다른 영상 캐시까지 삭제(재측정 비용만, 사용자가 `medium` 승격 여부 판단), 테스트 독스트링과 단언이 반대 | `src/service/frame_analysis_store.py:568`, `tests/service/test_frame_analysis_store.py:347` |
-| `P4-A` | `P4-A-DD1`, `DD2` | 이 문서 4.4절의 `P4A-05`(재사용 판정은 `frame_analysis_service`), `P4A-01`(10비트 여유는 정책값, AV1 상수는 12.25절) 설명이 낡음(4.4절을 고쳐 해소함) | `REVIEW_PLAN_6B.md` 4.4절 |
+| `P4-A` | `P4-A-DD1`, `DD2` | 이 문서 4.4절의 `P4A-05`(재사용 판정은 `frame_analysis_service`), `P4A-01`(10비트 여유는 정책값, AV1 상수는 12.25절) 설명이 낡음(4.4절을 고쳐 해소함) | `docs/plans/direct-encoding/REVIEW_6B.md` 4.4절 |
 | `P2` | `P2-D5` | `collect_setting_bounds()["baseline_cq"]` 경계 단언 없음, `quality_metrics.py` 전용 테스트 없음(기존 예외) | `tests/core/test_config.py:248-279` |
 | `P2` | `P2-D6` | `evaluator.py` 지역 변수 `use_cq26` 잔존, 예외/이미 인코딩/HDR 동시 성립 우선순위 테스트 없음 | `src/core/evaluation/evaluator.py:146`, `tests/core/evaluation/test_classification_policy.py:66` |
 | `P2` | `P2-D7` | 예외 조건식 `_SAFE_PREDICATE_ERRORS`에 `OverflowError` 없음(`10**420`급 식을 일부러 써야 발생해 `low` 유지) | `src/core/evaluation/exception_rules.py:426` |
-| `P2` | `P2-DD1` | `IMPLEMENTATION_PLAN.md` 결정 4(170줄), 5.2절(464줄)의 `CQ23.9 재인코딩` 표기가 5c 뒤 처리 종류와 품질값 열 분리와 어긋남 | `IMPLEMENTATION_PLAN.md` |
+| `P2` | `P2-DD1` | `docs/plans/direct-encoding/PLAN.md` 결정 4(170줄), 5.2절(464줄)의 `CQ23.9 재인코딩` 표기가 5c 뒤 처리 종류와 품질값 열 분리와 어긋남 | `docs/plans/direct-encoding/PLAN.md` |
 | `P2` | `P2-DD2` | `protect_cq_value` 독스트링이 연속 규칙 상한 표시에도 쓰이는 것처럼 읽힘(`P2-D4`와 함께 정리) | `src/core/quality_target.py:131-136` |
 | `P5-A` | `P5-A-D3` | HDR 지표 명령의 아무 실패나 stderr에 `zscale`이 있으면 "톤 매핑 필터 없음"으로 분류(`Stream mapping:` 줄에 늘 들어감). HDR은 항상 보존이라 인코딩 영향 없음 | `src/core/analysis/hdr_tone_map.py:72-78`, `src/core/analysis/frame_analysis_runner.py:287-290,337-340` |
-| `P5-A` | `P5-A-DD1` | `IMPLEMENTATION_HISTORY.md` 5.5절 `5a-2` 1항의 CLI 폴백이 `blackframe,cropdetect`로 적힘. 실제는 PGM 회색조 1장과 `luma_frame_stats` | `IMPLEMENTATION_HISTORY.md:755` |
-| `P5-A` | `P5-A-DD2` | 결정 20, `5b` 1항의 합집합이 순수 `min/max`로 적힘. 실제는 3/4 다수 두께와 어두운 근거 규칙, `여백 확인 필요` 보류 | `IMPLEMENTATION_HISTORY.md` 결정 20, `src/core/analysis/frame_analysis.py:473-511` |
-| `P5-A` | `P5-A-DD3` | 결정 19 3항의 VMAF 역상승이 "바로 윗 규격 1개"로 적힘. 실제는 통과할 때까지 한 규격씩 위로 | `IMPLEMENTATION_HISTORY.md:178`, `src/core/analysis/frame_analysis_runner.py:681-711` |
+| `P5-A` | `P5-A-DD1` | `docs/plans/direct-encoding/HISTORY.md` 5.5절 `5a-2` 1항의 CLI 폴백이 `blackframe,cropdetect`로 적힘. 실제는 PGM 회색조 1장과 `luma_frame_stats` | `docs/plans/direct-encoding/HISTORY.md:755` |
+| `P5-A` | `P5-A-DD2` | 결정 20, `5b` 1항의 합집합이 순수 `min/max`로 적힘. 실제는 3/4 다수 두께와 어두운 근거 규칙, `여백 확인 필요` 보류 | `docs/plans/direct-encoding/HISTORY.md` 결정 20, `src/core/analysis/frame_analysis.py:473-511` |
+| `P5-A` | `P5-A-DD3` | 결정 19 3항의 VMAF 역상승이 "바로 윗 규격 1개"로 적힘. 실제는 통과할 때까지 한 규격씩 위로 | `docs/plans/direct-encoding/HISTORY.md:178`, `src/core/analysis/frame_analysis_runner.py:681-711` |
 | `X1-b` | `X1-b-D1` | `cached_report_job`이 `_resolve_encoded_evidence_for`에 취소를 넘기지 않아 취소가 지연됨(잘못된 결과는 없음) | `src/service/classifier_service.py:738-740` |
 | `X1-b` | `X1-b-D2` | 본문 없는 빈 테스트 메서드 `test_crop_review_hold_applies_only_to_original_replacement` | `tests/service/test_classifier_service.py:750-751` |
 | `X1-b` | `X1-b-D3` | 지정 해제 뒤 `export_designations`에서 빠지는지 검증하는 테스트 없음 | `tests/service/test_designations_backup.py:59-175` |
 | `X1-b` | `X1-b-D4` | `designations_backup.py`에 프로덕션 호출처가 없고, `import_designations`의 `_current_videos`가 제외 폴더를 건너뛰지 않음(UI 연결 때 함께 검토) | `src/service/designations_backup.py:66-120,174-202` |
 | `X1-b` | `X1-b-D5` | `encode_ports.py` 전용 테스트 없음(기존 예외) | `src/service/encode/encode_ports.py:50-61` |
 | `X1-b` | `X1-b-D6` | `frame_analysis_schema.py`, `frame_override_rows.py`가 공용 `transaction()` 대신 `BEGIN IMMEDIATE`를 중복 작성 | `src/service/frame_analysis_schema.py:455-461`, `src/service/frame_override_rows.py:306-323` |
-| `P5-A` | `P5-A-DD4` | 결정 19, 12.19절이 검은 여백 스캔을 늘 9지점으로 전제. 실제는 측정 구간과 같아 20초 미만 1지점(`P5-A-D2` 수정과 함께 갱신) | `IMPLEMENTATION_HISTORY.md`, `IMPLEMENTATION_MEASUREMENTS.md` 12.19절 |
+| `P5-A` | `P5-A-DD4` | 결정 19, 12.19절이 검은 여백 스캔을 늘 9지점으로 전제. 실제는 측정 구간과 같아 20초 미만 1지점(`P5-A-D2` 수정과 함께 갱신) | `docs/plans/direct-encoding/HISTORY.md`, `docs/plans/direct-encoding/MEASUREMENTS.md` 12.19절 |
 | `X1-a` | `X1-a-D1` | `ui.filters.search`, `window_geometry`, `table_header_state`가 비문자열 값을 기본값 대신 `str()`로 받아들임 | `src/core/settings/state_codec.py:577,586-587` |
 | `X1-a` | `X1-a-D2` | `ui_state.py` 메타데이터 설명 낡음(`settings_tab` 0..3, `help_tab` 0..2, `analyze_mode`에 `frame` 누락), 대응 테스트 없음(기존 예외) | `src/core/settings/ui_state.py:64-80,174,178,264` |
 | `X1-a` | `X1-a-D3` | `run_ffprobe`가 비 JSON 출력에서 `DomainRuntimeError(PROBE_INVALID_OUTPUT)` 대신 `JSONDecodeError`를 올림(호출처가 잡아 크래시 없음) | `src/core/analysis/prober.py:170-175` |
@@ -669,13 +669,13 @@ flowchart LR
 | `P3-A` | `P3-A-D5` | [7.2절 `P5-B-D2` 묶음으로 이관] 완료 사유 결합에서 `tag_notice or tuning_reason`으로 조정 사유가 사라지고, `PASS_SURGE`는 `tag_notice`, `downgrade_reason`을 빠뜨림(`_join_reasons` 미사용) | `src/service/encode/encode_service.py:587,610-614` |
 | `P3-A` | `P3-A-D6` | 테스트 공백: 취소 중 HW 실패 때 CPU 재시도 금지, `prevent_sleep(True)` 상태 플래그와 복원, `process_priority` 5단계 중 3단계 | `tests/service/encode/test_encode_service.py:613-621`, `tests/core/encode/test_power_state.py:155-161`, `tests/core/encode/test_encode_process.py:81-86` |
 | `P3-A` | `P3-A-D7` | 테스트 공백: `-map_metadata 0`, `-map_chapters 0`, `-color_trc`, `-colorspace` 단언 없음 | `tests/core/encode/test_encode_command.py:146-246` |
-| `P3-A` | `P3-A-DD1` | `IMPLEMENTATION_PLAN.md` 4.4절의 `output_dirname` 기본값이 `_재인코딩결과`로 적힘. 코드 기본값은 `_인코딩결과` | `IMPLEMENTATION_PLAN.md` 4.4절, `src/core/config.py:457,459` |
-| `P3-A` | `P3-A-DD2` | `IMPLEMENTATION_PLAN.md` 4.4절 `EncodePlan` 설명의 "5단계 추가 예정: `crop`, 10-bit 프로필 값"이 미완료 표현으로 남음 | `IMPLEMENTATION_PLAN.md` 4.4절 |
+| `P3-A` | `P3-A-DD1` | `docs/plans/direct-encoding/PLAN.md` 4.4절의 `output_dirname` 기본값이 `_재인코딩결과`로 적힘. 코드 기본값은 `_인코딩결과` | `docs/plans/direct-encoding/PLAN.md` 4.4절, `src/core/config.py:457,459` |
+| `P3-A` | `P3-A-DD2` | `docs/plans/direct-encoding/PLAN.md` 4.4절 `EncodePlan` 설명의 "5단계 추가 예정: `crop`, 10-bit 프로필 값"이 미완료 표현으로 남음 | `docs/plans/direct-encoding/PLAN.md` 4.4절 |
 | `P5-B` | `P5-B-D4` | 연속 배율을 분모 10000 이하 분수(`limit_denominator`)로 근사한 뒤 4의 배수로 내려, 경계 바로 아래 배율이 경계값으로 올라감(1920x1080, 배율 0.899999 -> 1724x968이어야 할 후보가 1728x972). 보고서 medium, 큐 에이전트가 low로 낮춤: 4픽셀 큰 후보뿐이고 원본, 배치 영향 없음 | `src/core/resolution_tiers.py:16,212-220` |
-| `P5-B` | `P5-B-DD1` | E0-B 뒤에도 auto/l62 선택, 보정 실패 경로, 삭제 모듈을 현행 점검 대상으로 적음 | `IMPLEMENTATION_PLAN.md:272,286,498,601`, `REVIEW_PLAN_6B.md:137,159,410,419` |
-| `P5-B` | `P5-B-DD2` | 5d 요약이 lanczos 계열과 12.21절을 안내. 실제는 12.25절 확정표의 bicubic 유지 | `IMPLEMENTATION_PLAN.md:178,483,488` |
-| `P5-B` | `P5-B-DD3` | 5e 완료 명세가 원본 보존 행의 명령도 복사한다고 적음. 현행은 인코딩 대상만 예정 명령 제공 | `IMPLEMENTATION_HISTORY.md:869` |
-| `P5-B` | `P5-B-DD4` | 결정 6 방안 A, B와 4.5절 점검식이 `target_optimal_kbps`에 1.5, 1.15를 곱한다고 적음. 코드와 도움말은 보정 목표(`corrected_target_kbps`, 12.17절 인코더 크기 계수)에 곱함(보고서 `P5-B-D3` medium을 문서 노후로 바꿈) | `IMPLEMENTATION_PLAN.md:189-190`, `REVIEW_PLAN_6B.md:414-415` |
+| `P5-B` | `P5-B-DD1` | E0-B 뒤에도 auto/l62 선택, 보정 실패 경로, 삭제 모듈을 현행 점검 대상으로 적음 | `docs/plans/direct-encoding/PLAN.md:272,286,498,601`, `docs/plans/direct-encoding/REVIEW_6B.md:137,159,410,419` |
+| `P5-B` | `P5-B-DD2` | 5d 요약이 lanczos 계열과 12.21절을 안내. 실제는 12.25절 확정표의 bicubic 유지 | `docs/plans/direct-encoding/PLAN.md:178,483,488` |
+| `P5-B` | `P5-B-DD3` | 5e 완료 명세가 원본 보존 행의 명령도 복사한다고 적음. 현행은 인코딩 대상만 예정 명령 제공 | `docs/plans/direct-encoding/HISTORY.md:869` |
+| `P5-B` | `P5-B-DD4` | 결정 6 방안 A, B와 4.5절 점검식이 `target_optimal_kbps`에 1.5, 1.15를 곱한다고 적음. 코드와 도움말은 보정 목표(`corrected_target_kbps`, 12.17절 인코더 크기 계수)에 곱함(보고서 `P5-B-D3` medium을 문서 노후로 바꿈) | `docs/plans/direct-encoding/PLAN.md:189-190`, `docs/plans/direct-encoding/REVIEW_6B.md:414-415` |
 | `P3-B` | `P3-B-D06` | 열린 인코딩 창의 시작 버튼이 대상 수만 보고 FFmpeg 미달을 반영하지 않음(누르면 조정자가 다시 확인해 사유를 알리고 막음). 보고서 medium, 큐 에이전트가 low로 낮춤 | `src/gui/controllers/encode_coordinator.py:300-310`, `src/gui/dialogs/encode_progress_window.py:253-256,512-533` |
 | `P4-B` | `P4-B-D1` | SSIM 대체 캐시가 GUI 캐시 복원(`frame_cache_loader`) 뒤에도 같은 지표로 표시되는지 단언하는 테스트 없음(동작은 저장된 `metric_used`를 씀) | `src/gui/controllers/frame_cache_loader.py:47-57,127-132` |
 | `P4-B` | `P4-B-D2` | 기존 캐시만 있고 새 결과 없이 첫 화질 분석을 중단해도 숨긴 활성 화면, 축소 후보 열을 자동 표시하고 폴더별 자동 표시 기회를 써 버림. 보고서 medium, 큐 에이전트가 low로 낮춤(열 표시뿐) | `src/gui/controllers/frame_analysis_controller.py:767-777,848-860` |
@@ -703,7 +703,7 @@ flowchart LR
 | `X2-b` | `X2-b-D8` | 대화상자 재사용, 팝오버 토글, `ResultFeed.record` 중복 방지 단언 없음, `shortcuts_controller.py` 전용 테스트 없음(기존 예외) | `tests/gui/controllers/test_dialog_coordinator.py`, `test_encode_result_feed.py`, `src/gui/controllers/shortcuts_controller.py` |
 | `X2-b` | `X2-b-D9` | 작업 폴더를 비우면 버려지는 분류 세션의 `close()`가 불리지 않음(DB 연결을 가비지 수집에 맡김) | `src/gui/controllers/session_controller.py:188-192` |
 | `X2-b` | `X2-b-D10` | 데이터 정리 `busy_reason()`이 `EncodeController.is_running`(`_worker`만)을 봐 수동 교체 재시도 중에도 정리를 열 수 있음(`P3-B-D08` 잔여, DB 경합 범위 미확인) | `src/gui/controllers/data_cleanup_controller.py:275-284`, `encode_controller.py:154-157` |
-| `X2-b` | `X2-b-DD1` | `TERMINOLOGY.md` 6.17절 `5a` 행이 폐기된 "검은 여백 확인"을 적음(코드는 "여백 확인"). `IMPLEMENTATION_HISTORY.md:180,757,937`은 승인 기록이라 원문 보존 여부 사용자 판단 | `TERMINOLOGY.md:652` |
+| `X2-b` | `X2-b-DD1` | `TERMINOLOGY.md` 6.17절 `5a` 행이 폐기된 "검은 여백 확인"을 적음(코드는 "여백 확인"). `docs/plans/direct-encoding/HISTORY.md:180,757,937`은 승인 기록이라 원문 보존 여부 사용자 판단 | `TERMINOLOGY.md:652` |
 | `X4-a` | `X4-a-D1` | `comparable_sort_key`가 NaN을 막지 않아 정렬 순서가 불안정해질 수 있음(NaN이 모델 값으로 실제 나오는지 미확인), NaN과 빈 값 정렬 테스트 없음 | `src/gui/table/table_display_values.py:76-85` |
 | `X4-a` | `X4-a-D2` | 팝오버, 헤더, 그룹 표, 표 뷰의 키보드 조작 단언 테스트 없음(Return 처리만 `test_video_table_view.py:81,91`) | `tests/gui/table/` |
 | `X4-a` | `X4-a-D3` | 전용 테스트가 없는 모듈 7개(`filter_checklist_widget`, `numeric_buckets`, `table_column_styles`, `table_drag`, `table_empty_overlay`, `table_overlay_layout`, `table_tooltips`), 모두 기존 예외 | `scripts/test_coverage_exceptions.json:38-44` |
@@ -763,14 +763,14 @@ flowchart LR
 | `P6-B` | `P6-B-D6` | 판정 원리에 내부 단계명(`5b`, `(6a)`), 폐기어(`크롭`, `원본 용량`) 노출, 9절 인코더 표에 `av1_nvenc` 누락, `libsvtav1` 9.145를 `9.1`로 표시 | `src/gui/help/help_concepts_rules.py:94,123,134,182,185,267-277`, `help_concepts_cost.py:242,411` |
 | `P6-B` | `P6-B-D7` | CUI `SortBy`에 `quality_value`, `output_res` 없음(조용히 이름순), 요약 라벨이 `TERMINOLOGY.md` 7절과 다름, `classifier.py` 독스트링 폐기어 | `src/cui/sorting.py:13-33,63-83,150`, `cui_printer.py:563,576`, `src/classifier.py:154,158,162` |
 | `P6-B` | `P6-B-D8` | 도움말, CUI 테스트 공백(`help_blocks.py` 등 예외, 폐기어와 `where` 단언 없음, `HelpDialog` 용어 검색 필터 단언 없음) | `scripts/test_coverage_exceptions.json:4,12,13,18,55-62,67`, `tests/gui/help/test_help_dialog.py:73-179` |
-| `P6-B` | `P6-B-DD1` | `IMPLEMENTATION_PLAN.md` 기준 커밋과 0.4, 5.5, 5.6, 13.5절이 `E0-B`, `6b-1`, `6b-2`, `D0`~`D3` 병합 전 상태, `6b`가 분리 전 모듈과 폐지 단축키 `Shift+Space`를 적음 | `IMPLEMENTATION_PLAN.md:3,63-67,485-498,505-514,701-703` |
-| `P6-B` | `P6-B-DD2` | `IMPLEMENTATION_PLAN.md` 13.4절 열린 항목에 해소, `E4` 이관, 미해소, 실기 확인이 섞이고 예외 수치가 234건 기준 | `IMPLEMENTATION_PLAN.md:681-691` |
+| `P6-B` | `P6-B-DD1` | `docs/plans/direct-encoding/PLAN.md` 기준 커밋과 0.4, 5.5, 5.6, 13.5절이 `E0-B`, `6b-1`, `6b-2`, `D0`~`D3` 병합 전 상태, `6b`가 분리 전 모듈과 폐지 단축키 `Shift+Space`를 적음 | `docs/plans/direct-encoding/PLAN.md:3,63-67,485-498,505-514,701-703` |
+| `P6-B` | `P6-B-DD2` | `docs/plans/direct-encoding/PLAN.md` 13.4절 열린 항목에 해소, `E4` 이관, 미해소, 실기 확인이 섞이고 예외 수치가 234건 기준 | `docs/plans/direct-encoding/PLAN.md:681-691` |
 | `P6-B` | `P6-B-DD3` | `TERMINOLOGY.md` 활성 화면 `전체`(`X4-a`와 같음, `P6-B-D2`와 함께 고침), 7절 대시보드 카드 명칭이 화면, CUI와 다름(어느 쪽으로 통일할지 사용자 결정) | `TERMINOLOGY.md:608,661,725,727` |
 | `P6-B` | `P6-B-DD4` | `TODO.md` 완료 항목 잔존(비검은 단색 여백, `help_concepts_page.py` 분리, `invalidate_cache` 삭제 후보, `_prewarm_settings_dialog`)과 `호환성 기준` 문구 | `TODO.md:27-28,39,101,129,131,140-142` |
 | `P6-B` | `P6-B-DD5` | `README.md` 폐기어 4곳과 상태 줄 예시 `화면 여백 확인` | `README.md:57,60,89,145` |
 | `P6-B` | `P6-B-DD6` | `ARCHITECTURE.md` 폐기어 다수(`처리 표식`, `크롭`, `검은 띠`, `스캔` 등)와 `frame_margins.py` 합의 조건 단순화 | `ARCHITECTURE.md:76-297` |
 | `E2E-1` | `E2E-1-D1` | 깨진 입력 실패 사유에 ffprobe 오류 원문이 그대로 들어가 입력 파일의 절대 경로가 이력 사유 값에 남음(화면과 로그 노출 범위는 미확인) | `src/service/encode/encode_reasons.py:66` |
-| `E2E-1` | `E2E-1-DD1` | 8.2절 2항의 `measure_encode_scenarios.py all`은 `manual` 단계가 표준 입력을 기다려 비대화 실행에서 `EOFError`로 끝나고 결과 JSON을 쓰지 못함. `tracks`, `tags`, `pause`, `failures` 개별 실행으로 고치거나 `all`에서 `preview`, `manual` 제외 필요 | `REVIEW_PLAN_6B.md` 8.2절 |
+| `E2E-1` | `E2E-1-DD1` | 8.2절 2항의 `measure_encode_scenarios.py all`은 `manual` 단계가 표준 입력을 기다려 비대화 실행에서 `EOFError`로 끝나고 결과 JSON을 쓰지 못함. `tracks`, `tags`, `pause`, `failures` 개별 실행으로 고치거나 `all`에서 `preview`, `manual` 제외 필요 | `docs/plans/direct-encoding/REVIEW_6B.md` 8.2절 |
 
 ### 7.1.1 `low` 일괄 결정(사용자 승인 2026-12-02, "추천대로")
 
@@ -792,7 +792,7 @@ flowchart LR
 | `X4-a-D6` | 예외 등록하지 않음. 그 파일을 고치는 작업에서 응집 단위로 분리 | C |
 
 - A 정리 큐 묶음: 설정 손상 내성(`X3-a-D6`, `X1-a-D1`, `X1-a-D3`, `X1-a-D7`), 종료와 취소(`X2-a-D4`, `X2-b-D3`, `X2-b-D4`, `X2-b-D9`, `X2-b-D10`, `X1-b-D1`), 표시와 접근성과 대비(`X3-a-D1`, `X3-a-D2`, `X3-a-D5`, `X3-b-D1`, `X4-a-D4`, `X4-b-D1`, `X4-b-D7`, `X4-b-D8`, `X4-b-D18`, `X4-c-D3`, `X4-c-D4`, `X2-a-D1`, `X2-b-D6`), 진단과 경로 노출(`X3-b-D4`~`D7`, `E2E-1-D1`), 용어 사전(`P6-B-D4` 본문)
-- B 문서 정정: 문서 노후 `*-DD*` 전체(`9.3절` 3번 `IMPLEMENTATION_PLAN.md` 13.5절 정리와 함께), `TERMINOLOGY.md` 등록과 정정, `E2E-1-DD1`은 8.2절 절차를 개별 실행으로 고침
+- B 문서 정정: 문서 노후 `*-DD*` 전체(`9.3절` 3번 `docs/plans/direct-encoding/PLAN.md` 13.5절 정리와 함께), `TERMINOLOGY.md` 등록과 정정, `E2E-1-DD1`은 8.2절 절차를 개별 실행으로 고침
 - C `TODO.md` 이관: 테스트 공백, 미사용 코드와 상수 보고, 낡은 주석, 중복 정의, 실기 확인 항목(`P4-A-D1`, `X1-b-D2`, `X2-a-D8` 등), `X4-b-D11`, `X4-a-D6`
 - D 기록만: `X4-b-D3`, 7.2절로 이관한 `P3-A-D4`, `D5`, 추적 밖 `P1-D2`
 - 병합 결과(2026-12-03 확인): A 묶음 5개와 B 문서 정정이 `main`에 병합됨. 설정 손상 `8dadf3d`, 종료와 취소 `77cd334`, 진단과 경로 노출 `1639bcf`, 표시와 접근성 `a48c0eb`, 대비 `74c0516`, 용어 사전 `ce8a5dc`, 예외 기록 740줄 `1696450`, 독스트링 문서 노후 `e0eff63`, 6b-3 문서 최신화 `897a32f`. 코드로 대조한 항목: 이름 충돌 기본 표기(`execution_texts.py:146`), `window_geometry` ASCII 가드(`window_layout.py:331`), `glossary_data.py` 예외 740줄, 예외 규칙 스위치와 대시보드 카드 수정 파일 포함
@@ -809,7 +809,7 @@ flowchart LR
 | `P2` | `P2-D4` | 연속 보호 규칙(`protect_cq_continuous`, `evaluator.py:154`)의 실제 상한은 `baseline_cq + PROTECT_CQ_DELTA_MAX`(기본 28.0)인데, 권장 처리 툴팁(`messages.py:310`), 판정 원리(`help_concepts_page.py:708`, 739줄 수식 바로 뒤 문장), 프로그램 안내(`help_guide_pages.py:117`), 용어 사전(`glossary_view.py:56` -> `glossary_data.py:229,239,274`)이 `protect_cq_value`(고정 오프셋 4.0, 기본 26.0)를 상한으로 표시 | 위와 같은 표시 묶음. `smart_action.py:232` `DEFAULT_PROTECT_CQ`는 기본값 유도용이라 범위 밖 |
 | `P2` | `P2-D2` | 키프레임 교정 품질 시험이 기준 척도 기울기로 인코더 무관 `QUALITY_BITRATE_K`(6.0)를 씀: `quality_tuning.py:157`(2차 샘플), `:175`(기본 기울기), `encode_quality_tuner.py:221,241`(결과의 `slope_k`). 절약 예측(`quality_tuning.py:228`)과 판정은 `effective_quality_bitrate_k(encoder)`(libx265 13.26, libx264 15.33, libsvtav1 3.84). 추가 확인: 실측 기울기 클램프 `SAMPLE_K_MIN`/`MAX`(4.0/12.0, `quality_tuning.py:39-40`)도 기준 척도 기준이라 libx265, libx264의 실제 기울기가 12.0으로 잘림. 수정 때 함께 인코더 기울기로 환산 | 조정 묶음(`P2-D2`, `P2-D3`). `quality_tuning.py`, `quality_target.py`, `encode_quality_tuner.py`, `sample_tuner.py`, `sample_tuner_service.py`, `encode_sample_predict.py`와 대응 테스트. `D1`(`precise-cache-args-signature`)과 `E0-B` 병합 뒤, `P6-A` 점검 전에 병합 |
 | `P2` | `P2-D3` | `snap_quality(integer_scale=True)`(`quality_target.py:217`)가 `encoder` 없이 기준 척도를 정수로 반올림한 뒤 `ffmpeg_command.py:56`이 다시 매핑하고 반올림함. libsvtav1(기울기 2.380)에서 기준 22~28이 CRF 11, 13, 15, 18, 20, 23, 25로만 가고 12, 14, 16, 17, 19, 21, 22, 24에 닿지 못함. 결정 4 승인 조건(매핑 뒤 마지막에만 반올림) 위반. 실사용 정수 척도 인코더는 libsvtav1뿐(`hevc_amf`, `hevc_qsv`는 보류). `tests/service/encode/test_encode_sample_predict.py:306-318`이 현재 동작을 고정하므로 함께 고침 | 위와 같은 조정 묶음. 스냅 단위는 인코더 척도 1눈금(기준 척도 `1 / scale`)으로 하는 안이 기본 |
-| `P5-A` | `P5-A-D1` | 설정 `검은 여백 무시 면적 상한`을 올려도 캐시 행에 반영되지 않음. `merge_crop_union`(`frame_analysis.py:603`)이 상한을 넘은 합집합을 버리고 전체 프레임만 저장하며, `apply_no_bars_ratio`(`:820-838`)는 독스트링대로 상한을 낮춘 경우만 재판정, `_is_reusable`(`frame_analysis_service.py:178-219`)은 상한을 재사용 조건에 넣지 않음. `5c-1`(`IMPLEMENTATION_HISTORY.md:787`)은 `merge_crop_union`과 캐시 조회가 이 설정을 반영하도록 요구. 2.7절 `medium` 예("설정이 저장되나 실행에 반영되지 않음")에 해당 | 화질 분석 묶음(`P5-A-D1`, `P5-A-D2`). `frame_analysis.py`, `frame_analysis_runner.py`, `frame_analysis_service.py`, `frame_analysis_record.py`(저장 열이 필요하면 `frame_analysis_schema.py`, `frame_analysis_store.py`)와 대응 테스트. 진행 표시 작업(`impl-reeval-progress-indicator`) 병합 뒤 바로. 기본안: 상한 적용 전 합집합 사각형이나 측정 당시 상한을 저장해 올린 경우도 캐시 미스로 판정 |
+| `P5-A` | `P5-A-D1` | 설정 `검은 여백 무시 면적 상한`을 올려도 캐시 행에 반영되지 않음. `merge_crop_union`(`frame_analysis.py:603`)이 상한을 넘은 합집합을 버리고 전체 프레임만 저장하며, `apply_no_bars_ratio`(`:820-838`)는 독스트링대로 상한을 낮춘 경우만 재판정, `_is_reusable`(`frame_analysis_service.py:178-219`)은 상한을 재사용 조건에 넣지 않음. `5c-1`(`docs/plans/direct-encoding/HISTORY.md:787`)은 `merge_crop_union`과 캐시 조회가 이 설정을 반영하도록 요구. 2.7절 `medium` 예("설정이 저장되나 실행에 반영되지 않음")에 해당 | 화질 분석 묶음(`P5-A-D1`, `P5-A-D2`). `frame_analysis.py`, `frame_analysis_runner.py`, `frame_analysis_service.py`, `frame_analysis_record.py`(저장 열이 필요하면 `frame_analysis_schema.py`, `frame_analysis_store.py`)와 대응 테스트. 진행 표시 작업(`impl-reeval-progress-indicator`) 병합 뒤 바로. 기본안: 상한 적용 전 합집합 사각형이나 측정 당시 상한을 저장해 올린 경우도 캐시 미스로 판정 |
 | `P5-A` | `P5-A-D2` | 20초 미만 영상은 `sample_segments`(`sample_points.py:37-38`)가 `(0.0, 길이)` 1구간을 돌려주고, 러너(`frame_analysis_runner.py:550`)가 그 시작 시각만 검은 여백 스캔 지점으로 넘김. `merge_crop_union`은 상자 1개에도 최소 지점 조건 없이 확정(`frame_analysis.py:548` 이후). 검은 바탕 가운데 로고나 제목 카드로 시작하면 영상 전체가 그 상자로 잘려 인코딩되고, 상자 1개라 `여백 확인 필요` 보류도 서지 않음. 첫 키프레임이 98% 이상 검으면 감지 없음으로 끝나 문제없음 | 위와 같은 화질 분석 묶음. 기본안: 검은 여백 스캔 지점을 측정 구간과 떼어 짧은 영상도 길이 안에서 여러 키프레임을 읽고, 상자를 낸 지점이 3개 미만이면 자동 크롭을 확정하지 않음. 문서 노후 `P5-A-DD4`도 같이 고침 |
 | `P3-A` | `P3-A-D1` | `retry_replace_pending`(배치 끝 자동 재시도와 행 단위 재시도, `encode_service.py:659-696`)이 `DONE`으로 바꿀 때 `_forget_analysis_row`만 부르고 `_clear_encode_designation`을 빠뜨림. `_finish`(`:775-777`), `replace_designated_pending`(`:747-748`)은 둘 다 부름. 보고서는 high(이중 재인코딩)였으나 큐 에이전트가 낮춤: 인코딩 지정은 직접 지정 표의 한 값이고, 분석마다 `sync_designations`(`session.py:348`)가 저장한 (크기, 지문)과 지금 파일이 다른 지정을 `stale`로 판정에서 빼므로(`analysis_work_records.py:434-462`) 결과로 바뀐 파일에 지정이 붙지 않음. 확장자가 바뀌면 옛 이름 행은 없는 파일을 가리킴. 남는 영향은 DB에 죽은 지정 행이 쌓여 지정 건수에 잡히는 것과, 지문을 못 읽어 NULL인 행에서만 이중 처리 가능성 | 인코딩 실행 묶음(`P3-A-D1`, `D2`, `D3`). `encode_service.py`, `encode_paths.py`, `encode_placement.py`와 대응 테스트. `encode_service.py`를 `E0-B`가 고치므로 `E0-B` 병합 뒤 바로, `E2E-1` 전 병합 필수(재처리 방지 불변식과 기본 설정 배치에 닿음). 재현 테스트는 보고서 `P3-A-D1` 조건대로 |
 | `P3-A` | `P3-A-D2` | 제자리 결과 경로와 원본 비교가 `path_key` 대신 원문 `==`/`!=`: `encode_paths.py:167`(`candidate == source_path`), `encode_placement.py:61,68`. `clip.MP4` 원본이면 `in_place_output_path`(`:38-41`)가 `clip.mp4`를 만들어 비교가 거짓이 되고, 기본 `name_conflict=skip`(`config.py:453`)에서 `choose_free_path`가 Windows의 대소문자 무시 `exists`로 같은 이름 있음 -> 건너뜀. 대문자 확장자 영상은 기본 설정에서 모두 인코딩되지 않음. `number`면 `clip (1).mp4`로 배치(원본 손실은 없음). `resolve_output_path`만 고치면 `place_result`의 원본 교체가 `FileExistsError`로 교체 대기가 되므로 세 곳을 함께 고침 | 위와 같은 인코딩 실행 묶음. 재현 테스트는 `os.path.exists`를 대소문자 무시로 모킹해 OS와 무관하게 |
@@ -823,8 +823,8 @@ flowchart LR
 | `P3-B` | `P3-B-D02` | CPU 디코딩 재시도로 완료된 영상의 `decode_retry`가 이력에는 저장되나 결과 목록(`encode_result_feed.py:29-59`의 `ResultRow`)에 전달되지 않아 표시가 없음. 결정 11 승인 조건(결과 목록 해당 파일에 표시) 위반 | [병합 `48418a6`, `D03`, `D05` 함께] 진행 창과 FFmpeg 상태 묶음(`P3-B-D02`, `D03`, `D05`). `encode_result_feed.py`, `encode_progress_window.py`, `encode_events.py`, `encode_service.py`, `execution_status.py`, `ffmpeg_capability.py`와 대응 테스트. `encode_service.py`를 `fix-history-and-progress-display`가 고치는 중이라 그 병합 뒤 |
 | `P3-B` | `P3-B-D03` | 설정의 FFmpeg 상태(`execution_status.py:35-42`)가 버전 튜플만 표시해 경로와 `libvmaf` 지원이 없고, 날짜형 빌드는 `parse_ffmpeg_version`이 최소 버전으로 바꾼 값이라 "FFmpeg 5.1"로 보임(`ffmpeg_capability.py:45-62`). 결정 11 승인 조건(경로, 버전, 인코더, `libvmaf`, 사유) 위반 | 위와 같은 묶음. 기본안: `executable`, `version_text`, `has_vmaf`를 상태 문구에 씀 |
 | `P3-B` | `P3-B-D05` | 정밀 결정이 원본 해상도를 채택해 최대 비트레이트를 바꿔도 진행 카드 그래프는 배치 시작 때 받은 `job.maxrate_kbps`를 계속 씀(`encode_progress_window.py:744-749`). 실제 명령의 `-maxrate`와 선이 다름 | 위와 같은 묶음. 기본안: 단계 이벤트에 바뀐 상한을 실어 보냄 |
-| `P6-A` | `P6-A-D1` | `selective`가 축소 후보와 두 경계 여유(+-0.15)만 고르고 과화질 분기가 없어(`precise_tune_policy.py:39-49`), 경계에서 먼 과화질 절약 대상이 빠짐. 결정 18(`IMPLEMENTATION_HISTORY.md:159`)은 과화질을 경계와 별도로 선택 | 정책 묶음(단독). `precise_tune_policy.py`와 대응 테스트. 실행 중 작업과 겹치지 않아 바로. `test_selective_takes_downscale_candidates_and_boundary_ratios`의 경계 밖 거짓 기대를 함께 고침 |
-| `P6-A` | `P6-A-D5` | 정밀 탐색에 경과 시간 상한이 없음. 탐색 루프는 횟수와 눈금으로만 끝나고(`sample_tuner.py:189-205`) 서비스는 취소 신호만 넘김. 6단계 수용 기준(`IMPLEMENTATION_PLAN.md:515` 탐색 시간 상한) 미충족 | 표본, 시간, 표시 묶음(`P6-A-D5`, `D6`, `D7`). `sample_tuner.py`, `sample_tuner_service.py`, `encode_precise_tune.py`와 대응 테스트. 실행 중 작업과 겹치지 않아 바로. 상한값은 새 명명 상수로 두고 값은 사람 확인 항목으로 남김(결정 18의 1~3분은 미측정 추정) |
+| `P6-A` | `P6-A-D1` | `selective`가 축소 후보와 두 경계 여유(+-0.15)만 고르고 과화질 분기가 없어(`precise_tune_policy.py:39-49`), 경계에서 먼 과화질 절약 대상이 빠짐. 결정 18(`docs/plans/direct-encoding/HISTORY.md:159`)은 과화질을 경계와 별도로 선택 | 정책 묶음(단독). `precise_tune_policy.py`와 대응 테스트. 실행 중 작업과 겹치지 않아 바로. `test_selective_takes_downscale_candidates_and_boundary_ratios`의 경계 밖 거짓 기대를 함께 고침 |
+| `P6-A` | `P6-A-D5` | 정밀 탐색에 경과 시간 상한이 없음. 탐색 루프는 횟수와 눈금으로만 끝나고(`sample_tuner.py:189-205`) 서비스는 취소 신호만 넘김. 6단계 수용 기준(`docs/plans/direct-encoding/PLAN.md:515` 탐색 시간 상한) 미충족 | 표본, 시간, 표시 묶음(`P6-A-D5`, `D6`, `D7`). `sample_tuner.py`, `sample_tuner_service.py`, `encode_precise_tune.py`와 대응 테스트. 실행 중 작업과 겹치지 않아 바로. 상한값은 새 명명 상수로 두고 값은 사람 확인 항목으로 남김(결정 18의 1~3분은 미측정 추정) |
 | `P6-A` | `P6-A-D6` | VMAF가 없어 SSIM으로 결정해도 결과 사유(`format_result_reason`, `sample_tuner.py:262-269`)에 지표가 없음. 결정 18의 "SSIM(표시)" 미충족 | 위와 같은 묶음 |
 | `P6-A` | `P6-A-D7` | 실행 경로(`encode_precise_tune.py:190-202`)가 `black_ratios`를 넘기지 않아 검은 구간을 거르지 않고, 넘겨도 모두 걸러지면 첫 구간을 다시 넣음(`sample_tuner_service.py:128-140`). 검은 화면 표본만으로 높은 품질값이 통과할 수 있음. 결정 19 공통 규칙은 유효 구간이 없으면 측정 불가 | 위와 같은 묶음. 기본안: 화질 분석 결과의 검은 비율을 넘기고, 유효 구간이 없으면 측정 불가로 기존 계획 유지 |
 | `P6-A` | `P6-A-D2` | 축소 비교에서 원본은 `job.quality`(축소 경로에서는 기준 품질, `evaluator.py:246-250`), 후보는 탐색 최적 프로브 품질로 잼(`encode_precise_tune.py:259-279`, `sample_tuner_service.py:500-534`). 결정 18의 `[원본 + 보호 품질값]` vs `[축소 + 기준 품질값]`과 다르고, 원본이 이겨도 축소용으로 찾은 `adopted` 품질값을 원본 해상도 계획에 적용(`encode_service.py:324-339`) | 비교와 캐시 묶음(`P6-A-D2`, `D3`(+`D4`), `D8`, `D9`). `encode_precise_tune.py`, `sample_tuner_service.py`, `sample_tuner.py`, `encode_service.py`와 대응 테스트. 표본, 시간, 표시 묶음과 같은 파일이고 `encode_service.py`를 `fix-history-and-progress-display`가 고치므로 둘 다 병합된 뒤. 키가 바뀌므로 캐시 판을 올림 |
@@ -839,7 +839,7 @@ flowchart LR
 | `X2-b` | `X2-b-D1` | 미분석 폴더로 바꾸면 `RestoreFlow.start()`가 조기 반환하며(`restore_flow.py:83-84`) 앞 판정을 취소하지 않고, 판정기 세대도 그대로라(`restore_resolver.py:51-52,75-79`) 앞 폴더 결과가 전달됨. `apply_resolved`(`restore_flow.py:102-131`)는 결과 폴더를 대조하지 않아, 이전 형식 행이면 앞 폴더 행을 새 폴더 캐시로 설치하고(표에 남의 영상), 아니면 새 폴더에서 복원 분석을 몰래 시작함(모듈 머리 설명 위반). 폴더 추가, 하위 폴더 포함 전환(`main_window.py:688,693`)도 같은 경로 | 복원 묶음(단독). `restore_flow.py`(필요하면 `restore_resolver.py`)와 대응 테스트. 실행 중 작업과 겹치지 않아 바로. 기본안: 조기 반환 경로에서 앞 판정을 취소하고 세대를 무효화하며, `apply_resolved`에서도 결과 폴더와 현재 세션 폴더를 대조(둘 중 하나만이면 대조 쪽). 재현 테스트는 보고서 조건대로(A에서 시작, 미분석 B로 바꿔 조기 반환, A 결과를 이전 형식과 일반 각각 전달) |
 | `X2-b` | `X2-b-D2` | `build_session`이 `os.path.basename(source_path)`(`frame_compare_controller.py:184`)로 `_find_evaluation`(232-239)을 찾지만 `ev.video.filename`은 논리 상대 경로(단일 폴더는 `a/clip.mp4`, 다중은 `라벨/상대 경로`). 하위 폴더 영상은 판정을 못 찾아 비교 창의 출력 해상도 지정이 동작하지 않고, 같은 이름의 최상위 영상이 있으면 그 영상에 지정됨(462) | 활성 화면 표시 묶음(`P5-C-D2`, `D3`)에 합침(같은 `frame_compare_controller.py`). 기본안: 열기 쪽(`open_row`, 456)처럼 `resolve_source_filepath(report.root_dir, ev.video.filename)`과 `source_path`를 같은 파일의 `is_same_file_path`로 대조. 표시 파일명은 basename 유지. 재현 테스트는 보고서 조건대로(`clip.mp4`와 `a/clip.mp4`) |
 | `X4-b` | `X4-b-D2` | `FrameCompareExtraction.request`가 이미 불러온 시점(A)이면 거짓만 돌려주고(`frame_compare_worker.py:193-194`) 대기 중인 요청(`_pending`, 디바운스)과 실행 중인 워커를 그대로 둠. A 불러옴 -> B 요청 -> 끝나기 전 A 요청이면 B가 추출되어 최신 `request_id`로 반영되고 `_loaded`가 B가 됨(256-265). 화면 위치는 A인데 B 프레임이 보임(결정 34, 모듈 독스트링 "최신 요청만 실행" 위반) | 화질 비교 추출 묶음(단독). `frame_compare_worker.py`와 대응 테스트. 실행 중 작업과 겹치지 않아 바로. 기본안: 이미 불러온 요청이면 `cancel()`로 대기와 진행 중 추출을 버린 뒤 거짓. 재현 테스트: `immediate=True`로 A 로드 -> `immediate=False`로 B -> 타이머 전 A 요청 -> 타이머 발동 뒤 `loaded`가 나오지 않음, 진행 중 B도 같은 순서로 결과가 버려짐 |
-| `X4-c` | `X4-c-D1` | 같은 이름이 있을 때 선택지가 `번호 붙여 저장 (기본)`(`execution_texts.py:139`)이지만 기본값은 `NAME_CONFLICT_SKIP`(`config.py:446,505-506`, `tests/core/test_config.py:499`, `IMPLEMENTATION_PLAN.md:425`). 기본 설정의 사용자는 같은 이름 결과가 번호로 남는다고 알지만 실제로는 인코딩을 건너뜀. 같은 행의 복원 툴팁(`skip`)과도 어긋남 | 설정 표시 묶음(`X4-c-D1`, `D2`). `execution_texts.py`, `criteria_tuner_panel.py`, `settings_dialog.py`, `TERMINOLOGY.md:426`과 대응 테스트. 실행 중 작업과 겹치지 않아 바로. 기본안: 라벨을 `건너뜀 (기본)`, `번호 붙여 저장`으로 바꾸고, 모든 `*_CHOICES`의 `(기본)` 항목 값이 설정 필드 기본값과 같은지 한 번에 대조하는 테스트 추가 |
+| `X4-c` | `X4-c-D1` | 같은 이름이 있을 때 선택지가 `번호 붙여 저장 (기본)`(`execution_texts.py:139`)이지만 기본값은 `NAME_CONFLICT_SKIP`(`config.py:446,505-506`, `tests/core/test_config.py:499`, `docs/plans/direct-encoding/PLAN.md:425`). 기본 설정의 사용자는 같은 이름 결과가 번호로 남는다고 알지만 실제로는 인코딩을 건너뜀. 같은 행의 복원 툴팁(`skip`)과도 어긋남 | 설정 표시 묶음(`X4-c-D1`, `D2`). `execution_texts.py`, `criteria_tuner_panel.py`, `settings_dialog.py`, `TERMINOLOGY.md:426`과 대응 테스트. 실행 중 작업과 겹치지 않아 바로. 기본안: 라벨을 `건너뜀 (기본)`, `번호 붙여 저장`으로 바꾸고, 모든 `*_CHOICES`의 `(기본)` 항목 값이 설정 필드 기본값과 같은지 한 번에 대조하는 테스트 추가 |
 | `X4-c` | `X4-c-D2` | `기준 초기화`(`criteria_tuner_panel.py:359-385`)가 표준 입력 행(화질 기준값, 비트레이트 기준점, 판별 여유, 코덱 가중치 등)까지 기본값으로 되돌리지만 `criteria_changed`만 내보냄. 설정 창은 `criteria_changed`를 보낸 뒤 `_auto_save(notify=False)`(`settings_dialog.py:759-765,912-913`)라 `settings_applied`가 없고, 메인 창 `apply_criteria`(`session_controller.py:559-577`)는 `merge_tuner_criteria`로 6개만 합치고 `persist()`함. 표준 행 기본값이 판정, 인코딩에 반영되지 않고 다음 메인 창 저장 때 옛 값이 파일에 다시 쓰임(2.7절 medium 예 "설정이 저장되나 실행에 반영되지 않음") | 위와 같은 설정 표시 묶음. 기본안: 표준 행이 바뀐 초기화는 `_auto_save(notify=True)`로 전체 설정을 `settings_applied`로 보내되 저장 횟수 1회 유지(`test_criteria_reset_saves_once_from_the_dialog`). 재현 테스트는 보고서 조건대로(`baseline_cq` 24.0 -> 초기화 -> 메인 쪽 22.0) |
 | `P6-B` | `P6-B-D1` | 용어 사전 `HDR 보존`(`glossary_data.py:165`)이 "현재 인코딩 설정은 8비트 기준이라 색 정보를 잃을 수 있어" 보존한다고 안내. 실제는 HEVC/AV1이 비-HDR 10비트를 유지하고(`encoder_specs.py:163-169`) HDR 보존 사유는 밝기, 색 기준 정보 미전달이며, 같은 창의 FAQ(`help_guide_pages.py:163-166`, `f1d4e08`)와 모순 | 용어 사전 묶음(`P6-B-D1`, `D2`, `D3`). `glossary_data.py`, `TERMINOLOGY.md:608,661`과 대응 테스트(`tests/gui/help/test_help_sync_text.py` 또는 `test_glossary_data.py`). 실행 중 작업과 겹치지 않아 바로. 기본안: FAQ 문구에 맞춤 |
 | `P6-B` | `P6-B-D2` | 용어 사전 `활성 화면`(`glossary_data.py:650-651`)이 여백 없음을 `전체`로 표시한다고 안내하고 값 목록도 `전체`. 실제 표 셀은 `ACTIVE_FRAME_FULL_TEXT = "-"`(`frame_analysis_columns.py:32`, `6e0ef9c`)이고 `HDR`, `전체 화면 유지`, `여백 확인 필요` 값 설명이 없음 | 위와 같은 용어 사전 묶음. 기본안: 값 이름을 `frame_analysis_columns.py` 상수에서 가져와 표와 한 정의로 두고, `TERMINOLOGY.md:608,661`(`X4-a`, `P6-B-DD3`)도 `-`로 |
@@ -1001,7 +1001,7 @@ Code map (main ce83dc4, reviewer-read):
 
 1. 7절 기록판이 모두 끝남, `high`와 `medium`은 병합되었거나 사용자가 보류 승인
 2. 사람 확인 항목 중 변경 요청이 남은 것을 큐 항목 번호와 짝지어 목록으로 만들고 큐 에이전트가 처리함
-3. `IMPLEMENTATION_PLAN.md` 13.5절 "정기 리뷰 기록"에 `eccf941~<마지막 세션 시작 HEAD>`를 `6b` 전수 대조로 갈음했다고 적음(`U6`)
+3. `docs/plans/direct-encoding/PLAN.md` 13.5절 "정기 리뷰 기록"에 `eccf941~<마지막 세션 시작 HEAD>`를 `6b` 전수 대조로 갈음했다고 적음(`U6`)
 4. `TODO.md`에 `low` 결함과 실기 확인 항목을 옮김
 5. `check.ps1` 통과와 트리 해시, 메타 문서 커밋은 사용자의 "커밋" 뒤
 
@@ -1009,4 +1009,4 @@ Code map (main ce83dc4, reviewer-read):
 
 - 점검 세션 20개, `E2E-0`, `E2E-1`과 수정 병합(`high` 0건 잔존, `medium` 전부 병합, `low`는 7.1.1절 처분대로 정리 묶음 병합, `TODO.md` 이관, 기록만)이 모두 끝남
 - 사용자 실기 확인은 `TODO.md` 6b 이관 목록의 체크리스트(A~F)로 넘김. 실행 검증으로 끝나지 않는 항목이며 `6b`의 종료 조건이 아님
-- 다음 단계는 `VIDEO_ENGINEERING_POLICY_PLAN.md`(`E0-A`, `E0-C`부터). 순서는 `IMPLEMENTATION_PLAN.md` 13.5절 표(순서 7)가 기준
+- 다음 단계는 `docs/plans/video-engineering-policy/PLAN.md`(`E0-A`, `E0-C`부터). 순서는 `docs/plans/direct-encoding/PLAN.md` 13.5절 표(순서 7)가 기준

@@ -7,12 +7,13 @@
 - `ARCHITECTURE.md`: 모듈 맵과 실행 흐름(5절 동기화 대상)
 - `TERMINOLOGY.md`: 사용자 노출 용어의 표준어(3절)
 - `TODO.md`: 남은 과제와 보류 사유
-- `IMPLEMENTATION_PLAN.md`: 직접 인코딩 계획의 결정, 현재 단계, 단계별 구현 규칙(재인코딩 작업을 할 때 읽음)
-- `IMPLEMENTATION_HISTORY.md`: 완료한 단계의 구현 명세, 구현 완료 결정의 원문, 용어 승인 기록(과거 경위와 승인 근거가 필요할 때 읽음)
-- `IMPLEMENTATION_MEASUREMENTS.md`: 12절 실측 기록(상수와 임계값의 근거를 확인하거나 실측을 다시 할 때 읽음)
+- `docs/plans/INDEX.md`: 계획서의 처리 순서, 상태, 막힌 이유(계획서를 고르거나 새로 만들 때 먼저 읽음). 본문은 `docs/plans/<이름>/PLAN.md`
+- `docs/plans/direct-encoding/PLAN.md`: 직접 인코딩 계획의 결정, 현재 단계, 단계별 구현 규칙(재인코딩 작업을 할 때 읽음)
+- `docs/plans/direct-encoding/HISTORY.md`: 완료한 단계의 구현 명세, 구현 완료 결정의 원문, 용어 승인 기록(과거 경위와 승인 근거가 필요할 때 읽음)
+- `docs/plans/direct-encoding/MEASUREMENTS.md`: 12절 실측 기록(상수와 임계값의 근거를 확인하거나 실측을 다시 할 때 읽음)
+- `docs/plans/direct-encoding/REVIEW_6B.md`: 1~6단계(결정 1~34) 구현계획서 대조 검토 계획서(읽기 전용 17개와 실행 검증 1개 세션)
+- `docs/plans/video-engineering-policy/PLAN.md`: 샤나인코더 의존성 폐지 및 영상공학 최선 정책 전환 계획서(`D0`~`D3`, `E0`~`E5`). 순서는 `docs/plans/direct-encoding/PLAN.md` 13.5절이 기준
 - `REVIEW.md`: 구현과 검토를 나눠 맡는 작업의 역할 분담과 검토 규칙
-- `REVIEW_PLAN_6B.md`: 1~6단계(결정 1~34) 구현계획서 대조 검토 계획서(읽기 전용 17개와 실행 검증 1개 세션)
-- `VIDEO_ENGINEERING_POLICY_PLAN.md`: 샤나인코더 의존성 폐지 및 영상공학 최선 정책 전환 계획서(`D0`~`D3`, `E0`~`E5`)
 
 ### 0.2 운영 모드(사람 확인 스위치): **현재 `자동`**
 - 모드 전환은 사용자 지시로만 하고 이 줄을 고침

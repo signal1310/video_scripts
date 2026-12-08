@@ -1,8 +1,8 @@
 # 직접 인코딩 계획: 완료 단계 기록
 
-> `IMPLEMENTATION_PLAN.md`에서 옮긴 완료 단계의 구현 명세와 진행 기록(2026-11-26 분할). 절 번호는 원래 번호를 유지하므로 `5.3절`, `13.1절` 같은 참조를 그대로 찾을 수 있음
+> `docs/plans/direct-encoding/PLAN.md`에서 옮긴 완료 단계의 구현 명세와 진행 기록(2026-11-26 분할). 절 번호는 원래 번호를 유지하므로 `5.3절`, `13.1절` 같은 참조를 그대로 찾을 수 있음
 >
-> 읽는 때: 과거 구현의 경위나 승인된 편차의 근거가 필요할 때만. 현재 상태와 남은 일은 `IMPLEMENTATION_PLAN.md` 0.4절, 유효한 규칙은 `AGENTS.md`와 계획서 13.2절이 기준
+> 읽는 때: 과거 구현의 경위나 승인된 편차의 근거가 필요할 때만. 현재 상태와 남은 일은 `docs/plans/direct-encoding/PLAN.md` 0.4절, 유효한 규칙은 `AGENTS.md`와 계획서 13.2절이 기준
 >
 > 기록 보관용 문서이며, 완료한 단계를 계획서에서 옮겨 올 때 외에는 고치지 않음. 용어는 2026-11-25 용어 전환(`0d563f1`) 전 표기를 포함함
 
@@ -14,7 +14,7 @@
 - 승인 표기는 고치지 않음(`REVIEW.md`). 이후 단계에서 바뀐 내용은 계획서 13.2절과 코드가 기준
 
 ### 결정 1. 실행 구조
-- 규칙: 직접 인코딩 단일 경로. 1단계에서 제거: 실제 분류, 분류 되돌리기, `pseudo_classify_mode`, [`classify_manifest.py`](src/core/classify_manifest.py), [`file_manager.py`](src/core/analysis/file_manager.py)의 이동/복원, `shana_presets/`, 분류 폴더명 설정, 관련 메뉴, 단축키, 작업 유형, 표시 열
+- 규칙: 직접 인코딩 단일 경로. 1단계에서 제거: 실제 분류, 분류 되돌리기, `pseudo_classify_mode`, [`classify_manifest.py`](../../../src/core/classify_manifest.py), [`file_manager.py`](../../../src/core/analysis/file_manager.py)의 이동/복원, `shana_presets/`, 분류 폴더명 설정, 관련 메뉴, 단축키, 작업 유형, 표시 열
 - 유지: 분석, 판정, 권장 처리, 예상 용량, 예외 규칙, 영상별 출력 해상도 지정, 미리 보기
 - 코드 식별자의 "분류" 계열(`ClassifierConfig`, `classification_policy.py`)은 판정 의미로 남으므로 개명하지 않음
 - 샤나는 제품 의존성이 아니며 개발 비교 기준(`_ref/shana/`)으로만 사용. 프리셋 XML은 Git 이력에 남음
@@ -54,7 +54,7 @@
   - `replace_original`: 검증 후 원본 교체. 되돌릴 수 없음을 확인 대화상자로 안내
 - 확장자가 바뀌면 결과 목록에 원본 -> 결과 경로 표시
 - 보관 폴더에 같은 이름이 있으면 덮어쓰지 않고 실패 처리. 그 밖의 이름 충돌은 결정 24
-- 임시 파일: 같은 폴더 `<이름>.<확장자>.part`, `-f`로 형식 명시. `.part`는 [`VIDEO_EXTENSIONS`](src/core/analysis/file_manager.py) 밖이라 스캔 제외
+- 임시 파일: 같은 폴더 `<이름>.<확장자>.part`, `-f`로 형식 명시. `.part`는 [`VIDEO_EXTENSIONS`](../../../src/core/analysis/file_manager.py) 밖이라 스캔 제외
 - 스캔 제외 목록: 보관 폴더, 별도 출력 폴더(분류 폴더 제외 목록을 대체)
 - 타임스탬프: 결과 파일 수정 시각을 원본 값으로(`os.utime`). 생성 시각 보존은 범위 밖
 - 사전 검사: 대상 볼륨 여유 공간 < 원본 크기 x 1.1(초기값)이면 건너뜀
@@ -86,7 +86,7 @@
 - 적용: 3단계
 
 ### 결정 11. FFmpeg 확보와 능력 확인
-- 설정 `ffmpeg_path`, `ffprobe_path`(비우면 PATH). 시작 시 1회 버전, 인코더 목록, 필터(`libvmaf`, `scale_cuda` 등), HW 디코더 프로빙 후 캐시([`system_probe.py`](src/core/analysis/system_probe.py) 확장)
+- 설정 `ffmpeg_path`, `ffprobe_path`(비우면 PATH). 시작 시 1회 버전, 인코더 목록, 필터(`libvmaf`, `scale_cuda` 등), HW 디코더 프로빙 후 캐시([`system_probe.py`](../../../src/core/analysis/system_probe.py) 확장)
 - 최소 버전 FFmpeg 5.1(초기값, `-fps_mode` 기준). 미달이면 인코딩 비활성
 - **승인 조건: 상태와 사유를 화면에 명확히 표시**
   - 설정 대화상자 "FFmpeg 상태" 영역: 경로, 버전, 사용 가능 인코더, `libvmaf` 지원, 비활성 사유
@@ -141,13 +141,13 @@
 - 적용: 3단계
 
 ### 결정 17. 인코딩 중 다른 작업과 미리 보기
-- 재인코딩 전용 작업 스레드를 분석 작업 스레드와 분리(현재 단일 슬롯: [`task_runner.py`](src/gui/controllers/task_runner.py))
+- 재인코딩 전용 작업 스레드를 분석 작업 스레드와 분리(현재 단일 슬롯: [`task_runner.py`](../../../src/gui/controllers/task_runner.py))
 - 인코딩 중 허용: 분석, 다른 작업 폴더 열람, 설정 확인. 인코딩 설정 변경은 다음 배치부터(배치 시작 시 설정 사본 고정)
 - 결과 배치 시점에 해당 행의 분석 결과 갱신
 - SQLite는 스레드별 연결, 쓰기 충돌 재시도 정책은 3단계 단위 테스트로 고정
 - 앱 종료 시 인코딩 중이면 확인 대화상자(즉시 중지 후 종료 / 현재 영상 후 중지하고 종료 / 계속)
 - **승인 조건: 인코딩 중 스페이스바 미리 보기 보장**(현재 인코딩 중인 원본과 표의 모든 영상)
-  - 미리 보기 방식: 내장 창(`QMediaPlayer`, [`video_preview_window.py`](src/gui/preview/video_preview_window.py)), QuickLook(외부 프로그램). 둘 다 재생 중 파일을 열어 둠([`preview_controller.py`](src/gui/preview/preview_controller.py))
+  - 미리 보기 방식: 내장 창(`QMediaPlayer`, [`video_preview_window.py`](../../../src/gui/preview/video_preview_window.py)), QuickLook(외부 프로그램). 둘 다 재생 중 파일을 열어 둠([`preview_controller.py`](../../../src/gui/preview/preview_controller.py))
   - 재생 중인 원본의 보관 이동, 교체는 Windows 공유 위반으로 실패할 수 있음(3단계에서 두 방식 모두 실측)
   - 내장 창은 배치 직전 해당 파일 재생 해제를 검토. QuickLook은 제어 불가
   - 배치 실패 시: 결과와 원본 모두 유지, 상태 "교체 대기". 미리 보기 종료, 배치 종료 시 재시도, 이후 결과 목록에서 수동 재시도. 어떤 경우에도 둘 중 하나를 잃지 않음
@@ -349,7 +349,7 @@
 
 ### 결정 31. 내장 미리 보기의 원본 잠금 해제(2026-11-19 사용자 결정, 커밋 4a-2 구현 완료)
 - **배경**: 내장 창은 파일 경로를 재생기에 직접 넘겨 삭제 공유를 허용하지 않는 핸들을 열었고, 재생 중 배치가 `교체 대기`(WinError 32)로 남았음(12.9절)
-- **방식(Windows)**: `CreateFileW`로 읽기, 쓰기, 삭제 공유를 허용하는 읽기 전용 핸들을 열고 `msvcrt.open_osfhandle`과 `QFile.open`(핸들 자동 닫기)으로 감싸 `QMediaPlayer.setSourceDevice`에 넘김. 재생기 소스를 비울 때 `QFile`을 닫아 핸들 해제. 구현은 위젯 밖 도우미 [shared_file_handle.py](src/gui/preview/shared_file_handle.py)
+- **방식(Windows)**: `CreateFileW`로 읽기, 쓰기, 삭제 공유를 허용하는 읽기 전용 핸들을 열고 `msvcrt.open_osfhandle`과 `QFile.open`(핸들 자동 닫기)으로 감싸 `QMediaPlayer.setSourceDevice`에 넘김. 재생기 소스를 비울 때 `QFile`을 닫아 핸들 해제. 구현은 위젯 밖 도우미 [shared_file_handle.py](../../../src/gui/preview/shared_file_handle.py)
 - **대체**: 다른 OS이거나 열기에 실패하면 기존 `setSource`로 대체하고 경고 로그
 - **결과**: 재생 중 원본 이름 바꾸기, 삭제, 배치가 성공하고 재생은 계속됨. 탐색 지연은 기존 방식과 같음(12.10절). QuickLook은 원래 잠그지 않음
 
@@ -417,7 +417,7 @@
 | core | `src/core/encode/encode_plan.py` | `EncodePlan`, `DecodeMode`, 컨테이너 선택, 스트림 처리 규칙, 계획 산출 | 3 | 완료 |
 | core | `src/core/encode/encode_tag_plan.py` | 기록 방식별 결과 키워드 병합, 제거, 중복 제거와 상세 값 계산 | 3 4b-2 | 완료 |
 | core | `src/core/encode/encode_impact.py` | 저장된 스트림 요약 기반 내부 요소 영향 집계(실제 인코딩 함수 재사용) | 3 4b-2 | 완료 |
-| core | `src/core/encode/ffmpeg_command.py` | `EncodePlan` -> 인자 목록(`build_ffmpeg_args`). 규격 `scale` 식은 [`build_scale_expression`](src/core/resolution_tiers.py) 재사용 | 3 | 완료 |
+| core | `src/core/encode/ffmpeg_command.py` | `EncodePlan` -> 인자 목록(`build_ffmpeg_args`). 규격 `scale` 식은 [`build_scale_expression`](../../../src/core/resolution_tiers.py) 재사용 | 3 | 완료 |
 | core | `src/core/encode/ffmpeg_capability.py` | FFmpeg 버전, 인코더, 필터(`libvmaf` 등) 능력 확인. `system_probe.py` 확장 대신 신규 모듈(500줄 규칙) | 3 | 완료 |
 | core | `src/core/encode_tag.py` | 처리 표식 태그 값 생성(`app=` 포함), 파싱(대소문자 무시, 모르는 필드 무시), 태그 이름 검증과 비교 | 3 | 완료 |
 | core | `src/core/app_version.py` | 프로그램 버전 상수(`pyproject.toml`과 일치 테스트) | 3 4b-1 | 완료 |
@@ -690,7 +690,7 @@
 - **하위 단계별 명세**
   - **`4a-1` 공통 샘플 부품 + 인코더/판정 모델 실측(결정 2, 29 C)**
     - 신규: `src/core/sample_points.py`(10%~90% 균등 구간, 20초 미만 1구간, 무효 구간 판정, 중앙값 집계), `src/core/quality_probe.py`(`build_encode_plan`과 `build_ffmpeg_args` 재사용, 별도 명령줄 빌더 금지), 대응 단위 테스트 2개, `scripts/measure_model_calibration.py`(경로는 인자)
-    - 수정: `src/core/encode/quality_tuning.py`(공통 구간 선택을 `sample_points.py`로 통합, 기준 정의 하나), `IMPLEMENTATION_PLAN.md`(12절 실측 표와 보정 전후 상수 제안 표)
+    - 수정: `src/core/encode/quality_tuning.py`(공통 구간 선택을 `sample_points.py`로 통합, 기준 정의 하나), `docs/plans/direct-encoding/PLAN.md`(12절 실측 표와 보정 전후 상수 제안 표)
     - 실측 항목: 인코더별(`hevc_nvenc`, `libx265`, `h264_nvenc`, `libx264`, `av1_nvenc`, `libsvtav1`) `K`와 척도 매핑, 소수 품질값 실제 반영 여부, `base_target_kbps`와 예측 대 실제 비율(NVENC 대비 x265 편차 포함), `keyframe_1s_increase_rate`, 미세 축소 가드(`MIN_DOWNSCALE_AREA_RATIO`), `maxrate` 여유 배수, 키프레임 교정 영상의 예상 절약 표시 정합성
     - 검증: FFmpeg 없는 단위 테스트 + `check.ps1` + `_ref/clips` 사본 실측 보고 후 보정 상수 승인(실측 전 사용자에게 PC 사용 중지 안내)
   - **`4a-2` 화질 분석 기준값, FFT 실험, 결정 25/27 실측 및 조사**
@@ -737,7 +737,7 @@
 - **완료 보고**: 보정 전후 상수 표, 결정 25 정책안, VR 기기 규격 표(출처 포함), 비교 뷰어 실제 화면 확인 항목
 
 ### 5.5 5단계 완료 하위 단계(`5f`, `5a`, `5b`, `5c`, `5e`)
-- **하위 단계별 명세(완료분, 남은 `5d`는 `IMPLEMENTATION_PLAN.md` 5.5절)**
+- **하위 단계별 명세(완료분, 남은 `5d`는 `docs/plans/direct-encoding/PLAN.md` 5.5절)**
   - **`5f` 화질 비교 창 프레임 즉시 로딩 + 비교 창 내 재생(일시정지/배속/음소거) 지원 + `PyAV` 메모리 상주 고속 디코더(결정 34, 1차 `56cad89`, 실기 보완 `4b96b4c` 완료)**
     - 1차 구현(`56cad89`): 무압축 BMP 출력, 같은 파일 축소 비교 `split` 단일 디코딩, 서로 다른 두 파일 병렬 추출, `ComparePlaybackEngine`/`ComparePlaybackControls` 기반 재생(일시중지/배속 `0.25~8배`/음소거/볼륨) 통합
     - 실기 보완 및 **`PyAV`(`av`) 메모리 상주 디코더(방법 B, 2026-11-23 사용자 승인)**:
@@ -1117,7 +1117,7 @@
 
 ## 부록 A. 샤나 동치 근거(E5에서 옮긴 개정 전 문구, 2026-12-04)
 
-- `VIDEO_ENGINEERING_POLICY_PLAN.md` 5.7절 `E5`에서 `IMPLEMENTATION_PLAN.md`의 현행 값 근거를 샤나 동치에서 실측(`IMPLEMENTATION_MEASUREMENTS.md` 12.31~12.41절)으로 바꾸며 옮긴 개정 전 문구. 항목마다 원래 위치를 적고 문구는 원문 그대로 둠
+- `docs/plans/video-engineering-policy/PLAN.md` 5.7절 `E5`에서 `docs/plans/direct-encoding/PLAN.md`의 현행 값 근거를 샤나 동치에서 실측(`docs/plans/direct-encoding/MEASUREMENTS.md` 12.31~12.41절)으로 바꾸며 옮긴 개정 전 문구. 항목마다 원래 위치를 적고 문구는 원문 그대로 둠
 - 결정 2, 3, 7, 14의 샤나 근거가 담긴 원문은 이 문서 3절에 이미 있어 다시 옮기지 않음. 계획서에는 각 결정의 현행 요지만 더함
 - 정책 전환 목표 자체(결정 24 제목, 정책 문서의 탈샤나 절)와 완료 단계 기록(계획서 5.3절 제목 등)은 옮기지 않음
 

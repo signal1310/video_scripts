@@ -2,7 +2,7 @@
 
 - 곡선 입력은 `(kbps, 지표)` 점 목록이며, 지표는 화질 축(클수록 좋음)으로 정렬해 씀
 - 로그 비트레이트를 화질 축에서 PCHIP(Fritsch-Carlson)로 보간해 겹치는 화질 구간에서 차를 적분
-- 판정 순서는 `VIDEO_ENGINEERING_POLICY_PLAN.md` 4.3절 표를 그대로 따름
+- 판정 순서는 `docs/plans/video-engineering-policy/PLAN.md` 4.3절 표를 그대로 따름
 """
 
 from __future__ import annotations

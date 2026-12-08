@@ -65,7 +65,7 @@ from src.gui.settings.baseline_bitrate_link import (
 )
 from src.gui.styles.palettes import ThemePalette
 
-# - 실측한 화질 기준값의 마지막 값(IMPLEMENTATION_MEASUREMENTS.md 12.31절). 허용 범위 상한이 아니라
+# - 실측한 화질 기준값의 마지막 값(docs/plans/direct-encoding/MEASUREMENTS.md 12.31절). 허용 범위 상한이 아니라
 #   이보다 높은 값에는 실측 근거가 없다는 경고 기준
 MEASURED_BASELINE_CQ_MAX: float = 30.0
 # - 12.31절 측정 표본의 화질 기준값별 평균 VMAF. 표본 평균이라 영상마다 다름

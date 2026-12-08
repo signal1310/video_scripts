@@ -39,9 +39,9 @@
   * 현황: 게이트 폐기 항목은 결과 크기를 기록하고(새 실행부터), 재인코딩 목록의 폐기 행이 예상과 측정 크기를 보여 줌
   * 2026-11-20 키프레임 우선 게이트(`ecc047d`, 결정 10 개정): 키프레임 초과 영상은 크기로 폐기하지 않음. 위 배치 14의 video14와 video15도 이제 원본보다 커도 배치됨. 예상 절약 빗나감과 조기 중단 예측 문제는 그대로 남음
   * 조기 중단(결정 29 A), 샘플 크기 예측(결정 29 B), 품질값 자동 조정(결정 33)과 `5d`(일반화 `maxrate`, 연속 축소, 10비트 SDR, AV1 활성화)는 구현 완료. 인코더 크기 보정 계수는 정책 전환에서 다시 맞춤(12.38절, 12.39절, `E4` 12.40절). 남은 것은 실사용 정확도 확인
-* **(예정) 샤나인코더 의존성 폐지 및 영상공학 최선 정책 전환** (2026-11-30 사용자 요청, 상세 분석과 단계별 계획은 [`VIDEO_ENGINEERING_POLICY_PLAN.md`](VIDEO_ENGINEERING_POLICY_PLAN.md))
+* **(예정) 샤나인코더 의존성 폐지 및 영상공학 최선 정책 전환** (2026-11-30 사용자 요청, 상세 분석과 단계별 계획은 [`docs/plans/video-engineering-policy/PLAN.md`](docs/plans/video-engineering-policy/PLAN.md))
   * 현황(2026-12-06): `E0`~`E4` 완료(측정 12.31~12.41절, `E4` 합격). `E2-3` 8비트 원본의 10비트 출력은 `execution.ten_bit_output` 사용자 선택 설정으로 구현 완료(2026-12-05 결정, 기본 사용 안 함, HEVC/AV1의 비-HDR 원본에만 적용, `0aa609f`, `cd8078a`). 남은 것은 `E5` 문서 마감(이 상태 동기화로 끝냄)과 `U4` 기기/실제 재생 확인(사람 확인 대기)이며, 예상 용량이 아직 이 설정을 반영하지 않는 한계는 후속 작업 `size-estimate-ten-bit`가 맡음
-  * 실행 순서는 `IMPLEMENTATION_PLAN.md` 13.5절 표, 진행은 정책 문서 8절
+  * 실행 순서는 `docs/plans/direct-encoding/PLAN.md` 13.5절 표, 진행은 정책 문서 8절
 * **(예정) VFR 원본의 키프레임 간격**: 앱이 `-g`를 평균 fps(`프레임 수 / 길이`)로 환산한 프레임 수로 주므로 가변 프레임 원본의 느린 구간에서 간격이 1초를 넘음(합성 VFR 표본 1초 GOP `1.752`초, 다섯 인코더 같음, 12.34절). 시간 기반 키프레임(`-force_key_frames expr:gte(t,n_forced*1)`)을 VFR 원본에만 쓰는 안을 검토. 결정 7 원문의 제외 사유(샤나 바이트 일치)는 정책 전환으로 사라짐
 * **(선택) `libsvtav1` 품질값 18 구간**: 매핑(`2.38 x 18 - 41.675`)이 CRF 약 1이 되어 거의 무손실로 인코딩되고 실제 용량이 예상의 약 7배(12.31절 비 중앙값 `7.37`, 12.38절 관찰). 낮은 품질값 구간의 매핑 하한이나 모델 처리를 검토
 * **(선택) `libx265` `no-sao` 재측정**: BD-Rate 중앙값 -2.71%로 채택 기준 -3.0%에 0.29%p 모자라고 표본이 5개뿐(12.33절, 12.39.1절). 표본을 늘려 다시 재면 결론이 바뀔 수 있음
@@ -51,7 +51,7 @@
 * **(예정) 12.36절 표본 표기 정정(문서만)**: 12.36절이 `video2`, `video10`을 4K 30fps로 적었으나 정책 문서 4.1절 표본표는 4K60(12.39.1절 기록 오류). 둘 중 실제 값을 확인해 맞춤
 * **(선택) MP4 `+faststart`와 `Xtra` 공존**: 로컬 재생에는 이득이 없고 `stco`/`co64` 오프셋 보정 위험이 있어 정책 전환 범위에서 뺌. 네트워크 스트리밍 요구가 생기면 검토
 * **(선택) 키프레임 증가율 실측 보정**: 같은 구간을 원본 키프레임 간격과 1초 간격으로 각각 인코딩해 크기 차이로 `keyframe_1s_increase_rate`(설정 기본 0.06)를 실측 보정. 인코더별 출력 크기 편차는 정책 전환에서 크기 보정 계수로 다시 맞췄고(12.38절, 12.39절), 키프레임 쪽은 2초 대 1초 차(12.34절)만 재서 기본값을 유지함(12.38절)
-* **(보류) 앱 표시 이름 확정과 재인코딩 태그 이름 기본값 재논의**: 현재 알파 버전이라 앱 이름이 확정되지 않음(창 제목 상수 [`constants.py`](src/gui/constants.py)의 `APP_WINDOW_TITLE`은 옛 이름 "Video Classifier", README는 "Video Scripts", 패키지는 `video-scripts`). 재인코딩 태그 이름 기본값은 임시로 `re_encoded`(`IMPLEMENTATION_PLAN.md` 결정 28). 앱 이름을 확정하면 프로그램 고유 이름을 넣은 기본값(예: `<앱이름>_re_encoded`)으로 바꿀지 논의
+* **(보류) 앱 표시 이름 확정과 재인코딩 태그 이름 기본값 재논의**: 현재 알파 버전이라 앱 이름이 확정되지 않음(창 제목 상수 [`constants.py`](src/gui/constants.py)의 `APP_WINDOW_TITLE`은 옛 이름 "Video Classifier", README는 "Video Scripts", 패키지는 `video-scripts`). 재인코딩 태그 이름 기본값은 임시로 `re_encoded`(`docs/plans/direct-encoding/PLAN.md` 결정 28). 앱 이름을 확정하면 프로그램 고유 이름을 넣은 기본값(예: `<앱이름>_re_encoded`)으로 바꿀지 논의
   * 바꿀 때 주의: 이전 기본값 `re_encoded`를 태그 이름 이력에 남겨 기존 결과 파일이 계속 "이미 재인코딩"으로 판정되게 함
 * **(예정) 향후 비절약(변환/교정) 인코딩 시나리오 확장** (2026-11-27 사용자 확정, `GatePurpose.TRANSFORM` + 결정 33 자동 품질 조절 + 폭증 상한 구조 위에 순차 구현)
   * **인터레이스 해제(Deinterlace)**: 옛 캠코더/TV 녹화물(`.ts`, `.m2ts`, `.mpg`)의 가로 빗살 무늬를 제거함. 현재는 `SKIPPED(인터레이스)`로 건너뛰지만, `yadif`/`bwdif` 필터를 적용한 변환 우선 인코딩으로 복원함(실제 필드 구조 탐지 및 프로그레시브 오탐 방지 포함)
@@ -161,7 +161,7 @@
 * **(본격 진행 예정) `check.ps1` 병렬 실행의 팝오버 Enter 테스트 간헐 실패**: `tests.gui.dialogs.test_exception_rules_dialog`의 `ExceptionRulesPopoverTests.test_acceptance_enter_keeps_popover_open`이 병렬 검사에서 `dlg.completer.is_open`이 거짓으로 실패하고 단독 실행과 재실행은 통과(2026-12-05, 하루 두 번). 타이머나 포커스 시점에 기대는 것으로 추정(미조사). 함수를 직접 호출하거나 타이머를 직접 발동하는 결정적 테스트로 고칠 후보. 2026-12-06 표 복원 테스트(`tests.gui.table.test_table_top_restore`의 `test_saved_file_stays_on_top_after_the_analysis_report_rebuilds_rows`)도 워커 두 개가 도는 부하에서 한 번 실패하고 단독 실행은 통과했으므로 같은 묶음으로 조사해, 병렬 부하에서 깨지는 시점 의존 테스트를 결정적으로 고침(사용자 결정 2026-12-06)
 * **(추후) 실행 여부가 실행마다 달라지는 함수(남은 1건)**: 타이머로 호출되는 함수라 테스트가 타이머 시점에 기대고 있어 간헐적으로 실행되지 않음. 임시로 불안정 목록(`nondeterministic_functions`)에 두었고, 목표는 테스트가 함수를 직접 호출하거나 타이머를 직접 발동해 결정적으로 만든 뒤 목록에서 지우는 것
   * [`SessionCoordinator.flush_pending_selection`](src/gui/controllers/session_controller.py): 선택 저장 디바운스 단발 타이머(`FILTER_PERSIST_DEBOUNCE_MS`)의 timeout 슬롯. 타이머가 만료되기 전에 테스트가 끝나면 실행되지 않음(측정 중 1회 확인)
-* **(선택) `6b` 전수 점검 이관 목록(2026-12-03, `REVIEW_PLAN_6B.md` 7.1.1절)**:
+* **(선택) `6b` 전수 점검 이관 목록(2026-12-03, `docs/plans/direct-encoding/REVIEW_6B.md` 7.1.1절)**:
   * **테스트 공백**: `P1-D1`/`P1-D3`(지문, `excluded_dirnames`), `P2-D5`/`P2-D6`(`baseline_cq` 경계, 정책 우선순위), `P3-A-D6`/`P3-A-D7`(취소 중 CPU 재시도 금지, 절전, 메타데이터/색 인자), `P4-B-D1`(SSIM 캐시 복원), `P5-C-D4`(BMP 폴백 반대 순서), `P6-A-D10`(4판 미적중), `P6-B-D8`(도움말/CUI), `X1-a-D2`/`D5`/`D6`, `X1-b-D2`/`D3`/`D5`, `X2-a-D5`/`D7`~`D9`, `X2-b-D7`/`D8`, `X3-a-D3`, `X3-b-D8`, `X4-a-D1`~`D3`/`D7`, `X4-c-D6`
   * **미사용 코드/상수**: `designations_backup.py` 프로덕션 호출처 없음(`X1-b-D4`), `compare_natural_order`/`compare_natural_tokens`(`X1-a-D6`), `on_frame_analysis_selected`/`all` 미사용 콜백(`X2-a-D6`), `CARD_BORDER_PX`(`X2-a-D8`), `btn_clear_col_filters`/`set_column_filter_count`(`X3-a-D8`), 미사용 팔레트 토큰 6개(`X3-b-D2`), 미참조 번들 SVG `search-dark.svg`/`search-light.svg`(`X3-b-D3`), `PendingQueueList._palette`(`X4-b-D13`)
   * **낡은 주석, 중복 정의**: 기준값 이중 정의(`P4-A-D1`), `sample_points.py` 4단계 보정 주석(`P4-A-D2`), `encode_sample_predict.py` 폐기 배수 주석과 단위 상수 중복(`P4-A-D3`), `BEGIN IMMEDIATE` 중복(`X1-b-D6`), `"separate_output"` 리터럴(`X4-b-D6`), 문구 내 상수 직접 기재(`X4-c-D5`), `PreviewKeyRouter` 분기 중복(`X4-c-D7`), `column_sizing.py` 모듈 독스트링 확인(`X4-a-DD2`)
@@ -222,3 +222,17 @@
 * **(예정) 규칙 구멍 메우기**: 문서 지도(`AGENTS.md` 0절)에는 TODO.md가 들어갔으므로 남은 것은 `sync` 스킬 문서 목록에 TODO.md를 넣고, AGENTS.md 7절의 "요청하지 않은 TODO.md 수정 금지"에 "관련 모듈을 고칠 때의 동기화는 예외"를 추가하는 일
 
 > 보류: 책임 설명 문장과 완료 여부의 자동 판정은 정확도가 낮아 틀렸을 때 신뢰를 떨어뜨리므로 하지 않음. 큰 구조 변경 뒤 정기 점검으로 대신함
+
+## 9. 계획서 큐 체계 (`docs/plans/`)
+
+> 시간이 날 때 계획서를 하나씩 꺼내 처리하려고 2026-12-09에 만든 폴더 체계입니다(순서와 상태는 `docs/plans/INDEX.md`, 본문은 `docs/plans/<이름>/PLAN.md`). 첫 입주 계획은 `encode-history`이고, 기존 계획서 5개는 같은 날 `direct-encoding`(PLAN, HISTORY, MEASUREMENTS, REVIEW_6B)과 `video-engineering-policy`로 옮김
+
+* **(추후) `next-plan` 스킬 도입 검토** (2026-12-09 사용자 논의): 계획 처리 절차를 세션이 바뀌어도 같은 순서로 하게 하는 스킬. 지금은 만들지 않고 `encode-history` 하나를 폴더와 `INDEX.md`로 두세 번 돌려 본 뒤 그 경험을 옮김
+  * 만들지 않는 이유: 스킬이 없어도 같은 일을 말로 지시하면 되므로 못 하는 것은 없음. 점검 항목이 실제로 무엇인지 쓰기 전에 스킬로 굳히면 틀린 절차가 굳음
+  * 도입 효과: 세션이 바뀌어도 아래 점검이 빠지지 않게 함. 시안 필요 여부 확인, 모델 등급(Opus 필요, 불필요) 귀띔, 병합 뒤 `PLAN.md` 단계 상태와 `INDEX.md` 갱신
+  * 역할 1, `다음 계획`: `INDEX.md`에서 `ready` 중 맨 위 계획을 고름 -> 막힌 이유, 결정 대기 항목, 시안, Opus 조사 필요 여부를 점검하고 필요하면 사용자에게 먼저 알림 -> 다음 단계를 `worker-brief` 스킬로 브리프로 만들어 브리지 큐에 넣음(브리프 본문에 계획 이름과 단계 번호를 적음) -> 병합 뒤 단계 상태와 `INDEX.md` 갱신
+  * 역할 2, `계획 추가`: `docs/plans/<이름>/PLAN.md` 뼈대(머리말, 결정 상태, 단계표)를 만들고 `INDEX.md`에 한 줄 추가, 문자 규칙(한글 외 ASCII 밖 문자 금지) 점검
+  * 역할 경계: `docs/plans/`는 기능 단위의 결정과 순서, 브리지 `queue/`는 워커 브리프(단계 하나)를 맡고 두 층을 합치지 않음
+  * 도입 조건: `encode-history`를 두세 번 처리해 점검 항목이 안정되었을 때, 또는 두 번째 계획이 `ready`가 되었을 때
+  * 도입할 때 같이 할 일: 스킬 원본은 `.agents/skills/next-plan/SKILL.md`에 쓰고 `python scripts/sync_skills.py --write`로 사본 생성, `README.md` 스킬 표와 `ARCHITECTURE.md` 스킬 목록 갱신, `AGENTS.md` 0.1 문서 지도에 `docs/plans/INDEX.md` 추가(이 줄은 스킬 도입과 별개로 첫 커밋 때 넣어도 됨)
+* **(선택) `INDEX.md` 정합성 검사**: `docs/plans/` 하위 폴더와 `INDEX.md` 표의 계획 이름이 어긋나거나 표의 링크가 끊기면 실패하는 검사를 `verify_hygiene.py`나 `test_metadata_sync`에 추가. 계획이 3개 이상 쌓여 표를 손으로 맞추기 번거로워질 때 도입

@@ -4,7 +4,7 @@
 >
 > 용어: 2026-11-25 용어 전환(`0d563f1`) 뒤 화면 용어는 작업을 `인코딩`, 이 앱이 이미 처리한 영상의 재처리만 `재인코딩`으로 부름. 이 문서 본문, 8절, 11절의 `재인코딩` 표기는 전환 전 기록이며 화면 문구의 기준은 `TERMINOLOGY.md`
 >
-> 문서 구성(2026-11-26 분할): 완료 단계 명세(5.3절, 5.4절, 5.5절 완료분)와 완료 기록(13.1절, 13.3절)은 `IMPLEMENTATION_HISTORY.md`, 실측 기록(12절)은 `IMPLEMENTATION_MEASUREMENTS.md`. 3절 구현 완료 결정의 원문, 4.2절 모듈 표, 0.4절과 13.5절의 완료 이력, 11절 용어 승인 기록도 같은 문서에 있음. 옮긴 절은 번호를 그대로 유지하고, 이 문서에는 제목과 위치만 남김
+> 문서 구성(2026-11-26 분할): 완료 단계 명세(5.3절, 5.4절, 5.5절 완료분)와 완료 기록(13.1절, 13.3절)은 `docs/plans/direct-encoding/HISTORY.md`, 실측 기록(12절)은 `docs/plans/direct-encoding/MEASUREMENTS.md`. 3절 구현 완료 결정의 원문, 4.2절 모듈 표, 0.4절과 13.5절의 완료 이력, 11절 용어 승인 기록도 같은 문서에 있음. 옮긴 절은 번호를 그대로 유지하고, 이 문서에는 제목과 위치만 남김
 >
 > 대상 독자: 이 저장소에서 1~6단계를 구현하는 에이전트. 이 문서만으로 단계별 작업, 파일, 데이터 형식, 검증 기준을 정할 수 있도록 작성
 >
@@ -28,7 +28,7 @@
    - 버튼은 아이콘만, 이름은 접근성 이름과 툴팁. 색은 팔레트 토큰만
    - 설정 키 추가, 변경은 `setting` 스킬, 모듈 추가, 개명은 `sync` 스킬, 테스트는 `test` 스킬 절차
 5. 사용자 노출 새 용어는 후보 2~3개와 추천안을 제시해 승인받은 뒤 `TERMINOLOGY.md`에 추가하고 사용(`TERMINOLOGY.md`에 등록된 용어는 바로 사용)
-6. 실측 결과로 수치를 바꾸면 이 문서의 해당 결정과 `IMPLEMENTATION_MEASUREMENTS.md` 12절 기준선 결과를 함께 갱신
+6. 실측 결과로 수치를 바꾸면 이 문서의 해당 결정과 `docs/plans/direct-encoding/MEASUREMENTS.md` 12절 기준선 결과를 함께 갱신
 7. 이 문서에 없는 판단이 필요하면 추측하지 말고 선택지와 추천안을 들고 사용자에게 질문
 
 ### 0.2 GUI 구현 전 레퍼런스 요청 절차(결정 26)
@@ -60,7 +60,7 @@ GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)
 - 저장소에 넣는 비교, 통합 스크립트(`scripts/`)는 로컬 경로를 하드코딩하지 않고 인자로 받음(`AGENTS.md` 6절)
 
 ### 0.4 현재 상태 요약과 코드 지도(2026-12-03 갱신, 다음 작업 착수 전 먼저 읽기)
-- 완료: 1~6단계 전체(`5a`~`5f`, `6a`, `6b` 1차 `F1` 갱신 `5db49e8`, `6b-1` 판정 원리 탭 분리, `6b-2` 용어 사전 보강, `D0`~`D3`, `E0-B` 호환성 기준 제거, `6b` 전수 점검 및 `medium`/`low` 일괄 수정 `74c0516`). 하위 단계별 커밋과 경위는 `IMPLEMENTATION_HISTORY.md` 13.1절, 13.5절
+- 완료: 1~6단계 전체(`5a`~`5f`, `6a`, `6b` 1차 `F1` 갱신 `5db49e8`, `6b-1` 판정 원리 탭 분리, `6b-2` 용어 사전 보강, `D0`~`D3`, `E0-B` 호환성 기준 제거, `6b` 전수 점검 및 `medium`/`low` 일괄 수정 `74c0516`). 하위 단계별 커밋과 경위는 `docs/plans/direct-encoding/HISTORY.md` 13.1절, 13.5절
 - 테스트 수와 검증 트리는 `check.ps1` 출력이 기준이며 이 문서에 적지 않음
 
 - 남은 것(2026-12-03 갱신):
@@ -70,7 +70,7 @@ GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)
 - 의도적으로 열려 있는 항목: `hevc_amf`와 `hevc_qsv`는 보류(`available=False`). AV1(`av1_nvenc`, `libsvtav1`)은 `5d-5`(`920667a`)로 활성화 완료(능력 시험 실패 시 숨김). 열린 항목은 13.4절
 - 동결 파일(`frozen`): 2026-11-26 현재 `scripts/module_size_exceptions.json`의 `frozen`은 비어 있어 `main_window.py`, `video_table_view.py`도 1000줄 하드 상한만 적용. 줄 수는 그 파일과 `scripts/verify_module_size.py`가 기준
 
-- 모듈 위치(재편 뒤): 영역 패키지 `core/{encode, analysis, evaluation, settings}`, `service/encode`, `gui/{table, menus, preview, controllers, settings, help}`, 모듈은 소유 영역에 두고 영역 사이 순환이 생기거나 기반 모듈이 쓰는 경우만 계층 바로 아래(`core/`에 기반 모듈과 `app_version`, `config`, `encode_fingerprint`, `encode_tag`, `encoder_specs`, `mp4_boxes`, `mp4_xtra`, `probe_parser`, `quality_probe`, `quality_target`, `sample_points`, `smart_action`, `resolution_tiers`, `gui/`에 앱 틀). 아래 표의 모듈 이름은 파일 이름이며 위치는 [ARCHITECTURE.md](ARCHITECTURE.md) 기준
+- 모듈 위치(재편 뒤): 영역 패키지 `core/{encode, analysis, evaluation, settings}`, `service/encode`, `gui/{table, menus, preview, controllers, settings, help}`, 모듈은 소유 영역에 두고 영역 사이 순환이 생기거나 기반 모듈이 쓰는 경우만 계층 바로 아래(`core/`에 기반 모듈과 `app_version`, `config`, `encode_fingerprint`, `encode_tag`, `encoder_specs`, `mp4_boxes`, `mp4_xtra`, `probe_parser`, `quality_probe`, `quality_target`, `sample_points`, `smart_action`, `resolution_tiers`, `gui/`에 앱 틀). 아래 표의 모듈 이름은 파일 이름이며 위치는 [ARCHITECTURE.md](../../../ARCHITECTURE.md) 기준
 - 테스트는 `tests/{core, service, gui, cui, tools}` 하위 폴더에 `src` 구조를 따라 둠. 공용 도우미는 `tests/` 바로 아래. 새 모듈은 영역 패키지에 추가(`AGENTS.md` 1절)
 
 | 영역 | 모듈 | 진입점 |
@@ -92,7 +92,7 @@ GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)
 
 ### 1.1 현재 구조
 - 영상을 분석해 재인코딩 여부를 판정하고, 샤나인코더 프리셋 XML과 1:1 대응하는 분류 폴더(10개)로 파일을 옮김. 실제 인코딩은 사용자가 샤나에서 수행
-- 판정 모델: [`BitrateModelConfig`](src/core/config.py)의 `base_target_kbps = 1500`(720p 30fps H.264)에서 면적 지수 0.82, FPS 지수 0.60으로 적정 비트레이트 `B_opt`를 계산하고, 원본 비율 `r`로 과화질(`r > 1.2`), 적정, 저화질(`r < 0.8`)을 구분
+- 판정 모델: [`BitrateModelConfig`](../../../src/core/config.py)의 `base_target_kbps = 1500`(720p 30fps H.264)에서 면적 지수 0.82, FPS 지수 0.60으로 적정 비트레이트 `B_opt`를 계산하고, 원본 비율 `r`로 과화질(`r > 1.2`), 적정, 저화질(`r < 0.8`)을 구분
 - 프리셋 핵심(NVENC): 표준 `-cq:v 22`, 저화질 `-cq:v 26`, 축소 규격 8개는 `-b:v 0 -maxrate <고정값> -bufsize <2배>` + 16:9 박스 내접 `scale`. 모두 `-f mp4 -c:a copy -shanakeyframe 1 -profile:v main`
 
 ### 1.2 해결할 문제
@@ -100,7 +100,7 @@ GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)
 | 기호 | 문제 | 근거 |
 | :--- | :--- | :--- |
 | A | 22/26이 판정, 프리셋, UI에 분산 결합 | `SmartAction.ENCODE_CQ22_*`, 폴더명, `TERMINOLOGY.md` 6.3절 |
-| B | 예상 용량이 출력 품질값을 반영하지 않음 | [`evaluator.py`](src/core/evaluation/evaluator.py)가 CQ26 경로에도 같은 추정식 사용 |
+| B | 예상 용량이 출력 품질값을 반영하지 않음 | [`evaluator.py`](../../../src/core/evaluation/evaluator.py)가 CQ26 경로에도 같은 추정식 사용 |
 | C | 고정 규격 축소의 계단 손실 | 2160p->1440p 화소 55.6% 손실, `2560x1080`이 1080p 상한에서 `1920x808` |
 | D | 프리셋이 영상 특성을 못 따라감 | 10-bit -> 8-bit, MP4 비호환 트랙 손실, 프리셋은 NVENC/x265만 |
 | E | 해상도 대비 세부 묘사가 적은 영상을 놓침 | 4K 표본 3개가 1080p 왕복 SSIM 0.996 이상, 그중 2개는 4K 기준 "적정"이지만 1080p 기준 r 3.16/3.27 |
@@ -148,23 +148,23 @@ GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)
 ## 3. 확정 결정 명세
 
 각 결정의 형식: 규칙 / 초기값 / 적용 단계. 결정 번호는 다른 문서, 커밋에서 참조하므로 바꾸지 않음
-- 2026-11-26: 남은 `5d`와 이어진 결정 4, 5, 6, 8, 22, 25, 27은 원문 그대로 두고, 구현을 마친 나머지 결정의 원문은 `IMPLEMENTATION_HISTORY.md` 3절로 옮김(결정 번호와 제목 유지, 요지는 8절 표)
+- 2026-11-26: 남은 `5d`와 이어진 결정 4, 5, 6, 8, 22, 25, 27은 원문 그대로 두고, 구현을 마친 나머지 결정의 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절로 옮김(결정 번호와 제목 유지, 요지는 8절 표)
 
 ### 결정 1. 실행 구조
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 1
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 1
 
 ### 결정 2. 기준 품질과 판정 모델
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 2
-- 현행(2026-12-04 `E5` 개정): 기본 `baseline_cq` 22.0 유지(정책 문서 8절 `G1`). 원본 저화질 판정 기준(`source_opt_kbps`)은 화질 기준값과 인코더에서 분리해 기본값 22.0으로 고정하고, 과화질 판정 기준(`target_opt_kbps`)만 선택 인코더의 화질 기준값 환산을 따름(`E3-4a` `4e1f8bf`, [`calc_optimal_pair`](src/core/evaluation/quality_metrics.py)). 인코더별 `K`와 품질값 매핑은 현행 유지(12.38절, 품질 척도로 환산하면 측정값과 같은 범위). 설정창은 화질 기준값과 720p 30fps 예상 출력 비트레이트를 양방향으로 환산해 보여 주고 저장값은 `baseline_cq` 하나(`E3-4b` `6673072`)
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 2
+- 현행(2026-12-04 `E5` 개정): 기본 `baseline_cq` 22.0 유지(정책 문서 8절 `G1`). 원본 저화질 판정 기준(`source_opt_kbps`)은 화질 기준값과 인코더에서 분리해 기본값 22.0으로 고정하고, 과화질 판정 기준(`target_opt_kbps`)만 선택 인코더의 화질 기준값 환산을 따름(`E3-4a` `4e1f8bf`, [`calc_optimal_pair`](../../../src/core/evaluation/quality_metrics.py)). 인코더별 `K`와 품질값 매핑은 현행 유지(12.38절, 품질 척도로 환산하면 측정값과 같은 범위). 설정창은 화질 기준값과 720p 30fps 예상 출력 비트레이트를 양방향으로 환산해 보여 주고 저장값은 `baseline_cq` 하나(`E3-4b` `6673072`)
 
 ### 결정 3. 목표 품질값 반영 용량 추정
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 3
-- 현행(2026-12-04 `E5` 개정): 영상 스트림 예상 용량에 $2^{-\Delta/(K/\text{scale})}$와 인코더 크기 보정 계수(`ENCODER_SIZE_FACTORS`)를 곱하고, 레벨 상한(결정 25)과 최대 비트레이트(결정 6)를 상한으로 씀([`size_estimator.py`](src/core/evaluation/size_estimator.py)). 크기 보정 계수는 `hevc_nvenc` 3.25(12.39절, 제품 모델로 다시 찾은 값), `libx265` 2.56, `libx264` 2.32, `libsvtav1` 4.305(12.38절), `h264_nvenc` 2.41 유지(12.38절 측정 2.413). `E4`에서 품질값 22의 예상 용량 오차 중앙값이 모든 인코더에서 `B0` 이하(12.40절). `av1_nvenc`는 이 PC에서 열리지 않아 실측 없음(계수 1.0)
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 3
+- 현행(2026-12-04 `E5` 개정): 영상 스트림 예상 용량에 $2^{-\Delta/(K/\text{scale})}$와 인코더 크기 보정 계수(`ENCODER_SIZE_FACTORS`)를 곱하고, 레벨 상한(결정 25)과 최대 비트레이트(결정 6)를 상한으로 씀([`size_estimator.py`](../../../src/core/evaluation/size_estimator.py)). 크기 보정 계수는 `hevc_nvenc` 3.25(12.39절, 제품 모델로 다시 찾은 값), `libx265` 2.56, `libx264` 2.32, `libsvtav1` 4.305(12.38절), `h264_nvenc` 2.41 유지(12.38절 측정 2.413). `E4`에서 품질값 22의 예상 용량 오차 중앙값이 모든 인코더에서 `B0` 이하(12.40절). `av1_nvenc`는 이 PC에서 열리지 않아 실측 없음(계수 1.0)
 
 ### 결정 4. 저화질 보호 품질값
 - 3단계: 기준 + 4.0 고정(샤나 동치)
 - 5단계: $Q_{\text{protect}} = \text{clamp}(Q_{\text{base}} + K \log_2 (1/r_{\text{target}}),\ Q_{\text{base}},\ Q_{\text{base}} + \Delta_{\max})$, $\Delta_{\max}$ 초기값 6.0
-- 보호 판정 조건은 [`should_use_low_quality_preset`](src/core/evaluation/classification_policy.py) 재사용
+- 보호 판정 조건은 [`should_use_low_quality_preset`](../../../src/core/evaluation/classification_policy.py) 재사용
 - **승인 조건: 품질값은 인코더가 소수를 받는 한 반올림하지 않고 소수 그대로 계산, 적용**
   - 소수 가능: `hevc_nvenc`, `h264_nvenc`, `av1_nvenc`(`-cq`), `libx265`, `libx264`(`-crf`)
   - 정수만: `libsvtav1`(`-crf` 0~63), `hevc_amf`, `hevc_qsv`. 인코더 척도로 매핑한 뒤 마지막에만 반올림
@@ -176,7 +176,7 @@ GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)
 - 규격 축소: 8규격 + 16:9 박스(3단계부터). 최대 비트레이트는 결정 6
 - 5단계 연속 배율: $s = (r_{\text{src}}/r_{\text{low}})^{1/(2\alpha)}$, $\alpha$ = `area_scaling_exponent`. 크기는 `OUTPUT_DIM_ALIGN`(4) 배수 내림
   - 비트레이트 맞춤 후보로 현행 유지(승격하지 않음): `E1-G`에서 적용되는 표본이 2개이고 한 점 비교라 승격 기준(`fit_tier` 대비 BD-Rate -2% 이상)을 평가하지 못함(12.37절)
-- 미세 축소 가드: [`MIN_DOWNSCALE_AREA_RATIO`](src/core/resolution_tiers.py)(95%) 유지, 4단계 실측 후 변경 여부 결정
+- 미세 축소 가드: [`MIN_DOWNSCALE_AREA_RATIO`](../../../src/core/resolution_tiers.py)(95%) 유지, 4단계 실측 후 변경 여부 결정
 - 최대 해상도 기준: 기본 `short_side`, 선택 `pixel_area`, `box`(`2560x1080`에 1080p 상한: 축소 안 함 / 약 2216x932 / 1920x808)
 - 스케일러: 3단계 FFmpeg 기본, 5단계 `bicubic` 유지(12.25절 확정, `크기 조절 방식` 설정 제공)
   - `E1-G` 재측정에서도 기본 `bicubic` 유지: 축소되는 영상만의 4점 BD-Rate에서 `spline`은 `KEEP`, `lanczos`는 `SPLIT`(VMAF-NEG와 XPSNR은 이득, SSIM은 반대. `hevc_nvenc` 조정용 중앙값 -3.76%가 `video2` 한 표본을 빼면 -1.95%). 8비트 `accurate_rnd`는 용량과 화질 변화가 없어 넣지 않음(12.37절, 12.41절)
@@ -192,12 +192,12 @@ GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)
 - 적용 범위: 축소 경로(및 결정 29 B 절약 목적 샘플 예측 경로)
 - **방안 A(5단계 일반화 `maxrate`)**: 고정 규격 상한(예: 720p `2800k`)만 쓰면 사용자가 설정한 기준 비트레이트(`base_target_kbps = 1500`)보다 평균 비트레이트(예: 720p `2200kbps`)가 과투입될 수 있음. 출력 해상도와 프레임레이트 기준의 보정 목표 비트레이트(`corrected_target_kbps`, 12.17절 인코더 크기 계수 반영)에 여유 배수(초기값 `1.4`~`1.5`, 100k 올림, 규격 고정 상한을 넘지 않도록 캡핑)를 곱해 `-maxrate`와 `-bufsize`(2배)를 설정값(`base_target_kbps`)에 연동하여 산출
 - **방안 B(결정 29 B 샘플 5구간 예측 기반 추가 시간 0초 품질값 자동 상향)**: 본 인코딩 전 이미 실행하는 결정 29 B 샘플 5구간 시험 인코딩의 예측 영상 비트레이트가 목표 비트레이트(`corrected_target_kbps` x 허용 배수, 초기값 `1.15`)를 초과하면, **추가 샘플 인코딩 시간 0초**로 결정 33의 기울기 식($\Delta Q = K \log_2(\text{예측 비트레이트} / \text{목표 비트레이트})$)을 재사용해 목표 비트레이트에 맞는 품질값(CQ/CRF, 상한 `Q_base + 6.0`)으로 즉시 자동 상향한 뒤 본 인코딩을 실행
-- 현행(2026-12-04 `E5` 개정): `-maxrate`는 방안 A 산식(보정 목표 비트레이트 x `MAXRATE_HEADROOM_MULTIPLIER` 1.5, 100k 올림)과 규격 상한 중 작은 값([`general_maxrate_kbps`](src/core/quality_target.py)) 유지. 근거는 12.37절 `E1-G`: 산식만 쓰면 기준과 같아(중앙값 +0.3%/-0.1%) 실제 제한은 규격 상한이 걸고, 한 점 비교라 규칙 사이 우열을 가리지 못해 `E3-1` `KEEP`. 규격 상한이 움직임 큰 영상을 크게 깎는 점(`video9` -66%)은 곡선으로 재지 않은 약점(12.39.1절)
+- 현행(2026-12-04 `E5` 개정): `-maxrate`는 방안 A 산식(보정 목표 비트레이트 x `MAXRATE_HEADROOM_MULTIPLIER` 1.5, 100k 올림)과 규격 상한 중 작은 값([`general_maxrate_kbps`](../../../src/core/quality_target.py)) 유지. 근거는 12.37절 `E1-G`: 산식만 쓰면 기준과 같아(중앙값 +0.3%/-0.1%) 실제 제한은 규격 상한이 걸고, 한 점 비교라 규칙 사이 우열을 가리지 못해 `E3-1` `KEEP`. 규격 상한이 움직임 큰 영상을 크게 깎는 점(`video9` -66%)은 곡선으로 재지 않은 약점(12.39.1절)
 - 명령 인자: NVENC는 `-maxrate`만 쓰고 `-b:v 0`, `-bufsize`는 쓰지 않음(CQ 모드에서 무시되어 바이트가 같음, 정책 문서 2.1절 13번, `E0-A` `815ca1f`). CPU 인코더는 `-maxrate`와 `-bufsize`(2배)
 - 적용: 3단계(고정값), 5단계 `5d`(방안 A+B 결합)
 
 ### 결정 7. 키프레임과 프레임 타이밍
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 7
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 7
 - 현행(2026-12-04 `E5` 개정): 키프레임 간격 1초(`-g <round(fps)>`) 유지, `-force_key_frames`는 쓰지 않음. 2초 선택지는 인코더별 크기 절감 중앙값이 2.85~4.79%로 4% 이상인 것이 `h264_nvenc`뿐이라 추가하지 않음(12.34절 `E1-D`, 정책 문서 6.5절 `U2`). VFR 원본은 평균 fps로 환산한 프레임 수 때문에 느린 구간의 간격이 1초를 넘음(합성 표본 1.752초, 12.34절, `TODO.md` 2절)
 
 ### 결정 8. 출력 컨테이너와 스트림 보존
@@ -221,58 +221,58 @@ GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)
 - 적용: 3단계
 
 ### 결정 9. 결과 파일 처리와 재처리 방지
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 9
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 9
 
 ### 결정 10. 사후 게이트
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 10
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 10
 
 ### 결정 11. FFmpeg 확보와 능력 확인
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 11
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 11
 
 ### 결정 12. 테스트 정책
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 12
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 12
 
 ### 결정 13. 용어
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 13
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 13
 
 ### 결정 14. 디코딩 구성
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 14
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 14
 - 현행(2026-12-04 `E5` 개정): 기본 `DecodeMode.AUTO`(HEVC, AV1 원본만 `-hwaccel auto`, 나머지 CPU), 하드웨어 디코딩 실패 시 CPU로 1회 재시도. 근거는 12.9절 속도 비교와 12.33절 `E1-H`(H.264, 4K HEVC, 10비트 HEVC 표본에서 하드웨어와 CPU 디코딩의 화소 MD5 일치, 속도 이득은 4K HEVC만 약간 있어 현행 유지). AV1 원본은 표본이 없어 확인 못 함
 
 ### 결정 15. 인터레이스 원본
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 15
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 15
 
 ### 결정 16. 중지, 일시중지, 이어 하기
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 16
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 16
 
 ### 결정 17. 인코딩 중 다른 작업과 미리 보기
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 17
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 17
 
 ### 결정 18. 품질값 정밀 결정(가칭) 적용 범위
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 18
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 18
 
 ### 결정 19. 축소 손실 측정과 화질 분석 고속화
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 19
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 19
 
 ### 결정 20. 검은 띠 감지와 비대칭 포함 4면 자동 부분 크롭(`crop`) 파이프라인
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 20
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 20
 
 ### 결정 21. 다른 계획과의 순서
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 21
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 21
 
 ### 결정 22. 인코더와 장치 조합
 - 구조: 출력 코덱(H.264, HEVC, AV1) x 장치(CPU, NVIDIA, AMD, Intel)를 하나의 인코더 정의 표(4.3절)로 정의하고, 명령줄 빌더는 이 표만 참조
 - 활성화 순서
-  - 3단계: H.264/HEVC 계열 6개 중 활성 4개(`libx264`, `libx265`, `h264_nvenc`, `hevc_nvenc`). `hevc_amf`, `hevc_qsv`는 인자 미확정과 테스트 PC 장치 부재로 보류(2026-11-18 승인, 13절). 기본 인자의 근거는 4.3절 표(12.32절, 12.33절 실측)이고, 인자 목록은 골든 인자 테스트([`test_golden_args.py`](tests/core/encode/test_golden_args.py))가 고정
+  - 3단계: H.264/HEVC 계열 6개 중 활성 4개(`libx264`, `libx265`, `h264_nvenc`, `hevc_nvenc`). `hevc_amf`, `hevc_qsv`는 인자 미확정과 테스트 PC 장치 부재로 보류(2026-11-18 승인, 13절). 기본 인자의 근거는 4.3절 표(12.32절, 12.33절 실측)이고, 인자 목록은 골든 인자 테스트([`test_golden_args.py`](../../../tests/core/encode/test_golden_args.py))가 고정
   - 4단계 보정 후: AV1 계열(`av1_nvenc`, `libsvtav1`). `av1_nvenc`는 이 PC에서 열리지 않아 실측 없음(12.31절, `K` 기본 6.0, 매핑 항등, 크기 계수 1.0)
 - `h264_amf`, `h264_qsv`, `av1_amf`, `av1_qsv` 등은 표에 행만 추가하면 되도록 구조를 두되 이번 범위에서는 추가하지 않음
 - 적용: 3단계, 5단계(AV1)
 
 ### 결정 23. 재인코딩 진행 화면
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 23
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 23
 
 ### 결정 24. 샤나 환경 설정 대응 기능
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 24
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 24
 
 ### 결정 25. NVENC 레벨 상한과 품질값
 - 사실: `-level:v auto`는 해상도, fps에 맞는 레벨(4K 60fps는 5.1)을 고르고, 명시한 최대 비트레이트가 없으면 그 레벨 최대 비트레이트를 상한으로 적용. 고비트레이트 4K 60fps에서 CQ22, CQ26이 모두 약 36Mbps로 같아짐. `-b:v 0`, `-tier high`로는 안 풀리고 `-level:v 6.2` 또는 큰 `-maxrate`로 풀림(CQ22 약 84Mbps, CQ26 약 50Mbps). 상한이 풀리면 이 표본의 CQ22 결과가 원본(약 72Mbps)보다 커짐(12.5절)
@@ -282,7 +282,7 @@ GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)
 - 적용: 3단계, 4단계
 
 ### 결정 26. GUI 구현 전 레퍼런스 요청과 사전 보고
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 26
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 26
 
 ### 결정 27. VR 재생 호환성과 AI 2D->3D 변환 호환성
 - **HEVC 코덱 태그**: MP4/MOV 출력의 HEVC는 모든 인코더에서 `-tag:v hvc1`. 태그는 컨테이너 정보만 바꾸므로 영상 데이터에 영향 없음. 3단계부터 적용
@@ -300,25 +300,25 @@ GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)
 - 적용: 3단계(태그, 색 정보, 타이밍), 4단계(VR 감지, 호환성 기준), 5단계(10-bit, 잘라내기 예외)
 
 ### 결정 28. 재인코딩 태그와 재인코딩 이력(2026-11-18 사용자 결정)
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 28
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 28
 
 ### 결정 29. 결과 폐기 낭비 줄이기(2026-11-19 사용자 결정)
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 29
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 29
 
 ### 결정 30. 분석 캐시 보존과 복원 표시(2026-11-19 사용자 결정, 커밋 4a 구현 완료)
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 30
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 30
 
 ### 결정 31. 내장 미리 보기의 원본 잠금 해제(2026-11-19 사용자 결정, 커밋 4a-2 구현 완료)
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 31
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 31
 
 ### 결정 32. 외부 변경 뒤 표 갱신과 없는 파일 안내(2026-11-19 사용자 지시, 커밋 4a-2b 구현 완료)
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 32
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 32
 
 ### 결정 33. 키프레임 교정 영상의 품질값 자동 탐색(2026-11-20 사용자 결정)
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 33
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 33
 
 ### 결정 34. 프레임 정밀 화질 비교 뷰어와 내장 미리 보기 유기적 일체화(2026-11-21 사용자 결정, 2026-11-23 5단계 `5f` 확장 승인)
-- 구현 완료. 요지는 8절 표, 원문은 `IMPLEMENTATION_HISTORY.md` 3절 결정 34
+- 구현 완료. 요지는 8절 표, 원문은 `docs/plans/direct-encoding/HISTORY.md` 3절 결정 34
 
 ## 4. 아키텍처
 
@@ -344,9 +344,9 @@ flowchart LR
 - 모듈명은 `TERMINOLOGY.md` 13절 명명 규칙을 따르며, 바꾸면 `ARCHITECTURE.md` 갱신(`AGENTS.md` 5절)
 - 순수 함수(입력 -> 출력, 부작용 없음)와 프로세스 실행을 같은 모듈에 섞지 않음
 
-- 모듈별 위치와 책임의 기준은 [ARCHITECTURE.md](ARCHITECTURE.md) 모듈 맵(`tests/tools/test_metadata_sync.py`가 실제 소스와 대조). 단계별 모듈 표는 `IMPLEMENTATION_HISTORY.md` 4.2절(2026-11-26 이동, 이후 갱신하지 않음)
+- 모듈별 위치와 책임의 기준은 [ARCHITECTURE.md](../../../ARCHITECTURE.md) 모듈 맵(`tests/tools/test_metadata_sync.py`가 실제 소스와 대조). 단계별 모듈 표는 `docs/plans/direct-encoding/HISTORY.md` 4.2절(2026-11-26 이동, 이후 갱신하지 않음)
 
-- 수정 대상(주요, 이후 단계): [`config.py`](src/core/config.py), [`evaluator.py`](src/core/evaluation/evaluator.py), [`size_estimator.py`](src/core/evaluation/size_estimator.py), [`downscale_resolver.py`](src/core/evaluation/downscale_resolver.py), [`resolution_tiers.py`](src/core/resolution_tiers.py), [`models.py`](src/core/models.py), [`analysis_store.py`](src/service/analysis_store.py)(4단계 화질 분석 캐시), 설정 대화상자, 메뉴, 표 모델, `TERMINOLOGY.md`, `glossary_data.py`, `ARCHITECTURE.md`, `README.md`
+- 수정 대상(주요, 이후 단계): [`config.py`](../../../src/core/config.py), [`evaluator.py`](../../../src/core/evaluation/evaluator.py), [`size_estimator.py`](../../../src/core/evaluation/size_estimator.py), [`downscale_resolver.py`](../../../src/core/evaluation/downscale_resolver.py), [`resolution_tiers.py`](../../../src/core/resolution_tiers.py), [`models.py`](../../../src/core/models.py), [`analysis_store.py`](../../../src/service/analysis_store.py)(4단계 화질 분석 캐시), 설정 대화상자, 메뉴, 표 모델, `TERMINOLOGY.md`, `glossary_data.py`, `ARCHITECTURE.md`, `README.md`
 - Python 의존성: `psutil==7.1.3`(추가 완료, `requirements.txt`), `numpy`(4단계 실험, 미채택 시 제거)
 
 ### 4.3 인코더 정의 표(`encoder_specs.py`)
@@ -475,16 +475,16 @@ stateDiagram-v2
 - 판정이 바뀐 사례와 이유: 13.1절
 
 ### 5.3 3단계: 직접 인코딩, 샤나 동치 재현(완료 2026-11-21)
-- 완료. 구현 명세와 경위는 `IMPLEMENTATION_HISTORY.md` 5.3절(2026-11-26 이동)
+- 완료. 구현 명세와 경위는 `docs/plans/direct-encoding/HISTORY.md` 5.3절(2026-11-26 이동)
 
 ### 5.4 4단계: 측정 엔진, 화질 분석, 모델 보정, 화질 비교 뷰어(2026-11-21 계획 확립)
-- 완료. 구현 명세와 경위는 `IMPLEMENTATION_HISTORY.md` 5.4절(2026-11-26 이동)
+- 완료. 구현 명세와 경위는 `docs/plans/direct-encoding/HISTORY.md` 5.4절(2026-11-26 이동)
 
 ### 5.5 5단계: 비교 뷰어 즉시 로딩/재생 통합, 화질 분석 고속화, 검은 여백 잘라내기, 축소 자동 반영, 비트레이트 제어, FFmpeg 명령 조회 및 화질 개선(2026-11-23 개정)
 - **원칙**: `4단계 실기 후속 수정`으로 기존 버그를 모두 정리한 뒤, 사용자 지정 우선순위에 따라 **`5f` -> `5a-1`(사전 실측 대조) -> `5a-2` -> `5b` -> `5c` -> `5d` -> `5e`** 순서로 구현하고 검증함. 각 하위 단계는 `check.ps1`을 오류, 경고, 스킵 없이 통과하고 독립 커밋으로 마감하며, `main_window.py`(905줄), `video_table_view.py`(981줄), `table_model.py`(588줄)는 줄 수를 늘리지 않고 도우미/컨트롤러 모듈로 분리함
 - **하위 단계별 명세(`5f` -> `5a-1` -> `5a-2` -> `5b` -> `5c` -> `5d` -> `5e`)**
-  - 완료한 하위 단계(`5f`, `5a-1`, `5a-2`, `5b`, `5b-2`, `5c`, `5c-6a`~`5c-6d`)의 명세는 `IMPLEMENTATION_HISTORY.md` 5.5절
-  - **`5d` 축소 비트레이트 과투입 제어 및 화질 고도화**: 완료(`5d-1` 12.21절, `5d-2` `4889fb4`/`4280c06`/`e2f10d9`, `5d-3` `766c33a` 연속 배율/최대 해상도 기준/`bicubic` 유지(12.25절 확정), `5d-4` `e4dc884` 10-bit SDR 유지, `5d-5` `920667a` AV1 활성화, `5d-6` `05172bf` -> `E0-B`에서 레벨 호환성 설정 제거 및 `-level:v auto` 고정). 세부 명세와 실측 근거는 `IMPLEMENTATION_HISTORY.md`와 `IMPLEMENTATION_MEASUREMENTS.md` 12.21, 12.25절
+  - 완료한 하위 단계(`5f`, `5a-1`, `5a-2`, `5b`, `5b-2`, `5c`, `5c-6a`~`5c-6d`)의 명세는 `docs/plans/direct-encoding/HISTORY.md` 5.5절
+  - **`5d` 축소 비트레이트 과투입 제어 및 화질 고도화**: 완료(`5d-1` 12.21절, `5d-2` `4889fb4`/`4280c06`/`e2f10d9`, `5d-3` `766c33a` 연속 배율/최대 해상도 기준/`bicubic` 유지(12.25절 확정), `5d-4` `e4dc884` 10-bit SDR 유지, `5d-5` `920667a` AV1 활성화, `5d-6` `05172bf` -> `E0-B`에서 레벨 호환성 설정 제거 및 `-level:v auto` 고정). 세부 명세와 실측 근거는 `docs/plans/direct-encoding/HISTORY.md`와 `docs/plans/direct-encoding/MEASUREMENTS.md` 12.21, 12.25절
 - **수용 기준**: 6.1절 5단계 기준, 하위 단계별 단위 및 `GuiTestCase` offscreen 테스트 통과, `5a-1` 사전 실측 18/18 판정 일치 및 편당 평균 시간 2~5초 이내 확인, 비대칭/변동 검은 여백 잘라내기 및 활성 화면 기준 판정/인코딩/비교 일관성 확인, 방안 A+B 비트레이트 제어 확인, `check.ps1` 0 오류/경고/스킵
 - **완료 보고**: 하위 단계별 변경/신규 모듈, 테스트 결과, 실제 화면 확인 항목
 
@@ -492,9 +492,9 @@ stateDiagram-v2
 - **작업**
   1. **`6a` 품질값 정밀 결정 코어 및 캐시(결정 18, 완료 `aedd4a3`, `c3e4c9a`, `897268b`)**: `sample_tuner.py` 이진 탐색, 축소 비교(`[원본(크롭) 해상도 + 보호 품질값]` vs `[축소 해상도 + 기준 품질값]`), 결정 18 대상 선택, 결과 표시(G10 절차), 결과 캐시, 용어 승인
   2. **`6b` 프로젝트 최종 점검 및 `F1` 도움말 전체 최신화(완료, `5db49e8`, `6b-1` 분리, `6b-2` 용어 사전 보강, `6b` 전수 점검)**:
-     - `프로그램 안내` 탭([`help_guide_pages.py`](src/gui/help/help_guide_pages.py)): 4단계 작업 흐름, 판정표(`5d` 연속축소, 10-bit, AV1 반영), FAQ 갱신 완료
-     - `판정 원리` 탭([`help_concepts_page.py`](src/gui/help/help_concepts_page.py), [`help_concepts_rules.py`](src/gui/help/help_concepts_rules.py), [`help_concepts_cost.py`](src/gui/help/help_concepts_cost.py)): 계산식과 예시가 실제 평가 엔진(`VideoEvaluator`/`estimate_after_size_mb`)과 일치하도록 자동 동기화 테스트(`test_help_sync.py`)로 고정
-     - `용어 사전` 탭([`glossary_data.py`](src/gui/help/glossary_data.py)) 및 `고급 활용` 탭: 신규 승인 용어, 창별 단축키(`Ctrl+B` 포함) 반영 완료
+     - `프로그램 안내` 탭([`help_guide_pages.py`](../../../src/gui/help/help_guide_pages.py)): 4단계 작업 흐름, 판정표(`5d` 연속축소, 10-bit, AV1 반영), FAQ 갱신 완료
+     - `판정 원리` 탭([`help_concepts_page.py`](../../../src/gui/help/help_concepts_page.py), [`help_concepts_rules.py`](../../../src/gui/help/help_concepts_rules.py), [`help_concepts_cost.py`](../../../src/gui/help/help_concepts_cost.py)): 계산식과 예시가 실제 평가 엔진(`VideoEvaluator`/`estimate_after_size_mb`)과 일치하도록 자동 동기화 테스트(`test_help_sync.py`)로 고정
+     - `용어 사전` 탭([`glossary_data.py`](../../../src/gui/help/glossary_data.py)) 및 `고급 활용` 탭: 신규 승인 용어, 창별 단축키(`Ctrl+B` 포함) 반영 완료
 - **수용 기준**: 합성 패턴 수렴(복잡 패턴은 낮은 품질값, 정적 패턴은 높은 품질값), 탐색 시간 상한, VMAF 부재 대체, `F1` 도움말 수식/예시와 실제 평가 엔진 결과 100% 일치 테스트, `check.ps1`
 
 ### 5.7 범위 밖(후속) 및 `PyAV` vs `ffmpeg.exe` 역할 분담 원칙(2026-11-23 정리)
@@ -516,7 +516,7 @@ stateDiagram-v2
 | :--- | :--- |
 | 1 | 5.1절 수용 기준 |
 | 2 | 5.2절 수용 기준 |
-| 3 | 완료(2026-11-21). 2026-12-04 `E5` 개정: 샤나 결과와의 영상 바이트 일치와 샤나 대비 처리 시간 기준은 정책 전환으로 폐지(정책 문서 1.3절, 개정 전 원문은 `IMPLEMENTATION_HISTORY.md` 부록 A). 현행 기준 (1) 인자 변경은 골든 인자 테스트(`test_golden_args.py`)의 차이가 승인 항목의 행뿐이고 정책 문서 4.3절 판정을 통과 (2) 예상 용량 오차, 절약 목적 폐기 건수, 처리 시간이 기준선 `B0`(12.31절)보다 나빠지지 않음(`E4` 합격, 12.40절) (3) 트랙 보존 100% 또는 사유 기록 (4) 취소, 실패, 게이트 미통과 시 원본 무변경 100% |
+| 3 | 완료(2026-11-21). 2026-12-04 `E5` 개정: 샤나 결과와의 영상 바이트 일치와 샤나 대비 처리 시간 기준은 정책 전환으로 폐지(정책 문서 1.3절, 개정 전 원문은 `docs/plans/direct-encoding/HISTORY.md` 부록 A). 현행 기준 (1) 인자 변경은 골든 인자 테스트(`test_golden_args.py`)의 차이가 승인 항목의 행뿐이고 정책 문서 4.3절 판정을 통과 (2) 예상 용량 오차, 절약 목적 폐기 건수, 처리 시간이 기준선 `B0`(12.31절)보다 나빠지지 않음(`E4` 합격, 12.40절) (3) 트랙 보존 100% 또는 사유 기록 (4) 취소, 실패, 게이트 미통과 시 원본 무변경 100% |
 | 4 | 5.4절 수용 기준 |
 | 5 | 3단계 결과 대비 같은 크기에서 VMAF 같거나 높음, 같은 VMAF에서 크기 같거나 작음. 인자가 달라지므로 크기 +-3%, VMAF 차 0.5 이하 비교는 이 단계부터 적용 |
 | 6 | 5.6절 수용 기준 |
@@ -614,25 +614,25 @@ stateDiagram-v2
 
 ## 11. 용어
 
-- 화면 용어와 문구의 기준은 `TERMINOLOGY.md`와 코드. 11.1절, 11.2절의 날짜별 승인 기록(당시 문구와 기각 후보 포함)은 원문 그대로 `IMPLEMENTATION_HISTORY.md` 11절로 옮김(2026-11-26). 그 기록의 문구 일부는 이후 단계와 2026-11-25 용어 전환으로 바뀜(예: `재인코딩 진행 창 열기`는 `5c-6a`에서 `재인코딩 창 열기`로 통합)
+- 화면 용어와 문구의 기준은 `TERMINOLOGY.md`와 코드. 11.1절, 11.2절의 날짜별 승인 기록(당시 문구와 기각 후보 포함)은 원문 그대로 `docs/plans/direct-encoding/HISTORY.md` 11절로 옮김(2026-11-26). 그 기록의 문구 일부는 이후 단계와 2026-11-25 용어 전환으로 바뀜(예: `재인코딩 진행 창 열기`는 `5c-6a`에서 `재인코딩 창 열기`로 통합)
 - 새 용어 절차는 `AGENTS.md` 3절
 
 ### 11.1 승인 용어
-- `IMPLEMENTATION_HISTORY.md` 11.1절로 옮김(2026-11-26)
+- `docs/plans/direct-encoding/HISTORY.md` 11.1절로 옮김(2026-11-26)
 
 ### 11.2 보류 용어 및 5단계 신규 용어 후보
-- `IMPLEMENTATION_HISTORY.md` 11.2절로 옮김(2026-11-26)
+- `docs/plans/direct-encoding/HISTORY.md` 11.2절로 옮김(2026-11-26)
 
 ---
 
 ## 12. 0단계 기준선과 실측 결과(2026-11-18)
-- 12.1~12.19절 전체를 `IMPLEMENTATION_MEASUREMENTS.md`로 옮김(2026-11-26, 절 번호 유지). 코드 주석과 이 문서의 `12.N절` 참조는 그 문서를 가리킴
+- 12.1~12.19절 전체를 `docs/plans/direct-encoding/MEASUREMENTS.md`로 옮김(2026-11-26, 절 번호 유지). 코드 주석과 이 문서의 `12.N절` 참조는 그 문서를 가리킴
 
 ## 13. 진행 기록(2026-11-19 정리)
 - 구현 중 발견해 해결한 잔가지 문제(검사 스크립트 성능과 간헐 실패, 테스트 격리, 하단 바 레이아웃 등)의 경위는 커밋 메시지에 있으며 이 절에 남기지 않음. 이 절은 완료 커밋, 지금도 유효한 구현 규칙, 커밋 5 이월 항목, 열린 항목, 다음 작업만 둠
 
 ### 13.1 완료 커밋
-- `IMPLEMENTATION_HISTORY.md` 13.1절로 옮김(2026-11-26)
+- `docs/plans/direct-encoding/HISTORY.md` 13.1절로 옮김(2026-11-26)
 
 ### 13.2 유효한 구현 규칙과 승인된 편차
 - 인코더: 선택지는 `encoder_specs.py`에서 파생. 3단계 활성은 `libx264`, `libx265`, `h264_nvenc`, `hevc_nvenc`. `hevc_amf`, `hevc_qsv`는 인자 미확정과 장치 부재로 보류(`available=False`). AV1은 `5d-5`에서 활성화했고 능력 시험에 실패한 장치에서는 선택지에서 숨김
@@ -659,7 +659,7 @@ stateDiagram-v2
 - 5f 후속 3단계 승인 편차(2026-11-23): 세션 위치 기억의 저장 시점 판정과 경계 처리가 창 수명과 함께 있어 `video_preview_window.py`가 596줄이 됨(편의성 보완과 최소화 수명 처리 포함 633줄). 500줄은 책임 혼재 검토용 소프트 경고이고 하드 상한은 1000줄이므로 단일 용도 헬퍼 모듈로 쪼개지 않고 창에 둠(사용자 지시)
 
 ### 13.3 커밋 5로 넘긴 항목(2026-11-21 전부 완료)
-- `IMPLEMENTATION_HISTORY.md` 13.3절로 옮김(2026-11-26)
+- `docs/plans/direct-encoding/HISTORY.md` 13.3절로 옮김(2026-11-26)
 
 ### 13.4 열린 항목
 - **정책 전환(`E4`) 이관**:
@@ -678,7 +678,7 @@ stateDiagram-v2
   - **완료 구간(2026-12-03, `U6` 확정)**: `eccf941` ~ `74c0516` (`6b` 읽기 전용 17개 세션 + `E2E-1` 전수 대조 및 수정 병합으로 갈음)
   - **완료 구간(2026-12-05, `E5` 정기 통합 리뷰, 검토 담당 직접 읽음)**: `74c0516` ~ `56e41e4`의 `src` 변경 24개 파일 542줄 전체(core, service, gui 컨트롤러와 대화상자, 설정창 연동, F1). 병합 사이 상호작용(인자 판 `ENCODE_ARGS_REVISION`과 크기 계수 갱신, `calc_optimal_pair` 원본 기준 고정과 `expected_output_kbps_for_quality`, 이어 하기 `args_revision` 기본값 0)과 계층, 모듈 크기(`verify_module_size.py` 통과)를 확인. 결함은 없었고 기준 정의 중복 한 건만 `TODO.md`에 올림(`REFERENCE_OUTPUT_TARGET_KBPS`와 설정 기본 `base_target_kbps` 둘 다 1500). 읽지 않은 범위: `tests/`(+3368줄)와 `scripts/`(+2528줄, `E0-C` 측정 도구)는 브랜치별 감사와 `check.ps1`(`main` 트리 `7a720b7bf9`)로 갈음. 검토 중 `main`에서 `E3-4b` 병합 테스트 4건이 옛 계수 값으로 실패하는 것을 발견해 수정 병합(`4bab556`)
   - **완료 구간(2026-12-05, 재리뷰, 별도 읽기 전용 세션)**: `74c0516` ~ `d0730ce`의 `src` 24개, `tests` 25개, `scripts` 9개 전부(앞 리뷰가 읽지 않은 `tests`, `scripts` 포함). 지적 18건(medium 12, low 6)을 검토 담당이 코드로 확인. 앱 결함 5건(예상 출력 비트레이트 증감이 기본값에서 멈춤, F1 보호 품질값 상한 +4 표기(실제 +6), 기준 목표 비트레이트 설명 방향 반대, 기준 해상도 변경 시 720p 표기 고정, 3.25 숫자를 박은 테스트)과 측정 도구 결함 12건(시간비 점 수 비대칭, 실패 점 유효 계산, 캐시 키에 인자 없음, CAMBI 기준점, 커버 스트림 선택 등)은 수정 워커로 보냄. 기록된 판정을 뒤집는 것은 없었음(시간으로 `KEEP`된 `libx265 slow`는 12.42절 같은 점 3회 재측정으로 유지). `E4` 조기 중단 건수 비교는 12.40절에 미검증으로 표기
-- **다음 순서(2026-12-03 갱신, 전체 순서의 단일 기준)**: `6b` 상세는 [`REVIEW_PLAN_6B.md`](REVIEW_PLAN_6B.md), 정책 전환 상세는 [`VIDEO_ENGINEERING_POLICY_PLAN.md`](VIDEO_ENGINEERING_POLICY_PLAN.md)(아래 '정책 문서')
+- **다음 순서(2026-12-03 갱신, 전체 순서의 단일 기준)**: `6b` 상세는 [`docs/plans/direct-encoding/REVIEW_6B.md`](REVIEW_6B.md), 정책 전환 상세는 [`docs/plans/video-engineering-policy/PLAN.md`](../video-engineering-policy/PLAN.md)(아래 '정책 문서')
 
 | 순서 | 단계 | 작업 | 시작 조건 | 끝 조건 |
 | :---: | :--- | :--- | :--- | :--- |
@@ -693,9 +693,9 @@ stateDiagram-v2
 | 9 | 교체 | 완료(2026-12-04): `E2-0`, `E2-S`, `E3-1`~`E3-3`(유지), `E3-4a`, `E3-4b`. `E2-3`(10비트)은 `execution.ten_bit_output` 선택 설정으로 구현 완료(2026-12-05, 기본 사용 안 함, HEVC/AV1의 비-HDR 원본에만 적용, `0aa609f`, `cd8078a`) | 끝남 | 정책 문서 5.4절 공통 수용 기준 |
 | 10 | 종합과 마감 | `E4` 합격(2026-12-04, 12.40절), `E5` 문서와 F1 동기화 완료(2026-12-05), 정기 통합 리뷰 | 끝남 | 실기 확인(사람 확인 항목) |
 
-- 지휘 방법: 지금 할 일을 찾는 표와 멈춤 조건은 `REVIEW_PLAN_6B.md` 0절과 정책 문서 0절, 붙여 넣을 작업 카드는 `REVIEW_PLAN_6B.md` 8, 9절과 정책 문서 7절
+- 지휘 방법: 지금 할 일을 찾는 표와 멈춤 조건은 `docs/plans/direct-encoding/REVIEW_6B.md` 0절과 정책 문서 0절, 붙여 넣을 작업 카드는 `docs/plans/direct-encoding/REVIEW_6B.md` 8, 9절과 정책 문서 7절
 - 사용자 결정 `U1`~`U6`(정책 문서 6절): `U1`(호환성 기준 제거), `U6`(밀린 정기 리뷰를 `6b` 전수 대조로 갈음)은 2026-11-30 확정. `U2`~`U5`는 사용자가 표의 굵은 시점에 직접 정하기로 지정했으므로 운영 모드 `자동`에서도 멈춰 묻고, 준비 자료와 질문 내용은 정책 문서 6.4절 카드를 따름
 - `197`(비교 재생 60fps)은 병합 완료. 이후 비교 재생을 건드리는 큐 항목은 순서 8 실측 전에 끝내고, 실측 `B0`는 병합이 끝난 최신 `main`으로 잼
 - 순서 8 동안에는 브리지 워커, 자동 감사, `check.ps1`을 돌리지 않음
-- 지난 진행 순서와 단계별 완료 기록은 `IMPLEMENTATION_HISTORY.md` 13.5절
+- 지난 진행 순서와 단계별 완료 기록은 `docs/plans/direct-encoding/HISTORY.md` 13.5절
 - 각 하위 단계 착수 전 작업 목록 승인(0.1절 2항). 그 밖의 과제는 `TODO.md`(남은 시간 추정 1.1절, 평가 로직 2절, 저장 장치 성능 3절, 구조 개편 6절)

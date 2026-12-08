@@ -35,7 +35,7 @@ ENCODER_QUALITY_BITRATE_K: dict[str, float] = {
     "libx264": 6.9,
     "libsvtav1": 9.145,
 }
-# - 같은 VMAF 매핑 뒤에도 남는 인코더 출력 크기 편차(실제/예측 중앙값, IMPLEMENTATION_MEASUREMENTS.md 12.38절 재측정)
+# - 같은 VMAF 매핑 뒤에도 남는 인코더 출력 크기 편차(실제/예측 중앙값, docs/plans/direct-encoding/MEASUREMENTS.md 12.38절 재측정)
 # - hevc_nvenc은 레벨 상한이 없는 모델에 1회 적합한 값이라 제품 모델과 비례하지 않으므로 제품 모델 자체에서 다시 탐색한 값(12.39절)
 #   quality 22에서 실제/예상 편차 중앙값이 0.261 -> 0.205(튠 11편), 0.138 -> 0.109(홀드아웃 6편)
 ENCODER_SIZE_FACTORS: dict[str, float] = {
@@ -46,7 +46,7 @@ ENCODER_SIZE_FACTORS: dict[str, float] = {
     "libsvtav1": 4.305,
 }
 # - 8비트 SDR 원본을 10비트 색으로 저장할 때 같은 VMAF-NEG 품질에서 남는 출력 크기 비(10비트 / 8비트)
-# - IMPLEMENTATION_MEASUREMENTS.md 12.35절 BD-Rate 중앙값(hevc_nvenc -5.45~-5.5%, libx265 -9.8%, libsvtav1 -4.7%)을 1 - 절약률로 옮긴 값
+# - docs/plans/direct-encoding/MEASUREMENTS.md 12.35절 BD-Rate 중앙값(hevc_nvenc -5.45~-5.5%, libx265 -9.8%, libsvtav1 -4.7%)을 1 - 절약률로 옮긴 값
 # - 1.0은 변화 없음. 등록되지 않은 인코더와 H.264처럼 10비트 출력이 적용되지 않는 경우에 씀
 TEN_BIT_OUTPUT_SIZE_FACTORS: dict[str, float] = {
     "hevc_nvenc": 0.945,
@@ -72,7 +72,7 @@ DEFAULT_ENCODER_QUALITY_RANGE: tuple[float, float] = (0.0, 51.0)
 # - 5단계 연속 보호 품질값의 상한 차이. 초기값
 PROTECT_CQ_DELTA_MAX: float = 6.0
 # - 저화질 보호와 품질값 자동 조정이 올린 값의 절대 상한
-# - 이 위는 평균 VMAF 77.7, 최악 영상 59.6으로 보호 단계에 부족(IMPLEMENTATION_MEASUREMENTS.md 12.44절)
+# - 이 위는 평균 VMAF 77.7, 최악 영상 59.6으로 보호 단계에 부족(docs/plans/direct-encoding/MEASUREMENTS.md 12.44절)
 PROTECT_CQ_ABSOLUTE_MAX: float = 40.0
 # - 화질 분석 왕복 측정과 품질값 정밀 결정이 공유하는 목표 화질 기준(12.17절 승인)
 ROUNDTRIP_VMAF_THRESHOLD: float = 98.0

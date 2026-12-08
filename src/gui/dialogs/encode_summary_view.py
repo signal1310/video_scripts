@@ -38,8 +38,9 @@ from src.core.encode.encode_summary import (
     delta_text,
     designation_caution_line,
     designation_counts,
-    designation_line,
+    designation_saving_line,
     designation_summary_line,
+    designation_transform_line,
     done_badge,
     done_count,
     final_speed_text,
@@ -49,6 +50,7 @@ from src.core.encode.encode_summary import (
     status_counts,
     target_count,
     target_line,
+    transform_breakdown_tip,
 )
 from src.core.encode_tag import ENCODE_TAG_MODE_HIDDEN, ENCODE_TAG_MODE_OFF, ENCODE_TAG_MODE_VISIBLE
 from src.core.models import VideoEvaluation
@@ -108,6 +110,9 @@ BRIEF_ENCODER_TIP: str = (
 )
 SETTINGS_CHIP_TIP: str = "환경 설정의 인코딩 탭을 엽니다."
 DESIGNATION_SUMMARY_TIP: str = "이번 배치 대상을 용량 절약과 변환 우선으로 나눈 개수입니다."
+DESIGNATION_SAVING_TIP: str = (
+    "용량 절약이 목적인 대상입니다. 결과가 원본보다 작을 때만 배치하고, 크면 원본을 그대로 둡니다."
+)
 ATTENTION_ACCESSIBLE_NAME: str = "결과 탭 열기"
 ATTENTION_TIP: str = "결과 탭으로 이동해 주의가 필요한 영상을 확인합니다."
 RESULT_TAB_ICON: str = "file-text"
@@ -157,7 +162,8 @@ class EncodeSummaryView(QWidget):
             self.brief_net_value,
             self.brief_target_line,
             self.brief_encoder_line,
-            self.designation_line,
+            self.designation_saving_line,
+            self.designation_transform_line,
             self.designation_caution,
             self.btn_settings,
         ) = self._build_brief_card()
@@ -257,8 +263,10 @@ class EncodeSummaryView(QWidget):
         banner.setVisible(False)
         return banner, icon, text, button
 
-    def _build_brief_card(self) -> tuple[QFrame, QFrame, QLabel, QLabel, QLabel, QLabel, QLabel, QLabel, QPushButton]:
-        """배치 요약 카드. 제목 줄 아래 한 줄에 강조 타일 하나와 보조 두 줄을 나란히 둠"""
+    def _build_brief_card(self) -> tuple[
+        QFrame, QFrame, QLabel, QLabel, QLabel, QLabel, QLabel, QLabel, QLabel, QPushButton
+    ]:
+        """배치 요약 카드. 제목 줄 아래 한 줄에 강조 타일 하나와 보조 줄 묶음을 나란히 둠"""
         card = QFrame(self)
         card.setObjectName("EncodeBriefCard")
         # - 카드가 세로로 늘어나지 않고 내용 높이(sizeHint)를 유지하도록 최대 크기로 둠
@@ -291,7 +299,8 @@ class EncodeSummaryView(QWidget):
         lines.setSpacing(2)
         target_line_label = self._brief_secondary(label_parent=card, tip=BRIEF_TARGET_TIP)
         encoder_line_label = self._brief_secondary(label_parent=card, tip=BRIEF_ENCODER_TIP)
-        designation_label = self._brief_secondary(label_parent=card, tip=DESIGNATION_SUMMARY_TIP)
+        saving_line_label = self._brief_secondary(label_parent=card, tip=DESIGNATION_SAVING_TIP)
+        transform_line_label = self._brief_secondary(label_parent=card, tip=DESIGNATION_SUMMARY_TIP)
         designation_caution = QLabel(card)
         designation_caution.setObjectName("EncodeBriefCaution")
         designation_caution.setWordWrap(True)
@@ -300,7 +309,8 @@ class EncodeSummaryView(QWidget):
         lines.addStretch(1)
         lines.addWidget(target_line_label)
         lines.addWidget(encoder_line_label)
-        lines.addWidget(designation_label)
+        lines.addWidget(saving_line_label)
+        lines.addWidget(transform_line_label)
         lines.addWidget(designation_caution)
         lines.addStretch(1)
         content.addWidget(tile, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -313,7 +323,8 @@ class EncodeSummaryView(QWidget):
             net_value,
             target_line_label,
             encoder_line_label,
-            designation_label,
+            saving_line_label,
+            transform_line_label,
             designation_caution,
             btn_settings,
         )
@@ -486,8 +497,14 @@ class EncodeSummaryView(QWidget):
         counts = designation_counts(evaluations)
         self._designation_tip_suffix = designation_summary_line(counts)
         self._apply_target_tip()
-        self.designation_line.setText(designation_line(counts))
-        self.designation_line.setVisible(bool(designation_line(counts)))
+        saving = designation_saving_line(counts)
+        self.designation_saving_line.setText(saving)
+        self.designation_saving_line.setVisible(bool(saving) and counts.transform > 0)
+        transform = designation_transform_line(counts)
+        self.designation_transform_line.setText(transform)
+        self.designation_transform_line.setToolTip(transform_breakdown_tip(counts))
+        # - 변환 우선이 없으면 두 줄을 모두 숨겨 예전 카드 모습 그대로 둠
+        self.designation_transform_line.setVisible(bool(transform))
         caution = designation_caution_line(counts)
         self.designation_caution.setText(caution)
         self.designation_caution.setVisible(bool(caution))

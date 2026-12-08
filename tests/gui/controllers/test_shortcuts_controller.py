@@ -114,7 +114,16 @@ class PopupMenuTests(unittest.TestCase):
         self.assertIsNone(self.controller.popup_manual_target_menu())
         self.assertIsNone(self.controller.popup_scale_algorithm_menu())
 
-    def test_scale_algorithm_popup_forwards_the_chosen_value(self) -> None:
+    def test_manual_target_popup_shows_the_encode_designation_items_on_top(self) -> None:
+        """직접 지정 팝업이 인코딩 지정, 인코딩 제외를 맨 위 최상위 항목으로 보여 주는지 검증"""
+        from src.gui.menus.manual_target_menu import ENCODE_DESIGNATION_LABEL, ENCODE_EXCLUDE_LABEL
+
+        menu = self._popup("popup_manual_target_menu")
+        texts = [action.text() for action in menu.actions() if not action.isSeparator()]
+        self.assertEqual(texts[:2], [ENCODE_DESIGNATION_LABEL, ENCODE_EXCLUDE_LABEL])
+        self.assertTrue(menu.actions()[0].isCheckable())
+
+
         """크기 조절 방식 팝업이 선택 값을 등록된 지정 처리 함수로 넘기는지 검증"""
         applied: list[tuple[list[VideoEvaluation], str | None]] = []
         set_scale_algorithm_applier(lambda evals, value: applied.append((evals, value)))

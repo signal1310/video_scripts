@@ -134,11 +134,11 @@ class ManualTargetMenuTests(unittest.TestCase):
         self.assertIn("인코딩 제외", MANUAL_TARGET_CLEAR_ALL_TIP)
 
     def test_encode_designation_action_id_has_no_default_key(self) -> None:
-        """인코딩 지정 명령이 단축키 목록에 ID 전용으로 등록되고 기본 키는 없음"""
+        """인코딩 지정 명령이 `인코딩 대상 지정` 그룹에 ID를 유지한 채 기본 키 없이 등록되는지 검증"""
         from src.core.settings.shortcuts import DEFAULT_SHORTCUTS, SHORTCUT_SPEC_BY_ID
 
         spec = SHORTCUT_SPEC_BY_ID["manual_target.encode"]
-        self.assertEqual(spec.group_key, "manual_target")
+        self.assertEqual(spec.group_key, "encode_designation")
         self.assertEqual(DEFAULT_SHORTCUTS["manual_target.encode"], "")
 
     def test_scale_algorithm_open_menu_spec_has_no_default_key(self) -> None:
@@ -200,6 +200,47 @@ class ManualTargetMenuTests(unittest.TestCase):
             a.text().split("\t")[0] for a in compare_menu.actions() if a.isChecked()
         ]
         self.assertEqual(checked, [MANUAL_TARGET_AUTO_LABEL])
+
+    def test_fill_keeps_one_separator_before_the_tiers(self) -> None:
+        """인코딩 지정/제외를 담아도, 빼도 규격 묶음 앞에 구분선이 한 번만 들어가는지 검증"""
+        for include in (True, False):
+            menu = QMenu()
+            self.addCleanup(menu.deleteLater)
+            fill_manual_target_menu(
+                menu,
+                [make_eval()],
+                lambda _value: None,
+                include_encode_designation=include,
+            )
+            pattern = [action.isSeparator() for action in menu.actions()]
+            self.assertEqual(pattern.count(True), 1, include)
+            first_tier = next(
+                index for index, action in enumerate(menu.actions()) if action.text().startswith("4K")
+            )
+            self.assertTrue(pattern[first_tier - 1])
+
+    def test_auto_tooltip_notes_that_a_resolution_replaces_the_designations(self) -> None:
+        """인코딩 지정/제외가 하위 메뉴 밖에 있을 때 `자동` 툴팁이 대체 관계를 알리는지 검증"""
+        from src.gui.menus.manual_target_menu import MANUAL_TARGET_MENU_TIP
+
+        menu = QMenu()
+        self.addCleanup(menu.deleteLater)
+        fill_manual_target_menu(
+            menu,
+            [make_eval()],
+            lambda _value: None,
+            include_encode_designation=False,
+            note_encode_replacement=True,
+        )
+        auto = next(action for action in menu.actions() if action.text() == MANUAL_TARGET_AUTO_LABEL)
+        self.assertEqual(auto.toolTip(), MANUAL_TARGET_MENU_TIP)
+        plain = QMenu()
+        self.addCleanup(plain.deleteLater)
+        fill_manual_target_menu(plain, [make_eval()], lambda _value: None)
+        plain_auto = next(
+            action for action in plain.actions() if action.text() == MANUAL_TARGET_AUTO_LABEL
+        )
+        self.assertNotEqual(plain_auto.toolTip(), MANUAL_TARGET_MENU_TIP)
 
     def test_fill_adds_candidate_and_clear_entries(self) -> None:
         menu = QMenu()

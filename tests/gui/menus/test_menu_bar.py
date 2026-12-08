@@ -233,7 +233,14 @@ class MainMenuControllerEncodeTests(unittest.TestCase):
         assert encode_menu is not None
         self.assertEqual(
             [action.text() for action in encode_menu.actions() if not action.isSeparator()],
-            ["인코딩 창 열기", "출력 해상도 지정", "크기 조절 방식 지정", "직접 지정 모두 해제"],
+            [
+                "인코딩 창 열기",
+                "인코딩 지정",
+                "인코딩 제외",
+                "출력 해상도 지정",
+                "크기 조절 방식 지정",
+                "직접 지정 모두 해제",
+            ],
         )
         file_menu = texts["파일(&F)"]
         assert file_menu is not None
@@ -270,5 +277,36 @@ class MainMenuControllerEncodeTests(unittest.TestCase):
             [action.text() for action in actions],
         )
 
+    def test_opening_the_encode_menu_syncs_the_designation_items(self) -> None:
+        """인코딩 메뉴를 열면 선택 행 값에 맞춰 인코딩 지정, 인코딩 제외 체크 상태를 다시 맞추는지 검증"""
+        from src.core.resolution_tiers import ENCODE_EXCLUDE_KEY
+
+        callbacks = make_menu_callbacks()
+        callbacks.get_selected_evaluations = lambda: [
+            make_eval(video=make_video(filename="a.mp4"), manual_target=ENCODE_EXCLUDE_KEY)
+        ]
+        window = QMainWindow()
+        self.addCleanup(window.deleteLater)
+        controller = MainMenuController(window, callbacks)
+        encode_menu = next(
+            action.menu()
+            for action in menu_bar_of(window).actions()
+            if action.text() == "인코딩(&N)"
+        )
+        assert encode_menu is not None
+        encode_menu.aboutToShow.emit()
+        items = {
+            action.text(): action
+            for action in encode_menu.actions()
+            if action.text() in ("인코딩 지정", "인코딩 제외")
+        }
+        self.assertTrue(items["인코딩 제외"].isChecked())
+        self.assertFalse(items["인코딩 지정"].isChecked())
+        # - 컨트롤러가 살아 있는 동안 메뉴 액션이 같은 객체를 가리킴
+        self.assertIsNotNone(controller.menu_bar)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+

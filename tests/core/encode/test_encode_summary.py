@@ -19,8 +19,9 @@ from src.core.encode.encode_summary import (
     delta_text,
     designation_caution_line,
     designation_counts,
-    designation_line,
+    designation_saving_line,
     designation_summary_line,
+    designation_transform_line,
     done_badge,
     done_count,
     final_speed_text,
@@ -32,8 +33,9 @@ from src.core.encode.encode_summary import (
     status_counts,
     target_count,
     target_line,
+    transform_breakdown_tip,
 )
-from src.core.resolution_tiers import ENCODE_EXCLUDE_KEY
+from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY, ENCODE_EXCLUDE_KEY
 from src.core.smart_action import SmartAction
 from tests._factories import make_eval, make_video
 
@@ -215,10 +217,11 @@ class DesignationCountTests(unittest.TestCase):
         self.assertFalse(is_transform_target(excluded))
         counts = designation_counts([excluded])
         self.assertEqual((counts.transform, counts.saving), (0, 1))
-        self.assertEqual(designation_line(counts), "")
+        self.assertEqual(designation_transform_line(counts), "")
+        self.assertEqual(counts.breakdown, ())
 
     def test_lines_show_the_split_the_designation_and_the_caution(self) -> None:
-        """대상 줄과 직접 지정 줄, 주의 줄 문구를 만들고 대상이 없으면 빈 문자열로 둠"""
+        """대상 줄과 두 지정 줄, 주의 줄 문구를 만들고 대상이 없으면 빈 문자열로 둠"""
         counts = designation_counts(
             [
                 make_eval(video=make_video(filename="a.mp4")),
@@ -226,11 +229,20 @@ class DesignationCountTests(unittest.TestCase):
             ]
         )
         self.assertEqual(designation_summary_line(counts), "전체 인코딩 대상: 2개 (용량 절약 1개, 변환 우선 1개)")
-        self.assertEqual(designation_line(counts), "직접 지정 / 변환 우선 1개")
+        self.assertEqual(
+            designation_saving_line(counts),
+            "용량 절약 1개, 원본보다 작아질 때만 배치합니다",
+        )
+        self.assertEqual(
+            designation_transform_line(counts),
+            "변환 우선 1개, 용량이 늘 수 있습니다 (최대 +30%까지 배치)",
+        )
         self.assertEqual(designation_caution_line(counts), "")
         empty = designation_counts([])
         self.assertEqual(designation_summary_line(empty), "전체 인코딩 대상: 0개 (용량 절약 0개, 변환 우선 0개)")
-        self.assertEqual(designation_line(empty), "")
+        self.assertEqual(designation_saving_line(empty), "")
+        self.assertEqual(designation_transform_line(empty), "")
+        self.assertEqual(transform_breakdown_tip(empty), "")
         self.assertEqual(designation_caution_line(empty), "")
         designated = designation_counts(
             [
@@ -245,6 +257,88 @@ class DesignationCountTests(unittest.TestCase):
             designation_caution_line(designated),
             "⚠ 이미 인코딩한 영상 1개 포함 (직접 지정으로 대상에 들어감)",
         )
+        # - 변환 우선만 있으면 용량 절약 줄은 숨김
+        self.assertEqual(designation_saving_line(designated), "")
+        self.assertEqual(designation_transform_line(designated), "변환 우선 1개, 용량이 늘 수 있습니다 (최대 +30%까지 배치)")
+
+    def test_surge_percent_comes_from_the_gate_ratio(self) -> None:
+        """변환 우선 줄의 상한 퍼센트를 게이트 상수에서 만드는지 검증"""
+        from src.core.encode.encode_gate import TRANSFORM_SIZE_SURGE_RATIO
+
+        counts = designation_counts(
+            [make_eval(video=make_video(filename="m.mp4"), smart_action=SmartAction.ENCODE_MANUAL)]
+        )
+        percent = round((TRANSFORM_SIZE_SURGE_RATIO - 1) * 100)
+        self.assertIn(f"최대 +{percent}%까지 배치", designation_transform_line(counts))
+
+    def test_breakdown_names_each_transform_purpose(self) -> None:
+        """변환 우선 내역이 게이트 목적별 이름과 개수로 나뉘는지 검증"""
+        designated = make_eval(
+            video=make_video(filename="d.mp4"),
+            smart_action=SmartAction.ENCODE_MANUAL,
+            manual_target=ENCODE_DESIGNATION_KEY,
+        )
+        active_frame = make_eval(
+            video=make_video(filename="a.mp4"),
+            smart_action=SmartAction.ENCODE_DOWNSCALE,
+            manual_active_frame_applied=True,
+        )
+        keyframe = make_eval(
+            video=make_video(filename="k.mp4"),
+            smart_action=SmartAction.ENCODE_OPT_KF,
+            is_keyframe_exceeded=True,
+        )
+        compat = make_eval(
+            video=make_video(filename="c.mp4"), smart_action=SmartAction.ENCODE_COMPAT
+        )
+        counts = designation_counts([designated, active_frame, keyframe, compat])
+        self.assertEqual(counts.transform, 4)
+        self.assertEqual(
+            counts.breakdown,
+            (
+                ("인코딩 지정", 1),
+                ("사용자 지정 활성 화면 자르기", 1),
+                ("키프레임 교정", 1),
+                ("코덱 호환", 1),
+            ),
+        )
+        self.assertEqual(
+            transform_breakdown_tip(counts),
+            "변환 우선 4개 내역 (목적 기준)\n"
+            "인코딩 지정 1개\n"
+            "사용자 지정 활성 화면 자르기 1개\n"
+            "키프레임 교정 1개\n"
+            "코덱 호환 1개",
+        )
+
+    def test_breakdown_omits_zero_items_and_skips_excluded_rows(self) -> None:
+        """0개 항목은 빼고, 인코딩 제외 행은 내역에 넣지 않는지 검증"""
+        designated = make_eval(
+            video=make_video(filename="d.mp4"),
+            smart_action=SmartAction.ENCODE_MANUAL,
+            manual_target=ENCODE_DESIGNATION_KEY,
+        )
+        excluded = make_eval(
+            video=make_video(filename="x.mp4"),
+            smart_action=SmartAction.PASS_MANUAL_EXCLUDE,
+            manual_target=ENCODE_EXCLUDE_KEY,
+        )
+        counts = designation_counts([designated, excluded])
+        self.assertEqual(counts.breakdown, (("인코딩 지정", 1),))
+        self.assertEqual(
+            transform_breakdown_tip(counts), "변환 우선 1개 내역 (목적 기준)\n인코딩 지정 1개"
+        )
+
+    def test_keyframe_exceeded_designation_counts_as_keyframe_fix(self) -> None:
+        """키프레임이 초과된 인코딩 지정 행은 목적 함수의 키프레임 우선 규칙으로 키프레임 교정으로 셈"""
+        exceeded = make_eval(
+            video=make_video(filename="k.mp4"),
+            smart_action=SmartAction.ENCODE_MANUAL,
+            manual_target=ENCODE_DESIGNATION_KEY,
+            is_keyframe_exceeded=True,
+        )
+        counts = designation_counts([exceeded])
+        self.assertEqual(counts.breakdown, (("키프레임 교정", 1),))
 
 
 if __name__ == "__main__":

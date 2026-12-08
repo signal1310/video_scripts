@@ -12,7 +12,9 @@ from src.core.settings.shortcuts import COMPARE_MENU_TEXT, RESET_COLUMNS_TEXT
 from src.gui.menus.manual_target_menu import (
     MANUAL_TARGET_CLEAR_ALL_LABEL,
     MANUAL_TARGET_CLEAR_ALL_TIP,
+    MANUAL_TARGET_MENU_TIP,
     MANUAL_TARGET_MENU_TITLE,
+    build_encode_designation_actions,
     fill_manual_target_menu,
     menu_text,
 )
@@ -357,15 +359,29 @@ def show_row_context_menu(
         )
 
     menu.addSeparator()
+    designation_actions = build_encode_designation_actions(
+        menu, targets, lambda value: view.set_manual_target_for(targets, value)
+    )
+    for act in designation_actions.values():
+        menu.addAction(act)
+    menu.addSeparator()
     manual_target_menu = menu.addMenu(
         get_icon(_MANUAL_TARGET_ICON, palette=p, size=_MENU_ICON_SIZE), MANUAL_TARGET_MENU_TITLE
     )
     assert manual_target_menu is not None
+    # - 인코딩 지정/제외가 이 하위 메뉴 밖으로 나갔으므로 해상도 선택이 그 값을 대체한다는 안내를 메뉴 항목 툴팁에 붙임
+    manual_target_menu.setToolTipsVisible(True)
+    target_menu_action = manual_target_menu.menuAction()
+    assert target_menu_action is not None
+    target_menu_action.setToolTip(MANUAL_TARGET_MENU_TIP)
+    target_menu_action.setStatusTip(MANUAL_TARGET_MENU_TIP)
     fill_manual_target_menu(
         manual_target_menu,
         targets,
         lambda value: view.set_manual_target_for(targets, value),
         on_apply_candidates=lambda: view.table_model.apply_frame_analysis_candidates(targets),
+        include_encode_designation=False,
+        note_encode_replacement=True,
     )
     scale_algorithm_menu = menu.addMenu(
         get_icon(_SCALE_ALGORITHM_ICON, palette=p, size=_MENU_ICON_SIZE),

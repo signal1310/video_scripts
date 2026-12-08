@@ -17,12 +17,16 @@ from src.core.encode.encode_batch_book import (
     STATUS_RUNNING,
     STATUS_SKIPPED,
 )
-from src.core.encode.encode_gate import GatePurpose, purpose_for_evaluation
+from src.core.encode.encode_gate import (
+    TRANSFORM_SIZE_SURGE_RATIO,
+    GatePurpose,
+    purpose_for_evaluation,
+)
 from src.core.encode.encode_progress_values import saved_summary_text, size_text
 from src.core.encode.encode_state import EncodeState
 from src.core.models import VideoEvaluation
 from src.core.quality_target import format_cq_value
-from src.core.resolution_tiers import ENCODE_EXCLUDE_KEY
+from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY, ENCODE_EXCLUDE_KEY
 
 BRIEF_TITLE: str = "배치 요약"
 BRIEF_NET_CAPTION: str = "예상 순 절약"
@@ -48,9 +52,18 @@ ATTENTION_DETAIL_TEMPLATE: str = "{status} {count}"
 DONE_BADGE_TEMPLATE: str = "{done}/{total}개 완료"
 SAVING_COUNT_NAME: str = "용량 절약"
 TRANSFORM_COUNT_NAME: str = "변환 우선"
-DESIGNATION_LINE_TEMPLATE: str = "직접 지정 / 변환 우선 {count}개"
+SAVING_LINE_TEMPLATE: str = "{name} {count}개, 원본보다 작아질 때만 배치합니다"
+TRANSFORM_LINE_TEMPLATE: str = "{name} {count}개, 용량이 늘 수 있습니다 (최대 +{percent}%까지 배치)"
+# - 변환 우선 내역의 항목 이름. 항목이 0개면 그 줄을 빼므로 게이트 목적을 이 순서로만 나열
+TRANSFORM_ITEM_ENCODE: str = "인코딩 지정"
+TRANSFORM_ITEM_ACTIVE_FRAME: str = "사용자 지정 활성 화면 자르기"
+TRANSFORM_ITEM_KEYFRAME: str = "키프레임 교정"
+TRANSFORM_ITEM_COMPAT: str = "코덱 호환"
+TRANSFORM_BREAKDOWN_TITLE: str = "변환 우선 {count}개 내역 (목적 기준)"
+TRANSFORM_BREAKDOWN_ITEM_TEMPLATE: str = "{item} {count}개"
 DESIGNATION_CAUTION_TEMPLATE: str = "⚠ 이미 인코딩한 영상 {count}개 포함 (직접 지정으로 대상에 들어감)"
 FINAL_SPEED_TEMPLATE: str = "총 소요 {elapsed}, 평균 {average}"
+_TRANSFORM_SURGE_PERCENT: int = round((TRANSFORM_SIZE_SURGE_RATIO - 1) * 100)
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,12 +191,14 @@ class DesignationCounts:
 
     - transform은 절약 선별을 거치지 않은 직접 지정(인코딩 지정, 사용자 지정 활성 화면) 대상
     - already_designated는 그 가운데 인코딩 표식이 있어 원래 보존 판정이었던 영상 수
+    - breakdown은 변환 우선 대상을 게이트 목적별 이름과 개수로 나눈 것. 0개 항목은 넣지 않음
     """
 
     total: int
     saving: int
     transform: int
     already_designated: int
+    breakdown: tuple[tuple[str, int], ...] = ()
 
 
 def is_transform_target(evaluation: VideoEvaluation) -> bool:
@@ -205,6 +220,45 @@ def is_transform_target(evaluation: VideoEvaluation) -> bool:
     )
 
 
+def transform_item_name(evaluation: VideoEvaluation, purpose: GatePurpose) -> str:
+    """변환 우선 대상 하나를 내역 이름으로 바꿈
+
+    - 키프레임 초과는 판정 종류와 무관하게 keyframe 우선이므로 `키프레임 교정`으로 셈
+    - 변환 우선 목적의 인코딩 지정은 `인코딩 지정`, 사용자 지정 활성 화면은 `활성 화면 자르기`
+    """
+    if purpose is GatePurpose.KEYFRAME_FIX:
+        return TRANSFORM_ITEM_KEYFRAME
+    if purpose is GatePurpose.COMPAT:
+        return TRANSFORM_ITEM_COMPAT
+    if evaluation.manual_target == ENCODE_DESIGNATION_KEY:
+        return TRANSFORM_ITEM_ENCODE
+    return TRANSFORM_ITEM_ACTIVE_FRAME
+
+
+def transform_breakdown(evaluations: Sequence[VideoEvaluation]) -> tuple[tuple[str, int], ...]:
+    """변환 우선 대상을 게이트 목적별 이름과 개수로 나눔. 0개 항목은 빼고 고정 순서로 돌려줌
+
+    - `직접 지정 / 변환 우선` 줄의 툴팁 내역이며, 인코딩 제외처럼 변환 우선이 아닌 행은 세지 않음
+    """
+    order = (
+        TRANSFORM_ITEM_ENCODE,
+        TRANSFORM_ITEM_ACTIVE_FRAME,
+        TRANSFORM_ITEM_KEYFRAME,
+        TRANSFORM_ITEM_COMPAT,
+    )
+    counts = dict.fromkeys(order, 0)
+    for ev in evaluations:
+        if not is_transform_target(ev):
+            continue
+        purpose = purpose_for_evaluation(
+            ev.smart_action,
+            ev.is_keyframe_exceeded,
+            manual_active_frame_applied=ev.manual_active_frame_applied,
+        )
+        counts[transform_item_name(ev, purpose)] += 1
+    return tuple((name, counts[name]) for name in order if counts[name] > 0)
+
+
 def designation_counts(evaluations: Sequence[VideoEvaluation]) -> DesignationCounts:
     """대상 목록을 용량 절약과 변환 우선으로 나눠 셈(제안 2.4절)
 
@@ -217,6 +271,7 @@ def designation_counts(evaluations: Sequence[VideoEvaluation]) -> DesignationCou
         saving=len(evaluations) - transform,
         transform=transform,
         already_designated=already,
+        breakdown=transform_breakdown(evaluations),
     )
 
 
@@ -225,11 +280,37 @@ def designation_summary_line(counts: DesignationCounts) -> str:
     return f"전체 인코딩 대상: {counts.total}개 ({SAVING_COUNT_NAME} {counts.saving}개, {TRANSFORM_COUNT_NAME} {counts.transform}개)"
 
 
-def designation_line(counts: DesignationCounts) -> str:
-    """직접 지정으로 절약 선별을 건너뛴 대상 줄 문구. 없으면 빈 문자열"""
+def designation_saving_line(counts: DesignationCounts) -> str:
+    """용량 절약 대상 줄 문구. 대상이 없으면 빈 문자열"""
+    if counts.saving <= 0:
+        return ""
+    return SAVING_LINE_TEMPLATE.format(name=SAVING_COUNT_NAME, count=counts.saving)
+
+
+def designation_transform_line(counts: DesignationCounts) -> str:
+    """변환 우선 대상 줄 문구. 결과가 늘 수 있다는 상한을 게이트 상수에서 만듦. 대상이 없으면 빈 문자열"""
     if counts.transform <= 0:
         return ""
-    return DESIGNATION_LINE_TEMPLATE.format(count=counts.transform)
+    return TRANSFORM_LINE_TEMPLATE.format(
+        name=TRANSFORM_COUNT_NAME,
+        count=counts.transform,
+        percent=_TRANSFORM_SURGE_PERCENT,
+    )
+
+
+def transform_breakdown_tip(counts: DesignationCounts) -> str:
+    """변환 우선 줄 툴팁: 제목과 0개가 아닌 내역을 한 줄에 하나씩. 변환 우선이 없으면 빈 문자열
+
+    - 제목에 `목적 기준`을 적어, 키프레임 초과 행이 인코딩 지정이어도 키프레임 교정으로 세는 기준을 밝힘
+    """
+    if counts.transform <= 0:
+        return ""
+    lines = [TRANSFORM_BREAKDOWN_TITLE.format(count=counts.transform)]
+    lines.extend(
+        TRANSFORM_BREAKDOWN_ITEM_TEMPLATE.format(item=name, count=count)
+        for name, count in counts.breakdown
+    )
+    return "\n".join(lines)
 
 
 def designation_caution_line(counts: DesignationCounts) -> str:

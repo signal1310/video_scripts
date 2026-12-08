@@ -16,6 +16,7 @@ from src.core.encode.encode_progress_values import ResultRow
 from src.core.encode.encode_state import EncodeState
 from src.core.encode.encode_summary import BRIEF_NET_CAPTION
 from src.core.encode_tag import ENCODE_TAG_MODE_HIDDEN, ENCODE_TAG_MODE_OFF, ENCODE_TAG_MODE_VISIBLE
+from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY
 from src.gui.dialogs.encode_summary_view import (
     BRIEF_ENCODER_TIP,
     BRIEF_NET_TIP,
@@ -174,7 +175,7 @@ class EncodeSummaryViewTests(unittest.TestCase):
         self.assertEqual(self.view.brief_encoder_line.text(), "HEVC (NVENC), 화질 기준값 28.0")
 
     def test_designation_lines_split_targets_and_hide_when_empty(self) -> None:
-        """직접 지정 대상이 있으면 직접 지정 줄을, 표식이 섞였으면 주의 줄을 보이고 없으면 숨김"""
+        """직접 지정 대상이 있으면 용량 절약, 변환 우선 두 줄을, 표식이 섞였으면 주의 줄을 보이고 없으면 모두 숨김"""
         from src.core.smart_action import SmartAction
 
         plain = make_eval(
@@ -185,6 +186,7 @@ class EncodeSummaryViewTests(unittest.TestCase):
         manual = make_eval(
             video=make_video(filename="manual.mp4", width=1920, height=1080, has_encode_tag=True),
             smart_action=SmartAction.ENCODE_MANUAL,
+            manual_target=ENCODE_DESIGNATION_KEY,
             encoded_evidence=True,
         )
         settings = EncodeSettings.from_config(ClassifierConfig())
@@ -200,10 +202,19 @@ class EncodeSummaryViewTests(unittest.TestCase):
         )
         self.view.set_plan(plan)
         self.assertEqual(
-            self.view.designation_line.text(),
-            "직접 지정 / 변환 우선 1개",
+            self.view.designation_saving_line.text(),
+            "용량 절약 1개, 원본보다 작아질 때만 배치합니다",
         )
-        self.assertFalse(self.view.designation_line.isHidden())
+        self.assertFalse(self.view.designation_saving_line.isHidden())
+        self.assertEqual(
+            self.view.designation_transform_line.text(),
+            "변환 우선 1개, 용량이 늘 수 있습니다 (최대 +30%까지 배치)",
+        )
+        self.assertFalse(self.view.designation_transform_line.isHidden())
+        self.assertEqual(
+            self.view.designation_transform_line.toolTip(),
+            "변환 우선 1개 내역 (목적 기준)\n인코딩 지정 1개",
+        )
         self.assertEqual(
             self.view.designation_caution.text(),
             "⚠ 이미 인코딩한 영상 1개 포함 (직접 지정으로 대상에 들어감)",
@@ -213,8 +224,42 @@ class EncodeSummaryViewTests(unittest.TestCase):
         self.view.apply_theme(DARK_PALETTE)
         self.assertIn(DARK_PALETTE.fg_maxrate_warn, self.view.designation_caution.styleSheet())
         self.view.set_plan(_plan(self.path))
-        self.assertTrue(self.view.designation_line.isHidden())
+        self.assertTrue(self.view.designation_saving_line.isHidden())
+        self.assertTrue(self.view.designation_transform_line.isHidden())
         self.assertTrue(self.view.designation_caution.isHidden())
+
+    def test_card_height_growth_stays_within_two_lines(self) -> None:
+        """두 줄을 더해도 카드 높이가 두 줄 분량을 넘지 않는지 검증(글자 줄 높이 두 배 이내)"""
+        from src.core.smart_action import SmartAction
+
+        self.view.set_plan(_plan(self.path))
+        base = self.view.brief_card.sizeHint().height()
+        line_height = self.view.brief_target_line.sizeHint().height()
+        manual = make_eval(
+            video=make_video(filename="manual.mp4", width=1920, height=1080),
+            smart_action=SmartAction.ENCODE_MANUAL,
+            expected_after_mb=50.0,
+            expected_delta_mb=50.0,
+        )
+        plain = make_eval(
+            video=make_video(filename="plain.mp4", width=1920, height=1080),
+            expected_after_mb=50.0,
+            expected_delta_mb=50.0,
+        )
+        settings = EncodeSettings.from_config(ClassifierConfig())
+        summary = summarize_encode_impact([plain, manual], CONTAINER_POLICY_KEEP, "h264")
+        self.view.set_plan(
+            EncodeStartPlan(
+                evaluations=(plain, manual),
+                paths=(self.path, self.path),
+                summary=summary,
+                settings=settings,
+                root_dir=self.root,
+                target_codec_label="HEVC NVENC",
+                baseline_quality=22.0,
+            )
+        )
+        self.assertLessEqual(self.view.brief_card.sizeHint().height() - base, 2 * line_height)
 
     def test_brief_net_value_font_uses_the_approved_pixel_size(self) -> None:
         """큰 순 절약 값 글꼴은 승인된 20px 크기를 씀"""

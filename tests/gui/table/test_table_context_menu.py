@@ -15,6 +15,8 @@ from src.core.models import VideoEvaluation
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS, RESET_COLUMNS_TEXT
 from src.core.smart_action import SmartAction
 from src.gui.menus.manual_target_menu import (
+    ENCODE_DESIGNATION_LABEL,
+    ENCODE_EXCLUDE_LABEL,
     MANUAL_TARGET_CLEAR_ALL_LABEL,
     MANUAL_TARGET_MENU_TITLE,
 )
@@ -268,6 +270,8 @@ class TestRowContextMenu(unittest.TestCase):
                 "선택 전체 경로 복사",
                 _FFMPEG_COPY_SINGLE,
                 "선택 항목 예외 규칙에 추가",
+                ENCODE_DESIGNATION_LABEL,
+                ENCODE_EXCLUDE_LABEL,
                 MANUAL_TARGET_MENU_TITLE,
                 SCALE_ALGORITHM_MENU_TITLE,
                 _CLEAR_ALL_ENTRY,
@@ -276,7 +280,12 @@ class TestRowContextMenu(unittest.TestCase):
             ],
         )
         for text, action in actions.items():
-            if text not in (MANUAL_TARGET_MENU_TITLE, SCALE_ALGORITHM_MENU_TITLE):
+            if text not in (
+                MANUAL_TARGET_MENU_TITLE,
+                SCALE_ALGORITHM_MENU_TITLE,
+                ENCODE_DESIGNATION_LABEL,
+                ENCODE_EXCLUDE_LABEL,
+            ):
                 action.trigger()
         self.assertEqual(
             self.host.calls,
@@ -307,6 +316,8 @@ class TestRowContextMenu(unittest.TestCase):
                 _FFMPEG_COPY_MULTI,
                 "선택한 2개 항목을 예외 규칙에 추가",
                 "선택한 3개 항목을 예외 규칙에서 제거",
+                ENCODE_DESIGNATION_LABEL,
+                ENCODE_EXCLUDE_LABEL,
                 MANUAL_TARGET_MENU_TITLE,
                 SCALE_ALGORITHM_MENU_TITLE,
                 _CLEAR_ALL_ENTRY,
@@ -596,13 +607,23 @@ class TestManualTargetSubmenu(unittest.TestCase):
         self.assertFalse(items["360p (640x360)"].isEnabled())
         self.assertEqual(items["360p (640x360)"].toolTip(), self._HDR_TIP)
 
-    def test_exclude_entry_is_present_and_checked_for_excluded_rows(self) -> None:
-        """행 우클릭 하위 메뉴에 `인코딩 제외`가 있고, 선택 행이 모두 제외면 체크되며 그 값을 호스트로 넘김을 검증"""
+    def test_exclude_entry_is_top_level_checked_and_forwards_value(self) -> None:
+        """행 우클릭 메뉴의 최상위 `인코딩 제외`가 선택 행이 모두 제외면 체크되고 그 값을 호스트로 넘김을 검증"""
         from src.core.resolution_tiers import ENCODE_EXCLUDE_KEY
-        from src.gui.menus.manual_target_menu import ENCODE_EXCLUDE_LABEL, ENCODE_EXCLUDE_TIP
+        from src.gui.menus.manual_target_menu import ENCODE_EXCLUDE_TIP
 
-        items = self._submenu([make_eval(make_video(), manual_target=ENCODE_EXCLUDE_KEY)])
-        exclude = items[ENCODE_EXCLUDE_LABEL]
+        excluded = make_eval(make_video(), manual_target=ENCODE_EXCLUDE_KEY)
+        actions = _capture(
+            lambda: show_row_context_menu(
+                self.host,
+                QPoint(3, 3),
+                excluded,
+                [excluded],
+                [],
+                [],
+            )
+        )
+        exclude = actions[ENCODE_EXCLUDE_LABEL]
         self.assertTrue(exclude.isChecked())
         self.assertTrue(exclude.isEnabled())
         self.assertEqual(exclude.toolTip(), ENCODE_EXCLUDE_TIP)

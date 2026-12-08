@@ -1,4 +1,4 @@
-"""영상별 출력 해상도 직접 지정 하위 메뉴의 항목 상태 규칙과 메뉴 구성 모듈"""
+"""영상별 직접 지정(인코딩 지정, 인코딩 제외, 출력 해상도) 항목 상태 규칙과 메뉴 구성 모듈"""
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -23,14 +23,19 @@ from src.core.smart_action import SmartAction
 MANUAL_TARGET_MENU_TITLE: str = "출력 해상도 지정"
 MANUAL_TARGET_AUTO_LABEL: str = "자동"
 MANUAL_TARGET_KEEP_LABEL: str = "축소 안 함"
+# - 해상도 선택이 인코딩 지정/제외를 대체한다는 하위 메뉴 안내. 하위 메뉴 제목 툴팁과 `자동` 항목 툴팁에 함께 둠
+MANUAL_TARGET_MENU_TIP: str = (
+    "출력 해상도를 고르면 인코딩 지정과 인코딩 제외가 해제되고, 자동은 모두 해제합니다."
+)
 ENCODE_DESIGNATION_LABEL: str = "인코딩 지정"
 ENCODE_DESIGNATION_TIP: str = (
-    "판정과 관계없이 이 영상을 인코딩하도록 지정합니다. "
+    "용량 절약이 목적이 아닌 변환 우선 인코딩입니다. 자동 판정이 건너뛴 영상과 이미 인코딩한 영상도 "
+    "원본 해상도로 인코딩하고, 결과가 원본보다 최대 30% 커도 배치합니다. "
     "인코딩이 끝나거나 다시 누르면 해제됩니다."
 )
 ENCODE_EXCLUDE_LABEL: str = "인코딩 제외"
 ENCODE_EXCLUDE_TIP: str = (
-    "이 영상을 판정과 관계없이 인코딩 대상에서 빼고 원본을 보존합니다. 다시 누르면 해제됩니다."
+    "자동 판정과 관계없이 이 영상을 인코딩 대상에서 빼고 원본을 보존합니다. 다시 누르면 해제됩니다."
 )
 MANUAL_TARGET_CLEAR_ALL_LABEL: str = "직접 지정 모두 해제"
 MANUAL_TARGET_CLEAR_ALL_TIP: str = (
@@ -42,7 +47,7 @@ FRAME_CANDIDATES_TIP: str = (
     "화질 분석에서 축소 후보가 있는 영상의 출력 해상도를 후보 규격으로 지정합니다. "
     "후보가 없거나 예외 규칙, HDR 영상은 건너뜁니다."
 )
-_SEPARATOR_BEFORE_INDEX: int = 4
+_SEPARATOR_BEFORE_VALUE: str = RESOLUTION_TIERS[-1].key
 _EXCEPTION_BLOCK_TEXT: str = "예외 규칙 대상이라 처리하지 않습니다."
 _HDR_BLOCK_TEXT: str = "HDR 영상은 색 정보 보호를 위해 처리하지 않습니다."
 _NO_MEANINGFUL_DOWNSCALE_TEXT: str = "선택한 영상 중 이 규격으로 의미 있게 축소되는 영상이 없습니다."
@@ -197,6 +202,67 @@ def menu_text(label: str, shortcut_key: str) -> str:
     return f"{label}\t{shortcut_key}" if shortcut_key else label
 
 
+def _action_tip(option: ManualTargetOption, *, note_replacement: bool) -> str:
+    """항목 툴팁: 인코딩 지정/제외는 승인 문구, 해상도를 다루는 메뉴의 `자동`에는 대체 안내를 함께 둠
+
+    - note_replacement가 참이면 해상도 선택이 인코딩 지정/제외를 풀어 낸다는 안내를 `자동` 항목에 붙임
+    """
+    designation_tip = _DESIGNATION_TIPS.get(option.value or "")
+    if designation_tip is not None:
+        return designation_tip
+    if note_replacement and option.value is None:
+        return MANUAL_TARGET_MENU_TIP
+    return option.tooltip
+
+
+def encode_designation_options(evals: Sequence[VideoEvaluation]) -> list[ManualTargetOption]:
+    """최상위 항목으로 둘 인코딩 지정, 인코딩 제외의 활성, 체크, 툴팁을 선택 행 기준으로 계산
+
+    - 하위 메뉴와 같은 build_manual_target_options를 그대로 써서 두 진입점의 상태가 어긋나지 않게 함
+    """
+    options = {option.value: option for option in build_manual_target_options(evals)}
+    return [options[value] for value in ENCODE_DESIGNATION_KEYS]
+
+
+def apply_encode_designation_action(
+    action: QAction, option: ManualTargetOption, shortcut_key: str
+) -> None:
+    """최상위 인코딩 지정, 인코딩 제외 항목의 문구, 체크, 활성, 툴팁을 option 값으로 맞춤
+
+    - 메뉴를 열 때마다 상태만 갱신하므로 단축키 바인딩이 걸린 액션을 다시 만들지 않음
+    """
+    tip = _action_tip(option, note_replacement=True)
+    action.setText(menu_text(option.label, shortcut_key))
+    action.setChecked(option.checked)
+    action.setEnabled(option.enabled)
+    action.setToolTip(tip)
+    action.setStatusTip(tip)
+
+
+def build_encode_designation_actions(
+    menu: QMenu,
+    evals: Sequence[VideoEvaluation],
+    on_select: Callable[[str | None], object],
+    *,
+    shortcuts: Mapping[str, str] | None = None,
+) -> dict[str, QAction]:
+    """행 우클릭 메뉴에 둘 인코딩 지정, 인코딩 제외 최상위 체크 항목을 만들어 값별로 반환
+
+    - 두 값은 영상 하나에 하나만 저장되므로 하위 메뉴가 아니라 같은 높이의 체크 항목으로 둠
+    - 실행은 컨트롤러의 request 토글을 그대로 거치므로 하위 메뉴 항목과 같은 진입점을 씀
+    """
+    keys = shortcuts or {}
+    actions: dict[str, QAction] = {}
+    for option in encode_designation_options(evals):
+        assert option.value is not None
+        act = QAction(menu)
+        act.setCheckable(True)
+        apply_encode_designation_action(act, option, keys.get(manual_target_action_id(option.value), ""))
+        act.triggered.connect(lambda _checked=False, v=option.value: on_select(v))
+        actions[option.value] = act
+    return actions
+
+
 def fill_manual_target_menu(
     menu: QMenu,
     evals: Sequence[VideoEvaluation],
@@ -207,12 +273,15 @@ def fill_manual_target_menu(
     shortcuts: Mapping[str, str] | None = None,
     candidate_tier: str | None = None,
     include_encode_designation: bool = True,
+    note_encode_replacement: bool = False,
 ) -> None:
     """하위 메뉴 항목을 다시 구성하고, 화질 분석 후보 적용과 전체 해제 항목은 지정 시에만 추가
 
     - candidate_tier는 화질 분석 축소 후보 규격으로, 그 항목에 (축소 후보) 표기를 덧붙임
     - include_encode_designation이 거짓이면 `인코딩 지정`, `인코딩 제외` 항목을 빼고, 그 값으로 지정된 행은 자동으로 봄
       (화질 비교 창의 출력 드롭다운은 해상도만 다루므로 인코딩 지정과 제외를 보이지 않음)
+    - note_encode_replacement가 참이면 인코딩 지정/제외가 하위 메뉴 밖에 있을 때 `자동` 툴팁으로 대체 관계를 알림
+    - 구분선은 항목 위치가 아니라 값으로 정해, 인코딩 지정/제외를 빼도 규격 묶음 앞에 한 번만 들어감
     """
     menu.clear()
     keys: Mapping[str, str] = shortcuts or {}
@@ -222,10 +291,10 @@ def fill_manual_target_menu(
             replace(ev, manual_target=None) if ev.manual_target in hidden_values else ev
             for ev in evals
         ]
-    for index, option in enumerate(build_manual_target_options(evals)):
+    for option in build_manual_target_options(evals):
         if option.value in hidden_values:
             continue
-        if index == _SEPARATOR_BEFORE_INDEX:
+        if option.value == _SEPARATOR_BEFORE_VALUE:
             menu.addSeparator()
         shortcut_key = keys.get(manual_target_action_id(option.value), "")
         label = option.label
@@ -235,13 +304,10 @@ def fill_manual_target_menu(
         act.setCheckable(True)
         act.setChecked(option.checked)
         act.setEnabled(option.enabled)
-        designation_tip = _DESIGNATION_TIPS.get(option.value or "")
-        if designation_tip is not None:
-            act.setToolTip(designation_tip)
-            act.setStatusTip(designation_tip)
-        elif option.tooltip:
-            act.setToolTip(option.tooltip)
-            act.setStatusTip(option.tooltip)
+        tip = _action_tip(option, note_replacement=note_encode_replacement)
+        if tip:
+            act.setToolTip(tip)
+            act.setStatusTip(tip)
         act.triggered.connect(lambda _checked=False, v=option.value: on_select(v))
         menu.addAction(act)
     if on_apply_candidates is not None:

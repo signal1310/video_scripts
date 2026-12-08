@@ -34,6 +34,7 @@ from src.core.settings.undo_history import UndoableSnapshot, UndoHistory
 from src.gui.controllers.dialog_coordinator import DialogCoordinator
 from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.menus.manual_target_menu import (
+    build_encode_designation_actions,
     build_manual_target_options,
     fill_manual_target_menu,
     manual_target_label,
@@ -281,18 +282,37 @@ class ShortcutsController:
         return applied > 0
 
     def popup_manual_target_menu(self) -> QMenu | None:
-        """선택 행 위치에 출력 해상도 지정 팝업 메뉴를 띄우고 메뉴 객체를 반환"""
+        """선택 행 위치에 직접 지정 팝업 메뉴를 띄우고 메뉴 객체를 반환
+
+        - 팝업 자체가 해상도 메뉴이므로 인코딩 지정, 인코딩 제외를 맨 위에 최상위 항목으로 둠
+        """
         if self._host.is_busy():
             return None
         menu = QMenu(self._host.window)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        menu.setToolTipsVisible(True)
+        evals = self._host.table_view.get_selected_evaluations()
+        # - fill이 메뉴를 비운 뒤 채우므로 인코딩 지정/제외는 채운 뒤 맨 앞에 끼워 넣음
         fill_manual_target_menu(
             menu,
-            self._host.table_view.get_selected_evaluations(),
+            evals,
             self.trigger_manual_target,
             on_clear_all=self._host.clear_manual_targets,
             shortcuts=self._effective,
+            include_encode_designation=False,
+            note_encode_replacement=True,
         )
+        actions = build_encode_designation_actions(
+            menu, evals, self.trigger_manual_target, shortcuts=self._effective
+        )
+        anchor = menu.actions()[0] if menu.actions() else None
+        for act in actions.values():
+            if anchor is None:
+                menu.addAction(act)
+            else:
+                menu.insertAction(anchor, act)
+        if anchor is not None:
+            menu.insertSeparator(anchor)
         menu.popup(self._popup_anchor())
         return menu
 

@@ -24,7 +24,7 @@ from src.gui.menus.menu_callbacks import MenuBarCallbacks
 from src.gui.menus.menu_edit import build_edit_menu
 from src.gui.menus.menu_encode import apply_start_state, build_encode_menu
 from src.gui.menus.menu_file import build_file_menu
-from src.gui.menus.menu_selection import build_selection_actions
+from src.gui.menus.menu_selection import build_selection_actions, sync_encode_designation_actions
 from src.gui.menus.menu_view import THEME_ICON_NAMES, build_view_menu
 from src.gui.menus.scale_algorithm_menu import fill_scale_algorithm_menu
 from src.gui.styles.icons import get_icon
@@ -81,6 +81,7 @@ class MainMenuController:
         analysis_menu = build_analysis_menu(self._ctx, menu_bar, callbacks)
         encode_menu = build_encode_menu(self._ctx, menu_bar, callbacks)
         encode_menu.menu.aboutToShow.connect(self.refresh_encode_state)
+        encode_menu.menu.aboutToShow.connect(self._refresh_encode_designation_actions)
         selection_actions = build_selection_actions(
             self._ctx,
             encode_menu.menu,
@@ -150,6 +151,7 @@ class MainMenuController:
         self.manual_target_menu = selection_actions.manual_target_menu
         self.scale_algorithm_menu = selection_actions.scale_algorithm_menu
         self.act_clear_manual_targets = selection_actions.act_clear_manual_targets
+        self._encode_designation_actions = selection_actions.encode_designation_actions
 
         self._busy: bool = False
         self._has_selection: bool = False
@@ -294,6 +296,8 @@ class MainMenuController:
         self.act_remove_exception.setEnabled(idle and sel_ok)
         self.manual_target_menu.setEnabled(idle)
         self.scale_algorithm_menu.setEnabled(idle)
+        for act in self._encode_designation_actions.values():
+            act.setEnabled(idle and self._has_selection)
         self.act_clear_manual_targets.setEnabled(idle)
         self.act_undo.setEnabled(idle and self._can_undo)
         self.act_redo.setEnabled(idle and self._can_redo)
@@ -371,6 +375,16 @@ class MainMenuController:
             self.manual_target_menu,
             self._callbacks.get_selected_evaluations(),
             self._callbacks.on_set_manual_target,
+            shortcuts=self._shortcut_keys,
+            include_encode_designation=False,
+            note_encode_replacement=True,
+        )
+
+    def _refresh_encode_designation_actions(self) -> None:
+        """인코딩 메뉴를 열 때 인코딩 지정, 인코딩 제외 최상위 항목의 체크, 활성 상태를 다시 계산"""
+        sync_encode_designation_actions(
+            self._encode_designation_actions,
+            self._callbacks.get_selected_evaluations(),
             shortcuts=self._shortcut_keys,
         )
 

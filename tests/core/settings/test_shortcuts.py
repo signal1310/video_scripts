@@ -171,5 +171,31 @@ class ShortcutLabelTests(unittest.TestCase):
         )
 
 
+    def test_encode_designation_group_holds_the_encode_and_exclude_specs(self) -> None:
+        """새 `인코딩 대상 지정` 그룹이 출력 해상도 그룹 바로 앞에 있고 두 지정 명령을 담는지 검증
+
+        - 저장된 사용자 단축키가 명령 ID로 묶이므로 인코딩 지정은 `manual_target.encode` ID를 유지
+        - 인코딩 제외는 기본 키 없이 등록
+        """
+        keys = [group.key for group in SHORTCUT_GROUPS]
+        self.assertEqual(
+            keys[keys.index("encode_designation") + 1], "manual_target"
+        )
+        group = SHORTCUT_GROUPS[keys.index("encode_designation")]
+        self.assertEqual(group.title, "인코딩 대상 지정")
+        specs = [spec for spec in SHORTCUT_SPECS if spec.group_key == "encode_designation"]
+        self.assertEqual(
+            [spec.action_id for spec in specs],
+            ["manual_target.encode", "manual_target.exclude"],
+        )
+        self.assertEqual([spec.label for spec in specs], ["인코딩 지정", "인코딩 제외"])
+        self.assertEqual(DEFAULT_SHORTCUTS["manual_target.encode"], "")
+        self.assertEqual(DEFAULT_SHORTCUTS["manual_target.exclude"], "")
+        # - 옛 그룹에는 더 이상 인코딩 지정이 남지 않음
+        manual_ids = [spec.action_id for spec in SHORTCUT_SPECS if spec.group_key == "manual_target"]
+        self.assertNotIn("manual_target.encode", manual_ids)
+        self.assertNotIn("manual_target.exclude", manual_ids)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

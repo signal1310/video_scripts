@@ -52,8 +52,8 @@ ATTENTION_DETAIL_TEMPLATE: str = "{status} {count}"
 DONE_BADGE_TEMPLATE: str = "{done}/{total}개 완료"
 SAVING_COUNT_NAME: str = "용량 절약"
 TRANSFORM_COUNT_NAME: str = "변환 우선"
-SAVING_LINE_TEMPLATE: str = "{name} {count}개, 원본보다 작아질 때만 배치합니다"
-TRANSFORM_LINE_TEMPLATE: str = "{name} {count}개, 용량이 늘 수 있습니다 (최대 +{percent}%까지 배치)"
+DESIGNATION_CHIP_TEMPLATE: str = "{name} {count}개"
+TRANSFORM_SURGE_TEMPLATE: str = "최대 +{percent}%"
 # - 변환 우선 내역의 항목 이름. 항목이 0개면 그 줄을 빼므로 게이트 목적을 이 순서로만 나열
 TRANSFORM_ITEM_ENCODE: str = "인코딩 지정"
 TRANSFORM_ITEM_ACTIVE_FRAME: str = "사용자 지정 활성 화면 자르기"
@@ -280,22 +280,24 @@ def designation_summary_line(counts: DesignationCounts) -> str:
     return f"전체 인코딩 대상: {counts.total}개 ({SAVING_COUNT_NAME} {counts.saving}개, {TRANSFORM_COUNT_NAME} {counts.transform}개)"
 
 
-def designation_saving_line(counts: DesignationCounts) -> str:
-    """용량 절약 대상 줄 문구. 대상이 없으면 빈 문자열"""
-    if counts.saving <= 0:
-        return ""
-    return SAVING_LINE_TEMPLATE.format(name=SAVING_COUNT_NAME, count=counts.saving)
+def designation_saving_chip(counts: DesignationCounts) -> str:
+    """용량 절약 칩 문구"""
+    return DESIGNATION_CHIP_TEMPLATE.format(name=SAVING_COUNT_NAME, count=counts.saving)
 
 
-def designation_transform_line(counts: DesignationCounts) -> str:
-    """변환 우선 대상 줄 문구. 결과가 늘 수 있다는 상한을 게이트 상수에서 만듦. 대상이 없으면 빈 문자열"""
-    if counts.transform <= 0:
-        return ""
-    return TRANSFORM_LINE_TEMPLATE.format(
-        name=TRANSFORM_COUNT_NAME,
-        count=counts.transform,
-        percent=_TRANSFORM_SURGE_PERCENT,
-    )
+def designation_transform_chip(counts: DesignationCounts) -> str:
+    """변환 우선 칩 문구. 뒤에 용량 증가 상한 문구를 붙여 씀"""
+    return DESIGNATION_CHIP_TEMPLATE.format(name=TRANSFORM_COUNT_NAME, count=counts.transform)
+
+
+def transform_surge_percent() -> int:
+    """변환 우선 결과의 용량 증가 상한 퍼센트. 게이트 상수에서만 만듦"""
+    return _TRANSFORM_SURGE_PERCENT
+
+
+def transform_surge_text(percent: int) -> str:
+    """변환 우선 칩의 용량 증가 상한 문구"""
+    return TRANSFORM_SURGE_TEMPLATE.format(percent=percent)
 
 
 def transform_breakdown_tip(counts: DesignationCounts) -> str:

@@ -8,7 +8,7 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtGui import QFont
-from PyQt6.QtWidgets import QApplication, QWidget
+from PyQt6.QtWidgets import QApplication, QLabel, QWidget
 
 from src.core.config import CONTAINER_POLICY_KEEP, RESULT_POLICY_REPLACE, ClassifierConfig
 from src.core.encode.encode_impact import summarize_encode_impact
@@ -174,8 +174,8 @@ class EncodeSummaryViewTests(unittest.TestCase):
         self.assertEqual(self.view.brief_target_line.text(), "대상 2개, 4.0 GB -> 3.5 GB")
         self.assertEqual(self.view.brief_encoder_line.text(), "HEVC (NVENC), 화질 기준값 28.0")
 
-    def test_designation_lines_split_targets_and_hide_when_empty(self) -> None:
-        """직접 지정 대상이 있으면 용량 절약, 변환 우선 두 줄을, 표식이 섞였으면 주의 줄을 보이고 없으면 모두 숨김"""
+    def test_designation_chips_split_targets_and_hide_when_empty(self) -> None:
+        """변환 우선이 있으면 두 목적 칩을, 표식이 섞였으면 주의 줄을 보이고 없으면 칩 줄을 숨김"""
         from src.core.smart_action import SmartAction
 
         plain = make_eval(
@@ -201,19 +201,20 @@ class EncodeSummaryViewTests(unittest.TestCase):
             baseline_quality=22.0,
         )
         self.view.set_plan(plan)
+        self.assertFalse(self.view.brief_chips.isHidden())
+        saving_chip = self.view.brief_chips.saving_chip
+        transform_chip = self.view.brief_chips.transform_chip
+        self.assertEqual(saving_chip.full_text(), "용량 절약 1개")
+        self.assertEqual(transform_chip.full_text(), "변환 우선 1개 최대 +30%")
+        self.assertTrue(transform_chip.warn_label.isVisibleTo(transform_chip))
         self.assertEqual(
-            self.view.designation_saving_line.text(),
-            "용량 절약 1개, 원본보다 작아질 때만 배치합니다",
+            saving_chip.toolTip(),
+            "용량 절약이 목적인 대상 1개입니다. 결과가 원본보다 작을 때만 배치하고, 크면 원본을 그대로 둡니다.",
         )
-        self.assertFalse(self.view.designation_saving_line.isHidden())
         self.assertEqual(
-            self.view.designation_transform_line.text(),
-            "변환 우선 1개, 용량이 늘 수 있습니다 (최대 +30%까지 배치)",
-        )
-        self.assertFalse(self.view.designation_transform_line.isHidden())
-        self.assertEqual(
-            self.view.designation_transform_line.toolTip(),
-            "변환 우선 1개 내역 (목적 기준)\n인코딩 지정 1개",
+            transform_chip.toolTip(),
+            "변환 우선 1개 내역 (목적 기준)\n인코딩 지정 1개\n\n"
+            "용량이 늘 수 있습니다. 결과가 원본보다 최대 30%까지 커도 배치합니다.",
         )
         self.assertEqual(
             self.view.designation_caution.text(),
@@ -223,10 +224,63 @@ class EncodeSummaryViewTests(unittest.TestCase):
         # - 팔레트 토큰으로 주의색을 칠함
         self.view.apply_theme(DARK_PALETTE)
         self.assertIn(DARK_PALETTE.fg_maxrate_warn, self.view.designation_caution.styleSheet())
+        self.assertIn(DARK_PALETTE.fg_maxrate_warn, self.view.styleSheet())
         self.view.set_plan(_plan(self.path))
-        self.assertTrue(self.view.designation_saving_line.isHidden())
-        self.assertTrue(self.view.designation_transform_line.isHidden())
+        self.assertTrue(self.view.brief_chips.isHidden())
         self.assertTrue(self.view.designation_caution.isHidden())
+
+    def test_chip_row_keeps_both_chips_when_only_transform_targets_exist(self) -> None:
+        """변환 우선만 있으면 용량 절약 칩도 0개로 함께 보임"""
+        from src.core.smart_action import SmartAction
+
+        manual = make_eval(
+            video=make_video(filename="manual.mp4", width=1920, height=1080),
+            smart_action=SmartAction.ENCODE_MANUAL,
+            manual_target=ENCODE_DESIGNATION_KEY,
+            expected_after_mb=50.0,
+            expected_delta_mb=50.0,
+        )
+        summary = summarize_encode_impact([manual], CONTAINER_POLICY_KEEP, "h264")
+        self.view.set_plan(
+            EncodeStartPlan(
+                evaluations=(manual,),
+                paths=(self.path,),
+                summary=summary,
+                settings=EncodeSettings.from_config(ClassifierConfig()),
+                root_dir=self.root,
+                target_codec_label="HEVC NVENC",
+                baseline_quality=22.0,
+            )
+        )
+        self.assertFalse(self.view.brief_chips.isHidden())
+        self.assertEqual(self.view.brief_chips.saving_chip.full_text(), "용량 절약 0개")
+        self.assertEqual(self.view.brief_chips.transform_chip.full_text(), "변환 우선 1개 최대 +30%")
+
+    def test_chip_row_wraps_instead_of_clipping_on_a_narrow_card(self) -> None:
+        """좁은 폭에서는 두 칩이 다음 줄로 넘어가고, 넓은 폭에서는 한 줄에 놓임"""
+        self.view.set_plan(_multi_plan(self.root, 12))
+        row = self.view.brief_chips
+        row.saving_chip.set_content("용량 절약 10개")
+        row.transform_chip.set_content("변환 우선 6개", warn_text="최대 +30%")
+        row.setVisible(True)
+        wide = row.saving_chip.sizeHint().width() + row.transform_chip.sizeHint().width() + 60
+        self.assertTrue(row.hasHeightForWidth())
+        self.assertEqual(row.sizeHint().height(), row.saving_chip.sizeHint().height())
+        self.assertEqual(row.heightForWidth(wide), row.saving_chip.sizeHint().height())
+        self.assertEqual(row.flow.heightForWidth(wide), row.saving_chip.sizeHint().height())
+        narrow = row.saving_chip.sizeHint().width() + 8
+        self.assertGreater(row.flow.heightForWidth(narrow), row.saving_chip.sizeHint().height())
+
+    def test_old_designation_line_labels_are_gone(self) -> None:
+        """옛 두 줄 라벨과 그 속성은 카드에서 사라지고 보조 줄은 대상, 인코더 두 개만 남음"""
+        self.assertFalse(hasattr(self.view, "designation_saving_line"))
+        self.assertFalse(hasattr(self.view, "designation_transform_line"))
+        lines = [
+            label
+            for label in self.view.brief_card.findChildren(QLabel)
+            if label.objectName() == "EncodeBriefLine"
+        ]
+        self.assertEqual([label.text() for label in lines], ["", ""])
 
     def test_card_height_growth_stays_within_two_lines(self) -> None:
         """두 줄을 더해도 카드 높이가 두 줄 분량을 넘지 않는지 검증(글자 줄 높이 두 배 이내)"""

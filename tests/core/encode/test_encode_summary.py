@@ -19,9 +19,9 @@ from src.core.encode.encode_summary import (
     delta_text,
     designation_caution_line,
     designation_counts,
-    designation_saving_line,
+    designation_saving_chip,
     designation_summary_line,
-    designation_transform_line,
+    designation_transform_chip,
     done_badge,
     done_count,
     final_speed_text,
@@ -34,6 +34,8 @@ from src.core.encode.encode_summary import (
     target_count,
     target_line,
     transform_breakdown_tip,
+    transform_surge_percent,
+    transform_surge_text,
 )
 from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY, ENCODE_EXCLUDE_KEY
 from src.core.smart_action import SmartAction
@@ -217,11 +219,11 @@ class DesignationCountTests(unittest.TestCase):
         self.assertFalse(is_transform_target(excluded))
         counts = designation_counts([excluded])
         self.assertEqual((counts.transform, counts.saving), (0, 1))
-        self.assertEqual(designation_transform_line(counts), "")
+        self.assertEqual(transform_breakdown_tip(counts), "")
         self.assertEqual(counts.breakdown, ())
 
-    def test_lines_show_the_split_the_designation_and_the_caution(self) -> None:
-        """대상 줄과 두 지정 줄, 주의 줄 문구를 만들고 대상이 없으면 빈 문자열로 둠"""
+    def test_chips_show_the_split_the_designation_and_the_caution(self) -> None:
+        """대상 줄과 두 목적 칩, 주의 줄 문구를 만들고 칩에는 개수와 상한만 담음"""
         counts = designation_counts(
             [
                 make_eval(video=make_video(filename="a.mp4")),
@@ -229,19 +231,14 @@ class DesignationCountTests(unittest.TestCase):
             ]
         )
         self.assertEqual(designation_summary_line(counts), "전체 인코딩 대상: 2개 (용량 절약 1개, 변환 우선 1개)")
-        self.assertEqual(
-            designation_saving_line(counts),
-            "용량 절약 1개, 원본보다 작아질 때만 배치합니다",
-        )
-        self.assertEqual(
-            designation_transform_line(counts),
-            "변환 우선 1개, 용량이 늘 수 있습니다 (최대 +30%까지 배치)",
-        )
+        self.assertEqual(designation_saving_chip(counts), "용량 절약 1개")
+        self.assertEqual(designation_transform_chip(counts), "변환 우선 1개")
+        self.assertEqual(transform_surge_text(transform_surge_percent()), "최대 +30%")
         self.assertEqual(designation_caution_line(counts), "")
         empty = designation_counts([])
         self.assertEqual(designation_summary_line(empty), "전체 인코딩 대상: 0개 (용량 절약 0개, 변환 우선 0개)")
-        self.assertEqual(designation_saving_line(empty), "")
-        self.assertEqual(designation_transform_line(empty), "")
+        self.assertEqual(designation_saving_chip(empty), "용량 절약 0개")
+        self.assertEqual(designation_transform_chip(empty), "변환 우선 0개")
         self.assertEqual(transform_breakdown_tip(empty), "")
         self.assertEqual(designation_caution_line(empty), "")
         designated = designation_counts(
@@ -257,19 +254,21 @@ class DesignationCountTests(unittest.TestCase):
             designation_caution_line(designated),
             "⚠ 이미 인코딩한 영상 1개 포함 (직접 지정으로 대상에 들어감)",
         )
-        # - 변환 우선만 있으면 용량 절약 줄은 숨김
-        self.assertEqual(designation_saving_line(designated), "")
-        self.assertEqual(designation_transform_line(designated), "변환 우선 1개, 용량이 늘 수 있습니다 (최대 +30%까지 배치)")
+        # - 변환 우선만 있으면 용량 절약 칩은 0개로 남고, 보이는지는 화면이 정함
+        self.assertEqual(designation_saving_chip(designated), "용량 절약 0개")
+        self.assertEqual(designation_transform_chip(designated), "변환 우선 1개")
 
     def test_surge_percent_comes_from_the_gate_ratio(self) -> None:
-        """변환 우선 줄의 상한 퍼센트를 게이트 상수에서 만드는지 검증"""
+        """변환 우선 칩의 상한 퍼센트를 게이트 상수에서 만드는지 검증"""
         from src.core.encode.encode_gate import TRANSFORM_SIZE_SURGE_RATIO
 
         counts = designation_counts(
             [make_eval(video=make_video(filename="m.mp4"), smart_action=SmartAction.ENCODE_MANUAL)]
         )
         percent = round((TRANSFORM_SIZE_SURGE_RATIO - 1) * 100)
-        self.assertIn(f"최대 +{percent}%까지 배치", designation_transform_line(counts))
+        self.assertEqual(transform_surge_percent(), percent)
+        self.assertEqual(transform_surge_text(percent), f"최대 +{percent}%")
+        self.assertEqual(designation_transform_chip(counts), "변환 우선 1개")
 
     def test_breakdown_names_each_transform_purpose(self) -> None:
         """변환 우선 내역이 게이트 목적별 이름과 개수로 나뉘는지 검증"""

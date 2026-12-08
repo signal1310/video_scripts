@@ -39,6 +39,17 @@ QLabel#EncodeBriefValue {{
 QLabel#EncodeBriefLine {{
     color: {p.text_muted};
 }}
+QFrame#EncodeBriefChip {{
+    background-color: {p.bg_elevated};
+    border: 1px solid {p.border_subtle};
+    border-radius: 6px;
+}}
+QLabel#EncodeBriefChipCount {{
+    color: {p.text_secondary};
+}}
+QLabel#EncodeBriefChipWarn {{
+    color: {p.fg_maxrate_warn};
+}}
 QLabel#EncodeSummarySubtitle {{
     color: {p.text_muted};
 }}

@@ -8,7 +8,7 @@
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QFrame,
@@ -33,14 +33,15 @@ from src.core.encode.encode_summary import (
     BRIEF_NET_CAPTION,
     BRIEF_TITLE,
     BriefValues,
+    DesignationCounts,
     attention_text,
     brief_values,
     delta_text,
     designation_caution_line,
     designation_counts,
-    designation_saving_line,
+    designation_saving_chip,
     designation_summary_line,
-    designation_transform_line,
+    designation_transform_chip,
     done_badge,
     done_count,
     final_speed_text,
@@ -51,6 +52,8 @@ from src.core.encode.encode_summary import (
     target_count,
     target_line,
     transform_breakdown_tip,
+    transform_surge_percent,
+    transform_surge_text,
 )
 from src.core.encode_tag import ENCODE_TAG_MODE_HIDDEN, ENCODE_TAG_MODE_OFF, ENCODE_TAG_MODE_VISIBLE
 from src.core.models import VideoEvaluation
@@ -101,6 +104,9 @@ BRIEF_CARD_SPACING_PX: int = 6
 BRIEF_TILE_MARGIN_H_PX: int = 14
 BRIEF_TILE_MARGIN_V_PX: int = 6
 BRIEF_CONTENT_SPACING_PX: int = 12
+BRIEF_CHIP_MARGIN_H_PX: int = 8
+BRIEF_CHIP_MARGIN_V_PX: int = 1
+BRIEF_CHIP_SPACING_PX: int = 4
 BRIEF_NET_VALUE_PX: int = 20
 FINAL_NET_SAVED_CAPTION: str = "최종 순 절약"
 BRIEF_NET_TIP: str = "이번 인코딩으로 줄어들 것으로 예상하는 용량입니다. 음수는 오히려 늘어남을 뜻합니다."
@@ -109,10 +115,10 @@ BRIEF_ENCODER_TIP: str = (
     "이번 배치에 쓸 목표 인코딩 방식과 화질 기준값입니다. 환경 설정의 인코딩 탭에서 바꿀 수 있습니다."
 )
 SETTINGS_CHIP_TIP: str = "환경 설정의 인코딩 탭을 엽니다."
-DESIGNATION_SUMMARY_TIP: str = "이번 배치 대상을 용량 절약과 변환 우선으로 나눈 개수입니다."
 DESIGNATION_SAVING_TIP: str = (
-    "용량 절약이 목적인 대상입니다. 결과가 원본보다 작을 때만 배치하고, 크면 원본을 그대로 둡니다."
+    "용량 절약이 목적인 대상 {count}개입니다. 결과가 원본보다 작을 때만 배치하고, 크면 원본을 그대로 둡니다."
 )
+DESIGNATION_TRANSFORM_SURGE_TIP: str = "용량이 늘 수 있습니다. 결과가 원본보다 최대 {percent}%까지 커도 배치합니다."
 ATTENTION_ACCESSIBLE_NAME: str = "결과 탭 열기"
 ATTENTION_TIP: str = "결과 탭으로 이동해 주의가 필요한 영상을 확인합니다."
 RESULT_TAB_ICON: str = "file-text"
@@ -130,6 +136,76 @@ class EncodeStartPlan:
     root_dir: str
     target_codec_label: str
     baseline_quality: float
+
+
+class BriefChip(QFrame):
+    """배치 요약 카드의 목적 칩 하나. 개수 글자와 경고색 상한 글자를 나눠 담음"""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setObjectName("EncodeBriefChip")
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(
+            BRIEF_CHIP_MARGIN_H_PX, BRIEF_CHIP_MARGIN_V_PX, BRIEF_CHIP_MARGIN_H_PX, BRIEF_CHIP_MARGIN_V_PX
+        )
+        row.setSpacing(BRIEF_CHIP_SPACING_PX)
+        self.count_label = self._chip_label("EncodeBriefChipCount")
+        self.warn_label = self._chip_label("EncodeBriefChipWarn")
+        row.addWidget(self.count_label)
+        row.addWidget(self.warn_label)
+        self.warn_label.setVisible(False)
+
+    def _chip_label(self, object_name: str) -> QLabel:
+        """칩 안 글자 하나. 문구는 그대로 그리고 색은 스타일시트가 맡음"""
+        label = QLabel(self)
+        label.setObjectName(object_name)
+        label.setTextFormat(Qt.TextFormat.PlainText)
+        return label
+
+    def set_content(self, count_text: str, *, warn_text: str = "", tip: str = "") -> None:
+        """개수 글자와 상한 글자, 툴팁을 채움. 상한 글자가 없으면 그 자리를 숨김"""
+        self.count_label.setText(count_text)
+        self.warn_label.setText(warn_text)
+        self.warn_label.setVisible(bool(warn_text))
+        self.setToolTip(tip)
+        self.count_label.setToolTip(tip)
+        self.warn_label.setToolTip(tip)
+
+    def full_text(self) -> str:
+        """칩에 보이는 전체 문구. 개수와 상한은 한 칸 띄워 이어 씀"""
+        warn = self.warn_label.text()
+        return f"{self.count_label.text()} {warn}" if warn else self.count_label.text()
+
+
+class BriefChipRow(QWidget):
+    """목적 칩 두 개를 담는 줄. 좁은 폭에서는 흐름 배치가 다음 줄로 넘겨 잘리지 않게 함"""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.saving_chip = BriefChip(self)
+        self.transform_chip = BriefChip(self)
+        self.flow = FlowLayout(self)
+        self.flow.setContentsMargins(0, 0, 0, 0)
+        self.flow.addWidget(self.saving_chip)
+        self.flow.addWidget(self.transform_chip)
+        # - 칩이 두 줄로 넘어가면 칩 줄도 함께 높아져야 하므로 폭에 따른 높이를 카드 배치에 알림
+        policy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+        self.setVisible(False)
+
+    def hasHeightForWidth(self) -> bool:
+        """폭에 따라 높이가 바뀜"""
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        """주어진 폭에서 칩을 줄바꿈한 높이"""
+        return self.flow.heightForWidth(width)
+
+    def sizeHint(self) -> QSize:
+        """권장 높이는 칩 한 줄 높이. 폭이 좁아지면 heightForWidth가 늘림"""
+        return QSize(self.flow.sizeHint().width(), self.saving_chip.sizeHint().height())
 
 
 class EncodeSummaryView(QWidget):
@@ -162,8 +238,7 @@ class EncodeSummaryView(QWidget):
             self.brief_net_value,
             self.brief_target_line,
             self.brief_encoder_line,
-            self.designation_saving_line,
-            self.designation_transform_line,
+            self.brief_chips,
             self.designation_caution,
             self.btn_settings,
         ) = self._build_brief_card()
@@ -263,9 +338,9 @@ class EncodeSummaryView(QWidget):
         banner.setVisible(False)
         return banner, icon, text, button
 
-    def _build_brief_card(self) -> tuple[
-        QFrame, QFrame, QLabel, QLabel, QLabel, QLabel, QLabel, QLabel, QLabel, QPushButton
-    ]:
+    def _build_brief_card(
+        self,
+    ) -> tuple[QFrame, QFrame, QLabel, QLabel, QLabel, QLabel, BriefChipRow, QLabel, QPushButton]:
         """배치 요약 카드. 제목 줄 아래 한 줄에 강조 타일 하나와 보조 줄 묶음을 나란히 둠"""
         card = QFrame(self)
         card.setObjectName("EncodeBriefCard")
@@ -299,8 +374,7 @@ class EncodeSummaryView(QWidget):
         lines.setSpacing(2)
         target_line_label = self._brief_secondary(label_parent=card, tip=BRIEF_TARGET_TIP)
         encoder_line_label = self._brief_secondary(label_parent=card, tip=BRIEF_ENCODER_TIP)
-        saving_line_label = self._brief_secondary(label_parent=card, tip=DESIGNATION_SAVING_TIP)
-        transform_line_label = self._brief_secondary(label_parent=card, tip=DESIGNATION_SUMMARY_TIP)
+        brief_chips = BriefChipRow(card)
         designation_caution = QLabel(card)
         designation_caution.setObjectName("EncodeBriefCaution")
         designation_caution.setWordWrap(True)
@@ -309,8 +383,7 @@ class EncodeSummaryView(QWidget):
         lines.addStretch(1)
         lines.addWidget(target_line_label)
         lines.addWidget(encoder_line_label)
-        lines.addWidget(saving_line_label)
-        lines.addWidget(transform_line_label)
+        lines.addWidget(brief_chips)
         lines.addWidget(designation_caution)
         lines.addStretch(1)
         content.addWidget(tile, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -323,8 +396,7 @@ class EncodeSummaryView(QWidget):
             net_value,
             target_line_label,
             encoder_line_label,
-            saving_line_label,
-            transform_line_label,
+            brief_chips,
             designation_caution,
             btn_settings,
         )
@@ -464,9 +536,7 @@ class EncodeSummaryView(QWidget):
 
     def _apply_target_tip(self) -> None:
         """대상 줄 툴팁을 지금 포함 대상의 직접 지정 개수까지 반영해 다시 씀"""
-        self.brief_target_line.setToolTip(
-            f"{BRIEF_TARGET_TIP}\n{self._designation_tip_suffix}"
-        )
+        self.brief_target_line.setToolTip(f"{BRIEF_TARGET_TIP}\n{self._designation_tip_suffix}")
 
     def compare_current(self) -> None:
         """현재 트리 영상의 화질 비교를 요청"""
@@ -497,20 +567,31 @@ class EncodeSummaryView(QWidget):
         counts = designation_counts(evaluations)
         self._designation_tip_suffix = designation_summary_line(counts)
         self._apply_target_tip()
-        saving = designation_saving_line(counts)
-        self.designation_saving_line.setText(saving)
-        self.designation_saving_line.setVisible(bool(saving) and counts.transform > 0)
-        transform = designation_transform_line(counts)
-        self.designation_transform_line.setText(transform)
-        self.designation_transform_line.setToolTip(transform_breakdown_tip(counts))
-        # - 변환 우선이 없으면 두 줄을 모두 숨겨 예전 카드 모습 그대로 둠
-        self.designation_transform_line.setVisible(bool(transform))
+        self._set_brief_chips(counts)
         caution = designation_caution_line(counts)
         self.designation_caution.setText(caution)
         self.designation_caution.setVisible(bool(caution))
         # - 다시 시작한 배치는 완료 후 바뀐 타일 이름과 값을 예상값으로 되돌림
         self._net_saved_grew = values.net_saved_grew
         self._paint_net_saved()
+
+    def _set_brief_chips(self, counts: DesignationCounts) -> None:
+        """목적 칩 두 개의 문구와 툴팁을 채움. 변환 우선이 없으면 칩 줄 전체를 숨김
+
+        - 용량 절약 칩은 변환 우선과 함께일 때만 뜻이 있으므로 따로 보이지 않음
+        """
+        if counts.transform <= 0:
+            self.brief_chips.setVisible(False)
+            return
+        percent = transform_surge_percent()
+        saving_tip = DESIGNATION_SAVING_TIP.format(count=counts.saving)
+        self.brief_chips.saving_chip.set_content(designation_saving_chip(counts), tip=saving_tip)
+        self.brief_chips.transform_chip.set_content(
+            designation_transform_chip(counts),
+            warn_text=transform_surge_text(percent),
+            tip=f"{transform_breakdown_tip(counts)}\n\n{DESIGNATION_TRANSFORM_SURGE_TIP.format(percent=percent)}",
+        )
+        self.brief_chips.setVisible(True)
 
     def _set_net_saved(self, finished: bool, rows: Iterable[ResultRow]) -> None:
         """완료 후에는 순 절약 타일을 최종 값으로 바꾸고, 그 밖에는 예상 값을 그대로 둠"""

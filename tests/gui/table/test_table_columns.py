@@ -12,6 +12,7 @@ from src.core.encode.encode_batch_book import (
     STATUS_PENDING,
     STATUS_REPLACE_PENDING,
 )
+from src.core.encode.encode_previous_discard import PREVIOUS_DISCARD_LABEL
 from src.core.messages import (
     COLUMN_LABELS,
     ColumnId,
@@ -34,7 +35,14 @@ from src.gui.table.table_column_formats import (
     keyframe_icon_name,
 )
 from src.gui.table.table_column_styles import FONT_MONO_BOLD
-from src.gui.table.table_columns import COL_DEF_MAP, ENCODE_STATE_LABELS, no_filter_value
+from src.gui.table.table_columns import (
+    COL_DEF_MAP,
+    ENCODE_STATE_BLANK_SORT_RANK,
+    ENCODE_STATE_LABELS,
+    ENCODE_STATE_SORT_ORDER,
+    ENCODE_STATE_SORT_RANK,
+    no_filter_value,
+)
 from src.gui.table.table_model import VideoTableModel
 from tests._factories import make_eval
 
@@ -57,7 +65,7 @@ class EncodeStateColumnTests(unittest.TestCase):
         self.assertEqual(col_def.menu_title, COLUMN_LABELS[ColumnId.ENCODE_STATE].full)
 
     def test_filter_choices_are_the_approved_status_labels(self) -> None:
-        """열 필터 선택지가 승인된 상태 표기 목록이고 배치 전 대상과 일시중지 표기를 포함하는지 검증"""
+        """열 필터 선택지가 승인된 상태 표기 목록이고 인코딩 대상과 일시중지 표기를 포함하는지 검증"""
         spec = VideoTableModel.get_column_spec(VideoTableModel.COL_ENCODE_STATE)
         self.assertIs(spec.data_type, ColumnDataType.ENUM)
         self.assertEqual(spec.preset_values, ENCODE_STATE_LABELS)
@@ -90,9 +98,23 @@ class EncodeStateColumnTests(unittest.TestCase):
         tip = COL_DEF_MAP[VideoTableModel.COL_ENCODE_STATE].tooltip_factory(VideoTableModel().config)
         self.assertEqual(
             tip,
-            "인코딩 배치에서 이 영상의 상태입니다. 인코딩 대상은 배치를 시작하기 전까지 대상으로 표시하고, "
-            "배치 대상이 아니면 비어 있습니다.",
+            "인코딩 배치에서 이 영상의 상태입니다. 인코딩 대상은 판정이 나오면 배치 유무와 상관없이 대상으로 표시하고, "
+            "인코딩 배치에 들면 그 배치의 상태를 보여 줍니다. 인코딩 대상이 아니면 비어 있습니다.",
         )
+        self.assertTrue(tip.endswith("."))
+
+    def test_sort_rank_follows_the_approved_label_order(self) -> None:
+        """정렬 순위표가 승인된 표기 목록 순서를 그대로 쓰고 이전 폐기와 빈칸이 뒤에 오는지 검증"""
+        self.assertEqual(ENCODE_STATE_SORT_ORDER, (*ENCODE_STATE_LABELS, PREVIOUS_DISCARD_LABEL))
+        self.assertEqual(
+            [ENCODE_STATE_SORT_RANK[label] for label in ENCODE_STATE_LABELS],
+            list(range(len(ENCODE_STATE_LABELS))),
+        )
+        self.assertGreater(
+            ENCODE_STATE_SORT_RANK[PREVIOUS_DISCARD_LABEL],
+            ENCODE_STATE_SORT_RANK[STATUS_REPLACE_PENDING],
+        )
+        self.assertGreater(ENCODE_STATE_BLANK_SORT_RANK, ENCODE_STATE_SORT_RANK[PREVIOUS_DISCARD_LABEL])
 
     def test_header_keeps_the_full_state_name(self) -> None:
         """좁은 폭에서도 인코딩 상태 이름을 줄이지 않고 그대로 보이는지 검증"""

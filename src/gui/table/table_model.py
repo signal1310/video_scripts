@@ -8,17 +8,10 @@ from PyQt6.QtGui import QColor, QFont, QIcon
 
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
 from src.core.config import ClassifierConfig
-from src.core.encode.encode_batch_book import (
-    STATUS_ENCODE_TARGET,
-    STATUS_RUNNING,
-    STATUS_RUNNING_PAUSED,
-    EncodeBatchBook,
-)
-from src.core.encode.encode_previous_discard import PREVIOUS_DISCARD_LABEL, PREVIOUS_DISCARD_TIP
+from src.core.encode.encode_batch_book import EncodeBatchBook
 from src.core.encoder_specs import get_encode_codec_label
 from src.core.models import ActiveFrame, VideoEvaluation
 from src.core.resolution_tiers import ResolutionTier
-from src.core.workspace_paths import resolve_source_filepath
 from src.gui.frame_analysis_skip import skip_reason_for_batch_analysis
 from src.gui.styles.icons import get_icon, get_stacked_icon
 from src.gui.styles.palettes import ThemePalette
@@ -58,6 +51,7 @@ from src.gui.table.table_display_values import (
     foreground_color,
 )
 from src.gui.table.table_encode_changes import changed_encode_row_spans
+from src.gui.table.table_encode_labels import EncodeStateLabels
 from src.gui.table.table_search_highlight import CELL_ICON_WIDTH_ROLE
 from src.gui.table.table_tooltips import format_output_res_tooltip, format_row_tooltip
 from src.gui.table.table_value_collection import (
@@ -70,11 +64,6 @@ from src.gui.theme import ThemeManager
 from src.service.encode.encode_preview import PlannedCommand, planned_command_for_evaluation
 
 _EMPTY_INDEX = QModelIndex()
-# - 인코딩 진행 행 강조: (행 배경색, 파일명 열 왼쪽 띠 색) 선택자
-_ROW_TONE_BY_LABEL: dict[str, Callable[[ThemePalette], tuple[str, str]]] = {
-    STATUS_RUNNING: lambda p: (p.row_running_bg, p.row_running_accent),
-    STATUS_RUNNING_PAUSED: lambda p: (p.row_paused_bg, p.row_paused_accent),
-}
 
 
 class VideoTableModel(QAbstractTableModel):
@@ -161,12 +150,8 @@ class VideoTableModel(QAbstractTableModel):
         # - 파일명 -> 표시 행 번호. 화질 분석 부분 갱신에서 행을 다시 훑지 않으려고 순서 적용 때 만듦
         self._row_of_filename: dict[str, int] = {}
         self._root_dir: str = ""
-        # - 인코딩 배치 상태 저장소. 배치를 시작하기 전에는 상태 열이 비어 있음
-        self._encode_book: EncodeBatchBook | None = None
-        # - 이전 결과 폐기 기록과 원본이 같아 인코딩 대상에서 뺀 영상의 원본 경로. 데이터 설정 때마다 공급 함수로 다시 구함
-        self._previous_discards: frozenset[str] = frozenset()
-        self._previous_provider: Callable[[Sequence[VideoEvaluation], str], frozenset[str]] | None = None
-        self._encode_label_cache: dict[str, str | None] = {}
+        # - 인코딩 상태 열의 표기, 툴팁, 정렬 순위와 행별 표기 캐시
+        self._encode_labels = EncodeStateLabels()
         # - 예정 FFmpeg 명령은 행마다 한 번만 계산(열 표시와 툴팁이 함께 씀), 데이터, 설정 교체 시 비움
         self._planned = PlannedCommandCache()
         self._config: ClassifierConfig = config or ClassifierConfig()
@@ -292,11 +277,6 @@ class VideoTableModel(QAbstractTableModel):
         for first, last in spans if spans is not None else [(0, len(self._evaluations) - 1)]:
             self.dataChanged.emit(self.index(first, first_col), self.index(last, last_col), roles or [])
 
-    def _resolve_previous_discards(self, root_dir: str) -> frozenset[str]:
-        """이전 폐기 기록과 원본이 같아 대상에서 뺄 원본 경로 집합(공급 함수가 없으면 빈 집합)"""
-        provider = self._previous_provider
-        return frozenset() if provider is None else provider(self._base_evaluations, root_dir)
-
     def _refresh_derived_state(self, root_dir: str) -> None:
         """행 값에서 파생한 캐시와 모델 상태 표시를 지금 적재한 평가 결과로 다시 채움"""
         self._sort_keys_by_col = {}
@@ -319,8 +299,7 @@ class VideoTableModel(QAbstractTableModel):
                 if (reason := skip_reason_for_batch_analysis(ev)) is not None
             }
         )
-        self._previous_discards = self._resolve_previous_discards(root_dir)
-        self._encode_label_cache.clear()
+        self._encode_labels.reset(self._base_evaluations, root_dir)
         self._planned.clear()
 
     @property
@@ -570,6 +549,15 @@ class VideoTableModel(QAbstractTableModel):
             self._sort_keys_by_col.pop(col, None)
             self._rank_by_col.pop(col, None)
 
+    def _reset_encode_state_sort_cache(self) -> None:
+        """인코딩 상태 열 정렬 캐시를 비우고, 그 열로 정렬 중이면 바뀐 표기 순서로 다시 정렬
+
+        - 배치 시작, 상태 변경, 이전 폐기 집합 변경은 셀 표기를 바꾸므로 캐시와 표시 순서를 함께 맞춤
+        """
+        self._reset_frame_sort_cache((self.COL_ENCODE_STATE,))
+        if any(col == self.COL_ENCODE_STATE for col, _order in self._sort_stack):
+            self.set_sort_stack(self._sort_stack)
+
     def _emit_flag_columns_changed(self) -> None:
         """이름, 활성 화면 열의 셀 표시를 다시 그리도록 알림"""
         for col in (self.COL_NAME, self.COL_ACTIVE_FRAME):
@@ -632,7 +620,7 @@ class VideoTableModel(QAbstractTableModel):
             )
         if col == self.COL_ENCODE_STATE:
             # - 셀 표기와 같은 값을 넘겨 필터 결과와 값별 행 수가 화면과 어긋나지 않게 함
-            return self._encode_label(ev) or ""
+            return self._encode_labels.label_of(ev) or ""
         return self.get_filter_value(ev, col)
 
     def get_filter_values_for(
@@ -667,8 +655,8 @@ class VideoTableModel(QAbstractTableModel):
 
     def set_previous_discard_provider(self, provider: Callable[[Sequence[VideoEvaluation], str], frozenset[str]]) -> None:
         """이전 결과 폐기 기록을 구하는 함수를 연결. 연결 뒤 데이터를 설정할 때 상태 표기가 이전 폐기를 보여 줌"""
-        self._previous_provider = provider
-        self._encode_label_cache.clear()
+        self._encode_labels.set_previous_discard_provider(provider)
+        self._reset_encode_state_sort_cache()
 
     def set_scale_algorithm_provider(self, provider: Callable[[str], str]) -> None:
         """영상별 축소 보간 방식을 구하는 함수를 연결해 예정 명령이 실제 배치와 같은 방식을 쓰게 함
@@ -681,43 +669,14 @@ class VideoTableModel(QAbstractTableModel):
     def set_encode_book(self, book: EncodeBatchBook) -> None:
         """배치 저장소와 이전 폐기 목록을 갱신하고 표기가 바뀐 행만 다시 그림"""
         # - 처음 연결이나 이전 폐기 집합 변경은 전 행이 바뀔 수 있어, 배치는 이름 충돌을 없애므로 예정 명령 캐시까지 함께 갱신
-        previous = [self._encode_label(ev) for ev in self._evaluations]
-        discards = self._resolve_previous_discards(self._root_dir)
-        repaint_all = self._encode_book is not book or discards != self._previous_discards
-        self._encode_book, self._previous_discards = book, discards
-        self._encode_label_cache.clear()
+        previous = self._encode_labels.labels(self._evaluations)
+        repaint_all = self._encode_labels.attach_book(book, self._base_evaluations)
         self._planned.clear()
-        current = [self._encode_label(ev) for ev in self._evaluations]
+        current = self._encode_labels.labels(self._evaluations)
         # - 진행 중 -> 완료 전환은 행 배경도 함께 바뀌므로 바뀐 행은 상태 열이 아니라 행 전체 열을 다시 그림
         spans = changed_encode_row_spans(previous, current, repaint_all=repaint_all)
         self._emit_rows_changed(0, self.columnCount() - 1, spans=spans)
-
-    def _encode_label(self, ev: VideoEvaluation) -> str | None:
-        """영상의 인코딩 상태 표기. 배치 상태가 있으면 그것을, 없고 이전 폐기 기록이 있으면 이전 폐기, 배치 전 인코딩 대상이면 대상, 그 밖은 None
-
-        - 급증 상한을 넘고 배치된 완료 항목은 주의 배지 글자로 바꿔 씀(안 A)
-        - 대상 표기는 배치를 시작하기 전에만 쓰며, 배치가 붙으면 그 배치의 상태가 우선함
-        """
-        filename = ev.video.filename
-        if filename in self._encode_label_cache:
-            return self._encode_label_cache[filename]
-        path = resolve_source_filepath(self._root_dir, filename)
-        label = self._encode_book.label_of(path) if self._encode_book is not None else None
-        if label is None:
-            label = PREVIOUS_DISCARD_LABEL if path in self._previous_discards else None
-        if label is None and self._encode_book is None and ev.smart_action.is_encode:
-            label = STATUS_ENCODE_TARGET
-        self._encode_label_cache[filename] = label
-        return label
-
-    def _encode_tooltip(self, ev: VideoEvaluation) -> str | None:
-        """영상의 인코딩 상태 툴팁 문장. 배치 상태가 있으면 그것을, 이전 폐기면 이유 문장, 그 밖은 None"""
-        path = resolve_source_filepath(self._root_dir, ev.video.filename)
-        if self._encode_book is not None:
-            tooltip = self._encode_book.tooltip_of(path)
-            if tooltip is not None:
-                return tooltip
-        return PREVIOUS_DISCARD_TIP if path in self._previous_discards else None
+        self._reset_encode_state_sort_cache()
 
     def _planned_for(self, ev: VideoEvaluation) -> PlannedCommand | None:
         """영상의 예정 FFmpeg 명령. 행마다 한 번만 계산해 인자 열과 툴팁이 재사용
@@ -782,7 +741,7 @@ class VideoTableModel(QAbstractTableModel):
     def display_data(self, ev: VideoEvaluation, col: int) -> Any:
         """영상 평가의 지정 열 표시 값을 QModelIndex와 역할 조회 없이 반환"""
         if col == self.COL_ENCODE_STATE:
-            return self._encode_label(ev)
+            return self._encode_labels.label_of(ev)
         if col == self.COL_FFMPEG_ARGS:
             planned = self._planned_for(ev)
             return None if planned is None else planned.display_text
@@ -793,6 +752,9 @@ class VideoTableModel(QAbstractTableModel):
         return display_text_for(ev, col, self._config, self._pending_output_tiers)
 
     def _sort_data(self, ev: VideoEvaluation, col: int) -> Any:
+        if col == self.COL_ENCODE_STATE:
+            # - 셀 표기와 같은 값을 순위 정수로 바꿔 같은 상태끼리 붙고, 표기가 없는 행은 오름차순에서 가장 뒤에 놓임
+            return self._encode_labels.sort_rank_of(ev)
         if is_frame_analysis_column(col):
             return self._frame_view.sort_value(
                 ev.video.filename,
@@ -808,7 +770,7 @@ class VideoTableModel(QAbstractTableModel):
 
     def _badge_data(self, ev: VideoEvaluation, col: int) -> Any:
         if col == self.COL_ENCODE_STATE:
-            return encode_state_badge(self._encode_label(ev), ThemeManager().current_palette)
+            return encode_state_badge(self._encode_labels.label_of(ev), ThemeManager().current_palette)
         col_def = COL_DEF_MAP.get(col)
         if col_def is None or col_def.badge_getter is None:
             return None
@@ -817,18 +779,14 @@ class VideoTableModel(QAbstractTableModel):
     def _foreground_data(self, ev: VideoEvaluation, col: int) -> QColor | None:
         hex_color = foreground_color(
             ev, col, ThemeManager().current_palette, frame_view=self._frame_view,
-            encode_label=self._encode_label(ev), encode_state_col=self.COL_ENCODE_STATE,
+            encode_label=self._encode_labels.label_of(ev), encode_state_col=self.COL_ENCODE_STATE,
             crop_enabled=self._config.encode.crop_black_bars,
         )
         return self._get_cached_color(hex_color) if hex_color is not None else None
 
     def _row_tone(self, ev: VideoEvaluation) -> tuple[str, str] | None:
         """인코딩 상태에 따른 (행 배경색, 왼쪽 띠 색). 진행 중과 일시중지만 강조"""
-        label = self._encode_label(ev)
-        if label not in _ROW_TONE_BY_LABEL:
-            return None
-        pal = ThemeManager().current_palette
-        return _ROW_TONE_BY_LABEL[label](pal)
+        return self._encode_labels.row_tone_of(ev, ThemeManager().current_palette)
 
     def _row_tooltip(self, ev: VideoEvaluation) -> str:
         """파일 이름 셀의 종합 행 툴팁(코덱 표기, 직접 지정한 크기 조절 방식 반영)"""
@@ -852,7 +810,7 @@ class VideoTableModel(QAbstractTableModel):
                 self._icon_cache[cache_key] = stacked
             return stacked
         if col == self.COL_ENCODE_STATE:
-            icon_name = encode_state_icon_name(self._encode_label(ev))
+            icon_name = encode_state_icon_name(self._encode_labels.label_of(ev))
         else:
             col_def = COL_DEF_MAP.get(col)
             if col_def is None or col_def.icon_getter is None:
@@ -863,7 +821,7 @@ class VideoTableModel(QAbstractTableModel):
         col_def = COL_DEF_MAP.get(col)
         pal = ThemeManager().current_palette
         if col == self.COL_ENCODE_STATE:
-            badge = encode_state_badge(self._encode_label(ev), pal)
+            badge = encode_state_badge(self._encode_labels.label_of(ev), pal)
             hex_color = badge[1] if badge is not None else pal.text_primary
         else:
             hex_color = (
@@ -982,7 +940,7 @@ class VideoTableModel(QAbstractTableModel):
                 return self._frame_view.tooltip(
                     ev.video.filename, col, crop_enabled=self._config.encode.crop_black_bars
                 )
-            if col == self.COL_ENCODE_STATE and (state_tip := self._encode_tooltip(ev)) is not None:
+            if col == self.COL_ENCODE_STATE and (state_tip := self._encode_labels.tooltip_of(ev)) is not None:
                 return state_tip
             if col == self.COL_NAME:
                 return self._row_tooltip(ev)

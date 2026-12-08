@@ -7,12 +7,16 @@ from PyQt6.QtCore import QPersistentModelIndex, Qt
 from PyQt6.QtWidgets import QApplication
 
 from src.core.config import ClassifierConfig
+from src.core.encode.encode_batch_book import EncodeBatchBook
+from src.core.encode.encode_state import EncodeState
 from src.core.evaluation.evaluator import VideoEvaluator
 from src.core.models import VideoEvaluation
+from src.core.smart_action import SmartAction
 from src.core.sorting import natural_sort_key
+from src.core.workspace_paths import resolve_source_filepath
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.table_model import VideoTableModel
-from tests._factories import make_video
+from tests._factories import make_eval, make_video
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 _APP = QApplication.instance() or QApplication([])
@@ -83,6 +87,91 @@ class TestMultiColumnStability(unittest.TestCase):
             ],
         )
         self.assertTrue(all(a is b for a, b in zip(model.evaluations, expected, strict=True)))
+
+
+class TestEncodeStateColumnSort(unittest.TestCase):
+    """인코딩 상태 열 정렬이 같은 상태끼리 묶고 표기가 없는 행을 오름차순에서 가장 뒤에 두는지 검증"""
+
+    _ROOT = "C:/work"
+
+    def _model_with_states(self) -> VideoTableModel:
+        self.evals = [
+            make_eval(make_video(filename="a.mp4")),
+            make_eval(make_video(filename="b.mp4")),
+            make_eval(make_video(filename="c.mp4")),
+            make_eval(make_video(filename="d.mp4")),
+            make_eval(make_video(filename="e.mp4"), smart_action=SmartAction.PASS_OPTIMAL),
+            make_eval(make_video(filename="f.mp4"), smart_action=SmartAction.PASS_OPTIMAL),
+        ]
+        self.paths = {
+            ev.video.filename: resolve_source_filepath(self._ROOT, ev.video.filename)
+            for ev in self.evals
+        }
+        model = VideoTableModel()
+        model.set_data_source(self.evals, root_dir=self._ROOT)
+        self.proxy = VideoSortFilterProxyModel()
+        self.proxy.setSourceModel(model)
+        return model
+
+    def _labels(self, model: VideoTableModel) -> list[str]:
+        return [
+            model.display_data(ev, VideoTableModel.COL_ENCODE_STATE) or ""
+            for ev in model.evaluations
+        ]
+
+    def test_ascending_groups_states_and_puts_blank_rows_last_before_a_batch(self) -> None:
+        """배치가 없을 때 오름차순이 대상 행을 앞에 모으고 빈칸 행을 맨 뒤에 두는지 검증"""
+        model = self._model_with_states()
+        self.proxy.sort(VideoTableModel.COL_ENCODE_STATE, Qt.SortOrder.AscendingOrder)
+        self.assertEqual(self._labels(model), ["대상", "대상", "대상", "대상", "", ""])
+        self.assertEqual(
+            [ev.video.filename for ev in model.evaluations],
+            ["a.mp4", "b.mp4", "c.mp4", "d.mp4", "e.mp4", "f.mp4"],
+        )
+
+    def test_descending_puts_blank_rows_first(self) -> None:
+        """내림차순이 오름차순을 뒤집어 빈칸 행을 먼저 보이는지 검증"""
+        model = self._model_with_states()
+        self.proxy.sort(VideoTableModel.COL_ENCODE_STATE, Qt.SortOrder.DescendingOrder)
+        self.assertEqual(self._labels(model), ["", "", "대상", "대상", "대상", "대상"])
+
+    def test_ascending_groups_states_with_a_batch_attached(self) -> None:
+        """배치가 붙은 뒤에도 오름차순이 대상, 대기, 진행 중, 완료, 빈칸 순으로 묶는지 검증"""
+        model = self._model_with_states()
+        book = EncodeBatchBook()
+        book.start([self.paths["a.mp4"], self.paths["b.mp4"], self.paths["c.mp4"]])
+        book.apply(self.paths["a.mp4"], EncodeState.RUNNING, "")
+        book.apply(self.paths["b.mp4"], EncodeState.DONE, "")
+        model.set_encode_book(book)
+        self.proxy.sort(VideoTableModel.COL_ENCODE_STATE, Qt.SortOrder.AscendingOrder)
+        self.assertEqual(self._labels(model), ["대상", "대기", "진행 중", "완료", "", ""])
+        self.assertEqual(
+            [ev.video.filename for ev in model.evaluations],
+            ["d.mp4", "c.mp4", "a.mp4", "b.mp4", "e.mp4", "f.mp4"],
+        )
+
+    def test_rows_with_the_same_state_keep_load_order(self) -> None:
+        """같은 표기 행끼리는 적재 순서를 유지해 정렬이 흔들리지 않는지 검증"""
+        model = self._model_with_states()
+        self.proxy.sort(VideoTableModel.COL_ENCODE_STATE, Qt.SortOrder.DescendingOrder)
+        self.assertEqual(
+            [ev.video.filename for ev in model.evaluations],
+            ["e.mp4", "f.mp4", "a.mp4", "b.mp4", "c.mp4", "d.mp4"],
+        )
+
+    def test_active_sort_reacts_to_a_batch_state_change(self) -> None:
+        """이 열로 정렬한 상태에서 배치 상태가 바뀌면 표시 순서를 다시 맞추는지 검증"""
+        model = self._model_with_states()
+        self.proxy.sort(VideoTableModel.COL_ENCODE_STATE, Qt.SortOrder.AscendingOrder)
+        book = EncodeBatchBook()
+        book.start([self.paths["a.mp4"]])
+        book.apply(self.paths["a.mp4"], EncodeState.RUNNING, "")
+        model.set_encode_book(book)
+        self.assertEqual(
+            [ev.video.filename for ev in model.evaluations],
+            ["b.mp4", "c.mp4", "d.mp4", "a.mp4", "e.mp4", "f.mp4"],
+        )
+        self.assertEqual(self._labels(model), ["대상", "대상", "대상", "진행 중", "", ""])
 
 
 class TestSelectionFollowsRow(unittest.TestCase):

@@ -8,7 +8,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtWidgets import QApplication
 
 from src.core.config import ClassifierConfig
-from src.core.encode.encode_batch_book import STATUS_DONE, STATUS_PENDING, EncodeBatchBook
+from src.core.encode.encode_batch_book import (
+    STATUS_DONE,
+    STATUS_ENCODE_TARGET,
+    STATUS_PENDING,
+    EncodeBatchBook,
+)
 from src.core.encode.encode_state import EncodeState
 from src.core.workspace_paths import resolve_source_filepath
 from src.gui.table.column_filters import ColumnFilterRule
@@ -115,11 +120,12 @@ class ProxyModelTests(unittest.TestCase):
         )
         self.assertEqual(
             [ev.video.filename for ev in proxy.iter_visible_evaluations()],
-            ["a.mp4", "c.mp4"],
+            ["a.mp4"],
         )
         counts = dict(model.collect_column_value_counts(VideoTableModel.COL_ENCODE_STATE))
         self.assertEqual(counts[STATUS_DONE], 1)
-        self.assertEqual(counts[""], 1)
+        self.assertEqual(counts[STATUS_ENCODE_TARGET], 1)
+        self.assertEqual(counts[STATUS_PENDING], 1)
 
     def test_review_only_chip_filters_flagged_rows(self) -> None:
         """여백 확인 필요 칩이 켜지면 표시된 영상만 남기고 검색과 함께 AND로 거르는지 검증"""

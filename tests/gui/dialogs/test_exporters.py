@@ -184,7 +184,12 @@ class CsvExporterTests(unittest.TestCase):
         """CSV가 인코딩 상태 열을 표 셀과 같은 표기로 저장하는지 검증"""
         model = VideoTableModel(config=ClassifierConfig())
         model.set_data_source(
-            [make_eval(video=make_video(filename="a.mp4")), make_eval(video=make_video(filename="b.mp4"))],
+            [
+                make_eval(video=make_video(filename="a.mp4")),
+                make_eval(
+                    video=make_video(filename="b.mp4"), smart_action=SmartAction.PASS_OPTIMAL
+                ),
+            ],
             root_dir="C:/work",
         )
         book = EncodeBatchBook()

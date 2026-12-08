@@ -177,7 +177,7 @@ def out_bitrate_cell_tip(ev: VideoEvaluation) -> str:
 def encode_state_cell_tip(ev: VideoEvaluation) -> str:
     """인코딩 상태 셀의 기본 툴팁, 배치 상태가 있으면 표 모델이 그 툴팁을 우선함
 
-    - 배치 전 인코딩 대상 행은 대상임을 알리고, 대상이 아니면 대상 아님을 알림
+    - 인코딩 대상 행은 대상임을 알리고, 대상이 아니면 대상 아님을 알림
     """
     if ev.smart_action.is_encode:
         return "이번 인코딩 대상입니다. 인코딩을 시작하면 진행 상태를 보여 줍니다."

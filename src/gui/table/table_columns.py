@@ -19,6 +19,7 @@ from src.core.encode.encode_batch_book import (
     STATUS_SKIPPED,
 )
 from src.core.encode.encode_gate import DONE_SURGE_BADGE
+from src.core.encode.encode_previous_discard import PREVIOUS_DISCARD_LABEL
 from src.core.formatting import (
     format_fps,
     format_ratio,
@@ -130,6 +131,14 @@ ENCODE_STATE_LABELS: tuple[str, ...] = (
     STATUS_SKIPPED,
     STATUS_REPLACE_PENDING,
 )
+
+# - 인코딩 상태 열 정렬 순위: 승인된 표기 순서(대상, 대기, 진행 중, 일시중지, 완료, 나머지 배치 표기)에 이전 폐기를 이어 붙임
+# - 표기가 없는 행(인코딩 대상이 아닌 행)은 그 뒤 순위로 두어 오름차순에서 가장 뒤에 놓임
+ENCODE_STATE_SORT_ORDER: tuple[str, ...] = (*ENCODE_STATE_LABELS, PREVIOUS_DISCARD_LABEL)
+ENCODE_STATE_SORT_RANK: dict[str, int] = {
+    label: rank for rank, label in enumerate(ENCODE_STATE_SORT_ORDER)
+}
+ENCODE_STATE_BLANK_SORT_RANK: int = len(ENCODE_STATE_SORT_ORDER)
 
 _ZONE_SORT_RANK: dict[QualityZone, int] = QUALITY_ZONE_SORT_RANK
 
@@ -527,10 +536,10 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
         full_header=COLUMN_LABELS[ColumnId.ENCODE_STATE].full,
         spec=ColumnSpec(25, ColumnDataType.ENUM, preset_values=ENCODE_STATE_LABELS),
         tooltip_factory=_static_tip(
-            "인코딩 배치에서 이 영상의 상태입니다. 인코딩 대상은 배치를 시작하기 전까지 대상으로 표시하고, "
-            "배치 대상이 아니면 비어 있습니다."
+            "인코딩 배치에서 이 영상의 상태입니다. 인코딩 대상은 판정이 나오면 배치 유무와 상관없이 대상으로 표시하고, "
+            "인코딩 배치에 들면 그 배치의 상태를 보여 줍니다. 인코딩 대상이 아니면 비어 있습니다."
         ),
-        # - 상태는 배치 진행에 따라 바뀌므로 정렬 값은 두지 않고, 필터 값은 표 모델이 셀 표기로 계산
+        # - 상태는 배치 진행에 따라 바뀌므로 정적 정렬 값은 두지 않고, 정렬 순위와 필터 값은 표 모델이 셀 표기로 계산
         cell_tooltip=encode_state_cell_tip,
         filter_value=no_filter_value,
         align=ALIGN_CENTER,

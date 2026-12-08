@@ -3,6 +3,7 @@
 import os
 import unittest
 from dataclasses import replace
+from typing import Any
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -91,11 +92,11 @@ class EncodeStateColumnModelTests(unittest.TestCase):
         )
 
     def test_batch_state_takes_precedence_over_the_target_label(self) -> None:
-        """배치 저장소를 연결하면 대상 표기 대신 그 배치의 상태가 보이는지 검증"""
+        """배치 저장소를 연결하면 대상 표기 대신 그 배치의 상태가 보이고, 배치 밖 대상은 대상으로 남는지 검증"""
         self.assertEqual(self.model.data(self._index(0), _DISPLAY), "대상")
         self.model.set_encode_book(self.book)
         self.assertEqual(self.model.data(self._index(0), _DISPLAY), "대기")
-        self.assertIsNone(self.model.data(self._index(1), _DISPLAY))
+        self.assertEqual(self.model.data(self._index(1), _DISPLAY), "대상")
 
     def test_batch_target_shows_pending_label_with_muted_color_and_no_badge(self) -> None:
         """배치 대상 대기 행이 대기 표기와 보조 글자색을 쓰고 배지는 없는지 검증"""
@@ -118,7 +119,14 @@ class EncodeStateColumnModelTests(unittest.TestCase):
         )
 
     def test_row_outside_the_batch_has_no_label_and_keeps_the_row_tooltip(self) -> None:
-        """배치 대상이 아닌 행은 상태가 비고, 툴팁은 행 전체 툴팁으로 남는지 검증"""
+        """배치 대상이 아닌 보존 행은 상태가 비고, 툴팁은 행 전체 툴팁으로 남는지 검증"""
+        self.model.set_data_source(
+            [
+                make_eval(make_video(filename="a.mp4")),
+                make_eval(make_video(filename="b.mp4"), smart_action=SmartAction.PASS_OPTIMAL),
+            ],
+            root_dir=_ROOT,
+        )
         self.model.set_encode_book(self.book)
         self.assertIsNone(self.model.data(self._index(1), _DISPLAY))
         self.assertIsNone(self.model.data(self._index(1), VideoTableModel.BADGE_ROLE))
@@ -762,6 +770,38 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
         self.assertEqual(counts["-"], 1)
 
 
+class EncodeTargetLabelTests(unittest.TestCase):
+    """인코딩 대상 표기가 배치 유무와 상관없이 판정이 나온 행에 붙고 캐시가 낡지 않는지 검증"""
+
+    def _model(self, evals: list[Any]) -> VideoTableModel:
+        model = VideoTableModel()
+        model.set_data_source(evals, root_dir=_ROOT)
+        return model
+
+    def test_target_outside_the_batch_keeps_the_target_label(self) -> None:
+        """배치가 붙은 뒤에도 배치 밖 인코딩 대상은 대상, 배치 안 대기는 대기, 대상이 아닌 행은 빈칸인지 검증"""
+        in_batch = make_eval(make_video(filename="a.mp4"))
+        extra = make_eval(make_video(filename="b.mp4"))
+        kept = make_eval(make_video(filename="c.mp4"), smart_action=SmartAction.PASS_OPTIMAL)
+        model = self._model([in_batch, extra, kept])
+        book = EncodeBatchBook()
+        book.start([resolve_source_filepath(_ROOT, "a.mp4")])
+        model.set_encode_book(book)
+        labels = [
+            model.display_data(ev, VideoTableModel.COL_ENCODE_STATE) or ""
+            for ev in model.evaluations
+        ]
+        self.assertEqual(labels, ["대기", "대상", ""])
+
+    def test_label_refreshes_when_analysis_changes_the_verdict(self) -> None:
+        """판정이 인코딩 대상 아님에서 대상으로 바뀌면 캐시를 비우지 않아도 대상 표기가 나오는지 검증"""
+        ev = make_eval(make_video(filename="a.mp4"), smart_action=SmartAction.PASS_OPTIMAL)
+        model = self._model([ev])
+        self.assertIsNone(model.display_data(ev, VideoTableModel.COL_ENCODE_STATE))
+        ev.smart_action = SmartAction.ENCODE_OVER
+        self.assertEqual(model.display_data(ev, VideoTableModel.COL_ENCODE_STATE), "대상")
+
+
 class EncodeLabelCacheTests(unittest.TestCase):
     """인코딩 상태 표기 캐시가 역할별 결과를 바꾸지 않고 원본 경로 조회를 행마다 한 번으로 줄이는지 검증"""
 
@@ -811,7 +851,7 @@ class EncodeLabelCacheTests(unittest.TestCase):
         )
         self.model.set_encode_book(self.book)
         cached = self._role_results()
-        self.model._encode_label_cache.clear()
+        self.model._encode_labels.clear()
         self.assertEqual(self._role_results(), cached)
 
     def test_full_background_pass_resolves_each_row_once(self) -> None:
@@ -824,7 +864,7 @@ class EncodeLabelCacheTests(unittest.TestCase):
             calls += 1
             return resolve_source_filepath(root, filename)
 
-        with mock.patch("src.gui.table.table_model.resolve_source_filepath", counting):
+        with mock.patch("src.gui.table.table_encode_labels.resolve_source_filepath", counting):
             for row in range(self.model.rowCount()):
                 for col in range(self._COL_COUNT):
                     self.model.data(

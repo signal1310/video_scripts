@@ -7,11 +7,13 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QPoint
+from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtWidgets import QApplication
 
+from src.core.smart_action import SmartAction
 from src.gui.table import video_table_view as module
 from src.gui.table.table_actions import MSG_MISSING_REFRESH
+from src.gui.table.table_model import VideoTableModel
 from src.gui.table.video_table_view import VideoTableView
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import GuiTestCase
@@ -178,6 +180,30 @@ class VideoTableViewActionTests(GuiTestCase):
         self.assertIsNotNone(self.view.redo_selection_restore())
         self.assertTrue(self.view.can_restore_selection)
         self.assertFalse(self.view.can_redo_selection)
+    def test_header_click_sorts_by_encode_state_and_shows_the_indicator(self) -> None:
+        """인코딩 상태 머리글 클릭이 그 열 정렬을 켜고 정렬 화살표를 보이는지 검증"""
+        self.view.table_model.set_data_source(
+            [
+                make_eval(make_video(filename=_SECOND), smart_action=SmartAction.PASS_OPTIMAL),
+                make_eval(make_video(filename=_EXISTING)),
+            ],
+            root_dir=self.root,
+        )
+        _APP.processEvents()
+        self.view.filter_header.sectionClicked.emit(VideoTableModel.COL_ENCODE_STATE)
+        _APP.processEvents()
+        self.assertTrue(self.view.filter_header.isSortIndicatorShown())
+        self.assertEqual(
+            self.view.filter_header.sortIndicatorSection(), VideoTableModel.COL_ENCODE_STATE
+        )
+        self.assertEqual(
+            self.view.proxy_model.sort_stack,
+            [(VideoTableModel.COL_ENCODE_STATE, Qt.SortOrder.AscendingOrder)],
+        )
+        self.assertEqual(
+            [ev.video.filename for ev in self.view.table_model.evaluations],
+            [_EXISTING, _SECOND],
+        )
 
 
 if __name__ == "__main__":

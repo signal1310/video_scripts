@@ -9,11 +9,13 @@ from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QFontMetrics, QResizeEvent
 from PyQt6.QtWidgets import (
     QButtonGroup,
+    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
@@ -34,6 +36,8 @@ SEGMENT_CHIP_RADIUS_PX: int = 7
 SEGMENT_CHIP_PADDING: str = "3px 12px"
 CHIP_MIN_WIDTH_PX: int = 130
 CHIP_MAX_COLUMNS: int = 3
+# - 창이 작아 카드가 스크롤될 때 카드 영역이 줄어들 수 있는 최소 높이
+CARD_MIN_HEIGHT_PX: int = 80
 PERCENT_SAMPLE_TEXT: str = "100%"
 SELECTED_NAME_WEIGHT: int = 600
 
@@ -266,11 +270,38 @@ class CardChips(QWidget):
         self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setSpacing(CHIP_SPACING_PX)
         self._stack: QStackedWidget = QStackedWidget(self)
+        # - 창이 커져도 카드 높이는 내용 높이로 두고, 자리가 모자랄 때만 이 안에서 카드가 스크롤됨
+        self._scroll: QScrollArea = QScrollArea(self)
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll.setWidget(self._stack)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(CHIP_SPACING_PX)
         layout.addWidget(self._chip_host)
-        layout.addWidget(self._stack, stretch=1)
+        layout.addWidget(self._scroll, stretch=1)
+        self._layout: QVBoxLayout = layout
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         self.setVisible(False)
+
+    def sizeHint(self) -> QSize:
+        """칩 줄과 지금 카드의 내용 크기를 합친 크기
+
+        - 스크롤 영역은 내용물 크기를 권장 크기에 반영하지 않으므로 직접 계산함
+        """
+        chips = QSize(0, 0) if self._chip_host.isHidden() else self._chip_host.sizeHint()
+        card = self._stack.sizeHint()
+        spacing = self._layout.spacing() if chips.height() and card.height() else 0
+        return QSize(
+            max(chips.width(), card.width()),
+            chips.height() + spacing + card.height(),
+        )
+
+    def minimumSizeHint(self) -> QSize:
+        """최소 크기는 칩 줄과 카드가 조금이라도 보이는 높이. 그 아래로는 카드가 스크롤됨"""
+        hint = super().minimumSizeHint()
+        chips = QSize(0, 0) if self._chip_host.isHidden() else self._chip_host.minimumSizeHint()
+        return QSize(hint.width(), chips.height() + CARD_MIN_HEIGHT_PX)
 
     def set_tab_bar_visible(self, visible: bool) -> None:
         """동시 실행이 1개면 칩 줄을 숨김. 카드 영역은 카드 수에 따라 따로 정함"""

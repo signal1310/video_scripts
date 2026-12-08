@@ -67,6 +67,10 @@ _NAME: str = "a.mp4"
 _LARGE_FONT_PT: float = 13.0
 _ICON_SIZE_PX: int = 14
 _EXTRA_NAMES: tuple[str, ...] = ("b.mp4", "c.mp4")
+_TALL_HEIGHT_PX: int = 700
+_TALLER_HEIGHT_PX: int = 1100
+# - 카드 테두리와 여백은 스타일시트가 그리므로 권장 크기에 몇 픽셀 여유를 둠
+_CARD_FRAME_ALLOWANCE_PX: int = 2
 
 
 class _FakeController(QObject):
@@ -841,6 +845,45 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertIs(self.window._totals.parentWidget(), progress_page)
         self.window._view_switch.setCurrentIndex(0)
         self.assertFalse(self.window._totals.isVisible())
+
+    def test_running_card_heights_do_not_change_when_the_window_grows(self) -> None:
+        """영상 하나가 돌 때와 둘이 함께 돌 때 모두, 창 높이를 늘려도 카드와 합계 칸 높이는 그대로임"""
+        self._start_running()
+        self.assertEqual(self._card_heights_on_resize(), 1)
+        self._start_two_running()
+        self.assertEqual(self._card_heights_on_resize(), 2)
+
+    def _start_two_running(self) -> None:
+        """영상 두 개를 함께 실행해 카드 두 개가 있는 상태로 만듦"""
+        names = _EXTRA_NAMES
+        for name in names:
+            with open(os.path.join(self.root, name), "wb") as handle:
+                handle.write(b"source")
+        jobs = jobs_from_evaluations([make_eval(video=make_video(filename=name)) for name in names], self.root)
+        self.jobs = {job.source_path: job for job in jobs}
+        self.book.start(list(self.jobs))
+        self.window.start_batch(self.jobs, BatchInfo(total=2, single_panel=False, encoder_label="HEVC NVENC"))
+        for path in self.jobs:
+            self.book.apply(path, EncodeState.RUNNING)
+            self.controller.event_received.emit(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.RUNNING))
+
+    def _card_heights_on_resize(self) -> int:
+        """창 높이 700과 1100에서 카드와 합계 칸 높이가 같은지 확인하고 카드 수를 돌려줌"""
+        self.window.show()
+        self.addCleanup(self.window.hide)
+        self.window.resize(WINDOW_MIN_WIDTH_PX, _TALL_HEIGHT_PX)
+        self.assertTrue(wait_until(lambda: self.window._totals.height() > 0))
+        short = (self.window._totals.height(), *[card.height() for card in self.window._cards.values()])
+        self.window.resize(WINDOW_MIN_WIDTH_PX, _TALLER_HEIGHT_PX)
+        self.assertTrue(wait_until(lambda: self.window.height() >= _TALLER_HEIGHT_PX))
+        tall = (self.window._totals.height(), *[card.height() for card in self.window._cards.values()])
+        self.assertEqual(short, tall)
+        for card in self.window._cards.values():
+            self.assertLessEqual(card.height(), card.sizeHint().height() + _CARD_FRAME_ALLOWANCE_PX)
+        self.assertLess(
+            self.window._totals.geometry().top(), self.window._tabs.geometry().top()
+        )
+        return len(self.window._cards)
 
     def test_ask_stop_is_false_when_the_dialog_is_closed_without_a_choice(self) -> None:
         """확인 창을 선택 없이 닫으면 중지로 보지 않는지 검증"""

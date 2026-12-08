@@ -8,6 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtWidgets import QApplication, QWidget
 
+from src.gui.dialogs.encode_progress_card import JobCard
 from src.gui.dialogs.encode_progress_layout import (
     COLLAPSE_ICON_COLLAPSED,
     COLLAPSE_ICON_EXPANDED,
@@ -24,8 +25,12 @@ from src.gui.dialogs.encode_progress_layout import (
 )
 from src.gui.dialogs.encode_summary_view import BRIEF_CARD_RADIUS_PX
 from src.gui.styles.palettes import LIGHT_PALETTE
+from tests._gui_helpers import wait_until
 
 _APP = QApplication.instance() or QApplication([])
+_WIDTH_PX: int = 600
+_TALL_HEIGHT_PX: int = 700
+_TALLER_HEIGHT_PX: int = 1100
 
 
 def _shortcuts() -> dict[str, str]:
@@ -121,6 +126,34 @@ class ProgressLayoutTests(unittest.TestCase):
         assert progress_page is not None
         self.assertIn(self.widgets.totals, progress_page.findChildren(type(self.widgets.totals)))
 
+    def test_totals_and_idle_notice_keep_their_height_and_align_to_the_top(self) -> None:
+        """창 높이가 달라져도 합계 칸과 안내 문구는 내용 높이를 지키고 진행 탭 위쪽에 붙음
+
+        - 남는 높이는 진행 탭 아래 빈 자리로 두어 두 칸이 창 높이에 끌려 늘어나지 않음
+        """
+        progress_page = self.widgets.pages.widget(1)
+        assert progress_page is not None
+        self.widgets.totals.set_values("평균 8.28배", "실제 3.2 GB, 예상 2.6 GB")
+        self.widgets.pages.setCurrentIndex(1)
+        self.parent.resize(_WIDTH_PX, _TALL_HEIGHT_PX)
+        self.parent.show()
+        self.addCleanup(self.parent.hide)
+        self.assertTrue(wait_until(lambda: self.widgets.totals.height() > 0))
+        totals_top = self.widgets.totals.geometry().top()
+        short = (self.widgets.totals.height(), self.widgets.idle.height(), self.widgets.idle.geometry().top())
+        self.parent.resize(_WIDTH_PX, _TALLER_HEIGHT_PX)
+        self.assertTrue(wait_until(lambda: progress_page.height() > short[2] + short[1]))
+        tall = (self.widgets.totals.height(), self.widgets.idle.height(), self.widgets.idle.geometry().top())
+        self.assertEqual(short, tall)
+        self.assertEqual(self.widgets.totals.geometry().top(), totals_top)
+        self.assertLessEqual(self.widgets.totals.height(), self.widgets.totals.sizeHint().height())
+        self.assertLessEqual(self.widgets.idle.height(), self.widgets.idle.sizeHint().height())
+        self.assertLess(self.widgets.totals.geometry().top(), self.widgets.idle.geometry().top())
+        # - 남는 높이는 안내 문구 아래 빈 자리로 남음
+        self.assertLess(
+            self.widgets.idle.geometry().bottom(), progress_page.height()
+        )
+
     def test_start_button_is_the_emphasized_primary_button(self) -> None:
         """첫 버튼은 강조 상태이고 폭이 좁은 대신, 두 번째와 세 번째 버튼은 진행 전에 비활성인지 검증"""
         self.assertEqual(self.widgets.start_btn.property("primary"), "true")
@@ -159,6 +192,25 @@ class ProgressLayoutTests(unittest.TestCase):
     def test_idle_notice_text_is_the_approved_sentence(self) -> None:
         """진행 중인 영상이 없을 때의 안내 문구는 승인된 문장을 그대로 씀"""
         self.assertEqual(self.widgets.idle.text(), IDLE_TEXT)
+
+    def test_card_height_stays_the_same_when_the_window_grows(self) -> None:
+        """카드가 있을 때도 창 높이를 늘려도 카드 높이는 내용 높이 그대로임
+
+        - 카드가 창 높이를 따라 늘어나면 수치 사이가 벌어지므로, 남는 높이는 아래 빈 자리로 둠
+        """
+        self.widgets.pages.setCurrentIndex(1)
+        card = JobCard("a.mp4", self.widgets.tabs)
+        self.addCleanup(card.deleteLater)
+        self.widgets.tabs.add_card(card, 1, "a.mp4")
+        self.parent.resize(_WIDTH_PX, _TALL_HEIGHT_PX)
+        self.parent.show()
+        self.addCleanup(self.parent.hide)
+        self.assertTrue(wait_until(lambda: card.height() > 0))
+        short_height = card.height()
+        self.parent.resize(_WIDTH_PX, _TALLER_HEIGHT_PX)
+        self.assertTrue(wait_until(lambda: self.widgets.tabs.height() > 0))
+        self.assertEqual(card.height(), short_height)
+        self.assertLessEqual(card.height(), self.widgets.tabs.sizeHint().height())
 
 
 if __name__ == "__main__":

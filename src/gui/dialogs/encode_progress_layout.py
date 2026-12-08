@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -283,13 +284,18 @@ def build_progress_widgets(
     progress_page = QWidget(pages)
     idle = QLabel(IDLE_TEXT, progress_page)
     idle.setWordWrap(True)
+    # - 합계 칸과 안내는 내용 높이만 쓰고, 창이 커지면 남는 높이는 아래 빈 자리로 둠
+    idle.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+    totals.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
     # - 합계 칸은 진행 탭 안쪽, 대기열과 카드 사이에 두어 창 바깥 여백을 늘리지 않음
     progress_layout = QVBoxLayout(progress_page)
     progress_layout.setContentsMargins(0, 0, 0, 0)
     progress_layout.addWidget(pending)
     progress_layout.addWidget(totals)
-    progress_layout.addWidget(tabs, stretch=1)
+    progress_layout.addWidget(tabs)
     progress_layout.addWidget(idle)
+    # - 남는 높이는 빈 자리로 두어 위쪽 내용이 창 높이에 끌려 늘어나지 않게 함
+    progress_layout.addStretch(1)
     view_switch = SegmentSwitch(parent)
     view_switch.addTab(SUMMARY_TAB_TEXT)
     view_switch.addTab(PROGRESS_TAB_TEXT)

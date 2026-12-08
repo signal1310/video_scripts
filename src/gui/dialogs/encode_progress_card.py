@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
 )
 
 from src.core.encode.encode_progress import ProgressSample
+from src.core.encode.encode_progress_estimate import CALCULATING_TEXT
 from src.core.encode.encode_progress_values import (
     bytes_to_mb,
     frames_text,
@@ -33,7 +34,6 @@ from src.core.encode.encode_progress_view import (
     BitrateSeries,
     clock_text,
     kbps_text,
-    remaining_sec,
     speed_text,
 )
 from src.core.evaluation.sample_tuner import DECISION_KEEP_ORIGINAL
@@ -91,7 +91,7 @@ CAPTION_TIPS: tuple[str, ...] = (
     "지금까지 인코딩을 마친 화면(프레임)의 총 개수입니다.",
     "인코딩 중 실시간 품질값입니다. 장면 복잡도에 따라 목표 품질값 안팎에서 조금씩 바뀝니다.",
     "이 영상의 인코딩을 시작한 뒤 흐른 시간입니다. 일시중지한 시간은 빼고 셉니다.",
-    "현재 인코딩 속도를 기준으로 남은 분량을 마치는 데 걸릴 예상 시간입니다.",
+    "최근 인코딩 속도와 영상 길이를 바탕으로 이 영상의 남은 분량을 마치는 데 걸릴 예상 시간입니다.",
     "지금까지 임시 결과 파일에 기록된 현재 용량입니다.",
     "현재까지 쓴 크기를 진행률로 나눠 환산한 최종 출력 크기 추정입니다.",
     "분석 단계에서 계산한 예상 용량입니다. 키프레임 인코딩 영상은 이 값을 목표로 품질값을 맞춥니다.",
@@ -128,6 +128,7 @@ PRECISE_KEEP_ORIGINAL_TIP: str = (
 PRECISE_RESOLUTION_NOTICE: str = "정밀 결정: 원본 해상도 유지 (축소 취소)"
 GRAPH_TITLE_TIP: str = "시간에 따른 초당 데이터량(비트레이트) 변화를 보여 줍니다. 오른쪽 안내 아이콘에서 선 모양별 뜻을 확인할 수 있습니다."
 NO_VALUE_TIP: str = "인코딩을 시작한 지 얼마 안 되었거나 이 영상에서는 측정할 수 없습니다."
+CALCULATING_TIP: str = "인코딩 속도를 재는 중입니다. 진행이 3%를 넘거나 인코딩 시간이 20초를 넘으면 남은 시간을 보여 줍니다."
 NO_POSITION_TIP: str = (
     "진행 위치 시각을 알 수 없는 영상입니다(MKV, 커버 MP4). "
     "진행 막대와 남은 시간은 프레임 수로 계산했습니다. 예상 최종 크기는 계산하지 않습니다."
@@ -173,10 +174,14 @@ def card_fields(
     projected_bytes: int | None,
     encoder_label: str,
     phase: TuningPhase | None = None,
+    remaining_sec: float | None = None,
+    remaining_ready: bool = False,
 ) -> tuple[CardField, ...]:
-    """진행 이벤트 값과 계획 입력으로 카드 칸 13개를 CARD_CAPTIONS 순서대로 만듦. 값이 없으면 정보 없음과 사유"""
+    """진행 이벤트 값과 계획 입력으로 카드 칸 13개를 CARD_CAPTIONS 순서대로 만듦. 값이 없으면 정보 없음과 사유
+
+    - 남은 시간은 호출자가 최근 속도로 구해 넘김. 추정 준비 전이면 숫자 대신 계산 중으로 표기
+    """
     position_known = sample.out_time_sec is not None
-    remaining = remaining_sec(elapsed_sec, fraction)
     total_mb = None if sample.total_size_bytes is None else bytes_to_mb(sample.total_size_bytes)
     projected_mb = None if projected_bytes is None else bytes_to_mb(projected_bytes)
     no_projection_tip = NO_VALUE_TIP if position_known else NO_EXPECTED_TIP
@@ -188,7 +193,7 @@ def card_fields(
         _field(None if sample.frame is None else frames_text(sample.frame), NO_VALUE_TIP, CAPTION_TIPS[2]),
         _field(None if sample.quality is None else quality_text(sample.quality), NO_VALUE_TIP, CAPTION_TIPS[3]),
         CardField(clock_text(elapsed_sec), CAPTION_TIPS[4]),
-        _field(None if remaining is None else clock_text(remaining), NO_VALUE_TIP, CAPTION_TIPS[5]),
+        _remaining_field(remaining_sec, remaining_ready),
         _field(None if total_mb is None else size_text(total_mb), NO_VALUE_TIP, CAPTION_TIPS[6]),
         _field(None if projected_mb is None else size_text(projected_mb), no_projection_tip, CAPTION_TIPS[7]),
         _field(None if job.expected_after_mb is None else size_text(job.expected_after_mb), NO_VALUE_TIP, CAPTION_TIPS[8]),
@@ -197,6 +202,13 @@ def card_fields(
         CardField(encoder_label, CAPTION_TIPS[11]),
         _field(None if instant_kbps is None else kbps_text(instant_kbps), NO_VALUE_TIP, CAPTION_TIPS[12]),
     )
+
+
+def _remaining_field(seconds: float | None, ready: bool) -> CardField:
+    """남은 시간 칸. 추정 준비 전에는 계산 중, 준비되고 값이 없으면 정보 없음과 사유"""
+    if not ready:
+        return CardField(CALCULATING_TEXT, CALCULATING_TIP)
+    return _field(None if seconds is None else clock_text(seconds), NO_VALUE_TIP, CAPTION_TIPS[5])
 
 
 def _position_field(

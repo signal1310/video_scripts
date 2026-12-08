@@ -10,15 +10,11 @@ from src.core.encode.encode_progress_view import (
     clock_text,
     kbps_text,
     moving_average,
-    overall_remaining_sec,
     point_label,
     progress_fraction,
-    remaining_sec,
-    run_counts,
     speed_text,
     value_stats,
 )
-from src.core.encode.encode_state import EncodeState
 
 
 class ProgressEstimateTests(unittest.TestCase):
@@ -31,28 +27,6 @@ class ProgressEstimateTests(unittest.TestCase):
         self.assertEqual(progress_fraction(-1.0, 60.0), 0.0)
         self.assertIsNone(progress_fraction(None, 60.0))
         self.assertIsNone(progress_fraction(30.0, 0.0))
-
-    def test_remaining_time_follows_elapsed_and_fraction(self) -> None:
-        """경과 시간과 진행 비율로 남은 시간을 추정하고, 진행이 없으면 없음인지 검증"""
-        self.assertEqual(remaining_sec(60.0, 0.25), 180.0)
-        self.assertEqual(remaining_sec(60.0, 1.0), 0.0)
-        self.assertIsNone(remaining_sec(60.0, None))
-        self.assertIsNone(remaining_sec(60.0, 0.0))
-        self.assertIsNone(remaining_sec(0.0, 0.5))
-
-    def test_overall_remaining_uses_the_average_of_processed_items(self) -> None:
-        """처리한 항목의 평균 시간으로 전체 남은 시간을 추정하고, 처리 전이나 끝이면 값을 맞추는지 검증"""
-        self.assertEqual(overall_remaining_sec(100.0, 2, 6), 200.0)
-        half_done = overall_remaining_sec(100.0, 1.5, 2)
-        assert half_done is not None
-        self.assertAlmostEqual(half_done, 100.0 / 3)
-        self.assertEqual(overall_remaining_sec(100.0, 6, 6), 0.0)
-        self.assertIsNone(overall_remaining_sec(100.0, 0, 6))
-        self.assertIsNone(overall_remaining_sec(100.0, 2, 0))
-
-
-class DisplayTextTests(unittest.TestCase):
-    """표기 문자열이 승인된 형식이고 값이 없으면 정보 없음을 쓰는지 검증"""
 
     def test_speed_and_bitrate_use_the_approved_formats(self) -> None:
         """인코딩 속도는 소수 둘째 자리 배율, 비트레이트는 정수 kbps로 나오는지 검증"""
@@ -143,33 +117,6 @@ class SmoothingAndStatsTests(unittest.TestCase):
         """평균과 최고값이 일시중지 지점과 잴 수 없는 점을 빼고 계산되고, 값이 없으면 없음인지 검증"""
         self.assertEqual(value_stats((SeriesPoint(0.0, 1000.0), SeriesPoint(1.0, None), SeriesPoint(2.0, 3000.0))), (2000.0, 3000.0))
         self.assertEqual(value_stats((SeriesPoint(0.0, None),)), (None, None))
-
-
-class RunCountsTests(unittest.TestCase):
-    """이번 실행의 대상과 끝난 수: 건너뜀과 인코딩을 시작하지 않고 끝난 항목은 두 값에서 모두 빠지고, 인코딩을 거친 상태만 끝난 수로 셈"""
-
-    def test_skipped_items_leave_both_counts_and_encoded_states_count_as_done(self) -> None:
-        items = [
-            (EncodeState.DONE, True),
-            (EncodeState.SKIPPED, False),
-            (EncodeState.DISCARDED, True),
-            (EncodeState.REPLACE_PENDING, True),
-            (EncodeState.RUNNING, True),
-            (EncodeState.PENDING, False),
-        ]
-        self.assertEqual(run_counts(items), (5, 3))
-
-    def test_item_that_ended_without_starting_leaves_both_counts(self) -> None:
-        items = [
-            (EncodeState.FAILED, False),
-            (EncodeState.DONE, True),
-            (EncodeState.RUNNING, True),
-            (EncodeState.PENDING, False),
-        ]
-        self.assertEqual(run_counts(items), (3, 1))
-
-    def test_no_items_gives_zero_counts(self) -> None:
-        self.assertEqual(run_counts([]), (0, 0))
 
 
 if __name__ == "__main__":

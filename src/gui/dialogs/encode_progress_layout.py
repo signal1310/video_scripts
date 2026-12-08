@@ -242,7 +242,9 @@ def build_progress_widgets(
     elapsed = QLabel(parent)
     elapsed.setToolTip("배치 전체를 시작한 뒤 흐른 시간입니다.")
     remaining = QLabel(parent)
-    remaining.setToolTip("현재 전체 처리 속도를 기준으로 남은 영상을 모두 마칠 때까지 걸릴 예상 시간입니다.")
+    remaining.setToolTip(
+        "최근 인코딩 속도와 영상 길이를 바탕으로 남은 영상을 모두 마칠 때까지 걸릴 예상 시간입니다."
+    )
     overall_bar = QProgressBar(parent)
     overall_bar.setToolTip("전체 배치의 진행률입니다.")
     overall_bar.setRange(0, PROGRESS_STEPS)

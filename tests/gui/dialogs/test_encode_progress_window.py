@@ -25,7 +25,7 @@ from src.core.workspace_paths import resolve_source_filepath
 from src.gui.controllers.encode_controller import EncodeController
 from src.gui.dialogs import encode_progress_window as window_module
 from src.gui.dialogs.encode_confirm_dialogs import ask_stop
-from src.gui.dialogs.encode_progress_card import NO_POSITION_TIP
+from src.gui.dialogs.encode_progress_card import NO_POSITION_TIP, PROGRESS_STEPS
 from src.gui.dialogs.encode_progress_layout import COLLAPSE_ICON_EXPANDED, COLLAPSE_NAME, EXPAND_NAME
 from src.gui.dialogs.encode_progress_panels import EXPAND_ACCESSIBLE_NAME
 from src.gui.dialogs.encode_progress_window import (
@@ -249,6 +249,22 @@ class EncodeProgressWindowTests(unittest.TestCase):
             expected.pixmap(_ICON_SIZE_PX, _ICON_SIZE_PX).toImage(),
         )
 
+    def _feed_progress(self, path: str, at_sec: float, out_time: float, speed: float = 1.0) -> None:
+        """진행 이벤트 하나를 주고 같은 시각에 화면을 갱신
+
+        - 남은 시간은 최근 구간 표본 두 개를 모아 구하므로 테스트는 진행 이벤트를 여러 번 준다
+        """
+        with mock.patch.object(self.window, "_now", return_value=at_sec):
+            self.controller.event_received.emit(
+                EncodeEvent(
+                    EVENT_PROGRESS,
+                    1,
+                    path,
+                    sample=_sample(out_time=out_time, speed=speed),
+                    elapsed_sec=at_sec,
+                )
+            )
+            self.window._refresh_all()
 
     def test_discarded_item_shows_the_detail_panel_with_stage_and_numbers(self) -> None:
         """폐기 항목이 결과 목록에 들어오면 사유 문구로 단계를 가려 상세 패널과 자세히 버튼을 붙임"""
@@ -265,20 +281,28 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertIn(EXPAND_ACCESSIBLE_NAME, names)
 
     def test_overall_remaining_uses_running_progress_so_it_shrinks_as_the_encode_advances(self) -> None:
-        """완료 항목이 없어도 진행 중 영상의 진행 비율로 전체 남은 시간을 추정하고, 진행이 늘면 남은 시간이 줄어듦"""
-        self.controller.event_received.emit(EncodeEvent(EVENT_STATE, 1, self.job_path, state=EncodeState.RUNNING))
-        with mock.patch.object(self.window, "_now", return_value=100.0):
-            self.controller.event_received.emit(
-                EncodeEvent(EVENT_PROGRESS, 1, self.job_path, sample=_sample(out_time=30.0, speed=1.0), elapsed_sec=100.0)
-            )
-            self.window._refresh_all()
-        self.assertEqual(self.window._remaining.text(), "남은 시간 01:40")
-        with mock.patch.object(self.window, "_now", return_value=150.0):
-            self.controller.event_received.emit(
-                EncodeEvent(EVENT_PROGRESS, 1, self.job_path, sample=_sample(out_time=45.0, speed=1.0), elapsed_sec=150.0)
-            )
-            self.window._refresh_all()
-        self.assertEqual(self.window._remaining.text(), "남은 시간 00:50")
+        """완료 항목이 없어도 진행 중 영상의 최근 속도로 전체 남은 시간을 추정하고, 진행이 늘면 남은 시간이 줄어듦"""
+        self._start_running()
+        self._feed_progress(self.job_path, 10.0, 10.0)
+        self._feed_progress(self.job_path, 20.0, 20.0)
+        self.assertEqual(self.window._remaining.text(), "남은 시간 00:40")
+        self._feed_progress(self.job_path, 30.0, 30.0)
+        self.assertEqual(self.window._remaining.text(), "남은 시간 00:30")
+
+    def test_overall_bar_is_full_only_after_the_batch_finishes(self) -> None:
+        """길이 가중 막대는 끝나기 직전까지 100 아래에서 오르고, 배치가 끝나야 정확히 100이 됨"""
+        self._start_running()
+        values: list[int] = []
+        for out_time in (10.0, 20.0, 30.0, 40.0, 50.0, 59.0):
+            self._feed_progress(self.job_path, out_time, out_time)
+            values.append(self.window._overall_bar.value())
+        self.assertEqual(values, sorted(values))
+        self.assertEqual(len(set(values)), len(values))
+        self.assertLess(values[-1], PROGRESS_STEPS)
+        self.assertEqual(self.window._percent.text(), "98%")
+        self.controller.batch_finished.emit(object())
+        self.assertEqual(self.window._overall_bar.value(), PROGRESS_STEPS)
+        self.assertEqual(self.window._percent.text(), "100%")
 
     def _resumed_four_item_batch(self) -> list[str]:
         """이전 실행에서 첫 영상이 끝나고 둘째 영상이 건너뛰어진 상태로 네 영상 배치를 다시 시작하고 대상 경로를 돌려줌"""
@@ -296,34 +320,44 @@ class EncodeProgressWindowTests(unittest.TestCase):
         return paths
 
     def _run_first_part_of_the_third_item(self, path: str) -> None:
-        """셋째 영상이 1분 길이 중 30초까지 1.25배로 인코딩되고, 경과 24초 시점의 화면 갱신을 마침"""
+        """셋째 영상이 1분 길이 중 40초까지 1배속으로 인코딩되고, 표본 두 개와 경과 50초 화면 갱신을 마침
+
+        - 남은 시간은 최근 구간 표본 두 개가 있어야 구하므로 진행 이벤트를 두 번 준다
+        """
         self.book.apply(path, EncodeState.RUNNING)
         self.controller.event_received.emit(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.RUNNING))
-        with mock.patch.object(self.window, "_now", return_value=24.0):
-            self.controller.event_received.emit(
-                EncodeEvent(EVENT_PROGRESS, 1, path, sample=_sample(out_time=30.0, speed=1.25), elapsed_sec=24.0)
-            )
+        self._feed_progress(path, 20.0, 20.0)
+        self._feed_progress(path, 40.0, 40.0)
+        with mock.patch.object(self.window, "_now", return_value=50.0):
             self.window._refresh_all()
 
     def test_speed_average_and_remaining_count_only_items_encoded_in_this_run(self) -> None:
-        """평균 속도와 전체 남은 시간은 이번 실행에서 인코딩한 영상만 셈. 이전 실행에서 끝난 영상과 건너뜀은 빼야 함"""
+        """평균 속도와 전체 남은 시간은 이번 실행 대상만 셈. 이전 실행에서 끝난 영상과 건너뜀은 빼야 함
+
+        - 이번 실행 대상은 길이 60초 두 개(도는 영상, 대기 영상)라 40초를 처리한 지금 남은 길이는 80초
+        """
         _done, _skipped, running, _pending = self._resumed_four_item_batch()
         self._run_first_part_of_the_third_item(running)
-        self.assertTrue(self.window._totals.speed_text().endswith("평균 1.25배"))
-        with mock.patch.object(self.window, "_now", return_value=100.0):
-            self.window._refresh_all()
-        self.assertEqual(self.window._remaining.text(), "남은 시간 05:00")
+        self.assertTrue(self.window._totals.speed_text().endswith("평균 0.80배"))
+        self.assertEqual(self.window._remaining.text(), "남은 시간 01:10")
+        self.assertEqual(self.window._percent.text(), "33%")
 
     def test_item_that_failed_before_encoding_changes_neither_speed_nor_remaining_time(self) -> None:
-        """인코딩을 시작하지 않고 실패한 항목은 평균 속도의 처리한 길이와 전체 남은 시간의 대상 수에서 모두 빠짐"""
+        """인코딩을 시작하지 않고 실패한 항목은 평균 속도에도 남은 작업에도 들지 않음
+
+        - 대기 중일 때는 남은 길이에 넣지만, 실패하면 건너뜀과 같이 빼서 도는 영상 하나의 몫만 남음
+        - 실패로 처리한 길이가 늘지 않으므로 평균 속도는 그대로임
+        """
         _done, _skipped, running, pending = self._resumed_four_item_batch()
         self._run_first_part_of_the_third_item(running)
+        self.assertTrue(self.window._totals.speed_text().endswith("평균 0.80배"))
+        self.assertEqual(self.window._remaining.text(), "남은 시간 01:10")
         self.book.apply(pending, EncodeState.FAILED, "")
         self.controller.event_received.emit(EncodeEvent(EVENT_STATE, 1, pending, state=EncodeState.FAILED))
-        with mock.patch.object(self.window, "_now", return_value=100.0):
+        with mock.patch.object(self.window, "_now", return_value=50.0):
             self.window._refresh_all()
-        self.assertTrue(self.window._totals.speed_text().endswith("평균 0.30배"))
-        self.assertEqual(self.window._remaining.text(), "남은 시간 01:40")
+        self.assertTrue(self.window._totals.speed_text().endswith("평균 0.80배"))
+        self.assertEqual(self.window._remaining.text(), "남은 시간 00:10")
 
     def test_early_stopped_item_counts_only_the_position_it_reached(self) -> None:
         """6분 25초 영상이 40초 위치에서 조기 중단되면 평균 속도의 처리한 길이는 원본 길이가 아니라 40초"""
@@ -374,13 +408,19 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertTrue(self.window._totals.speed_text().endswith("평균 0.15배"))
 
     def test_item_skipped_during_this_run_leaves_the_remaining_count(self) -> None:
-        """이번 실행 중 건너뜀이 된 영상은 전체 남은 시간의 대상 수에서 뺌"""
+        """이번 실행 중 건너뜀이 된 영상은 전체 남은 길이와 막대 분모에서 빠짐
+
+        - 대기 중일 때는 남은 길이 80초를 셌지만, 건너뜀이 되면 도는 영상의 남은 10초만 남음
+        """
         _done, _skipped, running, pending = self._resumed_four_item_batch()
         self._run_first_part_of_the_third_item(running)
+        self.assertEqual(self.window._remaining.text(), "남은 시간 01:10")
+        self.assertEqual(self.window._percent.text(), "33%")
         self.book.apply(pending, EncodeState.SKIPPED, "")
-        with mock.patch.object(self.window, "_now", return_value=100.0):
+        with mock.patch.object(self.window, "_now", return_value=50.0):
             self.window._refresh_all()
-        self.assertEqual(self.window._remaining.text(), "남은 시간 01:40")
+        self.assertEqual(self.window._remaining.text(), "남은 시간 00:10")
+        self.assertEqual(self.window._percent.text(), "67%")
 
     def test_window_switches_between_summary_progress_and_results_tabs(self) -> None:
         """배치 시작 후 진행 탭이 보이고, 요약과 결과 탭을 자유롭게 전환하며 결과 탭은 결과 줄 수를 이름에 붙임"""

@@ -17,6 +17,8 @@ from src.core.encode.encode_progress import ProgressSample
 from src.core.evaluation.sample_tuner import DECISION_KEEP_ORIGINAL
 from src.gui.dialogs.encode_graph_legend import GraphLegend
 from src.gui.dialogs.encode_progress_card import (
+    CALCULATING_TEXT,
+    CALCULATING_TIP,
     CAPTION_TIPS,
     CARD_CAPTIONS,
     ITEM_PAUSE_TIP,
@@ -220,16 +222,12 @@ class JobCardTests(unittest.TestCase):
         light_info = self.card._info_label.pixmap()
         assert light_info is not None
         self.assertNotEqual(dark_pause, light_pause)
-        self.assertNotEqual(
-            dark_info.toImage(), light_info.toImage()
-        )
+        self.assertNotEqual(dark_info.toImage(), light_info.toImage())
         # - 일시중지 상태에서 테마를 바꾸면 재생 아이콘을 유지한 채 새 색으로 칠함
         self.card.set_paused(True)
         self.card.apply_palette(DARK_PALETTE)
         self.assertFalse(self.card._pause_btn.icon().isNull())
-        self.assertNotEqual(
-            self.card._pause_btn.icon().pixmap(16, 16).toImage(), light_pause
-        )
+        self.assertNotEqual(self.card._pause_btn.icon().pixmap(16, 16).toImage(), light_pause)
 
     def test_apply_card_phase_switches_the_card_and_chip_bar_colors(self) -> None:
         """품질 시험 이벤트는 카드와 칩 막대를 주황으로, 본 인코딩 이벤트는 기본색으로 되돌림"""
@@ -263,7 +261,6 @@ class JobCardTests(unittest.TestCase):
         font = QFont(self.card.font())
         font.setPointSizeF(_LARGE_FONT_PT)
         return font
-
 
 
 def _job(**overrides: Any) -> EncodeJob:
@@ -307,12 +304,23 @@ class CardFieldsTests(unittest.TestCase):
 
     def test_known_values_are_shown_with_caption_tips(self) -> None:
         """값이 모두 있으면 칸 13개가 캡션 순서대로 채워지고 항목 설명 툴팁이 붙는지 검증"""
-        fields = card_fields(_sample(), _job(), 24.0, 0.5, 2100.0, 200 * 1024 * 1024, "HEVC NVENC")
+        fields = card_fields(
+            _sample(),
+            _job(),
+            24.0,
+            0.5,
+            2100.0,
+            200 * 1024 * 1024,
+            "HEVC NVENC",
+            remaining_sec=60.0,
+            remaining_ready=True,
+        )
         self.assertEqual(len(fields), len(CARD_CAPTIONS))
         self.assertEqual(fields[0].text, "00:30 / 01:00")
         self.assertEqual(fields[1].text, "1.25배, 30fps")
         self.assertEqual(fields[2].text, "900")
         self.assertEqual(fields[3].text, "22.0")
+        self.assertEqual(fields[5].text, "01:00")
         self.assertEqual(fields[6].text, "10.0 MB")
         self.assertEqual(fields[7].text, "200.0 MB")
         self.assertEqual(fields[8].text, "398.0 MB")
@@ -322,11 +330,25 @@ class CardFieldsTests(unittest.TestCase):
         self.assertEqual(fields[12].text, "2100kbps")
         self.assertEqual(tuple(field.tip for field in fields), CAPTION_TIPS)
 
+    def test_remaining_field_shows_calculating_until_the_estimate_is_ready(self) -> None:
+        """남은 시간 추정 준비 전에는 계산 중과 사유를, 준비 뒤에는 시각을 보여 주는지 검증"""
+        early = card_fields(_sample(), _job(), 5.0, 0.01, None, None, "H")
+        self.assertEqual((early[5].text, early[5].tip), (CALCULATING_TEXT, CALCULATING_TIP))
+        late = card_fields(_sample(), _job(), 30.0, 0.5, None, None, "H", remaining_sec=90.0, remaining_ready=True)
+        self.assertEqual((late[5].text, late[5].tip), ("01:30", CAPTION_TIPS[5]))
+        missing = card_fields(_sample(), _job(), 30.0, 0.5, None, None, "H", remaining_ready=True)
+        self.assertEqual((missing[5].text, missing[5].tip), ("정보 없음", NO_VALUE_TIP))
+
     def test_tuning_phases_format_position_and_target_quality(self) -> None:
         """샘플 확인, 품질값 상향 본 인코딩, 재시도 단계가 진행 위치와 목표 품질값 칸을 바꾸는지 검증"""
         sampling = TuningPhase(
-            stage=PHASE_SAMPLING, sample_pass=1, sample_total=2, segment_done=3, segment_total=5,
-            baseline_quality=22.0, current_quality=22.0,
+            stage=PHASE_SAMPLING,
+            sample_pass=1,
+            sample_total=2,
+            segment_done=3,
+            segment_total=5,
+            baseline_quality=22.0,
+            current_quality=22.0,
         )
         s_fields = card_fields(_sample(), _job(), 2.0, None, None, None, "HEVC NVENC", phase=sampling)
         self.assertEqual(s_fields[0].text, "품질 시험 1/2 (3/5)")
@@ -350,8 +372,11 @@ class CardFieldsTests(unittest.TestCase):
     def test_saving_sample_prediction_keeps_the_fixed_quality_and_segment_position(self) -> None:
         """절약 목적 샘플 예측은 고정 품질값과 구간 진행 위치를 보여 주고 계산 중 표기를 쓰지 않음"""
         predict = TuningPhase(
-            stage=PHASE_SAMPLE_PREDICT, segment_done=2, segment_total=5,
-            baseline_quality=22.0, current_quality=22.0,
+            stage=PHASE_SAMPLE_PREDICT,
+            segment_done=2,
+            segment_total=5,
+            baseline_quality=22.0,
+            current_quality=22.0,
         )
         fields = card_fields(_sample(), _job(), 1.0, None, None, None, "HEVC NVENC", phase=predict)
         self.assertEqual(fields[0].text, "사전 예측 (2/5)")
@@ -362,12 +387,8 @@ class CardFieldsTests(unittest.TestCase):
 
     def test_saving_adjustment_shows_new_quality_and_notice(self) -> None:
         """절약 목적 사전 예측으로 품질값을 올리면 목표 품질값 칸과 안내에 조정 전후가 보임"""
-        adjusted = TuningPhase(
-            stage=PHASE_MAIN, baseline_quality=22.0, current_quality=24.1, adjusted_quality=24.1
-        )
-        fields = card_fields(
-            _sample(), _job(), 10.0, 0.5, 2000.0, 150 * 1024 * 1024, "HEVC NVENC", phase=adjusted
-        )
+        adjusted = TuningPhase(stage=PHASE_MAIN, baseline_quality=22.0, current_quality=24.1, adjusted_quality=24.1)
+        fields = card_fields(_sample(), _job(), 10.0, 0.5, 2000.0, 150 * 1024 * 1024, "HEVC NVENC", phase=adjusted)
         self.assertEqual(fields[9].text, "24.1 (자동 조정)")
         self.assertIn("24.1", fields[9].tip)
 
@@ -391,8 +412,11 @@ class CardFieldsTests(unittest.TestCase):
     def test_precise_tune_phase_shows_probe_count_and_result(self) -> None:
         """품질값 정밀 결정 단계가 진행 위치, 목표 품질값, 안내 문구로 표시되는지 검증"""
         running = TuningPhase(
-            stage=PHASE_PRECISE_TUNE, baseline_quality=22.0, previous_quality=22.0,
-            probe_index=2, probe_total=4,
+            stage=PHASE_PRECISE_TUNE,
+            baseline_quality=22.0,
+            previous_quality=22.0,
+            probe_index=2,
+            probe_total=4,
         )
         fields = card_fields(_sample(), _job(), 1.0, None, None, None, "HEVC NVENC", phase=running)
         self.assertEqual(fields[0].text, "품질값 정밀 결정 2/4")
@@ -401,8 +425,13 @@ class CardFieldsTests(unittest.TestCase):
         self.assertIn("22.0", fields[9].tip)
 
         done = TuningPhase(
-            stage=PHASE_PRECISE_TUNE, baseline_quality=22.0, previous_quality=22.0,
-            current_quality=24.5, probe_index=2, probe_total=4, precise_quality=24.5,
+            stage=PHASE_PRECISE_TUNE,
+            baseline_quality=22.0,
+            previous_quality=22.0,
+            current_quality=24.5,
+            probe_index=2,
+            probe_total=4,
+            precise_quality=24.5,
             precise_reason="품질값 정밀 결정: 22.0 -> 24.5 / 품질값 24.5 확인 (정밀 시험 2회)",
         )
         done_fields = card_fields(_sample(), _job(), 1.0, None, None, None, "HEVC NVENC", phase=done)
@@ -412,8 +441,11 @@ class CardFieldsTests(unittest.TestCase):
     def test_precise_tune_phase_sets_bar_progress_and_chip_badge(self) -> None:
         """정밀 결정 단계가 진행 막대 비율과 진행 칩 문구, 본 인코딩 전 단계 색을 바꾸는지 검증"""
         phase = TuningPhase(
-            stage=PHASE_PRECISE_TUNE, baseline_quality=22.0, previous_quality=22.0,
-            probe_index=1, probe_total=4,
+            stage=PHASE_PRECISE_TUNE,
+            baseline_quality=22.0,
+            previous_quality=22.0,
+            probe_index=1,
+            probe_total=4,
         )
         card = JobCard("clip.mp4")
         self.addCleanup(card.deleteLater)
@@ -444,13 +476,15 @@ class CardFieldsTests(unittest.TestCase):
     def test_main_phase_shows_precise_result_and_both_notices(self) -> None:
         """본 인코딩 단계가 정밀 결정 결과와 자동 조정 안내를 함께 보여 주는지 검증"""
         phase = TuningPhase(
-            stage=PHASE_MAIN, baseline_quality=23.0, current_quality=25.0, previous_quality=22.0,
-            adjusted_quality=25.0, precise_quality=23.0,
+            stage=PHASE_MAIN,
+            baseline_quality=23.0,
+            current_quality=25.0,
+            previous_quality=22.0,
+            adjusted_quality=25.0,
+            precise_quality=23.0,
             precise_reason="품질값 정밀 결정: 22.0 -> 23.0 / 품질값 23.0 확인 (정밀 시험 2회)",
         )
-        fields = card_fields(
-            _sample(), _job(), 10.0, 0.5, 2000.0, 150 * 1024 * 1024, "HEVC NVENC", phase=phase
-        )
+        fields = card_fields(_sample(), _job(), 10.0, 0.5, 2000.0, 150 * 1024 * 1024, "HEVC NVENC", phase=phase)
         self.assertEqual(fields[9].text, "25.0 (자동 조정)")
         self.assertIn("23.0", fields[9].tip)
         card = JobCard("clip.mp4")
@@ -474,12 +508,14 @@ class CardFieldsTests(unittest.TestCase):
     def test_original_resolution_decision_shows_kept_original_and_planned_size(self) -> None:
         """정밀 결정이 축소를 취소하면 해상도 칸과 안내 줄이 원본 유지와 계획한 축소를 함께 보여 주는지 검증"""
         phase = TuningPhase(
-            stage=PHASE_MAIN, baseline_quality=22.0, current_quality=24.0, previous_quality=22.0,
-            precise_quality=24.0, precise_resolution=DECISION_KEEP_ORIGINAL,
+            stage=PHASE_MAIN,
+            baseline_quality=22.0,
+            current_quality=24.0,
+            previous_quality=22.0,
+            precise_quality=24.0,
+            precise_resolution=DECISION_KEEP_ORIGINAL,
         )
-        fields = card_fields(
-            _sample(), _job(), 10.0, 0.5, 2000.0, 150 * 1024 * 1024, "HEVC NVENC", phase=phase
-        )
+        fields = card_fields(_sample(), _job(), 10.0, 0.5, 2000.0, 150 * 1024 * 1024, "HEVC NVENC", phase=phase)
         self.assertEqual(fields[10].text, PRECISE_KEEP_ORIGINAL_TEXT)
         self.assertEqual(PRECISE_KEEP_ORIGINAL_TEXT, "원본 해상도 유지 (정밀 결정)")
         self.assertIn(PRECISE_KEEP_ORIGINAL_TIP, fields[10].tip)
@@ -549,9 +585,7 @@ class JobCardActivationTests(unittest.TestCase):
         self.assertEqual(self.activated, [])
 
     def test_space_requests_preview_and_other_keys_do_not(self) -> None:
-        QApplication.sendEvent(
-            self.card, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_A, Qt.KeyboardModifier.NoModifier)
-        )
+        QApplication.sendEvent(self.card, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_A, Qt.KeyboardModifier.NoModifier))
         self.assertEqual(self.previews, [])
         QApplication.sendEvent(
             self.card, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier)

@@ -26,6 +26,16 @@ from src.core.encode.encode_batch_book import (
 from src.core.encode.encode_discard_detail import DiscardReasons
 from src.core.encode.encode_impact import restrict_summary
 from src.core.encode.encode_progress import ProgressSample
+from src.core.encode.encode_progress_estimate import (
+    RateWindow,
+    consistent_remaining_sec,
+    estimate_ready,
+    monotonic_position,
+    remaining_by_rate,
+    remaining_text,
+    weighted_fraction,
+    weighted_progress,
+)
 from src.core.encode.encode_progress_run import RunScope
 from src.core.encode.encode_progress_values import (
     DiscardRow,
@@ -39,10 +49,7 @@ from src.core.encode.encode_progress_values import (
     saved_totals,
     speed_summary_text,
 )
-from src.core.encode.encode_progress_view import (
-    clock_text,
-    overall_remaining_sec,
-)
+from src.core.encode.encode_progress_view import clock_text
 from src.core.encode.encode_state import EncodeState
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.gui.dialogs.encode_confirm_dialogs import ask_stop
@@ -203,6 +210,11 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         self._speeds: dict[str, float | None] = {}
         self._last_positions: dict[str, float] = {}
         self._fractions: dict[str, float] = {}
+        self._item_rates: dict[str, RateWindow] = {}
+        self._batch_rate: RateWindow = RateWindow()
+        self._overall_fraction: float | None = None
+        # - 첫 진행 이벤트 시각. 준비 단계를 뺀 인코딩 경과 시간의 기준
+        self._encode_started_at: float | None = None
         self._phases: dict[str, TuningPhase] = {}
         # - 정밀 결정이 원본 해상도를 채택해 바뀐 최대 비트레이트. 본 인코딩 단계 이벤트가 채움
         self._maxrates: dict[str, int | None] = {}
@@ -285,6 +297,10 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         self._discard_rows = {}
         self._last_positions = {}
         self._phases = {}
+        self._item_rates = {}
+        self._batch_rate = RateWindow()
+        self._overall_fraction = None
+        self._encode_started_at = None
         self._maxrates = {path: job.maxrate_kbps for path, job in self._jobs.items()}
         self._started_at = time.monotonic()
         self._batch_paused = False
@@ -513,6 +529,7 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         self._speeds.pop(path, None)
         self._fractions.pop(path, None)
         self._phases.pop(path, None)
+        self._item_rates.pop(path, None)
         card = self._cards.pop(path, None)
         self._sync_idle()
         if card is not None:
@@ -524,6 +541,79 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
     def _batch_elapsed(self) -> float:
         """배치 경과 시간. 배치가 끝나면 끝난 시점에 고정해 더 늘어나지 않게 함"""
         return self._now() if self._ended_at is None else self._ended_at
+
+    def _progress_rows(self) -> tuple[list[float], list[bool], list[float]]:
+        """길이 가중 진행 비율의 입력 (길이, 끝났는지, 처리한 위치). 이번 실행 대상만 셈"""
+        durations = {path: job.source_duration_sec for path, job in self._jobs.items()}
+        return self._run.progress_inputs(self._book.items(), durations, self._last_positions)
+
+    def _processed_sec(self) -> float:
+        """이번 실행에서 처리한 영상 길이(초). 끝난 항목은 길이 전체, 진행 중 항목은 도달 위치"""
+        processed, _total = weighted_progress(*self._progress_rows())
+        return processed
+
+    def _overall_fraction_now(self) -> float | None:
+        """이번 실행의 길이 가중 진행 비율. 배치를 끝까지 마쳤으면 1, 진행할 대상이 없으면 None
+
+        - 갱신마다 줄지 않도록 직전 값을 함께 넘겨 재시작으로 위치가 줄어도 막대가 되돌아가지 않게 함
+        """
+        if self._finished:
+            self._overall_fraction = 1.0 if self._total > 0 else None
+            return self._overall_fraction
+        fraction = weighted_fraction(*self._progress_rows(), previous_fraction=self._overall_fraction)
+        self._overall_fraction = fraction
+        return fraction
+
+    def _running_remaining_sec(self, now_sec: float) -> list[float | None]:
+        """진행 중 항목의 남은 시간. 마지막 표본 뒤로 흐른 시간을 빼 매초 갱신에서도 줄어들게 함"""
+        values: list[float | None] = []
+        for path in self._cards:
+            job = self._jobs.get(path)
+            window = self._item_rates.get(path)
+            if job is None or window is None:
+                continue
+            sample = window.last_sample()
+            if sample is None:
+                continue
+            sample_at, processed = sample
+            values.append(
+                remaining_by_rate(
+                    job.source_duration_sec, processed, window.rate(), max(now_sec - sample_at, 0.0)
+                )
+            )
+        return values
+
+    def _item_remaining_sec(self, path: str, now_sec: float) -> float | None:
+        """항목 하나의 남은 시간. 그 항목의 최근 속도로 남은 길이를 나눔"""
+        job = self._jobs.get(path)
+        window = self._item_rates.get(path)
+        if job is None or window is None:
+            return None
+        sample = window.last_sample()
+        if sample is None:
+            return None
+        sample_at, processed = sample
+        return remaining_by_rate(job.source_duration_sec, processed, window.rate(), max(now_sec - sample_at, 0.0))
+
+    def _overall_remaining_text(self, elapsed: float, fraction: float | None) -> str:
+        """전체 남은 시간 문구. 진행 중 항목이 있으면 가장 긴 남은 시간보다 짧지 않게 맞춤"""
+        ready = estimate_ready(fraction, self._encode_elapsed(elapsed))
+        if not ready:
+            return remaining_text(None, ready=False)
+        sample = self._batch_rate.last_sample()
+        seconds = None
+        if sample is not None:
+            total = weighted_progress(*self._progress_rows())[1]
+            sample_at, processed = sample
+            seconds = remaining_by_rate(total, processed, self._batch_rate.rate(), max(self._now() - sample_at, 0.0))
+        seconds = consistent_remaining_sec(seconds, self._running_remaining_sec(self._now()))
+        return remaining_text(seconds, ready=True)
+
+    def _encode_elapsed(self, elapsed: float) -> float:
+        """준비 단계를 뺀 인코딩 경과 시간. 첫 진행 이벤트 전에는 0"""
+        if self._encode_started_at is None:
+            return 0.0
+        return max(elapsed - self._encode_started_at, 0.0)
 
     def _apply_start_button_look(self, palette: ThemePalette | None = None) -> None:
         """첫 버튼을 대기/완료는 시작, 진행 중은 일시중지, 일시중지 중은 재개로 바꿈
@@ -616,16 +706,22 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         if job is None:
             return
         card = self._cards.get(path) or self._add_card(path)
-        fraction = display_fraction(sample.out_time_sec, sample.frame, job.source_duration_sec, job.fps)
+        now = self._now()
+        if self._encode_started_at is None:
+            self._encode_started_at = now
+        duration = job.source_duration_sec
+        fraction = display_fraction(sample.out_time_sec, sample.frame, duration, job.fps)
         self._speeds[path] = sample.speed
         if fraction is not None:
             self._fractions[path] = fraction
         if sample.out_time_sec is not None or sample.frame is not None:
-            self._last_positions[path] = reached_position_sec(
-                sample.out_time_sec, sample.frame, job.source_duration_sec, job.fps
-            )
+            position = reached_position_sec(sample.out_time_sec, sample.frame, duration, job.fps)
+            # - 재시작으로 위치가 줄어도 앞서 인정한 위치를 유지해 남은 시간과 막대가 되돌아가지 않게 함
+            self._last_positions[path] = monotonic_position(self._last_positions.get(path), position)
         else:
             self._last_positions.setdefault(path, 0.0)
+        self._item_rates.setdefault(path, RateWindow()).add(now, self._last_positions[path])
+        self._batch_rate.add(now, self._processed_sec())
         card.set_progress(fraction, "" if sample.out_time_sec is not None else NO_POSITION_TIP)
         self._tabs.set_progress(card, fraction)
         card.set_fields(
@@ -638,10 +734,12 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
                 event.projected_bytes,
                 self._encoder_label,
                 phase=self._phases.get(path),
+                remaining_sec=self._item_remaining_sec(path, now),
+                remaining_ready=estimate_ready(fraction, event.elapsed_sec),
             )
         )
-        card.series.add_sample(self._now(), event.instant_kbps)
-        self._refresh_card_graph(path, card, self._now())
+        card.series.add_sample(now, event.instant_kbps)
+        self._refresh_card_graph(path, card, now)
 
     def _on_state(self, path: str, state: EncodeState) -> None:
         if state is EncodeState.RUNNING:
@@ -723,11 +821,10 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         elapsed = self._batch_elapsed()
         self._header.setText(header)
         self._elapsed.setText(f"경과 {clock_text(elapsed)}")
-        run_total, run_done = self._run.counts(self._book.items(), self._last_positions)
-        done_units = run_done + sum(self._fractions.values())
-        remaining = overall_remaining_sec(elapsed, done_units, run_total)
-        self._remaining.setText("" if self._finished else f"남은 시간 {clock_text(remaining)}")
-        overall = 0 if self._total <= 0 else round(processed / self._total * PROGRESS_STEPS)
+        fraction = self._overall_fraction_now()
+        self._remaining.setText("" if self._finished else f"남은 시간 {self._overall_remaining_text(elapsed, fraction)}")
+        # - 막대는 영상 길이로 가중한 비율을 써서 진행 중 영상의 분량도 반영하고, 배치가 끝나야 100이 됨
+        overall = 0 if fraction is None else round(fraction * PROGRESS_STEPS)
         self._overall_bar.setValue(overall)
         self._percent.setText(f"{round(overall / PROGRESS_STEPS * 100)}%")
         speed_summary, average_speed = self._refresh_totals(elapsed)

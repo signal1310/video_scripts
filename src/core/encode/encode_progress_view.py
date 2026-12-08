@@ -5,11 +5,8 @@
 """
 
 from collections import deque
-from collections.abc import Iterable
 from dataclasses import dataclass
 
-from src.core.encode.encode_batch_book import ENCODED_STATES
-from src.core.encode.encode_state import EncodeState
 from src.core.formatting import format_duration_hms
 
 SERIES_CAPACITY: int = 480
@@ -82,39 +79,6 @@ def progress_fraction(out_time_sec: float | None, duration_sec: float) -> float 
     if out_time_sec is None or duration_sec <= 0.0:
         return None
     return min(1.0, max(0.0, out_time_sec / duration_sec))
-
-
-def remaining_sec(elapsed_sec: float, fraction: float | None) -> float | None:
-    """항목 경과 시간과 진행 비율로 남은 시간을 추정. 진행이 없으면 None"""
-    if fraction is None or fraction <= 0.0 or elapsed_sec <= 0.0:
-        return None
-    return max(0.0, elapsed_sec * (1.0 - fraction) / fraction)
-
-
-def run_counts(items: Iterable[tuple[EncodeState, bool]]) -> tuple[int, int]:
-    """이번 실행의 대상 수와 인코딩을 끝낸 수. 건너뜀과, 인코딩을 시작하지 않고 끝난 항목은 두 값에서 모두 뺌
-
-    - 항목은 (상태, 이번 실행에서 진행 이벤트를 받았는지) 쌍으로 넘김
-    """
-    total = 0
-    done = 0
-    for state, started in items:
-        if state is EncodeState.SKIPPED or (state in ENCODED_STATES and not started):
-            continue
-        total += 1
-        if state in ENCODED_STATES:
-            done += 1
-    return total, done
-
-
-def overall_remaining_sec(elapsed_sec: float, done_units: float, total: int) -> float | None:
-    """완료 항목 수와 진행 중 항목의 진행 비율 합(done_units)으로 전체 남은 시간을 추정. 진행이 없으면 None
-
-    - 완료 항목만 세면 한 영상이 길게 도는 동안 추정이 경과 시간에 비례해 계속 늘어남
-    """
-    if total <= 0 or done_units <= 0.0 or elapsed_sec <= 0.0:
-        return None
-    return max(0.0, elapsed_sec * (total - done_units) / done_units)
 
 
 def clock_text(seconds: float | None) -> str:

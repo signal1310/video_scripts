@@ -1,4 +1,4 @@
-"""이번 실행 범위 검증: 시작 때 대기나 진행 중인 항목만 대상으로 세고, 이전 실행에서 끝난 항목과 건너뜀은 뺌. 인코딩을 시작하지 않고 끝난 항목은 대상과 끝난 수에서 모두 뺌"""
+"""이번 실행 범위 검증: 시작 때 대기나 진행 중인 항목만 대상으로 세고, 이전 실행에서 끝난 항목과 건너뜀은 뺌. 인코딩을 시작하지 않고 끝난 항목도 뺌"""
 
 import unittest
 
@@ -13,8 +13,11 @@ _ITEMS_AT_START = [
 ]
 
 
+_DURATIONS = {"c.mp4": 100.0, "d.mp4": 200.0}
+
+
 class RunScopeTests(unittest.TestCase):
-    """이번 실행의 대상과 끝난 수, 평균 속도의 처리한 길이를 같은 범위로 맞춤"""
+    """이번 실행의 대상, 끝난 여부, 처리한 길이를 같은 범위로 맞춤"""
 
     def setUp(self) -> None:
         self.scope = RunScope()
@@ -27,7 +30,10 @@ class RunScopeTests(unittest.TestCase):
             ("c.mp4", EncodeState.DONE, ""),
             ("d.mp4", EncodeState.RUNNING, ""),
         ]
-        self.assertEqual(self.scope.counts(after, {"c.mp4": 30.0, "d.mp4": 10.0}), (2, 1))
+        self.assertEqual(
+            self.scope.progress_inputs(after, _DURATIONS, {"c.mp4": 30.0, "d.mp4": 10.0}),
+            ([100.0, 200.0], [True, False], [30.0, 10.0]),
+        )
 
     def test_skipped_during_the_run_leaves_the_count(self) -> None:
         after = [
@@ -36,15 +42,19 @@ class RunScopeTests(unittest.TestCase):
             ("c.mp4", EncodeState.RUNNING, ""),
             ("d.mp4", EncodeState.SKIPPED, ""),
         ]
-        self.assertEqual(self.scope.counts(after, {"c.mp4": 10.0}), (1, 0))
+        self.assertEqual(
+            self.scope.progress_inputs(after, _DURATIONS, {"c.mp4": 10.0}), ([100.0], [False], [10.0])
+        )
 
     def test_item_that_failed_before_starting_leaves_the_count(self) -> None:
-        """진행 이벤트 없이 실패한 항목은 대상 수와 끝난 수에서 모두 빠짐"""
+        """진행 이벤트 없이 실패한 항목은 진행 비율 입력에서 빠짐"""
         after = [
             ("c.mp4", EncodeState.FAILED, ""),
             ("d.mp4", EncodeState.RUNNING, ""),
         ]
-        self.assertEqual(self.scope.counts(after, {"d.mp4": 0.0}), (1, 0))
+        self.assertEqual(
+            self.scope.progress_inputs(after, _DURATIONS, {"d.mp4": 0.0}), ([200.0], [False], [0.0])
+        )
 
     def test_encoded_positions_use_the_position_each_item_reached(self) -> None:
         """이번 실행에서 인코딩을 거친 항목은 원본 길이가 아니라 마지막 진행 위치를 씀. 이전 실행과 건너뜀, 진행 중 항목은 뺌"""

@@ -259,6 +259,29 @@ class TestStallWatchdogWiring(unittest.TestCase):
         self.assertIsNone(diagnostics_qt._watchdog)
         self.assertIsNone(diagnostics_qt._heartbeat)
 
+    def test_beat_file_is_created_and_touched_only_when_requested(self) -> None:
+        """하트비트 파일 환경 변수를 주면 하트비트마다 수정 시각을 갱신하고, 주지 않으면 만들지 않는지 검증"""
+        with tempfile.TemporaryDirectory() as folder:
+            beat_file = os.path.join(folder, "beat")
+            with patch.dict(os.environ, {diagnostics_qt.BEAT_FILE_ENV: beat_file}):
+                diagnostics_qt.start_stall_watchdog(heartbeat_ms=100)
+            self.assertTrue(os.path.exists(beat_file))
+            os.utime(beat_file, (1.0, 1.0))
+            diagnostics_qt.beat_main_thread()
+            self.assertGreater(os.path.getmtime(beat_file), 1.0)
+            diagnostics_qt.stop_stall_watchdog()
+            os.remove(beat_file)
+
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop(diagnostics_qt.BEAT_FILE_ENV, None)
+                diagnostics_qt.start_stall_watchdog(heartbeat_ms=100)
+            self.assertFalse(os.path.exists(beat_file))
+
+    def test_beat_file_write_failure_is_ignored(self) -> None:
+        """하트비트 파일을 쓸 수 없어도 예외 없이 지나가는지 검증"""
+        with tempfile.TemporaryDirectory() as folder:
+            diagnostics_qt._touch_beat_file(os.path.join(folder, "missing-folder", "beat"))
+
     def test_beat_without_watchdog_is_silent(self) -> None:
         """감시자가 없으면 하트비트가 예외 없이 무시되는지 검증"""
         diagnostics_qt.stop_stall_watchdog()

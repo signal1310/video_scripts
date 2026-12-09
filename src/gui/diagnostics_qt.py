@@ -28,6 +28,8 @@ from src.core.diagnostics.runtime import (
 from src.core.diagnostics.watchdog import MainThreadWatchdog, StallDetector
 
 WATCHDOG_HEARTBEAT_MS: int = 100
+# - 외부 도구(`scripts/stall_native_dump.py`)가 화면 스레드 멈춤을 감지하도록 하트비트마다 이 파일의 수정 시각을 갱신함
+BEAT_FILE_ENV: str = "VIDEO_SCRIPTS_STALL_BEAT_FILE"
 
 QT_MSG_LEVELS: dict[QtMsgType, int] = {
     QtMsgType.QtDebugMsg: 0,
@@ -38,6 +40,7 @@ QT_MSG_LEVELS: dict[QtMsgType, int] = {
 }
 
 _runtime: DiagnosticsRuntime | None = None
+_beat_file: str | None = None
 _previous_handler: Callable[..., Any] | None = None
 _handler_installed: bool = False
 _watchdog: MainThreadWatchdog | None = None
@@ -84,7 +87,8 @@ def start_stall_watchdog(heartbeat_ms: int = WATCHDOG_HEARTBEAT_MS) -> MainThrea
     - QTimer는 메인 스레드에서 돌고, 감시 스레드는 Qt에 접근하지 않음
     - 감시기는 첫 하트비트 전에는 시간을 세지 않으므로 타이머를 걸고 바로 한 번 울림
     """
-    global _watchdog, _heartbeat
+    global _watchdog, _heartbeat, _beat_file
+    _beat_file = os.environ.get(BEAT_FILE_ENV) or None
     if _watchdog is None:
         _watchdog = MainThreadWatchdog(StallDetector())
         _watchdog.start()
@@ -98,10 +102,21 @@ def start_stall_watchdog(heartbeat_ms: int = WATCHDOG_HEARTBEAT_MS) -> MainThrea
     return _watchdog
 
 
+def _touch_beat_file(path: str) -> None:
+    """외부 도구용 하트비트 파일의 수정 시각을 지금으로 갱신. 없으면 만들고, 실패는 진단을 막지 않도록 무시"""
+    with contextlib.suppress(OSError):
+        if os.path.exists(path):
+            os.utime(path)
+        else:
+            open(path, "ab").close()
+
+
 def beat_main_thread() -> None:
     """메인 스레드가 살아 있음을 감시자에게 알림(감시자가 없으면 무시)"""
     if _watchdog is not None:
         _watchdog.beat()
+        if _beat_file is not None:
+            _touch_beat_file(_beat_file)
 
 
 def running_developer_mode() -> bool:
@@ -115,7 +130,8 @@ def stop_stall_watchdog() -> None:
     - QApplication이 먼저 사라지면 파이썬만 들고 있던 QTimer의 C++ 객체도 함께 지워지므로
       stop, deleteLater가 RuntimeError를 낼 수 있음. 종료 처리는 표식 기록까지 이어져야 하므로 무시
     """
-    global _watchdog, _heartbeat
+    global _watchdog, _heartbeat, _beat_file
+    _beat_file = None
     heartbeat, _heartbeat = _heartbeat, None
     if heartbeat is not None:
         with contextlib.suppress(RuntimeError):

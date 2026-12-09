@@ -38,9 +38,9 @@
 
 | 순서 | 계획 | 상태 | 선행 계획 | 적용 범위 | 막힌 이유 | 모델 등급 | 다음 한 걸음 |
 |---|---|---|---|---|---|---|---|
-| 1 | [encode-history](encode-history/PLAN.md) | `deciding` | - | 착수 때 정함(2-0 조사 뒤) | E2, E3 시안 확정. 2-0 조사는 direct-encoding 마무리와 대청소 리팩터링 뒤 | 구현 Sonnet, 2-0 조사 Opus | E2와 E3 시안을 한 파일로 만들어 비교 |
-| 2 | [direct-encoding](direct-encoding/PLAN.md) | `hold` | - | `src/core/encode/**`, `src/service/encode/**`, `src/gui/dialogs/encode_*` | `U4` 기기 재생 확인(사람 확인 대기). `REVIEW_6B.md`는 이 계획의 6b 단계 점검 계획서로 같은 폴더에 둠 | Sonnet | 후속 작업 `size-estimate-ten-bit`(예상 용량이 10비트 출력 설정을 반영하지 않는 한계). 순서 기준은 `PLAN.md` 13.5절 |
-| 3 | [video-engineering-policy](video-engineering-policy/PLAN.md) | `hold` | direct-encoding | `src/core/encode/**`, `scripts/policy_*` | 순서와 남은 일은 direct-encoding `PLAN.md` 13.5절 표가 기준. 거의 구현됨 | Sonnet | 남은 항목 확인 후 `done/`으로 이동할지 결정 |
+| 1 | [direct-encoding](direct-encoding/PLAN.md) | `hold` | - | `src/core/encode/**`, `src/service/encode/**`, `src/gui/dialogs/encode_*` | `U4` 기기 재생 확인(사람 확인 대기). `REVIEW_6B.md`는 이 계획의 6b 단계 점검 계획서로 같은 폴더에 둠 | Sonnet | `U4` 확인 결과 받기(사용자가 시험 뒤 답함). 결과가 나오면 `done/`으로 이동 |
+| 2 | [video-engineering-policy](video-engineering-policy/PLAN.md) | `hold` | direct-encoding | `src/core/encode/**`, `scripts/policy_*` | 순서와 남은 일은 direct-encoding `PLAN.md` 13.5절 표가 기준. 거의 구현됨 | Sonnet | 남은 항목 확인 후 `done/`으로 이동할지 결정 |
+| 3 | [encode-history](encode-history/PLAN.md) | `deciding` | - | 착수 때 정함(2-0 조사 뒤) | E2, E3 시안 확정. 2-0 조사는 direct-encoding 마무리와 대청소 리팩터링 뒤 | 구현 Sonnet, 2-0 조사 Opus | E2와 E3 시안을 한 파일로 만들어 비교 |
 
 ## 열 설명
 

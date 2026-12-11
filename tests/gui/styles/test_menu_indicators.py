@@ -327,18 +327,19 @@ class MenuIndicatorRenderTests(GuiTestCase):
         self.assertTrue(_pixmap_matches(box, MENU_TOGGLE_INSET_PX, MENU_TOGGLE_INSET_PX + 2, palette.accent_blue))
         self.assertFalse(_pixmap_matches(radio, MENU_TOGGLE_INSET_PX, MENU_TOGGLE_INSET_PX + 2, palette.accent_blue))
         # - 체크한 라디오는 가운데 채운 점이 있음
-        self.assertTrue(_pixmap_matches(radio, 10, 10, palette.accent_blue))
+        mid = MENU_ICON_CANVAS_PX // 2
+        self.assertTrue(_pixmap_matches(radio, mid, mid, palette.accent_blue))
 
     def test_checkbox_and_radio_fill_the_toggle_cell(self) -> None:
-        """체크 상자와 라디오 버튼이 아이콘 그림보다 큰 16px 칸을 채워 그려지는지 검증
+        """체크 상자와 라디오 버튼이 Qt 메뉴 아이콘 슬롯과 같은 16px 칸을 채워 그려지는지 검증
 
-        - 글자 시작 자리를 지키려고 아이콘 칸 폭은 그대로 두고 토글 칸만 키움
+        - 일반 메뉴 아이콘 슬롯(16px)과 맞춰 다른 메뉴의 14px 아이콘이 줄어들지 않게 함
         - 체크 표시와 가운데 점도 토글 칸 안에 들어가는 크기여야 함
         """
-        self.assertEqual(MENU_ICON_CANVAS_PX, 20)
+        self.assertEqual(MENU_ICON_CANVAS_PX, 16)
         self.assertEqual(MENU_TOGGLE_CELL_PX, 16)
         self.assertGreater(MENU_TOGGLE_CELL_PX, MENU_ICON_ART_PX)
-        self.assertGreaterEqual(MENU_TOGGLE_INSET_PX, 1)
+        self.assertEqual(MENU_TOGGLE_INSET_PX, 0)
         self.assertLessEqual(
             MENU_BOX_CHECK_PX + 2 * MENU_TOGGLE_INSET_PX, MENU_ICON_CANVAS_PX
         )
@@ -508,12 +509,12 @@ class MenuIndicatorRenderTests(GuiTestCase):
         self.assertTrue(_pixmap_matches(highlight, mid, mid, palette.bg_selected))
 
     def test_highlight_box_covers_canvas_and_keeps_gap_from_icon_art(self) -> None:
-        """강조 상자가 칸 전체를 감싸 테두리가 잘리지 않고 아이콘 그림과 3px 떨어지는지 검증
+        """강조 상자가 칸 전체를 감싸 테두리가 잘리지 않고 아이콘 그림과 1px 떨어지는지 검증
 
         - 상자 바깥 경계가 칸 첫 열에 닿아도 테두리 픽셀은 그 안쪽에 남음
         """
         self.assertEqual(MENU_HIGHLIGHT_BOX_PX, MENU_ICON_CANVAS_PX)
-        self.assertGreaterEqual(MENU_ICON_INSET_PX, 3)
+        self.assertGreaterEqual(MENU_ICON_INSET_PX, 1)
         for palette in (DARK_PALETTE, LIGHT_PALETTE):
             with self.subTest(theme=palette.name):
                 menu = QMenu()
@@ -532,12 +533,12 @@ class MenuIndicatorRenderTests(GuiTestCase):
                 # - 테두리는 칸 첫 열부터 끝 열까지 그려지고 그 밖으로 나가지 않음
                 self.assertEqual(first, MENU_ICON_CANVAS_PX - MENU_HIGHLIGHT_BOX_PX)
                 self.assertEqual(last, MENU_ICON_CANVAS_PX - 1)
-                # - 테두리 픽셀과 아이콘 그림 첫 열 사이가 3px 이상 비어 있음
+                # - 테두리 픽셀과 아이콘 그림 첫 열 사이가 1px 이상 떨어져 겹치지 않음
                 for x in range(first + 1, MENU_ICON_INSET_PX):
                     self.assertFalse(
                         _pixmap_matches(highlight, x, mid, palette.accent_blue), x
                     )
-                self.assertGreaterEqual(MENU_ICON_INSET_PX - first, 3)
+                self.assertGreaterEqual(MENU_ICON_INSET_PX - first, 1)
 
     def test_highlight_border_survives_dense_icon(self) -> None:
         """촘촘한 아이콘 위에도 비활성 강조 테두리가 지워지지 않고 남는지 검증

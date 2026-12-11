@@ -322,6 +322,21 @@ class IconPixmapCacheTests(unittest.TestCase):
         self.assertEqual(hi_stacked.devicePixelRatio(), 2.0)
         self.assertEqual(hi_stacked.size(), QSize(56, 28))
 
+    def test_stroke_width_separates_cache_and_changes_pixels(self) -> None:
+        """선 굵기 인자가 캐시 키를 구분하고 실제 렌더 픽셀에도 반영되는지 검증"""
+        thin = get_icon("check", color="#ffffff", size=12, stroke_width=2.0)
+        thick = get_icon("check", color="#ffffff", size=12, stroke_width=2.6)
+        thin_img = thin.pixmap(12, 12).toImage()
+        thick_img = thick.pixmap(12, 12).toImage()
+        self.assertNotEqual(thin_img, thick_img)
+        thin_alpha = sum(
+            thin_img.pixelColor(x, y).alpha() for y in range(12) for x in range(12)
+        )
+        thick_alpha = sum(
+            thick_img.pixelColor(x, y).alpha() for y in range(12) for x in range(12)
+        )
+        self.assertGreater(thick_alpha, thin_alpha)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

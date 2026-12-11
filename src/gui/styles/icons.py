@@ -140,8 +140,8 @@ def get_active_palette() -> ThemePalette:
     return DARK_PALETTE
 
 
-# - 렌더 결과 캐시: 같은 (이름, 색, 크기, 우측 여백) 반복 호출에서 SVG 파싱을 되풀이하지 않음
-_icon_pixmap_cache: dict[tuple[str, str, int, int], list[QPixmap]] = {}
+# - 렌더 결과 캐시: 같은 (이름, 색, 크기, 우측 여백, 선 굵기) 반복 호출에서 SVG 파싱을 되풀이하지 않음
+_icon_pixmap_cache: dict[tuple[str, str, int, int, float], list[QPixmap]] = {}
 
 
 def clear_icon_cache() -> None:
@@ -149,18 +149,20 @@ def clear_icon_cache() -> None:
     _icon_pixmap_cache.clear()
 
 
-def _render_icon_pixmaps(name: str, color: str, size: int, pad_right: int) -> list[QPixmap]:
+def _render_icon_pixmaps(
+    name: str, color: str, size: int, pad_right: int, stroke_width: float = 2.0
+) -> list[QPixmap]:
     """배율 1, 2의 SVG 아이콘 픽스맵 목록을 지정 색으로 렌더링
 
-    같은 (이름, 색, 크기, 우측 여백) 조합은 이전 렌더 결과를 재사용
+    같은 (이름, 색, 크기, 우측 여백, 선 굵기) 조합은 이전 렌더 결과를 재사용
     """
-    cache_key = (name, color, size, pad_right)
+    cache_key = (name, color, size, pad_right, stroke_width)
     cached = _icon_pixmap_cache.get(cache_key)
     if cached is not None:
         # - QPixmap은 암묵적 공유라 얕은 복사 목록으로 반환해도 비용이 들지 않음
         return list(cached)
 
-    svg_str = build_svg_xml(name, color=color)
+    svg_str = build_svg_xml(name, color=color, stroke_width=stroke_width)
     renderer = QSvgRenderer(QByteArray(svg_str.encode("utf-8")))
 
     pixmaps: list[QPixmap] = []
@@ -185,6 +187,7 @@ def get_icon(
     palette: ThemePalette | None = None,
     pad_right: int = 0,
     disabled_color: str | None = None,
+    stroke_width: float = 2.0,
 ) -> QIcon:
     """지정 크기, 배율(DPI Scaling 대응) QIcon 객체 생성 및 반환
 
@@ -196,10 +199,12 @@ def get_icon(
         color = p.text_primary
 
     icon = QIcon()
-    for pixmap in _render_icon_pixmaps(name, color, size, pad_right):
+    for pixmap in _render_icon_pixmaps(name, color, size, pad_right, stroke_width):
         icon.addPixmap(pixmap, QIcon.Mode.Normal)
     if disabled_color is not None:
-        for pixmap in _render_icon_pixmaps(name, disabled_color, size, pad_right):
+        for pixmap in _render_icon_pixmaps(
+            name, disabled_color, size, pad_right, stroke_width
+        ):
             icon.addPixmap(pixmap, QIcon.Mode.Disabled)
     return icon
 

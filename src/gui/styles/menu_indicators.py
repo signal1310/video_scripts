@@ -8,12 +8,12 @@ from PyQt6.QtWidgets import QMenu, QPushButton, QToolButton, QWidget, QWidgetAct
 
 from src.gui.constants import CORNER_RADIUS_SMALL_PX, CORNER_RADIUS_SMALLEST_PX
 from src.gui.styles.choice_marker import choice_bar_rect, paint_choice_bar
-from src.gui.styles.icons import get_active_palette, get_icon
+from src.gui.styles.icons import CHECK_QSS_STROKE_WIDTH, get_active_palette, get_icon
 from src.gui.styles.palettes import ThemePalette
 
-# - 메뉴 아이콘 칸 폭. 체크 상자, 라디오 버튼, 강조한 아이콘을 모두 이 칸에 그려
-#   글자 시작 자리가 항목 종류와 무관하게 같아짐
-MENU_ICON_CANVAS_PX: int = 20
+# - 메뉴 아이콘 칸 폭. Qt QMenu 기본 아이콘 크기(PM_SmallIconSize = 16)에 맞춰
+#   체크 항목이 없는 일반 메뉴와 아이콘 크기가 동일하게 유지되고, 체크박스도 QCheckBox(16px)와 같아짐
+MENU_ICON_CANVAS_PX: int = 16
 # - 칸 안에 그리는 실제 그림 크기와 가장자리 여백
 MENU_ICON_ART_PX: int = 14
 MENU_ICON_INSET_PX: int = (MENU_ICON_CANVAS_PX - MENU_ICON_ART_PX) // 2
@@ -27,7 +27,7 @@ MENU_TOGGLE_CELL_PX: int = 16
 MENU_TOGGLE_INSET_PX: int = (MENU_ICON_CANVAS_PX - MENU_TOGGLE_CELL_PX) // 2
 MENU_RADIO_DOT_PX: int = 7
 MENU_BOX_CHECK_PX: int = 12
-# - 강조 상자 크기. 아이콘 칸 전체를 감싸 아이콘 그림과 사방 3px 떨어지고,
+# - 강조 상자 크기. 아이콘 칸 전체를 감싸 아이콘 그림과 사방 1px 떨어지고,
 #   테두리는 칸 가장자리 안쪽에 남겨 잘리지 않게 함
 MENU_HIGHLIGHT_BOX_PX: int = MENU_ICON_CANVAS_PX
 # - 버튼 드롭다운에서 체크 표시를 오른쪽 끝 대신 고른 값 행의 왼쪽 막대로 그리는 메뉴임을
@@ -404,9 +404,9 @@ def _paint_mark(
 def _paint_check(painter: QPainter, color: str, size_px: int) -> None:
     """아이콘 칸 가운데에 지정 색, 크기의 체크 표시를 그림"""
     inset = (MENU_ICON_CANVAS_PX - size_px) // 2
-    get_icon("check", color=color, size=size_px).paint(
-        painter, QRect(inset, inset, size_px, size_px)
-    )
+    get_icon(
+        "check", color=color, size=size_px, stroke_width=CHECK_QSS_STROKE_WIDTH
+    ).paint(painter, QRect(inset, inset, size_px, size_px))
 
 
 class _MenuChoiceOverlay(QWidget):

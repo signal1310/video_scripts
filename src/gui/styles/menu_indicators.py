@@ -18,21 +18,27 @@ MENU_ICON_INSET_PX: int = (MENU_ICON_CANVAS_PX - MENU_ICON_ART_PX) // 2
 MENU_BOX_RADIUS_PX: int = 3
 MENU_RADIO_DOT_PX: int = 6
 MENU_BOX_CHECK_PX: int = 10
+# - 강조 상자의 여백과 크기. 아이콘 그림보다 2px 큰 상자를 그려 테두리가 아이콘 획과 겹치지 않게 함
+MENU_HIGHLIGHT_INSET_PX: int = MENU_ICON_INSET_PX - 1
+MENU_HIGHLIGHT_BOX_PX: int = MENU_ICON_ART_PX + 2
 # - 드롭다운에서 아이콘 위에 얹는 체크 표시 크기. 칸 오른쪽 아래에 붙여 아이콘을 가리지 않음
 MENU_ICON_OVERLAY_CHECK_PX: int = 9
+# - 그 체크 표시 뒤에 까는 배경 원판 지름. 아이콘 획이 체크 표시와 섞이지 않게 함
+MENU_ICON_OVERLAY_BADGE_PX: int = MENU_ICON_OVERLAY_CHECK_PX + 1
 
 # - 같은 메뉴를 다시 표시할 때 이미 감싼 아이콘을 거듭 감싸지 않도록,
 #   원본 아이콘과 감싼 결과의 cacheKey를 액션에 남김
 _ORIGINAL_ICON_PROPERTY: str = "_menuCheckOriginalIcon"
 _APPLIED_KEY_PROPERTY: str = "_menuCheckAppliedKey"
-# - 액션 그림에 영향을 주는 값(테마 이름, 그림 종류, 원본 cacheKey, 활성 여부)을 서명으로 남겨
+# - 액션 그림에 영향을 주는 값(테마 이름, 그림 종류, 원본 cacheKey)을 서명으로 남겨
 #   같은 메뉴를 다시 표시할 때 바뀐 항목만 다시 그림. 40행 메뉴 기준 다시 그리기에 16ms가 들어감
+# - 활성 여부는 QIcon.Mode.Disabled 픽스맵이 담당하므로 서명에 넣지 않고, 켜고 끌 때 다시 그리지 않음
 _APPLIED_SIGNATURE_PROPERTY: str = "_menuCheckAppliedSignature"
 # - 메뉴 크기는 글자와 항목 구성에도 달려 있어, 서명과 글자를 함께 남겨 달라졌을 때만 크기를 다시 잼
 _MENU_SIGNATURE_PROPERTY: str = "_menuCheckMenuSignature"
 
 MenuIconKind = Literal["icon", "box", "radio", "mark", "mark-icon", "pad"]
-MenuIconSignature = tuple[str, MenuIconKind, int, bool]
+MenuIconSignature = tuple[str, MenuIconKind, int]
 MenuEntrySignature = tuple[str, MenuIconSignature | None]
 
 
@@ -41,9 +47,10 @@ def apply_menu_check_indicators(menu: QMenu, palette: ThemePalette | None = None
 
     - 아이콘이 있는 체크 항목은 체크 때만 아이콘 둘레에 강조 상자를 그림
     - 아이콘 없는 켜고 끄기 항목은 체크박스, 하나만 고르는 항목은 라디오 버튼
-    - 버튼에 달린 드롭다운은 상자나 라디오 없이 체크 표시만 쓰고, 아이콘이 있으면 그 아이콘 위에 얹음
+    - 버튼에 달린 드롭다운은 상자나 라디오 없이 체크 표시만 쓰고, 아이콘이 있으면 그 아이콘 위에
+      메뉴 배경색 원판과 함께 얹음
     - QIcon의 On/Off 상태 그림이라 체크가 바뀌어도 다시 적용할 필요가 없음
-    - 테마, 그림 종류, 원본 아이콘, 활성 여부가 그대로면 그 항목을 다시 그리지 않고,
+    - 테마, 그림 종류, 원본 아이콘이 그대로면 그 항목을 다시 그리지 않고,
       메뉴 구성과 글자가 그대로면 크기 계산도 건너뜀
     """
     if not any(action.isCheckable() for action in menu.actions()):
@@ -64,7 +71,6 @@ def apply_menu_check_indicators(menu: QMenu, palette: ThemePalette | None = None
             active.name,
             kind,
             original.cacheKey(),
-            action.isEnabled(),
         )
         entries.append((action.text(), signature))
         if action.property(_APPLIED_SIGNATURE_PROPERTY) == signature:
@@ -166,10 +172,11 @@ def _render_state_pixmap(
         _paint_original_icon(painter, original, disabled)
         if checked:
             color = palette.text_muted if disabled else palette.accent_blue
-            _paint_corner_check(painter, color)
+            _paint_corner_check(painter, palette, color)
     elif kind == "icon" and checked:
-        _paint_highlight(painter, palette, disabled)
+        _paint_highlight_fill(painter, palette, disabled)
         _paint_original_icon(painter, original, disabled)
+        _paint_highlight_border(painter, palette, disabled)
     else:
         _paint_original_icon(painter, original, disabled)
     painter.end()
@@ -190,24 +197,48 @@ def _paint_original_icon(painter: QPainter, original: QIcon, disabled: bool) -> 
     original.paint(painter, rect, Qt.AlignmentFlag.AlignCenter, mode)
 
 
-def _paint_highlight(painter: QPainter, palette: ThemePalette, disabled: bool) -> None:
-    """체크한 아이콘 둘레에 선택 배경과 액센트 테두리 상자를 그림
+def _highlight_rect() -> QRectF:
+    """강조 상자가 그릴 사각형"""
+    return QRectF(
+        MENU_HIGHLIGHT_INSET_PX + 0.5,
+        MENU_HIGHLIGHT_INSET_PX + 0.5,
+        MENU_HIGHLIGHT_BOX_PX - 1.0,
+        MENU_HIGHLIGHT_BOX_PX - 1.0,
+    )
 
-    - 체크 상자와 같은 칸 여백과 둥글기를 써서, 항목 종류가 달라도 테두리 모양이 같음
-    - 비활성 항목은 채움 없이 흐린 테두리만 그려 활성 항목과 구분
+
+def _paint_highlight_fill(
+    painter: QPainter, palette: ThemePalette, disabled: bool
+) -> None:
+    """체크한 아이콘 뒤에 선택 배경을 깖
+
+    - 비활성 항목은 채움 없이 테두리만 그려 활성 항목과 구분
+    """
+    if disabled:
+        return
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(palette.bg_selected))
+    painter.drawRoundedRect(
+        _highlight_rect(),
+        MENU_BOX_RADIUS_PX,
+        MENU_BOX_RADIUS_PX,
+    )
+
+
+def _paint_highlight_border(
+    painter: QPainter, palette: ThemePalette, disabled: bool
+) -> None:
+    """강조 상자 테두리를 아이콘 위에 그림
+
+    - 아이콘 획에 지워지지 않도록 아이콘을 그린 뒤에 그리고, 상자를 아이콘 그림보다 크게 잡아
+      테두리가 아이콘 획과 겹치지 않게 함
+    - 체크 상자와 같은 둥글기를 써서, 항목 종류가 달라도 테두리 모양이 같음
     """
     border = palette.text_muted if disabled else palette.accent_blue
     painter.setPen(QPen(QColor(border), 1))
-    painter.setBrush(
-        Qt.BrushStyle.NoBrush if disabled else QColor(palette.bg_selected)
-    )
+    painter.setBrush(Qt.BrushStyle.NoBrush)
     painter.drawRoundedRect(
-        QRectF(
-            MENU_ICON_INSET_PX + 0.5,
-            MENU_ICON_INSET_PX + 0.5,
-            MENU_ICON_ART_PX - 1.0,
-            MENU_ICON_ART_PX - 1.0,
-        ),
+        _highlight_rect(),
         MENU_BOX_RADIUS_PX,
         MENU_BOX_RADIUS_PX,
     )
@@ -272,8 +303,18 @@ def _paint_check(painter: QPainter, color: str, size_px: int) -> None:
     )
 
 
-def _paint_corner_check(painter: QPainter, color: str) -> None:
-    """아이콘 칸 오른쪽 아래에 아이콘 위로 얹는 작은 체크 표시를 그림"""
+def _paint_corner_check(painter: QPainter, palette: ThemePalette, color: str) -> None:
+    """아이콘 칸 오른쪽 아래에 아이콘 위로 얹는 작은 체크 표시를 그림
+
+    - 아이콘 획 위에 바로 그리면 모양이 섞이므로 메뉴 배경색 원판을 먼저 깔아 체크 표시를 떼어 냄
+    """
+    radius = MENU_ICON_OVERLAY_BADGE_PX / 2
+    center = MENU_ICON_CANVAS_PX - radius
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(palette.bg_card))
+    painter.drawEllipse(
+        QRectF(center - radius, center - radius, radius * 2, radius * 2)
+    )
     inset = MENU_ICON_CANVAS_PX - MENU_ICON_OVERLAY_CHECK_PX
     get_icon("check", color=color, size=MENU_ICON_OVERLAY_CHECK_PX).paint(
         painter,

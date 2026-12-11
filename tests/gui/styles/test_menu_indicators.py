@@ -13,6 +13,8 @@ from src.gui.styles.icons import get_icon
 from src.gui.styles.menu_indicators import (
     MENU_ICON_ART_PX,
     MENU_ICON_CANVAS_PX,
+    MENU_ICON_INSET_PX,
+    MENU_ICON_OVERLAY_BADGE_PX,
     MENU_ICON_OVERLAY_CHECK_PX,
     apply_menu_check_indicators,
 )
@@ -160,6 +162,60 @@ def _blank_icon() -> QIcon:
     return QIcon(pixmap)
 
 
+def _highlight_border_count(pixmap: QPixmap, palette: ThemePalette) -> int:
+    """아이콘 그림 바깥 띠에서 흐린 강조 테두리 픽셀 수를 셈
+
+    - 아이콘 그림 자리를 빼고 세어, 아이콘 획 색이 테두리 색과 비슷한 테마에서도 가려짐을 잼
+    """
+    image = pixmap.toImage()
+    return sum(
+        1
+        for y in range(MENU_ICON_CANVAS_PX)
+        for x in range(MENU_ICON_CANVAS_PX)
+        if (
+            x < MENU_ICON_INSET_PX
+            or x >= MENU_ICON_CANVAS_PX - MENU_ICON_INSET_PX
+            or y < MENU_ICON_INSET_PX
+            or y >= MENU_ICON_CANVAS_PX - MENU_ICON_INSET_PX
+        )
+        and _color_matches(palette.text_muted, image.pixelColor(x, y))
+    )
+
+
+def _pixmap_blue_count(pixmap: QPixmap, rect: tuple[int, int, int, int]) -> int:
+    """픽스맵의 지정 사각형 안에서 파란 기가 도드라지는 불투명 픽셀 수를 셈
+
+    - 아이콘 위에 얹은 체크 표시는 가장자리가 배경색과 섞여 정확한 액센트 색으로 남지 않음
+    """
+    image = pixmap.toImage()
+    left, top, width, height = rect
+    count = 0
+    for x in range(left, left + width):
+        for y in range(top, top + height):
+            pixel = image.pixelColor(x, y)
+            if (
+                pixel.alpha() > 200
+                and pixel.blue() - pixel.red() > 30
+                and pixel.blue() - pixel.green() > 20
+            ):
+                count += 1
+    return count
+
+
+def _badge_card_count(pixmap: QPixmap, palette: ThemePalette) -> int:
+    """드롭다운 체크 표시 뒤 원판 자리에서 메뉴 배경색 픽셀 수를 셈"""
+    image = pixmap.toImage()
+    radius = MENU_ICON_OVERLAY_BADGE_PX // 2
+    center = MENU_ICON_CANVAS_PX - radius
+    return sum(
+        1
+        for y in range(MENU_ICON_CANVAS_PX)
+        for x in range(MENU_ICON_CANVAS_PX)
+        if (x - center) ** 2 + (y - center) ** 2 <= radius * radius
+        and _color_matches(palette.bg_card, image.pixelColor(x, y))
+    )
+
+
 class MenuIndicatorRenderTests(GuiTestCase):
     """메뉴 아이콘 칸 그림의 정렬, 상태 구분, 드롭다운 예외를 검증"""
 
@@ -281,8 +337,8 @@ class MenuIndicatorRenderTests(GuiTestCase):
             _pixmap_accent_count(_state_pixmap(off, False), palette.accent_blue), 0
         )
 
-    def test_highlight_box_shares_check_box_geometry(self) -> None:
-        """강조 상자 테두리가 체크 상자와 같은 자리, 같은 둥글기를 쓰는지 검증"""
+    def test_highlight_box_surrounds_icon_art(self) -> None:
+        """강조 상자 테두리가 아이콘 그림과 겹치지 않게 그 바깥에 그려지는지 검증"""
         palette = DARK_PALETTE
         menu = QMenu()
         self.addCleanup(menu.close)
@@ -299,21 +355,97 @@ class MenuIndicatorRenderTests(GuiTestCase):
         apply_menu_check_indicators(menu, palette)
         highlight = _state_pixmap(icon_action, True)
         box = _state_pixmap(box_action, True)
-        left = _first_accent_column(box, MENU_ICON_CANVAS_PX // 2, palette.accent_blue)
-        self.assertGreater(left, 0)
+        mid = MENU_ICON_CANVAS_PX // 2
+        left = _first_accent_column(highlight, mid, palette.accent_blue)
+        # - 체크 상자는 아이콘 칸 여백에, 강조 상자는 아이콘 그림 바깥에 테두리를 그려
+        #   아이콘 획이 테두리를 지우지 못하게 함
         self.assertEqual(
-            _first_accent_column(highlight, MENU_ICON_CANVAS_PX // 2, palette.accent_blue),
-            left,
+            _first_accent_column(box, mid, palette.accent_blue), MENU_ICON_INSET_PX
         )
-        # - 둥근 모서리 자리에는 테두리가 있고, 칸 모서리는 비어 있음
-        self.assertTrue(_pixmap_matches(highlight, 4, 4, palette.accent_blue))
-        self.assertFalse(_pixmap_matches(highlight, 0, 0, palette.accent_blue))
-        # - 오른쪽 테두리는 왼쪽 테두리와 칸 가운데를 기준으로 대칭
-        self.assertTrue(
-            _pixmap_matches(
-                highlight, MENU_ICON_CANVAS_PX - 1 - left, 10, palette.accent_blue
+        self.assertEqual(left, MENU_ICON_INSET_PX - 1)
+        # - 네 변 가운데에 테두리가 있고 칸 모서리는 비어 있음
+        for x, y in (
+            (left, mid),
+            (MENU_ICON_CANVAS_PX - 1 - left, mid),
+            (mid, left),
+            (mid, MENU_ICON_CANVAS_PX - 1 - left),
+        ):
+            self.assertTrue(
+                _pixmap_matches(highlight, x, y, palette.accent_blue), (x, y)
             )
-        )
+        self.assertFalse(_pixmap_matches(highlight, 0, 0, palette.accent_blue))
+        # - 선택 배경은 아이콘 뒤에 깔림
+        self.assertTrue(_pixmap_matches(highlight, mid, mid, palette.bg_selected))
+
+    def test_highlight_border_survives_dense_icon(self) -> None:
+        """촘촘한 아이콘 위에도 비활성 강조 테두리가 지워지지 않고 남는지 검증
+
+        - 비활성 체크 표시는 테두리만으로 구분하므로 테두리가 아이콘 획에 가려지면 안 됨
+        """
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            with self.subTest(theme=palette.name):
+                counts: dict[str, int] = {}
+                for label, icon in (
+                    ("blank", _blank_icon()),
+                    ("dense", get_icon("copy", palette=palette, size=14)),
+                ):
+                    menu = QMenu()
+                    self.addCleanup(menu.close)
+                    action = QAction(label, menu)
+                    action.setCheckable(True)
+                    action.setChecked(True)
+                    action.setEnabled(False)
+                    action.setIcon(icon)
+                    menu.addAction(action)
+                    apply_menu_check_indicators(menu, palette)
+                    counts[label] = _highlight_border_count(
+                        action.icon().pixmap(
+                            QSize(MENU_ICON_CANVAS_PX, MENU_ICON_CANVAS_PX),
+                            QIcon.Mode.Disabled,
+                            QIcon.State.On,
+                        ),
+                        palette,
+                    )
+                self.assertGreater(counts["blank"], 40)
+                self.assertEqual(counts["dense"], counts["blank"])
+
+    def test_dropdown_badge_lays_card_backdrop(self) -> None:
+        """드롭다운 체크 표시가 아이콘 획 위가 아니라 메뉴 배경색 원판 위에 그려지는지 검증"""
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            for label, icon in (
+                ("blank", _blank_icon()),
+                ("dense", get_icon("copy", palette=palette, size=14)),
+            ):
+                with self.subTest(theme=palette.name, icon=label):
+                    button = QToolButton()
+                    self.addCleanup(button.deleteLater)
+                    menu = QMenu(button)
+                    self.addCleanup(menu.close)
+                    button.setMenu(menu)
+                    action = QAction("체크", menu)
+                    action.setCheckable(True)
+                    action.setChecked(True)
+                    action.setIcon(icon)
+                    menu.addAction(action)
+
+                    apply_menu_check_indicators(menu, palette)
+                    on = _state_pixmap(action, True)
+                    self.assertGreater(_badge_card_count(on, palette), 20)
+                    if label == "blank":
+                        self.assertEqual(_badge_card_count(_state_pixmap(action, False), palette), 0)
+                    corner = MENU_ICON_CANVAS_PX - MENU_ICON_OVERLAY_CHECK_PX
+                    self.assertGreater(
+                        _pixmap_blue_count(
+                            on,
+                            (
+                                corner,
+                                corner,
+                                MENU_ICON_OVERLAY_CHECK_PX,
+                                MENU_ICON_OVERLAY_CHECK_PX,
+                            ),
+                        ),
+                        2,
+                    )
 
     def test_button_dropdown_keeps_icon_of_checked_action(self) -> None:
         """버튼 드롭다운에서 아이콘이 있는 체크 항목이 아이콘을 유지하는지 검증"""
@@ -336,10 +468,9 @@ class MenuIndicatorRenderTests(GuiTestCase):
         self.assertEqual(on_image.copy(0, 0, 10, 10), off_image.copy(0, 0, 10, 10))
         corner = MENU_ICON_CANVAS_PX - MENU_ICON_OVERLAY_CHECK_PX
         self.assertGreater(
-            _pixmap_region_matches(
+            _pixmap_blue_count(
                 _state_pixmap(on, True),
                 (corner, corner, MENU_ICON_OVERLAY_CHECK_PX, MENU_ICON_OVERLAY_CHECK_PX),
-                palette.accent_blue,
             ),
             2,
         )
@@ -420,6 +551,67 @@ class MenuIndicatorRenderTests(GuiTestCase):
         self.assertEqual(_pixmap_accent_count(disabled_on, palette.accent_blue), 0)
         self.assertEqual(_pixmap_accent_count(disabled_on, palette.bg_selected), 0)
         self.assertGreater(_pixmap_accent_count(disabled_on, palette.text_muted), 5)
+
+    def test_enable_toggle_keeps_pixmaps(self) -> None:
+        """활성 여부가 바뀌어도 픽스맵을 다시 그리지 않고 이미 담긴 그림을 쓰는지 검증
+
+        - 비활성 그림은 QIcon.Mode.Disabled 픽스맵이 담당하므로 서명에 활성 여부가 필요 없음
+        """
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            with self.subTest(theme=palette.name):
+                menu = QMenu()
+                self.addCleanup(menu.close)
+                action = QAction("인코딩 지정", menu)
+                action.setCheckable(True)
+                action.setChecked(True)
+                action.setEnabled(False)
+                action.setIcon(get_icon("encode-clapper", palette=palette, size=14))
+                menu.addAction(action)
+
+                apply_menu_check_indicators(menu, palette)
+                key = action.icon().cacheKey()
+                disabled_on = action.icon().pixmap(
+                    QSize(MENU_ICON_CANVAS_PX, MENU_ICON_CANVAS_PX),
+                    QIcon.Mode.Disabled,
+                    QIcon.State.On,
+                )
+                self.assertEqual(_pixmap_accent_count(disabled_on, palette.accent_blue), 0)
+                self.assertGreater(_pixmap_accent_count(disabled_on, palette.text_muted), 5)
+
+                action.setEnabled(True)
+                apply_menu_check_indicators(menu, palette)
+                self.assertEqual(action.icon().cacheKey(), key)
+                self.assertGreater(
+                    _pixmap_accent_count(_state_pixmap(action, True), palette.accent_blue),
+                    5,
+                )
+
+    def test_disabled_row_renders_muted_indicator_on_screen(self) -> None:
+        """비활성 항목이 화면에서도 흐린 강조 상자로 그려지는지 검증"""
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            with self.subTest(theme=palette.name):
+                menu = QMenu()
+                self.addCleanup(menu.close)
+                enabled = QAction("활성", menu)
+                enabled.setCheckable(True)
+                enabled.setChecked(True)
+                enabled.setIcon(get_icon("copy", palette=palette, size=14))
+                menu.addAction(enabled)
+                inactive = QAction("비활성", menu)
+                inactive.setCheckable(True)
+                inactive.setChecked(True)
+                inactive.setEnabled(False)
+                inactive.setIcon(get_icon("copy", palette=palette, size=14))
+                menu.addAction(inactive)
+
+                apply_menu_check_indicators(menu, palette)
+                image = _show(menu, build_stylesheet(palette))
+                self.assertEqual(
+                    _icon_column_accent_count(image, menu, inactive, palette), 0
+                )
+                self.assertGreater(
+                    _icon_column_accent_count(image, menu, enabled, palette), 5
+                )
 
     def test_disabled_unchecked_box_border_is_weaker_than_enabled(self) -> None:
         """비활성 해제 상자 테두리가 활성보다 배경에 가까운 토큰으로 그려지는지 검증"""

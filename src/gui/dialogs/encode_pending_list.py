@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from src.gui.constants import CORNER_RADIUS_MEDIUM_PX, CORNER_RADIUS_SMALL_PX
 from src.gui.dialogs.encode_impact_tree import SummaryMedia
 from src.gui.dialogs.frame_compare_shortcuts import compare_shortcut_pressed
 from src.gui.styles.palettes import ThemePalette
@@ -31,7 +32,7 @@ PENDING_TITLE: str = "시작 전 대기열"
 PENDING_HINT: str = "체크를 해제한 영상은 이번 인코딩에서 제외합니다."
 PENDING_TIP: str = "이번 인코딩 대상입니다. 체크를 해제하면 이번 배치에서 제외합니다."
 MISSING_TITLE: str = "인코딩"
-LIST_RADIUS_PX: int = 8
+LIST_RADIUS_PX: int = CORNER_RADIUS_MEDIUM_PX
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,7 +190,7 @@ class PendingQueueList(QWidget):
             f"QListWidget#EncodePendingList {{ background: {palette.bg_card};"
             f" border: 1px solid {palette.border_subtle}; border-radius: {LIST_RADIUS_PX}px;"
             f" color: {palette.text_primary}; padding: 4px; outline: none; }}"
-            f"QListWidget#EncodePendingList::item {{ padding: 4px 6px; border-radius: 4px; }}"
+            f"QListWidget#EncodePendingList::item {{ padding: 4px 6px; border-radius: {CORNER_RADIUS_SMALL_PX}px; }}"
             f"QListWidget#EncodePendingList::item:selected {{ background: {palette.bg_selected};"
             f" color: {palette.text_primary}; }}"
         )

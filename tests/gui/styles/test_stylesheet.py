@@ -5,6 +5,7 @@ import unittest
 
 from PyQt6.QtWidgets import QApplication, QLineEdit
 
+from src.gui.constants import CORNER_RADIUS_SMALL_PX
 from src.gui.dialogs.encode_progress_layout import build_progress_window_qss
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.styles.qss_dialogs import build_dialogs_qss
@@ -96,7 +97,7 @@ class TestStylesheet(GuiTestCase):
             self.assertIn(f"border: 1px solid {palette.btn_border};", block)
             self.assertIn(f"border-right: 1px solid {palette.border_focus};", block)
             self.assertIn(f"border-bottom: 2px solid {palette.border_focus};", block)
-            self.assertIn("border-radius: 3px;", block)
+            self.assertIn(f"border-radius: {CORNER_RADIUS_SMALL_PX}px;", block)
             self.assertIn("padding: 0px 3px;", block)
             self.assertIn("font-size: 7.5pt;", block)
 

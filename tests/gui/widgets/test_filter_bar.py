@@ -13,6 +13,7 @@ from PyQt6.QtGui import QColor
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QPushButton, QSizePolicy, QWidget
 
+from src.gui.constants import CORNER_RADIUS_MEDIUM_PX
 from src.gui.styles.icons import get_icon
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.widgets.filter_bar import (
@@ -361,7 +362,7 @@ class TestFilterBarCollapse(GuiTestCase):
                 f"    background-color: {palette.bg_selected};\n"
                 f"    color: {palette.fg_accent};\n"
                 "    border: 1px solid transparent;\n"
-                "    border-radius: 7px;\n"
+                f"    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;\n"
             )
             self.assertIn(rule, qss)
             self.assertNotIn("ClearColumnFiltersButton", qss)

@@ -1,6 +1,11 @@
 """테이블 뷰, 빈 상태 오버레이 및 열 필터 팝오버(gui/table) 전용 QSS 규칙 생성 모듈"""
 
-from src.gui.constants import FONT_TABLE_HEADER_PT
+from src.gui.constants import (
+    CORNER_RADIUS_LARGE_PX,
+    CORNER_RADIUS_MEDIUM_PX,
+    CORNER_RADIUS_SMALL_PX,
+    FONT_TABLE_HEADER_PT,
+)
 from src.gui.styles.palettes import ThemePalette
 
 
@@ -19,13 +24,13 @@ QLabel#EmptyStateDesc {{
 QFrame#EmptyGuideCard {{
     background-color: {p.bg_elevated};
     border: 1px solid {p.border_subtle};
-    border-radius: 10px;
+    border-radius: {CORNER_RADIUS_LARGE_PX}px;
 }}
 QLabel#EmptyStepBadge {{
     background-color: {p.subtitle_bg};
     color: {p.subtitle_text};
     border: 1px solid {p.subtitle_border};
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 2px 8px;
     font-size: 8.5pt;
     font-weight: 700;
@@ -42,7 +47,7 @@ QTableView {{
     alternate-background-color: {p.bg_table_alt};
     color: {p.text_primary};
     border: 1px solid {p.border_subtle};
-    border-radius: 10px;
+    border-radius: {CORNER_RADIUS_LARGE_PX}px;
     gridline-color: {p.grid_line};
     selection-background-color: {p.bg_selected};
     selection-color: {p.text_primary};
@@ -89,7 +94,7 @@ QFrame#ColumnFilterPopoverCard {{
     background-color: {p.bg_card};
     color: {p.text_primary};
     border: 1px solid {p.border_focus};
-    border-radius: 10px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
 }}
 QLabel#PopoverTitle {{
     font-size: 10pt;
@@ -100,6 +105,7 @@ QLabel#PopoverTypeBadge {{
     background-color: {p.subtitle_bg};
     color: {p.subtitle_text};
     border: 1px solid {p.subtitle_border};
+    /* - 높이 18px 알약 배지라 반지름이 높이의 절반(둥글기 눈금 밖) */
     border-radius: 9px;
     padding: 1px 7px;
     font-size: 8pt;
@@ -109,7 +115,7 @@ QPushButton#PopoverLinkButton {{
     background-color: transparent;
     color: {p.accent_blue};
     border: none;
-    border-radius: 4px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
     padding: 2px 6px;
     font-size: 8.5pt;
     font-weight: 600;
@@ -129,14 +135,14 @@ QListWidget#ColumnFilterValueList {{
     selection-background-color: {p.bg_selected};
     selection-color: {p.text_primary};
     border: 1px solid {p.border_subtle};
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 3px;
     outline: none;
 }}
 QListWidget#ColumnFilterValueList::item {{
     color: {p.text_primary};
     padding: 4px 6px;
-    border-radius: 4px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
 }}
 QListWidget#ColumnFilterValueList::item:hover {{
     background-color: {p.bg_hover};

@@ -3,6 +3,7 @@
 import re
 import unittest
 
+from src.gui.constants import CORNER_RADIUS_MEDIUM_PX
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.styles.qss_widgets import build_widgets_qss
 
@@ -55,7 +56,7 @@ class TestQssWidgets(unittest.TestCase):
             rest = _rule_body(qss, "QFrame#FilterBar QPushButton")
             self.assertIn("background-color: transparent;", rest)
             self.assertIn("border: 1px solid transparent;", rest)
-            self.assertIn("border-radius: 7px;", rest)
+            self.assertIn(f"border-radius: {CORNER_RADIUS_MEDIUM_PX}px;", rest)
             # - OS 기본 검은 포커스 사각형 대신 팔레트 테두리만 쓰도록 아웃라인을 끔
             self.assertIn("outline: none;", rest)
 
@@ -85,7 +86,7 @@ class TestQssWidgets(unittest.TestCase):
             self.assertIn(f"background-color: {palette.bg_selected};", reset)
             self.assertIn(f"color: {palette.fg_accent};", reset)
             self.assertIn("border: 1px solid transparent;", reset)
-            self.assertIn("border-radius: 7px;", reset)
+            self.assertIn(f"border-radius: {CORNER_RADIUS_MEDIUM_PX}px;", reset)
             self.assertEqual(_hex_colors(reset), [palette.bg_selected, palette.fg_accent])
             review = _rule_body(qss, "QFrame#FilterBar QPushButton#ReviewFilterChip")
             self.assertIn("background-color: transparent;", review)

@@ -15,6 +15,7 @@ from PyQt6.QtGui import QCursor, QEnterEvent, QMouseEvent, QShowEvent
 from PyQt6.QtWidgets import QGridLayout, QLabel, QToolButton, QWidget
 
 from src.core.settings.shortcuts import SHORTCUT_SPEC_BY_ID, normalize_shortcut
+from src.gui.constants import CORNER_RADIUS_LARGE_PX, CORNER_RADIUS_SMALL_PX
 from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.styles.palettes import ThemePalette
 from src.gui.widgets.floating_popup import FloatingPopupFrame
@@ -28,7 +29,7 @@ KEY_COLUMNS: int = 2
 _CARD_PADDING: int = 10
 _ROW_SPACING: int = 4
 _COLUMN_SPACING: int = 12
-_KEY_RADII: str = "4px"
+_KEY_RADII: str = f"{CORNER_RADIUS_SMALL_PX}px"
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,7 +61,7 @@ def build_guide_qss(palette: ThemePalette) -> str:
 QFrame#ShortcutGuideCard {{
     background-color: {palette.media_hud_bg};
     border: 1px solid {palette.media_track};
-    border-radius: 8px;
+    border-radius: {CORNER_RADIUS_LARGE_PX}px;
 }}
 QLabel#ShortcutGuideTitle {{ color: {palette.media_fg}; font-weight: 700; font-size: 9.5pt; }}
 QLabel#ShortcutGuideLabel {{ color: {palette.media_overlay_label}; font-size: 8.5pt; }}

@@ -62,6 +62,7 @@ from src.core.encode.encode_summary import (
 from src.core.encode_tag import ENCODE_TAG_MODE_HIDDEN, ENCODE_TAG_MODE_OFF, ENCODE_TAG_MODE_VISIBLE
 from src.core.models import VideoEvaluation
 from src.core.quality_target import format_cq_value
+from src.gui.constants import CORNER_RADIUS_LARGE_PX
 from src.gui.dialogs.encode_attention_box import AttentionItemsBox
 from src.gui.dialogs.encode_flow_layout import FlowLayout
 from src.gui.dialogs.encode_impact_tree import EncodeImpactTree, SummaryMedia
@@ -102,7 +103,7 @@ WARNING_ICON_NAME: str = "alert-triangle"
 WARNING_ICON_SIZE: int = 18
 SUMMARY_ICON_SIZE: int = 16
 BUTTON_PX: int = 28
-BRIEF_CARD_RADIUS_PX: int = 8
+BRIEF_CARD_RADIUS_PX: int = CORNER_RADIUS_LARGE_PX
 BRIEF_CARD_MARGIN_H_PX: int = 10
 BRIEF_CARD_MARGIN_V_PX: int = 8
 BRIEF_CARD_SPACING_PX: int = 6
@@ -940,7 +941,10 @@ def result_policy_label(policy: str) -> str:
 
 
 def _settings_chip_style(palette: ThemePalette) -> str:
-    """설정 요약 칩 스타일"""
+    """설정 요약 칩 스타일
+
+    - 높이 24px 알약 칩이라 반지름을 10px로 고정(둥글기 눈금 밖)
+    """
     return (
         f"QPushButton#EncodeSettingsChip {{ background: {palette.bg_elevated};"
         f" border: 1px solid {palette.border_subtle}; border-radius: 10px;"

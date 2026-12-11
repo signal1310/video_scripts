@@ -10,7 +10,11 @@ from src.core.encode.encode_batch_book import (
     CHIP_STATE_RUNNING,
     EncodeChipStatus,
 )
-from src.gui.constants import TOOLBAR_ICON_BTN_SIZE, TOOLBAR_ICON_SIZE_PX
+from src.gui.constants import (
+    CORNER_RADIUS_MEDIUM_PX,
+    TOOLBAR_ICON_BTN_SIZE,
+    TOOLBAR_ICON_SIZE_PX,
+)
 from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.styles.palettes import ThemePalette
 from src.gui.theme import ThemeAwareMixin
@@ -30,7 +34,7 @@ _ICON_SIZE_PX: int = TOOLBAR_ICON_SIZE_PX
 _TEXT_WEIGHT: QFont.Weight = QFont.Weight.DemiBold
 _PADDING_X_PX: int = 12
 _PADDING_Y_PX: int = 6
-_BORDER_RADIUS_PX: float = 7.0
+_BORDER_RADIUS_PX: float = CORNER_RADIUS_MEDIUM_PX
 _PERCENT_MAX: int = 100
 _BADGE_GAP_PX: int = 6
 _BADGE_PADDING_X_PX: int = 6

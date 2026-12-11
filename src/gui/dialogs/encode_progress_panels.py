@@ -35,6 +35,7 @@ from src.core.encode.encode_discard_detail import detail_tooltip
 from src.core.encode.encode_gate import DONE_SURGE_BADGE
 from src.core.encode.encode_progress_values import TONE_GREW, TONE_SAVED, ResultLine
 from src.core.encode.encode_progress_view import speed_text
+from src.gui.constants import CORNER_RADIUS_LARGE_PX
 from src.gui.dialogs.encode_discard_panel import DiscardDetailPanel
 from src.gui.dialogs.encode_flow_layout import FlowLayout
 from src.gui.dialogs.encode_progress_chips import FilterChip
@@ -52,7 +53,8 @@ FINAL_SPEED_TEMPLATE: str = "평균 {average}"
 ACTION_BUTTON_PX: int = 28
 ROW_PADDING_PX: int = 10
 ROW_GAP_PX: int = 3
-ROW_RADIUS_PX: int = 8
+ROW_RADIUS_PX: int = CORNER_RADIUS_LARGE_PX
+# - 상태 배지는 높이가 18px인 알약이라 반지름이 높이의 절반(둥글기 눈금 밖)
 BADGE_RADIUS_PX: int = 9
 FILTER_ALL_KEY: str = ""
 FILTER_ALL_NAME: str = "전체"

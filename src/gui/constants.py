@@ -70,6 +70,16 @@ SAVED_COLOR_THRESHOLD_MB: float = 0.05
 # 강조 배경 위 아이콘/텍스트 공통 전경색
 ON_ACCENT_COLOR: str = "#FFFFFF"
 
+# 모서리 둥글기 눈금. 모든 QSS는 이 네 단계 중 하나를 쓰고, 알약과 원형만 예외로 둠
+# 가장 작게: 체크박스, 진행 막대, 슬라이더 홈, 스크롤 막대 손잡이, 스핀 단추
+CORNER_RADIUS_SMALLEST_PX: int = 2
+# 작게: 메뉴/목록 항목, 툴팁, 키캡, 작은 단추, 인라인 편집 칸
+CORNER_RADIUS_SMALL_PX: int = 4
+# 보통: 단추, 입력 칸, 메뉴, 팝업, 안내 상자, 기록/도움말 보기 같은 작은 패널, 단위 칩
+CORNER_RADIUS_MEDIUM_PX: int = 6
+# 크게: 카드, 표, 큰 패널(인코딩 작업 카드, 브리핑 카드, 작성 상자, 완료 카드, 설명/안내 상자)
+CORNER_RADIUS_LARGE_PX: int = 10
+
 # 미리 보기, 전후 비교 창 공용 재생 알림 문구
 PLAY_NOTICE: str = "재생"
 PAUSE_NOTICE: str = "일시중지"
@@ -129,6 +139,10 @@ __all__ = [
     "COMPACT_PROPERTY",
     "COMPACT_VALUE_OFF",
     "COMPACT_VALUE_ON",
+    "CORNER_RADIUS_LARGE_PX",
+    "CORNER_RADIUS_MEDIUM_PX",
+    "CORNER_RADIUS_SMALLEST_PX",
+    "CORNER_RADIUS_SMALL_PX",
     "CSV_PREVIEW_REFRESH_DEBOUNCE_MS",
     "CSV_PREVIEW_ROW_LIMIT",
     "CUSTOM_PRESET_LABEL",

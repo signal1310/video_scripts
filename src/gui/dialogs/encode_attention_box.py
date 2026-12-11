@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from src.core.encode.encode_batch_book import STATUS_DISCARDED, STATUS_FAILED, STATUS_REPLACE_PENDING
 from src.core.encode.encode_summary import ATTENTION_ROW_LIMIT, AttentionBox, AttentionItem
+from src.gui.constants import CORNER_RADIUS_MEDIUM_PX
 from src.gui.styles.icons import create_icon_button, get_icon, set_button_icon
 from src.gui.styles.palettes import ThemePalette
 
@@ -202,7 +203,7 @@ def _box_style(palette: ThemePalette) -> str:
     """상자 테두리와 바탕. 경고색 테두리로 주의 영역임을 알림"""
     return (
         f"QFrame#{BOX_OBJECT} {{ background-color: {palette.bg_card};"
-        f" border: 1px solid {palette.fg_maxrate_warn}; border-radius: 6px; }}"
+        f" border: 1px solid {palette.fg_maxrate_warn}; border-radius: {CORNER_RADIUS_MEDIUM_PX}px; }}"
     )
 
 

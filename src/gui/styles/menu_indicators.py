@@ -6,6 +6,7 @@ from PyQt6.QtCore import QRect, QRectF, QSize, Qt
 from PyQt6.QtGui import QAction, QColor, QIcon, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import QMenu, QPushButton, QToolButton, QWidgetAction
 
+from src.gui.constants import CORNER_RADIUS_SMALL_PX, CORNER_RADIUS_SMALLEST_PX
 from src.gui.styles.icons import MENU_CHECK_MARK_PX, get_active_palette, get_icon
 from src.gui.styles.palettes import ThemePalette
 
@@ -15,10 +16,10 @@ MENU_ICON_CANVAS_PX: int = 20
 # - 칸 안에 그리는 실제 그림 크기와 가장자리 여백
 MENU_ICON_ART_PX: int = 14
 MENU_ICON_INSET_PX: int = (MENU_ICON_CANVAS_PX - MENU_ICON_ART_PX) // 2
-# - 체크한 아이콘을 감싸는 강조 상자의 모서리 둥글기. 체크 상자는 MENU_BOX_RADIUS_PX를 씀
-MENU_HIGHLIGHT_RADIUS_PX: int = 3
-# - 체크 상자 모서리 둥글기. 앱의 QCheckBox 표시와 같은 값으로 맞춰 두 곳이 같은 모양으로 보이게 함
-MENU_BOX_RADIUS_PX: int = 2
+# - 체크한 아이콘을 감싸는 강조 상자의 모서리 둥글기. 눈금의 작게 단계를 쓰고, 체크 상자는 MENU_BOX_RADIUS_PX를 씀
+MENU_HIGHLIGHT_RADIUS_PX: int = CORNER_RADIUS_SMALL_PX
+# - 체크 상자 모서리 둥글기. 앱의 QCheckBox 표시와 같은 눈금 단계를 써 두 곳이 같은 모양으로 보이게 함
+MENU_BOX_RADIUS_PX: int = CORNER_RADIUS_SMALLEST_PX
 # - 체크 상자와 라디오 버튼을 그리는 칸 크기. 아이콘 그림보다 키워 누르기 쉬운 크기로 보이게 하고,
 #   글자 시작 자리는 칸 폭이 그대로라 움직이지 않음
 MENU_TOGGLE_CELL_PX: int = 16

@@ -2,7 +2,12 @@
 
 from PyQt6.QtWidgets import QWidget
 
-from src.gui.constants import FONT_STACK_UI
+from src.gui.constants import (
+    CORNER_RADIUS_MEDIUM_PX,
+    CORNER_RADIUS_SMALL_PX,
+    CORNER_RADIUS_SMALLEST_PX,
+    FONT_STACK_UI,
+)
 from src.gui.styles.icons import CHECK_QSS_STROKE_WIDTH, resolve_qss_icon_path
 from src.gui.styles.palettes import ThemePalette
 from src.gui.styles.qss_dialogs import build_dialogs_qss
@@ -32,9 +37,9 @@ def set_state_value(widget: QWidget, name: str, value: str) -> None:
 # - 메뉴 항목 글자가 시작하는 기준 여백. 체크 표시는 별도 자리를 비우지 않고
 #   아이콘 칸 그림으로 그리므로 아이콘 유무와 관계없이 같은 여백을 씀
 MENU_ITEM_PADDING_LEFT_PX: int = 10
-# - 체크박스 표시 모서리 둥글기. 메뉴 체크 상자(MENU_BOX_RADIUS_PX)와 같은 값으로 맞춰
+# - 체크박스 표시 모서리 둥글기. 메뉴 체크 상자(MENU_BOX_RADIUS_PX)와 같은 눈금 단계를 써
 #   앱의 체크박스가 어디서나 같은 모양으로 보이게 함
-CHECKBOX_INDICATOR_RADIUS_PX: int = 2
+CHECKBOX_INDICATOR_RADIUS_PX: int = CORNER_RADIUS_SMALLEST_PX
 
 
 def build_menu_qss(p: ThemePalette) -> str:
@@ -48,7 +53,7 @@ QMenu {{
     background-color: {p.bg_card};
     color: {p.text_primary};
     border: 1px solid {p.border_subtle};
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 4px;
 }}
 QMenu::icon {{
@@ -56,7 +61,7 @@ QMenu::icon {{
 }}
 QMenu::item {{
     padding: 6px 20px 6px {MENU_ITEM_PADDING_LEFT_PX}px;
-    border-radius: 4px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
 }}
 /* 아이콘이 있는 항목에서는 Qt가 indicator를 그리지 않고, 없는 항목도 체크 표시를
    아이콘 칸 그림으로 그리므로 indicator는 폭을 없애 중복을 막음 */
@@ -130,7 +135,7 @@ QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox {{
     background-color: {p.bg_input};
     color: {p.text_primary};
     border: 1px solid {p.border_subtle};
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 5px 8px;
     min-height: 22px;
     selection-background-color: {p.input_selection_bg};
@@ -145,7 +150,7 @@ QDoubleSpinBox::up-button, QSpinBox::up-button {{
     width: 18px;
     border-left: 1px solid {p.border_subtle};
     border-bottom: 1px solid {p.border_subtle};
-    border-top-right-radius: 5px;
+    border-top-right-radius: {CORNER_RADIUS_SMALLEST_PX}px;
     background-color: transparent;
 }}
 QDoubleSpinBox::down-button, QSpinBox::down-button {{
@@ -153,7 +158,7 @@ QDoubleSpinBox::down-button, QSpinBox::down-button {{
     subcontrol-position: bottom right;
     width: 18px;
     border-left: 1px solid {p.border_subtle};
-    border-bottom-right-radius: 5px;
+    border-bottom-right-radius: {CORNER_RADIUS_SMALLEST_PX}px;
     background-color: transparent;
 }}
 QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover,
@@ -222,7 +227,7 @@ QPushButton {{
     background-color: {p.btn_bg};
     color: {p.text_primary};
     border: 1px solid {p.btn_border};
-    border-radius: 7px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 6px 14px;
     font-weight: 600;
     min-height: 22px;
@@ -263,7 +268,7 @@ QPushButton#IconActionButton:checked {{
 QFrame#AnalyzeModePopupCard, QFrame#TopAreaPopupCard, QFrame#PreviewSettingsPopupCard, QFrame#PathAutocompleteCard {{
     background-color: {p.bg_card};
     border: 1px solid {p.border_subtle};
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
 }}
 QListWidget#PathAutocompleteList {{
     background-color: transparent;
@@ -273,7 +278,7 @@ QListWidget#PathAutocompleteList {{
     font-size: 9pt;
 }}
 QListWidget#PathAutocompleteList::item {{
-    border-radius: 4px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
     padding: 3px 6px;
 }}
 QListWidget#PathAutocompleteList::item:hover {{
@@ -312,7 +317,7 @@ QScrollBar::handle:vertical, QScrollBar::handle:horizontal {{
     min-height: 30px;
     min-width: 30px;
     margin: 2px;
-    border-radius: 3px;
+    border-radius: {CORNER_RADIUS_SMALLEST_PX}px;
 }}
 QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {{
     background: {p.scrollbar_hover};
@@ -338,7 +343,7 @@ QMenuBar {{
 QMenuBar::item {{
     background: transparent;
     padding: 4px 10px;
-    border-radius: 4px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
 }}
 QMenuBar::item:selected, QMenuBar::item:pressed {{
     background-color: {p.bg_hover};
@@ -352,11 +357,11 @@ QScrollArea, QScrollArea > QWidget > QWidget {{
 QSlider::groove:horizontal {{
     height: 4px;
     background: {p.border_subtle};
-    border-radius: 2px;
+    border-radius: {CORNER_RADIUS_SMALLEST_PX}px;
 }}
 QSlider::sub-page:horizontal {{
     background: {p.action_primary_bg};
-    border-radius: 2px;
+    border-radius: {CORNER_RADIUS_SMALLEST_PX}px;
 }}
 QSlider::sub-page:horizontal:disabled {{
     background: {p.text_muted};
@@ -367,6 +372,7 @@ QSlider::handle:horizontal {{
     width: 14px;
     height: 14px;
     margin: -6px 0;
+    /* - 지름 18px 원형 손잡이라 반지름을 8px로 고정(둥글기 눈금 밖) */
     border-radius: 8px;
 }}
 QSlider::handle:horizontal:hover {{
@@ -379,7 +385,7 @@ QToolTip {{
     background-color: {p.bg_card};
     color: {p.text_primary};
     border: 1px solid {p.border_focus};
-    border-radius: 4px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
     padding: 6px;
 }}
 """

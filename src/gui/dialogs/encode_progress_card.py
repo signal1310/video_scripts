@@ -38,6 +38,11 @@ from src.core.encode.encode_progress_view import (
 )
 from src.core.evaluation.sample_tuner import DECISION_KEEP_ORIGINAL
 from src.core.quality_target import format_cq_value
+from src.gui.constants import (
+    CORNER_RADIUS_LARGE_PX,
+    CORNER_RADIUS_MEDIUM_PX,
+    CORNER_RADIUS_SMALLEST_PX,
+)
 from src.gui.dialogs.encode_graph_legend import GraphLegend
 from src.gui.styles.icons import create_icon_button, get_active_palette, get_icon, set_button_icon
 from src.gui.styles.palettes import ThemePalette
@@ -56,7 +61,7 @@ ICON_BUTTON_PX: int = 28
 INFO_ICON_PX: int = 14
 CARD_COLUMNS: int = 2
 CARD_BAR_HEIGHT_PX: int = 8
-CARD_BAR_RADIUS_PX: int = 1
+CARD_BAR_RADIUS_PX: int = CORNER_RADIUS_SMALLEST_PX
 CARD_GRID_HSPACING_PX: int = 10
 # - 값 칸은 권장 폭을 무시하고 늘림 비율로 폭을 받되, 한 줄 값이 읽히는 최소 폭만 지킴
 VALUE_LABEL_MIN_WIDTH_PX: int = 60
@@ -513,7 +518,7 @@ class JobCard(QFrame):
         self._palette = palette
         self.setStyleSheet(
             f"QFrame#EncodeJobCard {{ background: {palette.bg_card}; border: 1px solid {palette.border_subtle};"
-            f" border-radius: 8px; }}"
+            f" border-radius: {CORNER_RADIUS_LARGE_PX}px; }}"
         )
         set_button_icon(
             self._pause_btn, "play" if self._paused else "pause", palette=palette, pad_right=0
@@ -525,7 +530,7 @@ class JobCard(QFrame):
         bg, fg, bd = palette.badge_pending
         self._retry_notice.setStyleSheet(
             f"QLabel#EncodeRetryNotice {{ background: {bg}; color: {fg}; border: 1px solid {bd};"
-            " border-radius: 6px; padding: 6px 8px; }"
+            f" border-radius: {CORNER_RADIUS_MEDIUM_PX}px; padding: 6px 8px; }}"
         )
         self._legend.apply_palette(palette)
 

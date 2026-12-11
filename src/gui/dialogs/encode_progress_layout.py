@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from src.gui.constants import CORNER_RADIUS_MEDIUM_PX, CORNER_RADIUS_SMALL_PX
 from src.gui.dialogs.encode_pending_list import PendingQueueList
 from src.gui.dialogs.encode_progress_banner import CloseBanner
 from src.gui.dialogs.encode_progress_card import PROGRESS_STEPS
@@ -41,7 +42,9 @@ RESULT_TAB_INDEX: int = 2
 IDLE_TEXT: str = "진행 중인 영상이 없습니다. 결과는 결과 탭에서 볼 수 있습니다."
 HEADER_BUTTON_PX: int = 28
 PRIMARY_BUTTON_WIDTH_PX: int = 44
+# - 진행 창 위 조작 줄을 감싸는 알약의 둥글기. 높이 28px의 절반이라 눈금 밖 값을 씀
 CAPSULE_RADIUS_PX: int = 14
+# - 알약 안 버튼의 둥글기. 버튼 높이 26px의 절반에 맞춰 눈금 밖 값을 씀
 CAPSULE_BUTTON_RADIUS_PX: int = 12
 CAPSULE_MARGIN_PX: int = 1
 OVERALL_BAR_HEIGHT_PX: int = 8
@@ -415,7 +418,7 @@ QMessageBox QPushButton {{
     background-color: {palette.btn_bg};
     color: {palette.text_primary};
     border: 1px solid {palette.btn_border};
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 5px 14px;
     min-height: 22px;
 }}
@@ -434,7 +437,7 @@ QToolTip {{
     background-color: {palette.bg_card};
     color: {palette.text_primary};
     border: 1px solid {palette.border_focus};
-    border-radius: 4px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
     padding: 6px;
 }}
 {build_menu_qss(palette)}

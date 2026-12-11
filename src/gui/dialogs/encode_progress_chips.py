@@ -22,17 +22,21 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from src.gui.constants import (
+    CORNER_RADIUS_MEDIUM_PX,
+    CORNER_RADIUS_SMALL_PX,
+)
 from src.gui.dialogs.encode_progress_card import JobCard, bar_style
 from src.gui.styles.palettes import ThemePalette
 
 CHIP_BAR_HEIGHT_PX: int = 3
 CHIP_SPACING_PX: int = 6
 CHIP_MARGIN_PX: int = 8
-CHIP_RADIUS_PX: int = 8
+CHIP_RADIUS_PX: int = CORNER_RADIUS_MEDIUM_PX
 CHIP_PERCENT_SCALE: int = 100
 SEGMENT_PADDING_PX: int = 3
-SEGMENT_RADIUS_PX: int = 9
-SEGMENT_CHIP_RADIUS_PX: int = 7
+SEGMENT_RADIUS_PX: int = CORNER_RADIUS_MEDIUM_PX
+SEGMENT_CHIP_RADIUS_PX: int = CORNER_RADIUS_SMALL_PX
 SEGMENT_CHIP_PADDING: str = "3px 12px"
 CHIP_MIN_WIDTH_PX: int = 130
 CHIP_MAX_COLUMNS: int = 3

@@ -1,5 +1,11 @@
 """내장 미리 보기 창과 오버레이(gui/preview) 전용 QSS 규칙 생성 모듈"""
 
+from src.gui.constants import (
+    CORNER_RADIUS_LARGE_PX,
+    CORNER_RADIUS_MEDIUM_PX,
+    CORNER_RADIUS_SMALL_PX,
+    CORNER_RADIUS_SMALLEST_PX,
+)
 from src.gui.styles.palettes import ThemePalette
 
 
@@ -12,6 +18,7 @@ QWidget#PreviewControlBar {{
 QToolButton#PreviewToggleButton, QToolButton#PreviewVolumeButton {{
     background-color: transparent;
     border: none;
+    /* - 한 변 26px 원형 버튼이라 반지름이 높이의 절반(둥글기 눈금 밖) */
     border-radius: 13px;
 }}
 QToolButton#PreviewToggleButton:hover, QToolButton#PreviewVolumeButton:hover {{
@@ -26,12 +33,12 @@ QLabel#PreviewTimeLabel {{
 }}
 QFrame#PreviewInfoOverlayFrame {{
     background-color: {p.media_overlay_bg};
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
 }}
 QFrame#PreviewToastFrame {{
     background-color: {p.media_hud_bg};
     border: 1px solid {p.media_track};
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
 }}
 QLabel#PreviewInfoOverlay, QLabel#PreviewToast {{
     background: transparent;
@@ -50,6 +57,7 @@ QToolButton#PreviewNextButton, QToolButton#PreviewPinButton,
 QToolButton#PreviewCropButton, QToolButton#PreviewFullscreenButton {{
     background-color: transparent;
     border: none;
+    /* - 한 변 26px 원형 버튼이라 반지름이 높이의 절반(둥글기 눈금 밖) */
     border-radius: 13px;
 }}
 QToolButton#PreviewSettingsButton:hover, QToolButton#PreviewSettingsButton:pressed,
@@ -65,7 +73,7 @@ QToolButton#PreviewFullscreenButton:hover, QToolButton#PreviewFullscreenButton:p
 QFrame#PreviewCropHudFrame {{
     background-color: {p.media_hud_bg};
     border: 1px solid {p.media_keycap_border};
-    border-radius: 8px;
+    border-radius: {CORNER_RADIUS_LARGE_PX}px;
 }}
 QLabel#PreviewCropHudSize {{
     color: {p.media_fg};
@@ -75,6 +83,7 @@ QLabel#PreviewCropHudSize {{
 QToolButton#PreviewCropResetButton, QToolButton#PreviewCropFullButton {{
     background-color: transparent;
     border: none;
+    /* - 한 변 26px 원형 버튼이라 반지름이 높이의 절반(둥글기 눈금 밖) */
     border-radius: 13px;
 }}
 QToolButton#PreviewCropResetButton:hover, QToolButton#PreviewCropResetButton:pressed,
@@ -82,22 +91,23 @@ QToolButton#PreviewCropFullButton:hover, QToolButton#PreviewCropFullButton:press
     background-color: {p.media_track};
 }}
 QFrame#PreviewBarDivider {{ background-color: {p.media_track}; border: none; }}
-QToolButton#ShortcutGuideButton {{ border: 0; background: transparent; border-radius: 4px; }}
+QToolButton#ShortcutGuideButton {{ border: 0; background: transparent; border-radius: {CORNER_RADIUS_SMALL_PX}px; }}
 QToolButton#ShortcutGuideButton:hover {{ background: {p.media_track}; }}
 QSlider#PreviewPositionSlider::groove:horizontal, QSlider#PreviewVolumeSlider::groove:horizontal {{
     height: 3px;
     background: {p.media_track};
-    border-radius: 1px;
+    border-radius: {CORNER_RADIUS_SMALLEST_PX}px;
 }}
 QSlider#PreviewPositionSlider::sub-page:horizontal, QSlider#PreviewVolumeSlider::sub-page:horizontal {{
     background: {p.action_primary_bg};
-    border-radius: 1px;
+    border-radius: {CORNER_RADIUS_SMALLEST_PX}px;
 }}
 QSlider#PreviewPositionSlider::handle:horizontal, QSlider#PreviewVolumeSlider::handle:horizontal {{
     width: 10px;
     height: 10px;
     margin: -4px 0;
     border: none;
+    /* - 지름 10px 원형 손잡이라 반지름을 5px로 고정(둥글기 눈금 밖) */
     border-radius: 5px;
     background: {p.action_primary_bg};
 }}
@@ -107,14 +117,14 @@ QListWidget#PreviewOrderList {{
     selection-background-color: {p.bg_selected};
     selection-color: {p.text_primary};
     border: 1px solid {p.border_subtle};
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 3px;
     outline: none;
 }}
 QListWidget#PreviewOrderList::item {{
     color: {p.text_primary};
     padding: 4px 6px;
-    border-radius: 4px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
 }}
 QListWidget#PreviewOrderList::item:hover {{
     background-color: {p.bg_hover};

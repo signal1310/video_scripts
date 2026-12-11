@@ -1,6 +1,12 @@
 """설정(gui/settings), 도움말(gui/help), 공용 대화상자(gui/dialogs) 전용 QSS 규칙 생성 모듈"""
 
-from src.gui.constants import FONT_STACK_MONO, FONT_STACK_UI
+from src.gui.constants import (
+    CORNER_RADIUS_LARGE_PX,
+    CORNER_RADIUS_MEDIUM_PX,
+    CORNER_RADIUS_SMALL_PX,
+    FONT_STACK_MONO,
+    FONT_STACK_UI,
+)
 from src.gui.styles.palettes import ThemePalette
 
 # - 결과 폐기 펼침 패널의 위젯 이름. 패널 모듈과 QSS 선택자가 같은 이름을 씀
@@ -27,12 +33,12 @@ QLabel#WarningHintLabel {{
 QFrame#EncodeWarningBox {{
     background-color: {p.bg_card};
     border: 1px solid {p.fg_maxrate_warn};
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
 }}
 QFrame#EncodeBriefCard {{
     background-color: {p.bg_card};
     border: 1px solid {p.border_subtle};
-    border-radius: 8px;
+    border-radius: {CORNER_RADIUS_LARGE_PX}px;
 }}
 QLabel#EncodeBriefCaption {{
     color: {p.text_muted};
@@ -50,7 +56,7 @@ QLabel#EncodeBriefSummary {{
 QFrame#EncodeBriefChip {{
     background-color: {p.bg_elevated};
     border: 1px solid {p.border_subtle};
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
 }}
 QLabel#EncodeBriefChipCount {{
     color: {p.text_secondary};
@@ -65,6 +71,7 @@ QLabel#EncodeSummaryBadge {{
     background-color: {p.bg_selected};
     color: {p.fg_accent};
     border: 1px solid {p.action_primary_border};
+    /* - 높이 18px 알약 배지라 반지름이 높이의 절반(둥글기 눈금 밖) */
     border-radius: 9px;
     padding: 1px 8px;
     font-weight: 600;
@@ -75,7 +82,7 @@ QLabel#EncodeSummaryLive {{
 QFrame#EncodeAttentionBanner {{
     background-color: {p.bg_card};
     border: 1px solid {p.fg_maxrate_warn};
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
 }}
 QTreeWidget#EncodeImpactTree::item:selected,
 QTreeWidget#EncodeImpactTree::item:selected:!active {{
@@ -85,19 +92,19 @@ QTreeWidget#EncodeImpactTree::item:selected:!active {{
 QFrame#ExceptionRulesPopoverCard {{
     background-color: {p.bg_card};
     border: 1px solid {p.exception_border};
-    border-radius: 10px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
 }}
 QFrame#ExceptionComposerBar {{
     background-color: {p.bg_table_alt};
     border: none;
     border-bottom: 1px solid {p.border_subtle};
-    border-top-left-radius: 10px;
-    border-top-right-radius: 10px;
+    border-top-left-radius: {CORNER_RADIUS_MEDIUM_PX}px;
+    border-top-right-radius: {CORNER_RADIUS_MEDIUM_PX}px;
 }}
 QFrame#ExceptionComposerBox {{
     background-color: {p.bg_input};
     border: 1px solid {p.border_subtle};
-    border-radius: 8px;
+    border-radius: {CORNER_RADIUS_LARGE_PX}px;
 }}
 QFrame#ExceptionComposerBox[focused="true"] {{
     border-color: {p.exception_accent};
@@ -117,7 +124,7 @@ QLineEdit#ExceptionComposerInput {{
 QPushButton#ExceptionAddButton {{
     background-color: {p.exception_accent};
     border: 1px solid {p.exception_accent};
-    border-radius: 7px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 0px;
     min-height: 26px;
 }}
@@ -133,6 +140,7 @@ QLabel#ExceptionMatchPill {{
     background-color: {p.exception_soft};
     color: {p.exception_fg};
     border: 1px solid {p.exception_border};
+    /* - 높이 18px 알약이라 반지름이 높이의 절반(둥글기 눈금 밖) */
     border-radius: 9px;
     padding: 1px 8px;
     font-size: 8pt;
@@ -157,6 +165,7 @@ QPushButton#ExceptionMasterChip {{
     background-color: transparent;
     color: {p.text_secondary};
     border: 1px solid {p.border_subtle};
+    /* - 높이 22px 알약 칩이라 반지름이 높이의 절반(둥글기 눈금 밖) */
     border-radius: 10px;
     padding: 1px 10px;
     font-size: 8.5pt;
@@ -179,6 +188,7 @@ QPushButton#ExceptionMasterChip:disabled {{
 QLabel#ExceptionUnionPill {{
     background-color: {p.bg_elevated};
     color: {p.text_secondary};
+    /* - 높이 18px 알약이라 반지름이 높이의 절반(둥글기 눈금 밖) */
     border-radius: 9px;
     padding: 1px 9px;
     font-size: 8.5pt;
@@ -196,7 +206,7 @@ QFrame#ExceptionStripDivider {{
 QPushButton#ExceptionMiniButton {{
     background-color: transparent;
     border: none;
-    border-radius: 5px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
     padding: 0px;
     min-height: 22px;
 }}
@@ -209,7 +219,7 @@ QPushButton#ExceptionMiniButton:disabled {{
 QFrame#ExceptionRuleRow {{
     background-color: transparent;
     border: 1px solid transparent;
-    border-radius: 7px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
 }}
 QFrame#ExceptionRuleRow:hover {{
     background-color: {p.bg_hover};
@@ -222,7 +232,7 @@ QCheckBox#ExceptionRuleSwitch {{
 QLabel#ExceptionModePill {{
     background-color: {p.bg_elevated};
     color: {p.text_muted};
-    border-radius: 4px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
     padding: 1px 5px;
     font-size: 7.5pt;
     font-weight: 700;
@@ -236,7 +246,7 @@ QLabel#ExceptionRuleText {{
     color: {p.text_primary};
     font-size: 9.5pt;
     padding: 2px 5px;
-    border-radius: 5px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
 }}
 QLabel#ExceptionRuleText:hover {{
     background-color: {p.bg_elevated};
@@ -254,13 +264,14 @@ QLineEdit#ExceptionInlineEdit {{
     background-color: {p.bg_input};
     color: {p.text_primary};
     border: 1px solid {p.exception_accent};
-    border-radius: 5px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
     padding: 2px 6px;
     font-size: 9.5pt;
 }}
 QLabel#ExceptionMatchBadge {{
     background-color: {p.bg_elevated};
     color: {p.text_secondary};
+    /* - 높이 18px 알약 배지라 반지름이 높이의 절반(둥글기 눈금 밖) */
     border-radius: 9px;
     padding: 1px 8px;
     font-size: 8pt;
@@ -273,7 +284,7 @@ QLabel#ExceptionMatchBadge[hasHits="true"] {{
 QPushButton#ExceptionDeleteButton {{
     background-color: transparent;
     border: none;
-    border-radius: 5px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
     padding: 0px;
     min-height: 20px;
 }}
@@ -287,13 +298,13 @@ QLabel#ExceptionEmptyLabel {{
 QFrame#ExceptionHelperTabBar {{
     background-color: {p.bg_elevated};
     border: 1px solid {p.border_subtle};
-    border-radius: 8px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
 }}
 QPushButton#ExceptionHelperTab {{
     background-color: transparent;
     color: {p.text_muted};
     border: none;
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
     padding: 2px 9px;
     font-size: 8.5pt;
     font-weight: 600;
@@ -315,7 +326,7 @@ QPushButton#ExceptionHelperChip {{
     background-color: {p.bg_card};
     color: {p.text_secondary};
     border: 1px solid {p.border_subtle};
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 2px 8px;
     font-size: 8.5pt;
     min-height: 18px;
@@ -332,11 +343,11 @@ QPushButton#ExceptionHelperChip[mono="true"] {{
 QFrame#ExceptionCompletionCard {{
     background-color: {p.bg_card};
     border: 1px solid {p.border_focus};
-    border-radius: 8px;
+    border-radius: {CORNER_RADIUS_LARGE_PX}px;
 }}
 QFrame#ExceptionCompletionRow {{
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
 }}
 QFrame#ExceptionCompletionRow:hover {{
     background-color: {p.bg_hover};
@@ -348,7 +359,7 @@ QFrame#ExceptionCompletionRow[selected="true"] {{
 QLabel#ExceptionCompletionBadge {{
     background-color: {p.bg_elevated};
     color: {p.text_muted};
-    border-radius: 4px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
     padding: 1px 5px;
     font-size: 7.5pt;
     font-weight: 700;
@@ -380,7 +391,7 @@ QLabel#ExceptionCompletionKeycap {{
     background-color: {p.bg_elevated};
     color: {p.text_secondary};
     border: 1px solid {p.border_subtle};
-    border-radius: 4px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
     padding: 0px 4px;
     font-size: 7.5pt;
 }}
@@ -388,7 +399,7 @@ QPlainTextEdit#LogViewer, QTextBrowser#HelpViewer {{
     background-color: {p.bg_input};
     color: {p.text_primary};
     border: 1px solid {p.border_subtle};
-    border-radius: 8px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 8px;
 }}
 QPlainTextEdit#LogViewer {{
@@ -438,7 +449,7 @@ QPushButton#InlineResetButton {{
     background-color: {p.bg_elevated};
     color: {p.text_secondary};
     border: 1px solid {p.border_subtle};
-    border-radius: 5px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
     padding: 2px 8px;
     font-size: 8.5pt;
     font-weight: 500;
@@ -458,7 +469,7 @@ QPushButton#ShortcutCaptureButton {{
     background-color: transparent;
     color: {p.accent_blue};
     border: 1px solid {p.border_subtle};
-    border-radius: 5px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
     padding: 2px 10px;
     font-size: 9pt;
     font-weight: 500;
@@ -479,7 +490,7 @@ QLabel#GroupHeaderSubtitle {{
 QFrame#SettingsCardBox {{
     background-color: {p.bg_card};
     border: 1px solid {p.border_subtle};
-    border-radius: 10px;
+    border-radius: {CORNER_RADIUS_LARGE_PX}px;
 }}
 QFrame#SettingsCard {{
     background-color: transparent;
@@ -491,21 +502,21 @@ QFrame#SettingsCard:hover {{
     background-color: {p.bg_hover};
 }}
 QFrame#SettingsCard[is_first_row="true"] {{
-    border-top-left-radius: 9px;
-    border-top-right-radius: 9px;
+    border-top-left-radius: {CORNER_RADIUS_LARGE_PX}px;
+    border-top-right-radius: {CORNER_RADIUS_LARGE_PX}px;
 }}
 QFrame#SettingsCard[is_last_row="true"] {{
     border-bottom: none;
-    border-bottom-left-radius: 9px;
-    border-bottom-right-radius: 9px;
+    border-bottom-left-radius: {CORNER_RADIUS_LARGE_PX}px;
+    border-bottom-right-radius: {CORNER_RADIUS_LARGE_PX}px;
 }}
 QFrame#SettingsCard[is_first_row="true"][is_last_row="true"] {{
-    border-radius: 9px;
+    border-radius: {CORNER_RADIUS_LARGE_PX}px;
 }}
 QFrame#TwistieHeader {{
     background-color: transparent;
     border: none;
-    border-radius: 7px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
     padding: 3px 6px;
 }}
 QFrame#TwistieHeader:hover {{
@@ -544,7 +555,7 @@ QLabel#TunerHintLabel {{
 QFrame#BitrateExplainerBox {{
     background-color: {p.card_highlight_bg};
     border: 1px solid {p.card_highlight_border};
-    border-radius: 8px;
+    border-radius: {CORNER_RADIUS_LARGE_PX}px;
     margin-top: 4px;
     margin-bottom: 4px;
 }}
@@ -568,7 +579,7 @@ QLabel#BitrateExplainerEncoderList {{
 QFrame#IntentGuideBox {{
     background-color: {p.bg_elevated};
     border: 1px solid {p.border_subtle};
-    border-radius: 8px;
+    border-radius: {CORNER_RADIUS_LARGE_PX}px;
     margin-top: 4px;
     margin-bottom: 6px;
 }}
@@ -589,7 +600,7 @@ QPushButton#IntentActionButton {{
     background-color: {p.btn_bg};
     color: {p.text_primary};
     border: 1px solid {p.btn_border};
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 2px 10px;
     font-size: 8.5pt;
     font-weight: 600;
@@ -611,7 +622,7 @@ QFrame#SettingsHintBar {{
 QPushButton#ResetButton {{
     background-color: transparent;
     border: none;
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 0px;
 }}
 QPushButton#ResetButton:hover {{
@@ -631,7 +642,7 @@ QToolButton#SettingsNavButton, QToolButton#SettingsNavResults {{
     background-color: transparent;
     color: {p.text_secondary};
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
     padding: 6px 8px;
     font-size: 9.5pt;
     font-weight: 600;
@@ -649,7 +660,7 @@ QToolButton#SettingsNavButton:checked, QToolButton#SettingsNavResults:checked {{
 QToolButton#SettingsNavToggle {{
     background-color: transparent;
     border: none;
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 4px;
 }}
 QToolButton#SettingsNavToggle:hover {{
@@ -658,6 +669,7 @@ QToolButton#SettingsNavToggle:hover {{
 QLabel#SettingsNavBadge {{
     background-color: {p.bg_elevated};
     color: {p.text_secondary};
+    /* - 높이 18px 알약 배지라 반지름이 높이의 절반(둥글기 눈금 밖) */
     border-radius: 9px;
     font-size: 8pt;
     font-weight: 700;
@@ -667,6 +679,7 @@ QPushButton#DataCleanupPresetPill {{
     background-color: transparent;
     color: {p.text_secondary};
     border: 1px solid {p.btn_border};
+    /* - 높이 24px 알약 버튼이라 반지름이 높이의 절반(둥글기 눈금 밖) */
     border-radius: 10px;
     padding: 3px 10px;
     font-size: 9pt;
@@ -698,7 +711,7 @@ QLineEdit#SettingsSearchEdit {{
     background-color: {p.bg_input};
     color: {p.text_primary};
     border: 1px solid {p.border_subtle};
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 3px 8px;
     min-height: 20px;
 }}
@@ -708,7 +721,7 @@ QLineEdit#SettingsSearchEdit:focus {{
 QPushButton#IconToggleButton {{
     background-color: transparent;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 0px;
 }}
 QPushButton#IconToggleButton:hover {{
@@ -722,6 +735,7 @@ QPushButton#IconToggleButton:checked {{
 QPushButton#HelpIconButton {{
     background-color: transparent;
     border: none;
+    /* - 한 변 20px 원형 아이콘 버튼이라 반지름을 10px로 고정(둥글기 눈금 밖) */
     border-radius: 10px;
     padding: 0px;
 }}
@@ -743,6 +757,7 @@ QPushButton#FfmpegStatusBadge {{
     background-color: {p.bg_elevated};
     color: {p.text_secondary};
     border: 1px solid {p.border_subtle};
+    /* - 높이 22px 알약 버튼이라 반지름이 높이의 절반(둥글기 눈금 밖) */
     border-radius: 11px;
     padding: 2px 10px;
     font-size: 9pt;
@@ -764,7 +779,7 @@ QPushButton#SettingsResultButton {{
     background-color: {p.bg_card};
     color: {p.text_primary};
     border: 1px solid {p.border_subtle};
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 6px 10px;
     text-align: left;
     font-size: 9.5pt;
@@ -782,13 +797,13 @@ def build_discard_panel_qss(p: ThemePalette) -> str:
 QFrame#EncodeDiscardPanel {{
     background-color: {p.bg_elevated};
     border: 1px solid {p.border_subtle};
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
 }}
 QLabel#{DISCARD_STAGE_CHIP_OBJECT} {{
     background-color: {p.bg_input};
     color: {p.text_muted};
     border: 1px solid {p.border_subtle};
-    border-radius: 8px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 1px 8px;
 }}
 QLabel#{DISCARD_STAGE_CHIP_OBJECT}[current="true"] {{

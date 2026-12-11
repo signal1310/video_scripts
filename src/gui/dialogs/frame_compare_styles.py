@@ -7,11 +7,16 @@
 
 from __future__ import annotations
 
+from src.gui.constants import CORNER_RADIUS_MEDIUM_PX, CORNER_RADIUS_SMALL_PX
 from src.gui.styles.palettes import ThemePalette
 
-_RADII = "6px"
+_RADII = f"{CORNER_RADIUS_MEDIUM_PX}px"
+# - 전후 비교 로딩 알약은 높이 26px의 절반에 맞춘 눈금 밖 값
 _PILL_RADII = "10px"
-_CHIP_RADII = "8px"
+# - 점수 칩은 단위 칩과 같은 보통 단계
+_CHIP_RADII = f"{CORNER_RADIUS_MEDIUM_PX}px"
+# - 전환 묶음 안 버튼은 목록 항목과 같은 작게 단계
+_SMALL_RADII = f"{CORNER_RADIUS_SMALL_PX}px"
 
 
 def build_compare_qss(palette: ThemePalette) -> str:
@@ -83,7 +88,7 @@ QToolButton#CompareMagnifyButton:hover {{ background: {palette.media_track}; }}
 QToolButton#CompareMagnifyButton::menu-indicator {{ image: none; width: 0px; }}
 QFrame#CompareZoomGroup {{
     background: {palette.media_overlay_bg}; border: 1px solid {palette.media_track};
-    border-radius: 10px;
+    border-radius: {_RADII};
 }}
 QFrame#CompareZoomGroup QWidget#CompareSegmented {{
     background: transparent; border: none;
@@ -104,7 +109,7 @@ QWidget#CompareSegmented {{
 }}
 QWidget#CompareSegmented QToolButton {{
     border: 0; background: transparent; color: {palette.media_muted};
-    border-radius: 4px; padding: 3px 3px;
+    border-radius: {_SMALL_RADII}; padding: 3px 3px;
 }}
 QWidget#CompareSegmented QToolButton:hover {{ background: {palette.media_track}; color: {palette.media_fg}; }}
 QWidget#CompareSegmented QToolButton:checked {{

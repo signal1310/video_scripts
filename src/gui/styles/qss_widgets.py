@@ -1,6 +1,13 @@
 """GUI 범용 위젯(gui/widgets)과 메인 창(gui/) 직속 위젯 전용 QSS 규칙 생성 모듈"""
 
-from src.gui.constants import FOLDER_NAME_FONT_PT, FOLDER_NAME_PAD_X_PX
+from src.gui.constants import (
+    CORNER_RADIUS_LARGE_PX,
+    CORNER_RADIUS_MEDIUM_PX,
+    CORNER_RADIUS_SMALL_PX,
+    CORNER_RADIUS_SMALLEST_PX,
+    FOLDER_NAME_FONT_PT,
+    FOLDER_NAME_PAD_X_PX,
+)
 from src.gui.styles.palettes import ThemePalette
 
 
@@ -10,22 +17,22 @@ def build_widgets_qss(p: ThemePalette) -> str:
 QFrame#HeaderBar, QFrame#TopAreaTabStrip, QFrame#FilterBar, QFrame#FooterBar, QFrame#BentoCard {{
     background-color: {p.bg_card};
     border: 1px solid {p.border_subtle};
-    border-radius: 10px;
+    border-radius: {CORNER_RADIUS_LARGE_PX}px;
 }}
 QFrame#BentoCardHighlight {{
     background-color: {p.card_highlight_bg};
     border: 1px solid {p.card_highlight_border};
-    border-radius: 10px;
+    border-radius: {CORNER_RADIUS_LARGE_PX}px;
 }}
 QFrame#DropOverlay {{
     background-color: {p.drop_overlay_bg};
     border: 2px dashed {p.accent_blue};
-    border-radius: 12px;
+    border-radius: {CORNER_RADIUS_LARGE_PX}px;
 }}
 QFrame#CrashNoticeBar {{
     background-color: {p.bg_elevated};
     border: 1px solid {p.accent_orange};
-    border-radius: 8px;
+    border-radius: {CORNER_RADIUS_LARGE_PX}px;
 }}
 QLabel#CrashNoticeText {{
     color: {p.text_primary};
@@ -58,7 +65,7 @@ QLabel#CardCalcBadge {{
     color: {p.accent_blue};
     background-color: {p.subtitle_bg};
     border: 1px solid {p.subtitle_border};
-    border-radius: 8px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 0px 6px;
 }}
 QLabel#SettingUnitChip {{
@@ -67,7 +74,7 @@ QLabel#SettingUnitChip {{
     color: {p.subtitle_text};
     background-color: {p.subtitle_bg};
     border: 1px solid {p.subtitle_border};
-    border-radius: 8px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 1px 7px;
 }}
 QLabel#SettingUnitChip[chipKind="quality"] {{
@@ -91,7 +98,7 @@ QLineEdit[invalid="true"] {{
 QFrame#CustomSpinBox {{
     background-color: {p.bg_input};
     border: 1px solid {p.border_subtle};
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 1px 3px 1px 6px;
     min-height: 24px;
 }}
@@ -115,7 +122,7 @@ QLabel#SpinSuffix, QLabel#SpinPrefix {{
 QPushButton#SpinStepUp, QPushButton#SpinStepDown {{
     background-color: transparent;
     border: none;
-    border-radius: 3px;
+    border-radius: {CORNER_RADIUS_SMALLEST_PX}px;
     padding: 0px;
     margin: 0px;
     min-width: 18px;
@@ -139,8 +146,8 @@ QPushButton#SplitMainButton:hover, QPushButton#SplitArrowButton:hover {{
 }}
 QPushButton#SplitMainButton {{
     border-right: none;
-    border-top-left-radius: 7px;
-    border-bottom-left-radius: 7px;
+    border-top-left-radius: {CORNER_RADIUS_MEDIUM_PX}px;
+    border-bottom-left-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     border-top-right-radius: 0px;
     border-bottom-right-radius: 0px;
     padding: 6px 14px;
@@ -156,8 +163,8 @@ QPushButton#SplitArrowButton {{
     border-left: 1px solid {p.split_divider};
     border-top-left-radius: 0px;
     border-bottom-left-radius: 0px;
-    border-top-right-radius: 7px;
-    border-bottom-right-radius: 7px;
+    border-top-right-radius: {CORNER_RADIUS_MEDIUM_PX}px;
+    border-bottom-right-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 6px 0px;
     min-height: 22px;
 }}
@@ -169,7 +176,7 @@ QPushButton#SplitArrowButton:disabled {{
 QFrame#ActionSegment {{
     background-color: {p.btn_bg};
     border: 1px solid {p.btn_border};
-    border-radius: 9px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
 }}
 QPushButton#SegmentButton {{
     background-color: transparent;
@@ -193,7 +200,7 @@ QFrame#SegmentDivider {{
 QPushButton#TransparentIconButton {{
     background-color: transparent;
     border: none;
-    border-radius: 7px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 0px;
     min-height: 0px;
 }}
@@ -218,7 +225,7 @@ QPushButton#AnalyzeModeItem {{
     background-color: transparent;
     color: {p.text_primary};
     border: none;
-    border-radius: 4px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
     padding: 6px 14px 6px 10px;
     text-align: left;
 }}
@@ -228,7 +235,7 @@ QPushButton#AnalyzeModeItem:hover {{
 QFrame#AnalyzeModeRow {{
     background-color: transparent;
     border: none;
-    border-radius: 4px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
 }}
 QFrame#AnalyzeModeRow:hover {{
     background-color: {p.bg_selected};
@@ -236,7 +243,7 @@ QFrame#AnalyzeModeRow:hover {{
 QFrame#AnalyzeFrameGroup {{
     background-color: transparent;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
 }}
 QFrame#AnalyzeFrameGroup[selected="true"] {{
     background-color: {p.bg_selected};
@@ -249,7 +256,7 @@ QPushButton#FolderNameButton {{
     background-color: transparent;
     color: {p.text_primary};
     border: none;
-    border-radius: 6px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 4px {FOLDER_NAME_PAD_X_PX}px;
     font-size: {FOLDER_NAME_FONT_PT}pt;
     font-weight: 700;
@@ -288,6 +295,7 @@ QFrame#ToolbarDivider {{
 QFrame#EncodeFooterChip {{
     background-color: {p.bg_elevated};
     border: 1px solid {p.border_subtle};
+    /* - 높이 22px 알약이라 반지름이 높이의 절반(둥글기 눈금 밖) */
     border-radius: 11px;
 }}
 QFrame#EncodeFooterChip QProgressBar {{
@@ -324,7 +332,7 @@ QLabel#PathAutocompleteKeycap {{
     border: 1px solid {p.btn_border};
     border-right: 1px solid {p.border_focus};
     border-bottom: 2px solid {p.border_focus};
-    border-radius: 3px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
     padding: 0px 3px;
     font-size: 7.5pt;
     font-weight: 600;
@@ -332,7 +340,7 @@ QLabel#PathAutocompleteKeycap {{
 QFrame#FilterBar QPushButton {{
     background-color: transparent;
     border: 1px solid transparent;
-    border-radius: 7px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     outline: none;
 }}
 QFrame#FilterBar QPushButton:hover {{
@@ -352,7 +360,7 @@ QFrame#FilterBar QPushButton#ClearAllFiltersButton {{
     background-color: {p.bg_selected};
     color: {p.fg_accent};
     border: 1px solid transparent;
-    border-radius: 7px;
+    border-radius: {CORNER_RADIUS_MEDIUM_PX}px;
     padding: 0px;
 }}
 QFrame#FilterBar QPushButton#ClearAllFiltersButton:hover {{
@@ -362,6 +370,7 @@ QFrame#FilterBar QPushButton#ReviewFilterChip {{
     background-color: transparent;
     color: {p.badge_pending[1]};
     border: 1px solid {p.badge_pending[1]};
+    /* - 높이 24px 알약 칩이라 반지름이 높이의 절반(둥글기 눈금 밖) */
     border-radius: 12px;
     padding: 2px 10px;
     font-size: 8.5pt;
@@ -380,6 +389,7 @@ QFrame#FilterBar QPushButton#VaryFilterChip {{
     background-color: transparent;
     color: {p.badge_vary[1]};
     border: 1px solid {p.badge_vary[1]};
+    /* - 높이 24px 알약 칩이라 반지름이 높이의 절반(둥글기 눈금 밖) */
     border-radius: 12px;
     padding: 2px 10px;
     font-size: 8.5pt;
@@ -396,7 +406,7 @@ QFrame#FilterBar QPushButton#VaryFilterChip:checked {{
 }}
 QWidget#RowGroupMenuRow {{
     background-color: transparent;
-    border-radius: 4px;
+    border-radius: {CORNER_RADIUS_SMALL_PX}px;
 }}
 QWidget#RowGroupMenuRow[highlighted="true"] {{
     background-color: {p.bg_selected};

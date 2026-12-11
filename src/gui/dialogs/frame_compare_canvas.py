@@ -47,6 +47,7 @@ from src.core.settings.ui_state import (
     DEFAULT_COMPARE_MAGNIFY_FILTER,
     DEFAULT_PREVIEW_BACKGROUND,
 )
+from src.gui.constants import CORNER_RADIUS_MEDIUM_PX
 from src.gui.dialogs.frame_compare_gl import (
     SLOT_COMPARED,
     SLOT_ORIGINAL,
@@ -74,7 +75,7 @@ GRIP_HEIGHT_PX: int = 44
 SIDE_GAP_PX: int = 1
 LABEL_MARGIN_PX: int = 10
 GRIP_OPACITY: float = 0.62
-LABEL_RADIUS_PX: int = 6
+LABEL_RADIUS_PX: int = CORNER_RADIUS_MEDIUM_PX
 _TRANSPARENT = Qt.WidgetAttribute.WA_TransparentForMouseEvents
 
 

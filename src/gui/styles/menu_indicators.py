@@ -15,12 +15,19 @@ MENU_ICON_CANVAS_PX: int = 20
 # - 칸 안에 그리는 실제 그림 크기와 가장자리 여백
 MENU_ICON_ART_PX: int = 14
 MENU_ICON_INSET_PX: int = (MENU_ICON_CANVAS_PX - MENU_ICON_ART_PX) // 2
-MENU_BOX_RADIUS_PX: int = 3
-MENU_RADIO_DOT_PX: int = 6
-MENU_BOX_CHECK_PX: int = 10
-# - 강조 상자의 여백과 크기. 아이콘 그림보다 2px 큰 상자를 그려 테두리가 아이콘 획과 겹치지 않게 함
-MENU_HIGHLIGHT_INSET_PX: int = MENU_ICON_INSET_PX - 1
-MENU_HIGHLIGHT_BOX_PX: int = MENU_ICON_ART_PX + 2
+# - 체크한 아이콘을 감싸는 강조 상자의 모서리 둥글기. 체크 상자는 MENU_BOX_RADIUS_PX를 씀
+MENU_HIGHLIGHT_RADIUS_PX: int = 3
+# - 체크 상자 모서리 둥글기. 앱의 QCheckBox 표시와 같은 값으로 맞춰 두 곳이 같은 모양으로 보이게 함
+MENU_BOX_RADIUS_PX: int = 2
+# - 체크 상자와 라디오 버튼을 그리는 칸 크기. 아이콘 그림보다 키워 누르기 쉬운 크기로 보이게 하고,
+#   글자 시작 자리는 칸 폭이 그대로라 움직이지 않음
+MENU_TOGGLE_CELL_PX: int = 16
+MENU_TOGGLE_INSET_PX: int = (MENU_ICON_CANVAS_PX - MENU_TOGGLE_CELL_PX) // 2
+MENU_RADIO_DOT_PX: int = 7
+MENU_BOX_CHECK_PX: int = 12
+# - 강조 상자 크기. 아이콘 칸 전체를 감싸 아이콘 그림과 사방 3px 떨어지고,
+#   테두리는 칸 가장자리 안쪽에 남겨 잘리지 않게 함
+MENU_HIGHLIGHT_BOX_PX: int = MENU_ICON_CANVAS_PX
 # - 드롭다운에서 아이콘 위에 얹는 체크 표시 크기. 칸 오른쪽 아래에 붙여 아이콘을 가리지 않음
 MENU_ICON_OVERLAY_CHECK_PX: int = 9
 # - 그 체크 표시 뒤에 까는 배경 원판 지름. 아이콘 획이 체크 표시와 섞이지 않게 함
@@ -198,13 +205,11 @@ def _paint_original_icon(painter: QPainter, original: QIcon, disabled: bool) -> 
 
 
 def _highlight_rect() -> QRectF:
-    """강조 상자가 그릴 사각형"""
-    return QRectF(
-        MENU_HIGHLIGHT_INSET_PX + 0.5,
-        MENU_HIGHLIGHT_INSET_PX + 0.5,
-        MENU_HIGHLIGHT_BOX_PX - 1.0,
-        MENU_HIGHLIGHT_BOX_PX - 1.0,
-    )
+    """강조 상자가 그릴 사각형
+
+    - 테두리 중심선을 반 픽셀 안쪽에 두어 1px 테두리가 칸 가장자리에 잘리지 않고 남게 함
+    """
+    return QRectF(0.5, 0.5, MENU_HIGHLIGHT_BOX_PX - 1.0, MENU_HIGHLIGHT_BOX_PX - 1.0)
 
 
 def _paint_highlight_fill(
@@ -220,8 +225,8 @@ def _paint_highlight_fill(
     painter.setBrush(QColor(palette.bg_selected))
     painter.drawRoundedRect(
         _highlight_rect(),
-        MENU_BOX_RADIUS_PX,
-        MENU_BOX_RADIUS_PX,
+        MENU_HIGHLIGHT_RADIUS_PX,
+        MENU_HIGHLIGHT_RADIUS_PX,
     )
 
 
@@ -232,15 +237,15 @@ def _paint_highlight_border(
 
     - 아이콘 획에 지워지지 않도록 아이콘을 그린 뒤에 그리고, 상자를 아이콘 그림보다 크게 잡아
       테두리가 아이콘 획과 겹치지 않게 함
-    - 체크 상자와 같은 둥글기를 써서, 항목 종류가 달라도 테두리 모양이 같음
+    - 이 상자는 체크 상자가 아니라 아이콘에 체크되었다는 표시 테두리라 둥근 모서리를 유지함
     """
     border = palette.text_muted if disabled else palette.accent_blue
     painter.setPen(QPen(QColor(border), 1))
     painter.setBrush(Qt.BrushStyle.NoBrush)
     painter.drawRoundedRect(
         _highlight_rect(),
-        MENU_BOX_RADIUS_PX,
-        MENU_BOX_RADIUS_PX,
+        MENU_HIGHLIGHT_RADIUS_PX,
+        MENU_HIGHLIGHT_RADIUS_PX,
     )
 
 
@@ -253,6 +258,7 @@ def _paint_toggle(
 ) -> None:
     """체크박스나 라디오 버튼을 그리고, 체크 상태면 체크 표시나 가운데 점을 넣음
 
+    - 체크박스는 모서리를 살짝 둥글린 사각형으로 그리고, 라디오 버튼만 원으로 그림
     - 비활성 항목의 해제 상자는 활성보다 배경에 가까운 테두리 토큰을 써서 꺼진 느낌을 냄
     """
     checked_border = palette.text_muted if disabled else palette.accent_blue
@@ -265,15 +271,17 @@ def _paint_toggle(
         else Qt.BrushStyle.NoBrush
     )
     rect = QRectF(
-        MENU_ICON_INSET_PX + 0.5,
-        MENU_ICON_INSET_PX + 0.5,
-        MENU_ICON_ART_PX - 1.0,
-        MENU_ICON_ART_PX - 1.0,
+        MENU_TOGGLE_INSET_PX + 0.5,
+        MENU_TOGGLE_INSET_PX + 0.5,
+        MENU_TOGGLE_CELL_PX - 1.0,
+        MENU_TOGGLE_CELL_PX - 1.0,
     )
     if kind == "radio":
         painter.drawEllipse(rect)
     else:
-        painter.drawRoundedRect(rect, MENU_BOX_RADIUS_PX, MENU_BOX_RADIUS_PX)
+        painter.drawRoundedRect(
+            rect, MENU_BOX_RADIUS_PX, MENU_BOX_RADIUS_PX
+        )
     if checked:
         _paint_mark(painter, palette, kind, disabled)
 

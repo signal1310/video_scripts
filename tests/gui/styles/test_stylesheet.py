@@ -12,6 +12,7 @@ from src.gui.styles.qss_preview import build_preview_qss
 from src.gui.styles.qss_table import build_table_qss
 from src.gui.styles.qss_widgets import build_widgets_qss
 from src.gui.styles.stylesheet import (
+    CHECKBOX_INDICATOR_RADIUS_PX,
     MENU_ITEM_PADDING_LEFT_PX,
     _build_common_qss,
     build_menu_qss,
@@ -43,6 +44,21 @@ class TestStylesheet(GuiTestCase):
             self.assertIsNotNone(block)
             assert block is not None
             self.assertIn("outline: none;", block.group(1))
+
+    def test_checkbox_indicator_uses_two_px_radius(self) -> None:
+        """체크박스 표시가 메뉴 체크 상자와 같은 2px 둥글기를 쓰는지 검증
+
+        - 크기와 색은 그대로 두고 모서리 둥글기만 명명 상수 값으로 바뀜
+        """
+        self.assertEqual(CHECKBOX_INDICATOR_RADIUS_PX, 2)
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            qss = build_stylesheet(palette)
+            block = self._qss_block(qss, "QCheckBox::indicator")
+            self.assertIn(f"border-radius: {CHECKBOX_INDICATOR_RADIUS_PX}px;", block)
+            self.assertIn("width: 16px;", block)
+            self.assertIn("height: 16px;", block)
+            self.assertIn(f"border: 1px solid {palette.border_focus};", block)
+            self.assertIn(f"background-color: {palette.bg_input};", block)
 
     def test_set_state_property_updates_boolean_property(self) -> None:
         """set_state_property가 QSS 동적 속성 문자열을 true/false로 설정함을 검증"""

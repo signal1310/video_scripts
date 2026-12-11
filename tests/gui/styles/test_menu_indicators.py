@@ -11,11 +11,17 @@ from PyQt6.QtWidgets import QApplication, QMenu, QToolButton
 
 from src.gui.styles.icons import get_icon
 from src.gui.styles.menu_indicators import (
+    MENU_BOX_CHECK_PX,
+    MENU_BOX_RADIUS_PX,
+    MENU_HIGHLIGHT_BOX_PX,
     MENU_ICON_ART_PX,
     MENU_ICON_CANVAS_PX,
     MENU_ICON_INSET_PX,
     MENU_ICON_OVERLAY_BADGE_PX,
     MENU_ICON_OVERLAY_CHECK_PX,
+    MENU_RADIO_DOT_PX,
+    MENU_TOGGLE_CELL_PX,
+    MENU_TOGGLE_INSET_PX,
     apply_menu_check_indicators,
 )
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE, ThemePalette
@@ -136,6 +142,15 @@ def _first_accent_column(pixmap: QPixmap, row: int, color: str) -> int:
     return -1
 
 
+def _last_accent_column(pixmap: QPixmap, row: int, color: str) -> int:
+    """한 행에서 지정 색이 마지막으로 나타나는 열을 찾음"""
+    image = pixmap.toImage()
+    for x in range(image.width() - 1, -1, -1):
+        if _color_matches(color, image.pixelColor(x, row)):
+            return x
+    return -1
+
+
 def _color_distance(color: str, pixel: QColor) -> int:
     """16진수 색과 픽셀 색의 채널별 차이 합"""
     target = QColor(color)
@@ -153,6 +168,22 @@ def _first_opaque_column(pixmap: QPixmap, row: int) -> int:
         if image.pixelColor(x, row).alpha() > 200:
             return x
     return -1
+
+
+def _opaque_bounds(pixmap: QPixmap) -> tuple[int, int, int, int]:
+    """픽스맵에서 투명하지 않은 픽셀이 차지하는 (왼쪽, 위, 폭, 높이)"""
+    image = pixmap.toImage()
+    points = [
+        (x, y)
+        for y in range(image.height())
+        for x in range(image.width())
+        if image.pixelColor(x, y).alpha() > 0
+    ]
+    left = min(x for x, _ in points)
+    top = min(y for _, y in points)
+    right = max(x for x, _ in points)
+    bottom = max(y for _, y in points)
+    return left, top, right - left + 1, bottom - top + 1
 
 
 def _blank_icon() -> QIcon:
@@ -307,10 +338,148 @@ class MenuIndicatorRenderTests(GuiTestCase):
         radio = _state_pixmap(radio_on, True)
         box = _state_pixmap(box_on, True)
         # - 상자의 둥근 모서리는 대각선 자리에 테두리가 있고, 원은 그 자리를 비움
-        self.assertTrue(_pixmap_matches(box, 4, 4, palette.accent_blue))
-        self.assertFalse(_pixmap_matches(radio, 4, 4, palette.accent_blue))
+        self.assertTrue(_pixmap_matches(box, MENU_TOGGLE_INSET_PX, MENU_TOGGLE_INSET_PX + 2, palette.accent_blue))
+        self.assertFalse(_pixmap_matches(radio, MENU_TOGGLE_INSET_PX, MENU_TOGGLE_INSET_PX + 2, palette.accent_blue))
         # - 체크한 라디오는 가운데 채운 점이 있음
         self.assertTrue(_pixmap_matches(radio, 10, 10, palette.accent_blue))
+
+    def test_checkbox_and_radio_fill_the_toggle_cell(self) -> None:
+        """체크 상자와 라디오 버튼이 아이콘 그림보다 큰 16px 칸을 채워 그려지는지 검증
+
+        - 글자 시작 자리를 지키려고 아이콘 칸 폭은 그대로 두고 토글 칸만 키움
+        - 체크 표시와 가운데 점도 토글 칸 안에 들어가는 크기여야 함
+        """
+        self.assertEqual(MENU_ICON_CANVAS_PX, 20)
+        self.assertEqual(MENU_TOGGLE_CELL_PX, 16)
+        self.assertGreater(MENU_TOGGLE_CELL_PX, MENU_ICON_ART_PX)
+        self.assertGreaterEqual(MENU_TOGGLE_INSET_PX, 1)
+        self.assertLessEqual(
+            MENU_BOX_CHECK_PX + 2 * MENU_TOGGLE_INSET_PX, MENU_ICON_CANVAS_PX
+        )
+        expected = (
+            MENU_TOGGLE_INSET_PX,
+            MENU_TOGGLE_INSET_PX,
+            MENU_TOGGLE_CELL_PX,
+            MENU_TOGGLE_CELL_PX,
+        )
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            with self.subTest(theme=palette.name):
+                menu = QMenu()
+                self.addCleanup(menu.close)
+                group = QActionGroup(menu)
+                group.setExclusive(True)
+                radio = QAction("라디오", menu)
+                radio.setCheckable(True)
+                group.addAction(radio)
+                menu.addAction(radio)
+                box = QAction("상자", menu)
+                box.setCheckable(True)
+                menu.addAction(box)
+
+                apply_menu_check_indicators(menu, palette)
+                for action in (box, radio):
+                    for checked in (False, True):
+                        with self.subTest(action=action.text(), checked=checked):
+                            self.assertEqual(
+                                _state_pixmap(action, checked).size(),
+                                QSize(MENU_ICON_CANVAS_PX, MENU_ICON_CANVAS_PX),
+                            )
+                            self.assertEqual(
+                                _opaque_bounds(_state_pixmap(action, checked)), expected
+                            )
+                # - 가운데 점은 7px 남짓으로 그려짐
+                row = MENU_ICON_CANVAS_PX // 2
+                radio_image = _state_pixmap(radio, True).toImage()
+                dot = sum(
+                    1
+                    for x in range(MENU_ICON_CANVAS_PX)
+                    if _color_matches(
+                        palette.accent_blue, radio_image.pixelColor(x, row), tolerance=20
+                    )
+                )
+                self.assertGreaterEqual(dot, MENU_RADIO_DOT_PX - 1)
+                self.assertLessEqual(dot, MENU_RADIO_DOT_PX + 1)
+
+    def test_checkbox_corners_are_rounded_at_two_px(self) -> None:
+        """체크 상자가 해제, 체크, 비활성 상태 모두에서 모서리가 2px 둥근지 검증
+
+        - 둥글기 때문에 모서리 끝은 테두리가 비고, 가장자리를 따라 2px 들어간 자리부터 테두리가 칠해짐
+        - 라디오 버튼은 원이라 모서리 자리가 비어 있어 상자와 구분됨
+        """
+        self.assertEqual(MENU_BOX_RADIUS_PX, 2)
+        inset = MENU_TOGGLE_INSET_PX
+        far = MENU_ICON_CANVAS_PX - 1 - MENU_TOGGLE_INSET_PX
+        corners = ((inset, inset), (inset, far), (far, inset), (far, far))
+        edges = (
+            (inset + MENU_BOX_RADIUS_PX, inset),
+            (inset, inset + MENU_BOX_RADIUS_PX),
+            (far - MENU_BOX_RADIUS_PX, far),
+            (far, far - MENU_BOX_RADIUS_PX),
+        )
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            for checked in (False, True):
+                for disabled in (False, True):
+                    with self.subTest(
+                        theme=palette.name, checked=checked, disabled=disabled
+                    ):
+                        menu = QMenu()
+                        self.addCleanup(menu.close)
+                        box = QAction("상자", menu)
+                        box.setCheckable(True)
+                        box.setChecked(checked)
+                        box.setEnabled(not disabled)
+                        menu.addAction(box)
+
+                        apply_menu_check_indicators(menu, palette)
+                        pixmap = box.icon().pixmap(
+                            QSize(MENU_ICON_CANVAS_PX, MENU_ICON_CANVAS_PX),
+                            QIcon.Mode.Disabled if disabled else QIcon.Mode.Normal,
+                            QIcon.State.On if checked else QIcon.State.Off,
+                        )
+                        if checked:
+                            border = (
+                                palette.text_muted if disabled else palette.accent_blue
+                            )
+                        else:
+                            border = (
+                                palette.fg_cell_inactive
+                                if disabled
+                                else palette.text_muted
+                            )
+                        for x, y in corners:
+                            self.assertFalse(
+                                _pixmap_matches(pixmap, x, y, border), (x, y)
+                            )
+                        for x, y in edges:
+                            self.assertTrue(
+                                _pixmap_matches(pixmap, x, y, border), (x, y)
+                            )
+
+    def test_radio_keeps_round_corners(self) -> None:
+        """라디오 버튼은 상자와 달리 모서리 자리를 비워 원으로 남는지 검증"""
+        palette = DARK_PALETTE
+        menu = QMenu()
+        self.addCleanup(menu.close)
+        group = QActionGroup(menu)
+        group.setExclusive(True)
+        radio = QAction("라디오", menu)
+        radio.setCheckable(True)
+        radio.setChecked(True)
+        group.addAction(radio)
+        menu.addAction(radio)
+
+        apply_menu_check_indicators(menu, palette)
+        pixmap = _state_pixmap(radio, True)
+        inset = MENU_TOGGLE_INSET_PX
+        self.assertFalse(_pixmap_matches(pixmap, inset, inset, palette.accent_blue))
+        self.assertTrue(
+            _pixmap_matches(
+                pixmap,
+                MENU_ICON_CANVAS_PX // 2,
+                inset,
+                palette.accent_blue,
+            )
+        )
 
     def test_button_dropdown_draws_plain_check_mark_without_box(self) -> None:
         """버튼 드롭다운의 체크 항목이 상자나 라디오 없이 체크 표시만 쓰는지 검증"""
@@ -357,12 +526,12 @@ class MenuIndicatorRenderTests(GuiTestCase):
         box = _state_pixmap(box_action, True)
         mid = MENU_ICON_CANVAS_PX // 2
         left = _first_accent_column(highlight, mid, palette.accent_blue)
-        # - 체크 상자는 아이콘 칸 여백에, 강조 상자는 아이콘 그림 바깥에 테두리를 그려
+        # - 체크 상자는 토글 칸 왼쪽 열에, 강조 상자는 아이콘 칸 전체를 감싸 그려
         #   아이콘 획이 테두리를 지우지 못하게 함
         self.assertEqual(
-            _first_accent_column(box, mid, palette.accent_blue), MENU_ICON_INSET_PX
+            _first_accent_column(box, mid, palette.accent_blue), MENU_TOGGLE_INSET_PX
         )
-        self.assertEqual(left, MENU_ICON_INSET_PX - 1)
+        self.assertEqual(left, MENU_ICON_CANVAS_PX - MENU_HIGHLIGHT_BOX_PX)
         # - 네 변 가운데에 테두리가 있고 칸 모서리는 비어 있음
         for x, y in (
             (left, mid),
@@ -376,6 +545,38 @@ class MenuIndicatorRenderTests(GuiTestCase):
         self.assertFalse(_pixmap_matches(highlight, 0, 0, palette.accent_blue))
         # - 선택 배경은 아이콘 뒤에 깔림
         self.assertTrue(_pixmap_matches(highlight, mid, mid, palette.bg_selected))
+
+    def test_highlight_box_covers_canvas_and_keeps_gap_from_icon_art(self) -> None:
+        """강조 상자가 칸 전체를 감싸 테두리가 잘리지 않고 아이콘 그림과 3px 떨어지는지 검증
+
+        - 상자 바깥 경계가 칸 첫 열에 닿아도 테두리 픽셀은 그 안쪽에 남음
+        """
+        self.assertEqual(MENU_HIGHLIGHT_BOX_PX, MENU_ICON_CANVAS_PX)
+        self.assertGreaterEqual(MENU_ICON_INSET_PX, 3)
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            with self.subTest(theme=palette.name):
+                menu = QMenu()
+                self.addCleanup(menu.close)
+                action = QAction("아이콘", menu)
+                action.setCheckable(True)
+                action.setChecked(True)
+                action.setIcon(_blank_icon())
+                menu.addAction(action)
+
+                apply_menu_check_indicators(menu, palette)
+                highlight = _state_pixmap(action, True)
+                mid = MENU_ICON_CANVAS_PX // 2
+                first = _first_accent_column(highlight, mid, palette.accent_blue)
+                last = _last_accent_column(highlight, mid, palette.accent_blue)
+                # - 테두리는 칸 첫 열부터 끝 열까지 그려지고 그 밖으로 나가지 않음
+                self.assertEqual(first, MENU_ICON_CANVAS_PX - MENU_HIGHLIGHT_BOX_PX)
+                self.assertEqual(last, MENU_ICON_CANVAS_PX - 1)
+                # - 테두리 픽셀과 아이콘 그림 첫 열 사이가 3px 이상 비어 있음
+                for x in range(first + 1, MENU_ICON_INSET_PX):
+                    self.assertFalse(
+                        _pixmap_matches(highlight, x, mid, palette.accent_blue), x
+                    )
+                self.assertGreaterEqual(MENU_ICON_INSET_PX - first, 3)
 
     def test_highlight_border_survives_dense_icon(self) -> None:
         """촘촘한 아이콘 위에도 비활성 강조 테두리가 지워지지 않고 남는지 검증

@@ -32,6 +32,9 @@ def set_state_value(widget: QWidget, name: str, value: str) -> None:
 # - 메뉴 항목 글자가 시작하는 기준 여백. 체크 표시는 별도 자리를 비우지 않고
 #   아이콘 칸 그림으로 그리므로 아이콘 유무와 관계없이 같은 여백을 씀
 MENU_ITEM_PADDING_LEFT_PX: int = 10
+# - 체크박스 표시 모서리 둥글기. 메뉴 체크 상자(MENU_BOX_RADIUS_PX)와 같은 값으로 맞춰
+#   앱의 체크박스가 어디서나 같은 모양으로 보이게 함
+CHECKBOX_INDICATOR_RADIUS_PX: int = 2
 
 
 def build_menu_qss(p: ThemePalette) -> str:
@@ -194,7 +197,7 @@ QCheckBox {{
 QCheckBox::indicator {{
     width: 16px;
     height: 16px;
-    border-radius: 4px;
+    border-radius: {CHECKBOX_INDICATOR_RADIUS_PX}px;
     border: 1px solid {p.border_focus};
     background-color: {p.bg_input};
 }}

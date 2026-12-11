@@ -69,10 +69,10 @@ class EncodeStateColumnModelTests(unittest.TestCase):
         return self.model.index(row, self.col)
 
     def test_rows_show_target_before_a_batch_is_attached(self) -> None:
-        """배치 저장소를 연결하기 전에는 인코딩 대상 행이 대상 표기와 보조 글자색을 쓰고, 보존 행은 비어 있는지 검증"""
+        """배치 저장소를 연결하기 전에는 인코딩 대상 행이 대상 표기를 기본 글자색으로 보여 주고, 보존 행은 비어 있는지 검증"""
         self.assertEqual(self.model.data(self._index(0), _DISPLAY), "대상")
         self.assertIsNone(self.model.data(self._index(0), VideoTableModel.BADGE_ROLE))
-        self.assertIsInstance(self.model.data(self._index(0), _FOREGROUND), QColor)
+        self.assertIsNone(self.model.data(self._index(0), _FOREGROUND))
         self.assertEqual(
             self.model.data(self._index(0), _TOOLTIP),
             "이번 인코딩 대상입니다. 인코딩을 시작하면 진행 상태를 보여 줍니다.",

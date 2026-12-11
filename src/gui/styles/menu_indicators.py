@@ -6,7 +6,7 @@ from PyQt6.QtCore import QEvent, QObject, QRect, QRectF, QSize, Qt
 from PyQt6.QtGui import QAction, QColor, QIcon, QPainter, QPaintEvent, QPen, QPixmap
 from PyQt6.QtWidgets import QMenu, QPushButton, QToolButton, QWidget, QWidgetAction
 
-from src.gui.constants import CORNER_RADIUS_SMALL_PX, CORNER_RADIUS_SMALLEST_PX
+from src.gui.constants import CORNER_RADIUS_SMALLEST_PX
 from src.gui.styles.choice_marker import choice_bar_rect, paint_choice_bar
 from src.gui.styles.icons import CHECK_QSS_STROKE_WIDTH, get_active_palette, get_icon
 from src.gui.styles.palettes import ThemePalette
@@ -17,19 +17,20 @@ MENU_ICON_CANVAS_PX: int = 16
 # - 칸 안에 그리는 실제 그림 크기와 가장자리 여백
 MENU_ICON_ART_PX: int = 14
 MENU_ICON_INSET_PX: int = (MENU_ICON_CANVAS_PX - MENU_ICON_ART_PX) // 2
-# - 체크한 아이콘을 감싸는 강조 상자의 모서리 둥글기. 눈금의 작게 단계를 쓰고, 체크 상자는 MENU_BOX_RADIUS_PX를 씀
-MENU_HIGHLIGHT_RADIUS_PX: int = CORNER_RADIUS_SMALL_PX
+# - 체크한 아이콘을 감싸는 강조 상자의 모서리 둥글기. 16px 칸에서 과하게 둥글지 않도록 가장 작은 단계를 씀
+MENU_HIGHLIGHT_RADIUS_PX: int = CORNER_RADIUS_SMALLEST_PX
 # - 체크 상자 모서리 둥글기. 앱의 QCheckBox 표시와 같은 눈금 단계를 써 두 곳이 같은 모양으로 보이게 함
 MENU_BOX_RADIUS_PX: int = CORNER_RADIUS_SMALLEST_PX
-# - 체크 상자와 라디오 버튼을 그리는 칸 크기. 아이콘 그림보다 키워 누르기 쉬운 크기로 보이게 하고,
-#   글자 시작 자리는 칸 폭이 그대로라 움직이지 않음
-MENU_TOGGLE_CELL_PX: int = 16
+# - 체크 상자와 라디오 버튼을 그리는 칸 크기. 16px 캔버스 안의 일반 아이콘(14px)과 같은 시각 크기로 맞춤
+MENU_TOGGLE_CELL_PX: int = 14
 MENU_TOGGLE_INSET_PX: int = (MENU_ICON_CANVAS_PX - MENU_TOGGLE_CELL_PX) // 2
-MENU_RADIO_DOT_PX: int = 7
-MENU_BOX_CHECK_PX: int = 12
-# - 강조 상자 크기. 아이콘 칸 전체를 감싸 아이콘 그림과 사방 1px 떨어지고,
-#   테두리는 칸 가장자리 안쪽에 남겨 잘리지 않게 함
+MENU_RADIO_DOT_PX: int = 6
+MENU_BOX_CHECK_PX: int = 10
+# - 강조 상자 크기. 아이콘 칸 전체를 감싸고, 체크된 아이콘 그림은 사방 3px 안쪽에 두어
+#   1px 테두리와 아이콘 사이에 2px 빈 여백을 남김
 MENU_HIGHLIGHT_BOX_PX: int = MENU_ICON_CANVAS_PX
+MENU_HIGHLIGHT_ICON_PX: int = 10
+MENU_HIGHLIGHT_ICON_INSET_PX: int = (MENU_ICON_CANVAS_PX - MENU_HIGHLIGHT_ICON_PX) // 2
 # - 버튼 드롭다운에서 체크 표시를 오른쪽 끝 대신 고른 값 행의 왼쪽 막대로 그리는 메뉴임을
 #   알리는 동적 속성과 값. QSS가 이 속성으로 고른 값 행과 마우스가 가리키는 행을 같은 배경으로 칠함
 MENU_DROPDOWN_PROPERTY: str = "menuDropdownChoice"
@@ -52,10 +53,11 @@ MenuEntrySignature = tuple[str, MenuIconSignature | None]
 
 
 def apply_menu_check_indicators(menu: QMenu, palette: ThemePalette | None = None) -> None:
-    """체크 가능한 항목이 있는 메뉴의 아이콘 칸에 체크 상태 그림을 채움
+    """메뉴 아이콘 칸에 체크 상태 그림과 통일된 16px 아이콘 캔버스를 채움
 
     - 아이콘이 있는 체크 항목은 체크 때만 아이콘 둘레에 강조 상자를 그림
     - 아이콘 없는 켜고 끄기 항목은 체크박스, 하나만 고르는 항목은 라디오 버튼
+    - 체크 항목이 없는 메뉴의 아이콘도 16px 캔버스 안 14px 그림으로 맞춰 Qt 14->16 확대 흐림과 크기 차이를 없앰
     - 버튼에 달린 드롭다운은 아이콘 칸을 쓰지 않고 고른 값 행의 왼쪽에 막대를 그림
     - QIcon의 On/Off 상태 그림이라 체크가 바뀌어도 다시 적용할 필요가 없음
     - 테마, 그림 종류, 원본 아이콘이 그대로면 그 항목을 다시 그리지 않고,
@@ -65,7 +67,11 @@ def apply_menu_check_indicators(menu: QMenu, palette: ThemePalette | None = None
     if _is_button_dropdown(menu):
         _apply_dropdown_choice(menu, active)
         return
-    if not any(action.isCheckable() for action in menu.actions()):
+    if not any(
+        action.isCheckable() or not _original_icon(action).isNull()
+        for action in menu.actions()
+        if not action.isSeparator() and not isinstance(action, QWidgetAction)
+    ):
         return
     entries: list[MenuEntrySignature] = []
     for action in menu.actions():
@@ -277,7 +283,7 @@ def _render_state_pixmap(
         _paint_toggle(painter, palette, kind, checked, disabled)
     elif kind == "icon" and checked:
         _paint_highlight_fill(painter, palette, disabled)
-        _paint_original_icon(painter, original, disabled)
+        _paint_original_icon(painter, original, disabled, MENU_HIGHLIGHT_ICON_PX)
         _paint_highlight_border(painter, palette, disabled)
     else:
         _paint_original_icon(painter, original, disabled)
@@ -285,16 +291,17 @@ def _render_state_pixmap(
     return pixmap
 
 
-def _paint_original_icon(painter: QPainter, original: QIcon, disabled: bool) -> None:
+def _paint_original_icon(
+    painter: QPainter,
+    original: QIcon,
+    disabled: bool,
+    art_px: int = MENU_ICON_ART_PX,
+) -> None:
     """아이콘 칸 가운데에 원본 아이콘을 그림"""
     if original.isNull():
         return
-    rect = QRect(
-        MENU_ICON_INSET_PX,
-        MENU_ICON_INSET_PX,
-        MENU_ICON_ART_PX,
-        MENU_ICON_ART_PX,
-    )
+    inset = (MENU_ICON_CANVAS_PX - art_px) // 2
+    rect = QRect(inset, inset, art_px, art_px)
     mode = QIcon.Mode.Disabled if disabled else QIcon.Mode.Normal
     original.paint(painter, rect, Qt.AlignmentFlag.AlignCenter, mode)
 

@@ -226,23 +226,22 @@ class IconButtonTests(unittest.TestCase):
             self.assertTrue(os.path.isfile(path))
             self.assertIn("compare", os.path.basename(path))
 
-    def test_qss_icon_left_pad_shifts_the_drawing_right_in_a_wider_file(self) -> None:
-        """left_pad를 주면 파일 이름에 폭이 붙고 SVG 폭이 size + left_pad로 넓어지는지 검증"""
+    def test_qss_icon_path_separates_size_variants(self) -> None:
+        """size를 달리한 QSS 아이콘 파일 이름이 겹치지 않는지 검증"""
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.object(module, "_get_icon_cache_dir", return_value=tmp), mock.patch.object(
                 module, "ASSETS_DIR", os.path.join(tmp, "missing")
             ):
-                plain = resolve_qss_icon_path("check", DARK_PALETTE, size=14)
-                padded = resolve_qss_icon_path("check", DARK_PALETTE, size=14, left_pad=33)
-            self.assertNotEqual(os.path.basename(plain), os.path.basename(padded))
-            self.assertIn("-l33px", os.path.basename(padded))
-            self.assertNotIn("-l33px", os.path.basename(plain))
-            assert os.path.isfile(padded)
-            with open(padded, encoding="utf-8") as f:
+                plain = resolve_qss_icon_path("check", DARK_PALETTE)
+                sized = resolve_qss_icon_path("check", DARK_PALETTE, size=14)
+            self.assertNotEqual(os.path.basename(plain), os.path.basename(sized))
+            self.assertIn("-14px", os.path.basename(sized))
+            self.assertNotIn("-14px", os.path.basename(plain))
+            assert os.path.isfile(sized)
+            with open(sized, encoding="utf-8") as f:
                 content = f.read()
-            self.assertIn('width="47" height="14"', content)
-            # - viewBox는 왼쪽으로 넓혀 그림만 오른쪽으로 밀고 세로 범위는 그대로 둠
-            self.assertIn('viewBox="-56.5714 0 80.5714 24"', content)
+            self.assertIn('width="14" height="14"', content)
+            self.assertIn('viewBox="0 0 24 24"', content)
 
 
 class IconPixmapCacheTests(unittest.TestCase):

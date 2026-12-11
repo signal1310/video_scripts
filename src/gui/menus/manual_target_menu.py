@@ -3,7 +3,7 @@
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from PyQt6.QtGui import QAction
+from PyQt6.QtGui import QAction, QActionGroup
 from PyQt6.QtWidgets import QMenu
 
 from src.core.models import VideoEvaluation
@@ -23,6 +23,7 @@ from src.gui.styles.icons import get_icon
 from src.gui.styles.palettes import ThemePalette
 
 MANUAL_TARGET_MENU_TITLE: str = "출력 해상도 지정"
+MANUAL_TARGET_GROUP_NAME: str = "ManualTargetActionGroup"
 MANUAL_TARGET_AUTO_LABEL: str = "자동"
 MANUAL_TARGET_KEEP_LABEL: str = "축소 안 함"
 # - 해상도 선택이 인코딩 지정/제외를 대체한다는 하위 메뉴 안내. 하위 메뉴 제목 툴팁과 `자동` 항목 툴팁에 함께 둠
@@ -314,6 +315,12 @@ def fill_manual_target_menu(
             replace(ev, manual_target=None) if ev.manual_target in hidden_values else ev
             for ev in evals
         ]
+    # - 해상도 항목은 하나만 고르므로, 다시 채울 때도 같은 배타 그룹을 재사용
+    group = menu.findChild(QActionGroup, MANUAL_TARGET_GROUP_NAME)
+    if group is None:
+        group = QActionGroup(menu)
+        group.setObjectName(MANUAL_TARGET_GROUP_NAME)
+        group.setExclusive(True)
     for option in build_manual_target_options(evals):
         if option.value in hidden_values:
             continue
@@ -327,6 +334,9 @@ def fill_manual_target_menu(
         act.setCheckable(True)
         act.setChecked(option.checked)
         act.setEnabled(option.enabled)
+        # - 인코딩 지정, 제외는 켜고 끄는 항목이라 배타 그룹에 넣지 않음
+        if option.value not in ENCODE_DESIGNATION_KEYS:
+            group.addAction(act)
         tip = _action_tip(option, note_replacement=note_encode_replacement)
         if tip:
             act.setToolTip(tip)

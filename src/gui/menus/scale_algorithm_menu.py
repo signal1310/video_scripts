@@ -3,7 +3,7 @@
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from PyQt6.QtGui import QAction
+from PyQt6.QtGui import QAction, QActionGroup
 from PyQt6.QtWidgets import QMenu
 
 from src.core.models import VideoEvaluation
@@ -11,6 +11,7 @@ from src.core.resolution_tiers import SCALE_ALGORITHM_BY_VALUE, SCALE_ALGORITHMS
 from src.gui.menus.manual_target_menu import menu_text
 
 SCALE_ALGORITHM_MENU_TITLE: str = "크기 조절 방식 지정"
+SCALE_ALGORITHM_GROUP_NAME: str = "ScaleAlgorithmActionGroup"
 SCALE_ALGORITHM_AUTO_LABEL: str = "자동"
 SCALE_ALGORITHM_AUTO_TIP: str = "설정의 크기 조절 방식을 따릅니다."
 
@@ -91,6 +92,12 @@ def fill_scale_algorithm_menu(
     """하위 메뉴 항목을 다시 구성하고, 단축키가 있으면 항목 오른쪽에 표시"""
     menu.clear()
     keys: Mapping[str, str] = shortcuts or {}
+    # - 하나만 고르는 항목이므로, 다시 채울 때도 같은 배타 그룹을 재사용
+    group = menu.findChild(QActionGroup, SCALE_ALGORITHM_GROUP_NAME)
+    if group is None:
+        group = QActionGroup(menu)
+        group.setObjectName(SCALE_ALGORITHM_GROUP_NAME)
+        group.setExclusive(True)
     for option in build_scale_algorithm_options(evals, override_of):
         act = QAction(
             menu_text(option.label, keys.get(scale_algorithm_action_id(option.value), "")), menu
@@ -102,4 +109,5 @@ def fill_scale_algorithm_menu(
         act.setToolTip(option.tooltip)
         act.setStatusTip(option.tooltip)
         act.triggered.connect(lambda _checked=False, v=option.value: on_select(v))
+        group.addAction(act)
         menu.addAction(act)

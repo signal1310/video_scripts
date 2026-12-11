@@ -30,7 +30,7 @@ from src.gui.dialogs.encode_progress_panels import ResultList, TotalsPanel
 from src.gui.dialogs.encode_summary_view import BRIEF_CARD_RADIUS_PX, EncodeSummaryView, SummaryMedia
 from src.gui.styles.icons import create_icon_button, set_button_icon
 from src.gui.styles.palettes import ThemePalette
-from src.gui.styles.stylesheet import set_state_property
+from src.gui.styles.stylesheet import build_menu_qss, set_state_property
 
 SUMMARY_TAB_TEXT: str = "요약"
 PROGRESS_TAB_TEXT: str = "진행"
@@ -344,6 +344,7 @@ def build_progress_window_qss(palette: ThemePalette) -> str:
     - Windows 11 네이티브 스타일은 OS 색상 모드로 대화상자 버튼 글자색을 그려, 앱 테마와
       어긋나면 밝은 버튼에 흰 글자가 나오므로 확인 대화상자 색을 앱 테마로 고정함
     - 선택자를 QMessageBox로 한정해 진행 창의 아이콘 버튼과 칩 스타일은 건드리지 않음
+    - 진행 창은 앱 공통 시트를 쓰지 않으므로 메뉴 규칙은 공통 시트와 같은 함수에서 가져옴
     """
     return f"""
 EncodeProgressWindow {{
@@ -436,24 +437,6 @@ QToolTip {{
     border-radius: 4px;
     padding: 6px;
 }}
-QMenu {{
-    background-color: {palette.bg_card};
-    color: {palette.text_primary};
-    border: 1px solid {palette.border_subtle};
-    border-radius: 6px;
-    padding: 4px;
-}}
-QMenu::item {{
-    padding: 6px 20px 6px 10px;
-    border-radius: 4px;
-}}
-QMenu::item:selected {{
-    background-color: {palette.bg_selected};
-    color: {palette.text_primary};
-}}
-QMenu::item:disabled {{
-    color: {palette.text_muted};
-    background-color: transparent;
-}}
+{build_menu_qss(palette)}
 """
 

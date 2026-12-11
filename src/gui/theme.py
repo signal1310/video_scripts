@@ -14,8 +14,9 @@ from PyQt6.QtWidgets import QApplication, QMenu, QWidget
 from src.core.settings.app_state import load_app_state
 from src.core.settings.ui_state import DEFAULT_THEME_MODE, VALID_THEME_MODES
 from src.gui.styles.icons import set_active_palette
+from src.gui.styles.menu_indicators import apply_menu_check_indicators
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE, ThemePalette
-from src.gui.styles.stylesheet import apply_menu_check_slot, build_stylesheet
+from src.gui.styles.stylesheet import build_stylesheet
 
 _DWMWA_USE_IMMERSIVE_DARK_MODE: int = 20
 _DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1: int = 19
@@ -193,12 +194,12 @@ class ThemeManager(QObject):
             self._event_filter_installed = True
 
     def eventFilter(self, a0: QObject | None, a1: QEvent | None) -> bool:
-        """창이 표시될 때 Windows 제목 표시줄 테마를, 메뉴가 표시될 때 체크 표시 자리 속성을 동기화"""
+        """창이 표시될 때 Windows 제목 표시줄 테마를, 메뉴가 표시될 때 체크 상태 그림을 동기화"""
         if a1 is not None and a1.type() == QEvent.Type.Show:
             if isinstance(a0, QMenu):
-                # - 메뉴 내용은 표시 직전에 바뀌므로 표시될 때마다 다시 판정
+                # - 메뉴 내용은 표시 직전에 바뀌므로 표시될 때마다 다시 그림
                 # - 표시 전에 여기서 폭을 다시 계산해 첫 페인트부터 맞는 크기를 씀
-                apply_menu_check_slot(a0)
+                apply_menu_check_indicators(a0)
             elif isinstance(a0, QWidget) and a0.isWindow():
                 apply_window_title_bar_theme(a0, self._active_palette.is_dark)
         return super().eventFilter(a0, a1)

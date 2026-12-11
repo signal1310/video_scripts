@@ -307,36 +307,20 @@ def resolve_qss_icon_path(
     color: str | None = None,
     stroke_width: float = _QSS_ICON_STROKE_WIDTH,
     size: int | None = None,
-    variant: str = "",
-    left_pad: int = 0,
 ) -> str:
     """QSS url() 참조용 SVG 파일 경로 반환
 
     - 정적 번들 에셋 일치 시 디스크 쓰기 없이 재사용하고, 누락, 불일치 시 사용자 캐시 경로에 지연 생성
-    - 같은 이름을 색, 굵기, 고유 크기만 달리한 여러 규칙이 참조하면 마지막 규칙이 앞 규칙의 파일을 덮어쓰므로, variant와 size를 파일 이름에 붙여 분리
+    - 같은 이름을 색, 굵기, 고유 크기만 달리한 여러 규칙이 참조하면 마지막 규칙이 앞 규칙의 파일을 덮어쓰므로, 고유 크기를 파일 이름에 붙여 분리
     - size는 QSS 배경 이미지처럼 파일 고유 크기로 그리는 자리에 씀
-    - left_pad는 배경 이미지를 왼쪽 여백에 고정해 그리는 Qt에서 그림을 오른쪽으로 옮기는 폭.
-      QSS background-position 숫자 지정을 Qt가 무시하므로 자리 이동을 그림 자체에 넣음
     """
-    suffix = f"-{variant}" if variant else ""
     size_suffix = f"-{size}px" if size is not None else ""
-    pad_suffix = f"-l{left_pad}px" if left_pad else ""
-    filename = f"{name}{suffix}{pad_suffix}{size_suffix}-{palette.name}.svg"
+    filename = f"{name}{size_suffix}-{palette.name}.svg"
     bundled_path = os.path.join(ASSETS_DIR, filename)
     resolved_color = color if color is not None else palette.text_primary
     content = build_svg_xml(name, color=resolved_color, stroke_width=stroke_width)
     if size is not None:
         content = content.replace('width="24" height="24"', f'width="{size}" height="{size}"')
-    if left_pad and size is not None:
-        # - 그림 폭만큼 보이는 영역을 왼쪽으로 넓혀 그림이 right 만큼 오른쪽에 그려지게 함
-        scale = 24.0 / size
-        content = content.replace(
-            'viewBox="0 0 24 24"',
-            f'viewBox="{-left_pad * scale:.4f} 0 {(size + left_pad) * scale:.4f} 24"',
-        )
-        content = content.replace(
-            f'width="{size}" height="{size}"', f'width="{size + left_pad}" height="{size}"'
-        )
 
     if os.path.isfile(bundled_path):
         try:

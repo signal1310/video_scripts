@@ -19,7 +19,6 @@ from src.gui.dialogs.exception_rules_dialog import ExceptionRulesDialog
 from src.gui.help.help_dialog import HelpDialog
 from src.gui.styles.icons import build_svg_xml, get_active_palette, get_icon
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE, ThemePalette
-from src.gui.styles.stylesheet import MENU_HAS_CHECKABLE_PROPERTY, MENU_HAS_ICONS_PROPERTY
 from src.gui.theme import ThemeManager, apply_window_title_bar_theme, build_qpalette, build_stylesheet
 from tests._gui_helpers import GuiTestCase
 
@@ -446,8 +445,8 @@ class TestGUIThemeModule(GuiTestCase):
             mgr.set_mode(ThemeManager.MODE_SYSTEM)
         self.assertEqual(unset_before_resolve, [True])
 
-    def test_event_filter_sets_the_menu_check_slot_and_still_syncs_title_bars(self) -> None:
-        """메뉴 표시 이벤트는 체크 표시 자리 속성을, 일반 창 표시는 제목 표시줄 테마를 처리하는지 검증"""
+    def test_event_filter_wraps_menu_checks_and_still_syncs_title_bars(self) -> None:
+        """메뉴 표시 이벤트는 체크 상태 그림을, 일반 창 표시는 제목 표시줄 테마를 처리하는지 검증"""
         mgr = ThemeManager()
         self.addCleanup(mgr.set_mode, mgr.mode)
         menu = QMenu()
@@ -458,8 +457,10 @@ class TestGUIThemeModule(GuiTestCase):
 
         show_event = QEvent(QEvent.Type.Show)
         self.assertFalse(mgr.eventFilter(menu, show_event))
-        self.assertEqual(menu.property(MENU_HAS_CHECKABLE_PROPERTY), "true")
-        self.assertEqual(menu.property(MENU_HAS_ICONS_PROPERTY), "false")
+        self.assertFalse(action.icon().isNull())
+        applied_key = action.icon().cacheKey()
+        self.assertFalse(mgr.eventFilter(menu, show_event))
+        self.assertEqual(action.icon().cacheKey(), applied_key)
 
         window = QWidget()
         self.addCleanup(window.close)
@@ -468,11 +469,11 @@ class TestGUIThemeModule(GuiTestCase):
         apply_title.assert_called_once_with(window, mgr.current_palette.is_dark)
 
         with (
-            patch("src.gui.theme.apply_menu_check_slot") as apply_slot,
+            patch("src.gui.theme.apply_menu_check_indicators") as apply_checks,
             patch("src.gui.theme.apply_window_title_bar_theme") as apply_title,
         ):
             self.assertFalse(mgr.eventFilter(window, QEvent(QEvent.Type.Hide)))
-        apply_slot.assert_not_called()
+        apply_checks.assert_not_called()
         apply_title.assert_not_called()
 
     def test_scheme_change_signal_ignored_while_applying_the_theme(self) -> None:

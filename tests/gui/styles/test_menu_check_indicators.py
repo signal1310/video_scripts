@@ -1,11 +1,12 @@
-"""체크 가능한 메뉴 항목 전수 감사: 메뉴별로 체크 항목을 만들어 체크 표시 근거를 검증하는 테스트"""
+"""체크 가능한 메뉴 항목 전수 감사: 메뉴별로 체크 항목을 만들어 체크 상태 그림을 검증하는 테스트"""
 
 import os
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtGui import QAction
+from PyQt6.QtCore import QSize
+from PyQt6.QtGui import QAction, QColor, QIcon
 from PyQt6.QtWidgets import QApplication, QMainWindow, QMenu
 
 from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY
@@ -19,12 +20,35 @@ from src.gui.menus.menu_base import MenuContext
 from src.gui.menus.menu_view import build_view_menu
 from src.gui.menus.scale_algorithm_menu import fill_scale_algorithm_menu
 from src.gui.preview.video_preview_controls import PlaybackControls
+from src.gui.styles.menu_indicators import (
+    MENU_ICON_CANVAS_PX,
+    apply_menu_check_indicators,
+)
 from src.gui.styles.palettes import DARK_PALETTE
-from src.gui.styles.stylesheet import build_stylesheet
 from tests._factories import make_eval
 from tests._gui_helpers import make_menu_callbacks, menu_bar_of
 
 _APP = QApplication.instance() or QApplication([])
+
+
+def _accent_pixel_count(action: QAction, color: str) -> int:
+    """액션 아이콘의 체크 상태 그림에서 액센트 색 픽셀 수를 셈"""
+    pixmap = action.icon().pixmap(
+        QSize(MENU_ICON_CANVAS_PX, MENU_ICON_CANVAS_PX),
+        QIcon.Mode.Normal,
+        QIcon.State.On,
+    )
+    image = pixmap.toImage()
+    accent = QColor(color)
+    return sum(
+        1
+        for x in range(image.width())
+        for y in range(image.height())
+        if abs(image.pixelColor(x, y).red() - accent.red()) < 40
+        and abs(image.pixelColor(x, y).green() - accent.green()) < 40
+        and abs(image.pixelColor(x, y).blue() - accent.blue()) < 40
+        and image.pixelColor(x, y).alpha() > 100
+    )
 
 
 class CheckableMenuAuditTests(unittest.TestCase):
@@ -41,13 +65,15 @@ class CheckableMenuAuditTests(unittest.TestCase):
         self.ctx = MenuContext(self.window)
 
     def _assert_checked_action(self, menu: QMenu, action: QAction, label: str) -> None:
-        """메뉴에 담긴 액션이 체크 가능하고 체크된 상태이며 체크 표시 QSS 규칙이 있는지 검증"""
+        """메뉴에 담긴 액션이 체크 가능하고 체크된 상태이며 아이콘 칸 체크 그림이 있는지 검증"""
         self.assertIn(action, menu.actions(), label)
         self.assertTrue(action.isCheckable(), label)
         self.assertTrue(action.isChecked(), label)
-        qss = build_stylesheet(DARK_PALETTE)
-        self.assertIn("QMenu::item:checked", qss, label)
-        self.assertIn("background-image: url(", qss, label)
+        apply_menu_check_indicators(menu, DARK_PALETTE)
+        self.assertFalse(action.icon().isNull(), label)
+        self.assertGreater(
+            _accent_pixel_count(action, DARK_PALETTE.accent_blue), 10, label
+        )
 
     def test_view_menu_preset_and_theme_items_are_marked(self) -> None:
         """보기 메뉴의 열 프리셋, 테마 라디오 항목이 체크 상태로 표시되는지 검증"""

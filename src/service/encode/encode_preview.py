@@ -9,9 +9,14 @@
 import os
 from dataclasses import dataclass, replace
 
-from src.core.config import ClassifierConfig
+from src.core.config import RESULT_POLICY_SEPARATE, ClassifierConfig
 from src.core.encode.encode_impact import parse_stream_summary_layout
-from src.core.encode.encode_paths import part_path_of, resolve_output_path
+from src.core.encode.encode_paths import (
+    batch_subdir_for,
+    part_path_of,
+    resolve_output_path,
+    unique_batch_subdir,
+)
 from src.core.encode.encode_plan import EncodePlan, build_encode_plan, choose_container
 from src.core.encode.ffmpeg_command import (
     build_ffmpeg_args,
@@ -91,8 +96,7 @@ def _plan_for_job(
         container=container,
         name_conflict=settings.name_conflict,
         result_policy=settings.result_policy,
-        encoder=settings.encoder,
-        quality=job.quality,
+        batch_dirname=settings.batch_dirname,
         exists=os.path.exists,
     )
     if final is None:
@@ -133,10 +137,21 @@ def planned_command_for_evaluation(
     - scale_algorithm은 이 영상의 축소 보간 방식. 없으면 전역 설정을 씀
     - 스트림 구성 요약이 없으면 주 영상 한 개로 근사하고 approximate를 참으로 표시
     - 결과 경로를 쓸 수 없어 배치가 건너뛸 항목은 빈 명령과 skip_reason을 돌려줌
+    - 배치별 하위 폴더를 쓰면 지금 배치를 시작할 때 정해질 폴더 이름까지 결과 경로에 넣음
     """
     if not ev.is_encode_target:
         return None
     settings = EncodeSettings.from_config(config)
+    if config.execution.batch_subdir and settings.result_policy == RESULT_POLICY_SEPARATE:
+        settings = replace(
+            settings,
+            batch_dirname=unique_batch_subdir(
+                batch_subdir_for(settings.encoder, config.encode.baseline_cq),
+                settings.output_dirname,
+                (root_dir,),
+                os.path.exists,
+            ),
+        )
     jobs = jobs_from_evaluations(
         [ev],
         root_dir,

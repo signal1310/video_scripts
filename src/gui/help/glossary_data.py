@@ -645,6 +645,11 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         values=(), example="", keywords="인코딩 이력 기록 이미 인코딩 중복 방지",
     ),
     GlossaryTerm(
+        category="flow", term="배치", shorts=(), where="인코딩 창, 설정의 인코딩 범주",
+        desc="인코딩을 한 번 시작해 함께 처리하는 영상 묶음입니다. 중단한 뒤 이어서 인코딩해도 같은 배치입니다. 설정의 배치별 하위 폴더를 사용으로 두면 배치마다 결과 폴더가 새로 생깁니다.",
+        values=(), example="", keywords="배치 묶음 회차 세션 하위 폴더 이어서 인코딩",
+    ),
+    GlossaryTerm(
         category="quality", term="화질 분석", shorts=(), where="분석 메뉴, 표 열", desc="영상에서 화면 여백을 뺀 활성 화면을 찾고, 그 화면을 규격별로 줄였다 되돌렸을 때의 화질 차이를 재는 분석입니다. 결과는 활성 화면, 축소 후보, 측정 지표 열에 표시됩니다. 인코딩 파일은 바꾸지 않습니다.",
         values=(), example="", keywords="화질 분석 frame analysis 왕복 VMAF SSIM 축소 후보"),
     GlossaryTerm(

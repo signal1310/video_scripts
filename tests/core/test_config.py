@@ -271,7 +271,7 @@ class TestConfigModule(unittest.TestCase):
     def test_dataclass_metadata_bounds_and_core_setting_count(self) -> None:
         """데이터클래스 메타데이터 경계와 CORE_SETTING_COUNT, DEFAULT_PATHS 기준 정의를 검증"""
         bounds = collect_setting_bounds()
-        self.assertEqual(CORE_SETTING_COUNT, 69)
+        self.assertEqual(CORE_SETTING_COUNT, 70)
         self.assertFalse(hasattr(DEFAULT_PATHS, "root_dir"))
         self.assertEqual(DEFAULT_PATHS.recent_dirs, [])
         self.assertIn("over_bitrate_ratio", bounds)
@@ -580,7 +580,7 @@ class TestConfigModule(unittest.TestCase):
                 )
 
     def test_name_conflict_policies_roundtrip_and_validation(self) -> None:
-        """같은 이름 처리 4종의 기본값, 왕복 직렬화, 알 수 없는 값의 기본 복귀를 검증"""
+        """같은 이름 처리 3종의 기본값, 왕복 직렬화, 예전 선택의 승계를 검증"""
         self.assertEqual(DEFAULT_NAME_CONFLICT_POLICY, NAME_CONFLICT_SKIP)
         self.assertEqual(
             VALID_NAME_CONFLICT_POLICIES,
@@ -588,7 +588,6 @@ class TestConfigModule(unittest.TestCase):
                 NAME_CONFLICT_SKIP,
                 NAME_CONFLICT_NUMBER,
                 NAME_CONFLICT_OVERWRITE,
-                NAME_CONFLICT_SETTINGS_SUBDIR,
             ),
         )
         self.assertEqual(ClassifierConfig().execution.name_conflict, NAME_CONFLICT_SKIP)
@@ -613,10 +612,29 @@ class TestConfigModule(unittest.TestCase):
             NAME_CONFLICT_SKIP,
             NAME_CONFLICT_NUMBER,
             NAME_CONFLICT_OVERWRITE,
-            NAME_CONFLICT_SETTINGS_SUBDIR,
         ):
             with self.subTest(comment=expected):
                 self.assertIn(expected, comment)
+        self.assertNotIn(NAME_CONFLICT_SETTINGS_SUBDIR, comment)
+
+    def test_legacy_name_conflict_choice_loads_as_batch_subdir_and_number(self) -> None:
+        """예전 '설정별 하위 폴더에 저장'은 배치별 하위 폴더를 켠 번호 규칙으로 읽고 다시 저장해도 유지"""
+        legacy = ClassifierConfig.from_dict(
+            {"execution": {"name_conflict": NAME_CONFLICT_SETTINGS_SUBDIR}}
+        )
+        self.assertTrue(legacy.execution.batch_subdir)
+        self.assertEqual(legacy.execution.name_conflict, NAME_CONFLICT_NUMBER)
+        reloaded = ClassifierConfig.from_dict(legacy.to_dict())
+        self.assertTrue(reloaded.execution.batch_subdir)
+        self.assertEqual(reloaded.execution.name_conflict, NAME_CONFLICT_NUMBER)
+
+    def test_batch_subdir_roundtrip_and_default(self) -> None:
+        """배치별 하위 폴더는 기본으로 꺼져 있고, 켠 값은 설정 파일을 왕복해도 유지됨을 검증"""
+        self.assertFalse(ExecutionConfig().batch_subdir)
+        config = ClassifierConfig.from_dict({"execution": {"batch_subdir": True}})
+        self.assertTrue(config.execution.batch_subdir)
+        self.assertTrue(config.to_dict()["execution"]["batch_subdir"])
+        self.assertTrue(ClassifierConfig.from_dict(config.to_dict()).execution.batch_subdir)
 
     def test_savings_selection_basis_roundtrip_and_invalid_fallback(self) -> None:
         """절약 선별 기준은 저장값을 보존하고, 알 수 없는 값은 재생 시간 기준(기본값)으로 되돌리는지 검증"""

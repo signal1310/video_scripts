@@ -8,7 +8,6 @@ from unittest import mock
 from src.core.config import (
     NAME_CONFLICT_NUMBER,
     NAME_CONFLICT_OVERWRITE,
-    NAME_CONFLICT_SETTINGS_SUBDIR,
     NAME_CONFLICT_SKIP,
     RESULT_POLICY_SEPARATE,
     ClassifierConfig,
@@ -36,6 +35,8 @@ def _config(**execution: object) -> ClassifierConfig:
 _LAYOUT_SUMMARY = (
     '[{"kind": "video", "codec": "h264", "attached_pic": false}]'
 )
+# - 시계에 따라 달라지지 않도록 배치 폴더 이름을 고정해 검사할 때 씀
+_BATCH_FOLDER = "2026-12-11_1430_hevc_cq22"
 
 
 class PlannedCommandTests(unittest.TestCase):
@@ -263,10 +264,10 @@ class NameConflictPreviewTests(unittest.TestCase):
         self.assertIn(os.path.join("encoded", "clip.mp4"), planned.command_line)
         self.assertNotIn("clip (1).mp4", planned.command_line)
 
-    def test_settings_subdir_policy_previews_the_setting_folder(self) -> None:
-        """설정별 하위 폴더 정책은 예정 명령도 그 하위 폴더 경로로 만듦"""
+    def test_batch_subdir_previews_the_folder_a_batch_started_now_would_get(self) -> None:
+        """배치별 하위 폴더를 켜면 예정 명령도 지금 시작할 배치의 폴더 이름으로 만듦"""
         with tempfile.TemporaryDirectory() as root:
-            os.makedirs(os.path.join(root, "encoded", "hevc_cq22"))
+            os.makedirs(os.path.join(root, "encoded"))
             open(os.path.join(root, "clip.mp4"), "wb").close()
             ev = make_eval(
                 make_video(filename="clip.mp4", stream_summary=_LAYOUT_SUMMARY),
@@ -275,13 +276,41 @@ class NameConflictPreviewTests(unittest.TestCase):
             config = _config(
                 result_policy=RESULT_POLICY_SEPARATE,
                 output_dirname="encoded",
-                name_conflict=NAME_CONFLICT_SETTINGS_SUBDIR,
+                batch_subdir=True,
             )
-            planned = planned_command_for_evaluation(ev, config, root_dir=root)
+            with mock.patch(
+                "src.service.encode.encode_preview.batch_subdir_for",
+                return_value=_BATCH_FOLDER,
+            ):
+                planned = planned_command_for_evaluation(ev, config, root_dir=root)
         self.assertIsNotNone(planned)
         assert planned is not None
         self.assertEqual(planned.skip_reason, "")
-        self.assertIn(os.path.join("encoded", "hevc_cq22", "clip.mp4"), planned.command_line)
+        self.assertIn(os.path.join("encoded", _BATCH_FOLDER, "clip.mp4"), planned.command_line)
+
+    def test_batch_subdir_preview_avoids_a_folder_that_already_exists(self) -> None:
+        """같은 이름의 폴더가 이미 있으면 예정 명령도 _2가 붙은 폴더를 씀"""
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "encoded", _BATCH_FOLDER))
+            open(os.path.join(root, "clip.mp4"), "wb").close()
+            ev = make_eval(
+                make_video(filename="clip.mp4", stream_summary=_LAYOUT_SUMMARY),
+                smart_action=SmartAction.ENCODE_OVER,
+            )
+            config = _config(
+                result_policy=RESULT_POLICY_SEPARATE,
+                output_dirname="encoded",
+                batch_subdir=True,
+            )
+            with mock.patch(
+                "src.service.encode.encode_preview.batch_subdir_for",
+                return_value=_BATCH_FOLDER,
+            ):
+                planned = planned_command_for_evaluation(ev, config, root_dir=root)
+        self.assertIsNotNone(planned)
+        assert planned is not None
+        self.assertEqual(planned.skip_reason, "")
+        self.assertIn(os.path.join("encoded", _BATCH_FOLDER + "_2", "clip.mp4"), planned.command_line)
 
 
 if __name__ == "__main__":

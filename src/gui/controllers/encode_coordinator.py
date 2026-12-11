@@ -38,7 +38,7 @@ from src.core.encode.ffmpeg_capability import FfmpegCapability, probe_ffmpeg_cap
 from src.core.encoder_specs import get_encode_codec_family, get_encode_codec_label
 from src.core.models import SummaryReport, VideoEvaluation
 from src.core.settings.shortcuts import resolve_shortcuts
-from src.core.workspace_paths import parse_root_dirs, resolve_source_filepath
+from src.core.workspace_paths import parse_root_dirs, resolve_source_filepath, split_logical_filename
 from src.gui.constants import call_later
 from src.gui.controllers.encode_cleanup import LeftoverCleanup
 from src.gui.controllers.encode_completion import CompletionFlow
@@ -61,7 +61,13 @@ from src.gui.window_layout import apply_encode_title_prefix
 from src.service.analysis_store import AnalysisStore, open_default_store
 from src.service.encode.encode_events import EVENT_LONG_PAUSE, EVENT_STATE, EncodeEvent
 from src.service.encode.encode_history import BatchRow, EncodeHistory
-from src.service.encode.encode_job import EncodeJob, EncodeSettings, job_from_json, resolve_workers
+from src.service.encode.encode_job import (
+    EncodeJob,
+    EncodeSettings,
+    job_from_json,
+    resolve_workers,
+    settings_with_batch_dirname,
+)
 from src.service.encode.encode_previous_discard import find_previous_discards
 from src.service.encode.encode_resume import (
     count_resume,
@@ -312,7 +318,16 @@ class EncodeCoordinator:
         if not selected:
             return None
         config = self._session.state.to_classifier_config()
-        settings = EncodeSettings.from_config(config)
+        # - 브리핑과 시작이 같은 배치 하위 폴더 이름을 쓰도록 여기서 한 번 정해 계획에 담음
+        settings = settings_with_batch_dirname(
+            EncodeSettings.from_config(config),
+            batch_subdir=config.execution.batch_subdir,
+            baseline_cq=config.encode.baseline_cq,
+            root_dirs=(
+                split_logical_filename(report.root_dir, ev.video.filename)[0] for ev in selected
+            ),
+            exists=os.path.exists,
+        )
         vr_filenames = self._vr_filenames(selected, report.root_dir)
         summary = summarize_encode_impact(
             selected,
@@ -342,7 +357,6 @@ class EncodeCoordinator:
                 notify_text(self._ensure_progress_window(), state.reason)
             return
         config = self._session.state.to_classifier_config()
-        settings = EncodeSettings.from_config(config)
         targets = [
             ev
             for ev in self._targets(report)
@@ -352,6 +366,11 @@ class EncodeCoordinator:
         if not targets:
             window.set_start_available(False)
             return
+        plan = self._build_plan(report, targets=targets)
+        if plan is None:
+            window.set_start_available(False)
+            return
+        settings = plan.settings
         if settings.result_policy == RESULT_POLICY_REPLACE and not window.confirm_replace(len(targets)):
             return
         if (
@@ -360,15 +379,14 @@ class EncodeCoordinator:
             and not window.confirm_separate_overwrite(len(targets))
         ):
             return
-        plan = self._build_plan(report, targets=targets)
-        if plan is not None:
-            window.set_plan(plan)
+        window.set_plan(plan)
         self._book.start(resolve_source_filepath(report.root_dir, ev.video.filename) for ev in targets)
         batch_id = self._controller.start(
             config,
             targets,
             report.root_dir,
             report.root_dir,
+            settings=settings,
             scale_algorithm_for=self.scale_algorithm_for,
         )
         logger.info("인코딩 배치 시작: 대상 %d개", self._book.total())

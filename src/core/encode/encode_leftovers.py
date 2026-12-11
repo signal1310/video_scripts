@@ -96,7 +96,7 @@ def source_candidates(part_path: str, output_dirname: str, video_exts: Collectio
 
     - 같은 폴더에서 바꾸는 경우: 같은 폴더의 같은 이름
     - 별도 출력 폴더인 경우: 출력 폴더 이름을 떼어 낸 원본 폴더의 같은 이름
-    - 설정별 하위 폴더를 쓴 결과는 출력 폴더 아래 폴더가 하나 더 있으므로 그 한 단계도 떼어 냄
+    - 배치별 하위 폴더를 쓴 결과는 출력 폴더 아래 폴더가 하나 더 있으므로 그 한 단계도 떼어 냄
     """
     directory, name = os.path.split(part_path)
     stem = os.path.splitext(name[: -len(PART_SUFFIX)])[0] if name.lower().endswith(PART_SUFFIX) else name

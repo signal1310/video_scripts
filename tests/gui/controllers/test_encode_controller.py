@@ -13,7 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtWidgets import QApplication
 
-from src.core.config import ClassifierConfig
+from src.core.config import RESULT_POLICY_SEPARATE, ClassifierConfig
 from src.core.encode.encode_state import EncodeState
 from src.core.models import VideoEvaluation
 from src.gui.controllers.encode_controller import (
@@ -250,6 +250,27 @@ class EncodeControllerTest(unittest.TestCase):
         stored = json.loads(self.history.list_items(batch_id)[0].plan_json)
         self.assertEqual(stored["baseline_quality"], 20.0)
         self.assertEqual(stored["quality"], 22.0)
+
+    def test_start_decides_one_batch_folder_and_avoids_an_existing_name(self) -> None:
+        """배치 시작 때 폴더 이름을 한 번 정해 기록하고, 이미 있는 폴더 이름이면 _2를 붙임"""
+        controller = self._controller(gate=self.gate)
+        config = ClassifierConfig()
+        config.execution.result_policy = RESULT_POLICY_SEPARATE
+        config.execution.batch_subdir = True
+        folder = "2026-12-11_1430_hevc_cq22"
+        os.makedirs(os.path.join(self.root, "_인코딩결과", folder))
+
+        with mock.patch(
+            "src.service.encode.encode_job.batch_subdir_for", return_value=folder
+        ):
+            batch_id = controller.start(config, self._target(), self.root, self.root)
+
+        assert batch_id is not None
+        stored = json.loads(self.history.list_open_batches()[0].settings_json)
+        self.assertEqual(stored["batch_dirname"], folder + "_2")
+        self.assertEqual(stored["name_conflict"], "skip")
+        self.gate.set()
+        controller.shutdown()
 
     def test_runner_exception_is_reported_in_finished_item(self) -> None:
         """실행기가 예외로 끝나면 종료 항목의 오류 문자열로 전달되고 실행 상태는 풀림"""

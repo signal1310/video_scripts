@@ -10,7 +10,6 @@ from src.core.config import (
     CONTAINER_POLICY_MP4,
     NAME_CONFLICT_NUMBER,
     NAME_CONFLICT_OVERWRITE,
-    NAME_CONFLICT_SETTINGS_SUBDIR,
     NAME_CONFLICT_SKIP,
     RESULT_POLICY_ARCHIVE,
     RESULT_POLICY_REPLACE,
@@ -84,9 +83,12 @@ TOOLTIP_NAME_CONFLICT: str = (
     "번호 붙여 저장: 파일 이름 뒤에 번호를 붙여 저장하며, 기존 파일은 덮어쓰지 않습니다. "
     "덮어쓰기: 별도 폴더에 저장 모드에서만 쓸 수 있으며, 인코딩을 마치고 검사를 통과한 뒤에만 기존 결과 "
     "파일을 교체합니다. 검사에서 떨어지면 기존 결과 파일과 원본을 그대로 둡니다. "
-    "설정별 하위 폴더에 저장: 별도 폴더에 저장 모드에서 출력 폴더 아래에 코덱과 품질값으로 된 하위 폴더를 "
-    "하나 더 만들어 설정이 다른 결과와 섞이지 않게 합니다. 같은 하위 폴더 안에 같은 이름이 있으면 번호를 "
-    "붙여 저장합니다. 원본 보관 폴더와 원본 파일은 어떤 선택에서도 덮어쓰지 않습니다."
+    "원본 보관 폴더와 원본 파일은 어떤 선택에서도 덮어쓰지 않습니다."
+)
+TOOLTIP_BATCH_SUBDIR: str = (
+    "별도 폴더에 저장할 때 출력 폴더 아래에 배치마다 새 하위 폴더를 만들어 이번 결과를 따로 모읍니다. "
+    "폴더 이름은 배치를 시작한 날짜와 시각, 코덱, 화질 기준값입니다. 이어서 인코딩하면 처음 정한 폴더를 "
+    "그대로 씁니다. 하위 폴더 안에서도 같은 이름이 있을 때의 선택을 따릅니다."
 )
 TOOLTIP_TEN_BIT_OUTPUT: str = (
     "8비트 색 영상을 HEVC나 AV1로 인코딩할 때 10비트 색으로 저장합니다. "
@@ -157,7 +159,10 @@ NAME_CONFLICT_CHOICES: tuple[tuple[str, str], ...] = (
     ("건너뜀 (기본)", NAME_CONFLICT_SKIP),
     ("번호 붙여 저장", NAME_CONFLICT_NUMBER),
     ("덮어쓰기 (별도 폴더만)", NAME_CONFLICT_OVERWRITE),
-    ("설정별 하위 폴더에 저장 (별도 폴더만)", NAME_CONFLICT_SETTINGS_SUBDIR),
+)
+BATCH_SUBDIR_CHOICES: tuple[tuple[str, bool], ...] = (
+    ("사용 안 함 (기본)", False),
+    ("사용", True),
 )
 # - 덮어쓰기 선택 시 색만이 아니라 경고 아이콘과 문구로 알리는 안내
 NAME_CONFLICT_OVERWRITE_WARNING: str = (

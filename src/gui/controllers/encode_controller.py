@@ -5,6 +5,7 @@
 """
 
 import logging
+import os
 import queue
 from collections.abc import Callable, Sequence
 from functools import partial
@@ -17,7 +18,13 @@ from src.core.models import VideoEvaluation
 from src.gui.controllers.encode_worker import BatchFinished, EncodeWorker, QueueItem, QueueSink, error_text
 from src.service.analysis_store import AnalysisStore
 from src.service.encode.encode_history import EncodeHistory
-from src.service.encode.encode_job import EncodeJob, EncodeSettings, create_batch, jobs_from_evaluations
+from src.service.encode.encode_job import (
+    EncodeJob,
+    EncodeSettings,
+    create_batch,
+    jobs_from_evaluations,
+    settings_with_batch_dirname,
+)
 from src.service.encode.encode_service import EncodeRunner
 from src.service.encode.encode_trace import size_text, trace
 
@@ -174,10 +181,12 @@ class EncodeController(QObject):
         root_spec: str,
         root_dir: str,
         *,
+        settings: EncodeSettings | None = None,
         scale_algorithm_for: Callable[[str], str] | None = None,
     ) -> int | None:
         """대상 판정으로 배치를 기록하고 워커를 시작. 대상이 없으면 기록하지 않고 None
 
+        - settings를 주면 그 사본을 그대로 씀(시작 창이 브리핑에 쓴 배치 하위 폴더 이름을 유지)
         - scale_algorithm_for는 영상별 축소 보간 방식을 파일명으로 묻는 함수. 없으면 전역 설정을 씀
         """
         if self.is_running:
@@ -195,7 +204,14 @@ class EncodeController(QObject):
         )
         if not jobs:
             return None
-        settings = EncodeSettings.from_config(config)
+        if settings is None:
+            settings = settings_with_batch_dirname(
+                EncodeSettings.from_config(config),
+                batch_subdir=config.execution.batch_subdir,
+                baseline_cq=config.encode.baseline_cq,
+                root_dirs=(job.root_dir for job in jobs),
+                exists=os.path.exists,
+            )
         batch_id = create_batch(self._history, settings, root_dir, jobs)
         self._trace_plan(batch_id, evaluations, jobs, config)
         self._launch(batch_id, settings)

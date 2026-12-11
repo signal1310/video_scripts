@@ -20,7 +20,6 @@ from unittest import mock
 from src.core import encoder_specs
 from src.core.config import (
     NAME_CONFLICT_OVERWRITE,
-    NAME_CONFLICT_SETTINGS_SUBDIR,
     RESULT_POLICY_ARCHIVE,
     RESULT_POLICY_REPLACE,
     RESULT_POLICY_SEPARATE,
@@ -485,35 +484,94 @@ class TestPlacementPolicies(_ServiceCase):
         self.assertEqual(os.path.getsize(path), SOURCE_BYTES)
         self.assertFalse(os.path.exists(existing + ".part"))
 
-    def test_settings_subdir_places_result_under_its_own_folder(self) -> None:
-        """설정별 하위 폴더 정책은 출력 폴더 아래 설정 하위 폴더에 결과를 둠"""
-        path = self._source()
-        item = self._run_one(
-            path,
-            self._settings(result_policy=RESULT_POLICY_SEPARATE, name_conflict=NAME_CONFLICT_SETTINGS_SUBDIR),
+    def test_batch_folder_holds_results_of_different_applied_quality(self) -> None:
+        """한 배치의 영상별 적용 품질값이 달라도 미리 정한 배치 폴더 하나에 결과를 모음"""
+        first = self._source("a.avi")
+        second = self._source("b.mkv")
+        settings = dataclasses.replace(
+            self._settings(result_policy=RESULT_POLICY_SEPARATE, container_policy="mp4"),
+            batch_dirname="2026-12-11_1430_h264_crf22",
         )
-        expected = os.path.join(self.root, "_인코딩결과", "h264_crf22", "clip.mp4")
-        self.assertIs(item.state, EncodeState.DONE)
-        self.assertEqual(item.output_path, expected)
-        self.assertGreaterEqual(os.path.getsize(expected), OUTPUT_BYTES)
-        self.assertLess(os.path.getsize(expected), SOURCE_BYTES)
+        jobs = [
+            dataclasses.replace(self._job(first), quality=22.0),
+            dataclasses.replace(self._job(second), quality=23.7),
+        ]
+        batch_id = create_batch(self.history, settings, self.root, jobs)
+        self._runner(settings).run(batch_id)
+        rows = {row.source_path: row for row in self.history.list_items(batch_id)}
+        self.assertEqual(
+            {rows[first].output_path, rows[second].output_path},
+            {
+                os.path.join(self.root, "_인코딩결과", "2026-12-11_1430_h264_crf22", "a.mp4"),
+                os.path.join(self.root, "_인코딩결과", "2026-12-11_1430_h264_crf22", "b.mp4"),
+            },
+        )
+        for row in rows.values():
+            self.assertIs(row.state, EncodeState.DONE)
+
+    def test_skip_policy_skips_a_second_result_with_the_same_name_in_the_batch_folder(self) -> None:
+        """배치 하위 폴더를 켜고 건너뜀을 고르면 폴더 안의 같은 이름 두 번째 결과는 건너뜀"""
+        path = self._source()
+        folder = os.path.join(self.root, "_인코딩결과", "2026-12-11_1430_h264_crf22")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "clip.mp4"), "wb") as handle:
+            handle.write(b"old")
+        settings = dataclasses.replace(
+            self._settings(result_policy=RESULT_POLICY_SEPARATE, name_conflict="skip"),
+            batch_dirname="2026-12-11_1430_h264_crf22",
+        )
+        item = self._run_one(path, settings)
+        self.assertIs(item.state, EncodeState.SKIPPED)
+        self.assertEqual(os.path.getsize(os.path.join(folder, "clip.mp4")), 3)
         self.assertEqual(os.path.getsize(path), SOURCE_BYTES)
 
-    def test_settings_subdir_numbers_within_the_same_subfolder(self) -> None:
-        """같은 설정 하위 폴더에 같은 이름이 있으면 덮어쓰지 않고 번호를 붙임"""
-        path = self._source()
-        os.makedirs(os.path.join(self.root, "_인코딩결과", "h264_crf22"))
-        existing = os.path.join(self.root, "_인코딩결과", "h264_crf22", "clip.mp4")
-        with open(existing, "wb") as handle:
-            handle.write(b"old")
-        item = self._run_one(
-            path,
-            self._settings(result_policy=RESULT_POLICY_SEPARATE, name_conflict=NAME_CONFLICT_SETTINGS_SUBDIR),
+    def test_replace_policy_ignores_the_batch_folder_name(self) -> None:
+        """원본 교체에서는 배치 하위 폴더 이름이 있어도 하위 폴더를 만들지 않음"""
+        path = self._source("clip.avi")
+        settings = dataclasses.replace(
+            self._settings(result_policy=RESULT_POLICY_REPLACE, container_policy="mp4"),
+            batch_dirname="2026-12-11_1430_h264_crf22",
         )
-        numbered = os.path.join(self.root, "_인코딩결과", "h264_crf22", "clip (1).mp4")
+        item = self._run_one(path, settings)
         self.assertIs(item.state, EncodeState.DONE)
-        self.assertEqual(item.output_path, numbered)
-        self.assertEqual(os.path.getsize(existing), 3)
+        self.assertEqual(item.output_path, os.path.join(self.root, "clip.mp4"))
+        self.assertFalse(os.path.exists(os.path.join(self.root, "_인코딩결과")))
+
+    def test_resumed_batch_keeps_the_stored_folder(self) -> None:
+        """이어서 인코딩은 기록에 저장된 배치 폴더 이름을 그대로 씀(시각, 설정이 바뀌어도 같음)"""
+        path = self._source()
+        saved = dataclasses.replace(
+            self._settings(result_policy=RESULT_POLICY_SEPARATE),
+            batch_dirname="2026-12-11_1430_h264_crf22",
+        )
+        batch_id = create_batch(self.history, saved, self.root, [self._job(path)])
+        resumed = EncodeSettings.from_json(saved.to_json())
+        self._runner(resumed).run(batch_id)
+        item = self.history.list_items(batch_id)[0]
+        self.assertIs(item.state, EncodeState.DONE)
+        self.assertEqual(
+            item.output_path,
+            os.path.join(self.root, "_인코딩결과", "2026-12-11_1430_h264_crf22", "clip.mp4"),
+        )
+
+    def test_legacy_batch_settings_save_directly_under_the_output_folder(self) -> None:
+        """배치 폴더 키가 없던 기록(설정별 하위 폴더 포함)은 출력 폴더 바로 아래에 결과를 둠"""
+        for name_conflict in ("skip", "settings_subdir"):
+            with self.subTest(name_conflict=name_conflict):
+                path = self._source(f"{name_conflict}.mp4")
+                payload = json.loads(
+                    self._settings(result_policy=RESULT_POLICY_SEPARATE, name_conflict=name_conflict).to_json()
+                )
+                payload.pop("batch_dirname", None)
+                settings = EncodeSettings.from_json(json.dumps(payload))
+                batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+                self._runner(settings).run(batch_id)
+                item = self.history.list_items(batch_id)[0]
+                self.assertIs(item.state, EncodeState.DONE)
+                self.assertEqual(
+                    item.output_path,
+                    os.path.join(self.root, "_인코딩결과", f"{name_conflict}.mp4"),
+                )
 
     def test_archive_policy_with_overwrite_value_still_fails_on_archive_conflict(self) -> None:
         """원본 보관 후 교체에서 덮어쓰기 값을 골라도 원본 보관 폴더는 덮어쓰지 않음"""

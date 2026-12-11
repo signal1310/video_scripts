@@ -14,7 +14,6 @@ from src.core.config import (
     DEFAULT_THRESHOLDS,
     NAME_CONFLICT_NUMBER,
     NAME_CONFLICT_OVERWRITE,
-    NAME_CONFLICT_SETTINGS_SUBDIR,
     NAME_CONFLICT_SKIP,
     RESULT_POLICY_SEPARATE,
     ClassifierConfig,
@@ -532,16 +531,11 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
                         NAME_CONFLICT_SKIP,
                         NAME_CONFLICT_NUMBER,
                         NAME_CONFLICT_OVERWRITE,
-                        NAME_CONFLICT_SETTINGS_SUBDIR,
                     ],
                 )
                 self.assertEqual(
                     combo.itemText(combo.findData(NAME_CONFLICT_OVERWRITE)),
                     "덮어쓰기 (별도 폴더만)",
-                )
-                self.assertEqual(
-                    combo.itemText(combo.findData(NAME_CONFLICT_SETTINGS_SUBDIR)),
-                    "설정별 하위 폴더에 저장 (별도 폴더만)",
                 )
                 # - 기본값에서는 경고 영역이 숨겨져 있음
                 self.assertTrue(panel.warning_name_conflict.isHidden())
@@ -562,40 +556,36 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
                 )
                 self.assertFalse(panel.lbl_name_conflict_warning_icon.pixmap().isNull())
 
-                combo.setCurrentIndex(combo.findData(NAME_CONFLICT_SETTINGS_SUBDIR))
+                combo.setCurrentIndex(combo.findData(NAME_CONFLICT_NUMBER))
                 _APP.processEvents()
                 self.assertTrue(panel.warning_name_conflict.isHidden())
 
-                for policy in (NAME_CONFLICT_OVERWRITE, NAME_CONFLICT_SETTINGS_SUBDIR):
-                    with self.subTest(policy=policy):
-                        combo.setCurrentIndex(combo.findData(policy))
-                        _APP.processEvents()
-                        self.assertEqual(load_app_state().execution.name_conflict, policy)
-                        reopened = SettingsDialog(current_root_dir=tmpdir)
-                        reopened.show()
-                        _APP.processEvents()
-                        try:
-                            restored = reopened.execution_panel.combo_name_conflict
-                            self.assertEqual(restored.currentData(), policy)
-                        finally:
-                            reopened.close()
+                combo.setCurrentIndex(combo.findData(NAME_CONFLICT_OVERWRITE))
+                _APP.processEvents()
+                self.assertEqual(load_app_state().execution.name_conflict, NAME_CONFLICT_OVERWRITE)
+                reopened = SettingsDialog(current_root_dir=tmpdir)
+                reopened.show()
+                _APP.processEvents()
+                try:
+                    restored = reopened.execution_panel.combo_name_conflict
+                    self.assertEqual(restored.currentData(), NAME_CONFLICT_OVERWRITE)
+                finally:
+                    reopened.close()
 
 
-    def test_name_conflict_row_stacks_title_when_the_widest_choice_does_not_fit(self) -> None:
-        """가장 긴 선택지를 골라도 지원 최소 폭에서 제목이 짧은 여러 줄로 쪼개지지 않고 컨트롤 위 줄로 올라감을 검증"""
+    def test_name_conflict_row_keeps_one_line_with_the_widest_choice(self) -> None:
+        """가장 긴 선택지를 골라도 제목이 여러 줄로 쪼개지지 않고 컨트롤과 같은 줄에 남음을 검증"""
         dialog, _root, _path = self._isolated_dialog()
         dialog.set_active_tab(SettingsDialog.TAB_EXECUTION)
-        assert dialog.execution_panel.section_advanced is not None
-        dialog.execution_panel.section_advanced.set_expanded(True)
         dialog.show()
         _APP.processEvents()
         panel = dialog.execution_panel
         row = panel.rows["execution.name_conflict"]
         combo = panel.combo_name_conflict
-        combo.setCurrentIndex(combo.findData(NAME_CONFLICT_SETTINGS_SUBDIR))
+        combo.setCurrentIndex(combo.findData(NAME_CONFLICT_OVERWRITE))
         _APP.processEvents()
         line_height = row.lbl_title.fontMetrics().height()
-        self.assertEqual(combo.currentText(), "설정별 하위 폴더에 저장 (별도 폴더만)")
+        self.assertEqual(combo.currentText(), "덮어쓰기 (별도 폴더만)")
 
         def assert_single_line_title(width: int) -> None:
             dialog.resize(width, 620)
@@ -637,11 +627,11 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
         self.assertGreater(editor_origin.x(), row.lbl_title.geometry().right())
         self.assertLessEqual(abs(editor_origin.y() - row.lbl_title.geometry().top()), line_height)
 
-        # - 지원 최소 폭에서는 제목이 컨트롤 위 줄로 올라가고 제목은 왼쪽, 컨트롤은 오른쪽 끝에 붙음
+        # - 지원 최소 폭에서도 제목은 왼쪽, 컨트롤은 같은 줄 오른쪽 끝에 붙음
         assert_single_line_title(460)
-        stacked_origin = row.editor.mapTo(row, QPoint(0, 0))
-        self.assertGreater(stacked_origin.y(), row.lbl_title.geometry().bottom())
-        self.assertLess(row.lbl_title.geometry().left(), stacked_origin.x())
+        inline_origin = row.editor.mapTo(row, QPoint(0, 0))
+        self.assertGreater(inline_origin.x(), row.lbl_title.geometry().right())
+        self.assertLessEqual(abs(inline_origin.y() - row.lbl_title.geometry().top()), line_height)
         ctrl_parent = row.editor.parentWidget()
         assert ctrl_parent is not None
         self.assertEqual(row.btn_reset.geometry().right(), ctrl_parent.width() - 1)
@@ -653,7 +643,6 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
             NAME_CONFLICT_SKIP,
             NAME_CONFLICT_NUMBER,
             NAME_CONFLICT_OVERWRITE,
-            NAME_CONFLICT_SETTINGS_SUBDIR,
         ):
             with self.subTest(policy=policy):
                 combo.setCurrentIndex(combo.findData(policy))
@@ -670,8 +659,8 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
             row.btn_reset.focusPolicy(), Qt.FocusPolicy.NoFocus
         )
 
-    def test_stacked_name_conflict_controls_align_to_the_right_edge_like_siblings(self) -> None:
-        """두 줄 배치에서도 복원 버튼과 에디터가 같은 카드의 다른 행처럼 컨트롤 영역 오른쪽 끝에 붙음을 검증"""
+    def test_name_conflict_controls_align_to_the_right_edge_like_siblings(self) -> None:
+        """같은 이름 행의 복원 버튼과 에디터가 같은 카드의 다른 행처럼 컨트롤 영역 오른쪽 끝에 붙음을 검증"""
         dialog, _root, _path = self._isolated_dialog()
         dialog.set_active_tab(SettingsDialog.TAB_EXECUTION)
         assert dialog.execution_panel.section_advanced is not None
@@ -689,11 +678,10 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
             assert parent is not None
             return parent
 
-        # - 두 줄 배치이므로 제목은 윗줄 왼쪽, 컨트롤 영역은 행 전체 폭을 씀
-        self.assertGreater(row.editor.mapTo(row, QPoint(0, 0)).y(), row.lbl_title.geometry().bottom())
-        self.assertGreater(ctrl_parent(row).width(), ctrl_parent(sibling).width())
+        # - 제목과 컨트롤이 같은 줄에 놓이고, 컨트롤 영역은 행 폭을 그대로 씀
+        self.assertGreater(row.editor.mapTo(row, QPoint(0, 0)).x(), row.lbl_title.geometry().right())
 
-        for policy in (NAME_CONFLICT_SETTINGS_SUBDIR, NAME_CONFLICT_SKIP):
+        for policy in (NAME_CONFLICT_OVERWRITE, NAME_CONFLICT_SKIP):
             with self.subTest(policy=policy):
                 combo.setCurrentIndex(combo.findData(policy))
                 _APP.processEvents()

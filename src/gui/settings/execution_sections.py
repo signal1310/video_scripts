@@ -53,6 +53,7 @@ from src.gui.settings.execution_status import (
 )
 from src.gui.settings.execution_texts import (
     AFTER_COMPLETE_CHOICES,
+    BATCH_SUBDIR_CHOICES,
     CONTAINER_CHOICES,
     KEEP_ENCODE_DESIGNATION_CHOICES,
     NAME_CONFLICT_CHOICES,
@@ -65,6 +66,7 @@ from src.gui.settings.execution_texts import (
     TEN_BIT_OUTPUT_CHOICES,
     TOOLTIP_AFTER_COMPLETE,
     TOOLTIP_ARCHIVE_DIR,
+    TOOLTIP_BATCH_SUBDIR,
     TOOLTIP_CODEC,
     TOOLTIP_CONCURRENT,
     TOOLTIP_FFMPEG,
@@ -126,6 +128,7 @@ _CARD_FFMPEG_TITLE: str = "FFmpeg / FFprobe 경로"
 _CARD_AUTO_TITLE: str = "자동 품질 조절 및 중단 기준"
 _CARD_DETAIL_TITLE: str = "실행 및 파일 세부"
 _TAG_NAME_KEY: str = "execution.encode_tag_name"
+_BATCH_SUBDIR_KEY: str = "execution.batch_subdir"
 _NAME_CONFLICT_KEY: str = "execution.name_conflict"
 _NAME_CONFLICT_WARNING_ICON: str = "alert-triangle"
 _NAME_CONFLICT_WARNING_SIZE: int = 16
@@ -297,6 +300,19 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             self.rows, card_result, ExecutionConfig, "output_dirname", "별도 출력 폴더 이름",
             TOOLTIP_OUTPUT_DIR, width=_TEXT_EDIT_WIDTH, row_key=_OUTPUT_KEY,
         )
+        self.combo_batch_subdir = make_combo_row(
+            self.rows, card_result, ExecutionConfig, "batch_subdir", "배치별 하위 폴더",
+            TOOLTIP_BATCH_SUBDIR, BATCH_SUBDIR_CHOICES, row_key=_BATCH_SUBDIR_KEY,
+        )
+        self.combo_name_conflict = make_combo_row(
+            self.rows, card_result, ExecutionConfig, "name_conflict", "같은 이름이 있을 때",
+            TOOLTIP_NAME_CONFLICT, NAME_CONFLICT_CHOICES, row_key=_NAME_CONFLICT_KEY,
+        )
+        self.rows[_NAME_CONFLICT_KEY].enable_stacked_title()
+        self.warning_name_conflict, self.lbl_name_conflict_warning_icon, self.lbl_name_conflict_warning = (
+            self._build_name_conflict_warning(card_result)
+        )
+        card_result.add_row(self.warning_name_conflict)
         self.combo_container = make_combo_row(
             self.rows, card_result, ExecutionConfig, "container_policy", "출력 형식", "",
             CONTAINER_CHOICES, row_key=_CONTAINER_KEY,
@@ -376,15 +392,6 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             self.rows, card_detail, ExecutionConfig, "process_priority", "인코딩 우선순위",
             TOOLTIP_PRIORITY, PRIORITY_CHOICES, row_key="execution.process_priority",
         )
-        self.combo_name_conflict = make_combo_row(
-            self.rows, card_detail, ExecutionConfig, "name_conflict", "같은 이름이 있을 때",
-            TOOLTIP_NAME_CONFLICT, NAME_CONFLICT_CHOICES, row_key=_NAME_CONFLICT_KEY,
-        )
-        self.rows[_NAME_CONFLICT_KEY].enable_stacked_title()
-        self.warning_name_conflict, self.lbl_name_conflict_warning_icon, self.lbl_name_conflict_warning = (
-            self._build_name_conflict_warning(card_detail)
-        )
-        card_detail.add_row(self.warning_name_conflict)
         self.edit_tag_name = make_text_row(
             self.rows, card_detail, ExecutionConfig, "encode_tag_name", "인코딩 태그 이름",
             TOOLTIP_TAG_NAME, width=_TEXT_EDIT_WIDTH, row_key=_TAG_NAME_KEY,
@@ -547,6 +554,7 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             _select_data(self.combo_result_policy, cfg.result_policy)
             self.edit_archive_dir.setText(cfg.archive_dirname)
             self.edit_output_dir.setText(cfg.output_dirname)
+            _select_data(self.combo_batch_subdir, cfg.batch_subdir)
             _select_data(self.combo_container, cfg.container_policy)
             _select_data(self.combo_ten_bit_output, cfg.ten_bit_output)
             self.spin_concurrent.setValue(cfg.concurrent_jobs)
@@ -584,6 +592,7 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             or str(resolve_field_default(ExecutionConfig, "archive_dirname")),
             output_dirname=self.edit_output_dir.text().strip()
             or str(resolve_field_default(ExecutionConfig, "output_dirname")),
+            batch_subdir=bool(self.combo_batch_subdir.currentData()),
             container_policy=str(self.combo_container.currentData()),
             ten_bit_output=bool(self.combo_ten_bit_output.currentData()),
             concurrent_jobs=self.spin_concurrent.value(),
@@ -769,15 +778,24 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
         self._on_row_changed()
 
     def _refresh_result_rows(self) -> None:
-        """결과 파일 처리 방식에 쓰는 폴더 이름 행만 보여 줌(원본 교체는 폴더 이름이 필요 없음)"""
+        """결과 파일 처리 방식에 쓰는 폴더 이름 행만 보여 줌(원본 교체는 폴더 이름이 필요 없음)
+
+        - 배치별 하위 폴더는 별도 폴더에 저장일 때만 뜻이 있으므로 그때만 보임
+        - 같은 이름이 있을 때는 모든 방식에서 쓰이므로 항상 보임
+        """
         policy = str(self.combo_result_policy.currentData())
         archive_visible = policy == RESULT_POLICY_ARCHIVE
         output_visible = policy == RESULT_POLICY_SEPARATE
         self.rows[_ARCHIVE_KEY].setVisible(archive_visible)
         self.rows[_OUTPUT_KEY].setVisible(output_visible)
+        self.rows[_BATCH_SUBDIR_KEY].setVisible(output_visible)
         self._policy_hidden = {
             key
-            for key, visible in ((_ARCHIVE_KEY, archive_visible), (_OUTPUT_KEY, output_visible))
+            for key, visible in (
+                (_ARCHIVE_KEY, archive_visible),
+                (_OUTPUT_KEY, output_visible),
+                (_BATCH_SUBDIR_KEY, output_visible),
+            )
             if not visible
         }
 

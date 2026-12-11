@@ -1,5 +1,6 @@
 """인코딩 작업 입력(encode_job)의 설정 사본 왕복과 작업 직렬화 단위 테스트"""
 
+import dataclasses
 import json
 import os
 import tempfile
@@ -7,7 +8,7 @@ import unittest
 from unittest import mock
 
 from src.core import encoder_specs
-from src.core.config import BitrateModelConfig, ClassifierConfig, EncodeConfig
+from src.core.config import RESULT_POLICY_SEPARATE, BitrateModelConfig, ClassifierConfig, EncodeConfig
 from src.core.encode.encode_gate import GatePurpose
 from src.core.encode.stream_layout import parse_stream_layout
 from src.core.encode_tag import ENCODE_TAG_MODE_HIDDEN
@@ -31,6 +32,7 @@ from src.service.encode.encode_job import (
     job_from_json,
     job_to_json,
     jobs_from_evaluations,
+    settings_with_batch_dirname,
 )
 from src.service.encode.encode_tag_io import build_tagged_plan
 from tests._factories import make_eval, make_video
@@ -100,6 +102,40 @@ class TestEncodeSettingsSnapshot(unittest.TestCase):
                         output_path="/root/clip.mp4", layout=layout,
                     ),
                 )
+
+    def test_from_json_drops_a_batch_dirname_that_leaves_the_output_folder(self) -> None:
+        """기록의 배치 하위 폴더 이름이 출력 폴더 바로 아래 한 단계 이름이 아니면 빈 값으로 읽는지 검증"""
+        payload = json.loads(EncodeSettings.from_config(ClassifierConfig()).to_json())
+        payload["batch_dirname"] = "2026-12-11_1430_hevc_cq22"
+        self.assertEqual(
+            EncodeSettings.from_json(json.dumps(payload)).batch_dirname, "2026-12-11_1430_hevc_cq22"
+        )
+        for value in ("..\\..\\x", "../x", "..", ".", "C:\\work\\out", "/root/out", "a/b", "a\\b", ""):
+            with self.subTest(batch_dirname=value):
+                payload["batch_dirname"] = value
+                self.assertEqual(EncodeSettings.from_json(json.dumps(payload)).batch_dirname, "")
+
+    def test_settings_with_batch_dirname_keeps_a_single_folder_name(self) -> None:
+        """별도 폴더 + 배치별 하위 폴더일 때만 폴더 이름을 넣고, 이미 있으면 번호를 붙이는지 검증"""
+        settings = EncodeSettings.from_config(ClassifierConfig())
+        separate = dataclasses.replace(settings, result_policy=RESULT_POLICY_SEPARATE)
+        folder = "2026-12-11_1430_hevc_cq22"
+        with mock.patch("src.service.encode.encode_job.batch_subdir_for", return_value=folder):
+            resolved = settings_with_batch_dirname(
+                separate, batch_subdir=True, baseline_cq=22.0, root_dirs=["/root"],
+                exists=lambda path: not path.endswith("_2"),
+            )
+            option_off = settings_with_batch_dirname(
+                separate, batch_subdir=False, baseline_cq=22.0, root_dirs=["/root"],
+                exists=lambda _path: False,
+            )
+            other_policy = settings_with_batch_dirname(
+                settings, batch_subdir=True, baseline_cq=22.0, root_dirs=["/root"],
+                exists=lambda _path: False,
+            )
+        self.assertEqual(resolved.batch_dirname, folder + "_2")
+        self.assertIs(option_off, separate)
+        self.assertIs(other_policy, settings)
 
     def test_from_config_copies_coefficient_settings(self) -> None:
         """품질값 자동 조절 한도와 중단 기준이 배치 설정 사본에 함께 담김을 검증"""
@@ -178,6 +214,26 @@ class TestEncodeSettingsSnapshot(unittest.TestCase):
             settings = EncodeSettings.from_config(ClassifierConfig())
         self.assertEqual(settings.args_revision, 3)
         self.assertEqual(json.loads(settings.to_json())["args_revision"], 3)
+
+    def test_batch_dirname_round_trips_and_legacy_json_saves_directly(self) -> None:
+        """배치 폴더 이름이 설정 사본을 왕복하고, 이름이 없는 옛 기록은 출력 폴더에 바로 저장함"""
+        settings = dataclasses.replace(
+            EncodeSettings.from_config(ClassifierConfig()), batch_dirname="2026-12-11_1430_hevc_cq22"
+        )
+        self.assertEqual(EncodeSettings.from_json(settings.to_json()), settings)
+
+        payload = json.loads(settings.to_json())
+        del payload["batch_dirname"]
+        self.assertEqual(EncodeSettings.from_json(json.dumps(payload)).batch_dirname, "")
+
+    def test_legacy_settings_subdir_batch_json_loads_as_number_without_a_folder(self) -> None:
+        """이전 배치 기록의 설정별 하위 폴더 선택은 번호 규칙으로 읽고 배치 폴더를 쓰지 않음"""
+        payload = json.loads(EncodeSettings.from_config(ClassifierConfig()).to_json())
+        payload["name_conflict"] = "settings_subdir"
+        payload.pop("batch_dirname", None)
+        restored = EncodeSettings.from_json(json.dumps(payload))
+        self.assertEqual(restored.name_conflict, "number")
+        self.assertEqual(restored.batch_dirname, "")
 
 
 class TestEncodeJobSerialization(unittest.TestCase):

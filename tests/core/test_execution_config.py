@@ -78,15 +78,22 @@ class TestExecutionConfig(unittest.TestCase):
         self.assertEqual(restored.execution.encode_tag_name, "my_tag")
         self.assertEqual(restored.to_classifier_config().execution.concurrent_jobs, 2)
 
-    def test_new_name_conflict_policies_survive_state_json(self) -> None:
-        """덮어쓰기, 설정별 하위 폴더 선택도 설정 파일 저장과 복원을 거쳐 그대로 유지됨을 검증"""
-        for policy in ("overwrite", "settings_subdir"):
-            with self.subTest(policy=policy):
-                state = AppState()
-                state.execution = ExecutionConfig(name_conflict=policy)
-                text = strip_jsonc_comments(render_state_jsonc(state))
-                restored = parse_state_mapping(json.loads(text))
-                self.assertEqual(restored.execution.name_conflict, policy)
+    def test_legacy_subfolder_choice_survives_state_json(self) -> None:
+        """예전 설정 파일의 설정별 하위 폴더 선택이 배치별 하위 폴더 켬 + 번호 붙이기로 복원됨을 검증"""
+        state = AppState()
+        state.execution = ExecutionConfig(name_conflict="settings_subdir")
+        text = strip_jsonc_comments(render_state_jsonc(state))
+        restored = parse_state_mapping(json.loads(text))
+        self.assertEqual(restored.execution.name_conflict, "number")
+        self.assertTrue(restored.execution.batch_subdir)
+
+    def test_batch_subdir_survives_state_json(self) -> None:
+        """배치별 하위 폴더 선택이 설정 파일 저장과 복원을 거쳐 그대로 유지됨을 검증"""
+        state = AppState()
+        state.execution = ExecutionConfig(batch_subdir=True)
+        text = strip_jsonc_comments(render_state_jsonc(state))
+        restored = parse_state_mapping(json.loads(text))
+        self.assertTrue(restored.execution.batch_subdir)
 
 
 class TestConfiguredFfprobe(unittest.TestCase):

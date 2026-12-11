@@ -185,7 +185,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
     """설정 대화상자의 배치, 바인딩, 검색, 저장과 초기화 검증"""
 
     def test_rows_cover_every_setting_by_category(self) -> None:
-        """범주별 행이 71개 행(코어 69 설정 + GUI 3, 예상 출력 비트레이트 표시 행 포함, 해상도 높이는 너비 행에 합쳐짐)을 빠짐없이 덮는지 검증"""
+        """범주별 행이 72개 행(코어 70 설정 + 화면 전용 2행: 테마, 예상 출력 비트레이트)을 빠짐없이 덮는지 검증"""
         dialog, _root, _path = self._isolated_dialog()
 
         expected = {
@@ -194,7 +194,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             SettingsDialog.TAB_CRITERIA: _criteria_keys(),
             SettingsDialog.TAB_EXECUTION: _execution_keys(),
         }
-        self.assertEqual(len(dialog._rows), 71)
+        self.assertEqual(len(dialog._rows), 72)
         for page, keys in expected.items():
             with self.subTest(page=page):
                 actual = {key for key, row_page in dialog._row_pages.items() if row_page == page}
@@ -391,7 +391,9 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         """설정 창을 열 때 결과 파일 처리로 숨긴 폴더 이름 행이 곧바로 검색 조정자에 반영되는지 검증"""
         dialog, _root, _path = self._isolated_dialog()
         hidden = dialog.execution_panel.hidden_row_keys
-        self.assertEqual(hidden, frozenset({"execution.output_dirname"}))
+        self.assertEqual(
+            hidden, frozenset({"execution.output_dirname", "execution.batch_subdir"})
+        )
 
         dialog.search_edit.setText("폴더 이름")
         _APP.processEvents()
@@ -415,12 +417,34 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         )
         _APP.processEvents()
 
-        self.assertEqual(dialog.sidebar.btn_results.badge.text(), "1")
+        self.assertEqual(dialog.sidebar.btn_results.badge.text(), "2")
         self.assertTrue(dialog._rows["execution.archive_dirname"].isHidden())
         self.assertFalse(dialog._rows["execution.output_dirname"].isHidden())
+        self.assertFalse(dialog._rows["execution.batch_subdir"].isHidden())
+        buttons = dialog.results_view.findChildren(QPushButton)
+        self.assertEqual(len(buttons), 2)
+        labels = {button.text() for button in buttons}
+        self.assertIn("별도 출력 폴더 이름  (인코딩)", labels)
+        self.assertIn("배치별 하위 폴더  (인코딩)", labels)
+
+    def test_batch_subdir_row_follows_the_result_policy_during_search(self) -> None:
+        """검색 중에도 배치별 하위 폴더 행이 결과 파일 처리에 따라 결과에 나타나거나 빠지는지 검증"""
+        dialog, _root, _path = self._isolated_dialog()
+        dialog.search_edit.setText("배치별")
+        _APP.processEvents()
+        self.assertEqual(dialog.sidebar.btn_results.badge.text(), "0")
+        self.assertTrue(dialog._rows["execution.batch_subdir"].isHidden())
+
+        dialog.execution_panel.combo_result_policy.setCurrentIndex(
+            dialog.execution_panel.combo_result_policy.findData("separate_output")
+        )
+        _APP.processEvents()
+
+        self.assertEqual(dialog.sidebar.btn_results.badge.text(), "1")
+        self.assertFalse(dialog._rows["execution.batch_subdir"].isHidden())
         buttons = dialog.results_view.findChildren(QPushButton)
         self.assertEqual(len(buttons), 1)
-        self.assertIn("별도 출력 폴더 이름", buttons[0].text())
+        self.assertIn("배치별 하위 폴더", buttons[0].text())
 
     def test_settings_dialog_restores_the_shortcuts_category_after_restart(self) -> None:
         """단축키 범주를 보다 닫으면 앱 상태에 4가 저장되고 다시 열 때 그 범주로 복원되는지 검증"""

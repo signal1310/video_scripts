@@ -8,7 +8,6 @@ from unittest import mock
 from src.core.config import (
     NAME_CONFLICT_NUMBER,
     NAME_CONFLICT_OVERWRITE,
-    NAME_CONFLICT_SETTINGS_SUBDIR,
     RESULT_POLICY_ARCHIVE,
     RESULT_POLICY_REPLACE,
     RESULT_POLICY_SEPARATE,
@@ -87,7 +86,7 @@ class TestOverwriteGate(_PlacementCase):
         for policy in (RESULT_POLICY_ARCHIVE, RESULT_POLICY_REPLACE):
             with self.subTest(policy=policy):
                 self.assertFalse(overwrites_existing_result(policy, NAME_CONFLICT_OVERWRITE))
-        for name_conflict in (NAME_CONFLICT_NUMBER, NAME_CONFLICT_SETTINGS_SUBDIR, "skip", ""):
+        for name_conflict in (NAME_CONFLICT_NUMBER, "skip", ""):
             with self.subTest(name_conflict=name_conflict):
                 self.assertFalse(overwrites_existing_result(RESULT_POLICY_SEPARATE, name_conflict))
 

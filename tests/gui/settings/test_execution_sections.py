@@ -143,6 +143,7 @@ def _non_default_config() -> ExecutionConfig:
         after_complete="sleep",
         process_priority="below_normal",
         name_conflict=NAME_CONFLICT_SKIP,
+        batch_subdir=True,
         encode_tag_mode=ENCODE_TAG_MODE_HIDDEN,
         encode_tag_name="sample_tag",
         ten_bit_output=True,
@@ -176,10 +177,10 @@ class ExecutionTabPanelTests(GuiTestCase):
         )
 
     def test_rows_cover_every_execution_key_and_the_two_encode_keys(self) -> None:
-        """실행 설정 19개 필드마다 행이 있고, 목표 인코딩 방식, 기준 배속, 품질값 정밀 결정 행이 추가로 있는지 검증"""
+        """실행 설정 20개 필드마다 행이 있고, 목표 인코딩 방식, 기준 배속, 품질값 정밀 결정 행이 추가로 있는지 검증"""
         panel = self._panel()
         self.assertEqual(panel.row_keys, _EXECUTION_KEYS | _ENCODE_KEYS)
-        self.assertEqual(len(_EXECUTION_KEYS), 19)
+        self.assertEqual(len(_EXECUTION_KEYS), 20)
 
     def test_every_row_has_a_tooltip(self) -> None:
         """모든 설정 행에 세부 설명 툴팁이 있는지 검증"""
@@ -281,24 +282,55 @@ class ExecutionTabPanelTests(GuiTestCase):
         self.assertIn("비트맵 자막", row.desc)
 
     def test_folder_name_row_shows_only_the_one_in_use(self) -> None:
-        """결과 파일 처리 방식에 따라 쓰이는 폴더 이름 행만 보이고, 원본 교체에서는 두 행 모두 숨는지 검증"""
+        """결과 처리 방식에 따라 쓰이는 폴더 이름 행과 배치별 하위 폴더 행만 보이는지 검증"""
         panel = self._panel()
         hidden = lambda: panel.hidden_row_keys  # noqa: E731
 
         panel.combo_result_policy.setCurrentIndex(panel.combo_result_policy.findData(RESULT_POLICY_ARCHIVE))
         self.assertFalse(panel.rows["execution.archive_dirname"].isHidden())
         self.assertTrue(panel.rows["execution.output_dirname"].isHidden())
-        self.assertEqual(hidden(), {"execution.output_dirname"})
+        self.assertTrue(panel.rows["execution.batch_subdir"].isHidden())
+        self.assertFalse(panel.rows["execution.name_conflict"].isHidden())
+        self.assertEqual(
+            hidden(), {"execution.output_dirname", "execution.batch_subdir"}
+        )
 
         panel.combo_result_policy.setCurrentIndex(panel.combo_result_policy.findData(RESULT_POLICY_SEPARATE))
         self.assertTrue(panel.rows["execution.archive_dirname"].isHidden())
         self.assertFalse(panel.rows["execution.output_dirname"].isHidden())
+        self.assertFalse(panel.rows["execution.batch_subdir"].isHidden())
+        self.assertFalse(panel.rows["execution.name_conflict"].isHidden())
         self.assertEqual(hidden(), {"execution.archive_dirname"})
 
         panel.combo_result_policy.setCurrentIndex(panel.combo_result_policy.findData(RESULT_POLICY_REPLACE))
         self.assertTrue(panel.rows["execution.archive_dirname"].isHidden())
         self.assertTrue(panel.rows["execution.output_dirname"].isHidden())
-        self.assertEqual(hidden(), {"execution.archive_dirname", "execution.output_dirname"})
+        self.assertTrue(panel.rows["execution.batch_subdir"].isHidden())
+        self.assertFalse(panel.rows["execution.name_conflict"].isHidden())
+        self.assertEqual(
+            hidden(), {"execution.archive_dirname", "execution.output_dirname", "execution.batch_subdir"}
+        )
+
+    def test_batch_subdir_choices_load_and_save_as_a_boolean(self) -> None:
+        """배치별 하위 폴더 행의 선택지가 사용 안 함/사용이고, 켠 값이 저장·복원되는지 검증"""
+        panel = self._panel()
+        combo = panel.combo_batch_subdir
+        self.assertEqual(
+            [(combo.itemText(i), combo.itemData(i)) for i in range(combo.count())],
+            [("사용 안 함 (기본)", False), ("사용", True)],
+        )
+        self.assertFalse(panel.read().batch_subdir)
+
+        combo.setCurrentIndex(combo.findData(True))
+        self.assertTrue(panel.read().batch_subdir)
+
+        panel.load(ExecutionConfig(batch_subdir=True), EncodeConfig())
+        self.assertTrue(panel.read().batch_subdir)
+        self.assertEqual(combo.currentText(), "사용")
+
+        panel.rows["execution.batch_subdir"].reset_to_default()
+        self.assertFalse(panel.read().batch_subdir)
+        self.assertEqual(combo.currentText(), "사용 안 함 (기본)")
 
     def test_hints_follow_the_show_hints_setting(self) -> None:
         """쉬운 설명 보기 설정에 따라 인코딩 탭의 설명 줄이 켜지고 꺼지는지 검증"""
@@ -402,21 +434,45 @@ class ExecutionTabPanelTests(GuiTestCase):
         self.assertEqual(panel.spin_precise_time_budget.value(), 120.0)
         self.assertEqual(panel.read().precise_tune_time_budget_sec, 120.0)
 
-    def test_priority_and_name_conflict_are_in_the_advanced_section(self) -> None:
-        """인코딩 우선순위, 같은 이름, 태그 이름, FFmpeg 경로가 고급 설정 접이식 영역 안에 있는지 검증"""
+    def test_priority_and_tag_name_are_in_the_advanced_section(self) -> None:
+        """인코딩 우선순위, 태그 이름, FFmpeg 경로가 고급 설정 접이식 영역 안에 있고 같은 이름은 아닌지 검증"""
         panel = self._panel()
 
         for key in (
             "execution.process_priority",
-            "execution.name_conflict",
             "execution.encode_tag_name",
             "execution.ffmpeg_path",
         ):
             with self.subTest(key=key):
                 self.assertIsNotNone(_ancestor_of_type(panel.rows[key], CollapsibleSection))
-        self.assertIsNone(
-            _ancestor_of_type(panel.rows["execution.concurrent_jobs"], CollapsibleSection)
+        for key in ("execution.concurrent_jobs", "execution.name_conflict", "execution.batch_subdir"):
+            with self.subTest(key=key):
+                self.assertIsNone(_ancestor_of_type(panel.rows[key], CollapsibleSection))
+
+    def test_result_card_rows_keep_the_planned_order(self) -> None:
+        """결과 파일 카드 안에서 결과 처리, 폴더 이름, 배치별 하위 폴더, 같은 이름, 출력 형식, 지정 유지 순인지 검증"""
+        panel = self._panel()
+        card = _ancestor_of_type(panel.rows["execution.result_policy"], SettingsGroupCard)
+        assert isinstance(card, SettingsGroupCard)
+        self.assertEqual(card.title_text, "결과 파일")
+        order: list[str] = []
+        keys = (
+            "execution.result_policy",
+            "execution.archive_dirname",
+            "execution.output_dirname",
+            "execution.batch_subdir",
+            "execution.name_conflict",
+            "execution.container_policy",
+            "execution.keep_encode_designation_separate",
         )
+        for key in keys:
+            row_card = _ancestor_of_type(panel.rows[key], SettingsGroupCard)
+            self.assertIs(row_card, card, key)
+            order.append(key)
+        self.assertEqual(list(keys), order)
+        # - 카드가 실제로 붙인 행 순서도 같은지 확인(경고 영역은 행 사이에 끼어 있음)
+        positions = [card._rows.index(panel.rows[key]) for key in keys]
+        self.assertEqual(positions, sorted(positions))
 
     def test_usable_ffmpeg_shows_version_on_the_status_badge(self) -> None:
         """사용 가능한 FFmpeg는 상태 배지에 확인한 버전과 VMAF 지원 여부를 보여 주는지 검증"""

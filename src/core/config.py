@@ -455,12 +455,12 @@ NAME_CONFLICT_SKIP: str = "skip"
 NAME_CONFLICT_NUMBER: str = "number"
 # - 별도 폴더에 저장 결과에만 쓰는 정책. 다른 결과 처리 방식에서는 같은 이름 처리에 number 규칙을 씀
 NAME_CONFLICT_OVERWRITE: str = "overwrite"
+# - 예전 선택값. 저장된 설정과 작업 기록을 읽을 때만 알아보고 새 선택지로는 쓰지 않음
 NAME_CONFLICT_SETTINGS_SUBDIR: str = "settings_subdir"
 VALID_NAME_CONFLICT_POLICIES: tuple[str, ...] = (
     NAME_CONFLICT_SKIP,
     NAME_CONFLICT_NUMBER,
     NAME_CONFLICT_OVERWRITE,
-    NAME_CONFLICT_SETTINGS_SUBDIR,
 )
 DEFAULT_PROCESS_PRIORITY: str = "normal"
 DEFAULT_NAME_CONFLICT_POLICY: str = NAME_CONFLICT_SKIP
@@ -533,8 +533,13 @@ class ExecutionConfig:
         default=DEFAULT_NAME_CONFLICT_POLICY,
         metadata=setting_meta(
             '같은 이름의 파일이 있을 때: "skip"(건너뜀) | "number"(번호 붙여 저장) | '
-            '"overwrite"(별도 폴더 결과 덮어쓰기) | '
-            '"settings_subdir"(설정별 하위 폴더에 저장, 별도 폴더 전용)'
+            '"overwrite"(별도 폴더 결과 덮어쓰기)'
+        ),
+    )
+    batch_subdir: bool = field(
+        default=False,
+        metadata=setting_meta(
+            "별도 폴더에 저장할 때 출력 폴더 아래에 배치마다 새 하위 폴더를 만들어 이번 결과를 따로 모읍니다"
         ),
     )
     encode_tag_mode: str = field(
@@ -584,7 +589,7 @@ DEFAULT_DISPLAY = DisplayConfig()
 DEFAULT_CUI = CuiConfig()
 DEFAULT_DIAGNOSTICS = DiagnosticsConfig()
 
-# 분류기 핵심 세부 설정 항목 총 개수 (analysis 38 + display 10 + cui 1 + execution 19 + diagnostics 1)
+# 분류기 핵심 세부 설정 항목 총 개수 (analysis 38 + display 10 + cui 1 + execution 20 + diagnostics 1)
 CORE_SETTING_COUNT: int = (
     len(fields(ThresholdsConfig))
     + len(fields(SavingsConfig))
@@ -701,6 +706,10 @@ def _parse_execution_section(raw: Mapping[str, Any]) -> ExecutionConfig:
         parsed.after_complete = "none"
     if parsed.process_priority not in VALID_PROCESS_PRIORITIES:
         parsed.process_priority = DEFAULT_PROCESS_PRIORITY
+    if parsed.name_conflict == NAME_CONFLICT_SETTINGS_SUBDIR:
+        # - 예전 '설정별 하위 폴더에 저장' 선택은 배치별 하위 폴더를 켠 번호 규칙과 같았으므로 그 뜻으로 옮김
+        parsed.name_conflict = NAME_CONFLICT_NUMBER
+        parsed.batch_subdir = True
     if parsed.name_conflict not in VALID_NAME_CONFLICT_POLICIES:
         parsed.name_conflict = DEFAULT_NAME_CONFLICT_POLICY
     if parsed.encode_tag_mode not in VALID_ENCODE_TAG_MODES:

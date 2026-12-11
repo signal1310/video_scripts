@@ -508,6 +508,23 @@ class EncodeCoordinatorTests(unittest.TestCase):
         confirm.assert_called_once_with(1)
         start.assert_called_once()
 
+    def test_start_from_window_keeps_the_batch_folder_in_the_batch_settings(self) -> None:
+        """별도 폴더 + 배치별 하위 폴더면 브리핑과 시작이 같은 하위 폴더 이름을 쓰는지 검증"""
+        folder = "2026-12-11_1430_hevc_cq22"
+        self.config.execution.result_policy = RESULT_POLICY_SEPARATE
+        self.config.execution.batch_subdir = True
+        with mock.patch("src.service.encode.encode_job.batch_subdir_for", return_value=folder):
+            self.coordinator.start_from_menu()
+            window = self.coordinator._progress_window
+            assert window is not None
+            with mock.patch.object(EncodeController, "start", return_value=1) as start:
+                window._start_new_batch()
+        planned = start.call_args.kwargs["settings"]
+        self.assertEqual(planned.batch_dirname, folder)
+        self.assertIs(self.coordinator._batch_settings, planned)
+        assert window._summary._plan is not None
+        self.assertEqual(window._summary._plan.settings.batch_dirname, folder)
+
     def test_start_from_window_skips_the_overwrite_confirm_for_other_policies(self) -> None:
         """원본 교체나 다른 같은 이름 처리 정책에서는 덮어쓰기 확인을 띄우지 않음"""
         self.coordinator.start_from_menu()

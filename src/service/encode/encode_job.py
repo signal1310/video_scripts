@@ -14,6 +14,9 @@ from typing import Any
 from src.core import encoder_specs
 from src.core.config import (
     DEFAULT_PRECISE_QUALITY_MODE,
+    NAME_CONFLICT_NUMBER,
+    NAME_CONFLICT_SETTINGS_SUBDIR,
+    RESULT_POLICY_SEPARATE,
     BitrateModelConfig,
     ClassifierConfig,
     ExecutionConfig,
@@ -21,6 +24,7 @@ from src.core.config import (
 )
 from src.core.encode.encode_concurrency import resolve_concurrency
 from src.core.encode.encode_gate import GatePurpose, purpose_for_evaluation
+from src.core.encode.encode_paths import batch_subdir_for, unique_batch_subdir
 from src.core.encode.encode_progress import EARLY_STOP_MARGIN
 from src.core.encode.precise_tune_policy import should_precise_tune
 from src.core.encode.quality_tuning import SAMPLE_SAVING_DISCARD_FACTOR
@@ -87,6 +91,9 @@ class EncodeSettings:
     args_revision: int = 0
     # - 8비트 SDR 원본을 HEVC나 AV1 계열에서 10비트로 출력할지(배치 시작 시 설정 사본)
     ten_bit_output: bool = False
+    # - 이번 배치가 결과를 모을 하위 폴더 이름(별도 폴더에 저장 + 배치별 하위 폴더일 때).
+    #   배치 시작 때 한 번 정해 기록에 남기므로 이어서 인코딩해도 같은 폴더를 씀
+    batch_dirname: str = ""
 
     @classmethod
     def from_config(cls, config: ClassifierConfig) -> "EncodeSettings":
@@ -121,15 +128,26 @@ class EncodeSettings:
 
     @classmethod
     def from_json(cls, text: str) -> "EncodeSettings":
-        """작업 기록의 JSON에서 설정 사본을 복원"""
+        """작업 기록의 JSON에서 설정 사본을 복원
+
+        - 예전 '설정별 하위 폴더에 저장' 선택(name_conflict=settings_subdir)은 폴더 이름을 저장하지
+          않았으므로 번호 규칙으로 읽고 출력 폴더에 바로 저장하도록 함
+        - 배치 하위 폴더 이름은 한 단계 폴더 이름만 받음. 손상되거나 손으로 고친 기록이 결과를 출력
+          폴더 밖에 쓰지 않도록 구분자, 상위 참조, 드라이브 표기가 있으면 빈 값으로 읽음
+        """
         raw: dict[str, Any] = json.loads(text)
+        name_conflict = str(raw["name_conflict"])
+        batch_dirname = _valid_batch_dirname(raw.get("batch_dirname"))
+        if name_conflict == NAME_CONFLICT_SETTINGS_SUBDIR:
+            name_conflict = NAME_CONFLICT_NUMBER
+            batch_dirname = ""
         return cls(
             encoder=str(raw["encoder"]),
             container_policy=str(raw["container_policy"]),
             result_policy=str(raw["result_policy"]),
             archive_dirname=str(raw["archive_dirname"]),
             output_dirname=str(raw["output_dirname"]),
-            name_conflict=str(raw["name_conflict"]),
+            name_conflict=name_conflict,
             process_priority=str(raw["process_priority"]),
             ffmpeg_path=str(raw["ffmpeg_path"]),
             ffprobe_path=str(raw["ffprobe_path"]),
@@ -148,11 +166,51 @@ class EncodeSettings:
             precise_quality_mode=str(raw.get("precise_quality_mode", DEFAULT_PRECISE_QUALITY_MODE)),
             args_revision=int(raw.get("args_revision", 0)),
             ten_bit_output=bool(raw.get("ten_bit_output", False)),
+            batch_dirname=batch_dirname,
         )
 
     def to_json(self) -> str:
         """작업 기록에 저장할 JSON 문자열"""
         return json.dumps(dataclasses.asdict(self), ensure_ascii=False, sort_keys=True)
+
+
+def _valid_batch_dirname(value: object) -> str:
+    """기록 JSON의 배치 하위 폴더 이름. 출력 폴더 바로 아래 한 단계 이름이 아니면 빈 값"""
+    name = "" if value is None else str(value)
+    if not name or name in (".", ".."):
+        return ""
+    if os.path.isabs(name) or os.path.splitdrive(name)[0]:
+        return ""
+    if any(char in name for char in ("/", "\\", ":")):
+        return ""
+    return name
+
+
+def settings_with_batch_dirname(
+    settings: EncodeSettings,
+    *,
+    batch_subdir: bool,
+    baseline_cq: float,
+    root_dirs: Iterable[str],
+    exists: Callable[[str], bool],
+) -> EncodeSettings:
+    """별도 폴더에 저장 + 배치별 하위 폴더일 때 이번 배치의 하위 폴더 이름을 넣은 설정 사본
+
+    - 한 배치의 결과가 한 폴더에 모이도록 배치의 화질 기준값과 시작 시각으로 이름을 한 번만 정함
+    - 이미 있는 이름이면 unique_batch_subdir가 번호를 붙임
+    - 두 설정이 함께일 때만 폴더를 넣고, 그 밖에는 받은 설정을 그대로 돌려줌
+    """
+    if not batch_subdir or settings.result_policy != RESULT_POLICY_SEPARATE:
+        return settings
+    return dataclasses.replace(
+        settings,
+        batch_dirname=unique_batch_subdir(
+            batch_subdir_for(settings.encoder, baseline_cq),
+            settings.output_dirname,
+            root_dirs,
+            exists,
+        ),
+    )
 
 
 @dataclass(frozen=True, slots=True)

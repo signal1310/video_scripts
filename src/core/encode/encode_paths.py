@@ -5,12 +5,12 @@
 """
 
 import os
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable
+from datetime import datetime
 
 from src.core.config import (
     NAME_CONFLICT_NUMBER,
     NAME_CONFLICT_OVERWRITE,
-    NAME_CONFLICT_SETTINGS_SUBDIR,
     NAME_CONFLICT_SKIP,
     PREVIOUS_OUTPUT_DIRNAME,
     RESULT_POLICY_SEPARATE,
@@ -21,8 +21,10 @@ from src.core.encoder_specs import get_encode_codec_family, get_encoder_spec
 PART_SUFFIX: str = ".part"
 MAX_NUMBERED_CANDIDATES: int = 999
 CONTAINER_EXTENSIONS: dict[str, str] = {"mp4": ".mp4", "mkv": ".mkv", "mov": ".mov"}
-# - 인코더 정의에 품질 옵션이 없을 때 설정 하위 폴더 이름에 쓰는 기본 표식
+# - 인코더 정의에 품질 옵션이 없을 때 배치 하위 폴더 이름에 쓰는 기본 표식
 DEFAULT_QUALITY_TOKEN: str = "cq"
+# - 배치 하위 폴더 이름의 시작 시각 표기(로컬 시각)
+BATCH_DIRNAME_TIME_FORMAT: str = "%Y-%m-%d_%H%M"
 
 
 def excluded_folder_names(execution: ExecutionConfig) -> tuple[str, ...]:
@@ -51,18 +53,18 @@ def separate_output_path(
     root_dir: str,
     output_dirname: str,
     container: str,
-    settings_subdir: str = "",
+    batch_dirname: str = "",
 ) -> str:
     """작업 폴더 기준 상대 경로를 그대로 살린 별도 출력 폴더 경로
 
-    - settings_subdir가 있으면 출력 폴더 바로 아래에 그 이름의 하위 폴더를 한 단계 넣음
+    - batch_dirname이 있으면 출력 폴더 바로 아래에 그 이름의 하위 폴더를 한 단계 넣음
     """
     relative_dir, name = os.path.split(os.path.relpath(source_path, root_dir))
     stem = os.path.splitext(name)[0]
     return os.path.join(
         root_dir,
         output_dirname,
-        settings_subdir,
+        batch_dirname,
         relative_dir,
         stem + CONTAINER_EXTENSIONS[container],
     )
@@ -74,20 +76,38 @@ def _quality_token(quality: float) -> str:
     return text.replace(".", "p").replace("-", "m")
 
 
-def settings_subdir_for(encoder: str, quality: float) -> str:
-    """현재 인코딩 설정을 나타내는 하위 폴더 이름(예: hevc_cq22, h264_crf23)
+def batch_subdir_for(
+    encoder: str, baseline_cq: float, started_at: datetime | None = None
+) -> str:
+    """배치 결과를 모을 하위 폴더 이름(예: 2026-12-11_1430_hevc_cq22)
 
-    - 코덱 계열과 품질 옵션 이름, 품질값만 써서 같은 설정이면 항상 같은 이름이 되게 함
+    - 배치를 시작한 로컬 시각, 코덱 계열, 품질 옵션 이름과 배치 설정의 화질 기준값으로 만듦
+    - 영상별 적용 품질값이 저화질 보호로 달라도 한 배치의 결과가 한 폴더에 모이도록 기준값만 씀
     - 파일 이름에 쓸 수 없는 문자는 넣지 않음
-    - 폴더 이름은 계획 단계의 품질값으로 정해지고 임시 파일 경로도 그때 고정되므로, 이후 정밀
-      결정과 사전 예측이 품질값을 바꿔도 폴더 이름은 계획값을 그대로 가리킴
     """
+    started = datetime.now() if started_at is None else started_at
     family = get_encode_codec_family(encoder)
     spec = get_encoder_spec(encoder)
     prefix = DEFAULT_QUALITY_TOKEN
     if spec is not None and spec.quality_option:
         prefix = spec.quality_option.strip("-").split(":")[0] or DEFAULT_QUALITY_TOKEN
-    return f"{family}_{prefix}{_quality_token(quality)}"
+    return f"{started.strftime(BATCH_DIRNAME_TIME_FORMAT)}_{family}_{prefix}{_quality_token(baseline_cq)}"
+
+
+def unique_batch_subdir(
+    subdir: str,
+    output_dirname: str,
+    root_dirs: Iterable[str],
+    exists: Callable[[str], bool],
+) -> str:
+    """이번 배치가 쓸 하위 폴더 이름. 작업 폴더의 출력 폴더 아래에 같은 이름이 있으면 _2, _3을 붙임"""
+    roots = tuple(dict.fromkeys(root_dirs))
+    name = subdir
+    number = 2
+    while any(exists(os.path.join(root, output_dirname, name)) for root in roots):
+        name = f"{subdir}_{number}"
+        number += 1
+    return name
 
 
 def path_key(path: str) -> str:
@@ -134,33 +154,28 @@ def resolve_output_path(
     container: str,
     name_conflict: str,
     result_policy: str,
-    encoder: str,
-    quality: float,
+    batch_dirname: str = "",
     exists: Callable[[str], bool],
     reserved: Collection[str] = (),
 ) -> str | None:
     """같은 이름 처리 정책까지 반영한 결과 파일 최종 경로. 쓸 수 있는 경로가 없으면 None
 
-    - 덮어쓰기와 설정별 하위 폴더는 별도 폴더에 저장 결과 파일에만 적용하고, 다른 결과 처리
-      방식에서는 무시해 기존 번호 규칙으로 동작(원본 보관 폴더와 원본은 어떤 경우에도 덮어쓰지 않음)
-    - 설정별 하위 폴더 안에 같은 이름이 있으면 덮어쓰지 않고 번호를 붙임
+    - 덮어쓰기는 별도 폴더에 저장 결과 파일에만 적용하고, 다른 결과 처리 방식에서는 무시해 기존
+      번호 규칙으로 동작(원본 보관 폴더와 원본은 어떤 경우에도 덮어쓰지 않음)
+    - 배치 하위 폴더는 호출자가 정한 이름(batch_dirname)을 별도 폴더에 저장 결과에만 넣고, 그 안에도
+      같은 이름 처리 선택을 그대로 적용
     - 덮어쓰기는 이번 배치 전부터 있던 파일만 교체한다. reserved(이번 배치가 이미 쓴 경로 키)에
       든 경로는 번호 규칙으로 물러나 같은 배치의 다른 항목 결과를 지우지 않음
     - 덮어쓰기는 경로만 돌려주며, 실제 교체는 사후 게이트를 통과한 뒤 배치 단계가 함
     """
     effective = name_conflict
-    if result_policy != RESULT_POLICY_SEPARATE and effective in (
-        NAME_CONFLICT_OVERWRITE,
-        NAME_CONFLICT_SETTINGS_SUBDIR,
-    ):
-        effective = NAME_CONFLICT_NUMBER
-    subdir = ""
-    if effective == NAME_CONFLICT_SETTINGS_SUBDIR:
-        subdir = settings_subdir_for(encoder, quality)
-        effective = NAME_CONFLICT_NUMBER
+    if result_policy != RESULT_POLICY_SEPARATE:
+        batch_dirname = ""
+        if effective == NAME_CONFLICT_OVERWRITE:
+            effective = NAME_CONFLICT_NUMBER
     if result_policy == RESULT_POLICY_SEPARATE:
         candidate = separate_output_path(
-            source_path, root_dir, output_dirname, container, settings_subdir=subdir
+            source_path, root_dir, output_dirname, container, batch_dirname=batch_dirname
         )
     else:
         candidate = in_place_output_path(source_path, container)

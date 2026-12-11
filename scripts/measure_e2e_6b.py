@@ -61,6 +61,8 @@ PREEXISTING_BYTES: bytes = b"0123456789"
 CANCEL_AFTER_SEC: float = 3.0
 RESUME_TIMEOUT_SEC: float = 600.0
 DISK_USAGE_TARGET: str = "src.service.encode.encode_service.shutil.disk_usage"
+# - 별도 출력의 이름 충돌 행에서 쓰는 배치 하위 폴더 이름(시각 표기와 같은 모양, 실행 사이에 고정)
+BATCH_SUBDIR: str = "2026-01-01_0000_hevc_cq22"
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,7 +213,7 @@ def policy_rows(
 
 
 def computed_output_path(job: EncodeJob, batch_settings: EncodeSettings, container: str) -> str:
-    """같은 이름 정책을 반영하지 않은 기준 결과 경로(설정 하위 폴더만 적용)
+    """같은 이름 정책을 반영하지 않은 기준 결과 경로(배치 하위 폴더만 적용)
 
     - 실제 결과 경로를 정할 때와 같은 함수에 exists 미검출을 넣어 기준 후보를 얻음
     """
@@ -222,8 +224,7 @@ def computed_output_path(job: EncodeJob, batch_settings: EncodeSettings, contain
         container=container,
         name_conflict=batch_settings.name_conflict,
         result_policy=batch_settings.result_policy,
-        encoder=batch_settings.encoder,
-        quality=job.quality,
+        batch_dirname=batch_settings.batch_dirname,
         exists=lambda _path: False,
     ) or in_place_output_path(job.source_path, container)
 
@@ -234,10 +235,12 @@ def conflict_rows(
     job_factory: JobFactory = make_job,
     container: str = "mp4",
 ) -> list[dict[str, Any]]:
-    """결과 정책(별도 출력, 원본 보관) x 이름 충돌 정책 4종 행을 만듦
+    """결과 정책(별도 출력, 원본 보관) x 이름 충돌 정책 3종 행을 만듦
 
     - 배치 전에 별도 출력은 기준 결과 경로, 원본 보관은 보관 경로에 10바이트 파일을 미리 둠
     - 원본 경로에는 미리 두지 않음(원본 보관의 결과 경로가 원본 경로이므로 이름 충돌이 적용되지 않음)
+    - 별도 출력 행은 배치 하위 폴더를 켠 설정으로 실행해, 폴더가 한 단계 들어간 자리에서도 같은 이름
+      처리 정책이 적용되는지 확인
     """
     src = source_dir(work)
     base = work / WORK_SECTION / "conflicts"
@@ -254,6 +257,8 @@ def conflict_rows(
             source = folder / PLAIN_SOURCE
             digest_before = sha256(source)
             batch_settings = replace(settings(1), result_policy=policy, name_conflict=conflict)
+            if policy == RESULT_POLICY_SEPARATE:
+                batch_settings = replace(batch_settings, batch_dirname=BATCH_SUBDIR)
             job = job_factory(source, folder, GatePurpose.KEYFRAME_FIX)
             if policy == RESULT_POLICY_ARCHIVE:
                 preexisting = Path(archive_path_of(str(source), batch_settings.archive_dirname))

@@ -587,8 +587,7 @@ class EncodeRunner:
                 container=container,
                 name_conflict=settings.name_conflict,
                 result_policy=settings.result_policy,
-                encoder=settings.encoder,
-                quality=job.quality,
+                batch_dirname=settings.batch_dirname,
                 exists=os.path.exists,
                 reserved=self._batch_written,
             )

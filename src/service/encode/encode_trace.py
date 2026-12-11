@@ -246,12 +246,20 @@ class RemainingTrace(TraceThrottle):
         batch_rate: float | None,
         remaining: str,
         items: Mapping[str, tuple[float | None, float | None]],
+        work_rate: float | None = None,
+        busy: float | None = None,
+        scaled_rate: float | None = None,
+        tuning_left_sec: float | None = None,
+        raw_sec: float | None = None,
+        smooth_sec: float | None = None,
     ) -> None:
-        """경과, 진행 비율, 배치 속도, 화면 문구와 실행 중 영상별 속도/남은 초를 남김"""
+        """경과, 진행 비율, 작업 속도, busy, 보정 속도, 남은 정밀 결정, 원본/평활 남은 초와 영상별 속도/남은 초를 남김"""
         if not self.allow(clock()):
             return
         fields: dict[str, object] = {
             SEC_KEY: round(elapsed, 2), "fraction": fraction, "rate": batch_rate,
+            "work_rate": work_rate, "busy": busy, "scaled_rate": scaled_rate,
+            "tune_left": tuning_left_sec, "raw_sec": raw_sec, "smooth_sec": smooth_sec,
             "remaining": remaining,
         }
         for index, (path, (rate, remain)) in enumerate(items.items(), start=1):

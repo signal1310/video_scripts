@@ -19,6 +19,7 @@ from src.core.encode.encode_batch_book import EncodeBatchBook
 from src.core.encode.encode_discard_detail import STAGE_EARLY_STOP
 from src.core.encode.encode_impact import summarize_encode_impact
 from src.core.encode.encode_progress import ProgressSample
+from src.core.encode.encode_progress_estimate import VideoWork, work_fraction, work_plan_by_path
 from src.core.encode.encode_progress_values import DiscardRow, ResultRow
 from src.core.encode.encode_state import EncodeState
 from src.core.encode.encode_summary import brief_values, target_line
@@ -167,8 +168,8 @@ class _FakeMedia:
         self.compared.append(source)
 
 
-def _info(single_panel: bool = False) -> BatchInfo:
-    return BatchInfo(total=1, single_panel=single_panel, encoder_label="HEVC NVENC")
+def _info(single_panel: bool = False, workers: int = 1) -> BatchInfo:
+    return BatchInfo(total=1, single_panel=single_panel, encoder_label="HEVC NVENC", workers=workers)
 
 
 def _plan(path: str, *, result_policy: str = "archive_original", extra_path: str = "") -> EncodeStartPlan:
@@ -298,6 +299,56 @@ class EncodeProgressWindowTests(unittest.TestCase):
         names = [b.accessibleName() for b in self.window._results.action_buttons(0)]
         self.assertIn(EXPAND_ACCESSIBLE_NAME, names)
 
+    def test_batch_info_carries_the_worker_count(self) -> None:
+        """배치 정보의 동시 실행 슬롯 수와 정밀 결정 시간 예산이 남은 시간 추정기까지 전달됨"""
+        self.assertEqual(_info().workers, 1)
+        info = BatchInfo(
+            total=1, single_panel=False, encoder_label="HEVC NVENC", workers=3, tune_budget_sec=240.0
+        )
+        self.window.start_batch(self.jobs, info)
+        self.assertEqual(self.window._estimator._workers, 3)
+        self.assertEqual(self.window._estimator._tune_budget_sec, 240.0)
+
+    def test_work_rows_lifts_only_normal_completions_to_planned_duration(self) -> None:
+        """정상 완료와 교체 대기만 계획 길이로 올리고, 폐기와 실패는 도달한 위치를 그대로 둠"""
+        names = [_NAME, "b.mp4", "c.mp4", "d.mp4"]
+        jobs = jobs_from_evaluations([make_eval(video=make_video(filename=n)) for n in names], self.root)
+        paths = [job.source_path for job in jobs]
+        self.book.start(paths)
+        self.window.start_batch(
+            {job.source_path: job for job in jobs},
+            BatchInfo(total=len(jobs), single_panel=False, encoder_label="HEVC NVENC"),
+        )
+        for path in paths:
+            self.window._last_positions[path] = 15.0
+        self.book.apply(paths[0], EncodeState.DONE)
+        self.book.apply(paths[1], EncodeState.REPLACE_PENDING)
+        self.book.apply(paths[2], EncodeState.DISCARDED, EARLY_STOP_REASON)
+        self.book.apply(paths[3], EncodeState.FAILED, "오류")
+        row_paths, row_finished, row_positions = self.window._work_rows()
+        self.assertEqual(row_paths, paths)
+        self.assertEqual(row_finished, [True, True, True, True])
+        planned = self.window._plans[paths[0]][1]
+        self.assertEqual(row_positions, [planned, planned, 15.0, 15.0])
+
+    def test_item_cancelled_before_progress_leaves_the_remaining_work(self) -> None:
+        """진행 이벤트 전(정밀 결정 등)에 개별 중지로 대기로 돌아간 영상도 남은 작업에서 빠짐"""
+        names = [_NAME, "b.mp4"]
+        jobs = jobs_from_evaluations([make_eval(video=make_video(filename=n)) for n in names], self.root)
+        a_path, b_path = jobs[0].source_path, jobs[1].source_path
+        self.book.start([a_path, b_path])
+        self.window.start_batch(
+            {job.source_path: job for job in jobs},
+            BatchInfo(total=2, single_panel=False, encoder_label="HEVC NVENC"),
+        )
+        self.book.apply(a_path, EncodeState.RUNNING)
+        self.book.apply(b_path, EncodeState.RUNNING)
+        self.window._on_state(b_path, EncodeState.RUNNING)
+        self.book.apply(b_path, EncodeState.PENDING)
+        self.window._on_state(b_path, EncodeState.PENDING)
+        row_paths, _, _ = self.window._work_rows()
+        self.assertEqual(row_paths, [a_path])
+
     def test_overall_remaining_uses_running_progress_so_it_shrinks_as_the_encode_advances(self) -> None:
         """완료 항목이 없어도 진행 중 영상의 최근 속도로 전체 남은 시간을 추정하고, 진행이 늘면 남은 시간이 줄어듦"""
         self._start_running()
@@ -306,6 +357,23 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertEqual(self.window._remaining.text(), "남은 시간 00:40")
         self._feed_progress(self.job_path, 30.0, 30.0)
         self.assertEqual(self.window._remaining.text(), "남은 시간 00:30")
+
+    def test_batch_pause_keeps_the_remaining_time_and_leaves_paused_time_out(self) -> None:
+        """전체 일시중지 동안 남은 시간은 고정되고, 재개한 뒤에도 멈춘 구간이 속도를 깎지 않음"""
+        self._start_running()
+        self._feed_progress(self.job_path, 10.0, 10.0)
+        self._feed_progress(self.job_path, 20.0, 20.0)
+        self.assertEqual(self.window._remaining.text(), "남은 시간 00:40")
+        with mock.patch.object(self.window, "_now", return_value=20.0):
+            self.controller.pause_changed.emit(True)
+        for at_sec in (21.0, 23.0, 25.0):
+            with mock.patch.object(self.window, "_now", return_value=at_sec):
+                self.window._refresh_all()
+            self.assertEqual(self.window._remaining.text(), "남은 시간 00:40")
+        with mock.patch.object(self.window, "_now", return_value=25.0):
+            self.controller.pause_changed.emit(False)
+            self.window._refresh_all()
+        self.assertEqual(self.window._remaining.text(), "남은 시간 00:40")
 
     def test_remaining_time_lines_are_throttled_and_carry_the_numbers(self) -> None:
         """남은 시간 추적 줄이 5초에 한 번, 배치 번호와 경과, 비율, 영상별 속도와 남은 초를 남김"""
@@ -325,6 +393,12 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertIn("v1=a.mp4", lines[0])
         self.assertIn("v1_rate=", lines[0])
         self.assertIn("v1_remain=", lines[0])
+        self.assertIn("work_rate=", lines[1])
+        self.assertIn("busy=", lines[1])
+        self.assertIn("scaled_rate=", lines[1])
+        self.assertIn("tune_left=", lines[1])
+        self.assertIn("raw_sec=", lines[1])
+        self.assertIn("smooth_sec=", lines[1])
         self.assertIn("sec=20.00", lines[1])
 
     def test_second_batch_on_the_same_window_traces_remaining_time_again(self) -> None:
@@ -377,6 +451,38 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertEqual(self.window._overall_bar.value(), PROGRESS_STEPS)
         self.assertEqual(self.window._percent.text(), "100%")
 
+    def test_overall_bar_moves_by_work_share_not_by_length(self) -> None:
+        """1311초 저해상도 영상과 25초 4K 영상의 막대는 길이 비율이 아니라 작업량 비율을 따름"""
+        names = ("short_4k.mp4", "long_phone.mp4")
+        specs = ({"width": 3840, "height": 2160, "duration": 25.0}, {"width": 508, "height": 900, "duration": 1311.0})
+        evaluations = [make_eval(video=make_video(filename=name, **spec)) for name, spec in zip(names, specs, strict=True)]
+        for name in names:
+            with open(os.path.join(self.root, name), "wb") as handle:
+                handle.write(b"source")
+        jobs = jobs_from_evaluations(evaluations, self.root)
+        self.jobs = {job.source_path: job for job in jobs}
+        self.book.start(list(self.jobs))
+        self.window.start_batch(self.jobs, BatchInfo(total=2, single_panel=False, encoder_label="HEVC NVENC"))
+        self.window._last_positions[jobs[0].source_path] = 25.0
+        self.book.apply(jobs[0].source_path, EncodeState.DONE)
+        self.window._refresh_all()
+        plans = work_plan_by_path(
+            {
+                path: VideoWork(
+                    duration_sec=job.source_duration_sec,
+                    fps=job.fps,
+                    source_width=job.source_width,
+                    source_height=job.source_height,
+                )
+                for path, job in self.jobs.items()
+            }
+        )
+        fraction = work_fraction([plans[path] for path in self.jobs], [True, False], [0.0, 0.0])
+        assert fraction is not None
+        self.assertEqual(self.window._percent.text(), f"{round(fraction * 100)}%")
+        self.assertGreater(fraction, 0.2)
+        self.assertLess(25.0 / 1336.0, 0.05)
+
     def _resumed_four_item_batch(self) -> list[str]:
         """이전 실행에서 첫 영상이 끝나고 둘째 영상이 건너뛰어진 상태로 네 영상 배치를 다시 시작하고 대상 경로를 돌려줌"""
         names = ["a.mp4", "b.mp4", "c.mp4", "d.mp4"]
@@ -412,7 +518,7 @@ class EncodeProgressWindowTests(unittest.TestCase):
         _done, _skipped, running, _pending = self._resumed_four_item_batch()
         self._run_first_part_of_the_third_item(running)
         self.assertTrue(self.window._totals.speed_text().endswith("평균 0.80배"))
-        self.assertEqual(self.window._remaining.text(), "남은 시간 01:10")
+        self.assertEqual(self.window._remaining.text(), "남은 시간 01:14")
         self.assertEqual(self.window._percent.text(), "33%")
 
     def test_item_that_failed_before_encoding_changes_neither_speed_nor_remaining_time(self) -> None:
@@ -424,13 +530,13 @@ class EncodeProgressWindowTests(unittest.TestCase):
         _done, _skipped, running, pending = self._resumed_four_item_batch()
         self._run_first_part_of_the_third_item(running)
         self.assertTrue(self.window._totals.speed_text().endswith("평균 0.80배"))
-        self.assertEqual(self.window._remaining.text(), "남은 시간 01:10")
+        self.assertEqual(self.window._remaining.text(), "남은 시간 01:14")
         self.book.apply(pending, EncodeState.FAILED, "")
         self.controller.event_received.emit(EncodeEvent(EVENT_STATE, 1, pending, state=EncodeState.FAILED))
         with mock.patch.object(self.window, "_now", return_value=50.0):
             self.window._refresh_all()
         self.assertTrue(self.window._totals.speed_text().endswith("평균 0.80배"))
-        self.assertEqual(self.window._remaining.text(), "남은 시간 00:10")
+        self.assertEqual(self.window._remaining.text(), "남은 시간 00:17")
 
     def test_early_stopped_item_counts_only_the_position_it_reached(self) -> None:
         """6분 25초 영상이 40초 위치에서 조기 중단되면 평균 속도의 처리한 길이는 원본 길이가 아니라 40초"""
@@ -487,13 +593,35 @@ class EncodeProgressWindowTests(unittest.TestCase):
         """
         _done, _skipped, running, pending = self._resumed_four_item_batch()
         self._run_first_part_of_the_third_item(running)
-        self.assertEqual(self.window._remaining.text(), "남은 시간 01:10")
+        self.assertEqual(self.window._remaining.text(), "남은 시간 01:14")
         self.assertEqual(self.window._percent.text(), "33%")
         self.book.apply(pending, EncodeState.SKIPPED, "")
         with mock.patch.object(self.window, "_now", return_value=50.0):
             self.window._refresh_all()
-        self.assertEqual(self.window._remaining.text(), "남은 시간 00:10")
+        # - 시간이 흐르지 않은 갱신이라 남은 시간은 직전 값을 유지하고 막대만 새 작업량을 반영
+        self.assertEqual(self.window._remaining.text(), "남은 시간 01:14")
         self.assertEqual(self.window._percent.text(), "67%")
+        with mock.patch.object(self.window, "_now", return_value=100.0):
+            self.window._refresh_all()
+        # - 표본이 없는 구간의 작업 몫은 STALE_SAMPLE_SEC까지만 줄어 0으로 주저앉지 않음
+        self.assertEqual(self.window._remaining.text(), "남은 시간 00:17")
+
+    def test_item_cancelled_during_this_run_leaves_the_remaining_work(self) -> None:
+        """개별 중지로 대기로 돌아간 영상은 위치가 남아 있어도 전체 남은 작업에서 빠짐
+
+        - 도는 영상의 남은 작업 20초가 빠져 남은 작업이 80초에서 60초로 줄어듦
+        - 평활이 수렴한 뒤 값을 봄. 그대로 두면 남은 시간이 01:17로 남음
+        """
+        _done, _skipped, running, _pending = self._resumed_four_item_batch()
+        self._run_first_part_of_the_third_item(running)
+        self.book.apply(running, EncodeState.PENDING, "")
+        with mock.patch.object(self.window, "_now", return_value=50.0):
+            self.controller.event_received.emit(EncodeEvent(EVENT_STATE, 1, running, state=EncodeState.PENDING))
+            self.window._refresh_all()
+        self.assertEqual(self.window._remaining.text(), "남은 시간 01:14")
+        with mock.patch.object(self.window, "_now", return_value=300.0):
+            self.window._refresh_all()
+        self.assertEqual(self.window._remaining.text(), "남은 시간 00:57")
 
     def test_window_switches_between_summary_progress_and_results_tabs(self) -> None:
         """배치 시작 후 진행 탭이 보이고, 요약과 결과 탭을 자유롭게 전환하며 결과 탭은 결과 줄 수를 이름에 붙임"""

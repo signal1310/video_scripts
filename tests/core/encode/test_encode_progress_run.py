@@ -13,9 +13,6 @@ _ITEMS_AT_START = [
 ]
 
 
-_DURATIONS = {"c.mp4": 100.0, "d.mp4": 200.0}
-
-
 class RunScopeTests(unittest.TestCase):
     """이번 실행의 대상, 끝난 여부, 처리한 길이를 같은 범위로 맞춤"""
 
@@ -31,8 +28,7 @@ class RunScopeTests(unittest.TestCase):
             ("d.mp4", EncodeState.RUNNING, ""),
         ]
         self.assertEqual(
-            self.scope.progress_inputs(after, _DURATIONS, {"c.mp4": 30.0, "d.mp4": 10.0}),
-            ([100.0, 200.0], [True, False], [30.0, 10.0]),
+            self.scope.active_paths(after, {"c.mp4": 30.0, "d.mp4": 10.0}), ["c.mp4", "d.mp4"]
         )
 
     def test_skipped_during_the_run_leaves_the_count(self) -> None:
@@ -42,9 +38,26 @@ class RunScopeTests(unittest.TestCase):
             ("c.mp4", EncodeState.RUNNING, ""),
             ("d.mp4", EncodeState.SKIPPED, ""),
         ]
-        self.assertEqual(
-            self.scope.progress_inputs(after, _DURATIONS, {"c.mp4": 10.0}), ([100.0], [False], [10.0])
-        )
+        self.assertEqual(self.scope.active_paths(after, {"c.mp4": 10.0}), ["c.mp4"])
+
+    def test_item_cancelled_in_this_run_leaves_the_count(self) -> None:
+        """개별 중지로 대기로 돌아간 항목은 위치가 남아 있어도 이번 실행 대상에서 빠짐"""
+        after = [
+            ("c.mp4", EncodeState.PENDING, ""),
+            ("d.mp4", EncodeState.RUNNING, ""),
+        ]
+        self.assertEqual(self.scope.active_paths(after, {"c.mp4": 30.0, "d.mp4": 10.0}), ["d.mp4"])
+
+    def test_item_cancelled_before_main_encode_leaves_the_count(self) -> None:
+        """진행 위치가 없는 준비 단계에서 개별 중지된 항목도 이번 실행 대상에서 빠지고, 새 실행에서 다시 포함됨"""
+        self.scope.mark_cancelled("c.mp4")
+        after = [
+            ("c.mp4", EncodeState.PENDING, ""),
+            ("d.mp4", EncodeState.RUNNING, ""),
+        ]
+        self.assertEqual(self.scope.active_paths(after, {"d.mp4": 10.0}), ["d.mp4"])
+        self.scope.start(after)
+        self.assertEqual(self.scope.active_paths(after, {}), ["c.mp4", "d.mp4"])
 
     def test_item_that_failed_before_starting_leaves_the_count(self) -> None:
         """진행 이벤트 없이 실패한 항목은 진행 비율 입력에서 빠짐"""
@@ -52,9 +65,7 @@ class RunScopeTests(unittest.TestCase):
             ("c.mp4", EncodeState.FAILED, ""),
             ("d.mp4", EncodeState.RUNNING, ""),
         ]
-        self.assertEqual(
-            self.scope.progress_inputs(after, _DURATIONS, {"d.mp4": 0.0}), ([200.0], [False], [0.0])
-        )
+        self.assertEqual(self.scope.active_paths(after, {"d.mp4": 0.0}), ["d.mp4"])
 
     def test_encoded_positions_use_the_position_each_item_reached(self) -> None:
         """이번 실행에서 인코딩을 거친 항목은 원본 길이가 아니라 마지막 진행 위치를 씀. 이전 실행과 건너뜀, 진행 중 항목은 뺌"""

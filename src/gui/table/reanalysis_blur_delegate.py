@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 from PyQt6.QtCore import QEvent, QModelIndex, QObject, QRect, Qt
 from PyQt6.QtGui import QColor, QCursor, QFont, QMouseEvent, QPainter, QPixmap
-from PyQt6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableView
+from PyQt6.QtWidgets import QStyle, QStyleOptionViewItem, QTableView
 
 from src.core.evaluation.reanalysis_display import is_reanalysis_blurred
 from src.core.models import VideoEvaluation
@@ -20,7 +20,7 @@ from src.gui.table.delegates import (
     QuietDotDelegate,
 )
 from src.gui.table.table_model import VideoTableModel
-from src.gui.table.table_search_highlight import paint_search_cell
+from src.gui.table.table_search_highlight import SearchHighlightDelegate
 from src.gui.theme import ThemeManager
 
 BLUR_SCALE_FACTOR: float = 0.32
@@ -207,7 +207,7 @@ class BlurredZoneDelegate(QuietDotDelegate):
         super().paint(painter, option, index)
 
 
-class BlurredValueDelegate(QStyledItemDelegate):
+class BlurredValueDelegate(SearchHighlightDelegate):
     """예상 절약, 분당 절약, 예상 시간, 품질값 열에서 재분석 필요 행이고 비호버일 때 블러 처리
 
     - 네 값 모두 키프레임 간격을 재기 전 판정에서 나온 파생 값이라 정밀 분석 전에는 흐리게 보여 줌
@@ -232,10 +232,7 @@ class BlurredValueDelegate(QStyledItemDelegate):
             or bool(option.state & QStyle.StateFlag.State_MouseOver)
         )
         if not isinstance(ev, VideoEvaluation) or not is_reanalysis_blurred(ev) or hovered:
-            if not paint_search_cell(
-                painter, option, index, ThemeManager().current_palette
-            ):
-                super().paint(painter, option, index)
+            super().paint(painter, option, index)
             return
         palette = ThemeManager().current_palette
         _paint_cell_background(painter, option, index, palette)

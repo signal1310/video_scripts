@@ -16,7 +16,11 @@ from src.gui.table.cell_background import (
     hover_tint_color,
 )
 from src.gui.table.delegates import NameAccentDelegate, PlainTextDelegate
-from src.gui.table.reanalysis_blur_delegate import _paint_cell_background
+from src.gui.table.reanalysis_blur_delegate import (
+    _paint_cell_background,
+    install_table_delegates,
+)
+from src.gui.table.table_columns import COL_DEFS
 from src.gui.table.table_grouping import GroupHeaderDelegate
 from src.gui.table.table_search_highlight import (
     SEARCH_QUERY_ATTRIBUTE,
@@ -161,6 +165,33 @@ class HoverKeepsTintTests(unittest.TestCase):
                 view = self._view(palette, query)
                 sample = _paint(factory(view), _index("값", tint), _MOUSE_OVER, view)
                 self._assert_tinted_hover(sample, palette, tint, f"{mode}/{label}")
+
+    def test_every_table_column_keeps_tint_on_hover(self) -> None:
+        """표의 모든 열이 연결된 델리게이트로 그려도 호버에서 강조가 남음을 검증"""
+        for mode, palette in self._palettes():
+            tint = QColor(palette.row_running_bg)
+            view = self._view(palette)
+            view.setItemDelegate(SearchHighlightDelegate(view))
+            model = QStandardItemModel(1, len(COL_DEFS), view)
+            for col in range(len(COL_DEFS)):
+                item = QStandardItem("값")
+                item.setData(tint, int(Qt.ItemDataRole.BackgroundRole))
+                model.setItem(0, col, item)
+            view.setModel(model)
+            install_table_delegates(view)
+            expected = hover_tint_color(tint, palette).name()
+            failed = [
+                col
+                for col in range(len(COL_DEFS))
+                if _paint(
+                    view.itemDelegateForColumn(col) or view.itemDelegate(),
+                    model.index(0, col),
+                    _MOUSE_OVER,
+                    view,
+                ).name()
+                != expected
+            ]
+            self.assertEqual(failed, [], mode)
 
     def test_untinted_hover_uses_plain_hover_color(self) -> None:
         """행 강조가 없는 셀은 지금처럼 기본 호버색을 씀을 검증"""

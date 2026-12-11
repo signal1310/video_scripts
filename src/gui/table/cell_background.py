@@ -10,8 +10,9 @@ from PyQt6.QtWidgets import QStyle, QStyleOptionViewItem
 
 from src.gui.styles.palettes import ThemePalette
 
-# - 행 강조 배경에 섞는 글자색 비율. 다크, 라이트 모두 강조색보다 살짝 밝게 보이는 값
-HOVER_TINT_TEXT_SHARE: float = 0.12
+# - 행 강조 배경에 섞는 글자색 비율. 다크는 살짝 밝아지고 라이트는 살짝 짙어지며,
+#   명도 변화 폭이 강조 없는 행의 호버와 비슷한 값
+HOVER_TINT_TEXT_SHARE: float = 0.06
 
 
 def hover_tint_color(base: QColor, palette: ThemePalette) -> QColor:

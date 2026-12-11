@@ -59,6 +59,7 @@ from src.service.encode.encode_events import (
 )
 from src.service.encode.encode_job import EncodeSettings, jobs_from_evaluations
 from src.service.encode.encode_reasons import EARLY_STOP_REASON
+from src.service.encode.encode_trace import TRACE_LOGGER_NAME
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import release_modifier_keys, wait_until
 
@@ -292,6 +293,26 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertEqual(self.window._remaining.text(), "남은 시간 00:40")
         self._feed_progress(self.job_path, 30.0, 30.0)
         self.assertEqual(self.window._remaining.text(), "남은 시간 00:30")
+
+    def test_remaining_time_lines_are_throttled_and_carry_the_numbers(self) -> None:
+        """남은 시간 추적 줄이 5초에 한 번, 배치 번호와 경과, 비율, 영상별 속도와 남은 초를 남김"""
+        self._start_running()
+        captured = self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG")
+        with captured as logs:
+            self._feed_progress(self.job_path, 10.0, 10.0)
+            self._feed_progress(self.job_path, 12.0, 12.0)
+            self._feed_progress(self.job_path, 20.0, 20.0)
+        lines = [record.getMessage() for record in logs.records if "stage=remaining" in record.getMessage()]
+        self.assertEqual(len(lines), 2)
+        self.assertIn('b=1 v="-" stage=remaining', lines[0])
+        self.assertIn("sec=10.00", lines[0])
+        self.assertIn("fraction=", lines[0])
+        self.assertIn("rate=", lines[0])
+        self.assertIn('remaining="남은 시간', lines[0])
+        self.assertIn("v1=a.mp4", lines[0])
+        self.assertIn("v1_rate=", lines[0])
+        self.assertIn("v1_remain=", lines[0])
+        self.assertIn("sec=20.00", lines[1])
 
     def test_overall_bar_is_full_only_after_the_batch_finishes(self) -> None:
         """길이 가중 막대는 끝나기 직전까지 100 아래에서 오르고, 배치가 끝나야 정확히 100이 됨"""

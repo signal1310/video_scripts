@@ -44,6 +44,7 @@ from src.service.encode.encode_outcome import EncodeAttempt
 from src.service.encode.encode_pause import PauseControl
 from src.service.encode.encode_ports import ProcessFactory
 from src.service.encode.encode_sample_engine import run_sample_pass
+from src.service.encode.encode_trace import EV_END, trace
 
 RunMainAttempt = Callable[[EncodePlan, "RetryWatch | None"], EncodeAttempt]
 RetryRequest = Callable[[float], bool]
@@ -216,6 +217,8 @@ def run_sample_tuning(
     )
     if bytes_1 is None:
         return None
+    trace(batch_id, job.filename, "kf_sample", event=EV_END, end="ok" if bytes_1 > 0 else "fail",
+          pass_no=1, quality=q_min, bytes=bytes_1, target_bytes=target_spec.v_target_bytes)
     if bytes_1 <= 0:
         return (
             SampleTuningResult(
@@ -237,6 +240,8 @@ def run_sample_tuning(
         integer_scale=integer_scale,
         encoder=plan.encoder,
     )
+    trace(batch_id, job.filename, "kf_estimate", event=EV_END, pass_no=1, quality=q_min,
+          estimate=v1_est, target=target_spec.v_target_bytes, next_quality=q2)
     if q2 is None:
         return (
             SampleTuningResult(
@@ -279,6 +284,8 @@ def run_sample_tuning(
         integer_scale=integer_scale,
         encoder=plan.encoder,
     )
+    trace(batch_id, job.filename, "kf_tune", event=EV_END, end="ok", pass_no=2, quality=q2,
+          bytes=bytes_2, estimate=v2_est, target=target_spec.v_target_bytes, chosen=final_q)
     return (
         SampleTuningResult(
             chosen_quality=final_q,
@@ -378,6 +385,9 @@ def tune_and_encode(
             next_q = pending_retry_q[0]
             remove_part(active_plan.part_path)
             retry_count += 1
+            trace(batch_id, job.filename, "kf_retry", event=EV_END, end="retry",
+                  previous=prev_q, quality=next_q, retry_count=retry_count,
+                  target=target_spec.s_target_bytes)
             active_plan = replace(active_plan, quality=next_q, tag_value=with_tag_quality(plan.tag_value, next_q))
             emit(
                 EncodeEvent(

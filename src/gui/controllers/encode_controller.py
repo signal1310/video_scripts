@@ -17,8 +17,9 @@ from src.core.models import VideoEvaluation
 from src.gui.controllers.encode_worker import BatchFinished, EncodeWorker, QueueItem, QueueSink, error_text
 from src.service.analysis_store import AnalysisStore
 from src.service.encode.encode_history import EncodeHistory
-from src.service.encode.encode_job import EncodeSettings, create_batch, jobs_from_evaluations
+from src.service.encode.encode_job import EncodeJob, EncodeSettings, create_batch, jobs_from_evaluations
 from src.service.encode.encode_service import EncodeRunner
+from src.service.encode.encode_trace import size_text, trace
 
 EVENT_DRAIN_INTERVAL_MS: int = 100
 
@@ -196,8 +197,55 @@ class EncodeController(QObject):
             return None
         settings = EncodeSettings.from_config(config)
         batch_id = create_batch(self._history, settings, root_dir, jobs)
+        self._trace_plan(batch_id, evaluations, jobs, config)
         self._launch(batch_id, settings)
         return batch_id
+
+    def _trace_plan(
+        self,
+        batch_id: int,
+        evaluations: Sequence[VideoEvaluation],
+        jobs: Sequence[EncodeJob],
+        config: ClassifierConfig,
+    ) -> None:
+        """배치를 만든 직후 영상별 판정과 계획을 추적 로그에 한 줄씩 남김
+
+        - 판정이 고른 축소와 인코딩 계획의 scale, 출력 크기를 같은 줄에 적어 둘이 어긋나는지 로그만으로 확인
+        - 정밀 결정 대상은 설정 방식과 판정 입력(축소 여부, 비율, 경계값)을 함께 남겨 적용 규칙을 되짚을 수 있게 함
+        """
+        by_name = {ev.video.filename: ev for ev in evaluations}
+        mode = config.encode.precise_quality_mode
+        thresholds = config.thresholds
+        for job in jobs:
+            ev = by_name.get(job.filename)
+            output_size = job.output_size
+            trace(
+                batch_id,
+                job.filename,
+                "plan",
+                verdict="-" if ev is None else ev.smart_action.value,
+                bitrate_ratio=None if ev is None else ev.bitrate_ratio,
+                downscaled=False if ev is None else ev.is_downscaled,
+                purpose=job.purpose.value,
+                precise_tune=job.precise_tune,
+                precise_mode=mode,
+                over_ratio=thresholds.over_bitrate_ratio,
+                low_ratio=thresholds.low_bitrate_ratio,
+                source_bytes=job.source_size,
+                source_res=size_text(
+                    (job.source_width, job.source_height)
+                    if job.source_width and job.source_height
+                    else None
+                ),
+                output_size=size_text(output_size),
+                scale_filter=job.scale_filter,
+                maxrate=job.maxrate_kbps,
+                quality=job.quality,
+                baseline_quality=job.baseline_quality,
+                target_kbps=job.corrected_target_kbps,
+                manual_downscale=job.manual_downscale,
+                downscale_decision=job.downscale_decision,
+            )
 
     def resume(self, batch_id: int, settings: EncodeSettings) -> None:
         """기록된 배치를 이어서 실행. 재개 준비(대기 되돌림, 원본 변경 제외)는 호출자가 먼저 끝냄"""
@@ -220,9 +268,7 @@ class EncodeController(QObject):
             return False
         return self._make_runner(settings, _discard_event).replace_designated_pending(batch_id, source)
 
-    def discard_replace(
-        self, batch_id: int, settings: EncodeSettings, source: str
-    ) -> tuple[bool, str]:
+    def discard_replace(self, batch_id: int, settings: EncodeSettings, source: str) -> tuple[bool, str]:
         """교체 대기 항목의 임시 결과를 지우고 폐기로 바꿈. (성공 여부, 실패 사유)를 돌려줌
 
         - 배치나 교체 재시도가 실행 중이면 (거짓, 빈 문구)로 거부하고, 임시 파일을 지우지 못하면 사유를 돌려줌

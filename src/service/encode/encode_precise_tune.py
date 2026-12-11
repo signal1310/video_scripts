@@ -9,6 +9,7 @@
 
 import dataclasses
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -40,6 +41,7 @@ from src.service.encode.encode_events import (
 from src.service.encode.encode_job import EncodeJob
 from src.service.encode.encode_pause import PauseControl
 from src.service.encode.encode_ports import ProcessFactory
+from src.service.encode.encode_trace import EV_END, trace, trace_stage
 from src.service.sample_tuner_service import (
     SampleTunerCache,
     TuneJob,
@@ -47,6 +49,7 @@ from src.service.sample_tuner_service import (
     open_default_cache,
     tune_quality_cached,
     tuning_black_ratios,
+    tuning_segments,
 )
 
 # - 주입한 탐색 함수의 서명. 기본값은 캐시를 먼저 확인하는 서비스 진입점
@@ -164,6 +167,7 @@ class PreciseQualityTuner:
         scan_black_ratios: BlackRatioScan | None = None,
         target: TuneTarget | None = None,
         time_budget_sec: float = TUNE_TIME_BUDGET_SEC,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._ffmpeg: str = ffmpeg_exec
         self._factory: ProcessFactory = process_factory
@@ -182,6 +186,8 @@ class PreciseQualityTuner:
         self._scan_black_ratios: BlackRatioScan = (
             scan_black_ratios if scan_black_ratios is not None else self._default_black_ratios
         )
+        # - 검은 구간 단계의 소요 시간도 호출자가 주입한 시계로 재 가짜 시계 테스트와 일치시킴
+        self._clock: Callable[[], float] = clock
 
     def _default_black_ratios(self, source_path: str, duration_sec: float) -> tuple[float, ...] | None:
         """기본 검은 구간 비율 스캔. 원본이 없거나 취소됐으면 None"""
@@ -202,7 +208,12 @@ class PreciseQualityTuner:
             height=job.source_height or 0,
         )
         self._notify(batch_id, source, previous_quality, 0, TUNE_MAX_PROBES)
-        black_ratios = self._scan_black_ratios(source, job.source_duration_sec)
+        with trace_stage(batch_id, job.filename, "black_scan", clock=self._clock) as stage:
+            black_ratios = self._scan_black_ratios(source, job.source_duration_sec)
+            kept = tuning_segments(job.source_duration_sec, black_ratios)
+            stage.add(ratios=",".join(f"{ratio:.2f}" for ratio in black_ratios or ()),
+                      segments=len(kept),
+                      dropped=len(tuning_segments(job.source_duration_sec)) - len(kept))
 
         def _on_probe(index: int, total: int, _quality: float) -> None:
             self._notify(batch_id, source, previous_quality, index, total)
@@ -236,10 +247,18 @@ class PreciseQualityTuner:
             plan.output_size is not None,
             bool(job.downscale_decision),
         ):
-            comparison = self._compare_resolution(job, plan, tune_job, result, adopted, black_ratios)
+            comparison = self._compare_resolution(job, plan, tune_job, result, adopted, black_ratios, batch_id)
             if self._abort.is_set():
                 return None
             if comparison is not None:
+                trace(batch_id, job.filename, "downscale_decision", event=EV_END,
+                      candidate_quality=comparison.candidate_probe.quality,
+                      candidate_vmaf=comparison.candidate_probe.vmaf,
+                      candidate_kbps=comparison.candidate_probe.bitrate_kbps,
+                      original_quality=comparison.original_probe.quality,
+                      original_vmaf=comparison.original_probe.vmaf,
+                      original_kbps=comparison.original_probe.bitrate_kbps,
+                      use_downscale=comparison.use_downscale, reason=comparison.reason)
                 comparison_note = format_comparison_reason(comparison)
                 if comparison.reason == REASON_UNMEASURABLE:
                     # - 원본 규격을 재지 못해 승자를 정할 수 없으면 계획한 축소 옵션과 확정 품질값을 그대로 둠
@@ -296,6 +315,7 @@ class PreciseQualityTuner:
         result: TuneResult,
         adopted: float,
         black_ratios: tuple[float, ...] | None,
+        batch_id: int,
     ) -> DownscaleComparison | None:
         """축소 후보와 원본 규격을 같은 구간 표본으로 비교. 비교할 근거가 없으면 None
 
@@ -335,6 +355,7 @@ class PreciseQualityTuner:
             target=self._target,
             black_ratios=black_ratios,
             process_priority=self._priority,
+            batch_id=batch_id,
         )
 
     def _notify(

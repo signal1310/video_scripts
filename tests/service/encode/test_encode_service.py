@@ -7,6 +7,7 @@
 import dataclasses
 import json
 import os
+import sqlite3
 import struct
 import tempfile
 import threading
@@ -80,6 +81,7 @@ from src.service.encode.encode_reasons import (
 )
 from src.service.encode.encode_resume import find_unrecorded_parts, prepare_resume
 from src.service.encode.encode_service import EncodeRunner
+from src.service.encode.encode_trace import TRACE_LOGGER_NAME, TRACE_PREFIX
 from src.service.sample_tuner_service import SampleTunerCache
 from tests._factories import make_eval, make_video
 
@@ -2690,6 +2692,135 @@ class TestCpuDecodeRetry(_ServiceCase):
         self.assertTrue(forwarded)
         self.assertTrue(attempt.decode_retry)
         self.assertIsNone(attempt.failure)
+
+
+class TestTraceLogging(_ServiceCase):
+    """추적 로그: 항목별 단계 줄이 순서대로 남고, 취소와 건너뜀이 사유로 끝남"""
+
+    def _stage_names(self, logs: Any) -> list[str]:
+        names: list[str] = []
+        for record in logs.records:
+            message = record.getMessage()
+            if TRACE_PREFIX not in message:
+                continue
+            names.append(message.split("stage=")[1].split()[0])
+        return names
+
+    def test_saving_item_stage_lines_keep_their_order(self) -> None:
+        path = self._source()
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        captured = self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG")
+        with captured as logs:
+            self._runner(settings).run(batch_id)
+        stages = self._stage_names(logs)
+        self.assertEqual(stages[0], "batch")
+        self.assertEqual(stages[-1], "batch")
+        expected = [
+            "item", "precheck", "layout_probe", "plan", "size_predict",
+            "main_encode", "tag_write", "output_probe", "gate", "placement",
+        ]
+        positions = [stages.index(name) for name in expected]
+        self.assertEqual(positions, sorted(positions), stages)
+
+    def test_item_start_line_is_the_only_line_with_the_full_source_path(self) -> None:
+        path = self._source()
+        settings = self._settings(result_policy=RESULT_POLICY_SEPARATE)
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        captured = self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG")
+        with captured as logs:
+            self._runner(settings).run(batch_id)
+        with_path = [record.getMessage() for record in logs.records if f"path={path} " in record.getMessage()]
+        self.assertEqual(len(with_path), 1)
+        self.assertIn("stage=item ev=start", with_path[0])
+
+    def test_transform_item_runs_quality_tune_before_the_main_encode(self) -> None:
+        path = self._source("clip.mkv")
+        job = dataclasses.replace(self._job(path), purpose=GatePurpose.TRANSFORM)
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [job])
+        captured = self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG")
+        with captured as logs:
+            self._runner(settings, encoder=_FakeEncoder(output_bytes=SOURCE_BYTES // 2)).run(batch_id)
+        stages = self._stage_names(logs)
+        self.assertLess(stages.index("quality_tune"), stages.index("main_encode"))
+        self.assertEqual(self.history.list_items(batch_id)[0].state, EncodeState.DONE)
+
+    def test_cancelled_item_ends_with_its_state_and_reason(self) -> None:
+        path = self._source()
+        block = threading.Event()
+        encoder = _FakeEncoder(block=block)
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        runner = self._runner(settings, encoder=encoder)
+        thread = self.start_runner_thread(runner, batch_id)
+        self.assertTrue(encoder.started.wait(timeout=10.0))
+        captured = self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG")
+        with captured as logs:
+            runner.cancel_all()
+            self.join_runner_thread(thread)
+        tails = [r.getMessage() for r in logs.records if "stage=item ev=end" in r.getMessage()]
+        self.assertEqual(len(tails), 1)
+        self.assertIn("end=pending", tails[0])
+        self.assertIn("sec=", tails[0])
+
+    def test_skipped_item_ends_with_its_reason(self) -> None:
+        path = self._source()
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        captured = self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG")
+        with captured as logs:
+            self._runner(settings, probe=_FakeProbe(source=_layout(field_order="tt"))).run(batch_id)
+        tails = [r.getMessage() for r in logs.records if "stage=item ev=end" in r.getMessage()]
+        self.assertEqual(len(tails), 1)
+        self.assertIn("end=skipped", tails[0])
+        self.assertIn("인터레이스 원본", tails[0])
+
+    def test_replace_actions_are_traced_with_their_result(self) -> None:
+        """교체 대기 포기와 폐기가 각각 action 줄로 남는지 확인"""
+        first = self._source("a.mkv")
+        second = self._source("b.mkv")
+        jobs = [
+            dataclasses.replace(self._job(first), purpose=GatePurpose.TRANSFORM),
+            dataclasses.replace(self._job(second), purpose=GatePurpose.TRANSFORM),
+        ]
+        settings = self._settings(result_policy=RESULT_POLICY_REPLACE, concurrent_jobs=1)
+        batch_id = create_batch(self.history, settings, self.root, jobs)
+        self._runner(settings, encoder=_FakeEncoder(output_bytes=int(SOURCE_BYTES * 1.4))).run(batch_id)
+        self.assertEqual(
+            {row.state for row in self.history.list_items(batch_id)}, {EncodeState.REPLACE_PENDING}
+        )
+        runner = self._runner(settings)
+        captured = self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG")
+        with captured as logs:
+            self.assertTrue(runner.forfeit_replace_pending(batch_id, first))
+            self.assertEqual(runner.discard_replace_pending(batch_id, second), (True, ""))
+        lines = [record.getMessage() for record in logs.records if "stage=replace" in record.getMessage()]
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(
+            [line.split("action=")[1].split()[0] for line in lines], ["forfeit", "discard"]
+        )
+        for line in lines:
+            self.assertIn(f"b={batch_id}", line)
+            self.assertIn("end=ok", line)
+
+    def test_failing_history_read_still_finishes_control_and_closes_output(self) -> None:
+        """이력 조회가 실패해도 일시중지 제어를 끝내고 결과 이력 연결을 닫는지 확인"""
+        path = self._source()
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        runner = self._runner(settings)
+        failure = sqlite3.OperationalError("disk I/O error")
+        with (
+            mock.patch.object(self.history, "list_items", side_effect=failure),
+            mock.patch.object(runner._control, "finish") as finish,
+            mock.patch.object(runner._output_history, "close") as close,
+            self.assertRaises(sqlite3.OperationalError),
+        ):
+            runner.run(batch_id)
+        finish.assert_called_once_with()
+        close.assert_called_once_with()
+        self.assertEqual(os.path.getsize(path), SOURCE_BYTES)
 
 
 if __name__ == "__main__":

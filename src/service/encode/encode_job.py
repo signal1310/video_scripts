@@ -12,7 +12,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.core import encoder_specs
-from src.core.config import BitrateModelConfig, ClassifierConfig, ExecutionConfig, ThresholdsConfig
+from src.core.config import (
+    DEFAULT_PRECISE_QUALITY_MODE,
+    BitrateModelConfig,
+    ClassifierConfig,
+    ExecutionConfig,
+    ThresholdsConfig,
+)
 from src.core.encode.encode_concurrency import resolve_concurrency
 from src.core.encode.encode_gate import GatePurpose, purpose_for_evaluation
 from src.core.encode.encode_progress import EARLY_STOP_MARGIN
@@ -69,6 +75,8 @@ class EncodeSettings:
     roundtrip_ssim_threshold: float = ROUNDTRIP_SSIM_THRESHOLD
     # - 영상 한 개 품질값 정밀 결정에 쓸 실행 시간 예산(초, 배치 시작 시 설정 사본)
     precise_tune_time_budget_sec: float = TUNE_TIME_BUDGET_SEC
+    # - 품질값 정밀 결정 적용 방식(off, selective, all). 배치 추적 로그가 적용 규칙을 밝힐 때 씀
+    precise_quality_mode: str = DEFAULT_PRECISE_QUALITY_MODE
     # - 배치를 시작한 인코딩 인자 판(ENCODE_ARGS_REVISION). 이어서 인코딩 때 현행 판과 비교
     args_revision: int = 0
     # - 8비트 SDR 원본을 HEVC나 AV1 계열에서 10비트로 출력할지(배치 시작 시 설정 사본)
@@ -100,6 +108,7 @@ class EncodeSettings:
             roundtrip_vmaf_threshold=config.encode.roundtrip_vmaf_threshold,
             roundtrip_ssim_threshold=config.encode.roundtrip_ssim_threshold,
             precise_tune_time_budget_sec=execution.precise_tune_time_budget_sec,
+            precise_quality_mode=config.encode.precise_quality_mode,
             args_revision=encoder_specs.ENCODE_ARGS_REVISION,
             ten_bit_output=execution.ten_bit_output,
         )
@@ -124,22 +133,13 @@ class EncodeSettings:
             encode_tag_mode=str(raw.get("encode_tag_mode", ENCODE_TAG_MODE_VISIBLE)),
             encode_tag_name=str(raw.get("encode_tag_name", DEFAULT_ENCODE_TAG_NAME)),
             protect_cq_delta_max=float(raw.get("protect_cq_delta_max", PROTECT_CQ_DELTA_MAX)),
-            sample_saving_discard_factor=float(
-                raw.get("sample_saving_discard_factor", SAMPLE_SAVING_DISCARD_FACTOR)
-            ),
+            sample_saving_discard_factor=float(raw.get("sample_saving_discard_factor", SAMPLE_SAVING_DISCARD_FACTOR)),
             early_stop_margin=float(raw.get("early_stop_margin", EARLY_STOP_MARGIN)),
-            keep_encode_designation_separate=bool(
-                raw.get("keep_encode_designation_separate", False)
-            ),
-            roundtrip_vmaf_threshold=float(
-                raw.get("roundtrip_vmaf_threshold", ROUNDTRIP_VMAF_THRESHOLD)
-            ),
-            roundtrip_ssim_threshold=float(
-                raw.get("roundtrip_ssim_threshold", ROUNDTRIP_SSIM_THRESHOLD)
-            ),
-            precise_tune_time_budget_sec=float(
-                raw.get("precise_tune_time_budget_sec", TUNE_TIME_BUDGET_SEC)
-            ),
+            keep_encode_designation_separate=bool(raw.get("keep_encode_designation_separate", False)),
+            roundtrip_vmaf_threshold=float(raw.get("roundtrip_vmaf_threshold", ROUNDTRIP_VMAF_THRESHOLD)),
+            roundtrip_ssim_threshold=float(raw.get("roundtrip_ssim_threshold", ROUNDTRIP_SSIM_THRESHOLD)),
+            precise_tune_time_budget_sec=float(raw.get("precise_tune_time_budget_sec", TUNE_TIME_BUDGET_SEC)),
+            precise_quality_mode=str(raw.get("precise_quality_mode", DEFAULT_PRECISE_QUALITY_MODE)),
             args_revision=int(raw.get("args_revision", 0)),
             ten_bit_output=bool(raw.get("ten_bit_output", False)),
         )
@@ -302,11 +302,7 @@ def jobs_from_evaluations(
         if not ev.is_encode_target:
             continue
         logical = ev.video.filename
-        algorithm = (
-            scale_algorithm
-            if scale_algorithm_for is None
-            else scale_algorithm_for(logical)
-        )
+        algorithm = scale_algorithm if scale_algorithm_for is None else scale_algorithm_for(logical)
         source = resolve_source_filepath(root_spec, logical)
         root, _relative = split_logical_filename(root_spec, logical)
         try:
@@ -330,11 +326,7 @@ def jobs_from_evaluations(
             # - 판정이 확정한 크기를 그대로 넘겨 규격 박스 식과 연속 배율, 최대 해상도 기준 차이를 없앰
             scale_filter = build_output_scale_expression(*output_size, algorithm)
             # - 판정이 실제 인자로 넘길 값을 이미 계산했으므로 그 값을 쓰고, 옛 기록(0)만 여기서 다시 계산
-            maxrate = (
-                ev.target_maxrate_kbps
-                or general_maxrate_kbps(corrected, tier.max_bitrate_kbps)
-                or None
-            )
+            maxrate = ev.target_maxrate_kbps or general_maxrate_kbps(corrected, tier.max_bitrate_kbps) or None
         jobs.append(
             EncodeJob(
                 filename=logical,
@@ -368,8 +360,7 @@ def jobs_from_evaluations(
                 crop_filter=None if ev.active_frame is None else ev.active_frame.crop_filter_expr(),
                 baseline_quality=baseline_quality,
                 precise_tune=(
-                    config is not None
-                    and should_precise_tune(ev, config.encode.precise_quality_mode, config)
+                    config is not None and should_precise_tune(ev, config.encode.precise_quality_mode, config)
                 ),
                 source_width=source_width,
                 source_height=source_height,

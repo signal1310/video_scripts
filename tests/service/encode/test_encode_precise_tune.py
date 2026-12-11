@@ -37,6 +37,7 @@ from src.service.encode.encode_precise_tune import (
     original_resolution_plan,
     replace_downscale_with_original,
 )
+from src.service.encode.encode_trace import TRACE_LOGGER_NAME
 from src.service.sample_tuner_service import SampleTunerCache
 
 
@@ -303,6 +304,35 @@ class TestPreciseQualityTuner(_TunerCase):
         assert phases[-1] is not None
         self.assertIn("화질 측정 불가", phases[-1].precise_reason)
 
+    def test_black_scan_stage_uses_the_injected_clock(self) -> None:
+        """검은 구간 단계의 소요 시간이 주입한 시계로 기록되는지 확인"""
+        result = TuneResult(
+            best_quality=22.0,
+            probes=(),
+            converged=False,
+            reason=REASON_UNMEASURABLE,
+        )
+        ticks = iter([10.0, 12.0])
+        tuner = PreciseQualityTuner(
+            ffmpeg_exec="ffmpeg",
+            process_factory=lambda _args, _line: None,  # type: ignore[arg-type,return-value]
+            abort=threading.Event(),
+            emit=self.events.append,
+            cache=SampleTunerCache(os.path.join(self.tmp, "video_cache.sqlite3")),
+            tune=lambda **_kwargs: result,
+            scan_black_ratios=lambda _source, _duration: None,
+            clock=lambda: next(ticks),
+        )
+        with self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG") as captured:
+            tuner(7, _job(self.tmp), _plan(self.tmp))
+        lines = [
+            record.getMessage()
+            for record in captured.records
+            if "stage=black_scan ev=end" in record.getMessage()
+        ]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("sec=2.00", lines[0])
+
     def test_ssim_substitution_reaches_reason_and_final_event(self) -> None:
         """SSIM만으로 판정한 결과가 outcome.reason과 마지막 단계 사유에 SSIM 대체로 드러나는지 확인"""
         result = TuneResult(
@@ -352,6 +382,7 @@ class TestTargetForwarding(_TunerCase):
         self._tuner_with_target(target)(7, _downscale_job(self.tmp), _downscale_plan(self.tmp))
         self.assertEqual(self.calls[0]["target"], target)
         self.assertEqual(self.compare_calls[0]["target"], target)
+        self.assertEqual(self.compare_calls[0]["batch_id"], 7)
 
     def test_default_target_matches_the_shared_roundtrip_thresholds(self) -> None:
         """목표를 주지 않으면 왕복 측정과 같은 기본 기준을 씀"""

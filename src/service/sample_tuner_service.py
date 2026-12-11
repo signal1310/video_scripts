@@ -18,6 +18,7 @@ from collections.abc import Callable, Sequence
 
 from src.core.analysis.frame_analysis_runner import ProcessStderrRunner
 from src.core.analysis.frame_scan import scan_keyframe_points
+from src.core.command_history import STAGE_FRAME_ANALYSIS, STAGE_VMAF, command_scope
 from src.core.encode.encode_plan import EncodePlan
 from src.core.encode.ffmpeg_command import (
     FFMPEG_EXECUTABLE_DEFAULT,
@@ -35,6 +36,7 @@ from src.core.evaluation.sample_tuner import (
     TuneResult,
     TuneTarget,
     compare_downscale,
+    probe_passes,
     search_quality,
     tune_bounds,
 )
@@ -57,6 +59,7 @@ from src.service.analysis_store import ANALYSIS_DB_FILENAME
 from src.service.encode.encode_pause import PauseControl
 from src.service.encode.encode_ports import ProcessFactory, default_process_factory
 from src.service.encode.encode_sample_engine import run_sample_pass, sample_segment_path
+from src.service.encode.encode_trace import EV_END, filename_of, trace
 from src.service.sample_tuner_cache import (
     CACHE_COLUMNS as CACHE_COLUMNS,
 )
@@ -266,15 +269,21 @@ def _measure_segment_metric(
     work_dir: str,
     metric: str,
     log_name: str,
+    source_path: str = "",
 ) -> float | None:
     """한 구간의 지표를 재고 로그를 파싱. 명령 실패나 로그 부재는 None
 
     - 파싱은 `quality_probe`의 로그 파서를 그대로 씀
+    - 지표 명령은 `command_scope`로 감싸 대상과 원본 경로를 원본 영상으로 남김(샘플 산출물 이름이 아니라)
     """
     log_path = os.path.join(work_dir, log_name)
     if os.path.exists(log_path):
         os.remove(log_path)
-    if runner(command, work_dir)[0] != 0 or not os.path.exists(log_path):
+    stage = STAGE_VMAF if metric == METRIC_VMAF else STAGE_FRAME_ANALYSIS
+    with command_scope(stage, command, target=source_path, source_path=source_path) as handle:
+        exit_code = runner(command, work_dir)[0]
+        handle.exit_code = exit_code
+    if exit_code != 0 or not os.path.exists(log_path):
         return None
     with open(log_path, encoding="utf-8", errors="replace") as handle:
         text = handle.read()
@@ -299,6 +308,8 @@ def _measure_probe(
     reference_size: tuple[int, int] | None = None,
     process_priority: str | None = None,
     stop: Callable[[], bool] | None = None,
+    index: int = 0,
+    target: TuneTarget | None = None,
 ) -> QualityProbe:
     """품질값 하나의 표본을 만듭니다: 구간별 샘플 인코딩 뒤 VMAF(없으면 SSIM) 중앙값
 
@@ -309,8 +320,12 @@ def _measure_probe(
     - `reference_size`는 크롭을 적용한 원본 화소 크기. 지표 모델 선택과 축소 샘플 되돌리기에 씀
     - `process_priority`를 주면 정밀 결정 샘플도 본 인코딩과 같은 우선순위로 시작
     - `stop`이 참이 되면(취소, 제한 시간 초과) SSIM 대체나 뒤 구간 지표 없이 점수 없는 프로브를 돌려줌
+    - `index`와 `target`은 추적 줄에 프로브 차례와 합격 기준을 적는 데 씀
     """
+    filename = filename_of(plan.source_path)
     if not segments or quality <= 0:
+        trace(batch_id, filename, "probe", event=EV_END, end="skip", index=index, quality=quality,
+              reason="no_segments")
         return QualityProbe(quality=quality)
     # - 중단 조건을 주지 않으면 배치 취소 신호만 본다. 비교 경로는 취소만 확인하면 됨
     def _halted() -> bool:
@@ -327,6 +342,7 @@ def _measure_probe(
     upscale_size = resolved_reference if plan.scale_filter is not None else None
     crop_filter = plan.crop_filter
     with tempfile.TemporaryDirectory(prefix=SAMPLE_TUNER_TEMP_PREFIX) as tmp_dir:
+        sample_started = time.monotonic()
         try:
             outcome = run_sample_pass(
                 batch_id=batch_id,
@@ -344,10 +360,18 @@ def _measure_probe(
                 process_priority=process_priority,
             )
         except (TimeoutError, InterruptedError):
+            trace(batch_id, filename, "probe", event=EV_END, end="budget", index=index, quality=quality)
             return QualityProbe(quality=quality)
+        sample_sec = round(time.monotonic() - sample_started, 2)
         if outcome.cancelled or outcome.succeeded_segments < outcome.segment_count:
+            trace(batch_id, filename, "probe", event=EV_END,
+                  end="cancel" if outcome.cancelled else "fail", index=index, quality=quality,
+                  sample_sec=sample_sec, sample_bytes=outcome.total_bytes,
+                  segments=outcome.succeeded_segments, total_segments=outcome.segment_count)
             return QualityProbe(quality=quality)
         if stop is not None and stop():
+            trace(batch_id, filename, "probe", event=EV_END, end="budget", index=index, quality=quality,
+                  sample_sec=sample_sec)
             return QualityProbe(quality=quality)
         sample_duration = sum(segment[1] for segment in segments)
         vmaf_scores, interrupted = (
@@ -362,12 +386,15 @@ def _measure_probe(
                 stop=_halted,
                 crop_filter=crop_filter,
                 upscale_size=upscale_size,
+                batch_id=batch_id,
             )
             if has_vmaf
             else ([], False)
         )
         # - 취소나 제한 시간 초과로 끊긴 프로브는 SSIM으로 대체하지 않고 점수 없이 끝냄
         if interrupted:
+            trace(batch_id, filename, "probe", event=EV_END, end="budget", index=index, quality=quality,
+                  metric=METRIC_VMAF, sample_sec=sample_sec)
             return QualityProbe(quality=quality)
         ssim_scores, ssim_interrupted = (
             ([], False)
@@ -383,16 +410,26 @@ def _measure_probe(
                 stop=_halted,
                 crop_filter=crop_filter,
                 upscale_size=upscale_size,
+                batch_id=batch_id,
             )
         )
         if ssim_interrupted:
+            trace(batch_id, filename, "probe", event=EV_END, end="budget", index=index, quality=quality,
+                  metric=METRIC_SSIM, sample_sec=sample_sec)
             return QualityProbe(quality=quality)
-        return QualityProbe(
+        probe = QualityProbe(
             quality=quality,
             vmaf=_median(vmaf_scores),
             ssim=_median(ssim_scores),
             bitrate_kbps=probe_bitrate_kbps(outcome.total_bytes, sample_duration),
         )
+        trace(batch_id, filename, "probe", event=EV_END, end="ok", index=index, quality=quality,
+              sample_sec=sample_sec, sample_bytes=outcome.total_bytes,
+              bitrate_kbps=probe.bitrate_kbps, scores=",".join(f"{score:.3f}" for score in vmaf_scores or ssim_scores),
+              metric=METRIC_VMAF if vmaf_scores else METRIC_SSIM,
+              median=probe.vmaf if vmaf_scores else probe.ssim,
+              passes=None if target is None else probe_passes(probe, target))
+        return probe
 
 
 def _metric_scores(
@@ -407,6 +444,7 @@ def _metric_scores(
     stop: Callable[[], bool] | None = None,
     crop_filter: str | None = None,
     upscale_size: tuple[int, int] | None = None,
+    batch_id: int = 0,
 ) -> tuple[list[float], bool]:
     """구간별 지표 점수 목록과 중단 여부. 중단되면 그때까지의 점수만 돌려줌
 
@@ -415,9 +453,11 @@ def _metric_scores(
     """
     log_name = LOG_NAME_VMAF if metric == METRIC_VMAF else LOG_NAME_SSIM
     scores: list[float] = []
+    filename = filename_of(source_path)
     for index, (start_sec, duration_sec) in enumerate(segments):
         if stop is not None and stop():
             return scores, True
+        started = time.monotonic()
         try:
             score = _measure_segment_metric(
                 runner=metric_runner,
@@ -436,9 +476,16 @@ def _metric_scores(
                 work_dir=tmp_dir,
                 metric=metric,
                 log_name=log_name,
+                source_path=source_path,
             )
         except TimeoutError:
+            trace(batch_id, filename, "probe_metric", event=EV_END, end="budget",
+                  metric=metric, index=index, sec=round(time.monotonic() - started, 2))
             return scores, True
+        trace(batch_id, filename, "probe_metric", event=EV_END,
+              end="ok" if score is not None else "fail",
+              metric=metric, index=index, start_sec=start_sec, sec=round(time.monotonic() - started, 2),
+              score=score)
         if score is not None:
             scores.append(score)
     return scores, False
@@ -542,6 +589,8 @@ def tune_quality_for_video(
             reference_size=reference_size,
             process_priority=process_priority,
             stop=_stop,
+            index=probe_count,
+            target=resolved_target,
         )
 
     # - 실제 시계일 때만 남은 시간을 재는 타이머로 진행 중인 샘플 묶음을 끊음. 가짜 시계는 구간 완료와
@@ -552,7 +601,7 @@ def tune_quality_for_video(
         timer.daemon = True
         timer.start()
     try:
-        return search_quality(
+        result = search_quality(
             _measure,
             low,
             high,
@@ -566,6 +615,15 @@ def tune_quality_for_video(
     finally:
         if timer is not None:
             timer.cancel()
+    elapsed = clock() - started_at
+    # - 예산이 0으로 저장된 배치를 이어서 실행해도 기록이 예외로 정밀 결정을 막지 않게 함
+    budget_used = None if not max_elapsed_sec else round(min(elapsed / max_elapsed_sec, 1), 2)
+    trace(batch_id, filename_of(plan.source_path), "tune_search", event=EV_END,
+          end="ok" if result.converged else ("budget" if _timed_out() else "fail"),
+          chosen=result.best_quality, reason=result.reason, probes=probe_count,
+          sec=round(elapsed, 2), budget_used=budget_used,
+          vmaf_min=resolved_target.vmaf_min, ssim_min=resolved_target.ssim_min)
+    return result
 
 
 def _metric_runner(
@@ -594,6 +652,7 @@ def compare_downscale_samples(
     metric_runner: Callable[[list[str], str], tuple[int, str]] | None = None,
     candidate_probe: QualityProbe | None = None,
     process_priority: str | None = None,
+    batch_id: int = 0,
 ) -> DownscaleComparison:
     """[원본(크롭) 해상도 + 보호 품질값]과 [축소 해상도 + 기준 품질값]을 같은 구간 샘플로 비교
 
@@ -638,6 +697,7 @@ def compare_downscale_samples(
         cancel_event=cancel_event,
         reference_size=reference_size,
         process_priority=process_priority,
+        batch_id=batch_id,
     )
     measured_candidate = (
         _measure_probe(
@@ -651,11 +711,21 @@ def compare_downscale_samples(
             cancel_event=cancel_event,
             reference_size=reference_size,
             process_priority=process_priority,
+            batch_id=batch_id,
         )
         if candidate_probe is None
         else candidate_probe
     )
-    return compare_downscale(measured_candidate, original_probe, target)
+    comparison = compare_downscale(measured_candidate, original_probe, target)
+    trace(batch_id, filename_of(job.source_path), "downscale_compare", event=EV_END,
+          end="ok" if comparison.original_probe.measurable else "fail",
+          candidate_quality=measured_candidate.quality, candidate_vmaf=measured_candidate.vmaf,
+          candidate_ssim=measured_candidate.ssim,
+          candidate_kbps=measured_candidate.bitrate_kbps,
+          original_quality=original_probe.quality, original_vmaf=original_probe.vmaf,
+          original_ssim=original_probe.ssim, original_kbps=original_probe.bitrate_kbps,
+          use_downscale=comparison.use_downscale, reason=comparison.reason)
+    return comparison
 
 
 def comparison_plan_hash(candidate_plan: EncodePlan, original_plan: EncodePlan) -> str:
@@ -763,6 +833,7 @@ def compare_downscale_cached(
     black_ratios: Sequence[float] | None = None,
     metric_runner: Callable[[list[str], str], tuple[int, str]] | None = None,
     process_priority: str | None = None,
+    batch_id: int = 0,
 ) -> DownscaleComparison:
     """축소 비교를 캐시 먼저 확인하고, 없으면 원본 옵션만 샘플 인코딩해 판정한 뒤 저장
 
@@ -797,7 +868,9 @@ def compare_downscale_cached(
         if cached is not None:
             restored = comparison_from_record(cached)
             if restored is not None:
+                trace(batch_id, filename_of(job.source_path), "compare_cache", event=EV_END, end="ok", hit=True)
                 return restored
+    trace(batch_id, filename_of(job.source_path), "compare_cache", event=EV_END, end="ok", hit=False)
     comparison = compare_downscale_samples(
         job=job,
         original_plan=original_plan,
@@ -813,6 +886,7 @@ def compare_downscale_cached(
         metric_runner=metric_runner,
         candidate_probe=candidate_probe,
         process_priority=process_priority,
+        batch_id=batch_id,
     )
     cancelled = cancel_event is not None and cancel_event.is_set()
     cacheable = comparison.original_probe.measurable and comparison.reason != REASON_UNMEASURABLE
@@ -872,7 +946,11 @@ def tune_quality_cached(
     if key is not None:
         cached = cache.load(key)
         if cached is not None:
+            trace(batch_id, filename_of(plan.source_path), "tune_cache", event=EV_END, end="ok",
+                  hit=True, chosen=cached.result.best_quality)
             return cached.result
+    trace(batch_id, filename_of(plan.source_path), "tune_cache", event=EV_END, end="ok",
+          hit=False, quality=job.baseline_quality)
     remaining = None if max_elapsed_sec is None else max(0.0, max_elapsed_sec - (clock() - started_at))
     result = tune_quality_for_video(
         job=job,

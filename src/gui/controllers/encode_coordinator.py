@@ -381,6 +381,7 @@ class EncodeCoordinator:
                 total=self._book.total(),
                 single_panel=min(workers, self._book.total()) <= 1,
                 encoder_label=get_encode_codec_label(settings.encoder),
+                batch_id=batch_id,
             )
             window.start_batch(self._jobs_of(batch_id), info)
             self.open_progress_window()
@@ -553,6 +554,7 @@ class EncodeCoordinator:
             total=self._book.total(),
             single_panel=min(workers, self._book.total()) <= 1,
             encoder_label=get_encode_codec_label(settings.encoder),
+            batch_id=batch.batch_id,
         )
         window = self._ensure_progress_window()
         window.set_resumed()

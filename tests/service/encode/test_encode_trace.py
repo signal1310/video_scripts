@@ -1,0 +1,179 @@
+"""인코딩 추적 로그 형식과 단계 계시 도우미 검증"""
+
+import unittest
+from unittest import mock
+
+from src.core.encode.encode_progress import ProgressSample
+from src.service.encode import encode_trace
+from src.service.encode.encode_events import EVENT_PROGRESS, EncodeEvent
+from src.service.encode.encode_trace import (
+    END_ERROR,
+    EV_START,
+    TRACE_INTERVAL_SEC,
+    TRACE_LOGGER_NAME,
+    ProgressTrace,
+    TraceThrottle,
+    filename_of,
+    format_trace,
+    trace,
+    trace_stage,
+)
+
+
+class TestFormatTrace(unittest.TestCase):
+    """한 줄 형식: 접두사, 배치 번호, 딸림표로 감싼 파일 이름, 단계, 사건, 필드 순서"""
+
+    def test_line_keeps_prefix_order_and_quoted_filename(self) -> None:
+        line = format_trace(7, "편집 본.mp4", "probe", "end", {"sec": 1.234, "result": "ok"})
+        self.assertEqual(
+            line,
+            '[인코딩 추적] b=7 v="편집 본.mp4" stage=probe ev=end sec=1.23 result=ok',
+        )
+
+    def test_floats_use_two_decimals_for_sec_and_three_otherwise(self) -> None:
+        line = format_trace(1, "a.mp4", "plan", "info", {"sec": 0.5, "ratio": 0.12345})
+        self.assertIn("sec=0.50", line)
+        self.assertIn("ratio=0.123", line)
+
+    def test_booleans_none_and_spaced_text_are_single_tokens(self) -> None:
+        line = format_trace(
+            2,
+            "a.mp4",
+            "plan",
+            "info",
+            {"downscale": True, "maxrate": None, "verdict": "축소 인코딩", "note": 'say "x"'},
+        )
+        self.assertIn("downscale=1", line)
+        self.assertIn("maxrate=-", line)
+        self.assertIn('verdict="축소 인코딩"', line)
+        self.assertIn("note=\"say 'x'\"", line)
+
+    def test_filename_of_keeps_only_the_last_name(self) -> None:
+        self.assertEqual(filename_of(r"C:\media\clip.mp4"), "clip.mp4")
+
+    def test_trace_logs_one_debug_line_on_the_trace_logger(self) -> None:
+        with self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG") as captured:
+            trace(3, "clip.mp4", "batch", event=EV_START, workers=2)
+        self.assertEqual(len(captured.records), 1)
+        self.assertEqual(
+            captured.records[0].getMessage(),
+            '[인코딩 추적] b=3 v="clip.mp4" stage=batch ev=start workers=2',
+        )
+
+    def test_trace_does_not_raise_for_unprintable_values(self) -> None:
+        broken = object()
+
+        class _Angry:
+            def __str__(self) -> str:
+                raise ValueError("no text")
+
+        # - 기본 로거 레벨은 WARNING이라 DEBUG를 켜지 않으면 trace가 포맷 전에 반환함
+        with (
+            mock.patch.object(encode_trace.logger, "isEnabledFor", return_value=True),
+            mock.patch.object(encode_trace.logger, "debug") as debug,
+        ):
+            trace(4, "clip.mp4", "plan", broken=broken, angry=_Angry())
+        debug.assert_not_called()
+
+    def test_control_characters_are_replaced_so_a_record_stays_one_line(self) -> None:
+        with self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG") as captured:
+            trace(4, "clip.mp4", "plan", reason="첫 줄\n둘째 줄\t끝")
+        self.assertEqual(len(captured.records), 1)
+        message = captured.records[0].getMessage()
+        self.assertNotIn("\n", message)
+        self.assertNotIn("\t", message)
+        self.assertIn('reason="첫 줄 둘째 줄 끝"', message)
+
+
+class TestTraceStage(unittest.TestCase):
+    """단계 도우미: 시작 줄과 소요 시간이 붙은 끝 줄을 남기고 예외는 올려보냄"""
+
+    def test_start_and_end_lines_carry_seconds_and_result(self) -> None:
+        ticks = iter([10.0, 13.5])
+        captured = self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG")
+        with captured as logs, trace_stage(5, "clip.mp4", "main_encode", clock=lambda: next(ticks)) as stage:
+            stage.add(quality=22.0)
+        first, last = (record.getMessage() for record in logs.records)
+        self.assertTrue(first.endswith("stage=main_encode ev=start"))
+        self.assertIn("ev=end", last)
+        self.assertIn("sec=3.50", last)
+        self.assertIn("end=ok", last)
+        self.assertIn("quality=22.00", last)
+
+    def test_finish_marks_skip_or_cancel_reasons(self) -> None:
+        captured = self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG")
+        with captured as logs, trace_stage(5, "clip.mp4", "precheck") as stage:
+            stage.finish("skip")
+        self.assertIn("end=skip", logs.records[-1].getMessage())
+
+    def test_exception_path_marks_error_and_propagates(self) -> None:
+        captured = self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG")
+        with captured as logs, self.assertRaises(RuntimeError), trace_stage(6, "clip.mp4", "gate"):
+            raise RuntimeError("boom")
+        last = logs.records[-1].getMessage()
+        self.assertIn("ev=end", last)
+        self.assertIn(f"end={END_ERROR}", last)
+
+    def test_elapsed_base_is_the_creation_time(self) -> None:
+        ticks = iter([100.0, 102.25, 102.25])
+        stage = trace_stage(1, "a.mp4", "probe", clock=lambda: next(ticks))
+        with self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG"), stage:
+            pass
+        self.assertAlmostEqual(stage.elapsed_sec, 2.25)
+
+
+class TestTraceThrottle(unittest.TestCase):
+    """진행 정보 줄은 주기마다 한 번만 허용"""
+
+    def test_first_line_passes_then_waits_for_the_interval(self) -> None:
+        throttle = TraceThrottle()
+        self.assertTrue(throttle.allow(100.0))
+        self.assertFalse(throttle.allow(100.0 + TRACE_INTERVAL_SEC / 2))
+        self.assertTrue(throttle.allow(100.0 + TRACE_INTERVAL_SEC))
+
+
+class TestProgressTrace(unittest.TestCase):
+    """본 인코딩 진행 줄은 5초에 한 번만 남기고 화면 이벤트는 모두 넘김"""
+
+    def _event(self, out_time: float, total: int, projected: int) -> EncodeEvent:
+        return EncodeEvent(
+            kind=EVENT_PROGRESS,
+            batch_id=9,
+            source_path=r"C:\work\clip.mp4",
+            sample=ProgressSample(
+                frame=None,
+                fps=None,
+                quality=None,
+                bitrate_kbps=None,
+                total_size_bytes=total,
+                out_time_sec=out_time,
+                speed=1.25,
+                finished=False,
+            ),
+            projected_bytes=projected,
+        )
+
+    def test_progress_lines_are_throttled_to_one_per_interval(self) -> None:
+        now = {"at": 100.0}
+        progress = ProgressTrace(9, "clip.mp4", clock=lambda: now["at"])
+        seen: list[EncodeEvent] = []
+        sink = progress.wrap(seen.append)
+        with self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG") as captured:
+            sink(self._event(10.0, 1000, 4000))
+            now["at"] += 2.0
+            sink(self._event(12.0, 1200, 4800))
+            now["at"] += TRACE_INTERVAL_SEC
+            sink(self._event(18.0, 1800, 7200))
+        self.assertEqual(len(seen), 3)
+        lines = [record.getMessage() for record in captured.records]
+        self.assertEqual(len(lines), 2)
+        self.assertIn('b=9 v="clip.mp4" stage=progress', lines[0])
+        self.assertIn("pos=10.000", lines[0])
+        self.assertIn("speed=1.250", lines[0])
+        self.assertIn("bytes=1000", lines[0])
+        self.assertIn("projected=4000", lines[0])
+        self.assertIn("pos=18.000", lines[1])
+
+
+if __name__ == "__main__":
+    unittest.main()

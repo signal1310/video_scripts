@@ -13,6 +13,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
+from src.core import command_history
 from src.core.config import CONTAINER_POLICY_MP4
 from src.core.encode.encode_plan import CONTAINER_MKV, ColorInfo, EncodePlan, build_encode_plan
 from src.core.encode.encode_process import ProcessOutcome
@@ -37,6 +38,7 @@ from src.core.quality_probe import (
     VMAF_THREADS,
 )
 from src.service import sample_tuner_service as service
+from src.service.encode.encode_trace import TRACE_LOGGER_NAME, TRACE_PREFIX
 from src.service.sample_tuner_service import (
     CACHE_COLUMNS,
     SampleTunerCache,
@@ -319,6 +321,31 @@ class TestProbeMeasurement(unittest.TestCase):
                 cancel_event=cancel,
             )
             self.assertFalse(probe.measurable)
+
+    def test_metric_command_records_exit_code(self) -> None:
+        """지표 명령이 성공하면 명령 기록에 종료 코드가 채워지는지 확인"""
+        with TemporaryDirectory() as tmp:
+            command_history.clear()
+            self.addCleanup(command_history.clear)
+
+            def _runner(_args: list[str], work_dir: str) -> tuple[int, str]:
+                Path(work_dir, LOG_NAME_VMAF).write_text(
+                    '{"pooled_metrics": {"vmaf": {"mean": 97.0}}}', encoding="utf-8"
+                )
+                return 0, ""
+
+            service._measure_segment_metric(
+                runner=_runner,
+                command=["ffmpeg", "-i", "a.mp4"],
+                work_dir=tmp,
+                metric="vmaf",
+                log_name=LOG_NAME_VMAF,
+                source_path="C:/work/in.mp4",
+            )
+            record = command_history.latest()
+            self.assertIsNotNone(record)
+            assert record is not None
+            self.assertEqual(record.exit_code, 0)
 
     def test_metric_reads_sample_written_by_engine(self) -> None:
         """지표 명령의 왜곡 입력이 샘플 엔진이 실제로 쓴 구간 파일인지 확인
@@ -684,6 +711,22 @@ class TestTuneQualityForVideo(unittest.TestCase):
             self.assertEqual(result.best_quality, 22.0)
             self.assertFalse(batch_cancel.is_set())
 
+    def test_zero_time_budget_does_not_divide_by_zero(self) -> None:
+        """예산이 0으로 저장된 배치를 이어서 실행해도 추적 줄을 남기고 죽지 않는지 확인"""
+        with TemporaryDirectory() as tmp:
+            with self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG") as captured:
+                result = tune_quality_for_video(
+                    job=_job(),
+                    plan=_plan(tmp),
+                    process_factory=_factory(),
+                    metric_runner=lambda _args, _work: (0, ""),
+                    max_elapsed_sec=0.0,
+                )
+            self.assertFalse(result.converged)
+            self.assertTrue(
+                any("stage=tune_search" in record.getMessage() for record in captured.records)
+            )
+
     def test_all_black_segments_skip_measurement(self) -> None:
         """모든 대표 구간이 검은 화면이면 샘플 프로세스 없이 측정 불가로 되돌리는지 확인"""
         with TemporaryDirectory() as tmp:
@@ -864,6 +907,26 @@ class TestSampleTunerCache(unittest.TestCase):
         self.assertEqual(probe_bitrate_kbps(1000, 0.0), 0.0)
         self.assertEqual(probe_bitrate_kbps(0, 2.0), 0.0)
         self.assertAlmostEqual(probe_bitrate_kbps(250_000, 2.0), 1000.0)
+
+    def test_trace_lines_report_cache_miss_probe_scores_and_search_end(self) -> None:
+        """추적 줄: 캐시 미스, 프로브 점수, 탐색 끝 이유를 한 실행에서 남김"""
+        with TemporaryDirectory() as tmp:
+            cache = self._cache(tmp)
+            tracker = _QualityTracker()
+            captured = self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG")
+            with captured as logs:
+                tune_quality_cached(
+                    job=_job(),
+                    plan=_plan(tmp),
+                    cache=cache,
+                    process_factory=tracker.factory,
+                    metric_runner=tracker.runner,
+                )
+            lines = [record.getMessage() for record in logs.records if TRACE_PREFIX in record.getMessage()]
+            self.assertTrue(any("stage=tune_cache" in line and "hit=0" in line for line in lines), lines)
+            self.assertTrue(any("stage=probe" in line and "median=" in line for line in lines), lines)
+            self.assertTrue(any("stage=probe_metric" in line for line in lines), lines)
+            self.assertTrue(any("stage=tune_search" in line and "chosen=" in line for line in lines), lines)
 
     def test_cached_entry_skips_measurement(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -1409,6 +1472,32 @@ class TestCompareDownscaleCache(unittest.TestCase):
             )
             self.assertTrue(calls)
             self.assertTrue(second.original_probe.measurable)
+
+    def test_compare_lines_carry_the_batch_id(self) -> None:
+        """축소 비교와 캐시 줄이 배치 번호를 함께 남기는지 확인"""
+        with TemporaryDirectory() as tmp:
+            tracker = _QualityTracker(at_baseline=99.0, slope=0.1)
+            with self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG") as captured:
+                compare_downscale_cached(
+                    job=_job(),
+                    candidate_plan=_plan(tmp, scale_filter="scale=1920:1080"),
+                    original_plan=_plan(tmp),
+                    candidate_probe=QualityProbe(quality=24.0, vmaf=98.5, ssim=0.998),
+                    original_quality=26.0,
+                    cache=self._cache(tmp),
+                    process_factory=tracker.factory,
+                    metric_runner=tracker.runner,
+                    batch_id=12,
+                )
+            lines = [
+                record.getMessage()
+                for record in captured.records
+                if "stage=compare_cache" in record.getMessage()
+                or "stage=downscale_compare" in record.getMessage()
+            ]
+            self.assertTrue(lines)
+            for line in lines:
+                self.assertIn("b=12", line)
 
     def test_cancelled_comparison_is_not_saved(self) -> None:
         with TemporaryDirectory() as tmp:

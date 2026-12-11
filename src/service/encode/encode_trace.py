@@ -1,0 +1,456 @@
+"""인코딩 추적 로그: 배치 하나가 영상마다 한 일과 이유, 단계별 소요 시간을 남기는 형식
+
+- 줄 형식은 이 모듈 한 곳에서만 만들고, 모든 줄은 DEBUG로 남겨 개발자 모드의 dev.log에만 도달
+- 영상 세 개가 병렬로 도므로 모든 줄에 배치 번호와 파일 이름을 함께 적음
+- 기록이 실패해도 인코딩 흐름을 막지 않도록 문구 조립과 출력을 각각 감싸 예외를 삼킴
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import time
+from collections.abc import Callable, Mapping
+from types import TracebackType
+
+from src.service.encode.encode_events import EVENT_PROGRESS, EncodeEvent, EventSink
+
+# - 개발자 모드의 dev.log는 `src` 루트 로거의 DEBUG를 받으므로 이 이름 아래에서 남김
+TRACE_LOGGER_NAME: str = "src.service.encode.trace"
+TRACE_PREFIX: str = "[인코딩 추적]"
+# - 진행과 남은 시간 줄은 이 주기로만 남겨 장시간 인코딩에서도 파일이 넘치지 않게 함
+TRACE_INTERVAL_SEC: float = 5.0
+EV_START: str = "start"
+EV_END: str = "end"
+EV_INFO: str = "info"
+END_OK: str = "ok"
+END_ERROR: str = "error"
+# - 소요 시간은 소수 둘째 자리 초로 적는 필드 이름
+SEC_KEY: str = "sec"
+EMPTY_TOKEN: str = "-"
+# - 영상 한 개에 매이지 않는 배치 단위 줄의 파일 이름 자리
+BATCH_SCOPE: str = "-"
+QUOTE_ESCAPE: str = "'"
+
+logger = logging.getLogger(TRACE_LOGGER_NAME)
+
+
+def filename_of(path: str) -> str:
+    """추적 줄에 쓰는 파일 이름. 경로가 아닌 마지막 이름만 남김"""
+    return os.path.basename(path) or path
+
+
+def _quote(text: str) -> str:
+    """따옴표 안에 넣을 문자열. 안쪽 큰따옴표는 한 줄을 깨지 않도록 바꿈"""
+    return text.replace('"', QUOTE_ESCAPE)
+
+
+def _one_line(text: str) -> str:
+    """한 기록이 여러 줄로 쪼개지지 않도록 제어 문자를 공백으로 바꿈"""
+    return "".join(" " if not character.isprintable() else character for character in text)
+
+
+def _token(key: str, value: object) -> str:
+    """필드 값을 한 토큰으로 적음. 공백이 있는 문구는 따옴표로 감싸 한 줄을 유지"""
+    if value is None:
+        return EMPTY_TOKEN
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, float):
+        return f"{value:.2f}" if key == SEC_KEY else f"{value:.3f}"
+    text = _one_line(str(value)).strip()
+    if not text:
+        return EMPTY_TOKEN
+    if any(character.isspace() for character in text) or '"' in text:
+        return f'"{_quote(text)}"'
+    return text
+
+
+def format_trace(
+    batch_id: int,
+    filename: str,
+    stage: str,
+    event: str = EV_INFO,
+    fields: Mapping[str, object] | None = None,
+) -> str:
+    """추적 한 줄을 만듦. 형식은 `[인코딩 추적] b= v="" stage= ev= key=value ...`"""
+    parts = [
+        TRACE_PREFIX,
+        f"b={batch_id}",
+        f'v="{_quote(filename)}"',
+        f"stage={stage}",
+        f"ev={event}",
+    ]
+    for key, value in (fields or {}).items():
+        parts.append(f"{key}={_token(key, value)}")
+    return " ".join(parts)
+
+
+def trace(
+    batch_id: int,
+    filename: str,
+    stage: str,
+    *,
+    event: str = EV_INFO,
+    **fields: object,
+) -> None:
+    """추적 한 줄을 DEBUG로 남김. 문구를 만들지 못해도 인코딩 흐름을 막지 않음"""
+    if not logger.isEnabledFor(logging.DEBUG):
+        return
+    try:
+        message = format_trace(batch_id, filename, stage, event, fields)
+    except (TypeError, ValueError):
+        return
+    logger.debug(message)
+
+
+def trace_stage(
+    batch_id: int,
+    filename: str,
+    stage: str,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+    on_end: Callable[[float], None] | None = None,
+    **fields: object,
+) -> TraceStage:
+    """한 단계의 시작 줄과 끝 줄을 소요 시간과 함께 남기는 계시 도우미"""
+    return TraceStage(batch_id, filename, stage, clock=clock, fields=fields, on_end=on_end)
+
+
+class TraceStage:
+    """단계 하나의 시작과 끝 줄을 남기는 문맥 관리자
+
+    - 끝 줄은 정상 종료면 `end=ok`, 예외면 `end=error`이며 호출자가 `finish`로 skip, cancel, budget을 적음
+    - 예외는 그대로 올려보내 인코딩 흐름의 판단을 바꾸지 않음
+    """
+
+    def __init__(
+        self,
+        batch_id: int,
+        filename: str,
+        stage: str,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        fields: Mapping[str, object] | None = None,
+        on_end: Callable[[float], None] | None = None,
+    ) -> None:
+        self._batch_id: int = batch_id
+        self._filename: str = filename
+        self._stage: str = stage
+        self._clock: Callable[[], float] = clock
+        self._fields: dict[str, object] = dict(fields or {})
+        self._end_fields: dict[str, object] = {}
+        self._on_end: Callable[[float], None] | None = on_end
+        self._result: str = END_OK
+        self._started: float = clock()
+
+    @property
+    def elapsed_sec(self) -> float:
+        """단계를 시작한 뒤 흐른 시간(초)"""
+        return max(self._clock() - self._started, 0.0)
+
+    def add(self, **fields: object) -> None:
+        """끝 줄에 덧붙일 값을 채움"""
+        self._end_fields.update(fields)
+
+    def finish(self, result: str) -> None:
+        """끝 줄의 종료 사유를 적음(skip, fail, cancel, budget 등)"""
+        self._result = result
+
+    def __enter__(self) -> TraceStage:
+        trace(self._batch_id, self._filename, self._stage, event=EV_START, **self._fields)
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """끝 줄을 소요 시간과 종료 사유로 남김. 예외는 그대로 올려보냄"""
+        seconds = round(self.elapsed_sec, 2)
+        fields: dict[str, object] = dict(self._end_fields)
+        fields[SEC_KEY] = seconds
+        fields.setdefault("end", END_ERROR if exc_type is not None else self._result)
+        trace(self._batch_id, self._filename, self._stage, event=EV_END, **fields)
+        if self._on_end is not None:
+            self._on_end(seconds)
+
+
+class TraceThrottle:
+    """같은 종류의 정보 줄을 주기마다 한 번만 남기게 하는 시각 기록
+
+    - 첫 줄은 곧바로 남기고, 그 뒤로는 `interval_sec`이 지난 뒤에만 허용
+    """
+
+    def __init__(self, interval_sec: float = TRACE_INTERVAL_SEC) -> None:
+        self._interval_sec: float = interval_sec
+        self._last_at: float | None = None
+
+    def allow(self, now: float) -> bool:
+        """지금 줄을 남겨도 되면 참. 허용하면 다음 기준 시각을 옮김"""
+        if self._last_at is not None and now - self._last_at < self._interval_sec:
+            return False
+        self._last_at = now
+        return True
+
+
+class ProgressTrace:
+    """본 인코딩 진행 이벤트를 주기마다 한 줄로 남기는 필터
+
+    - 영상 하나에 주기마다 한 줄만 남겨 장시간 인코딩에서도 dev.log가 넘치지 않게 함
+    - 화면으로 보내는 이벤트는 그대로 흘려보내고 추적 줄만 덧붙임
+    """
+
+    def __init__(
+        self, batch_id: int, filename: str, *, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        self._batch_id: int = batch_id
+        self._filename: str = filename
+        self._clock: Callable[[], float] = clock
+        self._throttle: TraceThrottle = TraceThrottle()
+
+    def wrap(self, sink: EventSink) -> EventSink:
+        """진행 이벤트를 넘기면서 주기마다 추적 줄을 남기는 싱크"""
+
+        def _wrapped(event: EncodeEvent) -> None:
+            sink(event)
+            self.feed(event)
+
+        return _wrapped
+
+    def feed(self, event: EncodeEvent) -> None:
+        """진행 이벤트 하나를 받아 주기가 되면 위치, 속도, 크기, 예상 크기를 남김"""
+        sample = event.sample
+        if event.kind != EVENT_PROGRESS or sample is None:
+            return
+        if not self._throttle.allow(self._clock()):
+            return
+        trace(
+            self._batch_id, self._filename, "progress", event=EV_INFO,
+            pos=sample.out_time_sec, speed=sample.speed, bytes=sample.total_size_bytes,
+            projected=event.projected_bytes,
+        )
+
+
+class RemainingTrace(TraceThrottle):
+    """화면이 보여 주는 남은 시간 추정을 주기마다 한 줄로 남기는 기록 필터"""
+
+    def feed(
+        self,
+        batch_id: int,
+        *,
+        clock: Callable[[], float],
+        elapsed: float,
+        fraction: float | None,
+        batch_rate: float | None,
+        remaining: str,
+        items: Mapping[str, tuple[float | None, float | None]],
+    ) -> None:
+        """경과, 진행 비율, 배치 속도, 화면 문구와 실행 중 영상별 속도/남은 초를 남김"""
+        if not self.allow(clock()):
+            return
+        fields: dict[str, object] = {
+            SEC_KEY: round(elapsed, 2), "fraction": fraction, "rate": batch_rate,
+            "remaining": remaining,
+        }
+        for index, (path, (rate, remain)) in enumerate(items.items(), start=1):
+            fields[f"v{index}"] = filename_of(path)
+            fields[f"v{index}_rate"] = rate
+            fields[f"v{index}_remain"] = remain
+        trace(batch_id, BATCH_SCOPE, "remaining", event=EV_INFO, **fields)
+
+
+def trace_replace(
+    batch_id: int, source_path: str, *, action: str, end: str, reason: str = ""
+) -> None:
+    """교체 대기 항목의 재시도, 포기, 폐기, 그대로 교체 결과를 한 줄로 남김"""
+    trace(
+        batch_id, filename_of(source_path), "replace", event=EV_END,
+        action=action, end=end, reason=reason,
+    )
+
+
+def size_text(size: tuple[int, int] | None) -> str:
+    """추적 줄에 쓰는 화소 크기 문구. 모르면 빈 값 표식"""
+    return EMPTY_TOKEN if size is None else f"{size[0]}x{size[1]}"
+
+
+def item_start_fields(
+    *,
+    path: str,
+    purpose: str,
+    quality: float,
+    baseline_quality: float | None,
+    precise_tune: bool,
+    duration_sec: float,
+    source_bytes: int,
+    source_width: int | None,
+    source_height: int | None,
+    output_size: tuple[int, int] | None,
+    scale_filter: str | None,
+    crop_filter: str | None,
+    maxrate_kbps: int | None,
+    target_kbps: float | None,
+    manual_downscale: bool,
+    downscale_decision: str,
+    designation: bool,
+) -> dict[str, object]:
+    """항목 시작 줄에 적는 계획 입력. 원본 전체 경로는 이 줄에만 적음"""
+    source_res = (source_width, source_height) if source_width and source_height else None
+    return {
+        "path": path, "purpose": purpose, "quality": quality, "baseline_quality": baseline_quality,
+        "precise_tune": precise_tune, "duration_sec": duration_sec, "source_bytes": source_bytes,
+        "source_res": size_text(source_res), "output_size": size_text(output_size),
+        "scale_filter": scale_filter, "crop_filter": crop_filter, "maxrate": maxrate_kbps,
+        "target_kbps": target_kbps, "manual_downscale": manual_downscale,
+        "downscale_decision": downscale_decision, "designation": designation,
+    }
+
+
+def trace_batch_start(
+    batch_id: int,
+    *,
+    encoder: str,
+    workers: int,
+    precise_mode: str,
+    vmaf_min: float,
+    ssim_min: float,
+    delta_max: float,
+    budget_sec: float,
+    early_margin: float,
+    result_policy: str,
+    name_conflict: str,
+    priority: str,
+    targets: int,
+    resumed: bool,
+) -> None:
+    """배치 시작 줄: 인코더, 동시 실행 수, 품질 결정 기준, 결과 정책과 대상 수"""
+    trace(
+        batch_id,
+        BATCH_SCOPE,
+        "batch",
+        event=EV_START,
+        encoder=encoder,
+        workers=workers,
+        precise_mode=precise_mode,
+        vmaf_min=vmaf_min,
+        ssim_min=ssim_min,
+        delta_max=delta_max,
+        budget_sec=budget_sec,
+        early_margin=early_margin,
+        result_policy=result_policy,
+        name_conflict=name_conflict,
+        priority=priority,
+        targets=targets,
+        resume=resumed,
+    )
+
+
+def trace_batch_end(
+    batch_id: int,
+    *,
+    sec: float,
+    end: str,
+    counts: Mapping[str, int],
+) -> None:
+    """배치 끝 줄: 전체 소요, 종료 사유, 최종 상태별 항목 수"""
+    trace(
+        batch_id,
+        BATCH_SCOPE,
+        "batch",
+        event=EV_END,
+        sec=round(sec, 2),
+        end=end,
+        items=sum(counts.values()),
+        **{f"n_{state}": count for state, count in counts.items()},
+    )
+
+
+class ItemTrace:
+    """영상 한 개의 추적 상태: 시작 시각, 단계별 소요, 본 인코딩 시도 횟수
+
+    - 시작 줄에 원본 전체 경로를 한 번 적고, 끝 줄에 최종 상태와 사유, 결과 크기, 절약 비율을 적음
+    - 단계 계시가 소요 시간을 쌓아 본 인코딩 시작 줄이 앞 단계 누적 시간을 함께 적음
+    """
+
+    def __init__(
+        self,
+        batch_id: int,
+        filename: str,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._batch_id: int = batch_id
+        self._filename: str = filename
+        self._clock: Callable[[], float] = clock
+        self._started: float = clock()
+        self._stages: dict[str, float] = {}
+        self.runs: int = 0
+
+    @property
+    def elapsed_sec(self) -> float:
+        """항목 시작 뒤 흐른 시간(초)"""
+        return max(self._clock() - self._started, 0.0)
+
+    def start(self, **fields: object) -> ItemTrace:
+        """항목 시작 줄을 남기고 이 추적을 돌려줌"""
+        trace(self._batch_id, self._filename, "item", event=EV_START, **fields)
+        return self
+
+    def stage(self, name: str, **fields: object) -> TraceStage:
+        """항목 단계 계시. 끝날 때 그 소요 시간을 이 항목 추적에 쌓음"""
+        return TraceStage(
+            self._batch_id,
+            self._filename,
+            name,
+            clock=self._clock,
+            fields=fields,
+            on_end=lambda seconds: self._stages.__setitem__(name, seconds),
+        )
+
+    def main_start(
+        self,
+        *,
+        quality: float,
+        output_size: tuple[int, int] | None,
+        scale_filter: str | None,
+        maxrate_kbps: int | None,
+        decode_mode: str,
+        encoder: str,
+    ) -> None:
+        """본 인코딩 시작 줄: 최종 인자와 지금까지의 전체/단계별 소요"""
+        self.runs += 1
+        trace(
+            self._batch_id,
+            self._filename,
+            "main_encode",
+            event=EV_START,
+            attempt=self.runs,
+            quality=quality,
+            output_size=size_text(output_size),
+            scale_filter=scale_filter,
+            maxrate=maxrate_kbps,
+            decode=decode_mode,
+            encoder=encoder,
+            pre_sec=f"{self.elapsed_sec:.2f}",
+            **{f"sec_{name}": f"{seconds:.2f}" for name, seconds in self._stages.items()},
+        )
+
+    def end(self, *, end: str, reason: str = "", output_bytes: int | None = None, source_bytes: int = 0) -> None:
+        """항목 끝 줄: 최종 상태와 사유, 결과 크기, 절약 비율, 항목 전체 소요"""
+        saved = None
+        if output_bytes is not None and source_bytes > 0:
+            saved = round(1 - output_bytes / source_bytes, 2)
+        trace(
+            self._batch_id,
+            self._filename,
+            "item",
+            event=EV_END,
+            sec=round(self.elapsed_sec, 2),
+            end=end,
+            reason=reason,
+            output_bytes=output_bytes,
+            saved=saved,
+            runs=self.runs,
+        )

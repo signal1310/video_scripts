@@ -105,6 +105,7 @@ from src.service.encode.encode_reasons import (
     PART_LEFT,
     SAMPLE_PREDICT_REASON,
 )
+from src.service.encode.encode_trace import RemainingTrace
 
 REFRESH_INTERVAL_MS: int = 1000
 WINDOW_MIN_WIDTH_PX: int = 460
@@ -165,6 +166,8 @@ class BatchInfo:
     total: int
     single_panel: bool
     encoder_label: str
+    # - 남은 시간 추적 줄이 어느 배치인지 적을 수 있게 넘기는 배치 번호. 모르면 0
+    batch_id: int = 0
 
 
 class EncodeProgressWindow(QWidget, ThemeAwareMixin):
@@ -244,6 +247,8 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         self._timer: QTimer = QTimer(self)
         self._timer.setInterval(REFRESH_INTERVAL_MS)
         self._timer.timeout.connect(self._refresh_all)
+        self._remaining_trace: RemainingTrace = RemainingTrace()
+        self._batch_id: int = 0
         # - 배치를 시작하기 전에는 경과 시간과 전체 수치를 감춰 초기 더미 문구와 매초 갱신을 막음
         self._set_plan_controls_visible(False)
         self._sync_idle()
@@ -294,6 +299,7 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         self._run.start(self._book.items())
         self._total = info.total
         self._encoder_label = info.encoder_label
+        self._batch_id = info.batch_id
         self._result_rows = {}
         self._discard_rows = {}
         self._last_positions = {}
@@ -669,6 +675,8 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
     def _on_event(self, event: object) -> None:
         if not isinstance(event, EncodeEvent):
             return
+        # - 남은 시간 추적 줄이 어느 배치의 추정인지 적도록 마지막 이벤트의 배치 번호를 기억
+        self._batch_id = event.batch_id
         if event.kind == EVENT_PROGRESS and event.sample is not None:
             self._on_progress(event, event.sample)
         elif event.kind == EVENT_PHASE and event.phase is not None:
@@ -823,7 +831,9 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         self._header.setText(header)
         self._elapsed.setText(f"경과 {clock_text(elapsed)}")
         fraction = self._overall_fraction_now()
-        self._remaining.setText("" if self._finished else f"남은 시간 {self._overall_remaining_text(elapsed, fraction)}")
+        remaining = "" if self._finished else f"남은 시간 {self._overall_remaining_text(elapsed, fraction)}"
+        self._remaining.setText(remaining)
+        self._trace_remaining(elapsed, fraction, remaining)
         # - 막대는 영상 길이로 가중한 비율을 써서 진행 중 영상의 분량도 반영하고, 배치가 끝나야 100이 됨
         overall = 0 if fraction is None else round(fraction * PROGRESS_STEPS)
         self._overall_bar.setValue(overall)
@@ -842,6 +852,23 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
             )
         for path, card in self._cards.items():
             self._refresh_card_graph(path, card, elapsed)
+
+    def _trace_remaining(self, elapsed: float, fraction: float | None, remaining: str) -> None:
+        """화면이 보여 주는 남은 시간 추정을 5초에 한 번 추적 로그로 남김
+
+        - 경과, 진행 비율, 배치 속도와 실행 중 영상별 속도, 남은 초를 함께 적어 추정치와 실제 소요를 비교하게 함
+        """
+        if self._batch_id <= 0:
+            return
+        now = self._now()
+        items = {
+            path: (window.rate(), self._item_remaining_sec(path, now))
+            for path, window in self._item_rates.items()
+        }
+        self._remaining_trace.feed(
+            self._batch_id, clock=lambda: now, elapsed=elapsed, fraction=fraction,
+            batch_rate=self._batch_rate.rate(), remaining=remaining, items=items,
+        )
 
     def _refresh_totals(self, elapsed: float) -> tuple[str, float | None]:
         """합계 칸에 전체 속도와 완료분 절약을 채우고, 요약 탭에 넘길 속도 문구와 평균 배속을 돌려줌"""

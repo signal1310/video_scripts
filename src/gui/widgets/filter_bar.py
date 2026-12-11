@@ -777,7 +777,7 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
     def _rebuild_row_group_actions(self) -> None:
         """없음, 폴더, 범주형 열과 펼치기, 접기 항목으로 메뉴를 다시 채움
 
-        - 항목마다 마지막으로 계산한 그룹 수를 오른쪽 알약으로 붙이고 0이면 알약을 숨김
+        - 항목마다 마지막으로 계산한 그룹 수를 오른쪽 슬롯 알약으로 붙이고, 선택한 항목은 알약 대신 체크 표시를 둠
         - 메뉴를 여는 중에는 지우지 않고 체크만 바꿔 실행 중인 동작이 사라지지 않게 함
         """
         menu = self._row_group_menu

@@ -23,6 +23,7 @@ from src.gui.preview.video_preview_controls import PlaybackControls
 from src.gui.styles.menu_indicators import (
     MENU_ICON_CANVAS_PX,
     apply_menu_check_indicators,
+    check_marker_rect,
 )
 from src.gui.styles.palettes import DARK_PALETTE
 from tests._factories import make_eval
@@ -64,12 +65,25 @@ class CheckableMenuAuditTests(unittest.TestCase):
         self.callbacks = make_menu_callbacks()
         self.ctx = MenuContext(self.window)
 
-    def _assert_checked_action(self, menu: QMenu, action: QAction, label: str) -> None:
-        """메뉴에 담긴 액션이 체크 가능하고 체크된 상태이며 아이콘 칸 체크 그림이 있는지 검증"""
+    def _assert_checked_action(
+        self, menu: QMenu, action: QAction, label: str, dropdown: bool = False
+    ) -> None:
+        """메뉴에 담긴 액션이 체크 가능하고 체크된 상태이며 체크 표시가 있는지 검증
+
+        - 버튼 드롭다운은 아이콘 칸 대신 오른쪽 끝에 체크 표시를 그림
+        """
         self.assertIn(action, menu.actions(), label)
         self.assertTrue(action.isCheckable(), label)
         self.assertTrue(action.isChecked(), label)
         apply_menu_check_indicators(menu, DARK_PALETTE)
+        if dropdown:
+            self.assertTrue(action.icon().isNull(), label)
+            marker = check_marker_rect(menu, action)
+            assert marker is not None, label
+            self.assertGreater(
+                marker.center().x(), menu.actionGeometry(action).center().x(), label
+            )
+            return
         self.assertFalse(action.icon().isNull(), label)
         self.assertGreater(
             _accent_pixel_count(action, DARK_PALETTE.accent_blue), 10, label
@@ -150,7 +164,10 @@ class CheckableMenuAuditTests(unittest.TestCase):
         assert rate_menu is not None
         rate_action = next(a for a in rate_menu.actions() if a.isCheckable())
         rate_action.setChecked(True)
-        self._assert_checked_action(rate_menu, rate_action, "재생 배속")
+        # - 재생 배속은 버튼이 여는 드롭다운이라 오른쪽 체크 표시 자리를 확인하려면 표시가 필요
+        rate_menu.popup(controls.mapToGlobal(controls.rect().bottomLeft()))
+        _APP.processEvents()
+        self._assert_checked_action(rate_menu, rate_action, "재생 배속", dropdown=True)
 
     def test_menu_bar_selection_items_are_marked(self) -> None:
         """메인 메뉴 막대의 직접 지정 항목이 체크 상태로 표시되는지 검증"""

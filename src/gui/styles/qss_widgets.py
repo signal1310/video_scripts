@@ -7,6 +7,7 @@ from src.gui.constants import (
     CORNER_RADIUS_SMALLEST_PX,
     FOLDER_NAME_FONT_PT,
     FOLDER_NAME_PAD_X_PX,
+    ROW_GROUP_SELECTED_NAME_WEIGHT,
 )
 from src.gui.styles.palettes import ThemePalette
 
@@ -418,5 +419,9 @@ QLabel#RowGroupMenuName {{
 }}
 QWidget#RowGroupMenuRow:disabled QLabel#RowGroupMenuName {{
     color: {p.text_muted};
+}}
+QWidget#RowGroupMenuRow QLabel#RowGroupMenuName[rowSelected="true"] {{
+    color: {p.accent_blue};
+    font-weight: {ROW_GROUP_SELECTED_NAME_WEIGHT};
 }}
 """

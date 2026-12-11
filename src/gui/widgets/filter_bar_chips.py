@@ -93,6 +93,8 @@ class FilterBarCountBadge(QLabel):
         self._count = max(0, count)
         text = str(self._count)
         self.setText(text)
+        # - 스타일시트 글꼴이 적용되기 전에 재면 실제 그리는 글꼴과 폭이 어긋남
+        self.ensurePolished()
         metrics = QFontMetrics(self.font())
         width = metrics.horizontalAdvance(text) + COUNT_BADGE_PADDING_X_PX * 2
         self.setFixedWidth(max(width, COUNT_BADGE_HEIGHT_PX))

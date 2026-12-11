@@ -5,8 +5,13 @@ import unittest
 
 from PyQt6.QtWidgets import QApplication, QLineEdit
 
-from src.gui.constants import CORNER_RADIUS_SMALL_PX
+from src.gui.constants import CORNER_RADIUS_SMALL_PX, ROW_GROUP_SELECTED_NAME_WEIGHT
 from src.gui.dialogs.encode_progress_layout import build_progress_window_qss
+from src.gui.styles.menu_indicators import (
+    MENU_CHECK_SIDE_PROPERTY,
+    MENU_CHECK_SIDE_RIGHT,
+    MENU_DROPDOWN_CHECK_RESERVE_PX,
+)
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.styles.qss_dialogs import build_dialogs_qss
 from src.gui.styles.qss_preview import build_preview_qss
@@ -127,7 +132,7 @@ class TestStylesheet(GuiTestCase):
             self.assertNotIn("32px", qss)
             checked = self._qss_block(qss, "QMenu::item:checked")
             self.assertIn(f"color: {palette.accent_blue};", checked)
-            self.assertIn("font-weight: 600;", checked)
+            self.assertIn(f"font-weight: {ROW_GROUP_SELECTED_NAME_WEIGHT};", checked)
             self.assertNotIn("background-image", checked)
             self.assertIn(
                 f"padding: 6px 20px 6px {MENU_ITEM_PADDING_LEFT_PX}px;",
@@ -152,6 +157,16 @@ class TestStylesheet(GuiTestCase):
             self.assertIn("width: 0px;", indicator)
             self.assertIn("height: 0px;", indicator)
             self.assertIn("left: 8px;", self._qss_block(qss, "QMenu::icon"))
+
+    def test_button_dropdown_items_reserve_a_right_check_slot(self) -> None:
+        """버튼 드롭다운 항목이 오른쪽 체크 표시 자리만큼 여백을 비우는지 검증"""
+        selector = f'QMenu[{MENU_CHECK_SIDE_PROPERTY}="{MENU_CHECK_SIDE_RIGHT}"]::item'
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            qss = build_stylesheet(palette)
+            self.assertIn(
+                f"padding-right: {MENU_DROPDOWN_CHECK_RESERVE_PX}px;",
+                self._qss_block(qss, selector),
+            )
 
     def test_no_object_name_selector_is_shared_between_qss_fragments(self) -> None:
         """동일한 objectName 선택자가 둘 이상의 QSS 조각 모듈에 중복 배치되지 않음을 검증"""

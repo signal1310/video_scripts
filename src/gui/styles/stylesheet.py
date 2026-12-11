@@ -7,8 +7,14 @@ from src.gui.constants import (
     CORNER_RADIUS_SMALL_PX,
     CORNER_RADIUS_SMALLEST_PX,
     FONT_STACK_UI,
+    ROW_GROUP_SELECTED_NAME_WEIGHT,
 )
 from src.gui.styles.icons import CHECK_QSS_STROKE_WIDTH, resolve_qss_icon_path
+from src.gui.styles.menu_indicators import (
+    MENU_CHECK_SIDE_PROPERTY,
+    MENU_CHECK_SIDE_RIGHT,
+    MENU_DROPDOWN_CHECK_RESERVE_PX,
+)
 from src.gui.styles.palettes import ThemePalette
 from src.gui.styles.qss_dialogs import build_dialogs_qss
 from src.gui.styles.qss_preview import build_preview_qss
@@ -37,6 +43,8 @@ def set_state_value(widget: QWidget, name: str, value: str) -> None:
 # - 메뉴 항목 글자가 시작하는 기준 여백. 체크 표시는 별도 자리를 비우지 않고
 #   아이콘 칸 그림으로 그리므로 아이콘 유무와 관계없이 같은 여백을 씀
 MENU_ITEM_PADDING_LEFT_PX: int = 10
+# - 메뉴 항목 오른쪽 기본 여백. 버튼 드롭다운은 여기에 체크 자리 폭을 더해 비움
+MENU_ITEM_PADDING_RIGHT_PX: int = 20
 # - 체크박스 표시 모서리 둥글기. 메뉴 체크 상자(MENU_BOX_RADIUS_PX)와 같은 눈금 단계를 써
 #   앱의 체크박스가 어디서나 같은 모양으로 보이게 함
 CHECKBOX_INDICATOR_RADIUS_PX: int = CORNER_RADIUS_SMALLEST_PX
@@ -60,7 +68,7 @@ QMenu::icon {{
     left: 8px;
 }}
 QMenu::item {{
-    padding: 6px 20px 6px {MENU_ITEM_PADDING_LEFT_PX}px;
+    padding: 6px {MENU_ITEM_PADDING_RIGHT_PX}px 6px {MENU_ITEM_PADDING_LEFT_PX}px;
     border-radius: {CORNER_RADIUS_SMALL_PX}px;
 }}
 /* 아이콘이 있는 항목에서는 Qt가 indicator를 그리지 않고, 없는 항목도 체크 표시를
@@ -71,7 +79,11 @@ QMenu::indicator {{
 }}
 QMenu::item:checked {{
     color: {p.accent_blue};
-    font-weight: 600;
+    font-weight: {ROW_GROUP_SELECTED_NAME_WEIGHT};
+}}
+/* 버튼 드롭다운은 체크 표시를 항목 오른쪽에 그리므로 그 자리만큼 오른쪽 여백을 비움 */
+QMenu[{MENU_CHECK_SIDE_PROPERTY}="{MENU_CHECK_SIDE_RIGHT}"]::item {{
+    padding-right: {MENU_DROPDOWN_CHECK_RESERVE_PX}px;
 }}
 QMenu::item:selected {{
     background-color: {p.bg_selected};

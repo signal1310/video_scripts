@@ -1,6 +1,6 @@
-"""행 묶기 드롭다운 항목의 체크 표시, 이름, 오른쪽 개수 알약 배지를 그리는 모듈
+"""행 묶기 드롭다운 항목의 이름과 오른쪽 체크 표시/개수 알약 슬롯을 그리는 모듈
 
-- 메뉴 항목을 `QWidgetAction` 기본 위젯으로 만들어 오른쪽 개수를 알약으로 정렬함
+- 메뉴 항목을 `QWidgetAction` 기본 위젯으로 만들어 오른쪽 슬롯을 정렬함
 - 행 위젯은 마우스를 통과시켜 클릭, 키보드 이동, 비활성 건너뛰기를 `QMenu`가 그대로 처리하게 함
 - 항목 글자에는 이름만 넣어 메뉴 hovered 시그널과 접근성 이름에 개수가 섞이지 않게 함
 """
@@ -12,8 +12,20 @@ from dataclasses import dataclass
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QAction, QActionGroup
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QMenu, QPushButton, QWidget, QWidgetAction
+from PyQt6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QPushButton,
+    QSizePolicy,
+    QWidget,
+    QWidgetAction,
+)
 
+from src.gui.constants import (
+    ROW_GROUP_PLAIN_NAME_WEIGHT,
+    ROW_GROUP_SELECTED_NAME_WEIGHT,
+)
 from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.styles.palettes import ThemePalette
 from src.gui.widgets.filter_bar_chips import FilterBarCountBadge, muted_count_badge_style
@@ -22,8 +34,10 @@ NONE_LABEL: str = "없음"
 EXPAND_ALL_LABEL: str = "모든 그룹 펼치기"
 COLLAPSE_ALL_LABEL: str = "모든 그룹 접기"
 
-# - 체크 아이콘 자리를 늘 비워 두어 선택 여부와 관계없이 이름 시작 자리가 같음
-ROW_GROUP_CHECK_COLUMN_PX: int = 16
+# - 이름 오른쪽에 두는 고정 폭 슬롯의 최소 폭. 선택한 행은 체크 표시, 그 밖의 행은 개수 알약을 넣어
+#   선택이 바뀌어도 이름 시작 자리와 행 폭이 그대로임. 한 메뉴의 모든 행은 그 메뉴에서 가장 넓은
+#   알약 폭(최소 이 값)을 함께 써서 두 자리 폭이 갈리지 않게 함
+ROW_GROUP_TAIL_SLOT_PX: int = 26
 ROW_GROUP_CHECK_ICON_PX: int = 12
 ROW_GROUP_ROW_PAD_X_PX: int = 10
 ROW_GROUP_ROW_PAD_Y_PX: int = 4
@@ -50,7 +64,7 @@ class RowGroupMenuEntry:
 
 
 class RowGroupMenuRow(QWidget):
-    """체크 표시, 이름, 오른쪽 개수 알약을 한 줄로 그리는 메뉴 항목 행
+    """이름과 오른쪽 체크 표시/개수 알약 슬롯을 한 줄로 그리는 메뉴 항목 행
 
     - 선택 배경은 `highlighted` 속성으로 칠해 메뉴 hovered 시그널을 따름
     - 꺼진 명령은 글자색만 흐리게 해 클릭할 수 없음을 알림
@@ -71,24 +85,36 @@ class RowGroupMenuRow(QWidget):
         )
         layout.setContentsMargins(*margins)
         layout.setSpacing(ROW_GROUP_ROW_SPACING_PX)
-        self._check = QLabel(self)
-        self._check.setObjectName("RowGroupMenuCheck")
-        self._check.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._check.setFixedWidth(ROW_GROUP_CHECK_COLUMN_PX)
         self._name = QLabel(entry.label, self)
         self._name.setObjectName("RowGroupMenuName")
-        self._badge = FilterBarCountBadge(self)
-        layout.addWidget(self._check)
+        self._tail = QWidget(self)
+        self._tail.setObjectName("RowGroupMenuTail")
+        self._tail.setFixedWidth(ROW_GROUP_TAIL_SLOT_PX)
+        self._tail.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+        tail_layout = QHBoxLayout(self._tail)
+        tail_layout.setContentsMargins(0, 0, 0, 0)
+        tail_layout.setSpacing(0)
+        self._check = QLabel(self._tail)
+        self._check.setObjectName("RowGroupMenuCheck")
+        self._check.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._badge = FilterBarCountBadge(self._tail)
+        # - 슬롯 폭이 알약 폭보다 넓을 때 여백을 양쪽 늘림이 나눠 가져 알약이 슬롯 가운데에 놓임
+        tail_layout.addStretch(1)
+        tail_layout.addWidget(self._check, 0, Qt.AlignmentFlag.AlignCenter)
+        tail_layout.addWidget(self._badge, 0, Qt.AlignmentFlag.AlignCenter)
+        tail_layout.addStretch(1)
         layout.addWidget(self._name, 1)
-        layout.addWidget(self._badge)
+        layout.addWidget(self._tail)
         self.setMinimumHeight(ROW_GROUP_ROW_HEIGHT_PX)
         self._checked: bool = False
+        self._count: int = 0
         self._highlighted: bool = False
         self._palette: ThemePalette = get_active_palette()
         self.setEnabled(entry.enabled)
         self.set_checked(entry.checked)
-        self.set_count(entry.count)
+        # - 알약 폭은 배지 글꼴이 정해진 뒤에 재야 테마를 적용할 때 폭이 바뀌지 않음
         self.apply_theme(self._palette)
+        self.set_count(entry.count)
 
     @property
     def name_text(self) -> str:
@@ -101,6 +127,16 @@ class RowGroupMenuRow(QWidget):
         return self._badge
 
     @property
+    def pill_width(self) -> int:
+        """이 행 개수 알약이 차지하는 폭"""
+        return self._badge.width()
+
+    @property
+    def tail_slot_width(self) -> int:
+        """행 오른쪽 체크/알약 슬롯에 적용한 폭"""
+        return self._tail.width()
+
+    @property
     def checked(self) -> bool:
         """선택 체크 표시가 그려져 있는지"""
         return self._checked
@@ -111,15 +147,26 @@ class RowGroupMenuRow(QWidget):
         return self._highlighted
 
     def set_checked(self, checked: bool) -> None:
-        """선택 항목에만 체크 아이콘을 그림"""
+        """선택한 행은 오른쪽 슬롯에 체크 표시를 보이고 이름을 액센트 색으로 칠함"""
         self._checked = checked
-        self._refresh_check()
+        self._name.setProperty("rowSelected", checked)
+        self._repolish_name()
+        self._refresh_name_weight()
+        self._refresh_tail()
 
     def set_count(self, count: int) -> None:
-        """그룹 수 알약을 0보다 클 때만 보임"""
-        value = max(0, count)
-        self._badge.set_count(value)
-        self._badge.setVisible(value > 0)
+        """그룹 수를 오른쪽 슬롯 알약에 담고, 선택한 행에서는 알약 대신 체크 표시를 둠
+
+        - 알약 폭에 맞춰 같은 메뉴의 모든 행 슬롯 폭도 함께 다시 맞춤
+        """
+        self._count = max(0, count)
+        self._badge.set_count(self._count)
+        self._sync_tail_slot()
+        self._refresh_tail()
+
+    def set_tail_slot_width(self, width_px: int) -> None:
+        """행 오른쪽 슬롯 폭을 고정해 다른 행과 같은 자리를 쓰게 함"""
+        self._tail.setFixedWidth(max(ROW_GROUP_TAIL_SLOT_PX, width_px))
 
     def set_highlighted(self, highlighted: bool) -> None:
         """메뉴에서 강조 중인 행만 선택 배경으로 칠함"""
@@ -139,13 +186,31 @@ class RowGroupMenuRow(QWidget):
         self._badge.setStyleSheet(muted_count_badge_style(palette))
         self._refresh_check()
 
+    def _sync_tail_slot(self) -> None:
+        """이 행과 같은 메뉴의 행들이 가장 넓은 알약 폭을 함께 쓰도록 슬롯 폭을 맞춤"""
+        menu = owning_menu(self)
+        rows = menu_rows(menu) if menu is not None else []
+        if self not in rows:
+            rows.append(self)
+        _apply_tail_slot(rows)
+
+    def _refresh_tail(self) -> None:
+        """오른쪽 슬롯에 체크 표시와 개수 알약 가운데 하나만 보이게 함
+
+        - 선택한 그룹의 개수는 필터 바 버튼이 이미 보여 주므로 행에서는 체크 표시를 둠
+        """
+        self._badge.setVisible(not self._checked and self._count > 0)
+        self._refresh_check()
+
     def _refresh_check(self) -> None:
         """체크 상태에 맞춰 체크 아이콘을 다시 그림"""
         if not self._checked:
             self._check.clear()
+            self._check.setVisible(False)
             return
         icon = get_icon("check", color=self._palette.accent_blue, size=ROW_GROUP_CHECK_ICON_PX)
         self._check.setPixmap(icon.pixmap(ROW_GROUP_CHECK_ICON_PX, ROW_GROUP_CHECK_ICON_PX))
+        self._check.setVisible(True)
 
     def _repolish(self) -> None:
         """바뀐 속성으로 스타일시트를 다시 적용해 선택 배경을 칠함"""
@@ -154,6 +219,72 @@ class RowGroupMenuRow(QWidget):
             return
         style.unpolish(self)
         style.polish(self)
+
+    def _refresh_name_weight(self) -> None:
+        """선택한 행 이름만 굵게 보이게 글꼴 두께를 맞춤"""
+        weight = (
+            ROW_GROUP_SELECTED_NAME_WEIGHT
+            if self._checked
+            else ROW_GROUP_PLAIN_NAME_WEIGHT
+        )
+        font = self._name.font()
+        if font.weight() == weight:
+            return
+        font.setWeight(weight)
+        self._name.setFont(font)
+
+    def _repolish_name(self) -> None:
+        """바뀐 선택 속성으로 이름 라벨 스타일을 다시 적용함
+
+        - 동적 속성 선택자는 값이 바뀌어도 자동으로 다시 적용되지 않아 직접 다시 칠함
+        """
+        style = self._name.style()
+        if style is None:
+            return
+        style.unpolish(self._name)
+        style.polish(self._name)
+
+
+def owning_menu(row: RowGroupMenuRow) -> QMenu | None:
+    """행을 담은 메뉴를 찾아 반환. 메뉴에 담기지 않았으면 None
+
+    - 팝업한 메뉴는 기본 위젯을 안쪽 컨테이너로 옮기므로 부모를 거슬러 메뉴를 찾음
+    """
+    parent = row.parentWidget()
+    while parent is not None:
+        if isinstance(parent, QMenu):
+            return parent
+        parent = parent.parentWidget()
+    return None
+
+
+def menu_rows(menu: QMenu) -> list[RowGroupMenuRow]:
+    """메뉴에 담긴 모든 묶기 행을 담은 목록"""
+    rows: list[RowGroupMenuRow] = []
+    for action in menu.actions():
+        row = row_group_action_row(action)
+        if row is not None:
+            rows.append(row)
+    return rows
+
+
+def _apply_tail_slot(rows: list[RowGroupMenuRow]) -> int:
+    """주어진 행 모두에 그중 가장 넓은 알약 폭(최소 `ROW_GROUP_TAIL_SLOT_PX`)을 슬롯 폭으로 적용
+
+    - 반환값은 적용한 슬롯 폭
+    """
+    slot_px = max([ROW_GROUP_TAIL_SLOT_PX, *(row.pill_width for row in rows)])
+    for row in rows:
+        row.set_tail_slot_width(slot_px)
+    return slot_px
+
+
+def sync_row_group_tail_slots(menu: QMenu) -> int:
+    """메뉴의 모든 행 오른쪽 슬롯 폭을 그 메뉴에서 가장 넓은 알약 폭으로 맞춤
+
+    - 반환값은 적용한 슬롯 폭
+    """
+    return _apply_tail_slot(menu_rows(menu))
 
 
 def build_row_group_action(
@@ -230,7 +361,8 @@ def build_row_group_menu(
 ) -> RowGroupMenuActions:
     """없음, 폴더, 범주형 열과 펼치기, 접기 항목으로 묶기 메뉴를 다시 채움
 
-    - 항목 오른쪽에는 그룹 수를 알약으로 붙이고 0이면 알약을 숨김
+    - 항목 이름 오른쪽 슬롯에는 그룹 수 알약을 붙이고, 선택한 항목은 알약 대신 체크 표시를 둠
+    - 한 메뉴의 모든 행은 가장 넓은 알약 폭만큼의 같은 슬롯 폭을 써서 선택이 바뀌어도 자리가 그대로임
     - 그룹을 고르지 않았으면 펼치기, 접기 명령은 꺼 둠
     """
     exclusive = QActionGroup(menu)
@@ -263,6 +395,7 @@ def build_row_group_menu(
     )
     collapse.triggered.connect(lambda _checked=False: on_collapse())
     menu.addAction(collapse)
+    sync_row_group_tail_slots(menu)
     return RowGroupMenuActions(created, expand, collapse, exclusive)
 
 
@@ -315,8 +448,11 @@ __all__ = [
     "apply_row_group_menu_theme",
     "build_row_group_action",
     "build_row_group_menu",
+    "menu_rows",
+    "owning_menu",
     "place_row_group_button_badge",
     "row_group_action_row",
     "row_group_button_padding_style",
     "set_highlighted_action",
+    "sync_row_group_tail_slots",
 ]

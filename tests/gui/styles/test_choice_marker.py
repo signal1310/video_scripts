@@ -6,7 +6,7 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QRect, Qt
-from PyQt6.QtGui import QColor, QImage, QPainter, QPalette
+from PyQt6.QtGui import QColor, QImage, QPainter
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from src.gui.styles.choice_marker import (
@@ -17,15 +17,10 @@ from src.gui.styles.choice_marker import (
     choice_bar_rect,
     paint_choice_bar,
 )
+from src.gui.styles.icons import get_active_palette
+from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 
 _APP = QApplication.instance() or QApplication([])
-
-
-def _app_palette() -> QPalette:
-    """실행 중인 앱 팔레트"""
-    app = QApplication.instance()
-    assert isinstance(app, QApplication)
-    return app.palette()
 
 
 def _color_matches(color: QColor, pixel: QColor, tolerance: int = 12) -> bool:
@@ -50,10 +45,15 @@ class ChoiceMarkerTests(unittest.TestCase):
         self.assertEqual(rect.height(), CHOICE_BAR_HEIGHT_PX)
         self.assertEqual(rect.center().y(), row.center().y())
 
-    def test_bar_color_comes_from_the_palette_accent_role(self) -> None:
-        """막대 색이 QPalette `Accent` 역할과 같은지 검증"""
-        expected = _app_palette().color(QPalette.ColorRole.Accent)
-        self.assertEqual(choice_bar_color().name(), expected.name())
+    def test_bar_color_uses_theme_palette_accent_blue(self) -> None:
+        """막대 색이 앱 테마 팔레트의 `accent_blue` 토큰을 따르는지 검증"""
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            self.assertEqual(
+                choice_bar_color(palette).name(), QColor(palette.accent_blue).name()
+            )
+        self.assertEqual(
+            choice_bar_color().name(), QColor(get_active_palette().accent_blue).name()
+        )
 
     def test_paint_draws_accent_pixels_only_inside_the_bar(self) -> None:
         """막대를 그린 그림에서 액센트 픽셀이 막대 자리 밖에 없는지 검증"""

@@ -6,11 +6,11 @@ import unittest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QEvent, QSize, Qt
-from PyQt6.QtGui import QAction, QActionGroup, QColor, QIcon, QImage, QPalette, QPixmap
+from PyQt6.QtGui import QAction, QActionGroup, QColor, QIcon, QImage, QPixmap
 from PyQt6.QtWidgets import QApplication, QMainWindow, QMenu, QToolButton
 
 from src.gui.styles.choice_marker import CHOICE_BAR_HEIGHT_PX, CHOICE_BAR_WIDTH_PX
-from src.gui.styles.icons import get_icon
+from src.gui.styles.icons import get_active_palette, get_icon, set_active_palette
 from src.gui.styles.menu_indicators import (
     MENU_BOX_CHECK_PX,
     MENU_BOX_RADIUS_PX,
@@ -228,11 +228,9 @@ def _image_accent_count(
     )
 
 
-def _accent_color() -> QColor:
-    """앱 팔레트의 `Accent` 역할 색"""
-    app = QApplication.instance()
-    assert isinstance(app, QApplication)
-    return app.palette().color(QPalette.ColorRole.Accent)
+def _accent_color(palette: ThemePalette = DARK_PALETTE) -> QColor:
+    """테마 팔레트의 강조색"""
+    return QColor(palette.accent_blue)
 
 
 class MenuIndicatorRenderTests(GuiTestCase):
@@ -616,6 +614,63 @@ class MenuIndicatorRenderTests(GuiTestCase):
         self.assertEqual(_pixmap_accent_count(disabled, palette.accent_blue), 0)
         self.assertGreater(_pixmap_accent_count(disabled, palette.text_muted), 10)
 
+    def test_checked_box_uses_accent_fill_and_on_accent_checkmark(self) -> None:
+        """체크된 메뉴 체크박스가 앱 QCheckBox처럼 강조색 채움과 흰 체크로 그려지는지 검증"""
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            with self.subTest(theme=palette.name):
+                menu = QMenu()
+                self.addCleanup(menu.close)
+                action = QAction("VR 영상으로 보호", menu)
+                action.setCheckable(True)
+                action.setChecked(True)
+                menu.addAction(action)
+
+                apply_menu_check_indicators(menu, palette)
+                pixmap = _state_pixmap(action, True)
+                self.assertGreater(_pixmap_accent_count(pixmap, palette.accent_blue), 80)
+                self.assertGreater(_pixmap_accent_count(pixmap, palette.text_on_accent), 3)
+                fill_x = MENU_TOGGLE_INSET_PX + 2
+                self.assertTrue(_pixmap_matches(pixmap, fill_x, fill_x, palette.accent_blue))
+                hidpi = action.icon().pixmap(
+                    QSize(MENU_ICON_CANVAS_PX, MENU_ICON_CANVAS_PX),
+                    2.0,
+                    QIcon.Mode.Normal,
+                    QIcon.State.On,
+                )
+                self.assertGreater(_pixmap_accent_count(hidpi, palette.text_on_accent), 25)
+
+    def test_hidpi_pixmap_picks_two_x_source_icon(self) -> None:
+        """HiDPI 배율(2x) 메뉴 아이콘이 1배율을 늘리지 않고 2배율 원본 그림을 쓰는지 검증"""
+        p1 = QPixmap(QSize(MENU_ICON_ART_PX, MENU_ICON_ART_PX))
+        p1.fill(QColor("#EF4444"))
+        p2 = QPixmap(QSize(MENU_ICON_ART_PX * 2, MENU_ICON_ART_PX * 2))
+        p2.setDevicePixelRatio(2.0)
+        p2.fill(QColor("#22C55E"))
+        multi = QIcon()
+        multi.addPixmap(p1)
+        multi.addPixmap(p2)
+
+        menu = QMenu()
+        self.addCleanup(menu.close)
+        action = QAction("고해상도", menu)
+        action.setCheckable(True)
+        action.setChecked(True)
+        action.setIcon(multi)
+        menu.addAction(action)
+
+        apply_menu_check_indicators(menu, DARK_PALETTE)
+        hidpi = action.icon().pixmap(
+            QSize(MENU_ICON_CANVAS_PX, MENU_ICON_CANVAS_PX),
+            2.0,
+            QIcon.Mode.Normal,
+            QIcon.State.On,
+        )
+        self.assertEqual(hidpi.devicePixelRatio(), 2.0)
+        self.assertEqual(hidpi.size(), QSize(MENU_ICON_CANVAS_PX * 2, MENU_ICON_CANVAS_PX * 2))
+        center = hidpi.toImage().pixelColor(MENU_ICON_CANVAS_PX, MENU_ICON_CANVAS_PX)
+        self.assertTrue(_color_matches("#22C55E", center), center.name())
+        self.assertFalse(_color_matches("#EF4444", center), center.name())
+
     def test_disabled_checked_icon_uses_muted_highlight(self) -> None:
         """비활성으로 체크된 아이콘 항목이 흐린 테두리와 투명 배경으로 그려지는지 검증"""
         palette = DARK_PALETTE
@@ -830,7 +885,14 @@ class ButtonDropdownChoiceBarTests(GuiTestCase):
     """버튼 드롭다운의 고른 값 표시가 행 왼쪽 막대로 그려지는지 검증"""
 
     def _dropdown(self, palette: ThemePalette) -> QMenu:
-        """스타일시트를 적용한 버튼 드롭다운 메뉴를 만들어 정리를 등록하고 반환"""
+        """스타일시트를 적용한 버튼 드롭다운 메뉴를 만들어 정리를 등록하고 반환
+
+        - 메뉴가 표시될 때 테마 관리자가 활성 팔레트로 막대를 다시 칠하므로, 다른 테스트가 남긴 활성 팔레트에
+          결과가 좌우되지 않게 이 팔레트로 고정하고 정리 때 되돌림
+        """
+        previous = get_active_palette()
+        set_active_palette(palette)
+        self.addCleanup(set_active_palette, previous)
         button = QToolButton()
         self.addCleanup(button.deleteLater)
         menu = QMenu(button)
@@ -853,9 +915,9 @@ class ButtonDropdownChoiceBarTests(GuiTestCase):
         return overlay.grab().toImage()
 
     @staticmethod
-    def _accent() -> QColor:
-        """네이티브 콤보 팝업과 같은 팔레트 `Accent` 색"""
-        return _accent_color()
+    def _accent(palette: ThemePalette = DARK_PALETTE) -> QColor:
+        """테마 팔레트의 강조색"""
+        return _accent_color(palette)
 
     def test_checked_item_has_no_left_icon_and_a_left_bar(self) -> None:
         """체크한 드롭다운 항목이 왼쪽 아이콘 칸을 쓰지 않고 행 왼쪽에 막대를 그리는지 검증"""
@@ -1083,8 +1145,8 @@ class ButtonDropdownChoiceBarTests(GuiTestCase):
             bar.height(),
         )
 
-    def test_bar_uses_the_palette_accent_not_the_theme_accent(self) -> None:
-        """막대 색이 테마 강조색이 아니라 팔레트 `Accent` 역할을 따르는지 검증"""
+    def test_bar_uses_the_theme_palette_accent(self) -> None:
+        """막대 색이 OS 강조색이 아니라 앱 테마 팔레트의 `accent_blue`를 따르는지 검증"""
         for palette in (DARK_PALETTE, LIGHT_PALETTE):
             with self.subTest(theme=palette.name):
                 menu = self._dropdown(palette)
@@ -1098,14 +1160,9 @@ class ButtonDropdownChoiceBarTests(GuiTestCase):
                 bar = dropdown_choice_bar_rect(menu, action)
                 assert bar is not None
                 image = self._overlay_image(menu)
-                accent = self._accent()
                 area = (bar.left(), bar.top(), bar.width(), bar.height())
                 self.assertGreater(
-                    _image_accent_count(image, area, accent.name(), 12), bar.height()
-                )
-                self.assertGreater(_color_distance(palette.accent_blue, accent), 30)
-                self.assertEqual(
-                    _image_accent_count(image, area, palette.accent_blue, 12), 0
+                    _image_accent_count(image, area, palette.accent_blue, 12), bar.height()
                 )
 
     def test_rebuilt_menu_keeps_a_single_bar(self) -> None:

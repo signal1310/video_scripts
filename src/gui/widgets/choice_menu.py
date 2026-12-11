@@ -88,7 +88,7 @@ class _ChoiceRowDelegate(QStyledItemDelegate):
                 QRectF(rect), CORNER_RADIUS_SMALL_PX, CORNER_RADIUS_SMALL_PX
             )
         if row == self._host.chosen_row:
-            paint_choice_bar(painter, rect)
+            paint_choice_bar(painter, rect, palette)
         text_rect = rect.adjusted(
             CHOICE_MENU_TEXT_LEFT_PX, 0, -CHOICE_MENU_TEXT_RIGHT_PX, 0
         )

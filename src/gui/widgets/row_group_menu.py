@@ -181,7 +181,7 @@ class RowGroupMenuRow(QWidget):
         if not self._checked:
             return
         painter = QPainter(self)
-        paint_choice_bar(painter, self.rect())
+        paint_choice_bar(painter, self.rect(), self._palette)
 
     def _sync_tail_slot(self) -> None:
         """이 행과 같은 메뉴의 행들이 가장 넓은 알약 폭을 함께 쓰도록 슬롯 폭을 맞춤"""

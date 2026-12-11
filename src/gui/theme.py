@@ -106,10 +106,16 @@ def build_qpalette(p: ThemePalette) -> QPalette:
         QPalette.ColorRole.ToolTipText: p.text_primary,
         QPalette.ColorRole.PlaceholderText: p.text_muted,
         QPalette.ColorRole.Link: p.accent_blue,
+        QPalette.ColorRole.Accent: p.accent_blue,
     }
     for role, color in roles.items():
         palette.setColor(role, QColor(color))
-    for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText):
+    for role in (
+        QPalette.ColorRole.WindowText,
+        QPalette.ColorRole.Text,
+        QPalette.ColorRole.ButtonText,
+        QPalette.ColorRole.Accent,
+    ):
         palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(p.text_muted))
     return palette
 

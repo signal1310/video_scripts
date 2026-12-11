@@ -92,6 +92,11 @@ class TestGUIThemeModule(GuiTestCase):
     def test_build_qpalette_maps_tokens_and_muted_disabled_text(self) -> None:
         palette = build_qpalette(LIGHT_PALETTE)
         self.assertEqual(palette.color(QPalette.ColorRole.Highlight), QColor(LIGHT_PALETTE.bg_selected))
+        self.assertEqual(palette.color(QPalette.ColorRole.Accent), QColor(LIGHT_PALETTE.accent_blue))
+        self.assertEqual(
+            palette.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Accent),
+            QColor(LIGHT_PALETTE.text_muted),
+        )
         self.assertEqual(
             palette.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text),
             QColor(LIGHT_PALETTE.text_muted),

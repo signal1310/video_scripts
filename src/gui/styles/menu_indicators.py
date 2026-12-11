@@ -63,7 +63,7 @@ def apply_menu_check_indicators(menu: QMenu, palette: ThemePalette | None = None
     """
     active = palette if palette is not None else get_active_palette()
     if _is_button_dropdown(menu):
-        _apply_dropdown_choice(menu)
+        _apply_dropdown_choice(menu, active)
         return
     if not any(action.isCheckable() for action in menu.actions()):
         return
@@ -115,7 +115,7 @@ def _dropdown_checked_action(action: QAction) -> bool:
     return action.isCheckable()
 
 
-def _apply_dropdown_choice(menu: QMenu) -> None:
+def _apply_dropdown_choice(menu: QMenu, palette: ThemePalette) -> None:
     """버튼 드롭다운의 고른 값 표시를 아이콘 칸 대신 행 왼쪽 막대로 그림
 
     - 항목 아이콘은 감싸지 않고 그대로 두어 왼쪽 아이콘 칸을 차지하지 않게 함
@@ -129,7 +129,7 @@ def _apply_dropdown_choice(menu: QMenu) -> None:
             _restore_original_icon(action)
     _set_dropdown_property(menu)
     overlay = _ensure_overlay(menu)
-    overlay.sync()
+    overlay.sync(palette)
     menu_signature = tuple(action.text() for action in menu.actions())
     if menu.property(_MENU_SIGNATURE_PROPERTY) == menu_signature:
         return
@@ -264,12 +264,15 @@ def _render_state_pixmap(
     disabled: bool,
     scale: int,
 ) -> QPixmap:
-    """배율별 아이콘 칸 한 장을 그려 반환"""
+    """배율별 아이콘 칸 한 장을 그려 반환
+
+    - HiDPI 배율을 먼저 지정해 QIcon.paint가 1배율을 늘리지 않고 해당 배율 픽스맵을 고르게 함
+    """
     pixmap = QPixmap(QSize(MENU_ICON_CANVAS_PX * scale, MENU_ICON_CANVAS_PX * scale))
+    pixmap.setDevicePixelRatio(float(scale))
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.scale(scale, scale)
     if kind in ("box", "radio"):
         _paint_toggle(painter, palette, kind, checked, disabled)
     elif kind == "icon" and checked:
@@ -350,18 +353,21 @@ def _paint_toggle(
 ) -> None:
     """체크박스나 라디오 버튼을 그리고, 체크 상태면 체크 표시나 가운데 점을 넣음
 
-    - 체크박스는 모서리를 살짝 둥글린 사각형으로 그리고, 라디오 버튼만 원으로 그림
+    - 체크박스는 모서리를 살짝 둥글린 사각형으로 채우고, 라디오 버튼만 원으로 그림
+    - 체크된 체크박스는 앱 일반 QCheckBox와 같이 강조색 채움 + 흰 체크로 대비를 확보
     - 비활성 항목의 해제 상자는 활성보다 배경에 가까운 테두리 토큰을 써서 꺼진 느낌을 냄
     """
     checked_border = palette.text_muted if disabled else palette.accent_blue
     unchecked_border = palette.fg_cell_inactive if disabled else palette.text_muted
     border = checked_border if checked else unchecked_border
+    if checked and kind == "box":
+        fill: QColor | Qt.BrushStyle = QColor(checked_border)
+    elif checked and not disabled:
+        fill = QColor(palette.bg_selected)
+    else:
+        fill = Qt.BrushStyle.NoBrush
     painter.setPen(QPen(QColor(border), 1))
-    painter.setBrush(
-        QColor(palette.bg_selected)
-        if checked and not disabled
-        else Qt.BrushStyle.NoBrush
-    )
+    painter.setBrush(fill)
     rect = QRectF(
         MENU_TOGGLE_INSET_PX + 0.5,
         MENU_TOGGLE_INSET_PX + 0.5,
@@ -382,8 +388,8 @@ def _paint_mark(
     painter: QPainter, palette: ThemePalette, kind: MenuIconKind, disabled: bool
 ) -> None:
     """체크 표시나 라디오 가운데 점을 칸 가운데에 그림"""
-    color = palette.text_muted if disabled else palette.accent_blue
     if kind == "radio":
+        color = palette.text_muted if disabled else palette.accent_blue
         center = MENU_ICON_CANVAS_PX / 2
         start = center - MENU_RADIO_DOT_PX / 2
         painter.setPen(Qt.PenStyle.NoPen)
@@ -392,7 +398,7 @@ def _paint_mark(
             QRectF(start, start, float(MENU_RADIO_DOT_PX), float(MENU_RADIO_DOT_PX))
         )
         return
-    _paint_check(painter, color, MENU_BOX_CHECK_PX)
+    _paint_check(painter, palette.text_on_accent, MENU_BOX_CHECK_PX)
 
 
 def _paint_check(painter: QPainter, color: str, size_px: int) -> None:
@@ -413,14 +419,17 @@ class _MenuChoiceOverlay(QWidget):
 
     def __init__(self, menu: QMenu) -> None:
         super().__init__(menu)
+        self._palette: ThemePalette = get_active_palette()
         self.setObjectName("MenuChoiceOverlay")
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         menu.installEventFilter(self)
 
-    def sync(self) -> None:
+    def sync(self, palette: ThemePalette | None = None) -> None:
         """메뉴 크기에 맞춰 자리를 잡고 다시 그림"""
+        if palette is not None:
+            self._palette = palette
         menu = self.parentWidget()
         if not isinstance(menu, QMenu):
             return
@@ -453,5 +462,5 @@ class _MenuChoiceOverlay(QWidget):
             rect = dropdown_choice_bar_rect(menu, action)
             if rect is None:
                 continue
-            paint_choice_bar(painter, menu.actionGeometry(action))
+            paint_choice_bar(painter, menu.actionGeometry(action), self._palette)
 

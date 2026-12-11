@@ -9,7 +9,7 @@ from collections.abc import Callable
 from unittest import mock
 
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
-from PyQt6.QtGui import QColor, QMouseEvent, QPalette, QWheelEvent
+from PyQt6.QtGui import QColor, QMouseEvent, QWheelEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QWidget
 
@@ -32,10 +32,8 @@ _send_mouse_click: Callable[..., None] = QTest.mouseClick
 
 
 def _accents() -> QColor:
-    """앱 팔레트의 `Accent` 역할 색"""
-    app = QApplication.instance()
-    assert isinstance(app, QApplication)
-    return app.palette().color(QPalette.ColorRole.Accent)
+    """활성 테마 팔레트의 `accent_blue` 색"""
+    return QColor(get_active_palette().accent_blue)
 
 
 def _entries(count: int) -> list[ChoiceMenuEntry]:

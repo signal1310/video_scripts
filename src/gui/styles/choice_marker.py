@@ -1,8 +1,10 @@
 """드롭다운에서 고른 값 행 왼쪽에 두는 강조 막대를 그리는 모듈"""
 
 from PyQt6.QtCore import QRect, QRectF, Qt
-from PyQt6.QtGui import QColor, QPainter, QPalette
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtGui import QColor, QPainter
+
+from src.gui.styles.icons import get_active_palette
+from src.gui.styles.palettes import ThemePalette
 
 # - 고른 값 행 왼쪽에 두는 세로 막대의 폭, 높이, 행 배경 안쪽 여백
 CHOICE_BAR_WIDTH_PX: int = 2
@@ -23,21 +25,21 @@ def choice_bar_rect(row_rect: QRect) -> QRect:
     )
 
 
-def choice_bar_color() -> QColor:
-    """고른 값 표시 막대 색
-
-    - 네이티브 콤보 팝업과 같은 팔레트 `Accent` 역할을 써 시스템 강조색을 따름
-    """
-    return QApplication.palette().color(QPalette.ColorRole.Accent)
+def choice_bar_color(palette: ThemePalette | None = None) -> QColor:
+    """고른 값 표시 막대 색. 앱 테마 팔레트의 `accent_blue` 토큰을 사용"""
+    active = palette if palette is not None else get_active_palette()
+    return QColor(active.accent_blue)
 
 
-def paint_choice_bar(painter: QPainter, row_rect: QRect) -> None:
+def paint_choice_bar(
+    painter: QPainter, row_rect: QRect, palette: ThemePalette | None = None
+) -> None:
     """행 사각형 기준으로 양 끝이 둥근 막대를 그림"""
     rect = QRectF(choice_bar_rect(row_rect))
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(choice_bar_color())
+    painter.setBrush(choice_bar_color(palette))
     painter.drawRoundedRect(rect, CHOICE_BAR_RADIUS_PX, CHOICE_BAR_RADIUS_PX)
     painter.restore()
 

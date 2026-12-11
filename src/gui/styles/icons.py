@@ -172,6 +172,7 @@ def _render_icon_pixmaps(name: str, color: str, size: int, pad_right: int) -> li
         painter = QPainter(pixmap)
         renderer.render(painter, QRectF(0, 0, size * scale, size * scale))
         painter.end()
+        pixmap.setDevicePixelRatio(float(scale))
         pixmaps.append(pixmap)
     _icon_pixmap_cache[cache_key] = pixmaps
     return list(pixmaps)
@@ -221,16 +222,17 @@ def get_stacked_icon(
     span = size * len(icons)
     for scale in (1, 2):
         pixmap = QPixmap(QSize(span * scale, size * scale))
+        pixmap.setDevicePixelRatio(float(scale))
         pixmap.fill(QColor(0, 0, 0, 0))
         painter = QPainter(pixmap)
         for position, part in enumerate(icons):
             part.paint(
                 painter,
                 QRect(
-                    position * size * scale,
+                    position * size,
                     0,
-                    size * scale,
-                    size * scale,
+                    size,
+                    size,
                 ),
             )
         painter.end()

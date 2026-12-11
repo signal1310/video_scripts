@@ -306,6 +306,22 @@ class IconPixmapCacheTests(unittest.TestCase):
         self.assertIsNot(first, second)
         self.assertEqual(first.availableSizes(), second.availableSizes())
 
+    def test_hidpi_icons_set_device_pixel_ratio(self) -> None:
+        """단일 아이콘과 겹친 아이콘이 2배율 HiDPI 픽스맵과 배율을 함께 가지는지 검증"""
+        single = get_icon("folder", palette=DARK_PALETTE, size=14)
+        hi_single = single.pixmap(QSize(14, 14), 2.0)
+        self.assertEqual(hi_single.devicePixelRatio(), 2.0)
+        self.assertEqual(hi_single.size(), QSize(28, 28))
+
+        stacked = get_stacked_icon(
+            [("folder", DARK_PALETTE.text_primary), ("copy", DARK_PALETTE.accent_blue)],
+            size=14,
+            palette=DARK_PALETTE,
+        )
+        hi_stacked = stacked.pixmap(QSize(28, 14), 2.0)
+        self.assertEqual(hi_stacked.devicePixelRatio(), 2.0)
+        self.assertEqual(hi_stacked.size(), QSize(56, 28))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

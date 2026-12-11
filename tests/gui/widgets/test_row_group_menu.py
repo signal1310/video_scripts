@@ -10,7 +10,7 @@ from collections.abc import Callable
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QPoint, Qt
-from PyQt6.QtGui import QColor, QPalette
+from PyQt6.QtGui import QColor
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QLabel, QMenu, QPushButton, QWidget
 
@@ -41,10 +41,8 @@ _send_mouse_click: Callable[..., None] = QTest.mouseClick
 
 
 def _bar_accent_count(row: RowGroupMenuRow) -> int:
-    """행 왼쪽 막대 자리에서 팔레트 `Accent` 색 픽셀 수를 셈"""
-    app = QApplication.instance()
-    assert isinstance(app, QApplication)
-    accent = app.palette().color(QPalette.ColorRole.Accent)
+    """행 왼쪽 막대 자리에서 테마 강조색 픽셀 수를 셈"""
+    accent = QColor(row._palette.accent_blue)
     image = row.grab().toImage()
     bar = choice_bar_rect(row.rect())
     return sum(

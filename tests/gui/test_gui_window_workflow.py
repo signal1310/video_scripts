@@ -14,7 +14,7 @@ from PyQt6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent, QKeyEvent
 from PyQt6.QtWidgets import QApplication, QHeaderView, QLabel, QMessageBox
 
 from src.classifier import VideoClassifier
-from src.core.encode.encode_concurrency import AUTO_JOBS_CPU, AUTO_JOBS_HARDWARE
+from src.core.encode_concurrency import AUTO_JOBS_CPU, AUTO_JOBS_HARDWARE
 from src.core.models import MB_PER_GB
 from src.core.settings.app_state import load_app_state
 from src.core.workspace_paths import format_root_dirs, parse_root_dirs

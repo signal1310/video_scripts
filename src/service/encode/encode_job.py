@@ -22,16 +22,16 @@ from src.core.config import (
     ExecutionConfig,
     ThresholdsConfig,
 )
-from src.core.encode.encode_concurrency import resolve_concurrency
 from src.core.encode.encode_gate import GatePurpose, purpose_for_evaluation
 from src.core.encode.encode_paths import batch_subdir_for, unique_batch_subdir
 from src.core.encode.encode_progress import EARLY_STOP_MARGIN
-from src.core.encode.precise_tune_policy import should_precise_tune
 from src.core.encode.quality_tuning import SAMPLE_SAVING_DISCARD_FACTOR
+from src.core.encode_concurrency import resolve_concurrency
 from src.core.encode_tag import DEFAULT_ENCODE_TAG_NAME, ENCODE_TAG_MODE_VISIBLE
 from src.core.encoder_specs import get_encoder_spec
 from src.core.evaluation.size_estimator import calc_keyframe_increase_ratio, estimate_video_stream_mb
 from src.core.models import VideoEvaluation
+from src.core.precise_tune_policy import should_precise_tune
 from src.core.quality_target import (
     PROTECT_CQ_DELTA_MAX,
     ROUNDTRIP_SSIM_THRESHOLD,

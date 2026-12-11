@@ -1,6 +1,6 @@
 """인코딩 실행 전 품질값 정밀 결정 단계(결정 18, 6a-2/6a-3)
 
-- 대상 선택은 순수 규칙(`core.encode.precise_tune_policy.should_precise_tune`)이 배치를 만들 때 정함
+- 대상 선택은 순수 규칙(`core.precise_tune_policy.should_precise_tune`)이 배치를 만들 때 정함
 - 이 모듈은 실행만 맡고, 샘플 인코딩과 지표 측정, 결과 캐시는 `sample_tuner_service`를 그대로 씀
 - 축소 후보는 같은 구간 표본으로 [원본(크롭) + 보호 품질값]을 한 번 더 재서 원본 규격 유지 여부를 정함
 - 진행은 사전 예측과 같은 단계 이벤트로 보내 화면이 정밀 결정 차례를 함께 표시
@@ -14,10 +14,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from src.core.encode.encode_plan import EncodePlan
-from src.core.encode.precise_tune_policy import (
-    original_resolution_maxrate_kbps,
-    should_compare_downscale,
-)
 from src.core.evaluation.sample_tuner import (
     DECISION_KEEP_DOWNSCALE,
     DECISION_KEEP_ORIGINAL,
@@ -29,6 +25,10 @@ from src.core.evaluation.sample_tuner import (
     TuneTarget,
     format_comparison_reason,
     format_result_reason,
+)
+from src.core.precise_tune_policy import (
+    original_resolution_maxrate_kbps,
+    should_compare_downscale,
 )
 from src.core.quality_target import TUNE_TIME_BUDGET_SEC, format_cq_value
 from src.service.encode.encode_events import (

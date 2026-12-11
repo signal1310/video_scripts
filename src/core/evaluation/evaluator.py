@@ -11,9 +11,7 @@ from src.core.config import (
     ClassifierConfig,
     ThresholdsConfig,
 )
-from src.core.encode.encode_concurrency import makespan_sec, resolve_concurrency
-from src.core.encode.encode_progress_estimate import DEFAULT_TUNE_ESTIMATE_SEC
-from src.core.encode.precise_tune_policy import should_precise_tune
+from src.core.encode_concurrency import makespan_sec, resolve_concurrency
 from src.core.encoder_specs import (
     get_encode_codec_family,
     get_encoder_spec,
@@ -53,7 +51,8 @@ from src.core.models import (
     VideoProps,
     calc_mb_per_min,
 )
-from src.core.quality_target import protect_cq_continuous
+from src.core.precise_tune_policy import should_precise_tune
+from src.core.quality_target import DEFAULT_TUNE_ESTIMATE_SEC, protect_cq_continuous
 from src.core.smart_action import SmartAction
 from src.core.workspace_paths import resolve_source_filepath
 

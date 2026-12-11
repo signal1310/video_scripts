@@ -95,6 +95,8 @@ QUALITY_FINE_STEP: float = 0.25
 _GRID_EPSILON: float = 1e-9
 # - 영상 한 개 품질값 정밀 결정에 쓸 기본 실행 시간 예산(초). 넘긴 탐색은 그때까지의 결과로 멈춤
 TUNE_TIME_BUDGET_SEC: float = 120.0
+# - 이번 배치에서 끝난 정밀 결정이 하나도 없을 때 쓸 영상 한 개 예상 소요(초)
+DEFAULT_TUNE_ESTIMATE_SEC: float = 45.0
 # - 설정에서 고를 수 있는 정밀 결정 시간 예산 하한과 상한(초)
 TUNE_TIME_BUDGET_MIN_SEC: float = 10.0
 TUNE_TIME_BUDGET_MAX_SEC: float = 600.0

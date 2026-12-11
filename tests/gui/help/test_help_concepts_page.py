@@ -27,11 +27,6 @@ from src.core.config import (
     ThresholdsConfig,
 )
 from src.core.encode.encode_gate import DURATION_TOLERANCE_MIN_SEC, DURATION_TOLERANCE_RATIO
-from src.core.encode.precise_tune_policy import (
-    PRECISE_TUNE_BOUNDARY_MARGIN,
-    PRECISE_TUNE_COMPARE_TOLERANCE,
-    should_precise_tune,
-)
 from src.core.encoder_specs import (
     get_encode_codec_family,
     get_encode_codec_label,
@@ -54,6 +49,11 @@ from src.core.evaluation.size_estimator import (
     estimate_video_stream_mb,
 )
 from src.core.models import BYTES_PER_MB
+from src.core.precise_tune_policy import (
+    PRECISE_TUNE_BOUNDARY_MARGIN,
+    PRECISE_TUNE_COMPARE_TOLERANCE,
+    should_precise_tune,
+)
 from src.core.probe_parser import BITS_PER_BYTE, BITS_PER_KBIT
 from src.core.quality_target import (
     BASELINE_CQ_DEFAULT,
@@ -116,8 +116,9 @@ _APP = QApplication.instance() or QApplication([])
 # - 설정 구역 이름을 기준 영상으로 다듬은 문구에 맞춰 렌더링 결과로 갱신
 # - 1절에 세 숫자 체계 단위 표와 목표 비트레이트가 판정용 잣대라는 짧은 짝 문단을 넣은 결과로 갱신
 # - 기준 영상 구역이 접힌 채 시작한다는 문구로 갱신
-DARK_HTML_SHA256 = "a5762d56baaa0e041073ac2631c0844d29d05a814fbaa73f6fad1e63a63bc9b7"
-LIGHT_HTML_SHA256 = "83bdbb4542c8fd11fa6a56990d03ceaa5048c080d4e4c23901d170eb815a2b16"
+# - 인코딩 예상 시간 카드 개편(동시 인코딩 및 품질 측정 시간 반영) 문구로 갱신
+DARK_HTML_SHA256 = "4e1a1dbc24f390c2a514117fa793936e557a9972b73abed12b654325c505f5db"
+LIGHT_HTML_SHA256 = "b0a0a4c22a04d12f207f5f1eac9c711e08453ced708c3388a3f8293aea5d4947"
 
 
 class TestHelpConceptsPage(unittest.TestCase):

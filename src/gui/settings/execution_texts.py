@@ -15,8 +15,8 @@ from src.core.config import (
     RESULT_POLICY_REPLACE,
     RESULT_POLICY_SEPARATE,
 )
-from src.core.encode.encode_concurrency import AUTO_JOBS_CPU, AUTO_JOBS_HARDWARE
 from src.core.encode.ffmpeg_capability import MIN_FFMPEG_VERSION
+from src.core.encode_concurrency import AUTO_JOBS_CPU, AUTO_JOBS_HARDWARE
 from src.core.encode_tag import ENCODE_TAG_MODE_HIDDEN, ENCODE_TAG_MODE_OFF, ENCODE_TAG_MODE_VISIBLE
 from src.core.encoder_specs import ENCODE_FAMILY_LABELS, keep_container_block_reason, keep_container_exts
 from src.core.quality_target import TUNE_TIME_BUDGET_SEC

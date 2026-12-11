@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from src.core.encode.encode_progress_view import NO_VALUE_TEXT
 from src.core.formatting import format_duration_hms
 from src.core.models import ActiveFrame
-from src.core.quality_target import TUNE_TIME_BUDGET_SEC
+from src.core.quality_target import DEFAULT_TUNE_ESTIMATE_SEC, TUNE_TIME_BUDGET_SEC
 
 PROGRESS_MAX: float = 1.0
 PROGRESS_MIN: float = 0.0
@@ -28,8 +28,6 @@ MIN_ESTIMATE_ENCODE_SEC: float = 20.0
 MIN_BUSY: float = 0.5
 # - 끝난 예상 시각을 부드럽게 만드는 시간 상수(초). 값이 홱 바뀌어도 화면은 천천히 따라감
 REMAINING_SMOOTHING_SEC: float = 10.0
-# - 이번 배치에서 끝난 정밀 결정이 하나도 없을 때 쓸 영상 한 개 예상 소요(초)
-DEFAULT_TUNE_ESTIMATE_SEC: float = 45.0
 # - 이보다 짧게 끝난 정밀 결정은 캐시 적중으로 보고 예상 소요 평균에서 뺌
 TUNE_CACHE_HIT_SEC: float = 3.0
 # - 작업량 표본이 오지 않는 구간에서도 남은 작업을 줄이는 최대 시간(초). 개별 중지나 정밀 결정처럼 본 인코딩이 멈춘 동안 0이 되지 않게 함

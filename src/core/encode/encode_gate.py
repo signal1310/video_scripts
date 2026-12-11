@@ -20,7 +20,15 @@ from src.core.encode_tag import (
 )
 from src.core.models import PERCENT_MULTIPLIER
 from src.core.probe_parser import format_tags, select_video_stream, video_duration_sec
-from src.core.smart_action import SmartAction
+from src.core.smart_action import (
+    GatePurpose,
+)
+from src.core.smart_action import (
+    purpose_for_action as purpose_for_action,
+)
+from src.core.smart_action import (
+    purpose_for_evaluation as purpose_for_evaluation,
+)
 
 DATA_CODEC_TYPE: str = "data"
 DURATION_TOLERANCE_MIN_SEC: float = 0.5
@@ -31,15 +39,6 @@ TRANSFORM_SIZE_SURGE_PREFIX: str = "원본 대비 +"
 TRANSFORM_SIZE_SURGE: str = TRANSFORM_SIZE_SURGE_PREFIX + "{percent}% 급증"
 # - 급증 상한을 넘어도 배치된 완료 행의 주의 배지 글자(안 A). 상태 이름은 기존 완료를 그대로 씀
 DONE_SURGE_BADGE: str = "⚠ 완료"
-
-
-class GatePurpose(Enum):
-    """결과 검사 목적. 절약 목적만 결과가 원본보다 크면 폐기하고, 나머지는 급증 상한만 본다"""
-
-    SAVING = "saving"
-    TRANSFORM = "transform"
-    KEYFRAME_FIX = "keyframe_fix"
-    COMPAT = "compat"
 
 
 class GateVerdict(Enum):
@@ -83,33 +82,6 @@ def summarize_probe(probe: Mapping[str, Any]) -> OutputSummary:
         has_encode_tag=parse_encode_tag(tags) is not None,
         keywords=_lookup_keywords(tags),
     )
-
-
-def purpose_for_action(action: SmartAction, *, manual_active_frame_applied: bool = False) -> GatePurpose:
-    """권장 처리 종류에서 게이트 목적을 정함(결정 10)
-
-    - 품질 인코딩(직접 지정)은 원본 화질을 바꾸는 것이 목적이므로 변환 우선
-    - 사용자 지정 활성 화면을 자른 축소 인코딩도 화면을 바꾸는 것이 목적이므로 변환 우선
-    - 그 밖의 축소 인코딩(출력 해상도 직접 지정, 최대 해상도 초과, 자동 후보)은 절약 목적
-    """
-    if action in (SmartAction.ENCODE_OPT_KF, SmartAction.ENCODE_LOW_KF):
-        return GatePurpose.KEYFRAME_FIX
-    if action is SmartAction.ENCODE_COMPAT:
-        return GatePurpose.COMPAT
-    if action is SmartAction.ENCODE_MANUAL:
-        return GatePurpose.TRANSFORM
-    if manual_active_frame_applied and action is SmartAction.ENCODE_DOWNSCALE:
-        return GatePurpose.TRANSFORM
-    return GatePurpose.SAVING
-
-
-def purpose_for_evaluation(
-    action: SmartAction, keyframe_exceeded: bool, *, manual_active_frame_applied: bool = False
-) -> GatePurpose:
-    """평가 결과에서 게이트 목적을 정함. 키프레임 간격이 초과된 영상은 판정 종류와 무관하게 KF 교정(결정 10 개정)"""
-    if keyframe_exceeded:
-        return GatePurpose.KEYFRAME_FIX
-    return purpose_for_action(action, manual_active_frame_applied=manual_active_frame_applied)
 
 
 def duration_tolerance_sec(source_duration_sec: float) -> float:

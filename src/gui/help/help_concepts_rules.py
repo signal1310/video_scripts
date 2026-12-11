@@ -31,10 +31,6 @@ from src.core.encode.encode_gate import (
     DURATION_TOLERANCE_MIN_SEC,
     DURATION_TOLERANCE_RATIO,
 )
-from src.core.encode.precise_tune_policy import (
-    PRECISE_TUNE_BOUNDARY_MARGIN,
-    PRECISE_TUNE_COMPARE_TOLERANCE,
-)
 from src.core.encode.quality_tuning import SAMPLE_TARGET_TOLERANCE, TUNE_RETRY_MIN_DELTA_Q
 from src.core.encoder_specs import get_encode_codec_label
 from src.core.evaluation.classification_policy import (
@@ -47,6 +43,10 @@ from src.core.evaluation.size_estimator import (
     STATIC_SCREEN_RATIO_THRESHOLD,
 )
 from src.core.messages import format_reference_video
+from src.core.precise_tune_policy import (
+    PRECISE_TUNE_BOUNDARY_MARGIN,
+    PRECISE_TUNE_COMPARE_TOLERANCE,
+)
 from src.core.quality_target import (
     ENCODER_QUALITY_BITRATE_K,
     ENCODER_SIZE_FACTORS,

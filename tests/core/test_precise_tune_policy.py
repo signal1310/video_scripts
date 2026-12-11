@@ -12,13 +12,13 @@ from src.core.config import (
     PRECISE_QUALITY_MODE_SELECTIVE,
     ClassifierConfig,
 )
-from src.core.encode.precise_tune_policy import (
+from src.core.models import VideoEvaluation
+from src.core.precise_tune_policy import (
     PRECISE_TUNE_BOUNDARY_MARGIN,
     original_resolution_maxrate_kbps,
     should_compare_downscale,
     should_precise_tune,
 )
-from src.core.models import VideoEvaluation
 from src.core.smart_action import SmartAction
 from tests._factories import make_eval
 

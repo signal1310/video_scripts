@@ -15,7 +15,6 @@ from src.core.config import (
     SavingsConfig,
     ThresholdsConfig,
 )
-from src.core.encode.encode_progress_estimate import DEFAULT_TUNE_ESTIMATE_SEC
 from src.core.encoder_specs import get_encode_codec_family
 from src.core.evaluation import quality_metrics
 from src.core.evaluation.classification_policy import (
@@ -41,6 +40,7 @@ from src.core.models import (
     VideoProps,
 )
 from src.core.quality_target import (
+    DEFAULT_TUNE_ESTIMATE_SEC,
     PROTECT_CQ_DELTA_MAX,
     TEN_BIT_OUTPUT_SIZE_FACTORS,
     corrected_target_kbps,

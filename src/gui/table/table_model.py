@@ -53,6 +53,11 @@ from src.gui.table.table_display_values import (
 from src.gui.table.table_encode_changes import changed_encode_row_spans
 from src.gui.table.table_encode_labels import EncodeStateLabels
 from src.gui.table.table_search_highlight import CELL_ICON_WIDTH_ROLE
+from src.gui.table.table_sort_keys import (
+    descending_sort_keys,
+    is_blank_active_frame,
+    is_blank_encode_state,
+)
 from src.gui.table.table_tooltips import format_output_res_tooltip, format_row_tooltip
 from src.gui.table.table_value_collection import (
     collect_numeric_bounds,
@@ -337,17 +342,30 @@ class VideoTableModel(QAbstractTableModel):
             self._rank_by_col[col] = rank
         return rank
 
+    def _blank_sort_predicate(self, col: int) -> Callable[[Any], bool] | None:
+        """내림차순에서도 빈칸 행을 마지막에 두는 열의 빈칸 판정 함수(그 밖의 열은 None)"""
+        if col == self.COL_ENCODE_STATE:
+            return is_blank_encode_state
+        if col == self.COL_ACTIVE_FRAME:
+            return is_blank_active_frame
+        return None
+
     def _compute_order(self) -> list[int]:
         """정렬 우선순위를 적용한 적재 인덱스 순서 계산
 
         - 우선순위의 역순으로 안정 정렬을 반복하므로 동률은 적재 순서를 유지
+        - 빈칸을 뒤에 두는 두 열은 내림차순에서도 빈칸 행을 마지막에 남김
         """
         order = list(range(len(self._base_evaluations)))
         for col, sort_order in reversed(self._sort_stack):
-            order.sort(
-                key=self._rank_for(col).__getitem__,
-                reverse=sort_order == Qt.SortOrder.DescendingOrder,
-            )
+            descending = sort_order == Qt.SortOrder.DescendingOrder
+            ranks = self._rank_for(col)
+            is_blank = self._blank_sort_predicate(col) if descending else None
+            if is_blank is None:
+                order.sort(key=ranks.__getitem__, reverse=descending)
+                continue
+            keys = descending_sort_keys(ranks, self._sort_keys_for(col), is_blank=is_blank)
+            order.sort(key=keys.__getitem__)
         return order
 
     def _apply_order(self, order: list[int]) -> None:

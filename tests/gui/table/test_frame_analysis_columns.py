@@ -22,6 +22,13 @@ from src.gui.table.frame_analysis_columns import (
     ACTIVE_FRAME_HDR_TEXT,
     ACTIVE_FRAME_KEEP_FULL_TEXT,
     ACTIVE_FRAME_MARGINS_VARY_TEXT,
+    ACTIVE_FRAME_SORT_RANK_BLANK,
+    ACTIVE_FRAME_SORT_RANK_FULL,
+    ACTIVE_FRAME_SORT_RANK_HDR,
+    ACTIVE_FRAME_SORT_RANK_KEEP_FULL,
+    ACTIVE_FRAME_SORT_RANK_REVIEW,
+    ACTIVE_FRAME_SORT_RANK_SIZED,
+    ACTIVE_FRAME_SORT_RANK_VR,
     ACTIVE_FRAME_VR_TEXT,
     CROP_REVIEW_TEXT,
     DOWNSCALE_CANDIDATE_COLUMN,
@@ -50,7 +57,6 @@ from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.table_column_formats import (
     SORT_RANK_FULL_FRAME,
     SORT_RANK_SIZED,
-    SORT_RANK_UNMEASURED,
     format_output_res_display,
     output_res_sort_value,
 )
@@ -176,7 +182,9 @@ class FrameAnalysisTextTests(unittest.TestCase):
         self.assertEqual(view.filter_value("hdr.mp4", ACTIVE_FRAME_COLUMN), ACTIVE_FRAME_HDR_TEXT)
         for col in (ACTIVE_FRAME_COLUMN, DOWNSCALE_CANDIDATE_COLUMN, QUALITY_METRIC_COLUMN):
             self.assertEqual(view.tooltip("hdr.mp4", col), skip_reason_tooltip(SkipKind.HDR))
-        self.assertEqual(view.sort_value("hdr.mp4", ACTIVE_FRAME_COLUMN), (0, 0))
+        self.assertEqual(
+            view.sort_value("hdr.mp4", ACTIVE_FRAME_COLUMN), (ACTIVE_FRAME_SORT_RANK_HDR, 0)
+        )
 
     def test_skipped_rows_without_result_name_the_reason_in_active_and_metric_cells(self) -> None:
         """결과가 없는 건너뜀 행은 활성 화면, 측정 지표 툴팁도 축소 후보와 같은 사유를 씀"""
@@ -272,10 +280,42 @@ class FrameAnalysisTextTests(unittest.TestCase):
         self.assertEqual(result_summary_text(result), f"{ACTIVE_FRAME_FULL_TEXT}, 720p, VMAF")
 
     def test_sort_values_distinguish_missing_keep_and_candidates(self) -> None:
-        self.assertEqual(active_frame_sort_value(None), (SORT_RANK_UNMEASURED, 0))
+        self.assertEqual(
+            active_frame_sort_value("", review=False, frame_area=0, shown_area=0),
+            (ACTIVE_FRAME_SORT_RANK_BLANK, 0),
+        )
         # - 여백이 없어 `전체`로 표시하는 행은 원본 프레임 면적으로 뒤 묶음에 둠
-        self.assertEqual(active_frame_sort_value(_result()), (2, 0))
-        self.assertEqual(active_frame_sort_value(_result(), frame_area=3840 * 2160), (2, 3840 * 2160))
+        self.assertEqual(
+            active_frame_sort_value(
+                ACTIVE_FRAME_FULL_TEXT, review=False, frame_area=0, shown_area=0
+            ),
+            (ACTIVE_FRAME_SORT_RANK_FULL, 0),
+        )
+        self.assertEqual(
+            active_frame_sort_value(
+                ACTIVE_FRAME_FULL_TEXT, review=False, frame_area=3840 * 2160, shown_area=0
+            ),
+            (ACTIVE_FRAME_SORT_RANK_FULL, 3840 * 2160),
+        )
+        # - 크기 묶음은 셀에 보이는 크기의 면적, 다른 묶음은 원본 프레임 면적으로 정렬
+        self.assertEqual(
+            active_frame_sort_value(
+                "1280x720", review=False, frame_area=3840 * 2160, shown_area=1280 * 720
+            ),
+            (ACTIVE_FRAME_SORT_RANK_SIZED, 1280 * 720),
+        )
+        self.assertEqual(
+            active_frame_sort_value(
+                ACTIVE_FRAME_VR_TEXT, review=False, frame_area=3840 * 2160, shown_area=1280 * 720
+            ),
+            (ACTIVE_FRAME_SORT_RANK_VR, 3840 * 2160),
+        )
+        self.assertEqual(
+            active_frame_sort_value(
+                ACTIVE_FRAME_FULL_TEXT, review=True, frame_area=3840 * 2160, shown_area=0
+            ),
+            (ACTIVE_FRAME_SORT_RANK_REVIEW, 3840 * 2160),
+        )
         self.assertEqual(downscale_candidate_sort_value(None), (0, 0))
         self.assertEqual(downscale_candidate_sort_value(_result(unmeasurable=True, candidate=None)), (1, 0))
         self.assertEqual(downscale_candidate_sort_value(_result(candidate=None)), (2, 0))
@@ -589,7 +629,10 @@ class FrameAnalysisResultsTests(unittest.TestCase):
         view.set_manual_frames({"a.mp4": manual})
         self.assertEqual(view.display("a.mp4", ACTIVE_FRAME_COLUMN), "1280x720")
         self.assertEqual(view.filter_value("a.mp4", ACTIVE_FRAME_COLUMN), "1280x720")
-        self.assertEqual(view.sort_value("a.mp4", ACTIVE_FRAME_COLUMN), (1, 1280 * 720))
+        self.assertEqual(
+            view.sort_value("a.mp4", ACTIVE_FRAME_COLUMN),
+            (ACTIVE_FRAME_SORT_RANK_SIZED, 1280 * 720),
+        )
         self.assertTrue(
             view.tooltip("a.mp4", ACTIVE_FRAME_COLUMN).endswith("사용자 지정 활성 화면입니다.")
         )
@@ -597,7 +640,10 @@ class FrameAnalysisResultsTests(unittest.TestCase):
         self.assertIsNone(view.foreground("a.mp4", ACTIVE_FRAME_COLUMN, _PALETTE))
         view.set_manual_frames({})
         self.assertEqual(view.display("a.mp4", ACTIVE_FRAME_COLUMN), ACTIVE_FRAME_KEEP_FULL_TEXT)
-        self.assertEqual(view.sort_value("a.mp4", ACTIVE_FRAME_COLUMN, frame_area=1920 * 1080), (1, 1920 * 1080))
+        self.assertEqual(
+            view.sort_value("a.mp4", ACTIVE_FRAME_COLUMN, frame_area=1920 * 1080),
+            (ACTIVE_FRAME_SORT_RANK_KEEP_FULL, 1920 * 1080),
+        )
 
     def test_keep_full_sort_uses_the_detected_size_when_crop_is_off(self) -> None:
         """잘라내기 설정이 꺼져 셀이 감지 크기를 보여 주면 정렬도 감지 크기를 쓰는지 검증"""
@@ -609,11 +655,11 @@ class FrameAnalysisResultsTests(unittest.TestCase):
         )
         self.assertEqual(
             view.sort_value("a.mp4", ACTIVE_FRAME_COLUMN, frame_area=1920 * 1080, crop_enabled=False),
-            (1, 734 * 444),
+            (ACTIVE_FRAME_SORT_RANK_SIZED, 734 * 444),
         )
         self.assertEqual(
             view.sort_value("a.mp4", ACTIVE_FRAME_COLUMN, frame_area=1920 * 1080),
-            (1, 1920 * 1080),
+            (ACTIVE_FRAME_SORT_RANK_KEEP_FULL, 1920 * 1080),
         )
 
     def test_manual_active_frame_without_result_still_shows_size_and_tooltip(self) -> None:
@@ -835,21 +881,21 @@ class FullFrameSortOrderTests(unittest.TestCase):
         return names
 
     def test_active_frame_group_sits_after_sized_values_both_orders(self) -> None:
-        """오름차순은 미측정, 720, 1080, 전체(720), 전체(4K), 내림차순은 그 역순인지 검증"""
+        """오름차순은 720, 1080, 전체(720), 전체(4K), 빈칸이고 내림차순은 빈칸만 마지막인지 검증"""
         ascending = self._names(Qt.SortOrder.AscendingOrder, ACTIVE_FRAME_COLUMN)
         self.assertEqual(
             ascending,
             [
-                "unmeasured.mp4",
                 "sized720.mp4",
                 "sized1080.mp4",
                 "full720.mp4",
                 "full4k.mp4",
+                "unmeasured.mp4",
             ],
         )
         self.assertEqual(
             self._names(Qt.SortOrder.DescendingOrder, ACTIVE_FRAME_COLUMN),
-            list(reversed(ascending)),
+            [*reversed(ascending[:-1]), ascending[-1]],
         )
 
 

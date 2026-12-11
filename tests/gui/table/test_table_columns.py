@@ -8,10 +8,17 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtWidgets import QApplication
 
 from src.core.encode.encode_batch_book import (
+    STATUS_DISCARDED,
+    STATUS_DONE,
     STATUS_ENCODE_TARGET,
+    STATUS_FAILED,
     STATUS_PENDING,
     STATUS_REPLACE_PENDING,
+    STATUS_RUNNING,
+    STATUS_RUNNING_PAUSED,
+    STATUS_SKIPPED,
 )
+from src.core.encode.encode_gate import DONE_SURGE_BADGE
 from src.core.encode.encode_previous_discard import PREVIOUS_DISCARD_LABEL
 from src.core.messages import (
     COLUMN_LABELS,
@@ -104,17 +111,30 @@ class EncodeStateColumnTests(unittest.TestCase):
         self.assertTrue(tip.endswith("."))
 
     def test_sort_rank_follows_the_approved_label_order(self) -> None:
-        """정렬 순위표가 승인된 표기 목록 순서를 그대로 쓰고 이전 폐기와 빈칸이 뒤에 오는지 검증"""
-        self.assertEqual(ENCODE_STATE_SORT_ORDER, (*ENCODE_STATE_LABELS, PREVIOUS_DISCARD_LABEL))
+        """정렬 순위표가 사용자 결정 순서를 그대로 쓰고 이전 폐기와 빈칸이 뒤에 오는지 검증"""
         self.assertEqual(
-            [ENCODE_STATE_SORT_RANK[label] for label in ENCODE_STATE_LABELS],
-            list(range(len(ENCODE_STATE_LABELS))),
+            ENCODE_STATE_SORT_ORDER,
+            (
+                STATUS_REPLACE_PENDING,
+                STATUS_FAILED,
+                DONE_SURGE_BADGE,
+                STATUS_RUNNING,
+                STATUS_RUNNING_PAUSED,
+                STATUS_PENDING,
+                STATUS_DONE,
+                STATUS_DISCARDED,
+                STATUS_SKIPPED,
+                STATUS_ENCODE_TARGET,
+                PREVIOUS_DISCARD_LABEL,
+            ),
+        )
+        self.assertEqual(
+            [ENCODE_STATE_SORT_RANK[label] for label in ENCODE_STATE_SORT_ORDER],
+            list(range(len(ENCODE_STATE_SORT_ORDER))),
         )
         self.assertGreater(
-            ENCODE_STATE_SORT_RANK[PREVIOUS_DISCARD_LABEL],
-            ENCODE_STATE_SORT_RANK[STATUS_REPLACE_PENDING],
+            ENCODE_STATE_BLANK_SORT_RANK, ENCODE_STATE_SORT_RANK[PREVIOUS_DISCARD_LABEL]
         )
-        self.assertGreater(ENCODE_STATE_BLANK_SORT_RANK, ENCODE_STATE_SORT_RANK[PREVIOUS_DISCARD_LABEL])
 
     def test_header_keeps_the_full_state_name(self) -> None:
         """좁은 폭에서도 인코딩 상태 이름을 줄이지 않고 그대로 보이는지 검증"""

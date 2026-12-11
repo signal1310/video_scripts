@@ -26,6 +26,8 @@ from src.gui.table.frame_analysis_columns import (
     ACTIVE_FRAME_HDR_TEXT,
     ACTIVE_FRAME_KEEP_FULL_TEXT,
     ACTIVE_FRAME_MANUAL_NAME,
+    ACTIVE_FRAME_SORT_RANK_KEEP_FULL,
+    ACTIVE_FRAME_SORT_RANK_SIZED,
     ACTIVE_FRAME_VR_TEXT,
     CROP_REVIEW_TEXT,
     crop_review_tooltip,
@@ -526,7 +528,10 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
         self.model.set_frame_analysis_results({"b.mp4": barred})
         col = VideoTableModel.COL_ACTIVE_FRAME
         video = self.evals[1].video
-        self.assertEqual(self.model.get_sort_value(1, col), (1, video.width * video.height))
+        self.assertEqual(
+            self.model.get_sort_value(1, col),
+            (ACTIVE_FRAME_SORT_RANK_KEEP_FULL, video.width * video.height),
+        )
         self.model.set_sort_stack([(col, Qt.SortOrder.DescendingOrder)])
         changed: list[tuple[int, int, int, int]] = []
         self.model.dataChanged.connect(
@@ -550,7 +555,9 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
             self.model.data(self.model.index(b_row, col), _DISPLAY), "734x444"
         )
         # - 감지 크기를 보여 주므로 정렬도 그 크기를 씀
-        self.assertEqual(self.model.get_sort_value(b_row, col), (1, 734 * 444))
+        self.assertEqual(
+            self.model.get_sort_value(b_row, col), (ACTIVE_FRAME_SORT_RANK_SIZED, 734 * 444)
+        )
 
     def test_unrelated_config_change_does_not_redraw_rows(self) -> None:
         """잘라내기 설정이 그대로면 설정 변경이 전 행 다시 그리기를 내지 않는지 검증"""
@@ -636,7 +643,7 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
         video = self.evals[1].video
         self.assertEqual(
             self.model.get_sort_value(1, VideoTableModel.COL_ACTIVE_FRAME),
-            (1, video.width * video.height),
+            (ACTIVE_FRAME_SORT_RANK_KEEP_FULL, video.width * video.height),
         )
 
     def test_keep_full_yields_to_manual_frame_vr_and_no_bars(self) -> None:

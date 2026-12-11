@@ -202,11 +202,11 @@ class EncodeStateSortRankTests(unittest.TestCase):
         labels.reset([ev], _ROOT)
         self.assertEqual(labels.sort_rank_of(ev), ENCODE_STATE_BLANK_SORT_RANK)
 
-    def test_target_ranks_before_pending(self) -> None:
-        """대상 순위가 대기보다 앞이라 오름차순에서 대상이 먼저 오는지 검증"""
+    def test_pending_ranks_before_target(self) -> None:
+        """대기 순위가 대상보다 앞이라 오름차순에서 처리 중인 대기가 먼저 오는지 검증"""
         self.assertLess(
-            ENCODE_STATE_SORT_RANK[STATUS_ENCODE_TARGET],
             ENCODE_STATE_SORT_RANK[STATUS_PENDING],
+            ENCODE_STATE_SORT_RANK[STATUS_ENCODE_TARGET],
         )
 
 

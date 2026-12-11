@@ -19,11 +19,6 @@ from src.core.models import ActiveFrame, VideoEvaluation
 from src.core.quality_probe import METRIC_SSIM, METRIC_VMAF
 from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY, RESOLUTION_TIERS
 from src.gui.frame_analysis_skip import SkipKind, skip_reason_tooltip
-from src.gui.table.table_column_formats import (
-    SORT_RANK_FULL_FRAME,
-    SORT_RANK_SIZED,
-    SORT_RANK_UNMEASURED,
-)
 from src.gui.table.table_column_styles import FONT_MONO
 
 if TYPE_CHECKING:
@@ -57,6 +52,16 @@ DOWNSCALE_KEEP_TEXT: str = "유지"
 DOWNSCALE_UNMEASURABLE_TEXT: str = "측정 불가"
 # - 화질 분석 대상에서 자동으로 건너뛴 행의 표시 문구. 사유는 셀 툴팁으로 보여 줌(TERMINOLOGY 6.15절)
 DOWNSCALE_SKIPPED_TEXT: str = "건너뜀"
+# - 활성 화면 정렬 묶음 순위: 여백 확인 필요, 감지 실패, 크기, 전체 화면 유지, VR 보호, HDR, 전체, 빈칸
+# - 출력 해상도가 쓰는 SORT_RANK_*와 달리 이 열만의 사용자 결정 순서이므로 따로 둠
+ACTIVE_FRAME_SORT_RANK_REVIEW: int = 0
+ACTIVE_FRAME_SORT_RANK_FAILED: int = 1
+ACTIVE_FRAME_SORT_RANK_SIZED: int = 2
+ACTIVE_FRAME_SORT_RANK_KEEP_FULL: int = 3
+ACTIVE_FRAME_SORT_RANK_VR: int = 4
+ACTIVE_FRAME_SORT_RANK_HDR: int = 5
+ACTIVE_FRAME_SORT_RANK_FULL: int = 6
+ACTIVE_FRAME_SORT_RANK_BLANK: int = 7
 
 
 def is_downscale_plain_text(text: str) -> bool:
@@ -276,21 +281,30 @@ def active_frame_tooltip(
     return tip
 
 
+_ACTIVE_FRAME_SORT_RANK_BY_TEXT: dict[str, int] = {
+    ACTIVE_FRAME_FAILED_TEXT: ACTIVE_FRAME_SORT_RANK_FAILED,
+    ACTIVE_FRAME_KEEP_FULL_TEXT: ACTIVE_FRAME_SORT_RANK_KEEP_FULL,
+    ACTIVE_FRAME_VR_TEXT: ACTIVE_FRAME_SORT_RANK_VR,
+    ACTIVE_FRAME_HDR_TEXT: ACTIVE_FRAME_SORT_RANK_HDR,
+    ACTIVE_FRAME_FULL_TEXT: ACTIVE_FRAME_SORT_RANK_FULL,
+    "": ACTIVE_FRAME_SORT_RANK_BLANK,
+}
+
+
 def active_frame_sort_value(
-    result: FrameAnalysisResult | None, *, frame_area: int = 0
+    text: str, *, review: bool, frame_area: int, shown_area: int
 ) -> tuple[int, int]:
     """활성 화면 정렬 값 (묶음 순위, 면적)
 
-    - 미측정을 가장 앞에 두고, 여백을 잘라낸 크기는 화면 면적으로 비교
-    - 여백이 없는 `전체` 행은 크기 값 뒤 묶음에 모아 원본 프레임 면적(frame_area)으로 정렬
-    - HDR 문구만 있는 행은 측정값이 없으므로 미측정과 같은 자리에 둠
+    - 묶음은 셀에 보이는 문구가 정하고, 여백 확인 필요 행은 문구와 상관없이 첫 묶음에 둠
+    - 크기 묶음은 셀에 보이는 크기의 면적(shown_area), 나머지 묶음은 원본 프레임 면적으로 정렬
     """
-    if result is None:
-        return (SORT_RANK_UNMEASURED, 0)
-    active = result.active_region
-    if not active.has_black_bars:
-        return (SORT_RANK_FULL_FRAME, frame_area)
-    return (SORT_RANK_SIZED, active.width * active.height)
+    if review:
+        return (ACTIVE_FRAME_SORT_RANK_REVIEW, frame_area)
+    rank = _ACTIVE_FRAME_SORT_RANK_BY_TEXT.get(text, ACTIVE_FRAME_SORT_RANK_SIZED)
+    if rank == ACTIVE_FRAME_SORT_RANK_BLANK:
+        return (rank, 0)
+    return (rank, shown_area if rank == ACTIVE_FRAME_SORT_RANK_SIZED else frame_area)
 
 
 def downscale_candidate_text(
@@ -456,10 +470,11 @@ class FrameSnapshotChange:
         """정렬 캐시를 버리고 다시 정렬해야 하는 열
 
         - 결과 교체만 세 열 전부의 정렬 값을 바꾸고, 나머지는 활성 화면 열만 바꿈
+        - 여백 확인 필요 표시는 활성 화면 정렬의 첫 묶음을 바꾸므로 함께 다시 정렬
         """
         if self.results:
             return FRAME_ANALYSIS_COLUMNS
-        if self.crop_excluded or self.manual_frames:
+        if self.crop_excluded or self.manual_frames or self.review:
             return frozenset({ACTIVE_FRAME_COLUMN})
         return frozenset()
 
@@ -706,22 +721,36 @@ class FrameAnalysisResults:
             return (value, CROP_REVIEW_TEXT)
         return (value,)
 
+    def _shown_active_area(self, filename: str) -> int:
+        """활성 화면 셀이 보이는 크기의 면적. 크기 문구가 아니면 0
+
+        - 사용자 지정 크기가 있으면 그 크기를, 없으면 감지한 활성 화면 크기를 씀
+        - VR 보호 행은 사용자 지정이 있어도 셀이 크기를 보여 주지 않으므로 지정 크기를 쓰지 않음
+        """
+        result = self._results.get(filename)
+        manual = self._manual_frames.get(filename)
+        if manual is not None and (result is None or not result.is_vr_protected):
+            return manual.width * manual.height
+        if result is None or is_failed_crop_scan(result) or not result.active_region.has_black_bars:
+            return 0
+        return result.active_region.width * result.active_region.height
+
     def sort_value(
         self, filename: str, col: int, *, frame_area: int = 0, crop_enabled: bool = True
     ) -> object:
         """화질 분석 열의 정렬 값
 
-        - 전체 화면 유지 문구가 표시될 때만 전체 화면 면적으로 정렬해 전체 화면 행과 나란히 둠
-        - 잘라내기 설정이 꺼져 셀이 감지 크기를 보여 주면 표시 값과 같이 감지 크기로 정렬
+        - 활성 화면 열은 셀에 보이는 문구로 묶음을 정해 표시와 정렬이 어긋나지 않게 함
+        - 크기 묶음은 셀에 보이는 크기의 면적으로, 나머지 묶음은 원본 프레임 면적으로 정렬
         """
-        result = self._results.get(filename)
         if col == ACTIVE_FRAME_COLUMN:
-            manual = self._manual_frames.get(filename)
-            if manual is not None:
-                return (SORT_RANK_SIZED, manual.width * manual.height)
-            if crop_enabled and self.is_keep_full(filename):
-                return (SORT_RANK_SIZED, frame_area)
-            return active_frame_sort_value(result, frame_area=frame_area)
+            return active_frame_sort_value(
+                self.display(filename, col, crop_enabled=crop_enabled),
+                review=self.is_review_flagged(filename),
+                frame_area=frame_area,
+                shown_area=self._shown_active_area(filename),
+            )
+        result = self._results.get(filename)
         if col == DOWNSCALE_CANDIDATE_COLUMN:
             return downscale_candidate_sort_value(
                 result, skip_reason=self._skip_reasons.get(filename)

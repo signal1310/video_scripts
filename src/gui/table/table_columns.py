@@ -133,9 +133,21 @@ ENCODE_STATE_LABELS: tuple[str, ...] = (
     STATUS_REPLACE_PENDING,
 )
 
-# - 인코딩 상태 열 정렬 순위: 승인된 표기 순서(대상, 대기, 진행 중, 일시중지, 완료, 나머지 배치 표기)에 이전 폐기를 이어 붙임
+# - 인코딩 상태 열 정렬 순위: 처리 중 문제와 진행 상태를 먼저 보여 주고 대상은 뒤에 두는 사용자 결정 순서
 # - 표기가 없는 행(인코딩 대상이 아닌 행)은 그 뒤 순위로 두어 오름차순에서 가장 뒤에 놓임
-ENCODE_STATE_SORT_ORDER: tuple[str, ...] = (*ENCODE_STATE_LABELS, PREVIOUS_DISCARD_LABEL)
+ENCODE_STATE_SORT_ORDER: tuple[str, ...] = (
+    STATUS_REPLACE_PENDING,
+    STATUS_FAILED,
+    DONE_SURGE_BADGE,
+    STATUS_RUNNING,
+    STATUS_RUNNING_PAUSED,
+    STATUS_PENDING,
+    STATUS_DONE,
+    STATUS_DISCARDED,
+    STATUS_SKIPPED,
+    STATUS_ENCODE_TARGET,
+    PREVIOUS_DISCARD_LABEL,
+)
 ENCODE_STATE_SORT_RANK: dict[str, int] = {
     label: rank for rank, label in enumerate(ENCODE_STATE_SORT_ORDER)
 }

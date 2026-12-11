@@ -90,6 +90,8 @@ SVG_TEMPLATES: dict[str, str] = {
     "move-horizontal": '<polyline points="18 8 22 12 18 16"/><polyline points="6 8 2 12 6 16"/><line x1="2" x2="22" y1="12" y2="12"/>',
     # - 열 너비 맞춤: 양옆 세로 막대가 열 경계, 가운데 양방향 화살표가 너비 맞춤을 뜻함
     "fit-columns-width": '<path d="M2.5 2v20"/><path d="M21.5 2v20"/><path d="M9.4 7.6L5 12l4.4 4.4"/><path d="M14.6 7.6L19 12l-4.4 4.4"/><path d="M5 12h14"/>',
+    # - 표: 머리글 줄과 두 개의 가로 구분선, 왼쪽 세로 구분선으로 2열 3행 표를 뜻함
+    "table": '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/>',
 }
 
 

@@ -54,6 +54,25 @@ class ProxyModelTests(unittest.TestCase):
         self.proxy.clear_all_column_filters()
         self.assertEqual(self.proxy.active_column_filter_count(), 0)
 
+    def test_path_scope_limits_rows_independently_of_filters(self) -> None:
+        """이번 배치 원본 경로만 표시하는 범위가 검색, 열 필터와 무관하게 함께 걸리는지 검증"""
+        scope = frozenset({resolve_source_filepath("C:/work", "b.mkv")})
+        self.proxy.set_path_scope(scope)
+        self.assertEqual([ev.video.filename for ev in self.proxy.iter_visible_evaluations()], ["b.mkv"])
+        self.assertTrue(self.proxy.path_scope_active)
+        self.assertFalse(self.proxy.is_any_filter_active())
+
+        # - 범위 안에서 검색과 열 필터는 그대로 동작
+        self.proxy.set_search_text("b")
+        self.assertEqual([ev.video.filename for ev in self.proxy.iter_visible_evaluations()], ["b.mkv"])
+        self.proxy.set_search_text("a")
+        self.assertEqual(self.proxy.iter_visible_evaluations(), [])
+
+        self.proxy.set_search_text("")
+        self.proxy.set_path_scope(None)
+        self.assertFalse(self.proxy.path_scope_active)
+        self.assertEqual(len(self.proxy.iter_visible_evaluations()), 3)
+
     def test_search_text_signal_carries_the_typed_text(self) -> None:
         """검색어가 바뀌면 표기 그대로를 한 번만 알리고 같은 값은 다시 알리지 않는지 검증"""
         received: list[str] = []

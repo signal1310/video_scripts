@@ -37,17 +37,12 @@ from src.core.workspace_paths import (
     parse_root_dirs,
 )
 from src.gui.controllers.reevaluation_progress import ReevaluationProgress
-from src.gui.table.column_presets import store_preset_layout
+from src.gui.controllers.view_persistence import save_window_state
 from src.gui.table.table_state_sync import (
     apply_saved_filters,
     apply_saved_sort,
     snapshot_column_filters,
     snapshot_sort_keys,
-)
-from src.gui.table.table_viewport_restore import capture_viewport_state
-from src.gui.window_layout import (
-    export_top_area_collapsed,
-    export_window_ui_state,
 )
 from src.service.analysis_probe import StoredRows
 from src.service.analysis_store import (
@@ -281,6 +276,8 @@ class SessionCoordinator:
             classifier, self.initial_dir, self.state
         )
         self.is_syncing: bool = False
+        # - 인코딩 임시 보기 동안 저장 파이프라인이 평소 보기 설정을 덮지 않게 잠그는 표시
+        self._view_override: bool = False
         self._filter_persist_timer: QTimer | None = None
         self._selection_persist_timer: QTimer | None = None
         self._pending_selection_save: tuple[str, frozenset[str]] | None = None
@@ -660,18 +657,33 @@ class SessionCoordinator:
         self.sync_classifier_and_table(filter_bar, table_model, new_cfg)
         return root_changed
 
+    def set_view_override(self, active: bool) -> None:
+        """인코딩 임시 보기 동안 표시 관련 저장을 잠그거나 푸는 표시를 바꿈"""
+        self._view_override = bool(active)
+
+    @property
+    def view_override_active(self) -> bool:
+        """임시 보기라 표시 관련 설정 저장을 잠근 상태인지"""
+        return self._view_override
+
     def sync_filters_to_state(self, filter_bar: "FilterTuningBar") -> None:
         """현재 검색 필터 입력을 AppState에 반영하고 타이핑마다 디스크 저장하지 않도록 저장을 지연"""
+        if self._view_override:
+            return
         self.state.ui.filters.search = filter_bar.search_edit.text()
         self._schedule_persist()
 
     def sync_column_filters(self, proxy_model: "VideoSortFilterProxyModel") -> None:
         """프록시 모델의 열별 필터 조건을 열 ID 키로 AppState에 반영하고 저장을 지연"""
+        if self._view_override:
+            return
         self.state.ui.filters.columns = snapshot_column_filters(proxy_model)
         self._schedule_persist()
 
     def sync_sort_keys(self, proxy_model: "VideoSortFilterProxyModel") -> None:
         """프록시 모델의 정렬 우선순위를 (열 ID, 오름차순 여부) 목록으로 AppState에 반영"""
+        if self._view_override:
+            return
         self.state.ui.filters.sort_keys = snapshot_sort_keys(proxy_model)
         self._schedule_persist()
 
@@ -827,7 +839,8 @@ class SessionCoordinator:
         self, report: SummaryReport | None, table_view: "VideoTableView"
     ) -> None:
         """표 선택 변경을 디바운스해 작업 폴더별 선택 DB 테이블에 저장 예약"""
-        if report is None or not report.root_dir:
+        # - 임시 보기의 선택은 화면에만 두고 복원 때 평소 선택으로 되돌리므로 저장하지 않음
+        if self._view_override or report is None or not report.root_dir:
             return
         root_key = normalize_root_key(report.root_dir)
         names = frozenset(table_view.get_selected_filenames())
@@ -864,7 +877,12 @@ class SessionCoordinator:
     def save_current_selection(
         self, report: SummaryReport | None, table_view: "VideoTableView"
     ) -> None:
-        """현재 로드된 리포트가 있을 때 해당 작업 폴더의 선택 파일명을 DB에 즉시 기록"""
+        """현재 로드된 리포트가 있을 때 해당 작업 폴더의 선택 파일명을 DB에 즉시 기록
+
+        - 임시 보기의 선택은 화면에만 두므로 저장하지 않고, 대기 중인 평소 선택 저장도 그대로 둠
+        """
+        if self._view_override:
+            return
         self.cancel_selection_persist()
         if report is None or not report.root_dir:
             return
@@ -886,24 +904,7 @@ class SessionCoordinator:
         report: SummaryReport | None = None,
     ) -> None:
         """현재 창 지오메트리와 테이블 헤더 상태를 직렬화하여 저장"""
-        filter_bar = getattr(window, "filter_bar", None)
-        if filter_bar is not None:
-            # - 입력을 마치지 않고 창을 닫아도 방금 친 검색어가 저장값에 반영되게 함
-            filter_bar.flush_pending()
-        geom_b64, _ = export_window_ui_state(window, table_view)
-        self.state.ui.layout.window_geometry = geom_b64
-        # - 활성 프리셋 배치에도 현재 배치를 남겨 다음 실행에서 그 프리셋을 고르면 같은 배치가 나오게 함
-        #   프리셋 기본 배치 그대로면 저장 키를 두지 않아 초기화한 상태가 종료 때 되살아나지 않음
-        store_preset_layout(table_view, self.state.ui.layout, self.state.ui.layout.column_preset)
-        self.state.ui.layout.top_area_collapsed = export_top_area_collapsed(window)
-        # - 빈 표에서는 맨 위 행이 없으므로 이전에 저장한 위치를 유지
-        if (top := table_view.top_visible_row_key()) is not None:
-            self.state.ui.layout.table_top_filename, self.state.ui.layout.table_top_row = top
-        left, current = capture_viewport_state(table_view)
-        self.state.ui.layout.table_left_scroll = left
-        self.state.ui.layout.table_current_filename = current
-        self.save_current_selection(report, table_view)
-        self.persist()
+        save_window_state(self, window, table_view, report=report)
 
 
 def update_filter_exceptions(

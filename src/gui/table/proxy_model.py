@@ -15,6 +15,7 @@ from PyQt6.QtCore import (
 from src.core.config import ClassifierConfig
 from src.core.models import VideoEvaluation
 from src.core.settings.ui_state import DEFAULT_FILTER_SEARCH
+from src.core.workspace_paths import resolve_source_filepath
 from src.gui.table.column_filter_values import prune_stale_filter_rules
 from src.gui.table.column_filters import ColumnFilterRule
 from src.gui.table.table_model import VideoTableModel
@@ -41,6 +42,8 @@ class VideoSortFilterProxyModel(QSortFilterProxyModel):
         self._search_text: str = DEFAULT_FILTER_SEARCH
         self._search_display: str = ""
         self._column_filters: dict[int, ColumnFilterRule] = {}
+        # - 이번 인코딩 배치의 원본 경로만 표시하는 범위. 검색어와 열 필터와 무관하게 함께 걸림
+        self._path_scope: frozenset[str] | None = None
         # - 칩 필터(여백 확인 필요, 구간별 여백 차이)는 OR로 합침. 열 필터와 별개로 저장하지 않음
         self._review_only: bool = False
         self._vary_only: bool = False
@@ -324,6 +327,21 @@ class VideoSortFilterProxyModel(QSortFilterProxyModel):
             for col, rule in self._column_filters.items()
         }
 
+    def set_path_scope(self, paths: frozenset[str] | None) -> None:
+        """원본 경로 집합만 표시하는 범위를 걸거나(None이면 해제) 필터를 다시 평가
+
+        - 검색어, 칩 필터, 열 필터와 별개로 적용해 임시 보기 밖의 대상, 이전 폐기 행이 섞이지 않게 함
+        """
+        if self._path_scope == paths:
+            return
+        self._path_scope = paths
+        self._refilter()
+
+    @property
+    def path_scope_active(self) -> bool:
+        """원본 경로 범위가 걸려 있는지"""
+        return self._path_scope is not None
+
     def filterAcceptsRow(self, source_row: int, _source_parent: QModelIndex) -> bool:
         """검색어 및 열별 동적 필터 조건 일치 여부 판별"""
         model = self.sourceModel()
@@ -333,6 +351,12 @@ class VideoSortFilterProxyModel(QSortFilterProxyModel):
         ev = model.get_evaluation_row(source_row)
         if ev is None:
             return True
+
+        # 0. 임시 배치 보기 범위: 배치 저장소의 원본 경로만 남김
+        if self._path_scope is not None and (
+            resolve_source_filepath(model.root_dir, ev.video.filename) not in self._path_scope
+        ):
+            return False
 
         # 1. 검색어 필터 (파일명, 코덱, 판정, 권장 작업, 폴더명 매칭)
         if (

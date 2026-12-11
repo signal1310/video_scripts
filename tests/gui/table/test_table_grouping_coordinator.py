@@ -72,8 +72,13 @@ class RowGroupingCoordinatorTests(GuiTestCase):
         self.ui = UiState()
         self.bar = _BarStub()
         self.persists: list[int] = []
+        self.override = {"active": False}
         self.coordinator = RowGroupingCoordinator(
-            self.view, self.bar, self.ui, lambda: self.persists.append(1)
+            self.view,
+            self.bar,
+            self.ui,
+            lambda: self.persists.append(1),
+            view_override=lambda: self.override["active"],
         )
 
     def test_default_is_no_grouping_with_menu_options(self) -> None:
@@ -98,6 +103,28 @@ class RowGroupingCoordinatorTests(GuiTestCase):
     def test_attach_returns_a_wired_coordinator(self) -> None:
         coordinator = attach_row_grouping(self.view, _BarStub(), UiState(), lambda: None)
         self.assertEqual(coordinator.group_by, self.view.group_model.group_by)
+
+    def test_view_override_keeps_saved_grouping_and_collapsed_groups(self) -> None:
+        """임시 보기의 묶기, 접힘 변경이 저장 상태와 즉시 기록을 건드리지 않는지 검증"""
+        self.ui.filters.group_by = GROUP_BY_NONE
+        self.override["active"] = True
+
+        self.coordinator.apply_group_by(GROUP_BY_FOLDER)
+        self.view.group_model.collapse_all_groups()
+
+        self.assertEqual(self.view.group_model.group_by, GROUP_BY_FOLDER)
+        self.assertEqual(self.ui.filters.group_by, GROUP_BY_NONE)
+        self.assertEqual(self.ui.filters.collapsed_groups, {})
+        self.assertEqual(self.persists, [])
+
+    def test_restore_saved_collapsed_applies_the_stored_labels(self) -> None:
+        """저장된 묶기 키의 접힌 그룹을 다시 적용하는지 검증"""
+        self.ui.filters.collapsed_groups = {GROUP_BY_FOLDER: ["a"]}
+        self.view.group_model.set_group_by(GROUP_BY_FOLDER)
+
+        self.coordinator.restore_saved_collapsed()
+
+        self.assertEqual(self.view.group_model.collapsed_labels, ["a"])
 
 
 if __name__ == "__main__":

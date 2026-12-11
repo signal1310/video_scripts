@@ -40,6 +40,7 @@ from src.core.models import SummaryReport, VideoEvaluation
 from src.core.settings.shortcuts import resolve_shortcuts
 from src.core.workspace_paths import parse_root_dirs, resolve_source_filepath, split_logical_filename
 from src.gui.constants import call_later
+from src.gui.controllers.batch_view_controller import BatchViewCoordinator, BatchViewHost
 from src.gui.controllers.encode_cleanup import LeftoverCleanup
 from src.gui.controllers.encode_completion import CompletionFlow
 from src.gui.controllers.encode_controller import EncodeController
@@ -181,6 +182,10 @@ class EncodeCoordinator:
         self._on_book_changed: Callable[[EncodeBatchBook], None] | None = None
         self._on_status_changed: Callable[[EncodeChipStatus], None] | None = None
         self._header_bar: HeaderBar | None = None
+        # - 메인 표의 이번 배치 임시 보기. 첫 요청 때 만들어 창의 위젯을 읽음
+        self._batch_view_host: BatchViewHost | None = None
+        self._refresh_view_counts: Callable[[], None] = lambda: None
+        self._main_table_view: BatchViewCoordinator | None = None
         # - 진행 창도 표, 미리 보기와 같은 전후 비교 전환 단축키를 읽도록 최신 설정을 넘김
         self._get_shortcuts: Callable[[], Mapping[str, str]] = lambda: resolve_shortcuts(
             self._session.state.ui.shortcuts
@@ -208,10 +213,19 @@ class EncodeCoordinator:
         self,
         on_book_changed: Callable[[EncodeBatchBook], None],
         on_status_changed: Callable[[EncodeChipStatus], None],
+        *,
+        host: BatchViewHost | None = None,
+        refresh_counts: Callable[[], None] | None = None,
     ) -> None:
-        """항목 상태가 바뀔 때 표에는 상태 저장소를, 하단 칩에는 상태 묶음을 넘길 함수를 등록"""
+        """항목 상태가 바뀔 때 표에는 상태 저장소를, 하단 칩에는 상태 묶음을 넘길 함수를 등록
+
+        - host를 주면 진행 창의 표 아이콘으로 메인 표의 이번 배치 임시 보기를 열 수 있음
+        """
         self._on_book_changed = on_book_changed
         self._on_status_changed = on_status_changed
+        self._batch_view_host = host
+        if refresh_counts is not None:
+            self._refresh_view_counts = refresh_counts
 
     def attach_batch_finished(self, on_batch_finished: Callable[[object], None]) -> None:
         """배치가 끝나 상태 정리가 끝난 뒤 부를 함수를 등록(인코딩 중 쉬던 외부 변경 점검 재개)"""
@@ -478,6 +492,25 @@ class EncodeCoordinator:
         window.raise_()
         window.activateWindow()
 
+    def show_in_main_table(self) -> None:
+        """메인 창을 앞으로 가져와 이번 배치 영상과 인코딩 열만 보는 임시 보기를 염
+
+        - 진행 창은 모달이 아니므로 닫지 않고 그대로 둠
+        """
+        if self._batch_view_host is None or self._book.total() <= 0:
+            return
+        self._main_table_view_coordinator().show(self._book)
+
+    def _main_table_view_coordinator(self) -> BatchViewCoordinator:
+        if self._main_table_view is None:
+            host = self._batch_view_host
+            if host is None:
+                raise RuntimeError("메인 표 임시 보기 위젯이 연결되지 않았습니다.")
+            self._main_table_view = BatchViewCoordinator(
+                self._parent, host, self._session, self._refresh_view_counts
+            )
+        return self._main_table_view
+
     def _compare_from_progress(self, source: str) -> None:
         """진행 창의 결과 목록에서 요청한 전후 비교를 진행 창을 소유자로 넘겨 엶
 
@@ -508,6 +541,7 @@ class EncodeCoordinator:
                 start_requested=self._start_from_window,
                 open_settings=self._open_settings,
                 get_shortcuts=self._get_shortcuts,
+                show_in_table=self.show_in_main_table,
             )
             window.close_cancel_requested.connect(self._cancel_close)
             if self._parent.isVisible():
@@ -697,6 +731,8 @@ class EncodeCoordinator:
         status = self.chip_status()
         if self._on_status_changed is not None:
             self._on_status_changed(status)
+        if self._main_table_view is not None:
+            self._main_table_view.update(self._book)
         self._sync_active_state(status)
 
     def _sync_active_state(self, status: EncodeChipStatus) -> None:

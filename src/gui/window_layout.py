@@ -496,6 +496,15 @@ def _as_void_slot(fn: Callable[[], object]) -> Callable[[], None]:
     return _call
 
 
+def _view_override_active(window: QMainWindow) -> bool:
+    """창의 세션이 인코딩 임시 보기 중인지. 세션이 없으면 거짓"""
+    session = getattr(window, "_session", None)
+    if session is None:
+        return False
+    active = getattr(session, "view_override_active", False)
+    return bool(active() if callable(active) else active)
+
+
 class TableDisplayCoordinator:
     """열 프리셋, 모든 열 크기 맞춤, 좁게 보기를 표와 필터 바, 보기 메뉴, 저장 상태에 함께 반영
 
@@ -518,6 +527,8 @@ class TableDisplayCoordinator:
         self._persist = persist
         # - 행 묶기 조율자는 부착 시점에 만들어지며, 없으면 표시 조작만 수행
         self.row_grouping: RowGroupingCoordinator | None = None
+        # - 인코딩 임시 보기에서 마지막으로 고른 프리셋 키. 평소 저장 프리셋은 바꾸지 않음
+        self._temporary_preset: str | None = None
         self.sync_from_state()
 
     def sync_from_state(self) -> None:
@@ -532,7 +543,7 @@ class TableDisplayCoordinator:
         - 사용자가 열 표시나 순서를 바꿔도 프리셋 이름은 그대로 두고 배치만 그 프리셋 아래에 저장
         - 숨김이 바뀌면 행 묶기 기준 열도 다시 확인해 숨겨진 열의 묶기를 해제하고 버튼을 맞춤
         """
-        preset = self._ui.layout.column_preset
+        preset = self._displayed_preset()
         self._filter_bar.set_column_preset(preset)
         self._sync_menu(preset)
         if self.row_grouping is not None:
@@ -542,18 +553,28 @@ class TableDisplayCoordinator:
         """프리셋의 표시 열과 순서를 표에 적용하고 라벨, 메뉴, 저장 상태를 갱신
 
         - 그 프리셋에 저장된 사용자 배치가 있으면 그것을, 없으면 프리셋 기본 배치를 씀
+        - 임시 보기 중에는 평소 저장 프리셋과 배치를 바꾸지 않고 화면 라벨만 함께 맞춤
         """
+        temporary = self._temporary_view()
 
         def _apply() -> None:
-            self._ui.layout.column_preset = preset_key
+            if not temporary:
+                self._ui.layout.column_preset = preset_key
             load_preset_layout(self._table_view, self._ui.layout, preset_key)
 
         self._run_column_command(COLUMN_PRESET_HISTORY_LABEL, _apply)
+        if temporary:
+            self._temporary_preset = preset_key
         self.sync_preset()
         self._persist_display_state()
 
     def reset_preset_layout(self) -> None:
         """활성 프리셋의 저장된 사용자 배치를 지우고 프리셋 기본 배치로 되돌림"""
+        # - 임시 보기 중에는 화면만 프리셋 기본 배치로 되돌리고 저장된 사용자 배치를 지우지 않음
+        if self._temporary_view():
+            apply_preset_default(self._table_view, self._displayed_preset())
+            self.sync_preset()
+            return
         preset_key = self._ui.layout.column_preset
 
         def _apply() -> None:
@@ -581,12 +602,19 @@ class TableDisplayCoordinator:
         """좁게 보기를 표와 버튼, 메뉴에 반영하고 설정에 저장"""
         apply_compact_mode(self._table_view, enabled)
         self._filter_bar.set_compact(enabled)
+        if self._temporary_view():
+            return
         self._ui.compact_table = bool(enabled)
         self.sync_preset()
         self._persist_display_state()
 
     def set_column_visible(self, col: int, visible: bool) -> None:
         """보기 메뉴에서 바꾼 열 표시를 되돌리기 기록과 함께 적용하고 활성 프리셋 배치에 저장"""
+        # - 임시 보기 중의 열 표시 변경은 그 화면에만 두고 평소 배치를 덮지 않음
+        if self._temporary_view():
+            self._table_view.setColumnHidden(col, not visible)
+            self.sync_preset()
+            return
         self._run_column_command(
             COLUMN_VISIBILITY_HISTORY_LABEL,
             lambda: self._table_view.setColumnHidden(col, not visible),
@@ -596,6 +624,13 @@ class TableDisplayCoordinator:
 
     def reset_columns(self) -> None:
         """기본 프리셋의 저장된 배치를 지우고 그 프리셋의 기본 배치와 기본 열 폭으로 되돌림"""
+        # - 임시 보기 중에는 화면만 기본 배치로 되돌려 저장된 사용자 배치를 지우지 않음
+        if self._temporary_view():
+            self._table_view.reset_columns()
+            apply_preset_default(self._table_view, PRESET_DEFAULT)
+            self._temporary_preset = PRESET_DEFAULT
+            self.sync_preset()
+            return
         preset_key = PRESET_DEFAULT
 
         def _apply() -> None:
@@ -617,6 +652,8 @@ class TableDisplayCoordinator:
 
     def _persist_display_state(self) -> None:
         """열 배치를 활성 프리셋 키 아래와 저장 상태에 먼저 반영한 뒤 설정을 저장해 이전 배치가 남지 않게 함"""
+        if self._temporary_view():
+            return
         store_preset_layout(
             self._table_view, self._ui.layout, self._ui.layout.column_preset
         )
@@ -624,8 +661,22 @@ class TableDisplayCoordinator:
 
     def on_layout_edited(self) -> None:
         """헤더에서 사용자가 열 순서나 표시를 바꾼 뒤 활성 프리셋 배치로 저장하고 라벨을 맞춤"""
+        # - 임시 보기 중의 열 편집은 그 화면에만 두고 평소 배치를 덮지 않음
+        if self._temporary_view():
+            return
         self.sync_preset()
         self._persist_display_state()
+
+    def _displayed_preset(self) -> str:
+        """지금 라벨에 보일 프리셋 키. 임시 보기면 그 보기에서 고른 키, 아니면 저장된 키"""
+        if self._temporary_view():
+            return self._temporary_preset or self._ui.layout.column_preset
+        self._temporary_preset = None
+        return self._ui.layout.column_preset
+
+    def _temporary_view(self) -> bool:
+        """인코딩 임시 보기 중인지. 세션을 가진 메인 창에서만 알 수 있음"""
+        return _view_override_active(self._window)
 
     def _sync_menu(self, preset: str) -> None:
         menu = getattr(self._window, "menu", None)
@@ -652,7 +703,9 @@ def attach_table_display(
     filter_bar.compact_toggled.connect(coordinator.set_compact)
     # - 헤더 우클릭 메뉴의 열 표시 변경은 표에서 직접 일어나므로 편집 종료 신호로 활성 프리셋 배치에 저장
     table_view.filter_header.layout_edit_finished.connect(coordinator.on_layout_edited)
-    coordinator.row_grouping = attach_row_grouping(table_view, filter_bar, ui_state, persist)
+    coordinator.row_grouping = attach_row_grouping(
+        table_view, filter_bar, ui_state, persist, lambda: _view_override_active(window)
+    )
     menu = getattr(window, "menu", None)
     preset_menu = getattr(menu, "preset_menu", None)
     if isinstance(preset_menu, QMenu):

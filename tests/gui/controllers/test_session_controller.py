@@ -19,6 +19,7 @@ from src.core.settings.state_codec import AppState
 from src.core.settings.ui_state import ColumnFilterSnapshot
 from src.gui.controllers.report_evaluator import ReportEvaluator
 from src.gui.controllers.session_controller import SessionCoordinator
+from src.gui.table.column_filters import ColumnFilterRule
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.table_model import VideoTableModel
 from src.gui.widgets.bento_dashboard import BentoDashboard
@@ -502,6 +503,91 @@ class SubmitCachedReevaluationTests(unittest.TestCase):
         self.assertIsNone(progress)
         self.assertEqual(done, [True])
         classifier.cached_report_job.assert_not_called()
+
+
+class ViewOverrideTests(unittest.TestCase):
+    """인코딩 임시 보기 동안 표시 설정과 선택 저장, 종료 저장이 평소 보기를 덮지 않는지 검증"""
+
+    def _coordinator(self) -> SessionCoordinator:
+        coordinator = SessionCoordinator.__new__(SessionCoordinator)
+        coordinator.state = AppState()
+        coordinator._view_override = False
+        coordinator._pending_selection_save = None
+        coordinator._selection_persist_timer = None
+        coordinator._saved_selections_by_root = {}
+        coordinator._schedule_persist = mock.Mock()
+        coordinator.persist = mock.Mock()
+        return coordinator
+
+    def _proxy(self) -> VideoSortFilterProxyModel:
+        model = VideoTableModel()
+        model.set_data_source(
+            [make_eval(video=make_video(filename="a.mp4")), make_eval(video=make_video(filename="b.mp4"))],
+            root_dir="C:/work",
+        )
+        proxy = VideoSortFilterProxyModel()
+        proxy.setSourceModel(model)
+        return proxy
+
+    def test_view_override_keeps_ordinary_filters_and_sort(self) -> None:
+        """임시 보기의 검색, 열 필터, 정렬이 저장 상태와 지연 저장에 반영되지 않는지 검증"""
+        coordinator = self._coordinator()
+        proxy = self._proxy()
+        proxy.set_search_text("a")
+        proxy.set_column_filter(
+            VideoTableModel.COL_CODEC, ColumnFilterRule(selected_values=frozenset({"h264"}))
+        )
+        bar = mock.Mock()
+        bar.search_edit.text.return_value = "a"
+        coordinator.set_view_override(True)
+        self.assertTrue(coordinator.view_override_active)
+
+        coordinator.sync_filters_to_state(bar)
+        coordinator.sync_sort_keys(proxy)
+        coordinator.sync_column_filters(proxy)
+
+        self.assertEqual(coordinator.state.ui.filters.search, "")
+        self.assertEqual(coordinator.state.ui.filters.columns, {})
+        self.assertEqual(coordinator.state.ui.filters.sort_keys, [])
+        schedule = cast("mock.Mock", coordinator._schedule_persist)
+        schedule.assert_not_called()
+
+        coordinator.set_view_override(False)
+        coordinator.sync_filters_to_state(bar)
+        self.assertEqual(coordinator.state.ui.filters.search, "a")
+        self.assertEqual(schedule.call_count, 1)
+
+    def test_view_override_skips_selection_persistence(self) -> None:
+        """임시 보기의 선택이 작업 폴더 선택 DB 저장 예약으로 넘어가지 않는지 검증"""
+        coordinator = self._coordinator()
+        table_view = mock.Mock()
+        table_view.get_selected_filenames.return_value = {"a.mp4"}
+        coordinator.set_view_override(True)
+        coordinator.schedule_selection_persist(make_report([]), table_view)
+        self.assertIsNone(coordinator._pending_selection_save)
+
+    def test_view_override_skips_the_immediate_save_and_keeps_the_pending_one(self) -> None:
+        """폴더 전환의 즉시 선택 저장이 임시 보기 선택을 쓰지 않고 대기 저장도 취소하지 않는지 검증"""
+        coordinator = self._coordinator()
+        table_view = mock.Mock()
+        table_view.get_selected_filenames.return_value = {"a.mp4"}
+        pending = ("C:/work", frozenset({"b.mp4"}))
+        coordinator._pending_selection_save = pending
+        timer = mock.Mock()
+        coordinator._selection_persist_timer = timer
+        coordinator.set_view_override(True)
+
+        with mock.patch.object(coordinator, "_write_selection_if_changed") as write:
+            coordinator.save_current_selection(make_report([]), table_view)
+
+        write.assert_not_called()
+        timer.stop.assert_not_called()
+        self.assertEqual(coordinator._pending_selection_save, pending)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
 
 
 if __name__ == "__main__":

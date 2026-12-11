@@ -312,6 +312,11 @@ class VideoTableModel(QAbstractTableModel):
         """현재 모델에 로드된 VideoEvaluation 목록 반환"""
         return self._evaluations
 
+    @property
+    def root_dir(self) -> str:
+        """지금 적재된 평가 결과의 작업 폴더 경로"""
+        return self._root_dir
+
     def get_evaluation_row(self, row: int) -> VideoEvaluation | None:
         """지정 행 인덱스의 VideoEvaluation 객체를 QModelIndex 생성 없이 반환"""
         if 0 <= row < len(self._evaluations):

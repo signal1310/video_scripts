@@ -1,0 +1,320 @@
+"""메인 표의 이번 배치 임시 보기: 범위, 스냅샷, 복원, 작업 폴더 전환 검증"""
+
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QApplication, QLabel
+
+from src.core.config import ClassifierConfig
+from src.core.encode.encode_batch_book import EncodeBatchBook
+from src.core.encode.encode_state import EncodeState
+from src.core.models import QualityZone
+from src.core.smart_action import SmartAction
+from src.core.workspace_paths import resolve_source_filepath
+from src.gui.constants import PRESET_ENCODE, PRESET_QUALITY
+from src.gui.controllers.batch_view_controller import BatchViewCoordinator, batch_summary_text
+from src.gui.main_window import MainWindow
+from src.gui.table.column_filters import ColumnFilterRule
+from src.gui.table.table_model import VideoTableModel
+from src.gui.widgets.batch_view_banner import BANNER_TITLE_OBJECT_NAME, BANNER_TITLE_TEMPLATE, BatchViewBanner
+from src.service.analysis_store import AnalysisStore
+from src.service.session import ClassifierSession
+from tests._factories import make_eval, make_video
+from tests._gui_helpers import GuiTestCase, isolate_app_state
+
+_APP = QApplication.instance() or QApplication([])
+_BATCH_NAMES: tuple[str, ...] = ("b1.mp4", "b2.mp4", "b3.mp4")
+
+
+class BatchViewCoordinatorTests(GuiTestCase):
+    """임시 보기의 범위, 첫 화면 정렬, 스냅샷 보존, 복원과 폴더 전환을 검증"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = self._tmp.name
+        isolate_app_state(self, self.root)
+        store = AnalysisStore(os.path.join(self.root, "data", "analysis.sqlite3"))
+        classifier = ClassifierSession(root_dir=self.root, config=ClassifierConfig(), store=store)
+        self.window = MainWindow(classifier=classifier)
+        self.addCleanup(self.window.close)
+        self.batch_evals = [make_eval(video=make_video(filename=name)) for name in _BATCH_NAMES]
+        # - 배치 밖의 대상 후보와 판정 제외 행은 범위에서 빠져야 함
+        self.outside = [
+            make_eval(video=make_video(filename="candidate.mp4")),
+            make_eval(
+                video=make_video(filename="passed.mp4"),
+                smart_action=SmartAction.PASS_OPTIMAL,
+                quality_zone=QualityZone.OPTIMAL,
+                bitrate_ratio=1.0,
+            ),
+        ]
+        self.window.table_model.set_data_source(
+            [*self.batch_evals, *self.outside], root_dir=self.root, config=ClassifierConfig()
+        )
+        self.book = EncodeBatchBook()
+        self.book.start(resolve_source_filepath(self.root, name) for name in _BATCH_NAMES)
+        self.window.table_model.set_encode_book(self.book)
+        self.coordinator = BatchViewCoordinator(
+            self.window, self.window, self.window._session, self.window._update_filter_count_label
+        )
+
+    def _batch_path(self, name: str) -> str:
+        return resolve_source_filepath(self.root, name)
+
+    def _visible_names(self) -> list[str]:
+        return [ev.video.filename for ev in self.window.proxy_model.iter_visible_evaluations()]
+
+    def _banner(self) -> BatchViewBanner:
+        banner = self.window.findChild(BatchViewBanner)
+        assert banner is not None
+        return banner
+
+    def _prepare_ordinary_view(self) -> None:
+        """평소 보기를 사용자 지정 상태로 만들어 두고 스냅샷 기준으로 씀"""
+        self.window.table_display.apply_preset(PRESET_QUALITY)
+        self.window.filter_bar.sync_filter_state(search="b1", exception_tokens=[])
+        self.window.proxy_model.set_search_text("b1")
+        self.window.proxy_model.set_column_filter(
+            VideoTableModel.COL_CODEC, ColumnFilterRule(selected_values=frozenset({"h264"}))
+        )
+        self.window.proxy_model.sort(VideoTableModel.COL_NAME, Qt.SortOrder.DescendingOrder)
+        self.window.table_view.select_filenames({"b1.mp4"})
+
+    def test_show_limits_rows_to_batch_paths_and_sorts_by_encode_state(self) -> None:
+        """임시 보기가 배치 원본 경로만 남기고 인코딩 상태 오름차순, 맨 위 위치로 전환하는지 검증"""
+        self._prepare_ordinary_view()
+        self.book.apply(self._batch_path("b2.mp4"), EncodeState.FAILED)
+        self.book.apply(self._batch_path("b1.mp4"), EncodeState.RUNNING)
+        self.book.apply(self._batch_path("b3.mp4"), EncodeState.PENDING)
+        self.window.table_model.set_encode_book(self.book)
+
+        self.coordinator.show(self.book)
+
+        self.assertTrue(self.coordinator.is_active)
+        self.assertTrue(self.window.proxy_model.path_scope_active)
+        # - 배치 밖 대상 후보와 판정 제외 행은 범위에서 빠짐
+        self.assertEqual(self._visible_names(), ["b2.mp4", "b1.mp4", "b3.mp4"])
+        self.assertEqual(self.window.proxy_model.active_column_filter_count(), 0)
+        self.assertEqual(self.window.filter_bar.search_edit.text(), "")
+        self.assertEqual(self.window.table_display._displayed_preset(), PRESET_ENCODE)
+        vertical = self.window.table_view.verticalScrollBar()
+        assert vertical is not None
+        self.assertEqual(vertical.value(), 0)
+        banner = self._banner()
+        self.assertFalse(banner.isHidden())
+        title = banner.findChild(QLabel, BANNER_TITLE_OBJECT_NAME)
+        assert title is not None
+        self.assertEqual(title.text(), BANNER_TITLE_TEMPLATE.format(count=3))
+        self.assertEqual(batch_summary_text(self.book), "대기 1, 진행 중 1, 실패 1")
+
+    def test_reenter_keeps_snapshot_and_temporary_edits(self) -> None:
+        """같은 임시 보기를 다시 열면 스냅샷을 새로 만들지 않고 임시 변경을 유지하는지 검증"""
+        self._prepare_ordinary_view()
+        self.coordinator.show(self.book)
+        snapshot = self.coordinator.snapshot
+        self.window.proxy_model.set_search_text("b2")
+        self.window.table_display.apply_preset(PRESET_QUALITY)
+
+        self.coordinator.show(self.book)
+
+        self.assertIs(self.coordinator.snapshot, snapshot)
+        self.assertEqual(self.window.proxy_model.search_text, "b2")
+        self.assertEqual(self.window.table_display._displayed_preset(), PRESET_QUALITY)
+        self.assertFalse(self._banner().isHidden())
+
+    def test_restore_returns_the_saved_view(self) -> None:
+        """복원이 범위를 풀고 열 프리셋, 검색, 열 필터, 정렬, 선택을 원래대로 되돌리는지 검증"""
+        self._prepare_ordinary_view()
+        self.coordinator.show(self.book)
+        self.window.proxy_model.set_search_text("b2")
+        self.window.table_display.apply_preset(PRESET_ENCODE)
+
+        self.coordinator.restore()
+
+        self.assertFalse(self.coordinator.is_active)
+        self.assertFalse(self.window.proxy_model.path_scope_active)
+        # - 평소 검색어 "b1"이 되살아나 범위 밖 행도 그 검색 조건대로 다시 거름
+        self.assertEqual(self._visible_names(), ["b1.mp4"])
+        source = self.window.proxy_model.sourceModel()
+        assert source is not None
+        self.assertEqual(source.rowCount(), 5)
+        self.assertEqual(self.window.filter_bar.search_edit.text(), "b1")
+        self.assertEqual(self.window.proxy_model.search_text, "b1")
+        self.assertEqual(self.window.proxy_model.active_column_filter_count(), 1)
+        self.assertEqual(self.window.proxy_model.sort_stack, [(VideoTableModel.COL_NAME, Qt.SortOrder.DescendingOrder)])
+        self.assertEqual(self.window.table_display._displayed_preset(), PRESET_QUALITY)
+        self.assertEqual(self.window.table_view.get_selected_filenames(), {"b1.mp4"})
+        self.assertTrue(self._banner().isHidden())
+        self.assertFalse(self.window._session.view_override_active)
+
+
+
+    def test_temporary_edits_do_not_reach_saved_settings(self) -> None:
+        """임시 보기의 검색, 정렬, 열 필터, 프리셋 변경이 저장 상태와 프리셋 배치를 덮지 않는지 검증"""
+        self._prepare_ordinary_view()
+        self.window._session.sync_filters_to_state(self.window.filter_bar)
+        saved_search = self.window._session.state.ui.filters.search
+        saved_columns = dict(self.window._session.state.ui.filters.columns)
+        saved_sort = list(self.window._session.state.ui.filters.sort_keys)
+        self.coordinator.show(self.book)
+
+        self.window.filter_bar.search_edit.setText("b2")
+        self.window._session.sync_filters_to_state(self.window.filter_bar)
+        self.window._session.sync_sort_keys(self.window.proxy_model)
+        self.window._session.sync_column_filters(self.window.proxy_model)
+
+        self.assertEqual(self.window._session.state.ui.filters.search, saved_search)
+        self.assertEqual(dict(self.window._session.state.ui.filters.columns), saved_columns)
+        self.assertEqual(list(self.window._session.state.ui.filters.sort_keys), saved_sort)
+        self.assertEqual(self.window._session.state.ui.layout.column_preset, PRESET_QUALITY)
+        self.assertNotIn(PRESET_ENCODE, self.window._session.state.ui.layout.column_preset_layouts)
+
+    def test_folder_change_discards_scope_banner_and_snapshot(self) -> None:
+        """작업 폴더가 바뀌면 스냅샷을 버리고 범위와 막대를 걷되 평소 열 배치를 되돌리는지 검증"""
+        self._prepare_ordinary_view()
+        self.coordinator.show(self.book)
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+
+        self.window.table_model.set_data_source([], root_dir=other.name, config=ClassifierConfig())
+
+        self.assertFalse(self.coordinator.is_active)
+        self.assertIsNone(self.coordinator.snapshot)
+        self.assertFalse(self.window.proxy_model.path_scope_active)
+        self.assertTrue(self._banner().isHidden())
+        self.assertEqual(self.window.table_display._displayed_preset(), PRESET_QUALITY)
+        self.assertFalse(self.window._session.view_override_active)
+
+    def test_completion_keeps_the_open_view_until_restore(self) -> None:
+        """조회한 배치가 끝나도 열린 임시 보기와 마지막 상태 요약을 그대로 두는지 검증"""
+        self.coordinator.show(self.book)
+        for name in _BATCH_NAMES:
+            self.book.apply(self._batch_path(name), EncodeState.DONE)
+        self.window.table_model.set_encode_book(self.book)
+
+        self.coordinator.update(self.book)
+
+        self.assertTrue(self.coordinator.is_active)
+        self.assertFalse(self._banner().isHidden())
+        self.assertIn("완료 3", batch_summary_text(self.book))
+
+    def test_show_flushes_a_pending_search_before_locking_the_state(self) -> None:
+        """입력 직후 들어온 검색어를 잠금 전에 평소 검색으로 저장하는지 검증"""
+        self.window.filter_bar.search_edit.setText("b2")
+
+        self.coordinator.show(self.book)
+
+        self.assertEqual(self.window._session.state.ui.filters.search, "b2")
+
+    def test_restore_returns_the_chip_filters_and_compact_mode(self) -> None:
+        """복원이 평소 칩 필터와 좁게 보기를 화면에 되돌리는지 검증"""
+        self.window.filter_bar.set_review_flagged_count(1)
+        self.window.filter_bar.btn_review_filter.setChecked(True)
+        self.window.table_display.set_compact(True)
+        self.coordinator.show(self.book)
+        self.window.filter_bar.btn_review_filter.setChecked(False)
+        self.window.table_display.set_compact(False)
+
+        self.coordinator.restore()
+
+        self.assertTrue(self.window.filter_bar.review_filter_enabled)
+        self.assertTrue(self.window.proxy_model.chip_filter_active)
+        self.assertTrue(self.window.filter_bar.is_compact())
+
+    def test_new_batch_reapplies_the_scope_and_keeps_the_snapshot(self) -> None:
+        """같은 배치 저장소에 새 배치가 들어오면 범위만 새 경로로 다시 맞추는지 검증"""
+        self._prepare_ordinary_view()
+        self.coordinator.show(self.book)
+        snapshot = self.coordinator.snapshot
+        self.book.start(
+            [self._batch_path("b1.mp4"), self._batch_path("b2.mp4")]
+        )
+        self.window.table_model.set_encode_book(self.book)
+
+        self.coordinator.show(self.book)
+
+        self.assertIs(self.coordinator.snapshot, snapshot)
+        self.assertEqual(sorted(self._visible_names()), ["b1.mp4", "b2.mp4"])
+        title = self._banner().findChild(QLabel, BANNER_TITLE_OBJECT_NAME)
+        assert title is not None
+        self.assertEqual(title.text(), BANNER_TITLE_TEMPLATE.format(count=2))
+
+        self.book.start([self._batch_path("b3.mp4")])
+        self.coordinator.update(self.book)
+
+        self.assertEqual(self._visible_names(), ["b3.mp4"])
+
+    def test_show_ignores_a_batch_outside_the_current_folder(self) -> None:
+        """작업 폴더가 바뀐 뒤 남은 배치로는 임시 보기에 들어가지 않는지 검증"""
+        self._prepare_ordinary_view()
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        self.window.table_model.set_data_source(
+            [make_eval(video=make_video(filename="b1.mp4"))],
+            root_dir=other.name,
+            config=ClassifierConfig(),
+        )
+
+        self.coordinator.show(self.book)
+
+        self.assertFalse(self.coordinator.is_active)
+        self.assertFalse(self.window.proxy_model.path_scope_active)
+        self.assertIsNone(self.window.findChild(BatchViewBanner))
+
+    def test_restore_requests_the_top_anchor_before_rebuilding_rows(self) -> None:
+        """복원이 행 재구성 전에 맨 위 기준 행을 예약하는지 검증"""
+        self._prepare_ordinary_view()
+        view = self.window.table_view
+        with mock.patch.object(view, "top_visible_row_key", return_value=("b2.mp4", 1)):
+            self.coordinator.show(self.book)
+        calls: list[str] = []
+        original_request = view.request_top_restore
+        original_scope = self.window.proxy_model.set_path_scope
+
+        def request(filename: str, row: int) -> None:
+            calls.append("anchor")
+            original_request(filename, row)
+
+        def set_scope(paths: frozenset[str] | None) -> None:
+            if paths is None:
+                calls.append("scope")
+            original_scope(paths)
+
+        with (
+            mock.patch.object(view, "request_top_restore", side_effect=request),
+            mock.patch.object(self.window.proxy_model, "set_path_scope", side_effect=set_scope),
+        ):
+            self.coordinator.restore()
+
+        self.assertEqual(calls, ["anchor", "scope"])
+
+    def test_discard_restores_search_chips_compact_and_clears_the_sort_arrow(self) -> None:
+        """폴더 전환 시 평소 검색, 칩 필터, 좁게 보기를 남기고 열 필터와 정렬 표시를 비우는지 검증"""
+        self._prepare_ordinary_view()
+        self.window.table_view.reset_table_sort()
+        self.window.table_display.set_compact(True)
+        self.window.filter_bar.set_review_flagged_count(1)
+        self.window.filter_bar.btn_review_filter.setChecked(True)
+        self.coordinator.show(self.book)
+        self.window.table_display.set_compact(False)
+
+        self.coordinator.discard()
+
+        self.assertFalse(self.coordinator.is_active)
+        self.assertEqual(self.window.filter_bar.search_edit.text(), "b1")
+        self.assertEqual(self.window.proxy_model.search_text, "b1")
+        self.assertTrue(self.window.filter_bar.review_filter_enabled)
+        self.assertEqual(self.window.proxy_model.active_column_filter_count(), 0)
+        self.assertEqual(self.window._session.state.ui.filters.columns, {})
+        self.assertFalse(self.window.table_view.filter_header.isSortIndicatorShown())
+        self.assertTrue(self.window.filter_bar.is_compact())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from src.gui.table.group_collapse_state import CollapsedGroupStore
@@ -27,11 +28,14 @@ class RowGroupingCoordinator:
         filter_bar: Any,
         ui_state: Any,
         persist: Any,
+        view_override: Callable[[], bool] | None = None,
     ) -> None:
         self._view = table_view
         self._filter_bar = filter_bar
         self._ui = ui_state
         self._persist = persist
+        # - 인코딩 임시 보기 동안에는 화면만 바꾸고 평소 묶기와 접힘 저장을 건드리지 않음
+        self._view_override = view_override or (lambda: False)
         # - 그룹 구성이 바뀌면 메뉴를 열 때 그룹 수를 한 번 다시 셈
         self._counts_dirty: bool = True
         filter_bar.row_group_selected.connect(self.apply_group_by)
@@ -56,13 +60,22 @@ class RowGroupingCoordinator:
 
         - 묶기 키를 바꾸면 그룹 모델이 접힘을 버리므로 먼저 지금 키의 접힘을 저장해야 기억이 남음
         - 새 키에 저장된 접힘이 있으면 그 그룹 체계에서만 다시 적용
+        - 임시 보기 중에는 화면의 묶기만 바꾸고 평소 묶기와 접힘 저장은 건드리지 않음
         """
+        if self._view_override():
+            self._view.group_model.set_group_by(group_by)
+            self.sync_options()
+            return
         self._collapsed_store.store()
         self._view.group_model.set_group_by(group_by)
         self._ui.filters.group_by = self._view.group_model.group_by
         self._collapsed_store.restore()
         self.sync_options()
         self._persist()
+
+    def restore_saved_collapsed(self) -> None:
+        """저장 상태의 접힌 그룹을 지금 묶기 키에 다시 적용. 저장은 건드리지 않음"""
+        self._collapsed_store.restore()
 
     def sync_from_state(self) -> None:
         """저장된 묶기 키와 그 키의 접힌 그룹을 표에 적용, 숨김 열의 묶기도 그대로 유지"""
@@ -71,7 +84,12 @@ class RowGroupingCoordinator:
         self.sync_options()
 
     def _on_collapsed_changed(self) -> None:
-        """사용자가 그룹을 접거나 펼쳤으면 저장 상태에 반영하고 즉시 기록"""
+        """사용자가 그룹을 접거나 펼쳤으면 저장 상태에 반영하고 즉시 기록
+
+        - 임시 보기의 접힘은 화면에만 두어 평소 접힘 저장을 덮지 않음
+        """
+        if self._view_override():
+            return
         self._collapsed_store.store()
         self._persist()
 
@@ -115,6 +133,7 @@ def attach_row_grouping(
     filter_bar: Any,
     ui_state: Any,
     persist: Any,
+    view_override: Callable[[], bool] | None = None,
 ) -> RowGroupingCoordinator:
     """필터 바의 행 묶기 드롭다운을 표 그룹 프록시에 연결"""
-    return RowGroupingCoordinator(table_view, filter_bar, ui_state, persist)
+    return RowGroupingCoordinator(table_view, filter_bar, ui_state, persist, view_override)

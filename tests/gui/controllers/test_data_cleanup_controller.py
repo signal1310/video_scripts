@@ -322,6 +322,7 @@ class _Session:
     def __init__(self, state: AppState) -> None:
         self.state = state
         self.classifier: _Classifier | None = _Classifier()
+        self.view_override_active: bool = False
         self.persist_calls: int = 0
         self.attach_calls: int = 0
         self.reload_calls: int = 0
@@ -1006,6 +1007,15 @@ class UiResetsTest(unittest.TestCase):
         )
         self.store_preset_layout = store_patcher.start()
         self.addCleanup(store_patcher.stop)
+
+    def test_temporary_view_does_not_store_the_on_screen_column_layout(self) -> None:
+        """인코딩 임시 보기 중 열 배치 반영은 화면 라벨만 맞추고 저장 배치를 건드리지 않는지 검증"""
+        self.window._session.view_override_active = True
+
+        self.controller._persist_columns()
+
+        self.store_preset_layout.assert_not_called()
+        self.assertEqual(self.window.table_display.sync_calls, 1)
 
     def test_column_order_is_restored_and_saved(self) -> None:
         """열 순서를 기본 순서로 되돌리고 저장 상태에 반영하는지 검증"""

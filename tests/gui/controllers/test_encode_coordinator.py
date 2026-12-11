@@ -199,6 +199,22 @@ class EncodeCoordinatorTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def test_show_in_main_table_delegates_the_batch_to_the_view(self) -> None:
+        """표 아이콘 동작이 메인 표 임시 보기 조율자에 지금 배치를 넘기고, 미연결이면 조용히 넘어감"""
+        self.coordinator.book.start([os.path.join(self.root, "a.mp4")])
+
+        self.coordinator.show_in_main_table()
+        self.assertIsNone(getattr(self.coordinator, "_main_table_view", None))
+
+        host = mock.Mock()
+        refresh = mock.Mock()
+        self.coordinator.attach_view(mock.Mock(), mock.Mock(), host=host, refresh_counts=refresh)
+        with mock.patch("src.gui.controllers.encode_coordinator.BatchViewCoordinator") as view_class:
+            self.coordinator.show_in_main_table()
+        view = view_class.return_value
+        view_class.assert_called_once_with(self.parent, host, self.session, refresh)
+        view.show.assert_called_once_with(self.coordinator.book)
+
     def _probe(self, path: str) -> FfmpegCapability:
         self.probe_calls.append(path)
         return self.capability

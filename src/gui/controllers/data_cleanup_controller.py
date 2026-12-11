@@ -668,10 +668,14 @@ class DataCleanupController:
         self._apply_config_reset()
 
     def _persist_columns(self) -> None:
-        """바뀐 열 배치를 활성 프리셋 배치와 저장 상태에 반영하고 필터 바 라벨과 보기 메뉴를 다시 맞춤"""
+        """바뀐 열 배치를 활성 프리셋 배치와 저장 상태에 반영하고 필터 바 라벨과 보기 메뉴를 다시 맞춤
+
+        - 인코딩 임시 보기 중에는 화면의 열 배치가 평소 배치가 아니므로 저장하지 않고 라벨만 맞춤
+        """
         deps = self._deps
-        layout = deps.session.state.ui.layout
-        store_preset_layout(deps.table_view, layout, layout.column_preset)
+        if not deps.session.view_override_active:
+            layout = deps.session.state.ui.layout
+            store_preset_layout(deps.table_view, layout, layout.column_preset)
         deps.table_display.sync_preset()
 
     def _apply_config_reset(self) -> None:

@@ -673,6 +673,16 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
             self._updating = False
         self._refresh_reset_button()
 
+    def set_chip_filters(self, *, review: bool, vary: bool) -> None:
+        """두 칩의 켜짐 상태를 시그널 없이 반영. 개수가 없는 칩은 켜지 않음"""
+        self._updating = True
+        try:
+            self.btn_review_filter.setChecked(review and self._review_flagged_count > 0)
+            self.btn_vary_filter.setChecked(vary and self._vary_flagged_count > 0)
+        finally:
+            self._updating = False
+        self._refresh_reset_button()
+
     def _on_chip_toggled(self, _checked: bool) -> None:
         """칩 변화를 복원 중이 아닐 때만 두 칩 상태를 한 번에 알림"""
         if not self._updating:

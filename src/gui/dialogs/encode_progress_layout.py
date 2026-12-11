@@ -54,6 +54,9 @@ EXPAND_NAME: str = "상단 영역 펼치기"
 EXPAND_TIP: str = "숨긴 경과 시간과 전체 진행 막대를 다시 표시합니다."
 COLLAPSE_ICON_EXPANDED: str = "panel-top-close"
 COLLAPSE_ICON_COLLAPSED: str = "panel-top-open"
+SHOW_IN_TABLE_NAME: str = "메인 표에서 보기"
+SHOW_IN_TABLE_TIP: str = "메인 표를 앞으로 가져와 이번 배치 영상과 인코딩 열을 표시합니다."
+SHOW_IN_TABLE_ICON: str = "table"
 PERCENT_SAMPLE_TEXT: str = "100%"
 START_NAME: str = "인코딩 시작"
 START_TIP: str = "인코딩을 시작합니다. 시작 전 브리핑은 요약 탭에서 확인할 수 있습니다."
@@ -133,6 +136,7 @@ class ProgressActions:
     request_stop_after: Callable[[], None]
     stop_all: Callable[[], None]
     cancel_close: Callable[[], None]
+    show_in_table: Callable[[], None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,6 +152,7 @@ class ProgressWidgets:
     start_btn: QPushButton
     after_btn: QPushButton
     stop_all_btn: QPushButton
+    show_table_btn: QPushButton
     collapse_btn: QPushButton
     totals: TotalsPanel
     tabs: CardChips
@@ -256,6 +261,17 @@ def build_progress_widgets(
     overall_bar.setTextVisible(False)
     overall_bar.setFixedHeight(OVERALL_BAR_HEIGHT_PX)
     capsule, start_btn, after_btn, stop_all_btn = _build_control_capsule(parent, actions)
+    # - 표 아이콘은 3버튼 캡슐 오른쪽, 상단 접기 버튼 왼쪽에 두어 보조 동작끼리 묶음
+    show_table_btn = create_icon_button(
+        parent,
+        SHOW_IN_TABLE_TIP,
+        actions.show_in_table,
+        accessible_name=SHOW_IN_TABLE_NAME,
+        fixed_size=HEADER_BUTTON_PX,
+        object_name="EncodeShowInTable",
+    )
+    set_button_icon(show_table_btn, SHOW_IN_TABLE_ICON, pad_right=0)
+    show_table_btn.setEnabled(False)
     collapse_btn = create_icon_button(
         parent,
         COLLAPSE_TIP,
@@ -270,6 +286,7 @@ def build_progress_widgets(
     slim.addWidget(header, stretch=1)
     slim.addWidget(percent)
     slim.addWidget(capsule)
+    slim.addWidget(show_table_btn)
     slim.addWidget(collapse_btn)
     timing = QHBoxLayout()
     timing.addWidget(elapsed)
@@ -329,6 +346,7 @@ def build_progress_widgets(
         start_btn=start_btn,
         after_btn=after_btn,
         stop_all_btn=stop_all_btn,
+        show_table_btn=show_table_btn,
         collapse_btn=collapse_btn,
         totals=totals,
         tabs=tabs,

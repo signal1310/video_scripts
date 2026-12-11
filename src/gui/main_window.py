@@ -184,7 +184,7 @@ class MainWindow(QMainWindow):
         )
         self.frame_compare = attach_frame_compare(self, self._preview)
         self._encode = EncodeCoordinator(self, self._session, self._is_analysis_busy, self._preview, self.close, compare_files=self.frame_compare.open_path)
-        self._encode.attach_view(self.table_model.set_encode_book, self.footer_bar.set_encode_status)
+        self._encode.attach_view(self.table_model.set_encode_book, self.footer_bar.set_encode_status, host=self, refresh_counts=self._update_filter_count_label)
         # - 인코딩 중에는 외부 변경 점검을 쉬고, 배치가 끝나면 그동안의 변경을 한 번 반영
         self._encode.attach_batch_finished(self._external_resync.on_encode_finished)
         self.table_model.set_previous_discard_provider(self._encode.previous_discard_paths)

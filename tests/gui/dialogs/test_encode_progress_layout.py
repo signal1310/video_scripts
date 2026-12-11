@@ -62,11 +62,13 @@ class ProgressLayoutTests(unittest.TestCase):
         self.stop_all = mock.Mock()
         self.cancel_close = mock.Mock()
         self.toggle_collapsed = mock.Mock()
+        self.show_in_table = mock.Mock()
         self.actions = ProgressActions(
             toggle_start=self.toggle,
             request_stop_after=self.stop_after,
             stop_all=self.stop_all,
             cancel_close=self.cancel_close,
+            show_in_table=self.show_in_table,
         )
         self.widgets = build_progress_widgets(
             self.parent, self.actions, _FakeMedia(), self.toggle_collapsed, _shortcuts
@@ -82,6 +84,13 @@ class ProgressLayoutTests(unittest.TestCase):
         self.toggle.assert_called_once()
         self.stop_after.assert_called_once()
         self.stop_all.assert_called_once()
+
+    def test_show_in_table_button_is_disabled_until_a_batch_runs(self) -> None:
+        """메인 표에서 보기 버튼은 배치 전에는 비활성이고, 활성화하면 받은 동작을 한 번 호출함"""
+        self.assertFalse(self.widgets.show_table_btn.isEnabled())
+        self.widgets.show_table_btn.setEnabled(True)
+        self.widgets.show_table_btn.click()
+        self.show_in_table.assert_called_once()
 
     def test_collapse_button_has_its_own_callback_and_accessible_name(self) -> None:
         """상단 접기 버튼은 따로 받은 동작을 부르고 접힘 전에는 접기 이름과 닫기 아이콘을 씀"""

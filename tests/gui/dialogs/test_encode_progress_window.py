@@ -10,9 +10,9 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QEvent, QObject, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, QPoint, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QKeyEvent
-from PyQt6.QtWidgets import QApplication, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QWidget
+from PyQt6.QtWidgets import QApplication, QFrame, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QWidget
 
 from src.core.config import CONTAINER_POLICY_KEEP, RESULT_POLICY_REPLACE, ClassifierConfig
 from src.core.encode.encode_batch_book import EncodeBatchBook
@@ -28,7 +28,13 @@ from src.gui.controllers.encode_controller import EncodeController
 from src.gui.dialogs import encode_progress_window as window_module
 from src.gui.dialogs.encode_confirm_dialogs import ask_stop
 from src.gui.dialogs.encode_progress_card import NO_POSITION_TIP, PROGRESS_STEPS
-from src.gui.dialogs.encode_progress_layout import COLLAPSE_ICON_EXPANDED, COLLAPSE_NAME, EXPAND_NAME
+from src.gui.dialogs.encode_progress_layout import (
+    COLLAPSE_ICON_EXPANDED,
+    COLLAPSE_NAME,
+    EXPAND_NAME,
+    SHOW_IN_TABLE_NAME,
+    SHOW_IN_TABLE_TIP,
+)
 from src.gui.dialogs.encode_progress_panels import EXPAND_ACCESSIBLE_NAME
 from src.gui.dialogs.encode_progress_window import (
     ALL_STOP_CONFIRM_TEXT,
@@ -240,6 +246,41 @@ class EncodeProgressWindowTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.window.deleteLater()
         self._tmp.cleanup()
+
+    def test_table_button_is_offered_only_while_the_batch_runs(self) -> None:
+        """표 아이콘이 배치 실행 중에만 켜지고, 눌러 메인 표 보기를 요청하며 접근성 이름을 갖는지 검증"""
+        requested: list[bool] = []
+        window = EncodeProgressWindow(
+            cast("EncodeController", self.controller),
+            self.book,
+            self.media,
+            None,
+            confirm=self._confirm,
+            show_in_table=lambda: requested.append(True),
+        )
+        self.addCleanup(window.deleteLater)
+        self.assertFalse(window._show_table_btn.isEnabled())
+        window.start_batch(self.jobs, _info())
+        self.assertTrue(window._show_table_btn.isEnabled())
+        self.assertEqual(window._show_table_btn.accessibleName(), SHOW_IN_TABLE_NAME)
+        self.assertEqual(window._show_table_btn.toolTip(), SHOW_IN_TABLE_TIP)
+        window._show_table_btn.click()
+        self.assertEqual(requested, [True])
+        window._on_batch_finished(None)
+        self.assertFalse(window._show_table_btn.isEnabled())
+
+    def test_table_button_sits_between_the_capsule_and_the_collapse_button(self) -> None:
+        """머리글 조작 순서가 진행률, 3버튼 캡슐, 표 아이콘, 접기 버튼 순인지 검증"""
+        self.window.show()
+        QApplication.processEvents()
+        capsule = self.window.findChild(QFrame, "EncodeControlCapsule")
+        assert capsule is not None
+        xs = [
+            widget.mapTo(self.window, QPoint(0, 0)).x()
+            for widget in (capsule, self.window._show_table_btn, self.window._collapse_btn)
+        ]
+        self.assertLess(xs[0], xs[1])
+        self.assertLess(xs[1], xs[2])
 
     def test_theme_stylesheet_covers_the_confirmation_dialog_and_tooltips(self) -> None:
         """진행 창 QSS가 확인 대화상자 글자색, 툴팁, 메뉴 색을 앱 테마로 고정하는지 검증"""

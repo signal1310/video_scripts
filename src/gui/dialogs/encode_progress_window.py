@@ -72,6 +72,7 @@ from src.gui.dialogs.encode_progress_layout import (
     RESULT_TAB_INDEX,
     RESULT_TAB_TEMPLATE,
     RESUME_ALL_TIP,
+    SHOW_IN_TABLE_ICON,
     START_NAME,
     START_TIP,
     SUMMARY_TAB_INDEX,
@@ -197,6 +198,7 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         open_settings: Callable[[], None] | None = None,
         replace_confirm: Callable[[QWidget, str], bool] | None = None,
         get_shortcuts: Callable[[], Mapping[str, str]] | None = None,
+        show_in_table: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(parent, Qt.WindowType.Window)
         self.setWindowTitle(WINDOW_TITLE)
@@ -218,6 +220,9 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         )
         self._replace_confirm: Callable[[QWidget, str], bool] = (
             replace_confirm if replace_confirm is not None else ask_replace
+        )
+        self._show_in_table: Callable[[], None] = (
+            show_in_table if show_in_table is not None else (lambda: None)
         )
         self._jobs: dict[str, EncodeJob] = {}
         self._cards: dict[str, JobCard] = {}
@@ -427,6 +432,7 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
                 request_stop_after=self._request_stop_after,
                 stop_all=self._stop_all,
                 cancel_close=lambda: self.close_cancel_requested.emit(),
+                show_in_table=self._show_in_table_requested,
             ),
             self._media,
             self._toggle_top_collapsed,
@@ -441,6 +447,7 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         self._start_btn = widgets.start_btn
         self._after_btn = widgets.after_btn
         self._stop_all_btn = widgets.stop_all_btn
+        self._show_table_btn = widgets.show_table_btn
         self._collapse_btn = widgets.collapse_btn
         self._totals = widgets.totals
         self._tabs = widgets.tabs
@@ -468,6 +475,10 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
     def _show_results(self) -> None:
         """결과 탭으로 이동"""
         self._view_switch.setCurrentIndex(RESULT_TAB_INDEX)
+
+    def _show_in_table_requested(self) -> None:
+        """표 아이콘: 메인 표의 이번 배치 임시 보기를 염. 이 창은 모달이 아니므로 그대로 둠"""
+        self._show_in_table()
 
     def _show_status(self, status: str) -> None:
         """상태 칩: 진행 계열은 진행 탭, 끝난 상태는 결과 탭의 해당 필터로 이동"""
@@ -670,12 +681,15 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         set_button_icon(self._start_btn, icon, color=color, pad_right=0)
         set_button_icon(self._after_btn, "square", color=tone.text_primary, pad_right=0)
         set_button_icon(self._stop_all_btn, "ban", color=tone.text_primary, pad_right=0)
+        set_button_icon(self._show_table_btn, SHOW_IN_TABLE_ICON, color=tone.text_primary, pad_right=0)
         self._start_btn.setAccessibleName(name)
         self._start_btn.setToolTip(tip)
         self._start_btn.setEnabled(active or not self._start_blocked)
         set_state_property(self._start_btn, "primary", primary)
         self._after_btn.setEnabled(active)
         self._stop_all_btn.setEnabled(active)
+        # - 메인 표에서 보기는 배치가 도는 동안만 제공하고, 일시중지도 진행 중으로 봄
+        self._show_table_btn.setEnabled(active)
 
     def _toggle_start(self) -> None:
         """첫 버튼: 대기/완료면 시작, 진행 중이면 전체 일시중지, 일시중지 중이면 전체 재개"""

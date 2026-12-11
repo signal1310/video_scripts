@@ -6,6 +6,7 @@ import unittest
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import QApplication
 
+from src.gui.constants import FONT_STACK_MONO, FONT_UI_FAMILY, MONO_FONT_FAMILIES
 from src.gui.table.table_cell_fonts import FONT_KINDS, CellFonts
 from src.gui.table.table_column_styles import (
     FONT_BOLD,
@@ -45,6 +46,17 @@ class CellFontsTests(unittest.TestCase):
         self.assertIs(first, second)
         self.assertTrue(first.strikeOut())
         self.assertEqual(first.family(), self.fonts.for_kind(FONT_MONO_BOLD).family())
+
+    def test_mono_fonts_fall_back_to_ui_font_for_hangul(self) -> None:
+        expected = list(MONO_FONT_FAMILIES)
+        self.assertEqual(expected[-1], FONT_UI_FAMILY)
+        for font in (
+            self.fonts.for_kind(FONT_MONO),
+            self.fonts.for_kind(FONT_MONO_BOLD),
+            self.fonts.strikeout_for(19, FONT_MONO_BOLD),
+        ):
+            self.assertEqual(font.families(), expected)
+        self.assertIn(f'"{FONT_UI_FAMILY}", monospace', FONT_STACK_MONO)
 
     def test_strikeout_font_is_cached_per_column(self) -> None:
         other = self.fonts.strikeout_for(20, FONT_MONO_BOLD)

@@ -16,7 +16,9 @@ FONT_UI_PT: int = 10
 FONT_TABLE_HEADER_PT: int = 9
 FONT_TABLE_BADGE_PT: int = 9
 FONT_STACK_UI: str = f'"Pretendard", "{FONT_UI_FAMILY}", "Segoe UI", sans-serif'
-FONT_STACK_MONO: str = f'"{FONT_MONO_FAMILY}", monospace'
+# - 고정폭 글꼴에는 한글이 없어 UI 글꼴을 뒤에 두지 않으면 시스템 대체 글꼴(굴림)로 그려짐
+MONO_FONT_FAMILIES: tuple[str, ...] = (FONT_MONO_FAMILY, FONT_UI_FAMILY)
+FONT_STACK_MONO: str = ", ".join([*(f'"{name}"' for name in MONO_FONT_FAMILIES), "monospace"])
 
 def make_ui_font(point_size: int = FONT_UI_PT) -> QFont:
     """힌팅 해제와 안티앨리어싱 우선 전략을 적용한 공용 UI 폰트 생성"""
@@ -146,6 +148,7 @@ __all__ = [
     "HEADER_PADDING_Y_PX",
     "HEADER_SPACING_PX",
     "MAX_LOG_HISTORY",
+    "MONO_FONT_FAMILIES",
     "MUTE_NOTICE",
     "ON_ACCENT_COLOR",
     "PAUSE_NOTICE",

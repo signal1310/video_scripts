@@ -9,7 +9,7 @@ from __future__ import annotations
 import html
 from collections.abc import Mapping, Sequence
 
-from src.gui.constants import FONT_MONO_FAMILY, FONT_UI_FAMILY
+from src.gui.constants import FONT_STACK_MONO, FONT_UI_FAMILY
 from src.gui.styles.palettes import ThemePalette
 
 HELP_BODY_FONT_PT: int = 11
@@ -116,7 +116,6 @@ def pad_inline_code(html_text: str) -> str:
 def render_styles(p: ThemePalette) -> str:
     """사용 가이드 공통 스타일 시트, 본문 줄 간격 1.5와 인라인 코드 칩 색상 포함"""
     ui_fonts = f'"{FONT_UI_FAMILY}", "Segoe UI", sans-serif'
-    mono_fonts = f'"{FONT_MONO_FAMILY}", "{FONT_UI_FAMILY}", monospace'
     return (
         "<style>"
         f"body {{ font-family: {ui_fonts}; font-size: {HELP_BODY_FONT_PT}pt; "
@@ -129,7 +128,7 @@ def render_styles(p: ThemePalette) -> str:
         "li { margin-bottom: 9px; }"
         f"b, strong {{ color: {p.text_primary}; }}"
         f"code {{ color: {p.accent_orange}; background-color: {p.bg_elevated}; "
-        f"font-family: {mono_fonts}; font-size: 10pt; }}"
+        f"font-family: {FONT_STACK_MONO}; font-size: 10pt; }}"
         f"td {{ color: {p.text_secondary}; }}"
         "</style>"
     )

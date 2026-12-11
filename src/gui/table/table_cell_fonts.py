@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from PyQt6.QtGui import QFont
 
-from src.gui.constants import FONT_MONO_FAMILY, FONT_UI_FAMILY, FONT_UI_PT, make_path_font
+from src.gui.constants import FONT_UI_FAMILY, FONT_UI_PT, MONO_FONT_FAMILIES, make_path_font
 from src.gui.table.table_column_styles import (
     FONT_BOLD,
     FONT_MONO,
@@ -23,8 +23,8 @@ class CellFonts:
     """표 셀 글꼴 묶음과 취소선 변형 캐시"""
 
     def __init__(self) -> None:
-        self._mono = QFont(FONT_MONO_FAMILY, FONT_UI_PT)
-        self._mono_bold = QFont(FONT_MONO_FAMILY, FONT_UI_PT, QFont.Weight.Bold)
+        self._mono = QFont(list(MONO_FONT_FAMILIES), FONT_UI_PT)
+        self._mono_bold = QFont(list(MONO_FONT_FAMILIES), FONT_UI_PT, QFont.Weight.Bold)
         self._bold = QFont(FONT_UI_FAMILY, FONT_UI_PT, QFont.Weight.Bold)
         self._path = make_path_font(FONT_UI_PT)
         self._strikeout: dict[int, QFont] = {}

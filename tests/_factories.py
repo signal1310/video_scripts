@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from src.core.config import SAVINGS_BASIS_PLAYBACK
 from src.core.models import QualityZone, SavingsSummary, SummaryReport, VideoEvaluation, VideoProps
 from src.core.smart_action import SmartAction
 
@@ -45,6 +46,8 @@ def make_report(evaluations: list[VideoEvaluation], **overrides: Any) -> Summary
     targets = [ev for ev in evaluations if ev.is_encode_target]
     gross = sum(ev.expected_delta_mb for ev in evaluations if ev.expected_delta_mb > 0)
     increase = -sum(ev.expected_delta_mb for ev in evaluations if ev.expected_delta_mb < 0)
+    encode_duration_sec = sum(ev.video.duration for ev in targets)
+    basis_minutes = encode_duration_sec / 60.0
     fields: dict[str, Any] = {
         "root_dir": "C:/dummy",
         "total_count": len(evaluations),
@@ -65,6 +68,9 @@ def make_report(evaluations: list[VideoEvaluation], **overrides: Any) -> Summary
             excluded_over_duration_sec=0.0,
             excluded_over_potential_saved_mb=0.0,
         ),
+        "estimated_encode_sum_sec": sum(ev.estimated_encode_sec for ev in targets),
+        "savings_rate_mb_per_min": (gross - increase) / basis_minutes if basis_minutes > 0 else 0.0,
+        "savings_rate_basis": SAVINGS_BASIS_PLAYBACK,
         **overrides,
     }
     return SummaryReport(evaluations=evaluations, **fields)

@@ -14,8 +14,10 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from src.core.config import SAVINGS_BASIS_ENCODE
 from src.core.formatting import format_duration_ko
-from src.core.models import MB_PER_GB, SummaryReport
+from src.core.models import MB_PER_GB, SavingsSummary, SummaryReport, VideoEvaluation
+from src.core.smart_action import SmartAction
 from src.gui.widgets.edge_fade_overlay import (
     HorizontalEdgeFadeOverlay,
     sync_edge_overlay_from_scrollbar,
@@ -26,6 +28,8 @@ _CARD_SPACING_PX = 10
 _CARD_MIN_WIDTH_PX = 180
 _WHEEL_ANGLE_DIVISOR = 120
 _WHEEL_STEP_PX = 48
+# - 제외로 줄어든 예상 시간이 이보다 짧으면 표시에 단축 없음으로 적음
+_MIN_EXCLUDED_SAVED_SEC: float = 1.0
 # - 재계산 중 이전 기준 수치를 유지한 채 흐리게 보이는 불투명도
 _REEVALUATING_OPACITY: float = 0.55
 _NORMAL_OPACITY: float = 1.0
@@ -40,6 +44,24 @@ def _set_label_opacity(label: QLabel, opacity: float) -> None:
         effect = QGraphicsOpacityEffect(label)
         label.setGraphicsEffect(effect)
     effect.setOpacity(opacity)
+
+
+def _preserved_reason_lines(evaluations: list[VideoEvaluation]) -> list[str]:
+    """원본 보존 영상을 판정 사유별로 센 줄. 0건인 사유는 넣지 않음"""
+    counts: dict[SmartAction, int] = {}
+    for ev in evaluations:
+        if not ev.is_encode_target:
+            counts[ev.smart_action] = counts.get(ev.smart_action, 0) + 1
+    return [
+        f"• {action.reason_label}: {counts[action]:,}개"
+        for action in SmartAction
+        if counts.get(action, 0) > 0
+    ]
+
+
+def _savings_basis_label(basis: str) -> str:
+    """분당 절약의 작업 시간 기준 표기"""
+    return "예상 인코딩 시간 1분당" if basis == SAVINGS_BASIS_ENCODE else "재생 시간 1분당"
 
 
 class BentoCard(QFrame):
@@ -141,9 +163,9 @@ class BentoDashboard(QWidget):
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(_CARD_SPACING_PX)
 
-        self.card_files = BentoCard("전체 대상 영상")
+        self.card_files = BentoCard("인코딩 대상")
         self.card_net_saved = BentoCard("예상 순 용량 절약", highlight=True)
-        self.card_workload = BentoCard("인코딩 작업 분량 (재생 길이)")
+        self.card_workload = BentoCard("인코딩 예상 시간")
         self.card_excluded = BentoCard("제외된 과화질")
 
         for card in (
@@ -274,12 +296,12 @@ class BentoDashboard(QWidget):
     def reset(self) -> None:
         """대시보드 4개 핵심 지표 카드를 초기 대기 상태로 초기화"""
         self.card_files.update_content(
-            "0개",
+            "-",
             "폴더 분석 대기 중",
             tooltip=(
-                "분석한 영상 중 인코딩 대상(이동)과 원본 보존 파일 수입니다.\n"
-                "• 과화질: 최적 비트레이트보다 용량이 과도해 눈에 띄는 화질 손실 없이 줄일 수 있는 영상\n"
-                "• 키프레임 인코딩: 구간 이동이 끊기지 않도록 키프레임 간격을 1초로 인코딩하는 영상"
+                "인코딩 대상과 원본 보존 영상 수입니다.\n"
+                "• 인코딩 대상: 과화질, 키프레임 간격 초과, 축소 인코딩 등으로 다시 인코딩할 영상\n"
+                "• 원본 보존: 화질이 적정하거나 절약 효과가 작아 원본을 그대로 두는 영상"
             ),
         )
         # - 분석 전에는 측정값이 없으므로 0이 아니라 "-"로 표시해 실제 0과 구분
@@ -294,32 +316,36 @@ class BentoDashboard(QWidget):
         )
         self.card_workload.update_content(
             "-",
-            "실제 처리 길이 집계 대기",
+            "대상 재생 길이 집계 대기",
             tooltip=(
-                "파일 용량(MB)이 아니라, 실제로 인코딩할 영상들의 총 재생 길이(작업량)입니다.\n"
-                "인코딩 예상 시간과 분당 절약(MB/분)을 가늠할 때 참고하세요."
+                "인코딩 대상만 동시에 인코딩한다고 가정한 예상 시간입니다.\n"
+                "• 영상별 예상 시간을 빈 슬롯에 차례로 배정하므로, 가장 긴 영상 하나가 전체 시간을 정할 수 있습니다.\n"
+                "• 인코딩 전 품질 측정을 쓰는 영상은 측정 시간도 함께 더합니다."
             ),
         )
         self.card_excluded.update_content(
             "-",
-            "제외분 절약 가능 -",
+            "제외 영상 집계 대기",
             tooltip=(
-                "과화질이지만 절약 효과가 작아 인코딩에서 자동으로 제외한 파일입니다.\n"
-                "• 절약 미달: 예상 절약량이 '최소 총 절약량' 미만인 파일\n"
-                "• 분당 미달: '분당 최소 절약량' 미만이라 재생 시간 대비 절약이 적은 파일\n"
-                "• 상단 값(N분 절약)은 이 파일들을 건너뛰어 아낀 작업 길이입니다."
+                "과화질이지만 절약 효과가 작아 인코딩에서 자동으로 제외한 영상입니다.\n"
+                "• 절약 미달: 예상 절약량이 최소 총 절약량 미만인 영상\n"
+                "• 분당 미달: 분당 최소 절약량 미만이라 재생 시간 대비 절약이 적은 영상\n"
+                "• 제외한 영상 수와, 제외로 줄어든 예상 시간, 포기한 절약 용량을 보여 줍니다."
             ),
         )
 
     def update_from_report(self, report: SummaryReport) -> None:
         """SummaryReport 평가 결과를 바탕으로 4개 핵심 지표 카드를 일괄 갱신"""
+        reason_lines = _preserved_reason_lines(report.evaluations)
         self.card_files.update_content(
-            f"총 {report.total_count:,}개",
-            f"인코딩 {report.encoded_count:,}개, 보존 {report.passed_count:,}개",
-            tooltip=(
-                f"전체 분석 영상 {report.total_count:,}개 중 인코딩 대상 요약입니다.\n"
-                f"• 인코딩 대상: {report.encoded_count:,}개 (과화질, 키프레임, 축소 인코딩 포함)\n"
-                f"• 원본 보존: {report.passed_count:,}개 (적정, 분당 미달, 예외 규칙 포함)"
+            f"{report.encoded_count:,}개",
+            f"전체 {report.total_count:,}개, 보존 {report.passed_count:,}개",
+            tooltip="\n".join(
+                [
+                    f"인코딩 대상: {report.encoded_count:,}개 (과화질, 키프레임, 축소 인코딩 포함)",
+                    f"원본 보존: {report.passed_count:,}개",
+                    *reason_lines,
+                ]
             ),
         )
 
@@ -345,40 +371,75 @@ class BentoDashboard(QWidget):
         )
 
         summary = report.savings_summary
-        workload_dur = format_duration_ko(summary.encode_duration_sec)
-        est_encode_str = format_duration_ko(report.total_estimated_encode_sec)
+        play_dur = format_duration_ko(summary.encode_duration_sec)
+        self._update_workload_card(report, play_dur, summary)
+        self._update_excluded_card(report, summary)
+
+    def _update_workload_card(
+        self, report: SummaryReport, play_dur: str, summary: SavingsSummary
+    ) -> None:
+        """인코딩 예상 시간 카드의 값, 보조 줄, 툴팁 갱신"""
         exempt_note = (
             f"\n대용량 절약 예외: {summary.exempt_saved_mb:.0f} MB 이상"
             if summary.exempt_saved_mb > 0
             else "\n대용량 절약 예외: 사용 안 함"
         )
-        workload_sub = (
-            f"인코딩 예상 시간 {est_encode_str}, {report.encode_avg_mb_per_min:.1f} MB/분"
-            if report.total_estimated_encode_sec > 0
-            else f"평균 분당 절약 {report.encode_avg_mb_per_min:.1f} MB/분, {report.encoded_count:,}개"
+        if report.encoded_count <= 0:
+            self.card_workload.update_content(
+                "-",
+                "인코딩 대상 없음",
+                tooltip="인코딩 대상이 없어 예상 시간을 계산하지 않았습니다.",
+            )
+            return
+        est_str = format_duration_ko(report.total_estimated_encode_sec)
+        measurement_str = format_duration_ko(report.measurement_estimate_sec)
+        lines = [f"동시 인코딩 {report.concurrent_slots:,}개를 가정한 예상 시간입니다."]
+        if report.measurement_estimate_sec > 0:
+            lines.append(f"인코딩 전 품질 측정 약 {measurement_str}을 포함합니다.")
+        lines.extend(
+            [
+                f"영상별 예상 시간 합계: {format_duration_ko(report.estimated_encode_sum_sec)} (동시 인코딩 미반영)",
+                f"대상 재생 길이: {play_dur}",
+                f"분당 절약: {report.savings_rate_mb_per_min:.1f} MB/분 "
+                f"({_savings_basis_label(report.savings_rate_basis)})",
+                f"적용 기준: 총 {summary.min_saved_mb:.1f} MB, "
+                f"분당 {summary.min_mb_per_min:.1f} MB/분 이상{exempt_note}",
+            ]
         )
         self.card_workload.update_content(
-            workload_dur,
-            workload_sub,
-            tooltip=(
-                f"실제로 인코딩할 영상 {report.encoded_count:,}개의 총 재생 길이(작업량): {workload_dur}\n"
-                f"• 예상 인코딩 시간: 약 {est_encode_str} "
-                "(설정된 목표 코덱, 1080p 기준 배속 및 해상도, FPS 작업량 배수 반영, 분석 시간이 아님)\n"
-                f"• 평균 분당 절약: {report.encode_avg_mb_per_min:.1f} MB/분 "
-                "(재생 길이 1분당 순 용량 절약량)\n"
-                f"• 적용 기준: 총 {summary.min_saved_mb:.1f} MB, "
-                f"분당 {summary.min_mb_per_min:.1f} MB/분 이상{exempt_note}"
-            ),
+            f"약 {est_str}",
+            f"재생 {play_dur}, 절약량 {report.savings_rate_mb_per_min:.1f} MB/분",
+            tooltip="\n".join(lines),
         )
 
-        excluded_dur = format_duration_ko(summary.excluded_over_duration_sec)
+    def _update_excluded_card(self, report: SummaryReport, summary: SavingsSummary) -> None:
+        """제외된 과화질 카드의 값, 보조 줄, 툴팁 갱신"""
+        if summary.excluded_over_count <= 0:
+            self.card_excluded.update_content(
+                "0개",
+                "제외 영상 없음",
+                tooltip="절약, 분당 절약 미달로 인코딩에서 제외한 과화질 영상이 없습니다.",
+            )
+            return
+        saved_sec = report.excluded_saved_sec
+        if saved_sec < _MIN_EXCLUDED_SAVED_SEC:
+            saved_text = "단축 없음"
+            reduction_text = "줄지 않습니다"
+        else:
+            saved_dur = format_duration_ko(saved_sec)
+            saved_text = f"{saved_dur} 단축"
+            reduction_text = f"{saved_dur} 짧아집니다"
         self.card_excluded.update_content(
-            f"{excluded_dur} 절약",
-            f"제외분 절약 가능 +{summary.excluded_over_potential_saved_mb:,.1f} MB",
-            tooltip=(
-                f"절약, 분당 절약 미달로 인코딩에서 제외한 과화질 {summary.excluded_over_count:,}개입니다.\n"
-                f"• 절약한 작업 길이: {excluded_dur} / 제외분 절약 가능: {summary.excluded_over_potential_saved_mb:,.1f} MB\n"
-                f"• 절약 미달: {summary.low_saved_count:,}개 (< {summary.min_saved_mb:.1f} MB)\n"
-                f"• 분당 미달: {summary.low_per_min_count:,}개 (< {summary.min_mb_per_min:.1f} MB/분)"
+            f"{summary.excluded_over_count:,}개",
+            f"{saved_text}, {summary.excluded_over_potential_saved_mb:,.1f} MB 포기",
+            tooltip="\n".join(
+                [
+                    f"절약, 분당 절약 미달로 인코딩에서 제외한 과화질 {summary.excluded_over_count:,}개입니다.",
+                    f"• 단축: 이 영상들을 인코딩 대상에 넣었을 때보다 예상 시간이 {reduction_text}"
+                    f"(동시 인코딩 {report.concurrent_slots:,}개 반영).",
+                    f"• 제외한 영상의 재생 길이: {format_duration_ko(summary.excluded_over_duration_sec)}",
+                    f"• 절약 미달: {summary.low_saved_count:,}개 (< {summary.min_saved_mb:.1f} MB)",
+                    f"• 분당 미달: {summary.low_per_min_count:,}개 (< {summary.min_mb_per_min:.1f} MB/분)",
+                ]
             ),
         )

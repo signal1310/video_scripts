@@ -4,6 +4,10 @@ from dataclasses import replace
 from unittest import mock
 
 from src.core.config import (
+    PRECISE_QUALITY_MODE_ALL,
+    PRECISE_QUALITY_MODE_OFF,
+    SAVINGS_BASIS_ENCODE,
+    SAVINGS_BASIS_PLAYBACK,
     VALID_ENCODE_CODECS,
     ClassifierConfig,
     EncodeConfig,
@@ -11,6 +15,7 @@ from src.core.config import (
     SavingsConfig,
     ThresholdsConfig,
 )
+from src.core.encode.encode_progress_estimate import DEFAULT_TUNE_ESTIMATE_SEC
 from src.core.encoder_specs import get_encode_codec_family
 from src.core.evaluation import quality_metrics
 from src.core.evaluation.classification_policy import (
@@ -19,7 +24,7 @@ from src.core.evaluation.classification_policy import (
     EvaluationContext,
 )
 from src.core.evaluation.downscale_resolver import resolve_downscale
-from src.core.evaluation.evaluator import EVALUATION_PROGRESS_CHUNK, VideoEvaluator
+from src.core.evaluation.evaluator import EVALUATION_PROGRESS_CHUNK, VideoEvaluator, _build_summary_report
 from src.core.evaluation.size_estimator import (
     DEFAULT_UNKNOWN_KF_SEC,
     KF_CLAMP_MAX_SEC,
@@ -52,6 +57,7 @@ from src.core.resolution_tiers import (
 )
 from src.core.smart_action import ActionBadgeTone, DownscaleReason, SmartAction
 from src.core.sorting import WindowsNameOrder, compare_natural_order, compare_natural_tokens
+from tests._factories import make_eval, make_video
 from tests._legacy_model import use_legacy_size_model as _use_legacy_size_model
 
 _AUDIO_KBPS = 128
@@ -620,7 +626,9 @@ class TestEvaluatorModule(unittest.TestCase):
         self.assertEqual(rep.encoded_count, 1)
         self.assertAlmostEqual(rep.evaluations[0].estimated_encode_sec, 60.0)
         self.assertAlmostEqual(rep.evaluations[1].estimated_encode_sec, 60.0)
-        self.assertAlmostEqual(rep.total_estimated_encode_sec, 60.0)
+        # - 정밀 결정 대상은 인코딩 전 품질 측정 시간도 예상 시간에 더함
+        tune_sec = min(DEFAULT_TUNE_ESTIMATE_SEC, cfg_x264_2x.execution.precise_tune_time_budget_sec)
+        self.assertAlmostEqual(rep.total_estimated_encode_sec, 60.0 + tune_sec)
 
         rec_nvenc = recommend_encode_speed_for_profile(
             16, frozenset({"hevc_nvenc"}), ("NVIDIA GeForce RTX 4070",), target_codec="hevc_nvenc"
@@ -2094,6 +2102,108 @@ class TestEvaluateAllCancellation(unittest.TestCase):
         videos = [_vid(f"v{index}.mp4", 2400, 60.0) for index in range(5)]
         report = VideoEvaluator.evaluate_all("C:/cancel", videos, self.cfg, cancel_event=None)
         self.assertEqual(report.total_count, 5)
+
+
+class SummaryReportConcurrencyTests(unittest.TestCase):
+    """요약 리포트의 동시 인코딩 예상 시간, 품질 측정 몫, 제외로 줄어든 시간"""
+
+    @staticmethod
+    def _config(
+        jobs: int,
+        *,
+        mode: str = PRECISE_QUALITY_MODE_OFF,
+        basis: str = SAVINGS_BASIS_PLAYBACK,
+        codec: str = "libx264",
+    ) -> ClassifierConfig:
+        return ClassifierConfig(
+            encode=EncodeConfig(
+                encode_codec=codec, encode_speed_factor=1.0, precise_quality_mode=mode
+            ),
+            execution=ExecutionConfig(concurrent_jobs=jobs),
+            savings=SavingsConfig(selection_basis=basis),
+        )
+
+    def _target(self, name: str, seconds: float, duration: float = 60.0) -> VideoEvaluation:
+        return make_eval(
+            video=make_video(filename=name, duration=duration), estimated_encode_sec=seconds
+        )
+
+    def _excluded(self, name: str, seconds: float) -> VideoEvaluation:
+        return make_eval(
+            video=make_video(filename=name),
+            smart_action=SmartAction.PASS_LOW_SAVED,
+            hypothetical_delta_mb=12.0,
+            estimated_encode_sec=seconds,
+        )
+
+    def test_makespan_uses_slots_and_path_order_without_reordering_evaluations(self) -> None:
+        """동시 인코딩 슬롯 배정이 경로 순서로 겹쳐 실행되고 원래 목록 순서는 유지되는지 검증"""
+        evals = [
+            self._target("d.mp4", 600.0),
+            self._target("a.mp4", 100.0),
+            self._target("b.mp4", 100.0),
+            self._target("c.mp4", 100.0),
+        ]
+        report = _build_summary_report("C:/test", evals, self._config(3))
+        self.assertEqual(report.concurrent_slots, 3)
+        self.assertAlmostEqual(report.total_estimated_encode_sec, 700.0)
+        self.assertAlmostEqual(report.estimated_encode_sum_sec, 900.0)
+        self.assertEqual(
+            [ev.video.filename for ev in report.evaluations],
+            ["d.mp4", "a.mp4", "b.mp4", "c.mp4"],
+        )
+
+    def test_quality_measurement_is_added_only_when_precise_tune_applies(self) -> None:
+        """정밀 결정을 켜면 대상마다 인코딩 전 품질 측정 시간이 예상 시간에 더해지는지 검증"""
+        target = self._target("a.mp4", 100.0)
+        off_report = _build_summary_report("C:/test", [target], self._config(2))
+        self.assertAlmostEqual(off_report.total_estimated_encode_sec, 100.0)
+        self.assertEqual(off_report.measurement_estimate_sec, 0.0)
+
+        on_config = self._config(2, mode=PRECISE_QUALITY_MODE_ALL)
+        on_report = _build_summary_report("C:/test", [target], on_config)
+        tune_sec = min(
+            DEFAULT_TUNE_ESTIMATE_SEC, on_config.execution.precise_tune_time_budget_sec
+        )
+        self.assertAlmostEqual(on_report.total_estimated_encode_sec, 100.0 + tune_sec)
+        self.assertAlmostEqual(on_report.measurement_estimate_sec, tune_sec)
+
+    def test_excluded_video_that_fits_a_free_slot_saves_no_time(self) -> None:
+        """제외 영상이 빈 슬롯에 들어가면 예상 시간이 줄지 않는지 검증"""
+        evals = [
+            self._target("a.mp4", 100.0),
+            self._target("b.mp4", 100.0),
+            self._excluded("c.mp4", 50.0),
+        ]
+        report = _build_summary_report("C:/test", evals, self._config(3))
+        self.assertEqual(report.excluded_saved_sec, 0.0)
+
+    def test_excluded_video_that_extends_the_batch_saves_time(self) -> None:
+        """제외 영상을 넣으면 슬롯이 모자라 늘어나는 만큼 제외로 줄어든 시간이 양수인지 검증"""
+        evals = [
+            self._target("a.mp4", 100.0),
+            self._target("b.mp4", 100.0),
+            self._excluded("c.mp4", 100.0),
+        ]
+        report = _build_summary_report("C:/test", evals, self._config(2))
+        self.assertAlmostEqual(report.total_estimated_encode_sec, 100.0)
+        self.assertAlmostEqual(report.excluded_saved_sec, 100.0)
+
+    def test_savings_rate_follows_the_selection_basis(self) -> None:
+        """카드 분당 절약이 절약 선별 기준의 작업 시간으로 나뉘는지 검증"""
+        evals = [self._target("a.mp4", 600.0, duration=60.0)]
+        playback = _build_summary_report("C:/test", evals, self._config(1))
+        self.assertEqual(playback.savings_rate_basis, SAVINGS_BASIS_PLAYBACK)
+        self.assertAlmostEqual(playback.savings_rate_mb_per_min, playback.net_saved_mb)
+
+        encode = _build_summary_report(
+            "C:/test", evals, self._config(1, basis=SAVINGS_BASIS_ENCODE)
+        )
+        self.assertEqual(encode.savings_rate_basis, SAVINGS_BASIS_ENCODE)
+        self.assertAlmostEqual(
+            encode.savings_rate_mb_per_min, encode.net_saved_mb / (600.0 / 60.0)
+        )
+        self.assertAlmostEqual(encode.encode_avg_mb_per_min, playback.savings_rate_mb_per_min)
 
 
 if __name__ == "__main__":

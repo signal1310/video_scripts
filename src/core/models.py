@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass
 from enum import Enum
 from typing import Any
 
+from src.core.config import SAVINGS_BASIS_PLAYBACK
 from src.core.quality_target import BASELINE_CQ_DEFAULT
 from src.core.resolution_tiers import MAXRATE_HEADROOM_WARN_RATIO, ResolutionTier
 from src.core.smart_action import (
@@ -276,6 +277,14 @@ class VideoEvaluation:
         }
 
 
+def calc_mb_per_min(net_saved_mb: float, duration_sec: float) -> float:
+    """절약 용량(MB)과 기준 작업 시간(초)으로 분당 절약(MB/분)을 계산"""
+    minutes = duration_sec / SECONDS_PER_MINUTE
+    if minutes <= 0:
+        return 0.0
+    return net_saved_mb / minutes
+
+
 @dataclass(slots=True)
 class SummaryReport:
     """전체 작업 폴더에 대한 통계와 인코딩 전후 용량 변화를 집계한 요약 리포트"""
@@ -291,6 +300,17 @@ class SummaryReport:
     savings_summary: SavingsSummary
     evaluations: list[VideoEvaluation]
     total_estimated_encode_sec: float = 0.0
+    # - 예상 시간에 반영한 동시 인코딩 수(설정, 인코더 종류, 논리 코어 수로 정함)
+    concurrent_slots: int = 1
+    # - 예상 시간 중 인코딩 전 품질 측정 몫(초). 측정 대상이 없으면 0
+    measurement_estimate_sec: float = 0.0
+    # - 인코딩 대상의 영상별 예상 시간 합계(초, 동시 인코딩 미반영)
+    estimated_encode_sum_sec: float = 0.0
+    # - 과화질 제외 영상을 넣었을 때보다 줄어드는 예상 시간(초, 동시 인코딩 반영)
+    excluded_saved_sec: float = 0.0
+    # - 카드에 보이는 분당 절약(MB/분). 절약 선별 기준이 정한 작업 시간으로 나눈 값
+    savings_rate_mb_per_min: float = 0.0
+    savings_rate_basis: str = SAVINGS_BASIS_PLAYBACK
 
     @property
     def net_saved_pct(self) -> float:
@@ -302,10 +322,7 @@ class SummaryReport:
     @property
     def encode_avg_mb_per_min(self) -> float:
         """인코딩 대상 영상 재생 시간 1분당 평균 순 절약(MB/분)"""
-        mins = self.savings_summary.encode_duration_sec / SECONDS_PER_MINUTE
-        if mins <= 0:
-            return 0.0
-        return self.net_saved_mb / mins
+        return calc_mb_per_min(self.net_saved_mb, self.savings_summary.encode_duration_sec)
 
     @property
     def unmeasured_keyframe_count(self) -> int:
@@ -331,5 +348,11 @@ class SummaryReport:
             "net_saved_mb": self.net_saved_mb,
             "savings_summary": self.savings_summary.to_dict(),
             "total_estimated_encode_sec": self.total_estimated_encode_sec,
+            "concurrent_slots": self.concurrent_slots,
+            "measurement_estimate_sec": self.measurement_estimate_sec,
+            "estimated_encode_sum_sec": self.estimated_encode_sum_sec,
+            "excluded_saved_sec": self.excluded_saved_sec,
+            "savings_rate_mb_per_min": self.savings_rate_mb_per_min,
+            "savings_rate_basis": self.savings_rate_basis,
             "evaluations": [e.to_dict() for e in self.evaluations],
         }

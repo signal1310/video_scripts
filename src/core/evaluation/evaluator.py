@@ -1,16 +1,22 @@
 """비디오 화질, 키프레임 평가 및 화질 기준값 기반 판정 코어 엔진 모듈"""
 
+import os
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 
 from src.core.codec_groups import CODEC_WEIGHT_GROUPS
 from src.core.config import (
+    SAVINGS_BASIS_ENCODE,
     ClassifierConfig,
     ThresholdsConfig,
 )
+from src.core.encode.encode_concurrency import makespan_sec, resolve_concurrency
+from src.core.encode.encode_progress_estimate import DEFAULT_TUNE_ESTIMATE_SEC
+from src.core.encode.precise_tune_policy import should_precise_tune
 from src.core.encoder_specs import (
     get_encode_codec_family,
+    get_encoder_spec,
     resolve_level_cap_kbps,
 )
 from src.core.evaluation.classification_policy import (
@@ -45,9 +51,11 @@ from src.core.models import (
     SummaryReport,
     VideoEvaluation,
     VideoProps,
+    calc_mb_per_min,
 )
 from src.core.quality_target import protect_cq_continuous
 from src.core.smart_action import SmartAction
+from src.core.workspace_paths import resolve_source_filepath
 
 LOW_QUALITY_PRESET_SPEED_MULTIPLIER: float = 0.85
 # - 대량 목록에서 항목마다 진행 알림을 보내면 알림과 시그널 비용이 평가보다 커지므로 묶음 단위로 보고
@@ -404,6 +412,36 @@ def _judged_view(vid: VideoProps, active_frame: ActiveFrame | None) -> VideoProp
     return replace(vid, width=active_frame.width, height=active_frame.height)
 
 
+def _resolve_encode_slots(config: ClassifierConfig) -> int:
+    """예상 시간에 적용할 동시 인코딩 수. 실제 인코딩 작업과 같은 규칙을 씀"""
+    spec = get_encoder_spec(config.encode.encode_codec)
+    return resolve_concurrency(
+        config.execution.concurrent_jobs,
+        is_hardware=spec is not None and spec.is_nvenc,
+        cpu_count=os.cpu_count() or 1,
+    )
+
+
+def _tune_estimate_sec(config: ClassifierConfig) -> float:
+    """영상 한 개 품질 측정의 예상 소요(초). 진행 창과 같은 기본값과 설정 예산 중 작은 값"""
+    return min(DEFAULT_TUNE_ESTIMATE_SEC, config.execution.precise_tune_time_budget_sec)
+
+
+def _estimate_sec_with_tune(ev: VideoEvaluation, config: ClassifierConfig) -> float:
+    """영상 한 개의 예상 시간(초). 정밀 결정 대상이면 인코딩 전 품질 측정 시간을 더함"""
+    seconds = max(0.0, ev.estimated_encode_sec)
+    if should_precise_tune(ev, config.encode.precise_quality_mode, config):
+        seconds += _tune_estimate_sec(config)
+    return seconds
+
+
+def _encode_target_order(
+    evaluations: Iterable[VideoEvaluation], root_dir: str
+) -> list[VideoEvaluation]:
+    """동시 인코딩 배정에 쓰는 순서. 인코딩 이력의 source_path 정렬과 작업 제출 순서를 따름"""
+    return sorted(evaluations, key=lambda ev: resolve_source_filepath(root_dir, ev.video.filename))
+
+
 def _build_summary_report(
     root_dir: str,
     evaluations: list[VideoEvaluation],
@@ -417,11 +455,11 @@ def _build_summary_report(
     keyframe_increase_mb = 0.0
     encoded_count = 0
     encode_duration_sec = 0.0
-    total_estimated_encode_sec = 0.0
     low_saved_count = 0
     low_per_min_count = 0
     excluded_over_duration_sec = 0.0
     excluded_over_potential_saved_mb = 0.0
+    excluded_over_evals: list[VideoEvaluation] = []
 
     for ev in evaluations:
         vid = ev.video
@@ -435,17 +473,49 @@ def _build_summary_report(
         if ev.is_encode_target:
             encoded_count += 1
             encode_duration_sec += max(0.0, vid.duration)
-            total_estimated_encode_sec += max(0.0, ev.estimated_encode_sec)
         elif ev.quality_zone == QualityZone.OVER and ev.smart_action in (
             SmartAction.PASS_LOW_SAVED,
             SmartAction.PASS_LOW_PER_MIN,
         ):
+            excluded_over_evals.append(ev)
             excluded_over_duration_sec += max(0.0, vid.duration)
             excluded_over_potential_saved_mb += max(0.0, ev.preview_delta_mb)
             if ev.smart_action == SmartAction.PASS_LOW_SAVED:
                 low_saved_count += 1
             else:
                 low_per_min_count += 1
+
+    target_evals = _encode_target_order((ev for ev in evaluations if ev.is_encode_target), root_dir)
+    slots = _resolve_encode_slots(config)
+    estimate_seconds = [max(0.0, ev.estimated_encode_sec) for ev in target_evals]
+    tune_seconds = [_estimate_sec_with_tune(ev, config) for ev in target_evals]
+    total_estimated_encode_sec = makespan_sec(tune_seconds, slots)
+    # - 측정 시간을 빼고 같은 슬롯 배정으로 다시 구해 측정이 예상 시간에 더한 몫만 남김
+    measurement_estimate_sec = max(
+        0.0, total_estimated_encode_sec - makespan_sec(estimate_seconds, slots)
+    )
+    estimated_encode_sum_sec = sum(estimate_seconds)
+
+    # - 제외 영상을 대상에 넣었다면 늘어났을 완료 시각과의 차이가 제외로 줄어든 예상 시간
+    ordered_with_excluded = _encode_target_order([*target_evals, *excluded_over_evals], root_dir)
+    combined_seconds = [
+        _estimate_sec_with_tune(
+            ev if ev.is_encode_target else replace(ev, smart_action=SmartAction.ENCODE_OVER),
+            config,
+        )
+        for ev in ordered_with_excluded
+    ]
+    excluded_saved_sec = max(
+        0.0, makespan_sec(combined_seconds, slots) - total_estimated_encode_sec
+    )
+
+    net_saved_mb = gross_saved_mb - keyframe_increase_mb
+    basis_sec = (
+        estimated_encode_sum_sec
+        if savings.selection_basis == SAVINGS_BASIS_ENCODE
+        else encode_duration_sec
+    )
+    savings_rate_mb_per_min = calc_mb_per_min(net_saved_mb, basis_sec)
 
     savings_summary = SavingsSummary(
         min_saved_mb=savings.min_saved_mb,
@@ -466,8 +536,14 @@ def _build_summary_report(
         total_expected_after_mb=total_after_mb,
         gross_saved_mb=gross_saved_mb,
         keyframe_increase_mb=keyframe_increase_mb,
-        net_saved_mb=gross_saved_mb - keyframe_increase_mb,
+        net_saved_mb=net_saved_mb,
         savings_summary=savings_summary,
         evaluations=evaluations,
         total_estimated_encode_sec=total_estimated_encode_sec,
+        concurrent_slots=slots,
+        measurement_estimate_sec=measurement_estimate_sec,
+        estimated_encode_sum_sec=estimated_encode_sum_sec,
+        excluded_saved_sec=excluded_saved_sec,
+        savings_rate_mb_per_min=savings_rate_mb_per_min,
+        savings_rate_basis=savings.selection_basis,
     )

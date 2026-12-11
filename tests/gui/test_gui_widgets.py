@@ -642,7 +642,7 @@ class TestGUIWidgetsModule(GuiTestCase):
         from src.gui.widgets.bento_dashboard import BentoDashboard
 
         dash = BentoDashboard()
-        self.assertEqual(dash.card_files.value_label.text(), "0개")
+        self.assertEqual(dash.card_files.value_label.text(), "-")
         self.assertEqual(dash.card_workload.value_label.text(), "-")
         self.assertEqual(dash.card_excluded.value_label.text(), "-")
 
@@ -668,6 +668,7 @@ class TestGUIWidgetsModule(GuiTestCase):
                 excluded_over_duration_sec=600.0,
                 excluded_over_potential_saved_mb=10.0,
             ),
+            savings_rate_mb_per_min=25.0,
             evaluations=[
                 VideoEvaluation(
                     video=v_enc,
@@ -692,11 +693,12 @@ class TestGUIWidgetsModule(GuiTestCase):
             ],
         )
         dash.update_from_report(report)
-        self.assertEqual(dash.card_files.value_label.text(), "총 2개")
-        self.assertEqual(dash.card_workload.value_label.text(), "2분")
+        self.assertEqual(dash.card_files.value_label.text(), "1개")
+        self.assertEqual(dash.card_files.sub_label.text(), "전체 2개, 보존 1개")
+        self.assertEqual(dash.card_workload.value_label.text(), "약 0분")
         self.assertIn("25.0 MB/분", dash.card_workload.sub_label.text())
-        self.assertEqual(dash.card_excluded.value_label.text(), "10분 절약")
-        self.assertIn("제외분 절약 가능", dash.card_excluded.sub_label.text())
+        self.assertEqual(dash.card_excluded.value_label.text(), "1개")
+        self.assertIn("단축 없음, 10.0 MB 포기", dash.card_excluded.sub_label.text())
         self.assertIn("분당 미달: 1개", dash.card_excluded.toolTip())
 
         dash.reset()
@@ -2106,7 +2108,7 @@ class TestGUIWidgetsModule(GuiTestCase):
         ):
             self.assertTrue(bool(card.toolTip().strip()))
         self.assertIn("키프레임", dash.card_net_saved.toolTip())
-        self.assertIn("총 재생 길이", dash.card_workload.toolTip())
+        self.assertIn("동시에 인코딩", dash.card_workload.toolTip())
         self.assertIn("절약 미달", dash.card_excluded.toolTip())
 
         report = SummaryReport(
@@ -2135,7 +2137,7 @@ class TestGUIWidgetsModule(GuiTestCase):
         self.assertIn("인코딩 대상: 2개", dash.card_files.toolTip())
         self.assertIn("과화질 인코딩 절약: +90.0 MB", dash.card_net_saved.toolTip())
         self.assertIn("키프레임 인코딩 증가: -10.0 MB", dash.card_net_saved.toolTip())
-        self.assertIn("총 재생 길이", dash.card_workload.toolTip())
+        self.assertIn("대상 재생 길이", dash.card_workload.toolTip())
 
     def test_video_table_empty_overlay_scrolls_vertically_without_squishing(self) -> None:
         """빈 상태 안내가 세로 축소 시 찌그러지지 않고 스크롤바로 전환됨을 검증"""

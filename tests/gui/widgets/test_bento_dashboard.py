@@ -9,6 +9,8 @@ from PyQt6.QtCore import QPoint, QPointF, Qt
 from PyQt6.QtGui import QWheelEvent
 from PyQt6.QtWidgets import QApplication, QGraphicsOpacityEffect
 
+from src.core.config import SAVINGS_BASIS_ENCODE
+from src.core.models import SavingsSummary
 from src.core.smart_action import SmartAction
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.styles.stylesheet import build_stylesheet
@@ -139,17 +141,88 @@ class BentoDashboardLayoutTests(unittest.TestCase):
     def test_reset_puts_every_card_back_to_placeholder_values(self) -> None:
         """초기화가 네 카드를 대기 문구로 되돌리고 미측정 값을 0이 아닌 -로 두는지 검증"""
         self.dashboard.reset()
-        self.assertEqual(self.dashboard.card_files.value_label.text(), "0개")
+        self.assertEqual(self.dashboard.card_files.value_label.text(), "-")
         self.assertEqual(self.dashboard.card_files.sub_label.text(), "폴더 분석 대기 중")
         self.assertTrue(self.dashboard.card_files.toolTip())
         self.assertEqual(self.dashboard.card_net_saved.value_label.text(), "-")
         self.assertEqual(self.dashboard.card_workload.value_label.text(), "-")
-        self.assertEqual(self.dashboard.card_excluded.value_label.text(), "-")
         self.assertEqual(
-            self.dashboard.card_excluded.sub_label.text(), "제외분 절약 가능 -"
+            self.dashboard.card_workload.sub_label.text(), "대상 재생 길이 집계 대기"
         )
+        self.assertEqual(self.dashboard.card_excluded.value_label.text(), "-")
+        self.assertEqual(self.dashboard.card_excluded.sub_label.text(), "제외 영상 집계 대기")
         self.assertNotIn("0.00 GB 절약", self.dashboard.card_net_saved.value_label.text())
-        self.assertNotIn("0분", self.dashboard.card_workload.value_label.text())
+        self.assertNotIn("0개", self.dashboard.card_files.value_label.text())
+
+    def test_card_one_counts_preserved_videos_per_reason(self) -> None:
+        """인코딩 대상 카드가 전체와 보존 수를 보이고 보존 사유를 사유별로 세는지 검증"""
+        report = make_report(
+            [
+                make_eval(video=make_video(filename="a.mp4")),
+                make_eval(
+                    video=make_video(filename="b.mp4"),
+                    smart_action=SmartAction.PASS_OPTIMAL,
+                ),
+                make_eval(
+                    video=make_video(filename="c.mp4"),
+                    smart_action=SmartAction.PASS_LOW_SAVED,
+                ),
+            ]
+        )
+        self.dashboard.update_from_report(report)
+        self.assertEqual(self.dashboard.card_files.value_label.text(), "1개")
+        self.assertEqual(self.dashboard.card_files.sub_label.text(), "전체 3개, 보존 2개")
+        tooltip = self.dashboard.card_files.toolTip()
+        self.assertIn("• 적정: 1개", tooltip)
+        self.assertIn("• 절약 미달: 1개", tooltip)
+
+    def test_card_three_shows_estimate_slots_measurement_and_sum(self) -> None:
+        """인코딩 예상 시간 카드가 동시 인코딩 수, 측정 시간, 영상별 합계를 보이는지 검증"""
+        report = make_report(
+            [make_eval(video=make_video(filename="a.mp4"))],
+            total_estimated_encode_sec=700.0,
+            estimated_encode_sum_sec=1500.0,
+            measurement_estimate_sec=300.0,
+            concurrent_slots=3,
+            savings_rate_mb_per_min=21.7,
+        )
+        self.dashboard.update_from_report(report)
+        self.assertEqual(self.dashboard.card_workload.value_label.text(), "약 11분")
+        self.assertEqual(
+            self.dashboard.card_workload.sub_label.text(), "재생 1분, 절약량 21.7 MB/분"
+        )
+        tooltip = self.dashboard.card_workload.toolTip()
+        self.assertIn("동시 인코딩 3개", tooltip)
+        self.assertIn("품질 측정 약 5분", tooltip)
+        self.assertIn("영상별 예상 시간 합계: 25분", tooltip)
+        self.assertIn("재생 시간 1분당", tooltip)
+
+    def test_card_three_omits_measurement_when_zero_and_uses_encode_basis(self) -> None:
+        """측정 시간이 0이면 그 줄을 빼고, 인코딩 시간 기준이면 그 기준을 적는지 검증"""
+        report = make_report(
+            [make_eval(video=make_video(filename="a.mp4"))],
+            total_estimated_encode_sec=100.0,
+            measurement_estimate_sec=0.0,
+            savings_rate_basis=SAVINGS_BASIS_ENCODE,
+        )
+        self.dashboard.update_from_report(report)
+        tooltip = self.dashboard.card_workload.toolTip()
+        self.assertNotIn("품질 측정", tooltip)
+        self.assertIn("예상 인코딩 시간 1분당", tooltip)
+
+    def test_card_three_without_targets_shows_placeholder(self) -> None:
+        """인코딩 대상이 없으면 예상 시간 카드가 대기 문구를 보이는지 검증"""
+        report = make_report(
+            [
+                make_eval(
+                    video=make_video(filename="a.mp4"),
+                    smart_action=SmartAction.PASS_OPTIMAL,
+                )
+            ]
+        )
+        self.dashboard.update_from_report(report)
+        self.assertEqual(self.dashboard.card_workload.value_label.text(), "-")
+        self.assertEqual(self.dashboard.card_workload.sub_label.text(), "인코딩 대상 없음")
 
     def test_negative_net_saving_reads_as_increase(self) -> None:
         """순 변화가 늘어난 보고서는 음수 절약이 아니라 증가로 표기하는지 검증"""
@@ -172,9 +245,59 @@ class BentoDashboardLayoutTests(unittest.TestCase):
             ]
         )
         self.dashboard.update_from_report(report)
-        self.assertEqual(self.dashboard.card_files.value_label.text(), "총 2개")
+        self.assertEqual(self.dashboard.card_files.title_label.text(), "인코딩 대상")
+        self.assertEqual(self.dashboard.card_net_saved.title_label.text(), "예상 순 용량 절약")
+        self.assertEqual(self.dashboard.card_workload.title_label.text(), "인코딩 예상 시간")
+        self.assertEqual(self.dashboard.card_excluded.title_label.text(), "제외된 과화질")
+        self.assertEqual(self.dashboard.card_files.value_label.text(), "1개")
+        self.assertEqual(self.dashboard.card_files.sub_label.text(), "전체 2개, 보존 1개")
         self.assertIn("GB 절약", self.dashboard.card_net_saved.value_label.text())
         self.assertTrue(self.dashboard.card_workload.toolTip())
+
+    def test_card_four_without_excluded_shows_zero(self) -> None:
+        """제외 영상이 없으면 0개와 제외 영상 없음 문구를 보이는지 검증"""
+        report = make_report([make_eval(video=make_video(filename="a.mp4"))])
+        self.dashboard.update_from_report(report)
+        self.assertEqual(self.dashboard.card_excluded.value_label.text(), "0개")
+        self.assertEqual(self.dashboard.card_excluded.sub_label.text(), "제외 영상 없음")
+
+    def _excluded_report(self, saved_sec: float):
+        summary = SavingsSummary(
+            min_saved_mb=5.0,
+            min_mb_per_min=3.0,
+            exempt_saved_mb=50.0,
+            encode_duration_sec=600.0,
+            low_saved_count=2,
+            low_per_min_count=1,
+            excluded_over_duration_sec=180.0,
+            excluded_over_potential_saved_mb=38.2,
+        )
+        return make_report(
+            [make_eval(video=make_video(filename="a.mp4"))],
+            savings_summary=summary,
+            excluded_saved_sec=saved_sec,
+            concurrent_slots=2,
+        )
+
+    def test_card_four_shows_excluded_count_saved_time_and_forgone_size(self) -> None:
+        """제외 카드가 개수, 단축 시간, 포기한 용량을 보이는지 검증"""
+        self.dashboard.update_from_report(self._excluded_report(900.0))
+        self.assertEqual(self.dashboard.card_excluded.value_label.text(), "3개")
+        self.assertEqual(
+            self.dashboard.card_excluded.sub_label.text(), "15분 단축, 38.2 MB 포기"
+        )
+        tooltip = self.dashboard.card_excluded.toolTip()
+        self.assertIn("동시 인코딩 2개", tooltip)
+        self.assertIn("• 제외한 영상의 재생 길이: 3분", tooltip)
+        self.assertIn("• 절약 미달: 2개", tooltip)
+        self.assertIn("• 분당 미달: 1개", tooltip)
+
+    def test_card_four_says_no_reduction_under_one_second(self) -> None:
+        """제외 영상이 빈 슬롯에 들어가 단축이 1초 미만이면 단축 없음으로 보이는지 검증"""
+        self.dashboard.update_from_report(self._excluded_report(0.4))
+        self.assertEqual(
+            self.dashboard.card_excluded.sub_label.text(), "단축 없음, 38.2 MB 포기"
+        )
 
     def test_update_content_keeps_previous_tooltip_when_blank(self) -> None:
         """툴팁이 비면 이전 툴팁을 그대로 두는지 검증"""

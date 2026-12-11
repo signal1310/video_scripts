@@ -5,6 +5,7 @@ import os
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from typing import cast
 from unittest.mock import patch
 
@@ -13,6 +14,7 @@ from PyQt6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent, QKeyEvent
 from PyQt6.QtWidgets import QApplication, QHeaderView, QLabel, QMessageBox
 
 from src.classifier import VideoClassifier
+from src.core.encode.encode_concurrency import AUTO_JOBS_CPU, AUTO_JOBS_HARDWARE
 from src.core.models import MB_PER_GB
 from src.core.settings.app_state import load_app_state
 from src.core.workspace_paths import format_root_dirs, parse_root_dirs
@@ -127,7 +129,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
                 ),
                 "가나다_10_고화질.mp4",
             )
-            self.assertIn("3개", win.dashboard.card_files.value_label.text())
+            self.assertIn("전체 3개", win.dashboard.card_files.sub_label.text())
 
             # 예외 규칙에 '가나다_10' 반영 시 즉시 인코딩 대상에서 제외되는지 검증
             win.filter_bar.set_exception_tokens(["가나다_10"])
@@ -270,6 +272,42 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
             set_root.assert_not_called()
             probe.assert_not_called()
 
+    def test_concurrency_and_encoder_settings_refresh_the_estimate_report(self) -> None:
+        """동시 인코딩 수와 인코더 설정 변경이 캐시 재평가만으로 예상 시간 보고서에 반영되는지 검증"""
+        mw, root = self._loaded_window()
+        first = mw.current_report
+        assert first is not None
+
+        base = mw._effective_config()
+        base.execution.concurrent_jobs = 0
+        base.encode.encode_codec = "hevc_nvenc"
+        with patch("src.core.evaluation.evaluator.os.cpu_count", return_value=16):
+            mw.apply_settings(base, root)
+            settle_reevaluation(mw)
+            auto_hardware = mw.current_report
+            assert auto_hardware is not None
+            self.assertEqual(auto_hardware.concurrent_slots, AUTO_JOBS_HARDWARE)
+
+            single = replace(base, execution=replace(base.execution, concurrent_jobs=1))
+            mw.apply_settings(single, root)
+            settle_reevaluation(mw)
+            single_report = mw.current_report
+            assert single_report is not None
+            self.assertIsNot(single_report, auto_hardware)
+            self.assertEqual(single_report.concurrent_slots, 1)
+            self.assertGreaterEqual(
+                single_report.total_estimated_encode_sec,
+                auto_hardware.total_estimated_encode_sec,
+            )
+
+            software = replace(base, encode=replace(base.encode, encode_codec="libx265"))
+            mw.apply_settings(software, root)
+            settle_reevaluation(mw)
+            software_report = mw.current_report
+            assert software_report is not None
+            self.assertEqual(software_report.concurrent_slots, AUTO_JOBS_CPU)
+            self.assertIsNot(software_report, single_report)
+
     def test_criteria_slider_change_submits_one_reevaluation(self) -> None:
         """판별 기준 슬라이더 한 번 변경이 재평가를 중복 제출하지 않는지 검증
 
@@ -343,7 +381,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
                 rep = clf.get_summary_report(ensure_keyframe=False)
                 mw.apply_report(rep)
                 self.assertEqual(mw.table_model.rowCount(), 3)
-                self.assertIn("3개", mw.dashboard.card_files.value_label.text())
+                self.assertIn("전체 3개", mw.dashboard.card_files.sub_label.text())
 
                 # 1. 작업 중 튜닝 컨트롤 잠금 검증
                 mw.open_tuner()
@@ -366,7 +404,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
                 mw.set_working_directory(dir2)
                 self.assertIsNone(mw.current_report)
                 self.assertEqual(mw.table_model.rowCount(), 0)
-                self.assertEqual(mw.dashboard.card_files.value_label.text(), "0개")
+                self.assertEqual(mw.dashboard.card_files.value_label.text(), "-")
                 self.assertEqual(mw.footer_bar.lbl_summary.text(), "")
                 self.assertTrue(mw.footer_bar.lbl_summary.isHidden())
 

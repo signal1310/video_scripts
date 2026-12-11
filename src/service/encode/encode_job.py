@@ -52,6 +52,8 @@ from src.service.encode.encode_history import EncodeHistory, NewItem
 
 DEFAULT_KEYFRAME_INCREASE_RATE: float = ThresholdsConfig().keyframe_1s_increase_rate
 DEFAULT_BASE_FPS: float = BitrateModelConfig().base_fps
+# - Windows에서 폴더 이름에 쓸 수 없는 문자(구분자, 상위 참조, 와일드카드 포함)
+_WINDOWS_INVALID_DIRNAME_CHARS: str = '<>:"/\\|?*'
 
 logger = logging.getLogger(__name__)
 
@@ -175,13 +177,18 @@ class EncodeSettings:
 
 
 def _valid_batch_dirname(value: object) -> str:
-    """기록 JSON의 배치 하위 폴더 이름. 출력 폴더 바로 아래 한 단계 이름이 아니면 빈 값"""
+    """기록 JSON의 배치 하위 폴더 이름. 출력 폴더 바로 아래 한 단계 이름이 아니면 빈 값
+
+    - Windows가 만들 수 없는 이름(예약 문자, 끝의 점과 공백)은 폴더로 만들 수 없으므로 빈 값
+    """
     name = "" if value is None else str(value)
     if not name or name in (".", ".."):
         return ""
     if os.path.isabs(name) or os.path.splitdrive(name)[0]:
         return ""
-    if any(char in name for char in ("/", "\\", ":")):
+    if any(char in name for char in _WINDOWS_INVALID_DIRNAME_CHARS):
+        return ""
+    if name != name.rstrip(" ."):
         return ""
     return name
 

@@ -15,6 +15,11 @@ from src.core.config import (
 from src.core.models import DownscaleReason
 from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY
 from src.core.smart_action import SmartAction
+from src.service.encode.encode_job import (
+    EncodeSettings,
+    jobs_from_evaluations,
+    settings_with_batch_dirname,
+)
 from src.service.encode.encode_preview import (
     PlannedCommand,
     plan_approximation_note,
@@ -279,7 +284,7 @@ class NameConflictPreviewTests(unittest.TestCase):
                 batch_subdir=True,
             )
             with mock.patch(
-                "src.service.encode.encode_preview.batch_subdir_for",
+                "src.service.encode.encode_job.batch_subdir_for",
                 return_value=_BATCH_FOLDER,
             ):
                 planned = planned_command_for_evaluation(ev, config, root_dir=root)
@@ -303,7 +308,7 @@ class NameConflictPreviewTests(unittest.TestCase):
                 batch_subdir=True,
             )
             with mock.patch(
-                "src.service.encode.encode_preview.batch_subdir_for",
+                "src.service.encode.encode_job.batch_subdir_for",
                 return_value=_BATCH_FOLDER,
             ):
                 planned = planned_command_for_evaluation(ev, config, root_dir=root)
@@ -311,6 +316,82 @@ class NameConflictPreviewTests(unittest.TestCase):
         assert planned is not None
         self.assertEqual(planned.skip_reason, "")
         self.assertIn(os.path.join("encoded", _BATCH_FOLDER + "_2", "clip.mp4"), planned.command_line)
+
+    def test_batch_subdir_preview_uses_the_same_folder_name_as_the_start_plan(self) -> None:
+        """같은 이름 폴더가 이미 있을 때 예정 명령의 폴더 이름이 배치 시작 계획과 같은지 검증"""
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "encoded", _BATCH_FOLDER))
+            open(os.path.join(root, "clip.mp4"), "wb").close()
+            ev = make_eval(
+                make_video(filename="clip.mp4", stream_summary=_LAYOUT_SUMMARY),
+                smart_action=SmartAction.ENCODE_OVER,
+            )
+            config = _config(
+                result_policy=RESULT_POLICY_SEPARATE,
+                output_dirname="encoded",
+                batch_subdir=True,
+            )
+            with mock.patch(
+                "src.service.encode.encode_job.batch_subdir_for",
+                return_value=_BATCH_FOLDER,
+            ):
+                planned = planned_command_for_evaluation(ev, config, root_dir=root)
+                plan_settings = settings_with_batch_dirname(
+                    EncodeSettings.from_config(config),
+                    batch_subdir=config.execution.batch_subdir,
+                    baseline_cq=config.encode.baseline_cq,
+                    root_dirs=(job.root_dir for job in jobs_from_evaluations([ev], root)),
+                    exists=os.path.exists,
+                )
+        self.assertIsNotNone(planned)
+        assert planned is not None
+        self.assertEqual(plan_settings.batch_dirname, _BATCH_FOLDER + "_2")
+        self.assertIn(
+            os.path.join("encoded", plan_settings.batch_dirname, "clip.mp4"), planned.command_line
+        )
+
+    def test_batch_subdir_preview_checks_every_root_of_the_working_folder_spec(self) -> None:
+        """작업 폴더가 여럿이고 그중 하나에 같은 이름 폴더가 있으면 예정 명령도 시작 계획과 같은 번호를 씀"""
+        with tempfile.TemporaryDirectory() as root:
+            second = os.path.join(root, "second")
+            os.makedirs(os.path.join(root, "encoded"))
+            os.makedirs(os.path.join(second, "encoded", _BATCH_FOLDER))
+            open(os.path.join(root, "clip.mp4"), "wb").close()
+            open(os.path.join(second, "other.mp4"), "wb").close()
+            root_spec = f"{root};{second}"
+            first = make_eval(
+                make_video(filename="clip.mp4", stream_summary=_LAYOUT_SUMMARY),
+                smart_action=SmartAction.ENCODE_OVER,
+            )
+            second_ev = make_eval(
+                make_video(filename="second/other.mp4", stream_summary=_LAYOUT_SUMMARY),
+                smart_action=SmartAction.ENCODE_OVER,
+            )
+            config = _config(
+                result_policy=RESULT_POLICY_SEPARATE,
+                output_dirname="encoded",
+                batch_subdir=True,
+            )
+            with mock.patch(
+                "src.service.encode.encode_job.batch_subdir_for",
+                return_value=_BATCH_FOLDER,
+            ):
+                planned = planned_command_for_evaluation(first, config, root_dir=root_spec)
+                plan_settings = settings_with_batch_dirname(
+                    EncodeSettings.from_config(config),
+                    batch_subdir=config.execution.batch_subdir,
+                    baseline_cq=config.encode.baseline_cq,
+                    root_dirs=(
+                        job.root_dir for job in jobs_from_evaluations([first, second_ev], root_spec)
+                    ),
+                    exists=os.path.exists,
+                )
+        self.assertIsNotNone(planned)
+        assert planned is not None
+        self.assertEqual(plan_settings.batch_dirname, _BATCH_FOLDER + "_2")
+        self.assertIn(
+            os.path.join("encoded", plan_settings.batch_dirname, "clip.mp4"), planned.command_line
+        )
 
 
 if __name__ == "__main__":

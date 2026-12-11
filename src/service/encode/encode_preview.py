@@ -9,14 +9,9 @@
 import os
 from dataclasses import dataclass, replace
 
-from src.core.config import RESULT_POLICY_SEPARATE, ClassifierConfig
+from src.core.config import ClassifierConfig
 from src.core.encode.encode_impact import parse_stream_summary_layout
-from src.core.encode.encode_paths import (
-    batch_subdir_for,
-    part_path_of,
-    resolve_output_path,
-    unique_batch_subdir,
-)
+from src.core.encode.encode_paths import part_path_of, resolve_output_path
 from src.core.encode.encode_plan import EncodePlan, build_encode_plan, choose_container
 from src.core.encode.ffmpeg_command import (
     build_ffmpeg_args,
@@ -28,7 +23,13 @@ from src.core.encode.stream_layout import KIND_VIDEO, StreamInfo, StreamLayout
 from src.core.encode_tag import ENCODE_TAG_MODE_VISIBLE
 from src.core.encoder_specs import get_encode_codec_family
 from src.core.models import VideoEvaluation, VideoProps
-from src.service.encode.encode_job import EncodeJob, EncodeSettings, jobs_from_evaluations
+from src.core.workspace_paths import parse_root_dirs
+from src.service.encode.encode_job import (
+    EncodeJob,
+    EncodeSettings,
+    jobs_from_evaluations,
+    settings_with_batch_dirname,
+)
 from src.service.encode.encode_reasons import NAME_EXISTS
 
 FALLBACK_VIDEO_INDEX: int = 0
@@ -141,17 +142,14 @@ def planned_command_for_evaluation(
     """
     if not ev.is_encode_target:
         return None
-    settings = EncodeSettings.from_config(config)
-    if config.execution.batch_subdir and settings.result_policy == RESULT_POLICY_SEPARATE:
-        settings = replace(
-            settings,
-            batch_dirname=unique_batch_subdir(
-                batch_subdir_for(settings.encoder, config.encode.baseline_cq),
-                settings.output_dirname,
-                (root_dir,),
-                os.path.exists,
-            ),
-        )
+    # - 시작 계획과 같은 함수에 같은 작업 폴더 목록을 넘겨, 같은 이름 폴더가 있을 때 같은 번호를 쓰게 함
+    settings = settings_with_batch_dirname(
+        EncodeSettings.from_config(config),
+        batch_subdir=config.execution.batch_subdir,
+        baseline_cq=config.encode.baseline_cq,
+        root_dirs=parse_root_dirs(root_dir),
+        exists=os.path.exists,
+    )
     jobs = jobs_from_evaluations(
         [ev],
         root_dir,

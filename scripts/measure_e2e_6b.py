@@ -63,6 +63,8 @@ RESUME_TIMEOUT_SEC: float = 600.0
 DISK_USAGE_TARGET: str = "src.service.encode.encode_service.shutil.disk_usage"
 # - 별도 출력의 이름 충돌 행에서 쓰는 배치 하위 폴더 이름(시각 표기와 같은 모양, 실행 사이에 고정)
 BATCH_SUBDIR: str = "2026-01-01_0000_hevc_cq22"
+# - 별도 출력의 이름 충돌은 설정 기본값(끔)과 배치 하위 폴더를 켠 경우를 모두 측정
+CONFLICT_BATCH_DIRNAMES: tuple[str, ...] = ("", BATCH_SUBDIR)
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,41 +241,44 @@ def conflict_rows(
 
     - 배치 전에 별도 출력은 기준 결과 경로, 원본 보관은 보관 경로에 10바이트 파일을 미리 둠
     - 원본 경로에는 미리 두지 않음(원본 보관의 결과 경로가 원본 경로이므로 이름 충돌이 적용되지 않음)
-    - 별도 출력 행은 배치 하위 폴더를 켠 설정으로 실행해, 폴더가 한 단계 들어간 자리에서도 같은 이름
-      처리 정책이 적용되는지 확인
+    - 별도 출력 행은 배치 하위 폴더 설정 기본값(끔)과 켠 경우를 모두 실행해, 폴더가 한 단계 들어간
+      자리에서도 같은 이름 처리 정책이 적용되는지 확인
     """
     src = source_dir(work)
     base = work / WORK_SECTION / "conflicts"
     rows: list[dict[str, Any]] = []
     for policy in (RESULT_POLICY_SEPARATE, RESULT_POLICY_ARCHIVE):
-        for conflict in VALID_NAME_CONFLICT_POLICIES:
-            if not (src / PLAIN_SOURCE).exists():
-                row = missing_row(policy, GatePurpose.KEYFRAME_FIX.value, PLAIN_SOURCE)
-                row.update({"name_conflict": conflict, "preexisting_path": None,
-                            "preexisting_sha256_before": None, "preexisting_sha256_after": None})
+        batch_dirnames = CONFLICT_BATCH_DIRNAMES if policy == RESULT_POLICY_SEPARATE else ("",)
+        for batch_dirname in batch_dirnames:
+            for conflict in VALID_NAME_CONFLICT_POLICIES:
+                if not (src / PLAIN_SOURCE).exists():
+                    row = missing_row(policy, GatePurpose.KEYFRAME_FIX.value, PLAIN_SOURCE)
+                    row.update({"name_conflict": conflict, "preexisting_path": None,
+                                "preexisting_sha256_before": None, "preexisting_sha256_after": None})
+                    rows.append(row)
+                    continue
+                label = f"{policy}_{conflict}" if not batch_dirname else f"{policy}_{conflict}_subdir"
+                folder = fresh_folder(base, label, [PLAIN_SOURCE], src)
+                source = folder / PLAIN_SOURCE
+                digest_before = sha256(source)
+                batch_settings = replace(settings(1), result_policy=policy, name_conflict=conflict)
+                if batch_dirname:
+                    batch_settings = replace(batch_settings, batch_dirname=batch_dirname)
+                job = job_factory(source, folder, GatePurpose.KEYFRAME_FIX)
+                if policy == RESULT_POLICY_ARCHIVE:
+                    preexisting = Path(archive_path_of(str(source), batch_settings.archive_dirname))
+                else:
+                    preexisting = Path(computed_output_path(job, batch_settings, container))
+                preexisting.parent.mkdir(parents=True, exist_ok=True)
+                preexisting.write_bytes(PREEXISTING_BYTES)
+                digest_preexisting = sha256(preexisting)
+                outcome = execute(work, folder, batch_settings, job)
+                row = policy_row(work, folder, policy, GatePurpose.KEYFRAME_FIX.value, source, digest_before, outcome)
+                row["name_conflict"] = conflict
+                row["preexisting_path"] = rel_path(work, str(preexisting))
+                row["preexisting_sha256_before"] = digest_preexisting
+                row["preexisting_sha256_after"] = sha256(preexisting) if preexisting.exists() else None
                 rows.append(row)
-                continue
-            folder = fresh_folder(base, f"{policy}_{conflict}", [PLAIN_SOURCE], src)
-            source = folder / PLAIN_SOURCE
-            digest_before = sha256(source)
-            batch_settings = replace(settings(1), result_policy=policy, name_conflict=conflict)
-            if policy == RESULT_POLICY_SEPARATE:
-                batch_settings = replace(batch_settings, batch_dirname=BATCH_SUBDIR)
-            job = job_factory(source, folder, GatePurpose.KEYFRAME_FIX)
-            if policy == RESULT_POLICY_ARCHIVE:
-                preexisting = Path(archive_path_of(str(source), batch_settings.archive_dirname))
-            else:
-                preexisting = Path(computed_output_path(job, batch_settings, container))
-            preexisting.parent.mkdir(parents=True, exist_ok=True)
-            preexisting.write_bytes(PREEXISTING_BYTES)
-            digest_preexisting = sha256(preexisting)
-            outcome = execute(work, folder, batch_settings, job)
-            row = policy_row(work, folder, policy, GatePurpose.KEYFRAME_FIX.value, source, digest_before, outcome)
-            row["name_conflict"] = conflict
-            row["preexisting_path"] = rel_path(work, str(preexisting))
-            row["preexisting_sha256_before"] = digest_preexisting
-            row["preexisting_sha256_after"] = sha256(preexisting) if preexisting.exists() else None
-            rows.append(row)
     return rows
 
 

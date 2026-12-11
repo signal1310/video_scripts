@@ -84,7 +84,7 @@ class AcceptanceTests(unittest.TestCase):
 
         data = json.loads(out.read_text(encoding="utf-8"))
         self.assertEqual({"policies", "conflicts", "disk", "resume"}, set(data))
-        self.assertEqual((12, 6, 1, 1), (len(data["policies"]), len(data["conflicts"]),
+        self.assertEqual((12, 9, 1, 1), (len(data["policies"]), len(data["conflicts"]),
                                         len(data["disk"]), len(data["resume"])))
         self.assertEqual(PUBLIC_KEYS, set(data["policies"][0]))
         self.assertEqual(PUBLIC_KEYS | {"name_conflict", "preexisting_path",
@@ -140,7 +140,7 @@ class PolicyMatrixTests(unittest.TestCase):
 
 
 class ConflictMatrixTests(unittest.TestCase):
-    """결과 정책 2종 x 이름 충돌 3종 행렬(별도 출력은 배치 하위 폴더를 켬)"""
+    """결과 정책 2종 x 이름 충돌 3종 행렬(별도 출력은 배치 하위 폴더 끔/켬 두 경우)"""
 
     def setUp(self) -> None:
         self.tmp = tempfile.mkdtemp()
@@ -152,7 +152,7 @@ class ConflictMatrixTests(unittest.TestCase):
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def test_conflict_matrix_has_six_rows(self) -> None:
+    def test_conflict_matrix_has_nine_rows(self) -> None:
         preexisting: list[Path] = []
 
         def execute(work: Path, folder: Path, settings: object, job: EncodeJob) -> e2e.ItemResult:
@@ -163,14 +163,14 @@ class ConflictMatrixTests(unittest.TestCase):
         with mock.patch.object(e2e, "output_has_encode_tag", return_value=None):
             rows = e2e.conflict_rows(self.work, execute=execute, job_factory=fake_job)
 
-        self.assertEqual(6, len(rows))
+        self.assertEqual(9, len(rows))
         self.assertEqual(
-            [p for p in (e2e.RESULT_POLICY_SEPARATE, e2e.RESULT_POLICY_ARCHIVE)
-             for _ in e2e.VALID_NAME_CONFLICT_POLICIES],
+            [e2e.RESULT_POLICY_SEPARATE] * 6 + [e2e.RESULT_POLICY_ARCHIVE] * 3,
             [row["result_policy"] for row in rows],
         )
         self.assertEqual(
-            [c for _ in range(2) for c in e2e.VALID_NAME_CONFLICT_POLICIES],
+            [c for _ in range(2) for c in e2e.VALID_NAME_CONFLICT_POLICIES]
+            + [c for c in e2e.VALID_NAME_CONFLICT_POLICIES],
             [row["name_conflict"] for row in rows],
         )
         for row in rows:
@@ -178,19 +178,24 @@ class ConflictMatrixTests(unittest.TestCase):
             self.assertTrue(preexisting_path.exists())
             self.assertEqual(e2e.PREEXISTING_BYTES, preexisting_path.read_bytes())
             self.assertEqual(row["preexisting_sha256_before"], row["preexisting_sha256_after"])
-        self.assertEqual(6, len(preexisting))
-        # 별도 출력 행은 배치 하위 폴더 안에서 같은 이름 처리를 확인
-        for row in rows:
+        self.assertEqual(9, len(preexisting))
+        # 별도 출력은 배치 하위 폴더를 켠 행만 폴더 안에서 같은 이름 처리를 확인
+        expected_subdir = (
+            [bool(batch) for batch in e2e.CONFLICT_BATCH_DIRNAMES
+             for _ in e2e.VALID_NAME_CONFLICT_POLICIES]
+            + [False for _ in e2e.VALID_NAME_CONFLICT_POLICIES]
+        )
+        for row, uses_subdir in zip(rows, expected_subdir, strict=True):
             self.assertEqual(
-                row["result_policy"] == e2e.RESULT_POLICY_SEPARATE,
-                f"/{e2e.BATCH_SUBDIR}/" in str(row["preexisting_path"]).replace("\\", "/"),
+                uses_subdir, f"/{e2e.BATCH_SUBDIR}/" in str(row["preexisting_path"]).replace("\\", "/")
             )
         # 원본 경로에는 미리 둔 파일이 없어야 함
         source_paths = {str(self.work / "e2e" / "conflicts" / folder / "s_plain.mp4")
                         for folder in [
-                            f"{policy}_{conflict}"
+                            f"{policy}_{conflict}{suffix}"
                             for policy in (e2e.RESULT_POLICY_SEPARATE, e2e.RESULT_POLICY_ARCHIVE)
                             for conflict in e2e.VALID_NAME_CONFLICT_POLICIES
+                            for suffix in ("", "_subdir")
                         ]}
         for row in rows:
             self.assertNotIn(str(self.work / str(row["preexisting_path"])), source_paths)

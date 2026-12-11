@@ -110,7 +110,8 @@ class TestEncodeSettingsSnapshot(unittest.TestCase):
         self.assertEqual(
             EncodeSettings.from_json(json.dumps(payload)).batch_dirname, "2026-12-11_1430_hevc_cq22"
         )
-        for value in ("..\\..\\x", "../x", "..", ".", "C:\\work\\out", "/root/out", "a/b", "a\\b", ""):
+        for value in ("..\\..\\x", "../x", "..", ".", "C:\\work\\out", "/root/out", "a/b", "a\\b", "",
+                      "folder.", "folder ", "a<b", 'a"b', "a|c", "a?b", "a*b"):
             with self.subTest(batch_dirname=value):
                 payload["batch_dirname"] = value
                 self.assertEqual(EncodeSettings.from_json(json.dumps(payload)).batch_dirname, "")

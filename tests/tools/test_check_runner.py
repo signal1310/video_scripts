@@ -19,6 +19,7 @@ from scripts.check_runner import (
     LOG_FILE_NAME,
     LOG_KEEP_COUNT,
     OPEN_BACKLOG_REMINDER_THRESHOLD,
+    PYRIGHT_THREADS,
     REAL_FFMPEG_ENV,
     RETRY_LABEL,
     RETRY_WARNING_HEADER,
@@ -31,6 +32,7 @@ from scripts.check_runner import (
     Fingerprint,
     apply_ruff_fixes,
     build_env,
+    build_specs,
     can_record_retried,
     confirm_flaky_tests,
     coverage_progress_line,
@@ -809,6 +811,25 @@ class BuildEnvTests(unittest.TestCase):
         from tests.tools.test_measure_policy import REAL_FFMPEG_ENV as GATE
 
         self.assertEqual(REAL_FFMPEG_ENV, GATE)
+
+
+class PyrightThreadsTests(unittest.TestCase):
+    """BasedPyright 스레드 수가 검사 실행기와 커밋 훅에서 같은 값인지 검증"""
+
+    def test_check_runner_passes_the_thread_count_to_basedpyright(self) -> None:
+        """정적 검사 두 번째 단계 명령에 `--threads`와 설정한 수가 들어감"""
+        with (
+            patch("scripts.check_runner.discover_test_modules", return_value=[]),
+            patch("scripts.check_runner.plan_shards", return_value=[]),
+        ):
+            steps, _shards = build_specs(str(_REPO_ROOT), "-b", {})
+        command = steps[1].command
+        self.assertEqual(command[1:], ["--threads", str(PYRIGHT_THREADS)])
+
+    def test_pre_commit_hook_uses_the_same_thread_count(self) -> None:
+        """커밋 훅의 BasedPyright 호출이 실행기와 같은 스레드 수를 씀"""
+        hook = (_REPO_ROOT / "scripts" / "hooks" / "pre-commit").read_text(encoding="utf-8")
+        self.assertIn(f'"$PYRIGHT" --threads {PYRIGHT_THREADS} ', hook)
 
 
 class BacklogReminderTests(unittest.TestCase):

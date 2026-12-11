@@ -30,7 +30,8 @@ echo "[pre-commit] Running Ruff static check (staged snapshot)..."
 (cd "$STAGE_DIR" && "$RUFF" check --no-cache)
 
 echo "[pre-commit] Running BasedPyright strict type check (staged snapshot)..."
-(cd "$STAGE_DIR" && "$PYRIGHT" --pythonpath "$PYTHON")
+# 스레드 수는 scripts/check_runner.py의 PYRIGHT_THREADS와 같음
+(cd "$STAGE_DIR" && "$PYRIGHT" --threads 4 --pythonpath "$PYTHON")
 
 echo "[pre-commit] Running repository hygiene and local-leak check..."
 "$PYTHON" scripts/verify_hygiene.py --staged

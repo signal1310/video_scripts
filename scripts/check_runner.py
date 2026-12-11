@@ -57,6 +57,7 @@ LOG_DIR_NAME: str = "video-scripts-check"
 LOG_FILE_NAME: str = "last.log"
 # - 샤드 수는 논리 코어 수를 이 값으로 나눈 몫(최소 1). 물리 코어 기준은 측정에서 뚜렷이 빠르지 않아 쓰지 않음
 SHARD_CORE_DIVISOR: int = 2
+PYRIGHT_THREADS: int = 4  # 단일 스레드 약 37초 -> 4개 약 20초, 6개부터는 이득이 없음(커밋 훅과 같은 값)
 # - 모듈별 시간은 다음 실행의 배분에 쓰도록 로그 디렉터리에 남김. 기록이 없으면 파일 크기로 배분
 TIMINGS_FILE_NAME: str = "timings.json"
 TIMINGS_RE: re.Pattern[str] = re.compile(r"TIMINGS_BEGIN (.*?) TIMINGS_END", re.DOTALL)
@@ -643,7 +644,7 @@ def build_specs(
         CommandSpec("[1/5] Running Ruff static linter...", [venv_script(root, "ruff.exe"), "check"]),
         CommandSpec(
             "[2/5] Running BasedPyright strict type checker...",
-            [venv_script(root, "basedpyright.exe")],
+            [venv_script(root, "basedpyright.exe"), "--threads", str(PYRIGHT_THREADS)],
         ),
         CommandSpec(
             "[3/5] Running repository hygiene and local-leak check...",

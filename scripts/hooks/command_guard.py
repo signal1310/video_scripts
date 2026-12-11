@@ -1,6 +1,6 @@
 """에이전트 공통 명령어 훅 가드 모듈
 
-- `AGENTS.md` 6절, 7절의 금지 명령 차단: Git 훅 우회(`--no-verify`, `core.hooksPath`, pre-commit `SKIP`), 강제 푸시(`+` refspec 포함), 비대상 스테이징, 강제 워크트리 삭제, 입력을 기다리는 Git, 새 창 실행, cmd `set` 공백 함정, `unittest` 디렉터리 탐색 실행, 링크 폴더 재귀 삭제, 별도 `ruff check --fix`
+- `AGENTS.md` 6절, 7절의 금지 명령 차단: Git 훅 우회(`--no-verify`, `core.hooksPath`, pre-commit `SKIP`), 강제 푸시(`+` refspec 포함), 비대상 스테이징, 강제 워크트리 삭제, 입력을 기다리는 Git, 새 창 실행, cmd `set` 공백 함정, `unittest` 디렉터리 탐색 실행, 링크 폴더 재귀 삭제, 별도 `ruff check --fix`, 프로세스 종료(이름이나 목록 지정, 여러 PID, `node.exe`)
 - 다른 셸에 넘긴 명령(`cmd /c`, `pwsh -c`, `powershell -Command`, `bash -c`)도 같은 규칙으로 검사
 - 페이저 명령(`git log`/`diff`/`show` 등, `| more`/`| less`, 단독 `more`/`less`)은 비대화형 대체 명령을 계산해 안내
 - 실행 모드:
@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 from dataclasses import dataclass
 from typing import Any, cast
@@ -49,6 +50,12 @@ RUFF_FIX_OPTIONS = frozenset({"--fix", "--fix-only", "--unsafe-fixes"})
 CMD_SET_TRAP_SEPARATORS = frozenset({"&&", "&", "||"})
 CLINE_SHELL_TOOLS = frozenset({"execute_command", "run_commands", "run_command", "bash", "shell", "powershell"})
 PROTECTED_RECURSIVE_TARGETS = ("worktree", ".venv")
+KILL_COMMANDS = frozenset({"taskkill", "stop-process", "spps", "kill", "pkill", "killall"})
+NAME_KILL_COMMANDS = frozenset({"pkill", "killall"})
+# - 브리지 서버, Cline 워커, BasedPyright가 모두 `node.exe`로 돌아 PID를 직접 지정해도 남의 프로세스를 끊을 수 있음
+PROTECTED_PROCESS_IMAGES = frozenset({"node.exe"})
+PROCESS_LOOKUP_TIMEOUT_SEC = 5
+RE_PID_LIST = re.compile(r"\d+(?:,\d+)*")
 REDIRECTION_PREFIXES = (">&", ">>", "<<", "2>", "1>", "&>", ">", "<")
 # - 자동 대체 뒤 권한 확인 없이 허용해도 되는 읽기 전용 명령(리다이렉션은 구분자로 잘려 파일명이 명령으로 남으므로 거부됨)
 READ_ONLY_GIT_SUBCOMMANDS = GIT_PAGER_SUBCOMMANDS | {"status"}
@@ -84,6 +91,15 @@ RUFF_FIX_MESSAGE = (
 LINK_RECURSIVE_DELETE_MESSAGE = (
     "정션이나 심볼릭 링크가 포함된 워크트리/`.venv` 폴더에 재귀 삭제(`rm -rf`, `Remove-Item -Recurse`, `rd /s`)를 바로 쓸 수 없습니다. "
     "링크를 먼저 `rmdir`로 끊고 `git worktree remove`(강제 옵션 없이)로 지워 주세요."
+)
+KILL_BY_NAME_MESSAGE = (
+    "프로세스를 이름이나 목록으로 종료할 수 없습니다(`taskkill /IM`, `Stop-Process -Name`, `Get-Process | Stop-Process`, `pkill`). "
+    "브리지와 다른 워커도 `node.exe`로 돌므로, 직접 시작한 프로세스의 PID 하나만 숫자로 지정해 주세요."
+)
+KILL_MANY_MESSAGE = "여러 PID를 한 번에 종료할 수 없습니다. 직접 시작한 프로세스의 PID 하나만 지정해 주세요."
+KILL_PROTECTED_MESSAGE = (
+    "PID {pid}는 `{image}`라 종료할 수 없습니다. 브리지와 다른 워커도 `node.exe`로 돌므로 "
+    "직접 시작한 프로세스가 아니면 건드리지 않습니다. 시간 제한은 도구가 알아서 처리합니다."
 )
 FORBIDDEN_ADD_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(^|/)data(/|$)"),
@@ -452,6 +468,82 @@ def _is_recursive_delete(name: str, args: list[str]) -> bool:
     return False
 
 
+def _taskkill_pids(args: list[str]) -> list[str] | None:
+    """`taskkill`이 지정한 PID 목록. 이미지 이름이나 필터로 지정하면 `None`"""
+    pids: list[str] = []
+    for idx, arg in enumerate(args):
+        flag = arg.lower()
+        if flag in ("/im", "/fi"):
+            return None
+        if flag == "/pid" and idx + 1 < len(args):
+            if not RE_PID_LIST.fullmatch(args[idx + 1]):
+                return None
+            pids.extend(args[idx + 1].split(","))
+    return pids
+
+
+def _powershell_kill_pids(args: list[str]) -> list[str] | None:
+    """`Stop-Process`와 `kill`이 지정한 PID 목록. 이름, 개체, 변수로 지정하면 `None`
+
+    - PowerShell은 매개변수 이름의 앞부분만 써도 받으므로 `-n`, `-na`는 `-Name`, `-in`은 `-InputObject`로 봄
+    - 숫자만 있는 단어는 위치 인수 PID로 셈
+    """
+    pids: list[str] = []
+    idx = 0
+    while idx < len(args):
+        flag, colon, inline = args[idx].lower().partition(":")
+        idx += 1
+        if len(flag) >= 2 and ("-name".startswith(flag) or (len(flag) >= 3 and "-inputobject".startswith(flag))):
+            return None
+        if flag == "-id":
+            value = inline if colon else (args[idx] if idx < len(args) else "")
+            idx += 0 if colon else 1
+            if not RE_PID_LIST.fullmatch(value):
+                return None
+            pids.extend(value.split(","))
+        elif RE_PID_LIST.fullmatch(flag):
+            pids.extend(flag.split(","))
+    return pids
+
+
+def _process_image(pid: str) -> str | None:
+    """PID가 가리키는 프로세스의 실행 파일 이름(소문자). `tasklist`가 없는 OS를 포함해 조회할 수 없으면 `None`"""
+    try:
+        completed = subprocess.run(
+            ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=PROCESS_LOOKUP_TIMEOUT_SEC,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    lines = completed.stdout.strip().splitlines()
+    if not lines or not lines[0].startswith('"'):
+        return None
+    return lines[0].split('","')[0].strip('"').lower()
+
+
+def _check_process_kill(name: str, args: list[str]) -> str | None:
+    """프로세스 종료 명령의 금지 사유 반환
+
+    - 이름이나 목록으로 고르는 종료와 여러 PID 종료는 막고, PID 하나는 `node.exe`가 아닐 때만 허용
+    - 브리지 워커 하나가 BasedPyright 잔여물로 오인해 `node.exe` 여섯 개를 한 번에 끊어 다른 워커까지 멈춘 일이 있음
+    """
+    if name in NAME_KILL_COMMANDS:
+        return KILL_BY_NAME_MESSAGE
+    pids = _taskkill_pids(args) if name == "taskkill" else _powershell_kill_pids(args)
+    if not pids:
+        return KILL_BY_NAME_MESSAGE
+    if len(pids) > 1:
+        return KILL_MANY_MESSAGE
+    image = _process_image(pids[0])
+    if image in PROTECTED_PROCESS_IMAGES:
+        return KILL_PROTECTED_MESSAGE.format(pid=pids[0], image=image)
+    return None
+
+
 def _check_shell_hard_block(words: list[str]) -> str | None:
     """자동 대체할 수 없는 비-Git 셸 규칙 위반 사유 반환"""
     env_vars, rest = _strip_env_prefix(words)
@@ -477,6 +569,8 @@ def _check_shell_hard_block(words: list[str]) -> str | None:
         target in arg.lower() for arg in args for target in PROTECTED_RECURSIVE_TARGETS
     ):
         return LINK_RECURSIVE_DELETE_MESSAGE
+    if name in KILL_COMMANDS:
+        return _check_process_kill(name, args)
     return None
 
 

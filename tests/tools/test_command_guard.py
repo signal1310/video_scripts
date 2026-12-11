@@ -2,6 +2,7 @@ import io
 import json
 import os
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from scripts.hooks.command_guard import (
@@ -311,6 +312,85 @@ class TestCheckBashCommand(unittest.TestCase):
             "preToolUse": {"toolName": "read_file", "parameters": {"path": "AGENTS.md"}},
         }
         self.assertIsNone(check_cline_payload(non_shell))
+
+
+class TestProcessKillGuard(unittest.TestCase):
+    """프로세스 종료 명령: 이름이나 목록 지정, 여러 PID, `node.exe` 종료를 막는지 검증"""
+
+    def setUp(self) -> None:
+        run = patch("scripts.hooks.command_guard.subprocess.run", side_effect=self._fake_tasklist)
+        run.start()
+        self.addCleanup(run.stop)
+        self.image = "python.exe"
+
+    def _fake_tasklist(self, *_args: object, **_kwargs: object) -> SimpleNamespace:
+        """`tasklist` 출력 대역. `self.image`가 비면 프로세스가 없다는 안내를 돌려줌"""
+        if not self.image:
+            return SimpleNamespace(stdout="INFO: No tasks are running which match the specified criteria.\r\n")
+        return SimpleNamespace(stdout=f'"{self.image}","123","Console","1","10,000 K"\r\n')
+
+    def test_kill_by_name_or_list_is_blocked(self) -> None:
+        commands = (
+            "taskkill /IM node.exe /F",
+            'taskkill /F /FI "IMAGENAME eq node.exe"',
+            "Stop-Process -Name node",
+            "Stop-Process -na node",
+            "Stop-Process -Name:node",
+            "Get-Process node | Stop-Process",
+            "Get-Process | Where-Object { $_.ProcessName -match 'node' } | Stop-Process -Force",
+            "Stop-Process -InputObject $proc",
+            "Stop-Process -Id $proc.Id",
+            "Stop-Process",
+            "pkill node",
+            "killall node",
+            'powershell -Command "Stop-Process -Name node"',
+            'cmd /c "taskkill /IM node.exe"',
+        )
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertIsNotNone(check_bash_command(command))
+
+    def test_killing_several_pids_at_once_is_blocked(self) -> None:
+        commands = (
+            "Stop-Process -Id 9692,13992,28488 -ErrorAction SilentlyContinue; 'killed'",
+            "Stop-Process 9692,13992",
+            "taskkill /PID 1 /PID 2 /F",
+            "kill 1 2",
+        )
+        for command in commands:
+            with self.subTest(command=command):
+                message = check_bash_command(command)
+                self.assertIsNotNone(message)
+                self.assertIn("여러 PID", message or "")
+
+    def test_a_single_pid_is_allowed_unless_it_is_a_node_process(self) -> None:
+        commands = (
+            "Stop-Process -Id 123",
+            "Stop-Process -Id:123 -Force",
+            "Stop-Process 123",
+            "taskkill /PID 123 /F /T",
+            "kill 123",
+            "kill -9 123",
+        )
+        for command in commands:
+            with self.subTest(command=command, image="python.exe"):
+                self.assertIsNone(check_bash_command(command))
+        self.image = "node.exe"
+        for command in commands:
+            with self.subTest(command=command, image="node.exe"):
+                message = check_bash_command(command)
+                self.assertIsNotNone(message)
+                self.assertIn("node.exe", message or "")
+
+    def test_unknown_or_unreadable_process_image_is_allowed(self) -> None:
+        self.image = ""
+        self.assertIsNone(check_bash_command("Stop-Process -Id 123"))
+        with patch("scripts.hooks.command_guard.subprocess.run", side_effect=OSError):
+            self.assertIsNone(check_bash_command("Stop-Process -Id 123"))
+
+    def test_other_commands_are_unaffected(self) -> None:
+        self.assertIsNone(check_bash_command("Get-Process node | Select-Object Id,ProcessName"))
+        self.assertIsNone(check_bash_command("git status"))
 
 
 if __name__ == "__main__":

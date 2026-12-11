@@ -22,7 +22,7 @@ from src.core.evaluation.sample_tuner import (
     DECISION_KEEP_DOWNSCALE,
     DECISION_KEEP_ORIGINAL,
     REASON_UNMEASURABLE,
-    TUNE_MAX_PROBES,
+    TUNE_PROGRESS_TOTAL,
     DownscaleComparison,
     QualityProbe,
     TuneResult,
@@ -207,7 +207,7 @@ class PreciseQualityTuner:
             width=job.source_width or 0,
             height=job.source_height or 0,
         )
-        self._notify(batch_id, source, previous_quality, 0, TUNE_MAX_PROBES)
+        self._notify(batch_id, source, previous_quality, 0, TUNE_PROGRESS_TOTAL)
         with trace_stage(batch_id, job.filename, "black_scan", clock=self._clock) as stage:
             black_ratios = self._scan_black_ratios(source, job.source_duration_sec)
             kept = tuning_segments(job.source_duration_sec, black_ratios)
@@ -277,7 +277,7 @@ class PreciseQualityTuner:
                     )
         reason = self._compose_reason(previous_quality, adopted, detail, comparison_note)
         self._notify(
-            batch_id, source, previous_quality, len(result.probes), TUNE_MAX_PROBES,
+            batch_id, source, previous_quality, len(result.probes), TUNE_PROGRESS_TOTAL,
             current_quality=adopted, reason=reason, resolution=decision,
         )
         return PreciseTuneOutcome(

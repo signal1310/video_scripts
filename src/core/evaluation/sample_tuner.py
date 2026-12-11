@@ -25,9 +25,12 @@ from src.core.quality_target import (
 # - 판 4: 캐시 키를 경로와 수정 시각에서 내용 키(크기, 지문)로 바꿔 파일을 옮기거나 이름을 바꿔도 재사용
 # - 판 5: 정수 척도 인코더의 품질값 눈금을 인코더 척도 1눈금으로 바꿔 옛 판이 건너뛴 눈금을 다시 잼
 # - 판 6: 캐시 키에 탐색 폭, 프로브 상한, 지표 유무, 대표 구간, 비교 후보 품질값을 넣고 원본을 재지 못한 비교는 판정을 미룸
-SAMPLE_TUNER_VERSION: int = 6
-# - 결정 18: 영상당 3~4회 샘플 인코딩을 넘기지 않음
+# - 판 7: 게이트 프로브를 먼저 재 탐색 순서가 달라지고, VMAF 지표가 프레임 표본화로 같은 품질값에서 다른 점수를 냄
+SAMPLE_TUNER_VERSION: int = 7
+# - 결정 18: 영상당 3~4회 샘플 인코딩을 넘기지 않음. 게이트 프로브는 이 상한에 넣지 않음
 TUNE_MAX_PROBES: int = 4
+# - 게이트 프로브까지 더한 영상 한 개의 최대 프로브 수. 진행 표시의 전체 값
+TUNE_PROGRESS_TOTAL: int = TUNE_MAX_PROBES + 1
 # - 영상 한 개 정밀 결정에 쓸 실행 시간 예산(초). 정의는 `quality_target`이 단일 기준이며 여기서 재노출
 # - 제한 시간을 넘긴 탐색은 그때까지의 결과로 멈춤
 # - 인코더 품질 눈금. 정수 척도 인코더는 인코더 척도 1눈금(기준 척도 1/scale), 소수 첫째 자리 인코더는 0.1(`snap_quality`와 같은 규칙)
@@ -161,6 +164,42 @@ def _measure_safely(
     )
 
 
+def gate_quality(
+    low: float,
+    high: float,
+    *,
+    max_probes: int = TUNE_MAX_PROBES,
+    integer_scale: bool = False,
+    encoder: str | None = None,
+) -> float:
+    """모든 프로브가 실패할 때 이진 탐색이 `max_probes` 안에 닿는 가장 낮은 품질값
+
+    - 실패하면 상한이 그 후보로 내려오는 탐색 규칙을 그대로 따라 마지막 후보를 구함
+    - 이 값이 통과하지 못하면 같은 상한 안의 탐색도 어떤 값을 통과시키지 못하므로 한 번만 재고 끝냄
+    """
+    low_bound, high_bound = (low, high) if high >= low else (high, low)
+    granularity = quality_granularity(integer_scale, encoder)
+
+    def _snap(value: float) -> float:
+        return snap_quality(
+            value, q_min=low_bound, q_max=high_bound, integer_scale=integer_scale, encoder=encoder
+        )
+
+    lo = low_bound
+    hi = high_bound
+    seen: set[float] = set()
+    candidate = _snap((lo + hi) / 2.0)
+    last = candidate
+    while candidate not in seen and len(seen) < max_probes:
+        seen.add(candidate)
+        last = candidate
+        hi = candidate
+        if hi - lo < granularity:
+            break
+        candidate = _snap((lo + hi) / 2.0)
+    return last
+
+
 def search_quality(
     measure: Callable[[float], QualityProbe | None],
     low: float,
@@ -175,17 +214,21 @@ def search_quality(
 ) -> TuneResult:
     """목표를 통과하는 가장 높은 품질값을 이진 탐색으로 찾음
 
-    - 시작점은 주어진 구간의 중간(기본 호출은 기준 품질값과 보호 한도의 중간)
+    - 모든 프로브가 실패할 때의 최저 후보를 게이트로 먼저 재고, 통과하지 못하면 탐색 없이 기준 품질값으로 되돌림
+    - 게이트가 통과하면 주어진 구간의 중간부터 이진 탐색하며, 게이트 값과 같은 후보는 다시 재지 않고 그 결과를 씀
     - 통과하면 아래 경계를, 실패하면 위 경계를 옮기며 통과한 최고값만 후보로 남겨 실패한 값을 돌려주지 않음
     - 프로브 수 상한이나 인코더 눈금 미만 구간에서 멈추고, 아무 값도 통과하지 못하면 기준 품질값으로 되돌림
     - 정수 척도 인코더는 인코더 척도 1눈금 단위로만 시험해 실제 인자와 같은 품질값을 잼
-    - `max_elapsed_sec` 예산을 넘긴 뒤에는 다음 프로브를 시작하지 않고 그때까지의 결과로 멈춤
+    - `max_elapsed_sec` 예산을 넘겼거나 남은 예산이 직전 프로브 소요 시간보다 짧으면 다음 프로브를 시작하지 않고
+      그때까지의 결과로 멈춤. 게이트 값은 프로브 수 상한에 넣지 않으므로 영상 하나가 `max_probes + 1`회까지 잼
     """
     resolved_target = target if target is not None else TuneTarget()
     low_bound, high_bound = (low, high) if high >= low else (high, low)
     granularity = quality_granularity(integer_scale, encoder)
     probes: list[QualityProbe] = []
     seen: set[float] = set()
+    started_at = clock()
+    last_probe_sec: float | None = None
 
     def _snap(value: float) -> float:
         return snap_quality(value, q_min=low_bound, q_max=high_bound, integer_scale=integer_scale, encoder=encoder)
@@ -193,7 +236,22 @@ def search_quality(
     def _budget_spent() -> bool:
         return max_elapsed_sec is not None and clock() - started_at >= max_elapsed_sec
 
-    started_at = clock()
+    def _too_late_for_next_probe() -> bool:
+        """다음 프로브를 끝낼 시간이 남았는지. 직전 프로브보다 짧으면 끝내지 못할 프로브를 시작하지 않음"""
+        if last_probe_sec is None or max_elapsed_sec is None:
+            return _budget_spent()
+        remaining = max_elapsed_sec - (clock() - started_at)
+        return remaining <= 0 or remaining < last_probe_sec
+
+    def _run_probe(quality: float) -> QualityProbe:
+        nonlocal last_probe_sec
+        seen.add(quality)
+        probe_started = clock()
+        probe = _measure_safely(measure, quality)
+        last_probe_sec = clock() - probe_started
+        probes.append(probe)
+        return probe
+
     lo = low_bound
     hi = high_bound
     # - 상한이 아직 시험되지 않았으면 통과 직후 상한을 바로 재서 구간 전체가 통과할 때 2회로 끝냄
@@ -201,13 +259,25 @@ def search_quality(
     jump_to_ceiling = False
     best_pass: float | None = None
     candidate = _snap((lo + hi) / 2.0)
-    while candidate not in seen and len(probes) < max_probes:
-        # - 예산을 넘긴 뒤에는 새 프로브를 시작하지 않고, 이미 통과한 값이 있으면 그 값을 남김
-        if _budget_spent():
+    if not _too_late_for_next_probe():
+        gate_probe = _run_probe(
+            gate_quality(
+                low_bound, high_bound, max_probes=max_probes, integer_scale=integer_scale, encoder=encoder
+            )
+        )
+        if probe_passes(gate_probe, resolved_target):
+            # - 게이트가 통과했으므로 예산이 탐색을 끊어도 이 값은 잃지 않음
+            best_pass = gate_probe.quality
+        else:
+            reason = REASON_FALLBACK_BASELINE if gate_probe.measurable else REASON_UNMEASURABLE
+            return TuneResult(best_quality=low_bound, probes=tuple(probes), converged=False, reason=reason)
+    bisection_probes = 0
+    while candidate not in seen and bisection_probes < max_probes:
+        # - 예산을 넘겼거나 남은 시간이 직전 프로브보다 짧으면 새 프로브를 시작하지 않고, 이미 통과한 값이 있으면 그 값을 남김
+        if _too_late_for_next_probe():
             break
-        seen.add(candidate)
-        probe = _measure_safely(measure, candidate)
-        probes.append(probe)
+        probe = _run_probe(candidate)
+        bisection_probes += 1
         if probe_passes(probe, resolved_target):
             best_pass = candidate
             lo = candidate

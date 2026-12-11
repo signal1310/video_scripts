@@ -151,6 +151,7 @@ def build_segment_metric_filter(
     *,
     model: str = VMAF_MODEL_DEFAULT,
     log_name: str = "",
+    n_subsample: int = 0,
     crop_filter: str | None = None,
     upscale_size: tuple[int, int] | None = None,
     algorithm: str = DEFAULT_SCALE_ALGORITHM,
@@ -159,9 +160,10 @@ def build_segment_metric_filter(
 
     - 기준 입력에 인코딩 계획의 crop을 그대로 적용해 잘라내기 영상의 구도와 크기를 맞춤
     - 축소 결과는 기준의 화소 크기로 되돌린 뒤 비교함(libvmaf, ssim은 같은 화소 크기를 요구)
+    - `n_subsample`은 VMAF에만 전달되어 그 간격으로 프레임을 표본화함(화질 분석과 같은 규칙)
     - 자를 것도 되돌릴 것도 없으면 `build_metric_filter`와 같은 문자열
     """
-    base = build_metric_filter(metric, model=model, log_name=log_name)
+    base = build_metric_filter(metric, model=model, log_name=log_name, n_subsample=n_subsample)
     if not crop_filter and upscale_size is None:
         return base
     chains: list[str] = []

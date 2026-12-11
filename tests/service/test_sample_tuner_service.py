@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 from src.core import command_history
+from src.core.analysis.frame_analysis import VMAF_SUBSAMPLE
 from src.core.config import CONTAINER_POLICY_MP4
 from src.core.encode.encode_plan import CONTAINER_MKV, ColorInfo, EncodePlan, build_encode_plan
 from src.core.encode.encode_process import ProcessOutcome
@@ -321,6 +322,33 @@ class TestProbeMeasurement(unittest.TestCase):
                 cancel_event=cancel,
             )
             self.assertFalse(probe.measurable)
+
+    def test_probe_subsamples_vmaf_frames_like_frame_analysis(self) -> None:
+        """프로브의 VMAF 지표가 화질 분석과 같은 프레임 간격을 쓰는지 확인"""
+        with TemporaryDirectory() as tmp:
+            graphs: list[str] = []
+
+            def _runner(args: list[str], work_dir: str) -> tuple[int, str]:
+                graphs.append(args[args.index("-lavfi") + 1])
+                Path(work_dir, LOG_NAME_VMAF).write_text(
+                    '{"pooled_metrics": {"vmaf": {"mean": 97.0}}}', encoding="utf-8"
+                )
+                return 0, ""
+
+            probe = service._measure_probe(
+                plan=_plan(tmp),
+                segments=((10.0, 2.0), (20.0, 2.0)),
+                quality=22.0,
+                ffmpeg_exec="ffmpeg",
+                process_factory=_factory(),
+                metric_runner=_runner,
+                has_vmaf=True,
+                cancel_event=None,
+            )
+            self.assertEqual(probe.vmaf, 97.0)
+            self.assertEqual(len(graphs), 2)
+            for graph in graphs:
+                self.assertIn(f"n_subsample={VMAF_SUBSAMPLE}", graph)
 
     def test_metric_command_records_exit_code(self) -> None:
         """지표 명령이 성공하면 명령 기록에 종료 코드가 채워지는지 확인"""
@@ -648,7 +676,7 @@ class TestTuneQualityForVideo(unittest.TestCase):
                 on_probe=lambda index, total, quality: seen.append((index, total, quality)),
             )
             self.assertEqual([index for index, _total, _q in seen], list(range(1, len(result.probes) + 1)))
-            self.assertTrue(all(total == 4 for _index, total, _q in seen))
+            self.assertTrue(all(total == 5 for _index, total, _q in seen))
             self.assertGreater(seen[0][2], 0.0)
 
     def test_cancel_mid_search_leaves_no_temp_dirs(self) -> None:
@@ -1051,26 +1079,21 @@ class TestSampleTunerCache(unittest.TestCase):
             self.assertEqual(cache.count(), 0)
 
     def test_timed_out_fallback_baseline_is_not_saved(self) -> None:
-        """예산을 다 써 기준 미달로 끝난 결과도 저장하지 않아 다음 실행이 다시 재는지 확인"""
+        """예산을 다 써 점수 없이 끝난 결과는 저장하지 않아 다음 실행이 다시 재는지 확인"""
         with TemporaryDirectory() as tmp:
             cache = self._cache(tmp)
             elapsed = {"now": 0.0}
-            probes_started: list[int] = []
 
             def _clock() -> float:
                 return elapsed["now"]
 
             def _runner(args: list[str], work_dir: str) -> tuple[int, str]:
+                # - 게이트 프로브 한 번에 예산을 넘겨 중단되게 함
+                elapsed["now"] += 500.0
                 Path(work_dir, LOG_NAME_VMAF).write_text(
                     '{"pooled_metrics": {"vmaf": {"mean": 80.0}}}', encoding="utf-8"
                 )
                 return 0, ""
-
-            def _on_probe(index: int, _total: int, _quality: float) -> None:
-                # - 두 번째 프로브를 시작할 때 시계를 예산 너머로 밀어, 첫 실패 프로브만 남기고 중단되게 함
-                probes_started.append(index)
-                if len(probes_started) > 1:
-                    elapsed["now"] += 500.0
 
             result = tune_quality_cached(
                 job=_job(),
@@ -1080,10 +1103,10 @@ class TestSampleTunerCache(unittest.TestCase):
                 metric_runner=_runner,
                 max_elapsed_sec=120.0,
                 clock=_clock,
-                on_probe=_on_probe,
             )
-            self.assertEqual(result.reason, REASON_FALLBACK_BASELINE)
+            self.assertEqual(result.reason, REASON_UNMEASURABLE)
             self.assertFalse(result.converged)
+            self.assertEqual(result.best_quality, 22.0)
             self.assertEqual(cache.count(), 0)
 
             # - 예산이 다시 남은 다음 실행은 캐시에 기대지 않고 측정을 새로 해 수렴 결과를 저장
@@ -1619,7 +1642,7 @@ class TestTuneCacheKeyCompleteness(unittest.TestCase):
                 process_factory=_QualityTracker().factory,
                 metric_runner=_runner,
             )
-            self.assertEqual(SAMPLE_TUNER_VERSION, 6)
+            self.assertEqual(SAMPLE_TUNER_VERSION, 7)
             self.assertTrue(calls)
 
 

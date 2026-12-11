@@ -190,7 +190,7 @@ class TestPreciseQualityTuner(_TunerCase):
         phases = [event.phase for event in self.events if event.phase is not None]
         self.assertTrue(all(phase.stage == PHASE_PRECISE_TUNE for phase in phases))
         first = phases[0]
-        self.assertEqual((first.probe_index, first.probe_total), (0, 4))
+        self.assertEqual((first.probe_index, first.probe_total), (0, 5))
         self.assertIsNone(first.precise_quality)
         final = phases[-1]
         self.assertEqual(final.probe_index, 2)

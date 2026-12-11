@@ -16,6 +16,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 
+from src.core.analysis.frame_analysis import VMAF_SUBSAMPLE
 from src.core.analysis.frame_analysis_runner import ProcessStderrRunner
 from src.core.analysis.frame_scan import scan_keyframe_points
 from src.core.command_history import STAGE_FRAME_ANALYSIS, STAGE_VMAF, command_scope
@@ -207,6 +208,7 @@ def build_segment_metric_command(
     metric: str,
     model: str,
     log_name: str,
+    n_subsample: int = 0,
     crop_filter: str | None = None,
     upscale_size: tuple[int, int] | None = None,
 ) -> list[str]:
@@ -234,6 +236,7 @@ def build_segment_metric_command(
             metric,
             model=model,
             log_name=log_name,
+            n_subsample=n_subsample,
             crop_filter=crop_filter,
             upscale_size=upscale_size,
         ),
@@ -449,6 +452,7 @@ def _metric_scores(
     """구간별 지표 점수 목록과 중단 여부. 중단되면 그때까지의 점수만 돌려줌
 
     - 왜곡 입력은 샘플 엔진이 남긴 구간 산출물 경로를 같은 함수로 만들어 읽음
+    - VMAF는 화질 분석과 같은 프레임 표본화 간격을 쓰고 SSIM은 모든 프레임을 잼
     - `stop`(취소, 제한 시간 초과)이 참이 되면 다음 구간 지표를 시작하지 않고 즉시 멈춤
     """
     log_name = LOG_NAME_VMAF if metric == METRIC_VMAF else LOG_NAME_SSIM
@@ -470,6 +474,7 @@ def _metric_scores(
                     metric=metric,
                     model=model,
                     log_name=log_name,
+                    n_subsample=VMAF_SUBSAMPLE,
                     crop_filter=crop_filter,
                     upscale_size=upscale_size,
                 ),
@@ -514,13 +519,14 @@ def tune_quality_for_video(
     """영상 한 개의 품질값 정밀 결정을 실제 샘플 인코딩과 지표 측정으로 수행
 
     - 구간 선택은 결정 19 공통 규칙(10~90%, 20초 미만 전체, 검은 구간 제외)을 따름
+    - 모든 값이 미달인 영상은 게이트 프로브 한 번으로 끝내 예산을 아끼고, 게이트가 통과하면 그 값을 잃지 않음
     - 검은 구간을 빼고 남는 구간이 없으면 샘플 인코딩 없이 측정 불가로 되돌림
     - 취소되면 그때까지 통과한 최고값을 담고 `converged=False`로 돌려줌
     - `delta_max`가 없으면 저화질 보호 기본 한도(`PROTECT_CQ_DELTA_MAX`)를 씀
     - `max_elapsed_sec` 예산을 넘기면 진행 중인 프로브를 중단하고 그때까지의 결과로 멈춤
     - 제한 시간 초과는 이 영상만 멈추는 지역 신호로 처리해 호출자의 배치 취소 신호를 건드리지 않음
     - `metric_runner`를 주면 지표 실행기를 바꿔 끼움(단위 테스트가 FFmpeg 없이 검증)
-    - `on_probe`는 프로브를 재기 직전에 (차례, 전체 상한, 품질값)으로 불려 진행 표시에 씀
+    - `on_probe`는 프로브를 재기 직전에 (차례, 전체 상한, 품질값)으로 불려 진행 표시에 씀. 전체 상한에는 게이트 프로브 몫을 더함
     - `control`을 주면 정밀 결정 샘플도 일시중지와 중지 대상이 됨
     - 기준 화소 크기를 모르는 축소 계획은 지표를 잴 수 없으므로 샘플 인코딩 전에 측정 불가로 되돌림
     - `process_priority`를 주면 샘플 인코딩을 본 인코딩과 같은 우선순위로 돌림
@@ -569,7 +575,7 @@ def tune_quality_for_video(
             return QualityProbe(quality=quality)
         probe_count += 1
         if on_probe is not None:
-            on_probe(probe_count, max_probes, quality)
+            on_probe(probe_count, max_probes + 1, quality)
         probe_runner = (
             metric_runner
             if metric_runner is not None

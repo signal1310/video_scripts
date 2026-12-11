@@ -156,6 +156,18 @@ class TestQualityProbe(unittest.TestCase):
         )
 
 
+    def test_segment_metric_filter_subsamples_vmaf_only(self) -> None:
+        """프레임 표본화 간격이 VMAF에만 붙고 SSIM 문자열은 그대로인지 확인"""
+        vmaf = build_segment_metric_filter(METRIC_VMAF, log_name=LOG_NAME_VMAF, n_subsample=2)
+        self.assertIn(f":n_subsample=2:log_path={LOG_NAME_VMAF}", vmaf)
+        ssim = build_segment_metric_filter(METRIC_SSIM, log_name=LOG_NAME_SSIM, n_subsample=2)
+        self.assertEqual(ssim, f"[0:v][1:v]ssim=stats_file={LOG_NAME_SSIM}")
+
+    def test_segment_metric_filter_without_subsample_keeps_plain_options(self) -> None:
+        """표본화 간격이 1 이하이면 필터 옵션에 넣지 않는지 확인"""
+        vmaf = build_segment_metric_filter(METRIC_VMAF, log_name=LOG_NAME_VMAF, n_subsample=1)
+        self.assertNotIn("n_subsample", vmaf)
+
     def test_parse_vmaf_log_and_ssim_stats(self) -> None:
         log = json.dumps({"pooled_metrics": {"vmaf": {"mean": 94.25, "min": 90.0}}})
         self.assertEqual(parse_vmaf_log(log), 94.25)

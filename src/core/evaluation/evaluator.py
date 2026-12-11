@@ -22,7 +22,10 @@ from src.core.evaluation.classification_policy import (
     has_encoded_evidence,
     should_use_low_quality_preset,
 )
-from src.core.evaluation.downscale_resolver import resolve_downscale
+from src.core.evaluation.downscale_resolver import (
+    has_bitrate_fit_candidate,
+    resolve_downscale,
+)
 from src.core.evaluation.quality_metrics import (
     calc_optimal_pair,
     estimate_encode_duration_sec,
@@ -199,6 +202,8 @@ class VideoEvaluator:
         downscale, skip_reason = resolve_downscale(
             judged_vid, config, source_ratio, manual_target, frame_target_tier
         )
+        # - 메뉴 항목 활성 상태가 임계값을 다시 계산하지 않도록 직접 지정 경로와 같은 비트레이트 맞춤 후보 판정을 남김
+        bitrate_fit_available = has_bitrate_fit_candidate(judged_vid, config, source_ratio)
         ctx = EvaluationContext(
             video=vid,
             optimal_kbps=source_opt_kbps,
@@ -279,6 +284,7 @@ class VideoEvaluator:
             downscale_skip_reason=skip_reason,
             downscale_continuous=downscale.continuous if downscale else False,
             manual_target=manual_target,
+            bitrate_fit_available=bitrate_fit_available,
             active_frame=active_frame,
             manual_active_frame_applied=manual_active_frame is not None,
             encoded_evidence=has_encoded_evidence(vid, known_encode_tag_names, encoded_history_filenames),

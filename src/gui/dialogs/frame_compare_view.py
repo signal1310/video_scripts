@@ -27,6 +27,7 @@ from src.core.analysis.frame_compare import (
 )
 from src.core.models import SummaryReport, VideoEvaluation
 from src.core.resolution_tiers import (
+    BITRATE_FIT_KEY,
     ENCODE_DESIGNATION_KEYS,
     KEEP_RESOLUTION_KEY,
     RESOLUTION_TIER_BY_KEY,
@@ -77,9 +78,10 @@ def _output_text(ev: VideoEvaluation) -> str:
     """출력 드롭다운에 보여 줄 현재 값, 자동 판정이면 판정된 규격을 괄호로 덧붙임
 
     - 인코딩 지정, 인코딩 제외는 해상도 지정이 아니므로 자동처럼 보이고, 판정 규격이 있으면 괄호로 덧붙임
+    - 비트레이트 맞춤은 목록에 없는 값이므로 실제 적용된 규격을 자동과 같은 모양으로 보여 줌
     """
     manual = ev.manual_target
-    if manual is not None and manual not in ENCODE_DESIGNATION_KEYS:
+    if manual is not None and manual not in ENCODE_DESIGNATION_KEYS and manual != BITRATE_FIT_KEY:
         return manual_target_label(manual)
     tier = ev.target_tier
     if tier is None:
@@ -91,10 +93,13 @@ def _effective_output_tier(ev: VideoEvaluation | None) -> str | None:
     """지금 적용 중인 출력 규격 키. 직접 지정이 있으면 그 값, 자동이면 판정된 규격
 
     - 인코딩 지정, 인코딩 제외는 해상도가 아니므로 자동과 같이 판정 규격을 적용 중인 것으로 봄
+    - 비트레이트 맞춤은 규격 키가 아니므로 판정된 규격을 적용 중인 것으로 봄
     """
     if ev is None:
         return None
     manual = ev.manual_target
+    if manual == BITRATE_FIT_KEY:
+        return None if ev.target_tier is None else ev.target_tier.key
     if manual is not None and manual not in ENCODE_DESIGNATION_KEYS:
         return None if manual == KEEP_RESOLUTION_KEY else manual
     return None if ev.target_tier is None else ev.target_tier.key
@@ -372,6 +377,7 @@ class FrameCompareView(QWidget):
             shortcuts=self._get_shortcuts(),
             candidate_tier=candidate,
             include_encode_designation=False,
+            hide_bitrate_fit=True,
         )
         self._sync_output_state()
 

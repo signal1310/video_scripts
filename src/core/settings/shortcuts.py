@@ -171,6 +171,7 @@ SHORTCUT_SPECS: tuple[ShortcutSpec, ...] = (
     ShortcutSpec("manual_target", "manual_target.open_menu", "출력 해상도 지정 메뉴 열기", "", "선택한 행 위치에 출력 해상도 지정 팝업 메뉴를 엽니다."),
     ShortcutSpec("manual_target", "manual_target.auto", "출력 해상도 지정: 자동", "Ctrl+0", "선택한 영상의 출력 해상도 직접 지정을 해제하고 자동 판정으로 되돌립니다."),
     ShortcutSpec("manual_target", "manual_target.keep", "출력 해상도 지정: 축소 안 함", "Ctrl+9", "선택한 영상을 해상도 축소 없이 원본 해상도로 유지합니다."),
+    ShortcutSpec("manual_target", "manual_target.bitrate_fit", "출력 해상도 지정: 비트레이트 맞춤", "", "선택한 영상의 출력 해상도를 지금 비트레이트에 맞는 크기로 지정합니다. 비트레이트 맞춤 축소 설정이 꺼져 있어도 이 영상에는 적용합니다."),
     *_TIER_SPECS,
     ShortcutSpec("manual_target", "manual_target.clear_all", "직접 지정 모두 해제", "Ctrl+Shift+0", "현재 작업 폴더의 모든 출력 해상도 직접 지정과 크기 조절 방식 지정을 한꺼번에 해제합니다."),
     ShortcutSpec("scale_algorithm", "scale_algorithm.open_menu", "크기 조절 방식 지정 메뉴 열기", "", "선택한 행 위치에 크기 조절 방식 지정 팝업 메뉴를 엽니다."),

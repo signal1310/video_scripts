@@ -64,6 +64,9 @@ RESOLUTION_TIER_BY_KEY: dict[str, ResolutionTier] = {tier.key: tier for tier in 
 # - 영상별 직접 지정 값으로서 축소하지 않음을 뜻하는 저장 계약값(규격 키와 겹치지 않음)
 KEEP_RESOLUTION_KEY: str = "keep"
 
+# - 영상별 직접 지정 값으로서 비트레이트 맞춤 축소 결과를 쓰는 저장 계약값(규격 키와 겹치지 않음)
+BITRATE_FIT_KEY: str = "bitrate_fit"
+
 
 # - 영상별 직접 지정 값으로서 인코딩을 강제하는 저장 계약값(규격 키와 겹치지 않음)
 ENCODE_DESIGNATION_KEY: str = "encode"
@@ -92,9 +95,15 @@ MAX_RESOLUTION_BASIS_CHOICES: tuple[tuple[str, str], ...] = (
 
 
 def is_valid_manual_target(value: str) -> bool:
-    """영상별 직접 지정 값이 인코딩 지정, 인코딩 제외, 축소 안 함 또는 규격 키인지 판별"""
+    """영상별 직접 지정 값이 인코딩 지정, 인코딩 제외, 축소 안 함, 비트레이트 맞춤 또는 규격 키인지 판별"""
     return (
-        value in (KEEP_RESOLUTION_KEY, ENCODE_DESIGNATION_KEY, ENCODE_EXCLUDE_KEY)
+        value
+        in (
+            KEEP_RESOLUTION_KEY,
+            BITRATE_FIT_KEY,
+            ENCODE_DESIGNATION_KEY,
+            ENCODE_EXCLUDE_KEY,
+        )
         or value in RESOLUTION_TIER_BY_KEY
     )
 

@@ -1657,6 +1657,70 @@ class TestBitrateFitDownscale(unittest.TestCase):
         self.assertNotEqual(ev.smart_action, SmartAction.ENCODE_DOWNSCALE)
         self.assertIsNone(ev.target_tier)
 
+    def test_designated_bitrate_fit_matches_the_setting_on_judgment(self) -> None:
+        """설정이 꺼진 채 비트레이트 맞춤으로 지정한 영상은 같은 영상을 설정 켜고 자동 판정한 출력 크기를 직접 지정 사유로 씀"""
+        vid = _vid("uhd.mp4", 3000, 600.0, width=3840, height=2160)
+        auto_on = VideoEvaluator.evaluate_video(vid, _bitrate_fit_cfg())
+        cfg_off = ClassifierConfig(encode=EncodeConfig(auto_downscale_by_bitrate=False))
+        auto_off = VideoEvaluator.evaluate_video(vid, cfg_off)
+        designated = VideoEvaluator.evaluate_all(
+            "C:/dummy", [vid], cfg_off, manual_targets={"uhd.mp4": "bitrate_fit"}
+        ).evaluations[0]
+        self.assertNotEqual(auto_off.smart_action, SmartAction.ENCODE_DOWNSCALE)
+        self.assertEqual(designated.smart_action, SmartAction.ENCODE_DOWNSCALE)
+        self.assertEqual(
+            (designated.target_width, designated.target_height),
+            (auto_on.target_width, auto_on.target_height),
+        )
+        self.assertEqual((designated.target_width, designated.target_height), (1920, 1080))
+        self.assertEqual(designated.downscale_reason, DownscaleReason.MANUAL)
+        self.assertTrue(designated.bitrate_fit_available)
+
+    def test_designated_bitrate_fit_bypasses_the_savings_filter(self) -> None:
+        """비트레이트 맞춤 직접 지정은 절약 선별이 막는 영상도 축소 인코딩으로 처리"""
+        vid = _vid("uhd.mp4", 3000, 600.0, width=3840, height=2160)
+        cfg = ClassifierConfig(
+            encode=EncodeConfig(auto_downscale_by_bitrate=False),
+            savings=SavingsConfig(min_saved_mb=1000.0),
+        )
+        self.assertNotEqual(
+            VideoEvaluator.evaluate_video(vid, cfg).smart_action, SmartAction.ENCODE_DOWNSCALE
+        )
+        designated = VideoEvaluator.evaluate_all(
+            "C:/dummy", [vid], cfg, manual_targets={"uhd.mp4": "bitrate_fit"}
+        ).evaluations[0]
+        self.assertEqual(designated.smart_action, SmartAction.ENCODE_DOWNSCALE)
+
+    def test_designated_bitrate_fit_bypasses_already_encoded_protection(self) -> None:
+        """이미 인코딩 근거가 있는 영상도 비트레이트 맞춤 직접 지정이면 축소 인코딩 대상으로 남음"""
+        vid = _vid("uhd.mp4", 3000, 600.0, width=3840, height=2160)
+        cfg = ClassifierConfig(encode=EncodeConfig(auto_downscale_by_bitrate=False))
+        evidence = frozenset({"uhd.mp4"})
+        blocked = VideoEvaluator.evaluate_all(
+            "C:/dummy", [vid], cfg, encoded_history_filenames=evidence
+        ).evaluations[0]
+        self.assertEqual(blocked.smart_action, SmartAction.PASS_ALREADY_ENCODED)
+        designated = VideoEvaluator.evaluate_all(
+            "C:/dummy",
+            [vid],
+            cfg,
+            manual_targets={"uhd.mp4": "bitrate_fit"},
+            encoded_history_filenames=evidence,
+        ).evaluations[0]
+        self.assertEqual(designated.smart_action, SmartAction.ENCODE_DOWNSCALE)
+        self.assertEqual(designated.downscale_reason, DownscaleReason.MANUAL)
+
+    def test_designated_bitrate_fit_without_candidate_matches_no_designation(self) -> None:
+        """비트레이트 맞춤 후보가 없는 영상은 지정하지 않은 판정과 같은 결과"""
+        vid = _vid("uhd_ok.mp4", 9000, 600.0, width=3840, height=2160)
+        cfg = _bitrate_fit_cfg()
+        plain = VideoEvaluator.evaluate_all("C:/dummy", [vid], cfg).evaluations[0]
+        designated = VideoEvaluator.evaluate_all(
+            "C:/dummy", [vid], cfg, manual_targets={"uhd_ok.mp4": "bitrate_fit"}
+        ).evaluations[0]
+        self.assertEqual(designated, replace(plain, manual_target="bitrate_fit"))
+        self.assertFalse(plain.bitrate_fit_available)
+
     def test_exception_and_hdr_precede_bitrate_fit_candidate(self) -> None:
         """예외 규칙과 HDR 영상은 비트레이트 맞춤 후보가 있어도 축소를 검토하지 않고 보존"""
         vid = _vid("uhd.mp4", 3000, 600.0, width=3840, height=2160)

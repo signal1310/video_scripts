@@ -241,6 +241,12 @@ class TestManualTierState(unittest.TestCase):
         self.assertEqual(_parse_ui(show_setting_hints=True).ui.manual_target_tiers, {})
         self.assertEqual(parse_state_mapping({}).ui.manual_target_tiers, {})
 
+    def test_bitrate_fit_value_survives_the_saved_config_load(self) -> None:
+        """비트레이트 맞춤 직접 지정 값이 저장 설정을 다시 읽어도 그대로 남는지 검증"""
+        saved = {"C:/work": {"a.mp4": "bitrate_fit", "b.mp4": "keep"}}
+        state = _parse_ui(manual_target_tiers=saved)
+        self.assertEqual(state.ui.manual_target_tiers, saved)
+
     def test_manual_tiers_are_not_written_to_state_file(self) -> None:
         """직접 지정 맵은 전용 DB가 원본이므로 상태 파일에 기록하지 않고, 기록 후 읽어도 비어 있음을 검증"""
         state = AppState()

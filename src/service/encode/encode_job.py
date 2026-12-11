@@ -36,7 +36,13 @@ from src.core.quality_target import (
     corrected_target_kbps,
     general_maxrate_kbps,
 )
-from src.core.resolution_tiers import DEFAULT_SCALE_ALGORITHM, ENCODE_DESIGNATION_KEY, build_output_scale_expression
+from src.core.resolution_tiers import (
+    BITRATE_FIT_KEY,
+    DEFAULT_SCALE_ALGORITHM,
+    ENCODE_DESIGNATION_KEY,
+    build_output_scale_expression,
+)
+from src.core.smart_action import DownscaleReason
 from src.core.workspace_paths import resolve_source_filepath, split_logical_filename
 from src.service.encode.encode_history import EncodeHistory, NewItem
 
@@ -369,7 +375,11 @@ def jobs_from_evaluations(
                     if ev.original_target_optimal_kbps > 0
                     else None
                 ),
-                manual_downscale=ev.manual_target is not None,
+                # - 비트레이트 맞춤 직접 지정이 후보를 얻지 못해 자동 판정으로 처리된 행은 직접 축소가 아니므로 정밀 결정을 막지 않음
+                manual_downscale=(
+                    ev.manual_target not in (None, BITRATE_FIT_KEY)
+                    or ev.downscale_reason is DownscaleReason.MANUAL
+                ),
                 encode_designation=ev.manual_target == ENCODE_DESIGNATION_KEY,
                 original_quality=ev.original_output_cq,
             )

@@ -126,6 +126,16 @@ class ManualTargetControllerTests(unittest.TestCase):
         self.assertEqual(self.changes, ["출력 해상도 지정 (720p, 2개)"])
         self.assertIn("선택 2개 영상", self.notes[-1])
 
+    def test_bitrate_fit_request_waits_for_re_evaluation_and_reports_the_label(self) -> None:
+        """비트레이트 맞춤 지정은 출력 크기를 미리 채우지 않고 재평가를 기다리며 안내와 되돌리기 라벨에 그 이름을 씀"""
+        from src.core.resolution_tiers import BITRATE_FIT_KEY
+
+        self.assertTrue(self.controller.request(self.evals, BITRATE_FIT_KEY))
+        self.assertEqual(self.session.applied, [(["a.mp4", "b.mp4"], BITRATE_FIT_KEY)])
+        self.assertEqual(self.table.table_model.pending, {})
+        self.assertEqual(self.changes, ["출력 해상도 지정 (비트레이트 맞춤, 2개)"])
+        self.assertIn("비트레이트 맞춤", self.notes[-1])
+
     def test_request_reports_false_when_busy_or_without_targets(self) -> None:
         """작업 중이거나 지정할 영상이 없으면 거짓을 돌려 저장하지 않는지 검증"""
         self.busy = True

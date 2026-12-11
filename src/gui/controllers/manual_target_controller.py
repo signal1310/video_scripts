@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import QMessageBox, QWidget
 
 from src.core.models import VideoEvaluation
 from src.core.resolution_tiers import (
+    BITRATE_FIT_KEY,
     ENCODE_DESIGNATION_KEY,
     ENCODE_EXCLUDE_KEY,
     RESOLUTION_TIER_BY_KEY,
@@ -46,8 +47,8 @@ class ManualTargetHost:
 
 
 def _pending_output_tiers(value: str | None, targets: list[str]) -> dict[str, ResolutionTier | None]:
-    """직접 지정 값으로 바로 보여 줄 출력 해상도, 자동 판정은 재평가 결과를 기다리므로 빈 맵"""
-    if value is None:
+    """직접 지정 값으로 바로 보여 줄 출력 해상도, 자동 판정과 비트레이트 맞춤은 재평가 결과를 기다리므로 빈 맵"""
+    if value is None or value == BITRATE_FIT_KEY:
         return {}
     tier = RESOLUTION_TIER_BY_KEY.get(value)
     return {name: tier for name in targets}

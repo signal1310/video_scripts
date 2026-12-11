@@ -8,6 +8,7 @@ from PyQt6.QtWidgets import QMenu
 
 from src.core.models import VideoEvaluation
 from src.core.resolution_tiers import (
+    BITRATE_FIT_KEY,
     ENCODE_DESIGNATION_KEY,
     ENCODE_DESIGNATION_KEYS,
     ENCODE_EXCLUDE_KEY,
@@ -26,6 +27,15 @@ MANUAL_TARGET_MENU_TITLE: str = "출력 해상도 지정"
 MANUAL_TARGET_GROUP_NAME: str = "ManualTargetActionGroup"
 MANUAL_TARGET_AUTO_LABEL: str = "자동"
 MANUAL_TARGET_KEEP_LABEL: str = "축소 안 함"
+MANUAL_TARGET_BITRATE_FIT_LABEL: str = "비트레이트 맞춤"
+# - 설정과 무관하게 이 영상에만 비트레이트 맞춤 축소를 적용한다는 안내
+MANUAL_TARGET_BITRATE_FIT_TIP: str = (
+    "비트레이트가 낮은 영상을 현재 비트레이트에 맞는 크기로 줄입니다. "
+    "비트레이트 맞춤 축소 설정이 꺼져 있어도 이 영상에는 적용합니다."
+)
+MANUAL_TARGET_BITRATE_FIT_NONE_TIP: str = (
+    "선택한 영상 중 비트레이트에 맞춰 줄일 수 있는 영상이 없습니다."
+)
 # - 해상도 선택이 인코딩 지정/제외를 대체한다는 하위 메뉴 안내. 하위 메뉴 제목 툴팁과 `자동` 항목 툴팁에 함께 둠
 MANUAL_TARGET_MENU_TIP: str = (
     "출력 해상도를 고르면 인코딩 지정과 인코딩 제외가 해제되고, 자동은 모두 해제합니다."
@@ -122,6 +132,8 @@ def manual_target_label(value: str | None) -> str:
         return MANUAL_TARGET_AUTO_LABEL
     if value == KEEP_RESOLUTION_KEY:
         return MANUAL_TARGET_KEEP_LABEL
+    if value == BITRATE_FIT_KEY:
+        return MANUAL_TARGET_BITRATE_FIT_LABEL
     if value == ENCODE_DESIGNATION_KEY:
         return ENCODE_DESIGNATION_LABEL
     if value == ENCODE_EXCLUDE_KEY:
@@ -151,6 +163,7 @@ def build_manual_target_options(evals: Sequence[VideoEvaluation]) -> list[Manual
             ManualTargetOption(ENCODE_EXCLUDE_KEY, ENCODE_EXCLUDE_LABEL, False, False, ""),
             ManualTargetOption(None, MANUAL_TARGET_AUTO_LABEL, False, False, ""),
             ManualTargetOption(KEEP_RESOLUTION_KEY, MANUAL_TARGET_KEEP_LABEL, False, False, ""),
+            ManualTargetOption(BITRATE_FIT_KEY, MANUAL_TARGET_BITRATE_FIT_LABEL, False, False, ""),
             *(
                 ManualTargetOption(tier.key, tier_menu_label(tier), False, False, "")
                 for tier in reversed(RESOLUTION_TIERS)
@@ -185,6 +198,23 @@ def build_manual_target_options(evals: Sequence[VideoEvaluation]) -> list[Manual
             all_blocked_tooltip,
         ),
     ]
+    # - 비트레이트 맞춤은 후보가 있는 행에만 열고, 후보가 있으면 설정과 무관하게 적용됨을 툴팁으로 알림
+    has_bitrate_fit = any(ev.bitrate_fit_available for ev in open_evals)
+    if has_bitrate_fit:
+        bitrate_fit_tip = MANUAL_TARGET_BITRATE_FIT_TIP
+    elif open_evals:
+        bitrate_fit_tip = MANUAL_TARGET_BITRATE_FIT_NONE_TIP
+    else:
+        bitrate_fit_tip = all_blocked_tooltip
+    options.append(
+        ManualTargetOption(
+            BITRATE_FIT_KEY,
+            MANUAL_TARGET_BITRATE_FIT_LABEL,
+            has_bitrate_fit,
+            _all_checked(open_evals, BITRATE_FIT_KEY),
+            bitrate_fit_tip,
+        )
+    )
     for tier in reversed(RESOLUTION_TIERS):
         has_meaningful = any(
             is_meaningful_downscale(*_manual_target_size(ev), tier) for ev in open_evals
@@ -297,6 +327,7 @@ def fill_manual_target_menu(
     shortcuts: Mapping[str, str] | None = None,
     candidate_tier: str | None = None,
     include_encode_designation: bool = True,
+    hide_bitrate_fit: bool = False,
     note_encode_replacement: bool = False,
 ) -> None:
     """하위 메뉴 항목을 다시 구성하고, 화질 분석 후보 적용과 전체 해제 항목은 지정 시에만 추가
@@ -304,6 +335,7 @@ def fill_manual_target_menu(
     - candidate_tier는 화질 분석 축소 후보 규격으로, 그 항목에 (축소 후보) 표기를 덧붙임
     - include_encode_designation이 거짓이면 `인코딩 지정`, `인코딩 제외` 항목을 빼고, 그 값으로 지정된 행은 자동으로 봄
       (전후 비교 창의 출력 드롭다운은 해상도만 다루므로 인코딩 지정과 제외를 보이지 않음)
+    - hide_bitrate_fit이 참이면 고정 규격만 보이는 메뉴이므로 `비트레이트 맞춤` 항목을 빼고, 그 값으로 지정된 행은 자동으로 봄
     - note_encode_replacement가 참이면 인코딩 지정/제외가 하위 메뉴 밖에 있을 때 `자동` 툴팁으로 대체 관계를 알림
     - 구분선은 항목 위치가 아니라 값으로 정해, 인코딩 지정/제외를 빼도 규격 묶음 앞에 한 번만 들어감
     """
@@ -315,6 +347,11 @@ def fill_manual_target_menu(
             replace(ev, manual_target=None) if ev.manual_target in hidden_values else ev
             for ev in evals
         ]
+    if hide_bitrate_fit:
+        evals = [
+            replace(ev, manual_target=None) if ev.manual_target == BITRATE_FIT_KEY else ev
+            for ev in evals
+        ]
     # - 해상도 항목은 하나만 고르므로, 다시 채울 때도 같은 배타 그룹을 재사용
     group = menu.findChild(QActionGroup, MANUAL_TARGET_GROUP_NAME)
     if group is None:
@@ -323,6 +360,8 @@ def fill_manual_target_menu(
         group.setExclusive(True)
     for option in build_manual_target_options(evals):
         if option.value in hidden_values:
+            continue
+        if hide_bitrate_fit and option.value == BITRATE_FIT_KEY:
             continue
         if option.value == _SEPARATOR_BEFORE_VALUE:
             menu.addSeparator()

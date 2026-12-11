@@ -1469,6 +1469,33 @@ class OutputControlTests(_ViewCase):
         self.assertEqual(notices, [])
         self.assertEqual(self.view._evaluation, ev)
 
+    def test_bitrate_fit_target_shows_the_applied_tier_and_hides_the_item(self) -> None:
+        """비트레이트 맞춤 지정 영상은 적용 규격과 직접 지정 사유를 보이고, 고정 규격 메뉴에는 그 항목이 없는지 검증"""
+        from src.core.resolution_tiers import BITRATE_FIT_KEY
+        from src.gui.menus.manual_target_menu import MANUAL_TARGET_BITRATE_FIT_LABEL
+
+        self.load(evaluation=self.evaluation(manual_target=BITRATE_FIT_KEY))
+        top = self.view._top
+        self.assertEqual(top.output_button.value_label.text(), "자동 (1080p)")
+        texts = [
+            action.text().split("\t")[0]
+            for action in top.output_menu.actions()
+            if not action.isSeparator()
+        ]
+        self.assertNotIn(MANUAL_TARGET_BITRATE_FIT_LABEL, texts)
+        checked = [
+            action.text().split("\t")[0]
+            for action in top.output_menu.actions()
+            if action.isChecked()
+        ]
+        self.assertEqual(checked, ["자동"])
+        self.view.set_target("1080p")
+        self.assertFalse(top.apply_output_button.isEnabled())
+        self.assertEqual(
+            top.apply_output_button.toolTip(),
+            layout.APPLY_OUTPUT_SAME_TIP_TEMPLATE.format(tier="1080p", reason="직접 지정"),
+        )
+
     def test_auto_on_a_tier_row_still_clears_the_manual_target(self) -> None:
         """직접 지정이 규격 키인 행에서는 자동 선택이 여전히 지정을 지우는지 검증"""
         ev = self.evaluation(manual_target="720p")

@@ -14,6 +14,7 @@ from src.core.evaluation.size_estimator import combine_video_caps_kbps, estimate
 from src.core.models import DownscaleSkipReason, VideoProps
 from src.core.quality_target import corrected_target_kbps, general_maxrate_kbps
 from src.core.resolution_tiers import (
+    BITRATE_FIT_KEY,
     ENCODE_DESIGNATION_KEY,
     ENCODE_EXCLUDE_KEY,
     KEEP_RESOLUTION_KEY,
@@ -42,14 +43,19 @@ def _calc_source_ratio_at_tier(
 
 
 def _select_bitrate_fit_tier(
-    vid: VideoProps, config: ClassifierConfig, original_ratio: float
+    vid: VideoProps,
+    config: ClassifierConfig,
+    original_ratio: float,
+    *,
+    ignore_setting: bool = False,
 ) -> ResolutionTier | None:
     """비트레이트 맞춤 설정이 켜진 저화질 원본에 대해 원본보다 낮은 규격을 높은 순으로 탐색해 첫 적정 규격 반환
 
     - 원본이 저화질이 아니거나 설정이 꺼져 있으면 None
+    - ignore_setting이 참이면 설정 스위치만 무시하고 같은 식으로 판정(영상별 직접 지정 경로)
     - 원본이 4K 초과면 4K부터 탐색하며, 360p까지 미달이면 None
     """
-    if not config.encode.auto_downscale_by_bitrate:
+    if not ignore_setting and not config.encode.auto_downscale_by_bitrate:
         return None
     if original_ratio >= config.thresholds.low_bitrate_ratio:
         return None
@@ -139,6 +145,34 @@ def _bitrate_fit_candidates(
     return candidates
 
 
+def _manual_bitrate_fit_candidate(
+    vid: VideoProps, config: ClassifierConfig, original_ratio: float
+) -> OutputCandidate | None:
+    """직접 지정한 비트레이트 맞춤의 출력 후보
+
+    - 설정 스위치와 무관하게 비트레이트 맞춤 경로가 고르는 규격과 연속 배율 후보 중 화소 수가 가장 작은 것을 씀
+    - 후보가 없으면 None이며 호출부가 자동 판정으로 넘어감
+    - 직접 지정이므로 사유를 MANUAL로 바꿔 절약 선별과 이미 인코딩 보호를 지나게 함
+    """
+    fit_tier = _select_bitrate_fit_tier(vid, config, original_ratio, ignore_setting=True)
+    if fit_tier is None:
+        return None
+    candidates = _bitrate_fit_candidates(vid, config, fit_tier, original_ratio)
+    if not candidates:
+        return None
+    return replace(min(candidates, key=lambda item: item.pixels), reason=DownscaleReason.MANUAL)
+
+
+def has_bitrate_fit_candidate(
+    vid: VideoProps, config: ClassifierConfig, original_ratio: float
+) -> bool:
+    """설정 스위치와 관계없이 이 영상에 비트레이트 맞춤 축소 후보가 있는지 판정
+
+    - 메뉴 활성 상태가 임계값을 다시 계산하지 않도록 직접 지정 경로와 같은 함수를 씀
+    """
+    return _manual_bitrate_fit_candidate(vid, config, original_ratio) is not None
+
+
 def select_output_candidate(
     vid: VideoProps,
     config: ClassifierConfig,
@@ -149,6 +183,7 @@ def select_output_candidate(
     """직접 지정, 최대 해상도, 화질 분석 축소, 비트레이트 맞춤 후보 중 가장 작은 출력을 고르고 후보가 없으면 None
 
     - 직접 지정이 있으면 그것만 사용하며, 축소 안 함은 다른 후보도 적용하지 않음
+    - 비트레이트 맞춤 직접 지정은 설정 스위치와 무관한 비트레이트 맞춤 후보만 쓰고, 후보가 없으면 자동 판정과 같이 판정
     - 규격 키가 아닌 직접 지정 값과 의미 없는 축소 후보는 없는 것으로 봄
     - 후보는 모두 실제 출력 크기를 담고, 출력 화소 수가 가장 작은 것을 쓰며 같은 크기면
       최대 해상도, 화질 분석 축소, 비트레이트 맞춤 순으로 사유를 정함
@@ -164,6 +199,10 @@ def select_output_candidate(
         return OutputCandidate(
             tier, DownscaleReason.MANUAL, calc_scaled_dimensions(vid.width, vid.height, tier)
         )
+    if manual_target == BITRATE_FIT_KEY:
+        fit_candidate = _manual_bitrate_fit_candidate(vid, config, original_ratio)
+        if fit_candidate is not None:
+            return fit_candidate
     candidates: list[OutputCandidate] = []
     max_tier = RESOLUTION_TIER_BY_KEY.get(config.encode.max_resolution_tier)
     # - 상한 후보는 설정된 기준의 상한만 넘을 때 만들고, 미세 축소 가드는 resolve가 판정

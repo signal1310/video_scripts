@@ -36,6 +36,13 @@ class TestManualTargetTable(unittest.TestCase):
         self.store.write_manual_targets({"C:/b": {"y.mp4": "keep"}})
         self.assertEqual(self.store.read_manual_targets({}), {"C:/b": {"y.mp4": "keep"}})
 
+    def test_bitrate_fit_designation_roundtrips_through_the_store(self) -> None:
+        """비트레이트 맞춤 직접 지정이 전용 테이블에 저장한 뒤 그대로 읽히는지 검증"""
+        self.store.read_manual_targets({})
+        saved = {"C:/work": {"a.mp4": "bitrate_fit"}}
+        self.store.write_manual_targets(saved)
+        self.assertEqual(self.store.read_manual_targets({}), saved)
+
     def test_clearing_analysis_cache_keeps_manual_targets(self) -> None:
         """분석 캐시를 비워도 직접 지정은 남아 있음을 검증"""
         self.store.read_manual_targets({})

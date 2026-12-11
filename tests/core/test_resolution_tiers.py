@@ -4,6 +4,7 @@ import unittest
 from src.core.config import BitrateModelConfig, CodecWeightsConfig
 from src.core.evaluation import quality_metrics
 from src.core.resolution_tiers import (
+    BITRATE_FIT_KEY,
     DEFAULT_MAX_RESOLUTION_BASIS,
     DEFAULT_SCALE_ALGORITHM,
     ENCODE_DESIGNATION_KEY,
@@ -345,13 +346,18 @@ class TestCopyManualTargets(unittest.TestCase):
 
 
 class TestManualTargetValidation(unittest.TestCase):
-    """영상별 직접 지정 값 판별이 규격, 축소 안 함, 인코딩 지정, 인코딩 제외를 모두 받는지 검증"""
+    """영상별 직접 지정 값 판별이 규격, 축소 안 함, 비트레이트 맞춤, 인코딩 지정, 인코딩 제외를 모두 받는지 검증"""
 
     def test_valid_values_cover_tiers_and_special_keys(self) -> None:
         for tier in RESOLUTION_TIERS:
             with self.subTest(value=tier.key):
                 self.assertTrue(is_valid_manual_target(tier.key))
-        for value in (KEEP_RESOLUTION_KEY, ENCODE_DESIGNATION_KEY, ENCODE_EXCLUDE_KEY):
+        for value in (
+            KEEP_RESOLUTION_KEY,
+            BITRATE_FIT_KEY,
+            ENCODE_DESIGNATION_KEY,
+            ENCODE_EXCLUDE_KEY,
+        ):
             with self.subTest(value=value):
                 self.assertTrue(is_valid_manual_target(value))
 

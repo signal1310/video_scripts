@@ -6,11 +6,13 @@ from src.core.config import ClassifierConfig, EncodeConfig, ThresholdsConfig
 from src.core.evaluation import quality_metrics
 from src.core.evaluation.downscale_resolver import (
     OutputCandidate,
+    has_bitrate_fit_candidate,
     resolve_downscale,
     select_output_candidate,
 )
 from src.core.models import DownscaleSkipReason, VideoProps
 from src.core.resolution_tiers import (
+    BITRATE_FIT_KEY,
     ENCODE_DESIGNATION_KEY,
     ENCODE_EXCLUDE_KEY,
     KEEP_RESOLUTION_KEY,
@@ -37,12 +39,18 @@ def _source_ratio(vid: VideoProps, cfg: ClassifierConfig) -> float:
 
 
 def _downscale_cfg(
-    tier: str = "none", *, basis: str = "short_side", **thresholds: float
+    tier: str = "none",
+    *,
+    basis: str = "short_side",
+    auto_fit: bool = True,
+    **thresholds: float,
 ) -> ClassifierConfig:
     """최대 해상도와 기준, 비트레이트 맞춤만 지정한 설정 생성"""
     return ClassifierConfig(
         encode=EncodeConfig(
-            max_resolution_tier=tier, max_resolution_basis=basis, auto_downscale_by_bitrate=True
+            max_resolution_tier=tier,
+            max_resolution_basis=basis,
+            auto_downscale_by_bitrate=auto_fit,
         ),
         thresholds=ThresholdsConfig(**thresholds),
     )
@@ -84,6 +92,46 @@ class TestSelectOutputCandidate(unittest.TestCase):
         self.assertEqual(candidate.reason, DownscaleReason.MANUAL)
         self.assertEqual(candidate.output_size, (640, 360))
         self.assertFalse(candidate.continuous)
+
+    def test_bitrate_fit_designation_uses_the_fit_path_with_setting_off(self) -> None:
+        """설정이 꺼져 있어도 비트레이트 맞춤 지정은 설정이 켜진 자동 판정과 같은 출력 크기를 직접 지정 사유로 씀"""
+        vid = _vid(1200, 1920, 1080)
+        auto = select_output_candidate(vid, _downscale_cfg(), _source_ratio(vid, _downscale_cfg()))
+        assert auto is not None
+        cfg_off = _downscale_cfg(auto_fit=False)
+        candidate = select_output_candidate(
+            vid, cfg_off, _source_ratio(vid, cfg_off), BITRATE_FIT_KEY
+        )
+        assert candidate is not None
+        self.assertEqual(candidate.output_size, auto.output_size)
+        self.assertEqual(candidate.output_size, (1276, 716))
+        self.assertTrue(candidate.continuous)
+        self.assertEqual(candidate.reason, DownscaleReason.MANUAL)
+
+    def test_bitrate_fit_designation_without_candidate_falls_back_to_auto(self) -> None:
+        """비트레이트 맞춤 후보가 없으면 직접 지정은 자동 판정과 같은 후보를 씀"""
+        vid = _vid(9000, 3840, 2160)
+        cfg = _downscale_cfg("720p", auto_fit=False)
+        ratio = _source_ratio(vid, cfg)
+        designated = select_output_candidate(vid, cfg, ratio, BITRATE_FIT_KEY)
+        automatic = select_output_candidate(vid, cfg, ratio)
+        self.assertEqual(designated, automatic)
+        assert designated is not None
+        self.assertEqual(designated.reason, DownscaleReason.MAX_RESOLUTION)
+
+    def test_bitrate_fit_designation_without_any_candidate_returns_none(self) -> None:
+        """저화질이 아니고 다른 후보도 없으면 직접 지정도 후보를 만들지 않음"""
+        vid = _vid(9000, 1920, 1080)
+        cfg = _downscale_cfg(auto_fit=False)
+        self.assertIsNone(select_output_candidate(vid, cfg, _source_ratio(vid, cfg), BITRATE_FIT_KEY))
+
+    def test_has_bitrate_fit_candidate_ignores_the_setting(self) -> None:
+        """후보 유무 판정은 설정 스위치와 관계없이 저화질 원본에서 참"""
+        low = _vid(1200, 1920, 1080)
+        high = _vid(9000, 1920, 1080)
+        cfg_off = _downscale_cfg(auto_fit=False)
+        self.assertTrue(has_bitrate_fit_candidate(low, cfg_off, _source_ratio(low, cfg_off)))
+        self.assertFalse(has_bitrate_fit_candidate(high, cfg_off, _source_ratio(high, cfg_off)))
 
     def test_basis_decides_the_max_resolution_size(self) -> None:
         """같은 원본이라도 최대 해상도 기준에 따라 후보 크기가 달라지고 짧은 변 기준은 상한 안으로 봄"""

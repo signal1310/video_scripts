@@ -64,6 +64,69 @@ class ManualTargetMenuTests(unittest.TestCase):
         self.assertTrue(options["1080p"].enabled)
         self.assertTrue(options["720p"].enabled)
 
+    def test_bitrate_fit_option_follows_keep_and_needs_a_candidate(self) -> None:
+        """비트레이트 맞춤 항목이 축소 안 함 바로 뒤에 있고, 후보가 있는 선택 행에서만 활성화되는지 검증"""
+        from src.core.resolution_tiers import BITRATE_FIT_KEY
+        from src.gui.menus.manual_target_menu import (
+            MANUAL_TARGET_BITRATE_FIT_LABEL,
+            MANUAL_TARGET_BITRATE_FIT_NONE_TIP,
+            MANUAL_TARGET_BITRATE_FIT_TIP,
+        )
+
+        options = build_manual_target_options([make_eval()])
+        self.assertEqual(options[4].value, BITRATE_FIT_KEY)
+        self.assertEqual(options[4].label, MANUAL_TARGET_BITRATE_FIT_LABEL)
+        self.assertFalse(options[4].enabled)
+        self.assertFalse(options[4].checked)
+        self.assertEqual(options[4].tooltip, MANUAL_TARGET_BITRATE_FIT_NONE_TIP)
+
+        candidate = make_eval(bitrate_fit_available=True)
+        option = build_manual_target_options([candidate])[4]
+        self.assertTrue(option.enabled)
+        self.assertEqual(option.tooltip, MANUAL_TARGET_BITRATE_FIT_TIP)
+
+        mixed = build_manual_target_options([make_eval(), candidate])[4]
+        self.assertTrue(mixed.enabled)
+        self.assertFalse(mixed.checked)
+
+        designated = make_eval(
+            manual_target=BITRATE_FIT_KEY, bitrate_fit_available=True
+        )
+        self.assertTrue(build_manual_target_options([designated])[4].checked)
+        self.assertFalse(build_manual_target_options([designated, make_eval()])[4].checked)
+        self.assertEqual(manual_target_label(BITRATE_FIT_KEY), MANUAL_TARGET_BITRATE_FIT_LABEL)
+        self.assertEqual(manual_target_action_id(BITRATE_FIT_KEY), "manual_target.bitrate_fit")
+
+    def test_blocked_rows_keep_the_existing_exception_text_for_bitrate_fit(self) -> None:
+        """보존 대상만 선택하면 비트레이트 맞춤 항목도 기존 예외, HDR 사유로 비활성화되는지 검증"""
+        from src.gui.menus.manual_target_menu import _HDR_BLOCK_TEXT
+
+        hdr = make_eval(
+            video=make_video(filename="hdr.mp4"),
+            smart_action=SmartAction.PASS_HDR,
+            bitrate_fit_available=True,
+        )
+        self.assertEqual(build_manual_target_options([hdr])[4].tooltip, _HDR_BLOCK_TEXT)
+
+    def test_bitrate_fit_shortcut_spec_has_no_default_key(self) -> None:
+        """비트레이트 맞춤 명령이 출력 해상도 지정 그룹에 기본 키 없이 등록되는지 검증"""
+        from src.core.settings.shortcuts import DEFAULT_SHORTCUTS, SHORTCUT_SPEC_BY_ID
+
+        spec = SHORTCUT_SPEC_BY_ID["manual_target.bitrate_fit"]
+        self.assertEqual(spec.group_key, "manual_target")
+        self.assertEqual(spec.label, "출력 해상도 지정: 비트레이트 맞춤")
+        self.assertEqual(DEFAULT_SHORTCUTS["manual_target.bitrate_fit"], "")
+
+    def test_fill_adds_the_bitrate_fit_entry_after_keep(self) -> None:
+        """공유 메뉴 구성에 비트레이트 맞춤 항목이 축소 안 함과 규격 사이에 들어가는지 검증"""
+        from src.gui.menus.manual_target_menu import MANUAL_TARGET_BITRATE_FIT_LABEL
+
+        menu = QMenu()
+        self.addCleanup(menu.deleteLater)
+        fill_manual_target_menu(menu, [make_eval(bitrate_fit_available=True)], lambda _value: None)
+        texts = [action.text() for action in menu.actions() if not action.isSeparator()]
+        self.assertEqual(texts[4], MANUAL_TARGET_BITRATE_FIT_LABEL)
+
     def test_action_ids_and_menu_text(self) -> None:
         self.assertEqual(manual_target_action_id(None), "manual_target.auto")
         self.assertEqual(manual_target_action_id("keep"), "manual_target.keep")
@@ -198,6 +261,26 @@ class ManualTargetMenuTests(unittest.TestCase):
         self.assertNotIn(ENCODE_EXCLUDE_LABEL, texts)
         checked = [
             a.text().split("\t")[0] for a in compare_menu.actions() if a.isChecked()
+        ]
+        self.assertEqual(checked, [MANUAL_TARGET_AUTO_LABEL])
+
+    def test_fill_hides_the_bitrate_fit_item_when_requested(self) -> None:
+        """고정 규격만 보이는 메뉴에서는 비트레이트 맞춤 항목을 빼고 그 값으로 지정된 행을 자동으로 보는지 검증"""
+        from src.core.resolution_tiers import BITRATE_FIT_KEY
+        from src.gui.menus.manual_target_menu import MANUAL_TARGET_BITRATE_FIT_LABEL
+
+        menu = QMenu()
+        self.addCleanup(menu.deleteLater)
+        fill_manual_target_menu(
+            menu,
+            [make_eval(manual_target=BITRATE_FIT_KEY, bitrate_fit_available=True)],
+            lambda _value: None,
+            hide_bitrate_fit=True,
+        )
+        texts = [action.text().split("\t")[0] for action in menu.actions() if not action.isSeparator()]
+        self.assertNotIn(MANUAL_TARGET_BITRATE_FIT_LABEL, texts)
+        checked = [
+            action.text().split("\t")[0] for action in menu.actions() if action.isChecked()
         ]
         self.assertEqual(checked, [MANUAL_TARGET_AUTO_LABEL])
 

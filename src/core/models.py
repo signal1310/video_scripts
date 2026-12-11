@@ -162,8 +162,10 @@ class VideoEvaluation:
     downscale_skip_reason: DownscaleSkipReason | None = None
     # - 규격 박스가 아닌 연속 배율(결정 5)로 정한 출력 크기면 참. 인코딩 인자가 규격명 대신 정확한 크기를 씀
     downscale_continuous: bool = False
-    # - 영상별 직접 지정 값(규격 키 또는 축소 안 함), 자동 판정이면 None. 판정이 아닌 표시(체크 표시, 툴팁)에만 사용
+    # - 영상별 직접 지정 값(규격 키, 축소 안 함, 비트레이트 맞춤, 인코딩 지정, 인코딩 제외), 자동 판정이면 None. 판정이 아닌 표시(체크 표시, 툴팁)에만 사용
     manual_target: str | None = None
+    # - 설정 스위치와 관계없이 비트레이트 맞춤 축소 후보가 있는지. 출력 해상도 지정 메뉴의 항목 활성 상태에 씀
+    bitrate_fit_available: bool = False
     # - 잘라내기 확정 영상의 활성 화면. 원본 전체 프레임을 그대로 쓰면 None
     active_frame: ActiveFrame | None = None
     # - 사용자 지정 활성 화면이 잘라내기에 적용된 영상인지. 게이트 목적(변환 우선) 판정에 씀

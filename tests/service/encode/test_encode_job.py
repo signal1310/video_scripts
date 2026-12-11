@@ -22,7 +22,7 @@ from src.core.quality_target import (
     encoder_size_factor,
 )
 from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY, build_output_scale_expression
-from src.core.smart_action import SmartAction
+from src.core.smart_action import DownscaleReason, SmartAction
 from src.service.encode.encode_history import EncodeHistory
 from src.service.encode.encode_job import (
     EncodeJob,
@@ -246,6 +246,30 @@ class TestEncodeJobSerialization(unittest.TestCase):
         self.assertTrue(job.manual_downscale)
         self.assertEqual(job.downscale_decision, "")
         self.assertIsNotNone(job.original_target_kbps)
+
+    def test_bitrate_fit_designation_sets_the_manual_flag_only_when_it_downscales(self) -> None:
+        """비트레이트 맞춤 직접 지정은 실제 축소 판정일 때만 직접 축소로 남기고, 자동으로 처리된 행은 막지 않음"""
+        tier = RESOLUTION_TIER_BY_KEY["1080p"]
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "clip.mp4"), "wb") as handle:
+                handle.write(b"video")
+            downscaled = make_eval(
+                make_video(filename="clip.mp4", width=3840, height=2160),
+                smart_action=SmartAction.ENCODE_DOWNSCALE,
+                target_tier=tier,
+                target_width=1920,
+                target_height=1080,
+                manual_target="bitrate_fit",
+                downscale_reason=DownscaleReason.MANUAL,
+            )
+            fallback = make_eval(
+                make_video(filename="clip.mp4", width=3840, height=2160),
+                manual_target="bitrate_fit",
+            )
+            downscaled_job = jobs_from_evaluations([downscaled], tmp)[0]
+            fallback_job = jobs_from_evaluations([fallback], tmp)[0]
+        self.assertTrue(downscaled_job.manual_downscale)
+        self.assertFalse(fallback_job.manual_downscale)
 
     def test_original_quality_survives_jobs_from_evaluations_and_json(self) -> None:
         """축소 후보가 출력 품질값을 덮어써도 축소 전 보호 품질값이 작업과 JSON 왕복에 남는지 검증"""

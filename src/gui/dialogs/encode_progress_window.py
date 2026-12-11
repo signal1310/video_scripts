@@ -306,6 +306,8 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         self._phases = {}
         self._item_rates = {}
         self._batch_rate = RateWindow()
+        # - 배치마다 경과 시간이 0에서 다시 시작하므로 추적 주기도 새로 셈
+        self._remaining_trace = RemainingTrace()
         self._overall_fraction = None
         self._encode_started_at = None
         self._maxrates = {path: job.maxrate_kbps for path, job in self._jobs.items()}
@@ -857,8 +859,9 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         """화면이 보여 주는 남은 시간 추정을 5초에 한 번 추적 로그로 남김
 
         - 경과, 진행 비율, 배치 속도와 실행 중 영상별 속도, 남은 초를 함께 적어 추정치와 실제 소요를 비교하게 함
+        - 배치가 끝나면 경과와 남은 시간이 고정이라 같은 줄만 되풀이되므로 남기지 않음
         """
-        if self._batch_id <= 0:
+        if self._finished or self._batch_id <= 0:
             return
         now = self._now()
         items = {

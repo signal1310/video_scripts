@@ -1,6 +1,7 @@
 """인코딩 진행 창이 작업 카드, 조작 신호, 중지 확인, 결과 목록, 닫기 숨김을 올바르게 다루는지 검증"""
 
 import dataclasses
+import logging
 import os
 import tempfile
 import unittest
@@ -72,6 +73,18 @@ _TALL_HEIGHT_PX: int = 700
 _TALLER_HEIGHT_PX: int = 1100
 # - 카드 테두리와 여백은 스타일시트가 그리므로 권장 크기에 몇 픽셀 여유를 둠
 _CARD_FRAME_ALLOWANCE_PX: int = 2
+
+
+class _TraceLogCapture(logging.Handler):
+    """추적 로거의 기록을 목록으로 모으는 테스트용 핸들러"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """기록 하나의 완성된 문구를 보관"""
+        self.messages.append(record.getMessage())
 
 
 class _FakeController(QObject):
@@ -313,6 +326,41 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertIn("v1_rate=", lines[0])
         self.assertIn("v1_remain=", lines[0])
         self.assertIn("sec=20.00", lines[1])
+
+    def test_second_batch_on_the_same_window_traces_remaining_time_again(self) -> None:
+        """같은 창에서 새 배치를 시작하면 경과 시간이 앞 배치보다 짧아도 남은 시간 줄을 새로 남김"""
+        self._start_running()
+        captured = self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG")
+        with captured as logs:
+            self._feed_progress(self.job_path, 60.0, 10.0)
+            self.window.start_batch(
+                self.jobs,
+                BatchInfo(total=1, single_panel=False, encoder_label="HEVC NVENC", batch_id=2),
+            )
+        lines = [record.getMessage() for record in logs.records if "stage=remaining" in record.getMessage()]
+        self.assertTrue(any('b=1 v="-" stage=remaining' in line for line in lines))
+        second = [line for line in lines if 'b=2 v="-" stage=remaining' in line]
+        self.assertTrue(second)
+        self.assertNotIn("sec=60.00", second[0])
+
+    def test_finished_batch_stops_writing_remaining_time_lines(self) -> None:
+        """배치가 끝난 뒤에는 갱신 타이머가 돌아도 같은 남은 시간 줄을 되풀이하지 않음"""
+        self._start_running()
+        self._feed_progress(self.job_path, 10.0, 10.0)
+        self.controller.batch_finished.emit(object())
+        capture = _TraceLogCapture()
+        trace_logger = logging.getLogger(TRACE_LOGGER_NAME)
+        trace_logger.addHandler(capture)
+        level = trace_logger.level
+        trace_logger.setLevel(logging.DEBUG)
+        try:
+            for at_sec in (20.0, 30.0, 40.0, 50.0):
+                with mock.patch.object(self.window, "_now", return_value=at_sec):
+                    self.window._refresh_all()
+        finally:
+            trace_logger.setLevel(level)
+            trace_logger.removeHandler(capture)
+        self.assertEqual([message for message in capture.messages if "stage=remaining" in message], [])
 
     def test_overall_bar_is_full_only_after_the_batch_finishes(self) -> None:
         """길이 가중 막대는 끝나기 직전까지 100 아래에서 오르고, 배치가 끝나야 정확히 100이 됨"""

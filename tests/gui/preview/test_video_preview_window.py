@@ -1305,7 +1305,7 @@ class SingleWindowCompareTests(GuiTestCase):
             step_compare.assert_called_once_with(-1)
         window._modes.rate_changed.emit(1.5)
         self.assertEqual(window._controls._playback_rate, 1.5)
-        self.assertTrue(window._controls._rate_actions[1.5].isChecked())
+        self.assertEqual(window._controls._rate_menu.current_value(), 1.5)
 
 
 class MinimizeLifecycleTests(GuiTestCase):

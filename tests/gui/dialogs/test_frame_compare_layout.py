@@ -168,7 +168,14 @@ class TimelineTests(GuiTestCase):
         toggle.click()
         mute.click()
         fullscreen.click()
-        timeline._rate_actions[2.0].trigger()
+        rate_menu = timeline._rate_menu
+        choices = rate_menu.list_widget
+        row = next(
+            row
+            for row in range(choices.count())
+            if (item := choices.item(row)) is not None and item.text() == "2배"
+        )
+        rate_menu.activate_row(row)
         volume = timeline.findChild(QSlider, "PreviewVolumeSlider")
         assert volume is not None
         volume.setValue(40)

@@ -7,7 +7,6 @@ from src.gui.constants import (
     CORNER_RADIUS_SMALLEST_PX,
     FOLDER_NAME_FONT_PT,
     FOLDER_NAME_PAD_X_PX,
-    ROW_GROUP_SELECTED_NAME_WEIGHT,
 )
 from src.gui.styles.palettes import ThemePalette
 
@@ -410,7 +409,10 @@ QWidget#RowGroupMenuRow {{
     border-radius: {CORNER_RADIUS_SMALL_PX}px;
 }}
 QWidget#RowGroupMenuRow[highlighted="true"] {{
-    background-color: {p.bg_selected};
+    background-color: {p.bg_hover};
+}}
+QWidget#RowGroupMenuRow[checked="true"] {{
+    background-color: {p.bg_hover};
 }}
 QLabel#RowGroupMenuName {{
     background-color: transparent;
@@ -419,9 +421,5 @@ QLabel#RowGroupMenuName {{
 }}
 QWidget#RowGroupMenuRow:disabled QLabel#RowGroupMenuName {{
     color: {p.text_muted};
-}}
-QWidget#RowGroupMenuRow QLabel#RowGroupMenuName[rowSelected="true"] {{
-    color: {p.accent_blue};
-    font-weight: {ROW_GROUP_SELECTED_NAME_WEIGHT};
 }}
 """

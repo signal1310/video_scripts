@@ -14,7 +14,7 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QEvent, QModelIndex, QPoint, QPointF, Qt
-from PyQt6.QtGui import QAction, QKeyEvent, QMouseEvent, QWheelEvent
+from PyQt6.QtGui import QKeyEvent, QMouseEvent, QWheelEvent
 from PyQt6.QtMultimedia import QMediaPlayer
 from PyQt6.QtWidgets import QApplication, QComboBox, QLabel, QLineEdit, QSlider, QToolButton, QWidget
 
@@ -47,6 +47,7 @@ from src.gui.preview.video_preview_controls import PlaybackControls, format_play
 from src.gui.preview.video_preview_overlay import PreviewInfoOverlay, PreviewToast
 from src.gui.preview.video_preview_window import VideoPreviewWindow
 from src.gui.table.video_table_view import VideoTableView
+from src.gui.widgets.choice_menu import ChoiceListMenu
 from src.gui.widgets.floating_popup import FloatingPopupFrame
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import GuiTestCase, real_media_playback, release_key, release_modifier_keys
@@ -784,22 +785,37 @@ class PlaybackRateAndLargeSeekTests(GuiTestCase):
         self.button: QToolButton = button
         self.player: QMediaPlayer = player
 
-    def _rate_actions(self) -> list[QAction]:
+    def _rate_menu(self) -> ChoiceListMenu:
         menu = self.button.menu()
-        assert menu is not None
-        return menu.actions()
+        assert isinstance(menu, ChoiceListMenu)
+        return menu
+
+    def _rate_labels(self) -> list[str]:
+        choices = self._rate_menu().list_widget
+        labels: list[str] = []
+        for row in range(choices.count()):
+            item = choices.item(row)
+            assert item is not None
+            labels.append(item.text())
+        return labels
 
     def _choose(self, rate: float) -> None:
         label = f"{rate:g}배"
-        action = next(action for action in self._rate_actions() if action.text() == label)
-        action.trigger()
+        menu = self._rate_menu()
+        choices = menu.list_widget
+        row = next(
+            row
+            for row in range(choices.count())
+            if (item := choices.item(row)) is not None and item.text() == label
+        )
+        menu.activate_row(row)
 
     def test_rates_follow_the_requested_steps_up_to_eight_times(self) -> None:
         expected = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
         expected += [3.0 + 0.5 * step for step in range(1, 11)]
         self.assertEqual(list(VALID_PREVIEW_PLAYBACK_RATES), expected)
         self.assertEqual(VALID_PREVIEW_PLAYBACK_RATES[-1], 8.0)
-        labels = [action.text() for action in self._rate_actions()]
+        labels = self._rate_labels()
         self.assertEqual(labels[0], "0.25배")
         self.assertEqual(labels[3], "1배")
         self.assertEqual(labels[-1], "8배")
@@ -818,9 +834,9 @@ class PlaybackRateAndLargeSeekTests(GuiTestCase):
         player = window.findChild(QMediaPlayer)
         assert button is not None and button.menu() is not None and player is not None
         menu = button.menu()
-        assert menu is not None
-        checked = [action.text() for action in menu.actions() if action.isChecked()]
-        self.assertEqual(checked, ["1.75배"])
+        assert isinstance(menu, ChoiceListMenu)
+        self.assertEqual(menu.current_value(), 1.75)
+        self.assertEqual(menu.list_widget.chosen_row, 6)
         self.assertEqual(player.playbackRate(), 1.75)
 
     def test_rate_survives_loading_another_video(self) -> None:

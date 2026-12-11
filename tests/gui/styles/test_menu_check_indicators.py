@@ -19,11 +19,10 @@ from src.gui.menus.menu_analysis import build_analysis_menu
 from src.gui.menus.menu_base import MenuContext
 from src.gui.menus.menu_view import build_view_menu
 from src.gui.menus.scale_algorithm_menu import fill_scale_algorithm_menu
-from src.gui.preview.video_preview_controls import PlaybackControls
 from src.gui.styles.menu_indicators import (
     MENU_ICON_CANVAS_PX,
     apply_menu_check_indicators,
-    check_marker_rect,
+    dropdown_choice_bar_rect,
 )
 from src.gui.styles.palettes import DARK_PALETTE
 from tests._factories import make_eval
@@ -70,7 +69,7 @@ class CheckableMenuAuditTests(unittest.TestCase):
     ) -> None:
         """메뉴에 담긴 액션이 체크 가능하고 체크된 상태이며 체크 표시가 있는지 검증
 
-        - 버튼 드롭다운은 아이콘 칸 대신 오른쪽 끝에 체크 표시를 그림
+        - 버튼 드롭다운은 아이콘 칸 대신 고른 값 행의 왼쪽에 막대를 그림
         """
         self.assertIn(action, menu.actions(), label)
         self.assertTrue(action.isCheckable(), label)
@@ -78,10 +77,10 @@ class CheckableMenuAuditTests(unittest.TestCase):
         apply_menu_check_indicators(menu, DARK_PALETTE)
         if dropdown:
             self.assertTrue(action.icon().isNull(), label)
-            marker = check_marker_rect(menu, action)
-            assert marker is not None, label
-            self.assertGreater(
-                marker.center().x(), menu.actionGeometry(action).center().x(), label
+            bar = dropdown_choice_bar_rect(menu, action)
+            assert bar is not None, label
+            self.assertLess(
+                bar.center().x(), menu.actionGeometry(action).center().x(), label
             )
             return
         self.assertFalse(action.icon().isNull(), label)
@@ -144,8 +143,11 @@ class CheckableMenuAuditTests(unittest.TestCase):
         action = next(a for a in menu.actions() if a.isCheckable())
         self._assert_checked_action(menu, action, "표시할 열")
 
-    def test_scale_algorithm_and_rate_items_are_marked(self) -> None:
-        """크기 조절 방식, 재생 배속 항목이 체크 상태로 표시되는지 검증"""
+    def test_scale_algorithm_items_are_marked(self) -> None:
+        """크기 조절 방식 항목이 체크 상태로 표시되는지 검증
+
+        - 재생 배속은 스크롤 목록 메뉴라 목록 행 델리게이트가 막대를 그리고 `test_choice_menu`가 검증함
+        """
         menu = QMenu()
         self.addCleanup(menu.close)
         fill_scale_algorithm_menu(
@@ -157,17 +159,6 @@ class CheckableMenuAuditTests(unittest.TestCase):
         scale_action = next(a for a in menu.actions() if a.isCheckable())
         scale_action.setChecked(True)
         self._assert_checked_action(menu, scale_action, "크기 조절 방식")
-
-        controls = PlaybackControls()
-        self.addCleanup(controls.deleteLater)
-        rate_menu = controls.findChild(QMenu)
-        assert rate_menu is not None
-        rate_action = next(a for a in rate_menu.actions() if a.isCheckable())
-        rate_action.setChecked(True)
-        # - 재생 배속은 버튼이 여는 드롭다운이라 오른쪽 체크 표시 자리를 확인하려면 표시가 필요
-        rate_menu.popup(controls.mapToGlobal(controls.rect().bottomLeft()))
-        _APP.processEvents()
-        self._assert_checked_action(rate_menu, rate_action, "재생 배속", dropdown=True)
 
     def test_menu_bar_selection_items_are_marked(self) -> None:
         """메인 메뉴 막대의 직접 지정 항목이 체크 상태로 표시되는지 검증"""
@@ -188,14 +179,15 @@ class CheckableMenuAuditTests(unittest.TestCase):
 
 
 class CustomDrawnMenuNoteTests(unittest.TestCase):
-    """커스텀 그리기 메뉴가 QSS 대신 직접 체크 표시를 그리는지 기록하는 테스트
+    """커스텀 그리기 메뉴가 QSS 대신 직접 고른 값 막대를 그리는지 기록하는 테스트
 
-    - `row_group_menu`는 `QWidgetAction`의 기본 위젯이 체크 아이콘을 직접 그림
+    - `row_group_menu`는 `QWidgetAction`의 기본 위젯이 막대를 직접 그림
     - `filter_bar` 팝업의 프리셋 항목은 일반 QAction이라 앱 공통 QMenu 규칙을 그대로 씀
     """
 
-    def test_row_group_menu_draws_its_own_check_icon(self) -> None:
-        """묶기 메뉴 행이 QSS와 무관하게 자체 체크 아이콘을 갱신하는지 검증"""
+    def test_row_group_menu_draws_its_own_choice_bar(self) -> None:
+        """묶기 메뉴 행이 QSS와 무관하게 자체 막대를 그리는지 검증"""
         from src.gui.widgets.row_group_menu import RowGroupMenuRow
 
-        self.assertTrue(hasattr(RowGroupMenuRow, "_refresh_check"))
+        self.assertTrue(hasattr(RowGroupMenuRow, "paintEvent"))
+        self.assertFalse(hasattr(RowGroupMenuRow, "_refresh_check"))

@@ -10,11 +10,12 @@ from collections.abc import Callable
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QPoint, Qt
-from PyQt6.QtGui import QAction, QColor
+from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QLabel, QMenu, QPushButton, QWidget
 
-from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
+from src.gui.styles.choice_marker import choice_bar_rect
+from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE, ThemePalette
 from src.gui.styles.stylesheet import build_stylesheet
 from src.gui.widgets.filter_bar import FilterTuningBar
 from src.gui.widgets.filter_bar_chips import FilterBarCountBadge
@@ -39,13 +40,22 @@ _send_key_click: Callable[..., None] = QTest.keyClick
 _send_mouse_click: Callable[..., None] = QTest.mouseClick
 
 
-def _check_label(action: QAction) -> QLabel:
-    """행 안의 체크 표시 자리 라벨을 반환"""
-    row = row_group_action_row(action)
-    assert row is not None
-    label = row.findChild(QLabel, "RowGroupMenuCheck")
-    assert label is not None
-    return label
+def _bar_accent_count(row: RowGroupMenuRow) -> int:
+    """행 왼쪽 막대 자리에서 팔레트 `Accent` 색 픽셀 수를 셈"""
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    accent = app.palette().color(QPalette.ColorRole.Accent)
+    image = row.grab().toImage()
+    bar = choice_bar_rect(row.rect())
+    return sum(
+        1
+        for x in range(bar.left(), bar.right() + 1)
+        for y in range(bar.top(), bar.bottom() + 1)
+        if abs(image.pixelColor(x, y).red() - accent.red()) < 12
+        and abs(image.pixelColor(x, y).green() - accent.green()) < 12
+        and abs(image.pixelColor(x, y).blue() - accent.blue()) < 12
+        and image.pixelColor(x, y).alpha() > 100
+    )
 
 
 def _tail_slot(row: RowGroupMenuRow) -> QWidget:
@@ -71,10 +81,10 @@ def _row_top_center_color(row: RowGroupMenuRow) -> QColor:
 class TestRowGroupMenuRow(GuiTestCase):
     """묶기 메뉴 행이 이름과 오른쪽 알약만 그리고 체크, 강조, 테마를 따르는지 검증"""
 
-    def _menu(self) -> QMenu:
+    def _menu(self, palette: ThemePalette = DARK_PALETTE) -> QMenu:
         """스타일시트를 적용한 빈 메뉴를 만들어 정리를 등록하고 반환"""
         menu = QMenu()
-        menu.setStyleSheet(build_stylesheet(DARK_PALETTE))
+        menu.setStyleSheet(build_stylesheet(palette))
         self.addCleanup(menu.close)
         return menu
 
@@ -138,8 +148,8 @@ class TestRowGroupMenuRow(GuiTestCase):
         # - 행 폭이 같으므로 이름 길이와 관계없이 알약이 같은 자리에 붙음
         self.assertEqual(short_row.badge.x(), long_row.badge.x())
 
-    def test_selected_row_shows_the_check_instead_of_the_count(self) -> None:
-        """선택한 행은 오른쪽 슬롯에 체크 표시를 보이고 개수 알약을 숨기는지 검증"""
+    def test_checked_row_shows_the_bar_and_its_count_pill(self) -> None:
+        """선택한 행이 왼쪽 막대와 개수 알약을 함께 보이는지 검증"""
         menu = self._menu()
         action = build_row_group_action(
             menu, RowGroupMenuEntry("폴더", "folder", count=5, checked=True), DARK_PALETTE
@@ -151,13 +161,12 @@ class TestRowGroupMenuRow(GuiTestCase):
         assert row is not None
 
         self.assertTrue(row.checked)
-        self.assertTrue(row.badge.isHidden())
+        self.assertFalse(row.badge.isHidden())
         self.assertEqual(row.badge.count, 5)
-        self.assertFalse(_check_label(action).isHidden())
-        self.assertFalse(_check_label(action).pixmap().isNull())
+        self.assertGreater(_bar_accent_count(row), 0)
 
-    def test_unselected_row_keeps_its_count_pill(self) -> None:
-        """선택하지 않은 행은 오른쪽 슬롯에 개수 알약을 그대로 보이는지 검증"""
+    def test_unchecked_row_keeps_its_count_pill_without_a_bar(self) -> None:
+        """선택하지 않은 행은 왼쪽 막대 없이 개수 알약만 보이는지 검증"""
         menu = self._menu()
         action = build_row_group_action(
             menu, RowGroupMenuEntry("코덱", "column:4", count=5), DARK_PALETTE
@@ -170,11 +179,11 @@ class TestRowGroupMenuRow(GuiTestCase):
 
         self.assertFalse(row.badge.isHidden())
         self.assertEqual(row.badge.count, 5)
-        self.assertTrue(_check_label(action).isHidden())
-        self.assertTrue(_check_label(action).pixmap().isNull())
+        self.assertFalse(row.checked)
+        self.assertEqual(_bar_accent_count(row), 0)
 
-    def test_selected_none_row_shows_the_check(self) -> None:
-        """개수가 없는 없음 행을 선택해도 오른쪽 슬롯에 체크 표시가 나오는지 검증"""
+    def test_checked_none_row_shows_the_bar_without_a_pill(self) -> None:
+        """개수가 없는 없음 행을 선택해도 왼쪽 막대를 보이고 알약은 숨기는지 검증"""
         menu = self._menu()
         action = build_row_group_action(
             menu, RowGroupMenuEntry("없음", "", checked=True), DARK_PALETTE
@@ -187,8 +196,7 @@ class TestRowGroupMenuRow(GuiTestCase):
 
         self.assertTrue(row.checked)
         self.assertTrue(row.badge.isHidden())
-        self.assertFalse(_check_label(action).isHidden())
-        self.assertFalse(_check_label(action).pixmap().isNull())
+        self.assertGreater(_bar_accent_count(row), 0)
         self.assertEqual(_tail_slot(row).width(), ROW_GROUP_TAIL_SLOT_PX)
 
     def test_menu_rows_share_the_widest_tail_slot(self) -> None:
@@ -213,11 +221,10 @@ class TestRowGroupMenuRow(GuiTestCase):
         self.assertGreater(widest, ROW_GROUP_TAIL_SLOT_PX)
         self.assertTrue(selected.checked)
         self.assertEqual(selected.tail_slot_width, widest)
-        # - 선택한 행의 체크 표시와 다른 행의 알약이 같은 세로줄에 놓임
-        check = _check_label(actions.options["folder"])
-        check_x = check.mapTo(selected, check.rect().center()).x()
+        # - 선택한 행의 알약과 다른 행의 알약이 같은 세로줄에 놓임
+        selected_pill_x = selected.badge.mapTo(selected, selected.badge.rect().center()).x()
         pill_x = wide.badge.mapTo(wide, wide.badge.rect().center()).x()
-        self.assertLessEqual(abs(check_x - pill_x), 1)
+        self.assertLessEqual(abs(selected_pill_x - pill_x), 1)
         self.assertEqual(wide.tail_slot_width, widest)
 
         selected.set_count(1280)
@@ -248,24 +255,27 @@ class TestRowGroupMenuRow(GuiTestCase):
         self.assertEqual(_tail_slot(option_row).width(), _tail_slot(command_row).width())
         self.assertTrue(command_row.badge.isHidden())
 
-    def test_checked_row_shows_a_check_icon(self) -> None:
-        """선택된 항목만 체크 아이콘을 그리고 선택이 풀리면 지우는지 검증"""
+    def test_checked_row_shows_a_bar_and_clears_it_when_unchecked(self) -> None:
+        """선택된 항목만 왼쪽 막대를 그리고 선택이 풀리면 지우는지 검증"""
         menu = self._menu()
         action = build_row_group_action(
             menu, RowGroupMenuEntry("폴더", "folder", checked=True), DARK_PALETTE
         )
         menu.addAction(action)
+        menu.show()
+        _APP.processEvents()
         row = row_group_action_row(action)
         assert row is not None
         self.assertTrue(row.checked)
-        self.assertFalse(_check_label(action).pixmap().isNull())
+        self.assertGreater(_bar_accent_count(row), 0)
 
         action.setChecked(False)
+        _APP.processEvents()
         self.assertFalse(row.checked)
-        self.assertTrue(_check_label(action).pixmap().isNull())
+        self.assertEqual(_bar_accent_count(row), 0)
 
-    def test_selection_change_moves_the_check_and_the_pill(self) -> None:
-        """선택이 옮겨 가면 체크 표시와 개수 알약이 서로 자리를 바꾸는지 검증"""
+    def test_selection_change_moves_the_bar_and_keeps_the_pill(self) -> None:
+        """선택이 옮겨 가면 막대도 옮겨 가고 각 행의 개수 알약은 그대로인지 검증"""
         menu = self._menu()
         first = build_row_group_action(
             menu, RowGroupMenuEntry("폴더", "folder", count=2, checked=True), DARK_PALETTE
@@ -291,35 +301,47 @@ class TestRowGroupMenuRow(GuiTestCase):
         self.assertTrue(second_row.checked)
         self.assertFalse(first_row.badge.isHidden())
         self.assertEqual(first_row.badge.count, 2)
-        self.assertTrue(second_row.badge.isHidden())
-        self.assertTrue(_check_label(first).isHidden())
-        self.assertFalse(_check_label(second).isHidden())
-        self.assertFalse(_check_label(second).pixmap().isNull())
+        self.assertFalse(second_row.badge.isHidden())
+        self.assertEqual(second_row.badge.count, 9)
+        self.assertEqual(_bar_accent_count(first_row), 0)
+        self.assertGreater(_bar_accent_count(second_row), 0)
 
-    def test_selected_row_name_marked_in_the_stylesheet(self) -> None:
-        """선택한 행 이름용 QSS 규칙과 행의 선택 속성이 함께 움직이는지 검증"""
+    def test_checked_row_name_keeps_plain_colour_and_weight(self) -> None:
+        """선택한 행 이름이 액센트 색이나 굵은 글씨가 아닌 보통 글자인지 검증"""
         qss = build_stylesheet(DARK_PALETTE)
-        block = re.search(
-            r'QWidget#RowGroupMenuRow QLabel#RowGroupMenuName\[rowSelected="true"\] \{(.*?)\}',
+        self.assertNotIn("rowSelected", qss)
+        self.assertIsNone(
+            re.search(
+                r'QWidget#RowGroupMenuRow QLabel#RowGroupMenuName\[rowSelected="true"\]',
+                qss,
+            )
+        )
+        checked_rule = re.search(
+            r'QWidget#RowGroupMenuRow\[checked="true"\] \{(.*?)\}',
             qss,
             re.S,
         )
-        assert block is not None
-        self.assertIn(f"color: {DARK_PALETTE.accent_blue};", block.group(1))
-        self.assertIn("font-weight: 600;", block.group(1))
+        assert checked_rule is not None
+        self.assertIn(f"background-color: {DARK_PALETTE.bg_hover};", checked_rule.group(1))
 
         menu = self._menu()
-        action = build_row_group_action(
+        option = build_row_group_action(
             menu, RowGroupMenuEntry("폴더", "folder", count=3, checked=True), DARK_PALETTE
         )
-        menu.addAction(action)
-        row = row_group_action_row(action)
-        assert row is not None
-        self.assertTrue(_name_label(row).property("rowSelected"))
-        self.assertEqual(_name_label(row).font().weight(), 600)
-        action.setChecked(False)
-        self.assertFalse(_name_label(row).property("rowSelected"))
-        self.assertEqual(_name_label(row).font().weight(), 400)
+        other = build_row_group_action(
+            menu, RowGroupMenuEntry("코덱", "column:4", count=3), DARK_PALETTE
+        )
+        menu.addAction(option)
+        menu.addAction(other)
+        menu.show()
+        _APP.processEvents()
+        row = row_group_action_row(option)
+        other_row = row_group_action_row(other)
+        assert row is not None and other_row is not None
+        self.assertEqual(
+            _name_label(row).font().weight(), _name_label(other_row).font().weight()
+        )
+        self.assertLessEqual(_name_label(row).font().weight(), 400)
 
     def test_disabled_command_row_follows_the_action(self) -> None:
         """꺼진 명령은 행도 꺼져 보이게 그리고 켜면 함께 풀리는지 검증"""
@@ -335,36 +357,64 @@ class TestRowGroupMenuRow(GuiTestCase):
         action.setEnabled(True)
         self.assertTrue(row.isEnabled())
 
-    def test_highlighted_row_uses_the_selected_background(self) -> None:
-        """메뉴가 가리키는 행만 `bg_selected`로 칠하고 닫으면 지우는지 검증"""
+    def test_highlighted_row_uses_the_hover_background_and_keeps_the_bar(self) -> None:
+        """메뉴가 가리키는 행만 `bg_hover`로 칠하고 고른 행의 막대는 움직이지 않는지 검증"""
         menu = self._menu()
-        first = build_row_group_action(
-            menu, RowGroupMenuEntry("폴더", "folder", count=2), DARK_PALETTE
+        checked = build_row_group_action(
+            menu, RowGroupMenuEntry("폴더", "folder", count=2, checked=True), DARK_PALETTE
         )
         second = build_row_group_action(
             menu, RowGroupMenuEntry("코덱", "column:4", count=5), DARK_PALETTE
         )
-        menu.addAction(first)
+        menu.addAction(checked)
         menu.addAction(second)
         menu.show()
         _APP.processEvents()
 
         set_highlighted_action(menu, second)
         _APP.processEvents()
-        first_row = row_group_action_row(first)
+        checked_row = row_group_action_row(checked)
         second_row = row_group_action_row(second)
-        assert first_row is not None and second_row is not None
-        self.assertFalse(first_row.highlighted)
+        assert checked_row is not None and second_row is not None
+        self.assertFalse(checked_row.highlighted)
         self.assertTrue(second_row.highlighted)
         self.assertEqual(
-            _row_top_center_color(second_row).name(), DARK_PALETTE.bg_selected.lower()
+            _row_top_center_color(second_row).name(), DARK_PALETTE.bg_hover.lower()
         )
+        self.assertEqual(
+            _row_top_center_color(checked_row).name(), DARK_PALETTE.bg_hover.lower()
+        )
+        # - 막대는 강조가 옮겨 가도 고른 행에 남음
+        self.assertGreater(_bar_accent_count(checked_row), 0)
+        self.assertEqual(_bar_accent_count(second_row), 0)
 
         set_highlighted_action(menu, None)
         self.assertFalse(second_row.highlighted)
         self.assertNotEqual(
-            _row_top_center_color(second_row).name(), DARK_PALETTE.bg_selected.lower()
+            _row_top_center_color(second_row).name(), DARK_PALETTE.bg_hover.lower()
         )
+        self.assertGreater(_bar_accent_count(checked_row), 0)
+
+    def test_checked_row_follows_dark_and_light_tokens(self) -> None:
+        """다크와 라이트 스타일시트 모두 고른 행을 그 팔레트 `bg_hover` 배경과 막대로 그리는지 검증"""
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            with self.subTest(theme=palette.name):
+                menu = self._menu(palette)
+                action = build_row_group_action(
+                    menu,
+                    RowGroupMenuEntry("폴더", "folder", count=3, checked=True),
+                    palette,
+                )
+                menu.addAction(action)
+                menu.show()
+                _APP.processEvents()
+                row = row_group_action_row(action)
+                assert row is not None
+                self.assertEqual(
+                    _row_top_center_color(row).name(), palette.bg_hover.lower()
+                )
+                self.assertGreater(_bar_accent_count(row), 0)
+                menu.close()
 
     def test_apply_theme_recolors_the_badge(self) -> None:
         """테마를 바꾸면 행 알약 배지가 새 팔레트 토큰으로 다시 칠해지는지 검증"""

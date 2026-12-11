@@ -10,11 +10,7 @@ from src.gui.constants import (
     ROW_GROUP_SELECTED_NAME_WEIGHT,
 )
 from src.gui.styles.icons import CHECK_QSS_STROKE_WIDTH, resolve_qss_icon_path
-from src.gui.styles.menu_indicators import (
-    MENU_CHECK_SIDE_PROPERTY,
-    MENU_CHECK_SIDE_RIGHT,
-    MENU_DROPDOWN_CHECK_RESERVE_PX,
-)
+from src.gui.styles.menu_indicators import MENU_DROPDOWN_PROPERTY, MENU_DROPDOWN_VALUE
 from src.gui.styles.palettes import ThemePalette
 from src.gui.styles.qss_dialogs import build_dialogs_qss
 from src.gui.styles.qss_preview import build_preview_qss
@@ -43,8 +39,15 @@ def set_state_value(widget: QWidget, name: str, value: str) -> None:
 # - 메뉴 항목 글자가 시작하는 기준 여백. 체크 표시는 별도 자리를 비우지 않고
 #   아이콘 칸 그림으로 그리므로 아이콘 유무와 관계없이 같은 여백을 씀
 MENU_ITEM_PADDING_LEFT_PX: int = 10
-# - 메뉴 항목 오른쪽 기본 여백. 버튼 드롭다운은 여기에 체크 자리 폭을 더해 비움
+# - 메뉴 항목 오른쪽 여백. 버튼 드롭다운도 같은 여백을 써서 체크 가능 항목이 폭을 넓히지 않음
 MENU_ITEM_PADDING_RIGHT_PX: int = 20
+# - 체크 가능한 항목이 하나라도 있으면 Qt가 항목 오른쪽에 4px를 더 잡음(측정값). 버튼 드롭다운은
+#   체크 표시를 오른쪽에 두지 않으므로 그만큼 오른쪽 여백을 줄여 체크 가능 항목이 폭을 넓히지 않게 함
+MENU_CHECKABLE_ITEM_EXTRA_PX: int = 4
+# - 버튼 드롭다운 항목 오른쪽 여백. Qt가 더 잡는 폭을 빼서 체크 가능 항목과 없는 항목의 폭을 맞춤
+MENU_DROPDOWN_ITEM_PADDING_RIGHT_PX: int = (
+    MENU_ITEM_PADDING_RIGHT_PX - MENU_CHECKABLE_ITEM_EXTRA_PX
+)
 # - 체크박스 표시 모서리 둥글기. 메뉴 체크 상자(MENU_BOX_RADIUS_PX)와 같은 눈금 단계를 써
 #   앱의 체크박스가 어디서나 같은 모양으로 보이게 함
 CHECKBOX_INDICATOR_RADIUS_PX: int = CORNER_RADIUS_SMALLEST_PX
@@ -81,12 +84,22 @@ QMenu::item:checked {{
     color: {p.accent_blue};
     font-weight: {ROW_GROUP_SELECTED_NAME_WEIGHT};
 }}
-/* 버튼 드롭다운은 체크 표시를 항목 오른쪽에 그리므로 그 자리만큼 오른쪽 여백을 비움 */
-QMenu[{MENU_CHECK_SIDE_PROPERTY}="{MENU_CHECK_SIDE_RIGHT}"]::item {{
-    padding-right: {MENU_DROPDOWN_CHECK_RESERVE_PX}px;
-}}
 QMenu::item:selected {{
     background-color: {p.bg_selected};
+    color: {p.text_primary};
+}}
+/* 버튼 드롭다운은 고른 값 행을 마우스가 가리키는 행과 같은 배경으로 칠하고 글자는 그대로 둠.
+   고른 값 표시는 항목 왼쪽에 그리는 막대가 맡음 */
+QMenu[{MENU_DROPDOWN_PROPERTY}="{MENU_DROPDOWN_VALUE}"]::item {{
+    padding-right: {MENU_DROPDOWN_ITEM_PADDING_RIGHT_PX}px;
+}}
+QMenu[{MENU_DROPDOWN_PROPERTY}="{MENU_DROPDOWN_VALUE}"]::item:checked {{
+    background-color: {p.bg_hover};
+    color: {p.text_primary};
+    font-weight: 400;
+}}
+QMenu[{MENU_DROPDOWN_PROPERTY}="{MENU_DROPDOWN_VALUE}"]::item:selected {{
+    background-color: {p.bg_hover};
     color: {p.text_primary};
 }}
 QMenu::item:disabled {{
@@ -205,6 +218,12 @@ QComboBox QAbstractItemView {{
     selection-color: {p.text_primary};
     outline: 0;
     padding: 4px;
+}}
+QListWidget#ChoiceMenuList {{
+    background-color: transparent;
+    border: none;
+    outline: 0;
+    padding: 0px;
 }}
 QCheckBox {{
     spacing: 6px;

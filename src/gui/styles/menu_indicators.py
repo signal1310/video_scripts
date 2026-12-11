@@ -1,13 +1,14 @@
-"""메뉴 항목의 체크 상태를 아이콘 칸이나 오른쪽 끝에 그리는 모듈"""
+"""메뉴 항목의 체크 상태를 아이콘 칸이나 고른 값 막대로 그리는 모듈"""
 
 from typing import Literal
 
 from PyQt6.QtCore import QEvent, QObject, QRect, QRectF, QSize, Qt
 from PyQt6.QtGui import QAction, QColor, QIcon, QPainter, QPaintEvent, QPen, QPixmap
-from PyQt6.QtWidgets import QApplication, QMenu, QPushButton, QToolButton, QWidget, QWidgetAction
+from PyQt6.QtWidgets import QMenu, QPushButton, QToolButton, QWidget, QWidgetAction
 
 from src.gui.constants import CORNER_RADIUS_SMALL_PX, CORNER_RADIUS_SMALLEST_PX
-from src.gui.styles.icons import MENU_CHECK_MARK_PX, get_active_palette, get_icon
+from src.gui.styles.choice_marker import choice_bar_rect, paint_choice_bar
+from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.styles.palettes import ThemePalette
 
 # - 메뉴 아이콘 칸 폭. 체크 상자, 라디오 버튼, 강조한 아이콘을 모두 이 칸에 그려
@@ -29,14 +30,10 @@ MENU_BOX_CHECK_PX: int = 12
 # - 강조 상자 크기. 아이콘 칸 전체를 감싸 아이콘 그림과 사방 3px 떨어지고,
 #   테두리는 칸 가장자리 안쪽에 남겨 잘리지 않게 함
 MENU_HIGHLIGHT_BOX_PX: int = MENU_ICON_CANVAS_PX
-# - 버튼 드롭다운에서 체크 표시를 오른쪽 끝에 그리는 메뉴임을 알리는 동적 속성과 값.
-#   QSS가 이 속성으로 항목 오른쪽에 체크 자리를 비움
-MENU_CHECK_SIDE_PROPERTY: str = "menuCheckSide"
-MENU_CHECK_SIDE_RIGHT: str = "right"
-# - 항목 오른쪽 끝에서 체크 표시 오른쪽 끝까지 두는 여백
-MENU_DROPDOWN_CHECK_INSET_PX: int = 10
-# - 항목 오른쪽에 비우는 체크 자리 폭. 여백과 체크 표시 폭에 2px를 더해 글자가 체크 표시에 닿지 않음
-MENU_DROPDOWN_CHECK_RESERVE_PX: int = MENU_CHECK_MARK_PX + MENU_DROPDOWN_CHECK_INSET_PX + 2
+# - 버튼 드롭다운에서 체크 표시를 오른쪽 끝 대신 고른 값 행의 왼쪽 막대로 그리는 메뉴임을
+#   알리는 동적 속성과 값. QSS가 이 속성으로 고른 값 행과 마우스가 가리키는 행을 같은 배경으로 칠함
+MENU_DROPDOWN_PROPERTY: str = "menuDropdownChoice"
+MENU_DROPDOWN_VALUE: str = "true"
 
 # - 같은 메뉴를 다시 표시할 때 이미 감싼 아이콘을 거듭 감싸지 않도록,
 #   원본 아이콘과 감싼 결과의 cacheKey를 액션에 남김
@@ -59,14 +56,14 @@ def apply_menu_check_indicators(menu: QMenu, palette: ThemePalette | None = None
 
     - 아이콘이 있는 체크 항목은 체크 때만 아이콘 둘레에 강조 상자를 그림
     - 아이콘 없는 켜고 끄기 항목은 체크박스, 하나만 고르는 항목은 라디오 버튼
-    - 버튼에 달린 드롭다운은 아이콘 칸을 쓰지 않고 오른쪽 끝에 체크 표시를 그림
+    - 버튼에 달린 드롭다운은 아이콘 칸을 쓰지 않고 고른 값 행의 왼쪽에 막대를 그림
     - QIcon의 On/Off 상태 그림이라 체크가 바뀌어도 다시 적용할 필요가 없음
     - 테마, 그림 종류, 원본 아이콘이 그대로면 그 항목을 다시 그리지 않고,
       메뉴 구성과 글자가 그대로면 크기 계산도 건너뜀
     """
     active = palette if palette is not None else get_active_palette()
     if _is_button_dropdown(menu):
-        _apply_dropdown_check_side(menu, active)
+        _apply_dropdown_choice(menu)
         return
     if not any(action.isCheckable() for action in menu.actions()):
         return
@@ -109,44 +106,43 @@ def _is_button_dropdown(menu: QMenu) -> bool:
 
 
 def _dropdown_checked_action(action: QAction) -> bool:
-    """오른쪽 체크 표시를 그릴 수 있는 드롭다운 항목인지 판정
+    """고른 값 막대를 그릴 수 있는 드롭다운 항목인지 판정
 
-    - 행 전체를 위젯으로 그리는 항목은 그 위젯이 체크 표시를 직접 맡음
+    - 행 전체를 위젯으로 그리는 항목은 그 위젯이 막대를 직접 맡음
     """
     if action.isSeparator() or isinstance(action, QWidgetAction):
         return False
     return action.isCheckable()
 
 
-def _apply_dropdown_check_side(menu: QMenu, palette: ThemePalette) -> None:
-    """버튼 드롭다운의 체크 표시를 아이콘 칸 대신 오른쪽 끝에 그림
+def _apply_dropdown_choice(menu: QMenu) -> None:
+    """버튼 드롭다운의 고른 값 표시를 아이콘 칸 대신 행 왼쪽 막대로 그림
 
     - 항목 아이콘은 감싸지 않고 그대로 두어 왼쪽 아이콘 칸을 차지하지 않게 함
-    - 체크 표시는 메뉴가 직접 그리는 항목 위에 겹친 위젯이 그리므로 항목 아이콘을 바꾸지 않음
+    - 막대는 메뉴가 직접 그리는 항목 위에 겹친 위젯이 그리므로 항목 아이콘을 바꾸지 않음
     """
     if not any(_dropdown_checked_action(action) for action in menu.actions()):
-        _reset_dropdown_check_side(menu)
+        _reset_dropdown_choice(menu)
         return
     for action in menu.actions():
         if _dropdown_checked_action(action):
             _restore_original_icon(action)
-    _set_check_side_property(menu)
+    _set_dropdown_property(menu)
     overlay = _ensure_overlay(menu)
-    overlay.set_palette_tokens(palette)
     overlay.sync()
-    menu_signature = (palette.name, tuple(action.text() for action in menu.actions()))
+    menu_signature = tuple(action.text() for action in menu.actions())
     if menu.property(_MENU_SIGNATURE_PROPERTY) == menu_signature:
         return
     menu.setProperty(_MENU_SIGNATURE_PROPERTY, menu_signature)
     menu.adjustSize()
 
 
-def _reset_dropdown_check_side(menu: QMenu) -> None:
-    """체크 가능한 항목이 사라진 드롭다운에서 오른쪽 체크 자리와 위젯을 걷어냄"""
-    if menu.property(MENU_CHECK_SIDE_PROPERTY) == MENU_CHECK_SIDE_RIGHT:
-        menu.setProperty(MENU_CHECK_SIDE_PROPERTY, None)
+def _reset_dropdown_choice(menu: QMenu) -> None:
+    """체크 가능한 항목이 사라진 드롭다운에서 고른 값 표시 속성과 위젯을 걷어냄"""
+    if menu.property(MENU_DROPDOWN_PROPERTY) == MENU_DROPDOWN_VALUE:
+        menu.setProperty(MENU_DROPDOWN_PROPERTY, None)
         _repolish(menu)
-    overlay = menu.findChild(_MenuCheckOverlay)
+    overlay = menu.findChild(_MenuChoiceOverlay)
     if overlay is not None:
         overlay.hide()
         # - 지연 삭제는 이벤트 루프가 처리할 때 일어나므로, 그 전에 다시 적용하면 findChild가
@@ -155,11 +151,11 @@ def _reset_dropdown_check_side(menu: QMenu) -> None:
         overlay.deleteLater()
 
 
-def _set_check_side_property(menu: QMenu) -> None:
-    """항목 오른쪽에 체크 자리를 비우는 QSS 규칙이 적용되도록 속성을 세움"""
-    if menu.property(MENU_CHECK_SIDE_PROPERTY) == MENU_CHECK_SIDE_RIGHT:
+def _set_dropdown_property(menu: QMenu) -> None:
+    """고른 값 행 배경을 칠하는 QSS 규칙이 적용되도록 속성을 세움"""
+    if menu.property(MENU_DROPDOWN_PROPERTY) == MENU_DROPDOWN_VALUE:
         return
-    menu.setProperty(MENU_CHECK_SIDE_PROPERTY, MENU_CHECK_SIDE_RIGHT)
+    menu.setProperty(MENU_DROPDOWN_PROPERTY, MENU_DROPDOWN_VALUE)
     _repolish(menu)
 
 
@@ -170,28 +166,26 @@ def _repolish(widget: QWidget) -> None:
         return
     style.unpolish(widget)
     style.polish(widget)
-    # - QMenu는 항목 사각형을 저장해 두며, 표시 시점에는 다시 칠하는 것만으로 크기를 다시 재지 않음
-    QApplication.sendEvent(widget, QEvent(QEvent.Type.StyleChange))
 
 
-def _ensure_overlay(menu: QMenu) -> "_MenuCheckOverlay":
-    """메뉴에 붙은 오른쪽 체크 표시 위젯을 반환하고, 없으면 만들어 붙임"""
-    overlay = menu.findChild(_MenuCheckOverlay)
+def _ensure_overlay(menu: QMenu) -> "_MenuChoiceOverlay":
+    """메뉴에 붙은 고른 값 막대 위젯을 반환하고, 없으면 만들어 붙임"""
+    overlay = menu.findChild(_MenuChoiceOverlay)
     if overlay is None:
-        overlay = _MenuCheckOverlay(menu)
+        overlay = _MenuChoiceOverlay(menu)
     overlay.show()
     return overlay
 
 
-def menu_check_overlay(menu: QMenu) -> QWidget | None:
-    """메뉴의 오른쪽 체크 표시를 그리는 겹침 위젯. 없으면 None"""
-    return menu.findChild(_MenuCheckOverlay)
+def menu_choice_overlay(menu: QMenu) -> QWidget | None:
+    """메뉴의 고른 값 막대를 그리는 겹침 위젯. 없으면 None"""
+    return menu.findChild(_MenuChoiceOverlay)
 
 
-def check_marker_rect(menu: QMenu, action: QAction) -> QRect | None:
-    """버튼 드롭다운에서 체크한 항목의 오른쪽 체크 표시 자리. 그릴 것이 없으면 None
+def dropdown_choice_bar_rect(menu: QMenu, action: QAction) -> QRect | None:
+    """버튼 드롭다운에서 고른 항목의 왼쪽 막대 자리. 그릴 것이 없으면 None
 
-    - 항목 사각형의 오른쪽 여백 안에 두어 글자와 겹치지 않게 함
+    - 항목 사각형 왼쪽 안쪽에 두어 행 배경 위에 놓임
     """
     if not action.isCheckable() or not action.isChecked():
         return None
@@ -200,9 +194,7 @@ def check_marker_rect(menu: QMenu, action: QAction) -> QRect | None:
     geometry = menu.actionGeometry(action)
     if geometry.isEmpty():
         return None
-    x = geometry.right() + 1 - MENU_DROPDOWN_CHECK_INSET_PX - MENU_CHECK_MARK_PX
-    y = geometry.top() + (geometry.height() - MENU_CHECK_MARK_PX) // 2
-    return QRect(x, y, MENU_CHECK_MARK_PX, MENU_CHECK_MARK_PX)
+    return choice_bar_rect(geometry)
 
 
 def _menu_icon_kind(action: QAction, original: QIcon) -> MenuIconKind | None:
@@ -411,26 +403,21 @@ def _paint_check(painter: QPainter, color: str, size_px: int) -> None:
     )
 
 
-class _MenuCheckOverlay(QWidget):
-    """메뉴 위에 겹쳐 체크한 항목 오른쪽 끝에 체크 표시를 그리는 마우스 통과 위젯
+class _MenuChoiceOverlay(QWidget):
+    """메뉴 위에 겹쳐 고른 항목 왼쪽에 막대를 그리는 마우스 통과 위젯
 
-    - Qt 메뉴에는 오른쪽 체크 자리가 없어 항목 위에 겹쳐 직접 그림
+    - Qt 메뉴 항목에는 고른 값 막대 자리가 없어 항목 위에 겹쳐 직접 그림
     - 클릭, hover, 키보드 처리는 메뉴가 그대로 맡도록 마우스를 통과시킴
     - 표시 중 체크가 바뀌면 메뉴가 받는 액션 변경 이벤트로 다시 그림
     """
 
     def __init__(self, menu: QMenu) -> None:
         super().__init__(menu)
-        self.setObjectName("MenuCheckOverlay")
+        self.setObjectName("MenuChoiceOverlay")
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self._palette: ThemePalette = get_active_palette()
         menu.installEventFilter(self)
-
-    def set_palette_tokens(self, palette: ThemePalette) -> None:
-        """체크 표시를 그릴 팔레트 토큰을 새 테마로 바꿈"""
-        self._palette = palette
 
     def sync(self) -> None:
         """메뉴 크기에 맞춰 자리를 잡고 다시 그림"""
@@ -442,7 +429,7 @@ class _MenuCheckOverlay(QWidget):
         self.update()
 
     def eventFilter(self, a0: QObject | None, a1: QEvent | None) -> bool:
-        """메뉴 크기나 항목이 바뀌면 자리를 다시 잡고 체크 표시를 다시 그림"""
+        """메뉴 크기나 항목이 바뀌면 자리를 다시 잡고 막대를 다시 그림"""
         if isinstance(a0, QMenu) and a0 is self.parentWidget() and a1 is not None:
             event_type = a1.type()
             if event_type == QEvent.Type.Resize:
@@ -457,20 +444,14 @@ class _MenuCheckOverlay(QWidget):
         return super().eventFilter(a0, a1)
 
     def paintEvent(self, a0: QPaintEvent | None) -> None:
-        """체크한 항목마다 오른쪽 자리에 체크 표시를 그림"""
+        """고른 항목마다 왼쪽에 세로 막대를 그림"""
         menu = self.parentWidget()
         if not isinstance(menu, QMenu):
             return
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         for action in menu.actions():
-            rect = check_marker_rect(menu, action)
+            rect = dropdown_choice_bar_rect(menu, action)
             if rect is None:
                 continue
-            color = (
-                self._palette.text_muted
-                if not action.isEnabled()
-                else self._palette.accent_blue
-            )
-            get_icon("check", color=color, size=rect.width()).paint(painter, rect)
+            paint_choice_bar(painter, menu.actionGeometry(action))
 

@@ -5,16 +5,16 @@ import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QEvent, QObject, QSize, Qt
-from PyQt6.QtGui import QAction, QActionGroup, QColor, QIcon, QImage, QPixmap
-from PyQt6.QtWidgets import QApplication, QMenu, QToolButton
+from PyQt6.QtCore import QEvent, QSize, Qt
+from PyQt6.QtGui import QAction, QActionGroup, QColor, QIcon, QImage, QPalette, QPixmap
+from PyQt6.QtWidgets import QApplication, QMainWindow, QMenu, QToolButton
 
-from src.gui.styles.icons import MENU_CHECK_MARK_PX, get_icon
+from src.gui.styles.choice_marker import CHOICE_BAR_HEIGHT_PX, CHOICE_BAR_WIDTH_PX
+from src.gui.styles.icons import get_icon
 from src.gui.styles.menu_indicators import (
     MENU_BOX_CHECK_PX,
     MENU_BOX_RADIUS_PX,
-    MENU_CHECK_SIDE_PROPERTY,
-    MENU_DROPDOWN_CHECK_RESERVE_PX,
+    MENU_DROPDOWN_PROPERTY,
     MENU_HIGHLIGHT_BOX_PX,
     MENU_ICON_ART_PX,
     MENU_ICON_CANVAS_PX,
@@ -23,11 +23,11 @@ from src.gui.styles.menu_indicators import (
     MENU_TOGGLE_CELL_PX,
     MENU_TOGGLE_INSET_PX,
     apply_menu_check_indicators,
-    check_marker_rect,
-    menu_check_overlay,
+    dropdown_choice_bar_rect,
+    menu_choice_overlay,
 )
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE, ThemePalette
-from src.gui.styles.stylesheet import MENU_ITEM_PADDING_RIGHT_PX, build_stylesheet
+from src.gui.styles.stylesheet import build_stylesheet
 from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
@@ -226,6 +226,13 @@ def _image_accent_count(
         for y in range(top, top + height)
         if _color_matches(color, image.pixelColor(x, y), tolerance)
     )
+
+
+def _accent_color() -> QColor:
+    """앱 팔레트의 `Accent` 역할 색"""
+    app = QApplication.instance()
+    assert isinstance(app, QApplication)
+    return app.palette().color(QPalette.ColorRole.Accent)
 
 
 class MenuIndicatorRenderTests(GuiTestCase):
@@ -819,21 +826,8 @@ class MenuIndicatorRenderTests(GuiTestCase):
         self.assertEqual(with_icon.icon().cacheKey(), original.cacheKey())
 
 
-class _ApplyOnShow(QObject):
-    """앱처럼 메뉴의 Show 이벤트에서 체크 표시를 적용하는 이벤트 필터"""
-
-    def __init__(self, palette: ThemePalette) -> None:
-        super().__init__()
-        self._palette = palette
-
-    def eventFilter(self, a0: QObject | None, a1: QEvent | None) -> bool:
-        if isinstance(a0, QMenu) and a1 is not None and a1.type() == QEvent.Type.Show:
-            apply_menu_check_indicators(a0, self._palette)
-        return super().eventFilter(a0, a1)
-
-
-class ButtonDropdownCheckSideTests(GuiTestCase):
-    """버튼 드롭다운의 체크 표시가 왼쪽 칸 대신 오른쪽 끝에 그려지는지 검증"""
+class ButtonDropdownChoiceBarTests(GuiTestCase):
+    """버튼 드롭다운의 고른 값 표시가 행 왼쪽 막대로 그려지는지 검증"""
 
     def _dropdown(self, palette: ThemePalette) -> QMenu:
         """스타일시트를 적용한 버튼 드롭다운 메뉴를 만들어 정리를 등록하고 반환"""
@@ -853,13 +847,18 @@ class ButtonDropdownCheckSideTests(GuiTestCase):
         _APP.processEvents()
 
     def _overlay_image(self, menu: QMenu) -> QImage:
-        """메뉴 위에 겹친 체크 표시 위젯이 그린 그림"""
-        overlay = menu_check_overlay(menu)
+        """메뉴 위에 겹친 고른 값 막대 위젯이 그린 그림"""
+        overlay = menu_choice_overlay(menu)
         assert overlay is not None
         return overlay.grab().toImage()
 
-    def test_checked_item_has_no_left_icon_and_a_right_mark(self) -> None:
-        """체크한 드롭다운 항목이 왼쪽 아이콘 칸을 쓰지 않고 오른쪽 끝에 체크 표시를 그리는지 검증"""
+    @staticmethod
+    def _accent() -> QColor:
+        """네이티브 콤보 팝업과 같은 팔레트 `Accent` 색"""
+        return _accent_color()
+
+    def test_checked_item_has_no_left_icon_and_a_left_bar(self) -> None:
+        """체크한 드롭다운 항목이 왼쪽 아이콘 칸을 쓰지 않고 행 왼쪽에 막대를 그리는지 검증"""
         palette = DARK_PALETTE
         menu = self._dropdown(palette)
         on = QAction("체크", menu)
@@ -875,83 +874,166 @@ class ButtonDropdownCheckSideTests(GuiTestCase):
 
         self.assertTrue(on.icon().isNull())
         self.assertTrue(off.icon().isNull())
-        # - 체크 표시는 보이는 겹침 위젯이 그리므로 위젯이 떠 있어야 화면에 나타남
-        overlay = menu_check_overlay(menu)
+        overlay = menu_choice_overlay(menu)
         assert overlay is not None
         self.assertTrue(overlay.isVisible())
         geometry = menu.actionGeometry(on)
-        marker = check_marker_rect(menu, on)
-        assert marker is not None
-        self.assertEqual(marker.width(), MENU_CHECK_MARK_PX)
-        self.assertGreater(marker.center().x(), geometry.center().x())
-        self.assertLessEqual(marker.right(), geometry.right())
-        # - 체크 표시는 글자 뒤에 비워 둔 오른쪽 여백 안에서 시작
-        text_end = geometry.right() + 1 - MENU_DROPDOWN_CHECK_RESERVE_PX
-        self.assertGreaterEqual(marker.left(), text_end)
-        self.assertIsNone(check_marker_rect(menu, off))
+        bar = dropdown_choice_bar_rect(menu, on)
+        assert bar is not None
+        self.assertEqual(bar.left(), geometry.left() + 1)
+        self.assertEqual(bar.width(), CHOICE_BAR_WIDTH_PX)
+        self.assertEqual(bar.height(), CHOICE_BAR_HEIGHT_PX)
+        self.assertLess(bar.center().x(), geometry.center().x())
+        self.assertIsNone(dropdown_choice_bar_rect(menu, off))
 
         image = self._overlay_image(menu)
+        accent = self._accent()
         self.assertGreater(
             _image_accent_count(
                 image,
-                (marker.left(), marker.top(), marker.width(), marker.height()),
-                palette.accent_blue,
+                (bar.left(), bar.top(), bar.width(), bar.height()),
+                accent.name(),
+                12,
             ),
-            10,
+            bar.height(),
+        )
+        self.assertEqual(
+            _image_accent_count(
+                image, (0, 0, image.width(), image.height()), accent.name(), 12
+            ),
+            _image_accent_count(
+                image,
+                (bar.left(), bar.top(), bar.width(), bar.height()),
+                accent.name(),
+                12,
+            ),
         )
 
-    def test_check_side_reserve_widens_the_rendered_menu(self) -> None:
-        """체크 자리 속성이 켜진 드롭다운이 실제로 그 자리만큼 넓게 그려지는지 검증
+    def test_checked_and_active_rows_use_the_hover_background(self) -> None:
+        """고른 행과 마우스가 가리키는 행이 같은 둥근 배경으로 칠해지는지 검증"""
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            with self.subTest(theme=palette.name):
+                menu = self._dropdown(palette)
+                checked = QAction("고른 값", menu)
+                checked.setCheckable(True)
+                checked.setChecked(True)
+                other = QAction("다른 값", menu)
+                other.setCheckable(True)
+                menu.addAction(checked)
+                menu.addAction(other)
 
-        - 속성을 끄고 같은 메뉴를 다시 그리면 기본 오른쪽 여백만 남아 그 차이만큼 좁아짐
-        - QSS에서 오른쪽 여백 규칙이 빠지면 두 폭이 같아 실패함
+                apply_menu_check_indicators(menu, palette)
+                self._open(menu)
+                menu.setActiveAction(other)
+                _APP.processEvents()
+                image = menu.grab().toImage()
+                hover = QColor(palette.bg_hover)
+                for action in (checked, other):
+                    geometry = menu.actionGeometry(action)
+                    pixel = image.pixelColor(geometry.left() + 8, geometry.top() + 3)
+                    self.assertTrue(
+                        _color_matches(hover.name(), pixel, 12),
+                        (action.text(), pixel.name()),
+                    )
+
+    def test_checked_row_text_keeps_the_normal_colour_and_weight(self) -> None:
+        """고른 행 글자가 액센트 색이나 굵은 글씨가 아닌 보통 글자인지 검증
+
+        - 액센트 픽셀이 막대 자리에만 있어 글자는 액센트 색이 아님
+        - 고른 행과 해제 행의 글자 높이가 같아 굵기가 바뀌지 않음
         """
         palette = DARK_PALETTE
         menu = self._dropdown(palette)
-        action = QAction("체크", menu)
-        action.setCheckable(True)
-        action.setChecked(True)
-        menu.addAction(action)
+        checked = QAction("AAAA", menu)
+        checked.setCheckable(True)
+        checked.setChecked(True)
+        unchecked = QAction("BBBB", menu)
+        unchecked.setCheckable(True)
+        menu.addAction(checked)
+        menu.addAction(unchecked)
 
         apply_menu_check_indicators(menu, palette)
         self._open(menu)
-        with_reserve = menu.width()
+        image = menu.grab().toImage()
+        accent = self._accent()
+        checked_geometry = menu.actionGeometry(checked)
+        unchecked_geometry = menu.actionGeometry(unchecked)
+        bar = dropdown_choice_bar_rect(menu, checked)
+        assert bar is not None
+        # - 액센트 픽셀은 고른 행 막대 안에만 있음
+        for x in range(image.width()):
+            for y in range(image.height()):
+                if not _color_matches(accent.name(), image.pixelColor(x, y), 12):
+                    continue
+                self.assertTrue(bar.contains(x, y), (x, y))
+        self.assertEqual(checked_geometry.height(), unchecked_geometry.height())
 
-        menu.setProperty(MENU_CHECK_SIDE_PROPERTY, None)
-        # - 열린 팝업은 스타일 속성만 다시 적용해도 크기를 다시 재지 않아 스타일시트를 통째로 다시 적용함
-        menu.setStyleSheet(menu.styleSheet())
-        menu.adjustSize()
+    def test_keyboard_cursor_keeps_bar_on_chosen_row(self) -> None:
+        """키보드 커서가 다른 행으로 옮겨도 막대는 고른 값 행에만 남는지 검증"""
+        palette = DARK_PALETTE
+        menu = self._dropdown(palette)
+        first = QAction("첫째", menu)
+        first.setCheckable(True)
+        first.setChecked(True)
+        second = QAction("둘째", menu)
+        second.setCheckable(True)
+        menu.addAction(first)
+        menu.addAction(second)
+
+        apply_menu_check_indicators(menu, palette)
+        self._open(menu)
+        menu.setActiveAction(second)
         _APP.processEvents()
 
-        added_px = MENU_DROPDOWN_CHECK_RESERVE_PX - MENU_ITEM_PADDING_RIGHT_PX
-        self.assertEqual(with_reserve - menu.width(), added_px)
+        self.assertIsNotNone(dropdown_choice_bar_rect(menu, first))
+        self.assertIsNone(dropdown_choice_bar_rect(menu, second))
+        first_bar = dropdown_choice_bar_rect(menu, first)
+        assert first_bar is not None
+        image = self._overlay_image(menu)
+        accent = self._accent()
+        self.assertGreater(
+            _image_accent_count(
+                image,
+                (first_bar.left(), first_bar.top(), first_bar.width(), first_bar.height()),
+                accent.name(),
+                12,
+            ),
+            first_bar.height(),
+        )
+        second_geometry = menu.actionGeometry(second)
+        self.assertEqual(
+            _image_accent_count(
+                image,
+                (
+                    second_geometry.left(),
+                    second_geometry.top(),
+                    second_geometry.width(),
+                    second_geometry.height(),
+                ),
+                accent.name(),
+                12,
+            ),
+            0,
+        )
 
-    def test_check_side_reserve_applies_when_applied_on_show(self) -> None:
-        """팝업이 항목 크기를 정한 뒤인 Show 시점에 적용해도 미리 적용한 메뉴와 폭이 같은지 검증"""
+    def test_checkable_items_do_not_widen_the_menu(self) -> None:
+        """체크 가능한 항목이 있어도 오른쪽 체크 자리를 비우지 않아 폭이 같은지 검증"""
         palette = DARK_PALETTE
-        menus: list[QMenu] = []
-        for _ in range(2):
+        widths: list[int] = []
+        for checkable in (False, True):
             menu = self._dropdown(palette)
-            action = QAction("체크", menu)
-            action.setCheckable(True)
-            action.setChecked(True)
+            action = QAction("같은 길이 값", menu)
+            action.setCheckable(checkable)
+            action.setChecked(checkable)
             menu.addAction(action)
-            menus.append(menu)
-        applied_first, applied_on_show = menus
+            apply_menu_check_indicators(menu, palette)
+            self._open(menu)
+            widths.append(menu.width())
+            menu.close()
+        self.assertEqual(widths[0], widths[1])
 
-        apply_menu_check_indicators(applied_first, palette)
-        self._open(applied_first)
-        expected = applied_first.width()
-        applied_first.close()
-
-        on_show = _ApplyOnShow(palette)
-        applied_on_show.installEventFilter(on_show)
-        self._open(applied_on_show)
-
-        self.assertEqual(applied_on_show.width(), expected)
-
-    def test_unchecked_item_draws_no_mark(self) -> None:
-        """체크하지 않은 항목에는 오른쪽 체크 표시가 없는지 검증"""
+    def test_unchecked_item_draws_no_bar(self) -> None:
+        """체크하지 않은 항목에는 막대가 없는지 검증"""
         menu = self._dropdown(DARK_PALETTE)
         off = QAction("해제", menu)
         off.setCheckable(True)
@@ -960,19 +1042,17 @@ class ButtonDropdownCheckSideTests(GuiTestCase):
         apply_menu_check_indicators(menu, DARK_PALETTE)
         self._open(menu)
 
-        self.assertIsNone(check_marker_rect(menu, off))
+        self.assertIsNone(dropdown_choice_bar_rect(menu, off))
         image = self._overlay_image(menu)
         self.assertEqual(
             _image_accent_count(
-                image,
-                (0, 0, image.width(), image.height()),
-                DARK_PALETTE.accent_blue,
+                image, (0, 0, image.width(), image.height()), self._accent().name(), 12
             ),
             0,
         )
 
-    def test_mark_follows_check_changes_while_open(self) -> None:
-        """메뉴를 띄운 채 체크가 바뀌면 체크 표시도 그 항목으로 옮겨 가는지 검증"""
+    def test_bar_follows_check_changes_while_open(self) -> None:
+        """메뉴를 띄운 채 체크가 바뀌면 막대도 그 항목으로 옮겨 가는지 검증"""
         palette = DARK_PALETTE
         menu = self._dropdown(palette)
         first = QAction("첫째", menu)
@@ -989,54 +1069,47 @@ class ButtonDropdownCheckSideTests(GuiTestCase):
         second.setChecked(True)
         _APP.processEvents()
 
-        self.assertIsNone(check_marker_rect(menu, first))
-        marker = check_marker_rect(menu, second)
-        assert marker is not None
+        self.assertIsNone(dropdown_choice_bar_rect(menu, first))
+        bar = dropdown_choice_bar_rect(menu, second)
+        assert bar is not None
         image = self._overlay_image(menu)
         self.assertGreater(
             _image_accent_count(
                 image,
-                (marker.left(), marker.top(), marker.width(), marker.height()),
-                palette.accent_blue,
+                (bar.left(), bar.top(), bar.width(), bar.height()),
+                self._accent().name(),
+                12,
             ),
-            10,
+            bar.height(),
         )
 
-    def test_mark_follows_theme_and_disabled_state(self) -> None:
-        """메뉴를 띄운 채 테마가 바뀌거나 항목이 꺼져도 체크 표시가 팔레트 토큰을 따르는지 검증"""
-        menu = self._dropdown(DARK_PALETTE)
-        action = QAction("체크", menu)
-        action.setCheckable(True)
-        action.setChecked(True)
-        menu.addAction(action)
+    def test_bar_uses_the_palette_accent_not_the_theme_accent(self) -> None:
+        """막대 색이 테마 강조색이 아니라 팔레트 `Accent` 역할을 따르는지 검증"""
+        for palette in (DARK_PALETTE, LIGHT_PALETTE):
+            with self.subTest(theme=palette.name):
+                menu = self._dropdown(palette)
+                action = QAction("체크", menu)
+                action.setCheckable(True)
+                action.setChecked(True)
+                menu.addAction(action)
 
-        apply_menu_check_indicators(menu, DARK_PALETTE)
-        self._open(menu)
-        marker = check_marker_rect(menu, action)
-        assert marker is not None
-        area = (marker.left(), marker.top(), marker.width(), marker.height())
+                apply_menu_check_indicators(menu, palette)
+                self._open(menu)
+                bar = dropdown_choice_bar_rect(menu, action)
+                assert bar is not None
+                image = self._overlay_image(menu)
+                accent = self._accent()
+                area = (bar.left(), bar.top(), bar.width(), bar.height())
+                self.assertGreater(
+                    _image_accent_count(image, area, accent.name(), 12), bar.height()
+                )
+                self.assertGreater(_color_distance(palette.accent_blue, accent), 30)
+                self.assertEqual(
+                    _image_accent_count(image, area, palette.accent_blue, 12), 0
+                )
 
-        apply_menu_check_indicators(menu, LIGHT_PALETTE)
-        image = self._overlay_image(menu)
-        self.assertGreater(
-            _image_accent_count(image, area, LIGHT_PALETTE.accent_blue, 8), 10
-        )
-        self.assertEqual(
-            _image_accent_count(image, area, DARK_PALETTE.accent_blue, 8), 0
-        )
-
-        action.setEnabled(False)
-        _APP.processEvents()
-        image = self._overlay_image(menu)
-        self.assertEqual(
-            _image_accent_count(image, area, LIGHT_PALETTE.accent_blue, 8), 0
-        )
-        self.assertGreater(
-            _image_accent_count(image, area, LIGHT_PALETTE.text_muted, 8), 10
-        )
-
-    def test_rebuilt_menu_keeps_a_single_right_mark(self) -> None:
-        """clear()로 항목을 다시 채운 드롭다운이 새로 체크한 항목에만 체크 표시를 두는지 검증"""
+    def test_rebuilt_menu_keeps_a_single_bar(self) -> None:
+        """clear()로 항목을 다시 채운 드롭다운이 새로 체크한 항목에만 막대를 두는지 검증"""
         palette = DARK_PALETTE
         menu = self._dropdown(palette)
         old = QAction("이전", menu)
@@ -1057,30 +1130,27 @@ class ButtonDropdownCheckSideTests(GuiTestCase):
         apply_menu_check_indicators(menu, palette)
         _APP.processEvents()
 
-        self.assertIsNone(check_marker_rect(menu, unchecked))
-        marker = check_marker_rect(menu, rebuilt)
-        assert marker is not None
+        self.assertIsNone(dropdown_choice_bar_rect(menu, unchecked))
+        bar = dropdown_choice_bar_rect(menu, rebuilt)
+        assert bar is not None
         image = self._overlay_image(menu)
+        accent = self._accent()
         self.assertGreater(
             _image_accent_count(
-                image,
-                (marker.left(), marker.top(), marker.width(), marker.height()),
-                palette.accent_blue,
+                image, (bar.left(), bar.top(), bar.width(), bar.height()), accent.name(), 12
             ),
-            10,
+            bar.height(),
         )
-        # - 겹침 위젯에는 체크한 한 항목의 표시만 남음
+        # - 겹침 위젯에는 고른 한 항목의 막대만 남음
         self.assertEqual(
-            _image_accent_count(image, (0, 0, image.width(), image.height()), palette.accent_blue),
+            _image_accent_count(image, (0, 0, image.width(), image.height()), accent.name(), 12),
             _image_accent_count(
-                image,
-                (marker.left(), marker.top(), marker.width(), marker.height()),
-                palette.accent_blue,
+                image, (bar.left(), bar.top(), bar.width(), bar.height()), accent.name(), 12
             ),
         )
 
     def test_item_with_its_own_icon_keeps_it_on_the_left(self) -> None:
-        """아이콘이 있는 체크 항목은 아이콘을 왼쪽에 그대로 두고 체크 표시를 오른쪽에 그리는지 검증"""
+        """아이콘이 있는 체크 항목은 아이콘을 왼쪽에 그대로 두고 막대를 그리는지 검증"""
         palette = LIGHT_PALETTE
         menu = self._dropdown(palette)
         original = get_icon("encode-clapper", palette=palette, size=14)
@@ -1094,20 +1164,19 @@ class ButtonDropdownCheckSideTests(GuiTestCase):
         self._open(menu)
 
         self.assertEqual(action.icon().cacheKey(), original.cacheKey())
-        marker = check_marker_rect(menu, action)
-        assert marker is not None
-        geometry = menu.actionGeometry(action)
-        self.assertGreater(marker.center().x(), geometry.center().x())
+        bar = dropdown_choice_bar_rect(menu, action)
+        assert bar is not None
+        self.assertLess(bar.center().x(), menu.actionGeometry(action).center().x())
 
-    def test_dropdown_without_checkable_items_drops_the_mark_slot(self) -> None:
-        """체크 가능한 항목이 사라지면 오른쪽 체크 자리와 겹침 위젯을 걷어내는지 검증"""
+    def test_dropdown_without_checkable_items_drops_the_bar_widget(self) -> None:
+        """체크 가능한 항목이 사라지면 고른 값 속성과 겹침 위젯을 걷어내는지 검증"""
         menu = self._dropdown(DARK_PALETTE)
         action = QAction("체크", menu)
         action.setCheckable(True)
         action.setChecked(True)
         menu.addAction(action)
         apply_menu_check_indicators(menu, DARK_PALETTE)
-        self.assertIsNotNone(menu_check_overlay(menu))
+        self.assertIsNotNone(menu_choice_overlay(menu))
 
         menu.removeAction(action)
         plain = QAction("일반", menu)
@@ -1115,14 +1184,14 @@ class ButtonDropdownCheckSideTests(GuiTestCase):
         apply_menu_check_indicators(menu, DARK_PALETTE)
         _APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
-        self.assertIsNone(menu_check_overlay(menu))
-        self.assertIsNone(menu.property("menuCheckSide"))
+        self.assertIsNone(menu_choice_overlay(menu))
+        self.assertIsNone(menu.property(MENU_DROPDOWN_PROPERTY))
 
     def test_overlay_survives_a_reset_and_immediate_reapply(self) -> None:
-        """체크 항목이 사라졌다가 곧바로 돌아와도 겹침 위젯이 지워지지 않고 체크 표시를 그리는지 검증
+        """체크 항목이 사라졌다가 곧바로 돌아와도 겹침 위젯이 지워지지 않고 막대를 그리는지 검증
 
         - 걷어낸 위젯의 지연 삭제가 처리되기 전에 다시 적용하면, 부모에서 떼지 않은 위젯을
-          다시 찾아 쓰고 나서 지워져 체크 표시가 사라짐
+          다시 찾아 쓰고 나서 지워져 막대가 사라짐
         """
         palette = DARK_PALETTE
         menu = self._dropdown(palette)
@@ -1132,7 +1201,7 @@ class ButtonDropdownCheckSideTests(GuiTestCase):
         menu.addAction(action)
         apply_menu_check_indicators(menu, palette)
         self._open(menu)
-        removed = menu_check_overlay(menu)
+        removed = menu_choice_overlay(menu)
         assert removed is not None
 
         menu.removeAction(action)
@@ -1142,20 +1211,21 @@ class ButtonDropdownCheckSideTests(GuiTestCase):
         _APP.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         _APP.processEvents()
 
-        overlay = menu_check_overlay(menu)
+        overlay = menu_choice_overlay(menu)
         assert overlay is not None
         self.assertIsNot(overlay, removed)
         self.assertTrue(overlay.isVisible())
-        marker = check_marker_rect(menu, action)
-        assert marker is not None
+        bar = dropdown_choice_bar_rect(menu, action)
+        assert bar is not None
         image = self._overlay_image(menu)
         self.assertGreater(
             _image_accent_count(
                 image,
-                (marker.left(), marker.top(), marker.width(), marker.height()),
-                palette.accent_blue,
+                (bar.left(), bar.top(), bar.width(), bar.height()),
+                self._accent().name(),
+                12,
             ),
-            10,
+            bar.height(),
         )
 
     def test_context_menu_keeps_the_left_check_column(self) -> None:
@@ -1169,7 +1239,7 @@ class ButtonDropdownCheckSideTests(GuiTestCase):
 
         apply_menu_check_indicators(menu, DARK_PALETTE)
 
-        self.assertIsNone(menu_check_overlay(menu))
+        self.assertIsNone(menu_choice_overlay(menu))
         self.assertFalse(action.icon().isNull())
         self.assertGreater(
             _pixmap_accent_count(_state_pixmap(action, True), DARK_PALETTE.accent_blue),
@@ -1179,6 +1249,26 @@ class ButtonDropdownCheckSideTests(GuiTestCase):
             _pixmap_accent_count(_state_pixmap(action, False), DARK_PALETTE.accent_blue),
             0,
         )
+
+    def test_menu_bar_menu_keeps_the_left_check_column(self) -> None:
+        """메뉴 막대에 달린 메뉴는 드롭다운 막대 대신 아이콘 칸 체크 표시를 쓰는지 검증"""
+        window = QMainWindow()
+        self.addCleanup(window.deleteLater)
+        menu = QMenu(window)
+        self.addCleanup(menu.close)
+        action = QAction("체크", menu)
+        action.setCheckable(True)
+        action.setChecked(True)
+        menu.addAction(action)
+        menubar = window.menuBar()
+        assert menubar is not None
+        menu.setParent(menubar)
+
+        apply_menu_check_indicators(menu, DARK_PALETTE)
+
+        self.assertIsNone(menu_choice_overlay(menu))
+        self.assertIsNone(menu.property(MENU_DROPDOWN_PROPERTY))
+        self.assertFalse(action.icon().isNull())
 
 
 if __name__ == "__main__":

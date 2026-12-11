@@ -5,12 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QAction, QActionGroup, QShowEvent
+from PyQt6.QtGui import QShowEvent
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QMenu,
     QToolButton,
     QWidget,
 )
@@ -18,6 +17,7 @@ from PyQt6.QtWidgets import (
 from src.core.settings.shortcuts import format_tooltip_with_shortcut
 from src.core.settings.ui_state import PREVIEW_VOLUME_MAX, VALID_PREVIEW_PLAYBACK_RATES
 from src.gui.styles.icons import get_active_palette, get_icon
+from src.gui.widgets.choice_menu import ChoiceListMenu, ChoiceMenuEntry
 from src.gui.widgets.shortcut_guide_popover import ShortcutGuideButton
 from src.gui.widgets.track_slider import TrackSlider
 
@@ -170,18 +170,16 @@ class PlaybackControls(QWidget):
         self._label_time.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self._btn_rate = self._icon_button("PreviewRateButton", "", _RATE_TEXT)
         self._btn_rate.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self._rate_actions: dict[float, QAction] = {}
-        rate_menu = QMenu(self._btn_rate)
-        rate_group = QActionGroup(self)
-        rate_group.setExclusive(True)
-        for rate in VALID_PREVIEW_PLAYBACK_RATES:
-            action = QAction(_RATE_LABEL_TEMPLATE.format(rate=rate), rate_menu)
-            action.setCheckable(True)
-            action.triggered.connect(lambda _checked=False, value=rate: self._on_rate_triggered(value))
-            rate_group.addAction(action)
-            rate_menu.addAction(action)
-            self._rate_actions[rate] = action
-        self._btn_rate.setMenu(rate_menu)
+        self._rate_menu = ChoiceListMenu(self._btn_rate)
+        self._rate_menu.set_entries(
+            [
+                ChoiceMenuEntry(_RATE_LABEL_TEMPLATE.format(rate=rate), rate)
+                for rate in VALID_PREVIEW_PLAYBACK_RATES
+            ]
+        )
+        self._rate_menu.value_activated.connect(self._on_rate_value_activated)
+        self._btn_rate.setMenu(self._rate_menu)
+        self.set_playback_rate(self._playback_rate)
         self._btn_volume = self._icon_button("PreviewVolumeButton", "", _MUTE_TEXT)
         self._slider_volume = TrackSlider(Qt.Orientation.Horizontal, self)
         self._slider_volume.setObjectName("PreviewVolumeSlider")
@@ -389,12 +387,15 @@ class PlaybackControls(QWidget):
         self._refresh_volume_button()
 
     def set_playback_rate(self, rate: float) -> None:
-        """저장된 배속을 메뉴 선택 상태에 반영, 체크 설정은 triggered를 내보내지 않으므로 변경 신호도 없음"""
+        """저장된 배속을 메뉴 선택 상태에 반영, 체크 설정은 신호를 내보내지 않으므로 변경 신호도 없음"""
         self._playback_rate = rate
-        action = self._rate_actions.get(rate)
-        if action is not None:
-            action.setChecked(True)
+        self._rate_menu.set_current_value(rate)
         self._refresh_rate_button()
+
+    def _on_rate_value_activated(self, value: object) -> None:
+        """메뉴에서 고른 배속 값을 재생 배속으로 적용"""
+        assert isinstance(value, float)
+        self._on_rate_triggered(value)
 
     def _on_rate_triggered(self, rate: float) -> None:
         self._playback_rate = rate

@@ -115,9 +115,8 @@ COLUMN_PRESETS: dict[str, str] = {
     PRESET_ALL: "전체",
 }
 
-# 묶기 드롭다운에서 선택한 그룹 이름 글자 두께. QSS와 행 위젯이 함께 씀
+# 메뉴 바 등 기본 체크 항목 글자 두께. QSS의 QMenu::item:checked가 씀
 ROW_GROUP_SELECTED_NAME_WEIGHT: int = 600
-ROW_GROUP_PLAIN_NAME_WEIGHT: int = 400
 
 
 def preset_label(preset_key: str) -> str:

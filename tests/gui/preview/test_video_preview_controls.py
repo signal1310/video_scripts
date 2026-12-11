@@ -9,6 +9,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QLabel, QToolButton, QWidget
 
 from src.gui.preview.video_preview_controls import PlaybackControls
+from src.gui.widgets.choice_menu import CHOICE_MENU_MAX_VISIBLE_ROWS, ChoiceListMenu
 from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
@@ -292,6 +293,62 @@ class CompareButtonTests(GuiTestCase):
         self.assertEqual(changes, [37])
         self.assertEqual(self.controls.audio_state(), (37, False))
         self.assertEqual(self.controls._btn_volume.toolTip(), "음소거")
+
+    def _open_rate_menu(self, rate: float) -> ChoiceListMenu:
+        """배속을 고른 뒤 메뉴를 띄우고 반환"""
+        menu = self.controls._rate_menu
+        assert isinstance(menu, ChoiceListMenu)
+        self.controls.set_playback_rate(rate)
+        menu.popup(self.controls._btn_rate.mapToGlobal(self.controls._btn_rate.rect().bottomLeft()))
+        _APP.processEvents()
+        return menu
+
+    def test_rate_menu_shows_eight_rows_with_a_scrollbar(self) -> None:
+        """배속 메뉴가 20개 값 중 8행만 보이고 세로 스크롤 범위를 가지는지 검증"""
+        menu = self._open_rate_menu(1.0)
+        choices = menu.list_widget
+        self.assertEqual(choices.count(), 20)
+        self.assertEqual(choices.height(), CHOICE_MENU_MAX_VISIBLE_ROWS * choices.row_height())
+        self.assertLessEqual(menu.height(), choices.height() + 12)
+        bar = choices.verticalScrollBar()
+        assert bar is not None
+        self.assertTrue(bar.isVisible())
+        self.assertGreater(bar.maximum(), 0)
+
+    def test_rate_menu_opens_with_the_current_rate_visible(self) -> None:
+        """8배와 0.25배로 열어도 현재 배속 행이 목록 안에 보이고 표시되는지 검증"""
+        for rate in (8.0, 0.25):
+            with self.subTest(rate=rate):
+                menu = self._open_rate_menu(rate)
+                choices = menu.list_widget
+                row = choices.chosen_row
+                self.assertEqual(menu.current_value(), rate)
+                self.assertEqual(choices.currentRow(), row)
+                item = choices.item(row)
+                assert item is not None
+                rect = choices.visualItemRect(item)
+                viewport = choices.viewport()
+                assert viewport is not None
+                self.assertTrue(viewport.rect().contains(rect.center()), rect)
+                menu.close()
+
+    def test_activating_a_rate_row_changes_the_rate_once(self) -> None:
+        """메뉴에서 배속 행을 실행하면 재생 배속이 한 번만 바뀌는지 검증"""
+        menu = self._open_rate_menu(1.0)
+        changes: list[float] = []
+        self.controls.rate_changed.connect(changes.append)
+        choices = menu.list_widget
+        row = next(
+            row
+            for row in range(choices.count())
+            if (item := choices.item(row)) is not None and item.text() == "2.5배"
+        )
+        menu.activate_row(row)
+        _APP.processEvents()
+        self.assertEqual(changes, [2.5])
+        self.assertEqual(self.controls._playback_rate, 2.5)
+        self.assertEqual(menu.current_value(), 2.5)
+        self.assertFalse(menu.isVisible())
 
 
 if __name__ == "__main__":

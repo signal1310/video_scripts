@@ -8,9 +8,8 @@ from PyQt6.QtWidgets import QApplication, QLineEdit
 from src.gui.constants import CORNER_RADIUS_SMALL_PX, ROW_GROUP_SELECTED_NAME_WEIGHT
 from src.gui.dialogs.encode_progress_layout import build_progress_window_qss
 from src.gui.styles.menu_indicators import (
-    MENU_CHECK_SIDE_PROPERTY,
-    MENU_CHECK_SIDE_RIGHT,
-    MENU_DROPDOWN_CHECK_RESERVE_PX,
+    MENU_DROPDOWN_PROPERTY,
+    MENU_DROPDOWN_VALUE,
 )
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.styles.qss_dialogs import build_dialogs_qss
@@ -19,6 +18,7 @@ from src.gui.styles.qss_table import build_table_qss
 from src.gui.styles.qss_widgets import build_widgets_qss
 from src.gui.styles.stylesheet import (
     CHECKBOX_INDICATOR_RADIUS_PX,
+    MENU_DROPDOWN_ITEM_PADDING_RIGHT_PX,
     MENU_ITEM_PADDING_LEFT_PX,
     _build_common_qss,
     build_menu_qss,
@@ -158,15 +158,24 @@ class TestStylesheet(GuiTestCase):
             self.assertIn("height: 0px;", indicator)
             self.assertIn("left: 8px;", self._qss_block(qss, "QMenu::icon"))
 
-    def test_button_dropdown_items_reserve_a_right_check_slot(self) -> None:
-        """버튼 드롭다운 항목이 오른쪽 체크 표시 자리만큼 여백을 비우는지 검증"""
-        selector = f'QMenu[{MENU_CHECK_SIDE_PROPERTY}="{MENU_CHECK_SIDE_RIGHT}"]::item'
+    def test_button_dropdowns_use_the_hover_background_for_both_states(self) -> None:
+        """버튼 드롭다운 항목이 고른 행과 마우스 행 모두 `bg_hover` 배경과 보통 글자를 쓰는지 검증
+
+        - 체크 자리 여백 규칙은 없어야 하며, 앱 공통 체크 강조색과 굵은 글자는 드롭다운에 적용되지 않음
+        """
+        selector = f'QMenu[{MENU_DROPDOWN_PROPERTY}="{MENU_DROPDOWN_VALUE}"]'
         for palette in (DARK_PALETTE, LIGHT_PALETTE):
             qss = build_stylesheet(palette)
-            self.assertIn(
-                f"padding-right: {MENU_DROPDOWN_CHECK_RESERVE_PX}px;",
-                self._qss_block(qss, selector),
-            )
+            checked = self._qss_block(qss, f"{selector}::item:checked")
+            self.assertIn(f"background-color: {palette.bg_hover};", checked)
+            self.assertIn(f"color: {palette.text_primary};", checked)
+            self.assertIn("font-weight: 400;", checked)
+            self.assertNotIn(palette.accent_blue, checked)
+            selected = self._qss_block(qss, f"{selector}::item:selected")
+            self.assertIn(f"background-color: {palette.bg_hover};", selected)
+            self.assertNotIn(palette.bg_selected, selected)
+            self.assertNotIn("menuCheckSide", qss)
+            self.assertIn(f"padding-right: {MENU_DROPDOWN_ITEM_PADDING_RIGHT_PX}px;", self._qss_block(qss, f"{selector}::item"))
 
     def test_no_object_name_selector_is_shared_between_qss_fragments(self) -> None:
         """동일한 objectName 선택자가 둘 이상의 QSS 조각 모듈에 중복 배치되지 않음을 검증"""

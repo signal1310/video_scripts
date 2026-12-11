@@ -1,4 +1,4 @@
-"""행 묶기 드롭다운 항목의 이름과 오른쪽 체크 표시/개수 알약 슬롯을 그리는 모듈
+"""행 묶기 드롭다운 항목의 이름과 오른쪽 개수 알약 슬롯, 고른 값 왼쪽 막대를 그리는 모듈
 
 - 메뉴 항목을 `QWidgetAction` 기본 위젯으로 만들어 오른쪽 슬롯을 정렬함
 - 행 위젯은 마우스를 통과시켜 클릭, 키보드 이동, 비활성 건너뛰기를 `QMenu`가 그대로 처리하게 함
@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QAction, QActionGroup
+from PyQt6.QtGui import QAction, QActionGroup, QPainter, QPaintEvent
 from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -22,11 +22,8 @@ from PyQt6.QtWidgets import (
     QWidgetAction,
 )
 
-from src.gui.constants import (
-    ROW_GROUP_PLAIN_NAME_WEIGHT,
-    ROW_GROUP_SELECTED_NAME_WEIGHT,
-)
-from src.gui.styles.icons import get_active_palette, get_icon
+from src.gui.styles.choice_marker import paint_choice_bar
+from src.gui.styles.icons import get_active_palette
 from src.gui.styles.palettes import ThemePalette
 from src.gui.widgets.filter_bar_chips import FilterBarCountBadge, muted_count_badge_style
 
@@ -34,11 +31,10 @@ NONE_LABEL: str = "없음"
 EXPAND_ALL_LABEL: str = "모든 그룹 펼치기"
 COLLAPSE_ALL_LABEL: str = "모든 그룹 접기"
 
-# - 이름 오른쪽에 두는 고정 폭 슬롯의 최소 폭. 선택한 행은 체크 표시, 그 밖의 행은 개수 알약을 넣어
+# - 이름 오른쪽에 두는 고정 폭 슬롯의 최소 폭. 모든 행의 개수 알약을 같은 자리에 넣어
 #   선택이 바뀌어도 이름 시작 자리와 행 폭이 그대로임. 한 메뉴의 모든 행은 그 메뉴에서 가장 넓은
-#   알약 폭(최소 이 값)을 함께 써서 두 자리 폭이 갈리지 않게 함
+#   알약 폭(최소 이 값)을 함께 써서 자리 폭이 갈리지 않게 함
 ROW_GROUP_TAIL_SLOT_PX: int = 26
-ROW_GROUP_CHECK_ICON_PX: int = 12
 ROW_GROUP_ROW_PAD_X_PX: int = 10
 ROW_GROUP_ROW_PAD_Y_PX: int = 4
 ROW_GROUP_ROW_SPACING_PX: int = 6
@@ -64,9 +60,9 @@ class RowGroupMenuEntry:
 
 
 class RowGroupMenuRow(QWidget):
-    """이름과 오른쪽 체크 표시/개수 알약 슬롯을 한 줄로 그리는 메뉴 항목 행
+    """이름과 오른쪽 개수 알약을 한 줄로 그리고, 고른 행은 왼쪽 막대로 표시하는 메뉴 항목 행
 
-    - 선택 배경은 `highlighted` 속성으로 칠해 메뉴 hovered 시그널을 따름
+    - 선택과 강조 배경은 동적 속성으로 칠해 메뉴 hovered 시그널을 따름
     - 꺼진 명령은 글자색만 흐리게 해 클릭할 수 없음을 알림
     """
 
@@ -94,13 +90,9 @@ class RowGroupMenuRow(QWidget):
         tail_layout = QHBoxLayout(self._tail)
         tail_layout.setContentsMargins(0, 0, 0, 0)
         tail_layout.setSpacing(0)
-        self._check = QLabel(self._tail)
-        self._check.setObjectName("RowGroupMenuCheck")
-        self._check.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._badge = FilterBarCountBadge(self._tail)
         # - 슬롯 폭이 알약 폭보다 넓을 때 여백을 양쪽 늘림이 나눠 가져 알약이 슬롯 가운데에 놓임
         tail_layout.addStretch(1)
-        tail_layout.addWidget(self._check, 0, Qt.AlignmentFlag.AlignCenter)
         tail_layout.addWidget(self._badge, 0, Qt.AlignmentFlag.AlignCenter)
         tail_layout.addStretch(1)
         layout.addWidget(self._name, 1)
@@ -133,12 +125,12 @@ class RowGroupMenuRow(QWidget):
 
     @property
     def tail_slot_width(self) -> int:
-        """행 오른쪽 체크/알약 슬롯에 적용한 폭"""
+        """행 오른쪽 알약 슬롯에 적용한 폭"""
         return self._tail.width()
 
     @property
     def checked(self) -> bool:
-        """선택 체크 표시가 그려져 있는지"""
+        """고른 값 막대가 그려져 있는지"""
         return self._checked
 
     @property
@@ -147,18 +139,16 @@ class RowGroupMenuRow(QWidget):
         return self._highlighted
 
     def set_checked(self, checked: bool) -> None:
-        """선택한 행은 오른쪽 슬롯에 체크 표시를 보이고 이름을 액센트 색으로 칠함"""
+        """고른 행은 배경을 마우스 행과 같게 칠하고 왼쪽에 막대를 그림"""
+        if checked == self._checked:
+            return
         self._checked = checked
-        self._name.setProperty("rowSelected", checked)
-        self._repolish_name()
-        self._refresh_name_weight()
-        self._refresh_tail()
+        self.setProperty("checked", checked)
+        self._repolish()
+        self.update()
 
     def set_count(self, count: int) -> None:
-        """그룹 수를 오른쪽 슬롯 알약에 담고, 선택한 행에서는 알약 대신 체크 표시를 둠
-
-        - 알약 폭에 맞춰 같은 메뉴의 모든 행 슬롯 폭도 함께 다시 맞춤
-        """
+        """그룹 수를 오른쪽 슬롯 알약에 담고, 알약 폭에 맞춰 같은 메뉴의 모든 행 슬롯 폭도 다시 맞춤"""
         self._count = max(0, count)
         self._badge.set_count(self._count)
         self._sync_tail_slot()
@@ -169,7 +159,7 @@ class RowGroupMenuRow(QWidget):
         self._tail.setFixedWidth(max(ROW_GROUP_TAIL_SLOT_PX, width_px))
 
     def set_highlighted(self, highlighted: bool) -> None:
-        """메뉴에서 강조 중인 행만 선택 배경으로 칠함"""
+        """메뉴에서 강조 중인 행만 마우스 배경으로 칠함"""
         if highlighted == self._highlighted:
             return
         self._highlighted = highlighted
@@ -178,13 +168,20 @@ class RowGroupMenuRow(QWidget):
         self.update()
 
     def apply_theme(self, palette: ThemePalette) -> None:
-        """체크 아이콘과 알약 배지 색을 팔레트 토큰으로 다시 칠함
+        """알약 배지 색을 팔레트 토큰으로 다시 칠함
 
-        - 이름과 선택 배경 색은 앱 스타일시트의 `RowGroupMenuRow` 규칙이 맡음
+        - 이름과 배경 색은 앱 스타일시트의 `RowGroupMenuRow` 규칙이 맡음
         """
         self._palette = palette
         self._badge.setStyleSheet(muted_count_badge_style(palette))
-        self._refresh_check()
+
+    def paintEvent(self, a0: QPaintEvent | None) -> None:
+        """배경을 그린 뒤 고른 행 왼쪽에 막대를 그림"""
+        super().paintEvent(a0)
+        if not self._checked:
+            return
+        painter = QPainter(self)
+        paint_choice_bar(painter, self.rect())
 
     def _sync_tail_slot(self) -> None:
         """이 행과 같은 메뉴의 행들이 가장 넓은 알약 폭을 함께 쓰도록 슬롯 폭을 맞춤"""
@@ -195,54 +192,16 @@ class RowGroupMenuRow(QWidget):
         _apply_tail_slot(rows)
 
     def _refresh_tail(self) -> None:
-        """오른쪽 슬롯에 체크 표시와 개수 알약 가운데 하나만 보이게 함
-
-        - 선택한 그룹의 개수는 필터 바 버튼이 이미 보여 주므로 행에서는 체크 표시를 둠
-        """
-        self._badge.setVisible(not self._checked and self._count > 0)
-        self._refresh_check()
-
-    def _refresh_check(self) -> None:
-        """체크 상태에 맞춰 체크 아이콘을 다시 그림"""
-        if not self._checked:
-            self._check.clear()
-            self._check.setVisible(False)
-            return
-        icon = get_icon("check", color=self._palette.accent_blue, size=ROW_GROUP_CHECK_ICON_PX)
-        self._check.setPixmap(icon.pixmap(ROW_GROUP_CHECK_ICON_PX, ROW_GROUP_CHECK_ICON_PX))
-        self._check.setVisible(True)
+        """그룹 수가 있는 행만 오른쪽 알약을 보이게 함"""
+        self._badge.setVisible(self._count > 0)
 
     def _repolish(self) -> None:
-        """바뀐 속성으로 스타일시트를 다시 적용해 선택 배경을 칠함"""
+        """바뀐 속성으로 스타일시트를 다시 적용해 배경을 칠함"""
         style = self.style()
         if style is None:
             return
         style.unpolish(self)
         style.polish(self)
-
-    def _refresh_name_weight(self) -> None:
-        """선택한 행 이름만 굵게 보이게 글꼴 두께를 맞춤"""
-        weight = (
-            ROW_GROUP_SELECTED_NAME_WEIGHT
-            if self._checked
-            else ROW_GROUP_PLAIN_NAME_WEIGHT
-        )
-        font = self._name.font()
-        if font.weight() == weight:
-            return
-        font.setWeight(weight)
-        self._name.setFont(font)
-
-    def _repolish_name(self) -> None:
-        """바뀐 선택 속성으로 이름 라벨 스타일을 다시 적용함
-
-        - 동적 속성 선택자는 값이 바뀌어도 자동으로 다시 적용되지 않아 직접 다시 칠함
-        """
-        style = self._name.style()
-        if style is None:
-            return
-        style.unpolish(self._name)
-        style.polish(self._name)
 
 
 def owning_menu(row: RowGroupMenuRow) -> QMenu | None:
@@ -323,7 +282,7 @@ def row_group_action_row(action: QAction) -> RowGroupMenuRow | None:
 
 
 def apply_row_group_menu_theme(menu: QMenu, palette: ThemePalette) -> None:
-    """메뉴에 담긴 모든 묶기 행의 체크 아이콘과 알약 색을 새 팔레트로 다시 칠함"""
+    """메뉴에 담긴 모든 묶기 행의 알약 색을 새 팔레트로 다시 칠함"""
     for action in menu.actions():
         row = row_group_action_row(action)
         if row is not None:
@@ -361,7 +320,7 @@ def build_row_group_menu(
 ) -> RowGroupMenuActions:
     """없음, 폴더, 범주형 열과 펼치기, 접기 항목으로 묶기 메뉴를 다시 채움
 
-    - 항목 이름 오른쪽 슬롯에는 그룹 수 알약을 붙이고, 선택한 항목은 알약 대신 체크 표시를 둠
+    - 항목 이름 오른쪽 슬롯에는 그룹 수 알약을 붙이고, 고른 항목은 왼쪽 막대로 표시함
     - 한 메뉴의 모든 행은 가장 넓은 알약 폭만큼의 같은 슬롯 폭을 써서 선택이 바뀌어도 자리가 그대로임
     - 그룹을 고르지 않았으면 펼치기, 접기 명령은 꺼 둠
     """

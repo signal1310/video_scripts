@@ -33,6 +33,7 @@ from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.styles.qss_dialogs import build_discard_panel_qss
 from src.gui.styles.stylesheet import CHECKBOX_INDICATOR_RADIUS_PX, build_stylesheet
 from src.gui.widgets.filter_bar_chips import BADGE_RADIUS_PX as FILTER_BADGE_RADIUS_PX
+from src.gui.widgets.header_encode_button import _BORDER_RADIUS_PX
 from src.gui.widgets.shortcut_guide_popover import build_guide_qss
 
 _SCALE_RADII_PX: frozenset[int] = frozenset(
@@ -95,6 +96,7 @@ class TestCornerRadiusScale(unittest.TestCase):
             (LABEL_RADIUS_PX, CORNER_RADIUS_MEDIUM_PX),
             (ROW_RADIUS_PX, CORNER_RADIUS_LARGE_PX),
             (BRIEF_CARD_RADIUS_PX, CORNER_RADIUS_LARGE_PX),
+            (_BORDER_RADIUS_PX, CORNER_RADIUS_MEDIUM_PX),
         )
         for actual, expected in scale_cases:
             self.assertEqual(actual, expected)

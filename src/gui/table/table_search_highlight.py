@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
 )
 
 from src.gui.styles.palettes import ThemePalette
+from src.gui.table.cell_background import apply_hover_tint, cell_background
 from src.gui.table.frame_analysis_cells import CELL_ICON_SIZE_PX
 from src.gui.theme import ThemeManager
 
@@ -180,9 +181,10 @@ def paint_plain_cell_with_icon(
     styled = QStyleOptionViewItem(option)
     styled.text = ""
     # - 델리게이트에 들어온 option은 initStyleOption 전이라 모델 행 배경이 비어 있으므로, 일치 셀도 이웃 셀과 같은 행 색을 쓰게 채움
-    background = index.data(Qt.ItemDataRole.BackgroundRole)
-    if isinstance(background, (QColor, QBrush)):
+    background = cell_background(index)
+    if background is not None:
         styled.backgroundBrush = QBrush(background)
+    apply_hover_tint(styled, index, palette)
     if style is not None:
         style.drawControl(QStyle.ControlElement.CE_ItemViewItem, styled, painter, widget)
 
@@ -261,6 +263,14 @@ def paint_search_cell(
 
 class SearchHighlightDelegate(QStyledItemDelegate):
     """사용자 지정 델리게이트가 없는 열에서 검색 일치 구간만 강조해 그리는 기본 델리게이트"""
+
+    def initStyleOption(
+        self, option: QStyleOptionViewItem | None, index: QModelIndex
+    ) -> None:
+        """기본 스타일로 그리는 셀도 행 강조를 유지한 호버색을 쓰게 함"""
+        super().initStyleOption(option, index)
+        if option is not None:
+            apply_hover_tint(option, index, ThemeManager().current_palette)
 
     def paint(
         self,

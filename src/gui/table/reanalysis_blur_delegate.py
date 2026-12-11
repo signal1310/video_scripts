@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem, Q
 from src.core.evaluation.reanalysis_display import is_reanalysis_blurred
 from src.core.models import VideoEvaluation
 from src.gui.styles.palettes import ThemePalette
+from src.gui.table.cell_background import cell_background, hover_tint_color
 from src.gui.table.delegates import (
     ActiveFrameDelegate,
     IconTextDelegate,
@@ -147,11 +148,16 @@ def _paint_cell_background(
     if option.state & QStyle.StateFlag.State_Selected:
         painter.fillRect(option.rect, QColor(palette.bg_selected))
         return
+    row_bg = cell_background(index)
     if option.state & QStyle.StateFlag.State_MouseOver:
-        painter.fillRect(option.rect, QColor(palette.bg_hover))
+        hover = (
+            hover_tint_color(row_bg, palette)
+            if row_bg is not None
+            else QColor(palette.bg_hover)
+        )
+        painter.fillRect(option.rect, hover)
         return
-    row_bg = index.data(Qt.ItemDataRole.BackgroundRole)
-    if isinstance(row_bg, QColor):
+    if row_bg is not None:
         painter.fillRect(option.rect, row_bg)
     elif index.row() % 2 == 1:
         painter.fillRect(option.rect, QColor(palette.bg_table_alt))

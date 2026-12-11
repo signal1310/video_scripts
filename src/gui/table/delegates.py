@@ -14,6 +14,7 @@ from src.gui.constants import (
     FONT_UI_PT,
 )
 from src.gui.styles.palettes import ThemePalette
+from src.gui.table.cell_background import apply_hover_tint, cell_background, hover_tint_color
 from src.gui.table.frame_analysis_cells import CELL_ICON_SIZE_PX
 from src.gui.table.frame_analysis_columns import (
     ACTIVE_FRAME_HDR_TEXT,
@@ -119,6 +120,14 @@ class _PaletteDelegateBase(QStyledItemDelegate):
             self._color_cache[hex_str] = color
         return color
 
+    def initStyleOption(
+        self, option: QStyleOptionViewItem | None, index: QModelIndex
+    ) -> None:
+        """기본 스타일로 그리는 셀도 행 강조를 유지한 호버색을 쓰게 함"""
+        super().initStyleOption(option, index)
+        if option is not None:
+            apply_hover_tint(option, index, ThemeManager().current_palette)
+
     def _paint_state_background(
         self,
         painter: QPainter,
@@ -133,11 +142,17 @@ class _PaletteDelegateBase(QStyledItemDelegate):
         if option.state & QStyle.StateFlag.State_Selected:
             painter.fillRect(option.rect, self._get_color(palette.bg_selected))
             return
+        row_bg = cell_background(index)
         if option.state & QStyle.StateFlag.State_MouseOver:
-            painter.fillRect(option.rect, self._get_color(palette.bg_hover))
+            # - 행 강조가 있는 셀은 강조색을 남긴 채로 호버를 드러냄
+            hover = (
+                self._get_color(hover_tint_color(row_bg, palette).name())
+                if row_bg is not None
+                else self._get_color(palette.bg_hover)
+            )
+            painter.fillRect(option.rect, hover)
             return
-        row_bg = index.data(Qt.ItemDataRole.BackgroundRole)
-        if isinstance(row_bg, QColor):
+        if row_bg is not None:
             painter.fillRect(option.rect, row_bg)
 
 
@@ -588,6 +603,7 @@ class ClipTextDelegate(QStyledItemDelegate):
         if option is not None:
             option.textElideMode = Qt.TextElideMode.ElideNone
             option.features &= ~QStyleOptionViewItem.ViewItemFeature.WrapText
+            apply_hover_tint(option, index, ThemeManager().current_palette)
 
 
 class NameAccentDelegate(ClipTextDelegate):

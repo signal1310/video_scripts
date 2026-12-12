@@ -31,6 +31,8 @@ RESULT_PENDING: str = "pending"
 
 # - 판정과 사전 검사 사유
 CAUSE_SOURCE_CHANGED: str = "source_changed"
+CAUSE_SOURCE_CONTENT_CHANGED: str = "source_content_changed"
+CAUSE_ARGS_CHANGED: str = "args_changed"
 CAUSE_NO_DISK_SPACE: str = "no_disk_space"
 CAUSE_NO_PRIMARY_VIDEO: str = "no_primary_video"
 CAUSE_INTERLACED: str = "interlaced"
@@ -59,6 +61,8 @@ CAUSE_ENCODE_FAILED: str = "encode_failed"
 CAUSE_TAG_WRITE_FAILED: str = "tag_write_failed"
 CAUSE_PLACED: str = "placed"
 CAUSE_REPLACE_PENDING: str = "replace_pending"
+CAUSE_REPLACE_FORFEITED: str = "replace_forfeited"
+CAUSE_DISCARDED_BY_USER: str = "discarded_by_user"
 CAUSE_TRANSFORM_SURGE: str = "transform_size_surge"
 
 # - 근거 값으로 허용하는 JSON 스칼라. 경로와 자유 문장은 넣지 않음
@@ -157,6 +161,11 @@ def decisions_from_json(text: str | None) -> list[DecisionRecord]:
         if record is not None:
             records.append(record)
     return records
+
+
+def appended_decisions_json(existing: str | None, *records: DecisionRecord) -> str:
+    """기존 저장 문자열 뒤에 결정 기록을 덧붙인 JSON 문자열. 기존 항목은 순서대로 유지"""
+    return decisions_to_json([*decisions_from_json(existing), *records])
 
 
 def _record_from_entry(entry: object) -> DecisionRecord | None:

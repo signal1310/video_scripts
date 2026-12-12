@@ -10,9 +10,23 @@ import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
+from src.core.encode.encode_decision import (
+    CAUSE_DISCARDED_BY_USER,
+    CAUSE_PLACED,
+    CAUSE_REPLACE_FORFEITED,
+    CAUSE_REPLACE_PENDING,
+    RESULT_DISCARD,
+    RESULT_FAIL,
+    RESULT_OK,
+    RESULT_PENDING,
+    STAGE_PLACEMENT,
+    DecisionRecord,
+    appended_decisions_json,
+    decision,
+)
 from src.core.encode.encode_state import EncodeState
 from src.service.encode import encode_reasons as reasons
-from src.service.encode.encode_history import EncodeHistory, utc_now_iso
+from src.service.encode.encode_history import EncodeHistory, ItemRow, utc_now_iso
 from src.service.encode.encode_job import EncodeJob, EncodeSettings, job_from_json
 from src.service.encode.encode_output_history import EncodeOutputHistory, record_done_output
 from src.service.encode.encode_trace import register_item_trace, trace_replace
@@ -33,6 +47,15 @@ class ReplacePendingContext:
     forget_analysis_row: Callable[[EncodeJob], None]
     clear_encode_designation: Callable[[EncodeJob], None]
     remove_part: Callable[[str], None]
+
+
+def _with_decision(
+    row: ItemRow, fields: Mapping[str, object], record: DecisionRecord
+) -> dict[str, object]:
+    """갱신 필드에 기존 기록 뒤로 덧붙인 결정 기록을 더해 반환"""
+    merged = dict(fields)
+    merged["decisions_json"] = appended_decisions_json(row.decisions_json, record)
+    return merged
 
 
 def retry_replace_pending(
@@ -62,13 +85,15 @@ def retry_replace_pending(
                 ctx.move_into_place(job, row.part_path or "", row.output_path)
             except OSError as error:
                 failure = reasons.replace_pending_after_retry(row.reason, error)
-                ctx.update(batch_id, row.source_path, {"reason": failure})
+                ctx.update(batch_id, row.source_path, _with_decision(
+                    row, {"reason": failure}, decision(STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING)))
                 trace_replace(batch_id, row.source_path, action="retry", end="fail", reason=failure)
                 continue
             # - 급증 보류 항목은 사용자가 교체를 골랐으므로 완료 사유에 급증 표식을 유지해 주의 배지와 사유를 남김
             done_reason = reasons.replaced_designated(row.reason) if reasons.is_transform_surge_reason(row.reason) else ""
             done = {"state": EncodeState.DONE, "reason": done_reason, "part_path": None, "ended_at": utc_now_iso(), "output_size": os.path.getsize(row.output_path)}
-            ctx.update(batch_id, row.source_path, done)
+            ctx.update(batch_id, row.source_path, _with_decision(
+                row, done, decision(STAGE_PLACEMENT, RESULT_OK, CAUSE_PLACED)))
             record_done_output(
                 ctx.output_history, output_path=row.output_path, encoder=ctx.settings.encoder,
                 quality=row.tuned_quality if row.tuned_quality is not None else job.quality,
@@ -91,9 +116,9 @@ def forfeit_replace_pending(ctx: ReplacePendingContext, batch_id: int, source_pa
         return False
     job = job_from_json(row.plan_json)
     register_item_trace(batch_id, source_path, job.filename, job.source_size)
-    ctx.update(batch_id, source_path, {
+    ctx.update(batch_id, source_path, _with_decision(row, {
         "state": EncodeState.FAILED, "reason": reasons.REPLACE_FORFEITED, "ended_at": utc_now_iso(),
-    })
+    }, decision(STAGE_PLACEMENT, RESULT_FAIL, CAUSE_REPLACE_FORFEITED)))
     trace_replace(batch_id, source_path, action="forfeit", end="ok")
     return True
 
@@ -114,7 +139,8 @@ def replace_designated_pending(ctx: ReplacePendingContext, batch_id: int, source
         ctx.move_into_place(job, row.part_path or "", row.output_path)
     except OSError as error:
         failure = reasons.replace_pending_after_retry(row.reason, error)
-        ctx.update(batch_id, row.source_path, {"reason": failure})
+        ctx.update(batch_id, row.source_path, _with_decision(
+            row, {"reason": failure}, decision(STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING)))
         trace_replace(batch_id, row.source_path, action="designated", end="fail", reason=failure)
         return False
     done = {
@@ -124,7 +150,8 @@ def replace_designated_pending(ctx: ReplacePendingContext, batch_id: int, source
         "ended_at": utc_now_iso(),
         "output_size": os.path.getsize(row.output_path),
     }
-    ctx.update(batch_id, row.source_path, done)
+    ctx.update(batch_id, row.source_path, _with_decision(
+        row, done, decision(STAGE_PLACEMENT, RESULT_OK, CAUSE_PLACED)))
     try:
         record_done_output(
             ctx.output_history, output_path=row.output_path, encoder=ctx.settings.encoder,
@@ -157,10 +184,10 @@ def discard_replace_pending(ctx: ReplacePendingContext, batch_id: int, source_pa
         logger.warning("임시 결과 파일을 지우지 못했습니다: %s (%s)", row.part_path, error)
         trace_replace(batch_id, source_path, action="discard", end="fail", reason=reasons.discard_failed(error))
         return False, reasons.discard_failed(error)
-    ctx.update(batch_id, source_path, {
+    ctx.update(batch_id, source_path, _with_decision(row, {
         "state": EncodeState.DISCARDED, "reason": reasons.DISCARDED_BY_USER, "part_path": None,
         "ended_at": utc_now_iso(),
-    })
+    }, decision(STAGE_PLACEMENT, RESULT_DISCARD, CAUSE_DISCARDED_BY_USER)))
     trace_replace(batch_id, source_path, action="discard", end="ok")
     return True, ""
 

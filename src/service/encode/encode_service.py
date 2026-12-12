@@ -35,6 +35,7 @@ from src.core.encode.encode_decision import (
     CAUSE_QUALITY_TUNED,
     CAUSE_REPLACE_PENDING,
     CAUSE_SOURCE_CHANGED,
+    CAUSE_SOURCE_CONTENT_CHANGED,
     CAUSE_TAG_WRITE_FAILED,
     CAUSE_TRANSFORM_SURGE,
     RESULT_FAIL,
@@ -47,6 +48,7 @@ from src.core.encode.encode_decision import (
     STAGE_PRECHECK,
     STAGE_QUALITY_TRIAL,
     DecisionRecord,
+    appended_decisions_json,
     decision,
     gate_result,
     gate_values,
@@ -274,6 +276,8 @@ class EncodeRunner:
             self._store.remove_locations([(location.volume_id, location.volume_path)])
             self._update(batch_id, row.source_path, {
                 "state": EncodeState.SKIPPED, "reason": reasons.SOURCE_CONTENT_CHANGED, "ended_at": utc_now_iso(),
+                "decisions_json": appended_decisions_json(
+                    row.decisions_json, decision(STAGE_PRECHECK, RESULT_SKIP, CAUSE_SOURCE_CONTENT_CHANGED)),
             })
             trace(batch_id, identity_of(row.source_path), "content_check", event=EV_END, end="skip",
                   reason=reasons.SOURCE_CONTENT_CHANGED)

@@ -10,6 +10,20 @@ from collections.abc import Mapping
 from typing import cast
 from unittest import mock
 
+from src.core.encode.encode_decision import (
+    CAUSE_DISCARDED_BY_USER,
+    CAUSE_PLACED,
+    CAUSE_REPLACE_FORFEITED,
+    CAUSE_REPLACE_PENDING,
+    RESULT_DISCARD,
+    RESULT_FAIL,
+    RESULT_OK,
+    RESULT_PENDING,
+    STAGE_PLACEMENT,
+    decision,
+    decisions_from_json,
+    decisions_to_json,
+)
 from src.core.encode.encode_gate import GatePurpose
 from src.core.encode.encode_state import EncodeState
 from src.service.encode import encode_reasons as reasons
@@ -52,6 +66,7 @@ def _row(
     state: EncodeState = EncodeState.REPLACE_PENDING,
     output_path: str | None = "root/out/clip.mp4",
     reason: str = "",
+    decisions_json: str | None = None,
 ) -> ItemRow:
     return ItemRow(
         batch_id=1,
@@ -69,7 +84,15 @@ def _row(
         output_size=None,
         decode_retry=False,
         stderr_tail="",
+        decisions_json=decisions_json,
     )
+
+
+def _last_record(fields: Mapping[str, object]) -> tuple[str, str, str]:
+    """갱신 필드에 덧붙은 마지막 결정 기록의 (단계, 결과, 원인)"""
+    records = decisions_from_json(cast("str | None", fields["decisions_json"]))
+    last = records[-1]
+    return last.stage, last.result, last.cause
 
 
 class _FakeHistory:
@@ -142,6 +165,7 @@ class TestReplacePending(unittest.TestCase):
         self.assertEqual(fields["state"], EncodeState.DONE)
         self.assertIsNone(fields["part_path"])
         self.assertEqual(fields["output_size"], 40)
+        self.assertEqual(_last_record(fields), (STAGE_PLACEMENT, RESULT_OK, CAUSE_PLACED))
         output_history.close.assert_called_once_with()
         forget.assert_called_once()
         clear.assert_called_once()
@@ -166,6 +190,7 @@ class TestReplacePending(unittest.TestCase):
         _, fields = history.updates[0]
         self.assertNotIn("state", fields)
         self.assertIn("reason", fields)
+        self.assertEqual(_last_record(fields), (STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING))
         output_history.close.assert_called_once_with()
 
     def test_forfeit_turns_pending_into_failed(self) -> None:
@@ -176,6 +201,7 @@ class TestReplacePending(unittest.TestCase):
         _, fields = history.updates[0]
         self.assertEqual(fields["state"], EncodeState.FAILED)
         self.assertEqual(fields["reason"], reasons.REPLACE_FORFEITED)
+        self.assertEqual(_last_record(fields), (STAGE_PLACEMENT, RESULT_FAIL, CAUSE_REPLACE_FORFEITED))
         self.assertFalse(forfeit_replace_pending(ctx, 1, "root/other.mp4"))
 
     def test_replace_designated_success_places_and_closes(self) -> None:
@@ -189,6 +215,7 @@ class TestReplacePending(unittest.TestCase):
         _, fields = history.updates[0]
         self.assertEqual(fields["state"], EncodeState.DONE)
         self.assertIn("reason", fields)
+        self.assertEqual(_last_record(fields), (STAGE_PLACEMENT, RESULT_OK, CAUSE_PLACED))
         output_history.close_output_history.assert_called_once_with()
 
     def test_replace_designated_failure_keeps_pending(self) -> None:
@@ -200,6 +227,7 @@ class TestReplacePending(unittest.TestCase):
         _, fields = history.updates[0]
         self.assertNotIn("state", fields)
         self.assertIn("reason", fields)
+        self.assertEqual(_last_record(fields), (STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING))
 
     def test_discard_success_marks_discarded(self) -> None:
         """폐기는 임시 결과를 지우고 폐기로 두며, 교체 대기가 아니면 (거짓, 빈 문구)를 돌려줌"""
@@ -211,6 +239,7 @@ class TestReplacePending(unittest.TestCase):
         _, fields = history.updates[0]
         self.assertEqual(fields["state"], EncodeState.DISCARDED)
         self.assertEqual(fields["reason"], reasons.DISCARDED_BY_USER)
+        self.assertEqual(_last_record(fields), (STAGE_PLACEMENT, RESULT_DISCARD, CAUSE_DISCARDED_BY_USER))
         self.assertEqual(discard_replace_pending(ctx, 1, "root/other.mp4"), (False, ""))
 
     def test_discard_remove_failure_keeps_pending(self) -> None:
@@ -222,6 +251,22 @@ class TestReplacePending(unittest.TestCase):
         self.assertFalse(changed)
         self.assertIn("공유 위반", failure)
         self.assertEqual(history.updates, [])
+
+    def test_operation_appends_to_existing_records_instead_of_replacing(self) -> None:
+        """이미 기록이 있는 항목의 교체 동작은 기존 기록을 유지하고 새 배치 기록을 뒤에 덧붙임"""
+        prior = decisions_to_json([decision(STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING)])
+        history = _FakeHistory([_row(output_path=self.output_path, decisions_json=prior)])
+        ctx = _ctx(history, move_into_place=mock.Mock())
+        retry_replace_pending(ctx, 1)
+        _, fields = history.updates[0]
+        records = decisions_from_json(cast("str | None", fields["decisions_json"]))
+        self.assertEqual(
+            [(record.stage, record.result, record.cause) for record in records],
+            [
+                (STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING),
+                (STAGE_PLACEMENT, RESULT_OK, CAUSE_PLACED),
+            ],
+        )
 
 
 if __name__ == "__main__":

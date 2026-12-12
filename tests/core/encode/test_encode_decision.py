@@ -11,6 +11,7 @@ from src.core.encode.encode_decision import (
     STAGE_MAIN_ENCODE,
     STAGE_SIZE_TRIAL,
     DecisionRecord,
+    appended_decisions_json,
     decision,
     decisions_from_json,
     decisions_to_json,
@@ -70,6 +71,15 @@ class TestDecisionJsonRoundTrip(unittest.TestCase):
         loaded = decisions_from_json(decisions_to_json([DecisionRecord("placement", "ok", "placed")]))
         self.assertEqual(loaded, [decision("placement", "ok", "placed")])
         self.assertEqual(loaded[0].values, {})
+
+    def test_appended_decisions_keeps_existing_records_before_new_ones(self) -> None:
+        """기존 저장 문자열 뒤에 새 기록을 덧붙이고 기존 항목은 순서와 값을 그대로 유지"""
+        first = decision(STAGE_SIZE_TRIAL, RESULT_OK, CAUSE_SIZE_OK, {"segments": 5})
+        merged = appended_decisions_json(decisions_to_json([first]), DecisionRecord("placement", "ok", "placed"))
+        loaded = decisions_from_json(merged)
+        self.assertEqual([record.stage for record in loaded], [STAGE_SIZE_TRIAL, "placement"])
+        self.assertEqual(loaded[0], first)
+        self.assertEqual(appended_decisions_json(None, first), decisions_to_json([first]))
 
 
 class TestDecisionBuilders(unittest.TestCase):

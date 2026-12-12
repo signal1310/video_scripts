@@ -6,6 +6,16 @@ import unittest
 from unittest import mock
 
 from src.core import encoder_specs
+from src.core.encode.encode_decision import (
+    CAUSE_ARGS_CHANGED,
+    CAUSE_REPLACE_PENDING,
+    CAUSE_SOURCE_CHANGED,
+    RESULT_PENDING,
+    RESULT_SKIP,
+    STAGE_PLACEMENT,
+    STAGE_PRECHECK,
+    decisions_from_json,
+)
 from src.core.encode.encode_state import EncodeState
 from src.service.encode.encode_history import EncodeHistory, ItemRow, NewItem
 from src.service.encode.encode_reasons import (
@@ -58,6 +68,11 @@ class ResumeTest(unittest.TestCase):
         self.assertIs(row.state, EncodeState.REPLACE_PENDING)
         self.assertEqual(row.reason, ARCHIVE_INTERRUPTED)
         self.assertTrue(os.path.exists(part))
+        records = decisions_from_json(row.decisions_json)
+        self.assertEqual(
+            (records[-1].stage, records[-1].result, records[-1].cause),
+            (STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING),
+        )
 
     def test_changed_source_is_skipped_and_unrecorded_parts_are_listed(self) -> None:
         """원본 크기가 기록과 다르면 건너뜀으로 바꾸고, 기록 밖 임시 파일은 삭제하지 않고 목록으로만 돌려줌"""
@@ -156,6 +171,11 @@ class ResumeTest(unittest.TestCase):
         for source in (first, second):
             self.assertIs(rows[source].state, EncodeState.SKIPPED)
             self.assertEqual(rows[source].reason, RESUME_ARGS_CHANGED)
+            records = decisions_from_json(rows[source].decisions_json)
+            self.assertEqual(
+                (records[-1].stage, records[-1].result, records[-1].cause),
+                (STAGE_PRECHECK, RESULT_SKIP, CAUSE_ARGS_CHANGED),
+            )
             self.assertEqual(os.path.getsize(source), SOURCE_SIZE)
             self.assertEqual(os.stat(source).st_mtime_ns, SOURCE_MTIME_NS)
         self.assertFalse(os.path.exists(recorded))
@@ -182,6 +202,33 @@ class ResumeTest(unittest.TestCase):
         self.assertIs(rows[same].state, EncodeState.PENDING)
         self.assertIs(rows[changed].state, EncodeState.SKIPPED)
         self.assertEqual(rows[changed].reason, RESUME_SOURCE_CHANGED)
+        records = decisions_from_json(rows[changed].decisions_json)
+        self.assertEqual(
+            (records[-1].stage, records[-1].result, records[-1].cause),
+            (STAGE_PRECHECK, RESULT_SKIP, CAUSE_SOURCE_CHANGED),
+        )
+        self.assertIsNone(rows[same].decisions_json)
+
+    def test_resumable_item_clears_interrupted_attempt_decisions(self) -> None:
+        """재개할 항목은 중단된 시도의 결정 기록을 남기지 않음"""
+        same = _make_source(self.root, "same.mp4", b"data", SOURCE_MTIME_NS)
+        batch_id = self.history.create_batch(self.root, "{}", [NewItem(same, SOURCE_SIZE, SOURCE_MTIME_NS, "{}")])
+        self.history.update_item(
+            batch_id,
+            same,
+            {
+                "state": EncodeState.RUNNING,
+                "part_path": os.path.join(self.root, "same.mp4.part"),
+                "decisions_json": "[{\"stage\":\"main_encode\",\"result\":\"ok\"}]",
+            },
+        )
+
+        report = prepare_resume(self.history, batch_id, 0)
+
+        self.assertEqual(report.resumable, 1)
+        row = self.history.list_items(batch_id)[0]
+        self.assertIs(row.state, EncodeState.PENDING)
+        self.assertIsNone(row.decisions_json)
 
     def test_changed_revision_leaves_done_failed_and_replace_pending_rows_untouched(self) -> None:
         """인자 판이 바뀌어도 완료, 실패, 교체 대기 행은 상태와 사유를 바꾸지 않음"""

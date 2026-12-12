@@ -39,6 +39,7 @@ from src.core.encode.encode_decision import (
     CAUSE_QUALITY_TUNED,
     CAUSE_SIZE_EXCEEDS,
     CAUSE_SIZE_OK,
+    CAUSE_SOURCE_CONTENT_CHANGED,
     RESULT_DISCARD,
     RESULT_OK,
     RESULT_SKIP,
@@ -1566,6 +1567,12 @@ class TestContentFingerprintGate(_ServiceCase):
 
         self.assertIs(item.state, EncodeState.SKIPPED)
         self.assertEqual(item.reason, SOURCE_CONTENT_CHANGED)
+        records = decisions_from_json(item.decisions_json)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(
+            (records[0].stage, records[0].result, records[0].cause),
+            (STAGE_PRECHECK, RESULT_SKIP, CAUSE_SOURCE_CONTENT_CHANGED),
+        )
         self.assertEqual(store.count(), 0)
         self.assertEqual(os.path.getsize(path), SOURCE_BYTES)
 

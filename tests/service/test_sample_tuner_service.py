@@ -20,6 +20,13 @@ from src.core.encode.encode_plan import CONTAINER_MKV, ColorInfo, EncodePlan, bu
 from src.core.encode.encode_process import ProcessOutcome
 from src.core.encode.stream_layout import parse_stream_layout
 from src.core.evaluation.sample_tuner import (
+    CAUSE_CANCELLED,
+    CAUSE_MEASURE_ERROR,
+    CAUSE_NO_METRIC,
+    CAUSE_NO_SEGMENTS,
+    CAUSE_REFERENCE_SIZE_UNKNOWN,
+    CAUSE_SEGMENTS_FAILED,
+    CAUSE_TIME_BUDGET,
     REASON_CONVERGED,
     REASON_FALLBACK_BASELINE,
     REASON_UNMEASURABLE,
@@ -92,6 +99,19 @@ class _FakeProcess:
 
     def set_priority(self, name: str) -> None:
         """가짜 우선순위"""
+
+
+class _FailedSample(_FakeProcess):
+    """샘플 인코딩이 실패한 가짜 프로세스: 산출물 없이 실패 코드를 돌려줌"""
+
+    def __init__(self, args: Sequence[str]) -> None:
+        super().__init__(args, size=0, cancel=None)
+
+    def start(self) -> None:
+        """산출물을 만들지 않음"""
+
+    def wait(self, timeout: float | None = None) -> ProcessOutcome:
+        return ProcessOutcome(returncode=1, cancelled=False, stderr_tail=())
 
 
 def _plan(
@@ -498,6 +518,136 @@ class TestProbeMeasurement(unittest.TestCase):
             f":log_path={LOG_NAME_VMAF}:log_fmt=json",
         )
 
+
+
+class TestUnmeasurableCauses(unittest.TestCase):
+    """측정 불가로 끝난 프로브와 탐색 결과에 원인 코드가 남는지 확인"""
+
+    def test_failed_segments_report_the_cause(self) -> None:
+        """샘플 구간 일부가 실패하면 구간 실패 원인 코드를 남기는지 확인"""
+        with TemporaryDirectory() as tmp:
+            result = tune_quality_for_video(
+                job=_job(),
+                plan=_plan(tmp),
+                process_factory=lambda args, _line: _FailedSample(args),
+                metric_runner=lambda _args, _work: (0, ""),
+            )
+            self.assertEqual(result.reason, REASON_UNMEASURABLE)
+            self.assertEqual(result.cause, CAUSE_SEGMENTS_FAILED)
+
+    def test_time_budget_reports_the_cause(self) -> None:
+        """지표 측정이 제한 시간을 넘기면 시간 예산 원인 코드를 남기는지 확인"""
+        with TemporaryDirectory() as tmp:
+            def _runner(_args: list[str], _work_dir: str) -> tuple[int, str]:
+                raise TimeoutError
+
+            result = tune_quality_for_video(
+                job=_job(),
+                plan=_plan(tmp),
+                process_factory=_factory(),
+                metric_runner=_runner,
+            )
+            self.assertEqual(result.reason, REASON_UNMEASURABLE)
+            self.assertEqual(result.cause, CAUSE_TIME_BUDGET)
+
+    def test_cancelled_search_reports_the_cause(self) -> None:
+        """사용자 취소로 멈춘 탐색이 취소 원인 코드를 남기는지 확인"""
+        with TemporaryDirectory() as tmp:
+            cancel = threading.Event()
+            cancel.set()
+            result = tune_quality_for_video(
+                job=_job(),
+                plan=_plan(tmp),
+                process_factory=_factory(),
+                metric_runner=lambda _args, _work: (0, ""),
+                cancel_event=cancel,
+            )
+            self.assertEqual(result.reason, REASON_UNMEASURABLE)
+            self.assertEqual(result.cause, CAUSE_CANCELLED)
+
+    def test_no_metric_reports_the_cause(self) -> None:
+        """VMAF와 SSIM 모두 점수를 내지 못하면 지표 없음 원인 코드를 남기는지 확인"""
+        with TemporaryDirectory() as tmp:
+            result = tune_quality_for_video(
+                job=_job(),
+                plan=_plan(tmp),
+                process_factory=_factory(),
+                metric_runner=lambda _args, _work: (1, ""),
+            )
+            self.assertEqual(result.reason, REASON_UNMEASURABLE)
+            self.assertEqual(result.cause, CAUSE_NO_METRIC)
+
+    def test_measure_error_reports_the_cause(self) -> None:
+        """측정 함수가 예외를 던지면 측정 오류 원인 코드를 남기는지 확인"""
+        with TemporaryDirectory() as tmp:
+            def _runner(_args: list[str], _work_dir: str) -> tuple[int, str]:
+                raise RuntimeError("지표 실행 실패")
+
+            result = tune_quality_for_video(
+                job=_job(),
+                plan=_plan(tmp),
+                process_factory=_factory(),
+                metric_runner=_runner,
+            )
+            self.assertEqual(result.reason, REASON_UNMEASURABLE)
+            self.assertEqual(result.cause, CAUSE_MEASURE_ERROR)
+
+    def test_no_usable_segments_reports_the_cause(self) -> None:
+        """검은 구간을 빼고 남는 구간이 없으면 구간 없음 원인 코드를 남기는지 확인"""
+        with TemporaryDirectory() as tmp:
+            result = tune_quality_for_video(
+                job=_job(),
+                plan=_plan(tmp),
+                process_factory=_factory(),
+                metric_runner=lambda _args, _work: (0, ""),
+                black_ratios=(1.0, 1.0, 1.0),
+            )
+            self.assertEqual(result.reason, REASON_UNMEASURABLE)
+            self.assertEqual(result.cause, CAUSE_NO_SEGMENTS)
+            self.assertEqual(result.probes, ())
+
+    def test_unknown_reference_size_reports_the_cause(self) -> None:
+        """축소 계획의 기준 화소 크기를 모르면 기준 크기 없음 원인 코드를 남기는지 확인"""
+        with TemporaryDirectory() as tmp:
+            result = tune_quality_for_video(
+                job=_job(width=0, height=0),
+                plan=_plan(tmp, scale_filter="scale=1920:1080"),
+                process_factory=_factory(),
+                metric_runner=lambda _args, _work: (0, ""),
+            )
+            self.assertEqual(result.reason, REASON_UNMEASURABLE)
+            self.assertEqual(result.cause, CAUSE_REFERENCE_SIZE_UNKNOWN)
+
+    def test_comparison_without_segments_reports_the_cause(self) -> None:
+        """모든 대표 구간이 검은 화면인 비교가 구간 없음 원인 코드를 남기는지 확인"""
+        with TemporaryDirectory() as tmp:
+            comparison = service.compare_downscale_samples(
+                job=_job(),
+                original_plan=_plan(tmp, quality=26.0),
+                candidate_plan=_plan(tmp, quality=22.0, scale_filter="scale=1920:1080"),
+                baseline_quality=22.0,
+                protect_quality=26.0,
+                process_factory=_factory(),
+                metric_runner=lambda _args, _work: (0, ""),
+                black_ratios=(1.0, 1.0, 1.0),
+            )
+            self.assertEqual(comparison.reason, REASON_UNMEASURABLE)
+            self.assertEqual(comparison.cause, CAUSE_NO_SEGMENTS)
+
+    def test_comparison_without_reference_size_reports_the_cause(self) -> None:
+        """기준 화소 크기를 모르는 비교가 기준 크기 없음 원인 코드를 남기는지 확인"""
+        with TemporaryDirectory() as tmp:
+            comparison = service.compare_downscale_samples(
+                job=_job(width=0, height=0),
+                original_plan=_plan(tmp, quality=26.0),
+                candidate_plan=_plan(tmp, quality=22.0, scale_filter="scale=1920:1080"),
+                baseline_quality=22.0,
+                protect_quality=26.0,
+                process_factory=_factory(),
+                metric_runner=lambda _args, _work: (0, ""),
+            )
+            self.assertEqual(comparison.reason, REASON_UNMEASURABLE)
+            self.assertEqual(comparison.cause, CAUSE_REFERENCE_SIZE_UNKNOWN)
 
 
 class _QualityTracker:

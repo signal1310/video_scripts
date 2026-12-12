@@ -7,6 +7,9 @@ import unittest
 from collections.abc import Callable
 
 from src.core.evaluation.sample_tuner import (
+    CAUSE_MEASURE_ERROR,
+    CAUSE_NO_SEGMENTS,
+    CAUSE_TIME_BUDGET,
     COMPARE_CANDIDATE_SMALLER,
     REASON_CONVERGED,
     REASON_FALLBACK_BASELINE,
@@ -166,8 +169,22 @@ class TestSearchQuality(unittest.TestCase):
         result = search_quality(lambda quality: None, 22.0, 28.0)
         self.assertFalse(result.converged)
         self.assertEqual(result.reason, REASON_UNMEASURABLE)
+        self.assertEqual(result.cause, CAUSE_MEASURE_ERROR)
         self.assertEqual(result.best_quality, 22.0)
         self.assertFalse(any(probe.measurable for probe in result.probes))
+
+    def test_measure_probe_cause_is_carried_through(self) -> None:
+        """측정 함수가 돌려준 원인 코드를 프로브에 보존하는지 확인"""
+        result = search_quality(lambda quality: QualityProbe(quality=quality, cause=CAUSE_NO_SEGMENTS), 22.0, 28.0)
+        self.assertEqual(result.reason, REASON_UNMEASURABLE)
+        self.assertEqual(result.cause, CAUSE_NO_SEGMENTS)
+
+    def test_budget_without_any_probe_reports_the_time_cause(self) -> None:
+        """첫 프로브도 시작할 수 없을 만큼 예산이 없으면 시간 예산 원인 코드를 남기는지 확인"""
+        result = search_quality(_curve(99.0, 2.0), 22.0, 28.0, max_elapsed_sec=0.0)
+        self.assertEqual(result.reason, REASON_UNMEASURABLE)
+        self.assertEqual(result.cause, CAUSE_TIME_BUDGET)
+        self.assertEqual(result.probes, ())
 
     def test_missing_vmaf_uses_ssim_only(self) -> None:
         def _measure(quality: float) -> QualityProbe:
@@ -185,6 +202,7 @@ class TestSearchQuality(unittest.TestCase):
         result = search_quality(_measure, 22.0, 28.0)
         self.assertFalse(result.converged)
         self.assertEqual(result.reason, REASON_UNMEASURABLE)
+        self.assertEqual(result.cause, CAUSE_MEASURE_ERROR)
 
     def test_max_probes_caps_measurement_count(self) -> None:
         calls: list[float] = []

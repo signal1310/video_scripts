@@ -134,6 +134,8 @@ class PreciseTuneOutcome:
 
     - decision이 DECISION_KEEP_ORIGINAL이면 호출자가 출력 해상도와 최대 비트레이트를 원본 규격으로 바꿈
     - maxrate_kbps는 원본 규격에서 적용할 최대 비트레이트(상한이 없으면 None)
+    - comparison_cause는 측정 불가로 끝난 축소 비교의 원인 코드이며, 측정했거나 비교하지 않았으면 빈 문자열
+    - 탐색 자체의 원인 코드는 result.cause에 있음
     """
 
     result: TuneResult
@@ -142,6 +144,7 @@ class PreciseTuneOutcome:
     reason: str
     decision: str = ""
     maxrate_kbps: int | None = None
+    comparison_cause: str = ""
 
 
 class PreciseQualityTuner:
@@ -241,6 +244,7 @@ class PreciseQualityTuner:
         decision = ""
         maxrate_kbps: int | None = None
         comparison_note = ""
+        comparison_cause = ""
         if should_compare_downscale(
             job.precise_tune,
             job.manual_downscale,
@@ -262,7 +266,7 @@ class PreciseQualityTuner:
                 comparison_note = format_comparison_reason(comparison)
                 if comparison.reason == REASON_UNMEASURABLE:
                     # - 원본 규격을 재지 못해 승자를 정할 수 없으면 계획한 축소 옵션과 확정 품질값을 그대로 둠
-                    pass
+                    comparison_cause = comparison.cause
                 elif comparison.use_downscale:
                     decision = DECISION_KEEP_DOWNSCALE
                 else:
@@ -287,6 +291,7 @@ class PreciseQualityTuner:
             reason=reason,
             decision=decision,
             maxrate_kbps=maxrate_kbps,
+            comparison_cause=comparison_cause,
         )
 
     @staticmethod

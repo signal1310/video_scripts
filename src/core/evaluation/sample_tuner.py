@@ -40,6 +40,14 @@ QUALITY_GRANULARITY_DECIMAL: float = 0.1
 REASON_CONVERGED: str = "converged"
 REASON_FALLBACK_BASELINE: str = "fallback_baseline"
 REASON_UNMEASURABLE: str = "unmeasurable"
+# - 측정 불가 사유의 원인 코드. 기록에 남겨 나중에 왜 측정하지 못했는지 밝힘
+CAUSE_SEGMENTS_FAILED: str = "segments_failed"
+CAUSE_TIME_BUDGET: str = "time_budget"
+CAUSE_CANCELLED: str = "cancelled"
+CAUSE_NO_METRIC: str = "no_metric"
+CAUSE_MEASURE_ERROR: str = "measure_error"
+CAUSE_NO_SEGMENTS: str = "no_segments"
+CAUSE_REFERENCE_SIZE_UNKNOWN: str = "reference_size_unknown"
 # - 축소 후보 비교 판정 코드(`compare_downscale` 반환값). 작업 JSON과 사유 문구가 같은 값을 씀
 COMPARE_CANDIDATE_FAILED: str = "candidate_failed"
 COMPARE_CANDIDATE_ONLY_PASS: str = "candidate_only_pass"
@@ -65,12 +73,13 @@ def quality_granularity(integer_scale: bool, encoder: str | None = None) -> floa
 
 @dataclass(frozen=True, slots=True)
 class QualityProbe:
-    """품질값 하나에서 잰 표본: VMAF, SSIM, 그 품질값의 비트레이트(kbps)"""
+    """품질값 하나에서 잰 표본: VMAF, SSIM, 그 품질값의 비트레이트(kbps), 측정 불가 원인 코드"""
 
     quality: float
     vmaf: float | None = None
     ssim: float | None = None
     bitrate_kbps: float = 0.0
+    cause: str = ""
 
     @property
     def measurable(self) -> bool:
@@ -93,12 +102,13 @@ class TuneTarget:
 
 @dataclass(frozen=True, slots=True)
 class TuneResult:
-    """탐색 결과: 고른 품질값, 잰 프로브 목록, 수렴 여부와 사유 코드"""
+    """탐색 결과: 고른 품질값, 잰 프로브 목록, 수렴 여부, 사유 코드와 측정 불가 원인 코드"""
 
     best_quality: float
     probes: tuple[QualityProbe, ...]
     converged: bool
     reason: str
+    cause: str = ""
 
     @property
     def best_probe(self) -> QualityProbe | None:
@@ -117,6 +127,11 @@ class DownscaleComparison:
     candidate_probe: QualityProbe
     original_probe: QualityProbe
     reason: str = field(default="")
+
+    @property
+    def cause(self) -> str:
+        """측정 불가 판정의 원인 코드. 측정한 비교는 빈 문자열"""
+        return self.original_probe.cause or self.candidate_probe.cause
 
 
 def probe_passes(probe: QualityProbe | None, target: TuneTarget) -> bool:
@@ -149,18 +164,20 @@ def _measure_safely(
     """측정 함수를 호출하고 실패를 점수 없는 프로브로 바꿈
 
     - 샘플 인코딩 프로세스 실패처럼 측정 함수가 예외를 던지는 경우를 탐색 중단 없이 처리
+    - 예외나 빈 결과는 원인 코드를 함께 담아 나중에 기록에서 이유를 밝힘
     """
     try:
         probe = measure(quality)
     except Exception:
         probe = None
     if probe is None:
-        return QualityProbe(quality=quality)
+        return QualityProbe(quality=quality, cause=CAUSE_MEASURE_ERROR)
     return QualityProbe(
         quality=quality,
         vmaf=probe.vmaf,
         ssim=probe.ssim,
         bitrate_kbps=probe.bitrate_kbps,
+        cause=probe.cause,
     )
 
 
@@ -270,7 +287,8 @@ def search_quality(
             best_pass = gate_probe.quality
         else:
             reason = REASON_FALLBACK_BASELINE if gate_probe.measurable else REASON_UNMEASURABLE
-            return TuneResult(best_quality=low_bound, probes=tuple(probes), converged=False, reason=reason)
+            cause = "" if gate_probe.measurable else (gate_probe.cause or CAUSE_NO_METRIC)
+            return TuneResult(best_quality=low_bound, probes=tuple(probes), converged=False, reason=reason, cause=cause)
     bisection_probes = 0
     while candidate not in seen and bisection_probes < max_probes:
         # - 예산을 넘겼거나 남은 시간이 직전 프로브보다 짧으면 새 프로브를 시작하지 않고, 이미 통과한 값이 있으면 그 값을 남김
@@ -293,7 +311,14 @@ def search_quality(
     measured = [probe for probe in probes if probe.measurable]
     if best_pass is None:
         reason = REASON_FALLBACK_BASELINE if measured else REASON_UNMEASURABLE
-        return TuneResult(best_quality=low_bound, probes=tuple(probes), converged=False, reason=reason)
+        # - 프로브를 하나도 시작하지 못한 경우는 시간 예산이 탐색을 막은 것
+        return TuneResult(
+            best_quality=low_bound,
+            probes=tuple(probes),
+            converged=False,
+            reason=reason,
+            cause="" if measured else CAUSE_TIME_BUDGET,
+        )
     return TuneResult(best_quality=best_pass, probes=tuple(probes), converged=True, reason=REASON_CONVERGED)
 
 

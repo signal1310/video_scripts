@@ -29,6 +29,12 @@ from src.core.encode.ffmpeg_command import (
 from src.core.encode.quality_tuning import sample_segments
 from src.core.encoder_specs import get_encoder_spec
 from src.core.evaluation.sample_tuner import (
+    CAUSE_CANCELLED,
+    CAUSE_NO_METRIC,
+    CAUSE_NO_SEGMENTS,
+    CAUSE_REFERENCE_SIZE_UNKNOWN,
+    CAUSE_SEGMENTS_FAILED,
+    CAUSE_TIME_BUDGET,
     REASON_UNMEASURABLE,
     TUNE_MAX_PROBES,
     TUNE_TIME_BUDGET_SEC,
@@ -329,7 +335,7 @@ def _measure_probe(
     if not segments or quality <= 0:
         trace(batch_id, filename, "probe", event=EV_END, end="skip", index=index, quality=quality,
               reason="no_segments")
-        return QualityProbe(quality=quality)
+        return QualityProbe(quality=quality, cause=CAUSE_NO_SEGMENTS)
     # - 중단 조건을 주지 않으면 배치 취소 신호만 본다. 비교 경로는 취소만 확인하면 됨
     def _halted() -> bool:
         if stop is not None:
@@ -364,18 +370,19 @@ def _measure_probe(
             )
         except (TimeoutError, InterruptedError):
             trace(batch_id, filename, "probe", event=EV_END, end="budget", index=index, quality=quality)
-            return QualityProbe(quality=quality)
+            return QualityProbe(quality=quality, cause=CAUSE_TIME_BUDGET)
         sample_sec = round(time.monotonic() - sample_started, 2)
         if outcome.cancelled or outcome.succeeded_segments < outcome.segment_count:
             trace(batch_id, filename, "probe", event=EV_END,
                   end="cancel" if outcome.cancelled else "fail", index=index, quality=quality,
                   sample_sec=sample_sec, sample_bytes=outcome.total_bytes,
                   segments=outcome.succeeded_segments, total_segments=outcome.segment_count)
-            return QualityProbe(quality=quality)
+            sample_failure = CAUSE_CANCELLED if outcome.cancelled else CAUSE_SEGMENTS_FAILED
+            return QualityProbe(quality=quality, cause=sample_failure)
         if stop is not None and stop():
             trace(batch_id, filename, "probe", event=EV_END, end="budget", index=index, quality=quality,
                   sample_sec=sample_sec)
-            return QualityProbe(quality=quality)
+            return QualityProbe(quality=quality, cause=CAUSE_TIME_BUDGET)
         sample_duration = sum(segment[1] for segment in segments)
         vmaf_scores, interrupted = (
             _metric_scores(
@@ -398,7 +405,7 @@ def _measure_probe(
         if interrupted:
             trace(batch_id, filename, "probe", event=EV_END, end="budget", index=index, quality=quality,
                   metric=METRIC_VMAF, sample_sec=sample_sec)
-            return QualityProbe(quality=quality)
+            return QualityProbe(quality=quality, cause=CAUSE_TIME_BUDGET)
         ssim_scores, ssim_interrupted = (
             ([], False)
             if vmaf_scores
@@ -419,12 +426,13 @@ def _measure_probe(
         if ssim_interrupted:
             trace(batch_id, filename, "probe", event=EV_END, end="budget", index=index, quality=quality,
                   metric=METRIC_SSIM, sample_sec=sample_sec)
-            return QualityProbe(quality=quality)
+            return QualityProbe(quality=quality, cause=CAUSE_TIME_BUDGET)
         probe = QualityProbe(
             quality=quality,
             vmaf=_median(vmaf_scores),
             ssim=_median(ssim_scores),
             bitrate_kbps=probe_bitrate_kbps(outcome.total_bytes, sample_duration),
+            cause="" if vmaf_scores or ssim_scores else CAUSE_NO_METRIC,
         )
         trace(batch_id, filename, "probe", event=EV_END, end="ok", index=index, quality=quality,
               sample_sec=sample_sec, sample_bytes=outcome.total_bytes,
@@ -538,13 +546,13 @@ def tune_quality_for_video(
     low, high = tune_bounds(baseline, **({} if delta_max is None else {"delta_max": delta_max}))
     segments = tuning_segments(job.source_duration_sec, black_ratios)
     if not segments:
-        return TuneResult(best_quality=baseline, probes=(), converged=False, reason=REASON_UNMEASURABLE)
+        return TuneResult(best_quality=baseline, probes=(), converged=False, reason=REASON_UNMEASURABLE, cause=CAUSE_NO_SEGMENTS)
     # - 기준 크기는 크롭을 적용한 원본 화소 크기. 축소 계획이면 이 크기로 샘플을 되돌려 지표를 잼
     reference_size = (job.width, job.height) if job.width > 0 and job.height > 0 else _crop_size(plan.crop_filter)
     # - 옛 작업 JSON을 이어서 인코딩하면 원본 화소 크기가 0으로 복원됨. 축소 샘플을 되돌릴 기준이 없으면
     #   모든 지표가 크기 불일치로 실패하므로 샘플 인코딩을 쓰지 않고 기준 품질값을 유지
     if reference_size is None and plan.scale_filter is not None:
-        return TuneResult(best_quality=baseline, probes=(), converged=False, reason=REASON_UNMEASURABLE)
+        return TuneResult(best_quality=baseline, probes=(), converged=False, reason=REASON_UNMEASURABLE, cause=CAUSE_REFERENCE_SIZE_UNKNOWN)
     factory = process_factory if process_factory is not None else default_process_factory
     probe_cancel = threading.Event()
     started_at = clock()
@@ -572,7 +580,8 @@ def tune_quality_for_video(
         """품질값 하나를 실제로 재서 프로브로 돌려줌. 취소나 제한 시간 초과면 점수 없음"""
         nonlocal probe_count
         if _cancelled():
-            return QualityProbe(quality=quality)
+            cancel_cause = CAUSE_CANCELLED if cancel_event is not None and cancel_event.is_set() else CAUSE_TIME_BUDGET
+            return QualityProbe(quality=quality, cause=cancel_cause)
         probe_count += 1
         if on_probe is not None:
             on_probe(probe_count, max_probes + 1, quality)
@@ -676,8 +685,8 @@ def compare_downscale_samples(
     if not segments:
         return DownscaleComparison(
             False,
-            QualityProbe(quality=baseline_quality),
-            QualityProbe(quality=protect_quality),
+            QualityProbe(quality=baseline_quality, cause=CAUSE_NO_SEGMENTS),
+            QualityProbe(quality=protect_quality, cause=CAUSE_NO_SEGMENTS),
             REASON_UNMEASURABLE,
         )
     # - 옛 작업 JSON은 원본 화소 크기가 0이라, 크롭이 있으면 탐색과 같은 크롭 크기를 기준으로 씀
@@ -688,8 +697,8 @@ def compare_downscale_samples(
         # - 기준 화소 크기가 없으면 두 계획 모두 지표를 잴 수 없음. 측정 없이 원본 해상도를 유지
         return DownscaleComparison(
             False,
-            QualityProbe(quality=baseline_quality),
-            QualityProbe(quality=protect_quality),
+            QualityProbe(quality=baseline_quality, cause=CAUSE_REFERENCE_SIZE_UNKNOWN),
+            QualityProbe(quality=protect_quality, cause=CAUSE_REFERENCE_SIZE_UNKNOWN),
             REASON_UNMEASURABLE,
         )
     original_probe = _measure_probe(

@@ -12,14 +12,26 @@ import unittest
 from unittest import mock
 
 from src.core.config import CONTAINER_POLICY_MP4
-from src.core.encode.encode_decision import CAUSE_SIZE_INCOMPLETE, STAGE_SIZE_TRIAL
+from src.core.encode.encode_decision import (
+    CAUSE_SIZE_INCOMPLETE,
+    RESULT_OK,
+    STAGE_QUALITY_TRIAL,
+    STAGE_SIZE_TRIAL,
+)
 from src.core.encode.encode_gate import GatePurpose
 from src.core.encode.encode_plan import EncodePlan, build_encode_plan
 from src.core.encode.encode_state import EncodeState
 from src.core.encode.ffmpeg_command import build_sample_ffmpeg_args
 from src.core.encode.quality_tuning import format_saving_adjustment
 from src.core.encode.stream_layout import StreamLayout, parse_stream_layout
-from src.core.evaluation.sample_tuner import DECISION_KEEP_ORIGINAL, REASON_CONVERGED, TuneResult
+from src.core.evaluation.sample_tuner import (
+    CAUSE_NO_SEGMENTS,
+    CAUSE_REFERENCE_SIZE_UNKNOWN,
+    DECISION_KEEP_ORIGINAL,
+    REASON_CONVERGED,
+    REASON_UNMEASURABLE,
+    TuneResult,
+)
 from src.service.encode import encode_quality_stage
 from src.service.encode.encode_events import EncodeEvent
 from src.service.encode.encode_job import EncodeJob, job_to_json
@@ -104,6 +116,18 @@ def _tune_outcome(
         reason=reason,
         decision=decision,
         maxrate_kbps=maxrate_kbps,
+    )
+
+
+def _unmeasurable_outcome(cause: str) -> PreciseTuneOutcome:
+    """측정 불가로 끝난 정밀 결정 결과. 원인 코드를 탐색 결과와 사유에 함께 담음"""
+    return PreciseTuneOutcome(
+        result=TuneResult(
+            best_quality=22.0, probes=(), converged=False, reason=REASON_UNMEASURABLE, cause=cause
+        ),
+        previous_quality=22.0,
+        adopted_quality=22.0,
+        reason="품질값 22.0 유지 (화질 측정 불가)",
     )
 
 
@@ -272,4 +296,31 @@ class TestQualityStage(unittest.TestCase):
                 ["품질값 정밀 결정: 22.0 -> 23.0", format_saving_adjustment(23.0, 25.0)]
             ),
         )
+
+    def test_unmeasurable_tune_records_the_cause_code(self) -> None:
+        """측정 불가로 끝난 탐색의 화질 시험 기록이 분류 사유 대신 원인 코드를 담고 비교 원인은 없음"""
+        job = dataclasses.replace(self.job, precise_tune=True)
+        tuner = _FakeTuner(_unmeasurable_outcome(CAUSE_NO_SEGMENTS))
+        result, _ = self._run(job=job, tuner=tuner, prediction=_prediction())
+        self.assertIsInstance(result, QualityStageResult)
+        assert isinstance(result, QualityStageResult)
+        record = result.decisions[0]
+        self.assertEqual(record.stage, STAGE_QUALITY_TRIAL)
+        self.assertEqual(record.cause, CAUSE_NO_SEGMENTS)
+        self.assertNotIn("comparison_cause", record.values)
+
+    def test_converged_search_with_unmeasurable_comparison_keeps_both_causes(self) -> None:
+        """수렴한 탐색에 축소 비교만 측정 불가면 결과 사유는 수렴을 유지하고 비교 원인은 따로 담음"""
+        job = dataclasses.replace(self.job, precise_tune=True)
+        outcome = dataclasses.replace(
+            _tune_outcome(22.0, 22.0), comparison_cause=CAUSE_REFERENCE_SIZE_UNKNOWN
+        )
+        tuner = _FakeTuner(outcome)
+        result, _ = self._run(job=job, tuner=tuner, prediction=_prediction())
+        self.assertIsInstance(result, QualityStageResult)
+        assert isinstance(result, QualityStageResult)
+        record = result.decisions[0]
+        self.assertEqual(record.stage, STAGE_QUALITY_TRIAL)
+        self.assertEqual((record.result, record.cause), (RESULT_OK, REASON_CONVERGED))
+        self.assertEqual(record.values["comparison_cause"], CAUSE_REFERENCE_SIZE_UNKNOWN)
 

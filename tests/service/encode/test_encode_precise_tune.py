@@ -15,6 +15,8 @@ from src.core.encode.encode_gate import GatePurpose
 from src.core.encode.encode_plan import EncodePlan, build_encode_plan
 from src.core.encode.stream_layout import parse_stream_layout
 from src.core.evaluation.sample_tuner import (
+    CAUSE_NO_SEGMENTS,
+    CAUSE_REFERENCE_SIZE_UNKNOWN,
     COMPARE_CANDIDATE_SMALLER,
     COMPARE_ORIGINAL_NOT_LARGER,
     DECISION_KEEP_DOWNSCALE,
@@ -536,6 +538,36 @@ class TestDownscaleComparisonWiring(_TunerCase):
         self.assertIsNone(outcome.maxrate_kbps)
         self.assertEqual(outcome.adopted_quality, 24.0)
         self.assertIn("화질 측정 불가", outcome.reason)
+
+    def test_unmeasurable_comparison_carries_the_cause(self) -> None:
+        """측정 불가로 끝난 비교의 원인 코드를 결과가 comparison_cause로 담는지 확인"""
+        comparison = DownscaleComparison(
+            False,
+            QualityProbe(quality=22.0, vmaf=99.0, ssim=0.999, bitrate_kbps=900.0),
+            QualityProbe(quality=26.0, cause=CAUSE_REFERENCE_SIZE_UNKNOWN),
+            REASON_UNMEASURABLE,
+        )
+        outcome = self._tuner_with_compare(comparison)(7, _downscale_job(self.tmp), _downscale_plan(self.tmp))
+        assert outcome is not None
+        self.assertEqual(outcome.comparison_cause, CAUSE_REFERENCE_SIZE_UNKNOWN)
+        # - 수렴한 탐색의 원인은 비교에 덮이지 않고 결과에 그대로 남음
+        self.assertEqual(outcome.result.cause, "")
+
+    def test_unmeasurable_result_keeps_the_cause_on_the_result(self) -> None:
+        """측정 불가로 끝난 탐색의 원인 코드는 result에 남고 comparison_cause는 비어 있는지 확인"""
+        result = TuneResult(
+            best_quality=22.0,
+            probes=(),
+            converged=False,
+            reason=REASON_UNMEASURABLE,
+            cause=CAUSE_NO_SEGMENTS,
+        )
+        tuner = self._tuner_with_compare(None, result)
+        outcome = tuner(7, _downscale_job(self.tmp), _downscale_plan(self.tmp))
+        assert outcome is not None
+        self.assertEqual(outcome.result.cause, CAUSE_NO_SEGMENTS)
+        self.assertEqual(outcome.comparison_cause, "")
+        self.assertEqual(self.compare_calls, [])
 
     def test_original_quality_falls_back_to_the_protect_quality(self) -> None:
         """작업에 보존된 원본 보호 품질값이 없으면 판정 보호 품질값(job.quality)을 원본 옵션에 씀"""

@@ -203,7 +203,11 @@ def run_quality_stage(
 
 
 def _quality_trial_record(tuned: PreciseTuneOutcome) -> DecisionRecord:
-    """정밀 결정 결과를 화질 시험 기록으로 바꿈. 프로브 수와 수렴 여부, 쓴 지표와 최고 점수, 축소 판정을 담음"""
+    """정밀 결정 결과를 화질 시험 기록으로 바꿈. 프로브 수와 수렴 여부, 쓴 지표와 최고 점수, 축소 판정을 담음
+
+    - 측정 불가로 끝났으면 분류 사유 대신 그 원인 코드를 남겨 나중에 이유를 확인할 수 있게 함
+    - 축소 비교만 측정 불가로 끝났으면 탐색 결과와 별도로 그 원인을 comparison_cause에 담음
+    """
     best = tuned.result.best_probe
     values: dict[str, DecisionValue] = {
         "previous_quality": tuned.previous_quality,
@@ -220,9 +224,10 @@ def _quality_trial_record(tuned: PreciseTuneOutcome) -> DecisionRecord:
         values["best_ssim"] = best.ssim
     if tuned.decision:
         values["downscale"] = tuned.decision
-    return decision(
-        STAGE_QUALITY_TRIAL, RESULT_OK if tuned.result.converged else RESULT_FAIL, tuned.result.reason, values
-    )
+    if tuned.comparison_cause:
+        values["comparison_cause"] = tuned.comparison_cause
+    cause = tuned.result.cause or tuned.result.reason
+    return decision(STAGE_QUALITY_TRIAL, RESULT_OK if tuned.result.converged else RESULT_FAIL, cause, values)
 
 
 def _size_trial_record(

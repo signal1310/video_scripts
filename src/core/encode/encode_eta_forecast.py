@@ -1,0 +1,607 @@
+"""전체 배치 완료 시각 예측 모듈
+
+- 남은 작업을 영상별 작업량(원본/출력 화소프레임과 프레임 수 비용, `eta_work`)으로 세고, 마지막에 끝나는 슬롯의 완료 시각을 구함
+- 진행 중 영상의 속도는 기기 공통 속도와 같은 파일 관측을 관측 시간으로 가중해 섞어 구함
+- 같은 파일 관측이 없는 영상은 기기 공통 속도와 동시 실행 슬롯 계수로 채움
+- 대기 영상은 제출 순서대로 가장 먼저 비는 슬롯에 넣고, 준비와 본 인코딩을 같은 슬롯에서 이어서 셈
+- 같은 상태, 같은 시각이면 갱신 주기와 관계없이 같은 결과를 냄
+- 표시용 평활, 상한, 하한을 두지 않음. 실제 감속이면 완료 시각이 뒤로 가는 것을 그대로 드러냄
+"""
+
+import statistics
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from enum import Enum
+
+from src.core.encode_concurrency import makespan_sec
+from src.core.quality_target import DEFAULT_TUNE_ESTIMATE_SEC, TUNE_TIME_BUDGET_SEC
+
+# - 작업량 기준 영상(1080p 30fps)의 화소 수와 fps. 작업량 단위와 기준 속도를 잇는 값
+REFERENCE_FRAME_PIXELS: float = 1920.0 * 1080.0
+REFERENCE_FPS: float = 30.0
+# - 1080p 30fps 한 장을 1초에 처리하는 작업량. 작업량 단위와 기준 속도를 잇는 값
+REFERENCE_WORK_PER_SEC: float = REFERENCE_FRAME_PIXELS * REFERENCE_FPS
+# - 영상별 작업량의 프레임 비용 계수. 프레임 한 장의 비용을 원본 화소프레임, 출력 화소프레임,
+#   프레임 수 세 항목으로 나눈 값
+# - 배치 81의 본 인코딩 구간을 동시 실행 슬롯 계수로 단독 환산한 초를 프레임 수로 나눠 최소 제곱으로
+#   맞춘 시작값. 한 배치 표본이라 재측정 뒤 조정 대상이고, 음수가 나오면 그 항목을 뺌
+ETA_SOURCE_PIXEL_WEIGHT: float = 0.24
+ETA_OUTPUT_PIXEL_WEIGHT: float = 0.76
+ETA_FRAME_WEIGHT: float = 10.23
+# - 프레임 비용 계수의 단위. 화소프레임 항목은 1e9, 프레임 수 항목은 1e4로 나눈 값에 곱함
+PIXEL_FRAME_COST_UNIT: float = 1e9
+FRAME_COST_UNIT: float = 1e4
+# - 준비 단계가 없는 영상의 본 인코딩 전 준비(품질 시험) 예상 초. 관측이 없을 때 씀
+DEFAULT_SIMPLE_PREP_SEC: float = 5.0
+# - 정밀 결정과 사전 예측을 거치는 영상의 준비 예상 초. 정밀 결정 예산과 기본값 중 작은 값
+DEFAULT_PRECISE_PREP_SEC: float = DEFAULT_TUNE_ESTIMATE_SEC
+# - 동시에 본 인코딩을 도는 영상이 2개 이상일 때 슬롯 한 개가 내는 기준 속도의 비율(초기값)
+#   실측 두 배치에서 3개 동시 실행의 슬롯 속도가 단독의 0.36~0.5였고, 12.9절 동시 실행 측정도
+#   전체 처리량이 동시 수에 정비례하지 않음을 보임. 배치 관측이 쌓이면 재검토 대상
+CONCURRENT_SLOT_FACTOR: float = 0.5
+# - 속도 표본으로 인정할 최소 구간 길이(초). 진행 표본 사이 짧은 구간의 잡음을 뺌
+MIN_RATE_SPAN_SEC: float = 4.0
+# - 한 동시 실행 수에서 속도를 인정할 최소 누적 관측 시간(초)
+MIN_RATE_OBS_SEC: float = 5.0
+# - 동시 실행 수가 바뀐 구간을 한 동시 수에 귀속할 최소 시간 비율. 이 비율을 넘는 동시 수가
+#   없으면 구간을 버림. 4초 이상 진행 표본의 대부분이 한 상태로 덮이므로 3/4을 기준으로 둠
+LOAD_ATTRIBUTION_SHARE: float = 0.75
+# - 기기 공통 속도를 기준 속도 쪽으로 당기는 관측 초. 이 초만큼 관측되면 기준 속도와 관측이
+#   같은 무게를 가짐. 파일과 무관한 하나의 배율만 남기므로 배치가 바뀌어도 값이 유지됨
+PRIOR_WEIGHT_SEC: float = 20.0
+# - 파일 자기 관측을 기기 공통 속도 쪽으로 당기는 관측 초. 이 초만큼 관측되면 반반으로 섞임
+PRIOR_WEIGHT_SEC_ITEM: float = 10.0
+# - 관측 신뢰도를 1로 보는 누적 관측 시간(초)
+RELIABLE_OBS_SEC: float = 30.0
+# - 일정 계산 반복 상한. 슬롯과 항목 수가 정상이면 이보다 훨씬 적게 돎
+MAX_SCHEDULE_STEPS: int = 10_000
+
+
+class ForecastPhase(Enum):
+    """일정 계산에서 항목이 있는 단계"""
+
+    QUEUED = "queued"
+    PREP = "prep"
+    MAIN = "main"
+    DONE = "done"
+    SKIPPED = "skipped"
+
+
+@dataclass(frozen=True, slots=True)
+class ForecastItem:
+    """예측 입력 항목 하나. work는 전체 작업량, position_sec는 본 인코딩에서 처리한 원본 초"""
+
+    key: str
+    work: float
+    duration_sec: float
+    precise_tune: bool = False
+    phase: ForecastPhase = ForecastPhase.QUEUED
+    position_sec: float = 0.0
+    prep_elapsed_sec: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class RateObservation:
+    """같은 파일, 같은 동시 실행 수에서 관측한 깨끗한 구간의 누적 작업량과 시간"""
+
+    key: str
+    load: int
+    work: float
+    sec: float
+
+
+@dataclass(frozen=True, slots=True)
+class PrepObservation:
+    """본 인코딩 전 준비 단계 하나의 소요 시간(초)"""
+
+    precise_tune: bool
+    sec: float
+
+
+@dataclass(frozen=True, slots=True)
+class ForecastInput:
+    """예측 한 번의 입력. now_sec는 일시중지를 뺀 배치 경과 초"""
+
+    now_sec: float
+    slots: int
+    baseline_rate: float
+    items: tuple[ForecastItem, ...]
+    rate_observations: tuple[RateObservation, ...] = ()
+    prep_observations: tuple[PrepObservation, ...] = ()
+    precise_budget_sec: float = TUNE_TIME_BUDGET_SEC
+
+
+@dataclass(frozen=True, slots=True)
+class Forecast:
+    """예측 결과. finish_sec는 마지막 슬롯이 끝나는 배치 경과 초"""
+
+    finish_sec: float
+    remaining_sec: float
+    slot_factors: tuple[tuple[int, float], ...]
+    reliability: tuple[tuple[str, float], ...]
+
+
+def baseline_rate_from_speed_factor(speed_factor: float) -> float:
+    """설정 배속(1080p 30fps 기준)을 작업량/초 기준 속도로 바꿈"""
+    return REFERENCE_WORK_PER_SEC * max(speed_factor, 0.0)
+
+
+def _positive_size(size: tuple[int, int] | None) -> tuple[int, int] | None:
+    """화소 크기로 쓸 수 있는 양수 크기만 돌려줌"""
+    if size is None or size[0] <= 0 or size[1] <= 0:
+        return None
+    return size
+
+
+def eta_work(
+    duration_sec: float,
+    fps: float,
+    source_size: tuple[int, int] | None,
+    output_size: tuple[int, int] | None = None,
+    crop_size: tuple[int, int] | None = None,
+    *,
+    weights: tuple[float, float, float] | None = None,
+) -> float | None:
+    """영상 한 개의 작업량. 길이, fps, 원본 크기를 모르면 None
+
+    - 프레임 한 장의 비용을 원본 화소프레임, 출력 화소프레임, 프레임 수 세 항목의 합으로 봄
+      (원본 디코딩 비용과 출력 인코딩 비용이 따로 들고, 프레임 수 자체의 고정 비용이 있음)
+    - 출력 화소는 출력 크기, crop 크기, 원본 크기 순으로 씀
+    - 1080p 30fps 동일 크기를 REFERENCE_WORK_PER_SEC x duration_sec로 맞춰 기준 속도의 뜻을 유지
+    - weights는 (원본 화소, 출력 화소, 프레임) 계수 대체값. None이면 모듈 상수를 씀
+    """
+    source = _positive_size(source_size)
+    if duration_sec <= 0.0 or fps <= 0.0 or source is None:
+        return None
+    source_weight, output_weight, frame_weight = (
+        weights
+        if weights is not None
+        else (ETA_SOURCE_PIXEL_WEIGHT, ETA_OUTPUT_PIXEL_WEIGHT, ETA_FRAME_WEIGHT)
+    )
+    output = _positive_size(output_size) or _positive_size(crop_size) or source
+    per_frame = (
+        source_weight * (source[0] * source[1]) / PIXEL_FRAME_COST_UNIT
+        + output_weight * (output[0] * output[1]) / PIXEL_FRAME_COST_UNIT
+        + frame_weight / FRAME_COST_UNIT
+    )
+    reference = (
+        (source_weight + output_weight) * REFERENCE_FRAME_PIXELS / PIXEL_FRAME_COST_UNIT
+        + frame_weight / FRAME_COST_UNIT
+    )
+    return duration_sec * fps * per_frame * REFERENCE_FRAME_PIXELS / reference
+
+
+def slot_rate_factor(load: int) -> float:
+    """동시에 본 인코딩을 도는 영상 수에 따른 슬롯 한 개의 속도 비율"""
+    if load <= 1:
+        return 1.0
+    return CONCURRENT_SLOT_FACTOR
+
+
+def prep_estimates(
+    observations: Sequence[PrepObservation], precise_budget_sec: float
+) -> tuple[float, float]:
+    """(정밀 결정 영상 준비, 그 밖의 영상 준비) 예상 초. 관측 중앙값, 없으면 기본값"""
+    precise_default = min(DEFAULT_PRECISE_PREP_SEC, max(precise_budget_sec, 0.0))
+    precise = [item.sec for item in observations if item.precise_tune and item.sec > 0.0]
+    simple = [item.sec for item in observations if not item.precise_tune and item.sec > 0.0]
+    return _median(precise, precise_default), _median(simple, DEFAULT_SIMPLE_PREP_SEC)
+
+
+def _median(values: Sequence[float], default: float) -> float:
+    return statistics.median(values) if values else default
+
+
+
+
+def _rate_table(
+    observations: Sequence[RateObservation], slots: int
+) -> tuple[dict[tuple[str, int], float], dict[tuple[str, int], float]]:
+    """(파일/동시 수별 속도, 누적 관측 초). 최소 관측 시간을 못 채운 칸은 속도에 없음"""
+    totals: dict[tuple[str, int], tuple[float, float]] = {}
+    for observation in observations:
+        load = max(1, min(observation.load, slots))
+        work, sec = totals.get((observation.key, load), (0.0, 0.0))
+        totals[(observation.key, load)] = (
+            work + max(observation.work, 0.0),
+            sec + max(observation.sec, 0.0),
+        )
+    rates: dict[tuple[str, int], float] = {}
+    seconds: dict[tuple[str, int], float] = {}
+    for (key, load), (work, sec) in totals.items():
+        seconds[(key, load)] = sec
+        if sec >= MIN_RATE_OBS_SEC and work > 0.0:
+            rates[(key, load)] = work / sec
+    return rates, seconds
+
+
+def _machine_rate(
+    rates: Mapping[tuple[str, int], float],
+    seconds: Mapping[tuple[str, int], float],
+    baseline_rate: float,
+) -> float:
+    """기기 공통 속도. 모든 파일의 깨끗한 관측을 단독 슬롯 속도로 환산한 관측 초 가중 평균
+
+    - 동시 실행 관측은 슬롯 계수로 나눠 단독 슬롯 한 개의 속도로 표현
+    - 관측 초가 PRIOR_WEIGHT_SEC만큼 쌓이면 기준 속도와 관측이 같은 무게가 되고, 그보다 적으면
+      기준 속도를 앞세움. 관측이 없으면 기준 속도 그대로
+    """
+    weighted = 0.0
+    observed = 0.0
+    for (key, load), rate in rates.items():
+        sec = seconds.get((key, load), 0.0)
+        factor = slot_rate_factor(load)
+        if sec <= 0.0 or factor <= 0.0:
+            continue
+        weighted += (rate / factor) * sec
+        observed += sec
+    return (baseline_rate * PRIOR_WEIGHT_SEC + weighted) / (PRIOR_WEIGHT_SEC + observed)
+
+
+def _own_observation(
+    key: str,
+    load: int,
+    rates: Mapping[tuple[str, int], float],
+    seconds: Mapping[tuple[str, int], float],
+    slots: int,
+) -> tuple[float, float] | None:
+    """파일 한 개의 관측을 목표 동시 수로 옮긴 (속도, 관측 초). 없으면 None
+
+    - 같은 동시 수 관측을 먼저 쓰고, 없으면 관측 초가 가장 많은 동시 수를 슬롯 계수 비율로 옮김
+    - 전체 처리량이 동시 수에 정비례한다고 보지 않고 단독 슬롯 속도 비율만 씀
+    - 관측 초는 동시 수와 관계없이 파일 전체 관측 초를 씀. 신뢰도와 같은 근거
+    """
+    total_sec = sum(seconds.get((key, observed_load), 0.0) for observed_load in range(1, slots + 1))
+    exact = rates.get((key, load))
+    if exact is not None:
+        return exact, total_sec
+    candidates = [
+        (seconds.get((key, observed_load), 0.0), observed_load)
+        for observed_load in range(1, slots + 1)
+        if (key, observed_load) in rates and observed_load != load
+    ]
+    if not candidates:
+        return None
+    source = max(candidates)[1]
+    factor = slot_rate_factor(load) / slot_rate_factor(source)
+    return rates[(key, source)] * factor, total_sec
+
+
+def _item_rate(
+    key: str,
+    load: int,
+    rates: Mapping[tuple[str, int], float],
+    seconds: Mapping[tuple[str, int], float],
+    machine_rate: float,
+    slots: int,
+) -> float:
+    """파일 한 개의 슬롯 속도. 기기 공통 속도와 자기 관측을 관측 초로 가중해 섞음
+
+    - 자기 관측이 없으면 기기 공통 속도 x 슬롯 계수
+    - 자기 관측은 목표 동시 수로 옮긴 뒤, 관측 초가 PRIOR_WEIGHT_SEC_ITEM만큼 쌓이면 반반으로 섞임
+    - 입력만으로 정해지므로 같은 상태, 같은 시각이면 결과가 같음
+    """
+    safe_load = max(1, min(load, slots))
+    prior = machine_rate * slot_rate_factor(safe_load)
+    own = _own_observation(key, safe_load, rates, seconds, slots)
+    if own is None:
+        return prior
+    own_rate, own_sec = own
+    return (prior * PRIOR_WEIGHT_SEC_ITEM + own_rate * own_sec) / (PRIOR_WEIGHT_SEC_ITEM + own_sec)
+
+
+
+def _reliability(
+    items: Sequence[ForecastItem], seconds: Mapping[tuple[str, int], float], slots: int
+) -> tuple[tuple[str, float], ...]:
+    """파일별 속도 관측 신뢰도(0~1). 누적 관측 시간이 RELIABLE_OBS_SEC에 닿으면 1"""
+    rows: list[tuple[str, float]] = []
+    for item in items:
+        total = sum(seconds.get((item.key, load), 0.0) for load in range(1, slots + 1))
+        rows.append((item.key, min(1.0, total / RELIABLE_OBS_SEC)))
+    return tuple(rows)
+
+
+
+
+@dataclass(slots=True)
+class _Running:
+    """일정 계산 중 항목 하나의 상태"""
+
+    phase: ForecastPhase
+    left: float
+
+
+def _queued_duration(item: ForecastItem, prep_sec: float, rate: float) -> float:
+    """대기 항목이 준비부터 끝까지 차지하는 시간(초)"""
+    return prep_sec + (item.work / rate if rate > 0.0 else 0.0)
+
+
+def _initial_makespan(
+    input: ForecastInput, prep_for: Callable[[str], float], rate_at: Callable[[str, int], float]
+) -> float:
+    """진행 중 항목이 없을 때 정적 배정으로 끝나는 시각
+
+    - 작업량과 준비 시간이 고정이므로 기존 makespan_sec을 그대로 씀
+    - 슬롯 속도는 동시 실행 계수를 반영한 값이라 전체 처리량을 동시 수에 정비례시키지 않음
+    """
+    slots = max(input.slots, 1)
+    durations = [
+        _queued_duration(item, prep_for(item.key), rate_at(item.key, slots))
+        for item in input.items
+        if item.phase in (ForecastPhase.QUEUED, ForecastPhase.PREP)
+    ]
+    if not durations:
+        return input.now_sec
+    return input.now_sec + makespan_sec(durations, slots)
+
+
+def forecast_finish(input: ForecastInput) -> Forecast:
+    """전체 배치가 끝나는 시각과 남은 초를 구함
+
+    - 진행 중 슬롯은 자기 남은 작업으로 채우고, 대기 항목은 제출 순서대로 첫 빈 슬롯에 넣음
+    - 준비는 슬롯을 차지하고, 준비가 끝나면 같은 슬롯에서 본 인코딩을 이어서 셈
+    - 본 인코딩 동시 수가 바뀌면 다음 사건까지의 남은 작업을 그때 속도로 줄이고 다시 계산함
+    - 속도는 입력 관측만으로 정해지므로 같은 입력이면 결과가 같음
+    """
+    slots = max(input.slots, 1)
+    rates, seconds = _rate_table(input.rate_observations, slots)
+    machine_rate = _machine_rate(rates, seconds, input.baseline_rate)
+    precise_prep, simple_prep = prep_estimates(input.prep_observations, input.precise_budget_sec)
+    by_key = {item.key: item for item in input.items}
+
+    def prep_for(key: str) -> float:
+        item = by_key[key]
+        return precise_prep if item.precise_tune else simple_prep
+
+    def rate_at(key: str, load: int) -> float:
+        return _item_rate(key, load, rates, seconds, machine_rate, slots)
+
+    state: dict[str, _Running] = {}
+    queue: list[str] = []
+    for item in input.items:
+        if item.phase == ForecastPhase.MAIN and item.duration_sec > 0.0:
+            reached = min(max(item.position_sec, 0.0) / item.duration_sec, 1.0)
+            state[item.key] = _Running(ForecastPhase.MAIN, max(item.work * (1.0 - reached), 0.0))
+        elif item.phase == ForecastPhase.PREP:
+            left = max(prep_for(item.key) - max(item.prep_elapsed_sec, 0.0), 0.0)
+            state[item.key] = _Running(ForecastPhase.PREP, left)
+        elif item.phase in (ForecastPhase.DONE, ForecastPhase.SKIPPED):
+            state[item.key] = _Running(item.phase, 0.0)
+        else:
+            state[item.key] = _Running(ForecastPhase.QUEUED, 0.0)
+            queue.append(item.key)
+
+    def running() -> list[str]:
+        return [key for key, entry in state.items() if entry.phase in (ForecastPhase.PREP, ForecastPhase.MAIN)]
+
+    free = slots - len(running())
+    while free > 0 and queue:
+        key = queue.pop(0)
+        state[key] = _Running(ForecastPhase.PREP, prep_for(key))
+        free -= 1
+
+    now = input.now_sec
+    if not running():
+        return _result(input, _initial_makespan(input, prep_for, rate_at), seconds, slots)
+
+    for _step in range(MAX_SCHEDULE_STEPS):
+        active = running()
+        if not active:
+            break
+        load_main = sum(1 for key in active if state[key].phase == ForecastPhase.MAIN)
+        eta: dict[str, float] = {}
+        for key in active:
+            entry = state[key]
+            if entry.phase == ForecastPhase.PREP:
+                eta[key] = now + entry.left
+            else:
+                eta[key] = now + entry.left / max(rate_at(key, load_main), 1e-9)
+        next_sec = min(eta.values())
+        step_sec = max(next_sec - now, 0.0)
+        for key in active:
+            entry = state[key]
+            if entry.phase == ForecastPhase.PREP:
+                entry.left = max(entry.left - step_sec, 0.0)
+            else:
+                entry.left = max(entry.left - step_sec * rate_at(key, load_main), 0.0)
+        now = next_sec
+        for key in [key for key in running() if eta[key] <= now + 1e-9]:
+            entry = state[key]
+            if entry.phase == ForecastPhase.PREP:
+                entry.phase = ForecastPhase.MAIN
+                entry.left = by_key[key].work
+            else:
+                entry.phase = ForecastPhase.DONE
+        free = slots - len(running())
+        while free > 0 and queue:
+            key = queue.pop(0)
+            state[key] = _Running(ForecastPhase.PREP, prep_for(key))
+            free -= 1
+        if all(entry.phase in (ForecastPhase.DONE, ForecastPhase.SKIPPED) for entry in state.values()):
+            break
+    finish = now
+    return _result(input, finish, seconds, slots)
+
+
+def _result(
+    input: ForecastInput,
+    finish: float,
+    seconds: Mapping[tuple[str, int], float],
+    slots: int,
+) -> Forecast:
+    """예측 결과 묶음. 남은 초는 0 아래로 내려가지 않게 함"""
+    return Forecast(
+        finish_sec=finish,
+        remaining_sec=max(finish - input.now_sec, 0.0),
+        slot_factors=tuple((load, slot_rate_factor(load)) for load in range(1, slots + 1)),
+        reliability=_reliability(input.items, seconds, slots),
+    )
+
+
+
+class EtaTracker:
+    """사건을 시각 순서로 받아 예측 입력을 만드는 누적기
+
+    - 항목 결과는 그 사건이 와야만 반영함. 진행 표본은 동시 실행 수가 바뀐 구간을 건너뛰고 깨끗한 구간만 셈
+    - 같은 시각에 같은 사건까지 넣은 상태면 snapshot이 같음
+    """
+
+    def __init__(
+        self,
+        items: Sequence[ForecastItem],
+        slots: int,
+        baseline_rate: float,
+        precise_budget_sec: float = TUNE_TIME_BUDGET_SEC,
+    ) -> None:
+        self._items: tuple[ForecastItem, ...] = tuple(items)
+        self._slots: int = max(slots, 1)
+        self._baseline_rate: float = baseline_rate
+        self._precise_budget_sec: float = precise_budget_sec
+        self._phase: dict[str, ForecastPhase] = {item.key: item.phase for item in self._items}
+        self._position: dict[str, float] = {item.key: item.position_sec for item in self._items}
+        self._item_start: dict[str, float] = {}
+        self._main_start: dict[str, float] = {}
+        self._anchors: dict[str, tuple[float, float, int] | None] = {}
+        self._load: int = 0
+        self._load_changes: list[tuple[float, int]] = []
+        self._rate_work: dict[tuple[str, int], float] = {}
+        self._rate_sec: dict[tuple[str, int], float] = {}
+        self._prep: list[PrepObservation] = []
+
+    def record_item_start(self, at_sec: float, key: str) -> None:
+        """항목의 준비 단계 시작"""
+        if key not in self._phase:
+            return
+        self._item_start[key] = at_sec
+        if self._phase[key] == ForecastPhase.QUEUED:
+            self._phase[key] = ForecastPhase.PREP
+
+    def record_main_start(self, at_sec: float, key: str) -> None:
+        """본 인코딩 시작. 준비 소요를 관측에 넣고 동시 실행 수를 다시 셈"""
+        if key not in self._phase or self._phase[key] == ForecastPhase.MAIN:
+            return
+        self._main_start[key] = at_sec
+        self._phase[key] = ForecastPhase.MAIN
+        self._anchors.pop(key, None)
+        self._position[key] = 0.0
+        self._set_load(at_sec)
+        started = self._item_start.get(key)
+        if started is not None:
+            item = next(entry for entry in self._items if entry.key == key)
+            self._prep.append(PrepObservation(precise_tune=item.precise_tune, sec=max(at_sec - started, 0.0)))
+
+    def record_main_end(self, at_sec: float, key: str) -> None:
+        """본 인코딩 종료. 동시 실행 수를 다시 세고 구간을 지배 동시 수로 귀속"""
+        if key in self._phase:
+            self._phase[key] = ForecastPhase.DONE
+        self._anchors.pop(key, None)
+        self._set_load(at_sec)
+
+    def record_item_end(self, at_sec: float, key: str, done: bool) -> None:
+        """항목 종료. 완료가 아니면 건너뜀으로 두고 대기 목록에서 뺌"""
+        del at_sec
+        if key not in self._phase:
+            return
+        self._phase[key] = ForecastPhase.DONE if done else ForecastPhase.SKIPPED
+
+    def record_progress(self, at_sec: float, key: str, position_sec: float) -> None:
+        """본 인코딩 진행 위치. 동시 실행 수가 바뀐 구간은 지배 동시 수로 귀속"""
+        if key not in self._main_start or self._phase.get(key) != ForecastPhase.MAIN:
+            return
+        previous = self._anchors.get(key)
+        item = next(entry for entry in self._items if entry.key == key)
+        if previous is None:
+            self._anchors[key] = (at_sec, position_sec, self._load)
+            self._position[key] = position_sec
+            return
+        at, position, load = previous
+        span = at_sec - at
+        work = item.work * (position_sec - position) / item.duration_sec if item.duration_sec > 0.0 else 0.0
+        if load == self._load:
+            if span >= MIN_RATE_SPAN_SEC and work > 0.0:
+                self._add_observation(key, load, work, span)
+                self._anchors[key] = (at_sec, position_sec, self._load)
+            elif position_sec < position:
+                self._anchors[key] = (at_sec, position_sec, self._load)
+        else:
+            dominant = self._dominant_load(at, at_sec, load)
+            if span >= MIN_RATE_SPAN_SEC and work > 0.0 and dominant is not None:
+                self._add_observation(key, dominant, work, span)
+            self._anchors[key] = (at_sec, position_sec, self._load)
+        self._position[key] = position_sec
+
+    def _add_observation(self, key: str, load: int, work: float, sec: float) -> None:
+        """속도 표본 한 구간을 동시 실행 수 칸에 누적"""
+        work_key = (key, load)
+        self._rate_work[work_key] = self._rate_work.get(work_key, 0.0) + work
+        self._rate_sec[work_key] = self._rate_sec.get(work_key, 0.0) + sec
+
+    def _set_load(self, at_sec: float) -> None:
+        """본 인코딩 동시 수를 다시 세고 바뀌면 바뀐 시각을 기록
+
+        - 구간 귀속에 쓰려고 동시 수 변화를 시각과 함께 남김. 앵커는 지우지 않음
+        """
+        load = self._main_load()
+        if load != self._load:
+            self._load = load
+            self._load_changes.append((at_sec, load))
+
+    def _dominant_load(self, start_sec: float, end_sec: float, start_load: int) -> int | None:
+        """구간 [start_sec, end_sec]을 LOAD_ATTRIBUTION_SHARE 이상 차지한 동시 수. 없으면 None"""
+        total = end_sec - start_sec
+        if total <= 0.0:
+            return None
+        spans: dict[int, float] = {}
+        previous = start_sec
+        load = start_load
+        for at, new_load in self._load_changes:
+            if at <= start_sec:
+                continue
+            if at >= end_sec:
+                break
+            spans[load] = spans.get(load, 0.0) + (at - previous)
+            previous = at
+            load = new_load
+        spans[load] = spans.get(load, 0.0) + (end_sec - previous)
+        dominant = max(spans, key=lambda candidate: (spans[candidate], -candidate))
+        return dominant if spans[dominant] >= LOAD_ATTRIBUTION_SHARE * total else None
+
+    def snapshot(self, at_sec: float) -> ForecastInput:
+        """지금까지 받은 사건만으로 예측 입력을 만듬. 미래 사건은 들어가지 않음"""
+        items = tuple(
+            ForecastItem(
+                key=item.key,
+                work=item.work,
+                duration_sec=item.duration_sec,
+                precise_tune=item.precise_tune,
+                phase=self._phase.get(item.key, item.phase),
+                position_sec=self._position.get(item.key, item.position_sec),
+                prep_elapsed_sec=(
+                    max(at_sec - self._item_start[item.key], 0.0) if item.key in self._item_start else 0.0
+                ),
+            )
+            for item in self._items
+        )
+        observations = tuple(
+            RateObservation(key=key, load=load, work=work, sec=self._rate_sec[(key, load)])
+            for (key, load), work in self._rate_work.items()
+        )
+        return ForecastInput(
+            now_sec=at_sec,
+            slots=self._slots,
+            baseline_rate=self._baseline_rate,
+            items=items,
+            rate_observations=observations,
+            prep_observations=tuple(self._prep),
+            precise_budget_sec=self._precise_budget_sec,
+        )
+
+    def forecast(self, at_sec: float) -> Forecast:
+        """지금까지 받은 사건만으로 전체 완료 시각을 예측"""
+        return forecast_finish(self.snapshot(at_sec))
+
+    def _main_load(self) -> int:
+        """본 인코딩을 도는 항목 수"""
+        return sum(1 for key in self._main_start if self._phase.get(key) == ForecastPhase.MAIN)
+

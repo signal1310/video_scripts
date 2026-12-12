@@ -1,8 +1,8 @@
 # 직접 인코딩 계획: 완료 단계 기록
 
-> `docs/plans/direct-encoding/PLAN.md`에서 옮긴 완료 단계의 구현 명세와 진행 기록(2026-11-26 분할). 절 번호는 원래 번호를 유지하므로 `5.3절`, `13.1절` 같은 참조를 그대로 찾을 수 있음
+> `docs/plans/done/direct-encoding/PLAN.md`에서 옮긴 완료 단계의 구현 명세와 진행 기록(2026-11-26 분할). 절 번호는 원래 번호를 유지하므로 `5.3절`, `13.1절` 같은 참조를 그대로 찾을 수 있음
 >
-> 읽는 때: 과거 구현의 경위나 승인된 편차의 근거가 필요할 때만. 현재 상태와 남은 일은 `docs/plans/direct-encoding/PLAN.md` 0.4절, 유효한 규칙은 `AGENTS.md`와 계획서 13.2절이 기준
+> 읽는 때: 과거 구현의 경위나 승인된 편차의 근거가 필요할 때만. 현재 상태와 남은 일은 `docs/plans/done/direct-encoding/PLAN.md` 0.4절, 유효한 규칙은 `AGENTS.md`와 계획서 13.2절이 기준
 >
 > 기록 보관용 문서이며, 완료한 단계를 계획서에서 옮겨 올 때 외에는 고치지 않음. 용어는 2026-11-25 용어 전환(`0d563f1`) 전 표기를 포함함
 
@@ -14,7 +14,7 @@
 - 승인 표기는 고치지 않음(`REVIEW.md`). 이후 단계에서 바뀐 내용은 계획서 13.2절과 코드가 기준
 
 ### 결정 1. 실행 구조
-- 규칙: 직접 인코딩 단일 경로. 1단계에서 제거: 실제 분류, 분류 되돌리기, `pseudo_classify_mode`, `classify_manifest.py`, [`file_manager.py`](../../../src/core/analysis/file_manager.py)의 이동/복원, `shana_presets/`, 분류 폴더명 설정, 관련 메뉴, 단축키, 작업 유형, 표시 열
+- 규칙: 직접 인코딩 단일 경로. 1단계에서 제거: 실제 분류, 분류 되돌리기, `pseudo_classify_mode`, `classify_manifest.py`, [`file_manager.py`](../../../../src/core/analysis/file_manager.py)의 이동/복원, `shana_presets/`, 분류 폴더명 설정, 관련 메뉴, 단축키, 작업 유형, 표시 열
 - 유지: 분석, 판정, 권장 처리, 예상 용량, 예외 규칙, 영상별 출력 해상도 지정, 미리 보기
 - 코드 식별자의 "분류" 계열(`ClassifierConfig`, `classification_policy.py`)은 판정 의미로 남으므로 개명하지 않음
 - 샤나는 제품 의존성이 아니며 개발 비교 기준(`_ref/shana/`)으로만 사용. 프리셋 XML은 Git 이력에 남음
@@ -54,7 +54,7 @@
   - `replace_original`: 검증 후 원본 교체. 되돌릴 수 없음을 확인 대화상자로 안내
 - 확장자가 바뀌면 결과 목록에 원본 -> 결과 경로 표시
 - 보관 폴더에 같은 이름이 있으면 덮어쓰지 않고 실패 처리. 그 밖의 이름 충돌은 결정 24
-- 임시 파일: 같은 폴더 `<이름>.<확장자>.part`, `-f`로 형식 명시. `.part`는 [`VIDEO_EXTENSIONS`](../../../src/core/analysis/file_manager.py) 밖이라 스캔 제외
+- 임시 파일: 같은 폴더 `<이름>.<확장자>.part`, `-f`로 형식 명시. `.part`는 [`VIDEO_EXTENSIONS`](../../../../src/core/analysis/file_manager.py) 밖이라 스캔 제외
 - 스캔 제외 목록: 보관 폴더, 별도 출력 폴더(분류 폴더 제외 목록을 대체)
 - 타임스탬프: 결과 파일 수정 시각을 원본 값으로(`os.utime`). 생성 시각 보존은 범위 밖
 - 사전 검사: 대상 볼륨 여유 공간 < 원본 크기 x 1.1(초기값)이면 건너뜀
@@ -86,7 +86,7 @@
 - 적용: 3단계
 
 ### 결정 11. FFmpeg 확보와 능력 확인
-- 설정 `ffmpeg_path`, `ffprobe_path`(비우면 PATH). 시작 시 1회 버전, 인코더 목록, 필터(`libvmaf`, `scale_cuda` 등), HW 디코더 프로빙 후 캐시([`system_probe.py`](../../../src/core/analysis/system_probe.py) 확장)
+- 설정 `ffmpeg_path`, `ffprobe_path`(비우면 PATH). 시작 시 1회 버전, 인코더 목록, 필터(`libvmaf`, `scale_cuda` 등), HW 디코더 프로빙 후 캐시([`system_probe.py`](../../../../src/core/analysis/system_probe.py) 확장)
 - 최소 버전 FFmpeg 5.1(초기값, `-fps_mode` 기준). 미달이면 인코딩 비활성
 - **승인 조건: 상태와 사유를 화면에 명확히 표시**
   - 설정 대화상자 "FFmpeg 상태" 영역: 경로, 버전, 사용 가능 인코더, `libvmaf` 지원, 비활성 사유
@@ -141,13 +141,13 @@
 - 적용: 3단계
 
 ### 결정 17. 인코딩 중 다른 작업과 미리 보기
-- 재인코딩 전용 작업 스레드를 분석 작업 스레드와 분리(현재 단일 슬롯: [`task_runner.py`](../../../src/gui/controllers/task_runner.py))
+- 재인코딩 전용 작업 스레드를 분석 작업 스레드와 분리(현재 단일 슬롯: [`task_runner.py`](../../../../src/gui/controllers/task_runner.py))
 - 인코딩 중 허용: 분석, 다른 작업 폴더 열람, 설정 확인. 인코딩 설정 변경은 다음 배치부터(배치 시작 시 설정 사본 고정)
 - 결과 배치 시점에 해당 행의 분석 결과 갱신
 - SQLite는 스레드별 연결, 쓰기 충돌 재시도 정책은 3단계 단위 테스트로 고정
 - 앱 종료 시 인코딩 중이면 확인 대화상자(즉시 중지 후 종료 / 현재 영상 후 중지하고 종료 / 계속)
 - **승인 조건: 인코딩 중 스페이스바 미리 보기 보장**(현재 인코딩 중인 원본과 표의 모든 영상)
-  - 미리 보기 방식: 내장 창(`QMediaPlayer`, [`video_preview_window.py`](../../../src/gui/preview/video_preview_window.py)), QuickLook(외부 프로그램). 둘 다 재생 중 파일을 열어 둠([`preview_controller.py`](../../../src/gui/preview/preview_controller.py))
+  - 미리 보기 방식: 내장 창(`QMediaPlayer`, [`video_preview_window.py`](../../../../src/gui/preview/video_preview_window.py)), QuickLook(외부 프로그램). 둘 다 재생 중 파일을 열어 둠([`preview_controller.py`](../../../../src/gui/preview/preview_controller.py))
   - 재생 중인 원본의 보관 이동, 교체는 Windows 공유 위반으로 실패할 수 있음(3단계에서 두 방식 모두 실측)
   - 내장 창은 배치 직전 해당 파일 재생 해제를 검토. QuickLook은 제어 불가
   - 배치 실패 시: 결과와 원본 모두 유지, 상태 "교체 대기". 미리 보기 종료, 배치 종료 시 재시도, 이후 결과 목록에서 수동 재시도. 어떤 경우에도 둘 중 하나를 잃지 않음
@@ -175,7 +175,7 @@
   0. **사전 실측 대조 검증(`5a-1`, 본 코드 변경 전 무결성 증명)**: `_ref/clips` 18개 표본(및 합성 영상 5종)을 대상으로 기존 9구간 전체 측정과 고속화 알고리즘의 결과(활성 화면 `width, height, x, y` 및 최종 `축소 후보` 규격)를 1:1 대조해 **18/18 표본 100% 판정 일치**를 보장하는 적응형 조기 확정 경계값과 `n_subsample=2` 상수를 확정한 뒤 `5a-2` 본 코드에 반영
   1. **키프레임 1장 고속 검은 여백/검은 화면 통합 스캔(0.25~0.4초)**: 9개 시점마다 2초 연속 구간(60~120프레임)을 두 번(`blackdetect`, `cropdetect`) 디코딩하던 4단계 방식을 폐기하고, 컨테이너 인덱스 점프(`-ss <시점> -noaccurate_seek -skip_frame nokey`) + `-frames:v 1` + 단일 필터 체인(`-vf "blackdetect=...,cropdetect=24:2:0"`)으로 시점당 키프레임 1장(총 9장)만 디코딩해 전 구간 검은 여백(레터박스/필러박스) 일관성과 검은 화면 여부를 0.4초 이내에 확정
   2. **적응형 순차 구간 샘플링(1구간 -> 2구간 -> 경계만 3/5/9구간 확장)**: 처음부터 9구간을 모두 재지 않고 중앙(50%) 유효 1구간을 먼저 측정. 점수가 기준선에서 충분히 떨어져 있으면(예: 최고 하위 규격 `SSIM < 0.990`으로 명백한 원본 유지, 또는 `SSIM >= 0.9985` 및 `VMAF >= 99.0`인 명백한 통과) 양끝(25%, 75%) 1~2구간만 추가 확인해 2~3구간에서 즉시 조기 확정하고, 경계 구간(`0.994 <= SSIM < 0.998` 또는 `97.0 <= VMAF < 99.0`)이나 구간 간 편차가 클 때만 5구간 -> 최대 9구간까지 점진 확장
-  3. **1패스 다중 규격 `split` SSIM 동시 스크리닝 + 최저 후보 단 1개 VMAF 검증**: 한 번의 디코딩에서 `-filter_complex` `split`으로 모든 후보 규격(예: 1440p, 1080p, 900p, 720p...)의 왕복 `SSIM`을 동시에 측정. 최고 하위 규격의 `SSIM < 0.992`이면 VMAF를 한 번도 실행하지 않고 0.7초 만에 `유지`로 확정. 통과한 규격이 있으면 `SSIM >= 0.996`을 만족한 **가장 낮은 후보 규격 단 1개**만 VMAF(`n_subsample=2`, `-hwaccel auto` 디코딩 가속)로 최종 검증(실패 시 바로 윗 규격 1개만 추가 확인)
+  3. **1패스 다중 규격 `split` SSIM 동시 스크리닝 + 최저 후보 단 1개 VMAF 검증**: 한 번의 디코딩에서 `-filter_complex` `split`으로 모든 후보 규격(예: 1440p, 1080p, 900p, 720p...)의 왕복 `SSIM`을 동시에 측정. 최고 하위 규격의 `SSIM < 0.992`이면 VMAF를 한 번도 실행하지 않고 0.7초 만에 `유지`로 확정. 통과한 규격이 있으면 `SSIM >= 0.996`을 만족한 **가장 낮은 후보 규격 단 1개**만 VMAF(`n_subsample=2`, `-hwaccel auto` 디코딩 가속)로 최종 검증(실패 시 바로 윗 규격 1개만 추가 확인; 당시 설계 원문이며 이후 구현은 통과할 때까지 한 규격씩 위로 확인)
   4. **2계층 병렬 실행**: 다중 영상 분석 시 워커 풀(3~4개 동시 실행)로 병렬화하고, 단일/소수 영상 분석 시에는 추가 샘플 구간들을 병렬 실행해 멀티코어 활용 극대화
   5. **진행 단계 및 상태 가시화**: 화질 분석 중 하단 푸터에 현재 파일의 세부 단계(`검은 여백 확인` -> `축소 후보 선별 (k/N)` -> `VMAF 정밀 확인 (k/N)`), 예상 남은 시간(`ProgressEstimator`), 임시 폴더 경로(`임시 작업 폴더: %TEMP%\video_scripts_frame_analysis`) 툴팁을 표시하고, 1개 선택 분석 등에서 캐시가 재사용된 경우 `화질 분석 완료: N개 (캐시 재사용 M개)`(는 4단계 실기 후속 수정에서 선행 반영)를 상태 표시줄에 명확히 안내
 - **판정 반영 및 3단계 안전망(2026-11-23 사용자 승인, `5c`)**
@@ -349,7 +349,7 @@
 
 ### 결정 31. 내장 미리 보기의 원본 잠금 해제(2026-11-19 사용자 결정, 커밋 4a-2 구현 완료)
 - **배경**: 내장 창은 파일 경로를 재생기에 직접 넘겨 삭제 공유를 허용하지 않는 핸들을 열었고, 재생 중 배치가 `교체 대기`(WinError 32)로 남았음(12.9절)
-- **방식(Windows)**: `CreateFileW`로 읽기, 쓰기, 삭제 공유를 허용하는 읽기 전용 핸들을 열고 `msvcrt.open_osfhandle`과 `QFile.open`(핸들 자동 닫기)으로 감싸 `QMediaPlayer.setSourceDevice`에 넘김. 재생기 소스를 비울 때 `QFile`을 닫아 핸들 해제. 구현은 위젯 밖 도우미 [shared_file_handle.py](../../../src/gui/shared_file_handle.py)
+- **방식(Windows)**: `CreateFileW`로 읽기, 쓰기, 삭제 공유를 허용하는 읽기 전용 핸들을 열고 `msvcrt.open_osfhandle`과 `QFile.open`(핸들 자동 닫기)으로 감싸 `QMediaPlayer.setSourceDevice`에 넘김. 재생기 소스를 비울 때 `QFile`을 닫아 핸들 해제. 구현은 위젯 밖 도우미 [shared_file_handle.py](../../../../src/gui/shared_file_handle.py)
 - **대체**: 다른 OS이거나 열기에 실패하면 기존 `setSource`로 대체하고 경고 로그
 - **결과**: 재생 중 원본 이름 바꾸기, 삭제, 배치가 성공하고 재생은 계속됨. 탐색 지연은 기존 방식과 같음(12.10절). QuickLook은 원래 잠그지 않음
 
@@ -417,7 +417,7 @@
 | core | `src/core/encode/encode_plan.py` | `EncodePlan`, `DecodeMode`, 컨테이너 선택, 스트림 처리 규칙, 계획 산출 | 3 | 완료 |
 | core | `src/core/encode/encode_tag_plan.py` | 기록 방식별 결과 키워드 병합, 제거, 중복 제거와 상세 값 계산 | 3 4b-2 | 완료 |
 | core | `src/core/encode/encode_impact.py` | 저장된 스트림 요약 기반 내부 요소 영향 집계(실제 인코딩 함수 재사용) | 3 4b-2 | 완료 |
-| core | `src/core/encode/ffmpeg_command.py` | `EncodePlan` -> 인자 목록(`build_ffmpeg_args`). 규격 `scale` 식은 [`build_scale_expression`](../../../src/core/resolution_tiers.py) 재사용 | 3 | 완료 |
+| core | `src/core/encode/ffmpeg_command.py` | `EncodePlan` -> 인자 목록(`build_ffmpeg_args`). 규격 `scale` 식은 [`build_scale_expression`](../../../../src/core/resolution_tiers.py) 재사용 | 3 | 완료 |
 | core | `src/core/encode/ffmpeg_capability.py` | FFmpeg 버전, 인코더, 필터(`libvmaf` 등) 능력 확인. `system_probe.py` 확장 대신 신규 모듈(500줄 규칙) | 3 | 완료 |
 | core | `src/core/encode_tag.py` | 처리 표식 태그 값 생성(`app=` 포함), 파싱(대소문자 무시, 모르는 필드 무시), 태그 이름 검증과 비교 | 3 | 완료 |
 | core | `src/core/app_version.py` | 프로그램 버전 상수(`pyproject.toml`과 일치 테스트) | 3 4b-1 | 완료 |
@@ -690,7 +690,7 @@
 - **하위 단계별 명세**
   - **`4a-1` 공통 샘플 부품 + 인코더/판정 모델 실측(결정 2, 29 C)**
     - 신규: `src/core/sample_points.py`(10%~90% 균등 구간, 20초 미만 1구간, 무효 구간 판정, 중앙값 집계), `src/core/quality_probe.py`(`build_encode_plan`과 `build_ffmpeg_args` 재사용, 별도 명령줄 빌더 금지), 대응 단위 테스트 2개, `scripts/measure_model_calibration.py`(경로는 인자)
-    - 수정: `src/core/encode/quality_tuning.py`(공통 구간 선택을 `sample_points.py`로 통합, 기준 정의 하나), `docs/plans/direct-encoding/PLAN.md`(12절 실측 표와 보정 전후 상수 제안 표)
+    - 수정: `src/core/encode/quality_tuning.py`(공통 구간 선택을 `sample_points.py`로 통합, 기준 정의 하나), `docs/plans/done/direct-encoding/PLAN.md`(12절 실측 표와 보정 전후 상수 제안 표)
     - 실측 항목: 인코더별(`hevc_nvenc`, `libx265`, `h264_nvenc`, `libx264`, `av1_nvenc`, `libsvtav1`) `K`와 척도 매핑, 소수 품질값 실제 반영 여부, `base_target_kbps`와 예측 대 실제 비율(NVENC 대비 x265 편차 포함), `keyframe_1s_increase_rate`, 미세 축소 가드(`MIN_DOWNSCALE_AREA_RATIO`), `maxrate` 여유 배수, 키프레임 교정 영상의 예상 절약 표시 정합성
     - 검증: FFmpeg 없는 단위 테스트 + `check.ps1` + `_ref/clips` 사본 실측 보고 후 보정 상수 승인(실측 전 사용자에게 PC 사용 중지 안내)
   - **`4a-2` 화질 분석 기준값, FFT 실험, 결정 25/27 실측 및 조사**
@@ -737,7 +737,7 @@
 - **완료 보고**: 보정 전후 상수 표, 결정 25 정책안, VR 기기 규격 표(출처 포함), 비교 뷰어 실제 화면 확인 항목
 
 ### 5.5 5단계 완료 하위 단계(`5f`, `5a`, `5b`, `5c`, `5e`)
-- **하위 단계별 명세(완료분, 남은 `5d`는 `docs/plans/direct-encoding/PLAN.md` 5.5절)**
+- **하위 단계별 명세(완료분, `5d` 요약은 `docs/plans/done/direct-encoding/PLAN.md` 5.5절)**
   - **`5f` 화질 비교 창 프레임 즉시 로딩 + 비교 창 내 재생(일시정지/배속/음소거) 지원 + `PyAV` 메모리 상주 고속 디코더(결정 34, 1차 `56cad89`, 실기 보완 `4b96b4c` 완료)**
     - 1차 구현(`56cad89`): 무압축 BMP 출력, 같은 파일 축소 비교 `split` 단일 디코딩, 서로 다른 두 파일 병렬 추출, `ComparePlaybackEngine`/`ComparePlaybackControls` 기반 재생(일시중지/배속 `0.25~8배`/음소거/볼륨) 통합
     - 실기 보완 및 **`PyAV`(`av`) 메모리 상주 디코더(방법 B, 2026-11-23 사용자 승인)**:
@@ -752,7 +752,7 @@
       2. 기존 9구간 전체 왕복 측정과 적응형 순차 샘플링(`1구간 -> 2구간 -> 경계만 3/5/9구간`) + 1패스 다중 규격 `split` SSIM 스크리닝 + 최저 후보 단 1개 VMAF(`n_subsample=2`, `-hwaccel auto`)의 최종 `축소 후보` 규격을 18개 표본 전수 대조해 **18/18 표본 판정 100% 일치**를 보장하는 조기 확정 경계값과 소요 시간을 12절에 기록하고 승인받음
   - **`5a-2` 화질 분석 10~20배 고속화 본 구현 + 3가지 방식 설정 + 하단 세부 진행 단계 가시화(결정 19)**
     - 코어/실행기/서비스/GUI(`src/core/config.py`, `src/core/analysis/frame_analysis.py`, `frame_analysis_runner.py`, `src/service/frame_analysis_service.py`, `src/gui/settings/settings_sections.py`, `src/gui/controllers/frame_analysis_controller.py`):
-      1. `5a-1`(12.19절)에서 확정된 **`numpy` 없는 순수 Python(`memoryview`/`bytes.translate`) 기반 `PyAV` 1회 오픈 9지점 키프레임 Y 평면 스캔**(실패 및 주입 실행기 시 FFmpeg CLI 9지점 키프레임 스캔 `blackframe=amount=0:threshold=24,cropdetect=24:2:0:0` 폴백), 적응형 순차 샘플링(`4 -> 2,6 -> 0,8 -> 1,3,5,7`, 조기 확정 SSIM 통과 `>= 0.998`/탈락 `< 0.995`, VMAF 통과 `>= 99.5`/탈락 `< 96.5`), 1패스 다중 규격 `split` SSIM 스크리닝(2라운드 이후 확정 통과/탈락 규격 제외하되 현재 가장 낮은 통과 후보와 첫 탈락 규격 경계는 보존), 최저 후보 단 1개 VMAF(`n_subsample=2`, `-hwaccel` 미사용), 2계층 병렬 실행(다중 영상 워커 풀 + 유휴 워커로 단일 영상 추가 라운드 구간 병렬화)을 본 코드에 반영
+      1. `5a-1`(12.19절)에서 확정된 **`numpy` 없는 순수 Python(`memoryview`/`bytes.translate`) 기반 `PyAV` 1회 오픈 9지점 키프레임 Y 평면 스캔**(실패 및 주입 실행기 시 FFmpeg CLI 9지점 키프레임 스캔 `blackframe=amount=0:threshold=24,cropdetect=24:2:0:0` 폴백; 당시 명세 원문이며 이후 구현은 PGM 회색조 1장과 `luma_frame_stats` 폴백, 20초 미만 1지점), 적응형 순차 샘플링(`4 -> 2,6 -> 0,8 -> 1,3,5,7`, 조기 확정 SSIM 통과 `>= 0.998`/탈락 `< 0.995`, VMAF 통과 `>= 99.5`/탈락 `< 96.5`), 1패스 다중 규격 `split` SSIM 스크리닝(2라운드 이후 확정 통과/탈락 규격 제외하되 현재 가장 낮은 통과 후보와 첫 탈락 규격 경계는 보존), 최저 후보 단 1개 VMAF(`n_subsample=2`, `-hwaccel` 미사용), 2계층 병렬 실행(다중 영상 워커 풀 + 유휴 워커로 단일 영상 추가 라운드 구간 병렬화)을 본 코드에 반영
       2. 환경설정 일반 탭 `기본 환경` 카드에 **`화질 분석 방식`**(`encode.frame_analysis_mode`: `fast`=`빠름`(0.5초 키프레임 시크), `balanced`=`균형 (기본)`(1.0초 키프레임 시크), `precise`=`정밀`(2.0초 정확 시크)) 콤보박스 행을 추가하고(2026-11-23 사용자 승인, 기존 카드 표준 콤보박스 1줄 추가로 프로토타입 생략 승인), 모드별 `analysis_version`(`fast=201`, `balanced=202`, `precise=203`)을 구분해 모드 전환 시 기존 캐시에 막히지 않고 즉시 새 모드로 재측정되게 함
       3. 하단 푸터 진행 줄에 현재 영상의 세부 단계(`검은 여백 확인` -> `축소 후보 선별 ({구간}/{전체})` -> `VMAF 정밀 확인 ({구간}/{전체})`), 예상 남은 시간(`ProgressEstimator`), 임시 폴더 경로(`임시 작업 폴더: {경로}`) 툴팁 표시
   - **`5b` 비대칭 포함 4면 `검은 여백 잘라내기`(`crop`) 파이프라인 일원화(결정 20, 27)**
@@ -866,7 +866,7 @@
     - GUI(`src/gui/table/`, `src/gui/dialogs/log_dialog.py`):
       3. **표 조회 1(호버 툴팁)**: 표의 `권장 처리`(및 `출력 해상도`) 셀 툴팁 하단에 해당 영상에 적용될 핵심 FFmpeg 비디오 인자 한 줄 요약 표시
       4. **표 조회 2(선택 표시 열)**: `보기 -> 표시할 열`에 기본 숨김 열인 `FFmpeg 인자`(좁은 곳 `인자`) 열을 추가해 다중 행의 필터/품질/상한 인자를 표에서 나란히 비교(셀 툴팁은 전체 명령줄)
-      5. **표 조회 3(우클릭 메뉴)**: 표 우클릭 메뉴에 `FFmpeg 명령 복사`를 추가해 선택 영상의 전체 FFmpeg 명령줄을 클립보드에 즉시 복사(`원본 보존` 행도 강제 인코딩 시 적용될 예정 명령 복사)
+      5. **표 조회 3(우클릭 메뉴)**: 표 우클릭 메뉴에 `FFmpeg 명령 복사`를 추가해 선택 영상의 전체 FFmpeg 명령줄을 클립보드에 즉시 복사(`원본 보존` 행도 강제 인코딩 시 적용될 예정 명령 복사; 당시 명세 원문이며 이후 현행은 인코딩 대상만 예정 명령 제공)
       6. **작업 기록 창(`Ctrl+L`) `[FFmpeg 명령 기록]` 탭**: 실행된 모든 알고리즘 단계별 FFmpeg/FFprobe 명령 이력을 필터링, 조회, 복사할 수 있는 전용 탭 추가
 
 ---
@@ -1117,7 +1117,7 @@
 
 ## 부록 A. 샤나 동치 근거(E5에서 옮긴 개정 전 문구, 2026-12-04)
 
-- `docs/plans/video-engineering-policy/PLAN.md` 5.7절 `E5`에서 `docs/plans/direct-encoding/PLAN.md`의 현행 값 근거를 샤나 동치에서 실측(`docs/plans/direct-encoding/MEASUREMENTS.md` 12.31~12.41절)으로 바꾸며 옮긴 개정 전 문구. 항목마다 원래 위치를 적고 문구는 원문 그대로 둠
+- `docs/plans/done/video-engineering-policy/PLAN.md` 5.7절 `E5`에서 `docs/plans/done/direct-encoding/PLAN.md`의 현행 값 근거를 샤나 동치에서 실측(`docs/plans/done/direct-encoding/MEASUREMENTS.md` 12.31~12.41절)으로 바꾸며 옮긴 개정 전 문구. 항목마다 원래 위치를 적고 문구는 원문 그대로 둠
 - 결정 2, 3, 7, 14의 샤나 근거가 담긴 원문은 이 문서 3절에 이미 있어 다시 옮기지 않음. 계획서에는 각 결정의 현행 요지만 더함
 - 정책 전환 목표 자체(결정 24 제목, 정책 문서의 탈샤나 절)와 완료 단계 기록(계획서 5.3절 제목 등)은 옮기지 않음
 
@@ -1165,3 +1165,28 @@
 | 리스크 | 대응 |
 | :--- | :--- |
 | 샤나 대비 열위 | 바이트 일치 기준, 처리 시간 기준, 12절 기준선 |
+
+---
+
+## 부록 B. 2026-12-12 마감 때 옮긴 완료/폐지 절차 원문
+
+### B.1 계획서 0.2절 샤나 레퍼런스 요청 절차(결정 26, `E0`~`E5`로 폐지)
+GUI 화면(새 화면, 기존 화면 개편, 대화상자, 설정 항목 포함)의 UI 코드를 작성하기 **직전에** 반드시 아래 순서를 실행
+
+1. 사용자에게 다음 세 가지를 먼저 보고
+   - (1) 이 GUI가 우리 프로그램의 어느 화면, 위치에서 쓰이는지(예: 메인 창 하단 막대, 재인코딩 메뉴, 환경 설정 대화상자의 어느 영역)
+   - (2) 요청하는 레퍼런스 GUI가 원본 프로그램(주로 샤나인코더 7.4)에서 어떤 상황, 조건일 때 나타나는 화면인지(예: "샤나에서 파일 2개 이상을 동시 인코딩하는 도중의 인코딩 창")
+   - (3) 받고 싶은 상태 목록(예: 진행 중, 일시중지, 오류, 완료)
+2. 레퍼런스 이미지를 요청하고 받을 때까지 해당 화면 UI 코드를 작성하지 않음. 원본 프로그램에 대응 화면이 없으면 그 사실을 보고하고 "기존 화면 스타일로 진행"할지 사용자 결정을 받음
+3. 레퍼런스를 받은 뒤 `gui-design` 스킬 절차로 배치안을 제시하고 구현
+4. 샤나 레퍼런스 이미지는 `_ref/gui/`(Git 제외, 읽기 전용)에 상황을 설명하는 파일 이름으로 보관(2026-11-20 사용자 배치: 대기 목록, 인코딩 중, 일시정지 일부/전체, 완료(오류 포함), 인코딩 중 닫기와 닫은 뒤 메인 창, 파일 메뉴, 설정과 프리셋 메뉴, 환경 설정 하위 메뉴, F2, F3, F6~F9, 출력 파일 재생과 정보). 구현 에이전트는 먼저 이 폴더에서 찾고, 필요한 상태가 없을 때만 1항 절차로 요청
+5. 대상 화면과 요청 시점은 5.0절 표를 따름
+6. 요청 시점과 전달 방식(2026-11-19 사용자 지시): 이미지가 필요한 하위 커밋을 착수하기 직전에 그 화면만 요청(여러 화면을 미리 몰아서 요청하지 않음). 1항의 맥락(쓰이는 위치, 원본 화면이 나타나는 상황)을 함께 보고하며, 사용자는 이미지를 구현 에이전트에게 직접 붙여넣음
+7. HTML 프로토타입 확인(2026-11-20 사용자 지시)은 모든 GUI 작업의 전역 규칙으로 승격함(2026-12-09, `AGENTS.md` 3.1).
+
+### B.2 계획서 0.4절 `4d`/`4e` GUI 진행 조건과 13.5절 진행 당시 지휘 규칙(완료)
+- 4단계 GUI(`4d`, `4e`)는 기존 화면 스타일로 진행 승인(2026-11-21)하되, 코드 작성 전 11.2절 용어 승인과 HTML 프로토타입 확인(`AGENTS.md` 3.1)이 필수
+- 지휘 방법: 지금 할 일을 찾는 표와 멈춤 조건은 `docs/plans/done/direct-encoding/REVIEW_6B.md` 0절과 정책 문서 0절, 붙여 넣을 작업 카드는 `REVIEW_6B.md` 8, 9절과 정책 문서 7절
+- 사용자 결정 `U1`~`U6`(정책 문서 6절): `U1`(호환성 기준 제거), `U6`(밀린 정기 리뷰를 `6b` 전수 대조로 갈음)은 2026-11-30 확정. `U2`~`U5`는 사용자가 표의 굵은 시점에 직접 정하기로 지정했으므로 운영 모드 `자동`에서도 멈춰 묻고, 준비 자료와 질문 내용은 정책 문서 6.4절 카드를 따름
+- `197`(비교 재생 60fps)은 병합 완료. 이후 비교 재생을 건드리는 큐 항목은 순서 8 실측 전에 끝내고, 실측 `B0`는 병합이 끝난 최신 `main`으로 잼
+- 순서 8 동안에는 브리지 워커, 자동 감사, `check.ps1`을 돌리지 않음

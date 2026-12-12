@@ -20,6 +20,7 @@ from src.core.diagnostics.encode_trace_log import (
     TRACE_PREFIX,
     TraceParts,
 )
+from src.core.models import ActiveFrame
 from src.service.encode.encode_events import EVENT_PROGRESS, EncodeEvent, EventSink
 
 # - 개발자 모드의 dev.log와 보존 로그가 같은 로거를 보도록 이름과 토큰은 core 한 곳에서 가져옴
@@ -322,6 +323,7 @@ def item_start_fields(
     path: str,
     purpose: str,
     quality: float,
+    fps: float,
     baseline_quality: float | None,
     precise_tune: bool,
     duration_sec: float,
@@ -337,12 +339,19 @@ def item_start_fields(
     downscale_decision: str,
     designation: bool,
 ) -> dict[str, object]:
-    """항목 시작 줄에 적는 계획 입력. 원본 전체 경로는 이 줄에만 적음"""
+    """항목 시작 줄에 적는 계획 입력. 원본 전체 경로는 이 줄에만 적음
+
+    - 크롭 크기는 필터 문자열 대신 활성 화면 크기만 남겨 보존 로그가 경로나 필터를 담지 않게 함
+    """
     source_res = (source_width, source_height) if source_width and source_height else None
+    crop_frame = ActiveFrame.from_crop_filter(crop_filter) if crop_filter else None
+    crop_size = None if crop_frame is None else (crop_frame.width, crop_frame.height)
     return {
-        "path": path, "purpose": purpose, "quality": quality, "baseline_quality": baseline_quality,
+        "path": path, "purpose": purpose, "quality": quality, "fps": fps,
+        "baseline_quality": baseline_quality,
         "precise_tune": precise_tune, "duration_sec": duration_sec, "source_bytes": source_bytes,
         "source_res": size_text(source_res), "output_size": size_text(output_size),
+        "crop_size": size_text(crop_size),
         "scale_filter": scale_filter, "crop_filter": crop_filter, "maxrate": maxrate_kbps,
         "target_kbps": target_kbps, "manual_downscale": manual_downscale,
         "downscale_decision": downscale_decision, "designation": designation,
@@ -354,6 +363,7 @@ def trace_batch_start(
     *,
     encoder: str,
     workers: int,
+    speed_factor: float,
     precise_mode: str,
     vmaf_min: float,
     ssim_min: float,
@@ -366,7 +376,7 @@ def trace_batch_start(
     targets: int,
     resumed: bool,
 ) -> None:
-    """배치 시작 줄: 인코더, 동시 실행 수, 품질 결정 기준, 결과 정책과 대상 수"""
+    """배치 시작 줄: 인코더, 동시 실행 수, 기준 배속, 품질 결정 기준, 결과 정책과 대상 수"""
     trace(
         batch_id,
         BATCH_SCOPE,
@@ -374,6 +384,7 @@ def trace_batch_start(
         event=EV_START,
         encoder=encoder,
         workers=workers,
+        speed_factor=speed_factor,
         precise_mode=precise_mode,
         vmaf_min=vmaf_min,
         ssim_min=ssim_min,

@@ -23,6 +23,7 @@ from src.service.encode.encode_trace import (
     filename_of,
     format_trace,
     identity_of,
+    item_start_fields,
     register_identity,
     trace,
     trace_stage,
@@ -182,6 +183,32 @@ class TestProgressTrace(unittest.TestCase):
         self.assertIn("bytes=1000", lines[0])
         self.assertIn("projected=4000", lines[0])
         self.assertIn("pos=18.000", lines[1])
+
+
+class TestItemStartFields(unittest.TestCase):
+    """항목 시작 줄 필드: fps와 크롭 크기, 그리고 필터 문자열 제외"""
+
+    def test_fields_carry_fps_and_crop_size_from_the_crop_filter(self) -> None:
+        fields = item_start_fields(
+            path=r"C:\media\clip.mp4", purpose="saving", quality=22.0, fps=24000 / 1001,
+            baseline_quality=None, precise_tune=False, duration_sec=60.0, source_bytes=10,
+            source_width=1920, source_height=1080, output_size=None, scale_filter=None,
+            crop_filter="crop=508:900:4:0", maxrate_kbps=None, target_kbps=None,
+            manual_downscale=False, downscale_decision="", designation=False,
+        )
+        self.assertEqual(fields["fps"], 24000 / 1001)
+        self.assertEqual(fields["crop_size"], "508x900")
+        self.assertEqual(fields["crop_filter"], "crop=508:900:4:0")
+
+    def test_crop_size_is_the_placeholder_without_a_filter(self) -> None:
+        fields = item_start_fields(
+            path="clip.mp4", purpose="saving", quality=22.0, fps=30.0, baseline_quality=None,
+            precise_tune=False, duration_sec=60.0, source_bytes=10, source_width=None,
+            source_height=None, output_size=None, scale_filter=None, crop_filter=None,
+            maxrate_kbps=None, target_kbps=None, manual_downscale=False,
+            downscale_decision="", designation=False,
+        )
+        self.assertEqual(fields["crop_size"], "-")
 
 
 class TestIdentity(unittest.TestCase):

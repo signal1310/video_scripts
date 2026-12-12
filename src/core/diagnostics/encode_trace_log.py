@@ -50,10 +50,12 @@ ALLOWED_FIELD_KEYS: tuple[str, ...] = (
     "speed",
     "duration_sec",
     "fps",
+    "speed_factor",
     "source_bytes",
     "output_bytes",
     "output_size",
     "source_res",
+    "crop_size",
     "quality",
     "workers",
     "budget_sec",
@@ -149,6 +151,7 @@ ENUM_FIELD_KEYS: frozenset[str] = frozenset(
         "action",
         "check",
         "source_res",
+        "crop_size",
         "output_size",
         "purpose",
         "decode",
@@ -328,17 +331,24 @@ def _format_identity_value(value: object, salt: bytes) -> str | None:
     return pseudonymize(salt, value)
 
 
-def format_trace_parts(parts: TraceParts, salt: bytes) -> str:
-    """TraceParts를 토큰과 허용 필드만 담은 추적 한 줄로 만듦"""
+def format_trace_parts(parts: TraceParts, salt: bytes, relative_sec: float | None = None) -> str:
+    """TraceParts를 토큰과 허용 필드만 담은 추적 한 줄로 만듦
+
+    - relative_sec를 주면 프로세스 시작 뒤 흐른 초를 시각으로 적어 시간 순서를 다시 만들 수 있게 함
+    - 시각은 벽시계가 아니라 상대 시간이라 파일만으로 실행 시각을 알 수 없음
+    """
     # - 배치 단위 줄의 파일 이름 자리("-")는 이름이 아니므로 토큰으로 바꾸지 않고 그대로 남김
     token = EMPTY_TOKEN if parts.filename == BATCH_FILENAME else pseudonymize(salt, parts.filename)
-    segments = [
-        TRACE_PREFIX,
-        f"b={parts.batch_id}",
-        f'v="{token}"',
-        f"stage={parts.stage}",
-        f"ev={parts.event}",
-    ]
+    segments = [TRACE_PREFIX, f"b={parts.batch_id}"]
+    if relative_sec is not None:
+        segments.append(f"t={relative_sec:.3f}")
+    segments.extend(
+        [
+            f'v="{token}"',
+            f"stage={parts.stage}",
+            f"ev={parts.event}",
+        ]
+    )
     for key, value in parts.fields:
         if ITEM_INDEX_RE.fullmatch(key) is not None:
             rendered = _format_identity_value(value, salt)
@@ -383,7 +393,7 @@ class EncodeTraceFormatter(logging.Formatter):
         if not isinstance(parts, TraceParts):
             return ""
         try:
-            return format_trace_parts(parts, self._salt_bytes())
+            return format_trace_parts(parts, self._salt_bytes(), record.relativeCreated / 1000.0)
         except (TypeError, ValueError):
             return ""
 

@@ -13,6 +13,7 @@ from typing import Any
 
 from src.core import encoder_specs
 from src.core.config import (
+    DEFAULT_ENCODE_SPEED_FACTOR,
     DEFAULT_PRECISE_QUALITY_MODE,
     NAME_CONFLICT_NUMBER,
     NAME_CONFLICT_SETTINGS_SUBDIR,
@@ -97,6 +98,8 @@ class EncodeSettings:
     # - 이번 배치가 결과를 모을 하위 폴더 이름(별도 폴더에 저장 + 배치별 하위 폴더일 때).
     #   배치 시작 때 한 번 정해 기록에 남기므로 이어서 인코딩해도 같은 폴더를 씀
     batch_dirname: str = ""
+    # - 설정의 기준 배속(1080p 30fps 대비). 배치 추적 로그가 예상 시간의 기준 배속을 밝힐 때 씀
+    encode_speed_factor: float = DEFAULT_ENCODE_SPEED_FACTOR
 
     @classmethod
     def from_config(cls, config: ClassifierConfig) -> "EncodeSettings":
@@ -127,6 +130,7 @@ class EncodeSettings:
             precise_quality_mode=config.encode.precise_quality_mode,
             args_revision=encoder_specs.ENCODE_ARGS_REVISION,
             ten_bit_output=execution.ten_bit_output,
+            encode_speed_factor=config.encode.encode_speed_factor,
         )
 
     @classmethod
@@ -170,6 +174,7 @@ class EncodeSettings:
             args_revision=int(raw.get("args_revision", 0)),
             ten_bit_output=bool(raw.get("ten_bit_output", False)),
             batch_dirname=batch_dirname,
+            encode_speed_factor=float(raw.get("encode_speed_factor", DEFAULT_ENCODE_SPEED_FACTOR)),
         )
 
     def to_json(self) -> str:

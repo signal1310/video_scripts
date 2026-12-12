@@ -8,7 +8,13 @@ import unittest
 from unittest import mock
 
 from src.core import encoder_specs
-from src.core.config import RESULT_POLICY_SEPARATE, BitrateModelConfig, ClassifierConfig, EncodeConfig
+from src.core.config import (
+    DEFAULT_ENCODE_SPEED_FACTOR,
+    RESULT_POLICY_SEPARATE,
+    BitrateModelConfig,
+    ClassifierConfig,
+    EncodeConfig,
+)
 from src.core.encode.encode_gate import GatePurpose
 from src.core.encode.stream_layout import parse_stream_layout
 from src.core.encode_tag import ENCODE_TAG_MODE_HIDDEN
@@ -235,6 +241,20 @@ class TestEncodeSettingsSnapshot(unittest.TestCase):
         restored = EncodeSettings.from_json(json.dumps(payload))
         self.assertEqual(restored.name_conflict, "number")
         self.assertEqual(restored.batch_dirname, "")
+
+
+    def test_encode_speed_factor_round_trip_and_legacy_json_reads_default(self) -> None:
+        """기준 배속이 설정 사본을 왕복하고, 옛 배치 JSON에 없으면 공용 기본값으로 읽히는지 검증"""
+        config = ClassifierConfig()
+        config.encode.encode_speed_factor = 2.5
+        settings = EncodeSettings.from_config(config)
+        self.assertEqual(settings.encode_speed_factor, 2.5)
+        self.assertEqual(EncodeSettings.from_json(settings.to_json()), settings)
+
+        payload = json.loads(settings.to_json())
+        del payload["encode_speed_factor"]
+        restored = EncodeSettings.from_json(json.dumps(payload))
+        self.assertEqual(restored.encode_speed_factor, DEFAULT_ENCODE_SPEED_FACTOR)
 
 
 class TestEncodeJobSerialization(unittest.TestCase):

@@ -199,6 +199,7 @@ class EncodeRunner:
             workers = resolve_workers(settings, self._cpu_count)
             trace_batch_start(
                 batch_id, encoder=settings.encoder, workers=workers,
+                speed_factor=settings.encode_speed_factor,
                 precise_mode=settings.precise_quality_mode, vmaf_min=settings.roundtrip_vmaf_threshold,
                 ssim_min=settings.roundtrip_ssim_threshold, delta_max=settings.protect_cq_delta_max,
                 budget_sec=settings.precise_tune_time_budget_sec, early_margin=settings.early_stop_margin,
@@ -367,6 +368,7 @@ class EncodeRunner:
         source = job.source_path
         self._item_trace(job).start(**item_start_fields(
             path=source, purpose=job.purpose.value, quality=job.quality,
+            fps=job.fps,
             baseline_quality=job.baseline_quality, precise_tune=job.precise_tune,
             duration_sec=job.source_duration_sec, source_bytes=job.source_size,
             source_width=job.source_width, source_height=job.source_height, output_size=job.output_size,

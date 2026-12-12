@@ -30,8 +30,10 @@ from src.core.diagnostics.runtime import shutdown_diagnostics, start_diagnostics
 from src.service.encode.encode_trace import (
     RemainingTrace,
     identity_of,
+    item_start_fields,
     register_identity,
     trace,
+    trace_batch_start,
     trace_stage,
 )
 
@@ -244,6 +246,87 @@ class FormatTests(unittest.TestCase):
         line = format_trace_parts(parts, _SALT)
         self.assertIn('v="-"', line)
         self.assertNotIn(pseudonymize(_SALT, "-"), line)
+
+    def test_relative_seconds_follow_the_batch_id_when_given(self) -> None:
+        """상대 시각을 주면 배치 번호 바로 뒤에 세 자리 소수로 적히는지 검증"""
+        line = format_trace_parts(_parts(("quality", 22.0)), _SALT, 12.3456)
+        self.assertTrue(line.startswith('[인코딩 추적] b=7 t=12.346 v="'))
+
+    def test_formatter_writes_non_decreasing_relative_times(self) -> None:
+        """포맷터가 레코드 상대 시각을 t=로 옮기고 순서대로 남기는지 검증"""
+        formatter = EncodeTraceFormatter(lambda: _SALT)
+        lines: list[str] = []
+        for created_ms in (500.0, 1250.0):
+            record = logging.LogRecord("x", logging.DEBUG, __file__, 1, "raw", (), None)
+            record.encode_trace = _parts(("quality", 22.0))
+            record.relativeCreated = created_ms
+            lines.append(formatter.format(record))
+        times = [float(line.split(" t=", 1)[1].split(" ", 1)[0]) for line in lines]
+        self.assertEqual(times, [0.5, 1.25])
+        self.assertLessEqual(times[0], times[1])
+
+    def test_crop_size_replaces_the_crop_filter_text(self) -> None:
+        """crop 필터는 활성 화면 크기만 남기고 필터 문자열 자체는 남기지 않는지 검증"""
+        fields = item_start_fields(
+            path=r"C:\media\sample_video_01.mp4",
+            purpose="saving",
+            quality=22.0,
+            fps=29.97,
+            baseline_quality=22.0,
+            precise_tune=False,
+            duration_sec=600.0,
+            source_bytes=1024,
+            source_width=1920,
+            source_height=1080,
+            output_size=None,
+            scale_filter=None,
+            crop_filter="crop=508:900:4:0",
+            maxrate_kbps=None,
+            target_kbps=None,
+            manual_downscale=False,
+            downscale_decision="",
+            designation=False,
+        )
+        line = format_trace_parts(
+            TraceParts(batch_id=7, filename=REAL_NAME, stage="item", event="start",
+                       fields=tuple(fields.items())),
+            _SALT,
+        )
+        self.assertIn("crop_size=508x900", line)
+        self.assertIn("fps=29.970", line)
+        self.assertNotIn("crop=", line)
+        self.assertNotIn("crop_filter=", line)
+        self.assertNotIn(REAL_NAME, line)
+        self.assertNotIn("C:", line)
+
+    def test_crop_size_uses_the_empty_placeholder_without_a_crop_filter(self) -> None:
+        """잘라내기가 없으면 crop_size를 빈 값 표식으로 남기는지 검증"""
+        fields = item_start_fields(
+            path="clip.mp4",
+            purpose="saving",
+            quality=22.0,
+            fps=30.0,
+            baseline_quality=None,
+            precise_tune=False,
+            duration_sec=60.0,
+            source_bytes=1024,
+            source_width=None,
+            source_height=None,
+            output_size=None,
+            scale_filter=None,
+            crop_filter=None,
+            maxrate_kbps=None,
+            target_kbps=None,
+            manual_downscale=False,
+            downscale_decision="",
+            designation=False,
+        )
+        line = format_trace_parts(
+            TraceParts(batch_id=7, filename=REAL_NAME, stage="item", event="start",
+                       fields=tuple(fields.items())),
+            _SALT,
+        )
+        self.assertIn("crop_size=-", line)
 
     def test_filter_and_formatter_ignore_records_without_parts(self) -> None:
         """extra가 없는 레코드는 필터가 버리고 포맷터가 빈 줄을 돌려주는지 검증"""
@@ -516,3 +599,66 @@ class ProducerEndToEndTests(unittest.TestCase):
         self.assertNotIn("media", text)
         self.assertNotIn("C:", text)
         self.assertNotIn("남음", text)
+
+
+class ReplayFieldEndToEndTests(unittest.TestCase):
+    """재생 하네스가 쓰는 필드가 보존 로그에만 수치로 남는지 검증"""
+
+    def tearDown(self) -> None:
+        for handler in list(LOGGER.handlers):
+            if handler.get_name() == ENCODE_TRACE_HANDLER_NAME:
+                LOGGER.removeHandler(handler)
+                handler.close()
+
+    def test_item_and_batch_start_lines_carry_replay_fields_without_free_text(self) -> None:
+        """항목/배치 시작 줄이 t, fps, crop_size, speed_factor를 담고 이름, 경로, 필터는 담지 않는지 검증"""
+        source = r"C:\media\sample_folder\sample_video_01.mp4"
+        with tempfile.TemporaryDirectory() as tmp:
+            session = install_encode_trace_log(tmp)
+            try:
+                fields = item_start_fields(
+                    path=source,
+                    purpose="saving",
+                    quality=22.0,
+                    fps=29.97,
+                    baseline_quality=22.0,
+                    precise_tune=False,
+                    duration_sec=600.0,
+                    source_bytes=1024,
+                    source_width=1920,
+                    source_height=1080,
+                    output_size=None,
+                    scale_filter="scale=1600:900",
+                    crop_filter="crop=508:900:4:0",
+                    maxrate_kbps=None,
+                    target_kbps=None,
+                    manual_downscale=False,
+                    downscale_decision="",
+                    designation=False,
+                )
+                trace(21, identity_of(source), "item", event="start", **fields)
+                trace_batch_start(
+                    21, encoder="libx265", workers=2, speed_factor=1.5, precise_mode="off",
+                    vmaf_min=95.0, ssim_min=0.99, delta_max=6.0, budget_sec=180.0,
+                    early_margin=1.2, result_policy="separate", name_conflict="number",
+                    priority="normal", targets=3, resumed=False,
+                )
+            finally:
+                remove_encode_trace_log(session)
+            text = _read(session.path)
+        lines = text.splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertIn("t=", lines[0])
+        self.assertIn("fps=29.970", lines[0])
+        self.assertIn("crop_size=508x900", lines[0])
+        self.assertIn("speed_factor=1.500", lines[1])
+        self.assertIn("stage=batch ev=start", lines[1])
+        for line in lines:
+            self.assertNotIn("sample", line)
+            self.assertNotIn("C:", line)
+            self.assertNotIn("media", line)
+            self.assertNotIn("crop=", line)
+            self.assertNotIn("scale_filter=", line)
+        self.assertIn("encoder=libx265", lines[1])
+        self.assertNotIn("crop=508", text)
+        self.assertNotIn("scale=1600", text)

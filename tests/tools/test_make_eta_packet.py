@@ -1,6 +1,6 @@
 """추적 로그를 재생 패킷으로 바꾸는 스크립트 검증: 구간, 항목 id, 화면 값, 토큰 비노출
 
-- 보존 로그 줄은 실제 포맷터(`format_trace_parts`)로 고정 소금을 써서 만듬
+- 보존 로그 줄은 실제 포맷터(`format_trace_parts`)로 고정 등록부를 써서 만듬
 - 만든 패킷을 `normalise_packet`과 `replay_batch`에 그대로 넣어 하네스 호환을 확인
 """
 
@@ -18,9 +18,14 @@ from scripts.replay_encode_eta_replay import (
     replay_batch,
 )
 
-from src.core.diagnostics.encode_trace_log import TraceParts, format_trace_parts, pseudonymize
+from src.core.diagnostics.encode_trace_log import (
+    TraceParts,
+    TraceTokenRegistry,
+    format_trace_parts,
+)
 
-SALT = b"0123456789abcdef"
+TOKENS = TraceTokenRegistry()
+_AT = 1_700_000_000.0
 
 
 def _line(
@@ -39,7 +44,7 @@ def _line(
         event=event,
         fields=tuple(fields.items()),
     )
-    return format_trace_parts(parts, SALT, t)
+    return format_trace_parts(parts, TOKENS, t, _AT)
 
 
 def _item_fields(duration: float, *, precise_tune: bool = False) -> dict[str, object]:
@@ -144,10 +149,9 @@ class ConvertTests(unittest.TestCase):
     def test_packet_never_contains_the_token_or_its_prefix(self) -> None:
         batches, _skipped = self._converted()
         text = json.dumps({"version": PACKET_VERSION, "batches": batches}, ensure_ascii=False)
-        for name in ("a.mp4", "b.mp4", "c.mp4"):
-            self.assertNotIn(pseudonymize(SALT, name), text)
         self.assertNotIn("f-", text)
         self.assertNotIn("a.mp4", text)
+        self.assertNotRegex(text, r"\d{4}-\d{2}-\d{2}")
 
     def test_identity_fields_are_not_copied_as_values(self) -> None:
         batches, _skipped = self._converted()

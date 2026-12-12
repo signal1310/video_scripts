@@ -432,7 +432,7 @@ class DiagnosticsConfig:
     encode_trace_keep: bool = field(
         default=True,
         metadata=setting_meta(
-            "인코딩 진행 기록 보존: 배치마다 영상 이름을 무작위 문자열로 바꿔 data/logs에 남겨 남은 시간 예측 검증에 씀"
+            "인코딩 진행 기록 보존: 배치마다 진행 기록을 data/logs에 남겨 남은 시간 예측 검증에 씀(영상 이름 대신 파일 내용으로 만든 식별값)"
         ),
     )
 

@@ -6,6 +6,7 @@
 
 import dataclasses
 import json
+import logging
 import os
 import sqlite3
 import struct
@@ -24,6 +25,12 @@ from src.core.config import (
     RESULT_POLICY_REPLACE,
     RESULT_POLICY_SEPARATE,
     ClassifierConfig,
+)
+from src.core.diagnostics.encode_trace_log import (
+    TraceTokenRegistry,
+    install_encode_trace_log,
+    remove_encode_trace_log,
+    trace_token_of,
 )
 from src.core.encode.encode_gate import (
     DONE_SURGE_BADGE,
@@ -858,6 +865,55 @@ class TestCancelStopAndReplace(_ServiceCase):
         states = {row.source_path: row.state for row in self.history.list_items(batch_id)}
         self.assertEqual(states[first], EncodeState.DONE)
         self.assertEqual(states[second], EncodeState.REPLACE_PENDING)
+
+    def test_replace_actions_keep_the_content_token_after_a_registry_restart(self) -> None:
+        """다시 시작해 토큰 등록부가 비어도 네 교체 동작이 항목 줄과 같은 내용 토큰을 씀"""
+        paths = [self._source(name, size=SOURCE_BYTES + index) for index, name in enumerate(("a.mp4", "b.mp4", "c.mp4", "d.mp4"))]
+        real_replace = os.rename
+        allowed: set[str] = set()
+
+        def gated_replace(src: str, dst: str) -> None:
+            if src in allowed:
+                real_replace(src, dst)
+                return
+            raise PermissionError("공유 위반")
+
+        trace_logger = logging.getLogger(TRACE_LOGGER_NAME)
+        previous_level = trace_logger.level
+        trace_logger.setLevel(logging.DEBUG)
+        self.addCleanup(trace_logger.setLevel, previous_level)
+        settings = self._settings(result_policy=RESULT_POLICY_REPLACE)
+        with mock.patch("src.service.encode.encode_placement.os.rename", side_effect=gated_replace), mock.patch(
+            "src.service.encode.encode_placement.os.replace", side_effect=gated_replace
+        ):
+            batch_id = create_batch(self.history, settings, self.root, [self._job(path) for path in paths])
+            self._runner(settings).run(batch_id)
+            rows = {row.source_path: row for row in self.history.list_items(batch_id)}
+            self.assertEqual({row.state for row in rows.values()}, {EncodeState.REPLACE_PENDING})
+            tokens = {
+                path: trace_token_of(batch_id, job_from_json(rows[path].plan_json).filename)
+                for path in paths
+            }
+            self.assertTrue(all(token is not None for token in tokens.values()))
+            retry, forfeit, designated, discard = paths
+            allowed.update({retry, rows[retry].part_path or "", designated, rows[designated].part_path or ""})
+            runner = self._runner(settings)
+            with tempfile.TemporaryDirectory() as trace_dir:
+                # - 다시 시작한 상황을 흉내 내 비어 있는 등록부를 설치 전에 갈아 끼워 핸들러가 그 등록부를 쓰게 함
+                with mock.patch("src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()):
+                    session = install_encode_trace_log(trace_dir)
+                    try:
+                        # - 네 동작이 직접 항목의 내용 토큰을 다시 등록해야 빈 등록부에서도 같은 토큰이 남음
+                        runner.retry_replace_pending(batch_id, only_source=retry)
+                        runner.forfeit_replace_pending(batch_id, forfeit)
+                        runner.replace_designated_pending(batch_id, designated)
+                        runner.discard_replace_pending(batch_id, discard)
+                    finally:
+                        remove_encode_trace_log(session)
+                with open(session.path, encoding="utf-8") as handle:
+                    text = handle.read()
+        for path in paths:
+            self.assertIn(f'v="{tokens[path]}"', text)
 
 
 class TestReplaceOverCapActions(_ServiceCase):

@@ -28,7 +28,7 @@ DEVELOPER_MODE_CHOICES: tuple[tuple[str, bool], ...] = (
 ENCODE_TRACE_KEEP_KEY: str = "diagnostics.encode_trace_keep"
 ENCODE_TRACE_KEEP_TITLE: str = "인코딩 진행 기록 보존"
 ENCODE_TRACE_KEEP_DESC: str = (
-    "배치마다 영상 이름을 무작위 문자열로 바꿔 data/logs에 남겨 남은 시간 예측 검증에 씁니다. "
+    "배치마다 진행 기록을 data/logs에 남겨 남은 시간 예측 검증에 씁니다. 영상 이름 대신 파일 내용으로 만든 식별값을 적습니다. "
     "바꾼 값은 다음 실행부터 적용되므로, 설정을 저장한 뒤 앱을 다시 시작해 주십시오."
 )
 ENCODE_TRACE_KEEP_CHOICES: tuple[tuple[str, bool], ...] = (

@@ -356,7 +356,7 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
             self._on_reset_defaults_clicked,
         )
         general_advanced = CollapsibleSection(
-            title="고급 설정", subtitle="(표 서식, 콘솔 출력)", is_expanded=False
+            title="고급 설정", subtitle="(표 서식, 콘솔 출력, 진단)", is_expanded=False
         )
         general_form = build_general_page(
             body,

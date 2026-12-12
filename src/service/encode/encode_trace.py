@@ -13,12 +13,15 @@ import time
 from collections.abc import Callable, Mapping
 from types import TracebackType
 
+from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.diagnostics.encode_trace_log import (
     EMPTY_TOKEN,
     ENCODE_TRACE_LOGGER_NAME,
     SEC_KEY,
     TRACE_PREFIX,
     TraceParts,
+    register_trace_token,
+    trace_token_of,
 )
 from src.core.models import ActiveFrame
 from src.service.encode.encode_events import EVENT_PROGRESS, EncodeEvent, EventSink
@@ -60,6 +63,43 @@ def register_identity(source_path: str, logical_name: str) -> None:
 def identity_of(source_path: str) -> str:
     """원본 경로의 논리 파일 이름. 등록된 적이 없으면 마지막 이름을 씀"""
     return _IDENTITIES.get(os.path.normcase(source_path)) or filename_of(source_path)
+
+
+def register_content_token(
+    batch_id: int,
+    source_path: str,
+    logical_name: str,
+    source_size: int,
+    *,
+    fingerprint: str | None = None,
+) -> None:
+    """원본 내용 지문으로 추적 토큰을 등록. 이미 등록했으면 다시 읽지 않음
+
+    - 워커 스레드에서 그 영상의 첫 추적 줄 전에 불러 보존 로그가 내용 기반 토큰을 쓰게 함
+    - 추적 로거가 DEBUG를 받지 않으면 소비자가 없으므로 파일을 읽기 전에 돌아감
+    - 읽지 못하면 등록하지 않아 보존 로그가 프로세스 공용 무작위 키 HMAC으로 이름을 가림
+    """
+    if not logger.isEnabledFor(logging.DEBUG):
+        return
+    if trace_token_of(batch_id, logical_name) is not None:
+        return
+    if fingerprint is None:
+        try:
+            fingerprint = compute_fingerprint(source_path, source_size)
+        except OSError:
+            return
+    register_trace_token(batch_id, logical_name, fingerprint)
+
+
+def register_item_trace(
+    batch_id: int, source_path: str, logical_name: str, source_size: int
+) -> None:
+    """원본 경로의 논리 이름과 내용 지문 토큰을 함께 등록
+
+    - 다시 시작한 실행의 교체 줄도 그 영상의 항목 줄과 같은 토큰을 쓰게 함
+    """
+    register_identity(source_path, logical_name)
+    register_content_token(batch_id, source_path, logical_name, source_size)
 
 
 def _quote(text: str) -> str:

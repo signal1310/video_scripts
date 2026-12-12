@@ -7,9 +7,7 @@ import os
 import tempfile
 import unittest
 from datetime import datetime
-from unittest.mock import patch
 
-from src.core.diagnostics import encode_trace_log
 from src.core.diagnostics.encode_trace_log import (
     ENCODE_TRACE_BACKUP_COUNT,
     ENCODE_TRACE_HANDLER_NAME,
@@ -18,12 +16,12 @@ from src.core.diagnostics.encode_trace_log import (
     EncodeTraceFilter,
     EncodeTraceFormatter,
     TraceParts,
+    TraceTokenRegistry,
+    fallback_token,
     format_trace_parts,
     install_encode_trace_log,
-    load_or_create_salt,
-    pseudonymize,
+    register_trace_token,
     remove_encode_trace_log,
-    salt_path,
     trace_path,
 )
 from src.core.diagnostics.runtime import shutdown_diagnostics, start_diagnostics
@@ -40,7 +38,23 @@ from src.service.encode.encode_trace import (
 LOGGER = logging.getLogger(ENCODE_TRACE_LOGGER_NAME)
 REAL_NAME = "sample_video_01.mp4"
 _WHEN = datetime(2026, 12, 12, 9, 0, 0)
-_SALT = b"\x01" * 16
+_FINGERPRINT = "0123456789abcdef0123456789abcdef"
+_OTHER_NAME = "다른 영상.mp4"
+_OTHER_FINGERPRINT = "fedcba9876543210fedcba9876543210"
+_TOKEN = f"f-{_FINGERPRINT[:12]}"
+_OTHER_TOKEN = f"f-{_OTHER_FINGERPRINT[:12]}"
+_AT = 1_700_000_000.0
+
+
+def _tokens() -> TraceTokenRegistry:
+    """테스트용 등록부. 같은 배치의 테스트 영상 두 개를 등록해 둠"""
+    registry = TraceTokenRegistry()
+    registry.register(7, REAL_NAME, _FINGERPRINT)
+    registry.register(7, _OTHER_NAME, _OTHER_FINGERPRINT)
+    return registry
+
+
+_TOKENS = _tokens()
 
 
 def _parts(*fields: tuple[str, object]) -> TraceParts:
@@ -65,18 +79,31 @@ def _read(path: str) -> str:
         return handle.read()
 
 
-class PseudonymTests(unittest.TestCase):
-    """영상 이름 토큰의 안정성과 되돌릴 수 없음 검증"""
+class TokenRegistryTests(unittest.TestCase):
+    """내용 지문 토큰의 안정성, PC 간 재현, 같은 배치의 중복 처리 검증"""
 
-    def test_token_is_stable_for_same_name_and_differs_for_other_names(self) -> None:
-        """같은 소금과 이름은 같은 토큰, 다른 이름은 다른 토큰인지 검증"""
-        first = pseudonymize(_SALT, REAL_NAME)
-        self.assertEqual(first, pseudonymize(_SALT, REAL_NAME))
-        self.assertNotEqual(first, pseudonymize(_SALT, "other_video.mp4"))
+    def test_same_content_gives_the_same_token_across_registries_and_names(self) -> None:
+        """다른 등록부, 다른 이름이라도 같은 내용이면 같은 토큰인지 검증"""
+        first = _tokens().register(7, REAL_NAME, _FINGERPRINT)
+        second = TraceTokenRegistry().register(3, "renamed_on_another_pc.mp4", _FINGERPRINT)
+        self.assertEqual(first, second)
+        self.assertEqual(first, _TOKEN)
+
+    def test_different_content_gives_different_tokens(self) -> None:
+        """내용 지문이 다르면 토큰도 다른지 검증"""
+        registry = _tokens()
+        self.assertNotEqual(registry.register(7, "a.mp4", _FINGERPRINT), registry.register(7, "b.mp4", "a" * 32))
+
+    def test_duplicate_content_in_one_batch_gets_order_suffixes(self) -> None:
+        """한 배치에 같은 내용이 둘이면 등록 순서대로 -2, -3 접미사가 붙는지 검증"""
+        registry = TraceTokenRegistry()
+        self.assertEqual(registry.register(7, "a.mp4", _FINGERPRINT), _TOKEN)
+        self.assertEqual(registry.register(7, "b.mp4", _FINGERPRINT), f"{_TOKEN}-2")
+        self.assertEqual(registry.register(7, "c.mp4", _FINGERPRINT), f"{_TOKEN}-3")
 
     def test_token_has_prefix_length_and_never_contains_the_name(self) -> None:
         """토큰이 f- 접두사와 12자리 16진수이고 원래 이름을 담지 않는지 검증"""
-        token = pseudonymize(_SALT, REAL_NAME)
+        token = _tokens().register(7, REAL_NAME, _FINGERPRINT)
         self.assertTrue(token.startswith("f-"))
         self.assertEqual(len(token), 14)
         self.assertNotIn("sample", token)
@@ -97,9 +124,9 @@ class FormatTests(unittest.TestCase):
                 ("source_res", "1920x1080"),
                 ("end", "ok"),
             ),
-            _SALT,
+            _TOKENS,
         )
-        token = pseudonymize(_SALT, REAL_NAME)
+        token = _TOKEN
         self.assertTrue(line.startswith("[인코딩 추적] b=7 "))
         self.assertIn(f'v="{token}"', line)
         self.assertIn("stage=item ev=start", line)
@@ -120,7 +147,7 @@ class FormatTests(unittest.TestCase):
                 ("custom", "x"),
                 ("encoder", "lib x265"),
             ),
-            _SALT,
+            _TOKENS,
         )
         self.assertNotIn("secret", line)
         self.assertNotIn("C:", line)
@@ -145,7 +172,7 @@ class FormatTests(unittest.TestCase):
                 ("first_code", "sample_video_01.mp4"),
                 ("designation", "sample_video_01.mp4"),
             ),
-            _SALT,
+            _TOKENS,
         )
         self.assertIn("end=ok", line)
         self.assertIn("check=name_conflict", line)
@@ -164,12 +191,12 @@ class FormatTests(unittest.TestCase):
                 ("v1_remain", 30.0),
                 ("v2", "다른 영상.mp4"),
             ),
-            _SALT,
+            _TOKENS,
         )
-        self.assertIn(f"v1={pseudonymize(_SALT, REAL_NAME)}", line)
+        self.assertIn(f"v1={_TOKEN}", line)
         self.assertIn("v1_rate=1.200", line)
         self.assertIn("v1_remain=30.000", line)
-        self.assertIn(f"v2={pseudonymize(_SALT, '다른 영상.mp4')}", line)
+        self.assertIn(f"v2={_OTHER_TOKEN}", line)
         self.assertNotIn(REAL_NAME, line)
         self.assertNotIn("다른 영상", line)
 
@@ -183,7 +210,7 @@ class FormatTests(unittest.TestCase):
                 ("v1_remain", None),
                 ("runs", None),
             ),
-            _SALT,
+            _TOKENS,
         )
         self.assertIn("sec_tune=2.500", line)
         self.assertIn("n_done=3", line)
@@ -202,7 +229,7 @@ class FormatTests(unittest.TestCase):
                 ("sec_tune_text", "none"),
                 ("pre_sec_extra", "8.00"),
             ),
-            _SALT,
+            _TOKENS,
         )
         self.assertIn("sec=1.20", line)
         self.assertIn("pre_sec=9.00", line)
@@ -228,10 +255,10 @@ class FormatTests(unittest.TestCase):
             "downscale_decision",
         )
         for key in keys:
-            kept = format_trace_parts(_parts((key, "saving")), _SALT)
+            kept = format_trace_parts(_parts((key, "saving")), _TOKENS)
             self.assertIn(f"{key}=saving", kept)
             for bad in ("C:\\media\\clip.mp4", "media/clip.mp4", "clip file.mp4", "x" * 49):
-                dropped = format_trace_parts(_parts((key, bad)), _SALT)
+                dropped = format_trace_parts(_parts((key, bad)), _TOKENS)
                 self.assertNotIn(f"{key}=", dropped)
 
     def test_batch_scope_filename_renders_a_literal_dash(self) -> None:
@@ -243,18 +270,31 @@ class FormatTests(unittest.TestCase):
             event="start",
             fields=(("targets", 2),),
         )
-        line = format_trace_parts(parts, _SALT)
+        line = format_trace_parts(parts, _TOKENS)
         self.assertIn('v="-"', line)
-        self.assertNotIn(pseudonymize(_SALT, "-"), line)
+        self.assertNotIn(fallback_token("-"), line)
 
     def test_relative_seconds_follow_the_batch_id_when_given(self) -> None:
-        """상대 시각을 주면 배치 번호 바로 뒤에 세 자리 소수로 적히는지 검증"""
-        line = format_trace_parts(_parts(("quality", 22.0)), _SALT, 12.3456)
-        self.assertTrue(line.startswith('[인코딩 추적] b=7 t=12.346 v="'))
+        """상대 시각을 주면 배치 번호 바로 뒤에 t=와 at=가 차례로 적히는지 검증"""
+        line = format_trace_parts(_parts(("quality", 22.0)), _TOKENS, 12.3456, _AT)
+        expected = datetime.fromtimestamp(_AT).strftime("%Y-%m-%dT%H:%M:%S")
+        self.assertTrue(line.startswith(f'[인코딩 추적] b=7 t=12.346 at={expected} v="'))
+
+    def test_wall_clock_field_matches_the_record_time(self) -> None:
+        """at=가 레코드 생성 시각의 지역 벽시계 값인지 검증"""
+        formatter = EncodeTraceFormatter(_TOKENS)
+        record = logging.LogRecord("x", logging.DEBUG, __file__, 1, "raw", (), None)
+        record.encode_trace = _parts(("quality", 22.0))
+        record.created = _AT
+        record.relativeCreated = 500.0
+        line = formatter.format(record)
+        expected = datetime.fromtimestamp(_AT).strftime("%Y-%m-%dT%H:%M:%S")
+        self.assertIn(f"at={expected}", line)
+        self.assertIn(" t=0.500 ", line)
 
     def test_formatter_writes_non_decreasing_relative_times(self) -> None:
         """포맷터가 레코드 상대 시각을 t=로 옮기고 순서대로 남기는지 검증"""
-        formatter = EncodeTraceFormatter(lambda: _SALT)
+        formatter = EncodeTraceFormatter(_TOKENS)
         lines: list[str] = []
         for created_ms in (500.0, 1250.0):
             record = logging.LogRecord("x", logging.DEBUG, __file__, 1, "raw", (), None)
@@ -290,7 +330,7 @@ class FormatTests(unittest.TestCase):
         line = format_trace_parts(
             TraceParts(batch_id=7, filename=REAL_NAME, stage="item", event="start",
                        fields=tuple(fields.items())),
-            _SALT,
+            _TOKENS,
         )
         self.assertIn("crop_size=508x900", line)
         self.assertIn("fps=29.970", line)
@@ -324,7 +364,7 @@ class FormatTests(unittest.TestCase):
         line = format_trace_parts(
             TraceParts(batch_id=7, filename=REAL_NAME, stage="item", event="start",
                        fields=tuple(fields.items())),
-            _SALT,
+            _TOKENS,
         )
         self.assertIn("crop_size=-", line)
 
@@ -332,20 +372,19 @@ class FormatTests(unittest.TestCase):
         """extra가 없는 레코드는 필터가 버리고 포맷터가 빈 줄을 돌려주는지 검증"""
         record = logging.LogRecord("x", logging.DEBUG, __file__, 1, "plain", (), None)
         self.assertFalse(EncodeTraceFilter().filter(record))
-        self.assertEqual(EncodeTraceFormatter(lambda: _SALT).format(record), "")
+        self.assertEqual(EncodeTraceFormatter(_TOKENS).format(record), "")
         record.encode_trace = _parts(("sec", 1.0))
         self.assertTrue(EncodeTraceFilter().filter(record))
-        self.assertIn("sec=1.00", EncodeTraceFormatter(lambda: _SALT).format(record))
+        self.assertIn("sec=1.00", EncodeTraceFormatter(_TOKENS).format(record))
 
-    def test_paths_live_in_the_diagnostics_directory(self) -> None:
-        """소금과 추적 로그 경로가 요청한 진단 폴더 아래로 잡히는지 검증"""
+    def test_trace_path_lives_in_the_diagnostics_directory(self) -> None:
+        """추적 로그 경로가 요청한 진단 폴더 아래로 잡히는지 검증"""
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(trace_path(tmp), os.path.join(tmp, "encode_trace.log"))
-            self.assertEqual(salt_path(tmp), os.path.join(tmp, ".encode_trace_salt"))
 
 
 class InstallTests(unittest.TestCase):
-    """추적 보존 핸들러 설치, 파일 기록, 소금, 정리 검증"""
+    """추적 보존 핸들러 설치, 파일 기록, 무작위 키 대체 토큰, 정리 검증"""
 
     def tearDown(self) -> None:
         for handler in list(LOGGER.handlers):
@@ -353,25 +392,25 @@ class InstallTests(unittest.TestCase):
                 LOGGER.removeHandler(handler)
                 handler.close()
 
-    def test_install_writes_a_tokenized_line_and_a_salt(self) -> None:
-        """설치만으로는 파일과 소금을 만들지 않고 첫 기록 때 토큰 줄과 소금을 만드는지 검증"""
+    def test_install_writes_a_tokenized_line_without_creating_a_salt_file(self) -> None:
+        """설치만으로는 파일을 만들지 않고 첫 기록 때 내용 토큰 줄을 만들며 소금 파일은 두지 않는지 검증"""
+        register_trace_token(7, REAL_NAME, _FINGERPRINT)
         with tempfile.TemporaryDirectory() as tmp:
             session = install_encode_trace_log(tmp)
             try:
                 self.assertIsNotNone(session.handler)
                 self.assertFalse(os.path.exists(trace_path(tmp)))
-                self.assertFalse(os.path.exists(salt_path(tmp)))
                 _emit(_parts(("sec", 1.0), ("encoder", "libx265")))
                 self.assertTrue(os.path.isfile(trace_path(tmp)))
-                self.assertTrue(os.path.isfile(salt_path(tmp)))
                 text = _read(session.path)
-                token = pseudonymize(session.salt, REAL_NAME)
-                self.assertIn(f'v="{token}"', text)
+                self.assertIn(f'v="{_TOKEN}"', text)
+                self.assertIn("at=", text)
                 self.assertIn("encoder=libx265", text)
                 self.assertNotIn(REAL_NAME, text)
                 self.assertNotIn("sample_video", text)
             finally:
                 remove_encode_trace_log(session)
+            self.assertEqual(os.listdir(tmp), ["encode_trace.log"])
 
     def test_records_without_parts_are_not_written(self) -> None:
         """TraceParts가 없는 DEBUG 레코드는 파일을 만들지도 한 줄 남기지도 않는지 검증"""
@@ -383,8 +422,9 @@ class InstallTests(unittest.TestCase):
                 remove_encode_trace_log(session)
             self.assertFalse(os.path.exists(session.path))
 
-    def test_token_is_stable_across_handler_restarts_with_the_same_salt(self) -> None:
-        """핸들러를 다시 설치해도 저장된 소금으로 같은 이름이 같은 토큰이 되는지 검증"""
+    def test_registered_content_keeps_the_same_token_across_handler_restarts(self) -> None:
+        """핸들러를 다시 설치해도 등록한 내용이 같은 토큰이 되는지 검증"""
+        register_trace_token(7, REAL_NAME, _FINGERPRINT)
         with tempfile.TemporaryDirectory() as tmp:
             first = install_encode_trace_log(tmp)
             try:
@@ -402,7 +442,7 @@ class InstallTests(unittest.TestCase):
             ]
             self.assertEqual(len(tokens), 2)
             self.assertEqual(tokens[0], tokens[1])
-            self.assertEqual(tokens[0], pseudonymize(second.salt, REAL_NAME))
+            self.assertEqual(tokens[0], _TOKEN)
 
     def test_cleanup_removes_handler_and_restores_level_and_propagation(self) -> None:
         """정리하면 핸들러가 떨어지고 로거 레벨과 전파 값이 설치 전으로 돌아가는지 검증"""
@@ -447,18 +487,22 @@ class InstallTests(unittest.TestCase):
             finally:
                 remove_encode_trace_log(session)
 
-    def test_salt_falls_back_to_one_process_salt_when_storage_fails(self) -> None:
-        """소금 파일을 읽거나 쓰지 못해도 예외 없이 같은 실행 공용 소금을 쓰는지 검증"""
+    def test_unregistered_name_uses_a_keyed_fallback_and_never_appears(self) -> None:
+        """등록하지 않은 이름은 무작위 키 HMAC 토큰으로만 남고 파일에 이름이 닿지 않는지 검증"""
+        unregistered = "unregistered_clip.mp4"
+        parts = TraceParts(
+            batch_id=9, filename=unregistered, stage="item", event="start", fields=((("sec", 1.0)),)
+        )
         with tempfile.TemporaryDirectory() as tmp:
-            with (
-                patch.object(encode_trace_log, "_fallback_salt", None),
-                patch("builtins.open", side_effect=OSError),
-            ):
-                first = load_or_create_salt(tmp)
-                second = load_or_create_salt(tmp)
-            self.assertEqual(len(first), 16)
-            self.assertEqual(first, second)
-
+            session = install_encode_trace_log(tmp)
+            try:
+                _emit(parts)
+            finally:
+                remove_encode_trace_log(session)
+            text = _read(session.path)
+            self.assertNotIn(unregistered, text)
+            self.assertNotIn("unregistered_clip", text)
+            self.assertIn(f'v="{fallback_token(unregistered)}"', text)
 
 
 class _CollectingHandler(logging.Handler):
@@ -515,14 +559,14 @@ class RuntimeIntegrationTests(unittest.TestCase):
                 LOGGER.removeHandler(handler)
                 handler.close()
 
-    def test_setting_off_creates_no_trace_file_and_no_salt(self) -> None:
-        """설정이 꺼져 있으면 추적 로그도 소금도 만들지 않는지 검증"""
+    def test_setting_off_creates_no_trace_file(self) -> None:
+        """설정이 꺼져 있으면 추적 로그 파일을 만들지 않는지 검증"""
         with tempfile.TemporaryDirectory() as tmp:
             runtime = start_diagnostics(directory=tmp, now=_WHEN, pid=9871)
             try:
                 self.assertIsNone(runtime.encode_trace)
                 self.assertFalse(os.path.exists(trace_path(tmp)))
-                self.assertFalse(os.path.exists(salt_path(tmp)))
+                self.assertFalse(os.path.exists(os.path.join(tmp, ".encode_trace_salt")))
             finally:
                 shutdown_diagnostics(runtime, now=_WHEN)
 
@@ -565,6 +609,7 @@ class ProducerEndToEndTests(unittest.TestCase):
         source = r"C:\media\sample_folder\sample_video_01.mp4"
         logical = "sample_folder/sample_video_01.mp4"
         register_identity(source, logical)
+        register_trace_token(11, logical, _FINGERPRINT)
         with tempfile.TemporaryDirectory() as tmp:
             session = install_encode_trace_log(tmp)
             try:
@@ -584,7 +629,7 @@ class ProducerEndToEndTests(unittest.TestCase):
                 remove_encode_trace_log(session)
             text = _read(session.path)
         lines = text.splitlines()
-        token = pseudonymize(session.salt, logical)
+        token = _TOKEN
         self.assertEqual(len(lines), 4)
         for line in lines[:3]:
             self.assertIn(f'v="{token}"', line)

@@ -1,13 +1,17 @@
 """인코딩 추적 로그 형식과 단계 계시 도우미 검증"""
 
+import logging
+import os
 import tempfile
 import unittest
 from unittest import mock
 
+from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.diagnostics.encode_trace_log import (
+    TraceTokenRegistry,
     install_encode_trace_log,
-    pseudonymize,
     remove_encode_trace_log,
+    trace_token_of,
 )
 from src.core.encode.encode_progress import ProgressSample
 from src.service.encode import encode_trace
@@ -24,7 +28,9 @@ from src.service.encode.encode_trace import (
     format_trace,
     identity_of,
     item_start_fields,
+    register_content_token,
     register_identity,
+    register_item_trace,
     trace,
     trace_stage,
 )
@@ -214,13 +220,26 @@ class TestItemStartFields(unittest.TestCase):
 class TestIdentity(unittest.TestCase):
     """원본 경로에서 만든 논리 파일 이름이 모든 호출 지점에서 같은 토큰이 되는지 검증"""
 
+    def _enable_trace_logs(self) -> None:
+        """추적 로거가 DEBUG를 받게 해 내용 지문을 읽는 경로를 켬"""
+        trace_logger = logging.getLogger(TRACE_LOGGER_NAME)
+        previous = trace_logger.level
+        trace_logger.setLevel(logging.DEBUG)
+        self.addCleanup(trace_logger.setLevel, previous)
+
     def test_item_control_and_tuner_lines_share_one_token(self) -> None:
-        """항목, 제어, 샘플 튜닝 줄이 같은 영상에 같은 토큰을 쓰는지 검증"""
-        source = r"C:\media\sub\clip.mp4"
+        """항목, 제어, 샘플 튜닝 줄이 같은 영상에 같은 내용 토큰을 쓰는지 검증"""
         logical = "sub/clip.mp4"
-        register_identity(source, logical)
-        self.assertEqual(identity_of(source), logical)
+        self._enable_trace_logs()
         with tempfile.TemporaryDirectory() as tmp:
+            source = os.path.join(tmp, "clip.mp4")
+            with open(source, "wb") as handle:
+                handle.write(b"video-bytes")
+            size = os.path.getsize(source)
+            expected = f"f-{compute_fingerprint(source, size)[:12]}"
+            register_identity(source, logical)
+            register_content_token(12, source, logical, size)
+            self.assertEqual(identity_of(source), logical)
             session = install_encode_trace_log(tmp)
             try:
                 ItemTrace(12, identity_of(source)).start(quality=22.0)
@@ -230,16 +249,67 @@ class TestIdentity(unittest.TestCase):
                 remove_encode_trace_log(session)
             with open(session.path, encoding="utf-8") as handle:
                 lines = handle.read().splitlines()
-        token = pseudonymize(session.salt, logical)
+        token = expected
         self.assertEqual(len(lines), 3)
         for line in lines:
             self.assertIn(f'v="{token}"', line)
             self.assertNotIn("clip.mp4", line)
-            self.assertNotIn("media", line)
+            self.assertNotIn("video-bytes", line)
 
     def test_unregistered_path_falls_back_to_the_last_name(self) -> None:
         """등록되지 않은 원본 경로는 마지막 이름을 그대로 씀"""
         self.assertEqual(identity_of(r"C:\media\other.mp4"), "other.mp4")
+
+    def test_same_bytes_under_different_names_share_a_token_and_different_bytes_do_not(self) -> None:
+        """다른 폴더의 같은 내용은 같은 토큰, 내용이 다르면 다른 토큰인지 검증"""
+        self._enable_trace_logs()
+        with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as second:
+            same_a = os.path.join(first, "a.mp4")
+            same_b = os.path.join(second, "b.mp4")
+            other = os.path.join(second, "c.mp4")
+            for path, payload in ((same_a, b"same-bytes"), (same_b, b"same-bytes"), (other, b"other-bytes")):
+                with open(path, "wb") as handle:
+                    handle.write(payload)
+            register_content_token(31, same_a, "first/a.mp4", os.path.getsize(same_a))
+            register_content_token(32, same_b, "second/b.mp4", os.path.getsize(same_b))
+            register_content_token(33, other, "second/c.mp4", os.path.getsize(other))
+            token_a = trace_token_of(31, "first/a.mp4")
+            token_b = trace_token_of(32, "second/b.mp4")
+            token_c = trace_token_of(33, "second/c.mp4")
+        self.assertIsNotNone(token_a)
+        self.assertEqual(token_a, token_b)
+        self.assertNotEqual(token_a, token_c)
+
+    def test_register_item_trace_keeps_the_content_token_after_registry_restart(self) -> None:
+        """등록부가 새로 만들어진 다시 시작 상황에서도 같은 영상은 같은 내용 토큰을 씀"""
+        self._enable_trace_logs()
+        with tempfile.TemporaryDirectory() as tmp:
+            # - 하위 폴더에 두어 논리 파일 이름이 마지막 이름과 달라야 경로 등록 여부를 확인할 수 있음
+            folder = os.path.join(tmp, "sub")
+            os.makedirs(folder)
+            source = os.path.join(folder, "clip.mp4")
+            with open(source, "wb") as handle:
+                handle.write(b"restart-bytes")
+            size = os.path.getsize(source)
+            logical = "sub/clip.mp4"
+            expected = f"f-{compute_fingerprint(source, size)[:12]}"
+            register_item_trace(41, source, logical, size)
+            self.assertEqual(trace_token_of(41, logical), expected)
+            self.assertEqual(identity_of(source), logical)
+            with mock.patch(
+                "src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()
+            ):
+                register_item_trace(41, source, logical, size)
+                self.assertEqual(trace_token_of(41, logical), expected)
+                self.assertEqual(identity_of(source), logical)
+
+    def test_register_content_token_skips_the_file_when_trace_logs_are_off(self) -> None:
+        """추적 로거가 DEBUG를 받지 않으면 내용 지문을 읽지 않음"""
+        with mock.patch.object(encode_trace.logger, "isEnabledFor", return_value=False), mock.patch.object(
+            encode_trace, "compute_fingerprint"
+        ) as fingerprint:
+            register_content_token(42, "clip.mp4", "sub/clip.mp4", 10)
+        fingerprint.assert_not_called()
 
 
 if __name__ == "__main__":

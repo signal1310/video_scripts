@@ -80,7 +80,8 @@ from src.service.encode.encode_trace import (
     ProgressTrace,
     identity_of,
     item_start_fields,
-    register_identity,
+    register_content_token,
+    register_item_trace,
     size_text,
     trace,
     trace_batch_end,
@@ -246,8 +247,11 @@ class EncodeRunner:
             if row.state is not EncodeState.PENDING:
                 continue
             job = job_from_json(row.plan_json)
+            current = self._current_fingerprint(job)
+            if current is not None:
+                register_content_token(batch_id, job.source_path, job.filename, job.source_size, fingerprint=current)
             stored = self._stored_fingerprint(job)
-            if stored is None or self._current_fingerprint(job) == stored:
+            if stored is None or current == stored:
                 continue
             self._forget_analysis_row(job)
             location = volume_location(job.source_path)
@@ -347,6 +351,7 @@ class EncodeRunner:
             return False
         if self._stop_requested:
             return True
+        register_content_token(batch_id, row.source_path, job.filename, job.source_size)
         self._update(batch_id, row.source_path, {
             "state": EncodeState.RUNNING, "started_at": utc_now_iso(), "reason": "",
         })
@@ -801,6 +806,7 @@ class EncodeRunner:
                 if automatic and reasons.is_transform_surge_reason(row.reason):
                     continue
                 job = job_from_json(row.plan_json)
+                register_item_trace(batch_id, row.source_path, job.filename, job.source_size)
                 try:
                     self._move_into_place(job, row.part_path or "", row.output_path)
                 except OSError as error:
@@ -831,8 +837,8 @@ class EncodeRunner:
         row = self._history.get_item(batch_id, source_path)
         if row is None or row.state is not EncodeState.REPLACE_PENDING:
             return False
-        # - 다시 시작한 실행에서도 기록의 논리 이름을 등록해 제어 줄과 같은 토큰을 쓰게 함
-        register_identity(source_path, job_from_json(row.plan_json).filename)
+        job = job_from_json(row.plan_json)
+        register_item_trace(batch_id, source_path, job.filename, job.source_size)
         self._update(batch_id, source_path, {
             "state": EncodeState.FAILED, "reason": reasons.REPLACE_FORFEITED, "ended_at": utc_now_iso(),
         })
@@ -850,6 +856,7 @@ class EncodeRunner:
         if row is None or row.state is not EncodeState.REPLACE_PENDING or row.output_path is None:
             return False
         job = job_from_json(row.plan_json)
+        register_item_trace(batch_id, source_path, job.filename, job.source_size)
         try:
             self._move_into_place(job, row.part_path or "", row.output_path)
         except OSError as error:
@@ -888,8 +895,8 @@ class EncodeRunner:
         row = self._history.get_item(batch_id, source_path)
         if row is None or row.state is not EncodeState.REPLACE_PENDING:
             return False, ""
-        # - 다시 시작한 실행에서도 기록의 논리 이름을 등록해 제어 줄과 같은 토큰을 쓰게 함
-        register_identity(source_path, job_from_json(row.plan_json).filename)
+        job = job_from_json(row.plan_json)
+        register_item_trace(batch_id, source_path, job.filename, job.source_size)
         try:
             self._remove_part(row.part_path or "")
         except OSError as error:

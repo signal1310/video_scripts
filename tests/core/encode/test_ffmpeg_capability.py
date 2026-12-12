@@ -75,6 +75,20 @@ class TestListingAndJudgment(unittest.TestCase):
         self.assertIn("확인하지", result.reason)
 
 
+class TestVersionReading(unittest.TestCase):
+    """`ffmpeg -version` 실행 출력에서 기록용 버전 문자열만 읽기"""
+
+    def test_reads_the_version_text_from_the_command_output(self) -> None:
+        with mock.patch.object(ffmpeg_capability, "_run_text", return_value=_VERSION_OUTPUT) as run:
+            text = ffmpeg_capability.read_ffmpeg_version("ffmpeg-custom")
+        self.assertEqual(text, "2024-12-26-git-fe04b93afa-full_build-www.gyan.dev")
+        self.assertEqual(run.call_args.args[0], ["ffmpeg-custom", "-hide_banner", "-version"])
+
+    def test_unrecognized_output_gives_an_empty_string(self) -> None:
+        with mock.patch.object(ffmpeg_capability, "_run_text", return_value="hello"):
+            self.assertEqual(ffmpeg_capability.read_ffmpeg_version("ff"), "")
+
+
 class TestProbeFailures(unittest.TestCase):
     """실행 파일이 없거나 실행이 실패할 때의 사유"""
 

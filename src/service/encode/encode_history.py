@@ -50,6 +50,9 @@ ITEM_UPDATABLE_COLUMNS: frozenset[str] = frozenset(
         "sample_predicted_bytes",
         "tune_retry_count",
         "decisions_json",
+        "source_info_json",
+        "result_info_json",
+        "environment_json",
         # - 정밀 결정이 확정한 해상도 선택을 계획 JSON에 남겨 이어서 인코딩할 때 비교를 반복하지 않음
         "plan_json",
     }
@@ -76,6 +79,9 @@ _ITEM_COLUMNS: tuple[str, ...] = (
     "sample_predicted_bytes",
     "tune_retry_count",
     "decisions_json",
+    "source_info_json",
+    "result_info_json",
+    "environment_json",
 )
 _BATCH_COLUMNS: tuple[str, ...] = ("batch_id", "root_dir", "created_at", "settings_json", "state")
 _SCHEMA_STATEMENTS: tuple[str, ...] = (
@@ -108,6 +114,9 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
     "  sample_predicted_bytes INTEGER,\n"
     "  tune_retry_count INTEGER NOT NULL DEFAULT 0,\n"
     "  decisions_json TEXT,\n"
+    "  source_info_json TEXT,\n"
+    "  result_info_json TEXT,\n"
+    "  environment_json TEXT,\n"
     "  PRIMARY KEY (batch_id, source_path)\n"
     ")",
 )
@@ -119,6 +128,9 @@ _ADDED_ITEM_COLUMNS: tuple[tuple[str, str], ...] = (
     ("sample_predicted_bytes", "INTEGER"),
     ("tune_retry_count", "INTEGER NOT NULL DEFAULT 0"),
     ("decisions_json", "TEXT"),
+    ("source_info_json", "TEXT"),
+    ("result_info_json", "TEXT"),
+    ("environment_json", "TEXT"),
 )
 
 
@@ -170,6 +182,9 @@ class ItemRow:
     sample_predicted_bytes: int | None = None
     tune_retry_count: int = 0
     decisions_json: str | None = None
+    source_info_json: str | None = None
+    result_info_json: str | None = None
+    environment_json: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -626,6 +641,9 @@ def _row_to_item(row: tuple[object, ...]) -> ItemRow:
         ),
         tune_retry_count=0 if values["tune_retry_count"] is None else _as_int(values["tune_retry_count"]),
         decisions_json=_as_optional_text(values["decisions_json"]),
+        source_info_json=_as_optional_text(values["source_info_json"]),
+        result_info_json=_as_optional_text(values["result_info_json"]),
+        environment_json=_as_optional_text(values["environment_json"]),
     )
 
 

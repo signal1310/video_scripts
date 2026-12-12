@@ -80,6 +80,15 @@ class ResumeTest(unittest.TestCase):
         with open(source, "wb") as handle:
             handle.write(b"changed-bytes")
         batch_id = self.history.create_batch(self.root, "{}", [NewItem(source, SOURCE_SIZE, SOURCE_MTIME_NS, "{}")])
+        self.history.update_item(
+            batch_id,
+            source,
+            {
+                "source_info_json": "{\"container\":\"mp4\"}",
+                "result_info_json": "{\"container\":\"mp4\"}",
+                "environment_json": "{\"app_version\":\"0.1.0\"}",
+            },
+        )
         orphan = os.path.join(self.root, "orphan.mp4.part")
         with open(orphan, "wb") as handle:
             handle.write(b"o")
@@ -90,6 +99,9 @@ class ResumeTest(unittest.TestCase):
         row = self.history.list_items(batch_id)[0]
         self.assertIs(row.state, EncodeState.SKIPPED)
         self.assertEqual(row.reason, RESUME_SOURCE_CHANGED)
+        self.assertIsNone(row.source_info_json)
+        self.assertIsNone(row.result_info_json)
+        self.assertIsNone(row.environment_json)
         self.assertEqual(find_unrecorded_parts([self.root], recorded=set()), [orphan])
         self.assertTrue(os.path.exists(orphan))
 
@@ -161,7 +173,17 @@ class ResumeTest(unittest.TestCase):
                 NewItem(second, SOURCE_SIZE, SOURCE_MTIME_NS, "{}"),
             ],
         )
-        self.history.update_item(batch_id, first, {"state": EncodeState.RUNNING, "part_path": recorded})
+        self.history.update_item(
+            batch_id,
+            first,
+            {
+                "state": EncodeState.RUNNING,
+                "part_path": recorded,
+                "source_info_json": "{\"container\":\"mp4\"}",
+                "result_info_json": "{\"container\":\"mp4\"}",
+                "environment_json": "{\"app_version\":\"0.1.0\"}",
+            },
+        )
 
         with mock.patch.object(encoder_specs, "ENCODE_ARGS_REVISION", 1):
             report = prepare_resume(self.history, batch_id, 0)
@@ -171,6 +193,9 @@ class ResumeTest(unittest.TestCase):
         for source in (first, second):
             self.assertIs(rows[source].state, EncodeState.SKIPPED)
             self.assertEqual(rows[source].reason, RESUME_ARGS_CHANGED)
+            self.assertIsNone(rows[source].source_info_json)
+            self.assertIsNone(rows[source].result_info_json)
+            self.assertIsNone(rows[source].environment_json)
             records = decisions_from_json(rows[source].decisions_json)
             self.assertEqual(
                 (records[-1].stage, records[-1].result, records[-1].cause),
@@ -209,8 +234,8 @@ class ResumeTest(unittest.TestCase):
         )
         self.assertIsNone(rows[same].decisions_json)
 
-    def test_resumable_item_clears_interrupted_attempt_decisions(self) -> None:
-        """재개할 항목은 중단된 시도의 결정 기록을 남기지 않음"""
+    def test_resumable_item_clears_interrupted_attempt_records(self) -> None:
+        """재개할 항목은 중단된 시도의 결정 기록과 스냅샷, 환경 값을 남기지 않음"""
         same = _make_source(self.root, "same.mp4", b"data", SOURCE_MTIME_NS)
         batch_id = self.history.create_batch(self.root, "{}", [NewItem(same, SOURCE_SIZE, SOURCE_MTIME_NS, "{}")])
         self.history.update_item(
@@ -220,6 +245,9 @@ class ResumeTest(unittest.TestCase):
                 "state": EncodeState.RUNNING,
                 "part_path": os.path.join(self.root, "same.mp4.part"),
                 "decisions_json": "[{\"stage\":\"main_encode\",\"result\":\"ok\"}]",
+                "source_info_json": "{\"container\":\"mp4\"}",
+                "result_info_json": "{\"container\":\"mp4\"}",
+                "environment_json": "{\"app_version\":\"0.1.0\"}",
             },
         )
 
@@ -229,6 +257,9 @@ class ResumeTest(unittest.TestCase):
         row = self.history.list_items(batch_id)[0]
         self.assertIs(row.state, EncodeState.PENDING)
         self.assertIsNone(row.decisions_json)
+        self.assertIsNone(row.source_info_json)
+        self.assertIsNone(row.result_info_json)
+        self.assertIsNone(row.environment_json)
 
     def test_changed_revision_leaves_done_failed_and_replace_pending_rows_untouched(self) -> None:
         """인자 판이 바뀌어도 완료, 실패, 교체 대기 행은 상태와 사유를 바꾸지 않음"""

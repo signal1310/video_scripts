@@ -168,22 +168,22 @@ def _parse_stream(raw: Mapping[str, Any]) -> StreamInfo | None:
             _to_text(item.get("side_data_type")) for item in side_data if "side_data_type" in item
         ),
         tags=tags,
-        bit_rate_bps=_parse_positive_int(raw.get("bit_rate") or tags.get("BPS") or tags.get("BPS-eng")),
-        stream_bytes=_parse_positive_int(tags.get("NUMBER_OF_BYTES") or tags.get("NUMBER_OF_BYTES-eng")),
+        bit_rate_bps=parse_positive_int(raw.get("bit_rate") or tags.get("BPS") or tags.get("BPS-eng")),
+        stream_bytes=parse_positive_int(tags.get("NUMBER_OF_BYTES") or tags.get("NUMBER_OF_BYTES-eng")),
         pix_fmt=_to_text(raw.get("pix_fmt")).lower() if kind == KIND_VIDEO else "",
         bits_per_raw_sample=(
-            (_parse_positive_int(raw.get("bits_per_raw_sample")) or 0) if kind == KIND_VIDEO else 0
+            (parse_positive_int(raw.get("bits_per_raw_sample")) or 0) if kind == KIND_VIDEO else 0
         ),
     )
 
 
-def _parse_positive_int(raw: Any) -> int | None:
+def parse_positive_int(raw: Any) -> int | None:
     """양의 정수 문자열 또는 숫자를 정수로 파싱. 없거나 잘못된 값이면 None"""
     if raw is None:
         return None
     try:
         value = int(float(str(raw).strip()))
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
     return value if value > 0 else None
 

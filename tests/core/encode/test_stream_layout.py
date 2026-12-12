@@ -2,7 +2,7 @@
 
 import unittest
 
-from src.core.encode.stream_layout import StreamLayout, parse_stream_layout
+from src.core.encode.stream_layout import StreamLayout, parse_positive_int, parse_stream_layout
 
 
 class TestStreamLayoutParsing(unittest.TestCase):
@@ -126,6 +126,17 @@ class TestStreamLayoutParsing(unittest.TestCase):
         })
         self.assertTrue(layout.is_10bit)
         self.assertTrue(layout.is_hdr)
+
+
+class TestParsePositiveInt(unittest.TestCase):
+    """양의 정수 파서: 정상 값은 정수로, 잘못된 값과 무한대는 None"""
+
+    def test_positive_values_are_parsed_and_invalid_values_become_none(self) -> None:
+        self.assertEqual(parse_positive_int("640000"), 640000)
+        self.assertEqual(parse_positive_int(3840), 3840)
+        for raw in (None, 0, -5, "wide", "inf", "nan", float("inf")):
+            with self.subTest(raw=raw):
+                self.assertIsNone(parse_positive_int(raw))
 
 
 if __name__ == "__main__":

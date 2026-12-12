@@ -19,6 +19,7 @@ from typing import Any
 from unittest import mock
 
 from src.core import encoder_specs
+from src.core.app_version import APP_VERSION
 from src.core.config import (
     NAME_CONFLICT_OVERWRITE,
     RESULT_POLICY_ARCHIVE,
@@ -3122,6 +3123,112 @@ class TestDecisionRecords(_ServiceCase):
         transform_stages = [record.stage for record in decisions_from_json(rows[transform].decisions_json)]
         self.assertEqual(saving_stages, [STAGE_SIZE_TRIAL, STAGE_MAIN_ENCODE, STAGE_POST_CHECK, STAGE_PLACEMENT])
         self.assertEqual(transform_stages, [STAGE_QUALITY_TRIAL, STAGE_MAIN_ENCODE, STAGE_POST_CHECK, STAGE_PLACEMENT])
+
+
+class TestMediaSnapshots(_ServiceCase):
+    """원본과 결과 스냅샷, 실행 환경 값: 저장 시점, 빠진 값, 이전 시도 지우기, FFmpeg 버전 확인"""
+
+    def test_completed_item_stores_source_result_and_environment(self) -> None:
+        """완료 항목은 원본과 결과 스냅샷, 실행 환경 값을 모두 남김"""
+        item = self._run_one(self._source(), self._settings())
+        self.assertIs(item.state, EncodeState.DONE)
+        source = json.loads(str(item.source_info_json))
+        self.assertEqual(source["video"]["codec"], "h264")
+        self.assertEqual(source["video"]["width"], 1920)
+        self.assertEqual(source["duration_sec"], DURATION_SEC)
+        self.assertEqual(source["audio"][0]["codec"], "aac")
+        result = json.loads(str(item.result_info_json))
+        self.assertEqual(result["duration_sec"], DURATION_SEC)
+        self.assertIsInstance(result["audio"], list)
+        environment = json.loads(str(item.environment_json))
+        self.assertEqual(environment["app_version"], APP_VERSION)
+        self.assertEqual(environment["encoder"], "libx264")
+        self.assertEqual(environment["ffmpeg_version"], "")
+
+    def test_discarded_item_keeps_the_result_snapshot(self) -> None:
+        """결과가 원본보다 커서 폐기한 항목도 지우기 전에 읽은 결과 스냅샷을 남김"""
+        item = self._run_one(
+            self._source(), self._settings(), encoder=_FakeEncoder(output_bytes=SOURCE_BYTES)
+        )
+        self.assertIs(item.state, EncodeState.DISCARDED)
+        self.assertIsNotNone(item.source_info_json)
+        result = json.loads(str(item.result_info_json))
+        self.assertEqual(result["duration_sec"], DURATION_SEC)
+
+    def test_interlaced_skip_still_stores_the_source_snapshot(self) -> None:
+        """인터레이스로 건너뛴 항목도 레이아웃을 읽은 직후의 원본 스냅샷을 남김"""
+        probe = _FakeProbe(source=_layout(field_order="tt"))
+        item = self._run_one(self._source(), self._settings(), probe=probe)
+        self.assertIs(item.state, EncodeState.SKIPPED)
+        source = json.loads(str(item.source_info_json))
+        self.assertEqual(source["video"]["codec"], "h264")
+        self.assertIsNone(item.result_info_json)
+
+    def test_item_without_a_video_stream_still_stores_the_source_snapshot(self) -> None:
+        """주 영상이 없는 실패 항목도 원본 스냅샷을 남기고 영상 값은 null"""
+        probe = _FakeProbe(source={"streams": [{"index": 0, "codec_type": "audio", "codec_name": "aac"}]})
+        item = self._run_one(self._source(), self._settings(), probe=probe)
+        self.assertIs(item.state, EncodeState.FAILED)
+        source = json.loads(str(item.source_info_json))
+        self.assertIsNone(source["video"])
+        self.assertEqual(source["audio"][0]["codec"], "aac")
+
+    def test_version_callable_is_called_once_per_runner(self) -> None:
+        """FFmpeg 버전 확인 함수는 실행기마다 한 번만 불림"""
+        path = self._source()
+        settings = self._settings()
+        calls: list[str] = []
+
+        def version(executable: str) -> str:
+            calls.append(executable)
+            return "7.0-test"
+
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        runner = EncodeRunner(
+            self.history, settings, probe=_FakeProbe(), process_factory=_FakeEncoder().factory,
+            on_event=self.events.append, cpu_count=1, clock=time.monotonic, ffmpeg_version=version,
+        )
+        self.addCleanup(runner.close_output_history)
+        runner.run(batch_id)
+        item = self.history.list_items(batch_id)[0]
+        environment = json.loads(str(item.environment_json))
+        self.assertEqual(environment["ffmpeg_version"], "7.0-test")
+        self.assertEqual(len(calls), 1)
+
+    def test_raising_version_callable_stores_an_empty_version(self) -> None:
+        """버전 확인이 예외로 실패해도 빈 문자열을 저장하고 인코딩은 그대로 진행"""
+        def version(_executable: str) -> str:
+            raise OSError("실행 실패")
+
+        path = self._source()
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        runner = EncodeRunner(
+            self.history, settings, probe=_FakeProbe(), process_factory=_FakeEncoder().factory,
+            on_event=self.events.append, cpu_count=1, clock=time.monotonic, ffmpeg_version=version,
+        )
+        self.addCleanup(runner.close_output_history)
+        with self.assertLogs("src.service.encode.encode_service", level="WARNING"):
+            runner.run(batch_id)
+        item = self.history.list_items(batch_id)[0]
+        self.assertIs(item.state, EncodeState.DONE)
+        self.assertEqual(json.loads(str(item.environment_json))["ffmpeg_version"], "")
+
+    def test_rerun_clears_previous_snapshots(self) -> None:
+        """다시 실행한 항목은 이전 시도의 스냅샷과 환경 값을 남기지 않음"""
+        path = self._source()
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        self.history.update_item(batch_id, path, {
+            "source_info_json": "old", "result_info_json": "old", "environment_json": "old",
+        })
+        with mock.patch("src.service.encode.encode_service.shutil.disk_usage", return_value=mock.Mock(free=0)):
+            self._runner(settings).run(batch_id)
+        item = self.history.list_items(batch_id)[0]
+        self.assertIs(item.state, EncodeState.SKIPPED)
+        self.assertIsNone(item.source_info_json)
+        self.assertIsNone(item.result_info_json)
+        self.assertIsNone(item.environment_json)
 
 
 if __name__ == "__main__":

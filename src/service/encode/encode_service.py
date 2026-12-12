@@ -62,6 +62,7 @@ from src.core.encode.encode_paths import archive_path_of, part_path_of, path_key
 from src.core.encode.encode_plan import ACTION_DROP, DecodeMode, EncodePlan, choose_container
 from src.core.encode.encode_process import ProcessOutcome
 from src.core.encode.encode_progress import EarlyStopHit
+from src.core.encode.encode_snapshot import environment_json, snapshot_json
 from src.core.encode.encode_state import UNFINISHED_STATES, EncodeState
 from src.core.encode.ffmpeg_command import (
     HW_DECODE_SOURCE_CODECS,
@@ -72,7 +73,7 @@ from src.core.encode.ffmpeg_command import (
 from src.core.encode.power_state import prevent_sleep
 from src.core.encode.stream_layout import StreamLayout, parse_stream_layout
 from src.core.encoder_specs import get_encode_codec_family
-from src.core.evaluation.sample_tuner import TuneTarget
+from src.core.evaluation.sample_tuner import SAMPLE_TUNER_VERSION, TuneTarget
 from src.core.exceptions import DomainInterruptedError, DomainRuntimeError, DomainTimeoutError
 from src.service.analysis_store import AnalysisStore, compute_fingerprint, root_scope_key, scope_matches
 from src.service.encode import encode_reasons as reasons
@@ -110,7 +111,7 @@ from src.service.encode.encode_trace import (
 
 logger = logging.getLogger(__name__)
 DISK_SPACE_RATIO: float = 1.1
-LAYOUT_PROBE_ARGS: tuple[str, ...] = ("-show_streams", "-show_format")
+LAYOUT_PROBE_ARGS: tuple[str, ...] = ("-show_streams", "-show_format", "-show_chapters")
 RECOVERABLE_ERRORS: tuple[type[Exception], ...] = (
     DomainRuntimeError,
     DomainTimeoutError,
@@ -148,6 +149,7 @@ class EncodeRunner:
         output_history: EncodeOutputHistory | None = None,
         cpu_count: int | None = None,
         clock: Callable[[], float] = time.monotonic,
+        ffmpeg_version: Callable[[str], str] | None = None,
     ) -> None:
         self._history: EncodeHistory = history
         self._owns_output_history: bool = output_history is None
@@ -160,6 +162,10 @@ class EncodeRunner:
         self._store: AnalysisStore | None = store
         self._cpu_count: int = cpu_count if cpu_count is not None else (os.cpu_count() or 1)
         self._clock: Callable[[], float] = clock
+        # - 실행 환경 값은 재현성 기록용이라 FFmpeg 버전 확인이 실패해도 인코딩을 막지 않음
+        self._version_probe: Callable[[str], str] | None = ffmpeg_version
+        self._environment_json: str = ""
+        self._environment_ready: bool = False
         self._lock: threading.Lock = threading.Lock()
         # - 덮어쓰기 정책에서 이번 배치가 이미 고른 결과 경로. 같은 경로를 고른 다른 항목은 번호로 물러남
         self._written_lock: threading.Lock = threading.Lock()
@@ -206,11 +212,31 @@ class EncodeRunner:
         """결과 이력 DB의 현재 스레드 연결을 닫음. 배치 밖에서 항목을 배치한 뒤 호출자의 정리용"""
         self._output_history.close_output_history()
 
+    def _environment(self) -> str:
+        """이 실행기의 환경 값 JSON. FFmpeg 버전은 실행기마다 한 번만 확인"""
+        if not self._environment_ready:
+            self._environment_ready = True
+            self._environment_json = environment_json(
+                self._ffmpeg_version(), self._settings.encoder, SAMPLE_TUNER_VERSION
+            )
+        return self._environment_json
+
+    def _ffmpeg_version(self) -> str:
+        """FFmpeg 버전 문자열. 확인 함수가 없거나 실패하면 빈 문자열"""
+        if self._version_probe is None:
+            return ""
+        try:
+            return self._version_probe(self._ffmpeg)
+        except Exception as error:  # - 기록용 값이라 확인 실패가 배치를 멈추지 않게 함
+            logger.warning("FFmpeg 버전을 확인하지 못했습니다: %s", error)
+            return ""
+
     def run(self, batch_id: int) -> None:
         """배치의 대기 항목을 동시 실행하고, 중지하지 않았다면 교체 대기 항목을 다시 시도한 뒤 끝난 배치를 닫음"""
         started = self._clock()
         self._batch_id = batch_id
         settings = self._settings
+        self._environment()
         try:
             rows = self._history.list_items(batch_id)
             # - 이어서 실행한 배치는 이미 진행한 항목이 있으므로 시작 줄에서 함께 밝혀 소요 시간을 읽을 수 있게 함
@@ -374,6 +400,8 @@ class EncodeRunner:
         register_content_token(batch_id, row.source_path, job.filename, job.source_size)
         self._update(batch_id, row.source_path, {
             "state": EncodeState.RUNNING, "started_at": utc_now_iso(), "reason": "",
+            # - 다시 실행할 항목은 이전 시도의 스냅샷과 환경 값을 남기지 않음
+            "source_info_json": None, "result_info_json": None, "environment_json": None,
         })
         try:
             decisions: list[DecisionRecord] = []
@@ -419,7 +447,12 @@ class EncodeRunner:
                 ))
                 return _decided(ItemOutcome(EncodeState.SKIPPED, reasons.NO_DISK_SPACE), decisions)
         with self._item_trace(job).stage("layout_probe") as stage:
-            layout = parse_stream_layout(self._probe(source, LAYOUT_PROBE_ARGS, self._abort))
+            probe = self._probe(source, LAYOUT_PROBE_ARGS, self._abort)
+            layout = parse_stream_layout(probe)
+            # - 원본은 보관 폴더 정리나 사용자의 이동, 삭제로 나중에 바뀔 수 있어 지금 값을 남김
+            self._update(batch_id, source, {
+                "source_info_json": snapshot_json(probe), "environment_json": self._environment(),
+            })
             primary = layout.primary_video
             stage.add(streams=len(layout.streams), interlace=False if primary is None else primary.is_interlaced)
             if primary is None:
@@ -486,7 +519,7 @@ class EncodeRunner:
         if attempt.failure is not None:
             self._remove_part(plan.part_path)
             return _decided(outcome_with_tuning(attempt.failure, attempt), decisions)
-        return _decided(self._gate_and_place(job, plan, attempt, source_rating, decisions), decisions)
+        return _decided(self._gate_and_place(batch_id, job, plan, attempt, source_rating, decisions), decisions)
 
     def _plan(
         self, batch_id: int, job: EncodeJob, layout: StreamLayout, decisions: list[DecisionRecord]
@@ -670,6 +703,7 @@ class EncodeRunner:
 
     def _gate_and_place(
         self,
+        batch_id: int,
         job: EncodeJob,
         plan: EncodePlan,
         attempt: EncodeAttempt,
@@ -689,8 +723,11 @@ class EncodeRunner:
             records.append(decision(STAGE_POST_CHECK, RESULT_FAIL, CAUSE_TAG_WRITE_FAILED))
             return ItemOutcome(EncodeState.FAILED, reasons.tag_write_failed(error), decode_retry=attempt.decode_retry)
         with self._item_trace(job).stage("output_probe", container=plan.container) as stage:
-            output = self._probe_output(part, plan.container)
+            output, info_json = self._probe_output(part, plan.container)
             output_bytes = os.path.getsize(part) if os.path.exists(part) else 0
+            # - 결과 스냅샷은 배치나 폐기로 파일이 사라지기 전에 읽은 값을 남김
+            if info_json is not None:
+                self._update(batch_id, job.source_path, {"result_info_json": info_json})
             stage.add(streams=None if output is None else output.stream_count, bytes=output_bytes)
         verdict = judge_result(
             output=output,
@@ -758,13 +795,14 @@ class EncodeRunner:
             return None
         return reasons.transform_priority_reason(output_bytes, job.source_size)
 
-    def _probe_output(self, part: str, container: str) -> OutputSummary | None:
+    def _probe_output(self, part: str, container: str) -> tuple[OutputSummary | None, str | None]:
+        """결과 파일 probe 요약과 저장용 스냅샷 JSON. 검사에 실패하면 둘 다 None"""
         try:
-            summary = summarize_probe(self._probe(part, LAYOUT_PROBE_ARGS, self._abort))
-            return merge_mp4_output_tags(part, container, summary)
+            probe = self._probe(part, LAYOUT_PROBE_ARGS, self._abort)
+            return merge_mp4_output_tags(part, container, summarize_probe(probe)), snapshot_json(probe)
         except RECOVERABLE_ERRORS as error:
             logger.warning("결과 파일 검사 실패: %s (%s)", part, error)
-            return None
+            return None, None
 
     def _place(
         self, job: EncodeJob, plan: EncodePlan, decode_retry: bool, reason: str, decisions: list[DecisionRecord]

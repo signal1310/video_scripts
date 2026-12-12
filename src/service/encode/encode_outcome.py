@@ -62,8 +62,11 @@ def build_finish_fields(outcome: ItemOutcome, ended_at: str) -> dict[str, object
     if outcome.state is EncodeState.PENDING:
         fields["started_at"] = None
         fields["part_path"] = None
-        # - 다시 실행할 항목은 이전 시도의 결정 기록을 남기지 않음
+        # - 다시 실행할 항목은 이전 시도의 결정 기록과 스냅샷, 환경 값을 남기지 않음
         fields["decisions_json"] = None
+        fields["source_info_json"] = None
+        fields["result_info_json"] = None
+        fields["environment_json"] = None
     else:
         fields["ended_at"] = ended_at
         fields["decisions_json"] = decisions_to_json(outcome.decisions)

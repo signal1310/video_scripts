@@ -306,16 +306,34 @@ class TestEarlyStopColumnsAndMigration(_HistoryCase):
             self.assertEqual([(i.source_path, i.reason) for i in items], [("old.mp4", "이전 사유")])
             self.assertIsNone(items[0].early_stop_progress)
             self.assertIsNone(items[0].decisions_json)
+            self.assertIsNone(items[0].source_info_json)
+            self.assertIsNone(items[0].result_info_json)
+            self.assertIsNone(items[0].environment_json)
             history.update_item(1, "old.mp4", {"early_stop_progress": 0.2, "early_stop_estimate_bytes": 5})
             self.assertEqual(history.list_items(1)[0].early_stop_estimate_bytes, 5)
             history.update_item(1, "old.mp4", {"decisions_json": "[{\"stage\": \"precheck\"}]"})
             self.assertEqual(history.list_items(1)[0].decisions_json, "[{\"stage\": \"precheck\"}]")
+            history.update_item(1, "old.mp4", {"source_info_json": "{\"container\": null}"})
+            self.assertEqual(history.list_items(1)[0].source_info_json, "{\"container\": null}")
+            history.update_item(1, "old.mp4", {"result_info_json": "{}", "environment_json": "{}"})
+            stored = history.list_items(1)[0]
+            self.assertEqual((stored.result_info_json, stored.environment_json), ("{}", "{}"))
         finally:
             history.close()
         with sqlite3.connect(legacy_path) as conn:
             columns = {row[1] for row in conn.execute("PRAGMA table_info(encode_item)")}
             batch_count = conn.execute("SELECT COUNT(*) FROM encode_batch").fetchone()
-        self.assertTrue({"early_stop_progress", "early_stop_estimate_bytes", "decisions_json"} <= columns)
+        self.assertTrue(
+            {
+                "early_stop_progress",
+                "early_stop_estimate_bytes",
+                "decisions_json",
+                "source_info_json",
+                "result_info_json",
+                "environment_json",
+            }
+            <= columns
+        )
         self.assertEqual(batch_count, (1,))
 
     def test_reopening_migrated_database_keeps_values(self) -> None:

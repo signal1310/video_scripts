@@ -84,6 +84,11 @@ def leftover_part_path(row: ItemRow) -> str | None:
     return None
 
 
+def _cleared_attempt_fields() -> dict[str, object]:
+    """중단된 시도가 남긴 스냅샷과 환경 값을 지우는 갱신 필드"""
+    return {"source_info_json": None, "result_info_json": None, "environment_json": None}
+
+
 def _with_decision(row: ItemRow, fields: dict[str, object], record: DecisionRecord) -> dict[str, object]:
     """갱신 필드에 기존 기록 뒤로 덧붙인 결정 기록을 더해 반환"""
     fields["decisions_json"] = appended_decisions_json(row.decisions_json, record)
@@ -125,7 +130,11 @@ def prepare_resume(history: EncodeHistory, batch_id: int, args_revision: int) ->
                 removed += 1
             fields = _with_decision(
                 row,
-                {"state": EncodeState.SKIPPED, "reason": reasons.RESUME_ARGS_CHANGED},
+                {
+                    **_cleared_attempt_fields(),
+                    "state": EncodeState.SKIPPED,
+                    "reason": reasons.RESUME_ARGS_CHANGED,
+                },
                 decision(STAGE_PRECHECK, RESULT_SKIP, CAUSE_ARGS_CHANGED),
             )
             history.update_item(batch_id, row.source_path, fields)
@@ -135,7 +144,11 @@ def prepare_resume(history: EncodeHistory, batch_id: int, args_revision: int) ->
         if not stat_ok:
             fields = _with_decision(
                 row,
-                {"state": EncodeState.SKIPPED, "reason": reasons.RESUME_SOURCE_CHANGED},
+                {
+                    **_cleared_attempt_fields(),
+                    "state": EncodeState.SKIPPED,
+                    "reason": reasons.RESUME_SOURCE_CHANGED,
+                },
                 decision(STAGE_PRECHECK, RESULT_SKIP, CAUSE_SOURCE_CHANGED),
             )
             history.update_item(batch_id, row.source_path, fields)
@@ -144,9 +157,16 @@ def prepare_resume(history: EncodeHistory, batch_id: int, args_revision: int) ->
         if row.part_path is not None and os.path.exists(row.part_path):
             os.remove(row.part_path)
             removed += 1
-        # - 다시 실행할 항목은 중단된 시도의 결정 기록을 남기지 않음
+        # - 다시 실행할 항목은 중단된 시도의 결정 기록과 스냅샷, 환경 값을 남기지 않음
         history.update_item(
-            batch_id, row.source_path, {"part_path": None, "started_at": None, "decisions_json": None}
+            batch_id,
+            row.source_path,
+            {
+                "part_path": None,
+                "started_at": None,
+                "decisions_json": None,
+                **_cleared_attempt_fields(),
+            },
         )
         resumable += 1
     return ResumeReport(resumable=resumable, excluded=excluded, removed_parts=removed)

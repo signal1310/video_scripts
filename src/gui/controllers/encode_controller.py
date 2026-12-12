@@ -14,6 +14,7 @@ from typing import Protocol
 from PyQt6.QtCore import QObject, QThread, QTimer, pyqtSignal
 
 from src.core.config import ClassifierConfig
+from src.core.encode.ffmpeg_capability import read_ffmpeg_version
 from src.core.models import VideoEvaluation
 from src.gui.controllers.encode_worker import BatchFinished, EncodeWorker, QueueItem, QueueSink, error_text
 from src.service.analysis_store import AnalysisStore
@@ -91,7 +92,9 @@ def make_encode_runner(
     sink: QueueSink,
 ) -> EncodeRunner:
     """배치 설정 사본으로 실행기를 만듦. 실행은 하지 않음"""
-    return EncodeRunner(history, settings, on_event=sink, store=store)
+    return EncodeRunner(
+        history, settings, on_event=sink, store=store, ffmpeg_version=read_ffmpeg_version
+    )
 
 
 def _discard_event(_item: QueueItem) -> None:

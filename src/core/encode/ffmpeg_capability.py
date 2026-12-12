@@ -111,6 +111,14 @@ def _run_text(command: list[str]) -> str:
     return completed.stdout + completed.stderr
 
 
+def read_ffmpeg_version(executable: str) -> str:
+    """`ffmpeg -version`을 실행해 버전 문자열만 얻음. 버전 줄을 읽지 못하면 빈 문자열
+
+    - 기록 저장용 재현성 값이라 실행 실패를 예외로 올리고 호출자가 빈 문자열로 대체
+    """
+    return parse_ffmpeg_version(_run_text([executable, "-hide_banner", "-version"]))[0]
+
+
 def probe_ffmpeg_capability(ffmpeg_path: str = "") -> FfmpegCapability:
     """설정 경로(비우면 PATH)의 FFmpeg를 실행해 버전, 인코더, 필터를 확인한다
 

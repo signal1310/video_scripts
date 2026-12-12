@@ -83,23 +83,36 @@ def _work_for(
 
 
 def normalise_packet(packet_path: str) -> list[tuple[dict[str, Any], list[tuple[float, dict[str, Any]]]]]:
-    """패킷 사건을 일시중지를 뺀 배치 경과 초 순서로 바꿈"""
+    """패킷 사건을 일시중지를 뺀 배치 경과 초 순서로 바꿈
+
+    - 일시중지 동안 들어온 사건도 멈춘 시계(일시중지 시작에서 뺀 값)로 옮김
+    - 이미 멈춘 상태의 두 번째 pause_all은 무시해 첫 시작 시각을 유지함
+    - 정렬된 사건을 단조 증가 시각으로 옮기므로 packed 시각은 뒤로 가지 않음
+    """
     with open(packet_path, encoding="utf-8") as handle:
         packet = json.load(handle)
     batches: list[tuple[dict[str, Any], list[tuple[float, dict[str, Any]]]]] = []
     for batch in packet["batches"]:
         events = sorted(batch["events"], key=lambda event: event["t"])
-        pause = 0.0
+        paused_sec = 0.0
         pause_started: float | None = None
         packed: list[tuple[float, dict[str, Any]]] = []
         for event in events:
-            if event["stage"] == "control":
-                if event.get("action") == "pause_all":
-                    pause_started = event["t"]
-                elif event.get("action") == "resume_all" and pause_started is not None:
-                    pause += event["t"] - pause_started
-                    pause_started = None
-            packed.append((event["t"] - pause, {key: value for key, value in event.items() if key != "t"}))
+            stripped = {key: value for key, value in event.items() if key != "t"}
+            action = event.get("action") if event["stage"] == "control" else None
+            if action == "pause_all":
+                if pause_started is None:
+                    pause_started = float(event["t"])
+                at = pause_started - paused_sec
+            elif action == "resume_all" and pause_started is not None:
+                at = pause_started - paused_sec
+                paused_sec += event["t"] - pause_started
+                pause_started = None
+            elif pause_started is not None:
+                at = pause_started - paused_sec
+            else:
+                at = event["t"] - paused_sec
+            packed.append((at, stripped))
         batches.append((batch, packed))
     return batches
 

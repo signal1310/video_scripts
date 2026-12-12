@@ -4,7 +4,10 @@
 - 스크립트의 순수 도우미만 부르고 main은 다루지 않음
 """
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from scripts import replay_encode_eta_analysis as analysis
 from scripts.replay_encode_eta_analysis import (
@@ -16,6 +19,7 @@ from scripts.replay_encode_eta_analysis import (
     _simulate_synthetic,
     _synthetic_solo_sec,
 )
+from scripts.replay_encode_eta_replay import normalise_packet
 
 from src.core.encode.encode_eta_forecast import (
     ETA_FRAME_WEIGHT,
@@ -31,6 +35,38 @@ SYNTHETIC_ITEMS = (
     SyntheticItem("c", 200.0, 30.0, (1920, 1080), (1920, 1080), True),
     SyntheticItem("d", 150.0, 30.0, (1280, 720), None, False),
 )
+
+
+class NormalisePacketTests(unittest.TestCase):
+    """일시중지 구간 사건의 배치 경과 초 환산과 단조 증가 검증"""
+
+    def _packed_times(self, events: list[dict[str, object]]) -> list[float]:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "packet.json"
+            path.write_text(json.dumps({"batches": [{"batch": 1, "events": events}]}), encoding="utf-8")
+            batches = normalise_packet(str(path))
+        _batch, packed = batches[0]
+        return [at for at, _event in packed]
+
+    def test_events_inside_a_pause_window_use_the_paused_clock(self) -> None:
+        events: list[dict[str, object]] = [
+            {"t": 100.0, "stage": "control", "action": "pause_all"},
+            {"t": 110.0, "stage": "remaining", "display_sec": 5.0},
+            {"t": 120.0, "stage": "control", "action": "resume_all"},
+            {"t": 121.0, "stage": "remaining", "display_sec": 4.0},
+        ]
+        # - 110초 사건은 멈춘 동안이라 100초로, 121초 사건은 일시중지 20초를 뺀 101초로 옴
+        self.assertEqual(self._packed_times(events), [100.0, 100.0, 100.0, 101.0])
+
+    def test_a_second_pause_does_not_reset_the_first(self) -> None:
+        events: list[dict[str, object]] = [
+            {"t": 100.0, "stage": "control", "action": "pause_all"},
+            {"t": 105.0, "stage": "control", "action": "pause_all"},
+            {"t": 110.0, "stage": "control", "action": "resume_all"},
+            {"t": 111.0, "stage": "remaining", "display_sec": 4.0},
+        ]
+        # - 두 번째 pause_all을 첫 일시중지 시작(100)으로 유지해 101초에서 다시 흐름
+        self.assertEqual(self._packed_times(events), [100.0, 100.0, 100.0, 101.0])
 
 
 class PerturbConditionTests(unittest.TestCase):

@@ -8,12 +8,12 @@
 - 표시용 평활, 상한, 하한을 두지 않음. 실제 감속이면 완료 시각이 뒤로 가는 것을 그대로 드러냄
 """
 
+import math
 import statistics
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 
-from src.core.encode_concurrency import makespan_sec
 from src.core.quality_target import DEFAULT_TUNE_ESTIMATE_SEC, TUNE_TIME_BUDGET_SEC
 
 # - 작업량 기준 영상(1080p 30fps)의 화소 수와 fps. 작업량 단위와 기준 속도를 잇는 값
@@ -21,6 +21,9 @@ REFERENCE_FRAME_PIXELS: float = 1920.0 * 1080.0
 REFERENCE_FPS: float = 30.0
 # - 1080p 30fps 한 장을 1초에 처리하는 작업량. 작업량 단위와 기준 속도를 잇는 값
 REFERENCE_WORK_PER_SEC: float = REFERENCE_FRAME_PIXELS * REFERENCE_FPS
+# - 속도를 알 수 없을 때(기준 배속 0 이하이고 관측도 없음) 쓰는 예상 속도. 기준 배속 1로 가정해
+#   완료 시각이 1e11초처럼 부풀지 않고 원본 길이에 가까운 값을 내게 함
+FALLBACK_RATE: float = REFERENCE_WORK_PER_SEC
 # - 영상별 작업량의 프레임 비용 계수. 프레임 한 장의 비용을 원본 화소프레임, 출력 화소프레임,
 #   프레임 수 세 항목으로 나눈 값
 # - 배치 81의 본 인코딩 구간을 동시 실행 슬롯 계수로 단독 환산한 초를 프레임 수로 나눠 최소 제곱으로
@@ -126,6 +129,16 @@ def baseline_rate_from_speed_factor(speed_factor: float) -> float:
     return REFERENCE_WORK_PER_SEC * max(speed_factor, 0.0)
 
 
+def _effective_rate(rate: float) -> float:
+    """속도를 모를 때(0 이하) 기준 배속 1로 가정한 속도를 돌려줌"""
+    return rate if rate > 0.0 else FALLBACK_RATE
+
+
+def _work_seconds(work: float, rate: float) -> float:
+    """작업량을 속도로 나눈 초. 속도를 모르면 기준 배속 1로 계산"""
+    return work / _effective_rate(rate)
+
+
 def _positive_size(size: tuple[int, int] | None) -> tuple[int, int] | None:
     """화소 크기로 쓸 수 있는 양수 크기만 돌려줌"""
     if size is None or size[0] <= 0 or size[1] <= 0:
@@ -151,7 +164,13 @@ def eta_work(
     - weights는 (원본 화소, 출력 화소, 프레임) 계수 대체값. None이면 모듈 상수를 씀
     """
     source = _positive_size(source_size)
-    if duration_sec <= 0.0 or fps <= 0.0 or source is None:
+    if (
+        not math.isfinite(duration_sec)
+        or not math.isfinite(fps)
+        or duration_sec <= 0.0
+        or fps <= 0.0
+        or source is None
+    ):
         return None
     source_weight, output_weight, frame_weight = (
         weights
@@ -312,30 +331,6 @@ class _Running:
     left: float
 
 
-def _queued_duration(item: ForecastItem, prep_sec: float, rate: float) -> float:
-    """대기 항목이 준비부터 끝까지 차지하는 시간(초)"""
-    return prep_sec + (item.work / rate if rate > 0.0 else 0.0)
-
-
-def _initial_makespan(
-    input: ForecastInput, prep_for: Callable[[str], float], rate_at: Callable[[str, int], float]
-) -> float:
-    """진행 중 항목이 없을 때 정적 배정으로 끝나는 시각
-
-    - 작업량과 준비 시간이 고정이므로 기존 makespan_sec을 그대로 씀
-    - 슬롯 속도는 동시 실행 계수를 반영한 값이라 전체 처리량을 동시 수에 정비례시키지 않음
-    """
-    slots = max(input.slots, 1)
-    durations = [
-        _queued_duration(item, prep_for(item.key), rate_at(item.key, slots))
-        for item in input.items
-        if item.phase in (ForecastPhase.QUEUED, ForecastPhase.PREP)
-    ]
-    if not durations:
-        return input.now_sec
-    return input.now_sec + makespan_sec(durations, slots)
-
-
 def forecast_finish(input: ForecastInput) -> Forecast:
     """전체 배치가 끝나는 시각과 남은 초를 구함
 
@@ -383,7 +378,8 @@ def forecast_finish(input: ForecastInput) -> Forecast:
 
     now = input.now_sec
     if not running():
-        return _result(input, _initial_makespan(input, prep_for, rate_at), seconds, slots)
+        # - 대기 항목은 위에서 빈 슬롯에 올라가므로 여기 남는 경우는 진행 중 항목이 없을 때뿐임
+        return _result(input, now, seconds, slots)
 
     for _step in range(MAX_SCHEDULE_STEPS):
         active = running()
@@ -396,7 +392,7 @@ def forecast_finish(input: ForecastInput) -> Forecast:
             if entry.phase == ForecastPhase.PREP:
                 eta[key] = now + entry.left
             else:
-                eta[key] = now + entry.left / max(rate_at(key, load_main), 1e-9)
+                eta[key] = now + _work_seconds(entry.left, rate_at(key, load_main))
         next_sec = min(eta.values())
         step_sec = max(next_sec - now, 0.0)
         for key in active:
@@ -404,7 +400,7 @@ def forecast_finish(input: ForecastInput) -> Forecast:
             if entry.phase == ForecastPhase.PREP:
                 entry.left = max(entry.left - step_sec, 0.0)
             else:
-                entry.left = max(entry.left - step_sec * rate_at(key, load_main), 0.0)
+                entry.left = max(entry.left - step_sec * _effective_rate(rate_at(key, load_main)), 0.0)
         now = next_sec
         for key in [key for key in running() if eta[key] <= now + 1e-9]:
             entry = state[key]
@@ -461,10 +457,13 @@ class EtaTracker:
         self._phase: dict[str, ForecastPhase] = {item.key: item.phase for item in self._items}
         self._position: dict[str, float] = {item.key: item.position_sec for item in self._items}
         self._item_start: dict[str, float] = {}
-        self._main_start: dict[str, float] = {}
+        # - 생성자에서 MAIN으로 들어온 항목도 진행 사건을 받고 동시 실행 수에 세도록 등록
+        self._main_start: dict[str, float] = {
+            item.key: 0.0 for item in self._items if item.phase == ForecastPhase.MAIN
+        }
         self._anchors: dict[str, tuple[float, float, int] | None] = {}
-        self._load: int = 0
         self._load_changes: list[tuple[float, int]] = []
+        self._load: int = self._main_load()
         self._rate_work: dict[tuple[str, int], float] = {}
         self._rate_sec: dict[tuple[str, int], float] = {}
         self._prep: list[PrepObservation] = []
@@ -499,11 +498,12 @@ class EtaTracker:
         self._set_load(at_sec)
 
     def record_item_end(self, at_sec: float, key: str, done: bool) -> None:
-        """항목 종료. 완료가 아니면 건너뜀으로 두고 대기 목록에서 뺌"""
-        del at_sec
+        """항목 종료. 완료가 아니면 건너뜀으로 두고 동시 실행 수를 다시 셈"""
         if key not in self._phase:
             return
         self._phase[key] = ForecastPhase.DONE if done else ForecastPhase.SKIPPED
+        self._anchors.pop(key, None)
+        self._set_load(at_sec)
 
     def record_progress(self, at_sec: float, key: str, position_sec: float) -> None:
         """본 인코딩 진행 위치. 동시 실행 수가 바뀐 구간은 지배 동시 수로 귀속"""
@@ -548,7 +548,10 @@ class EtaTracker:
             self._load_changes.append((at_sec, load))
 
     def _dominant_load(self, start_sec: float, end_sec: float, start_load: int) -> int | None:
-        """구간 [start_sec, end_sec]을 LOAD_ATTRIBUTION_SHARE 이상 차지한 동시 수. 없으면 None"""
+        """구간 [start_sec, end_sec]을 LOAD_ATTRIBUTION_SHARE 이상 차지한 동시 수. 없으면 None
+
+        - 시작 이전 변화는 시작 시점 동시 수에 반영하고, 시작과 같은 시각 변화도 반영함
+        """
         total = end_sec - start_sec
         if total <= 0.0:
             return None
@@ -556,7 +559,8 @@ class EtaTracker:
         previous = start_sec
         load = start_load
         for at, new_load in self._load_changes:
-            if at <= start_sec:
+            if at < start_sec:
+                load = new_load
                 continue
             if at >= end_sec:
                 break
@@ -578,7 +582,9 @@ class EtaTracker:
                 phase=self._phase.get(item.key, item.phase),
                 position_sec=self._position.get(item.key, item.position_sec),
                 prep_elapsed_sec=(
-                    max(at_sec - self._item_start[item.key], 0.0) if item.key in self._item_start else 0.0
+                    max(at_sec - self._item_start[item.key], 0.0)
+                    if item.key in self._item_start
+                    else item.prep_elapsed_sec
                 ),
             )
             for item in self._items

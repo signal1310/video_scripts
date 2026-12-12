@@ -107,6 +107,11 @@ class ForecastScheduleTests(unittest.TestCase):
         items = (_item("a", 10.0), _item("gone", 999.0, ForecastPhase.SKIPPED))
         self.assertAlmostEqual(_run(items), 15.0)
 
+    def test_zero_baseline_rate_uses_a_sane_finite_fallback(self) -> None:
+        items = (_item("a", 100.0), _item("b", 100.0))
+        # - 기준 속도가 0이면 속도를 알 수 없으므로 기준 배속 1로 계산하고 1e11초를 내지 않음
+        self.assertAlmostEqual(_run(items, slots=1, baseline=0.0), 10.0 + 200.0 / REFERENCE_WORK_PER_SEC)
+
 
 
 
@@ -307,6 +312,11 @@ class EtaWorkTests(unittest.TestCase):
         self.assertIsNone(eta_work(60.0, 30.0, None, REFERENCE_SIZE))
         self.assertIsNone(eta_work(60.0, 30.0, (0, 0), REFERENCE_SIZE))
 
+    def test_non_finite_duration_or_fps_returns_none(self) -> None:
+        for bad in (float("nan"), float("inf"), float("-inf")):
+            self.assertIsNone(eta_work(bad, 30.0, REFERENCE_SIZE, REFERENCE_SIZE))
+            self.assertIsNone(eta_work(60.0, bad, REFERENCE_SIZE, REFERENCE_SIZE))
+
     def test_frame_cost_weights_are_not_negative(self) -> None:
         self.assertGreaterEqual(ETA_SOURCE_PIXEL_WEIGHT, 0.0)
         self.assertGreaterEqual(ETA_OUTPUT_PIXEL_WEIGHT, 0.0)
@@ -362,6 +372,56 @@ class LoadAttributionTests(unittest.TestCase):
         tracker.record_main_start(5.0, "b")
         tracker.record_progress(10.0, "a", 50.0)
         self.assertEqual(tracker.snapshot(10.0).rate_observations, ())
+
+    def test_skipping_a_main_item_recomputes_the_concurrent_load(self) -> None:
+        tracker = self._tracker()
+        tracker.record_item_start(1.0, "b")
+        tracker.record_main_start(1.0, "b")
+        tracker.record_item_end(10.0, "b", done=False)
+        tracker.record_progress(20.0, "a", 40.0)
+        observations = tracker.snapshot(20.0).rate_observations
+        self.assertEqual([(item.key, item.load) for item in observations], [("a", 1)])
+
+    def test_load_change_at_the_anchor_start_switches_the_regime(self) -> None:
+        items = (ForecastItem("a", 100.0, 100.0), ForecastItem("b", 100.0, 100.0))
+        tracker = EtaTracker(items, 2, REFERENCE_WORK_PER_SEC)
+        tracker.record_item_start(0.0, "a")
+        tracker.record_main_start(0.0, "a")
+        tracker.record_progress(100.0, "a", 0.0)
+        # - 앵커와 같은 시각(100)에 b가 시작하면 그 시각부터 동시 실행 수는 2임
+        tracker.record_item_start(100.0, "b")
+        tracker.record_main_start(100.0, "b")
+        tracker.record_progress(110.0, "a", 10.0)
+        observations = tracker.snapshot(110.0).rate_observations
+        self.assertEqual([(item.key, item.load) for item in observations], [("a", 2)])
+
+
+class TrackerSeedTests(unittest.TestCase):
+    """생성자에서 받은 PREP 경과와 MAIN 진행 위치를 사건 없이도 반영하는지 검증"""
+
+    def test_prep_elapsed_is_seeded_from_the_item_when_no_start_event_arrived(self) -> None:
+        tracker = EtaTracker((_item("a", 100.0, ForecastPhase.PREP, prep_elapsed=4.0),), 1, 1.0)
+        self.assertAlmostEqual(tracker.snapshot(0.0).items[0].prep_elapsed_sec, 4.0)
+        # - 준비 기본 5초 중 4초가 지났으므로 남은 준비 1초 + 본 인코딩 100초
+        self.assertAlmostEqual(tracker.forecast(0.0).remaining_sec, 101.0)
+
+    def test_seeded_main_item_accepts_progress_events(self) -> None:
+        tracker = EtaTracker((_item("a", 100.0, ForecastPhase.MAIN, position=50.0),), 1, 1.0)
+        tracker.record_progress(10.0, "a", 70.0)
+        self.assertAlmostEqual(tracker.snapshot(10.0).items[0].position_sec, 70.0)
+        # - 남은 작업 30을 기준 속도 1로 처리
+        self.assertAlmostEqual(tracker.forecast(10.0).remaining_sec, 30.0)
+
+    def test_seeded_main_items_count_toward_the_concurrent_load(self) -> None:
+        items = (
+            _item("a", 100.0, ForecastPhase.MAIN),
+            _item("b", 100.0, ForecastPhase.MAIN),
+        )
+        tracker = EtaTracker(items, 2, 1.0)
+        tracker.record_progress(10.0, "a", 10.0)
+        tracker.record_progress(20.0, "a", 20.0)
+        observations = tracker.snapshot(20.0).rate_observations
+        self.assertEqual([(item.key, item.load) for item in observations], [("a", 2)])
 
 
 class ForecastUnitTests(unittest.TestCase):

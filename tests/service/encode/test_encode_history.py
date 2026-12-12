@@ -14,7 +14,13 @@ from src.core.encode.encode_state import BATCH_STATE_CLOSED, EncodeState
 from src.core.workspace_paths import format_root_dirs
 from src.service.analysis_store import ANALYSIS_TABLE_NAME, AnalysisStore
 from src.service.encode import encode_history
-from src.service.encode.encode_history import ENCODE_BATCH_TABLE, ENCODE_ITEM_TABLE, EncodeHistory, NewItem
+from src.service.encode.encode_history import (
+    ENCODE_BATCH_TABLE,
+    ENCODE_ITEM_TABLE,
+    ENCODE_PROGRESS_TABLE,
+    EncodeHistory,
+    NewItem,
+)
 
 # - 쓰기 스레드들이 같은 시점에 출발하도록 장벽을 기다리는 한도와, 끝나기를 기다리는 한도
 THREAD_START_WAIT_SEC: float = 30.0
@@ -336,6 +342,32 @@ class TestEarlyStopColumnsAndMigration(_HistoryCase):
         )
         self.assertEqual(batch_count, (1,))
 
+    def test_database_without_progress_table_gets_it(self) -> None:
+        """진행 시계열 테이블이 없던 DB를 열면 테이블을 만들고 기존 항목 행은 그대로 두는지"""
+        legacy_path = f"{self._tmp.name}/legacy_progress.sqlite3"
+        with sqlite3.connect(legacy_path) as conn:
+            conn.execute(_LEGACY_BATCH_DDL)
+            conn.execute(_LEGACY_ITEM_DDL)
+            conn.execute(
+                "INSERT INTO encode_batch (root_dir, created_at, settings_json, state) "
+                "VALUES ('C:/w', 't', '{}', 'open')"
+            )
+            conn.execute(
+                "INSERT INTO encode_item (batch_id, source_path, source_size, source_mtime_ns, plan_json, state, reason)"
+                " VALUES (1, 'old.mp4', 100, 1, '{}', 'done', '이전 사유')"
+            )
+        history = EncodeHistory(legacy_path, sleep=lambda _s: None)
+        try:
+            self.assertEqual([i.source_path for i in history.list_items(1)], ["old.mp4"])
+            self.assertIsNone(history.get_progress_series(1, "old.mp4"))
+            history.set_progress_series(1, "old.mp4", '{"points":[[1.0,2.0]]}')
+            self.assertEqual(history.get_progress_series(1, "old.mp4"), '{"points":[[1.0,2.0]]}')
+        finally:
+            history.close()
+        with sqlite3.connect(legacy_path) as conn:
+            tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertIn(ENCODE_PROGRESS_TABLE, tables)
+
     def test_reopening_migrated_database_keeps_values(self) -> None:
         """이미 추가된 열이 있는 DB를 다시 열어도 오류 없이 값이 유지됨"""
         batch_id = self.history.create_batch("C:/work", "{}", _items("a.mp4"))
@@ -361,6 +393,56 @@ class TestLatestItemLookup(_HistoryCase):
             self.fail("최근 항목을 읽지 못했습니다")
         self.assertEqual((row.batch_id, row.state), (second, EncodeState.PENDING))
         self.assertIsNone(self.history.latest_item_for_source("missing.mp4"))
+
+
+class TestProgressSeriesStorage(_HistoryCase):
+    """진행 시계열 저장 값의 넣기, 바꾸기, 지우기와 항목이나 배치 삭제 경로의 동반 삭제"""
+
+    def _progress_count(self) -> int:
+        with sqlite3.connect(self.db_path) as conn:
+            row = conn.execute(f"SELECT COUNT(*) FROM {ENCODE_PROGRESS_TABLE}").fetchone()
+        return 0 if row is None else int(row[0])
+
+    def test_set_replaces_the_row_of_the_same_item(self) -> None:
+        """같은 항목에 다시 넣으면 행이 늘지 않고 값만 바뀌며, 지우면 없어지는지"""
+        batch_id = self.history.create_batch("C:/work", "{}", _items("a.mp4", "b.mp4"))
+        self.history.set_progress_series(batch_id, "a.mp4", '{"points":[[1.0,2.0]]}')
+        self.history.set_progress_series(batch_id, "a.mp4", '{"points":[[3.0,4.0]]}')
+        self.assertEqual(self.history.get_progress_series(batch_id, "a.mp4"), '{"points":[[3.0,4.0]]}')
+        self.assertIsNone(self.history.get_progress_series(batch_id, "b.mp4"))
+        self.assertEqual(self._progress_count(), 1)
+        self.history.delete_progress_series(batch_id, "a.mp4")
+        self.assertIsNone(self.history.get_progress_series(batch_id, "a.mp4"))
+        self.assertEqual(self._progress_count(), 0)
+
+    def test_delete_batch_removes_its_progress_rows(self) -> None:
+        """배치를 지우면 그 배치 항목의 진행 시계열 행도 함께 지우는지"""
+        batch_id = self.history.create_batch("C:/work", "{}", _items("a.mp4", "b.mp4"))
+        self.history.set_progress_series(batch_id, "a.mp4", "{}")
+        self.history.set_progress_series(batch_id, "b.mp4", "{}")
+        self.history.delete_batch(batch_id)
+        self.assertEqual(self._progress_count(), 0)
+
+    def test_clear_discarded_removes_only_discarded_progress_rows(self) -> None:
+        """폐기 정리는 폐기 항목의 진행 시계열만 지우고 다른 상태의 행은 남기는지"""
+        batch_id = self.history.create_batch("C:/work", "{}", _items("a.mp4", "b.mp4"))
+        self.history.update_item(batch_id, "a.mp4", {"state": EncodeState.DISCARDED})
+        self.history.update_item(batch_id, "b.mp4", {"state": EncodeState.DONE})
+        self.history.set_progress_series(batch_id, "a.mp4", "{}")
+        self.history.set_progress_series(batch_id, "b.mp4", "{}")
+        self.assertEqual(self.history.clear_discarded(), 1)
+        self.assertIsNone(self.history.get_progress_series(batch_id, "a.mp4"))
+        self.assertEqual(self.history.get_progress_series(batch_id, "b.mp4"), "{}")
+
+    def test_clear_completed_history_removes_done_progress_rows(self) -> None:
+        """완료 이력 정리는 완료 항목의 진행 시계열만 지우고 대기 항목의 행은 남기는지"""
+        batch_id = self.history.create_batch("C:/work", "{}", _items("a.mp4", "b.mp4"))
+        self.history.update_item(batch_id, "a.mp4", {"state": EncodeState.DONE})
+        self.history.set_progress_series(batch_id, "a.mp4", "{}")
+        self.history.set_progress_series(batch_id, "b.mp4", "{}")
+        self.assertEqual(self.history.clear_completed_history(), 1)
+        self.assertIsNone(self.history.get_progress_series(batch_id, "a.mp4"))
+        self.assertEqual(self.history.get_progress_series(batch_id, "b.mp4"), "{}")
 
 
 class TestScopedHistoryCleanup(_HistoryCase):

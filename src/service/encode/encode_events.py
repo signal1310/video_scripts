@@ -13,6 +13,7 @@ from src.core.encode.encode_progress import (
     projected_output_bytes,
     should_emit_progress,
 )
+from src.core.encode.encode_progress_series import ProgressSeriesCollector
 from src.core.encode.encode_state import EncodeState
 
 EVENT_STATE: str = "state"
@@ -125,6 +126,7 @@ class ProgressRelay:
         duration_sec: float,
         elapsed: Callable[[], float],
         clock: Callable[[], float],
+        series: ProgressSeriesCollector | None = None,
     ) -> None:
         self._emit: EventSink = emit
         self._batch_id: int = batch_id
@@ -134,13 +136,20 @@ class ProgressRelay:
         self._clock: Callable[[], float] = clock
         self._parser: ProgressParser = ProgressParser()
         self._tracker: InstantBitrateTracker = InstantBitrateTracker()
+        self._series: ProgressSeriesCollector | None = series
         self._last_emit: float | None = None
 
     def feed(self, line: str) -> None:
-        """진행 줄 한 개를 넣고, 샘플이 나오면 주기에 맞춰 이벤트로 보냄"""
+        """진행 줄 한 개를 넣고, 샘플이 나오면 시계열에 모은 뒤 주기에 맞춰 이벤트로 보냄
+
+        - 시계열은 전달 주기와 무관하게 파싱한 모든 샘플을 받음
+        """
         sample = self._parser.feed(line)
         if sample is None:
             return
+        elapsed = self._elapsed()
+        if self._series is not None:
+            self._series.add(sample, elapsed)
         now = self._clock()
         if not should_emit_progress(now, self._last_emit):
             return
@@ -153,6 +162,6 @@ class ProgressRelay:
                 sample=sample,
                 instant_kbps=self._tracker.add(sample.out_time_sec, sample.total_size_bytes),
                 projected_bytes=projected_output_bytes(sample, self._duration_sec),
-                elapsed_sec=self._elapsed(),
+                elapsed_sec=elapsed,
             )
         )

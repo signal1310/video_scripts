@@ -62,6 +62,7 @@ from src.core.encode.encode_paths import part_path_of
 from src.core.encode.encode_plan import TEN_BIT_H264_DOWNGRADE_REASON, ColorInfo, DecodeMode, EncodePlan
 from src.core.encode.encode_process import ProcessOutcome
 from src.core.encode.encode_progress import EARLY_STOP_MARGIN, EARLY_STOP_MIN_PROGRESS, LONG_RUN_NOTICE_SEC
+from src.core.encode.encode_progress_series import PROGRESS_SERIES_MAX_POINTS, series_from_json
 from src.core.encode.encode_state import EncodeState
 from src.core.encode.quality_tuning import adjust_saving_quality, format_saving_adjustment
 from src.core.evaluation.sample_tuner import (
@@ -3229,6 +3230,78 @@ class TestMediaSnapshots(_ServiceCase):
         self.assertIsNone(item.source_info_json)
         self.assertIsNone(item.result_info_json)
         self.assertIsNone(item.environment_json)
+
+
+class TestProgressSeriesStorage(_ServiceCase):
+    """본 인코딩 한 번의 진행 시계열이 끝난 뒤에도 기록에 남는지"""
+
+    def _run_with_progress(self, factor: float) -> tuple[int, str, ItemRow]:
+        path = self._source("a.mp4")
+        clock_box = [CLOCK_START_SEC]
+        encoder = _ProgressEncoder(factors={"a.mp4": factor}, clock_box=clock_box)
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        runner = EncodeRunner(
+            self.history, settings, probe=_FakeProbe(), process_factory=encoder.factory,
+            on_event=self.events.append, cpu_count=1, clock=lambda: clock_box[0],
+        )
+        self.addCleanup(runner.close_output_history)
+        runner.run(batch_id)
+        return batch_id, path, self.history.list_items(batch_id)[0]
+
+    def test_completed_item_keeps_its_progress_series(self) -> None:
+        """끝까지 인코딩한 항목은 진행 시계열과 평균 속도가 기록에 남는지"""
+        batch_id, path, item = self._run_with_progress(1.1)
+        self.assertIs(item.state, EncodeState.DONE)
+        raw = self.history.get_progress_series(batch_id, path)
+        if raw is None:
+            self.fail("완료 항목의 진행 시계열이 저장되지 않았습니다")
+        series = series_from_json(raw)
+        self.assertGreater(len(series.points), 0)
+        self.assertLessEqual(len(series.points), PROGRESS_SERIES_MAX_POINTS)
+        assert series.average_speed is not None
+        self.assertAlmostEqual(series.average_speed, 1.0)
+
+    def test_early_stopped_item_keeps_its_progress_series(self) -> None:
+        """조기 중단된 항목도 중단 전까지 모은 진행 시계열이 기록에 남는지"""
+        batch_id, path, item = self._run_with_progress(1.5)
+        self.assertIs(item.state, EncodeState.DISCARDED)
+        raw = self.history.get_progress_series(batch_id, path)
+        if raw is None:
+            self.fail("조기 중단 항목의 진행 시계열이 저장되지 않았습니다")
+        series = series_from_json(raw)
+        self.assertGreater(len(series.points), 0)
+        self.assertLessEqual(len(series.points), PROGRESS_SERIES_MAX_POINTS)
+
+    def test_attempt_without_progress_clears_the_previous_series(self) -> None:
+        """진행 값을 만들지 못한 시도는 이전 시도가 남긴 시계열을 지우는지"""
+        path = self._source()
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        self.history.set_progress_series(batch_id, path, '{"points":[[1.0,2.0]]}')
+        self._runner(settings).run(batch_id)
+        self.assertIs(self.history.list_items(batch_id)[0].state, EncodeState.DONE)
+        self.assertIsNone(self.history.get_progress_series(batch_id, path))
+
+
+class TestPredictionErrorRecord(_ServiceCase):
+    """끝까지 인코딩한 뒤 폐기해도 사전 예측 크기와 실제 크기가 함께 남는지"""
+
+    def test_full_encode_discard_keeps_predicted_and_actual_size(self) -> None:
+        """사전 예측을 통과해 본 인코딩한 결과가 사후 검사에서 폐기되면 예측 크기와 실제 크기를 함께 보존"""
+        path = self._source()
+        output_bytes = int(SOURCE_BYTES * 1.4)
+        item = self._run_one(
+            path, self._settings(), encoder=_FakeEncoder(output_bytes=output_bytes, sample_bytes=1)
+        )
+        self.assertIs(item.state, EncodeState.DISCARDED)
+        self.assertEqual(item.sample_predicted_bytes, 300)
+        records = decisions_from_json(item.decisions_json)
+        post = [record for record in records if record.stage == STAGE_POST_CHECK]
+        self.assertEqual(len(post), 1)
+        actual_bytes = int(str(post[0].values["output_bytes"]))
+        self.assertGreater(actual_bytes, SOURCE_BYTES)
+        self.assertEqual(actual_bytes, item.output_size)
 
 
 if __name__ == "__main__":

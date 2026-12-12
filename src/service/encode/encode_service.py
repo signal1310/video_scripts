@@ -62,6 +62,11 @@ from src.core.encode.encode_paths import archive_path_of, part_path_of, path_key
 from src.core.encode.encode_plan import ACTION_DROP, DecodeMode, EncodePlan, choose_container
 from src.core.encode.encode_process import ProcessOutcome
 from src.core.encode.encode_progress import EarlyStopHit
+from src.core.encode.encode_progress_series import (
+    ProgressSeries,
+    ProgressSeriesCollector,
+    series_to_json,
+)
 from src.core.encode.encode_snapshot import environment_json, snapshot_json
 from src.core.encode.encode_state import UNFINISHED_STATES, EncodeState
 from src.core.encode.ffmpeg_command import (
@@ -403,6 +408,8 @@ class EncodeRunner:
             # - 다시 실행할 항목은 이전 시도의 스냅샷과 환경 값을 남기지 않음
             "source_info_json": None, "result_info_json": None, "environment_json": None,
         })
+        # - 이번 시도가 진행 값을 만들지 못해도 이전 시도의 시계열이 남지 않게 먼저 지움
+        self._history.delete_progress_series(batch_id, row.source_path)
         try:
             decisions: list[DecisionRecord] = []
             try:
@@ -672,10 +679,12 @@ class EncodeRunner:
                 forward=self._emit, job=job,
                 request_stop=lambda hit: self._request_early_stop(key, hit),
                 margin=self._settings.early_stop_margin)
+        series = ProgressSeriesCollector(job.source_duration_sec)
         relay = ProgressRelay(
             emit=ProgressTrace(batch_id, job.filename, clock=self._clock).wrap(sink),
             batch_id=batch_id, source_path=key, duration_sec=job.source_duration_sec,
-            elapsed=lambda: self._control.elapsed(key), clock=self._clock)
+            elapsed=lambda: self._control.elapsed(key), clock=self._clock,
+            series=series)
         os.makedirs(os.path.dirname(plan.part_path), exist_ok=True)
         args = build_ffmpeg_args(plan, self._ffmpeg)
         self._item_trace(job).main_start(
@@ -683,6 +692,7 @@ class EncodeRunner:
             maxrate_kbps=plan.maxrate_kbps, decode_mode=plan.decode_mode.value, encoder=plan.encoder)
         process = self._factory(args, relay.feed)
         if not self._control.launch(key, batch_id, process):
+            self._store_progress_series(batch_id, key, series.build())
             return ProcessOutcome(returncode=None, cancelled=True, stderr_tail=())
         try:
             process.set_priority(self._settings.process_priority)
@@ -700,6 +710,7 @@ class EncodeRunner:
             return outcome
         finally:
             self._control.release(key)
+            self._store_progress_series(batch_id, key, series.build())
 
     def _gate_and_place(
         self,
@@ -911,6 +922,13 @@ class EncodeRunner:
                 state = ItemTrace(self._batch_id, job.filename, clock=self._clock)
                 self._traces[job.source_path] = state
             return state
+
+    def _store_progress_series(self, batch_id: int, source_path: str, series: ProgressSeries) -> None:
+        """본 인코딩 한 번의 진행 시계열을 저장하고, 만들 점이 없으면 이전 값을 지움"""
+        if series.is_empty:
+            self._history.delete_progress_series(batch_id, source_path)
+        else:
+            self._history.set_progress_series(batch_id, source_path, series_to_json(series))
 
     def _update(self, batch_id: int, source_path: str, fields: Mapping[str, object]) -> None:
         self._history.update_item(batch_id, source_path, fields)

@@ -28,6 +28,7 @@ _T = TypeVar("_T")
 
 ENCODE_BATCH_TABLE: str = "encode_batch"
 ENCODE_ITEM_TABLE: str = "encode_item"
+ENCODE_PROGRESS_TABLE: str = "encode_progress"
 SQLITE_BUSY_TIMEOUT_SEC: float = 5.0
 WRITE_RETRY_ATTEMPTS: int = 5
 WRITE_RETRY_BASE_SEC: float = 0.05
@@ -117,6 +118,12 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
     "  source_info_json TEXT,\n"
     "  result_info_json TEXT,\n"
     "  environment_json TEXT,\n"
+    "  PRIMARY KEY (batch_id, source_path)\n"
+    ")",
+    f"CREATE TABLE IF NOT EXISTS {ENCODE_PROGRESS_TABLE} (\n"
+    "  batch_id INTEGER NOT NULL,\n"
+    "  source_path TEXT NOT NULL,\n"
+    "  data_json TEXT NOT NULL,\n"
     "  PRIMARY KEY (batch_id, source_path)\n"
     ")",
 )
@@ -386,6 +393,36 @@ class EncodeHistory:
 
         self._run(_update)
 
+    def set_progress_series(self, batch_id: int, source_path: str, data_json: str) -> None:
+        """항목의 진행 시계열 저장 값을 넣거나 같은 항목의 이전 값을 바꿈"""
+        self._run(
+            lambda conn: conn.execute(
+                f"INSERT OR REPLACE INTO {ENCODE_PROGRESS_TABLE} (batch_id, source_path, data_json) "
+                "VALUES (?, ?, ?)",
+                (batch_id, source_path, data_json),
+            )
+        )
+
+    def get_progress_series(self, batch_id: int, source_path: str) -> str | None:
+        """항목의 진행 시계열 저장 값을 읽음. 없으면 None"""
+        def _query(conn: sqlite3.Connection) -> str | None:
+            row = conn.execute(
+                f"SELECT data_json FROM {ENCODE_PROGRESS_TABLE} WHERE batch_id = ? AND source_path = ?",
+                (batch_id, source_path),
+            ).fetchone()
+            return None if row is None else str(row[0])
+
+        return self._run(_query)
+
+    def delete_progress_series(self, batch_id: int, source_path: str) -> None:
+        """항목의 진행 시계열 저장 값을 지움"""
+        self._run(
+            lambda conn: conn.execute(
+                f"DELETE FROM {ENCODE_PROGRESS_TABLE} WHERE batch_id = ? AND source_path = ?",
+                (batch_id, source_path),
+            )
+        )
+
     def reset_running(self, batch_id: int) -> int:
         """진행 중으로 남은 항목을 대기로 되돌리고 되돌린 개수를 반환(이어서 인코딩 시작 시)"""
 
@@ -412,6 +449,7 @@ class EncodeHistory:
 
         def _delete(conn: sqlite3.Connection) -> None:
             with _Transaction(conn):
+                conn.execute(f"DELETE FROM {ENCODE_PROGRESS_TABLE} WHERE batch_id = ?", (batch_id,))
                 conn.execute(f"DELETE FROM {ENCODE_ITEM_TABLE} WHERE batch_id = ?", (batch_id,))
                 conn.execute(f"DELETE FROM {ENCODE_BATCH_TABLE} WHERE batch_id = ?", (batch_id,))
 
@@ -441,19 +479,15 @@ class EncodeHistory:
         """
 
         def _clear(conn: sqlite3.Connection) -> int:
-            if root_dirs is None:
-                cursor = conn.execute(
-                    f"DELETE FROM {ENCODE_ITEM_TABLE} WHERE state = ?",
-                    (EncodeState.DISCARDED.value,),
-                )
-                return int(cursor.rowcount)
             keys = _discarded_keys(conn, root_dirs)
-            if keys:
-                with _Transaction(conn):
-                    conn.executemany(
-                        f"DELETE FROM {ENCODE_ITEM_TABLE} WHERE batch_id = ? AND source_path = ?",
-                        keys,
-                    )
+            if not keys:
+                return 0
+            with _Transaction(conn):
+                _delete_progress_rows(conn, keys)
+                conn.executemany(
+                    f"DELETE FROM {ENCODE_ITEM_TABLE} WHERE batch_id = ? AND source_path = ?",
+                    keys,
+                )
             return len(keys)
 
         return self._run(_clear)
@@ -489,6 +523,7 @@ class EncodeHistory:
                 return 0
             batch_ids = sorted({batch_id for batch_id, _path in keys})
             with _Transaction(conn):
+                _delete_progress_rows(conn, keys)
                 conn.executemany(
                     f"DELETE FROM {ENCODE_ITEM_TABLE} WHERE batch_id = ? AND source_path = ?",
                     keys,
@@ -563,6 +598,14 @@ class _Transaction:
             self._conn.execute("COMMIT")
         else:
             self._conn.execute("ROLLBACK")
+
+
+def _delete_progress_rows(conn: sqlite3.Connection, keys: Sequence[tuple[int, str]]) -> None:
+    """지운 항목과 같은 (배치 번호, 원본 경로)의 진행 시계열 행을 함께 지움"""
+    conn.executemany(
+        f"DELETE FROM {ENCODE_PROGRESS_TABLE} WHERE batch_id = ? AND source_path = ?",
+        keys,
+    )
 
 
 def _filter_keys(conn: sqlite3.Connection, state: EncodeState, root_dirs: Sequence[str] | None) -> list[tuple[int, str]]:

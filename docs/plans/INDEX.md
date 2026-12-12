@@ -38,7 +38,7 @@
 
 | 순서 | 계획 | 상태 | 선행 계획 | 적용 범위 | 막힌 이유 | 모델 등급 | 다음 한 걸음 |
 |---|---|---|---|---|---|---|---|
-| 1 | [encode-history](encode-history/PLAN.md) | `deciding` | - | 착수 때 정함(2-0 조사 뒤) | E2, E3 시안 확정. 2-0 조사는 대청소 리팩터링 뒤(`direct-encoding`은 2026-12-12 완료) | 구현 Sonnet, 2-0 조사 Opus | E2와 E3 시안을 한 파일로 만들어 비교 |
+| 1 | [encode-history](encode-history/PLAN.md) | `running` | - | 0단계: `src/core/encode/encode_decision.py`, `src/service/encode/encode_history.py`, `src/service/encode/encode_quality_stage.py`. 2단계 범위는 2-0 조사 뒤 정함 | 2단계만: E2, E3 시안 확정, 2-0 조사는 대청소 리팩터링 뒤 | 구현 Sonnet, 2-0 조사 Opus | 0-1 병합 뒤 0-2, 0-3 브리프 |
 | 2 | [encode-eta-accuracy](encode-eta-accuracy/PLAN.md) | `hold` | - | `src/core/encode/encode_eta_forecast.py`, `scripts/replay_encode_eta*.py`, `scripts/make_eta_packet.py`, `src/core/diagnostics/encode_trace_log.py`, `src/service/encode/encode_trace.py` | 다른 PC나 구성의 배치 기록 2배치 이상이 모여 4.4절 판정을 통과해야 화면 연결(5-1) 착수. 우선순위 낮음(사용자 2026-12-12) | 구현 Sonnet, 4-2와 4-3 판정 Opus | 3-3 병합. 순서 재배치(6-1)는 승인받으면 바로 착수 가능, 나머지는 다른 PC 기록이 모일 때까지 대기 |
 
 ## 완료 (`done/`)

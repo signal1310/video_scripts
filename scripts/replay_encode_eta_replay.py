@@ -27,6 +27,7 @@ from src.core.encode.encode_eta_forecast import (
 )
 
 FPS_FALLBACK_DEFAULT: float = 30.0
+BASELINE_SPEED_FACTOR_DEFAULT: float = 8.0
 
 
 def _work_of(plan_item: dict[str, Any], fps_fallback: float) -> float:
@@ -315,6 +316,17 @@ def forecast_items(
         )
         for item in batch["plan_in_submission_order"]
     )
+
+
+def batch_speed_factor(
+    packed: list[tuple[float, dict[str, Any]]],
+    default: float = BASELINE_SPEED_FACTOR_DEFAULT,
+) -> float:
+    """배치 시작 사건에 기록된 기준 배속. 사건이나 값이 없으면 default"""
+    first_batch = next((event for _at, event in packed if event["stage"] == "batch"), None)
+    if first_batch is None or first_batch.get("speed_factor") is None:
+        return default
+    return float(first_batch["speed_factor"])
 
 
 def slots_of(packed: list[tuple[float, dict[str, Any]]]) -> int:

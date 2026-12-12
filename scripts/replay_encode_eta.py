@@ -26,6 +26,7 @@ from scripts.replay_encode_eta_analysis import run_analysis, run_fit
 from scripts.replay_encode_eta_replay import (
     FPS_FALLBACK_DEFAULT,
     batch_metrics,
+    batch_speed_factor,
     fill_fps_from_batch,
     normalise_packet,
     print_batch,
@@ -37,7 +38,12 @@ def main() -> int:
     """패킷을 재생해 배치별 채점 결과를 출력"""
     parser = argparse.ArgumentParser(description="인코딩 완료 시각 예측을 기록 패킷으로 재생해 채점")
     parser.add_argument("packet", help="정제 패킷 JSON 경로(저장소 밖)")
-    parser.add_argument("--baseline-speed-factor", type=float, default=8.0, help="기준 배속(1080p 30fps, 기본 8.0)")
+    parser.add_argument(
+        "--baseline-speed-factor",
+        type=float,
+        default=None,
+        help="기준 배속(1080p 30fps). 생략하면 배치 시작 줄의 speed_factor, 없으면 8.0",
+    )
     parser.add_argument("--fps-fallback", type=float, default=FPS_FALLBACK_DEFAULT, help="fps를 모르는 항목의 대체 fps")
     parser.add_argument("--batch", default="all", help="all, 78, 81처럼 배치 번호 선택")
     parser.add_argument("--work-model", choices=("old", "new"), default="new", help="작업량 식 선택(기본 new)")
@@ -88,8 +94,11 @@ def main() -> int:
     for batch, packed in batches:
         if args.batch != "all" and str(batch["batch"]) != str(args.batch):
             continue
+        baseline = args.baseline_speed_factor
+        if baseline is None:
+            baseline = batch_speed_factor(packed)
         rows, end_sec, slots, solo_sec = replay_batch(
-            batch, packed, args.baseline_speed_factor, args.fps_fallback, args.cutoff, args.work_model
+            batch, packed, baseline, args.fps_fallback, args.cutoff, args.work_model
         )
         print_batch(
             batch["batch"], end_sec, slots, rows, batch_metrics(rows, end_sec, solo_sec), args.verbose

@@ -176,6 +176,39 @@ class ForecastObservationTests(unittest.TestCase):
         self.assertAlmostEqual(capped, 10.0)
         self.assertAlmostEqual(plain, 5.0)
 
+    def test_prep_estimates_prefer_the_matching_concurrent_prep_count(self) -> None:
+        observations = (
+            PrepObservation(False, 4.0, 1),
+            PrepObservation(False, 10.0, 3),
+            PrepObservation(True, 30.0, 1),
+        )
+        self.assertAlmostEqual(prep_estimates(observations, 120.0, 1)[1], 4.0)
+        self.assertAlmostEqual(prep_estimates(observations, 120.0, 3)[1], 10.0)
+        # - 같은 수 관측이 없으면 수와 무관한 전체 관측 중앙값, 그것도 없으면 기본값
+        self.assertAlmostEqual(prep_estimates(observations, 120.0, 2)[1], 7.0)
+        self.assertAlmostEqual(prep_estimates(observations, 120.0)[1], 7.0)
+        self.assertAlmostEqual(prep_estimates((), 120.0, 3)[1], 5.0)
+
+    def test_forecast_uses_the_prep_count_that_starts_together(self) -> None:
+        prep = (PrepObservation(False, 4.0, 1), PrepObservation(False, 10.0, 3))
+        one = (_item("a", 0.0),)
+        two = (_item("a", 0.0), _item("b", 0.0))
+        three = (_item("a", 0.0), _item("b", 0.0), _item("c", 0.0))
+        self.assertAlmostEqual(_run(one, slots=1, prep=prep), 4.0)
+        self.assertAlmostEqual(_run(two, slots=2, prep=prep), 7.0)
+        self.assertAlmostEqual(_run(three, slots=3, prep=prep), 10.0)
+
+    def test_tracker_records_the_concurrent_prep_count_of_each_observation(self) -> None:
+        items = (_item("a", 0.0), _item("b", 0.0))
+        tracker = EtaTracker(items, slots=2, baseline_rate=1.0)
+        tracker.record_item_start(0.0, "a")
+        tracker.record_item_start(0.0, "b")
+        tracker.record_main_start(1.0, "a")
+        tracker.record_main_start(10.0, "b")
+        observations = tracker.snapshot(10.0).prep_observations
+        # - a는 둘이 함께 준비한 1초(수 2), b는 a가 본 인코딩으로 옮긴 뒤 단독 10초(수 1)
+        self.assertEqual([(item.sec, item.load) for item in observations], [(1.0, 2), (10.0, 1)])
+
     def test_splitting_the_same_observations_does_not_change_the_forecast(self) -> None:
         items = (_item("a", 200.0, ForecastPhase.MAIN), _item("b", 50.0))
         split = (

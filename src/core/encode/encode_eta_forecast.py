@@ -95,10 +95,12 @@ class RateObservation:
 
 @dataclass(frozen=True, slots=True)
 class PrepObservation:
-    """본 인코딩 전 준비 단계 하나의 소요 시간(초)"""
+    """본 인코딩 전 준비 단계 하나의 소요 시간(초)과 그때 동시에 준비하던 항목 수"""
 
     precise_tune: bool
     sec: float
+    # - 동시에 준비하던 항목 수. 0은 그 수를 알 수 없음을 뜻함
+    load: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,13 +200,41 @@ def slot_rate_factor(load: int) -> float:
 
 
 def prep_estimates(
-    observations: Sequence[PrepObservation], precise_budget_sec: float
+    observations: Sequence[PrepObservation],
+    precise_budget_sec: float,
+    load: int | None = None,
 ) -> tuple[float, float]:
-    """(정밀 결정 영상 준비, 그 밖의 영상 준비) 예상 초. 관측 중앙값, 없으면 기본값"""
+    """(정밀 결정 영상 준비, 그 밖의 영상 준비) 예상 초
+
+    - 지금 동시에 준비하는 수(load)와 같은 수의 관측 중앙값을 먼저 씀
+    - 같은 수 관측이 없으면 수와 무관한 전체 관측 중앙값, 그것도 없으면 기본값
+    """
     precise_default = min(DEFAULT_PRECISE_PREP_SEC, max(precise_budget_sec, 0.0))
-    precise = [item.sec for item in observations if item.precise_tune and item.sec > 0.0]
-    simple = [item.sec for item in observations if not item.precise_tune and item.sec > 0.0]
-    return _median(precise, precise_default), _median(simple, DEFAULT_SIMPLE_PREP_SEC)
+    return (
+        _prep_estimate(observations, True, load, precise_default),
+        _prep_estimate(observations, False, load, DEFAULT_SIMPLE_PREP_SEC),
+    )
+
+
+def _prep_estimate(
+    observations: Sequence[PrepObservation],
+    precise_tune: bool,
+    load: int | None,
+    default: float,
+) -> float:
+    """준비 관측 중앙값. 같은 동시 준비 수를 우선하고, 없으면 전체, 그다음 기본값"""
+    candidates = [
+        item.sec for item in observations if item.precise_tune == precise_tune and item.sec > 0.0
+    ]
+    if load is not None:
+        matching = [
+            item.sec
+            for item in observations
+            if item.precise_tune == precise_tune and item.sec > 0.0 and item.load == load
+        ]
+        if matching:
+            return statistics.median(matching)
+    return _median(candidates, default)
 
 
 def _median(values: Sequence[float], default: float) -> float:
@@ -342,11 +372,13 @@ def forecast_finish(input: ForecastInput) -> Forecast:
     slots = max(input.slots, 1)
     rates, seconds = _rate_table(input.rate_observations, slots)
     machine_rate = _machine_rate(rates, seconds, input.baseline_rate)
-    precise_prep, simple_prep = prep_estimates(input.prep_observations, input.precise_budget_sec)
     by_key = {item.key: item for item in input.items}
 
-    def prep_for(key: str) -> float:
+    def prep_for(key: str, load: int) -> float:
         item = by_key[key]
+        precise_prep, simple_prep = prep_estimates(
+            input.prep_observations, input.precise_budget_sec, load
+        )
         return precise_prep if item.precise_tune else simple_prep
 
     def rate_at(key: str, load: int) -> float:
@@ -359,8 +391,7 @@ def forecast_finish(input: ForecastInput) -> Forecast:
             reached = min(max(item.position_sec, 0.0) / item.duration_sec, 1.0)
             state[item.key] = _Running(ForecastPhase.MAIN, max(item.work * (1.0 - reached), 0.0))
         elif item.phase == ForecastPhase.PREP:
-            left = max(prep_for(item.key) - max(item.prep_elapsed_sec, 0.0), 0.0)
-            state[item.key] = _Running(ForecastPhase.PREP, left)
+            state[item.key] = _Running(ForecastPhase.PREP, 0.0)
         elif item.phase in (ForecastPhase.DONE, ForecastPhase.SKIPPED):
             state[item.key] = _Running(item.phase, 0.0)
         else:
@@ -370,11 +401,26 @@ def forecast_finish(input: ForecastInput) -> Forecast:
     def running() -> list[str]:
         return [key for key, entry in state.items() if entry.phase in (ForecastPhase.PREP, ForecastPhase.MAIN)]
 
-    free = slots - len(running())
-    while free > 0 and queue:
-        key = queue.pop(0)
-        state[key] = _Running(ForecastPhase.PREP, prep_for(key))
-        free -= 1
+    # - 이미 준비 중인 항목은 지금 동시에 준비하는 수에 맞춰 남은 준비 초를 다시 잡음
+    initial_prep = [key for key, entry in state.items() if entry.phase == ForecastPhase.PREP]
+    for key in initial_prep:
+        left = max(prep_for(key, len(initial_prep)) - max(by_key[key].prep_elapsed_sec, 0.0), 0.0)
+        state[key].left = left
+
+    def start_prep() -> None:
+        """빈 슬롯에 대기 항목을 올리고 함께 준비하는 수에 맞는 예상 초를 배정
+
+        - 같은 시각에 여러 항목이 준비를 시작하면 모두 그 묶음의 동시 준비 수를 씀
+        """
+        count = min(max(slots - len(running()), 0), len(queue))
+        if count <= 0:
+            return
+        load = sum(1 for entry in state.values() if entry.phase == ForecastPhase.PREP) + count
+        for _ in range(count):
+            key = queue.pop(0)
+            state[key] = _Running(ForecastPhase.PREP, prep_for(key, load))
+
+    start_prep()
 
     now = input.now_sec
     if not running():
@@ -409,11 +455,7 @@ def forecast_finish(input: ForecastInput) -> Forecast:
                 entry.left = by_key[key].work
             else:
                 entry.phase = ForecastPhase.DONE
-        free = slots - len(running())
-        while free > 0 and queue:
-            key = queue.pop(0)
-            state[key] = _Running(ForecastPhase.PREP, prep_for(key))
-            free -= 1
+        start_prep()
         if all(entry.phase in (ForecastPhase.DONE, ForecastPhase.SKIPPED) for entry in state.values()):
             break
     finish = now
@@ -467,17 +509,22 @@ class EtaTracker:
         self._rate_work: dict[tuple[str, int], float] = {}
         self._rate_sec: dict[tuple[str, int], float] = {}
         self._prep: list[PrepObservation] = []
+        self._prep_load: int = self._prep_count()
+        self._prep_changes: list[tuple[float, int]] = []
+        self._prep_start_load: dict[str, int] = {}
 
     def record_item_start(self, at_sec: float, key: str) -> None:
         """항목의 준비 단계 시작"""
         if key not in self._phase:
             return
         self._item_start[key] = at_sec
+        self._prep_start_load[key] = self._prep_load
         if self._phase[key] == ForecastPhase.QUEUED:
             self._phase[key] = ForecastPhase.PREP
+            self._set_prep_load(at_sec)
 
     def record_main_start(self, at_sec: float, key: str) -> None:
-        """본 인코딩 시작. 준비 소요를 관측에 넣고 동시 실행 수를 다시 셈"""
+        """본 인코딩 시작. 준비 소요와 동시 준비 수를 관측에 넣고 동시 실행 수를 다시 셈"""
         if key not in self._phase or self._phase[key] == ForecastPhase.MAIN:
             return
         self._main_start[key] = at_sec
@@ -485,10 +532,19 @@ class EtaTracker:
         self._anchors.pop(key, None)
         self._position[key] = 0.0
         self._set_load(at_sec)
+        self._set_prep_load(at_sec)
         started = self._item_start.get(key)
         if started is not None:
             item = next(entry for entry in self._items if entry.key == key)
-            self._prep.append(PrepObservation(precise_tune=item.precise_tune, sec=max(at_sec - started, 0.0)))
+            start_load = self._prep_start_load.pop(key, 0)
+            dominant = self._dominant_load(self._prep_changes, started, at_sec, start_load)
+            self._prep.append(
+                PrepObservation(
+                    precise_tune=item.precise_tune,
+                    sec=max(at_sec - started, 0.0),
+                    load=dominant or 0,
+                )
+            )
 
     def record_main_end(self, at_sec: float, key: str) -> None:
         """본 인코딩 종료. 동시 실행 수를 다시 세고 구간을 지배 동시 수로 귀속"""
@@ -504,6 +560,7 @@ class EtaTracker:
         self._phase[key] = ForecastPhase.DONE if done else ForecastPhase.SKIPPED
         self._anchors.pop(key, None)
         self._set_load(at_sec)
+        self._set_prep_load(at_sec)
 
     def record_progress(self, at_sec: float, key: str, position_sec: float) -> None:
         """본 인코딩 진행 위치. 동시 실행 수가 바뀐 구간은 지배 동시 수로 귀속"""
@@ -525,7 +582,7 @@ class EtaTracker:
             elif position_sec < position:
                 self._anchors[key] = (at_sec, position_sec, self._load)
         else:
-            dominant = self._dominant_load(at, at_sec, load)
+            dominant = self._dominant_load(self._load_changes, at, at_sec, load)
             if span >= MIN_RATE_SPAN_SEC and work > 0.0 and dominant is not None:
                 self._add_observation(key, dominant, work, span)
             self._anchors[key] = (at_sec, position_sec, self._load)
@@ -547,7 +604,24 @@ class EtaTracker:
             self._load = load
             self._load_changes.append((at_sec, load))
 
-    def _dominant_load(self, start_sec: float, end_sec: float, start_load: int) -> int | None:
+    def _prep_count(self) -> int:
+        """준비 단계를 도는 항목 수"""
+        return sum(1 for phase in self._phase.values() if phase == ForecastPhase.PREP)
+
+    def _set_prep_load(self, at_sec: float) -> None:
+        """동시 준비 수를 다시 세고 바뀌면 바뀐 시각을 기록. 준비 관측 귀속에 씀"""
+        load = self._prep_count()
+        if load != self._prep_load:
+            self._prep_load = load
+            self._prep_changes.append((at_sec, load))
+
+    def _dominant_load(
+        self,
+        changes: Sequence[tuple[float, int]],
+        start_sec: float,
+        end_sec: float,
+        start_load: int,
+    ) -> int | None:
         """구간 [start_sec, end_sec]을 LOAD_ATTRIBUTION_SHARE 이상 차지한 동시 수. 없으면 None
 
         - 시작 이전 변화는 시작 시점 동시 수에 반영하고, 시작과 같은 시각 변화도 반영함
@@ -558,7 +632,7 @@ class EtaTracker:
         spans: dict[int, float] = {}
         previous = start_sec
         load = start_load
-        for at, new_load in self._load_changes:
+        for at, new_load in changes:
             if at < start_sec:
                 load = new_load
                 continue

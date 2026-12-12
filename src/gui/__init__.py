@@ -44,6 +44,11 @@ def configured_developer_mode() -> bool:
     return load_app_state().to_classifier_config().diagnostics.developer_mode
 
 
+def configured_encode_trace_keep() -> bool:
+    """저장된 설정 파일에서 인코딩 진행 기록 보존 값을 읽음. 읽지 못하면 켜진 상태"""
+    return load_app_state().to_classifier_config().diagnostics.encode_trace_keep
+
+
 def run_gui(
     classifier: ClassifierSession | None = None,
     initial_dir: str | None = None,
@@ -78,18 +83,25 @@ def run_gui(
     return exit_code
 
 
-def bootstrap_diagnostics(*, developer_mode: bool | None = None) -> None:
+def bootstrap_diagnostics(
+    *,
+    developer_mode: bool | None = None,
+    encode_trace_keep: bool | None = None,
+) -> None:
     """로그 파일과 콘솔 기록을 먼저 준비한 뒤 진단 런타임을 시작
 
     - 순서를 뒤집으면 시작 직후 기록이 파일 핸들러 없이 버려짐
     - 개발자 모드를 주지 않으면 로그 준비 뒤 저장된 설정과 환경 변수(VIDEO_SCRIPTS_DEV)로 정함
+    - 인코딩 진행 기록 보존 여부도 주지 않으면 저장된 설정에서 읽음
     - 여러 번 호출해도 각 설정이 중복 핸들러를 만들지 않음
     """
     ensure_console_logging()
     ensure_file_logging()
     if developer_mode is None:
         developer_mode = resolve_developer_mode(configured_developer_mode())
-    start_gui_diagnostics(developer_mode=developer_mode)
+    if encode_trace_keep is None:
+        encode_trace_keep = configured_encode_trace_keep()
+    start_gui_diagnostics(developer_mode=developer_mode, encode_trace_keep=encode_trace_keep)
 
 
 __all__ = [

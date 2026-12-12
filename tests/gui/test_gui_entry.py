@@ -7,7 +7,7 @@ from typing import ClassVar
 from unittest.mock import patch
 
 from src.core.settings.state_codec import AppState
-from src.gui import configured_developer_mode, run_gui
+from src.gui import bootstrap_diagnostics, configured_developer_mode, configured_encode_trace_keep, run_gui
 
 
 class ConfiguredDeveloperModeTests(unittest.TestCase):
@@ -21,6 +21,36 @@ class ConfiguredDeveloperModeTests(unittest.TestCase):
                 state.diagnostics.developer_mode = saved
                 with patch("src.gui.load_app_state", return_value=state):
                     self.assertIs(configured_developer_mode(), saved)
+
+
+class ConfiguredEncodeTraceKeepTests(unittest.TestCase):
+    """저장된 설정 파일의 인코딩 진행 기록 보존 값을 그대로 읽는지 검증"""
+
+    def test_returns_saved_value(self) -> None:
+        """저장 설정이 켜져 있으면 켜진 값, 꺼져 있으면 꺼진 값을 돌려주는지 검증"""
+        for saved in (True, False):
+            with self.subTest(saved=saved):
+                state = AppState()
+                state.diagnostics.encode_trace_keep = saved
+                with patch("src.gui.load_app_state", return_value=state):
+                    self.assertIs(configured_encode_trace_keep(), saved)
+
+
+class BootstrapEncodeTraceKeepTests(unittest.TestCase):
+    """진단 부트스트랩이 저장된 보존 여부를 진단 시작에 넘기는지 검증"""
+
+    def test_saved_setting_is_passed_to_start_gui_diagnostics(self) -> None:
+        """저장 설정이 꺼져 있으면 꺼진 값을 그대로 전달하는지 검증"""
+        state = AppState()
+        state.diagnostics.encode_trace_keep = False
+        with (
+            patch("src.gui.load_app_state", return_value=state),
+            patch("src.gui.ensure_console_logging"),
+            patch("src.gui.ensure_file_logging"),
+            patch("src.gui.start_gui_diagnostics") as start,
+        ):
+            bootstrap_diagnostics(developer_mode=False)
+        start.assert_called_once_with(developer_mode=False, encode_trace_keep=False)
 
 
 class _FakeApplication:

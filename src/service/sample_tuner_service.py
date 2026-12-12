@@ -60,7 +60,7 @@ from src.service.analysis_store import ANALYSIS_DB_FILENAME
 from src.service.encode.encode_pause import PauseControl
 from src.service.encode.encode_ports import ProcessFactory, default_process_factory
 from src.service.encode.encode_sample_engine import run_sample_pass, sample_segment_path
-from src.service.encode.encode_trace import EV_END, filename_of, trace
+from src.service.encode.encode_trace import EV_END, identity_of, trace
 from src.service.sample_tuner_cache import (
     CACHE_COLUMNS as CACHE_COLUMNS,
 )
@@ -325,7 +325,7 @@ def _measure_probe(
     - `stop`이 참이 되면(취소, 제한 시간 초과) SSIM 대체나 뒤 구간 지표 없이 점수 없는 프로브를 돌려줌
     - `index`와 `target`은 추적 줄에 프로브 차례와 합격 기준을 적는 데 씀
     """
-    filename = filename_of(plan.source_path)
+    filename = identity_of(plan.source_path)
     if not segments or quality <= 0:
         trace(batch_id, filename, "probe", event=EV_END, end="skip", index=index, quality=quality,
               reason="no_segments")
@@ -457,7 +457,7 @@ def _metric_scores(
     """
     log_name = LOG_NAME_VMAF if metric == METRIC_VMAF else LOG_NAME_SSIM
     scores: list[float] = []
-    filename = filename_of(source_path)
+    filename = identity_of(source_path)
     for index, (start_sec, duration_sec) in enumerate(segments):
         if stop is not None and stop():
             return scores, True
@@ -624,7 +624,7 @@ def tune_quality_for_video(
     elapsed = clock() - started_at
     # - 예산이 0으로 저장된 배치를 이어서 실행해도 기록이 예외로 정밀 결정을 막지 않게 함
     budget_used = None if not max_elapsed_sec else round(min(elapsed / max_elapsed_sec, 1), 2)
-    trace(batch_id, filename_of(plan.source_path), "tune_search", event=EV_END,
+    trace(batch_id, identity_of(plan.source_path), "tune_search", event=EV_END,
           end="ok" if result.converged else ("budget" if _timed_out() else "fail"),
           chosen=result.best_quality, reason=result.reason, probes=probe_count,
           sec=round(elapsed, 2), budget_used=budget_used,
@@ -723,7 +723,7 @@ def compare_downscale_samples(
         else candidate_probe
     )
     comparison = compare_downscale(measured_candidate, original_probe, target)
-    trace(batch_id, filename_of(job.source_path), "downscale_compare", event=EV_END,
+    trace(batch_id, identity_of(job.source_path), "downscale_compare", event=EV_END,
           end="ok" if comparison.original_probe.measurable else "fail",
           candidate_quality=measured_candidate.quality, candidate_vmaf=measured_candidate.vmaf,
           candidate_ssim=measured_candidate.ssim,
@@ -874,9 +874,9 @@ def compare_downscale_cached(
         if cached is not None:
             restored = comparison_from_record(cached)
             if restored is not None:
-                trace(batch_id, filename_of(job.source_path), "compare_cache", event=EV_END, end="ok", hit=True)
+                trace(batch_id, identity_of(job.source_path), "compare_cache", event=EV_END, end="ok", hit=True)
                 return restored
-    trace(batch_id, filename_of(job.source_path), "compare_cache", event=EV_END, end="ok", hit=False)
+    trace(batch_id, identity_of(job.source_path), "compare_cache", event=EV_END, end="ok", hit=False)
     comparison = compare_downscale_samples(
         job=job,
         original_plan=original_plan,
@@ -952,10 +952,10 @@ def tune_quality_cached(
     if key is not None:
         cached = cache.load(key)
         if cached is not None:
-            trace(batch_id, filename_of(plan.source_path), "tune_cache", event=EV_END, end="ok",
+            trace(batch_id, identity_of(plan.source_path), "tune_cache", event=EV_END, end="ok",
                   hit=True, chosen=cached.result.best_quality)
             return cached.result
-    trace(batch_id, filename_of(plan.source_path), "tune_cache", event=EV_END, end="ok",
+    trace(batch_id, identity_of(plan.source_path), "tune_cache", event=EV_END, end="ok",
           hit=False, quality=job.baseline_quality)
     remaining = None if max_elapsed_sec is None else max(0.0, max_elapsed_sec - (clock() - started_at))
     result = tune_quality_for_video(

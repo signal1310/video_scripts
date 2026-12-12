@@ -49,6 +49,7 @@ from src.core.resolution_tiers import (
 from src.core.smart_action import DownscaleReason
 from src.core.workspace_paths import resolve_source_filepath, split_logical_filename
 from src.service.encode.encode_history import EncodeHistory, NewItem
+from src.service.encode.encode_trace import register_identity
 
 DEFAULT_KEYFRAME_INCREASE_RATE: float = ThresholdsConfig().keyframe_1s_increase_rate
 DEFAULT_BASE_FPS: float = BitrateModelConfig().base_fps
@@ -305,7 +306,7 @@ def job_from_json(text: str) -> EncodeJob:
     """작업 기록의 JSON에서 계획 입력을 복원"""
     raw: dict[str, Any] = json.loads(text)
     size = raw["output_size"]
-    return EncodeJob(
+    job = EncodeJob(
         filename=str(raw["filename"]),
         root_dir=str(raw["root_dir"]),
         source_path=str(raw["source_path"]),
@@ -335,6 +336,8 @@ def job_from_json(text: str) -> EncodeJob:
         encode_designation=bool(raw.get("encode_designation", False)),
         original_quality=_optional_float(raw.get("original_quality")),
     )
+    register_identity(job.source_path, job.filename)
+    return job
 
 
 def _optional_int(value: object) -> int | None:
@@ -449,6 +452,8 @@ def jobs_from_evaluations(
                 original_quality=ev.original_output_cq,
             )
         )
+        # - 제어, 교체 대기 줄도 같은 영상의 같은 토큰을 쓰도록 논리 파일 이름을 등록
+        register_identity(source, logical)
     return jobs
 
 

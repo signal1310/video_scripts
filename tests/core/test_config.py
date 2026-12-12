@@ -245,6 +245,24 @@ class TestConfigModule(unittest.TestCase):
                 parsed = ClassifierConfig.from_dict({"diagnostics": raw}).diagnostics.developer_mode
                 self.assertIsInstance(parsed, bool)
 
+    def test_diagnostics_encode_trace_keep_defaults_on_and_roundtrips(self) -> None:
+        """인코딩 진행 기록 보존이 기본 켜짐으로 왕복되고, 옛 설정과 깨진 값은 참으로 해석되는지 검증"""
+        cfg = ClassifierConfig()
+        self.assertTrue(cfg.diagnostics.encode_trace_keep)
+        payload = cfg.to_dict()
+        self.assertTrue(payload["diagnostics"]["encode_trace_keep"])
+        self.assertTrue(ClassifierConfig.from_dict(payload).diagnostics.encode_trace_keep)
+        cfg.diagnostics.encode_trace_keep = False
+        self.assertFalse(
+            ClassifierConfig.from_dict(cfg.to_dict()).diagnostics.encode_trace_keep
+        )
+        self.assertTrue(ClassifierConfig.from_dict({"analysis": {}}).diagnostics.encode_trace_keep)
+        for raw in ({"encode_trace_keep": "yes"}, {"encode_trace_keep": 0}, {"encode_trace_keep": None}):
+            with self.subTest(raw=raw):
+                parsed = ClassifierConfig.from_dict({"diagnostics": raw}).diagnostics.encode_trace_keep
+                self.assertIsInstance(parsed, bool)
+
+
     def test_ensure_default_rootdir_file_creates_missing_and_preserves_existing(self) -> None:
         """data/rootdir.txt 미존재 시 CUI 안내 주석 템플릿으로 자동 생성하고 기존 파일은 보존함을 검증"""
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -271,7 +289,7 @@ class TestConfigModule(unittest.TestCase):
     def test_dataclass_metadata_bounds_and_core_setting_count(self) -> None:
         """데이터클래스 메타데이터 경계와 CORE_SETTING_COUNT, DEFAULT_PATHS 기준 정의를 검증"""
         bounds = collect_setting_bounds()
-        self.assertEqual(CORE_SETTING_COUNT, 70)
+        self.assertEqual(CORE_SETTING_COUNT, 71)
         self.assertFalse(hasattr(DEFAULT_PATHS, "root_dir"))
         self.assertEqual(DEFAULT_PATHS.recent_dirs, [])
         self.assertIn("over_bitrate_ratio", bounds)

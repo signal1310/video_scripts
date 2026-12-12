@@ -78,8 +78,9 @@ from src.service.encode.encode_trace import (
     EV_INFO,
     ItemTrace,
     ProgressTrace,
-    filename_of,
+    identity_of,
     item_start_fields,
+    register_identity,
     size_text,
     trace,
     trace_batch_end,
@@ -253,7 +254,7 @@ class EncodeRunner:
             self._update(batch_id, row.source_path, {
                 "state": EncodeState.SKIPPED, "reason": reasons.SOURCE_CONTENT_CHANGED, "ended_at": utc_now_iso(),
             })
-            trace(batch_id, filename_of(row.source_path), "content_check", event=EV_END, end="skip",
+            trace(batch_id, identity_of(row.source_path), "content_check", event=EV_END, end="skip",
                   reason=reasons.SOURCE_CONTENT_CHANGED)
             dropped += 1
         return dropped
@@ -313,18 +314,18 @@ class EncodeRunner:
     def pause_one(self, source: str) -> bool:
         """실행 중인 영상 하나만 일시중지하고, 멈춘 시간이 기준을 넘으면 안내 이벤트를 보냄. 적용하면 참"""
         applied = self._control.pause_one(source)
-        trace(self._batch_id, filename_of(source), "control", action="pause_one", applied=applied)
+        trace(self._batch_id, identity_of(source), "control", action="pause_one", applied=applied)
         return applied
 
     def resume_one(self, source: str) -> bool:
         """개별 일시중지한 영상 하나를 다시 실행. 전체 일시중지 중이거나 해당 항목이 없으면 거짓"""
         applied = self._control.resume_one(source)
-        trace(self._batch_id, filename_of(source), "control", action="resume_one", applied=applied)
+        trace(self._batch_id, identity_of(source), "control", action="resume_one", applied=applied)
         return applied
 
     def cancel_one(self, source: str) -> None:
         """실행 중인 영상 하나를 즉시 중지해 대기로 되돌리고, 나머지 항목은 계속 진행"""
-        trace(self._batch_id, filename_of(source), "control", action="cancel_one")
+        trace(self._batch_id, identity_of(source), "control", action="cancel_one")
         self._control.cancel_one(source)
 
     def resume_all(self) -> None:
@@ -828,6 +829,8 @@ class EncodeRunner:
         row = self._history.get_item(batch_id, source_path)
         if row is None or row.state is not EncodeState.REPLACE_PENDING:
             return False
+        # - 다시 시작한 실행에서도 기록의 논리 이름을 등록해 제어 줄과 같은 토큰을 쓰게 함
+        register_identity(source_path, job_from_json(row.plan_json).filename)
         self._update(batch_id, source_path, {
             "state": EncodeState.FAILED, "reason": reasons.REPLACE_FORFEITED, "ended_at": utc_now_iso(),
         })
@@ -883,6 +886,8 @@ class EncodeRunner:
         row = self._history.get_item(batch_id, source_path)
         if row is None or row.state is not EncodeState.REPLACE_PENDING:
             return False, ""
+        # - 다시 시작한 실행에서도 기록의 논리 이름을 등록해 제어 줄과 같은 토큰을 쓰게 함
+        register_identity(source_path, job_from_json(row.plan_json).filename)
         try:
             self._remove_part(row.part_path or "")
         except OSError as error:
@@ -970,7 +975,7 @@ class EncodeRunner:
     def _record_early_stop(self, key: str, hit: EarlyStopHit) -> None:
         with self._lock:
             self._early_stops[key] = hit
-        trace(self._batch_id, filename_of(key), "early_stop", event=EV_END, end="stop",
+        trace(self._batch_id, identity_of(key), "early_stop", event=EV_END, end="stop",
               progress=hit.progress, estimate_bytes=hit.estimate_bytes,
               margin=self._settings.early_stop_margin)
 

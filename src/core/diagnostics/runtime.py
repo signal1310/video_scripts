@@ -23,6 +23,11 @@ from src.core.diagnostics.breadcrumbs import (
     read_breadcrumb_lines,
 )
 from src.core.diagnostics.dev_logging import DevLogSession, install_dev_log, remove_dev_log
+from src.core.diagnostics.encode_trace_log import (
+    EncodeTraceSession,
+    install_encode_trace_log,
+    remove_encode_trace_log,
+)
 from src.core.diagnostics.hooks import (
     HookBundle,
     current_hook_bundle,
@@ -66,6 +71,7 @@ class DiagnosticsRuntime:
     reported_marker: str | None = None
     reported_session: SessionInfo | None = None
     dev_log: DevLogSession | None = None
+    encode_trace: EncodeTraceSession | None = None
     # - 이번 시작이 직접 설치한 훅 묶음인지 여부. 중복 설치로 빌려 온 묶음은
     #   시작 실패 정리에서 원복하지 않아 먼저 살아 있는 런타임의 감시를 지키지 않음
     hooks_owned: bool = True
@@ -75,6 +81,7 @@ def start_diagnostics(
     *,
     directory: str | None = None,
     developer_mode: bool = False,
+    encode_trace_keep: bool = False,
     now: datetime | None = None,
     pid: int | None = None,
 ) -> DiagnosticsRuntime:
@@ -106,6 +113,12 @@ def start_diagnostics(
     runtime.log_mirror = _guard(lambda: attach_log_mirror(trail), "로그 미러 연결", None)
     if developer_mode:
         runtime.dev_log = _guard(lambda: install_dev_log(target), "개발 로그 설치", None)
+    if encode_trace_keep:
+        runtime.encode_trace = _guard(
+            lambda: install_encode_trace_log(target, developer_mode=developer_mode),
+            "인코딩 추적 보존 로그 설치",
+            None,
+        )
     native_name = instance_native_log_name(owner)
     runtime.native_session = _guard(
         lambda: native_log.open_native_log(
@@ -166,6 +179,8 @@ def _abort_startup(runtime: DiagnosticsRuntime) -> None:
     runtime.log_mirror = None
     _guard(lambda: remove_dev_log(runtime.dev_log), "개발 로그 해제", None)
     runtime.dev_log = None
+    _guard(lambda: remove_encode_trace_log(runtime.encode_trace), "인코딩 추적 보존 로그 해제", None)
+    runtime.encode_trace = None
     native_session = runtime.native_session
     if native_session is not None:
         _guard(native_session.close, "네이티브 로그 닫기", None)
@@ -222,6 +237,8 @@ def shutdown_diagnostics(
     runtime.log_mirror = None
     _guard(lambda: remove_dev_log(runtime.dev_log), "개발 로그 해제", None)
     runtime.dev_log = None
+    _guard(lambda: remove_encode_trace_log(runtime.encode_trace), "인코딩 추적 보존 로그 해제", None)
+    runtime.encode_trace = None
     if runtime.native_session is not None:
         _guard(runtime.native_session.close, "네이티브 로그 닫기", None)
     info = runtime.session_info

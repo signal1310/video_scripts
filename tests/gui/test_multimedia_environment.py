@@ -74,7 +74,7 @@ class BootstrapDiagnosticsTests(unittest.TestCase):
         """진단을 시작하는 시점에 파일 핸들러가 이미 붙어 있는지 검증"""
         seen: list[bool] = []
 
-        def probe(*, developer_mode: bool = False) -> None:
+        def probe(*, developer_mode: bool = False, encode_trace_keep: bool = True) -> None:
             names = [handler.get_name() for handler in logging.getLogger("src").handlers]
             seen.append(FILE_HANDLER_NAME in names)
 

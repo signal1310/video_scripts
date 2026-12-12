@@ -13,11 +13,17 @@ import time
 from collections.abc import Callable, Mapping
 from types import TracebackType
 
+from src.core.diagnostics.encode_trace_log import (
+    EMPTY_TOKEN,
+    ENCODE_TRACE_LOGGER_NAME,
+    SEC_KEY,
+    TRACE_PREFIX,
+    TraceParts,
+)
 from src.service.encode.encode_events import EVENT_PROGRESS, EncodeEvent, EventSink
 
-# - 개발자 모드의 dev.log는 `src` 루트 로거의 DEBUG를 받으므로 이 이름 아래에서 남김
-TRACE_LOGGER_NAME: str = "src.service.encode.trace"
-TRACE_PREFIX: str = "[인코딩 추적]"
+# - 개발자 모드의 dev.log와 보존 로그가 같은 로거를 보도록 이름과 토큰은 core 한 곳에서 가져옴
+TRACE_LOGGER_NAME: str = ENCODE_TRACE_LOGGER_NAME
 # - 진행과 남은 시간 줄은 이 주기로만 남겨 장시간 인코딩에서도 파일이 넘치지 않게 함
 TRACE_INTERVAL_SEC: float = 5.0
 EV_START: str = "start"
@@ -25,19 +31,34 @@ EV_END: str = "end"
 EV_INFO: str = "info"
 END_OK: str = "ok"
 END_ERROR: str = "error"
-# - 소요 시간은 소수 둘째 자리 초로 적는 필드 이름
-SEC_KEY: str = "sec"
-EMPTY_TOKEN: str = "-"
 # - 영상 한 개에 매이지 않는 배치 단위 줄의 파일 이름 자리
 BATCH_SCOPE: str = "-"
 QUOTE_ESCAPE: str = "'"
 
 logger = logging.getLogger(TRACE_LOGGER_NAME)
 
+# - 원본 경로에서 추적 줄에 쓰는 논리 파일 이름을 찾는 표. 작업을 만들 때 서비스가 채움
+_IDENTITIES: dict[str, str] = {}
+
 
 def filename_of(path: str) -> str:
     """추적 줄에 쓰는 파일 이름. 경로가 아닌 마지막 이름만 남김"""
     return os.path.basename(path) or path
+
+
+def register_identity(source_path: str, logical_name: str) -> None:
+    """원본 경로와 배치 안에서 유일한 논리 파일 이름을 짝지어 둠
+
+    - 인코딩 작업을 만들거나 기록에서 복원할 때 서비스가 채움
+    - 제어 줄처럼 원본 경로만 아는 자리가 같은 영상의 같은 토큰을 만들 수 있게 함
+    """
+    if source_path and logical_name:
+        _IDENTITIES[os.path.normcase(source_path)] = logical_name
+
+
+def identity_of(source_path: str) -> str:
+    """원본 경로의 논리 파일 이름. 등록된 적이 없으면 마지막 이름을 씀"""
+    return _IDENTITIES.get(os.path.normcase(source_path)) or filename_of(source_path)
 
 
 def _quote(text: str) -> str:
@@ -94,14 +115,25 @@ def trace(
     event: str = EV_INFO,
     **fields: object,
 ) -> None:
-    """추적 한 줄을 DEBUG로 남김. 문구를 만들지 못해도 인코딩 흐름을 막지 않음"""
+    """추적 한 줄을 DEBUG로 남김. 문구를 만들지 못해도 인코딩 흐름을 막지 않음
+
+    - 같은 레코드에 토큰화 조각(TraceParts)을 실어 보존 로그 핸들러가 원본 이름 없이 파일로 씀
+    - dev.log로 가는 message는 예전과 같이 원본 파일 이름을 담은 한 줄 그대로임
+    """
     if not logger.isEnabledFor(logging.DEBUG):
         return
     try:
         message = format_trace(batch_id, filename, stage, event, fields)
+        parts = TraceParts(
+            batch_id=batch_id,
+            filename=filename,
+            stage=stage,
+            event=event,
+            fields=tuple(fields.items()),
+        )
     except (TypeError, ValueError):
         return
-    logger.debug(message)
+    logger.debug(message, extra={"encode_trace": parts})
 
 
 def trace_stage(
@@ -263,7 +295,8 @@ class RemainingTrace(TraceThrottle):
             "remaining": remaining,
         }
         for index, (path, (rate, remain)) in enumerate(items.items(), start=1):
-            fields[f"v{index}"] = filename_of(path)
+            # - 영상별 속도와 남은 초가 어느 영상 것인지 남기도록 논리 파일 이름을 함께 적음
+            fields[f"v{index}"] = identity_of(path)
             fields[f"v{index}_rate"] = rate
             fields[f"v{index}_remain"] = remain
         trace(batch_id, BATCH_SCOPE, "remaining", event=EV_INFO, **fields)
@@ -274,7 +307,7 @@ def trace_replace(
 ) -> None:
     """교체 대기 항목의 재시도, 포기, 폐기, 그대로 교체 결과를 한 줄로 남김"""
     trace(
-        batch_id, filename_of(source_path), "replace", event=EV_END,
+        batch_id, identity_of(source_path), "replace", event=EV_END,
         action=action, end=end, reason=reason,
     )
 

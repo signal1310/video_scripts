@@ -70,6 +70,20 @@ class TestGuiDiagnosticsAdapter(unittest.TestCase):
         diagnostics_qt.stop_gui_diagnostics()
         self.assertFalse(runtime.native_session.is_open)
 
+    def test_start_passes_encode_trace_keep_to_the_runtime(self) -> None:
+        """인코딩 진행 기록 보존을 켜면 추적 로그 세션이 설치되고, 끄면 설치되지 않는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = _start_in(tmp, encode_trace_keep=True)
+            try:
+                self.assertIsNotNone(runtime.encode_trace)
+            finally:
+                diagnostics_qt.stop_gui_diagnostics()
+            runtime = _start_in(tmp, encode_trace_keep=False)
+            try:
+                self.assertIsNone(runtime.encode_trace)
+            finally:
+                diagnostics_qt.stop_gui_diagnostics()
+
     def test_stop_unregisters_atexit_hook(self) -> None:
         """종료가 atexit 등록을 해제하고 두 번째 호출에서 다시 해제하지 않는지 검증"""
         diagnostics_qt.start_gui_diagnostics()
@@ -149,15 +163,24 @@ def _context() -> _FakeContext:
     return _FakeContext()
 
 
-def _start_in(directory: str, *, developer_mode: bool = False) -> DiagnosticsRuntime:
+def _start_in(
+    directory: str, *, developer_mode: bool = False, encode_trace_keep: bool = False
+) -> DiagnosticsRuntime:
     """임시 폴더를 진단 폴더로 삼아 GUI 진단을 시작"""
     real_start = diagnostics_qt.start_diagnostics
 
-    def start(developer_mode: bool = False) -> DiagnosticsRuntime:
-        return real_start(directory=directory, developer_mode=developer_mode)
+    def start(developer_mode: bool = False, encode_trace_keep: bool = False) -> DiagnosticsRuntime:
+        return real_start(
+            directory=directory,
+            developer_mode=developer_mode,
+            encode_trace_keep=encode_trace_keep,
+        )
 
     with patch.object(diagnostics_qt, "start_diagnostics", start):
-        return diagnostics_qt.start_gui_diagnostics(developer_mode=developer_mode)
+        return diagnostics_qt.start_gui_diagnostics(
+            developer_mode=developer_mode,
+            encode_trace_keep=encode_trace_keep,
+        )
 
 
 class TestFolderOpening(unittest.TestCase):

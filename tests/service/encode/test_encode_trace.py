@@ -1,8 +1,14 @@
 """인코딩 추적 로그 형식과 단계 계시 도우미 검증"""
 
+import tempfile
 import unittest
 from unittest import mock
 
+from src.core.diagnostics.encode_trace_log import (
+    install_encode_trace_log,
+    pseudonymize,
+    remove_encode_trace_log,
+)
 from src.core.encode.encode_progress import ProgressSample
 from src.service.encode import encode_trace
 from src.service.encode.encode_events import EVENT_PROGRESS, EncodeEvent
@@ -11,10 +17,13 @@ from src.service.encode.encode_trace import (
     EV_START,
     TRACE_INTERVAL_SEC,
     TRACE_LOGGER_NAME,
+    ItemTrace,
     ProgressTrace,
     TraceThrottle,
     filename_of,
     format_trace,
+    identity_of,
+    register_identity,
     trace,
     trace_stage,
 )
@@ -173,6 +182,37 @@ class TestProgressTrace(unittest.TestCase):
         self.assertIn("bytes=1000", lines[0])
         self.assertIn("projected=4000", lines[0])
         self.assertIn("pos=18.000", lines[1])
+
+
+class TestIdentity(unittest.TestCase):
+    """원본 경로에서 만든 논리 파일 이름이 모든 호출 지점에서 같은 토큰이 되는지 검증"""
+
+    def test_item_control_and_tuner_lines_share_one_token(self) -> None:
+        """항목, 제어, 샘플 튜닝 줄이 같은 영상에 같은 토큰을 쓰는지 검증"""
+        source = r"C:\media\sub\clip.mp4"
+        logical = "sub/clip.mp4"
+        register_identity(source, logical)
+        self.assertEqual(identity_of(source), logical)
+        with tempfile.TemporaryDirectory() as tmp:
+            session = install_encode_trace_log(tmp)
+            try:
+                ItemTrace(12, identity_of(source)).start(quality=22.0)
+                trace(12, identity_of(source), "control", action="pause_one", applied=True)
+                trace(12, identity_of(source), "tune_search", event="end", end="ok", quality=21.0)
+            finally:
+                remove_encode_trace_log(session)
+            with open(session.path, encoding="utf-8") as handle:
+                lines = handle.read().splitlines()
+        token = pseudonymize(session.salt, logical)
+        self.assertEqual(len(lines), 3)
+        for line in lines:
+            self.assertIn(f'v="{token}"', line)
+            self.assertNotIn("clip.mp4", line)
+            self.assertNotIn("media", line)
+
+    def test_unregistered_path_falls_back_to_the_last_name(self) -> None:
+        """등록되지 않은 원본 경로는 마지막 이름을 그대로 씀"""
+        self.assertEqual(identity_of(r"C:\media\other.mp4"), "other.mp4")
 
 
 if __name__ == "__main__":

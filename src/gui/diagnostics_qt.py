@@ -50,7 +50,11 @@ _developer_mode: bool = False
 _atexit_registered: bool = False
 
 
-def start_gui_diagnostics(*, developer_mode: bool = False) -> DiagnosticsRuntime:
+def start_gui_diagnostics(
+    *,
+    developer_mode: bool = False,
+    encode_trace_keep: bool = False,
+) -> DiagnosticsRuntime:
     """진단 런타임을 시작하고 Qt 메시지 핸들러와 종료 훅을 설치
 
     - 이미 시작한 경우 같은 런타임을 돌려줘 재진입해도 표식을 덮어쓰지 않음
@@ -63,7 +67,7 @@ def start_gui_diagnostics(*, developer_mode: bool = False) -> DiagnosticsRuntime
     if _runtime is not None:
         return _runtime
     _developer_mode = developer_mode
-    _runtime = start_diagnostics(developer_mode=developer_mode)
+    _runtime = start_diagnostics(developer_mode=developer_mode, encode_trace_keep=encode_trace_keep)
     install_qt_message_handler()
     if not _atexit_registered:
         atexit.register(stop_gui_diagnostics)

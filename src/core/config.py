@@ -429,6 +429,12 @@ class DiagnosticsConfig:
             "개발자 모드: 상세 로그와 화면 멈춤 감시를 켜고 진단 파일을 data/logs에 남김"
         ),
     )
+    encode_trace_keep: bool = field(
+        default=True,
+        metadata=setting_meta(
+            "인코딩 진행 기록 보존: 배치마다 영상 이름을 무작위 문자열로 바꿔 data/logs에 남겨 남은 시간 예측 검증에 씀"
+        ),
+    )
 
 
 
@@ -589,7 +595,7 @@ DEFAULT_DISPLAY = DisplayConfig()
 DEFAULT_CUI = CuiConfig()
 DEFAULT_DIAGNOSTICS = DiagnosticsConfig()
 
-# 분류기 핵심 세부 설정 항목 총 개수 (analysis 38 + display 10 + cui 1 + execution 20 + diagnostics 1)
+# 분류기 핵심 세부 설정 항목 총 개수 (analysis 38 + display 10 + cui 1 + execution 20 + diagnostics 2)
 CORE_SETTING_COUNT: int = (
     len(fields(ThresholdsConfig))
     + len(fields(SavingsConfig))

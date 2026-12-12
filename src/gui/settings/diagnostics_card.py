@@ -25,6 +25,16 @@ DEVELOPER_MODE_CHOICES: tuple[tuple[str, bool], ...] = (
     ("사용 안 함 (기본)", False),
     ("사용", True),
 )
+ENCODE_TRACE_KEEP_KEY: str = "diagnostics.encode_trace_keep"
+ENCODE_TRACE_KEEP_TITLE: str = "인코딩 진행 기록 보존"
+ENCODE_TRACE_KEEP_DESC: str = (
+    "배치마다 영상 이름을 무작위 문자열로 바꿔 data/logs에 남겨 남은 시간 예측 검증에 씁니다. "
+    "바꾼 값은 다음 실행부터 적용되므로, 설정을 저장한 뒤 앱을 다시 시작해 주십시오."
+)
+ENCODE_TRACE_KEEP_CHOICES: tuple[tuple[str, bool], ...] = (
+    ("사용 (기본)", True),
+    ("사용 안 함", False),
+)
 ACTION_BUTTON_SIZE: int = 26
 ACTION_BUTTON_SPACING: int = 6
 OPEN_FOLDER_TOOLTIP: str = "진단 로그와 비정상 종료 보고서, 진단 보고서 zip이 저장된 data/logs 폴더를 엽니다."
@@ -67,7 +77,7 @@ def build_diagnostics_card(
     on_open_folder: Callable[[], None],
     on_create_report: Callable[[], None],
 ) -> SettingsGroupCard:
-    """개발자 모드 토글과 진단 폴더 열기, 진단 보고서 만들기 버튼을 담은 카드 생성"""
+    """개발자 모드와 인코딩 진행 기록 보존 토글, 진단 폴더 열기, 진단 보고서 만들기 버튼을 담은 카드 생성"""
     card = SettingsGroupCard(
         icon_name="file-text",
         title="진단",
@@ -82,6 +92,16 @@ def build_diagnostics_card(
         DEVELOPER_MODE_DESC,
         DEVELOPER_MODE_CHOICES,
         row_key=DEVELOPER_MODE_KEY,
+    )
+    make_combo_row(
+        rows,
+        card,
+        DiagnosticsConfig,
+        "encode_trace_keep",
+        ENCODE_TRACE_KEEP_TITLE,
+        ENCODE_TRACE_KEEP_DESC,
+        ENCODE_TRACE_KEEP_CHOICES,
+        row_key=ENCODE_TRACE_KEEP_KEY,
     )
     # - 폴더 열기와 보고서 만들기 행은 저장 값을 다루지 않으므로 설정 행 사전에 넣지 않고 카드에만 붙임
     action_row = SettingRow(

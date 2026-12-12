@@ -32,6 +32,24 @@ from src.core.diagnostics.encode_trace_log import (
     remove_encode_trace_log,
     trace_token_of,
 )
+from src.core.encode.encode_decision import (
+    CAUSE_EARLY_STOP,
+    CAUSE_NO_DISK_SPACE,
+    CAUSE_PLACED,
+    CAUSE_QUALITY_TUNED,
+    CAUSE_SIZE_EXCEEDS,
+    CAUSE_SIZE_OK,
+    RESULT_DISCARD,
+    RESULT_OK,
+    RESULT_SKIP,
+    STAGE_MAIN_ENCODE,
+    STAGE_PLACEMENT,
+    STAGE_POST_CHECK,
+    STAGE_PRECHECK,
+    STAGE_QUALITY_TRIAL,
+    STAGE_SIZE_TRIAL,
+    decisions_from_json,
+)
 from src.core.encode.encode_gate import (
     DONE_SURGE_BADGE,
     GatePurpose,
@@ -2935,6 +2953,168 @@ class TestTraceLogging(_ServiceCase):
         finish.assert_called_once_with()
         close.assert_called_once_with()
         self.assertEqual(os.path.getsize(path), SOURCE_BYTES)
+
+
+class TestDecisionRecords(_ServiceCase):
+    """결정 기록 저장: 단계 순서, 주요 근거 값, 취소 시 NULL, 병렬 항목 분리"""
+
+    def test_successful_saving_encode_records_stages_in_order(self) -> None:
+        """성공한 절약 인코딩은 화질 시험, 크기 시험, 본 인코딩, 사후 검사, 배치 순서로 기록됨"""
+        path = self._source()
+        settings = self._settings()
+        job = dataclasses.replace(self._job(path), precise_tune=True)
+        batch_id = create_batch(self.history, settings, self.root, [job])
+        self._runner(settings, tuner=_FakePreciseTuner(adopted=25.0), encoder=_FakeEncoder(sample_bytes=1)).run(
+            batch_id
+        )
+        item = self.history.list_items(batch_id)[0]
+        self.assertIs(item.state, EncodeState.DONE)
+        records = decisions_from_json(item.decisions_json)
+        self.assertEqual(
+            [record.stage for record in records],
+            [STAGE_QUALITY_TRIAL, STAGE_SIZE_TRIAL, STAGE_MAIN_ENCODE, STAGE_POST_CHECK, STAGE_PLACEMENT],
+        )
+        quality = records[0]
+        self.assertEqual((quality.result, quality.cause), (RESULT_OK, REASON_CONVERGED))
+        self.assertEqual(quality.values["previous_quality"], 22.0)
+        self.assertEqual(quality.values["adopted_quality"], 25.0)
+        self.assertEqual(quality.values["probes"], 0)
+        self.assertIs(quality.values["converged"], True)
+        self.assertEqual(quality.values["metric"], "none")
+        size = records[1]
+        self.assertEqual((size.result, size.cause), (RESULT_OK, CAUSE_SIZE_OK))
+        self.assertEqual((size.values["succeeded_segments"], size.values["total_segments"]), (5, 5))
+        self.assertEqual(size.values["predicted_bytes"], 300)
+        self.assertEqual(size.values["quality_before"], 25.0)
+        self.assertAlmostEqual(float(size.values["ratio"]), 0.3)
+        self.assertEqual(records[2].result, RESULT_OK)
+        post = records[3]
+        self.assertEqual(post.cause, "pass")
+        self.assertEqual(post.values["expected_streams"], 2)
+        self.assertEqual(post.values["streams"], 2)
+        self.assertIs(post.values["tag_exempt"], False)
+        output_size = item.output_size
+        assert output_size is not None
+        self.assertAlmostEqual(float(post.values["ratio"]), output_size / SOURCE_BYTES)
+        self.assertEqual((records[4].result, records[4].cause), (RESULT_OK, CAUSE_PLACED))
+
+    def test_size_predict_discard_stores_ratio_and_segments(self) -> None:
+        """사전 예측 폐기는 예측 배수와 성공, 전체 구간 수를 폐기 기록으로 남김"""
+        path = self._source()
+        item = self._run_one(path, self._settings(), encoder=_FakeEncoder(sample_bytes=10))
+        self.assertIs(item.state, EncodeState.DISCARDED)
+        records = decisions_from_json(item.decisions_json)
+        self.assertEqual([record.stage for record in records], [STAGE_SIZE_TRIAL])
+        record = records[0]
+        self.assertEqual((record.result, record.cause), (RESULT_DISCARD, CAUSE_SIZE_EXCEEDS))
+        self.assertEqual((record.values["succeeded_segments"], record.values["total_segments"]), (5, 5))
+        self.assertAlmostEqual(float(record.values["ratio"]), 3.0)
+
+    def test_early_stop_stores_progress_estimate_and_margin(self) -> None:
+        """조기 중단은 진행 비율, 추정 크기와 판정 여유 배수를 본 인코딩 기록에 남김"""
+        clock_box = [CLOCK_START_SEC]
+        encoder = _ProgressEncoder(factors={"a.mp4": 1.5}, clock_box=clock_box)
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [self._job(self._source("a.mp4"))])
+        runner = EncodeRunner(
+            self.history, settings, probe=_FakeProbe(), process_factory=encoder.factory,
+            on_event=self.events.append, cpu_count=1, clock=lambda: clock_box[0],
+        )
+        self.addCleanup(runner.close_output_history)
+        runner.run(batch_id)
+        item = self.history.list_items(batch_id)[0]
+        self.assertIs(item.state, EncodeState.DISCARDED)
+        records = decisions_from_json(item.decisions_json)
+        self.assertEqual([record.stage for record in records], [STAGE_SIZE_TRIAL, STAGE_MAIN_ENCODE])
+        record = records[-1]
+        self.assertEqual((record.result, record.cause), (RESULT_DISCARD, CAUSE_EARLY_STOP))
+        self.assertGreaterEqual(float(record.values["progress"]), EARLY_STOP_MIN_PROGRESS)
+        self.assertGreaterEqual(int(record.values["estimate_bytes"]), int(SOURCE_BYTES * EARLY_STOP_MARGIN))
+        self.assertEqual(record.values["margin"], EARLY_STOP_MARGIN)
+
+    def test_disk_space_skip_stores_one_precheck_record(self) -> None:
+        """공간 부족 건너뜀은 여유 바이트와 필요 바이트를 담은 사전 검사 기록 하나를 남김"""
+        path = self._source()
+        with mock.patch("src.service.encode.encode_service.shutil.disk_usage", return_value=mock.Mock(free=0)):
+            item = self._run_one(path, self._settings())
+        self.assertIs(item.state, EncodeState.SKIPPED)
+        records = decisions_from_json(item.decisions_json)
+        self.assertEqual(len(records), 1)
+        record = records[0]
+        self.assertEqual(record.stage, STAGE_PRECHECK)
+        self.assertEqual((record.result, record.cause), (RESULT_SKIP, CAUSE_NO_DISK_SPACE))
+        self.assertEqual(record.values, {"free_bytes": 0, "need_bytes": 1100})
+
+    def test_recoverable_error_after_size_trial_keeps_collected_records(self) -> None:
+        """사전 검사와 크기 시험 뒤 본 인코딩 시작 오류가 나도 그때까지 모은 기록을 실패 결과에 남김"""
+        path = self._source()
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        encoder = _FakeEncoder(sample_bytes=1)
+
+        def factory(args: Sequence[str], on_line: Any) -> Any:
+            if not os.path.basename(args[-1]).startswith("seg_"):
+                raise OSError("프로세스 시작 실패")
+            return encoder.factory(args, on_line)
+
+        runner = EncodeRunner(
+            self.history, settings, probe=_FakeProbe(), process_factory=factory,
+            on_event=self.events.append, cpu_count=1, clock=time.monotonic,
+        )
+        self.addCleanup(runner.close_output_history)
+        runner.run(batch_id)
+        item = self.history.list_items(batch_id)[0]
+        self.assertIs(item.state, EncodeState.FAILED)
+        stages = [record.stage for record in decisions_from_json(item.decisions_json)]
+        self.assertEqual(stages, [STAGE_SIZE_TRIAL])
+
+    def test_transform_quality_trial_uses_purpose_neutral_cause(self) -> None:
+        """변환 우선과 호환 인코딩 항목의 화질 시험 기록은 목적 중립 원인 코드와 목적 값을 남김"""
+        path = self._source("clip.mkv")
+        job = dataclasses.replace(self._job(path), purpose=GatePurpose.COMPAT)
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [job])
+        self._runner(settings, encoder=_FakeEncoder(output_bytes=SOURCE_BYTES // 2)).run(batch_id)
+        item = self.history.list_items(batch_id)[0]
+        records = decisions_from_json(item.decisions_json)
+        trial = records[0]
+        self.assertEqual(trial.stage, STAGE_QUALITY_TRIAL)
+        self.assertEqual(trial.cause, CAUSE_QUALITY_TUNED)
+        self.assertEqual(trial.values["purpose"], GatePurpose.COMPAT.value)
+
+    def test_cancelled_item_clears_previous_decisions(self) -> None:
+        """즉시 중지로 대기로 돌아간 항목은 이전 시도의 결정 기록을 남기지 않음"""
+        path = self._source()
+        block = threading.Event()
+        encoder = _FakeEncoder(block=block)
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        self.history.update_item(batch_id, path, {"decisions_json": "[{\"stage\":\"precheck\"}]"})
+        runner = self._runner(settings, encoder=encoder)
+        worker = self.start_runner_thread(runner, batch_id)
+        self.assertTrue(encoder.started.wait(timeout=10.0))
+        runner.cancel_all()
+        self.join_runner_thread(worker)
+        item = self.history.list_items(batch_id)[0]
+        self.assertIs(item.state, EncodeState.PENDING)
+        self.assertIsNone(item.decisions_json)
+
+    def test_parallel_items_keep_only_their_own_records(self) -> None:
+        """동시에 실행한 두 항목은 서로의 결정 기록을 섞지 않음"""
+        saving = self._source("a.mp4")
+        transform = self._source("b.mp4")
+        settings = self._settings(concurrent_jobs=2)
+        jobs = [
+            self._job(saving),
+            dataclasses.replace(self._job(transform), purpose=GatePurpose.TRANSFORM),
+        ]
+        batch_id = create_batch(self.history, settings, self.root, jobs)
+        self._runner(settings, encoder=_FakeEncoder(sample_bytes=1)).run(batch_id)
+        rows = {row.source_path: row for row in self.history.list_items(batch_id)}
+        saving_stages = [record.stage for record in decisions_from_json(rows[saving].decisions_json)]
+        transform_stages = [record.stage for record in decisions_from_json(rows[transform].decisions_json)]
+        self.assertEqual(saving_stages, [STAGE_SIZE_TRIAL, STAGE_MAIN_ENCODE, STAGE_POST_CHECK, STAGE_PLACEMENT])
+        self.assertEqual(transform_stages, [STAGE_QUALITY_TRIAL, STAGE_MAIN_ENCODE, STAGE_POST_CHECK, STAGE_PLACEMENT])
 
 
 if __name__ == "__main__":

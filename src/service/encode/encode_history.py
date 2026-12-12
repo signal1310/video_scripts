@@ -49,6 +49,7 @@ ITEM_UPDATABLE_COLUMNS: frozenset[str] = frozenset(
         "tuned_quality",
         "sample_predicted_bytes",
         "tune_retry_count",
+        "decisions_json",
         # - 정밀 결정이 확정한 해상도 선택을 계획 JSON에 남겨 이어서 인코딩할 때 비교를 반복하지 않음
         "plan_json",
     }
@@ -74,6 +75,7 @@ _ITEM_COLUMNS: tuple[str, ...] = (
     "tuned_quality",
     "sample_predicted_bytes",
     "tune_retry_count",
+    "decisions_json",
 )
 _BATCH_COLUMNS: tuple[str, ...] = ("batch_id", "root_dir", "created_at", "settings_json", "state")
 _SCHEMA_STATEMENTS: tuple[str, ...] = (
@@ -105,6 +107,7 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
     "  tuned_quality REAL,\n"
     "  sample_predicted_bytes INTEGER,\n"
     "  tune_retry_count INTEGER NOT NULL DEFAULT 0,\n"
+    "  decisions_json TEXT,\n"
     "  PRIMARY KEY (batch_id, source_path)\n"
     ")",
 )
@@ -115,6 +118,7 @@ _ADDED_ITEM_COLUMNS: tuple[tuple[str, str], ...] = (
     ("tuned_quality", "REAL"),
     ("sample_predicted_bytes", "INTEGER"),
     ("tune_retry_count", "INTEGER NOT NULL DEFAULT 0"),
+    ("decisions_json", "TEXT"),
 )
 
 
@@ -165,6 +169,7 @@ class ItemRow:
     tuned_quality: float | None = None
     sample_predicted_bytes: int | None = None
     tune_retry_count: int = 0
+    decisions_json: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -620,6 +625,7 @@ def _row_to_item(row: tuple[object, ...]) -> ItemRow:
             None if values["sample_predicted_bytes"] is None else _as_int(values["sample_predicted_bytes"])
         ),
         tune_retry_count=0 if values["tune_retry_count"] is None else _as_int(values["tune_retry_count"]),
+        decisions_json=_as_optional_text(values["decisions_json"]),
     )
 
 

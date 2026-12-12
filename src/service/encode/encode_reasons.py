@@ -44,6 +44,14 @@ REPLACED_DESIGNATED: str = "사용자 확인 후 원본을 결과 파일로 교�
 DISCARDED_BY_USER: str = "임시 결과 파일을 삭제하고 원본을 그대로 유지했습니다"
 
 
+def join_reasons(*reasons: str) -> str:
+    """결과 사유 줄에 남길 문구를 빈 값 없이 이어 붙임
+
+    - 화질 시험, 사전 예측, 사후 게이트, 배치가 만든 사유를 한 줄로 합침
+    """
+    return " / ".join(reason for reason in reasons if reason)
+
+
 def discard_failed(error: Exception) -> str:
     """교체 대기 항목의 임시 결과를 지우지 못한 사유"""
     return f"임시 결과 파일을 삭제하지 못했습니다: {strip_paths(str(error))}"

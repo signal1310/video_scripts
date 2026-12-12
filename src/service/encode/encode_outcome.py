@@ -5,13 +5,14 @@
 
 from dataclasses import dataclass, replace
 
+from src.core.encode.encode_decision import DecisionRecord, decisions_to_json
 from src.core.encode.encode_progress import EarlyStopHit
 from src.core.encode.encode_state import EncodeState
 
 
 @dataclass(frozen=True, slots=True)
 class ItemOutcome:
-    """항목 한 건의 최종 상태와 사유, 실패 시 FFmpeg 로그 끝부분, 조기 중단 기록"""
+    """항목 한 건의 최종 상태와 사유, 실패 시 FFmpeg 로그 끝부분, 조기 중단 기록, 결정 기록"""
 
     state: EncodeState
     reason: str = ""
@@ -22,6 +23,7 @@ class ItemOutcome:
     tuned_quality: float | None = None
     sample_predicted_bytes: int | None = None
     tune_retry_count: int = 0
+    decisions: tuple[DecisionRecord, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,8 +62,11 @@ def build_finish_fields(outcome: ItemOutcome, ended_at: str) -> dict[str, object
     if outcome.state is EncodeState.PENDING:
         fields["started_at"] = None
         fields["part_path"] = None
+        # - 다시 실행할 항목은 이전 시도의 결정 기록을 남기지 않음
+        fields["decisions_json"] = None
     else:
         fields["ended_at"] = ended_at
+        fields["decisions_json"] = decisions_to_json(outcome.decisions)
         if outcome.state is EncodeState.DONE:
             fields["part_path"] = None
     if outcome.output_size is not None:

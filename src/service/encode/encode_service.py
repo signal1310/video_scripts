@@ -21,6 +21,40 @@ from src.core.analysis.prober import resolve_ffprobe_executable
 from src.core.analysis.volume_identity import volume_location
 from src.core.command_history import STAGE_MAIN_ENCODE, command_scope
 from src.core.config import RESULT_POLICY_ARCHIVE, RESULT_POLICY_REPLACE, RESULT_POLICY_SEPARATE
+from src.core.encode.encode_decision import (
+    CAUSE_ARCHIVE_EXISTS,
+    CAUSE_DECODE_FALLBACK,
+    CAUSE_ENCODE_FAILED,
+    CAUSE_INTERLACED,
+    CAUSE_NAME_EXISTS,
+    CAUSE_NO_DISK_SPACE,
+    CAUSE_NO_PRIMARY_VIDEO,
+    CAUSE_PART_LEFT,
+    CAUSE_PATH_IN_USE,
+    CAUSE_PLACED,
+    CAUSE_QUALITY_TUNED,
+    CAUSE_REPLACE_PENDING,
+    CAUSE_SOURCE_CHANGED,
+    CAUSE_TAG_WRITE_FAILED,
+    CAUSE_TRANSFORM_SURGE,
+    RESULT_FAIL,
+    RESULT_OK,
+    RESULT_PENDING,
+    RESULT_RETRY,
+    RESULT_SKIP,
+    STAGE_PLACEMENT,
+    STAGE_POST_CHECK,
+    STAGE_PRECHECK,
+    STAGE_QUALITY_TRIAL,
+    DecisionRecord,
+    decision,
+    gate_result,
+    gate_values,
+    main_encode_early_stop,
+)
+from src.core.encode.encode_decision import (
+    STAGE_MAIN_ENCODE as DECISION_MAIN_ENCODE,
+)
 from src.core.encode.encode_gate import GatePurpose, GateVerdict, OutputSummary, judge_result, summarize_probe
 from src.core.encode.encode_paths import archive_path_of, part_path_of, path_key, resolve_output_path
 from src.core.encode.encode_plan import ACTION_DROP, DecodeMode, EncodePlan, choose_container
@@ -40,6 +74,7 @@ from src.core.evaluation.sample_tuner import TuneTarget
 from src.core.exceptions import DomainInterruptedError, DomainRuntimeError, DomainTimeoutError
 from src.service.analysis_store import AnalysisStore, compute_fingerprint, root_scope_key, scope_matches
 from src.service.encode import encode_reasons as reasons
+from src.service.encode import encode_replace_pending as replace_pending
 from src.service.encode.encode_early_stop import EarlyStopWatch
 from src.service.encode.encode_events import EVENT_LONG_PAUSE, EVENT_STATE, EncodeEvent, EventSink, ProgressRelay
 from src.service.encode.encode_history import EncodeHistory, ItemRow, utc_now_iso
@@ -51,8 +86,9 @@ from src.service.encode.encode_pause import PauseControl
 from src.service.encode.encode_placement import place_result
 from src.service.encode.encode_ports import ProbeFn, ProcessFactory, default_probe, default_process_factory
 from src.service.encode.encode_precise_tune import PreciseQualityTuner
-from src.service.encode.encode_quality_stage import apply_tuning_to_attempt, join_reasons, run_quality_stage
+from src.service.encode.encode_quality_stage import apply_tuning_to_attempt, run_quality_stage
 from src.service.encode.encode_quality_tuner import RetryWatch, tune_and_encode
+from src.service.encode.encode_reasons import join_reasons
 from src.service.encode.encode_tag_io import build_tagged_plan, merge_mp4_output_tags, write_result_tags
 from src.service.encode.encode_trace import (
     BATCH_SCOPE,
@@ -63,12 +99,10 @@ from src.service.encode.encode_trace import (
     identity_of,
     item_start_fields,
     register_content_token,
-    register_item_trace,
     size_text,
     trace,
     trace_batch_end,
     trace_batch_start,
-    trace_replace,
     trace_stage,
 )
 
@@ -87,6 +121,10 @@ RECOVERABLE_ERRORS: tuple[type[Exception], ...] = (
 def _expected_stream_count(plan: EncodePlan) -> int:
     return sum(1 for action in plan.streams if action.action != ACTION_DROP)
 
+
+def _decided(outcome: ItemOutcome, decisions: list[DecisionRecord]) -> ItemOutcome:
+    """항목 결과에 이번 시도의 결정 기록을 붙여 반환"""
+    return dataclasses.replace(outcome, decisions=tuple(decisions))
 
 
 class EncodeRunner:
@@ -334,20 +372,21 @@ class EncodeRunner:
             "state": EncodeState.RUNNING, "started_at": utc_now_iso(), "reason": "",
         })
         try:
+            decisions: list[DecisionRecord] = []
             try:
-                outcome = self._encode_item(batch_id, job)
+                outcome = self._encode_item(batch_id, job, decisions)
             except RECOVERABLE_ERRORS as error:
                 if self._abort.is_set():
                     outcome = ItemOutcome(EncodeState.PENDING)
                 else:
                     logger.warning("인코딩 항목 처리 중 오류: %s (%s)", row.source_path, error)
-                    outcome = ItemOutcome(EncodeState.FAILED, reasons.processing_error(error))
+                    outcome = _decided(ItemOutcome(EncodeState.FAILED, reasons.processing_error(error)), decisions)
             self._finish(batch_id, row, job, outcome)
         finally:
             self._claims.release(job.source_path)
         return False
 
-    def _encode_item(self, batch_id: int, job: EncodeJob) -> ItemOutcome:
+    def _encode_item(self, batch_id: int, job: EncodeJob, decisions: list[DecisionRecord]) -> ItemOutcome:
         source = job.source_path
         self._item_trace(job).start(**item_start_fields(
             path=source, purpose=job.purpose.value, quality=job.quality,
@@ -361,7 +400,8 @@ class EncodeRunner:
         with self._item_trace(job).stage("precheck", check="source_changed") as stage:
             if not self._unchanged(job):
                 stage.add(end="skip", reason=reasons.SOURCE_CHANGED)
-                return ItemOutcome(EncodeState.SKIPPED, reasons.SOURCE_CHANGED)
+                decisions.append(decision(STAGE_PRECHECK, RESULT_SKIP, CAUSE_SOURCE_CHANGED))
+                return _decided(ItemOutcome(EncodeState.SKIPPED, reasons.SOURCE_CHANGED), decisions)
         free_bytes = shutil.disk_usage(os.path.dirname(source)).free
         need_bytes = job.source_size * DISK_SPACE_RATIO
         with self._item_trace(job).stage(
@@ -369,20 +409,28 @@ class EncodeRunner:
         ) as stage:
             if free_bytes < need_bytes:
                 stage.add(end="skip", reason=reasons.NO_DISK_SPACE)
-                return ItemOutcome(EncodeState.SKIPPED, reasons.NO_DISK_SPACE)
+                decisions.append(decision(
+                    STAGE_PRECHECK, RESULT_SKIP, CAUSE_NO_DISK_SPACE,
+                    {"free_bytes": free_bytes, "need_bytes": round(need_bytes)},
+                ))
+                return _decided(ItemOutcome(EncodeState.SKIPPED, reasons.NO_DISK_SPACE), decisions)
         with self._item_trace(job).stage("layout_probe") as stage:
             layout = parse_stream_layout(self._probe(source, LAYOUT_PROBE_ARGS, self._abort))
             primary = layout.primary_video
             stage.add(streams=len(layout.streams), interlace=False if primary is None else primary.is_interlaced)
             if primary is None:
                 stage.add(end="fail", reason=reasons.NO_PRIMARY_VIDEO)
-                return ItemOutcome(EncodeState.FAILED, reasons.NO_PRIMARY_VIDEO)
+                decisions.append(decision(
+                    STAGE_PRECHECK, RESULT_FAIL, CAUSE_NO_PRIMARY_VIDEO, {"streams": len(layout.streams)}
+                ))
+                return _decided(ItemOutcome(EncodeState.FAILED, reasons.NO_PRIMARY_VIDEO), decisions)
             if primary.is_interlaced:
                 stage.add(end="skip", reason=reasons.INTERLACED)
-                return ItemOutcome(EncodeState.SKIPPED, reasons.INTERLACED)
-        planned = self._plan(batch_id, job, layout)
+                decisions.append(decision(STAGE_PRECHECK, RESULT_SKIP, CAUSE_INTERLACED))
+                return _decided(ItemOutcome(EncodeState.SKIPPED, reasons.INTERLACED), decisions)
+        planned = self._plan(batch_id, job, layout, decisions)
         if isinstance(planned, ItemOutcome):
-            return planned
+            return _decided(planned, decisions)
         plan, source_rating = planned
         stage_result = run_quality_stage(
             batch_id=batch_id, job=job, plan=plan, layout=layout, trace=self._item_trace(job),
@@ -394,38 +442,51 @@ class EncodeRunner:
             record_plan=lambda active: self._update(batch_id, source, {"plan_json": job_to_json(active)}),
         )
         if isinstance(stage_result, ItemOutcome):
-            return stage_result
+            decisions.extend(stage_result.decisions)
+            return _decided(stage_result, decisions)
+        decisions.extend(stage_result.decisions)
         job, plan = stage_result.job, stage_result.plan
         if job.purpose in (GatePurpose.TRANSFORM, GatePurpose.KEYFRAME_FIX, GatePurpose.COMPAT):
             # - 변환 우선, 키프레임 교정, 호환 인코딩은 크기를 지키는 것이 목적이 아니므로
             #   결정 33 품질 시험으로 결과가 원본 목표를 넘지 않게 맞춘 뒤 인코딩
             with self._item_trace(job).stage("quality_tune", purpose=job.purpose.value, quality=job.quality) as stage:
+                trial_start = len(decisions)
                 plan, attempt = tune_and_encode(
                     batch_id=batch_id, job=job, plan=plan, layout=layout, ffmpeg_exec=self._ffmpeg,
                     process_factory=self._factory, abort=self._abort, emit=self._emit, build_args=build_sample_ffmpeg_args,
-                    run_main=lambda active, watch: self._encode_with_fallback(batch_id, job, active, sink_override=watch),
+                    run_main=lambda active, watch: self._encode_with_fallback(
+                        batch_id, job, active, sink_override=watch, decisions=decisions),
                     cancel_for_retry=lambda: self._control.cancel_if_running(job.source_path, lambda: None),
                     remove_part=self._remove_part, control=self._control,
                     quality_delta_max=self._settings.protect_cq_delta_max,
                     process_priority=self._settings.process_priority)
                 stage.add(end="cancel" if attempt.cancelled else "ok",
                           chosen=plan.quality, retries=attempt.tune_retry_count)
+                decisions.insert(trial_start, decision(
+                    STAGE_QUALITY_TRIAL,
+                    RESULT_FAIL if attempt.cancelled else RESULT_OK,
+                    CAUSE_QUALITY_TUNED,
+                    {"purpose": job.purpose.value, "quality": plan.quality, "retries": attempt.tune_retry_count},
+                ))
         else:
-            attempt = self._encode_with_fallback(batch_id, job, plan)
+            attempt = self._encode_with_fallback(batch_id, job, plan, decisions=decisions)
         attempt = apply_tuning_to_attempt(attempt, stage_result)
         if attempt.cancelled or self._abort.is_set():
             self._remove_part(plan.part_path)
             return ItemOutcome(EncodeState.PENDING)
         if attempt.early_stop is not None:
             self._remove_part(plan.part_path)
-            return ItemOutcome(EncodeState.DISCARDED, reasons.EARLY_STOP_REASON,
-                               early_stop=attempt.early_stop, sample_predicted_bytes=stage_result.sampled_bytes)
+            return _decided(ItemOutcome(EncodeState.DISCARDED, reasons.EARLY_STOP_REASON,
+                                        early_stop=attempt.early_stop,
+                                        sample_predicted_bytes=stage_result.sampled_bytes), decisions)
         if attempt.failure is not None:
             self._remove_part(plan.part_path)
-            return outcome_with_tuning(attempt.failure, attempt)
-        return self._gate_and_place(job, plan, attempt, source_rating)
+            return _decided(outcome_with_tuning(attempt.failure, attempt), decisions)
+        return _decided(self._gate_and_place(job, plan, attempt, source_rating, decisions), decisions)
 
-    def _plan(self, batch_id: int, job: EncodeJob, layout: StreamLayout) -> tuple[EncodePlan, int | None] | ItemOutcome:
+    def _plan(
+        self, batch_id: int, job: EncodeJob, layout: StreamLayout, decisions: list[DecisionRecord]
+    ) -> tuple[EncodePlan, int | None] | ItemOutcome:
         """결과 경로와 인코딩 계획을 만든다. 같은 이름 건너뜀이나 기록 충돌이면 ItemOutcome을 돌려줌"""
         settings = self._settings
         source = job.source_path
@@ -436,6 +497,7 @@ class EncodeRunner:
         if final is None:
             trace(batch_id, job.filename, "precheck", event=EV_END, check="name_conflict",
                   end="skip", reason=reasons.NAME_EXISTS)
+            decisions.append(decision(STAGE_PRECHECK, RESULT_SKIP, CAUSE_NAME_EXISTS))
             return ItemOutcome(EncodeState.SKIPPED, reasons.NAME_EXISTS)
         archive: str | None = None
         if settings.result_policy == RESULT_POLICY_ARCHIVE:
@@ -443,6 +505,7 @@ class EncodeRunner:
             if os.path.exists(archive):
                 trace(batch_id, job.filename, "precheck", event=EV_END, check="archive",
                       end="fail", archive_path=archive, reason=reasons.ARCHIVE_EXISTS)
+                decisions.append(decision(STAGE_PRECHECK, RESULT_FAIL, CAUSE_ARCHIVE_EXISTS))
                 return ItemOutcome(EncodeState.FAILED, reasons.ARCHIVE_EXISTS)
         part = part_path_of(final)
         if os.path.exists(part):
@@ -450,10 +513,12 @@ class EncodeRunner:
             self._update(batch_id, source, {"output_path": final})
             trace(batch_id, job.filename, "precheck", event=EV_END, check="part_file",
                   end="fail", part_path=part, reason=reasons.PART_LEFT)
+            decisions.append(decision(STAGE_PRECHECK, RESULT_FAIL, CAUSE_PART_LEFT))
             return ItemOutcome(EncodeState.FAILED, reasons.PART_LEFT)
         if not self._claims.claim(source, (final, part)):
             trace(batch_id, job.filename, "precheck", event=EV_END, check="claim",
                   end="skip", output_path=final, reason=reasons.PATH_IN_USE)
+            decisions.append(decision(STAGE_PRECHECK, RESULT_SKIP, CAUSE_PATH_IN_USE))
             return ItemOutcome(EncodeState.SKIPPED, reasons.PATH_IN_USE)
         trace(batch_id, job.filename, "precheck", event=EV_END, check="output_path",
               end="ok", output_path=final, container=container, archive_path=archive)
@@ -493,24 +558,44 @@ class EncodeRunner:
             return final
 
     def _encode_with_fallback(
-        self, batch_id: int, job: EncodeJob, plan: EncodePlan, *, sink_override: RetryWatch | None = None
+        self,
+        batch_id: int,
+        job: EncodeJob,
+        plan: EncodePlan,
+        *,
+        sink_override: RetryWatch | None = None,
+        decisions: list[DecisionRecord] | None = None,
     ) -> EncodeAttempt:
         """인코딩을 실행하고, 하드웨어 디코딩 실패는 CPU 디코딩으로 한 번 더 시도(결정 14)"""
+        decisions = decisions if decisions is not None else []
+        margin = self._settings.early_stop_margin
         first = self._run_ffmpeg(batch_id, job, plan, sink_override=sink_override)
         early = self._take_early_stop(job.source_path)
         if early is not None:
             # - 중단 요청이 수락됐어도 종료 코드 0이면 결과가 완성된 것이므로 일반 사후 게이트로 보냄
-            return EncodeAttempt() if first.returncode == 0 else EncodeAttempt(early_stop=early)
+            if first.returncode == 0:
+                decisions.append(decision(DECISION_MAIN_ENCODE, RESULT_OK))
+                return EncodeAttempt()
+            decisions.append(main_encode_early_stop(early, margin))
+            return EncodeAttempt(early_stop=early)
         if first.cancelled:
             return EncodeAttempt(cancelled=True)
         if first.returncode == 0:
+            decisions.append(decision(DECISION_MAIN_ENCODE, RESULT_OK))
             return EncodeAttempt()
         hw_source = plan.source_codec.lower() in HW_DECODE_SOURCE_CODECS
+        first_code = first.returncode if first.returncode is not None else -1
         if not (hw_source and plan.decode_mode is DecodeMode.AUTO) or self._abort.is_set():
+            decisions.append(decision(
+                DECISION_MAIN_ENCODE, RESULT_FAIL, CAUSE_ENCODE_FAILED,
+                {"returncode": first_code, "decode_retry": False},
+            ))
             return EncodeAttempt(failure=ItemOutcome(
                 EncodeState.FAILED, reasons.encode_failed(first.returncode), "\n".join(first.stderr_tail),
             ))
         self._remove_part(plan.part_path)
+        decisions.append(decision(DECISION_MAIN_ENCODE, RESULT_RETRY, CAUSE_DECODE_FALLBACK,
+                                  {"first_returncode": first_code}))
         trace(batch_id, job.filename, "decode_fallback", event=EV_END, end="retry",
               source_codec=plan.source_codec, first_code=first.returncode)
         retry = self._run_ffmpeg(
@@ -519,13 +604,21 @@ class EncodeRunner:
         early = self._take_early_stop(job.source_path)
         if early is not None:
             # - CPU 재시도도 첫 시도와 같은 규칙으로: 종료 코드 0이면 결과가 완성된 것이므로 일반 사후 게이트로 보냄
-            return EncodeAttempt(decode_retry=True) if retry.returncode == 0 else EncodeAttempt(
-                decode_retry=True, early_stop=early
-            )
+            if retry.returncode == 0:
+                decisions.append(decision(DECISION_MAIN_ENCODE, RESULT_OK))
+                return EncodeAttempt(decode_retry=True)
+            decisions.append(main_encode_early_stop(early, margin))
+            return EncodeAttempt(decode_retry=True, early_stop=early)
         if retry.cancelled:
             return EncodeAttempt(cancelled=True)
         if retry.returncode == 0:
+            decisions.append(decision(DECISION_MAIN_ENCODE, RESULT_OK))
             return EncodeAttempt(decode_retry=True)
+        retry_code = retry.returncode if retry.returncode is not None else -1
+        decisions.append(decision(
+            DECISION_MAIN_ENCODE, RESULT_FAIL, CAUSE_ENCODE_FAILED,
+            {"returncode": retry_code, "decode_retry": True},
+        ))
         return EncodeAttempt(
             decode_retry=True,
             failure=ItemOutcome(EncodeState.FAILED, reasons.encode_retry_failed(retry.returncode),
@@ -572,9 +665,15 @@ class EncodeRunner:
             self._control.release(key)
 
     def _gate_and_place(
-        self, job: EncodeJob, plan: EncodePlan, attempt: EncodeAttempt, source_rating: int | None = None
+        self,
+        job: EncodeJob,
+        plan: EncodePlan,
+        attempt: EncodeAttempt,
+        source_rating: int | None = None,
+        decisions: list[DecisionRecord] | None = None,
     ) -> ItemOutcome:
         """사후 게이트를 통과하면 배치하고, 아니면 결과를 지우고 판정에 맞는 상태를 돌려줌"""
+        records = decisions if decisions is not None else []
         part = plan.part_path
         try:
             with self._item_trace(job).stage("tag_write") as stage:
@@ -583,6 +682,7 @@ class EncodeRunner:
         except RECOVERABLE_ERRORS as error:
             logger.warning("결과 태그 기록 실패: %s (%s)", part, error)
             self._remove_part(part)
+            records.append(decision(STAGE_POST_CHECK, RESULT_FAIL, CAUSE_TAG_WRITE_FAILED))
             return ItemOutcome(EncodeState.FAILED, reasons.tag_write_failed(error), decode_retry=attempt.decode_retry)
         with self._item_trace(job).stage("output_probe", container=plan.container) as stage:
             output = self._probe_output(part, plan.container)
@@ -604,6 +704,10 @@ class EncodeRunner:
               ratio=output_bytes / job.source_size if job.source_size else None,
               streams=None if output is None else output.stream_count,
               expected=_expected_stream_count(plan), tag_exempt=tag_exempt)
+        records.append(decision(STAGE_POST_CHECK, gate_result(verdict), verdict.value, gate_values(
+            source_size=job.source_size, output_bytes=output_bytes,
+            stream_count=None if output is None else output.stream_count,
+            expected_streams=_expected_stream_count(plan), tag_exempt=tag_exempt)))
         if verdict is GateVerdict.PASS:
             # - 태그 미기록 안내와 품질값 조정 사유를 함께 남겨, 한쪽 문구가 다른 쪽을 지우지 않게 함
             done_reason = join_reasons(attempt.tuning_reason, tag_notice)
@@ -613,13 +717,14 @@ class EncodeRunner:
             surge = self._transform_surge_reason(job, output_bytes)
             if surge is not None:
                 return outcome_with_tuning(
-                    self._place(job, plan, attempt.decode_retry, join_reasons(done_reason, surge)), attempt)
-            return outcome_with_tuning(self._place(job, plan, attempt.decode_retry, done_reason), attempt)
+                    self._place(job, plan, attempt.decode_retry, join_reasons(done_reason, surge), records), attempt)
+            return outcome_with_tuning(self._place(job, plan, attempt.decode_retry, done_reason, records), attempt)
         if verdict is GateVerdict.PASS_SURGE:
             # - 원본 교체는 결과가 상한을 넘었으므로 원본을 건드리지 않고 교체 대기로 남겨 사용자가 판단하게 함
             #   (강제 교체는 기존 교체 대기 재시도 경로를 그대로 씀)
             surge_reason = reasons.transform_surge_reason(output_bytes, job.source_size)
             if self._settings.result_policy == RESULT_POLICY_REPLACE:
+                records.append(decision(STAGE_PLACEMENT, RESULT_PENDING, CAUSE_TRANSFORM_SURGE))
                 return outcome_with_tuning(ItemOutcome(
                     EncodeState.REPLACE_PENDING,
                     surge_reason,
@@ -629,7 +734,7 @@ class EncodeRunner:
             # - 급증 사유를 앞에 두어 `is_transform_surge_reason`(접두사 판정)이 다른 사유가 붙어도 참이 되게 함
             reason = join_reasons(
                 surge_reason, plan.downgrade_reason, attempt.tuning_reason, tag_notice)
-            return outcome_with_tuning(self._place(job, plan, attempt.decode_retry, reason), attempt)
+            return outcome_with_tuning(self._place(job, plan, attempt.decode_retry, reason, records), attempt)
         self._remove_part(part)
         state, reason = reasons.gate_failure(verdict)
         # - 폐기 항목은 지운 결과 크기를 기록해 원본보다 얼마나 컸는지 결과 목록에 보임
@@ -657,17 +762,21 @@ class EncodeRunner:
             logger.warning("결과 파일 검사 실패: %s (%s)", part, error)
             return None
 
-    def _place(self, job: EncodeJob, plan: EncodePlan, decode_retry: bool, reason: str = "") -> ItemOutcome:
+    def _place(
+        self, job: EncodeJob, plan: EncodePlan, decode_retry: bool, reason: str, decisions: list[DecisionRecord]
+    ) -> ItemOutcome:
         with self._item_trace(job).stage("placement", target=plan.output_path) as stage:
             try:
                 self._move_into_place(job, plan.part_path, plan.output_path)
             except OSError as error:
                 stage.add(end="fail", reason=reasons.replace_pending(error))
+                decisions.append(decision(STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING))
                 return ItemOutcome(EncodeState.REPLACE_PENDING, reasons.replace_pending(error), decode_retry=decode_retry)
             record_done_output(
                 self._output_history, output_path=plan.output_path, encoder=plan.encoder,
                 quality=plan.quality, tag_mode=plan.tag_mode, tag_name=plan.tag_name)
             output_size = os.path.getsize(plan.output_path)
+        decisions.append(decision(STAGE_PLACEMENT, RESULT_OK, CAUSE_PLACED))
         return ItemOutcome(EncodeState.DONE, reason=reason, decode_retry=decode_retry, output_size=output_size)
 
     def _move_into_place(self, job: EncodeJob, part: str, final: str) -> None:
@@ -680,125 +789,36 @@ class EncodeRunner:
     def retry_replace_pending(
         self, batch_id: int, only_source: str | None = None, *, automatic: bool = False
     ) -> None:
-        """교체 대기 항목을 한 번 더 배치. 여전히 실패하면 사유만 갱신하고 대기 상태를 유지
-
-        - only_source를 주면 그 원본 경로의 항목만 다시 배치(결과 목록의 행 단위 재시도)
-        - 크기 급증으로 보류한 항목은 배치 끝 자동 재시도에서만 건너뛰어, 사용자가 다시 시도를 고르면 교체함
-        - 완료하면 `_finish`와 같이 인코딩 지정을 해제해 교체된 결과에 지정이 남지 않게 함
-        """
-        try:
-            for row in self._history.list_items(batch_id):
-                if row.state is not EncodeState.REPLACE_PENDING or row.output_path is None:
-                    continue
-                if only_source is not None and row.source_path != only_source:
-                    continue
-                if automatic and reasons.is_transform_surge_reason(row.reason):
-                    continue
-                job = job_from_json(row.plan_json)
-                register_item_trace(batch_id, row.source_path, job.filename, job.source_size)
-                try:
-                    self._move_into_place(job, row.part_path or "", row.output_path)
-                except OSError as error:
-                    failure = reasons.replace_pending_after_retry(row.reason, error)
-                    self._update(batch_id, row.source_path, {"reason": failure})
-                    trace_replace(batch_id, row.source_path, action="retry", end="fail", reason=failure)
-                    continue
-                # - 급증 보류 항목은 사용자가 교체를 골랐으므로 완료 사유에 급증 표식을 유지해 주의 배지와 사유를 남김
-                done_reason = reasons.replaced_designated(row.reason) if reasons.is_transform_surge_reason(row.reason) else ""
-                done = {"state": EncodeState.DONE, "reason": done_reason, "part_path": None, "ended_at": utc_now_iso(), "output_size": os.path.getsize(row.output_path)}
-                self._update(batch_id, row.source_path, done)
-                record_done_output(
-                    self._output_history, output_path=row.output_path, encoder=self._settings.encoder,
-                    quality=row.tuned_quality if row.tuned_quality is not None else job.quality,
-                    tag_mode=self._settings.encode_tag_mode, tag_name=self._settings.encode_tag_name)
-                self._forget_analysis_row(job)
-                self._clear_encode_designation(job)
-                trace_replace(batch_id, row.source_path, action="retry", end="ok")
-        finally:
-            if self._owns_output_history:
-                self._output_history.close()
+        """교체 대기 항목을 한 번 더 배치(실행은 encode_replace_pending에 위임)"""
+        replace_pending.retry_replace_pending(
+            self._replace_pending_deps(), batch_id, only_source, automatic=automatic
+        )
 
     def forfeit_replace_pending(self, batch_id: int, source_path: str) -> bool:
-        """교체 대기 항목을 실패로 바꿔 더 시도하지 않음. 원본과 결과 임시 파일은 그대로 둬 둘 다 남김
+        """교체 대기 항목을 실패로 바꿔 더 시도하지 않음(실행은 encode_replace_pending에 위임)"""
+        return replace_pending.forfeit_replace_pending(self._replace_pending_deps(), batch_id, source_path)
 
-        - 교체 대기가 아니면 바꾸지 않고 거짓을 돌려줌
-        """
-        row = self._history.get_item(batch_id, source_path)
-        if row is None or row.state is not EncodeState.REPLACE_PENDING:
-            return False
-        job = job_from_json(row.plan_json)
-        register_item_trace(batch_id, source_path, job.filename, job.source_size)
-        self._update(batch_id, source_path, {
-            "state": EncodeState.FAILED, "reason": reasons.REPLACE_FORFEITED, "ended_at": utc_now_iso(),
-        })
-        trace_replace(batch_id, source_path, action="forfeit", end="ok")
-        return True
+    def _replace_pending_deps(self) -> replace_pending.ReplacePendingContext:
+        """교체 대기 처리에 넘길 실행기 의존성 묶음"""
+        return replace_pending.ReplacePendingContext(
+            history=self._history,
+            settings=self._settings,
+            output_history=self._output_history,
+            owns_output_history=self._owns_output_history,
+            move_into_place=self._move_into_place,
+            update=self._update,
+            forget_analysis_row=self._forget_analysis_row,
+            clear_encode_designation=self._clear_encode_designation,
+            remove_part=self._remove_part,
+        )
 
     def replace_designated_pending(self, batch_id: int, source_path: str) -> bool:
-        """사용자가 그대로 교체를 고른 교체 대기 항목을 배치하고 완료로 둠
-
-        - 급증 상한 초과 항목이므로 완료 사유에 급증 표식을 유지해 재처리 방지 표식이 남게 함
-        - 교체 대기가 아니면 바꾸지 않고 거짓을 돌려줌
-        - 완료 뒤에는 `_finish`와 같이 인코딩 지정을 해제하고, 이 실행기가 연 결과 이력 연결을 닫음
-        """
-        row = self._history.get_item(batch_id, source_path)
-        if row is None or row.state is not EncodeState.REPLACE_PENDING or row.output_path is None:
-            return False
-        job = job_from_json(row.plan_json)
-        register_item_trace(batch_id, source_path, job.filename, job.source_size)
-        try:
-            self._move_into_place(job, row.part_path or "", row.output_path)
-        except OSError as error:
-            failure = reasons.replace_pending_after_retry(row.reason, error)
-            self._update(batch_id, row.source_path, {"reason": failure})
-            trace_replace(batch_id, row.source_path, action="designated", end="fail", reason=failure)
-            return False
-        done = {
-            "state": EncodeState.DONE,
-            "reason": reasons.replaced_designated(row.reason),
-            "part_path": None,
-            "ended_at": utc_now_iso(),
-            "output_size": os.path.getsize(row.output_path),
-        }
-        self._update(batch_id, row.source_path, done)
-        try:
-            record_done_output(
-                self._output_history, output_path=row.output_path, encoder=self._settings.encoder,
-                quality=row.tuned_quality if row.tuned_quality is not None else job.quality,
-                tag_mode=self._settings.encode_tag_mode, tag_name=self._settings.encode_tag_name)
-        finally:
-            if self._owns_output_history:
-                self._output_history.close_output_history()
-        self._forget_analysis_row(job)
-        self._clear_encode_designation(job)
-        trace_replace(batch_id, source_path, action="designated", end="ok")
-        return True
+        """사용자가 그대로 교체를 고른 교체 대기 항목을 배치(실행은 encode_replace_pending에 위임)"""
+        return replace_pending.replace_designated_pending(self._replace_pending_deps(), batch_id, source_path)
 
     def discard_replace_pending(self, batch_id: int, source_path: str) -> tuple[bool, str]:
-        """사용자가 폐기를 고른 교체 대기 항목의 임시 결과를 지우고 폐기로 둠. 원본은 그대로
-
-        - 되돌릴 수 없는 동작이므로 호출자가 먼저 사용자 확인을 받음
-        - 교체 대기가 아니면 바꾸지 않고 (거짓, 빈 문구)를 돌려줌
-        - 화면의 슬롯에서 바로 불리므로 임시 파일을 지우지 못해도 예외를 올리지 않고 사유 문구를 돌려줌
-        """
-        row = self._history.get_item(batch_id, source_path)
-        if row is None or row.state is not EncodeState.REPLACE_PENDING:
-            return False, ""
-        job = job_from_json(row.plan_json)
-        register_item_trace(batch_id, source_path, job.filename, job.source_size)
-        try:
-            self._remove_part(row.part_path or "")
-        except OSError as error:
-            logger.warning("임시 결과 파일을 지우지 못했습니다: %s (%s)", row.part_path, error)
-            trace_replace(batch_id, source_path, action="discard", end="fail",
-                          reason=reasons.discard_failed(error))
-            return False, reasons.discard_failed(error)
-        self._update(batch_id, source_path, {
-            "state": EncodeState.DISCARDED, "reason": reasons.DISCARDED_BY_USER, "part_path": None,
-            "ended_at": utc_now_iso(),
-        })
-        trace_replace(batch_id, source_path, action="discard", end="ok")
-        return True, ""
+        """사용자가 폐기를 고른 교체 대기 항목의 임시 결과를 지움(실행은 encode_replace_pending에 위임)"""
+        return replace_pending.discard_replace_pending(self._replace_pending_deps(), batch_id, source_path)
 
     def _finish(self, batch_id: int, row: ItemRow, job: EncodeJob, outcome: ItemOutcome) -> None:
         self._history.update_item(batch_id, row.source_path, build_finish_fields(outcome, utc_now_iso()))

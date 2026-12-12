@@ -1,0 +1,229 @@
+"""교체 대기 처리(encode_replace_pending) 단위 테스트: 재시도, 그대로 교체, 포기, 폐기
+
+- 실제 인코딩 없이 가짜 기록과 콜백으로 각 분기와 정리 호출을 확인
+"""
+
+import os
+import tempfile
+import unittest
+from collections.abc import Mapping
+from typing import cast
+from unittest import mock
+
+from src.core.encode.encode_gate import GatePurpose
+from src.core.encode.encode_state import EncodeState
+from src.service.encode import encode_reasons as reasons
+from src.service.encode.encode_history import EncodeHistory, ItemRow
+from src.service.encode.encode_job import EncodeJob, EncodeSettings, job_to_json
+from src.service.encode.encode_output_history import EncodeOutputHistory
+from src.service.encode.encode_replace_pending import (
+    ReplacePendingContext,
+    discard_replace_pending,
+    forfeit_replace_pending,
+    replace_designated_pending,
+    retry_replace_pending,
+)
+
+_ROOT: str = "root"
+_PATH: str = "root/clip.mp4"
+_PART: str = "root/clip.mp4.part"
+
+
+def _job() -> EncodeJob:
+    return EncodeJob(
+        filename="clip.mp4",
+        root_dir=_ROOT,
+        source_path=_PATH,
+        source_size=1000,
+        source_mtime_ns=1,
+        source_duration_sec=10.0,
+        source_ext="mp4",
+        fps=30.0,
+        quality=22.0,
+        purpose=GatePurpose.SAVING,
+        output_size=None,
+        scale_filter=None,
+        maxrate_kbps=None,
+    )
+
+
+def _row(
+    *,
+    state: EncodeState = EncodeState.REPLACE_PENDING,
+    output_path: str | None = "root/out/clip.mp4",
+    reason: str = "",
+) -> ItemRow:
+    return ItemRow(
+        batch_id=1,
+        source_path=_PATH,
+        source_size=1000,
+        source_mtime_ns=1,
+        plan_json=job_to_json(_job()),
+        state=state,
+        reason=reason,
+        part_path=_PART,
+        output_path=output_path,
+        archive_path=None,
+        started_at=None,
+        ended_at=None,
+        output_size=None,
+        decode_retry=False,
+        stderr_tail="",
+    )
+
+
+class _FakeHistory:
+    """메모리 위의 항목 기록. 갱신 필드를 순서대로 기록"""
+
+    def __init__(self, rows: list[ItemRow]) -> None:
+        self.rows: list[ItemRow] = rows
+        self.updates: list[tuple[str, dict[str, object]]] = []
+
+    def list_items(self, batch_id: int) -> list[ItemRow]:
+        return list(self.rows)
+
+    def get_item(self, batch_id: int, source_path: str) -> ItemRow | None:
+        return next((row for row in self.rows if row.source_path == source_path), None)
+
+    def update_item(self, batch_id: int, source_path: str, fields: Mapping[str, object]) -> None:
+        self.updates.append((source_path, dict(fields)))
+
+
+def _ctx(
+    history: _FakeHistory,
+    *,
+    output_history: mock.Mock | None = None,
+    owns_output_history: bool = True,
+    move_into_place: mock.Mock | None = None,
+    remove_part: mock.Mock | None = None,
+    forget_analysis_row: mock.Mock | None = None,
+    clear_encode_designation: mock.Mock | None = None,
+) -> ReplacePendingContext:
+    return ReplacePendingContext(
+        history=cast("EncodeHistory", history),
+        settings=cast(
+            "EncodeSettings",
+            mock.Mock(encoder="libx264", encode_tag_mode="visible", encode_tag_name="tag"),
+        ),
+        output_history=cast("EncodeOutputHistory", output_history or mock.Mock()),
+        owns_output_history=owns_output_history,
+        move_into_place=move_into_place or mock.Mock(),
+        update=history.update_item,
+        forget_analysis_row=forget_analysis_row or mock.Mock(),
+        clear_encode_designation=clear_encode_designation or mock.Mock(),
+        remove_part=remove_part or mock.Mock(),
+    )
+
+
+class TestReplacePending(unittest.TestCase):
+    """교체 대기 네 동작의 성공, 분기와 정리 호출을 확인"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.output_path = os.path.join(self._tmp.name, "clip.mp4")
+        with open(self.output_path, "wb") as handle:
+            handle.write(b"r" * 40)
+
+    def test_retry_success_marks_done_and_cleans_up(self) -> None:
+        """재시도가 배치에 성공하면 완료로 두고 결과 이력, 분석 캐시, 인코딩 지정을 정리"""
+        history = _FakeHistory([_row(output_path=self.output_path)])
+        output_history = mock.Mock()
+        move = mock.Mock()
+        forget = mock.Mock()
+        clear = mock.Mock()
+        ctx = _ctx(
+            history, output_history=output_history, move_into_place=move,
+            forget_analysis_row=forget, clear_encode_designation=clear,
+        )
+        retry_replace_pending(ctx, 1)
+        move.assert_called_once()
+        _, fields = history.updates[0]
+        self.assertEqual(fields["state"], EncodeState.DONE)
+        self.assertIsNone(fields["part_path"])
+        self.assertEqual(fields["output_size"], 40)
+        output_history.close.assert_called_once_with()
+        forget.assert_called_once()
+        clear.assert_called_once()
+
+    def test_retry_automatic_skips_surge_held_item(self) -> None:
+        """배치 끝 자동 재시도는 급증 보류 항목을 건너뛰어 사용자 판단을 기다림"""
+        surge = reasons.transform_surge_reason(2000, 1000)
+        history = _FakeHistory([_row(output_path=self.output_path, reason=surge)])
+        move = mock.Mock()
+        ctx = _ctx(history, move_into_place=move)
+        retry_replace_pending(ctx, 1, automatic=True)
+        move.assert_not_called()
+        self.assertEqual(history.updates, [])
+
+    def test_retry_failure_updates_reason_and_keeps_pending(self) -> None:
+        """재시도가 여전히 실패하면 상태를 바꾸지 않고 사유만 갱신"""
+        history = _FakeHistory([_row(output_path=self.output_path)])
+        move = mock.Mock(side_effect=OSError("공유 위반"))
+        output_history = mock.Mock()
+        ctx = _ctx(history, output_history=output_history, move_into_place=move)
+        retry_replace_pending(ctx, 1)
+        _, fields = history.updates[0]
+        self.assertNotIn("state", fields)
+        self.assertIn("reason", fields)
+        output_history.close.assert_called_once_with()
+
+    def test_forfeit_turns_pending_into_failed(self) -> None:
+        """포기는 교체 대기 항목을 실패로 바꾸고, 교체 대기가 아니면 거짓을 돌려줌"""
+        history = _FakeHistory([_row()])
+        ctx = _ctx(history)
+        self.assertTrue(forfeit_replace_pending(ctx, 1, _PATH))
+        _, fields = history.updates[0]
+        self.assertEqual(fields["state"], EncodeState.FAILED)
+        self.assertEqual(fields["reason"], reasons.REPLACE_FORFEITED)
+        self.assertFalse(forfeit_replace_pending(ctx, 1, "root/other.mp4"))
+
+    def test_replace_designated_success_places_and_closes(self) -> None:
+        """그대로 교체는 결과를 배치하고 완료로 두며 결과 이력 연결을 닫음"""
+        history = _FakeHistory([_row(output_path=self.output_path, reason=reasons.transform_surge_reason(2000, 1000))])
+        output_history = mock.Mock()
+        move = mock.Mock()
+        ctx = _ctx(history, output_history=output_history, move_into_place=move)
+        self.assertTrue(replace_designated_pending(ctx, 1, _PATH))
+        move.assert_called_once()
+        _, fields = history.updates[0]
+        self.assertEqual(fields["state"], EncodeState.DONE)
+        self.assertIn("reason", fields)
+        output_history.close_output_history.assert_called_once_with()
+
+    def test_replace_designated_failure_keeps_pending(self) -> None:
+        """그대로 교체가 실패하면 사유만 갱신하고 거짓을 돌려줌"""
+        history = _FakeHistory([_row(output_path=self.output_path)])
+        move = mock.Mock(side_effect=OSError("공유 위반"))
+        ctx = _ctx(history, move_into_place=move)
+        self.assertFalse(replace_designated_pending(ctx, 1, _PATH))
+        _, fields = history.updates[0]
+        self.assertNotIn("state", fields)
+        self.assertIn("reason", fields)
+
+    def test_discard_success_marks_discarded(self) -> None:
+        """폐기는 임시 결과를 지우고 폐기로 두며, 교체 대기가 아니면 (거짓, 빈 문구)를 돌려줌"""
+        history = _FakeHistory([_row()])
+        remove = mock.Mock()
+        ctx = _ctx(history, remove_part=remove)
+        self.assertEqual(discard_replace_pending(ctx, 1, _PATH), (True, ""))
+        remove.assert_called_once_with(_PART)
+        _, fields = history.updates[0]
+        self.assertEqual(fields["state"], EncodeState.DISCARDED)
+        self.assertEqual(fields["reason"], reasons.DISCARDED_BY_USER)
+        self.assertEqual(discard_replace_pending(ctx, 1, "root/other.mp4"), (False, ""))
+
+    def test_discard_remove_failure_keeps_pending(self) -> None:
+        """임시 파일을 지우지 못하면 예외를 올리지 않고 실패 사유를 돌려줌"""
+        history = _FakeHistory([_row()])
+        remove = mock.Mock(side_effect=OSError("공유 위반"))
+        ctx = _ctx(history, remove_part=remove)
+        changed, failure = discard_replace_pending(ctx, 1, _PATH)
+        self.assertFalse(changed)
+        self.assertIn("공유 위반", failure)
+        self.assertEqual(history.updates, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
+

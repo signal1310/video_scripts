@@ -12,6 +12,23 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
+from src.core.encode.encode_decision import (
+    CAUSE_SIZE_EXCEEDS,
+    CAUSE_SIZE_INCOMPLETE,
+    CAUSE_SIZE_OK,
+    METRIC_NONE,
+    METRIC_SSIM,
+    METRIC_VMAF,
+    RESULT_DISCARD,
+    RESULT_FAIL,
+    RESULT_OK,
+    RESULT_SKIP,
+    STAGE_QUALITY_TRIAL,
+    STAGE_SIZE_TRIAL,
+    DecisionRecord,
+    DecisionValue,
+    decision,
+)
 from src.core.encode.encode_gate import GatePurpose
 from src.core.encode.encode_plan import EncodePlan
 from src.core.encode.encode_state import EncodeState
@@ -29,7 +46,7 @@ from src.service.encode.encode_precise_tune import (
     PreciseTuneOutcome,
     replace_downscale_with_original,
 )
-from src.service.encode.encode_reasons import SAMPLE_PREDICT_REASON
+from src.service.encode.encode_reasons import SAMPLE_PREDICT_REASON, join_reasons
 from src.service.encode.encode_sample_predict import SampleSizePrediction, predict_saving_size
 from src.service.encode.encode_trace import ItemTrace
 
@@ -48,14 +65,9 @@ class PreciseTuner(Protocol):
 TunerProvider = Callable[[], PreciseTuner]
 
 
-def join_reasons(*reasons: str) -> str:
-    """결과 사유 줄에 남길 문구를 빈 값 없이 이어 붙임"""
-    return " / ".join(reason for reason in reasons if reason)
-
-
 @dataclass(frozen=True, slots=True)
 class QualityStageResult:
-    """화질 결정 단계를 통과한 작업과 계획, 완료 결과에 반영할 품질값
+    """화질 결정 단계를 통과한 작업과 계획, 완료 결과에 반영할 품질값, 결정 기록
 
     - sampled_bytes는 예측이 성공 구간을 모두 채웠을 때의 예측 전체 크기
     - base_quality는 사전 예측 조정 전 작업 품질값이며, 조정 사유 줄의 시작 값
@@ -63,12 +75,12 @@ class QualityStageResult:
 
     job: EncodeJob
     plan: EncodePlan
+    base_quality: float
     sampled_bytes: int | None = None
     adjusted_quality: float | None = None
     precise_quality: float | None = None
     precise_reason: str = ""
-    base_quality: float = 0.0
-
+    decisions: tuple[DecisionRecord, ...] = ()
 
 
 def run_quality_stage(
@@ -95,6 +107,7 @@ def run_quality_stage(
     - 폐기 기준을 넘은 절약 목적 항목은 샘플 예측 크기를 담은 폐기 결과를 돌려줌
     """
     source = job.source_path
+    decisions: list[DecisionRecord] = []
     sampled_bytes: int | None = None
     adjusted_quality: float | None = None
     precise_quality: float | None = None
@@ -111,6 +124,7 @@ def run_quality_stage(
             stage.add(adopted=tuned.adopted_quality, previous=tuned.previous_quality,
                       decision=tuned.decision, probes=len(tuned.result.probes),
                       converged=tuned.result.converged, reason=tuned.reason)
+            decisions.append(_quality_trial_record(tuned))
             precise_previous = tuned.previous_quality
             if tuned.adopted_quality != tuned.previous_quality:
                 # - 정밀 결정이 고른 값은 이어지는 사전 예측과 본 인코딩에 그대로 씀
@@ -136,15 +150,16 @@ def run_quality_stage(
                 record_plan(job)
     if job.purpose is GatePurpose.SAVING:
         with trace.stage("size_predict") as stage:
-            prediction = _predict(
-                batch_id=batch_id, job=job, plan=plan, layout=layout,
-                ffmpeg_exec=ffmpeg_exec, process_factory=process_factory, abort=abort,
+            prediction = predict_saving_size(
+                batch_id=batch_id, job=job, plan=plan, layout=layout, ffmpeg_exec=ffmpeg_exec,
+                process_factory=process_factory, abort=abort, build_args=build_sample_ffmpeg_args,
                 control=control, emit=emit, discard_factor=discard_factor,
                 delta_max=delta_max, process_priority=process_priority,
             )
             if prediction is None:
                 stage.add(end="cancel")
                 return ItemOutcome(EncodeState.PENDING)
+            decisions.append(_size_trial_record(prediction, job.quality, discard_factor))
             stage.add(segments=prediction.succeeded_segments, total_segments=prediction.total_segments,
                       predicted_bytes=prediction.predicted_total_bytes,
                       ratio=prediction.predicted_total_bytes / job.source_size if job.source_size else None,
@@ -155,7 +170,8 @@ def run_quality_stage(
             if prediction.exceeds_original:
                 stage.add(end="skip", reason=SAMPLE_PREDICT_REASON)
                 return ItemOutcome(
-                    EncodeState.DISCARDED, SAMPLE_PREDICT_REASON, sample_predicted_bytes=sampled_bytes
+                    EncodeState.DISCARDED, SAMPLE_PREDICT_REASON,
+                    sample_predicted_bytes=sampled_bytes, decisions=tuple(decisions),
                 )
             pre_adjust_quality = job.quality
             if prediction.adjusted_quality is not None:
@@ -177,35 +193,65 @@ def run_quality_stage(
     return QualityStageResult(
         job=job,
         plan=plan,
+        base_quality=base_quality,
         sampled_bytes=sampled_bytes,
         adjusted_quality=adjusted_quality,
         precise_quality=precise_quality,
         precise_reason=precise_reason,
-        base_quality=base_quality,
+        decisions=tuple(decisions),
     )
 
 
-def _predict(
-    *,
-    batch_id: int,
-    job: EncodeJob,
-    plan: EncodePlan,
-    layout: StreamLayout,
-    ffmpeg_exec: str,
-    process_factory: ProcessFactory,
-    abort: threading.Event,
-    control: PauseControl,
-    emit: EventSink,
-    discard_factor: float,
-    delta_max: float,
-    process_priority: str | None,
-) -> SampleSizePrediction | None:
-    """절약 목적 크기 예측을 서비스 진입점에 넘김. 취소되면 None"""
-    return predict_saving_size(
-        batch_id=batch_id, job=job, plan=plan, layout=layout, ffmpeg_exec=ffmpeg_exec,
-        process_factory=process_factory, abort=abort, build_args=build_sample_ffmpeg_args,
-        control=control, emit=emit, discard_factor=discard_factor,
-        delta_max=delta_max, process_priority=process_priority)
+def _quality_trial_record(tuned: PreciseTuneOutcome) -> DecisionRecord:
+    """정밀 결정 결과를 화질 시험 기록으로 바꿈. 프로브 수와 수렴 여부, 쓴 지표와 최고 점수, 축소 판정을 담음"""
+    best = tuned.result.best_probe
+    values: dict[str, DecisionValue] = {
+        "previous_quality": tuned.previous_quality,
+        "adopted_quality": tuned.adopted_quality,
+        "probes": len(tuned.result.probes),
+        "converged": tuned.result.converged,
+        "metric": METRIC_NONE,
+    }
+    if best is not None and best.vmaf is not None:
+        values["metric"] = METRIC_VMAF
+        values["best_vmaf"] = best.vmaf
+    elif best is not None and best.ssim is not None:
+        values["metric"] = METRIC_SSIM
+        values["best_ssim"] = best.ssim
+    if tuned.decision:
+        values["downscale"] = tuned.decision
+    return decision(
+        STAGE_QUALITY_TRIAL, RESULT_OK if tuned.result.converged else RESULT_FAIL, tuned.result.reason, values
+    )
+
+
+def _size_trial_record(
+    prediction: SampleSizePrediction, quality_before: float, discard_factor: float
+) -> DecisionRecord:
+    """사전 크기 예측 결과를 크기 시험 기록으로 바꿈
+
+    - 성공 구간이 모자란 예측은 자체 원인 코드로 남겨 판단 근거가 부족했음을 밝힘
+    - 성공 구간을 모두 채운 예측만 전체 크기와 원본 대비 배수를 담고, 불완전 예측은 재지 않은 값을 빼 둠
+    - 폐기 배수와 조정 전후 품질값을 담음
+    """
+    complete = prediction.total_segments > 0 and prediction.succeeded_segments == prediction.total_segments
+    values: dict[str, DecisionValue] = {
+        "succeeded_segments": prediction.succeeded_segments,
+        "total_segments": prediction.total_segments,
+        "discard_factor": discard_factor,
+        "quality_before": quality_before,
+    }
+    if complete:
+        values["predicted_bytes"] = prediction.predicted_total_bytes
+        if prediction.source_size_bytes > 0:
+            values["ratio"] = prediction.predicted_total_bytes / prediction.source_size_bytes
+    if prediction.adjusted_quality is not None:
+        values["quality_after"] = prediction.adjusted_quality
+    if not complete:
+        return decision(STAGE_SIZE_TRIAL, RESULT_SKIP, CAUSE_SIZE_INCOMPLETE, values)
+    if prediction.exceeds_original:
+        return decision(STAGE_SIZE_TRIAL, RESULT_DISCARD, CAUSE_SIZE_EXCEEDS, values)
+    return decision(STAGE_SIZE_TRIAL, RESULT_OK, CAUSE_SIZE_OK, values)
 
 
 def apply_tuning_to_attempt(attempt: EncodeAttempt, stage: QualityStageResult) -> EncodeAttempt:

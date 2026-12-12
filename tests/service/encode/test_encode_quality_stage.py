@@ -12,9 +12,11 @@ import unittest
 from unittest import mock
 
 from src.core.config import CONTAINER_POLICY_MP4
+from src.core.encode.encode_decision import CAUSE_SIZE_INCOMPLETE, STAGE_SIZE_TRIAL
 from src.core.encode.encode_gate import GatePurpose
 from src.core.encode.encode_plan import EncodePlan, build_encode_plan
 from src.core.encode.encode_state import EncodeState
+from src.core.encode.ffmpeg_command import build_sample_ffmpeg_args
 from src.core.encode.quality_tuning import format_saving_adjustment
 from src.core.encode.stream_layout import StreamLayout, parse_stream_layout
 from src.core.evaluation.sample_tuner import DECISION_KEEP_ORIGINAL, REASON_CONVERGED, TuneResult
@@ -227,6 +229,31 @@ class TestQualityStage(unittest.TestCase):
         payload = json.loads(job_to_json(recorded))
         self.assertEqual(payload["output_size"], [3840, 2160])
         self.assertIsNone(payload["scale_filter"])
+
+    def test_prediction_arguments_reach_the_service_unchanged(self) -> None:
+        """폐기 배수, 품질값 조절 한도, 우선순위, 샘플 인자 빌더가 크기 예측에 그대로 전달됨"""
+        tuner = _FakeTuner(_tune_outcome(22.0, 22.0))
+        result, predict = self._run(tuner=tuner, prediction=_prediction())
+        self.assertIsInstance(result, QualityStageResult)
+        kwargs = predict.call_args.kwargs
+        self.assertEqual(kwargs["discard_factor"], 0.9)
+        self.assertEqual(kwargs["delta_max"], 4.0)
+        self.assertEqual(kwargs["process_priority"], "normal")
+        self.assertIs(kwargs["build_args"], build_sample_ffmpeg_args)
+
+    def test_incomplete_prediction_omits_unmeasured_size_and_ratio(self) -> None:
+        """성공 구간이 모자란 예측의 크기 시험 기록은 재지 않은 예측 크기와 배수를 담지 않고 구간 수만 남김"""
+        tuner = _FakeTuner(_tune_outcome(22.0, 22.0))
+        prediction = _prediction(succeeded_segments=3, total_segments=5)
+        result, _ = self._run(tuner=tuner, prediction=prediction)
+        self.assertIsInstance(result, QualityStageResult)
+        assert isinstance(result, QualityStageResult)
+        record = result.decisions[0]
+        self.assertEqual(record.stage, STAGE_SIZE_TRIAL)
+        self.assertEqual(record.cause, CAUSE_SIZE_INCOMPLETE)
+        self.assertNotIn("predicted_bytes", record.values)
+        self.assertNotIn("ratio", record.values)
+        self.assertEqual((record.values["succeeded_segments"], record.values["total_segments"]), (3, 5))
 
     def test_precise_and_prediction_reasons_are_joined_in_attempt(self) -> None:
         """정밀 결정 확정 값과 사전 예측 조정이 완료 시도 사유에 슬래시로 함께 남음"""

@@ -102,9 +102,13 @@ class TestBatchAndItemRecords(_HistoryCase):
 
     def test_delete_removes_batch_and_its_items(self) -> None:
         batch_id = self.history.create_batch("C:/work", "{}", _items("a.mp4", "b.mp4"))
+        self.history.update_item(batch_id, "a.mp4", {"decisions_json": "[{\"stage\": \"precheck\"}]"})
         self.history.delete_batch(batch_id)
         self.assertEqual(self.history.list_open_batches(), [])
         self.assertEqual(self.history.list_items(batch_id), [])
+        with sqlite3.connect(self.db_path) as conn:
+            remaining = conn.execute(f"SELECT COUNT(*) FROM {ENCODE_ITEM_TABLE}").fetchone()
+        self.assertEqual(remaining, (0,))
 
     def test_clear_discarded_removes_only_discarded_items(self) -> None:
         """clear_discarded가 DISCARDED 행만 지우고 DONE, FAILED, PENDING 행은 유지하는지 검증"""
@@ -301,14 +305,17 @@ class TestEarlyStopColumnsAndMigration(_HistoryCase):
             items = history.list_items(1)
             self.assertEqual([(i.source_path, i.reason) for i in items], [("old.mp4", "이전 사유")])
             self.assertIsNone(items[0].early_stop_progress)
+            self.assertIsNone(items[0].decisions_json)
             history.update_item(1, "old.mp4", {"early_stop_progress": 0.2, "early_stop_estimate_bytes": 5})
             self.assertEqual(history.list_items(1)[0].early_stop_estimate_bytes, 5)
+            history.update_item(1, "old.mp4", {"decisions_json": "[{\"stage\": \"precheck\"}]"})
+            self.assertEqual(history.list_items(1)[0].decisions_json, "[{\"stage\": \"precheck\"}]")
         finally:
             history.close()
         with sqlite3.connect(legacy_path) as conn:
             columns = {row[1] for row in conn.execute("PRAGMA table_info(encode_item)")}
             batch_count = conn.execute("SELECT COUNT(*) FROM encode_batch").fetchone()
-        self.assertTrue({"early_stop_progress", "early_stop_estimate_bytes"} <= columns)
+        self.assertTrue({"early_stop_progress", "early_stop_estimate_bytes", "decisions_json"} <= columns)
         self.assertEqual(batch_count, (1,))
 
     def test_reopening_migrated_database_keeps_values(self) -> None:

@@ -1,0 +1,166 @@
+"""교체 대기 항목 처리: 자동, 행 단위 재시도와 그대로 교체, 포기, 폐기
+
+- 실행기가 넘긴 의존성 묶음으로 동작하고 실행기의 사적 속성을 직접 읽지 않음
+- 배치에 성공하면 결과 이력과 분석 캐시, 인코딩 지정을 정리
+- 되돌릴 수 없는 폐기는 호출자가 사용자 확인을 먼저 받음
+"""
+
+import logging
+import os
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+
+from src.core.encode.encode_state import EncodeState
+from src.service.encode import encode_reasons as reasons
+from src.service.encode.encode_history import EncodeHistory, utc_now_iso
+from src.service.encode.encode_job import EncodeJob, EncodeSettings, job_from_json
+from src.service.encode.encode_output_history import EncodeOutputHistory, record_done_output
+from src.service.encode.encode_trace import register_item_trace, trace_replace
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class ReplacePendingContext:
+    """교체 대기 처리에 필요한 실행기 의존성. 실행기의 사적 속성 대신 명시적 콜백으로 받음"""
+
+    history: EncodeHistory
+    settings: EncodeSettings
+    output_history: EncodeOutputHistory
+    owns_output_history: bool
+    move_into_place: Callable[[EncodeJob, str, str], None]
+    update: Callable[[int, str, Mapping[str, object]], None]
+    forget_analysis_row: Callable[[EncodeJob], None]
+    clear_encode_designation: Callable[[EncodeJob], None]
+    remove_part: Callable[[str], None]
+
+
+def retry_replace_pending(
+    ctx: ReplacePendingContext,
+    batch_id: int,
+    only_source: str | None = None,
+    *,
+    automatic: bool = False,
+) -> None:
+    """교체 대기 항목을 한 번 더 배치. 여전히 실패하면 사유만 갱신하고 대기 상태를 유지
+
+    - only_source를 주면 그 원본 경로의 항목만 다시 배치(결과 목록의 행 단위 재시도)
+    - 크기 급증으로 보류한 항목은 배치 끝 자동 재시도에서만 건너뛰어, 사용자가 다시 시도를 고르면 교체함
+    - 완료하면 `_finish`와 같이 인코딩 지정을 해제해 교체된 결과에 지정이 남지 않게 함
+    """
+    try:
+        for row in ctx.history.list_items(batch_id):
+            if row.state is not EncodeState.REPLACE_PENDING or row.output_path is None:
+                continue
+            if only_source is not None and row.source_path != only_source:
+                continue
+            if automatic and reasons.is_transform_surge_reason(row.reason):
+                continue
+            job = job_from_json(row.plan_json)
+            register_item_trace(batch_id, row.source_path, job.filename, job.source_size)
+            try:
+                ctx.move_into_place(job, row.part_path or "", row.output_path)
+            except OSError as error:
+                failure = reasons.replace_pending_after_retry(row.reason, error)
+                ctx.update(batch_id, row.source_path, {"reason": failure})
+                trace_replace(batch_id, row.source_path, action="retry", end="fail", reason=failure)
+                continue
+            # - 급증 보류 항목은 사용자가 교체를 골랐으므로 완료 사유에 급증 표식을 유지해 주의 배지와 사유를 남김
+            done_reason = reasons.replaced_designated(row.reason) if reasons.is_transform_surge_reason(row.reason) else ""
+            done = {"state": EncodeState.DONE, "reason": done_reason, "part_path": None, "ended_at": utc_now_iso(), "output_size": os.path.getsize(row.output_path)}
+            ctx.update(batch_id, row.source_path, done)
+            record_done_output(
+                ctx.output_history, output_path=row.output_path, encoder=ctx.settings.encoder,
+                quality=row.tuned_quality if row.tuned_quality is not None else job.quality,
+                tag_mode=ctx.settings.encode_tag_mode, tag_name=ctx.settings.encode_tag_name)
+            ctx.forget_analysis_row(job)
+            ctx.clear_encode_designation(job)
+            trace_replace(batch_id, row.source_path, action="retry", end="ok")
+    finally:
+        if ctx.owns_output_history:
+            ctx.output_history.close()
+
+
+def forfeit_replace_pending(ctx: ReplacePendingContext, batch_id: int, source_path: str) -> bool:
+    """교체 대기 항목을 실패로 바꿔 더 시도하지 않음. 원본과 결과 임시 파일은 그대로 둬 둘 다 남김
+
+    - 교체 대기가 아니면 바꾸지 않고 거짓을 돌려줌
+    """
+    row = ctx.history.get_item(batch_id, source_path)
+    if row is None or row.state is not EncodeState.REPLACE_PENDING:
+        return False
+    job = job_from_json(row.plan_json)
+    register_item_trace(batch_id, source_path, job.filename, job.source_size)
+    ctx.update(batch_id, source_path, {
+        "state": EncodeState.FAILED, "reason": reasons.REPLACE_FORFEITED, "ended_at": utc_now_iso(),
+    })
+    trace_replace(batch_id, source_path, action="forfeit", end="ok")
+    return True
+
+
+def replace_designated_pending(ctx: ReplacePendingContext, batch_id: int, source_path: str) -> bool:
+    """사용자가 그대로 교체를 고른 교체 대기 항목을 배치하고 완료로 둠
+
+    - 급증 상한 초과 항목이므로 완료 사유에 급증 표식을 유지해 재처리 방지 표식이 남게 함
+    - 교체 대기가 아니면 바꾸지 않고 거짓을 돌려줌
+    - 완료 뒤에는 `_finish`와 같이 인코딩 지정을 해제하고, 이 실행기가 연 결과 이력 연결을 닫음
+    """
+    row = ctx.history.get_item(batch_id, source_path)
+    if row is None or row.state is not EncodeState.REPLACE_PENDING or row.output_path is None:
+        return False
+    job = job_from_json(row.plan_json)
+    register_item_trace(batch_id, source_path, job.filename, job.source_size)
+    try:
+        ctx.move_into_place(job, row.part_path or "", row.output_path)
+    except OSError as error:
+        failure = reasons.replace_pending_after_retry(row.reason, error)
+        ctx.update(batch_id, row.source_path, {"reason": failure})
+        trace_replace(batch_id, row.source_path, action="designated", end="fail", reason=failure)
+        return False
+    done = {
+        "state": EncodeState.DONE,
+        "reason": reasons.replaced_designated(row.reason),
+        "part_path": None,
+        "ended_at": utc_now_iso(),
+        "output_size": os.path.getsize(row.output_path),
+    }
+    ctx.update(batch_id, row.source_path, done)
+    try:
+        record_done_output(
+            ctx.output_history, output_path=row.output_path, encoder=ctx.settings.encoder,
+            quality=row.tuned_quality if row.tuned_quality is not None else job.quality,
+            tag_mode=ctx.settings.encode_tag_mode, tag_name=ctx.settings.encode_tag_name)
+    finally:
+        if ctx.owns_output_history:
+            ctx.output_history.close_output_history()
+    ctx.forget_analysis_row(job)
+    ctx.clear_encode_designation(job)
+    trace_replace(batch_id, source_path, action="designated", end="ok")
+    return True
+
+
+def discard_replace_pending(ctx: ReplacePendingContext, batch_id: int, source_path: str) -> tuple[bool, str]:
+    """사용자가 폐기를 고른 교체 대기 항목의 임시 결과를 지우고 폐기로 둠. 원본은 그대로
+
+    - 되돌릴 수 없는 동작이므로 호출자가 먼저 사용자 확인을 받음
+    - 교체 대기가 아니면 바꾸지 않고 (거짓, 빈 문구)를 돌려줌
+    - 화면의 슬롯에서 바로 불리므로 임시 파일을 지우지 못해도 예외를 올리지 않고 사유 문구를 돌려줌
+    """
+    row = ctx.history.get_item(batch_id, source_path)
+    if row is None or row.state is not EncodeState.REPLACE_PENDING:
+        return False, ""
+    job = job_from_json(row.plan_json)
+    register_item_trace(batch_id, source_path, job.filename, job.source_size)
+    try:
+        ctx.remove_part(row.part_path or "")
+    except OSError as error:
+        logger.warning("임시 결과 파일을 지우지 못했습니다: %s (%s)", row.part_path, error)
+        trace_replace(batch_id, source_path, action="discard", end="fail", reason=reasons.discard_failed(error))
+        return False, reasons.discard_failed(error)
+    ctx.update(batch_id, source_path, {
+        "state": EncodeState.DISCARDED, "reason": reasons.DISCARDED_BY_USER, "part_path": None,
+        "ended_at": utc_now_iso(),
+    })
+    trace_replace(batch_id, source_path, action="discard", end="ok")
+    return True, ""
+

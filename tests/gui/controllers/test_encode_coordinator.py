@@ -64,7 +64,7 @@ from src.service.encode.encode_history import EncodeHistory, ItemRow, NewItem
 from src.service.encode.encode_job import EncodeJob, EncodeSettings, job_to_json
 from src.service.encode.encode_reasons import PART_LEFT, RESUME_ARGS_CHANGED
 from tests._factories import make_eval, make_video
-from tests._gui_helpers import make_menu_callbacks
+from tests._gui_helpers import GuiTestCase, make_menu_callbacks
 
 _APP = QApplication.instance() or QApplication([])
 _WAIT_SEC: float = 5.0
@@ -149,7 +149,7 @@ class _RecordingReloader:
         self.closed += 1
 
 
-class EncodeCoordinatorTests(unittest.TestCase):
+class EncodeCoordinatorTests(GuiTestCase):
     """소유자 하나의 시작 흐름과 정리 동작을 검증"""
 
     def setUp(self) -> None:

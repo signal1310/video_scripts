@@ -18,12 +18,13 @@ from src.gui.settings.settings_search_controller import (
 )
 from src.gui.settings.settings_search_view import SearchResultsView
 from src.gui.settings.shortcuts_panel import ShortcutsPanel
+from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
 _LABELS = {0: "일반", 1: "해상도 및 분석", 2: "판별 기준", 3: "인코딩", 4: "단축키"}
 
 
-class TestSettingsSearchController(unittest.TestCase):
+class TestSettingsSearchController(GuiTestCase):
     """검색 적용과 복귀, 강제 숨김 연동 검증"""
 
     def setUp(self) -> None:

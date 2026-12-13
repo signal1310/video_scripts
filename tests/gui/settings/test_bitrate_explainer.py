@@ -38,6 +38,7 @@ from src.gui.settings.setting_row import SettingRow
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.styles.stylesheet import build_stylesheet
 from src.gui.widgets.custom_spinbox import CustomIntegerSpinBox
+from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -315,7 +316,7 @@ class IntentGuideTests(unittest.TestCase):
         self.assertEqual(target.y() - (output.y() + output.height()), INTENT_ROW_GAP)
 
 
-class IntentGuideScrollTests(unittest.TestCase):
+class IntentGuideScrollTests(GuiTestCase):
     """의도 안내 버튼이 입력칸을 화면 안으로 스크롤하는지 검증"""
 
     def setUp(self) -> None:
@@ -399,7 +400,7 @@ class IntentGuideScrollTests(unittest.TestCase):
         self._assert_focus_inside(self._target)
 
 
-class PanelHintsAndChipTests(unittest.TestCase):
+class PanelHintsAndChipTests(GuiTestCase):
     """카드의 단위 칩 표시와 쉬운 설명 연동 검증"""
 
     def setUp(self) -> None:
@@ -488,7 +489,7 @@ class PanelHintsAndChipTests(unittest.TestCase):
         self.assertTrue(section.is_expanded())
 
 
-class NarrowWidthLayoutTests(unittest.TestCase):
+class NarrowWidthLayoutTests(GuiTestCase):
     """카드 내용 폭 368, 396, 520, 720에서 잘리지 않고 줄바꿈되는지 검증"""
 
     def setUp(self) -> None:

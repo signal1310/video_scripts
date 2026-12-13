@@ -24,7 +24,7 @@ from src.gui.encode.encode_progress_chips import (
     chip_columns,
 )
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
-from tests._gui_helpers import wait_until
+from tests._gui_helpers import GuiTestCase, wait_until
 
 _APP = QApplication.instance() or QApplication([])
 _ELLIPSIS: str = "…"
@@ -36,7 +36,7 @@ _NAME_ROOMY_CHIP_WIDTH_PX: int = 200
 _LARGE_FONT_PT: float = 13.0
 
 
-class JobChipTests(unittest.TestCase):
+class JobChipTests(GuiTestCase):
     """진행 칩은 순번과 줄임 이름, 진행률 퍼센트를 보여 주고 키보드로 고를 수 있음"""
 
     def test_fraction_sets_the_percentage_and_clamps_missing_values_to_zero(self) -> None:
@@ -120,7 +120,7 @@ class ChipColumnsTests(unittest.TestCase):
         self.assertEqual(chip_columns(-20, CHIP_SPACING_PX, CHIP_MIN_WIDTH_PX, CHIP_MAX_COLUMNS), 1)
 
 
-class CardChipsTests(unittest.TestCase):
+class CardChipsTests(GuiTestCase):
     """영상 카드마다 칩 하나를 두고, 칩을 누르면 그 카드를 보여 주며, 카드가 없으면 전체를 숨김"""
 
     def setUp(self) -> None:
@@ -277,7 +277,7 @@ class CardChipsTests(unittest.TestCase):
         return self.chips._entries[0][1].styleSheet()
 
 
-class SegmentSwitchTests(unittest.TestCase):
+class SegmentSwitchTests(GuiTestCase):
     """진행과 결과 전환은 탭 막대와 같은 메서드로 쓰고, 선택이 바뀌면 신호를 보냄"""
 
     def test_first_tab_starts_selected_and_switching_emits_the_index(self) -> None:

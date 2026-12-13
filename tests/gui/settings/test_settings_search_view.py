@@ -13,6 +13,7 @@ from src.gui.settings.settings_search_view import (
     RESULT_BUTTON_OBJECT_NAME,
     SearchResultsView,
 )
+from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
 _LABELS = {0: "일반", 1: "해상도 및 분석", 2: "판별 기준", 3: "인코딩", 4: "단축키"}
@@ -25,7 +26,7 @@ def _matches() -> list[SearchEntry]:
     ]
 
 
-class TestSearchResultsView(unittest.TestCase):
+class TestSearchResultsView(GuiTestCase):
     """전체 결과 목록의 표시와 신호 검증"""
 
     def setUp(self) -> None:

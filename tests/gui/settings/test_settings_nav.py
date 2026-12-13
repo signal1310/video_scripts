@@ -28,7 +28,7 @@ from src.gui.settings.settings_nav import (
 from src.gui.styles.icons import get_active_palette
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE, ThemePalette
 from src.gui.styles.qss_dialogs import build_dialogs_qss
-from tests._gui_helpers import wait_until
+from tests._gui_helpers import GuiTestCase, wait_until
 from tests._gui_settings_base import count_pixels_by_lightness
 
 _APP = QApplication.instance() or QApplication([])
@@ -68,7 +68,7 @@ def _opposite_palette(palette: ThemePalette) -> ThemePalette:
     return LIGHT_PALETTE if palette.is_dark else DARK_PALETTE
 
 
-class TestSettingsNav(unittest.TestCase):
+class TestSettingsNav(GuiTestCase):
     """사이드바 폭 전환, 배지, 선택 상태, 테마 갱신 검증"""
 
     def setUp(self) -> None:

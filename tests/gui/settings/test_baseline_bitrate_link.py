@@ -31,6 +31,7 @@ from src.gui.settings.baseline_bitrate_link import (
 )
 from src.gui.settings.setting_controls import ScrollSafeDoubleSpinBox
 from src.gui.widgets.custom_spinbox import PAGE_STEP_MULTIPLIER, CustomIntegerSpinBox
+from tests._gui_helpers import GuiTestCase
 
 APP = QApplication.instance() or QApplication([])
 # - PyQt6 스텁이 QTest 키 전송을 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
@@ -142,7 +143,7 @@ class SnapQualityTests(unittest.TestCase):
         self.assertEqual(snap_quality(99.0), BASELINE_CQ_MAX)
 
 
-class LinkSyncTests(unittest.TestCase):
+class LinkSyncTests(GuiTestCase):
     """두 입력이 되돌이 없이 서로를 갱신하는지 검증"""
 
     def _type(self, harness: _LinkHarness, text: str) -> None:
@@ -439,7 +440,7 @@ class LinkSyncTests(unittest.TestCase):
         )
 
 
-class DisplayRoundingTests(unittest.TestCase):
+class DisplayRoundingTests(GuiTestCase):
     """예상 출력 비트레이트 표시를 10 kbps 단위로 반올림하는 규칙 검증"""
 
     def test_rounds_to_the_nearest_display_unit(self) -> None:
@@ -472,7 +473,7 @@ class DisplayRoundingTests(unittest.TestCase):
         self.assertEqual(harness.notice, "")
 
 
-class RealKeyEventTests(unittest.TestCase):
+class RealKeyEventTests(GuiTestCase):
     """실제 키 입력과 포커스 이탈로 범위 보정이 확정되는지 검증"""
 
     def setUp(self) -> None:
@@ -577,7 +578,7 @@ class RealKeyEventTests(unittest.TestCase):
         self.assertEqual(self.harness.notice, "")
 
 
-class InputCorrectionNoticeTests(unittest.TestCase):
+class InputCorrectionNoticeTests(GuiTestCase):
     """직접 입력값이 범위나 눈금에 맞춰 조정될 때 인라인 안내를 남기는지 검증"""
 
     def _type(self, harness: _LinkHarness, text: str) -> None:

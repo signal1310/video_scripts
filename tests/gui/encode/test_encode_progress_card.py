@@ -56,6 +56,7 @@ from src.service.encode.encode_events import (
     TuningPhase,
 )
 from src.service.encode.encode_job import EncodeJob
+from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
 _LARGE_FONT_PT: float = 13.0
@@ -75,7 +76,7 @@ class TabTitleTests(unittest.TestCase):
         self.assertEqual(tab_title(3, "video1.mp4"), "3. video1.mp4")
 
 
-class JobCardTests(unittest.TestCase):
+class JobCardTests(GuiTestCase):
     """카드의 일시중지 표시, 버튼 상태와 신호, 진행 값 설정을 검증"""
 
     def setUp(self) -> None:
@@ -552,7 +553,7 @@ class CardFieldsTests(unittest.TestCase):
         self.assertEqual(fields[10].text, "축소 안 함")
 
 
-class JobCardActivationTests(unittest.TestCase):
+class JobCardActivationTests(GuiTestCase):
     """카드 본문 왼쪽 더블클릭은 열기, 카드에 포커스가 있을 때 스페이스바는 미리 보기 요청"""
 
     def setUp(self) -> None:

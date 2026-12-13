@@ -42,6 +42,7 @@ from src.gui.settings.settings_advanced_cards import (
 )
 from src.gui.settings.settings_group_card import SettingsGroupCard
 from src.gui.widgets.custom_spinbox import CustomIntegerSpinBox
+from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -58,7 +59,7 @@ _CARD_BUILDERS: tuple[Callable[[dict[str, SettingRow]], SettingsGroupCard], ...]
 )
 
 
-class AdvancedCardsTests(unittest.TestCase):
+class AdvancedCardsTests(GuiTestCase):
     """고급 설정 카드 빌더가 행을 등록하며 카드를 만드는지 검증"""
 
     def test_every_card_builder_registers_rows(self) -> None:
@@ -123,7 +124,7 @@ class TenBitSdrMarginCardTests(unittest.TestCase):
         self.assertNotIn("비-HDR 10비트 영상은 8비트로 줄일 때", desc)
 
 
-class BitrateBaseCardTests(unittest.TestCase):
+class BitrateBaseCardTests(GuiTestCase):
     """비트레이트 기준점 카드의 예상 출력 비트레이트 행과 기준 영상 구역 검증"""
 
     def setUp(self) -> None:
@@ -349,7 +350,7 @@ class BitrateBaseCardTests(unittest.TestCase):
         self.assertNotIn("고급 기준", desc)
 
 
-class BitrateRowChipTests(unittest.TestCase):
+class BitrateRowChipTests(GuiTestCase):
     """품질 행 단위 칩이 행 입력칸과 같은 높이에 서는지 검증"""
 
     def setUp(self) -> None:

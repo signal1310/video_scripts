@@ -51,7 +51,7 @@ class _Harness:
         )
 
 
-class PreviewControllerTests(unittest.TestCase):
+class PreviewControllerTests(GuiTestCase):
     """미리 보기 컨트롤러의 저장과 확인 창 연결을 검증"""
 
     def setUp(self) -> None:

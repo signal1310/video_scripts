@@ -23,6 +23,7 @@ from src.gui.settings.resolution_pair_editor import (
 )
 from src.gui.settings.setting_row import SettingRow
 from src.gui.settings.settings_advanced_cards import build_bitrate_base_card
+from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -105,7 +106,7 @@ class ResolutionSettingRowTests(unittest.TestCase):
         self.assertEqual(carry_changes, [])
 
 
-class ResolutionRowLayoutTests(unittest.TestCase):
+class ResolutionRowLayoutTests(GuiTestCase):
     """좁은 폭에서도 두 스핀이 같은 줄에 남는지 오프스크린 배치로 검증"""
 
     def _layout_card(self, width: int) -> ResolutionSettingRow:

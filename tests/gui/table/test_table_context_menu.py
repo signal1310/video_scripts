@@ -149,7 +149,7 @@ def _capture(show: Callable[[], None]) -> dict[str, QAction]:
     return {action.text(): action for action in captured[0].actions() if not action.isSeparator()}
 
 
-class TestHeaderContextMenu(unittest.TestCase):
+class TestHeaderContextMenu(GuiTestCase):
     """헤더 우클릭 메뉴의 열 필터, 열 표시 토글, 복원 항목을 검증"""
 
     def setUp(self) -> None:
@@ -233,7 +233,7 @@ _FFMPEG_COPY_MULTI = "선택한 2개 FFmpeg 명령 복사"
 _CLEAR_ALL_ENTRY = f"{MANUAL_TARGET_CLEAR_ALL_LABEL}\t{DEFAULT_SHORTCUTS['manual_target.clear_all']}"
 
 
-class TestRowContextMenu(unittest.TestCase):
+class TestRowContextMenu(GuiTestCase):
     """행 우클릭 메뉴의 단수, 복수 문구와 호스트 호출을 검증"""
 
     def setUp(self) -> None:
@@ -410,7 +410,7 @@ class TestRowContextMenu(unittest.TestCase):
         exec_mock.assert_not_called()
 
 
-class TestRowContextMenuCopyFeedback(unittest.TestCase):
+class TestRowContextMenuCopyFeedback(GuiTestCase):
     """행 우클릭 FFmpeg 명령 복사가 실제 복사 경로에서 하단 상태 줄에 결과를 알리는지 검증"""
 
     def setUp(self) -> None:
@@ -449,7 +449,7 @@ class TestRowContextMenuCopyFeedback(unittest.TestCase):
         self.assertEqual(self.window.footer_bar.texts, [NO_COMMAND_NOTICE])
 
 
-class TestRowCompareEntry(unittest.TestCase):
+class TestRowCompareEntry(GuiTestCase):
     """행 우클릭 전후 비교 항목이 등록한 열기 함수를 우클릭한 영상 하나로 부르는지"""
 
     def setUp(self) -> None:
@@ -477,7 +477,7 @@ class TestRowCompareEntry(unittest.TestCase):
         actions["전후 비교..."].trigger()
 
 
-class TestRowFrameAnalysisEntries(unittest.TestCase):
+class TestRowFrameAnalysisEntries(GuiTestCase):
     """행 우클릭 화질 분석, 여백 감지 항목이 등록한 실행 함수를 우클릭한 영상으로 부르는지"""
 
     def setUp(self) -> None:
@@ -509,7 +509,7 @@ class TestRowFrameAnalysisEntries(unittest.TestCase):
         actions["선택 영상 여백 감지"].trigger()
 
 
-class TestScaleAlgorithmSubmenu(unittest.TestCase):
+class TestScaleAlgorithmSubmenu(GuiTestCase):
     """행 우클릭 크기 조절 방식 지정 하위 메뉴의 체크 표시와 지정 전달을 검증"""
 
     def setUp(self) -> None:
@@ -560,7 +560,7 @@ class TestScaleAlgorithmSubmenu(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
 
-class TestManualTargetSubmenu(unittest.TestCase):
+class TestManualTargetSubmenu(GuiTestCase):
     """출력 해상도 지정 하위 메뉴의 체크 표시, 비활성화 규칙과 호스트 전달을 검증"""
 
     _NO_SHRINK_TIP = "선택한 영상 중 이 규격으로 의미 있게 축소되는 영상이 없습니다."

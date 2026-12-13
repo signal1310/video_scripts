@@ -44,6 +44,7 @@ from src.service.data_cleanup_service import (
     CleanupScope,
     DataCleanupService,
 )
+from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
 ROOT: str = os.path.join(os.sep, "work")
@@ -89,7 +90,7 @@ def _immediate_spawn(thread: object) -> None:
     thread.run()  # type: ignore[attr-defined]
 
 
-class _ImmediateLoaderCase(unittest.TestCase):
+class _ImmediateLoaderCase(GuiTestCase):
     """저장 데이터 미리보기 스레드를 즉시 실행하는 대역을 테스트 동안 붙이는 기준 클래스
 
     - 범위 전환처럼 창을 만든 뒤에 다시 읽는 경로도 결정적으로 채우려고 클래스 단위로 한 번만 붙임
@@ -588,7 +589,7 @@ class DataCleanupDialogThemeTest(_ImmediateLoaderCase):
         dialog = DataCleanupDialog(ui_preview_fn=lambda: changed, current_root=ROOT)
         self.assertEqual(dialog._badges["column_order"].text(), "1건")
 
-class DataCleanupDialogPendingTest(unittest.TestCase):
+class DataCleanupDialogPendingTest(GuiTestCase):
     """저장 데이터를 읽는 동안의 표시와 실행 잠금, 실패 처리, 취소"""
 
     def _dialog_with_slow_loader(self, recorder: _Recorder) -> tuple[DataCleanupDialog, list[object]]:

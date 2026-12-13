@@ -37,6 +37,7 @@ from src.gui.settings.collapsible_section import CollapsibleSection
 from src.gui.settings.setting_row import SettingRow
 from src.gui.settings.settings_advanced_cards import build_bitrate_base_card
 from src.gui.widgets.custom_spinbox import CustomIntegerSpinBox
+from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
 # - PyQt6 스텁이 QTest 키 전송을 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
@@ -113,7 +114,7 @@ class ReferenceSummaryTextTests(unittest.TestCase):
         self.assertNotIn("30.0fps", text)
 
 
-class BaseReferenceSummaryTests(unittest.TestCase):
+class BaseReferenceSummaryTests(GuiTestCase):
     """행 입력값이 바뀔 때 헤더 요약을 다시 만드는지 검증"""
 
     def setUp(self) -> None:
@@ -192,7 +193,7 @@ class BaseReferenceSummaryTests(unittest.TestCase):
         self.assertTrue(self._label_text().startswith("구형 코덱 1280x720, 30fps"))
 
 
-class BaseBitrateCodecLinkTests(unittest.TestCase):
+class BaseBitrateCodecLinkTests(GuiTestCase):
     """목표 비트레이트 행의 코덱 단위 표시와 저장 값 왕복 검증"""
 
     def setUp(self) -> None:

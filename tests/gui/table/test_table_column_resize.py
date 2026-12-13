@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import QApplication, QHeaderView, QTreeWidget
 
 from src.gui.encode.encode_cleanup_window import COLUMN_WIDTHS_PX, CleanupWindow
 from src.gui.table.table_column_resize import make_columns_resizable
+from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -36,7 +37,7 @@ class MakeColumnsResizableTests(unittest.TestCase):
         self.assertFalse(header.stretchLastSection())
 
 
-class DialogTableColumnTests(unittest.TestCase):
+class DialogTableColumnTests(GuiTestCase):
     def test_cleanup_window_columns_are_resizable_with_its_initial_widths(self) -> None:
         window = CleanupWindow([], lambda _selected: [])
         header = window._tree.header()

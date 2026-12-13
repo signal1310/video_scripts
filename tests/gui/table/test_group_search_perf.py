@@ -20,7 +20,7 @@ from src.gui.table.table_grouping import VideoGroupProxyModel
 from src.gui.table.table_model import VideoTableModel
 from src.gui.widgets.filter_bar import SEARCH_DEBOUNCE_MS, FilterTuningBar
 from tests._factories import make_eval, make_video
-from tests._gui_helpers import wait_until
+from tests._gui_helpers import GuiTestCase, wait_until
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -143,12 +143,11 @@ class GroupFilterBatchTests(unittest.TestCase):
         self.assertLess(self.group.rowCount(), expanded_rows)
 
 
-class FilterBarDebounceTests(unittest.TestCase):
+class FilterBarDebounceTests(GuiTestCase):
     """검색 입력 묶기와 즉시 반영 경로 검증"""
 
     def setUp(self) -> None:
         self.bar = FilterTuningBar()
-        self.addCleanup(self.bar.close)
         self.events: list[int] = []
         self.bar.filter_changed.connect(lambda: self.events.append(1))
 
@@ -191,7 +190,7 @@ class FilterBarDebounceTests(unittest.TestCase):
         self.assertEqual(self.events, [])
 
 
-class FilterBarWithGroupedTableTests(unittest.TestCase):
+class FilterBarWithGroupedTableTests(GuiTestCase):
     """필터 바 입력이 묶인 표에 한 번만 반영되는지 검증"""
 
     def test_typing_applies_once_to_grouped_model(self) -> None:
@@ -199,7 +198,6 @@ class FilterBarWithGroupedTableTests(unittest.TestCase):
         evaluations = _grouped_evaluations(600, 40)
         _model, proxy, group = _make_chain(evaluations)
         bar = FilterTuningBar()
-        self.addCleanup(bar.close)
         rebuilds: list[int] = []
         group.groups_rebuilt.connect(lambda: rebuilds.append(1))
         bar.filter_changed.connect(lambda: proxy.set_search_text(bar.search_edit.text()))

@@ -19,8 +19,8 @@
 |---|---|
 | **무엇을** | 검증 게이트 잠금 해제, CUI/노트북 폐지, 메타 문서 최종 구조화와 자동 게이트 구축(0단계), 순수 3계층(`core/service/gui`) x 도메인 패키지 재편(1단계), 기능 계획을 막는 900줄 이상 9개 파일의 OOP 재편과 단일 호출자 미세 파편 통폐합(2~3단계), 역참조/죽은 코드/설정 경고 청소(4단계). 나머지 900줄 이상 9개는 해당 파일을 고칠 때 분할 |
 | **왜** | `src/` 384개 모듈(116,244줄) 중 900줄 이상 18개(990줄+ 9개)가 한계에 닿아 `encode-history` 1~2단계가 막혀 있고, 100줄 미만 조각 80개(21.0%)와 `gui/dialogs`(40개), `gui/table`(48개), `service/` 직속(22개) 과밀 및 God Object(`MainWindow` 79메서드/42임포트 등)가 누적됨. 동시에 `ARCHITECTURE.md`(133KB), `TERMINOLOGY.md`(138KB), `README.md`(52KB, 5절 누락/6.4KB 1줄 문단) 등 메타 문서 비대와 1:1 테스트 파일 강제가 리팩터링 자체를 가로막고 있음 |
-| **지금 어디** | `0-2b` CUI와 노트북 삭제 병합 완료(`9121b98`) |
-| **다음 한 걸음** | `0-2c` `CuiConfig`와 설정 UI 정리 |
+| **지금 어디** | `0-2c` CUI 설정 제거 병합 완료(`6eaf990`) |
+| **다음 한 걸음** | `0-3a` 핵심 메타 문서 최종 구조화 |
 
 **단계 로드맵**
 
@@ -293,7 +293,7 @@ src/
 | `0-1` | `test_metadata_sync.py` 전 파일/심볼 수동 강제 해제 + `verify_test_coverage.py` 1:1 파일 강제 폐지 및 `baseline_total` 재산정 | 워커 + 검토(예외 파일) | `완료` | `0-0`, `AGENTS.md` 3.2절 수정 | 4.1절 1항, D2, D3 | Sonnet | 이동/재편 마찰 해소, `modules_without_test` 43건 형식 부채 제거 |
 | `0-2a` | 비-CUI 테스트 14개+와 `measure_threshold_change.py`의 `VideoClassifier -> ClassifierSession` 이관 + `test_e2e_classifier.py` -> `tests/service/` 이관 | 워커 | `완료` | `0-1` | 4.1절 2항, R5 | Sonnet | CUI 삭제 전 E2E/GUI 테스트 안전 분리 |
 | `0-2b` | CUI(`src/cui/**`, `tests/cui/**`)와 Jupyter 노트북(`classifier.py`, `from src import *`, 템플릿, `tabulate`, `_sandbox` 가드) 본체 삭제, 순수 3계층 `test_architecture.py` 전환, 관련 문서 갱신 | 워커 + 검토(`TODO`, 예외 파일) | `완료` | `0-2a`, `AGENTS.md` 1, 5절 수정 | 4.1절 3항, R5 | Sonnet | 노트북 족쇄 제거, 예외 9건 소멸, 순수 3계층 확정 |
-| `0-2c` | `CuiConfig`, `build_console_card`, `data_cleanup_controller` `state.cui` 정리와 구 `config.json` `"cui"` 무시 테스트 | 워커 | `미착수` | `0-2b` | 4.1절 4항, R5 | Sonnet | CUI 설정 흔적 제거 |
+| `0-2c` | `CuiConfig`, `build_console_card`, `data_cleanup_controller` `state.cui` 정리와 구 `config.json` `"cui"` 무시 테스트 | 워커 | `완료` | `0-2b` | 4.1절 4항, R5 | Sonnet | CUI 설정 흔적 제거 |
 | `0-3a` | `ARCHITECTURE.md` 6절 20KB 청사진 재구성 + `README.md`/`docs/USER_GUIDE.md` 분리 + `TODO.md` `6b` 체크리스트 -> `docs/QA_CHECKLIST.md` 분리 | 검토 + 워커(테스트) | `미착수` | `0-2c` | 4.1절 5항, D2, R8 | Neon high | 3계층 확정 구조 기준 1회 작성, 상시 문서 20KB 이하 경량화 |
 | `0-3b` | `TERMINOLOGY.md` -> `docs/terminology/` 5개 도메인 분리 + 폐기어 2단 분리 + 참조처(`test_metadata_sync`, 스킬, 문서, 주석) 갱신 | 검토 + 워커(테스트) | `미착수` | `0-3a` | 4.1절 6항, R8 | Sonnet | 134KB 용어집 5개 도메인 1회 읽기 확보, 폐기어 관리 단순화 |
 | `0-4a` | `AGENTS.md`/`REVIEW.md`/`sync` 및 `refactor` 스킬 규칙 정립과 사본 동기화(3계층, 1:1 규칙과 `frozen` 제거, 900줄 선제 검토, 파편 판정, `TODO` 동기화) | 검토 | `미착수` | `0-3a` | 4.1절 7항, R1, R4 | Opus | 전역 규칙과 스킬의 후보 선정 일치 |
@@ -368,6 +368,7 @@ src/
 - **`0-1` 완료(2026-12-13)**: `24621cc`. 모듈별 테스트 파일 강제와 `ARCHITECTURE.md` 모듈, 심볼 나열 강제를 해제하고 예외 기준선을 122건으로 재산정. `test_architecture.py::test_tests_mirror_source_packages`는 1:1 강제가 아니라 `tests/`의 폴더 구조 검사라 그대로 둠(4.1절 1항과 다름)
 - **`0-2a` 완료(2026-12-13)**: `d810211`. 상태 파일 로드까지 같은 조립은 `tests/_session_helpers.py`가 맡고, E2E 검증은 `tests/service/test_e2e_session.py`로 이동. 파사드 전용 함수의 실행 검사는 `0-2b` 삭제 전까지 `tests/cui/test_classifier.py`에서 보충
 - **`0-2b` 완료(2026-12-13)**: `9121b98`. 예외 소멸은 예상한 12건이 아니라 삭제 모듈 항목 9건. `requirements-notebook.txt`와 `tests/tools/test_presets_and_notebooks.py`도 삭제. 감사에서 나온 남은 항목: `format_duration_seconds`와 `ColumnLabelSpec`의 CUI 헤더 필드는 `4-4b`, 콘솔을 언급하는 주석은 `4-4a`/`4-4b`, `commit`, `refactor` 스킬의 `cui` 계층 문구는 `0-4a`. 패키지를 지우거나 옮긴 뒤 작업 트리에 `__pycache__`만 남은 폴더가 있으면 `test_architecture.py`의 계층 규칙 검사가 실패하므로 그 폴더를 지움(1단계 이동 때도 같음)
+- **`0-2c` 완료(2026-12-13)**: `6eaf990`. 코어 설정 70개, 설정 창 72개 항목. 구 `"cui"` 섹션 무시는 `tests/core/settings/test_state_codec.py`가 고정. `DisplayConfig.duration_decimals`는 유지
 
 ---
 

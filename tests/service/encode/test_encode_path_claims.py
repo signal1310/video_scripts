@@ -1,6 +1,7 @@
 """결과 경로 예약 검증: 같은 경로 충돌 거부, 해제 뒤 재예약, 대소문자와 구분자 차이 무시"""
 
 import os
+import threading
 import unittest
 
 from src.service.encode.encode_path_claims import ResultPathClaims
@@ -34,6 +35,27 @@ class TestResultPathClaims(unittest.TestCase):
         claims = ResultPathClaims()
         self.assertTrue(claims.claim("a.mp4", (os.path.join("out", "a.mp4"),)))
         self.assertFalse(claims.claim("b.mp4", (os.path.join("out", ".", "a.mp4"),)))
+
+    def test_only_one_thread_can_claim_the_same_path(self) -> None:
+        """여러 스레드가 같은 결과 경로를 동시에 예약하면 잠금 덕분에 하나만 성공"""
+        claims = ResultPathClaims()
+        barrier = threading.Barrier(8)
+        results: list[bool] = []
+        lock = threading.Lock()
+
+        def attempt(index: int) -> None:
+            barrier.wait(timeout=10.0)
+            granted = claims.claim(f"source-{index}.mp4", ("out/shared.mp4", "out/shared.mp4.part"))
+            with lock:
+                results.append(granted)
+
+        workers = [threading.Thread(target=attempt, args=(index,)) for index in range(8)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=10.0)
+        self.assertEqual(results.count(True), 1)
+        self.assertEqual(results.count(False), 7)
 
 
 if __name__ == "__main__":

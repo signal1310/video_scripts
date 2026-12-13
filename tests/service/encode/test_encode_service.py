@@ -87,6 +87,7 @@ from src.service.encode.encode_events import (
     TuningPhase,
 )
 from src.service.encode.encode_history import EncodeHistory, ItemRow
+from src.service.encode.encode_item_execution import ItemExecutor, ItemExecutorDeps
 from src.service.encode.encode_job import (
     EncodeJob,
     EncodeSettings,
@@ -289,19 +290,30 @@ class _FakeProcess:
         )
 
 
+class _SkipWatchExecutor(ItemExecutor):
+    """대기 영상 하나를 처리 시도한 순간을 알리는 항목 실행기"""
+
+    def __init__(self, deps: ItemExecutorDeps, *, watched: str, skipped: threading.Event) -> None:
+        super().__init__(deps)
+        self._watched: str = watched
+        self._skipped: threading.Event = skipped
+
+    def process(self, batch_id: int, row: ItemRow, job: EncodeJob) -> bool:
+        result = super().process(batch_id, row, job)
+        if row.source_path == self._watched:
+            self._skipped.set()
+        return result
+
+
 class _SkipWatchRunner(EncodeRunner):
     """대기 영상 하나를 처리 시도한 순간을 알리는 실행기. 현재 영상 후 중지로 건너뛰었는지는 결과 상태로 확인"""
 
     def __init__(self, *args: Any, watched: str, skipped: threading.Event, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self._watched: str = watched
-        self._skipped: threading.Event = skipped
-
-    def _process_item(self, batch_id: int, row: ItemRow, job: EncodeJob) -> bool:
-        result = super()._process_item(batch_id, row, job)
-        if row.source_path == self._watched:
-            self._skipped.set()
-        return result
+        super().__init__(
+            *args,
+            item_executor_factory=lambda deps: _SkipWatchExecutor(deps, watched=watched, skipped=skipped),
+            **kwargs,
+        )
 
 
 class _ServiceCase(unittest.TestCase):
@@ -1472,6 +1484,159 @@ class TestNoOverwriteAndClaims(_ServiceCase):
         skipped = next(i for i in self.history.list_items(batch_id) if i.state is EncodeState.SKIPPED)
         self.assertEqual(os.path.getsize(skipped.source_path), SOURCE_BYTES)
 
+    def test_failed_item_releases_the_result_path_for_the_same_runner(self) -> None:
+        """결과 배치에 실패한 항목이 잡았던 예약은 풀려 같은 실행기의 다음 배치가 같은 결과 경로를 씀"""
+        path = self._source()
+        returncodes = [1]
+        encoder = _FakeEncoder(returncode=lambda _args: returncodes[0])
+        settings = self._settings()
+        first_batch = create_batch(self.history, settings, self.root, [self._job(path)])
+        runner = self._runner(settings, encoder=encoder)
+        runner.run(first_batch)
+        self.assertIs(self.history.list_items(first_batch)[0].state, EncodeState.FAILED)
+
+        returncodes[0] = 0
+        second_batch = create_batch(self.history, settings, self.root, [self._job(path)])
+        runner.run(second_batch)
+        item = self.history.list_items(second_batch)[0]
+        self.assertIs(item.state, EncodeState.DONE)
+        self.assertGreaterEqual(os.path.getsize(path), OUTPUT_BYTES)
+        self.assertLess(os.path.getsize(path), SOURCE_BYTES)
+        self.assertEqual(os.path.getsize(os.path.join(self.root, "_원본보관", "clip.mp4")), SOURCE_BYTES)
+
+    def test_failed_placement_releases_the_result_path_for_the_same_runner(self) -> None:
+        """결과 배치가 실패한 항목은 원본과 임시 결과를 남기고, 풀린 예약으로 같은 실행기가 같은 결과 경로에 다시 배치"""
+        path = self._source()
+        settings = self._settings()
+        first_batch = create_batch(self.history, settings, self.root, [self._job(path)])
+        runner = self._runner(settings)
+        # - 인코딩과 사후 게이트는 통과하고 결과를 최종 경로로 옮기는 단계만 실패하게 함
+        with mock.patch(
+            "src.service.encode.encode_gate_placement.place_result",
+            side_effect=OSError("배치 실패"),
+        ):
+            runner.run(first_batch)
+        item = self.history.list_items(first_batch)[0]
+        self.assertIs(item.state, EncodeState.REPLACE_PENDING)
+        self.assertEqual(os.path.getsize(path), SOURCE_BYTES)
+        part = item.part_path or ""
+        self.assertTrue(os.path.exists(part))
+        self.assertGreater(os.path.getsize(part), 0)
+
+        # - 남은 임시 결과는 예약이 아니라 파일이라 지운 뒤 새 배치가 같은 결과 경로를 다시 예약하는지 확인
+        os.remove(part)
+        second_batch = create_batch(self.history, settings, self.root, [self._job(path)])
+        runner.run(second_batch)
+        item = self.history.list_items(second_batch)[0]
+        self.assertIs(item.state, EncodeState.DONE)
+        self.assertGreaterEqual(os.path.getsize(path), OUTPUT_BYTES)
+        self.assertLess(os.path.getsize(path), SOURCE_BYTES)
+        self.assertEqual(os.path.getsize(os.path.join(self.root, "_원본보관", "clip.mp4")), SOURCE_BYTES)
+
+    def test_cancelled_item_releases_the_result_path_for_a_second_run(self) -> None:
+        """즉시 중지로 대기로 돌아간 항목의 예약은 풀려 같은 실행기의 다음 실행이 같은 결과 경로를 씀"""
+        path = self._source()
+        block = threading.Event()
+        encoder = _FakeEncoder(block=block)
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        runner = self._runner(settings, encoder=encoder)
+        worker = self.start_runner_thread(runner, batch_id)
+        self.assertTrue(encoder.started.wait(timeout=10.0))
+        runner.cancel_one(path)
+        self.join_runner_thread(worker)
+        self.assertIs(self.history.list_items(batch_id)[0].state, EncodeState.PENDING)
+        self.assertFalse(os.path.exists(path + ".part"))
+
+        runner.run(batch_id)
+        item = self.history.list_items(batch_id)[0]
+        self.assertIs(item.state, EncodeState.DONE)
+        self.assertGreaterEqual(os.path.getsize(path), OUTPUT_BYTES)
+        self.assertLess(os.path.getsize(path), SOURCE_BYTES)
+        self.assertFalse(os.path.exists(path + ".part"))
+
+
+class _RecordingRetryRunner(EncodeRunner):
+    """배치 끝 자동 재시도가 공개 retry_replace_pending을 거치는지 기록하는 실행기"""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.retry_calls: list[tuple[int, str | None, bool]] = []
+
+    def retry_replace_pending(
+        self, batch_id: int, only_source: str | None = None, *, automatic: bool = False
+    ) -> None:
+        self.retry_calls.append((batch_id, only_source, automatic))
+        super().retry_replace_pending(batch_id, only_source, automatic=automatic)
+
+
+class TestBatchEndCleanup(_ServiceCase):
+    """배치 끝 정리 순서와 자동 재시도 호출 경로가 협력자 분리 전과 같음"""
+
+    def test_batch_end_closes_output_history_after_pause_and_before_trace(self) -> None:
+        """일시중지 정리, 결과 이력 연결 닫기, 배치 끝 줄 순서를 지킴"""
+        path = self._source()
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        runner = self._runner(settings)
+        calls: list[str] = []
+        finish = PauseControl.finish
+        close = EncodeOutputHistory.close
+
+        def record_finish(control: PauseControl) -> None:
+            calls.append("finish")
+            finish(control)
+
+        def record_close(output_history: EncodeOutputHistory) -> None:
+            calls.append("close")
+            close(output_history)
+
+        def record_trace(*args: Any, **kwargs: Any) -> None:
+            calls.append("trace")
+
+        with (
+            mock.patch.object(PauseControl, "finish", record_finish),
+            mock.patch.object(EncodeOutputHistory, "close", record_close),
+            mock.patch("src.service.encode.encode_batch_control.trace_batch_end", record_trace),
+        ):
+            runner.run(batch_id)
+        # - 배치 끝 자동 재시도도 자기 finally에서 연결을 닫고, 그 뒤 배치 끝 정리가 이어짐(분리 전과 같음)
+        self.assertEqual(calls, ["close", "finish", "close", "trace"])
+
+    def test_startup_clock_failure_skips_output_history_close(self) -> None:
+        """배치 시작 시계 확인이 실패하면 분리 전처럼 결과 이력 연결을 닫지 않고 끝남"""
+        path = self._source()
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        runner = EncodeRunner(
+            self.history,
+            settings,
+            probe=_FakeProbe(),
+            process_factory=_FakeEncoder().factory,
+            cpu_count=1,
+            clock=mock.Mock(side_effect=RuntimeError("시계 실패")),
+        )
+        self.addCleanup(runner.close_output_history)
+        with mock.patch.object(EncodeOutputHistory, "close") as close, self.assertRaises(RuntimeError):
+            runner.run(batch_id)
+        close.assert_not_called()
+
+    def test_batch_end_automatic_retry_uses_the_public_method(self) -> None:
+        """배치 끝 자동 교체 대기 재시도는 공개 retry_replace_pending을 거쳐 덮어쓴 구현이 끼어듦"""
+        path = self._source()
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        runner = _RecordingRetryRunner(
+            self.history,
+            settings,
+            probe=_FakeProbe(),
+            process_factory=_FakeEncoder().factory,
+            cpu_count=1,
+        )
+        self.addCleanup(runner.close_output_history)
+        runner.run(batch_id)
+        self.assertEqual(runner.retry_calls, [(batch_id, None, True)])
+
 
 class TestImmediateStopSkipsReplaceRetry(_ServiceCase):
     """즉시 중지 뒤에는 교체 대기 재시도로 파일을 옮기지 않음"""
@@ -2255,15 +2420,15 @@ class TestPreciseQualityTuneFlow(_ServiceCase):
             roundtrip_vmaf_threshold=99.0,
             roundtrip_ssim_threshold=0.999,
         )
-        precise_tuner = self._runner(settings)._precise_tuner()
+        precise_tuner = self._runner(settings).item_executor._precise_tuner()
         self.assertEqual(precise_tuner._target, TuneTarget(vmaf_min=99.0, ssim_min=0.999))
 
     def test_settings_time_budget_reaches_the_tuner(self) -> None:
         """배치 설정의 정밀 결정 제한 시간이 실제 정밀 결정 실행기로 전달되는지 확인"""
         settings = dataclasses.replace(self._settings(), precise_tune_time_budget_sec=180.0)
-        precise_tuner = self._runner(settings)._precise_tuner()
+        precise_tuner = self._runner(settings).item_executor._precise_tuner()
         self.assertEqual(precise_tuner._time_budget_sec, 180.0)
-        default_tuner = self._runner(self._settings())._precise_tuner()
+        default_tuner = self._runner(self._settings()).item_executor._precise_tuner()
         self.assertEqual(default_tuner._time_budget_sec, TUNE_TIME_BUDGET_SEC)
 
     def test_keyframe_fix_purpose_never_calls_the_tuner(self) -> None:

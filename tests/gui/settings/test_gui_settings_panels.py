@@ -589,10 +589,12 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
 
         def assert_single_line_title(width: int) -> None:
             dialog.resize(width, 620)
-            # - 크기 변경은 레이아웃 처리를 거쳐 반영되므로 제목 폭이 확정될 때까지 기다림
+            # - 크기 변경은 레이아웃 처리를 거쳐 반영되므로 창 폭과 제목 폭이 확정될 때까지 기다림
             self.assertTrue(
                 wait_until(
-                    lambda: row.lbl_title.geometry().right() <= row.width()
+                    lambda: dialog.width() == width
+                    and row.width() <= width
+                    and row.lbl_title.geometry().right() <= row.width()
                     and row.minimumSizeHint().width() <= row.width()
                     and row.lbl_title.width()
                     >= row.lbl_title.fontMetrics().horizontalAdvance(row.title)
@@ -652,7 +654,14 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
 
         # - 좁은 폭에서도 콤보와 복원 버튼이 키보드 포커스를 받을 수 있음
         dialog.resize(460, 620)
-        self.assertTrue(wait_until(lambda: combo.width() == row.editor.width()))
+        self.assertTrue(
+            wait_until(
+                lambda: dialog.width() == 460
+                and row.width() <= 460
+                and row.lbl_title.geometry().right() <= row.width()
+                and row.minimumSizeHint().width() <= row.width()
+            )
+        )
         self.assertTrue(activate_and_focus(combo))
         self.assertTrue(combo.hasFocus())
         self.assertNotEqual(

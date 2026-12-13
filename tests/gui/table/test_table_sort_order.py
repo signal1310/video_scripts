@@ -95,13 +95,14 @@ class TestEncodeStateColumnSort(unittest.TestCase):
     _ROOT = "C:/work"
 
     def _model_with_states(self) -> VideoTableModel:
+        # - 표기가 없는 행을 사이사이에 두어 오름차순, 내림차순 모두 행 순서를 실제로 바꾸게 함
         self.evals = [
             make_eval(make_video(filename="a.mp4")),
-            make_eval(make_video(filename="b.mp4")),
+            make_eval(make_video(filename="b.mp4"), smart_action=SmartAction.PASS_OPTIMAL),
             make_eval(make_video(filename="c.mp4")),
             make_eval(make_video(filename="d.mp4")),
             make_eval(make_video(filename="e.mp4"), smart_action=SmartAction.PASS_OPTIMAL),
-            make_eval(make_video(filename="f.mp4"), smart_action=SmartAction.PASS_OPTIMAL),
+            make_eval(make_video(filename="f.mp4")),
         ]
         self.paths = {
             ev.video.filename: resolve_source_filepath(self._ROOT, ev.video.filename)
@@ -126,7 +127,7 @@ class TestEncodeStateColumnSort(unittest.TestCase):
         self.assertEqual(self._labels(model), ["대상", "대상", "대상", "대상", "", ""])
         self.assertEqual(
             [ev.video.filename for ev in model.evaluations],
-            ["a.mp4", "b.mp4", "c.mp4", "d.mp4", "e.mp4", "f.mp4"],
+            ["a.mp4", "c.mp4", "d.mp4", "f.mp4", "b.mp4", "e.mp4"],
         )
 
     def test_descending_keeps_blank_rows_last(self) -> None:
@@ -136,7 +137,7 @@ class TestEncodeStateColumnSort(unittest.TestCase):
         self.assertEqual(self._labels(model), ["대상", "대상", "대상", "대상", "", ""])
         self.assertEqual(
             [ev.video.filename for ev in model.evaluations],
-            ["a.mp4", "b.mp4", "c.mp4", "d.mp4", "e.mp4", "f.mp4"],
+            ["a.mp4", "c.mp4", "d.mp4", "f.mp4", "b.mp4", "e.mp4"],
         )
 
     def test_ascending_groups_states_with_a_batch_attached(self) -> None:
@@ -148,10 +149,10 @@ class TestEncodeStateColumnSort(unittest.TestCase):
         book.apply(self.paths["b.mp4"], EncodeState.DONE, "")
         model.set_encode_book(book)
         self.proxy.sort(VideoTableModel.COL_ENCODE_STATE, Qt.SortOrder.AscendingOrder)
-        self.assertEqual(self._labels(model), ["진행 중", "대기", "완료", "대상", "", ""])
+        self.assertEqual(self._labels(model), ["진행 중", "대기", "완료", "대상", "대상", ""])
         self.assertEqual(
             [ev.video.filename for ev in model.evaluations],
-            ["a.mp4", "c.mp4", "b.mp4", "d.mp4", "e.mp4", "f.mp4"],
+            ["a.mp4", "c.mp4", "b.mp4", "d.mp4", "f.mp4", "e.mp4"],
         )
 
     def test_rows_with_the_same_state_keep_load_order(self) -> None:
@@ -160,7 +161,7 @@ class TestEncodeStateColumnSort(unittest.TestCase):
         self.proxy.sort(VideoTableModel.COL_ENCODE_STATE, Qt.SortOrder.DescendingOrder)
         self.assertEqual(
             [ev.video.filename for ev in model.evaluations],
-            ["a.mp4", "b.mp4", "c.mp4", "d.mp4", "e.mp4", "f.mp4"],
+            ["a.mp4", "c.mp4", "d.mp4", "f.mp4", "b.mp4", "e.mp4"],
         )
 
     def test_active_sort_reacts_to_a_batch_state_change(self) -> None:
@@ -168,12 +169,12 @@ class TestEncodeStateColumnSort(unittest.TestCase):
         model = self._model_with_states()
         self.proxy.sort(VideoTableModel.COL_ENCODE_STATE, Qt.SortOrder.AscendingOrder)
         book = EncodeBatchBook()
-        book.start([self.paths["a.mp4"]])
-        book.apply(self.paths["a.mp4"], EncodeState.RUNNING, "")
+        book.start([self.paths["d.mp4"]])
+        book.apply(self.paths["d.mp4"], EncodeState.RUNNING, "")
         model.set_encode_book(book)
         self.assertEqual(
             [ev.video.filename for ev in model.evaluations],
-            ["a.mp4", "b.mp4", "c.mp4", "d.mp4", "e.mp4", "f.mp4"],
+            ["d.mp4", "a.mp4", "c.mp4", "f.mp4", "b.mp4", "e.mp4"],
         )
         self.assertEqual(self._labels(model), ["진행 중", "대상", "대상", "대상", "", ""])
 

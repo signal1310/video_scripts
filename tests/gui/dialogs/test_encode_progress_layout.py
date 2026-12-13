@@ -216,8 +216,10 @@ class ProgressLayoutTests(unittest.TestCase):
         self.addCleanup(self.parent.hide)
         self.assertTrue(wait_until(lambda: card.height() > 0))
         short_height = card.height()
+        short_pages_height = self.widgets.pages.height()
         self.parent.resize(_WIDTH_PX, _TALLER_HEIGHT_PX)
-        self.assertTrue(wait_until(lambda: self.widgets.tabs.height() > 0))
+        # - 창 높이 변경이 레이아웃에 반영돼 진행 쪽이 자란 뒤에 카드 높이를 비교
+        self.assertTrue(wait_until(lambda: self.widgets.pages.height() > short_pages_height))
         self.assertEqual(card.height(), short_height)
         self.assertLessEqual(card.height(), self.widgets.tabs.sizeHint().height())
 

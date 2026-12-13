@@ -18,6 +18,7 @@ from src.gui.controllers.manual_target_controller import (
 from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.table.video_table_view import VideoTableView
 from tests._factories import make_eval, make_video
+from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -89,12 +90,11 @@ def _snapshot() -> UndoableSnapshot:
     )
 
 
-class ManualTargetControllerTests(unittest.TestCase):
+class ManualTargetControllerTests(GuiTestCase):
     """직접 지정 경로가 세션 저장, 재평가, 되돌리기 기록과 안내로 이어지는지 검증"""
 
     def setUp(self) -> None:
         self.parent = QWidget()
-        self.addCleanup(self.parent.deleteLater)
         self.table = _Table()
         self.session = _Session()
         self.notes: list[str] = []

@@ -57,6 +57,7 @@ from src.gui.theme import ThemeManager
 from src.gui.widgets.filter_bar import FilterTuningBar
 from src.gui.window_layout import attach_table_display
 from tests._factories import make_eval, make_video
+from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
 _ROOT_DIR: str = "C:/work"
@@ -432,7 +433,7 @@ class VideoGroupProxyModelTests(unittest.TestCase):
         self.assertTrue(self.model.sort_stack)
 
 
-class VideoGroupProxyIncrementalTests(unittest.TestCase):
+class VideoGroupProxyIncrementalTests(GuiTestCase):
     """증분 갱신이 전체 재구성과 같은 결과를 내고 비용이 바뀐 행에만 비례하는지 검증"""
 
     def _snapshot(
@@ -560,7 +561,6 @@ class VideoGroupProxyIncrementalTests(unittest.TestCase):
         from src.gui.table.video_table_view import VideoTableView
 
         view = VideoTableView()
-        self.addCleanup(view.close)
         view.table_model.set_data_source(_sample_evals(), root_dir=_ROOT_DIR)
         group = view.group_model
         group.set_group_by(f"{GROUP_BY_COLUMN_PREFIX}{VideoTableModel.COL_CODEC}")
@@ -740,7 +740,7 @@ class _FilterBarStub:
         self.review_filter_cleared = True
 
 
-class RowGroupingCoordinatorTests(unittest.TestCase):
+class RowGroupingCoordinatorTests(GuiTestCase):
     """실제 표 뷰에서 묶기 적용, 버튼 갱신, 숨김 열 해제 검증"""
 
     def setUp(self) -> None:
@@ -748,7 +748,6 @@ class RowGroupingCoordinatorTests(unittest.TestCase):
         from src.gui.table.video_table_view import VideoTableView
 
         self.view = VideoTableView()
-        self.addCleanup(self.view.close)
         self.view.table_model.set_data_source(_sample_evals(), root_dir=_ROOT_DIR)
         self.ui = UiState()
         self.bar = _FilterBarStub()
@@ -822,14 +821,13 @@ class RowGroupingCoordinatorTests(unittest.TestCase):
         self.assertEqual(self.view.group_model.rowCount(), expanded_rows)
 
 
-class CollapsedGroupPersistenceTests(unittest.TestCase):
+class CollapsedGroupPersistenceTests(GuiTestCase):
     """접힌 그룹 상태가 저장, 복원, 묶기 전환, 폴더 전환을 거치며 올바르게 유지되는지 검증"""
 
     def setUp(self) -> None:
         from src.gui.table.video_table_view import VideoTableView
 
         self.view = VideoTableView()
-        self.addCleanup(self.view.close)
         self.view.table_model.set_data_source(_sample_evals(), root_dir=_ROOT_DIR)
         self.ui = UiState()
         self.bar = _FilterBarStub()
@@ -853,7 +851,6 @@ class CollapsedGroupPersistenceTests(unittest.TestCase):
         self.assertEqual(self.view.group_model.collapsed_labels, ["a"])
 
         rebuilt = VideoTableView()
-        self.addCleanup(rebuilt.close)
         RowGroupingCoordinator(rebuilt, _FilterBarStub(), self.ui, lambda: None)
         rebuilt.table_model.set_data_source(_sample_evals(), root_dir=_ROOT_DIR)
         model = rebuilt.group_model
@@ -868,7 +865,6 @@ class CollapsedGroupPersistenceTests(unittest.TestCase):
         self.ui.filters.group_by = GROUP_BY_FOLDER
         self.ui.filters.collapsed_groups = {GROUP_BY_FOLDER: ["b"]}
         fresh = VideoTableView()
-        self.addCleanup(fresh.close)
         RowGroupingCoordinator(fresh, _FilterBarStub(), self.ui, lambda: None)
         fresh.table_model.set_data_source(_sample_evals(), root_dir=_ROOT_DIR)
         self.assertEqual(fresh.group_model.collapsed_labels, ["b"])
@@ -974,7 +970,7 @@ class CollapsedGroupPersistenceTests(unittest.TestCase):
         self.assertEqual(self.view.group_model.collapsed_labels, ["a"])
 
 
-class GroupCursorNavigationTests(unittest.TestCase):
+class GroupCursorNavigationTests(GuiTestCase):
     """방향키 이동과 행 이동이 그룹 머리글 행을 건너뛰고 영상 행에 머무는지 검증"""
 
     def setUp(self) -> None:
@@ -989,7 +985,6 @@ class GroupCursorNavigationTests(unittest.TestCase):
             with open(path, "wb") as handle:
                 handle.write(b"0")
         self.view = VideoTableView(root_dir_provider=lambda: self.root_dir)
-        self.addCleanup(self.view.close)
         self.view.table_model.set_data_source(_sample_evals(), root_dir=self.root_dir)
         self.view.resize(900, 500)
         self.view.show()
@@ -1073,14 +1068,13 @@ class GroupCursorNavigationTests(unittest.TestCase):
         self.assertEqual(nearest_video_row(self.view, "b/three.mp4", 0), 4)
 
 
-class GroupCountRefreshTests(unittest.TestCase):
+class GroupCountRefreshTests(GuiTestCase):
     """필터와 데이터 변경 뒤 그룹 머리글 수와 버튼 배지가 실제 영상 수를 따르는지 검증"""
 
     def setUp(self) -> None:
         from src.gui.table.video_table_view import VideoTableView
 
         self.view = VideoTableView()
-        self.addCleanup(self.view.close)
         self.view.table_model.set_data_source(_sample_evals(), root_dir=_ROOT_DIR)
         self.ui = UiState()
         self.bar = _FilterBarStub()
@@ -1123,19 +1117,16 @@ class GroupCountRefreshTests(unittest.TestCase):
         self.assertTrue(all("(2개 영상" in label for label in labels))
 
 
-class RowGroupingPresetSyncTests(unittest.TestCase):
+class RowGroupingPresetSyncTests(GuiTestCase):
     """숨김 열 변경이 행 묶기를 유지하고 메뉴, 버튼, 저장 상태를 함께 맞추는지 검증"""
 
     def setUp(self) -> None:
         from src.gui.table.video_table_view import VideoTableView
 
         self.window = QMainWindow()
-        self.addCleanup(self.window.close)
         self.view = VideoTableView()
-        self.addCleanup(self.view.close)
         self.view.table_model.set_data_source(_sample_evals(), root_dir=_ROOT_DIR)
         self.bar = FilterTuningBar()
-        self.addCleanup(self.bar.close)
         self.ui = UiState()
         self.persists: list[int] = []
         self.display = attach_table_display(
@@ -1191,14 +1182,13 @@ class RowGroupingPresetSyncTests(unittest.TestCase):
         self.assertTrue(self.bar._collapse_groups_action.isEnabled())
 
 
-class GroupHeaderDelegateTests(unittest.TestCase):
+class GroupHeaderDelegateTests(GuiTestCase):
     """그룹 머리글 델리게이트가 두 테마에서 배경과 글자를 그리는지 검증"""
 
     def setUp(self) -> None:
         from src.gui.table.video_table_view import VideoTableView
 
         self.view = VideoTableView()
-        self.addCleanup(self.view.close)
         self.view.table_model.set_data_source(_sample_evals(), root_dir=_ROOT_DIR)
         self.view.group_model.set_group_by(GROUP_BY_FOLDER)
         delegate = self.view.itemDelegateForColumn(VideoTableModel.COL_NAME)
@@ -1329,7 +1319,7 @@ class GroupPersistenceTests(unittest.TestCase):
         self.assertEqual(missing, {})
 
 
-class DataCleanupGroupResetTests(unittest.TestCase):
+class DataCleanupGroupResetTests(GuiTestCase):
     """데이터 정리가 행 묶기를 감지하고 없음으로 되돌리는지 검증"""
 
     def test_group_detected_and_reset(self) -> None:
@@ -1338,7 +1328,6 @@ class DataCleanupGroupResetTests(unittest.TestCase):
         from src.gui.table.video_table_view import VideoTableView
 
         view = VideoTableView()
-        self.addCleanup(view.close)
         view.table_model.set_data_source(_sample_evals(), root_dir=_ROOT_DIR)
         ui = UiState()
         bar = _FilterBarStub()

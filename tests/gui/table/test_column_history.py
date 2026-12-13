@@ -18,6 +18,7 @@ from src.gui.table.column_history import (
 from src.gui.table.column_layout_state import capture_column_state
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.video_table_view import VideoTableView
+from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -33,12 +34,11 @@ def _snapshot(layout: str) -> UndoableSnapshot:
     )
 
 
-class DescribeColumnChangeTests(unittest.TestCase):
+class DescribeColumnChangeTests(GuiTestCase):
     """전후 열 상태로 되돌리기 라벨을 고르는 규칙 검증"""
 
     def setUp(self) -> None:
         self.view = VideoTableView()
-        self.addCleanup(self.view.close)
 
     def test_hidden_change_wins_over_width_change(self) -> None:
         """표시 변경과 폭 변경이 함께 있으면 열 표시 라벨로 판정"""
@@ -62,12 +62,11 @@ class DescribeColumnChangeTests(unittest.TestCase):
         self.assertEqual(COLUMN_RESET_HISTORY_LABEL, "기본 열 너비, 표시, 순서 복원")
 
 
-class ColumnHistoryRecorderTests(unittest.TestCase):
+class ColumnHistoryRecorderTests(GuiTestCase):
     """명령 실행과 헤더 편집 구간을 되돌리기 기록으로 넘기는지 검증"""
 
     def setUp(self) -> None:
         self.view = VideoTableView()
-        self.addCleanup(self.view.close)
         self.recorded: list[tuple[str, UndoableSnapshot]] = []
         self.recorder = ColumnHistoryRecorder(
             self.view,
@@ -112,12 +111,11 @@ class ColumnHistoryRecorderTests(unittest.TestCase):
         self.assertEqual(self.recorded[0][1].column_layout, earliest)
 
 
-class SuspendedColumnHistoryRecorderTests(unittest.TestCase):
+class SuspendedColumnHistoryRecorderTests(GuiTestCase):
     """임시 보기처럼 기록을 멈춘 동안 화면만 바뀌고 기록이 남지 않는지 검증"""
 
     def setUp(self) -> None:
         self.view = VideoTableView()
-        self.addCleanup(self.view.close)
         self.suspended = [True]
         self.recorded: list[tuple[str, UndoableSnapshot]] = []
         self.recorder = ColumnHistoryRecorder(

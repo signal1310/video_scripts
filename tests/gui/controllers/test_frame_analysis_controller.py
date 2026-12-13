@@ -47,6 +47,7 @@ from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
 from src.service.session import ClassifierSession
 from tests._factories import make_eval, make_report, make_video
 from tests._frame_analysis_fakes import make_failed_crop_result, make_frame_record, make_result
+from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -366,7 +367,7 @@ class _DeferredCacheWorker(_SyncCacheWorker):
         return self.finished
 
 
-class _ControllerCase(unittest.TestCase):
+class _ControllerCase(GuiTestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

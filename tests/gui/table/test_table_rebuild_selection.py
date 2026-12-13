@@ -17,6 +17,7 @@ from src.gui.table.table_grouping import VideoGroupProxyModel
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.video_table_view import VideoTableView
 from tests._factories import make_eval, make_video
+from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
 _ROOT_DIR: str = "C:/work"
@@ -44,14 +45,13 @@ def _result(area: int) -> FrameAnalysisResult:
     )
 
 
-class RebuildSelectionTests(unittest.TestCase):
+class RebuildSelectionTests(GuiTestCase):
     """그룹 프록시 재구성과 뷰 선택 유지 검증"""
 
     def setUp(self) -> None:
         self.view = VideoTableView()
         self.view.resize(900, 500)
         self.view.show()
-        self.addCleanup(self.view.close)
         self.view.table_model.set_data_source(_evals(), root_dir=_ROOT_DIR)
         self.view.table_model.set_sort_stack(
             [(VideoTableModel.COL_ACTIVE_FRAME, Qt.SortOrder.AscendingOrder)]

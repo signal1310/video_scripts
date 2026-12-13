@@ -14,6 +14,7 @@ from src.core.models import VideoEvaluation
 from src.gui.table.table_selection_keeper import PendingSelectionRestore, SelectionKeeper
 from src.gui.table.video_table_view import VideoTableView
 from tests._factories import make_eval, make_video
+from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -254,12 +255,11 @@ class PendingSelectionRestoreTests(unittest.TestCase):
         self.assertTrue(self.pending.has_pending())
 
 
-class CurrentVideoSignalTests(unittest.TestCase):
+class CurrentVideoSignalTests(GuiTestCase):
     """선택 복원 중 미리 보기 알림을 내지 않는지 검증"""
 
     def setUp(self) -> None:
         self.view = VideoTableView()
-        self.addCleanup(self.view.close)
         self.evals = [_eval("a.mp4"), _eval("b.mp4")]
         self.view.table_model.set_data_source(self.evals, root_dir="C:/work")
 

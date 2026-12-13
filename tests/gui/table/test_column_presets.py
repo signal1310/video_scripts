@@ -234,12 +234,11 @@ class PresetOrderDefinitionTests(unittest.TestCase):
         self.assertEqual(ordered_columns_for_preset(_UNKNOWN_PRESET), DEFAULT_COL_ORDER)
 
 
-class PresetApplyTests(unittest.TestCase):
+class PresetApplyTests(GuiTestCase):
     """프리셋 적용이 표시 열과 열 순서를 함께 바꾸고, 저장 배치가 없으면 기본 배치를 쓰는지 검증"""
 
     def setUp(self) -> None:
         self.view = VideoTableView()
-        self.addCleanup(self.view.close)
 
     def test_apply_preset_default_sets_the_preset_order_and_visibility(self) -> None:
         """기술 사양 기본 배치 적용이 프리셋의 전체 순서와 숨김 열을 표에 그대로 반영하는지 검증"""
@@ -424,13 +423,12 @@ class PresetApplyTests(unittest.TestCase):
         self.assertEqual(_visual_columns(self.view)[1], VideoTableModel.COL_SIZE)
 
 
-class LayoutMigrationAndStateTests(unittest.TestCase):
+class LayoutMigrationAndStateTests(GuiTestCase):
     """창 복원이 이전 형식 열 상태를 활성 프리셋 사용자 배치로 승계하는지, 상태 저장이 왕복하는지 검증"""
 
     def _window_and_table(self) -> tuple[QMainWindow, VideoTableView]:
         window = QMainWindow()
         table = VideoTableView(parent=window)
-        self.addCleanup(window.close)
         return window, table
 
     def test_previous_format_layout_becomes_the_active_preset_layout(self) -> None:

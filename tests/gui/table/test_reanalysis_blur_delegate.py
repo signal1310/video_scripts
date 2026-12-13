@@ -38,17 +38,17 @@ from src.gui.table.table_model import VideoTableModel
 from src.gui.table.video_table_view import VideoTableView
 from src.gui.theme import ThemeManager
 from tests._factories import make_eval, make_video
+from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
 _WHITE = "#ffffff"
 
 
-class ReanalysisBlurDelegateTests(unittest.TestCase):
+class ReanalysisBlurDelegateTests(GuiTestCase):
     """이전 형식과 키프레임 미측정 행의 파생 열만 비호버 상태에서 블러로 그리는지 검증"""
 
     def setUp(self) -> None:
         self.view = VideoTableView()
-        self.addCleanup(self.view.deleteLater)
         evals = [
             make_eval(
                 video=make_video(filename="normal.mp4", keyframe_interval=1.0),
@@ -177,12 +177,11 @@ class ReanalysisBlurDelegateTests(unittest.TestCase):
         self.assertEqual(self.view._hover_tracker.hovered_row, -1)
 
 
-class InstalledDelegateTests(unittest.TestCase):
+class InstalledDelegateTests(GuiTestCase):
     """열마다 단계별 델리게이트가 연결되고 행 강조 배경이 선택 상태를 지키는지 검증"""
 
     def setUp(self) -> None:
         self.view = VideoTableView()
-        self.addCleanup(self.view.deleteLater)
         self.view.table_model.set_data_source(
             [make_eval(video=make_video(filename="normal.mp4"))], root_dir="C:/work"
         )
@@ -240,7 +239,6 @@ class InstalledDelegateTests(unittest.TestCase):
     def test_install_returns_the_badge_icon_and_hover_parts(self) -> None:
         """설치 함수가 알약 델리게이트, 아이콘 델리게이트, 호버 추적기를 돌려주고 열에 연결하는지 검증"""
         table = QTableView()
-        self.addCleanup(table.deleteLater)
         badge, icon_text, hover = install_table_delegates(table)
         self.assertIsInstance(badge, PillBadgeDelegate)
         self.assertIsInstance(icon_text, IconTextDelegate)

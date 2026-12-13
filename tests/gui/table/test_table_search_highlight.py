@@ -19,6 +19,7 @@ from src.gui.table.table_search_highlight import (
     split_search_segments,
 )
 from src.gui.theme import ThemeManager
+from tests._gui_helpers import GuiTestCase
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 _APP = QApplication.instance() or QApplication([])
@@ -96,7 +97,7 @@ class SplitSearchSegmentsTests(unittest.TestCase):
         self.assertEqual(split_search_segments("clip.mp4", "zzz"), [("clip.mp4", False)])
 
 
-class SearchQueryPropertyTests(unittest.TestCase):
+class SearchQueryPropertyTests(GuiTestCase):
     """뷰 속성에서 읽는 검색어가 없거나 문자열이 아니면 빈 값이 되는지 검증"""
 
     def test_missing_attribute_reads_as_empty(self) -> None:
@@ -104,7 +105,7 @@ class SearchQueryPropertyTests(unittest.TestCase):
         self.assertEqual(search_query_of(QTableView()), "")
 
 
-class PaintSearchCellTests(unittest.TestCase):
+class PaintSearchCellTests(GuiTestCase):
     """표 뷰 속성 검색어에 따라 셀 강조 렌더링으로 대체하는지 검증"""
 
     def _paint(self, query: str, text: str) -> bool:
@@ -113,7 +114,6 @@ class PaintSearchCellTests(unittest.TestCase):
         - 옵션은 위젯을 소유하지 않으므로 위젯을 여기서 계속 붙잡아 둠
         """
         view = QTableView()
-        self.addCleanup(view.deleteLater)
         setattr(view, SEARCH_QUERY_ATTRIBUTE, query)
         image = QImage(200, 30, QImage.Format.Format_ARGB32)
         image.fill(QColor(_BACKGROUND))
@@ -165,7 +165,7 @@ class SearchHighlightDelegateTests(unittest.TestCase):
         self.assertEqual(image.size().width(), 120)
 
 
-class ViewSearchHighlightTests(unittest.TestCase):
+class ViewSearchHighlightTests(GuiTestCase):
     """표 뷰가 프록시 검색어를 강조 속성으로 옮기고 기본 델리게이트로 강조를 그리는지 검증"""
 
     def _view(self) -> Any:
@@ -174,7 +174,6 @@ class ViewSearchHighlightTests(unittest.TestCase):
         from tests.gui.table.test_column_sizing import _evaluations
 
         view = VideoTableView()
-        self.addCleanup(view.close)
         model = view.table_model
         assert isinstance(model, VideoTableModel)
         model.set_data_source(_evaluations(2), root_dir="C:/work")
@@ -215,12 +214,11 @@ if __name__ == "__main__":
 
 
 
-class MatchedCellRowToneTests(unittest.TestCase):
+class MatchedCellRowToneTests(GuiTestCase):
     """검색어가 일치한 셀도 이웃 셀처럼 모델 행 배경을 그대로 칠하는지 검증"""
 
     def test_matched_cell_keeps_the_model_background(self) -> None:
         view = QTableView()
-        self.addCleanup(view.deleteLater)
         setattr(view, SEARCH_QUERY_ATTRIBUTE, "zz")
         row_tone = "#3d2b0d"
         image = QImage(200, 30, QImage.Format.Format_ARGB32)
@@ -239,12 +237,11 @@ class MatchedCellRowToneTests(unittest.TestCase):
         self.assertEqual(image.pixelColor(195, 2).name(), row_tone)
 
 
-class IconTextFallbackHighlightTests(unittest.TestCase):
+class IconTextFallbackHighlightTests(GuiTestCase):
     """아이콘 없는 값을 그리는 아이콘 글자 델리게이트도 검색어를 강조하는지 검증"""
 
     def test_plain_value_without_icon_is_highlighted(self) -> None:
         view = QTableView()
-        self.addCleanup(view.deleteLater)
         setattr(view, SEARCH_QUERY_ATTRIBUTE, "1920")
         delegate = IconTextDelegate(view)
         image = QImage(200, 30, QImage.Format.Format_ARGB32)

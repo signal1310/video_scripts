@@ -6,7 +6,7 @@ import struct
 import tempfile
 import unittest
 
-from src.core.encode_fingerprint import compute_encode_fingerprint
+from src.core.encode.encode_fingerprint import compute_encode_fingerprint
 
 _FTYP_PAYLOAD: bytes = b"isom" + struct.pack(">I", 512) + b"isomiso2"
 _MIB: int = 1024 * 1024

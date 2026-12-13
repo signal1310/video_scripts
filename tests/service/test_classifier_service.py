@@ -21,8 +21,8 @@ from src.core.config import (
     RESULT_POLICY_SEPARATE,
     ClassifierConfig,
 )
+from src.core.encode.encode_fingerprint import compute_encode_fingerprint
 from src.core.encode.encode_gate import GatePurpose
-from src.core.encode_fingerprint import compute_encode_fingerprint
 from src.core.encode_tag import ENCODE_TAG_MODE_OFF, ENCODE_TAG_MODE_VISIBLE
 from src.core.eta import STAGE_EVALUATE, STAGE_EVIDENCE
 from src.core.exceptions import DomainInterruptedError

@@ -42,7 +42,7 @@ from src.service.encode.encode_job import EncodeJob
 from src.service.encode.encode_pause import PauseControl
 from src.service.encode.encode_ports import ProcessFactory
 from src.service.encode.encode_trace import EV_END, trace, trace_stage
-from src.service.sample_tuner_service import (
+from src.service.encode.sample_tuner_service import (
     SampleTunerCache,
     TuneJob,
     compare_downscale_cached,

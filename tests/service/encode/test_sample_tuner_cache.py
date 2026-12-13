@@ -7,8 +7,8 @@ import unittest
 from unittest.mock import patch
 
 from src.core.evaluation.sample_tuner import TuneResult
-from src.service import sample_tuner_cache as tuner_cache_module
-from src.service.sample_tuner_cache import (
+from src.service.encode import sample_tuner_cache as tuner_cache_module
+from src.service.encode.sample_tuner_cache import (
     CACHE_COLUMNS,
     KEY_COLUMNS,
     SAMPLE_TUNER_TABLE_NAME,
@@ -170,7 +170,7 @@ class TestSampleTunerCacheLayer(unittest.TestCase):
                 "_ensure_cache_table",
                 side_effect=sqlite3.OperationalError("table sample_tuner_cache already exists"),
             ),
-            self.assertLogs("src.service.sample_tuner_cache", level="WARNING"),
+            self.assertLogs("src.service.encode.sample_tuner_cache", level="WARNING"),
         ):
             self.assertEqual(cache.count(), 0)
         self.assertEqual(len(opened), 1)

@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from typing import TypeVar
 
 from src.core.app_version import APP_VERSION
-from src.core.encode_fingerprint import EncodeFingerprint, compute_encode_fingerprint
+from src.core.encode.encode_fingerprint import EncodeFingerprint, compute_encode_fingerprint
 from src.core.encode_tag import ENCODE_TAG_MODE_VISIBLE, normalize_tag_name
 from src.core.workspace_paths import is_within_roots
 

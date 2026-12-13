@@ -45,9 +45,9 @@ from src.core.quality_probe import (
     VMAF_MODEL_DEFAULT,
     VMAF_THREADS,
 )
-from src.service import sample_tuner_service as service
+from src.service.encode import sample_tuner_service as service
 from src.service.encode.encode_trace import TRACE_LOGGER_NAME, TRACE_PREFIX
-from src.service.sample_tuner_service import (
+from src.service.encode.sample_tuner_service import (
     CACHE_COLUMNS,
     SampleTunerCache,
     SampleTuneRecord,

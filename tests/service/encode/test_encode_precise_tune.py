@@ -40,7 +40,7 @@ from src.service.encode.encode_precise_tune import (
     replace_downscale_with_original,
 )
 from src.service.encode.encode_trace import TRACE_LOGGER_NAME
-from src.service.sample_tuner_service import SampleTunerCache
+from src.service.encode.sample_tuner_service import SampleTunerCache
 
 
 def _plan(tmp: str, *, quality: float = 22.0) -> EncodePlan:

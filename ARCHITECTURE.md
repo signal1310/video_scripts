@@ -39,8 +39,8 @@ flowchart TD
     subgraph SERVICE["src/service/ (오케스트레이션, 저장소)"]
         SESS["ClassifierSession / VideoClassifierService / TableCache"]
         STORES["SQLite 저장소 (Analysis, FrameAnalysis, SampleTuner, EncodeHistory, EncodeOutput)"]
-        FRAME["FrameAnalysisService / FrameCompareService / SampleTunerService"]
-        ENC["EncodeRunner (service/encode)"]
+        FRAME["FrameAnalysisService / FrameCompareService"]
+        ENC["EncodeRunner / SampleTunerService (service/encode)"]
         CLEAN["DataCleanupService / analyzed_dirs / analysis_timing"]
     end
 
@@ -62,7 +62,6 @@ flowchart TD
     SESS --> STORES
     FRAME --> STORES
     ENC --> STORES
-    ENC --> FRAME
     CLEAN --> STORES
     SESS --> CSUB
     FRAME --> CSUB
@@ -95,10 +94,10 @@ flowchart TD
 
 | 패키지 | 책임 | 대표 진입점 | 의존 방향 |
 | --- | --- | --- | --- |
-| `core/` 직속 | 모델, 코어 설정 70개(`CORE_SETTING_COUNT`), 판정 어휘, 코덱 가중치, 해상도 규격/보간, 인코더 명세, 화질 기준값/샘플 구간, MP4 `Xtra`/지문, 경로, 공유 핸들, 포맷/ETA/정렬/로깅/명령 기록 | `models.py`, `config.py`, `smart_action.py`, `resolution_tiers.py`, `encoder_specs.py`, `quality_target.py`, `probe_parser.py` | stdlib, 일부 `core/*` |
+| `core/` 직속 | 모델, 코어 설정 70개(`CORE_SETTING_COUNT`), 판정 어휘, 코덱 가중치, 해상도 규격/보간, 인코더 명세, 화질 기준값/샘플 구간, MP4 `Xtra`, 경로, 공유 핸들, 포맷/ETA/정렬/로깅/명령 기록 | `models.py`, `config.py`, `smart_action.py`, `resolution_tiers.py`, `encoder_specs.py`, `quality_target.py`, `probe_parser.py` | stdlib, 일부 `core/*` |
 | `core/analysis/` | 병렬 `ffprobe`/취소 회수, 파일 탐색/지문/볼륨/저장 장치, 화질 분석 규칙/9지점 휘도/평탄 여백/HDR 톤 매핑/다중 규격 `split` SSIM, 전후 비교 기하/명령 | `prober.py`, `file_manager.py`, `storage_probe.py`, `frame_analysis.py`, `frame_analysis_runner.py`, `frame_compare.py` | `core/` 직속, `ffprobe`/`ffmpeg`, `PyAV`, WinAPI |
 | `core/evaluation/` | 정책 체인 판정, `B_opt` 화질 등급, 출력 해상도 후보 선택, 예상 용량, AST 예외 규칙, 품질값 정밀 결정 순수 탐색 | `evaluator.py`, `classification_policy.py`, `downscale_resolver.py`, `size_estimator.py`, `exception_rules.py`, `sample_tuner.py` | `core/` 직속 |
-| `core/encode/` | 스트림 배치, 인코딩 계획/FFmpeg 인자, 인코더 시험, 진행 파싱/조기 중단/ETA 예측, 사후 게이트/결정 기록/임시 파일 판정, 프로세스/절전 제어 | `encode_plan.py`, `ffmpeg_command.py`, `encode_gate.py`, `encode_process.py`, `encode_paths.py`, `power_state.py` | `core/` 직속, `ffmpeg`, `psutil`, WinAPI |
+| `core/encode/` | 스트림 배치, 인코딩 계획/FFmpeg 인자, 인코더 시험, 진행 파싱/조기 중단/ETA 예측, 사후 게이트/결정 기록/임시 파일 판정, 결과 지문, 프로세스/절전 제어 | `encode_plan.py`, `ffmpeg_command.py`, `encode_gate.py`, `encode_process.py`, `encode_paths.py`, `encode_fingerprint.py`, `power_state.py` | `core/` 직속, `ffmpeg`, `psutil`, WinAPI |
 | `core/settings/` | GUI 상태(`UiState`, `UiFilterState`, `UiLayoutState`, `UiPreviewInfoState`), 미리 보기 정보, 89종 단축키, 되돌리기, `config.json` JSONC 입출력 | `app_state.py`, `state_codec.py`, `ui_state.py`, `shortcuts.py`, `undo_history.py` | `core/` 직속 |
 | `core/diagnostics/` | 인스턴스별 세션 표식, 비정상 종료 보고서, 네이티브 로그, 브레드크럼, `dev.log`/`encode_trace.log`, 멈춤 감시, 진단 zip | `runtime.py`, `report.py`, `dev_logging.py`, `encode_trace_log.py`, `watchdog.py`, `dev_report.py` | `core/` 직속 |
 
@@ -106,8 +105,8 @@ flowchart TD
 
 | 패키지 | 책임 | 대표 진입점 | 의존 방향 |
 | --- | --- | --- | --- |
-| `service/` 직속 | 분류 세션, 폴더 캐시(`TableCache`), 4단계 프로빙, 영구 분석/화질/정밀 결정 SQLite 저장소, 내용 키 지정 이관/백업, 화질 분석 배치(spawn 풀), 전후 비교 디코더, 정밀 결정, 데이터 정리 | `session.py`, `classifier_service.py`, `analysis_store.py`, `analysis_probe.py`, `frame_analysis_service.py`, `frame_analysis_store.py`, `frame_compare_service.py`, `sample_tuner_service.py`, `data_cleanup_service.py` | `core/*`, `service/encode` |
-| `service/encode/` | 배치/항목/진행 시계열/완료 지문 이력, 이어서 인코딩, 정밀 결정/크기 예측/자동 품질 단계, 동시 실행/일시중지/조기 중단/경로 예약/태그 입출력/비파괴 배치/교체 대기 재시도, 예정 명령, 임시 파일 정리 | `encode_service.py` (`EncodeRunner`), `encode_history.py`, `encode_output_history.py`, `encode_quality_stage.py`, `encode_precise_tune.py`, `encode_placement.py`, `encode_preview.py` | `core/*`, `service/` 직속 |
+| `service/` 직속 | 분류 세션, 폴더 캐시(`TableCache`), 4단계 프로빙, 영구 분석/화질 SQLite 저장소, 내용 키 지정 이관/백업, 화질 분석 배치(spawn 풀), 전후 비교 디코더, 데이터 정리 | `session.py`, `classifier_service.py`, `analysis_store.py`, `analysis_probe.py`, `frame_analysis_service.py`, `frame_analysis_store.py`, `frame_compare_service.py`, `data_cleanup_service.py` | `core/*`, `service/encode` |
+| `service/encode/` | 배치/항목/진행 시계열/완료 지문 이력, 이어서 인코딩, 정밀 결정 실행과 결과 캐시/크기 예측/자동 품질 단계, 동시 실행/일시중지/조기 중단/경로 예약/태그 입출력/비파괴 배치/교체 대기 재시도, 예정 명령, 임시 파일 정리 | `encode_service.py` (`EncodeRunner`), `encode_history.py`, `encode_output_history.py`, `encode_quality_stage.py`, `encode_precise_tune.py`, `encode_placement.py`, `encode_preview.py`, `sample_tuner_service.py` | `core/*`, `service/` 직속 |
 
 ### 3.4. `src/gui/`
 
@@ -240,7 +239,7 @@ sequenceDiagram
 | 프로빙 캐시 (3) | `video_props`, `video_props_legacy`, `video_location` | 내용 키(크기, 지문), 옛 파일명 키, 볼륨 위치 키 | [analysis_store_schema.py](src/service/analysis_store_schema.py) |
 | 작업 기록/지정 (3) | `manual_target`, `manual_scale_algorithm`, `table_selection` | 폴더 키 + 파일명(+ 내용 키 이관). 캐시와 독립 보존 | [analysis_work_records.py](src/service/analysis_work_records.py) |
 | 화질 분석 (6) | `frame_analysis_cache`, `frame_analysis_cache_legacy`, `frame_analysis_vr_override`, `frame_analysis_crop_exclude`, `frame_analysis_manual_active_frame`, `frame_analysis_crop_review_ack` | 측정 캐시는 내용 키, 지정 4종은 경로 + 내용 키/식별 검증 | [frame_analysis_schema.py](src/service/frame_analysis_schema.py) |
-| 정밀 결정 (1) | `sample_tuner_cache` | 원본 내용 키, 인코더, 품질값, 계획 해시, 목표, 판 번호 | [sample_tuner_cache.py](src/service/sample_tuner_cache.py) |
+| 정밀 결정 (1) | `sample_tuner_cache` | 원본 내용 키, 인코더, 품질값, 계획 해시, 목표, 판 번호 | [sample_tuner_cache.py](src/service/encode/sample_tuner_cache.py) |
 | 인코딩 배치 (3) | `encode_batch`, `encode_item`, `encode_progress` | 배치/항목 상태, 결정 기록, 진행 시계열(동반 삭제) | [encode_history.py](src/service/encode/encode_history.py) |
 | 완료 이력 (2) | `encode_output`, `encode_tag_name_history` | 완료 결과 내용 지문과 태그 이름 이력(재처리 방지) | [encode_output_history.py](src/service/encode/encode_output_history.py) |
 

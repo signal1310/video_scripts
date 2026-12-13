@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from src.core.encode_fingerprint import EncodeFingerprint, compute_encode_fingerprint
+from src.core.encode.encode_fingerprint import EncodeFingerprint, compute_encode_fingerprint
 from src.core.encode_tag import ENCODE_TAG_MODE_OFF, ENCODE_TAG_MODE_VISIBLE
 from src.core.mp4_xtra import XTRA_KEYWORDS_NAME, XTRA_RATING_NAME, text_item, uint64_item, write_mp4_xtra
 from src.service.analysis_store import ANALYSIS_TABLE_NAME, AnalysisStore

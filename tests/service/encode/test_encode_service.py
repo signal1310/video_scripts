@@ -110,7 +110,7 @@ from src.service.encode.encode_reasons import (
 from src.service.encode.encode_resume import find_unrecorded_parts, prepare_resume
 from src.service.encode.encode_service import EncodeRunner
 from src.service.encode.encode_trace import TRACE_LOGGER_NAME, TRACE_PREFIX
-from src.service.sample_tuner_service import SampleTunerCache
+from src.service.encode.sample_tuner_service import SampleTunerCache
 from tests._factories import make_eval, make_video
 
 SOURCE_BYTES: int = 1000
@@ -869,7 +869,7 @@ class TestCancelStopAndReplace(_ServiceCase):
 
     def test_retry_with_deleted_part_keeps_replace_pending_and_source(self) -> None:
         """임시 파일이 사라진 교체 대기 항목은 수동, 자동 재시도 모두 완료되지 않고 원본을 지킴"""
-        from src.core.encode_fingerprint import compute_encode_fingerprint
+        from src.core.encode.encode_fingerprint import compute_encode_fingerprint
         from src.service.encode.encode_output_history import EncodeOutputHistory
 
         path = self._source()
@@ -1754,7 +1754,7 @@ class TestOutputHistoryIntegration(_ServiceCase):
     """완료 시 인코딩 이력과 태그 이름 이력 기록, 미완료 미기록, 이전 태그 이름 제거를 검증"""
 
     def test_done_records_fingerprint_and_retry_replace_pending_records_too(self) -> None:
-        from src.core.encode_fingerprint import compute_encode_fingerprint
+        from src.core.encode.encode_fingerprint import compute_encode_fingerprint
         from src.service.encode.encode_output_history import EncodeOutputHistory
 
         path = self._source("done.mp4")
@@ -1777,7 +1777,7 @@ class TestOutputHistoryIntegration(_ServiceCase):
             out_hist2.close()
 
     def test_retry_replace_pending_records_output_history_and_previous_tag_names_are_stripped(self) -> None:
-        from src.core.encode_fingerprint import compute_encode_fingerprint
+        from src.core.encode.encode_fingerprint import compute_encode_fingerprint
         from src.core.mp4_xtra import XTRA_KEYWORDS_NAME, read_mp4_xtra_items, text_item, write_mp4_xtra
         from src.service.encode.encode_output_history import EncodeOutputHistory
 

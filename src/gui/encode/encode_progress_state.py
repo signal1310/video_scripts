@@ -58,7 +58,6 @@ class EncodeProgressState:
         self._jobs: dict[str, EncodeJob] = {}
         self._speeds: dict[str, float | None] = {}
         self._last_positions: dict[str, float] = {}
-        self._fractions: dict[str, float] = {}
         self._item_rates: dict[str, RateWindow] = {}
         self._plans: dict[str, tuple[float, float]] = {}
         self._estimator: RemainingEstimator = RemainingEstimator()
@@ -142,6 +141,8 @@ class EncodeProgressState:
         self._finished = False
         self._stopped = False
         self._batch_paused = False
+        # - 지난 배치의 종료 시각이 남아 있으면 경과가 그 값에 고정되므로 함께 지움
+        self._ended_at = None
 
     def start_batch(
         self,
@@ -184,6 +185,7 @@ class EncodeProgressState:
         self._result_rows = {}
         self._discard_rows = {}
         self._last_positions = {}
+        self._speeds = {}
         self._phases = {}
         self._item_rates = {}
         self._overall_fraction = None
@@ -210,7 +212,6 @@ class EncodeProgressState:
     def forget_path(self, path: str) -> None:
         """카드가 사라진 항목의 진행 수치를 버림. 남은 시간과 결과 표시에는 이력이 필요 없음"""
         self._speeds.pop(path, None)
-        self._fractions.pop(path, None)
         self._phases.pop(path, None)
         self._item_rates.pop(path, None)
 
@@ -241,8 +242,6 @@ class EncodeProgressState:
         duration = job.source_duration_sec
         fraction = display_fraction(sample.out_time_sec, sample.frame, duration, job.fps)
         self._speeds[path] = sample.speed
-        if fraction is not None:
-            self._fractions[path] = fraction
         if sample.out_time_sec is not None or sample.frame is not None:
             position = reached_position_sec(sample.out_time_sec, sample.frame, duration, job.fps)
             # - 재시작으로 위치가 줄어도 앞서 인정한 위치를 유지해 남은 시간과 막대가 되돌아가지 않게 함

@@ -88,10 +88,14 @@ class EncodeProgressStateTests(unittest.TestCase):
         self.assertEqual(self.state.batch_elapsed(), 0.0)
 
     def test_begin_plan_clears_the_active_batch(self) -> None:
+        self.clock.now = 50.0
+        self.state.finish_batch()
+        self.clock.now = 80.0
         self.state.begin_plan()
         self.assertFalse(self.state.is_active())
         self.assertEqual(self.state.total, 0)
-        self.assertEqual(self.state.batch_elapsed(), 0.0)
+        # - 지난 배치의 고정된 종료 시각이 아니라 지금 시계를 배치 경과로 돌려줌
+        self.assertEqual(self.state.batch_elapsed(), 80.0)
 
     def test_observe_progress_tracks_position_and_item_remaining(self) -> None:
         path = self.paths[0]
@@ -192,6 +196,18 @@ class EncodeProgressStateTests(unittest.TestCase):
         current, average = self.state.speed_values([path], self.book, 20.0)
         self.assertEqual(current, 2.0)
         self.assertIsNotNone(average)
+
+    def test_second_start_batch_does_not_keep_the_previous_speed(self) -> None:
+        path = self.paths[0]
+        self._run(path)
+        self.clock.now = 10.0
+        self.state.observe_progress(path, _sample(out_time=10.0, speed=2.0), 10.0)
+        current, _average = self.state.speed_values([path], self.book, 20.0)
+        self.assertEqual(current, 2.0)
+        self.clock.now = 40.0
+        self._start()
+        current, _average = self.state.speed_values([path], self.book, 20.0)
+        self.assertIsNone(current)
 
     def test_result_and_discard_rows_are_exposed_and_forget_drops_rates(self) -> None:
         path = self.paths[0]

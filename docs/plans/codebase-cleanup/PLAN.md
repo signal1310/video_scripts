@@ -361,6 +361,8 @@ src/
 - **`3-1a` 착수(2026-12-14)**: 설계는 Neon high. 네 단계(테스트 결합 해소, 행 저장소 `TableRowStore` 분리와 `table_sort_keys` 흡수, 셀 표현 `TableCellVisuals` 분리와 `table_cell_fonts` 흡수, `table_encode_changes` 병합). `planned_commands`는 무효화 수명이 달라 유지. 1단계 병합 `3d99319`
 - **`3-1a` 완료(2026-12-14)**: `3d99319`, `4cbd777`, `7c98ecd`, `acafe0d`. `VideoTableModel`은 987줄에서 786줄, 메서드 78개에서 63개, `__init__` 필드 26개에서 10개, `src` 임포트 모듈 27개에서 21개. 설계 예상(메서드 55개, 임포트 13개 안팎)에는 못 미침. 합성 5,000행의 조회, 정렬, 설정 변경, 묶기, 검색, 배치 갱신 출력 14종이 전후 동일하고 시간 차이는 7% 이내. 다크와 라이트 표 화면 14장이 픽셀 단위로 동일. 의존성과 유지/통합 근거는 `EVAL_DEPENDENCIES.md`
 - **네이티브 접근 위반 재발(2026-12-14)**: `3-1a` 마지막 병합의 `main` 검증에서 `test_crop_overlay`의 `CropButtonTests.setUp`(`processEvents`)이 샤드를 종료시켰고 재실행은 통과. 앞서 `test_menu_encode`에서 난 것과 같은 종류라 원인을 조사함
+- **접근 위반 원인 확인(2026-12-14)**: 테스트 전용. `unittest.TestCase` 기반 테스트가 부모 없는 `VideoTableView`를 닫기만 해 순환 참조로 남고, 이후 다른 테스트의 작업 스레드에서 GC가 돌면 Qt 객체가 반쯤 해제되어 다음 `processEvents`에서 종료됨. 앱의 표 뷰는 메인 창이 소유해 해당 없음. 해당 테스트를 `GuiTestCase` 기반으로 옮김
+- **`3-1b` 착수(2026-12-14)**: 설계는 Neon high(원문은 브리지 `queue/refs/3-1b-design.md`). 다섯 단계(테스트 결합 해소, 오버레이/끌기/경로 조회 협력 객체, 데이터 정리 컨트롤러의 비공개 접근 해소, 열 폭 컨트롤러 `table_column_widths` 분리, 선택 이력 `SelectionHistory` 분리). 1단계 병합 `8bfefe0`
 - **`0-4a`~`0-4b` 완료**: `refactor` 원본과 사본에서 `frozen` 의존을 없애고, 최초 소프트 경고 결과와 이후 추가 경고의 검토 기준을 기록한다.
 - **1단계 완료**: `gui/dialogs/` 15개 이하(11개), `gui/preview -> gui/dialogs` 임포트 0건, `service/` 직속 15개 이하(14개), 오배치 파일 이동 완료, `gui/controllers/` 순환 없음, 신설 패키지 `__init__.py` 무재수출 유지.
 - **2단계 완료**: `encode_progress_window.py`, `encode_summary_view.py`, `encode_service.py`의 OOP 지표 감소와 후속 기능을 덧댈 여유 확인(800줄 안팎 참고), `2-2`의 상태 수명과 파일 보존 조건 검증, 세 작업의 병합 확인.

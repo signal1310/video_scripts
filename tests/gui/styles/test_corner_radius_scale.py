@@ -9,25 +9,25 @@ from src.gui.constants import (
     CORNER_RADIUS_SMALL_PX,
     CORNER_RADIUS_SMALLEST_PX,
 )
-from src.gui.dialogs.encode_attention_box import _box_style
-from src.gui.dialogs.encode_pending_list import LIST_RADIUS_PX
-from src.gui.dialogs.encode_progress_card import CARD_BAR_RADIUS_PX, bar_style
-from src.gui.dialogs.encode_progress_chips import (
+from src.gui.dialogs.frame_compare_canvas import LABEL_RADIUS_PX
+from src.gui.dialogs.frame_compare_styles import build_compare_qss
+from src.gui.encode.encode_attention_box import _box_style
+from src.gui.encode.encode_pending_list import LIST_RADIUS_PX
+from src.gui.encode.encode_progress_card import CARD_BAR_RADIUS_PX, bar_style
+from src.gui.encode.encode_progress_chips import (
     CHIP_RADIUS_PX,
     SEGMENT_CHIP_RADIUS_PX,
     SEGMENT_RADIUS_PX,
     _chip_style,
 )
-from src.gui.dialogs.encode_progress_layout import (
+from src.gui.encode.encode_progress_layout import (
     CAPSULE_BUTTON_RADIUS_PX,
     CAPSULE_RADIUS_PX,
     build_progress_window_qss,
 )
-from src.gui.dialogs.encode_progress_panels import BADGE_RADIUS_PX as RESULT_BADGE_RADIUS_PX
-from src.gui.dialogs.encode_progress_panels import ROW_RADIUS_PX
-from src.gui.dialogs.encode_summary_view import BRIEF_CARD_RADIUS_PX, _settings_chip_style
-from src.gui.dialogs.frame_compare_canvas import LABEL_RADIUS_PX
-from src.gui.dialogs.frame_compare_styles import build_compare_qss
+from src.gui.encode.encode_progress_panels import BADGE_RADIUS_PX as RESULT_BADGE_RADIUS_PX
+from src.gui.encode.encode_progress_panels import ROW_RADIUS_PX
+from src.gui.encode.encode_summary_view import BRIEF_CARD_RADIUS_PX, _settings_chip_style
 from src.gui.styles.menu_indicators import MENU_BOX_RADIUS_PX, MENU_HIGHLIGHT_RADIUS_PX
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.styles.qss_dialogs import build_discard_panel_qss

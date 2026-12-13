@@ -19,7 +19,7 @@ from src.core.encode.power_state import (
     run_command,
     sleep_falls_back_to_hibernate,
 )
-from src.gui.dialogs.encode_countdown_dialog import CountdownPrompt
+from src.gui.encode.encode_countdown_dialog import CountdownPrompt
 
 
 class CompletionFlow:

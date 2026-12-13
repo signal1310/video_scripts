@@ -54,8 +54,8 @@ from src.gui.controllers.encode_coordinator import CompareOpener, EncodeCoordina
 from src.gui.controllers.encode_worker import BatchFinished
 from src.gui.controllers.manual_target_reload import ManualTargetMaps, ManualTargetReloader
 from src.gui.controllers.session_controller import SessionCoordinator
-from src.gui.dialogs.encode_progress_window import EncodeProgressWindow
-from src.gui.dialogs.encode_resume_dialogs import ResumeChoice
+from src.gui.encode.encode_progress_window import EncodeProgressWindow
+from src.gui.encode.encode_resume_dialogs import ResumeChoice
 from src.gui.preview.preview_controller import PreviewController
 from src.gui.widgets.header_bar import HeaderBar
 from src.service.analysis_store import AnalysisStore

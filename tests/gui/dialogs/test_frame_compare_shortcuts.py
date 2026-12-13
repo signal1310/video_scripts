@@ -10,6 +10,7 @@ from PyQt6.QtGui import QKeyEvent
 from PyQt6.QtWidgets import QApplication
 
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
+from src.gui import shortcut_keys
 from src.gui.dialogs import frame_compare_shortcuts as shortcuts
 from src.gui.dialogs.frame_compare_canvas import MODE_TOGGLE
 
@@ -35,17 +36,17 @@ class PressedCandidateTests(unittest.TestCase):
     """눌린 키가 낼 수 있는 단축키 표기"""
 
     def test_shift_equal_and_plus_produce_zoom_aliases(self) -> None:
-        shifted = shortcuts.pressed_candidates(
+        shifted = shortcut_keys.pressed_candidates(
             _event(Qt.Key.Key_Equal, Qt.KeyboardModifier.ShiftModifier)
         )
         self.assertIn("=", shifted)
         self.assertIn("+", shifted)
         self.assertIn("Shift+=", shifted)
-        plus = shortcuts.pressed_candidates(_event(Qt.Key.Key_Plus))
+        plus = shortcut_keys.pressed_candidates(_event(Qt.Key.Key_Plus))
         self.assertIn("+", plus)
 
     def test_shift_minus_and_underscore_produce_zoom_out_aliases(self) -> None:
-        shifted = shortcuts.pressed_candidates(
+        shifted = shortcut_keys.pressed_candidates(
             _event(Qt.Key.Key_Minus, Qt.KeyboardModifier.ShiftModifier)
         )
         self.assertIn("-", shifted)
@@ -53,8 +54,8 @@ class PressedCandidateTests(unittest.TestCase):
         self.assertIn("Shift+-", shifted)
 
     def test_plain_key_is_normalized(self) -> None:
-        self.assertEqual(shortcuts.pressed_candidates(_event(Qt.Key.Key_C)), ("C",))
-        self.assertEqual(shortcuts.pressed_candidates(_event(Qt.Key.Key_Period)), (".",))
+        self.assertEqual(shortcut_keys.pressed_candidates(_event(Qt.Key.Key_C)), ("C",))
+        self.assertEqual(shortcut_keys.pressed_candidates(_event(Qt.Key.Key_Period)), (".",))
 
     def test_shift_space_is_a_candidate_even_with_keypad_or_group_switch(self) -> None:
         """보조 플래그가 붙은 Shift+Space도 사용자 지정 전환 후보로 넣는지 검증"""
@@ -64,7 +65,7 @@ class PressedCandidateTests(unittest.TestCase):
             Qt.KeyboardModifier.GroupSwitchModifier,
         ):
             with self.subTest(extra=extra):
-                candidates = shortcuts.pressed_candidates(_event(Qt.Key.Key_Space, shifted | extra))
+                candidates = shortcut_keys.pressed_candidates(_event(Qt.Key.Key_Space, shifted | extra))
                 self.assertIn("Shift+Space", candidates)
 
     def test_shift_space_with_ctrl_alt_or_meta_is_not_added(self) -> None:
@@ -76,7 +77,7 @@ class PressedCandidateTests(unittest.TestCase):
             Qt.KeyboardModifier.MetaModifier,
         ):
             with self.subTest(extra=extra):
-                candidates = shortcuts.pressed_candidates(_event(Qt.Key.Key_Space, shifted | extra))
+                candidates = shortcut_keys.pressed_candidates(_event(Qt.Key.Key_Space, shifted | extra))
                 self.assertNotIn("Shift+Space", candidates)
 
 
@@ -102,7 +103,7 @@ class MatchActionTests(unittest.TestCase):
             shortcuts.match_action(custom, ("Ctrl+B",)),
             "classify.compare_selected",
         )
-        candidates = shortcuts.pressed_candidates(
+        candidates = shortcut_keys.pressed_candidates(
             _event(
                 Qt.Key.Key_Space,
                 Qt.KeyboardModifier.ShiftModifier | Qt.KeyboardModifier.KeypadModifier,
@@ -121,7 +122,7 @@ class MatchActionTests(unittest.TestCase):
 
     def test_shift_b_matches_the_background_cycle_in_the_compare_window(self) -> None:
         """전후 비교 창에서도 Shift+B가 배경 색 전환 명령으로 매칭되는지 검증"""
-        candidates = shortcuts.pressed_candidates(
+        candidates = shortcut_keys.pressed_candidates(
             _event(Qt.Key.Key_B, Qt.KeyboardModifier.ShiftModifier)
         )
         self.assertIn("Shift+B", candidates)
@@ -147,27 +148,27 @@ class CompareShortcutPressedTests(unittest.TestCase):
 
     def test_default_key_matches_and_other_keys_do_not(self) -> None:
         self.assertTrue(
-            shortcuts.compare_shortcut_pressed(
+            shortcut_keys.compare_shortcut_pressed(
                 _event(Qt.Key.Key_Space, Qt.KeyboardModifier.ShiftModifier), DEFAULT_SHORTCUTS
             )
         )
         self.assertFalse(
-            shortcuts.compare_shortcut_pressed(
+            shortcut_keys.compare_shortcut_pressed(
                 _event(Qt.Key.Key_B, Qt.KeyboardModifier.ControlModifier), DEFAULT_SHORTCUTS
             )
         )
         self.assertFalse(
-            shortcuts.compare_shortcut_pressed(_event(Qt.Key.Key_Space), DEFAULT_SHORTCUTS)
+            shortcut_keys.compare_shortcut_pressed(_event(Qt.Key.Key_Space), DEFAULT_SHORTCUTS)
         )
 
     def test_custom_key_replaces_the_default(self) -> None:
         """사용자가 키를 바꾸면 그 키만 전환으로 보고 기본 Shift+Space는 무시하는지 검증"""
         custom = _shortcuts_with(**{"classify.compare_selected": "F5"})
         self.assertTrue(
-            shortcuts.compare_shortcut_pressed(_event(Qt.Key.Key_F5), custom)
+            shortcut_keys.compare_shortcut_pressed(_event(Qt.Key.Key_F5), custom)
         )
         self.assertFalse(
-            shortcuts.compare_shortcut_pressed(
+            shortcut_keys.compare_shortcut_pressed(
                 _event(Qt.Key.Key_Space, Qt.KeyboardModifier.ShiftModifier), custom
             )
         )
@@ -176,11 +177,11 @@ class CompareShortcutPressedTests(unittest.TestCase):
         """설정을 비우면 어떤 키도 전환으로 보지 않는지 검증"""
         cleared = _shortcuts_with(**{"classify.compare_selected": ""})
         self.assertFalse(
-            shortcuts.compare_shortcut_pressed(
+            shortcut_keys.compare_shortcut_pressed(
                 _event(Qt.Key.Key_B, Qt.KeyboardModifier.ControlModifier), cleared
             )
         )
-        self.assertFalse(shortcuts.compare_shortcut_pressed(_event(Qt.Key.Key_F5), cleared))
+        self.assertFalse(shortcut_keys.compare_shortcut_pressed(_event(Qt.Key.Key_F5), cleared))
 
 
 class KeyControllerTests(unittest.TestCase):

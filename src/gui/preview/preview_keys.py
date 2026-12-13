@@ -62,7 +62,7 @@ from src.gui.constants import (
 from src.gui.constants import (
     seek_notice as seek_notice,
 )
-from src.gui.dialogs.frame_compare_shortcuts import compare_shortcut_pressed
+from src.gui.shortcut_keys import compare_shortcut_pressed
 from src.gui.widgets.floating_popup import FloatingPopupFrame
 
 ACTION_SEEK_BACKWARD: str = "preview.seek_backward"

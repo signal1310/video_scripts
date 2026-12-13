@@ -17,7 +17,7 @@ from src.gui.controllers.encode_trash import (
     needs_permanent_confirm,
     paths_needing_permanent_confirm,
 )
-from src.gui.dialogs.encode_cleanup_window import CleanupWindow, ask_part_trash, ask_permanent
+from src.gui.encode.encode_cleanup_window import CleanupWindow, ask_part_trash, ask_permanent
 from src.service.encode.encode_history import EncodeHistory
 from src.service.encode.encode_leftovers import (
     CleanupOutcome,

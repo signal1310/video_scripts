@@ -31,12 +31,12 @@ from PyQt6.QtWidgets import (
 from src.core.encode.encode_progress_values import bytes_to_mb
 from src.core.formatting import format_size_mb
 from src.gui.dialogs.data_cleanup_preview_loader import PreviewLoader
-from src.gui.dialogs.encode_flow_layout import FlowLayout
 from src.gui.settings.collapsible_section import CollapsibleSection
 from src.gui.styles.icons import get_icon
 from src.gui.styles.palettes import ThemePalette
 from src.gui.styles.stylesheet import build_stylesheet, set_state_property
 from src.gui.theme import ThemeAwareMixin
+from src.gui.widgets.flow_layout import FlowLayout
 from src.service.data_cleanup_service import (
     ALL_CLEANUP_ITEM_KEYS,
     CATEGORY_CLEANUP_ITEM_KEYS,

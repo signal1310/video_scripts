@@ -50,11 +50,11 @@ from src.gui.controllers.encode_worker import BatchFinished
 from src.gui.controllers.manual_target_reload import ManualTargetReloader
 from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.diagnostics_qt import note_event
-from src.gui.dialogs.encode_confirm_dialogs import ask_close
-from src.gui.dialogs.encode_progress_card import LONG_PAUSE_CAUSE
-from src.gui.dialogs.encode_progress_window import BatchInfo, EncodeProgressWindow
-from src.gui.dialogs.encode_resume_dialogs import ResumeChoice, ask_resume
-from src.gui.dialogs.encode_summary_view import EncodeStartPlan
+from src.gui.encode.encode_confirm_dialogs import ask_close
+from src.gui.encode.encode_progress_card import LONG_PAUSE_CAUSE
+from src.gui.encode.encode_progress_window import BatchInfo, EncodeProgressWindow
+from src.gui.encode.encode_resume_dialogs import ResumeChoice, ask_resume
+from src.gui.encode.encode_summary_view import EncodeStartPlan
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
 from src.gui.preview.preview_controller import PreviewController
 from src.gui.widgets.header_bar import HeaderBar

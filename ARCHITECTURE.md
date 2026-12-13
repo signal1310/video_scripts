@@ -14,7 +14,7 @@
 
 2. **1단계 도메인 패키지 기준과 테스트 미러**
    - `src/<계층>/` 아래는 기능 영역별 하위 패키지 한 단계까지만 둡니다. `core` 영역끼리 임포트 금지(공용 어휘만 `core/` 직속), `gui` 영역 간 순환 금지.
-   - 영역 패키지: `core/analysis`, `core/diagnostics`, `core/encode`, `core/evaluation`, `core/settings`, `service/encode`, `gui/controllers`, `gui/help`, `gui/menus`, `gui/preview`, `gui/settings`, `gui/table`. 공용 패키지는 `gui/widgets`(범용 위젯), `gui/dialogs`(대화상자), `gui/styles`(테마 자원).
+   - 영역 패키지: `core/analysis`, `core/diagnostics`, `core/encode`, `core/evaluation`, `core/settings`, `service/encode`, `gui/controllers`, `gui/encode`, `gui/help`, `gui/menus`, `gui/preview`, `gui/settings`, `gui/table`. 공용 패키지는 `gui/widgets`(범용 위젯), `gui/dialogs`(대화상자), `gui/styles`(테마 자원).
    - `tests/`는 `src/` 패키지 구조를 따르며(`tests/tools/`는 구조/메타/위생 검증 전용), 공용 도우미는 `tests/` 직속에 둡니다.
 
 3. **4대 도메인 불변식과 병렬 중단**
@@ -111,7 +111,7 @@ flowchart TD
 
 ### 3.4. `src/gui/`
 
-`gui/` 하위 패키지 간 순환은 금지됩니다(`test_architecture.py`). 현재 `gui/dialogs/`에 공용 대화상자와 함께 인코딩 창, 전후 비교 뷰가 배치되어 있습니다.
+`gui/` 하위 패키지 간 순환은 금지됩니다(`test_architecture.py`). 인코딩 화면은 `gui/encode/`에 모여 있고, `gui/dialogs/`에는 공용 대화상자와 함께 전후 비교 뷰가 배치되어 있습니다.
 
 | 패키지 | 책임 | 대표 진입점 | 의존 방향 |
 | --- | --- | --- | --- |
@@ -122,8 +122,9 @@ flowchart TD
 | `gui/preview/` | 내장 미리 보기 창 수명 관리, 일반/전후 비교 단일 창 전환, 공용 재생 바, 영상 위 정보 표시, 여백 미리 보기/활성 화면 직접 편집, 설정 패널 | `preview_controller.py`, `video_preview_window.py`, `preview_modes.py`, `crop_overlay.py`, `preview_settings_panel.py` | `core/*`, `gui/` 직속, `dialogs`, `styles`, `table`, `widgets` |
 | `gui/settings/` | 5범주 설정 창, 통합 검색, 비모달 판별 기준 튜너, 비트레이트 기준점 연동/해설, FFmpeg/인코더 상태, 단축키 캡처, 진단 카드 | `settings_dialog.py`, `criteria_tuner_panel.py`, `shortcuts_panel.py`, `execution_sections.py`, `baseline_bitrate_link.py` | `core/*`, `gui/` 직속, `styles`, `widgets` |
 | `gui/help/` | 4탭 사용 가이드(`프로그램 안내`, `판정 원리`, `고급 활용`, `용어 사전`), 설정값 기반 동적 예시, 용어 사전 데이터 | `help_dialog.py`, `help_concepts_page.py`, `glossary_data.py` | `core/*`, `gui/` 직속, `settings`, `styles`, `table` |
-| `gui/dialogs/` | 실시간 예외 규칙 팝오버, 작업 기록/FFmpeg 명령 기록/CSV 내보내기, 데이터 정리 창, 3탭 인코딩 창, 전후 비교 뷰와 OpenGL 셰이더 캔버스 | `exception_rules_dialog.py`, `log_dialog.py`, `data_cleanup_dialog.py`, `encode_progress_window.py`, `frame_compare_view.py`, `frame_compare_canvas.py` | `core/*`, `service/*`, `gui/` 직속, `menus`, `settings`, `styles`, `table`, `widgets` |
-| `gui/widgets/` | 헤더 바/경로 자동완성/분석/인코딩 버튼, 4카드 대시보드, 필터 바/칩, 접히는 상단, 푸터 바, 실시간 비트레이트 그래프, 공용 팝업/배치 보기 띠 | `header_bar.py`, `bento_dashboard.py`, `filter_bar.py`, `footer_bar.py`, `bitrate_graph.py` | `core/*`, `gui/` 직속, `styles` |
+| `gui/encode/` | 3탭 인코딩 진행 창, 요약 탭, 영향 트리/대기열, 확인/재개/카운트다운/정리 대화상자, 실시간 비트레이트 그래프, 배치 보기 띠 | `encode_progress_window.py`, `encode_summary_view.py`, `encode_progress_layout.py`, `encode_cleanup_window.py`, `bitrate_graph.py`, `batch_view_banner.py` | `core/*`, `service/encode`, `gui/` 직속, `styles`, `table`, `widgets` |
+| `gui/dialogs/` | 실시간 예외 규칙 팝오버, 작업 기록/FFmpeg 명령 기록/CSV 내보내기, 데이터 정리 창, 전후 비교 뷰와 OpenGL 셰이더 캔버스 | `exception_rules_dialog.py`, `log_dialog.py`, `data_cleanup_dialog.py`, `frame_compare_view.py`, `frame_compare_canvas.py` | `core/*`, `service/*`, `gui/` 직속, `menus`, `settings`, `styles`, `table`, `widgets` |
+| `gui/widgets/` | 헤더 바/경로 자동완성/분석/인코딩 버튼, 4카드 대시보드, 필터 바/칩, 접히는 상단, 푸터 바, 공용 팝업, 가로 흐름 배치 | `header_bar.py`, `bento_dashboard.py`, `filter_bar.py`, `footer_bar.py`, `flow_layout.py` | `core/*`, `gui/` 직속, `styles` |
 | `gui/styles/` | 다크/라이트 팔레트 토큰, 영역별 QSS 조립, 메뉴 표시기, SVG 아이콘 지연 색칠 캐시(`src/gui/assets/icons/`) | `palettes.py`, `stylesheet.py`, `icons.py` | `gui/` 직속 |
 
 ---

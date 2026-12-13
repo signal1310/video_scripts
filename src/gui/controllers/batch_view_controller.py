@@ -20,6 +20,7 @@ from src.core.settings.ui_state import ColumnFilterSnapshot
 from src.core.workspace_paths import resolve_source_filepath
 from src.gui.constants import PRESET_ENCODE
 from src.gui.controllers.session_controller import SessionCoordinator
+from src.gui.encode.batch_view_banner import BatchViewBanner
 from src.gui.table.column_layout_state import (
     apply_column_layouts,
     capture_column_layouts,
@@ -35,7 +36,6 @@ from src.gui.table.table_state_sync import (
     snapshot_sort_keys,
 )
 from src.gui.table.video_table_view import VideoTableView
-from src.gui.widgets.batch_view_banner import BatchViewBanner
 from src.gui.widgets.filter_bar import FilterTuningBar
 from src.gui.window_layout import TableDisplayCoordinator
 

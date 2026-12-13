@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtWidgets import QApplication, QHeaderView, QTreeWidget
 
-from src.gui.dialogs.encode_cleanup_window import COLUMN_WIDTHS_PX, CleanupWindow
+from src.gui.encode.encode_cleanup_window import COLUMN_WIDTHS_PX, CleanupWindow
 from src.gui.table.table_column_resize import make_columns_resizable
 
 _APP = QApplication.instance() or QApplication([])

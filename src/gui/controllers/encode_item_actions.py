@@ -11,8 +11,8 @@ from PyQt6.QtWidgets import QMessageBox, QWidget
 
 from src.gui.controllers.encode_cleanup import LeftoverCleanup
 from src.gui.controllers.encode_controller import EncodeController
-from src.gui.dialogs.encode_progress_window import WINDOW_TITLE, EncodeProgressWindow
-from src.gui.dialogs.encode_resume_dialogs import (
+from src.gui.encode.encode_progress_window import WINDOW_TITLE, EncodeProgressWindow
+from src.gui.encode.encode_resume_dialogs import (
     ask_discard_replace,
     ask_forfeit,
     ask_replace_designated,

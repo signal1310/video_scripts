@@ -10,7 +10,7 @@ from collections.abc import Callable
 from src.core.analysis.frame_compare import resolve_pending_paths, resolve_result_paths
 from src.core.encode.encode_progress_values import DiscardRow, ResultRow, expected_output_bytes
 from src.core.encode.encode_state import EncodeState
-from src.gui.dialogs.encode_progress_window import EncodeProgressWindow
+from src.gui.encode.encode_progress_window import EncodeProgressWindow
 from src.service.encode.encode_history import EncodeHistory, ItemRow
 from src.service.encode.encode_job import job_from_json
 

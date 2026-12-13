@@ -393,7 +393,7 @@
 
 ### 6.6 인코딩 창 요약 탭(2026-11-19 승인, 2026-11-24 단일 창 통합)
 
-- 2026-11-19 승인 문구를 단일 `인코딩` 창의 `요약` 탭으로 옮겨 사용. 화면은 `src/gui/dialogs/encode_summary_view.py`, 항목 이름은 `src/core/encode/encode_impact.py`가 기준 정의
+- 2026-11-19 승인 문구를 단일 `인코딩` 창의 `요약` 탭으로 옮겨 사용. 화면은 `src/gui/encode/encode_summary_view.py`, 항목 이름은 `src/core/encode/encode_impact.py`가 기준 정의
 - 시작은 창 상단 첫 버튼(접근성 이름 `인코딩 시작`)으로 하며, 원본 교체 배치만 시작할 때 한 번 더 확인
 
 | 대상 | 문구 |

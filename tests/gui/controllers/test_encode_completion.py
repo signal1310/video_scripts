@@ -22,7 +22,7 @@ from src.core.encode.power_state import (
     PowerCapabilities,
 )
 from src.gui.controllers.encode_completion import CompletionFlow
-from src.gui.dialogs.encode_countdown_dialog import HIBERNATE_SENTENCE
+from src.gui.encode.encode_countdown_dialog import HIBERNATE_SENTENCE
 
 _APP = QApplication.instance() or QApplication([])
 

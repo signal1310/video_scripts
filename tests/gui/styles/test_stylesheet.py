@@ -6,7 +6,7 @@ import unittest
 from PyQt6.QtWidgets import QApplication, QLineEdit
 
 from src.gui.constants import CORNER_RADIUS_SMALL_PX, ROW_GROUP_SELECTED_NAME_WEIGHT
-from src.gui.dialogs.encode_progress_layout import build_progress_window_qss
+from src.gui.encode.encode_progress_layout import build_progress_window_qss
 from src.gui.styles.menu_indicators import (
     MENU_DROPDOWN_PROPERTY,
     MENU_DROPDOWN_VALUE,

@@ -18,11 +18,11 @@ from src.core.smart_action import SmartAction
 from src.core.workspace_paths import resolve_source_filepath
 from src.gui.constants import PRESET_ENCODE, PRESET_QUALITY
 from src.gui.controllers.batch_view_controller import BatchViewCoordinator, batch_summary_text
+from src.gui.encode.batch_view_banner import BANNER_TITLE_OBJECT_NAME, BANNER_TITLE_TEMPLATE, BatchViewBanner
 from src.gui.main_window import MainWindow
 from src.gui.table.column_filters import ColumnFilterRule
 from src.gui.table.column_layout_state import capture_column_state
 from src.gui.table.table_model import VideoTableModel
-from src.gui.widgets.batch_view_banner import BANNER_TITLE_OBJECT_NAME, BANNER_TITLE_TEMPLATE, BatchViewBanner
 from src.service.analysis_store import AnalysisStore
 from src.service.session import ClassifierSession
 from tests._factories import make_eval, make_video

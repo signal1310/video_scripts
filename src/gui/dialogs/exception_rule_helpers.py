@@ -25,7 +25,7 @@ from PyQt6.QtWidgets import (
 )
 
 from src.core.evaluation.exception_rules import get_exception_syntax_reference
-from src.gui.dialogs.encode_flow_layout import FlowLayout
+from src.gui.widgets.flow_layout import FlowLayout
 
 TAB_EXAMPLES: str = "examples"
 TAB_ATTRIBUTES: str = "attributes"

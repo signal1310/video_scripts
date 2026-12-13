@@ -14,7 +14,6 @@ from src.core.config import (
     DEFAULT_ENCODE_CODEC,
     BitrateModelConfig,
     CodecWeightsConfig,
-    CuiConfig,
     DisplayConfig,
     EncodeConfig,
     ThresholdsConfig,
@@ -542,22 +541,6 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
     )
     intent.setVisible(False)
     card.insert_row(0, intent)
-    return card
-
-
-def build_console_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
-    """콘솔 표 파일명 최대 길이 카드 생성"""
-    card, b = _card(rows, "file-text", "콘솔 출력", "")
-    b.integer(
-        CuiConfig,
-        "filename_maxlen",
-        "콘솔 파일명 최대 길이",
-        "주피터 노트북과 터미널 표에서 파일명 열에 보여 줄 최대 글자 수입니다. "
-        "이보다 긴 이름은 끝을 말줄임표로 줄여 보여 줍니다.",
-        5,
-        "자",
-        row_key="cui.filename_maxlen",
-    )
     return card
 
 

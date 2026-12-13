@@ -365,7 +365,7 @@ class AnalysisConfig:
 
 @dataclass(slots=True)
 class DisplayConfig:
-    """CUI, GUI 공통 테이블 열별 소수점 정밀도 및 단위 표기 설정"""
+    """테이블 열별 소수점 정밀도 및 단위 표기 설정"""
 
     fps_decimals: int = field(
         default=2,
@@ -377,7 +377,7 @@ class DisplayConfig:
     )
     duration_decimals: int = field(
         default=1,
-        metadata=setting_meta("길이(초) 소수점 자릿수 (CUI)", (0, 3)),
+        metadata=setting_meta("길이(초) 소수점 자릿수", (0, 3)),
     )
     ratio_decimals: int = field(
         default=2,
@@ -406,16 +406,6 @@ class DisplayConfig:
     filename_align: str = field(
         default=DEFAULT_FILENAME_ALIGN,
         metadata=setting_meta('테이블 파일 이름 정렬: "left" | "right"'),
-    )
-
-
-@dataclass(slots=True)
-class CuiConfig:
-    """CUI(노트북, 터미널) 표 출력 서식 설정"""
-
-    filename_maxlen: int = field(
-        default=80,
-        metadata=setting_meta("콘솔 표 파일명 최대 표시 길이 (자)", (20, 300)),
     )
 
 
@@ -592,10 +582,9 @@ DEFAULT_ENCODE = EncodeConfig()
 DEFAULT_CODEC_WEIGHTS_CONFIG = CodecWeightsConfig()
 DEFAULT_BITRATE_MODEL = BitrateModelConfig()
 DEFAULT_DISPLAY = DisplayConfig()
-DEFAULT_CUI = CuiConfig()
 DEFAULT_DIAGNOSTICS = DiagnosticsConfig()
 
-# 분류기 핵심 세부 설정 항목 총 개수 (analysis 38 + display 10 + cui 1 + execution 20 + diagnostics 2)
+# 분류기 핵심 세부 설정 항목 총 개수 (analysis 38 + display 10 + execution 20 + diagnostics 2)
 CORE_SETTING_COUNT: int = (
     len(fields(ThresholdsConfig))
     + len(fields(SavingsConfig))
@@ -603,7 +592,6 @@ CORE_SETTING_COUNT: int = (
     + len(fields(CodecWeightsConfig))
     + len(fields(BitrateModelConfig))
     + len(fields(DisplayConfig))
-    + len(fields(CuiConfig))
     + len(fields(ExecutionConfig))
     + len(fields(DiagnosticsConfig))
 )
@@ -615,7 +603,6 @@ _SETTING_BOUND_CLASSES: tuple[type[Any], ...] = (
     CodecWeightsConfig,
     BitrateModelConfig,
     DisplayConfig,
-    CuiConfig,
     ExecutionConfig,
 )
 
@@ -758,7 +745,7 @@ def parse_typed_section(raw: Mapping[str, Any], default_obj: _T, cls: type[_T]) 
 
 @dataclass(slots=True)
 class ClassifierConfig:
-    """분석 기준, 공통 표 서식, CUI 출력을 계층 구조로 보관하는 분류기 런타임 설정"""
+    """분석 기준과 공통 표 서식을 계층 구조로 보관하는 분류기 런타임 설정"""
 
     thresholds: ThresholdsConfig = field(default_factory=ThresholdsConfig)
     savings: SavingsConfig = field(default_factory=SavingsConfig)
@@ -766,7 +753,6 @@ class ClassifierConfig:
     codec_weights: CodecWeightsConfig = field(default_factory=CodecWeightsConfig)
     bitrate_model: BitrateModelConfig = field(default_factory=BitrateModelConfig)
     display: DisplayConfig = field(default_factory=DisplayConfig)
-    cui: CuiConfig = field(default_factory=CuiConfig)
     execution: ExecutionConfig = field(default_factory=ExecutionConfig)
     diagnostics: DiagnosticsConfig = field(default_factory=DiagnosticsConfig)
 
@@ -783,13 +769,12 @@ class ClassifierConfig:
             codec_weights=replace(self.codec_weights),
             bitrate_model=replace(self.bitrate_model),
             display=replace(self.display),
-            cui=replace(self.cui),
             execution=replace(self.execution),
             diagnostics=replace(self.diagnostics),
         )
 
     def to_dict(self) -> dict[str, Any]:
-        """통합 JSON 스키마(analysis, display, cui, execution, diagnostics)와 동일한 계층 사전으로 변환"""
+        """통합 JSON 스키마(analysis, display, execution, diagnostics)와 동일한 계층 사전으로 변환"""
         return {
             "analysis": {
                 "thresholds": asdict(self.thresholds),
@@ -799,7 +784,6 @@ class ClassifierConfig:
                 "bitrate_model": asdict(self.bitrate_model),
             },
             "display": asdict(self.display),
-            "cui": asdict(self.cui),
             "execution": asdict(self.execution),
             "diagnostics": asdict(self.diagnostics),
         }
@@ -809,13 +793,11 @@ class ClassifierConfig:
         """계층형 설정 사전으로부터 기본값을 보완해 ClassifierConfig 생성"""
         analysis_raw = values.get("analysis")
         display_raw = values.get("display")
-        cui_raw = values.get("cui")
         execution_raw = values.get("execution")
         diagnostics_raw = values.get("diagnostics")
 
         analysis = analysis_raw if isinstance(analysis_raw, Mapping) else {}
         display_map = display_raw if isinstance(display_raw, Mapping) else {}
-        cui_map = cui_raw if isinstance(cui_raw, Mapping) else {}
 
         th_raw = analysis.get("thresholds")
         # 이전 저장 형식의 efficiency 섹션은 신규 섹션이 없을 때만 승계
@@ -850,7 +832,6 @@ class ClassifierConfig:
                 bm_raw if isinstance(bm_raw, Mapping) else {},
             ),
             display=_parse_display_section(display_map),
-            cui=parse_typed_section(cui_map, DEFAULT_CUI, CuiConfig),
             execution=_parse_execution_section(
                 execution_raw if isinstance(execution_raw, Mapping) else {}
             ),

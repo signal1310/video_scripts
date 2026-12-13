@@ -1,9 +1,12 @@
 import json
+import os
+import tempfile
 import unittest
 from typing import Any
+from unittest.mock import patch
 
-from src.core.config import MAX_RECENT_DIRS
-from src.core.settings.app_state import AppState
+from src.core.config import MAX_RECENT_DIRS, ClassifierConfig
+from src.core.settings.app_state import AppState, load_app_state, save_app_state
 from src.core.settings.state_codec import parse_state_mapping, render_state_jsonc, strip_jsonc_comments
 from src.core.settings.ui_state import TEXT_MODE_STARTS_WITH, ColumnFilterSnapshot
 
@@ -347,6 +350,49 @@ class TestRenderStateJsonc(unittest.TestCase):
         self.assertTrue(commented)
         short = [line for line in commented if line.index("//") == len(line.split("//")[0])]
         self.assertTrue(all(line.index("//") >= 54 for line in short))
+
+
+class TestLegacyCuiSection(unittest.TestCase):
+    """구 CUI 섹션이 남은 설정을 오류 없이 읽고 다시 기록하지 않는지 검증"""
+
+    def test_config_dict_with_legacy_cui_section_loads_and_drops_it(self) -> None:
+        """구 cui 섹션이 든 설정 사전이 다른 값을 그대로 두고 로드되며 직렬화에 cui가 없는지 검증"""
+        cfg = ClassifierConfig.from_dict(
+            {
+                "display": {"duration_decimals": 3},
+                "cui": {"filename_maxlen": 120},
+                "diagnostics": {"developer_mode": True},
+            }
+        )
+        self.assertEqual(cfg.display.duration_decimals, 3)
+        self.assertTrue(cfg.diagnostics.developer_mode)
+        self.assertEqual(cfg.to_dict()["display"]["duration_decimals"], 3)
+        self.assertNotIn("cui", cfg.to_dict())
+
+    def test_state_file_with_legacy_cui_section_loads_and_rewrites_without_it(self) -> None:
+        """구 cui 섹션이 든 data/config.json을 로드해 다른 값을 보존하고 저장본에서 cui를 지우는지 검증"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state_path = os.path.join(tmpdir, "config.json")
+            with open(state_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "display": {"size_unit": "gb"},
+                        "cui": {"filename_maxlen": 120},
+                        "ui": {"theme_mode": "dark"},
+                    },
+                    f,
+                )
+            with patch("src.core.settings.app_state.get_state_path", return_value=state_path):
+                state = load_app_state()
+                self.assertEqual(state.display.size_unit, "gb")
+                self.assertEqual(state.ui.theme_mode, "dark")
+                self.assertNotIn('"cui"', render_state_jsonc(state))
+                save_app_state(state)
+            with open(state_path, encoding="utf-8") as f:
+                saved = json.loads(strip_jsonc_comments(f.read()))
+        self.assertNotIn("cui", saved)
+        self.assertEqual(saved["display"]["size_unit"], "gb")
+        self.assertEqual(saved["ui"]["theme_mode"], "dark")
 
 
 if __name__ == "__main__":

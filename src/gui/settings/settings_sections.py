@@ -30,7 +30,6 @@ from src.gui.settings.setting_controls import (
 )
 from src.gui.settings.setting_row import SettingRow, make_combo_row
 from src.gui.settings.settings_advanced_cards import (
-    build_console_card,
     build_display_format_card,
     build_frame_threshold_card,
     build_max_resolution_basis_card,
@@ -144,7 +143,7 @@ def build_general_page(
     on_open_diagnostics: Callable[[], None],
     on_create_report: Callable[[], None],
 ) -> SettingsPageForm:
-    """일반 범주 페이지(기본 환경, 표시, 고급 표 서식과 콘솔 출력, 진단 카드) 조립"""
+    """일반 범주 페이지(기본 환경, 표시, 고급 표 서식과 진단 카드) 조립"""
     rows: dict[str, SettingRow] = {}
     cards: list[SettingsGroupCard] = []
 
@@ -188,9 +187,6 @@ def build_general_page(
     card_format = build_display_format_card(rows)
     cards.append(card_format)
     advanced.add_widget(card_format)
-    card_console = build_console_card(rows)
-    cards.append(card_console)
-    advanced.add_widget(card_console)
     card_diagnostics = build_diagnostics_card(rows, on_open_diagnostics, on_create_report)
     cards.append(card_diagnostics)
     advanced.add_widget(card_diagnostics)

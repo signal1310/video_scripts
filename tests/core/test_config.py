@@ -186,7 +186,7 @@ class TestConfigModule(unittest.TestCase):
         self.assertEqual(cfg.get_codec_weight(""), 1.00)
 
     def test_set_root_dir_and_get_root_dir(self) -> None:
-        """set_root_dir가 CUI 안내 주석과 함께 경로를 기록하고 get_root_dir가 이를 정확히 읽어오는지 검증"""
+        """set_root_dir가 안내 주석과 함께 경로를 기록하고 get_root_dir가 이를 정확히 읽어오는지 검증"""
         with tempfile.TemporaryDirectory() as tmpdir:
             dummy_rootdir = os.path.join(tmpdir, DATA_DIR_NAME, ROOTDIR_FILENAME)
             with patch("src.core.paths.get_rootdir_path", return_value=dummy_rootdir):
@@ -218,7 +218,7 @@ class TestConfigModule(unittest.TestCase):
         cfg_dict = cfg.to_dict()
         self.assertNotIn("paths", cfg_dict)
         self.assertIn("analysis", cfg_dict)
-        self.assertIn("cui", cfg_dict)
+        self.assertNotIn("cui", cfg_dict)
         self.assertEqual(cfg_dict["analysis"]["bitrate_model"]["base_target_kbps"], 2000)
         self.assertEqual(cfg_dict["analysis"]["thresholds"]["over_bitrate_ratio"], 1.35)
 
@@ -237,7 +237,7 @@ class TestConfigModule(unittest.TestCase):
         # - 옛 설정 파일에는 diagnostics 섹션이 없으므로 기본값(꺼짐)으로 채워야 함
         self.assertIn(
             "diagnostics",
-            ClassifierConfig.from_dict({"analysis": {}, "display": {}, "cui": {}}).to_dict(),
+            ClassifierConfig.from_dict({"analysis": {}, "display": {}}).to_dict(),
         )
         self.assertFalse(ClassifierConfig.from_dict({"analysis": {}}).diagnostics.developer_mode)
         for raw in ({"developer_mode": "yes"}, {"developer_mode": "off"}, {"developer_mode": 1}):
@@ -289,7 +289,7 @@ class TestConfigModule(unittest.TestCase):
     def test_dataclass_metadata_bounds_and_core_setting_count(self) -> None:
         """데이터클래스 메타데이터 경계와 CORE_SETTING_COUNT, DEFAULT_PATHS 기준 정의를 검증"""
         bounds = collect_setting_bounds()
-        self.assertEqual(CORE_SETTING_COUNT, 71)
+        self.assertEqual(CORE_SETTING_COUNT, 70)
         self.assertFalse(hasattr(DEFAULT_PATHS, "root_dir"))
         self.assertEqual(DEFAULT_PATHS.recent_dirs, [])
         self.assertIn("over_bitrate_ratio", bounds)
@@ -298,7 +298,6 @@ class TestConfigModule(unittest.TestCase):
         self.assertIn("fps_decimals", bounds)
         self.assertIn("ratio_decimals", bounds)
         self.assertIn("size_decimals", bounds)
-        self.assertIn("filename_maxlen", bounds)
         self.assertIn("min_saved_mb", bounds)
         self.assertIn("min_mb_per_min", bounds)
         self.assertIn("exempt_saved_mb", bounds)
@@ -505,10 +504,6 @@ class TestConfigModule(unittest.TestCase):
         self.assertEqual(
             set(dumped["display"]),
             {f.name for f in dataclasses.fields(cfg.display)},
-        )
-        self.assertEqual(
-            set(dumped["cui"]),
-            {f.name for f in dataclasses.fields(cfg.cui)},
         )
         self.assertEqual(ClassifierConfig.from_dict(dumped), cfg)
 

@@ -13,7 +13,6 @@ from src.core.config import (
     BitrateModelConfig,
     ClassifierConfig,
     CodecWeightsConfig,
-    CuiConfig,
     DiagnosticsConfig,
     DisplayConfig,
     EncodeConfig,
@@ -39,7 +38,6 @@ SETTING_SECTION_TYPES: dict[str, type[Any]] = {
     "codec_weights": CodecWeightsConfig,
     "bitrate_model": BitrateModelConfig,
     "display": DisplayConfig,
-    "cui": CuiConfig,
     "execution": ExecutionConfig,
     "diagnostics": DiagnosticsConfig,
 }

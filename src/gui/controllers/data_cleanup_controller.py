@@ -512,7 +512,6 @@ class DataCleanupController:
         ui, base_ui = state.ui, base.ui
         return (
             state.display != base.display
-            or state.cui != base.cui
             or ui.theme_mode != base_ui.theme_mode
             or ui.analyze_mode != base_ui.analyze_mode
             or ui.recursive_scan != base_ui.recursive_scan
@@ -628,7 +627,6 @@ class DataCleanupController:
         state = deps.session.state
         base = AppState()
         state.display = base.display
-        state.cui = base.cui
         ui, base_ui = state.ui, base.ui
         ui.preview_seek_seconds = base_ui.preview_seek_seconds
         ui.preview_volume = base_ui.preview_volume

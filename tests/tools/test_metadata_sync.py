@@ -16,7 +16,14 @@ from src.gui.help.glossary_data import GLOSSARY_TERMS
 from src.gui.table.table_model import VideoTableModel
 from tests._repo_root import REPO_ROOT as _REPO_ROOT
 
-_DOC_FILES = ("README.md", "ARCHITECTURE.md", "AGENTS.md", "TODO.md")
+_DOC_FILES = (
+    "README.md",
+    "ARCHITECTURE.md",
+    "AGENTS.md",
+    "TODO.md",
+    "docs/USER_GUIDE.md",
+    "docs/QA_CHECKLIST.md",
+)
 # 경로, 링크, 점 경로 참조 검사 대상. 폐기 용어 검사는 폐기어 표를 담은 TERMINOLOGY.md를 빼고 _DOC_FILES만 씀
 _REFERENCE_DOC_FILES = (*_DOC_FILES, "CLAUDE.md", "TERMINOLOGY.md")
 
@@ -140,14 +147,15 @@ class TestMetadataSync(unittest.TestCase):
                     )
 
     def test_markdown_local_links_resolve_to_existing_paths(self) -> None:
-        """메타 문서(README, ARCHITECTURE, AGENTS, TODO, CLAUDE, TERMINOLOGY)의 상대 파일 링크가 실존 경로인지 검증"""
+        """메타 문서(README, ARCHITECTURE, AGENTS, TODO, USER_GUIDE, QA_CHECKLIST, CLAUDE, TERMINOLOGY)의 상대 파일 링크가 실존 경로인지 검증"""
         link_re = re.compile(r"\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)")
         for doc_name in _REFERENCE_DOC_FILES:
-            doc_text = (_REPO_ROOT / doc_name).read_text(encoding="utf-8")
+            doc_path = _REPO_ROOT / doc_name
+            doc_text = doc_path.read_text(encoding="utf-8")
             for target in link_re.findall(doc_text):
                 if target.startswith(("http://", "https://", "mailto:")):
                     continue
-                resolved = _REPO_ROOT / target
+                resolved = doc_path.parent / target
                 with self.subTest(doc=doc_name, target=target):
                     self.assertTrue(
                         resolved.exists(),
@@ -211,13 +219,13 @@ class TestMetadataSync(unittest.TestCase):
                 )
 
     def test_docs_match_code_contracts_and_ui_bindings(self) -> None:
-        """README, ARCHITECTURE의 확장자, 열 수, 단축키, 예외 AST 허용 목록, 버튼명이 코드와 일치하는지 검증"""
-        readme_text = (_REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        """USER_GUIDE, ARCHITECTURE의 확장자, 열 수, 단축키, 예외 AST 허용 목록, 버튼명이 코드와 일치하는지 검증"""
+        user_guide_text = (_REPO_ROOT / "docs" / "USER_GUIDE.md").read_text(encoding="utf-8")
         arch_text = (_REPO_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
 
         # 1) 지원 비디오 확장자 목록 일치
-        ext_match = re.search(r"\(지원 확장자: ([^)]+)\)", readme_text)
-        self.assertIsNotNone(ext_match, "README.md에서 지원 확장자 목록을 찾을 수 없음")
+        ext_match = re.search(r"\(지원 확장자: ([^)]+)\)", user_guide_text)
+        self.assertIsNotNone(ext_match, "docs/USER_GUIDE.md에서 지원 확장자 목록을 찾을 수 없음")
         assert ext_match is not None
         listed_exts = set(re.findall(r"`(\.[a-z0-9]+)`", ext_match.group(1)))
         self.assertEqual(listed_exts, VIDEO_EXTENSIONS)
@@ -226,13 +234,13 @@ class TestMetadataSync(unittest.TestCase):
         expected_col_token = f"{len(VideoTableModel.HEADERS)}열"
         self.assertIn(expected_col_token, arch_text)
 
-        # 3) README 주요 단축키 표와 DEFAULT_SHORTCUTS 기본 키, 다시 실행 보조 키의 양방향 일치
+        # 3) USER_GUIDE 주요 단축키 표와 DEFAULT_SHORTCUTS 기본 키, 다시 실행 보조 키의 양방향 일치
         code_shortcuts = {key for key in DEFAULT_SHORTCUTS.values() if key} | {REDO_SECONDARY_SHORTCUT}
         shortcut_section = re.search(
             r"### 주요 단축키\s*\n\| 단축키 \| 동작 \|\s*\n\| --- \| --- \|\s*\n((?:\| `[^`]+`(?: / `[^`]+`)* \|[^\n]*\n?)+)",
-            readme_text,
+            user_guide_text,
         )
-        self.assertIsNotNone(shortcut_section, "README.md 단축키 표를 찾을 수 없음")
+        self.assertIsNotNone(shortcut_section, "docs/USER_GUIDE.md 단축키 표를 찾을 수 없음")
         assert shortcut_section is not None
         doc_shortcuts = {
             key
@@ -253,13 +261,16 @@ class TestMetadataSync(unittest.TestCase):
             f"exception_rules 허용 속성 중 VideoProps에 없는 항목: {safe_attrs - video_props_names}",
         )
 
-        attrs_line = re.search(r"사용 가능한 `VideoProps` 속성[^\n]+", readme_text)
+        attrs_line = re.search(r"사용 가능한 `VideoProps` 속성[^\n]+", user_guide_text)
         self.assertIsNotNone(attrs_line)
         assert attrs_line is not None
         doc_attrs = set(re.findall(r"`([A-Za-z_][A-Za-z0-9_]*)`", attrs_line.group(0).split(":", 1)[1]))
         self.assertEqual(doc_attrs, safe_attrs)
 
-        funcs_line = re.search(r"허용 함수, 메서드\*\*:\s*내장 함수([^\n]+)/\s*문자열 메서드([^\n]+)", readme_text)
+        funcs_line = re.search(
+            r"허용 함수, 메서드\*\*:\s*내장 함수([^\n]+)/\s*문자열 메서드([^\n]+)",
+            user_guide_text,
+        )
         self.assertIsNotNone(funcs_line)
         assert funcs_line is not None
         doc_funcs = set(re.findall(r"`([A-Za-z_][A-Za-z0-9_]*)`", funcs_line.group(1)))

@@ -3,7 +3,9 @@
 ## 0. 문서 지도와 운영 모드
 
 ### 0.1 문서 지도
-- `README.md`: 사용법, 단축키, 스킬 표
+- `README.md`: 개요, 첫 실행, 판정 기준, 스킬 표
+- `docs/USER_GUIDE.md`: GUI 상세 사용법, 단축키 표, 예외 규칙 문법
+- `docs/QA_CHECKLIST.md`: 사용자 실기 확인 항목
 - `ARCHITECTURE.md`: 모듈 맵과 실행 흐름(5절 동기화 대상)
 - `TERMINOLOGY.md`: 사용자 노출 용어의 표준어(3절)
 - `TODO.md`: 남은 과제와 보류 사유
@@ -68,7 +70,7 @@
 - 손상 데이터 보존: 사용자 기록(작업 기록, 이력, 지정)이 든 저장소가 손상되면 삭제하거나 덮어쓰지 않고 `.corrupt-<나노초>` 이름으로 옮겨 보존한 뒤 새로 만듦. 다시 만들 수 있는 캐시 전용 파일은 예외(구현 기준 `src/service/analysis_store.py`)
 - 건너뜀 사유: 입력이 지원 범위 밖이거나 판단 근거가 부족한 영상은 임의로 변환하지 않고 건너뛰며, 건너뜀 사유를 화면이나 기록에서 확인할 수 있게 남김
 - 설정 키 변경: `src/core/config.py`의 섹션 데이터클래스 기본값, `ClassifierConfig.from_dict()`, `to_dict()`, `AppState`, 설정 대화상자, `tests/core/test_config.py`를 함께 갱신
-- 문서, IDE: `src/` 모듈 추가, 삭제, 개명, GUI 버튼, 단축키, 용어 변경 시 `ARCHITECTURE.md`, `README.md`, `pyproject.toml`과 `.vscode/settings.json`을 갱신(`tests/tools/test_metadata_sync.py`가 검증)
+- 문서, IDE: `src/` 모듈 추가, 삭제, 개명, GUI 버튼, 단축키, 용어 변경 시 `ARCHITECTURE.md`, `README.md`, `docs/USER_GUIDE.md`, `pyproject.toml`과 `.vscode/settings.json`을 갱신(`tests/tools/test_metadata_sync.py`가 검증)
 
 ## 6. 저장소 위생
 - 커밋 금지: `data/`, `.env`, `.env.*`, `.rootdir`, `.rootdir.*`, `.venv/`, `.ruff_cache/`, `.ipynb_checkpoints/`, `classify.ipynb`, `*.sqlite3*`, `.video_cache*`, `*.csv`, 임시 산출물

@@ -1,342 +1,277 @@
 # 프로젝트 구조 및 아키텍처 (`ARCHITECTURE.md`)
 
-`video_scripts`의 **계층 경계**, **모듈 책임**, **실행 흐름**, **설정, 검증 체계**를 정리한 아키텍처 기준 문서입니다.
+`video_scripts`의 **계층 경계**, **패키지 지도**, **핵심 실행 흐름**, **데이터 저장소**, **검증 게이트** 기준 문서입니다. PyQt6 데스크톱 GUI(`src/gui/`)가 UI 무관 세션(`ClassifierSession`)과 서비스(`src/service/`), 순수 도메인(`src/core/`)을 단방향 호출하는 순수 3계층 구조이며, 개별 모듈 상세는 각 모듈 독스트링에 위임합니다.
 
-PyQt6 데스크톱 GUI가 분류 세션(`ClassifierSession`)과 판정 서비스를 공유하도록 구성되어 있습니다. 순수 도메인, 프로빙, 평가, 파일 IO를 담당하는 `src/core/`, 작업 폴더별 캐시와 판정, 화질 분석, 인코딩 흐름을 조율하고 UI 무관 세션을 제공하는 `src/service/`, 대시보드와 필터 테이블 UI(`src/gui/`)로 책임을 분리하고, `scripts/` 정적 검증 게이트와 `tests/` 단위 테스트 스위트로 계약 일관성을 유지합니다.
+---
 
 ## 1. 핵심 설계 원칙
 
-1. **3계층 단방향 의존성 (`gui` -> `service` -> `core`)**
-   - `src/core`: 도메인 모델, 설정, `ffprobe` 프로빙/파싱, 평가, 예외 조건식 AST, 파일 IO, 정렬(상위 계층 임포트 금지)
-   - `src/service`: `root_dir`별 `TableCache`, 시그니처 동기화, 평가 오케스트레이션, UI 무관 분류 세션(`ClassifierSession`)
-   - `src/gui`: PyQt6 UI, 세션은 `service`의 `ClassifierSession`과 `core` 모델, 설정 타입에 의존
-2. **영역별 패키지, 수평 모듈 분리**: `src/<계층>/` 아래는 기능 영역별 하위 패키지 한 단계까지만 둠. 모듈은 책임을 가진 영역 패키지에 두고 다른 영역이 import해도 됨. 영역 패키지 사이에 순환이 생기거나 계층 바로 아래의 기반 모듈이 쓰는 경우에만 계층 바로 아래(GUI 범용 위젯은 `gui/widgets/`)에 둠. 단일 책임 `.py`는 수평으로 분리
-   - 영역 패키지: `core/encode`, `core/analysis`, `core/evaluation`, `core/settings`, `core/diagnostics`, `service/encode`, `gui/table`, `gui/menus`, `gui/preview`, `gui/controllers`, `gui/settings`, `gui/help`. 영역이 아닌 공용 패키지는 `gui/widgets`(범용 위젯), `gui/dialogs`(여러 화면이 여는 대화상자), `gui/styles`(테마 자원). 패키지 목록, 한 단계 깊이, core 영역 사이 import 금지, gui 영역 사이 순환 금지는 `tests/tools/test_architecture.py`가 검증
-   - 테스트는 대응하는 `src` 패키지를 따른 `tests/` 하위 폴더에 두고, 공용 도우미(`_sandbox.py`, `_factories.py`, `_gui_helpers.py` 등)는 `tests/` 바로 아래에 둠
-3. **비파괴 분석, 중단 제어**
-   - 분석과 판정 단계는 디스크의 영상 파일을 이동하거나 변경하지 않음
-   - `ClassifierWorker`: 취소 시 `InterruptedError` 및 `_terminate_and_reap`로 실행 중인 `ffprobe` 자식 프로세스 즉시 회수
+1. **순수 3계층 단방향 의존성 (`gui` -> `service` -> `core`)**
+   - `src/core/`: 도메인 모델, 설정, 프로빙 파싱, 판정 정책, 화질 분석, 인코딩 계획/게이트, 진단. 상위 계층과 PyQt6 임포트 금지.
+   - `src/service/`: 캐시, SQLite 저장소, `ClassifierSession`, 화질 분석/전후 비교/정밀 결정/인코딩 조율. `gui`와 PyQt6 임포트 금지.
+   - `src/gui/`: PyQt6 UI, 표, 미리 보기/비교, 설정/도움말/인코딩 대화상자, 컨트롤러와 워커.
+   - 임포트 방향과 PyQt6 비의존은 `tests/tools/test_architecture.py`가 자동 검증합니다.
 
-## 2. 계층 및 의존성 구조
+2. **1단계 도메인 패키지 기준과 테스트 미러**
+   - `src/<계층>/` 아래는 기능 영역별 하위 패키지 한 단계까지만 둡니다. `core` 영역끼리 임포트 금지(공용 어휘만 `core/` 직속), `gui` 영역 간 순환 금지.
+   - 영역 패키지: `core/analysis`, `core/diagnostics`, `core/encode`, `core/evaluation`, `core/settings`, `service/encode`, `gui/controllers`, `gui/help`, `gui/menus`, `gui/preview`, `gui/settings`, `gui/table`. 공용 패키지는 `gui/widgets`(범용 위젯), `gui/dialogs`(대화상자), `gui/styles`(테마 자원).
+   - `tests/`는 `src/` 패키지 구조를 따르며(`tests/tools/`는 구조/메타/위생 검증 전용), 공용 도우미는 `tests/` 직속에 둡니다.
+
+3. **4대 도메인 불변식과 병렬 중단**
+   - **비파괴 분석/인코딩**: 분석은 원본을 변경하지 않습니다. 인코딩은 `.part` 출력과 사후 게이트 통과 뒤에만 배치하고 기존 파일 덮어쓰기를 금지합니다(별도 폴더 저장에서 덮어쓰기를 명시 선택한 경우에만 게이트 통과 후 원자적 교체 허용, 보관 폴더 예외 없음). 배치 실패 시 원본과 결과를 모두 보존합니다.
+   - **재처리 방지**: 완료 결과는 `encode_output` 이력에 기록하고 설정에 따라 재인코딩 태그(키워드, 상세 값 `video_scripts_encode`)를 남깁니다. 태그, 상세 값, 이력 중 하나라도 일치하면 직접 지정 없이 재인코딩 대상에 넣지 않습니다.
+   - **손상 데이터 보존**: 사용자 기록 저장소가 손상되면 `.corrupt-<나노초>`로 보존 후 새로 만듭니다(재생성 가능한 캐시 제외).
+   - **건너뜀 사유와 중단 제어**: 지원 범위 밖이나 근거 부족 영상은 사유를 남기고 건너뜁니다. 워커는 Qt 객체에 접근하지 않으며 `threading.Event`로 `ffprobe`/`ffmpeg` 프로세스를 즉시 회수합니다.
+
+---
+
+## 2. 전체 시스템 구성도
 
 ```mermaid
 flowchart TD
-    GUI_ENTRY["python -m src / python -m src.gui"] --> GUI_MW["MainWindow (src/gui/main_window.py)"]
+    ENTRY["진입점 (python -m src / src.gui)"] --> MW["MainWindow (src/gui/main_window.py)"]
 
-    GUI_MW --> LAYOUT["window_layout.py / session_controller.py"]
-    GUI_MW --> TASK["TaskRunner / ClassifierWorker"]
-    GUI_MW --> DIALOGS["DialogCoordinator / SettingsDialog / LogDialog"]
-    GUI_MW --> SESSION["ClassifierSession (src/service/session.py)"]
-    TASK --> SESSION
+    subgraph GUI["src/gui/ (PyQt6)"]
+        MW --> UI["화면 (widgets, menus, styles, table, settings, help, preview, dialogs)"]
+        MW --> CTRL["컨트롤러 (Session, TaskRunner, ReportEvaluator, FrameAnalysis, FrameCompare, Encode, DataCleanup)"]
+    end
 
-    SESSION --> SERVICE["VideoClassifierService (src/service/classifier_service.py)"]
+    subgraph SERVICE["src/service/ (오케스트레이션, 저장소)"]
+        SESS["ClassifierSession / VideoClassifierService / TableCache"]
+        STORES["SQLite 저장소 (Analysis, FrameAnalysis, SampleTuner, EncodeHistory, EncodeOutput)"]
+        FRAME["FrameAnalysisService / FrameCompareService / SampleTunerService"]
+        ENC["EncodeRunner (service/encode)"]
+        CLEAN["DataCleanupService / analyzed_dirs / analysis_timing"]
+    end
 
-    SERVICE --> CACHE["TableCache (src/service/cache.py)"]
-    SERVICE --> CORE["src/core/*"]
-    CACHE --> PROBER["prober.py / probe_parser.py"]
+    subgraph CORE["src/core/ (순수 도메인)"]
+        CBASE["공용 어휘 (models, config, smart_action, resolution_tiers, encoder_specs, quality_target)"]
+        CSUB["영역 (analysis, evaluation, encode, settings, diagnostics)"]
+    end
 
-    GUI_MW --> CORE
+    subgraph EXT["외부 도구, OS, 데이터"]
+        FF["ffprobe / ffmpeg"]
+        OS["PyAV / psutil / Windows API (볼륨, 절전, 공유 핸들, MP4 Xtra)"]
+        DATA["data/ (config.json, rootdir.txt, video_cache.sqlite3, json, logs/)"]
+    end
+
+    CTRL --> SESS
+    CTRL --> FRAME
+    CTRL --> ENC
+    CTRL --> CLEAN
+    SESS --> STORES
+    FRAME --> STORES
+    ENC --> STORES
+    ENC --> FRAME
+    CLEAN --> STORES
+    SESS --> CSUB
+    FRAME --> CSUB
+    ENC --> CSUB
+    GUI --> CBASE
+    GUI --> CSUB
+    CSUB --> FF
+    CSUB --> OS
+    FRAME --> OS
+    STORES --> DATA
+    CLEAN --> DATA
+    CSUB --> DATA
 ```
 
-## 3. 디렉터리 및 모듈 맵
+---
 
-### 3.1. 최상위 진입점
+## 3. 계층별 도메인 패키지 지도
 
-| 경로 | 역할 | 비고 |
+### 3.1. 진입점
+
+| 경로 | 책임 | 비고 |
 | --- | --- | --- |
-| [src/__init__.py](src/__init__.py) | 패키지 초기화 | 하위 계층 패키지만 두고 재수출 없음 |
-| [src/__main__.py](src/__main__.py) | `main` GUI 진입점 | `python -m src`로 PyQt6 데스크톱 GUI 실행 |
+| [src/__init__.py](src/__init__.py) | 최상위 패키지 초기화 | 재수출 없음 |
+| [src/__main__.py](src/__main__.py) | `python -m src` 진입점 | `src.gui.run_gui()` 호출 |
+| [src/gui/__main__.py](src/gui/__main__.py) | `python -m src.gui` 진입점 | `src.gui.run_gui()` 호출 |
 
-### 3.2. `src/core/`: 도메인, 프로빙, 평가, 파일 IO
+### 3.2. `src/core/`
 
-- core 영역 패키지끼리는 서로 import하지 않고 직속 모듈만 씀(`tests/tools/test_architecture.py`가 검증). 그래서 둘 이상의 core 영역이 쓰는 어휘(`encode_tag`, `encoder_specs`, `probe_parser`, `quality_target`, `quality_probe`, `sample_points`, `smart_action`, `resolution_tiers`)와 `config`는 직속에 둠
+`core/` 하위 영역끼리는 임포트하지 않습니다(`core/` 직속의 `__init__.py`, `command_history.py`, `messages.py`, `quality_probe.py`만 일부 하위 영역 참조).
 
-#### `src/core/` 직속: 기반 모듈과 영역 공용 어휘
+| 패키지 | 책임 | 대표 진입점 | 의존 방향 |
+| --- | --- | --- | --- |
+| `core/` 직속 | 모델, 코어 설정 70개(`CORE_SETTING_COUNT`), 판정 어휘, 코덱 가중치, 해상도 규격/보간, 인코더 명세, 화질 기준값/샘플 구간, MP4 `Xtra`/지문, 경로, 공유 핸들, 포맷/ETA/정렬/로깅/명령 기록 | `models.py`, `config.py`, `smart_action.py`, `resolution_tiers.py`, `encoder_specs.py`, `quality_target.py`, `probe_parser.py` | stdlib, 일부 `core/*` |
+| `core/analysis/` | 병렬 `ffprobe`/취소 회수, 파일 탐색/지문/볼륨/저장 장치, 화질 분석 규칙/9지점 휘도/평탄 여백/HDR 톤 매핑/다중 규격 `split` SSIM, 전후 비교 기하/명령 | `prober.py`, `file_manager.py`, `storage_probe.py`, `frame_analysis.py`, `frame_analysis_runner.py`, `frame_compare.py` | `core/` 직속, `ffprobe`/`ffmpeg`, `PyAV`, WinAPI |
+| `core/evaluation/` | 정책 체인 판정, `B_opt` 화질 등급, 출력 해상도 후보 선택, 예상 용량, AST 예외 규칙, 품질값 정밀 결정 순수 탐색 | `evaluator.py`, `classification_policy.py`, `downscale_resolver.py`, `size_estimator.py`, `exception_rules.py`, `sample_tuner.py` | `core/` 직속 |
+| `core/encode/` | 스트림 배치, 인코딩 계획/FFmpeg 인자, 인코더 시험, 진행 파싱/조기 중단/ETA 예측, 사후 게이트/결정 기록/임시 파일 판정, 프로세스/절전 제어 | `encode_plan.py`, `ffmpeg_command.py`, `encode_gate.py`, `encode_process.py`, `encode_paths.py`, `power_state.py` | `core/` 직속, `ffmpeg`, `psutil`, WinAPI |
+| `core/settings/` | GUI 상태(`UiState`, `UiFilterState`, `UiLayoutState`, `UiPreviewInfoState`), 미리 보기 정보, 89종 단축키, 되돌리기, `config.json` JSONC 입출력 | `app_state.py`, `state_codec.py`, `ui_state.py`, `shortcuts.py`, `undo_history.py` | `core/` 직속 |
+| `core/diagnostics/` | 인스턴스별 세션 표식, 비정상 종료 보고서, 네이티브 로그, 브레드크럼, `dev.log`/`encode_trace.log`, 멈춤 감시, 진단 zip | `runtime.py`, `report.py`, `dev_logging.py`, `encode_trace_log.py`, `watchdog.py`, `dev_report.py` | `core/` 직속 |
 
-| 모듈 | 주요 심볼 | 책임 |
-| --- | --- | --- |
-| [models.py](src/core/models.py) | `QualityZone`, `QUALITY_ZONE_SORT_RANK`, `DownscaleSkipReason`, `ActiveFrame`, `SavingsSummary`, `VideoProps`, `VideoEvaluation`, `SummaryReport` | 도메인 데이터 모델 및 판별, 정렬 열거형 |
-| [smart_action.py](src/core/smart_action.py) | `SmartAction`, `ActionBadgeTone`, `DownscaleReason`, `GatePurpose`, `purpose_for_action`, `purpose_for_evaluation`, `SMART_ACTION_LABELS`, `SMART_ACTION_REASONS`, `render_cq_template`, `DEFAULT_PROTECT_CQ` | 판정 어휘: 권장 처리 종류, 판정 사유, 배지 범주, 사후 게이트 목적, 품질값 표기 템플릿. models가 import하며 역방향 import 없음 |
-| [config.py](src/core/config.py) | `ClassifierConfig`, `PathsConfig`, `AnalysisConfig`, `ThresholdsConfig`, `SavingsConfig`, `EncodeConfig`, `CodecWeightsConfig`, `BitrateModelConfig`, `DisplayConfig`, `CORE_SETTING_COUNT`, `collect_setting_bounds`, `merge_tuner_criteria`, `PRECISE_QUALITY_MODE_CHOICES`, `VALID_PRECISE_QUALITY_MODES` | 메타데이터 기반 계층 분석 설정 데이터클래스(`comment`/`bounds` 기준 정의), 분류기 설정 직렬화, 품질값 정밀 결정 적용 범위 선택지 |
-| [codec_groups.py](src/core/codec_groups.py) | `DEFAULT_CODEC_WEIGHT_FALLBACK`, `CODEC_WEIGHT_GROUPS`, `find_codec_group`, `get_static_codec_weight` | 코덱 그룹 별칭 매핑과 정적 상대 비트레이트 가중치 기준 정의 |
-| [paths.py](src/core/paths.py) | `DATA_DIR_NAME`, `ROOTDIR_FILENAME`, `DEFAULT_ROOT_DIR`, `get_app_base_dir`, `get_data_dir`, `get_rootdir_path`, `write_utf8_file`, `ensure_utf8_file`, `ensure_default_rootdir_file`, `set_root_dir`, `set_root_dirs`, `get_root_dir`, `get_root_dirs`, `base_name`, `strip_paths` | 실행 기준 경로, `data/*` 공통 파일 입출력, `data/rootdir.txt` 자동 생성, 다중 작업 폴더 조회와 저장 및 경로 문자열의 파일 이름 축약 |
-| [workspace_paths.py](src/core/workspace_paths.py) | `PATH_SPEC_SEP`, `parse_root_dirs`, `format_root_dirs`, `is_within_roots`, `logical_owner_root`, `primary_root_dir`, `normalize_root_key`, `logical_name_for_path`, `are_all_valid_dirs`, `build_root_label_map`, `compose_logical_filename`, `split_logical_filename`, `resolve_source_filepath`, `count_cross_drive_moves`, `normalize_path_separators` | 세미콜론 구분 다중 작업 폴더 문자열의 파싱과 직렬화, 표시 라벨, 논리 파일명과 원본 경로 변환, 원화 기호 정규화, 경로와 논리 파일명이 정리 범위 작업 폴더 소속인지 판정 |
-| [file_sharing.py](src/core/file_sharing.py) | `create_shared_read_handle`, `close_shared_handle`, `open_shared_binary`, `IS_WINDOWS` | 읽기 전용이면서 읽기, 쓰기, 삭제를 모두 공유하는 Windows 파일 핸들과 이진 파일 객체. GUI 재생기와 서비스 프레임 디코더가 같은 규칙을 재사용하고, Windows가 아니거나 실패하면 일반 열기로 대체 |
-| [formatting.py](src/core/formatting.py) | `format_float_precision`, `format_fps`, `format_duration_hms`, `format_duration_seconds`, `format_duration_ko`, `format_ratio`, `format_keyframe_interval`, `format_size_mb`, `format_size_header` | GUI 열별 수치 정밀도, 정수 생략, 미측정, 용량 단위, 헤더 포맷터 기준 정의 |
-| [eta.py](src/core/eta.py) | `ProgressEstimator`, `ProgressEstimate`, `format_approx_duration`, `format_rate`, `format_remaining`, `format_estimate_label` | 분석 진행 콜백의 완료 수로 분석 속도와 남은 시간 추정(첫 관측 이후 기준). 시작 전 예상 문구와 GUI 시간, 속도 표기 |
-| [probe_parser.py](src/core/probe_parser.py) | `PROBE_VERSION`, `build_video_props`, `parse_fps`, `get_rotate_type`, `measure_keyframe_interval`, `resolve_keyframe_interval`, `parse_stream_bps`, `parse_audio_stream_bps`, `estimate_video_bps`, `is_high_bit_depth`, `is_hdr_transfer`, `is_dovi_side_data_type`, `is_10bit_stream`, `is_hdr_stream` | `ffprobe` JSON 스트림, 프레임 순수 파싱 및 메타데이터(10-bit, PCM 오디오 역산 포함, 인코딩 태그 여부) 산출, 키프레임 단계 창 적용. 10비트와 HDR 판별 기준은 이 모듈 함수 하나를 프로빙 결과와 저장된 스트림 요약이 함께 씀. 측정 로직을 바꾸면 `PROBE_VERSION`을 올려야 함(`tests/core/test_probe_measurement_digest.py`가 검증) |
-| [encoder_specs.py](src/core/encoder_specs.py) | `EncoderSpec`, `ENCODER_SPECS`, `ENCODE_ARGS_REVISION`, `AV1_NVENC_MAIN_PROFILE`, `SVT_AV1_BASE_ARGS`, `ENCODE_CODEC_FAMILY`, `ENCODE_REFERENCE_FAMILY`, `ENCODE_FAMILY_LABELS`, `FAMILY_HEVC`, `FAMILY_H264`, `FAMILY_AV1`, `AUTO_LEVEL_FAMILIES`, `FAMILY_STANDARD_CONTAINERS`, `get_encoder_spec`, `get_encode_codec_label`, `get_encode_codec_family`, `keeps_ten_bit_output`, `resolve_level_cap_kbps` | 인코더 정의 단일 기준(이름, 계열, 선택지 라벨, 품질 옵션, 기본 인자, 10비트 프로필, 활성 여부), 인코딩 인자 판 상수(`ENCODE_ARGS_REVISION`, 올리면 옛 판 배치의 대기 항목을 이어서 인코딩하지 않음), 코덱 라벨/계열 조회, 계열별 표준 컨테이너(결정 8), 10비트 SDR 유지 판정(결정 27), 자동 레벨의 최대 비트레이트 상한 계산 |
-| [encode_tag.py](src/core/encode_tag.py) | `ENCODE_TAG_KEY`, `DEFAULT_ENCODE_TAG_NAME`, `ENCODE_TAG_MODE_VISIBLE`, `VALID_ENCODE_TAG_MODES`, `build_encode_tag`, `parse_encode_tag`, `EncodeTag`, `normalize_tag_name`, `has_tag_name_keyword` | 인코딩 태그의 상세 값 생성(프로그램 버전 포함)과 대소문자 무관 읽기, 모르는 필드 무시, 태그 이름 검증(세미콜론, 제어 문자, 64자)과 키워드 비교 |
-| [app_version.py](src/core/app_version.py) | `APP_VERSION` | 프로그램 버전 상수(`pyproject.toml`의 version과 일치를 테스트가 검사) |
-| [mp4_boxes.py](src/core/mp4_boxes.py) | `BoxHeader`, `read_box_header`, `iter_boxes`, `find_box`, `file_size_bytes` | MP4 계열 상자 머리말만 따라가는 탐색(크기 0, 64비트 크기, 범위와 잘림 검사) |
-| [mp4_xtra.py](src/core/mp4_xtra.py) | `XtraItem`, `XtraValue`, `XtraWriteOutcome`, `Mp4ProbeInfo`, `text_item`, `uint64_item`, `merge_xtra_items`, `parse_xtra_items`, `build_xtra_payload`, `read_mp4_xtra_items`, `read_mp4_probe_info`, `write_mp4_xtra` | MP4 계열 Windows 속성 저장 영역(moov/udta/Xtra) 읽기와 쓰기, 한 번 열기 프로빙. 키워드(`WM/Category`), 별점(`WM/SharedUserRating`), 인코딩 상세 값을 Windows 속성 시스템과 같은 바이트로 다룸. moov가 파일 끝인 파일에만 쓰고, 모르는 항목은 보존 |
-| [encode_fingerprint.py](src/core/encode_fingerprint.py) | `EncodeFingerprint`, `compute_encode_fingerprint` | 인코딩 이력의 결과 지문(MP4 계열은 mdat 크기와 앞뒤 1MiB 해시, 그 밖은 파일 크기와 앞뒤 1MiB 해시). 이동, 이름 변경, 탐색기 태그 편집에도 같은 값 |
-| [quality_target.py](src/core/quality_target.py) | `BASELINE_CQ_DEFAULT`, `ENCODER_QUALITY_BITRATE_K`, `ENCODER_SIZE_FACTORS`, `ROUNDTRIP_VMAF_THRESHOLD`, `ROUNDTRIP_SSIM_THRESHOLD`, `DEFAULT_TUNE_ESTIMATE_SEC`, `TUNE_TIME_BUDGET_SEC`, `quality_bitrate_k`, `encoder_size_factor`, `calc_base_bitrate_kbps`, `quality_size_factor`, `protect_cq_value`, `to_encoder_quality`, `snap_quality`, `format_cq_value` | 화질 기준값과 저화질 보호 오프셋, 인코더별 비트레이트 지수 `K`, 매핑 뒤 인코더 크기 보정 계수, 품질값 차이 용량 계수 `2^(-delta/K)`, 기준 비트레이트 `B_base(Q)`, 같은 VMAF 인코더 척도 매핑, 화질 분석 왕복 측정과 품질값 정밀 결정이 공유하는 목표 VMAF/SSIM 기준 및 측정 시간 기본값/예산, 인코더 눈금 스냅, 소수 첫째 자리 품질값 표기 |
-| [encode_concurrency.py](src/core/encode_concurrency.py) | `AUTO_JOBS_HARDWARE`, `AUTO_JOBS_CPU`, `resolve_concurrency`, `makespan_sec` | 동시 인코딩 수 계산, 설정 값 우선, 자동 값은 인코더 종류와 코어 수로 제한(초기값, 4단계 보정), 슬롯 배정 기반 전체 완료 시각(makespan) 계산 |
-| [precise_tune_policy.py](src/core/precise_tune_policy.py) | `PRECISE_TUNE_BOUNDARY_MARGIN`, `PRECISE_TUNE_COMPARE_TOLERANCE`, `should_precise_tune`, `should_compare_downscale`, `original_resolution_maxrate_kbps` | 결정 18 적용 범위 설정(`off`/`all`/`selective`)과 절약 목적 게이트 판정, 비트레이트 경계 여유(0.15)로 정밀 결정 대상 판정. 축소 후보 비교 여부(정밀 대상, 축소 있음, 직접 지정 아님, 미확정)와 원본 규격 최대 비트레이트 계산. 프로세스 실행과 화면 의존 없음 |
-| [resolution_tiers.py](src/core/resolution_tiers.py) | `ResolutionTier`, `RESOLUTION_TIERS`, `TIER_BOUNDARIES`, `TierBoundary`, `Orientation`, `MIN_DOWNSCALE_AREA_RATIO`, `KEEP_RESOLUTION_KEY`, `MAX_RESOLUTION_BASIS_SHORT_SIDE`, `MAX_RESOLUTION_BASIS_PIXEL_AREA`, `MAX_RESOLUTION_BASIS_BOX`, `DEFAULT_MAX_RESOLUTION_BASIS`, `VALID_MAX_RESOLUTION_BASES`, `MAX_RESOLUTION_BASIS_CHOICES`, `ScaleAlgorithm`, `SCALE_ALGORITHMS`, `SCALE_ALGORITHM_VALUES`, `SCALE_ALGORITHM_CHOICES`, `DEFAULT_SCALE_ALGORITHM`, `normalize_scale_algorithm`, `scale_filter`, `is_valid_manual_target`, `copy_manual_targets`, `orientation_of`, `calc_scaled_dimensions`, `max_resolution_dimensions`, `exceeds_resolution_limit`, `is_near_same_size`, `continuous_dimensions`, `is_meaningful_downscale`, `find_source_tier`, `build_scale_expression`, `build_output_scale_expression` | 해상도 규격 경계 박스와 최대 비트레이트 기준 정의, 최대 해상도 기준 3가지(짧은 변, 전체 픽셀 수, 가로 / 세로 한도)별 상한 크기와 초과 판정, 95% 미세 축소 가드, 결정 5 연속 배율 크기, 축소 보간 방식 11개의 단일 정의(값, 표시 이름, 특성 설명), 4의 배수 내림, 직접 지정 값 검증과 맵 복사, 출력 크기 계산, 원본 규격 판정, 규격 박스와 확정 크기의 FFmpeg scale 식 생성 |
-| [sample_points.py](src/core/sample_points.py) | `sample_segments`, `crop_scan_points`, `SegmentQuality`, `is_invalid_segment`, `median_valid_metric`, `DEFAULT_SEGMENT_COUNT`, `SAMPLE_SEGMENT_COUNT`, `BLACK_RATIO_INVALID_THRESHOLD`, `FLAT_ROUNDTRIP_SSIM_DB` | 결정 19/33 공통 구간 배치(10%~90% 균등, 20초 미만 1구간, 간격이 구간 길이보다 짧으면 구간 수를 줄여 겹침 회피), 여백 감지 지점 배치(20초 미만도 10%~90% 구간에 9지점), 무효 구간 판정(검은 화면 비율, 최저 규격 왕복 SSIM), 유효 구간 중앙값 집계 |
-| [quality_probe.py](src/core/quality_probe.py) | `METRIC_INPUT_LABELS`, `CommandRunner`, `ProcessCommandRunner`, `encode_sample_segments`, `measure_metric`, `fit_quality_slope_k`, `median_size_ratio`, `vmaf_model_for`, `resolve_metric_name`, `build_metric_filter`, `build_segment_metric_filter`, `parse_vmaf_log`, `ssim_db_from_score`, `SsimStats`, `parse_ssim_stats` | 샘플 구간 인코딩(`build_sample_ffmpeg_args` 재사용), VMAF/SSIM 지표 명령 구성과 로그 파싱(4K 모델 선택, SSIM 대체, 점수 클램프와 평균 점수 기준 dB 환산, 같은 화면(inf) 프레임을 점수 1로 포함한 평균과 프레임별 점수 반환), 크기 곡선 기울기와 예측 대 실제 비율 집계, 취소 가능한 프로세스 실행기 |
-| [sorting.py](src/core/sorting.py) | `WindowsNameOrder`, `compare_natural_tokens` | GUI 공용 윈도우 탐색기 자연 정렬 토큰 생성, 비교 |
-| [messages.py](src/core/messages.py) | `LOG_TAG_*`, `MSG_*_CANCELLED`, `LABEL_*`, `format_analysis_summary`, `format_export_done`, `format_quality_zone_tooltip` | GUI 공용 로그 태그(DEBUG, INFO, WARN, ERROR 4종)와 로그 문장 생성, 상태 레이블, 동적 안내 문구 기준 정의 |
-| [exceptions.py](src/core/exceptions.py) | `ErrorCode`, `VideoScriptsError`, `Domain*Error`, `format_user_error` | 표준 예외 호환 도메인 예외 계층 및 해결 힌트 포맷터 |
-| [logging_setup.py](src/core/logging_setup.py) | `APP_LOGGER_NAME`, `UserLogFormatter`, `get_app_logger`, `ensure_console_logging`, `ensure_file_logging`, `flush_file_logging`, `shutdown_file_logging`, `FlushingQueueListener`, `default_log_file_path` | 패키지 루트(`src`) `logging` 포맷터, 동적 `sys.stdout` 핸들러, 데이터 폴더 아래 순환 파일 로그(`logs/app.log`, DEBUG 이상)를 큐 핸들러와 리스너 스레드로 기록해 GUI 스레드가 파일 syscall을 하지 않게 함, 종료 시 남은 줄을 쓴 뒤 리스너와 핸들러를 닫음 |
-| [command_history.py](src/core/command_history.py) | `COMMAND_HISTORY_LIMIT`, `COMMAND_STAGES`, `STAGE_*`, `CommandRecord`, `CommandHandle`, `record_start`, `record_finish`, `command_scope`, `snapshot`, `clear`, `add_listener`, `remove_listener`, `format_command_line`, `target_name_of`, `input_path_of` | 실행한 FFmpeg, FFprobe 명령의 메모리 링 버퍼(최대 2000건, 저장하지 않음). 불변 기록 스냅샷, 진행 핸들, 어느 스레드에서든 부르는 변경 리스너, 표시용 명령줄 조립과 대상 파일 이름 추출. 기록마다 명령이 다룬 원본 영상 경로를 메모리에만 함께 둠 |
+### 3.3. `src/service/`
 
-#### `src/core/diagnostics/`: 비정상 종료 기록, 세션 표식, 사고 보고서
+| 패키지 | 책임 | 대표 진입점 | 의존 방향 |
+| --- | --- | --- | --- |
+| `service/` 직속 | 분류 세션, 폴더 캐시(`TableCache`), 4단계 프로빙, 영구 분석/화질/정밀 결정 SQLite 저장소, 내용 키 지정 이관/백업, 화질 분석 배치(spawn 풀), 전후 비교 디코더, 정밀 결정, 데이터 정리 | `session.py`, `classifier_service.py`, `analysis_store.py`, `analysis_probe.py`, `frame_analysis_service.py`, `frame_analysis_store.py`, `frame_compare_service.py`, `sample_tuner_service.py`, `data_cleanup_service.py` | `core/*`, `service/encode` |
+| `service/encode/` | 배치/항목/진행 시계열/완료 지문 이력, 이어서 인코딩, 정밀 결정/크기 예측/자동 품질 단계, 동시 실행/일시중지/조기 중단/경로 예약/태그 입출력/비파괴 배치/교체 대기 재시도, 예정 명령, 임시 파일 정리 | `encode_service.py` (`EncodeRunner`), `encode_history.py`, `encode_output_history.py`, `encode_quality_stage.py`, `encode_precise_tune.py`, `encode_placement.py`, `encode_preview.py` | `core/*`, `service/` 직속 |
 
-| 모듈 | 주요 심볼 | 책임 |
-| --- | --- | --- |
-| [paths.py](src/core/diagnostics/paths.py) | `NATIVE_LOG_MAX_BYTES`, `MAX_KEPT_REPORTS`, `REPORT_TAIL_LINES`, `instance_native_log_name`, `diagnostics_dir`, `diagnostics_file`, `trim_file_to_tail`, `read_tail_lines`, `read_span`, `create_report_dir`, `list_report_dirs`, `prune_reports` | `data/logs` 아래 파일 이름(인스턴스별 네이티브 로그 포함)과 크기, 사고 폴더 이름, 줄 경계를 지키는 상한 자르기와 꼬리 읽기, 보관 개수 정리 |
-| [session.py](src/core/diagnostics/session.py) | `SessionInfo`, `session_path`, `instance_session_path`, `existing_session_markers`, `remove_session_marker`, `read_session`, `write_session`, `start_session`, `close_session`, `with_native_log_offset`, `is_pid_alive`, `git_short_hash`, `environment_lines` | 인스턴스(pid)별 실행 표식(`session-<pid>.json`) 기록과 관대한 해석, 정상 종료 표시, 이번 실행이 쓴 네이티브 로그 이름과 시작 위치, 진단 폴더의 표식 목록과 정리, 표식 주인 프로세스 생존 확인, git 실행 없이 읽는 짧은 커밋 해시와 환경 정보 |
-| [native_log.py](src/core/diagnostics/native_log.py) | `NativeLogSession`, `SESSION_HEADER_RULE`, `build_session_header`, `open_native_log`, `default_native_log_path` | faulthandler 출력 파일을 추가 모드로 열어 프로세스 수명 동안 유지, 세션 머리글 기록, 시작 때 상한 자르기 |
-| [hooks.py](src/core/diagnostics/hooks.py) | `HookBundle`, `current_hook_bundle`, `qt_level_to_logging`, `build_qt_message_context`, `format_qt_message`, `log_qt_message`, `log_uncaught`, `log_thread_uncaught`, `log_unraisable`, `install_exception_hooks`, `restore_exception_hooks`, `flush_handlers` | sys/threading/unraisable 훅과 Qt 메시지를 표준 logging에 연결하고 즉시 flush, 원본 훅 보관과 원복, 활성 묶음 조회, 레벨 매핑 |
-| [breadcrumbs.py](src/core/diagnostics/breadcrumbs.py) | `BreadcrumbTrail`, `format_event`, `format_list_event`, `base_name`, `breadcrumbs_path`, `read_breadcrumb_lines` | 최근 200건 사용자 동작 링 버퍼와 파일 덧붙이기, 상한 초과 시 메모리 기록으로 다시 쓰기 |
-| [report.py](src/core/diagnostics/report.py) | `CrashReport`, `detect_unclean_sessions`, `clear_finished_sessions`, `discard_reported_session`, `remove_instance_native_log`, `build_report_text`, `assemble_crash_report` | 인스턴스별 표식 전부를 읽어 주인이 죽은 닫히지 않은 실행 감지(표식 주인이 살아 있으면 제외), 정상 종료 표식 정리와 보고한 표식 삭제, 사고 폴더에 앱 로그 꼬리와 해당 인스턴스 네이티브 구간, 표식, 브레드크럼, 보고서 본문 조립 |
-| [runtime.py](src/core/diagnostics/runtime.py) | `DiagnosticsRuntime`, `start_diagnostics`, `record_breadcrumb`, `shutdown_diagnostics` | 시작 때 사고 보고서 준비와 자기 인스턴스 표식/네이티브 로그 기록, 종료 때 자기 표식만 정상 종료 표시하고 훅 원복, 네이티브 로그 닫기 조율(중복 시작이 빌려 온 훅 묶음은 원복하지 않음) |
-| [settings.py](src/core/diagnostics/settings.py) | `DEV_MODE_ENV`, `TRUTHY_VALUES`, `DIAGNOSTICS_LOGGER_NAME`, `env_flag_enabled`, `resolve_developer_mode`, `collect_setting_changes`, `log_setting_changes` | 저장 설정과 `VIDEO_SCRIPTS_DEV` 환경 변수로 개발자 모드 여부 결정, 설정 전후 차이를 점 표기 키로 펼쳐 바뀐 항목만 DEBUG로 기록(이번 실행의 시작 모드 기준으로 기록) |
-| [dev_logging.py](src/core/diagnostics/dev_logging.py) | `DEV_LOG_MAX_BYTES`, `DEV_LOG_BACKUP_COUNT`, `DEV_LOG_HANDLER_NAME`, `format_elapsed`, `format_command_record`, `CommandLogMirror`, `DevLogSession`, `install_dev_log`, `flush_dev_log`, `remove_dev_log` | 개발자 모드의 `dev.log` 순환 핸들러(`src.*` DEBUG만)를 큐 리스너 스레드로 기록, 명령 기록 링 버퍼의 마지막 변경을 DEBUG 한 줄로 옮기는 리스너와 정리, `install_dev_log`를 거듭 불러도 미러를 한 번만 붙임, 정리할 때 남은 줄을 쓴 뒤 핸들러를 닫음 |
-| [encode_trace_log.py](src/core/diagnostics/encode_trace_log.py) | `ENCODE_TRACE_LOGGER_NAME`, `ENCODE_TRACE_MAX_BYTES`, `TraceParts`, `EncodeTraceSession`, `TraceTokenRegistry`, `register_trace_token`, `fallback_token`, `format_trace_parts`, `EncodeTraceFilter`, `EncodeTraceFormatter`, `install_encode_trace_log`, `remove_encode_trace_log` | 배치 추적 DEBUG 줄을 파일 내용 지문 토큰과 허용 목록 필드만 남겨 `encode_trace.log`에 자체 순환으로 보존, 같은 내용은 이름과 PC가 달라도 같은 토큰이고 등록되지 않은 이름은 프로세스 공용 무작위 키 HMAC으로 가림, 줄마다 지역 벽시계 `at=` 기록, 개발자 모드가 꺼지면 전파를 막아 원본 이름 유출 방지, 정리 때 로거 레벨과 전파 복원 |
-| [timings.py](src/core/diagnostics/timings.py) | `TIMING_LOG_TEMPLATE`, `StageClock` | 단계 전환과 마감 시 소요를 재어 DEBUG로 남기는 측정기(시계 주입 가능, 음수 소요 방지, 개발자 모드에서만 기록) |
-| [watchdog.py](src/core/diagnostics/watchdog.py) | `STALL_THRESHOLD_SEC`, `WATCHDOG_POLL_INTERVAL_SEC`, `StallDetector`, `MainThreadWatchdog`, `main_thread_stack`, `default_sink` | 메인 스레드 하트비트 간격이 0.5초를 넘으면 그 순간의 호출 스택을 한 번 WARNING으로 남기는 감시기와 데몬 감시 스레드(정지 `threading.Event`, Qt 비의존, 시계와 스택 공급자 주입) |
-| [dev_report.py](src/core/diagnostics/dev_report.py) | `DiagnosticReport`, `MAX_KEPT_ARCHIVES`, `report_archive_name`, `resolve_archive_path`, `format_report_text`, `collected_files`, `create_diagnostic_report`, `list_archives`, `prune_diagnostic_archives` | 사용자 요청 진단 보고서 zip 생성(앱, 개발, 브레드크럼, 네이티브 로그 꼬리와 인스턴스별 표식/네이티브 로그, 실행 환경 요약), 이름 충돌 번호 붙이기, 임시 모음 폴더 정리, 보관 개수 정리 |
-| [events.py](src/core/diagnostics/events.py) | `CATEGORY_PREVIEW`, `CATEGORY_ANALYSIS`, `CATEGORY_ENCODE`, `CATEGORY_FOLDER`, `CATEGORY_SETTINGS`, `CATEGORY_ERROR`, `describe_task`, `describe_file`, `describe_folder_change`, `describe_error` | 사용자 동작 기록에 남길 분류와 문구 생성(파일 이름만 남기기, 여러 작업 폴더 요약, 오류 첫 줄 자르기) |
+### 3.4. `src/gui/`
 
+`gui/` 하위 패키지 간 순환은 금지됩니다(`test_architecture.py`). 현재 `gui/dialogs/`에 공용 대화상자와 함께 인코딩 창, 전후 비교 뷰가 배치되어 있습니다.
 
-#### `src/core/encode/`: 인코딩 계획, 명령, 프로세스, 사후 게이트
+| 패키지 | 책임 | 대표 진입점 | 의존 방향 |
+| --- | --- | --- | --- |
+| `gui/` 직속 | `QApplication` 부트스트랩, `MainWindow` 조립/배선, 열 표시 조율, 테마, `call_later`, Qt 로그/진단 어댑터, 비정상 종료 막대, 무대 배경/건너뜀 규칙 | `__init__.py` (`run_gui`), `main_window.py`, `window_layout.py`, `theme.py`, `constants.py` | `core/*`, `service/` 직속, `gui/*` |
+| `gui/controllers/` | 세션/상태 저장/되돌리기, 시작 복원, `QThread` 분석/재평가/외부 재동기화, 화질 분석/직접 지정/단축키, 인코딩 워커/결과 조작, 전후 비교 라우팅, 대화상자/정리 조율 | `session_controller.py`, `task_runner.py`, `report_evaluator.py`, `frame_analysis_controller.py`, `frame_compare_controller.py`, `encode_coordinator.py`, `encode_controller.py`, `data_cleanup_controller.py` | `core/*`, `service/*`, `gui/*` |
+| `gui/table/` | 28열 모델/스키마/포맷/툴팁/예정 인자 캐시, 검색/자연 정렬/필터/행 묶기 프록시, 열 프리셋/맞춤/좁게 보기/되돌리기, 델리게이트, 우클릭/드래그/복원 | `table_model.py`, `video_table_view.py`, `proxy_model.py`, `table_grouping.py`, `column_presets.py` | `core/*`, `service/encode`, `gui/` 직속, `menus`, `styles`, `widgets` |
+| `gui/menus/` | 메인 메뉴바(`파일`, `편집`, `보기`, `분석`, `인코딩`, `도움말`), 동적 최근 폴더/열 표시, 출력 해상도/크기 조절 방식 지정 메뉴 | `menu_bar.py` (`MainMenuController`), `menu_callbacks.py`, `manual_target_menu.py`, `scale_algorithm_menu.py` | `core/*`, `gui/` 직속, `styles`, `widgets` |
+| `gui/preview/` | 내장 미리 보기 창 수명 관리, 일반/전후 비교 단일 창 전환, 공용 재생 바, 영상 위 정보 표시, 여백 미리 보기/활성 화면 직접 편집, 설정 패널 | `preview_controller.py`, `video_preview_window.py`, `preview_modes.py`, `crop_overlay.py`, `preview_settings_panel.py` | `core/*`, `gui/` 직속, `dialogs`, `styles`, `table`, `widgets` |
+| `gui/settings/` | 5범주 설정 창, 통합 검색, 비모달 판별 기준 튜너, 비트레이트 기준점 연동/해설, FFmpeg/인코더 상태, 단축키 캡처, 진단 카드 | `settings_dialog.py`, `criteria_tuner_panel.py`, `shortcuts_panel.py`, `execution_sections.py`, `baseline_bitrate_link.py` | `core/*`, `gui/` 직속, `styles`, `widgets` |
+| `gui/help/` | 4탭 사용 가이드(`프로그램 안내`, `판정 원리`, `고급 활용`, `용어 사전`), 설정값 기반 동적 예시, 용어 사전 데이터 | `help_dialog.py`, `help_concepts_page.py`, `glossary_data.py` | `core/*`, `gui/` 직속, `settings`, `styles`, `table` |
+| `gui/dialogs/` | 실시간 예외 규칙 팝오버, 작업 기록/FFmpeg 명령 기록/CSV 내보내기, 데이터 정리 창, 3탭 인코딩 창, 전후 비교 뷰와 OpenGL 셰이더 캔버스 | `exception_rules_dialog.py`, `log_dialog.py`, `data_cleanup_dialog.py`, `encode_progress_window.py`, `frame_compare_view.py`, `frame_compare_canvas.py` | `core/*`, `service/*`, `gui/` 직속, `menus`, `settings`, `styles`, `table`, `widgets` |
+| `gui/widgets/` | 헤더 바/경로 자동완성/분석/인코딩 버튼, 4카드 대시보드, 필터 바/칩, 접히는 상단, 푸터 바, 실시간 비트레이트 그래프, 공용 팝업/배치 보기 띠 | `header_bar.py`, `bento_dashboard.py`, `filter_bar.py`, `footer_bar.py`, `bitrate_graph.py` | `core/*`, `gui/` 직속, `styles` |
+| `gui/styles/` | 다크/라이트 팔레트 토큰, 영역별 QSS 조립, 메뉴 표시기, SVG 아이콘 지연 색칠 캐시(`src/gui/assets/icons/`) | `palettes.py`, `stylesheet.py`, `icons.py` | `gui/` 직속 |
 
-| 모듈 | 주요 심볼 | 책임 |
-| --- | --- | --- |
-| [stream_layout.py](src/core/encode/stream_layout.py) | `StreamInfo`, `StreamLayout`, `parse_stream_layout` | ffprobe 스트림 목록을 구조로 변환, 주 영상, 인터레이스 판정, 회전, 색 정보, VR 부가 정보 판정, 10비트와 HDR 판정(결정 27, `probe_parser`의 공용 함수 사용) |
-| [encode_snapshot.py](src/core/encode/encode_snapshot.py) | `build_snapshot`, `snapshot_json`, `build_environment`, `environment_json` | 인코딩 기록용 원본/결과 미디어 스냅샷(컨테이너, 길이, 크기, 전체 비트레이트, 주 영상, 오디오/자막 목록, 챕터와 첨부 수)과 실행 환경 값(앱 버전, FFmpeg 버전, 인코더, 인자 판, 표본 결정 판) 생성. 경로와 자유 텍스트 태그는 담지 않고 빠진 값은 null |
-| [encode_plan.py](src/core/encode/encode_plan.py) | `EncodePlan`, `StreamAction`, `DecodeMode`, `choose_container`, `plan_stream_actions`, `build_encode_plan`, `retarget_encoder`, `resolve_pixel_format`, `resolve_profile`, `ten_bit_downgrade_reason` | 인코딩 계획 데이터, 컨테이너 선택, 스트림별 복사, 변환, 제외 규칙, 디코딩 구성 임시 기본값, 잘라내기(`crop_filter`)와 축소(`scale_filter`) 필터 보관, 10비트 SDR 유지 픽셀 형식과 인코더 정의의 10비트 프로필(HEVC `main10`, AV1 Main 정수, libsvtav1 없음), H.264 8비트 사유, 계획을 다른 인코더로 옮길 때 인코더 종속 값 재계산 |
-| [encode_impact.py](src/core/encode/encode_impact.py) | `ImpactBucket`, `EncodeImpactSummary`, `parse_stream_summary_layout`, `summarize_encode_impact`, `impact_title`, `is_transform_impact`, `TRANSFORM_IMPACT_KEYS` | 저장된 스트림 요약에 실제 인코딩 계획 함수를 적용해 내부 요소별 영향 개수와 파일 목록 집계. 최상단 영상 변환 2종(검은 여백 잘라내기, 해상도 축소)은 활성 화면과 출력 크기 내역을 함께 만듦 |
-| [encode_summary.py](src/core/encode/encode_summary.py) | `BriefValues`, `brief_values`, `status_chips`, `status_counts`, `attention_text`, `done_badge`, `saving_text`, `final_speed_text`, `DesignationCounts`, `designation_counts`, `designation_saving_chip`, `designation_transform_chip`, `transform_surge_percent`, `transform_surge_text`, `transform_breakdown`, `transform_breakdown_tip` | 인코딩 창 요약 탭의 시작 전 배치 요약, 상태 분포 칩, 완료분/최종 절약 대조와 총 소요 문구, 대상 목록을 용량 절약과 변환 우선으로 나눈 목적 칩 문구와 변환 우선 내역(게이트 목적별)을 만드는 순수 모듈, Qt 비의존 |
-| [encode_tag_plan.py](src/core/encode/encode_tag_plan.py) | `EncodeTagPlan`, `plan_encode_tags`, `parse_keyword_list`, `format_mkv_keywords` | 기록 방식(visible, hidden, off)별 결과 키워드 병합, 제거, 중복 제거와 상세 값 계산 |
-| [ffmpeg_command.py](src/core/encode/ffmpeg_command.py) | `build_ffmpeg_args`, `build_sample_ffmpeg_args`, `format_command_line`, `summarize_video_args` | 계획을 FFmpeg 인자 목록으로 변환(품질, 키프레임, 태그, 색 정보, 스트림 지정자, 임시 파일 출력, 샘플 구간 추출, `crop` 후 `scale` 순서의 필터 체인), 표시용 한 줄 명령 문자열(Windows 인용)과 영상 핵심 인자 요약 |
-| [quality_tuning.py](src/core/encode/quality_tuning.py) | `sample_segments`, `solve_final_sample_quality`, `compute_retry_quality` | 키프레임 인코딩 영상의 품질값 자동 조정 상수와 순수 계산(결정 33). 구간 배치는 `sample_points.py` 규칙을 결정 33 기본값(5지점 x 2초)으로 호출 |
-| [ffmpeg_capability.py](src/core/encode/ffmpeg_capability.py) | `FfmpegCapability`, `probe_ffmpeg_capability`, `parse_ffmpeg_version`, `read_ffmpeg_version`, `MIN_FFMPEG_VERSION` | FFmpeg 버전, 인코더, libvmaf 필터 확인과 사용 불가 사유(최소 5.1), 기록 저장용 버전 문자열 읽기 |
-| [encoder_trial.py](src/core/encode/encoder_trial.py) | `EncoderTrialCache`, `check_encoder`, `build_trial_command`, `judge_trial`, `SHARED_ENCODER_TRIAL_CACHE` | 인코더를 합성 입력 1프레임으로 시험 인코딩해 이 PC에서 쓸 수 있는지 판정하고 결과를 캐시(백그라운드 실행, 실행 파일과 버전과 인코더 조합별) |
-| [encode_start_state.py](src/core/encode/encode_start_state.py) | `StartState`, `evaluate_start_state`, 시작 항목 사유 문구 | 인코딩 시작 항목의 활성 여부와 비활성 사유(분석 중, 진행 중, 대상 없음, FFmpeg, 인코더 순서)를 계산하는 순수 함수, Qt 비의존 |
-| [encode_progress.py](src/core/encode/encode_progress.py) | `ProgressParser`, `ProgressSample`, `InstantBitrateTracker`, `progress_ratio`, `projected_output_bytes`, `EarlyStopJudge`, `EarlyStopHit`, `PausableClock`, `needs_long_run_notice`, `should_emit_progress` | FFmpeg 진행 출력 파싱, 진행 비율(out_time 기준, 없으면 판정 안 함), 1초 창 순간 비트레이트, 예상 최종 크기, 절약 목적 조기 중단 판정, 일시중지를 제외한 경과 시간, 10분 초과 안내와 0.5초 전달 주기 |
-| [encode_state.py](src/core/encode/encode_state.py) | `EncodeState`, `BATCH_STATE_OPEN`, `BATCH_STATE_CLOSED`, `UNFINISHED_STATES` | 인코딩 항목 상태 코드(저장 값)와 재개 대상 상태 집합 |
-| [encode_batch_book.py](src/core/encode/encode_batch_book.py) | `EncodeBatchBook`, `status_label`, `status_tooltip` | 배치 한 번의 경로별 항목 상태, 일시중지 표기, 툴팁 문장, 처리 수와 하단 요약 문구를 만드는 순수 저장소, Qt 비의존 |
-| [encode_close.py](src/core/encode/encode_close.py) | `CloseAction`, `CloseChoice`, `close_action` | 인코딩 중 메인 창 닫기 요청의 처리 판정(바로 닫기, 확인 창, 종료 예약 뒤 기다림), Qt 비의존 |
-| [encode_progress_view.py](src/core/encode/encode_progress_view.py) | `BitrateSeries`, `SeriesPoint`, `progress_fraction`, `point_label` | 진행 창의 진행 비율과 남은 시간 추정, 표기 문자열, 순간 비트레이트 기록(일시중지 지점과 잴 수 없는 점 포함), Qt 비의존 |
-| [encode_progress_run.py](src/core/encode/encode_progress_run.py) | `RunScope`, `RUN_START_STATES` | 인코딩 진행 창의 이번 실행 범위: 시작 때 대기나 진행 중인 항목만 대상으로 세고, 이전 실행에서 끝난 항목과 건너뜀은 작업량 가중 막대와 남은 시간, 평균 속도에서 뺌 |
-| [encode_progress_estimate.py](src/core/encode/encode_progress_estimate.py) | `work_fraction`, `work_progress`, `work_plan`, `work_plan_by_path`, `VideoWork`, `RemainingEstimator`, `RemainingEstimate`, `monotonic_position` | 진행 창의 작업량 가중 진행 비율과 남은 시간: 영상마다 길이 x 출력 화소 x fps로 작업량을 세고, 최근 창의 작업 속도를 지금 돌릴 슬롯 수로 보정하며 정밀 결정 중인 영상의 남은 시간을 더함. 끝난 예상 시각을 지수 평활해 1초에 1초씩 줄고, 재시작으로 위치가 줄어도 비율이 내려가지 않게 이전 값을 유지, Qt 비의존 |
-| [encode_eta_forecast.py](src/core/encode/encode_eta_forecast.py) | `forecast_finish`, `ForecastInput`, `ForecastItem`, `Forecast`, `RateObservation`, `PrepObservation`, `EtaTracker`, `prep_estimates`, `baseline_rate_from_speed_factor`, `slot_rate_factor`, `eta_work` | 전체 배치 완료 시각 예측: 제출 순서대로 첫 빈 슬롯에 대기 항목을 넣고, 진행 중 슬롯은 자기 남은 작업으로 채우며, 준비와 본 인코딩을 같은 슬롯에서 이어 셈. 진행 중 파일의 속도는 모든 파일의 깨끗한 관측을 단독 슬롯 속도로 환산한 기기 공통 속도에 자기 관측을 관측 시간으로 가중해 섞어 구하고, 모르는 동시 실행 수는 동시 실행 슬롯 계수로 옮기며, 자기 관측이 없는 파일은 기기 공통 속도와 슬롯 계수로 채움. 표시용 평활 없이 마지막 슬롯의 완료 시각을 그대로 냄, Qt 비의존 |
-| [encode_progress_values.py](src/core/encode/encode_progress_values.py) | `ResultRow`, `ResultLine`, `display_fraction`, `average_speed`, `size_change`, `discard_change`, `saved_totals`, `total_size_change_text`, `result_lines`, `batch_speed_values` | 진행 창의 수치 칸 표기(값이 없으면 정보 없음), 표시용 프레임 기준 진행 비율, 전체 속도와 완료분 절약, 최종 용량 변화 계산, 결과 줄과 크기 변화 표기, Qt 비의존 |
-| [encode_progress_series.py](src/core/encode/encode_progress_series.py) | `ProgressSeriesCollector`, `ProgressSeries`, `ProgressSeriesPoint`, `series_to_json`, `series_from_json`, `PROGRESS_SERIES_MAX_POINTS` | 본 인코딩 한 번의 진행 샘플을 원본 길이의 같은 폭 구간(최대 120개)별 누적 크기 증가로 평균 비트레이트 시계열을 만들고, 평균 속도와 마지막 프레임 수를 남김. 길이나 값을 모르면 점을 지어내지 않으며, 메모리는 구간 수로 제한. 저장용 JSON 왕복, Qt 비의존 |
-| [encode_discard_detail.py](src/core/encode/encode_discard_detail.py) | `DiscardDetail`, `DiscardReasons`, `DetailField`, `discard_detail`, `detail_fields`, `detail_tooltip`, `STAGE_ORDER`, `STAGE_TIPS` | 결과 폐기 항목의 내막: 걸러 낸 단계(사전 예측, 진행 중 판정, 사후 검사) 판정, 원본과 판정 예상과 잰 크기의 격자 줄(값이 없는 항목은 빼고 괄호 설명 대신 툴팁), 그 뒤 처리와 다시 해볼 방법, 행 툴팁 문구. 사유 문구는 호출자가 넘겨 core가 service를 가져오지 않음, Qt 비의존 |
-| [encode_paths.py](src/core/encode/encode_paths.py) | `excluded_folder_names`, `in_place_output_path`, `archive_path_of`, `separate_output_path`, `batch_subdir_for`, `unique_batch_subdir`, `path_key`, `choose_free_path`, `resolve_output_path`, `part_path_of` | 결과, 보관, 별도 출력 경로 계산, 같은 이름 처리(건너뜀, 번호, 별도 폴더 전용 덮어쓰기), 배치별 하위 폴더 이름과 중복 회피, 이번 배치가 쓴 결과 경로 표시, 임시 파일 경로, 스캔 제외 폴더 이름 |
-| [encode_gate.py](src/core/encode/encode_gate.py) | `GatePurpose`, `GateVerdict`, `OutputSummary`, `summarize_probe`, `purpose_for_action`, `judge_result` | 사후 게이트 순수 판정: 무결성(스트림 수, 길이 차), 처리 표식 확인, 절약 목적 크기 기준 |
-| [encode_decision.py](src/core/encode/encode_decision.py) | `DecisionRecord`, `decision`, `decisions_to_json`, `decisions_from_json`, `main_encode_early_stop`, `gate_result`, `gate_values`, 단계와 결과, 원인 코드 상수 | 인코딩 항목의 결정 단계별 구조화 기록: 단계, 결과, 원인 코드와 숫자, 참/거짓, 짧은 코드만 담는 근거 값을 JSON으로 저장하고, 깨진 항목은 예외 없이 건너뛰며 읽음, Qt 비의존 |
-| [encode_previous_discard.py](src/core/encode/encode_previous_discard.py) | `DiscardFact`, `is_previously_discarded`, `PREVIOUS_DISCARD_LABEL`, `PREVIOUS_DISCARD_TIP` | 이전 결과 폐기 기록 판정: 원본 크기, 수정 시각, 인코더, 화질 기준값이 폐기 때와 같으면 인코딩 대상에서 뺌(직접 지정이나 키프레임 초과면 대상) |
-| [power_state.py](src/core/encode/power_state.py) | `prevent_sleep`, `system_action_command`, `CompletionCountdown`, `execute_after_complete`, `run_command`, `PowerCapabilities`, `read_power_capabilities`, `sleep_falls_back_to_hibernate` | 인코딩 중 절전 방지(SetThreadExecutionState), 완료 후 동작(절전, 시스템 종료, 앱 종료)의 카운트다운 상태와 실행 분기, 최대 절전 판별용 전원 능력 읽기(조회만 함). 명령과 종료 함수는 주입받음 |
-| [encode_leftovers.py](src/core/encode/encode_leftovers.py) | `LeftoverGroup`, `BlockReason`, `LeftoverFacts`, `LeftoverVerdict`, `classify_leftover`, `is_result_part_name`, `source_candidates`, `RECENT_WRITE_SEC` | 인코딩 임시 파일 정리의 판정 규칙(순수 함수): 고를 수 없는 조건 우선순위, 묶음 분류, 결과 파일 모양과 원본 후보 경로 |
-| [encode_process.py](src/core/encode/encode_process.py) | `EncodeProcess`, `ProcessOutcome`, `resolve_priority_value` | 인코딩 자식 프로세스 실행, 진행 줄 콜백 전달, psutil 일시중지와 재개, 우선순위, 취소 kill과 종료 결과 |
+---
 
-#### `src/core/analysis/`: 프로빙, 파일 탐색, 저장 장치
+## 4. 3대 핵심 실행 흐름
 
-| 모듈 | 주요 심볼 | 책임 |
-| --- | --- | --- |
-| [prober.py](src/core/analysis/prober.py) | `run_ffprobe`, `extract_video_props`, `extract_keyframe_interval`, `probe_directory`, `probe_files`, `populate_keyframes` | `ThreadPoolExecutor` 병렬 프로빙, 타임아웃, 중단 감시, 자식 프로세스 회수. 키프레임 실측은 메타데이터와 같은 ffprobe 호출에서 패킷을 함께 읽음 |
-| [system_probe.py](src/core/analysis/system_probe.py) | `SystemSpeedRecommendation`, `recommend_encode_speed_for_profile`, `detect_recommended_encode_speed` | CPU 스레드, GPU, FFmpeg 하드웨어 인코더 감지 기반 1080p 예상 인코딩 배속 추천 |
-| [probe_version_rules.py](src/core/analysis/probe_version_rules.py) | `row_reuse_action`, `ROW_CURRENT`, `ROW_UPGRADED`, `ROW_REREAD`, `ROW_LEGACY`, `REUSABLE_ROW_ACTIONS` | 분석 캐시 행의 측정 버전별 재사용 판정(번호만 올림, 다시 읽기, 이전 형식). 3에서 4는 표식 없음으로 올림, 4에서 5는 MKV와 WebM만 다시 읽음 |
-| [storage_probe.py](src/core/analysis/storage_probe.py) | `StorageKind`, `StorageInfo`, `probe_storage`, `classify_storage`, `concurrency_limit`, `plan_lanes`, `clear_storage_cache` | Windows 볼륨 속성(접근 권한 0 핸들, 탐색 지연, 버스, 물리 디스크 번호)으로 SSD, HDD, 네트워크 판별, 볼륨 단위 캐시. 장치별 동시 실행 상한 정책과 대기열 묶음 계산. 쓰기 계열 제어 코드는 쓰지 않음 |
-| [file_manager.py](src/core/analysis/file_manager.py) | `get_video_filenames`, `scan_video_stats`, `resolve_video_filepath`, `compute_dir_signature` | 작업 폴더 비디오 탐색(숨김 폴더와 제외 폴더 이름 지정), 크기와 수정 시각 조회, 작업 폴더 시그니처 계산 |
-| [file_fingerprint.py](src/core/analysis/file_fingerprint.py) | `FINGERPRINT_CHUNK_BYTES`, `FINGERPRINT_DIGEST_BYTES`, `compute_fingerprint` | 파일 앞, 뒤 청크와 크기로 내용 지문 산출(분석 캐시에서 이름이 바뀐 같은 내용의 파일 재사용) |
-| [volume_identity.py](src/core/analysis/volume_identity.py) | `DRIVE_REMOTE`, `VolumeLocation`, `is_resolved_volume_id`, `volume_location`, `clear_volume_cache` | 경로의 볼륨 식별자(로컬 일련 번호, 네트워크 공유, POSIX 장치와 마운트 루트)와 마운트 루트 기준 상대 경로 계산, 마운트 루트 단위 캐시. 공유 하위 폴더에 연결한 드라이브 문자는 공유 루트 기준 상대 경로로 UNC 경로와 같은 값. 조회 실패는 경로 기반 식별자로 대체하며 예외를 던지지 않고, `is_resolved_volume_id`로 실제 볼륨을 가리키는 식별자인지 판정 |
-| [reanalysis_notice.py](src/core/analysis/reanalysis_notice.py) | `ReanalysisNoticePlan`, `count_keyframe_missing`, `build_reanalysis_notice_plan` | 분석 방식(빠른, 정밀)별 하단 재분석 안내 개수, 예상 시간, 문구와 툴팁 계산 |
-| [frame_analysis.py](src/core/analysis/frame_analysis.py) | `ACTIVE_AREA_NO_BARS_RATIO`, `MIN_CROP_SCAN_BOXES`, `EDGE_SNAP_RATIO`, `EDGE_SNAP_MIN_PX`, `MARGIN_VARY_EXTRA_RATIO`, `MARGIN_VARY_MIN_POINTS`, `VR_ASPECT_RATIO_MIN`, `VR_ASPECT_RATIO_MAX`, `VR_MIN_LONG_SIDE`, `ROUNDTRIP_VMAF_THRESHOLD`, `ROUNDTRIP_SSIM_THRESHOLD`, `SSIM_CONFIRMED_PASS_SCORE`, `SSIM_CONFIRMED_FAIL_SCORE`, `VMAF_CONFIRMED_PASS_SCORE`, `VMAF_CONFIRMED_FAIL_SCORE`, `VMAF_SUBSAMPLE`, `ROUND_POINT_INDICES`, `FRAME_ANALYSIS_VERSION`, `SCALE_ALGORITHM_VERSION_STRIDE`, `CROP_SCAN_VERSION`, `METRIC_CROP_ONLY`, `AnalysisVersioned`, `CropScanOutcome`, `FrameAnalysisParams`, `CropBox`, `EdgeDarkness`, `ActiveRegion`, `TierScore`, `frame_analysis_params`, `analysis_version_for_mode`, `is_crop_only_result`, `is_failed_crop_scan`, `count_failed_crop_scans`, `is_usable_analysis_version`, `is_vr_protected`, `merge_crop_union`, `margins_vary`, `needs_crop_review`, `review_holds_automatic_crop`, `resolve_crop_frame`, `candidate_tiers_for`, `build_roundtrip_command`, `score_passes`, `select_candidate_tier`, `choose_round_points`, `ssim_stage_confirmed`, `next_round_tier_keys`, `tier_scores_to_json`, `tier_scores_from_json` | 화질 분석 순수 규칙: 방식별 구간 길이와 키프레임 시크, 캐시 버전과 여백 감지 전용 버전의 유효성, 감지 전용 결과 판별과 감지 실패 판정(저장한 `crop_scan_failed` 플래그, 플래그가 없는 감지 전용 행은 측정 불가로 판정)과 집계, 4면 독립 외곽 합집합과 면별 2%(또는 8px) 스냅, 여백 판정 최소 지점 상자 수(3), 구간별 여백 차이 감지(양쪽 지점 2개 이상, 5% 초과 차이), 짝수 정렬, 90% 경계, VR 보호 판정, 여백 잘라내기 확정 조건, 활성 화면 기준 축소 후보 규격, 왕복 VMAF 명령, 적응형 라운드 지점 선택과 조기 확정 판정, 통과 규격 선택, 캐시 JSON 변환 |
-| [frame_scan.py](src/core/analysis/frame_scan.py) | `BLACK_LUMA_THRESHOLD`, `BLACK_FRAME_PIXEL_RATIO`, `BLACK_EDGE_MEAN_THRESHOLD`, `ScanDecodeError`, `KeyframeScanResult`, `LumaPointStats`, `FrameStatsRunner`, `build_scan_command`, `parse_gray_frame`, `luma_frame_stats`, `luma_stats_task`, `transpose_crop_box`, `transpose_edge_darkness`, `scan_with_cli`, `scan_keyframe_points` | 9지점 키프레임 휘도 확인: PyAV 1회 오픈으로 Y 평면을 직접 읽어 `numpy` 없이 검은 화면과 어두운 여백 계산, `luma_frame_stats`가 `LumaPointStats`(어두운 여백 상자, 면별 `EdgeDarkness`, 네 면 평탄 여백 요약) 반환, 픽셀 판정만 `FrameStatsRunner`로 갈아 끼울 수 있어 호출자가 프로세스 풀에 넘길 수 있고 `luma_stats_task`가 그 워커 진입점, 표시 회전 좌표와 면 전치, PyAV 실패나 실행기 주입 시 FFmpeg CLI 9지점 확인 폴백. 키프레임을 받지 못한 지점은 검은 화면과 구분해 `KeyframeScanResult.failed_points`로 따로 모음 |
-| [frame_margins.py](src/core/analysis/frame_margins.py) | `NON_DARK_MIN_LINES`, `NON_DARK_SPREAD_LIMIT`, `NON_DARK_LEVEL_TOLERANCE`, `NON_DARK_STEP_MIN`, `NON_DARK_TRANSITION_MAX_LINES`, `NON_DARK_TRIM_RATIO`, `EDGE_OVERSHOOT_LEVELS`, `EDGE_ALIGN`, `FlatSide`, `FlatSides`, `EMPTY_FLAT_SIDES`, `measure_flat_sides`, `fix_bright_overshoot`, `transpose_flat_sides`, `agreed_runs`, `margin_cuts`, `apply_flat_margin_cuts` | 어두운 여백 규칙에 더하는 비검은 평탄 여백 규칙: 지점마다 네 면의 평탄 구간(위아래 10%를 뺀 편차), 경계 계단, 혼합 줄 수를 재고, 지점 상자를 합치기 전에 유효 지점 다수 합의 두께와 밝기 허용 범위(`NON_DARK_LEVEL_TOLERANCE`) 조건으로 가장 짧은 구간을 잘라냄. 첫 유지 줄이 압축 링잉으로 밝으면 그 면을 한 줄 안쪽으로 옮기고 짝수로 맞춤. 값 근거는 12.23절 |
-| [hdr_tone_map.py](src/core/analysis/hdr_tone_map.py) | `TONEMAP_FILTER_NAMES`, `TONEMAP_UNAVAILABLE_REASON`, `ToneMapUnavailableError`, `tonemap_filter_chain`, `tonemap_graph_prefix`, `tonemap_filter_nodes`, `missing_tonemap_filters`, `is_tonemap_filter_error` | HDR 영상 화질 분석용 SDR 톤 매핑 필터: FFmpeg CLI 필터 문자열과 PyAV 필터 그래프 노드를 한 정의에서 만들고, PyAV 내장 FFmpeg에 필터가 없으면 CLI 경로로 넘기며, 필터 오류는 측정 불가 사유로 바꿈 |
-| [frame_fast_metrics.py](src/core/analysis/frame_fast_metrics.py) | `ssim_log_name`, `vmaf_log_name`, `clear_metric_logs`, `build_split_ssim_command`, `moving_score_stats`, `parse_ssim_logs` | 1패스 다중 규격 `split` SSIM: 한 번의 디코딩으로 모든 대상 규격의 축소 왕복 SSIM 로그를 만들고, 축소 왕복 보간 방식을 인자로 받아 인코딩과 같은 방식을 쓰며, 지점과 규격별 로그 이름으로 병렬 측정 충돌을 막고, 같은 화면(inf) 프레임을 뺀 공통 모집단(측정한 규격 중 한 곳에서라도 움직인 프레임)으로 규격별 점수를 다시 계산(같은 화면인 프레임은 그 규격에서 점수 1, 모든 규격에서 모두 같은 화면인 지점은 정지) |
-| [frame_analysis_runner.py](src/core/analysis/frame_analysis_runner.py) | `STAGE_SCAN`, `STAGE_SSIM`, `STAGE_VMAF`, `StageCallback`, `StderrCommandRunner`, `ProcessStderrRunner`, `FrameAnalysisResult`, `analyze_frames` | 화질 분석 실행 흐름: 9지점 여백 감지(측정 구간과 독립인 `crop_scan_points` 지점), 적응형 SSIM 라운드와 단색 구간 제외, 최저 통과 후보 VMAF와 역상승, 라운드 병렬 측정, `threading.Event` 취소 시 FFmpeg 프로세스 kill, `crop_only`일 때 1단계 여백 감지만 수행하는 경로. 지점 상자가 3개 미만이면 자동 잘라내기를 확정하지 않음. 읽은 지점이 하나도 없으면 `crop_scan_failed`로 감지 실패를 남김. 표준 오류를 임시 파일로 받는 기본 실행기 포함 |
-| [frame_compare.py](src/core/analysis/frame_compare.py) | `FrameSource`, `ComparePlan`, `ViewTransform`, `resolve_compare_plan`, `resolve_result_paths`, `resolve_pending_paths`, `build_downscale_targets`, `build_frame_extract_command`, `build_downscale_pair_command`, `is_same_file_path`, `representative_times`, `format_timecode`, `fit_transform`, `zoom_around`, `step_zoom`, `split_ratio_for_x`, `wheel_zoom_factor` | 전후 비교 순수 규칙: 완료(원본 보관 포함), 교체 대기 비교 쌍 해석, 활성 화면 기준 하위 규격 축소 비교 대상, 동일 시점 1프레임 무압축 BMP 추출 인자, 축소 왕복 필터(crop 후 scale), 한 번의 디코딩으로 원본과 왕복 프레임을 함께 쓰는 `split` 인자, 10%~90% 대표 시점, 1프레임과 구간 이동, 맞춤, 배율, 커서 기준 확대와 팬 제한, 분할선 비율 |
-
-#### `src/core/evaluation/`: 판정, 용량 예측, 예외 규칙
-
-| 모듈 | 주요 심볼 | 책임 |
-| --- | --- | --- |
-| [classification_policy.py](src/core/evaluation/classification_policy.py) | `EvaluationContext`, `ClassificationDecision`, `LEGACY_COMPAT_CODECS`, `DEFAULT_CLASSIFICATION_POLICIES`, `should_use_low_quality_preset` | 판정 문맥과 결정 타입, 예외, 이미 인코딩(직접 지정 시 제외), HDR, 구형 코덱 호환 대상 집합, 인트라 전용 코덱, 과화질, 적정(코덱 전환), 저화질 구간 정책 함수와 정책 순서, 절약 선별 필터, 저화질 보호 라우팅 조건 |
-| [evaluator.py](src/core/evaluation/evaluator.py) | `VideoEvaluator` | 정책 체인 적용 평가 파이프라인, 키프레임 판정, 활성 화면(잘라낸 크기) 기준 비트레이트, 레벨 상한과 예상 시간 산출, 예상 용량 산출, 리포트 집계, 잘라내기 확정 활성 화면을 평가 결과에 보존. 직접 지정 맵을 입력으로 받음 |
-| [quality_metrics.py](src/core/evaluation/quality_metrics.py) | `calc_optimal_bitrate`, `calc_optimal_pair`, `resolve_quality_zone`, `classify_quality_zone`, `estimate_encode_duration_sec` | 원본, 출력 코덱 기준 `B_opt`, 고성능 코덱/10-bit SDR 여유치 기반 화질 등급, 인코딩 작업량 지표 순수 함수 |
-| [downscale_resolver.py](src/core/evaluation/downscale_resolver.py) | `OutputCandidate`, `select_output_candidate`, `resolve_downscale` | 직접 지정, 최대 해상도, 화질 분석 축소, 비트레이트 맞춤(고정 규격 + 연속 배율) 후보를 실제 출력 크기로 모아 가장 작은 것을 고르고, 미세 축소 가드를 지나 출력 기준 축소 추정 또는 축소하지 않은 이유 산출 |
-| [size_estimator.py](src/core/evaluation/size_estimator.py) | `estimate_video_stream_mb`, `calc_keyframe_increase_ratio`, `estimate_after_size_mb` | 인코딩 후 예상 용량 산출, 코덱 전환 압축 성능 및 코덱 역전 용량 증가 반영, 인코더 크기 보정 계수(코덱 비율이 보정을 깎지 않게 적용), FPS/정적 화면 보정 1초 키프레임 증가율 |
-| [exception_rules.py](src/core/evaluation/exception_rules.py) | `validate_exception_token`, `split_exception_tokens`, `merge_exception_tokens`, `exclude_exception_tokens`, `get_exception_syntax_reference` | 예외 규칙(키워드 및 AST 화이트리스트 조건식)(`v.*`) 검증, 컴파일, 참조 목록 제공 |
-| [reanalysis_display.py](src/core/evaluation/reanalysis_display.py) | `is_reanalysis_blurred` | 이전 형식 또는 키프레임 미측정 행의 파생 열 블러 대상 판별 |
-| [sample_tuner.py](src/core/evaluation/sample_tuner.py) | `SAMPLE_TUNER_VERSION`, `TUNE_MAX_PROBES`, `QUALITY_GRANULARITY_INTEGER`, `QUALITY_GRANULARITY_DECIMAL`, `REASON_CONVERGED`, `REASON_FALLBACK_BASELINE`, `REASON_UNMEASURABLE`, `COMPARE_CANDIDATE_FAILED`, `COMPARE_CANDIDATE_ONLY_PASS`, `COMPARE_CANDIDATE_SMALLER`, `COMPARE_ORIGINAL_NOT_LARGER`, `DECISION_KEEP_ORIGINAL`, `DECISION_KEEP_DOWNSCALE`, `quality_granularity`, `QualityProbe`, `TuneTarget`, `TuneResult`, `DownscaleComparison`, `probe_passes`, `tune_bounds`, `search_quality`, `compare_downscale`, `format_comparison_reason`, `relative_bitrate_saving_percent`, `format_result_reason` | 결정 18 품질값 정밀 결정 순수 규칙: 목표를 통과하는 가장 높은 품질값 이진 탐색(프로브 3~4회 상한, 인코더 눈금 정지, 실패 값 제외, 전량 실패 시 기준 품질값 복귀, VMAF 부재 시 SSIM만으로 판정), 축소 후보와 원본 규격의 비트레이트/목표 비교와 확정 코드, 결과 사유 문구 |
-
-#### `src/core/settings/`: 상태 파일, UI 상태, 단축키, 되돌리기
-
-| 모듈 | 주요 심볼 | 책임 |
-| --- | --- | --- |
-| [ui_state.py](src/core/settings/ui_state.py) | `UiState`, `UiPreviewInfoState`, `UiLayoutState`, `UiFilterState`, `DEFAULT_ANALYZE_MODE`, `VALID_ANALYZE_MODES`, `DEFAULT_THEME_MODE`, `VALID_THEME_MODES`, `DEFAULT_FILTER_SEARCH`, `DEFAULT_PREVIEW_ALWAYS_ON_TOP`, `PREVIEW_LARGE_SEEK_MULTIPLIER` | GUI 테마, 분석 모드, 정보 표시 설정, 검색 필터, 창과 표 배치(창 기하, 열 상태, 맨 위 위치, 가로 스크롤, 포커스 행) 표현 상태 스키마와 미리 보기, 전후 비교 공용 구간 이동 배수 |
-| [preview_info.py](src/core/settings/preview_info.py) | `INFO_MODE_OFF`, `INFO_MODE_SUMMARY`, `INFO_MODE_DETAIL`, `VALID_INFO_MODES`, `VALID_INFO_LAYOUTS`, `ALL_INFO_KEYS`, `normalize_info_keys` | 미리 보기 정보 표시의 단계, 배치, 위치 비율 범위, 항목 키와 그룹, 기본 요약, 상세 항목 기준 정의(표 열과 같은 항목 키는 열 식별자와 같음) |
-| [shortcuts.py](src/core/settings/shortcuts.py) | `SHORTCUT_GROUPS`, `SHORTCUT_SPECS`, `SHORTCUT_SPEC_BY_ID`, `DEFAULT_SHORTCUTS`, `REDO_SECONDARY_SHORTCUT`, `normalize_shortcut`, `sanitize_shortcut_overrides`, `resolve_shortcuts`, `diff_shortcut_overrides`, `find_conflict_action`, `format_tooltip_with_shortcut` | 89종 명령 카탈로그와 12개 기능 그룹(검은 여백 감지 단독 실행 포함), 기본 단축키 기준 정의, 사용자 지정값 정규화와 검증, 유효 단축키 계산, 중복 탐지, 툴팁 문자열 포맷 |
-| [undo_history.py](src/core/settings/undo_history.py) | `MAX_UNDO_STEPS`, `UNDO_COALESCE_WINDOW_MS`, `UndoableSnapshot`, `HistoryEntry`, `UndoHistory` | 설정, 판별 기준, 예외 규칙, 출력 해상도 직접 지정, 단축키, 테마, 분석 모드, 검색어, 열 상태 스냅샷 기반 다단계 되돌리기와 다시 실행 스택, 연속 변경 병합 창, 최대 단계 제한 |
-| [app_state.py](src/core/settings/app_state.py) | `AppState`, `ensure_default_config_files`, `get_data_dir`, `get_state_path`, `load_app_state`, `save_app_state`, `reset_app_state`, `resolve_effective_root_dir`, `record_recent_dir` | 기본 파일 생성은 `ensure_default_config_files` 명시 호출, `load_app_state`는 읽기 전용, 영속화, 기본 작업 경로 조회 및 기본값 복원 |
-| [state_codec.py](src/core/settings/state_codec.py) | `strip_jsonc_comments`, `parse_state_mapping`, `render_state_jsonc` | JSONC 주석 파싱, 제거, 데이터클래스 메타데이터 기반 계층 스키마 매핑 및 주석 포함 직렬화 |
-
-### 3.3. `src/service/`: 오케스트레이션 및 캐시
-
-
-#### `src/service/` 직속: 분석 캐시, 세션
-
-| 모듈 | 주요 심볼 | 책임 |
-| --- | --- | --- |
-| [cache.py](src/service/cache.py) | `TableCache`, `CacheRegistry`, `DEFAULT_CACHE_REGISTRY` | 작업 폴더 `VideoProps` 인메모리 보관 및 키프레임 증분 보완(`update_keyframe`), 디스크 프로빙은 `TableCache.probe` 팩토리에서만 수행하며 분석 캐시 저장소가 주어지면 재사용, 정규화된 `root_dir`별 캐시와 디렉터리 시그니처를 레지스트리 인스턴스에 보관 |
-| [analysis_store.py](src/service/analysis_store.py) | `AnalysisStore`, `LocationRecord`, `open_default_store`, `compute_fingerprint`, `load_manual_target_store`, `save_manual_target_store` | 영구 분석 캐시(`data/video_cache.sqlite3`) 저장소. 분석 결과는 내용 행(`filesize_bytes`, `fingerprint` 기본 키)으로 한 번만 저장하고, 파일명, 수정 시각, 분석 범위는 `video_props_legacy` 조회 키 표에, 확인된 파일 위치는 `video_location`(볼륨 식별자, 볼륨 기준 상대 경로 기본 키)에 둠. 위치 행이 가리키는 내용은 `fetch_by_contents`로 조회하고 지운 위치는 `remove_locations`로 정리. 폴더나 드라이브 문자를 바꿔도 같은 내용과 위치를 찾으며, 옛 파일명 키 스키마는 행을 잃지 않고 내용 행으로 옮기고 옛 파일명, 수정 시각을 조회 키로 남김. 저장 시 넘긴 작업 폴더 범위(`apply(..., root_dir)`) 안에서만 같은 이름의 옛 조회 키를 지워 다른 작업 폴더의 같은 이름 키를 보존함. 같은 파일의 `manual_target` 테이블에 출력 해상도 직접 지정을, `manual_scale_algorithm` 테이블에 영상별 크기 조절 방식 지정을 보관하며, 분석 캐시 스키마나 비우기와 무관하게 유지되고 설정 파일의 옛 맵은 테이블 최초 생성 때 한 번 옮김(테이블 조작은 `analysis_work_records.py`). DB 오류는 경고 후 캐시 없이 진행. 데이터 정리 범위(`root_dirs`)별 건수와 비우기(`count_for_roots`, `clear_for_roots`, `count_manual_targets`, `clear_manual_targets`, `count_table_selections`, `clear_table_selections`) 제공 |
-| [analysis_work_records.py](src/service/analysis_work_records.py) | `MANUAL_TARGET_TABLE_NAME`, `SCALE_ALGORITHM_TABLE_NAME`, `WorkValueTable`, `WorkValueRow`, `WorkValueSync`, `DesignationSyncs`, `read_manual_targets`, `write_manual_targets`, `fill_manual_target_identities`, `refresh_manual_target_identities`, `manual_target_sizes`, `sync_manual_target_designations`, `sync_scale_algorithm_designations`, `read_table_selection`, `write_table_selection`, `count_manual_targets`, `clear_manual_targets` | 분석 캐시 DB의 작업 기록 테이블(`manual_target`, `manual_scale_algorithm`, `table_selection`) 조작. 분석 캐시 스키마와 무관하게 유지되며, 작업 폴더 키(`root_key`) 범위 판정으로 정리 범위 밖 기록은 건드리지 않음. 영상별 지정 행에 내용 키(크기, 지문)를 함께 남겨 옮기기와 복사에 따라가고, 사용자가 지정을 새로 고른 행은 내용 키를 지금 파일로 다시 읽으며, 같은 경로의 내용이 바뀐 행은 판정에서 뺌. 두 지정 표의 동기화 결과는 `DesignationSyncs`로 표마다 따로 돌려줘 한 표의 낡은 행이 다른 표를 막지 않음 |
-| [analysis_store_schema.py](src/service/analysis_store_schema.py) | `ColumnSpec`, `SCHEMA_VERSION`, `expected_table_info`, `ensure_schema` | 분석 캐시 DB(`video_props`, `video_props_legacy`, `video_location`)의 열 정의, DDL 생성, `PRAGMA table_info` 구조 검증 및 옛 스키마 마이그레이션 |
-| [frame_analysis_schema.py](src/service/frame_analysis_schema.py) | `FRAME_ANALYSIS_TABLE`, `FRAME_ANALYSIS_LEGACY_TABLE`, `CONTENT_KEY_COLUMN_NAMES`, `LEGACY_KEY_COLUMN_NAMES`, `SELECT_COLUMNS`, `PLACEHOLDERS`, `table_exists`, `table_columns`, `add_cache_missing_columns`, `migrate_cache_table`, `promote_legacy_rows`, `adopt_known_fingerprints`, `record_legacy_fingerprints`, `stored_fingerprint`, `computed_fingerprint`, `prepare_cache_tables` | 화질 분석 캐시(`frame_analysis_cache`와 경로 키 지정 표들)의 열 정의, DDL 생성, 이전 DB 열 덧붙임, 옛 파일명 키 행을 `frame_analysis_cache_legacy`에 보존했다가 저장된 값이나 실제 파일에서 지문을 알게 되면 내용 키 표로 승격. 연결을 열 때 `prepare_cache_tables`가 표 구성과 승격을 한 번에 처리하고, 저장소는 행 입출력만 다룸 |
-| [sample_tuner_cache.py](src/service/sample_tuner_cache.py) | `SAMPLE_TUNER_TABLE_NAME`, `CACHE_COLUMNS`, `KEY_COLUMNS`, `TuneJob`, `TuneCacheKey`, `SampleTuneRecord`, `SampleTunerCache`, `source_fingerprint`, `tune_cache_key`, `probes_to_json`, `probes_from_json`, `row_to_record`, `record_to_row`, `record_from_result`, `utc_now_iso` | 정밀 결정 결과 캐시(`video_cache.sqlite3`의 `sample_tuner_cache` 표)의 스키마와 입출력. 행을 원본 내용 키(크기, 지문), 인코더, 기준 품질값, 계획 해시, 목표 기준, 판 번호로 식별해 이름이나 폴더가 바뀌어도 적중하고, 지문이 없으면 `source_fingerprint`가 파일에서 계산하며 읽지 못하면 캐시를 건너뜀. 이전 판의 경로 키 표는 판 번호가 달라 표를 다시 만들어 옛 행을 자연 만료시킴 |
-| [analysis_probe.py](src/service/analysis_probe.py) | `probe_directory_with_store`, `count_pending_files`, `persist_keyframes` | 분석 캐시 조회 4단계: 볼륨 위치, 크기, 수정 시각 일치(파일 읽기 없음) -> 파일명, 크기, 수정 시각 일치(파일 읽기 없음, 위치 행 기록) -> 같은 크기 후보의 내용 지문 일치(이름 변경 재사용, 옛 조회 키는 남기고 위치 행만 교체) -> 나머지만 ffprobe 프로빙 후 저장. 복원 판정(`load_stored_rows`)은 앞 두 단계만 쓰고 쓰지 않음(결정 30). 다중 작업 폴더의 위치는 파일의 절대 경로로 계산. 시작 전 프로빙 대상 수 집계(지문 대조 생략) |
-| [analysis_timing.py](src/service/analysis_timing.py) | `AnalysisEstimate`, `record_seconds_per_item`, `average_seconds_per_item`, `expected_analysis_seconds` | 분석 모드별 항목당 소요 시간 이력(`data/analysis_timing.json`, 최근 10회 평균)과 시작 전 예상 분석 시간 산출 |
-| [analyzed_dirs.py](src/service/analyzed_dirs.py) | `ANALYZED_DIRS_FILENAME`, `AnalyzedDir`, `is_analyzed_dir`, `mark_analyzed_dir` | 분석 결과가 나온 작업 폴더 기록(`data/analyzed_dirs.json`). 경로 문자열 대신 볼륨 식별자, 볼륨 기준 상대 경로, 하위 폴더 포함 여부를 남겨 드라이브 문자나 상위 폴더가 바뀌어도 같은 폴더로 찾음. 하위 폴더 포함 기록은 그 아래 어떤 깊이의 폴더도 덮으며, 하위 폴더만 분석한 기록은 상위 폴더를 덮지 않음. 화면이 하위 폴더를 포함하면 하위 폴더 포함 기록만 인정하고, 옛 문자열 키는 읽어서 볼륨 위치 기록으로 바꿔 다시 쓰되 지금 볼륨을 확인할 수 없는 폴더의 키는 문자열 그대로 남겨 다음 저장 때 바꿈. 시작과 폴더 전환 시 자동 복원 대상 판정 |
-| [designation_content.py](src/service/designation_content.py) | `ContentIdentity`, `VR_TABLE`, `CROP_TABLE`, `MANUAL_FRAME_TABLE`, `DESIGNATION_VALUE_COLUMNS`, `ContentMove`, `file_content_identity`, `designation_rows`, `stored_identity`, `value_indexes`, `fill_missing_fingerprints`, `sync_path_designations`, `plan_content_moves`, `content_mismatch`, `mismatched_paths`, `optional_text` | 영상별 직접 지정 행(수동 VR 보호, 잘라내기 제외, 사용자 지정 활성 화면, 출력 해상도 지정)의 내용 키(크기, 지문) 기록과 새 경로 이관 판정. 옛 경로의 파일이 사라졌으면 행을 새 경로로 옮기고 남아 있으면 같은 지정을 독립된 행으로 복사하며, 이미 지정이 있는 경로는 건드리지 않음. 지문을 모르는 행과 파일을 읽지 못한 행은 종전처럼 경로로만 적용하고, 같은 이름과 크기여도 내용 지문이 다른 파일에는 지정을 붙이지 않음 |
-| [designations_backup.py](src/service/designations_backup.py) | `FORMAT_NAME`, `FORMAT_VERSION`, `KIND_MANUAL_TARGET`, `KIND_SCALE_ALGORITHM`, `KIND_MANUAL_FRAME`, `KIND_CROP_EXCLUSION`, `KIND_VR_OVERRIDE`, `ImportResult`, `export_designations`, `import_designations` | 영상별 직접 지정 다섯 종류(출력 해상도 직접 지정, 크기 조절 방식 지정, 사용자 지정 활성 화면, 잘라내기 제외, 수동 VR 보호)를 JSON 파일(`video_scripts_designations` 형식, 버전 1)로 내보내고 다시 적용. 내보내기는 항목마다 경로, 파일 크기, 내용 지문과 종류별 저장 값을 남기고 임시 파일과 `os.replace`로 원자적으로 씀. 불러오기는 지금 영상의 내용 키(크기, 지문)를 먼저 찾고 없으면 같은 경로와 크기로 짝지어 이름이 바뀐 영상도 되찾으며, 적용 건수, 못 찾은 건수, 잘못된 항목 건수를 돌려줌. 형식이나 버전이 다른 파일은 도메인 오류(`DESIGNATION_BACKUP_INVALID`)로 거절 |
-| [sql_transaction.py](src/service/sql_transaction.py) | `transaction` | SQLite 쓰기를 `BEGIN IMMEDIATE`로 시작해 정상 종료 시 커밋, 예외 시 롤백하는 공용 컨텍스트. 분석 캐시 저장소와 작업 기록 테이블이 같은 정의를 씀 |
-| [classifier_service.py](src/service/classifier_service.py) | `VideoClassifierService` | `CacheRegistry` 주입으로 캐시 저장소 선택(생략 시 `DEFAULT_CACHE_REGISTRY` 공유), 캐시 동기화, 화질 분석 캐시의 활성 화면 조회와 판정 전달, 일괄 평가 리포트 생성, 작업 폴더 비디오 파일명 집합, 영상별 지정 표가 남긴 크기의 파일만 지문을 확인해(`scan_content_identities`) 같은 내용의 새 경로로 지정을 옮기거나 복사하는 동기화(`sync_designations`) |
-| [session.py](src/service/session.py) | `ClassifierSession`, `normalize_root_key` | UI 무관 분류 세션, 예외 규칙과 출력 해상도 직접 지정 상태 보관(작업 폴더 키 정규화), 스캔이 확인한 내용으로 직접 지정을 새 경로에 붙이는 `sync_designations`(옮기기, 복사, 같은 경로의 내용이 바뀐 지정을 이번 판정에서 뺌), 평가 위임, 상태 파일과 콘솔에 의존하지 않음 |
-| [frame_analysis_record.py](src/service/frame_analysis_record.py) | `RECORD_COLUMNS`, `FrameAnalysisRecord`, `FrameAnalysisRequest`, `row_to_record`, `record_to_row`, `record_from_result`, `result_from_record` | 화질 분석 캐시 행과 분석 요청 표현, SQLite 행/분석 결과 사이 왕복 변환. 열 순서 정의를 한 곳에 두어 스키마와 행 변환이 어긋나지 않게 함. 캐시 행과 요청의 식별은 내용 키(파일 크기, 내용 지문)이며 파일명과 수정 시각은 표시용 대표 값으로 함께 남기고, 요청 지문이 비면 실행 서비스가 저장 값이나 파일에서 채움. 측정에 쓴 검은 여백 면적 상한(`no_bars_ratio`)도 함께 남겨 상한이 바뀌면 재사용을 다시 판정 |
-| [frame_analysis_service.py](src/service/frame_analysis_service.py) | `VIDEO_ANALYSIS_WORKERS`, `POOL_POLL_INTERVAL_SEC`, `PROCESS_START_METHOD`, `FrameAnalysisRecord`, `FrameAnalysisService`, `FrameAnalysisRequest`, `StageProgressCallback`, `CropReviewStatus`, `record_from_result`, `result_from_record` | 화질 분석 배치 실행과 캐시 재사용 판정. 캐시 조회는 내용 키(파일 크기, 내용 지문)로 하며 요청 지문이 비면 저장 값이나 파일에서 채워 이름과 폴더가 바뀐 같은 영상을 재사용하고 지문을 확인하지 못한 파일은 캐시를 건너뛰고 다시 잼. 화질 분석 방식과 크기 조절 방식 조합의 측정 버전 캐시만 재사용해 어느 한 값이 바뀌면 즉시 다시 재고, 검은 여백 감지 전용 행은 방식과 무관하게 유효하게 두며 전체 분석 행과 공존하되 감지 스캔이 실패한 행은 재사용하지 않고 다시 재며, 영상 단위 워커 풀과 영상 내부 라운드 병렬화, 순수 파이썬 픽셀 판정은 배치 동안만 사는 spawn 프로세스 풀로 넘겨 GUI 프로세스의 GIL 점유를 없애고 끝나거나 취소되면 풀을 닫음, 영상 1개 완료 때마다 저장소에 즉시 저장(취소 시 완료분 보존), 진행과 세부 단계 콜백, `threading.Event` 취소, 잘라내기 확정 영상만 판정에 넘길 활성 화면 조회, 어두운 근거 무시 자동 크롭의 표시와 보류 상태 조회, 표시용 캐시 결과 일괄 조회 |
-| [frame_analysis_store.py](src/service/frame_analysis_store.py) | `FRAME_ANALYSIS_TABLE`, `FRAME_ANALYSIS_LEGACY_TABLE`, `FRAME_ANALYSIS_VR_TABLE`, `FRAME_ANALYSIS_CROP_TABLE`, `FRAME_ANALYSIS_MANUAL_FRAME_TABLE`, `FRAME_ANALYSIS_REVIEW_ACK_TABLE`, `SQLITE_BUSY_TIMEOUT_SEC`, `ROW_CLEANUP_BUSY_TIMEOUT_SEC`, `WRITE_RETRY_ATTEMPTS`, `WRITE_RETRY_BASE_SEC`, `FrameAnalysisStore` | 화질 분석 결과 캐시(`video_cache.sqlite3`의 독립 테이블 `frame_analysis_cache`)의 스키마와 스레드 안전 SQLite 입출력. 스레드별 연결과 지수 간격 잠금 재시도, 이전 DB에 없는 열 덧붙임, 수동 VR 보호 전용 테이블(`frame_analysis_vr_override`), 영상별 잘라내기 제외 테이블(`frame_analysis_crop_exclude`), 사용자 지정 활성 화면 테이블(`frame_analysis_manual_active_frame`), 여백 확인 표시 테이블(`frame_analysis_crop_review_ack`), 보호 변경 시 캐시 무효화. 분석 캐시 비우기, 스키마 재생성과 무관하게 보존. 조회 중 걸러 낸 지정 행 정리는 짧은 잠금 대기로 시도하고 실패는 경고만 남김. 경로 지정 행(수동 VR 보호, 잘라내기 제외, 사용자 지정 활성 화면)에 내용 키(크기, 내용 지문)를 함께 남기고, 저장 시점 지문과 지금 파일 내용이 다르면 그 경로를 빼되 행은 남김. `designation_sizes`로 지정 행이 남긴 파일 크기를 알려 주고 `sync_designations`가 같은 내용의 새 경로로 지정을 옮기거나 복사함. 캐시 행은 내용 키(파일 크기, 내용 지문)로 식별해 이름과 폴더가 바뀌어도 같은 측정을 재사용하고, 옛 파일명 키 행은 `frame_analysis_cache_legacy`에 보존해 1단계 분석 캐시 표나 실제 파일에서 지문을 알게 되면 내용 행으로 옮기며 `resolve_content_keys`가 그 승격을 맡음(`load_many(ContentKey)`, `save`). 데이터 정리 범위별 건수와 비우기(`count_for_roots`, `clear_for_roots`, `count_crop_exclusions`, `clear_crop_exclusions`, `count_crop_review_acks`, `clear_crop_review_acks`, `count_vr_overrides`, `clear_vr_overrides`) 제공 |
-| [frame_override_rows.py](src/service/frame_override_rows.py) | `IDENTITY_COLUMNS`, `MANUAL_FRAME_MATCH_COLUMNS`, `add_missing_columns`, `table_exists`, `file_identity`, `identity_check`, `optional_int`, `row_int`, `validated_manual_rows`, `validated_crop_exclusion_rows`, `write_row_changes` | 경로 하나로 묶인 영상별 직접 지정(사용자 지정 활성 화면, 잘라내기 제외) 행의 파일 식별 검증. 표 존재 확인과 없는 열 덧붙임을 이 모듈이 한 번만 정의해 작업 기록 표와 화질 분석 캐시 표가 함께 씀. 분석 캐시와 같은 크기와 수정 시각을 함께 저장하고 읽을 때 지금 파일과 비교해 원본이 바뀐 행은 그 조회에서 건너뛰되 지우지 않으며(원본 교체 인코딩 뒤 보관 원본 비교가 이 행을 씀), 사각형이 지금 프레임을 벗어난 행은 같은 트랜잭션에서 지우고 한 줄 INFO로 알림. 식별 값이 두 열 모두 없던 예전 행은 처음 읽을 때 지금 값으로 채움(한 열만 있으면 바뀐 행으로 봄), 다른 파일을 띄우는 조회는 그 파일의 식별 값을 지정해 맞는 행만 쓰고 경로 소유자의 행은 지우거나 채우지 않음, 이전 DB에 없는 열은 테이블별로 덧붙임 |
-| [data_cleanup_service.py](src/service/data_cleanup_service.py) | `DataCleanupService`, `CleanupItemPreview`, `CleanupPlanResult`, `CleanupItemKey`, `CleanupCategory`, `CleanupScope`, `CleanupPresetKey`, `CATEGORY_CLEANUP_ITEM_KEYS`, `CLEANUP_ITEM_LABELS`, `CLEANUP_ITEM_CATEGORY`, `CLEANUP_PRESETS`, `CLEANUP_PRESET_LABELS`, `CLEANUP_SCOPE_LABELS`, `CLEANUP_CATEGORY_LABELS`, `STORAGE_CLEANUP_ITEM_KEYS`, `UI_RESET_CLEANUP_ITEM_KEYS`, `ALL_CLEANUP_ITEM_KEYS`, `cleanup_item_category`, `partition_cleanup_keys` | 통합 `데이터 정리 및 초기화` 허브의 백엔드: 4범주 22개 항목과 1클릭 프리셋 6종 구성, 범위(현재 작업 폴더/전체 저장 데이터)별 항목 건수와 임시 파일 용량 미리보기(지우지 않음), 범주 1, 2 저장 데이터 실행. 임시 파일은 `.part`만 주입한 휴지통 함수로 옮기고 원본 영상은 건드리지 않으며, 범위 밖 작업 폴더 기록은 남김. 범주 3, 4는 저장 파일 유무만 알리고 실제 초기화는 허브가 맡음 |
-| [frame_compare_service.py](src/service/frame_compare_service.py) | `FrameCompareService`, `FrameSourceInfo`, `ExtractedFrames`, `FrameCompareFileMissing`, `FrameCompareExecutionError`, `resolve_comparable_result`, `probe_source`, `run_ffmpeg_frame` | 전후 비교 프레임 추출 실행과 비교 대상 프로빙, 최근 완료, 교체 대기 결과 조회. 메모리 상주 디코더를 먼저 쓰고 지원하지 않는 코덱, 회전 영상, 실행기 주입 시 무압축 BMP FFmpeg 경로로 대체, 경로별 디코더 재사용과 `close()` 정리, 파일 부재와 실행 오류를 구분한 예외, 같은 파일 축소 비교는 한 번의 디코딩으로, 서로 다른 두 파일은 병렬 추출과 공유 취소로 두 프로세스를 함께 종료, 실행기 주입으로 FFmpeg 없이 단위 테스트 |
-| [sample_tuner_service.py](src/service/sample_tuner_service.py) | `SAMPLE_TUNER_TABLE_NAME`, `TUNABLE_SEGMENT_COUNT`, `CACHE_COLUMNS`, `TuneJob`, `TuneCacheKey`, `SampleTuneRecord`, `SampleTunerCache`, `tuning_segments`, `probe_bitrate_kbps`, `build_segment_metric_command`, `plan_signature`, `probes_to_json`, `probes_from_json`, `row_to_record`, `record_to_row`, `record_from_result`, `source_fingerprint`, `tune_cache_key`, `open_default_cache`, `tune_quality_for_video`, `tune_quality_cached`, `compare_downscale_samples`, `comparison_plan_hash`, `record_from_comparison`, `comparison_from_record`, `compare_downscale_cached` | 결정 18 실행 서비스: 대표 구간 2~3개(10~90%, 20초 미만 전체, 검은 구간 제외)를 공용 샘플 엔진으로 인코딩하고 VMAF(없으면 SSIM) 중앙값으로 이진 탐색, `threading.Event` 취소 시 자식 프로세스 kill과 임시 폴더 정리, 원본(크롭)+보호 품질값과 축소+기준 품질값 비교(축소 프로브 재사용, 두 계획 해시 캐시 키). `on_probe` 콜백과 `control` 일시중지/중지를 받아 6a-2 실행 흐름이 진행을 표시하고 샘플 프로세스를 멈출 수 있음. 결과 캐시는 `video_cache.sqlite3`의 `sample_tuner_cache` 표에 원본 내용 키(크기, 지문), 인코더, 기준 품질값, 계획 해시, 목표 기준, 판 번호 키로 저장하고 `load`/`save`/`count`/`clear` 제공. 지문이 없으면 `source_fingerprint`가 파일에서 계산해 이름과 폴더가 바뀐 같은 영상도 적중하며 읽지 못하면 캐시를 건너뛰고, 이전 판의 경로 키 표는 판 번호가 달라 다시 만들어 옛 행을 자연 만료시킴 |
-| [frame_compare_decoder.py](src/service/frame_compare_decoder.py) | `PersistentFrameDecoder`, `DecodedFrame`, `ContainerFactory`, `FrameDecodeError`, `RotationUnsupportedError`, `to_decoded_frame`, `crop_decoded_frame`, `decoded_frame_to_video`, `pyav_interpolation` | PyAV 컨테이너와 비디오 스트림을 메모리에 열어 두고 같은 파일의 시점 프레임을 재사용. 직전 프레임 뒤 1초 이내 요청은 시크 없이 이어 읽고 나머지는 직전 키프레임에서 목표까지 디코딩하며 매 프레임 취소를 확인, 잘라내기 확정 영상은 활성 화면 바이트만 남겨 설정한 보간 방식(기본 swscale bicubic, PyAV `Interpolation`으로 변환)의 메모리 왕복으로 축소 비교 프레임 생성, 표시 회전 영상은 예외로 FFmpeg 경로 대체, 공유 모드 핸들로 창이 열린 동안 파일 이동 허용 |
-
-#### `src/service/encode/`: 인코딩 실행
-
-| 모듈 | 주요 심볼 | 책임 |
-| --- | --- | --- |
-| [encode_history.py](src/service/encode/encode_history.py) | `EncodeHistory`, `NewItem`, `BatchRow`, `ItemRow` | 인코딩 작업 배치와 항목 기록(분석 캐시와 같은 SQLite 파일의 별도 테이블), 별도 `encode_progress` 테이블의 진행 시계열 저장(`set_progress_series`, `get_progress_series`, `delete_progress_series`), 스레드별 연결, 잠금 오류 재시도, 이전 폐기 기록 조회와 비우기. 데이터 정리 범위별 폐기 기록과 완료 항목 건수, 비우기(`count_discarded`, `clear_discarded`, `count_completed_history`, `clear_completed_history`)와 배치, 항목 삭제 시 진행 시계열 행 동반 삭제 제공 |
-| [encode_job.py](src/service/encode/encode_job.py) | `EncodeSettings`, `EncodeJob`, `job_to_json`, `job_from_json`, `jobs_from_evaluations`, `create_batch` | 배치 시작 시점의 설정 사본, 영상별 계획 입력(판정 결과, 원본 식별 값, 잘라내기 필터, 품질값 정밀 결정 대상 여부, 축소 비교 입력인 원본 화소 크기, 원본 해상도 기준의 목표 비트레이트, 직접 지정 여부, 확정 해상도 판정), 작업 기록용 JSON 직렬화(없는 키는 기본값), 판정 결과에서 대상 입력 생성과 배치 기록 |
-| [encode_precise_tune.py](src/service/encode/encode_precise_tune.py) | `PreciseQualityTuner`, `PreciseTuneOutcome`, `precise_phase_event`, `original_resolution_plan`, `replace_downscale_with_original` | 결정 18 6a-2/6a-3 실행 흐름: 본 인코딩 전에 `sample_tuner_service`의 캐시 사용 진입점으로 품질값을 정하고, 프로브 차례와 확정 값/해상도 판정을 단계 이벤트로 보냄. 축소 후보가 있으면 원본(크롭) 규격을 한 번 더 재 비교하고, 원본이 이기면 작업과 계획의 scale, 해상도, 최대 비트레이트를 원본 규격으로 되돌림. 취소나 미수렴이면 계획 품질값을 유지하고, 확정 값과 결과 사유 줄을 돌려줌 |
-| [encode_quality_stage.py](src/service/encode/encode_quality_stage.py) | `PreciseTuner`, `TunerProvider`, `QualityStageResult`, `run_quality_stage`, `apply_tuning_to_attempt` | 본 인코딩 전 화질 결정 단계: 정밀 결정 결과를 작업과 계획에 반영하고 확정한 해상도 판정을 작업 기록에 넘기며, 절약 목적이면 샘플 크기를 예측해 폐기 기준 초과 시 본 인코딩 없이 폐기. 화질 시험과 크기 시험의 결정 기록을 만들어 결과와 함께 돌려줌. 실행기 상태를 읽지 않고 추적, 기록, 이벤트, 프로세스 실행기를 인자로 받음 |
-| [encode_preview.py](src/service/encode/encode_preview.py) | `PlannedCommand`, `planned_command_for_evaluation`, `plan_approximation_note` | 표에 보여 줄 예정 FFmpeg 명령과 영상 인자 요약을 배치와 같은 계획 빌더로 계산(프로세스 실행 없음), 스트림 요약이 없으면 주 영상 하나로 근사, 픽셀 형식이 없는 이전 요약은 판정의 10비트 값으로 보완, 인코딩 대상이 아닌 보존과 재분석 필요 행은 명령을 만들지 않음 |
-| [encode_previous_discard.py](src/service/encode/encode_previous_discard.py) | `find_previous_discards` | 이전 결과 폐기 기록을 인코딩 대상에 적용: 원본 파일 상태와 이번 인코더를 대조해 뺄 경로 집합을 만듦 |
-| [encode_output_history.py](src/service/encode/encode_output_history.py) | `EncodeOutputHistory`, `EncodeOutputRecord`, `record_done_output`, `query_known_tag_names` | 인코딩 완료 결과 지문과 사용한 태그 이름 이력 저장, 크기 기반 후보 조회와 해시 대조. 데이터 정리 범위별 결과 지문 건수와 비우기(`count_outputs`, `clear_outputs`) 제공(태그 이름 이력은 유지) |
-| [encode_early_stop.py](src/service/encode/encode_early_stop.py) | `EarlyStopWatch` | 절약 목적 항목의 진행 이벤트를 전달하면서 조기 중단 조건을 확인하고, 수락되면 해당 항목만 중지 요청 |
-| [encode_outcome.py](src/service/encode/encode_outcome.py) | `ItemOutcome`, `EncodeAttempt` | 인코딩 한 번의 결과와 항목 한 건의 최종 상태, 사유, 실패 로그, 조기 중단 기록 값 |
-| [encode_path_claims.py](src/service/encode/encode_path_claims.py) | `ResultPathClaims` | 결과 경로 예약 표: 같은 결과 경로를 여러 항목이 동시에 쓰지 않도록 예약과 해제 |
-| [encode_events.py](src/service/encode/encode_events.py) | `EncodeEvent`, `EventSink`, `ProgressRelay`, `EVENT_STATE`, `EVENT_PROGRESS`, `EVENT_LONG_PAUSE` | 상태와 진행, 장시간 안내 이벤트 타입, FFmpeg 진행 줄을 샘플과 0.5초 주기 이벤트로 바꾸는 중계 |
-| [encode_ports.py](src/service/encode/encode_ports.py) | `EncodeProcessLike`, `ProcessFactory`, `ProbeFn`, `default_probe`, `default_process_factory` | 실행부의 외부 인터페이스와 기본 구현(FFmpeg 프로세스, ffprobe 호출). 단위 테스트는 같은 시그니처의 가짜 구현을 주입 |
-| [encode_pause.py](src/service/encode/encode_pause.py) | `PauseControl`, `ActiveItem` | 실행 중 프로세스 목록, 전체와 개별 일시중지와 재개, 중지 요청 거절 조건, 장시간 일시중지 안내 타이머(하나만 유지), 이미 멈춘 프로세스를 다시 멈추지 않음 |
-| [encode_placement.py](src/service/encode/encode_placement.py) | `move_without_overwrite`, `overwrites_existing_result`, `place_result` | 결과 배치: 대상이 있으면 덮어쓰지 않고 실패, 원본 보관 후 배치 실패 시 원본 되돌림, 원본 교체, 별도 폴더 + 덮어쓰기일 때만 기존 결과 파일 원자적 교체, 수정 시각 복원 |
-| [encode_replace_pending.py](src/service/encode/encode_replace_pending.py) | `ReplacePendingContext`, `retry_replace_pending`, `forfeit_replace_pending`, `replace_designated_pending`, `discard_replace_pending` | 교체 대기 항목 처리: 배치 끝 자동 재시도와 행 단위 재시도, 그대로 교체, 포기, 폐기. 실행기가 넘긴 의존성 묶음으로 동작해 실행기 사적 속성을 읽지 않으며, 성공하면 결과 이력과 분석 캐시, 인코딩 지정을 정리 |
-| [encode_reasons.py](src/service/encode/encode_reasons.py) | `EARLY_STOP_REASON`, `join_reasons`, `gate_failure`, `processing_error`, `tag_write_failed`, `encode_failed`, `encode_retry_failed`, `replace_pending` 등 사유 문구 상수 | 결과 사유 문구 모음(TERMINOLOGY 6.5절)과 게이트 판정의 상태, 사유 짝, 빈 값을 뺀 사유 줄 합치기. 세부 원인은 로그에 남기고 문구에는 드러내지 않음 |
-| [encode_resume.py](src/service/encode/encode_resume.py) | `ResumeReport`, `ResumeCount`, `count_resume`, `prepare_resume`, `find_unrecorded_parts` | 이어서 인코딩 준비: 진행 중 항목 되돌림, 원본 변경과 인자 판 변경 항목 제외, 기록된 임시 파일만 삭제, 보관 후 중단 항목은 교체 대기로 보존, 기록 밖 임시 파일 목록 |
-| [encode_leftovers.py](src/service/encode/encode_leftovers.py) | `LeftoverItem`, `CleanupOutcome`, `scan_leftovers`, `trash_leftovers`, `trash_path`, `discard_batch_parts` | 인코딩 임시 파일 정리 실행: 작업 폴더 검사와 기록 대조, 휴지통 옮기기(함수 주입), 목록 뒤에 바뀐 파일 건너뜀, 이어 하지 않음의 임시 파일 옮기기 |
-| [encode_tag_io.py](src/service/encode/encode_tag_io.py) | `read_source_tag_inputs`, `write_result_tags`, `merge_mp4_output_tags`, `build_tagged_plan` | 원본 키워드와 별점 읽기, MP4/MOV 임시 파일 Xtra 쓰기와 moov 위치 미적용 면제, 사후 게이트용 출력 태그 조회 |
-| [encode_trace.py](src/service/encode/encode_trace.py) | `TRACE_INTERVAL_SEC`, `EV_START`, `EV_END`, `EV_INFO`, `format_trace`, `trace`, `trace_stage`, `TraceStage`, `TraceThrottle`, `filename_of` | 인코딩 추적 로그의 줄 형식 단일 기준(`[인코딩 추적] b= v="" stage= ev= key=value`, 초는 소수 둘째 자리)과 시작/끝 줄을 소요 시간과 함께 남기는 단계 계시 도우미, 진행 정보 줄 주기 제한. 모든 줄은 DEBUG이며 기록 실패가 인코딩 흐름을 막지 않음 |
-| [encode_service.py](src/service/encode/encode_service.py) | `EncodeRunner` | 인코딩 배치 실행: 사전 검사, 동시 인코딩, 결과 경로 예약, 사후 게이트, 결과 배치 위임, 교체 대기 재시도, 실행 목록 위임(일시중지와 취소는 `encode_pause.py`), 즉시 중지 시 재시도 생략 |
-| [encode_quality_tuner.py](src/service/encode/encode_quality_tuner.py) | `tune_and_encode`, `RetryWatch` | 키프레임 인코딩 영상의 1~2차 샘플 확인, 목표 품질값 선택과 본 인코딩 1회 재시도 감시(결정 33). 구간 실행은 공용 샘플 엔진에 맡김 |
-| [encode_sample_engine.py](src/service/encode/encode_sample_engine.py) | `sample_segment_path`, `SamplePassOutcome`, `SampleGroupProcess`, `run_sample_pass` | 대표 구간 병렬 시험 인코딩 실행 엔진. 결정 29 B와 결정 33이 함께 쓰며, 샘플 프로세스 묶음을 `PauseControl` 항목 하나로 중지와 일시중지에 연결하고 성공 구간과 바이트 합계를 돌려줌 |
-| [encode_sample_predict.py](src/service/encode/encode_sample_predict.py) | `SAMPLE_SAVING_DISCARD_FACTOR`, `SampleSizePrediction`, `predict_saving_size` | 결정 29 B 절약 목적 영상의 샘플 크기 예측: 전체 크기가 원본의 여유 배수를 넘으면 본 인코딩 전에 폐기하고 예측 크기를 기록. 샘플 실패, 유효 구간 0개, 취소는 보수적으로 처리 |
-
-### 3.4. `src/gui/`: PyQt6 데스크톱 GUI
-
-| 패키지 | 모듈 | 책임 |
-| --- | --- | --- |
-| **`gui/` 직속: 앱 틀** | [__main__.py](src/gui/__main__.py), [__init__.py](src/gui/__init__.py), [main_window.py](src/gui/main_window.py), [main_window_menu_wiring.py](src/gui/main_window_menu_wiring.py), [window_layout.py](src/gui/window_layout.py), [footer_summary.py](src/gui/footer_summary.py), [constants.py](src/gui/constants.py), [theme.py](src/gui/theme.py), [logging_bridge.py](src/gui/logging_bridge.py), [log_file.py](src/gui/log_file.py), [shared_file_handle.py](src/gui/shared_file_handle.py), [media_stage.py](src/gui/media_stage.py), [diagnostics_qt.py](src/gui/diagnostics_qt.py), [crash_notice_bar.py](src/gui/crash_notice_bar.py), [frame_analysis_skip.py](src/gui/frame_analysis_skip.py) | `python -m src.gui` 실행과 `QApplication` 부트스트랩(`run_gui`, `bootstrap_diagnostics`), `MainWindow` 이벤트 배선, 메뉴 전용 명령(현재 작업 폴더 새로고침, 전후 비교 전환) 배선(`wire_menu_only_callbacks`), 드래그 앤 드롭 전환, 단축키, 외부 제어, 메인 창 레이아웃 조립, 열 표시 조율(`TableDisplayCoordinator`: 열 프리셋, 모든 열 크기 맞춤, 좁게 보기의 표/필터 바/메뉴/저장 동기화), 푸터 구간 합계 집계와 포맷, 공용 상수와 소유 객체 수명을 따르는 지연 호출, 다크/라이트 감지와 구독(`ThemeAwareMixin`), 미리 보기와 전후 비교 창이 함께 쓰는 무대 색과 바깥 경계 점선 기준(`stage_color`, `next_stage_background`, `stage_outline_rect`, `make_outline_pen`), Qt 로그 브리지, 로그 파일 열기, 진단 모듈의 Qt 어댑터(Qt 메시지 핸들러, 종료 훅, 개발자 모드 100ms 하트비트 QTimer와 멈춤 감시 스레드, 폴더 열기)와 이전 실행 비정상 종료 안내 막대, 화질 분석 건너뜀 사유 판정, 실행 대상 선정과 사유별 문구(`gui.table`과 `gui.controllers`가 같이 쓰는 기반 모듈) |
-| **`gui/table/`: 표** | [table_model.py](src/gui/table/table_model.py), [table_columns.py](src/gui/table/table_columns.py), [table_column_formats.py](src/gui/table/table_column_formats.py), [table_column_styles.py](src/gui/table/table_column_styles.py), [table_tooltips.py](src/gui/table/table_tooltips.py), [table_cell_tooltips.py](src/gui/table/table_cell_tooltips.py), [planned_commands.py](src/gui/table/planned_commands.py), [table_display_values.py](src/gui/table/table_display_values.py), [table_value_collection.py](src/gui/table/table_value_collection.py), [table_cell_fonts.py](src/gui/table/table_cell_fonts.py), [frame_analysis_columns.py](src/gui/table/frame_analysis_columns.py), [frame_analysis_cells.py](src/gui/table/frame_analysis_cells.py), [proxy_model.py](src/gui/table/proxy_model.py), [delegates.py](src/gui/table/delegates.py), [cell_background.py](src/gui/table/cell_background.py), [table_search_highlight.py](src/gui/table/table_search_highlight.py), [table_sort_keys.py](src/gui/table/table_sort_keys.py), [reanalysis_blur_delegate.py](src/gui/table/reanalysis_blur_delegate.py), [column_filters.py](src/gui/table/column_filters.py), [column_filter_values.py](src/gui/table/column_filter_values.py), [numeric_buckets.py](src/gui/table/numeric_buckets.py), [column_sizing.py](src/gui/table/column_sizing.py), [column_presets.py](src/gui/table/column_presets.py), [table_column_resize.py](src/gui/table/table_column_resize.py), [column_layout_state.py](src/gui/table/column_layout_state.py), [column_history.py](src/gui/table/column_history.py), [table_state_sync.py](src/gui/table/table_state_sync.py), [table_grouping.py](src/gui/table/table_grouping.py), [table_grouping_coordinator.py](src/gui/table/table_grouping_coordinator.py), [group_collapse_state.py](src/gui/table/group_collapse_state.py), [row_spans.py](src/gui/table/row_spans.py), [table_encode_changes.py](src/gui/table/table_encode_changes.py), [table_encode_labels.py](src/gui/table/table_encode_labels.py), [table_relayout.py](src/gui/table/table_relayout.py), [table_selection_keeper.py](src/gui/table/table_selection_keeper.py), [table_clear_all_hook.py](src/gui/table/table_clear_all_hook.py), [table_top_restore.py](src/gui/table/table_top_restore.py), [table_viewport_restore.py](src/gui/table/table_viewport_restore.py), [video_table_view.py](src/gui/table/video_table_view.py), [filter_header_view.py](src/gui/table/filter_header_view.py), [column_filter_popover.py](src/gui/table/column_filter_popover.py), [filter_checklist_widget.py](src/gui/table/filter_checklist_widget.py), [table_context_menu.py](src/gui/table/table_context_menu.py), [table_actions.py](src/gui/table/table_actions.py), [table_command_actions.py](src/gui/table/table_command_actions.py), [table_drag.py](src/gui/table/table_drag.py), [table_empty_overlay.py](src/gui/table/table_empty_overlay.py), [table_overlay_layout.py](src/gui/table/table_overlay_layout.py) | 28열 테이블 스키마(권장 처리 종류와 품질값 열 분리, 인코딩 상태 열, 화질 분석 세 열, 기본 숨김 FFmpeg 인자 열 포함, 배치 상태 표기와 배지), 셀 포맷과 배지 표(`table_column_formats.py`), 셀 표시 값과 정렬 비교 키, 열 필터 팝오버의 고유 값, 수치 범위, 구간 집계, 화질 분석 세 열의 셀 문구와 정렬, 필터, 상세 툴팁(검은 여백 감지 전용 행은 축소 후보와 측정 지표를 빈칸과 안내 툴팁으로 표시, 구간마다 여백이 달라 합집합으로만 잡힌 영상은 직접 지정 안내를 덧붙임), 화질 분석 셀 아이콘, 플래그 배경, 접근성 이름과 확인 행 툴팁 조합(`frame_analysis_cells.py`), 셀 전경색과 굵기 규칙, 셀 글꼴 선택과 취소선 변형(`table_cell_fonts.py`), 파일 이름 셀의 종합 행 툴팁, 나머지 셀의 영상별 툴팁(`table_cell_tooltips.py`, 판정 사유 셀은 이 영상의 사유만, 권장 처리와 출력 해상도 셀은 예정 FFmpeg 인자 한 줄 추가), 출력 해상도 셀 툴팁(직접 지정 규격 기준), FFmpeg 인자 열(예정 인자 요약, 셀 툴팁에 전체 명령줄, 행별 계획 캐시 `planned_commands.py`가 영상별 크기 조절 방식을 반영), 뷰모델, 검색, 자연 정렬 프록시, 필터 바 검색어와 일치하는 셀 구간 강조(`table_search_highlight.py`), 동적 열 필터 모델과 헤더, 팝오버, 체크리스트, 수치 열 구간 버킷 생성(너비, 높이는 해상도 규격 경계 공유), 표 헤더 열을 끌어서 바꾸는 공용 설정, Pill, 아이콘 델리게이트, 열 필터와 정렬 우선순위의 저장 형식 변환과 사라진 선택 값 정리(복원 때와 설정 변경 때), 열 상태 JSON 저장과 복원, 열 프리셋별 기본 순서와 표시 열, 프리셋별 사용자 배치 저장과 이전 형식 승계(`column_presets.py`)와 1회 크기 맞춤(`auto_fit_visible_columns`), 좁게 보기(`apply_compact_mode`) 여백, 헤더 조작과 열 메뉴 명령을 한 단계의 되돌리기 기록으로 묶기, 행 묶기(폴더, 범주형 열 값) 프록시와 접힘 상태(저장 상태와의 동기화는 `group_collapse_state.py`, 묶기 선택과 그룹 수 계산 시점은 `table_grouping_coordinator.py`), 그룹 머리글 델리게이트와 표시 행 도우미(`table_grouping.py`), `dataChanged` 다시 그리기 범위를 연속 행 구간으로 좁히는 표 공용 도우미(`row_spans.py`), 인코딩 상태 이벤트에서 표기가 바뀐 행 구간만 골라 전 행 다시 그리기를 막는 도우미(`table_encode_changes.py`), 인코딩 상태 열의 배치/이전 폐기/대상 표기, 툴팁, 행 강조 색, 정렬 순위와 행별 표기 캐시(`table_encode_labels.py`), 재정렬 재구성을 초기화 대신 레이아웃 변경으로 알려 선택을 유지하는 영구 인덱스 재배치 도우미(`table_relayout.py`), 행 초기화 전후로 선택과 포커스를 파일명으로 이어 주는 도우미(`table_selection_keeper.py`), 표별 직접 지정 모두 해제 처리 함수와 표시 단축키를 표 뷰 밖에 두는 배관(`table_clear_all_hook.py`), 맨 위 영상 복원 기준을 행 재구성마다 다시 맞추는 컨트롤러(`table_top_restore.py`), 표 뷰 위젯(우클릭 메뉴, 외부 파일 드래그), 빈 상태 안내 오버레이 |
-| **`gui/menus/`: 메뉴** | [menu_bar.py](src/gui/menus/menu_bar.py), [menu_base.py](src/gui/menus/menu_base.py), [menu_callbacks.py](src/gui/menus/menu_callbacks.py), [menu_file.py](src/gui/menus/menu_file.py), [menu_edit.py](src/gui/menus/menu_edit.py), [menu_encode.py](src/gui/menus/menu_encode.py), [menu_view.py](src/gui/menus/menu_view.py), [menu_analysis.py](src/gui/menus/menu_analysis.py), [menu_selection.py](src/gui/menus/menu_selection.py), [dynamic_menus.py](src/gui/menus/dynamic_menus.py), [manual_target_menu.py](src/gui/menus/manual_target_menu.py), [scale_algorithm_menu.py](src/gui/menus/scale_algorithm_menu.py) | 전체 기능 메뉴바(인코딩 메뉴의 창 열기 항목과 시작 상태 적용 포함), 메뉴별 액션 빌더(생성한 액션과 서브메뉴를 데이터클래스로 반환), 액션 생성, 아이콘 등록, 명령 ID 레지스트리를 공유하는 컨텍스트, 메뉴바와 하위 메뉴의 툴팁 표시 일괄 적용, 메인 창 콜백 계약(`MenuBarCallbacks`), 인코딩 메뉴에 최상위로 붙는 인코딩 지정, 인코딩 제외 항목과 그 아래 출력 해상도 지정과 크기 조절 방식 지정 하위 메뉴, 그 체크, 활성, 비활성 규칙, 검은 여백 감지 단독 실행 항목과 실행 중 사유, 최근 작업 폴더와 표시할 열 서브메뉴의 동적 구성 |
-| **`gui/preview/`: 미리 보기** | [preview_controller.py](src/gui/preview/preview_controller.py), [video_preview_window.py](src/gui/preview/video_preview_window.py), [video_preview_controls.py](src/gui/preview/video_preview_controls.py), [video_preview_overlay.py](src/gui/preview/video_preview_overlay.py), [crop_overlay.py](src/gui/preview/crop_overlay.py), [crop_edit.py](src/gui/preview/crop_edit.py), [crop_edit_session.py](src/gui/preview/crop_edit_session.py), [crop_actions.py](src/gui/preview/crop_actions.py), [crop_hud.py](src/gui/preview/crop_hud.py), [crop_resize_guard.py](src/gui/preview/crop_resize_guard.py), [preview_info_presenter.py](src/gui/preview/preview_info_presenter.py), [preview_info_items.py](src/gui/preview/preview_info_items.py), [preview_settings_panel.py](src/gui/preview/preview_settings_panel.py), [preview_keys.py](src/gui/preview/preview_keys.py), [preview_modes.py](src/gui/preview/preview_modes.py), [preview_playback.py](src/gui/preview/preview_playback.py), [preview_window_owner.py](src/gui/preview/preview_window_owner.py), [stage.py](src/gui/preview/stage.py) | `Space` 미리 보기 요청을 내장 창(영상 재생, 공용 하단 재생 바(프레임 이동, 전체화면, 핀, 여백 미리 보기), 좌우 방향키 구간 이동, `,`/`.` 1프레임 이동, 위아래 방향키 영상 전환, `Space`, `Esc` 닫기, 현재 재생 시점 전후 비교 버튼)로 전달하고 내장 창 수명 관리(소유 창 전환, 소유 창 소멸 대비, 숨김 뒤 소유 창 올리기), 일반 모드 재생 세션(재생기, 오디오, 공유 모드 파일 핸들, 읽은 뒤 시점 적용), 일반 모드와 전후 비교 모드 전환(같은 창 안에서 페이지, 공용 재생 바, 정보 표시, 위치, 재생/일시중지, 배속, 음량, 음소거 승계), 키 입력 차단 판정과 FPS 기반 한 프레임 이동 계산, 미리 보기 설정(구간 이동 간격, 영상 뒤 배경 색, 영상 테두리, 확대 표시 방식, 정보 표시)을 한 패널에서 변경, 영상 위 정보 표시(표 열 정의와 같은 이름과 값, 재생기 상태, 끌어서 위치 이동)와 단축키, 되돌리기 실행 결과 안내, 단축키 실행 결과 알림, 두 모드가 함께 쓰는 하단 재생 바와 단일 토스트, 인코딩 때 잘라낼 여백을 영상 내용 영역에 맞춰 경고색, 사선 무늬, 유지 영역 테두리, 여덟 개 손잡이와 유지 크기 표기로 그리는 겹침과 그 배치 계산, 활성 화면 직접 편집의 순수 기하 계산(내용 영역 변환, 손잡이 판정 우선순위, 짝수 정렬과 최소 크기 경계를 지키는 끌기, 커서 모양, 창 세션 되돌리기 스택), 영상 위젯 마우스로 손잡이 끌기와 Esc 취소, 우클릭 메뉴, 직접 지정 저장과 잘라내기 제외 전환 연결, 자동 감지 복귀와 전체 화면 유지 아이콘 버튼, 유지 영역 크기 표기와 두 버튼을 영상 위쪽 가운데에 띄우는 편집 HUD, 편집 중 창 테두리 적중 판정을 클라이언트로 되돌려 손잡이 누름이 창 크기 조절로 새지 않게 하는 판정, 키와 재생 동작 라우터, 영상 뒤 배경 색과 영상 바깥 경계 점선의 공용 기준(색 키를 팔레트 토큰으로 옮기는 규칙, 다음 색 순환, 점선 사각형 계산, 영상 위젯을 영상비로 놓고 바깥을 고른 색으로 칠하는 무대 위젯)을 한곳에서 제공 |
-| **`gui/controllers/`: 조율** | [session_controller.py](src/gui/controllers/session_controller.py), [view_persistence.py](src/gui/controllers/view_persistence.py), [batch_view_controller.py](src/gui/controllers/batch_view_controller.py), [data_cleanup_controller.py](src/gui/controllers/data_cleanup_controller.py), [encode_coordinator.py](src/gui/controllers/encode_coordinator.py), [encode_cleanup.py](src/gui/controllers/encode_cleanup.py), [encode_trash.py](src/gui/controllers/encode_trash.py), [encode_item_actions.py](src/gui/controllers/encode_item_actions.py), [encode_result_feed.py](src/gui/controllers/encode_result_feed.py), [frame_analysis_controller.py](src/gui/controllers/frame_analysis_controller.py), [frame_analysis_worker.py](src/gui/controllers/frame_analysis_worker.py), [frame_analysis_events.py](src/gui/controllers/frame_analysis_events.py), [frame_analysis_targets.py](src/gui/controllers/frame_analysis_targets.py), [frame_analysis_min_tier.py](src/gui/controllers/frame_analysis_min_tier.py), [frame_review_flags.py](src/gui/controllers/frame_review_flags.py), [chip_filter_sync.py](src/gui/controllers/chip_filter_sync.py), [frame_cache_loader.py](src/gui/controllers/frame_cache_loader.py), [frame_progress_buffer.py](src/gui/controllers/frame_progress_buffer.py), [frame_compare_controller.py](src/gui/controllers/frame_compare_controller.py), [external_resync.py](src/gui/controllers/external_resync.py), [task_runner.py](src/gui/controllers/task_runner.py), [worker.py](src/gui/controllers/worker.py), [encode_controller.py](src/gui/controllers/encode_controller.py), [encode_completion.py](src/gui/controllers/encode_completion.py), [encode_worker.py](src/gui/controllers/encode_worker.py), [dialog_coordinator.py](src/gui/controllers/dialog_coordinator.py), [manual_target_controller.py](src/gui/controllers/manual_target_controller.py), [manual_target_reload.py](src/gui/controllers/manual_target_reload.py), [report_evaluator.py](src/gui/controllers/report_evaluator.py), [reevaluation_progress.py](src/gui/controllers/reevaluation_progress.py), [restore_resolver.py](src/gui/controllers/restore_resolver.py), [restore_flow.py](src/gui/controllers/restore_flow.py), [shortcuts_controller.py](src/gui/controllers/shortcuts_controller.py) | 인코딩 소유자(이력 DB와 실행 컨트롤러, 통합 창 시작 흐름, 종료 정리), 통합 데이터 정리 및 초기화 허브의 미리보기와 실행 연결(실행 중 차단, 범주 1, 2 저장 데이터 정리 뒤 화면 갱신, 범주 3, 4 화면 배치와 설정 기본값 복원과 저장), 상태 저장/복원, 경로, 설정 바인딩, 외부 변경 재동기화(인코딩 중에는 점검하지 않고, 배치 종료 뒤 한 번 점검), `QThread` 실행 관리, 작업 기록 창, 설정, 도움말 대화상자 조율, 화질 분석과 검은 여백 감지 단독 실행, 정밀 분석 뒤 후속 감지나 화질 분석 연속 실행, 진행, 취소, 캐시 적재를 기다리는 시작의 준비 표시와 잠금, 캐시 결과 표 반영(파일 지문과 캐시 조회는 워커 스레드가 맡고 마지막 적재 결과만 적용), 수동 VR 보호, 영상별 검은 여백 잘라내기 제외와 후보 적용 연결, 출력 해상도 직접 지정과 모두 해제(확인 포함) 처리와 재평가, 저장, 되돌리기 연결, 비교 창의 이 규격으로 지정 연결, 메모리 캐시 재평가를 백그라운드 스레드에서 실행하고 최신 요청의 결과만 적용하며 재계산 진행을 상단 카드 배지와 하단 진행 막대에 반영, 시작 시 이전 분석 결과 복원 모드(키프레임 포함 여부)를 백그라운드에서 판정, 유효 단축키 바인딩과 재지정, 명령별 단일 QAction 등록, 툴팁과 메뉴 표시 동기화, 되돌리기와 다시 실행 세션 연결(스냅샷 차이 항목만 복원), 출력 해상도 지정 단축키 처리, 인코딩 배치 시작과 전용 워커 실행(워커는 큐에만 쓰고 화면 스레드 타이머가 배출, 일시중지와 중지 제어 전달), 진행 창 항목 조작(열기, 미리 보기, 교체 대기 재시도와 그대로 교체와 포기, 임시 파일 위치 열기와 옮기기), 결과 목록 값 기록(완료 크기, 폐기 예상과 측정 크기), 전후 비교 세션 구성과 프레임 추출, 표 우클릭, 미리 보기, 진행 창 진입점을 미리 보기 창의 비교 모드로 라우팅, 단축키 설정 변경을 등록된 미리 보기와 전후 비교 창 리스너로 전달 |
-| **`gui/settings/`: 설정 대화상자** | [settings_dialog.py](src/gui/settings/settings_dialog.py), [settings_nav.py](src/gui/settings/settings_nav.py), [settings_search.py](src/gui/settings/settings_search.py), [settings_search_controller.py](src/gui/settings/settings_search_controller.py), [settings_search_view.py](src/gui/settings/settings_search_view.py), [settings_sections.py](src/gui/settings/settings_sections.py), [settings_advanced_cards.py](src/gui/settings/settings_advanced_cards.py), [settings_form_fields.py](src/gui/settings/settings_form_fields.py), [settings_field_bindings.py](src/gui/settings/settings_field_bindings.py), [setting_row.py](src/gui/settings/setting_row.py), [setting_controls.py](src/gui/settings/setting_controls.py), [baseline_bitrate_link.py](src/gui/settings/baseline_bitrate_link.py), [base_bitrate_unit.py](src/gui/settings/base_bitrate_unit.py), [resolution_pair_editor.py](src/gui/settings/resolution_pair_editor.py), [criteria_tuner_panel.py](src/gui/settings/criteria_tuner_panel.py), [tuner_slider_row.py](src/gui/settings/tuner_slider_row.py), [shortcuts_panel.py](src/gui/settings/shortcuts_panel.py), [shortcut_row.py](src/gui/settings/shortcut_row.py), [settings_group_card.py](src/gui/settings/settings_group_card.py), [collapsible_section.py](src/gui/settings/collapsible_section.py), [execution_sections.py](src/gui/settings/execution_sections.py), [execution_ffmpeg_probe.py](src/gui/settings/execution_ffmpeg_probe.py), [execution_texts.py](src/gui/settings/execution_texts.py), [execution_status.py](src/gui/settings/execution_status.py), [diagnostics_card.py](src/gui/settings/diagnostics_card.py), [bitrate_explainer.py](src/gui/settings/bitrate_explainer.py), [settings_scroll_memory.py](src/gui/settings/settings_scroll_memory.py) | 단일 1줄 상단 바와 5범주 좌측 사이드바(자동 아이콘 레일, 검색 중 일치 개수 배지), 70개 설정 전면 배치, 진단 카드(개발자 모드와 인코딩 진행 기록 보존 토글, 진단 폴더 열기와 진단 보고서 만들기 아이콘 버튼), 실시간 통합 검색(전체 결과 페이지), 수식 카드 물음표와 내부 기준값 보기 연결, 판별 기준 창(`data/config.json` 검증, 저장), 비모달 판별 기준 실시간 조정 탭 패널, 튜너 슬라이더 행, 설정 필드 바인딩 명세, 섹션 빌더, 고급 설정 카드 빌더, 개별 설정 행, 설정형 대화상자 공용 휠 안전 컨트롤, 탭 셸 빌더, 단축키 탭 패널(기능 그룹 카드, 검색, 중복 확인, 전체 기본값 복원), 단축키 개별 명령 행과 키 입력 캡처 버튼, 설정 카드와 접는 구역, 인코딩 탭 패널(FFmpeg 상태, 인코딩 행과 추천 배속, 결과 파일, 실행, 인코딩 태그 행과 ExecutionConfig, 인코딩 설정 읽기, 쓰기), 인코딩 탭 툴팁, 선택 항목 이름, 출력 형식 설명 문구, FFmpeg와 목표 인코딩 방식 상태 문구 계산(시험 인코딩 결과 대기 포함)과 시험 실패 인코더를 뺀 목표 인코딩 방식 선택지 계산, 화질 기준값과 예상 출력 비트레이트 두 입력의 양방향 동기화 조정자, 기준 영상 구역 표시 단위(코덱 중립 저장 값을 기준 코덱 단위 kbps로 환산)와 헤더 요약 문장 계산과 갱신 조정자, 세 숫자 체계(품질 척도, 코덱 환산 목표 비트레이트, 인코더 출력)를 풀어 주는 해설 상자 문구 계산과 인코더별 예상 출력 목록, 목적에 맞는 입력칸으로 안내하는 의도 안내 상자, 해상도 너비/높이를 한 줄 복합 입력으로 묶고 높이 키는 화면에 넣지 않는 캐리어 행으로 저장/복원 경로를 유지하는 설정 행, 범주 페이지별 세로 스크롤 값을 기억해 탭 전환과 창을 다시 열 때 새 범위로 잘라 복원하는 조정자 |
-| **`gui/help/`: 사용 가이드** | [help_dialog.py](src/gui/help/help_dialog.py), [help_blocks.py](src/gui/help/help_blocks.py), [help_guide_pages.py](src/gui/help/help_guide_pages.py), [help_concepts_page.py](src/gui/help/help_concepts_page.py), [help_concepts_example.py](src/gui/help/help_concepts_example.py), [help_concepts_cost.py](src/gui/help/help_concepts_cost.py), [help_concepts_rules.py](src/gui/help/help_concepts_rules.py), [glossary_view.py](src/gui/help/glossary_view.py), [glossary_data.py](src/gui/help/glossary_data.py) | 4탭 사용 가이드(용어 사전 탭 포함), 공통 스타일, 강조 상자, 카드, 가운데 정렬 수식 패널, 분수, 줄무늬 표 HTML, 프로그램 안내와 고급 활용 탭 본문(4단계 흐름, 주요 기능 표, 미리 보기와 전후 비교 창 단축키 표), 판정 원리 탭 본문과 설정값 기반 계산 예시(평가 엔진과 같은 함수로 산출, `help_concepts_page.py`가 개요와 1, 2절과 조립을 맡고 `help_concepts_example.py`가 예시 상수와 표본 영상, 비트레이트 배율 도우미, `help_concepts_cost.py`가 3 ~ 5절 용량, 절약, 예상 시간, `help_concepts_rules.py`가 6 ~ 9절 판정 순서, 축소 판정, 화질 분석, 내부 기준값), 용어 사전 검색과 현재 판별 기준 반영 HTML, 용어 사전 표준 데이터. 수식, 예시 숫자, 용어 자리표시자, 금지 문자는 `tests/gui/help/test_help_sync*.py`가 실제 코드 출력과 대조, 렌더링 결과 해시는 `tests/gui/help/test_help_concepts_page.py`가 고정 |
-| **`gui/dialogs/`: 공용 대화상자** | [data_cleanup_dialog.py](src/gui/dialogs/data_cleanup_dialog.py), [data_cleanup_preview_loader.py](src/gui/dialogs/data_cleanup_preview_loader.py), [log_dialog.py](src/gui/dialogs/log_dialog.py), [command_history_panel.py](src/gui/dialogs/command_history_panel.py), [export_panel.py](src/gui/dialogs/export_panel.py), [exporters.py](src/gui/dialogs/exporters.py), [exception_rules_dialog.py](src/gui/dialogs/exception_rules_dialog.py), [exception_rules_support.py](src/gui/dialogs/exception_rules_support.py), [exception_rule_helpers.py](src/gui/dialogs/exception_rule_helpers.py), [exception_rule_completer.py](src/gui/dialogs/exception_rule_completer.py), [exception_rule_row.py](src/gui/dialogs/exception_rule_row.py), [encode_impact_tree.py](src/gui/dialogs/encode_impact_tree.py), [encode_pending_list.py](src/gui/dialogs/encode_pending_list.py), [encode_summary_view.py](src/gui/dialogs/encode_summary_view.py), [encode_progress_window.py](src/gui/dialogs/encode_progress_window.py), [encode_progress_card.py](src/gui/dialogs/encode_progress_card.py), [encode_confirm_dialogs.py](src/gui/dialogs/encode_confirm_dialogs.py), [encode_resume_dialogs.py](src/gui/dialogs/encode_resume_dialogs.py), [encode_cleanup_window.py](src/gui/dialogs/encode_cleanup_window.py), [encode_countdown_dialog.py](src/gui/dialogs/encode_countdown_dialog.py), [encode_progress_panels.py](src/gui/dialogs/encode_progress_panels.py), 
-[encode_discard_panel.py](src/gui/dialogs/encode_discard_panel.py), [encode_attention_box.py](src/gui/dialogs/encode_attention_box.py), [encode_progress_banner.py](src/gui/dialogs/encode_progress_banner.py), [encode_progress_chips.py](src/gui/dialogs/encode_progress_chips.py), [encode_flow_layout.py](src/gui/dialogs/encode_flow_layout.py), [encode_graph_legend.py](src/gui/dialogs/encode_graph_legend.py), [encode_progress_layout.py](src/gui/dialogs/encode_progress_layout.py), [frame_compare_canvas.py](src/gui/dialogs/frame_compare_canvas.py), [frame_compare_gl.py](src/gui/dialogs/frame_compare_gl.py), [frame_compare_layout.py](src/gui/dialogs/frame_compare_layout.py), [frame_compare_meta.py](src/gui/dialogs/frame_compare_meta.py), [frame_compare_playback_rules.py](src/gui/dialogs/frame_compare_playback_rules.py), [frame_compare_player.py](src/gui/dialogs/frame_compare_player.py), [frame_compare_shortcuts.py](src/gui/dialogs/frame_compare_shortcuts.py), [frame_compare_status.py](src/gui/dialogs/frame_compare_status.py), [frame_compare_styles.py](src/gui/dialogs/frame_compare_styles.py), [frame_compare_top_bar.py](src/gui/dialogs/frame_compare_top_bar.py), [frame_compare_view.py](src/gui/dialogs/frame_compare_view.py), [frame_compare_worker.py](src/gui/dialogs/frame_compare_worker.py) | 작업 기록 창(로그 탭, FFmpeg 명령 기록 탭, 내보내기 탭), 데이터 정리 창의 저장 데이터 건수 백그라운드 읽기(세대 번호로 늦은 결과 무시, 읽는 동안 실행 잠금, 창을 닫으면 결과만 버림), CSV 미리 보기 패널, CSV 행 생성과 미리 보기 행 제한, 파일 저장, 헤더 바 버튼 아래에 붙는 실시간 예외 규칙 팝오버(입력 중 매칭 수 미리 보기, 규칙별, 합집합 제외 수, 한 번 클릭 인라인 편집, 가로 on/off 스위치, 전체 토글, 한 번의 되돌리기로 복원되는 모두 삭제, 세션 동안 유지되는 되돌리기와 다시 실행, 창 폭에 맞춘 팝오버 폭과 넉넉한 규칙 목록 높이, 입력 칸의 예시/속성/메서드/함수 4탭 도우미 칩 줄과 `v.` 속성, 문자열 속성 뒤 `.메서드` 문맥 자동완성 드롭다운, Esc는 드롭다운만 닫음), 규칙 상태와 되돌리기 기록, 매칭 수 계산 보조, 단일 통합 인코딩 창(요약, 진행, 결과 3탭과 3버튼 캡슐 제어 바, 시작 전 브리핑과 영상 변환 트리, 원본 교체 경고, 인코딩 태그 안내, 설정 요약 칩, 시작 전 대기열 제외, 전체 조작, 중지 확인, 닫기는 숨김, 종료 예약 배너, 동시 실행 1개면 탭 없는 단일 패널), 인코딩 진행 창 하단 패널(전체 속도와 완료분 절약 칸, 결과 목록의 결과 경로와 크기 변화, 결과 폐기 행의 단계 칩과 크기 격자 펼침 패널, 완료 요약 탭의 주의 상자: 항목별 상태 배지, 영상 이름, 한 줄 사유, 결과 탭으로 가는 아이콘 버튼), 인코딩 종료 확인 창(즉시 중지 후 종료, 현재 영상 후 중지하고 종료, 계속)과 중지 확인 창, 진행 창의 영상별 카드(일시중지와 중지 버튼, 진행 막대, 수치 13칸과 사유 툴팁, 그래프, 탭 제목 줄임) 인코딩 임시 파일 정리 창(묶음별 목록, 고를 수 있는 파일만 체크, 위치 열기, 휴지통 이동 확인 한 번)과 영구 삭제 확인, 인코딩 진행 창의 위젯 배치(머리글 버튼과 종료 배너, 진행과 결과 전환), 진행 칩(창 폭에 맞춘 칸 배치, 이름 줄임, 영상별 진행률, 카드 전환), 결과 상태 필터 칩, 전후 비교 뷰(미리 보기 창의 한 페이지, 부모 창의 공용 하단 재생 바와 단일 토스트, 다크 시네마 상단 2줄 바: 1줄 파일명, 모드, 한 테두리 상자에 묶은 배율 세그먼트, 배율 입력, 확대 표시 방식 돋보기 버튼, 접기, 2줄 메타, `eye` 아이콘 비교 드롭다운(흐린 라벨 `비교`, 세로 구분선, 접두 없는 현재 값, 항목 `인코딩 결과 ({너비}x{높이})`, `{규격} 축소`, 후보 `(축소 후보)`)과 화살표 아이콘, `download` 아이콘과 액센트 테두리의 출력 해상도 드롭다운(흐린 라벨 `출력`, 세로 구분선, 접두 없는 현재 값, 인코딩 지정, 인코딩 제외 미포함), 이 규격으로 지정 1클릭 버튼(표와 같은 직접 지정, 되돌리기 기록, 표 재평가 때 판정 동기화), 분할선, 즉시 전환, 좌우 비교, 1:1~400% 동기화 확대와 확대 표시 방식(`UiState.compare_magnify_filter`, 설정 팝업 콤보와 상단 바 아이콘 메뉴로 고르고, 100% 이상은 캔버스 셰이더 커널 `frame_compare_gl.py`가 최근접/선형/쌍삼차/란초스로 그리며 100% 미만은 늘 매끈하게 그린다), 대표 시점, 다크 시네마 상단 2줄 바의 도킹과 접기, 접힘 시 상단 가장자리 핫존 반투명 오버레이와 안전장치, 전체화면 요청, 사용자 지정 단축키 해석과 동적 툴팁, 공용 단축키 안내, PyAV 메모리 디코더의 즉시 프레임과 FFmpeg 대체, 재생 엔진의 축소 왕복과 두 파일 위치 보정, 한 쌍을 `FramePair`(원본, 비교 프레임, 그릴 원본 사각형)로 넘기되 재생 쌍은 디코딩 `QVideoFrame`을 그대로 실어 `QOpenGLWidget` 캔버스가 GPU YUV420P/NV12 셰이더(`frame_compare_gl.py`)로 직접 그리고(GL 미지원 포맷이나 오프스크린에서는 `QVideoFrame.paint`로 폴백) 정지 프레임만 `QImage`로 넘김, 60fps 화면 갱신 제한, 타임라인 재생/배속/음소거, 프레임이 있으면 가리지 않는 로딩 알약, 메타와 점수 칩 표시, 일반 모드에서 재생 옵션 승계, 단일 창의 앱 키 이벤트 위임과 비교 뷰가 쓰지 않는 키의 메인 창 전달, 단축키 실행 결과 알림) |
-| **`gui/widgets/`: 범용 위젯** | [header_bar.py](src/gui/widgets/header_bar.py), [header_encode_button.py](src/gui/widgets/header_encode_button.py), [eliding_label.py](src/gui/widgets/eliding_label.py), [eliding_button.py](src/gui/widgets/eliding_button.py), [label_value_button.py](src/gui/widgets/label_value_button.py), [folder_path_button.py](src/gui/widgets/folder_path_button.py), [bento_dashboard.py](src/gui/widgets/bento_dashboard.py), [filter_bar.py](src/gui/widgets/filter_bar.py), [filter_bar_chips.py](src/gui/widgets/filter_bar_chips.py), [analyze_mode_popup.py](src/gui/widgets/analyze_mode_popup.py), [collapsible_top_area.py](src/gui/widgets/collapsible_top_area.py), [floating_popup.py](src/gui/widgets/floating_popup.py), [path_autocomplete.py](src/gui/widgets/path_autocomplete.py), [edge_fade_overlay.py](src/gui/widgets/edge_fade_overlay.py), [footer_bar.py](src/gui/widgets/footer_bar.py), [bitrate_graph.py](src/gui/widgets/bitrate_graph.py), [progress_fill_bar.py](src/gui/widgets/progress_fill_bar.py), [custom_spinbox.py](src/gui/widgets/custom_spinbox.py), [track_slider.py](src/gui/widgets/track_slider.py), [row_group_menu.py](src/gui/widgets/row_group_menu.py), [choice_menu.py](src/gui/widgets/choice_menu.py), [batch_view_banner.py](src/gui/widgets/batch_view_banner.py), [shortcut_guide_popover.py](src/gui/widgets/shortcut_guide_popover.py) | 작업 폴더 경로 입력과 선택, 경로 버튼의 폭별 생략 표시, 분석 분할 버튼과 인코딩 보조 버튼(진행 채움, 대상 수 배지, 대상이 있으면 초록 카드 강조 배색, 상태별 문구와 배색을 직접 그림), 분석 모드 팝업(화질 분석 항목과 측정 대상 슬라이더를 한 선택 강조 컨테이너로 묶고, 화질 분석을 고르면 닫지 않고 펼침), 상단 영역 접기와 펼치기, 4카드 핵심 지표 벤토 대시보드, 1줄 검색과 통합 필터 초기화 아이콘(활성 필터 수 배지, 나열 툴팁), 헤더 바 예외 규칙 버튼(규칙 수 배지), 팝업 공통 기반, 작업 경로 입력 칸의 하위 폴더 자동완성 드롭다운(워커 스레드 폴더 읽기, 디바운스, `..` 상위 항목, 구분자 없는 기존 폴더를 입력하면 그 폴더의 하위 목록 표시, 드라이브 문자만 입력하면 드라이브 루트 하위 표시, 한글 조합 중에는 조합을 마친 경로로 목록 갱신, 폴더 이름 클릭 시 하위 목록 즉시 읽기, 200개 상한과 개수 안내, 위아래 이동과 Tab/Enter 선택 폴더 탐색, 고른 항목 없는 Enter 확정), 가장자리 흐림 오버레이, 푸터 바(구간 요약, 진행률, 인코딩 요약 칸 클릭, 검은 여백 감지 진행 문구와 중단 버튼), 실시간 비트레이트 그래프(격자, 최대 비트레이트 기준선, 일시중지 구간, 마우스 툴팁), 스핀 박스, 흐린 라벨과 세로 구분선, 값을 한 줄로 담은 메뉴 버튼(라벨과 값의 색을 나누고 자식 위젯은 마우스 사건을 통과), 미리 보기와 전후 비교 창이 함께 쓰는 트랙 클릭 이동 슬라이더와 호버 단축키 안내 버튼과 다크 반투명 HUD 2열 키캡 팝오버(호버로 열림, 버튼과 팝오버 밖으로 나가면 닫힘, 클릭은 고정하지 않음), 한 항목 선택 스크롤 드롭다운 메뉴(최대 8행, 세로 스크롤 막대, 고른 값 왼쪽 막대) |
-| **`gui/styles/`: 테마 자원** | [palettes.py](src/gui/styles/palettes.py), [stylesheet.py](src/gui/styles/stylesheet.py), [choice_marker.py](src/gui/styles/choice_marker.py), [menu_indicators.py](src/gui/styles/menu_indicators.py), [qss_widgets.py](src/gui/styles/qss_widgets.py), [qss_table.py](src/gui/styles/qss_table.py), [qss_preview.py](src/gui/styles/qss_preview.py), [qss_dialogs.py](src/gui/styles/qss_dialogs.py), [icons.py](src/gui/styles/icons.py) | 팔레트, 공통 QSS 조립과 동적 상태 속성, 메뉴 체크 상태를 아이콘 칸 안 상자, 체크박스, 라디오 버튼, 드롭다운 고른 값 행 왼쪽 막대(테마 팔레트 `accent_blue` 토큰, 2x16px 둥근 끝, 행 배경 안쪽 1px)로 그리는 QIcon 상태 및 겹침 위젯 생성, 영역별 QSS 조각(범용 위젯, 테이블, 미리 보기, 설정/도움말/대화상자), 동적 SVG 아이콘 색칠 및 캐시 지연 생성(아이콘 원본 `src/gui/assets/icons/`) |
-
-## 4. 주요 실행 흐름
+### 4.1. 프로빙, 평가, 실시간 재평가
 
 ```mermaid
 sequenceDiagram
-    participant UI as "MainWindow"
-    participant Service as "VideoClassifierService"
-    participant Cache as "TableCache"
+    participant UI as "MainWindow / TaskRunner"
+    participant Session as "ClassifierSession"
+    participant Probe as "analysis_probe + AnalysisStore"
     participant Prober as "prober + probe_parser"
     participant Eval as "VideoEvaluator"
-    participant FS as "file_manager"
 
-    UI->>Service: prepare_cache(force_keyframe)
-    Service->>FS: compute_dir_signature(root_dir)
-    alt 캐시 없음 또는 시그니처 불일치
-        Service->>Cache: TableCache.probe(root_dir, include_keyframe)
-        Cache->>Prober: probe_directory()
-    else 고속 분석 후 키프레임 추가 요청
-        Service->>Cache: update_keyframe(True)
-        Cache->>Prober: populate_keyframes()
+    UI->>Session: get_summary_report(ensure_keyframe)
+    Session->>Probe: probe_directory_with_store()
+    Probe->>Probe: 1~3단계 SQLite 조회 (위치 -> 파일명 -> 내용 지문)
+    alt 미적중 또는 키프레임 미측정
+        Probe->>Prober: probe_files() (병렬 ffprobe, 취소 감시)
+        Prober-->>Probe: video_props / video_location 저장
     end
-    UI->>Service: evaluate_all()
-    Service->>Eval: evaluate_batch(props, config, exception_rules)
+    Session->>Session: sync_designations()
+    Session->>Eval: evaluate_batch(props, config, rules, active_frames, encoded_evidence)
+    Eval-->>UI: SummaryReport -> VideoTableModel / BentoDashboard
 ```
 
-- **인메모리 실시간 튜닝**: 임계값, 예외 식 변경 시 `ffprobe` 재실행 없이 캐시된 `VideoProps`에 `VideoEvaluator.evaluate_batch()`만 재적용, GUI 실시간 재평가는 `evaluate_cached()`로 디스크 시그니처 조회 없이 캐시만 사용
-- **캐시 격리, 일관성**: `root_dir`별 독립 캐시/시그니처 유지, 분석 후 디렉터리 시그니처 갱신, 변경 감지 시 캐시 무효화
+- **4단계 캐시와 복원**: 볼륨 위치 -> 파일명 -> 내용 지문 순 재사용 후 미적중 파일만 `ffprobe` 실행. 시작 복원(`RestoreModeResolver`)은 `analyzed_dirs.json` 확인 뒤 앞 두 단계만 읽기 전용 조회합니다.
+- **실시간 재평가**: 기준/예외/직접 지정 변경 시 `ReportEvaluator`가 백그라운드에서 `cached_report_job()`으로 `ffprobe` 없이 `evaluate_batch()`만 재실행합니다.
 
-## 5. 외부 설정, 의존성, 검증 체계
+### 4.2. 화질 분석 및 전후 비교
 
-| 파일 / 디렉터리 | 용도 |
+```mermaid
+sequenceDiagram
+    participant UI as "FrameAnalysis / FrameCompare Controller"
+    participant FASvc as "FrameAnalysisService"
+    participant FAStore as "FrameAnalysisStore"
+    participant Runner as "analyze_frames"
+    participant FCSvc as "FrameCompareService"
+    participant View as "VideoPreviewWindow / FrameCompareView"
+
+    UI->>FASvc: 화질 분석 또는 여백 감지 배치
+    FASvc->>FAStore: 내용 키 + 버전 캐시 조회
+    alt 미적중
+        FASvc->>Runner: 1단계 9지점 키프레임 스캔 (spawn 풀 픽셀 판정)
+        opt 전체 화질 분석 (crop_only 아님)
+            Runner->>Runner: 2단계 1패스 split SSIM -> 3단계 VMAF (SSIM 대체)
+        end
+        FASvc->>FAStore: 건별 즉시 저장 (취소 시 완료분 보존)
+    end
+    FASvc-->>UI: 표 재평가 (활성 화면, 축소 후보, 측정 지표)
+
+    UI->>FCSvc: 전후 비교 (인코딩 결과 또는 축소 왕복)
+    FCSvc-->>View: PyAV 메모리 디코더 (회전/미지원 시 FFmpeg BMP) -> OpenGL 셰이더 캔버스
+```
+
+- **GIL 격리와 단일 창 왕복**: 픽셀 여백 판정(`frame_scan.py`, `frame_margins.py`)은 배치 수명 `spawn` 프로세스 풀로 분리합니다. 미리 보기와 비교 창은 시점/재생/배속/음량/배경을 이어받으며 100% 이상 확대는 `frame_compare_gl.py` 셰이더로 그립니다.
+
+### 4.3. 직접 인코딩, 정밀 결정, 사후 게이트, 이력
+
+```mermaid
+sequenceDiagram
+    participant UI as "EncodeCoordinator / EncodeProgressWindow"
+    participant Runner as "EncodeRunner"
+    participant Hist as "EncodeHistory / EncodeOutputHistory"
+    participant Stage as "run_quality_stage / PreciseQualityTuner"
+    participant Proc as "EncodeProcess (FFmpeg)"
+    participant Gate as "tag_io + encode_gate + encode_placement"
+
+    UI->>Hist: create_batch() 또는 prepare_resume()
+    UI->>Runner: 배치 시작 또는 이어서 인코딩
+    Runner->>Stage: 정밀 결정 / 축소 비교 / 샘플 크기 예측
+    alt 본 인코딩 진행
+        Runner->>Proc: build_encode_plan() + build_ffmpeg_args() -> .part
+        Proc-->>UI: 0.5초 진행 이벤트 (EarlyStopWatch 감시)
+        Runner->>Gate: write_result_tags() -> judge_result()
+        alt 게이트 통과
+            Runner->>Gate: place_result() (잠금 시 replace_pending)
+            Runner->>Hist: 완료 지문/태그 이력 및 진행 시계열 기록
+        else 실패 또는 폐기
+            Runner->>Hist: 사유와 결정 기록 저장 (.part 정리, 원본 보존)
+        end
+    end
+```
+
+- `ResultPathClaims`(경로 예약), `PauseControl`(일시중지/장시간 안내), `power_state.prevent_sleep`(절전 방지)이 함께 동작하며, 원본 잠금 시 `.part`와 원본을 보존한 채 `replace_pending`으로 재시도합니다.
+
+---
+
+## 5. 데이터 저장소와 UI 상태 저장
+
+### 5.1. 로컬 저장소(`data/`)
+
+런타임 데이터는 `data/` 아래에 포터블로 보관하며 커밋 금지 대상입니다(`verify_hygiene.py`).
+
+| 경로 | 용도 | 주요 모듈 |
+| --- | --- | --- |
+| `data/config.json` | 코어 설정 70개(`ClassifierConfig`)와 UI 상태(`UiState`) JSONC | [app_state.py](src/core/settings/app_state.py), [state_codec.py](src/core/settings/state_codec.py) |
+| `data/rootdir.txt` | 작업 비디오 폴더 목록(다중 경로) | [paths.py](src/core/paths.py) |
+| `data/video_cache.sqlite3` | 프로빙/지정/화질/정밀 결정/인코딩 18개 테이블 DB | [analysis_store.py](src/service/analysis_store.py), [frame_analysis_store.py](src/service/frame_analysis_store.py), [encode_history.py](src/service/encode/encode_history.py) |
+| `data/analyzed_dirs.json` | 분석 완료 폴더의 볼륨/상대 경로/하위 폴더 기록 | [analyzed_dirs.py](src/service/analyzed_dirs.py) |
+| `data/analysis_timing.json` | 모드별 항목당 소요 최근 10회 이력(예상 분석 시간 추정) | [analysis_timing.py](src/service/analysis_timing.py) |
+| `data/logs/` | `app.log`, `dev.log`, `encode_trace.log`, `breadcrumbs.log`, 세션/네이티브 로그, `crash_*`, `diagnostic_*.zip` | [logging_setup.py](src/core/logging_setup.py), [paths.py](src/core/diagnostics/paths.py), [dev_report.py](src/core/diagnostics/dev_report.py) |
+
+### 5.2. `data/video_cache.sqlite3` 18개 테이블
+
+캐시와 사용자 지정/이력을 분리해 캐시 비우기나 스키마 재생성이 지정과 이력을 지우지 않게 합니다(정리는 [data_cleanup_service.py](src/service/data_cleanup_service.py)).
+
+| 영역 | 테이블 (총 18개) | 키와 보존 성격 | 소유 모듈 |
+| --- | --- | --- | --- |
+| 프로빙 캐시 (3) | `video_props`, `video_props_legacy`, `video_location` | 내용 키(크기, 지문), 옛 파일명 키, 볼륨 위치 키 | [analysis_store_schema.py](src/service/analysis_store_schema.py) |
+| 작업 기록/지정 (3) | `manual_target`, `manual_scale_algorithm`, `table_selection` | 폴더 키 + 파일명(+ 내용 키 이관). 캐시와 독립 보존 | [analysis_work_records.py](src/service/analysis_work_records.py) |
+| 화질 분석 (6) | `frame_analysis_cache`, `frame_analysis_cache_legacy`, `frame_analysis_vr_override`, `frame_analysis_crop_exclude`, `frame_analysis_manual_active_frame`, `frame_analysis_crop_review_ack` | 측정 캐시는 내용 키, 지정 4종은 경로 + 내용 키/식별 검증 | [frame_analysis_schema.py](src/service/frame_analysis_schema.py) |
+| 정밀 결정 (1) | `sample_tuner_cache` | 원본 내용 키, 인코더, 품질값, 계획 해시, 목표, 판 번호 | [sample_tuner_cache.py](src/service/sample_tuner_cache.py) |
+| 인코딩 배치 (3) | `encode_batch`, `encode_item`, `encode_progress` | 배치/항목 상태, 결정 기록, 진행 시계열(동반 삭제) | [encode_history.py](src/service/encode/encode_history.py) |
+| 완료 이력 (2) | `encode_output`, `encode_tag_name_history` | 완료 결과 내용 지문과 태그 이름 이력(재처리 방지) | [encode_output_history.py](src/service/encode/encode_output_history.py) |
+
+### 5.3. UI 상태 저장 범위와 복원 순서
+
+복원 순서: **창 배치(`restore_window_ui_state`) -> 표 데이터 반영(선택 행 예약) -> 맨 위 영상/가로 스크롤/포커스 행**.
+
+| 구분 | 저장 | 위치 | 비고 |
+| --- | --- | --- | --- |
+| 창 크기/위치/최대화, 상단 접힘, 열 프리셋/배치 | 예 | `config.json` (`ui.layout`) | 창 생성 직후 복원 |
+| 검색어, 열 필터, 정렬, 행 묶기/접힘, 예외 규칙 | 예 | `config.json` (`ui.filters`, `ui`) | 위젯 동기화/표 반영 때 |
+| 맨 위 영상/행, 가로 스크롤, 포커스 행 | 예 | `config.json` (`ui.layout`) | 표 재구성마다 복원 |
+| 폴더별 표 선택 행 | 예 | `video_cache.sqlite3` (`table_selection`) | 표 반영 전 예약 |
+| 테마, 분석 모드, 하위 폴더, 좁게 보기, 단축키, 최근 폴더 | 예 | `config.json`, `rootdir.txt` | 초기화 및 시작 경로 결정 |
+| 미리 보기/비교 옵션(음량, 배속, 전체화면, 항상 위, 배경, 테두리, 정보 표시, 확대 방식, 상단 바 접힘) | 예 | `config.json` (`ui`, `ui.preview_info`) | 미리 보기/비교 창 생성 때 |
+| 미리 보기 창 위치(960x540), 작업 기록 창(760x520), FFmpeg 명령 기록(2000건), 표 글꼴 | 아니요 | 메모리/고정값 | 오프스크린/탭/테마 일관성 |
+
+---
+
+## 6. 검증 게이트와 개발 도구
+
+상세 옵션과 구현은 각 스크립트 독스트링에 위임합니다.
+
+| 경로 | 역할 |
 | --- | --- |
-| `data/config.json` | 화질 배수, 코덱 가중치, 분당 절약 기준, 목표 인코딩 방식, 화질 분석 방식, 크기 조절 방식, 최대 해상도 기준, 검은 여백 잘라내기, 구형 코덱 호환 옵션, 기준 배속, 품질값 정밀 결정 적용 범위, 정밀 결정 제한 시간, 공통 표 서식, 열 너비, 개발자 모드 등 70개 세부 설정과 UI 상태(예외, 필터, 스캔 모드, 테마, 창/헤더 배치, 최근 폴더) 통합 포터블 저장 파일(`.gitignore` 제외 대상) |
-| `data/rootdir.txt` | GUI 작업 비디오 폴더 목록 저장 파일(한 줄에 한 폴더, 세미콜론 구분 허용, 안내 주석 포함) |
-| `data/analyzed_dirs.json` | 분석이 끝난 폴더 기록(볼륨 식별자, 볼륨 기준 상대 경로, 하위 폴더 포함 여부). 시작과 폴더 전환 시 이전 분석 결과 자동 복원 대상 판정 |
-| [requirements.txt](requirements.txt) | 앱(GUI) 의존성 (`PyQt6`) |
-| [requirements-dev.txt](requirements-dev.txt) | 정적 검증, 개발 도구 (`-r requirements.txt` + `ruff`, `basedpyright`, `coverage`) |
-| [pyproject.toml](pyproject.toml) | Ruff, BasedPyright `strict` 설정 |
-| [scripts/check.ps1](scripts/check.ps1) | 검사 진입점. 실행은 [check_runner.py](scripts/check_runner.py)에 위임 |
-| [scripts/check_runner.py](scripts/check_runner.py) | Ruff 안전 자동 수정(고친 파일 목록 출력) -> Ruff -> BasedPyright(`strict`) -> [verify_hygiene.py](scripts/verify_hygiene.py) -> 병렬 `unittest` 샤드 게이트(`tests/` 하위 모든 폴더의 테스트 모듈을 점 경로로 찾음, 샤드 수는 논리 코어 수 기준, 배분은 이전 실행의 모듈별 시간을 `timings.json`에 남겨 사용, 샤드마다 `src` 줄 실행을 커버리지로 기록) -> 모든 샤드가 통과하면 커버리지를 `video-scripts-check/coverage/.coverage`로 합쳐 [verify_test_coverage.py](scripts/verify_test_coverage.py) 실행("이미 검증됨" 경로에서도 진행률 줄을 출력). 샤드가 실패하면 실패한 테스트 id(샤드 요약의 실패 수와 파싱한 id 수가 다르거나 픽스처/임포트 실패 줄이 섞이거나 강제 종료처럼 출력이 불완전하면 그 샤드의 모듈 목록)를 한 번만 재실행해, 모두 통과하면 간헐 실패로 보고 경고 블록을 출력하며 커버리지까지 마저 검사해 통과 처리(테스트만 재실행, 모듈 전체 재실행 통과는 장부에 확정하지 않음, `--no-retry`는 재실행 안 함). 샤드별 제한 시간(faulthandler 스택 기록)과 실패 원인 요약, 전체 로그는 Git 공용 디렉터리 아래 `video-scripts-check/last.log`에 매 실행 덮어써 저장. 실패 시 `failure-<시각>.log`를 따로 남기고 최근 것만 보존하며, 실패한 테스트는 [flaky_ledger.py](scripts/flaky_ledger.py)의 간헐 실패 장부(`flaky-ledger.jsonl`, 재실행으로 통과하면 바로 확정, 같은 트리가 다음 실행에서 통과해도 확정해 알림, `check_runner.py . --flaky-report`로 집계)에 쌓음. [flaky_repeat.py](scripts/flaky_repeat.py)는 테스트 모듈을 CPU 부하와 함께 반복 실행해 간헐 실패를 재현. 자동 수정 뒤 작업 트리 지문(임시 인덱스의 트리 해시)과 환경 지문(Python 버전, `.venv` 패키지 이름과 버전)이 같은 검증 기록(`verified/`, 최근 몇 개 보존)이 있으면 "이미 검증됨"만 출력하고 끝냄. 전체 검사가 스킵 없이 통과했을 때만 기록(재실행으로 실패를 푼 경우도 통과로 기록). `--force`(`check.ps1 -Force`)는 기록을 무시하고 전체 검사. 실행 끝에 열린 확정 백로그가 임계값(기본 5개) 이상이면 정리 루틴 안내 한 줄을 덧붙임(종료 코드에는 영향 없음) |
-| [scripts/flaky_ledger.py](scripts/flaky_ledger.py) | 간헐 실패 장부(`flaky-ledger.jsonl`)의 사건 형식과 집계. `fail`(검사에서 실패한 테스트와 트리), `confirmed`(같은 트리 재실행 통과로 확정, 계기 `source`에 `auto-retry` 또는 빈 값), `resolved`(정리 루틴이 고친 기록과 `note`) 사건을 한 줄씩 덧붙임. 열린 확정은 확정이 있고 마지막 `fail`/`confirmed`보다 늦은 `resolved`가 없는 테스트이며, 그 뒤 실패나 확정이 오면 자동으로 다시 열림. `summarize`가 테스트별 횟수와 열림/정리 여부를 모아 `format_report`가 열린 확정, 미확정, 정리됨 개수로 나눠 보여 줌 |
-| [scripts/flaky_backlog.py](scripts/flaky_backlog.py) | 열린 확정 백로그 정리 도구. `check_runner`와 같은 `resolve_log_path`로 장부를 읽어 `list`는 관련 모듈(부모 패키지) 그룹별 실패/확정 횟수, 마지막 시각, 계기와 필요한 워커 수(그룹당 하나, 워커당 최대 25개)를 보여 주고, `brief --out <디렉터리>`는 그룹마다 테스트 id, 재현 줄(단독과 순서 의존 확인용 앞 모듈), 강화 규칙([flaky_worker_rules.md](scripts/flaky_worker_rules.md)), `allowed_paths` 제안을 담은 워커 브리프 파일을 씀(브리지를 부르지 않고 파일만 생성), `resolve <id...> --note`는 정리 사건을 덧붙임 |
-| [scripts/flaky_worker_rules.md](scripts/flaky_worker_rules.md) | 백로그 정리 워커 공통 강화 규칙 템플릿. 테스트 전용 수정, 불변식 약화 금지, 재현과 검증 절차, 커밋 규칙 |
-| [scripts/stall_native_dump.py](scripts/stall_native_dump.py) | 화면 멈춤 진단 수동 도구. 앱(개발자 모드)이 `VIDEO_SCRIPTS_STALL_BEAT_FILE` 파일을 하트비트마다 갱신하는 것을 별도 프로세스가 지켜보다가 0.5초 넘게 멈추면 `py-spy dump --nonblocking`(프로세스를 세우지 않음, `--native`는 선택)을 6번 떠서 덤프 폴더에 남김(GIL을 쥔 스레드가 `active+gil`로 표시됨) |
-| [scripts/verify_hygiene.py](scripts/verify_hygiene.py) | `data/`, `.rootdir`, 캐시 커밋 차단 및 로컬 경로, 사설 IP, `max_workers=` 하드코딩 탐지 |
-| [scripts/verify_module_size.py](scripts/verify_module_size.py) | 모듈 줄 수 소프트(500), 하드(1000) 상한 검사. 동결(`frozen`)과 화이트리스트(`exempt`) 예외는 `module_size_exceptions.json`에서 관리(`tests/tools/test_module_size.py`가 게이트로 실행) |
-| [scripts/verify_test_coverage.py](scripts/verify_test_coverage.py) | 모든 함수가 전체 테스트에서 한 번 이상 실행되는지 검사. 기존 미충족 항목(미실행 함수, 실행 여부가 불안정한 함수의 임시 보관소)은 `test_coverage_exceptions.json`에서 관리하고 새 항목은 실패, 해소된 항목도 남아 있으면 실패(`--write`는 해소 항목만 제거). 기준선 대비 남은 항목 수와 해소 비율을 매 실행 출력(`--progress`는 예외 파일만 읽어 그 줄만 출력) |
-| [scripts/sync_skills.py](scripts/sync_skills.py) | `.agents/skills` 원본과 `.claude/skills` 사본의 불일치 검사 및 `--write` 재생성 |
-| [scripts/hooks/pre-commit](scripts/hooks/pre-commit) | 공유 Git `pre-commit` 훅 (`git config core.hooksPath scripts/hooks`로 활성화) |
-| [AGENTS.md](AGENTS.md) | 아키텍처, 정적 검증, 테스트 격리, 주석, 위생 작업 규칙 |
-| [TERMINOLOGY.md](TERMINOLOGY.md) | 사용자 노출 용어 표준어, 폭별 표기 규칙, 표 열과 값 명세, 폐기 용어 목록 |
-| [.claude/skills/](.claude/skills/) | Claude Code용 스킬 사본 (`.agents/skills`에서 파생, [sync_skills.py](scripts/sync_skills.py)로 동기화) |
-| [.agents/skills/](.agents/skills/) | 작업별 에이전트 스킬 정의 원본 (`setting`, `test`, `sync`, `perf`, `refactor`, `gui-design`, `review`, `adhd-mode`, `commit`, `periodic-review`, `flaky-sweep`, `handoff-prompt`) |
-
-## 6. 메인 창 UI 상태 저장 범위
-
-`data/config.json`의 `ui`, `ui.filters`, `ui.layout`과 `video_cache.sqlite3`가 나눠 가지며, 시작 복원 순서는 창 배치(`restore_window_ui_state`) -> 표 데이터 반영 -> 맨 위 위치, 가로 스크롤, 포커스 행 순서임
-
-| 요소 | 저장 | 위치 | 복원 시점 | 위험 |
-| --- | --- | --- | --- | --- |
-| 창 크기, 위치, 최대화 | 예 | `layout.window_geometry`(Base64) | 창 생성 직후 `restoreGeometry` | 낮음 |
-| 표 열 순서, 폭, 표시 | 예 | `layout.table_header_state`, 프리셋별 `layout.column_preset_layouts` | 창 생성 직후 | 낮음 |
-| 활성 열 프리셋 | 예 | `layout.column_preset` | 창 생성 직후 | 낮음 |
-| 헤더 정렬 표시 | 부분 | `filters.sort_keys`(화살표는 주 정렬만) | 표 상태 적용 때 | 낮음 |
-| 분할 막대 크기 | 해당 없음 | 메인 창에 `QSplitter` 없음(상단 접힘만) | - | - |
-| 상단 영역 접힘 | 예 | `layout.top_area_collapsed` | 창 생성 직후 | 낮음 |
-| 필터 바 검색어, 예외 규칙 칩 | 예 | `filters.search`, `ui.exception_tokens`, `ui.disabled_exception_tokens` | 위젯 동기화 때 | 낮음 |
-| 열별 필터 조건 | 예 | `filters.columns` | 표 상태 적용 때 | 낮음 |
-| 행 묶기와 접힌 그룹 | 예 | `filters.group_by`, `filters.collapsed_groups` | 표 데이터 반영 때 | 낮음 |
-| 세로 스크롤, 맨 위 영상 | 예 | `layout.table_top_filename`, `layout.table_top_row` | 표 데이터 반영 뒤 재구성마다 | 낮음 |
-| 가로 스크롤 위치 | 예 | `layout.table_left_scroll` | 표 데이터 반영 뒤, 열 폭으로 범위가 생기면 | 낮음 |
-| 포커스 행 | 예 | `layout.table_current_filename` | 표 데이터 반영 뒤(선택, 키보드 포커스는 건드리지 않음) | 낮음 |
-| 선택 행 | 작업 폴더별 예 | `video_cache.sqlite3` 표 선택 기억 | 표 데이터 반영 전 예약 | 낮음 |
-| 테마 | 예 | `ui.theme_mode` | 테마 관리자 초기화 때 | 낮음 |
-| 최근 작업 폴더 | 예 | `paths.recent_dirs`, `data/rootdir.txt` | 시작 경로 결정 때 | 낮음 |
-| 표 좁게 보기(밀도) | 예 | `ui.compact_table` | 표 표시 조율자 초기화 때 | 낮음 |
-| 표 글꼴 크기 | 아니요 | 시스템 글꼴 사용 | - | 권장하지 않음(테마 기준과 충돌) |
-| 미리 보기 창 위치, 크기 | 아니요 | 고정 크기(960x540)와 작업 표시줄 기준 배치 | - | 권장하지 않음(멀티 모니터 오프스크린 위험) |
-| 미리 보기 음량, 음소거, 배속, 정보 표시, 항상 위 | 예 | `ui.preview_*`, `ui.preview_info` | 미리 보기 창을 만들 때 | 낮음 |
-| 미리 보기 전체 화면 | 예 | `ui.preview_fullscreen` | 미리 보기 창을 만들 때 | 낮음 |
-| 작업 기록 창 크기, 위치, 탭 | 아니요 | 매번 760x520 고정, 탭은 열 때 인수로 지정 | - | 권장하지 않음(용도별 탭 지정이 우선) |
-| FFmpeg 명령 기록 창 필터/검색 | 아니요 | 실행 중 메모리 | - | 권장하지 않음(세션 한정 정보) |
-| 요약 대시보드 | 해당 없음 | 독립 도크 없음(상단 영역 카드) | - | - |
-
-
+| [requirements.txt](requirements.txt), [requirements-dev.txt](requirements-dev.txt) | 앱 의존성(`PyQt6`, `psutil`, `av`) 및 개발 도구(`ruff`, `basedpyright`, `coverage`) |
+| [pyproject.toml](pyproject.toml) | Ruff, BasedPyright `strict` 설정(`.vscode/settings.json` 동기화) |
+| [scripts/check.ps1](scripts/check.ps1), [scripts/check_runner.py](scripts/check_runner.py) | 통합 검증(Ruff 자동 수정/린트 -> BasedPyright -> 위생 -> 병렬 `unittest`/커버리지 -> 트리 해시 기록/재시도) |
+| [scripts/verify_hygiene.py](scripts/verify_hygiene.py) | 금지 파일 차단 및 로컬 경로/사설 IP/`max_workers` 탐지 |
+| [scripts/verify_module_size.py](scripts/verify_module_size.py), [scripts/verify_test_coverage.py](scripts/verify_test_coverage.py) | 모듈 줄 수(500/1000) 및 `src/` 전 함수 실행 커버리지 검사(예외 JSON 관리) |
+| [tests/tools/test_architecture.py](tests/tools/test_architecture.py), [tests/tools/test_metadata_sync.py](tests/tools/test_metadata_sync.py) | 3계층/패키지/PyQt6 격리 및 문서 경로/링크/용어/설정/단축키/예외 AST/스킬/표 패딩 검증 |
+| [scripts/hooks/pre-commit](scripts/hooks/pre-commit), [scripts/hooks/command_guard.py](scripts/hooks/command_guard.py) | 공유 Git `pre-commit` 훅 및 금지 셸 패턴 가드 |
+| [scripts/flaky_ledger.py](scripts/flaky_ledger.py), [scripts/flaky_backlog.py](scripts/flaky_backlog.py), [scripts/flaky_repeat.py](scripts/flaky_repeat.py), [scripts/flaky_worker_rules.md](scripts/flaky_worker_rules.md) | 간헐 실패 장부, 백로그 브리프 생성, CPU 부하 반복 재현 |
+| [scripts/stall_native_dump.py](scripts/stall_native_dump.py), `scripts/measure_*.py`, [scripts/verify_frame_analysis_synthetic.py](scripts/verify_frame_analysis_synthetic.py) | 멈춤 `py-spy` 덤프 및 합성 `lavfi` 수동 측정 도구 |
+| [AGENTS.md](AGENTS.md), [REVIEW.md](REVIEW.md), [TERMINOLOGY.md](TERMINOLOGY.md), [README.md](README.md), [docs/USER_GUIDE.md](docs/USER_GUIDE.md), [TODO.md](TODO.md), [docs/QA_CHECKLIST.md](docs/QA_CHECKLIST.md) | 작업/검토 규칙, 용어 표준, 개요/사용 가이드, 로드맵/실기 체크리스트 |
+| [.agents/skills/](.agents/skills/), [.claude/skills/](.claude/skills/), [scripts/sync_skills.py](scripts/sync_skills.py) | 에이전트 스킬 원본(`setting`, `test`, `sync`, `perf`, `refactor`, `gui-design`, `review`, `adhd-mode`, `commit`, `periodic-review`, `flaky-sweep`, `handoff-prompt`)과 사본 동기화 |

@@ -354,6 +354,7 @@ src/
 
 - **0단계 완료**(`0-3b` 제외): `0-0` 리뷰 기록과 high/medium 수정 병합, `test_metadata_sync.py` 수동 심볼 강제 해제, `verify_test_coverage.py` 전 함수 커버리지 유지 + `modules_without_test` 폐지 + `baseline_total` 재산정, CUI/노트북(`src/cui/`, `src/classifier.py`, `CuiConfig`, `build_console_card`, 노트북 템플릿, `requirements.txt` `tabulate`) 제거 및 GUI 테스트 `ClassifierSession` 이관/`test_e2e_session.py` 이관/구 `"cui"` 무시 회귀 테스트와 순수 3계층 `test_architecture.py` 통과, `ARCHITECTURE.md` 6절 30KB 이하 지도화, `README.md` 20KB 이하 + `docs/QA_CHECKLIST.md` 분리 완료, `AGENTS.md`/`REVIEW.md` 갱신, `verify_module_size.py` 파편/미참조 경고 + `INDEX-PLAN` 일치 + 문서 크기/벽돌 줄 경고 + `check_meta_reminders.py` 작동(`check_runner.py` 1000줄 상한 유지).
 - **`0-3b` 완료**: `docs/terminology/` 도메인 분리, 승인 용어 유실 0건, 새 경로가 검사 대상에 포함.
+- **1차 체크포인트 선결정(2026-12-14 사용자)**: `2-1a`, `2-1b` 병합 뒤 `encode-history` 1단계보다 대청소 3단계를 먼저 착수함
 - **`0-4a`~`0-4b` 완료**: `refactor` 원본과 사본에서 `frozen` 의존을 없애고, 최초 소프트 경고 결과와 이후 추가 경고의 검토 기준을 기록한다.
 - **1단계 완료**: `gui/dialogs/` 15개 이하(11개), `gui/preview -> gui/dialogs` 임포트 0건, `service/` 직속 15개 이하(14개), 오배치 파일 이동 완료, `gui/controllers/` 순환 없음, 신설 패키지 `__init__.py` 무재수출 유지.
 - **2단계 완료**: `encode_progress_window.py`, `encode_summary_view.py`, `encode_service.py`의 OOP 지표 감소와 후속 기능을 덧댈 여유 확인(800줄 안팎 참고), `2-2`의 상태 수명과 파일 보존 조건 검증, 세 작업의 병합 확인.

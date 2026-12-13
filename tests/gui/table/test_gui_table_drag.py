@@ -3,6 +3,8 @@
 import os
 import tempfile
 import unittest
+from collections.abc import Generator
+from contextlib import contextmanager
 from unittest.mock import patch
 
 from PyQt6.QtCore import QEvent, QItemSelectionModel, QMimeData, QPoint, Qt, QUrl
@@ -50,6 +52,21 @@ def _send_mouse(
     QApplication.sendEvent(target, ev)
 
 
+@contextmanager
+def _capture_drag_exec() -> Generator[list[tuple[Qt.DropAction, bool, list[str]]]]:
+    """드래그 실행을 가로채 허용 동작, 픽스맵 유무, 끌린 로컬 경로를 기록"""
+    captured: list[tuple[Qt.DropAction, bool, list[str]]] = []
+
+    def fake_exec(drag_self: QDrag, actions: Qt.DropAction) -> Qt.DropAction:
+        mime = drag_self.mimeData()
+        urls = [os.path.normpath(u.toLocalFile()) for u in mime.urls()] if mime is not None else []
+        captured.append((actions, drag_self.pixmap().isNull(), urls))
+        return Qt.DropAction.CopyAction
+
+    with patch.object(QDrag, "exec", fake_exec):
+        yield captured
+
+
 class TestTableExternalDrag(GuiTestCase):
     """테이블 행 선택 후 외부 파일 드래그 MIME 생성, 배지 픽스맵, 선택 유지, 창 재동기화를 검증"""
 
@@ -61,15 +78,8 @@ class TestTableExternalDrag(GuiTestCase):
         """외부 드래그는 별도 드래그 픽스맵 창을 띄우지 않고 CopyAction만 허용해 실행됨을 검증"""
         view = VideoTableView()
         self.addCleanup(view.close)
-        captured: list[tuple[Qt.DropAction, bool, list[str]]] = []
 
-        def fake_exec(drag_self: QDrag, actions: Qt.DropAction) -> Qt.DropAction:
-            mime = drag_self.mimeData()
-            urls = [os.path.normpath(u.toLocalFile()) for u in mime.urls()] if mime is not None else []
-            captured.append((actions, drag_self.pixmap().isNull(), urls))
-            return Qt.DropAction.CopyAction
-
-        with patch.object(QDrag, "exec", fake_exec):
+        with _capture_drag_exec() as captured:
             result = start_table_file_drag(view, ["C:/v/alpha.mp4", "C:/v/beta.mp4"])
 
         self.assertEqual(result, Qt.DropAction.CopyAction)
@@ -112,15 +122,10 @@ class TestTableExternalDrag(GuiTestCase):
             row0_center = view.visualRect(view.group_model.index(0, 0)).center()
             drag_end = row0_center + QPoint(QApplication.startDragDistance() + 8, 4)
 
-            dragged_batches: list[list[str]] = []
             finished_signals: list[list[object]] = []
             view.external_drag_finished.connect(finished_signals.append)
 
-            with patch(
-                "src.gui.table.video_table_view.start_table_file_drag",
-                side_effect=lambda _w, batch: dragged_batches.append(list(batch))
-                or Qt.DropAction.CopyAction,
-            ):
+            with _capture_drag_exec() as captured:
                 view.mousePressEvent(
                     _mouse_event(QEvent.Type.MouseButtonPress, row0_center)
                 )
@@ -128,6 +133,7 @@ class TestTableExternalDrag(GuiTestCase):
                     _mouse_event(QEvent.Type.MouseMove, drag_end)
                 )
 
+            dragged_batches = [urls for _actions, _null_pixmap, urls in captured]
             self.assertEqual(dragged_batches, [paths])
             self.assertEqual(finished_signals, [paths])
 
@@ -166,15 +172,11 @@ class TestTableExternalDrag(GuiTestCase):
 
             p0 = view.visualRect(view.group_model.index(0, 0)).center()
             drag_end = p0 + QPoint(QApplication.startDragDistance() + 8, 2)
-            dragged: list[list[str]] = []
-            with patch(
-                "src.gui.table.video_table_view.start_table_file_drag",
-                side_effect=lambda _w, batch: dragged.append(list(batch)) or Qt.DropAction.CopyAction,
-            ):
+            with _capture_drag_exec() as captured:
                 view.mousePressEvent(_mouse_event(QEvent.Type.MouseButtonPress, p0))
                 self.assertEqual(view.get_selected_filenames(), {"one.mp4"})
                 view.mouseMoveEvent(_mouse_event(QEvent.Type.MouseMove, drag_end))
-            self.assertEqual(dragged, [[p0_path]])
+            self.assertEqual([urls for _actions, _null_pixmap, urls in captured], [[p0_path]])
 
     def test_dragging_unselected_row_when_other_selected_switches_and_starts_external_drag(self) -> None:
         """다른 행이 선택된 상태에서 선택 안 된 행을 눌러 끌면 기존 선택을 비우고 그 행만 즉시 외부 드래그함을 검증"""
@@ -200,15 +202,11 @@ class TestTableExternalDrag(GuiTestCase):
             view.select_filenames({"two.mp4"})
             p0 = view.visualRect(view.group_model.index(0, 0)).center()
             drag_end = p0 + QPoint(QApplication.startDragDistance() + 8, 2)
-            dragged: list[list[str]] = []
-            with patch(
-                "src.gui.table.video_table_view.start_table_file_drag",
-                side_effect=lambda _w, batch: dragged.append(list(batch)) or Qt.DropAction.CopyAction,
-            ):
+            with _capture_drag_exec() as captured:
                 view.mousePressEvent(_mouse_event(QEvent.Type.MouseButtonPress, p0))
                 self.assertEqual(view.get_selected_filenames(), {"one.mp4"})
                 view.mouseMoveEvent(_mouse_event(QEvent.Type.MouseMove, drag_end))
-            self.assertEqual(dragged, [[p0_path]])
+            self.assertEqual([urls for _actions, _null_pixmap, urls in captured], [[p0_path]])
 
     def test_empty_area_click_clears_selection_without_drag(self) -> None:
         """테이블 안 빈 여백을 클릭하면 선택이 해제되고 드래그는 시작되지 않음을 검증"""
@@ -232,10 +230,10 @@ class TestTableExternalDrag(GuiTestCase):
             empty_pt = QPoint(80, 300)
 
             view.selectAll()
-            with patch("src.gui.table.video_table_view.start_table_file_drag") as drag_mock:
+            with _capture_drag_exec() as captured:
                 _send_mouse(vp, QEvent.Type.MouseButtonPress, empty_pt)
                 _send_mouse(vp, QEvent.Type.MouseButtonRelease, empty_pt, Qt.MouseButton.NoButton)
-            drag_mock.assert_not_called()
+            self.assertEqual(captured, [])
             self.assertEqual(view.get_selected_filenames(), set())
 
     def test_restore_previous_selection_recovers_lost_multi_selection_separately_from_undo(self) -> None:
@@ -405,7 +403,7 @@ class TestTableExternalDrag(GuiTestCase):
 
             p0 = view.visualRect(view.group_model.index(0, 0)).center()
             p2 = view.visualRect(view.group_model.index(2, 0)).center()
-            with patch("src.gui.table.video_table_view.start_table_file_drag") as drag_mock:
+            with _capture_drag_exec() as captured:
                 view.mousePressEvent(
                     _mouse_event(QEvent.Type.MouseButtonPress, p0, modifiers=Qt.KeyboardModifier.ShiftModifier)
                 )
@@ -420,7 +418,7 @@ class TestTableExternalDrag(GuiTestCase):
                         modifiers=Qt.KeyboardModifier.ShiftModifier,
                     )
                 )
-            drag_mock.assert_not_called()
+            self.assertEqual(captured, [])
 
     def test_dragging_middle_row_after_range_and_disjoint_selection_keeps_all_selected(self) -> None:
         """범위 선택이나 비연속 선택 뒤 가운데 행을 잡아 소거리 이동을 거쳐 끌어도 전체 선택이 잘리지 않음을 검증"""
@@ -445,12 +443,7 @@ class TestTableExternalDrag(GuiTestCase):
             def row_center(row: int) -> QPoint:
                 return view.visualRect(view.group_model.index(row, 0)).center()
 
-            dragged: list[list[str]] = []
-            with patch(
-                "src.gui.table.video_table_view.start_table_file_drag",
-                side_effect=lambda _w, batch: dragged.append([os.path.basename(p) for p in batch])
-                or Qt.DropAction.CopyAction,
-            ):
+            with _capture_drag_exec() as captured:
                 # 1) 1번 행 클릭 후 2번~8번 범위 드래그 선택(1..8) 대신 전체 선택 상태에서 2번 행 끌기
                 _send_mouse(vp, QEvent.Type.MouseButtonPress, row_center(0))
                 _send_mouse(vp, QEvent.Type.MouseButtonRelease, row_center(0), Qt.MouseButton.NoButton)
@@ -465,7 +458,9 @@ class TestTableExternalDrag(GuiTestCase):
                     QEvent.Type.MouseMove,
                     row_center(1) + QPoint(QApplication.startDragDistance() + 8, 0),
                 )
-                self.assertEqual(dragged[-1], names)
+                self.assertEqual(
+                    [os.path.basename(path) for path in captured[-1][2]], names
+                )
                 # 드래그 후 5번 행 클릭 시 이전 앵커(1번)로 범위 선택되지 않고 5번만 선택
                 _send_mouse(vp, QEvent.Type.MouseButtonPress, row_center(4))
                 _send_mouse(vp, QEvent.Type.MouseButtonRelease, row_center(4), Qt.MouseButton.NoButton)
@@ -491,7 +486,10 @@ class TestTableExternalDrag(GuiTestCase):
                     QEvent.Type.MouseMove,
                     row_center(2) + QPoint(QApplication.startDragDistance() + 8, 0),
                 )
-                self.assertEqual(dragged[-1], ["1.mp4", "3.mp4", "6.mp4", "8.mp4"])
+                self.assertEqual(
+                    [os.path.basename(path) for path in captured[-1][2]],
+                    ["1.mp4", "3.mp4", "6.mp4", "8.mp4"],
+                )
 
     def test_main_window_ignores_internal_drag_and_plans_external_resync(self) -> None:
         """내부 테이블에서 시작한 드래그는 메인 창 폴더 드롭 오버레이를 켜지 않으며, 외부 개명 시 기존 키프레임 모드로 재동기화를 계획함을 검증"""

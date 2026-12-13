@@ -260,9 +260,8 @@ class CurrentVideoSignalTests(unittest.TestCase):
     def setUp(self) -> None:
         self.view = VideoTableView()
         self.addCleanup(self.view.close)
-        self.view.table_model.set_data_source(
-            [_eval("a.mp4"), _eval("b.mp4")], root_dir="C:/work"
-        )
+        self.evals = [_eval("a.mp4"), _eval("b.mp4")]
+        self.view.table_model.set_data_source(self.evals, root_dir="C:/work")
 
     def _select_row_of(self, filename: str) -> None:
         for row in range(self.view.group_model.rowCount()):
@@ -284,9 +283,8 @@ class CurrentVideoSignalTests(unittest.TestCase):
         self._select_row_of("b.mp4")
         emitted: list[int] = []
         self.view.current_video_changed.connect(lambda: emitted.append(1))
-        keeper = self.view._selection_keeper
-        keeper.capture()
-        keeper.restore()
+        self.view.table_model.set_data_source(list(self.evals), root_dir="C:/work")
+        _APP.processEvents()
         self.assertEqual(emitted, [])
         self.assertEqual(self.view.get_selected_filenames(), {"b.mp4"})
 

@@ -2,6 +2,7 @@
 
 import os
 import unittest
+from unittest.mock import patch
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont, QFontMetrics
@@ -14,7 +15,7 @@ from src.gui.table.column_sizing import TextWidthCache, measure_column_content_w
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.video_table_view import VideoTableView
 from tests._factories import make_video
-from tests._gui_helpers import GuiTestCase, wait_until
+from tests._gui_helpers import GuiTestCase
 
 # 헤드리스 테스트 환경을 위한 오프스크린 설정
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -101,40 +102,42 @@ class TestDeferredColumnWidths(GuiTestCase):
     """재설정 직후에는 열 폭 계산을 미루고 이벤트 루프에서 한 번 적용함을 검증"""
 
     def test_widths_apply_after_event_processing(self) -> None:
-        """데이터 반영 직후에는 계산이 예약 상태이고, 이벤트 처리 뒤에는 예약이 끝나 열 폭이 적용됨을 검증"""
+        """데이터 반영 직후에는 표시 값 조회가 없고, 이벤트 처리 뒤 내용 폭 계산이 표시 값을 읽음을 검증"""
         view = VideoTableView()
         view.resize(1200, 600)
         view.show()
         self.addCleanup(view.close)
-        view.table_model.set_data_source(_evaluations(_ROW_COUNT), root_dir="C:/work")
-        self.assertTrue(view._width_timer.isActive())
-        _APP.processEvents()
-        self.assertFalse(view._width_timer.isActive())
+        with patch.object(
+            view.table_model, "display_data", wraps=view.table_model.display_data
+        ) as display:
+            view.table_model.set_data_source(_evaluations(_ROW_COUNT), root_dir="C:/work")
+            self.assertEqual(display.call_count, 0)
+            _APP.processEvents()
+            self.assertGreater(display.call_count, 0)
         self.assertGreater(view.columnWidth(VideoTableModel.COL_OUT_BITRATE), 0)
 
 
 class TestHiddenColumnWidthSkipping(GuiTestCase):
-    """숨긴 열은 내용 폭을 재지 않고, 다시 표시하면 재측정을 예약함을 검증"""
+    """숨긴 열은 내용 폭을 재지 않고, 다시 표시하면 재측정함을 검증"""
 
     def test_hidden_columns_are_not_measured_but_unhiding_reschedules(self) -> None:
         view = VideoTableView()
         view.resize(1200, 600)
         view.show()
         self.addCleanup(view.close)
-        view.table_model.set_data_source(_evaluations(_ROW_COUNT), root_dir="C:/work")
-        self.assertTrue(
-            wait_until(lambda: not view._width_timer.isActive()),
-            "열 폭 계산 예약이 끝나지 않음",
-        )
         hidden = VideoTableModel.COL_FFMPEG_ARGS
-        self.assertTrue(view.isColumnHidden(hidden))
-        self.assertNotIn(hidden, view._content_widths)
-        view.setColumnHidden(hidden, False)
-        self.assertTrue(view._width_timer.isActive())
-        self.assertTrue(
-            wait_until(lambda: hidden in view._content_widths),
-            "다시 표시한 열의 내용 폭이 계산되지 않음",
-        )
+        with patch.object(
+            view.table_model, "display_data", wraps=view.table_model.display_data
+        ) as display:
+            view.table_model.set_data_source(_evaluations(_ROW_COUNT), root_dir="C:/work")
+            _APP.processEvents()
+            self.assertTrue(view.isColumnHidden(hidden))
+            self.assertFalse(any(call.args[1] == hidden for call in display.call_args_list))
+
+            display.reset_mock()
+            view.setColumnHidden(hidden, False)
+            _APP.processEvents()
+            self.assertTrue(any(call.args[1] == hidden for call in display.call_args_list))
         self.assertGreater(view.columnWidth(hidden), 0)
 
 

@@ -2,6 +2,7 @@
 
 import os
 import unittest
+from typing import Any
 from unittest.mock import patch
 
 from PyQt6.QtCore import QCoreApplication, QEvent, QPoint
@@ -59,20 +60,24 @@ class TableChildWidgetLifetimeTests(GuiTestCase):
         self.addCleanup(view.close)
         view.table_model.set_data_source([first], root_dir=root, config=ClassifierConfig())
         _APP.processEvents()
-        with patch(
-            "src.gui.table.video_table_view.EvaluationPathIndex",
-            wraps=table_actions.EvaluationPathIndex,
-        ) as builder:
+        original_init = table_actions.EvaluationPathIndex.__init__
+        builds: list[int] = []
+
+        def counting_init(index: Any, *args: Any) -> None:
+            builds.append(1)
+            original_init(index, *args)
+
+        with patch.object(table_actions.EvaluationPathIndex, "__init__", counting_init):
             self.assertIs(view.evaluation_at_path(os.path.join(root, "a.mp4")), first)
-            built = builder.call_count
+            built = len(builds)
             for _ in range(3):
                 self.assertIs(view.evaluation_at_path(os.path.join(root, "a.mp4")), first)
-            self.assertEqual(builder.call_count, built)
+            self.assertEqual(len(builds), built)
 
             view.table_model.set_data_source([second], root_dir=root, config=ClassifierConfig())
             _APP.processEvents()
             self.assertIs(view.evaluation_at_path(os.path.join(root, "b.mp4")), second)
-            self.assertEqual(builder.call_count, built + 1)
+            self.assertEqual(len(builds), built + 1)
 
     def test_context_menus_do_not_accumulate_after_repeated_opens(self) -> None:
         """헤더와 행 우클릭 메뉴를 여러 번 띄워도 표 뷰 아래 메뉴 수가 늘지 않는지 검증"""

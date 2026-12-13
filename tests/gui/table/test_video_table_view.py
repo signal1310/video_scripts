@@ -53,7 +53,7 @@ class VideoTableViewActionTests(GuiTestCase):
     def test_row_context_menu_forwards_the_clicked_row_and_targets(self) -> None:
         """행 우클릭이 클릭한 평가 결과와 선택 대상을 메뉴에 넘기는지 검증"""
         with mock.patch.object(module, "show_row_context_menu") as menu:
-            self.view._on_context_menu(self._row_center(0))
+            self.view.customContextMenuRequested.emit(self._row_center(0))
 
         menu.assert_called_once()
         view, _pos, clicked, targets, to_remove = menu.call_args.args
@@ -65,9 +65,9 @@ class VideoTableViewActionTests(GuiTestCase):
     def test_row_context_menu_ignores_empty_space_and_missing_root(self) -> None:
         """행이 없는 곳이나 작업 폴더가 없으면 메뉴를 열지 않는지 검증"""
         with mock.patch.object(module, "show_row_context_menu") as menu:
-            self.view._on_context_menu(QPoint(600, 400))
-            self.view._root_dir_provider = lambda: ""
-            self.view._on_context_menu(self._row_center(0))
+            self.view.customContextMenuRequested.emit(QPoint(600, 400))
+            self.root = ""
+            self.view.customContextMenuRequested.emit(self._row_center(0))
 
         menu.assert_not_called()
 
@@ -75,14 +75,14 @@ class VideoTableViewActionTests(GuiTestCase):
         """헤더 우클릭이 같은 뷰와 좌표로 열 메뉴에 전달되는지 검증"""
         pos = QPoint(40, 6)
         with mock.patch.object(module, "show_header_context_menu") as menu:
-            self.view._on_header_context_menu(pos)
+            self.view.filter_header.customContextMenuRequested.emit(pos)
 
         menu.assert_called_once_with(self.view, pos)
 
     def test_double_click_launches_the_row_video(self) -> None:
         """더블클릭이 그 행의 영상 실행을 요청하는지 검증"""
         with mock.patch.object(module, "launch_video_file", return_value=True) as launch:
-            self.view._on_double_clicked(self.view.group_model.index(0, 0))
+            self.view.doubleClicked.emit(self.view.group_model.index(0, 0))
 
         launch.assert_called_once()
         root_dir, ev = launch.call_args.args
@@ -94,7 +94,7 @@ class VideoTableViewActionTests(GuiTestCase):
         notices: list[str] = []
         self.view.file_notice.connect(notices.append)
         with mock.patch.object(module, "launch_video_file", return_value=False):
-            self.view._on_double_clicked(self.view.group_model.index(2, 0))
+            self.view.doubleClicked.emit(self.view.group_model.index(2, 0))
 
         self.assertEqual(notices, [MSG_MISSING_REFRESH])
 
@@ -155,7 +155,7 @@ class VideoTableViewActionTests(GuiTestCase):
 
     def test_reveal_selected_without_root_dir_returns_false(self) -> None:
         """작업 폴더가 없으면 탐색기 표시 없이 False를 돌려주는지 검증"""
-        self.view._root_dir_provider = lambda: ""
+        self.root = ""
         with mock.patch.object(module, "reveal_video_file") as reveal:
             self.assertFalse(self.view.reveal_selected())
 

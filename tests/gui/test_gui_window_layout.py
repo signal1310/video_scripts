@@ -533,10 +533,14 @@ class TestGUIWindowLayout(GuiWindowTestCase):
                 try:
                     mw2.show()
                     _APP.processEvents()
-                    self.assertFalse(mw2.table_view._user_resized_name_col)
+                    name_width_before = mw2.table_view.columnWidth(VideoTableModel.COL_NAME)
 
                     mw2.resize(1520, 760)
                     _APP.processEvents()
+                    self.assertGreater(
+                        mw2.table_view.columnWidth(VideoTableModel.COL_NAME),
+                        name_width_before,
+                    )
                     vp = mw2.table_view.viewport()
                     assert vp is not None
                     visible_total_w = sum(

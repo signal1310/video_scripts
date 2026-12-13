@@ -22,6 +22,7 @@ from src.gui.table.column_presets import apply_preset_default
 from src.gui.table.column_sizing import DEFAULT_COL_ORDER
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.video_table_view import VideoTableView
+from tests._factories import make_eval, make_video
 from tests._gui_helpers import GuiTestCase
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -126,7 +127,7 @@ class ColumnLayoutApplyTests(GuiTestCase):
             self.assertEqual(decoded[cid].width, NO_STORED_WIDTH)
 
     def test_apply_without_widths_keeps_the_current_column_widths(self) -> None:
-        """폭을 빼고 적용하면 저장된 순서, 표시만 바뀌고 지금 열 폭은 그대로임을 검증"""
+        """폭을 빼고 적용한 뒤 데이터를 채워도 지금 열 폭을 내용 폭으로 줄이지 않음을 검증"""
         view = VideoTableView()
         view.setColumnWidth(VideoTableModel.COL_CODEC, 155)
         name_width = view.columnWidth(VideoTableModel.COL_NAME)
@@ -145,7 +146,11 @@ class ColumnLayoutApplyTests(GuiTestCase):
         self.assertEqual(view.columnWidth(VideoTableModel.COL_CODEC), 155)
         self.assertEqual(view.columnWidth(VideoTableModel.COL_NAME), name_width)
         # - 되돌린 폭은 사용자 조절 폭으로 간주해 내용 폭 재계산에서 줄이지 않음
-        self.assertIn(VideoTableModel.COL_CODEC, view._user_resized_cols)
+        view.table_model.set_data_source(
+            [make_eval(make_video(filename="clip.mp4"))], root_dir="C:/work"
+        )
+        _APP.processEvents()
+        self.assertEqual(view.columnWidth(VideoTableModel.COL_CODEC), 155)
 
     def test_apply_widths_only_changes_column_widths(self) -> None:
         """폭만 적용하면 지금 열 순서와 표시는 그대로이고 저장된 폭만 반영됨을 검증"""

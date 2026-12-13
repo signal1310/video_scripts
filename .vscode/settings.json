@@ -30,6 +30,10 @@
     "source.organizeImports.ruff": "explicit",
     "source.fixAll.ruff": "explicit"
   },
+  "[markdown]": {
+    "editor.formatOnSave": false
+  },
+  "markdown.extension.tableFormatter.enabled": false,
   "python-envs.pythonProjects": [
     {
       "path": ".",

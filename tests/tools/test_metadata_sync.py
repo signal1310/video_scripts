@@ -355,6 +355,8 @@ class TestMetadataSync(unittest.TestCase):
         overrides = vscode_settings.get("python.analysis.diagnosticSeverityOverrides", {})
         self.assertEqual(overrides.get("reportImportCycles"), "error")
         self.assertEqual(overrides.get("reportMissingParameterType"), "error")
+        self.assertIs(vscode_settings.get("[markdown]", {}).get("editor.formatOnSave"), False)
+        self.assertIs(vscode_settings.get("markdown.extension.tableFormatter.enabled"), False)
 
     def test_shared_pre_commit_hook_enforces_gates(self) -> None:
         """공유 pre-commit 훅이 린트, 타입, 위생, 메타 동기화 게이트를 모두 호출하는지 검증"""
@@ -440,6 +442,43 @@ class TestMetadataSync(unittest.TestCase):
     def test_claude_skills_mirror_matches_agents_skills(self) -> None:
         """`.claude/skills` 사본이 `.agents/skills` 원본과 일치하는지 검증"""
         self.assertEqual(find_skill_differences(_REPO_ROOT), [])
+
+    def test_markdown_tables_have_no_alignment_padding(self) -> None:
+        """모든 Markdown 표에 열 맞춤용 연속 공백과 4개 이상 대시가 없음을 검증"""
+        ignored_dirs = {".git", ".venv", ".ruff_cache", "__pycache__", "data", "_ref"}
+        fence_re = re.compile(r"^(`{3,}|~{3,})")
+        sep_re = re.compile(r"^\s*\|(?:[\s:]*-+[\s:]*\|)+\s*$")
+        pad_re = re.compile(r"\|\s{2,}[^|\s]|[^|\s]\s{2,}\||\|\s{3,}\|")
+        long_dash_re = re.compile(r"-{4,}")
+        offenders: list[str] = []
+
+        for md_path in sorted(_REPO_ROOT.rglob("*.md")):
+            if any(part in ignored_dirs for part in md_path.parts):
+                continue
+            in_fence = False
+            fence_char = ""
+            fence_len = 0
+            for line_no, line in enumerate(md_path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                stripped = line.lstrip()
+                fence_match = fence_re.match(stripped)
+                if fence_match is not None:
+                    marker = fence_match.group(1)
+                    if not in_fence:
+                        in_fence = True
+                        fence_char = marker[0]
+                        fence_len = len(marker)
+                    elif marker[0] == fence_char and len(marker) >= fence_len and not stripped[len(marker) :].strip():
+                        in_fence = False
+                    continue
+                if in_fence or not (stripped.startswith("|") and line.rstrip().endswith("|")):
+                    continue
+                if sep_re.match(line):
+                    if long_dash_re.search(line):
+                        offenders.append(f"{md_path.relative_to(_REPO_ROOT).as_posix()}:{line_no} (구분선 대시 초과)")
+                elif pad_re.search(line):
+                    offenders.append(f"{md_path.relative_to(_REPO_ROOT).as_posix()}:{line_no} (표 공백 패딩)")
+
+        self.assertEqual(offenders, [], "Markdown 표에 불필요한 정렬 패딩이 있음")
 
 
 if __name__ == "__main__":

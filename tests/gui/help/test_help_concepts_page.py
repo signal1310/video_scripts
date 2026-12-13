@@ -68,6 +68,7 @@ from src.core.quality_target import (
     expected_output_kbps_for_quality,
     format_cq_value,
     general_maxrate_kbps,
+    protect_cq_upper_bound,
     protect_cq_value,
     quality_for_expected_output_kbps,
     reference_video_optimal_kbps,
@@ -89,6 +90,7 @@ from src.gui.help.help_concepts_page import (
     build_concepts_html,
     example_video,
 )
+from src.gui.settings.base_bitrate_unit import base_target_display_kbps
 from src.gui.settings.baseline_bitrate_link import (
     QUALITY_STEP,
     bitrate_range_for_encoder,
@@ -117,8 +119,9 @@ _APP = QApplication.instance() or QApplication([])
 # - 1절에 세 숫자 체계 단위 표와 목표 비트레이트가 판정용 잣대라는 짧은 짝 문단을 넣은 결과로 갱신
 # - 기준 영상 구역이 접힌 채 시작한다는 문구로 갱신
 # - 인코딩 예상 시간 카드 개편(동시 인코딩 및 품질 측정 시간 반영) 문구로 갱신
-DARK_HTML_SHA256 = "4e1a1dbc24f390c2a514117fa793936e557a9972b73abed12b654325c505f5db"
-LIGHT_HTML_SHA256 = "b0a0a4c22a04d12f207f5f1eac9c711e08453ced708c3388a3f8293aea5d4947"
+# - 예 표가 H.264 기준 목표 비트레이트를 쓴다고 밝힌 문구로 갱신
+DARK_HTML_SHA256 = "91f1a921dd2798abf96ed07796aeced8ac20011b6bca89acf73cd8443e98c86d"
+LIGHT_HTML_SHA256 = "57f28ca9f497fe9166490c142d2650ad4cfc73948d67aebf3d321c4907758904"
 
 
 class TestHelpConceptsPage(unittest.TestCase):
@@ -623,11 +626,11 @@ class TestBitrateBasisHelp(unittest.TestCase):
         html = self._html(cfg)
         self.assertIn("<h4>목표 비트레이트는 어디에 쓰이나</h4>", html)
         self.assertIn("인코더에 전달되지 않습니다", html)
-        self.assertIn(f"목표 비트레이트({cfg.bitrate_model.base_target_kbps:,} kbps)", html)
+        self.assertIn(f"목표 비트레이트({base_target_display_kbps(cfg):,} kbps)", html)
         self.assertIn(f"저화질은 이 비율이 {cfg.thresholds.low_bitrate_ratio:.2f}배 미만", html)
         self.assertIn(
             f"최대 {format_cq_value(PROTECT_CQ_DELTA_MAX)}만큼만 올리며, "
-            f"상한은 {format_cq_value(cfg.encode.baseline_cq + PROTECT_CQ_DELTA_MAX)}",
+            f"상한은 {format_cq_value(protect_cq_upper_bound(cfg.encode.baseline_cq))}",
             html,
         )
         self.assertIn(
@@ -636,6 +639,19 @@ class TestBitrateBasisHelp(unittest.TestCase):
             html,
         )
         self.assertIn("해상도 규격 상한은 고정값", html)
+
+    def test_basis_usage_follows_the_settings_screen_values(self) -> None:
+        """기준 코덱 환산 목표 비트레이트와 36 화질 기준값의 보호 상한을 보여 주는지 검증"""
+        cfg = ClassifierConfig()
+        cfg.bitrate_model.base_codec = "hevc_vp9"
+        cfg.encode.baseline_cq = 36.0
+        html = self._html(cfg)
+        self.assertIn(f"목표 비트레이트({base_target_display_kbps(cfg):,} kbps)", html)
+        self.assertIn(
+            f"상한은 {format_cq_value(protect_cq_upper_bound(cfg.encode.baseline_cq))}입니다",
+            html,
+        )
+        self.assertIn("상한은 40.0입니다", html)
 
     def test_advanced_basis_section_explains_the_set(self) -> None:
         """기준 영상 절이 분리 이유와 세 값의 방향, 현재 기준 영상을 보여 주는지 검증"""
@@ -691,7 +707,7 @@ class TestBitrateBasisHelp(unittest.TestCase):
         after = self._html(cfg)
         self.assertIn(self._example_row(cfg), after)
         self.assertNotIn(before_row, after)
-        self.assertIn("현재 목표 비트레이트(2,000 kbps)", after)
+        self.assertIn("현재 H.264 기준 목표 비트레이트(2,000 kbps)", after)
         self.assertIn("화질 기준값(26.0)", after)
 
     def _example_row(self, cfg: ClassifierConfig) -> str:

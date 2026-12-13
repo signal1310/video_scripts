@@ -413,6 +413,16 @@ class BaseBitrateCodecLinkTests(unittest.TestCase):
                 # - 복원은 여전히 코덱 중립 저장 기본값(1500)으로 되돌림
                 self.assertEqual(self.row.default_val, 1500)
 
+    def test_desc_refresh_keeps_the_codec_unit_default(self) -> None:
+        """설명을 다시 만들어도 툴팁의 기본값이 코덱 단위 표기를 유지하는지 검증"""
+        self._select("hevc_vp9")
+        weight = reference_codec_weight(CodecWeightsConfig(), "hevc_vp9")
+        expected = f"{codec_unit_kbps(1500, weight):,} kbps, {codec_unit_chip_text('hevc_vp9')}"
+        self.row.set_desc("새 설명")
+        self.assertIn(f"기본값({expected})", self.row.btn_reset.toolTip())
+        self.assertIn(f"기본값: {expected}", self.row.toolTip())
+        self.assertIn(expected, self.row.lbl_title.toolTip())
+
     def test_display_spin_range_covers_the_stored_range_in_codec_units(self) -> None:
         """화면 스핀 범위가 저장 허용 범위를 코덱 단위로 환산한 범위인지 검증"""
         self._select("legacy")

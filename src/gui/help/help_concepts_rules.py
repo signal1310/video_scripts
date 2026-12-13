@@ -75,6 +75,7 @@ from src.gui.help.help_blocks import (
     note_html,
     striped_table_html,
 )
+from src.gui.settings.base_bitrate_unit import base_target_display_kbps
 from src.gui.styles.palettes import ThemePalette
 
 
@@ -357,6 +358,6 @@ def internal_thresholds_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
             f"지닌 기준 영상을 지금 목표 인코딩 방식"
             f"(<b>{html.escape(get_encode_codec_label(cfg.encode.encode_codec))}</b>)으로 인코딩했을 때 "
             f"<b>{round(expected_output_kbps_for_quality(cfg.encode.baseline_cq, cfg.encode.encode_codec, cfg.bitrate_model.base_target_kbps)):,} kbps</b>이며, "
-            f"출발점인 <b>목표 비트레이트</b>는 <b>{cfg.bitrate_model.base_target_kbps:,} kbps</b>입니다.</p>",
+            f"출발점인 <b>목표 비트레이트</b>는 <b>{base_target_display_kbps(cfg):,} kbps</b>입니다.</p>",
         )
     )

@@ -197,6 +197,14 @@ class SettingRow(QFrame, ThemeAwareMixin):
         """값을 읽고 쓰는 실제 입력 위젯 반환(행 단위 저장, 복원에 사용)"""
         return self._value_widget
 
+    def set_default_text(self, default_text: str) -> None:
+        """툴팁에 보이는 기본값 표기를 바꿈(화면 단위로 환산한 문구 등)
+
+        - `set_desc`가 설명을 다시 만들 때도 이 표기를 쓰도록 행에 보관함
+        """
+        self._default_text = default_text
+        self._apply_tooltip()
+
     def set_desc(self, desc: str, *, include_setting_key: bool = True) -> None:
         """설명 문장과 툴팁을 바꿈. 다른 설정에 따라 설명이 달라지는 행에 쓰며 쉬운 설명 표시 상태는 유지
 

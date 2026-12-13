@@ -10,9 +10,9 @@ from PyQt6.QtWidgets import QApplication
 from src.core.analysis.frame_scan import BLACK_LUMA_THRESHOLD
 from src.core.config import ClassifierConfig
 from src.core.quality_target import (
-    PROTECT_CQ_DELTA_MAX,
     expected_output_kbps_for_quality,
     format_cq_value,
+    protect_cq_upper_bound,
 )
 from src.gui.help.help_concepts_rules import (
     downscale_html,
@@ -20,6 +20,7 @@ from src.gui.help.help_concepts_rules import (
     internal_thresholds_html,
     order_html,
 )
+from src.gui.settings.base_bitrate_unit import base_target_display_kbps
 from src.gui.styles.palettes import LIGHT_PALETTE
 
 _APP = QApplication.instance() or QApplication([])
@@ -31,10 +32,15 @@ class HelpConceptsRulesTests(unittest.TestCase):
     def test_order_html_shows_the_protect_limit(self) -> None:
         """6절이 앵커와 연속 규칙 보호 품질값 상한을 보여 주는지 검증"""
         cfg = ClassifierConfig()
-        limit = format_cq_value(cfg.encode.baseline_cq + PROTECT_CQ_DELTA_MAX)
         html = order_html(cfg)
         self.assertIn('<a name="order"></a><h3>6. 한 영상이 판정되는 순서</h3>', html)
-        self.assertIn(f"상한은 {limit}입니다", html)
+        for baseline in (22.0, 36.0):
+            with self.subTest(baseline=baseline):
+                cfg.encode.baseline_cq = baseline
+                updated = order_html(cfg)
+                limit = format_cq_value(protect_cq_upper_bound(baseline))
+                self.assertIn(f"상한은 {limit}입니다", updated)
+        self.assertIn("상한은 40.0입니다", updated)
 
     def test_downscale_html_names_the_resolution_bases(self) -> None:
         """7절이 앵커와 세 가지 최대 해상도 기준의 예시 크기를 보여 주는지 검증"""
@@ -85,6 +91,13 @@ class HelpConceptsRulesTests(unittest.TestCase):
         )
         self.assertIn(f"<b>{other_kbps:,} kbps</b>", other)
         self.assertIn("<b>1,600 kbps</b>", other)
+        cfg.bitrate_model.base_codec = "hevc_vp9"
+        converted = internal_thresholds_html(LIGHT_PALETTE, cfg)
+        self.assertIn(
+            f"출발점인 <b>목표 비트레이트</b>는 "
+            f"<b>{base_target_display_kbps(cfg):,} kbps</b>입니다",
+            converted,
+        )
 
     def test_internal_thresholds_html_reads_core_constants(self) -> None:
         """9절이 앵커와 코어 상수, 현재 화질 기준값을 보여 주는지 검증"""

@@ -26,6 +26,7 @@ from src.core.quality_target import (
     effective_quality_bitrate_k,
     expected_output_kbps_for_quality,
     format_cq_value,
+    protect_cq_upper_bound,
     quality_for_expected_output_kbps,
     reference_video_optimal_kbps,
     round_display_kbps,
@@ -57,7 +58,7 @@ from src.gui.help.help_concepts_rules import (
     internal_thresholds_html,
     order_html,
 )
-from src.gui.settings.base_bitrate_unit import codec_unit_chip_text
+from src.gui.settings.base_bitrate_unit import base_target_display_kbps, codec_unit_chip_text
 from src.gui.settings.baseline_bitrate_link import (
     QUALITY_STEP,
     bitrate_range_for_encoder,
@@ -104,15 +105,15 @@ def _outline_html() -> str:
 
 def _basis_usage_html(cfg: ClassifierConfig) -> str:
     """목표 비트레이트가 판정에서 하는 역할 절 HTML 조립"""
-    bm = cfg.bitrate_model
     low_ratio = cfg.thresholds.low_bitrate_ratio
-    protect_limit = format_cq_value(cfg.encode.baseline_cq + PROTECT_CQ_DELTA_MAX)
+    protect_limit = format_cq_value(protect_cq_upper_bound(cfg.encode.baseline_cq))
+    display_kbps = base_target_display_kbps(cfg)
     return "".join(
         (
             "<h4>목표 비트레이트는 어디에 쓰이나</h4>",
             "<ul>",
             f"<li><b>인코더에 전달되지 않습니다</b>: 인코더가 받는 값은 화질 기준값입니다. "
-            f"목표 비트레이트({bm.base_target_kbps:,} kbps)는 판정에만 쓰는 기준선이며 인코딩 명령에 들어가지 않습니다.</li>",
+            f"목표 비트레이트({display_kbps:,} kbps)는 판정에만 쓰는 기준선이며 인코딩 명령에 들어가지 않습니다.</li>",
             "<li><b>원본 화질을 가르는 눈금</b>: 영상마다 그 영상의 해상도, FPS, 코덱 가중치로 최적 비트레이트를 계산하고, "
             "원본 비트레이트를 그 값으로 나눠 저화질, 적정, 과화질을 판정합니다. "
             f"저화질은 이 비율이 {low_ratio:.2f}배 미만일 때입니다.</li>",
@@ -177,7 +178,7 @@ def _bitrate_examples_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
     return "".join(
         (
             "<h4>해상도와 FPS별 최적 비트레이트 예</h4>",
-            f"<p>현재 목표 비트레이트({bm.base_target_kbps:,} kbps)와 화질 기준값"
+            f"<p>현재 H.264 기준 목표 비트레이트({bm.base_target_kbps:,} kbps)와 화질 기준값"
             f"({format_cq_value(cfg.encode.baseline_cq)}), 기준 영상 코덱인 H.264 가중치"
             f"({weights.h264:.2f})로 계산한 값입니다. 원본 코덱과 목표 인코딩 방식이 다르면 "
             "여기에 각 코덱 가중치가 곱해지므로 실제 판정 기준은 이 값과 달라집니다.</p>",
@@ -283,6 +284,7 @@ def _unit_table_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
 
 def _optimal_bitrate_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
     bm = cfg.bitrate_model
+    display_kbps = base_target_display_kbps(cfg)
     cw = cfg.codec_weights
     codec = cfg.encode.encode_codec
     label = html.escape(get_encode_codec_label(codec))
@@ -346,7 +348,7 @@ def _optimal_bitrate_html(p: ThemePalette, cfg: ClassifierConfig) -> str:
             "<b>최적 BR(B<sub>opt</sub>)</b>을 계산합니다. 코덱 계수만 다르게 넣어 "
             "<b>원본 코덱</b> 기준과 <b>목표 인코딩 코덱</b>(출력) 기준 두 값을 구합니다.</p>",
             f"<p><b>화질 기준값과 예상 출력 비트레이트</b>는 같은 설정을 두 단위로 보여 주는 짝입니다. "
-            f"설정의 <b>기준 영상</b> 구역에 있는 <b>목표 비트레이트</b>(현재 <b>{bm.base_target_kbps:,} kbps</b>)는 "
+            f"설정의 <b>기준 영상</b> 구역에 있는 <b>목표 비트레이트</b>(현재 <b>{display_kbps:,} kbps</b>)는 "
             f"그 구역의 해상도와 FPS({format_reference_video(bm.base_width, bm.base_height, bm.base_fps)})를 지닌 "
             f"기준 영상이 그 화질을 내기에 충분하다고 보는 판정용 잣대입니다. 인코더가 실제로 내는 값이 아니며 "
             f"인코딩 명령에도 들어가지 않습니다. "

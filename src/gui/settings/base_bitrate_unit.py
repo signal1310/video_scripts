@@ -11,7 +11,7 @@ from typing import cast
 from PyQt6.QtCore import QObject
 from PyQt6.QtWidgets import QComboBox, QDoubleSpinBox, QHBoxLayout, QWidget
 
-from src.core.config import BASE_CODEC_CHOICES, BitrateModelConfig, CodecWeightsConfig
+from src.core.config import BASE_CODEC_CHOICES, BitrateModelConfig, ClassifierConfig, CodecWeightsConfig
 from src.core.evaluation.quality_metrics import reference_codec_weight
 from src.core.quality_target import (
     REFERENCE_CQ,
@@ -28,7 +28,6 @@ from src.gui.settings.baseline_bitrate_link import (
     round_display_kbps,
 )
 from src.gui.settings.collapsible_section import CollapsibleSection
-from src.gui.settings.setting_controls import format_setting_tooltip
 from src.gui.settings.setting_row import (
     CHIP_KIND_CODEC,
     CHIP_TOOLTIPS,
@@ -61,6 +60,12 @@ def codec_unit_kbps(stored_kbps: float, codec_weight: float) -> int:
       같은 저장 값이 항상 같은 정수로 보이게 함(파이썬 round의 짝수 반올림을 쓰지 않음)
     """
     return round_display_kbps(reference_kbps_in_codec_unit(stored_kbps, codec_weight))
+
+
+def base_target_display_kbps(cfg: ClassifierConfig) -> int:
+    """설정 화면의 목표 비트레이트 행에 보이는 값(기준 코덱 단위 환산)"""
+    weight = reference_codec_weight(cfg.codec_weights, cfg.bitrate_model.base_codec)
+    return codec_unit_kbps(cfg.bitrate_model.base_target_kbps, weight)
 
 
 def codec_unit_chip_text(codec: str) -> str:
@@ -161,9 +166,8 @@ class BaseTargetKbpsRow(SettingRow):
         - 복원에 쓰는 `default_val`은 코덱 중립 저장 단위 그대로 둠
         """
         self.btn_reset.setToolTip(f"이 항목을 기본값({default_text})으로 복원합니다.")
-        tooltip = format_setting_tooltip(self.desc, default_text, setting_key=self.key)
-        self.setToolTip(tooltip)
-        self.lbl_title.setToolTip(tooltip)
+        # - 행에 보관해 이후 `set_desc`가 설명을 다시 만들어도 이 표기를 유지함
+        self.set_default_text(default_text)
 
 
 class BaseBitrateCodecLink(QObject):

@@ -40,9 +40,9 @@ _send_key_click: Callable[..., None] = QTest.keyClick
 _send_mouse_click: Callable[..., None] = QTest.mouseClick
 
 
-def _bar_accent_count(row: RowGroupMenuRow) -> int:
-    """행 왼쪽 막대 자리에서 테마 강조색 픽셀 수를 셈"""
-    accent = QColor(row._palette.accent_blue)
+def _bar_accent_count(row: RowGroupMenuRow, palette: ThemePalette) -> int:
+    """행 왼쪽 막대 자리에서 기대 팔레트의 강조색 픽셀 수를 셈"""
+    accent = QColor(palette.accent_blue)
     image = row.grab().toImage()
     bar = choice_bar_rect(row.rect())
     return sum(
@@ -161,7 +161,7 @@ class TestRowGroupMenuRow(GuiTestCase):
         self.assertTrue(row.checked)
         self.assertFalse(row.badge.isHidden())
         self.assertEqual(row.badge.count, 5)
-        self.assertGreater(_bar_accent_count(row), 0)
+        self.assertGreater(_bar_accent_count(row, DARK_PALETTE), 0)
 
     def test_unchecked_row_keeps_its_count_pill_without_a_bar(self) -> None:
         """선택하지 않은 행은 왼쪽 막대 없이 개수 알약만 보이는지 검증"""
@@ -178,7 +178,7 @@ class TestRowGroupMenuRow(GuiTestCase):
         self.assertFalse(row.badge.isHidden())
         self.assertEqual(row.badge.count, 5)
         self.assertFalse(row.checked)
-        self.assertEqual(_bar_accent_count(row), 0)
+        self.assertEqual(_bar_accent_count(row, DARK_PALETTE), 0)
 
     def test_checked_none_row_shows_the_bar_without_a_pill(self) -> None:
         """개수가 없는 없음 행을 선택해도 왼쪽 막대를 보이고 알약은 숨기는지 검증"""
@@ -194,7 +194,7 @@ class TestRowGroupMenuRow(GuiTestCase):
 
         self.assertTrue(row.checked)
         self.assertTrue(row.badge.isHidden())
-        self.assertGreater(_bar_accent_count(row), 0)
+        self.assertGreater(_bar_accent_count(row, DARK_PALETTE), 0)
         self.assertEqual(_tail_slot(row).width(), ROW_GROUP_TAIL_SLOT_PX)
 
     def test_menu_rows_share_the_widest_tail_slot(self) -> None:
@@ -265,12 +265,12 @@ class TestRowGroupMenuRow(GuiTestCase):
         row = row_group_action_row(action)
         assert row is not None
         self.assertTrue(row.checked)
-        self.assertGreater(_bar_accent_count(row), 0)
+        self.assertGreater(_bar_accent_count(row, DARK_PALETTE), 0)
 
         action.setChecked(False)
         _APP.processEvents()
         self.assertFalse(row.checked)
-        self.assertEqual(_bar_accent_count(row), 0)
+        self.assertEqual(_bar_accent_count(row, DARK_PALETTE), 0)
 
     def test_selection_change_moves_the_bar_and_keeps_the_pill(self) -> None:
         """선택이 옮겨 가면 막대도 옮겨 가고 각 행의 개수 알약은 그대로인지 검증"""
@@ -301,8 +301,8 @@ class TestRowGroupMenuRow(GuiTestCase):
         self.assertEqual(first_row.badge.count, 2)
         self.assertFalse(second_row.badge.isHidden())
         self.assertEqual(second_row.badge.count, 9)
-        self.assertEqual(_bar_accent_count(first_row), 0)
-        self.assertGreater(_bar_accent_count(second_row), 0)
+        self.assertEqual(_bar_accent_count(first_row, DARK_PALETTE), 0)
+        self.assertGreater(_bar_accent_count(second_row, DARK_PALETTE), 0)
 
     def test_checked_row_name_keeps_plain_colour_and_weight(self) -> None:
         """선택한 행 이름이 액센트 색이나 굵은 글씨가 아닌 보통 글자인지 검증"""
@@ -383,15 +383,15 @@ class TestRowGroupMenuRow(GuiTestCase):
             _row_top_center_color(checked_row).name(), DARK_PALETTE.bg_hover.lower()
         )
         # - 막대는 강조가 옮겨 가도 고른 행에 남음
-        self.assertGreater(_bar_accent_count(checked_row), 0)
-        self.assertEqual(_bar_accent_count(second_row), 0)
+        self.assertGreater(_bar_accent_count(checked_row, DARK_PALETTE), 0)
+        self.assertEqual(_bar_accent_count(second_row, DARK_PALETTE), 0)
 
         set_highlighted_action(menu, None)
         self.assertFalse(second_row.highlighted)
         self.assertNotEqual(
             _row_top_center_color(second_row).name(), DARK_PALETTE.bg_hover.lower()
         )
-        self.assertGreater(_bar_accent_count(checked_row), 0)
+        self.assertGreater(_bar_accent_count(checked_row, DARK_PALETTE), 0)
 
     def test_checked_row_follows_dark_and_light_tokens(self) -> None:
         """다크와 라이트 스타일시트 모두 고른 행을 그 팔레트 `bg_hover` 배경과 막대로 그리는지 검증"""
@@ -411,7 +411,7 @@ class TestRowGroupMenuRow(GuiTestCase):
                 self.assertEqual(
                     _row_top_center_color(row).name(), palette.bg_hover.lower()
                 )
-                self.assertGreater(_bar_accent_count(row), 0)
+                self.assertGreater(_bar_accent_count(row, palette), 0)
                 menu.close()
 
     def test_apply_theme_recolors_the_badge(self) -> None:

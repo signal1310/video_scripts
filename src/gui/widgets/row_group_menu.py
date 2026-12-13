@@ -66,7 +66,12 @@ class RowGroupMenuRow(QWidget):
     - 꺼진 명령은 글자색만 흐리게 해 클릭할 수 없음을 알림
     """
 
-    def __init__(self, entry: RowGroupMenuEntry, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        entry: RowGroupMenuEntry,
+        parent: QWidget | None = None,
+        palette: ThemePalette | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("RowGroupMenuRow")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -101,7 +106,7 @@ class RowGroupMenuRow(QWidget):
         self._checked: bool = False
         self._count: int = 0
         self._highlighted: bool = False
-        self._palette: ThemePalette = get_active_palette()
+        self._palette: ThemePalette = palette if palette is not None else get_active_palette()
         self.setEnabled(entry.enabled)
         self.set_checked(entry.checked)
         # - 알약 폭은 배지 글꼴이 정해진 뒤에 재야 테마를 적용할 때 폭이 바뀌지 않음
@@ -259,7 +264,7 @@ def build_row_group_action(
     action.setCheckable(entry.checkable)
     action.setChecked(entry.checked)
     action.setEnabled(entry.enabled)
-    row = RowGroupMenuRow(entry, menu)
+    row = RowGroupMenuRow(entry, menu, palette=palette)
     action.setDefaultWidget(row)
 
     def _on_toggled(checked: bool) -> None:

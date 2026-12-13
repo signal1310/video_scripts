@@ -63,19 +63,14 @@ from src.service.session import ClassifierSession
 def build_compare_service(
     config: ClassifierConfig,
     history: EncodeHistory,
-    *,
-    scale_algorithm: str | None = None,
 ) -> FrameCompareService:
-    """설정의 FFmpeg, FFprobe 경로와 축소 보간 방식, 임시 작업 폴더로 서비스 생성
-
-    - scale_algorithm을 주면 그 영상의 지정 방식을, 없으면 설정의 전역 방식을 씀
-    """
+    """설정의 FFmpeg, FFprobe 경로와 축소 보간 방식, 임시 작업 폴더로 서비스 생성"""
     return FrameCompareService(
         ffmpeg_executable=config.execution.ffmpeg_path.strip() or "ffmpeg",
         ffprobe_executable=config.execution.ffprobe_path.strip() or "ffprobe",
         work_dir=os.path.join(tempfile.gettempdir(), WORK_DIR_NAME),
         history=history,
-        scale_algorithm=scale_algorithm or config.encode.scale_algorithm,
+        scale_algorithm=config.encode.scale_algorithm,
     )
 
 

@@ -189,5 +189,5 @@ class CustomDrawnMenuNoteTests(unittest.TestCase):
         """묶기 메뉴 행이 QSS와 무관하게 자체 막대를 그리는지 검증"""
         from src.gui.widgets.row_group_menu import RowGroupMenuRow
 
-        self.assertTrue(hasattr(RowGroupMenuRow, "paintEvent"))
+        self.assertIn("paintEvent", RowGroupMenuRow.__dict__)
         self.assertFalse(hasattr(RowGroupMenuRow, "_refresh_check"))

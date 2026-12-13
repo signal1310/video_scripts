@@ -38,7 +38,7 @@
 
 | 순서 | 계획 | 상태 | 선행 계획 | 적용 범위 | 막힌 이유 | 모델 등급 | 다음 한 걸음 |
 |---|---|---|---|---|---|---|---|
-| 1 | [codebase-cleanup](codebase-cleanup/PLAN.md) | `running` | - | `AGENTS.md`, `REVIEW.md`, `ARCHITECTURE.md`, `README.md`, `TERMINOLOGY.md`, `TODO.md`, `docs/**`, `pyproject.toml`, `requirements.txt`, `scripts/verify_*.py`, `scripts/check*.ps1`, `tests/tools/test_*.py`, `src/**`, `tests/**` | - | 구현 Sonnet, 0-0 리뷰와 0-3a/0-4a/3-1a/3-1b/4-2a 설계 Opus | `0-2a` 비-CUI 테스트의 `ClassifierSession` 이관 |
+| 1 | [codebase-cleanup](codebase-cleanup/PLAN.md) | `running` | - | `AGENTS.md`, `REVIEW.md`, `ARCHITECTURE.md`, `README.md`, `TERMINOLOGY.md`, `TODO.md`, `docs/**`, `pyproject.toml`, `requirements.txt`, `scripts/verify_*.py`, `scripts/check*.ps1`, `tests/tools/test_*.py`, `src/**`, `tests/**` | - | 구현 Sonnet, 0-0 리뷰와 0-4a/3-1a/3-1b/4-2a 설계 Opus, 0-3a 설계 Astra high | `0-2a` 비-CUI 테스트의 `ClassifierSession` 이관 |
 | 2 | [encode-history](encode-history/PLAN.md) | `ready` | codebase-cleanup | 0단계: `src/core/encode/encode_decision.py`, `src/service/encode/encode_history.py`, `src/service/encode/encode_quality_stage.py`. 2단계 범위는 2-0 조사 뒤 정함 | 1단계 구현: codebase-cleanup `2-1a`, `2-1b`, `2-2` 모두 병합 후 1차 체크포인트에서 착수 결정. 2단계: E2, E3 시안 확정, 2-0 조사는 대청소 3단계 병합 뒤 | 구현 Sonnet, 2-0 조사 Opus | 0단계 병합. `1-2` 시안은 대청소 `2-1b` 전에 확정 |
 | 3 | [encode-eta-accuracy](encode-eta-accuracy/PLAN.md) | `hold` | - | `src/core/encode/encode_eta_forecast.py`, `scripts/replay_encode_eta*.py`, `scripts/make_eta_packet.py`, `src/core/diagnostics/encode_trace_log.py`, `src/service/encode/encode_trace.py` | 다른 PC나 구성의 배치 기록 2배치 이상이 모여 4.4절 판정을 통과해야 화면 연결(5-1) 착수. 우선순위 낮음(사용자 2026-12-12) | 구현 Sonnet, 4-2와 4-3 판정 Opus | 3-3 병합. 순서 재배치(6-1)는 승인받으면 바로 착수 가능, 나머지는 다른 PC 기록이 모일 때까지 대기 |
 

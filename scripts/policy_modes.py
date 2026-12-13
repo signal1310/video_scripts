@@ -25,6 +25,7 @@ from scripts.measure_policy import (
     Tool,
     Variant,
     cached_measure,
+    cached_row,
     measure_curve_point,
     run_curve,
     run_noop,
@@ -165,7 +166,8 @@ def measure_once(
 ) -> dict[str, Any] | None:
     """캐시에 없으면 한 점을 재고, 시간 예산이 없으면 None(멈춤 표시)"""
     key = tool.key(path, encoder, quality, variant.options, purpose)
-    if tool.env.cache.get(key) is None and tool.exhausted():
+    mtime_ns = path.stat().st_mtime_ns
+    if cached_row(tool.env.cache, key, mtime_ns) is None and tool.exhausted():
         tool.stopped = True
         return None
     start_sec, duration_sec = clip.segment()
@@ -184,6 +186,7 @@ def measure_once(
             extra=extra,
             ten_bit=ten_bit,
         ),
+        mtime_ns=mtime_ns,
     )
 
 

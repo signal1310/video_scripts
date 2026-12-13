@@ -1,15 +1,34 @@
 """간헐 실패 반복 실행기의 집계 판정, 표시, 부하 프로세스 수명을 검증"""
 
+import io
 import unittest
+from unittest import mock
 
 from scripts.flaky_repeat import (
     RepeatSummary,
     format_summary,
+    main,
     record_run,
     run_once,
     start_load,
     stop_load,
 )
+
+
+class _FakeLoadProcess:
+    """kill/wait 호출만 기록하는 부하 프로세스 대역"""
+
+    def __init__(self) -> None:
+        self.killed: bool = False
+        self.waited: bool = False
+
+    def kill(self) -> None:
+        self.killed = True
+
+    def wait(self) -> int:
+        self.waited = True
+        return 0
+
 
 
 class SummaryTests(unittest.TestCase):
@@ -49,6 +68,33 @@ class ProcessTests(unittest.TestCase):
         self.assertTrue(all(process.poll() is None for process in processes))
         stop_load(processes)
         self.assertTrue(all(process.poll() is not None for process in processes))
+
+    def test_failed_load_start_kills_earlier_processes(self) -> None:
+        """부하 프로세스 생성이 중간에 실패하면 이미 띄운 것을 종료하고 예외를 다시 던지는지 검증"""
+        started = _FakeLoadProcess()
+        created: list[int] = []
+
+        def fake_popen(*args: object, **kwargs: object) -> _FakeLoadProcess:
+            if created:
+                raise OSError("popen 실패")
+            created.append(1)
+            return started
+
+        with (
+            mock.patch("scripts.flaky_repeat.subprocess.Popen", side_effect=fake_popen),
+            self.assertRaises(OSError),
+        ):
+            start_load(2)
+        self.assertTrue(started.killed)
+        self.assertTrue(started.waited)
+
+    def test_non_positive_times_is_rejected(self) -> None:
+        """--times 0이나 음수는 실행하지 않고 argparse 오류로 거부하는지 검증"""
+        for text in ("0", "-3"):
+            with self.subTest(times=text):
+                with mock.patch("sys.stderr", new=io.StringIO()), self.assertRaises(SystemExit) as context:
+                    main(["tests.tools.test_flaky_repeat", "--times", text])
+                self.assertEqual(context.exception.code, 2)
 
     def test_run_once_reports_a_failing_target(self) -> None:
         """존재하지 않는 모듈을 실행하면 0이 아닌 종료 코드와 출력을 돌려주는지 검증"""

@@ -18,12 +18,14 @@ from typing import Any
 from unittest import mock
 
 from scripts import measure_policy
-from scripts.frame_analysis_common import ClipFacts, Env
+from scripts.frame_analysis_common import Cache, ClipFacts, Env
 from scripts.measure_policy import (
+    CACHE_FIELD_SOURCE_MTIME_NS,
     RunResult,
     Tool,
     Variant,
     baseline_neg,
+    cached_measure,
     cambi_delta,
     has_failures,
     kbps_of,
@@ -337,6 +339,80 @@ class SegmentTests(unittest.TestCase):
             )
             self.assertNotEqual(long_key, short_key)
             self.assertIn("|6.000|6.000|", short_key)
+
+
+class SourceMtimeCacheTests(unittest.TestCase):
+    """같은 이름과 크기라도 원본 수정 시각이 다르면 캐시를 다시 씀"""
+
+    def test_entry_without_mtime_field_is_still_a_hit(self) -> None:
+        """수정 시각 필드가 없는 옛 항목은 그대로 적중으로 인정하는지 검증"""
+        with tempfile.TemporaryDirectory() as temp:
+            cache = Cache(Path(temp) / "cache.json")
+            cache.put("k", {"value": 1})
+            calls: list[int] = []
+
+            def factory() -> dict[str, Any]:
+                calls.append(1)
+                return {"value": 2}
+
+            self.assertEqual(cached_measure(cache, "k", factory, mtime_ns=10), {"value": 1})
+            self.assertEqual(calls, [])
+
+    def test_mismatched_mtime_is_a_miss_and_is_remeasured(self) -> None:
+        """수정 시각이 다르면 다시 재고 새 시각으로 저장하는지 검증"""
+        with tempfile.TemporaryDirectory() as temp:
+            cache = Cache(Path(temp) / "cache.json")
+            cache.put("k", {"value": 1, CACHE_FIELD_SOURCE_MTIME_NS: 10})
+            calls: list[int] = []
+
+            def factory() -> dict[str, Any]:
+                calls.append(1)
+                return {"value": 2}
+
+            self.assertEqual(cached_measure(cache, "k", factory, mtime_ns=11), {"value": 2})
+            self.assertEqual(calls, [1])
+            stored = cache.get("k")
+            assert stored is not None
+            self.assertEqual(stored[CACHE_FIELD_SOURCE_MTIME_NS], 11)
+            self.assertEqual(cached_measure(cache, "k", factory, mtime_ns=11), {"value": 2})
+            self.assertEqual(calls, [1])
+
+    def test_duration_is_remeasured_after_mtime_change(self) -> None:
+        """길이 캐시도 수정 시각이 다르면 ffprobe를 다시 시작하는지 검증"""
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            clip = directory / "video7.mp4"
+            clip.write_bytes(b"0" * 10)
+            runner = FakeRunner()
+            self.assertEqual(build_tool(directory, runner).duration(clip), 20.0)
+            probes = len(runner.calls)
+            self.assertEqual(build_tool(directory, runner).duration(clip), 20.0)
+            self.assertEqual(len(runner.calls), probes)
+            os.utime(clip, ns=(1, 1))
+            self.assertEqual(build_tool(directory, runner).duration(clip), 20.0)
+            self.assertEqual(len(runner.calls), probes + 1)
+
+    def test_curve_is_remeasured_after_mtime_change(self) -> None:
+        """곡선 캐시도 수정 시각이 다르면 인코딩을 다시 하는지 검증"""
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            clip = directory / "video7.mp4"
+            clip.write_bytes(b"0" * 10)
+            runner = FakeRunner()
+            variant = Variant("p5", (("-preset:v:0", "p5"),))
+            first = run_curve(
+                build_tool(directory, runner), encoder="hevc_nvenc", variants=[variant], clips=(clip,)
+            )
+            encodes = runner.encodes
+            self.assertGreater(encodes, 0)
+            self.assertNotIn(CACHE_FIELD_SOURCE_MTIME_NS, first[0])
+            os.utime(clip, ns=(1, 1))
+            second = run_curve(
+                build_tool(directory, runner), encoder="hevc_nvenc", variants=[variant], clips=(clip,)
+            )
+            self.assertGreater(runner.encodes, encodes)
+            self.assertEqual(len(second), len(first))
+            self.assertNotIn(CACHE_FIELD_SOURCE_MTIME_NS, second[0])
 
 
 class MetricTests(unittest.TestCase):

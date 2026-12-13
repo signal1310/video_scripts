@@ -78,6 +78,7 @@ SECONDS_PER_MINUTE: float = 60.0
 LOG_NAME_CURVE: str = "curve_vmaf.json"
 DURATION_CACHE_PREFIX: str = "duration"
 CACHE_FIELD_DURATION: str = "duration"
+CACHE_FIELD_SOURCE_MTIME_NS: str = "source_mtime_ns"
 
 
 @dataclass(frozen=True, slots=True)
@@ -310,8 +311,9 @@ class Tool:
 
     def duration(self, path: Path) -> float | None:
         """클립 길이(초). 길이 캐시에 있으면 ffprobe를 시작하지 않음"""
-        key = "|".join((DURATION_CACHE_PREFIX, path.stem, str(path.stat().st_size), self.ffmpeg_version.strip()))
-        hit = self.env.cache.get(key)
+        stat = path.stat()
+        key = "|".join((DURATION_CACHE_PREFIX, path.stem, str(stat.st_size), self.ffmpeg_version.strip()))
+        hit = cached_row(self.env.cache, key, stat.st_mtime_ns)
         cached = hit.get(CACHE_FIELD_DURATION) if hit is not None else None
         if isinstance(cached, (int, float)):
             return float(cached)
@@ -333,7 +335,7 @@ class Tool:
             return None
         if result.returncode != 0 or seconds <= 0:
             return None
-        self.env.cache.put(key, {CACHE_FIELD_DURATION: seconds})
+        store_row(self.env.cache, key, {CACHE_FIELD_DURATION: seconds}, stat.st_mtime_ns)
         return seconds
 
     def segment(self, path: Path) -> tuple[float, float]:
@@ -580,15 +582,31 @@ def has_failures(rows: Sequence[dict[str, Any]]) -> bool:
     return any(row_failed(row) for row in rows)
 
 
-def cached_measure(cache: Cache, key: str, factory: Callable[[], dict[str, Any]]) -> dict[str, Any]:
-    """성공한 측정만 캐시에 남김(실패한 측정은 다음 실행에서 다시 시도)"""
+def cached_row(cache: Cache, key: str, mtime_ns: int) -> dict[str, Any] | None:
+    """캐시 항목 반환. 원본 수정 시각이 다른 항목은 없는 것으로 봄(필드 없는 옛 항목은 그대로 인정)"""
     hit = cache.get(key)
+    if hit is None:
+        return None
+    stored = hit.get(CACHE_FIELD_SOURCE_MTIME_NS)
+    if isinstance(stored, int) and stored != mtime_ns:
+        return None
+    return {name: value for name, value in hit.items() if name != CACHE_FIELD_SOURCE_MTIME_NS}
+
+
+def store_row(cache: Cache, key: str, row: dict[str, Any], mtime_ns: int) -> None:
+    """측정 기록에 원본 수정 시각을 붙여 저장"""
+    cache.put(key, {**row, CACHE_FIELD_SOURCE_MTIME_NS: mtime_ns})
+
+
+def cached_measure(cache: Cache, key: str, factory: Callable[[], dict[str, Any]], *, mtime_ns: int) -> dict[str, Any]:
+    """성공한 측정만 캐시에 남김(실패한 측정과 원본이 바뀐 항목은 다음 실행에서 다시 시도)"""
+    hit = cached_row(cache, key, mtime_ns)
     if hit is not None:
         print(f"cache {key}", flush=True)
         return hit
     row = factory()
     if not row_failed(row):
-        cache.put(key, row)
+        store_row(cache, key, row, mtime_ns)
     return row
 
 
@@ -639,9 +657,10 @@ def run_noop(
     for index, path in enumerate(clips):
         clip = LazyClip(tool, path, 100 + index)
         start_sec, duration_sec = clip.segment()
+        mtime_ns = path.stat().st_mtime_ns
         for quality in NOOP_QUALITIES:
             base_key = tool.key(path, encoder, quality, base.options, "noop")
-            if tool.env.cache.get(base_key) is None and tool.exhausted():
+            if cached_row(tool.env.cache, base_key, mtime_ns) is None and tool.exhausted():
                 tool.stopped = True
                 return records
             base_row = cached_measure(
@@ -650,10 +669,11 @@ def run_noop(
                 lambda q=quality, c=clip, s=start_sec, d=duration_sec: measure_md5(
                     tool, c.facts(), encoder, base, q, start_sec=s, duration_sec=d
                 ),
+                mtime_ns=mtime_ns,
             )
             for variant in candidates:
                 key = tool.key(path, encoder, quality, variant.options, "noop")
-                if tool.env.cache.get(key) is None and tool.exhausted():
+                if cached_row(tool.env.cache, key, mtime_ns) is None and tool.exhausted():
                     tool.stopped = True
                     return records
                 row = cached_measure(
@@ -662,6 +682,7 @@ def run_noop(
                     lambda v=variant, q=quality, c=clip, s=start_sec, d=duration_sec: measure_md5(
                         tool, c.facts(), encoder, v, q, start_sec=s, duration_sec=d
                     ),
+                    mtime_ns=mtime_ns,
                 )
                 records.append({**row, "same_as_base": same_as_base(row, base_row)})
     return records
@@ -762,7 +783,8 @@ def measure_cached_point(
 ) -> dict[str, Any] | None:
     """캐시에 없으면 한 점을 재고, 시간 예산이 없으면 None(멈춤 표시)"""
     key = tool.key(path, encoder, quality, variant.options, "curve")
-    if tool.env.cache.get(key) is None and tool.exhausted():
+    mtime_ns = path.stat().st_mtime_ns
+    if cached_row(tool.env.cache, key, mtime_ns) is None and tool.exhausted():
         tool.stopped = True
         return None
     return cached_measure(
@@ -778,13 +800,15 @@ def measure_cached_point(
             start_sec=start_sec,
             duration_sec=duration_sec,
         ),
+        mtime_ns=mtime_ns,
     )
 
 
 
 def curve_row(tool: Tool, path: Path, encoder: str, variant: Variant, quality: float) -> dict[str, Any] | None:
     """캐시에서 곡선 한 점을 읽음(측정하지 않음)"""
-    return tool.env.cache.get(tool.key(path, encoder, quality, variant.options, "curve"))
+    key = tool.key(path, encoder, quality, variant.options, "curve")
+    return cached_row(tool.env.cache, key, path.stat().st_mtime_ns)
 
 
 def curve_rows_with_extensions(

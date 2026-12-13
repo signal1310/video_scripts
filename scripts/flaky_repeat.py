@@ -65,8 +65,18 @@ def format_summary(summary: RepeatSummary) -> str:
 
 
 def start_load(count: int) -> list[subprocess.Popen[bytes]]:
-    """CPU를 계속 쓰는 부하 프로세스를 count개 띄움"""
-    return [subprocess.Popen([sys.executable, "-c", LOAD_SCRIPT]) for _ in range(count)]
+    """CPU를 계속 쓰는 부하 프로세스를 count개 띄움
+
+    - 중간에 하나라도 실패하면 이미 띄운 프로세스를 정리한 뒤 예외를 다시 던짐
+    """
+    processes: list[subprocess.Popen[bytes]] = []
+    try:
+        for _ in range(count):
+            processes.append(subprocess.Popen([sys.executable, "-c", LOAD_SCRIPT]))
+    except BaseException:
+        stop_load(processes)
+        raise
+    return processes
 
 
 def stop_load(processes: Sequence[subprocess.Popen[bytes]]) -> None:
@@ -97,11 +107,19 @@ def run_once(targets: Sequence[str]) -> tuple[int, str]:
     return completed.returncode, completed.stdout + completed.stderr
 
 
+def positive_int(text: str) -> int:
+    """argparse용 1 이상 정수 해석"""
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("1 이상의 정수여야 합니다")
+    return value
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """테스트 모듈을 반복 실행해 집계를 출력. 한 번이라도 실패하면 종료 코드 1"""
     parser = argparse.ArgumentParser(description="간헐 실패 재현용 반복 실행기")
     parser.add_argument("targets", nargs="+", help="점 경로 테스트 모듈 또는 클래스")
-    parser.add_argument("--times", type=int, default=DEFAULT_TIMES, help="반복 횟수")
+    parser.add_argument("--times", type=positive_int, default=DEFAULT_TIMES, help="반복 횟수")
     parser.add_argument("--load", type=int, default=0, help="함께 띄울 CPU 부하 프로세스 수")
     args = parser.parse_args(argv)
     summary = RepeatSummary()

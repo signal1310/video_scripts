@@ -9,7 +9,6 @@ from PyQt6.QtCore import (
     QModelIndex,
     QPoint,
     Qt,
-    QTimer,
     pyqtSignal,
 )
 from PyQt6.QtGui import (
@@ -39,11 +38,6 @@ from src.gui.table.column_sizing import (
 from src.gui.table.column_sizing import (
     MIN_COL_WIDTHS as _MIN_COL_WIDTHS,
 )
-from src.gui.table.column_sizing import (
-    TextWidthCache,
-    measure_column_content_widths,
-    measure_name_content_width,
-)
 from src.gui.table.filter_header_view import FilterHeaderView
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.reanalysis_blur_delegate import install_table_delegates
@@ -59,6 +53,7 @@ from src.gui.table.table_actions import (
     row_file_state,
     split_exception_stems,
 )
+from src.gui.table.table_column_widths import TableColumnWidthController
 from src.gui.table.table_context_menu import (
     show_header_context_menu,
     show_row_context_menu,
@@ -146,20 +141,6 @@ class VideoTableView(QTableView):
         #   그룹 프록시의 reset 연결(그룹 머리글 병합) 뒤에 컨트롤러를 만들어 슬롯 순서를 지킴
         self.top_restore = TableTopRestoreController(self)
         self._active_popover: ColumnFilterPopover | None = None
-        self._user_resized_name_col: bool = False
-        self._user_resized_cols: set[int] = set()
-        # - 숨긴 열은 Qt가 폭을 0으로 보고하므로, 저장과 복원에 쓸 마지막 0 초과 폭을 따로 기억
-        self._last_col_widths: dict[int, int] = {}
-        self._content_widths: dict[int, int] = {}
-        self._programmatic_col_resize: bool = False
-        self._in_fit_name_col: bool = False
-        self._name_content_width: int | None = None
-        self._text_widths = TextWidthCache()
-        # - 재설정 직후 표를 먼저 그리고 열 폭은 이벤트 루프에서 한 번만 계산하도록 지연
-        self._width_timer = QTimer(self)
-        self._width_timer.setSingleShot(True)
-        self._width_timer.setInterval(0)
-        self._width_timer.timeout.connect(self._refresh_content_widths)
 
         self.setAlternatingRowColors(True)
         self.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
@@ -193,15 +174,14 @@ class VideoTableView(QTableView):
         self.filter_header.customContextMenuRequested.connect(
             self._on_header_context_menu
         )
+        # - 열 폭 상태와 재계산 타이머는 reset_columns()보다 먼저 만들어야 함
+        self._column_widths = TableColumnWidthController(self, self)
         self.filter_header.filter_clicked.connect(self.open_column_filter_popover)
         self.filter_header.sectionClicked.connect(self._on_header_section_clicked)
         self.filter_header.sortIndicatorChanged.connect(
             self._on_sort_indicator_changed
         )
-        self.filter_header.sectionResized.connect(self._on_header_section_resized)
-        self.table_model.modelReset.connect(self._on_contents_changed)
         self.table_model.config_changed.connect(self._on_config_changed)
-        self.table_model.data_source_changed.connect(self._on_contents_changed)
         # - 여백 확인 필요 칩이 켜져 있으면 표시 집합이 바뀔 때마다 다시 거름
         self.table_model.review_flags_changed.connect(self.proxy_model.refilter)
         # - 시작 직후에는 행이 없다가 분석 결과가 들어오므로 행이 생긴 뒤에 맨 위 복원을 적용
@@ -277,53 +257,19 @@ class VideoTableView(QTableView):
         self._sync_empty_overlay_geometry()
         self.fit_name_column_to_contents()
 
-    def _set_col_width_programmatic(self, col_idx: int, width: int) -> None:
-        if width > 0:
-            self._last_col_widths[col_idx] = width
-        if self.isColumnHidden(col_idx):
-            return
-        self._programmatic_col_resize = True
-        try:
-            self.setColumnWidth(col_idx, width)
-        finally:
-            self._programmatic_col_resize = False
-
     def column_width_for_state(self, col_idx: int) -> int:
         """저장, 복원에 쓸 열 폭, 숨긴 열은 숨기기 전에 기억한 0 초과 폭"""
-        return self._last_col_widths.get(col_idx, 0) if self.isColumnHidden(col_idx) else self.columnWidth(col_idx)
+        return self._column_widths.column_width_for_state(col_idx)
 
     def restore_column_width(self, col_idx: int, width: int) -> None:
         """저장된 0 초과 열 폭을 적용하고, 숨긴 열은 다시 펼 때 쓸 폭으로 기억"""
-        if width <= 0:
-            return
-        if self.isColumnHidden(col_idx):
-            self._last_col_widths[col_idx] = width
-        elif self.columnWidth(col_idx) != width:
-            self._set_col_width_programmatic(col_idx, width)
+        self._column_widths.restore_column_width(col_idx, width)
 
     def setColumnHidden(self, col_idx: int, hidden: bool) -> None:
         """열 숨김 전환 시 숨기기 전 폭을 기억하고 다시 펼 때 복원(Qt는 숨긴 열 폭을 0으로 보고함)"""
-        was_hidden = self.isColumnHidden(col_idx)
-        remembered = self._last_col_widths.get(col_idx, 0)
-        if hidden and not was_hidden and (width := self.columnWidth(col_idx)) > 0:
-            self._last_col_widths[col_idx] = width
+        was_hidden, remembered = self._column_widths.before_column_hidden_change(col_idx, hidden)
         super().setColumnHidden(col_idx, hidden)
-        self._width_timer.start()
-        if not hidden and was_hidden and remembered > 0 and self.columnWidth(col_idx) != remembered:
-            self._set_col_width_programmatic(col_idx, remembered)
-            if col_idx != VideoTableModel.COL_NAME:
-                self.fit_name_column_to_contents()
-
-    def _on_header_section_resized(self, logical_col: int, _old_w: int, _new_w: int) -> None:
-        if self._programmatic_col_resize:
-            return
-        if _new_w > 0:
-            self._last_col_widths[logical_col] = _new_w
-        if logical_col == VideoTableModel.COL_NAME:
-            self._user_resized_name_col = True
-        else:
-            self._user_resized_cols.add(logical_col)
-            self.fit_name_column_to_contents()
+        self._column_widths.after_column_hidden_change(col_idx, hidden, was_hidden, remembered)
 
     def _on_config_changed(self) -> None:
         """설정 변경 뒤 보이는 행만 다시 그리도록 전체 뷰를 갱신(전 행 dataChanged 대체)"""
@@ -332,107 +278,29 @@ class VideoTableView(QTableView):
         if vp is not None:
             vp.update()
 
-    def _on_contents_changed(self) -> None:
-        """행 구성이나 값이 바뀌면 내용 기준 열 폭을 다시 재도록 예약
-
-        - 같은 파일명 목록의 제자리 갱신은 이름 열 폭을 기억한 값으로 그대로 씀
-        """
-        if self.table_model.name_list_changed:
-            self._name_content_width = None
-        self._width_timer.start()
-
-    def _refresh_content_widths(self) -> None:
-        self._content_widths = measure_column_content_widths(
-            self.table_model, self.font(), self._text_widths, is_hidden=self.isColumnHidden
-        )
-        self._apply_column_widths()
-        self.fit_name_column_to_contents()
-
-    def _apply_column_widths(self) -> None:
-        """열별 최소 폭과 내용 폭 중 큰 값을 적용하고 사용자가 조절한 열은 현재 폭 이상을 유지"""
-        for col in range(self.table_model.columnCount()):
-            if col == VideoTableModel.COL_NAME:
-                continue
-            floor = max(self.MIN_COL_WIDTHS.get(col, 0), self._content_widths.get(col, 0))
-            target = max(floor, self.column_width_for_state(col)) if col in self._user_resized_cols else floor
-            if self.columnWidth(col) != target:
-                self._set_col_width_programmatic(col, target)
-
     def keep_restored_column_widths(self) -> None:
         """저장된 헤더 상태로 복원한 열 폭을 사용자 조절 폭으로 간주해 데이터 로드 시 보존"""
-        self._user_resized_cols = set(range(self.table_model.columnCount())) - {VideoTableModel.COL_NAME}
-
-    def _measure_name_content_width(self) -> int:
-        # 행 수에 비례하는 측정이라 데이터 로드 시에만 갱신하고 리사이즈에서는 캐시를 재사용
-        if self._name_content_width is None:
-            self._name_content_width = measure_name_content_width(
-                self.table_model, self.font(), self._text_widths
-            )
-        return self._name_content_width
-
-    def _calc_viewport_fill_name_width(self) -> int:
-        vp = self.viewport()
-        if vp is None or not self.isVisible():
-            return 0
-        vp_w = vp.width()
-        if vp_w <= 0:
-            return 0
-        other_w = sum(
-            self.columnWidth(c)
-            for c in range(self.table_model.columnCount())
-            if c != VideoTableModel.COL_NAME and not self.isColumnHidden(c)
-        )
-        return max(vp_w - other_w, 0)
+        self._column_widths.keep_restored_column_widths()
 
     def fit_name_column_to_contents(self, *, force: bool = False) -> int:
         """파일명 길이와 창 뷰포트 남는 너비에 맞춰 이름 열 너비를 자동 조정"""
-        if self._in_fit_name_col or (self._user_resized_name_col and not force):
-            return self.columnWidth(VideoTableModel.COL_NAME)
-
-        self._in_fit_name_col = True
-        try:
-            content_w = self._measure_name_content_width()
-            fill_w = self._calc_viewport_fill_name_width()
-            target_w = max(content_w, fill_w)
-            if self.columnWidth(VideoTableModel.COL_NAME) != target_w:
-                self._set_col_width_programmatic(VideoTableModel.COL_NAME, target_w)
-            return target_w
-        finally:
-            self._in_fit_name_col = False
+        return self._column_widths.fit_name_column_to_contents(force=force)
 
     def reset_columns(self) -> None:
         """열 순서, 표시 여부를 기본값으로 되돌리고 열 폭을 내용 기준으로 재설정"""
-        self._user_resized_name_col = False
-        self._user_resized_cols.clear()
-        # - 폭도 기본으로 되돌리므로 숨긴 열에 기억해 둔 이전 조절 폭을 버림
-        self._last_col_widths.clear()
-        header = self.filter_header
-        self._programmatic_col_resize = True
-        try:
-            for target_visual, logical_idx in enumerate(self.DEFAULT_COL_ORDER):
-                current_visual = header.visualIndex(logical_idx)
-                if current_visual != target_visual:
-                    header.moveSection(current_visual, target_visual)
-            for col_idx in range(self.table_model.columnCount()):
-                self.setColumnHidden(col_idx, col_idx in self.DEFAULT_HIDDEN_COLS)
-        finally:
-            self._programmatic_col_resize = False
-        self._apply_column_widths()
-        self.fit_name_column_to_contents(force=True)
+        self._column_widths.reset_columns()
 
     def has_user_resized_columns(self) -> bool:
         """사용자가 직접 조절했거나 저장값을 복원한 열이 있는지(이름 열 포함)"""
-        return self._user_resized_name_col or bool(self._user_resized_cols)
+        return self._column_widths.has_user_resized_columns()
 
     def clear_user_resize_flags(self) -> None:
         """사용자 조절 표시를 모두 지움(열 폭 자체는 그대로 둠)"""
-        self._user_resized_name_col = False
-        self._user_resized_cols.clear()
+        self._column_widths.clear_user_resize_flags()
 
     def sync_name_column_user_resize_from_current(self) -> None:
         """저장된 헤더 상태 복원 직후 이름 열의 창 너비 자동 채움 상태를 복구"""
-        # 이전 해상도, DPI에서 자동 확장된 이름 열 너비를 수동 고정으로 오인하면 오른쪽 여백이 생김
-        self._user_resized_name_col = False
+        self._column_widths.sync_name_column_user_resize_from_current()
 
     def reset_table_sort(self) -> None:
         """정렬 화살표와 다중 정렬 스택을 초기화해 기본(파일명 자연 정렬) 순서로 복원"""

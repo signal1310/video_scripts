@@ -11,7 +11,13 @@ from scripts.sync_skills import find_differences as find_skill_differences
 from src.core.analysis.file_manager import VIDEO_EXTENSIONS
 from src.core.config import CORE_SETTING_COUNT
 from src.core.models import VideoProps
-from src.core.settings.shortcuts import DEFAULT_SHORTCUTS, REDO_SECONDARY_SHORTCUT
+from src.core.settings.shortcuts import (
+    DEFAULT_SHORTCUTS,
+    REDO_SECONDARY_SHORTCUT,
+    SHORTCUT_SPEC_BY_ID,
+    SHORTCUT_SPECS,
+    ShortcutSpec,
+)
 from src.gui.help.glossary_data import GLOSSARY_TERMS
 from src.gui.table.table_model import VideoTableModel
 from tests._repo_root import REPO_ROOT as _REPO_ROOT
@@ -347,6 +353,25 @@ class TestMetadataSync(unittest.TestCase):
             for key in re.findall(r"`([^`]+)`", row.split("|")[1])
         }
         self.assertEqual(doc_shortcuts, code_shortcuts)
+
+        # 3-1) 각 행의 키에 배정된 모든 명령의 표시명이 동작 칸에 그대로 적혀 있는지 확인
+        specs_by_key: dict[str, list[ShortcutSpec]] = {}
+        for spec in SHORTCUT_SPECS:
+            if spec.default_key:
+                specs_by_key.setdefault(spec.default_key, []).append(spec)
+        specs_by_key.setdefault(REDO_SECONDARY_SHORTCUT, []).append(
+            SHORTCUT_SPEC_BY_ID["edit.redo"]
+        )
+        for row in shortcut_section.group(1).splitlines():
+            cells = row.split("|")
+            action_cell = cells[2] if len(cells) > 2 else ""
+            for key in re.findall(r"`([^`]+)`", cells[1]):
+                for spec in specs_by_key.get(key, ()):
+                    self.assertIn(
+                        spec.label,
+                        action_cell,
+                        f"단축키 '{key}'의 명령 '{spec.label}'이(가) 동작 칸에 없음: {row.strip()}",
+                    )
 
         # 4) 예외 규칙 AST 허용 심볼, VideoProps 속성 일치
         safe_funcs, safe_methods, safe_attrs = _extract_exception_rule_whitelists()

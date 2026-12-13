@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import QLabel, QWidget
 
 from src.gui.styles.palettes import ThemePalette
 
-# - 칩 문구: 이름은 TERMINOLOGY 4.5절 표준어, 개수는 결과 상태 필터와 같은 `이름 N` 형식
+# - 칩 문구: 이름은 docs/terminology/frame_analysis.md 2절 표준어, 개수는 결과 상태 필터와 같은 `이름 N` 형식
 REVIEW_CHIP_LABEL: str = "여백 확인 필요"
 REVIEW_CHIP_TOOLTIP: str = "자동 잘라내기를 보류한 영상만 봅니다."
 VARY_CHIP_LABEL: str = "구간별 여백 차이"

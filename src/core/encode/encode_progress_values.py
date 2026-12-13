@@ -199,7 +199,7 @@ def result_lines(
                 compare_ready=row is not None and row.compare_ready,
                 decode_retry=row is not None and row.decode_retry,
                 surge_done=surge_done_badge(state, reason) is not None,
-                # - 급증 상한 초과로 보류한 교체 대기 행만 그대로 교체 버튼을 받음(TERMINOLOGY 그대로 교체)
+                # - 급증 상한 초과로 보류한 교체 대기 행만 그대로 교체 버튼을 받음(docs/terminology/encode.md 1절)
                 surge_pending=state is EncodeState.REPLACE_PENDING and is_transform_surge_reason(reason),
                 discard_detail=None if discard is None else discard_detail(discard, reason, discard_reasons),
             )

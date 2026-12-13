@@ -449,7 +449,7 @@ class OutlineChipDelegate(_PaletteDelegateBase):
 class IconTextDelegate(_PaletteDelegateBase):
     """텍스트 왼쪽 SVG 아이콘을 셀 중앙에 나란히 배치해 렌더링하는 델리게이트
 
-    - 표 셀 아이콘은 모두 글자 왼쪽에 둠(TERMINOLOGY 6.17절)
+    - 표 셀 아이콘은 모두 글자 왼쪽에 둠(docs/terminology/common.md 6.2절)
     """
 
     def paint(

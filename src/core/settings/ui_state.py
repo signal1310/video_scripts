@@ -102,7 +102,7 @@ DEFAULT_PREVIEW_BACKGROUND: str = PREVIEW_BACKGROUND_BLACK
 # - 영상 바깥 경계 점선 표시. 기본은 꺼서 지금 화면을 바꾸지 않음
 DEFAULT_PREVIEW_FRAME_OUTLINE: bool = False
 
-# - 전후 비교 창에서 100% 이상으로 확대했을 때 원본과 결과를 그리는 방식(TERMINOLOGY.md 6.21절)
+# - 전후 비교 창에서 100% 이상으로 확대했을 때 원본과 결과를 그리는 방식(docs/terminology/frame_analysis.md 5.2절)
 COMPARE_MAGNIFY_NEAREST: str = "nearest"
 COMPARE_MAGNIFY_BILINEAR: str = "bilinear"
 COMPARE_MAGNIFY_BICUBIC: str = "bicubic"

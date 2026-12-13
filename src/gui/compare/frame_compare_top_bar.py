@@ -583,7 +583,7 @@ class CompareTopBar(QObject):
     def rebuild_magnify_menu(self, current: str) -> None:
         """확대 표시 방식 네 항목을 다시 채우고 현재 값을 체크
 
-        - 항목 이름과 툴팁은 TERMINOLOGY.md 6.21절 승인 문구를 그대로 씀
+        - 항목 이름과 툴팁은 docs/terminology/frame_analysis.md 5.2절 승인 문구를 그대로 씀
         """
         self.magnify_menu.clear()
         for key in VALID_COMPARE_MAGNIFY_FILTERS:

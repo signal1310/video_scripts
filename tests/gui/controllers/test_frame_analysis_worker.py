@@ -54,7 +54,7 @@ class WorkerBodyTests(unittest.TestCase):
         self.assertFalse(finished.cancelled)
 
     def test_stage_text_matches_approved_wording(self) -> None:
-        """하단 세부 단계 문구가 TERMINOLOGY 6.17절 표기와 같은지 검증"""
+        """하단 세부 단계 문구가 docs/terminology/frame_analysis.md 3절 표기와 같은지 검증"""
         self.assertEqual(frame_analysis_stage_text("scan", 3, 9), "여백 확인")
         self.assertEqual(frame_analysis_stage_text("ssim", 2, 9), "축소 후보 선별 (2/9)")
         self.assertEqual(frame_analysis_stage_text("vmaf", 1, 3), "VMAF 정밀 확인 (1/3)")

@@ -1,7 +1,7 @@
 """전후 비교 뷰의 캔버스 배치와 문구
 
 - 상단 2줄 조작 바는 `frame_compare_top_bar.py`, 하단 재생 바는 부모 창의 공용 `PlaybackControls`, 뷰 동작은 `frame_compare_view.py`가 맡음
-- 화면 문구와 배치는 승인된 프로토타입과 `TERMINOLOGY.md` 6.16절, 6.17절을 따름
+- 화면 문구와 배치는 승인된 프로토타입과 `docs/terminology/frame_analysis.md` 5절을 따름
 """
 
 from __future__ import annotations

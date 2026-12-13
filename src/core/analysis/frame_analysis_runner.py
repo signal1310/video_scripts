@@ -84,7 +84,7 @@ POLL_INTERVAL_SEC: float = 0.1
 PROCESS_TERMINATE_TIMEOUT_SEC: float = 5.0
 DEFAULT_ANALYSIS_TIMEOUT_SEC: float = 1800.0
 
-# - 하단 세부 단계 표기용 코드(TERMINOLOGY 6.17절)
+# - 하단 세부 단계 표기용 코드(docs/terminology/frame_analysis.md 3절)
 STAGE_SCAN: str = "scan"
 STAGE_SSIM: str = "ssim"
 STAGE_VMAF: str = "vmaf"

@@ -83,7 +83,7 @@ class ReasonTooltipTests(unittest.TestCase):
     def test_every_reason_filter_choice_has_a_bullet(self) -> None:
         """사유 열 필터 선택지마다 툴팁에 대응하는 설명 줄이 있는지 검증
 
-        - 툴팁은 넉넉한 곳이므로 약어 KF를 풀네임으로 씀(TERMINOLOGY 3절)
+        - 툴팁은 넉넉한 곳이므로 약어 KF를 풀네임으로 씀(docs/terminology/README.md 3절)
         """
         lines = format_reason_tooltip(ClassifierConfig()).split("\n")
         listed = {line.removeprefix("• ").split(": ", 1)[0] for line in lines[1:]}

@@ -1,7 +1,7 @@
 """화질 분석 표 열 세 개(활성 화면, 축소 후보, 측정 지표)의 셀 문구, 정렬, 필터, 툴팁 모듈
 
 - 표 모델이 파일명별 `FrameAnalysisResult` 캐시를 보관하고, 이 모듈의 함수로 값을 계산
-- 문구는 `TERMINOLOGY.md` 6.15절을 따르며, 축소 후보 툴팁에는 규격별 점수와 SSIM 대체 안내를 항상 포함
+- 문구는 `docs/terminology/frame_analysis.md` 3절을 따르며, 축소 후보 툴팁에는 규격별 점수와 SSIM 대체 안내를 항상 포함
 """
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -39,18 +39,18 @@ ACTIVE_FRAME_FAILED_TEXT: str = "감지 실패"
 # - 활성 화면 열 필터에만 있는 특수 항목. 셀 값 집합에는 넣지 않고 필터 전용으로 붙임
 ACTIVE_FRAME_MARGINS_VARY_TEXT: str = "구간별 여백 차이 존재"
 # - 영상별 잘라내기 제외로 전체 화면을 쓰는 행의 표시 문구. 미리 보기 창의 같은 버튼 문구와 같지만
-#   gui.table이 gui.preview를 임포트하지 않도록 표 층에 따로 둠(TERMINOLOGY 6.17절)
+#   gui.table이 gui.preview를 임포트하지 않도록 표 층에 따로 둠(docs/terminology/frame_analysis.md 2절)
 ACTIVE_FRAME_KEEP_FULL_TEXT: str = "전체 화면 유지"
 ACTIVE_FRAME_KEEP_FULL_ICON: str = "crop-full"
 # - 사용자 지정 활성 화면의 연필 아이콘과 접근성 이름
 ACTIVE_FRAME_MANUAL_ICON: str = "pencil"
 ACTIVE_FRAME_MANUAL_NAME: str = "사용자 지정 활성 화면"
 # - 활성 화면을 직접 지정할 때까지 자동 잘라내기를 보류한 영상의 표시 이름. 셀 아이콘, 툴팁 제목,
-#   필터 바 칩, 활성 화면 열 필터 값이 같은 이름을 씀(TERMINOLOGY 4.5절)
+#   필터 바 칩, 활성 화면 열 필터 값이 같은 이름을 씀(docs/terminology/frame_analysis.md 2절)
 CROP_REVIEW_TEXT: str = "여백 확인 필요"
 DOWNSCALE_KEEP_TEXT: str = "유지"
 DOWNSCALE_UNMEASURABLE_TEXT: str = "측정 불가"
-# - 화질 분석 대상에서 자동으로 건너뛴 행의 표시 문구. 사유는 셀 툴팁으로 보여 줌(TERMINOLOGY 6.15절)
+# - 화질 분석 대상에서 자동으로 건너뛴 행의 표시 문구. 사유는 셀 툴팁으로 보여 줌(docs/terminology/frame_analysis.md 3절)
 DOWNSCALE_SKIPPED_TEXT: str = "건너뜀"
 # - 활성 화면 정렬 묶음 순위: 여백 확인 필요, 감지 실패, 크기, 전체 화면 유지, VR 보호, HDR, 전체, 빈칸
 # - 출력 해상도가 쓰는 SORT_RANK_*와 달리 이 열만의 사용자 결정 순서이므로 따로 둠

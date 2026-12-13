@@ -380,7 +380,7 @@ MAXRATE_NEAR_NOTICE: str = "최대 BR 근접: 복잡한 장면에서 화질 저�
 def format_reason_tooltip(config: ClassifierConfig) -> str:
     """임계값, 절약 설정을 반영한 판정 사유 열 상세 툴팁 문자열 생성
 
-    - 사유 이름은 열 필터 선택지 표기를 쓰되, 넉넉한 곳이므로 KF는 키프레임으로 풀어 씀(TERMINOLOGY 3절)
+    - 사유 이름은 열 필터 선택지 표기를 쓰되, 넉넉한 곳이므로 KF는 키프레임으로 풀어 씀(docs/terminology/README.md 3절)
     - 축소 사유는 닫힌 집합(DownscaleReason)에서 만들어 새 사유가 빠지지 않게 함
     """
     t = config.thresholds

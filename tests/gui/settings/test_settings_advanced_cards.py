@@ -177,7 +177,7 @@ class BitrateBaseCardTests(unittest.TestCase):
         # - 구역은 접힌 채 시작하고, 접힌 헤더 줄에 구역 내용 요약을 그대로 보여 줌
         self.assertFalse(section.is_expanded())
         self.assertIsNotNone(section.lbl_summary)
-        # - TERMINOLOGY.md에 없는 부제는 두지 않음
+        # - docs/terminology/settings_dialogs.md에 없는 부제는 두지 않음
         self.assertFalse(hasattr(section, "lbl_sub"))
         for key in (
             BASE_CODEC_ROW_KEY,

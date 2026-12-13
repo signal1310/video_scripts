@@ -89,7 +89,7 @@ CARD_CAPTIONS: tuple[str, ...] = (
     "인코더",
     "순간 비트레이트",
 )
-# - TERMINOLOGY.md 6.8절과 11.1절 풀이를 재사용한 항목별 기본 툴팁
+# - docs/terminology/encode.md 5절과 docs/plans/done/direct-encoding/HISTORY.md 11.1절 풀이를 재사용한 항목별 기본 툴팁
 CAPTION_TIPS: tuple[str, ...] = (
     "전체 영상 길이 중 현재까지 인코딩이 진행된 시각입니다.",
     "원본 재생 시간 대비 인코딩 속도(배속)와 초당 처리 프레임 수(fps)입니다.",

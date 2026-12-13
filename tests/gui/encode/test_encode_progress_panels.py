@@ -443,7 +443,7 @@ class ResultActionTests(unittest.TestCase):
         self.assertEqual(self.results.action_buttons(1), [])
 
     def test_surge_pending_row_adds_the_replace_designated_button_after_retry(self) -> None:
-        """급증 상한을 넘어 보류한 교체 대기 행만 그대로 교체 버튼을 받고 원본 경로를 보냄(TERMINOLOGY)"""
+        """급증 상한을 넘어 보류한 교체 대기 행만 그대로 교체 버튼을 받고 원본 경로를 보냄(docs/terminology/encode.md 1절)"""
         self.results.set_lines(
             [
                 ResultLine(

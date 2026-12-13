@@ -32,7 +32,7 @@ class SkipKind(Enum):
     MANUAL_TARGET = "manual_target"
 
 
-# - 완료 상태 줄의 사유별 표기(TERMINOLOGY 6.15절)
+# - 완료 상태 줄의 사유별 표기(docs/terminology/frame_analysis.md 3절)
 SKIP_KIND_STATUS_LABELS: dict[SkipKind, str] = {
     SkipKind.EXCEPTION: "예외 규칙",
     SkipKind.ALREADY_ENCODED: "이미 인코딩",
@@ -41,7 +41,7 @@ SKIP_KIND_STATUS_LABELS: dict[SkipKind, str] = {
     SkipKind.MANUAL_TARGET: "직접 지정",
 }
 
-# - 축소 후보 셀의 사유별 툴팁 문장(TERMINOLOGY 6.15절)
+# - 축소 후보 셀의 사유별 툴팁 문장(docs/terminology/frame_analysis.md 3절)
 _SKIP_KIND_TOOLTIPS: dict[SkipKind, str] = {
     SkipKind.EXCEPTION: "이 영상은 예외 규칙 대상이라 화질 분석을 하지 않습니다.",
     SkipKind.ALREADY_ENCODED: "이 영상은 이미 인코딩한 영상이라 화질 분석을 다시 하지 않습니다.",

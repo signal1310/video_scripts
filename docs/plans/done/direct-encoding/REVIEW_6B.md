@@ -106,7 +106,7 @@ video_scripts 저장소(<저장소 경로>)의 읽기 전용 점검 세션 <세�
 | [`docs/plans/done/direct-encoding/PLAN.md`](PLAN.md) | 활성 결정(4, 5, 6, 8, 22, 25, 27), 아키텍처/인코더 표/데이터 형식(4절), 1/2/`5d`/6단계 명세(5절), 수용 기준(6절), 결정 요약 표(8절), 유효 규칙과 열린 항목(13.2, 13.4절) |
 | [`docs/plans/done/direct-encoding/HISTORY.md`](HISTORY.md) | 완료 결정 원문(결정 1 ~ 3, 7, 9 ~ 21, 23, 24, 26, 28 ~ 34), 3단계/4단계/5단계 완료 하위 단계 명세(5.3 ~ 5.5절), 용어 승인 기록(11절) |
 | [`docs/plans/done/direct-encoding/MEASUREMENTS.md`](MEASUREMENTS.md) | 12.1 ~ 12.27절 실측 수치와 확정 상수 근거 (`K`, 크기 보정 계수, VMAF/SSIM 경계, 평탄 여백, 5d-1 스케일러/연속축소/10비트/AV1/레벨 6.2) |
-| [`TERMINOLOGY.md`](../../../../TERMINOLOGY.md) | 사용자 노출 문구, 열 이름, 표 값, 결과 사유, 금지어, 폭별 표기(BR/KF) 단일 기준 |
+| [`TERMINOLOGY.md`](../../../../docs/terminology/README.md) | 사용자 노출 문구, 열 이름, 표 값, 결과 사유, 금지어, 폭별 표기(BR/KF) 단일 기준 |
 | [`ARCHITECTURE.md`](../../../../ARCHITECTURE.md) / [`AGENTS.md`](../../../../AGENTS.md) | 3계층 단방향 의존성, 패키지 배치, 5절 도메인 불변식, 정적/테스트/위생 규칙 |
 
 ---
@@ -451,7 +451,7 @@ flowchart LR
 #### 세션 `P6-B`: `6b` F1 도움말, 용어, CUI/노트북, 최종 점검
 
 - **기준 문서**: `docs/plans/done/direct-encoding/PLAN.md` 5.6절 `6b`, 6.1 ~ 6.2절, 13.2절, 13.4절, `TERMINOLOGY.md`, `AGENTS.md` 1 ~ 6절.
-- **대조 대상**: `src/gui/help/`(6모듈), `tests/gui/help/`(7모듈), `src/cui/`(3모듈), [`classifier.py`](../../../../src/classifier.py), [`TERMINOLOGY.md`](../../../../TERMINOLOGY.md), [`ARCHITECTURE.md`](../../../../ARCHITECTURE.md), [`README.md`](../../../../README.md), [`docs/plans/done/direct-encoding/PLAN.md`](PLAN.md), [`TODO.md`](../../../../TODO.md).
+- **대조 대상**: `src/gui/help/`(6모듈), `tests/gui/help/`(7모듈), `src/cui/`(3모듈), [`classifier.py`](../../../../src/classifier.py), [`TERMINOLOGY.md`](../../../../docs/terminology/README.md), [`ARCHITECTURE.md`](../../../../ARCHITECTURE.md), [`README.md`](../../../../README.md), [`docs/plans/done/direct-encoding/PLAN.md`](PLAN.md), [`TODO.md`](../../../../TODO.md).
 
 | ID | 대조 항목 | 기대 기준 / 확인 포인트 |
 | --- | --- | --- |

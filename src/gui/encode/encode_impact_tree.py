@@ -4,7 +4,7 @@
 - 집계 항목에는 분류 배지(영상 변환, 스트림, 태그)를 붙이고 1, 2순위 항목은 기본으로 펼침
 - 영상 행은 이름과 우측 정렬 변환 내역을 두 칸으로 나누고, 메인 표와 같은 상세 툴팁, 더블클릭 재생,
   스페이스바 미리 보기, 전후 비교 전환 단축키를 제공
-- 문구는 TERMINOLOGY.md 6.6절과 6.17절이 기준 정의
+- 문구는 docs/terminology/encode.md 4절이 기준 정의
 """
 
 from collections.abc import Callable, Mapping, Sequence

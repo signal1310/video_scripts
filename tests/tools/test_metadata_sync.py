@@ -30,8 +30,15 @@ _DOC_FILES = (
     "docs/USER_GUIDE.md",
     "docs/QA_CHECKLIST.md",
 )
-# 경로, 링크, 점 경로 참조 검사 대상. 폐기 용어 검사는 폐기어 표를 담은 TERMINOLOGY.md를 빼고 _DOC_FILES만 씀
-_REFERENCE_DOC_FILES = (*_DOC_FILES, "CLAUDE.md", "TERMINOLOGY.md")
+_TERMINOLOGY_FILES = (
+    "docs/terminology/README.md",
+    "docs/terminology/common.md",
+    "docs/terminology/encode.md",
+    "docs/terminology/frame_analysis.md",
+    "docs/terminology/settings_dialogs.md",
+)
+# 경로, 링크, 점 경로 참조 검사 대상. 폐기 용어 검사는 쓰지 않음 열을 담은 docs/terminology/를 빼고 _DOC_FILES만 씀
+_REFERENCE_DOC_FILES = (*_DOC_FILES, "CLAUDE.md", *_TERMINOLOGY_FILES)
 
 
 def _extract_string_collection(node: ast.AST) -> set[str]:
@@ -215,8 +222,16 @@ class TestMetadataSync(unittest.TestCase):
             )
 
     def test_resolution_terms_registered_in_terminology_and_glossary(self) -> None:
-        """해상도 축소 용어 다섯 개가 TERMINOLOGY.md와 용어 사전 표준 데이터에 모두 등록되어 있는지 검증"""
-        terminology = (_REPO_ROOT / "TERMINOLOGY.md").read_text(encoding="utf-8")
+        """해상도 축소 용어 다섯 개가 docs/terminology/ 문서와 용어 사전 표준 데이터에 모두 등록되어 있는지 검증"""
+        actual_files = {
+            path.relative_to(_REPO_ROOT).as_posix()
+            for path in sorted((_REPO_ROOT / "docs" / "terminology").glob("*.md"))
+        }
+        self.assertEqual(actual_files, set(_TERMINOLOGY_FILES))
+        terminology = "\n".join(
+            (_REPO_ROOT / doc_name).read_text(encoding="utf-8")
+            for doc_name in _TERMINOLOGY_FILES
+        )
         glossary_terms = {term.term for term in GLOSSARY_TERMS}
         for term in ("해상도 규격", "출력 해상도", "축소 인코딩", "최대 해상도", "최대 비트레이트"):
             self.assertIn(term, terminology)
@@ -252,7 +267,7 @@ class TestMetadataSync(unittest.TestCase):
                     )
 
     def test_markdown_local_links_resolve_to_existing_paths(self) -> None:
-        """메타 문서(README, ARCHITECTURE, AGENTS, TODO, USER_GUIDE, QA_CHECKLIST, CLAUDE, TERMINOLOGY)의 상대 파일 링크가 실존 경로인지 검증"""
+        """메타 문서(README, ARCHITECTURE, AGENTS, TODO, USER_GUIDE, QA_CHECKLIST, CLAUDE, docs/terminology)의 상대 파일 링크가 실존 경로인지 검증"""
         link_re = re.compile(r"\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)")
         for doc_name in _REFERENCE_DOC_FILES:
             doc_path = _REPO_ROOT / doc_name
@@ -280,7 +295,7 @@ class TestMetadataSync(unittest.TestCase):
         self.assertEqual(missing, [], "문서가 가리키는 점 경로 모듈이 저장소에 없음")
 
     def test_deprecated_terms_absent_from_docs(self) -> None:
-        """전체 문서에 폐기된 구용어(소형 클립, 가분류)가 잔존하지 않는지 검증"""
+        """전체 문서에 회귀 위험이 큰 명확한 복합 금지어가 잔존하지 않는지 검증(문맥성 폐기어는 docs/terminology/ 쓰지 않음 열에서 관리)"""
         deprecated = (
             "소형 클립",
             "가분류",

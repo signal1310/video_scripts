@@ -1485,7 +1485,7 @@ class TestNoOverwriteAndClaims(_ServiceCase):
         self.assertEqual(os.path.getsize(skipped.source_path), SOURCE_BYTES)
 
     def test_failed_item_releases_the_result_path_for_the_same_runner(self) -> None:
-        """결과 배치에 실패한 항목이 잡았던 예약은 풀려 같은 실행기의 다음 배치가 같은 결과 경로를 씀"""
+        """인코딩에 실패한 항목이 잡았던 예약은 풀려 같은 실행기의 다음 배치가 같은 결과 경로를 씀"""
         path = self._source()
         returncodes = [1]
         encoder = _FakeEncoder(returncode=lambda _args: returncodes[0])

@@ -19,8 +19,8 @@
 |---|---|
 | **무엇을** | 검증 게이트 잠금 해제, CUI/노트북 폐지, 메타 문서 최종 구조화와 자동 게이트 구축(0단계), 순수 3계층(`core/service/gui`) x 도메인 패키지 재편(1단계), 기능 계획을 막는 900줄 이상 9개 파일의 OOP 재편과 단일 호출자 미세 파편 통폐합(2~3단계), 역참조/죽은 코드/설정 경고 청소(4단계). 나머지 900줄 이상 9개는 해당 파일을 고칠 때 분할 |
 | **왜** | `src/` 384개 모듈(116,244줄) 중 900줄 이상 18개(990줄+ 9개)가 한계에 닿아 `encode-history` 1~2단계가 막혀 있고, 100줄 미만 조각 80개(21.0%)와 `gui/dialogs`(40개), `gui/table`(48개), `service/` 직속(22개) 과밀 및 God Object(`MainWindow` 79메서드/42임포트 등)가 누적됨. 동시에 `ARCHITECTURE.md`(133KB), `TERMINOLOGY.md`(138KB), `README.md`(52KB, 5절 누락/6.4KB 1줄 문단) 등 메타 문서 비대와 1:1 테스트 파일 강제가 리팩터링 자체를 가로막고 있음 |
-| **지금 어디** | 1단계와 `2-2` 병합 완료(`4ad7b7c`) |
-| **다음 한 걸음** | `0-3b` 용어 문서 분리와 `2-1a`를 병렬로 착수, `2-1b`는 인코딩 기록 상세 보기 시안 확정 뒤 |
+| **지금 어디** | 1단계, `2-2`, `0-3b` 병합 완료 |
+| **다음 한 걸음** | `2-1a` 준비 테스트 병합 뒤 분리, `2-1b`는 인코딩 기록 상세 보기 시안 확정 뒤 |
 
 **단계 로드맵**
 
@@ -61,7 +61,7 @@
    - **패키지 이동(1단계)과 내부 로직 재편(2~4단계)은 같은 커밋에 섞지 않는다.** 이동 커밋은 `git mv`, import/테스트 경로 갱신, 아래의 문서 동기화만 담고 로직은 바꾸지 않는다.
    - 브리지 워커 1회 작업은 `REVIEW.md` 7.4절 기준(영역 1개, 핵심 수정 5~8파일 수준)에 맞춰 잘게 자른 소단계(`3-1a`, `4-4a` 등) 단위로 실행하고 각 소단계마다 `check.ps1` 통과 후 병합한다. 수정/통폐합하는 모듈에 남은 `test_coverage_exceptions.json` 항목은 같은 병합에서 해소한다.
    - **편집 주체**: 규칙과 문서 구조를 새로 쓰는 작업(`0-3a`~`0-4a`)은 검토 담당이 직접 하고, 코드/스크립트/테스트(`src/**`, `tests/**`, `scripts/**`, `requirements.txt`, `pyproject.toml`)는 브리지 워커에 맡긴다.
-   - **코드에 딸린 문서 동기화**: 파일을 옮기거나 지우는 단계(`0-2b`, `0-2c`, `1-1`~`1-4`)는 `ARCHITECTURE.md`(패키지 목록, 모듈 경로), `TERMINOLOGY.md`, `README.md`의 해당 항목을 워커가 같은 작업에서 고치고 브리프 `allowed_paths`에 넣는다. 유령 경로와 패키지 목록 검사가 `check.ps1`에 있어 빠지면 실패한다.
+   - **코드에 딸린 문서 동기화**: 파일을 옮기거나 지우는 단계(`0-2b`, `0-2c`, `1-1`~`1-4`)는 `ARCHITECTURE.md`(패키지 목록, 모듈 경로), `docs/terminology/`, `README.md`의 해당 항목을 워커가 같은 작업에서 고치고 브리프 `allowed_paths`에 넣는다. 유령 경로와 패키지 목록 검사가 `check.ps1`에 있어 빠지면 실패한다.
    - **브리지 금지 파일**(`TODO.md`, `docs/plans/**`, `scripts/test_coverage_exceptions.json`, `scripts/module_size_exceptions.json`): 워커의 수정은 커밋에 들어가지 않는다. 예외 파일 갱신(`0-1` 기준선 재산정, `0-2b`와 `3-3`의 항목 삭제 등)은 검토 담당이 같은 작업 브랜치에서 커밋한 뒤 `check.ps1`을 실행한다. `TODO.md`는 브랜치 병합에서 빼므로, 옮기거나 지울 파일을 가리키는 경로와 링크는 착수 전에 파일 이름만 남긴다(v1.4에서 1단계와 `0-2b` 대상 처리 완료).
    - **규칙 선행 수정**: `AGENTS.md`의 낡은 지시가 워커를 막지 않도록, 3.2절 1:1 테스트 파일 문구는 `0-1` 착수 전에, 5절 노트북 계약과 1절의 `src/cui` 계층 문구는 `0-2b` 착수 전에 검토 담당이 고친다(커밋은 사용자 지시).
 5. **동작 유지 확인(결정 D8)**: `check.ps1`에 더해 아래를 확인한다. 전 상태 기록은 워커를 시작하기 전에 검토 담당이 남기고, 후 비교도 검토 담당이 한다(워커 명령은 30초 제한).
@@ -71,7 +71,7 @@
 6. **비공개 이름에 결합한 테스트(결정 D8)**: 재편이 옮기거나 없앨 비공개 이름에 기대는 테스트는 재편 전에 공개 동작 기준으로 바꿔 먼저 병합한다. 재편 작업에서는 테스트의 단언을 바꾸지 않고 임포트와 접근 경로만 바꾼다. 공개 경로가 없어 단언을 바꿔야 하면 완료 보고에 항목별로 적는다(결합 규모는 `MEASUREMENTS.md` 3.7).
 7. **살아있는 계획서와 적용 범위**:
    - 소단계 완료나 착수 전 실측에서 더 나은 경계가 드러나면 4절과 6절을 개정하고 부록에 기록한다(2.1절 승인 표는 사용자 승인 없이 수정 금지).
-   - 적용 범위: `AGENTS.md`, `REVIEW.md`, `ARCHITECTURE.md`, `README.md`, `TERMINOLOGY.md`, `TODO.md`, `docs/**`, `pyproject.toml`, `requirements.txt`, `scripts/verify_*.py`, `scripts/check_meta_reminders.py`, `scripts/check*.ps1`, `tests/tools/test_*.py`, `src/**`, `tests/**`.
+   - 적용 범위: `AGENTS.md`, `REVIEW.md`, `ARCHITECTURE.md`, `README.md`, `TODO.md`, `docs/**`, `pyproject.toml`, `requirements.txt`, `scripts/verify_*.py`, `scripts/check_meta_reminders.py`, `scripts/check*.ps1`, `tests/tools/test_*.py`, `src/**`, `tests/**`.
 
 ---
 
@@ -274,7 +274,7 @@ src/
 | `0-3b` 용어 통합 중 승인 용어 유실 | 승인 기록과 화면 문구 불일치 | 분리 전후 표 행과 승인 표기 대조 |
 | 재편과 함께 테스트를 고쳐 회귀를 놓침 | 동작 변화가 게이트를 통과 | 0절 규칙 5, 6(전후 실동작 비교, 테스트 선행 전환, 단언 유지) |
 | 브리지 금지 파일(`TODO.md`, 예외 JSON) 수정이 커밋에서 빠짐 | 워커 작업의 `check.ps1` 실패 | 예외 파일은 검토 담당이 작업 브랜치에서 커밋, `TODO.md` 경로는 착수 전에 정리(0절 규칙 4) |
-| 파일 이동/삭제 뒤 문서의 옛 경로와 패키지 목록 | `test_metadata_sync`, `test_architecture` 실패 | 해당 워커가 `ARCHITECTURE.md`, `TERMINOLOGY.md`, `README.md`를 같은 작업에서 갱신(0절 규칙 4) |
+| 파일 이동/삭제 뒤 문서의 옛 경로와 패키지 목록 | `test_metadata_sync`, `test_architecture` 실패 | 해당 워커가 `ARCHITECTURE.md`, `docs/terminology/`, `README.md`를 같은 작업에서 갱신(0절 규칙 4) |
 | 1단계 대량 이동과 `encode-history` 브랜치 충돌 | 병합 충돌 | `encode-history` 0단계 병합 직후(진행 브랜치 없는 시점) 1단계를 연속 완료 |
 | `gui/encode`, `gui/compare` 신설 시 패키지 순환 | `test_architecture` 실패 | `1-1`에서 `flow_layout`과 `compare_shortcut_pressed` 선행 분리, `gui/controllers/` 미이동(D4) |
 | `service/frame_analysis` 신설 시 저장소 순환 | 패키지 간 순환 | `frame_override_rows.py`를 `service/` 직속 공용 계약으로 유지 |
@@ -295,7 +295,7 @@ src/
 | `0-2b` | CUI(`src/cui/**`, `tests/cui/**`)와 Jupyter 노트북(`classifier.py`, `from src import *`, 템플릿, `tabulate`, `_sandbox` 가드) 본체 삭제, 순수 3계층 `test_architecture.py` 전환, 관련 문서 갱신 | 워커 + 검토(`TODO`, 예외 파일) | `완료` | `0-2a`, `AGENTS.md` 1, 5절 수정 | 4.1절 3항, R5 | Sonnet | 노트북 족쇄 제거, 예외 9건 소멸, 순수 3계층 확정 |
 | `0-2c` | `CuiConfig`, `build_console_card`, `data_cleanup_controller` `state.cui` 정리와 구 `config.json` `"cui"` 무시 테스트 | 워커 | `완료` | `0-2b` | 4.1절 4항, R5 | Sonnet | CUI 설정 흔적 제거 |
 | `0-3a` | `ARCHITECTURE.md` 6절 20KB 청사진 재구성 + `README.md`/`docs/USER_GUIDE.md` 분리 + `TODO.md` `6b` 체크리스트 -> `docs/QA_CHECKLIST.md` 분리 | 검토 + 워커(테스트) | `완료` | `0-2c` | 4.1절 5항, D2, R8 | Neon high | 3계층 확정 구조 기준 1회 작성, 상시 문서 20KB 이하 경량화 |
-| `0-3b` | `TERMINOLOGY.md` -> `docs/terminology/` 5개 도메인 분리 + 폐기어 2단 분리 + 참조처(`test_metadata_sync`, 스킬, 문서, 주석) 갱신 | 검토 + 워커(테스트) | `미착수` | `0-3a` | 4.1절 6항, R8 | Sonnet | 134KB 용어집 5개 도메인 1회 읽기 확보, 폐기어 관리 단순화 |
+| `0-3b` | `TERMINOLOGY.md` -> `docs/terminology/` 5개 도메인 분리 + 폐기어 2단 분리 + 참조처(`test_metadata_sync`, 스킬, 문서, 주석) 갱신 | 검토 + 워커(테스트) | `완료` | `0-3a` | 4.1절 6항, R8 | Sonnet | 134KB 용어집 5개 도메인 1회 읽기 확보, 폐기어 관리 단순화 |
 | `0-4a` | `AGENTS.md`/`REVIEW.md`/`sync` 및 `refactor` 스킬 규칙 정립과 사본 동기화(3계층, 1:1 규칙과 `frozen` 제거, 900줄 선제 검토, 파편 판정, `TODO` 동기화) | 검토 | `완료` | `0-3a` | 4.1절 7항, R1, R4 | Opus | 전역 규칙과 스킬의 후보 선정 일치 |
 | `0-4b` | `verify_module_size.py` 파편/미참조 소프트 경고 + `test_metadata_sync.py` `INDEX-PLAN` 일치/문서 크기/벽돌 줄 검사 + `check_meta_reminders.py`(`check.ps1` 호출, `check_runner.py` 비수정) 구축 | 워커 | `완료` | `0-4a` | 4.1절 8항, R1, R8, D2, D6 | Sonnet | 파편/문서 노후화 자동 감지 체계 확립(1000줄 상한 준수) |
 | `1-1` | `src/gui/encode/` 신설 (`encode_*` 16개 + `widgets` 2개 이동, `flow_layout`과 `compare_shortcut_pressed` 공용 분리) | 워커 | `완료` | `0-4b` | 4.2절 1항, D4, R7 | Sonnet | 인코딩 GUI 영역 독립, `gui/dialogs/` 1차 경량화 |
@@ -378,6 +378,7 @@ src/
 - **`1-4` 완료(2026-12-13)**: `06ba07e`. 순수 이동 확인은 Neon medium(구성도 지적 3건 정정). 캐시 버전과 저장 데이터는 모듈 이름에 기대지 않음. 1단계의 일괄 변환 뒤에는 `ARCHITECTURE.md`의 구성도와 의존 방향 열이 매번 어긋났으므로 이동 작업 뒤에는 실제 임포트와 대조함
 - **`2-2` 완료(2026-12-13)**: 테스트 결합 해소 `ccc81b2`, 분리 `4ad7b7c`. 배치 제어, 항목 실행, 사후 게이트/배치를 상태와 함께 나눔. 인코딩 시나리오(트랙, 태그, 일시중지, 실패, 시험 미리 보기) 전후 판정 동일. 감사에서 낮음 1건(`test_encode_service.py`의 실패 항목 경로 예약 해제 테스트 설명이 배치 실패로 적힘)이 남아 다음 테스트 워커에서 고침. 테스트가 `item_executor`의 비공개 조정기에 한 단계 접근하는 부분은 남음
 - **`0-3b` 시점(2026-12-13, 사용자 지시)**: 뒤로 더 미루지 않고 `2-2` 병합 직후 `2-1a`와 병렬로 착수
+- **`0-3b` 완료(2026-12-13)**: 설계와 분리는 Neon high, 검토는 Sol medium(지적 6건 반영). `docs/terminology/` 5개 파일로 나누고 `TERMINOLOGY.md`를 삭제함. 도메인 파일 4개는 목표 25KB를 넘지만 승인 용어와 툴팁 원문을 보존해 30KB 경고선 안에 둠. 승인 용어 누락은 작성자 스크립트 비교에서 0건. 과거 기록의 옛 파일 이름 표기는 그대로 둠
 - **정기 통합 리뷰(2026-12-13)**: `4cc5cb1` ~ `1dba918`, 지적 4건 처리. `4-4b` 몫 중 `format_duration_seconds`와 효과 없는 설정 `duration_decimals`를 앞당겨 제거(`8041230`, 코어 설정 69개). `0-2c` 기록의 `duration_decimals` 유지는 이것으로 대체함
 
 ---

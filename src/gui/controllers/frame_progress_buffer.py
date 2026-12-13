@@ -32,7 +32,7 @@ UNKNOWN_STAGE_SPAN: tuple[float, float] = (0.0, 0.0)
 
 
 def frame_analysis_stage_text(stage: str, done: int, total: int) -> str:
-    """세부 단계 코드를 하단 표시 문구로 변환(TERMINOLOGY 6.17절)"""
+    """세부 단계 코드를 하단 표시 문구로 변환(docs/terminology/frame_analysis.md 3절)"""
     if stage == STAGE_SCAN:
         return "여백 확인"
     if stage == STAGE_SSIM:

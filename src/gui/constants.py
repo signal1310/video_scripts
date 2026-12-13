@@ -99,7 +99,7 @@ COMPACT_PROPERTY: str = "compact"
 COMPACT_VALUE_ON: str = "true"
 COMPACT_VALUE_OFF: str = "false"
 
-# 표 열 프리셋 키와 표시 이름(TERMINOLOGY.md 6.17절 승인 문구), widgets와 table이 함께 씀
+# 표 열 프리셋 키와 표시 이름(docs/terminology/common.md 6.2절 승인 문구), widgets와 table이 함께 씀
 PRESET_DEFAULT: str = "default"
 PRESET_QUALITY: str = "quality"
 PRESET_SPECS: str = "specs"

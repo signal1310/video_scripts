@@ -27,7 +27,7 @@ PyQt6 데스크톱 GUI가 UI 무관 분류 세션(`ClassifierSession`)과 실행
 | --- | --- |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 3계층 설계 원칙, 시스템 구성도, 도메인 패키지 지도, 3대 실행 흐름, `data/` 저장소와 18개 SQLite 테이블, 검증 게이트 |
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | 상세 데스크톱 GUI 사용 가이드, 지원 확장자, 전체 단축키 표, 예외 규칙(키워드/AST 조건식) 문법 |
-| [TERMINOLOGY.md](TERMINOLOGY.md) | 사용자 노출 용어 표준어, 폭별 표기, 표 열과 값 명세, 폐기어 목록 |
+| [docs/terminology/README.md](docs/terminology/README.md) | 사용자 노출 용어 원칙, 폭별 표기, 코드 식별자 명명과 도메인별 용어 색인 |
 | [TODO.md](TODO.md) | 남은 과제와 보류 사유 로드맵 |
 | [docs/QA_CHECKLIST.md](docs/QA_CHECKLIST.md) | 오프스크린 테스트로 검증하기 어려운 사용자 실기 확인 체크리스트 |
 | [AGENTS.md](AGENTS.md), [REVIEW.md](REVIEW.md) | 아키텍처, 정적 검증, 테스트, 주석, 위생 및 구현/검토 역할 분담 규칙 |

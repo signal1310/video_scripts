@@ -103,7 +103,7 @@ class EncodeItemActions:
             self._notify(FORFEIT_BUSY_TEXT)
 
     def replace_designated(self, source: str) -> None:
-        """교체 대기 항목을 확인 창을 거쳐 원본 자리에 그대로 교체(TERMINOLOGY 그대로 교체). 실행 중이면 안내"""
+        """교체 대기 항목을 확인 창을 거쳐 원본 자리에 그대로 교체(docs/terminology/encode.md 1절). 실행 중이면 안내"""
         batch = self._active_batch()
         if batch is None:
             return

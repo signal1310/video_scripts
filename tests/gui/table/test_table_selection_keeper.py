@@ -11,7 +11,11 @@ from PyQt6.QtCore import QItemSelectionModel
 from PyQt6.QtWidgets import QApplication
 
 from src.core.models import VideoEvaluation
-from src.gui.table.table_selection_keeper import PendingSelectionRestore, SelectionKeeper
+from src.gui.table.table_selection_keeper import (
+    PendingSelectionRestore,
+    SelectionHistory,
+    SelectionKeeper,
+)
 from src.gui.table.video_table_view import VideoTableView
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import GuiTestCase
@@ -119,6 +123,135 @@ class _FakeView:
 def _eval(filename: str) -> VideoEvaluation:
     """지정 파일명의 최소 평가 결과"""
     return make_eval(video=make_video(filename=filename, codec="h264"))
+
+
+class SelectionHistoryTests(unittest.TestCase):
+    """되돌리기 이력과 동기화 깊이 상태 객체 검증"""
+
+    def setUp(self) -> None:
+        self.history = SelectionHistory(20)
+
+    def test_initial_state_is_empty(self) -> None:
+        self.assertFalse(self.history.can_restore)
+        self.assertFalse(self.history.can_redo)
+        self.assertFalse(self.history.is_syncing)
+
+    def test_record_first_selection_does_not_push_history(self) -> None:
+        self.assertFalse(self.history.record({"a.mp4", "b.mp4"}))
+        self.assertFalse(self.history.can_restore)
+
+    def test_record_pushes_removed_multi_selection(self) -> None:
+        self.history.record({"a.mp4", "b.mp4"})
+        self.assertTrue(self.history.record({"a.mp4"}))
+        self.assertTrue(self.history.can_restore)
+
+    def test_record_skips_single_selection(self) -> None:
+        self.history.record({"a.mp4"})
+        self.assertFalse(self.history.record(set()))
+        self.assertFalse(self.history.can_restore)
+
+    def test_record_skips_prev_subset_of_current(self) -> None:
+        self.history.record({"a.mp4", "b.mp4"})
+        self.assertFalse(self.history.record({"a.mp4", "b.mp4", "c.mp4"}))
+        self.assertFalse(self.history.can_restore)
+
+    def test_record_ignores_unchanged_selection(self) -> None:
+        self.history.record({"a.mp4"})
+        self.assertFalse(self.history.record({"a.mp4"}))
+
+    def test_record_ignores_selection_while_syncing(self) -> None:
+        self.history.begin_sync()
+        self.assertFalse(self.history.record({"a.mp4", "b.mp4"}))
+        self.assertFalse(self.history.can_restore)
+
+    def test_record_clears_redo_and_reports_change(self) -> None:
+        self.history.record({"a.mp4", "b.mp4"})
+        self.history.record({"a.mp4"})
+        target = self.history.step({"a.mp4"}, {"a.mp4", "b.mp4"}, forward=False)
+        self.assertEqual(target, {"a.mp4", "b.mp4"})
+        self.assertTrue(self.history.can_redo)
+        self.assertTrue(self.history.record({"c.mp4"}))
+        self.assertFalse(self.history.can_redo)
+
+    def test_record_keeps_most_recent_entries(self) -> None:
+        history = SelectionHistory(2)
+        history.record({"a.mp4", "b.mp4"})
+        history.record({"c.mp4", "d.mp4"})
+        history.record({"e.mp4", "f.mp4"})
+        history.record({"g.mp4", "h.mp4"})
+        available = {"a.mp4", "b.mp4", "c.mp4", "d.mp4", "e.mp4", "f.mp4"}
+        self.assertEqual(
+            history.step({"g.mp4", "h.mp4"}, available, forward=False),
+            {"e.mp4", "f.mp4"},
+        )
+        self.assertEqual(
+            history.step({"e.mp4", "f.mp4"}, available, forward=False),
+            {"c.mp4", "d.mp4"},
+        )
+        self.assertIsNone(
+            history.step({"c.mp4", "d.mp4"}, {"a.mp4", "b.mp4", "c.mp4", "d.mp4"}, forward=False)
+        )
+
+    def test_clear_reports_and_resets_recorded_selection(self) -> None:
+        self.history.record({"a.mp4", "b.mp4"})
+        self.history.record({"a.mp4"})
+        self.assertTrue(self.history.clear({"a.mp4"}))
+        self.assertFalse(self.history.can_restore)
+        self.assertFalse(self.history.record({"a.mp4"}))
+
+    def test_clear_without_history_returns_false(self) -> None:
+        self.assertFalse(self.history.clear({"a.mp4"}))
+
+    def test_begin_and_end_sync_nested_depth(self) -> None:
+        self.history.begin_sync()
+        self.history.begin_sync()
+        self.assertTrue(self.history.is_syncing)
+        self.assertFalse(self.history.end_sync({"a.mp4"}))
+        self.assertTrue(self.history.is_syncing)
+        self.assertTrue(self.history.end_sync({"a.mp4"}))
+        self.assertFalse(self.history.is_syncing)
+
+    def test_end_sync_without_begin_returns_false(self) -> None:
+        self.assertFalse(self.history.end_sync({"a.mp4"}))
+
+    def test_end_sync_records_current_selection(self) -> None:
+        self.history.begin_sync()
+        self.assertTrue(self.history.end_sync({"a.mp4"}))
+        self.assertFalse(self.history.record({"a.mp4"}))
+
+    def test_step_backward_restores_and_fills_redo(self) -> None:
+        self.history.record({"a.mp4", "b.mp4"})
+        self.history.record({"a.mp4"})
+        target = self.history.step({"a.mp4"}, {"a.mp4", "b.mp4"}, forward=False)
+        self.assertEqual(target, {"a.mp4", "b.mp4"})
+        self.assertFalse(self.history.can_restore)
+        self.assertTrue(self.history.can_redo)
+
+    def test_step_filters_unavailable_rows(self) -> None:
+        self.history.record({"a.mp4", "b.mp4"})
+        self.history.record({"a.mp4"})
+        self.assertIsNone(self.history.step({"a.mp4"}, {"a.mp4"}, forward=False))
+        self.assertFalse(self.history.can_redo)
+
+    def test_step_skips_candidate_equal_to_current(self) -> None:
+        self.history.record({"a.mp4", "b.mp4"})
+        self.history.record({"a.mp4"})
+        self.assertIsNone(
+            self.history.step({"a.mp4", "b.mp4"}, {"a.mp4", "b.mp4"}, forward=False)
+        )
+
+    def test_step_forward_with_empty_candidate_clears_selection(self) -> None:
+        self.history.record({"a.mp4", "b.mp4"})
+        self.history.record(set())
+        restored = self.history.step(set(), {"a.mp4", "b.mp4"}, forward=False)
+        self.assertEqual(restored, {"a.mp4", "b.mp4"})
+        self.assertEqual(
+            self.history.step({"a.mp4", "b.mp4"}, {"a.mp4", "b.mp4"}, forward=True),
+            set(),
+        )
+
+    def test_step_without_history_returns_none(self) -> None:
+        self.assertIsNone(self.history.step({"a.mp4"}, {"a.mp4"}, forward=False))
 
 
 class SelectionKeeperTests(unittest.TestCase):

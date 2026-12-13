@@ -230,6 +230,7 @@ class VideoTableViewActionTests(GuiTestCase):
     def test_overlays_emit_viewport_resized_only_for_viewport_resize_events(self) -> None:
         """오버레이가 뷰포트 리사이즈에서만 신호를 내고 이벤트를 소비하지 않는지 검증"""
         overlays = self.view._overlays
+        assert overlays is not None
         emitted: list[int] = []
         overlays.viewport_resized.connect(lambda: emitted.append(1))
         vp = self.view.viewport()
@@ -249,6 +250,7 @@ class VideoTableViewActionTests(GuiTestCase):
     def test_overlays_follow_scrollbar_changes_and_empty_overlay_visibility(self) -> None:
         """스크롤바 신호가 페이드 갱신으로 이어지고 빈 상태일 때만 스크롤 동기화를 하는지 검증"""
         overlays = self.view._overlays
+        assert overlays is not None
         hbar = self.view.horizontalScrollBar()
         assert hbar is not None
 

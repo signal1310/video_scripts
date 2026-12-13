@@ -11,7 +11,118 @@ from typing import Any
 
 from PyQt6.QtCore import QItemSelectionModel
 
-__all__ = ["PendingSelectionRestore", "SelectionKeeper"]
+__all__ = ["PendingSelectionRestore", "SelectionHistory", "SelectionKeeper"]
+
+
+class SelectionHistory:
+    """선택 되돌리기 이력과 동기화 보호 깊이를 관리하는 Qt 비의존 상태 객체
+
+    - 선택 파일명 집합만 다뤄 표시 행 번호와 무관하게 재사용
+    - 되돌리기, 다시 실행 스택과 마지막 기록 선택을 한 곳에서 갱신
+    """
+
+    __slots__ = ("_last_recorded", "_max_entries", "_redo", "_sync_depth", "_undo")
+
+    def __init__(self, max_entries: int) -> None:
+        self._max_entries = max_entries
+        self._undo: list[frozenset[str]] = []
+        self._redo: list[frozenset[str]] = []
+        self._last_recorded: frozenset[str] = frozenset()
+        self._sync_depth: int = 0
+
+    @property
+    def can_restore(self) -> bool:
+        """복원 가능한 직전 다중 선택 기록이 있는지"""
+        return bool(self._undo)
+
+    @property
+    def can_redo(self) -> bool:
+        """되돌릴 수 있는 선택 복원 다시 실행 기록이 있는지"""
+        return bool(self._redo)
+
+    @property
+    def is_syncing(self) -> bool:
+        """내부 선택 동기화 보호가 걸려 있는지"""
+        return self._sync_depth > 0
+
+    def begin_sync(self) -> None:
+        """내부 선택 동기화 보호를 시작하고 깊이를 올림"""
+        self._sync_depth += 1
+
+    def end_sync(self, current: Iterable[str]) -> bool:
+        """보호 깊이를 내리고 0이 되면 마지막 기록 선택을 현재 선택으로 맞춤
+
+        - 바깥 보호가 남아 있으면 False를 돌려 이력만 유지
+        """
+        if self._sync_depth <= 0:
+            return False
+        self._sync_depth -= 1
+        if self._sync_depth != 0:
+            return False
+        self._last_recorded = frozenset(current)
+        return True
+
+    def record(self, current: Iterable[str]) -> bool:
+        """보호 밖에서 바뀐 선택을 기록하고 되돌리기 상태가 바뀌었는지 반환
+
+        - 다시 실행 기록은 선택이 바뀐 순간 비움
+        - 이전 선택이 다중(2개 이상)이고 현재 선택에 그대로 남지 않았을 때만 되돌리기 스택에 넣음
+        """
+        if self._sync_depth > 0:
+            return False
+        curr = frozenset(current)
+        prev = self._last_recorded
+        if curr == prev:
+            return False
+        history_dirty = bool(self._redo)
+        self._redo.clear()
+        if len(prev) >= 2 and not prev.issubset(curr):
+            before_len = len(self._undo)
+            self._push(self._undo, prev)
+            history_dirty = history_dirty or len(self._undo) != before_len
+        self._last_recorded = curr
+        return history_dirty
+
+    def clear(self, current: Iterable[str]) -> bool:
+        """되돌리기, 다시 실행 기록을 비우고 마지막 기록 선택을 현재 선택으로 맞춤
+
+        - 지우기 전에 기록이 있었는지 반환
+        """
+        had_history = bool(self._undo or self._redo)
+        self._undo.clear()
+        self._redo.clear()
+        self._last_recorded = frozenset(current)
+        return had_history
+
+    def step(self, current: Iterable[str], available: set[str], *, forward: bool) -> set[str] | None:
+        """되돌리기(forward=False) 또는 다시 실행(forward=True) 한 단계를 꺼냄
+
+        - 현재 표시 가능한 파일명으로 좁혀 바뀌지 않는 후보는 건너뜀
+        - 다시 실행에서 빈 집합 후보는 전체 해제 단계로 취급
+        - 고른 단계의 현재 선택을 반대 스택에 넣고 대상 집합을 반환, 없으면 None
+        """
+        src = self._redo if forward else self._undo
+        dst = self._undo if forward else self._redo
+        curr = frozenset(current)
+        while src:
+            candidate = src.pop()
+            if candidate:
+                target = candidate & available
+                if not target or target == curr:
+                    continue
+            elif not forward or not curr:
+                continue
+            else:
+                target = set()
+            self._push(dst, curr)
+            return set(target)
+        return None
+
+    def _push(self, stack: list[frozenset[str]], entry: frozenset[str]) -> None:
+        if not stack or stack[-1] != entry:
+            stack.append(entry)
+            if len(stack) > self._max_entries:
+                del stack[0]
 
 
 class SelectionKeeper:

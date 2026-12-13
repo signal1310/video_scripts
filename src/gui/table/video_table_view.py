@@ -74,7 +74,11 @@ from src.gui.table.table_search_highlight import (
     SEARCH_QUERY_ATTRIBUTE,
     SearchHighlightDelegate,
 )
-from src.gui.table.table_selection_keeper import PendingSelectionRestore, SelectionKeeper
+from src.gui.table.table_selection_keeper import (
+    PendingSelectionRestore,
+    SelectionHistory,
+    SelectionKeeper,
+)
 from src.gui.table.table_top_restore import TableTopRestoreController
 from src.gui.widgets.edge_fade_overlay import HorizontalEdgeFadeOverlay
 
@@ -123,15 +127,16 @@ class VideoTableView(QTableView):
         self._root_dir_provider = root_dir_provider
         self._exceptions_provider = exceptions_provider
         self._drag = TableDragController(self, can_start_drag_provider, self.start_external_drag)
-        self._selection_history: list[frozenset[str]] = []
-        self._selection_redo_history: list[frozenset[str]] = []
-        self._last_recorded_selection: frozenset[str] = frozenset()
-        self._selection_sync_depth: int = 0
+        self._selection_history = SelectionHistory(self.MAX_SELECTION_HISTORY)
         self._pending_restore = PendingSelectionRestore(self)
         # - 기본 Return 재생은 이 위젯이 직접 처리하고, 다른 키로 바뀌면 QAction 단축키가 맡음
         self._play_shortcut: str = DEFAULT_SHORTCUTS["classify.play_selected"]
         # - 경로로 평가 결과를 찾는 조회기. 표 목록이나 작업 폴더가 바뀌면 색인을 다시 만듦
         self._path_lookup = EvaluationPathLookup()
+        # - setModel, setHorizontalHeader가 생성 중 updateGeometries를 부를 수 있어
+        #   오버레이는 그 전에 None으로 두고 준비 뒤에 실제 객체로 교체
+        self._overlays: TableOverlays | None = None
+        self._active_popover: ColumnFilterPopover | None = None
 
         self.table_model = VideoTableModel(self)
         self.proxy_model = VideoSortFilterProxyModel(self)
@@ -140,8 +145,31 @@ class VideoTableView(QTableView):
         # - 시작 위치 복원은 행이 다시 만들어질 때마다 기준 영상을 다시 찾아 붙잡아야 하므로
         #   그룹 프록시의 reset 연결(그룹 머리글 병합) 뒤에 컨트롤러를 만들어 슬롯 순서를 지킴
         self.top_restore = TableTopRestoreController(self)
-        self._active_popover: ColumnFilterPopover | None = None
 
+        self._configure_view()
+        self.name_delegate = GroupHeaderDelegate(self)
+        self.setItemDelegateForColumn(VideoTableModel.COL_NAME, self.name_delegate)
+        # - 사용자 지정 델리게이트가 없는 열도 검색 강조를 그리도록 기본 델리게이트를 둠
+        self.setItemDelegate(SearchHighlightDelegate(self))
+        self.badge_delegate, self.icon_text_delegate, self._hover_tracker = install_table_delegates(self)
+
+        self.filter_header = self._build_header()
+        self._column_widths = self._build_column_widths()
+        self._connect_signals()
+        self.reset_columns()
+        self.reset_table_sort()
+
+        sel_model = self.selectionModel()
+        if sel_model is not None:
+            sel_model.selectionChanged.connect(self._on_selection_changed)
+        # - 뷰의 reset 처리 뒤에 복원하도록 선택 모델 연결 다음에 만듦
+        self._selection_keeper = SelectionKeeper(self)
+
+        self._overlays = self._build_overlays()
+        self.update_empty_state(total_count=0, visible_count=0)
+
+    def _configure_view(self) -> None:
+        """행 선택, 그리드, 스크롤 단위 같은 표 뷰 기본 동작 설정과 클릭 신호 연결"""
         self.setAlternatingRowColors(True)
         self.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         self.setSelectionMode(QTableView.SelectionMode.ExtendedSelection)
@@ -156,26 +184,29 @@ class VideoTableView(QTableView):
         self.customContextMenuRequested.connect(self._on_context_menu)
         self.doubleClicked.connect(self._on_double_clicked)
 
-        self.name_delegate = GroupHeaderDelegate(self)
-        self.setItemDelegateForColumn(VideoTableModel.COL_NAME, self.name_delegate)
-        # - 사용자 지정 델리게이트가 없는 열도 검색 강조를 그리도록 기본 델리게이트를 둠
-        self.setItemDelegate(SearchHighlightDelegate(self))
-        self.badge_delegate, self.icon_text_delegate, self._hover_tracker = install_table_delegates(self)
-
-        self.filter_header = FilterHeaderView(Qt.Orientation.Horizontal, self)
-        self.setHorizontalHeader(self.filter_header)
+    def _build_header(self) -> FilterHeaderView:
+        """필터 헤더를 표에 설치하고 반환"""
+        filter_header = FilterHeaderView(Qt.Orientation.Horizontal, self)
+        self.setHorizontalHeader(filter_header)
         # 커스텀 수평 헤더 교체 이후 정렬을 활성화해야 sectionsClickable()이 적용됨
         self.setSortingEnabled(True)
-        self.filter_header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        self.filter_header.setSectionsMovable(True)
-        self.filter_header.setStretchLastSection(False)
-        self.filter_header.setMinimumSectionSize(_MIN_COLUMN_WIDTH)
-        self.filter_header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        self.filter_header.customContextMenuRequested.connect(
-            self._on_header_context_menu
-        )
-        # - 열 폭 상태와 재계산 타이머는 reset_columns()보다 먼저 만들어야 함
-        self._column_widths = TableColumnWidthController(self, self)
+        filter_header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        filter_header.setSectionsMovable(True)
+        filter_header.setStretchLastSection(False)
+        filter_header.setMinimumSectionSize(_MIN_COLUMN_WIDTH)
+        filter_header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        filter_header.customContextMenuRequested.connect(self._on_header_context_menu)
+        return filter_header
+
+    def _build_column_widths(self) -> TableColumnWidthController:
+        """설치된 헤더에 붙는 열 폭 컨트롤러를 만들어 반환
+
+        - 열 폭 상태와 재계산 타이머는 reset_columns()보다 먼저 만들어야 함
+        """
+        return TableColumnWidthController(self, self)
+
+    def _connect_signals(self) -> None:
+        """뷰, 헤더, 모델, 프록시 신호를 슬롯에 연결"""
         self.filter_header.filter_clicked.connect(self.open_column_filter_popover)
         self.filter_header.sectionClicked.connect(self._on_header_section_clicked)
         self.filter_header.sortIndicatorChanged.connect(
@@ -185,8 +216,8 @@ class VideoTableView(QTableView):
         # - 여백 확인 필요 칩이 켜져 있으면 표시 집합이 바뀔 때마다 다시 거름
         self.table_model.review_flags_changed.connect(self.proxy_model.refilter)
         # - 시작 직후에는 행이 없다가 분석 결과가 들어오므로 행이 생긴 뒤에 맨 위 복원을 적용
-        self.proxy_model.modelReset.connect(self._apply_pending_selection_restore)
-        self.proxy_model.layoutChanged.connect(self._apply_pending_selection_restore)
+        self.proxy_model.modelReset.connect(self._pending_restore.apply)
+        self.proxy_model.layoutChanged.connect(self._pending_restore.apply)
         self.proxy_model.column_filters_changed.connect(
             self._sync_column_filter_indicators
         )
@@ -194,57 +225,53 @@ class VideoTableView(QTableView):
         setattr(self, SEARCH_QUERY_ATTRIBUTE, "")
         self.proxy_model.search_text_changed.connect(self._on_search_text_changed)
 
-        self.reset_columns()
-        self.reset_table_sort()
-
-        sel_model = self.selectionModel()
-        if sel_model is not None:
-            sel_model.selectionChanged.connect(self._on_selection_changed)
-        # - 뷰의 reset 처리 뒤에 복원하도록 선택 모델 연결 다음에 만듦
-        self._selection_keeper = SelectionKeeper(self)
-
-        self._init_overlays()
-        self.update_empty_state(total_count=0, visible_count=0)
-
-    def _init_overlays(self) -> None:
-        self._overlays = TableOverlays(self, self.filter_header.viewport())
-        self._overlays.viewport_resized.connect(self.fit_name_column_to_contents)
-        empty = self._overlays.empty
+    def _build_overlays(self) -> TableOverlays:
+        """빈 상태 안내와 가장자리 페이드 오버레이를 만들어 반환"""
+        overlays = TableOverlays(self, self.filter_header.viewport())
+        overlays.viewport_resized.connect(self.fit_name_column_to_contents)
+        empty = overlays.empty
         empty.analyze_fast_requested.connect(self.analyze_fast_requested.emit)
         empty.analyze_full_requested.connect(self.analyze_full_requested.emit)
         empty.analyze_mode_changed.connect(self.analyze_mode_changed.emit)
         empty.reset_filters_requested.connect(self.reset_filters_requested.emit)
+        return overlays
+
+    def _require_overlays(self) -> TableOverlays:
+        """생성된 표 오버레이 반환, 생성 전이면 AttributeError"""
+        if self._overlays is None:
+            raise AttributeError("_overlays")
+        return self._overlays
 
     @property
     def empty_overlay(self) -> TableEmptyOverlay:
-        """빈 상태 오버레이(생성 전 접근 시 AttributeError)"""
-        return self._overlays.empty
+        """빈 상태 오버레이"""
+        return self._require_overlays().empty
 
     @property
     def vp_fade_overlay(self) -> HorizontalEdgeFadeOverlay | None:
         """뷰포트 가로 끝 페이드 오버레이"""
-        return self._overlays.vp_fade
+        return self._require_overlays().vp_fade
 
     @property
     def header_fade_overlay(self) -> HorizontalEdgeFadeOverlay | None:
         """헤더 뷰포트 가로 끝 페이드 오버레이"""
-        return self._overlays.header_fade
+        return self._require_overlays().header_fade
 
     def update_empty_state(self, total_count: int, visible_count: int) -> None:
         """전체, 가시 행 수에 맞춰 빈 데이터 또는 필터 결과 없음 오버레이 전환"""
-        self._overlays.update_empty_state(total_count, visible_count)
+        self._require_overlays().update_empty_state(total_count, visible_count)
 
     def _sync_empty_overlay_geometry(self) -> None:
-        if hasattr(self, "_overlays"):
+        if self._overlays is not None:
             self._overlays.sync_geometry()
 
     def set_empty_analyze_mode(self, mode: str) -> None:
         """빈 데이터 안내 스플릿 버튼의 스캔 모드를 동기화"""
-        self._overlays.set_analyze_mode(mode)
+        self._require_overlays().set_analyze_mode(mode)
 
     def set_empty_action_enabled(self, enabled: bool) -> None:
         """빈 상태 오버레이 내 유도 액션 버튼 활성화 여부 설정"""
-        self._overlays.set_actions_enabled(enabled)
+        self._require_overlays().set_actions_enabled(enabled)
 
     def showEvent(self, event: QShowEvent | None) -> None:
         """최초 표시 시 뷰포트 실제 크기에 맞춰 빈 상태 오버레이 영역을 동기화"""
@@ -398,19 +425,8 @@ class VideoTableView(QTableView):
         return result
 
     def _on_selection_changed(self, _selected: QItemSelection, _deselected: QItemSelection) -> None:
-        if self._selection_sync_depth == 0:
-            curr = frozenset(self.get_selected_filenames())
-            prev = self._last_recorded_selection
-            if curr != prev:
-                history_dirty = bool(self._selection_redo_history)
-                self._selection_redo_history.clear()
-                if len(prev) >= 2 and not prev.issubset(curr):
-                    before_len = len(self._selection_history)
-                    self._push_selection_entry(self._selection_history, prev)
-                    history_dirty = history_dirty or len(self._selection_history) != before_len
-                if history_dirty:
-                    self._emit_selection_history_state()
-                self._last_recorded_selection = curr
+        if self._selection_history.record(self.get_selected_filenames()):
+            self._emit_selection_history_state()
         self.selection_changed.emit(len(self._selected_proxy_rows()))
 
     def currentChanged(self, current: QModelIndex, previous: QModelIndex) -> None:
@@ -419,7 +435,7 @@ class VideoTableView(QTableView):
         - 선택 동기화 보호 중에는 행 집합이 일부만 채워진 순간이라 미리 보기를 옮기지 않음
         """
         super().currentChanged(current, previous)
-        if self._selection_sync_depth > 0:
+        if self._selection_history.is_syncing:
             return
         self.current_video_changed.emit()
 
@@ -566,48 +582,35 @@ class VideoTableView(QTableView):
     @property
     def can_restore_selection(self) -> bool:
         """복원 가능한 직전 다중 선택 기록이 있는지 반환"""
-        return bool(self._selection_history)
+        return self._selection_history.can_restore
 
     @property
     def can_redo_selection(self) -> bool:
         """되돌릴 수 있는 선택 복원 다시 실행 기록이 있는지 반환"""
-        return bool(self._selection_redo_history)
+        return self._selection_history.can_redo
 
     def _emit_selection_history_state(self) -> None:
         self.selection_history_changed.emit(
-            bool(self._selection_history), bool(self._selection_redo_history)
+            self._selection_history.can_restore, self._selection_history.can_redo
         )
-
-    def _push_selection_entry(self, stack: list[frozenset[str]], entry: frozenset[str]) -> None:
-        if not stack or stack[-1] != entry:
-            stack.append(entry)
-            if len(stack) > self.MAX_SELECTION_HISTORY:
-                del stack[0]
 
     def set_selection_sync_guard(self, active: bool) -> None:
         """재평가, 선택 복원 같은 내부 선택 동기화 동안 선택 히스토리가 오염되지 않게 보호"""
         if active:
-            self._selection_sync_depth += 1
+            self._selection_history.begin_sync()
             return
-        if self._selection_sync_depth <= 0:
-            return
-        self._selection_sync_depth -= 1
-        if self._selection_sync_depth == 0:
-            self._last_recorded_selection = frozenset(self.get_selected_filenames())
+        if self._selection_history.end_sync(self.get_selected_filenames()):
             self.selection_changed.emit(len(self._selected_proxy_rows()))
 
     def is_selection_syncing(self) -> bool:
         """내부 선택 동기화 보호가 걸려 있는지"""
-        return self._selection_sync_depth > 0
+        return self._selection_history.is_syncing
 
     def clear_selection_history(self) -> None:
         """작업 폴더 전환 등 기존 선택 문맥이 끊길 때 선택 복원 스택을 비움"""
-        had_history = bool(self._selection_history or self._selection_redo_history)
-        self._selection_history.clear()
-        self._selection_redo_history.clear()
+        had_history = self._selection_history.clear(self.get_selected_filenames())
         # - 폴더가 바뀌면 이전 폴더의 맨 위 위치 기준도 의미가 없으므로 함께 놓음
         self.top_restore.release()
-        self._last_recorded_selection = frozenset(self.get_selected_filenames())
         if had_history:
             self._emit_selection_history_state()
 
@@ -623,38 +626,23 @@ class VideoTableView(QTableView):
         """예약된 시작, 폴더 전환 선택 복원이 남아 있는지"""
         return self._pending_restore.has_pending()
 
-    def _apply_pending_selection_restore(self) -> None:
-        self._pending_restore.apply()
-
     def select_filenames(self, filenames: set[str]) -> None:
         """파일명이 일치하는 행만 선택 상태로 복원(재평가로 모델이 초기화된 뒤 선택 유지용)"""
         self._selection_keeper.select_filenames(filenames)
 
     def _step_selection_history(self, *, forward: bool) -> int | None:
-        src = self._selection_redo_history if forward else self._selection_history
-        dst = self._selection_history if forward else self._selection_redo_history
-        curr = frozenset(self.get_selected_filenames())
         available = {
             ev.video.filename
             for row in range(self.group_model.rowCount())
             if (ev := self.get_evaluation_at(self.group_model.index(row, 0))) is not None
         }
-        while src:
-            candidate = src.pop()
-            if candidate:
-                target = candidate & available
-                if not target or target == curr:
-                    continue
-            elif not forward or not curr:
-                continue
-            else:
-                target = set()
-            self._push_selection_entry(dst, curr)
-            self.select_filenames(set(target))
-            self._emit_selection_history_state()
-            return len(target)
+        target = self._selection_history.step(
+            self.get_selected_filenames(), available, forward=forward
+        )
+        if target is not None:
+            self.select_filenames(target)
         self._emit_selection_history_state()
-        return None
+        return None if target is None else len(target)
 
     def restore_previous_selection(self) -> int:
         """실수로 해제되거나 바뀐 직전 다중 선택을 복원하고 복원된 행 수를 반환"""
@@ -688,7 +676,7 @@ class VideoTableView(QTableView):
     def scrollContentsBy(self, dx: int, dy: int) -> None:
         """가로, 세로 스크롤 시 뷰포트 이동분을 상쇄해 빈 상태 오버레이를 중앙 영역에 고정"""
         super().scrollContentsBy(dx, dy)
-        if hasattr(self, "_overlays"):
+        if self._overlays is not None:
             self._overlays.sync_on_scroll()
 
     def updateGeometries(self) -> None:

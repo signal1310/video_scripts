@@ -2,6 +2,7 @@
 
 import os
 from collections.abc import Callable
+from functools import partial
 
 from PyQt6.QtCore import QEvent, QObject, Qt
 from PyQt6.QtGui import (
@@ -56,9 +57,14 @@ from src.gui.dialogs.log_dialog import LogTab
 from src.gui.footer_summary import build_footer_summary_spec, summarize_rows
 from src.gui.help.help_dialog import HelpDialog
 from src.gui.logging_bridge import GuiLogBridge
-from src.gui.main_window_menu_wiring import wire_menu_only_callbacks
 from src.gui.menus.menu_bar import FRAME_ANALYSIS_RUNNING_TEXT, MainMenuController
-from src.gui.menus.menu_callbacks import MenuBarCallbacks
+from src.gui.menus.menu_callbacks import (
+    DisplayMenuActions,
+    MenuBarCallbacks,
+    SelectionMenuActions,
+    WindowMenuActions,
+    table_command_slot,
+)
 from src.gui.preview.preview_controller import PreviewController
 from src.gui.settings.settings_dialog import SettingsDialog
 from src.gui.styles.palettes import ThemePalette
@@ -326,58 +332,73 @@ class MainWindow(QMainWindow):
 
     def _build_menu_callbacks(self, win_cb: MainWindowCallbacks) -> MenuBarCallbacks:
         tv = self.table_view
+        table_slot = partial(
+            table_command_slot,
+            is_busy=self._tasks.is_running,
+            set_status_text=self.set_status_text,
+            file_notice=tv.file_notice,
+        )
         callbacks = build_menu_callbacks(
             win_cb,
-            on_select_recent_dir=self._on_select_recent_dir,
-            on_clear_recent_dirs=self._on_clear_recent_dirs,
-            on_close_window=self.close,
-            on_set_theme_mode=self._theme_mgr.set_mode,
-            on_reset_columns=lambda: self.table_display.reset_columns(),
-            on_play_selected=self._table_slot(tv.play_selected, "선택한 {}개 영상을 재생했습니다."),
-            on_preview_selected=self._preview.preview_selected,
-            on_open_preview_settings=self._preview.show_settings,
-            on_reveal_selected=tv.reveal_selected,
-            on_copy_selected_names=self._table_slot(tv.copy_selected_names, "선택한 {}개 파일명을 클립보드에 복사했습니다."),
-            on_copy_selected_paths=self._table_slot(
-                tv.copy_selected_paths, "선택한 {}개 전체 경로를 클립보드에 복사했습니다.", keep_notice=True
+            WindowMenuActions(
+                on_select_recent_dir=self._on_select_recent_dir,
+                on_clear_recent_dirs=self._on_clear_recent_dirs,
+                on_close_window=self.close,
+                on_set_theme_mode=self._theme_mgr.set_mode,
+                on_show_help=self._open_help,
+                on_open_data_cleanup=self._data_cleanup.open_dialog,
+                on_open_tuner=self.open_tuner,
+                on_refresh_folder=self.refresh_current_folder,
+                on_open_settings=self.open_settings,
+                on_set_analyze_mode=lambda mode: self.header_bar.split_analyze.set_mode(mode, emit_signal=True),
             ),
-            on_add_selected_exception=self._table_slot(
-                tv.add_selected_to_exceptions, "선택한 {}개 항목을 예외 규칙에 추가했습니다.", require_idle=True
+            SelectionMenuActions(
+                on_play_selected=table_slot(tv.play_selected, "선택한 {}개 영상을 재생했습니다."),
+                on_preview_selected=self._preview.preview_selected,
+                on_open_preview_settings=self._preview.show_settings,
+                on_reveal_selected=tv.reveal_selected,
+                on_copy_selected_names=table_slot(tv.copy_selected_names, "선택한 {}개 파일명을 클립보드에 복사했습니다."),
+                on_copy_selected_paths=table_slot(
+                    tv.copy_selected_paths, "선택한 {}개 전체 경로를 클립보드에 복사했습니다.", keep_notice=True
+                ),
+                on_add_selected_exception=table_slot(
+                    tv.add_selected_to_exceptions, "선택한 {}개 항목을 예외 규칙에 추가했습니다.", require_idle=True
+                ),
+                on_remove_selected_exception=table_slot(
+                    tv.remove_selected_from_exceptions, "선택한 {}개 항목을 예외 규칙에서 제거했습니다.", require_idle=True
+                ),
+                on_set_manual_target=lambda value: tv.set_manual_target_for(None, value),
+                on_clear_manual_targets=self.manual_targets.clear,
+                on_set_scale_algorithm=lambda value: self.manual_targets.request_scale_algorithm(
+                    tv.get_selected_evaluations(), value
+                ),
+                get_scale_algorithm_override=scale_override_for,
+                get_selected_evaluations=tv.get_selected_evaluations,
+                on_compare_selected=self.frame_compare.toggle,
             ),
-            on_remove_selected_exception=self._table_slot(
-                tv.remove_selected_from_exceptions, "선택한 {}개 항목을 예외 규칙에서 제거했습니다.", require_idle=True
+            DisplayMenuActions(
+                on_reset_columns=lambda: self.table_display.reset_columns(),
+                on_reset_sort=tv.reset_table_sort,
+                get_column_visibility=self._get_column_visibility,
+                on_set_column_visible=lambda col, vis: self.table_display.set_column_visible(col, vis),
+                on_select_column_preset=lambda key: self.table_display.apply_preset(key),
+                on_fit_all_columns=lambda: self.table_display.fit_all(),
+                on_set_compact_table=lambda enabled: self.table_display.set_compact(enabled),
+                on_reset_column_preset=lambda: self.table_display.reset_preset_layout(),
             ),
-            on_show_help=self._open_help, on_open_data_cleanup=self._data_cleanup.open_dialog,
-            on_set_manual_target=lambda value: tv.set_manual_target_for(None, value),
-            on_clear_manual_targets=self.manual_targets.clear,
-            on_set_scale_algorithm=lambda value: self.manual_targets.request_scale_algorithm(
-                tv.get_selected_evaluations(), value
-            ),
-            get_scale_algorithm_override=scale_override_for,
-            get_selected_evaluations=tv.get_selected_evaluations,
-            on_open_tuner=self.open_tuner,
-            on_open_settings=self.open_settings,
-            on_reset_sort=tv.reset_table_sort, get_column_visibility=self._get_column_visibility,
-            on_set_column_visible=lambda col, vis: self.table_display.set_column_visible(col, vis),
-            on_set_analyze_mode=lambda mode: self.header_bar.split_analyze.set_mode(mode, emit_signal=True),
-            on_select_column_preset=lambda key: self.table_display.apply_preset(key),
-            on_fit_all_columns=lambda: self.table_display.fit_all(),
-            on_set_compact_table=lambda enabled: self.table_display.set_compact(enabled),
-            on_reset_column_preset=lambda: self.table_display.reset_preset_layout(),
         )
         callbacks.on_undo = lambda: self.shortcuts.trigger_undo()
         callbacks.on_redo = lambda: self.shortcuts.trigger_redo()
-        callbacks.on_restore_selection = self._table_slot(
+        callbacks.on_restore_selection = table_slot(
             tv.restore_previous_selection, "이전 선택 {}개 영상을 복원했습니다.", require_idle=True
         )
-        callbacks.on_redo_selection = self._table_slot(
+        callbacks.on_redo_selection = table_slot(
             tv.redo_selection_restore,
             "선택 복원을 되돌려 {}개 영상을 선택했습니다.",
             require_idle=True,
             zero_status="복원했던 선택을 해제 상태로 되돌렸습니다.",
         )
         callbacks.on_open_shortcuts = lambda: self.open_settings(active_tab=SettingsDialog.TAB_SHORTCUTS)
-        wire_menu_only_callbacks(callbacks, self.refresh_current_folder, self.frame_compare.toggle)
         self._encode.attach_menu(
             callbacks,
             get_report=lambda: self.current_report,
@@ -460,37 +481,6 @@ class MainWindow(QMainWindow):
     def _run_mode_analyze(self) -> None:
         if not self._tasks.is_running():
             self.frame_analysis.run_mode(self.header_bar.current_analyze_mode)
-
-    def _table_slot(
-        self,
-        action: Callable[[], int | None],
-        status_template: str,
-        *,
-        require_idle: bool = False,
-        zero_status: str = "",
-        keep_notice: bool = False,
-    ) -> Callable[[], None]:
-        def _invoke() -> None:
-            if require_idle and self._tasks.is_running():
-                return
-            notices: list[str] = []
-            if keep_notice:
-                # - 표가 작업 중에 내는 누락 안내를 모아 성공 문구와 함께 남김(덮어쓰지 않음)
-                self.table_view.file_notice.connect(notices.append)
-            try:
-                count = action()
-            finally:
-                if keep_notice:
-                    self.table_view.file_notice.disconnect(notices.append)
-            if count is None:
-                return
-            if count > 0:
-                text = status_template.format(count)
-                self.set_status_text(f"{text} {notices[-1]}" if notices else text)
-            elif zero_status:
-                self.set_status_text(zero_status)
-
-        return _invoke
 
     def _on_preview_audio_changed(self, volume_percent: int, muted: bool) -> None:
         """미리 보기 창의 음량과 음소거 변경을 세션 저장값과 열린 설정 대화상자 사본에 함께 반영"""

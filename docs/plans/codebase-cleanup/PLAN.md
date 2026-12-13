@@ -19,8 +19,8 @@
 |---|---|
 | **무엇을** | 검증 게이트 잠금 해제, CUI/노트북 폐지, 메타 문서 최종 구조화와 자동 게이트 구축(0단계), 순수 3계층(`core/service/gui`) x 도메인 패키지 재편(1단계), 기능 계획을 막는 900줄 이상 9개 파일의 OOP 재편과 단일 호출자 미세 파편 통폐합(2~3단계), 역참조/죽은 코드/설정 경고 청소(4단계). 나머지 900줄 이상 9개는 해당 파일을 고칠 때 분할 |
 | **왜** | `src/` 384개 모듈(116,244줄) 중 900줄 이상 18개(990줄+ 9개)가 한계에 닿아 `encode-history` 1~2단계가 막혀 있고, 100줄 미만 조각 80개(21.0%)와 `gui/dialogs`(40개), `gui/table`(48개), `service/` 직속(22개) 과밀 및 God Object(`MainWindow` 79메서드/42임포트 등)가 누적됨. 동시에 `ARCHITECTURE.md`(133KB), `TERMINOLOGY.md`(138KB), `README.md`(52KB, 5절 누락/6.4KB 1줄 문단) 등 메타 문서 비대와 1:1 테스트 파일 강제가 리팩터링 자체를 가로막고 있음 |
-| **지금 어디** | `0-4b` 파편 감시와 정합성 게이트 병합 완료(`eb6486e`) |
-| **다음 한 걸음** | `0-3b` 용어 문서 분리와 `1-1` 인코딩 화면 폴더 이동 |
+| **지금 어디** | `1-1` 인코딩 화면 폴더 이동 병합 완료(`d6a25c3`) |
+| **다음 한 걸음** | `1-2` 비교, 미리 보기 폴더 이동(`0-3b`는 1단계 사이에) |
 
 **단계 로드맵**
 
@@ -298,7 +298,7 @@ src/
 | `0-3b` | `TERMINOLOGY.md` -> `docs/terminology/` 5개 도메인 분리 + 폐기어 2단 분리 + 참조처(`test_metadata_sync`, 스킬, 문서, 주석) 갱신 | 검토 + 워커(테스트) | `미착수` | `0-3a` | 4.1절 6항, R8 | Sonnet | 134KB 용어집 5개 도메인 1회 읽기 확보, 폐기어 관리 단순화 |
 | `0-4a` | `AGENTS.md`/`REVIEW.md`/`sync` 및 `refactor` 스킬 규칙 정립과 사본 동기화(3계층, 1:1 규칙과 `frozen` 제거, 900줄 선제 검토, 파편 판정, `TODO` 동기화) | 검토 | `완료` | `0-3a` | 4.1절 7항, R1, R4 | Opus | 전역 규칙과 스킬의 후보 선정 일치 |
 | `0-4b` | `verify_module_size.py` 파편/미참조 소프트 경고 + `test_metadata_sync.py` `INDEX-PLAN` 일치/문서 크기/벽돌 줄 검사 + `check_meta_reminders.py`(`check.ps1` 호출, `check_runner.py` 비수정) 구축 | 워커 | `완료` | `0-4a` | 4.1절 8항, R1, R8, D2, D6 | Sonnet | 파편/문서 노후화 자동 감지 체계 확립(1000줄 상한 준수) |
-| `1-1` | `src/gui/encode/` 신설 (`encode_*` 16개 + `widgets` 2개 이동, `flow_layout`과 `compare_shortcut_pressed` 공용 분리) | 워커 | `미착수` | `0-4b` | 4.2절 1항, D4, R7 | Sonnet | 인코딩 GUI 영역 독립, `gui/dialogs/` 1차 경량화 |
+| `1-1` | `src/gui/encode/` 신설 (`encode_*` 16개 + `widgets` 2개 이동, `flow_layout`과 `compare_shortcut_pressed` 공용 분리) | 워커 | `완료` | `0-4b` | 4.2절 1항, D4, R7 | Sonnet | 인코딩 GUI 영역 독립, `gui/dialogs/` 1차 경량화 |
 | `1-2` | `src/gui/compare/` 신설 (`frame_compare_*` 12개 이동) 및 `gui/widgets/`의 `preview` 전용 3개 -> `gui/preview/` 이동 | 워커 | `미착수` | `1-1` | 4.2절 2항, D4, R7 | Sonnet | `gui/dialogs/` 11개로 정체성 회복, `preview -> dialogs` 의존 0건 |
 | `1-3` | `service/sample_tuner_*` 2개 -> `service/encode/`, `core/encode_fingerprint` -> `core/encode/` 이동 | 워커 | `미착수` | `0-4b` | 4.2절 3항 | Sonnet | 인코딩 서비스/코어 오배치 해소 |
 | `1-4` | `src/service/frame_analysis/` 신설 (`frame_*` 6개 이동, `frame_override_rows.py` 직속 유지, `gui/controllers/` 미이동) | 워커 | `미착수` | `1-3` | 4.2절 4항, D4, R4, R7 | Sonnet | `service/` 직속 22개 -> 14개 경량화, 순환 0건 |
@@ -372,6 +372,7 @@ src/
 - **`0-3a` 완료(2026-12-13)**: `ed43d5c`. 본문과 테스트는 Neon high, 검토는 Sol medium. `ARCHITECTURE.md` 132KB에서 24KB, `README.md` 52KB에서 14KB, 새 `docs/USER_GUIDE.md`(33KB), `docs/QA_CHECKLIST.md`. `ARCHITECTURE.md`는 목표 20KB를 넘지만 내용 보존을 위해 그대로 둠. `docs/plans/done/direct-encoding/`의 `TODO.md` 체크리스트 참조는 과거 기록이라 고치지 않음(`TODO.md`가 새 문서로 연결)
 - **`0-4a` 완료(2026-12-13)**: `014f5e7`. 본문은 Neon high, 검토는 Sol medium. `frozen`은 규칙 문구만 지우고 `verify_module_size.py`의 지원 코드는 남김. `verify_hygiene.py`의 노트북 검사는 우발 커밋 차단용으로 남김. 2단계 하위 폴더를 실제로 쓰려면 `test_architecture.py`의 깊이 검사를 먼저 고쳐야 함
 - **`0-4b` 완료(2026-12-13)**: `eb6486e`. 검토는 Neon medium(지적 8건 수정). `PLAN.md` 뼈대 검사는 양식 이전 계획서가 있어 넣지 않음. 문서 크기 예산은 테스트가 아니라 `check_meta_reminders.py`의 안내로 둠. 경고 기준선은 `MEASUREMENTS.md` 3.10
+- **`1-1` 완료(2026-12-13)**: `d6a25c3`. 순수 이동 확인은 Neon medium. 비교 단축키 판별은 새 `src/gui/shortcut_keys.py`. 예외 파일에 옮긴 모듈 항목은 없었음. 브리지 커밋이 삭제를 스테이징하지 못해 훅에서 실패했고 검토 담당이 작업 트리에서 커밋함(2단계 이후 이동에서도 확인)
 
 ---
 

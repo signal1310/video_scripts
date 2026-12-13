@@ -153,12 +153,11 @@
     * 화질 분석 완료, 여백 제외 토글, 재인코딩 완료, 외부 변경 감지가 일어날 때만 스냅샷의 `active_frames` / `encoded_evidence`를 증분 갱신하여 설정 변경, 예외 규칙, 출력 해상도 직접 지정, `Ctrl+Z` 재평가를 완전한 0-I/O 인메모리 연산으로 전환
     * [`external_resync.py`](src/gui/controllers/external_resync.py)의 `prune_missing`, `TaskRunner.clear_analysis_cache`, 노트북 파사드(`classifier.py`)와 관련 테스트 일괄 정리
 
-## 7. 테스트 대응, 함수 실행 예외 줄이기
+## 7. 함수 실행 예외 줄이기
 
-> `scripts/test_coverage_exceptions.json`의 예외 항목(기준선 234건: 대응 테스트 없는 모듈 112, 미실행 함수 120, 실행 여부 불안정 함수 2)을 0으로 줄이는 장기 과제입니다. `check.ps1`이 실행할 때마다 진행률을 출력하고, 항목이 있는 모듈을 수정할 때는 그 항목을 같은 커밋에서 해소합니다(`AGENTS.md` 3절). 남은 개수와 진행률은 스크립트 출력을 기준으로 하고 문서에는 숫자를 적지 않습니다.
+> `scripts/test_coverage_exceptions.json`의 예외 항목(기준선 122건: 미실행 함수 120, 실행 여부 불안정 함수 2)을 0으로 줄이는 장기 과제입니다. `check.ps1`이 실행할 때마다 진행률을 출력하고, 항목이 있는 모듈을 수정할 때는 그 항목을 같은 커밋에서 해소합니다(`AGENTS.md` 3절). 남은 개수와 진행률은 스크립트 출력을 기준으로 하고 문서에는 숫자를 적지 않습니다.
 
 * **(예정) 비GUI 미실행 함수**: 항목마다 테스트 추가, 호출처 없는 죽은 코드 삭제(`classifier.py`의 `set_*` 7개는 `codebase-cleanup` `0-2b` 폐지, `SummaryReport.unmeasured_keyframe_count`와 `VideoClassifierService.registry`/`invalidate_cache` 후보는 `4-4b` 이관), 외부 프로세스와 OS 호출 기본 구현(`encode_ports`, `power_state`, `EncodeProcess.set_priority`)은 가짜 주입 지점을 통한 테스트 또는 사용자 승인 아래 분류 중에서 결정
-* **(예정) 대응 테스트 없는 비GUI 모듈** (`codebase-cleanup` `0-1` D3 확정으로 1:1 파일 강제 폐지 예정): `file_fingerprint.py`, `downscale_resolver.py`, `encode_ports.py` 등
 * **(추후) GUI 모듈과 함수**: 영역 단위(메뉴, 설정, 표, 미리 보기, 컨트롤러)로 나눠 진행. 사용자 동작 경로(메뉴, 단축키, 미리 보기)를 우선
 * **(추후) 종료 예약 취소 뒤 빈 작업자 대기**: `77b981e`는 예약 중 건너뛴 대기 영상을 그 회차의 모든 항목이 끝난 뒤 다시 넣음. 예약 중 한 작업자가 비었고 다른 작업자의 영상이 길면, 취소 뒤에도 그 영상이 끝날 때까지 빈 작업자가 놀음. 취소 시점에 건너뛴 항목을 바로 다시 넣는 방식 검토. 회차가 끝난 직후 취소하면 배치가 대기 항목을 남기고 끝나는 좁은 구간도 함께 확인
 * **(추후) 진행 창 후속(5c 편차, 2026-11-20 결정)**: 디코딩 방식 표시(진행 이벤트에 값 추가 필요), 순간 최고 비트레이트 수치. 세부 화면 조정: 최소 크기(380x440)에서 카드 수치 잘림, 결과 표 높이 조절 사용감, 그래프 라벨 겹침, 튀는 값이 크면 선이 아래로 눌리는 축 범위, 탭 디자인 세부

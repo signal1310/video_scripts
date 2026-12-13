@@ -52,7 +52,7 @@
 - 오프스크린 측정: `QT_QPA_PLATFORM=offscreen` 캡처는 한글이 네모로 그려지므로 글자 가독성과 줄바꿈 잘림은 캡처로 판단하지 않음. 문자열 단언과 `sizeHint`, `geometry()` 측정으로 검증하고, 실제 화면에서 확인할 항목은 보고에 따로 적음
 - GUI 테스트 기반: `tests/_gui_helpers.py`의 `GuiTestCase`를 기반으로 씀(테스트가 만든 최상위 창을 정리하고 수식키가 눌린 채 남으면 실패로 기록). 키 떼기는 `QTest.keyRelease`로 보냄(`sendEvent`로 보낸 떼기는 전역 수식키 상태를 내리지 않음)
 - 외부 도구 의존: 단위 테스트는 FFmpeg와 장치에 의존하지 않고(가짜 프로세스, 순수 함수) 실제 인코딩 통합은 `scripts/`의 수동 스크립트(합성 `lavfi` 입력)로 둠. `_ref/` 로컬 표본은 테스트에서 읽지 않음
-- 테스트 대응: `src/<경로>/<모듈>.py`마다 `tests/<경로>/test_<모듈>.py`를 두고(`__init__.py`, `__main__.py` 제외), `src`의 모든 함수와 메서드는 전체 테스트에서 한 번 이상 실행되어야 함(`scripts/verify_test_coverage.py`, `check.ps1` 5단계)
+- 함수 실행: `src`의 모든 함수와 메서드는 전체 테스트에서 한 번 이상 실행되어야 함(`scripts/verify_test_coverage.py`, `check.ps1` 5단계). 테스트 파일은 `tests/`에서 `src/` 구조를 따라 두되 모듈마다 하나씩 만들 필요는 없음
   - 기존 미충족 항목은 `scripts/test_coverage_exceptions.json`에서 관리하며 목표는 0건. 항목 추가는 사용자 승인으로만 하고, 해소된 항목은 `--write`로 지움. 예외 항목이 있는 모듈을 수정할 때는 그 항목을 같은 커밋에서 해소
   - 타이머로 실행 여부가 달라지는 함수는 `nondeterministic_functions`에 새로 넣지 말고 테스트를 결정적으로 고침(함수를 직접 호출하거나 타이머를 직접 발동). `QThread` 안에서만 도는 코드는 커버리지가 추적하지 못하므로 로직을 스레드 밖 함수로 분리해 직접 테스트
 
@@ -91,7 +91,7 @@
 
 ### 7.2 검증과 셸 명령
 - 검증: 코드, 설정, 테스트 변경은 중간에 수정, 추가한 테스트 모듈만 명시해 `unittest -b`로 실행(GUI 테스트는 `QT_QPA_PLATFORM=offscreen` 설정)
-  - 광역 확인과 최종 검증은 병렬 샤드로 도는 `check.ps1`을 완료, 커밋 전 1회 실행(Ruff, BasedPyright, `verify_hygiene.py`, 병렬 `unittest`와 커버리지, 테스트 대응과 함수 실행 검사)
+  - 광역 확인과 최종 검증은 병렬 샤드로 도는 `check.ps1`을 완료, 커밋 전 1회 실행(Ruff, BasedPyright, `verify_hygiene.py`, 병렬 `unittest`와 커버리지, 함수 실행 검사)
   - 오류, 경고, 스킵 없이 통과하면 검증 결과 블록은 생략하고, 실패, 경고, 스킵, 미실행이 있을 때만 상세 보고하며, 완료 보고에는 출력된 트리 해시를 적음
 - 검증 기록: 같은 작업 트리 상태로 `check.ps1`을 다시 실행하면 "이미 검증됨"으로 곧바로 끝나므로 검토, 분할 커밋 중에도 그대로 실행하고, 간헐 실패 조사나 반복 측정에만 `-Force`를 씀. `check.ps1`이 Ruff 안전 수정을 먼저 적용하므로 `Ruff 자동 수정:` 줄의 파일은 다시 읽은 뒤 편집해 커밋에 포함
 - 문서, 스킬만 변경: `verify_hygiene.py`와 `tests.tools.test_metadata_sync` 통과 또는 `pre-commit` 훅으로 갈음

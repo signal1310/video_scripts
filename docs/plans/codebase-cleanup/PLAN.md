@@ -1,6 +1,6 @@
 # 대청소 리팩터링
 
-> **상태 `ready`** | 규칙/게이트와 메타 문서 건강화, CUI/노트북 폐지 및 순수 3계층 전환, 도메인 패키지 재편, 대형 클래스 OOP 재편과 미세 파편 통폐합, 구조 위생 일괄 정리 | v1.6 (2026-12-13)
+> **상태 `running`** | 규칙/게이트와 메타 문서 건강화, CUI/노트북 폐지 및 순수 3계층 전환, 도메인 패키지 재편, 대형 클래스 OOP 재편과 미세 파편 통폐합, 구조 위생 일괄 정리 | v1.6 (2026-12-13)
 
 | 항목 | 내용 |
 |---|---|
@@ -19,8 +19,8 @@
 |---|---|
 | **무엇을** | 검증 게이트 잠금 해제, CUI/노트북 폐지, 메타 문서 최종 구조화와 자동 게이트 구축(0단계), 순수 3계층(`core/service/gui`) x 도메인 패키지 재편(1단계), 기능 계획을 막는 900줄 이상 9개 파일의 OOP 재편과 단일 호출자 미세 파편 통폐합(2~3단계), 역참조/죽은 코드/설정 경고 청소(4단계). 나머지 900줄 이상 9개는 해당 파일을 고칠 때 분할 |
 | **왜** | `src/` 384개 모듈(116,244줄) 중 900줄 이상 18개(990줄+ 9개)가 한계에 닿아 `encode-history` 1~2단계가 막혀 있고, 100줄 미만 조각 80개(21.0%)와 `gui/dialogs`(40개), `gui/table`(48개), `service/` 직속(22개) 과밀 및 God Object(`MainWindow` 79메서드/42임포트 등)가 누적됨. 동시에 `ARCHITECTURE.md`(133KB), `TERMINOLOGY.md`(138KB), `README.md`(52KB, 5절 누락/6.4KB 1줄 문단) 등 메타 문서 비대와 1:1 테스트 파일 강제가 리팩터링 자체를 가로막고 있음 |
-| **지금 어디** | `encode-history` 0단계 병합 완료(`698b79e`). 착수 전 설계와 검증 조건을 보완한 v1.6(`ready`) |
-| **다음 한 걸음** | `0-0` 밀린 정기 통합 리뷰(`d0730ce` 이후). 끝나면 `AGENTS.md` 3.2절 문구를 고치고 `0-1` |
+| **지금 어디** | `0-1` 게이트 잠금 해제 병합 완료(`24621cc`) |
+| **다음 한 걸음** | `0-2a` 비-CUI 테스트의 `ClassifierSession` 이관 |
 
 **단계 로드맵**
 
@@ -289,8 +289,8 @@ src/
 
 | 단계 | 내용 | 주체 | 상태 | 선행 | 근거 | 모델 | 기대 효과 |
 |---|---|---|---|---|---|---|---|
-| `0-0` | 밀린 정기 통합 리뷰(`d0730ce..HEAD`)와 high/medium 수정 병합 | 검토 + 워커(수정) | `미착수` | - | 4.1절 0항, D7 | Opus | 리팩터링 전 결함 정리와 기준선 확보 |
-| `0-1` | `test_metadata_sync.py` 전 파일/심볼 수동 강제 해제 + `verify_test_coverage.py` 1:1 파일 강제 폐지 및 `baseline_total` 재산정 | 워커 + 검토(예외 파일) | `미착수` | `0-0`, `AGENTS.md` 3.2절 수정 | 4.1절 1항, D2, D3 | Sonnet | 이동/재편 마찰 해소, `modules_without_test` 43건 형식 부채 제거 |
+| `0-0` | 밀린 정기 통합 리뷰(`d0730ce..HEAD`)와 high/medium 수정 병합 | 검토 + 워커(수정) | `완료` | - | 4.1절 0항, D7 | Opus | 리팩터링 전 결함 정리와 기준선 확보 |
+| `0-1` | `test_metadata_sync.py` 전 파일/심볼 수동 강제 해제 + `verify_test_coverage.py` 1:1 파일 강제 폐지 및 `baseline_total` 재산정 | 워커 + 검토(예외 파일) | `완료` | `0-0`, `AGENTS.md` 3.2절 수정 | 4.1절 1항, D2, D3 | Sonnet | 이동/재편 마찰 해소, `modules_without_test` 43건 형식 부채 제거 |
 | `0-2a` | 비-CUI 테스트 14개+와 `measure_threshold_change.py`의 `VideoClassifier -> ClassifierSession` 이관 + `test_e2e_classifier.py` -> `tests/service/` 이관 | 워커 | `미착수` | `0-1` | 4.1절 2항, R5 | Sonnet | CUI 삭제 전 E2E/GUI 테스트 안전 분리 |
 | `0-2b` | CUI(`src/cui/**`, `tests/cui/**`)와 Jupyter 노트북(`classifier.py`, `from src import *`, 템플릿, `tabulate`, `_sandbox` 가드) 본체 삭제, 순수 3계층 `test_architecture.py` 전환, 관련 문서 갱신 | 워커 + 검토(`TODO`, 예외 파일) | `미착수` | `0-2a`, `AGENTS.md` 1, 5절 수정 | 4.1절 3항, R5 | Sonnet | 노트북 족쇄 제거, 예외 12건 소멸, 순수 3계층 확정 |
 | `0-2c` | `CuiConfig`, `build_console_card`, `data_cleanup_controller` `state.cui` 정리와 구 `config.json` `"cui"` 무시 테스트 | 워커 | `미착수` | `0-2b` | 4.1절 4항, R5 | Sonnet | CUI 설정 흔적 제거 |
@@ -364,7 +364,8 @@ src/
 
 ## 8. 진행 기록
 
-없음(착수 전)
+- **`0-0` 완료(2026-12-13)**: `d0730ce` ~ `1962076` 정기 통합 리뷰의 지적 28건 중 27건을 수정 병합하고 `G7`은 기각. 수정분 감사에서 확인한 6건은 `4cc5cb1`로 수정. 구간 기록은 `docs/plans/REVIEW_LOG.md`
+- **`0-1` 완료(2026-12-13)**: `24621cc`. 모듈별 테스트 파일 강제와 `ARCHITECTURE.md` 모듈, 심볼 나열 강제를 해제하고 예외 기준선을 122건으로 재산정. `test_architecture.py::test_tests_mirror_source_packages`는 1:1 강제가 아니라 `tests/`의 폴더 구조 검사라 그대로 둠(4.1절 1항과 다름)
 
 ---
 

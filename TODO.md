@@ -14,6 +14,10 @@
   * 빈 입력: [`baseline_bitrate_link.py`](src/gui/settings/baseline_bitrate_link.py)의 `_draft_is_stale`은 글자가 숫자일 때만 허용 범위를 보므로, 입력란을 비운 상태는 낡은 값으로 처리되지 않고 입력 중으로 남음
   * 설정 검색: [`settings_dialog.py`](src/gui/settings/settings_dialog.py)의 `_collect_search_entries`가 `_rows`의 행 키 하나당 검색 항목 하나를 만드는 구조의 한계. 재현 조건을 먼저 정리
 
+* **(예정) 인코딩 창 `시작 전 대기열`의 맥락 보강** (2026-12-14 사용자 의견): [`encode_pending_list.py`](src/gui/encode/encode_pending_list.py)의 목록이 체크 칸과 파일 경로만 보여 주어, 체크 칸이 무슨 뜻인지와 무엇을 하는 목록인지 화면에서 알 수 없음
+  * 현황: `체크를 해제한 영상은 이번 인코딩에서 제외합니다.` 안내는 툴팁에만 있음. 목록이 기본 높이에 머물고 아래는 빈 자리로 남음([`encode_progress_layout.py`](src/gui/encode/encode_progress_layout.py)의 진행 탭 배치)
+  * 후보: 체크 칸의 뜻을 화면에 드러냄, 목록이 남는 높이를 채움, 줄마다 크기, 코덱, 예상 절약 표시. 착수 전 HTML 시안
+
 ### 1.2. 작업 흐름 확장
 * **(예정) 배치별 하위 폴더 이름 지정** (2026-12-11 사용자 요청, 시간이 날 때 구현): 지금은 [`encode_paths.py`](src/core/encode/encode_paths.py)의 `batch_subdir_for`가 `날짜_시각_코덱_품질` 형식(예: `2026-12-11_1430_hevc_cq22`)으로 고정함. `yyyy-mm-dd`처럼 원하는 형식을 쓸 수 있게 함
   * 후보: `{날짜}_{코덱}` 같은 형식 직접 입력과 결과 예시 표시(검토 에이전트 추천, 사용자 선택 전), 또는 정해 둔 형식 목록에서 선택
@@ -66,6 +70,11 @@
   * **절대 용량 상한 맞추기**: 메신저/웹 업로드 제한(예: 25MB, 100MB 이하)을 통과하도록 목표 용량에 맞춰 인코딩함. 오디오 비트레이트를 뺀 가용 비디오 비트레이트를 산출해 2패스 또는 품질값 이진 탐색으로 상한 이하 결과를 보장함(기존 `SAVING`/`TRANSFORM`과 별도 목표 용량 모드로 분리)
 
 ## 3. 실행 성능
+
+* **(예정) 데이터 정리 창의 `불러오는 중` 지연 줄이기** (2026-12-14 사용자 의견): `현재 작업 폴더` 범위의 건수 세기가 오래 걸림. 시간은 재지 않았고 아래는 코드로 확인한 원인
+  * [`frame_analysis_store.py`](src/service/frame_analysis/frame_analysis_store.py)의 `_current_file_keys`가 화질 분석 캐시 건수를 세려고 작업 폴더의 모든 영상 앞뒤 구간을 읽음
+  * [`data_cleanup_preview_loader.py`](src/gui/dialogs/data_cleanup_preview_loader.py)는 범위를 바꿀 때마다 처음부터 다시 세고, 버린 결과의 읽기를 중단하지 않아 겹쳐 돎
+  * 후보: 창이 열려 있는 동안 범위별 결과 재사용, 버려진 읽기 중단, 저장된 위치 행의 크기와 수정 시각이 같으면 파일을 읽지 않음
 
 * **(보류) 파일 목록 중복 수집 제거**: 시작 복원(`resolve_restore_keyframe_mode`), 대상 수 계산(`count_pending_files`), 분석(`probe_directory_with_store`)이 각각 전체 목록을 다시 읽음. 한 번 수집한 목록을 공유하면 되지만, 목록 한 번 조회가 15,000개 기준 약 30ms라 목표 안이므로 체감 지연이 확인될 때 진행
   * 제외한 가설: 취소 가능 pool의 `wait` 루프, 분석 DB 조회와 쓰기는 병목이 아님(측정 완료)

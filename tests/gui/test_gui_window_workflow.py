@@ -424,7 +424,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
                         return True
 
                 mw.active_worker = cast("ClassifierWorker", DummyRunningWorker())
-                with patch.object(mw, "_save_ui_state"), patch.object(mw.frame_compare, "shutdown") as compare_shutdown:
+                with patch.object(mw.frame_compare, "shutdown") as compare_shutdown:
                     mw.close()
                 self.assertEqual(events, ["cancel", ("wait", 3000)])
                 compare_shutdown.assert_called_once()

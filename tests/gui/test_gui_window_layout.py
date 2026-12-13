@@ -28,6 +28,7 @@ from src.gui.window_layout import (
 from src.service.session import ClassifierSession
 from tests._gui_helpers import isolate_app_state, wait_until
 from tests._gui_window_base import GuiWindowTestCase, left_click
+from tests._session_helpers import build_session
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -419,23 +420,32 @@ class TestGUIWindowLayout(GuiWindowTestCase):
             next(ev for ev in view.table_model.evaluations if ev.video.filename == filename),
         )
 
-    def test_save_ui_state_stores_horizontal_scroll_and_current_row(self) -> None:
-        """창을 닫을 때 저장하는 상태에 가로 스크롤 위치와 포커스 행 파일명이 담김을 검증"""
+    def test_closed_window_restores_saved_horizontal_scroll_and_current_row(self) -> None:
+        """창을 닫을 때 저장한 가로 스크롤 위치와 포커스 행이 새 창에서 복원되는지 검증"""
         state_root = tempfile.TemporaryDirectory()
         self.addCleanup(state_root.cleanup)
         isolate_app_state(self, state_root.name)
-        mw, _ = self._loaded_window()
+        mw, root = self._loaded_window()
         view = mw.table_view
         bar = self._with_horizontal_range(mw)
         view.set_current_row(1)
         bar.setValue(35)
         expected = view.table_model.evaluations[1].video.filename
 
-        mw._save_ui_state()
+        mw.close()
 
-        layout = mw._session.state.ui.layout
-        self.assertEqual(layout.table_left_scroll, 35)
-        self.assertEqual(layout.table_current_filename, expected)
+        reopened = MainWindow(classifier=build_session(root_dir=root))
+        self.addCleanup(reopened.close)
+        reopened.show()
+        classifier = reopened.classifier
+        assert classifier is not None
+        reopened.apply_report(classifier.get_summary_report(ensure_keyframe=False))
+        reopened_bar = reopened.table_view.horizontalScrollBar()
+        assert reopened_bar is not None
+        self.assertTrue(wait_until(lambda: reopened_bar.value() == 35))
+        current = reopened.table_view.get_evaluation_at(reopened.table_view.currentIndex())
+        assert current is not None
+        self.assertEqual(current.video.filename, expected)
 
     def test_window_title_shows_committed_working_directory(self) -> None:
         """창 제목이 앱 이름 뒤에 확정된 작업 폴더 경로를 붙이고, 작업 폴더가 없으면 앱 이름만 표시함을 검증"""

@@ -1,23 +1,42 @@
 """메인 창의 작은 동작 함수(검색 포커스, 폴더 추가, 미리 보기 설정 반영, 작업 취소, CSV 내보내기, 예상 문구)를 검증"""
 
+import contextlib
+import logging
 import os
 import tempfile
 import threading
 import unittest
+from collections.abc import Generator
+from contextlib import ExitStack
+from typing import Any
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QEvent, Qt
-from PyQt6.QtGui import QKeyEvent
+from PyQt6.QtGui import QCloseEvent, QKeyEvent
 from PyQt6.QtWidgets import QApplication
 
 from src.core.config import ClassifierConfig
+from src.core.logging_setup import APP_LOGGER_NAME
 from src.core.models import SummaryReport
+from src.gui import main_window as main_window_module
+from src.gui.controllers.dialog_coordinator import DialogCoordinator
 from src.gui.controllers.encode_coordinator import EncodeCoordinator
+from src.gui.controllers.external_resync import ExternalResyncCoordinator
+from src.gui.controllers.frame_analysis_controller import FrameAnalysisController
+from src.gui.controllers.frame_compare_controller import FrameCompareController
+from src.gui.controllers.report_evaluator import ReportEvaluator
+from src.gui.controllers.restore_flow import RestoreFlow
+from src.gui.controllers.session_controller import SessionCoordinator
+from src.gui.controllers.shortcuts_controller import ShortcutsController
+from src.gui.controllers.task_runner import TaskRunner
 from src.gui.dialogs.log_dialog import LogTab
+from src.gui.logging_bridge import GuiLogBridge
 from src.gui.main_window import MainWindow
+from src.gui.preview.preview_controller import PreviewController
 from src.gui.table.table_context_menu import apply_scale_algorithm
+from src.gui.table.table_model import VideoTableModel
 from src.gui.table.table_tooltips import scale_override_for
 from src.service.analysis_store import AnalysisStore
 from src.service.session import ClassifierSession
@@ -410,18 +429,6 @@ class MainWindowActionTests(GuiTestCase):
             self.window._clear_analysis_view()
         cancel.assert_called_once()
 
-    def test_settings_prewarm_builds_a_hidden_dialog_with_current_state(self) -> None:
-        """시작 직후 설정창 미리 만들기가 지금 설정과 작업 폴더, 앱 상태를 넘겨 숨김 창을 만드는지 검증"""
-        with (
-            mock.patch.object(self.window, "_effective_config") as config,
-            mock.patch.object(self.window, "_current_root_dir", return_value="C:/media"),
-            mock.patch.object(self.window.dialogs, "prewarm_settings_dialog") as prewarm,
-        ):
-            self.window._prewarm_settings_dialog()
-        prewarm.assert_called_once_with(
-            config.return_value, "C:/media", app_state=self.window._app_state
-        )
-
     def test_csv_export_opens_the_export_tab_of_the_log_window(self) -> None:
         """CSV 내보내기 동작이 작업 기록 창의 내보내기 탭을 여는지 검증"""
         with mock.patch.object(self.window, "show_log_dialog") as show:
@@ -445,6 +452,327 @@ class MainWindowActionTests(GuiTestCase):
         threading.Timer(_RELEASE_DELAY_SEC, release.set).start()
         self.window.close()
         self.assertTrue(finished.is_set())
+
+
+_STARTUP_EVENTS: tuple[str, ...] = (
+    "session.apply_initial_theme",
+    "log.attach",
+    "encode.attach_view",
+    "shortcuts.apply_shortcuts",
+    "layout.restore",
+    "table_display.attach",
+    "frame_analysis.attach",
+    "preview.attach_crop_edit",
+    "session.restore_pending_selection",
+    "session.sync_widgets",
+    "app.install_event_filter",
+)
+_SHUTDOWN_EVENTS: tuple[str, ...] = (
+    "app.remove_event_filter",
+    "theme.disconnect",
+    "session.save_window_layout",
+    "external_resync.reset",
+    "restore.cancel",
+    "tasks.shutdown",
+    "preview.close_windows",
+    "frame_analysis.shutdown",
+    "frame_compare.shutdown",
+    "encode.close",
+    "evaluator.shutdown",
+    "session.close",
+    "provider.scale_override",
+    "provider.scale_applier",
+    "provider.busy",
+    "log.detach",
+    "dialogs.close_all",
+)
+
+
+def _record_calls(events: list[str], label: str, original: Any) -> Any:
+    """원래 구현을 실행하면서 호출 순서만 기록하는 래퍼"""
+
+    def recording(*args: Any, **kwargs: Any) -> Any:
+        events.append(label)
+        return original(*args, **kwargs)
+
+    return recording
+
+
+class _SignalDisconnectRecorder:
+    """테마 시그널의 연결 해제를 기록하고 원래 시그널에 그대로 위임"""
+
+    def __init__(self, signal: Any, events: list[str]) -> None:
+        self._signal = signal
+        self._events = events
+
+    def disconnect(self, slot: Any) -> Any:
+        self._events.append("theme.disconnect")
+        return self._signal.disconnect(slot)
+
+
+class MainWindowLifecycleTraceTests(GuiTestCase):
+    """메인 창 생성과 종료에서 협력 객체 호출 순서와 연결 수명을 검증"""
+
+    def _isolated_root(self) -> str:
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        isolate_app_state(self, root.name)
+        return root.name
+
+    def _spy_class_method(
+        self, stack: ExitStack, cls: type[Any], name: str, events: list[str], label: str
+    ) -> None:
+        stack.enter_context(
+            mock.patch.object(cls, name, new=_record_calls(events, label, getattr(cls, name)))
+        )
+
+    def _spy_module_function(
+        self, stack: ExitStack, name: str, events: list[str], label: str
+    ) -> None:
+        stack.enter_context(
+            mock.patch(
+                f"src.gui.main_window.{name}",
+                new=_record_calls(events, label, getattr(main_window_module, name)),
+            )
+        )
+
+    @contextlib.contextmanager
+    def _theme_disconnect_spy(
+        self, window: MainWindow, events: list[str]
+    ) -> Generator[None]:
+        manager = window._theme_mgr
+        signal = manager.theme_changed
+        with mock.patch.object(manager, "theme_changed", _SignalDisconnectRecorder(signal, events)):
+            yield
+
+    def _spy_shutdown(self, stack: ExitStack, window: MainWindow, events: list[str]) -> None:
+        for cls, name, label in (
+            (SessionCoordinator, "save_window_layout", "session.save_window_layout"),
+            (ExternalResyncCoordinator, "reset", "external_resync.reset"),
+            (RestoreFlow, "cancel", "restore.cancel"),
+            (TaskRunner, "shutdown", "tasks.shutdown"),
+            (PreviewController, "close_windows", "preview.close_windows"),
+            (FrameAnalysisController, "shutdown", "frame_analysis.shutdown"),
+            (FrameCompareController, "shutdown", "frame_compare.shutdown"),
+            (EncodeCoordinator, "close", "encode.close"),
+            (ReportEvaluator, "shutdown", "evaluator.shutdown"),
+            (SessionCoordinator, "close", "session.close"),
+            (GuiLogBridge, "detach", "log.detach"),
+            (DialogCoordinator, "close_all", "dialogs.close_all"),
+        ):
+            self._spy_class_method(stack, cls, name, events, label)
+        for name, label in (
+            ("set_scale_override_provider", "provider.scale_override"),
+            ("set_scale_algorithm_applier", "provider.scale_applier"),
+            ("set_busy_provider", "provider.busy"),
+        ):
+            self._spy_module_function(stack, name, events, label)
+        original_remove = QApplication.removeEventFilter
+
+        def record_remove(app_self: QApplication, watched: Any) -> Any:
+            if isinstance(watched, MainWindow):
+                events.append("app.remove_event_filter")
+            return original_remove(app_self, watched)
+
+        stack.enter_context(
+            mock.patch.object(QApplication, "removeEventFilter", new=record_remove)
+        )
+
+    def test_constructor_side_effects_run_in_startup_order(self) -> None:
+        """생성 중 협력 객체 부작용이 세션, 로그, 인코딩, 단축키, 복원, 화면 연결, 필터 순서로 실행되는지 검증"""
+        self._isolated_root()
+        events: list[str] = []
+        with ExitStack() as stack:
+            self._spy_class_method(
+                stack, SessionCoordinator, "apply_initial_theme", events, "session.apply_initial_theme"
+            )
+            self._spy_class_method(stack, GuiLogBridge, "attach", events, "log.attach")
+            self._spy_class_method(
+                stack, EncodeCoordinator, "attach_view", events, "encode.attach_view"
+            )
+            self._spy_class_method(
+                stack, ShortcutsController, "apply_shortcuts", events, "shortcuts.apply_shortcuts"
+            )
+            self._spy_module_function(stack, "restore_window_ui_state", events, "layout.restore")
+            self._spy_module_function(stack, "attach_table_display", events, "table_display.attach")
+            self._spy_module_function(stack, "attach_frame_analysis", events, "frame_analysis.attach")
+            self._spy_class_method(
+                stack, PreviewController, "attach_crop_edit", events, "preview.attach_crop_edit"
+            )
+            self._spy_class_method(
+                stack,
+                SessionCoordinator,
+                "restore_pending_selection",
+                events,
+                "session.restore_pending_selection",
+            )
+            self._spy_class_method(
+                stack, SessionCoordinator, "sync_to_widgets", events, "session.sync_widgets"
+            )
+            original_install = QApplication.installEventFilter
+
+            def record_install(app_self: QApplication, watched: Any) -> Any:
+                if isinstance(watched, MainWindow):
+                    events.append("app.install_event_filter")
+                return original_install(app_self, watched)
+
+            stack.enter_context(
+                mock.patch.object(QApplication, "installEventFilter", new=record_install)
+            )
+            window = MainWindow()
+        self.addCleanup(window.close)
+        self.assertEqual(events, list(_STARTUP_EVENTS))
+
+    def test_constructor_schedules_startup_calls_without_running_them(self) -> None:
+        """생성자가 네 지연 호출을 0ms 세 번과 1000ms 한 번으로 예약만 하고 실행하지 않는지 검증"""
+        self._isolated_root()
+        recorded: list[tuple[int, Any]] = []
+        started: list[str] = []
+
+        def fake_call_later(_owner: object, delay: int, callback: Any) -> None:
+            recorded.append((delay, callback))
+
+        with ExitStack() as stack:
+            stack.enter_context(mock.patch("src.gui.main_window.call_later", new=fake_call_later))
+            self._spy_class_method(stack, RestoreFlow, "start", started, "restore.start")
+            window = MainWindow()
+        self.addCleanup(window.close)
+        self.assertEqual([delay for delay, _ in recorded], [0, 0, 0, 1000])
+        self.assertEqual(started, [])
+        config = mock.Mock()
+        with (
+            mock.patch.object(window, "_current_root_dir", return_value="C:/media"),
+            mock.patch.object(window, "_effective_config", return_value=config),
+            mock.patch.object(window._encode, "check_resume") as resume,
+            mock.patch.object(window.table_view, "setFocus") as set_focus,
+            mock.patch.object(window.dialogs, "prewarm_settings_dialog") as prewarm,
+        ):
+            for _, callback in recorded:
+                callback()
+        self.assertEqual(started, ["restore.start"])
+        resume.assert_called_once_with("C:/media")
+        set_focus.assert_called_once_with(Qt.FocusReason.OtherFocusReason)
+        prewarm.assert_called_once_with(config, "C:/media", app_state=window._app_state)
+
+
+
+    def test_refused_close_runs_no_shutdown_steps(self) -> None:
+        """종료를 거부하면 저장, 연결 해제, 정리를 하나도 실행하지 않고 창을 유지하는지 검증"""
+        self._isolated_root()
+        window = MainWindow()
+        self.addCleanup(window.close)
+        window.show()
+        QApplication.processEvents()
+        events: list[str] = []
+
+        def reject(event: QCloseEvent) -> bool:
+            event.ignore()
+            return False
+
+        with ExitStack() as stack:
+            self._spy_shutdown(stack, window, events)
+            with (
+                self._theme_disconnect_spy(window, events),
+                mock.patch.object(window._encode, "can_close", side_effect=reject),
+            ):
+                window.close()
+        self.assertEqual(events, [])
+        self.assertTrue(window.isVisible())
+        self.assertTrue(window._app_filter_installed)
+        self.assertTrue(window._theme_signal_connected)
+
+    def test_refuse_then_accept_close_runs_shutdown_steps_once(self) -> None:
+        """거부 뒤 다시 승인한 종료가 정리 단계를 한 번만 실행하는지 검증"""
+        self._isolated_root()
+        window = MainWindow()
+        self.addCleanup(window.close)
+        window.show()
+        QApplication.processEvents()
+        events: list[str] = []
+
+        def reject(event: QCloseEvent) -> bool:
+            event.ignore()
+            return False
+
+        with ExitStack() as stack:
+            self._spy_shutdown(stack, window, events)
+            with self._theme_disconnect_spy(window, events):
+                with mock.patch.object(window._encode, "can_close", side_effect=reject):
+                    window.close()
+                self.assertEqual(events, [])
+                with mock.patch.object(window._encode, "can_close", return_value=True):
+                    window.close()
+        self.assertEqual(events, list(_SHUTDOWN_EVENTS))
+        self.assertFalse(window.isVisible())
+
+    def test_accepted_close_runs_shutdown_steps_in_order(self) -> None:
+        """승인한 종료가 저장, 작업 중단, 자원 정리, 연결 해제 순서로 실행되고 창을 숨기는지 검증"""
+        self._isolated_root()
+        window = MainWindow()
+        self.addCleanup(window.close)
+        window.show()
+        window.table_view.setColumnWidth(VideoTableModel.COL_REASON, 2000)
+        QApplication.processEvents()
+        bar = window.table_view.horizontalScrollBar()
+        assert bar is not None
+        self.assertGreater(bar.maximum(), 0)
+        bar.setValue(35)
+        events: list[str] = []
+        with ExitStack() as stack:
+            self._spy_shutdown(stack, window, events)
+            with self._theme_disconnect_spy(window, events):
+                window.close()
+        self.assertEqual(events, list(_SHUTDOWN_EVENTS))
+        self.assertFalse(window.isVisible())
+        self.assertEqual(window._app_state.ui.layout.table_left_scroll, 35)
+
+    def test_reopened_window_reacts_to_theme_and_log_once(self) -> None:
+        """앞 창을 닫은 뒤 새 창이 로그와 테마 변경에 한 번씩만 반응하는지 검증"""
+        self._isolated_root()
+        app_logger = logging.getLogger(APP_LOGGER_NAME)
+        baseline = len(app_logger.handlers)
+        with (
+            mock.patch.object(RestoreFlow, "start"),
+            mock.patch.object(EncodeCoordinator, "check_resume"),
+        ):
+            first = MainWindow()
+            self.addCleanup(first.close)
+            first.show()
+            first.close()
+            self.assertEqual(len(app_logger.handlers), baseline)
+            with mock.patch.object(DialogCoordinator, "append_log") as append_log:
+                second = MainWindow()
+                self.addCleanup(second.close)
+                append_log.reset_mock()
+                app_logger.info("재개방 로그 확인")
+                QApplication.processEvents()
+                self.assertEqual(append_log.call_count, 1)
+        self.assertEqual(len(app_logger.handlers), baseline + 1)
+        original_mode = second._theme_mgr.mode
+        with (
+            mock.patch.object(first, "setStyleSheet") as previous_style,
+            mock.patch.object(second, "setStyleSheet") as current_style,
+        ):
+            second._theme_mgr.set_mode("dark" if original_mode != "dark" else "light")
+        self.assertEqual(previous_style.call_count, 0)
+        self.assertEqual(current_style.call_count, 1)
+        second._theme_mgr.set_mode(original_mode)
+
+    def test_escape_without_frame_analysis_cancels_tasks_and_restore(self) -> None:
+        """화질 분석이 없을 때 Esc가 일반 작업과 복원 판정 중단을 함께 요청하는지 검증"""
+        self._isolated_root()
+        window = MainWindow()
+        self.addCleanup(window.close)
+        event = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier)
+        with (
+            mock.patch.object(window._tasks, "is_running", return_value=True),
+            mock.patch.object(window._tasks, "cancel") as cancel_task,
+            mock.patch.object(window._restore_flow, "cancel") as cancel_restore,
+        ):
+            window.keyPressEvent(event)
+        cancel_task.assert_called_once()
+        cancel_restore.assert_called_once()
+        self.assertTrue(event.isAccepted())
 
 
 if __name__ == "__main__":

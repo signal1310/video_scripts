@@ -1,5 +1,6 @@
 """전체 배치 완료 시각 예측의 슬롯 배정, 준비, 동시 실행, 관측, 재현성 검증"""
 
+import time
 import unittest
 
 from src.core.encode.encode_eta_forecast import (
@@ -153,6 +154,21 @@ class ForecastScheduleTests(unittest.TestCase):
         )
         self.assertAlmostEqual(forecast.remaining_sec, 0.0)
         self.assertAlmostEqual(forecast.finish_sec, 30.0)
+
+    def test_large_queue_keeps_the_last_item_finish_time(self) -> None:
+        # - 항목 하나당 준비와 본 인코딩 두 단계라 5,000개를 넘는 대기열이 단계 상한에
+        #   걸려 꼬리가 잘리면 마지막 큰 작업량이 완료 시각에 반영되지 않음
+        count = 6_000
+        huge_work = 1e9
+        items = tuple(
+            _item(str(index), huge_work if index == count - 1 else 1.0) for index in range(count)
+        )
+        expected = count * 5.0 + (count - 1) * 1.0 + huge_work
+        started = time.perf_counter()
+        remaining = _run(items, slots=1, baseline=1.0)
+        elapsed = time.perf_counter() - started
+        self.assertAlmostEqual(remaining, expected, delta=1e-3)
+        self.assertLess(elapsed, 1.0)
 
 
 class ForecastObservationTests(unittest.TestCase):

@@ -10,6 +10,7 @@
 
 import math
 import statistics
+from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
@@ -56,8 +57,10 @@ PRIOR_WEIGHT_SEC: float = 20.0
 PRIOR_WEIGHT_SEC_ITEM: float = 10.0
 # - 관측 신뢰도를 1로 보는 누적 관측 시간(초)
 RELIABLE_OBS_SEC: float = 30.0
-# - 일정 계산 반복 상한. 슬롯과 항목 수가 정상이면 이보다 훨씬 적게 돎
-MAX_SCHEDULE_STEPS: int = 10_000
+# - 일정 계산 단계 수 상한을 정할 때 항목 하나가 쓰는 예상 전이 수
+#   (준비 -> 본 인코딩, 본 인코딩 -> 완료). 매 단계 적어도 하나는 전이하므로 항목 수의
+#   이 배수에 여유를 더하면 일정이 잘리지 않음
+SCHEDULE_STEPS_PER_ITEM: int = 2
 
 
 class ForecastPhase(Enum):
@@ -384,79 +387,90 @@ def forecast_finish(input: ForecastInput) -> Forecast:
     def rate_at(key: str, load: int) -> float:
         return _item_rate(key, load, rates, seconds, machine_rate, slots)
 
-    state: dict[str, _Running] = {}
-    queue: list[str] = []
+    # - 진행 중(준비/본 인코딩) 항목만 담는 활성 집합. 단계마다 이 집합과 남은 항목 수만 보므로
+    #   전체 항목을 매번 훑지 않음
+    active: dict[str, _Running] = {}
+    queue: deque[str] = deque()
+    remaining = 0
+    prep_count = 0
     for item in input.items:
         if item.phase == ForecastPhase.MAIN and item.duration_sec > 0.0:
             reached = min(max(item.position_sec, 0.0) / item.duration_sec, 1.0)
-            state[item.key] = _Running(ForecastPhase.MAIN, max(item.work * (1.0 - reached), 0.0))
+            active[item.key] = _Running(ForecastPhase.MAIN, max(item.work * (1.0 - reached), 0.0))
+            remaining += 1
         elif item.phase == ForecastPhase.PREP:
-            state[item.key] = _Running(ForecastPhase.PREP, 0.0)
+            active[item.key] = _Running(ForecastPhase.PREP, 0.0)
+            prep_count += 1
+            remaining += 1
         elif item.phase in (ForecastPhase.DONE, ForecastPhase.SKIPPED):
-            state[item.key] = _Running(item.phase, 0.0)
+            continue
         else:
-            state[item.key] = _Running(ForecastPhase.QUEUED, 0.0)
             queue.append(item.key)
-
-    def running() -> list[str]:
-        return [key for key, entry in state.items() if entry.phase in (ForecastPhase.PREP, ForecastPhase.MAIN)]
+            remaining += 1
 
     # - 이미 준비 중인 항목은 지금 동시에 준비하는 수에 맞춰 남은 준비 초를 다시 잡음
-    initial_prep = [key for key, entry in state.items() if entry.phase == ForecastPhase.PREP]
+    initial_prep = [key for key, entry in active.items() if entry.phase == ForecastPhase.PREP]
     for key in initial_prep:
         left = max(prep_for(key, len(initial_prep)) - max(by_key[key].prep_elapsed_sec, 0.0), 0.0)
-        state[key].left = left
+        active[key].left = left
 
     def start_prep() -> None:
         """빈 슬롯에 대기 항목을 올리고 함께 준비하는 수에 맞는 예상 초를 배정
 
         - 같은 시각에 여러 항목이 준비를 시작하면 모두 그 묶음의 동시 준비 수를 씀
         """
-        count = min(max(slots - len(running()), 0), len(queue))
+        nonlocal prep_count
+        count = min(max(slots - len(active), 0), len(queue))
         if count <= 0:
             return
-        load = sum(1 for entry in state.values() if entry.phase == ForecastPhase.PREP) + count
+        load = prep_count + count
         for _ in range(count):
-            key = queue.pop(0)
-            state[key] = _Running(ForecastPhase.PREP, prep_for(key, load))
+            key = queue.popleft()
+            active[key] = _Running(ForecastPhase.PREP, prep_for(key, load))
+        prep_count += count
 
     start_prep()
 
     now = input.now_sec
-    if not running():
-        # - 대기 항목은 위에서 빈 슬롯에 올라가므로 여기 남는 경우는 진행 중 항목이 없을 때뿐임
+    if remaining == 0:
+        # - 대기 항목은 위에서 빈 슬롯에 올라가므로 여기 남는 경우는 진행할 항목이 없을 때뿐임
         return _result(input, now, seconds, slots)
 
-    for _step in range(MAX_SCHEDULE_STEPS):
-        active = running()
+    # - 항목은 준비 -> 본 인코딩, 본 인코딩 -> 완료의 두 번만 전이하고 매 단계 적어도 하나가
+    #   전이하므로 항목 수에서 단계 상한을 구하면 잘리지 않음
+    step_limit = SCHEDULE_STEPS_PER_ITEM * len(input.items) + 1
+    for _step in range(step_limit):
         if not active:
             break
-        load_main = sum(1 for key in active if state[key].phase == ForecastPhase.MAIN)
+        load_main = sum(1 for entry in active.values() if entry.phase == ForecastPhase.MAIN)
         eta: dict[str, float] = {}
-        for key in active:
-            entry = state[key]
+        for key, entry in active.items():
             if entry.phase == ForecastPhase.PREP:
                 eta[key] = now + entry.left
             else:
                 eta[key] = now + _work_seconds(entry.left, rate_at(key, load_main))
         next_sec = min(eta.values())
         step_sec = max(next_sec - now, 0.0)
-        for key in active:
-            entry = state[key]
+        for key, entry in active.items():
             if entry.phase == ForecastPhase.PREP:
                 entry.left = max(entry.left - step_sec, 0.0)
             else:
                 entry.left = max(entry.left - step_sec * _effective_rate(rate_at(key, load_main)), 0.0)
         now = next_sec
-        for key in [key for key in running() if eta[key] <= now + 1e-9]:
-            entry = state[key]
-            if entry.phase == ForecastPhase.PREP:
-                entry.phase = ForecastPhase.MAIN
-                entry.left = by_key[key].work
-            else:
-                entry.phase = ForecastPhase.DONE
+        finished: list[str] = []
+        for key, entry in active.items():
+            if eta[key] <= now + 1e-9:
+                if entry.phase == ForecastPhase.PREP:
+                    entry.phase = ForecastPhase.MAIN
+                    entry.left = by_key[key].work
+                    prep_count -= 1
+                else:
+                    finished.append(key)
+        for key in finished:
+            del active[key]
+            remaining -= 1
         start_prep()
-        if all(entry.phase in (ForecastPhase.DONE, ForecastPhase.SKIPPED) for entry in state.values()):
+        if remaining == 0:
             break
     finish = now
     return _result(input, finish, seconds, slots)

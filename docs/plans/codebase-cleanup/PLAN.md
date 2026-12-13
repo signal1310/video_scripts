@@ -71,7 +71,7 @@
 6. **비공개 이름에 결합한 테스트(결정 D8)**: 재편이 옮기거나 없앨 비공개 이름에 기대는 테스트는 재편 전에 공개 동작 기준으로 바꿔 먼저 병합한다. 재편 작업에서는 테스트의 단언을 바꾸지 않고 임포트와 접근 경로만 바꾼다. 공개 경로가 없어 단언을 바꿔야 하면 완료 보고에 항목별로 적는다(결합 규모는 `MEASUREMENTS.md` 3.7).
 7. **살아있는 계획서와 적용 범위**:
    - 소단계 완료나 착수 전 실측에서 더 나은 경계가 드러나면 4절과 6절을 개정하고 부록에 기록한다(2.1절 승인 표는 사용자 승인 없이 수정 금지).
-   - 적용 범위: `AGENTS.md`, `REVIEW.md`, `ARCHITECTURE.md`, `README.md`, `TERMINOLOGY.md`, `TODO.md`, `docs/**`, `pyproject.toml`, `requirements.txt`, `scripts/verify_*.py`, `scripts/check*.ps1`, `tests/tools/test_*.py`, `src/**`, `tests/**`.
+   - 적용 범위: `AGENTS.md`, `REVIEW.md`, `ARCHITECTURE.md`, `README.md`, `TERMINOLOGY.md`, `TODO.md`, `docs/**`, `pyproject.toml`, `requirements.txt`, `scripts/verify_*.py`, `scripts/check_meta_reminders.py`, `scripts/check*.ps1`, `tests/tools/test_*.py`, `src/**`, `tests/**`.
 
 ---
 

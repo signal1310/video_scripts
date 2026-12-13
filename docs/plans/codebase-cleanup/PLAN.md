@@ -1,6 +1,6 @@
 # 대청소 리팩터링
 
-> **상태 `ready`** | 규칙/게이트와 메타 문서 건강화, CUI/노트북 폐지 및 순수 3계층 전환, 도메인 패키지 재편, 대형 클래스 OOP 재편과 미세 파편 통폐합, 구조 위생 일괄 정리 | v1.5 (2026-12-13)
+> **상태 `ready`** | 규칙/게이트와 메타 문서 건강화, CUI/노트북 폐지 및 순수 3계층 전환, 도메인 패키지 재편, 대형 클래스 OOP 재편과 미세 파편 통폐합, 구조 위생 일괄 정리 | v1.6 (2026-12-13)
 
 | 항목 | 내용 |
 |---|---|
@@ -19,7 +19,7 @@
 |---|---|
 | **무엇을** | 검증 게이트 잠금 해제, CUI/노트북 폐지, 메타 문서 최종 구조화와 자동 게이트 구축(0단계), 순수 3계층(`core/service/gui`) x 도메인 패키지 재편(1단계), 기능 계획을 막는 900줄 이상 9개 파일의 OOP 재편과 단일 호출자 미세 파편 통폐합(2~3단계), 역참조/죽은 코드/설정 경고 청소(4단계). 나머지 900줄 이상 9개는 해당 파일을 고칠 때 분할 |
 | **왜** | `src/` 384개 모듈(116,244줄) 중 900줄 이상 18개(990줄+ 9개)가 한계에 닿아 `encode-history` 1~2단계가 막혀 있고, 100줄 미만 조각 80개(21.0%)와 `gui/dialogs`(40개), `gui/table`(48개), `service/` 직속(22개) 과밀 및 God Object(`MainWindow` 79메서드/42임포트 등)가 누적됨. 동시에 `ARCHITECTURE.md`(133KB), `TERMINOLOGY.md`(138KB), `README.md`(52KB, 5절 누락/6.4KB 1줄 문단) 등 메타 문서 비대와 1:1 테스트 파일 강제가 리팩터링 자체를 가로막고 있음 |
-| **지금 어디** | `encode-history` 0단계 병합 완료(`698b79e`). 착수 전 검토 두 차례를 반영한 v1.5(`ready`) |
+| **지금 어디** | `encode-history` 0단계 병합 완료(`698b79e`). 착수 전 설계와 검증 조건을 보완한 v1.6(`ready`) |
 | **다음 한 걸음** | `0-0` 밀린 정기 통합 리뷰(`d0730ce` 이후). 끝나면 `AGENTS.md` 3.2절 문구를 고치고 `0-1` |
 
 **단계 로드맵**
@@ -28,8 +28,9 @@
 |---|---|---|---|
 | **0단계: 게이트 완화, CUI/노트북 폐지, 메타 문서와 규칙 정립** | `0-0`~`0-4b` | 밀린 리뷰 결함 정리, 게이트 잠금 해제, CUI/노트북 폐지 후 3계층 전환, `ARCHITECTURE.md` 20KB 지도화와 `docs/terminology/`/`README`/`TODO` 경량화, 파편/정합성/크기 자동 게이트 확립 | 바로 착수 가능. `0-3b`는 뒤 단계를 막지 않음 |
 | **1단계: 패키지 경계 재편** | `1-1`~`1-4` | `gui/encode`, `gui/compare`, `service/frame_analysis` 신설과 오배치 이동으로 폴더 정체성 회복(순수 이동, 동작 불변, `gui/controllers/` 유지) | 0단계 병합 |
-| **2단계: 인코딩 영역 재편 (1차 체크포인트)** | `2-1a`~`2-2` | 인코딩 창과 서비스의 한계 해소와 OOP 재편 -> `encode-history` 1단계 착수 길 확보(동작 불변) | 1단계 병합 |
-| **3단계: 표/뷰/메인 창/세션 재편 (2차 체크포인트)** | `3-1a`~`3-3` | `gui/table`(48개) 파편 통폐합과 974~1000줄 한계 해소 -> `encode-history` 2-0 조사와 2단계 착수 길 확보(동작 불변) | 1차 체크포인트에서 착수 여부 결정 |
+| **2단계: 인코딩 영역 재편** | `2-1a`~`2-2` | 인코딩 창과 서비스의 한계 해소와 OOP 재편 -> `encode-history` 1단계 착수 길 확보(동작 불변) | 1단계 병합 |
+| **1차 체크포인트** | 6.2절 | `encode-history` 1단계와 대청소 3단계의 착수 순서 결정 | `2-1a`, `2-1b`, `2-2` 모두 병합 |
+| **3단계: 표/뷰/메인 창/세션 재편 (2차 체크포인트)** | `3-1a`~`3-3` | `gui/table` 책임별 재편과 974~1000줄 한계 해소 -> `encode-history` 2-0 조사와 2단계 착수 길 확보(동작 불변) | 1차 체크포인트의 착수 결정 |
 | **4단계: 구조 위생** | `4-4a`~`4-4b` | 역참조/중복/죽은 코드/`6b` 잔여/`config.py` 경고 종료(동작 불변). 남은 900줄+ 9개의 분할(`4-1a`~`4-3b`)은 보류하고 해당 파일을 고칠 때 진행 | 1단계 병합 |
 
 **결정 대기**: 없음(D1~D6 확정, 2.1절 승인 표 반영). `TODO.md` 6.5절 인메모리 캐시 개편은 D5에 따라 별도 후속 계획으로 분리.
@@ -46,7 +47,7 @@
 2. **OOP 구조 분리와 코드 품질 기준 (결정 R2, R3, R8)**:
    - 900줄 이상 파일의 분할 참고 목표는 **750~800줄 안팎**(200줄 안팎의 여유)이며 통과 조건이 아니다(`REVIEW.md` 3절: 줄 수를 하드 조건으로 쓰지 않음). 단, **상태(`self.*`)는 부모에 남긴 채 계산 함수만 외부 파일로 빼고 부모에 얇은 위임 메서드를 남기는 절차적 추출을 금지**한다.
    - 대형 클래스는 **자기 상태와 불변식을 캡슐화한 협력 객체(Composition)**로 분리해 부모의 메서드 수, `__init__` 필드 수, `src` 임포트 수(Fan-Out)를 실제로 줄인다(무상태 순수 계산만 순수 함수 모듈로 구분).
-   - **단일 호출자 80줄 미만 파편 신규 분리를 금지**하고, 대형 파일 재편 시 주변의 기존 초소형 단일 호출자 조각을 응집된 모듈로 함께 통폐합한다.
+   - 80줄 미만과 단일 호출자는 검토 후보를 찾는 기준이다. 줄 수를 줄이기 위한 얇은 위임 모듈은 금지한다. 상태를 함께 갱신하거나 같은 변경에서 함께 수정되는 코드는 통합을 검토하고, 독립된 상태 수명, 갱신 조건, 테스트 계약을 가진 모듈은 유지할 수 있다.
    - Qt 위젯/모델(`EncodeProgressWindow`, `VideoTableModel`, `VideoTableView`)의 상태 전이와 집계는 **Qt 비의존 상태/프레젠터 객체**로 분리하고, 거대 허브(`MainWindow`, `EncodeRunner`)는 **조립(Composition Root)과 런타임 제어**를 분리하며 협력자에게는 좁은 `Protocol`(ISP)만 넘긴다.
    - **필수와 권장 구분(결정 D9)**: 필수는 상태와 책임의 분리, 동작 유지다. 인자 8개 이상/데이터 뭉치의 불변 `dataclass`화, 100줄 초과 로직 함수와 5단계 초과 중첩의 분해, `self.a.b.c.d` 체인 해소는 새로 분리하는 코드에 적용하고, 옮기지 않는 기존 코드까지 넓히지 않는다.
    - 거대 허브 분리 직전 경계 조건 단언(assert)이 얇은 구간은 **특성화 테스트를 먼저 고정**하고, 새 협력 객체는 전역 싱글턴(`CacheRegistry`, `SHARED_ENCODER_TRIAL_CACHE`, `command_history`)을 직접 참조하지 않고 **생성자 주입(DI)**받는다(기본값 연결은 조립 경계에만 둠).
@@ -54,7 +55,7 @@
 3. **PyQt6 관용구와 파이썬 핫 패스 성능 가드 (결정 R6, R7)**:
    - 하위 위젯/패널은 상위 창 참조나 거대 콜백 묶음 대신 **`pyqtSignal` 방출**을 우선하고 상위 조율자가 슬롯으로 연결한다.
    - `QObject`/타이머/미디어 핸들을 품은 협력 객체는 Qt **`parent` 소유권과 `closeEvent`/`call_later`/`release_media_sources` 정리 수명**을 명시적으로 묶고, 코드 기반 위젯의 `__init__`은 조립/시그널 연결/상태 바인딩 단계 메서드로 분리한다.
-   - **`VideoTableModel.data()`/`SortFilterProxyModel`/`delegates.paint()`** 핫 패스에서는 셀 단위 임시 `dataclass` 할당을 금지하고 1홉 이내 캐시 조회를 유지하며, **`frame_analysis`/`frame_scan`/`frame_margins`** 픽셀/프레임 내부 루프 안에는 새 함수 호출이나 임시 객체 할당을 넣지 않는다.
+   - **`VideoTableModel.data()`/`SortFilterProxyModel`/`delegates.paint()`** 핫 패스에서는 셀 단위 임시 `dataclass` 할당을 금지한다. 기존 캐시의 직접 조회와 조회 시점에 현재 설정으로 계산하는 경로를 각각 보존한다. **`frame_analysis`/`frame_scan`/`frame_margins`** 픽셀/프레임 내부 루프 안에는 새 함수 호출이나 임시 객체 할당을 넣지 않는다.
    - 신설 패키지 `__init__.py`는 무거운 재수출 없이 비워 지연 임포트를 유지하고, Parameter Object는 `slots=True`, `Protocol`은 정적 전용(`@runtime_checkable` 미부착)을 기본으로 쓴다.
 4. **작업 단위, 주체 분리, 이동/수정 분리, 예외 동시 해소**:
    - **패키지 이동(1단계)과 내부 로직 재편(2~4단계)은 같은 커밋에 섞지 않는다.** 이동 커밋은 `git mv`, import/테스트 경로 갱신, 아래의 문서 동기화만 담고 로직은 바꾸지 않는다.
@@ -64,9 +65,9 @@
    - **브리지 금지 파일**(`TODO.md`, `docs/plans/**`, `scripts/test_coverage_exceptions.json`, `scripts/module_size_exceptions.json`): 워커의 수정은 커밋에 들어가지 않는다. 예외 파일 갱신(`0-1` 기준선 재산정, `0-2b`와 `3-3`의 항목 삭제 등)은 검토 담당이 같은 작업 브랜치에서 커밋한 뒤 `check.ps1`을 실행한다. `TODO.md`는 브랜치 병합에서 빼므로, 옮기거나 지울 파일을 가리키는 경로와 링크는 착수 전에 파일 이름만 남긴다(v1.4에서 1단계와 `0-2b` 대상 처리 완료).
    - **규칙 선행 수정**: `AGENTS.md`의 낡은 지시가 워커를 막지 않도록, 3.2절 1:1 테스트 파일 문구는 `0-1` 착수 전에, 5절 노트북 계약과 1절의 `src/cui` 계층 문구는 `0-2b` 착수 전에 검토 담당이 고친다(커밋은 사용자 지시).
 5. **동작 유지 확인(결정 D8)**: `check.ps1`에 더해 아래를 확인한다. 전 상태 기록은 워커를 시작하기 전에 검토 담당이 남기고, 후 비교도 검토 담당이 한다(워커 명령은 30초 제한).
-   - `2-2`: `scripts/measure_encode_scenarios.py`(합성 입력, 실제 `EncodeRunner`)를 전후로 실행해 검사 결과를 비교한다.
+   - `2-2`: `scripts/measure_encode_scenarios.py`로 전후 각각 새 빈 임시 `--work` 폴더에서 `make`로 합성 입력을 만든 뒤 `tracks`, `tags`, `pause`, `failures`, `preview`를 같은 FFmpeg, 인코더, 설정으로 실행한다. 두 실행의 보고서를 따로 보관하고 4.3절의 상태와 파일 보존 조건을 각각 판정한다.
    - GUI 단계(`2-1a`, `2-1b`, `3-1a`~`3-3`): 같은 가짜 데이터로 실제 플랫폼에서 `QWidget.grab()` 화면을 다크와 라이트로 전후 저장해 비교한다(`render-preview` 스킬).
-   - `3-1a`~`3-1c`: 합성 행으로 표 조회, 정렬, 그룹 시간을 전후 측정한다(`perf` 스킬).
+   - `3-1a`~`3-1c`: 같은 합성 행과 설정으로 표 조회, 정렬, 그룹 시간을 전후 측정한다(`perf` 스킬). `3-1a`에서는 설정 변경 직후 같은 행의 표시값과 정렬 키, 그 키로 정렬했을 때의 순서를 확인한다. 기존 모델의 표시 갱신 경로와 전체 행 `dataChanged`를 피하는 동작도 확인한다.
 6. **비공개 이름에 결합한 테스트(결정 D8)**: 재편이 옮기거나 없앨 비공개 이름에 기대는 테스트는 재편 전에 공개 동작 기준으로 바꿔 먼저 병합한다. 재편 작업에서는 테스트의 단언을 바꾸지 않고 임포트와 접근 경로만 바꾼다. 공개 경로가 없어 단언을 바꿔야 하면 완료 보고에 항목별로 적는다(결합 규모는 `MEASUREMENTS.md` 3.7).
 7. **살아있는 계획서와 적용 범위**:
    - 소단계 완료나 착수 전 실측에서 더 나은 경계가 드러나면 4절과 6절을 개정하고 부록에 기록한다(2.1절 승인 표는 사용자 승인 없이 수정 금지).
@@ -95,8 +96,8 @@
 
 ### 1.3 이 문서의 용어
 
-- **미세 파편**: 1000줄 상한을 피하려고 떼어낸 단일 호출자 소형 파일(80줄 미만, 함수 1~2개 또는 얇은 배선 클래스). 다수 영역이 공유하는 어휘 파일(`app_version.py`, `encode_state.py`, `sql_transaction.py` 등)은 파편이 아니다.
-- **선제 분할**: 900줄 이상 파일을 수정할 때 덧대기 전에 브리프에서 책임 단위 분할을 먼저 결정하는 절차.
+- **미세 파편**: 같은 책임을 가진 호출부에서 상한 회피 등을 위해 떼어낸 소형 파일. 80줄 미만과 단일 호출자는 탐색 기준이며, 파편 판정에는 0절의 상태 소유권과 변경 경계를 적용한다.
+- **선제 검토**: 900줄 이상 파일을 수정할 때 브리프에서 상태와 책임의 경계를 확인하고 분할 여부를 먼저 결정하는 절차.
 
 ---
 
@@ -127,20 +128,23 @@
 
 R5, R8, D1은 2026-12-13 착수 전 검토 승인에 따라 갱신(v1.4). D2 갱신과 D7~D9 추가는 2026-12-13 2차 검토 승인(v1.5).
 
+R7의 1홉 조회 기준은 이미 직접 조회하는 캐시 경로에 적용하고, 조회 시 계산하는 경로의 동작은 0절의 전후 비교로 확인한다(2026-12-13 검토 승인, v1.6).
+
 ### 2.2 결정 상태 및 대기 항목
 
-없음(D1~D6 모두 확정, 2.1절 승인 표 반영).
+없음(D1~D9 모두 확정, 2.1절 승인 표 반영).
 
 ---
 
 ## 3. 현재 상태
 
-실측 본문은 [`MEASUREMENTS.md`](MEASUREMENTS.md)에 있음(3.1~3.8, 절 번호 유지). 요약:
+실측 본문은 [`MEASUREMENTS.md`](MEASUREMENTS.md)에 있음(3.1~3.9, 절 번호 유지). 요약:
 
 - `src/` 모듈 384개, 900줄 이상 18개, 100줄 미만 80개(3.1~3.4)
 - 2~3단계 대상 거대 클래스의 메서드, 필드, 임포트 지표(3.5)
 - 마지막 정기 리뷰(`d0730ce`) 뒤 `src` 커밋 101개가 미리뷰(3.6)
 - 테스트가 대상 클래스의 비공개 이름에 결합(3.7), `gui/table` 파편의 실제 호출자(3.8)
+- `2-2` 합성 인코딩 시나리오의 현재 코드 결과(3.9)
 
 ---
 
@@ -184,9 +188,10 @@ R5, R8, D1은 2026-12-13 착수 전 검토 승인에 따라 갱신(v1.4). D2 갱
    - **전후 대조**: 분리 전후의 용어 표 행(현재 `|`로 시작하는 줄 675개)과 승인 표기를 대조해 빠진 승인 용어가 0건임을 확인한다. 새 파일은 `test_metadata_sync.py` 검사 대상에 넣고, `AGENTS.md` 문서 지도의 경로도 이 단계에서 바꾼다.
    - 참조처 갱신: `test_metadata_sync.py`, `gui-design/SKILL.md`, `AGENTS.md` 문서 지도, `REVIEW.md`, `docs/plans/encode-history/PLAN.md` 및 `src/` 주석의 `TERMINOLOGY.md` 경로 갱신.
 7. **전역 규칙과 스킬 정립 (`0-4a`, 검토 담당, D3, 결정 R1, R4, R8)**:
-   - `AGENTS.md` / `REVIEW.md` / `sync` 스킬: 순수 3계층 반영, 문서 지도에 `CLAUDE.md`/`docs/plans/REVIEW_LOG.md`/`docs/USER_GUIDE.md` 추가(용어 문서 경로는 `0-3b`가 갱신), 1:1 테스트 파일 강제 문구 제거(함수 실행 커버리지 중심으로 갱신), 죽은 `frozen` 제거, 900줄 선제 분할, 80줄 미만 단일 호출자 파편 금지, 패키지 신설/공용 폴더 순수성/조건부 2단계 하위 기능 깊이 기준 명시, "사용자 승인으로만" 표현을 0.2절 운영 모드로 통일, `TODO.md` 8절 구멍(`sync` 스킬 목록에 `TODO.md` 추가, `AGENTS.md` 7절 관련 모듈 동기화 예외) 해소, 변동 수치는 상시 문서에 적지 않는 규율 명시.
+   - `AGENTS.md` / `REVIEW.md` / `sync` 스킬: 순수 3계층 반영, 문서 지도에 `CLAUDE.md`/`docs/plans/REVIEW_LOG.md`/`docs/USER_GUIDE.md` 추가(용어 문서 경로는 `0-3b`가 갱신), 1:1 테스트 파일 강제 문구 제거(함수 실행 커버리지 중심으로 갱신), 죽은 `frozen` 제거, 900줄 선제 검토와 0절의 파편 판정 기준 명시, 패키지 신설/공용 폴더 순수성/조건부 2단계 하위 기능 깊이 기준 명시, "사용자 승인으로만" 표현을 0.2절 운영 모드로 통일, `TODO.md` 8절 구멍(`sync` 스킬 목록에 `TODO.md` 추가, `AGENTS.md` 7절 관련 모듈 동기화 예외) 해소, 변동 수치는 상시 문서에 적지 않는 규율 명시.
+   - `.agents/skills/refactor/SKILL.md`: `frozen` 기반 후보 선정과 분할 후 상한 갱신 절차를 걷어내고, 900줄 이상 수정 대상의 책임과 상태 경계를 먼저 검토하는 절차로 맞춘다. 스킬 원본을 갱신한 뒤 `python scripts/sync_skills.py --write`로 사본을 재생성한다.
 8. **파편 감시와 문서 정합성 자동 게이트 구축 (`0-4b`, 워커, D2, D6, 결정 R1, R8)**:
-   - `scripts/verify_module_size.py`: AST로 `src/` 내부 절대/상대 호출자를 집계해 비진입 모듈 중 **`80줄 미만` & 호출자 `1곳 이하`**와 **`호출자 0곳`**(예외 목록 제외)을 소프트 경고(WARN)로 보고.
+   - `scripts/verify_module_size.py`: AST로 `src/` 내부 절대/상대 호출자를 집계해 비진입 모듈 중 **`80줄 미만` & 호출자 `1곳 이하`**와 **`호출자 0곳`**(예외 목록 제외)을 각각 미세 파편 후보와 미참조 모듈 소프트 경고(WARN)로 보고. 최초 결과를 `MEASUREMENTS.md`에 검토 기준선으로 기록하고 이후 추가된 항목은 7절에 따라 판정한다.
    - `tests/tools/test_metadata_sync.py` 확장:
      1. `INDEX.md` <-> `PLAN.md` 정합성 검사(`TODO.md` 9절): 폴더와 표 목록 일치, `INDEX.md` `상태` <-> `PLAN.md` 머리말 상태 일치, 적용 범위 경로 실존 확인.
      2. 상시 메타 문서 크기 예산(`AGENTS.md` <=20KB, `ARCHITECTURE.md` <=30KB, `README.md` <=20KB, `docs/terminology/*.md` 각 <=30KB)과 1줄 벽돌 문단(>1,500B)/다중 H1 헤딩 검사(초과 시 경고 또는 `verify_hygiene.py` 소프트 경고).
@@ -217,13 +222,16 @@ src/
 모든 소단계에 0절의 **R2(OOP 4원칙), R3(세부 5원칙), R6(PyQt6 관용구), R7(핫 패스 가드), R8(i18n-ready)**를 적용하고, 워커 1회 범위를 영역 1개 단위로 제한한다.
 
 - **2단계: 인코딩 영역 (`encode-history` 1단계 길 확보, 1차 체크포인트)**
-  - `2-1a` (`src/gui/encode/`): `encode_progress_window.py`(999줄, 63메서드, 42필드)에서 진행 집계/상태 전이를 Qt 비의존 프레젠터/상태 객체로 분리하고 `encode_progress_banner.py`(50줄) 등 초소형 조각 흡수.
+  - `2-1a` (`src/gui/encode/`): `encode_progress_window.py`(999줄, 63메서드, 42필드)에서 진행 집계/상태 전이를 Qt 비의존 프레젠터/상태 객체로 분리하고 `encode_progress_banner.py`(50줄) 등 주변 모듈의 응집도를 0절 기준으로 검토한다.
   - `2-1b` (`src/gui/encode/`): `encode_summary_view.py`(954줄)의 결과/폐기 카드 구성을 협력 객체로 분리.
-  - `2-2` (`src/service/encode/`): `encode_service.py`(969줄, 50메서드, 26필드, 37임포트)의 조립과 배치/단건 실행을 상태 소유 협력 객체로 분리하고, `encode_path_claims`(34), `encode_early_stop`(53), `encode_placement`(74)를 응집된 실행 지원 객체로 재정리.
+  - `2-2` (`src/service/encode/`): `encode_service.py`(969줄, 50메서드, 26필드, 37임포트)의 조립과 배치/단건 실행을 분리한다. 브리프에 배치 제어, 단건 실행, 사후 검사와 배치의 호출 순서 및 상태 소유자를 적는다. `ResultPathClaims`는 실행기 단위로 공유되는 예약과 잠금을 소유하고, `EarlyStopWatch`는 영상별로 생성되어 중단 요청 수락 여부를 소유한다. `place_result()`의 배치와 복구는 메모리 상태 없는 파일 연산 경계로 유지한다. 같은 결과 경로의 동시 예약, 실패나 취소 뒤 예약 해제, 영상 간 중단 상태 격리, 배치 실패 뒤 재시도를 검증한다.
+    - 합성 시나리오 판정: `tracks`의 스트림 보존과 표시 크기 검사가 통과하고, `tags`가 모드별 표식과 사용자 메타데이터 계약을 지킨다. `pause_resume`은 실제 FFmpeg가 일시중지된 뒤 `done`으로 끝나고 보관 원본이 일치해야 한다. `immediate_stop`은 `pending`으로 돌아가고 FFmpeg와 `.part`가 남지 않으며 원본을 보존해야 한다. `preview`는 `replace_pending`에서 원본과 `.part`를 보존하고, 잠금 해제 후 `done`으로 배치하며 보관 원본이 일치해야 한다.
+    - `failures`에서 `broken_input`, `fail_tag`, `fail_integrity`는 각각 입력 실패, 태그 누락, 무결성 실패를 실제로 거쳐 `failed`가 되고, 원본 해시와 `.part` 정리를 확인한다. `long_audio_gate`는 오디오 길이 차이만으로 실패하지 않고 `done`으로 끝나야 한다. `discard_larger`는 별도 표본을 쓰므로 합성 실행에서는 제외를 기록하고, 같은 목적의 `test_larger_result_is_discarded_and_original_kept` 통과를 확인한다. `manual`은 조작이 필요한 별도 확인이다. 필수 항목의 누락, `missing`, `skipped_missing_sample`, 기대와 다른 실패 사유는 전후 결과가 일치해도 통과로 처리하지 않는다.
 - **3단계: 표/뷰/메인 창/세션 (`encode-history` 2단계 길 확보, 2차 체크포인트)**
-  - `3-1a` (`src/gui/table/`, 모델): `table_model.py`(987줄, 78메서드, 26필드)을 OOP 재편(800줄 안팎 참고)(`data()` 핫 패스 무할당 1홉 조회 유지)하고 전용 미세 파편 7개(`table_encode_changes`, `table_sort_keys`, `planned_commands`, `table_cell_fonts`, `table_display_values`, `table_value_collection`, `table_encode_labels`)를 역할별 200~400줄 모듈로 통폐합.
-  - `3-1b` (`src/gui/table/`, 뷰): `video_table_view.py`(1000줄, 90메서드, 31필드)을 OOP 재편(`paint()` 핫 패스 무할당 유지, 800줄 안팎 참고)하고 뷰 전용 파편 2개(`table_drag`, `table_overlay_layout`)를 통폐합.
-  - `3-1c` (`src/gui/table/`, 그룹 프록시): `table_grouping.py`(980줄)을 OOP 재편(800줄 안팎 참고)하고 `group_collapse_state`를 `table_grouping_coordinator`에 통합. `gui/table/`의 단일 호출자 80줄 미만 파편이 남지 않았는지 확인.
+  - `3-1a` (`src/gui/table/`, 모델): `table_model.py`(987줄, 78메서드, 26필드)를 OOP 재편한다(800줄 안팎 참고). 전용 모듈 7개(`table_encode_changes`, `table_sort_keys`, `planned_commands`, `table_cell_fonts`, `table_display_values`, `table_value_collection`, `table_encode_labels`)의 데이터 소유자와 갱신 조건을 설계 메모에 적는다. 글꼴 캐시, 예정 명령 캐시, 인코딩 표시 상태는 갱신 조건을 각각 확인하고, 같은 상태를 여러 곳에서 갱신하거나 변경이 반복해서 함께 일어나는 모듈만 통합 후보로 삼는다. `data()`의 캐시 직접 조회와 조회 시 계산 경로는 0절 규칙 3, 5를 적용한다.
+    - 재편 전에 정렬, 그룹, 필터, 열 배치 저장, 미리 보기가 `VideoEvaluation`의 어떤 필드와 식별자에 의존하는지 확인한다. 평가 행에 종속된 계산과 다른 행에도 적용할 수 있는 동작의 경계를 설계 메모에 남겨 `3-1b`, `3-1c`와 `encode-history` `2-0`에서 사용한다. 기록 표 구현과 최종 재사용 범위 결정은 `encode-history`에 둔다.
+  - `3-1b` (`src/gui/table/`, 뷰): `video_table_view.py`(1000줄, 90메서드, 31필드)를 OOP 재편(`paint()` 핫 패스의 셀 단위 임시 할당 방지, 800줄 안팎 참고)하고 `table_drag`, `table_overlay_layout`의 상태와 변경 경계를 검토한다.
+  - `3-1c` (`src/gui/table/`, 그룹 프록시): `table_grouping.py`(980줄)를 OOP 재편(800줄 안팎 참고)한다. `group_collapse_state`와 `table_grouping_coordinator`의 갱신 책임을 대조해 통합 여부를 정하고, `gui/table/`에 남은 경고 후보의 독립 책임을 확인한다.
   - `3-2a` (`src/gui/`): `main_window.py`(999줄, 79메서드, 30필드, 42임포트, 체인 9건)에서 조립(Composition Root)과 런타임 창 동작을 분리하고 좁은 `Protocol`과 `pyqtSignal` 적용, `window_layout.py::build_menu_callbacks`(31인자)를 묶음 객체로 정리, `main_window_menu_wiring`(18), `chip_filter_sync`(41), `log_file`(27) 흡수.
   - `3-2b` (`src/gui/widgets/`): `filter_bar.py`(974줄, `__init__` 199줄)를 단계 메서드와 필터 상태 객체로 분리.
   - `3-3` (`src/gui/controllers/`): `session_controller.py`(995줄, 51메서드, 29임포트, 체인 4건)에서 로드/복원, 재평가, 상태 영속화를 협력 객체로 분리하며 `reevaluation_progress`(66), `view_persistence`(75) 통합, 미실행 예외 4건과 유일하게 남은 불안정 함수 `SessionCoordinator.flush_pending_selection`(`nondeterministic_functions` 1건)을 결정적 테스트로 해소.
@@ -271,7 +279,7 @@ src/
 | `gui/encode`, `gui/compare` 신설 시 패키지 순환 | `test_architecture` 실패 | `1-1`에서 `flow_layout`과 `compare_shortcut_pressed` 선행 분리, `gui/controllers/` 미이동(D4) |
 | `service/frame_analysis` 신설 시 저장소 순환 | 패키지 간 순환 | `frame_override_rows.py`를 `service/` 직속 공용 계약으로 유지 |
 | 이동과 로직 분리를 한 커밋에 섞음 | 감사/회귀 추적 난항 | 0절 규칙 4로 1단계(순수 이동)와 2~4단계(내부 재편)를 엄격히 분리 |
-| 핫 패스(`data()`, 픽셀 루프) 과도한 객체 래핑 | 스크롤/분석 성능 저하 | 0절 규칙 3(R7) 핫 패스 무할당/내부 루프 분리 금지 준수 및 필요 시 `perf` 비교 |
+| 핫 패스(`data()`, 픽셀 루프) 과도한 객체 래핑이나 캐시 갱신 누락 | 스크롤/분석 성능 저하, 설정 변경 뒤 표시와 정렬 불일치 | 0절 규칙 3, 5의 조회 경로 보존, 설정 변경 직후 표시와 정렬 확인, `perf` 전후 비교 |
 
 ---
 
@@ -288,18 +296,19 @@ src/
 | `0-2c` | `CuiConfig`, `build_console_card`, `data_cleanup_controller` `state.cui` 정리와 구 `config.json` `"cui"` 무시 테스트 | 워커 | `미착수` | `0-2b` | 4.1절 4항, R5 | Sonnet | CUI 설정 흔적 제거 |
 | `0-3a` | `ARCHITECTURE.md` 6절 20KB 청사진 재구성 + `README.md`/`docs/USER_GUIDE.md` 분리 + `TODO.md` `6b` 체크리스트 -> `docs/QA_CHECKLIST.md` 분리 | 검토 + 워커(테스트) | `미착수` | `0-2c` | 4.1절 5항, D2, R8 | Opus | 3계층 확정 구조 기준 1회 작성, 상시 문서 20KB 이하 경량화 |
 | `0-3b` | `TERMINOLOGY.md` -> `docs/terminology/` 5개 도메인 분리 + 폐기어 2단 분리 + 참조처(`test_metadata_sync`, 스킬, 문서, 주석) 갱신 | 검토 + 워커(테스트) | `미착수` | `0-3a` | 4.1절 6항, R8 | Sonnet | 134KB 용어집 5개 도메인 1회 읽기 확보, 폐기어 관리 단순화 |
-| `0-4a` | `AGENTS.md`/`REVIEW.md`/`sync` 스킬 규칙 정립(순수 3계층, 1:1 규칙 제거, 죽은 `frozen` 제거, 900줄 선제 분할, 파편 금지, `TODO` 동기화 구멍 해소) | 검토 | `미착수` | `0-3a` | 4.1절 7항, R1, R4 | Opus | 재발 방지 전역 규칙과 문서 지도 일치 확립 |
+| `0-4a` | `AGENTS.md`/`REVIEW.md`/`sync` 및 `refactor` 스킬 규칙 정립과 사본 동기화(3계층, 1:1 규칙과 `frozen` 제거, 900줄 선제 검토, 파편 판정, `TODO` 동기화) | 검토 | `미착수` | `0-3a` | 4.1절 7항, R1, R4 | Opus | 전역 규칙과 스킬의 후보 선정 일치 |
 | `0-4b` | `verify_module_size.py` 파편/미참조 소프트 경고 + `test_metadata_sync.py` `INDEX-PLAN` 일치/문서 크기/벽돌 줄 검사 + `check_meta_reminders.py`(`check.ps1` 호출, `check_runner.py` 비수정) 구축 | 워커 | `미착수` | `0-4a` | 4.1절 8항, R1, R8, D2, D6 | Sonnet | 파편/문서 노후화 자동 감지 체계 확립(1000줄 상한 준수) |
 | `1-1` | `src/gui/encode/` 신설 (`encode_*` 16개 + `widgets` 2개 이동, `flow_layout`과 `compare_shortcut_pressed` 공용 분리) | 워커 | `미착수` | `0-4b` | 4.2절 1항, D4, R7 | Sonnet | 인코딩 GUI 영역 독립, `gui/dialogs/` 1차 경량화 |
 | `1-2` | `src/gui/compare/` 신설 (`frame_compare_*` 12개 이동) 및 `gui/widgets/`의 `preview` 전용 3개 -> `gui/preview/` 이동 | 워커 | `미착수` | `1-1` | 4.2절 2항, D4, R7 | Sonnet | `gui/dialogs/` 11개로 정체성 회복, `preview -> dialogs` 의존 0건 |
 | `1-3` | `service/sample_tuner_*` 2개 -> `service/encode/`, `core/encode_fingerprint` -> `core/encode/` 이동 | 워커 | `미착수` | `0-4b` | 4.2절 3항 | Sonnet | 인코딩 서비스/코어 오배치 해소 |
 | `1-4` | `src/service/frame_analysis/` 신설 (`frame_*` 6개 이동, `frame_override_rows.py` 직속 유지, `gui/controllers/` 미이동) | 워커 | `미착수` | `1-3` | 4.2절 4항, D4, R4, R7 | Sonnet | `service/` 직속 22개 -> 14개 경량화, 순환 0건 |
-| `2-1a` | `encode_progress_window.py`(999) OOP 재편 및 `encode_progress_banner` 등 조각 흡수 | 워커 | `미착수` | `1-1` | 4.3절, R2, R3, R6 | Sonnet | 진행 창 여유 확보 |
+| `2-1a` | `encode_progress_window.py`(999) OOP 재편 및 `encode_progress_banner` 등 조각 검토 | 워커 | `미착수` | `1-1`~`1-4` | 4.3절, R2, R3, R6 | Sonnet | 진행 창 여유 확보 |
 | `2-1b` | `encode_summary_view.py`(954) OOP 재편 | 워커 | `미착수` | `2-1a`, `encode-history` `1-2` 시안 확정 | 4.3절, R2, R3, R6 | Sonnet | `encode-history` 1단계 착수 길 확보 |
-| `2-2` | `encode_service.py`(969) OOP 재편 및 `service/encode/` 소형 조각 3개 재정리 | 워커 | `미착수` | `1-3` | 4.3절, R2, R3 | Sonnet | 인코딩 서비스 여유 확보와 파편 축소 (1차 체크포인트) |
-| `3-1a` | `table_model.py`(987) OOP 재편 및 전용 파편 7개 통폐합 (`data()` 무할당 1홉 유지) | 워커 | `미착수` | `1-2` | 4.3절, R2, R3, R7 | Opus 설계 + Sonnet | 모델 한계 해소와 파편 7개 축소 |
-| `3-1b` | `video_table_view.py`(1000) OOP 재편 및 뷰 전용 파편 2개 통폐합 (`paint()` 무할당 유지) | 워커 | `미착수` | `3-1a` | 4.3절, R2, R3, R6, R7 | Opus 설계 + Sonnet | 뷰 한계 해소와 파편 2개 축소 |
-| `3-1c` | `table_grouping.py`(980) OOP 재편 및 `group_collapse_state` 통합, 남은 파편 확인 | 워커 | `미착수` | `3-1b` | 4.3절, R2, R3, R7 | Sonnet | `gui/table/` 한계 3개 해소와 파편 제거 |
+| `2-2` | `encode_service.py`(969) OOP 재편, 공유 경로 예약/영상별 중단 감시/파일 배치와 복구 경계 확인 | 워커 | `미착수` | `1-1`~`1-4` | 4.3절, R2, R3 | Sonnet | 인코딩 서비스 여유 확보와 실행 상태 수명 보존 |
+| 1차 체크포인트 | `encode-history` 1단계와 대청소 3단계 착수 순서 기록 | 검토 | `미착수` | `2-1a`, `2-1b`, `2-2` 모두 병합 | 6.2절, D1 | - | 다음 착수 조건 확정 |
+| `3-1a` | `table_model.py`(987) OOP 재편, 전용 모듈의 갱신 조건과 `VideoEvaluation` 의존성 설계 검토 | 워커 | `미착수` | 1차 체크포인트에서 3단계 착수 결정 | 4.3절, R2, R3, R7 | Opus 설계 + Sonnet | 갱신 경계와 표 재사용 범위의 근거 확보 |
+| `3-1b` | `video_table_view.py`(1000) OOP 재편, `table_drag`와 `table_overlay_layout` 경계 검토 | 워커 | `미착수` | `3-1a` | 4.3절, R2, R3, R6, R7 | Opus 설계 + Sonnet | 뷰 한계 해소와 전용 모듈 응집도 확인 |
+| `3-1c` | `table_grouping.py`(980) OOP 재편, 그룹 접힘 상태와 조율자의 갱신 책임 검토 | 워커 | `미착수` | `3-1b` | 4.3절, R2, R3, R7 | Sonnet | 그룹 프록시 한계 해소와 남은 후보 판정 |
 | `3-2a` | `main_window.py`(999) OOP 재편, `build_menu_callbacks`(31인자) 정리 및 배선 파편 3개 흡수 | 워커 | `미착수` | `1-1`, `3-1c` | 4.3절, R2, R3, R6 | Sonnet | 메인 창 여유 확보와 Fan-Out 감축 |
 | `3-2b` | `filter_bar.py`(974) 단계 메서드와 필터 상태 객체 분리 | 워커 | `미착수` | `3-2a` | 4.3절, R2, R3, R6 | Sonnet | 필터 바 여유 확보 |
 | `3-3` | `session_controller.py`(995) OOP 재편, `reevaluation_progress`/`view_persistence` 통합, 미실행 예외 4건 + `flush_pending_selection` 해소 | 워커 | `미착수` | `1-4`, `3-2b` | 4.3절, R2, R3 | Sonnet | `encode-history` 2-0/2단계 길 확보, `nondeterministic_functions` 0건 (2차 체크포인트) |
@@ -317,14 +326,14 @@ src/
 
 1. `0-0` -> `0-1` -> `0-2a` -> `0-2b` -> `0-2c` -> `0-3a` -> `0-4a` -> `0-4b` 순으로 진행. `0-3b`는 `0-3a` 뒤 아무 때나.
 2. `1-1`~`1-4` 순수 패키지 이동을 연속 병합.
-3. `2-1a`~`2-2` 완료 시점(**1차 체크포인트**): `encode-history` 1단계 착수 또는 3단계 계속 진행 여부 확인(D1).
+3. `2-1a`, `2-1b`, `2-2` 모두 병합한 뒤 **1차 체크포인트**를 진행한다(D1). `encode-history` 1단계 구현과 대청소 3단계 중 먼저 착수할 쪽을 8절에 기록한다. 각 계획의 첫 구현은 해당 작업의 착수 결정이 기록된 뒤 시작한다. `encode-history` `1-2` 시안은 `2-1b`의 선행 작업으로 먼저 확정한다.
 4. `3-1a`~`3-3` 완료 시점(**2차 체크포인트**): `encode-history` 2-0 조사 잠금 해제.
 5. `4-4a`~`4-4b` 완료 후 정기 통합 리뷰(`REVIEW.md` 8절) 1회로 전체 구조 건전성 검증. `4-1a`~`4-3b`는 해당 파일을 고칠 때 진행.
 
 ### 6.3 소단계 브리프 작성 지침
 
 - GUI와 `2-2` 브리프를 보내기 전에 0절 규칙 5의 전 상태 기록과 규칙 6의 테스트 선행 전환이 필요한지 먼저 확인한다.
-- 각 소단계 착수 직전, 대상 파일의 최신 줄 수, 호출 그래프, OOP 지표(메서드/필드/임포트 수)를 다시 실측해 분리 경계와 흡수할 파편 목록을 브리프에 구체적으로 적는다.
+- 각 소단계 착수 직전, 대상 파일의 최신 줄 수, 호출 그래프, OOP 지표(메서드/필드/임포트 수)를 다시 실측해 분리 경계와 주변 모듈의 유지 또는 통합 근거를 브리프에 적는다.
 - `3-1a`/`3-1b`(`gui/table/`)와 `4-2a`(`analysis_store`, `frame_analysis_store`)처럼 참조처가 10곳 이상인 허브는 구현 전에 특성화 테스트 고정과 인터페이스 설계 메모를 먼저 확인한다.
 
 ---
@@ -333,21 +342,22 @@ src/
 
 ### 전 단계 공통 조건
 
-1. `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` 오류, 경고(모듈 크기/문서 크기 소프트 경고 제외), 스킵 없이 통과.
+1. `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1` 오류와 필수 검사 스킵 없이 통과한다. 허용하는 소프트 경고는 모듈 크기, 미세 파편 후보, 미참조 모듈, 문서 크기, 긴 문단, 다중 H1이다. 기존 경고는 기준선과 대조하고, 새 경고는 원인을 확인해 정리하거나 독립 책임, 진입 경로 등 유지 근거를 완료 보고에 적은 뒤 병합을 판단한다. 그 밖의 경고는 해소한다.
 2. `tests/tools/test_architecture.py`와 `tests/tools/test_metadata_sync.py` 통과(순수 3계층 방향, 1단계 깊이, `core` 영역 간 비임포트, `gui` 패키지 무순환, 문서 유령 경로 0건, `INDEX-PLAN` 일치).
 3. 1단계~`4-4b`에서는 PyQt6 데스크톱 앱의 외부 동작, 설정 JSONC 직렬화(구 `"cui"` 섹션 포함 기존 `data/config.json` 무오류 로드), SQLite 스키마 불변 유지.
-4. 2~4단계에서 새로 만드는 모듈은 단일 호출자 80줄 미만 파편이 되지 않게 책임 단위로 응집시킨다.
+4. 2~4단계에서 새로 만들거나 통합한 모듈의 책임과 상태 수명을 확인한다. 80줄 미만과 단일 호출자는 0절의 검토 기준으로 사용한다.
 5. **OOP 지표 개선 확인 (결정 R2)**: 2~4단계 완료 보고에 대상 거대 클래스(`MEASUREMENTS.md` 3.5 기준)의 **메서드 수, `__init__` 필드 수, `src` 임포트 수(Fan-Out) 전후 비교**를 기록해 상태와 책임의 실질 이관을 확인한다.
-6. **세부 원칙, PyQt6 관용구, 핫 패스 가드, i18n-ready 준수 (결정 R3, R6, R7, R8)**: 인자 8개 이상 Parameter Object(`slots=True`), 100줄 초과 로직 메서드/깊은 중첩/`self.a.b.c.d` 체인 해소는 새로 분리한 코드에서 확인하고(D9), 허브 분리 전 특성화 테스트 고정, 전역 싱글턴 DI, GUI `pyqtSignal` 우선과 Qt 수명 정리, `data()`/`paint()` 무할당 1홉 조회와 픽셀 내부 루프 보존, 신설 `__init__.py` 빈 파일 유지, 새 `core`/`service` 모듈 한국어 직결 지양을 확인한다.
+6. **세부 원칙, PyQt6 관용구, 핫 패스 가드, i18n-ready 준수 (결정 R3, R6, R7, R8)**: 인자 8개 이상 Parameter Object(`slots=True`), 100줄 초과 로직 메서드/깊은 중첩/`self.a.b.c.d` 체인 해소는 새로 분리한 코드에서 확인하고(D9), 허브 분리 전 특성화 테스트 고정, 전역 싱글턴 DI, GUI `pyqtSignal` 우선과 Qt 수명 정리, 0절의 조회 경로와 픽셀 내부 루프 보존, 신설 `__init__.py` 빈 파일 유지, 새 `core`/`service` 모듈 한국어 직결 지양을 확인한다.
 7. **동작 유지 (결정 D8)**: 0절 규칙 5의 전후 비교 결과를 완료 보고에 적고, 규칙 6에 따라 바꾼 단언이 있으면 항목별로 적는다.
 
 ### 단계별 통과 조건
 
 - **0단계 완료**(`0-3b` 제외): `0-0` 리뷰 기록과 high/medium 수정 병합, `test_metadata_sync.py` 수동 심볼 강제 해제, `verify_test_coverage.py` 전 함수 커버리지 유지 + `modules_without_test` 폐지 + `baseline_total` 재산정, CUI/노트북(`src/cui/`, `src/classifier.py`, `CuiConfig`, `build_console_card`, 노트북 템플릿, `requirements.txt` `tabulate`) 제거 및 GUI 테스트 `ClassifierSession` 이관/`test_e2e_session.py` 이관/구 `"cui"` 무시 회귀 테스트와 순수 3계층 `test_architecture.py` 통과, `ARCHITECTURE.md` 6절 30KB 이하 지도화, `README.md` 20KB 이하 + `docs/QA_CHECKLIST.md` 분리 완료, `AGENTS.md`/`REVIEW.md` 갱신, `verify_module_size.py` 파편/미참조 경고 + `INDEX-PLAN` 일치 + 문서 크기/벽돌 줄 경고 + `check_meta_reminders.py` 작동(`check_runner.py` 1000줄 상한 유지).
 - **`0-3b` 완료**: `docs/terminology/` 도메인 분리, 승인 용어 유실 0건, 새 경로가 검사 대상에 포함.
+- **`0-4a`~`0-4b` 완료**: `refactor` 원본과 사본에서 `frozen` 의존을 없애고, 최초 소프트 경고 결과와 이후 추가 경고의 검토 기준을 기록한다.
 - **1단계 완료**: `gui/dialogs/` 15개 이하(11개), `gui/preview -> gui/dialogs` 임포트 0건, `service/` 직속 15개 이하(14개), 오배치 파일 이동 완료, `gui/controllers/` 순환 없음, 신설 패키지 `__init__.py` 무재수출 유지.
-- **2단계 완료**: `encode_progress_window.py`, `encode_summary_view.py`, `encode_service.py`의 OOP 지표 감소와 후속 기능을 덧댈 여유 확인(800줄 안팎 참고).
-- **3단계 완료**: `video_table_view.py`, `table_model.py`, `table_grouping.py`, `main_window.py`, `filter_bar.py`, `session_controller.py`의 OOP 지표 감소와 여유 확인(800줄 안팎 참고), `gui/table/` 단일 호출자 80줄 미만 파편 0건, `nondeterministic_functions` 0건.
+- **2단계 완료**: `encode_progress_window.py`, `encode_summary_view.py`, `encode_service.py`의 OOP 지표 감소와 후속 기능을 덧댈 여유 확인(800줄 안팎 참고), `2-2`의 상태 수명과 파일 보존 조건 검증, 세 작업의 병합 확인.
+- **3단계 완료**: `video_table_view.py`, `table_model.py`, `table_grouping.py`, `main_window.py`, `filter_bar.py`, `session_controller.py`의 OOP 지표 감소와 여유 확인(800줄 안팎 참고), `gui/table/`의 모듈별 상태와 갱신 조건 및 유지/통합 근거 기록, 평가 행 의존성 설계 메모 인계, 0절의 설정 변경과 성능 확인, `nondeterministic_functions` 0건.
 - **4단계 완료**: `exception_rule_row.py` `call_later` 정리, `core/messages.py -> core/analysis` 역참조 0건, `core/config.py` 화이트리스트 경고 해소, `TODO.md` 6.4절/7절 죽은 코드와 `6b` 이관 잔여 반영(`designations_backup.py` 제외). 보류한 `4-1a`~`4-3b`는 실행할 때 대상 파일의 OOP 지표 감소와 여유를 확인.
 
 ---
@@ -369,3 +379,4 @@ src/
 | v1.3 | 2026-12-13 | 코드/AST 실측 검토 반영 및 D1~D6 확정(`ready` 전환): 0단계 재작업 제거 순서(`0-1` 게이트 완화 -> `0-2a`/`0-2b` CUI/노트북 폐지 -> `0-3a`/`0-3b` 메타 문서 -> `0-4a`/`0-4b` 규칙/게이트)와 편집 주체 분리, `check_runner.py` 1000줄 상한 회피(`check_meta_reminders.py`), `0-2` 누락 참조(`requirements.txt` `tabulate`, GUI 테스트 14개+, `test_e2e_classifier.py`, `build_console_card`, `data_cleanup_controller` `state.cui`) 보강, `gui/controllers/` 순환 회피(D4), `3-1`/`4-1`~`4-4` 워커 단위 분할 및 `size_estimator` 중복 곱셈 단독 단계(`4-5`) 분리, 5단계 캐시 개편 별도 계획 분리(D5) |
 | v1.4 | 2026-12-13 | 착수 전 검토 반영: 브리지 금지 파일과 문서 동기화의 편집 주체, `AGENTS.md` 선행 수정 명시, `0-2b`를 본체 삭제(`0-2b`)와 설정/UI 정리(`0-2c`)로 분할, 1단계 일괄 변환 스크립트 명시, `2-1`/`3-2`를 파일별로 분할, `4-1a`~`4-3b` 보류, `4-5`(`size_estimator`)와 `designations_backup.py` 삭제 제외, 승인 표 R5/R8/D1 갱신 |
 | v1.5 | 2026-12-13 | 2차 검토 반영: 선행 정기 리뷰(`0-0`), 동작 유지 확인과 테스트 결합 규칙, 수치 목표와 세부 원칙의 적용 범위 완화, `0-3b`를 필수 순서에서 분리, `3-1b`/`3-1c` 파편 목록 정정, `0-2a` 테스트 도우미, 새 `docs/` 문서 검사, 3절 실측을 `MEASUREMENTS.md`로 분리 |
+| v1.6 | 2026-12-13 | 1차 체크포인트의 선행 조건과 착수 결정 기록, 인코딩 시나리오별 전후 판정, 소프트 경고 기준선과 판정, `refactor` 스킬 동기화, 인코딩 상태 수명, 표 모듈별 갱신 경계와 조회 성능 검증, 기록 표의 평가 행 의존성 검토 반영. 최종 확정 검토에서 R7 적용 범위 승인, `0-4a` 모델 칸 복원, 체크포인트 상태 값과 경고 기준선 위치 정리, `2-2` 기준 결과 기록 |

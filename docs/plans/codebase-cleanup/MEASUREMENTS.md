@@ -1,6 +1,6 @@
 # 대청소 리팩터링: 실측
 
-[`PLAN.md`](PLAN.md) 3절의 실측 본문. 절 번호는 계획서의 3절 번호를 그대로 씀. 3.1~3.5의 기준 커밋은 `698b79e`, 3.6~3.8은 `5b2374f`.
+[`PLAN.md`](PLAN.md) 3절의 실측 본문. 절 번호는 계획서의 3절 번호를 그대로 씀. 3.1~3.5의 기준 커밋은 `698b79e`, 3.6~3.8은 `5b2374f`, 3.9는 `2e5fe3c`.
 
 ---
 
@@ -59,7 +59,7 @@
 ### 3.4 미세 파편, 구조 위생, 메타 문서와 폐지 대상 실측
 
 - **미세 파편(80줄 미만 단일 호출자 26개 중심)**:
-  - `gui/table/`: `table_model` 전용 7개(`table_encode_changes` 28, `table_sort_keys` 37, `planned_commands` 51, `table_cell_fonts` 53, `table_display_values` 83, `table_value_collection` 103, `table_encode_labels` 123), `video_table_view`/기타(`table_column_resize` 20, `row_spans` 29, `group_collapse_state` 48, `table_drag` 58, `table_overlay_layout` 59).
+  - `gui/table/` 80줄 미만 조사 대상: `table_encode_changes`(28), `table_sort_keys`(37), `planned_commands`(51), `table_cell_fonts`(53), `table_column_resize`(20), `row_spans`(29), `group_collapse_state`(48), `table_drag`(58), `table_overlay_layout`(59). 호출자와 통합 여부는 3.8절 및 `PLAN.md` 0절 참조.
   - `gui/`와 `controllers/`: `main_window_menu_wiring`(18), `log_file`(27), `chip_filter_sync`(41), `frame_review_flags`(53), `reevaluation_progress`(66), `view_persistence`(75).
   - `service/encode/`와 기타: `encode_path_claims`(34), `encode_early_stop`(53), `encode_placement`(74), `core/evaluation/reanalysis_display`(12), `gui/settings/settings_form_fields`(17), `gui/dialogs/encode_progress_banner`(50).
 - **구조 위생/결합 누수**: `core/messages.py -> core/analysis/storage_probe.py` 역참조, `encode_flow_layout.py`(타 대화상자 공용), `frame_compare_shortcuts.py::compare_shortcut_pressed`(`encode_*` 4곳 참조), `exception_rule_row.py` `QTimer.singleShot`, `REFERENCE_OUTPUT_TARGET_KBPS`(1500) 중복, `TODO.md` 6.4절/7절 미사용 메서드와 `6b` 잔여. `service/designations_backup.py`(457줄)는 호출자가 없지만 화면 연결 전의 지정 백업 기능이라 삭제 대상이 아님(5.1절)
@@ -112,6 +112,15 @@
 
 ### 3.8 `gui/table` 파편의 실제 호출자
 
-- `table_model.py` 전용 7개: `table_encode_changes`, `table_sort_keys`, `planned_commands`, `table_cell_fonts`, `table_display_values`, `table_value_collection`(103줄), `table_encode_labels`(123줄).
+- `table_model.py` 전용 7개: `table_encode_changes`, `table_sort_keys`, `planned_commands`, `table_cell_fonts`, `table_display_values`(83줄), `table_value_collection`(103줄), `table_encode_labels`(123줄). 이 목록은 호출 관계 실측이다. 통합 여부는 `PLAN.md` `3-1a`의 상태와 갱신 조건에 따라 정한다.
 - `video_table_view.py` 전용 2개: `table_drag`, `table_overlay_layout`.
 - 뷰 전용이 아닌 것: `table_column_resize`(`command_history_panel`, `encode_cleanup_window`), `row_spans`(`table_encode_changes`, `table_grouping`, `table_model`), `group_collapse_state`(`table_grouping_coordinator`).
+
+### 3.9 `2-2` 합성 인코딩 시나리오 기준 결과 (2026-12-13 실측)
+
+- `scripts/measure_encode_scenarios.py`를 저장소 사본에서 `make`, `tracks`, `tags`, `pause`, `failures`, `preview` 순으로 실행. FFmpeg `2024-12-26-git-fe04b93afa`, `hevc_nvenc`, 품질값 22.0, 실행 시간 합계 약 70초.
+- `tracks` 8건 모두 `done`, 스트림 보존과 표시 크기 검사 통과. `tags` 모든 항목 `done`, 이동/편집 뒤 재인코딩 판정 유지.
+- `pause_resume`: 일시중지 중 `stopped`, 최종 `done`, 보관 원본 일치. `immediate_stop`: `pending`, `.part`와 FFmpeg 잔존 없음, 원본 유지.
+- `failures`: `broken_input`, `fail_tag`, `fail_integrity`는 `failed`(각각 입력 분석 실패, 태그 누락, 손상 검사 실패), 원본 유지와 `.part` 없음. `long_audio_gate`는 `done`. `discard_larger`는 별도 표본을 써서 합성 실행에서 제외(`skipped_missing_sample`)했고, 같은 목적의 `test_larger_result_is_discarded_and_original_kept`는 통과. `manual`은 실행하지 않음.
+- `preview`: `replace_pending`에서 원본과 `.part` 보존, 잠금 해제 뒤 `done`, 보관 원본 일치.
+- 전후 판정 조건은 `PLAN.md` 4.3절 `2-2`. 전 상태는 `2-2` 착수 시점에 다시 실행함.

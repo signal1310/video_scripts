@@ -2,17 +2,16 @@
 
 import os
 import tempfile
+import threading
 import unittest
 from collections.abc import Sequence
+from typing import Any
 
 from src.core.command_history import STAGE_MAIN_ENCODE, clear, snapshot
-from src.core.config import CONTAINER_POLICY_MP4
 from src.core.encode.encode_gate import GatePurpose
-from src.core.encode.encode_plan import EncodePlan, build_encode_plan
 from src.core.encode.encode_process import ProcessOutcome
-from src.core.encode.stream_layout import parse_stream_layout
 from src.service.encode.encode_history import EncodeHistory
-from src.service.encode.encode_job import EncodeJob, EncodeSettings
+from src.service.encode.encode_job import EncodeJob, EncodeSettings, create_batch
 from src.service.encode.encode_service import EncodeRunner
 
 SOURCE_BYTES: int = 1024
@@ -30,6 +29,9 @@ class _FakeProcess:
         pass
 
     def wait(self, timeout: float | None = None) -> ProcessOutcome:
+        if self._cancelled and os.path.basename(self._args[-1]).startswith("seg_"):
+            # - 취소 시나리오는 본 인코딩에만 적용. 품질 시험 구간 인코딩은 끝까지 진행
+            return ProcessOutcome(returncode=0, cancelled=False, stderr_tail=())
         return ProcessOutcome(
             returncode=None if self._cancelled else self._returncode,
             cancelled=self._cancelled,
@@ -66,22 +68,19 @@ def _settings() -> EncodeSettings:
     )
 
 
-def _plan(source: str) -> EncodePlan:
-    layout = parse_stream_layout(
-        {"streams": [{"index": 0, "codec_type": "video", "codec_name": "hevc"}]}
-    )
-    return build_encode_plan(
-        source_path=source,
-        part_path=source + ".part",
-        output_path=source,
-        source_ext="mp4",
-        encoder="libx264",
-        quality=22.0,
-        fps=30.0,
-        layout=layout,
-        container_policy=CONTAINER_POLICY_MP4,
-        tag_value="v=1",
-    )
+def _probe(_path: str, _args: tuple[str, ...], _cancel: threading.Event) -> dict[str, Any]:
+    """원본과 임시 파일 모두에 쓸 최소 스트림 레이아웃"""
+    return {
+        "streams": [
+            {
+                "index": 0, "codec_type": "video", "codec_name": "hevc",
+                "width": 1920, "height": 1080, "pix_fmt": "yuv420p",
+                "field_order": "progressive", "disposition": {"attached_pic": 0},
+            },
+            {"index": 1, "codec_type": "audio", "codec_name": "aac"},
+        ],
+        "format": {"duration": "10.0", "size": str(SOURCE_BYTES)},
+    }
 
 
 class MainEncodeRecordingTests(unittest.TestCase):
@@ -102,12 +101,17 @@ class MainEncodeRecordingTests(unittest.TestCase):
         self._tmp.cleanup()
         clear()
 
-    def _run(self, process: _FakeProcess) -> ProcessOutcome:
+    def _run(self, returncode: int, *, cancelled: bool = False) -> None:
+        settings = _settings()
+
+        def factory(args: Sequence[str], _on_line: object) -> "_FakeProcess":
+            return _FakeProcess(args, returncode, cancelled=cancelled)
+
         runner = EncodeRunner(
             self.history,
-            _settings(),
-            probe=lambda _path, _args, _cancel: {},
-            process_factory=lambda _args, _on_line: process,
+            settings,
+            probe=_probe,
+            process_factory=factory,
             on_event=lambda _event: None,
             cpu_count=1,
         )
@@ -127,23 +131,28 @@ class MainEncodeRecordingTests(unittest.TestCase):
             scale_filter=None,
             maxrate_kbps=None,
         )
-        return runner._run_ffmpeg(1, job, _plan(self.source))
+        batch_id = create_batch(self.history, settings, self.root, [job])
+        try:
+            runner.run(batch_id)
+        finally:
+            runner.close_output_history()
 
     def test_main_encode_records_stage_target_and_exit_code(self) -> None:
         """본 인코딩이 단계 이름, 대상 파일 이름, 종료 코드로 기록되는지 검증"""
-        outcome = self._run(_FakeProcess(["ffmpeg", "-i", self.source], 0))
-        self.assertEqual(outcome.returncode, 0)
-        record = snapshot()[0]
-        self.assertEqual(record.stage, STAGE_MAIN_ENCODE)
+        self._run(0)
+        records = [record for record in snapshot() if record.stage == STAGE_MAIN_ENCODE]
+        self.assertEqual(len(records), 1)
+        record = records[0]
         self.assertEqual(record.target_name, "clip.mp4")
         self.assertEqual(record.exit_code, 0)
         self.assertEqual(record.args[0], "ffmpeg")
 
     def test_cancelled_main_encode_leaves_exit_code_empty(self) -> None:
         """취소된 본 인코딩은 종료 코드 없이 소요 시간만 채워 기록되는지 검증"""
-        outcome = self._run(_FakeProcess(["ffmpeg", "-i", self.source], 0, cancelled=True))
-        self.assertTrue(outcome.cancelled)
-        record = snapshot()[0]
+        self._run(0, cancelled=True)
+        records = [record for record in snapshot() if record.stage == STAGE_MAIN_ENCODE]
+        self.assertEqual(len(records), 1)
+        record = records[0]
         self.assertIsNone(record.exit_code)
         self.assertIsNotNone(record.elapsed_sec)
 

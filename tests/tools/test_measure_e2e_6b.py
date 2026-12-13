@@ -231,15 +231,13 @@ class DiskRowsTests(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_disk_patch_reports_zero_free_and_is_undone(self) -> None:
-        from src.service.encode import encode_service
-
         seen_free: list[int] = []
 
         def execute(work: Path, folder: Path, settings: object, job: EncodeJob) -> e2e.ItemResult:
-            seen_free.append(encode_service.shutil.disk_usage(str(folder)).free)
+            seen_free.append(shutil.disk_usage(str(folder)).free)
             return e2e.ItemResult("skipped", "공간 부족", None, None)
 
-        real_disk_usage = encode_service.shutil.disk_usage
+        real_disk_usage = shutil.disk_usage
         rows = e2e.disk_rows(self.work, execute=execute, job_factory=fake_job)
 
         self.assertEqual([0], seen_free)
@@ -251,8 +249,8 @@ class DiskRowsTests(unittest.TestCase):
         )
         self.assertEqual("skipped", rows[0]["state"])
         self.assertEqual(rows[0]["source_sha256_before"], rows[0]["source_sha256_after"])
-        self.assertIs(real_disk_usage, encode_service.shutil.disk_usage)
-        self.assertGreater(encode_service.shutil.disk_usage(str(self.work)).free, 0)
+        self.assertIs(real_disk_usage, shutil.disk_usage)
+        self.assertGreater(shutil.disk_usage(str(self.work)).free, 0)
 
 
 class ResumeRowsTests(unittest.TestCase):

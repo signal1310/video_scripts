@@ -21,6 +21,7 @@ from unittest import mock
 from src.core import encoder_specs
 from src.core.app_version import APP_VERSION
 from src.core.config import (
+    CONTAINER_POLICY_MP4,
     NAME_CONFLICT_OVERWRITE,
     RESULT_POLICY_ARCHIVE,
     RESULT_POLICY_REPLACE,
@@ -59,7 +60,7 @@ from src.core.encode.encode_gate import (
     surge_done_badge,
 )
 from src.core.encode.encode_paths import part_path_of
-from src.core.encode.encode_plan import TEN_BIT_H264_DOWNGRADE_REASON, ColorInfo, DecodeMode, EncodePlan
+from src.core.encode.encode_plan import TEN_BIT_H264_DOWNGRADE_REASON
 from src.core.encode.encode_process import ProcessOutcome
 from src.core.encode.encode_progress import EARLY_STOP_MARGIN, EARLY_STOP_MIN_PROGRESS, LONG_RUN_NOTICE_SEC
 from src.core.encode.encode_progress_series import PROGRESS_SERIES_MAX_POINTS, series_from_json
@@ -95,8 +96,9 @@ from src.service.encode.encode_job import (
     jobs_from_evaluations,
     resolve_workers,
 )
+from src.service.encode.encode_output_history import EncodeOutputHistory
+from src.service.encode.encode_pause import PauseControl
 from src.service.encode.encode_precise_tune import PreciseQualityTuner, PreciseTuneOutcome
-from src.service.encode.encode_quality_tuner import RetryWatch
 from src.service.encode.encode_reasons import (
     DISCARDED_BY_USER,
     EARLY_STOP_REASON,
@@ -149,18 +151,20 @@ class _FakeProbe:
         source: dict[str, Any] | None = None,
         output_streams: int = 2,
         output_tagged: bool = True,
+        output_duration_sec: float | None = None,
         fail_source: bool = False,
     ) -> None:
         self._source: dict[str, Any] = source if source is not None else _layout()
         self._output_streams: int = output_streams
         self._output_tagged: bool = output_tagged
+        self._output_duration_sec: float = DURATION_SEC if output_duration_sec is None else output_duration_sec
         self._fail_source: bool = fail_source
 
     def __call__(self, path: str, args: tuple[str, ...], cancel: threading.Event) -> dict[str, Any]:
         if path.endswith(".part"):
             streams = [{"index": i, "codec_type": "video" if i == 0 else "audio"} for i in range(self._output_streams)]
             tags = {"VIDEO_SCRIPTS_ENCODE": TAG_VALUE, "KEYWORDS": "re_encoded"} if self._output_tagged else {}
-            return {"streams": streams, "format": {"duration": str(DURATION_SEC), "tags": tags}}
+            return {"streams": streams, "format": {"duration": str(self._output_duration_sec), "tags": tags}}
         if self._fail_source:
             raise OSError("가짜 ffprobe 실패")
         return self._source
@@ -706,7 +710,7 @@ class TestPreflightAndFallback(_ServiceCase):
 
     def test_low_disk_space_is_skipped(self) -> None:
         path = self._source()
-        with mock.patch("src.service.encode.encode_service.shutil.disk_usage", return_value=mock.Mock(free=0)):
+        with mock.patch("shutil.disk_usage", return_value=mock.Mock(free=0)):
             item = self._run_one(path, self._settings())
         self.assertIs(item.state, EncodeState.SKIPPED)
         self.assertEqual(item.reason, "공간 부족")
@@ -735,10 +739,10 @@ class TestPreflightAndFallback(_ServiceCase):
     def test_free_space_boundary_is_one_point_one_times_source(self) -> None:
         """여유 공간이 원본 크기의 1.1배보다 작으면 건너뛰고, 넘으면 진행"""
         path = self._source()
-        with mock.patch("src.service.encode.encode_service.shutil.disk_usage", return_value=mock.Mock(free=1099)):
+        with mock.patch("shutil.disk_usage", return_value=mock.Mock(free=1099)):
             short = self._run_one(path, self._settings())
         self.assertIs(short.state, EncodeState.SKIPPED)
-        with mock.patch("src.service.encode.encode_service.shutil.disk_usage", return_value=mock.Mock(free=1101)):
+        with mock.patch("shutil.disk_usage", return_value=mock.Mock(free=1101)):
             enough = self._run_one(path, self._settings())
         self.assertIs(enough.state, EncodeState.DONE)
 
@@ -1101,10 +1105,14 @@ class TestReplaceOverCapActions(_ServiceCase):
         path = self._source("clip.mkv")
         item = self._replace_pending_surge(path)
         runner = self._runner(self._settings(result_policy=RESULT_POLICY_REPLACE))
-        with mock.patch.object(runner, "_remove_part", side_effect=PermissionError("공유 위반")):
+        part = item.part_path or ""
+        self.assertTrue(os.path.exists(part))
+        # - Windows는 다른 핸들이 연 파일을 지우지 못하므로 실제 잠금으로 삭제 실패를 재현
+        with open(part, "rb"):
             changed, failure = runner.discard_replace_pending(item.batch_id, path)
         self.assertFalse(changed)
-        self.assertIn("공유 위반", failure)
+        self.assertTrue(failure)
+        self.assertIn("WinError 32", failure)
         kept = self.history.list_items(item.batch_id)[0]
         self.assertIs(kept.state, EncodeState.REPLACE_PENDING)
         self.assertTrue(os.path.exists(kept.part_path or ""))
@@ -2383,8 +2391,8 @@ class TestQualityDisplayConsistency(_ServiceCase):
         path = self._source(size=self._SOURCE_SIZE_BYTES)
         encoder = _FakeEncoder(sample_bytes=self._segment_bytes(self._PREDICTION_KBPS))
         with mock.patch(
-            "src.service.encode.encode_service.write_result_tags",
-            return_value=(True, TAG_NOT_RECORDED),
+            "src.service.encode.encode_tag_io.write_mp4_xtra",
+            return_value=mock.Mock(applied=False, reason="moov가 파일 끝이 아님"),
         ):
             item = self._run_saving(path, encoder=encoder, tuner=_FakePreciseTuner(adopted=23.0))
         self.assertIs(item.state, EncodeState.DONE)
@@ -2398,12 +2406,12 @@ class TestQualityDisplayConsistency(_ServiceCase):
         source["streams"][0]["color_transfer"] = "bt709"
         path = self._source("clip.mkv")
         job = dataclasses.replace(self._job(path), purpose=GatePurpose.TRANSFORM)
-        settings = self._settings(result_policy=RESULT_POLICY_ARCHIVE)
+        settings = self._settings(result_policy=RESULT_POLICY_ARCHIVE, container_policy=CONTAINER_POLICY_MP4)
         batch_id = create_batch(self.history, settings, self.root, [job])
         encoder = _FakeEncoder(output_bytes=int(SOURCE_BYTES * 1.4))
         with mock.patch(
-            "src.service.encode.encode_service.write_result_tags",
-            return_value=(True, TAG_NOT_RECORDED),
+            "src.service.encode.encode_tag_io.write_mp4_xtra",
+            return_value=mock.Mock(applied=False, reason="moov가 파일 끝이 아님"),
         ):
             self._runner(
                 settings, probe=_FakeProbe(source=source), encoder=encoder,
@@ -2807,6 +2815,11 @@ class _HwFailThenProgressEncoder(_ProgressEncoder):
         super().__init__(**kwargs)
         self.hw_failed: bool = False
 
+    def fail_saving_encode(self) -> None:
+        """조기 중단 기록 없이 본 인코딩이 실패하도록 입력을 바꿈(다음 배치 검증용)"""
+        self.factors = {"a.mp4": 0.0}
+        self._returncode = lambda _args: 1
+
     def factory(self, args: Sequence[str], on_line: Any) -> "_HwFailThenProgressProcess":
         return _HwFailThenProgressProcess(self, list(args), on_line)
 
@@ -2827,11 +2840,13 @@ class _HwFailThenProgressProcess(_ProgressProcess):
 class TestCpuDecodeRetry(_ServiceCase):
     """CPU 디코딩 재시도도 첫 시도와 같이 조기 중단을 확인하고 결정 33 감시를 타는지 검증(P3-A-D3)"""
 
-    def _runner_with(self, encoder: _HwFailThenProgressEncoder, clock_box: list[float]) -> EncodeRunner:
+    def _runner_with(
+        self, encoder: _HwFailThenProgressEncoder, clock_box: list[float], *, probe: _FakeProbe | None = None
+    ) -> EncodeRunner:
         runner = EncodeRunner(
             self.history,
             self._settings(),
-            probe=_FakeProbe(source=_layout(codec="hevc")),
+            probe=probe if probe is not None else _FakeProbe(source=_layout(codec="hevc")),
             process_factory=encoder.factory,
             on_event=self.events.append,
             cpu_count=1,
@@ -2839,13 +2854,6 @@ class TestCpuDecodeRetry(_ServiceCase):
         )
         self.addCleanup(runner.close_output_history)
         return runner
-
-    def _plan(self, path: str) -> EncodePlan:
-        return EncodePlan(
-            source_path=path, part_path=path + ".part", output_path=path, container="mp4",
-            encoder="libx264", quality=22.0, source_codec="hevc", fps=30.0,
-            decode_mode=DecodeMode.AUTO, streams=(), tag_value=TAG_VALUE, color=ColorInfo(),
-        )
 
     def test_cpu_retry_early_stop_discards_the_item_and_consumes_the_record(self) -> None:
         """CPU 재시도 중 조기 중단이면 대기로 되돌리지 않고 폐기하며, 조기 중단 기록도 남기지 않음"""
@@ -2867,7 +2875,14 @@ class TestCpuDecodeRetry(_ServiceCase):
         self.assertIn("-hwaccel", encoder.main_calls[0])
         self.assertNotIn("-hwaccel", encoder.main_calls[1])
         self.assertFalse(os.path.exists(path + ".part"))
-        self.assertIsNone(runner._take_early_stop(path))
+        # - 같은 실행기의 같은 원본 경로를 다시 인코딩해도 조기 중단 기록이 남아 있으면 안 됨
+        #   기록이 남아 있으면 실패해야 할 다음 항목이 조기 중단 폐기로 끝나므로 두 상태가 갈림
+        encoder.fail_saving_encode()
+        again = create_batch(self.history, self._settings(), self.root, [job])
+        runner.run(again)
+        retried = self.history.list_items(again)[0]
+        self.assertIs(retried.state, EncodeState.FAILED)
+        self.assertNotEqual(retried.reason, EARLY_STOP_REASON)
 
     def test_cpu_retry_request_with_zero_exit_goes_through_normal_gate(self) -> None:
         """CPU 재시도가 중단 요청을 받았어도 종료 코드 0이면 폐기가 아니라 일반 사후 게이트로 보냄"""
@@ -2885,27 +2900,29 @@ class TestCpuDecodeRetry(_ServiceCase):
         self.assertTrue(item.decode_retry)
 
     def test_cpu_retry_goes_through_the_retry_watch(self) -> None:
-        """CPU 재시도도 결정 33 본 인코딩 감시를 그대로 타서 재시도 요청이 감시에 닿음"""
+        """CPU 재시도도 결정 33 본 인코딩 감시를 그대로 타서 크기 재시도가 실제로 일어나는지 검증"""
         clock_box = [CLOCK_START_SEC]
         encoder = _HwFailThenProgressEncoder(factors={"a.mp4": 8.0}, clock_box=clock_box)
         path = self._source("a.mp4")
         job = dataclasses.replace(
             self._job(path), purpose=GatePurpose.KEYFRAME_FIX, source_duration_sec=100.0
         )
-        forwarded: list[EncodeEvent] = []
-        watch = RetryWatch(
-            forward=forwarded.append, duration_sec=100.0, current_q=job.quality,
-            q_max=job.quality + 10.0, target_total_bytes=SOURCE_BYTES, slope_k=6.0,
-            integer_scale=False, request_retry=lambda _quality: True,
+        batch_id = create_batch(self.history, self._settings(), self.root, [job])
+        runner = self._runner_with(
+            encoder, clock_box, probe=_FakeProbe(source=_layout(codec="hevc"), output_duration_sec=100.0)
         )
-        runner = self._runner_with(encoder, clock_box)
 
-        attempt = runner._encode_with_fallback(1, job, self._plan(path), sink_override=watch)
+        runner.run(batch_id)
 
-        self.assertIsNotNone(watch.retry_quality)
-        self.assertTrue(forwarded)
-        self.assertTrue(attempt.decode_retry)
-        self.assertIsNone(attempt.failure)
+        item = self.history.list_items(batch_id)[0]
+        self.assertIs(item.state, EncodeState.DONE)
+        # - CPU 재시도가 실제로 일어났는지 확인: 첫 호출은 HW 디코딩으로 실패하고 이후 호출은 CPU로 진행
+        self.assertTrue(encoder.hw_failed)
+        self.assertGreaterEqual(len(encoder.main_calls), 2)
+        self.assertIn("-hwaccel", encoder.main_calls[0])
+        self.assertNotIn("-hwaccel", encoder.main_calls[1])
+        # - CPU 재시도의 진행 줄이 감시에 닿지 않으면 재시도가 요청되지 않아 0으로 남음
+        self.assertGreaterEqual(item.tune_retry_count, 1)
 
 
 class TestTraceLogging(_ServiceCase):
@@ -3025,15 +3042,17 @@ class TestTraceLogging(_ServiceCase):
         batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
         runner = self._runner(settings)
         failure = sqlite3.OperationalError("disk I/O error")
+        original_finish = PauseControl.finish
+        original_close = EncodeOutputHistory.close
         with (
             mock.patch.object(self.history, "list_items", side_effect=failure),
-            mock.patch.object(runner._control, "finish") as finish,
-            mock.patch.object(runner._output_history, "close") as close,
+            mock.patch.object(PauseControl, "finish", autospec=True, side_effect=original_finish) as finish,
+            mock.patch.object(EncodeOutputHistory, "close", autospec=True, side_effect=original_close) as close,
             self.assertRaises(sqlite3.OperationalError),
         ):
             runner.run(batch_id)
-        finish.assert_called_once_with()
-        close.assert_called_once_with()
+        finish.assert_called_once()
+        close.assert_called_once()
         self.assertEqual(os.path.getsize(path), SOURCE_BYTES)
 
 
@@ -3117,7 +3136,7 @@ class TestDecisionRecords(_ServiceCase):
     def test_disk_space_skip_stores_one_precheck_record(self) -> None:
         """공간 부족 건너뜀은 여유 바이트와 필요 바이트를 담은 사전 검사 기록 하나를 남김"""
         path = self._source()
-        with mock.patch("src.service.encode.encode_service.shutil.disk_usage", return_value=mock.Mock(free=0)):
+        with mock.patch("shutil.disk_usage", return_value=mock.Mock(free=0)):
             item = self._run_one(path, self._settings())
         self.assertIs(item.state, EncodeState.SKIPPED)
         records = decisions_from_json(item.decisions_json)
@@ -3282,7 +3301,7 @@ class TestMediaSnapshots(_ServiceCase):
             on_event=self.events.append, cpu_count=1, clock=time.monotonic, ffmpeg_version=version,
         )
         self.addCleanup(runner.close_output_history)
-        with self.assertLogs("src.service.encode.encode_service", level="WARNING"):
+        with self.assertLogs("src.service.encode", level="WARNING"):
             runner.run(batch_id)
         item = self.history.list_items(batch_id)[0]
         self.assertIs(item.state, EncodeState.DONE)
@@ -3296,7 +3315,7 @@ class TestMediaSnapshots(_ServiceCase):
         self.history.update_item(batch_id, path, {
             "source_info_json": "old", "result_info_json": "old", "environment_json": "old",
         })
-        with mock.patch("src.service.encode.encode_service.shutil.disk_usage", return_value=mock.Mock(free=0)):
+        with mock.patch("shutil.disk_usage", return_value=mock.Mock(free=0)):
             self._runner(settings).run(batch_id)
         item = self.history.list_items(batch_id)[0]
         self.assertIs(item.state, EncodeState.SKIPPED)

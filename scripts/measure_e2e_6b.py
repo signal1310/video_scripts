@@ -60,7 +60,7 @@ MP4_MOV_SUFFIXES: frozenset[str] = frozenset({".mp4", ".mov"})
 PREEXISTING_BYTES: bytes = b"0123456789"
 CANCEL_AFTER_SEC: float = 3.0
 RESUME_TIMEOUT_SEC: float = 600.0
-DISK_USAGE_TARGET: str = "src.service.encode.encode_service.shutil.disk_usage"
+DISK_USAGE_TARGET: str = "shutil.disk_usage"
 # - 별도 출력의 이름 충돌 행에서 쓰는 배치 하위 폴더 이름(시각 표기와 같은 모양, 실행 사이에 고정)
 BATCH_SUBDIR: str = "2026-01-01_0000_hevc_cq22"
 # - 별도 출력의 이름 충돌은 설정 기본값(끔)과 배치 하위 폴더를 켠 경우를 모두 측정

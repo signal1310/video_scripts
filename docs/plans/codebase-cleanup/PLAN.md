@@ -19,8 +19,8 @@
 |---|---|
 | **무엇을** | 검증 게이트 잠금 해제, CUI/노트북 폐지, 메타 문서 최종 구조화와 자동 게이트 구축(0단계), 순수 3계층(`core/service/gui`) x 도메인 패키지 재편(1단계), 기능 계획을 막는 900줄 이상 9개 파일의 OOP 재편과 단일 호출자 미세 파편 통폐합(2~3단계), 역참조/죽은 코드/설정 경고 청소(4단계). 나머지 900줄 이상 9개는 해당 파일을 고칠 때 분할 |
 | **왜** | `src/` 384개 모듈(116,244줄) 중 900줄 이상 18개(990줄+ 9개)가 한계에 닿아 `encode-history` 1~2단계가 막혀 있고, 100줄 미만 조각 80개(21.0%)와 `gui/dialogs`(40개), `gui/table`(48개), `service/` 직속(22개) 과밀 및 God Object(`MainWindow` 79메서드/42임포트 등)가 누적됨. 동시에 `ARCHITECTURE.md`(133KB), `TERMINOLOGY.md`(138KB), `README.md`(52KB, 5절 누락/6.4KB 1줄 문단) 등 메타 문서 비대와 1:1 테스트 파일 강제가 리팩터링 자체를 가로막고 있음 |
-| **지금 어디** | 2단계와 `0-3b` 병합 완료(`c14ae4c`), 1차 체크포인트는 대청소 3단계 먼저 |
-| **다음 한 걸음** | 2단계 정기 리뷰 뒤 `3-1a` 설계(Neon high) |
+| **지금 어디** | `3-1a` 병합 완료(`acafe0d`), 3단계 진행 중 |
+| **다음 한 걸음** | `3-1b` 설계(Neon high) |
 
 **단계 로드맵**
 
@@ -306,7 +306,7 @@ src/
 | `2-1b` | `encode_summary_view.py`(954) OOP 재편 | 워커 | `완료` | `2-1a`, `encode-history` `1-2` 시안 확정 | 4.3절, R2, R3, R6 | Sonnet | `encode-history` 1단계 착수 길 확보 |
 | `2-2` | `encode_service.py`(969) OOP 재편, 공유 경로 예약/영상별 중단 감시/파일 배치와 복구 경계 확인 | 워커 | `완료` | `1-1`~`1-4` | 4.3절, R2, R3 | Sonnet | 인코딩 서비스 여유 확보와 실행 상태 수명 보존 |
 | 1차 체크포인트 | `encode-history` 1단계와 대청소 3단계 착수 순서 기록 | 검토 | `완료` | `2-1a`, `2-1b`, `2-2` 모두 병합 | 6.2절, D1 | - | 다음 착수 조건 확정 |
-| `3-1a` | `table_model.py`(987) OOP 재편, 전용 모듈의 갱신 조건과 `VideoEvaluation` 의존성 설계 검토 | 워커 | `미착수` | 1차 체크포인트에서 3단계 착수 결정 | 4.3절, R2, R3, R7 | Opus 설계 + Sonnet | 갱신 경계와 표 재사용 범위의 근거 확보 |
+| `3-1a` | `table_model.py`(987) OOP 재편, 전용 모듈의 갱신 조건과 `VideoEvaluation` 의존성 설계 검토 | 워커 | `완료` | 1차 체크포인트에서 3단계 착수 결정 | 4.3절, R2, R3, R7 | Opus 설계 + Sonnet | 갱신 경계와 표 재사용 범위의 근거 확보 |
 | `3-1b` | `video_table_view.py`(1000) OOP 재편, `table_drag`와 `table_overlay_layout` 경계 검토 | 워커 | `미착수` | `3-1a` | 4.3절, R2, R3, R6, R7 | Opus 설계 + Sonnet | 뷰 한계 해소와 전용 모듈 응집도 확인 |
 | `3-1c` | `table_grouping.py`(980) OOP 재편, 그룹 접힘 상태와 조율자의 갱신 책임 검토 | 워커 | `미착수` | `3-1b` | 4.3절, R2, R3, R7 | Sonnet | 그룹 프록시 한계 해소와 남은 후보 판정 |
 | `3-2a` | `main_window.py`(999) OOP 재편, `build_menu_callbacks`(31인자) 정리 및 배선 파편 3개 흡수 | 워커 | `미착수` | `1-1`, `3-1c` | 4.3절, R2, R3, R6 | Sonnet | 메인 창 여유 확보와 Fan-Out 감축 |
@@ -359,6 +359,8 @@ src/
 - **`2-1b` 완료(2026-12-14)**: `c14ae4c`. 브리핑 카드와 성적 카드를 협력 위젯으로 분리, 분리 전후 16장 화면 차이 없음, 감사 지적 없음
 - **2단계 검증 중 간헐 실패(2026-12-14)**: `main` 검증에서 테스트 2건 실패와 `test_menu_encode`의 `test_window_shortcut_opens_the_window_while_running` 네이티브 접근 위반이 한 번 났고 재실행에서 통과함. 두 테스트는 간헐 실패 장부에 기록됨. 접근 위반은 장부에 없으므로 다시 나면 조사함
 - **`3-1a` 착수(2026-12-14)**: 설계는 Neon high. 네 단계(테스트 결합 해소, 행 저장소 `TableRowStore` 분리와 `table_sort_keys` 흡수, 셀 표현 `TableCellVisuals` 분리와 `table_cell_fonts` 흡수, `table_encode_changes` 병합). `planned_commands`는 무효화 수명이 달라 유지. 1단계 병합 `3d99319`
+- **`3-1a` 완료(2026-12-14)**: `3d99319`, `4cbd777`, `7c98ecd`, `acafe0d`. `VideoTableModel`은 987줄에서 786줄, 메서드 78개에서 63개, `__init__` 필드 26개에서 10개, `src` 임포트 모듈 27개에서 21개. 설계 예상(메서드 55개, 임포트 13개 안팎)에는 못 미침. 합성 5,000행의 조회, 정렬, 설정 변경, 묶기, 검색, 배치 갱신 출력 14종이 전후 동일하고 시간 차이는 7% 이내. 다크와 라이트 표 화면 14장이 픽셀 단위로 동일. 의존성과 유지/통합 근거는 `EVAL_DEPENDENCIES.md`
+- **네이티브 접근 위반 재발(2026-12-14)**: `3-1a` 마지막 병합의 `main` 검증에서 `test_crop_overlay`의 `CropButtonTests.setUp`(`processEvents`)이 샤드를 종료시켰고 재실행은 통과. 앞서 `test_menu_encode`에서 난 것과 같은 종류라 원인을 조사함
 - **`0-4a`~`0-4b` 완료**: `refactor` 원본과 사본에서 `frozen` 의존을 없애고, 최초 소프트 경고 결과와 이후 추가 경고의 검토 기준을 기록한다.
 - **1단계 완료**: `gui/dialogs/` 15개 이하(11개), `gui/preview -> gui/dialogs` 임포트 0건, `service/` 직속 15개 이하(14개), 오배치 파일 이동 완료, `gui/controllers/` 순환 없음, 신설 패키지 `__init__.py` 무재수출 유지.
 - **2단계 완료**: `encode_progress_window.py`, `encode_summary_view.py`, `encode_service.py`의 OOP 지표 감소와 후속 기능을 덧댈 여유 확인(800줄 안팎 참고), `2-2`의 상태 수명과 파일 보존 조건 검증, 세 작업의 병합 확인.

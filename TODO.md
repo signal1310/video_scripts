@@ -71,6 +71,7 @@
 
 ## 3. 실행 성능
 
+* **선택 복원이 행 수에 따라 크게 느려짐** (2026-12-14 `codebase-cleanup` `3-1b` 전후 측정): 합성 5,000행에서 2,000행을 선택한 채 다시 읽거나 선택을 되돌리면 수 초에서 수십 초 걸림(재편 전후 동일한 기존 동작). `SelectionKeeper`와 `select_filenames`가 행을 나눠 선택에 넣는 방식과 `selectionChanged`마다 도는 집계를 함께 확인. `3-1c` 뒤에 별도 작업으로 다룸
 * **(예정) 데이터 정리 창의 `불러오는 중` 지연 줄이기** (2026-12-14 사용자 의견): `현재 작업 폴더` 범위의 건수 세기가 오래 걸림. 시간은 재지 않았고 아래는 코드로 확인한 원인
   * [`frame_analysis_store.py`](src/service/frame_analysis/frame_analysis_store.py)의 `_current_file_keys`가 화질 분석 캐시 건수를 세려고 작업 폴더의 모든 영상 앞뒤 구간을 읽음
   * [`data_cleanup_preview_loader.py`](src/gui/dialogs/data_cleanup_preview_loader.py)는 범위를 바꿀 때마다 처음부터 다시 세고, 버린 결과의 읽기를 중단하지 않아 겹쳐 돎

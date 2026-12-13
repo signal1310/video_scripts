@@ -321,7 +321,7 @@ sequenceDiagram
 | [scripts/stall_native_dump.py](scripts/stall_native_dump.py) | 화면 멈춤 진단 수동 도구. 앱(개발자 모드)이 `VIDEO_SCRIPTS_STALL_BEAT_FILE` 파일을 하트비트마다 갱신하는 것을 별도 프로세스가 지켜보다가 0.5초 넘게 멈추면 `py-spy dump --nonblocking`(프로세스를 세우지 않음, `--native`는 선택)을 6번 떠서 덤프 폴더에 남김(GIL을 쥔 스레드가 `active+gil`로 표시됨) |
 | [scripts/verify_hygiene.py](scripts/verify_hygiene.py) | `data/`, `.rootdir`, 캐시 커밋 차단 및 로컬 경로, 사설 IP, `max_workers=` 하드코딩 탐지 |
 | [scripts/verify_module_size.py](scripts/verify_module_size.py) | 모듈 줄 수 소프트(500), 하드(1000) 상한 검사. 동결(`frozen`)과 화이트리스트(`exempt`) 예외는 `module_size_exceptions.json`에서 관리(`tests/tools/test_module_size.py`가 게이트로 실행) |
-| [scripts/verify_test_coverage.py](scripts/verify_test_coverage.py) | `src` 모듈마다 대응 테스트(`tests/<경로>/test_<모듈>.py`)가 있는지와 모든 함수가 전체 테스트에서 한 번 이상 실행되는지 검사. 기존 미충족 항목(대응 테스트 없는 모듈, 미실행 함수, 실행 여부가 불안정한 함수의 임시 보관소)은 `test_coverage_exceptions.json`에서 관리하고 새 항목은 실패, 해소된 항목도 남아 있으면 실패(`--write`는 해소 항목만 제거). 기준선 대비 남은 항목 수와 해소 비율을 매 실행 출력(`--progress`는 예외 파일만 읽어 그 줄만 출력) |
+| [scripts/verify_test_coverage.py](scripts/verify_test_coverage.py) | 모든 함수가 전체 테스트에서 한 번 이상 실행되는지 검사. 기존 미충족 항목(미실행 함수, 실행 여부가 불안정한 함수의 임시 보관소)은 `test_coverage_exceptions.json`에서 관리하고 새 항목은 실패, 해소된 항목도 남아 있으면 실패(`--write`는 해소 항목만 제거). 기준선 대비 남은 항목 수와 해소 비율을 매 실행 출력(`--progress`는 예외 파일만 읽어 그 줄만 출력) |
 | [scripts/sync_skills.py](scripts/sync_skills.py) | `.agents/skills` 원본과 `.claude/skills` 사본의 불일치 검사 및 `--write` 재생성 |
 | [scripts/hooks/pre-commit](scripts/hooks/pre-commit) | 공유 Git `pre-commit` 훅 (`git config core.hooksPath scripts/hooks`로 활성화) |
 | [AGENTS.md](AGENTS.md) | 아키텍처, 정적 검증, 테스트 격리, 주석, 위생 작업 규칙 |

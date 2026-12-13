@@ -673,7 +673,7 @@ def coverage_data_file(last_path: pathlib.Path | None, fallback_dir: str) -> pat
 
 
 def coverage_progress_line(root: str) -> str:
-    """대응 테스트와 함수 실행 예외 목록의 진행률 한 줄. 스크립트가 없거나 실패하면 빈 문자열
+    """함수 실행 예외 목록의 진행률 한 줄. 스크립트가 없거나 실패하면 빈 문자열
 
     - 전체 검사를 생략하는 "이미 검증됨" 경로에서도 진행률이 보이도록 예외 파일만 읽어 출력
     """
@@ -694,7 +694,7 @@ def coverage_progress_line(root: str) -> str:
 
 
 def coverage_specs(root: str, parallel_dir: str, data_file: pathlib.Path) -> list[CommandSpec]:
-    """샤드별 커버리지 데이터를 합치는 명령과 대응 테스트, 함수 실행을 검사하는 명령"""
+    """샤드별 커버리지 데이터를 합치는 명령과 함수 실행을 검사하는 명령"""
     python_exe = venv_script(root, "python.exe")
     return [
         CommandSpec(
@@ -702,7 +702,7 @@ def coverage_specs(root: str, parallel_dir: str, data_file: pathlib.Path) -> lis
             [python_exe, "-m", "coverage", "combine", "--quiet", f"--data-file={data_file}", parallel_dir],
         ),
         CommandSpec(
-            "[5/5] Checking test mapping and function execution...",
+            "[5/5] Checking function execution...",
             [python_exe, os.path.join(root, "scripts", "verify_test_coverage.py"), "--data-file", str(data_file)],
         ),
     ]

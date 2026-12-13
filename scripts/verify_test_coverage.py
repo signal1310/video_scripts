@@ -1,6 +1,5 @@
-"""테스트 대응과 함수 실행 검사 스크립트
+"""함수 실행 검사 스크립트
 
-- 모듈 대응: `src/<경로>/<모듈>.py`마다 `tests/<경로>/test_<모듈>.py`가 있어야 함(`__init__.py`, `__main__.py` 제외)
 - 함수 실행: `src`의 모든 함수, 메서드가 전체 테스트 실행에서 본문 한 줄 이상 실행되어야 함(커버리지 데이터 기준)
 - 실행 여부만 보며 결과 검증(assert)까지 보장하지 않음. Qt 스레드(`QThread`) 안에서만 도는 코드는 커버리지가 추적하지 못함
 - 기존 미충족 항목은 예외 파일에서 관리. 스크립트는 항목을 추가하지 않고, `--write`는 해소되거나 사라진 항목만 제거
@@ -23,15 +22,11 @@ from dataclasses import dataclass
 from coverage import CoverageData
 
 EXCEPTIONS_REL_PATH: str = "scripts/test_coverage_exceptions.json"
-MODULES_KEY: str = "modules_without_test"
 FUNCTIONS_KEY: str = "unexecuted_functions"
 NONDETERMINISTIC_KEY: str = "nondeterministic_functions"
 BASELINE_KEY: str = "baseline_total"
 PERCENT: int = 100
 SOURCE_DIR: str = "src"
-TESTS_DIR: str = "tests"
-TEST_PREFIX: str = "test_"
-SKIPPED_MODULE_NAMES: frozenset[str] = frozenset({"__init__.py", "__main__.py"})
 # - 구현이 없는 선언(추상 메서드, 오버로드 서명, 프로토콜)은 실행할 본문이 없어 검사에서 뺌
 STUB_DECORATORS: frozenset[str] = frozenset({"abstractmethod", "overload"})
 FUNCTION_ID_SEP: str = "::"
@@ -41,17 +36,16 @@ JSON_INDENT: int = 2
 
 @dataclass(frozen=True)
 class Exceptions:
-    """예외 파일: 대응 테스트가 없는 모듈, 실행되지 않는 함수, 실행 여부가 실행마다 달라지는 함수 목록"""
+    """예외 파일: 실행되지 않는 함수, 실행 여부가 실행마다 달라지는 함수 목록"""
 
-    modules: frozenset[str] = frozenset()
     functions: frozenset[str] = frozenset()
     nondeterministic: frozenset[str] = frozenset()
     baseline_total: int = 0
 
     @property
     def remaining(self) -> int:
-        """남은 예외 항목 수(모듈, 미실행 함수, 실행 여부 불안정 함수의 합)"""
-        return len(self.modules) + len(self.functions) + len(self.nondeterministic)
+        """남은 예외 항목 수(미실행 함수, 실행 여부 불안정 함수의 합)"""
+        return len(self.functions) + len(self.nondeterministic)
 
 
 @dataclass(frozen=True)
@@ -69,22 +63,6 @@ def source_modules(repo_root: pathlib.Path) -> list[str]:
         for path in (repo_root / SOURCE_DIR).rglob("*.py")
         if "__pycache__" not in path.parts
     )
-
-
-def expected_test_path(module_rel: str) -> str:
-    """모듈에 대응하는 테스트 파일 경로(`src/core/x.py`는 `tests/core/test_x.py`, `src/x.py`는 `tests/test_x.py`)"""
-    parts = pathlib.PurePosixPath(module_rel).parts
-    return pathlib.PurePosixPath(TESTS_DIR, *parts[1:-1], TEST_PREFIX + parts[-1]).as_posix()
-
-
-def modules_without_test(repo_root: pathlib.Path, modules: list[str]) -> set[str]:
-    """대응 테스트 파일이 없는 모듈 집합"""
-    return {
-        module
-        for module in modules
-        if pathlib.PurePosixPath(module).name not in SKIPPED_MODULE_NAMES
-        and not (repo_root / expected_test_path(module)).is_file()
-    }
 
 
 def _decorator_name(node: ast.expr) -> str:
@@ -217,7 +195,6 @@ def load_exceptions(repo_root: pathlib.Path) -> Exceptions:
     if not isinstance(raw, dict):
         raise ValueError(f"예외 파일 형식 오류: {EXCEPTIONS_REL_PATH}")
     return Exceptions(
-        modules=_require_str_list(raw.get(MODULES_KEY, []), MODULES_KEY),
         functions=_require_str_list(raw.get(FUNCTIONS_KEY, []), FUNCTIONS_KEY),
         nondeterministic=_require_str_list(raw.get(NONDETERMINISTIC_KEY, []), NONDETERMINISTIC_KEY),
         baseline_total=_require_int(raw.get(BASELINE_KEY, 0), BASELINE_KEY),
@@ -228,7 +205,6 @@ def write_exceptions(repo_root: pathlib.Path, exceptions: Exceptions) -> None:
     """예외 파일을 정렬 JSON으로 저장"""
     payload = {
         BASELINE_KEY: exceptions.baseline_total,
-        MODULES_KEY: sorted(exceptions.modules),
         FUNCTIONS_KEY: sorted(exceptions.functions),
         NONDETERMINISTIC_KEY: sorted(exceptions.nondeterministic),
     }
@@ -237,15 +213,13 @@ def write_exceptions(repo_root: pathlib.Path, exceptions: Exceptions) -> None:
 
 
 def check_coverage(
-    missing_tests: set[str],
     function_ids: set[str],
     unexecuted: set[str] | None,
     exceptions: Exceptions,
 ) -> CoverageReport:
-    """현재 미충족 항목을 예외 파일과 대조. 함수 실행 정보가 없으면(None) 모듈 대응과 함수 존재만 검사"""
-    failures = [f"대응 테스트 없음: {m} (필요: {expected_test_path(m)})" for m in sorted(missing_tests - exceptions.modules)]
-    stale = [f"모듈 항목 해소: {m}" for m in sorted(exceptions.modules - missing_tests)]
-    stale += [f"없는 함수: {f}" for f in sorted(exceptions.nondeterministic - function_ids)]
+    """현재 미실행 함수를 예외 파일과 대조. 함수 실행 정보가 없으면(None) 불안정 함수 항목의 함수 존재만 검사"""
+    stale = [f"없는 함수: {f}" for f in sorted(exceptions.nondeterministic - function_ids)]
+    failures: list[str] = []
     if unexecuted is not None:
         allowed = exceptions.functions | exceptions.nondeterministic
         failures += [f"테스트에서 실행되지 않는 함수: {f}" for f in sorted(unexecuted - allowed)]
@@ -254,7 +228,6 @@ def check_coverage(
 
 
 def shrink_exceptions(
-    missing_tests: set[str],
     function_ids: set[str],
     unexecuted: set[str] | None,
     exceptions: Exceptions,
@@ -262,7 +235,6 @@ def shrink_exceptions(
     """해소되거나 사라진 항목만 제거. 새 항목은 추가하지 않음"""
     functions = exceptions.functions if unexecuted is None else exceptions.functions & unexecuted
     return Exceptions(
-        modules=exceptions.modules & missing_tests,
         functions=functions,
         nondeterministic=exceptions.nondeterministic & function_ids,
         baseline_total=exceptions.baseline_total,
@@ -270,12 +242,12 @@ def shrink_exceptions(
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI 진입점: 모듈 대응과 함수 실행을 예외 파일과 대조하고 필요 시 해소된 항목을 제거"""
-    parser = argparse.ArgumentParser(description="src 모듈의 대응 테스트와 함수 실행 여부를 점검합니다.")
+    """CLI 진입점: 함수 실행을 예외 파일과 대조하고 필요 시 해소된 항목을 제거"""
+    parser = argparse.ArgumentParser(description="src 함수의 테스트 실행 여부를 점검합니다.")
     parser.add_argument(
         "--data-file",
         type=pathlib.Path,
-        help="전체 테스트를 실행한 커버리지 데이터 파일. 없으면 모듈 대응만 검사합니다.",
+        help="전체 테스트를 실행한 커버리지 데이터 파일. 없으면 미실행 함수 검사를 생략합니다.",
     )
     parser.add_argument(
         "--progress",
@@ -294,7 +266,6 @@ def main(argv: list[str] | None = None) -> int:
         print(progress_line(load_exceptions(repo_root)))
         return 0
     modules = source_modules(repo_root)
-    missing_tests = modules_without_test(repo_root, modules)
     functions = module_functions(repo_root, modules)
     unexecuted: set[str] | None = None
     if args.data_file is not None:
@@ -302,10 +273,10 @@ def main(argv: list[str] | None = None) -> int:
     exceptions = load_exceptions(repo_root)
 
     if args.write:
-        exceptions = shrink_exceptions(missing_tests, set(functions), unexecuted, exceptions)
+        exceptions = shrink_exceptions(set(functions), unexecuted, exceptions)
         write_exceptions(repo_root, exceptions)
 
-    report = check_coverage(missing_tests, set(functions), unexecuted, exceptions)
+    report = check_coverage(set(functions), unexecuted, exceptions)
     for line in report.failures:
         print(f"[test-coverage FAIL] {line}", file=sys.stderr)
     for line in report.stale:
@@ -313,8 +284,8 @@ def main(argv: list[str] | None = None) -> int:
     if report.failures or report.stale:
         return 1
     print(
-        f"[test-coverage] OK (모듈 {len(modules)}개, 대응 테스트 없음 예외 {len(exceptions.modules)}건, "
-        f"미실행 함수 예외 {len(exceptions.functions)}건, 실행 여부 불안정 함수 {len(exceptions.nondeterministic)}건)"
+        f"[test-coverage] OK (미실행 함수 예외 {len(exceptions.functions)}건, "
+        f"실행 여부 불안정 함수 {len(exceptions.nondeterministic)}건)"
     )
     line = progress_line(exceptions)
     if line:

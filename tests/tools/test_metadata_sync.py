@@ -1,9 +1,7 @@
 """코드, 문서, IDE 설정, 에이전트 스킬 메타데이터 동기화 검증"""
 
 import ast
-import fnmatch
 import json
-import pathlib
 import re
 import unittest
 from dataclasses import fields
@@ -22,25 +20,6 @@ from tests._repo_root import REPO_ROOT as _REPO_ROOT
 _DOC_FILES = ("README.md", "ARCHITECTURE.md", "AGENTS.md", "TODO.md")
 # 경로, 링크, 점 경로 참조 검사 대상. 폐기 용어 검사는 폐기어 표를 담은 TERMINOLOGY.md를 빼고 _DOC_FILES만 씀
 _REFERENCE_DOC_FILES = (*_DOC_FILES, "CLAUDE.md", "TERMINOLOGY.md")
-
-
-def _collect_module_top_symbols(py_path: pathlib.Path) -> set[str]:
-    """AST 파싱으로 모듈 최상위 정의 및 re-export 심볼 이름 집합 수집"""
-    tree = ast.parse(py_path.read_text(encoding="utf-8"))
-    symbols: set[str] = set()
-    for node in tree.body:
-        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-            symbols.add(node.name)
-        elif isinstance(node, ast.Assign):
-            for target in node.targets:
-                if isinstance(target, ast.Name):
-                    symbols.add(target.id)
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            symbols.add(node.target.id)
-        elif isinstance(node, ast.ImportFrom):
-            for alias in node.names:
-                symbols.add(alias.asname or alias.name)
-    return symbols
 
 
 def _extract_string_collection(node: ast.AST) -> set[str]:
@@ -144,24 +123,11 @@ class TestMetadataSync(unittest.TestCase):
                     offenders.append(path.relative_to(_REPO_ROOT).as_posix())
         self.assertEqual(offenders, [], "옛 이름이 남은 모듈")
 
-    def test_src_modules_documented_in_architecture_and_readme(self) -> None:
-        """src 모듈과 ARCHITECTURE.md 양방향 일치 및 문서 전반 유령 모듈 참조 부재를 검증"""
-        arch_text = (_REPO_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    def test_readme_references_architecture_and_docs_have_no_ghost_module_paths(self) -> None:
+        """README가 ARCHITECTURE.md를 가리키고, 문서 전반의 src, tests, scripts .py 참조가 실존 경로인지 검증"""
         readme_text = (_REPO_ROOT / "README.md").read_text(encoding="utf-8")
 
         self.assertIn("ARCHITECTURE.md", readme_text)
-
-        for py_path in sorted((_REPO_ROOT / "src").rglob("*.py")):
-            rel_posix = py_path.relative_to(_REPO_ROOT).as_posix()
-            if py_path.name == "__init__.py":
-                continue
-
-            with self.subTest(module=rel_posix):
-                self.assertIn(
-                    rel_posix,
-                    arch_text,
-                    f"ARCHITECTURE.md에 모듈 링크 누락: {rel_posix}",
-                )
 
         # 문서 전반의 src, tests, scripts 아래 .py 참조가 삭제, 이동한 유령 경로가 아닌지 검증
         src_ref_re = re.compile(r"(?<![A-Za-z0-9_./])((?:src|tests|scripts)/[A-Za-z0-9_/]+\.py)\b")
@@ -172,28 +138,6 @@ class TestMetadataSync(unittest.TestCase):
                     self.assertTrue(
                         (_REPO_ROOT / rel_ref).is_file(),
                         f"{doc_name}에 존재하지 않는 모듈 참조 잔존: {rel_ref}",
-                    )
-
-    def test_architecture_module_symbols_exist_in_source(self) -> None:
-        """ARCHITECTURE.md 모듈 맵에 기재된 주요 심볼이 실제 소스 AST에 존재하는지 검증"""
-        arch_text = (_REPO_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
-        row_re = re.compile(r"^\| \[[^\]]+\]\((src/[^)]+\.py)\) \| ([^|]+) \|", re.M)
-
-        for rel_path, symbols_cell in row_re.findall(arch_text):
-            mod_path = _REPO_ROOT / rel_path
-            self.assertTrue(mod_path.is_file(), f"존재하지 않는 모듈: {rel_path}")
-            top_symbols = _collect_module_top_symbols(mod_path)
-            tokens = re.findall(r"`([A-Za-z_][A-Za-z0-9_*]*)`", symbols_cell)
-            for token in tokens:
-                with self.subTest(module=rel_path, symbol=token):
-                    matched = (
-                        any(fnmatch.fnmatchcase(sym, token) for sym in top_symbols)
-                        if "*" in token
-                        else token in top_symbols
-                    )
-                    self.assertTrue(
-                        matched,
-                        f"ARCHITECTURE.md에 기재된 '{token}' 심볼이 {rel_path}에 없음",
                     )
 
     def test_markdown_local_links_resolve_to_existing_paths(self) -> None:

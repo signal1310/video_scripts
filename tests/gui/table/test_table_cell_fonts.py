@@ -7,7 +7,7 @@ from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import QApplication
 
 from src.gui.constants import FONT_STACK_MONO, FONT_UI_FAMILY, MONO_FONT_FAMILIES
-from src.gui.table.table_cell_fonts import FONT_KINDS, CellFonts
+from src.gui.table.table_cell_visuals import FONT_KINDS, CellFonts
 from src.gui.table.table_column_styles import (
     FONT_BOLD,
     FONT_MONO,

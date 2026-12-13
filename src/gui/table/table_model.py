@@ -1,25 +1,22 @@
 """VideoEvaluation 목록을 QTableView에 바인딩하는 Qt 테이블 뷰모델 모듈"""
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, ClassVar
 
 from PyQt6.QtCore import QAbstractTableModel, QModelIndex, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QIcon
 
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
 from src.core.config import ClassifierConfig
 from src.core.encode.encode_batch_book import EncodeBatchBook
-from src.core.encoder_specs import get_encode_codec_label
 from src.core.models import ActiveFrame, VideoEvaluation
 from src.core.resolution_tiers import ResolutionTier
 from src.gui.frame_analysis_skip import skip_reason_for_batch_analysis
-from src.gui.styles.icons import get_icon, get_stacked_icon
-from src.gui.styles.palettes import ThemePalette
 from src.gui.table.column_filters import (
     ColumnDataType,
     ColumnSpec,
 )
-from src.gui.table.frame_analysis_cells import CELL_ICON_SIZE_PX, FrameAnalysisCells
+from src.gui.table.frame_analysis_cells import FrameAnalysisCells
 from src.gui.table.frame_analysis_columns import (
     ACTIVE_FRAME_COLUMN,
     DOWNSCALE_CANDIDATE_COLUMN,
@@ -31,13 +28,8 @@ from src.gui.table.frame_analysis_columns import (
 )
 from src.gui.table.planned_commands import PlannedCommandCache
 from src.gui.table.row_spans import RowSpan, contiguous_row_ranges
-from src.gui.table.table_cell_fonts import FONT_KINDS, CellFonts
-from src.gui.table.table_cell_tooltips import append_ffmpeg_args, ffmpeg_command_tip
-from src.gui.table.table_column_formats import (
-    encode_state_badge,
-    encode_state_icon_name,
-    format_duration,
-)
+from src.gui.table.table_cell_visuals import TableCellColumns, TableCellVisuals
+from src.gui.table.table_column_formats import format_duration
 from src.gui.table.table_columns import (
     ALIGN_RIGHT,
     COL_DEF_MAP,
@@ -47,7 +39,6 @@ from src.gui.table.table_columns import (
 from src.gui.table.table_display_values import (
     OUTPUT_RES_COLUMN_INDEX,
     display_text_for,
-    foreground_color,
 )
 from src.gui.table.table_encode_changes import changed_encode_row_spans
 from src.gui.table.table_encode_labels import EncodeStateLabels
@@ -57,7 +48,6 @@ from src.gui.table.table_row_store import (
     is_blank_encode_state,
 )
 from src.gui.table.table_search_highlight import CELL_ICON_WIDTH_ROLE
-from src.gui.table.table_tooltips import format_output_res_tooltip, format_row_tooltip
 from src.gui.table.table_value_collection import (
     collect_numeric_bounds,
     collect_numeric_bucket_counts,
@@ -68,6 +58,16 @@ from src.gui.theme import ThemeManager
 from src.service.encode.encode_preview import PlannedCommand, planned_command_for_evaluation
 
 _EMPTY_INDEX = QModelIndex()
+
+
+@dataclass(frozen=True, slots=True)
+class FrameActionHandlers:
+    """화질 분석 후보 적용, VR 보호, 잘라내기 제외, 사용자 지정 활성 화면 요청을 받을 함수 묶음"""
+
+    apply_candidates: Callable[[list[VideoEvaluation]], None] | None = None
+    toggle_vr: Callable[[list[VideoEvaluation], bool], None] | None = None
+    toggle_crop_exclusion: Callable[[list[VideoEvaluation], bool], None] | None = None
+    set_manual_active_frame: Callable[[list[VideoEvaluation], ActiveFrame | None], None] | None = None
 
 
 class VideoTableModel(QAbstractTableModel):
@@ -152,13 +152,8 @@ class VideoTableModel(QAbstractTableModel):
         self._planned = PlannedCommandCache()
         self._config: ClassifierConfig = config or ClassifierConfig()
         self._filter_summaries: dict[int, str] = {}
-        self._color_cache: dict[str, QColor] = {}
-        self._icon_cache: dict[tuple[str, str], QIcon] = {}
         self._frame_view: FrameAnalysisResults = FrameAnalysisResults()
-        self._frame_candidate_handler: Callable[[list[VideoEvaluation]], None] | None = None
-        self._frame_vr_handler: Callable[[list[VideoEvaluation], bool], None] | None = None
-        self._frame_crop_handler: Callable[[list[VideoEvaluation], bool], None] | None = None
-        self._frame_manual_handler: Callable[[list[VideoEvaluation], ActiveFrame | None], None] | None = None
+        self._frame_handlers: FrameActionHandlers | None = None
         # - 화질 분석 셀 표시 상태(확인, 여백 확인 필요, 구간별 여백 차이)를 판정하는 도우미
         self._cells = FrameAnalysisCells(
             self._frame_view,
@@ -166,7 +161,23 @@ class VideoTableModel(QAbstractTableModel):
             name_column=self.COL_NAME,
             active_frame_column=self.COL_ACTIVE_FRAME,
         )
-        self._fonts = CellFonts()
+        # - 셀 역할별 표시와 색, 아이콘, 글꼴 캐시는 표시 도우미가 소유(테마 팔레트는 조회할 때마다 읽음)
+        self._visuals = TableCellVisuals(
+            frame_view=self._frame_view,
+            cells=self._cells,
+            encode_labels=self._encode_labels,
+            planned=self._planned_for,
+            palette=lambda: ThemeManager().current_palette,
+            columns=TableCellColumns(
+                name=self.COL_NAME,
+                active_frame=self.COL_ACTIVE_FRAME,
+                encode_state=self.COL_ENCODE_STATE,
+                output_res=self.COL_OUTPUT_RES,
+                action=self.COL_ACTION,
+                ffmpeg_args=self.COL_FFMPEG_ARGS,
+            ),
+        )
+
     @classmethod
     def get_column_spec(cls, col: int) -> ColumnSpec:
         """지정 열의 데이터 타입, 단위, 선택지 스키마를 반환"""
@@ -182,13 +193,6 @@ class VideoTableModel(QAbstractTableModel):
         """헤더 툴팁에 표시할 활성 열 필터 요약 문구 맵을 갱신"""
         self._filter_summaries = dict(summaries)
         self._emit_all_headers_changed()
-
-    def _get_cached_color(self, hex_str: str) -> QColor:
-        color = self._color_cache.get(hex_str)
-        if color is None:
-            color = QColor(hex_str)
-            self._color_cache[hex_str] = color
-        return color
 
     @property
     def config(self) -> ClassifierConfig:
@@ -525,10 +529,12 @@ class VideoTableModel(QAbstractTableModel):
         | None = None,
     ) -> None:
         """화질 분석 후보 적용, VR 보호, 잘라내기 제외 전환, 사용자 지정 활성 화면 요청을 컨트롤러에 연결"""
-        self._frame_candidate_handler = apply_candidates
-        self._frame_vr_handler = toggle_vr
-        self._frame_crop_handler = toggle_crop_exclusion
-        self._frame_manual_handler = set_manual_active_frame
+        self._frame_handlers = FrameActionHandlers(
+            apply_candidates=apply_candidates,
+            toggle_vr=toggle_vr,
+            toggle_crop_exclusion=toggle_crop_exclusion,
+            set_manual_active_frame=set_manual_active_frame,
+        )
 
     def frame_candidates(self, evals: Sequence[VideoEvaluation]) -> dict[str, str]:
         """선택 영상 중 화질 분석 축소 후보가 있는 파일명과 규격 키"""
@@ -544,25 +550,29 @@ class VideoTableModel(QAbstractTableModel):
 
     def apply_frame_analysis_candidates(self, evals: list[VideoEvaluation]) -> None:
         """선택 영상에 화질 분석 축소 후보를 적용하도록 컨트롤러에 요청"""
-        if self._frame_candidate_handler is not None:
-            self._frame_candidate_handler(evals)
+        handlers = self._frame_handlers
+        if handlers is not None and handlers.apply_candidates is not None:
+            handlers.apply_candidates(evals)
 
     def toggle_manual_vr(self, evals: list[VideoEvaluation], protected: bool) -> None:
         """선택 영상의 수동 VR 보호 전환을 컨트롤러에 요청"""
-        if self._frame_vr_handler is not None:
-            self._frame_vr_handler(evals, protected)
+        handlers = self._frame_handlers
+        if handlers is not None and handlers.toggle_vr is not None:
+            handlers.toggle_vr(evals, protected)
 
     def toggle_crop_exclusion(self, evals: list[VideoEvaluation], excluded: bool) -> None:
         """선택 영상의 검은 여백 잘라내기 제외 전환을 컨트롤러에 요청"""
-        if self._frame_crop_handler is not None:
-            self._frame_crop_handler(evals, excluded)
+        handlers = self._frame_handlers
+        if handlers is not None and handlers.toggle_crop_exclusion is not None:
+            handlers.toggle_crop_exclusion(evals, excluded)
 
     def request_manual_active_frame(
         self, evals: list[VideoEvaluation], frame: ActiveFrame | None
     ) -> None:
         """선택 영상의 사용자 지정 활성 화면 저장을 컨트롤러에 요청"""
-        if self._frame_manual_handler is not None:
-            self._frame_manual_handler(evals, frame)
+        handlers = self._frame_handlers
+        if handlers is not None and handlers.set_manual_active_frame is not None:
+            handlers.set_manual_active_frame(evals, frame)
 
     def get_filter_value_for(self, ev: VideoEvaluation, col: int) -> str | float | None:
         """행과 열의 필터 값. 화질 분석 열은 파일명별 결과에서, 인코딩 상태 열은 셀 표기에서 읽음"""
@@ -653,14 +663,6 @@ class VideoTableModel(QAbstractTableModel):
         planned = self._planned_for(ev)
         return None if planned is None or not planned.command_line else planned.command_line
 
-    def _ffmpeg_command_tip(self, ev: VideoEvaluation) -> str:
-        """인자 열 셀 툴팁: 붙여 넣어 실행할 전체 명령줄. 명령이 없으면 그 사유"""
-        return ffmpeg_command_tip(
-            self._planned_for(ev),
-            is_target=ev.is_encode_target,
-            default_tip=COL_DEF_MAP[self.COL_FFMPEG_ARGS].tooltip_factory(self._config),
-        )
-
     def is_review_flagged(self, filename: str) -> bool:
         """파일명이 여백 확인 필요 표시 대상인지 여부"""
         return self._frame_view.is_review_flagged(filename)
@@ -720,100 +722,12 @@ class VideoTableModel(QAbstractTableModel):
         getter = col_def.sort_value or col_def.filter_value
         return getter(ev)
 
-    def _badge_data(self, ev: VideoEvaluation, col: int) -> Any:
-        if col == self.COL_ENCODE_STATE:
-            return encode_state_badge(self._encode_labels.label_of(ev), ThemeManager().current_palette)
-        col_def = COL_DEF_MAP.get(col)
-        if col_def is None or col_def.badge_getter is None:
-            return None
-        return col_def.badge_getter(ev, ThemeManager().current_palette)
-
-    def _foreground_data(self, ev: VideoEvaluation, col: int) -> QColor | None:
-        hex_color = foreground_color(
-            ev, col, ThemeManager().current_palette, frame_view=self._frame_view,
-            encode_label=self._encode_labels.label_of(ev), encode_state_col=self.COL_ENCODE_STATE,
-            crop_enabled=self._config.encode.crop_black_bars,
-        )
-        return self._get_cached_color(hex_color) if hex_color is not None else None
-
-    def _row_tone(self, ev: VideoEvaluation) -> tuple[str, str] | None:
-        """인코딩 상태에 따른 (행 배경색, 왼쪽 띠 색). 진행 중과 일시중지만 강조"""
-        return self._encode_labels.row_tone_of(ev, ThemeManager().current_palette)
-
-    def _row_tooltip(self, ev: VideoEvaluation) -> str:
-        """파일 이름 셀의 종합 행 툴팁(코덱 표기, 직접 지정한 크기 조절 방식 반영)"""
-        return format_row_tooltip(
-            ev, self._rows.root_dir, get_encode_codec_label(self._config.encode.encode_codec)
-        )
-
-    def _decoration_data(self, ev: VideoEvaluation, col: int) -> QIcon | None:
-        specs = self._cells.icon_specs(ev, col, palette=ThemeManager().current_palette)
-        if specs:
-            pal = ThemeManager().current_palette
-            if len(specs) == 1:
-                return self._cell_icon(specs[0][0], specs[0][1], pal)
-            cache_key = (
-                "stack:" + "+".join(name for name, _color in specs),
-                ",".join(color for _name, color in specs),
-            )
-            stacked = self._icon_cache.get(cache_key)
-            if stacked is None:
-                stacked = get_stacked_icon(specs, size=CELL_ICON_SIZE_PX, palette=pal)
-                self._icon_cache[cache_key] = stacked
-            return stacked
-        if col == self.COL_ENCODE_STATE:
-            icon_name = encode_state_icon_name(self._encode_labels.label_of(ev))
-        else:
-            col_def = COL_DEF_MAP.get(col)
-            if col_def is None or col_def.icon_getter is None:
-                return None
-            icon_name = col_def.icon_getter(ev)
-        if not icon_name:
-            return None
-        col_def = COL_DEF_MAP.get(col)
-        pal = ThemeManager().current_palette
-        if col == self.COL_ENCODE_STATE:
-            badge = encode_state_badge(self._encode_labels.label_of(ev), pal)
-            hex_color = badge[1] if badge is not None else pal.text_primary
-        else:
-            hex_color = (
-                col_def.foreground_getter(ev, pal)
-                if col_def is not None and col_def.foreground_getter is not None
-                else None
-            ) or pal.text_primary
-        return self._cell_icon(icon_name, hex_color, pal)
-
-    def _cell_icon(
-        self,
-        icon_name: str,
-        hex_color: str,
-        palette: ThemePalette,
-    ) -> QIcon:
-        """이름과 색에 캐시된 셀 아이콘. 여백 확인 필요, 구간별 여백 차이, 키프레임 초과, 연필, 전체 화면 유지가 같은 캐시를 씀"""
-        cache_key = (icon_name, hex_color)
-        cached = self._icon_cache.get(cache_key)
-        if cached is not None:
-            return cached
-        icon = get_icon(
-            icon_name, color=hex_color, size=CELL_ICON_SIZE_PX, palette=palette
-        )
-        self._icon_cache[cache_key] = icon
-        return icon
-
     def column_font_varies(self, col: int) -> bool:
         """열 글꼴이 행 값에 따라 달라질 수 있는지, 값 기반 글꼴 결정 함수가 있는 열만 True
 
         - 화질 분석 활성 화면은 잘라내기 꺼짐 행에 취소선 글꼴을 쓰므로 행마다 달라질 수 있음
         """
-        if col == self.COL_ACTIVE_FRAME:
-            return True
-        col_def = COL_DEF_MAP.get(col)
-        return col_def is not None and col_def.font_kind_getter is not None
-
-    def _strikeout_font(self, col: int) -> QFont:
-        """열 기본 글꼴에 취소선만 더한 글꼴, 열별로 한 번 만들어 재사용"""
-        col_def = COL_DEF_MAP.get(col)
-        return self._fonts.strikeout_for(col, None if col_def is None else col_def.font_kind)
+        return self._visuals.column_font_varies(col)
 
     def data(
         self, index: QModelIndex, role: int = int(Qt.ItemDataRole.DisplayRole)
@@ -828,9 +742,11 @@ class VideoTableModel(QAbstractTableModel):
         if role == int(Qt.ItemDataRole.DisplayRole):
             return self.display_data(ev, col)
         if role == int(Qt.ItemDataRole.DecorationRole):
-            return self._decoration_data(ev, col)
+            return self._visuals.decoration(ev, col)
         if role == int(Qt.ItemDataRole.ForegroundRole):
-            return self._foreground_data(ev, col)
+            return self._visuals.foreground(
+                ev, col, crop_enabled=self._config.encode.crop_black_bars
+            )
         if role == int(Qt.ItemDataRole.TextAlignmentRole):
             col_def = COL_DEF_MAP.get(col)
             if col_def is None:
@@ -839,78 +755,31 @@ class VideoTableModel(QAbstractTableModel):
                 return col_def.align_factory(self._config)
             return col_def.align
         if role == int(Qt.ItemDataRole.FontRole):
-            if is_frame_analysis_column(col):
-                # - 잘라내기 꺼짐으로 흐려진 자동 감지 활성 화면 셀은 값 전체에 취소선을 그음
-                strike = self._frame_view.strikeout(
-                    ev.video.filename, col, crop_enabled=self._config.encode.crop_black_bars
-                )
-                if strike:
-                    return self._strikeout_font(col)
-                # - 원본 그대로를 뜻하는 `전체` 셀은 값을 강조하지 않도록 굵기 없는 글꼴을 씀
-                frame_kind = self._frame_view.font_kind(
-                    ev.video.filename, col, crop_enabled=self._config.encode.crop_black_bars
-                )
-                if frame_kind is not None:
-                    return self._fonts.for_kind(frame_kind)
-            col_def = COL_DEF_MAP.get(col)
-            if col_def is None:
-                return None
-            font_kind = (
-                col_def.font_kind_getter(ev)
-                if col_def.font_kind_getter is not None
-                else col_def.font_kind
+            return self._visuals.font(
+                ev, col, crop_enabled=self._config.encode.crop_black_bars
             )
-            if font_kind in FONT_KINDS:
-                return self._fonts.for_kind(font_kind)
-            return None
         if role == self.BADGE_ROLE:
-            return self._badge_data(ev, col)
+            return self._visuals.badge(ev, col)
         if role == int(Qt.ItemDataRole.AccessibleTextRole):
             return self._cells.accessible_name(ev, col)
         if role == int(Qt.ItemDataRole.BackgroundRole):
-            flag_bg = self._cells.background(
-                ev, col, palette=ThemeManager().current_palette
-            )
-            if flag_bg is not None:
-                return self._get_cached_color(flag_bg)
-            tone = self._row_tone(ev)
-            return self._get_cached_color(tone[0]) if tone is not None else None
+            return self._visuals.background(ev, col)
         if role == CELL_ICON_WIDTH_ROLE:
-            return self._cells.icon_width(
-                ev, col, palette=ThemeManager().current_palette
-            )
+            return self._visuals.icon_width(ev, col)
         if role == self.ACCENT_ROLE:
-            tone = self._row_tone(ev)
-            return self._get_cached_color(tone[1]) if tone is not None else None
+            return self._visuals.accent(ev)
         if role == self.SORT_ROLE:
             return self._sort_data(ev, col)
         if role == self.EVAL_ROLE:
             return ev
         if role == int(Qt.ItemDataRole.ToolTipRole):
-            if col in (self.COL_NAME, self.COL_ACTIVE_FRAME):
-                flag_tip = self._cells.tooltip(ev, col, row_tooltip=lambda: self._row_tooltip(ev))
-                if flag_tip is not None:
-                    return flag_tip
-            if col == self.COL_FFMPEG_ARGS:
-                return self._ffmpeg_command_tip(ev)
-            if col == self.COL_OUTPUT_RES:
-                return append_ffmpeg_args(format_output_res_tooltip(ev, self._config), self._planned_for(ev))
-            if is_frame_analysis_column(col):
-                return self._frame_view.tooltip(
-                    ev.video.filename, col, crop_enabled=self._config.encode.crop_black_bars
-                )
-            if col == self.COL_ENCODE_STATE and (state_tip := self._encode_labels.tooltip_of(ev)) is not None:
-                return state_tip
-            if col == self.COL_NAME:
-                return self._row_tooltip(ev)
-            if col == self.COL_ACTION:
-                col_def = COL_DEF_MAP[col]
-                assert col_def.cell_tooltip is not None
-                return append_ffmpeg_args(col_def.cell_tooltip(ev), self._planned_for(ev))
-            cell_tooltip = COL_DEF_MAP[col].cell_tooltip
-            if cell_tooltip is None:
-                return COL_DEF_MAP[col].tooltip_factory(self._config)
-            return cell_tooltip(ev)
+            return self._visuals.tooltip(
+                ev,
+                col,
+                config=self._config,
+                root_dir=self._rows.root_dir,
+                crop_enabled=self._config.encode.crop_black_bars,
+            )
         return None
 
 

@@ -7,9 +7,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from src.core.config import ClassifierConfig
 from src.core.settings.ui_state import GROUP_BY_COLUMN_PREFIX, GROUP_BY_FOLDER, UiState
-from src.gui.table.group_collapse_state import CollapsedGroupStore
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.table_grouping import VideoGroupProxyModel
+from src.gui.table.table_grouping_coordinator import CollapsedGroupStore
 from src.gui.table.table_model import VideoTableModel
 from tests._factories import make_eval, make_video
 

@@ -1,6 +1,7 @@
 """행 묶기 드롭다운 선택을 표 그룹 프록시, 필터 바 버튼, 저장 상태에 함께 반영하는 조율자 모듈
 
 - 묶기 키 선택, 접힘 기억, 그룹 수 계산 시점을 한 곳에서 정함
+- 접힘 이름과 저장 상태의 주고받기는 `CollapsedGroupStore`가 맡고 조율자는 시점만 정함
 - 그룹 수는 `groups_rebuilt` 뒤 메뉴를 처음 열 때 한 번만 세어 메뉴 열기 지연을 줄임
 """
 
@@ -9,14 +10,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from src.gui.table.group_collapse_state import CollapsedGroupStore
+from src.core.settings.ui_state import GROUP_BY_NONE
 from src.gui.table.table_grouping import (
     group_label,
     group_option_counts,
     group_options,
 )
 
-__all__ = ["RowGroupingCoordinator", "attach_row_grouping"]
+__all__ = ["CollapsedGroupStore", "RowGroupingCoordinator", "attach_row_grouping"]
 
 
 class RowGroupingCoordinator:
@@ -126,6 +127,41 @@ class RowGroupingCoordinator:
             label=group_label(self._view.group_model.group_by),
             count=self._view.group_model.group_count,
         )
+
+
+class CollapsedGroupStore:
+    """표 그룹 모델의 접힌 이름과 저장 상태(묶기 키별 이름 목록)를 동기화"""
+
+    def __init__(self, group_model: Any, ui_state: Any) -> None:
+        # - 그룹 모델과 UiState 형식은 이 모듈을 가져다 쓰는 쪽이 정하므로 느슨하게 받음
+        self._model: Any = group_model
+        self._ui: Any = ui_state
+
+    def restore(self) -> None:
+        """지금 묶기 키에 저장된 접힌 그룹 이름을 표에 적용, 없는 이름은 모델이 무시"""
+        self._model.set_collapsed_labels(
+            self._ui.filters.collapsed_groups.get(self._model.group_by, [])
+        )
+
+    def store(self) -> None:
+        """지금 묶기 키의 접힌 그룹 이름만 갱신하고 다른 키의 이름은 그대로 둠
+
+        - 아직 행이 없어 적용하지 못한 예약 이름도 저장해, 그사이 다른 그룹을 접어도 남게 함
+        """
+        filters = self._ui.filters
+        key = self._model.group_by
+        labels = [] if key == GROUP_BY_NONE else self._model.saved_collapsed_labels
+        store = {group_key: list(names) for group_key, names in filters.collapsed_groups.items()}
+        if labels:
+            store[key] = labels
+        else:
+            store.pop(key, None)
+        filters.collapsed_groups = store
+
+    def reset(self) -> None:
+        """표와 저장 상태의 접힘을 모두 버려 모든 그룹을 펼친 상태로 되돌림"""
+        self._model.reset_collapsed()
+        self._ui.filters.collapsed_groups = {}
 
 
 def attach_row_grouping(

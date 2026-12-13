@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from src.core.settings.ui_state import GROUP_BY_NONE, MAX_COLLAPSED_GROUP_LABELS
 
-__all__ = ["HEADER_ROW", "GroupRowState"]
+__all__ = ["HEADER_ROW", "PLAIN_ROW", "GroupRecord", "GroupRowState"]
 
 # - 표시 행 구성 요소의 첫 값: 머리글이면 HEADER_ROW, 묶기가 없으면 PLAIN_ROW, 묶인 영상 행이면 그룹 번호
 # - 둘째 값은 머리글이면 그룹 번호, 영상 행이면 소스 행 번호

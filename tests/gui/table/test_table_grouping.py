@@ -521,6 +521,46 @@ class VideoGroupProxyIncrementalTests(GuiTestCase):
             self.assertEqual(codec_rows, [])
         self.assertEqual(group.group_count, 1)
 
+    def test_multi_row_key_change_stops_reading_group_keys_at_first_difference(self) -> None:
+        """여러 행 변경에서 첫 행의 그룹 키가 달라지면 남은 행의 그룹 열을 읽지 않는지 검증
+
+        - 비교할 이름을 목록으로 미리 만들어 넘기면 재구성 전에 바뀐 범위의 그룹 열을 모두 읽음
+        - 재구성이 시작되기 전까지 읽은 그룹 열 표시 값이 첫 행 하나인지 확인
+        """
+        self.model, self.proxy, self.group = _make_chain(_sample_evals())
+        codec_key = f"{GROUP_BY_COLUMN_PREFIX}{VideoTableModel.COL_CODEC}"
+        self.group.set_group_by(codec_key)
+        original_data = VideoSortFilterProxyModel.data
+        codec_rows: list[int] = []
+        reads_before_reset: list[int] = []
+        display_role = int(Qt.ItemDataRole.DisplayRole)
+
+        def spy_data(
+            self: VideoSortFilterProxyModel, index: QModelIndex, role: int = display_role
+        ) -> Any:
+            if index.column() == VideoTableModel.COL_CODEC and int(role) == display_role:
+                codec_rows.append(index.row())
+            return original_data(self, index, role)
+
+        self.group.modelAboutToBeReset.connect(
+            lambda: reads_before_reset.append(len(codec_rows))
+        )
+
+        with mock.patch.object(VideoSortFilterProxyModel, "data", new=spy_data):
+            codec_rows.clear()
+            self.model.evaluations[0].video.codec = "hevc"
+            self.model.dataChanged.emit(
+                self.model.index(0, VideoTableModel.COL_CODEC),
+                self.model.index(2, VideoTableModel.COL_CODEC),
+                [],
+            )
+
+        self.assertEqual(
+            reads_before_reset, [1], "재구성 전에 바뀐 범위의 그룹 열을 모두 읽음"
+        )
+        self.assertEqual(codec_rows[0], 0)
+        self.assertEqual(self.group.group_count, 2)
+
     def test_rebuild_reads_evaluations_without_role_dispatch(self) -> None:
         """그룹 재구성이 행마다 EVAL_ROLE 조회를 하지 않는지 검증
 

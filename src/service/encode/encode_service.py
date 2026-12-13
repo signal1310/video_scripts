@@ -70,7 +70,6 @@ class EncodeRunner:
         self._on_event: EventSink | None = on_event
         self._store: AnalysisStore | None = store
         self._cpu_count: int = cpu_count if cpu_count is not None else (os.cpu_count() or 1)
-        self._clock: Callable[[], float] = clock
         # - 실행 환경 값은 재현성 기록용이라 FFmpeg 버전 확인이 실패해도 인코딩을 막지 않음
         self._version_probe: Callable[[str], str] | None = ffmpeg_version
         self._environment_json: str = ""

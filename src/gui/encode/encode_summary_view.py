@@ -445,9 +445,16 @@ class EncodeSummaryView(QWidget):
         self.result.apply_theme(palette)
 
     def _set_net_saved(self, finished: bool, rows: Iterable[ResultRow]) -> None:
-        """완료 후에는 두 카드의 순 절약 타일을 최종 값으로 바꾸고, 그 밖에는 예상 값을 그대로 둠"""
+        """완료 후에는 두 카드의 순 절약 타일을 최종 값으로 바꾸고, 결과가 없으면 새 배치의 초기 값으로 되돌림
+
+        - 진행 중에는 예상 값을 그대로 둠
+        """
         completed = list(rows)
-        if not finished or not completed:
+        if not finished:
+            return
+        if not completed:
+            self.brief.reset_net()
+            self.result.reset_net()
             return
         actual_mb, _expected_mb = saved_totals(completed)
         delta_mb = 0.0 if actual_mb is None else actual_mb

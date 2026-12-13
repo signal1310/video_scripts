@@ -136,6 +136,12 @@ class EncodeResultCard(QFrame):
         self.net_value.setText(delta_text(delta_mb))
         self.tile.set_grew(grew)
 
+    def reset_net(self) -> None:
+        """완료 결과가 없는 새 배치에서 타일을 값 없는 최종 이름으로 되돌림"""
+        self.net_caption.setText(FINAL_NET_SAVED_CAPTION)
+        self.net_value.setText("")
+        self.tile.set_grew(False)
+
     def apply_theme(self, palette: ThemePalette) -> None:
         """순 절약 값 색을 팔레트 토큰으로 다시 칠함"""
         self.tile.apply_theme(palette)

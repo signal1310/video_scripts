@@ -162,6 +162,8 @@ class EncodeBriefCard(QFrame):
         self._palette: ThemePalette | None = None
         self._target_text: str = ""
         self._size_change_text: str = ""
+        self._net_saved_text: str = ""
+        self._net_saved_grew: bool = False
         self._designation_tip_suffix: str = ""
         self._collapsed: bool = False
         self._finished: bool = False
@@ -254,6 +256,8 @@ class EncodeBriefCard(QFrame):
         """브리핑 타일 이름과 값, 보조 두 줄, 목적 칩, 주의 줄을 채움"""
         self._target_text = values.target
         self._size_change_text = values.size_change
+        self._net_saved_text = values.net_saved
+        self._net_saved_grew = values.net_saved_grew
         self.net_caption.setText(BRIEF_NET_CAPTION)
         self.net_value.setText(values.net_saved)
         self.target_line.setText(target_line(values.target, values.size_change))
@@ -293,6 +297,12 @@ class EncodeBriefCard(QFrame):
         self.net_caption.setText(FINAL_NET_SAVED_CAPTION)
         self.net_value.setText(delta_text(delta_mb))
         self.tile.set_grew(grew)
+
+    def reset_net(self) -> None:
+        """완료 결과가 없는 새 배치에서 타일을 시작 전 예상 값으로 되돌림"""
+        self.net_caption.setText(BRIEF_NET_CAPTION)
+        self.net_value.setText(self._net_saved_text)
+        self.tile.set_grew(self._net_saved_grew)
 
     def set_finished(self, finished: bool) -> None:
         """완료 화면인지 기억해 접기 버튼을 접힌 상태와 함께 보이게 함"""

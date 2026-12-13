@@ -206,7 +206,11 @@ class EncodeProgressState:
         self._result_rows[row.source_path] = row
 
     def set_discard(self, row: DiscardRow) -> None:
-        """폐기 항목의 크기 값 저장"""
+        """폐기 항목의 크기 값 저장
+
+        - 같은 항목의 앞선 결과 줄은 지워, 지운 결과를 완료분 절약 합계가 계속 세지 않게 함
+        """
+        self._result_rows.pop(row.source_path, None)
         self._discard_rows[row.source_path] = row
 
     def forget_path(self, path: str) -> None:

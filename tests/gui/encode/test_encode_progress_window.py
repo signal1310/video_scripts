@@ -326,6 +326,34 @@ class EncodeProgressWindowTests(unittest.TestCase):
             )
             self.window._refresh_all()
 
+    def test_discarding_a_replace_pending_result_drops_it_from_totals_and_summary(self) -> None:
+        """교체 대기 결과를 폐기하면 그 결과가 완료분 절약 합계와 요약 카드에서 빠짐"""
+        self.window.set_result(
+            ResultRow(
+                source_path=self.job_path,
+                output_path=os.path.join(self.root, "result.part.mp4"),
+                source_bytes=100 * 1024 * 1024,
+                output_bytes=40 * 1024 * 1024,
+                expected_delta_mb=50.0,
+            )
+        )
+        self.assertEqual(self.window._totals._saving.text(), "실제 60.0 MB, 예상 50.0 MB")
+        self.assertEqual(self.window._summary.live_saving.text(), "완료분 절약: 실제 60.0 MB, 예상 50.0 MB")
+        self.window.set_discard(
+            DiscardRow(
+                source_path=self.job_path,
+                source_bytes=100 * 1024 * 1024,
+                expected_bytes=60 * 1024 * 1024,
+                measured_bytes=40 * 1024 * 1024,
+                estimated=False,
+            )
+        )
+        self.assertEqual(dict(self.window._state.result_rows), {})
+        self.assertEqual(self.window._totals._saving.text(), "실제 정보 없음, 예상 정보 없음")
+        self.assertEqual(
+            self.window._summary.live_saving.text(), "완료분 절약: 실제 정보 없음, 예상 정보 없음"
+        )
+
     def test_discarded_item_shows_the_detail_panel_with_stage_and_numbers(self) -> None:
         """폐기 항목이 결과 목록에 들어오면 사유 문구로 단계를 가려 상세 패널과 자세히 버튼을 붙임"""
         self.window.set_discard(

@@ -220,8 +220,10 @@ class EncodeProgressStateTests(unittest.TestCase):
         result = ResultRow(path, path, 100, 50, expected_delta_mb=1.0)
         discard = DiscardRow(path, 100, 60, 60, estimated=False)
         self.state.set_result(result)
-        self.state.set_discard(discard)
         self.assertIs(self.state.result_rows[path], result)
+        # - 같은 항목을 폐기하면 앞서 남은 결과 줄도 지워 완료분 절약 합계에서 빠짐
+        self.state.set_discard(discard)
+        self.assertNotIn(path, self.state.result_rows)
         self.assertIs(self.state.discard_rows[path], discard)
         self.state.forget_path(path)
         self.assertIsNone(self.state.item_remaining_sec(path))

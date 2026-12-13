@@ -434,10 +434,10 @@ class EncodeSummaryViewTests(unittest.TestCase):
             finished=True,
         )
         self.assertEqual(list(self.view._status_chips), ["완료"])
-        self.assertEqual(
-            self.view.live_saving.text(),
-            "최종 성적: 100.0 MB -> 40.0 MB, 실제 60.0 MB, 예상 정보 없음",
-        )
+        self.assertEqual(self.view.result.net_caption.text(), FINAL_NET_SAVED_CAPTION)
+        self.assertEqual(self.view.result.net_value.text(), "60.0 MB 절약")
+        self.assertEqual(self.view.result.size_line.text(), "100.0 MB -> 40.0 MB")
+        self.assertIn("실제 60.0 MB, 예상 정보 없음", self.view.result.size_line.toolTip())
         self.assertEqual(self.view.live_speed.text(), "총 소요 02:30, 평균 2.00배")
         self.assertTrue(self.view.attention.isHidden())
 
@@ -629,10 +629,10 @@ class EncodeSummaryViewTests(unittest.TestCase):
             finished=True,
         )
         self.assertTrue(self.view.warning_box.isHidden())
-        self.assertEqual(
-            self.view.live_saving.text(),
-            "최종 성적: 100.0 MB -> 40.0 MB, 실제 60.0 MB, 예상 50.0 MB",
-        )
+        self.assertEqual(self.view.result.net_caption.text(), FINAL_NET_SAVED_CAPTION)
+        self.assertEqual(self.view.result.net_value.text(), "60.0 MB 절약")
+        self.assertEqual(self.view.result.size_line.text(), "100.0 MB -> 40.0 MB")
+        self.assertIn("실제 60.0 MB, 예상 50.0 MB", self.view.result.size_line.toolTip())
         self.assertEqual(self.view.live_speed.text(), "총 소요 01:00, 평균 정보 없음")
 
     def test_finished_speed_uses_the_given_average_instead_of_the_summary_text(self) -> None:
@@ -749,6 +749,29 @@ class EncodeSummaryFinishedResultTests(_FinishedCase):
         self.assertIn("평균", self.view.result.speed_line.text())
         self.assertIn(RESULT_COMPARE_TIP, self.view.result.size_line.toolTip())
         self.assertEqual(self.view.result.tile.toolTip(), RESULT_NET_TIP)
+
+    def test_second_batch_without_results_resets_the_net_saved_tiles(self) -> None:
+        """결과 줄이 없는 두 번째 배치를 마치면 지난 배치의 최종 순 절약을 남기지 않고 새 창과 같은 상태로 보여 줌"""
+        self._finish(self._items())
+        stale = self.view.result.net_value.text()
+        self.assertTrue(stale)
+        self.view.set_plan(self.plan)
+        self._finish([(self.plan.paths[0], EncodeState.FAILED, "오류")])
+        fresh = EncodeSummaryView(_FakeMedia(), get_shortcuts=_shortcuts)
+        self.addCleanup(fresh.deleteLater)
+        fresh.set_plan(self.plan)
+        fresh.set_live(
+            [(self.plan.paths[0], EncodeState.FAILED, "오류")],
+            {},
+            "",
+            _AVERAGE_SPEED,
+            _ELAPSED_TEXT,
+            finished=True,
+        )
+        _APP.processEvents()
+        self.assertNotEqual(self.view.result.net_value.text(), stale)
+        self.assertEqual(self.view.result.net_value.text(), fresh.result.net_value.text())
+        self.assertEqual(self.view.brief.net_value.text(), fresh.brief.net_value.text())
 
     def test_finished_hides_live_labels_tag_sentence_and_warning(self) -> None:
         """완료 뒤에는 진행 중 한 줄 값, 태그 문장, 원본 교체 경고를 화면에서 뺌"""

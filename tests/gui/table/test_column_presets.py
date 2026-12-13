@@ -617,11 +617,11 @@ class PresetUserLayoutWindowTests(GuiTestCase):
 
     def _build_window(self) -> MainWindow:
         """격리된 설정 경로와 1개 영상 캐시를 쓰는 메인 창"""
-        from src.classifier import VideoClassifier
         from src.service.cache import DEFAULT_CACHE_REGISTRY, TableCache
         from tests._factories import make_video
+        from tests._session_helpers import build_session
 
-        clf = VideoClassifier(root_dir=self.root)
+        clf = build_session(root_dir=self.root)
         videos = [make_video(filename="clip.mp4")]
         DEFAULT_CACHE_REGISTRY.put(
             self.root, TableCache(self.root, videos, include_keyframe=True)

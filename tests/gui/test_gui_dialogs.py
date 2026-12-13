@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
-from src.classifier import VideoClassifier
 from src.core.config import SavingsConfig, ThresholdsConfig
 from src.core.settings.app_state import load_app_state
 from src.core.settings.shortcuts import (
@@ -23,6 +22,7 @@ from src.service.cache import DEFAULT_CACHE_REGISTRY, TableCache
 from tests._factories import make_video
 from tests._gui_helpers import GuiTestCase, isolate_app_state
 from tests._sandbox import reset_sandbox_files
+from tests._session_helpers import build_session
 
 # 헤드리스 테스트 환경을 위한 오프스크린 설정
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -85,7 +85,7 @@ class TestHelpDialogLiveSync(GuiTestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         isolate_app_state(self, work.name)
-        clf = VideoClassifier(root_dir=work.name)
+        clf = build_session(root_dir=work.name)
         videos = [make_video(filename="big.mp4", vid_kbps=9000, vid_size_MB=500.0, duration=120.0)]
         DEFAULT_CACHE_REGISTRY.put(work.name, TableCache(work.name, videos, include_keyframe=True))
         mw = MainWindow(classifier=clf)
@@ -130,7 +130,7 @@ class TestHelpDialogLiveSync(GuiTestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         isolate_app_state(self, work.name)
-        clf = VideoClassifier(root_dir=work.name)
+        clf = build_session(root_dir=work.name)
         DEFAULT_CACHE_REGISTRY.put(work.name, TableCache(work.name, [], include_keyframe=True))
         mw = MainWindow(classifier=clf)
         self.addCleanup(mw.close)
@@ -158,7 +158,7 @@ class TestSettingsShortcutTabIntegration(GuiTestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         isolate_app_state(self, work.name)
-        clf = VideoClassifier(root_dir=work.name)
+        clf = build_session(root_dir=work.name)
         videos = [make_video(filename="big.mp4", vid_kbps=9000, vid_size_MB=500.0, duration=120.0)]
         DEFAULT_CACHE_REGISTRY.put(work.name, TableCache(work.name, videos, include_keyframe=True))
         mw = MainWindow(classifier=clf)

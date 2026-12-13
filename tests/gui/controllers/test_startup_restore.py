@@ -9,7 +9,6 @@ from unittest.mock import patch
 
 from PyQt6.QtWidgets import QApplication
 
-from src.classifier import VideoClassifier
 from src.core.settings.app_state import AppState, save_app_state
 from src.core.settings.ui_state import GROUP_BY_FOLDER, UiFilterState, UiState
 from src.gui.controllers.data_cleanup_controller import DataCleanupController
@@ -22,6 +21,7 @@ from src.service.cache import DEFAULT_CACHE_REGISTRY
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import GuiTestCase, isolate_app_state
 from tests._sandbox import reset_sandbox_files
+from tests._session_helpers import build_session
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 _APP = QApplication.instance() or QApplication([])
@@ -140,7 +140,7 @@ class TestStartupRestoreWindow(GuiTestCase):
         marker.start()
         self.addCleanup(marker.stop)
         for target in (
-            "src.classifier.open_default_store",
+            "tests._session_helpers.open_default_store",
             "src.gui.controllers.session_controller.open_default_store",
             "src.gui.controllers.restore_resolver.open_default_store",
         ):
@@ -157,7 +157,7 @@ class TestStartupRestoreWindow(GuiTestCase):
         mark_analyzed_dir(root or self.work)
 
     def _open_window(self, root: str | None = None) -> MainWindow:
-        clf = VideoClassifier(root_dir=root or self.work)
+        clf = build_session(root_dir=root or self.work)
         mw = MainWindow(classifier=clf)
         self.addCleanup(mw.close)
         return mw

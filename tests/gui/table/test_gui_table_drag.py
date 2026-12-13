@@ -9,7 +9,6 @@ from PyQt6.QtCore import QEvent, QItemSelectionModel, QMimeData, QPoint, Qt, QUr
 from PyQt6.QtGui import QDrag, QDragEnterEvent, QMouseEvent
 from PyQt6.QtWidgets import QApplication, QWidget
 
-from src.classifier import VideoClassifier
 from src.core.analysis.file_manager import compute_dir_signature
 from src.gui.controllers.external_resync import ACTION_ANALYZE_FULL, plan_external_resync
 from src.gui.main_window import MainWindow
@@ -21,6 +20,7 @@ from src.service.cache import DEFAULT_CACHE_REGISTRY, TableCache
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import GuiTestCase, isolate_app_state
 from tests._sandbox import reset_sandbox_files
+from tests._session_helpers import build_session
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 _APP = QApplication.instance() or QApplication([])
@@ -248,7 +248,7 @@ class TestTableExternalDrag(GuiTestCase):
             with open(os.path.join(work.name, name), "wb") as f:
                 f.write(b"video")
 
-        clf = VideoClassifier(root_dir=work.name)
+        clf = build_session(root_dir=work.name)
         DEFAULT_CACHE_REGISTRY.put(
             work.name,
             TableCache(work.name, [make_video(filename=name) for name in names], include_keyframe=True),
@@ -306,7 +306,7 @@ class TestTableExternalDrag(GuiTestCase):
                     f.write(b"video")
 
         isolate_app_state(self, dir_a)
-        clf1 = VideoClassifier(root_dir=dir_a)
+        clf1 = build_session(root_dir=dir_a)
         DEFAULT_CACHE_REGISTRY.put(
             dir_a,
             TableCache(dir_a, [make_video(filename=n) for n in ("a1.mp4", "a2.mp4", "a3.mp4")], include_keyframe=True),
@@ -332,7 +332,7 @@ class TestTableExternalDrag(GuiTestCase):
         mw1.close()
 
         # 새 창(재시작 시뮬레이션)으로 dir_a를 다시 열면 이전 선택이 그대로 복원됨
-        clf2 = VideoClassifier(root_dir=dir_a)
+        clf2 = build_session(root_dir=dir_a)
         mw2 = MainWindow(classifier=clf2)
         self.addCleanup(mw2.close)
         mw2.apply_report(clf2.get_summary_report(ensure_keyframe=False))
@@ -348,7 +348,7 @@ class TestTableExternalDrag(GuiTestCase):
             with open(os.path.join(work.name, name), "wb") as f:
                 f.write(b"video")
 
-        clf = VideoClassifier(root_dir=work.name)
+        clf = build_session(root_dir=work.name)
         DEFAULT_CACHE_REGISTRY.put(
             work.name,
             TableCache(work.name, [make_video(filename="a.mp4"), make_video(filename="b.mp4")], include_keyframe=True),
@@ -502,7 +502,7 @@ class TestTableExternalDrag(GuiTestCase):
         with open(vpath, "wb") as f:
             f.write(b"video")
 
-        clf = VideoClassifier(root_dir=work.name)
+        clf = build_session(root_dir=work.name)
         DEFAULT_CACHE_REGISTRY.put(
             work.name,
             TableCache(work.name, [make_video(filename="clip.mp4", keyframe_interval=1.0)], include_keyframe=True),

@@ -150,9 +150,9 @@ def measure_end_to_end(*, facts_match: bool) -> list[tuple[str, float]]:
     - facts_match면 폐기 기록의 인코더와 화질 기준값이 지금 평가와 같아 원본 상태 확인까지 가는 경우
     """
     from tests._factories import make_report
+    from tests._session_helpers import build_session
 
     import src.service.encode.encode_previous_discard as previous_discard_mod
-    from src.classifier import VideoClassifier
     from src.core.encode.encode_previous_discard import DiscardFact
     from src.core.evaluation.evaluator import VideoEvaluator
     from src.gui.main_window import MainWindow
@@ -169,7 +169,7 @@ def measure_end_to_end(*, facts_match: bool) -> list[tuple[str, float]]:
         path = os.path.join(folder, video.filename)
         stat = os.stat(path)
         facts[path] = DiscardFact(stat.st_size, stat.st_mtime_ns, base.encode.encode_codec, quality)
-    clf = VideoClassifier(root_dir=folder, config=base)
+    clf = build_session(root_dir=folder, config=base)
     DEFAULT_CACHE_REGISTRY.put(folder, TableCache(folder, videos, include_keyframe=True))
     report = make_report(rows, root_dir=folder)
     window = MainWindow(classifier=clf)

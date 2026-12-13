@@ -8,13 +8,13 @@ from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWidgets import QApplication, QWidget
 
-from src.classifier import VideoClassifier
 from src.core.models import VideoProps
 from src.gui.main_window import MainWindow
 from src.gui.settings.settings_dialog import SettingsDialog
 from src.service.cache import DEFAULT_CACHE_REGISTRY, TableCache
 from tests._gui_helpers import GuiTestCase, isolate_app_state
 from tests._sandbox import reset_sandbox_files
+from tests._session_helpers import build_session
 
 # 헤드리스 테스트 환경을 위한 오프스크린 설정
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -106,7 +106,7 @@ class GuiWindowTestCase(GuiTestCase):
         """3개 영상 캐시가 있는 분류기에 바인딩된 표시 상태의 창과 작업 폴더를 반환"""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        clf = VideoClassifier(root_dir=tmp.name)
+        clf = build_session(root_dir=tmp.name)
         DEFAULT_CACHE_REGISTRY.put(tmp.name, TableCache(tmp.name, list(self.videos), include_keyframe=True))
         mw = MainWindow(classifier=clf)
         self.addCleanup(mw.close)

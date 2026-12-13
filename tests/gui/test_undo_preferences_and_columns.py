@@ -9,7 +9,6 @@ from PyQt6.QtCore import QEvent, Qt
 from PyQt6.QtGui import QKeyEvent
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
-from src.classifier import VideoClassifier
 from src.core.messages import ColumnId
 from src.core.settings.app_state import load_app_state
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS, REDO_SECONDARY_SHORTCUT
@@ -29,6 +28,7 @@ from src.service.cache import DEFAULT_CACHE_REGISTRY, TableCache
 from tests._factories import make_video
 from tests._gui_helpers import GuiTestCase, isolate_app_state
 from tests._sandbox import reset_sandbox_files
+from tests._session_helpers import build_session
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 _APP = QApplication.instance() or QApplication([])
@@ -87,7 +87,7 @@ class _WindowTestCase(GuiTestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         isolate_app_state(self, work.name)
-        clf = VideoClassifier(root_dir=work.name)
+        clf = build_session(root_dir=work.name)
         videos = [make_video(filename="big.mp4", vid_kbps=9000, vid_size_MB=500.0, duration=120.0)]
         DEFAULT_CACHE_REGISTRY.put(work.name, TableCache(work.name, videos, include_keyframe=True))
         mw = MainWindow(classifier=clf)

@@ -12,7 +12,6 @@ from PyQt6.QtGui import QWheelEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QAbstractSlider, QApplication
 
-from src.classifier import VideoClassifier
 from src.core.config import ClassifierConfig
 from src.core.evaluation.evaluator import VideoEvaluator
 from src.core.models import VideoEvaluation
@@ -35,6 +34,7 @@ from src.service.cache import DEFAULT_CACHE_REGISTRY
 from tests._factories import make_video
 from tests._gui_helpers import GuiTestCase, isolate_app_state, wait_until
 from tests._sandbox import reset_sandbox_files
+from tests._session_helpers import build_session
 
 # 헤드리스 테스트 환경을 위한 오프스크린 설정
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -475,7 +475,7 @@ class TestStartupTopRestoreWindow(GuiTestCase):
         marker.start()
         self.addCleanup(marker.stop)
         for target in (
-            "src.classifier.open_default_store",
+            "tests._session_helpers.open_default_store",
             "src.gui.controllers.session_controller.open_default_store",
             "src.gui.controllers.restore_resolver.open_default_store",
         ):
@@ -506,7 +506,7 @@ class TestStartupTopRestoreWindow(GuiTestCase):
         )
 
     def _open_window(self) -> MainWindow:
-        mw = MainWindow(classifier=VideoClassifier(root_dir=self.work))
+        mw = MainWindow(classifier=build_session(root_dir=self.work))
         self.addCleanup(mw.close)
         mw.show()
         QApplication.processEvents()

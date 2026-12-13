@@ -13,7 +13,6 @@ from PyQt6.QtCore import QMimeData, QPointF, Qt, QUrl
 from PyQt6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent, QKeyEvent
 from PyQt6.QtWidgets import QApplication, QHeaderView, QLabel, QMessageBox
 
-from src.classifier import VideoClassifier
 from src.core.encode_concurrency import AUTO_JOBS_CPU, AUTO_JOBS_HARDWARE
 from src.core.models import MB_PER_GB
 from src.core.settings.app_state import load_app_state
@@ -32,6 +31,7 @@ from src.service.cache import DEFAULT_CACHE_REGISTRY, TableCache
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import isolate_app_state
 from tests._gui_window_base import ASYNC_WAIT_SECONDS, GuiWindowTestCase, settle_reevaluation, wait_for_flag
+from tests._session_helpers import build_session
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -91,9 +91,9 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
             self.assertEqual(win.table_model.rowCount(), 0)
 
     def test_main_window_dashboard_and_live_threshold_tuning(self) -> None:
-        """MainWindow가 VideoClassifier를 래핑하여 대시보드 카드를 갱신하고 실시간 임계값 변경을 즉시 반영하는지 검증"""
+        """MainWindow가 분류 세션을 래핑하여 대시보드 카드를 갱신하고 실시간 임계값 변경을 즉시 반영하는지 검증"""
         with tempfile.TemporaryDirectory() as tmpdir:
-            clf = VideoClassifier(root_dir=tmpdir)
+            clf = build_session(root_dir=tmpdir)
             cache = TableCache(tmpdir, list(self.videos), include_keyframe=True)
             DEFAULT_CACHE_REGISTRY.put(tmpdir, cache)
 
@@ -168,7 +168,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
     def test_re_evaluate_from_cache_does_not_probe_on_main_thread(self) -> None:
         """외부에서 폴더가 바뀐 뒤 실시간 재평가가 디스크 프로빙 없이 메모리 캐시로 테이블을 유지하는지 검증"""
         with tempfile.TemporaryDirectory() as tmpdir:
-            clf = VideoClassifier(root_dir=tmpdir)
+            clf = build_session(root_dir=tmpdir)
             cache = TableCache(tmpdir, list(self.videos), include_keyframe=True)
             DEFAULT_CACHE_REGISTRY.put(tmpdir, cache)
 
@@ -196,7 +196,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             cache = TableCache(tmpdir, list(self.videos), include_keyframe=True)
             DEFAULT_CACHE_REGISTRY.put(tmpdir, cache)
-            clf = VideoClassifier(root_dir=tmpdir)
+            clf = build_session(root_dir=tmpdir)
             mw = MainWindow(classifier=clf)
             self.addCleanup(mw.close)
 
@@ -227,7 +227,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         DEFAULT_CACHE_REGISTRY.put(
             tmpdir, TableCache(tmpdir, [video], include_keyframe=True)
         )
-        classifier = VideoClassifier(root_dir=tmpdir)
+        classifier = build_session(root_dir=tmpdir)
         mw = MainWindow(classifier=classifier)
         self.addCleanup(mw.close)
         mw.open_tuner()
@@ -325,7 +325,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         DEFAULT_CACHE_REGISTRY.put(
             tmpdir, TableCache(tmpdir, [video], include_keyframe=True)
         )
-        mw = MainWindow(classifier=VideoClassifier(root_dir=tmpdir))
+        mw = MainWindow(classifier=build_session(root_dir=tmpdir))
         self.addCleanup(mw.close)
         mw.open_tuner()
         settings = mw.dialogs.settings_dialog
@@ -373,7 +373,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
                 patch("src.core.settings.app_state.get_state_path", return_value=dummy_state),
                 patch("src.core.paths.get_rootdir_path", return_value=dummy_root),
             ):
-                clf = VideoClassifier(root_dir=dir1)
+                clf = build_session(root_dir=dir1)
                 cache = TableCache(dir1, list(self.videos), include_keyframe=True)
                 DEFAULT_CACHE_REGISTRY.put(dir1, cache)
 
@@ -505,7 +505,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
                 patch("src.core.settings.app_state.get_state_path", return_value=dummy_state),
                 patch("src.core.paths.get_rootdir_path", return_value=dummy_root),
             ):
-                clf = VideoClassifier(root_dir=empty_dir)
+                clf = build_session(root_dir=empty_dir)
                 mw = MainWindow(classifier=clf)
                 self.addCleanup(mw.close)
                 mw.show()
@@ -582,8 +582,8 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         isolate_app_state(self, work.name)
-        clf = VideoClassifier(root_dir=work.name)
-        clf.include_subdirectories(True)
+        clf = build_session(root_dir=work.name)
+        clf.set_recursive(True)
         mw = MainWindow(classifier=clf)
         self.addCleanup(mw.close)
         mw.open_settings()
@@ -670,7 +670,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         isolate_app_state(self, work.name)
-        clf = VideoClassifier(root_dir=work.name)
+        clf = build_session(root_dir=work.name)
         clf.add_exception_rule(lambda v: "keep_cui" in v.filename)
         videos = [
             make_video(filename="keep_cui_over.mp4", vid_kbps=9000, vid_size_MB=80.0, codec="hevc"),
@@ -696,7 +696,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         isolate_app_state(self, work.name)
         videos = [make_video(filename="alpha.mp4"), make_video(filename="beta.mp4")]
         DEFAULT_CACHE_REGISTRY.put(work.name, TableCache(work.name, videos, include_keyframe=True))
-        clf = VideoClassifier(root_dir=work.name)
+        clf = build_session(root_dir=work.name)
         mw = MainWindow(classifier=clf)
         self.addCleanup(mw.close)
         mw.apply_report(clf.get_summary_report(ensure_keyframe=False))
@@ -706,7 +706,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         mw.proxy_model.sort(VideoTableModel.COL_NAME, Qt.SortOrder.AscendingOrder)
         mw._session.persist()
 
-        restarted = MainWindow(classifier=VideoClassifier(root_dir=work.name))
+        restarted = MainWindow(classifier=build_session(root_dir=work.name))
         self.addCleanup(restarted.close)
         self.assertEqual(restarted.proxy_model.get_column_filter(VideoTableModel.COL_NAME), rule)
         self.assertEqual(restarted.proxy_model.active_column_filter_count(), 1)
@@ -731,7 +731,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         isolate_app_state(self, work.name)
         videos = [make_video(filename="alpha.mp4", vid_kbps=3000, vid_size_MB=20.0)]
         DEFAULT_CACHE_REGISTRY.put(work.name, TableCache(work.name, videos, include_keyframe=True))
-        clf = VideoClassifier(root_dir=work.name)
+        clf = build_session(root_dir=work.name)
         mw = MainWindow(classifier=clf)
         self.addCleanup(mw.close)
         mw.apply_report(clf.get_summary_report(ensure_keyframe=False))
@@ -766,7 +766,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         isolate_app_state(self, work.name)
-        clf = VideoClassifier(root_dir=work.name)
+        clf = build_session(root_dir=work.name)
         videos = [make_video(filename="big.mp4", vid_kbps=9000, vid_size_MB=500.0, duration=120.0)]
         DEFAULT_CACHE_REGISTRY.put(work.name, TableCache(work.name, videos, include_keyframe=True))
 
@@ -837,7 +837,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         isolate_app_state(self, work.name)
-        clf = VideoClassifier(root_dir=work.name)
+        clf = build_session(root_dir=work.name)
         videos = [make_video(filename="big.mp4", vid_kbps=9000, vid_size_MB=500.0, duration=120.0)]
         DEFAULT_CACHE_REGISTRY.put(work.name, TableCache(work.name, videos, include_keyframe=True))
         mw = MainWindow(classifier=clf)
@@ -872,7 +872,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         isolate_app_state(self, work.name)
-        clf = VideoClassifier(root_dir=work.name)
+        clf = build_session(root_dir=work.name)
         videos = [make_video(filename="big.mp4", vid_kbps=9000, vid_size_MB=500.0, duration=120.0)]
         DEFAULT_CACHE_REGISTRY.put(work.name, TableCache(work.name, videos, include_keyframe=True))
         mw = MainWindow(classifier=clf)
@@ -908,7 +908,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         self.addCleanup(work.cleanup)
         isolate_app_state(self, work.name)
         key = normalize_root_key(work.name)
-        clf = VideoClassifier(root_dir=work.name)
+        clf = build_session(root_dir=work.name)
         videos = [
             make_video(filename="exc.mp4", codec="hevc", vid_kbps=9000, vid_size_MB=500.0, duration=120.0),
             make_video(filename="big.mp4", vid_kbps=9000, vid_size_MB=500.0, duration=120.0),
@@ -958,7 +958,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         isolate_app_state(self, work.name)
-        clf = VideoClassifier(root_dir=work.name)
+        clf = build_session(root_dir=work.name)
         videos = [
             make_video(filename="a.mp4", codec="hevc", vid_kbps=9000, vid_size_MB=500.0, duration=120.0),
             make_video(filename="b.mp4", vid_kbps=9000, vid_size_MB=500.0, duration=120.0),
@@ -1122,7 +1122,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
             cache = TableCache(tmpdir, list(self.videos), include_keyframe=True)
             DEFAULT_CACHE_REGISTRY.put(tmpdir, cache)
 
-            clf = VideoClassifier(root_dir=tmpdir)
+            clf = build_session(root_dir=tmpdir)
             mw = MainWindow(classifier=clf)
             self.addCleanup(mw.close)
 

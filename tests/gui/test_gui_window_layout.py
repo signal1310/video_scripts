@@ -11,7 +11,6 @@ from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtGui import QKeyEvent, QMouseEvent
 from PyQt6.QtWidgets import QApplication, QScrollBar, QWidget
 
-from src.classifier import VideoClassifier
 from src.core.settings.ui_state import UiLayoutState
 from src.gui.constants import APP_WINDOW_TITLE
 from src.gui.main_window import MainWindow
@@ -26,6 +25,7 @@ from src.gui.window_layout import (
     set_window_base_title,
     strip_encode_title_prefix,
 )
+from src.service.session import ClassifierSession
 from tests._gui_helpers import isolate_app_state, wait_until
 from tests._gui_window_base import GuiWindowTestCase, left_click
 
@@ -124,7 +124,7 @@ class TestGUIWindowLayout(GuiWindowTestCase):
         view.empty_overlay.btn_analyze.set_mode("fast", emit_signal=True)
         self.assertEqual(mw.header_bar.current_analyze_mode, "fast")
 
-        mw.apply_report(cast("VideoClassifier", mw.classifier).get_summary_report(ensure_keyframe=False))
+        mw.apply_report(cast("ClassifierSession", mw.classifier).get_summary_report(ensure_keyframe=False))
         self.assertFalse(view.empty_overlay.isVisible())
 
     def test_empty_overlay_offers_filter_reset_when_search_matches_nothing(self) -> None:

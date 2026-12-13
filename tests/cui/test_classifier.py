@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from collections.abc import Callable
 from contextlib import redirect_stdout
+from unittest.mock import patch
 
 import src
 from src.classifier import VideoClassifier
@@ -40,6 +41,9 @@ class TestClassifierModule(unittest.TestCase):
             vc = VideoClassifier(root_dir=tmpdir, include_keyframe_interval=False)
             self.assertFalse(vc.include_keyframe)
             self.assertFalse(vc.has_cache)
+            self.assertEqual(vc.video_props, [])
+            vc.include_subdirectories(True)
+            self.assertTrue(vc.recursive)
 
             new_cfg = ClassifierConfig(
                 thresholds=ThresholdsConfig(over_bitrate_ratio=1.45),
@@ -48,6 +52,19 @@ class TestClassifierModule(unittest.TestCase):
             vc.set_config(new_cfg)
             self.assertAlmostEqual(vc.config.thresholds.over_bitrate_ratio, 1.45)
             self.assertEqual(vc.filename_maxlen, 60)
+
+    def test_analysis_timing_callback_records_seconds_per_item(self) -> None:
+        """분석 완료 콜백이 현재 모드의 항목당 소요 시간을 이력에 기록함을 검증"""
+        from src.service.analysis_timing import MODE_FAST, expected_analysis_seconds
+
+        work = self._isolated_root()
+        self._write_files(work)
+        data_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(data_dir.cleanup)
+        vc = VideoClassifier(root_dir=work)
+        with patch("src.service.analysis_timing.get_data_dir", return_value=data_dir.name):
+            vc._record_analysis_timing(1.0)
+            self.assertAlmostEqual(expected_analysis_seconds(MODE_FAST, 1) or 0.0, 1.0)
 
     def _isolated_root(self) -> str:
         """설정, 작업 폴더 기록 경로를 격리하고 작업 폴더로 쓸 임시 폴더 경로를 반환"""

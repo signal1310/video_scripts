@@ -9,7 +9,6 @@ from unittest.mock import patch
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
-from src.classifier import VideoClassifier
 from src.core.config import DEFAULT_THRESHOLDS
 from src.core.messages import ColumnId
 from src.core.settings.app_state import load_app_state, save_app_state
@@ -29,6 +28,7 @@ from src.gui.theme import ThemeManager
 from src.service.cache import DEFAULT_CACHE_REGISTRY, TableCache
 from tests._gui_helpers import assert_independent_window, isolate_app_state, wait_until
 from tests._gui_window_base import GuiWindowTestCase
+from tests._session_helpers import build_session
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -504,7 +504,7 @@ class TestGUIWindowMenus(GuiWindowTestCase):
                 patch("src.core.settings.app_state.get_state_path", return_value=dummy_state),
                 patch("src.core.paths.get_rootdir_path", return_value=dummy_root),
             ):
-                clf = VideoClassifier(root_dir=dir_a)
+                clf = build_session(root_dir=dir_a)
                 cache = TableCache(dir_a, list(self.videos), include_keyframe=True)
                 DEFAULT_CACHE_REGISTRY.put(dir_a, cache)
 

@@ -8,8 +8,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 from PyQt6.QtCore import (
@@ -32,7 +31,6 @@ from src.core.settings.ui_state import (
     GROUP_BY_COLUMN_PREFIX,
     GROUP_BY_FOLDER,
     GROUP_BY_NONE,
-    MAX_COLLAPSED_GROUP_LABELS,
     is_valid_group_by,
     parse_group_by_column,
 )
@@ -40,6 +38,7 @@ from src.gui.constants import FONT_TABLE_BADGE_PT, FONT_UI_FAMILY
 from src.gui.styles.icons import get_icon
 from src.gui.table.column_filters import ColumnDataType
 from src.gui.table.delegates import NameAccentDelegate
+from src.gui.table.group_row_state import HEADER_ROW, GroupRowState
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.row_spans import contiguous_row_ranges
 from src.gui.table.table_columns import COL_DEF_MAP, COL_DEFS
@@ -80,9 +79,6 @@ HEADER_ICON_GAP_PX: int = 6
 HEADER_BORDER_PX: int = 1
 GROUP_HEADER_ROLE: int = int(Qt.ItemDataRole.UserRole) + 30
 GROUP_EXPANDED_ROLE: int = int(Qt.ItemDataRole.UserRole) + 31
-# - 표시 행 구성 요소의 첫 값: 그룹 머리글 행이면 그룹 번호, 영상 행이면 소스 행 번호
-_HEADER_ROW: int = -1
-_PLAIN_ROW: int = -2
 _EMPTY_INDEX: QModelIndex = QModelIndex()
 _CATEGORICAL_TYPES: frozenset[ColumnDataType] = frozenset(
     {ColumnDataType.ENUM, ColumnDataType.CATEGORY}
@@ -157,40 +153,17 @@ def _folder_label(filename: str) -> str:
     return parent if parent else ROOT_GROUP_LABEL
 
 
-@dataclass(slots=True)
-class _Group:
-    """그룹 머리글에 표시할 이름, 영상 수, 예상 절약 합계"""
-
-    label: str
-    count: int = 0
-    saved_mb: float = 0.0
-
-
 class VideoGroupProxyModel(QAbstractProxyModel):
     """필터 프록시 위에 그룹 머리글 행을 끼워 넣는 표 최상위 프록시
 
     - 묶기 키가 없으면 필터 프록시와 1:1로 대응해 평소 표시 순서를 그대로 유지
     - 묶기 키가 있으면 필터, 정렬 결과 순서대로 그룹을 만들고 접힌 그룹의 영상 행을 숨김
+    - 그룹 구성, 표시 행 색인, 그룹 합계, 접힘 상태는 `GroupRowState` 하나가 소유
     """
 
     def __init__(self, parent: Any | None = None) -> None:
         super().__init__(parent)
-        self._group_by: str = DEFAULT_GROUP_KEY
-        self._video_rows: list[int] = []
-        self._rows: list[tuple[int, int]] = []
-        self._groups: list[_Group] = []
-        # - 소스 행마다 속한 그룹 이름, 데이터 변경이 그룹 구성을 바꿨는지 비교하는 기준
-        self._group_keys: list[str] = []
-        # - 소스 행마다 지금 합계에 넣은 예상 절약 값, 데이터 변경 시 차이만 더하고 빼기 위한 캐시
-        self._row_saved: list[float] = []
-        # - 소스 행과 그룹 머리글 행의 표시 행 위치, mapFromSource를 상수 시간에 처리
-        self._display_rows: dict[int, int] = {}
-        self._header_rows: dict[int, int] = {}
-        self._collapsed: set[str] = set()
-        # - 저장 상태에서 받은 접힌 그룹 이름, 행이 아직 없어 적용하지 못했으면 첫 그룹 구성 때 반영
-        self._pending_collapsed: set[str] | None = None
-        # - 그룹마다 속한 소스 행 목록, 접기와 펼치기를 다시 계산할 때 전체 행을 훑지 않기 위한 색인
-        self._rows_by_group: list[list[int]] = []
+        self._row_state = GroupRowState(DEFAULT_GROUP_KEY)
         # - 원본 재정렬, 재평가 묶음을 초기화 없는 레이아웃 변경으로 이어 주는 도우미
         self._layout = LayoutRemapController(self, self._build_rows, self._rebuild)
         # - 마지막으로 병합 상태를 맞춘 머리글 행과 열 수, 그대로면 다시 맞추지 않음
@@ -204,7 +177,7 @@ class VideoGroupProxyModel(QAbstractProxyModel):
     @property
     def group_by(self) -> str:
         """현재 행 묶기 키, 없음은 빈 문자열"""
-        return self._group_by
+        return self._row_state.group_by
 
     @property
     def collapsed_labels(self) -> list[str]:
@@ -212,47 +185,30 @@ class VideoGroupProxyModel(QAbstractProxyModel):
 
         - 필터로 잠시 사라진 그룹의 이름도 유지해 필터를 풀면 접힘이 되살아나게 함
         """
-        return sorted(self._collapsed)[:MAX_COLLAPSED_GROUP_LABELS]
+        return self._row_state.collapsed_labels
 
     @property
     def saved_collapsed_labels(self) -> list[str]:
-        """저장할 접힌 그룹 이름, 아직 행이 없어 적용하지 못한 예약 이름도 포함
-
-        - 검색으로 숨겨진 그룹의 이름을 저장 목록에서 빠뜨리면, 그사이 다른 그룹을 접었을 때
-          그 접힘이 저장에서 사라져 검색을 풀면 펼쳐진 채로 나타남
-        """
-        labels = set(self._collapsed)
-        labels.update(self._pending_collapsed or ())
-        return sorted(labels)[:MAX_COLLAPSED_GROUP_LABELS]
+        """저장할 접힌 그룹 이름, 아직 행이 없어 적용하지 못한 예약 이름도 포함"""
+        return self._row_state.saved_collapsed_labels
 
     def set_collapsed_labels(self, labels: Sequence[str]) -> None:
         """저장한 접힌 그룹 이름을 적용하고 아직 없는 이름은 다음 그룹 구성 때 반영
 
-        - 사라진 그룹 이름은 무시해 폴더 내용이 바뀌어도 나머지 접힘은 유지
-        - 시작 복원 중에는 행이 일부만 도착하므로, 지금 없는 이름을 버리지 않고 예약으로 남겨
-          뒤이은 그룹 구성에서 적용(일부만 소비하면 나머지 접힘이 사라짐)
+        - 지금 있는 그룹의 접힘이 그대로면 재구성하지 않음
         """
-        wanted = {label for label in labels if label}
-        existing = {group.label for group in self._groups}
-        target = wanted & existing
-        self._pending_collapsed = wanted - existing or None
-        if target == self._collapsed:
-            return
-        self._collapsed = target
-        self._rebuild()
+        if self._row_state.set_collapsed_labels(labels):
+            self._rebuild()
 
     def reset_collapsed(self) -> None:
         """접힘 상태와 남아 있는 복원 예약을 모두 버려 모든 그룹을 펼친 상태로 되돌림"""
-        self._pending_collapsed = None
-        if not self._collapsed:
-            return
-        self._collapsed = set()
-        self._rebuild()
+        if self._row_state.reset_collapsed():
+            self._rebuild()
 
     @property
     def group_count(self) -> int:
         """지금 만들어진 그룹 수, 묶기가 없으면 0"""
-        return len(self._groups)
+        return self._row_state.group_count
 
     def set_group_by(self, group_by: str) -> None:
         """행 묶기 키를 바꾸고 행 구성을 다시 만듦, 알 수 없는 키는 없음으로 되돌림"""
@@ -260,11 +216,9 @@ class VideoGroupProxyModel(QAbstractProxyModel):
         column = parse_group_by_column(target)
         if column is not None and column not in COL_DEF_MAP:
             target = GROUP_BY_NONE
-        if target == self._group_by:
+        if target == self._row_state.group_by:
             return
-        self._group_by = target
-        self._collapsed.clear()
-        self._pending_collapsed = None
+        self._row_state.set_group_by(target)
         self._rebuild()
 
     def setSourceModel(self, sourceModel: Any | None) -> None:
@@ -331,7 +285,7 @@ class VideoGroupProxyModel(QAbstractProxyModel):
 
     def _group_label_of(self, source_row: int, ev: VideoEvaluation | None) -> str:
         """이미 읽은 평가로 그룹 표시 이름을 계산해 행마다 평가를 다시 읽지 않게 함"""
-        column = parse_group_by_column(self._group_by)
+        column = parse_group_by_column(self._row_state.group_by)
         if column is None:
             return ROOT_GROUP_LABEL if ev is None else _folder_label(ev.video.filename)
         source = self.sourceModel()
@@ -344,39 +298,20 @@ class VideoGroupProxyModel(QAbstractProxyModel):
 
     def _build_rows(self) -> None:
         """필터, 정렬 결과 순서대로 그룹과 표시 행을 다시 계산"""
-        self._groups = []
-        self._video_rows = []
-        self._group_keys = []
-        self._row_saved = []
-        self._rows_by_group = []
         count = self._source_row_count()
-        if self._group_by == GROUP_BY_NONE:
-            self._rows = [(_PLAIN_ROW, row) for row in range(count)]
-            self._pending_collapsed = None
-            self._reindex()
-            return
-        group_index_by_label: dict[str, int] = {}
+        self._row_state.rebuild(count, self._group_pairs(count))
+
+    def _group_pairs(self, count: int) -> Iterator[tuple[str, float]]:
+        """소스 행 순서대로 (그룹 이름, 예상 절약)을 한 번씩 읽어 넘김
+
+        - 행마다 평가를 한 번만 읽어 그룹 이름과 예상 절약을 함께 계산
+        - 묶기가 없으면 `GroupRowState`가 소비하지 않아 평가를 읽지 않음
+        """
         for source_row in range(count):
-            # - 행마다 평가를 한 번만 읽어 그룹 이름과 예상 절약을 함께 계산
             ev = self._evaluation(source_row)
-            label = self._group_label_of(source_row, ev)
-            group_index = group_index_by_label.get(label)
-            if group_index is None:
-                group_index = len(self._groups)
-                group_index_by_label[label] = group_index
-                self._groups.append(_Group(label))
-                self._rows_by_group.append([])
-            group = self._groups[group_index]
-            group.count += 1
-            saved = 0.0 if ev is None else ev.preview_delta_mb
-            group.saved_mb += saved
-            self._row_saved.append(saved)
-            self._video_rows.append(group_index)
-            self._group_keys.append(label)
-            self._rows_by_group[group_index].append(source_row)
-        self._apply_pending_collapsed()
-        self._rows = self._expanded_rows()
-        self._reindex()
+            yield self._group_label_of(source_row, ev), (
+                0.0 if ev is None else ev.preview_delta_mb
+            )
 
     def display_row_keys(self) -> tuple[list[str], dict[int, str]]:
         """표시 행마다 이어 주기 기준을 반환, 영상 행은 파일명, 머리글 행은 그룹 이름
@@ -385,9 +320,10 @@ class VideoGroupProxyModel(QAbstractProxyModel):
         """
         filenames: list[str] = []
         label_of_header_row: dict[int, str] = {}
-        for row, (kind, payload) in enumerate(self._rows):
-            if kind == _HEADER_ROW:
-                label_of_header_row[row] = self._groups[payload].label
+        for row in range(self._row_state.row_count):
+            kind, payload = self._row_state.row_entry(row)
+            if kind == HEADER_ROW:
+                label_of_header_row[row] = self._row_state.group(payload).label
                 filenames.append("")
                 continue
             filenames.append(self._filename_of(payload))
@@ -398,58 +334,17 @@ class VideoGroupProxyModel(QAbstractProxyModel):
         ev = self._evaluation(source_row)
         return ev.video.filename if ev is not None else ""
 
-    def _apply_pending_collapsed(self) -> None:
-        """예약한 접힘 이름 중 지금 있는 그룹만 반영하고 남은 이름은 예약에 유지
-
-        - 시작 복원은 행이 일부만 도착한 재구성을 여러 번 거치므로, 첫 재구성에서 예약을 모두
-          버리면 뒤에 도착한 그룹의 접힘이 사라짐. 하나도 맞지 않으면 예약을 그대로 남겨 둠
-        """
-        pending = self._pending_collapsed
-        if pending is None:
-            return
-        existing = {group.label for group in self._groups}
-        matched = pending & existing
-        if not matched:
-            return
-        self._collapsed |= matched
-        self._pending_collapsed = pending - matched or None
-
     def _saved_mb(self, source_row: int) -> float:
         """소스 행 영상의 예상 절약 값, 평가가 없으면 0"""
         ev = self._evaluation(source_row)
         return ev.preview_delta_mb if ev is not None else 0.0
 
-    def _reindex(self) -> None:
-        """표시 행 목록에서 소스 행과 그룹 머리글 행의 위치를 다시 색인"""
-        self._display_rows = {}
-        self._header_rows = {}
-        for row, (kind, payload) in enumerate(self._rows):
-            if kind == _HEADER_ROW:
-                self._header_rows[payload] = row
-            else:
-                self._display_rows[payload] = row
-
     def _key_columns(self) -> frozenset[int]:
         """그룹 이름이 바뀔 수 있는 소스 열, 폴더 묶기는 파일명 열만 해당"""
-        column = parse_group_by_column(self._group_by)
+        column = parse_group_by_column(self._row_state.group_by)
         if column is None:
             return frozenset({VideoTableModel.COL_NAME})
         return frozenset({column})
-
-    def _expanded_rows(self) -> list[tuple[int, int]]:
-        """그룹 머리글과 펼쳐진 그룹의 영상 행을 표시 순서로 나열
-
-        - 그룹별 소스 행 목록을 그대로 이어 붙여 전체 행 수에 비례한 시간만 씀
-        """
-        rows: list[tuple[int, int]] = []
-        for group_index, group in enumerate(self._groups):
-            rows.append((_HEADER_ROW, group_index))
-            if group.label in self._collapsed:
-                continue
-            rows.extend(
-                (group_index, source_row) for source_row in self._rows_by_group[group_index]
-            )
-        return rows
 
     def _rebuild(self, *_args: Any) -> None:
         """행 구성을 다시 만들고 모델 초기화를 알림"""
@@ -504,7 +399,7 @@ class VideoGroupProxyModel(QAbstractProxyModel):
         - 바뀐 행의 그룹 이름만 다시 확인하고, 하나라도 달라지면 행 구성을 다시 만듦
         - 그룹 이름이 그대로면 바뀐 행의 합계만 더하고 빼고 그 그룹 머리글만 다시 그림
         """
-        if self._group_by == GROUP_BY_NONE:
+        if self._row_state.group_by == GROUP_BY_NONE:
             top = self.mapFromSource(QModelIndex(top_left))
             bottom = self.mapFromSource(QModelIndex(bottom_right))
             if not top.isValid() or not bottom.isValid():
@@ -537,7 +432,7 @@ class VideoGroupProxyModel(QAbstractProxyModel):
         rows = sorted(
             display_row
             for source_row in range(top_left.row(), bottom_right.row() + 1)
-            if (display_row := self._display_row_of_source(source_row)) is not None
+            if (display_row := self._row_state.display_row_of_source(source_row)) is not None
         )
         for first, last in contiguous_row_ranges(rows):
             top = self.index(first, top_left.column())
@@ -552,34 +447,24 @@ class VideoGroupProxyModel(QAbstractProxyModel):
         key_columns = self._key_columns()
         if not any(left_column <= col <= right_column for col in key_columns):
             return False
-        return any(
-            self._group_criteria(row) != self._group_keys[row] for row in range(top_row, bottom_row + 1)
-        )
+        labels = [self._group_criteria(row) for row in range(top_row, bottom_row + 1)]
+        return self._row_state.keys_changed(top_row, labels)
 
     def _apply_row_totals(self, top_row: int, bottom_row: int) -> None:
         """바뀐 행의 예상 절약 차이를 그룹 합계에 반영하고 그 그룹 머리글만 다시 그림"""
-        changed_groups: set[int] = set()
-        for row in range(top_row, bottom_row + 1):
-            saved = self._saved_mb(row)
-            previous = self._row_saved[row]
-            if saved == previous:
-                continue
-            self._row_saved[row] = saved
-            group_index = self._video_rows[row]
-            self._groups[group_index].saved_mb += saved - previous
-            changed_groups.add(group_index)
-        for group_index in changed_groups:
-            row = self._header_rows.get(group_index)
+        savings = [self._saved_mb(row) for row in range(top_row, bottom_row + 1)]
+        for group_index in self._row_state.apply_saved(top_row, savings):
+            row = self._row_state.header_row_of_group(group_index)
             if row is not None:
                 self.dataChanged.emit(self.index(row, 0), self.index(row, self.columnCount() - 1), [])
 
-    def _display_row_of_source(self, source_row: int) -> int | None:
-        """소스 행의 표시 행 번호, 그룹 머리글이거나 접힌 행이면 None"""
-        return self._display_rows.get(source_row)
-
     def span_signature(self) -> tuple[str, int, tuple[int, ...]]:
         """머리글 병합 결과를 결정하는 묶기 키, 열 수, 머리글 행 위치"""
-        return (self._group_by, self.columnCount(), tuple(sorted(self._header_rows.values())))
+        return (
+            self._row_state.group_by,
+            self.columnCount(),
+            self._row_state.header_row_positions(),
+        )
 
     def remember_span_signature(self, signature: tuple[str, int, tuple[int, ...]]) -> bool:
         """마지막으로 병합을 맞춘 서명과 같으면 True, 다르면 새로 기억하고 False"""
@@ -590,7 +475,7 @@ class VideoGroupProxyModel(QAbstractProxyModel):
 
     def is_group_row(self, row: int) -> bool:
         """표시 행이 그룹 머리글 행인지"""
-        return 0 <= row < len(self._rows) and self._rows[row][0] == _HEADER_ROW
+        return self._row_state.is_header_row(row)
 
     def is_group_index(self, index: QModelIndex) -> bool:
         """모델 인덱스가 그룹 머리글 행인지"""
@@ -598,51 +483,35 @@ class VideoGroupProxyModel(QAbstractProxyModel):
 
     def is_collapsed_row(self, row: int) -> bool:
         """표시 행이 접힌 그룹의 머리글인지"""
-        if not self.is_group_row(row):
-            return False
-        return self._groups[self._rows[row][1]].label in self._collapsed
+        return self._row_state.is_collapsed_row(row)
 
     def toggle_group(self, row: int) -> None:
         """그룹 머리글 행의 접힘 상태를 뒤집고 행 구성을 다시 만듦
 
+        - 접힘 집합을 초기화 전에 바꾸고 표시 행은 초기화 안에서 다시 계산
         - 사용자가 직접 접고 펴는 그룹만 바꾸고, 아직 행이 없어 적용하지 못한 다른 그룹의
           복원 예약은 그대로 두어 저장 목록에서 사라지지 않게 함
         """
-        if not self.is_group_row(row):
+        if not self._row_state.toggle_row(row):
             return
-        label = self._groups[self._rows[row][1]].label
-        if self._pending_collapsed is not None:
-            self._pending_collapsed.discard(label)
-        if label in self._collapsed:
-            self._collapsed.discard(label)
-        else:
-            self._collapsed.add(label)
         self.beginResetModel()
         try:
-            self._rows = self._expanded_rows()
-            self._reindex()
+            self._row_state.project()
         finally:
             self.endResetModel()
         self.collapsed_changed.emit()
 
     def expand_all_groups(self) -> None:
         """접힌 그룹을 모두 펼침"""
-        self._pending_collapsed = None
-        if not self._collapsed:
+        if not self._row_state.expand_all():
             return
-        self._collapsed.clear()
         self._rebuild()
         self.collapsed_changed.emit()
 
     def collapse_all_groups(self) -> None:
         """모든 그룹을 접어 머리글 행만 남김"""
-        self._pending_collapsed = None
-        if self._group_by == GROUP_BY_NONE:
+        if not self._row_state.collapse_all():
             return
-        labels = {group.label for group in self._groups}
-        if labels == self._collapsed:
-            return
-        self._collapsed = labels
         self._rebuild()
         self.collapsed_changed.emit()
 
@@ -650,7 +519,7 @@ class VideoGroupProxyModel(QAbstractProxyModel):
         """표시 행 수, 그룹 머리글과 펼쳐진 영상 행을 포함"""
         if parent.isValid():
             return 0
-        return len(self._rows)
+        return self._row_state.row_count
 
     def columnCount(self, parent: QModelIndex | QPersistentModelIndex = _EMPTY_INDEX) -> int:
         """원본 프록시와 같은 열 수"""
@@ -666,7 +535,9 @@ class VideoGroupProxyModel(QAbstractProxyModel):
         parent: QModelIndex | QPersistentModelIndex = _EMPTY_INDEX,
     ) -> QModelIndex:
         """단일 단계 목록의 표시 인덱스, 범위를 벗어나면 무효 인덱스"""
-        if parent.isValid() or not (0 <= row < len(self._rows)) or not (0 <= column < self.columnCount()):
+        if parent.isValid() or not (0 <= row < self._row_state.row_count) or not (
+            0 <= column < self.columnCount()
+        ):
             return _EMPTY_INDEX
         return self.createIndex(row, column)
 
@@ -678,10 +549,10 @@ class VideoGroupProxyModel(QAbstractProxyModel):
     def mapToSource(self, proxyIndex: QModelIndex | QPersistentModelIndex) -> QModelIndex:
         """표시 인덱스에 대응하는 원본 프록시 인덱스, 그룹 머리글은 무효 인덱스"""
         row = proxyIndex.row()
-        if not proxyIndex.isValid() or not (0 <= row < len(self._rows)):
+        if not proxyIndex.isValid() or not (0 <= row < self._row_state.row_count):
             return _EMPTY_INDEX
-        kind, payload = self._rows[row]
-        if kind == _HEADER_ROW:
+        kind, payload = self._row_state.row_entry(row)
+        if kind == HEADER_ROW:
             return _EMPTY_INDEX
         source = self.sourceModel()
         if source is None:
@@ -692,7 +563,7 @@ class VideoGroupProxyModel(QAbstractProxyModel):
         """원본 프록시 인덱스에 대응하는 표시 인덱스, 접힌 그룹의 영상 행은 무효 인덱스"""
         if not sourceIndex.isValid():
             return _EMPTY_INDEX
-        display_row = self._display_row_of_source(sourceIndex.row())
+        display_row = self._row_state.display_row_of_source(sourceIndex.row())
         if display_row is None:
             return _EMPTY_INDEX
         return self.index(display_row, sourceIndex.column())
@@ -710,10 +581,10 @@ class VideoGroupProxyModel(QAbstractProxyModel):
     ) -> Any:
         """그룹 머리글이면 합계 문구, 영상 행이면 원본 프록시 값을 전달"""
         row = index.row()
-        if not index.isValid() or not (0 <= row < len(self._rows)):
+        if not index.isValid() or not (0 <= row < self._row_state.row_count):
             return None
-        kind, payload = self._rows[row]
-        if kind == _HEADER_ROW:
+        kind, payload = self._row_state.row_entry(row)
+        if kind == HEADER_ROW:
             return self._header_data(payload, role)
         source = self.sourceModel()
         if source is None:
@@ -721,9 +592,9 @@ class VideoGroupProxyModel(QAbstractProxyModel):
         return source.data(source.index(payload, index.column()), role)
 
     def _header_data(self, group_index: int, role: int) -> Any:
-        if not 0 <= group_index < len(self._groups):
+        if not 0 <= group_index < self._row_state.group_count:
             return None
-        group = self._groups[group_index]
+        group = self._row_state.group(group_index)
         saved = format_size_mb(group.saved_mb, SAVED_DECIMALS, unit="auto")
         if role == Qt.ItemDataRole.DisplayRole:
             return HEADER_COUNT_TEMPLATE.format(label=group.label, count=group.count, saved=saved)
@@ -732,16 +603,16 @@ class VideoGroupProxyModel(QAbstractProxyModel):
         if role == GROUP_HEADER_ROLE:
             return True
         if role == GROUP_EXPANDED_ROLE:
-            return group.label not in self._collapsed
+            return self._row_state.is_expanded(group_index)
         return None
 
     def flags(self, index: QModelIndex | QPersistentModelIndex) -> Qt.ItemFlag:
         """그룹 머리글은 선택할 수 없게 하고 영상 행은 원본 플래그를 씀"""
         row = index.row()
-        if not index.isValid() or not (0 <= row < len(self._rows)):
+        if not index.isValid() or not (0 <= row < self._row_state.row_count):
             return Qt.ItemFlag.NoItemFlags
-        kind, payload = self._rows[row]
-        if kind == _HEADER_ROW:
+        kind, payload = self._row_state.row_entry(row)
+        if kind == HEADER_ROW:
             _ = payload
             return Qt.ItemFlag.ItemIsEnabled
         source = self.sourceModel()

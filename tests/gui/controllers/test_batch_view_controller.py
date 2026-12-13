@@ -20,6 +20,7 @@ from src.gui.constants import PRESET_ENCODE, PRESET_QUALITY
 from src.gui.controllers.batch_view_controller import BatchViewCoordinator, batch_summary_text
 from src.gui.main_window import MainWindow
 from src.gui.table.column_filters import ColumnFilterRule
+from src.gui.table.column_layout_state import capture_column_state
 from src.gui.table.table_model import VideoTableModel
 from src.gui.widgets.batch_view_banner import BANNER_TITLE_OBJECT_NAME, BANNER_TITLE_TEMPLATE, BatchViewBanner
 from src.service.analysis_store import AnalysisStore
@@ -314,6 +315,83 @@ class BatchViewCoordinatorTests(GuiTestCase):
         self.assertEqual(self.window._session.state.ui.filters.columns, {})
         self.assertFalse(self.window.table_view.filter_header.isSortIndicatorShown())
         self.assertTrue(self.window.filter_bar.is_compact())
+
+
+    def test_temporary_column_commands_do_not_touch_undo_or_saved_layout(self) -> None:
+        """임시 보기의 프리셋, 크기 맞춤, 헤더 편집이 되돌리기 기록과 저장 열 배치를 건드리지 않는지 검증"""
+        self._prepare_ordinary_view()
+        history = self.window.shortcuts._history
+        # - 다시 실행 스택에 남길 단계 하나를 만들고 되돌림
+        self.window.table_display.fit_all()
+        self.window.shortcuts.trigger_undo()
+        self.assertEqual(history.redo_count, 1)
+        undo_count = history.undo_count
+        normal_layout = capture_column_state(self.window.table_view)
+        saved_header_state = self.window._session.state.ui.layout.table_header_state
+
+        self.coordinator.show(self.book)
+        self.window.table_display.apply_preset(PRESET_ENCODE)
+        self.window.table_display.fit_all()
+        header = self.window.table_view.filter_header
+        header.layout_edit_started.emit()
+        self.window.table_view.setColumnWidth(VideoTableModel.COL_NAME, 523)
+        header.layout_edit_finished.emit()
+        temporary_layout = capture_column_state(self.window.table_view)
+        self.coordinator.restore()
+
+        self.assertEqual(history.undo_count, undo_count)
+        self.assertEqual(history.redo_count, 1)
+        self.assertEqual(capture_column_state(self.window.table_view), normal_layout)
+        self.assertEqual(
+            self.window._session.state.ui.layout.table_header_state, saved_header_state
+        )
+
+        # - 남아 있던 다시 실행 단계는 임시 보기의 열 배치가 아니라 그 단계의 배치를 복원
+        self.window.shortcuts.trigger_redo()
+        self.assertNotEqual(
+            self.window._session.state.ui.layout.table_header_state, temporary_layout
+        )
+        self.assertEqual(
+            self.window._session.state.ui.layout.table_header_state,
+            capture_column_state(self.window.table_view),
+        )
+
+    def test_set_view_override_suppresses_column_history(self) -> None:
+        """임시 보기 잠금을 직접 켠 동안 열 변경이 기록되지 않는지 검증"""
+        self._prepare_ordinary_view()
+        history = self.window.shortcuts._history
+        undo_count = history.undo_count
+        redo_count = history.redo_count
+        saved_header_state = self.window._session.state.ui.layout.table_header_state
+
+        self.window._session.set_view_override(True)
+        try:
+            self.window.table_display.apply_preset(PRESET_ENCODE)
+            self.window.table_display.fit_all()
+            self.window.table_display.set_column_visible(VideoTableModel.COL_CODEC, False)
+        finally:
+            self.window._session.set_view_override(False)
+
+        self.assertEqual(history.undo_count, undo_count)
+        self.assertEqual(history.redo_count, redo_count)
+        self.assertEqual(
+            self.window._session.state.ui.layout.table_header_state, saved_header_state
+        )
+
+    def test_compact_toggle_in_temporary_view_updates_the_menu_without_saving(self) -> None:
+        """임시 보기의 좁게 보기 토글이 화면과 메뉴만 맞추고 저장 값은 두는지 검증"""
+        saved_compact = self.window._session.state.ui.compact_table
+        self.coordinator.show(self.book)
+
+        self.window.table_display.set_compact(not saved_compact)
+
+        self.assertEqual(self.window.filter_bar.is_compact(), not saved_compact)
+        self.assertEqual(self.window.menu.act_compact_table.isChecked(), not saved_compact)
+
+        self.coordinator.restore()
+
+        self.assertEqual(self.window._session.state.ui.compact_table, saved_compact)
+        self.assertEqual(self.window.menu.act_compact_table.isChecked(), saved_compact)
 
 
 if __name__ == "__main__":

@@ -220,6 +220,7 @@ class MainWindow(QMainWindow):
             self.table_view,
             capture_state=lambda: self.shortcuts.capture(columns=True),
             record_change=lambda label, before: self.shortcuts.record_change(label, before),
+            is_suspended=lambda: self._session.view_override_active,
         )
         restore_window_ui_state(self, self._app_state.ui.layout, self.table_view)
         self.table_display = attach_table_display(

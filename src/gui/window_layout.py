@@ -599,10 +599,14 @@ class TableDisplayCoordinator:
         self._persist_display_state()
 
     def set_compact(self, enabled: bool) -> None:
-        """좁게 보기를 표와 버튼, 메뉴에 반영하고 설정에 저장"""
+        """좁게 보기를 표와 버튼, 메뉴에 반영하고 설정에 저장
+
+        - 임시 보기 중에는 화면만 바꾸고, 프리셋 라벨과 보기 메뉴 체크는 그대로 맞춤
+        """
         apply_compact_mode(self._table_view, enabled)
         self._filter_bar.set_compact(enabled)
         if self._temporary_view():
+            self.sync_preset()
             return
         self._ui.compact_table = bool(enabled)
         self.sync_preset()

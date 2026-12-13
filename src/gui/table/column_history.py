@@ -43,6 +43,7 @@ class ColumnHistoryRecorder:
 
     - 헤더 마우스 조작은 누름 시점의 열 상태를 보관했다가 뗄 때 전후를 비교해 기록
     - 변화가 없는 조작(정렬 클릭 등)은 기록 단계에서 걸러짐
+    - 임시 보기 중에는 화면만 바꾸고 기록하지 않아 임시 열 배치가 평소 저장 배치를 덮지 않게 함
     """
 
     def __init__(
@@ -50,29 +51,40 @@ class ColumnHistoryRecorder:
         table_view: VideoTableView,
         capture_state: Callable[[], UndoableSnapshot],
         record_change: Callable[[str, UndoableSnapshot], None],
+        is_suspended: Callable[[], bool] | None = None,
     ) -> None:
         self._table_view = table_view
         self._capture_state = capture_state
         self._record_change = record_change
+        # - 임시 보기 판정. 넘기지 않으면 항상 기록함
+        self._is_suspended = is_suspended or (lambda: False)
         self._pending: UndoableSnapshot | None = None
         header = table_view.filter_header
         header.layout_edit_started.connect(self._begin_edit)
         header.layout_edit_finished.connect(self._finish_edit)
 
     def run_command(self, label: str, action: Callable[[], None]) -> None:
-        """메뉴 명령처럼 한 번에 끝나는 열 변경을 실행하고 지정한 라벨로 기록"""
+        """메뉴 명령처럼 한 번에 끝나는 열 변경을 실행하고 지정한 라벨로 기록
+
+        - 임시 보기 중에는 화면에만 적용하고 되돌리기 기록과 다시 실행 스택을 건드리지 않음
+        """
+        if self._is_suspended():
+            action()
+            return
         before = self._capture_state()
         action()
         self._record_change(label, before)
 
     def _begin_edit(self) -> None:
+        if self._is_suspended():
+            return
         # - 이미 진행 중인 편집이 있으면 가장 이른 시점을 전 상태로 유지
         if self._pending is None:
             self._pending = self._capture_state()
 
     def _finish_edit(self) -> None:
         before, self._pending = self._pending, None
-        if before is None:
+        if before is None or self._is_suspended():
             return
         label = describe_column_change(
             before.column_layout, capture_column_state(self._table_view)

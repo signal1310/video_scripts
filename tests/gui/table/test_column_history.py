@@ -112,5 +112,47 @@ class ColumnHistoryRecorderTests(unittest.TestCase):
         self.assertEqual(self.recorded[0][1].column_layout, earliest)
 
 
+class SuspendedColumnHistoryRecorderTests(unittest.TestCase):
+    """임시 보기처럼 기록을 멈춘 동안 화면만 바뀌고 기록이 남지 않는지 검증"""
+
+    def setUp(self) -> None:
+        self.view = VideoTableView()
+        self.addCleanup(self.view.close)
+        self.suspended = [True]
+        self.recorded: list[tuple[str, UndoableSnapshot]] = []
+        self.recorder = ColumnHistoryRecorder(
+            self.view,
+            lambda: _snapshot(capture_column_state(self.view)),
+            lambda label, before: self.recorded.append((label, before)),
+            is_suspended=lambda: self.suspended[0],
+        )
+
+    def test_run_command_applies_without_recording(self) -> None:
+        """기록을 멈춘 동안 메뉴 명령은 화면에만 적용되고 기록을 남기지 않음"""
+        calls: list[str] = []
+        self.recorder.run_command(COLUMN_RESET_HISTORY_LABEL, lambda: calls.append("run"))
+        self.assertEqual(calls, ["run"])
+        self.assertEqual(self.recorded, [])
+
+    def test_header_edit_applies_without_recording(self) -> None:
+        """기록을 멈춘 동안 헤더 편집은 화면에만 적용되고 기록을 남기지 않음"""
+        header = self.view.filter_header
+        header.layout_edit_started.emit()
+        self.view.setColumnHidden(VideoTableModel.COL_CODEC, True)
+        header.layout_edit_finished.emit()
+        self.assertTrue(self.view.isColumnHidden(VideoTableModel.COL_CODEC))
+        self.assertEqual(self.recorded, [])
+
+    def test_recording_resumes_after_suspension(self) -> None:
+        """기록 재개 뒤 편집은 다시 한 단계로 남음"""
+        self.suspended[0] = False
+        header = self.view.filter_header
+        header.layout_edit_started.emit()
+        self.view.setColumnHidden(VideoTableModel.COL_CODEC, True)
+        header.layout_edit_finished.emit()
+        self.assertEqual(len(self.recorded), 1)
+        self.assertEqual(self.recorded[0][0], COLUMN_VISIBILITY_HISTORY_LABEL)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

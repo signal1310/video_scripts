@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import pathlib
 import tempfile
@@ -12,7 +14,9 @@ from scripts.verify_module_size import (
     ExemptEntry,
     check_sizes,
     collect_module_sizes,
+    find_fragment_warnings,
     load_exceptions,
+    main,
     ratchet_frozen,
     write_exceptions,
 )
@@ -111,6 +115,118 @@ class TestModuleSize(unittest.TestCase):
     def test_repository_modules_respect_limits_and_exceptions(self) -> None:
         report = check_sizes(collect_module_sizes(_REPO_ROOT), load_exceptions(_REPO_ROOT))
         self.assertEqual(report.failures, [], EXCEPTIONS_REL_PATH)
+
+
+class TestFragmentWarnings(unittest.TestCase):
+    """src/ 호출자 그래프 기반 미세 파편/미참조 소프트 경고 테스트"""
+
+    def _write(self, root: pathlib.Path, rel: str, text: str) -> None:
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def _warnings(self, root: pathlib.Path, *entry: str) -> list[str]:
+        return find_fragment_warnings(root, Exceptions(), entry_modules=tuple(entry))
+
+    def test_absolute_import_counts_single_caller_fragment(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write(root, "src/target.py", "VALUE = 1\n")
+            self._write(root, "src/consumer.py", "import src.target\n")
+            warnings = self._warnings(root)
+            self.assertTrue(any("src/target.py" in w and "1곳" in w for w in warnings), warnings)
+
+    def test_relative_import_counts_caller(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write(root, "src/pkg/__init__.py", "")
+            self._write(root, "src/pkg/target.py", "VALUE = 1\n")
+            self._write(root, "src/pkg/consumer.py", "from . import target\n")
+            warnings = self._warnings(root)
+            self.assertTrue(any("src/pkg/target.py" in w and "1곳" in w for w in warnings), warnings)
+
+    def test_from_package_import_submodule_counts_submodule(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write(root, "src/pkg/__init__.py", "")
+            self._write(root, "src/pkg/sub.py", "VALUE = 1\n")
+            self._write(root, "src/consumer.py", "from src.pkg import sub\n")
+            warnings = self._warnings(root)
+            self.assertTrue(any("src/pkg/sub.py" in w and "1곳" in w for w in warnings), warnings)
+
+    def test_zero_caller_reported_regardless_of_size(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write(root, "src/small.py", "VALUE = 1\n")
+            self._write(root, "src/big.py", "VALUE = 1\n" * 200)
+            warnings = self._warnings(root)
+            self.assertTrue(any("src/small.py" in w and "0곳" in w for w in warnings), warnings)
+            self.assertTrue(any("src/big.py" in w and "0곳" in w for w in warnings), warnings)
+
+    def test_reexported_symbol_is_not_counted_as_init_caller(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            # - 패키지 __init__이 재수출만 하고 아무도 쓰지 않으면 정의 모듈은 미참조
+            self._write(root, "src/pkg/__init__.py", "from .impl import VALUE\n")
+            self._write(root, "src/pkg/impl.py", "VALUE = 1\n")
+            warnings = self._warnings(root)
+            self.assertTrue(any("src/pkg/impl.py" in w and "0곳" in w for w in warnings), warnings)
+
+    def test_symbol_imported_through_package_counts_consumers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write(root, "src/pkg/__init__.py", "from .impl import VALUE\n")
+            self._write(root, "src/pkg/impl.py", "VALUE = 1\n")
+            self._write(root, "src/a.py", "from src.pkg import VALUE\n")
+            self._write(root, "src/b.py", "from src.pkg import VALUE\n")
+            warnings = self._warnings(root)
+            self.assertFalse(any("src/pkg/impl.py" in w for w in warnings), warnings)
+
+    def test_reexport_hops_resolve_to_defining_module(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            # - 두 단계 재수출(pkg -> sub -> impl)을 정의 모듈까지 따라감
+            self._write(root, "src/pkg/__init__.py", "from .sub import VALUE\n")
+            self._write(root, "src/pkg/sub/__init__.py", "from .impl import VALUE\n")
+            self._write(root, "src/pkg/sub/impl.py", "VALUE = 1\n")
+            self._write(root, "src/a.py", "from src.pkg import VALUE\n")
+            self._write(root, "src/b.py", "from src.pkg import VALUE\n")
+            warnings = self._warnings(root)
+            self.assertFalse(any("src/pkg/sub/impl.py" in w for w in warnings), warnings)
+
+    def test_single_caller_above_fragment_limit_is_not_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write(root, "src/big_target.py", "VALUE = 1\n" * 100)
+            self._write(root, "src/consumer.py", "import src.big_target\n")
+            warnings = self._warnings(root)
+            self.assertFalse(any("src/big_target.py" in w for w in warnings), warnings)
+
+    def test_exclusions_skip_init_main_entry_and_exempt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write(root, "src/__init__.py", "")
+            self._write(root, "src/pkg/__main__.py", "VALUE = 1\n")
+            self._write(root, "src/app_entry.py", "VALUE = 1\n")
+            self._write(root, "src/exempted.py", "VALUE = 1\n")
+            warnings = find_fragment_warnings(
+                root,
+                Exceptions(exempt={"src/exempted.py": _exempt(1)}),
+                entry_modules=("src/app_entry.py",),
+            )
+            joined = "\n".join(warnings)
+            for excluded in ("src/__init__.py", "src/pkg/__main__.py", "src/app_entry.py", "src/exempted.py"):
+                self.assertNotIn(excluded, joined)
+
+    def test_main_exit_code_zero_with_fragment_warnings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write(root, "src/only.py", "VALUE = 1\n")
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                exit_code = main([], repo_root=root)
+            self.assertEqual(exit_code, 0)
+            self.assertIn("module-fragment WARN", buffer.getvalue())
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import pathlib
 import sys
@@ -22,6 +23,11 @@ EXCEPTIONS_REL_PATH: str = "scripts/module_size_exceptions.json"
 FROZEN_KEY: str = "frozen"
 EXEMPT_KEY: str = "exempt"
 JSON_INDENT: int = 2
+FRAGMENT_SOFT_LINE_LIMIT: int = 80
+FRAGMENT_MAX_CALLERS: int = 1
+SRC_DIR: str = "src"
+# - 실행 명령(`python -m src`, `python -m src.gui`)이 직접 시작하는 모듈. 호출자 0곳이어도 미참조로 보지 않음
+ENTRY_MODULES: tuple[str, ...] = ("src/__main__.py", "src/gui/__main__.py")
 
 
 @dataclass(frozen=True)
@@ -149,6 +155,174 @@ def check_sizes(sizes: dict[str, int], exceptions: Exceptions) -> SizeReport:
     return SizeReport(failures=failures, warnings=warnings, stale=stale)
 
 
+def _split_module_relative(rel_path: str) -> tuple[str, bool]:
+    """`src/a/b.py` 상대 경로를 점 모듈 이름과 패키지 여부로 분해"""
+    parts = rel_path[: -len(".py")].split("/")
+    if parts[-1] == "__init__":
+        return ".".join(parts[:-1]), True
+    return ".".join(parts), False
+
+
+def _iter_src_modules(repo_root: pathlib.Path) -> list[tuple[str, bool, str, pathlib.Path]]:
+    """`src/` 아래 `.py` 모듈을 (점 이름, 패키지 여부, 상대 경로, 경로)로 정렬해 반환"""
+    modules: list[tuple[str, bool, str, pathlib.Path]] = []
+    src_root = repo_root / SRC_DIR
+    if not src_root.is_dir():
+        return modules
+    for file_path in sorted(src_root.rglob("*.py")):
+        if "__pycache__" in file_path.parts:
+            continue
+        rel_path = file_path.relative_to(repo_root).as_posix()
+        dotted, is_package = _split_module_relative(rel_path)
+        modules.append((dotted, is_package, rel_path, file_path))
+    return modules
+
+
+def _package_of(dotted: str, is_package: bool) -> str:
+    """모듈의 소속 패키지 점 이름(패키지 자신이면 자기 이름)"""
+    if is_package:
+        return dotted
+    return dotted.rsplit(".", 1)[0] if "." in dotted else ""
+
+
+def _resolve_from_base(importer: str, is_package: bool, node: ast.ImportFrom) -> str | None:
+    """`from ...` 구문의 기준 모듈을 절대/상대 임포트 규칙으로 해석"""
+    if node.level == 0:
+        return node.module
+    package = _package_of(importer, is_package)
+    parts = package.split(".") if package else []
+    levels_up = node.level - 1
+    if levels_up > 0:
+        parts = parts[: max(len(parts) - levels_up, 0)]
+    if node.module:
+        parts = parts + node.module.split(".")
+    return ".".join(parts) if parts else None
+
+
+def _import_targets(importer: str, is_package: bool, node: ast.AST) -> list[str]:
+    """한 임포트 구문이 가리키는 점 모듈 이름 목록(`from pkg import sub`는 sub도 포함)"""
+    targets: list[str] = []
+    if isinstance(node, ast.Import):
+        targets.extend(alias.name for alias in node.names)
+    elif isinstance(node, ast.ImportFrom):
+        base = _resolve_from_base(importer, is_package, node)
+        if base is None:
+            return targets
+        targets.append(base)
+        targets.extend(f"{base}.{alias.name}" for alias in node.names if alias.name != "*")
+    return targets
+
+
+def _is_init_module(rel_path: str) -> bool:
+    """상대 경로가 패키지 `__init__.py`인지 판정"""
+    return pathlib.PurePosixPath(rel_path).name == "__init__.py"
+
+
+def _collect_reexports(
+    modules: list[tuple[str, bool, str, pathlib.Path]],
+    registry: dict[str, str],
+) -> dict[tuple[str, str], str]:
+    """패키지 `__init__.py`가 재수출하는 심볼을 정의 모듈 점 이름으로 해석
+
+    - `from pkg import Symbol`을 `Symbol`을 실제 정의한 모듈의 호출로 셈하기 위한 표
+    - 재수출이 여러 단계면 정의 모듈까지 따라감
+    """
+    direct: dict[tuple[str, str], str] = {}
+    for dotted, is_package, _rel_path, file_path in modules:
+        if not is_package:
+            continue
+        try:
+            tree = ast.parse(file_path.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ImportFrom):
+                continue
+            base = _resolve_from_base(dotted, True, node)
+            if base is None:
+                continue
+            for alias in node.names:
+                if alias.name == "*":
+                    continue
+                # - 서브모듈 임포트는 심볼 재수출이 아니라 그 모듈 자체의 호출로 처리됨
+                if f"{base}.{alias.name}" in registry:
+                    continue
+                direct[(dotted, alias.name)] = base
+
+    resolved: dict[tuple[str, str], str] = {}
+    for key, base in direct.items():
+        attr = key[1]
+        current = base
+        seen: set[str] = set()
+        while (current, attr) in direct and current not in seen:
+            seen.add(current)
+            current = direct[(current, attr)]
+        resolved[key] = current
+    return resolved
+
+
+def collect_src_importers(repo_root: pathlib.Path) -> dict[str, set[str]]:
+    """`src/` 모듈별로 그 모듈을 임포트하는 다른 `src/` 모듈 상대 경로 집합을 수집
+
+    - `__init__.py`는 호출자로 세지 않고, 패키지를 통한 심볼 임포트는 정의 모듈의 호출로 귀속
+    """
+    modules = _iter_src_modules(repo_root)
+    registry = {dotted: rel_path for dotted, _is_package, rel_path, _path in modules}
+    packages = {dotted for dotted, is_package, _rel, _path in modules if is_package}
+    reexports = _collect_reexports(modules, registry)
+    importers: dict[str, set[str]] = {}
+    for dotted, is_package, rel_path, file_path in modules:
+        if _is_init_module(rel_path):
+            continue
+        try:
+            tree = ast.parse(file_path.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                continue
+            targets = list(_import_targets(dotted, is_package, node))
+            if isinstance(node, ast.ImportFrom):
+                base = _resolve_from_base(dotted, is_package, node)
+                if base in packages:
+                    for alias in node.names:
+                        if alias.name == "*":
+                            continue
+                        defining = reexports.get((base, alias.name))
+                        if defining is not None:
+                            targets.append(defining)
+            for target_dotted in targets:
+                target_rel = registry.get(target_dotted)
+                if target_rel is None or target_rel == rel_path or _is_init_module(target_rel):
+                    continue
+                importers.setdefault(target_rel, set()).add(rel_path)
+    return importers
+
+
+def find_fragment_warnings(
+    repo_root: pathlib.Path,
+    exceptions: Exceptions,
+    entry_modules: tuple[str, ...] = ENTRY_MODULES,
+) -> list[str]:
+    """80줄 미만 단일 호출자와 호출자 0곳 모듈을 미세 파편/미참조 후보로 보고"""
+    importers = collect_src_importers(repo_root)
+    exempt_paths = set(exceptions.exempt)
+    entry_paths = set(entry_modules)
+    warnings: list[str] = []
+    for _dotted, _is_package, rel_path, file_path in _iter_src_modules(repo_root):
+        if pathlib.PurePosixPath(rel_path).name in ("__init__.py", "__main__.py"):
+            continue
+        if rel_path in entry_paths or rel_path in exempt_paths:
+            continue
+        lines = count_lines(file_path)
+        callers = len(importers.get(rel_path, set()))
+        if callers == 0:
+            warnings.append(f"{rel_path}: {lines}줄 (src/ 내 호출자 0곳, 미참조 모듈 후보)")
+        elif callers <= FRAGMENT_MAX_CALLERS and lines < FRAGMENT_SOFT_LINE_LIMIT:
+            warnings.append(f"{rel_path}: {lines}줄 (src/ 내 호출자 {callers}곳, 미세 파편 후보)")
+    return sorted(warnings)
+
+
 def ratchet_frozen(sizes: dict[str, int], frozen: dict[str, int]) -> dict[str, int]:
     """동결 기준선을 현재 줄 수 이하로만 낮추고, 파일이 사라진 항목만 제거"""
     return {path: min(cap, sizes[path]) for path, cap in frozen.items() if path in sizes}
@@ -167,7 +341,7 @@ def write_exceptions(repo_root: pathlib.Path, exceptions: Exceptions) -> None:
     (repo_root / EXCEPTIONS_REL_PATH).write_text(text, encoding="utf-8", newline="\n")
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, repo_root: pathlib.Path | None = None) -> int:
     """CLI 진입점: 모듈 줄 수 상한을 점검하고 필요 시 동결 기준선을 하향"""
     parser = argparse.ArgumentParser(description="모듈 줄 수 상한과 예외 파일을 점검합니다.")
     parser.add_argument(
@@ -177,7 +351,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    repo_root = pathlib.Path(__file__).resolve().parent.parent
+    if repo_root is None:
+        repo_root = pathlib.Path(__file__).resolve().parent.parent
     sizes = collect_module_sizes(repo_root)
     exceptions = load_exceptions(repo_root)
 
@@ -189,8 +364,11 @@ def main(argv: list[str] | None = None) -> int:
         write_exceptions(repo_root, exceptions)
 
     report = check_sizes(sizes, exceptions)
+    fragment_warnings = find_fragment_warnings(repo_root, exceptions)
     for line in report.warnings:
         print(f"[module-size WARN] {line}")
+    for line in fragment_warnings:
+        print(f"[module-fragment WARN] {line}")
     for line in report.stale:
         print(f"[module-size INFO] {line}")
     for line in report.failures:
@@ -200,6 +378,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print(
         f"[module-size] OK ({len(sizes)} files, 소프트 초과 보고 {len(report.warnings)}건, "
+        f"미세 파편/미참조 보고 {len(fragment_warnings)}건, "
         f"화이트리스트 {len(exceptions.exempt)}건, 동결 {len(exceptions.frozen)}건)"
     )
     return 0

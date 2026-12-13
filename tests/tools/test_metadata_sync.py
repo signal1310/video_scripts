@@ -95,6 +95,105 @@ def _resolves_to_module(dotted: str) -> bool:
     return False
 
 
+_PLANS_DIR = _REPO_ROOT / "docs" / "plans"
+_INDEX_PATH = _PLANS_DIR / "INDEX.md"
+_APPLIED_SCOPE_HEADER = "적용 범위"
+
+
+def _split_table_row(line: str) -> list[str]:
+    """`| a | b |` 표 한 줄을 셀 목록으로 분해"""
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def _first_backtick_value(text: str) -> str | None:
+    """문자열에서 첫 번째 백틱 값을 추출"""
+    match = re.search(r"`([^`]+)`", text)
+    return match.group(1) if match else None
+
+
+def _plan_folders() -> set[str]:
+    """`docs/plans`와 `docs/plans/done` 아래 모든 `PLAN.md`의 상대 경로"""
+    folders: set[str] = {
+        plan_file.relative_to(_PLANS_DIR).as_posix()
+        for plan_file in _PLANS_DIR.glob("*/PLAN.md")
+    }
+    folders.update(
+        plan_file.relative_to(_PLANS_DIR).as_posix()
+        for plan_file in (_PLANS_DIR / "done").glob("*/PLAN.md")
+    )
+    return folders
+
+
+def _index_plan_rows(index_text: str | None = None) -> list[tuple[str, str | None, list[str]]]:
+    """INDEX.md 처리 순서 표의 (PLAN.md 상대 경로, 상태 값, 적용 범위 글롭) 목록"""
+    rows: list[tuple[str, str | None, list[str]]] = []
+    header: list[str] = []
+    data_lines: list[str] = []
+    scope_idx: int | None = None
+    if index_text is None:
+        index_text = _INDEX_PATH.read_text(encoding="utf-8")
+    lines = index_text.splitlines()
+    for index, line in enumerate(lines):
+        if line.strip().startswith("|") and _APPLIED_SCOPE_HEADER in line:
+            header = _split_table_row(line)
+            if _APPLIED_SCOPE_HEADER in header:
+                scope_idx = header.index(_APPLIED_SCOPE_HEADER)
+                data_lines = lines[index + 2 :]
+                break
+    if scope_idx is None:
+        return rows
+    for line in data_lines:
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            break
+        cells = _split_table_row(stripped)
+        if len(cells) != len(header):
+            # - 열 수가 다른 행을 조용히 건너뛰면 검사가 비게 되므로 실패로 드러냄
+            raise ValueError(f"INDEX.md 적용 범위 표 행의 열 수 불일치: {stripped}")
+        plan_rel: str | None = None
+        link_idx: int | None = None
+        for cell_index, cell in enumerate(cells):
+            match = re.search(r"\[[^\]]+\]\(([^)]*PLAN\.md)\)", cell)
+            if match:
+                plan_rel = match.group(1)
+                link_idx = cell_index
+                break
+        if plan_rel is None or link_idx is None:
+            continue
+        status = (
+            _first_backtick_value(cells[link_idx + 1]) if link_idx + 1 < len(cells) else None
+        )
+        globs = re.findall(r"`([^`]+)`", cells[scope_idx])
+        rows.append((plan_rel, status, globs))
+    return rows
+
+
+def _index_plan_links() -> list[tuple[str, str | None]]:
+    """INDEX.md 모든 표 행의 (PLAN.md 상대 경로, 바로 뒤 셀 상태 값) 목록"""
+    links: list[tuple[str, str | None]] = []
+    for line in _INDEX_PATH.read_text(encoding="utf-8").splitlines():
+        if not line.strip().startswith("|"):
+            continue
+        cells = _split_table_row(line)
+        for cell_index, cell in enumerate(cells):
+            match = re.search(r"\[[^\]]+\]\(([^)]*PLAN\.md)\)", cell)
+            if match:
+                status = (
+                    _first_backtick_value(cells[cell_index + 1]) if cell_index + 1 < len(cells) else None
+                )
+                links.append((match.group(1), status))
+                break
+    return links
+
+
+def _glob_matches_existing(pattern: str) -> bool:
+    """적용 범위 경로/글롭이 저장소에 하나 이상 존재하는지 판정"""
+    try:
+        return next(iter(_REPO_ROOT.glob(pattern)), None) is not None
+    except (ValueError, NotImplementedError):
+        return False
+
+
 class TestMetadataSync(unittest.TestCase):
     """문서, 메타파일, IDE 설정과 실제 코드베이스 간 일관성을 자동 검증"""
 
@@ -428,6 +527,56 @@ class TestMetadataSync(unittest.TestCase):
                     offenders.append(f"{md_path.relative_to(_REPO_ROOT).as_posix()}:{line_no} (표 공백 패딩)")
 
         self.assertEqual(offenders, [], "Markdown 표에 불필요한 정렬 패딩이 있음")
+
+
+    # - PLAN.md 뼈대(0~8절) 절 이름 검사는 넣지 않음: TEMPLATE.md가 뼈대 이전 계획의 머리말 대응을
+    #   허용하고, 기존 계획(encode-history, encode-eta-accuracy)이 0~8절 고정을 따르지 않아 현재 데이터에서 성립하지 않음
+    def test_index_plan_folders_and_links_match(self) -> None:
+        """INDEX.md 표의 계획 링크와 docs/plans의 PLAN.md 폴더가 양방향으로 일치하는지 검증"""
+        plan_files = _plan_folders()
+        linked = {plan_rel for plan_rel, _status in _index_plan_links()}
+        self.assertEqual(plan_files - linked, set(), "INDEX.md에 없는 계획 폴더")
+        self.assertEqual(linked - plan_files, set(), "INDEX.md가 가리키는 PLAN.md가 없음")
+
+    def test_index_status_matches_plan_header(self) -> None:
+        """INDEX.md 상태 값이 각 PLAN.md 머리말 상태와 일치하는지 검증"""
+        for plan_rel, index_status in _index_plan_links():
+            with self.subTest(plan=plan_rel):
+                self.assertIsNotNone(index_status, f"INDEX.md 상태 값 누락: {plan_rel}")
+                plan_text = (_PLANS_DIR / plan_rel).read_text(encoding="utf-8")
+                # - 상태는 첫 `## ` 절 앞의 머리말 블록에서만 찾아 본문 오검출을 막음
+                header_block = re.split(r"(?m)^## ", plan_text, maxsplit=1)[0]
+                header_match = re.search(r"상태\s*`([^`]+)`", header_block)
+                if header_match is not None:
+                    self.assertEqual(index_status, header_match.group(1), plan_rel)
+                else:
+                    # - 뼈대 이전 완료 계획은 백틱 상태 값 없이 완료 문구만 있음
+                    self.assertTrue(plan_rel.startswith("done/"), f"{plan_rel}: PLAN.md 머리말 상태 값 없음")
+                    self.assertEqual(index_status, "done", plan_rel)
+
+    def test_index_applied_scope_paths_exist(self) -> None:
+        """INDEX.md 적용 범위 열의 구체 경로와 글롭이 하나 이상 존재하는지 검증"""
+        rows = _index_plan_rows()
+        self.assertTrue(rows, "INDEX.md 적용 범위 표 행을 찾지 못함")
+        missing: list[str] = []
+        for plan_rel, status, globs in rows:
+            if status != "idea":
+                self.assertTrue(globs, f"{plan_rel}: 상태가 idea가 아니면 적용 범위 글롭이 필요함")
+            for pattern in globs:
+                if not _glob_matches_existing(pattern):
+                    missing.append(f"{plan_rel}: {pattern}")
+        self.assertEqual(missing, [], "INDEX.md 적용 범위 경로가 저장소에 없음")
+
+    def test_index_applied_scope_row_with_wrong_column_count_raises(self) -> None:
+        """INDEX 적용 범위 표의 열 수가 맞지 않는 행은 건너뛰지 않고 실패하는지 검증"""
+        broken = (
+            "| 순서 | 계획 | 상태 | 선행 계획 | 적용 범위 |\n"
+            "|---|---|---|---|---|\n"
+            "| 1 | [alpha](alpha/PLAN.md) | `running` | - | `src/**` |\n"
+            "| 2 | [beta](beta/PLAN.md) | `running` |\n"
+        )
+        with self.assertRaises(ValueError):
+            _index_plan_rows(broken)
 
 
 if __name__ == "__main__":

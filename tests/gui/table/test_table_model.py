@@ -17,7 +17,7 @@ from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
 from src.core.config import ClassifierConfig
 from src.core.encode.encode_batch_book import EncodeBatchBook
 from src.core.encode.encode_state import EncodeState
-from src.core.models import ActiveFrame
+from src.core.models import ActiveFrame, VideoEvaluation
 from src.core.smart_action import SmartAction
 from src.core.workspace_paths import resolve_source_filepath
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
@@ -33,6 +33,8 @@ from src.gui.table.frame_analysis_columns import (
     crop_review_tooltip,
 )
 from src.gui.table.table_cell_tooltips import ratio_cell_tip
+from src.gui.table.table_columns import COL_DEF_MAP, TableColumnDef
+from src.gui.table.table_display_values import comparable_sort_key
 from src.gui.table.table_model import VideoTableModel
 from src.gui.theme import ThemeManager
 from src.service.encode.encode_preview import PlannedCommand
@@ -49,6 +51,21 @@ _FONT = int(Qt.ItemDataRole.FontRole)
 _BACKGROUND = int(Qt.ItemDataRole.BackgroundRole)
 _DECORATION = int(Qt.ItemDataRole.DecorationRole)
 _ACCESSIBLE = int(Qt.ItemDataRole.AccessibleTextRole)
+
+
+def _counting_column(col: int, calls: list[int]) -> TableColumnDef:
+    """정렬 값을 계산할 때마다 calls를 늘리는 지정 열 정의 사본
+
+    - 값은 원래 열 정의의 정렬 값(없으면 필터 값)과 같고, 호출 횟수만 센다
+    """
+    original = COL_DEF_MAP[col]
+
+    def counting_sort_value(ev: VideoEvaluation) -> Any:
+        calls[0] += 1
+        return original.sort_value(ev) if original.sort_value is not None else original.filter_value(ev)
+
+    return replace(original, sort_value=counting_sort_value)
+
 
 
 class EncodeStateColumnModelTests(unittest.TestCase):
@@ -823,6 +840,7 @@ class EncodeLabelCacheTests(unittest.TestCase):
     )
     _ROW_COUNT = 12
     _COL_COUNT = 20
+    _RESULT_COLUMNS: tuple[int, ...] = (*range(_COL_COUNT), VideoTableModel.COL_ENCODE_STATE)
 
     def setUp(self) -> None:
         self.model = VideoTableModel()
@@ -832,12 +850,13 @@ class EncodeLabelCacheTests(unittest.TestCase):
             root_dir=_ROOT,
         )
 
-    def _role_results(self) -> list[list[object]]:
+    def _role_results(self, model: VideoTableModel | None = None) -> list[list[object]]:
+        source = self.model if model is None else model
         rows: list[list[object]] = []
-        for row in range(self.model.rowCount()):
-            for col in range(self._COL_COUNT):
-                index = self.model.index(row, col)
-                rows.append([self.model.data(index, role) for role in self._ROLES])
+        for row in range(source.rowCount()):
+            for col in self._RESULT_COLUMNS:
+                index = source.index(row, col)
+                rows.append([source.data(index, role) for role in self._ROLES])
         return rows
 
     def _book_with_states(self) -> EncodeBatchBook:
@@ -850,17 +869,24 @@ class EncodeLabelCacheTests(unittest.TestCase):
         return book
 
     def test_role_results_match_without_the_cache(self) -> None:
-        """모든 인코딩 상태에서 캐시 적용 전후의 역할별 결과가 같은지 검증"""
-        self.book = self._book_with_states()
+        """캐시를 채운 뒤 판정이 바뀐 행도 캐시 없이 계산한 새 모델과 같은 역할별 결과를 내는지 검증"""
+        evals = [
+            make_eval(make_video(filename=f"v{i}.mp4"), smart_action=SmartAction.PASS_OPTIMAL)
+            for i in range(self._ROW_COUNT)
+        ]
+        book = EncodeBatchBook()
+        book.start(self.paths[:6])
         self.model.set_previous_discard_provider(lambda _evals, _root: frozenset({self.paths[4]}))
-        self.model.set_data_source(
-            [make_eval(make_video(filename=f"v{i}.mp4")) for i in range(self._ROW_COUNT)],
-            root_dir=_ROOT,
-        )
-        self.model.set_encode_book(self.book)
-        cached = self._role_results()
-        self.model._encode_labels.clear()
-        self.assertEqual(self._role_results(), cached)
+        self.model.set_data_source(evals, root_dir=_ROOT)
+        self.model.set_encode_book(book)
+        self._role_results()
+        for ev in evals[6:]:
+            ev.smart_action = SmartAction.ENCODE_OVER
+        fresh = VideoTableModel()
+        fresh.set_previous_discard_provider(lambda _evals, _root: frozenset({self.paths[4]}))
+        fresh.set_data_source(evals, root_dir=_ROOT)
+        fresh.set_encode_book(book)
+        self.assertEqual(self._role_results(), self._role_results(fresh))
 
     def test_full_background_pass_resolves_each_row_once(self) -> None:
         """전체 배경색 통과가 행마다 원본 경로를 한 번만 조회하는지 검증"""
@@ -956,26 +982,35 @@ class FrameAnalysisPartialUpdateTests(unittest.TestCase):
     def test_frame_sort_is_reapplied_on_each_partial_update_and_at_completion(self) -> None:
         """화질 분석 열로 정렬 중이면 부분 갱신마다, 완료 때 다시 정렬하고 다른 열 정렬 키는 보존하는지 검증"""
         frame_col = VideoTableModel.COL_DOWNSCALE_CANDIDATE
-        self.model.set_sort_stack([(frame_col, Qt.SortOrder.AscendingOrder)])
         name_col = VideoTableModel.COL_NAME
-        self.model._rank_for(name_col)
-        name_rank = self.model._rank_by_col[name_col]
-        with mock.patch.object(self.model, "set_sort_stack") as re_sort:
-            for row in range(5):
-                self.model.update_frame_analysis_results(
-                    {f"v{row}.mp4": self._result("720p")}
+        name_calls = [0]
+        with mock.patch.dict(COL_DEF_MAP, {name_col: _counting_column(name_col, name_calls)}):
+            self.model.set_sort_stack([(name_col, Qt.SortOrder.AscendingOrder)])
+            primed = name_calls[0]
+            self.assertEqual(primed, self._ROW_COUNT)
+            self.model.set_sort_stack([(frame_col, Qt.SortOrder.AscendingOrder)])
+            with mock.patch.object(self.model, "set_sort_stack") as re_sort:
+                for row in range(5):
+                    self.model.update_frame_analysis_results(
+                        {f"v{row}.mp4": self._result("720p")}
+                    )
+                self.assertEqual(re_sort.call_count, 5)
+                # - 완료 전 부분 갱신만으로도 화질 분석 열의 정렬 키가 새 결과로 갱신
+                self.assertEqual(self.model.get_sort_value(0, frame_col), (3, 720))
+                self.model.set_frame_analysis_results(
+                    {f"v{row}.mp4": self._result("720p") for row in range(5)}
                 )
-            self.assertEqual(re_sort.call_count, 5)
-            self.assertIs(self.model._rank_by_col[name_col], name_rank)
-            self.model.set_frame_analysis_results(
-                {f"v{row}.mp4": self._result("720p") for row in range(5)}
-            )
-            # - 도착분과 같은 결과를 완료 때 다시 넣으면 값이 그대로라 다시 정렬하지 않음
-            self.assertEqual(re_sort.call_count, 5)
-            self.model.set_frame_analysis_results(
-                {f"v{row}.mp4": self._result("1080p") for row in range(5)}
-            )
-            self.assertEqual(re_sort.call_count, 6)
+                # - 도착분과 같은 결과를 완료 때 다시 넣으면 값이 그대로라 다시 정렬하지 않음
+                self.assertEqual(re_sort.call_count, 5)
+                self.model.set_frame_analysis_results(
+                    {f"v{row}.mp4": self._result("1080p") for row in range(5)}
+                )
+                self.assertEqual(re_sort.call_count, 6)
+            # - 다른 열로 다시 정렬해도 그 열의 정렬 키는 새로 계산하지 않음
+            self.model.set_sort_stack([(name_col, Qt.SortOrder.AscendingOrder)])
+            self.assertEqual(name_calls[0], primed)
+        # - 화질 분석 열의 정렬 키는 완료 때 받은 결과로 갱신
+        self.assertEqual(self.model.get_sort_value(0, frame_col), (3, 1080))
 
     def test_partial_updates_keep_the_sorted_order_true(self) -> None:
         """정렬 중 도착한 결과가 있어도 표시 순서가 값 기준 정렬과 일치하는지 검증"""
@@ -1308,14 +1343,29 @@ class FrameSnapshotBatchingTests(unittest.TestCase):
         """화질 분석 결과 교체가 화질 분석 열의 정렬 캐시만 비우는지 검증"""
         bitrate = VideoTableModel.COL_BITRATE
         name = VideoTableModel.COL_NAME
-        self.model._rank_for(bitrate)
-        self.model._rank_for(name)
-        bitrate_rank = self.model._rank_by_col[bitrate]
-        name_keys = self.model._sort_keys_by_col[name]
-        self.model.set_frame_analysis_results({"v0.mp4": self._result()})
-        self.assertIs(self.model._rank_by_col[bitrate], bitrate_rank)
-        self.assertIs(self.model._sort_keys_by_col[name], name_keys)
-        self.assertNotIn(VideoTableModel.COL_ACTIVE_FRAME, self.model._rank_by_col)
+        bitrate_calls = [0]
+        name_calls = [0]
+        columns = {
+            bitrate: _counting_column(bitrate, bitrate_calls),
+            name: _counting_column(name, name_calls),
+        }
+        with mock.patch.dict(COL_DEF_MAP, columns), mock.patch(
+            "src.gui.table.table_model.comparable_sort_key", wraps=comparable_sort_key
+        ) as comparable:
+            self.model.set_sort_stack([(bitrate, Qt.SortOrder.AscendingOrder)])
+            self.model.set_sort_stack([(name, Qt.SortOrder.AscendingOrder)])
+            primed_bitrate = bitrate_calls[0]
+            primed_name = name_calls[0]
+            self.assertEqual(primed_bitrate, 3)
+            self.assertEqual(primed_name, 3)
+            comparable.reset_mock()
+            self.model.set_frame_analysis_results({"v0.mp4": self._result()})
+            self.model.set_sort_stack([(bitrate, Qt.SortOrder.AscendingOrder)])
+            self.model.set_sort_stack([(name, Qt.SortOrder.AscendingOrder)])
+        self.assertEqual(bitrate_calls[0], primed_bitrate)
+        self.assertEqual(name_calls[0], primed_name)
+        # - 정렬 순위 캐시도 그대로라 다시 정렬해도 순위를 다시 계산하지 않음
+        comparable.assert_not_called()
 
     def test_empty_frame_results_repeat_emits_nothing(self) -> None:
         """빈 결과를 빈 결과로 다시 넣으면 신호와 정렬을 하지 않는지 검증"""
@@ -1325,6 +1375,106 @@ class FrameSnapshotBatchingTests(unittest.TestCase):
             self.model.set_frame_analysis_results({})
         re_sort.assert_not_called()
         self.assertEqual(self.changed, [])
+
+
+class SetConfigCharacterizationTests(unittest.TestCase):
+    """설정 변경이 내는 신호와 표시 값, 정렬 값, 다시 정렬한 표시 순서를 특성화"""
+
+    def setUp(self) -> None:
+        self.model = VideoTableModel()
+        self.evals = [make_eval(make_video(filename=f"v{i}.mp4")) for i in range(3)]
+        self.model.set_data_source(self.evals, root_dir=_ROOT)
+        self.model.apply_frame_snapshot(
+            {
+                "v0.mp4": self._region_result(1600, 900),
+                "v1.mp4": self._region_result(1280, 720),
+            },
+            crop_excluded=["v0.mp4", "v1.mp4"],
+        )
+        self.changed: list[tuple[int, int, int, int]] = []
+        self.header_changed: list[tuple[Qt.Orientation, int, int]] = []
+        self.model.dataChanged.connect(
+            lambda top, bottom, _roles: self.changed.append(
+                (top.row(), top.column(), bottom.row(), bottom.column())
+            )
+        )
+        self.model.headerDataChanged.connect(
+            lambda orientation, first, last: self.header_changed.append(
+                (orientation, first, last)
+            )
+        )
+
+    def _region_result(self, width: int, height: int) -> FrameAnalysisResult:
+        return FrameAnalysisResult(
+            active_region=ActiveRegion(width, height, 160, 90, True),
+            metric_used="vmaf",
+            vmaf_model="vmaf_v0.6.1",
+            tier_scores=(),
+            candidate_tier="720p",
+            valid_segment_count=5,
+            total_segment_count=5,
+            unmeasurable=False,
+            is_vr_protected=False,
+        )
+
+    def _display_values(self, col: int) -> list[Any]:
+        return [self.model.data(self.model.index(row, col), _DISPLAY) for row in range(3)]
+
+    def _filenames(self) -> list[str]:
+        return [ev.video.filename for ev in self.model.evaluations]
+
+    def test_non_crop_setting_change_broadcasts_headers_without_row_redraw(self) -> None:
+        """잘라내기와 무관한 설정 변경은 전 헤더만 알리고 행 다시 그리기 없이 표시 값만 바꾸는지 검증"""
+        base = ClassifierConfig()
+        size_col = VideoTableModel.COL_SIZE
+        before = self._display_values(size_col)
+        sort_before = [self.model.get_sort_value(row, size_col) for row in range(3)]
+        self.model.set_sort_stack([(size_col, Qt.SortOrder.AscendingOrder)])
+        order_before = self._filenames()
+        config_changes: list[bool] = []
+        self.model.config_changed.connect(lambda: config_changes.append(True))
+        self.model.set_config(replace(base, display=replace(base.display, size_unit="gb")))
+        self.assertEqual(self.changed, [])
+        self.assertEqual(
+            self.header_changed,
+            [(Qt.Orientation.Horizontal, 0, len(VideoTableModel.HEADERS) - 1)],
+        )
+        self.assertEqual(config_changes, [True])
+        after = self._display_values(size_col)
+        self.assertNotEqual(after, before)
+        headers_after = self.model.effective_headers()
+        self.assertIn("GB", headers_after[size_col])
+        self.assertNotIn("GB", headers_after[VideoTableModel.COL_NAME])
+        self.assertEqual(
+            [self.model.get_sort_value(row, size_col) for row in range(3)], sort_before
+        )
+        self.assertEqual(self._filenames(), order_before)
+
+    def test_crop_toggle_redraws_active_frame_column_and_resorts(self) -> None:
+        """잘라내기 설정을 끄면 활성 화면 열 전체를 다시 그리고 그 열 정렬을 새 표시 값으로 다시 하는지 검증"""
+        col = VideoTableModel.COL_ACTIVE_FRAME
+        self.model.set_sort_stack([(col, Qt.SortOrder.AscendingOrder)])
+        self.assertEqual(
+            self._display_values(col),
+            [ACTIVE_FRAME_KEEP_FULL_TEXT, ACTIVE_FRAME_KEEP_FULL_TEXT, ""],
+        )
+        self.assertEqual(self._filenames(), ["v0.mp4", "v1.mp4", "v2.mp4"])
+        self.changed.clear()
+        self.header_changed.clear()
+        base = ClassifierConfig()
+        self.model.set_config(replace(base, encode=replace(base.encode, crop_black_bars=False)))
+        self.assertEqual(self.changed, [(0, col, 2, col)])
+        self.assertEqual(
+            self.header_changed,
+            [(Qt.Orientation.Horizontal, 0, len(VideoTableModel.HEADERS) - 1)],
+        )
+        # - 크기 문구가 보이므로 표시 크기 면적이 작은 행이 먼저 오도록 다시 정렬
+        self.assertEqual(self._filenames(), ["v1.mp4", "v0.mp4", "v2.mp4"])
+        self.assertEqual(self._display_values(col), ["1280x720", "1600x900", ""])
+        self.assertEqual(
+            [self.model.get_sort_value(row, col) for row in range(3)],
+            [(2, 1280 * 720), (2, 1600 * 900), (7, 0)],
+        )
 
 
 if __name__ == "__main__":

@@ -124,3 +124,39 @@
 - `failures`: `broken_input`, `fail_tag`, `fail_integrity`는 `failed`(각각 입력 분석 실패, 태그 누락, 손상 검사 실패), 원본 유지와 `.part` 없음. `long_audio_gate`는 `done`. `discard_larger`는 별도 표본을 써서 합성 실행에서 제외(`skipped_missing_sample`)했고, 같은 목적의 `test_larger_result_is_discarded_and_original_kept`는 통과. `manual`은 실행하지 않음.
 - `preview`: `replace_pending`에서 원본과 `.part` 보존, 잠금 해제 뒤 `done`, 보관 원본 일치.
 - 전후 판정 조건은 `PLAN.md` 4.3절 `2-2`. 전 상태는 `2-2` 착수 시점에 다시 실행함.
+
+### 3.10 파편/미참조 경고 검토 기준선 (2026-12-13, `eb6486e`)
+
+- `scripts/verify_module_size.py`의 경고 28건. 이후 새로 뜨는 항목만 `AGENTS.md` 1절 파편 판정 기준으로 검토
+- 호출자 0곳 3건의 판정: `core/encode/encode_eta_forecast.py`는 `scripts/` 재생, 측정 도구만 사용. `service/designations_backup.py`는 화면 미연결 기능(`TODO.md`). `gui/main_window.py`는 오탐(`src/gui/__init__.py`의 `run_gui`가 직접 쓰는데 `__init__.py`를 호출자로 세지 않음)
+
+| 모듈(`src/` 기준) | 줄 | 호출자 |
+|---|---|---|
+| `core/encode/encode_eta_forecast.py` | 701 | 0 |
+| `core/encode/encode_progress_run.py` | 61 | 1 |
+| `core/encode_fingerprint.py` | 73 | 1 |
+| `gui/controllers/chip_filter_sync.py` | 41 | 1 |
+| `gui/controllers/encode_completion.py` | 63 | 1 |
+| `gui/controllers/encode_result_feed.py` | 77 | 1 |
+| `gui/controllers/frame_analysis_min_tier.py` | 76 | 1 |
+| `gui/controllers/frame_review_flags.py` | 53 | 1 |
+| `gui/controllers/reevaluation_progress.py` | 66 | 1 |
+| `gui/controllers/view_persistence.py` | 75 | 1 |
+| `gui/dialogs/encode_progress_banner.py` | 50 | 1 |
+| `gui/log_file.py` | 27 | 1 |
+| `gui/main_window.py` | 1000 | 0 |
+| `gui/main_window_menu_wiring.py` | 18 | 1 |
+| `gui/menus/menu_encode.py` | 72 | 1 |
+| `gui/table/group_collapse_state.py` | 48 | 1 |
+| `gui/table/planned_commands.py` | 51 | 1 |
+| `gui/table/table_cell_fonts.py` | 53 | 1 |
+| `gui/table/table_command_actions.py` | 79 | 1 |
+| `gui/table/table_drag.py` | 58 | 1 |
+| `gui/table/table_encode_changes.py` | 28 | 1 |
+| `gui/table/table_overlay_layout.py` | 59 | 1 |
+| `gui/table/table_sort_keys.py` | 37 | 1 |
+| `gui/widgets/track_slider.py` | 78 | 1 |
+| `service/designations_backup.py` | 457 | 0 |
+| `service/encode/encode_early_stop.py` | 53 | 1 |
+| `service/encode/encode_path_claims.py` | 34 | 1 |
+| `service/encode/encode_previous_discard.py` | 60 | 1 |

@@ -82,14 +82,6 @@ class TableOverlays(QObject):
         if self.empty.isVisible():
             self.sync_geometry()
 
-    def set_analyze_mode(self, mode: str) -> None:
-        """빈 데이터 안내 스플릿 버튼의 스캔 모드를 동기화"""
-        self.empty.set_analyze_mode(mode)
-
-    def set_actions_enabled(self, enabled: bool) -> None:
-        """빈 상태 오버레이 내 유도 액션 버튼 활성화 여부 설정"""
-        self.empty.set_actions_enabled(enabled)
-
     def update_empty_state(self, total_count: int, visible_count: int) -> None:
         """가시 행 수에 맞춰 빈 데이터 또는 필터 결과 없음 오버레이를 전환"""
         if visible_count > 0:

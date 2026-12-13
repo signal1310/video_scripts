@@ -622,6 +622,32 @@ class TableDragControllerTests(GuiTestCase):
                 self.assertEqual(view.start_external_drag(), [])
             self.assertEqual(captured, [])
 
+    def test_file_notice_slot_cannot_change_already_collected_drag_paths(self) -> None:
+        """누락 안내 슬롯이 남은 파일 이름을 바꿔도 미리 모은 드래그 경로는 그대로인지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            names = ("one.mp4", "two.mp4")
+            view = self._make_view(tmp, names)
+            missing = "gone.mp4"
+            view.table_model.set_data_source(
+                [make_eval(make_video(filename=name)) for name in (*names, missing)],
+                root_dir=tmp,
+            )
+            QApplication.processEvents()
+            view.selectAll()
+            one_path = os.path.normpath(os.path.join(tmp, "one.mp4"))
+            two_path = os.path.normpath(os.path.join(tmp, "two.mp4"))
+
+            def rename_remaining(_message: str) -> None:
+                os.rename(two_path, os.path.join(tmp, "two-renamed.mp4"))
+
+            view.file_notice.connect(rename_remaining)
+            with _capture_drag_exec() as captured:
+                self.assertEqual(view.start_external_drag(), [one_path, two_path])
+            self.assertEqual(
+                captured,
+                [(Qt.DropAction.CopyAction, True, [one_path, two_path])],
+            )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

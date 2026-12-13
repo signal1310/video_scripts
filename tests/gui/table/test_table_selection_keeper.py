@@ -2,6 +2,7 @@
 
 import os
 import unittest
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -160,8 +161,9 @@ class SelectionHistoryTests(unittest.TestCase):
         self.assertFalse(self.history.record({"a.mp4"}))
 
     def test_record_ignores_selection_while_syncing(self) -> None:
+        self.history.record({"a.mp4", "b.mp4"})
         self.history.begin_sync()
-        self.assertFalse(self.history.record({"a.mp4", "b.mp4"}))
+        self.assertFalse(self.history.record({"a.mp4"}))
         self.assertFalse(self.history.can_restore)
 
     def test_record_clears_redo_and_reports_change(self) -> None:
@@ -415,11 +417,40 @@ class CurrentVideoSignalTests(GuiTestCase):
         """행 초기화 뒤 선택 복원이 미리 보기 알림을 내지 않는지 검증"""
         self._select_row_of("b.mp4")
         emitted: list[int] = []
+        resets: list[int] = []
         self.view.current_video_changed.connect(lambda: emitted.append(1))
-        self.view.table_model.set_data_source(list(self.evals), root_dir="C:/work")
+        self.view.group_model.modelReset.connect(lambda: resets.append(1))
+        self.view.table_model.set_data_source([*self.evals, _eval("c.mp4")], root_dir="C:/work")
         _APP.processEvents()
+        self.assertEqual(len(resets), 1)
         self.assertEqual(emitted, [])
         self.assertEqual(self.view.get_selected_filenames(), {"b.mp4"})
+        current = self.view.get_evaluation_at(self.view.currentIndex())
+        assert current is not None
+        self.assertEqual(current.video.filename, "b.mp4")
+
+    def test_selection_change_while_guarded_skips_filename_lookup(self) -> None:
+        """선택 동기화 보호 중 선택 변경은 파일명 조회 없이 지나가고, 보호를 풀 때 한 번만 조회함을 검증"""
+        sel_model = self.view.selectionModel()
+        assert sel_model is not None
+        self.view.set_selection_sync_guard(True)
+        try:
+            with mock.patch.object(
+                self.view, "get_selected_filenames", wraps=self.view.get_selected_filenames
+            ) as guarded_lookup:
+                sel_model.select(
+                    self.view.group_model.index(0, 0),
+                    QItemSelectionModel.SelectionFlag.ClearAndSelect
+                    | QItemSelectionModel.SelectionFlag.Rows,
+                )
+                guarded_lookup.assert_not_called()
+            with mock.patch.object(
+                self.view, "get_selected_filenames", wraps=self.view.get_selected_filenames
+            ) as end_lookup:
+                self.view.set_selection_sync_guard(False)
+                end_lookup.assert_called_once()
+        finally:
+            self.view.set_selection_sync_guard(False)
 
     def test_sync_guard_suppresses_current_video_changed(self) -> None:
         """선택 동기화 보호 중의 포커스 이동은 미리 보기 알림을 내지 않는지 검증"""

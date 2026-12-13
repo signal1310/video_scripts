@@ -151,10 +151,10 @@ class TableDragController:
             return True
         return False
 
-    def start_external_drag(self, root_dir: str, selected: Sequence[VideoEvaluation]) -> list[str]:
-        """선택 평가의 실존 파일 경로로 외부 드래그를 시작하고 전달한 경로 목록 반환"""
-        paths = collect_draggable_file_paths(root_dir, selected)
-        if not paths:
-            return []
+    def collect_paths(self, root_dir: str, selected: Sequence[VideoEvaluation]) -> list[str]:
+        """선택 평가의 실존 파일 경로 목록 반환"""
+        return collect_draggable_file_paths(root_dir, selected)
+
+    def start_drag(self, paths: Sequence[str]) -> None:
+        """미리 모은 실존 파일 경로 목록으로 외부 드래그 시작"""
         start_table_file_drag(self._view, paths)
-        return paths

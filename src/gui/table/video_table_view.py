@@ -267,11 +267,11 @@ class VideoTableView(QTableView):
 
     def set_empty_analyze_mode(self, mode: str) -> None:
         """빈 데이터 안내 스플릿 버튼의 스캔 모드를 동기화"""
-        self._require_overlays().set_analyze_mode(mode)
+        self.empty_overlay.set_analyze_mode(mode)
 
     def set_empty_action_enabled(self, enabled: bool) -> None:
         """빈 상태 오버레이 내 유도 액션 버튼 활성화 여부 설정"""
-        self._require_overlays().set_actions_enabled(enabled)
+        self.empty_overlay.set_actions_enabled(enabled)
 
     def showEvent(self, event: QShowEvent | None) -> None:
         """최초 표시 시 뷰포트 실제 크기에 맞춰 빈 상태 오버레이 영역을 동기화"""
@@ -425,7 +425,9 @@ class VideoTableView(QTableView):
         return result
 
     def _on_selection_changed(self, _selected: QItemSelection, _deselected: QItemSelection) -> None:
-        if self._selection_history.record(self.get_selected_filenames()):
+        if not self._selection_history.is_syncing and self._selection_history.record(
+            self.get_selected_filenames()
+        ):
             self._emit_selection_history_state()
         self.selection_changed.emit(len(self._selected_proxy_rows()))
 
@@ -701,14 +703,18 @@ class VideoTableView(QTableView):
 
     def start_external_drag(self) -> list[str]:
         """선택된 영상들의 실존 파일 경로로 외부 드래그를 시작하고 전달한 경로 목록 반환"""
+        if not self._drag.can_start():
+            return []
         root_dir = self._resolve_root_dir()
-        if not root_dir or not self._drag.can_start():
+        if not root_dir:
             return []
         selected = self.get_selected_evaluations()
+        paths = self._drag.collect_paths(root_dir, selected)
         self._notify_missing(root_dir, selected)
-        paths = self._drag.start_external_drag(root_dir, selected)
-        if paths:
-            self.external_drag_finished.emit(paths)
+        if not paths:
+            return []
+        self._drag.start_drag(paths)
+        self.external_drag_finished.emit(paths)
         return paths
 
     def mousePressEvent(self, event: QMouseEvent | None) -> None:

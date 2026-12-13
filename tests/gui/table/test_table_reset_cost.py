@@ -2,6 +2,7 @@
 
 import os
 import unittest
+from collections.abc import Callable
 from unittest.mock import patch
 
 from PyQt6.QtCore import Qt
@@ -11,7 +12,12 @@ from PyQt6.QtWidgets import QApplication
 from src.core.config import ClassifierConfig
 from src.core.evaluation.evaluator import VideoEvaluator
 from src.core.models import VideoEvaluation
-from src.gui.table.column_sizing import TextWidthCache, measure_column_content_widths
+from src.gui.table import table_column_widths
+from src.gui.table.column_sizing import (
+    CELL_PADDING_PX,
+    TextWidthCache,
+    measure_column_content_widths,
+)
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.video_table_view import VideoTableView
 from tests._factories import make_video
@@ -102,18 +108,37 @@ class TestDeferredColumnWidths(GuiTestCase):
     """재설정 직후에는 열 폭 계산을 미루고 이벤트 루프에서 한 번 적용함을 검증"""
 
     def test_widths_apply_after_event_processing(self) -> None:
-        """데이터 반영 직후에는 표시 값 조회가 없고, 이벤트 처리 뒤 내용 폭 계산이 표시 값을 읽음을 검증"""
+        """데이터 반영 직후에는 폭 측정이 없고, 이벤트 처리 뒤 지연 측정이 한 번 실행됨을 검증"""
         view = VideoTableView()
         view.resize(1200, 600)
         view.show()
         self.addCleanup(view.close)
+        # - 초기 열 배치가 예약한 측정을 먼저 소진해 아래 측정 기록이 데이터 반영 지연만 반영하게 함
+        _APP.processEvents()
+        measured: list[dict[int, int]] = []
+
+        def record_measure(
+            model: VideoTableModel,
+            base_font: QFont,
+            cache: TextWidthCache,
+            *,
+            cell_padding: int = CELL_PADDING_PX,
+            is_hidden: Callable[[int], bool] = lambda _col: False,
+        ) -> dict[int, int]:
+            widths = measure_column_content_widths(
+                model, base_font, cache, cell_padding=cell_padding, is_hidden=is_hidden
+            )
+            measured.append(widths)
+            return widths
+
         with patch.object(
-            view.table_model, "display_data", wraps=view.table_model.display_data
-        ) as display:
+            table_column_widths, "measure_column_content_widths", side_effect=record_measure
+        ):
             view.table_model.set_data_source(_evaluations(_ROW_COUNT), root_dir="C:/work")
-            self.assertEqual(display.call_count, 0)
+            self.assertEqual(measured, [])
             _APP.processEvents()
-            self.assertGreater(display.call_count, 0)
+            self.assertTrue(measured)
+            self.assertIn(VideoTableModel.COL_OUT_BITRATE, measured[-1])
         self.assertGreater(view.columnWidth(VideoTableModel.COL_OUT_BITRATE), 0)
 
 
@@ -126,18 +151,37 @@ class TestHiddenColumnWidthSkipping(GuiTestCase):
         view.show()
         self.addCleanup(view.close)
         hidden = VideoTableModel.COL_FFMPEG_ARGS
+        # - 초기 열 배치가 예약한 측정을 먼저 소진해 아래 측정 기록이 데이터 반영 지연만 반영하게 함
+        _APP.processEvents()
+        measured: list[dict[int, int]] = []
+
+        def record_measure(
+            model: VideoTableModel,
+            base_font: QFont,
+            cache: TextWidthCache,
+            *,
+            cell_padding: int = CELL_PADDING_PX,
+            is_hidden: Callable[[int], bool] = lambda _col: False,
+        ) -> dict[int, int]:
+            widths = measure_column_content_widths(
+                model, base_font, cache, cell_padding=cell_padding, is_hidden=is_hidden
+            )
+            measured.append(widths)
+            return widths
+
         with patch.object(
-            view.table_model, "display_data", wraps=view.table_model.display_data
-        ) as display:
+            table_column_widths, "measure_column_content_widths", side_effect=record_measure
+        ):
             view.table_model.set_data_source(_evaluations(_ROW_COUNT), root_dir="C:/work")
             _APP.processEvents()
             self.assertTrue(view.isColumnHidden(hidden))
-            self.assertFalse(any(call.args[1] == hidden for call in display.call_args_list))
+            self.assertTrue(measured)
+            self.assertFalse(any(hidden in widths for widths in measured))
 
-            display.reset_mock()
+            measured.clear()
             view.setColumnHidden(hidden, False)
             _APP.processEvents()
-            self.assertTrue(any(call.args[1] == hidden for call in display.call_args_list))
+            self.assertTrue(any(hidden in widths for widths in measured))
         self.assertGreater(view.columnWidth(hidden), 0)
 
 

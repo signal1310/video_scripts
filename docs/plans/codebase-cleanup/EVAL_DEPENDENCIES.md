@@ -20,3 +20,7 @@
 | `planned_commands` | 유지 | 예정 명령 캐시는 설정, 데이터 교체, 축소 알고리즘, 배치 저장소 변경 때 비움. 다른 캐시와 무효화 수명이 다르고 Qt 비의존, 단독 테스트 있음 |
 | `table_display_values` | 유지 | 상태 없는 표시 서식. 내보내기와 미리 보기가 직접 참조 |
 | `table_value_collection` | 유지 | Qt 비의존 필터 값 집계로 변경 경계가 독립 |
+| `group_row_state` | 신설 (`3-1c`) | 그룹 구성, 접힘, 행 매핑을 함께 갱신. Qt 비의존이라 단독 테스트 |
+| `group_header_delegate` | 분리 (`3-1c`) | 그리기만 담당하고 프록시의 행 상태를 갖지 않음 |
+| `table_grouping_coordinator` | 유지, `group_collapse_state` 흡수 (`3-1c`) | 접힘 저장은 묶기 기준 변경, 접기 조작 때만 조율자가 갱신 |
+| `table_command_actions` | 유지 | 상태 없는 복사 동작, 호출자는 우클릭 메뉴 하나지만 단독 테스트 있음 |

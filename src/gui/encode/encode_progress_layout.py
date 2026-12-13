@@ -28,7 +28,8 @@ from src.gui.encode.encode_progress_banner import CloseBanner
 from src.gui.encode.encode_progress_card import PROGRESS_STEPS
 from src.gui.encode.encode_progress_chips import CardChips, SegmentSwitch
 from src.gui.encode.encode_progress_panels import ResultList, TotalsPanel
-from src.gui.encode.encode_summary_view import BRIEF_CARD_RADIUS_PX, EncodeSummaryView, SummaryMedia
+from src.gui.encode.encode_summary_cards import CARD_RADIUS_PX
+from src.gui.encode.encode_summary_view import EncodeSummaryView, SummaryMedia
 from src.gui.styles.icons import create_icon_button, set_button_icon
 from src.gui.styles.palettes import ThemePalette
 from src.gui.styles.stylesheet import build_menu_qss, set_state_property
@@ -416,7 +417,7 @@ QPushButton#EncodeTopCollapse:hover {{
 QFrame#EncodeBriefTile {{
     background-color: {palette.bg_elevated};
     border: 1px solid {palette.border_subtle};
-    border-radius: {BRIEF_CARD_RADIUS_PX}px;
+    border-radius: {CARD_RADIUS_PX}px;
 }}
 QLabel#EncodeHeaderPercent {{
     color: {palette.text_primary};

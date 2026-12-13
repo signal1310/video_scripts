@@ -27,7 +27,8 @@ from src.gui.encode.encode_progress_layout import (
 )
 from src.gui.encode.encode_progress_panels import BADGE_RADIUS_PX as RESULT_BADGE_RADIUS_PX
 from src.gui.encode.encode_progress_panels import ROW_RADIUS_PX
-from src.gui.encode.encode_summary_view import BRIEF_CARD_RADIUS_PX, _settings_chip_style
+from src.gui.encode.encode_summary_brief import _settings_chip_style
+from src.gui.encode.encode_summary_cards import CARD_RADIUS_PX
 from src.gui.preview.shortcut_guide_popover import build_guide_qss
 from src.gui.styles.menu_indicators import MENU_BOX_RADIUS_PX, MENU_HIGHLIGHT_RADIUS_PX
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
@@ -95,7 +96,7 @@ class TestCornerRadiusScale(unittest.TestCase):
             (SEGMENT_RADIUS_PX, CORNER_RADIUS_MEDIUM_PX),
             (LABEL_RADIUS_PX, CORNER_RADIUS_MEDIUM_PX),
             (ROW_RADIUS_PX, CORNER_RADIUS_LARGE_PX),
-            (BRIEF_CARD_RADIUS_PX, CORNER_RADIUS_LARGE_PX),
+            (CARD_RADIUS_PX, CORNER_RADIUS_LARGE_PX),
             (_BORDER_RADIUS_PX, CORNER_RADIUS_MEDIUM_PX),
         )
         for actual, expected in scale_cases:

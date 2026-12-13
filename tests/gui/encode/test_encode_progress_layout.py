@@ -23,7 +23,7 @@ from src.gui.encode.encode_progress_layout import (
     set_collapse_look,
     set_top_area_collapsed,
 )
-from src.gui.encode.encode_summary_view import BRIEF_CARD_RADIUS_PX
+from src.gui.encode.encode_summary_cards import CARD_RADIUS_PX
 from src.gui.styles.palettes import LIGHT_PALETTE
 from tests._gui_helpers import wait_until
 
@@ -178,7 +178,7 @@ class ProgressLayoutTests(unittest.TestCase):
         self.assertIn("QFrame#EncodeBriefTile {", sheet)
         self.assertIn(f"background-color: {LIGHT_PALETTE.bg_elevated};", sheet)
         self.assertIn(f"border: 1px solid {LIGHT_PALETTE.border_subtle};", sheet)
-        self.assertIn(f"border-radius: {BRIEF_CARD_RADIUS_PX}px;", sheet)
+        self.assertIn(f"border-radius: {CARD_RADIUS_PX}px;", sheet)
 
     def test_close_banner_buttons_reach_their_actions(self) -> None:
         """종료 배너의 전체 중지와 종료 예약 취소 신호가 동작에 연결됨"""

@@ -1555,7 +1555,7 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertEqual(self.window._view_switch.currentIndex(), 0)
         self.assertEqual(self.window._pending.count(), 1)
         self.assertEqual(self.window._pending.names(), [_NAME])
-        self.assertFalse(self.window._summary.brief_card.isHidden())
+        self.assertFalse(self.window._summary.brief.isHidden())
         self.assertEqual(self.window._summary.target_text, "1개")
         self.assertEqual(self.window._start_btn.accessibleName(), START_NAME)
         self.window._view_switch.setCurrentIndex(2)
@@ -1628,7 +1628,7 @@ class EncodeProgressWindowTests(unittest.TestCase):
         """이어서 시작한 배치는 브리핑을 숨기고 상태 칩과 성적만 보여 주는지 검증"""
         self.window.set_plan(_plan(self.job_path))
         self.window.set_resumed()
-        self.assertTrue(self.window._summary.brief_card.isHidden())
+        self.assertTrue(self.window._summary.brief.isHidden())
         self.assertEqual(self.window._pending.count(), 0)
         self.assertTrue(self.window._summary.status_host.isHidden())
 
@@ -1643,7 +1643,7 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertEqual(window._elapsed.text(), "")
         self.assertEqual(window._remaining.text(), "")
         self.assertEqual(window._totals.speed_text(), "")
-        self.assertFalse(window._summary.brief_card.isHidden())
+        self.assertFalse(window._summary.brief.isHidden())
         window.start_batch(self.jobs, _info())
         self.assertEqual(window._header.text(), "전체 0/1 처리")
         self.assertFalse(window._overall_bar.isHidden())
@@ -1654,13 +1654,13 @@ class EncodeProgressWindowTests(unittest.TestCase):
         """배치를 마친 뒤 새 계획을 받아도 진행 상태 갱신이 새 브리핑을 덮어쓰지 않음"""
         self._start_running()
         self.controller.batch_finished.emit(object())
-        self.assertFalse(self.window._summary.result_card.isHidden())
+        self.assertFalse(self.window._summary.result.isHidden())
         self.window.set_plan(_plan(self.job_path))
         self.window._refresh_all()
-        self.assertFalse(self.window._summary.brief_card.isHidden())
+        self.assertFalse(self.window._summary.brief.isHidden())
         self.assertTrue(self.window._summary.status_host.isHidden())
         self.assertTrue(self.window._summary.live_saving.isHidden())
-        self.assertTrue(self.window._summary.result_card.isHidden())
+        self.assertTrue(self.window._summary.result.isHidden())
         self.assertEqual(self.window._header.text(), "시작 대기 (1개)")
 
     def test_idle_notice_hides_while_the_pending_queue_has_rows(self) -> None:
@@ -1714,10 +1714,10 @@ class EncodeProgressWindowTests(unittest.TestCase):
         )
         self.assertEqual(window._summary.target_text, "1/2개")
         self.assertEqual(
-            window._summary.brief_target_line.text(), target_line("1/2개", expected.size_change)
+            window._summary.brief.target_line.text(), target_line("1/2개", expected.size_change)
         )
-        self.assertEqual(window._summary.brief_net_value.text(), expected.net_saved)
-        self.assertEqual(window._summary.brief_encoder_line.text(), expected.encoder)
+        self.assertEqual(window._summary.brief.net_value.text(), expected.net_saved)
+        self.assertEqual(window._summary.brief.encoder_line.text(), expected.encoder)
         self.assertEqual(
             window._summary.lbl_warning.text(),
             "원본 1개가 결과 파일로 바뀝니다. 원본은 보관되지 않아 되돌릴 수 없습니다.",

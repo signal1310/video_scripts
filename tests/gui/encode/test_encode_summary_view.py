@@ -17,18 +17,22 @@ from src.core.encode.encode_state import EncodeState
 from src.core.encode.encode_summary import BRIEF_NET_CAPTION, attention_box
 from src.core.encode_tag import ENCODE_TAG_MODE_HIDDEN, ENCODE_TAG_MODE_OFF, ENCODE_TAG_MODE_VISIBLE
 from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY
-from src.gui.encode.encode_summary_view import (
+from src.gui.encode.encode_summary_brief import (
     BRIEF_ENCODER_TIP,
     BRIEF_NET_TIP,
-    BRIEF_NET_VALUE_PX,
     BRIEF_TARGET_TIP,
     BRIEF_TOGGLE_COLLAPSE_NAME,
     BRIEF_TOGGLE_EXPAND_NAME,
     BRIEF_TOGGLE_EXPAND_TIP,
+    SETTINGS_LINK_TEXT,
+)
+from src.gui.encode.encode_summary_cards import (
     FINAL_NET_SAVED_CAPTION,
+    NET_VALUE_PX,
     RESULT_COMPARE_TIP,
     RESULT_NET_TIP,
-    SETTINGS_LINK_TEXT,
+)
+from src.gui.encode.encode_summary_view import (
     TREE_MIN_HEIGHT_PX,
     EncodeStartPlan,
     EncodeSummaryView,
@@ -151,18 +155,18 @@ class EncodeSummaryViewTests(unittest.TestCase):
         """시작 전 계획이 브리핑 타일, 보조 두 줄, 태그 안내, 영상 변환 트리, 설정 링크를 채움"""
         plan = _plan(self.path)
         self.view.set_plan(plan)
-        self.assertFalse(self.view.brief_card.isHidden())
-        self.assertEqual(self.view.brief_net_caption.text(), BRIEF_NET_CAPTION)
-        self.assertIn("절약", self.view.brief_net_value.text())
-        self.assertEqual(self.view.brief_target_line.text(), "대상 1개, 100.0 MB -> 50.0 MB")
-        self.assertEqual(self.view.brief_encoder_line.text(), "HEVC NVENC, 화질 기준값 22.0")
+        self.assertFalse(self.view.brief.isHidden())
+        self.assertEqual(self.view.brief.net_caption.text(), BRIEF_NET_CAPTION)
+        self.assertIn("절약", self.view.brief.net_value.text())
+        self.assertEqual(self.view.brief.target_line.text(), "대상 1개, 100.0 MB -> 50.0 MB")
+        self.assertEqual(self.view.brief.encoder_line.text(), "HEVC NVENC, 화질 기준값 22.0")
         self.assertIn("인코딩 태그를 기록합니다", self.view.tag_label.text())
         self.assertIn("인코딩 이력:", self.view.tag_label.toolTip())
         self.assertFalse(self.view.tree.isHidden())
         self.assertFalse(self.view.tree_head.isHidden())
-        self.assertEqual(self.view.btn_settings.text(), SETTINGS_LINK_TEXT)
-        self.assertIn("화질 기준값 22.0", self.view.btn_settings.toolTip())
-        self.assertIn("HEVC NVENC", self.view.btn_settings.toolTip())
+        self.assertEqual(self.view.brief.btn_settings.text(), SETTINGS_LINK_TEXT)
+        self.assertIn("화질 기준값 22.0", self.view.brief.btn_settings.toolTip())
+        self.assertIn("HEVC NVENC", self.view.brief.btn_settings.toolTip())
         self.assertTrue(self.view.status_host.isHidden())
         self.assertTrue(self.view.attention.isHidden())
         self.assertTrue(self.view.badge.isHidden())
@@ -170,10 +174,10 @@ class EncodeSummaryViewTests(unittest.TestCase):
     def test_brief_card_has_one_highlighted_tile_and_two_secondary_lines(self) -> None:
         """배치 요약 카드는 예상 순 절약 타일 하나와 대상, 인코더 보조 두 줄만 둠"""
         self.view.set_plan(_multi_plan(self.root, 12))
-        self.assertEqual(self.view.brief_net_caption.text(), BRIEF_NET_CAPTION)
-        self.assertEqual(self.view.brief_net_value.text(), "3.0 GB 절약")
-        self.assertEqual(self.view.brief_target_line.text(), _EXPECTED_TARGET_LINE)
-        self.assertEqual(self.view.brief_encoder_line.text(), _EXPECTED_ENCODER_LINE)
+        self.assertEqual(self.view.brief.net_caption.text(), BRIEF_NET_CAPTION)
+        self.assertEqual(self.view.brief.net_value.text(), "3.0 GB 절약")
+        self.assertEqual(self.view.brief.target_line.text(), _EXPECTED_TARGET_LINE)
+        self.assertEqual(self.view.brief.encoder_line.text(), _EXPECTED_ENCODER_LINE)
         # - 결과 파일 처리와 옛 2x2 타일 값은 더 이상 카드에 없음
         self.assertFalse(hasattr(self.view, "brief_values"))
         self.assertFalse(hasattr(self.view, "_brief_captions"))
@@ -182,10 +186,10 @@ class EncodeSummaryViewTests(unittest.TestCase):
         """영상 두 개 계획에서 타일 이름과 값, 보조 두 줄이 승인된 문장 그대로 나옴"""
         plan = _multi_plan(self.root, 2)
         self.view.set_plan(plan)
-        self.assertEqual(self.view.brief_net_caption.text(), "예상 순 절약")
-        self.assertEqual(self.view.brief_net_value.text(), "516.0 MB 절약")
-        self.assertEqual(self.view.brief_target_line.text(), "대상 2개, 4.0 GB -> 3.5 GB")
-        self.assertEqual(self.view.brief_encoder_line.text(), "HEVC (NVENC), 화질 기준값 28.0")
+        self.assertEqual(self.view.brief.net_caption.text(), "예상 순 절약")
+        self.assertEqual(self.view.brief.net_value.text(), "516.0 MB 절약")
+        self.assertEqual(self.view.brief.target_line.text(), "대상 2개, 4.0 GB -> 3.5 GB")
+        self.assertEqual(self.view.brief.encoder_line.text(), "HEVC (NVENC), 화질 기준값 28.0")
 
     def test_designation_chips_split_targets_and_hide_when_empty(self) -> None:
         """변환 우선이 있으면 두 목적 칩을, 표식이 섞였으면 주의 줄을 보이고 없으면 칩 줄을 숨김"""
@@ -214,9 +218,9 @@ class EncodeSummaryViewTests(unittest.TestCase):
             baseline_quality=22.0,
         )
         self.view.set_plan(plan)
-        self.assertFalse(self.view.brief_chips.isHidden())
-        saving_chip = self.view.brief_chips.saving_chip
-        transform_chip = self.view.brief_chips.transform_chip
+        self.assertFalse(self.view.brief.chips.isHidden())
+        saving_chip = self.view.brief.chips.saving_chip
+        transform_chip = self.view.brief.chips.transform_chip
         self.assertEqual(saving_chip.full_text(), "용량 절약 1개")
         self.assertEqual(transform_chip.full_text(), "변환 우선 1개 최대 +30%")
         self.assertTrue(transform_chip.warn_label.isVisibleTo(transform_chip))
@@ -230,17 +234,17 @@ class EncodeSummaryViewTests(unittest.TestCase):
             "용량이 늘 수 있습니다. 결과가 원본보다 최대 30%까지 커도 배치합니다.",
         )
         self.assertEqual(
-            self.view.designation_caution.text(),
+            self.view.brief.designation_caution.text(),
             "⚠ 이미 인코딩한 영상 1개 포함 (직접 지정으로 대상에 들어감)",
         )
-        self.assertFalse(self.view.designation_caution.isHidden())
+        self.assertFalse(self.view.brief.designation_caution.isHidden())
         # - 팔레트 토큰으로 주의색을 칠함
         self.view.apply_theme(DARK_PALETTE)
-        self.assertIn(DARK_PALETTE.fg_maxrate_warn, self.view.designation_caution.styleSheet())
+        self.assertIn(DARK_PALETTE.fg_maxrate_warn, self.view.brief.designation_caution.styleSheet())
         self.assertIn(DARK_PALETTE.fg_maxrate_warn, self.view.styleSheet())
         self.view.set_plan(_plan(self.path))
-        self.assertTrue(self.view.brief_chips.isHidden())
-        self.assertTrue(self.view.designation_caution.isHidden())
+        self.assertTrue(self.view.brief.chips.isHidden())
+        self.assertTrue(self.view.brief.designation_caution.isHidden())
 
     def test_chip_row_keeps_both_chips_when_only_transform_targets_exist(self) -> None:
         """변환 우선만 있으면 용량 절약 칩도 0개로 함께 보임"""
@@ -265,14 +269,14 @@ class EncodeSummaryViewTests(unittest.TestCase):
                 baseline_quality=22.0,
             )
         )
-        self.assertFalse(self.view.brief_chips.isHidden())
-        self.assertEqual(self.view.brief_chips.saving_chip.full_text(), "용량 절약 0개")
-        self.assertEqual(self.view.brief_chips.transform_chip.full_text(), "변환 우선 1개 최대 +30%")
+        self.assertFalse(self.view.brief.chips.isHidden())
+        self.assertEqual(self.view.brief.chips.saving_chip.full_text(), "용량 절약 0개")
+        self.assertEqual(self.view.brief.chips.transform_chip.full_text(), "변환 우선 1개 최대 +30%")
 
     def test_chip_row_wraps_instead_of_clipping_on_a_narrow_card(self) -> None:
         """좁은 폭에서는 두 칩이 다음 줄로 넘어가고, 넓은 폭에서는 한 줄에 놓임"""
         self.view.set_plan(_multi_plan(self.root, 12))
-        row = self.view.brief_chips
+        row = self.view.brief.chips
         row.saving_chip.set_content("용량 절약 10개")
         row.transform_chip.set_content("변환 우선 6개", warn_text="최대 +30%")
         row.setVisible(True)
@@ -290,7 +294,7 @@ class EncodeSummaryViewTests(unittest.TestCase):
         self.assertFalse(hasattr(self.view, "designation_transform_line"))
         lines = [
             label
-            for label in self.view.brief_card.findChildren(QLabel)
+            for label in self.view.brief.findChildren(QLabel)
             if label.objectName() == "EncodeBriefLine"
         ]
         self.assertEqual([label.text() for label in lines], ["", ""])
@@ -300,8 +304,8 @@ class EncodeSummaryViewTests(unittest.TestCase):
         from src.core.smart_action import SmartAction
 
         self.view.set_plan(_plan(self.path))
-        base = self.view.brief_card.sizeHint().height()
-        line_height = self.view.brief_target_line.sizeHint().height()
+        base = self.view.brief.sizeHint().height()
+        line_height = self.view.brief.target_line.sizeHint().height()
         manual = make_eval(
             video=make_video(filename="manual.mp4", width=1920, height=1080),
             smart_action=SmartAction.ENCODE_MANUAL,
@@ -326,41 +330,41 @@ class EncodeSummaryViewTests(unittest.TestCase):
                 baseline_quality=22.0,
             )
         )
-        self.assertLessEqual(self.view.brief_card.sizeHint().height() - base, 2 * line_height)
+        self.assertLessEqual(self.view.brief.sizeHint().height() - base, 2 * line_height)
 
     def test_brief_net_value_font_uses_the_approved_pixel_size(self) -> None:
         """큰 순 절약 값 글꼴은 승인된 20px 크기를 씀"""
-        self.assertEqual(BRIEF_NET_VALUE_PX, 20)
-        font = self.view.brief_net_value.font()
-        self.assertEqual(font.pixelSize(), BRIEF_NET_VALUE_PX)
+        self.assertEqual(NET_VALUE_PX, 20)
+        font = self.view.brief.net_value.font()
+        self.assertEqual(font.pixelSize(), NET_VALUE_PX)
         self.assertTrue(font.bold())
 
     def test_brief_widgets_carry_the_exact_tooltips(self) -> None:
         """큰 타일과 보조 두 줄의 툴팁이 승인된 문장과 같음"""
         self.view.set_plan(_plan(self.path))
         self.assertEqual(
-            self.view.brief_tile.toolTip(),
+            self.view.brief.tile.toolTip(),
             "이번 인코딩으로 줄어들 것으로 예상하는 용량입니다. 음수는 오히려 늘어남을 뜻합니다.",
         )
-        self.assertEqual(self.view.brief_net_caption.toolTip(), BRIEF_NET_TIP)
-        self.assertEqual(self.view.brief_net_value.toolTip(), BRIEF_NET_TIP)
+        self.assertEqual(self.view.brief.net_caption.toolTip(), BRIEF_NET_TIP)
+        self.assertEqual(self.view.brief.net_value.toolTip(), BRIEF_NET_TIP)
         self.assertEqual(
-            self.view.brief_target_line.toolTip(),
+            self.view.brief.target_line.toolTip(),
             "이번 인코딩 대상 영상 수와, 대상 영상의 현재 용량 합계 및 판정 단계의 예상 용량입니다.\n"
             "전체 인코딩 대상: 1개 (용량 절약 1개, 변환 우선 0개)",
         )
         self.assertEqual(
-            self.view.brief_encoder_line.toolTip(),
+            self.view.brief.encoder_line.toolTip(),
             "이번 배치에 쓸 목표 인코딩 방식과 화질 기준값입니다. 환경 설정의 인코딩 탭에서 바꿀 수 있습니다.",
         )
-        self.assertEqual(self.view.brief_target_line.toolTip(), BRIEF_TARGET_TIP + "\n전체 인코딩 대상: 1개 (용량 절약 1개, 변환 우선 0개)")
-        self.assertEqual(self.view.brief_encoder_line.toolTip(), BRIEF_ENCODER_TIP)
+        self.assertEqual(self.view.brief.target_line.toolTip(), BRIEF_TARGET_TIP + "\n전체 인코딩 대상: 1개 (용량 절약 1개, 변환 우선 0개)")
+        self.assertEqual(self.view.brief.encoder_line.toolTip(), BRIEF_ENCODER_TIP)
 
     def test_new_card_is_shorter_and_not_wider_than_the_old_grid(self) -> None:
         """새 카드는 기본 글꼴에서 옛 2x2 카드보다 낮고, 13pt 최소 폭이 옛 값보다 넓지 않음"""
         self.view.set_plan(_multi_plan(self.root, 12))
-        self.assertLess(self.view.brief_card.sizeHint().height(), 110)
-        self.assertLess(self.view.brief_card.sizeHint().height(), _OLD_CARD_HEIGHT_PX)
+        self.assertLess(self.view.brief.sizeHint().height(), 110)
+        self.assertLess(self.view.brief.sizeHint().height(), _OLD_CARD_HEIGHT_PX)
         # - 옛 최소 폭을 잰 조건과 같이 테마를 먼저 적용하고 13pt 글꼴로 다시 잼
         self.view.apply_theme(DARK_PALETTE)
         font = QFont(self.view.font())
@@ -370,8 +374,8 @@ class EncodeSummaryViewTests(unittest.TestCase):
         _APP.processEvents()
         self.assertLessEqual(self.view.minimumSizeHint().width(), _OLD_VIEW_MIN_WIDTH_13PT_PX)
         # - 13pt에서도 보조 줄은 줄바꿈으로 좁은 폭을 견딤
-        self.assertTrue(self.view.brief_target_line.wordWrap())
-        self.assertTrue(self.view.brief_encoder_line.wordWrap())
+        self.assertTrue(self.view.brief.target_line.wordWrap())
+        self.assertTrue(self.view.brief.encoder_line.wordWrap())
 
     def test_live_running_state_shows_chips_savings_speed_attention_and_badge(self) -> None:
         """진행 중에는 상태 칩, 완료분 절약 대조, 현재 속도, 주의 안내, 진행 배지를 보여 줌"""
@@ -444,7 +448,7 @@ class EncodeSummaryViewTests(unittest.TestCase):
         self.view.settings_requested.connect(lambda: received.append(("settings", "")))
         self.view.results_requested.connect(lambda: received.append(("results", "")))
         self.view.set_plan(_plan(self.path))
-        self.view.btn_settings.click()
+        self.view.brief.btn_settings.click()
         self.view.set_live([(self.path, EncodeState.FAILED, "오류")], {}, "", None, "00:10", finished=False)
         self.view._status_chips["실패"].click()
         self.view.btn_attention.click()
@@ -452,20 +456,20 @@ class EncodeSummaryViewTests(unittest.TestCase):
             received,
             [("settings", ""), ("status", "실패"), ("results", "")],
         )
-        self.assertEqual(self.view.btn_settings.accessibleName(), SETTINGS_LINK_TEXT)
+        self.assertEqual(self.view.brief.btn_settings.accessibleName(), SETTINGS_LINK_TEXT)
 
     def test_excluded_count_and_resumed_view(self) -> None:
         """제외한 영상 수를 대상 수에 반영하고, 이어서 시작한 배치는 브리핑과 설정 링크를 숨김"""
         self.view.set_plan(_plan(self.path))
         self.view.set_excluded_count(0, 1)
         self.assertEqual(self.view.target_text, "0/1개")
-        self.assertEqual(self.view.brief_target_line.text(), "대상 0/1개, 100.0 MB -> 50.0 MB")
-        self.assertIn("전체 인코딩 대상: 1개", self.view.brief_target_line.toolTip())
+        self.assertEqual(self.view.brief.target_line.text(), "대상 0/1개, 100.0 MB -> 50.0 MB")
+        self.assertIn("전체 인코딩 대상: 1개", self.view.brief.target_line.toolTip())
         self.view.set_excluded_count(1, 2)
-        self.assertEqual(self.view.brief_target_line.text(), "대상 1/2개, 100.0 MB -> 50.0 MB")
-        self.assertIn("전체 인코딩 대상: 1개", self.view.brief_target_line.toolTip())
+        self.assertEqual(self.view.brief.target_line.text(), "대상 1/2개, 100.0 MB -> 50.0 MB")
+        self.assertIn("전체 인코딩 대상: 1개", self.view.brief.target_line.toolTip())
         self.view.set_resumed()
-        self.assertTrue(self.view.brief_card.isHidden())
+        self.assertTrue(self.view.brief.isHidden())
         self.assertTrue(self.view.tree.isHidden())
         self.assertTrue(self.view.tree_head.isHidden())
         self.view.set_live([(self.path, EncodeState.RUNNING, "")], {}, "", None, "00:01", finished=False)
@@ -493,10 +497,10 @@ class EncodeSummaryViewTests(unittest.TestCase):
                 self.assertIn(palette.fg_maxrate_warn, self.view.styleSheet())
                 self.assertFalse(self.view.lbl_warning_icon.pixmap().isNull())
                 self.assertFalse(self.view.lbl_attention_icon.pixmap().isNull())
-                self.assertIn(palette.accent_blue, self.view.btn_settings.styleSheet())
+                self.assertIn(palette.accent_blue, self.view.brief.btn_settings.styleSheet())
                 self.assertIn(palette.bg_card, self.view._status_chips["실패"].styleSheet())
                 self.assertEqual(
-                    self.view.brief_net_value.styleSheet(),
+                    self.view.brief.net_value.styleSheet(),
                     f"color: {palette.fg_saved_pos};",
                 )
 
@@ -505,7 +509,7 @@ class EncodeSummaryViewTests(unittest.TestCase):
         self.view.apply_theme(DARK_PALETTE)
         self.view.set_plan(_plan(self.path))
         self.assertEqual(
-            self.view.brief_net_value.styleSheet(),
+            self.view.brief.net_value.styleSheet(),
             f"color: {DARK_PALETTE.fg_saved_pos};",
         )
         self.view.set_live(
@@ -524,10 +528,10 @@ class EncodeSummaryViewTests(unittest.TestCase):
             "01:00",
             finished=True,
         )
-        self.assertEqual(self.view.brief_net_caption.text(), FINAL_NET_SAVED_CAPTION)
-        self.assertEqual(self.view.brief_net_value.text(), "60.0 MB 절약")
+        self.assertEqual(self.view.brief.net_caption.text(), FINAL_NET_SAVED_CAPTION)
+        self.assertEqual(self.view.brief.net_value.text(), "60.0 MB 절약")
         self.assertEqual(
-            self.view.brief_net_value.styleSheet(),
+            self.view.brief.net_value.styleSheet(),
             f"color: {DARK_PALETTE.fg_saved_pos};",
         )
 
@@ -551,15 +555,15 @@ class EncodeSummaryViewTests(unittest.TestCase):
             "01:00",
             finished=True,
         )
-        self.assertEqual(self.view.brief_net_value.text(), "60.0 MB 증가")
+        self.assertEqual(self.view.brief.net_value.text(), "60.0 MB 증가")
         self.assertEqual(
-            self.view.brief_net_value.styleSheet(),
+            self.view.brief.net_value.styleSheet(),
             f"color: {LIGHT_PALETTE.fg_maxrate_warn};",
         )
         self.view.set_plan(_plan(self.path))
-        self.assertEqual(self.view.brief_net_caption.text(), BRIEF_NET_CAPTION)
+        self.assertEqual(self.view.brief.net_caption.text(), BRIEF_NET_CAPTION)
         self.assertEqual(
-            self.view.brief_net_value.styleSheet(),
+            self.view.brief.net_value.styleSheet(),
             f"color: {LIGHT_PALETTE.fg_saved_pos};",
         )
 
@@ -571,9 +575,9 @@ class EncodeSummaryViewTests(unittest.TestCase):
             evaluations=(make_eval(video=make_video(filename="clip.mp4", vid_size_MB=100.0), expected_after_mb=150.0, expected_delta_mb=-50.0),),
         )
         self.view.set_plan(plan)
-        self.assertEqual(self.view.brief_net_value.text(), "50.0 MB 증가")
+        self.assertEqual(self.view.brief.net_value.text(), "50.0 MB 증가")
         self.assertEqual(
-            self.view.brief_net_value.styleSheet(),
+            self.view.brief.net_value.styleSheet(),
             f"color: {DARK_PALETTE.fg_maxrate_warn};",
         )
 
@@ -597,12 +601,12 @@ class EncodeSummaryViewTests(unittest.TestCase):
         """설정 링크 툴팁의 인코딩 태그 문구가 기록 방식마다 다름"""
         plan = _plan(self.path, tag_mode=ENCODE_TAG_MODE_VISIBLE)
         self.view.set_plan(plan)
-        self.assertIn(f"인코딩 태그 {plan.settings.encode_tag_name}", self.view.btn_settings.toolTip())
+        self.assertIn(f"인코딩 태그 {plan.settings.encode_tag_name}", self.view.brief.btn_settings.toolTip())
         self.view.set_plan(_plan(self.path, tag_mode=ENCODE_TAG_MODE_HIDDEN))
-        self.assertIn("인코딩 태그 숨은 기록만", self.view.btn_settings.toolTip())
+        self.assertIn("인코딩 태그 숨은 기록만", self.view.brief.btn_settings.toolTip())
         self.view.set_plan(_plan(self.path, tag_mode=ENCODE_TAG_MODE_OFF))
-        self.assertIn("인코딩 태그 기록 안 함", self.view.btn_settings.toolTip())
-        self.assertTrue(self.view.btn_settings.toolTip().startswith("환경 설정의 인코딩 탭을 엽니다."))
+        self.assertIn("인코딩 태그 기록 안 함", self.view.brief.btn_settings.toolTip())
+        self.assertTrue(self.view.brief.btn_settings.toolTip().startswith("환경 설정의 인코딩 탭을 엽니다."))
 
     def test_finished_hides_the_warning_and_shows_the_final_size_change(self) -> None:
         """완료 후에는 원본 교체 경고를 숨기고 최종 성적에 원본 총합과 결과 총합을 함께 씀"""
@@ -727,24 +731,24 @@ class EncodeSummaryFinishedResultTests(_FinishedCase):
         """완료 뒤에는 성적 카드가 맨 위에 서고, 타일과 두 줄에 괄호 설명이 없음"""
         self._finish(self._items())
         first = self._layout_widgets()[0]
-        self.assertIs(first, self.view.result_card)
-        self.assertFalse(self.view.result_card.isHidden())
-        self.assertEqual(self.view.result_net_caption.text(), FINAL_NET_SAVED_CAPTION)
-        self.assertTrue(self.view.result_net_value.text())
+        self.assertIs(first, self.view.result)
+        self.assertFalse(self.view.result.isHidden())
+        self.assertEqual(self.view.result.net_caption.text(), FINAL_NET_SAVED_CAPTION)
+        self.assertTrue(self.view.result.net_value.text())
         for widget in (
-            self.view.result_net_caption,
-            self.view.result_net_value,
-            self.view.result_size_line,
-            self.view.result_speed_line,
+            self.view.result.net_caption,
+            self.view.result.net_value,
+            self.view.result.size_line,
+            self.view.result.speed_line,
             self.view.attention_box.title,
         ):
             with self.subTest(widget=widget.objectName()):
                 self.assertNotIn("(", widget.text())
                 self.assertNotIn(")", widget.text())
-        self.assertIn(f"총 소요 {_ELAPSED_TEXT}", self.view.result_speed_line.text())
-        self.assertIn("평균", self.view.result_speed_line.text())
-        self.assertIn(RESULT_COMPARE_TIP, self.view.result_size_line.toolTip())
-        self.assertEqual(self.view.result_tile.toolTip(), RESULT_NET_TIP)
+        self.assertIn(f"총 소요 {_ELAPSED_TEXT}", self.view.result.speed_line.text())
+        self.assertIn("평균", self.view.result.speed_line.text())
+        self.assertIn(RESULT_COMPARE_TIP, self.view.result.size_line.toolTip())
+        self.assertEqual(self.view.result.tile.toolTip(), RESULT_NET_TIP)
 
     def test_finished_hides_live_labels_tag_sentence_and_warning(self) -> None:
         """완료 뒤에는 진행 중 한 줄 값, 태그 문장, 원본 교체 경고를 화면에서 뺌"""
@@ -781,42 +785,42 @@ class EncodeSummaryFinishedLayoutTests(_FinishedCase):
         self.view.resize(_VIEW_WIDTH_PX, _TALL_VIEW_HEIGHT_PX)
         self.view.show()
         _APP.processEvents()
-        expanded = self.view.brief_card.height()
+        expanded = self.view.brief.height()
         self.assertFalse(self.view.is_brief_collapsed())
-        self.assertFalse(self.view.brief_body.isHidden())
+        self.assertFalse(self.view.brief.body.isHidden())
         self._finish(self._items(discarded=3))
-        collapsed = self.view.brief_card.height()
+        collapsed = self.view.brief.height()
         self.assertTrue(self.view.is_brief_collapsed())
-        self.assertTrue(self.view.brief_body.isHidden())
-        self.assertFalse(self.view.brief_summary.isHidden())
+        self.assertTrue(self.view.brief.body.isHidden())
+        self.assertFalse(self.view.brief.summary.isHidden())
         self.assertLess(collapsed, expanded)
-        self.assertEqual(self.view.btn_brief_toggle.accessibleName(), BRIEF_TOGGLE_EXPAND_NAME)
-        self.assertEqual(self.view.btn_brief_toggle.toolTip(), BRIEF_TOGGLE_EXPAND_TIP)
-        self.assertIn("화질 기준값", self.view.brief_summary.text())
-        self.assertIn("대상", self.view.brief_summary.text())
-        self.view.btn_brief_toggle.click()
+        self.assertEqual(self.view.brief.btn_toggle.accessibleName(), BRIEF_TOGGLE_EXPAND_NAME)
+        self.assertEqual(self.view.brief.btn_toggle.toolTip(), BRIEF_TOGGLE_EXPAND_TIP)
+        self.assertIn("화질 기준값", self.view.brief.summary.text())
+        self.assertIn("대상", self.view.brief.summary.text())
+        self.view.brief.btn_toggle.click()
         _APP.processEvents()
         self.assertFalse(self.view.is_brief_collapsed())
-        self.assertFalse(self.view.brief_body.isHidden())
-        self.assertEqual(self.view.btn_brief_toggle.accessibleName(), BRIEF_TOGGLE_COLLAPSE_NAME)
+        self.assertFalse(self.view.brief.body.isHidden())
+        self.assertEqual(self.view.brief.btn_toggle.accessibleName(), BRIEF_TOGGLE_COLLAPSE_NAME)
 
     def test_expanded_brief_card_stays_open_when_a_finished_update_repeats(self) -> None:
         """배치가 끝난 뒤 결과 재시도로 완료 갱신이 다시 와도 사용자가 펼친 시작 카드는 접히지 않음"""
         self._finish(self._items())
-        self.view.btn_brief_toggle.click()
+        self.view.brief.btn_toggle.click()
         self.assertFalse(self.view.is_brief_collapsed())
         self._finish(self._items())
         self.assertFalse(self.view.is_brief_collapsed())
-        self.assertFalse(self.view.brief_body.isHidden())
-        self.assertEqual(self.view.btn_brief_toggle.accessibleName(), BRIEF_TOGGLE_COLLAPSE_NAME)
+        self.assertFalse(self.view.brief.body.isHidden())
+        self.assertEqual(self.view.brief.btn_toggle.accessibleName(), BRIEF_TOGGLE_COLLAPSE_NAME)
 
     def test_new_plan_expands_the_card_again(self) -> None:
         """완료 뒤 새 계획을 받으면 카드를 다시 펼치고 성적 카드를 숨김"""
         self._finish(self._items())
         self.view.set_plan(self.plan)
         self.assertFalse(self.view.is_brief_collapsed())
-        self.assertFalse(self.view.brief_body.isHidden())
-        self.assertTrue(self.view.result_card.isHidden())
+        self.assertFalse(self.view.brief.body.isHidden())
+        self.assertTrue(self.view.result.isHidden())
         self.assertTrue(self.view.attention_box.isHidden())
 
     def test_tree_keeps_its_minimum_height_at_a_small_window(self) -> None:
@@ -842,12 +846,12 @@ class EncodeSummaryFinishedLayoutTests(_FinishedCase):
         self.assertEqual(
             self._layout_widgets(),
             [
-                self.view.result_card,
+                self.view.result,
                 self.view.attention_box,
                 self.view.status_host,
                 self.view.tree_head,
                 self.view.tree,
-                self.view.brief_card,
+                self.view.brief,
             ],
         )
 
@@ -857,7 +861,7 @@ class EncodeSummaryFinishedLayoutTests(_FinishedCase):
         self.assertEqual(
             start_widgets,
             [
-                self.view.brief_card,
+                self.view.brief,
                 self.view.live_saving,
                 self.view.live_speed,
                 self.view.status_host,
@@ -866,11 +870,11 @@ class EncodeSummaryFinishedLayoutTests(_FinishedCase):
                 self.view.tag_label,
                 self.view.tree_head,
                 self.view.tree,
-                self.view.result_card,
+                self.view.result,
                 self.view.attention_box,
             ],
         )
-        self.assertTrue(self.view.result_card.isHidden())
+        self.assertTrue(self.view.result.isHidden())
         self.assertTrue(self.view.attention_box.isHidden())
         self.view.set_live(
             [(self.plan.paths[0], EncodeState.RUNNING, "")], {}, "현재 1.00배, 평균 1.00배", 1.0, "00:10", finished=False
@@ -878,7 +882,7 @@ class EncodeSummaryFinishedLayoutTests(_FinishedCase):
         _APP.processEvents()
         self.assertFalse(self.view.live_saving.isHidden())
         self.assertFalse(self.view.live_speed.isHidden())
-        self.assertTrue(self.view.result_card.isHidden())
+        self.assertTrue(self.view.result.isHidden())
         self.assertTrue(self.view.attention_box.isHidden())
         self.assertEqual(self._layout_widgets(), start_widgets)
 
@@ -899,7 +903,7 @@ class EncodeSummaryViewLayoutTests(GuiTestCase):
         self.view.resize(_VIEW_WIDTH_PX, height)
         self.view.show()
         _APP.processEvents()
-        return self.view.brief_card, self.view.tree
+        return self.view.brief, self.view.tree
 
     def test_tall_view_keeps_the_card_at_its_size_hint_and_grows_the_tree(self) -> None:
         """높이 1000 px에서도 카드는 내용 높이를 유지하고, 늘어난 높이는 트리가 받음"""

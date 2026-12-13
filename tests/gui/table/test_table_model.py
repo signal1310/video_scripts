@@ -979,6 +979,30 @@ class FrameAnalysisPartialUpdateTests(unittest.TestCase):
             "480p",
         )
 
+    def test_review_flagged_name_cell_is_announced_when_partial_area_changes(self) -> None:
+        """여백 확인 필요 영상의 감지 영역이 바뀌면 파일명 열도 그 행만 다시 그리도록 알리는지 검증"""
+        self.model.set_frame_analysis_results({"v5.mp4": self._result("1080p")})
+        self.model.apply_frame_snapshot(review_flagged=["v5.mp4"])
+        self.changed.clear()
+        changed_region = replace(
+            self._result("1080p"),
+            active_region=self._region_cls(
+                1836, 1008, 42, 36, True, dark_outliers_ignored=True
+            ),
+        )
+        self.model.update_frame_analysis_results({"v5.mp4": changed_region})
+        self.assertEqual(
+            self.changed,
+            [
+                (5, VideoTableModel.COL_ACTIVE_FRAME, 5, VideoTableModel.COL_QUALITY_METRIC),
+                (5, VideoTableModel.COL_NAME, 5, VideoTableModel.COL_NAME),
+            ],
+        )
+        name_tip = self.model.data(
+            self.model.index(5, VideoTableModel.COL_NAME), _TOOLTIP
+        )
+        self.assertIn("1836x1008", str(name_tip))
+
     def test_frame_sort_is_reapplied_on_each_partial_update_and_at_completion(self) -> None:
         """화질 분석 열로 정렬 중이면 부분 갱신마다, 완료 때 다시 정렬하고 다른 열 정렬 키는 보존하는지 검증"""
         frame_col = VideoTableModel.COL_DOWNSCALE_CANDIDATE

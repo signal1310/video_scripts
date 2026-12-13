@@ -503,6 +503,11 @@ class VideoTableModel(QAbstractTableModel):
             self.set_sort_stack(self.sort_stack)
         rows = self._rows.rows_for_filenames(partial)
         self._emit_rows_changed(self.COL_ACTIVE_FRAME, self.COL_QUALITY_METRIC, spans=contiguous_row_ranges(rows))
+        # - 여백 확인 필요 행은 파일명 열의 경고 아이콘과 툴팁도 감지 영역을 읽으므로 함께 다시 그림
+        flagged = [name for name in partial if self.is_review_flagged(name)]
+        name_rows = self._rows.rows_for_filenames(flagged)
+        if name_rows:
+            self._emit_rows_changed(self.COL_NAME, self.COL_NAME, spans=contiguous_row_ranges(name_rows))
 
     def _reset_encode_state_sort_cache(self) -> None:
         """인코딩 상태 열 정렬 캐시를 비우고, 그 열로 정렬 중이면 바뀐 표기 순서로 다시 정렬

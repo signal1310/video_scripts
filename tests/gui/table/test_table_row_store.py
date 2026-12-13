@@ -85,12 +85,14 @@ class TableRowStoreTests(unittest.TestCase):
 
     def test_multi_column_order_applies_priority(self) -> None:
         store = TableRowStore(_by_filename)
+        # - 이름 길이가 같은 zz.mp4, aa.mp4를 보조 키의 역순으로 적재하고, 길이가 다른 mmm.mp4를 섞음
         store.load(
-            [_ev("bb.mp4"), _ev("a.mp4"), _ev("ccc.mp4")], _ROOT, in_place=False
+            [_ev("zz.mp4"), _ev("aa.mp4"), _ev("mmm.mp4")], _ROOT, in_place=False
         )
         # - 낮은 우선순위(이름 길이)부터 넣고 파일명 오름차순을 마지막에 적용
         store.set_sort_stack([(1, True), (0, False)])
-        self.assertEqual(store.compute_order(), [2, 0, 1])
+        # - 주 키(길이 내림차순)가 mmm.mp4를 먼저 놓고, 동률은 보조 키(파일명 오름차순)로 aa.mp4를 앞세움
+        self.assertEqual(store.compute_order(), [2, 1, 0])
 
     def test_descending_blank_last_column_keeps_blanks_last(self) -> None:
         values = {"a.mp4": 1, "b.mp4": 2, "c.mp4": None}

@@ -16,9 +16,9 @@ from src.core.diagnostics.events import (
 )
 from src.core.models import ActiveFrame, SummaryReport, VideoEvaluation
 from src.core.settings.ui_state import UiState
+from src.gui.compare.frame_compare_meta import CompareSession
+from src.gui.compare.frame_compare_worker import FrameExtractor
 from src.gui.diagnostics_qt import note_event
-from src.gui.dialogs.frame_compare_meta import CompareSession
-from src.gui.dialogs.frame_compare_worker import FrameExtractor
 from src.gui.media_stage import next_stage_background
 from src.gui.preview.preview_info_items import PreviewVideoInfo
 from src.gui.preview.preview_settings_panel import PreviewSettingsPanel, PreviewSettingsPopup

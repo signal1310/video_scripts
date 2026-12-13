@@ -20,7 +20,7 @@ from src.core.config import ClassifierConfig
 from src.core.settings.preview_info import INFO_MODE_SUMMARY
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.core.settings.ui_state import UiState
-from src.gui.dialogs.frame_compare_meta import CompareSession
+from src.gui.compare.frame_compare_meta import CompareSession
 from src.gui.media_stage import next_stage_background
 from src.gui.preview.preview_controller import PreviewPositionMemory
 from src.gui.preview.preview_info_items import PreviewVideoInfo

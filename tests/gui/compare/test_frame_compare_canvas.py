@@ -14,7 +14,7 @@ from PyQt6.QtGui import QColor, QImage, QMouseEvent, QPainter, QWheelEvent
 from PyQt6.QtMultimedia import QVideoFrame
 from PyQt6.QtWidgets import QApplication
 
-from src.gui.dialogs.frame_compare_canvas import (
+from src.gui.compare.frame_compare_canvas import (
     LABEL_MARGIN_PX,
     MODE_SIDE,
     MODE_SPLIT,
@@ -22,7 +22,7 @@ from src.gui.dialogs.frame_compare_canvas import (
     SIDE_GAP_PX,
     FrameCompareCanvas,
 )
-from src.gui.dialogs.frame_compare_player import FramePayload
+from src.gui.compare.frame_compare_player import FramePayload
 from src.gui.media_stage import stage_outline_rect
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from tests._gui_helpers import GuiTestCase
@@ -668,7 +668,7 @@ class CanvasMagnifyFilterTests(GuiTestCase):
         self.canvas._original = frame
         self.canvas._gl_renderer = renderer
         with mock.patch(
-            "src.gui.dialogs.frame_compare_canvas.is_gl_supported_frame", return_value=True
+            "src.gui.compare.frame_compare_canvas.is_gl_supported_frame", return_value=True
         ):
             self.canvas.set_magnify_filter("lanczos")
             self.assertEqual(self.canvas.magnify_filter(), "lanczos")

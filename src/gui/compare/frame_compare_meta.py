@@ -21,8 +21,8 @@ from src.core.analysis.frame_compare import (
 )
 from src.core.models import ActiveFrame, VideoEvaluation
 from src.core.resolution_tiers import DEFAULT_SCALE_ALGORITHM, RESOLUTION_TIER_BY_KEY
-from src.gui.dialogs.frame_compare_canvas import FrameCompareCanvas
-from src.gui.dialogs.frame_compare_layout import ORIGINAL_PATH_TIP, RESULT_PATH_TIP, compare_target_name
+from src.gui.compare.frame_compare_canvas import FrameCompareCanvas
+from src.gui.compare.frame_compare_layout import ORIGINAL_PATH_TIP, RESULT_PATH_TIP, compare_target_name
 from src.gui.widgets.label_value_button import LabelValueButton
 from src.service.frame_compare_decoder import DecodedFrame
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from PyQt6.QtCore import QObject, QTimer
 
-from src.gui.dialogs.frame_compare_layout import (
+from src.gui.compare.frame_compare_layout import (
     ERROR_TITLE,
     LOADING_TEXT,
     PLAN_ERROR_TITLE,

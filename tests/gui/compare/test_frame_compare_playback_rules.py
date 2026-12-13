@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QImage
 
-from src.gui.dialogs.frame_compare_playback_rules import (
+from src.gui.compare.frame_compare_playback_rules import (
     DEFAULT_SOURCE_FPS,
     PAIR_BUFFER_FRAMES,
     SYNC_HARD_SEEK_COOLDOWN_SEC,

@@ -20,7 +20,7 @@ from src.core.config import ClassifierConfig
 from src.core.models import ActiveFrame
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.core.settings.ui_state import UiPreviewInfoState, UiState
-from src.gui.dialogs.frame_compare_meta import CompareSession
+from src.gui.compare.frame_compare_meta import CompareSession
 from src.gui.preview import preview_controller as module
 from src.gui.preview.preview_controller import PreviewController
 from tests._factories import make_eval, make_video

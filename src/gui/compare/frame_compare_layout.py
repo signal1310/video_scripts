@@ -13,7 +13,7 @@ from PyQt6.QtCore import QEvent, QObject, Qt
 from PyQt6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from src.core.analysis.frame_compare import RESULT_TARGET_KEY, ZOOM_FIT, FrameSource
-from src.gui.dialogs.frame_compare_canvas import (
+from src.gui.compare.frame_compare_canvas import (
     MODE_SIDE,
     MODE_SPLIT,
     MODE_TOGGLE,

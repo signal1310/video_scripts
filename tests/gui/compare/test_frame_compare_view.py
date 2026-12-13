@@ -29,13 +29,13 @@ from src.core.models import ActiveFrame, VideoEvaluation
 from src.core.resolution_tiers import KEEP_RESOLUTION_KEY, RESOLUTION_TIER_BY_KEY
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.core.smart_action import DownscaleReason, SmartAction
-from src.gui.dialogs import frame_compare_layout as layout
-from src.gui.dialogs import frame_compare_view as view_module
-from src.gui.dialogs.frame_compare_canvas import MODE_SIDE, MODE_SPLIT, MODE_TOGGLE
-from src.gui.dialogs.frame_compare_meta import CompareSession
-from src.gui.dialogs.frame_compare_player import FramePair, FramePayload
-from src.gui.dialogs.frame_compare_view import FrameCompareView
-from src.gui.dialogs.frame_compare_worker import ExtractOutcome
+from src.gui.compare import frame_compare_layout as layout
+from src.gui.compare import frame_compare_view as view_module
+from src.gui.compare.frame_compare_canvas import MODE_SIDE, MODE_SPLIT, MODE_TOGGLE
+from src.gui.compare.frame_compare_meta import CompareSession
+from src.gui.compare.frame_compare_player import FramePair, FramePayload
+from src.gui.compare.frame_compare_view import FrameCompareView
+from src.gui.compare.frame_compare_worker import ExtractOutcome
 from src.gui.styles.palettes import LIGHT_PALETTE
 from src.service.frame_compare_decoder import DecodedFrame
 from src.service.frame_compare_service import (

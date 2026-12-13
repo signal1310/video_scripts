@@ -41,19 +41,19 @@ from src.core.settings.ui_state import (
     shift_playback_rate,
 )
 from src.core.smart_action import DownscaleReason
-from src.gui.dialogs import frame_compare_layout as layout
-from src.gui.dialogs import frame_compare_meta as compare_meta
-from src.gui.dialogs.frame_compare_canvas import MODE_TOGGLE
-from src.gui.dialogs.frame_compare_meta import CompareSession
-from src.gui.dialogs.frame_compare_player import ComparePlaybackEngine, FramePair, FramePayload
-from src.gui.dialogs.frame_compare_shortcuts import (
+from src.gui.compare import frame_compare_layout as layout
+from src.gui.compare import frame_compare_meta as compare_meta
+from src.gui.compare.frame_compare_canvas import MODE_TOGGLE
+from src.gui.compare.frame_compare_meta import CompareSession
+from src.gui.compare.frame_compare_player import ComparePlaybackEngine, FramePair, FramePayload
+from src.gui.compare.frame_compare_shortcuts import (
     CompareKeyController,
     CompareShortcutHandlers,
     shortcut_notice_state,
 )
-from src.gui.dialogs.frame_compare_status import CompareStatusIndicator
-from src.gui.dialogs.frame_compare_top_bar import CompareTopBar
-from src.gui.dialogs.frame_compare_worker import (
+from src.gui.compare.frame_compare_status import CompareStatusIndicator
+from src.gui.compare.frame_compare_top_bar import CompareTopBar
+from src.gui.compare.frame_compare_worker import (
     ExtractionRequest,
     ExtractOutcome,
     FrameCompareExtraction,

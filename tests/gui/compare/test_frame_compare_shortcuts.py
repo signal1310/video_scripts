@@ -11,8 +11,8 @@ from PyQt6.QtWidgets import QApplication
 
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.gui import shortcut_keys
-from src.gui.dialogs import frame_compare_shortcuts as shortcuts
-from src.gui.dialogs.frame_compare_canvas import MODE_TOGGLE
+from src.gui.compare import frame_compare_shortcuts as shortcuts
+from src.gui.compare.frame_compare_canvas import MODE_TOGGLE
 
 _APP = QApplication.instance() or QApplication([])
 

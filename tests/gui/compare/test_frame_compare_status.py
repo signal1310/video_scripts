@@ -8,9 +8,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtGui import QColor, QImage
 from PyQt6.QtWidgets import QApplication, QWidget
 
-from src.gui.dialogs import frame_compare_layout as layout
-from src.gui.dialogs import frame_compare_status as status
-from src.gui.dialogs.frame_compare_status import CompareStatusIndicator
+from src.gui.compare import frame_compare_layout as layout
+from src.gui.compare import frame_compare_status as status
+from src.gui.compare.frame_compare_status import CompareStatusIndicator
 from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])

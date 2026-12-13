@@ -19,7 +19,7 @@ from PyQt6.QtMultimedia import QtVideo, QVideoFrame, QVideoFrameFormat
 from PyQt6.QtOpenGL import QOpenGLShader, QOpenGLShaderProgram
 from PyQt6.QtWidgets import QApplication
 
-from src.gui.dialogs.frame_compare_gl import (
+from src.gui.compare.frame_compare_gl import (
     _FRAGMENT_SHADER_SRC,
     COLOR_MATRIX_BT601,
     COLOR_MATRIX_BT709,
@@ -466,11 +466,11 @@ class PureGLMathTests(unittest.TestCase):
         fake_gl = _FakeGL()
         ctx = mock.MagicMock(spec=QOpenGLContext)
         with mock.patch(
-            "src.gui.dialogs.frame_compare_gl.QOpenGLVersionFunctionsFactory.get", return_value=fake_gl
+            "src.gui.compare.frame_compare_gl.QOpenGLVersionFunctionsFactory.get", return_value=fake_gl
         ):
             self.assertIs(_default_gl_factory(ctx), fake_gl)
         with mock.patch(
-            "src.gui.dialogs.frame_compare_gl.QOpenGLVersionFunctionsFactory.get", return_value=None
+            "src.gui.compare.frame_compare_gl.QOpenGLVersionFunctionsFactory.get", return_value=None
         ):
             self.assertIsNone(_default_gl_factory(ctx))
         program = _default_shader_factory()

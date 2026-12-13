@@ -12,8 +12,8 @@ from PyQt6.QtWidgets import QApplication, QLabel, QWidget
 
 from src.core.analysis.frame_analysis import TierScore
 from src.core.analysis.frame_compare import ComparePlan, FrameSource, resolve_compare_plan, result_target
-from src.gui.dialogs import frame_compare_layout as layout
-from src.gui.dialogs import frame_compare_meta as compare_meta
+from src.gui.compare import frame_compare_layout as layout
+from src.gui.compare import frame_compare_meta as compare_meta
 from src.gui.widgets.label_value_button import LabelValueButton
 from src.service.frame_compare_decoder import DecodedFrame
 from tests._gui_helpers import GuiTestCase

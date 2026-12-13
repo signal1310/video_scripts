@@ -16,8 +16,8 @@ from PyQt6.QtGui import QImage, QPaintEvent
 from PyQt6.QtMultimedia import QVideoFrame
 
 from src.core.models import ActiveFrame
-from src.gui.dialogs.frame_compare_canvas import MODE_SIDE, MODE_SPLIT, FrameCompareCanvas
-from src.gui.dialogs.frame_compare_player import crop_active_frame
+from src.gui.compare.frame_compare_canvas import MODE_SIDE, MODE_SPLIT, FrameCompareCanvas
+from src.gui.compare.frame_compare_player import crop_active_frame
 
 MICROBENCH_REPEATS: int = 5
 

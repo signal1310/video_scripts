@@ -11,9 +11,8 @@ from PyQt6.QtGui import QEnterEvent, QMouseEvent
 from PyQt6.QtWidgets import QApplication, QLabel, QWidget
 
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
-from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
-from src.gui.widgets import shortcut_guide_popover as module
-from src.gui.widgets.shortcut_guide_popover import (
+from src.gui.preview import shortcut_guide_popover as module
+from src.gui.preview.shortcut_guide_popover import (
     GUIDE_TEXT,
     POPOVER_GAP_PX,
     ShortcutEntry,
@@ -22,6 +21,7 @@ from src.gui.widgets.shortcut_guide_popover import (
     build_guide_qss,
     build_shortcut_entries,
 )
+from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from tests._gui_helpers import GuiTestCase, wait_until
 
 _APP = QApplication.instance() or QApplication([])

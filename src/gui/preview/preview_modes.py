@@ -16,15 +16,15 @@ from PyQt6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
 from src.core.models import SummaryReport, VideoEvaluation
 from src.core.settings.ui_state import DEFAULT_PREVIEW_BACKGROUND
-from src.gui.dialogs.frame_compare_layout import (
+from src.gui.compare.frame_compare_layout import (
     COMPARE_GUIDE_ACTIONS,
 )
-from src.gui.dialogs.frame_compare_layout import (
+from src.gui.compare.frame_compare_layout import (
     GUIDE_TITLE as COMPARE_GUIDE_TITLE,
 )
-from src.gui.dialogs.frame_compare_meta import CompareSession
-from src.gui.dialogs.frame_compare_view import FrameCompareView
-from src.gui.dialogs.frame_compare_worker import FrameExtractor
+from src.gui.compare.frame_compare_meta import CompareSession
+from src.gui.compare.frame_compare_view import FrameCompareView
+from src.gui.compare.frame_compare_worker import FrameExtractor
 from src.gui.preview.preview_info_presenter import PreviewInfoPresenter
 from src.gui.preview.preview_keys import (
     PreviewPlaybackPorts,

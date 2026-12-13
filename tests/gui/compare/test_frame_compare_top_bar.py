@@ -14,10 +14,10 @@ from PyQt6.QtWidgets import QApplication, QToolButton, QWidget
 
 from src.core.analysis.frame_compare import resolve_compare_plan, result_target
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
-from src.gui.dialogs import frame_compare_layout as layout
-from src.gui.dialogs.frame_compare_canvas import MODE_SIDE, MODE_SPLIT, MODE_TOGGLE
-from src.gui.dialogs.frame_compare_meta import sync_target_labels
-from src.gui.dialogs.frame_compare_top_bar import TOP_HOTZONE_PX, CompareTopBar
+from src.gui.compare import frame_compare_layout as layout
+from src.gui.compare.frame_compare_canvas import MODE_SIDE, MODE_SPLIT, MODE_TOGGLE
+from src.gui.compare.frame_compare_meta import sync_target_labels
+from src.gui.compare.frame_compare_top_bar import TOP_HOTZONE_PX, CompareTopBar
 from src.gui.styles.icons import get_icon
 from src.gui.styles.palettes import LIGHT_PALETTE
 from src.gui.widgets.label_value_button import PADDING_X_PX, PADDING_Y_PX
@@ -571,7 +571,7 @@ class CompareTopBarTests(GuiTestCase):
 
         - 상단 바는 캔버스 폭을 따라가므로, 720px 창의 캔버스 폭에서 무대 틀 좌우 여백과 상단 바 여백을 뺀 값과 비교
         """
-        from src.gui.dialogs.frame_compare_styles import build_compare_qss
+        from src.gui.compare.frame_compare_styles import build_compare_qss
         from src.gui.styles.palettes import DARK_PALETTE
 
         self.top.apply_theme(DARK_PALETTE)

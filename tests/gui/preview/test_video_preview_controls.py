@@ -8,8 +8,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QLabel, QToolButton, QWidget
 
+from src.gui.preview.choice_menu import CHOICE_MENU_MAX_VISIBLE_ROWS, ChoiceListMenu
 from src.gui.preview.video_preview_controls import PlaybackControls
-from src.gui.widgets.choice_menu import CHOICE_MENU_MAX_VISIBLE_ROWS, ChoiceListMenu
 from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])

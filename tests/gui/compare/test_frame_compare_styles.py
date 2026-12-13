@@ -2,7 +2,7 @@
 
 import unittest
 
-from src.gui.dialogs import frame_compare_styles as styles
+from src.gui.compare import frame_compare_styles as styles
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 
 

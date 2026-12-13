@@ -16,10 +16,10 @@ from PyQt6.QtWidgets import (
 
 from src.core.settings.shortcuts import format_tooltip_with_shortcut
 from src.core.settings.ui_state import PREVIEW_VOLUME_MAX, VALID_PREVIEW_PLAYBACK_RATES
+from src.gui.preview.choice_menu import ChoiceListMenu, ChoiceMenuEntry
+from src.gui.preview.shortcut_guide_popover import ShortcutGuideButton
+from src.gui.preview.track_slider import TrackSlider
 from src.gui.styles.icons import get_active_palette, get_icon
-from src.gui.widgets.choice_menu import ChoiceListMenu, ChoiceMenuEntry
-from src.gui.widgets.shortcut_guide_popover import ShortcutGuideButton
-from src.gui.widgets.track_slider import TrackSlider
 
 _MS_PER_SECOND: int = 1000
 _SECONDS_PER_MINUTE: int = 60

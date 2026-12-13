@@ -9,7 +9,7 @@ from PyQt6.QtCore import QEvent, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWidgets import QApplication, QStyle
 
-from src.gui.widgets.track_slider import TrackSlider
+from src.gui.preview.track_slider import TrackSlider
 from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])

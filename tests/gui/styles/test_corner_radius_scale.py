@@ -3,14 +3,14 @@
 import re
 import unittest
 
+from src.gui.compare.frame_compare_canvas import LABEL_RADIUS_PX
+from src.gui.compare.frame_compare_styles import build_compare_qss
 from src.gui.constants import (
     CORNER_RADIUS_LARGE_PX,
     CORNER_RADIUS_MEDIUM_PX,
     CORNER_RADIUS_SMALL_PX,
     CORNER_RADIUS_SMALLEST_PX,
 )
-from src.gui.dialogs.frame_compare_canvas import LABEL_RADIUS_PX
-from src.gui.dialogs.frame_compare_styles import build_compare_qss
 from src.gui.encode.encode_attention_box import _box_style
 from src.gui.encode.encode_pending_list import LIST_RADIUS_PX
 from src.gui.encode.encode_progress_card import CARD_BAR_RADIUS_PX, bar_style
@@ -28,13 +28,13 @@ from src.gui.encode.encode_progress_layout import (
 from src.gui.encode.encode_progress_panels import BADGE_RADIUS_PX as RESULT_BADGE_RADIUS_PX
 from src.gui.encode.encode_progress_panels import ROW_RADIUS_PX
 from src.gui.encode.encode_summary_view import BRIEF_CARD_RADIUS_PX, _settings_chip_style
+from src.gui.preview.shortcut_guide_popover import build_guide_qss
 from src.gui.styles.menu_indicators import MENU_BOX_RADIUS_PX, MENU_HIGHLIGHT_RADIUS_PX
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.styles.qss_dialogs import build_discard_panel_qss
 from src.gui.styles.stylesheet import CHECKBOX_INDICATOR_RADIUS_PX, build_stylesheet
 from src.gui.widgets.filter_bar_chips import BADGE_RADIUS_PX as FILTER_BADGE_RADIUS_PX
 from src.gui.widgets.header_encode_button import _BORDER_RADIUS_PX
-from src.gui.widgets.shortcut_guide_popover import build_guide_qss
 
 _SCALE_RADII_PX: frozenset[int] = frozenset(
     {CORNER_RADIUS_SMALLEST_PX, CORNER_RADIUS_SMALL_PX, CORNER_RADIUS_MEDIUM_PX, CORNER_RADIUS_LARGE_PX}

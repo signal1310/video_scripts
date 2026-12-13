@@ -33,9 +33,9 @@ from src.core.settings.ui_state import (
     DEFAULT_COMPARE_MAGNIFY_FILTER,
     VALID_COMPARE_MAGNIFY_FILTERS,
 )
-from src.gui.dialogs import frame_compare_layout as layout
-from src.gui.dialogs.frame_compare_canvas import FrameCompareCanvas
-from src.gui.dialogs.frame_compare_meta import CompareMeta, build_meta_row, build_score_label
+from src.gui.compare import frame_compare_layout as layout
+from src.gui.compare.frame_compare_canvas import FrameCompareCanvas
+from src.gui.compare.frame_compare_meta import CompareMeta, build_meta_row, build_score_label
 from src.gui.menus.manual_target_menu import FRAME_CANDIDATE_SUFFIX
 from src.gui.menus.menu_base import enable_menu_tooltips
 from src.gui.styles.icons import get_active_palette, get_icon

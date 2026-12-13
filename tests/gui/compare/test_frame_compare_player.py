@@ -15,14 +15,14 @@ from PyQt6.QtMultimedia import QMediaPlayer, QtVideo, QVideoFrame, QVideoFrameFo
 from PyQt6.QtWidgets import QApplication
 
 from src.core.models import ActiveFrame
-from src.gui.dialogs.frame_compare_playback_rules import (
+from src.gui.compare.frame_compare_playback_rules import (
     MIN_RENDER_INTERVAL_SEC,
     PAIR_BUFFER_FRAMES,
     RENDER_COST_SAFETY,
     RENDER_STEP_FPS,
     SYNC_RATE_NUDGE_RATIO,
 )
-from src.gui.dialogs.frame_compare_player import (
+from src.gui.compare.frame_compare_player import (
     ComparePlaybackEngine,
     FramePair,
     FramePayload,
@@ -381,7 +381,7 @@ class EngineTests(GuiTestCase):
         self._load(None)
         self.engine._playing = True
         clock = _Clock()
-        with mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now):
+        with mock.patch("src.gui.compare.frame_compare_player.time.monotonic", side_effect=clock.now):
             for tick in range(5):
                 for offset in range(5):
                     index = tick * 5 + offset
@@ -401,7 +401,7 @@ class EngineTests(GuiTestCase):
         self._load(None)
         self.engine._playing = True
         clock = _Clock()
-        with mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now):
+        with mock.patch("src.gui.compare.frame_compare_player.time.monotonic", side_effect=clock.now):
             for index in range(3):
                 self.engine._on_secondary_frame(_counter_frame(index))
             for index in range(3):
@@ -440,7 +440,7 @@ class EngineTests(GuiTestCase):
         self.engine._playing = True
         clock = _Clock()
         with (
-            mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now),
+            mock.patch("src.gui.compare.frame_compare_player.time.monotonic", side_effect=clock.now),
             mock.patch.object(self.engine, "_frame_rate", return_value=fps),
         ):
             for index in range(arrivals):
@@ -488,7 +488,7 @@ class EngineTests(GuiTestCase):
 
         self.engine.frames_ready.connect(collect)
         with (
-            mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now),
+            mock.patch("src.gui.compare.frame_compare_player.time.monotonic", side_effect=clock.now),
             mock.patch.object(self.engine, "_frame_rate", return_value=60.0),
         ):
             for index in range(arrivals):
@@ -541,7 +541,7 @@ class EngineTests(GuiTestCase):
         self.engine.set_rate(5.0)
         clock = _Clock()
         with (
-            mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now),
+            mock.patch("src.gui.compare.frame_compare_player.time.monotonic", side_effect=clock.now),
             mock.patch.object(self.engine, "_frame_rate", return_value=60.0),
         ):
             for index in range(300):
@@ -568,7 +568,7 @@ class EngineTests(GuiTestCase):
         self._load(None)
         self.engine._playing = True
         clock = _Clock()
-        with mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now):
+        with mock.patch("src.gui.compare.frame_compare_player.time.monotonic", side_effect=clock.now):
             self.engine._on_primary_frame(_counter_frame(0))
             self.engine._on_secondary_frame(_counter_frame(0))
             clock.advance(MIN_RENDER_INTERVAL_SEC * 1.5)
@@ -703,7 +703,7 @@ class EngineTests(GuiTestCase):
         self.engine._scale_algorithm = "lanczos"
         self.engine._playing = True
         with mock.patch(
-            "src.gui.dialogs.frame_compare_player.roundtrip_compare_frame",
+            "src.gui.compare.frame_compare_player.roundtrip_compare_frame",
             side_effect=lambda image, *_a, **_k: image,
         ) as roundtrip:
             self.engine._on_primary_frame(QVideoFrame(_image(1600, 900)))
@@ -752,7 +752,7 @@ class EngineTests(GuiTestCase):
         with (
             mock.patch.object(self.engine._primary, "position", return_value=5000),
             mock.patch.object(self.engine._secondary, "setPosition") as set_position,
-            mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=[100.0, 100.1]),
+            mock.patch("src.gui.compare.frame_compare_player.time.monotonic", side_effect=[100.0, 100.1]),
         ):
             self.engine._sync_secondary()
             self.engine._sync_secondary()
@@ -806,7 +806,7 @@ class EngineTests(GuiTestCase):
             mock.patch.object(self.engine, "_primary_frame_us", return_value=lead_us),
             mock.patch.object(self.engine, "_frame_rate", return_value=fps),
             mock.patch(
-                "src.gui.dialogs.frame_compare_player.time.monotonic", return_value=now
+                "src.gui.compare.frame_compare_player.time.monotonic", return_value=now
             ),
         ):
             self.engine._sync_secondary()
@@ -840,7 +840,7 @@ class EngineTests(GuiTestCase):
             mock.patch.object(self.engine, "_frame_rate", return_value=60.0),
             mock.patch.object(self.engine._secondary, "setPosition") as set_position,
             mock.patch(
-                "src.gui.dialogs.frame_compare_player.time.monotonic", return_value=100.0
+                "src.gui.compare.frame_compare_player.time.monotonic", return_value=100.0
             ),
         ):
             for _tick in range(3):
@@ -865,7 +865,7 @@ class EngineTests(GuiTestCase):
             mock.patch.object(self.engine, "_frame_rate", return_value=60.0),
             mock.patch.object(self.engine._primary, "setPosition") as primary_seek,
             mock.patch.object(self.engine._secondary, "setPosition") as secondary_seek,
-            mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", return_value=100.0),
+            mock.patch("src.gui.compare.frame_compare_player.time.monotonic", return_value=100.0),
         ):
             self.engine._sync_secondary()
         primary_seek.assert_called_once_with(8_000)
@@ -890,7 +890,7 @@ class EngineTests(GuiTestCase):
             mock.patch.object(self.engine, "_frame_rate", return_value=60.0),
             mock.patch.object(self.engine._secondary, "setPosition"),
             mock.patch.object(self.engine._secondary, "setPlaybackRate") as set_rate,
-            mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", return_value=100.0),
+            mock.patch("src.gui.compare.frame_compare_player.time.monotonic", return_value=100.0),
         ):
             self.engine._sync_secondary()
             self.engine._sync_secondary()
@@ -951,7 +951,7 @@ class EngineTests(GuiTestCase):
         self.assertFalse(self.engine.is_playing())
 
     def test_shared_handle_fallback_when_open_fails(self) -> None:
-        with mock.patch("src.gui.dialogs.frame_compare_player.open_shared_read_file", return_value=None):
+        with mock.patch("src.gui.compare.frame_compare_player.open_shared_read_file", return_value=None):
             self._load()
         self.assertEqual(self.engine._source_files, [])
         self.engine.stop()
@@ -969,7 +969,7 @@ class EngineTests(GuiTestCase):
         self.assertAlmostEqual(self.engine.pair_cost_sec(), 0.030)
         self.assertAlmostEqual(self.engine.render_interval(), 0.030 * RENDER_COST_SAFETY)
         clock = _Clock()
-        with mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now):
+        with mock.patch("src.gui.compare.frame_compare_player.time.monotonic", side_effect=clock.now):
             self.engine._on_secondary_frame(_counter_frame(0))
             self.engine._on_primary_frame(_counter_frame(0))
             self.assertEqual(len(self.pairs), 1)
@@ -991,7 +991,7 @@ class EngineTests(GuiTestCase):
         self.engine._playing = True
         self.engine.note_paint_cost(0.030)
         clock = _Clock()
-        with mock.patch("src.gui.dialogs.frame_compare_player.time.monotonic", side_effect=clock.now):
+        with mock.patch("src.gui.compare.frame_compare_player.time.monotonic", side_effect=clock.now):
             for index in range(3):
                 self.engine._on_secondary_frame(_counter_frame(index))
                 self.engine._on_primary_frame(_counter_frame(index))

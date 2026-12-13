@@ -89,16 +89,16 @@ from src.core.encode.ffmpeg_command import build_ffmpeg_args  # noqa: E402
 from src.core.encode.stream_layout import parse_stream_layout  # noqa: E402
 from src.core.models import ActiveFrame  # noqa: E402
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS  # noqa: E402
-from src.gui.dialogs.frame_compare_canvas import (  # noqa: E402
+from src.gui.compare.frame_compare_canvas import (  # noqa: E402
     FrameCompareCanvas,
 )
-from src.gui.dialogs.frame_compare_meta import CompareSession  # noqa: E402
-from src.gui.dialogs.frame_compare_playback_rules import (  # noqa: E402
+from src.gui.compare.frame_compare_meta import CompareSession  # noqa: E402
+from src.gui.compare.frame_compare_playback_rules import (  # noqa: E402
     PAIR_BUFFER_FRAMES,
     pair_tolerance_us,
 )
-from src.gui.dialogs.frame_compare_player import ComparePlaybackEngine, FramePair  # noqa: E402
-from src.gui.dialogs.frame_compare_view import FrameCompareView  # noqa: E402
+from src.gui.compare.frame_compare_player import ComparePlaybackEngine, FramePair  # noqa: E402
+from src.gui.compare.frame_compare_view import FrameCompareView  # noqa: E402
 from src.gui.styles.palettes import DARK_PALETTE  # noqa: E402
 from src.service.frame_compare_service import ExtractedFrames  # noqa: E402
 

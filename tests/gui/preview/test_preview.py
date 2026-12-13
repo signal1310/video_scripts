@@ -39,6 +39,7 @@ from src.core.settings.ui_state import (
     shift_playback_rate,
 )
 from src.gui.preview import preview_keys as preview
+from src.gui.preview.choice_menu import ChoiceListMenu
 from src.gui.preview.preview_controller import PreviewController, PreviewPositionMemory
 from src.gui.preview.preview_info_items import PreviewVideoInfo
 from src.gui.preview.preview_keys import blocks_preview_keys
@@ -47,7 +48,6 @@ from src.gui.preview.video_preview_controls import PlaybackControls, format_play
 from src.gui.preview.video_preview_overlay import PreviewInfoOverlay, PreviewToast
 from src.gui.preview.video_preview_window import VideoPreviewWindow
 from src.gui.table.video_table_view import VideoTableView
-from src.gui.widgets.choice_menu import ChoiceListMenu
 from src.gui.widgets.floating_popup import FloatingPopupFrame
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import GuiTestCase, real_media_playback, release_key, release_modifier_keys

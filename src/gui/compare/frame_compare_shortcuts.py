@@ -20,6 +20,13 @@ from src.core.settings.ui_state import (
     DEFAULT_PREVIEW_SEEK_SECONDS,
     PREVIEW_LARGE_SEEK_MULTIPLIER,
 )
+from src.gui.compare import frame_compare_layout as layout
+from src.gui.compare.frame_compare_canvas import (
+    MODE_SIDE,
+    MODE_SPLIT,
+    MODE_TOGGLE,
+    FrameCompareCanvas,
+)
 from src.gui.constants import (
     FRAME_BACKWARD_NOTICE,
     FRAME_FORWARD_NOTICE,
@@ -29,13 +36,6 @@ from src.gui.constants import (
     UNMUTE_NOTICE,
     rate_notice,
     seek_notice,
-)
-from src.gui.dialogs import frame_compare_layout as layout
-from src.gui.dialogs.frame_compare_canvas import (
-    MODE_SIDE,
-    MODE_SPLIT,
-    MODE_TOGGLE,
-    FrameCompareCanvas,
 )
 from src.gui.shortcut_keys import pressed_candidates
 

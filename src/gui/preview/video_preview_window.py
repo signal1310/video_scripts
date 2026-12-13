@@ -28,9 +28,9 @@ from PyQt6.QtWidgets import QLabel, QStackedWidget, QVBoxLayout, QWidget
 from src.core.messages import format_preview_start
 from src.core.models import ActiveFrame, SummaryReport, VideoEvaluation
 from src.core.settings.ui_state import DEFAULT_PREVIEW_BACKGROUND, UiPreviewInfoState
-from src.gui.dialogs.frame_compare_meta import CompareSession
-from src.gui.dialogs.frame_compare_styles import build_compare_qss
-from src.gui.dialogs.frame_compare_worker import FrameExtractor
+from src.gui.compare.frame_compare_meta import CompareSession
+from src.gui.compare.frame_compare_styles import build_compare_qss
+from src.gui.compare.frame_compare_worker import FrameExtractor
 from src.gui.media_stage import stage_background_notice, stage_color
 from src.gui.preview import crop_resize_guard, preview_modes
 from src.gui.preview import preview_keys as preview

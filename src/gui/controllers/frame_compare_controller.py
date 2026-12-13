@@ -37,9 +37,9 @@ from src.core.config import ClassifierConfig
 from src.core.models import ActiveFrame, SummaryReport, VideoEvaluation
 from src.core.quality_probe import METRIC_VMAF
 from src.core.workspace_paths import resolve_source_filepath
+from src.gui.compare.frame_compare_meta import CompareSession
 from src.gui.controllers.dialog_coordinator import DialogCoordinator
 from src.gui.controllers.manual_target_controller import ManualTargetController
-from src.gui.dialogs.frame_compare_meta import CompareSession
 from src.gui.preview.preview_controller import PreviewController
 from src.gui.table.table_context_menu import set_row_compare_opener
 from src.gui.table.video_table_view import VideoTableView

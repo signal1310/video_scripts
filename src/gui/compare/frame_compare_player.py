@@ -23,7 +23,7 @@ from src.core.analysis.frame_compare import clamp_end_position_ms
 from src.core.models import ActiveFrame
 from src.core.resolution_tiers import DEFAULT_SCALE_ALGORITHM
 from src.core.settings.ui_state import PREVIEW_VOLUME_MAX
-from src.gui.dialogs.frame_compare_playback_rules import (
+from src.gui.compare.frame_compare_playback_rules import (
     PAIR_BUFFER_FRAMES,
     RENDER_COST_SAFETY,
     RENDER_COST_SMOOTHING,

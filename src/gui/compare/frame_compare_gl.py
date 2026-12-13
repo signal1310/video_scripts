@@ -32,7 +32,7 @@ from src.core.settings.ui_state import (
     DEFAULT_COMPARE_MAGNIFY_FILTER,
     VALID_COMPARE_MAGNIFY_FILTERS,
 )
-from src.gui.dialogs.frame_compare_player import frame_display_size
+from src.gui.compare.frame_compare_player import frame_display_size
 
 # - 슬롯 번호: 원본과 비교 대상을 각자 텍스처 3장으로 유지해 분할선 드래그, 확대, 이동 시 재업로드를 생략
 SLOT_ORIGINAL: int = 0

@@ -16,8 +16,8 @@ from PyQt6.QtWidgets import QApplication
 
 from src.core.analysis.frame_compare import FrameSource
 from src.core.models import ActiveFrame
-from src.gui.dialogs import frame_compare_worker as worker_module
-from src.gui.dialogs.frame_compare_worker import (
+from src.gui.compare import frame_compare_worker as worker_module
+from src.gui.compare.frame_compare_worker import (
     ExtractionRequest,
     ExtractOutcome,
     FrameCompareExtraction,

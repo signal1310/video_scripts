@@ -47,8 +47,7 @@ from src.core.settings.ui_state import (
     DEFAULT_COMPARE_MAGNIFY_FILTER,
     DEFAULT_PREVIEW_BACKGROUND,
 )
-from src.gui.constants import CORNER_RADIUS_MEDIUM_PX
-from src.gui.dialogs.frame_compare_gl import (
+from src.gui.compare.frame_compare_gl import (
     SLOT_COMPARED,
     SLOT_ORIGINAL,
     CompareGLRenderer,
@@ -56,7 +55,8 @@ from src.gui.dialogs.frame_compare_gl import (
     is_gl_supported_frame,
     magnify_paint_smooth,
 )
-from src.gui.dialogs.frame_compare_player import FramePayload, frame_display_size
+from src.gui.compare.frame_compare_player import FramePayload, frame_display_size
+from src.gui.constants import CORNER_RADIUS_MEDIUM_PX
 from src.gui.media_stage import (
     make_outline_pen,
     stage_color,

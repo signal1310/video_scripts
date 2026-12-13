@@ -14,7 +14,7 @@ from PyQt6.QtWidgets import QApplication, QStackedWidget, QWidget
 
 from src.core.analysis.frame_compare import ComparePlan, FrameSource
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
-from src.gui.dialogs.frame_compare_meta import CompareSession
+from src.gui.compare.frame_compare_meta import CompareSession
 from src.gui.preview import preview_modes
 from src.gui.preview.preview_info_presenter import PreviewInfoPresenter
 from src.gui.preview.preview_modes import PreviewModeSwitcher

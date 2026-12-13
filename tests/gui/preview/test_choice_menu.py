@@ -13,16 +13,16 @@ from PyQt6.QtGui import QColor, QMouseEvent, QWheelEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QWidget
 
-from src.gui.styles.choice_marker import CHOICE_BAR_HEIGHT_PX, choice_bar_rect
-from src.gui.styles.icons import get_active_palette
-from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
-from src.gui.styles.stylesheet import build_stylesheet
-from src.gui.widgets.choice_menu import (
+from src.gui.preview.choice_menu import (
     CHOICE_MENU_MAX_VISIBLE_ROWS,
     ChoiceListMenu,
     ChoiceListWidget,
     ChoiceMenuEntry,
 )
+from src.gui.styles.choice_marker import CHOICE_BAR_HEIGHT_PX, choice_bar_rect
+from src.gui.styles.icons import get_active_palette
+from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
+from src.gui.styles.stylesheet import build_stylesheet
 from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])
@@ -234,7 +234,7 @@ class ChoiceListMenuTests(GuiTestCase):
         """다크와 라이트 팔레트 모두 고른 행 배경과 글자 색을 그 팔레트 토큰으로 그리는지 검증"""
         for palette in (DARK_PALETTE, LIGHT_PALETTE):
             with self.subTest(theme=palette.name), mock.patch(
-                "src.gui.widgets.choice_menu.get_active_palette",
+                "src.gui.preview.choice_menu.get_active_palette",
                 return_value=palette,
             ):
                 menu = self._menu(20)

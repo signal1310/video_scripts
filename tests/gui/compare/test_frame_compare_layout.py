@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import QApplication, QFrame, QLabel, QSlider, QToolButton, 
 
 from src.core.analysis.frame_compare import build_downscale_targets, result_target
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
-from src.gui.dialogs import frame_compare_layout as layout
+from src.gui.compare import frame_compare_layout as layout
 from src.gui.preview.video_preview_controls import PlaybackControls
 from tests._gui_helpers import GuiTestCase
 

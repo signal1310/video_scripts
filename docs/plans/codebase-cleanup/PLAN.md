@@ -46,11 +46,11 @@
    - 동작이나 수명이 바뀌는 대형 개편(`TODO.md` 6.5절 인메모리 캐시, 추후 다국어 카탈로그)은 별도 계획으로 분리한다.
 2. **OOP 구조 분리와 코드 품질 기준 (결정 R2, R3, R8)**:
    - 900줄 이상 파일의 분할 참고 목표는 **750~800줄 안팎**(200줄 안팎의 여유)이며 통과 조건이 아니다(`REVIEW.md` 3절: 줄 수를 하드 조건으로 쓰지 않음). 단, **상태(`self.*`)는 부모에 남긴 채 계산 함수만 외부 파일로 빼고 부모에 얇은 위임 메서드를 남기는 절차적 추출을 금지**한다.
-   - 대형 클래스는 **자기 상태와 불변식을 캡슐화한 협력 객체(Composition)**로 분리해 부모의 메서드 수, `__init__` 필드 수, `src` 임포트 수(Fan-Out)를 실제로 줄인다(무상태 순수 계산만 순수 함수 모듈로 구분).
+   - 대형 클래스는 **자기 상태와 불변식을 캡슐화한 협력 객체**(Composition)로 분리해 부모의 메서드 수, `__init__` 필드 수, `src` 임포트 수(Fan-Out)를 실제로 줄인다(무상태 순수 계산만 순수 함수 모듈로 구분).
    - 80줄 미만과 단일 호출자는 검토 후보를 찾는 기준이다. 줄 수를 줄이기 위한 얇은 위임 모듈은 금지한다. 상태를 함께 갱신하거나 같은 변경에서 함께 수정되는 코드는 통합을 검토하고, 독립된 상태 수명, 갱신 조건, 테스트 계약을 가진 모듈은 유지할 수 있다.
    - Qt 위젯/모델(`EncodeProgressWindow`, `VideoTableModel`, `VideoTableView`)의 상태 전이와 집계는 **Qt 비의존 상태/프레젠터 객체**로 분리하고, 거대 허브(`MainWindow`, `EncodeRunner`)는 **조립(Composition Root)과 런타임 제어**를 분리하며 협력자에게는 좁은 `Protocol`(ISP)만 넘긴다.
    - **필수와 권장 구분(결정 D9)**: 필수는 상태와 책임의 분리, 동작 유지다. 인자 8개 이상/데이터 뭉치의 불변 `dataclass`화, 100줄 초과 로직 함수와 5단계 초과 중첩의 분해, `self.a.b.c.d` 체인 해소는 새로 분리하는 코드에 적용하고, 옮기지 않는 기존 코드까지 넓히지 않는다.
-   - 거대 허브 분리 직전 경계 조건 단언(assert)이 얇은 구간은 **특성화 테스트를 먼저 고정**하고, 새 협력 객체는 전역 싱글턴(`CacheRegistry`, `SHARED_ENCODER_TRIAL_CACHE`, `command_history`)을 직접 참조하지 않고 **생성자 주입(DI)**받는다(기본값 연결은 조립 경계에만 둠).
+   - 거대 허브 분리 직전 경계 조건 단언(assert)이 얇은 구간은 **특성화 테스트를 먼저 고정**하고, 새 협력 객체는 전역 싱글턴(`CacheRegistry`, `SHARED_ENCODER_TRIAL_CACHE`, `command_history`)을 직접 참조하지 않고 **생성자 주입**(DI)받는다(기본값 연결은 조립 경계에만 둠).
    - **i18n-ready 경계 유지(결정 R8)**: 2~4단계에서 새로 분리하는 `core`/`service` 모듈에는 한국어 UI 문장을 직접 하드코딩하지 않고 Enum/코드와 파라미터 반환을 우선한다.
 3. **PyQt6 관용구와 파이썬 핫 패스 성능 가드 (결정 R6, R7)**:
    - 하위 위젯/패널은 상위 창 참조나 거대 콜백 묶음 대신 **`pyqtSignal` 방출**을 우선하고 상위 조율자가 슬롯으로 연결한다.
@@ -82,7 +82,7 @@
 2026-12-13 기준(`698b79e`) 전수조사에서 다섯 가지 구조적 문제가 맞물려 있음이 확인되었다.
 
 1. **핵심 화면/서비스의 1000줄 포화와 God Object**: `encode-history` 1~2단계가 고칠 `encode_progress_window.py`(999), `video_table_view.py`(1000), `main_window.py`(999), `session_controller.py`(995), `table_model.py`(987) 등 **18개 파일이 900줄 이상**(990줄+ 9개)이며, 핵심 클래스들이 50~90개 메서드, 25~42개 필드, 27~42개 임포트를 한 몸에 쥔 상태다. `scripts/check_runner.py`도 정확히 **1000줄**로 하드 상한에 닿아 있다.
-2. **과다 분리와 패키지 과밀의 공존**: 1000줄 상한 회피용 단일 호출자 18~80줄 조각이 쌓여 `src/` 384개 중 **100줄 미만이 80개(21.0%)**에 이르고(`gui/table/` 48개), 반대로 도메인 패키지가 부족해 `gui/dialogs/`(40개, 15,823줄), `service/` 직속(22개, 11,335줄), `gui/widgets/`(23개), `gui/controllers/`(33개)에 이질적 영역이 혼재되어 있다.
+2. **과다 분리와 패키지 과밀의 공존**: 1000줄 상한 회피용 단일 호출자 18~80줄 조각이 쌓여 `src/` 384개 중 **100줄 미만이 80개**(21.0%)에 이르고(`gui/table/` 48개), 반대로 도메인 패키지가 부족해 `gui/dialogs/`(40개, 15,823줄), `service/` 직속(22개, 11,335줄), `gui/widgets/`(23개), `gui/controllers/`(33개)에 이질적 영역이 혼재되어 있다.
 3. **규칙과 자동 게이트의 역효과**: `ARCHITECTURE.md`(133KB) 전 모듈/심볼 수동 동기화 강제와 `verify_test_coverage.py`의 1:1 `test_<모듈>.py` 강제가 구조 재편의 마찰을 키웠고, 이미 비어 있는 `frozen` 규칙이 문서에 남아 있다.
 4. **불필요한 다중 진입 계약**: 사용하지 않을 CUI(`src/cui/`)와 Jupyter 노트북(`src/classifier.py`, `from src import *`, `CuiConfig`, `requirements.txt`의 `tabulate`)이 공개 계약, 설정 UI(`build_console_card`), 테스트 14개+, 예외 12건을 붙잡고 있다.
 5. **메타 문서 비대화와 노후화**: 전체 메타 문서가 **545.6KB**에 이르며, `ARCHITECTURE.md`(133KB, 3절이 116KB, 2/4절 구성도는 옛 구조), `TERMINOLOGY.md`(138KB, 6.6~6.24절 날짜 일지 누적 + 8절 62행 폐기어 표), `README.md`(52KB, H1 6개/5절 누락/6.4KB 1줄 문단), `TODO.md`(50KB, 실기 체크리스트 혼재)가 모두 1회 읽기 한도(46KB)를 넘겨 탐색성과 최신성이 떨어졌다.
@@ -158,7 +158,7 @@ R7의 1홉 조회 기준은 이미 직접 조회하는 캐시 경로에 적용�
    - 범위는 `d0730ce..HEAD`의 `src`와 호출처. `periodic-review` 스킬을 따르고, 규모가 크므로 영역별로 읽거나 읽기 전용 세션에 범위를 나눠 맡긴다.
    - high/medium 결함은 `0-1` 전에 수정 병합하고 나머지는 `TODO.md`에 올린 뒤 `REVIEW_LOG.md`를 갱신한다.
 1. **게이트 잠금 해제 (`0-1`, 워커, D2, D3)**:
-   - `tests/tools/test_metadata_sync.py`: `ARCHITECTURE.md`의 384개 개별 `.py`/전 심볼 수동 강제(`test_src_modules_documented_in_architecture_and_readme`의 전 파일 강제와 `test_architecture_module_symbols_exist_in_source`)를 해제하되 **문서 유령 경로 방지**와 **패키지 목록 일치(`test_architecture.py`)**는 유지한다.
+   - `tests/tools/test_metadata_sync.py`: `ARCHITECTURE.md`의 384개 개별 `.py`/전 심볼 수동 강제(`test_src_modules_documented_in_architecture_and_readme`의 전 파일 강제와 `test_architecture_module_symbols_exist_in_source`)를 해제하되 **문서 유령 경로 방지**와 **패키지 목록 일치**(`test_architecture.py`)는 유지한다.
    - `scripts/verify_test_coverage.py` 및 `scripts/test_coverage_exceptions.json`: **전 함수 실행 커버리지 검사(`unexecuted_functions`)는 유지**하되 `modules_without_test`(1:1 `test_<모듈>.py` 강제)를 폐지해 형식 부채 43건을 제거한다. `baseline_total`을 함수/불안정 기준선(122건 = 120 + 2)으로 재산정하고, `tests/tools/test_verify_test_coverage.py`와 `test_architecture.py::test_tests_mirror_source_packages`를 갱신한다. 예외 파일은 검토 담당이 갱신한다(0절 규칙 4).
 2. **비-CUI 테스트/스크립트의 `ClassifierSession` 이관 (`0-2a`, 워커, 결정 R5)**:
    - `tests/_gui_window_base.py`, GUI/표/컨트롤러 테스트 14개+, `tests/core/test_config.py`, `scripts/measure_threshold_change.py`의 `VideoClassifier(...)` 호출을 `ClassifierSession(...)`으로 교체한다. `VideoClassifier`는 설정 파일, 분석 저장소, 직접 지정 맵을 스스로 불러오므로 단순 치환하지 말고 같은 조립을 하는 테스트 도우미 하나를 두어 호출부를 바꾼다.
@@ -191,7 +191,7 @@ R7의 1홉 조회 기준은 이미 직접 조회하는 캐시 경로에 적용�
    - `AGENTS.md` / `REVIEW.md` / `sync` 스킬: 순수 3계층 반영, 문서 지도에 `CLAUDE.md`/`docs/plans/REVIEW_LOG.md`/`docs/USER_GUIDE.md` 추가(용어 문서 경로는 `0-3b`가 갱신), 1:1 테스트 파일 강제 문구 제거(함수 실행 커버리지 중심으로 갱신), 죽은 `frozen` 제거, 900줄 선제 검토와 0절의 파편 판정 기준 명시, 패키지 신설/공용 폴더 순수성/조건부 2단계 하위 기능 깊이 기준 명시, "사용자 승인으로만" 표현을 0.2절 운영 모드로 통일, `TODO.md` 8절 구멍(`sync` 스킬 목록에 `TODO.md` 추가, `AGENTS.md` 7절 관련 모듈 동기화 예외) 해소, 변동 수치는 상시 문서에 적지 않는 규율 명시.
    - `.agents/skills/refactor/SKILL.md`: `frozen` 기반 후보 선정과 분할 후 상한 갱신 절차를 걷어내고, 900줄 이상 수정 대상의 책임과 상태 경계를 먼저 검토하는 절차로 맞춘다. 스킬 원본을 갱신한 뒤 `python scripts/sync_skills.py --write`로 사본을 재생성한다.
 8. **파편 감시와 문서 정합성 자동 게이트 구축 (`0-4b`, 워커, D2, D6, 결정 R1, R8)**:
-   - `scripts/verify_module_size.py`: AST로 `src/` 내부 절대/상대 호출자를 집계해 비진입 모듈 중 **`80줄 미만` & 호출자 `1곳 이하`**와 **`호출자 0곳`**(예외 목록 제외)을 각각 미세 파편 후보와 미참조 모듈 소프트 경고(WARN)로 보고. 최초 결과를 `MEASUREMENTS.md`에 검토 기준선으로 기록하고 이후 추가된 항목은 7절에 따라 판정한다.
+   - `scripts/verify_module_size.py`: AST로 `src/` 내부 절대/상대 호출자를 집계해 비진입 모듈 중 **80줄 미만 & 호출자 1곳 이하**와 **`호출자 0곳`**(예외 목록 제외)을 각각 미세 파편 후보와 미참조 모듈 소프트 경고(WARN)로 보고. 최초 결과를 `MEASUREMENTS.md`에 검토 기준선으로 기록하고 이후 추가된 항목은 7절에 따라 판정한다.
    - `tests/tools/test_metadata_sync.py` 확장:
      1. `INDEX.md` <-> `PLAN.md` 정합성 검사(`TODO.md` 9절): 폴더와 표 목록 일치, `INDEX.md` `상태` <-> `PLAN.md` 머리말 상태 일치, 적용 범위 경로 실존 확인.
      2. 상시 메타 문서 크기 예산(`AGENTS.md` <=20KB, `ARCHITECTURE.md` <=30KB, `README.md` <=20KB, `docs/terminology/*.md` 각 <=30KB)과 1줄 벽돌 문단(>1,500B)/다중 H1 헤딩 검사(초과 시 경고 또는 `verify_hygiene.py` 소프트 경고).
@@ -219,7 +219,7 @@ src/
 
 ### 4.3 2~4단계: 900줄+ 파일 OOP 재편, 파편 통폐합, 구조 위생 (`2-1a`~`4-4b`)
 
-모든 소단계에 0절의 **R2(OOP 4원칙), R3(세부 5원칙), R6(PyQt6 관용구), R7(핫 패스 가드), R8(i18n-ready)**를 적용하고, 워커 1회 범위를 영역 1개 단위로 제한한다.
+모든 소단계에 0절의 **R2(OOP 4원칙), R3(세부 5원칙), R6(PyQt6 관용구), R7(핫 패스 가드), R8(i18n-ready)** 원칙을 적용하고, 워커 1회 범위를 영역 1개 단위로 제한한다.
 
 - **2단계: 인코딩 영역 (`encode-history` 1단계 길 확보, 1차 체크포인트)**
   - `2-1a` (`src/gui/encode/`): `encode_progress_window.py`(999줄, 63메서드, 42필드)에서 진행 집계/상태 전이를 Qt 비의존 프레젠터/상태 객체로 분리하고 `encode_progress_banner.py`(50줄) 등 주변 모듈의 응집도를 0절 기준으로 검토한다.

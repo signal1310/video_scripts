@@ -95,10 +95,6 @@
   * 저화질 보호 값은 `protect_cq_continuous`가 기준값에 최대 `protect_cq_delta_max`(기본 6.0, 설정 0~15)를 더하고 절대 상한이 없어 기준값 36에서 최대 42가 됨(코드 확인 `evaluator.py` 154행, `quality_target.py` 213행). 42 지점 측정 결과로 보호 한도를 줄일지 정함
 * **(보류) 콜드 캐시 GUI 멈춤 측정**: 목표 검증은 웜 캐시와 빈 파일 기준이며, 재부팅 후 실제 파일 기준 측정은 하지 않음
 
-## 4. CUI / CLI 사용성 (폐지 예정)
-
-> CUI와 Jupyter 노트북 사용 폐지가 결정되어([`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) `0-2b`, 결정 R5) 이 절의 과제는 진행하지 않고 `0-2b` 병합 시 함께 삭제함.
-
 ## 5. 표준화 잔여
 
 * **(예정) 용어 전체 점검: 영어 표기와 한국어 현지화 수위 검토**
@@ -109,9 +105,9 @@
   * 용어 사전(도움말 용어 사전 탭, [`glossary_data.py`](src/gui/help/glossary_data.py))에 영어 병기를 넣을지. 표제어는 한국어 표준어를 유지하고 영어 원어를 괄호로 병기하거나 검색어로 쓰는 안을 비교
 * **(추후) 다국어(i18n) 대비 카탈로그** (대청소 완료 후 별도 계획 `terminology-i18n-catalog`, [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) 2~4단계에서 i18n-ready 경계 선행 유지)
   * [`models.py`](src/core/models.py)(`QualityZone`, `SmartAction`), [`file_manager.py`](src/core/analysis/file_manager.py) 경고 등에서 한국어 직결을 제거하고 식별자/코드와 파라미터를 반환
-  * GUI(`PyQt6`), CUI, Jupyter 겸용 순수 파이썬 `gettext(.po/.mo)` 또는 `locales/*.json` + `t(key, **params)`로 [`messages.py`](src/core/messages.py) 확장
+  * GUI(`PyQt6`)와 하위 계층이 함께 쓰는 순수 파이썬 `gettext(.po/.mo)` 또는 `locales/*.json` + `t(key, **params)`로 [`messages.py`](src/core/messages.py) 확장
   * `unittest`에서 기준 언어(`ko`)와 추가 언어팩 간 키, 플레이스홀더(`{count}`, `{kbps}` 등) 일치 검증
-  * 도입 시 메시지 키 네이밍을 `gui.label.*`, `cui.header.*`(짧은 명사구)와 `tooltip.*`, `desc.*`, `error.*`, `cui.report.*`(존댓말 문장)로 분리
+  * 도입 시 메시지 키 네이밍을 `gui.label.*`(짧은 명사구)와 `tooltip.*`, `desc.*`, `error.*`(존댓말 문장)로 분리
 
 * **(선택) `call_later` 규칙 예외 후보 확인** -> [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) `4-4a` 이관(2026-12-09): [`exception_rule_row.py`](src/gui/dialogs/exception_rule_row.py)의 `_schedule_focus`가 `QTimer.singleShot(0, self._focus_edit)`를 씀. `AGENTS.md` 2절에 맞춰 `call_later`로 바꾸거나 예외 사유 주석 기록
 
@@ -151,7 +147,7 @@
     * 전역 다중 폴더 `CacheRegistry` / `DEFAULT_CACHE_REGISTRY`를 제거(또는 세션 소유 단일 슬롯으로 대체)하고, `ClassifierSession` / `VideoClassifierService`가 **현재 작업 폴더 1개의 통합 스냅샷**(`VideoProps` 목록, `DirSignature`, `legacy_names`, `renamed_pairs` + 화질 분석 결과 맵 + 재인코딩 이력 매칭 결과)만 보유하도록 단순화
     * 폴더 전환 시 이전 폴더의 메모리 스냅샷을 즉시 해제하고, 이전 분석 결과 복원은 영구 `AnalysisStore`(`video_cache.sqlite3`)에 일임
     * 화질 분석 완료, 여백 제외 토글, 재인코딩 완료, 외부 변경 감지가 일어날 때만 스냅샷의 `active_frames` / `encoded_evidence`를 증분 갱신하여 설정 변경, 예외 규칙, 출력 해상도 직접 지정, `Ctrl+Z` 재평가를 완전한 0-I/O 인메모리 연산으로 전환
-    * [`external_resync.py`](src/gui/controllers/external_resync.py)의 `prune_missing`, `TaskRunner.clear_analysis_cache`, 노트북 파사드(`classifier.py`)와 관련 테스트 일괄 정리
+    * [`external_resync.py`](src/gui/controllers/external_resync.py)의 `prune_missing`, `TaskRunner.clear_analysis_cache`와 관련 테스트 일괄 정리
 
 ## 7. 함수 실행 예외 줄이기
 

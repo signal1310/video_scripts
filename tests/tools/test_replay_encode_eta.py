@@ -1,13 +1,15 @@
-"""완료 시각 예측 일반화 하네스 검증: 민감도 조건, 이탈 파일 예측, 판정, 합성 기기
+"""완료 시각 예측 일반화 하네스 검증: 민감도 조건, 이탈 파일 예측, 판정, 합성 기기, 종료 시각
 
 - 패킷 파일 없이 합성 입력만 씀
 - 스크립트의 순수 도우미만 부르고 main은 다루지 않음
 """
 
+import argparse
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 from scripts import replay_encode_eta_analysis as analysis
 from scripts.replay_encode_eta_analysis import (
@@ -18,8 +20,13 @@ from scripts.replay_encode_eta_analysis import (
     _perturb_conditions,
     _simulate_synthetic,
     _synthetic_solo_sec,
+    run_analysis,
 )
-from scripts.replay_encode_eta_replay import normalise_packet
+from scripts.replay_encode_eta_replay import (
+    max_finish_drift,
+    normalise_packet,
+    replay_batch,
+)
 
 from src.core.encode.encode_eta_forecast import (
     ETA_FRAME_WEIGHT,
@@ -35,6 +42,17 @@ SYNTHETIC_ITEMS = (
     SyntheticItem("c", 200.0, 30.0, (1920, 1080), (1920, 1080), True),
     SyntheticItem("d", 150.0, 30.0, (1280, 720), None, False),
 )
+PLAN_ITEM: dict[str, Any] = {
+    "id": 1,
+    "source_duration_sec": 60.0,
+    "source_width": 1920,
+    "source_height": 1080,
+    "fps": 30.0,
+    "output_size": [1280, 720],
+    "crop_size": None,
+    "precise_tune": False,
+    "quality": 22.0,
+}
 
 
 class NormalisePacketTests(unittest.TestCase):
@@ -103,15 +121,31 @@ class PerturbConditionTests(unittest.TestCase):
 
 
 class PassRuleTests(unittest.TestCase):
-    """화면 기준선보다 평균 오차와 완료 시각 흔들림이 모두 작아야 통과"""
+    """화면 기준선보다 평균 오차와 완료 시각 흔들림이 모두 크지 않아야 통과"""
 
-    def test_both_metrics_must_beat_the_screen(self) -> None:
+    def test_both_metrics_must_not_exceed_the_screen(self) -> None:
         self.assertTrue(_passes(10.0, 5.0, 20.0, 10.0))
         self.assertFalse(_passes(25.0, 5.0, 20.0, 10.0))
         self.assertFalse(_passes(10.0, 15.0, 20.0, 10.0))
         self.assertFalse(_passes(25.0, 15.0, 20.0, 10.0))
-        # - 같으면 통과가 아님
-        self.assertFalse(_passes(20.0, 10.0, 20.0, 10.0))
+        # - 같으면 통과(4.4절: 기준선 이하)
+        self.assertTrue(_passes(20.0, 10.0, 20.0, 10.0))
+        self.assertFalse(_passes(20.5, 10.0, 20.0, 10.0))
+        self.assertFalse(_passes(20.0, 10.5, 20.0, 10.0))
+
+
+class FinishDriftTests(unittest.TestCase):
+    """완료 시각 흔들림은 이웃 표본이 아니라 모든 이동 60초 창의 폭으로 잼"""
+
+    def test_a_slow_swing_inside_one_window_is_counted(self) -> None:
+        # - 10초 간격 표본마다 완료 시각이 5초씩 밀려 이웃 차는 5초지만 창 전체 폭은 30초
+        finishes = [(float(at), 100.0 + at * 0.5) for at in range(0, 61, 10)]
+        self.assertEqual(max_finish_drift(finishes), 30.0)
+
+    def test_samples_farther_apart_than_the_window_are_compared_separately(self) -> None:
+        finishes = [(0.0, 100.0), (70.0, 200.0)]
+        self.assertIsNone(max_finish_drift(finishes))
+        self.assertEqual(max_finish_drift([(0.0, 100.0), (70.0, 200.0), (75.0, 180.0)]), 20.0)
 
 
 class LooTests(unittest.TestCase):
@@ -177,6 +211,92 @@ class SyntheticTests(unittest.TestCase):
         matched = _simulate_synthetic(SYNTHETIC_ITEMS, BASE_WEIGHTS, BASE_WEIGHTS, 3)
         mismatched = _simulate_synthetic(SYNTHETIC_ITEMS, (0.0, 1.0, 0.0), BASE_WEIGHTS, 3)
         self.assertGreater(mismatched["mae"], matched["mae"])
+
+    def test_the_synthetic_result_carries_the_screen_baseline_drift(self) -> None:
+        run = _simulate_synthetic(SYNTHETIC_ITEMS, BASE_WEIGHTS, BASE_WEIGHTS, 7)
+        self.assertGreaterEqual(run["screen_drift"], 0.0)
+
+
+class ReplayEndTests(unittest.TestCase):
+    """실제 배치 종료는 배치 끝 사건 시각이며, 끝 사건이 없으면 채점에서 빠짐"""
+
+    def _replay(self, events: list[dict[str, Any]]) -> tuple[list[dict[str, float | None]], float | None]:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "packet.json"
+            packet = {
+                "batches": [
+                    {"batch": 1, "plan_in_submission_order": [PLAN_ITEM], "events": events}
+                ]
+            }
+            path.write_text(json.dumps(packet), encoding="utf-8")
+            batch, packed = normalise_packet(str(path))[0]
+        rows, end_sec, _slots, _solo = replay_batch(batch, packed, 8.0, 30.0)
+        return rows, end_sec
+
+    def _events(self) -> list[dict[str, Any]]:
+        return [
+            {"t": 0.0, "stage": "batch", "event": "start", "workers": 1, "speed_factor": 8.0},
+            {"t": 0.5, "stage": "item", "event": "start", "id": 1},
+            {"t": 1.0, "stage": "main_encode", "event": "start", "id": 1},
+            {"t": 10.0, "stage": "remaining", "event": "info", "display_sec": 50.0},
+            {"t": 30.0, "stage": "progress", "event": "info", "id": 1, "pos": 30.0},
+            {"t": 50.0, "stage": "item", "event": "end", "id": 1, "end": "done"},
+            {"t": 50.0, "stage": "batch", "event": "end", "end": "ok"},
+            # - 배치 끝 뒤에 들어온 실제 교체 재시도 줄(stage=replace)이 실제 종료를 늦추면 안 됨
+            {"t": 75.0, "stage": "replace", "event": "end", "action": "retry", "end": "retry"},
+        ]
+
+    def test_the_batch_end_event_is_the_real_end(self) -> None:
+        _rows, end_sec = self._replay(self._events())
+        self.assertEqual(end_sec, 50.0)
+
+    def test_a_log_without_a_batch_end_event_has_no_real_end(self) -> None:
+        events = [event for event in self._events() if event["stage"] != "batch" or event["event"] != "end"]
+        _rows, end_sec = self._replay(events)
+        self.assertIsNone(end_sec)
+
+
+class ExplicitFpsFillTests(unittest.TestCase):
+    """fps 채우기는 패킷에 같은 영상 식별자가 없어 명시 지정 때만 함"""
+
+    def _batches(self) -> list[tuple[dict[str, Any], list[tuple[float, dict[str, Any]]]]]:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = Path(directory.name) / "packet.json"
+        plan = dict(PLAN_ITEM)
+        plan["fps"] = None
+        packet = {
+            "batches": [
+                {"batch": 78, "plan_in_submission_order": [plan], "events": []},
+                {"batch": 81, "plan_in_submission_order": [dict(plan, fps=25.0)], "events": []},
+            ]
+        }
+        path.write_text(json.dumps(packet), encoding="utf-8")
+        return normalise_packet(str(path))
+
+    def _args(self, **overrides: Any) -> argparse.Namespace:
+        values: dict[str, Any] = {
+            "batch": "all",
+            "matrix": False,
+            "perturb": False,
+            "loo": False,
+            "synthetic_machines": False,
+            "fps_fallback": 30.0,
+            "work_model": "new",
+            "fps_from_batch": None,
+        }
+        values.update(overrides)
+        return argparse.Namespace(**values)
+
+    def test_fps_is_left_to_the_fallback_without_an_explicit_source(self) -> None:
+        batches = self._batches()
+        run_analysis(self._args(), batches)
+        self.assertIsNone(batches[0][0]["plan_in_submission_order"][0]["fps"])
+
+    def test_the_named_batch_fills_fps_explicitly(self) -> None:
+        batches = self._batches()
+        run_analysis(self._args(fps_from_batch="81"), batches)
+        self.assertEqual(batches[0][0]["plan_in_submission_order"][0]["fps"], 25.0)
 
 
 class ModuleShapeTests(unittest.TestCase):

@@ -100,6 +100,12 @@ def main() -> int:
         rows, end_sec, slots, solo_sec = replay_batch(
             batch, packed, baseline, args.fps_fallback, args.cutoff, args.work_model
         )
+        if end_sec is None:
+            print(
+                f"batch {batch['batch']}: no batch end event (log cut mid-batch), "
+                "excluded from accuracy totals"
+            )
+            continue
         print_batch(
             batch["batch"], end_sec, slots, rows, batch_metrics(rows, end_sec, solo_sec), args.verbose
         )

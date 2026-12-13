@@ -12,7 +12,6 @@ from typing import Any
 
 from scripts.make_eta_packet import PACKET_VERSION, convert_lines
 from scripts.replay_encode_eta_replay import (
-    auto_fill_fps,
     batch_speed_factor,
     normalise_packet,
     replay_batch,
@@ -162,7 +161,7 @@ class ConvertTests(unittest.TestCase):
 
 
 class HarnessTests(unittest.TestCase):
-    """만든 패킷을 실제 하네스가 받아들이는지와 배속 기본값, fps 채우기 안전성"""
+    """만든 패킷을 실제 하네스가 받아들이는지와 배속 기본값"""
 
     def _write_packet(self) -> tuple[str, list[dict[str, Any]]]:
         batches, _skipped = convert_lines(_lines())
@@ -184,16 +183,9 @@ class HarnessTests(unittest.TestCase):
         rows, end_sec, slots, _solo = replay_batch(batch, packed, batch_speed_factor(packed), 30.0)
         self.assertTrue(rows)
         self.assertEqual(slots, 2)
-        self.assertGreater(end_sec, 0.0)
+        # - 일시중지 20초를 뺀 80초에 배치 끝 사건이 있음
+        self.assertEqual(end_sec, 80.0)
         self.assertEqual(len(batches), 2)
-
-    def test_auto_fill_fps_is_harmless_without_batch_81(self) -> None:
-        batches, _skipped = convert_lines(_lines())
-        self.assertEqual(batches[0]["batch"], 78)
-        selected = [(batches[0], [])]
-        auto_fill_fps(selected)
-        plan = batches[0]["plan_in_submission_order"]
-        self.assertEqual(plan[0]["fps"], 30.0)
 
     def test_batch_speed_factor_falls_back_when_missing(self) -> None:
         packed: list[tuple[float, dict[str, Any]]] = [(0.0, {"stage": "batch", "event": "start", "workers": 1.0})]

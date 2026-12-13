@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import itertools
 import json
 import statistics
 import sys
@@ -28,6 +27,8 @@ from src.core.encode.encode_eta_forecast import (
 
 FPS_FALLBACK_DEFAULT: float = 30.0
 BASELINE_SPEED_FACTOR_DEFAULT: float = 8.0
+# - 완료 시각 흔들림을 재는 창 길이(초). 이 창에 함께 든 시각들의 예측 완료 시각 폭을 씀
+FINISH_DRIFT_WINDOW_SEC: float = 60.0
 
 
 def _work_of(plan_item: dict[str, Any], fps_fallback: float) -> float:
@@ -136,6 +137,19 @@ def record_event(tracker: EtaTracker, at_sec: float, event: dict[str, Any]) -> N
 
 
 
+def _batch_end_at(packed: list[tuple[float, dict[str, Any]]]) -> float | None:
+    """배치 끝 사건 시각. 로그가 중간에 잘려 끝 사건이 없으면 None
+
+    - 마지막 사건 시각을 실제 끝으로 쓰면 뒤늦게 들어온 교체 재시도 사건이 끝을 늦춤
+    - 재생 상한(`cutoff_sec`)과 무관하게 패킷에 적힌 실제 끝을 씀
+    """
+    end_sec: float | None = None
+    for at_sec, event in packed:
+        if event["stage"] == "batch" and event["event"] == "end":
+            end_sec = at_sec
+    return end_sec
+
+
 def replay_batch(
     batch: dict[str, Any],
     packed: list[tuple[float, dict[str, Any]]],
@@ -144,8 +158,11 @@ def replay_batch(
     cutoff_sec: float | None = None,
     work_model: str = "new",
     weights: tuple[float, float, float] | None = None,
-) -> tuple[list[dict[str, float | None]], float, int, float | None]:
-    """한 배치를 재생. (시각별 예측/기록, 실제 종료 초, 슬롯 수, 마지막 단독 구간 시작)"""
+) -> tuple[list[dict[str, float | None]], float | None, int, float | None]:
+    """한 배치를 재생. (시각별 예측/기록, 실제 종료 초, 슬롯 수, 마지막 단독 구간 시작)
+
+    - 실제 종료 초는 배치 끝 사건 시각이며, 로그가 중간에 잘려 끝 사건이 없으면 None
+    """
     items = tuple(
         ForecastItem(
             key=str(item["id"]),
@@ -169,7 +186,7 @@ def replay_batch(
         elif event["stage"] == "item" and event["event"] == "end" and event.get("end") == "done":
             main_ends.append(at_sec)
         record_event(tracker, at_sec, event)
-    end_sec = max(at for at, _event in packed if cutoff_sec is None or at <= cutoff_sec)
+    end_sec = _batch_end_at(packed)
     ends = sorted(main_ends)
     solo_sec = ends[-2] if len(ends) >= 2 else None
     return rows, end_sec, slots, solo_sec
@@ -186,6 +203,30 @@ def _num(value: float | None) -> float:
     return 0.0 if value is None else float(value)
 
 
+def max_finish_drift(
+    finishes: list[tuple[float, float]], window_sec: float = FINISH_DRIFT_WINDOW_SEC
+) -> float | None:
+    """모든 이동 창에서 예측 완료 시각의 최대-최소 폭 중 가장 큰 값
+
+    - 창은 시각 하나에서 시작해 window_sec 안에 드는 시각들로 이루어짐
+    - 이웃한 시각 차이만 보면 창 안에서 천천히 흔들려도 놓치므로 창 전체의 폭을 잼
+    - 값이 든 시각이 2개 미만인 창은 잴 수 없어 건너뜀
+    """
+    ordered = sorted(finishes)
+    widest: float | None = None
+    for index, (start_at, _finish) in enumerate(ordered):
+        window: list[float] = []
+        for at, finish in ordered[index:]:
+            if at - start_at > window_sec:
+                break
+            window.append(finish)
+        if len(window) < 2:
+            continue
+        spread = max(window) - min(window)
+        widest = spread if widest is None else max(widest, spread)
+    return widest
+
+
 def batch_metrics(
     rows: list[dict[str, float | None]], end_sec: float, solo_sec: float | None
 ) -> dict[str, float | int | None]:
@@ -195,16 +236,6 @@ def batch_metrics(
     base = [_num(row["display"]) - (end_sec - _num(row["t"])) for row in numeric]
     finishes = [(_num(row["t"]), _num(row["t"]) + _num(row["predicted"])) for row in numeric]
     baseline_finishes = [(_num(row["t"]), _num(row["t"]) + _num(row["display"])) for row in numeric]
-    drift = [
-        abs(later_finish - earlier_finish)
-        for (earlier_at, earlier_finish), (later_at, later_finish) in itertools.pairwise(finishes)
-        if later_at - earlier_at <= 60.0
-    ]
-    baseline_drift = [
-        abs(later_finish - earlier_finish)
-        for (earlier_at, earlier_finish), (later_at, later_finish) in itertools.pairwise(baseline_finishes)
-        if later_at - earlier_at <= 60.0
-    ]
     solo_errors = [
         error
         for row, error in zip(numeric, errors, strict=True)
@@ -220,8 +251,8 @@ def batch_metrics(
         "candidate_max": max(errors) if errors else None,
         "baseline_mae": _mean_abs(base),
         "baseline_bias": statistics.fmean(base) if base else None,
-        "max_finish_drift_60": max(drift) if drift else None,
-        "baseline_max_finish_drift_60": max(baseline_drift) if baseline_drift else None,
+        "max_finish_drift_60": max_finish_drift(finishes),
+        "baseline_max_finish_drift_60": max_finish_drift(baseline_finishes),
         "solo_mae": _mean_abs(solo_errors) if solo_errors else None,
         "solo_ticks": len(solo_errors),
         "solo_start_sec": solo_sec,
@@ -237,7 +268,11 @@ def metric_value(metrics: dict[str, float | int | None], key: str) -> float:
 def fill_fps_from_batch(
     batches: list[tuple[dict[str, Any], list[tuple[float, dict[str, Any]]]]], source_id: str
 ) -> list[tuple[str, str, float]]:
-    """fps를 아는 배치의 같은 id fps를 fps가 없는 배치 항목에 채움. 채운 (배치, id, fps) 반환"""
+    """fps를 아는 배치의 같은 id fps를 fps가 없는 배치 항목에 채움. 채운 (배치, id, fps) 반환
+
+    - 패킷의 id는 배치마다 다시 매긴 순번이라 같은 id가 같은 영상임을 보장하지 않음
+    - 자동으로 쓰지 않고, 사용자가 원본 배치를 지정한 `--fps-from-batch` 진단에만 씀
+    """
     source = next(
         (batch for batch, _packed in batches if str(batch["batch"]) == str(source_id)), None
     )
@@ -281,7 +316,7 @@ def print_batch(
         f"  candidate MAE {metric_value(metrics, 'candidate_mae'):.2f}s bias {metric_value(metrics, 'candidate_bias'):+.2f}s "
         f"min {metric_value(metrics, 'candidate_min'):+.1f}s max {metric_value(metrics, 'candidate_max'):+.1f}s"
     )
-    print(f"  max finish drift within 60s {metric_value(metrics, 'max_finish_drift_60'):.1f}s")
+    print(f"  max finish drift (any 60s window) {metric_value(metrics, 'max_finish_drift_60'):.1f}s")
     if metrics["solo_mae"] is not None:
         print(
             f"  solo MAE {metric_value(metrics, 'solo_mae'):.2f}s over {metrics['solo_ticks']} ticks "
@@ -334,15 +369,4 @@ def slots_of(packed: list[tuple[float, dict[str, Any]]]) -> int:
     first_batch = next(event for _at, event in packed if event["stage"] == "batch")
     return max(1, int(first_batch.get("workers", 1)))
 
-
-def auto_fill_fps(
-    batches: list[tuple[dict[str, Any], list[tuple[float, dict[str, Any]]]]]
-) -> None:
-    """fps가 없는 배치(78)에 81의 같은 id fps를 채움. 진단 전용임을 알림"""
-    filled = fill_fps_from_batch(batches, "81")
-    if not filled:
-        return
-    print(
-        f"fps from batch 81 (diagnostics only; the real 78 packet has no fps): {len(filled)} items filled"
-    )
 

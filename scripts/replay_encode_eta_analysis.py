@@ -8,16 +8,16 @@
 from __future__ import annotations
 
 import argparse
-import itertools
 import random
 import statistics
 from dataclasses import dataclass
 from typing import Any
 
 from scripts.replay_encode_eta_replay import (
-    auto_fill_fps,
     batch_metrics,
+    fill_fps_from_batch,
     forecast_items,
+    max_finish_drift,
     metric_value,
     normalise_packet,
     record_event,
@@ -41,6 +41,13 @@ from src.core.encode.encode_eta_forecast import (
     baseline_rate_from_speed_factor,
     eta_work,
     slot_rate_factor,
+)
+from src.core.encode.encode_progress_estimate import (
+    RemainingEstimator,
+    VideoWork,
+    estimate_ready,
+    work_fraction,
+    work_plan,
 )
 
 # - 작업량 맞춤에 쓸 본 인코딩 구간 최소 길이(초). 시작 구간이 지배하는 짧은 구간을 뺌
@@ -316,8 +323,8 @@ def _perturb_conditions() -> list[PerturbCondition]:
 
 
 def _passes(mae: float, drift: float, screen_mae: float, screen_drift: float) -> bool:
-    """화면 기준선보다 평균 오차와 완료 시각 흔들림이 모두 작아야 통과"""
-    return mae < screen_mae and drift < screen_drift
+    """화면 기준선보다 평균 오차와 완료 시각 흔들림이 모두 크지 않아야 통과"""
+    return mae <= screen_mae and drift <= screen_drift
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,9 +347,14 @@ def _screen_baseline(
     packed: list[tuple[float, dict[str, Any]]],
     fps_fallback: float,
     work_model: str,
-) -> tuple[float, float]:
-    """화면에 기록된 남은 시간의 평균 오차와 완료 시각 흔들림(배속과 무관)"""
+) -> tuple[float, float] | None:
+    """화면에 기록된 남은 시간의 평균 오차와 완료 시각 흔들림(배속과 무관)
+
+    - 배치 끝 사건이 없어 실제 종료를 모르면 None
+    """
     rows, end_sec, _slots, solo_sec = replay_batch(batch, packed, 8.0, fps_fallback, None, work_model)
+    if end_sec is None:
+        return None
     metrics = batch_metrics(rows, end_sec, solo_sec)
     return metric_value(metrics, "baseline_mae"), metric_value(metrics, "baseline_max_finish_drift_60")
 
@@ -364,6 +376,8 @@ def _condition_metrics(
             replay_rows, end_sec, _slots, solo_sec = replay_batch(
                 batch, packed, factor, fps_fallback, None, work_model, condition.weights
             )
+            if end_sec is None:
+                continue
             rows.append(batch_metrics(replay_rows, end_sec, solo_sec))
     finally:
         encode_eta_forecast.CONCURRENT_SLOT_FACTOR = previous_factor
@@ -390,17 +404,27 @@ def _run_perturb(
     batches: list[tuple[dict[str, Any], list[tuple[float, dict[str, Any]]]]],
     fps_fallback: float,
     work_model: str,
-) -> list[PerturbResult]:
-    """가중치와 슬롯 계수를 흔들어 화면 기준선 대비 채점. 조건마다 세 배속의 평균"""
+) -> tuple[list[PerturbResult], int]:
+    """가중치와 슬롯 계수를 흔들어 화면 기준선 대비 채점. 조건마다 세 배속의 평균
+
+    - 배치 끝 사건이 없어 실제 종료를 모르는 배치는 정확도 합계에서 빼고 수를 돌려줌
+    """
     results: list[PerturbResult] = []
+    excluded = 0
     print(
         "\n== perturbation sensitivity (MAE/bias/worst-error mean over speed factors "
         + ", ".join(f"{factor:g}" for factor in PERTURB_SPEED_FACTORS)
-        + "; drift is the worst; PASS if mean MAE < screen MAE and worst drift < screen drift) =="
+        + "; drift is the worst over any 60s window; "
+        + "PASS if mean MAE <= screen MAE and worst drift <= screen drift) =="
     )
     print("  (cpu-like and decode-heavy profiles are synthetic cost tables, not measurements)")
     for batch, packed in batches:
-        screen_mae, screen_drift = _screen_baseline(batch, packed, fps_fallback, work_model)
+        baseline = _screen_baseline(batch, packed, fps_fallback, work_model)
+        if baseline is None:
+            excluded += 1
+            print(f"\nbatch {batch['batch']}: no batch end event, excluded from accuracy totals")
+            continue
+        screen_mae, screen_drift = baseline
         print(f"\nbatch {batch['batch']}: screen baseline MAE {screen_mae:.2f}s, drift {screen_drift:.2f}s")
         for condition in _perturb_conditions():
             metrics = _condition_metrics(batch, packed, fps_fallback, work_model, condition)
@@ -426,7 +450,7 @@ def _run_perturb(
                 f"  {condition.label:26} MAE {mae:6.2f}s bias {bias:+6.2f}s "
                 f"max {worst:+6.1f}s drift {drift:6.1f}s  {'PASS' if passed else 'FAIL'}"
             )
-    return results
+    return results, excluded
 
 
 @dataclass(frozen=True, slots=True)
@@ -619,6 +643,7 @@ def _simulate_synthetic(
     - 실제 처리 속도는 true_weights 작업량으로 정한 단독 초에서 나오고, 예측 모델은 model_weights 작업량을 씀
     - 두 개 동시 실행은 감속 계수, 세 개는 그 계수에 추가 감속을 곱함. 시드로만 정해짐
     - 준비 40초/6초, 진행 표본과 예측 갱신은 5초마다
+    - 화면 기준선은 같은 사건 열에 화면 추정기(`RemainingEstimator`, 옛 작업량 식)를 재생해 구함
     """
     baseline_rate = baseline_rate_from_speed_factor(SYNTHETIC_BASELINE_SPEED_FACTOR)
     solo_sec = {item.key: _synthetic_solo_sec(item, true_weights) for item in items}
@@ -645,6 +670,24 @@ def _simulate_synthetic(
         SYNTHETIC_SLOTS,
         baseline_rate,
     )
+    screen_paths = [item.key for item in items]
+    screen_plan = work_plan(
+        [
+            VideoWork(
+                duration_sec=item.duration_sec,
+                fps=item.fps,
+                output_size=item.output_size,
+                source_width=item.source_size[0],
+                source_height=item.source_size[1],
+            )
+            for item in items
+        ]
+    )
+    screen = RemainingEstimator(SYNTHETIC_SLOTS)
+    screen.start(
+        dict(zip(screen_paths, screen_plan, strict=True)),
+        {item.key for item in items if item.precise_tune},
+    )
     dt = SYNTHETIC_DT_SEC
     now = 0.0
     queue = [item.key for item in items]
@@ -652,12 +695,16 @@ def _simulate_synthetic(
     state: dict[str, list[float]] = {}
     next_progress: dict[str, float] = {}
     ticks: list[tuple[float, float]] = []
+    screen_ticks: list[tuple[float, float]] = []
+    done_keys: set[str] = set()
+    first_main_at: float | None = None
     next_tick = SYNTHETIC_SAMPLE_SEC
     done_at: list[float] = []
 
     def start(key: str) -> None:
         state[key] = [0.0, prep[key], 0.0]
         tracker.record_item_start(now, key)
+        screen.mark_started(key, now)
 
     while queue and len(state) < SYNTHETIC_SLOTS:
         start(queue.pop(0))
@@ -672,6 +719,9 @@ def _simulate_synthetic(
                 if entry[1] <= 0.0:
                     entry[0] = 1.0
                     tracker.record_main_start(now, key)
+                    screen.mark_main(key, now)
+                    if first_main_at is None:
+                        first_main_at = now
                     next_progress[key] = now + SYNTHETIC_SAMPLE_SEC
                 continue
             gain = 1.0 if load == 1 else (gain_three[key] if load >= 3 else gain_two[key])
@@ -683,29 +733,49 @@ def _simulate_synthetic(
                 tracker.record_main_end(now, key)
                 tracker.record_item_end(now, key, True)
                 done_at.append(now)
+                done_keys.add(key)
                 del state[key]
         while queue and len(state) < SYNTHETIC_SLOTS:
             start(queue.pop(0))
         if now >= next_tick:
             ticks.append((now, tracker.forecast(now).remaining_sec))
+            positions = [
+                state[key][2] if key in state else (durations[key] if key in done_keys else 0.0)
+                for key in screen_paths
+            ]
+            finished = [key in done_keys for key in screen_paths]
+            fraction = work_fraction(screen_plan, finished, positions)
+            encode_elapsed = 0.0 if first_main_at is None else max(now - first_main_at, 0.0)
+            estimate = screen.update(now, screen_paths, finished, positions)
+            if (
+                estimate is not None
+                and estimate.seconds is not None
+                and estimate_ready(fraction, encode_elapsed)
+            ):
+                screen_ticks.append((now, estimate.seconds))
             next_tick += SYNTHETIC_SAMPLE_SEC
     end = max(done_at) if done_at else now
     errors = [predicted - (end - at) for at, predicted in ticks]
     finishes = [(at, at + predicted) for at, predicted in ticks]
-    drift = max(
-        (
-            abs(later_finish - earlier_finish)
-            for (earlier_at, earlier_finish), (later_at, later_finish) in itertools.pairwise(finishes)
-            if later_at - earlier_at <= 60.0
-        ),
-        default=0.0,
-    )
+    screen_finishes = [(at, at + seconds) for at, seconds in screen_ticks]
     return {
         "mae": statistics.fmean(abs(error) for error in errors) if errors else 0.0,
         "bias": statistics.fmean(errors) if errors else 0.0,
-        "drift": drift,
+        "drift": max_finish_drift(finishes) or 0.0,
+        "screen_drift": max_finish_drift(screen_finishes) or 0.0,
         "finish": end,
     }
+
+
+@dataclass(frozen=True, slots=True)
+class SyntheticResult:
+    """합성 기기 한 대의 완료 시각 흔들림과 화면 기준선 대비 판정"""
+
+    batch_id: str
+    label: str
+    drift: float
+    screen_drift: float
+    passed: bool
 
 
 def _mean_sd(runs: list[dict[str, float]], key: str) -> tuple[float, float]:
@@ -717,18 +787,20 @@ def _mean_sd(runs: list[dict[str, float]], key: str) -> tuple[float, float]:
 def _run_synthetic(
     batches: list[tuple[dict[str, Any], list[tuple[float, dict[str, Any]]]]],
     fps_fallback: float,
-) -> None:
-    """합성 기기 세 개의 계수 표마다 40 시드로 예측 오차 평균과 표준 편차를 냄"""
+) -> list[SyntheticResult]:
+    """합성 기기 세 개의 계수 표마다 40 시드로 예측 오차와 화면 기준선 대비 판정을 냄"""
     model_weights = (ETA_SOURCE_PIXEL_WEIGHT, ETA_OUTPUT_PIXEL_WEIGHT, ETA_FRAME_WEIGHT)
+    results: list[SyntheticResult] = []
     print(
         "\n== synthetic machines (3 slots, prep 40s precise / 6s other, "
         f"{SYNTHETIC_SEEDS} seeded draws; mean +- sd) =="
     )
     print("  (cost tables are synthetic, speeds derive from the table, not the packet timings)")
+    print("  (screen baseline replays RemainingEstimator on the same synthetic event sequence)")
     for batch, _packed in batches:
         items = _synthetic_items(batch, fps_fallback)
         print(f"\nbatch {batch['batch']}: {len(items)} items")
-        print("  cost table                MAE        bias          drift      finish")
+        print("  cost table                MAE        bias          drift   screen drift  finish  verdict")
         for label, true_weights in SYNTHETIC_COST_TABLES:
             runs = [
                 _simulate_synthetic(items, true_weights, model_weights, seed)
@@ -738,11 +810,24 @@ def _run_synthetic(
             mae, mae_sd = _mean_sd(runs, "mae")
             bias, bias_sd = _mean_sd(runs, "bias")
             drift, drift_sd = _mean_sd(runs, "drift")
+            screen_drift, _screen_sd = _mean_sd(runs, "screen_drift")
             finish, finish_sd = _mean_sd(runs, "finish")
+            passed = drift <= screen_drift
+            results.append(
+                SyntheticResult(
+                    batch_id=str(batch["batch"]),
+                    label=label,
+                    drift=drift,
+                    screen_drift=screen_drift,
+                    passed=passed,
+                )
+            )
             print(
                 f"  {label:24} {mae:5.1f}+-{mae_sd:4.1f} {bias:+6.1f}+-{bias_sd:4.1f} "
-                f"{drift:5.1f}+-{drift_sd:4.1f} {finish:6.1f}+-{finish_sd:4.1f}"
+                f"{drift:5.1f}+-{drift_sd:4.1f} {screen_drift:9.1f} {finish:8.1f}+-{finish_sd:4.1f} "
+                f"{'PASS' if passed else 'FAIL'}"
             )
+    return results
 
 
 def _run_matrix(
@@ -751,19 +836,29 @@ def _run_matrix(
     work_model: str,
 ) -> int:
     """민감도, 이탈 파일 예측, 합성 기기를 모두 돌리고 통과 조건을 요약"""
-    results = _run_perturb(batches, fps_fallback, work_model)
+    perturb, excluded = _run_perturb(batches, fps_fallback, work_model)
     _run_loo(batches, fps_fallback, work_model)
-    _run_synthetic(batches, fps_fallback)
-    failed = [result for result in results if not result.passed]
+    synthetic = _run_synthetic(batches, fps_fallback)
+    failed_perturb = [result for result in perturb if not result.passed]
+    failed_synthetic = [result for result in synthetic if not result.passed]
+    total = len(perturb) + len(synthetic)
+    failed = len(failed_perturb) + len(failed_synthetic)
     print(
-        f"\n== SUMMARY: {len(results)} perturb conditions, "
-        f"{len(results) - len(failed)} PASS, {len(failed)} FAIL =="
+        f"\n== SUMMARY: {len(perturb)} perturb + {len(synthetic)} synthetic conditions, "
+        f"{total - failed} PASS, {failed} FAIL =="
     )
-    for result in failed:
+    if excluded:
+        print(f"  excluded {excluded} batch(es) with no batch end event from accuracy totals")
+    for result in failed_perturb:
         print(
             f"  FAIL batch {result.batch_id} {result.label}: "
             f"MAE {result.mae:.2f}s vs screen {result.screen_mae:.2f}s, "
             f"drift {result.drift:.1f}s vs screen {result.screen_drift:.1f}s"
+        )
+    for synthetic_result in failed_synthetic:
+        print(
+            f"  FAIL batch {synthetic_result.batch_id} {synthetic_result.label}: "
+            f"drift {synthetic_result.drift:.1f}s vs screen {synthetic_result.screen_drift:.1f}s"
         )
     return 0
 
@@ -772,8 +867,19 @@ def run_analysis(
     args: argparse.Namespace,
     batches: list[tuple[dict[str, Any], list[tuple[float, dict[str, Any]]]]],
 ) -> int:
-    """분석 옵션을 배치 선택과 fps 진단 채움 뒤에 차례로 실행"""
-    auto_fill_fps(batches)
+    """분석 옵션을 fps 진단 채움 뒤에 차례로 실행
+
+    - fps 자동 채움은 하지 않음. 패킷의 id는 배치마다 매긴 순번이라 같은 영상이 아님
+    - 사용자가 원본 배치를 지정한 `--fps-from-batch`만 적용
+    """
+    if args.fps_from_batch is not None:
+        filled = fill_fps_from_batch(batches, str(args.fps_from_batch))
+        if filled:
+            print(
+                f"fps from batch {args.fps_from_batch} (diagnostics only): {len(filled)} items filled"
+            )
+        else:
+            print(f"fps from batch {args.fps_from_batch}: no item to fill")
     selected = [
         (batch, packed)
         for batch, packed in batches

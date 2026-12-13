@@ -13,6 +13,7 @@ from src.core.encode.encode_state import EncodeState
 from src.gui.encode.encode_progress_window import EncodeProgressWindow
 from src.service.encode.encode_history import EncodeHistory, ItemRow
 from src.service.encode.encode_job import job_from_json
+from src.service.encode.encode_reasons import DISCARDED_BY_USER
 
 RESULT_STATES: frozenset[EncodeState] = frozenset({EncodeState.DONE, EncodeState.REPLACE_PENDING, EncodeState.FAILED})
 # - 폐기 항목은 결과 목록에 크기 문구를 채우려고 결과 줄로 함께 읽음
@@ -73,5 +74,6 @@ class ResultFeed:
                 measured_bytes=sample if sample_predicted else (estimate if estimate is not None else row.output_size),
                 estimated=estimate is not None,
                 sample_predicted=sample_predicted,
+                user_discarded=row.reason == DISCARDED_BY_USER,
             )
         )

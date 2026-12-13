@@ -13,6 +13,7 @@ from src.core.encode.encode_state import EncodeState
 from src.gui.controllers.encode_result_feed import ResultFeed
 from src.service.encode.encode_history import EncodeHistory, NewItem
 from src.service.encode.encode_job import job_to_json, jobs_from_evaluations
+from src.service.encode.encode_reasons import DISCARDED_BY_USER
 from tests._factories import make_eval, make_video
 
 _NAME: str = "a.mp4"
@@ -149,6 +150,28 @@ class ResultFeedTests(unittest.TestCase):
         self.feed.record(self.batch_id, self.source)
         row = self.window.set_discard.call_args.args[0]
         self.assertEqual((row.measured_bytes, row.estimated, row.sample_predicted), (150, False, True))
+
+    def test_user_discard_row_sets_the_flag(self) -> None:
+        """사용자가 직접 폐기한 항목은 그 사실을 폐기 줄에 표시함"""
+        self.history.update_item(
+            self.batch_id,
+            self.source,
+            {"state": EncodeState.DISCARDED, "reason": DISCARDED_BY_USER, "output_size": 90},
+        )
+        self.feed.record(self.batch_id, self.source)
+        row = self.window.set_discard.call_args.args[0]
+        self.assertTrue(row.user_discarded)
+
+    def test_gate_discard_row_keeps_the_flag_clear(self) -> None:
+        """게이트가 폐기한 항목은 사용자 폐기 표시를 세우지 않음"""
+        self.history.update_item(
+            self.batch_id,
+            self.source,
+            {"state": EncodeState.DISCARDED, "reason": "결과가 원본보다 큼", "output_size": 90},
+        )
+        self.feed.record(self.batch_id, self.source)
+        row = self.window.set_discard.call_args.args[0]
+        self.assertFalse(row.user_discarded)
 
     def test_missing_row_or_missing_result_file_passes_nothing(self) -> None:
         """기록이 없는 경로와 결과 파일이 없는 완료 항목은 진행 창을 건드리지 않음"""

@@ -7,7 +7,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtWidgets import QApplication, QLabel
 
-from src.core.encode.encode_discard_detail import STAGE_EARLY_STOP, STAGE_ORDER, DiscardReasons, discard_detail
+from src.core.encode.encode_discard_detail import (
+    OUTCOME_BASE_TEXT,
+    STAGE_EARLY_STOP,
+    STAGE_ORDER,
+    DiscardReasons,
+    discard_detail,
+)
 from src.core.encode.encode_progress_values import DiscardRow
 from src.gui.encode.encode_discard_panel import DiscardDetailPanel
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
@@ -71,6 +77,18 @@ class DiscardDetailPanelTests(unittest.TestCase):
         """단계 칩 이름이 QSS 선택자와 같아 규칙이 적용됨"""
         chips = self.panel.findChildren(QLabel, DISCARD_STAGE_CHIP_OBJECT)
         self.assertEqual(len(chips), 3)
+
+    def test_user_discard_panel_hides_the_hint_and_next_run_sentence(self) -> None:
+        """사용자가 직접 폐기한 행은 그 뒤에 원본 보존 문장만 남기고 해볼 수 있는 것을 빼며 격자 줄도 줄어듦"""
+        row = DiscardRow(
+            "a.mp4", 100 * MB_BYTES, 60 * MB_BYTES, 130 * MB_BYTES, True, user_discarded=True
+        )
+        detail = discard_detail(row, REASONS.early_stop, REASONS)
+        panel = DiscardDetailPanel(detail)
+        self.addCleanup(panel.deleteLater)
+        self.assertEqual(panel.value_text("해볼 수 있는 것"), "")
+        self.assertEqual(panel.value_text("그 뒤"), OUTCOME_BASE_TEXT)
+        self.assertEqual(len(panel.findChildren(QLabel, "EncodeDiscardFieldValue")), 4)
 
 
 if __name__ == "__main__":

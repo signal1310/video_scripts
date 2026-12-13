@@ -46,10 +46,11 @@ MEASURED_TIPS: dict[str, str] = {
     DISCARD_RESULT_LABEL: "사후 검사에서 잰 결과 파일의 실제 크기입니다.",
 }
 OUTCOME_LABEL: str = "그 뒤"
-OUTCOME_TEXT: str = (
-    "임시 결과 파일은 지웠고 원본은 그대로입니다. "
+OUTCOME_BASE_TEXT: str = "임시 결과 파일은 지웠고 원본은 그대로입니다."
+OUTCOME_PREVIOUS_DISCARD_TEXT: str = (
     "원본과 인코더, 화질 기준값이 그대로면 다음 인코딩에서는 이전 폐기로 대상에서 제외합니다."
 )
+OUTCOME_TEXT: str = f"{OUTCOME_BASE_TEXT} {OUTCOME_PREVIOUS_DISCARD_TEXT}"
 HINT_LABEL: str = "해볼 수 있는 것"
 HINT_TEXT: str = "영상별로 직접 지정하거나 인코더나 화질 기준값을 바꾸면 다시 인코딩합니다."
 DIFFERENCE_TEMPLATE: str = "원본보다 {size} {word}"
@@ -85,6 +86,11 @@ class DiscardRowLike(Protocol):
     @property
     def sample_predicted(self) -> bool:
         """본 인코딩 전 사전 예측으로 폐기했는지"""
+        ...
+
+    @property
+    def user_discarded(self) -> bool:
+        """사용자가 교체 대기 행을 직접 폐기했는지"""
         ...
 
 
@@ -137,8 +143,8 @@ def discard_detail(row: DiscardRowLike, reason: str, reasons: DiscardReasons | N
         measured_label=_measured_label(stage),
         measured_text="" if measured is None else _size_text(measured),
         difference_text="" if measured is None else _difference_text(measured - row.source_bytes),
-        outcome_text=OUTCOME_TEXT,
-        hint_text=HINT_TEXT,
+        outcome_text=OUTCOME_BASE_TEXT if row.user_discarded else OUTCOME_TEXT,
+        hint_text="" if row.user_discarded else HINT_TEXT,
     )
 
 
@@ -155,8 +161,9 @@ def detail_fields(detail: DiscardDetail) -> tuple[DetailField, ...]:
         )
         tip = MEASURED_TIPS.get(detail.measured_label, "")
         fields.append(DetailField(detail.measured_label, value, tip, detail.difference_text))
-    fields.append(DetailField(OUTCOME_LABEL, detail.outcome_text, PREVIOUS_DISCARD_TIP))
-    fields.append(DetailField(HINT_LABEL, detail.hint_text))
+    fields.append(DetailField(OUTCOME_LABEL, detail.outcome_text, PREVIOUS_DISCARD_TIP if detail.hint_text else ""))
+    if detail.hint_text:
+        fields.append(DetailField(HINT_LABEL, detail.hint_text))
     return tuple(fields)
 
 

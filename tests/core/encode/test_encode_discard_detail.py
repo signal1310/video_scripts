@@ -5,6 +5,7 @@ import unittest
 from src.core.encode.encode_discard_detail import (
     DIFFERENCE_TEMPLATE,
     HINT_TEXT,
+    OUTCOME_BASE_TEXT,
     OUTCOME_TEXT,
     STAGE_EARLY_STOP,
     STAGE_ORDER,
@@ -16,6 +17,7 @@ from src.core.encode.encode_discard_detail import (
     detail_tooltip,
     discard_detail,
 )
+from src.core.encode.encode_previous_discard import PREVIOUS_DISCARD_TIP
 from src.core.encode.encode_progress_values import DiscardRow
 
 MB_BYTES: int = 1024 * 1024
@@ -33,8 +35,9 @@ def _row(
     estimated: bool = False,
     sample_predicted: bool = False,
     source: int = 100 * MB_BYTES,
+    user_discarded: bool = False,
 ) -> DiscardRow:
-    return DiscardRow("a.mp4", source, expected, measured, estimated, sample_predicted)
+    return DiscardRow("a.mp4", source, expected, measured, estimated, sample_predicted, user_discarded)
 
 
 class StageTests(unittest.TestCase):
@@ -137,6 +140,28 @@ class FieldTests(unittest.TestCase):
         """잰 크기가 없으면 단계와 그 뒤 처리 첫 문장만 남겨 크기를 지어내지 않음"""
         detail = discard_detail(_row(expected=None, measured=None), REASONS.early_stop, REASONS)
         self.assertEqual(detail_summary(detail), "진행 중 판정, 임시 결과 파일은 지웠고 원본은 그대로입니다")
+
+
+class UserDiscardTests(unittest.TestCase):
+    """사용자가 직접 폐기한 행은 다음 인코딩 안내와 해볼 수 있는 것, 이전 폐기 툴팁을 쓰지 않음"""
+
+    def test_user_discard_has_no_next_run_sentence_hint_or_previous_tooltip(self) -> None:
+        """사용자 폐기 행은 원본 보존 문장만 쓰고 해볼 수 있는 것 줄과 이전 폐기 툴팁을 뺌"""
+        detail = discard_detail(_row(user_discarded=True), "", REASONS)
+        self.assertEqual(detail.outcome_text, OUTCOME_BASE_TEXT)
+        self.assertNotIn("다음 인코딩", detail.outcome_text)
+        self.assertEqual(detail.hint_text, "")
+        fields = {field.label: field for field in detail_fields(detail)}
+        self.assertNotIn("해볼 수 있는 것", fields)
+        self.assertEqual(fields["그 뒤"].label_tip, "")
+
+    def test_gate_discard_keeps_next_run_sentence_hint_and_previous_tooltip(self) -> None:
+        """게이트에서 폐기한 행은 다음 인코딩 안내, 해볼 수 있는 것, 이전 폐기 툴팁을 그대로 씀"""
+        detail = discard_detail(_row(), REASONS.larger_than_source, REASONS)
+        self.assertEqual(detail.outcome_text, OUTCOME_TEXT)
+        fields = {field.label: field for field in detail_fields(detail)}
+        self.assertIn("해볼 수 있는 것", fields)
+        self.assertEqual(fields["그 뒤"].label_tip, PREVIOUS_DISCARD_TIP)
 
 
 if __name__ == "__main__":

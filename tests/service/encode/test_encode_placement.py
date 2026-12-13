@@ -47,6 +47,7 @@ class _PlacementCase(unittest.TestCase):
         final: str,
         policy: str,
         name_conflict: str,
+        expected_size: int | None = None,
     ) -> None:
         place_result(
             source=source,
@@ -56,6 +57,7 @@ class _PlacementCase(unittest.TestCase):
             policy=policy,
             mtime_ns=MTIME_NS,
             name_conflict=name_conflict,
+            expected_size=expected_size,
         )
 
 
@@ -235,6 +237,128 @@ class TestCaseInsensitiveSourceMatch(_PlacementCase):
         self.assertEqual(calls["rename"], [(part, final)])
         self.assertEqual(calls["replace"], [])
         self.assertEqual(calls["remove"], [(source, "")])
+
+
+class TestMissingPartRetry(_PlacementCase):
+    """임시 파일이 사라진 재시도는 최종 경로의 파일을 결과로 확인할 때만 마무리(원본 보존)"""
+
+    def test_different_extension_replace_without_part_or_final_keeps_source(self) -> None:
+        """확장자가 다른 교체에서 임시 파일과 결과가 모두 없으면 원본을 지우지 않고 실패"""
+        source = self._write("clip.mkv", SOURCE_BYTES)
+        final = os.path.join(self.root, "clip.mp4")
+        before = os.stat(source).st_mtime_ns
+
+        with self.assertRaises(OSError):
+            self._place(
+                source=source,
+                part=final + ".part",
+                final=final,
+                policy=RESULT_POLICY_REPLACE,
+                name_conflict=NAME_CONFLICT_OVERWRITE,
+                expected_size=RESULT_BYTES,
+            )
+
+        self.assertEqual(os.path.getsize(source), SOURCE_BYTES)
+        self.assertEqual(os.stat(source).st_mtime_ns, before)
+        self.assertFalse(os.path.exists(final))
+
+    def test_same_extension_replace_without_part_keeps_source(self) -> None:
+        """같은 확장자 교체에서 임시 파일이 없고 원본이 그대로면 결과로 보지 않고 실패"""
+        source = self._write("clip.mp4", SOURCE_BYTES)
+        before = os.stat(source).st_mtime_ns
+
+        with self.assertRaises(OSError):
+            self._place(
+                source=source,
+                part=source + ".part",
+                final=source,
+                policy=RESULT_POLICY_REPLACE,
+                name_conflict=NAME_CONFLICT_OVERWRITE,
+                expected_size=RESULT_BYTES,
+            )
+
+        self.assertEqual(os.path.getsize(source), SOURCE_BYTES)
+        self.assertEqual(os.stat(source).st_mtime_ns, before)
+
+    def test_unknown_expected_size_is_not_verified(self) -> None:
+        """배치 전에 잰 크기가 없는 예전 기록은 최종 파일이 있어도 결과로 보지 않음"""
+        source = self._write("clip.mkv", SOURCE_BYTES)
+        final = self._write("clip.mp4", RESULT_BYTES)
+
+        with self.assertRaises(OSError):
+            self._place(
+                source=source,
+                part=final + ".part",
+                final=final,
+                policy=RESULT_POLICY_REPLACE,
+                name_conflict=NAME_CONFLICT_OVERWRITE,
+            )
+
+        self.assertEqual(os.path.getsize(source), SOURCE_BYTES)
+
+    def test_unrelated_final_with_other_size_keeps_source(self) -> None:
+        """최종 경로의 파일 크기가 배치 전 결과 크기와 다르면 남의 파일로 보고 실패"""
+        source = self._write("clip.mkv", SOURCE_BYTES)
+        final = self._write("clip.mp4", OLD_RESULT_BYTES)
+
+        with self.assertRaises(OSError):
+            self._place(
+                source=source,
+                part=final + ".part",
+                final=final,
+                policy=RESULT_POLICY_REPLACE,
+                name_conflict=NAME_CONFLICT_OVERWRITE,
+                expected_size=RESULT_BYTES,
+            )
+
+        self.assertEqual(os.path.getsize(source), SOURCE_BYTES)
+        self.assertEqual(os.path.getsize(final), OLD_RESULT_BYTES)
+
+    def test_retry_removes_source_after_part_was_already_moved(self) -> None:
+        """임시 파일을 옮긴 뒤 원본 삭제가 실패한 재시도는 원본을 지우고 수정 시각을 맞춤"""
+        source = self._write("clip.mkv", SOURCE_BYTES)
+        final = self._write("clip.mp4", RESULT_BYTES)
+
+        self._place(
+            source=source,
+            part=final + ".part",
+            final=final,
+            policy=RESULT_POLICY_REPLACE,
+            name_conflict=NAME_CONFLICT_OVERWRITE,
+            expected_size=RESULT_BYTES,
+        )
+
+        self.assertFalse(os.path.exists(source))
+        self.assertEqual(os.path.getsize(final), RESULT_BYTES)
+        self.assertEqual(os.stat(final).st_mtime_ns, MTIME_NS)
+
+    def test_retry_after_utime_failure_finishes_same_extension_replace(self) -> None:
+        """같은 확장자 교체에서 수정 시각 설정만 실패한 재시도는 원본을 지우지 않고 완료"""
+        source = self._write("clip.mp4", RESULT_BYTES)
+
+        with mock.patch(
+            "src.service.encode.encode_placement.os.utime", side_effect=PermissionError("공유 위반")
+        ), self.assertRaises(OSError):
+            self._place(
+                source=source,
+                part=source + ".part",
+                final=source,
+                policy=RESULT_POLICY_REPLACE,
+                name_conflict=NAME_CONFLICT_OVERWRITE,
+                expected_size=RESULT_BYTES,
+            )
+        self.assertEqual(os.path.getsize(source), RESULT_BYTES)
+
+        self._place(
+            source=source,
+            part=source + ".part",
+            final=source,
+            policy=RESULT_POLICY_REPLACE,
+            name_conflict=NAME_CONFLICT_OVERWRITE,
+            expected_size=RESULT_BYTES,
+        )
+        self.assertEqual(os.path.getsize(source), RESULT_BYTES)
+        self.assertEqual(os.stat(source).st_mtime_ns, MTIME_NS)
 
 
 if __name__ == "__main__":

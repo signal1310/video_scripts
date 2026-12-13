@@ -819,12 +819,17 @@ class EncodeRunner:
         self, job: EncodeJob, plan: EncodePlan, decode_retry: bool, reason: str, decisions: list[DecisionRecord]
     ) -> ItemOutcome:
         with self._item_trace(job).stage("placement", target=plan.output_path) as stage:
+            # - 배치 전에 결과 크기를 재 둬야, 임시 파일이 사라진 재시도가 최종 경로의 파일을 결과로 확인할 수 있음
+            part_size = os.path.getsize(plan.part_path) if os.path.exists(plan.part_path) else None
             try:
                 self._move_into_place(job, plan.part_path, plan.output_path)
             except OSError as error:
                 stage.add(end="fail", reason=reasons.replace_pending(error))
                 decisions.append(decision(STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING))
-                return ItemOutcome(EncodeState.REPLACE_PENDING, reasons.replace_pending(error), decode_retry=decode_retry)
+                return ItemOutcome(
+                    EncodeState.REPLACE_PENDING, reasons.replace_pending(error),
+                    decode_retry=decode_retry, output_size=part_size,
+                )
             record_done_output(
                 self._output_history, output_path=plan.output_path, encoder=plan.encoder,
                 quality=plan.quality, tag_mode=plan.tag_mode, tag_name=plan.tag_name)
@@ -832,12 +837,15 @@ class EncodeRunner:
         decisions.append(decision(STAGE_PLACEMENT, RESULT_OK, CAUSE_PLACED))
         return ItemOutcome(EncodeState.DONE, reason=reason, decode_retry=decode_retry, output_size=output_size)
 
-    def _move_into_place(self, job: EncodeJob, part: str, final: str) -> None:
+    def _move_into_place(
+        self, job: EncodeJob, part: str, final: str, expected_size: int | None = None
+    ) -> None:
         """결과 임시 파일을 최종 경로로 배치(덮어쓰기 없음, 실패 시 원본 되돌림은 encode_placement가 담당)"""
         place_result(
             source=job.source_path, part=part, final=final,
             archive_dirname=self._settings.archive_dirname, policy=self._settings.result_policy,
-            mtime_ns=job.source_mtime_ns, name_conflict=self._settings.name_conflict)
+            mtime_ns=job.source_mtime_ns, name_conflict=self._settings.name_conflict,
+            expected_size=expected_size)
 
     def retry_replace_pending(
         self, batch_id: int, only_source: str | None = None, *, automatic: bool = False

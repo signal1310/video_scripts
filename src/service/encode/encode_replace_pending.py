@@ -42,7 +42,7 @@ class ReplacePendingContext:
     settings: EncodeSettings
     output_history: EncodeOutputHistory
     owns_output_history: bool
-    move_into_place: Callable[[EncodeJob, str, str], None]
+    move_into_place: Callable[[EncodeJob, str, str, int | None], None]
     update: Callable[[int, str, Mapping[str, object]], None]
     forget_analysis_row: Callable[[EncodeJob], None]
     clear_encode_designation: Callable[[EncodeJob], None]
@@ -82,7 +82,7 @@ def retry_replace_pending(
             job = job_from_json(row.plan_json)
             register_item_trace(batch_id, row.source_path, job.filename, job.source_size)
             try:
-                ctx.move_into_place(job, row.part_path or "", row.output_path)
+                ctx.move_into_place(job, row.part_path or "", row.output_path, row.output_size)
             except OSError as error:
                 failure = reasons.replace_pending_after_retry(row.reason, error)
                 ctx.update(batch_id, row.source_path, _with_decision(
@@ -136,7 +136,7 @@ def replace_designated_pending(ctx: ReplacePendingContext, batch_id: int, source
     job = job_from_json(row.plan_json)
     register_item_trace(batch_id, source_path, job.filename, job.source_size)
     try:
-        ctx.move_into_place(job, row.part_path or "", row.output_path)
+        ctx.move_into_place(job, row.part_path or "", row.output_path, row.output_size)
     except OSError as error:
         failure = reasons.replace_pending_after_retry(row.reason, error)
         ctx.update(batch_id, row.source_path, _with_decision(

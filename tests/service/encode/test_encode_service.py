@@ -101,6 +101,7 @@ from src.service.encode.encode_reasons import (
     DISCARDED_BY_USER,
     EARLY_STOP_REASON,
     PART_LEFT,
+    PART_MISSING_UNVERIFIED,
     REPLACE_FORFEITED,
     SAMPLE_PREDICT_REASON,
     SOURCE_CONTENT_CHANGED,
@@ -835,6 +836,78 @@ class TestCancelStopAndReplace(_ServiceCase):
         self.assertGreaterEqual(os.path.getsize(path), OUTPUT_BYTES)
         self.assertLess(os.path.getsize(path), SOURCE_BYTES)
         self.assertEqual(os.path.getsize(os.path.join(self.root, "_원본보관", "clip.mp4")), SOURCE_BYTES)
+
+    def test_retry_finishes_source_removal_after_the_part_was_placed(self) -> None:
+        """결과를 옮긴 뒤 원본 삭제만 실패한 항목은 재시도에서 원본을 지우고 완료됨"""
+        path = self._source("clip.avi")
+        final = os.path.join(self.root, "clip.mp4")
+        settings = self._settings(result_policy=RESULT_POLICY_REPLACE, container_policy="mp4")
+        real_remove = os.remove
+        allowed: list[bool] = []
+
+        def gated_remove(target: str) -> None:
+            # - 첫 실행의 배치와 자동 재시도는 실패시켜 교체 대기를 남기고, 사용자 재시도 뒤에만 지움
+            if target == path and not allowed:
+                raise PermissionError("공유 위반")
+            real_remove(target)
+
+        with mock.patch("src.service.encode.encode_placement.os.remove", side_effect=gated_remove):
+            batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+            self._runner(settings).run(batch_id)
+        item = self.history.list_items(batch_id)[0]
+        self.assertIs(item.state, EncodeState.REPLACE_PENDING)
+        self.assertFalse(os.path.exists(item.part_path or ""))
+        self.assertTrue(os.path.exists(path))
+        self.assertEqual(item.output_size, os.path.getsize(final))
+
+        allowed.append(True)
+        self._runner(settings).retry_replace_pending(batch_id)
+        done = self.history.list_items(batch_id)[0]
+        self.assertIs(done.state, EncodeState.DONE)
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(os.path.getsize(final), done.output_size)
+
+    def test_retry_with_deleted_part_keeps_replace_pending_and_source(self) -> None:
+        """임시 파일이 사라진 교체 대기 항목은 수동, 자동 재시도 모두 완료되지 않고 원본을 지킴"""
+        from src.core.encode_fingerprint import compute_encode_fingerprint
+        from src.service.encode.encode_output_history import EncodeOutputHistory
+
+        path = self._source()
+        real_rename = os.rename
+        failures: list[int] = []
+
+        def flaky_rename(src: str, dst: str) -> None:
+            # - 실행 중 시도와 실행 끝의 자동 재시도, 두 번 모두 실패시켜 교체 대기 상태를 남김
+            if len(failures) < 2 and src == path:
+                failures.append(1)
+                raise PermissionError("공유 위반")
+            real_rename(src, dst)
+
+        with mock.patch("src.service.encode.encode_placement.os.rename", side_effect=flaky_rename):
+            batch_id = create_batch(self.history, self._settings(), self.root, [self._job(path)])
+            runner = self._runner(self._settings())
+            runner.run(batch_id)
+        item = self.history.list_items(batch_id)[0]
+        self.assertIs(item.state, EncodeState.REPLACE_PENDING)
+        os.remove(item.part_path or "")
+
+        runner.retry_replace_pending(batch_id)
+        manual = self.history.list_items(batch_id)[0]
+        self.assertIs(manual.state, EncodeState.REPLACE_PENDING)
+        self.assertIn(PART_MISSING_UNVERIFIED, manual.reason)
+        self.assertEqual(os.path.getsize(path), SOURCE_BYTES)
+
+        runner.retry_replace_pending(batch_id, automatic=True)
+        automatic = self.history.list_items(batch_id)[0]
+        self.assertIs(automatic.state, EncodeState.REPLACE_PENDING)
+        self.assertEqual(os.path.getsize(path), SOURCE_BYTES)
+
+        out_hist = EncodeOutputHistory(os.path.join(self._tmp.name, "video_cache.sqlite3"), sleep=lambda _s: None)
+        try:
+            fp = compute_encode_fingerprint(path)
+            self.assertEqual(out_hist.match_fingerprints({path: fp.size}), set())
+        finally:
+            out_hist.close()
 
     def test_forfeit_turns_replace_pending_into_failed_and_keeps_both_files(self) -> None:
         """교체 포기는 실패로 바꾸고 원본과 결과 임시 파일을 모두 남김. 교체 대기가 아니면 바꾸지 않음"""

@@ -35,6 +35,9 @@ ARCHIVE_INTERRUPTED: str = "중단으로 교체 미완료"
 EARLY_STOP_REASON: str = "진행 중 중단, 예상 크기가 원본보다 큼"
 SAMPLE_PREDICT_REASON: str = "사전 예측, 예상 크기가 원본보다 큼"
 REPLACE_FORFEITED: str = "교체를 포기했습니다. 원본과 결과 파일이 모두 남아 있습니다."
+PART_MISSING_UNVERIFIED: str = (
+    "임시 결과 파일이 없어 결과 파일이 앞선 배치의 결과인지 확인할 수 없습니다. 원본은 그대로 두었습니다."
+)
 TRANSFORM_PRIORITY: str = "변환 우선"
 TRANSFORM_SIZE_SURGE_PREFIX: str = SURGE_PREFIX
 TRANSFORM_SIZE_SURGE: str = SURGE_TEMPLATE

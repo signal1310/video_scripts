@@ -31,6 +31,8 @@ class ManualTargetSession(Protocol):
     """
 
     state: AppState
+    # - 크기 조절 방식이 바뀌면 표의 예정 명령 캐시를 비우도록 메인 창이 연결한 콜백(없으면 None)
+    planned_commands_changed: Callable[[], None] | None
 
     def attach_manual_targets(self) -> None:
         """직접 지정 맵과 크기 조절 방식 맵을 분류 세션에 적용"""
@@ -162,6 +164,7 @@ class ManualTargetReloader(QObject):
         """읽은 맵을 상태와 저장 기준에 반영하고 분류 세션에 건 뒤 화면 갱신을 알림
 
         - 저장 기준을 함께 갱신해야 다음 저장이 DB에서 지운 지정을 메모리 값으로 되살리지 않음
+        - 다시 읽은 맵 적용은 비동기라 완료 이벤트의 캐시 비우기보다 늦을 수 있으므로, 적용 뒤 예정 명령 캐시를 다시 비움
         """
         session = self._session
         ui = session.state.ui
@@ -170,4 +173,7 @@ class ManualTargetReloader(QObject):
         ui.scale_algorithms = algorithms
         setattr(session, SAVED_SCALE_ALGORITHMS_ATTR, copy_manual_targets(algorithms))
         session.attach_manual_targets()
+        planned_changed = session.planned_commands_changed
+        if planned_changed is not None:
+            planned_changed()
         self._on_applied()

@@ -37,6 +37,7 @@ class _FakeSession:
     def __init__(self) -> None:
         self.state = AppState()
         self.order: list[str] = []
+        self.planned_commands_changed: Callable[[], None] | None = None
 
     def attach_manual_targets(self) -> None:
         self.order.append("attach")
@@ -198,6 +199,16 @@ class ManualTargetReloaderTests(unittest.TestCase):
         self.assertEqual(getattr(self.session, SAVED_MANUAL_TARGETS_ATTR), _STORED_TARGETS)
         self.assertEqual(getattr(self.session, SAVED_SCALE_ALGORITHMS_ATTR), _STORED_ALGORITHMS)
         self.assertEqual(self.session.order, ["attach", "applied"])
+
+    def test_apply_clears_the_planned_command_cache_after_attach(self) -> None:
+        """다시 읽은 맵을 적용한 뒤 예정 명령 캐시 비우기 알림을 보내는지 검증
+
+        - 완료 이벤트의 캐시 비우기는 비동기 재읽기 적용보다 먼저라, 적용 뒤 다시 비우지 않으면 옛 크기 조절 방식이 남음
+        """
+        self.session.planned_commands_changed = lambda: self.session.order.append("planned")
+        self.reloader.request()
+        self._drain()
+        self.assertEqual(self.session.order, ["attach", "planned", "applied"])
 
     def test_saved_baselines_do_not_share_the_read_maps(self) -> None:
         """적용한 저장 기준이 읽기 결과와 사본을 공유하지 않아 뒤의 변경에 흔들리지 않는지 검증"""

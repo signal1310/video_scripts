@@ -359,14 +359,14 @@ class TestLegacyCuiSection(unittest.TestCase):
         """구 cui 섹션이 든 설정 사전이 다른 값을 그대로 두고 로드되며 직렬화에 cui가 없는지 검증"""
         cfg = ClassifierConfig.from_dict(
             {
-                "display": {"duration_decimals": 3},
+                "display": {"size_unit": "gb"},
                 "cui": {"filename_maxlen": 120},
                 "diagnostics": {"developer_mode": True},
             }
         )
-        self.assertEqual(cfg.display.duration_decimals, 3)
+        self.assertEqual(cfg.display.size_unit, "gb")
         self.assertTrue(cfg.diagnostics.developer_mode)
-        self.assertEqual(cfg.to_dict()["display"]["duration_decimals"], 3)
+        self.assertEqual(cfg.to_dict()["display"]["size_unit"], "gb")
         self.assertNotIn("cui", cfg.to_dict())
 
     def test_state_file_with_legacy_cui_section_loads_and_rewrites_without_it(self) -> None:
@@ -391,6 +391,48 @@ class TestLegacyCuiSection(unittest.TestCase):
             with open(state_path, encoding="utf-8") as f:
                 saved = json.loads(strip_jsonc_comments(f.read()))
         self.assertNotIn("cui", saved)
+        self.assertEqual(saved["display"]["size_unit"], "gb")
+        self.assertEqual(saved["ui"]["theme_mode"], "dark")
+
+
+class TestRemovedDisplaySettingKey(unittest.TestCase):
+    """제거한 길이(초) 소수점 설정 키가 남은 설정을 오류, 경고 없이 읽고 다시 기록하지 않는지 검증"""
+
+    def test_config_dict_with_removed_duration_decimals_loads_and_drops_it(self) -> None:
+        """제거한 키가 든 설정 사전이 다른 표시 값을 보존하고 직렬화에 그 키가 없는지 검증"""
+        cfg = ClassifierConfig.from_dict(
+            {
+                "display": {"duration_decimals": 3, "size_unit": "gb"},
+                "diagnostics": {"developer_mode": True},
+            }
+        )
+        self.assertEqual(cfg.display.size_unit, "gb")
+        self.assertTrue(cfg.diagnostics.developer_mode)
+        self.assertNotIn("duration_decimals", cfg.to_dict()["display"])
+
+    def test_state_file_with_removed_duration_decimals_loads_without_warning(self) -> None:
+        """제거한 키가 든 data/config.json을 경고, 손상 처리 없이 로드하고 저장본에서 키를 지우는지 검증"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state_path = os.path.join(tmpdir, "config.json")
+            with open(state_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "display": {"duration_decimals": 3, "size_unit": "gb"},
+                        "ui": {"theme_mode": "dark"},
+                    },
+                    f,
+                )
+            with patch("src.core.settings.app_state.get_state_path", return_value=state_path):
+                with self.assertNoLogs("src.core.settings.app_state", level="WARNING"):
+                    state = load_app_state()
+                self.assertEqual(state.display.size_unit, "gb")
+                self.assertEqual(state.ui.theme_mode, "dark")
+                save_app_state(state)
+            with open(state_path, encoding="utf-8") as f:
+                saved = json.loads(strip_jsonc_comments(f.read()))
+            corrupt_backups = [name for name in os.listdir(tmpdir) if ".corrupt-" in name]
+        self.assertEqual(corrupt_backups, [])
+        self.assertNotIn("duration_decimals", saved["display"])
         self.assertEqual(saved["display"]["size_unit"], "gb")
         self.assertEqual(saved["ui"]["theme_mode"], "dark")
 

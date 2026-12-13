@@ -234,11 +234,6 @@ def build_display_format_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
         row_key="display.fps_trim_whole",
     )
     _dec(
-        "duration_decimals",
-        "길이(초) 소수점 자릿수",
-        "길이(초) 열의 소수점 자릿수입니다. 예: 1자리면 125.4로 표시합니다.",
-    )
-    _dec(
         "ratio_decimals",
         "BR 비율 소수점 자릿수",
         "BR 비율 열의 소수점 자릿수입니다. 예: 2자리면 1.35로 표시합니다.",

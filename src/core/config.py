@@ -375,10 +375,6 @@ class DisplayConfig:
         default=DEFAULT_FPS_TRIM_WHOLE,
         metadata=setting_meta("FPS 값이 정수(.00)일 때 소수점 생략 여부"),
     )
-    duration_decimals: int = field(
-        default=1,
-        metadata=setting_meta("길이(초) 소수점 자릿수", (0, 3)),
-    )
     ratio_decimals: int = field(
         default=2,
         metadata=setting_meta("BR 비율 소수점 자릿수", (0, 4)),
@@ -584,7 +580,7 @@ DEFAULT_BITRATE_MODEL = BitrateModelConfig()
 DEFAULT_DISPLAY = DisplayConfig()
 DEFAULT_DIAGNOSTICS = DiagnosticsConfig()
 
-# 분류기 핵심 세부 설정 항목 총 개수 (analysis 38 + display 10 + execution 20 + diagnostics 2)
+# 분류기 핵심 세부 설정 항목 총 개수 (analysis 38 + display 9 + execution 20 + diagnostics 2)
 CORE_SETTING_COUNT: int = (
     len(fields(ThresholdsConfig))
     + len(fields(SavingsConfig))

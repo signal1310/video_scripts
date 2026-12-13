@@ -85,15 +85,6 @@ def format_duration_ko(seconds: float) -> str:
     return f"{secs}초"
 
 
-def format_duration_seconds(seconds: float, display: DisplayConfig) -> str:
-    """설정 정밀도를 반영해 초 단위 재생 시간 문자열 생성
-
-    - NaN, 무한대는 유효한 재생 시간이 아니므로 0으로 표시
-    """
-    value = seconds if math.isfinite(seconds) else 0.0
-    return format_float_precision(value, display.duration_decimals)
-
-
 def format_ratio(ratio: float, display: DisplayConfig) -> str:
     """설정 정밀도를 반영해 비트레이트 비율 문자열 생성"""
     return format_float_precision(ratio, display.ratio_decimals)
@@ -120,18 +111,12 @@ def _resolve_auto_size_scale(size_mb: float) -> tuple[float, str]:
     return size_mb * _KB_PER_MB, "KB"
 
 
-def format_size_header(
-    base_title: str,
-    size_unit: str,
-    *,
-    multiline: bool = False,
-) -> str:
+def format_size_header(base_title: str, size_unit: str) -> str:
     """용량 표기 단위 설정에 맞춰 용량 열 헤더 문자열 생성"""
     if size_unit == "auto":
-        return f"\n{base_title}" if multiline else base_title
+        return base_title
     unit_tag = "GB" if size_unit == "gb" else "MB"
-    sep = "\n" if multiline else " "
-    return f"{base_title}{sep}({unit_tag})"
+    return f"{base_title} ({unit_tag})"
 
 
 def format_size_mb(

@@ -3,7 +3,6 @@
   "unexecuted_functions": [
     "src/core/encode/encode_process.py::EncodeProcess.set_priority",
     "src/core/encode/power_state.py::_set_execution_state",
-    "src/core/logging_setup.py::default_log_file_path",
     "src/core/settings/app_state.py::get_state_path",
     "src/gui/constants.py::browse_directory",
     "src/gui/controllers/session_controller.py::SessionCoordinator.remove_missing_recent_dir",
@@ -29,7 +28,6 @@
     "src/gui/widgets/custom_spinbox.py::OptionalNumberSpinBox.singleStep",
     "src/gui/widgets/custom_spinbox.py::_BaseCustomSpinBox.prefix",
     "src/gui/widgets/custom_spinbox.py::_BaseCustomSpinBox.setPrefix",
-    "src/gui/window_layout.py::_as_void_slot._call",
     "src/service/encode/encode_ports.py::default_probe.probe",
     "src/service/encode/encode_ports.py::default_process_factory"
   ],

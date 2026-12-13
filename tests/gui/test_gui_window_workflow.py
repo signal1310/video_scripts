@@ -22,6 +22,7 @@ from src.gui.controllers.worker import ClassifierWorker
 from src.gui.dialogs.exception_rules_dialog import ExceptionRulesDialog
 from src.gui.dialogs.exporters import export_table_to_csv
 from src.gui.main_window import MainWindow
+from src.gui.preview.preview_controller import PreviewController
 from src.gui.settings.settings_dialog import SettingsDialog
 from src.gui.table.column_filters import ColumnFilterRule
 from src.gui.table.table_model import VideoTableModel
@@ -662,8 +663,53 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         mw.header_bar.path_edit.setText(format_root_dirs([primary.name, other.name]))
         opened: list[str] = []
         with patch("os.startfile", side_effect=opened.append, create=True):
-            mw._build_window_callbacks().on_open_explorer()
+            mw.header_bar.open_explorer_clicked.emit()
         self.assertEqual(opened, [primary.name])
+
+    def test_selection_change_reactions_run_before_preview_refresh(self) -> None:
+        """행 선택 시 메뉴, 푸터, 선택 저장 예약이 먼저 반영되고 미리 보기 갱신이 마지막에 오는지 검증"""
+        mw, _ = self._loaded_window()
+        persisted: list[int] = []
+        observed: list[tuple[bool, str, int]] = []
+
+        def observe_preview_refresh() -> None:
+            observed.append(
+                (
+                    mw.menu.act_copy_paths.isEnabled(),
+                    mw.footer_bar.lbl_summary.text(),
+                    len(persisted),
+                )
+            )
+
+        with (
+            patch.object(
+                mw._session,
+                "schedule_selection_persist",
+                side_effect=lambda *_args, **_kwargs: persisted.append(1),
+            ),
+            patch.object(mw._preview, "refresh_video_info", side_effect=observe_preview_refresh),
+        ):
+            mw.table_view.selectRow(0)
+
+        self.assertTrue(observed)
+        menu_enabled, summary_text, scheduled_count = observed[-1]
+        self.assertTrue(menu_enabled)
+        self.assertIn("선택 1개", summary_text)
+        self.assertEqual(scheduled_count, 1)
+
+    def test_model_signals_refresh_preview_info_once_each(self) -> None:
+        """행 재설정, 셀 변경, 설정 변경 신호마다 미리 보기 갱신이 한 번만 연결됐는지 검증"""
+        with patch.object(PreviewController, "refresh_video_info", autospec=True) as refresh:
+            mw, _ = self._loaded_window()
+            refresh.reset_mock()
+
+            mw.table_model.modelReset.emit()
+            self.assertEqual(refresh.call_count, 1)
+            index = mw.table_model.index(0, 0)
+            mw.table_model.dataChanged.emit(index, index, [int(Qt.ItemDataRole.DisplayRole)])
+            self.assertEqual(refresh.call_count, 2)
+            mw.table_model.config_changed.emit()
+            self.assertEqual(refresh.call_count, 3)
 
     def test_cui_lambda_rule_survives_gui_token_edit(self) -> None:
         """CUI에서 등록한 람다 예외 규칙이 GUI 토큰 편집 후에도 유지됨을 검증"""

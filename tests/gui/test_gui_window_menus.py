@@ -133,6 +133,20 @@ class TestGUIWindowMenus(GuiWindowTestCase):
         ]
         self.assertEqual(iconless, [])
 
+    def test_menu_actions_carry_the_default_shortcuts(self) -> None:
+        """파일과 선택 메뉴의 주요 명령이 승인된 기본 단축키를 그대로 가지는지 검증"""
+        mw, _, _ = self._menu_window()
+        expected = {
+            "act_refresh": "Ctrl+R",
+            "act_compare": "Shift+Space",
+            "act_reveal_selected": "Ctrl+Shift+R",
+            "act_exit": "Ctrl+Q",
+            "act_preview_selected": "Space",
+        }
+        for name, key in expected.items():
+            with self.subTest(action=name):
+                self.assertEqual(getattr(mw.menu, name).shortcut().toString(), key)
+
     def test_view_menu_shows_item_descriptions_as_tooltips(self) -> None:
         """보기 메뉴와 하위 메뉴가 툴팁 표시를 켜고, 열 복원 항목이 설명 툴팁을 가지는지 검증"""
         mw, _, _ = self._menu_window()

@@ -10,21 +10,22 @@ from unittest.mock import MagicMock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QStandardItem, QStandardItemModel
-from PyQt6.QtWidgets import QApplication, QPlainTextEdit, QPushButton
+from PyQt6.QtGui import QDesktopServices, QStandardItem, QStandardItemModel
+from PyQt6.QtWidgets import QApplication, QMessageBox, QPlainTextEdit, QPushButton
 
 from src.core.config import ClassifierConfig
 from src.core.evaluation.evaluator import VideoEvaluator
+from src.core.logging_setup import default_log_file_path
 from src.gui.constants import CSV_PREVIEW_ROW_LIMIT
 from src.gui.dialogs.export_panel import ExportPanel
 from src.gui.dialogs.exporters import snapshot_table_rows
 from src.gui.dialogs.log_dialog import LogDialog, LogTab
-from src.gui.log_file import open_log_file
 from src.gui.styles.icons import SVG_TEMPLATES
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.table_model import VideoTableModel
 from tests._factories import make_video
 from tests._gui_helpers import GuiTestCase
+from tests._gui_window_base import GuiWindowTestCase
 
 _APP = QApplication.instance() or QApplication([])
 _COLS: int = len(VideoTableModel.MENU_HEADERS)
@@ -249,19 +250,58 @@ class LogDialogTests(GuiTestCase):
         self.assertEqual(dialog.log_panel._shown, logs)
 
 
-class OpenLogFileTests(unittest.TestCase):
-    """로그 파일이 없을 때 빈 창 대신 안내를 보여 주는지 검증"""
+class LogFileOpenFromWindowTests(GuiWindowTestCase):
+    """작업 기록 창의 로그 파일 열기 버튼이 없음, 성공, 열기 실패를 안내하는지 검증"""
+
+    def _log_file_path_without_existing_file(self) -> str:
+        """실제 로깅 설정의 로그 경로를 비우고 그 경로 반환. 테스트 뒤 남은 파일도 지움"""
+        path = default_log_file_path()
+        if os.path.isfile(path):
+            os.remove(path)
+        self.addCleanup(lambda: os.path.isfile(path) and os.remove(path))
+        return path
+
+    def _click_open_in_log_window(self) -> None:
+        """메인 창의 작업 기록 창을 열고 로그 파일 열기 버튼을 누름"""
+        mw, _ = self._loaded_window(with_report=False)
+        mw.show_log_dialog()
+        dialog = mw.dialogs.log_dialog
+        assert dialog is not None
+        dialog.log_panel.btn_open_file.click()
 
     def test_missing_log_file_shows_guidance(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            missing = os.path.join(tmp, "logs", "app.log")
-            with (
-                patch("src.gui.log_file.default_log_file_path", return_value=missing),
-                patch("src.gui.log_file.QMessageBox.information") as info,
-            ):
-                open_log_file(None)
+        """로그 파일이 없으면 열기 버튼이 빈 창 대신 안내를 보여 주는지 검증"""
+        self._log_file_path_without_existing_file()
+        with patch.object(QMessageBox, "information") as info:
+            self._click_open_in_log_window()
         info.assert_called_once()
         self.assertIn("로그 파일이 없습니다", info.call_args[0][2])
+
+    def test_existing_log_file_is_opened_with_the_default_program(self) -> None:
+        """로그 파일이 있으면 버튼이 그 파일을 기본 프로그램으로 여는지 검증"""
+        path = self._log_file_path_without_existing_file()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as file:
+            file.write("log line")
+        with patch.object(QDesktopServices, "openUrl", return_value=True) as open_url:
+            self._click_open_in_log_window()
+        open_url.assert_called_once()
+        opened = open_url.call_args[0][0].toLocalFile()
+        self.assertEqual(os.path.normcase(opened), os.path.normcase(path))
+
+    def test_failed_open_shows_an_error_message(self) -> None:
+        """기본 프로그램이 파일을 열지 못하면 버튼이 원인 안내를 보여 주는지 검증"""
+        path = self._log_file_path_without_existing_file()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as file:
+            file.write("log line")
+        with (
+            patch.object(QDesktopServices, "openUrl", return_value=False),
+            patch.object(QMessageBox, "warning") as warning,
+        ):
+            self._click_open_in_log_window()
+        warning.assert_called_once()
+        self.assertIn("열지 못했습니다", warning.call_args[0][2])
 
 
 if __name__ == "__main__":

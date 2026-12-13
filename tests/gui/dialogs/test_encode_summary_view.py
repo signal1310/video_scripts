@@ -800,6 +800,16 @@ class EncodeSummaryFinishedLayoutTests(_FinishedCase):
         self.assertFalse(self.view.brief_body.isHidden())
         self.assertEqual(self.view.btn_brief_toggle.accessibleName(), BRIEF_TOGGLE_COLLAPSE_NAME)
 
+    def test_expanded_brief_card_stays_open_when_a_finished_update_repeats(self) -> None:
+        """배치가 끝난 뒤 결과 재시도로 완료 갱신이 다시 와도 사용자가 펼친 시작 카드는 접히지 않음"""
+        self._finish(self._items())
+        self.view.btn_brief_toggle.click()
+        self.assertFalse(self.view.is_brief_collapsed())
+        self._finish(self._items())
+        self.assertFalse(self.view.is_brief_collapsed())
+        self.assertFalse(self.view.brief_body.isHidden())
+        self.assertEqual(self.view.btn_brief_toggle.accessibleName(), BRIEF_TOGGLE_COLLAPSE_NAME)
+
     def test_new_plan_expands_the_card_again(self) -> None:
         """완료 뒤 새 계획을 받으면 카드를 다시 펼치고 성적 카드를 숨김"""
         self._finish(self._items())

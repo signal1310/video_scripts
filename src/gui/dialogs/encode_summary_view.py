@@ -707,7 +707,9 @@ class EncodeSummaryView(QWidget):
 
         - 성적 카드에는 최종 용량 변화와 총 소요, 평균 배속을 줄마다 씀
         - 예상과 실제의 비교는 괄호 대신 용량 줄 툴팁에 담고, 원본 교체 경고와 인코딩 태그 문장은 화면에서 뺌
+        - 완료로 넘어가는 첫 호출에서만 카드 순서를 바꾸고 시작 때 카드를 접음. 끝난 뒤 결과 재시도로 다시 불려도 사용자가 펼친 카드를 유지
         """
+        was_finished = self._finished
         self.live_saving.setVisible(False)
         self.live_speed.setVisible(False)
         self.attention.setVisible(False)
@@ -718,8 +720,9 @@ class EncodeSummaryView(QWidget):
         self.result_size_line.setToolTip(f"{RESULT_SIZE_TIP}\n{RESULT_COMPARE_TIP}\n{comparison}")
         self.result_speed_line.setText(final_speed_text(elapsed_text, speed_text(average_speed)))
         self.result_card.setVisible(True)
-        self._lay_out(finished=True)
-        self.set_brief_collapsed(True)
+        if not was_finished:
+            self._lay_out(finished=True)
+            self.set_brief_collapsed(True)
 
     def _show_attention_box(self, attention: AttentionBox | None) -> None:
         """주의 상자를 주어진 값으로 채우거나, 값이 없으면 숨김"""

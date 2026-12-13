@@ -235,7 +235,7 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         # - 일시중지 시간을 뺀 배치 경과. 남은 시간 창과 작업 속도의 시간 축
         self._active_clock: PausableClock = PausableClock(0.0)
         self._overall_fraction: float | None = None
-        # - 첫 진행 이벤트 시각. 준비 단계를 뺀 인코딩 경과 시간의 기준
+        # - 첫 진행 이벤트의 활성 경과 초. 준비 단계를 뺀 인코딩 경과 시간의 기준
         self._encode_started_at: float | None = None
         self._phases: dict[str, TuningPhase] = {}
         # - 정밀 결정이 원본 해상도를 채택해 바뀐 최대 비트레이트. 본 인코딩 단계 이벤트가 채움
@@ -636,8 +636,8 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         """지금 상태의 작업량 가중 남은 시간 추정. 작업 속도를 아직 모르면 None"""
         return self._estimator.update(self._active_elapsed(), paths, finished, positions)
 
-    def _item_remaining_sec(self, path: str, now_sec: float) -> float | None:
-        """항목 하나의 남은 시간. 그 항목의 최근 속도로 남은 길이를 나눔"""
+    def _item_remaining_sec(self, path: str, active_sec: float) -> float | None:
+        """항목 하나의 남은 시간. 그 항목의 최근 속도로 남은 길이를 나눔. 시각은 활성 경과 초 축"""
         job = self._jobs.get(path)
         window = self._item_rates.get(path)
         if job is None or window is None:
@@ -646,18 +646,18 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         if sample is None:
             return None
         sample_at, processed = sample
-        return remaining_by_rate(job.source_duration_sec, processed, window.rate(), max(now_sec - sample_at, 0.0))
+        return remaining_by_rate(job.source_duration_sec, processed, window.rate(), max(active_sec - sample_at, 0.0))
 
     def _overall_remaining_text(self, estimate: RemainingEstimate | None, fraction: float | None) -> str:
         """전체 남은 시간 문구. 작업량 가중 추정이 준비되기 전에는 계산 중"""
-        ready = estimate_ready(fraction, self._encode_elapsed(self._batch_elapsed()))
+        ready = estimate_ready(fraction, self._encode_elapsed(self._active_elapsed()))
         if not ready:
             return remaining_text(None, ready=False)
         seconds = None if estimate is None else estimate.seconds
         return remaining_text(seconds, ready=True)
 
     def _encode_elapsed(self, elapsed: float) -> float:
-        """준비 단계를 뺀 인코딩 경과 시간. 첫 진행 이벤트 전에는 0"""
+        """준비 단계를 뺀 인코딩 경과 시간. 일시중지 구간을 뺀 활성 축으로 셈. 첫 진행 이벤트 전에는 0"""
         if self._encode_started_at is None:
             return 0.0
         return max(elapsed - self._encode_started_at, 0.0)
@@ -762,10 +762,11 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
             return
         card = self._cards.get(path) or self._add_card(path)
         now = self._now()
-        # - 진행 이벤트는 본 인코딩에서만 오므로, 단계 이벤트를 놓친 경우에도 본 인코딩 시작으로 봄
-        self._estimator.mark_main(path, self._active_elapsed())
+        active = self._active_elapsed()
+        # - 진행 이벤트는 본 인코딩에서만 오므로 단계 이벤트를 놓쳐도 본 인코딩 시작으로 봄. 남은 시간은 활성 축, 그래프만 실제 시각
+        self._estimator.mark_main(path, active)
         if self._encode_started_at is None:
-            self._encode_started_at = now
+            self._encode_started_at = active
         duration = job.source_duration_sec
         fraction = display_fraction(sample.out_time_sec, sample.frame, duration, job.fps)
         self._speeds[path] = sample.speed
@@ -777,7 +778,7 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
             self._last_positions[path] = monotonic_position(self._last_positions.get(path), position)
         else:
             self._last_positions.setdefault(path, 0.0)
-        self._item_rates.setdefault(path, RateWindow()).add(now, self._last_positions[path])
+        self._item_rates.setdefault(path, RateWindow()).add(active, self._last_positions[path])
         card.set_progress(fraction, "" if sample.out_time_sec is not None else NO_POSITION_TIP)
         self._tabs.set_progress(card, fraction)
         card.set_fields(
@@ -790,7 +791,7 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
                 event.projected_bytes,
                 self._encoder_label,
                 phase=self._phases.get(path),
-                remaining_sec=self._item_remaining_sec(path, now),
+                remaining_sec=self._item_remaining_sec(path, active),
                 remaining_ready=estimate_ready(fraction, event.elapsed_sec),
             )
         )
@@ -924,7 +925,7 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
             return
         now = self._now()
         items = {
-            path: (window.rate(), self._item_remaining_sec(path, now))
+            path: (window.rate(), self._item_remaining_sec(path, self._active_elapsed()))
             for path, window in self._item_rates.items()
         }
         self._remaining_trace.feed(

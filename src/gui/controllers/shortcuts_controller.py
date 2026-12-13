@@ -40,6 +40,7 @@ from src.gui.menus.manual_target_menu import (
     manual_target_label,
 )
 from src.gui.menus.menu_bar import MainMenuController
+from src.gui.menus.menu_base import enable_menu_tooltips
 from src.gui.menus.scale_algorithm_menu import fill_scale_algorithm_menu
 from src.gui.styles.icons import get_active_palette
 from src.gui.table.column_layout_state import capture_column_state, restore_column_state
@@ -335,6 +336,7 @@ class ShortcutsController:
             override_of=scale_override_for,
             shortcuts=self._effective,
         )
+        enable_menu_tooltips(menu)
         menu.popup(self._popup_anchor())
         return menu
 

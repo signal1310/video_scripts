@@ -19,6 +19,8 @@ from src.gui.menus.manual_target_menu import (
     ENCODE_EXCLUDE_LABEL,
     MANUAL_TARGET_BUSY_TIP,
     MANUAL_TARGET_CLEAR_ALL_LABEL,
+    MANUAL_TARGET_CLEAR_ALL_TIP,
+    MANUAL_TARGET_MENU_TIP,
     MANUAL_TARGET_MENU_TITLE,
 )
 from src.gui.menus.scale_algorithm_menu import SCALE_ALGORITHM_MENU_TITLE
@@ -366,20 +368,39 @@ class TestRowContextMenu(unittest.TestCase):
         actions = self._row_menu([], to_remove=[])
         self.assertFalse(actions["선택한 0개 FFmpeg 명령 복사"].isEnabled())
 
+    def test_row_menu_and_submenus_show_tooltips(self) -> None:
+        """행 메뉴와 출력 해상도, 크기 조절 방식 하위 메뉴가 항목 툴팁을 표시하도록 설정됨을 검증"""
+        actions = self._row_menu([self.clicked], to_remove=[])
+        self.assertTrue(_LIVE_MENUS[-1].toolTipsVisible())
+        for title in (MANUAL_TARGET_MENU_TITLE, SCALE_ALGORITHM_MENU_TITLE):
+            submenu = actions[title].menu()
+            assert submenu is not None
+            self.assertTrue(submenu.toolTipsVisible())
+
     def test_designation_entries_are_disabled_with_the_busy_reason(self) -> None:
-        """작업 중에는 행 우클릭 메뉴의 인코딩 지정, 인코딩 제외도 비활성과 사유를 보이는지 검증"""
+        """작업 중에는 행 우클릭 메뉴의 세 지정 항목도 비활성과 사유를 보이는지 검증"""
         busy = True
         self.addCleanup(set_busy_provider, None)
         set_busy_provider(lambda: busy)
         actions = self._row_menu([self.clicked], to_remove=[])
-        for label in (ENCODE_DESIGNATION_LABEL, ENCODE_EXCLUDE_LABEL):
+        labels = (
+            ENCODE_DESIGNATION_LABEL,
+            ENCODE_EXCLUDE_LABEL,
+            MANUAL_TARGET_MENU_TITLE,
+            SCALE_ALGORITHM_MENU_TITLE,
+            _CLEAR_ALL_ENTRY,
+        )
+        for label in labels:
             self.assertFalse(actions[label].isEnabled())
             self.assertEqual(actions[label].toolTip(), MANUAL_TARGET_BUSY_TIP)
             self.assertEqual(actions[label].statusTip(), MANUAL_TARGET_BUSY_TIP)
         busy = False
         actions = self._row_menu([self.clicked], to_remove=[])
-        for label in (ENCODE_DESIGNATION_LABEL, ENCODE_EXCLUDE_LABEL):
+        for label in labels:
             self.assertTrue(actions[label].isEnabled())
+        self.assertEqual(actions[MANUAL_TARGET_MENU_TITLE].toolTip(), MANUAL_TARGET_MENU_TIP)
+        self.assertNotEqual(actions[SCALE_ALGORITHM_MENU_TITLE].toolTip(), MANUAL_TARGET_BUSY_TIP)
+        self.assertEqual(actions[_CLEAR_ALL_ENTRY].toolTip(), MANUAL_TARGET_CLEAR_ALL_TIP)
 
     def test_menu_is_not_shown_without_viewport(self) -> None:
         """뷰포트가 없으면 메뉴를 띄우지 않음을 검증"""

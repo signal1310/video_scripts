@@ -134,6 +134,11 @@ class PopupMenuTests(unittest.TestCase):
         next(action for action in menu.actions() if action.text() == "란초스").trigger()
         self.assertEqual(applied, [(self.view.evals, "lanczos")])
 
+    def test_scale_algorithm_popup_shows_tooltips(self) -> None:
+        """크기 조절 방식 팝업 항목이 호버 툴팁을 표시하도록 설정됨을 검증"""
+        menu = self._popup("popup_scale_algorithm_menu")
+        self.assertTrue(menu.toolTipsVisible())
+
     def test_open_handlers_delegate_to_the_popups(self) -> None:
         """숨김 명령 처리기가 각 팝업 열기로 이어지는지 검증"""
         with mock.patch.object(ShortcutsController, "popup_manual_target_menu") as manual, mock.patch.object(

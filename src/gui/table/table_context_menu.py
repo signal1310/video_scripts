@@ -19,6 +19,7 @@ from src.gui.menus.manual_target_menu import (
     fill_manual_target_menu,
     menu_text,
 )
+from src.gui.menus.menu_base import enable_menu_tooltips
 from src.gui.menus.scale_algorithm_menu import (
     SCALE_ALGORITHM_MENU_TITLE,
     fill_scale_algorithm_menu,
@@ -367,7 +368,6 @@ def show_row_context_menu(
     )
     assert manual_target_menu is not None
     # - 인코딩 지정/제외가 이 하위 메뉴 밖으로 나갔으므로 해상도 선택이 그 값을 대체한다는 안내를 메뉴 항목 툴팁에 붙임
-    manual_target_menu.setToolTipsVisible(True)
     target_menu_action = manual_target_menu.menuAction()
     assert target_menu_action is not None
     target_menu_action.setToolTip(MANUAL_TARGET_MENU_TIP)
@@ -385,6 +385,8 @@ def show_row_context_menu(
         SCALE_ALGORITHM_MENU_TITLE,
     )
     assert scale_algorithm_menu is not None
+    scale_menu_action = scale_algorithm_menu.menuAction()
+    assert scale_menu_action is not None
     fill_scale_algorithm_menu(
         scale_algorithm_menu,
         targets,
@@ -398,6 +400,12 @@ def show_row_context_menu(
     clear_act.setStatusTip(MANUAL_TARGET_CLEAR_ALL_TIP)
     clear_act.triggered.connect(lambda _checked=False: hook.trigger())
     menu.addAction(clear_act)
+    # - 세 지정은 컨트롤러가 작업 중 요청을 거절하므로 메뉴 막대처럼 비활성과 사유를 함께 보여 줌
+    if blocked_reason:
+        for busy_act in (target_menu_action, scale_menu_action, clear_act):
+            busy_act.setEnabled(False)
+            busy_act.setToolTip(blocked_reason)
+            busy_act.setStatusTip(blocked_reason)
     menu.addSeparator()
     vr_act = QAction(_VR_PROTECT_LABEL, menu)
     vr_act.setCheckable(True)
@@ -418,6 +426,8 @@ def show_row_context_menu(
 
     vp = view.viewport()
     if vp is not None:
+        # - 상태 표시줄이 없는 창에서도 항목 설명이 호버 툴팁으로 보이도록 메뉴와 하위 메뉴에 모두 켬
+        enable_menu_tooltips(menu)
         menu.exec(vp.mapToGlobal(pos))
     # - 메뉴는 표 뷰를 부모로 가지므로 실행이 끝나면 지워 표 뷰 아래 자식이 쌓이지 않게 함
     menu.deleteLater()

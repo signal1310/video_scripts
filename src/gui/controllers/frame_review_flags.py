@@ -8,7 +8,7 @@ from collections.abc import Iterable, Mapping
 
 from src.core.models import ActiveFrame
 from src.gui.table.frame_analysis_columns import ACK_FULL, ACK_MANUAL, ACK_RESET
-from src.service.frame_analysis_service import CropReviewStatus
+from src.service.frame_analysis.frame_analysis_service import CropReviewStatus
 
 
 class ReviewFlags:

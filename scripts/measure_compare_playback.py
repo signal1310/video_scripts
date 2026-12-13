@@ -100,7 +100,7 @@ from src.gui.compare.frame_compare_playback_rules import (  # noqa: E402
 from src.gui.compare.frame_compare_player import ComparePlaybackEngine, FramePair  # noqa: E402
 from src.gui.compare.frame_compare_view import FrameCompareView  # noqa: E402
 from src.gui.styles.palettes import DARK_PALETTE  # noqa: E402
-from src.service.frame_compare_service import ExtractedFrames  # noqa: E402
+from src.service.frame_analysis.frame_compare_service import ExtractedFrames  # noqa: E402
 
 SAMPLE_INTERVAL_SEC: float = 0.002
 HEARTBEAT_INTERVAL_MS: int = 5

@@ -18,7 +18,7 @@ from src.gui.controllers.frame_analysis_worker import (
     run_frame_analysis_body,
 )
 from src.gui.controllers.frame_progress_buffer import frame_analysis_stage_text
-from src.service.frame_analysis_service import FrameAnalysisRequest, FrameAnalysisService
+from src.service.frame_analysis.frame_analysis_service import FrameAnalysisRequest, FrameAnalysisService
 from tests._frame_analysis_fakes import FakeFailedCropService, FakeFrameAnalysisService
 
 _APP = QApplication.instance() or QApplication([])

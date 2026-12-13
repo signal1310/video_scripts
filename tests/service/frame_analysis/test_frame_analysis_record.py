@@ -13,7 +13,7 @@ from src.core.analysis.frame_analysis import (
     TierScore,
 )
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
-from src.service.frame_analysis_record import (
+from src.service.frame_analysis.frame_analysis_record import (
     RECORD_COLUMNS,
     FrameAnalysisRequest,
     record_from_result,

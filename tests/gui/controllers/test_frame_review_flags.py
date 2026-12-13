@@ -10,7 +10,7 @@ from src.gui.controllers.frame_review_flags import (
     ReviewFlags,
     acknowledgement_kind,
 )
-from src.service.frame_analysis_service import CropReviewStatus
+from src.service.frame_analysis.frame_analysis_service import CropReviewStatus
 
 
 def _status(*, flagged: bool = False, vary: bool = False) -> CropReviewStatus:

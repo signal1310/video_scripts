@@ -24,7 +24,7 @@ from src.gui.compare.frame_compare_worker import (
     FrameCompareWorker,
     run_extract_body,
 )
-from src.service.frame_compare_service import ExtractedFrames, FrameCompareFileMissing
+from src.service.frame_analysis.frame_compare_service import ExtractedFrames, FrameCompareFileMissing
 
 _APP = QApplication.instance() or QApplication([])
 _WAIT_SECONDS: float = 5.0

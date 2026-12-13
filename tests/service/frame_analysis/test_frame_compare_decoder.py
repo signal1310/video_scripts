@@ -17,7 +17,7 @@ from av.video.frame import VideoFrame
 
 from src.core.models import ActiveFrame
 from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY
-from src.service.frame_compare_decoder import (
+from src.service.frame_analysis.frame_compare_decoder import (
     CANCEL_MESSAGE,
     FRAME_MISSING_TEXT,
     NO_VIDEO_STREAM_TEXT,
@@ -263,13 +263,13 @@ class RotationAndPairTests(unittest.TestCase):
                     out.append(deg)
                     return frame
 
-                with mock.patch("src.service.frame_compare_decoder._rotate_video_frame", side_effect=fake_rotate):
+                with mock.patch("src.service.frame_analysis.frame_compare_decoder._rotate_video_frame", side_effect=fake_rotate):
                     decoder.decode(0.0, cancel_event=threading.Event())
                 self.assertEqual(seen, [expected_deg])
 
     def test_rotate_video_frame_builds_filter_graph_for_all_right_angles(self) -> None:
         """`_rotate_video_frame`이 90, 180, 270도 각각의 필터 그래프를 구성하는지 검증"""
-        from src.service.frame_compare_decoder import _rotate_video_frame
+        from src.service.frame_analysis.frame_compare_decoder import _rotate_video_frame
 
         for deg, expected_filters in (
             (270, [("transpose", "clock")]),
@@ -493,7 +493,7 @@ class LifecycleTests(unittest.TestCase):
         source = BytesIO(b"x")
         decoder = PersistentFrameDecoder("a.mp4")
         with (
-            mock.patch("src.service.frame_compare_decoder.open_shared_binary", return_value=source),
+            mock.patch("src.service.frame_analysis.frame_compare_decoder.open_shared_binary", return_value=source),
             mock.patch.object(av, "open", side_effect=RuntimeError("boom")),
             self.assertRaises(RuntimeError),
         ):

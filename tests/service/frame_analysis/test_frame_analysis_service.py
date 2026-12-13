@@ -19,16 +19,16 @@ from src.core.analysis.frame_analysis import (
 from src.core.analysis.frame_analysis_runner import ProcessStderrRunner, StderrCommandRunner
 from src.core.analysis.frame_scan import luma_frame_stats
 from src.core.models import ActiveFrame
-from src.service import frame_analysis_service as service_module
-from src.service.frame_analysis_record import FrameAnalysisRecord, FrameAnalysisRequest
-from src.service.frame_analysis_service import (
+from src.service.frame_analysis import frame_analysis_service as service_module
+from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord, FrameAnalysisRequest
+from src.service.frame_analysis.frame_analysis_service import (
     INNER_ROUND_WORKERS_FEW,
     INNER_ROUND_WORKERS_SINGLE,
     FrameAnalysisService,
     _inner_round_workers,
     _ScanStatsPool,
 )
-from src.service.frame_analysis_store import FrameAnalysisStore
+from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
 from src.service.frame_override_rows import review_region_box
 from tests._frame_analysis_fakes import FakeStderrRunner, fake_fingerprint, make_frame_record
 

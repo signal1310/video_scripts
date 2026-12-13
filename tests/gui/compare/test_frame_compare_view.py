@@ -37,8 +37,8 @@ from src.gui.compare.frame_compare_player import FramePair, FramePayload
 from src.gui.compare.frame_compare_view import FrameCompareView
 from src.gui.compare.frame_compare_worker import ExtractOutcome
 from src.gui.styles.palettes import LIGHT_PALETTE
-from src.service.frame_compare_decoder import DecodedFrame
-from src.service.frame_compare_service import (
+from src.service.frame_analysis.frame_compare_decoder import DecodedFrame
+from src.service.frame_analysis.frame_compare_service import (
     ExtractedFrames,
     FrameCompareExecutionError,
     FrameCompareFileMissing,

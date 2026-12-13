@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from src.core.analysis.file_fingerprint import compute_fingerprint
-from src.service.frame_analysis_schema import (
+from src.service.frame_analysis.frame_analysis_schema import (
     CONTENT_KEY_COLUMN_NAMES,
     FRAME_ANALYSIS_LEGACY_TABLE,
     FRAME_ANALYSIS_TABLE,
@@ -20,7 +20,7 @@ from src.service.frame_analysis_schema import (
     table_columns,
     table_exists,
 )
-from src.service.frame_analysis_store import FrameAnalysisStore
+from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
 from tests._frame_analysis_fakes import make_frame_record
 
 

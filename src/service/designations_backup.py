@@ -29,7 +29,7 @@ from src.core.workspace_paths import (
 )
 from src.service.analysis_store import AnalysisStore
 from src.service.designation_content import file_content_identity
-from src.service.frame_analysis_store import FrameAnalysisStore
+from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
 from src.service.session import ClassifierSession
 
 logger = logging.getLogger(__name__)

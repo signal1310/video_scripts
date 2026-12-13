@@ -40,7 +40,7 @@ from src.core.resolution_tiers import (
     normalize_scale_algorithm,
 )
 from src.service.encode.encode_history import EncodeHistory
-from src.service.frame_compare_decoder import (
+from src.service.frame_analysis.frame_compare_decoder import (
     DecodedFrame,
     PersistentFrameDecoder,
     crop_decoded_frame,

@@ -81,12 +81,12 @@ from src.gui.widgets.filter_bar import FilterTuningBar
 from src.gui.widgets.footer_bar import FooterBar
 from src.gui.widgets.header_bar import HeaderBar, SplitAnalyzeButton
 from src.service.analysis_store import open_default_store
-from src.service.frame_analysis_service import (
+from src.service.frame_analysis.frame_analysis_service import (
     FrameAnalysisRequest,
     FrameAnalysisService,
     crop_review_status,
 )
-from src.service.frame_analysis_store import FrameAnalysisStore
+from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
 from src.service.session import ClassifierSession
 
 logger = logging.getLogger(__name__)

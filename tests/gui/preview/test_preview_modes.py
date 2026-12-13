@@ -21,7 +21,7 @@ from src.gui.preview.preview_modes import PreviewModeSwitcher
 from src.gui.preview.video_preview_controls import PlaybackControls
 from src.gui.styles.icons import get_active_palette
 from src.gui.styles.palettes import LIGHT_PALETTE
-from src.service.frame_compare_service import ExtractedFrames
+from src.service.frame_analysis.frame_compare_service import ExtractedFrames
 from tests._gui_helpers import GuiTestCase
 
 _APP = QApplication.instance() or QApplication([])

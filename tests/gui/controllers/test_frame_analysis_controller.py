@@ -42,8 +42,8 @@ from src.gui.table.frame_analysis_columns import ACK_FULL, ACK_MANUAL, ACK_RESET
 from src.gui.table.video_table_view import VideoTableView
 from src.gui.widgets.filter_bar import FilterTuningBar
 from src.gui.widgets.footer_bar import FooterBar
-from src.service.frame_analysis_record import FrameAnalysisRecord
-from src.service.frame_analysis_store import FrameAnalysisStore
+from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord
+from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
 from src.service.session import ClassifierSession
 from tests._factories import make_eval, make_report, make_video
 from tests._frame_analysis_fakes import make_failed_crop_result, make_frame_record, make_result

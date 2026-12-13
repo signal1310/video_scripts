@@ -11,7 +11,7 @@ from pathlib import Path
 from src.core.analysis.frame_analysis import CROP_SCAN_VERSION, FRAME_ANALYSIS_VERSION, ActiveRegion, TierScore
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
 from src.core.resolution_tiers import RESOLUTION_TIERS, calc_scaled_dimensions
-from src.service.frame_analysis_record import FrameAnalysisRecord
+from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord
 
 _SCALE_RE: re.Pattern[str] = re.compile(r"scale=(\d+):(\d+)")
 _DISTORTED_RE: re.Pattern[str] = re.compile(

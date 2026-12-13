@@ -49,8 +49,8 @@ from src.service.analysis_work_records import DesignationSyncs
 from src.service.cache import DEFAULT_CACHE_REGISTRY, CacheRegistry, DirSignature, TableCache
 from src.service.designation_content import ContentIdentity
 from src.service.encode.encode_output_history import EncodeOutputHistory
-from src.service.frame_analysis_record import FrameAnalysisRecord
-from src.service.frame_analysis_store import FrameAnalysisStore
+from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord
+from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
 from src.service.frame_override_rows import review_region_box
 
 

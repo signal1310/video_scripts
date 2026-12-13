@@ -32,8 +32,8 @@ from src.service.designation_content import (
     optional_text,
     sync_path_designations,
 )
-from src.service.frame_analysis_record import FrameAnalysisRecord, record_to_row, row_to_record
-from src.service.frame_analysis_schema import (
+from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord, record_to_row, row_to_record
+from src.service.frame_analysis.frame_analysis_schema import (
     CONTENT_KEY_COLUMN_NAMES,
     FRAME_ANALYSIS_CROP_TABLE,
     FRAME_ANALYSIS_LEGACY_TABLE,

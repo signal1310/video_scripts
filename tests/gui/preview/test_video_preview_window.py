@@ -31,7 +31,7 @@ from src.gui.preview.video_preview_window import VideoPreviewWindow
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.styles.qss_preview import build_preview_qss
 from src.gui.theme import ThemeManager
-from src.service.frame_compare_service import ExtractedFrames
+from src.service.frame_analysis.frame_compare_service import ExtractedFrames
 from tests._factories import make_eval, make_report, make_video
 from tests._gui_helpers import GuiTestCase, activate_and_focus, release_modifier_keys, wait_until
 

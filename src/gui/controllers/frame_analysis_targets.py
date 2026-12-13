@@ -16,7 +16,7 @@ from src.core.models import VideoEvaluation
 from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY, find_source_tier
 from src.core.workspace_paths import resolve_source_filepath
 from src.gui.frame_analysis_skip import skip_reason_for_batch_analysis
-from src.service.frame_analysis_service import FrameAnalysisRequest
+from src.service.frame_analysis.frame_analysis_service import FrameAnalysisRequest
 
 NO_FRAME_TARGETS_TEXT: str = (
     "화질 분석 대상이 없습니다. "

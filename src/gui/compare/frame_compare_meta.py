@@ -24,7 +24,7 @@ from src.core.resolution_tiers import DEFAULT_SCALE_ALGORITHM, RESOLUTION_TIER_B
 from src.gui.compare.frame_compare_canvas import FrameCompareCanvas
 from src.gui.compare.frame_compare_layout import ORIGINAL_PATH_TIP, RESULT_PATH_TIP, compare_target_name
 from src.gui.widgets.label_value_button import LabelValueButton
-from src.service.frame_compare_decoder import DecodedFrame
+from src.service.frame_analysis.frame_compare_decoder import DecodedFrame
 
 ROW_SPACING_PX: int = 8
 SCORE_TIP_TEMPLATE: str = (

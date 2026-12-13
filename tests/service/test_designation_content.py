@@ -21,11 +21,11 @@ from src.service.designation_content import (
     sync_path_designations,
     value_indexes,
 )
-from src.service.frame_analysis_schema import (
+from src.service.frame_analysis.frame_analysis_schema import (
     FRAME_ANALYSIS_CROP_TABLE,
     FRAME_ANALYSIS_VR_TABLE,
 )
-from src.service.frame_analysis_schema import (
+from src.service.frame_analysis.frame_analysis_schema import (
     FRAME_ANALYSIS_MANUAL_FRAME_TABLE as SCHEMA_MANUAL_FRAME_TABLE,
 )
 

@@ -52,13 +52,13 @@ from src.core.models import ActiveFrame
 from src.core.quality_probe import METRIC_VMAF, resolve_metric_name
 from src.core.resolution_tiers import DEFAULT_SCALE_ALGORITHM, normalize_scale_algorithm
 from src.service.analysis_store import ContentKey
-from src.service.frame_analysis_record import (
+from src.service.frame_analysis.frame_analysis_record import (
     FrameAnalysisRecord,
     FrameAnalysisRequest,
     record_from_result,
     result_from_record,
 )
-from src.service.frame_analysis_store import FrameAnalysisStore
+from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
 from src.service.frame_override_rows import review_region_box
 
 ANALYSIS_TIMEOUT_SEC: float = 1800.0

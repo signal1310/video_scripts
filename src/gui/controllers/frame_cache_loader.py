@@ -22,8 +22,8 @@ from src.core.config import ClassifierConfig
 from src.core.models import ActiveFrame, VideoEvaluation
 from src.core.workspace_paths import resolve_source_filepath
 from src.gui.controllers.frame_analysis_targets import build_requests
-from src.service.frame_analysis_service import FrameAnalysisRequest, FrameAnalysisService
-from src.service.frame_analysis_store import FrameAnalysisStore
+from src.service.frame_analysis.frame_analysis_service import FrameAnalysisRequest, FrameAnalysisService
+from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
 
 logger = logging.getLogger(__name__)
 

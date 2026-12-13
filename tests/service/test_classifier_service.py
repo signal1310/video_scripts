@@ -43,8 +43,8 @@ from src.service.cache import CacheRegistry, TableCache
 from src.service.classifier_service import VideoClassifierService, _resolve_frame_cache_for
 from src.service.encode.encode_job import jobs_from_evaluations
 from src.service.encode.encode_output_history import EncodeOutputHistory, record_done_output
-from src.service.frame_analysis_record import FrameAnalysisRecord
-from src.service.frame_analysis_store import FrameAnalysisStore
+from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord
+from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
 from tests._factories import make_video
 
 
@@ -1139,7 +1139,7 @@ class TestServiceDesignationFollowsContent(unittest.TestCase):
 
     def test_no_designation_means_no_file_is_read(self) -> None:
         with mock.patch(
-            "src.service.frame_analysis_store.computed_fingerprint",
+            "src.service.frame_analysis.frame_analysis_store.computed_fingerprint",
             side_effect=AssertionError("지정이 없으면 지문을 계산하지 않음"),
         ):
             self.assertEqual(self._service().scan_content_identities(), {})

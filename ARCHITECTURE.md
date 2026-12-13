@@ -14,7 +14,7 @@
 
 2. **1단계 도메인 패키지 기준과 테스트 미러**
    - `src/<계층>/` 아래는 기능 영역별 하위 패키지 한 단계까지만 둡니다. `core` 영역끼리 임포트 금지(공용 어휘만 `core/` 직속), `gui` 영역 간 순환 금지.
-   - 영역 패키지: `core/analysis`, `core/diagnostics`, `core/encode`, `core/evaluation`, `core/settings`, `service/encode`, `gui/compare`, `gui/controllers`, `gui/encode`, `gui/help`, `gui/menus`, `gui/preview`, `gui/settings`, `gui/table`. 공용 패키지는 `gui/widgets`(범용 위젯), `gui/dialogs`(대화상자), `gui/styles`(테마 자원).
+   - 영역 패키지: `core/analysis`, `core/diagnostics`, `core/encode`, `core/evaluation`, `core/settings`, `service/encode`, `service/frame_analysis`, `gui/compare`, `gui/controllers`, `gui/encode`, `gui/help`, `gui/menus`, `gui/preview`, `gui/settings`, `gui/table`. 공용 패키지는 `gui/widgets`(범용 위젯), `gui/dialogs`(대화상자), `gui/styles`(테마 자원).
    - `tests/`는 `src/` 패키지 구조를 따르며(`tests/tools/`는 구조/메타/위생 검증 전용), 공용 도우미는 `tests/` 직속에 둡니다.
 
 3. **4대 도메인 불변식과 병렬 중단**
@@ -39,7 +39,7 @@ flowchart TD
     subgraph SERVICE["src/service/ (오케스트레이션, 저장소)"]
         SESS["ClassifierSession / VideoClassifierService / TableCache"]
         STORES["SQLite 저장소 (Analysis, FrameAnalysis, SampleTuner, EncodeHistory, EncodeOutput)"]
-        FRAME["FrameAnalysisService / FrameCompareService"]
+        FRAME["FrameAnalysisService / FrameCompareService (service/frame_analysis)"]
         ENC["EncodeRunner / SampleTunerService (service/encode)"]
         CLEAN["DataCleanupService / analyzed_dirs / analysis_timing"]
     end
@@ -105,7 +105,8 @@ flowchart TD
 
 | 패키지 | 책임 | 대표 진입점 | 의존 방향 |
 | --- | --- | --- | --- |
-| `service/` 직속 | 분류 세션, 폴더 캐시(`TableCache`), 4단계 프로빙, 영구 분석/화질 SQLite 저장소, 내용 키 지정 이관/백업, 화질 분석 배치(spawn 풀), 전후 비교 디코더, 데이터 정리 | `session.py`, `classifier_service.py`, `analysis_store.py`, `analysis_probe.py`, `frame_analysis_service.py`, `frame_analysis_store.py`, `frame_compare_service.py`, `data_cleanup_service.py` | `core/*`, `service/encode` |
+| `service/` 직속 | 분류 세션, 폴더 캐시(`TableCache`), 4단계 프로빙, 영구 분석 SQLite 저장소, 내용 키 지정 이관/백업, 데이터 정리 | `session.py`, `classifier_service.py`, `analysis_store.py`, `analysis_probe.py`, `data_cleanup_service.py` | `core/*`, `service/encode`, `service/frame_analysis` |
+| `service/frame_analysis/` | 화질 분석 배치(spawn 풀)와 캐시 재사용 판정, 화질 결과 SQLite 저장소와 스키마, 전후 비교 디코더와 프레임 추출 실행 | `frame_analysis_service.py`, `frame_analysis_store.py`, `frame_analysis_schema.py`, `frame_compare_service.py`, `frame_compare_decoder.py` | `core/*`, `service/` 직속, `service/encode` |
 | `service/encode/` | 배치/항목/진행 시계열/완료 지문 이력, 이어서 인코딩, 정밀 결정 실행과 결과 캐시/크기 예측/자동 품질 단계, 동시 실행/일시중지/조기 중단/경로 예약/태그 입출력/비파괴 배치/교체 대기 재시도, 예정 명령, 임시 파일 정리 | `encode_service.py` (`EncodeRunner`), `encode_history.py`, `encode_output_history.py`, `encode_quality_stage.py`, `encode_precise_tune.py`, `encode_placement.py`, `encode_preview.py`, `sample_tuner_service.py` | `core/*`, `service/` 직속 |
 
 ### 3.4. `src/gui/`
@@ -122,8 +123,8 @@ flowchart TD
 | `gui/settings/` | 5범주 설정 창, 통합 검색, 비모달 판별 기준 튜너, 비트레이트 기준점 연동/해설, FFmpeg/인코더 상태, 단축키 캡처, 진단 카드 | `settings_dialog.py`, `criteria_tuner_panel.py`, `shortcuts_panel.py`, `execution_sections.py`, `baseline_bitrate_link.py` | `core/*`, `gui/` 직속, `styles`, `widgets` |
 | `gui/help/` | 4탭 사용 가이드(`프로그램 안내`, `판정 원리`, `고급 활용`, `용어 사전`), 설정값 기반 동적 예시, 용어 사전 데이터 | `help_dialog.py`, `help_concepts_page.py`, `glossary_data.py` | `core/*`, `gui/` 직속, `settings`, `styles`, `table` |
 | `gui/encode/` | 3탭 인코딩 진행 창, 요약 탭, 영향 트리/대기열, 확인/재개/카운트다운/정리 대화상자, 실시간 비트레이트 그래프, 배치 보기 띠 | `encode_progress_window.py`, `encode_summary_view.py`, `encode_progress_layout.py`, `encode_cleanup_window.py`, `bitrate_graph.py`, `batch_view_banner.py` | `core/*`, `service/encode`, `gui/` 직속, `styles`, `table`, `widgets` |
-| `gui/compare/` | 전후 비교 뷰/상단 바/상태 표시, OpenGL 셰이더 캔버스, 재생 엔진과 재생 규칙, 프레임 추출 워커, 비교 메타/스타일/단축키/배치 | `frame_compare_view.py`, `frame_compare_canvas.py`, `frame_compare_top_bar.py`, `frame_compare_player.py`, `frame_compare_worker.py` | `core/*`, `service/*`, `gui/` 직속, `menus`, `styles`, `widgets` |
-| `gui/dialogs/` | 실시간 예외 규칙 팝오버, 작업 기록/FFmpeg 명령 기록/CSV 내보내기, 데이터 정리 창 | `exception_rules_dialog.py`, `log_dialog.py`, `data_cleanup_dialog.py` | `core/*`, `service/*`, `gui/` 직속, `settings`, `styles`, `table`, `widgets` |
+| `gui/compare/` | 전후 비교 뷰/상단 바/상태 표시, OpenGL 셰이더 캔버스, 재생 엔진과 재생 규칙, 프레임 추출 워커, 비교 메타/스타일/단축키/배치 | `frame_compare_view.py`, `frame_compare_canvas.py`, `frame_compare_top_bar.py`, `frame_compare_player.py`, `frame_compare_worker.py` | `core/*`, `service/frame_analysis`, `gui/` 직속, `menus`, `styles`, `widgets` |
+| `gui/dialogs/` | 실시간 예외 규칙 팝오버, 작업 기록/FFmpeg 명령 기록/CSV 내보내기, 데이터 정리 창 | `exception_rules_dialog.py`, `log_dialog.py`, `data_cleanup_dialog.py` | `core/*`, `service/` 직속, `gui/` 직속, `settings`, `styles`, `table`, `widgets` |
 | `gui/widgets/` | 헤더 바/경로 자동완성/분석/인코딩 버튼, 4카드 대시보드, 필터 바/칩, 접히는 상단, 푸터 바, 공용 팝업, 가로 흐름 배치 | `header_bar.py`, `bento_dashboard.py`, `filter_bar.py`, `footer_bar.py`, `flow_layout.py` | `core/*`, `gui/` 직속, `styles` |
 | `gui/styles/` | 다크/라이트 팔레트 토큰, 영역별 QSS 조립, 메뉴 표시기, SVG 아이콘 지연 색칠 캐시(`src/gui/assets/icons/`) | `palettes.py`, `stylesheet.py`, `icons.py` | `gui/` 직속 |
 
@@ -225,7 +226,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `data/config.json` | 코어 설정 70개(`ClassifierConfig`)와 UI 상태(`UiState`) JSONC | [app_state.py](src/core/settings/app_state.py), [state_codec.py](src/core/settings/state_codec.py) |
 | `data/rootdir.txt` | 작업 비디오 폴더 목록(다중 경로) | [paths.py](src/core/paths.py) |
-| `data/video_cache.sqlite3` | 프로빙/지정/화질/정밀 결정/인코딩 18개 테이블 DB | [analysis_store.py](src/service/analysis_store.py), [frame_analysis_store.py](src/service/frame_analysis_store.py), [encode_history.py](src/service/encode/encode_history.py) |
+| `data/video_cache.sqlite3` | 프로빙/지정/화질/정밀 결정/인코딩 18개 테이블 DB | [analysis_store.py](src/service/analysis_store.py), [frame_analysis_store.py](src/service/frame_analysis/frame_analysis_store.py), [encode_history.py](src/service/encode/encode_history.py) |
 | `data/analyzed_dirs.json` | 분석 완료 폴더의 볼륨/상대 경로/하위 폴더 기록 | [analyzed_dirs.py](src/service/analyzed_dirs.py) |
 | `data/analysis_timing.json` | 모드별 항목당 소요 최근 10회 이력(예상 분석 시간 추정) | [analysis_timing.py](src/service/analysis_timing.py) |
 | `data/logs/` | `app.log`, `dev.log`, `encode_trace.log`, `breadcrumbs.log`, 세션/네이티브 로그, `crash_*`, `diagnostic_*.zip` | [logging_setup.py](src/core/logging_setup.py), [paths.py](src/core/diagnostics/paths.py), [dev_report.py](src/core/diagnostics/dev_report.py) |
@@ -238,7 +239,7 @@ sequenceDiagram
 | --- | --- | --- | --- |
 | 프로빙 캐시 (3) | `video_props`, `video_props_legacy`, `video_location` | 내용 키(크기, 지문), 옛 파일명 키, 볼륨 위치 키 | [analysis_store_schema.py](src/service/analysis_store_schema.py) |
 | 작업 기록/지정 (3) | `manual_target`, `manual_scale_algorithm`, `table_selection` | 폴더 키 + 파일명(+ 내용 키 이관). 캐시와 독립 보존 | [analysis_work_records.py](src/service/analysis_work_records.py) |
-| 화질 분석 (6) | `frame_analysis_cache`, `frame_analysis_cache_legacy`, `frame_analysis_vr_override`, `frame_analysis_crop_exclude`, `frame_analysis_manual_active_frame`, `frame_analysis_crop_review_ack` | 측정 캐시는 내용 키, 지정 4종은 경로 + 내용 키/식별 검증 | [frame_analysis_schema.py](src/service/frame_analysis_schema.py) |
+| 화질 분석 (6) | `frame_analysis_cache`, `frame_analysis_cache_legacy`, `frame_analysis_vr_override`, `frame_analysis_crop_exclude`, `frame_analysis_manual_active_frame`, `frame_analysis_crop_review_ack` | 측정 캐시는 내용 키, 지정 4종은 경로 + 내용 키/식별 검증 | [frame_analysis_schema.py](src/service/frame_analysis/frame_analysis_schema.py) |
 | 정밀 결정 (1) | `sample_tuner_cache` | 원본 내용 키, 인코더, 품질값, 계획 해시, 목표, 판 번호 | [sample_tuner_cache.py](src/service/encode/sample_tuner_cache.py) |
 | 인코딩 배치 (3) | `encode_batch`, `encode_item`, `encode_progress` | 배치/항목 상태, 결정 기록, 진행 시계열(동반 삭제) | [encode_history.py](src/service/encode/encode_history.py) |
 | 완료 이력 (2) | `encode_output`, `encode_tag_name_history` | 완료 결과 내용 지문과 태그 이름 이력(재처리 방지) | [encode_output_history.py](src/service/encode/encode_output_history.py) |

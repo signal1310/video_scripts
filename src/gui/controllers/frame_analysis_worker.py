@@ -21,7 +21,7 @@ from src.gui.controllers.frame_analysis_events import (
     FrameAnalysisSink,
     FrameAnalysisStageProgress,
 )
-from src.service.frame_analysis_service import FrameAnalysisRequest, FrameAnalysisService
+from src.service.frame_analysis.frame_analysis_service import FrameAnalysisRequest, FrameAnalysisService
 
 
 def run_frame_analysis_body(

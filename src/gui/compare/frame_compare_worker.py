@@ -16,7 +16,7 @@ from typing import Protocol
 from PyQt6.QtCore import QObject, QThread, QTimer, pyqtSignal
 
 from src.core.analysis.frame_compare import FrameSource
-from src.service.frame_compare_service import ExtractedFrames, FrameCompareFileMissing
+from src.service.frame_analysis.frame_compare_service import ExtractedFrames, FrameCompareFileMissing
 
 EXTRACT_DEBOUNCE_MS: int = 120
 DEDUPE_TIME_EPSILON_SEC: float = 0.001

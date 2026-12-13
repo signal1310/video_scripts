@@ -20,7 +20,7 @@ from src.service.analysis_store_schema import (
     LEGACY_TABLE_NAME,
     LOCATION_TABLE_NAME,
 )
-from src.service.frame_analysis_record import (
+from src.service.frame_analysis.frame_analysis_record import (
     RECORD_COLUMN_TYPES,
     RECORD_COLUMNS,
     record_to_row,

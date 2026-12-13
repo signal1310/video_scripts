@@ -22,7 +22,7 @@ from src.service.designations_backup import (
     export_designations,
     import_designations,
 )
-from src.service.frame_analysis_store import FrameAnalysisStore
+from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
 from src.service.session import ClassifierSession
 
 

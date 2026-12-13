@@ -15,8 +15,8 @@ from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.analysis.frame_analysis import ActiveRegion
 from src.core.models import ActiveFrame, VideoProps
 from src.service.analysis_store import ANALYSIS_TABLE_NAME, AnalysisStore, StoredEntry
-from src.service.frame_analysis_record import FrameAnalysisRecord
-from src.service.frame_analysis_store import (
+from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord
+from src.service.frame_analysis.frame_analysis_store import (
     FRAME_ANALYSIS_LEGACY_TABLE,
     SQLITE_BUSY_TIMEOUT_SEC,
     FrameAnalysisStore,
@@ -429,10 +429,10 @@ class TestFrameStorePromotionWrites(_StoreTestCase):
         expected = compute_fingerprint(clip, stat.st_size)
         with (
             patch(
-                "src.service.frame_analysis_store.record_legacy_fingerprints",
+                "src.service.frame_analysis.frame_analysis_store.record_legacy_fingerprints",
                 side_effect=sqlite3.OperationalError("attempt to write a readonly database"),
             ),
-            self.assertLogs("src.service.frame_analysis_store", level="WARNING"),
+            self.assertLogs("src.service.frame_analysis.frame_analysis_store", level="WARNING"),
         ):
             self.assertEqual(self.store.resolve_content_keys([(key, clip)]), {key: expected})
         # 승격되지 않은 옛 행은 남겨 다음 조회에서 다시 시도
@@ -454,11 +454,11 @@ class TestFrameStorePromotionWrites(_StoreTestCase):
         self.store._connection().set_trace_callback(statements.append)
         with (
             patch(
-                "src.service.frame_analysis_store.record_legacy_fingerprints",
+                "src.service.frame_analysis.frame_analysis_store.record_legacy_fingerprints",
                 side_effect=AssertionError("record_legacy_fingerprints must not run"),
             ) as record,
             patch(
-                "src.service.frame_analysis_store.promote_legacy_rows",
+                "src.service.frame_analysis.frame_analysis_store.promote_legacy_rows",
                 side_effect=AssertionError("promote_legacy_rows must not run"),
             ) as promote,
         ):
@@ -591,10 +591,10 @@ class TestFrameStoreChangedFileIdentity(_StoreTestCase):
         )
         with (
             patch(
-                "src.service.frame_analysis_store.write_row_changes",
+                "src.service.frame_analysis.frame_analysis_store.write_row_changes",
                 side_effect=sqlite3.OperationalError("attempt to write a readonly database"),
             ),
-            self.assertLogs("src.service.frame_analysis_store", level="WARNING") as logs,
+            self.assertLogs("src.service.frame_analysis.frame_analysis_store", level="WARNING") as logs,
         ):
             self.assertEqual(self.store.load_manual_active_frames({self.clip: (1280, 720)}), {})
         self.assertEqual(len(logs.records), 1)
@@ -611,10 +611,10 @@ class TestFrameStoreChangedFileIdentity(_StoreTestCase):
         conn.close()
         with (
             patch(
-                "src.service.frame_analysis_store.write_row_changes",
+                "src.service.frame_analysis.frame_analysis_store.write_row_changes",
                 side_effect=sqlite3.OperationalError("attempt to write a readonly database"),
             ),
-            self.assertLogs("src.service.frame_analysis_store", level="WARNING"),
+            self.assertLogs("src.service.frame_analysis.frame_analysis_store", level="WARNING"),
         ):
             self.assertEqual(
                 self.store.load_crop_exclusions([self.clip]), frozenset({self.clip})
@@ -647,9 +647,9 @@ class TestFrameStoreChangedFileIdentity(_StoreTestCase):
         started = time.monotonic()
         # - 정리 대기를 아주 짧게 낮춰, 잠금을 오래 기다리는 구현과 확실히 구분되게 함
         with (
-            patch("src.service.frame_analysis_store.ROW_CLEANUP_BUSY_TIMEOUT_SEC", 0.01),
-            patch("src.service.frame_analysis_store.sqlite3.connect", _recording_connect),
-            self.assertLogs("src.service.frame_analysis_store", level="WARNING") as logs,
+            patch("src.service.frame_analysis.frame_analysis_store.ROW_CLEANUP_BUSY_TIMEOUT_SEC", 0.01),
+            patch("src.service.frame_analysis.frame_analysis_store.sqlite3.connect", _recording_connect),
+            self.assertLogs("src.service.frame_analysis.frame_analysis_store", level="WARNING") as logs,
         ):
             result = self.store.load_manual_active_frames({self.clip: (1280, 720)})
         elapsed = time.monotonic() - started
@@ -859,7 +859,7 @@ class TestFrameStoreChangedFileIdentity(_StoreTestCase):
             return result
 
         with patch(
-            "src.service.frame_analysis_store.validated_manual_rows",
+            "src.service.frame_analysis.frame_analysis_store.validated_manual_rows",
             side_effect=_validate_then_save,
         ):
             self.assertEqual(self.store.load_manual_active_frames({self.clip: (1280, 720)}), {})
@@ -884,7 +884,7 @@ class TestFrameStoreChangedFileIdentity(_StoreTestCase):
             return result
 
         with patch(
-            "src.service.frame_analysis_store.validated_crop_exclusion_rows",
+            "src.service.frame_analysis.frame_analysis_store.validated_crop_exclusion_rows",
             side_effect=_validate_then_save,
         ):
             self.assertEqual(self.store.load_crop_exclusions([self.clip]), frozenset())
@@ -1001,7 +1001,7 @@ class TestFrameStoreScopedCleanup(_StoreTestCase):
         self.assertEqual(self.store.count(), count)
         statements: list[str] = []
         self.store._connection().set_trace_callback(statements.append)
-        with patch("src.service.frame_analysis_store._LOOKUP_CHUNK_SIZE", 2):
+        with patch("src.service.frame_analysis.frame_analysis_store._LOOKUP_CHUNK_SIZE", 2):
             self.assertEqual(self.store.clear_for_roots(), count)
         deletes = [text for text in statements if text.startswith("DELETE FROM frame_analysis_cache ")]
         self.assertEqual(len(deletes), 3)

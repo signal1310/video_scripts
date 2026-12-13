@@ -25,8 +25,8 @@ from src.gui.controllers.frame_cache_loader import (
     run_frame_cache_load,
     source_paths,
 )
-from src.service.frame_analysis_record import FrameAnalysisRecord
-from src.service.frame_analysis_store import FrameAnalysisStore
+from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord
+from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
 from tests._factories import make_eval, make_report, make_video
 from tests._frame_analysis_fakes import make_frame_record
 

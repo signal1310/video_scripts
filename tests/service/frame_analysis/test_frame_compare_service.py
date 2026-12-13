@@ -18,10 +18,10 @@ from src.core.analysis.frame_compare import FrameSource
 from src.core.command_history import STAGE_FRAME_COMPARE, clear, snapshot
 from src.core.encode.encode_state import EncodeState
 from src.core.models import ActiveFrame, VideoProps
-from src.service import frame_compare_service as module
 from src.service.encode.encode_history import EncodeHistory, NewItem
-from src.service.frame_compare_decoder import DecodedFrame, PersistentFrameDecoder
-from src.service.frame_compare_service import (
+from src.service.frame_analysis import frame_compare_service as module
+from src.service.frame_analysis.frame_compare_decoder import DecodedFrame, PersistentFrameDecoder
+from src.service.frame_analysis.frame_compare_service import (
     FILE_MISSING_TEXT,
     FrameCompareExecutionError,
     FrameCompareFileMissing,

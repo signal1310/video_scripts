@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from src.core.settings.ui_state import GROUP_BY_NONE, MAX_COLLAPSED_GROUP_LABELS
@@ -178,7 +178,11 @@ class GroupRowState:
         return True
 
     def expand_all(self) -> bool:
-        """접힌 그룹을 모두 펼침, 반환값은 접힘 집합이 바뀌었는지 여부"""
+        """접힌 그룹을 모두 펼침, 반환값은 화면 접힘 집합이 바뀌었는지 여부
+
+        - 행이 없어 적용하지 못한 복원 예약만 버린 경우는 False이므로, 호출자는
+          `saved_collapsed_labels`가 바뀌었는지 따로 확인해야 저장 목록이 어긋나지 않음
+        """
         self._pending_collapsed = None
         if not self._collapsed:
             return False
@@ -186,7 +190,11 @@ class GroupRowState:
         return True
 
     def collapse_all(self) -> bool:
-        """모든 그룹을 접어 머리글 행만 남김, 반환값은 접힘 집합이 바뀌었는지 여부"""
+        """모든 그룹을 접어 머리글 행만 남김, 반환값은 화면 접힘 집합이 바뀌었는지 여부
+
+        - 지금 그룹이 이미 모두 접혀 있고 복원 예약만 버린 경우는 False이므로, 호출자는
+          `saved_collapsed_labels`가 바뀌었는지 따로 확인해야 저장 목록이 어긋나지 않음
+        """
         self._pending_collapsed = None
         if self._group_by == GROUP_BY_NONE:
             return False
@@ -206,7 +214,7 @@ class GroupRowState:
             for offset, label in enumerate(labels)
         )
 
-    def apply_saved(self, top_row: int, savings: Sequence[float]) -> set[int]:
+    def apply_saved(self, top_row: int, savings: Iterable[float]) -> set[int]:
         """바뀐 행의 예상 절약 차이를 그룹 합계에 반영하고 바뀐 그룹 번호를 반환"""
         changed: set[int] = set()
         for offset, saved in enumerate(savings):

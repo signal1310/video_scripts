@@ -115,6 +115,21 @@ class GroupRowStateTests(unittest.TestCase):
         self.assertFalse(state.expand_all())
         self.assertEqual(state.row_count, 5)
 
+    def test_bulk_actions_drop_pending_restore_without_a_visible_change(self) -> None:
+        """화면 접힘이 그대로여도 남은 복원 예약을 버리면 저장 목록이 바뀌는지 검증"""
+        state = GroupRowState(GROUP_BY_FOLDER)
+        state.rebuild(1, _pairs(("a", 1.0)))
+        state.set_collapsed_labels(["b"])
+        self.assertEqual(state.saved_collapsed_labels, ["b"])
+        self.assertFalse(state.expand_all())
+        self.assertEqual(state.saved_collapsed_labels, [])
+
+        state.set_collapsed_labels(["a", "b"])
+        self.assertEqual(state.collapsed_labels, ["a"])
+        self.assertEqual(state.saved_collapsed_labels, ["a", "b"])
+        self.assertFalse(state.collapse_all())
+        self.assertEqual(state.saved_collapsed_labels, ["a"])
+
     def test_collapse_all_clears_pending_in_plain_mode(self) -> None:
         state = GroupRowState(GROUP_BY_NONE)
         state.rebuild(1, _UnreadablePairs())

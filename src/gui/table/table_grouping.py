@@ -447,8 +447,12 @@ class VideoGroupProxyModel(QAbstractProxyModel):
         return self._row_state.keys_changed(top_row, labels)
 
     def _apply_row_totals(self, top_row: int, bottom_row: int) -> None:
-        """바뀐 행의 예상 절약 차이를 그룹 합계에 반영하고 그 그룹 머리글만 다시 그림"""
-        savings = [self._saved_mb(row) for row in range(top_row, bottom_row + 1)]
+        """바뀐 행의 예상 절약 차이를 그룹 합계에 반영하고 그 그룹 머리글만 다시 그림
+
+        - 합계를 다 반영하기 전에는 `dataChanged`를 내지 않으므로 절약 값은 생성기로 넘겨
+          바뀐 구간 전체의 임시 목록을 만들지 않음
+        """
+        savings = (self._saved_mb(row) for row in range(top_row, bottom_row + 1))
         for group_index in self._row_state.apply_saved(top_row, savings):
             row = self._row_state.header_row_of_group(group_index)
             if row is not None:
@@ -498,17 +502,29 @@ class VideoGroupProxyModel(QAbstractProxyModel):
         self.collapsed_changed.emit()
 
     def expand_all_groups(self) -> None:
-        """접힌 그룹을 모두 펼침"""
-        if not self._row_state.expand_all():
+        """접힌 그룹을 모두 펼침
+
+        - 화면 행은 그대로인데 버린 복원 예약만 저장 목록을 바꾼 경우에도 저장을 갱신하도록 알림
+        - 화면 행이 바뀌지 않을 때는 모델을 다시 만들지 않음
+        """
+        saved_before = self._row_state.saved_collapsed_labels
+        if self._row_state.expand_all():
+            self._rebuild()
+        elif self._row_state.saved_collapsed_labels == saved_before:
             return
-        self._rebuild()
         self.collapsed_changed.emit()
 
     def collapse_all_groups(self) -> None:
-        """모든 그룹을 접어 머리글 행만 남김"""
-        if not self._row_state.collapse_all():
+        """모든 그룹을 접어 머리글 행만 남김
+
+        - 화면 행은 그대로인데 버린 복원 예약만 저장 목록을 바꾼 경우에도 저장을 갱신하도록 알림
+        - 화면 행이 바뀌지 않을 때는 모델을 다시 만들지 않음
+        """
+        saved_before = self._row_state.saved_collapsed_labels
+        if self._row_state.collapse_all():
+            self._rebuild()
+        elif self._row_state.saved_collapsed_labels == saved_before:
             return
-        self._rebuild()
         self.collapsed_changed.emit()
 
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex = _EMPTY_INDEX) -> int:

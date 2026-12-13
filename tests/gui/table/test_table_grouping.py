@@ -711,6 +711,29 @@ class GroupCollapseSignalOrderTests(unittest.TestCase):
         self.group.collapse_all_groups()
         self.assertEqual(self.events, [])
 
+    def test_bulk_actions_clear_hidden_restore_labels_without_a_reset(self) -> None:
+        """화면 행이 그대로여도 버린 복원 예약이 저장 목록을 바꾸면 접힘 변경을 알리는지 검증"""
+        self.group.set_group_by(GROUP_BY_FOLDER)
+        self.group.set_collapsed_labels(["missing"])
+        self.events.clear()
+
+        self.group.expand_all_groups()
+
+        self.assertEqual(self._names(), ["collapsed_changed"])
+        self.assertEqual(self.group.saved_collapsed_labels, [])
+
+        self.group.collapse_all_groups()
+        labels = self.group.collapsed_labels
+        self.group.set_collapsed_labels([*labels, "missing"])
+        self.events.clear()
+        rows = self.group.rowCount()
+
+        self.group.collapse_all_groups()
+
+        self.assertEqual(self._names(), ["collapsed_changed"])
+        self.assertEqual(self.events[0][1], rows)
+        self.assertEqual(self.group.saved_collapsed_labels, labels)
+
     def test_saved_labels_restore_without_a_collapse_change(self) -> None:
         """저장한 접힘 복원이 재구성만 알리고 저장을 부르는 접힘 변경은 내지 않는지 검증"""
         self.group.set_group_by(GROUP_BY_FOLDER)
@@ -1052,6 +1075,42 @@ class CollapsedGroupPersistenceTests(GuiTestCase):
         fresh.group_model.expand_all_groups()
         fresh.table_model.set_data_source(_sample_evals(), root_dir=_ROOT_DIR)
         self.assertEqual(fresh.group_model.collapsed_labels, [])
+
+    def test_expand_all_clears_saved_label_of_a_group_without_rows(self) -> None:
+        """지금 행이 없는 저장된 접힘을 Expand All이 저장 상태에서 지우는지 검증"""
+        self.view.table_model.set_data_source(
+            [item for item in _sample_evals() if item.video.filename != "b/three.mp4"],
+            root_dir=_ROOT_DIR,
+        )
+        self.ui.filters.group_by = GROUP_BY_FOLDER
+        self.ui.filters.collapsed_groups = {GROUP_BY_FOLDER: ["b"]}
+        self.coordinator.sync_from_state()
+        self.assertEqual(self.view.group_model.saved_collapsed_labels, ["b"])
+        resets: list[int] = []
+        self.view.group_model.modelReset.connect(lambda: resets.append(1))
+
+        self.view.group_model.expand_all_groups()
+
+        self.assertEqual(resets, [])
+        self.assertEqual(self.ui.filters.collapsed_groups, {})
+        self.assertTrue(self.persists)
+
+    def test_collapse_all_clears_saved_label_of_a_group_without_rows(self) -> None:
+        """지금 그룹이 이미 모두 접혀 있어도 남은 복원 예약을 지우고 저장 상태를 갱신하는지 검증"""
+        self.view.table_model.set_data_source(_sample_evals()[:1], root_dir=_ROOT_DIR)
+        self.ui.filters.group_by = GROUP_BY_FOLDER
+        self.ui.filters.collapsed_groups = {GROUP_BY_FOLDER: ["a", "b"]}
+        self.coordinator.sync_from_state()
+        self.assertEqual(self.view.group_model.collapsed_labels, ["a"])
+        rows = self.view.group_model.rowCount()
+        resets: list[int] = []
+        self.view.group_model.modelReset.connect(lambda: resets.append(1))
+
+        self.view.group_model.collapse_all_groups()
+
+        self.assertEqual(resets, [])
+        self.assertEqual(self.view.group_model.rowCount(), rows)
+        self.assertEqual(self.ui.filters.collapsed_groups, {GROUP_BY_FOLDER: ["a"]})
 
     def test_pending_restore_survives_an_empty_rebuild(self) -> None:
         """행이 없는 재구성이 있어도 예약한 접힘이 데이터 도착 뒤에 적용되는지 검증"""

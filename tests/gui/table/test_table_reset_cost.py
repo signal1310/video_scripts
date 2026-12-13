@@ -108,13 +108,22 @@ class TestDeferredColumnWidths(GuiTestCase):
     """재설정 직후에는 열 폭 계산을 미루고 이벤트 루프에서 한 번 적용함을 검증"""
 
     def test_widths_apply_after_event_processing(self) -> None:
-        """데이터 반영 직후에는 폭 측정이 없고, 이벤트 처리 뒤 지연 측정이 한 번 실행됨을 검증"""
+        """데이터 반영 직후에는 폭 측정이 없고, 이벤트 처리 뒤 지연 측정이 한 번 실행되어 적용됨을 검증
+
+        - 측정값을 초기 폭과 최소 폭보다 큰 고유 폭으로 바꿔, 측정 결과가 실제 열 폭에 반영되는지 확인
+        """
         view = VideoTableView()
         view.resize(1200, 600)
         view.show()
         self.addCleanup(view.close)
         # - 초기 열 배치가 예약한 측정을 먼저 소진해 아래 측정 기록이 데이터 반영 지연만 반영하게 함
         _APP.processEvents()
+        target = VideoTableModel.COL_OUT_BITRATE
+        distinctive_width = 321
+        self.assertGreater(
+            distinctive_width,
+            max(view.columnWidth(target), VideoTableView.MIN_COL_WIDTHS[target]),
+        )
         measured: list[dict[int, int]] = []
 
         def record_measure(
@@ -128,6 +137,7 @@ class TestDeferredColumnWidths(GuiTestCase):
             widths = measure_column_content_widths(
                 model, base_font, cache, cell_padding=cell_padding, is_hidden=is_hidden
             )
+            widths[target] = distinctive_width
             measured.append(widths)
             return widths
 
@@ -137,9 +147,9 @@ class TestDeferredColumnWidths(GuiTestCase):
             view.table_model.set_data_source(_evaluations(_ROW_COUNT), root_dir="C:/work")
             self.assertEqual(measured, [])
             _APP.processEvents()
-            self.assertTrue(measured)
-            self.assertIn(VideoTableModel.COL_OUT_BITRATE, measured[-1])
-        self.assertGreater(view.columnWidth(VideoTableModel.COL_OUT_BITRATE), 0)
+            self.assertEqual(len(measured), 1)
+            self.assertEqual(measured[0][target], distinctive_width)
+        self.assertEqual(view.columnWidth(target), distinctive_width)
 
 
 class TestHiddenColumnWidthSkipping(GuiTestCase):

@@ -47,7 +47,8 @@
 * **(선택) `libsvtav1` 품질값 18 구간**: 매핑(`2.38 x 18 - 41.675`)이 CRF 약 1이 되어 거의 무손실로 인코딩되고 실제 용량이 예상의 약 7배(12.31절 비 중앙값 `7.37`, 12.38절 관찰). 낮은 품질값 구간의 매핑 하한이나 모델 처리를 검토
 * **(선택) `libx265` `no-sao` 재측정**: BD-Rate 중앙값 -2.71%로 채택 기준 -3.0%에 0.29%p 모자라고 표본이 5개뿐(12.33절, 12.39.1절). 표본을 늘려 다시 재면 결론이 바뀔 수 있음
 * **(선택) 예상 출력 기준 비트레이트 상수 중복** -> [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) `4-4a` 이관: [`quality_target.py`](src/core/quality_target.py)의 `REFERENCE_OUTPUT_TARGET_KBPS`(1500)와 [`config.py`](src/core/config.py) `BitrateModelConfig.base_target_kbps` 기본값(1500) 단일화
-* **(선택) 크기 보정 계수 중복 곱셈 정리** -> [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) `4-5` 이관: `E3-4a` 카드 3번(`size_estimator`의 크기 계수 중복 곱셈 제거, 동작 변경 단독 단계). 미완 패치는 브리지 `queue/refs/e34a-step3-wip/e34a_step3_wip.patch`에 보관
+* **(선택) 크기 보정 계수 중복 곱셈 정리**: `E3-4a` 카드 3번(`size_estimator`의 크기 계수 중복 곱셈 제거)은 수치가 같고 구조만 바뀌어 [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) 범위에서 제외함. 필요하면 별도 카드로 진행. 미완 패치는 브리지 `queue/refs/e34a-step3-wip/e34a_step3_wip.patch`에 보관(현재 코드에는 적용되지 않음)
+* **(선택) 영상별 직접 지정 백업의 화면 연결 또는 폐기 결정**: `service/designations_backup.py`는 내보내기와 불러오기가 구현되어 있으나 호출하는 화면이 없음(`X1-b-D4`). 연결하면 불러올 때 제외 폴더를 건너뛰지 않는 점을 함께 검토
 * **(예정) `measure_policy.py decode`의 상대 경로 입력**: `--clips-dir`가 상대 경로이면 실행 폴더가 달라 입력을 못 열고 MD5가 빔(12.33절 도구 관찰, 절대 경로로 다시 실행해 우회). 다른 하위 명령은 영향 없음
 * **(선택) MP4 `+faststart`와 `Xtra` 공존**: 로컬 재생에는 이득이 없고 `stco`/`co64` 오프셋 보정 위험이 있어 정책 전환 범위에서 뺌. 네트워크 스트리밍 요구가 생기면 검토
 * **(선택) 키프레임 증가율 실측 보정**: 같은 구간을 원본 키프레임 간격과 1초 간격으로 각각 인코딩해 크기 차이로 `keyframe_1s_increase_rate`(설정 기본 0.06)를 실측 보정. 인코더별 출력 크기 편차는 정책 전환에서 크기 보정 계수로 다시 맞췄고(12.38절, 12.39절), 키프레임 쪽은 2초 대 1초 차(12.34절)만 재서 기본값을 유지함(12.38절)
@@ -112,7 +113,7 @@
   * `unittest`에서 기준 언어(`ko`)와 추가 언어팩 간 키, 플레이스홀더(`{count}`, `{kbps}` 등) 일치 검증
   * 도입 시 메시지 키 네이밍을 `gui.label.*`, `cui.header.*`(짧은 명사구)와 `tooltip.*`, `desc.*`, `error.*`, `cui.report.*`(존댓말 문장)로 분리
 
-* **(선택) `call_later` 규칙 예외 후보 확인** -> [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) `4-3a` 이관(2026-12-09): [`exception_rule_row.py`](src/gui/dialogs/exception_rule_row.py)의 `_schedule_focus`가 `QTimer.singleShot(0, self._focus_edit)`를 씀. `AGENTS.md` 2절에 맞춰 `call_later`로 바꾸거나 예외 사유 주석 기록
+* **(선택) `call_later` 규칙 예외 후보 확인** -> [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) `4-4a` 이관(2026-12-09): [`exception_rule_row.py`](src/gui/dialogs/exception_rule_row.py)의 `_schedule_focus`가 `QTimer.singleShot(0, self._focus_edit)`를 씀. `AGENTS.md` 2절에 맞춰 `call_later`로 바꾸거나 예외 사유 주석 기록
 
 ## 6. 구조 개편 (모듈 크기와 아키텍처)
 
@@ -121,21 +122,21 @@
 ### 6.1. 우선 분리 대상 -> `codebase-cleanup` 3~4단계
 
 * **(예정) 표와 뷰** (`3-1a`~`3-1c`): [`video_table_view.py`](src/gui/table/video_table_view.py), [`table_model.py`](src/gui/table/table_model.py), [`table_grouping.py`](src/gui/table/table_grouping.py)의 OOP 재편과 주변 미세 파편 통폐합(`X4-a-D6`)
-* **(예정) 메인 창 배선** (`3-2`): [`main_window.py`](src/gui/main_window.py), [`window_layout.py`](src/gui/window_layout.py)의 조립과 런타임 제어 분리
+* **(예정) 메인 창 배선** (`3-2a`): [`main_window.py`](src/gui/main_window.py), [`window_layout.py`](src/gui/window_layout.py)의 조립과 런타임 제어 분리
   * 참고(2026-11-16): 설정, 튜너, 도움말 핸들러가 `_session`, `_tasks`, `_app_state`, `dialogs` 등 MainWindow 비공개 속성에 의존해 테스트 참조(`open_tuner`, `_on_criteria_changed` 등)를 함께 정리해야 함
-* **(예정) 컨트롤러** (`3-3`, `4-1c`): [`session_controller.py`](src/gui/controllers/session_controller.py), [`frame_analysis_controller.py`](src/gui/controllers/frame_analysis_controller.py), [`data_cleanup_controller.py`](src/gui/controllers/data_cleanup_controller.py)의 화면 조립과 서비스 위임 분리
+* **(예정) 컨트롤러** (`3-3`, 보류 중인 `4-1c`): [`session_controller.py`](src/gui/controllers/session_controller.py), [`frame_analysis_controller.py`](src/gui/controllers/frame_analysis_controller.py), [`data_cleanup_controller.py`](src/gui/controllers/data_cleanup_controller.py)의 화면 조립과 서비스 위임 분리
 
 ### 6.2. 화면 조립 모듈 -> `codebase-cleanup` 2단계, 4단계
 
-* **(선택) 사용자 작업 단위 분리**: 900줄 이상인 [`settings_dialog.py`](src/gui/settings/settings_dialog.py)(`4-1b`), [`encode_progress_window.py`](src/gui/dialogs/encode_progress_window.py)(`2-1`), [`video_preview_window.py`](src/gui/preview/video_preview_window.py)(`4-1a`)는 필수 분리. 나머지 소프트 상한 초과([`encode_progress_card.py`](src/gui/dialogs/encode_progress_card.py), [`encode_progress_panels.py`](src/gui/dialogs/encode_progress_panels.py), [`frame_compare_view.py`](src/gui/dialogs/frame_compare_view.py), [`header_bar.py`](src/gui/widgets/header_bar.py), [`table_columns.py`](src/gui/table/table_columns.py))는 수정 시 선제 분할 규칙으로 관리
+* **(선택) 사용자 작업 단위 분리**: 900줄 이상인 [`settings_dialog.py`](src/gui/settings/settings_dialog.py)(`4-1b`), `encode_progress_window.py`(`2-1a`), [`video_preview_window.py`](src/gui/preview/video_preview_window.py)(`4-1a`)는 필수 분리(`4-1a`, `4-1b`는 보류하며 해당 파일을 고칠 때 진행). 나머지 소프트 상한 초과(`encode_progress_card.py`, `encode_progress_panels.py`, `frame_compare_view.py`, [`header_bar.py`](src/gui/widgets/header_bar.py), [`table_columns.py`](src/gui/table/table_columns.py))는 수정 시 선제 분할 규칙으로 관리
 
 ### 6.3. 서비스와 코어 실행 모듈 -> `codebase-cleanup` 2단계, 4단계
 
-* **(선택) 실행 흐름, 캐시, IO 분리**: 900줄 이상인 [`sample_tuner_service.py`](src/service/sample_tuner_service.py)(`4-2b`), [`analysis_store.py`](src/service/analysis_store.py)(`4-2a`), [`encode_service.py`](src/service/encode/encode_service.py)(`2-2`), [`frame_analysis.py`](src/core/analysis/frame_analysis.py)와 [`frame_analysis_runner.py`](src/core/analysis/frame_analysis_runner.py)(`analyze_frames`, `4-3b`)는 재편([`cui_printer.py`](src/cui/cui_printer.py)는 `0-2b` 폐지). 나머지 소프트 상한 초과([`frame_analysis_service.py`](src/service/frame_analysis_service.py), [`analysis_probe.py`](src/service/analysis_probe.py), [`encode_history.py`](src/service/encode/encode_history.py), [`state_codec.py`](src/core/settings/state_codec.py), [`frame_scan.py`](src/core/analysis/frame_scan.py), [`frame_compare.py`](src/core/analysis/frame_compare.py), [`prober.py`](src/core/analysis/prober.py))는 수정 시 선제 분할 규칙으로 관리. `scripts/`의 실측 도구는 단일 목적 스크립트라 손대지 않음
+* **(선택) 실행 흐름, 캐시, IO 분리**: 900줄 이상인 `sample_tuner_service.py`(`4-2b`), [`analysis_store.py`](src/service/analysis_store.py)(`4-2a`), [`encode_service.py`](src/service/encode/encode_service.py)(`2-2`), [`frame_analysis.py`](src/core/analysis/frame_analysis.py)와 [`frame_analysis_runner.py`](src/core/analysis/frame_analysis_runner.py)(`analyze_frames`, `4-3b`)는 재편(`4-2a`, `4-2b`, `4-3b`는 보류하며 해당 파일을 고칠 때 진행)(`cui_printer.py`는 `0-2b` 폐지). 나머지 소프트 상한 초과(`frame_analysis_service.py`, [`analysis_probe.py`](src/service/analysis_probe.py), [`encode_history.py`](src/service/encode/encode_history.py), [`state_codec.py`](src/core/settings/state_codec.py), [`frame_scan.py`](src/core/analysis/frame_scan.py), [`frame_compare.py`](src/core/analysis/frame_compare.py), [`prober.py`](src/core/analysis/prober.py))는 수정 시 선제 분할 규칙으로 관리. `scripts/`의 실측 도구는 단일 목적 스크립트라 손대지 않음
 
 ### 6.4. 화이트리스트와 의존 방향 -> `codebase-cleanup` `4-4a`~`4-4b`
 
-* **(보류) [`config.py`](src/core/config.py)**: 화이트리스트 기록 대비 20% 초과 경고(`0-2b` `CuiConfig` 제거 후 `4-4a`에서 섹션 분리 또는 기준선 갱신으로 해소)
+* **(보류) [`config.py`](src/core/config.py)**: 화이트리스트 기록 대비 20% 초과 경고(`0-2c` `CuiConfig` 제거 후 `4-4a`에서 섹션 분리 또는 기준선 갱신으로 해소)
 * **(예정) [`messages.py`](src/core/messages.py)의 영역 역참조**: `messages.py`가 [`storage_probe.py`](src/core/analysis/storage_probe.py)의 `StorageKind`, `StorageInfo`, `BUS_TYPE_USB`를 참조하는 역의존 해소(`4-4a`)
 * **(선택) 프로덕션 코드가 쓰지 않는 메서드 정리** (`4-4b`): `get_rotate_type`, `register_numeric_bucket_builder`, `log_history`, `effective_headers`(2026-11-21 확인). 긴 함수 `build_stylesheet`, `build_cli_parser` 중 `build_cli_parser`는 `0-2b` 폐지
 
@@ -150,7 +151,7 @@
     * 전역 다중 폴더 `CacheRegistry` / `DEFAULT_CACHE_REGISTRY`를 제거(또는 세션 소유 단일 슬롯으로 대체)하고, `ClassifierSession` / `VideoClassifierService`가 **현재 작업 폴더 1개의 통합 스냅샷**(`VideoProps` 목록, `DirSignature`, `legacy_names`, `renamed_pairs` + 화질 분석 결과 맵 + 재인코딩 이력 매칭 결과)만 보유하도록 단순화
     * 폴더 전환 시 이전 폴더의 메모리 스냅샷을 즉시 해제하고, 이전 분석 결과 복원은 영구 `AnalysisStore`(`video_cache.sqlite3`)에 일임
     * 화질 분석 완료, 여백 제외 토글, 재인코딩 완료, 외부 변경 감지가 일어날 때만 스냅샷의 `active_frames` / `encoded_evidence`를 증분 갱신하여 설정 변경, 예외 규칙, 출력 해상도 직접 지정, `Ctrl+Z` 재평가를 완전한 0-I/O 인메모리 연산으로 전환
-    * [`external_resync.py`](src/gui/controllers/external_resync.py)의 `prune_missing`, `TaskRunner.clear_analysis_cache`, 노트북 파사드(`src/classifier.py`)와 관련 테스트 일괄 정리
+    * [`external_resync.py`](src/gui/controllers/external_resync.py)의 `prune_missing`, `TaskRunner.clear_analysis_cache`, 노트북 파사드(`classifier.py`)와 관련 테스트 일괄 정리
 
 ## 7. 테스트 대응, 함수 실행 예외 줄이기
 
@@ -169,7 +170,7 @@
   * [`SessionCoordinator.flush_pending_selection`](src/gui/controllers/session_controller.py): 선택 저장 디바운스 단발 타이머(`FILTER_PERSIST_DEBOUNCE_MS`)의 timeout 슬롯
 * **(선택) `6b` 전수 점검 이관 목록(2026-12-03, `docs/plans/done/direct-encoding/REVIEW_6B.md` 7.1.1절)**:
   * **테스트 공백**: `P1-D1`/`P1-D3`(지문, `excluded_dirnames`), `P2-D5`/`P2-D6`(`baseline_cq` 경계, 정책 우선순위), `P3-A-D6`/`P3-A-D7`(취소 중 CPU 재시도 금지, 절전, 메타데이터/색 인자), `P4-B-D1`(SSIM 캐시 복원), `P5-C-D4`(BMP 폴백 반대 순서), `P6-A-D10`(4판 미적중), `P6-B-D8`(도움말/CUI), `X1-a-D2`/`D5`/`D6`, `X1-b-D2`/`D3`/`D5`, `X2-a-D5`/`D7`~`D9`, `X2-b-D7`/`D8`, `X3-a-D3`, `X3-b-D8`, `X4-a-D1`~`D3`/`D7`, `X4-c-D6`
-  * **미사용 코드/상수** -> [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) `4-4b` 이관: `designations_backup.py`(`X1-b-D4`), `compare_natural_order`/`compare_natural_tokens`(`X1-a-D6`), `on_frame_analysis_selected`/`all`(`X2-a-D6`), `CARD_BORDER_PX`(`X2-a-D8`), `btn_clear_col_filters`/`set_column_filter_count`(`X3-a-D8`), 미사용 팔레트 토큰 6개(`X3-b-D2`), 미참조 번들 SVG `search-dark.svg`/`search-light.svg`(`X3-b-D3`), `PendingQueueList._palette`(`X4-b-D13`)
+  * **미사용 코드/상수** -> [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) `4-4b` 이관: `compare_natural_order`/`compare_natural_tokens`(`X1-a-D6`), `on_frame_analysis_selected`/`all`(`X2-a-D6`), `CARD_BORDER_PX`(`X2-a-D8`), `btn_clear_col_filters`/`set_column_filter_count`(`X3-a-D8`), 미사용 팔레트 토큰 6개(`X3-b-D2`), 미참조 번들 SVG `search-dark.svg`/`search-light.svg`(`X3-b-D3`), `PendingQueueList._palette`(`X4-b-D13`)
   * **낡은 주석, 중복 정의** -> [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) `4-4a` 이관: 기준값 이중 정의(`P4-A-D1`), `sample_points.py` 4단계 보정 주석(`P4-A-D2`), `encode_sample_predict.py` 폐기 배수 주석과 단위 상수 중복(`P4-A-D3`), `BEGIN IMMEDIATE` 중복(`X1-b-D6`), `"separate_output"` 리터럴(`X4-b-D6`), 문구 내 상수 직접 기재(`X4-c-D5`), `PreviewKeyRouter` 분기 중복(`X4-c-D7`), `column_sizing.py` 모듈 독스트링 확인(`X4-a-DD2`)
   * **현행 유지 결정**: 명령 기록 표 영상 열 더블클릭은 명령 복사 유지(`X4-b-D11`)
   * **사용자 실기 확인**(2026-12-03, `6b` 보고서 4절에서 모음. 오프스크린 테스트는 한글이 네모로 그려지고 실제 OS, 장치 동작을 못 보므로 사람이 확인. 항목 뒤 괄호는 근거 보고서이며 원문은 브리지 `queue/refs/review-6b/<세션>.md`. 시료는 사본이나 임시 폴더 영상을 쓰고 실제 `data/*`와 원본은 건드리지 않음. 하나라도 어긋나면 어긋난 모습을 적어 `low` 이상으로 새로 등록)

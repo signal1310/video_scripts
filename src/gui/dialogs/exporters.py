@@ -13,7 +13,8 @@ from typing import Any
 from PyQt6.QtCore import QAbstractItemModel, Qt
 
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
-from src.gui.table.table_model import VideoTableModel, display_text_for
+from src.gui.table.table_display_values import display_text_for
+from src.gui.table.table_model import VideoTableModel
 
 
 @dataclass(frozen=True, slots=True)

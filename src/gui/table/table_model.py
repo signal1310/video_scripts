@@ -40,8 +40,7 @@ from src.gui.table.table_display_values import (
     OUTPUT_RES_COLUMN_INDEX,
     display_text_for,
 )
-from src.gui.table.table_encode_changes import changed_encode_row_spans
-from src.gui.table.table_encode_labels import EncodeStateLabels
+from src.gui.table.table_encode_labels import EncodeStateLabels, changed_encode_row_spans
 from src.gui.table.table_row_store import (
     TableRowStore,
     is_blank_active_frame,

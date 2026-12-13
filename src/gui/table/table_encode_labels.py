@@ -1,7 +1,8 @@
-"""인코딩 상태 열의 행별 표기, 툴팁, 행 강조 색, 정렬 순위를 만드는 모듈
+"""인코딩 상태 열의 행별 표기, 툴팁, 행 강조 색, 정렬 순위와 다시 그릴 행 구간을 만드는 모듈
 
 - 표기는 배치 상태, 이전 폐기, 인코딩 대상 판정 순으로 정해지고, 판정과 표기를 함께 캐시해 행마다 원본 경로를 한 번만 해석
 - 배치 저장소나 이전 폐기 집합이 바뀌면 캐시를 비워 표기, 강조 색, 정렬 순위가 화면과 어긋나지 않게 함
+- 배치 이벤트마다 모든 행에 `dataChanged`를 내면 파일명 델리게이트가 전 행을 다시 그려 표가 수 초간 멈춤
 """
 
 from collections.abc import Callable, Sequence
@@ -16,9 +17,11 @@ from src.core.encode.encode_previous_discard import PREVIOUS_DISCARD_LABEL, PREV
 from src.core.models import VideoEvaluation
 from src.core.workspace_paths import resolve_source_filepath
 from src.gui.styles.palettes import ThemePalette
+from src.gui.table.row_spans import RowSpan, contiguous_row_ranges
 from src.gui.table.table_columns import ENCODE_STATE_BLANK_SORT_RANK, ENCODE_STATE_SORT_RANK
 
 PreviousDiscardProvider = Callable[[Sequence[VideoEvaluation], str], frozenset[str]]
+EncodeLabels = Sequence[str | None]
 # - 인코딩 진행 행 강조: (행 배경색, 파일명 열 왼쪽 띠 색) 선택자
 _ROW_TONE_BY_LABEL: dict[str, Callable[[ThemePalette], tuple[str, str]]] = {
     STATUS_RUNNING: lambda p: (p.row_running_bg, p.row_running_accent),
@@ -120,4 +123,19 @@ class EncodeStateLabels:
         return frozenset() if provider is None else provider(evaluations, root_dir)
 
 
-__all__ = ["EncodeStateLabels", "PreviousDiscardProvider"]
+def changed_encode_row_spans(
+    previous: EncodeLabels, current: EncodeLabels, *, repaint_all: bool
+) -> list[RowSpan]:
+    """이전, 새 인코딩 상태 표기 목록을 비교해 다시 그릴 행 구간 목록 반환
+
+    - 처음 연결하거나 이전 폐기 집합이 바뀐 `repaint_all`은 어느 행이든 바뀔 수 있어 전체 행 한 구간
+    - 표기가 같은 행은 빼고 바뀐 행만 연속 구간으로 묶어 관계없는 행의 다시 그리기를 막음
+    - 진행 중 -> 완료처럼 행 배경도 바뀌는 전환을 놓치지 않도록 바뀐 행은 그 행의 모든 열을 다시 그림
+    """
+    if repaint_all:
+        return [(0, len(current) - 1)] if current else []
+    changed = [row for row, (old, new) in enumerate(zip(previous, current, strict=False)) if old != new]
+    return contiguous_row_ranges(changed)
+
+
+__all__ = ["EncodeLabels", "EncodeStateLabels", "PreviousDiscardProvider", "changed_encode_row_spans"]

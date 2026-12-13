@@ -22,7 +22,8 @@ from src.core.settings.preview_info import (
 )
 from src.gui.styles.palettes import DARK_PALETTE, ThemePalette
 from src.gui.table.table_columns import COL_DEF_MAP
-from src.gui.table.table_model import VideoTableModel, display_text_for
+from src.gui.table.table_display_values import display_text_for
+from src.gui.table.table_model import VideoTableModel
 
 INFO_EMPTY_TEXT: str = "-"
 INFO_VALUE_SEPARATOR: str = "x"

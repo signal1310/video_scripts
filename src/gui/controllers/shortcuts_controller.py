@@ -30,7 +30,7 @@ from src.core.settings.shortcuts import (
     resolve_shortcuts,
     shifted_symbol_variant,
 )
-from src.core.settings.undo_history import UndoableSnapshot, UndoHistory
+from src.core.settings.undo_history import HistoryEntry, UndoableSnapshot, UndoHistory
 from src.gui.controllers.dialog_coordinator import DialogCoordinator
 from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.menus.manual_target_menu import (
@@ -67,6 +67,8 @@ _BUSY_TEXT: str = "작업 중에는 출력 해상도를 지정할 수 없습니�
 _MANUAL_TARGET_HISTORY_PREFIX: str = "출력 해상도 지정"
 _SHORTCUTS_CHANGE_HISTORY_LABEL: str = "단축키 변경"
 _SHORTCUTS_RESET_HISTORY_LABEL: str = "단축키 초기화"
+_VIEW_BLOCKED_UNDO_TEXT: str = "이번 배치 보기를 닫고 이전 보기로 돌아가면 이 변경을 되돌릴 수 있습니다."
+_VIEW_BLOCKED_REDO_TEXT: str = "이번 배치 보기를 닫고 이전 보기로 돌아가면 이 변경을 다시 실행할 수 있습니다."
 
 
 def _now_ms() -> int:
@@ -242,6 +244,8 @@ class ShortcutsController:
         """텍스트 입력창이면 입력창 되돌리기, 아니면 앱 히스토리를 한 단계 되돌림"""
         if self._delegate_to_text_input(undo=True) or self._host.is_busy():
             return
+        if self._blocked_by_temporary_view(self._history.next_undo, _VIEW_BLOCKED_UNDO_TEXT):
+            return
         entry = self._history.undo()
         if entry is None:
             return
@@ -251,6 +255,8 @@ class ShortcutsController:
     def trigger_redo(self) -> None:
         """텍스트 입력창이면 입력창 다시 실행, 아니면 앱 히스토리를 한 단계 다시 실행"""
         if self._delegate_to_text_input(undo=False) or self._host.is_busy():
+            return
+        if self._blocked_by_temporary_view(self._history.next_redo, _VIEW_BLOCKED_REDO_TEXT):
             return
         entry = self._history.redo()
         if entry is None:
@@ -347,6 +353,16 @@ class ShortcutsController:
             can_redo=self._history.can_redo,
             redo_label=self._history.redo_label,
         )
+
+    def _blocked_by_temporary_view(self, entry: HistoryEntry | None, message: str) -> bool:
+        """임시 보기 중 표 화면을 바꾸는 단계면 안내하고 참을 반환
+
+        - 임시 보기를 덮어 적용하면 복원이 진입 전 배치를 다시 올려 화면과 저장 상태가 어긋남
+        """
+        if entry is None or not self._host.session.view_override_active or entry.before.same_view(entry.after):
+            return False
+        self._say(message)
+        return True
 
     def _apply_snapshot(self, target: UndoableSnapshot, other: UndoableSnapshot) -> None:
         """대상 스냅샷에서 반대편 스냅샷과 달라진 항목만 상태와 열린 위젯에 반영

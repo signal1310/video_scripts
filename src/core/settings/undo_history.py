@@ -52,6 +52,15 @@ class UndoableSnapshot:
             and self.scale_algorithms == other.scale_algorithms
         )
 
+    def same_view(self, other: UndoableSnapshot) -> bool:
+        """표 화면을 이루는 열 배치, 프리셋, 프리셋별 배치, 검색어가 같은지 비교"""
+        return (
+            self.column_layout == other.column_layout
+            and self.column_preset == other.column_preset
+            and self.preset_layouts == other.preset_layouts
+            and self.search == other.search
+        )
+
     def same_state(self, other: UndoableSnapshot) -> bool:
         """선택 영상을 제외한 모든 되돌리기 대상 상태가 같은지 비교"""
         return (
@@ -115,6 +124,16 @@ class UndoHistory:
     def can_redo(self) -> bool:
         """다시 실행할 단계가 있는지 반환"""
         return bool(self._redo_stack)
+
+    @property
+    def next_undo(self) -> HistoryEntry | None:
+        """다음에 되돌릴 단계, 없으면 None. 스택은 바꾸지 않음"""
+        return self._undo_stack[-1] if self._undo_stack else None
+
+    @property
+    def next_redo(self) -> HistoryEntry | None:
+        """다음에 다시 실행할 단계, 없으면 None. 스택은 바꾸지 않음"""
+        return self._redo_stack[-1] if self._redo_stack else None
 
     @property
     def undo_label(self) -> str | None:

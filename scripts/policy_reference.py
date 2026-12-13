@@ -3,7 +3,7 @@
 - 제품 품질 매핑(`to_encoder_quality`)은 libx264 품질 0을 CRF 0이 아닌 유손실 값으로 옮기므로 쓰지 않음
 - 8비트는 libx264 CRF 0, 10비트는 libx265 무손실: libx264 CRF 0은 High 4:4:4 Predictive 프로파일에서만
   참 무손실이라 4:2:0 10비트 출력은 프레임이 원본과 달라짐
-- 파일 이름에 원본 크기와 픽셀 형식을 넣어 옛 기준 구간이나 원본이 바뀐 기준 구간을 재사용하지 않음
+- 파일 이름에 원본 크기, 수정 시각, 픽셀 형식을 넣어 옛 기준 구간이나 원본이 바뀐 기준 구간을 재사용하지 않음
 """
 
 from __future__ import annotations
@@ -51,10 +51,14 @@ def reference_codec_args(pixel_format: str) -> list[str]:
 def reference_name(
     facts: ClipFacts, start_sec: float, duration_sec: float, pixel_format: str, video_index: int | None = None
 ) -> str:
-    """기준 구간 파일 이름(원본 크기, 픽셀 형식, 주 영상 인덱스를 넣어 옛 파일을 재사용하지 않음)"""
-    size = facts.path.stat().st_size
+    """기준 구간 파일 이름
+
+    - 원본 크기, 수정 시각(ns), 픽셀 형식, 주 영상 인덱스를 넣어 옛 파일이나 동명 다른 원본의 파일을 재사용하지 않음
+    """
+    stat = facts.path.stat()
     index = "none" if video_index is None else str(video_index)
-    return f"{REFERENCE_PREFIX}_{facts.label}_{size}_{pixel_format}_v{index}_{start_sec:.0f}_{duration_sec:.0f}.mp4"
+    source = f"{facts.label}_{stat.st_size}_{stat.st_mtime_ns}"
+    return f"{REFERENCE_PREFIX}_{source}_{pixel_format}_v{index}_{start_sec:.0f}_{duration_sec:.0f}.mp4"
 
 
 def build_reference_args(

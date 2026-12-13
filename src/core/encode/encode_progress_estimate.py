@@ -183,23 +183,19 @@ def remaining_text(seconds: float | None, ready: bool) -> str:
     return NO_VALUE_TEXT if seconds is None else format_duration_hms(seconds)
 
 
-def remaining_by_rate(
-    duration_sec: float, processed_sec: float, rate: float | None, elapsed_since_sample_sec: float = 0.0
-) -> float | None:
-    """남은 길이를 최근 속도로 나눈 남은 시간. 속도를 모르거나 0 이하이면 None
-
-    - 마지막 표본 뒤로 흐른 시간만큼 빼서, 표본이 오지 않는 화면 갱신에서도 남은 시간이 줄어들게 함
-    """
+def remaining_by_rate(duration_sec: float, processed_sec: float, rate: float | None) -> float | None:
+    """남은 길이를 최근 속도로 나눈 남은 시간. 속도를 모르거나 0 이하이면 None"""
     if rate is None or rate <= 0.0:
         return None
-    remaining = (duration_sec - max(processed_sec, 0.0)) / rate
-    return max(0.0, remaining - max(elapsed_since_sample_sec, 0.0))
+    return max(0.0, (duration_sec - max(processed_sec, 0.0)) / rate)
 
 
 class RateWindow:
     """처리한 작업량 표본으로 최근 구간 작업 속도(작업량/초)를 구함
 
-    - 표본 시각은 배치의 활성 경과 초(일시중지 제외, 단조 증가), 처리한 작업량은 그 시각까지의 누적 값
+    - 표본 시각은 일시중지를 뺀 경과 초(배치 추정은 배치 활성 경과, 영상별 추정은 항목 경과),
+      처리한 작업량은 그 시각까지의 누적 값
+    - 프로세스를 다시 시작해 시각이 뒤로 가면 직전 시각을 넘을 때까지 직전 시각으로 둠
     - 창 안 표본이 MIN_RATE_SAMPLES보다 적으면 원점부터의 평균 속도로 대체
     - 처리한 작업량은 뒤로 가지 않게 유지해 재시작으로 위치가 줄어드는 구간이 속도를 깎지 않게 함
     - 속도가 0이 되는 순간(같은 시각에 여러 번 갱신)에는 직전 속도를 유지해 추정이 사라지지 않게 함

@@ -5,11 +5,14 @@
 """
 
 import argparse
+import contextlib
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
+from unittest import mock
 
 from scripts import replay_encode_eta_analysis as analysis
 from scripts.replay_encode_eta_analysis import (
@@ -214,7 +217,51 @@ class SyntheticTests(unittest.TestCase):
 
     def test_the_synthetic_result_carries_the_screen_baseline_drift(self) -> None:
         run = _simulate_synthetic(SYNTHETIC_ITEMS, BASE_WEIGHTS, BASE_WEIGHTS, 7)
-        self.assertGreaterEqual(run["screen_drift"], 0.0)
+        self.assertGreater(run["screen_drift"], 0.0)
+
+
+class SyntheticVerdictTests(unittest.TestCase):
+    """합성 기기의 완료 시각 흔들림 판정과 요약 합계"""
+
+    BATCHES: ClassVar[list[tuple[dict[str, Any], list[tuple[float, dict[str, Any]]]]]] = [
+        ({"batch": 1, "plan_in_submission_order": [PLAN_ITEM]}, [])
+    ]
+
+    @staticmethod
+    def _fake_run(
+        _items: tuple[SyntheticItem, ...],
+        true_weights: tuple[float, float, float],
+        model_weights: tuple[float, float, float],
+        _seed: int,
+    ) -> dict[str, float]:
+        """모델과 같은 계수 표만 화면 기준선보다 크게 흔들리고 나머지는 같은 결과"""
+        drift = 2.0 if true_weights == model_weights else 1.0
+        return {"mae": 0.0, "bias": 0.0, "drift": drift, "screen_drift": 1.0, "finish": 10.0}
+
+    @contextlib.contextmanager
+    def _faked(self) -> Any:
+        with (
+            mock.patch.object(analysis, "_simulate_synthetic", side_effect=self._fake_run),
+            mock.patch.object(analysis, "SYNTHETIC_SEEDS", 2),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            yield out
+
+    def test_drift_above_the_screen_drift_fails_and_an_equal_drift_passes(self) -> None:
+        with self._faked():
+            results = analysis._run_synthetic(self.BATCHES, 30.0)
+        self.assertEqual([result.passed for result in results], [False, True, True])
+
+    def test_the_summary_counts_the_synthetic_failures(self) -> None:
+        with (
+            self._faked() as out,
+            mock.patch.object(analysis, "_run_perturb", return_value=([], 0)),
+            mock.patch.object(analysis, "_run_loo"),
+        ):
+            analysis._run_matrix(self.BATCHES, 30.0, "frames")
+        text = out.getvalue()
+        self.assertIn("SUMMARY: 0 perturb + 3 synthetic conditions, 2 PASS, 1 FAIL", text)
+        self.assertIn("FAIL batch 1 unperturbed (model): drift 2.0s vs screen 1.0s", text)
 
 
 class ReplayEndTests(unittest.TestCase):

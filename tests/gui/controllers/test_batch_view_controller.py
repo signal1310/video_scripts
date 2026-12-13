@@ -356,6 +356,76 @@ class BatchViewCoordinatorTests(GuiTestCase):
             capture_column_state(self.window.table_view),
         )
 
+    def _column_state_and_saved_layout(self) -> tuple[object, ...]:
+        layout = self.window._session.state.ui.layout
+        history = self.window.shortcuts._history
+        return (
+            capture_column_state(self.window.table_view),
+            layout.column_preset,
+            dict(layout.column_preset_layouts),
+            layout.table_header_state,
+            history.undo_count,
+            history.redo_count,
+        )
+
+    def test_view_changing_undo_and_redo_wait_until_the_view_is_restored(self) -> None:
+        """임시 보기 중 열 배치 단계는 적용도 이동도 하지 않고 안내하며, 복원 뒤에는 적용하는지 검증"""
+        self._prepare_ordinary_view()
+        # - 프리셋 적용 단계는 되돌리기에, 크기 맞춤 단계는 다시 실행에 남김
+        self.window.table_display.fit_all()
+        self.window.shortcuts.trigger_undo()
+        history = self.window.shortcuts._history
+        self.assertTrue(history.can_undo and history.can_redo)
+        self.coordinator.show(self.book)
+        status = self.window.footer_bar.lbl_status
+        for trigger, message in (
+            (
+                self.window.shortcuts.trigger_undo,
+                "이번 배치 보기를 닫고 이전 보기로 돌아가면 이 변경을 되돌릴 수 있습니다.",
+            ),
+            (
+                self.window.shortcuts.trigger_redo,
+                "이번 배치 보기를 닫고 이전 보기로 돌아가면 이 변경을 다시 실행할 수 있습니다.",
+            ),
+        ):
+            with self.subTest(message=message):
+                before = self._column_state_and_saved_layout()
+
+                trigger()
+
+                self.assertEqual(self._column_state_and_saved_layout(), before)
+                self.assertEqual(status.text(), message)
+
+        self.coordinator.restore()
+        restored = self._column_state_and_saved_layout()
+        self.window.shortcuts.trigger_redo()
+        redone = self._column_state_and_saved_layout()
+        self.assertNotEqual(redone[0], restored[0])
+        self.assertEqual(redone[-2:], (history.undo_count, history.redo_count))
+        self.assertFalse(history.can_redo)
+        self.window.shortcuts.trigger_undo()
+        self.assertEqual(capture_column_state(self.window.table_view), restored[0])
+        self.assertTrue(history.can_redo)
+
+    def test_designation_steps_still_undo_and_redo_in_the_temporary_view(self) -> None:
+        """표 화면을 바꾸지 않는 출력 해상도 지정 단계는 임시 보기 중에도 되돌리고 다시 실행하는지 검증"""
+        self.window.table_view.select_filenames({"b1.mp4"})
+        self.window.table_view.set_manual_target_for(None, "720p")
+        ui = self.window._session.state.ui
+        designated = {root: dict(tiers) for root, tiers in ui.manual_target_tiers.items()}
+        self.assertTrue(designated)
+        self.coordinator.show(self.book)
+        columns = capture_column_state(self.window.table_view)
+
+        self.window.shortcuts.trigger_undo()
+
+        self.assertNotEqual(ui.manual_target_tiers, designated)
+        self.window.shortcuts.trigger_redo()
+        self.assertEqual(ui.manual_target_tiers, designated)
+        self.assertTrue(self.coordinator.is_active)
+        self.assertTrue(self.window.proxy_model.path_scope_active)
+        self.assertEqual(capture_column_state(self.window.table_view), columns)
+
     def test_set_view_override_suppresses_column_history(self) -> None:
         """임시 보기 잠금을 직접 켠 동안 열 변경이 기록되지 않는지 검증"""
         self._prepare_ordinary_view()

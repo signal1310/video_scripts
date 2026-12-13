@@ -441,6 +441,32 @@ class EncodeProgressWindowTests(unittest.TestCase):
             )
         self.assertEqual(card._values[5].text(), "00:40")
 
+    def test_item_remaining_time_leaves_out_a_single_item_pause(self) -> None:
+        """영상 하나를 40초 일시중지했다가 재개한 뒤의 영상별 남은 시간이 멈춘 구간만큼 늘지 않음
+
+        - 진행 이벤트의 경과 시간은 개별 일시중지를 빼고 오고, 화면의 배치 시계는 그동안 계속 흐름
+        """
+        self._start_running()
+        self._feed_progress(self.job_path, 10.0, 10.0)
+        self._feed_progress(self.job_path, 20.0, 20.0)
+        card = self.window._cards[self.job_path]
+        self.assertEqual(card._values[5].text(), "00:40")
+        with mock.patch.object(self.window, "_now", return_value=20.0):
+            self.controller.item_pause_changed.emit(self.job_path, True)
+        with mock.patch.object(self.window, "_now", return_value=60.0):
+            self.controller.item_pause_changed.emit(self.job_path, False)
+        with mock.patch.object(self.window, "_now", return_value=61.0):
+            self.controller.event_received.emit(
+                EncodeEvent(
+                    EVENT_PROGRESS,
+                    1,
+                    self.job_path,
+                    sample=_sample(out_time=21.0, speed=1.0),
+                    elapsed_sec=21.0,
+                )
+            )
+        self.assertEqual(card._values[5].text(), "00:39")
+
     def test_remaining_time_lines_are_throttled_and_carry_the_numbers(self) -> None:
         """남은 시간 추적 줄이 5초에 한 번, 배치 번호와 경과, 비율, 영상별 속도와 남은 초를 남김"""
         self._start_running()

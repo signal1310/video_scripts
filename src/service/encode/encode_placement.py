@@ -32,7 +32,7 @@ def overwrites_existing_result(policy: str, name_conflict: str) -> bool:
     return policy == RESULT_POLICY_SEPARATE and name_conflict == NAME_CONFLICT_OVERWRITE
 
 
-def _is_placed_result(final: str, expected_size: int | None) -> bool:
+def is_placed_result(final: str, expected_size: int | None) -> bool:
     """임시 파일이 사라진 뒤 남은 최종 경로 파일이 앞선 배치의 결과인지 크기로 확인
 
     - 크기를 모르는 예전 기록은 확인할 수 없으므로 결과로 보지 않음
@@ -80,7 +80,7 @@ def place_result(
                 os.replace(part, final)
             else:
                 move_without_overwrite(part, final)
-    elif not _is_placed_result(final, expected_size):
+    elif not is_placed_result(final, expected_size):
         raise FileNotFoundError(reasons.PART_MISSING_UNVERIFIED)
     if (
         policy == RESULT_POLICY_REPLACE

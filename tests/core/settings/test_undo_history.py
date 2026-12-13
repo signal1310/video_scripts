@@ -20,6 +20,37 @@ def _snap(step: int, *, over_bitrate_ratio: float | None = None) -> UndoableSnap
     )
 
 
+class ViewComparisonAndPeekTests(unittest.TestCase):
+    """표 화면 항목 비교와 다음 단계 조회를 검증"""
+
+    def test_same_view_ignores_fields_outside_the_table_view(self) -> None:
+        """열 배치, 프리셋, 프리셋별 배치, 검색어만 표 화면 차이로 보는지 검증"""
+        base = _snap(0)
+        self.assertTrue(base.same_view(_snap(1, over_bitrate_ratio=3.0)))
+        for changed in (
+            dataclasses.replace(base, column_layout="layout"),
+            dataclasses.replace(base, column_preset="other"),
+            dataclasses.replace(base, preset_layouts=(("other", "layout"),)),
+            dataclasses.replace(base, search="clip"),
+        ):
+            with self.subTest(changed=changed):
+                self.assertFalse(base.same_view(changed))
+
+    def test_next_steps_are_peeked_without_moving_between_stacks(self) -> None:
+        """다음 되돌리기, 다시 실행 단계를 조회해도 스택이 바뀌지 않는지 검증"""
+        history = UndoHistory()
+        self.assertIsNone(history.next_undo)
+        self.assertIsNone(history.next_redo)
+        history.record("첫 번째", _snap(0), _snap(1))
+        history.record("두 번째", _snap(1), _snap(2))
+        history.undo()
+        undo_step = history.next_undo
+        redo_step = history.next_redo
+        assert undo_step is not None and redo_step is not None
+        self.assertEqual((undo_step.label, redo_step.label), ("첫 번째", "두 번째"))
+        self.assertEqual((history.undo_count, history.redo_count), (1, 1))
+
+
 class TestUndoHistoryStack(unittest.TestCase):
     """이산 변경의 연속 되돌리기, 다시 실행과 스택 초기화 규칙을 검증"""
 

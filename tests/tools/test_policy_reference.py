@@ -1,5 +1,6 @@
 """정책 측정 기준 구간 생성: 무손실 인자, 원본 정밀도 유지, 옛 캐시 회피"""
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -213,6 +214,21 @@ class ReferenceSegmentTests(unittest.TestCase):
             self.assertNotEqual(first, second)
             self.assertEqual(len(runner.calls), 2)
 
+    def test_same_name_and_size_with_another_mtime_gets_its_own_reference(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            clips = [directory / folder / "video7.mp4" for folder in ("first", "second")]
+            for clip, mtime_ns in zip(clips, (1_700_000_000_000_000_000, 1_700_000_100_000_000_000), strict=True):
+                clip.parent.mkdir()
+                clip.write_bytes(b"0" * 10)
+                os.utime(clip, ns=(mtime_ns, mtime_ns))
+            env = build_env(directory)
+            runner = FakeReferenceRunner()
+            env.encode_runner = runner  # type: ignore[assignment]
+            first, second = [reference_segment(env, make_facts(clip), 10.0, 6.0) for clip in clips]
+            self.assertNotEqual(first, second)
+            self.assertEqual(len(runner.calls), 2)
+
     def test_old_prefixed_reference_file_is_ignored(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
@@ -277,16 +293,17 @@ class ReferenceSegmentTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), b"0" * 32)
             self.assertFalse(pending_path(cache_path).exists())
 
-    def test_name_includes_size_pixel_format_and_video_index(self) -> None:
+    def test_name_includes_size_mtime_pixel_format_and_video_index(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
             clip = directory / "video7.mp4"
             clip.write_bytes(b"0" * 10)
+            os.utime(clip, ns=(1_700_000_000_000_000_000, 1_700_000_000_000_000_000))
             name = reference_name(make_facts(clip), 10.0, 6.0, "yuv420p", 0)
-            self.assertEqual(name, "ref_lossless_video7_10_yuv420p_v0_10_6.mp4")
+            self.assertEqual(name, "ref_lossless_video7_10_1700000000000000000_yuv420p_v0_10_6.mp4")
             # - 커버 아트 뒤 영상은 인덱스가 달라 같은 표본이라도 옛 기준 구간을 재사용하지 않음
             cover_name = reference_name(make_cover_facts(clip), 10.0, 6.0, "yuv420p", 1)
-            self.assertEqual(cover_name, "ref_lossless_video7_10_yuv420p_v1_10_6.mp4")
+            self.assertEqual(cover_name, "ref_lossless_video7_10_1700000000000000000_yuv420p_v1_10_6.mp4")
 
     def test_cover_art_segment_maps_the_real_video_stream(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

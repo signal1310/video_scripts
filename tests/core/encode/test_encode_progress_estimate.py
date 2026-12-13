@@ -189,7 +189,6 @@ class RemainingByRateTests(unittest.TestCase):
 
     def test_remaining_time_uses_the_rate_and_shrinks_with_time_since_the_sample(self) -> None:
         self.assertEqual(remaining_by_rate(600.0, 100.0, 2.0), 250.0)
-        self.assertEqual(remaining_by_rate(600.0, 100.0, 2.0, elapsed_since_sample_sec=10.0), 240.0)
         self.assertEqual(remaining_by_rate(600.0, 700.0, 2.0), 0.0)
         self.assertIsNone(remaining_by_rate(600.0, 100.0, None))
         self.assertIsNone(remaining_by_rate(600.0, 100.0, 0.0))

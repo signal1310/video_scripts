@@ -24,11 +24,13 @@ from src.core.encode.encode_decision import (
     appended_decisions_json,
     decision,
 )
+from src.core.encode.encode_paths import path_key
 from src.core.encode.encode_state import EncodeState
 from src.service.encode import encode_reasons as reasons
 from src.service.encode.encode_history import EncodeHistory, ItemRow, utc_now_iso
 from src.service.encode.encode_job import EncodeJob, EncodeSettings, job_from_json
 from src.service.encode.encode_output_history import EncodeOutputHistory, record_done_output
+from src.service.encode.encode_placement import is_placed_result
 from src.service.encode.encode_trace import register_item_trace, trace_replace
 
 logger = logging.getLogger(__name__)
@@ -58,6 +60,21 @@ def _with_decision(
     return merged
 
 
+def _move_pending(
+    ctx: ReplacePendingContext, batch_id: int, row: ItemRow, job: EncodeJob, output_path: str
+) -> None:
+    """교체 대기 항목의 임시 결과를 배치
+
+    - 결과 크기 기록이 없는 항목은 옮기기 전에 재어 저장함. 옮긴 뒤 실패하거나 중단되어도
+      다음 재시도가 최종 경로의 파일을 결과로 확인할 수 있어야 함
+    """
+    expected_size = row.output_size
+    if expected_size is None and row.part_path and os.path.exists(row.part_path):
+        expected_size = os.path.getsize(row.part_path)
+        ctx.update(batch_id, row.source_path, {"output_size": expected_size})
+    ctx.move_into_place(job, row.part_path or "", output_path, expected_size)
+
+
 def retry_replace_pending(
     ctx: ReplacePendingContext,
     batch_id: int,
@@ -82,7 +99,7 @@ def retry_replace_pending(
             job = job_from_json(row.plan_json)
             register_item_trace(batch_id, row.source_path, job.filename, job.source_size)
             try:
-                ctx.move_into_place(job, row.part_path or "", row.output_path, row.output_size)
+                _move_pending(ctx, batch_id, row, job, row.output_path)
             except OSError as error:
                 failure = reasons.replace_pending_after_retry(row.reason, error)
                 ctx.update(batch_id, row.source_path, _with_decision(
@@ -110,6 +127,7 @@ def forfeit_replace_pending(ctx: ReplacePendingContext, batch_id: int, source_pa
     """교체 대기 항목을 실패로 바꿔 더 시도하지 않음. 원본은 그대로 두고 결과 임시 파일도 지우지 않음
 
     - 임시 결과 파일이 이미 사라진 항목은 그 사실을 담은 사유를 남김
+    - 임시 파일이 없어도 원본과 다른 최종 경로에 배치된 결과가 있으면(원본 삭제만 실패) 결과가 남은 것으로 봄
     - 교체 대기가 아니면 바꾸지 않고 거짓을 돌려줌
     """
     row = ctx.history.get_item(batch_id, source_path)
@@ -117,11 +135,12 @@ def forfeit_replace_pending(ctx: ReplacePendingContext, batch_id: int, source_pa
         return False
     job = job_from_json(row.plan_json)
     register_item_trace(batch_id, source_path, job.filename, job.source_size)
-    reason = (
-        reasons.REPLACE_FORFEITED
-        if row.part_path and os.path.exists(row.part_path)
-        else reasons.REPLACE_FORFEITED_PART_MISSING
+    result_left = bool(row.part_path and os.path.exists(row.part_path)) or (
+        row.output_path is not None
+        and path_key(row.output_path) != path_key(job.source_path)
+        and is_placed_result(row.output_path, row.output_size)
     )
+    reason = reasons.REPLACE_FORFEITED if result_left else reasons.REPLACE_FORFEITED_PART_MISSING
     ctx.update(batch_id, source_path, _with_decision(row, {
         "state": EncodeState.FAILED, "reason": reason, "ended_at": utc_now_iso(),
     }, decision(STAGE_PLACEMENT, RESULT_FAIL, CAUSE_REPLACE_FORFEITED)))
@@ -142,7 +161,7 @@ def replace_designated_pending(ctx: ReplacePendingContext, batch_id: int, source
     job = job_from_json(row.plan_json)
     register_item_trace(batch_id, source_path, job.filename, job.source_size)
     try:
-        ctx.move_into_place(job, row.part_path or "", row.output_path, row.output_size)
+        _move_pending(ctx, batch_id, row, job, row.output_path)
     except OSError as error:
         failure = reasons.replace_pending_after_retry(row.reason, error)
         ctx.update(batch_id, row.source_path, _with_decision(

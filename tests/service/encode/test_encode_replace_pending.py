@@ -3,6 +3,7 @@
 - 실제 인코딩 없이 가짜 기록과 콜백으로 각 분기와 정리 호출을 확인
 """
 
+import dataclasses
 import os
 import tempfile
 import unittest
@@ -10,6 +11,7 @@ from collections.abc import Mapping
 from typing import cast
 from unittest import mock
 
+from src.core.config import RESULT_POLICY_ARCHIVE
 from src.core.encode.encode_decision import (
     CAUSE_DISCARDED_BY_USER,
     CAUSE_PLACED,
@@ -30,6 +32,7 @@ from src.service.encode import encode_reasons as reasons
 from src.service.encode.encode_history import EncodeHistory, ItemRow
 from src.service.encode.encode_job import EncodeJob, EncodeSettings, job_to_json
 from src.service.encode.encode_output_history import EncodeOutputHistory
+from src.service.encode.encode_placement import place_result
 from src.service.encode.encode_replace_pending import (
     ReplacePendingContext,
     discard_replace_pending,
@@ -111,6 +114,18 @@ class _FakeHistory:
 
     def update_item(self, batch_id: int, source_path: str, fields: Mapping[str, object]) -> None:
         self.updates.append((source_path, dict(fields)))
+
+
+class _ApplyingHistory(_FakeHistory):
+    """갱신 필드를 행에도 반영해 다음 시도가 앞선 저장 값을 읽게 함"""
+
+    def update_item(self, batch_id: int, source_path: str, fields: Mapping[str, object]) -> None:
+        super().update_item(batch_id, source_path, fields)
+        self.rows = [
+            dataclasses.replace(row, **dict(fields))
+            if row.source_path == source_path else row
+            for row in self.rows
+        ]
 
 
 def _ctx(
@@ -223,6 +238,69 @@ class TestReplacePending(unittest.TestCase):
         self.assertTrue(forfeit_replace_pending(_ctx(no_record), 1, _PATH))
         _, unrecorded = no_record.updates[0]
         self.assertEqual(unrecorded["reason"], reasons.REPLACE_FORFEITED_PART_MISSING)
+
+    def _placing_move(self) -> mock.Mock:
+        """실제 파일을 원본 보관 정책의 배치 함수로 옮기는 대역"""
+
+        def move(_job: EncodeJob, part: str, final: str, expected_size: int | None) -> None:
+            place_result(
+                source=os.path.join(self._tmp.name, "gone-source.mp4"), part=part, final=final,
+                archive_dirname="archive", policy=RESULT_POLICY_ARCHIVE, mtime_ns=1, expected_size=expected_size)
+
+        return mock.Mock(side_effect=move)
+
+    def _unsized_history(self) -> tuple[_ApplyingHistory, str]:
+        """결과 크기 기록이 없는 교체 대기 항목과 아직 비어 있는 최종 경로"""
+        final = os.path.join(self._tmp.name, "placed.mp4")
+        return _ApplyingHistory([_row(output_path=final, part_path=self.part_path)]), final
+
+    def test_retry_after_a_failure_past_the_move_completes_an_unsized_row(self) -> None:
+        """크기 기록이 없는 항목이 임시 파일을 옮긴 뒤 실패해도 다음 재시도에서 완료됨"""
+        history, final = self._unsized_history()
+        ctx = _ctx(history, move_into_place=self._placing_move())
+        with mock.patch("src.service.encode.encode_placement.os.utime", side_effect=OSError("공유 위반")):
+            retry_replace_pending(ctx, 1)
+        self.assertFalse(os.path.exists(self.part_path))
+        self.assertIs(history.rows[0].state, EncodeState.REPLACE_PENDING)
+        self.assertEqual(history.rows[0].output_size, 20)
+        retry_replace_pending(ctx, 1)
+        self.assertIs(history.rows[0].state, EncodeState.DONE)
+        self.assertEqual(os.path.getsize(final), 20)
+
+    def test_replace_designated_after_a_failure_past_the_move_completes_an_unsized_row(self) -> None:
+        """그대로 교체도 크기 기록이 없는 항목의 크기를 옮기기 전에 저장해 다시 고르면 완료됨"""
+        history, _final = self._unsized_history()
+        ctx = _ctx(history, move_into_place=self._placing_move())
+        with mock.patch("src.service.encode.encode_placement.os.utime", side_effect=OSError("공유 위반")):
+            self.assertFalse(replace_designated_pending(ctx, 1, _PATH))
+        self.assertEqual(history.rows[0].output_size, 20)
+        self.assertTrue(replace_designated_pending(ctx, 1, _PATH))
+        self.assertIs(history.rows[0].state, EncodeState.DONE)
+
+    def test_forfeit_with_a_placed_result_reports_the_result_left(self) -> None:
+        """임시 파일을 최종 경로로 옮긴 뒤 원본 삭제만 실패한 항목의 포기는 결과가 남았다고 기록"""
+        cases = (
+            (self.output_path, 40, reasons.REPLACE_FORFEITED),
+            (self.output_path, 41, reasons.REPLACE_FORFEITED_PART_MISSING),
+            (self.output_path, None, reasons.REPLACE_FORFEITED_PART_MISSING),
+        )
+        missing = os.path.join(self._tmp.name, "gone.mp4.part")
+        for output_path, output_size, expected in cases:
+            with self.subTest(output_size=output_size):
+                row = dataclasses.replace(
+                    _row(output_path=output_path, part_path=missing), output_size=output_size)
+                history = _FakeHistory([row])
+                self.assertTrue(forfeit_replace_pending(_ctx(history), 1, _PATH))
+                self.assertEqual(history.updates[0][1]["reason"], expected)
+
+    def test_forfeit_does_not_count_the_source_itself_as_a_placed_result(self) -> None:
+        """최종 경로가 원본과 같으면 크기가 같은 파일이 있어도 결과가 남았다고 보지 않음"""
+        job = dataclasses.replace(_job(), source_path=self.output_path)
+        row = dataclasses.replace(
+            _row(output_path=self.output_path, part_path=None), plan_json=job_to_json(job), output_size=40)
+        history = _FakeHistory([row])
+        self.assertTrue(forfeit_replace_pending(_ctx(history), 1, _PATH))
+        self.assertEqual(history.updates[0][1]["reason"], reasons.REPLACE_FORFEITED_PART_MISSING)
 
     def test_replace_designated_success_places_and_closes(self) -> None:
         """그대로 교체는 결과를 배치하고 완료로 두며 결과 이력 연결을 닫음"""

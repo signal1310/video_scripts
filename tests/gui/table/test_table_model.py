@@ -1350,7 +1350,7 @@ class FrameSnapshotBatchingTests(unittest.TestCase):
             name: _counting_column(name, name_calls),
         }
         with mock.patch.dict(COL_DEF_MAP, columns), mock.patch(
-            "src.gui.table.table_model.comparable_sort_key", wraps=comparable_sort_key
+            "src.gui.table.table_row_store.comparable_sort_key", wraps=comparable_sort_key
         ) as comparable:
             self.model.set_sort_stack([(bitrate, Qt.SortOrder.AscendingOrder)])
             self.model.set_sort_stack([(name, Qt.SortOrder.AscendingOrder)])

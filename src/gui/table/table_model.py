@@ -46,18 +46,17 @@ from src.gui.table.table_columns import (
 )
 from src.gui.table.table_display_values import (
     OUTPUT_RES_COLUMN_INDEX,
-    comparable_sort_key,
     display_text_for,
     foreground_color,
 )
 from src.gui.table.table_encode_changes import changed_encode_row_spans
 from src.gui.table.table_encode_labels import EncodeStateLabels
-from src.gui.table.table_search_highlight import CELL_ICON_WIDTH_ROLE
-from src.gui.table.table_sort_keys import (
-    descending_sort_keys,
+from src.gui.table.table_row_store import (
+    TableRowStore,
     is_blank_active_frame,
     is_blank_encode_state,
 )
+from src.gui.table.table_search_highlight import CELL_ICON_WIDTH_ROLE
 from src.gui.table.table_tooltips import format_output_res_tooltip, format_row_tooltip
 from src.gui.table.table_value_collection import (
     collect_numeric_bounds,
@@ -138,23 +137,15 @@ class VideoTableModel(QAbstractTableModel):
         self, parent: Any | None = None, config: ClassifierConfig | None = None
     ) -> None:
         super().__init__(parent)
-        # - 표시 순서 목록, 적재 순서 목록과 표시 행 -> 적재 인덱스 매핑을 함께 유지
-        self._evaluations: list[VideoEvaluation] = []
-        self._base_evaluations: list[VideoEvaluation] = []
-        self._order: list[int] = []
+        # - 행 목록, 표시 순서, 정렬 캐시, 검색 문자열은 저장소가 소유(표시 배열과 행 매핑 동기 유지)
+        self._rows = TableRowStore(
+            self._sort_data,
+            blank_last={
+                self.COL_ENCODE_STATE: is_blank_encode_state,
+                self.COL_ACTIVE_FRAME: is_blank_active_frame,
+            },
+        )
         self._pending_output_tiers: dict[str, ResolutionTier | None] = {}
-        self._search_blobs: list[str] = []
-        self._base_blobs: list[str] = []
-        self._sort_stack: list[tuple[int, Qt.SortOrder]] = []
-        # - 열별 정렬 키 목록(적재 순서). 데이터 교체 시 한 번만 계산하고 정렬 순위 계산에 재사용
-        self._sort_keys_by_col: dict[int, list[Any]] = {}
-        # - 열별 정렬 순위(적재 순서). 정렬은 순위 정수로만 비교해 Python 콜백 없이 수행
-        self._rank_by_col: dict[int, list[int]] = {}
-        self._filenames: list[str] = []
-        self._name_list_changed: bool = False
-        # - 파일명 -> 표시 행 번호. 화질 분석 부분 갱신에서 행을 다시 훑지 않으려고 순서 적용 때 만듦
-        self._row_of_filename: dict[str, int] = {}
-        self._root_dir: str = ""
         # - 인코딩 상태 열의 표기, 툴팁, 정렬 순위와 행별 표기 캐시
         self._encode_labels = EncodeStateLabels()
         # - 예정 FFmpeg 명령은 행마다 한 번만 계산(열 표시와 툴팁이 함께 씀), 데이터, 설정 교체 시 비움
@@ -207,7 +198,7 @@ class VideoTableModel(QAbstractTableModel):
     @property
     def name_list_changed(self) -> bool:
         """마지막 set_data_source에서 파일명 목록이 바뀌었는지 여부(이름 열 폭은 파일명에만 의존)"""
-        return self._name_list_changed
+        return self._rows.name_list_changed
 
     def set_config(self, config: ClassifierConfig) -> None:
         """활성 임계치, 표시 서식 설정을 갱신해 헤더 툴팁과 필터 버킷을 최신화
@@ -223,10 +214,12 @@ class VideoTableModel(QAbstractTableModel):
         self._planned.clear()
         self._emit_all_headers_changed()
         if crop_changed:
-            self._reset_frame_sort_cache((self.COL_ACTIVE_FRAME,))
+            self._rows.clear_sort_cache((self.COL_ACTIVE_FRAME,))
             self._emit_rows_changed(self.COL_ACTIVE_FRAME, self.COL_ACTIVE_FRAME)
-            if any(col == self.COL_ACTIVE_FRAME for col, _order in self._sort_stack):
-                self.set_sort_stack(self._sort_stack)
+            if any(
+                col == self.COL_ACTIVE_FRAME for col, _descending in self._rows.sort_stack
+            ):
+                self.set_sort_stack(self.sort_stack)
         self.config_changed.emit()
 
     def set_data_source(
@@ -240,29 +233,26 @@ class VideoTableModel(QAbstractTableModel):
         - 같은 폴더의 같은 파일명 목록이면 행을 다시 만들지 않고 값만 바꿈
           (재평가는 행 구성이 같으므로 행 초기화가 부르는 그룹 재구성, 선택 복원, 열 폭 재측정을 건너뜀)
         """
-        if self._root_dir and self._root_dir != root_dir:
+        if self._rows.root_dir and self._rows.root_dir != root_dir:
             # - 폴더가 바뀌면 이전 폴더 기준의 화면 기억(접힌 그룹 등)을 먼저 놓음
             self.root_changed.emit()
         base = list(evaluations)
-        filenames = [ev.video.filename for ev in base]
-        in_place = bool(self._base_evaluations) and root_dir == self._root_dir and filenames == self._filenames
+        in_place = self._rows.is_in_place(base, root_dir)
         # - 파일명 목록이 같으면 이름 열 폭도 다시 재지 않음
-        self._name_list_changed = not in_place and filenames != self._filenames
         if not in_place:
             self.beginResetModel()
-        self._base_evaluations = base
-        self._filenames = filenames
-        self._refresh_derived_state(root_dir)
+        self._rows.load(base, root_dir, in_place=in_place)
+        self._refresh_derived_state()
         cfg_updated = config is not None
         if config is not None:
             self._config = config
-        new_order = self._compute_order()
+        new_order = self._rows.compute_order()
         if not in_place:
-            self._apply_order(new_order)
+            self._rows.apply_order(new_order)
             self.endResetModel()
-        elif new_order == self._order:
+        elif new_order == self._rows.order:
             # - 표시 순서까지 같으면 행 초기화 없이 값 변경만 알림
-            self._apply_order(new_order)
+            self._rows.apply_order(new_order)
             self._emit_rows_changed(0, self.columnCount() - 1)
         else:
             # - 순서가 바뀌면 영구 인덱스를 옮기는 레이아웃 변경으로 알림(선택 유지)
@@ -277,121 +267,68 @@ class VideoTableModel(QAbstractTableModel):
         self, first_col: int, last_col: int, roles: list[int] | None = None, spans: list[RowSpan] | None = None
     ) -> None:
         """지정 열 구간이 바뀌었음을 알림. `spans`를 주면 그 행 구간만, 없으면 모든 행"""
-        if not self._evaluations:
+        if not self._rows.evaluations:
             return
-        for first, last in spans if spans is not None else [(0, len(self._evaluations) - 1)]:
+        last_row = len(self._rows.evaluations) - 1
+        for first, last in spans if spans is not None else [(0, last_row)]:
             self.dataChanged.emit(self.index(first, first_col), self.index(last, last_col), roles or [])
 
-    def _refresh_derived_state(self, root_dir: str) -> None:
+    def _refresh_derived_state(self) -> None:
         """행 값에서 파생한 캐시와 모델 상태 표시를 지금 적재한 평가 결과로 다시 채움"""
-        self._sort_keys_by_col = {}
-        self._rank_by_col = {}
         self._pending_output_tiers = {}
-        self._base_blobs = [
-            (
-                f"{ev.video.filename} {ev.video.codec} "
-                f"{ev.action_label} {ev.reason_label} "
-                f"{ev.option_label} {ev.planned_cq or ''}"
-            ).lower()
-            for ev in self._base_evaluations
-        ]
-        self._root_dir = root_dir
         # - 자동 배치가 건너뛴 행의 축소 후보 셀에 사유를 보여 줌(수동 우클릭은 HDR도 측정하므로 배치 기준)
         self._frame_view.set_skip_reasons(
             {
                 ev.video.filename: reason
-                for ev in self._base_evaluations
+                for ev in self._rows.base_evaluations
                 if (reason := skip_reason_for_batch_analysis(ev)) is not None
             }
         )
-        self._encode_labels.reset(self._base_evaluations, root_dir)
+        self._encode_labels.reset(self._rows.base_evaluations, self._rows.root_dir)
         self._planned.clear()
 
     @property
     def evaluations(self) -> list[VideoEvaluation]:
         """현재 모델에 로드된 VideoEvaluation 목록 반환"""
-        return self._evaluations
+        return self._rows.evaluations
 
     @property
     def root_dir(self) -> str:
         """지금 적재된 평가 결과의 작업 폴더 경로"""
-        return self._root_dir
+        return self._rows.root_dir
 
     def get_evaluation_row(self, row: int) -> VideoEvaluation | None:
         """지정 행 인덱스의 VideoEvaluation 객체를 QModelIndex 생성 없이 반환"""
-        if 0 <= row < len(self._evaluations):
-            return self._evaluations[row]
+        if 0 <= row < len(self._rows.evaluations):
+            return self._rows.evaluations[row]
         return None
 
     def get_sort_value(self, row: int, col: int) -> Any:
         """지정 행, 열의 정렬 기준 값을 QModelIndex 생성 없이 반환"""
-        if not 0 <= row < len(self._order):
-            return None
-        return self._sort_keys_for(col)[self._order[row]]
-
-    def _sort_keys_for(self, col: int) -> list[Any]:
-        """열의 적재 순서 정렬 키 목록(데이터 교체 전까지 캐시)"""
-        keys = self._sort_keys_by_col.get(col)
-        if keys is None:
-            keys = [self._sort_data(ev, col) for ev in self._base_evaluations]
-            self._sort_keys_by_col[col] = keys
-        return keys
-
-    def _rank_for(self, col: int) -> list[int]:
-        """열의 정렬 키를 순위 정수로 바꾼 목록(적재 순서), 같은 값은 같은 순위"""
-        rank = self._rank_by_col.get(col)
-        if rank is None:
-            comparable = [comparable_sort_key(value) for value in self._sort_keys_for(col)]
-            position = {key: idx for idx, key in enumerate(sorted(set(comparable)))}
-            rank = [position[key] for key in comparable]
-            self._rank_by_col[col] = rank
-        return rank
-
-    def _blank_sort_predicate(self, col: int) -> Callable[[Any], bool] | None:
-        """내림차순에서도 빈칸 행을 마지막에 두는 열의 빈칸 판정 함수(그 밖의 열은 None)"""
-        if col == self.COL_ENCODE_STATE:
-            return is_blank_encode_state
-        if col == self.COL_ACTIVE_FRAME:
-            return is_blank_active_frame
-        return None
-
-    def _compute_order(self) -> list[int]:
-        """정렬 우선순위를 적용한 적재 인덱스 순서 계산
-
-        - 우선순위의 역순으로 안정 정렬을 반복하므로 동률은 적재 순서를 유지
-        - 빈칸을 뒤에 두는 두 열은 내림차순에서도 빈칸 행을 마지막에 남김
-        """
-        order = list(range(len(self._base_evaluations)))
-        for col, sort_order in reversed(self._sort_stack):
-            descending = sort_order == Qt.SortOrder.DescendingOrder
-            ranks = self._rank_for(col)
-            is_blank = self._blank_sort_predicate(col) if descending else None
-            if is_blank is None:
-                order.sort(key=ranks.__getitem__, reverse=descending)
-                continue
-            keys = descending_sort_keys(ranks, self._sort_keys_for(col), is_blank=is_blank)
-            order.sort(key=keys.__getitem__)
-        return order
-
-    def _apply_order(self, order: list[int]) -> None:
-        """표시 순서와 행 단위 캐시를 적재 인덱스 순서에 맞춰 교체(시그널 없음)"""
-        self._order = order
-        self._evaluations = [self._base_evaluations[idx] for idx in order]
-        self._search_blobs = [self._base_blobs[idx] for idx in order]
-        self._row_of_filename = {ev.video.filename: row for row, ev in enumerate(self._evaluations)}
+        return self._rows.get_sort_value(row, col)
 
     @property
     def sort_stack(self) -> list[tuple[int, Qt.SortOrder]]:
         """최근 클릭 순서로 누적된 정렬 우선순위 목록 사본 반환"""
-        return list(self._sort_stack)
+        return [
+            (
+                col,
+                Qt.SortOrder.DescendingOrder
+                if descending
+                else Qt.SortOrder.AscendingOrder,
+            )
+            for col, descending in self._rows.sort_stack
+        ]
 
     def set_sort_stack(self, stack: list[tuple[int, Qt.SortOrder]]) -> None:
         """정렬 우선순위를 바꾸고 표시 순서를 파이썬 정렬 한 번으로 다시 계산
 
         - 선택 영역은 같은 영상을 따라가도록 영구 인덱스를 함께 옮김
         """
-        self._sort_stack = list(stack)
-        self._reorder_rows(self._compute_order())
+        self._rows.set_sort_stack(
+            [(col, order == Qt.SortOrder.DescendingOrder) for col, order in stack]
+        )
+        self._reorder_rows(self._rows.compute_order())
 
     def _reorder_rows(self, new_order: list[int]) -> None:
         """표시 순서가 바뀔 때 행 초기화 대신 레이아웃 변경으로 영구 인덱스를 새 위치로 옮김
@@ -404,22 +341,20 @@ class VideoTableModel(QAbstractTableModel):
         for new_row, base_idx in enumerate(new_order):
             new_row_of_base[base_idx] = new_row
         moved = [
-            self.index(new_row_of_base[self._order[index.row()]], index.column())
+            self.index(new_row_of_base[self._rows.order[index.row()]], index.column())
             for index in old_persistent
         ]
-        self._apply_order(new_order)
+        self._rows.apply_order(new_order)
         self.changePersistentIndexList(old_persistent, moved)
         self.layoutChanged.emit()
 
     def get_search_blob(self, row: int) -> str:
         """지정 행의 사전 계산된 소문자 검색 대상 문자열 반환"""
-        if 0 <= row < len(self._search_blobs):
-            return self._search_blobs[row]
-        return ""
+        return self._rows.get_search_blob(row)
 
     def rowCount(self, parent: QModelIndex = _EMPTY_INDEX) -> int:
         """모델의 총 비디오 행 수 반환"""
-        return 0 if parent.isValid() else len(self._evaluations)
+        return 0 if parent.isValid() else len(self._rows.evaluations)
 
     def columnCount(self, parent: QModelIndex = _EMPTY_INDEX) -> int:
         """테이블 컬럼 개수 반환"""
@@ -469,27 +404,27 @@ class VideoTableModel(QAbstractTableModel):
         - 필터 전용 특수 항목 값은 셀 값 집합에 섞지 않고 따로 집계함
         """
         return collect_value_counts(
-            self._evaluations, col, self.get_column_spec(col), self.get_count_filter_values_for
+            self._rows.evaluations, col, self.get_column_spec(col), self.get_count_filter_values_for
         )
 
     def collect_column_special_value_counts(self, col: int) -> list[tuple[str, int]]:
         """열 필터 팝오버에 따로 붙일 특수 항목별 행 수 목록"""
         return collect_special_value_counts(
-            self._evaluations, col, self.get_special_filter_values_for
+            self._rows.evaluations, col, self.get_special_filter_values_for
         )
 
     def collect_numeric_bounds(
         self, col: int
     ) -> tuple[float | None, float | None, int]:
         """수치형 열의 현재 데이터셋 최솟값, 최댓값 및 미측정(None) 행 수 반환"""
-        return collect_numeric_bounds(self._evaluations, col, self.get_filter_value_for)
+        return collect_numeric_bounds(self._rows.evaluations, col, self.get_filter_value_for)
 
     def collect_numeric_bucket_counts(
         self, col: int
     ) -> list[tuple[str, str, int]]:
         """수치형 열의 측정값을 도메인 구간 버킷별로 집계해 비어 있지 않은 목록 반환"""
         return collect_numeric_bucket_counts(
-            self._evaluations, col, self.get_column_spec(col), self._config, self.get_filter_value_for
+            self._rows.evaluations, col, self.get_column_spec(col), self._config, self.get_filter_value_for
         )
 
     def set_pending_output_tiers(self, tiers: Mapping[str, ResolutionTier | None]) -> None:
@@ -543,12 +478,12 @@ class VideoTableModel(QAbstractTableModel):
         """
         dirty = change.dirty_columns
         if dirty:
-            self._reset_frame_sort_cache(dirty)
+            self._rows.clear_sort_cache(dirty)
         if change.results or change.manual_frames or change.review:
             self._emit_rows_changed(self.COL_NAME, self.COL_NAME)
         self._emit_rows_changed(self.COL_ACTIVE_FRAME, self.COL_QUALITY_METRIC)
-        if dirty and any(col in dirty for col, _order in self._sort_stack):
-            self.set_sort_stack(self._sort_stack)
+        if dirty and any(col in dirty for col, _descending in self._rows.sort_stack):
+            self.set_sort_stack(self.sort_stack)
 
     def update_frame_analysis_results(self, partial: Mapping[str, FrameAnalysisResult]) -> None:
         """도착한 화질 분석 결과만 병합하고 영향받은 행만 다시 그림
@@ -558,28 +493,22 @@ class VideoTableModel(QAbstractTableModel):
         if not partial:
             return
         self._frame_view.update_results(partial)
-        for cache in (self._sort_keys_by_col, self._rank_by_col):
-            for col in FRAME_ANALYSIS_COLUMNS:
-                cache.pop(col, None)
-        if any(col in FRAME_ANALYSIS_COLUMNS for col, _order in self._sort_stack):
-            self.set_sort_stack(self._sort_stack)
-        rows = {self._row_of_filename[name] for name in partial if name in self._row_of_filename}
+        self._rows.clear_sort_cache(FRAME_ANALYSIS_COLUMNS)
+        if any(
+            col in FRAME_ANALYSIS_COLUMNS for col, _descending in self._rows.sort_stack
+        ):
+            self.set_sort_stack(self.sort_stack)
+        rows = self._rows.rows_for_filenames(partial)
         self._emit_rows_changed(self.COL_ACTIVE_FRAME, self.COL_QUALITY_METRIC, spans=contiguous_row_ranges(rows))
-
-    def _reset_frame_sort_cache(self, columns: Iterable[int]) -> None:
-        """지정 열의 정렬 키와 순위 캐시를 비움"""
-        for col in columns:
-            self._sort_keys_by_col.pop(col, None)
-            self._rank_by_col.pop(col, None)
 
     def _reset_encode_state_sort_cache(self) -> None:
         """인코딩 상태 열 정렬 캐시를 비우고, 그 열로 정렬 중이면 바뀐 표기 순서로 다시 정렬
 
         - 배치 시작, 상태 변경, 이전 폐기 집합 변경은 셀 표기를 바꾸므로 캐시와 표시 순서를 함께 맞춤
         """
-        self._reset_frame_sort_cache((self.COL_ENCODE_STATE,))
-        if any(col == self.COL_ENCODE_STATE for col, _order in self._sort_stack):
-            self.set_sort_stack(self._sort_stack)
+        self._rows.clear_sort_cache((self.COL_ENCODE_STATE,))
+        if any(col == self.COL_ENCODE_STATE for col, _descending in self._rows.sort_stack):
+            self.set_sort_stack(self.sort_stack)
 
     def _emit_flag_columns_changed(self) -> None:
         """이름, 활성 화면 열의 셀 표시를 다시 그리도록 알림"""
@@ -692,10 +621,10 @@ class VideoTableModel(QAbstractTableModel):
     def set_encode_book(self, book: EncodeBatchBook) -> None:
         """배치 저장소와 이전 폐기 목록을 갱신하고 표기가 바뀐 행만 다시 그림"""
         # - 처음 연결이나 이전 폐기 집합 변경은 전 행이 바뀔 수 있어, 배치는 이름 충돌을 없애므로 예정 명령 캐시까지 함께 갱신
-        previous = self._encode_labels.labels(self._evaluations)
-        repaint_all = self._encode_labels.attach_book(book, self._base_evaluations)
+        previous = self._encode_labels.labels(self._rows.evaluations)
+        repaint_all = self._encode_labels.attach_book(book, self._rows.base_evaluations)
         self._planned.clear()
-        current = self._encode_labels.labels(self._evaluations)
+        current = self._encode_labels.labels(self._rows.evaluations)
         # - 진행 중 -> 완료 전환은 행 배경도 함께 바뀌므로 바뀐 행은 상태 열이 아니라 행 전체 열을 다시 그림
         spans = changed_encode_row_spans(previous, current, repaint_all=repaint_all)
         self._emit_rows_changed(0, self.columnCount() - 1, spans=spans)
@@ -708,7 +637,7 @@ class VideoTableModel(QAbstractTableModel):
         - 축소 보간 방식은 실제 배치와 같이 영상별 지정을 먼저 봄(없으면 전역 설정)
         """
         return self._planned.for_evaluation(
-            ev, self._config, self._root_dir, planned_command_for_evaluation
+            ev, self._config, self._rows.root_dir, planned_command_for_evaluation
         )
 
     def model_state_cell_values(self, ev: VideoEvaluation) -> dict[int, Any]:
@@ -814,7 +743,7 @@ class VideoTableModel(QAbstractTableModel):
     def _row_tooltip(self, ev: VideoEvaluation) -> str:
         """파일 이름 셀의 종합 행 툴팁(코덱 표기, 직접 지정한 크기 조절 방식 반영)"""
         return format_row_tooltip(
-            ev, self._root_dir, get_encode_codec_label(self._config.encode.encode_codec)
+            ev, self._rows.root_dir, get_encode_codec_label(self._config.encode.encode_codec)
         )
 
     def _decoration_data(self, ev: VideoEvaluation, col: int) -> QIcon | None:
@@ -890,10 +819,11 @@ class VideoTableModel(QAbstractTableModel):
         self, index: QModelIndex, role: int = int(Qt.ItemDataRole.DisplayRole)
     ) -> Any:
         """지정 셀의 표시 문자열, 정렬 값, 배지, 툴팁 및 폰트 등 역할별 데이터 반환"""
-        if not index.isValid() or not (0 <= index.row() < len(self._evaluations)):
+        evaluations = self._rows.evaluations
+        if not index.isValid() or not (0 <= index.row() < len(evaluations)):
             return None
 
-        ev: VideoEvaluation = self._evaluations[index.row()]
+        ev: VideoEvaluation = evaluations[index.row()]
         col = index.column()
         if role == int(Qt.ItemDataRole.DisplayRole):
             return self.display_data(ev, col)

@@ -29,7 +29,7 @@ from src.gui.table.frame_analysis_columns import (
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.table_columns import ENCODE_STATE_BLANK_SORT_RANK
 from src.gui.table.table_model import VideoTableModel
-from src.gui.table.table_sort_keys import (
+from src.gui.table.table_row_store import (
     descending_sort_keys,
     is_blank_active_frame,
     is_blank_encode_state,

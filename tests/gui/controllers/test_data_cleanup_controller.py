@@ -111,8 +111,17 @@ class _TableView:
         self.reset_calls: int = 0
         self.name_fit_calls: list[bool] = []
         self.group_model = _GroupModel()
-        self._user_resized_name_col: bool = False
-        self._user_resized_cols: set[int] = set()
+        self.user_resized_name_col: bool = False
+        self.user_resized_cols: set[int] = set()
+
+    def has_user_resized_columns(self) -> bool:
+        """사용자 조절 표시 보유 여부"""
+        return self.user_resized_name_col or bool(self.user_resized_cols)
+
+    def clear_user_resize_flags(self) -> None:
+        """사용자 조절 표시 지우기"""
+        self.user_resized_name_col = False
+        self.user_resized_cols.clear()
 
     def isColumnHidden(self, col: int) -> bool:
         """열 숨김 여부"""
@@ -917,9 +926,9 @@ class UiChecksTest(unittest.TestCase):
         view = self.window.table_view
         view.filter_header.order = [1, 0, 2, 3]
         self.assertTrue(self.controller._column_order_changed())
-        view._user_resized_name_col = True
+        view.user_resized_name_col = True
         self.assertTrue(self.controller._column_widths_changed())
-        view._user_resized_cols = {1}
+        view.user_resized_cols = {1}
         self.assertTrue(self.controller._column_widths_changed())
         view.hidden = {0}
         self.assertTrue(self.controller._column_visibility_changed())
@@ -1036,12 +1045,11 @@ class UiResetsTest(unittest.TestCase):
     def test_column_width_reset_clears_user_resize_flags(self) -> None:
         """열 너비를 되돌린 뒤 사용자 조절 표시도 지워 기본값과 같아지는지 검증"""
         view = self.window.table_view
-        view._user_resized_name_col = True
-        view._user_resized_cols = {1, 2}
+        view.user_resized_name_col = True
+        view.user_resized_cols = {1, 2}
         self.assertTrue(self.controller._column_widths_changed())
         self.controller._reset_column_widths()
-        self.assertFalse(view._user_resized_name_col)
-        self.assertEqual(view._user_resized_cols, set())
+        self.assertFalse(view.has_user_resized_columns())
         self.assertFalse(self.controller._column_widths_changed())
 
     def test_column_visibility_is_restored(self) -> None:

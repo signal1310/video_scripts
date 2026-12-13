@@ -8,13 +8,14 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QEvent, QPoint, Qt
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtGui import QResizeEvent
+from PyQt6.QtWidgets import QApplication, QTableView
 
 from src.core.smart_action import SmartAction
+from src.gui.table import table_actions
 from src.gui.table import video_table_view as module
 from src.gui.table.table_actions import MSG_MISSING_REFRESH, EvaluationPathLookup
 from src.gui.table.table_model import VideoTableModel
-from src.gui.table.table_overlay_layout import TableOverlays
 from src.gui.table.video_table_view import VideoTableView
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import GuiTestCase
@@ -23,6 +24,14 @@ _APP = QApplication.instance() or QApplication([])
 _EXISTING: str = "keep.mp4"
 _SECOND: str = "second.mp4"
 _MISSING: tuple[str, ...] = ("gone.mp4", "gone2.mp4")
+
+
+def _resize_without_name_refit(view: VideoTableView, event: QResizeEvent | None) -> None:
+    """뷰 자체 resizeEvent에서 이름 열 재계산만 빼고 기본 처리를 하는 대역
+
+    - 뷰포트 신호로만 이름 열이 다시 채워지는지 검증할 때 뷰 리사이즈 경로를 막음
+    """
+    QTableView.resizeEvent(view, event)
 
 
 class VideoTableViewActionTests(GuiTestCase):
@@ -181,6 +190,7 @@ class VideoTableViewActionTests(GuiTestCase):
         self.assertIsNotNone(self.view.redo_selection_restore())
         self.assertTrue(self.view.can_restore_selection)
         self.assertFalse(self.view.can_redo_selection)
+
     def test_user_resize_flags_report_and_clear_columns_and_name(self) -> None:
         """사용자 조절 표시가 복원 표시와 이름 열 조절을 반영하고 지우기로 모두 사라지는지 검증"""
         self.assertFalse(self.view.has_user_resized_columns())
@@ -196,21 +206,30 @@ class VideoTableViewActionTests(GuiTestCase):
         self.assertFalse(self.view.has_user_resized_columns())
 
     def test_evaluation_path_lookup_rebuilds_when_the_list_or_root_changes(self) -> None:
-        """경로 조회기가 목록이나 작업 폴더가 바뀌면 색인을 다시 만드는지 검증"""
+        """같은 목록은 색인을 한 번만 만들고 목록이나 작업 폴더가 바뀌면 다시 만드는지 검증"""
         with tempfile.TemporaryDirectory() as root_a, tempfile.TemporaryDirectory() as root_b:
             ev_a = make_eval(make_video(filename="a.mp4"))
             ev_b = make_eval(make_video(filename="b.mp4"))
+            first = [ev_a]
+            second = [ev_b]
             lookup = EvaluationPathLookup()
 
-            self.assertIs(lookup.find(root_a, [ev_a], os.path.join(root_a, "a.mp4")), ev_a)
-            self.assertIsNone(lookup.find(root_b, [ev_a], os.path.join(root_a, "a.mp4")))
-            self.assertIsNone(lookup.find(root_b, [ev_b], os.path.join(root_b, "a.mp4")))
-            self.assertIs(lookup.find(root_b, [ev_b], os.path.join(root_b, "b.mp4")), ev_b)
+            with mock.patch.object(
+                table_actions, "EvaluationPathIndex", wraps=table_actions.EvaluationPathIndex
+            ) as index_cls:
+                self.assertIs(lookup.find(root_a, first, os.path.join(root_a, "a.mp4")), ev_a)
+                self.assertIs(lookup.find(root_a, first, os.path.join(root_a, "a.mp4")), ev_a)
+                self.assertEqual(index_cls.call_count, 1)
+
+                self.assertIs(lookup.find(root_b, first, os.path.join(root_b, "a.mp4")), ev_a)
+                self.assertEqual(index_cls.call_count, 2)
+
+                self.assertIs(lookup.find(root_b, second, os.path.join(root_b, "b.mp4")), ev_b)
+                self.assertEqual(index_cls.call_count, 3)
 
     def test_overlays_emit_viewport_resized_only_for_viewport_resize_events(self) -> None:
         """오버레이가 뷰포트 리사이즈에서만 신호를 내고 이벤트를 소비하지 않는지 검증"""
-        overlays = TableOverlays(self.view, self.view.filter_header.viewport())
-        self.addCleanup(overlays.deleteLater)
+        overlays = self.view._overlays
         emitted: list[int] = []
         overlays.viewport_resized.connect(lambda: emitted.append(1))
         vp = self.view.viewport()
@@ -229,8 +248,7 @@ class VideoTableViewActionTests(GuiTestCase):
 
     def test_overlays_follow_scrollbar_changes_and_empty_overlay_visibility(self) -> None:
         """스크롤바 신호가 페이드 갱신으로 이어지고 빈 상태일 때만 스크롤 동기화를 하는지 검증"""
-        overlays = TableOverlays(self.view, self.view.filter_header.viewport())
-        self.addCleanup(overlays.deleteLater)
+        overlays = self.view._overlays
         hbar = self.view.horizontalScrollBar()
         assert hbar is not None
 
@@ -246,6 +264,24 @@ class VideoTableViewActionTests(GuiTestCase):
             overlays.empty.show()
             overlays.sync_on_scroll()
         sync_geometry.assert_called_once()
+
+    def test_viewport_only_resize_refits_the_name_column(self) -> None:
+        """뷰포트만 리사이즈해도 오버레이 신호로 이름 열이 다시 채워지는지 검증"""
+        # - 표가 넓어 다른 열이 다 들어가야 이름 열이 뷰포트 남는 너비를 채우는 상태가 됨
+        self.view.resize(2400, 420)
+        _APP.processEvents()
+        self.assertFalse(self.view.has_user_resized_columns())
+        vp = self.view.viewport()
+        assert vp is not None
+        before = self.view.columnWidth(VideoTableModel.COL_NAME)
+
+        # - 뷰 자체 resizeEvent도 이름 열을 다시 맞추므로 뷰포트 신호 경로만 남기고 막음
+        with mock.patch.object(VideoTableView, "resizeEvent", _resize_without_name_refit):
+            # - 스크롤 영역이 viewport().resize()를 되돌리므로 고정 폭으로 뷰포트만 키움
+            vp.setFixedWidth(vp.width() + 200)
+            _APP.processEvents()
+
+        self.assertGreater(self.view.columnWidth(VideoTableModel.COL_NAME), before)
 
     def test_empty_overlay_mode_and_action_state_follow_view_helpers(self) -> None:
         """빈 상태 안내의 분석 모드와 액션 활성화가 뷰 도우미를 거쳐 반영되는지 검증"""

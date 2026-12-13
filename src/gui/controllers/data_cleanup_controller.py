@@ -93,8 +93,6 @@ PREVIEW_ATTR: str = "_preview"
 REFRESH_STAGE_STYLE_ATTR: str = "refresh_stage_style"
 
 SYNC_WIDGETS_ATTR: str = "_sync_widgets_from_session"
-USER_RESIZED_NAME_ATTR: str = "_user_resized_name_col"
-USER_RESIZED_COLS_ATTR: str = "_user_resized_cols"
 # - 표시 데이터가 아니라 저장 기록과 캐시를 지우는 항목이라 실행 뒤 표와 캐시를 다시 읽어야 함
 ANALYSIS_STORAGE_KEYS: frozenset[CleanupItemKey] = frozenset(
     {
@@ -454,10 +452,7 @@ class DataCleanupController:
 
     def _column_widths_changed(self) -> bool:
         # - 사용자가 직접 조절했거나 저장값을 복원한 열 폭만 기본값과 다른 것으로 봄
-        view = self._deps.table_view
-        name_resized = bool(_member(view, USER_RESIZED_NAME_ATTR))
-        resized = cast("set[int] | None", _member(view, USER_RESIZED_COLS_ATTR))
-        return name_resized or bool(resized)
+        return self._deps.table_view.has_user_resized_columns()
 
     def _active_preset_hidden_columns(self) -> frozenset[int]:
         """활성 열 프리셋의 기본 숨김 열, 기본 프리셋은 표의 기본 숨김 열을 따름"""
@@ -552,10 +547,7 @@ class DataCleanupController:
         auto_fit_visible_columns(deps.table_model, view, compact=deps.filter_bar.is_compact())
         view.fit_name_column_to_contents(force=True)
         # - 초기화 뒤 저장값 복원이 다시 줄이지 않도록 사용자 조절 표시를 지움
-        setattr(view, USER_RESIZED_NAME_ATTR, False)
-        resized = cast("set[int] | None", _member(view, USER_RESIZED_COLS_ATTR))
-        if resized is not None:
-            resized.clear()
+        view.clear_user_resize_flags()
         self._persist_columns()
 
     def _reset_column_visibility(self) -> None:

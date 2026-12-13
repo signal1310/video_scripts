@@ -358,6 +358,7 @@ src/
 - **`2-1a` 완료(2026-12-14)**: 테스트 결합 해소 `b966a79`, 분리 `d4898f5`, 남은 정리 `12abeb8`. 진행 집계와 배치 플래그를 `EncodeProgressState`로 옮김. 분리 전후 진행 창 화면 차이 없음. 감사 지적은 낮음만 있었고 `Mapping` 속성이 내부 dict를 그대로 돌려주는 1건은 호출처가 읽기만 해 두었음
 - **`2-1b` 완료(2026-12-14)**: `c14ae4c`. 브리핑 카드와 성적 카드를 협력 위젯으로 분리, 분리 전후 16장 화면 차이 없음, 감사 지적 없음
 - **2단계 검증 중 간헐 실패(2026-12-14)**: `main` 검증에서 테스트 2건 실패와 `test_menu_encode`의 `test_window_shortcut_opens_the_window_while_running` 네이티브 접근 위반이 한 번 났고 재실행에서 통과함. 두 테스트는 간헐 실패 장부에 기록됨. 접근 위반은 장부에 없으므로 다시 나면 조사함
+- **`3-1a` 착수(2026-12-14)**: 설계는 Neon high. 네 단계(테스트 결합 해소, 행 저장소 `TableRowStore` 분리와 `table_sort_keys` 흡수, 셀 표현 `TableCellVisuals` 분리와 `table_cell_fonts` 흡수, `table_encode_changes` 병합). `planned_commands`는 무효화 수명이 달라 유지. 1단계 병합 `3d99319`
 - **`0-4a`~`0-4b` 완료**: `refactor` 원본과 사본에서 `frozen` 의존을 없애고, 최초 소프트 경고 결과와 이후 추가 경고의 검토 기준을 기록한다.
 - **1단계 완료**: `gui/dialogs/` 15개 이하(11개), `gui/preview -> gui/dialogs` 임포트 0건, `service/` 직속 15개 이하(14개), 오배치 파일 이동 완료, `gui/controllers/` 순환 없음, 신설 패키지 `__init__.py` 무재수출 유지.
 - **2단계 완료**: `encode_progress_window.py`, `encode_summary_view.py`, `encode_service.py`의 OOP 지표 감소와 후속 기능을 덧댈 여유 확인(800줄 안팎 참고), `2-2`의 상태 수명과 파일 보존 조건 검증, 세 작업의 병합 확인.

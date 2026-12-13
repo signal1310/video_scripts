@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from typing import Any
 from unittest import mock
 
-from PyQt6.QtCore import QModelIndex, Qt
+from PyQt6.QtCore import QModelIndex, QPersistentModelIndex, Qt
 from PyQt6.QtGui import QPainter, QPixmap
 from PyQt6.QtWidgets import QAbstractItemView, QApplication, QMainWindow, QStyleOptionViewItem
 
@@ -485,36 +485,48 @@ class VideoGroupProxyIncrementalTests(GuiTestCase):
         self._assert_equivalent(f"{GROUP_BY_COLUMN_PREFIX}{VideoTableModel.COL_CODEC}")
 
     def test_group_criteria_calls_follow_changed_rows(self) -> None:
-        """키 열이 바뀐 행만 다시 계산하고 무관한 열 변경은 계산하지 않는지 검증"""
+        """키 열이 바뀐 행만 다시 확인하고 무관한 열 변경은 확인하지 않는지 검증
+
+        - 그룹 키 비교가 원본 프록시의 공개 data()로 그룹 열 표시 값만 읽는지 관찰
+        - 그룹 열 변경 200행은 각 행을 한 번씩, 합계 열 변경은 그룹 열을 읽지 않음
+        """
         evals = [
             make_eval(video=make_video(filename=f"folder{i % 7}/clip{i}.mp4", codec="h264"))
             for i in range(3000)
         ]
         model, _proxy, group = _make_chain(evals)
         codec_key = f"{GROUP_BY_COLUMN_PREFIX}{VideoTableModel.COL_CODEC}"
-        with mock.patch.object(
-            VideoGroupProxyModel, "_group_criteria", autospec=True,
-            side_effect=VideoGroupProxyModel._group_criteria,
-        ) as spy:
+        original_data = VideoSortFilterProxyModel.data
+        codec_rows: list[int] = []
+        display_role = int(Qt.ItemDataRole.DisplayRole)
+
+        def spy_data(
+            self: VideoSortFilterProxyModel, index: QModelIndex, role: int = display_role
+        ) -> Any:
+            if index.column() == VideoTableModel.COL_CODEC and int(role) == display_role:
+                codec_rows.append(index.row())
+            return original_data(self, index, role)
+
+        with mock.patch.object(VideoSortFilterProxyModel, "data", new=spy_data):
             group.set_group_by(codec_key)
-            spy.reset_mock()
+            codec_rows.clear()
             for row in range(200):
                 cell = model.index(row, VideoTableModel.COL_CODEC)
                 model.dataChanged.emit(cell, cell, [])
-            self.assertEqual(spy.call_count, 200)
-            spy.reset_mock()
+            self.assertEqual(codec_rows, list(range(200)))
+            codec_rows.clear()
             for row in range(200):
                 cell = model.index(row, VideoTableModel.COL_SAVED_SIZE)
                 model.dataChanged.emit(cell, cell, [])
-            self.assertEqual(spy.call_count, 0)
+            self.assertEqual(codec_rows, [])
         self.assertEqual(group.group_count, 1)
 
     def test_rebuild_reads_evaluations_without_role_dispatch(self) -> None:
         """그룹 재구성이 행마다 EVAL_ROLE 조회를 하지 않는지 검증
 
         - 재구성 비용이 행 수에 곱해지는 역할 비교 연쇄를 없앤 수정의 구조적 확인
-        - 폴더 묶기는 값 조회가 아예 없고, 열 묶기는 그룹 열의 표시 값만 읽음
-        - 값은 그대로여야 하므로 재구성 결과도 한 번 더 대조
+        - 폴더 묶기 전환은 셀 값을 아예 읽지 않고, 열 묶기 전환은 그룹 열의 표시 값만 읽음
+        - 값은 그대로여야 하므로 재구성 결과도 새로 만든 고리와 대조
         """
         evals = [
             make_eval(video=make_video(filename=f"folder{i % 5}/clip{i}.mp4", codec="h264"))
@@ -522,27 +534,25 @@ class VideoGroupProxyIncrementalTests(GuiTestCase):
         ]
         _model, proxy, group = _make_chain(evals)
         codec_group = f"{GROUP_BY_COLUMN_PREFIX}{VideoTableModel.COL_CODEC}"
+        group.set_group_by(GROUP_BY_NONE)
         original_data = VideoTableModel.data
         roles: list[int] = []
 
         def spy_data(self: VideoTableModel, index: QModelIndex, role: int = 0) -> Any:
-            roles.append(role)
+            roles.append(int(role))
             return original_data(self, index, role)
 
         with mock.patch.object(VideoTableModel, "data", autospec=True, side_effect=spy_data) as data_spy:
+            roles.clear()
             group.set_group_by(GROUP_BY_FOLDER)
-            data_spy.reset_mock()
-            roles.clear()
-            group._rebuild()
             self.assertEqual(data_spy.call_count, 0, "폴더 묶기 재구성이 셀 값을 읽음")
-            group.set_group_by(codec_group)
             data_spy.reset_mock()
             roles.clear()
-            group._rebuild()
+            group.set_group_by(codec_group)
             self.assertNotIn(int(VideoTableModel.EVAL_ROLE), roles, "재구성이 역할 조회를 함")
             self.assertLessEqual(data_spy.call_count, len(evals), "행마다 셀 값을 두 번 이상 읽음")
-            fresh = self._fresh(proxy, codec_group)
-            self.assertEqual(self._snapshot(group, proxy), self._snapshot(fresh, proxy))
+        fresh = self._fresh(proxy, codec_group)
+        self.assertEqual(self._snapshot(group, proxy), self._snapshot(fresh, proxy))
 
     def test_evaluation_accessor_matches_role_lookup(self) -> None:
         """그룹 프록시의 직접 접근 결과가 원본 행의 EVAL_ROLE 값과 같은지 검증"""
@@ -581,6 +591,137 @@ class VideoGroupProxyIncrementalTests(GuiTestCase):
         view.table_model.evaluations[0].video.codec = "vp9"
         emit(0, VideoTableModel.COL_CODEC)
         self.assertEqual(rebuilt, [1])
+
+
+class GroupCollapseSignalOrderTests(unittest.TestCase):
+    """접기, 펼치기의 모델 신호 순서와 신호 시점의 행 구성을 검증"""
+
+    def setUp(self) -> None:
+        self.model, self.proxy, self.group = _make_chain(_sample_evals())
+        self.events: list[tuple[str, int, int]] = []
+        self.group.modelReset.connect(lambda: self._record("reset"))
+        self.group.groups_rebuilt.connect(lambda: self._record("groups_rebuilt"))
+        self.group.collapsed_changed.connect(lambda: self._record("collapsed_changed"))
+
+    def _record(self, name: str) -> None:
+        """신호 시점의 표시 행 수와 그룹 수를 함께 기록"""
+        self.events.append((name, self.group.rowCount(), self.group.group_count))
+
+    def _names(self) -> list[str]:
+        return [name for name, _rows, _groups in self.events]
+
+    def test_single_toggle_resets_then_reports_the_collapse(self) -> None:
+        """한 그룹 토글이 초기화 뒤 접힘 변경만 알리고 그룹 재구성은 알리지 않는지 검증
+
+        - 초기화 알림을 받는 쪽은 이미 줄어든 행을 읽을 수 있어야 함
+        """
+        self.group.set_group_by(GROUP_BY_FOLDER)
+        expanded_rows = self.group.rowCount()
+        self.events.clear()
+
+        self.group.toggle_group(0)
+
+        self.assertEqual(self._names(), ["reset", "collapsed_changed"])
+        self.assertEqual(self.events[0][1], expanded_rows - 2)
+        self.assertEqual(self.events[1][1], expanded_rows - 2)
+        self.events.clear()
+
+        self.group.toggle_group(0)
+
+        self.assertEqual(self._names(), ["reset", "collapsed_changed"])
+        self.assertEqual(self.events[0][1], expanded_rows)
+        self.assertEqual(self.events[1][1], expanded_rows)
+
+    def test_bulk_collapse_and_expand_rebuild_then_report(self) -> None:
+        """전체 접기와 펼치기가 초기화, 그룹 재구성, 접힘 변경 순서로 알리는지 검증"""
+        self.group.set_group_by(GROUP_BY_FOLDER)
+        expanded_rows = self.group.rowCount()
+        group_count = self.group.group_count
+        self.events.clear()
+
+        self.group.collapse_all_groups()
+
+        self.assertEqual(self._names(), ["reset", "groups_rebuilt", "collapsed_changed"])
+        self.assertEqual(self.events[0][1], group_count)
+        self.assertEqual(self.events[1][1], group_count)
+        self.assertEqual(self.events[2][1], group_count)
+        self.events.clear()
+
+        self.group.expand_all_groups()
+
+        self.assertEqual(self._names(), ["reset", "groups_rebuilt", "collapsed_changed"])
+        self.assertEqual(self.events[0][1], expanded_rows)
+        self.assertEqual(self.events[2][1], expanded_rows)
+
+    def test_repeated_bulk_actions_are_silent(self) -> None:
+        """이미 모두 접혔거나 펼쳐진 상태의 전체 접기, 펼치기가 아무 신호도 내지 않는지 검증"""
+        self.group.set_group_by(GROUP_BY_FOLDER)
+        self.events.clear()
+
+        self.group.expand_all_groups()
+        self.assertEqual(self.events, [])
+
+        self.group.collapse_all_groups()
+        self.events.clear()
+        self.group.collapse_all_groups()
+        self.assertEqual(self.events, [])
+
+        self.group.set_group_by(GROUP_BY_NONE)
+        self.events.clear()
+        self.group.collapse_all_groups()
+        self.assertEqual(self.events, [])
+
+    def test_saved_labels_restore_without_a_collapse_change(self) -> None:
+        """저장한 접힘 복원이 재구성만 알리고 저장을 부르는 접힘 변경은 내지 않는지 검증"""
+        self.group.set_group_by(GROUP_BY_FOLDER)
+        self.events.clear()
+
+        self.group.set_collapsed_labels(["a"])
+
+        self.assertEqual(self._names(), ["reset", "groups_rebuilt"])
+        self.assertEqual(self.group.collapsed_labels, ["a"])
+        self.assertEqual(self.events[0][1], self.group.rowCount())
+
+
+class GroupedSortPersistentIndexTests(unittest.TestCase):
+    """그룹화한 표를 정렬해도 머리글과 영상의 영구 인덱스가 같은 항목을 따라가는지 검증"""
+
+    def test_header_and_video_indexes_survive_a_grouped_sort(self) -> None:
+        """행 번호가 아니라 그룹 이름과 파일명으로 이어 주는지 0이 아닌 열에서 확인
+
+        - 그룹 순서가 바뀌는 정렬에서 행 번호만 맞추는 구현은 머리글이나 열을 잃음
+        """
+        evals = [
+            make_eval(video=make_video(filename="a/one.mp4", vid_size_MB=10.0)),
+            make_eval(video=make_video(filename="a/two.mp4", vid_size_MB=20.0)),
+            make_eval(video=make_video(filename="b/three.mp4", vid_size_MB=30.0)),
+        ]
+        _model, proxy, group = _make_chain(evals)
+        group.set_group_by(GROUP_BY_FOLDER)
+        column = VideoTableModel.COL_SIZE
+        header_row = _header_row(group, "a ")
+        header = QPersistentModelIndex(group.index(header_row, column))
+        video = QPersistentModelIndex(group.index(header_row + 1, column))
+        resets: list[int] = []
+        layouts: list[int] = []
+        group.modelReset.connect(lambda: resets.append(1))
+        group.layoutChanged.connect(lambda: layouts.append(1))
+
+        group.sort(column, Qt.SortOrder.DescendingOrder)
+
+        self.assertEqual(resets, [], "그룹 정렬이 초기화로 영구 인덱스를 버림")
+        self.assertTrue(layouts, "그룹 정렬이 레이아웃 변경을 알리지 않음")
+        self.assertTrue(header.isValid())
+        self.assertEqual(header.column(), column)
+        self.assertTrue(group.is_group_row(header.row()))
+        self.assertTrue(str(header.data(Qt.ItemDataRole.DisplayRole)).startswith("a "))
+        self.assertNotEqual(header.row(), header_row)
+        self.assertTrue(video.isValid())
+        self.assertEqual(video.column(), column)
+        evaluation = proxy.evaluation_at(group.mapToSource(video).row())
+        assert evaluation is not None
+        self.assertEqual(evaluation.video.filename, "a/one.mp4")
+        self.assertNotEqual(video.row(), header_row + 1)
 
 
 class _GroupViewStub:

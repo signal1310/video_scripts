@@ -38,7 +38,7 @@
 
 | 순서 | 계획 | 상태 | 선행 계획 | 적용 범위 | 막힌 이유 | 모델 등급 | 다음 한 걸음 |
 |---|---|---|---|---|---|---|---|
-| 1 | [codebase-cleanup](codebase-cleanup/PLAN.md) | `deciding` | - | `AGENTS.md`, `REVIEW.md`, `ARCHITECTURE.md`, `README.md`, `TERMINOLOGY.md`, `TODO.md`, `docs/**`, `scripts/verify_*.py`, `scripts/sync_*.py`, `tests/tools/test_*.py`, `src/**`, `tests/**` | 2.2절 결정 대기(D1~D6: 착수 순서, 문서/테스트 게이트 완화, 패키지 범위, 6.5절 포함 여부) | 구현 Sonnet, 0-1/0-4/3-1/5-1 설계 Opus | 2.2절 D1~D6 확정 후 0-1(`ARCHITECTURE.md` 6절 20KB 청사진 재구성과 게이트 정비) 착수 |
+| 1 | [codebase-cleanup](codebase-cleanup/PLAN.md) | `ready` | - | `AGENTS.md`, `REVIEW.md`, `ARCHITECTURE.md`, `README.md`, `TERMINOLOGY.md`, `TODO.md`, `docs/**`, `pyproject.toml`, `requirements.txt`, `scripts/verify_*.py`, `scripts/check*.ps1`, `tests/tools/test_*.py`, `src/**`, `tests/**` | - | 구현 Sonnet, 0-3a/0-4a/3-1a/3-1b/4-2a 설계 Opus | `0-1`(`test_metadata_sync.py` 수동 심볼 강제 해제 및 `verify_test_coverage.py` 1:1 파일 강제 폐지) 착수 |
 | 2 | [encode-history](encode-history/PLAN.md) | `ready` | - | 0단계: `src/core/encode/encode_decision.py`, `src/service/encode/encode_history.py`, `src/service/encode/encode_quality_stage.py`. 2단계 범위는 2-0 조사 뒤 정함 | 2단계만: E2, E3 시안 확정, 2-0 조사는 대청소 리팩터링 뒤 | 구현 Sonnet, 2-0 조사 Opus | 0단계 병합. 1-1 브리프 또는 1-2 시안 |
 | 3 | [encode-eta-accuracy](encode-eta-accuracy/PLAN.md) | `hold` | - | `src/core/encode/encode_eta_forecast.py`, `scripts/replay_encode_eta*.py`, `scripts/make_eta_packet.py`, `src/core/diagnostics/encode_trace_log.py`, `src/service/encode/encode_trace.py` | 다른 PC나 구성의 배치 기록 2배치 이상이 모여 4.4절 판정을 통과해야 화면 연결(5-1) 착수. 우선순위 낮음(사용자 2026-12-12) | 구현 Sonnet, 4-2와 4-3 판정 Opus | 3-3 병합. 순서 재배치(6-1)는 승인받으면 바로 착수 가능, 나머지는 다른 PC 기록이 모일 때까지 대기 |
 

@@ -19,8 +19,8 @@
 |---|---|
 | **무엇을** | 검증 게이트 잠금 해제, CUI/노트북 폐지, 메타 문서 최종 구조화와 자동 게이트 구축(0단계), 순수 3계층(`core/service/gui`) x 도메인 패키지 재편(1단계), 기능 계획을 막는 900줄 이상 9개 파일의 OOP 재편과 단일 호출자 미세 파편 통폐합(2~3단계), 역참조/죽은 코드/설정 경고 청소(4단계). 나머지 900줄 이상 9개는 해당 파일을 고칠 때 분할 |
 | **왜** | `src/` 384개 모듈(116,244줄) 중 900줄 이상 18개(990줄+ 9개)가 한계에 닿아 `encode-history` 1~2단계가 막혀 있고, 100줄 미만 조각 80개(21.0%)와 `gui/dialogs`(40개), `gui/table`(48개), `service/` 직속(22개) 과밀 및 God Object(`MainWindow` 79메서드/42임포트 등)가 누적됨. 동시에 `ARCHITECTURE.md`(133KB), `TERMINOLOGY.md`(138KB), `README.md`(52KB, 5절 누락/6.4KB 1줄 문단) 등 메타 문서 비대와 1:1 테스트 파일 강제가 리팩터링 자체를 가로막고 있음 |
-| **지금 어디** | `0-3a` 메타 문서 재구성 완료(`ed43d5c`) |
-| **다음 한 걸음** | `0-4a` 규칙 정립 |
+| **지금 어디** | `0-4a` 규칙과 스킬 정립 완료(`014f5e7`) |
+| **다음 한 걸음** | `0-4b` 파편 감시와 문서 정합성 게이트 |
 
 **단계 로드맵**
 
@@ -296,7 +296,7 @@ src/
 | `0-2c` | `CuiConfig`, `build_console_card`, `data_cleanup_controller` `state.cui` 정리와 구 `config.json` `"cui"` 무시 테스트 | 워커 | `완료` | `0-2b` | 4.1절 4항, R5 | Sonnet | CUI 설정 흔적 제거 |
 | `0-3a` | `ARCHITECTURE.md` 6절 20KB 청사진 재구성 + `README.md`/`docs/USER_GUIDE.md` 분리 + `TODO.md` `6b` 체크리스트 -> `docs/QA_CHECKLIST.md` 분리 | 검토 + 워커(테스트) | `완료` | `0-2c` | 4.1절 5항, D2, R8 | Neon high | 3계층 확정 구조 기준 1회 작성, 상시 문서 20KB 이하 경량화 |
 | `0-3b` | `TERMINOLOGY.md` -> `docs/terminology/` 5개 도메인 분리 + 폐기어 2단 분리 + 참조처(`test_metadata_sync`, 스킬, 문서, 주석) 갱신 | 검토 + 워커(테스트) | `미착수` | `0-3a` | 4.1절 6항, R8 | Sonnet | 134KB 용어집 5개 도메인 1회 읽기 확보, 폐기어 관리 단순화 |
-| `0-4a` | `AGENTS.md`/`REVIEW.md`/`sync` 및 `refactor` 스킬 규칙 정립과 사본 동기화(3계층, 1:1 규칙과 `frozen` 제거, 900줄 선제 검토, 파편 판정, `TODO` 동기화) | 검토 | `미착수` | `0-3a` | 4.1절 7항, R1, R4 | Opus | 전역 규칙과 스킬의 후보 선정 일치 |
+| `0-4a` | `AGENTS.md`/`REVIEW.md`/`sync` 및 `refactor` 스킬 규칙 정립과 사본 동기화(3계층, 1:1 규칙과 `frozen` 제거, 900줄 선제 검토, 파편 판정, `TODO` 동기화) | 검토 | `완료` | `0-3a` | 4.1절 7항, R1, R4 | Opus | 전역 규칙과 스킬의 후보 선정 일치 |
 | `0-4b` | `verify_module_size.py` 파편/미참조 소프트 경고 + `test_metadata_sync.py` `INDEX-PLAN` 일치/문서 크기/벽돌 줄 검사 + `check_meta_reminders.py`(`check.ps1` 호출, `check_runner.py` 비수정) 구축 | 워커 | `미착수` | `0-4a` | 4.1절 8항, R1, R8, D2, D6 | Sonnet | 파편/문서 노후화 자동 감지 체계 확립(1000줄 상한 준수) |
 | `1-1` | `src/gui/encode/` 신설 (`encode_*` 16개 + `widgets` 2개 이동, `flow_layout`과 `compare_shortcut_pressed` 공용 분리) | 워커 | `미착수` | `0-4b` | 4.2절 1항, D4, R7 | Sonnet | 인코딩 GUI 영역 독립, `gui/dialogs/` 1차 경량화 |
 | `1-2` | `src/gui/compare/` 신설 (`frame_compare_*` 12개 이동) 및 `gui/widgets/`의 `preview` 전용 3개 -> `gui/preview/` 이동 | 워커 | `미착수` | `1-1` | 4.2절 2항, D4, R7 | Sonnet | `gui/dialogs/` 11개로 정체성 회복, `preview -> dialogs` 의존 0건 |
@@ -370,6 +370,7 @@ src/
 - **`0-2b` 완료(2026-12-13)**: `9121b98`. 예외 소멸은 예상한 12건이 아니라 삭제 모듈 항목 9건. `requirements-notebook.txt`와 `tests/tools/test_presets_and_notebooks.py`도 삭제. 감사에서 나온 남은 항목: `format_duration_seconds`와 `ColumnLabelSpec`의 CUI 헤더 필드는 `4-4b`, 콘솔을 언급하는 주석은 `4-4a`/`4-4b`, `commit`, `refactor` 스킬의 `cui` 계층 문구는 `0-4a`. 패키지를 지우거나 옮긴 뒤 작업 트리에 `__pycache__`만 남은 폴더가 있으면 `test_architecture.py`의 계층 규칙 검사가 실패하므로 그 폴더를 지움(1단계 이동 때도 같음)
 - **`0-2c` 완료(2026-12-13)**: `6eaf990`. 코어 설정 70개, 설정 창 72개 항목. 구 `"cui"` 섹션 무시는 `tests/core/settings/test_state_codec.py`가 고정. `DisplayConfig.duration_decimals`는 유지
 - **`0-3a` 완료(2026-12-13)**: `ed43d5c`. 본문과 테스트는 Neon high, 검토는 Sol medium. `ARCHITECTURE.md` 132KB에서 24KB, `README.md` 52KB에서 14KB, 새 `docs/USER_GUIDE.md`(33KB), `docs/QA_CHECKLIST.md`. `ARCHITECTURE.md`는 목표 20KB를 넘지만 내용 보존을 위해 그대로 둠. `docs/plans/done/direct-encoding/`의 `TODO.md` 체크리스트 참조는 과거 기록이라 고치지 않음(`TODO.md`가 새 문서로 연결)
+- **`0-4a` 완료(2026-12-13)**: `014f5e7`. 본문은 Neon high, 검토는 Sol medium. `frozen`은 규칙 문구만 지우고 `verify_module_size.py`의 지원 코드는 남김. `verify_hygiene.py`의 노트북 검사는 우발 커밋 차단용으로 남김. 2단계 하위 폴더를 실제로 쓰려면 `test_architecture.py`의 깊이 검사를 먼저 고쳐야 함
 
 ---
 

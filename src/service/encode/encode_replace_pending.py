@@ -107,8 +107,9 @@ def retry_replace_pending(
 
 
 def forfeit_replace_pending(ctx: ReplacePendingContext, batch_id: int, source_path: str) -> bool:
-    """교체 대기 항목을 실패로 바꿔 더 시도하지 않음. 원본과 결과 임시 파일은 그대로 둬 둘 다 남김
+    """교체 대기 항목을 실패로 바꿔 더 시도하지 않음. 원본은 그대로 두고 결과 임시 파일도 지우지 않음
 
+    - 임시 결과 파일이 이미 사라진 항목은 그 사실을 담은 사유를 남김
     - 교체 대기가 아니면 바꾸지 않고 거짓을 돌려줌
     """
     row = ctx.history.get_item(batch_id, source_path)
@@ -116,8 +117,13 @@ def forfeit_replace_pending(ctx: ReplacePendingContext, batch_id: int, source_pa
         return False
     job = job_from_json(row.plan_json)
     register_item_trace(batch_id, source_path, job.filename, job.source_size)
+    reason = (
+        reasons.REPLACE_FORFEITED
+        if row.part_path and os.path.exists(row.part_path)
+        else reasons.REPLACE_FORFEITED_PART_MISSING
+    )
     ctx.update(batch_id, source_path, _with_decision(row, {
-        "state": EncodeState.FAILED, "reason": reasons.REPLACE_FORFEITED, "ended_at": utc_now_iso(),
+        "state": EncodeState.FAILED, "reason": reason, "ended_at": utc_now_iso(),
     }, decision(STAGE_PLACEMENT, RESULT_FAIL, CAUSE_REPLACE_FORFEITED)))
     trace_replace(batch_id, source_path, action="forfeit", end="ok")
     return True

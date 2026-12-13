@@ -109,6 +109,20 @@ class TokenRegistryTests(unittest.TestCase):
         self.assertNotIn("sample", token)
         self.assertNotIn(REAL_NAME, token)
 
+    def test_release_except_drops_finished_batches_and_keeps_the_current_one(self) -> None:
+        """새 배치를 시작하면 지난 배치의 토큰과 중복 개수는 지우고 이 배치의 토큰과 접미사는 그대로 둠"""
+        registry = TraceTokenRegistry()
+        old = registry.register(7, REAL_NAME, _FINGERPRINT)
+        registry.register(7, "same-in-old-batch.mp4", _FINGERPRINT)
+        current = registry.register(8, REAL_NAME, _FINGERPRINT)
+        registry.release_except(8)
+        self.assertIsNone(registry.token_of(7, REAL_NAME))
+        self.assertIsNone(registry.token_of(7, "same-in-old-batch.mp4"))
+        self.assertEqual(registry.token_of(8, REAL_NAME), current)
+        # - 지운 배치의 중복 개수가 남아 접미사가 밀리지 않고, 같은 배치의 다음 중복은 -2를 받음
+        self.assertEqual(registry.register(8, "second-in-current-batch.mp4", _FINGERPRINT), f"{current}-2")
+        self.assertEqual(registry.register(7, REAL_NAME, _FINGERPRINT), old)
+
 
 class FormatTests(unittest.TestCase):
     """추적 한 줄 조립과 허용 목록 검증"""

@@ -67,6 +67,7 @@ def _row(
     output_path: str | None = "root/out/clip.mp4",
     reason: str = "",
     decisions_json: str | None = None,
+    part_path: str | None = _PART,
 ) -> ItemRow:
     return ItemRow(
         batch_id=1,
@@ -76,7 +77,7 @@ def _row(
         plan_json=job_to_json(_job()),
         state=state,
         reason=reason,
-        part_path=_PART,
+        part_path=part_path,
         output_path=output_path,
         archive_path=None,
         started_at=None,
@@ -147,6 +148,9 @@ class TestReplacePending(unittest.TestCase):
         self.output_path = os.path.join(self._tmp.name, "clip.mp4")
         with open(self.output_path, "wb") as handle:
             handle.write(b"r" * 40)
+        self.part_path = os.path.join(self._tmp.name, "clip.mp4.part")
+        with open(self.part_path, "wb") as handle:
+            handle.write(b"p" * 20)
 
     def test_retry_success_marks_done_and_cleans_up(self) -> None:
         """재시도가 배치에 성공하면 완료로 두고 결과 이력, 분석 캐시, 인코딩 지정을 정리"""
@@ -195,7 +199,7 @@ class TestReplacePending(unittest.TestCase):
 
     def test_forfeit_turns_pending_into_failed(self) -> None:
         """포기는 교체 대기 항목을 실패로 바꾸고, 교체 대기가 아니면 거짓을 돌려줌"""
-        history = _FakeHistory([_row()])
+        history = _FakeHistory([_row(part_path=self.part_path)])
         ctx = _ctx(history)
         self.assertTrue(forfeit_replace_pending(ctx, 1, _PATH))
         _, fields = history.updates[0]
@@ -203,6 +207,22 @@ class TestReplacePending(unittest.TestCase):
         self.assertEqual(fields["reason"], reasons.REPLACE_FORFEITED)
         self.assertEqual(_last_record(fields), (STAGE_PLACEMENT, RESULT_FAIL, CAUSE_REPLACE_FORFEITED))
         self.assertFalse(forfeit_replace_pending(ctx, 1, "root/other.mp4"))
+
+    def test_forfeit_without_part_reports_no_temporary_result_left(self) -> None:
+        """임시 결과 파일이 없거나 기록에 없으면 둘 다 남았다는 문구 대신 그 사실을 담은 사유를 남김"""
+        missing = os.path.join(self._tmp.name, "gone.mp4.part")
+        history = _FakeHistory([_row(part_path=missing)])
+        ctx = _ctx(history)
+        self.assertTrue(forfeit_replace_pending(ctx, 1, _PATH))
+        _, fields = history.updates[0]
+        self.assertEqual(fields["state"], EncodeState.FAILED)
+        self.assertEqual(fields["reason"], reasons.REPLACE_FORFEITED_PART_MISSING)
+        self.assertEqual(_last_record(fields), (STAGE_PLACEMENT, RESULT_FAIL, CAUSE_REPLACE_FORFEITED))
+
+        no_record = _FakeHistory([_row(part_path=None)])
+        self.assertTrue(forfeit_replace_pending(_ctx(no_record), 1, _PATH))
+        _, unrecorded = no_record.updates[0]
+        self.assertEqual(unrecorded["reason"], reasons.REPLACE_FORFEITED_PART_MISSING)
 
     def test_replace_designated_success_places_and_closes(self) -> None:
         """그대로 교체는 결과를 배치하고 완료로 두며 결과 이력 연결을 닫음"""

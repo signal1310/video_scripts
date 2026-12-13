@@ -10,6 +10,7 @@ from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.diagnostics.encode_trace_log import (
     TraceTokenRegistry,
     install_encode_trace_log,
+    register_trace_token,
     remove_encode_trace_log,
     trace_token_of,
 )
@@ -32,6 +33,7 @@ from src.service.encode.encode_trace import (
     register_identity,
     register_item_trace,
     trace,
+    trace_batch_start,
     trace_stage,
 )
 
@@ -310,6 +312,23 @@ class TestIdentity(unittest.TestCase):
         ) as fingerprint:
             register_content_token(42, "clip.mp4", "sub/clip.mp4", 10)
         fingerprint.assert_not_called()
+
+    def test_batch_start_releases_tokens_of_finished_batches(self) -> None:
+        """새 배치 시작 줄을 남길 때 지난 배치의 토큰은 해제하고 이 배치의 토큰은 그대로 둠"""
+        with mock.patch(
+            "src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()
+        ):
+            register_trace_token(51, "old/a.mp4", "a" * 32)
+            register_trace_token(52, "new/b.mp4", "b" * 32)
+            kept = trace_token_of(52, "new/b.mp4")
+            trace_batch_start(
+                52, encoder="libx265", workers=2, speed_factor=1.5, precise_mode="off",
+                vmaf_min=95.0, ssim_min=0.99, delta_max=6.0, budget_sec=180.0,
+                early_margin=1.2, result_policy="separate", name_conflict="number",
+                priority="normal", targets=1, resumed=False,
+            )
+            self.assertIsNone(trace_token_of(51, "old/a.mp4"))
+            self.assertEqual(trace_token_of(52, "new/b.mp4"), kept)
 
 
 if __name__ == "__main__":

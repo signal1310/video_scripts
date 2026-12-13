@@ -21,6 +21,7 @@ from src.core.diagnostics.encode_trace_log import (
     TRACE_PREFIX,
     TraceParts,
     register_trace_token,
+    release_trace_tokens_except,
     trace_token_of,
 )
 from src.core.models import ActiveFrame
@@ -416,7 +417,12 @@ def trace_batch_start(
     targets: int,
     resumed: bool,
 ) -> None:
-    """배치 시작 줄: 인코더, 동시 실행 수, 기준 배속, 품질 결정 기준, 결과 정책과 대상 수"""
+    """배치 시작 줄: 인코더, 동시 실행 수, 기준 배속, 품질 결정 기준, 결과 정책과 대상 수
+
+    - 새 배치를 시작하면 지난 배치의 토큰 등록을 해제해 등록부가 배치 수만큼 커지지 않게 함
+    - 이 배치의 토큰은 아직 없으므로 해제 뒤 등록되는 토큰은 그대로 유지됨
+    """
+    release_trace_tokens_except(batch_id)
     trace(
         batch_id,
         BATCH_SCOPE,

@@ -228,6 +228,21 @@ class TraceTokenRegistry:
         with self._lock:
             return self._tokens.get((batch_id, logical_name))
 
+    def release_except(self, batch_id: int) -> None:
+        """지정한 배치를 제외한 모든 등록을 지움
+
+        - 새 배치를 시작할 때 불러, 끝난 배치의 토큰이 프로세스 수명 내내 쌓이지 않게 함
+        - 같은 배치의 토큰과 중복 접미사는 그대로 두어 진행 중인 줄이 같은 토큰을 씀
+        - 지운 배치의 교체 재시도는 `register_item_trace`가 내용 지문을 다시 읽어 같은 토큰을 만듦
+        """
+        with self._lock:
+            stale_tokens = [key for key in self._tokens if key[0] != batch_id]
+            for key in stale_tokens:
+                del self._tokens[key]
+            stale_counts = [key for key in self._counts if key[0] != batch_id]
+            for key in stale_counts:
+                del self._counts[key]
+
 
 # - 설치한 핸들러와 최초 설치 전 상태: 세션을 잃어버려도 다음 설치가 새로 붙이고,
 #   정리 때는 이미 올려 둔 값이 아니라 최초 값으로 되돌리도록 모듈에서 한 번만 기억함
@@ -253,6 +268,11 @@ def register_trace_token(batch_id: int, logical_name: str, fingerprint: str) -> 
 def trace_token_of(batch_id: int, logical_name: str) -> str | None:
     """프로세스 공용 등록부에 등록된 토큰. 없으면 None"""
     return TRACE_TOKENS.token_of(batch_id, logical_name)
+
+
+def release_trace_tokens_except(batch_id: int) -> None:
+    """프로세스 공용 등록부에서 지정한 배치를 제외한 지난 배치의 토큰을 해제"""
+    TRACE_TOKENS.release_except(batch_id)
 
 
 def fallback_token(filename: str) -> str:

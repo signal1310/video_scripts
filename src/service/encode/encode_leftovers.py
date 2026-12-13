@@ -58,7 +58,7 @@ def _replace_result(record: PartRecord) -> bool:
     """교체 대기이거나 교체 포기로 실패한 결과 파일인지. 이런 파일은 실제 결과물이라 옮기지 않음"""
     if record.state is EncodeState.REPLACE_PENDING:
         return True
-    return record.state is EncodeState.FAILED and record.reason == reasons.REPLACE_FORFEITED
+    return record.state is EncodeState.FAILED and record.reason in reasons.FORFEITED_REASONS
 
 
 def is_protected_part(record: PartRecord) -> bool:

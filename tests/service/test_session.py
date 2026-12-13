@@ -1,19 +1,27 @@
 """UI 무관 ClassifierSession의 상태 보관과 설정 비의존 생성 계약 검증"""
 
 import os
+import shutil
 import sqlite3
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
-from src.core.config import ClassifierConfig, EncodeConfig
+from src.core.config import ClassifierConfig, EncodeConfig, ThresholdsConfig
 from src.core.exceptions import DomainFileNotFoundError, DomainValueError
 from src.core.models import VideoProps
 from src.core.smart_action import SmartAction
 from src.service.analysis_probe import StoredRows
-from src.service.analysis_store import AnalysisStore, StoredEntry, compute_fingerprint
+from src.service.analysis_store import (
+    AnalysisStore,
+    StoredEntry,
+    compute_fingerprint,
+    save_manual_target_store,
+)
 from src.service.cache import DEFAULT_CACHE_REGISTRY, CacheRegistry, TableCache
 from src.service.session import ClassifierSession, normalize_root_key
+from tests._gui_helpers import isolate_app_state
+from tests._session_helpers import build_session
 
 
 class TestSessionDesignationFollowsContent(unittest.TestCase):
@@ -223,6 +231,26 @@ class TestClassifierSession(unittest.TestCase):
             with self.assertRaises(DomainValueError):
                 session.set_root_dir("")
 
+    def test_set_config_and_multiple_roots_update_session_state(self) -> None:
+        """설정 교체, 다중 작업 폴더 지정, 예상 분석 조회가 세션 상태에 반영되는지 검증"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            other = os.path.join(tmpdir, "other")
+            os.makedirs(other)
+            session = ClassifierSession(tmpdir, ClassifierConfig())
+            session.set_config(
+                ClassifierConfig(thresholds=ThresholdsConfig(over_bitrate_ratio=1.55))
+            )
+            self.assertAlmostEqual(session.config.thresholds.over_bitrate_ratio, 1.55)
+
+            session.set_root_dirs([tmpdir, other])
+            self.assertEqual(session.root_dirs, (tmpdir, other))
+
+            estimate = session.estimate_analysis(include_keyframe=True)
+            self.assertEqual(estimate.pending_count, 0)
+
+            session.include_keyframe_interval(True, eager_prepare=False)
+            self.assertTrue(session.include_keyframe)
+
     def test_get_summary_report_forwards_prescan_and_callbacks_and_invalidates(self) -> None:
         """복원 판정 결과가 분석 준비에 그대로 전달되고, 콜백 설정과 캐시 초기화가 서비스에 닿는지 검증"""
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -404,6 +432,28 @@ class TestManualOutputTierSession(unittest.TestCase):
 
             session.get_summary_report()
             self.assertEqual(session.manual_target_tiers, {"a.mp4": "720p", "b.mp4": "keep"})
+
+    def test_designation_sync_releases_the_analysis_db_handle(self) -> None:
+        """지정 이관 판정을 마친 뒤 분석 DB 파일 핸들이 남지 않아 데이터 폴더를 그대로 지울 수 있음을 검증"""
+        state_root = tempfile.TemporaryDirectory()
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(state_root.cleanup)
+        self.addCleanup(work.cleanup)
+        isolate_app_state(self, state_root.name)
+        with open(os.path.join(work.name, "regular.mp4"), "wb") as f:
+            f.write(b"v" * 64)
+        save_manual_target_store({work.name: {"regular.mp4": "keep"}})
+        vid = VideoProps("regular.mp4", 1920, 1080, 0, 30.0, 9000, 128, 112.5, 100.0, "h264", 1.0)
+        DEFAULT_CACHE_REGISTRY.put(work.name, TableCache(work.name, [vid], include_keyframe=True))
+
+        session = build_session(work.name)
+        session.get_summary_report()
+        session.set_manual_target_tier(["regular.mp4"], None)
+        session.get_summary_report()
+
+        # - 판정이 연 분석 DB 연결이 남아 있으면 Windows에서 PermissionError가 남
+        shutil.rmtree(state_root.name)
+        self.assertFalse(os.path.exists(state_root.name))
 
 
 if __name__ == "__main__":

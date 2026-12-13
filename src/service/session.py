@@ -1,4 +1,4 @@
-"""UI 무관 분류 세션 모듈(GUI, 노트북 파사드 공용)"""
+"""UI 무관 분류 세션 모듈(GUI 공용)"""
 
 import logging
 import threading

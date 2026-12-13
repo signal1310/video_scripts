@@ -1,4 +1,4 @@
-"""CUI, GUI 공용 수치, 시간, 키프레임, 용량 서식 포맷터 모듈"""
+"""GUI 공용 수치, 시간, 키프레임, 용량 서식 포맷터 모듈"""
 
 import math
 
@@ -86,7 +86,7 @@ def format_duration_ko(seconds: float) -> str:
 
 
 def format_duration_seconds(seconds: float, display: DisplayConfig) -> str:
-    """설정 정밀도를 반영해 CUI용 초 단위 재생 시간 문자열 생성
+    """설정 정밀도를 반영해 초 단위 재생 시간 문자열 생성
 
     - NaN, 무한대는 유효한 재생 시간이 아니므로 0으로 표시
     """
@@ -126,7 +126,7 @@ def format_size_header(
     *,
     multiline: bool = False,
 ) -> str:
-    """용량 표기 단위 설정에 맞춰 CUI, GUI 공통 용량 열 헤더 문자열 생성"""
+    """용량 표기 단위 설정에 맞춰 용량 열 헤더 문자열 생성"""
     if size_unit == "auto":
         return f"\n{base_title}" if multiline else base_title
     unit_tag = "GB" if size_unit == "gb" else "MB"

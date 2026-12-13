@@ -85,7 +85,7 @@ class DomainTypeError(VideoScriptsError, TypeError):
 
 
 def format_user_error(exc: BaseException) -> str:
-    """예외 객체를 UI/CUI 경계용 사용자 안내 문구로 변환"""
+    """예외 객체를 UI 경계용 사용자 안내 문구로 변환"""
     message = str(exc).strip() or exc.__class__.__name__
     hint: str | None = None
 

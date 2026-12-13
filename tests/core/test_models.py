@@ -129,6 +129,11 @@ class TestModelsModule(unittest.TestCase):
                 self.assertTrue(all(labels))
                 self.assertEqual(len(labels), len(set(labels)))
 
+    def test_report_counts_only_hdr_preserved_rows(self) -> None:
+        """HDR 보존으로 판정한 행만 HDR 보존 개수에 세는지 검증"""
+        report = make_report([make_eval(smart_action=SmartAction.PASS_HDR), make_eval()])
+        self.assertEqual(report.hdr_preserved_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

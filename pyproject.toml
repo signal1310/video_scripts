@@ -1,7 +1,7 @@
 [project]
 name = "video-scripts"
 version = "0.1.0"
-description = "FFmpeg/FFprobe 기반 비디오 화질 분석 및 자동 분류 도구 (CUI/GUI)"
+description = "FFmpeg/FFprobe 기반 비디오 화질 분석 및 자동 분류 도구 (GUI)"
 requires-python = ">=3.10"
 
 [tool.ruff]

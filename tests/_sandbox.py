@@ -1,4 +1,4 @@
-"""테스트 실행 중 실제 환경(data/*, classify.ipynb, 레지스트리, 외부 파일) 접근과 변조를 원천 차단하는 격리 가드 모듈"""
+"""테스트 실행 중 실제 환경(data/*, 레지스트리, 외부 파일) 접근과 변조를 원천 차단하는 격리 가드 모듈"""
 
 from __future__ import annotations
 
@@ -134,7 +134,6 @@ def reset_sandbox_files() -> None:
         os.path.join(paths_mod.DATA_DIR_NAME, app_state_mod.CONFIG_FILENAME),
         os.path.join(paths_mod.DATA_DIR_NAME, analyzed_dirs_mod.ANALYZED_DIRS_FILENAME),
         os.path.join(paths_mod.DATA_DIR_NAME, analysis_timing_mod.TIMING_FILENAME),
-        app_state_mod.NOTEBOOK_FILENAME,
     ):
         path = os.path.join(_sandbox_root, rel_path)
         if os.path.isfile(path):

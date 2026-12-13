@@ -31,7 +31,7 @@ DEFAULT_ROOT_DIR: str = ""
 DEFAULT_ROOTDIR_TEMPLATE: str = (
     "# Video Classifier 기본 작업 대상 비디오 폴더 경로 설정 (data/rootdir.txt)\n"
     "# - 작업 폴더 경로를 비주석 줄에 입력하세요 (여러 개는 줄을 나누거나 ;로 구분, 따옴표, ~, 환경변수 사용 가능, # 뒤는 주석)\n"
-    "# - 경로를 수정, 저장하면 Jupyter 커널이나 앱 재시작 없이 즉시 반영됩니다\n"
+    "# - 경로를 수정, 저장하면 앱 재시작 없이 즉시 반영됩니다\n"
     "# - 비워 두면 GUI 실행 시 폴더를 직접 선택해 작업할 수 있습니다\n"
     "# 예시:\n"
     "#   D:\\Videos\\Clips\n"  # hygiene: ignore
@@ -103,7 +103,7 @@ def ensure_utf8_file(path: str, content_factory: Callable[[], str]) -> str:
 
 
 def _render_rootdir_content(root_dirs: Sequence[str] = ()) -> str:
-    """CUI 사용자 안내 주석을 포함한 data/rootdir.txt 파일 내용 생성
+    """안내 주석을 포함한 data/rootdir.txt 파일 내용 생성
 
     - 작업 폴더마다 한 줄씩 기록
     """
@@ -114,7 +114,7 @@ def _render_rootdir_content(root_dirs: Sequence[str] = ()) -> str:
 
 
 def ensure_default_rootdir_file() -> str:
-    """data/rootdir.txt 파일이 없으면 CUI 안내 주석 템플릿으로 자동 생성하고 경로 반환"""
+    """data/rootdir.txt 파일이 없으면 안내 주석 템플릿으로 자동 생성하고 경로 반환"""
     return ensure_utf8_file(
         get_rootdir_path(),
         lambda: _render_rootdir_content(),
@@ -122,7 +122,7 @@ def ensure_default_rootdir_file() -> str:
 
 
 def set_root_dirs(paths: Sequence[str]) -> None:
-    """data/rootdir.txt 파일에 CUI 안내 주석과 함께 작업 폴더 목록을 저장
+    """data/rootdir.txt 파일에 안내 주석과 함께 작업 폴더 목록을 저장
 
     - 세미콜론으로 구분된 문자열도 작업 폴더 단위로 펼쳐서 저장
     """

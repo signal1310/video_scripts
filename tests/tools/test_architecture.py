@@ -1,4 +1,4 @@
-"""계층 간 임포트 방향과 지연 로딩 경계 검증"""
+"""계층 간 임포트 방향과 PyQt6 경계 검증"""
 
 import ast
 import json
@@ -12,14 +12,12 @@ import unittest
 from tests._repo_root import REPO_ROOT as _REPO_ROOT
 
 _SRC = _REPO_ROOT / "src"
-_FACADE = "classifier"
 
-# 계층별 임포트 허용 대상: gui, cui는 서로를 모르고, cui는 service 대신 파사드를 거치며, core는 자기 계층만 참조
+# 계층별 임포트 허용 대상: gui -> service -> core 단방향, core는 자기 계층만 참조
 _ALLOWED_TARGETS: dict[str, frozenset[str]] = {
     "core": frozenset({"core"}),
     "service": frozenset({"core", "service"}),
     "gui": frozenset({"core", "service", "gui"}),
-    "cui": frozenset({"core", "cui", _FACADE}),
 }
 
 
@@ -93,7 +91,7 @@ class TestLayerBoundaries(unittest.TestCase):
     """소스 파일의 임포트가 계층 방향 규칙을 지키는지 검증"""
 
     def test_static_imports_follow_layer_matrix(self) -> None:
-        """core, service, gui, cui 각 파일이 허용된 계층만 임포트함을 검증"""
+        """core, service, gui 각 파일이 허용된 계층만 임포트함을 검증"""
         violations: list[str] = []
         for layer, allowed in _ALLOWED_TARGETS.items():
             for path in sorted((_SRC / layer).rglob("*.py")):
@@ -124,7 +122,7 @@ class TestPackageLayout(unittest.TestCase):
         """ARCHITECTURE.md 원칙 2의 패키지 목록이 실제 하위 패키지와 일치함을 검증"""
         arch_text = (_REPO_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
         package_line = next(line for line in arch_text.splitlines() if line.strip().startswith("- 영역 패키지:"))
-        documented = set(re.findall(r"`((?:core|service|gui|cui)/[a-z_]+)`", package_line))
+        documented = set(re.findall(r"`((?:core|service|gui)/[a-z_]+)`", package_line))
         actual = {f"{layer}/{pkg.name}" for layer in _ALLOWED_TARGETS for pkg in _subpackages(layer)}
         self.assertEqual(documented, actual)
 
@@ -173,17 +171,17 @@ class TestPackageLayout(unittest.TestCase):
         self.assertEqual((unmatched, missing_init, top_level_tests), ([], [], []))
 
 
-class TestLazyLoading(unittest.TestCase):
-    """상위 계층 모듈이 필요하지 않은 임포트 시점에 로드되지 않는지 검증"""
+class TestPyQt6Isolation(unittest.TestCase):
+    """하위 계층이 PyQt6를 의존하지 않는지 검증"""
 
-    def test_core_import_does_not_load_facade_or_cui(self) -> None:
-        """core 프로버 임포트가 파사드, CUI, tabulate를 로드하지 않음을 검증"""
-        loaded = _loaded_modules_after("import src.core.analysis.prober")
-        self.assertTrue({"src.classifier", "src.cui", "tabulate"}.isdisjoint(loaded))
-
-    def test_gui_import_does_not_load_cui(self) -> None:
-        """GUI 패키지 임포트가 CUI 계층을 로드하지 않음을 검증"""
-        self.assertNotIn("src.cui", _loaded_modules_after("import src.gui"))
+    def test_core_and_service_modules_do_not_load_pyqt6(self) -> None:
+        """core, service의 모든 모듈 임포트가 PyQt6를 로드하지 않음을 검증"""
+        loaded = _loaded_modules_after(
+            "import importlib, pkgutil, src.core, src.service; "
+            "[importlib.import_module(m.name) for p in (src.core, src.service) "
+            "for m in pkgutil.walk_packages(p.__path__, p.__name__ + '.')]"
+        )
+        self.assertFalse({name for name in loaded if name.split(".")[0] == "PyQt6"})
 
 
 if __name__ == "__main__":

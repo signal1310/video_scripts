@@ -24,11 +24,8 @@ from src.core.settings.app_state import (
     CONFIG_FILENAME,
     DATA_DIR_NAME,
     MAX_RECENT_DIRS,
-    NOTEBOOK_FILENAME,
     AppState,
-    build_default_notebook_payload,
     ensure_default_config_files,
-    ensure_default_notebook_file,
     get_state_path,
     load_app_state,
     record_recent_dir,
@@ -362,68 +359,42 @@ class TestAppStateModule(unittest.TestCase):
             self.assertEqual(get_root_dir(), DEFAULT_ROOT_DIR)
 
     def test_first_run_auto_creates_rootdir_and_config_json_from_defaults(self) -> None:
-        """초기 실행 시 미존재 data/*, classify.ipynb를 기본값 기반으로 자동 생성함을 검증"""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            notebook_path = os.path.join(tmpdir, NOTEBOOK_FILENAME)
-            with (
-                _isolated_data_paths(tmpdir) as (root_path, state_path),
-                patch("src.core.settings.app_state.get_notebook_path", return_value=notebook_path),
-            ):
-                self.assertFalse(os.path.exists(root_path))
-                self.assertFalse(os.path.exists(state_path))
-                self.assertFalse(os.path.exists(notebook_path))
+        """초기 실행 시 미존재 data/*를 기본값 기반으로 자동 생성함을 검증"""
+        with tempfile.TemporaryDirectory() as tmpdir, _isolated_data_paths(tmpdir) as (root_path, state_path):
+            self.assertFalse(os.path.exists(root_path))
+            self.assertFalse(os.path.exists(state_path))
 
-                # 기본 인자 호출은 읽기 전용이어야 하며 기본 파일을 생성하지 않아야 함
-                load_app_state()
-                self.assertFalse(os.path.exists(root_path))
-                self.assertFalse(os.path.exists(state_path))
-                self.assertFalse(os.path.exists(notebook_path))
+            # 기본 인자 호출은 읽기 전용이어야 하며 기본 파일을 생성하지 않아야 함
+            load_app_state()
+            self.assertFalse(os.path.exists(root_path))
+            self.assertFalse(os.path.exists(state_path))
 
-                state = ensure_default_config_files()
-                self.assertTrue(os.path.isfile(root_path))
-                self.assertTrue(os.path.isfile(state_path))
-                self.assertTrue(os.path.isfile(notebook_path))
-                self.assertEqual(get_root_dir(), DEFAULT_ROOT_DIR)
-                self.assertEqual(state.ui.analyze_mode, "fast")
-                self.assertEqual(state.ui.filters.search, "")
-                self.assertEqual(state.ui.theme_mode, "system")
-                self.assertEqual(state.to_classifier_config().to_dict(), ClassifierConfig().to_dict())
+            state = ensure_default_config_files()
+            self.assertTrue(os.path.isfile(root_path))
+            self.assertTrue(os.path.isfile(state_path))
+            self.assertEqual(get_root_dir(), DEFAULT_ROOT_DIR)
+            self.assertEqual(state.ui.analyze_mode, "fast")
+            self.assertEqual(state.ui.filters.search, "")
+            self.assertEqual(state.ui.theme_mode, "system")
+            self.assertEqual(state.to_classifier_config().to_dict(), ClassifierConfig().to_dict())
 
-                # JSONC 파일에 섹션, 숫자 타입, // 주석이 포함되고 중첩 깊이 3 이하를 유지하는지 검증
-                with open(state_path, encoding="utf-8") as f:
-                    raw_text = f.read()
-                self.assertIn("// 1. 경로", raw_text)
-                self.assertIn("// 2. 화질 및 키프레임 분석 기준", raw_text)
-                parsed = json.loads(strip_jsonc_comments(raw_text))
+            # JSONC 파일에 섹션, 숫자 타입, // 주석이 포함되고 중첩 깊이 3 이하를 유지하는지 검증
+            with open(state_path, encoding="utf-8") as f:
+                raw_text = f.read()
+            self.assertIn("// 1. 경로", raw_text)
+            self.assertIn("// 2. 화질 및 키프레임 분석 기준", raw_text)
+            parsed = json.loads(strip_jsonc_comments(raw_text))
 
-                def _max_dict_depth(obj: object, depth: int = 0) -> int:
-                    if isinstance(obj, dict):
-                        return max((_max_dict_depth(v, depth + 1) for v in obj.values()), default=depth)
-                    return depth
+            def _max_dict_depth(obj: object, depth: int = 0) -> int:
+                if isinstance(obj, dict):
+                    return max((_max_dict_depth(v, depth + 1) for v in obj.values()), default=depth)
+                return depth
 
-                self.assertLessEqual(_max_dict_depth(parsed), 3)
-                self.assertNotIn("version", parsed)
-                self.assertNotIn("root_dir", parsed["paths"])
-                self.assertIs(type(parsed["analysis"]["bitrate_model"]["base_width"]), int)
-                self.assertIs(type(parsed["analysis"]["thresholds"]["over_bitrate_ratio"]), float)
-
-                # 기존 classify.ipynb가 있으면 덮어쓰지 않고 보존함
-                custom_nb = '{"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 2}\n'
-                with open(notebook_path, "w", encoding="utf-8") as f:
-                    f.write(custom_nb)
-                ensure_default_notebook_file()
-                with open(notebook_path, encoding="utf-8") as f:
-                    self.assertEqual(f.read(), custom_nb)
-
-    def test_default_notebook_template_does_not_state_a_fixed_bitrate_fact(self) -> None:
-        """기본 노트북 템플릿 주석이 고정 해상도나 비트레이트 사실을 단정하지 않는지 검증"""
-        sources = "".join(
-            "".join(cell.get("source", []))
-            for cell in build_default_notebook_payload()["cells"]
-        )
-        self.assertNotIn("1440kbps", sources)
-        self.assertNotIn("720p 기준 HEVC 출력", sources)
-        self.assertIn("기본값 1.2", sources)
+            self.assertLessEqual(_max_dict_depth(parsed), 3)
+            self.assertNotIn("version", parsed)
+            self.assertNotIn("root_dir", parsed["paths"])
+            self.assertIs(type(parsed["analysis"]["bitrate_model"]["base_width"]), int)
+            self.assertIs(type(parsed["analysis"]["thresholds"]["over_bitrate_ratio"]), float)
 
     def test_jsonc_comments_and_string_literal_preservation(self) -> None:
         """JSONC 주석, 후행 쉼표 파싱 시 문자열 리터럴 내부의 //와 블록 주석 기호가 보존됨을 검증"""

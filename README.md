@@ -4,23 +4,20 @@
 
 ## 1.1. 첫 세팅 및 사용
 - **의존성 설치** *(외부 `ffmpeg`/`ffprobe` 실행 파일이 시스템 `PATH`에 등록되어 있어야 합니다)*:
-  - GUI / CUI 기본 실행: `pip install -r requirements.txt`
-  - Jupyter 노트북 실행 포함: `pip install -r requirements-notebook.txt`
+  - 앱 실행: `pip install -r requirements.txt`
   - 개발, 정적 검증 도구 포함: `pip install -r requirements-dev.txt`
-- 첫 실행 시 실행 폴더에 `data/rootdir.txt`, `data/config.json`, `classify.ipynb`가 기본값으로 자동 생성됩니다 (값 변경 시 재시작 없이 반영)
+- 첫 실행 시 실행 폴더에 `data/rootdir.txt`, `data/config.json`이 기본값으로 자동 생성됩니다 (값 변경 시 재시작 없이 반영)
 - 영상 분석 결과는 `data/video_cache.sqlite3`에 저장되어 재실행 후에도 재사용됩니다. 이름을 바꾼 파일도 내용이 같으면 재사용하며, 파일 메뉴의 `데이터 정리 및 초기화...`에서 분석 캐시를 골라 지울 수 있습니다
-- **데스크톱 GUI 실행**: `python -m src` (또는 `python -m src.gui`, `python -m src --gui`)를 실행하여 대시보드, 필터링 테이블, 분석 결과와 인코딩 판정을 표로 확인할 수 있습니다.
-- **스탠드얼론 CLI 실행**: `python -m src.cui` (또는 `python -m src --cli` 및 CLI 옵션 지정, 예: `python -m src.cui -u gb -s saved -l 20`)로 터미널에서 분석과 판정 결과를 바로 출력할 수 있습니다 (`-u`/`--unit`으로 `mb`, `gb` 헤더 단위 숫자만 표기 또는 `auto` 셀별 단위 표기 전환 가능).
-- **주피터 노트북(CUI) 모드 실행**: 첫 실행 시 자동 생성되는 `classify.ipynb`에서 셀을 실행하여 영상 분석과 판정 결과 출력을 수행할 수 있습니다.
+- **데스크톱 GUI 실행**: `python -m src` (또는 `python -m src.gui`)를 실행하여 대시보드, 필터링 테이블, 분석 결과와 인코딩 판정을 표로 확인할 수 있습니다.
 
 ---
 
 # 2. 프로젝트 구조
-콘솔(CUI) 출력과 데스크톱 GUI가 동일한 분류 세션(`ClassifierSession`, 노트북 파사드 `VideoClassifier`)을 공유하는 `cui`/`gui` -> `service` -> `core` 3계층 구조로 설계되어 있습니다.  
+PyQt6 데스크톱 GUI가 분류 세션(`ClassifierSession`)과 판정 서비스를 공유하는 `gui` -> `service` -> `core` 3계층 구조로 설계되어 있습니다.  
 각 계층은 기능 영역별 하위 패키지(예: `core/encode`, `core/analysis`, `gui/table`, `gui/preview`)로 나뉘며, `tests/`는 같은 구조를 따르고 검사 도구 테스트는 `tests/tools/`에 둡니다.  
 모듈별 책임, 의존성 다이어그램, 실행 흐름 및 세부 디렉터리 맵은 **[ARCHITECTURE.md](ARCHITECTURE.md)** 를 참고하세요.
 
-- **핵심 실행, 엔진**: [`src/__main__.py`](src/__main__.py) (`python -m src` GUI/CLI 통합 진입점), `classify.ipynb` (CUI/Jupyter, 자동 생성), [`src/`](src/) (`core`, `service`, `cui`, `gui`, `classifier.py`)
+- **핵심 실행, 엔진**: [`src/__main__.py`](src/__main__.py) (`python -m src` GUI 진입점), [`src/`](src/) (`core`, `service`, `gui`)
 - **검증, 자동화**: [`scripts/check.ps1`](scripts/check.ps1), [`scripts/check_runner.py`](scripts/check_runner.py), [`scripts/flaky_ledger.py`](scripts/flaky_ledger.py), [`scripts/flaky_backlog.py`](scripts/flaky_backlog.py), [`scripts/flaky_repeat.py`](scripts/flaky_repeat.py), [`scripts/verify_hygiene.py`](scripts/verify_hygiene.py), [`scripts/verify_module_size.py`](scripts/verify_module_size.py), [`scripts/verify_test_coverage.py`](scripts/verify_test_coverage.py), [`scripts/sync_skills.py`](scripts/sync_skills.py), [`tests/`](tests/), [`.agents/skills/`](.agents/skills/) (`setting`, `test`, `sync`, `perf`, `refactor`, `gui-design`, `review`, `adhd-mode`, `commit`, `periodic-review`, `flaky-sweep`, `handoff-prompt`)
 
 ---
@@ -169,8 +166,6 @@ GUI의 **예외 규칙** 편집기(`Ctrl+Shift+E`)에서는 쉼표(`,`) 또는 �
    - **사용 가능한 `VideoProps` 속성 (`v.*`)**: `filename`, `width`, `height`, `rotate_type`, `fps`, `vid_kbps`, `aud_kbps`, `vid_size_MB`, `duration`, `codec`, `keyframe_interval`, `aspect_ratio`
    - **허용 함수, 메서드**: 내장 함수 `abs`, `min`, `max`, `round`, `len` / 문자열 메서드 `lower`, `upper`, `strip`, `lstrip`, `rstrip`, `startswith`, `endswith`, `isdigit`, `isnumeric`
 
-*(노트북/Python API에서는 `classifier.add_exception_rule(lambda v: ...)`로 일반 Python 조건 함수를 등록할 수 있습니다.)*
-
 ---
 
 # 7. 검증 및 테스트
@@ -195,7 +190,7 @@ git config core.hooksPath scripts/hooks
 | --- | --- | --- |
 | `setting` | 계층 설정 데이터클래스 필드, `ClassifierConfig` 항목 추가/변경 | 코어 설정 메타데이터, `data/config.json` 직렬화, GUI 설정, 테스트, 문서 수치 동기화 |
 | `test` | `tests/` 단위 테스트 추가, 수정 (`"테스트 추가"`, `"테스트 작성"`) | `_sandbox.py` 기반 격리, 파일 배치, GUI 테스트 앱 생성, 실행 절차 안내 |
-| `sync` | `src/` 모듈, 스킬 추가, 삭제, 개명, 단축키, 버튼 문구 변경 | `__init__.py` export, `ARCHITECTURE.md`, `README.md` 스킬 표, 기본 노트북 템플릿, IDE 설정 동기화 |
+| `sync` | `src/` 모듈, 스킬 추가, 삭제, 개명, 단축키, 버튼 문구 변경 | `__init__.py` export, `ARCHITECTURE.md`, `README.md` 스킬 표, IDE 설정 동기화 |
 | `perf` | 성능 최적화 구현, 비교 (`"성능 측정"`, `"벤치마크"`, `"최적화 비교"`) | 격리 임시 픽스처 기반 전/후 속도, 회귀 검증 |
 | `refactor` | 커밋 전 diff 정리 또는 구조 개편, 모듈 분리, 정규화 (`"리팩터링"`, `"커밋 전 정리"`, `"모듈 분리"`) | diff 한정 정리, 전역 경량 스캔 2트랙으로 3계층, 기준 정의, 메타 동기화 유지 |
 | `gui-design` | PyQt 화면, 다이얼로그, 위젯 신규 설계, 개선 (`"UI 디자인"`, `"화면 개선"`, `"레이아웃 변경"`) | 설계안 선제시, 팔레트 토큰, 위계, UI 문구, 다크/라이트 대비, 키보드 이동 점검 |

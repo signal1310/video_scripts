@@ -1,4 +1,4 @@
-"""CUI, GUI, 서비스 전반 공용 용어, 열 이름 기준 정의, 로그 포맷 및 동적 툴팁 생성기 모듈"""
+"""GUI, 서비스 전반 공용 용어, 열 이름 기준 정의, 로그 포맷 및 동적 툴팁 생성기 모듈"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -21,7 +21,7 @@ from src.core.smart_action import SMART_ACTION_LABELS, DownscaleReason, SmartAct
 
 
 class ColumnId(Enum):
-    """GUI, CUI 테이블 공통 열 식별자"""
+    """GUI 테이블 공통 열 식별자"""
 
     NAME = "name"
     WIDTH = "width"
@@ -55,7 +55,7 @@ class ColumnId(Enum):
 
 @dataclass(frozen=True, slots=True)
 class ColumnLabelSpec:
-    """테이블 열의 일반(GUI), 축약(CUI), 콘솔 줄바꿈 헤더 명세"""
+    """테이블 열의 일반(GUI), 축약, 콘솔 줄바꿈 헤더 명세"""
 
     full: str
     short: str
@@ -63,7 +63,7 @@ class ColumnLabelSpec:
 
     @property
     def compact_header(self) -> str:
-        """CUI 콘솔 표 출력용 줄바꿈 헤더 문자열 반환"""
+        """콘솔 표 출력용 줄바꿈 헤더 문자열 반환"""
         return self.cui_header or f"\n{self.short}"
 
 
@@ -106,12 +106,12 @@ LOG_TAG_INFO: str = "[INFO]"
 LOG_TAG_WARN: str = "[WARN]"
 LOG_TAG_ERROR: str = "[ERROR]"
 
-# 공용 도메인 표기 (GUI/CUI 즉시 읽기용 간결 표기)
+# 공용 도메인 표기 (GUI 즉시 읽기용 간결 표기)
 LABEL_ORIGINAL_PRESERVED: str = "원본 보존"
 LABEL_UNMEASURED: str = "미측정"
 LABEL_UNMEASURED_DETAIL: str = "미측정 (정밀 분석 시 측정됨)"
 LABEL_NO_QUALITY_VALUE: str = "품질값 없음"
-# - 값이 없는 셀 공통 표기, GUI 표와 CUI 표가 같은 글자를 씀
+# - 값이 없는 셀 공통 표기
 LABEL_EMPTY_CELL: str = "-"
 # - 원본 프레임을 그대로 써서 자르지도 줄이지도 않은 셀 표기(출력 해상도, 활성 화면 열)
 LABEL_FULL_FRAME_CELL: str = "전체"

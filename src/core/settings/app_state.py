@@ -1,4 +1,4 @@
-"""통합 설정, 상태(data/*) 영속화, 기본 작업 경로 조회 및 기본 노트북 생성 모듈"""
+"""통합 설정, 상태(data/*) 영속화, 기본 작업 경로 조회 모듈"""
 
 from __future__ import annotations
 
@@ -22,19 +22,14 @@ from src.core.settings.ui_state import DEFAULT_COLUMN_PRESET, UiLayoutState, UiS
 from src.core.workspace_paths import parse_root_dirs
 
 CONFIG_FILENAME = "config.json"
-NOTEBOOK_FILENAME = "classify.ipynb"
 
 __all__ = [
     "CONFIG_FILENAME",
     "DATA_DIR_NAME",
     "MAX_RECENT_DIRS",
-    "NOTEBOOK_FILENAME",
     "AppState",
-    "build_default_notebook_payload",
     "ensure_default_config_files",
-    "ensure_default_notebook_file",
     "get_data_dir",
-    "get_notebook_path",
     "get_state_path",
     "load_app_state",
     "record_recent_dir",
@@ -43,94 +38,6 @@ __all__ = [
     "resolve_effective_root_dir",
     "save_app_state",
 ]
-
-
-def _markdown_cell(source: list[str]) -> dict[str, Any]:
-    return {
-        "cell_type": "markdown",
-        "metadata": {},
-        "source": source,
-    }
-
-
-def _code_cell(source: list[str]) -> dict[str, Any]:
-    return {
-        "cell_type": "code",
-        "execution_count": None,
-        "metadata": {},
-        "outputs": [],
-        "source": source,
-    }
-
-
-def build_default_notebook_payload() -> dict[str, Any]:
-    """초기 실행 시 생성할 기본 Jupyter 노트북(classify.ipynb) nbformat 딕셔너리 반환"""
-    return {
-        "cells": [
-            _markdown_cell([
-                "### 1. 화질 기준값 기반 영상 분석과 인코딩 판정 조회 (화질 3구간 + 1초 키프레임 + 분당 절약 선별)\n",
-                "- 작업 폴더의 영상을 분석해 권장 처리를 표로 출력합니다. 파일은 이동하거나 변경하지 않습니다.\n",
-                "- 권장 처리는 원본 해상도 품질 인코딩(과화질, 키프레임 초과 적정), 저화질 프리셋 품질 인코딩(저화질 키프레임 초과), 축소 재인코딩 판정이며, 그 밖의 영상은 원본을 보존합니다. 적용 품질값은 품질값 열에 표시합니다.",
-            ]),
-            _code_cell([
-                "from src import *\n",
-                "classifier = VideoClassifier()\n",
-                "classifier.add_exception_rule(lambda v: 'keep_origin' in v.filename)\n",
-                "# 필요 시 과화질 경계 배수 즉시 변경 가능 (기본값 1.2, 화질 기준값과 기준 영상에 따라 달라짐)\n",
-                "# classifier.set_over_bitrate_ratio(1.2)\n",
-                "\n",
-                "classifier.print(sort_by=\"saved\", limit=30)\n",
-                "# 요약만 출력: classifier.print(summary_only=True)\n",
-                "# 복합 정렬: classifier.print(sort_key=lambda c: [col(c[t['예상 절약']], desc), col(WindowsNameOrder(c[t['이름']]))])",
-            ]),
-            _markdown_cell(["### 2. 키프레임 간격까지 포함해 전체 영상 정보 조회"]),
-            _code_cell([
-                "from src import *\n",
-                "classifier = VideoClassifier()\n",
-                "classifier.set_filename_max_length(80) ## 필요한 경우 파일 이름 열의 너비를 즉시 조정\n",
-                "classifier.include_keyframe_interval() ## 키프레임 간격까지 확인하려면 포함 (생략 시 고속 분석)\n",
-                "\n",
-                "classifier.print(limit=50)",
-            ]),
-        ],
-        "metadata": {
-            "kernelspec": {
-                "display_name": ".venv (3.10.11)",
-                "language": "python",
-                "name": "python3",
-            },
-            "language_info": {
-                "codemirror_mode": {
-                    "name": "ipython",
-                    "version": 3,
-                },
-                "file_extension": ".py",
-                "mimetype": "text/x-python",
-                "name": "python",
-                "nbconvert_exporter": "python",
-                "pygments_lexer": "ipython3",
-                "version": "3.10.11",
-            },
-        },
-        "nbformat": 4,
-        "nbformat_minor": 2,
-    }
-
-
-def get_notebook_path() -> str:
-    """실행 루트의 기본 Jupyter 노트북(classify.ipynb) 절대 경로 반환"""
-    return os.path.join(paths_mod.get_app_base_dir(), NOTEBOOK_FILENAME)
-
-
-def ensure_default_notebook_file() -> str:
-    """classify.ipynb가 없으면 기본 템플릿으로 자동 생성하고 경로 반환"""
-    return paths_mod.ensure_utf8_file(
-        get_notebook_path(),
-        lambda: json.dumps(
-            build_default_notebook_payload(), ensure_ascii=False, indent=1
-        )
-        + "\n",
-    )
 
 
 def get_state_path() -> str:
@@ -196,7 +103,7 @@ def _read_raw_state_json(state_path: str) -> dict[str, Any] | None:
 
 
 def ensure_default_config_files() -> AppState:
-    """data/* 및 classify.ipynb가 없으면 기본값 파일로 자동 생성하고 현재 AppState 반환"""
+    """data/*가 없으면 기본값 파일로 자동 생성하고 현재 AppState 반환"""
     return load_app_state(create_missing=True)
 
 
@@ -204,7 +111,6 @@ def load_app_state(*, create_missing: bool = False) -> AppState:
     """통합 설정, 경로(data/*) 계층에서 유효한 AppState 로드"""
     if create_missing:
         paths_mod.ensure_default_rootdir_file()
-        ensure_default_notebook_file()
 
     state_path = get_state_path()
     if not os.path.exists(state_path):

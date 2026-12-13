@@ -2,16 +2,14 @@
 
 `video_scripts`의 **계층 경계**, **모듈 책임**, **실행 흐름**, **설정, 검증 체계**를 정리한 아키텍처 기준 문서입니다.
 
-콘솔(CUI), Jupyter 노트북 출력과 PyQt6 데스크톱 GUI가 동일한 분류 세션(`ClassifierSession`)을 공유하도록 구성되어 있습니다. 순수 도메인, 프로빙, 평가, 파일 IO를 담당하는 `src/core/`, 작업 폴더별 캐시와 판정, 화질 분석, 인코딩 흐름을 조율하고 UI 무관 세션을 제공하는 `src/service/`, 콘솔 테이블 출력(`src/cui/`)과 대시보드, 필터 테이블 UI(`src/gui/`)로 책임을 분리하고, `scripts/` 정적 검증 게이트와 `tests/` 단위 테스트 스위트로 계약 일관성을 유지합니다.
+PyQt6 데스크톱 GUI가 분류 세션(`ClassifierSession`)과 판정 서비스를 공유하도록 구성되어 있습니다. 순수 도메인, 프로빙, 평가, 파일 IO를 담당하는 `src/core/`, 작업 폴더별 캐시와 판정, 화질 분석, 인코딩 흐름을 조율하고 UI 무관 세션을 제공하는 `src/service/`, 대시보드와 필터 테이블 UI(`src/gui/`)로 책임을 분리하고, `scripts/` 정적 검증 게이트와 `tests/` 단위 테스트 스위트로 계약 일관성을 유지합니다.
 
 ## 1. 핵심 설계 원칙
 
-1. **3계층 단방향 의존성 (`cui`/`gui` -> `service` -> `core`)**
+1. **3계층 단방향 의존성 (`gui` -> `service` -> `core`)**
    - `src/core`: 도메인 모델, 설정, `ffprobe` 프로빙/파싱, 평가, 예외 조건식 AST, 파일 IO, 정렬(상위 계층 임포트 금지)
    - `src/service`: `root_dir`별 `TableCache`, 시그니처 동기화, 평가 오케스트레이션, UI 무관 분류 세션(`ClassifierSession`)
-   - `src/cui`: 콘솔(Jupyter) 출력(`CUIPrinter`는 `SummaryReport`, `ClassifierConfig`로 결합, `Service` 직접 임포트 금지)
    - `src/gui`: PyQt6 UI, 세션은 `service`의 `ClassifierSession`과 `core` 모델, 설정 타입에 의존
-   - [src/classifier.py](src/classifier.py) (`VideoClassifier`): 노트북/CUI 파사드(`ClassifierSession` 상속 + 출력, GUI 실행)
 2. **영역별 패키지, 수평 모듈 분리**: `src/<계층>/` 아래는 기능 영역별 하위 패키지 한 단계까지만 둠. 모듈은 책임을 가진 영역 패키지에 두고 다른 영역이 import해도 됨. 영역 패키지 사이에 순환이 생기거나 계층 바로 아래의 기반 모듈이 쓰는 경우에만 계층 바로 아래(GUI 범용 위젯은 `gui/widgets/`)에 둠. 단일 책임 `.py`는 수평으로 분리
    - 영역 패키지: `core/encode`, `core/analysis`, `core/evaluation`, `core/settings`, `core/diagnostics`, `service/encode`, `gui/table`, `gui/menus`, `gui/preview`, `gui/controllers`, `gui/settings`, `gui/help`. 영역이 아닌 공용 패키지는 `gui/widgets`(범용 위젯), `gui/dialogs`(여러 화면이 여는 대화상자), `gui/styles`(테마 자원). 패키지 목록, 한 단계 깊이, core 영역 사이 import 금지, gui 영역 사이 순환 금지는 `tests/tools/test_architecture.py`가 검증
    - 테스트는 대응하는 `src` 패키지를 따른 `tests/` 하위 폴더에 두고, 공용 도우미(`_sandbox.py`, `_factories.py`, `_gui_helpers.py` 등)는 `tests/` 바로 아래에 둠
@@ -24,17 +22,12 @@
 ```mermaid
 flowchart TD
     GUI_ENTRY["python -m src / python -m src.gui"] --> GUI_MW["MainWindow (src/gui/main_window.py)"]
-    CLI_ENTRY["python -m src --cli / python -m src.cui"] --> FACADE["VideoClassifier (src/classifier.py)"]
-    NB_ENTRY["Jupyter Notebook / CUI"] --> FACADE
 
     GUI_MW --> LAYOUT["window_layout.py / session_controller.py"]
     GUI_MW --> TASK["TaskRunner / ClassifierWorker"]
     GUI_MW --> DIALOGS["DialogCoordinator / SettingsDialog / LogDialog"]
-    GUI_MW --> SESSION
+    GUI_MW --> SESSION["ClassifierSession (src/service/session.py)"]
     TASK --> SESSION
-
-    FACADE -->|"상속"| SESSION["ClassifierSession (src/service/session.py)"]
-    FACADE --> CUI["CUIPrinter (src/cui/cui_printer.py)"]
 
     SESSION --> SERVICE["VideoClassifierService (src/service/classifier_service.py)"]
 
@@ -42,7 +35,6 @@ flowchart TD
     SERVICE --> CORE["src/core/*"]
     CACHE --> PROBER["prober.py / probe_parser.py"]
 
-    CUI -.->|"SummaryReport / ClassifierConfig"| CORE
     GUI_MW --> CORE
 ```
 
@@ -52,9 +44,8 @@ flowchart TD
 
 | 경로 | 역할 | 비고 |
 | --- | --- | --- |
-| [src/__init__.py](src/__init__.py) | 공개 API 통합 export | `from src import VideoClassifier` 등 노트북 편의 제공 |
-| [src/__main__.py](src/__main__.py) | `dispatch_main` 통합 실행 분기 | `python -m src` 무인자/`--gui`는 GUI, 인자/`--cli`는 스탠드얼론 CLI 분기 |
-| [src/classifier.py](src/classifier.py) | `VideoClassifier` 노트북/CUI 파사드 | `ClassifierSession` 상속 + 상태 파일 로드, 임계값 튜닝, 콘솔 출력(`print`/`print_tables`/`print_summary`), `gui` 실행 |
+| [src/__init__.py](src/__init__.py) | 패키지 초기화 | 하위 계층 패키지만 두고 재수출 없음 |
+| [src/__main__.py](src/__main__.py) | `main` GUI 진입점 | `python -m src`로 PyQt6 데스크톱 GUI 실행 |
 
 ### 3.2. `src/core/`: 도메인, 프로빙, 평가, 파일 IO
 
@@ -71,8 +62,8 @@ flowchart TD
 | [paths.py](src/core/paths.py) | `DATA_DIR_NAME`, `ROOTDIR_FILENAME`, `DEFAULT_ROOT_DIR`, `get_app_base_dir`, `get_data_dir`, `get_rootdir_path`, `write_utf8_file`, `ensure_utf8_file`, `ensure_default_rootdir_file`, `set_root_dir`, `set_root_dirs`, `get_root_dir`, `get_root_dirs`, `base_name`, `strip_paths` | 실행 기준 경로, `data/*` 공통 파일 입출력, `data/rootdir.txt` 자동 생성, 다중 작업 폴더 조회와 저장 및 경로 문자열의 파일 이름 축약 |
 | [workspace_paths.py](src/core/workspace_paths.py) | `PATH_SPEC_SEP`, `parse_root_dirs`, `format_root_dirs`, `is_within_roots`, `logical_owner_root`, `primary_root_dir`, `normalize_root_key`, `logical_name_for_path`, `are_all_valid_dirs`, `build_root_label_map`, `compose_logical_filename`, `split_logical_filename`, `resolve_source_filepath`, `count_cross_drive_moves`, `normalize_path_separators` | 세미콜론 구분 다중 작업 폴더 문자열의 파싱과 직렬화, 표시 라벨, 논리 파일명과 원본 경로 변환, 원화 기호 정규화, 경로와 논리 파일명이 정리 범위 작업 폴더 소속인지 판정 |
 | [file_sharing.py](src/core/file_sharing.py) | `create_shared_read_handle`, `close_shared_handle`, `open_shared_binary`, `IS_WINDOWS` | 읽기 전용이면서 읽기, 쓰기, 삭제를 모두 공유하는 Windows 파일 핸들과 이진 파일 객체. GUI 재생기와 서비스 프레임 디코더가 같은 규칙을 재사용하고, Windows가 아니거나 실패하면 일반 열기로 대체 |
-| [formatting.py](src/core/formatting.py) | `format_float_precision`, `format_fps`, `format_duration_hms`, `format_duration_seconds`, `format_duration_ko`, `format_ratio`, `format_keyframe_interval`, `format_size_mb`, `format_size_header` | CUI, GUI 공용 열별 수치 정밀도, 정수 생략, 미측정, 용량 단위, 헤더 포맷터 기준 정의 |
-| [eta.py](src/core/eta.py) | `ProgressEstimator`, `ProgressEstimate`, `format_approx_duration`, `format_rate`, `format_remaining`, `format_estimate_label` | 분석 진행 콜백의 완료 수로 분석 속도와 남은 시간 추정(첫 관측 이후 기준). 시작 전 예상 문구와 CUI, GUI 공용 시간, 속도 표기 |
+| [formatting.py](src/core/formatting.py) | `format_float_precision`, `format_fps`, `format_duration_hms`, `format_duration_seconds`, `format_duration_ko`, `format_ratio`, `format_keyframe_interval`, `format_size_mb`, `format_size_header` | GUI 열별 수치 정밀도, 정수 생략, 미측정, 용량 단위, 헤더 포맷터 기준 정의 |
+| [eta.py](src/core/eta.py) | `ProgressEstimator`, `ProgressEstimate`, `format_approx_duration`, `format_rate`, `format_remaining`, `format_estimate_label` | 분석 진행 콜백의 완료 수로 분석 속도와 남은 시간 추정(첫 관측 이후 기준). 시작 전 예상 문구와 GUI 시간, 속도 표기 |
 | [probe_parser.py](src/core/probe_parser.py) | `PROBE_VERSION`, `build_video_props`, `parse_fps`, `get_rotate_type`, `measure_keyframe_interval`, `resolve_keyframe_interval`, `parse_stream_bps`, `parse_audio_stream_bps`, `estimate_video_bps`, `is_high_bit_depth`, `is_hdr_transfer`, `is_dovi_side_data_type`, `is_10bit_stream`, `is_hdr_stream` | `ffprobe` JSON 스트림, 프레임 순수 파싱 및 메타데이터(10-bit, PCM 오디오 역산 포함, 인코딩 태그 여부) 산출, 키프레임 단계 창 적용. 10비트와 HDR 판별 기준은 이 모듈 함수 하나를 프로빙 결과와 저장된 스트림 요약이 함께 씀. 측정 로직을 바꾸면 `PROBE_VERSION`을 올려야 함(`tests/core/test_probe_measurement_digest.py`가 검증) |
 | [encoder_specs.py](src/core/encoder_specs.py) | `EncoderSpec`, `ENCODER_SPECS`, `ENCODE_ARGS_REVISION`, `AV1_NVENC_MAIN_PROFILE`, `SVT_AV1_BASE_ARGS`, `ENCODE_CODEC_FAMILY`, `ENCODE_REFERENCE_FAMILY`, `ENCODE_FAMILY_LABELS`, `FAMILY_HEVC`, `FAMILY_H264`, `FAMILY_AV1`, `AUTO_LEVEL_FAMILIES`, `FAMILY_STANDARD_CONTAINERS`, `get_encoder_spec`, `get_encode_codec_label`, `get_encode_codec_family`, `keeps_ten_bit_output`, `resolve_level_cap_kbps` | 인코더 정의 단일 기준(이름, 계열, 선택지 라벨, 품질 옵션, 기본 인자, 10비트 프로필, 활성 여부), 인코딩 인자 판 상수(`ENCODE_ARGS_REVISION`, 올리면 옛 판 배치의 대기 항목을 이어서 인코딩하지 않음), 코덱 라벨/계열 조회, 계열별 표준 컨테이너(결정 8), 10비트 SDR 유지 판정(결정 27), 자동 레벨의 최대 비트레이트 상한 계산 |
 | [encode_tag.py](src/core/encode_tag.py) | `ENCODE_TAG_KEY`, `DEFAULT_ENCODE_TAG_NAME`, `ENCODE_TAG_MODE_VISIBLE`, `VALID_ENCODE_TAG_MODES`, `build_encode_tag`, `parse_encode_tag`, `EncodeTag`, `normalize_tag_name`, `has_tag_name_keyword` | 인코딩 태그의 상세 값 생성(프로그램 버전 포함)과 대소문자 무관 읽기, 모르는 필드 무시, 태그 이름 검증(세미콜론, 제어 문자, 64자)과 키워드 비교 |
@@ -86,8 +77,8 @@ flowchart TD
 | [resolution_tiers.py](src/core/resolution_tiers.py) | `ResolutionTier`, `RESOLUTION_TIERS`, `TIER_BOUNDARIES`, `TierBoundary`, `Orientation`, `MIN_DOWNSCALE_AREA_RATIO`, `KEEP_RESOLUTION_KEY`, `MAX_RESOLUTION_BASIS_SHORT_SIDE`, `MAX_RESOLUTION_BASIS_PIXEL_AREA`, `MAX_RESOLUTION_BASIS_BOX`, `DEFAULT_MAX_RESOLUTION_BASIS`, `VALID_MAX_RESOLUTION_BASES`, `MAX_RESOLUTION_BASIS_CHOICES`, `ScaleAlgorithm`, `SCALE_ALGORITHMS`, `SCALE_ALGORITHM_VALUES`, `SCALE_ALGORITHM_CHOICES`, `DEFAULT_SCALE_ALGORITHM`, `normalize_scale_algorithm`, `scale_filter`, `is_valid_manual_target`, `copy_manual_targets`, `orientation_of`, `calc_scaled_dimensions`, `max_resolution_dimensions`, `exceeds_resolution_limit`, `is_near_same_size`, `continuous_dimensions`, `is_meaningful_downscale`, `find_source_tier`, `build_scale_expression`, `build_output_scale_expression` | 해상도 규격 경계 박스와 최대 비트레이트 기준 정의, 최대 해상도 기준 3가지(짧은 변, 전체 픽셀 수, 가로 / 세로 한도)별 상한 크기와 초과 판정, 95% 미세 축소 가드, 결정 5 연속 배율 크기, 축소 보간 방식 11개의 단일 정의(값, 표시 이름, 특성 설명), 4의 배수 내림, 직접 지정 값 검증과 맵 복사, 출력 크기 계산, 원본 규격 판정, 규격 박스와 확정 크기의 FFmpeg scale 식 생성 |
 | [sample_points.py](src/core/sample_points.py) | `sample_segments`, `crop_scan_points`, `SegmentQuality`, `is_invalid_segment`, `median_valid_metric`, `DEFAULT_SEGMENT_COUNT`, `SAMPLE_SEGMENT_COUNT`, `BLACK_RATIO_INVALID_THRESHOLD`, `FLAT_ROUNDTRIP_SSIM_DB` | 결정 19/33 공통 구간 배치(10%~90% 균등, 20초 미만 1구간, 간격이 구간 길이보다 짧으면 구간 수를 줄여 겹침 회피), 여백 감지 지점 배치(20초 미만도 10%~90% 구간에 9지점), 무효 구간 판정(검은 화면 비율, 최저 규격 왕복 SSIM), 유효 구간 중앙값 집계 |
 | [quality_probe.py](src/core/quality_probe.py) | `METRIC_INPUT_LABELS`, `CommandRunner`, `ProcessCommandRunner`, `encode_sample_segments`, `measure_metric`, `fit_quality_slope_k`, `median_size_ratio`, `vmaf_model_for`, `resolve_metric_name`, `build_metric_filter`, `build_segment_metric_filter`, `parse_vmaf_log`, `ssim_db_from_score`, `SsimStats`, `parse_ssim_stats` | 샘플 구간 인코딩(`build_sample_ffmpeg_args` 재사용), VMAF/SSIM 지표 명령 구성과 로그 파싱(4K 모델 선택, SSIM 대체, 점수 클램프와 평균 점수 기준 dB 환산, 같은 화면(inf) 프레임을 점수 1로 포함한 평균과 프레임별 점수 반환), 크기 곡선 기울기와 예측 대 실제 비율 집계, 취소 가능한 프로세스 실행기 |
-| [sorting.py](src/core/sorting.py) | `WindowsNameOrder`, `compare_natural_tokens` | CUI/GUI 공용 윈도우 탐색기 자연 정렬 토큰 생성, 비교 |
-| [messages.py](src/core/messages.py) | `LOG_TAG_*`, `MSG_*_CANCELLED`, `LABEL_*`, `format_analysis_summary`, `format_export_done`, `format_quality_zone_tooltip` | CUI/GUI 공용 로그 태그(DEBUG, INFO, WARN, ERROR 4종)와 로그 문장 생성, 상태 레이블, 동적 안내 문구 기준 정의 |
+| [sorting.py](src/core/sorting.py) | `WindowsNameOrder`, `compare_natural_tokens` | GUI 공용 윈도우 탐색기 자연 정렬 토큰 생성, 비교 |
+| [messages.py](src/core/messages.py) | `LOG_TAG_*`, `MSG_*_CANCELLED`, `LABEL_*`, `format_analysis_summary`, `format_export_done`, `format_quality_zone_tooltip` | GUI 공용 로그 태그(DEBUG, INFO, WARN, ERROR 4종)와 로그 문장 생성, 상태 레이블, 동적 안내 문구 기준 정의 |
 | [exceptions.py](src/core/exceptions.py) | `ErrorCode`, `VideoScriptsError`, `Domain*Error`, `format_user_error` | 표준 예외 호환 도메인 예외 계층 및 해결 힌트 포맷터 |
 | [logging_setup.py](src/core/logging_setup.py) | `APP_LOGGER_NAME`, `UserLogFormatter`, `get_app_logger`, `ensure_console_logging`, `ensure_file_logging`, `flush_file_logging`, `shutdown_file_logging`, `FlushingQueueListener`, `default_log_file_path` | 패키지 루트(`src`) `logging` 포맷터, 동적 `sys.stdout` 핸들러, 데이터 폴더 아래 순환 파일 로그(`logs/app.log`, DEBUG 이상)를 큐 핸들러와 리스너 스레드로 기록해 GUI 스레드가 파일 syscall을 하지 않게 함, 종료 시 남은 줄을 쓴 뒤 리스너와 핸들러를 닫음 |
 | [command_history.py](src/core/command_history.py) | `COMMAND_HISTORY_LIMIT`, `COMMAND_STAGES`, `STAGE_*`, `CommandRecord`, `CommandHandle`, `record_start`, `record_finish`, `command_scope`, `snapshot`, `clear`, `add_listener`, `remove_listener`, `format_command_line`, `target_name_of`, `input_path_of` | 실행한 FFmpeg, FFprobe 명령의 메모리 링 버퍼(최대 2000건, 저장하지 않음). 불변 기록 스냅샷, 진행 핸들, 어느 스레드에서든 부르는 변경 리스너, 표시용 명령줄 조립과 대상 파일 이름 추출. 기록마다 명령이 다룬 원본 영상 경로를 메모리에만 함께 둠 |
@@ -187,7 +178,7 @@ flowchart TD
 | [preview_info.py](src/core/settings/preview_info.py) | `INFO_MODE_OFF`, `INFO_MODE_SUMMARY`, `INFO_MODE_DETAIL`, `VALID_INFO_MODES`, `VALID_INFO_LAYOUTS`, `ALL_INFO_KEYS`, `normalize_info_keys` | 미리 보기 정보 표시의 단계, 배치, 위치 비율 범위, 항목 키와 그룹, 기본 요약, 상세 항목 기준 정의(표 열과 같은 항목 키는 열 식별자와 같음) |
 | [shortcuts.py](src/core/settings/shortcuts.py) | `SHORTCUT_GROUPS`, `SHORTCUT_SPECS`, `SHORTCUT_SPEC_BY_ID`, `DEFAULT_SHORTCUTS`, `REDO_SECONDARY_SHORTCUT`, `normalize_shortcut`, `sanitize_shortcut_overrides`, `resolve_shortcuts`, `diff_shortcut_overrides`, `find_conflict_action`, `format_tooltip_with_shortcut` | 89종 명령 카탈로그와 12개 기능 그룹(검은 여백 감지 단독 실행 포함), 기본 단축키 기준 정의, 사용자 지정값 정규화와 검증, 유효 단축키 계산, 중복 탐지, 툴팁 문자열 포맷 |
 | [undo_history.py](src/core/settings/undo_history.py) | `MAX_UNDO_STEPS`, `UNDO_COALESCE_WINDOW_MS`, `UndoableSnapshot`, `HistoryEntry`, `UndoHistory` | 설정, 판별 기준, 예외 규칙, 출력 해상도 직접 지정, 단축키, 테마, 분석 모드, 검색어, 열 상태 스냅샷 기반 다단계 되돌리기와 다시 실행 스택, 연속 변경 병합 창, 최대 단계 제한 |
-| [app_state.py](src/core/settings/app_state.py) | `AppState`, `build_default_notebook_payload`, `ensure_default_config_files`, `ensure_default_notebook_file`, `get_data_dir`, `get_notebook_path`, `get_state_path`, `load_app_state`, `save_app_state`, `reset_app_state`, `resolve_effective_root_dir`, `record_recent_dir` | 기본 파일 생성은 `ensure_default_config_files` 명시 호출, `load_app_state`는 읽기 전용, 영속화, 기본 작업 경로 조회 및 기본값 복원 |
+| [app_state.py](src/core/settings/app_state.py) | `AppState`, `ensure_default_config_files`, `get_data_dir`, `get_state_path`, `load_app_state`, `save_app_state`, `reset_app_state`, `resolve_effective_root_dir`, `record_recent_dir` | 기본 파일 생성은 `ensure_default_config_files` 명시 호출, `load_app_state`는 읽기 전용, 영속화, 기본 작업 경로 조회 및 기본값 복원 |
 | [state_codec.py](src/core/settings/state_codec.py) | `strip_jsonc_comments`, `parse_state_mapping`, `render_state_jsonc` | JSONC 주석 파싱, 제거, 데이터클래스 메타데이터 기반 계층 스키마 매핑 및 주석 포함 직렬화 |
 
 ### 3.3. `src/service/`: 오케스트레이션 및 캐시
@@ -249,16 +240,7 @@ flowchart TD
 | [encode_sample_engine.py](src/service/encode/encode_sample_engine.py) | `sample_segment_path`, `SamplePassOutcome`, `SampleGroupProcess`, `run_sample_pass` | 대표 구간 병렬 시험 인코딩 실행 엔진. 결정 29 B와 결정 33이 함께 쓰며, 샘플 프로세스 묶음을 `PauseControl` 항목 하나로 중지와 일시중지에 연결하고 성공 구간과 바이트 합계를 돌려줌 |
 | [encode_sample_predict.py](src/service/encode/encode_sample_predict.py) | `SAMPLE_SAVING_DISCARD_FACTOR`, `SampleSizePrediction`, `predict_saving_size` | 결정 29 B 절약 목적 영상의 샘플 크기 예측: 전체 크기가 원본의 여유 배수를 넘으면 본 인코딩 전에 폐기하고 예측 크기를 기록. 샘플 실패, 유효 구간 0개, 취소는 보수적으로 처리 |
 
-### 3.4. `src/cui/`: 콘솔 및 Jupyter 출력
-
-| 모듈 | 주요 심볼 | 책임 |
-| --- | --- | --- |
-| [cli.py](src/cui/cli.py) | `build_cli_parser`, `run_cli`, `main` | `python -m src.cui` 스탠드얼론 CLI 옵션 파싱, 실행, 종료 코드 매핑 |
-| [__main__.py](src/cui/__main__.py) | `main` | `python -m src.cui` 직접 실행 진입점 |
-| [cui_printer.py](src/cui/cui_printer.py) | `CUIPrinter`, `TablePrinter`, `sanitize_text`, `truncate_text`, `ConsoleProgressReporter` | `tabulate` 기반 그룹별 테이블 및 3단 용량 시뮬레이션 출력, 콘솔 한 줄 진행률(남은 시간 포함)과 완료 요약 출력 |
-| [sorting.py](src/cui/sorting.py) | `col`, `desc`, `t`, `SortBy`, `SortTarget`, `t`, `build_sort_key`, `WindowsNameOrder` | 다중 정렬 키 래퍼, 프리셋 정렬, 열 풀네임, 짧은 이름 헤더 매핑, 코어 `WindowsNameOrder` 재노출 |
-
-### 3.5. `src/gui/`: PyQt6 데스크톱 GUI
+### 3.4. `src/gui/`: PyQt6 데스크톱 GUI
 
 | 패키지 | 모듈 | 책임 |
 | --- | --- | --- |
@@ -278,7 +260,7 @@ flowchart TD
 
 ```mermaid
 sequenceDiagram
-    participant UI as "MainWindow / Notebook"
+    participant UI as "MainWindow"
     participant Service as "VideoClassifierService"
     participant Cache as "TableCache"
     participant Prober as "prober + probe_parser"
@@ -306,11 +288,9 @@ sequenceDiagram
 | 파일 / 디렉터리 | 용도 |
 | --- | --- |
 | `data/config.json` | 화질 배수, 코덱 가중치, 분당 절약 기준, 목표 인코딩 방식, 화질 분석 방식, 크기 조절 방식, 최대 해상도 기준, 검은 여백 잘라내기, 구형 코덱 호환 옵션, 기준 배속, 품질값 정밀 결정 적용 범위, 정밀 결정 제한 시간, 공통 표 서식, 열 너비, 개발자 모드 등 71개 세부 설정과 UI 상태(예외, 필터, 스캔 모드, 테마, 창/헤더 배치, 최근 폴더) 통합 포터블 저장 파일(`.gitignore` 제외 대상) |
-| `data/rootdir.txt` | CUI/노트북, GUI 공유 작업 비디오 폴더 목록 저장 파일(한 줄에 한 폴더, 세미콜론 구분 허용, CUI 안내 주석 포함) |
+| `data/rootdir.txt` | GUI 작업 비디오 폴더 목록 저장 파일(한 줄에 한 폴더, 세미콜론 구분 허용, 안내 주석 포함) |
 | `data/analyzed_dirs.json` | 분석이 끝난 폴더 기록(볼륨 식별자, 볼륨 기준 상대 경로, 하위 폴더 포함 여부). 시작과 폴더 전환 시 이전 분석 결과 자동 복원 대상 판정 |
-| `classify.ipynb` | 첫 실행 시 자동 생성되는 CUI/Jupyter 작업 노트북 템플릿(`.gitignore` 제외 대상) |
-| [requirements.txt](requirements.txt) | 앱(GUI, CUI) 의존성 (`PyQt6`, `tabulate`) |
-| [requirements-notebook.txt](requirements-notebook.txt) | 노트북 추가 의존성 (`-r requirements.txt` + `ipykernel`) |
+| [requirements.txt](requirements.txt) | 앱(GUI) 의존성 (`PyQt6`) |
 | [requirements-dev.txt](requirements-dev.txt) | 정적 검증, 개발 도구 (`-r requirements.txt` + `ruff`, `basedpyright`, `coverage`) |
 | [pyproject.toml](pyproject.toml) | Ruff, BasedPyright `strict` 설정 |
 | [scripts/check.ps1](scripts/check.ps1) | 검사 진입점. 실행은 [check_runner.py](scripts/check_runner.py)에 위임 |

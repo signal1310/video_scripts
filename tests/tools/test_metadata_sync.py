@@ -11,7 +11,6 @@ from scripts.sync_skills import find_differences as find_skill_differences
 from src.core.analysis.file_manager import VIDEO_EXTENSIONS
 from src.core.config import CORE_SETTING_COUNT
 from src.core.models import VideoProps
-from src.core.settings.app_state import build_default_notebook_payload
 from src.core.settings.shortcuts import DEFAULT_SHORTCUTS, REDO_SECONDARY_SHORTCUT
 from src.gui.help.glossary_data import GLOSSARY_TERMS
 from src.gui.table.table_model import VideoTableModel
@@ -167,8 +166,8 @@ class TestMetadataSync(unittest.TestCase):
                     missing.append(f"{doc_path.relative_to(_REPO_ROOT).as_posix()}: {dotted}")
         self.assertEqual(missing, [], "문서가 가리키는 점 경로 모듈이 저장소에 없음")
 
-    def test_deprecated_terms_absent_from_docs_and_default_notebook(self) -> None:
-        """전체 문서 및 기본 생성 노트북 템플릿에 폐기된 구용어(소형 클립, 가분류)가 잔존하지 않는지 검증"""
+    def test_deprecated_terms_absent_from_docs(self) -> None:
+        """전체 문서에 폐기된 구용어(소형 클립, 가분류)가 잔존하지 않는지 검증"""
         deprecated = (
             "소형 클립",
             "가분류",
@@ -202,11 +201,6 @@ class TestMetadataSync(unittest.TestCase):
             (doc_name, (_REPO_ROOT / doc_name).read_text(encoding="utf-8"))
             for doc_name in _DOC_FILES
         ]
-        nb = build_default_notebook_payload()
-        nb_text = "\n".join(
-            "".join(cell.get("source", [])) for cell in nb.get("cells", [])
-        )
-        targets.append(("classify.ipynb (template)", nb_text))
 
         for label, content in targets:
             for term in deprecated:

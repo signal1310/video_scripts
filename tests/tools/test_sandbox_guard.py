@@ -13,9 +13,7 @@ from src.core.paths import ROOTDIR_FILENAME, get_app_base_dir, get_rootdir_path
 from src.core.settings.app_state import (
     CONFIG_FILENAME,
     DATA_DIR_NAME,
-    NOTEBOOK_FILENAME,
     get_data_dir,
-    get_notebook_path,
     get_state_path,
 )
 from tests._repo_root import REPO_ROOT as _REPO_ROOT
@@ -31,13 +29,11 @@ class TestSandboxGuard(unittest.TestCase):
         rootdir_path = os.path.normcase(os.path.realpath(get_rootdir_path()))
         data_dir = os.path.normcase(os.path.realpath(get_data_dir()))
         state_path = os.path.normcase(os.path.realpath(get_state_path()))
-        notebook_path = os.path.normcase(os.path.realpath(get_notebook_path()))
 
         self.assertEqual(base_dir, sandbox_root)
         self.assertTrue(rootdir_path.startswith(sandbox_root))
         self.assertTrue(data_dir.startswith(sandbox_root))
         self.assertTrue(state_path.startswith(sandbox_root))
-        self.assertTrue(notebook_path.startswith(sandbox_root))
         self.assertNotEqual(
             rootdir_path,
             os.path.normcase(
@@ -49,10 +45,6 @@ class TestSandboxGuard(unittest.TestCase):
             os.path.normcase(
                 os.path.realpath(str(_REPO_ROOT / DATA_DIR_NAME / CONFIG_FILENAME))
             ),
-        )
-        self.assertNotEqual(
-            notebook_path,
-            os.path.normcase(os.path.realpath(str(_REPO_ROOT / NOTEBOOK_FILENAME))),
         )
 
     def test_blocks_direct_registry_and_external_filesystem_writes(self) -> None:

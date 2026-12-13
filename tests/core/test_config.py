@@ -264,7 +264,7 @@ class TestConfigModule(unittest.TestCase):
 
 
     def test_ensure_default_rootdir_file_creates_missing_and_preserves_existing(self) -> None:
-        """data/rootdir.txt 미존재 시 CUI 안내 주석 템플릿으로 자동 생성하고 기존 파일은 보존함을 검증"""
+        """data/rootdir.txt 미존재 시 안내 주석 템플릿으로 자동 생성하고 기존 파일은 보존함을 검증"""
         with tempfile.TemporaryDirectory() as tmpdir:
             rootdir_path = os.path.join(tmpdir, DATA_DIR_NAME, ROOTDIR_FILENAME)
             with patch("src.core.paths.get_rootdir_path", return_value=rootdir_path):
@@ -275,7 +275,7 @@ class TestConfigModule(unittest.TestCase):
                     raw_template = f.read()
                 self.assertIn("#", raw_template)
                 self.assertIn("data/rootdir.txt", raw_template)
-                self.assertIn("Jupyter", raw_template)
+                self.assertIn("앱 재시작", raw_template)
                 self.assertIn("# 예시:", raw_template)
                 self.assertNotIn("hygiene: ignore", raw_template)
                 self.assertNotIn("data/config.json", raw_template)

@@ -77,7 +77,7 @@ class UserLogFormatter(logging.Formatter):
 
 
 class _DynamicStdoutHandler(logging.Handler):
-    """호출 시점 sys.stdout 출력으로 redirect_stdout 및 노트북 캡처 지원"""
+    """호출 시점 sys.stdout 출력으로 redirect_stdout 캡처 지원"""
 
     def emit(self, record: logging.LogRecord) -> None:
         stream = sys.stdout
@@ -101,7 +101,7 @@ def get_app_logger(name: str | None = None) -> logging.Logger:
 
 
 def ensure_console_logging(level: int = logging.INFO) -> logging.Logger:
-    """콘솔/노트북 환경에서 중복 없이 표준 stdout 로깅 핸들러 초기화"""
+    """콘솔 환경에서 중복 없이 표준 stdout 로깅 핸들러 초기화"""
     pkg_logger = logging.getLogger(APP_LOGGER_NAME)
     if pkg_logger.level == logging.NOTSET or pkg_logger.level > level:
         pkg_logger.setLevel(level)

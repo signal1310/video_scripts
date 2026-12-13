@@ -3,7 +3,7 @@
 import os
 import tempfile
 import unittest
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from unittest.mock import patch
 
@@ -14,9 +14,7 @@ from PyQt6.QtWidgets import QApplication, QWidget
 from src.core.analysis.file_manager import compute_dir_signature
 from src.gui.controllers.external_resync import ACTION_ANALYZE_FULL, plan_external_resync
 from src.gui.main_window import MainWindow
-from src.gui.table.table_drag import (
-    start_table_file_drag,
-)
+from src.gui.table.table_drag import TableDragController, start_table_file_drag
 from src.gui.table.video_table_view import VideoTableView
 from src.service.cache import DEFAULT_CACHE_REGISTRY, TableCache
 from tests._factories import make_eval, make_video
@@ -525,6 +523,104 @@ class TestTableExternalDrag(GuiTestCase):
             plan_external_resync(saved, compute_dir_signature(work.name), include_keyframe=True),
             ACTION_ANALYZE_FULL,
         )
+
+
+class TableDragControllerTests(GuiTestCase):
+    """끌기 상태 컨트롤러가 누름 보류, 거리 초과 드래그, 드래그 허용 여부를 실제 뷰로 검증"""
+
+    def _make_view(
+        self,
+        tmp: str,
+        names: tuple[str, ...],
+        can_start_drag_provider: Callable[[], bool] | None = None,
+    ) -> VideoTableView:
+        for name in names:
+            with open(os.path.join(tmp, name), "wb") as f:
+                f.write(b"video")
+        view = VideoTableView(root_dir_provider=lambda: tmp, can_start_drag_provider=can_start_drag_provider)
+        self.addCleanup(view.close)
+        view.resize(600, 300)
+        view.table_model.set_data_source(
+            [make_eval(make_video(filename=name)) for name in names], root_dir=tmp
+        )
+        view.show()
+        QApplication.processEvents()
+        return view
+
+    def test_mouse_press_keeps_multi_selection_until_release_selects_one_row(self) -> None:
+        """누름에서는 다중 선택을 유지하고, 끌지 않고 놓으면 그 행만 선택되는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            view = self._make_view(tmp, ("one.mp4", "two.mp4"))
+            view.selectAll()
+            row0 = view.visualRect(view.group_model.index(0, 0)).center()
+            drag = TableDragController(view, None, view.start_external_drag)
+
+            right_press = _mouse_event(
+                QEvent.Type.MouseButtonPress,
+                row0,
+                button=Qt.MouseButton.RightButton,
+                buttons=Qt.MouseButton.RightButton,
+            )
+            self.assertFalse(drag.handle_mouse_press(right_press, view.indexAt(row0)))
+
+            self.assertTrue(
+                drag.handle_mouse_press(_mouse_event(QEvent.Type.MouseButtonPress, row0), view.indexAt(row0))
+            )
+            self.assertEqual(view.get_selected_filenames(), {"one.mp4", "two.mp4"})
+
+            right_release = _mouse_event(
+                QEvent.Type.MouseButtonRelease,
+                row0,
+                button=Qt.MouseButton.RightButton,
+                buttons=Qt.MouseButton.NoButton,
+            )
+            self.assertFalse(drag.handle_mouse_release(right_release))
+
+            self.assertTrue(
+                drag.handle_mouse_press(_mouse_event(QEvent.Type.MouseButtonPress, row0), view.indexAt(row0))
+            )
+            self.assertTrue(
+                drag.handle_mouse_release(
+                    _mouse_event(QEvent.Type.MouseButtonRelease, row0, buttons=Qt.MouseButton.NoButton)
+                )
+            )
+            self.assertEqual(view.get_selected_filenames(), {"one.mp4"})
+
+    def test_mouse_move_past_threshold_starts_drag_and_clears_the_candidate(self) -> None:
+        """시작 거리를 넘겨 끌면 드래그가 시작되고 보류 상태가 비워지는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            view = self._make_view(tmp, ("one.mp4",))
+            row0 = view.visualRect(view.group_model.index(0, 0)).center()
+            drag = TableDragController(view, None, view.start_external_drag)
+            drag.handle_mouse_press(_mouse_event(QEvent.Type.MouseButtonPress, row0), view.indexAt(row0))
+
+            with _capture_drag_exec() as captured:
+                self.assertTrue(
+                    drag.handle_mouse_move(
+                        _mouse_event(
+                            QEvent.Type.MouseMove,
+                            row0 + QPoint(QApplication.startDragDistance() + 8, 0),
+                        )
+                    )
+                )
+            self.assertEqual(len(captured), 1)
+
+            self.assertFalse(
+                drag.handle_mouse_release(
+                    _mouse_event(QEvent.Type.MouseButtonRelease, row0, buttons=Qt.MouseButton.NoButton)
+                )
+            )
+            self.assertEqual(view.get_selected_filenames(), {"one.mp4"})
+
+    def test_view_with_blocked_provider_does_not_start_external_drag(self) -> None:
+        """드래그 허용 제공자가 거짓이면 파일 드래그를 시작하지 않는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            view = self._make_view(tmp, ("one.mp4",), can_start_drag_provider=lambda: False)
+            view.selectAll()
+
+            with _capture_drag_exec() as captured:
+                self.assertEqual(view.start_external_drag(), [])
+            self.assertEqual(captured, [])
 
 
 if __name__ == "__main__":

@@ -198,6 +198,28 @@ class EvaluationPathIndex:
         return self._by_path.get(os.path.normcase(os.path.normpath(path)))
 
 
+class EvaluationPathLookup:
+    """같은 평가 목록을 반복 조회할 때 만든 경로 색인을 재사용하는 조회기
+
+    - 작업 폴더 문자열이나 평가 목록 객체가 바뀌면 색인을 다시 만듦
+    """
+
+    __slots__ = ("_evals", "_index", "_root")
+
+    def __init__(self) -> None:
+        self._root: str = ""
+        self._evals: Sequence[VideoEvaluation] | None = None
+        self._index: EvaluationPathIndex | None = None
+
+    def find(self, root_dir: str, evals: Sequence[VideoEvaluation], path: str) -> VideoEvaluation | None:
+        """경로가 가리키는 평가 결과. 목록이 바뀌면 색인을 새로 만든 뒤 조회"""
+        index = self._index
+        if index is None or self._root != root_dir or self._evals is not evals:
+            index = EvaluationPathIndex(root_dir, evals)
+            self._root, self._evals, self._index = root_dir, evals, index
+        return index.find(path)
+
+
 def evaluation_at_path(
     root_dir: str,
     evals: Sequence[VideoEvaluation],

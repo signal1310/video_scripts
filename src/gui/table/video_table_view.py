@@ -4,11 +4,9 @@ from collections.abc import Callable, Iterable
 from typing import ClassVar
 
 from PyQt6.QtCore import (
-    QEvent,
     QItemSelection,
     QItemSelectionModel,
     QModelIndex,
-    QObject,
     QPoint,
     Qt,
     QTimer,
@@ -23,7 +21,6 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import (
     QAbstractItemView,
-    QApplication,
     QHeaderView,
     QTableView,
     QWidget,
@@ -51,7 +48,7 @@ from src.gui.table.filter_header_view import FilterHeaderView
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.reanalysis_blur_delegate import install_table_delegates
 from src.gui.table.table_actions import (
-    EvaluationPathIndex,
+    EvaluationPathLookup,
     confirm_bulk_play,
     copy_lines_to_clipboard,
     count_missing_video_files,
@@ -66,10 +63,7 @@ from src.gui.table.table_context_menu import (
     show_header_context_menu,
     show_row_context_menu,
 )
-from src.gui.table.table_drag import (
-    collect_draggable_file_paths,
-    start_table_file_drag,
-)
+from src.gui.table.table_drag import TableDragController
 from src.gui.table.table_empty_overlay import TableEmptyOverlay
 from src.gui.table.table_grouping import (
     GroupHeaderDelegate,
@@ -133,9 +127,7 @@ class VideoTableView(QTableView):
         super().__init__(parent)
         self._root_dir_provider = root_dir_provider
         self._exceptions_provider = exceptions_provider
-        self._can_start_drag_provider = can_start_drag_provider
-        self._drag_start_pos: QPoint | None = None
-        self._pending_single_select_index: QModelIndex | None = None
+        self._drag = TableDragController(self, can_start_drag_provider, self.start_external_drag)
         self._selection_history: list[frozenset[str]] = []
         self._selection_redo_history: list[frozenset[str]] = []
         self._last_recorded_selection: frozenset[str] = frozenset()
@@ -143,10 +135,8 @@ class VideoTableView(QTableView):
         self._pending_restore = PendingSelectionRestore(self)
         # - 기본 Return 재생은 이 위젯이 직접 처리하고, 다른 키로 바뀌면 QAction 단축키가 맡음
         self._play_shortcut: str = DEFAULT_SHORTCUTS["classify.play_selected"]
-        # - 경로로 평가 결과를 찾는 색인. 표 목록이나 작업 폴더가 바뀌면 다시 만듦
-        self._eval_path_root: str = ""
-        self._eval_path_evals: list[VideoEvaluation] | None = None
-        self._eval_path_index: EvaluationPathIndex | None = None
+        # - 경로로 평가 결과를 찾는 조회기. 표 목록이나 작업 폴더가 바뀌면 색인을 다시 만듦
+        self._path_lookup = EvaluationPathLookup()
 
         self.table_model = VideoTableModel(self)
         self.proxy_model = VideoSortFilterProxyModel(self)
@@ -238,12 +228,7 @@ class VideoTableView(QTableView):
 
     def _init_overlays(self) -> None:
         self._overlays = TableOverlays(self, self.filter_header.viewport())
-        vp = self.viewport()
-        if vp is not None:
-            vp.installEventFilter(self)
-        header_vp = self.filter_header.viewport()
-        if header_vp is not None:
-            header_vp.installEventFilter(self)
+        self._overlays.viewport_resized.connect(self.fit_name_column_to_contents)
         empty = self._overlays.empty
         empty.analyze_fast_requested.connect(self.analyze_fast_requested.emit)
         empty.analyze_full_requested.connect(self.analyze_full_requested.emit)
@@ -275,31 +260,16 @@ class VideoTableView(QTableView):
 
     def set_empty_analyze_mode(self, mode: str) -> None:
         """빈 데이터 안내 스플릿 버튼의 스캔 모드를 동기화"""
-        self.empty_overlay.set_analyze_mode(mode)
+        self._overlays.set_analyze_mode(mode)
 
     def set_empty_action_enabled(self, enabled: bool) -> None:
         """빈 상태 오버레이 내 유도 액션 버튼 활성화 여부 설정"""
-        self.empty_overlay.set_actions_enabled(enabled)
+        self._overlays.set_actions_enabled(enabled)
 
     def showEvent(self, event: QShowEvent | None) -> None:
         """최초 표시 시 뷰포트 실제 크기에 맞춰 빈 상태 오버레이 영역을 동기화"""
         super().showEvent(event)
         self._sync_empty_overlay_geometry()
-
-    def eventFilter(self, a0: QObject | None, a1: QEvent | None) -> bool:
-        """뷰포트 이동, 리사이즈, 표시 시 빈 상태 오버레이와 경계 페이드, 이름 열 너비를 동기화"""
-        if a1 is not None and a1.type() in (
-            QEvent.Type.Resize,
-            QEvent.Type.Move,
-            QEvent.Type.Show,
-        ):
-            if a0 is self.viewport():
-                self._sync_empty_overlay_geometry()
-                if a1.type() == QEvent.Type.Resize:
-                    self.fit_name_column_to_contents()
-            elif a0 is self.filter_header.viewport():
-                self._sync_empty_overlay_geometry()
-        return super().eventFilter(a0, a1)
 
     def resizeEvent(self, event: QResizeEvent | None) -> None:
         """뷰포트 크기 변경 시 빈 상태 오버레이와 이름 열 여백 채우기 너비 동기화"""
@@ -449,6 +419,15 @@ class VideoTableView(QTableView):
             self._programmatic_col_resize = False
         self._apply_column_widths()
         self.fit_name_column_to_contents(force=True)
+
+    def has_user_resized_columns(self) -> bool:
+        """사용자가 직접 조절했거나 저장값을 복원한 열이 있는지(이름 열 포함)"""
+        return self._user_resized_name_col or bool(self._user_resized_cols)
+
+    def clear_user_resize_flags(self) -> None:
+        """사용자 조절 표시를 모두 지움(열 폭 자체는 그대로 둠)"""
+        self._user_resized_name_col = False
+        self._user_resized_cols.clear()
 
     def sync_name_column_user_resize_from_current(self) -> None:
         """저장된 헤더 상태 복원 직후 이름 열의 창 너비 자동 채움 상태를 복구"""
@@ -645,12 +624,7 @@ class VideoTableView(QTableView):
 
     def evaluation_at_path(self, path: str) -> VideoEvaluation | None:
         """절대 경로가 가리키는 영상의 평가 결과, 목록과 작업 폴더가 같으면 만든 색인을 재사용"""
-        root_dir, evals = self._resolve_root_dir(), self.table_model.evaluations
-        index = self._eval_path_index
-        if index is None or self._eval_path_root != root_dir or self._eval_path_evals is not evals:
-            index = EvaluationPathIndex(root_dir, evals)
-            self._eval_path_root, self._eval_path_evals, self._eval_path_index = root_dir, evals, index
-        return index.find(path)
+        return self._path_lookup.find(self._resolve_root_dir(), self.table_model.evaluations, path)
 
     def set_current_row(self, row: int) -> None:
         """선택 범위는 그대로 두고 포커스 행만 옮김"""
@@ -846,8 +820,8 @@ class VideoTableView(QTableView):
     def scrollContentsBy(self, dx: int, dy: int) -> None:
         """가로, 세로 스크롤 시 뷰포트 이동분을 상쇄해 빈 상태 오버레이를 중앙 영역에 고정"""
         super().scrollContentsBy(dx, dy)
-        if hasattr(self, "empty_overlay") and self.empty_overlay.isVisible():
-            self._sync_empty_overlay_geometry()
+        if hasattr(self, "_overlays"):
+            self._overlays.sync_on_scroll()
 
     def updateGeometries(self) -> None:
         """테이블 지오메트리 재계산 후 미세 픽셀 스크롤 단위와 빈 상태 오버레이 위치를 동기화"""
@@ -871,24 +845,19 @@ class VideoTableView(QTableView):
 
     def start_external_drag(self) -> list[str]:
         """선택된 영상들의 실존 파일 경로로 외부 드래그를 시작하고 전달한 경로 목록 반환"""
-        if self._can_start_drag_provider is not None and not self._can_start_drag_provider():
-            return []
         root_dir = self._resolve_root_dir()
-        if not root_dir:
+        if not root_dir or not self._drag.can_start():
             return []
         selected = self.get_selected_evaluations()
-        paths = collect_draggable_file_paths(root_dir, selected)
         self._notify_missing(root_dir, selected)
-        if not paths:
-            return []
-        start_table_file_drag(self, paths)
-        self.external_drag_finished.emit(paths)
+        paths = self._drag.start_external_drag(root_dir, selected)
+        if paths:
+            self.external_drag_finished.emit(paths)
         return paths
 
     def mousePressEvent(self, event: QMouseEvent | None) -> None:
         """빈 영역 좌클릭 시 선택 해제, 행 좌클릭 시 외부 드래그 후보 기록"""
-        self._drag_start_pos = None
-        self._pending_single_select_index = None
+        self._drag.reset()
         if event is not None and event.button() == Qt.MouseButton.LeftButton:
             self.top_restore.note_user_scroll()
             idx = self.indexAt(event.pos())
@@ -900,64 +869,19 @@ class VideoTableView(QTableView):
                 # - 그룹 머리글 행은 영상 행이 아니라 선택, 드래그 후보로 쓰지 않음
                 event.accept()
                 return
-            sel_model = self.selectionModel()
-            if event.modifiers() == Qt.KeyboardModifier.NoModifier and sel_model is not None:
-                if sel_model.isSelected(idx):
-                    self._drag_start_pos = event.pos()
-                    self._pending_single_select_index = idx
-                else:
-                    sel_model.setCurrentIndex(
-                        idx,
-                        QItemSelectionModel.SelectionFlag.ClearAndSelect
-                        | QItemSelectionModel.SelectionFlag.Rows,
-                    )
-                    self._drag_start_pos = event.pos()
-                self.setFocus()
-                event.accept()
+            if self._drag.handle_mouse_press(event, idx):
                 return
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event: QMouseEvent | None) -> None:
         """외부 드래그 후보 상태에서 시작 거리 이상 끌면 외부 파일 드래그 시작"""
-        if (
-            event is not None
-            and self._drag_start_pos is not None
-            and (event.buttons() & Qt.MouseButton.LeftButton)
-        ):
-            if (event.pos() - self._drag_start_pos).manhattanLength() >= QApplication.startDragDistance():
-                self._drag_start_pos = None
-                self._pending_single_select_index = None
-                self.start_external_drag()
-                self.setState(QAbstractItemView.State.NoState)
-            event.accept()
+        if event is not None and self._drag.handle_mouse_move(event):
             return
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event: QMouseEvent | None) -> None:
         """선택된 행을 끌지 않고 바로 놓았을 때 해당 행 단일 선택으로 전환"""
-        pending_idx = self._pending_single_select_index
-        was_drag_candidate = self._drag_start_pos is not None
-        self._drag_start_pos = None
-        self._pending_single_select_index = None
-        if (
-            event is not None
-            and event.button() == Qt.MouseButton.LeftButton
-            and pending_idx is not None
-            and pending_idx.isValid()
-        ):
-            sel_model = self.selectionModel()
-            if sel_model is not None:
-                sel_model.setCurrentIndex(
-                    pending_idx,
-                    QItemSelectionModel.SelectionFlag.ClearAndSelect
-                    | QItemSelectionModel.SelectionFlag.Rows,
-                )
-            self.setState(QAbstractItemView.State.NoState)
-            event.accept()
-            return
-        if event is not None and event.button() == Qt.MouseButton.LeftButton and was_drag_candidate:
-            self.setState(QAbstractItemView.State.NoState)
-            event.accept()
+        if event is not None and self._drag.handle_mouse_release(event):
             return
         super().mouseReleaseEvent(event)
 

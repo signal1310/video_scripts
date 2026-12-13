@@ -7,13 +7,14 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QPoint, Qt
+from PyQt6.QtCore import QEvent, QPoint, Qt
 from PyQt6.QtWidgets import QApplication
 
 from src.core.smart_action import SmartAction
 from src.gui.table import video_table_view as module
-from src.gui.table.table_actions import MSG_MISSING_REFRESH
+from src.gui.table.table_actions import MSG_MISSING_REFRESH, EvaluationPathLookup
 from src.gui.table.table_model import VideoTableModel
+from src.gui.table.table_overlay_layout import TableOverlays
 from src.gui.table.video_table_view import VideoTableView
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import GuiTestCase
@@ -180,6 +181,79 @@ class VideoTableViewActionTests(GuiTestCase):
         self.assertIsNotNone(self.view.redo_selection_restore())
         self.assertTrue(self.view.can_restore_selection)
         self.assertFalse(self.view.can_redo_selection)
+    def test_user_resize_flags_report_and_clear_columns_and_name(self) -> None:
+        """사용자 조절 표시가 복원 표시와 이름 열 조절을 반영하고 지우기로 모두 사라지는지 검증"""
+        self.assertFalse(self.view.has_user_resized_columns())
+
+        self.view.keep_restored_column_widths()
+        self.assertTrue(self.view.has_user_resized_columns())
+        self.view.clear_user_resize_flags()
+        self.assertFalse(self.view.has_user_resized_columns())
+
+        self.view.filter_header.sectionResized.emit(VideoTableModel.COL_NAME, 100, 180)
+        self.assertTrue(self.view.has_user_resized_columns())
+        self.view.clear_user_resize_flags()
+        self.assertFalse(self.view.has_user_resized_columns())
+
+    def test_evaluation_path_lookup_rebuilds_when_the_list_or_root_changes(self) -> None:
+        """경로 조회기가 목록이나 작업 폴더가 바뀌면 색인을 다시 만드는지 검증"""
+        with tempfile.TemporaryDirectory() as root_a, tempfile.TemporaryDirectory() as root_b:
+            ev_a = make_eval(make_video(filename="a.mp4"))
+            ev_b = make_eval(make_video(filename="b.mp4"))
+            lookup = EvaluationPathLookup()
+
+            self.assertIs(lookup.find(root_a, [ev_a], os.path.join(root_a, "a.mp4")), ev_a)
+            self.assertIsNone(lookup.find(root_b, [ev_a], os.path.join(root_a, "a.mp4")))
+            self.assertIsNone(lookup.find(root_b, [ev_b], os.path.join(root_b, "a.mp4")))
+            self.assertIs(lookup.find(root_b, [ev_b], os.path.join(root_b, "b.mp4")), ev_b)
+
+    def test_overlays_emit_viewport_resized_only_for_viewport_resize_events(self) -> None:
+        """오버레이가 뷰포트 리사이즈에서만 신호를 내고 이벤트를 소비하지 않는지 검증"""
+        overlays = TableOverlays(self.view, self.view.filter_header.viewport())
+        self.addCleanup(overlays.deleteLater)
+        emitted: list[int] = []
+        overlays.viewport_resized.connect(lambda: emitted.append(1))
+        vp = self.view.viewport()
+        assert vp is not None
+        header_vp = self.view.filter_header.viewport()
+        assert header_vp is not None
+
+        self.assertFalse(overlays.eventFilter(vp, QEvent(QEvent.Type.Move)))
+        self.assertFalse(overlays.eventFilter(header_vp, QEvent(QEvent.Type.Resize)))
+        self.assertEqual(emitted, [])
+
+        self.assertFalse(overlays.eventFilter(vp, QEvent(QEvent.Type.Resize)))
+        self.assertEqual(emitted, [1])
+        self.assertFalse(overlays.eventFilter(vp, QEvent(QEvent.Type.Show)))
+        self.assertEqual(emitted, [1])
+
+    def test_overlays_follow_scrollbar_changes_and_empty_overlay_visibility(self) -> None:
+        """스크롤바 신호가 페이드 갱신으로 이어지고 빈 상태일 때만 스크롤 동기화를 하는지 검증"""
+        overlays = TableOverlays(self.view, self.view.filter_header.viewport())
+        self.addCleanup(overlays.deleteLater)
+        hbar = self.view.horizontalScrollBar()
+        assert hbar is not None
+
+        with mock.patch.object(overlays, "sync_edge_fades") as sync_fades:
+            hbar.setRange(0, 10)
+            hbar.setValue(3)
+        self.assertTrue(sync_fades.called)
+
+        overlays.empty.hide()
+        with mock.patch.object(overlays, "sync_geometry") as sync_geometry:
+            overlays.sync_on_scroll()
+            sync_geometry.assert_not_called()
+            overlays.empty.show()
+            overlays.sync_on_scroll()
+        sync_geometry.assert_called_once()
+
+    def test_empty_overlay_mode_and_action_state_follow_view_helpers(self) -> None:
+        """빈 상태 안내의 분석 모드와 액션 활성화가 뷰 도우미를 거쳐 반영되는지 검증"""
+        self.view.set_empty_analyze_mode("full")
+        self.assertEqual(self.view.empty_overlay.btn_analyze.current_mode, "full")
+        self.view.set_empty_action_enabled(False)
+        self.assertFalse(self.view.empty_overlay.btn_action.isEnabled())
+
     def test_header_click_sorts_by_encode_state_and_shows_the_indicator(self) -> None:
         """인코딩 상태 머리글 클릭이 그 열 정렬을 켜고 정렬 화살표를 보이는지 검증"""
         self.view.table_model.set_data_source(

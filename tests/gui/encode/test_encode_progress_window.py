@@ -19,7 +19,7 @@ from src.core.encode.encode_batch_book import EncodeBatchBook
 from src.core.encode.encode_discard_detail import STAGE_EARLY_STOP
 from src.core.encode.encode_impact import summarize_encode_impact
 from src.core.encode.encode_progress import ProgressSample
-from src.core.encode.encode_progress_estimate import VideoWork, work_fraction, work_plan_by_path
+from src.core.encode.encode_progress_estimate import VideoWork, work_plan_by_path
 from src.core.encode.encode_progress_values import DiscardRow, ResultRow
 from src.core.encode.encode_state import EncodeState
 from src.core.encode.encode_summary import brief_values, target_line
@@ -266,7 +266,7 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertEqual(window._show_table_btn.toolTip(), SHOW_IN_TABLE_TIP)
         window._show_table_btn.click()
         self.assertEqual(requested, [True])
-        window._on_batch_finished(None)
+        self.controller.batch_finished.emit(object())
         self.assertFalse(window._show_table_btn.isEnabled())
 
     def test_table_button_sits_between_the_capsule_and_the_collapse_button(self) -> None:
@@ -340,19 +340,81 @@ class EncodeProgressWindowTests(unittest.TestCase):
         names = [b.accessibleName() for b in self.window._results.action_buttons(0)]
         self.assertIn(EXPAND_ACCESSIBLE_NAME, names)
 
-    def test_batch_info_carries_the_worker_count(self) -> None:
-        """배치 정보의 동시 실행 슬롯 수와 정밀 결정 시간 예산이 남은 시간 추정기까지 전달됨"""
-        self.assertEqual(_info().workers, 1)
-        info = BatchInfo(
-            total=1, single_panel=False, encoder_label="HEVC NVENC", workers=3, tune_budget_sec=240.0
-        )
-        self.window.start_batch(self.jobs, info)
-        self.assertEqual(self.window._estimator._workers, 3)
-        self.assertEqual(self.window._estimator._tune_budget_sec, 240.0)
+    def test_batch_info_workers_and_tune_budget_reach_the_remaining_estimate(self) -> None:
+        """배치 정보의 동시 실행 슬롯 수는 전체 남은 시간을 슬롯 수로 나누고, 정밀 결정 시간 예산은 남은 정밀 결정 시간을 제한함
 
-    def test_work_rows_lifts_only_normal_completions_to_planned_duration(self) -> None:
-        """정상 완료와 교체 대기만 계획 길이로 올리고, 폐기와 실패는 도달한 위치를 그대로 둠"""
-        names = [_NAME, "b.mp4", "c.mp4", "d.mp4"]
+        - 60초 영상 여덟 중 하나만 20초까지 1배속으로 진행: 남은 작업 460초를 슬롯 1이면 그대로, 슬롯 4면 1/4인 115초로 셈
+        - 정밀 결정 중인 영상은 예산 40초에서 20초를 썼으므로 남은 정밀 결정 20초, 예산 120초면 25초
+        """
+        self.assertEqual(_info().workers, 1)
+        names = [_NAME, "b.mp4", "c.mp4", "d.mp4", "e.mp4", "f.mp4", "g.mp4", "h.mp4"]
+        jobs = jobs_from_evaluations([make_eval(video=make_video(filename=name)) for name in names], self.root)
+        self.jobs = {job.source_path: job for job in jobs}
+        paths = list(self.jobs)
+        self.assertEqual(self._remaining_after_first_of_eight(paths, workers=1), "남은 시간 07:40")
+        self.assertEqual(self._remaining_after_first_of_eight(paths, workers=4), "남은 시간 01:55")
+        self.assertIn("tune_left=20.000", self._last_remaining_line(40.0))
+        self.assertIn("tune_left=25.000", self._last_remaining_line(120.0))
+
+    def _remaining_after_first_of_eight(self, paths: list[str], *, workers: int) -> str:
+        """영상 여덟 배치에서 첫 영상만 60초 중 20초까지 1배속으로 진행된 시점의 남은 시간 문구"""
+        self.book.start(paths)
+        self.window.start_batch(
+            self.jobs,
+            BatchInfo(total=len(paths), single_panel=False, encoder_label="HEVC NVENC", workers=workers),
+        )
+        self.book.apply(paths[0], EncodeState.RUNNING)
+        self.controller.event_received.emit(EncodeEvent(EVENT_STATE, 1, paths[0], state=EncodeState.RUNNING))
+        self._feed_progress(paths[0], 10.0, 10.0)
+        self._feed_progress(paths[0], 20.0, 20.0)
+        return self.window._remaining.text()
+
+    def _last_remaining_line(self, tune_budget_sec: float) -> str:
+        """첫 영상이 돌고 둘째 영상이 정밀 결정 중일 때 남은 시간 추적 줄의 마지막 기록"""
+        paths = list(self.jobs)
+        self.jobs = {
+            path: dataclasses.replace(job, precise_tune=path == paths[1]) for path, job in self.jobs.items()
+        }
+        self.book.start(paths)
+        self.window.start_batch(
+            self.jobs,
+            BatchInfo(
+                total=len(paths), single_panel=False, encoder_label="HEVC NVENC", tune_budget_sec=tune_budget_sec
+            ),
+        )
+        self.book.apply(paths[0], EncodeState.RUNNING)
+        self.controller.event_received.emit(EncodeEvent(EVENT_STATE, 1, paths[0], state=EncodeState.RUNNING))
+        with mock.patch.object(self.window, "_now", return_value=0.0):
+            self.controller.event_received.emit(
+                EncodeEvent(
+                    EVENT_PHASE,
+                    1,
+                    paths[1],
+                    phase=TuningPhase(
+                        stage=PHASE_SAMPLING,
+                        sample_pass=1,
+                        sample_total=2,
+                        segment_done=1,
+                        segment_total=5,
+                    ),
+                )
+            )
+        with self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG") as captured:
+            self._feed_progress(paths[0], 10.0, 10.0)
+            self._feed_progress(paths[0], 20.0, 20.0)
+        lines = [record.getMessage() for record in captured.records if "stage=remaining" in record.getMessage()]
+        self.assertTrue(lines)
+        return lines[-1]
+
+    def test_only_normal_completions_lift_to_planned_duration(self) -> None:
+        """완료와 교체 대기만 계획 길이를 처리한 것으로 올리고, 폐기와 실패는 도달한 위치를 그대로 둠
+
+        - 60초 영상 다섯이 10초씩 진행한 뒤 완료, 교체 대기, 폐기, 실패가 되고 하나는 계속 돎
+        - 전체 막대는 끝난 넷을 작업량 전체로 세고 도는 하나만 10초로 세어 83%
+        - 남은 시간은 완료 둘만 60초를 처리한 것으로 센 작업 속도를 써서 약 7초. 완료를 10초로 두면
+          작업 속도 표본이 늘지 않아 정보 없음, 폐기와 실패를 60초로 올리면 약 4초가 됨
+        """
+        names = [_NAME, "b.mp4", "c.mp4", "d.mp4", "e.mp4"]
         jobs = jobs_from_evaluations([make_eval(video=make_video(filename=n)) for n in names], self.root)
         paths = [job.source_path for job in jobs]
         self.book.start(paths)
@@ -361,19 +423,24 @@ class EncodeProgressWindowTests(unittest.TestCase):
             BatchInfo(total=len(jobs), single_panel=False, encoder_label="HEVC NVENC"),
         )
         for path in paths:
-            self.window._last_positions[path] = 15.0
+            self.book.apply(path, EncodeState.RUNNING)
+            self.controller.event_received.emit(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.RUNNING))
+        for path in paths:
+            self._feed_progress(path, 10.0, 10.0)
         self.book.apply(paths[0], EncodeState.DONE)
         self.book.apply(paths[1], EncodeState.REPLACE_PENDING)
         self.book.apply(paths[2], EncodeState.DISCARDED, EARLY_STOP_REASON)
         self.book.apply(paths[3], EncodeState.FAILED, "오류")
-        row_paths, row_finished, row_positions = self.window._work_rows()
-        self.assertEqual(row_paths, paths)
-        self.assertEqual(row_finished, [True, True, True, True])
-        planned = self.window._plans[paths[0]][1]
-        self.assertEqual(row_positions, [planned, planned, 15.0, 15.0])
+        with mock.patch.object(self.window, "_now", return_value=30.0):
+            self.window._refresh_all()
+        self.assertEqual(self.window._percent.text(), "83%")
+        self.assertEqual(self.window._remaining.text(), "남은 시간 00:07")
 
     def test_item_cancelled_before_progress_leaves_the_remaining_work(self) -> None:
-        """진행 이벤트 전(정밀 결정 등)에 개별 중지로 대기로 돌아간 영상도 남은 작업에서 빠짐"""
+        """진행 이벤트 전(정밀 결정 등)에 개별 중지로 대기로 돌아간 영상도 남은 작업에서 빠짐
+
+        - 첫 영상이 60초 중 30초를 처리했을 때 둘이 남아 있으면 25%, 대기로 돌아간 영상이 빠지면 50%
+        """
         names = [_NAME, "b.mp4"]
         jobs = jobs_from_evaluations([make_eval(video=make_video(filename=n)) for n in names], self.root)
         a_path, b_path = jobs[0].source_path, jobs[1].source_path
@@ -383,12 +450,16 @@ class EncodeProgressWindowTests(unittest.TestCase):
             BatchInfo(total=2, single_panel=False, encoder_label="HEVC NVENC"),
         )
         self.book.apply(a_path, EncodeState.RUNNING)
+        self.controller.event_received.emit(EncodeEvent(EVENT_STATE, 1, a_path, state=EncodeState.RUNNING))
         self.book.apply(b_path, EncodeState.RUNNING)
-        self.window._on_state(b_path, EncodeState.RUNNING)
+        self.controller.event_received.emit(EncodeEvent(EVENT_STATE, 1, b_path, state=EncodeState.RUNNING))
+        self._feed_progress(a_path, 10.0, 30.0)
+        self.assertEqual(self.window._percent.text(), "25%")
         self.book.apply(b_path, EncodeState.PENDING)
-        self.window._on_state(b_path, EncodeState.PENDING)
-        row_paths, _, _ = self.window._work_rows()
-        self.assertEqual(row_paths, [a_path])
+        self.controller.event_received.emit(EncodeEvent(EVENT_STATE, 1, b_path, state=EncodeState.PENDING))
+        with mock.patch.object(self.window, "_now", return_value=10.0):
+            self.window._refresh_all()
+        self.assertEqual(self.window._percent.text(), "50%")
 
     def test_overall_remaining_uses_running_progress_so_it_shrinks_as_the_encode_advances(self) -> None:
         """완료 항목이 없어도 진행 중 영상의 최근 속도로 전체 남은 시간을 추정하고, 진행이 늘면 남은 시간이 줄어듦"""
@@ -544,7 +615,11 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertEqual(self.window._percent.text(), "100%")
 
     def test_overall_bar_moves_by_work_share_not_by_length(self) -> None:
-        """1311초 저해상도 영상과 25초 4K 영상의 막대는 길이 비율이 아니라 작업량 비율을 따름"""
+        """1311초 저해상도 영상과 25초 4K 영상의 막대는 길이 비율이 아니라 작업량 비율을 따르고, 완료 항목은 작업량 전체로 셈
+
+        - 짧은 영상을 10초까지만 처리해 막대를 10%로 둔 뒤 완료가 되면 작업량 비율 26%로 올라감
+        - 길이 비율(25/1336)로 세면 2% 아래
+        """
         names = ("short_4k.mp4", "long_phone.mp4")
         specs = ({"width": 3840, "height": 2160, "duration": 25.0}, {"width": 508, "height": 900, "duration": 1311.0})
         evaluations = [make_eval(video=make_video(filename=name, **spec)) for name, spec in zip(names, specs, strict=True)]
@@ -555,9 +630,6 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.jobs = {job.source_path: job for job in jobs}
         self.book.start(list(self.jobs))
         self.window.start_batch(self.jobs, BatchInfo(total=2, single_panel=False, encoder_label="HEVC NVENC"))
-        self.window._last_positions[jobs[0].source_path] = 25.0
-        self.book.apply(jobs[0].source_path, EncodeState.DONE)
-        self.window._refresh_all()
         plans = work_plan_by_path(
             {
                 path: VideoWork(
@@ -569,10 +641,17 @@ class EncodeProgressWindowTests(unittest.TestCase):
                 for path, job in self.jobs.items()
             }
         )
-        fraction = work_fraction([plans[path] for path in self.jobs], [True, False], [0.0, 0.0])
-        assert fraction is not None
-        self.assertEqual(self.window._percent.text(), f"{round(fraction * 100)}%")
-        self.assertGreater(fraction, 0.2)
+        short_work, long_work = (plans[path][0] for path in self.jobs)
+        finished_share = short_work / (short_work + long_work)
+        short_path = jobs[0].source_path
+        self.book.apply(short_path, EncodeState.RUNNING)
+        self.controller.event_received.emit(EncodeEvent(EVENT_STATE, 1, short_path, state=EncodeState.RUNNING))
+        self._feed_progress(short_path, 10.0, 10.0)
+        self.assertLess(self.window._overall_bar.value(), round(finished_share * PROGRESS_STEPS))
+        self.book.apply(short_path, EncodeState.DONE)
+        self.window._refresh_all()
+        self.assertEqual(self.window._percent.text(), f"{round(finished_share * 100)}%")
+        self.assertGreater(finished_share, 0.2)
         self.assertLess(25.0 / 1336.0, 0.05)
 
     def _resumed_four_item_batch(self) -> list[str]:
@@ -732,9 +811,11 @@ class EncodeProgressWindowTests(unittest.TestCase):
     def test_idle_notice_shows_only_while_no_card_is_running(self) -> None:
         """진행 중인 카드가 없을 때만 빈 상태 안내를 보이고, 카드가 생기면 숨김"""
         self.assertFalse(self.window._idle.isHidden())
-        self.window._on_state(self.job_path, EncodeState.RUNNING)
+        self.book.apply(self.job_path, EncodeState.RUNNING)
+        self.controller.event_received.emit(EncodeEvent(EVENT_STATE, 1, self.job_path, state=EncodeState.RUNNING))
         self.assertTrue(self.window._idle.isHidden())
-        self.window._on_state(self.job_path, EncodeState.DONE)
+        self.book.apply(self.job_path, EncodeState.DONE)
+        self.controller.event_received.emit(EncodeEvent(EVENT_STATE, 1, self.job_path, state=EncodeState.DONE))
         self.assertFalse(self.window._idle.isHidden())
 
     def _confirm(self, _parent: QWidget, text: str) -> bool:
@@ -853,14 +934,15 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertEqual(card._values[9].text(), "26.6 (기준 22.0)")
 
     def test_main_phase_event_updates_the_card_graph_max_line(self) -> None:
-        """정밀 결정이 원본 해상도를 채택해 상한이 바뀌면 본 인코딩 단계 이벤트로 그래프 최대 기준선을 고침"""
+        """정밀 결정이 원본 해상도를 채택해 상한이 바뀌면 본 인코딩 단계 이벤트로 그래프 최대 기준선을 고침
+
+        - 배치 계획의 최대 비트레이트가 5400이면 그래프는 그 값을 먼저 보이고,
+          본 인코딩 단계 이벤트가 3000을 알리면 기준선을 그 값으로 바꿈
+        """
+        self.jobs = {self.job_path: dataclasses.replace(self.jobs[self.job_path], maxrate_kbps=5400)}
+        self.window.start_batch(self.jobs, _info())
         self._start_running()
         card = self.window._cards[self.job_path]
-        self.window._jobs[self.job_path] = dataclasses.replace(
-            self.window._jobs[self.job_path], maxrate_kbps=5400
-        )
-        self.window._maxrates[self.job_path] = 5400
-        self.window._refresh_card_graph(self.job_path, card, 0.0)
         self.assertIn("최대 5400kbps", [entry.text for entry in card._legend.entries()])
         self.controller.event_received.emit(
             EncodeEvent(
@@ -1392,7 +1474,8 @@ class EncodeProgressWindowTests(unittest.TestCase):
         )
         self.addCleanup(window.deleteLater)
         window.start_batch(self.jobs, _info())
-        window._on_state(self.job_path, EncodeState.RUNNING)
+        self.book.apply(self.job_path, EncodeState.RUNNING)
+        self.controller.event_received.emit(EncodeEvent(EVENT_STATE, 1, self.job_path, state=EncodeState.RUNNING))
         window._view_switch.setCurrentIndex(1)
         QApplication.sendEvent(
             window,
@@ -1413,7 +1496,10 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertEqual(len(self.window._results.action_buttons(0)), 5)
 
     def test_empty_progress_event_keeps_previous_last_position(self) -> None:
-        """진행 위치와 프레임이 모두 없는 이벤트는 이전 도달 위치를 0으로 덮지 않고, 처음 받으면 0으로 둠"""
+        """진행 위치와 프레임이 모두 없는 이벤트는 이전 도달 위치를 0으로 덮지 않고, 처음 받으면 0으로 둠
+
+        - 평균 배속은 도달 위치를 경과 시간으로 나눈 값이라 위치가 0으로 돌아가면 정보 없음이 됨
+        """
         self._start_running()
         empty = ProgressSample(
             frame=None,
@@ -1425,15 +1511,28 @@ class EncodeProgressWindowTests(unittest.TestCase):
             speed=None,
             finished=False,
         )
-        self.controller.event_received.emit(EncodeEvent(EVENT_PROGRESS, 1, self.job_path, sample=empty))
-        self.assertEqual(self.window._last_positions[self.job_path], 0.0)
+        with mock.patch.object(self.window, "_now", return_value=10.0):
+            self.controller.event_received.emit(
+                EncodeEvent(EVENT_PROGRESS, 1, self.job_path, sample=empty, elapsed_sec=10.0)
+            )
+            self.window._refresh_all()
+        self.assertTrue(self.window._totals.speed_text().endswith("평균 정보 없음"))
 
-        self.controller.event_received.emit(
-            EncodeEvent(EVENT_PROGRESS, 1, self.job_path, sample=_sample(out_time=30.0, speed=1.0))
-        )
-        self.assertEqual(self.window._last_positions[self.job_path], 30.0)
-        self.controller.event_received.emit(EncodeEvent(EVENT_PROGRESS, 1, self.job_path, sample=empty))
-        self.assertEqual(self.window._last_positions[self.job_path], 30.0)
+        with mock.patch.object(self.window, "_now", return_value=20.0):
+            self.controller.event_received.emit(
+                EncodeEvent(
+                    EVENT_PROGRESS, 1, self.job_path, sample=_sample(out_time=30.0, speed=1.0), elapsed_sec=20.0
+                )
+            )
+            self.window._refresh_all()
+        self.assertTrue(self.window._totals.speed_text().endswith("평균 1.50배"))
+
+        with mock.patch.object(self.window, "_now", return_value=30.0):
+            self.controller.event_received.emit(
+                EncodeEvent(EVENT_PROGRESS, 1, self.job_path, sample=empty, elapsed_sec=30.0)
+            )
+            self.window._refresh_all()
+        self.assertTrue(self.window._totals.speed_text().endswith("평균 1.00배"))
 
     def test_result_row_widgets_all_have_parent_and_same_window(self) -> None:
         """결과 목록 행 위젯과 그 하위 위젯이 모두 명시적 부모와 진행 창 최상위 창을 가지는지 검증"""

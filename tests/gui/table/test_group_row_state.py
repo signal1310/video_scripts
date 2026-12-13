@@ -143,6 +143,19 @@ class GroupRowStateTests(unittest.TestCase):
         self.assertEqual(state.group(0).saved_mb, 6.0)
         self.assertEqual(state.apply_saved(1, [5.0]), set())
 
+    def test_keys_changed_stops_at_first_changed_label(self) -> None:
+        state = GroupRowState(GROUP_BY_FOLDER)
+        state.rebuild(3, _pairs(("a", 1.0), ("a", 2.0), ("b", 3.0)))
+        read_rows: list[int] = []
+
+        def labels() -> Iterator[str]:
+            for row, label in enumerate(("c", "a", "b")):
+                read_rows.append(row)
+                yield label
+
+        self.assertTrue(state.keys_changed(0, labels()))
+        self.assertEqual(read_rows, [0])
+
     def test_collapsed_child_still_updates_header_total(self) -> None:
         state = GroupRowState(GROUP_BY_FOLDER)
         state.rebuild(2, _pairs(("a", 1.0), ("b", 2.0)))

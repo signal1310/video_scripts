@@ -12,9 +12,10 @@ from dataclasses import dataclass
 
 from src.core.settings.ui_state import GROUP_BY_NONE, MAX_COLLAPSED_GROUP_LABELS
 
-__all__ = ["HEADER_ROW", "PLAIN_ROW", "GroupRecord", "GroupRowState"]
+__all__ = ["HEADER_ROW", "GroupRowState"]
 
-# - 표시 행 구성 요소의 첫 값: 그룹 머리글 행이면 그룹 번호, 영상 행이면 소스 행 번호
+# - 표시 행 구성 요소의 첫 값: 머리글이면 HEADER_ROW, 묶기가 없으면 PLAIN_ROW, 묶인 영상 행이면 그룹 번호
+# - 둘째 값은 머리글이면 그룹 번호, 영상 행이면 소스 행 번호
 HEADER_ROW: int = -1
 PLAIN_ROW: int = -2
 
@@ -195,8 +196,11 @@ class GroupRowState:
         self._collapsed = labels
         return True
 
-    def keys_changed(self, top_row: int, labels: Sequence[str]) -> bool:
-        """바뀐 행 범위의 그룹 이름이 하나라도 달라졌는지 확인"""
+    def keys_changed(self, top_row: int, labels: Iterable[str]) -> bool:
+        """바뀐 행 범위의 그룹 이름이 하나라도 달라졌는지 확인
+
+        - 이름을 그때그때 받아 비교하므로 첫 차이가 나면 남은 행의 이름은 만들지 않음
+        """
         return any(
             self._group_keys[top_row + offset] != label
             for offset, label in enumerate(labels)

@@ -16,13 +16,10 @@ from PyQt6.QtCore import (
     QItemSelectionModel,
     QModelIndex,
     QPersistentModelIndex,
-    QRectF,
-    QSize,
     Qt,
     pyqtSignal,
 )
-from PyQt6.QtGui import QColor, QFont, QPainter
-from PyQt6.QtWidgets import QAbstractItemView, QStyle, QStyleOptionViewItem, QWidget
+from PyQt6.QtWidgets import QAbstractItemView
 
 from src.core.formatting import format_size_mb
 from src.core.models import VideoEvaluation
@@ -34,19 +31,22 @@ from src.core.settings.ui_state import (
     is_valid_group_by,
     parse_group_by_column,
 )
-from src.gui.constants import FONT_TABLE_BADGE_PT, FONT_UI_FAMILY
-from src.gui.styles.icons import get_icon
 from src.gui.table.column_filters import ColumnDataType
-from src.gui.table.delegates import NameAccentDelegate
+from src.gui.table.group_header_delegate import (
+    GROUP_EXPANDED_ROLE,
+    GROUP_HEADER_ROLE,
+    GroupHeaderDelegate,
+)
 from src.gui.table.group_row_state import HEADER_ROW, GroupRowState
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.row_spans import contiguous_row_ranges
 from src.gui.table.table_columns import COL_DEF_MAP, COL_DEFS
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.table_relayout import LayoutRemapController
-from src.gui.theme import ThemeManager
 
 __all__ = [
+    "GROUP_EXPANDED_ROLE",
+    "GROUP_HEADER_ROLE",
     "GroupHeaderDelegate",
     "VideoGroupProxyModel",
     "cursor_index",
@@ -72,13 +72,6 @@ GROUP_BY_OPTION_TIP: str = "영상을 폴더나 범주형 열 값으로 묶어 �
 HEADER_COUNT_TEMPLATE: str = "{label} ({count}개 영상 / 예상 절약 {saved})"
 HEADER_TOOLTIP_TEMPLATE: str = "이 그룹의 영상 {count}개, 예상 절약 {saved}입니다. 누르면 접거나 폅니다."
 SAVED_DECIMALS: int = 1
-HEADER_FONT_PT: int = FONT_TABLE_BADGE_PT
-CHEVRON_SIZE_PX: int = 12
-HEADER_PADDING_X_PX: int = 10
-HEADER_ICON_GAP_PX: int = 6
-HEADER_BORDER_PX: int = 1
-GROUP_HEADER_ROLE: int = int(Qt.ItemDataRole.UserRole) + 30
-GROUP_EXPANDED_ROLE: int = int(Qt.ItemDataRole.UserRole) + 31
 _EMPTY_INDEX: QModelIndex = QModelIndex()
 _CATEGORICAL_TYPES: frozenset[ColumnDataType] = frozenset(
     {ColumnDataType.ENUM, ColumnDataType.CATEGORY}
@@ -443,11 +436,14 @@ class VideoGroupProxyModel(QAbstractProxyModel):
     def _keys_changed(
         self, top_row: int, bottom_row: int, left_column: int, right_column: int
     ) -> bool:
-        """바뀐 행 범위의 그룹 이름이 하나라도 달라졌는지 확인"""
+        """바뀐 행 범위의 그룹 이름이 하나라도 달라졌는지 확인
+
+        - 이름은 비교하는 동안에만 만들어 첫 차이가 나면 뒤 행의 평가를 읽지 않음
+        """
         key_columns = self._key_columns()
         if not any(left_column <= col <= right_column for col in key_columns):
             return False
-        labels = [self._group_criteria(row) for row in range(top_row, bottom_row + 1)]
+        labels = (self._group_criteria(row) for row in range(top_row, bottom_row + 1))
         return self._row_state.keys_changed(top_row, labels)
 
     def _apply_row_totals(self, top_row: int, bottom_row: int) -> None:
@@ -631,96 +627,6 @@ class VideoGroupProxyModel(QAbstractProxyModel):
         if source is None:
             return None
         return source.headerData(section, orientation, role)
-
-
-class GroupHeaderDelegate(NameAccentDelegate):
-    """그룹 머리글 행을 테마 색 접기 표시와 굵은 이름으로 그리는 델리게이트
-
-    - 파일명 델리게이트를 상속해 영상 행의 인코딩 진행 띠와 자르기 동작을 그대로 유지
-    - 머리글 행에는 선택 배경과 포커스 테두리를 쓰지 않음
-    """
-
-    def __init__(self, view: QWidget) -> None:
-        super().__init__(view)
-        self._font = QFont(FONT_UI_FAMILY, HEADER_FONT_PT, QFont.Weight.Bold)
-        self._color_cache: dict[str, QColor] = {}
-
-    def _color(self, hex_str: str) -> QColor:
-        color = self._color_cache.get(hex_str)
-        if color is None:
-            color = QColor(hex_str)
-            self._color_cache[hex_str] = color
-        return color
-
-    def _is_header(self, index: QModelIndex) -> bool:
-        return bool(index.data(GROUP_HEADER_ROLE))
-
-    def paint(
-        self,
-        painter: QPainter | None,
-        option: QStyleOptionViewItem,
-        index: QModelIndex,
-    ) -> None:
-        """머리글이면 접기 표시와 이름을, 영상 행이면 파일명 델리게이트에 위임"""
-        if painter is None:
-            return
-        if not self._is_header(index):
-            super().paint(painter, option, index)
-            return
-        palette = ThemeManager().current_palette
-        painter.save()
-        painter.fillRect(option.rect, self._color(palette.subtitle_bg))
-        painter.fillRect(
-            option.rect.left(),
-            option.rect.bottom(),
-            option.rect.width(),
-            HEADER_BORDER_PX,
-            self._color(palette.border_subtle),
-        )
-        expanded = bool(index.data(GROUP_EXPANDED_ROLE))
-        icon = get_icon(
-            "chevron-down" if expanded else "chevron-right",
-            palette=palette,
-            size=CHEVRON_SIZE_PX,
-        )
-        rect = option.rect
-        icon_x = rect.left() + HEADER_PADDING_X_PX
-        icon.paint(
-            painter,
-            QRectF(
-                float(icon_x),
-                float(rect.center().y() - CHEVRON_SIZE_PX // 2),
-                float(CHEVRON_SIZE_PX),
-                float(CHEVRON_SIZE_PX),
-            ).toRect(),
-        )
-        painter.setFont(self._font)
-        painter.setPen(self._color(palette.subtitle_text))
-        text = index.data(Qt.ItemDataRole.DisplayRole)
-        painter.drawText(
-            rect.adjusted(
-                icon_x - rect.left() + CHEVRON_SIZE_PX + HEADER_ICON_GAP_PX,
-                0,
-                -HEADER_PADDING_X_PX,
-                0,
-            ),
-            int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-            "" if text is None else str(text),
-        )
-        painter.restore()
-
-    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
-        """머리글은 글꼴 높이에 위아래 여백을 더한 높이를 요청"""
-        if not self._is_header(index):
-            return super().sizeHint(option, index)
-        return QSize(option.rect.width(), option.fontMetrics.height() + HEADER_PADDING_X_PX)
-
-    def initStyleOption(self, option: QStyleOptionViewItem | None, index: QModelIndex) -> None:
-        """머리글 행에서는 선택, 포커스 상태를 지워 배경 강조를 막음"""
-        super().initStyleOption(option, index)
-        if option is not None and self._is_header(index):
-            option.state &= ~QStyle.StateFlag.State_Selected
-            option.state &= ~QStyle.StateFlag.State_HasFocus
 
 
 def sync_group_spans(view: Any, model: VideoGroupProxyModel) -> None:

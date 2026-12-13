@@ -10,6 +10,7 @@ import tempfile
 import threading
 import unittest
 from collections.abc import Callable
+from dataclasses import replace
 from typing import cast
 from unittest import mock
 
@@ -563,6 +564,61 @@ class DecoderPathTests(_Base):
         self._extract(service, original, compared)
         self.assertEqual(self.decoders[self.original_path].decode_crops, [active])
         self.assertEqual(self.decoders[self.compared_path].decode_crops, [None])
+        service.close()
+
+    def test_full_frame_result_comparison_decodes_the_original_without_crop(self) -> None:
+        """여백 보기 결과 비교는 원본 디코더에 크롭을 넘기지 않는지 검증"""
+        service = self._service()
+        active = ActiveFrame(1216, 2160, 1312, 0)
+        original = FrameSource(
+            key="original", path=self.original_path, label="원본", crop=active, full_frame=True
+        )
+        compared = FrameSource(key="result", path=self.compared_path, label="결과")
+        self._extract(service, original, compared)
+        self.assertEqual(self.decoders[self.original_path].decode_crops, [None])
+        self.assertEqual(self.decoders[self.compared_path].decode_crops, [None])
+        service.close()
+
+    def test_full_frame_same_decoder_branch_decodes_the_original_without_crop(self) -> None:
+        """같은 디코더를 함께 쓰는 결과 비교에서도 여백 보기 원본은 자르지 않는지 검증"""
+        service = self._service()
+        active = ActiveFrame(1, 1, 1, 0)
+        original = FrameSource(
+            key="original", path=self.original_path, label="원본", crop=active, full_frame=True
+        )
+        compared = FrameSource(key="result", path=self.original_path, label="결과", crop=active)
+        frames = self._extract(service, original, compared)
+        self.assertIs(frames.original_frame, self.decoders[self.original_path].frame)
+        self.assertEqual(cast("DecodedFrame", frames.compared_frame).width, 1)
+        service.close()
+
+    def test_full_frame_downscale_pair_skips_the_crop(self) -> None:
+        """여백 보기 축소 비교도 디코더에 크롭을 넘기지 않는지 검증"""
+        service = self._service()
+        active = ActiveFrame(1, 1, 1, 0)
+        original = FrameSource(key="original", path=self.original_path, label="원본")
+        compared = FrameSource(
+            key="720p",
+            path=self.original_path,
+            label="720p 축소 비교",
+            tier_key="720p",
+            crop=active,
+            full_frame=True,
+        )
+        self._extract(service, original, compared)
+        self.assertEqual(self.decoders[self.original_path].pair_crops, [None])
+        service.close()
+
+    def test_toggling_full_frame_redecodes_without_the_previous_crop(self) -> None:
+        """크롭과 여백 보기를 번갈아 요청해도 이전에 자른 요청의 크롭을 재사용하지 않는지 검증"""
+        service = self._service()
+        active = ActiveFrame(1216, 2160, 1312, 0)
+        cropped = FrameSource(key="original", path=self.original_path, label="원본", crop=active)
+        full = replace(cropped, full_frame=True)
+        compared = FrameSource(key="result", path=self.compared_path, label="결과")
+        self._extract(service, cropped, compared)
+        self._extract(service, full, compared)
+        self.assertEqual(self.decoders[self.original_path].decode_crops, [active, None])
         service.close()
 
     def test_dual_extraction_anchors_compared_to_original_actual_pts(self) -> None:

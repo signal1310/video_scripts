@@ -19,8 +19,8 @@
 |---|---|
 | **무엇을** | 검증 게이트 잠금 해제, CUI/노트북 폐지, 메타 문서 최종 구조화와 자동 게이트 구축(0단계), 순수 3계층(`core/service/gui`) x 도메인 패키지 재편(1단계), 기능 계획을 막는 900줄 이상 9개 파일의 OOP 재편과 단일 호출자 미세 파편 통폐합(2~3단계), 역참조/죽은 코드/설정 경고 청소(4단계). 나머지 900줄 이상 9개는 해당 파일을 고칠 때 분할 |
 | **왜** | `src/` 384개 모듈(116,244줄) 중 900줄 이상 18개(990줄+ 9개)가 한계에 닿아 `encode-history` 1~2단계가 막혀 있고, 100줄 미만 조각 80개(21.0%)와 `gui/dialogs`(40개), `gui/table`(48개), `service/` 직속(22개) 과밀 및 God Object(`MainWindow` 79메서드/42임포트 등)가 누적됨. 동시에 `ARCHITECTURE.md`(133KB), `TERMINOLOGY.md`(138KB), `README.md`(52KB, 5절 누락/6.4KB 1줄 문단) 등 메타 문서 비대와 1:1 테스트 파일 강제가 리팩터링 자체를 가로막고 있음 |
-| **지금 어디** | 1단계, `2-2`, `0-3b` 병합 완료 |
-| **다음 한 걸음** | `2-1a` 준비 테스트 병합 뒤 분리, `2-1b`는 `2-1a` 병합 뒤(인코딩 기록 `1-2` 시안은 2026-12-13 확정) |
+| **지금 어디** | 2단계와 `0-3b` 병합 완료(`c14ae4c`), 1차 체크포인트는 대청소 3단계 먼저 |
+| **다음 한 걸음** | 2단계 정기 리뷰 뒤 `3-1a` 설계(Neon high) |
 
 **단계 로드맵**
 
@@ -302,10 +302,10 @@ src/
 | `1-2` | `src/gui/compare/` 신설 (`frame_compare_*` 12개 이동) 및 `gui/widgets/`의 `preview` 전용 3개 -> `gui/preview/` 이동 | 워커 | `완료` | `1-1` | 4.2절 2항, D4, R7 | Sonnet | `gui/dialogs/` 11개로 정체성 회복, `preview -> dialogs` 의존 0건 |
 | `1-3` | `service/sample_tuner_*` 2개 -> `service/encode/`, `core/encode_fingerprint` -> `core/encode/` 이동 | 워커 | `완료` | `0-4b` | 4.2절 3항 | Sonnet | 인코딩 서비스/코어 오배치 해소 |
 | `1-4` | `src/service/frame_analysis/` 신설 (`frame_*` 6개 이동, `frame_override_rows.py` 직속 유지, `gui/controllers/` 미이동) | 워커 | `완료` | `1-3` | 4.2절 4항, D4, R4, R7 | Sonnet | `service/` 직속 22개 -> 14개 경량화, 순환 0건 |
-| `2-1a` | `encode_progress_window.py`(999) OOP 재편 및 `encode_progress_banner` 등 조각 검토 | 워커 | `미착수` | `1-1`~`1-4` | 4.3절, R2, R3, R6 | Sonnet | 진행 창 여유 확보 |
-| `2-1b` | `encode_summary_view.py`(954) OOP 재편 | 워커 | `미착수` | `2-1a`, `encode-history` `1-2` 시안 확정 | 4.3절, R2, R3, R6 | Sonnet | `encode-history` 1단계 착수 길 확보 |
+| `2-1a` | `encode_progress_window.py`(999) OOP 재편 및 `encode_progress_banner` 등 조각 검토 | 워커 | `완료` | `1-1`~`1-4` | 4.3절, R2, R3, R6 | Sonnet | 진행 창 여유 확보 |
+| `2-1b` | `encode_summary_view.py`(954) OOP 재편 | 워커 | `완료` | `2-1a`, `encode-history` `1-2` 시안 확정 | 4.3절, R2, R3, R6 | Sonnet | `encode-history` 1단계 착수 길 확보 |
 | `2-2` | `encode_service.py`(969) OOP 재편, 공유 경로 예약/영상별 중단 감시/파일 배치와 복구 경계 확인 | 워커 | `완료` | `1-1`~`1-4` | 4.3절, R2, R3 | Sonnet | 인코딩 서비스 여유 확보와 실행 상태 수명 보존 |
-| 1차 체크포인트 | `encode-history` 1단계와 대청소 3단계 착수 순서 기록 | 검토 | `미착수` | `2-1a`, `2-1b`, `2-2` 모두 병합 | 6.2절, D1 | - | 다음 착수 조건 확정 |
+| 1차 체크포인트 | `encode-history` 1단계와 대청소 3단계 착수 순서 기록 | 검토 | `완료` | `2-1a`, `2-1b`, `2-2` 모두 병합 | 6.2절, D1 | - | 다음 착수 조건 확정 |
 | `3-1a` | `table_model.py`(987) OOP 재편, 전용 모듈의 갱신 조건과 `VideoEvaluation` 의존성 설계 검토 | 워커 | `미착수` | 1차 체크포인트에서 3단계 착수 결정 | 4.3절, R2, R3, R7 | Opus 설계 + Sonnet | 갱신 경계와 표 재사용 범위의 근거 확보 |
 | `3-1b` | `video_table_view.py`(1000) OOP 재편, `table_drag`와 `table_overlay_layout` 경계 검토 | 워커 | `미착수` | `3-1a` | 4.3절, R2, R3, R6, R7 | Opus 설계 + Sonnet | 뷰 한계 해소와 전용 모듈 응집도 확인 |
 | `3-1c` | `table_grouping.py`(980) OOP 재편, 그룹 접힘 상태와 조율자의 갱신 책임 검토 | 워커 | `미착수` | `3-1b` | 4.3절, R2, R3, R7 | Sonnet | 그룹 프록시 한계 해소와 남은 후보 판정 |
@@ -355,6 +355,9 @@ src/
 - **0단계 완료**(`0-3b` 제외): `0-0` 리뷰 기록과 high/medium 수정 병합, `test_metadata_sync.py` 수동 심볼 강제 해제, `verify_test_coverage.py` 전 함수 커버리지 유지 + `modules_without_test` 폐지 + `baseline_total` 재산정, CUI/노트북(`src/cui/`, `src/classifier.py`, `CuiConfig`, `build_console_card`, 노트북 템플릿, `requirements.txt` `tabulate`) 제거 및 GUI 테스트 `ClassifierSession` 이관/`test_e2e_session.py` 이관/구 `"cui"` 무시 회귀 테스트와 순수 3계층 `test_architecture.py` 통과, `ARCHITECTURE.md` 6절 30KB 이하 지도화, `README.md` 20KB 이하 + `docs/QA_CHECKLIST.md` 분리 완료, `AGENTS.md`/`REVIEW.md` 갱신, `verify_module_size.py` 파편/미참조 경고 + `INDEX-PLAN` 일치 + 문서 크기/벽돌 줄 경고 + `check_meta_reminders.py` 작동(`check_runner.py` 1000줄 상한 유지).
 - **`0-3b` 완료**: `docs/terminology/` 도메인 분리, 승인 용어 유실 0건, 새 경로가 검사 대상에 포함.
 - **1차 체크포인트 선결정(2026-12-14 사용자)**: `2-1a`, `2-1b` 병합 뒤 `encode-history` 1단계보다 대청소 3단계를 먼저 착수함
+- **`2-1a` 완료(2026-12-14)**: 테스트 결합 해소 `b966a79`, 분리 `d4898f5`, 남은 정리 `12abeb8`. 진행 집계와 배치 플래그를 `EncodeProgressState`로 옮김. 분리 전후 진행 창 화면 차이 없음. 감사 지적은 낮음만 있었고 `Mapping` 속성이 내부 dict를 그대로 돌려주는 1건은 호출처가 읽기만 해 두었음
+- **`2-1b` 완료(2026-12-14)**: `c14ae4c`. 브리핑 카드와 성적 카드를 협력 위젯으로 분리, 분리 전후 16장 화면 차이 없음, 감사 지적 없음
+- **2단계 검증 중 간헐 실패(2026-12-14)**: `main` 검증에서 테스트 2건 실패와 `test_menu_encode`의 `test_window_shortcut_opens_the_window_while_running` 네이티브 접근 위반이 한 번 났고 재실행에서 통과함. 두 테스트는 간헐 실패 장부에 기록됨. 접근 위반은 장부에 없으므로 다시 나면 조사함
 - **`0-4a`~`0-4b` 완료**: `refactor` 원본과 사본에서 `frozen` 의존을 없애고, 최초 소프트 경고 결과와 이후 추가 경고의 검토 기준을 기록한다.
 - **1단계 완료**: `gui/dialogs/` 15개 이하(11개), `gui/preview -> gui/dialogs` 임포트 0건, `service/` 직속 15개 이하(14개), 오배치 파일 이동 완료, `gui/controllers/` 순환 없음, 신설 패키지 `__init__.py` 무재수출 유지.
 - **2단계 완료**: `encode_progress_window.py`, `encode_summary_view.py`, `encode_service.py`의 OOP 지표 감소와 후속 기능을 덧댈 여유 확인(800줄 안팎 참고), `2-2`의 상태 수명과 파일 보존 조건 검증, 세 작업의 병합 확인.

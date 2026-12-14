@@ -9,6 +9,7 @@
 ## 1. GUI 2단계 과제 (`src/gui/`)
 
 * **(추후) 정책 조사에서 발견한 결함 처리**: 현재 실사용이 없어 `policy-and-lifecycle` 이후 처리(사용자 결정). 지정 DB 쓰기 실패 시 저장 성공으로 취급하는 경로, 분석 중 전체 초기화의 상태 불일치, 이력 기록 실패 뒤 결과와 작업 상태 불일치, 전체 초기화 안내 누락, 기록 밖 `.part` 정리 범위를 검토하고 수정한다. 완료 후 동작 카운트다운 겹침은 화면 도달성을 먼저 확인한다. 근거는 [`review-reset-and-persistence.md`](docs/plans/policy-and-lifecycle/refs/review-reset-and-persistence.md), [`review-data-preservation.md`](docs/plans/policy-and-lifecycle/refs/review-data-preservation.md). 계획 폴더를 삭제하기 전에 이 근거와 남은 조사 지적을 후속 과제에 이관한다.
+  * 판정 정책 조사 추가 항목: 쉼표 조건식의 실제 처리와 도움말 불일치, 예외식 `OverflowError` 전파와 문자열 서식 폭 제한 부재, 판정과 실행의 품질값 자동 조절 한도 불일치를 후속으로 검토한다. 예상 절약 경계와 코덱 전환 영향은 재현 조건과 빈도를 다시 확인한다.
 
 ### 1.1. 레이아웃, 상호작용
 * **(선택) 커스텀 제목 표시줄(Windows 11 네이티브 캡션 동치)**: 설정 창 등에 항상 위에 표시(`pin`), 도움말(`?`) 버튼을 창 제목 띠(`X` 버튼 줄)에 배치하기 위해 `FramelessWindowHint` + Win32 `WM_NCCALCSIZE` / `WM_NCHITTEST` 기반 커스텀 제목 표시줄 도입 검토. Windows 11 표준 캡션 버튼 규격(`46x32` DIP, `Segoe Fluent Icons` 글리프, 최대화 버튼 `HTMAXBUTTON`으로 Snap Layout 유지), 8방향 리사이즈, 고DPI 다중 모니터 전환, 앱 전체 창 간 일관성을 함께 검증해야 함

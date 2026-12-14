@@ -10,28 +10,24 @@
 from __future__ import annotations
 
 import logging
-import os
 import sqlite3
-import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import NamedTuple, TypeVar
 
-from src.core.analysis.file_manager import is_video_file
 from src.core.analysis.frame_crop_region import ActiveRegion, normalize_manual_active_frame
 from src.core.models import ActiveFrame
-from src.core.workspace_paths import LogicalOwnerResolver, is_within_roots
+from src.core.workspace_paths import is_within_roots
 from src.service.analysis_store import ContentKey, FileKey
 from src.service.designation_content import (
     ContentIdentity,
     ContentMove,
-    file_content_identity,
     fill_missing_fingerprints,
     mismatched_paths,
     optional_text,
     sync_path_designations,
 )
-from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord, record_to_row, row_to_record
+from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord
 from src.service.frame_analysis.frame_analysis_schema import (
     CONTENT_KEY_COLUMN_NAMES,
     FRAME_ANALYSIS_CROP_TABLE,
@@ -40,16 +36,11 @@ from src.service.frame_analysis.frame_analysis_schema import (
     FRAME_ANALYSIS_REVIEW_ACK_TABLE,
     FRAME_ANALYSIS_TABLE,
     FRAME_ANALYSIS_VR_TABLE,
-    PLACEHOLDERS,
-    SELECT_COLUMNS,
     computed_fingerprint,
-    legacy_fingerprint_targets,
-    legacy_rows_promotable,
-    prepare_cache_tables,
-    promote_legacy_rows,
-    record_legacy_fingerprints,
     stored_fingerprint,
 )
+from src.service.frame_analysis.frame_record_repository import FrameRecordRepository
+from src.service.frame_analysis.frame_store_connections import FrameStoreConnections
 from src.service.frame_override_rows import (
     MANUAL_FRAME_MATCH_COLUMNS,
     REVIEW_ACK_MATCH_COLUMNS,
@@ -68,13 +59,9 @@ logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
 
-SQLITE_BUSY_TIMEOUT_SEC: float = 5.0
 # - 조회 중 곁들이는 행 정리는 화면 스레드에서 돌므로 잠금을 오래 기다리지 않고 포기함
 ROW_CLEANUP_BUSY_TIMEOUT_SEC: float = 0.2
-WRITE_RETRY_ATTEMPTS: int = 5
-WRITE_RETRY_BASE_SEC: float = 0.05
-_LOOKUP_CHUNK_SIZE: int = 500
-_LOCKED_MARKERS: tuple[str, ...] = ("locked", "busy")
+
 
 
 class VrOverrideRow(NamedTuple):
@@ -110,11 +97,6 @@ class ManualActiveFrameRow(NamedTuple):
     fingerprint: str | None
 
 
-def _is_locked_error(error: sqlite3.OperationalError) -> bool:
-    text = str(error).lower()
-    return any(marker in text for marker in _LOCKED_MARKERS)
-
-
 def _write_row_changes_best_effort(
     db_path: str,
     *,
@@ -147,88 +129,6 @@ def _write_row_changes_best_effort(
         logger.warning("걸러 낸 지정 행을 정리하지 못했습니다. 다음 조회에서 다시 시도합니다: %s", error)
     finally:
         conn.close()
-
-
-def _record_and_promote_best_effort(conn: sqlite3.Connection, found: Mapping[FileKey, str]) -> None:
-    """조회 중 알게 된 지문을 옛 행에 채우고 내용 행으로 옮기는 쓰기를 시도하되 실패는 경고만 남김
-
-    - 이 승격은 조회 결과를 좇아 하는 부수 작업이라, 읽기 전용 DB나 잠금 때문에 실패해도 지문은 그대로 돌려줌
-    - 채울 행이나 옮길 행이 없으면 아무 쓰기도 하지 않아 평소 새로고침은 순수 SELECT로 끝남
-    """
-    targets = legacy_fingerprint_targets(conn, found)
-    if not targets and not legacy_rows_promotable(conn):
-        return
-    begun = False
-    try:
-        with transaction(conn):
-            begun = True
-            if targets:
-                record_legacy_fingerprints(conn, targets)
-            if legacy_rows_promotable(conn):
-                promote_legacy_rows(conn)
-    except sqlite3.Error as error:
-        message = (
-            "화질 분석 옛 행 승격을 마치지 못했습니다. 다음 조회에서 다시 시도합니다: %s"
-            if begun
-            else "화질 분석 옛 행 승격을 시작하지 못했습니다. 다음 조회에서 다시 시도합니다: %s"
-        )
-        logger.warning(message, error)
-
-
-def _current_file_keys(path: str) -> list[tuple[int, str]]:
-    """폴더 아래 지금 있는 영상 파일의 내용 키(크기, 지문) 목록
-
-    - 파일을 하나씩 읽어 지문을 계산하므로, 영상 N개 폴더 하나당 N번 파일 읽기가 듦
-    - 같은 내용 키가 여러 개면 하나만 남김(소속 판정에는 집합으로 충분)
-    """
-    keys: list[tuple[int, str]] = []
-    for dirpath, _dirnames, filenames in os.walk(path):
-        for name in filenames:
-            if not is_video_file(name):
-                continue
-            identity = file_content_identity(os.path.join(dirpath, name))
-            if identity is not None:
-                keys.append(identity)
-    return keys
-
-
-def _frame_cache_keys(
-    conn: sqlite3.Connection,
-    root_dirs: Sequence[str] | None,
-    current_keys: set[ContentKey] | None = None,
-) -> tuple[list[ContentKey], list[FileKey]]:
-    """정리 범위에 드는 내용 행 키와 아직 옮기지 않은 옛 행 키 목록
-
-    - 범위 판정기는 한 번만 만들어 행마다 폴더 파싱과 파일 존재 조회를 반복하지 않음
-    - 내용 행의 파일명은 대표 값이라 이름으로 소속을 판정할 수 없으므로, 각 작업 폴더의 지금
-      파일 내용 키(`current_keys`, DB 연결 밖에서 미리 구함)와 맞는 행을 해당 폴더 소속으로 봄
-    - 지금 파일 내용 키와 맞지 않는 행은 저장된 대표 파일명이 작업 폴더 안에 속할 때만 그 폴더
-      소속으로 봄. 폴더에서 지워진 영상의 행을 이 규칙이 지우나, 폴더 사이를 옮긴 영상의 행은
-      옮기기 전 폴더의 대표 파일명이 그쪽을 가리켜 옮기기 전 폴더 정리에서도 셈(남는 잔여)
-    - 옛 파일명 키 행은 경로를 그대로 지니므로 종전처럼 저장 파일명으로 판정
-    """
-    content_rows = conn.execute(
-        f"SELECT {', '.join(CONTENT_KEY_COLUMN_NAMES)}, filename FROM {FRAME_ANALYSIS_TABLE}"
-    ).fetchall()
-    legacy_rows = conn.execute(
-        f"SELECT filename, filesize_bytes, mtime_ns FROM {FRAME_ANALYSIS_LEGACY_TABLE}"
-    ).fetchall()
-    if root_dirs is None:
-        return (
-            [(int(row[0]), str(row[1])) for row in content_rows],
-            [(str(row[0]), int(row[1]), int(row[2])) for row in legacy_rows],
-        )
-    resolver = LogicalOwnerResolver(root_dirs)
-    keys: set[ContentKey] = set() if current_keys is None else current_keys
-
-    def _owned(row: tuple[int, str, str]) -> bool:
-        key = (row[0], row[1])
-        return key in keys or (key not in keys and resolver.owner(row[2]) is not None)
-
-    return (
-        [(int(row[0]), str(row[1])) for row in content_rows if _owned(row)],
-        [(str(row[0]), int(row[1]), int(row[2])) for row in legacy_rows if resolver.owner(str(row[0])) is not None],
-    )
 
 
 def _path_rows(conn: sqlite3.Connection, table: str, root_dirs: Sequence[str] | None) -> list[str]:
@@ -304,46 +204,22 @@ def _kept_with_matching_content(
 class FrameAnalysisStore:
     """화질 분석 결과 캐시의 스레드 안전 SQLite 저장소
 
-    - 스레드마다 연결을 하나씩 두고 잠금 오류는 지수 간격으로 재시도
+    - 연결과 잠금 재시도는 `FrameStoreConnections`, 내용 행 입출력은 `FrameRecordRepository`가 맡음
     - 다른 테이블을 만들거나 지우지 않아 분석 캐시 비우기, 재생성과 독립적
     """
 
     def __init__(self, db_path: str, *, sleep: Callable[[float], None] = time.sleep) -> None:
-        self._db_path: str = db_path
-        self._sleep: Callable[[float], None] = sleep
-        self._lock: threading.Lock = threading.Lock()
-        self._connections: dict[int, sqlite3.Connection] = {}
+        self._connections: FrameStoreConnections = FrameStoreConnections(db_path, sleep=sleep)
+        self._records: FrameRecordRepository = FrameRecordRepository(self._connections)
 
     @property
     def db_path(self) -> str:
         """저장소 DB 파일 경로 반환"""
-        return self._db_path
+        return self._connections.db_path
 
     def load_many(self, keys: Sequence[ContentKey]) -> dict[ContentKey, FrameAnalysisRecord]:
         """내용 키(크기, 내용 지문) 목록에 해당하는 캐시 행을 조회"""
-        wanted = set(keys)
-        if not wanted:
-            return {}
-        unique = list(dict.fromkeys(keys))
-
-        def _select(conn: sqlite3.Connection) -> dict[ContentKey, FrameAnalysisRecord]:
-            found: dict[ContentKey, FrameAnalysisRecord] = {}
-            for start in range(0, len(unique), _LOOKUP_CHUNK_SIZE):
-                chunk = unique[start : start + _LOOKUP_CHUNK_SIZE]
-                pairs = ", ".join("(?, ?)" for _ in chunk)
-                params = [value for key in chunk for value in key]
-                rows = conn.execute(
-                    f"SELECT {SELECT_COLUMNS} FROM {FRAME_ANALYSIS_TABLE} "
-                    f"WHERE ({', '.join(CONTENT_KEY_COLUMN_NAMES)}) IN ({pairs})",
-                    params,
-                ).fetchall()
-                for row in rows:
-                    record = row_to_record(row)
-                    if record.content_key in wanted:
-                        found[record.content_key] = record
-            return found
-
-        return self._run(_select)
+        return self._records.load_many(keys)
 
     def resolve_content_keys(self, entries: Sequence[tuple[FileKey, str]]) -> dict[FileKey, str]:
         """파일별 내용 지문을 파일을 읽지 않고 확인할 수 있는 데까지 찾음
@@ -353,138 +229,61 @@ class FrameAnalysisStore:
         - 찾은 지문으로 옛 파일명 키 화질 분석 행을 내용 행으로 옮겨 다음 조회부터 이름과 무관하게 찾게 함
         - 승격 쓰기는 조회를 좇는 부수 작업이라 실패해도 지문은 그대로 돌려줌(읽기 전용 DB, 잠금)
         """
-        wanted = dict(entries)
-        if not wanted:
-            return {}
-
-        def _select(conn: sqlite3.Connection) -> dict[FileKey, str]:
-            found: dict[FileKey, str] = {}
-            for key, path in wanted.items():
-                fingerprint = stored_fingerprint(conn, path, key)
-                if fingerprint is not None:
-                    found[key] = fingerprint
-            for key, path in wanted.items():
-                if key in found:
-                    continue
-                fingerprint = computed_fingerprint(path, key[1])
-                if fingerprint is not None:
-                    found[key] = fingerprint
-            if found:
-                _record_and_promote_best_effort(conn, found)
-            return found
-
-        return self._run(_select)
+        return self._records.resolve_content_keys(entries)
 
     def save(self, record: FrameAnalysisRecord) -> None:
         """캐시 행을 저장하며 같은 내용 키가 있으면 덮어씀
 
         - 같은 파일의 옛 파일명 키 행은 내용 행으로 옮기므로 함께 지움
         """
-
-        def _write(conn: sqlite3.Connection) -> None:
-            with transaction(conn):
-                conn.execute(
-                    f"INSERT OR REPLACE INTO {FRAME_ANALYSIS_TABLE} ({SELECT_COLUMNS}) VALUES ({PLACEHOLDERS})",
-                    record_to_row(record),
-                )
-                conn.execute(
-                    f"DELETE FROM {FRAME_ANALYSIS_LEGACY_TABLE} "
-                    "WHERE filename = ? AND filesize_bytes = ? AND mtime_ns = ?",
-                    (record.filename, record.filesize_bytes, record.mtime_ns),
-                )
-
-        self._run(_write)
+        self._records.save(record)
 
     def count(self) -> int:
         """저장된 행 수 반환(옮기지 않은 옛 행 포함)"""
-
-        def _count(conn: sqlite3.Connection) -> int:
-            content = int(conn.execute(f"SELECT COUNT(*) FROM {FRAME_ANALYSIS_TABLE}").fetchone()[0])
-            legacy = int(conn.execute(f"SELECT COUNT(*) FROM {FRAME_ANALYSIS_LEGACY_TABLE}").fetchone()[0])
-            return content + legacy
-
-        return self._run(_count)
-
-    def _current_file_keys(self, root_dirs: Sequence[str] | None) -> set[ContentKey]:
-        """작업 폴더들의 지금 영상 파일 내용 키 집합. DB 연결 밖에서 미리 구함"""
-        if root_dirs is None:
-            return set()
-        keys: set[ContentKey] = set()
-        for root in root_dirs:
-            keys.update(_current_file_keys(root))
-        return keys
+        return self._records.count()
 
     def count_for_roots(self, root_dirs: Sequence[str] | None = None) -> int:
         """화질 분석 캐시 행 수. root_dirs를 주면 그 작업 폴더 소속 논리 파일명만 셈"""
-        keys = self._current_file_keys(root_dirs)
-
-        def _count(conn: sqlite3.Connection) -> int:
-            content, legacy = _frame_cache_keys(conn, root_dirs, keys)
-            return len(content) + len(legacy)
-
-        return self._run(_count)
+        return self._records.count_for_roots(root_dirs)
 
     def clear_for_roots(self, root_dirs: Sequence[str] | None = None) -> int:
         """화질 분석 캐시 행을 지우고 지운 행 수 반환
 
         - 수동 VR 보호와 잘라내기 제외 지정은 별도 테이블이라 함께 지우지 않음
         """
-        keys = self._current_file_keys(root_dirs)
-        content, legacy = self._run(lambda conn: _frame_cache_keys(conn, root_dirs, keys))
-        if not content and not legacy:
-            return 0
-
-        def _delete(conn: sqlite3.Connection) -> int:
-            with transaction(conn):
-                for start in range(0, len(content), _LOOKUP_CHUNK_SIZE):
-                    chunk = content[start : start + _LOOKUP_CHUNK_SIZE]
-                    pairs = ", ".join("(?, ?)" for _ in chunk)
-                    conn.execute(
-                        f"DELETE FROM {FRAME_ANALYSIS_TABLE} "
-                        f"WHERE ({', '.join(CONTENT_KEY_COLUMN_NAMES)}) IN ({pairs})",
-                        [value for key in chunk for value in key],
-                    )
-                if legacy:
-                    conn.executemany(
-                        f"DELETE FROM {FRAME_ANALYSIS_LEGACY_TABLE} "
-                        "WHERE filename = ? AND filesize_bytes = ? AND mtime_ns = ?",
-                        legacy,
-                    )
-            return len(content) + len(legacy)
-
-        return self._run(_delete)
+        return self._records.clear_for_roots(root_dirs)
 
     def count_crop_exclusions(self, root_dirs: Sequence[str] | None = None) -> int:
         """검은 여백 잘라내기 제외 지정 건수. root_dirs를 주면 그 범위 경로만 셈"""
-        return self._run(lambda conn: len(_path_rows(conn, FRAME_ANALYSIS_CROP_TABLE, root_dirs)))
+        return self._connections.run(lambda conn: len(_path_rows(conn, FRAME_ANALYSIS_CROP_TABLE, root_dirs)))
 
     def clear_crop_exclusions(self, root_dirs: Sequence[str] | None = None) -> int:
         """검은 여백 잘라내기 제외 지정을 지우고 지운 건수 반환"""
-        return self._run(lambda conn: _delete_path_rows(conn, FRAME_ANALYSIS_CROP_TABLE, root_dirs))
+        return self._connections.run(lambda conn: _delete_path_rows(conn, FRAME_ANALYSIS_CROP_TABLE, root_dirs))
 
     def count_manual_active_frames(self, root_dirs: Sequence[str] | None = None) -> int:
         """사용자 지정 활성 화면 건수. root_dirs를 주면 그 범위 경로만 셈"""
-        return self._run(lambda conn: len(_path_rows(conn, FRAME_ANALYSIS_MANUAL_FRAME_TABLE, root_dirs)))
+        return self._connections.run(lambda conn: len(_path_rows(conn, FRAME_ANALYSIS_MANUAL_FRAME_TABLE, root_dirs)))
 
     def clear_manual_active_frames(self, root_dirs: Sequence[str] | None = None) -> int:
         """사용자 지정 활성 화면을 지우고 지운 건수 반환"""
-        return self._run(lambda conn: _delete_path_rows(conn, FRAME_ANALYSIS_MANUAL_FRAME_TABLE, root_dirs))
+        return self._connections.run(lambda conn: _delete_path_rows(conn, FRAME_ANALYSIS_MANUAL_FRAME_TABLE, root_dirs))
 
     def count_vr_overrides(self, root_dirs: Sequence[str] | None = None) -> int:
         """수동 VR 보호 지정 건수. root_dirs를 주면 그 범위 경로만 셈"""
-        return self._run(lambda conn: len(_path_rows(conn, FRAME_ANALYSIS_VR_TABLE, root_dirs)))
+        return self._connections.run(lambda conn: len(_path_rows(conn, FRAME_ANALYSIS_VR_TABLE, root_dirs)))
 
     def count_crop_review_acks(self, root_dirs: Sequence[str] | None = None) -> int:
         """여백 확인 필요 표시를 확인한 기록 건수. root_dirs를 주면 그 범위 경로만 셈"""
-        return self._run(lambda conn: len(_path_rows(conn, FRAME_ANALYSIS_REVIEW_ACK_TABLE, root_dirs)))
+        return self._connections.run(lambda conn: len(_path_rows(conn, FRAME_ANALYSIS_REVIEW_ACK_TABLE, root_dirs)))
 
     def clear_crop_review_acks(self, root_dirs: Sequence[str] | None = None) -> int:
         """여백 확인 표시 기록을 지워 분석 캐시를 지운 뒤에도 경고가 다시 뜨게 함"""
-        return self._run(lambda conn: _delete_path_rows(conn, FRAME_ANALYSIS_REVIEW_ACK_TABLE, root_dirs))
+        return self._connections.run(lambda conn: _delete_path_rows(conn, FRAME_ANALYSIS_REVIEW_ACK_TABLE, root_dirs))
 
     def clear_vr_overrides(self, root_dirs: Sequence[str] | None = None) -> int:
         """수동 VR 보호 지정을 지우고 지운 건수 반환"""
-        return self._run(lambda conn: _delete_path_rows(conn, FRAME_ANALYSIS_VR_TABLE, root_dirs))
+        return self._connections.run(lambda conn: _delete_path_rows(conn, FRAME_ANALYSIS_VR_TABLE, root_dirs))
 
     def load_vr_overrides(
         self,
@@ -531,7 +330,7 @@ class FrameAnalysisStore:
                 )
             )
 
-        return self._run(_select)
+        return self._connections.run(_select)
 
     def set_vr_override(self, *, source_path: str, filename: str, manual_vr: bool) -> None:
         """수동 VR 보호를 저장하고 그 영상의 캐시 결과를 지워 다시 분석하게 함
@@ -545,7 +344,7 @@ class FrameAnalysisStore:
         fingerprint: str | None = None
         if identity is not None:
             key: FileKey = (filename, identity[0], identity[1])
-            fingerprint = self._run(lambda conn: stored_fingerprint(conn, source_path, key))
+            fingerprint = self._connections.run(lambda conn: stored_fingerprint(conn, source_path, key))
             if fingerprint is None:
                 fingerprint = computed_fingerprint(source_path, identity[0])
 
@@ -577,7 +376,7 @@ class FrameAnalysisStore:
                 conn.execute(f"DELETE FROM {FRAME_ANALYSIS_TABLE} WHERE filename = ?", (filename,))
                 conn.execute(f"DELETE FROM {FRAME_ANALYSIS_LEGACY_TABLE} WHERE filename = ?", (filename,))
 
-        self._run(_write)
+        self._connections.run(_write)
 
     def load_crop_exclusions(
         self,
@@ -609,7 +408,7 @@ class FrameAnalysisStore:
                 [row[:4] for row in rows], identity_overrides=identity_overrides
             )
             _write_row_changes_best_effort(
-                self._db_path,
+                self._connections.db_path,
                 table=FRAME_ANALYSIS_CROP_TABLE,
                 stamped=stamped,
             )
@@ -619,7 +418,7 @@ class FrameAnalysisStore:
                 )
             )
 
-        return self._run(_select)
+        return self._connections.run(_select)
 
     def set_crop_exclusion(self, source_path: str, excluded: bool) -> None:
         """영상별 검은 여백 잘라내기 제외를 저장. 분석 캐시는 지우지 않음
@@ -652,7 +451,7 @@ class FrameAnalysisStore:
                         (source_path,),
                     )
 
-        self._run(_write)
+        self._connections.run(_write)
 
     def load_manual_active_frames(
         self,
@@ -684,7 +483,7 @@ class FrameAnalysisStore:
                 [row[:7] for row in rows], frame_sizes, identity_overrides=identity_overrides
             )
             _write_row_changes_best_effort(
-                self._db_path,
+                self._connections.db_path,
                 table=FRAME_ANALYSIS_MANUAL_FRAME_TABLE,
                 drop_columns=MANUAL_FRAME_MATCH_COLUMNS,
                 dropped=dropped,
@@ -695,7 +494,7 @@ class FrameAnalysisStore:
             )
             return {path: frames[path] for path in kept}
 
-        return self._run(_select)
+        return self._connections.run(_select)
 
     def set_manual_active_frame(
         self,
@@ -745,7 +544,7 @@ class FrameAnalysisStore:
                         ),
                     )
 
-        self._run(_write)
+        self._connections.run(_write)
 
     def read_vr_override_rows(self, root_dirs: Sequence[str] | None = None) -> list[VrOverrideRow]:
         """수동 VR 보호 지정 행을 정리 범위에서 읽음. 검증 없이 저장 값 그대로 돌려 백업에 씀"""
@@ -759,7 +558,7 @@ class FrameAnalysisStore:
                 _vr_override_row,
             )
 
-        return self._run(_select)
+        return self._connections.run(_select)
 
     def read_crop_exclusion_rows(self, root_dirs: Sequence[str] | None = None) -> list[CropExclusionRow]:
         """잘라내기 제외 지정 행을 정리 범위에서 읽음. 검증 없이 저장 값 그대로 돌려 백업에 씀"""
@@ -773,7 +572,7 @@ class FrameAnalysisStore:
                 _crop_exclusion_row,
             )
 
-        return self._run(_select)
+        return self._connections.run(_select)
 
     def read_manual_active_frame_rows(
         self, root_dirs: Sequence[str] | None = None
@@ -798,7 +597,7 @@ class FrameAnalysisStore:
                 _manual_active_frame_row,
             )
 
-        return self._run(_select)
+        return self._connections.run(_select)
 
     def load_crop_review_acknowledged(
         self,
@@ -829,7 +628,7 @@ class FrameAnalysisStore:
             ).fetchall()
             kept, dropped, stamped = validated_review_ack_rows(rows, regions, identity_overrides=identity_overrides)
             _write_row_changes_best_effort(
-                self._db_path,
+                self._connections.db_path,
                 table=FRAME_ANALYSIS_REVIEW_ACK_TABLE,
                 drop_columns=REVIEW_ACK_MATCH_COLUMNS,
                 dropped=dropped,
@@ -837,7 +636,7 @@ class FrameAnalysisStore:
             )
             return frozenset(kept)
 
-        return self._run(_select)
+        return self._connections.run(_select)
 
     def set_crop_review_acknowledged(self, source_path: str, region: ActiveRegion | None) -> None:
         """영상의 여백 확인 필요 표시를 확인한 것으로 저장. None이면 지워 표시를 되살림
@@ -873,7 +672,7 @@ class FrameAnalysisStore:
                         ),
                     )
 
-        self._run(_write)
+        self._connections.run(_write)
 
     def designation_sizes(self) -> set[int]:
         """경로 지정 행(수동 VR 보호, 잘라내기 제외, 사용자 지정 활성 화면)이 남긴 파일 크기 집합
@@ -894,7 +693,7 @@ class FrameAnalysisStore:
                 sizes.update(int(str(row[0])) for row in rows)
             return sizes
 
-        return self._run(_select)
+        return self._connections.run(_select)
 
     def sync_designations(self, found: Mapping[str, ContentIdentity]) -> list[ContentMove[str]]:
         """스캔에서 찾은 내용 키로 경로 지정 행(수동 VR 보호, 잘라내기 제외, 사용자 지정 활성 화면)을 새 경로에 붙임
@@ -913,46 +712,9 @@ class FrameAnalysisStore:
                     moves.extend(sync_path_designations(conn, table=table, found=found))
             return moves
 
-        return self._run(_write)
+        return self._connections.run(_write)
 
     def close(self) -> None:
         """열려 있는 모든 스레드의 연결을 닫음"""
-        with self._lock:
-            for conn in self._connections.values():
-                conn.close()
-            self._connections.clear()
+        self._connections.close()
 
-    def _run(self, action: Callable[[sqlite3.Connection], _T]) -> _T:
-        attempt = 0
-        while True:
-            try:
-                return action(self._connection())
-            except sqlite3.OperationalError as error:
-                if not _is_locked_error(error) or attempt + 1 >= WRITE_RETRY_ATTEMPTS:
-                    raise
-                self._sleep(WRITE_RETRY_BASE_SEC * (2**attempt))
-                attempt += 1
-
-    def _connection(self) -> sqlite3.Connection:
-        ident = threading.get_ident()
-        with self._lock:
-            existing = self._connections.get(ident)
-        if existing is not None:
-            return existing
-        os.makedirs(os.path.dirname(self._db_path) or ".", exist_ok=True)
-        conn = sqlite3.connect(
-            self._db_path,
-            timeout=SQLITE_BUSY_TIMEOUT_SEC,
-            check_same_thread=False,
-            isolation_level=None,
-        )
-        try:
-            conn.execute("PRAGMA journal_mode = WAL")
-            conn.execute("PRAGMA synchronous = NORMAL")
-            prepare_cache_tables(conn)
-        except BaseException:
-            conn.close()
-            raise
-        with self._lock:
-            self._connections[ident] = conn
-        return conn

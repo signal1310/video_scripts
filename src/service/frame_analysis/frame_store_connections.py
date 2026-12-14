@@ -1,0 +1,99 @@
+"""화질 분석 저장소의 SQLite 연결 소유자
+
+- 경로, 스레드별 연결 맵과 그 잠금, 잠금 재시도 대기를 한 곳에 모음
+- 첫 사용 때 표 준비를 수행하고, 닫을 때 등록된 모든 스레드의 연결을 정리
+- 저장소는 이 소유자의 `run`에 행 입출력 함수만 넘기고 연결 수명은 신경 쓰지 않음
+"""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import threading
+import time
+from collections.abc import Callable
+from typing import TypeVar
+
+from src.service.frame_analysis.frame_analysis_schema import prepare_cache_tables
+
+_T = TypeVar("_T")
+
+SQLITE_BUSY_TIMEOUT_SEC: float = 5.0
+WRITE_RETRY_ATTEMPTS: int = 5
+WRITE_RETRY_BASE_SEC: float = 0.05
+_LOCKED_MARKERS: tuple[str, ...] = ("locked", "busy")
+
+
+def is_locked_error(error: sqlite3.OperationalError) -> bool:
+    """잠금이나 사용 중 때문에 난 오류인지. 다른 운영 오류는 재시도하지 않음"""
+    text = str(error).lower()
+    return any(marker in text for marker in _LOCKED_MARKERS)
+
+
+class FrameStoreConnections:
+    """화질 분석 캐시 DB의 스레드별 연결과 잠금 재시도를 소유하는 객체
+
+    - 스레드마다 연결을 하나씩 만들어 재사용하고, 잠금 오류는 지수 간격으로 재시도
+    - 연결 초기화는 첫 사용 때 표 구성을 마쳐 공유 DB의 스키마 준비를 보장
+    - 다른 스레드에서 `close`해도 되도록 `check_same_thread=False`로 염
+    """
+
+    def __init__(self, db_path: str, *, sleep: Callable[[float], None] = time.sleep) -> None:
+        self._db_path: str = db_path
+        self._sleep: Callable[[float], None] = sleep
+        self._lock: threading.Lock = threading.Lock()
+        self._connections: dict[int, sqlite3.Connection] = {}
+
+    @property
+    def db_path(self) -> str:
+        """저장소 DB 파일 경로 반환"""
+        return self._db_path
+
+    @property
+    def connections(self) -> dict[int, sqlite3.Connection]:
+        """스레드 ID별로 등록된 연결 맵(검사용, 직접 바꾸지 않음)"""
+        return self._connections
+
+    def run(self, action: Callable[[sqlite3.Connection], _T]) -> _T:
+        """스레드 연결로 작업하고, 잠금이나 사용 중 오류면 지수 간격으로 재시도"""
+        attempt = 0
+        while True:
+            try:
+                return action(self.connection())
+            except sqlite3.OperationalError as error:
+                if not is_locked_error(error) or attempt + 1 >= WRITE_RETRY_ATTEMPTS:
+                    raise
+                self._sleep(WRITE_RETRY_BASE_SEC * (2**attempt))
+                attempt += 1
+
+    def connection(self) -> sqlite3.Connection:
+        """지금 스레드의 연결을 반환하고, 처음이면 열어 표 구성을 마침"""
+        ident = threading.get_ident()
+        with self._lock:
+            existing = self._connections.get(ident)
+        if existing is not None:
+            return existing
+        os.makedirs(os.path.dirname(self._db_path) or ".", exist_ok=True)
+        conn = sqlite3.connect(
+            self._db_path,
+            timeout=SQLITE_BUSY_TIMEOUT_SEC,
+            check_same_thread=False,
+            isolation_level=None,
+        )
+        try:
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("PRAGMA synchronous = NORMAL")
+            prepare_cache_tables(conn)
+        except BaseException:
+            conn.close()
+            raise
+        with self._lock:
+            self._connections[ident] = conn
+        return conn
+
+    def close(self) -> None:
+        """열려 있는 모든 스레드의 연결을 닫음"""
+        with self._lock:
+            for conn in self._connections.values():
+                conn.close()
+            self._connections.clear()

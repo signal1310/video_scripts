@@ -19,15 +19,18 @@ from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.models import ActiveFrame, VideoProps
 from src.service.analysis_store import ANALYSIS_TABLE_NAME, AnalysisStore, StoredEntry
 from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord
+from src.service.frame_analysis.frame_analysis_schema import computed_fingerprint
 from src.service.frame_analysis.frame_analysis_store import (
     FRAME_ANALYSIS_CROP_TABLE,
     FRAME_ANALYSIS_LEGACY_TABLE,
     FRAME_ANALYSIS_MANUAL_FRAME_TABLE,
     FRAME_ANALYSIS_TABLE,
     FRAME_ANALYSIS_VR_TABLE,
-    SQLITE_BUSY_TIMEOUT_SEC,
     FrameAnalysisStore,
-    _is_locked_error,
+)
+from src.service.frame_analysis.frame_store_connections import (
+    SQLITE_BUSY_TIMEOUT_SEC,
+    is_locked_error,
 )
 from src.service.frame_override_rows import (
     review_region_box,
@@ -55,11 +58,13 @@ class _InjectedFailureConnection:
         fail_prefix: str,
         occurrence: int = 1,
         message: str = "주입한 쓰기 실패",
+        always: bool = False,
     ) -> None:
         self._conn = conn
         self._fail_prefix = fail_prefix
         self._remaining = occurrence
         self._message = message
+        self._always = always
         self.statements: list[str] = []
 
     @property
@@ -78,6 +83,8 @@ class _InjectedFailureConnection:
         self.statements.append(sql)
         if self._remaining <= 0 or not sql.startswith(self._fail_prefix):
             return
+        if self._always:
+            raise sqlite3.OperationalError(self._message)
         self._remaining -= 1
         if self._remaining == 0:
             raise sqlite3.OperationalError(self._message)
@@ -103,9 +110,9 @@ class _StoreTestCase(unittest.TestCase):
         message: str = "주입한 쓰기 실패",
     ) -> _InjectedFailureConnection:
         """저장소가 다음부터 재사용하는 연결을 실패 주입 대역으로 교체"""
-        real = self.store._connection()
+        real = self.store._connections.connection()
         proxy = _InjectedFailureConnection(real, fail_prefix=prefix, occurrence=occurrence, message=message)
-        self.store._connections[threading.get_ident()] = cast("sqlite3.Connection", proxy)
+        self.store._connections.connections[threading.get_ident()] = cast("sqlite3.Connection", proxy)
         return proxy
 
     def _rows(self, sql: str, parameters: Sequence[object] = ()) -> list[tuple[object, ...]]:
@@ -259,9 +266,9 @@ class TestFrameAnalysisStore(_StoreTestCase):
         self.assertEqual(self.store.count(), 1)
 
     def test_locked_error_detection(self) -> None:
-        self.assertTrue(_is_locked_error(sqlite3.OperationalError("database is locked")))
-        self.assertTrue(_is_locked_error(sqlite3.OperationalError("database table is busy")))
-        self.assertFalse(_is_locked_error(sqlite3.OperationalError("disk I/O error")))
+        self.assertTrue(is_locked_error(sqlite3.OperationalError("database is locked")))
+        self.assertTrue(is_locked_error(sqlite3.OperationalError("database table is busy")))
+        self.assertFalse(is_locked_error(sqlite3.OperationalError("disk I/O error")))
 
     def test_vr_override_roundtrip_and_cache_invalidation(self) -> None:
         """수동 VR 보호 저장, 조회, 해제와 캐시 삭제를 검증"""
@@ -520,10 +527,10 @@ class TestFrameStorePromotionWrites(_StoreTestCase):
         expected = compute_fingerprint(clip, stat.st_size)
         with (
             patch(
-                "src.service.frame_analysis.frame_analysis_store.record_legacy_fingerprints",
+                "src.service.frame_analysis.frame_record_repository.record_legacy_fingerprints",
                 side_effect=sqlite3.OperationalError("attempt to write a readonly database"),
             ),
-            self.assertLogs("src.service.frame_analysis.frame_analysis_store", level="WARNING"),
+            self.assertLogs("src.service.frame_analysis.frame_record_repository", level="WARNING"),
         ):
             self.assertEqual(self.store.resolve_content_keys([(key, clip)]), {key: expected})
         # 승격되지 않은 옛 행은 남겨 다음 조회에서 다시 시도
@@ -542,14 +549,14 @@ class TestFrameStorePromotionWrites(_StoreTestCase):
         expected = compute_fingerprint(clip, stat.st_size)
         self.assertEqual(self.store.resolve_content_keys([(key, clip)]), {key: expected})
         statements: list[str] = []
-        self.store._connection().set_trace_callback(statements.append)
+        self.store._connections.connection().set_trace_callback(statements.append)
         with (
             patch(
-                "src.service.frame_analysis.frame_analysis_store.record_legacy_fingerprints",
+                "src.service.frame_analysis.frame_record_repository.record_legacy_fingerprints",
                 side_effect=AssertionError("record_legacy_fingerprints must not run"),
             ) as record,
             patch(
-                "src.service.frame_analysis.frame_analysis_store.promote_legacy_rows",
+                "src.service.frame_analysis.frame_record_repository.promote_legacy_rows",
                 side_effect=AssertionError("promote_legacy_rows must not run"),
             ) as promote,
         ):
@@ -557,6 +564,38 @@ class TestFrameStorePromotionWrites(_StoreTestCase):
         self.assertEqual(record.call_count, 0)
         self.assertEqual(promote.call_count, 0)
         self.assertFalse([text for text in statements if text.startswith(("BEGIN", "UPDATE", "INSERT", "DELETE"))])
+
+    def test_stored_fingerprint_is_used_before_reading_the_file(self) -> None:
+        """DB가 아는 지문은 파일을 읽지 않고 쓰고, 모르는 파일만 직접 계산하는지 검증"""
+        stored_file = os.path.join(self.tmp_dir, "stored.mp4")
+        computed_file = os.path.join(self.tmp_dir, "computed.mp4")
+        for path, payload in ((stored_file, b"s" * 64), (computed_file, b"c" * 64)):
+            with open(path, "wb") as handle:
+                handle.write(payload)
+        stored_stat = os.stat(stored_file)
+        computed_stat = os.stat(computed_file)
+        stored_key = ("stored.mp4", stored_stat.st_size, stored_stat.st_mtime_ns)
+        computed_key = ("computed.mp4", computed_stat.st_size, computed_stat.st_mtime_ns)
+        known = "a" * 32
+        self._write_legacy_row(filename=stored_key[0], size=stored_key[1], mtime=stored_key[2])
+        conn = sqlite3.connect(self.db_path)
+        conn.execute(
+            f"UPDATE {FRAME_ANALYSIS_LEGACY_TABLE} SET fingerprint = ? WHERE filename = ?",
+            (known, stored_key[0]),
+        )
+        conn.commit()
+        conn.close()
+        expected = compute_fingerprint(computed_file, computed_stat.st_size)
+        with patch(
+            "src.service.frame_analysis.frame_record_repository.computed_fingerprint",
+            wraps=computed_fingerprint,
+        ) as compute:
+            self.assertEqual(
+                self.store.resolve_content_keys([(stored_key, stored_file), (computed_key, computed_file)]),
+                {stored_key: known, computed_key: expected},
+            )
+        self.assertEqual(compute.call_count, 1)
+        self.assertEqual(compute.call_args.args, (computed_file, computed_stat.st_size))
 
 
 class TestFrameStoreChangedFileIdentity(_StoreTestCase):
@@ -1091,8 +1130,8 @@ class TestFrameStoreScopedCleanup(_StoreTestCase):
             self.store.save(make_frame_record(f"clip_{index}.mp4", fingerprint=f"{index:032x}"))
         self.assertEqual(self.store.count(), count)
         statements: list[str] = []
-        self.store._connection().set_trace_callback(statements.append)
-        with patch("src.service.frame_analysis.frame_analysis_store._LOOKUP_CHUNK_SIZE", 2):
+        self.store._connections.connection().set_trace_callback(statements.append)
+        with patch("src.service.frame_analysis.frame_record_repository._LOOKUP_CHUNK_SIZE", 2):
             self.assertEqual(self.store.clear_for_roots(), count)
         deletes = [text for text in statements if text.startswith("DELETE FROM frame_analysis_cache ")]
         self.assertEqual(len(deletes), 3)
@@ -1356,7 +1395,7 @@ class TestFrameStoreLifecycle(_StoreTestCase):
                 errors.append(error)
 
         with patch(
-            "src.service.frame_analysis.frame_analysis_store.sqlite3.connect",
+            "src.service.frame_analysis.frame_store_connections.sqlite3.connect",
             side_effect=real_connect,
         ) as connect:
             first = threading.Thread(target=_save_first)
@@ -1365,11 +1404,60 @@ class TestFrameStoreLifecycle(_StoreTestCase):
             second.start()
             first.join(timeout=30)
             second.join(timeout=30)
-            self.assertEqual(len(self.store._connections), 2)
+            self.assertEqual(len(self.store._connections.connections), 2)
         self.assertEqual(errors, [])
         self.assertFalse(first.is_alive() or second.is_alive())
         self.assertEqual(connect.call_count, 2)
         self.assertEqual(self.store.count(), 2)
+
+    def test_two_threads_at_a_barrier_open_one_connection_each(self) -> None:
+        """barrier로 두 스레드를 함께 살린 뒤 각자 연결 하나를 열어 두 번 저장에 재사용하는지 검증"""
+        real_connect = sqlite3.connect
+        barrier = threading.Barrier(2, timeout=10)
+        errors: list[BaseException] = []
+        opened: list[int] = []
+        # - 표 준비를 먼저 마쳐 두 워커가 같은 WAL 전환을 동시에 시작하는 경합을 없앰
+        self.store.count()
+
+        def _record_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+            opened.append(threading.get_ident())
+            return real_connect(*args, **kwargs)
+
+        def _save_twice(name: str) -> None:
+            try:
+                barrier.wait()
+                self.store.save(make_frame_record(name))
+                first = self.store._connections.connections[threading.get_ident()]
+                barrier.wait()
+                self.store.save(make_frame_record(name))
+                self.assertIs(self.store._connections.connections[threading.get_ident()], first)
+            except BaseException as error:
+                errors.append(error)
+
+        with patch(
+            "src.service.frame_analysis.frame_store_connections.sqlite3.connect",
+            side_effect=_record_connect,
+        ):
+            threads = [
+                threading.Thread(target=_save_twice, args=(name,)) for name in ("a.mp4", "b.mp4")
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=30)
+            self.assertEqual(len(self.store._connections.connections), 3)
+        self.assertEqual(errors, [])
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        worker_idents = [thread.ident for thread in threads if thread.ident is not None]
+        self.assertEqual(sorted(opened), sorted(worker_idents))
+        self.assertEqual(self.store.count(), 2)
+
+    def test_temp_folder_is_removable_after_close(self) -> None:
+        """닫은 뒤 보조 파일이 남지 않아 임시 폴더의 DB 파일을 지울 수 있는지 검증"""
+        self.store.save(make_frame_record("a.mp4"))
+        self.store.close()
+        os.remove(self.db_path)
+        self.assertFalse(os.path.exists(self.db_path))
 
 
 class TestFrameStoreWriteAtomicity(_StoreTestCase):
@@ -1545,7 +1633,7 @@ class TestFrameStoreWriteAtomicity(_StoreTestCase):
         self._insert_legacy_row(filename=key[0], size=key[1], mtime=key[2])
         self._install_failure(prefix="BEGIN IMMEDIATE")
 
-        with self.assertLogs("src.service.frame_analysis.frame_analysis_store", level="WARNING"):
+        with self.assertLogs("src.service.frame_analysis.frame_record_repository", level="WARNING"):
             self.assertEqual(self.store.resolve_content_keys([(key, clip)]), {key: expected})
         self.assertEqual(self._rows(f"SELECT COUNT(*) FROM {FRAME_ANALYSIS_LEGACY_TABLE}"), [(1,)])
 
@@ -1558,9 +1646,26 @@ class TestFrameStoreWriteAtomicity(_StoreTestCase):
         self._insert_legacy_row(filename=key[0], size=key[1], mtime=key[2])
         self._install_failure(prefix="COMMIT")
 
-        with self.assertLogs("src.service.frame_analysis.frame_analysis_store", level="WARNING"):
+        with self.assertLogs("src.service.frame_analysis.frame_record_repository", level="WARNING"):
             self.assertEqual(self.store.resolve_content_keys([(key, clip)]), {key: expected})
         self.assertEqual(self._rows(f"SELECT fingerprint FROM {FRAME_ANALYSIS_LEGACY_TABLE}"), [(None,)])
+
+    def test_lock_retry_uses_five_attempts_and_doubling_waits(self) -> None:
+        """잠금 오류가 계속되면 정해진 횟수와 간격으로만 재시도하고 그대로 올리는지 검증"""
+        waits: list[float] = []
+        store = FrameAnalysisStore(self.db_path, sleep=waits.append)
+        self.addCleanup(store.close)
+        real = store._connections.connection()
+        proxy = _InjectedFailureConnection(
+            real, fail_prefix="SELECT", message="database is locked", always=True
+        )
+        store._connections.connections[threading.get_ident()] = cast("sqlite3.Connection", proxy)
+
+        with self.assertRaises(sqlite3.OperationalError):
+            store.count()
+        self.assertEqual(waits, [0.05, 0.10, 0.20, 0.40])
+        self.assertEqual(len(proxy.statements), 5)
+
 
     def test_service_module_has_no_hand_written_transactions(self) -> None:
         """이 서비스 모듈이 BEGIN/COMMIT/ROLLBACK을 직접 쓰지 않는지 확인"""

@@ -8,10 +8,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 
-from PyQt6.QtWidgets import QMainWindow, QWidget
+from PyQt6.QtWidgets import QApplication, QMainWindow, QWidget
 
 from src.core.models import SummaryReport, VideoEvaluation
-from src.core.settings.ui_state import UiState
 from src.core.settings.undo_history import UndoableSnapshot
 from src.gui.controllers.data_cleanup_controller import DataCleanupController
 from src.gui.controllers.dialog_coordinator import DialogCoordinator
@@ -20,6 +19,7 @@ from src.gui.controllers.frame_compare_controller import FrameCompareController
 from src.gui.controllers.manual_target_controller import ManualTargetController, ManualTargetHost
 from src.gui.controllers.session_controller import SessionCoordinator, update_filter_exceptions
 from src.gui.controllers.shortcuts_controller import ShortcutHost, ShortcutsController
+from src.gui.logging_bridge import GuiLogBridge
 from src.gui.menus.menu_bar import MainMenuController
 from src.gui.menus.menu_callbacks import (
     DisplayMenuActions,
@@ -31,11 +31,13 @@ from src.gui.menus.menu_callbacks import (
 )
 from src.gui.preview.preview_controller import PreviewController
 from src.gui.settings.settings_dialog import SettingsDialog
+from src.gui.styles.palettes import ThemePalette
 from src.gui.table.column_history import ColumnHistoryRecorder
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.table_actions import open_root_in_explorer
+from src.gui.table.table_context_menu import set_busy_provider, set_scale_algorithm_applier
 from src.gui.table.table_model import VideoTableModel
-from src.gui.table.table_tooltips import scale_override_for
+from src.gui.table.table_tooltips import scale_override_for, set_scale_override_provider
 from src.gui.table.video_table_view import VideoTableView
 from src.gui.theme import ThemeManager
 from src.gui.widgets.collapsible_top_area import CollapsibleTopArea
@@ -45,7 +47,6 @@ from src.gui.widgets.header_bar import HeaderBar
 from src.gui.window_layout import (
     MainWindowCallbacks,
     TableDisplayCoordinator,
-    attach_table_display,
 )
 from src.gui.window_layout import build_menu_callbacks as assemble_menu_bar_callbacks
 
@@ -89,6 +90,108 @@ def connect_preview_info_refresh(
     table_model.modelReset.connect(preview.refresh_video_info)
     table_model.dataChanged.connect(lambda _top, _bottom, _roles=None: preview.refresh_video_info())
     table_model.config_changed.connect(preview.refresh_video_info)
+
+
+@dataclass(frozen=True, slots=True)
+class WindowShutdownSteps:
+    """창 종료 승인 뒤 정리 순서대로 실행할 역할별 동작"""
+
+    save_layout: Callable[[], None]
+    reset_external_resync: Callable[[], None]
+    cancel_restore: Callable[[], None]
+    shutdown_tasks: Callable[[], None]
+    close_preview_windows: Callable[[], None]
+    shutdown_frame_analysis: Callable[[], None]
+    shutdown_frame_compare: Callable[[], None]
+    close_encode: Callable[[], None]
+    shutdown_evaluator: Callable[[], None]
+    close_session: Callable[[], None]
+
+
+class WindowBindings:
+    """창 생존 동안 유지하는 전역 연결의 등록과 승인된 종료의 해제 순서"""
+
+    def __init__(
+        self,
+        window: QMainWindow,
+        theme_manager: ThemeManager,
+        on_theme_changed: Callable[[ThemePalette], None],
+    ) -> None:
+        self._window = window
+        self._theme_manager = theme_manager
+        self._on_theme_changed = on_theme_changed
+        self._log_bridge: GuiLogBridge | None = None
+        self._dialogs: DialogCoordinator | None = None
+        self._steps_factory: Callable[[], WindowShutdownSteps] | None = None
+        self.app_filter_installed = False
+        self.theme_signal_connected = False
+
+    def subscribe_theme(self) -> None:
+        """테마 신호를 창의 적용 슬롯에 연결하고 구독 여부를 기록"""
+        self._theme_manager.theme_changed.connect(self._on_theme_changed)
+        self.theme_signal_connected = True
+
+    def attach_log(self, bridge: GuiLogBridge) -> None:
+        """앱 로거에 로그 브리지를 연결하고 해제 대상으로 보관"""
+        self._log_bridge = bridge
+        bridge.attach()
+
+    def install_app_filter(self) -> None:
+        """앱 이벤트 필터를 창에 설치하고 등록 여부를 기록"""
+        if (app := QApplication.instance()) is not None:
+            app.installEventFilter(self._window)
+            self.app_filter_installed = True
+
+    def bind_table_providers(
+        self,
+        *,
+        scale_override: Callable[[str], str | None],
+        scale_algorithm_applier: Callable[[list[VideoEvaluation], str | None], object],
+        busy: Callable[[], bool],
+    ) -> None:
+        """행 툴팁과 우클릭 메뉴가 쓰는 전역 공급자를 같은 등록 지점에서 연결"""
+        set_scale_override_provider(scale_override)
+        set_scale_algorithm_applier(scale_algorithm_applier)
+        set_busy_provider(busy)
+
+    def configure_shutdown(
+        self, steps_factory: Callable[[], WindowShutdownSteps], dialogs: DialogCoordinator
+    ) -> None:
+        """종료 시점에 역할별 정리 동작을 조회할 공급자와 대화상자 조정자를 보관"""
+        self._steps_factory = steps_factory
+        self._dialogs = dialogs
+
+    def shutdown(self) -> None:
+        """승인된 종료에서 앱 필터, 테마, 자원, 전역 공급자, 로그 연결을 기존 순서대로 해제"""
+        if self.app_filter_installed:
+            if (app := QApplication.instance()) is not None:
+                app.removeEventFilter(self._window)
+            self.app_filter_installed = False
+        if self.theme_signal_connected:
+            self._theme_manager.theme_changed.disconnect(self._on_theme_changed)
+            self.theme_signal_connected = False
+        steps_factory = self._steps_factory
+        assert steps_factory is not None
+        steps = steps_factory()
+        steps.save_layout()
+        # - 종료 중 점검이나 복원 판정이 분석 DB를 다시 열지 않게 세션을 닫기 전에 먼저 멈춤
+        steps.reset_external_resync()
+        steps.cancel_restore()
+        steps.shutdown_tasks()
+        steps.close_preview_windows()
+        steps.shutdown_frame_analysis()
+        steps.shutdown_frame_compare()
+        steps.close_encode()
+        steps.shutdown_evaluator()
+        steps.close_session()
+        # - 창이 닫힌 뒤 표 툴팁과 우클릭 메뉴가 이 창의 세션을 다시 잡지 않도록 전역 등록을 비움
+        set_scale_override_provider(None)
+        set_scale_algorithm_applier(None)
+        set_busy_provider(None)
+        if self._log_bridge is not None:
+            self._log_bridge.detach()
+        if self._dialogs is not None:
+            self._dialogs.close_all()
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,7 +300,6 @@ def build_manual_target_host(
     )
 
 
-
 @dataclass(frozen=True, slots=True)
 class ShortcutHostContext:
     """단축키 컨트롤러가 직접 다루는 창 부품"""
@@ -272,17 +374,6 @@ def create_shortcuts_and_columns(
         is_suspended=view_override_active,
     )
     return shortcuts, column_history
-
-
-def create_table_display(
-    window: QMainWindow,
-    table_view: VideoTableView,
-    filter_bar: FilterTuningBar,
-    ui_state: UiState,
-    persist: Callable[[], None],
-) -> TableDisplayCoordinator:
-    """표 표시 조율자를 창 생성 시점의 위젯과 상태로 연결"""
-    return attach_table_display(window, table_view, filter_bar, ui_state, persist)
 
 
 @dataclass(frozen=True, slots=True)

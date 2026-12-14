@@ -14,7 +14,6 @@ from PyQt6.QtGui import (
     QResizeEvent,
 )
 from PyQt6.QtWidgets import (
-    QApplication,
     QMainWindow,
     QMessageBox,
     QWidget,
@@ -55,25 +54,25 @@ from src.gui.preview.preview_controller import PreviewController
 from src.gui.settings.settings_dialog import SettingsDialog
 from src.gui.styles.palettes import ThemePalette
 from src.gui.styles.stylesheet import build_stylesheet
-from src.gui.table.table_context_menu import set_busy_provider, set_scale_algorithm_applier
 from src.gui.table.table_model import VideoTableModel
-from src.gui.table.table_tooltips import set_scale_override_provider
 from src.gui.theme import ThemeManager
 from src.gui.window_composition import (
     ManualTargetActions,
     MenuCommandContext,
     ShortcutHostActions,
     ShortcutHostContext,
+    WindowBindings,
     WindowCallbackBindings,
+    WindowShutdownSteps,
     build_manual_target_host,
     build_menu_bar_callbacks,
     build_window_callbacks,
     connect_preview_info_refresh,
     connect_table_filters,
     create_shortcuts_and_columns,
-    create_table_display,
 )
 from src.gui.window_layout import (
+    attach_table_display,
     build_main_window_widgets,
     handle_drag_enter,
     handle_drop_dirs_event,
@@ -112,9 +111,9 @@ class MainWindow(QMainWindow):
         self._session = SessionCoordinator(classifier, initial_dir)
         self._session.apply_initial_theme(self._theme_mgr, has_external_classifier=(classifier is not None))
 
+        self._bindings = WindowBindings(self, self._theme_mgr, self._on_theme_changed)
         self.setStyleSheet(build_stylesheet(self._theme_mgr.current_palette))
-        self._theme_mgr.theme_changed.connect(self._on_theme_changed)
-        self._theme_signal_connected: bool = True
+        self._bindings.subscribe_theme()
 
         self.dialogs = DialogCoordinator(
             parent=self,
@@ -130,8 +129,8 @@ class MainWindow(QMainWindow):
             on_undo=lambda: self.shortcuts.trigger_undo(),
             on_redo=lambda: self.shortcuts.trigger_redo(),
         )
-        self._log_bridge = GuiLogBridge(on_log=self.dialogs.append_log)
-        self._log_bridge.attach()
+        log_bridge = GuiLogBridge(on_log=self.dialogs.append_log)
+        self._bindings.attach_log(log_bridge)
         self._tasks = TaskRunner(self)
         self._data_cleanup = DataCleanupController(self)
 
@@ -237,15 +236,15 @@ class MainWindow(QMainWindow):
         # - 예정 명령도 실제 배치와 같은 영상별 축소 보간 방식을 쓰게 함
         self.table_model.set_scale_algorithm_provider(self._encode.scale_algorithm_for)
         # - 행 툴팁과 우클릭 메뉴가 같은 지정 값을 보도록 조회 함수와 지정 처리 함수를 한 곳에 등록
-        set_scale_override_provider(
-            lambda name: (
+        self._bindings.bind_table_providers(
+            scale_override=lambda name: (
                 self._session.classifier.scale_algorithm_override(name)
                 if self._session.classifier is not None
                 else None
-            )
+            ),
+            scale_algorithm_applier=self.manual_targets.request_scale_algorithm,
+            busy=self._tasks.is_running,
         )
-        set_scale_algorithm_applier(self.manual_targets.request_scale_algorithm)
-        set_busy_provider(self._tasks.is_running)
         # - 지정이 바뀌면 예정 명령이 달라지므로 공급 함수를 다시 걸어 인자 열 캐시를 비움
         self._session.planned_commands_changed = lambda: self.table_model.set_scale_algorithm_provider(
             self._encode.scale_algorithm_for
@@ -316,7 +315,7 @@ class MainWindow(QMainWindow):
             view_override_active=lambda: self._session.view_override_active,
         )
         restore_window_ui_state(self, self._app_state.ui.layout, self.table_view)
-        self.table_display = create_table_display(
+        self.table_display = attach_table_display(
             self, self.table_view, self.filter_bar, self._app_state.ui, self._session.persist
         )
         self.frame_analysis = attach_frame_analysis(self, self._re_evaluate_async, self._tasks.is_running)
@@ -327,10 +326,22 @@ class MainWindow(QMainWindow):
         )
         self._session.restore_pending_selection(self._current_root_dir(), self.table_view)
         self._sync_widgets_from_session()
-        self._app_filter_installed: bool = False
-        if (app := QApplication.instance()) is not None:
-            app.installEventFilter(self)
-            self._app_filter_installed = True
+        self._bindings.configure_shutdown(
+            lambda: WindowShutdownSteps(
+                save_layout=self._save_ui_state,
+                reset_external_resync=self._external_resync.reset,
+                cancel_restore=self._restore_flow.cancel,
+                shutdown_tasks=self._tasks.shutdown,
+                close_preview_windows=self._preview.close_windows,
+                shutdown_frame_analysis=self.frame_analysis.shutdown,
+                shutdown_frame_compare=self.frame_compare.shutdown,
+                close_encode=self._encode.close,
+                shutdown_evaluator=self._evaluator.shutdown,
+                close_session=self._session.close,
+            ),
+            self.dialogs,
+        )
+        self._bindings.install_app_filter()
         # - 창이 그려진 뒤 복원해야 진행 표시와 완료 반영이 보이므로 이벤트 루프 진입 후 실행
         call_later(self, 0, self._restore_flow.start)
         call_later(self, 0, lambda: self._encode.check_resume(self._current_root_dir()))
@@ -896,30 +907,7 @@ class MainWindow(QMainWindow):
         """창 종료 시 UI 상태 저장 및 워커, 로그 브리지, 보조 창 정리"""
         if event is None or not self._encode.can_close(event):
             return
-        if self._app_filter_installed:
-            if (app := QApplication.instance()) is not None:
-                app.removeEventFilter(self)
-            self._app_filter_installed = False
-        if getattr(self, "_theme_signal_connected", False):
-            self._theme_mgr.theme_changed.disconnect(self._on_theme_changed)
-            self._theme_signal_connected = False
-        self._save_ui_state()
-        # - 종료 중 점검이나 복원 판정이 분석 DB를 다시 열지 않게 세션을 닫기 전에 먼저 멈춤
-        self._external_resync.reset()
-        self._restore_flow.cancel()
-        self._tasks.shutdown()
-        self._preview.close_windows()
-        self.frame_analysis.shutdown()
-        self.frame_compare.shutdown()
-        self._encode.close()
-        self._evaluator.shutdown()
-        self._session.close()
-        # - 창이 닫힌 뒤 표 툴팁과 우클릭 메뉴가 이 창의 세션을 다시 잡지 않도록 전역 등록을 비움
-        set_scale_override_provider(None)
-        set_scale_algorithm_applier(None)
-        set_busy_provider(None)
-        self._log_bridge.detach()
-        self.dialogs.close_all()
+        self._bindings.shutdown()
         super().closeEvent(event)
 
     def show_log_dialog(self, tab: LogTab = LogTab.LOG) -> None:

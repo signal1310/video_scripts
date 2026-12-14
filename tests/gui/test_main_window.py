@@ -577,7 +577,7 @@ class MainWindowLifecycleTraceTests(GuiTestCase):
             ("set_scale_algorithm_applier", "provider.scale_applier"),
             ("set_busy_provider", "provider.busy"),
         ):
-            self._spy_module_function(stack, name, events, label)
+            self._spy_composition_function(stack, name, events, label)
         original_remove = QApplication.removeEventFilter
 
         def record_remove(app_self: QApplication, watched: Any) -> Any:
@@ -605,9 +605,7 @@ class MainWindowLifecycleTraceTests(GuiTestCase):
                 stack, ShortcutsController, "apply_shortcuts", events, "shortcuts.apply_shortcuts"
             )
             self._spy_module_function(stack, "restore_window_ui_state", events, "layout.restore")
-            self._spy_composition_function(
-                stack, "attach_table_display", events, "table_display.attach"
-            )
+            self._spy_module_function(stack, "attach_table_display", events, "table_display.attach")
             self._spy_module_function(stack, "attach_frame_analysis", events, "frame_analysis.attach")
             self._spy_class_method(
                 stack, PreviewController, "attach_crop_edit", events, "preview.attach_crop_edit"
@@ -667,8 +665,6 @@ class MainWindowLifecycleTraceTests(GuiTestCase):
         set_focus.assert_called_once_with(Qt.FocusReason.OtherFocusReason)
         prewarm.assert_called_once_with(config, "C:/media", app_state=window._app_state)
 
-
-
     def test_refused_close_runs_no_shutdown_steps(self) -> None:
         """종료를 거부하면 저장, 연결 해제, 정리를 하나도 실행하지 않고 창을 유지하는지 검증"""
         self._isolated_root()
@@ -691,8 +687,8 @@ class MainWindowLifecycleTraceTests(GuiTestCase):
                 window.close()
         self.assertEqual(events, [])
         self.assertTrue(window.isVisible())
-        self.assertTrue(window._app_filter_installed)
-        self.assertTrue(window._theme_signal_connected)
+        self.assertTrue(window._bindings.app_filter_installed)
+        self.assertTrue(window._bindings.theme_signal_connected)
 
     def test_refuse_then_accept_close_runs_shutdown_steps_once(self) -> None:
         """거부 뒤 다시 승인한 종료가 정리 단계를 한 번만 실행하는지 검증"""

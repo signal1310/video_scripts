@@ -3,6 +3,7 @@
 import ast
 import inspect
 import os
+import re
 import sqlite3
 import sys
 import tempfile
@@ -49,13 +50,22 @@ from tests._frame_analysis_fakes import make_frame_record
 # - 파일 수정 시각을 테스트가 직접 정해, 쓰기 순서나 파일 시스템 시계 정밀도에 기대지 않음
 SHARED_MTIME_NS: int = 1_600_000_000_000_000_000
 MANUAL_TRANSACTION_KEYWORDS: frozenset[str] = frozenset({"BEGIN", "COMMIT", "ROLLBACK"})
+CONNECTION_NAMES: frozenset[str] = frozenset({"conn", "connection"})
+
+
+def _is_connection(node: ast.expr) -> bool:
+    """`conn`, `self.connection()`처럼 SQLite 연결을 가리키는 이름의 식인지 판정"""
+    if isinstance(node, ast.Call):
+        node = node.func
+    name = node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else ""
+    return name.lstrip("_") in CONNECTION_NAMES
 
 
 def _manual_transaction_calls(source: str) -> list[str]:
     """소스에서 수동 트랜잭션을 실행하는 호출 목록
 
     - `execute("BEGIN")`처럼 문자열 상수로 실행하는 호출과 연결의 `commit()`/`rollback()` 직접 호출을 찾음
-    - 따옴표 종류와 줄바꿈에 기대지 않도록 문자열 상수를 AST에서 읽고, 문장 끝 세미콜론은 키워드 판정에서 뺌
+    - 따옴표 종류와 줄바꿈에 기대지 않도록 문자열 상수를 AST에서 읽고, 첫 단어만 키워드로 판정해 뒤에 붙는 세미콜론과 주석을 뺌
     """
     found: list[str] = []
     for node in ast.walk(ast.parse(source)):
@@ -64,7 +74,7 @@ def _manual_transaction_calls(source: str) -> list[str]:
         func = node.func
         if not isinstance(func, ast.Attribute):
             continue
-        if func.attr in ("commit", "rollback") and not node.args and not node.keywords:
+        if func.attr in ("commit", "rollback") and _is_connection(func.value):
             found.append(f"{func.attr}()")
             continue
         if func.attr != "execute" or not node.args:
@@ -72,8 +82,8 @@ def _manual_transaction_calls(source: str) -> list[str]:
         sql = node.args[0]
         if not isinstance(sql, ast.Constant) or not isinstance(sql.value, str):
             continue
-        head = sql.value.strip().split(maxsplit=1)
-        if head and head[0].rstrip(";").upper() in MANUAL_TRANSACTION_KEYWORDS:
+        head = re.match(r"\s*(\w+)", sql.value)
+        if head and head.group(1).upper() in MANUAL_TRANSACTION_KEYWORDS:
             found.append(sql.value.strip())
     return found
 
@@ -1871,21 +1881,22 @@ class TestManualTransactionDetection(unittest.TestCase):
         source = (
             'conn.execute("BEGIN")\n'
             "conn.execute('COMMIT')\n"
-            'conn.execute("ROLLBACK;")\n'
+            'conn.execute("ROLLBACK;--comment")\n'
             "conn.commit()\n"
-            "conn.rollback()\n"
+            "self.connection().rollback()\n"
         )
         self.assertEqual(
             _manual_transaction_calls(source),
-            ["BEGIN", "COMMIT", "ROLLBACK;", "commit()", "rollback()"],
+            ["BEGIN", "COMMIT", "ROLLBACK;--comment", "commit()", "rollback()"],
         )
 
     def test_regular_statements_and_other_calls_are_ignored(self) -> None:
-        """트랜잭션 키워드가 아닌 SQL과 인자가 있는 다른 호출은 탐지하지 않음"""
+        """트랜잭션 키워드가 아닌 SQL과 연결이 아닌 객체의 commit/rollback은 탐지하지 않음"""
         source = (
             'conn.execute("SELECT 1")\n'
             'conn.execute("COMMIT_TS = 1")\n'
             "rows.commit(force=True)\n"
+            "editor.rollback()\n"
         )
         self.assertEqual(_manual_transaction_calls(source), [])
 

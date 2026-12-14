@@ -4,15 +4,13 @@
 - 위치 행은 (볼륨 식별자, 볼륨 기준 상대 경로)마다 하나로 두어 폴더를 옮기거나 이름을 바꿔도 같은 결과를 찾음
 - 스키마는 VideoProps 필드에서 자동 생성하며 DDL 해시를 PRAGMA user_version에 기록
 - 열 때 user_version과 table_info를 대조해 불일치하면 기존 행을 옮겨 현재 스키마로 맞춤
-- DB 오류는 경고 로그 후 캐시 없이 계속하도록 이 모듈 안에서 흡수
+- 연결 수명과 DB 오류 흡수는 연결 소유자(`AnalysisConnection`)가 맡음
 """
 
 import logging
 import os
 import sqlite3
-import threading
-import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
@@ -37,6 +35,7 @@ from src.core.workspace_paths import (
     normalize_root_key,
     parse_root_dirs,
 )
+from src.service.analysis_connection import AnalysisConnection
 from src.service.analysis_store_schema import (
     ALL_COLUMN_NAMES as ALL_COLUMN_NAMES,
 )
@@ -98,9 +97,6 @@ from src.service.analysis_store_schema import (
     ColumnSpec as ColumnSpec,
 )
 from src.service.analysis_store_schema import (
-    ensure_schema as _ensure_schema,
-)
-from src.service.analysis_store_schema import (
     expected_table_info as expected_table_info,
 )
 from src.service.analysis_work_records import (
@@ -129,9 +125,7 @@ logger = logging.getLogger(__name__)
 _T = TypeVar("_T")
 
 ANALYSIS_DB_FILENAME: str = "video_cache.sqlite3"
-SQLITE_BUSY_TIMEOUT_SEC: float = 5.0
 LOOKUP_CHUNK_SIZE: int = 500
-SQLITE_SIDE_FILE_SUFFIXES: tuple[str, ...] = ("", "-wal", "-shm")
 
 FileKey = tuple[str, int, int]
 LocationKey = tuple[str, str]
@@ -490,19 +484,6 @@ ORPHAN_CONTENT_ROWS_SQL: str = (
 )
 
 
-def _preserve_corrupt_db_files(db_path: str) -> str:
-    """손상된 DB와 보조 파일을 삭제하지 않고 .corrupt-<나노초> 이름으로 옮겨 보존하고, 붙인 접미사를 반환
-
-    - 작업 기록 테이블이 같은 파일에 있으므로 손상 복구에서도 파일을 지우지 않음
-    """
-    stamp = f".corrupt-{time.time_ns()}"
-    for suffix in SQLITE_SIDE_FILE_SUFFIXES:
-        path = db_path + suffix
-        if os.path.exists(path):
-            os.replace(path, path + stamp)
-    return stamp
-
-
 class AnalysisStore:
     """비디오 메타데이터 분석 결과를 SQLite 파일에 보관하는 저장소
 
@@ -511,15 +492,12 @@ class AnalysisStore:
     """
 
     def __init__(self, db_path: str) -> None:
-        self._db_path: str = db_path
-        self._conn: sqlite3.Connection | None = None
-        self._disabled: bool = False
-        self._lock: threading.Lock = threading.Lock()
+        self._connection: AnalysisConnection = AnalysisConnection(db_path, logger)
 
     @property
     def db_path(self) -> str:
         """저장소 DB 파일 경로 반환"""
-        return self._db_path
+        return self._connection.db_path
 
     def fetch_by_names(self, filenames: Sequence[str]) -> list[StoredEntry]:
         """파일명 기준 일치 행을 조회하며 모든 측정 버전의 행을 반환(재사용 판정은 probe_version_rules에서)"""
@@ -535,7 +513,7 @@ class AnalysisStore:
 
         if not names:
             return []
-        return self._run(_query, [])
+        return self._connection.run(_query, [])
 
     def fetch_by_sizes(self, sizes: Sequence[int]) -> list[StoredEntry]:
         """파일 크기 기준 일치 행을 조회하며 모든 측정 버전의 행을 반환(재사용 판정은 probe_version_rules에서)"""
@@ -551,7 +529,7 @@ class AnalysisStore:
 
         if not unique_sizes:
             return []
-        return self._run(_query, [])
+        return self._connection.run(_query, [])
 
     def fetch_by_contents(self, keys: Sequence[ContentKey]) -> list[StoredEntry]:
         """내용 키(크기, 내용 지문)에 해당하는 내용 행을 조회(없는 키는 결과에서 빠짐)
@@ -570,7 +548,7 @@ class AnalysisStore:
 
         if not unique:
             return []
-        return self._run(_query, [])
+        return self._connection.run(_query, [])
 
     def fetch_locations(self, keys: Sequence[LocationKey]) -> list[LocationRecord]:
         """볼륨 위치 키에 해당하는 위치 행을 조회(없는 키는 결과에서 빠짐)"""
@@ -592,7 +570,7 @@ class AnalysisStore:
 
         if not unique:
             return []
-        return self._run(_query, [])
+        return self._connection.run(_query, [])
 
     def record_locations(self, records: Sequence[LocationRecord]) -> None:
         """파일이 확인된 위치를 저장하며, 같은 경로의 행은 현재 크기, 수정 시각, 내용 지문으로 바꿈"""
@@ -604,14 +582,14 @@ class AnalysisStore:
             with transaction(conn):
                 conn.executemany(LOCATION_UPSERT_SQL, rows)
 
-        self._run(_write, None)
+        self._connection.run(_write, None)
 
     def remove_locations(self, keys: Sequence[LocationKey]) -> None:
         """지정한 위치 키의 위치 행을 지움(그 위치에 다른 파일이 놓였거나 파일이 옮겨진 경우)"""
         unique = list(dict.fromkeys(keys))
         if not unique:
             return
-        self._run(lambda conn: _transactional_delete_locations(conn, unique), None)
+        self._connection.run(lambda conn: _transactional_delete_locations(conn, unique), None)
 
     def apply(
         self, delete_keys: Sequence[FileKey], entries: Sequence[StoredEntry], root_dir: str | None = None
@@ -639,18 +617,18 @@ class AnalysisStore:
                 # - 조회 키가 하나도 남지 않은 내용 행은 다시 찾을 수 없으므로 지움(이름을 바꾸거나 지운 파일)
                 conn.execute(ORPHAN_CONTENT_ROWS_SQL)
 
-        self._run(_write, None)
+        self._connection.run(_write, None)
 
     def count(self) -> int:
         """저장된 파일명 조회 키 수 반환(파일마다 한 행, 같은 내용이 여러 위치에 있으면 각각 셈)"""
-        return self._run(
+        return self._connection.run(
             lambda conn: int(conn.execute(f"SELECT COUNT(*) FROM {LEGACY_TABLE_NAME}").fetchone()[0]),
             0,
         )
 
     def count_contents(self) -> int:
         """저장된 내용 행 수 반환(내용이 같으면 위치나 이름이 달라도 하나)"""
-        return self._run(
+        return self._connection.run(
             lambda conn: int(conn.execute(f"SELECT COUNT(*) FROM {ANALYSIS_TABLE_NAME}").fetchone()[0]),
             0,
         )
@@ -666,18 +644,18 @@ class AnalysisStore:
                 conn.execute(f"DELETE FROM {LOCATION_TABLE_NAME}")
             return _probe_cache_count(legacy, locations)
 
-        return self._run(_delete, 0)
+        return self._connection.run(_delete, 0)
 
     def count_for_roots(self, root_dirs: Sequence[str] | None = None) -> int:
         """영상 분석 캐시 행 수 반환(root_dirs를 주면 그 작업 폴더 소속만). 파일명 키가 없는 위치 행도 셈"""
-        return self._run(lambda conn: _probe_cache_count(*_probe_scope_rows(conn, root_dirs)), 0)
+        return self._connection.run(lambda conn: _probe_cache_count(*_probe_scope_rows(conn, root_dirs)), 0)
 
     def clear_for_roots(self, root_dirs: Sequence[str] | None = None) -> int:
         """영상 분석 캐시 행과 위치 행을 지우고 지운 행 수 반환(root_dirs를 주면 그 작업 폴더 소속만)
 
         - 같은 이름, 크기, 수정 시각의 키가 다른 작업 폴더에도 있으므로 저장 범위까지 함께 맞춰 지움
         """
-        legacy, locations = self._run(lambda conn: _probe_scope_rows(conn, root_dirs), ([], []))
+        legacy, locations = self._connection.run(lambda conn: _probe_scope_rows(conn, root_dirs), ([], []))
         if not legacy and not locations:
             return 0
         keys = [(*key, scope) for key, _fingerprint, scope in legacy]
@@ -690,25 +668,25 @@ class AnalysisStore:
                 conn.execute(ORPHAN_CONTENT_ROWS_SQL)
             return _probe_cache_count(legacy, locations)
 
-        return self._run(_delete, 0)
+        return self._connection.run(_delete, 0)
 
     def count_manual_targets(self, root_dirs: Sequence[str] | None = None) -> int:
         """영상별 출력 해상도 직접 지정 건수. root_dirs를 주면 그 작업 폴더 키의 지정만 셈"""
-        return self._run(lambda conn: count_manual_targets(conn, root_dirs), 0)
+        return self._connection.run(lambda conn: count_manual_targets(conn, root_dirs), 0)
 
     def count_scale_algorithms(self, root_dirs: Sequence[str] | None = None) -> int:
         """영상별 크기 조절 방식 지정 건수. root_dirs를 주면 그 작업 폴더 키의 지정만 셈"""
-        return self._run(
+        return self._connection.run(
             lambda conn: count_manual_targets(conn, root_dirs, table=SCALE_ALGORITHM_TABLE), 0
         )
 
     def manual_target_sizes(self) -> set[int]:
         """출력 해상도 직접 지정 행이 남긴 파일 크기 집합(스캔 지문 대조 범위 축소용)"""
-        return self._run_isolated(manual_target_sizes, set())
+        return self._connection.run_isolated(manual_target_sizes, set())
 
     def scale_algorithm_sizes(self) -> set[int]:
         """크기 조절 방식 지정 행이 남긴 파일 크기 집합(스캔 지문 대조 범위 축소용)"""
-        return self._run_isolated(
+        return self._connection.run_isolated(
             lambda conn: manual_target_sizes(conn, table=SCALE_ALGORITHM_TABLE), set()
         )
 
@@ -716,7 +694,7 @@ class AnalysisStore:
         self, found: Mapping[str, ContentIdentity], root_dir: str
     ) -> WorkValueSync:
         """스캔이 확인한 내용 키로 출력 해상도 직접 지정을 새 경로(다른 작업 폴더 포함)에 붙임"""
-        return self._run_isolated(
+        return self._connection.run_isolated(
             lambda conn: sync_manual_target_designations(conn, found=found, root_spec=root_dir),
             WorkValueSync(),
         )
@@ -725,7 +703,7 @@ class AnalysisStore:
         self, found: Mapping[str, ContentIdentity], root_dir: str
     ) -> WorkValueSync:
         """스캔이 확인한 내용 키로 크기 조절 방식 지정을 새 경로(다른 작업 폴더 포함)에 붙임"""
-        return self._run_isolated(
+        return self._connection.run_isolated(
             lambda conn: sync_scale_algorithm_designations(conn, found=found, root_spec=root_dir),
             WorkValueSync(),
         )
@@ -735,7 +713,7 @@ class AnalysisStore:
 
         - filenames를 주면 정리 범위 안에서 그 파일명 행만 지움(인코딩 완료 후 인코딩 지정 자동 해제)
         """
-        return self._run(lambda conn: clear_manual_targets(conn, root_dirs, filenames), 0)
+        return self._connection.run(lambda conn: clear_manual_targets(conn, root_dirs, filenames), 0)
 
     def clear_scale_algorithms(
         self, root_dirs: Sequence[str] | None = None, filenames: Sequence[str] | None = None
@@ -744,7 +722,7 @@ class AnalysisStore:
 
         - filenames를 주면 정리 범위 안에서 그 파일명 행만 지움
         """
-        return self._run(
+        return self._connection.run(
             lambda conn: clear_manual_targets(
                 conn, root_dirs, filenames, table=SCALE_ALGORITHM_TABLE
             ),
@@ -753,11 +731,11 @@ class AnalysisStore:
 
     def count_table_selections(self, root_dirs: Sequence[str] | None = None) -> int:
         """표 선택 기억(작업 폴더별 선택 파일명) 건수. root_dirs를 주면 그 작업 폴더 키만 셈"""
-        return self._run(lambda conn: count_table_selections(conn, root_dirs), 0)
+        return self._connection.run(lambda conn: count_table_selections(conn, root_dirs), 0)
 
     def clear_table_selections(self, root_dirs: Sequence[str] | None = None) -> int:
         """표 선택 기억을 지우고 지운 건수 반환"""
-        return self._run(lambda conn: clear_table_selections(conn, root_dirs), 0)
+        return self._connection.run(lambda conn: clear_table_selections(conn, root_dirs), 0)
 
     def read_manual_targets(
         self, legacy: Mapping[str, Mapping[str, str]]
@@ -768,7 +746,7 @@ class AnalysisStore:
         - DB를 쓸 수 없으면 legacy 사본을 반환해 현재 세션의 지정이 사라지지 않게 함
         """
         fallback = copy_manual_targets(legacy)
-        return self._run(lambda conn: read_manual_targets(conn, fallback), fallback)
+        return self._connection.run(lambda conn: read_manual_targets(conn, fallback), fallback)
 
     def read_scale_algorithms(self) -> dict[str, dict[str, str]]:
         """작업 폴더별 크기 조절 방식 지정 맵을 전용 테이블에서 읽음
@@ -776,17 +754,17 @@ class AnalysisStore:
         - 종전 설정 파일에만 있던 맵이 없으므로 옛 맵 이전 없이 표만 만듬
         - DB를 쓸 수 없으면 빈 맵을 반환해 영상별 지정 없이 전역 설정을 따르게 함
         """
-        return self._run(
+        return self._connection.run(
             lambda conn: read_manual_targets(conn, {}, table=SCALE_ALGORITHM_TABLE), {}
         )
 
     def write_manual_targets(self, store: Mapping[str, Mapping[str, str]]) -> None:
         """작업 폴더별 직접 지정 맵 전체를 전용 테이블에 한 트랜잭션으로 교체 저장"""
-        self._run(lambda conn: write_manual_targets(conn, store), None)
+        self._connection.run(lambda conn: write_manual_targets(conn, store), None)
 
     def write_scale_algorithms(self, store: Mapping[str, Mapping[str, str]]) -> None:
         """작업 폴더별 크기 조절 방식 지정 맵 전체를 전용 테이블에 한 트랜잭션으로 교체 저장"""
-        self._run(
+        self._connection.run(
             lambda conn: write_manual_targets(conn, store, table=SCALE_ALGORITHM_TABLE), None
         )
 
@@ -802,7 +780,7 @@ class AnalysisStore:
         targets = [(key, name) for name in dict.fromkeys(filenames) if name]
         if not targets:
             return 0
-        return self._run_isolated(
+        return self._connection.run_isolated(
             lambda conn: refresh_manual_target_identities(conn, targets), 0
         )
 
@@ -812,7 +790,7 @@ class AnalysisStore:
         targets = [(key, name) for name in dict.fromkeys(filenames) if name]
         if not targets:
             return 0
-        return self._run_isolated(
+        return self._connection.run_isolated(
             lambda conn: refresh_manual_target_identities(
                 conn, targets, table=SCALE_ALGORITHM_TABLE
             ),
@@ -821,11 +799,11 @@ class AnalysisStore:
 
     def read_manual_target_rows(self) -> list[WorkValueRow]:
         """출력 해상도 직접 지정 행 전체를 저장 값 그대로 읽음. 백업에 씀"""
-        return self._run(read_manual_target_rows, [])
+        return self._connection.run(read_manual_target_rows, [])
 
     def read_scale_algorithm_rows(self) -> list[WorkValueRow]:
         """크기 조절 방식 지정 행 전체를 저장 값 그대로 읽음. 백업에 씀"""
-        return self._run(
+        return self._connection.run(
             lambda conn: read_manual_target_rows(conn, table=SCALE_ALGORITHM_TABLE), []
         )
 
@@ -833,86 +811,18 @@ class AnalysisStore:
         """작업 폴더에 마지막으로 선택되어 있던 영상 파일명 집합을 전용 테이블에서 읽음"""
         if not root_key:
             return set()
-        return self._run(lambda conn: read_table_selection(conn, root_key), set())
+        return self._connection.run(lambda conn: read_table_selection(conn, root_key), set())
 
     def write_table_selection(self, root_key: str, filenames: Iterable[str]) -> None:
         """작업 폴더에 선택된 영상 파일명 집합을 전용 테이블에 한 트랜잭션으로 교체 저장"""
         if not root_key:
             return
         names = list(dict.fromkeys(filenames))
-        self._run(lambda conn: write_table_selection(conn, root_key, names), None)
+        self._connection.run(lambda conn: write_table_selection(conn, root_key, names), None)
 
     def close(self) -> None:
         """열려 있는 DB 연결을 닫으며 이후 작업 시 다시 연결"""
-        with self._lock:
-            if self._conn is not None:
-                self._conn.close()
-                self._conn = None
-
-    def _run(self, action: Callable[[sqlite3.Connection], _T], default: _T) -> _T:
-        with self._lock:
-            if self._disabled:
-                return default
-            try:
-                if self._conn is None:
-                    self._conn = self._open_with_recovery()
-                return action(self._conn)
-            except (sqlite3.Error, OSError) as e:
-                logger.warning("분석 캐시 DB 작업에 실패해 캐시 없이 계속합니다: %s", e)
-                if self._conn is None:
-                    self._disabled = True
-                return default
-
-    def _run_isolated(self, action: Callable[[sqlite3.Connection], _T], default: _T) -> _T:
-        """이번 호출 전용 연결로 작업하고 바로 닫음
-
-        - 판정, 스캔처럼 한 번 부르는 조회에 오래 사는 연결을 쓰면 DB 파일 핸들이 남아
-          작업 폴더 정리와 테스트 정리 단계를 막음
-        - 연결 실패는 종전과 같이 경고만 남기고 기본값을 돌려줌(저장소 자체는 비활성화하지 않음)
-        """
-        with self._lock:
-            if self._disabled:
-                return default
-            try:
-                conn = self._open_with_recovery()
-            except (sqlite3.Error, OSError) as e:
-                logger.warning("분석 캐시 DB 작업에 실패해 캐시 없이 계속합니다: %s", e)
-                return default
-            try:
-                return action(conn)
-            except (sqlite3.Error, OSError) as e:
-                logger.warning("분석 캐시 DB 작업에 실패해 캐시 없이 계속합니다: %s", e)
-                return default
-            finally:
-                conn.close()
-
-    def _open_with_recovery(self) -> sqlite3.Connection:
-        try:
-            return self._open()
-        except sqlite3.OperationalError:
-            # - 잠금, 경로 오류는 파일 손상이 아니므로 삭제하지 않고 상위에서 비활성화
-            raise
-        except sqlite3.DatabaseError as e:
-            stamp = _preserve_corrupt_db_files(self._db_path)
-            logger.warning("분석 캐시 DB가 손상되어 손상본을 %s 이름으로 보존하고 다시 만듭니다: %s", stamp, e)
-            return self._open()
-
-    def _open(self) -> sqlite3.Connection:
-        os.makedirs(os.path.dirname(self._db_path), exist_ok=True)
-        conn = sqlite3.connect(
-            self._db_path,
-            timeout=SQLITE_BUSY_TIMEOUT_SEC,
-            check_same_thread=False,
-            isolation_level=None,
-        )
-        try:
-            conn.execute("PRAGMA journal_mode = WAL")
-            conn.execute("PRAGMA synchronous = NORMAL")
-            _ensure_schema(conn, log=logger)
-        except BaseException:
-            conn.close()
-            raise
-        return conn
+        self._connection.close()
 
 
 def open_default_store() -> AnalysisStore:

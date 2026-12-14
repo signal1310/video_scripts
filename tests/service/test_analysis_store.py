@@ -12,7 +12,9 @@ from unittest.mock import patch
 
 from src.core.analysis.volume_identity import volume_location
 from src.core.models import VideoProps
+from src.service import analysis_connection as connection_mod
 from src.service import analysis_store as store_mod
+from src.service.analysis_connection import AnalysisConnection
 from src.service.analysis_store import (
     ALL_COLUMN_NAMES,
     ANALYSIS_TABLE_NAME,
@@ -31,7 +33,9 @@ from src.service.analysis_store import (
     lookup_by_names_sql,
     lookup_by_sizes_sql,
 )
+from src.service.analysis_store_schema import ensure_schema
 from src.service.session import normalize_root_key
+from src.service.sql_transaction import transaction
 
 _BIG_MTIME_NS: int = 2**62 + 12345
 _FULL_FILENAME: str = "한글 🍓 video ㅋㅋ.mp4"
@@ -282,7 +286,7 @@ class TestStoreFailureHandling(_StoreTestCase):
         blocker = sqlite3.connect(self.db_path, isolation_level=None)
         self.addCleanup(blocker.close)
         blocker.execute("BEGIN IMMEDIATE")
-        with patch.object(store_mod, "SQLITE_BUSY_TIMEOUT_SEC", 0.01):
+        with patch.object(connection_mod, "SQLITE_BUSY_TIMEOUT_SEC", 0.01):
             fresh = AnalysisStore(self.db_path)
             self.addCleanup(fresh.close)
             start = time.monotonic()
@@ -297,7 +301,7 @@ class TestStoreFailureHandling(_StoreTestCase):
         blocker = sqlite3.connect(self.db_path, isolation_level=None)
         self.addCleanup(blocker.close)
         blocker.execute("BEGIN EXCLUSIVE")
-        with patch.object(store_mod, "SQLITE_BUSY_TIMEOUT_SEC", 0.01):
+        with patch.object(connection_mod, "SQLITE_BUSY_TIMEOUT_SEC", 0.01):
             fresh = AnalysisStore(self.db_path)
             self.addCleanup(fresh.close)
             with self.assertLogs(store_mod.logger, level=logging.WARNING):
@@ -840,6 +844,167 @@ class TestStoreLifecycle(_StoreTestCase):
             [(hit.fingerprint, hit.root_scope) for hit in self.store.fetch_by_names(["clip.mp4"])],
             [("b" * 32, store_mod.root_scope_key(root_b))],
         )
+
+
+class TestCorruptDatabasePreservation(_StoreTestCase):
+    """손상본 보존과 열기 실패의 파일 처리"""
+
+    def _write_corrupt_files(self) -> dict[str, bytes]:
+        payloads = {
+            "": b"this is not a sqlite database" * 200,
+            "-wal": b"wal side file bytes",
+            "-shm": b"shm side file bytes",
+        }
+        for suffix, payload in payloads.items():
+            with open(self.db_path + suffix, "wb") as handle:
+                handle.write(payload)
+        return payloads
+
+    def _preserved_names(self) -> list[str]:
+        base = os.path.basename(self.db_path)
+        return sorted(
+            name
+            for name in os.listdir(os.path.dirname(self.db_path))
+            if name.startswith(base) and ".corrupt-" in name
+        )
+
+    def test_corrupt_db_and_side_files_are_kept_under_the_same_stamp(self) -> None:
+        """본체와 -wal, -shm을 같은 접미사로 옮겨 원래 바이트 그대로 보존하는지 검증"""
+        payloads = self._write_corrupt_files()
+        with (
+            patch.object(
+                connection_mod.sqlite3, "connect", side_effect=sqlite3.DatabaseError("file is not a database")
+            ) as connect,
+            self.assertLogs(store_mod.logger, level=logging.WARNING),
+        ):
+            self.assertEqual(self.store.count(), 0)
+        # - 보존 뒤 다시 열기를 시도하지만 같은 실패가 나므로 연결 수는 두 번
+        self.assertEqual(connect.call_count, 2)
+        names = self._preserved_names()
+        stamps = {name.split(".corrupt-", 1)[1] for name in names}
+        self.assertEqual(len(stamps), 1)
+        stamp = stamps.pop()
+        base = os.path.basename(self.db_path)
+        self.assertEqual(
+            names,
+            sorted(base + suffix + f".corrupt-{stamp}" for suffix in ("", "-wal", "-shm")),
+        )
+        for suffix, payload in payloads.items():
+            with open(self.db_path + suffix + f".corrupt-{stamp}", "rb") as handle:
+                self.assertEqual(handle.read(), payload)
+
+    def test_open_operational_error_renames_nothing_and_disables_later_work(self) -> None:
+        """잠금 같은 OperationalError는 손상이 아니므로 파일을 옮기지 않고 이후 작업만 비활성화"""
+        payloads = self._write_corrupt_files()
+        with patch.object(
+            connection_mod.sqlite3, "connect", side_effect=sqlite3.OperationalError("database is locked")
+        ) as connect:
+            with self.assertLogs(store_mod.logger, level=logging.WARNING):
+                self.assertEqual(self.store.count(), 0)
+            self.assertEqual(self.store.fetch_by_names(["a.mp4"]), [])
+        self.assertEqual(connect.call_count, 1)
+        self.assertEqual(self._preserved_names(), [])
+        for suffix, payload in payloads.items():
+            with open(self.db_path + suffix, "rb") as handle:
+                self.assertEqual(handle.read(), payload)
+
+    def test_failed_preservation_keeps_the_file_and_does_not_reopen(self) -> None:
+        """손상본 보존이 실패하면 다시 열거나 덮어쓰지 않고 원래 파일을 그대로 둠"""
+        payloads = self._write_corrupt_files()
+        with (
+            patch.object(connection_mod.os, "replace", side_effect=OSError("denied")),
+            patch.object(
+                connection_mod.sqlite3, "connect", side_effect=sqlite3.DatabaseError("file is not a database")
+            ) as connect,
+            self.assertLogs(store_mod.logger, level=logging.WARNING),
+        ):
+            self.assertEqual(self.store.count(), 0)
+            self.assertEqual(self.store.count(), 0)
+            self.assertEqual(connect.call_count, 1)
+        self.assertEqual(self._preserved_names(), [])
+        for suffix, payload in payloads.items():
+            with open(self.db_path + suffix, "rb") as handle:
+                self.assertEqual(handle.read(), payload)
+
+    def test_isolated_open_failure_keeps_later_calls_working(self) -> None:
+        """호출 전용 연결이 열리지 않아도 저장소를 비활성화하지 않고 다음 호출은 정상 동작"""
+        with patch.object(
+            connection_mod.sqlite3, "connect", side_effect=sqlite3.OperationalError("unable to open database file")
+        ), self.assertLogs(store_mod.logger, level=logging.WARNING):
+            self.assertEqual(self.store.manual_target_sizes(), set())
+        self.store.apply((), [_entry("clip.mp4")])
+        self.assertEqual(self.store.count(), 1)
+
+
+class _RollbackFailingConnection:
+    """ROLLBACK만 실패하는 연결 대역. 본문과 롤백이 함께 실패해 트랜잭션이 남는 상황을 만듦"""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn: sqlite3.Connection = conn
+        self.closed: bool = False
+
+    @property
+    def in_transaction(self) -> bool:
+        return self._conn.in_transaction
+
+    def execute(self, sql: str, parameters: Any = ()) -> sqlite3.Cursor:
+        if sql == "ROLLBACK":
+            raise sqlite3.OperationalError("rollback failed")
+        return self._conn.execute(sql, parameters)
+
+    def close(self) -> None:
+        self.closed = True
+        self._conn.close()
+
+
+class TestDoubleFailureRecovery(unittest.TestCase):
+    """본문과 ROLLBACK이 함께 실패해 트랜잭션이 남은 연결을 버리고 다음 호출은 깨끗한 연결을 얻는지"""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db_path = os.path.join(tmp.name, "video_cache.sqlite3")
+        setup = sqlite3.connect(self.db_path, isolation_level=None)
+        try:
+            setup.execute("PRAGMA journal_mode = WAL")
+            ensure_schema(setup)
+            setup.execute("CREATE TABLE probe (value INTEGER NOT NULL)")
+            setup.execute("CREATE TABLE parent (id INTEGER PRIMARY KEY)")
+            setup.execute(
+                "CREATE TABLE child (id INTEGER PRIMARY KEY,"
+                " parent_id INTEGER REFERENCES parent (id) DEFERRABLE INITIALLY DEFERRED)"
+            )
+        finally:
+            setup.close()
+        self.owner = AnalysisConnection(self.db_path, store_mod.logger)
+        self.addCleanup(self.owner.close)
+
+    def test_stale_transaction_connection_is_closed_and_the_next_call_is_clean(self) -> None:
+        created: list[_RollbackFailingConnection] = []
+        real_connect = sqlite3.connect
+
+        def _connect(path: str, **kwargs: Any) -> _RollbackFailingConnection:
+            wrapper = _RollbackFailingConnection(real_connect(path, **kwargs))
+            created.append(wrapper)
+            return wrapper
+
+        def _failing_write(conn: sqlite3.Connection) -> None:
+            conn.execute("PRAGMA foreign_keys = ON")
+            with transaction(conn):
+                conn.execute("INSERT INTO probe (value) VALUES (1)")
+                conn.execute("INSERT INTO child (id, parent_id) VALUES (9, 999)")
+
+        def _count_probe(conn: sqlite3.Connection) -> int:
+            return int(conn.execute("SELECT COUNT(*) FROM probe").fetchone()[0])
+
+        with patch.object(connection_mod.sqlite3, "connect", side_effect=_connect):
+            with self.assertLogs(store_mod.logger, level=logging.WARNING):
+                self.assertIsNone(self.owner.run(_failing_write, None))
+            self.assertEqual(len(created), 1)
+            self.assertTrue(created[0].closed)
+            self.assertEqual(self.owner.run(_count_probe, -1), 0)
+            self.assertEqual(len(created), 2)
+            self.assertFalse(created[1].in_transaction)
 
 
 class TestStoreThreads(_StoreTestCase):

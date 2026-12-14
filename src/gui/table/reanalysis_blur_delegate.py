@@ -6,7 +6,7 @@ from PyQt6.QtCore import QEvent, QModelIndex, QObject, QRect, Qt
 from PyQt6.QtGui import QColor, QCursor, QFont, QMouseEvent, QPainter, QPixmap
 from PyQt6.QtWidgets import QStyle, QStyleOptionViewItem, QTableView
 
-from src.core.evaluation.reanalysis_display import is_reanalysis_blurred
+from src.core.analysis.reanalysis_notice import is_reanalysis_blurred
 from src.core.models import VideoEvaluation
 from src.gui.styles.palettes import ThemePalette
 from src.gui.table.cell_background import cell_background, hover_tint_color

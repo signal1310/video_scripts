@@ -2,7 +2,7 @@
 
 import unittest
 
-from src.core.evaluation.reanalysis_display import is_reanalysis_blurred
+from src.core.analysis.reanalysis_notice import is_reanalysis_blurred
 from src.core.messages import LABEL_UNMEASURED_DETAIL
 from src.core.smart_action import SmartAction
 from src.gui.table.table_cell_tooltips import (

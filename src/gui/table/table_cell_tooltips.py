@@ -1,6 +1,6 @@
 """표 셀별 영상 맞춤 툴팁 문구 모듈, 파일 이름 셀의 종합 상세 툴팁은 table_tooltips가 담당"""
 
-from src.core.evaluation.reanalysis_display import is_reanalysis_blurred
+from src.core.analysis.reanalysis_notice import is_reanalysis_blurred
 from src.core.formatting import format_duration_hms
 from src.core.messages import LABEL_UNMEASURED_DETAIL
 from src.core.models import VideoEvaluation

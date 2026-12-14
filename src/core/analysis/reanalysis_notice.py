@@ -1,4 +1,4 @@
-"""분석 방식(빠른, 정밀)에 따른 하단 재분석 안내 개수, 예상 시간, 문구 계산 순수 함수 모듈"""
+"""분석 방식(빠른, 정밀)에 따른 하단 재분석 안내 지표와 재분석 필요 행 표시 판정 순수 함수 모듈"""
 
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -9,6 +9,7 @@ from src.core.messages import (
     format_reanalysis_notice,
 )
 from src.core.models import SECONDS_PER_MINUTE, VideoEvaluation
+from src.core.smart_action import SmartAction
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +30,14 @@ def count_keyframe_missing(evaluations: Iterable[VideoEvaluation]) -> int:
         for ev in evaluations
         if ev.video.keyframe_interval is None or ev.video.keyframe_interval < 0
     )
+
+
+def is_reanalysis_blurred(ev: VideoEvaluation) -> bool:
+    """이전 형식(LEGACY_FORMAT)이거나 키프레임 간격이 미측정이면 파생 열 블러 대상"""
+    if ev.smart_action is SmartAction.LEGACY_FORMAT:
+        return True
+    kf = ev.video.keyframe_interval
+    return kf is None or kf < 0
 
 
 def _estimate_minutes(count: int, sec_per_item: float | None) -> int | None:

@@ -1,11 +1,13 @@
-"""분석 방식(빠른, 정밀)별 하단 재분석 안내 개수, 예상 시간, 문구와 툴팁 계산 검증"""
+"""분석 방식(빠른, 정밀)별 하단 재분석 안내 개수, 예상 시간, 문구, 툴팁과 재분석 필요 행 표시 판정 검증"""
 
 import unittest
 
 from src.core.analysis.reanalysis_notice import (
     build_reanalysis_notice_plan,
     count_keyframe_missing,
+    is_reanalysis_blurred,
 )
+from src.core.smart_action import SmartAction
 from tests._factories import make_eval, make_video
 
 
@@ -81,6 +83,44 @@ class ReanalysisNoticeTests(unittest.TestCase):
         )
         self.assertEqual(no_eta.text, "정밀 분석이 필요한 영상 3개")
         self.assertIsNone(no_eta.expected_minutes)
+
+
+class ReanalysisBlurTests(unittest.TestCase):
+    """이전 형식 또는 키프레임 미측정 행만 파생 열 블러 대상으로 판별하는지 검증"""
+
+    def test_legacy_format_is_blurred_even_with_measured_keyframe(self) -> None:
+        ev = make_eval(
+            video=make_video(keyframe_interval=1.0),
+            smart_action=SmartAction.LEGACY_FORMAT,
+        )
+        self.assertTrue(is_reanalysis_blurred(ev))
+
+    def test_unmeasured_or_negative_keyframe_is_blurred(self) -> None:
+        self.assertTrue(is_reanalysis_blurred(make_eval(video=make_video(keyframe_interval=None))))
+        self.assertTrue(is_reanalysis_blurred(make_eval(video=make_video(keyframe_interval=-1.0))))
+
+    def test_truth_table_over_actions_and_intervals(self) -> None:
+        """LEGACY_FORMAT은 간격과 무관하게, 그 밖의 action은 None/-1만 블러 대상"""
+        for interval in (None, -1.0, 0.0, 1.0, 5.0):
+            with self.subTest(interval=interval):
+                legacy = make_eval(
+                    video=make_video(keyframe_interval=interval),
+                    smart_action=SmartAction.LEGACY_FORMAT,
+                )
+                self.assertTrue(is_reanalysis_blurred(legacy))
+                normal = make_eval(
+                    video=make_video(keyframe_interval=interval),
+                    smart_action=SmartAction.ENCODE_OVER,
+                )
+                expected = interval is None or interval < 0
+                self.assertEqual(is_reanalysis_blurred(normal), expected)
+
+    def test_current_row_with_measured_keyframe_is_not_blurred(self) -> None:
+        ev = make_eval(
+            video=make_video(keyframe_interval=1.0),
+            smart_action=SmartAction.ENCODE_OVER,
+        )
+        self.assertFalse(is_reanalysis_blurred(ev))
 
 
 if __name__ == "__main__":

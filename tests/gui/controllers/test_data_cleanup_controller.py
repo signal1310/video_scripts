@@ -22,6 +22,8 @@ from src.core.encode.encode_state import EncodeState
 from src.core.models import VideoProps
 from src.core.settings.state_codec import AppState
 from src.core.settings.ui_state import ColumnFilterSnapshot
+from src.gui.controllers import cleanup_storage as storage_module
+from src.gui.controllers import cleanup_ui_resets as ui_resets_module
 from src.gui.controllers import data_cleanup_controller as controller_module
 from src.gui.controllers.data_cleanup_controller import (
     ANALYSIS_BUSY_TEXT,
@@ -570,44 +572,58 @@ class _IsolatedCleanupCase(unittest.TestCase):
         self.output_history = EncodeOutputHistory(self.db_path, sleep=lambda _s: None)
         self.addCleanup(self.output_history.close)
         self.trashed: list[str] = []
+        self.opened_stores: list[AnalysisStore] = []
         self.window = _Window()
         self.window.header_bar.path_edit._text = self.root_a
         self.controller = _controller(self.window)
         self._patch_controller_services()
-        self._patch("auto_fit_visible_columns", return_value="layout")
+        self._patch(ui_resets_module, "auto_fit_visible_columns", return_value="layout")
         self._patch(
+            ui_resets_module,
             "store_preset_layout",
             side_effect=lambda _view, layout, _key: setattr(layout, "table_header_state", "layout"),
         )
 
     def _patch(
         self,
+        module: object,
         name: str,
         *,
         return_value: object = None,
         side_effect: Callable[..., object] | None = None,
     ) -> mock.MagicMock:
-        """컨트롤러 모듈 이름을 대역으로 바꾸고 테스트 정리에서 되돌림"""
+        """지정한 모듈의 이름을 대역으로 바꾸고 테스트 정리에서 되돌림"""
         if side_effect is None:
-            patcher = mock.patch.object(controller_module, name, return_value=return_value)
+            patcher = mock.patch.object(module, name, return_value=return_value)
         else:
-            patcher = mock.patch.object(controller_module, name, side_effect=side_effect)
+            patcher = mock.patch.object(module, name, side_effect=side_effect)
         started = cast("mock.MagicMock", patcher.start())
         self.addCleanup(patcher.stop)
         return started
 
     def _patch_controller_services(self) -> None:
-        """컨트롤러가 여는 저장소를 임시 DB로, 휴지통을 가짜 대역으로 교체"""
-        self._patch("open_default_store", side_effect=lambda: AnalysisStore(self.db_path))
-        self._patch("FrameAnalysisStore", side_effect=lambda path: FrameAnalysisStore(path))
-        self._patch("EncodeHistory", side_effect=lambda path: EncodeHistory(path, sleep=lambda _s: None))
+        """정리 실행이 여는 저장소를 임시 DB로, 휴지통을 가짜 대역으로 교체"""
+        self._patch(storage_module, "open_default_store", side_effect=self._open_store)
+        self._patch(storage_module, "FrameAnalysisStore", side_effect=lambda path: FrameAnalysisStore(path))
         self._patch(
+            storage_module,
+            "EncodeHistory",
+            side_effect=lambda path: EncodeHistory(path, sleep=lambda _s: None),
+        )
+        self._patch(
+            storage_module,
             "EncodeOutputHistory",
             side_effect=lambda path: EncodeOutputHistory(path, sleep=lambda _s: None),
         )
-        self._patch("get_state_path", return_value=self.state_file)
-        self._patch("move_to_trash", side_effect=self._trash)
-        self._patch("needs_permanent_confirm", return_value=False)
+        self._patch(storage_module, "get_state_path", return_value=self.state_file)
+        self._patch(storage_module, "move_to_trash", side_effect=self._trash)
+        self._patch(storage_module, "needs_permanent_confirm", return_value=False)
+
+    def _open_store(self) -> AnalysisStore:
+        """임시 DB를 여는 공용 대역 저장소. 테스트가 지우기 호출을 확인할 수 있게 기록"""
+        store = AnalysisStore(self.db_path)
+        self.opened_stores.append(store)
+        return store
 
     def _trash(self, path: str) -> bool:
         """가짜 휴지통: 실제 파일을 임시 휴지통 폴더로 옮기고 원본 경로를 기록"""
@@ -924,7 +940,7 @@ class PreviewTest(_IsolatedCleanupCase):
 
         preview = self.controller.storage_preview_fn(self.root_a)
         with (
-            mock.patch.object(controller_module, "open_default_store", side_effect=open_store),
+            mock.patch.object(storage_module, "open_default_store", side_effect=open_store),
             mock.patch.object(AnalysisStore, "close", autospec=True, side_effect=close_store),
         ):
             preview("current")
@@ -1037,6 +1053,8 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
         self.assertEqual(self.window._session.reload_calls, 1)
         self.assertEqual(self.window._session.state.ui.manual_target_tiers, {})
         self.assertEqual(self.window._session.attach_calls, 2)
+        # - 저장 데이터만 지웠으므로 지운 지정을 다시 저장하지 않음
+        self.assertEqual(self.window._session.persist_calls, 0)
 
     def test_unrelated_storage_cleanup_does_not_reload_manual_targets(self) -> None:
         """직접 지정을 지우지 않았으면 다시 읽지 않는지 검증"""
@@ -1089,6 +1107,60 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
         self.assertTrue(os.path.isfile(paths["part_a"]))
         self.assertTrue(os.path.isfile(paths["part_b"]))
 
+    def test_recent_dirs_selection_clears_through_the_shared_store_double(self) -> None:
+        """공용 대역이 여는 저장소로 최근 폴더와 표 선택 기억을 지우는지 검증"""
+        self.analysis_store.write_table_selection(normalize_root_key(self.root_a), ["clip.mp4"])
+        self.assertEqual(self.analysis_store.count_table_selections(), 1)
+        original_clear = AnalysisStore.clear_table_selections
+        cleared: list[AnalysisStore] = []
+
+        def clear(store: AnalysisStore) -> int:
+            """지우기 호출을 받은 저장소를 기록하고 실제 삭제를 수행"""
+            cleared.append(store)
+            return original_clear(store)
+
+        with mock.patch.object(AnalysisStore, "clear_table_selections", autospec=True, side_effect=clear):
+            self.controller.execute_cleanup("all", ("recent_dirs_selection",))
+        self.assertEqual(len(cleared), 1)
+        self.assertIn(cleared[0], self.opened_stores)
+        self.assertEqual(self.analysis_store.count_table_selections(), 0)
+        self.assertEqual(self.window._session.selection_clears, 1)
+
+    def test_destructive_steps_run_in_the_documented_order(self) -> None:
+        """저장 데이터 실행, 상태 재동기화, 화면 복원, 저장, 상태 줄 순서를 지키는지 검증"""
+        calls: list[str] = []
+        with mock.patch.object(
+            self.window,
+            "set_status_text",
+            side_effect=lambda *_args, **_kwargs: calls.append("status"),
+        ):
+            # - 의존성 묶음이 상태 줄 콜백을 처음 만들 때 붙들므로 대역을 건 뒤 미리 만듦
+            self.assertIs(self.controller._deps.session, self.window._session)
+        with (
+            mock.patch.object(
+                self.controller._storage,
+                "execute",
+                side_effect=lambda *_args, **_kwargs: calls.append("storage") or CleanupPlanResult({}, {}),
+            ),
+            mock.patch.object(
+                self.controller,
+                "_refresh_after_storage_cleanup",
+                side_effect=lambda *_args: calls.append("resync"),
+            ),
+            mock.patch.object(
+                self.controller.ui_resets,
+                "apply",
+                side_effect=lambda *_args: calls.append("ui"),
+            ),
+            mock.patch.object(
+                self.window._session,
+                "persist",
+                side_effect=lambda: calls.append("persist"),
+            ),
+        ):
+            self.controller.execute_cleanup("all", ("probe_cache", "column_order"))
+        self.assertEqual(calls, ["storage", "resync", "ui", "persist", "status"])
+
     def test_nothing_selected_reports_nothing_done(self) -> None:
         """선택 항목이 없으면 정리한 항목이 없다고 안내하는지 검증"""
         self.assertEqual(self.controller.execute_cleanup("all", ()), NOTHING_DONE_TEXT)
@@ -1109,7 +1181,7 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
     def test_no_trashed_part_omits_the_cleared_size_line(self) -> None:
         """옮기지 못한 임시 파일만 있으면 확보 용량 줄 없이 실패 사유만 남기는지 검증"""
         paths = self.seed_records()
-        with mock.patch.object(controller_module, "move_to_trash", side_effect=lambda _path: False):
+        with mock.patch.object(storage_module, "move_to_trash", side_effect=lambda _path: False):
             text = self.controller.execute_cleanup("current", ("part_files",))
         self.assertEqual(self.trashed, [])
         self.assertTrue(os.path.isfile(paths["part_a"]))
@@ -1127,7 +1199,7 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
                 return False
             return self._trash(path)
 
-        with mock.patch.object(controller_module, "move_to_trash", side_effect=trash):
+        with mock.patch.object(storage_module, "move_to_trash", side_effect=trash):
             text = self.controller.execute_cleanup("current", ("part_files",))
         self.assertIn("기록 1건", text)
         self.assertIn(controller_module._format_size(20), text)
@@ -1145,7 +1217,7 @@ class UiChecksTest(unittest.TestCase):
 
     def test_default_state_reports_no_change(self) -> None:
         """기본 상태에서는 모든 항목이 바뀌지 않은 것으로 보는지 검증"""
-        checks = self.controller._ui_checks()
+        checks = self.controller.ui_resets.checks()
         self.assertEqual(len(checks), len(UI_RESET_CLEANUP_ITEM_KEYS))
         for key, check in checks.items():
             with self.subTest(key=key):
@@ -1155,72 +1227,72 @@ class UiChecksTest(unittest.TestCase):
         """열 순서, 너비, 숨김 변경을 각각 감지하는지 검증"""
         view = self.window.table_view
         view.filter_header.order = [1, 0, 2, 3]
-        self.assertTrue(self.controller._column_order_changed())
+        self.assertTrue(self.controller.ui_resets.column_order_changed())
         view.user_resized_name_col = True
-        self.assertTrue(self.controller._column_widths_changed())
+        self.assertTrue(self.controller.ui_resets.column_widths_changed())
         view.user_resized_cols = {1}
-        self.assertTrue(self.controller._column_widths_changed())
+        self.assertTrue(self.controller.ui_resets.column_widths_changed())
         view.hidden = {0}
-        self.assertTrue(self.controller._column_visibility_changed())
+        self.assertTrue(self.controller.ui_resets.column_visibility_changed())
 
     def test_sort_group_changes_are_detected(self) -> None:
         """정렬, 필터, 검색어, 그룹 변경을 각각 감지하는지 검증"""
         self.window.proxy_model.sort_stack.append("name")
-        self.assertTrue(self.controller._sort_group_changed())
+        self.assertTrue(self.controller.ui_resets.sort_group_changed())
         self.window.proxy_model.sort_stack.clear()
         self.window.proxy_model.filter_active = True
-        self.assertTrue(self.controller._sort_group_changed())
+        self.assertTrue(self.controller.ui_resets.sort_group_changed())
         self.window.proxy_model.filter_active = False
         self.window.filter_bar.search_edit._text = "clip"
-        self.assertTrue(self.controller._sort_group_changed())
+        self.assertTrue(self.controller.ui_resets.sort_group_changed())
         self.window.filter_bar.search_edit._text = ""
         self.window.table_view.group_model.group_by = "folder"
-        self.assertTrue(self.controller._sort_group_changed())
+        self.assertTrue(self.controller.ui_resets.sort_group_changed())
 
     def test_layout_changes_are_detected(self) -> None:
         """창 배치와 최근 폴더 기억 변경을 감지하는지 검증"""
         layout = self.window._session.state.ui.layout
         layout.window_geometry = "abc"
-        self.assertTrue(self.controller._window_geometry_changed())
+        self.assertTrue(self.controller.ui_resets.window_geometry_changed())
         layout.window_geometry = ""
         layout.top_area_collapsed = True
-        self.assertTrue(self.controller._window_geometry_changed())
+        self.assertTrue(self.controller.ui_resets.window_geometry_changed())
         layout.top_area_collapsed = False
         layout.table_left_scroll = 120
-        self.assertTrue(self.controller._window_geometry_changed())
+        self.assertTrue(self.controller.ui_resets.window_geometry_changed())
         layout.table_left_scroll = 0
         self.window._session.state.paths.recent_dirs = [ROOT]
-        self.assertTrue(self.controller._recent_dirs_changed())
+        self.assertTrue(self.controller.ui_resets.recent_dirs_changed())
         self.window._session.state.paths.recent_dirs = []
         layout.table_top_filename = "a.mp4"
-        self.assertTrue(self.controller._recent_dirs_changed())
+        self.assertTrue(self.controller.ui_resets.recent_dirs_changed())
         layout.table_top_filename = ""
         layout.table_current_filename = "a.mp4"
-        self.assertTrue(self.controller._recent_dirs_changed())
+        self.assertTrue(self.controller.ui_resets.recent_dirs_changed())
 
     def test_settings_changes_are_detected(self) -> None:
         """기준, 인코딩, 일반 표시, 단축키, 예외 규칙 변경을 감지하는지 검증"""
         state = self.window._session.state
         state.analysis.thresholds = ThresholdsConfig(over_bitrate_ratio=9.0)
-        self.assertTrue(self.controller._criteria_changed())
+        self.assertTrue(self.controller.ui_resets.criteria_changed())
         state.analysis.thresholds = ThresholdsConfig()
         state.analysis.encode = EncodeConfig(baseline_cq=30)
-        self.assertTrue(self.controller._encode_settings_changed())
+        self.assertTrue(self.controller.ui_resets.encode_settings_changed())
         state.analysis.encode = EncodeConfig()
         state.execution = ExecutionConfig(concurrent_jobs=2)
-        self.assertTrue(self.controller._encode_settings_changed())
+        self.assertTrue(self.controller.ui_resets.encode_settings_changed())
         state.execution = ExecutionConfig()
         state.ui.recursive_scan = True
-        self.assertTrue(self.controller._general_display_changed())
+        self.assertTrue(self.controller.ui_resets.general_display_changed())
         state.ui.recursive_scan = False
         state.ui.shortcuts = {"file.open_dir": "Ctrl+Q"}
-        self.assertTrue(self.controller._shortcuts_changed())
+        self.assertTrue(self.controller.ui_resets.shortcuts_changed())
         state.ui.shortcuts = {}
         state.ui.exception_tokens = ["bad"]
-        self.assertTrue(self.controller._exception_rules_changed())
+        self.assertTrue(self.controller.ui_resets.exception_rules_changed())
         state.ui.exception_tokens = []
         state.ui.disabled_exception_tokens = ["worse"]
-        self.assertTrue(self.controller._exception_rules_changed())
+        self.assertTrue(self.controller.ui_resets.exception_rules_changed())
 
 
 class UiResetsTest(unittest.TestCase):
@@ -1234,11 +1306,11 @@ class UiResetsTest(unittest.TestCase):
         for name in (
             "auto_fit_visible_columns",
         ):
-            patcher = mock.patch.object(controller_module, name, return_value="layout")
+            patcher = mock.patch.object(ui_resets_module, name, return_value="layout")
             setattr(self, name, patcher.start())
             self.addCleanup(patcher.stop)
         store_patcher = mock.patch.object(
-            controller_module,
+            ui_resets_module,
             "store_preset_layout",
             side_effect=lambda _view, layout, _key: setattr(
                 layout, "table_header_state", "layout"
@@ -1251,7 +1323,7 @@ class UiResetsTest(unittest.TestCase):
         """인코딩 임시 보기 중 열 배치 반영은 화면 라벨만 맞추고 저장 배치를 건드리지 않는지 검증"""
         self.window._session.view_override_active = True
 
-        self.controller._persist_columns()
+        self.controller.ui_resets.persist_columns()
 
         self.store_preset_layout.assert_not_called()
         self.assertEqual(self.window.table_display.sync_calls, 1)
@@ -1259,7 +1331,7 @@ class UiResetsTest(unittest.TestCase):
     def test_column_order_is_restored_and_saved(self) -> None:
         """열 순서를 기본 순서로 되돌리고 저장 상태에 반영하는지 검증"""
         self.window.table_view.filter_header.order = [2, 3, 0, 1]
-        self.controller._reset_column_order()
+        self.controller.ui_resets.reset_column_order()
         self.assertEqual(self.window.table_view.filter_header.order, list(DEFAULT_COL_ORDER))
         self.assertEqual(self.window._session.state.ui.layout.table_header_state, "layout")
         self.assertEqual(self.window.table_display.sync_calls, 1)
@@ -1267,7 +1339,7 @@ class UiResetsTest(unittest.TestCase):
     def test_column_widths_are_refit(self) -> None:
         """열 너비를 보이는 열과 이름 열 기준으로 다시 맞추는지 검증"""
         self.window.filter_bar.compact = True
-        self.controller._reset_column_widths()
+        self.controller.ui_resets.reset_column_widths()
         self.auto_fit_visible_columns.assert_called_once()
         self.assertEqual(self.auto_fit_visible_columns.call_args.kwargs["compact"], True)
         self.assertEqual(self.window.table_view.name_fit_calls, [True])
@@ -1277,15 +1349,15 @@ class UiResetsTest(unittest.TestCase):
         view = self.window.table_view
         view.user_resized_name_col = True
         view.user_resized_cols = {1, 2}
-        self.assertTrue(self.controller._column_widths_changed())
-        self.controller._reset_column_widths()
+        self.assertTrue(self.controller.ui_resets.column_widths_changed())
+        self.controller.ui_resets.reset_column_widths()
         self.assertFalse(view.has_user_resized_columns())
-        self.assertFalse(self.controller._column_widths_changed())
+        self.assertFalse(self.controller.ui_resets.column_widths_changed())
 
     def test_column_visibility_is_restored(self) -> None:
         """숨김 열을 기본 숨김 열만 남기도록 되돌리는지 검증"""
         self.window.table_view.hidden = {0, 1}
-        self.controller._reset_column_visibility()
+        self.controller.ui_resets.reset_column_visibility()
         self.assertEqual(self.window.table_view.hidden, set(DEFAULT_HIDDEN_COLS))
 
     def test_column_visibility_reset_uses_the_active_presets_default_columns(self) -> None:
@@ -1299,9 +1371,9 @@ class UiResetsTest(unittest.TestCase):
         specs_hidden = {col for col in hidden_columns_for_preset(PRESET_SPECS) if col < columns}
         self.assertNotEqual(specs_hidden, set(DEFAULT_HIDDEN_COLS))
         self.window.table_view.hidden = set(DEFAULT_HIDDEN_COLS)
-        self.assertTrue(self.controller._column_visibility_changed())
+        self.assertTrue(self.controller.ui_resets.column_visibility_changed())
 
-        self.controller._reset_column_visibility()
+        self.controller.ui_resets.reset_column_visibility()
 
         self.assertEqual(self.window.table_view.hidden, specs_hidden)
 
@@ -1313,7 +1385,7 @@ class UiResetsTest(unittest.TestCase):
         state.ui.filters.sort_keys = [("name", True)]
         self.window.table_view.group_model.group_by = "folder"
         self.window.proxy_model.set_review_only(True)
-        self.controller._reset_sort_group()
+        self.controller.ui_resets.reset_sort_group()
         self.assertEqual(self.window.table_view.reset_calls, 1)
         self.assertEqual(self.window.table_view.group_model.group_by, "")
         self.assertEqual(self.window.table_view.group_model.expanded, 1)
@@ -1322,7 +1394,7 @@ class UiResetsTest(unittest.TestCase):
         # - 칩은 시그널 없이 꺼지므로 프록시 보기 필터와 고정 행도 함께 풀려야 표가 걸러진 채 남지 않음
         self.assertEqual(self.window.filter_bar.chip_filters_cleared, 1)
         self.assertFalse(self.window.proxy_model.review_only)
-        self.assertFalse(self.controller._sort_group_changed())
+        self.assertFalse(self.controller.ui_resets.sort_group_changed())
         self.assertEqual(self.window.filter_bar.search_edit.text(), "")
         self.assertEqual(state.ui.filters.search, "")
         self.assertEqual(state.ui.filters.columns, {})
@@ -1331,7 +1403,7 @@ class UiResetsTest(unittest.TestCase):
 
     def test_window_geometry_is_restored(self) -> None:
         """창 크기를 기본값으로 되돌리고 상단 영역을 펼치며 가로 스크롤 저장값을 지우는지 검증"""
-        self.controller._reset_window_geometry()
+        self.controller.ui_resets.reset_window_geometry()
         self.assertFalse(self.window.top_area.collapsed)
         layout = self.window._session.state.ui.layout
         self.assertEqual(layout.window_geometry, "")
@@ -1341,8 +1413,8 @@ class UiResetsTest(unittest.TestCase):
     def test_recent_dirs_and_selection_are_cleared(self) -> None:
         """최근 폴더와 표 선택 기억을 지우고 저장소를 닫는지 검증"""
         store = mock.MagicMock()
-        with mock.patch.object(controller_module, "open_default_store", return_value=store):
-            self.controller._reset_recent_dirs_selection()
+        with mock.patch.object(storage_module, "open_default_store", return_value=store):
+            self.controller.ui_resets.reset_recent_dirs_selection()
         self.assertEqual(len(self.window._session.recent_clears), 1)
         store.clear_table_selections.assert_called_once()
         store.close.assert_called_once()
@@ -1356,7 +1428,7 @@ class UiResetsTest(unittest.TestCase):
         """판별 기준을 기본값으로 되돌리고 분류기와 표에 반영하는지 검증"""
         state = self.window._session.state
         state.analysis.thresholds = ThresholdsConfig(over_bitrate_ratio=9.0)
-        self.controller._reset_criteria()
+        self.controller.ui_resets.reset_criteria()
         self.assertEqual(state.analysis.thresholds, ThresholdsConfig())
         self.assertEqual(len(self.window._session.sync_calls), 1)
         classifier = self.window._session.classifier
@@ -1368,7 +1440,7 @@ class UiResetsTest(unittest.TestCase):
         """인코딩 설정과 실행 설정을 기본값으로 되돌리는지 검증"""
         state = self.window._session.state
         state.analysis.encode = EncodeConfig(baseline_cq=30)
-        self.controller._reset_encode_settings()
+        self.controller.ui_resets.reset_encode_settings()
         self.assertEqual(state.analysis.encode, EncodeConfig())
         self.assertEqual(state.execution, ExecutionConfig())
 
@@ -1377,7 +1449,7 @@ class UiResetsTest(unittest.TestCase):
         state = self.window._session.state
         state.ui.recursive_scan = True
         state.ui.preview_volume = 20
-        self.controller._reset_general_display()
+        self.controller.ui_resets.reset_general_display()
         self.assertFalse(state.ui.recursive_scan)
         self.assertEqual(self.window.table_display.compact_calls[-1], state.ui.compact_table)
         self.assertEqual(len(self.window._theme_mgr.modes), 1)
@@ -1386,26 +1458,26 @@ class UiResetsTest(unittest.TestCase):
     def test_stage_background_counts_as_a_general_display_change(self) -> None:
         """배경 색과 영상 테두리 변경을 일반 표시 설정 변경으로 보는지 검증"""
         state = self.window._session.state
-        self.assertFalse(self.controller._general_display_changed())
+        self.assertFalse(self.controller.ui_resets.general_display_changed())
         state.ui.preview_background = "gray"
-        self.assertTrue(self.controller._general_display_changed())
+        self.assertTrue(self.controller.ui_resets.general_display_changed())
         state.ui.preview_background = "black"
         state.ui.preview_frame_outline = True
-        self.assertTrue(self.controller._general_display_changed())
+        self.assertTrue(self.controller.ui_resets.general_display_changed())
 
     def test_magnify_filter_counts_as_a_general_display_change(self) -> None:
         """확대 표시 방식 변경을 일반 표시 설정 변경으로 보는지 검증"""
         state = self.window._session.state
-        self.assertFalse(self.controller._general_display_changed())
+        self.assertFalse(self.controller.ui_resets.general_display_changed())
         state.ui.compare_magnify_filter = "nearest"
-        self.assertTrue(self.controller._general_display_changed())
+        self.assertTrue(self.controller.ui_resets.general_display_changed())
 
     def test_general_display_reset_restores_the_stage_background_and_outline(self) -> None:
         """일반 표시 설정 초기화가 배경 색과 영상 테두리도 기본값으로 되돌리는지 검증"""
         state = self.window._session.state
         state.ui.preview_background = "white"
         state.ui.preview_frame_outline = True
-        self.controller._reset_general_display()
+        self.controller.ui_resets.reset_general_display()
         self.assertEqual(state.ui.preview_background, "black")
         self.assertFalse(state.ui.preview_frame_outline)
 
@@ -1413,24 +1485,24 @@ class UiResetsTest(unittest.TestCase):
         """일반 표시 설정 초기화가 확대 표시 방식을 선명하게(기본)로 되돌리는지 검증"""
         state = self.window._session.state
         state.ui.compare_magnify_filter = "lanczos"
-        self.controller._reset_general_display()
+        self.controller.ui_resets.reset_general_display()
         self.assertEqual(state.ui.compare_magnify_filter, "bicubic")
 
     def test_general_display_reset_refreshes_the_open_preview_stage(self) -> None:
         """일반 표시 설정 초기화가 열려 있는 미리 보기 창에 배경, 테두리, 확대 표시 방식을 다시 적용하는지 검증"""
         self.window._preview.make_window()
-        self.controller._reset_general_display()
+        self.controller.ui_resets.reset_general_display()
         self.assertEqual(self.window._preview.stage_refreshes, 1)
 
     def test_general_display_reset_without_a_preview_window_is_quiet(self) -> None:
         """미리 보기 창을 만든 적이 없으면 초기화가 새로 고침을 요청하지 않는지 검증"""
-        self.controller._reset_general_display()
+        self.controller.ui_resets.reset_general_display()
         self.assertEqual(self.window._preview.stage_refreshes, 0)
 
     def test_shortcuts_are_reset(self) -> None:
         """사용자 지정 단축키를 지우고 컨트롤러에 적용하는지 검증"""
         self.window._session.state.ui.shortcuts = {"file.open_dir": "Ctrl+Q"}
-        self.controller._reset_shortcuts()
+        self.controller.ui_resets.reset_shortcuts()
         self.assertEqual(self.window._session.state.ui.shortcuts, {})
         self.assertEqual(self.window.shortcuts.applied[-1], {})
 
@@ -1441,7 +1513,7 @@ class UiResetsTest(unittest.TestCase):
         state.ui.disabled_exception_tokens = ["worse"]
         classifier = self.window._session.classifier
         assert classifier is not None
-        self.controller._reset_exception_rules()
+        self.controller.ui_resets.reset_exception_rules()
         self.assertEqual(state.ui.exception_tokens, [])
         self.assertEqual(state.ui.disabled_exception_tokens, [])
         self.assertEqual(self.window.filter_bar.exception_tokens, [])
@@ -1454,27 +1526,24 @@ class ServiceConstructionTest(unittest.TestCase):
 
     def test_service_opens_and_closes_store_per_call(self) -> None:
         """기본 저장소와 두 이력, 설정 파일 경로로 서비스를 만들고 호출마다 연결을 닫는지 검증"""
-        window = _Window()
-        controller = _controller(window)
+        storage = storage_module.CleanupStorage()
         store = mock.MagicMock(db_path=os.path.join(ROOT, "data", "video_cache.sqlite3"))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         with (
+            mock.patch.object(storage_module, "open_default_store", return_value=store) as open_store,
+            mock.patch.object(storage_module, "FrameAnalysisStore") as frame_store,
+            mock.patch.object(storage_module, "EncodeHistory") as history,
+            mock.patch.object(storage_module, "EncodeOutputHistory") as output_history,
             mock.patch.object(
-                controller_module, "open_default_store", return_value=store
-            ) as open_store,
-            mock.patch.object(controller_module, "FrameAnalysisStore") as frame_store,
-            mock.patch.object(controller_module, "EncodeHistory") as history,
-            mock.patch.object(controller_module, "EncodeOutputHistory") as output_history,
-            mock.patch.object(
-                controller_module,
+                storage_module,
                 "get_state_path",
                 return_value=os.path.join(tmp.name, "config.json"),
             ),
         ):
-            with controller._service() as first:
-                state_files = controller._state_files()
-            with controller._service() as second:
+            with storage.connection() as first:
+                state_files = storage.state_files()
+            with storage.connection() as second:
                 pass
         self.assertIsNot(first, second)
         self.assertEqual(open_store.call_count, 2)
@@ -1490,48 +1559,39 @@ class ServiceConstructionTest(unittest.TestCase):
 
     def test_service_gets_trash_and_movable_check(self) -> None:
         """정리 서비스에 휴지통 옮기기와 영구 삭제 위험 판정을 함께 넘기는지 검증"""
-        window = _Window()
-        controller = _controller(window)
+        storage = storage_module.CleanupStorage()
         store = mock.MagicMock(db_path=os.path.join(ROOT, "data", "video_cache.sqlite3"))
         with (
-            mock.patch.object(controller_module, "open_default_store", return_value=store),
-            mock.patch.object(controller_module, "FrameAnalysisStore"),
-            mock.patch.object(controller_module, "EncodeHistory"),
-            mock.patch.object(controller_module, "EncodeOutputHistory"),
-            mock.patch.object(controller_module, "get_state_path", return_value=os.path.join(ROOT, "config.json")),
-            mock.patch.object(controller_module, "DataCleanupService") as service_class,
-            controller._service(),
+            mock.patch.object(storage_module, "open_default_store", return_value=store),
+            mock.patch.object(storage_module, "FrameAnalysisStore"),
+            mock.patch.object(storage_module, "EncodeHistory"),
+            mock.patch.object(storage_module, "EncodeOutputHistory"),
+            mock.patch.object(storage_module, "get_state_path", return_value=os.path.join(ROOT, "config.json")),
+            mock.patch.object(storage_module, "DataCleanupService") as service_class,
+            storage.connection(),
         ):
             pass
         kwargs = service_class.call_args.kwargs
-        self.assertEqual(kwargs["trash_fn"], controller_module.move_to_trash)
-        self.assertEqual(kwargs["movable_fn"], controller_module._movable_to_trash)
+        self.assertEqual(kwargs["trash_fn"], storage_module.move_to_trash)
+        self.assertEqual(kwargs["movable_fn"], storage_module.movable_to_trash)
 
     def test_movable_to_trash_rejects_unconfirmed_drives(self) -> None:
         """휴지통을 확인할 수 없는 드라이브의 임시 파일은 옮길 수 없는 것으로 보는지 검증"""
-        with mock.patch.object(controller_module, "needs_permanent_confirm", return_value=False):
-            self.assertTrue(controller_module._movable_to_trash(os.path.join(ROOT, "a.mp4.part")))
-        with mock.patch.object(controller_module, "needs_permanent_confirm", return_value=True):
-            self.assertFalse(controller_module._movable_to_trash(os.path.join(ROOT, "b.mp4.part")))
+        with mock.patch.object(storage_module, "needs_permanent_confirm", return_value=False):
+            self.assertTrue(storage_module.movable_to_trash(os.path.join(ROOT, "a.mp4.part")))
+        with mock.patch.object(storage_module, "needs_permanent_confirm", return_value=True):
+            self.assertFalse(storage_module.movable_to_trash(os.path.join(ROOT, "b.mp4.part")))
 
     def test_state_is_read_from_session_every_time(self) -> None:
         """설정 초기화로 세션 상태가 새 인스턴스로 바뀌어도 최신 상태를 읽는지 검증"""
         window = _Window()
         controller = _controller(window)
-        self.assertFalse(controller._ui_checks()["column_order"]())
+        self.assertFalse(controller.ui_resets.checks()["column_order"]())
         replacement = AppState()
         replacement.ui.shortcuts = {"file.open_dir": "Ctrl+Q"}
         window._session.state = replacement
-        self.assertTrue(controller._ui_checks()["shortcuts_settings"]())
-
+        self.assertTrue(controller.ui_resets.checks()["shortcuts_settings"]())
 
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
-
-
-
-
-
-
-

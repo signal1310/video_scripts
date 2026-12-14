@@ -1582,7 +1582,7 @@ class DataCleanupGroupResetTests(GuiTestCase):
 
     def test_group_detected_and_reset(self) -> None:
         from src.core.settings.ui_state import UiState
-        from src.gui.controllers.data_cleanup_controller import DataCleanupController
+        from src.gui.controllers.cleanup_ui_resets import CleanupUiResets
         from src.gui.table.video_table_view import VideoTableView
 
         view = VideoTableView()
@@ -1597,18 +1597,24 @@ class DataCleanupGroupResetTests(GuiTestCase):
             proxy_model = view.proxy_model
             filter_bar = bar
 
-        controller = DataCleanupController.__new__(DataCleanupController)
-        controller._deps_cache = _Deps()  # type: ignore[assignment]
-        self.assertFalse(controller._sort_group_changed())
+        class _Store:
+            """이 테스트가 쓰지 않는 저장소 연결 대역"""
+
+            def open_store(self) -> Any:
+                """저장소를 열면 실패로 기록"""
+                raise AssertionError("이 테스트는 저장소를 열지 않음")
+
+        resets = CleanupUiResets(_Deps(), _Store())  # type: ignore[arg-type]
+        self.assertFalse(resets.sort_group_changed())
         view.group_model.set_group_by(GROUP_BY_FOLDER)
-        self.assertTrue(controller._sort_group_changed())
+        self.assertTrue(resets.sort_group_changed())
         # - 여백 확인 필요 칩을 켜면 필터 변경으로 세고, 초기화는 칩과 보기 필터를 함께 끔
         view.proxy_model.set_review_only(True)
-        self.assertTrue(controller._sort_group_changed())
-        controller._reset_sort_group()
+        self.assertTrue(resets.sort_group_changed())
+        resets.reset_sort_group()
         self.assertFalse(view.proxy_model.review_only)
         self.assertTrue(bar.review_filter_cleared)
         self.assertEqual(view.group_model.group_by, GROUP_BY_NONE)
         self.assertEqual(ui.filters.group_by, GROUP_BY_NONE)
         self.assertEqual(bar.button[0], GROUP_BY_NONE)
-        self.assertFalse(controller._sort_group_changed())
+        self.assertFalse(resets.sort_group_changed())

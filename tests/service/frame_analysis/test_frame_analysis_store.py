@@ -1,14 +1,16 @@
 """화질 분석 결과 캐시 저장소의 저장, 조회, 영상별 지정과 정리 범위 검증"""
 
+import inspect
 import os
 import sqlite3
+import sys
 import tempfile
 import threading
 import time
 import unittest
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 from src.core import workspace_paths as paths_module
@@ -18,7 +20,11 @@ from src.core.models import ActiveFrame, VideoProps
 from src.service.analysis_store import ANALYSIS_TABLE_NAME, AnalysisStore, StoredEntry
 from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord
 from src.service.frame_analysis.frame_analysis_store import (
+    FRAME_ANALYSIS_CROP_TABLE,
     FRAME_ANALYSIS_LEGACY_TABLE,
+    FRAME_ANALYSIS_MANUAL_FRAME_TABLE,
+    FRAME_ANALYSIS_TABLE,
+    FRAME_ANALYSIS_VR_TABLE,
     SQLITE_BUSY_TIMEOUT_SEC,
     FrameAnalysisStore,
     _is_locked_error,
@@ -34,6 +40,52 @@ from tests._frame_analysis_fakes import make_frame_record
 SHARED_MTIME_NS: int = 1_600_000_000_000_000_000
 
 
+class _InjectedFailureConnection:
+    """지정한 SQL이 나오면 sqlite3 오류를 한 번 주입하는 연결 대역
+
+    - sqlite trace callback은 예외를 호출자로 올리지 않아 실패 주입에 쓸 수 없으므로, 저장소가 재사용하는
+      연결 자리에 이 대역을 넣어 문장 단위로 실패시킴
+    - `occurrence`번째로 일치하는 문장에서 한 번만 실패하고, 이후로는 원래 연결에 그대로 넘김
+    """
+
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        fail_prefix: str,
+        occurrence: int = 1,
+        message: str = "주입한 쓰기 실패",
+    ) -> None:
+        self._conn = conn
+        self._fail_prefix = fail_prefix
+        self._remaining = occurrence
+        self._message = message
+        self.statements: list[str] = []
+
+    @property
+    def in_transaction(self) -> bool:
+        return self._conn.in_transaction
+
+    def execute(self, sql: str, parameters: Any = ()) -> sqlite3.Cursor:
+        self._note(sql)
+        return self._conn.execute(sql, parameters)
+
+    def executemany(self, sql: str, parameters: Any) -> sqlite3.Cursor:
+        self._note(sql)
+        return self._conn.executemany(sql, parameters)
+
+    def _note(self, sql: str) -> None:
+        self.statements.append(sql)
+        if self._remaining <= 0 or not sql.startswith(self._fail_prefix):
+            return
+        self._remaining -= 1
+        if self._remaining == 0:
+            raise sqlite3.OperationalError(self._message)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._conn, name)
+
+
 class _StoreTestCase(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -42,6 +94,44 @@ class _StoreTestCase(unittest.TestCase):
         self.db_path = os.path.join(tmp.name, "video_cache.sqlite3")
         self.store = FrameAnalysisStore(self.db_path)
         self.addCleanup(self.store.close)
+
+    def _install_failure(
+        self,
+        *,
+        prefix: str,
+        occurrence: int = 1,
+        message: str = "주입한 쓰기 실패",
+    ) -> _InjectedFailureConnection:
+        """저장소가 다음부터 재사용하는 연결을 실패 주입 대역으로 교체"""
+        real = self.store._connection()
+        proxy = _InjectedFailureConnection(real, fail_prefix=prefix, occurrence=occurrence, message=message)
+        self.store._connections[threading.get_ident()] = cast("sqlite3.Connection", proxy)
+        return proxy
+
+    def _rows(self, sql: str, parameters: Sequence[object] = ()) -> list[tuple[object, ...]]:
+        conn = sqlite3.connect(self.db_path)
+        try:
+            return conn.execute(sql, parameters).fetchall()
+        finally:
+            conn.close()
+
+    def _insert_legacy_row(self, *, filename: str, size: int, mtime: int) -> None:
+        self.store.count()
+        conn = sqlite3.connect(self.db_path)
+        try:
+            conn.execute(
+                f"INSERT INTO {FRAME_ANALYSIS_LEGACY_TABLE} "
+                "(filename, filesize_bytes, mtime_ns, active_width, active_height, active_x, active_y,"
+                " has_black_bars, metric_used, vmaf_model, tier_scores_json, candidate_tier,"
+                " valid_segments, total_segments, unmeasurable, is_vr_protected, measured_at,"
+                " analysis_version, margins_vary, dark_outliers_ignored, crop_scan_failed)"
+                " VALUES (?, ?, ?, 720, 1080, 600, 0, 1, 'vmaf', 'vmaf_v0.6.1', '[]', NULL,"
+                " 9, 9, 0, 0, '2026-01-01T00:00:00Z', 202, 0, 0, 0)",
+                (filename, size, mtime),
+            )
+            conn.commit()
+        finally:
+            conn.close()
 
 
 class TestFrameCacheOwnership(_StoreTestCase):
@@ -1280,3 +1370,200 @@ class TestFrameStoreLifecycle(_StoreTestCase):
         self.assertFalse(first.is_alive() or second.is_alive())
         self.assertEqual(connect.call_count, 2)
         self.assertEqual(self.store.count(), 2)
+
+
+class TestFrameStoreWriteAtomicity(_StoreTestCase):
+    """쓰기 트랜잭션이 중간 실패나 COMMIT 실패 때 이전 행을 그대로 남기는지 검증"""
+
+    def _clip(self, root: str | None = None, name: str = "clip.mp4", payload: bytes = b"a" * 64) -> str:
+        folder = self.tmp_dir if root is None else root
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, name)
+        with open(path, "wb") as handle:
+            handle.write(payload)
+        os.utime(path, ns=(SHARED_MTIME_NS, SHARED_MTIME_NS))
+        return path
+
+    def _record_for(self, path: str) -> FrameAnalysisRecord:
+        stat = os.stat(path)
+        return make_frame_record(
+            os.path.basename(path),
+            size=stat.st_size,
+            mtime=stat.st_mtime_ns,
+            fingerprint=compute_fingerprint(path, stat.st_size),
+        )
+
+    def _identity(self, path: str) -> tuple[int, str]:
+        stat = os.stat(path)
+        return (stat.st_size, compute_fingerprint(path, stat.st_size))
+
+    def _paths(self, table: str) -> set[str]:
+        return {str(row[0]) for row in self._rows(f"SELECT source_path FROM {table}")}
+
+    def test_failed_save_keeps_the_result_and_legacy_rows(self) -> None:
+        """저장 중 옛 행 삭제가 실패하면 새 결과 행도 남지 않고, 재시도는 한 행만 남김"""
+        clip = self._clip()
+        record = self._record_for(clip)
+        self._insert_legacy_row(filename=record.filename, size=record.filesize_bytes, mtime=record.mtime_ns)
+        self._install_failure(prefix=f"DELETE FROM {FRAME_ANALYSIS_LEGACY_TABLE}")
+
+        with self.assertRaises(sqlite3.OperationalError):
+            self.store.save(record)
+        self.assertEqual(self.store.count(), 1)
+        self.assertEqual(self._rows(f"SELECT COUNT(*) FROM {FRAME_ANALYSIS_TABLE}"), [(0,)])
+        self.assertEqual(self._rows(f"SELECT COUNT(*) FROM {FRAME_ANALYSIS_LEGACY_TABLE}"), [(1,)])
+
+        self.store.save(record)
+        self.assertEqual(self._rows(f"SELECT COUNT(*) FROM {FRAME_ANALYSIS_TABLE}"), [(1,)])
+        self.assertEqual(self._rows(f"SELECT COUNT(*) FROM {FRAME_ANALYSIS_LEGACY_TABLE}"), [(0,)])
+
+    def test_failed_scoped_delete_keeps_the_result_and_legacy_rows(self) -> None:
+        """범위 삭제 중 옛 행 삭제가 실패하면 내용 행도 남고, 재시도는 둘 다 지움"""
+        root = os.path.join(self.tmp_dir, "work")
+        clip = self._clip(root)
+        record = self._record_for(clip)
+        self.store.save(record)
+        self._insert_legacy_row(filename=os.path.basename(clip), size=7, mtime=SHARED_MTIME_NS)
+        self._install_failure(prefix=f"DELETE FROM {FRAME_ANALYSIS_LEGACY_TABLE}")
+
+        with self.assertRaises(sqlite3.OperationalError):
+            self.store.clear_for_roots([root])
+        self.assertEqual(self.store.count(), 2)
+        self.assertEqual(self.store.count_for_roots([root]), 2)
+
+        self.assertEqual(self.store.clear_for_roots([root]), 2)
+        self.assertEqual(self.store.count(), 0)
+
+    def test_failed_designation_replace_keeps_the_previous_row(self) -> None:
+        """사용자 지정 교체의 두 번째 SQL이 실패해도 이전 지정 행이 그대로 남음"""
+        clip = self._clip()
+        self.store.set_manual_active_frame(
+            clip, ActiveFrame(720, 1080, 600, 0), frame_width=1920, frame_height=1080
+        )
+        self._install_failure(prefix=f"INSERT OR REPLACE INTO {FRAME_ANALYSIS_MANUAL_FRAME_TABLE}")
+
+        with self.assertRaises(sqlite3.OperationalError):
+            self.store.set_manual_active_frame(
+                clip, ActiveFrame(1280, 720, 0, 0), frame_width=1920, frame_height=1080
+            )
+        rows = self.store.read_manual_active_frame_rows()
+        self.assertEqual(
+            [(row.manual_x, row.manual_y, row.manual_width, row.manual_height) for row in rows],
+            [(600, 0, 720, 1080)],
+        )
+
+        self.store.set_manual_active_frame(
+            clip, ActiveFrame(1280, 720, 0, 0), frame_width=1920, frame_height=1080
+        )
+        rows = self.store.read_manual_active_frame_rows()
+        self.assertEqual(
+            [(row.manual_x, row.manual_y, row.manual_width, row.manual_height) for row in rows],
+            [(0, 0, 1280, 720)],
+        )
+
+    def test_failed_designation_commit_keeps_the_previous_row(self) -> None:
+        """지정 삭제의 COMMIT만 실패해도 이전 지정 행이 살아 있음"""
+        clip = self._clip()
+        self.store.set_vr_override(source_path=clip, filename=os.path.basename(clip), manual_vr=True)
+        self._install_failure(prefix="COMMIT")
+
+        with self.assertRaises(sqlite3.OperationalError):
+            self.store.set_vr_override(source_path=clip, filename=os.path.basename(clip), manual_vr=False)
+        self.assertEqual(self.store.load_vr_overrides([clip]), frozenset({clip}))
+
+        self.store.set_vr_override(source_path=clip, filename=os.path.basename(clip), manual_vr=False)
+        self.assertEqual(self.store.load_vr_overrides([clip]), frozenset())
+
+    def _seed_moved_designations(self) -> tuple[str, str]:
+        root = os.path.join(self.tmp_dir, "work")
+        clip = self._clip(root, name="Solo cam - video 2.mp4")
+        self.store.set_vr_override(source_path=clip, filename=os.path.basename(clip), manual_vr=True)
+        self.store.set_crop_exclusion(clip, True)
+        self.store.set_manual_active_frame(
+            clip, ActiveFrame(720, 1080, 600, 0), frame_width=1920, frame_height=1080
+        )
+        moved = os.path.join(root, "moved.mp4")
+        os.rename(clip, moved)
+        return clip, moved
+
+    def _table_paths(self) -> set[str]:
+        return (
+            self._paths(FRAME_ANALYSIS_VR_TABLE)
+            | self._paths(FRAME_ANALYSIS_CROP_TABLE)
+            | self._paths(FRAME_ANALYSIS_MANUAL_FRAME_TABLE)
+        )
+
+    def test_failed_move_sync_on_second_table_keeps_all_previous_rows(self) -> None:
+        """이동 동기화가 두 번째 표에서 실패하면 먼저 옮긴 표까지 모두 이전 경로로 되돌림"""
+        clip, moved = self._seed_moved_designations()
+        self._install_failure(prefix=f"INSERT OR REPLACE INTO {FRAME_ANALYSIS_CROP_TABLE}")
+
+        with self.assertRaises(sqlite3.OperationalError):
+            self.store.sync_designations({moved: self._identity(moved)})
+        self.assertEqual(self._table_paths(), {clip})
+
+        self.store.sync_designations({moved: self._identity(moved)})
+        self.assertEqual(self._table_paths(), {moved})
+
+    def test_failed_move_sync_commit_keeps_all_previous_rows(self) -> None:
+        """이동 동기화의 COMMIT만 실패해도 모든 표가 이전 경로에 남음"""
+        clip, moved = self._seed_moved_designations()
+        self._install_failure(prefix="COMMIT")
+
+        with self.assertRaises(sqlite3.OperationalError):
+            self.store.sync_designations({moved: self._identity(moved)})
+        self.assertEqual(self._table_paths(), {clip})
+
+        self.store.sync_designations({moved: self._identity(moved)})
+        self.assertEqual(self._table_paths(), {moved})
+
+    def test_lock_retry_writes_each_row_once(self) -> None:
+        """COMMIT이 잠금으로 실패해 재시도해도 저장과 이동이 행을 중복시키지 않음"""
+        clip = self._clip()
+        record = self._record_for(clip)
+        self._insert_legacy_row(filename=record.filename, size=record.filesize_bytes, mtime=record.mtime_ns)
+        self._install_failure(prefix="COMMIT", message="database is locked")
+        self.store.save(record)
+        self.assertEqual(self._rows(f"SELECT COUNT(*) FROM {FRAME_ANALYSIS_TABLE}"), [(1,)])
+        self.assertEqual(self._rows(f"SELECT COUNT(*) FROM {FRAME_ANALYSIS_LEGACY_TABLE}"), [(0,)])
+
+        self.store.set_crop_exclusion(clip, True)
+        moved = os.path.join(self.tmp_dir, "moved.mp4")
+        os.rename(clip, moved)
+        self._install_failure(prefix="COMMIT", message="database is locked")
+        moves = self.store.sync_designations({moved: self._identity(moved)})
+        self.assertEqual(len(moves), 1)
+        self.assertEqual(self._paths(FRAME_ANALYSIS_CROP_TABLE), {moved})
+        self.assertEqual(self._rows(f"SELECT COUNT(*) FROM {FRAME_ANALYSIS_CROP_TABLE}"), [(1,)])
+
+    def test_promotion_keeps_the_found_fingerprint_when_the_begin_fails(self) -> None:
+        """승격 BEGIN이 실패하면 경고만 남기고 찾은 지문을 돌려줌"""
+        clip = self._clip()
+        stat = os.stat(clip)
+        key = (os.path.basename(clip), stat.st_size, stat.st_mtime_ns)
+        expected = compute_fingerprint(clip, stat.st_size)
+        self._insert_legacy_row(filename=key[0], size=key[1], mtime=key[2])
+        self._install_failure(prefix="BEGIN IMMEDIATE")
+
+        with self.assertLogs("src.service.frame_analysis.frame_analysis_store", level="WARNING"):
+            self.assertEqual(self.store.resolve_content_keys([(key, clip)]), {key: expected})
+        self.assertEqual(self._rows(f"SELECT COUNT(*) FROM {FRAME_ANALYSIS_LEGACY_TABLE}"), [(1,)])
+
+    def test_promotion_keeps_the_found_fingerprint_when_the_commit_fails(self) -> None:
+        """승격 COMMIT이 실패하면 채운 지문을 되돌리고 찾은 지문은 돌려줌"""
+        clip = self._clip()
+        stat = os.stat(clip)
+        key = (os.path.basename(clip), stat.st_size, stat.st_mtime_ns)
+        expected = compute_fingerprint(clip, stat.st_size)
+        self._insert_legacy_row(filename=key[0], size=key[1], mtime=key[2])
+        self._install_failure(prefix="COMMIT")
+
+        with self.assertLogs("src.service.frame_analysis.frame_analysis_store", level="WARNING"):
+            self.assertEqual(self.store.resolve_content_keys([(key, clip)]), {key: expected})
+        self.assertEqual(self._rows(f"SELECT fingerprint FROM {FRAME_ANALYSIS_LEGACY_TABLE}"), [(None,)])
+
+    def test_service_module_has_no_hand_written_transactions(self) -> None:
+        """이 서비스 모듈이 BEGIN/COMMIT/ROLLBACK을 직접 쓰지 않는지 확인"""
+        source = inspect.getsource(sys.modules[FrameAnalysisStore.__module__])
+        for statement in ("BEGIN IMMEDIATE", "ROLLBACK", '"COMMIT"'):
+            self.assertNotIn(statement, source)

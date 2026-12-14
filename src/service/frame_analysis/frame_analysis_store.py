@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import os
 import sqlite3
@@ -63,6 +62,7 @@ from src.service.frame_override_rows import (
     validated_review_ack_rows,
     write_row_changes,
 )
+from src.service.sql_transaction import transaction
 
 logger = logging.getLogger(__name__)
 
@@ -158,21 +158,21 @@ def _record_and_promote_best_effort(conn: sqlite3.Connection, found: Mapping[Fil
     targets = legacy_fingerprint_targets(conn, found)
     if not targets and not legacy_rows_promotable(conn):
         return
+    begun = False
     try:
-        conn.execute("BEGIN IMMEDIATE")
+        with transaction(conn):
+            begun = True
+            if targets:
+                record_legacy_fingerprints(conn, targets)
+            if legacy_rows_promotable(conn):
+                promote_legacy_rows(conn)
     except sqlite3.Error as error:
-        logger.warning("화질 분석 옛 행 승격을 시작하지 못했습니다. 다음 조회에서 다시 시도합니다: %s", error)
-        return
-    try:
-        if targets:
-            record_legacy_fingerprints(conn, targets)
-        if legacy_rows_promotable(conn):
-            promote_legacy_rows(conn)
-        conn.execute("COMMIT")
-    except sqlite3.Error as error:
-        logger.warning("화질 분석 옛 행 승격을 마치지 못했습니다. 다음 조회에서 다시 시도합니다: %s", error)
-        with contextlib.suppress(sqlite3.Error):
-            conn.execute("ROLLBACK")
+        message = (
+            "화질 분석 옛 행 승격을 마치지 못했습니다. 다음 조회에서 다시 시도합니다: %s"
+            if begun
+            else "화질 분석 옛 행 승격을 시작하지 못했습니다. 다음 조회에서 다시 시도합니다: %s"
+        )
+        logger.warning(message, error)
 
 
 def _current_file_keys(path: str) -> list[tuple[int, str]]:
@@ -242,13 +242,8 @@ def _delete_path_rows(conn: sqlite3.Connection, table: str, root_dirs: Sequence[
     paths = _path_rows(conn, table, root_dirs)
     if not paths:
         return 0
-    conn.execute("BEGIN IMMEDIATE")
-    try:
+    with transaction(conn):
         conn.executemany(f"DELETE FROM {table} WHERE source_path = ?", [(path,) for path in paths])
-        conn.execute("COMMIT")
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise
     return len(paths)
 
 
@@ -387,8 +382,7 @@ class FrameAnalysisStore:
         """
 
         def _write(conn: sqlite3.Connection) -> None:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
+            with transaction(conn):
                 conn.execute(
                     f"INSERT OR REPLACE INTO {FRAME_ANALYSIS_TABLE} ({SELECT_COLUMNS}) VALUES ({PLACEHOLDERS})",
                     record_to_row(record),
@@ -398,10 +392,6 @@ class FrameAnalysisStore:
                     "WHERE filename = ? AND filesize_bytes = ? AND mtime_ns = ?",
                     (record.filename, record.filesize_bytes, record.mtime_ns),
                 )
-                conn.execute("COMMIT")
-            except BaseException:
-                conn.execute("ROLLBACK")
-                raise
 
         self._run(_write)
 
@@ -445,8 +435,7 @@ class FrameAnalysisStore:
             return 0
 
         def _delete(conn: sqlite3.Connection) -> int:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
+            with transaction(conn):
                 for start in range(0, len(content), _LOOKUP_CHUNK_SIZE):
                     chunk = content[start : start + _LOOKUP_CHUNK_SIZE]
                     pairs = ", ".join("(?, ?)" for _ in chunk)
@@ -461,10 +450,6 @@ class FrameAnalysisStore:
                         "WHERE filename = ? AND filesize_bytes = ? AND mtime_ns = ?",
                         legacy,
                     )
-                conn.execute("COMMIT")
-            except BaseException:
-                conn.execute("ROLLBACK")
-                raise
             return len(content) + len(legacy)
 
         return self._run(_delete)
@@ -565,8 +550,7 @@ class FrameAnalysisStore:
                 fingerprint = computed_fingerprint(source_path, identity[0])
 
         def _write(conn: sqlite3.Connection) -> None:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
+            with transaction(conn):
                 if manual_vr:
                     conn.execute(
                         f"INSERT OR REPLACE INTO {FRAME_ANALYSIS_VR_TABLE}"
@@ -592,10 +576,6 @@ class FrameAnalysisStore:
                     )
                 conn.execute(f"DELETE FROM {FRAME_ANALYSIS_TABLE} WHERE filename = ?", (filename,))
                 conn.execute(f"DELETE FROM {FRAME_ANALYSIS_LEGACY_TABLE} WHERE filename = ?", (filename,))
-                conn.execute("COMMIT")
-            except BaseException:
-                conn.execute("ROLLBACK")
-                raise
 
         self._run(_write)
 
@@ -653,8 +633,7 @@ class FrameAnalysisStore:
         fingerprint = None if identity is None else computed_fingerprint(source_path, identity[0])
 
         def _write(conn: sqlite3.Connection) -> None:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
+            with transaction(conn):
                 if excluded:
                     conn.execute(
                         f"INSERT OR REPLACE INTO {FRAME_ANALYSIS_CROP_TABLE}"
@@ -672,10 +651,6 @@ class FrameAnalysisStore:
                         f"DELETE FROM {FRAME_ANALYSIS_CROP_TABLE} WHERE source_path = ?",
                         (source_path,),
                     )
-                conn.execute("COMMIT")
-            except BaseException:
-                conn.execute("ROLLBACK")
-                raise
 
         self._run(_write)
 
@@ -748,8 +723,7 @@ class FrameAnalysisStore:
         )
 
         def _write(conn: sqlite3.Connection) -> None:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
+            with transaction(conn):
                 conn.execute(
                     f"DELETE FROM {FRAME_ANALYSIS_MANUAL_FRAME_TABLE} WHERE source_path = ?",
                     (source_path,),
@@ -770,10 +744,6 @@ class FrameAnalysisStore:
                             fingerprint,
                         ),
                     )
-                conn.execute("COMMIT")
-            except BaseException:
-                conn.execute("ROLLBACK")
-                raise
 
         self._run(_write)
 
@@ -880,8 +850,7 @@ class FrameAnalysisStore:
             return
 
         def _write(conn: sqlite3.Connection) -> None:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
+            with transaction(conn):
                 conn.execute(
                     f"DELETE FROM {FRAME_ANALYSIS_REVIEW_ACK_TABLE} WHERE source_path = ?",
                     (source_path,),
@@ -903,10 +872,6 @@ class FrameAnalysisStore:
                             None if identity is None else identity[1],
                         ),
                     )
-                conn.execute("COMMIT")
-            except BaseException:
-                conn.execute("ROLLBACK")
-                raise
 
         self._run(_write)
 
@@ -942,15 +907,10 @@ class FrameAnalysisStore:
             return []
 
         def _write(conn: sqlite3.Connection) -> list[ContentMove[str]]:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                moves: list[ContentMove[str]] = []
+            moves: list[ContentMove[str]] = []
+            with transaction(conn):
                 for table in (FRAME_ANALYSIS_VR_TABLE, FRAME_ANALYSIS_CROP_TABLE, FRAME_ANALYSIS_MANUAL_FRAME_TABLE):
                     moves.extend(sync_path_designations(conn, table=table, found=found))
-                conn.execute("COMMIT")
-            except BaseException:
-                conn.execute("ROLLBACK")
-                raise
             return moves
 
         return self._run(_write)

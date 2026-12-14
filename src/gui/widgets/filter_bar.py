@@ -338,17 +338,9 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         return button
 
     def _populate_row(self) -> None:
-        """한 줄에 놓는 위젯을 기존 순서대로 배치"""
-        row = self._row_layout
-        row.addWidget(self.search_edit, stretch=1)
-        row.addWidget(self.btn_reset_filters)
-        row.addWidget(self.btn_review_filter)
-        row.addWidget(self.btn_vary_filter)
-        row.addWidget(self._row_divider)
-        row.addWidget(self.btn_column_preset)
-        row.addWidget(self.btn_row_group)
-        row.addWidget(self.btn_auto_fit)
-        row.addWidget(self.btn_compact)
+        """한 줄에 놓는 위젯을 기존 순서대로 배치하고 늘어나는 칸은 검색창에만 줌"""
+        for widget in self._row_widgets():
+            self._row_layout.addWidget(widget, stretch=1 if widget is self.search_edit else 0)
 
     def _connect_controls(self) -> None:
         """생성 때 자동으로 연결되지 않은 컨트롤 신호를 각 슬롯에 연결

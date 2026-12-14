@@ -561,7 +561,7 @@ class TestRowGroupButton(GuiTestCase):
         return button
 
     def test_open_menu_keeps_actions_until_reopened(self) -> None:
-        """메뉴가 열려 있는 동안 옵션을 바꿔도 기존 항목이 그대로 있고, 다시 열면 새 항목인지 검증"""
+        """메뉴가 열려 있는 동안 바꾼 옵션은 열린 메뉴에 반영하지 않고, 다시 열 때 새 항목으로 다시 만드는지 검증"""
         button = self._button()
         menu = button_menu(button)
         self.addCleanup(menu.close)
@@ -569,16 +569,19 @@ class TestRowGroupButton(GuiTestCase):
         self.assertTrue(wait_until(menu.isVisible))
         before = list(menu.actions())
 
-        button.set_options([("folder", "폴더")])
+        button.set_options([("folder", "폴더"), ("column:2", "해상도")])
         self.assertEqual(list(menu.actions()), before)
 
         menu.close()
         _APP.processEvents()
-        button.set_options([("folder", "폴더")])
+        menu.popup(button.mapToGlobal(button.rect().bottomLeft()))
+        self.assertTrue(wait_until(menu.isVisible))
+        texts = [action.text() for action in menu.actions() if action.text()]
         self.assertEqual(
-            [action.text() for action in menu.actions() if action.text()],
-            ["없음", "폴더", "모든 그룹 펼치기", "모든 그룹 접기"],
+            texts,
+            ["없음", "폴더", "해상도", "모든 그룹 펼치기", "모든 그룹 접기"],
         )
+        self.assertNotIn("코덱", texts)
 
     def test_action_survives_its_own_trigger(self) -> None:
         """선택 처리 중 옵션과 선택을 다시 반영해도 실행한 항목이 살아 있고 한 번만 알리는지 검증"""

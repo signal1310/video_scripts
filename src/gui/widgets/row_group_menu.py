@@ -374,6 +374,13 @@ def row_group_button_padding_style(pad_px: int) -> str:
     return f"QPushButton#RowGroupButton {{ padding-right: {pad_px}px; }}"
 
 
+def _row_group_button_pad(badge: FilterBarCountBadge, count: int) -> int:
+    """그룹 수가 있을 때만 알약 폭과 양쪽 간격을 더한 오른쪽 여백. 없으면 0"""
+    if count <= 0:
+        return 0
+    return badge.width() + ROW_GROUP_BADGE_GAP_PX + ROW_GROUP_TEXT_GAP_PX
+
+
 def apply_row_group_button_badge(
     button: QPushButton, badge: FilterBarCountBadge, count: int
 ) -> int:
@@ -385,7 +392,7 @@ def apply_row_group_button_badge(
     badge.set_count(count)
     show = count > 0
     badge.setVisible(show)
-    pad = badge.width() + ROW_GROUP_BADGE_GAP_PX + ROW_GROUP_TEXT_GAP_PX if show else 0
+    pad = _row_group_button_pad(badge, count)
     button.setStyleSheet(row_group_button_padding_style(pad))
     place_row_group_button_badge(button, badge)
     return pad
@@ -487,11 +494,7 @@ class RowGroupButton(QPushButton):
         - 접힘 판단처럼 자주 부르는 곳에서 QSS 재적용을 반복하지 않기 위함
         """
         same_count = self._badge.count == self._count
-        pad = (
-            self._badge.width() + ROW_GROUP_BADGE_GAP_PX + ROW_GROUP_TEXT_GAP_PX
-            if self._count
-            else 0
-        )
+        pad = _row_group_button_pad(self._badge, self._count)
         if same_count and pad == self._badge_pad:
             place_row_group_button_badge(self, self._badge)
             return

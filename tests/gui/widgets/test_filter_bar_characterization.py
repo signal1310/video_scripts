@@ -7,13 +7,11 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
-from typing import cast
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QTimer
-from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
 from src.gui.styles.icons import get_icon
@@ -32,12 +30,9 @@ from tests._gui_helpers import (
     button_menu_action,
     button_menu_actions,
     filter_bar_badge,
-    wait_until,
 )
 
 _APP = QApplication.instance() or QApplication([])
-# - PyQt6 스텁이 QTest.qWait를 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
-_wait: Callable[[int], None] = cast("Callable[[int], None]", QTest.qWait)
 
 # - (시그널 이름, 시그널 인자, 슬롯 안에서 읽은 공개 상태) 한 항목
 TraceEntry = tuple[str, tuple[object, ...], object]
@@ -108,7 +103,9 @@ class FilterBarDebounceTests(GuiTestCase):
         self.assertEqual(timer.interval(), SEARCH_DEBOUNCE_MS)
         self.assertTrue(timer.isSingleShot())
 
-        self.assertTrue(wait_until(lambda: len(trace) == 1))
+        # - 스케줄러 시각을 기다리지 않고 만기 시그널을 직접 보내 지연 반영을 실행
+        timer.stop()
+        timer.timeout.emit()
         _APP.processEvents()
         self.assertEqual(trace, [("filter_changed", (), "clip")])
 
@@ -121,16 +118,26 @@ class FilterBarDebounceTests(GuiTestCase):
             lambda: trace.append(("filter_changed", (), bar.search_edit.text()))
         )
 
-        bar.search_edit.setText("c")
         timer = _search_timer(bar)
-        _wait(80)
-        self.assertLess(timer.remainingTime(), SEARCH_DEBOUNCE_MS)
+        starts: list[None] = []
+        original_start = timer.start
 
+        def record_start() -> None:
+            starts.append(None)
+            original_start()
+
+        patcher = mock.patch.object(timer, "start", new=record_start)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        bar.search_edit.setText("c")
+        self.assertEqual(starts, [None])
         bar.search_edit.setText("cl")
+        self.assertEqual(starts, [None, None])
         self.assertTrue(timer.isActive())
-        self.assertGreater(timer.remainingTime(), SEARCH_DEBOUNCE_MS - 30)
 
-        self.assertTrue(wait_until(lambda: len(trace) == 1))
+        timer.stop()
+        timer.timeout.emit()
         _APP.processEvents()
         self.assertEqual(trace, [("filter_changed", (), "cl")])
 
@@ -150,10 +157,8 @@ class FilterBarDebounceTests(GuiTestCase):
         _APP.processEvents()
         self.assertEqual(trace, [("filter_changed", (), "")])
 
-        # - 원래 예정 시각이 지나도 더 알리지 않음
-        _wait(SEARCH_DEBOUNCE_MS + 50)
-        _APP.processEvents()
-        self.assertEqual(trace, [("filter_changed", (), "")])
+        # - 즉시 알리면서 대기 타이머를 멈췄으므로 예정 시각에 더 알릴 것이 남지 않음
+        self.assertFalse(_search_timer(bar).isActive())
 
     def test_flush_pending_twice_emits_once(self) -> None:
         """대기 반영을 연달아 요청해도 한 번만 알리고 이후 타이머는 남지 않음"""
@@ -169,10 +174,7 @@ class FilterBarDebounceTests(GuiTestCase):
         bar.flush_pending()
         bar.flush_pending()
         self.assertEqual(trace, [("filter_changed", (), "clip")])
-
-        _wait(SEARCH_DEBOUNCE_MS + 50)
-        _APP.processEvents()
-        self.assertEqual(trace, [("filter_changed", (), "clip")])
+        self.assertFalse(_search_timer(bar).isActive())
 
     def test_blank_only_input_goes_through_the_delay_and_counts_zero(self) -> None:
         """공백만 입력하면 지연 경로를 거치고 활성 검색 필터로는 세지 않음"""
@@ -194,9 +196,11 @@ class FilterBarDebounceTests(GuiTestCase):
 
         bar.search_edit.setText("   ")
         self.assertEqual(trace, [])
-        self.assertTrue(_search_timer(bar).isActive())
+        timer = _search_timer(bar)
+        self.assertTrue(timer.isActive())
 
-        self.assertTrue(wait_until(lambda: len(trace) == 1))
+        timer.stop()
+        timer.timeout.emit()
         _APP.processEvents()
         self.assertEqual(trace, [("filter_changed", (), (0, _reset_tooltip(0, [])))])
 
@@ -643,7 +647,7 @@ class FilterBarExceptionRestoreTests(GuiTestCase):
         self.assertEqual(trace, [])
 
         bar.flush_pending()
-        _wait(SEARCH_DEBOUNCE_MS + 50)
+        self.assertFalse(_search_timer(bar).isActive())
         _APP.processEvents()
         self.assertEqual(trace, [])
 

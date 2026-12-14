@@ -644,7 +644,7 @@ class MainWindowLifecycleTraceTests(GuiTestCase):
         self.assertEqual(events, list(_STARTUP_EVENTS))
 
     def test_constructor_schedules_startup_calls_without_running_them(self) -> None:
-        """생성자가 네 지연 호출을 등록 순서대로 예약만 하고, 실행하면 각 효과가 한 번씩 같은 순서로 나는지 검증"""
+        """생성자가 네 지연 호출을 등록 순서대로 예약만 하고, 실행하면 각 효과가 한 번씩 같은 순서와 인자로 나는지 검증"""
         self._isolated_root()
         recorded: list[tuple[int, Any]] = []
         events: list[str] = []
@@ -652,31 +652,34 @@ class MainWindowLifecycleTraceTests(GuiTestCase):
         def fake_call_later(_owner: object, delay: int, callback: Any) -> None:
             recorded.append((delay, callback))
 
-        def record(label: str) -> Any:
-            def recorder(*_args: Any, **_kwargs: Any) -> None:
-                events.append(label)
-
-            return recorder
+        def record(label: str) -> mock.Mock:
+            return mock.Mock(side_effect=lambda *_args, **_kwargs: events.append(label))
 
         with ExitStack() as stack:
             stack.enter_context(mock.patch("src.gui.main_window.call_later", new=fake_call_later))
             stack.enter_context(
                 mock.patch.object(RestoreFlow, "start", new=record("restore.start"))
             )
-            stack.enter_context(
-                mock.patch.object(
-                    MainWindow, "_prewarm_settings_dialog", new=record("settings.prewarm")
-                )
-            )
             window = MainWindow()
             self.addCleanup(window.close)
+            config = mock.Mock()
             stack.enter_context(
-                mock.patch.object(
-                    window._encode, "check_resume", new=record("encode.check_resume")
-                )
+                mock.patch.object(window, "_current_root_dir", return_value="C:/media")
             )
             stack.enter_context(
-                mock.patch.object(window.table_view, "setFocus", new=record("table.focus"))
+                mock.patch.object(window, "_effective_config", return_value=config)
+            )
+            resume = record("encode.check_resume")
+            focus = record("table.focus")
+            prewarm = record("settings.prewarm")
+            stack.enter_context(
+                mock.patch.object(window._encode, "check_resume", new=resume)
+            )
+            stack.enter_context(
+                mock.patch.object(window.table_view, "setFocus", new=focus)
+            )
+            stack.enter_context(
+                mock.patch.object(window.dialogs, "prewarm_settings_dialog", new=prewarm)
             )
             self.assertEqual(events, [])
             self.assertEqual([delay for delay, _ in recorded], [0, 0, 0, 1000])
@@ -686,6 +689,9 @@ class MainWindowLifecycleTraceTests(GuiTestCase):
             events,
             ["restore.start", "encode.check_resume", "table.focus", "settings.prewarm"],
         )
+        resume.assert_called_once_with("C:/media")
+        focus.assert_called_once_with(Qt.FocusReason.OtherFocusReason)
+        prewarm.assert_called_once_with(config, "C:/media", app_state=window._app_state)
 
     def test_refused_close_runs_no_shutdown_steps(self) -> None:
         """종료를 거부하면 저장, 연결 해제, 정리를 하나도 실행하지 않고 창을 유지하는지 검증"""

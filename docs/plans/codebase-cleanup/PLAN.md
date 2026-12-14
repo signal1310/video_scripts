@@ -1,6 +1,6 @@
 # 대청소 리팩터링
 
-> **상태 `running`** | 규칙/게이트와 메타 문서 건강화, CUI/노트북 폐지 및 순수 3계층 전환, 도메인 패키지 재편, 대형 클래스 OOP 재편과 미세 파편 통폐합, 구조 위생 일괄 정리 | v1.6 (2026-12-13)
+> **상태 `running`** | 규칙/게이트와 메타 문서 건강화, CUI/노트북 폐지 및 순수 3계층 전환, 도메인 패키지 재편, 대형 클래스 OOP 재편과 미세 파편 통폐합, 구조 위생 일괄 정리 | v1.7 (2026-12-14)
 
 | 항목 | 내용 |
 |---|---|
@@ -31,7 +31,7 @@
 | **2단계: 인코딩 영역 재편** | `2-1a`~`2-2` | 인코딩 창과 서비스의 한계 해소와 OOP 재편 -> `encode-history` 1단계 착수 길 확보(동작 불변) | 1단계 병합 |
 | **1차 체크포인트** | 6.2절 | `encode-history` 1단계와 대청소 3단계의 착수 순서 결정 | `2-1a`, `2-1b`, `2-2` 모두 병합 |
 | **3단계: 표/뷰/메인 창/세션 재편 (2차 체크포인트)** | `3-1a`~`3-3` | `gui/table` 책임별 재편과 974~1000줄 한계 해소 -> `encode-history` 2-0 조사와 2단계 착수 길 확보(동작 불변) | 1차 체크포인트의 착수 결정 |
-| **4단계: 구조 위생** | `4-4a`~`4-4b` | 역참조/중복/죽은 코드/`6b` 잔여/`config.py` 경고 종료(동작 불변). 남은 900줄+ 9개의 분할(`4-1a`~`4-3b`)은 보류하고 해당 파일을 고칠 때 진행 | 1단계 병합 |
+| **4단계: 구조 위생** | `4-4a`~`4-5d` | 역참조/중복/죽은 코드/`6b` 잔여/`config.py` 경고 종료(`4-4a`~`4-4b`), 모듈 크기/건강 게이트 보강(`4-5a`~`4-5d`, 동작 불변). 보류 해제한 `4-1a`~`4-3b`는 병행 진행 | 1단계 병합 |
 
 **결정 대기**: 없음(D1~D6 확정, 2.1절 승인 표 반영). `TODO.md` 6.5절 인메모리 캐시 개편은 D5에 따라 별도 후속 계획으로 분리.
 
@@ -71,7 +71,7 @@
 6. **비공개 이름에 결합한 테스트(결정 D8)**: 재편이 옮기거나 없앨 비공개 이름에 기대는 테스트는 재편 전에 공개 동작 기준으로 바꿔 먼저 병합한다. 재편 작업에서는 테스트의 단언을 바꾸지 않고 임포트와 접근 경로만 바꾼다. 공개 경로가 없어 단언을 바꿔야 하면 완료 보고에 항목별로 적는다(결합 규모는 `MEASUREMENTS.md` 3.7).
 7. **살아있는 계획서와 적용 범위**:
    - 소단계 완료나 착수 전 실측에서 더 나은 경계가 드러나면 4절과 6절을 개정하고 부록에 기록한다(2.1절 승인 표는 사용자 승인 없이 수정 금지).
-   - 적용 범위: `AGENTS.md`, `REVIEW.md`, `ARCHITECTURE.md`, `README.md`, `TODO.md`, `docs/**`, `pyproject.toml`, `requirements.txt`, `scripts/verify_*.py`, `scripts/check_meta_reminders.py`, `scripts/check*.ps1`, `tests/tools/test_*.py`, `src/**`, `tests/**`.
+   - 적용 범위: `AGENTS.md`, `REVIEW.md`, `ARCHITECTURE.md`, `README.md`, `TODO.md`, `docs/**`, `pyproject.toml`, `requirements.txt`, `scripts/verify_*.py`, `scripts/check_meta_reminders.py`, `scripts/check_runner.py`, `scripts/check*.ps1`, `tests/tools/test_*.py`, `src/**`, `tests/**`.
 
 ---
 
@@ -125,14 +125,19 @@
 | **D7** | **선행 정기 리뷰**: `0-1` 전에 `d0730ce` 이후의 미리뷰 구간을 정기 통합 리뷰(`0-0`)로 먼저 읽고, high/medium 결함은 수정 병합한 뒤 착수한다 | 2026-12-13 |
 | **D8** | **동작 유지 확인과 테스트 결합**: 0절 규칙 5, 6을 적용한다 | 2026-12-13 |
 | **D9** | **수치와 원칙의 적용 범위**: 줄 수와 파일 수는 참고 목표로 두고 통과 조건에서 뺀다. R3의 세부 원칙은 새로 분리하는 코드에 적용한다 | 2026-12-13 |
+| **D10** | **모듈 줄 수 측정 기준 유지**: 모듈 줄 수는 현행 물리 줄 수(`len(splitlines())`)를 유지하고 주석, 독스트링, 빈 줄을 제외하지 않는다 | 2026-12-14 |
+| **D11** | **파편 경고 기준 유지 및 정밀화**: 파편 기준 `80줄 미만 / 호출자 1곳 이하`를 유지하고 `200줄/1곳`, `200줄/3곳` 강화는 기각한다. `scripts/verify_module_size.py`의 `__init__.py` 본문/실행문 호출 누락과 계층 교차 단일 호출자 오탐만 보정하고 `AGENTS.md` 1절 문장을 동기화한다 | 2026-12-14 |
+| **D12** | **모듈 건강 게이트 도입 및 보류 범위**: `check_meta_reminders.py` 변경 파일 증분 알림(종료 코드 0), Ruff `C901` `max-complexity = 18` 도입, `tests/tools/test_architecture.py`의 `service/` 하위 패키지 무순환 검사를 `4-5a`~`4-5d`로 추가한다. OOP 결합도 지표, Git 핫스팟 리포트 스크립트, `tests/` 비공개 접근 감시는 보류한다 | 2026-12-14 |
 
 R5, R8, D1은 2026-12-13 착수 전 검토 승인에 따라 갱신(v1.4). D2 갱신과 D7~D9 추가는 2026-12-13 2차 검토 승인(v1.5).
 
 R7의 1홉 조회 기준은 이미 직접 조회하는 캐시 경로에 적용하고, 조회 시 계산하는 경로의 동작은 0절의 전후 비교로 확인한다(2026-12-13 검토 승인, v1.6).
 
+D10~D12 추가와 `4-5a`~`4-5d` 편성은 2026-12-14 모듈 크기 및 모듈 건강 정책 검토 결과를 반영해 확정(v1.7).
+
 ### 2.2 결정 상태 및 대기 항목
 
-없음(D1~D9 모두 확정, 2.1절 승인 표 반영).
+없음(D1~D12 모두 확정, 2.1절 승인 표 반영).
 
 ---
 
@@ -246,6 +251,42 @@ src/
   - `4-4a` (역참조/설정/주석/상수 정리, 동작 불변): `exception_rule_row.py::_schedule_focus`의 `QTimer.singleShot` -> `call_later` 정리, `core/messages.py -> core/analysis/storage_probe.py` 역참조 해소, `core/config.py`(화이트리스트 경고) 해소, `REFERENCE_OUTPUT_TARGET_KBPS`(1500) 중복 단일화, `TODO.md` 7절 `6b` 낡은 주석/중복 정의 8건(`P4-A-D1`~`D3`, `X1-b-D6`, `X4-b-D6`, `X4-c-D5`, `X4-c-D7`, `X4-a-DD2`) 정리.
   - `4-4b` (죽은 코드/미사용 자산 제거, 동작 불변): `TODO.md` 6.4절/7절 미사용 메서드(`get_rotate_type`, `register_numeric_bucket_builder`, `log_history`, `effective_headers`, `SummaryReport.unmeasured_keyframe_count`, `VideoClassifierService.registry`/`invalidate_cache` 점검), `6b` 미사용 코드/자산(`compare_natural_order`/`compare_natural_tokens`, `on_frame_analysis_selected`/`all`, `CARD_BORDER_PX`, `btn_clear_col_filters`/`set_column_filter_count`, 미사용 팔레트 토큰 6종, 미참조 SVG, `PendingQueueList._palette`) 일괄 정리.
 
+### 4.4 대청소 마무리: 모듈 크기, 건강 게이트 보강 (`4-5a`~`4-5d`, 결정 D10~D12)
+
+대청소 마무리 단계에서 현행 기준의 실측 근거를 반영해 게이트의 오탐, 비가시성, 복잡도 및 패키지 순환 사각지대를 보완한다.
+
+- **기준 유지 근거(결정 D10, D11)**:
+  - **물리 줄 수 유지**: `src/`+`scripts/`(461개 파일, 138,015줄)에서 `#` 전용 주석 줄은 1,886줄(1.4%)에 불과하고 이를 빼도 500줄/1000줄 경계를 이동하는 파일이 0건이다. 독스트링과 빈 줄을 제외하면 1000줄 상한이 실질적으로 크게 풀려 책임 비대화와 주석 처리된 죽은 코드 방치를 막기 어렵다.
+  - **파편 기준 `80줄 미만 / 호출자 1곳 이하` 유지(`200/1`, `200/3` 기각)**: `src/` 파편 검사 대상 394개 중 호출자 1곳 이하는 133개(33.8%), 3곳 이하는 246개(62.4%)다. `200줄 이하 / 호출자 3곳 이하`를 적용하면 123건(호출자 0곳 3건 + 200줄 이하 3곳 이하 120건)이 걸리며, 보고서의 구간당 10개 표본 직접 확인에서 `80~120줄 / 호출자 1곳`(9/10 오탐, 1/10 경계), `121~200줄 / 호출자 1곳`(10/10 오탐), `200줄 이하 / 호출자 2~3곳`(10/10 오탐) 모두 오탐률이 매우 높았다. 현행 기준을 유지하되 명백한 도구/계층 오탐 4건(`main_window.py`, `encode_fingerprint.py`, `encode_progress_run.py`, `encode_previous_discard.py`)만 제거한다.
+
+1. **`scripts/verify_module_size.py` 파편 판정 보정 (`4-5a`, 워커 + 검토 담당 `AGENTS.md`, Sonnet, D11)**:
+   - 적용 파일: `scripts/verify_module_size.py`, `tests/tools/test_module_size.py`, `AGENTS.md` 1절(검토 담당 편집).
+   - 변경 내용:
+     - `collect_src_importers`가 `__init__.py`를 무조건 건너뛰지 않도록 고쳐, 단순 최상위 재수출이 아닌 **함수/클래스 본문과 실행 문장 안의 사용**(예: `src/gui/__init__.py::run_gui`의 `MainWindow`, `resolve_developer_mode` 등)은 호출자로 집계한다.
+     - `find_fragment_warnings`에서 `callers == 1`일 때 호출자와 대상의 최상위 계층(`src/<계층>`)이 다르면 3계층 단방향 분리 경계이므로 미세 파편 경고에서 제외한다.
+     - `AGENTS.md` 1절 파편 판정 문장을 `80줄 미만이면서 같은 계층 내 호출자 1곳 이하` 기준으로 동기화한다.
+     - `tests/tools/test_module_size.py`에 `__init__.py` 본문/실행문 호출 집계와 계층 교차 단일 호출자 제외 테스트를 추가한다.
+   - 통과 기준: `src/gui/main_window.py` 호출자 0곳 오탐과 계층 교차 단일 호출자 3건 오탐(`encode_fingerprint.py`, `encode_progress_run.py`, `encode_previous_discard.py`)이 경고에서 사라지고(15건 -> 11건), 신규 단위 테스트와 기존 모듈 크기 검사가 통과한다.
+   - 순서: `4-4b` 이후 진행 가능하며 `4-5b`보다 먼저 끝낸다(`4-5b`가 보정된 파편 집계를 재사용).
+
+2. **`scripts/check_meta_reminders.py` 모듈 크기 증분 알림 (`4-5b`, 워커, Sonnet, D6, D12)**:
+   - 적용 파일: `scripts/check_meta_reminders.py`, `tests/tools/test_check_meta_reminders.py` (`scripts/check_runner.py` 1000줄 상한은 건드리지 않음).
+   - 변경 내용: `check.ps1`은 `test_module_size.py`에서 `failures == []`(1000줄 하드 상한)만 검사해 500줄/파편/화이트리스트 +20% 경고를 출력하지 않는다. `collect_findings`에 작업 트리 변경 파일(`git status`) 기준 증분 알림(종료 코드 0 유지)을 추가한다: (가) 900줄 이상 신규 진입 또는 기존 900줄+ 파일의 20줄 이상 증가(소폭 수정 오탐 방지), (나) 변경/추가된 `src/` 파일의 신규 파편/미참조 경고 해당, (다) `exempt` 항목의 기록 줄 수 대비 +20% 초과.
+   - 통과 기준: 기존 78건 전체 경고를 매번 출력하지 않고 변경 파일에만 1줄씩 안내하며, 어떤 실패에서도 종료 코드 0을 유지하고 `tests/tools/test_check_meta_reminders.py` 단위 테스트가 통과한다.
+   - 순서: `4-5a` 완료 후 진행(`4-1a`~`4-3b`와 독립).
+
+3. **Ruff `C901` 순환 복잡도 상한(`max-complexity = 18`) 도입 (`4-5c`, 워커, Sonnet, D12)**:
+   - 적용 파일: `pyproject.toml`, 위반 5건 파일(`scripts/check_runner.py`, `src/core/encode/encode_eta_forecast.py`, `src/core/evaluation/exception_rules.py`, `src/service/classifier_service.py`), 필요 시 `.vscode/settings.json`(`AGENTS.md` 2절 동기화 확인).
+   - 변경 내용: `[tool.ruff.lint]` `select`에 `"C901"`을 추가하고 `[tool.ruff.lint.mccabe]`에 `max-complexity = 18`을 설정한다(`PLR0913`, `PLR0915`는 오탐이 많아 미도입). `ruff check --no-fix --select C901 --config "lint.mccabe.max-complexity=18" src scripts` 직접 확인 결과 위반 5건(`_run_checks` 27, `_validate_expr_ast` 24, `_eval_expr_ast` 24, `forecast_finish` 23, `_resolve_frame_cache_for` 23; 참고로 15 기준은 현재 10건)을 각각 분해하거나 정당한 다분기 파서/디스패처(`_validate_expr_ast`, `_eval_expr_ast` 등)에는 `# noqa: C901`과 한국어 사유 주석을 붙인다(`scripts/check_runner.py`는 1000줄 상한이므로 줄 수를 넘기지 않게 분해하거나 같은 줄에 예외를 둔다).
+   - 통과 기준: `ruff check`가 `C901` 포함 `0 errors`로 통과하고, 리팩터링한 함수들의 기존 테스트와 동작 불변이 유지된다.
+   - 순서: `4-4b` 이후 진행하되 `encode_eta_forecast.py`를 건드리므로 `encode-eta-accuracy`와 충돌이 없는 시점 및 진행 중인 `4-1a`~`4-3b` 브랜치 정리 뒤(또는 단일 작업에서 `pyproject.toml`과 5건 정리를 함께 병합)에 실행한다.
+
+4. **`tests/tools/test_architecture.py` `service/` 하위 패키지 무순환 검사 (`4-5d`, 워커, Sonnet, D12)**:
+   - 적용 파일: `tests/tools/test_architecture.py`.
+   - 변경 내용: `TestPackageLayout`에 `test_service_packages_have_no_import_cycles`를 추가해 `service/` 하위 패키지(`encode`, `frame_analysis` 등) 간 임포트 순환을 `_find_cycle`로 검사한다(현재 코드 실측 순환 0건).
+   - 통과 기준: `tests/tools/test_architecture.py`가 통과하고 인위적 순환 테스트 케이스 또는 실제 패키지 그래프에서 순환 0건을 확인한다.
+   - 순서: `1-4` 완료 이후(`4-4b` 뒤) 독립 실행 가능하며 `4-2a`/`4-2b`와 병렬 또는 선행 적용 가능하다.
+
 ---
 
 ## 5. 범위 밖과 리스크
@@ -262,6 +303,7 @@ src/
 - **부품 종류별 2단계 서브폴더(`widgets/`, `helpers/`, `models/` 등)**: 도메인 안 역할 논쟁 재발 방지를 위해 금지한다(결정 R4).
 - **코드 연계 용어 카탈로그와 다국어 지원(후속 계획 `terminology-i18n-catalog`)**: 대청소 완료 후 별도 계획으로 분리하되 2~4단계에서 i18n-ready 경계를 지킨다(결정 R8, `TODO.md` 5절).
 - **간헐 실패 청소(`flaky-sweep`)와 무관 모듈 커버리지 소탕**, **`encode_eta_forecast.py`(687줄) 삭제**(`encode-eta-accuracy` 연결 대기), **`scripts/` 하위 폴더 재편**(결정 D6), **`sync_docs.py` 자동 생성기**(결정 D2, 필요 시 추후 선택 도입).
+- **모듈 건강 보류 항목 (결정 D12, 2026-12-14)**: OOP 결합도 지표 감시(메서드 수, `__init__` 필드 수, `src` Fan-Out, 디미터 체인), Git 핫스팟 리포트 스크립트(`report_module_health.py` 등), `tests/`의 비공개(`_`) 접근 감시는 이번 대청소에서 도입하지 않고 보류한다(정기 통합 리뷰 마찰이 커질 때 별도 재검토).
 
 ### 5.2 리스크와 대응
 
@@ -321,6 +363,10 @@ src/
 | `4-3b` | `frame_analysis.py`(962, 픽셀 루프 가드 유지), `frame_analysis_runner.analyze_frames`(247줄/22인자) 분해 및 `reanalysis_display` 흡수 | 워커 | `미착수` | `1-4` | 4.3절, R2, R3, R7 | Sonnet | 화질 분석 규칙 한계 해소 |
 | `4-4a` | `core/messages.py` 역참조 해소, `core/config.py` 경고 해소, `REFERENCE_OUTPUT_TARGET_KBPS` 단일화, `exception_rule_row` `call_later`, `6b` 낡은 주석/중복 정의 8건 정리 | 워커 | `완료` | `1-4`, `0-2c` | 4.3절 | Sonnet | 역참조/설정 경고/중복 정의 일괄 종료 |
 | `4-4b` | `TODO.md` 6.4/7절 미사용 메서드, `6b` 미사용 코드/팔레트/SVG 일괄 제거 | 워커 | `완료` | `4-4a` | 4.3절 | Sonnet | 죽은 코드와 미사용 자산 일괄 종료 |
+| `4-5a` | `verify_module_size.py` `__init__.py` 본문/실행문 호출 집계 및 계층 교차 단일 호출자 제외, `AGENTS.md` 1절 동기화, 테스트 추가 | 워커 + 검토(`AGENTS.md`) | `미착수` | `4-4b` | 4.4절 1항, D10, D11 | Sonnet | 파편/미참조 오탐 4건 해소 |
+| `4-5b` | `check_meta_reminders.py` 변경 파일 기준 모듈 크기/파편 증분 알림(종료 코드 0) 및 테스트 추가 | 워커 | `미착수` | `4-5a` | 4.4절 2항, D6, D12 | Sonnet | `check.ps1`에서 신규 비대화/파편 가시화 |
+| `4-5c` | Ruff `C901` `max-complexity = 18` 도입(`pyproject.toml`) 및 위반 5건 분해 또는 `# noqa: C901` 사유 주석 정리 | 워커 | `미착수` | `4-4b` | 4.4절 3항, D12 | Sonnet | 줄 수 외 단일 함수 복잡도 상한 확보 |
+| `4-5d` | `tests/tools/test_architecture.py`에 `service/` 하위 패키지 무순환 검사(`test_service_packages_have_no_import_cycles`) 추가 | 워커 | `미착수` | `1-4` | 4.4절 4항, D12 | Sonnet | `service/` 패키지 경계 순환 예방 |
 
 ### 6.2 다음 순서
 
@@ -328,7 +374,7 @@ src/
 2. `1-1`~`1-4` 순수 패키지 이동을 연속 병합.
 3. `2-1a`, `2-1b`, `2-2` 모두 병합한 뒤 **1차 체크포인트**를 진행한다(D1). `encode-history` 1단계 구현과 대청소 3단계 중 먼저 착수할 쪽을 8절에 기록한다. 각 계획의 첫 구현은 해당 작업의 착수 결정이 기록된 뒤 시작한다. `encode-history` `1-2` 시안은 `2-1b`의 선행 작업으로 먼저 확정한다.
 4. `3-1a`~`3-3` 완료 시점(**2차 체크포인트**): `encode-history` 2-0 조사 잠금 해제.
-5. `4-4a`~`4-4b` 완료 후 정기 통합 리뷰(`REVIEW.md` 8절) 1회로 전체 구조 건전성 검증. `4-1a`~`4-3b`는 해당 파일을 고칠 때 진행.
+5. `4-4a`~`4-4b` 완료 후 보류 해제된 `4-1a`~`4-3b`와 마무리 `4-5a`~`4-5d`를 진행한다. `4-5a` -> `4-5b` 순서와 `4-5d`는 `4-1a`~`4-3b`와 독립 진행 가능하며, `4-5c`는 진행 중인 `4-1a`~`4-3b` 및 `encode-eta-accuracy` 충돌이 없는 시점에 `pyproject.toml` 변경과 5건 정리를 같은 작업에서 일괄 병합한다. 모든 마무리 완료 후 정기 통합 리뷰(`REVIEW.md` 8절) 1회로 전체 구조 건전성을 검증한다.
 
 ### 6.3 소단계 브리프 작성 지침
 
@@ -377,7 +423,8 @@ src/
 - **1단계 완료**: `gui/dialogs/` 15개 이하(11개), `gui/preview -> gui/dialogs` 임포트 0건, `service/` 직속 15개 이하(14개), 오배치 파일 이동 완료, `gui/controllers/` 순환 없음, 신설 패키지 `__init__.py` 무재수출 유지.
 - **2단계 완료**: `encode_progress_window.py`, `encode_summary_view.py`, `encode_service.py`의 OOP 지표 감소와 후속 기능을 덧댈 여유 확인(800줄 안팎 참고), `2-2`의 상태 수명과 파일 보존 조건 검증, 세 작업의 병합 확인.
 - **3단계 완료**: `video_table_view.py`, `table_model.py`, `table_grouping.py`, `main_window.py`, `filter_bar.py`, `session_controller.py`의 OOP 지표 감소와 여유 확인(800줄 안팎 참고), `gui/table/`의 모듈별 상태와 갱신 조건 및 유지/통합 근거 기록, 평가 행 의존성 설계 메모 인계, 0절의 설정 변경과 성능 확인, `nondeterministic_functions` 0건.
-- **4단계 완료**: `exception_rule_row.py` `call_later` 정리, `core/messages.py -> core/analysis` 역참조 0건, `core/config.py` 화이트리스트 경고 해소, `TODO.md` 6.4절/7절 죽은 코드와 `6b` 이관 잔여 반영(`designations_backup.py` 제외). 보류한 `4-1a`~`4-3b`는 실행할 때 대상 파일의 OOP 지표 감소와 여유를 확인.
+- **4단계 완료**: `exception_rule_row.py` `call_later` 정리, `core/messages.py -> core/analysis` 역참조 0건, `core/config.py` 화이트리스트 경고 해소, `TODO.md` 6.4절/7절 죽은 코드와 `6b` 이관 잔여 반영(`designations_backup.py` 제외). 보류 해제한 `4-1a`~`4-3b`는 실행할 때 대상 파일의 OOP 지표 감소와 여유를 확인.
+- **`4-5a`~`4-5d` 완료**: `verify_module_size.py` `__init__.py` 본문/실행문 호출 집계와 계층 교차 단일 호출자 제외(오탐 4건 해소, `AGENTS.md` 1절 동기화, 단위 테스트 통과), `check_meta_reminders.py` 변경 파일 증분 알림 추가(종료 코드 0, 단위 테스트 통과), Ruff `C901` `max-complexity = 18` 도입 및 위반 5건 정리(`ruff check` `0 errors`), `test_architecture.py` `service/` 하위 패키지 무순환 검사 통과.
 
 ---
 
@@ -414,3 +461,4 @@ src/
 | v1.4 | 2026-12-13 | 착수 전 검토 반영: 브리지 금지 파일과 문서 동기화의 편집 주체, `AGENTS.md` 선행 수정 명시, `0-2b`를 본체 삭제(`0-2b`)와 설정/UI 정리(`0-2c`)로 분할, 1단계 일괄 변환 스크립트 명시, `2-1`/`3-2`를 파일별로 분할, `4-1a`~`4-3b` 보류, `4-5`(`size_estimator`)와 `designations_backup.py` 삭제 제외, 승인 표 R5/R8/D1 갱신 |
 | v1.5 | 2026-12-13 | 2차 검토 반영: 선행 정기 리뷰(`0-0`), 동작 유지 확인과 테스트 결합 규칙, 수치 목표와 세부 원칙의 적용 범위 완화, `0-3b`를 필수 순서에서 분리, `3-1b`/`3-1c` 파편 목록 정정, `0-2a` 테스트 도우미, 새 `docs/` 문서 검사, 3절 실측을 `MEASUREMENTS.md`로 분리 |
 | v1.6 | 2026-12-13 | 1차 체크포인트의 선행 조건과 착수 결정 기록, 인코딩 시나리오별 전후 판정, 소프트 경고 기준선과 판정, `refactor` 스킬 동기화, 인코딩 상태 수명, 표 모듈별 갱신 경계와 조회 성능 검증, 기록 표의 평가 행 의존성 검토 반영. 최종 확정 검토에서 R7 적용 범위 승인, `0-4a` 모델 칸 복원, 체크포인트 상태 값과 경고 기준선 위치 정리, `2-2` 기준 결과 기록 |
+| v1.7 | 2026-12-14 | 모듈 크기 및 모듈 건강 정책 검토 반영: D10(물리 줄 수 유지), D11(파편 `80/1` 유지 및 `__init__.py`/계층 교차 오탐 보정), D12(증분 알림, Ruff `C901 = 18`, `service/` 무순환 도입 및 OOP 결합도/Git 핫스팟/`tests/` 비공개 감시 보류) 추가, 4.4절과 `4-5a`~`4-5d` 단계 신설 |

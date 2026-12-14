@@ -406,6 +406,18 @@ class _ControllerCase(GuiTestCase):
         self._write_video(self.root, "b.mp4")
         return other, make_report([self.ev, other], root_dir=self.root)
 
+    def _record_for(self, filename: str, **overrides: object) -> FrameAnalysisRecord:
+        """지금 파일의 식별 값에 맞춘 캐시 행, 지정 필드만 덮어씀"""
+        path = os.path.join(self.root, filename)
+        stat = os.stat(path)
+        record = make_frame_record(
+            filename,
+            size=stat.st_size,
+            mtime=stat.st_mtime_ns,
+            fingerprint=compute_fingerprint(path, stat.st_size),
+        )
+        return replace(record, **overrides) if overrides else record
+
     def _re_evaluate(self, _done: Callable[[], None]) -> None:
         self.reevaluated += 1
 
@@ -715,6 +727,64 @@ class ControllerTests(_ControllerCase):
         self.assertEqual(set(self.view.table_model.results), {"a.mp4"})
         self.assertEqual(self.filter_bar.review_count, 1)
 
+    def test_root_switch_during_a_load_drops_the_previous_root_snapshot(self) -> None:
+        """A 폴더 적재 중 B 폴더로 바꾸면 앞선 결과는 버리고 같은 이름의 새 경로 결과만 남는지 검증"""
+        self.store.save(self._record_for("a.mp4", dark_outliers_ignored=True))
+        new_root = os.path.join(self.root, "new")
+        os.makedirs(new_root)
+        with open(os.path.join(new_root, "a.mp4"), "wb") as handle:
+            handle.write(b"different-video")
+        controller = self.make_controller()
+        with mock.patch(
+            "src.gui.controllers.frame_cache_loader.FrameCacheLoadWorker", _DeferredCacheWorker
+        ):
+            controller.reload_cached()
+            previous = cast("_DeferredCacheWorker", _SyncCacheWorker.instances[-1])
+            self.report = make_report(
+                [make_eval(video=make_video(filename="a.mp4"))], root_dir=new_root
+            )
+            controller.reload_cached()
+            current = cast("_DeferredCacheWorker", _SyncCacheWorker.instances[-1])
+            self.assertEqual(previous.cancelled, 2)
+            previous.finish()
+            self.assertEqual(controller._results, {})
+            self.assertEqual(self.view.table_model.review_flagged, frozenset())
+            self.assertEqual(self.filter_bar.review_count, 0)
+            current.finish()
+        self.assertEqual(controller._results, {})
+        self.assertEqual(self.view.table_model.results, {})
+        self.assertEqual(self.view.table_model.review_flagged, frozenset())
+        self.assertEqual(self.filter_bar.review_count, 0)
+
+    def test_failed_load_clears_the_preparing_state_and_still_starts(self) -> None:
+        """적재가 결과 없이 끝나면 준비 표시를 지우고 기다리던 시작을 같은 폴더에서 이어서 실행하는지 검증"""
+        controller = self.make_controller()
+        capability = FfmpegCapability(
+            executable="ffmpeg", version_text="", version=None, filters=frozenset({"libvmaf"}), usable=True
+        )
+        with mock.patch(
+            "src.gui.controllers.frame_cache_loader.FrameCacheLoadWorker", _DeferredCacheWorker
+        ):
+            controller.reload_cached()
+            controller.analyze_all()
+            self.assertTrue(controller.is_running)
+            worker = cast("_DeferredCacheWorker", _SyncCacheWorker.instances[-1])
+            snapshots = len(self.view.table_model.snapshots)
+            with mock.patch(
+                "src.gui.controllers.frame_analysis_controller.probe_ffmpeg_capability",
+                return_value=capability,
+            ), mock.patch(
+                "src.gui.controllers.frame_analysis_controller.FrameAnalysisWorker", _FakeWorker
+            ):
+                worker.completed.emit(worker.token, None)
+        self.assertIsNone(controller._pending_start)
+        self.assertFalse(self.footer.preparing)
+        self.assertIsNotNone(controller._worker)
+        self.assertTrue(controller.is_running)
+        # - 결과 없이 끝난 적재는 표에 스냅샷을 남기지 않음
+        self.assertEqual(len(self.view.table_model.snapshots), snapshots)
+        self.assertEqual(self.view.table_model.results, {})
+
     def _flagged_record(self) -> FrameAnalysisRecord:
         """지금 a.mp4 파일의 식별 값에 맞춘 여백 확인 필요 캐시 행"""
         path = os.path.join(self.root, "a.mp4")
@@ -736,6 +806,31 @@ class ControllerTests(_ControllerCase):
         controller.reload_cached()
         self.assertEqual(self.view.table_model.review_flagged, frozenset({"a.mp4"}))
         self.assertEqual(self.filter_bar.review_count, 1)
+
+    def test_manual_frame_keeps_the_other_flag_chip_and_signal_count(self) -> None:
+        """수동 활성 화면 적용이 다른 표시 집합, sticky 조치와 칩 수를 보존하고 같은 집합 재적용에 신호를 내지 않는지 검증"""
+        _other, report = self._two_eval_report()
+        with open(os.path.join(self.root, "b.mp4"), "wb") as handle:
+            handle.write(b"other-video")
+        self.store.save(self._record_for("a.mp4", dark_outliers_ignored=True))
+        self.store.save(self._record_for("b.mp4", margins_vary=True))
+        controller = self.make_controller(report=report)
+        controller.reload_cached()
+        self.assertEqual(self.view.table_model.review_flagged, frozenset({"a.mp4"}))
+        self.assertEqual(self.view.table_model.vary_flagged, frozenset({"b.mp4"}))
+        self.assertEqual((self.filter_bar.review_count, self.filter_bar.vary_count), (1, 1))
+        applied = len(self.view.table_model.snapshots)
+
+        controller.set_manual_active_frame([self.ev], ActiveFrame(1280, 720, 0, 180))
+        # - 직접 지정으로 확인한 행은 여백 확인 필요에서 빠지고 구간별 여백 차이는 남음
+        self.assertEqual(self.view.table_model.review_flagged, frozenset())
+        self.assertEqual(self.view.table_model.vary_flagged, frozenset({"b.mp4"}))
+        self.assertEqual((self.filter_bar.review_count, self.filter_bar.vary_count), (0, 1))
+        self.assertEqual(self.view.proxy_model.sticky, {"a.mp4": ACK_MANUAL})
+        # - 수동 지정 스냅샷과 바뀐 표시 집합 스냅샷 한 번씩만 표에 넘김
+        self.assertEqual(len(self.view.table_model.snapshots), applied + 2)
+        controller._apply_review_flags()
+        self.assertEqual(len(self.view.table_model.snapshots), applied + 2)
 
     def test_saving_a_manual_frame_clears_the_review_flag_and_holds_it_off(self) -> None:
         """직접 지정을 저장하면 여백 확인 필요 표시와 보류가 함께 풀리고 저장되는지 검증"""

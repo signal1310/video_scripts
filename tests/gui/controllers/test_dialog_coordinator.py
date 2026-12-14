@@ -10,7 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QPoint
 from PyQt6.QtGui import QStandardItemModel
-from PyQt6.QtWidgets import QApplication, QScrollBar, QWidget
+from PyQt6.QtWidgets import QApplication, QScrollArea, QScrollBar, QWidget
 
 from src.core.config import ClassifierConfig
 from src.gui.controllers import dialog_coordinator as module
@@ -196,7 +196,11 @@ class DialogCoordinatorSettingsScrollTests(GuiTestCase):
 
     def _bar(self, dialog: module.SettingsDialog) -> QScrollBar:
         """해상도 및 분석 페이지의 세로 스크롤 막대"""
-        bar = dialog._page_scrolls[module.SettingsDialog.TAB_RESOLUTION].verticalScrollBar()
+        page = dialog.tab_widget.widget(module.SettingsDialog.TAB_RESOLUTION)
+        assert page is not None
+        scroll = page.findChild(QScrollArea)
+        assert scroll is not None
+        bar = scroll.verticalScrollBar()
         assert bar is not None
         return bar
 

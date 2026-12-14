@@ -1,6 +1,8 @@
-"""일반, 해상도 및 분석 범주 페이지의 카드와 입력 위젯 생성 모듈"""
+"""일반, 해상도 및 분석 범주 페이지의 카드, 입력 위젯, 조립 결과 보관 모듈"""
 
 from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
@@ -35,7 +37,6 @@ from src.gui.settings.settings_advanced_cards import (
     build_max_resolution_basis_card,
     build_scale_algorithm_card,
 )
-from src.gui.settings.settings_form_fields import SettingsPageForm
 from src.gui.settings.settings_group_card import SettingsGroupCard
 from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.theme import ThemeManager
@@ -43,6 +44,16 @@ from src.gui.theme import ThemeManager
 # - 범주 페이지 제목은 사이드바 항목 이름과 같게 유지해 진입점과 화면 이름이 어긋나지 않게 함
 GENERAL_PAGE_TITLE: str = "일반"
 RESOLUTION_PAGE_TITLE: str = "해상도 및 분석"
+
+
+@dataclass
+class SettingsPageForm:
+    """한 범주 페이지가 만든 설정 행과 카드, 접이식 고급 설정 구역 보관"""
+
+    rows: dict[str, Any] = field(default_factory=dict)
+    cards: list[SettingsGroupCard] = field(default_factory=list)
+    advanced: CollapsibleSection | None = None
+    extras: dict[str, object] = field(default_factory=dict)
 
 
 def _build_theme_row(rows: dict[str, SettingRow], card: SettingsGroupCard) -> QComboBox:

@@ -4,20 +4,17 @@ import logging
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import replace
-from typing import Any
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QKeySequence, QResizeEvent
 from PyQt6.QtWidgets import (
     QCheckBox,
-    QComboBox,
     QDialog,
     QFrame,
     QHBoxLayout,
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QScrollArea,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -50,44 +47,24 @@ from src.gui.diagnostics_qt import (
     open_diagnostics_folder,
     running_developer_mode,
 )
-from src.gui.settings.collapsible_section import CollapsibleSection
-from src.gui.settings.criteria_tuner_panel import CriteriaTunerPanel
-from src.gui.settings.execution_sections import ExecutionTabPanel
-from src.gui.settings.setting_controls import (
-    apply_inline_reset_button_icon,
-    build_help_link_row,
-    build_scroll_tab_shell,
-)
-from src.gui.settings.setting_row import SettingRow
+from src.gui.settings.setting_controls import apply_inline_reset_button_icon
 from src.gui.settings.settings_field_bindings import (
-    NON_CONFIG_SETTING_KEYS,
     apply_setting_values,
     read_setting_value,
     set_row_value,
     split_setting_key,
 )
-from src.gui.settings.settings_form_fields import SettingsPageForm
-from src.gui.settings.settings_group_card import SettingsGroupCard
 from src.gui.settings.settings_nav import (
     AUTO_RAIL_WIDTH,
     NAV_CATEGORIES,
     RESULTS_INDEX,
     SettingsSidebar,
 )
-from src.gui.settings.settings_search import SearchEntry
+from src.gui.settings.settings_pages import SettingsPageCallbacks, SettingsPages
 from src.gui.settings.settings_search_controller import (
     SearchContext,
     SettingsSearchController,
 )
-from src.gui.settings.settings_search_view import SearchResultsView
-from src.gui.settings.settings_sections import (
-    GENERAL_PAGE_TITLE,
-    RESOLUTION_PAGE_TITLE,
-    build_general_page,
-    build_resolution_page,
-)
-from src.gui.settings.shortcuts_panel import ShortcutsPanel
-from src.gui.settings.tuner_slider_row import TunerSliderRow
 from src.gui.styles.icons import get_icon
 from src.gui.styles.palettes import ThemePalette
 from src.gui.styles.stylesheet import build_stylesheet
@@ -104,20 +81,7 @@ _SEARCH_PLACEHOLDER: str = "설정 이름, 설명 검색..."
 _PIN_TOOLTIP: str = "설정 창을 앱의 다른 창보다 위에 고정합니다. 다른 프로그램 창은 가리지 않습니다."
 _UNPIN_TOOLTIP: str = "항상 위에 표시를 풀어 앱의 다른 창 뒤로 갈 수 있게 합니다."
 _HELP_TOOLTIP: str = "사용 가이드를 엽니다. (F1)"
-_INTERNAL_REFERENCE_TEXT: str = "내부 기준값 보기"
-_INTERNAL_REFERENCE_TOOLTIP: str = "사용 가이드 판정 원리 탭의 내부 고정 기준값 안내로 이동합니다."
-_INTERNAL_REFERENCE_ANCHOR: str = "internal-thresholds"
 _NO_RESULT_TEXT: str = "일치하는 설정이 없습니다."
-
-
-def _ancestor_of_type(widget: QWidget, cls: type[QWidget]) -> QWidget | None:
-    """위젯의 부모 사슬에서 지정한 클래스의 첫 조상을 찾음"""
-    parent = widget.parentWidget()
-    while parent is not None:
-        if isinstance(parent, cls):
-            return parent
-        parent = parent.parentWidget()
-    return None
 
 
 class SettingsDialog(QDialog, ThemeAwareMixin):
@@ -177,20 +141,11 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
         self._last_saved_root_dir: str = self._initial_root_dir
         self._last_logged_config: ClassifierConfig = self._cfg.copy()
 
-        self._rows: dict[str, SettingRow | TunerSliderRow] = {}
-        self._form_rows: dict[str, SettingRow | TunerSliderRow] = {}
-        self._row_pages: dict[str, int] = {}
-        self._row_cards: dict[str, SettingsGroupCard] = {}
-        self._section_rows: dict[CollapsibleSection, list[str]] = {}
-        self._advanced_sections: list[CollapsibleSection] = []
-        self._page_scrolls: dict[int, QScrollArea] = {}
-        self._entries: list[SearchEntry] = []
         self._last_category: int = 0
         self._open_diagnostics: Callable[[], None] = (
             on_open_diagnostics or open_diagnostics_folder
         )
         self._create_report: Callable[[], str] = on_create_report or create_diagnostic_report
-        self.results_view = SearchResultsView(self)
 
         main_layout = QVBoxLayout(self)
         # - 사이드바를 창 왼쪽과 아래에 밀착시키려면 최상위 여백 대신 머리글과 내용 칸에 여백을 나눠 줌
@@ -227,8 +182,33 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
         body_layout.addWidget(content, stretch=1)
         main_layout.addLayout(body_layout, stretch=1)
 
-        self._build_pages(busy)
-        self._collect_search_entries()
+        self._pages = SettingsPages(
+            self,
+            tab_widget=self.tab_widget,
+            config=self._cfg,
+            app_state=self._app_state,
+            busy=busy,
+            callbacks=SettingsPageCallbacks(
+                on_reset_defaults=self._on_reset_defaults_clicked,
+                on_browse_root_dir=self._on_browse_root_dir,
+                on_open_diagnostics=self._open_diagnostics,
+                on_create_report=self._on_create_report,
+                on_help=self._request_help,
+            ),
+        )
+        self.results_view = self._pages.results_view
+        self.btn_reset_defaults = self._pages.btn_reset_defaults
+        self.combo_theme = self._pages.combo_theme
+        self.edit_root_dir = self._pages.edit_root_dir
+        self.btn_browse_root = self._pages.btn_browse_root
+        self.criteria_panel = self._pages.criteria_panel
+        self.execution_panel = self._pages.execution_panel
+        self.shortcuts_panel = self._pages.shortcuts_panel
+        # - 접힘 구역을 펼치는 외부 도우미가 쓰는 같은 목록 참조
+        self._advanced_sections = self._pages.advanced_sections
+        self.results_view.row_activated.connect(self._jump_to_row)
+        self.results_view.shortcut_activated.connect(self._jump_to_shortcut)
+        self.edit_root_dir.textChanged.connect(self._on_root_dir_text_changed)
         self._search_controller = self._build_search_controller()
         self._build_history_actions()
         self._connect_signals()
@@ -313,213 +293,6 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
             tab_bar.setVisible(False)
         return tab_widget
 
-    def _reset_tooltip(self) -> str:
-        return (
-            "모든 분석 설정, 필터, 예외 규칙, 인코딩 설정 및 화면 테마를 기본값으로 되돌립니다. "
-            "(작업 폴더 경로는 유지됩니다.)"
-        )
-
-    def _new_config_page(
-        self,
-        title: str,
-        reset_text: str,
-        reset_tooltip: str,
-        on_reset: Any,
-    ) -> tuple[QWidget, QVBoxLayout, QScrollArea, QPushButton]:
-        page = QWidget(self.tab_widget)
-        scroll, _body, body_layout, btn_reset = build_scroll_tab_shell(
-            page,
-            reset_button_text=reset_text,
-            reset_tooltip=reset_tooltip,
-            on_reset=on_reset,
-        )
-        self.tab_widget.addTab(page, title)
-        return page, body_layout, scroll, btn_reset
-
-    def _add_internal_reference(self, advanced: CollapsibleSection) -> None:
-        advanced.add_widget(
-            build_help_link_row(
-                _INTERNAL_REFERENCE_TEXT,
-                _INTERNAL_REFERENCE_TOOLTIP,
-                lambda: self._request_help(_INTERNAL_REFERENCE_ANCHOR),
-            )
-        )
-
-
-    def _build_pages(self, busy: bool) -> None:
-        self._page_forms: dict[int, SettingsPageForm] = {}
-
-        _page, body, scroll, self.btn_reset_defaults = self._new_config_page(
-            GENERAL_PAGE_TITLE,
-            "전체 초기화",
-            self._reset_tooltip(),
-            self._on_reset_defaults_clicked,
-        )
-        general_advanced = CollapsibleSection(
-            title="고급 설정", subtitle="(표 서식, 진단)", is_expanded=False
-        )
-        general_form = build_general_page(
-            body,
-            general_advanced,
-            self._on_browse_root_dir,
-            self._open_diagnostics,
-            self._on_create_report,
-        )
-        body.addWidget(general_advanced)
-        body.addStretch(1)
-        self._add_internal_reference(general_advanced)
-        self._page_forms[0] = general_form
-        self._page_scrolls[0] = scroll
-        self.combo_theme = self._extra_widget(general_form, "combo_theme", QComboBox)
-        self.edit_root_dir = self._extra_widget(general_form, "edit_root_dir", QLineEdit)
-        self.btn_browse_root = self._extra_widget(
-            general_form, "btn_browse_root", QPushButton
-        )
-        self.edit_root_dir.textChanged.connect(self._on_root_dir_text_changed)
-
-        _page2, body2, scroll2, btn_reset_resolution = self._new_config_page(
-            RESOLUTION_PAGE_TITLE, "", "", lambda: None
-        )
-        btn_reset_resolution.hide()
-        resolution_advanced = CollapsibleSection(
-            title="고급 설정", subtitle="(화질 분석 기준, 여백 기준)", is_expanded=False
-        )
-        resolution_form = build_resolution_page(body2, resolution_advanced)
-        body2.addWidget(resolution_advanced)
-        body2.addStretch(1)
-        self._add_internal_reference(resolution_advanced)
-        self._page_forms[1] = resolution_form
-        self._page_scrolls[1] = scroll2
-
-        self.criteria_panel = CriteriaTunerPanel(
-            thresholds=self._cfg.thresholds,
-            savings=self._cfg.savings,
-            parent=self.tab_widget,
-            config=self._cfg,
-            show_hints=bool(self._app_state.ui.show_setting_hints),
-        )
-        self.criteria_panel.set_busy(busy)
-        self.tab_widget.addTab(self.criteria_panel, "판별 기준")
-        self._page_scrolls[2] = self.criteria_panel.scroll_area
-        if self.criteria_panel.section_advanced is not None:
-            self._add_internal_reference(self.criteria_panel.section_advanced)
-
-        self.execution_panel = ExecutionTabPanel(
-            self._cfg.execution, self._cfg.encode, self.tab_widget
-        )
-        self.tab_widget.addTab(self.execution_panel, "인코딩")
-        execution_scroll = self.execution_panel.findChild(QScrollArea)
-        if execution_scroll is not None:
-            self._page_scrolls[3] = execution_scroll
-        if self.execution_panel.section_advanced is not None:
-            self._add_internal_reference(self.execution_panel.section_advanced)
-
-        self.shortcuts_panel = ShortcutsPanel(
-            overrides=self._app_state.ui.shortcuts,
-            show_hints=bool(self._app_state.ui.show_setting_hints),
-            show_search=False,
-            parent=self.tab_widget,
-        )
-        self.tab_widget.addTab(self.shortcuts_panel, "단축키")
-
-        self._build_results_page()
-        self._register_page_rows(0, general_form)
-        self._register_page_rows(1, resolution_form)
-        self._register_page_rows(2, self.criteria_panel)
-        for key, row in self.execution_panel.rows.items():
-            self._rows[key] = row
-            self._row_pages[key] = 3
-        cards: list[SettingsGroupCard] = [
-            *general_form.cards,
-            *resolution_form.cards,
-            *self.criteria_panel.cards,
-            *self.execution_panel.findChildren(SettingsGroupCard),
-            *self.shortcuts_panel.findChildren(SettingsGroupCard),
-        ]
-        self._advanced_sections = [
-            section
-            for section in (
-                general_advanced,
-                resolution_advanced,
-                self.criteria_panel.section_advanced,
-                self.criteria_panel.section_basis,
-                self.execution_panel.section_advanced,
-            )
-            if section is not None
-        ]
-        for card in cards:
-            card.help_requested.connect(self._request_help)
-        for key, row in self._rows.items():
-            card = _ancestor_of_type(row, SettingsGroupCard)
-            if isinstance(card, SettingsGroupCard):
-                self._row_cards[key] = card
-            section = _ancestor_of_type(row, CollapsibleSection)
-            if isinstance(section, CollapsibleSection):
-                self._section_rows.setdefault(section, []).append(key)
-
-    @staticmethod
-    def _extra_widget(form: SettingsPageForm, name: str, cls: type[Any]) -> Any:
-        widget = form.extras.get(name)
-        if not isinstance(widget, cls):
-            raise TypeError(f"페이지 준비물 {name} 형식이 올바르지 않습니다")
-        return widget
-
-    def _register_page_rows(self, page_index: int, form: Any) -> None:
-        """일반 페이지 폼이나 판별 기준 패널의 행을 범주 색인과 함께 등록"""
-        if isinstance(form, SettingsPageForm):
-            for key, row in form.rows.items():
-                self._rows[key] = row
-                self._form_rows[key] = row
-                self._row_pages[key] = page_index
-            return
-        panel = form
-        for key, row in panel.setting_rows.items():
-            self._rows[key] = row
-            self._row_pages[key] = page_index
-        for key, row in panel.standard_rows.items():
-            self._form_rows[key] = row
-
-
-    def _build_results_page(self) -> None:
-        self.results_view.row_activated.connect(self._jump_to_row)
-        self.results_view.shortcut_activated.connect(self._jump_to_shortcut)
-        self.tab_widget.addTab(self.results_view, "전체 결과")
-        self._page_scrolls[self.TAB_RESULTS] = self.results_view.scroll_area
-
-    def _collect_search_entries(self) -> None:
-        entries: list[SearchEntry] = []
-        for key, row in self._rows.items():
-            page = self._row_pages.get(key, 0)
-            title = self._row_title(row)
-            card = self._row_cards.get(key)
-            card_title = card.title_text if card is not None else ""
-            text = " ".join(
-                part
-                for part in (title, self._row_desc(row), card_title, self._category_label(page))
-                if part
-            )
-            entries.append(SearchEntry(key=key, category=page, title=title, text=text))
-        self._entries = entries
-
-    @staticmethod
-    def _row_title(row: SettingRow | TunerSliderRow) -> str:
-        if isinstance(row, TunerSliderRow):
-            return row.spec.title
-        return row.title
-
-    @staticmethod
-    def _row_desc(row: SettingRow | TunerSliderRow) -> str:
-        if isinstance(row, TunerSliderRow):
-            return f"{row.spec.desc} {row.spec.hint}".strip()
-        return row.desc
-
-    @staticmethod
-    def _category_label(page: int) -> str:
-        for category in NAV_CATEGORIES:
-            if category.index == page:
-                return category.label
-        return ""
-
     def _build_history_actions(self) -> None:
         """설정 창이 활성일 때도 메인 창의 되돌리기, 다시 실행과 사용 가이드 단축키가 동작하도록 창 소유 동작 등록"""
         self._undo_action = QAction(self)
@@ -544,11 +317,7 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
         self.criteria_panel.criteria_changed.connect(self._on_criteria_panel_changed)
         self.criteria_panel.changed.connect(self._on_setting_changed)
         self.shortcuts_panel.shortcuts_changed.connect(self._on_shortcuts_panel_changed)
-        for form in self._page_forms.values():
-            for key, row in form.rows.items():
-                if not isinstance(row, SettingRow) or key in NON_CONFIG_SETTING_KEYS:
-                    continue
-                row.value_changed.connect(self._on_setting_changed)
+        self._pages.connect_value_changes(self._on_setting_changed)
 
     def set_history_shortcuts(self, undo_keys: list[str], redo_keys: list[str]) -> None:
         """되돌리기, 다시 실행에 바인딩할 유효 단축키 목록을 반영"""
@@ -636,7 +405,7 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
         self.criteria_panel.set_hints_visible(visible)
         self.shortcuts_panel.set_hints_visible(visible)
         self.execution_panel.set_hints_visible(visible)
-        for row in self._form_rows.values():
+        for row in self._pages.form_rows.values():
             row.set_hint_visible(visible)
 
     def _on_show_hints_toggled(self, checked: bool) -> None:
@@ -675,7 +444,7 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
         self.execution_panel.load(self._cfg.execution, self._cfg.encode)
         # - 결과 파일 처리로 숨긴 폴더 이름 행을 검색 조정자에도 즉시 반영(검색 결과/배지에서 제외)
         self._update_forced_hidden()
-        for key, row in self._form_rows.items():
+        for key, row in self._pages.form_rows.items():
             if split_setting_key(key) is None:
                 continue
             value = read_setting_value(self._cfg, key)
@@ -868,7 +637,7 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
         if self._is_loading:
             return
 
-        new_config = apply_setting_values(self._cfg, self._form_rows)
+        new_config = apply_setting_values(self._cfg, self._pages.form_rows)
         new_config = replace(new_config, execution=self.execution_panel.read())
         new_config = replace(
             new_config,
@@ -962,12 +731,12 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
                 sidebar=self.sidebar,
                 results_view=self.results_view,
                 shortcuts_panel=self.shortcuts_panel,
-                entries=self._entries,
+                entries=self._pages.entries,
                 category_labels={category.index: category.label for category in NAV_CATEGORIES},
-                rows=self._rows,
-                row_cards=self._row_cards,
-                advanced_sections=self._advanced_sections,
-                section_rows=self._section_rows,
+                rows=self._pages.rows,
+                row_cards=self._pages.row_cards,
+                advanced_sections=self._pages.advanced_sections,
+                section_rows=self._pages.section_rows,
                 category_tabs=self.CATEGORY_TABS,
                 results_index=self.TAB_RESULTS,
             ),
@@ -985,8 +754,8 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
     def _jump_to_row(self, page: int, key: str) -> None:
         """전체 결과에서 설정 항목을 누르면 해당 범주로 이동하고 위치를 보여 줌"""
         self.set_active_tab(page)
-        row = self._rows.get(key)
-        scroll = self._page_scrolls.get(page)
+        row = self._pages.row(key)
+        scroll = self._pages.scroll_area(page)
         if row is not None and scroll is not None:
             scroll.ensureWidgetVisible(row)
 

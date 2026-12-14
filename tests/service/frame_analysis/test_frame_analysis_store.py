@@ -1,5 +1,6 @@
 """화질 분석 결과 캐시 저장소의 저장, 조회, 영상별 지정과 정리 범위 검증"""
 
+import ast
 import inspect
 import os
 import sqlite3
@@ -47,6 +48,34 @@ from tests._frame_analysis_fakes import make_frame_record
 
 # - 파일 수정 시각을 테스트가 직접 정해, 쓰기 순서나 파일 시스템 시계 정밀도에 기대지 않음
 SHARED_MTIME_NS: int = 1_600_000_000_000_000_000
+MANUAL_TRANSACTION_KEYWORDS: frozenset[str] = frozenset({"BEGIN", "COMMIT", "ROLLBACK"})
+
+
+def _manual_transaction_calls(source: str) -> list[str]:
+    """소스에서 수동 트랜잭션을 실행하는 호출 목록
+
+    - `execute("BEGIN")`처럼 문자열 상수로 실행하는 호출과 연결의 `commit()`/`rollback()` 직접 호출을 찾음
+    - 따옴표 종류와 줄바꿈에 기대지 않도록 문자열 상수를 AST에서 읽고, 문장 끝 세미콜론은 키워드 판정에서 뺌
+    """
+    found: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if not isinstance(func, ast.Attribute):
+            continue
+        if func.attr in ("commit", "rollback") and not node.args and not node.keywords:
+            found.append(f"{func.attr}()")
+            continue
+        if func.attr != "execute" or not node.args:
+            continue
+        sql = node.args[0]
+        if not isinstance(sql, ast.Constant) or not isinstance(sql.value, str):
+            continue
+        head = sql.value.strip().split(maxsplit=1)
+        if head and head[0].rstrip(";").upper() in MANUAL_TRANSACTION_KEYWORDS:
+            found.append(sql.value.strip())
+    return found
 
 
 class _InjectedFailureConnection:
@@ -1822,8 +1851,41 @@ class TestFrameStoreWriteAtomicity(_StoreTestCase):
         self.assertEqual(waits, [0.05])
 
     def test_service_module_has_no_hand_written_transactions(self) -> None:
-        """SQL을 소유한 모듈이 BEGIN/COMMIT/ROLLBACK을 직접 실행하지 않는지 확인"""
-        for owner in (FrameRecordRepository, FrameDesignationRepository, FrameStoreConnections):
-            source = inspect.getsource(sys.modules[owner.__module__])
-            for statement in ('execute("BEGIN', 'execute("COMMIT', 'execute("ROLLBACK'):
-                self.assertNotIn(statement, source, owner.__name__)
+        """SQL을 소유한 모듈이 BEGIN/COMMIT/ROLLBACK을 직접 실행하지 않는지 AST로 확인"""
+        owners = (
+            (FrameRecordRepository.__name__, FrameRecordRepository.__module__),
+            (FrameDesignationRepository.__name__, FrameDesignationRepository.__module__),
+            (FrameStoreConnections.__name__, FrameStoreConnections.__module__),
+            ("frame_analysis_schema", prepare_cache_tables.__module__),
+        )
+        for name, module_name in owners:
+            source = inspect.getsource(sys.modules[module_name])
+            self.assertEqual(_manual_transaction_calls(source), [], name)
+
+
+class TestManualTransactionDetection(unittest.TestCase):
+    """수동 트랜잭션 호출 탐지가 문자열 실행, 직접 호출, 세미콜론을 모두 잡는지 검증"""
+
+    def test_execute_statements_and_direct_calls_are_detected(self) -> None:
+        """`execute` 문자열과 연결의 commit/rollback 직접 호출, 끝 세미콜론을 모두 탐지"""
+        source = (
+            'conn.execute("BEGIN")\n'
+            "conn.execute('COMMIT')\n"
+            'conn.execute("ROLLBACK;")\n'
+            "conn.commit()\n"
+            "conn.rollback()\n"
+        )
+        self.assertEqual(
+            _manual_transaction_calls(source),
+            ["BEGIN", "COMMIT", "ROLLBACK;", "commit()", "rollback()"],
+        )
+
+    def test_regular_statements_and_other_calls_are_ignored(self) -> None:
+        """트랜잭션 키워드가 아닌 SQL과 인자가 있는 다른 호출은 탐지하지 않음"""
+        source = (
+            'conn.execute("SELECT 1")\n'
+            'conn.execute("COMMIT_TS = 1")\n'
+            "rows.commit(force=True)\n"
+        )
+        self.assertEqual(_manual_transaction_calls(source), [])
+

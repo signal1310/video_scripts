@@ -7,7 +7,9 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 from tests._repo_root import REPO_ROOT as _REPO_ROOT
 
@@ -37,6 +39,45 @@ def _imported_layers(path: pathlib.Path) -> set[str]:
     return {name.split(".")[1] for name in _imported_modules(path) if "." in name}
 
 
+def _module_name(path: pathlib.Path) -> str:
+    """`src/` 기준 파일의 점 경로 모듈 이름"""
+    return ".".join(["src", *path.relative_to(_SRC).with_suffix("").parts])
+
+
+def _import_base(package: list[str], node: ast.ImportFrom) -> str | None:
+    """`ImportFrom` 노드를 임포트하는 파일 기준 절대 모듈 경로로 변환"""
+    if node.level == 0:
+        return node.module
+    keep = len(package) - (node.level - 1)
+    if keep < 0:
+        return None
+    base_parts = [*package[:keep]]
+    if node.module:
+        base_parts.extend(node.module.split("."))
+    return ".".join(base_parts)
+
+
+def _cycle_imported_modules(path: pathlib.Path) -> set[str]:
+    """순환 그래프용 임포트 모듈 집합
+
+    - 상대 임포트를 임포트하는 파일 기준으로 풀고, `from src.<계층> import <이름>`의 이름도
+      `src.<계층>.<이름>` 모듈로 펼쳐 하위 패키지 참조를 빠뜨리지 않음
+    """
+    # - `__init__.py`의 상대 임포트 기준은 파일이 든 패키지 디렉터리이므로 마지막 조각을 늘 뺌
+    package = _module_name(path).split(".")[:-1]
+    modules: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = _import_base(package, node)
+            if base is None:
+                continue
+            modules.add(base)
+            modules.update(f"{base}.{alias.name}" for alias in node.names if alias.name != "*")
+    return {name for name in modules if name.split(".")[0] == "src"}
+
+
 def _subpackage_of(module: str) -> str | None:
     """`src.<계층>.<하위 패키지>...` 모듈이 속한 하위 패키지 이름. 계층 바로 아래 모듈이면 None"""
     parts = module.split(".")
@@ -56,7 +97,7 @@ def _subpackage_import_graph(layer: str) -> dict[str, set[str]]:
     for package in _subpackages(layer):
         targets: set[str] = set()
         for path in package.glob("*.py"):
-            for module in _imported_modules(path):
+            for module in _cycle_imported_modules(path):
                 target = _subpackage_of(module)
                 if module.startswith(f"src.{layer}.") and target not in (None, package.name):
                     targets.add(target)
@@ -180,6 +221,52 @@ class TestPackageLayout(unittest.TestCase):
             if not (_SRC / path.name.removeprefix("test_")).is_file()
         )
         self.assertEqual((unmatched, missing_init, top_level_tests), ([], [], []))
+
+
+class TestSubpackageImportGraph(unittest.TestCase):
+    """`from src.<계층> import <하위 패키지>`와 상대 임포트가 순환 그래프에 잡히는지 검증"""
+
+    def test_cycle_graph_collects_layer_and_relative_imports(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src_root = pathlib.Path(tmp)
+            for name in ("encode", "frame_analysis"):
+                package = src_root / "service" / name
+                package.mkdir(parents=True)
+                (package / "__init__.py").write_text("", encoding="utf-8")
+            (src_root / "service" / "encode" / "a.py").write_text(
+                "from src.service import frame_analysis\n",
+                encoding="utf-8",
+            )
+            (src_root / "service" / "frame_analysis" / "b.py").write_text(
+                "from ..encode import sample\n",
+                encoding="utf-8",
+            )
+            with mock.patch(f"{__name__}._SRC", src_root):
+                graph = _subpackage_import_graph("service")
+        self.assertEqual(graph["encode"], {"frame_analysis"})
+        self.assertEqual(graph["frame_analysis"], {"encode"})
+
+    def test_cycle_through_relative_import_in_package_init_is_found(self) -> None:
+        """패키지 `__init__.py`의 상대 임포트가 한 단계 깊게 풀려 순환을 놓치지 않는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            src_root = pathlib.Path(tmp)
+            for name in ("encode", "frame_analysis"):
+                package = src_root / "service" / name
+                package.mkdir(parents=True)
+                (package / "__init__.py").write_text("", encoding="utf-8")
+            (src_root / "service" / "encode" / "__init__.py").write_text(
+                "from .. import frame_analysis\n",
+                encoding="utf-8",
+            )
+            (src_root / "service" / "frame_analysis" / "b.py").write_text(
+                "from ..encode import sample\n",
+                encoding="utf-8",
+            )
+            with mock.patch(f"{__name__}._SRC", src_root):
+                graph = _subpackage_import_graph("service")
+        self.assertEqual(graph["encode"], {"frame_analysis"})
+        self.assertEqual(graph["frame_analysis"], {"encode"})
+        self.assertEqual(_find_cycle(graph), ["encode", "frame_analysis", "encode"])
 
 
 class TestPyQt6Isolation(unittest.TestCase):

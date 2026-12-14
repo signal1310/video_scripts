@@ -364,6 +364,9 @@ def _git_batch_contents(repo_root: pathlib.Path, revisions: list[str]) -> dict[s
         header = data[offset:header_end].split(b" ")
         offset = header_end + 1
         # - 없는 리비전은 `<이름> missing` 한 줄로만 출력됨
+        # - 이름에 공백이 있으면 조각 수가 늘어나므로 크기 해석 전에 마지막 조각으로 판정함
+        if header[-1] == b"missing":
+            continue
         if len(header) != 3:
             continue
         try:
@@ -419,17 +422,22 @@ def _module_size_notices(repo_root: pathlib.Path, changed: list[str]) -> list[st
     return notices
 
 
-def _head_fragment_warnings(repo_root: pathlib.Path, exceptions: Exceptions) -> list[str]:
-    """HEAD 시점 `src/` 트리를 임시 폴더에 펼쳐 파편/미참조 경고를 다시 계산"""
+def _head_fragment_warnings(
+    repo_root: pathlib.Path, exceptions: Exceptions
+) -> list[str] | None:
+    """HEAD 시점 `src/` 트리를 임시 폴더에 펼쳐 파편/미참조 경고를 다시 계산
+
+    - HEAD 조회에 실패하면 None. 호출부는 이때 파편 알림을 건너뛰어 기존 경고를 신규로 오인하지 않음
+    """
     names_output = _git_output(
         repo_root, ["ls-tree", "-r", "--name-only", "-z", "HEAD", "--", SRC_DIR]
     )
     if names_output is None:
-        return []
+        return None
     paths = [name for name in names_output.split("\0") if name.endswith(".py")]
     contents = _git_batch_contents(repo_root, [f"HEAD:{rel_path}" for rel_path in paths])
     if contents is None:
-        return []
+        return None
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
         for rel_path, text in contents.items():
@@ -437,6 +445,16 @@ def _head_fragment_warnings(repo_root: pathlib.Path, exceptions: Exceptions) -> 
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text, encoding="utf-8", errors="replace")
         return find_fragment_warnings(root, exceptions)
+
+
+def _fragment_warning_key(line: str) -> tuple[str, str]:
+    """파편 알림 줄의 경로와 경고 종류
+
+    - 줄 수는 비교하지 않고 경로와 종류만 비교해, 파편이 미참조 모듈로 바뀐 경우를 신규 경고로 봄
+    """
+    rel_path, _, detail = line.partition(": ")
+    kind = "미참조 모듈" if "미참조 모듈" in detail else "미세 파편"
+    return rel_path, kind
 
 
 def _fragment_notices(
@@ -451,17 +469,18 @@ def _fragment_notices(
     if not candidates:
         return []
     current = find_fragment_warnings(repo_root, exceptions)
-    head_warnings: list[str] | None = None
+    head_keys: set[tuple[str, str]] | None = None
     notices: list[str] = []
     for rel_path in candidates:
         matches = [line for line in current if line.startswith(f"{rel_path}:")]
         if not matches:
             continue
-        if head_warnings is None:
+        if head_keys is None:
             head_warnings = _head_fragment_warnings(repo_root, exceptions)
-        if any(line.startswith(f"{rel_path}:") for line in head_warnings):
-            continue
-        notices.extend(matches)
+            if head_warnings is None:
+                return []
+            head_keys = {_fragment_warning_key(line) for line in head_warnings}
+        notices.extend(line for line in matches if _fragment_warning_key(line) not in head_keys)
     return notices
 
 

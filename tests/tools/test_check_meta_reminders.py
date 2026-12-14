@@ -31,7 +31,7 @@ from scripts.check_meta_reminders import (
     plan_scope_reminder,
     review_reminder,
 )
-from scripts.verify_module_size import load_exceptions
+from scripts.verify_module_size import find_fragment_warnings, load_exceptions
 
 _INDEX_TABLE = """\
 | 순서 | 계획 | 상태 | 선행 계획 | 적용 범위 | 막힌 이유 | 모델 등급 | 다음 한 걸음 |
@@ -303,6 +303,16 @@ class TestModuleSizeNotices(unittest.TestCase):
         (self.root / "src/pkg/gone.py").unlink()
         self.assertEqual(_module_size_notices(self.root, ["src/pkg/gone.py"]), [])
 
+    def test_missing_revision_with_space_keeps_other_size_notices(self) -> None:
+        _write_lines(self.root, "src/pkg/big.py", 900)
+        _commit_all(self.root)
+        _write_lines(self.root, "src/pkg/big.py", 920)
+        _write_lines(self.root, "src/pkg/new file.py", 5)
+        notices = _module_size_notices(self.root, ["src/pkg/new file.py", "src/pkg/big.py"])
+        self.assertEqual(len(notices), 1)
+        self.assertIn("src/pkg/big.py: 920줄", notices[0])
+        self.assertIn("HEAD 900줄 대비 20줄 증가", notices[0])
+
     def test_new_unreferenced_module_is_noticed_as_fragment(self) -> None:
         _write_lines(self.root, "src/pkg/keep.py", 3)
         _commit_all(self.root)
@@ -322,15 +332,48 @@ class TestModuleSizeNotices(unittest.TestCase):
             _fragment_notices(self.root, ["src/gui/orphan.py"], load_exceptions(self.root)), []
         )
 
+    def test_head_lookup_failure_skips_fragment_notices(self) -> None:
+        _write_lines(self.root, "src/gui/orphan.py", 10)
+        _commit_all(self.root)
+        _write_lines(self.root, "src/gui/orphan.py", 11)
+        for target in ("_git_output", "_git_batch_contents"):
+            with mock.patch(f"scripts.check_meta_reminders.{target}", return_value=None):
+                notices = _fragment_notices(
+                    self.root, ["src/gui/orphan.py"], load_exceptions(self.root)
+                )
+            self.assertEqual(notices, [], target)
+
+    def test_fragment_turning_into_unreferenced_module_is_noticed(self) -> None:
+        _write_lines(self.root, "src/gui/orphan.py", 10)
+        (self.root / "src/gui" / "user.py").write_text(
+            "from src.gui.orphan import helper\n\nhelper()\n", encoding="utf-8"
+        )
+        _commit_all(self.root)
+        (self.root / "src/gui" / "user.py").unlink()
+        notices = _fragment_notices(
+            self.root, ["src/gui/orphan.py"], load_exceptions(self.root)
+        )
+        self.assertEqual(len(notices), 1)
+        self.assertIn("src/gui/orphan.py", notices[0])
+        self.assertIn("호출자 0곳", notices[0])
+
     def test_changed_module_without_warning_is_silent(self) -> None:
         _write_lines(self.root, "src/gui/used.py", 100)
-        _write_lines(self.root, "src/gui/first.py", 5)
-        _write_lines(self.root, "src/gui/second.py", 5)
-        _commit_all(self.root)
         for name in ("first", "second"):
             (self.root / "src/gui" / f"{name}.py").write_text(
                 "from src.gui.used import helper\n\nhelper()\n", encoding="utf-8"
             )
+        _commit_all(self.root)
+        (self.root / "src/gui/used.py").write_text(
+            "".join(f"# line {index}\n" for index in range(101)), encoding="utf-8"
+        )
+        self.assertFalse(
+            [
+                line
+                for line in find_fragment_warnings(self.root, load_exceptions(self.root))
+                if line.startswith("src/gui/used.py:")
+            ]
+        )
         self.assertEqual(
             _fragment_notices(self.root, ["src/gui/used.py"], load_exceptions(self.root)), []
         )

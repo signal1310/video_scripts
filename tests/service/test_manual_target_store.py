@@ -1,12 +1,15 @@
 """출력 해상도 직접 지정의 전용 DB 테이블 읽기, 쓰기, 옛 설정 파일 이전, 분석 캐시 비우기와의 분리를 검증"""
 
 import os
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from src.core.config import ClassifierConfig
 from src.core.models import VideoProps
+from src.service import analysis_connection as connection_mod
+from src.service import analysis_work_records as records
 from src.service.analysis_store import AnalysisStore, StoredEntry, compute_fingerprint
 from src.service.cache import CacheRegistry
 from src.service.session import ClassifierSession, normalize_root_key
@@ -95,6 +98,166 @@ class TestManualTargetTable(unittest.TestCase):
         self.assertEqual(session.manual_target_tiers, {"big [보존].mp4": "720p"})
         self.assertIn(normalize_root_key(work.name), session.manual_target_store)
 
+class TestWorkRecordStoreContract(unittest.TestCase):
+    """저장소 공개 메서드가 작업 기록 표와 값 열, 임시 연결, 범위 경계를 그대로 유지하는지 검증"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.db_path = os.path.join(self._tmp.name, "video_cache.sqlite3")
+        self.store = AnalysisStore(self.db_path)
+        self.addCleanup(self.store.close)
+        roots = tempfile.TemporaryDirectory()
+        self.addCleanup(roots.cleanup)
+        self.root_a = os.path.join(roots.name, "root_dir_a")
+        self.root_b = os.path.join(roots.name, "root_dir_b")
+        for path in (self.root_a, self.root_b):
+            os.makedirs(path, exist_ok=True)
+        self.key_a = normalize_root_key(self.root_a)
+        self.key_b = normalize_root_key(self.root_b)
+
+    def _columns(self, table: str) -> list[str]:
+        conn = sqlite3.connect(self.db_path)
+        try:
+            return [str(row[1]) for row in conn.execute(f"PRAGMA table_info({table})")]
+        finally:
+            conn.close()
+
+    def _count(self, table: str) -> int:
+        conn = sqlite3.connect(self.db_path)
+        try:
+            return int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+        finally:
+            conn.close()
+
+    def test_tables_and_value_columns_match_the_row_handling(self) -> None:
+        """직접 지정과 크기 조절 방식이 같은 모양의 표를 쓰고 값 열만 다른지 검증"""
+        self.store.write_manual_targets({self.key_a: {"a.mp4": "720p"}})
+        self.store.write_scale_algorithms({self.key_a: {"a.mp4": "lanczos"}})
+        self.store.write_table_selection(self.key_a, ["a.mp4"])
+
+        self.assertEqual(
+            self._columns(records.MANUAL_TARGET_TABLE_NAME),
+            ["root_key", "filename", "tier", "filesize_bytes", "fingerprint"],
+        )
+        self.assertEqual(
+            self._columns(records.SCALE_ALGORITHM_TABLE_NAME),
+            ["root_key", "filename", "algorithm", "filesize_bytes", "fingerprint"],
+        )
+        self.assertEqual(
+            self._columns(records.TABLE_SELECTION_TABLE_NAME), ["root_key", "filename"]
+        )
+
+    def test_unusable_db_falls_back_to_a_copy_of_the_legacy_map(self) -> None:
+        """DB를 열 수 없으면 옛 맵을 복사해 돌려주어 호출 측 수정이 옛 맵을 바꾸지 않는지 검증"""
+        blocked = AnalysisStore(os.path.join(self._tmp.name, "blocked", "x", "db.sqlite3"))
+        os.makedirs(os.path.join(self._tmp.name, "blocked"), exist_ok=True)
+        with open(os.path.join(self._tmp.name, "blocked", "x"), "w", encoding="utf-8") as f:
+            f.write("not a directory")
+        self.addCleanup(blocked.close)
+        legacy = {"C:/work": {"a.mp4": "720p"}}
+        fallback = blocked.read_manual_targets(legacy)
+        self.assertEqual(fallback, legacy)
+        self.assertIsNot(fallback, legacy)
+        fallback["C:/work"]["a.mp4"] = "1080p"
+        self.assertEqual(legacy, {"C:/work": {"a.mp4": "720p"}})
+        self.assertEqual(blocked.read_scale_algorithms(), {})
+
+    def test_empty_root_key_touches_nothing(self) -> None:
+        """작업 폴더 키가 비면 읽기와 쓰기가 DB를 열지 않고 빈 결과를 돌려주는지 검증"""
+        self.assertEqual(self.store.read_table_selection(""), set())
+        self.store.write_table_selection("", ["a.mp4"])
+        self.assertFalse(os.path.exists(self.db_path))
+        self.assertEqual(self.store.count_table_selections(), 0)
+
+    def test_empty_selection_clears_only_the_given_root(self) -> None:
+        """저장할 파일명이 없으면 그 작업 폴더의 기억만 지우는지 검증"""
+        self.store.write_table_selection(self.key_a, ["a.mp4"])
+        self.store.write_table_selection(self.key_b, ["b.mp4"])
+        self.store.write_table_selection(self.key_a, [])
+        self.assertEqual(self.store.read_table_selection(self.key_a), set())
+        self.assertEqual(self.store.read_table_selection(self.key_b), {"b.mp4"})
+        self.assertEqual(self.store.count_table_selections(), 1)
+
+    def test_selection_drops_duplicate_and_empty_names(self) -> None:
+        """표 선택에 같은 이름이나 빈 이름을 넣어도 행 하나만 남는지 검증"""
+        self.store.write_table_selection(self.key_a, ["a.mp4", "a.mp4", "", "a.mp4"])
+        self.assertEqual(self.store.read_table_selection(self.key_a), {"a.mp4"})
+        self.assertEqual(self._count(records.TABLE_SELECTION_TABLE_NAME), 1)
+
+    def test_last_selection_is_kept_per_root_after_reopen(self) -> None:
+        """루트별 마지막 선택을 따로 저장하고 닫은 뒤 다시 열어도 그대로 읽는지 검증"""
+        self.store.write_table_selection(self.key_a, ["a.mp4", "a2.mp4"])
+        self.store.write_table_selection(self.key_b, ["b.mp4"])
+        self.store.write_table_selection(self.key_a, ["a2.mp4"])
+        self.store.close()
+        reopened = AnalysisStore(self.db_path)
+        self.addCleanup(reopened.close)
+        self.assertEqual(reopened.read_table_selection(self.key_a), {"a2.mp4"})
+        self.assertEqual(reopened.read_table_selection(self.key_b), {"b.mp4"})
+
+
+
+    def test_failed_replace_keeps_the_original_map(self) -> None:
+        """지정 맵 전체 교체가 중간에 실패하면 원래 맵이 그대로 남는지 검증"""
+        self.store.write_manual_targets({self.key_a: {"a.mp4": "720p"}})
+        with patch.object(
+            records, "fill_manual_target_identities", side_effect=RuntimeError("간섭")
+        ), self.assertRaises(RuntimeError):
+            self.store.write_manual_targets({self.key_b: {"b.mp4": "1080p"}})
+        self.assertEqual(self.store.read_manual_targets({}), {self.key_a: {"a.mp4": "720p"}})
+
+    def test_rows_follow_a_same_content_move(self) -> None:
+        """백업에 쓰는 지정 행이 같은 내용의 이동 뒤 새 경로를 가리키는지 검증"""
+        video = os.path.join(self.root_a, "a.mp4")
+        with open(video, "wb") as handle:
+            handle.write(b"v" * 2048)
+        self.store.write_manual_targets({self.key_a: {"a.mp4": "720p"}})
+        moved = os.path.join(self.root_b, "a.mp4")
+        os.rename(video, moved)
+        stat = os.stat(moved)
+        identity = (stat.st_size, records.file_content_identity(moved)[1])  # type: ignore[index]
+        result = self.store.sync_manual_target_designations({moved: identity}, self.root_b)
+        self.assertEqual(result.moved, [((self.key_a, "a.mp4"), (self.key_b, "a.mp4"))])
+        rows = self.store.read_manual_target_rows()
+        self.assertEqual(
+            [(row.root_key, row.filename, row.value) for row in rows],
+            [(self.key_b, "a.mp4", "720p")],
+        )
+
+    def test_sizes_sync_and_refresh_close_their_temporary_connections(self) -> None:
+        """격리 경로(sizes, sync, refresh)가 호출마다 연결을 열고 닫는지 검증"""
+        video = os.path.join(self.root_a, "a.mp4")
+        with open(video, "wb") as handle:
+            handle.write(b"v" * 2048)
+        self.store.write_manual_targets({self.key_a: {"a.mp4": "720p"}})
+        self.store.write_scale_algorithms({self.key_a: {"a.mp4": "lanczos"}})
+        opened: list[sqlite3.Connection] = []
+        real_connect = sqlite3.connect
+
+        def _connect(*args: object, **kwargs: object) -> sqlite3.Connection:
+            conn = real_connect(*args, **kwargs)  # type: ignore[arg-type]
+            opened.append(conn)
+            return conn
+
+        with patch.object(connection_mod.sqlite3, "connect", side_effect=_connect):
+            self.assertEqual(self.store.manual_target_sizes(), {os.stat(video).st_size})
+            self.assertEqual(self.store.scale_algorithm_sizes(), {os.stat(video).st_size})
+            self.assertEqual(
+                self.store.refresh_manual_target_identities(self.root_a, ["a.mp4"]), 1
+            )
+            self.assertEqual(
+                self.store.refresh_scale_algorithm_identities(self.root_a, ["a.mp4"]), 1
+            )
+            self.assertFalse(self.store.sync_manual_target_designations({}, self.root_a).changed)
+            self.assertFalse(self.store.sync_scale_algorithm_designations({}, self.root_a).changed)
+
+        self.assertEqual(len(opened), 6)
+        for conn in opened:
+            with self.assertRaises(sqlite3.ProgrammingError):
+                conn.execute("SELECT 1")
+
 
 if __name__ == "__main__":
     unittest.main()
+

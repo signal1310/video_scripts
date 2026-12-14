@@ -5,6 +5,7 @@
 - 스키마는 VideoProps 필드에서 자동 생성하며 DDL 해시를 PRAGMA user_version에 기록
 - 열 때 user_version과 table_info를 대조해 불일치하면 기존 행을 옮겨 현재 스키마로 맞춤
 - 연결 수명과 DB 오류 흡수는 연결 소유자(`AnalysisConnection`)가 맡음
+- 작업 기록(영상별 지정, 크기 조절 방식, 표 선택)은 `WorkRecordRepository`가 같은 연결로 처리
 """
 
 import logging
@@ -28,11 +29,9 @@ from src.core.analysis.volume_identity import volume_location
 from src.core.models import VideoProps
 from src.core.paths import get_data_dir
 from src.core.probe_parser import PROBE_VERSION
-from src.core.resolution_tiers import copy_manual_targets
 from src.core.workspace_paths import (
     LogicalOwnerResolver,
     format_root_dirs,
-    normalize_root_key,
     parse_root_dirs,
 )
 from src.service.analysis_connection import AnalysisConnection
@@ -100,22 +99,9 @@ from src.service.analysis_store_schema import (
     expected_table_info as expected_table_info,
 )
 from src.service.analysis_work_records import (
-    SCALE_ALGORITHM_TABLE,
+    WorkRecordRepository,
     WorkValueRow,
     WorkValueSync,
-    clear_manual_targets,
-    clear_table_selections,
-    count_manual_targets,
-    count_table_selections,
-    manual_target_sizes,
-    read_manual_target_rows,
-    read_manual_targets,
-    read_table_selection,
-    refresh_manual_target_identities,
-    sync_manual_target_designations,
-    sync_scale_algorithm_designations,
-    write_manual_targets,
-    write_table_selection,
 )
 from src.service.designation_content import ContentIdentity
 from src.service.sql_transaction import transaction
@@ -493,6 +479,7 @@ class AnalysisStore:
 
     def __init__(self, db_path: str) -> None:
         self._connection: AnalysisConnection = AnalysisConnection(db_path, logger)
+        self._work: WorkRecordRepository = WorkRecordRepository(self._connection)
 
     @property
     def db_path(self) -> str:
@@ -672,48 +659,38 @@ class AnalysisStore:
 
     def count_manual_targets(self, root_dirs: Sequence[str] | None = None) -> int:
         """영상별 출력 해상도 직접 지정 건수. root_dirs를 주면 그 작업 폴더 키의 지정만 셈"""
-        return self._connection.run(lambda conn: count_manual_targets(conn, root_dirs), 0)
+        return self._work.count_manual_targets(root_dirs)
 
     def count_scale_algorithms(self, root_dirs: Sequence[str] | None = None) -> int:
         """영상별 크기 조절 방식 지정 건수. root_dirs를 주면 그 작업 폴더 키의 지정만 셈"""
-        return self._connection.run(
-            lambda conn: count_manual_targets(conn, root_dirs, table=SCALE_ALGORITHM_TABLE), 0
-        )
+        return self._work.count_scale_algorithms(root_dirs)
 
     def manual_target_sizes(self) -> set[int]:
         """출력 해상도 직접 지정 행이 남긴 파일 크기 집합(스캔 지문 대조 범위 축소용)"""
-        return self._connection.run_isolated(manual_target_sizes, set())
+        return self._work.manual_target_sizes()
 
     def scale_algorithm_sizes(self) -> set[int]:
         """크기 조절 방식 지정 행이 남긴 파일 크기 집합(스캔 지문 대조 범위 축소용)"""
-        return self._connection.run_isolated(
-            lambda conn: manual_target_sizes(conn, table=SCALE_ALGORITHM_TABLE), set()
-        )
+        return self._work.scale_algorithm_sizes()
 
     def sync_manual_target_designations(
         self, found: Mapping[str, ContentIdentity], root_dir: str
     ) -> WorkValueSync:
         """스캔이 확인한 내용 키로 출력 해상도 직접 지정을 새 경로(다른 작업 폴더 포함)에 붙임"""
-        return self._connection.run_isolated(
-            lambda conn: sync_manual_target_designations(conn, found=found, root_spec=root_dir),
-            WorkValueSync(),
-        )
+        return self._work.sync_manual_target_designations(found, root_dir)
 
     def sync_scale_algorithm_designations(
         self, found: Mapping[str, ContentIdentity], root_dir: str
     ) -> WorkValueSync:
         """스캔이 확인한 내용 키로 크기 조절 방식 지정을 새 경로(다른 작업 폴더 포함)에 붙임"""
-        return self._connection.run_isolated(
-            lambda conn: sync_scale_algorithm_designations(conn, found=found, root_spec=root_dir),
-            WorkValueSync(),
-        )
+        return self._work.sync_scale_algorithm_designations(found, root_dir)
 
     def clear_manual_targets(self, root_dirs: Sequence[str] | None = None, filenames: Sequence[str] | None = None) -> int:
         """영상별 직접 지정을 지우고 지운 건수 반환
 
         - filenames를 주면 정리 범위 안에서 그 파일명 행만 지움(인코딩 완료 후 인코딩 지정 자동 해제)
         """
-        return self._connection.run(lambda conn: clear_manual_targets(conn, root_dirs, filenames), 0)
+        return self._work.clear_manual_targets(root_dirs, filenames)
 
     def clear_scale_algorithms(
         self, root_dirs: Sequence[str] | None = None, filenames: Sequence[str] | None = None
@@ -722,20 +699,15 @@ class AnalysisStore:
 
         - filenames를 주면 정리 범위 안에서 그 파일명 행만 지움
         """
-        return self._connection.run(
-            lambda conn: clear_manual_targets(
-                conn, root_dirs, filenames, table=SCALE_ALGORITHM_TABLE
-            ),
-            0,
-        )
+        return self._work.clear_scale_algorithms(root_dirs, filenames)
 
     def count_table_selections(self, root_dirs: Sequence[str] | None = None) -> int:
         """표 선택 기억(작업 폴더별 선택 파일명) 건수. root_dirs를 주면 그 작업 폴더 키만 셈"""
-        return self._connection.run(lambda conn: count_table_selections(conn, root_dirs), 0)
+        return self._work.count_table_selections(root_dirs)
 
     def clear_table_selections(self, root_dirs: Sequence[str] | None = None) -> int:
         """표 선택 기억을 지우고 지운 건수 반환"""
-        return self._connection.run(lambda conn: clear_table_selections(conn, root_dirs), 0)
+        return self._work.clear_table_selections(root_dirs)
 
     def read_manual_targets(
         self, legacy: Mapping[str, Mapping[str, str]]
@@ -745,8 +717,7 @@ class AnalysisStore:
         - 테이블을 처음 만드는 때만 설정 파일에 남은 옛 맵(legacy)을 옮김
         - DB를 쓸 수 없으면 legacy 사본을 반환해 현재 세션의 지정이 사라지지 않게 함
         """
-        fallback = copy_manual_targets(legacy)
-        return self._connection.run(lambda conn: read_manual_targets(conn, fallback), fallback)
+        return self._work.read_manual_targets(legacy)
 
     def read_scale_algorithms(self) -> dict[str, dict[str, str]]:
         """작업 폴더별 크기 조절 방식 지정 맵을 전용 테이블에서 읽음
@@ -754,19 +725,15 @@ class AnalysisStore:
         - 종전 설정 파일에만 있던 맵이 없으므로 옛 맵 이전 없이 표만 만듬
         - DB를 쓸 수 없으면 빈 맵을 반환해 영상별 지정 없이 전역 설정을 따르게 함
         """
-        return self._connection.run(
-            lambda conn: read_manual_targets(conn, {}, table=SCALE_ALGORITHM_TABLE), {}
-        )
+        return self._work.read_scale_algorithms()
 
     def write_manual_targets(self, store: Mapping[str, Mapping[str, str]]) -> None:
         """작업 폴더별 직접 지정 맵 전체를 전용 테이블에 한 트랜잭션으로 교체 저장"""
-        self._connection.run(lambda conn: write_manual_targets(conn, store), None)
+        self._work.write_manual_targets(store)
 
     def write_scale_algorithms(self, store: Mapping[str, Mapping[str, str]]) -> None:
         """작업 폴더별 크기 조절 방식 지정 맵 전체를 전용 테이블에 한 트랜잭션으로 교체 저장"""
-        self._connection.run(
-            lambda conn: write_manual_targets(conn, store, table=SCALE_ALGORITHM_TABLE), None
-        )
+        self._work.write_scale_algorithms(store)
 
     def refresh_manual_target_identities(
         self, root_dir: str, filenames: Iterable[str]
@@ -776,49 +743,27 @@ class AnalysisStore:
         - 사용자가 그 영상에 지정을 새로 고를 때 불러, 같은 경로의 내용이 바뀐 뒤에도 새 지정이 붙게 함
         - 파일을 읽지 못하면 저장 값을 그대로 두어 다음 스캔이 그 내용의 새 경로를 찾게 함
         """
-        key = normalize_root_key(root_dir)
-        targets = [(key, name) for name in dict.fromkeys(filenames) if name]
-        if not targets:
-            return 0
-        return self._connection.run_isolated(
-            lambda conn: refresh_manual_target_identities(conn, targets), 0
-        )
+        return self._work.refresh_manual_target_identities(root_dir, filenames)
 
     def refresh_scale_algorithm_identities(self, root_dir: str, filenames: Iterable[str]) -> int:
         """크기 조절 방식 지정 행의 내용 키를 지금 파일에서 다시 읽어 채움. 채운 행 수 반환"""
-        key = normalize_root_key(root_dir)
-        targets = [(key, name) for name in dict.fromkeys(filenames) if name]
-        if not targets:
-            return 0
-        return self._connection.run_isolated(
-            lambda conn: refresh_manual_target_identities(
-                conn, targets, table=SCALE_ALGORITHM_TABLE
-            ),
-            0,
-        )
+        return self._work.refresh_scale_algorithm_identities(root_dir, filenames)
 
     def read_manual_target_rows(self) -> list[WorkValueRow]:
         """출력 해상도 직접 지정 행 전체를 저장 값 그대로 읽음. 백업에 씀"""
-        return self._connection.run(read_manual_target_rows, [])
+        return self._work.read_manual_target_rows()
 
     def read_scale_algorithm_rows(self) -> list[WorkValueRow]:
         """크기 조절 방식 지정 행 전체를 저장 값 그대로 읽음. 백업에 씀"""
-        return self._connection.run(
-            lambda conn: read_manual_target_rows(conn, table=SCALE_ALGORITHM_TABLE), []
-        )
+        return self._work.read_scale_algorithm_rows()
 
     def read_table_selection(self, root_key: str) -> set[str]:
         """작업 폴더에 마지막으로 선택되어 있던 영상 파일명 집합을 전용 테이블에서 읽음"""
-        if not root_key:
-            return set()
-        return self._connection.run(lambda conn: read_table_selection(conn, root_key), set())
+        return self._work.read_table_selection(root_key)
 
     def write_table_selection(self, root_key: str, filenames: Iterable[str]) -> None:
         """작업 폴더에 선택된 영상 파일명 집합을 전용 테이블에 한 트랜잭션으로 교체 저장"""
-        if not root_key:
-            return
-        names = list(dict.fromkeys(filenames))
-        self._connection.run(lambda conn: write_table_selection(conn, root_key, names), None)
+        self._work.write_table_selection(root_key, filenames)
 
     def close(self) -> None:
         """열려 있는 DB 연결을 닫으며 이후 작업 시 다시 연결"""

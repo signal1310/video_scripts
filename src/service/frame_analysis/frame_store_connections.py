@@ -64,27 +64,28 @@ class FrameStoreConnections:
     def run(self, action: Callable[[sqlite3.Connection], _T]) -> _T:
         """스레드 연결로 작업하고, 잠금이나 사용 중 오류면 지수 간격으로 재시도
 
-        - 작업이 트랜잭션을 남긴 채 끝나면(정상 반환, 예외, 재시도 전) 그 연결을 등록에서 빼고 닫아
-          다음 시도가 중첩 BEGIN 없이 깨끗한 연결을 얻음
+        - 첫 사용의 연결 열기와 표 준비도 재시도 범위에 포함
         """
         attempt = 0
         while True:
-            conn = self.connection()
             try:
-                result = action(conn)
+                return self._run_once(action)
             except sqlite3.OperationalError as error:
                 if not is_locked_error(error) or attempt + 1 >= WRITE_RETRY_ATTEMPTS:
-                    self._discard_dirty(conn)
                     raise
-                self._discard_dirty(conn)
                 self._sleep(WRITE_RETRY_BASE_SEC * (2**attempt))
                 attempt += 1
-                continue
-            except BaseException:
-                self._discard_dirty(conn)
-                raise
+
+    def _run_once(self, action: Callable[[sqlite3.Connection], _T]) -> _T:
+        """한 번 실행하고, 트랜잭션이 남은 연결은 버림
+
+        - 정상 반환과 예외 모두에서 정리해 다음 호출이 중첩 BEGIN 없이 깨끗한 연결을 얻음
+        """
+        conn = self.connection()
+        try:
+            return action(conn)
+        finally:
             self._discard_dirty(conn)
-            return result
 
     def _discard_dirty(self, conn: sqlite3.Connection) -> None:
         """트랜잭션에 남은 연결을 등록에서 빼고 닫음

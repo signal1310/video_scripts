@@ -28,10 +28,14 @@ from src.service.frame_analysis.frame_analysis_schema import (
     FRAME_ANALYSIS_TABLE,
     FRAME_ANALYSIS_VR_TABLE,
     computed_fingerprint,
+    prepare_cache_tables,
 )
 from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
+from src.service.frame_analysis.frame_designation_repository import FrameDesignationRepository
+from src.service.frame_analysis.frame_record_repository import FrameRecordRepository
 from src.service.frame_analysis.frame_store_connections import (
     SQLITE_BUSY_TIMEOUT_SEC,
+    FrameStoreConnections,
     is_locked_error,
 )
 from src.service.frame_override_rows import (
@@ -1799,9 +1803,27 @@ class TestFrameStoreWriteAtomicity(_StoreTestCase):
         self.assertEqual(waits, [0.05, 0.10, 0.20, 0.40])
         self.assertEqual(len(proxy.statements), 5)
 
+    def test_lock_retry_covers_first_connection_setup(self) -> None:
+        """첫 연결의 표 준비가 잠금으로 실패해도 다시 열어 작업을 마치는지 검증"""
+        waits: list[float] = []
+        store = FrameAnalysisStore(self.db_path, sleep=waits.append)
+        self.addCleanup(store.close)
+        attempts: list[int] = []
+
+        def locked_once(conn: sqlite3.Connection) -> None:
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise sqlite3.OperationalError("database is locked")
+            prepare_cache_tables(conn)
+
+        with patch("src.service.frame_analysis.frame_store_connections.prepare_cache_tables", locked_once):
+            self.assertEqual(store.count(), 0)
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(waits, [0.05])
 
     def test_service_module_has_no_hand_written_transactions(self) -> None:
-        """이 서비스 모듈이 BEGIN/COMMIT/ROLLBACK을 직접 쓰지 않는지 확인"""
-        source = inspect.getsource(sys.modules[FrameAnalysisStore.__module__])
-        for statement in ("BEGIN IMMEDIATE", "ROLLBACK", '"COMMIT"'):
-            self.assertNotIn(statement, source)
+        """SQL을 소유한 모듈이 BEGIN/COMMIT/ROLLBACK을 직접 실행하지 않는지 확인"""
+        for owner in (FrameRecordRepository, FrameDesignationRepository, FrameStoreConnections):
+            source = inspect.getsource(sys.modules[owner.__module__])
+            for statement in ('execute("BEGIN', 'execute("COMMIT', 'execute("ROLLBACK'):
+                self.assertNotIn(statement, source, owner.__name__)

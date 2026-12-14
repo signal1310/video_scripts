@@ -2,7 +2,6 @@
 
 import os
 from collections.abc import Callable
-from functools import partial
 
 from PyQt6.QtCore import QEvent, QObject, Qt
 from PyQt6.QtGui import (
@@ -35,20 +34,15 @@ from src.gui.controllers.encode_coordinator import EncodeCoordinator
 from src.gui.controllers.external_resync import attach_external_resync
 from src.gui.controllers.frame_analysis_controller import attach_frame_analysis
 from src.gui.controllers.frame_compare_controller import attach_frame_compare
-from src.gui.controllers.manual_target_controller import ManualTargetController, ManualTargetHost
+from src.gui.controllers.manual_target_controller import ManualTargetController
 from src.gui.controllers.report_evaluator import ReportEvaluator
 from src.gui.controllers.restore_flow import RestoreFlow
 from src.gui.controllers.session_controller import (
     SessionCoordinator,
     apply_report_preserving_selection,
     order_report_evaluations,
-    update_filter_exceptions,
 )
-from src.gui.controllers.shortcuts_controller import (
-    ShortcutHost,
-    ShortcutsController,
-    shortcuts_history_label,
-)
+from src.gui.controllers.shortcuts_controller import shortcuts_history_label
 from src.gui.controllers.task_runner import TaskRunner
 from src.gui.controllers.worker import ClassifierWorker
 from src.gui.diagnostics_qt import note_event
@@ -57,31 +51,30 @@ from src.gui.footer_summary import build_footer_summary_spec, summarize_rows
 from src.gui.help.help_dialog import HelpDialog
 from src.gui.logging_bridge import GuiLogBridge
 from src.gui.menus.menu_bar import FRAME_ANALYSIS_RUNNING_TEXT, MainMenuController
-from src.gui.menus.menu_callbacks import (
-    DisplayMenuActions,
-    MenuBarCallbacks,
-    SelectionMenuActions,
-    WindowMenuActions,
-    table_command_slot,
-)
 from src.gui.preview.preview_controller import PreviewController
 from src.gui.settings.settings_dialog import SettingsDialog
 from src.gui.styles.palettes import ThemePalette
 from src.gui.styles.stylesheet import build_stylesheet
-from src.gui.table.column_history import (
-    ColumnHistoryRecorder,
-)
-from src.gui.table.table_actions import open_root_in_explorer
 from src.gui.table.table_context_menu import set_busy_provider, set_scale_algorithm_applier
 from src.gui.table.table_model import VideoTableModel
-from src.gui.table.table_tooltips import scale_override_for, set_scale_override_provider
+from src.gui.table.table_tooltips import set_scale_override_provider
 from src.gui.theme import ThemeManager
-from src.gui.window_composition import connect_preview_info_refresh, connect_table_filters
+from src.gui.window_composition import (
+    ManualTargetActions,
+    MenuCommandContext,
+    ShortcutHostActions,
+    ShortcutHostContext,
+    WindowCallbackBindings,
+    build_manual_target_host,
+    build_menu_bar_callbacks,
+    build_window_callbacks,
+    connect_preview_info_refresh,
+    connect_table_filters,
+    create_shortcuts_and_columns,
+    create_table_display,
+)
 from src.gui.window_layout import (
-    MainWindowCallbacks,
-    attach_table_display,
     build_main_window_widgets,
-    build_menu_callbacks,
     handle_drag_enter,
     handle_drop_dirs_event,
     is_blank_area_click,
@@ -142,7 +135,36 @@ class MainWindow(QMainWindow):
         self._tasks = TaskRunner(self)
         self._data_cleanup = DataCleanupController(self)
 
-        win_cb = self._build_window_callbacks()
+        win_cb = build_window_callbacks(
+            WindowCallbackBindings(
+                root_dir_provider=self._current_root_dir,
+                on_browse_dir=self._on_browse_dir,
+                on_add_dir=self._on_add_dir,
+                on_toggle_recursive=self._on_recursive_toggled,
+                on_analyze_fast=lambda: self.start_analyze(include_keyframe=False),
+                on_analyze_full=lambda: self.frame_analysis.run_full_analysis(),
+                on_analyze_frame=lambda: self.frame_analysis.run_frame_mode(),
+                on_cancel=self.cancel_active_task,
+                on_open_settings=self.open_settings,
+                on_filter_changed=self._on_filter_changed,
+                on_exceptions_changed=self._on_exceptions_changed,
+                on_selection_changed=self._on_selection_changed,
+                on_shortcut_analyze=self._run_mode_analyze,
+                on_reset_filters=self._on_reset_filters,
+                on_show_logs=self.show_log_dialog,
+                on_export_csv=self.export_csv,
+                on_focus_search=self._focus_search,
+                on_analyze_mode_changed=self._on_analyze_mode_changed,
+                on_open_exception_editor=self._on_open_exception_editor,
+                on_manual_targets_requested=lambda evals, value: self.manual_targets.request(
+                    evals, value
+                ),
+                on_manual_targets_cleared=lambda: self.manual_targets.clear(),
+                can_start_drag=lambda: not self._tasks.is_running(),
+            ),
+            header_bar_provider=lambda: self.header_bar,
+            filter_bar_provider=lambda: self.filter_bar,
+        )
         widgets = build_main_window_widgets(window=self, initial_dir=self._session.initial_dir, callbacks=win_cb)
         self.header_bar = widgets.header_bar
         self.header_bar.path_submitted.connect(self.set_working_directory)
@@ -169,7 +191,21 @@ class MainWindow(QMainWindow):
             self._session, self._tasks, self, self.set_busy_state, self.set_status_text, self.set_progress,
             self.apply_filters_to_classifier, self._re_evaluate_async,
         )
-        self.manual_targets = ManualTargetController(self._build_manual_target_host())
+        self.manual_targets = ManualTargetController(
+            build_manual_target_host(
+                parent=self,
+                session=self._session,
+                table_view=self.table_view,
+                is_busy=self._tasks.is_running,
+                re_evaluate=self._re_evaluate_async,
+                actions=ManualTargetActions(
+                    capture_state=lambda: self.shortcuts.capture(),
+                    record_change=lambda label, before: self.shortcuts.record_change(label, before),
+                    notify=lambda text: self._preview.notify(text),
+                    reload_frame_analysis=lambda: self.frame_analysis.reload_cached(),
+                ),
+            )
+        )
         # - 여백 확인 필요, 구간별 여백 차이 칩은 열 필터와 별개로 프록시의 보기 필터를 켜고 끔
         connect_table_filters(
             self.filter_bar,
@@ -222,18 +258,65 @@ class MainWindow(QMainWindow):
             self.table_model,
             self._preview,
         )
-        self.menu = MainMenuController(self, self._build_menu_callbacks(win_cb))
+        self.menu = MainMenuController(
+            self,
+            build_menu_bar_callbacks(
+                win_cb,
+                MenuCommandContext(
+                    table_view=self.table_view,
+                    header_bar=self.header_bar,
+                    theme_manager=self._theme_mgr,
+                    data_cleanup=self._data_cleanup,
+                    preview=self._preview,
+                    manual_targets=self.manual_targets,
+                    frame_compare=self.frame_compare,
+                    encode=self._encode,
+                    is_busy=self._tasks.is_running,
+                    set_status_text=self.set_status_text,
+                    get_column_visibility=self._get_column_visibility,
+                    get_table_display=lambda: self.table_display,
+                    get_shortcuts=lambda: self.shortcuts,
+                    get_current_report=lambda: self.current_report,
+                    refresh_encode_menu=lambda: self.menu.refresh_encode_state(),
+                    open_settings=self.open_settings,
+                    on_select_recent_dir=self._on_select_recent_dir,
+                    on_clear_recent_dirs=self._on_clear_recent_dirs,
+                    close_window=self.close,
+                    on_show_help=self._open_help,
+                    on_open_tuner=self.open_tuner,
+                    on_refresh_folder=self.refresh_current_folder,
+                ),
+            ),
+        )
         self.table_view.selection_history_changed.connect(self.menu.update_selection_history_state)
-        self.shortcuts = ShortcutsController(self._build_shortcut_host())
-        self.shortcuts.apply_shortcuts(self._app_state.ui.shortcuts)
-        self.column_history = ColumnHistoryRecorder(
-            self.table_view,
-            capture_state=lambda: self.shortcuts.capture(columns=True),
-            record_change=lambda label, before: self.shortcuts.record_change(label, before),
-            is_suspended=lambda: self._session.view_override_active,
+        self.shortcuts, self.column_history = create_shortcuts_and_columns(
+            ShortcutHostContext(
+                window=self,
+                menu=self.menu,
+                session=self._session,
+                header_bar=self.header_bar,
+                top_area=self.top_area,
+                filter_bar=self.filter_bar,
+                footer_bar=self.footer_bar,
+                table_view=self.table_view,
+                dialogs=self.dialogs,
+            ),
+            ShortcutHostActions(
+                is_busy=self._tasks.is_running,
+                refresh_after_restore=self._refresh_after_history_restore,
+                refresh_folder=self.refresh_current_folder,
+                set_theme_mode=self._theme_mgr.set_mode,
+                clear_manual_targets=self.manual_targets.clear,
+                clear_column_filters=self.proxy_model.clear_all_column_filters,
+                notify=lambda text: self._preview.notify(text),
+                toggle_compare=self.frame_compare.toggle,
+                sync_preset=lambda: self.table_display.sync_preset(),
+            ),
+            initial_shortcuts=self._app_state.ui.shortcuts,
+            view_override_active=lambda: self._session.view_override_active,
         )
         restore_window_ui_state(self, self._app_state.ui.layout, self.table_view)
-        self.table_display = attach_table_display(
+        self.table_display = create_table_display(
             self, self.table_view, self.filter_bar, self._app_state.ui, self._session.persist
         )
         self.frame_analysis = attach_frame_analysis(self, self._re_evaluate_async, self._tasks.is_running)
@@ -264,153 +347,11 @@ class MainWindow(QMainWindow):
             app_state=self._app_state,
         )
 
-    def _build_window_callbacks(self) -> MainWindowCallbacks:
-        return MainWindowCallbacks(
-            root_dir_provider=self._current_root_dir,
-            on_browse_dir=self._on_browse_dir, on_add_dir=self._on_add_dir,
-            on_toggle_recursive=self._on_recursive_toggled,
-            on_open_explorer=lambda: open_root_in_explorer(self.header_bar.path_edit.text()),
-            on_analyze_fast=lambda: self.start_analyze(include_keyframe=False),
-            on_analyze_full=lambda: self.frame_analysis.run_full_analysis(),
-            on_analyze_frame=lambda: self.frame_analysis.run_frame_mode(),
-            on_cancel=self.cancel_active_task,
-            on_open_settings=self.open_settings, on_filter_changed=self._on_filter_changed,
-            on_exceptions_changed=self._on_exceptions_changed,
-            on_append_exception=lambda kw: update_filter_exceptions(self.filter_bar, [kw], add=True),
-            on_append_exceptions=lambda kws: update_filter_exceptions(self.filter_bar, kws, add=True),
-            on_remove_exceptions=lambda kws: update_filter_exceptions(self.filter_bar, kws, add=False),
-            on_selection_changed=self._on_selection_changed,
-            on_shortcut_analyze=self._run_mode_analyze,
-            on_reset_filters=self._on_reset_filters,
-            on_show_logs=self.show_log_dialog,
-            on_export_csv=self.export_csv,
-            on_focus_search=self._focus_search,
-            on_analyze_mode_changed=self._on_analyze_mode_changed,
-            on_open_exception_editor=self._on_open_exception_editor,
-            on_manual_targets_requested=lambda evals, value: self.manual_targets.request(evals, value),
-            on_manual_targets_cleared=lambda: self.manual_targets.clear(),
-            can_start_drag=lambda: not self._tasks.is_running(),
-        )
-
-    def _build_manual_target_host(self) -> ManualTargetHost:
-        # - 되돌리기 기록은 shortcuts 생성 전에 이 컨트롤러가 만들어지므로 지연 호출로 연결
-        return ManualTargetHost(
-            parent=self,
-            session=self._session,
-            table_view=self.table_view,
-            is_busy=self._tasks.is_running,
-            re_evaluate=self._re_evaluate_async,
-            capture_state=lambda: self.shortcuts.capture(),
-            record_change=lambda label, before: self.shortcuts.record_change(label, before),
-            notify=lambda text: self._preview.notify(text),
-            # - 화질 분석 컨트롤러는 이 컨트롤러보다 뒤에 만들어져 지연 호출로 연결
-            reload_frame_analysis=lambda: self.frame_analysis.reload_cached(),
-        )
-
-    def _build_shortcut_host(self) -> ShortcutHost:
-        return ShortcutHost(
-            window=self,
-            menu=self.menu,
-            session=self._session,
-            header_bar=self.header_bar,
-            top_area=self.top_area,
-            filter_bar=self.filter_bar,
-            footer_bar=self.footer_bar,
-            table_view=self.table_view,
-            dialogs=self.dialogs,
-            is_busy=self._tasks.is_running,
-            refresh_after_restore=self._refresh_after_history_restore,
-            refresh_folder=self.refresh_current_folder,
-            set_theme_mode=self._theme_mgr.set_mode,
-            clear_manual_targets=self.manual_targets.clear,
-            clear_column_filters=self.proxy_model.clear_all_column_filters,
-            notify=lambda text: self._preview.notify(text), toggle_compare=self.frame_compare.toggle,
-            sync_preset=lambda: self.table_display.sync_preset(),
-        )
-
     def _refresh_after_history_restore(self) -> None:
         """되돌리기, 다시 실행으로 상태가 바뀐 뒤 위젯, 분류기, 테이블, 버튼을 현재 상태에 맞춤"""
         self._sync_widgets_from_session()
         self._session.sync_classifier_and_table(self.filter_bar, self.table_model)
         self._re_evaluate_async()
-
-    def _build_menu_callbacks(self, win_cb: MainWindowCallbacks) -> MenuBarCallbacks:
-        tv = self.table_view
-        table_slot = partial(
-            table_command_slot,
-            is_busy=self._tasks.is_running,
-            set_status_text=self.set_status_text,
-            file_notice=tv.file_notice,
-        )
-        callbacks = build_menu_callbacks(
-            win_cb,
-            WindowMenuActions(
-                on_select_recent_dir=self._on_select_recent_dir,
-                on_clear_recent_dirs=self._on_clear_recent_dirs,
-                on_close_window=self.close,
-                on_set_theme_mode=self._theme_mgr.set_mode,
-                on_show_help=self._open_help,
-                on_open_data_cleanup=self._data_cleanup.open_dialog,
-                on_open_tuner=self.open_tuner,
-                on_refresh_folder=self.refresh_current_folder,
-                on_open_settings=self.open_settings,
-                on_set_analyze_mode=lambda mode: self.header_bar.split_analyze.set_mode(mode, emit_signal=True),
-            ),
-            SelectionMenuActions(
-                on_play_selected=table_slot(tv.play_selected, "선택한 {}개 영상을 재생했습니다."),
-                on_preview_selected=self._preview.preview_selected,
-                on_open_preview_settings=self._preview.show_settings,
-                on_reveal_selected=tv.reveal_selected,
-                on_copy_selected_names=table_slot(tv.copy_selected_names, "선택한 {}개 파일명을 클립보드에 복사했습니다."),
-                on_copy_selected_paths=table_slot(
-                    tv.copy_selected_paths, "선택한 {}개 전체 경로를 클립보드에 복사했습니다.", keep_notice=True
-                ),
-                on_add_selected_exception=table_slot(
-                    tv.add_selected_to_exceptions, "선택한 {}개 항목을 예외 규칙에 추가했습니다.", require_idle=True
-                ),
-                on_remove_selected_exception=table_slot(
-                    tv.remove_selected_from_exceptions, "선택한 {}개 항목을 예외 규칙에서 제거했습니다.", require_idle=True
-                ),
-                on_set_manual_target=lambda value: tv.set_manual_target_for(None, value),
-                on_clear_manual_targets=self.manual_targets.clear,
-                on_set_scale_algorithm=lambda value: self.manual_targets.request_scale_algorithm(
-                    tv.get_selected_evaluations(), value
-                ),
-                get_scale_algorithm_override=scale_override_for,
-                get_selected_evaluations=tv.get_selected_evaluations,
-                on_compare_selected=self.frame_compare.toggle,
-            ),
-            DisplayMenuActions(
-                on_reset_columns=lambda: self.table_display.reset_columns(),
-                on_reset_sort=tv.reset_table_sort,
-                get_column_visibility=self._get_column_visibility,
-                on_set_column_visible=lambda col, vis: self.table_display.set_column_visible(col, vis),
-                on_select_column_preset=lambda key: self.table_display.apply_preset(key),
-                on_fit_all_columns=lambda: self.table_display.fit_all(),
-                on_set_compact_table=lambda enabled: self.table_display.set_compact(enabled),
-                on_reset_column_preset=lambda: self.table_display.reset_preset_layout(),
-            ),
-        )
-        callbacks.on_undo = lambda: self.shortcuts.trigger_undo()
-        callbacks.on_redo = lambda: self.shortcuts.trigger_redo()
-        callbacks.on_restore_selection = table_slot(
-            tv.restore_previous_selection, "이전 선택 {}개 영상을 복원했습니다.", require_idle=True
-        )
-        callbacks.on_redo_selection = table_slot(
-            tv.redo_selection_restore,
-            "선택 복원을 되돌려 {}개 영상을 선택했습니다.",
-            require_idle=True,
-            zero_status="복원했던 선택을 해제 상태로 되돌렸습니다.",
-        )
-        callbacks.on_open_shortcuts = lambda: self.open_settings(active_tab=SettingsDialog.TAB_SHORTCUTS)
-        self._encode.attach_menu(
-            callbacks,
-            get_report=lambda: self.current_report,
-            open_settings=lambda: self.open_settings(active_tab=SettingsDialog.TAB_EXECUTION),
-            on_changed=lambda: self.menu.refresh_encode_state(),
-            header_bar=self.header_bar,
-        )
-        return callbacks
 
     @property
     def _app_state(self) -> AppState:

@@ -1,16 +1,53 @@
-"""메인 창 생성 중 표와 미리 보기의 배선을 조립하는 모듈
+"""메인 창 생성 중 호스트, 메뉴 명령, 표시 협력자의 조립을 맡는 모듈
 
-- 창이 만든 실제 부품만 받고 창 전체를 넘기지 않음
+- 창이 만든 실제 부품만 받고 창 전체를 비공개 상태 호스트로 넘기지 않음
 - 연결 순서는 메인 창 생성 시점의 기존 순서를 유지
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
+from functools import partial
 
+from PyQt6.QtWidgets import QMainWindow, QWidget
+
+from src.core.models import SummaryReport, VideoEvaluation
+from src.core.settings.ui_state import UiState
+from src.core.settings.undo_history import UndoableSnapshot
+from src.gui.controllers.data_cleanup_controller import DataCleanupController
+from src.gui.controllers.dialog_coordinator import DialogCoordinator
+from src.gui.controllers.encode_coordinator import EncodeCoordinator
+from src.gui.controllers.frame_compare_controller import FrameCompareController
+from src.gui.controllers.manual_target_controller import ManualTargetController, ManualTargetHost
+from src.gui.controllers.session_controller import SessionCoordinator, update_filter_exceptions
+from src.gui.controllers.shortcuts_controller import ShortcutHost, ShortcutsController
+from src.gui.menus.menu_bar import MainMenuController
+from src.gui.menus.menu_callbacks import (
+    DisplayMenuActions,
+    MenuBarCallbacks,
+    SelectionMenuActions,
+    TableCommandPorts,
+    WindowMenuActions,
+    table_command_slot,
+)
 from src.gui.preview.preview_controller import PreviewController
+from src.gui.settings.settings_dialog import SettingsDialog
+from src.gui.table.column_history import ColumnHistoryRecorder
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
+from src.gui.table.table_actions import open_root_in_explorer
 from src.gui.table.table_model import VideoTableModel
+from src.gui.table.table_tooltips import scale_override_for
 from src.gui.table.video_table_view import VideoTableView
+from src.gui.theme import ThemeManager
+from src.gui.widgets.collapsible_top_area import CollapsibleTopArea
 from src.gui.widgets.filter_bar import FilterTuningBar
+from src.gui.widgets.footer_bar import FooterBar
+from src.gui.widgets.header_bar import HeaderBar
+from src.gui.window_layout import (
+    MainWindowCallbacks,
+    TableDisplayCoordinator,
+    attach_table_display,
+)
+from src.gui.window_layout import build_menu_callbacks as assemble_menu_bar_callbacks
 
 
 def connect_table_filters(
@@ -52,3 +89,334 @@ def connect_preview_info_refresh(
     table_model.modelReset.connect(preview.refresh_video_info)
     table_model.dataChanged.connect(lambda _top, _bottom, _roles=None: preview.refresh_video_info())
     table_model.config_changed.connect(preview.refresh_video_info)
+
+
+@dataclass(frozen=True, slots=True)
+class WindowCallbackBindings:
+    """기본 위젯 시그널에 연결할 창 쪽 바인딩 메서드와 지연 입력"""
+
+    root_dir_provider: Callable[[], str]
+    on_browse_dir: Callable[[], None]
+    on_add_dir: Callable[[], None]
+    on_toggle_recursive: Callable[[bool], None]
+    on_analyze_fast: Callable[[], None]
+    on_analyze_full: Callable[[], None]
+    on_analyze_frame: Callable[[], None]
+    on_cancel: Callable[[], None]
+    on_open_settings: Callable[[], None]
+    on_filter_changed: Callable[[], None]
+    on_exceptions_changed: Callable[[], None]
+    on_selection_changed: Callable[[int], None]
+    on_shortcut_analyze: Callable[[], None]
+    on_reset_filters: Callable[[], None]
+    on_show_logs: Callable[[], None]
+    on_export_csv: Callable[[], None]
+    on_focus_search: Callable[[], None]
+    on_analyze_mode_changed: Callable[[str], None]
+    on_open_exception_editor: Callable[[], None]
+    on_manual_targets_requested: Callable[[list[VideoEvaluation], str | None], object]
+    on_manual_targets_cleared: Callable[[], None]
+    can_start_drag: Callable[[], bool]
+
+
+def build_window_callbacks(
+    bindings: WindowCallbackBindings,
+    header_bar_provider: Callable[[], HeaderBar],
+    filter_bar_provider: Callable[[], FilterTuningBar],
+) -> MainWindowCallbacks:
+    """창 쪽 바인딩 메서드로 위젯 시그널용 콜백 묶음을 조립
+
+    - 탐색기 열기와 예외 목록 갱신은 조립 시점에 아직 없는 위젯을 지연 조회
+    """
+    return MainWindowCallbacks(
+        root_dir_provider=bindings.root_dir_provider,
+        on_browse_dir=bindings.on_browse_dir,
+        on_add_dir=bindings.on_add_dir,
+        on_toggle_recursive=bindings.on_toggle_recursive,
+        on_open_explorer=lambda: open_root_in_explorer(header_bar_provider().path_edit.text()),
+        on_analyze_fast=bindings.on_analyze_fast,
+        on_analyze_full=bindings.on_analyze_full,
+        on_analyze_frame=bindings.on_analyze_frame,
+        on_cancel=bindings.on_cancel,
+        on_open_settings=bindings.on_open_settings,
+        on_filter_changed=bindings.on_filter_changed,
+        on_exceptions_changed=bindings.on_exceptions_changed,
+        on_append_exception=lambda keyword: update_filter_exceptions(
+            filter_bar_provider(), [keyword], add=True
+        ),
+        on_append_exceptions=lambda keywords: update_filter_exceptions(
+            filter_bar_provider(), keywords, add=True
+        ),
+        on_remove_exceptions=lambda keywords: update_filter_exceptions(
+            filter_bar_provider(), keywords, add=False
+        ),
+        on_selection_changed=bindings.on_selection_changed,
+        on_shortcut_analyze=bindings.on_shortcut_analyze,
+        on_reset_filters=bindings.on_reset_filters,
+        on_show_logs=bindings.on_show_logs,
+        on_export_csv=bindings.on_export_csv,
+        on_focus_search=bindings.on_focus_search,
+        on_analyze_mode_changed=bindings.on_analyze_mode_changed,
+        on_open_exception_editor=bindings.on_open_exception_editor,
+        on_manual_targets_requested=bindings.on_manual_targets_requested,
+        on_manual_targets_cleared=bindings.on_manual_targets_cleared,
+        can_start_drag=bindings.can_start_drag,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ManualTargetActions:
+    """직접 지정 컨트롤러가 되돌리기, 알림, 화질 분석을 지연 호출하는 통로"""
+
+    capture_state: Callable[[], UndoableSnapshot]
+    record_change: Callable[[str, UndoableSnapshot], None]
+    notify: Callable[[str], None]
+    reload_frame_analysis: Callable[[], None]
+
+
+def build_manual_target_host(
+    *,
+    parent: QWidget,
+    session: SessionCoordinator,
+    table_view: VideoTableView,
+    is_busy: Callable[[], bool],
+    re_evaluate: Callable[[Callable[[], None]], None],
+    actions: ManualTargetActions,
+) -> ManualTargetHost:
+    """직접 지정 컨트롤러가 쓰는 호스트를 창의 지연 입력과 함께 조립"""
+    return ManualTargetHost(
+        parent=parent,
+        session=session,
+        table_view=table_view,
+        is_busy=is_busy,
+        re_evaluate=re_evaluate,
+        capture_state=actions.capture_state,
+        record_change=actions.record_change,
+        notify=actions.notify,
+        reload_frame_analysis=actions.reload_frame_analysis,
+    )
+
+
+
+@dataclass(frozen=True, slots=True)
+class ShortcutHostContext:
+    """단축키 컨트롤러가 직접 다루는 창 부품"""
+
+    window: QMainWindow
+    menu: MainMenuController
+    session: SessionCoordinator
+    header_bar: HeaderBar
+    top_area: CollapsibleTopArea
+    filter_bar: FilterTuningBar
+    footer_bar: FooterBar
+    table_view: VideoTableView
+    dialogs: DialogCoordinator
+
+
+@dataclass(frozen=True, slots=True)
+class ShortcutHostActions:
+    """단축키 컨트롤러가 창 런타임에 요청하는 동작 묶음"""
+
+    is_busy: Callable[[], bool]
+    refresh_after_restore: Callable[[], None]
+    refresh_folder: Callable[[], None]
+    set_theme_mode: Callable[[str], None]
+    clear_manual_targets: Callable[[], None]
+    clear_column_filters: Callable[[], None]
+    notify: Callable[[str], None]
+    toggle_compare: Callable[[], None]
+    sync_preset: Callable[[], None]
+
+
+def build_shortcut_host(
+    context: ShortcutHostContext,
+    actions: ShortcutHostActions,
+) -> ShortcutHost:
+    """단축키 컨트롤러가 쓰는 호스트를 창 부품과 동작 묶음으로 조립"""
+    return ShortcutHost(
+        window=context.window,
+        menu=context.menu,
+        session=context.session,
+        header_bar=context.header_bar,
+        top_area=context.top_area,
+        filter_bar=context.filter_bar,
+        footer_bar=context.footer_bar,
+        table_view=context.table_view,
+        dialogs=context.dialogs,
+        is_busy=actions.is_busy,
+        refresh_after_restore=actions.refresh_after_restore,
+        refresh_folder=actions.refresh_folder,
+        set_theme_mode=actions.set_theme_mode,
+        clear_manual_targets=actions.clear_manual_targets,
+        clear_column_filters=actions.clear_column_filters,
+        notify=actions.notify,
+        toggle_compare=actions.toggle_compare,
+        sync_preset=actions.sync_preset,
+    )
+
+
+def create_shortcuts_and_columns(
+    context: ShortcutHostContext,
+    actions: ShortcutHostActions,
+    *,
+    initial_shortcuts: dict[str, str],
+    view_override_active: Callable[[], bool],
+) -> tuple[ShortcutsController, ColumnHistoryRecorder]:
+    """단축키 컨트롤러를 만들고 초기 키를 적용한 뒤 열 이력 기록기를 함께 생성"""
+    shortcuts = ShortcutsController(build_shortcut_host(context, actions))
+    shortcuts.apply_shortcuts(initial_shortcuts)
+    column_history = ColumnHistoryRecorder(
+        context.table_view,
+        capture_state=lambda: shortcuts.capture(columns=True),
+        record_change=lambda label, before: shortcuts.record_change(label, before),
+        is_suspended=view_override_active,
+    )
+    return shortcuts, column_history
+
+
+def create_table_display(
+    window: QMainWindow,
+    table_view: VideoTableView,
+    filter_bar: FilterTuningBar,
+    ui_state: UiState,
+    persist: Callable[[], None],
+) -> TableDisplayCoordinator:
+    """표 표시 조율자를 창 생성 시점의 위젯과 상태로 연결"""
+    return attach_table_display(window, table_view, filter_bar, ui_state, persist)
+
+
+@dataclass(frozen=True, slots=True)
+class MenuCommandContext:
+    """메뉴 명령 조립에 쓰는 런타임 협력자와 창 쪽 바인딩 통로"""
+
+    table_view: VideoTableView
+    header_bar: HeaderBar
+    theme_manager: ThemeManager
+    data_cleanup: DataCleanupController
+    preview: PreviewController
+    manual_targets: ManualTargetController
+    frame_compare: FrameCompareController
+    encode: EncodeCoordinator
+    is_busy: Callable[[], bool]
+    set_status_text: Callable[[str], None]
+    get_column_visibility: Callable[[], list[tuple[int, str, bool, bool]]]
+    get_table_display: Callable[[], TableDisplayCoordinator]
+    get_shortcuts: Callable[[], ShortcutsController]
+    get_current_report: Callable[[], SummaryReport | None]
+    refresh_encode_menu: Callable[[], None]
+    open_settings: Callable[..., None]
+    on_select_recent_dir: Callable[[str], None]
+    on_clear_recent_dirs: Callable[[], None]
+    close_window: Callable[[], object]
+    on_show_help: Callable[[], None]
+    on_open_tuner: Callable[[], None]
+    on_refresh_folder: Callable[[], None]
+
+
+def build_menu_bar_callbacks(
+    shared: MainWindowCallbacks,
+    context: MenuCommandContext,
+) -> MenuBarCallbacks:
+    """표 작업 수신자와 창/선택/표시 명령을 메뉴 콜백으로 조립
+
+    - 표 작업은 실행 개수를 상태 문구로 바꾸는 공용 슬롯을 거침
+    - 표시 조율자와 단축키는 메뉴가 만들어진 뒤에 쓰이므로 지연 조회
+    """
+    table_view = context.table_view
+    table_slot = partial(
+        table_command_slot,
+        TableCommandPorts(
+            is_busy=context.is_busy,
+            set_status_text=context.set_status_text,
+            file_notice=table_view.file_notice,
+        ),
+    )
+    display = context.get_table_display
+    callbacks = assemble_menu_bar_callbacks(
+        shared,
+        WindowMenuActions(
+            on_select_recent_dir=context.on_select_recent_dir,
+            on_clear_recent_dirs=context.on_clear_recent_dirs,
+            on_close_window=context.close_window,
+            on_set_theme_mode=context.theme_manager.set_mode,
+            on_show_help=context.on_show_help,
+            on_open_data_cleanup=context.data_cleanup.open_dialog,
+            on_open_tuner=context.on_open_tuner,
+            on_refresh_folder=context.on_refresh_folder,
+            on_open_settings=context.open_settings,
+            on_set_analyze_mode=lambda mode: context.header_bar.split_analyze.set_mode(
+                mode, emit_signal=True
+            ),
+        ),
+        SelectionMenuActions(
+            on_play_selected=table_slot(
+                table_view.play_selected, "선택한 {}개 영상을 재생했습니다."
+            ),
+            on_preview_selected=context.preview.preview_selected,
+            on_open_preview_settings=context.preview.show_settings,
+            on_reveal_selected=table_view.reveal_selected,
+            on_copy_selected_names=table_slot(
+                table_view.copy_selected_names,
+                "선택한 {}개 파일명을 클립보드에 복사했습니다.",
+            ),
+            on_copy_selected_paths=table_slot(
+                table_view.copy_selected_paths,
+                "선택한 {}개 전체 경로를 클립보드에 복사했습니다.",
+                keep_notice=True,
+            ),
+            on_add_selected_exception=table_slot(
+                table_view.add_selected_to_exceptions,
+                "선택한 {}개 항목을 예외 규칙에 추가했습니다.",
+                require_idle=True,
+            ),
+            on_remove_selected_exception=table_slot(
+                table_view.remove_selected_from_exceptions,
+                "선택한 {}개 항목을 예외 규칙에서 제거했습니다.",
+                require_idle=True,
+            ),
+            on_set_manual_target=lambda value: table_view.set_manual_target_for(None, value),
+            on_clear_manual_targets=context.manual_targets.clear,
+            on_set_scale_algorithm=lambda value: context.manual_targets.request_scale_algorithm(
+                table_view.get_selected_evaluations(), value
+            ),
+            get_scale_algorithm_override=scale_override_for,
+            get_selected_evaluations=table_view.get_selected_evaluations,
+            on_compare_selected=context.frame_compare.toggle,
+        ),
+        DisplayMenuActions(
+            on_reset_columns=lambda: display().reset_columns(),
+            on_reset_sort=table_view.reset_table_sort,
+            get_column_visibility=context.get_column_visibility,
+            on_set_column_visible=lambda col, vis: display().set_column_visible(col, vis),
+            on_select_column_preset=lambda key: display().apply_preset(key),
+            on_fit_all_columns=lambda: display().fit_all(),
+            on_set_compact_table=lambda enabled: display().set_compact(enabled),
+            on_reset_column_preset=lambda: display().reset_preset_layout(),
+        ),
+    )
+    shortcuts = context.get_shortcuts
+    callbacks.on_undo = lambda: shortcuts().trigger_undo()
+    callbacks.on_redo = lambda: shortcuts().trigger_redo()
+    callbacks.on_restore_selection = table_slot(
+        table_view.restore_previous_selection,
+        "이전 선택 {}개 영상을 복원했습니다.",
+        require_idle=True,
+    )
+    callbacks.on_redo_selection = table_slot(
+        table_view.redo_selection_restore,
+        "선택 복원을 되돌려 {}개 영상을 선택했습니다.",
+        require_idle=True,
+        zero_status="복원했던 선택을 해제 상태로 되돌렸습니다.",
+    )
+    callbacks.on_open_shortcuts = lambda: context.open_settings(
+        active_tab=SettingsDialog.TAB_SHORTCUTS
+    )
+    context.encode.attach_menu(
+        callbacks,
+        get_report=context.get_current_report,
+        open_settings=lambda: context.open_settings(active_tab=SettingsDialog.TAB_EXECUTION),
+        on_changed=context.refresh_encode_menu,
+        header_bar=context.header_bar,
+    )
+    return callbacks
+

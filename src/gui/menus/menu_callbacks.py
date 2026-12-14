@@ -124,13 +124,20 @@ class DisplayMenuActions:
     on_reset_column_preset: Callable[[], None] | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class TableCommandPorts:
+    """표 명령 슬롯이 쓰는 작업 상태 확인, 상태 문구, 누락 안내 통로"""
+
+    is_busy: Callable[[], bool]
+    set_status_text: Callable[[str], None]
+    file_notice: pyqtBoundSignal
+
+
 def table_command_slot(
+    ports: TableCommandPorts,
     action: Callable[[], int | None],
     status_template: str,
     *,
-    is_busy: Callable[[], bool],
-    set_status_text: Callable[[str], None],
-    file_notice: pyqtBoundSignal,
     require_idle: bool = False,
     zero_status: str = "",
     keep_notice: bool = False,
@@ -142,23 +149,23 @@ def table_command_slot(
     """
 
     def _invoke() -> None:
-        if require_idle and is_busy():
+        if require_idle and ports.is_busy():
             return
         notices: list[str] = []
         if keep_notice:
-            file_notice.connect(notices.append)
+            ports.file_notice.connect(notices.append)
         try:
             count = action()
         finally:
             if keep_notice:
-                file_notice.disconnect(notices.append)
+                ports.file_notice.disconnect(notices.append)
         if count is None:
             return
         if count > 0:
             text = status_template.format(count)
-            set_status_text(f"{text} {notices[-1]}" if notices else text)
+            ports.set_status_text(f"{text} {notices[-1]}" if notices else text)
         elif zero_status:
-            set_status_text(zero_status)
+            ports.set_status_text(zero_status)
 
     return _invoke
 

@@ -21,6 +21,7 @@ from src.core.config import ClassifierConfig
 from src.core.logging_setup import APP_LOGGER_NAME
 from src.core.models import SummaryReport
 from src.gui import main_window as main_window_module
+from src.gui import window_composition as window_composition_module
 from src.gui.controllers.dialog_coordinator import DialogCoordinator
 from src.gui.controllers.encode_coordinator import EncodeCoordinator
 from src.gui.controllers.external_resync import ExternalResyncCoordinator
@@ -536,6 +537,16 @@ class MainWindowLifecycleTraceTests(GuiTestCase):
             )
         )
 
+    def _spy_composition_function(
+        self, stack: ExitStack, name: str, events: list[str], label: str
+    ) -> None:
+        stack.enter_context(
+            mock.patch(
+                f"src.gui.window_composition.{name}",
+                new=_record_calls(events, label, getattr(window_composition_module, name)),
+            )
+        )
+
     @contextlib.contextmanager
     def _theme_disconnect_spy(
         self, window: MainWindow, events: list[str]
@@ -594,7 +605,9 @@ class MainWindowLifecycleTraceTests(GuiTestCase):
                 stack, ShortcutsController, "apply_shortcuts", events, "shortcuts.apply_shortcuts"
             )
             self._spy_module_function(stack, "restore_window_ui_state", events, "layout.restore")
-            self._spy_module_function(stack, "attach_table_display", events, "table_display.attach")
+            self._spy_composition_function(
+                stack, "attach_table_display", events, "table_display.attach"
+            )
             self._spy_module_function(stack, "attach_frame_analysis", events, "frame_analysis.attach")
             self._spy_class_method(
                 stack, PreviewController, "attach_crop_edit", events, "preview.attach_crop_edit"

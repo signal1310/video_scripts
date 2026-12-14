@@ -115,7 +115,7 @@ flowchart TD
 
 | 패키지 | 책임 | 대표 진입점 | 의존 방향 |
 | --- | --- | --- | --- |
-| `gui/` 직속 | `QApplication` 부트스트랩, `MainWindow` 런타임/표와 미리 보기 배선 조립, 열 표시 조율, 테마, `call_later`, Qt 로그/진단 어댑터, 비정상 종료 막대, 무대 배경/건너뜀 규칙 | `__init__.py` (`run_gui`), `main_window.py`, `window_composition.py`, `window_layout.py`, `theme.py`, `constants.py` | `core/*`, `service/` 직속, `gui/*` |
+| `gui/` 직속 | `QApplication` 부트스트랩, `MainWindow` 런타임/호스트와 메뉴 명령과 표 표시 조립, 표와 미리 보기 배선, 열 표시 조율, 테마, `call_later`, Qt 로그/진단 어댑터, 비정상 종료 막대, 무대 배경/건너뜀 규칙 | `__init__.py` (`run_gui`), `main_window.py`, `window_composition.py`, `window_layout.py`, `theme.py`, `constants.py` | `core/*`, `service/` 직속, `gui/*` |
 | `gui/controllers/` | 세션/상태 저장/되돌리기, 시작 복원, `QThread` 분석/재평가/외부 재동기화, 화질 분석/직접 지정/단축키, 인코딩 워커/결과 조작, 전후 비교 라우팅, 대화상자/정리 조율 | `session_controller.py`, `task_runner.py`, `report_evaluator.py`, `frame_analysis_controller.py`, `frame_compare_controller.py`, `encode_coordinator.py`, `encode_controller.py`, `data_cleanup_controller.py` | `core/*`, `service/*`, `gui/*` |
 | `gui/table/` | 28열 모델/스키마/포맷/툴팁/예정 인자 캐시, 검색/자연 정렬/필터/행 묶기 프록시, 열 프리셋/맞춤/좁게 보기/되돌리기, 델리게이트, 우클릭/드래그/복원 | `table_model.py`, `video_table_view.py`, `proxy_model.py`, `table_grouping.py`, `column_presets.py` | `core/*`, `service/encode`, `gui/` 직속, `menus`, `styles`, `widgets` |
 | `gui/menus/` | 메인 메뉴바(`파일`, `편집`, `보기`, `분석`, `인코딩`, `도움말`), 동적 최근 폴더/열 표시, 출력 해상도/크기 조절 방식 지정 메뉴 | `menu_bar.py` (`MainMenuController`), `menu_callbacks.py`, `manual_target_menu.py`, `scale_algorithm_menu.py` | `core/*`, `gui/` 직속, `styles`, `widgets` |

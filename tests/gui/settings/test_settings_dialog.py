@@ -5,10 +5,20 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
+from src.gui.settings.setting_row import SettingRow
+from src.gui.settings.settings_dialog import SettingsDialog
 from src.gui.settings.settings_field_bindings import set_row_value
 from tests._gui_settings_base import GuiSettingsTestCase
 
 BITRATE_KEY = "analysis.bitrate_model.base_target_kbps"
+
+
+def _row(dialog: SettingsDialog, key: str) -> SettingRow:
+    """조립된 설정 행을 위젯 탐색으로 찾음"""
+    for row in dialog.findChildren(SettingRow):
+        if row.key == key:
+            return row
+    raise AssertionError(f"설정 행 없음: {key}")
 
 
 class SettingsChangeLoggingTests(GuiSettingsTestCase):
@@ -21,7 +31,7 @@ class SettingsChangeLoggingTests(GuiSettingsTestCase):
             patch("src.gui.settings.settings_dialog.running_developer_mode", return_value=True),
             self.assertLogs("src.diagnostics", level="DEBUG") as logs,
         ):
-            set_row_value(dialog._rows[BITRATE_KEY], 4100)
+            set_row_value(_row(dialog, BITRATE_KEY), 4100)
         joined = "\n".join(logs.output)
         self.assertIn("bitrate_model.base_target_kbps: 3000 -> 4100", joined)
         self.assertNotIn("display.size_unit", joined)
@@ -33,8 +43,8 @@ class SettingsChangeLoggingTests(GuiSettingsTestCase):
             patch("src.gui.settings.settings_dialog.running_developer_mode", return_value=False),
             self.assertNoLogs("src.diagnostics", level="DEBUG"),
         ):
-            set_row_value(dialog._rows[BITRATE_KEY], 4300)
-            set_row_value(dialog._rows["diagnostics.developer_mode"], True)
+            set_row_value(_row(dialog, BITRATE_KEY), 4300)
+            set_row_value(_row(dialog, "diagnostics.developer_mode"), True)
         self.assertTrue(dialog._cfg.diagnostics.developer_mode)
 
 

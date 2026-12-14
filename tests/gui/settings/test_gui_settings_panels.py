@@ -36,6 +36,14 @@ from tests._sandbox import reset_sandbox_files
 _APP = QApplication.instance() or QApplication([])
 
 
+def _dialog_row(dialog: SettingsDialog, key: str) -> SettingRow:
+    """조립된 설정 행을 위젯 탐색으로 찾음"""
+    for row in dialog.findChildren(SettingRow):
+        if row.key == key:
+            return row
+    raise AssertionError(f"설정 행 없음: {key}")
+
+
 class TestGUISettingsPanels(GuiSettingsTestCase):
     """검증"""
 
@@ -169,7 +177,7 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
         dialog, _root = self._criteria_dialog()
         dialog.criteria_panel.spin_over_ratio.setValue(3.10)
         _APP.processEvents()
-        baseline_row = dialog._rows["analysis.encode.baseline_cq"]
+        baseline_row = _dialog_row(dialog, "analysis.encode.baseline_cq")
         assert isinstance(baseline_row, SettingRow)
         baseline_spin = baseline_row.value_widget
         assert isinstance(baseline_spin, QDoubleSpinBox)
@@ -291,7 +299,7 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
         self.addCleanup(reopened.close)
         self.assertEqual(reopened.tab_widget.currentIndex(), SettingsDialog.TAB_GENERAL)
 
-        hevc_row = dialog._rows["analysis.codec_weights.hevc_vp9"]
+        hevc_row = _dialog_row(dialog, "analysis.codec_weights.hevc_vp9")
         assert isinstance(hevc_row, SettingRow)
         hevc_spin = hevc_row.value_widget
         assert isinstance(hevc_spin, QDoubleSpinBox)
@@ -301,9 +309,9 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
     def test_unfocused_inputs_ignore_wheel_events(self) -> None:
         """포커스가 없는 콤보박스와 실수, 정수 스핀박스는 휠 입력을 무시함을 검증"""
         dlg = self._advanced_dialog()
-        hevc_spin = dlg._rows["analysis.codec_weights.hevc_vp9"].value_widget
-        bitrate_spin = dlg._rows["analysis.bitrate_model.base_target_kbps"].value_widget
-        size_combo = dlg._rows["display.size_unit"].value_widget
+        hevc_spin = _dialog_row(dlg, "analysis.codec_weights.hevc_vp9").value_widget
+        bitrate_spin = _dialog_row(dlg, "analysis.bitrate_model.base_target_kbps").value_widget
+        size_combo = _dialog_row(dlg, "display.size_unit").value_widget
         assert isinstance(hevc_spin, QDoubleSpinBox)
         assert isinstance(bitrate_spin, CustomIntegerSpinBox)
         assert isinstance(size_combo, QComboBox)
@@ -334,7 +342,7 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
     def test_focused_integer_spinbox_accepts_wheel(self) -> None:
         """내부 입력란에 포커스가 있을 때만 정수 스핀박스가 휠 증감을 받아들임을 검증"""
         dlg = self._advanced_dialog()
-        spin = dlg._rows["analysis.bitrate_model.base_target_kbps"].value_widget
+        spin = _dialog_row(dlg, "analysis.bitrate_model.base_target_kbps").value_widget
         assert isinstance(spin, CustomIntegerSpinBox)
         before = spin.value()
         spin.edit.setFocus()
@@ -350,7 +358,7 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
         """기준 코덱 행의 저장, 복원, 기본값 되돌림이 data/config.json에 반영되는지 검증"""
         dlg, _root, state_path = self._isolated_dialog()
         key = "analysis.bitrate_model.base_codec"
-        row = dlg._rows[key]
+        row = _dialog_row(dlg, key)
         combo = row.value_widget
         assert isinstance(combo, QComboBox)
         self.assertEqual(combo.currentData(), "h264")
@@ -371,7 +379,7 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
     def test_row_reset_button_hides_without_shifting_editor(self) -> None:
         """개별 복원 버튼이 숨겨져도 입력 위젯의 x 좌표가 흔들리지 않음을 검증"""
         dlg = self._advanced_dialog()
-        row = dlg._rows["analysis.encode.roundtrip_vmaf_threshold"]
+        row = _dialog_row(dlg, "analysis.encode.roundtrip_vmaf_threshold")
         assert isinstance(row, SettingRow)
         spin = row.value_widget
         assert isinstance(spin, QDoubleSpinBox)
@@ -410,7 +418,7 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
                 self.assertIn("kbps", row_over.lbl_example.text())
 
                 dlg.criteria_panel.spin_over_ratio.setValue(2.00)
-                bitrate_row = dlg._rows["analysis.bitrate_model.base_target_kbps"]
+                bitrate_row = _dialog_row(dlg, "analysis.bitrate_model.base_target_kbps")
                 assert isinstance(bitrate_row, SettingRow)
                 bitrate_spin = bitrate_row.value_widget
                 assert isinstance(bitrate_spin, CustomIntegerSpinBox)
@@ -423,7 +431,7 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
                 assert dlg.criteria_panel.section_advanced is not None
                 dlg.criteria_panel.section_advanced.set_expanded(True)
                 _APP.processEvents()
-                row_kf = dlg._rows["analysis.thresholds.keyframe_1s_increase_rate"]
+                row_kf = _dialog_row(dlg, "analysis.thresholds.keyframe_1s_increase_rate")
                 self.assertTrue(row_kf.lbl_hint.isVisible())
 
                 dlg.chk_show_hints.setChecked(False)
@@ -444,7 +452,7 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
                     reopened.criteria_panel.rows["over_bitrate_ratio"].lbl_hint.isVisible()
                 )
                 self.assertFalse(
-                    reopened._rows["analysis.thresholds.keyframe_1s_increase_rate"].lbl_hint.isVisible()
+                    _dialog_row(reopened, "analysis.thresholds.keyframe_1s_increase_rate").lbl_hint.isVisible()
                 )
 
     def test_settings_dialog_encode_speed_persistence_and_system_detect(self) -> None:

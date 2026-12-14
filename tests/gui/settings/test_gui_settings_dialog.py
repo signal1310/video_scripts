@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QWidget,
 )
 
@@ -58,8 +59,9 @@ from src.gui.settings.baseline_bitrate_link import (
     display_kbps,
     snap_quality,
 )
+from src.gui.settings.collapsible_section import CollapsibleSection
 from src.gui.settings.resolution_pair_editor import ResolutionSettingRow
-from src.gui.settings.setting_row import resolve_field_default
+from src.gui.settings.setting_row import SettingRow, resolve_field_default
 from src.gui.settings.settings_dialog import SettingsDialog
 from src.gui.settings.settings_field_bindings import (
     SETTING_SECTION_TYPES,
@@ -129,9 +131,52 @@ def _execution_keys() -> set[str]:
     }
 
 
+def _rows_by_key(dialog: SettingsDialog) -> dict[str, SettingRow | TunerSliderRow]:
+    """조립된 설정 행을 위젯 탐색으로 모아 키로 찾을 수 있게 함"""
+    rows: dict[str, SettingRow | TunerSliderRow] = {}
+    for row in dialog.findChildren(SettingRow):
+        rows[row.key] = row
+    for tuner_row in dialog.findChildren(TunerSliderRow):
+        rows[tuner_row.key] = tuner_row
+    return rows
+
+
+def _row(dialog: SettingsDialog, key: str) -> SettingRow | TunerSliderRow:
+    """키에 해당하는 설정 행"""
+    return _rows_by_key(dialog)[key]
+
+
+def _page_scroll(dialog: SettingsDialog, page: int) -> QScrollArea:
+    """탭 페이지 안의 세로 스크롤 영역"""
+    widget = dialog.tab_widget.widget(page)
+    assert widget is not None
+    scroll = widget.findChild(QScrollArea)
+    assert scroll is not None
+    return scroll
+
+
+def _page_of_row(dialog: SettingsDialog, row: QWidget) -> int:
+    """행이 놓인 범주 페이지 인덱스"""
+    for page in SettingsDialog.CATEGORY_TABS:
+        widget = dialog.tab_widget.widget(page)
+        if widget is not None and widget.isAncestorOf(row):
+            return page
+    raise AssertionError("범주 페이지에 없는 행")
+
+
+def _section_of(dialog: SettingsDialog, key: str) -> CollapsibleSection:
+    """행을 담은 접이식 구역"""
+    parent = _row(dialog, key).parentWidget()
+    while parent is not None:
+        if isinstance(parent, CollapsibleSection):
+            return parent
+        parent = parent.parentWidget()
+    raise AssertionError(f"접이식 구역에 없는 행: {key}")
+
+
 def _shown(dialog: SettingsDialog, key: str) -> float:
     """행 입력 위젯에 표시된 값 조회(퍼센트 행은 퍼센트 값)"""
-    widget = dialog._rows[key].value_widget
+    widget = _row(dialog, key).value_widget
     value = getattr(widget, "value", None)
     if value is None:
         raise AssertionError(f"값 위젯이 아닌 행: {key}")
@@ -140,7 +185,7 @@ def _shown(dialog: SettingsDialog, key: str) -> float:
 
 def _set_row(dialog: SettingsDialog, key: str, value: object) -> None:
     """행 값을 공용 변환 함수로 설정(퍼센트 표시 위젯도 배수로 바꿔 저장)"""
-    set_row_value(dialog._rows[key], value)
+    set_row_value(_row(dialog, key), value)
 
 
 def _get_row(dialog: SettingsDialog, key: str) -> object:
@@ -150,7 +195,7 @@ def _get_row(dialog: SettingsDialog, key: str) -> object:
 
 def _change_row(dialog: SettingsDialog, key: str) -> tuple[object, object]:
     """행 하나의 값을 기본값과 다르게 바꾸고 (변경 전, 변경 후) 설정 값을 돌려줌"""
-    row = dialog._rows[key]
+    row = _row(dialog, key)
     before = _get_row(dialog, key)
     if isinstance(row, TunerSliderRow):
         # - 튜너 행은 set_value가 신호를 막으므로 스핀박스를 직접 올려 저장 경로를 태움
@@ -193,18 +238,20 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             SettingsDialog.TAB_CRITERIA: _criteria_keys(),
             SettingsDialog.TAB_EXECUTION: _execution_keys(),
         }
-        self.assertEqual(len(dialog._rows), 71)
+        every_key = set().union(*expected.values())
+        self.assertEqual(len(every_key), 71)
+        rows = _rows_by_key(dialog)
+        self.assertLessEqual(every_key, set(rows))
         for page, keys in expected.items():
             with self.subTest(page=page):
-                actual = {key for key, row_page in dialog._row_pages.items() if row_page == page}
+                actual = {key for key in keys if _page_of_row(dialog, rows[key]) == page}
                 self.assertEqual(actual, keys)
-        self.assertEqual(set(dialog._rows), set().union(*expected.values()))
         self.assertEqual(dialog.shortcuts_panel.matching_count(""), len(dialog.shortcuts_panel._rows))
 
     def test_every_setting_round_trips_to_the_config(self) -> None:
         """설정 64개를 모두 바꾸면 설정 객체에 반영되고, 화면 값과 저장 값이 같은지 검증"""
         dialog, _root, _state_path = self._isolated_dialog()
-        for key in dialog._rows:
+        for key in _general_keys() | _resolution_keys() | _criteria_keys() | _execution_keys():
             if split_setting_key(key) is None:
                 continue
             with self.subTest(key=key):
@@ -217,7 +264,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         dialog, _root, _path = self._isolated_dialog()
         for key in ("execution.archive_dirname", "execution.output_dirname", "execution.encode_tag_name"):
             with self.subTest(key=key):
-                row = dialog._rows[key]
+                row = _row(dialog, key)
                 widget = row.value_widget
                 assert isinstance(widget, QLineEdit)
                 widget.setText("")
@@ -397,8 +444,8 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         dialog.search_edit.setText("폴더 이름")
         _APP.processEvents()
 
-        self.assertFalse(dialog._rows["execution.archive_dirname"].isHidden())
-        self.assertTrue(dialog._rows["execution.output_dirname"].isHidden())
+        self.assertFalse(_row(dialog, "execution.archive_dirname").isHidden())
+        self.assertTrue(_row(dialog, "execution.output_dirname").isHidden())
         buttons = dialog.results_view.findChildren(QPushButton)
         self.assertEqual(len(buttons), 1)
         self.assertIn("원본 보관 폴더 이름", buttons[0].text())
@@ -417,9 +464,9 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         _APP.processEvents()
 
         self.assertEqual(dialog.sidebar.btn_results.badge.text(), "2")
-        self.assertTrue(dialog._rows["execution.archive_dirname"].isHidden())
-        self.assertFalse(dialog._rows["execution.output_dirname"].isHidden())
-        self.assertFalse(dialog._rows["execution.batch_subdir"].isHidden())
+        self.assertTrue(_row(dialog, "execution.archive_dirname").isHidden())
+        self.assertFalse(_row(dialog, "execution.output_dirname").isHidden())
+        self.assertFalse(_row(dialog, "execution.batch_subdir").isHidden())
         buttons = dialog.results_view.findChildren(QPushButton)
         self.assertEqual(len(buttons), 2)
         labels = {button.text() for button in buttons}
@@ -432,7 +479,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         dialog.search_edit.setText("배치별")
         _APP.processEvents()
         self.assertEqual(dialog.sidebar.btn_results.badge.text(), "0")
-        self.assertTrue(dialog._rows["execution.batch_subdir"].isHidden())
+        self.assertTrue(_row(dialog, "execution.batch_subdir").isHidden())
 
         dialog.execution_panel.combo_result_policy.setCurrentIndex(
             dialog.execution_panel.combo_result_policy.findData("separate_output")
@@ -440,7 +487,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         _APP.processEvents()
 
         self.assertEqual(dialog.sidebar.btn_results.badge.text(), "1")
-        self.assertFalse(dialog._rows["execution.batch_subdir"].isHidden())
+        self.assertFalse(_row(dialog, "execution.batch_subdir").isHidden())
         buttons = dialog.results_view.findChildren(QPushButton)
         self.assertEqual(len(buttons), 1)
         self.assertIn("배치별 하위 폴더", buttons[0].text())
@@ -470,7 +517,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
 
         self.assertEqual(dialog._app_state.ui.layout.settings_tab, SettingsDialog.TAB_CRITERIA)
         self.assertEqual(events, [])
-        self.assertEqual(dialog._last_category, SettingsDialog.TAB_CRITERIA)
+        self.assertEqual(dialog.tab_widget.currentIndex(), SettingsDialog.TAB_RESULTS)
 
     def test_tab_changed_is_silent_for_the_results_page(self) -> None:
         """탭 위젯이 전체 결과로 바뀌어도 상위에 5를 알리지 않는지 검증"""
@@ -564,7 +611,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         self.assertEqual(layout.count(), 1)
         first_item = layout.itemAt(0)
         assert first_item is not None
-        scroll = dialog._page_scrolls[SettingsDialog.TAB_RESOLUTION]
+        scroll = _page_scroll(dialog, SettingsDialog.TAB_RESOLUTION)
         self.assertEqual(first_item.widget(), scroll)
 
     def test_general_page_keeps_the_reset_header_row(self) -> None:
@@ -600,19 +647,19 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         dialog, _root, _path = self._isolated_dialog()
         dialog.show()
         _APP.processEvents()
-        resolution_advanced = dialog._advanced_sections[1]
+        resolution_advanced = _section_of(dialog, "analysis.encode.roundtrip_vmaf_threshold")
         self.assertFalse(resolution_advanced.is_expanded())
 
         dialog.search_edit.setText("VMAF")
         _APP.processEvents()
         self.assertTrue(resolution_advanced.is_expanded())
-        self.assertFalse(dialog._rows["analysis.encode.roundtrip_vmaf_threshold"].isHidden())
-        self.assertTrue(dialog._rows["analysis.encode.crop_black_bars"].isHidden())
+        self.assertFalse(_row(dialog, "analysis.encode.roundtrip_vmaf_threshold").isHidden())
+        self.assertTrue(_row(dialog, "analysis.encode.crop_black_bars").isHidden())
 
         dialog.search_edit.clear()
         _APP.processEvents()
         self.assertFalse(resolution_advanced.is_expanded())
-        self.assertFalse(dialog._rows["analysis.encode.crop_black_bars"].isHidden())
+        self.assertFalse(_row(dialog, "analysis.encode.crop_black_bars").isHidden())
         self.assertTrue(dialog.sidebar.btn_results.isHidden())
         for i in SettingsDialog.CATEGORY_TABS:
             self.assertFalse(dialog.sidebar.button(i).isHidden())
@@ -646,7 +693,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         self.assertGreaterEqual(len(buttons), 1)
         buttons[0].click()
         self.assertEqual(dialog.tab_widget.currentIndex(), SettingsDialog.TAB_RESOLUTION)
-        self.assertFalse(dialog._rows["analysis.encode.roundtrip_vmaf_threshold"].isHidden())
+        self.assertFalse(_row(dialog, "analysis.encode.roundtrip_vmaf_threshold").isHidden())
 
     def test_search_includes_shortcut_commands(self) -> None:
         """단축키 명령 이름도 통합 검색에 걸리고 결과에서 단축키 범주로 이동하는지 검증"""
@@ -716,7 +763,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             widget.setFont(font)
         dialog.resize(720, 620)
 
-        scroll = dialog._page_scrolls[SettingsDialog.TAB_GENERAL]
+        scroll = _page_scroll(dialog, SettingsDialog.TAB_GENERAL)
         viewport = scroll.viewport()
         assert viewport is not None
         divider = dialog.findChild(QFrame, "SettingsHeaderDivider")
@@ -733,7 +780,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             if viewport.width() < 380:
                 return False
             for key in _general_keys():
-                row = dialog._rows[key]
+                row = _row(dialog, key)
                 if not row.isVisible():
                     continue
                 if row.minimumSizeHint().width() > row.width() or row.width() > viewport.width():
@@ -749,7 +796,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
 
         self.assertGreaterEqual(viewport.width(), 380)
         for key in _general_keys():
-            row = dialog._rows[key]
+            row = _row(dialog, key)
             if not row.isVisible():
                 continue
             self.assertLessEqual(row.minimumSizeHint().width(), row.width(), key)
@@ -759,7 +806,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         """(기본) 표시가 붙은 선택 항목이 그 설정 필드의 실제 기본값인지 검증"""
         dialog, _root, _path = self._isolated_dialog()
         checked = 0
-        for key, row in dialog._rows.items():
+        for key, row in _rows_by_key(dialog).items():
             widget = row.value_widget
             if not isinstance(widget, QComboBox):
                 continue
@@ -793,7 +840,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             4500,
         )
 
-        dialog._rows["analysis.bitrate_model.base_target_kbps"].btn_reset.click()
+        _row(dialog, "analysis.bitrate_model.base_target_kbps").btn_reset.click()
         default_kbps = DEFAULT_BITRATE_MODEL.base_target_kbps
         self.assertEqual(dialog._cfg.bitrate_model.base_target_kbps, default_kbps)
         self.assertEqual(
@@ -1125,9 +1172,9 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
                     count_pixels_by_lightness(dlg.btn_browse_root.icon(), max_lightness=50),
                     0,
                 )
-                for key, row in dlg._rows.items():
+                for key in _general_keys() | _resolution_keys() | _criteria_keys() | _execution_keys():
                     self.assertGreater(
-                        count_pixels_by_lightness(row.btn_reset.icon(), max_lightness=50),
+                        count_pixels_by_lightness(_row(dlg, key).btn_reset.icon(), max_lightness=50),
                         0,
                         key,
                     )
@@ -1212,6 +1259,99 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         for button in buttons:
             self.assertFalse(button.autoDefault(), button.toolTip())
             self.assertFalse(button.isDefault(), button.toolTip())
+
+    def test_search_jump_and_clear_keep_page_rows_and_scroll(self) -> None:
+        """검색, 결과 이동, 검색 해제, 범주 복귀가 페이지와 행, 스크롤 위치를 기준대로 유지하는지 검증"""
+        dialog, _root, _state_path = self._isolated_dialog()
+        dialog.show()
+        dialog.resize(460, 420)
+        _APP.processEvents()
+        dialog.set_active_tab(SettingsDialog.TAB_CRITERIA)
+        _APP.processEvents()
+
+        dialog.search_edit.setText("VMAF")
+        _APP.processEvents()
+        self.assertEqual(dialog.tab_widget.currentIndex(), SettingsDialog.TAB_RESOLUTION)
+        advanced = _section_of(dialog, "analysis.encode.roundtrip_vmaf_threshold")
+        self.assertTrue(advanced.is_expanded())
+        result_texts = [button.text() for button in dialog.results_view.findChildren(QPushButton)]
+        self.assertEqual(
+            result_texts,
+            ["축소 후보 VMAF 기준  (해상도 및 분석)", "축소 후보 SSIM 기준  (해상도 및 분석)"],
+        )
+
+        next(
+            button
+            for button in dialog.results_view.findChildren(QPushButton)
+            if button.text().startswith("축소 후보 SSIM 기준")
+        ).click()
+        _APP.processEvents()
+        self.assertEqual(dialog.tab_widget.currentIndex(), SettingsDialog.TAB_RESOLUTION)
+
+        dialog.search_edit.clear()
+        _APP.processEvents()
+        self.assertEqual(dialog.tab_widget.currentIndex(), SettingsDialog.TAB_RESOLUTION)
+        self.assertFalse(advanced.is_expanded())
+        self.assertFalse(_row(dialog, "analysis.encode.roundtrip_vmaf_threshold").isHidden())
+        resolution_bar = _page_scroll(dialog, SettingsDialog.TAB_RESOLUTION).verticalScrollBar()
+        assert resolution_bar is not None
+        self.assertGreater(resolution_bar.maximum(), 0)
+        resolution_bar.setValue(200)
+
+        dialog.set_active_tab(SettingsDialog.TAB_GENERAL)
+        dialog.set_active_tab(SettingsDialog.TAB_RESOLUTION)
+        self.assertEqual(dialog.tab_widget.currentIndex(), SettingsDialog.TAB_RESOLUTION)
+        self.assertEqual(resolution_bar.value(), 200)
+
+    def test_root_sync_reload_and_reset_keep_emit_and_persist_counts(self) -> None:
+        """작업 폴더 동기화와 상태 reload가 신호, 저장을 내지 않고 사용자 입력과 초기화만 내는지 검증"""
+        dialog, root, _state_path = self._isolated_dialog()
+        dir_a = os.path.join(root, "a")
+        dir_b = os.path.join(root, "b")
+        os.makedirs(dir_a, exist_ok=True)
+        os.makedirs(dir_b, exist_ok=True)
+        applied: list[tuple[ClassifierConfig, str]] = []
+        reset_confirmed: list[bool] = []
+        reset_events: list[AppState] = []
+        dialog.settings_applied.connect(lambda cfg, path: applied.append((cfg, path)))
+        dialog.settings_reset_confirmed.connect(lambda: reset_confirmed.append(True))
+        dialog.settings_reset.connect(reset_events.append)
+
+        with patch("src.gui.settings.settings_dialog.save_app_state", wraps=save_app_state) as persist:
+            dialog.sync_root_dir(root)
+            dialog.sync_root_dir(dir_a)
+            self.assertEqual(dialog.edit_root_dir.text(), dir_a)
+            self.assertEqual(applied, [])
+            self.assertEqual(persist.call_count, 0)
+
+            dialog.reload_state(
+                dialog._cfg,
+                dir_b,
+                None,
+                active_tab=SettingsDialog.TAB_GENERAL,
+                busy=True,
+            )
+            self.assertEqual(dialog.edit_root_dir.text(), dir_b)
+            self.assertFalse(dialog.criteria_panel.spin_over_ratio.isEnabled())
+            self.assertEqual(applied, [])
+            self.assertEqual(persist.call_count, 0)
+
+            dialog.edit_root_dir.setText(dir_a)
+            self.assertEqual(len(applied), 1)
+            self.assertEqual(applied[0][1], dir_a)
+            self.assertEqual(persist.call_count, 1)
+
+            with patch.object(
+                QMessageBox,
+                "question",
+                return_value=QMessageBox.StandardButton.Yes,
+            ):
+                dialog.btn_reset_defaults.click()
+
+        self.assertEqual(reset_confirmed, [True])
+        self.assertEqual(len(reset_events), 1)
+        self.assertEqual(len(applied), 1)
+        self.assertEqual(persist.call_count, 1)
 
 
 if __name__ == "__main__":

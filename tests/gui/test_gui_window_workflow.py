@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from PyQt6.QtCore import QMimeData, QPointF, Qt, QUrl
 from PyQt6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent, QKeyEvent
-from PyQt6.QtWidgets import QApplication, QHeaderView, QLabel, QMessageBox
+from PyQt6.QtWidgets import QApplication, QHeaderView, QLabel, QMessageBox, QScrollArea
 
 from src.core.encode_concurrency import AUTO_JOBS_CPU, AUTO_JOBS_HARDWARE
 from src.core.models import MB_PER_GB
@@ -23,6 +23,8 @@ from src.gui.dialogs.exception_rules_dialog import ExceptionRulesDialog
 from src.gui.dialogs.exporters import export_table_to_csv
 from src.gui.main_window import MainWindow
 from src.gui.preview.preview_controller import PreviewController
+from src.gui.settings.collapsible_section import CollapsibleSection
+from src.gui.settings.setting_row import SettingRow
 from src.gui.settings.settings_dialog import SettingsDialog
 from src.gui.table.column_filters import ColumnFilterRule
 from src.gui.table.table_model import VideoTableModel
@@ -153,12 +155,19 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
             assert dlg is not None
             self.assertTrue(dlg.isVisible())
             self.assertEqual(dlg.windowModality(), Qt.WindowModality.NonModal)
-            general_scroll = dlg._page_scrolls[dlg.TAB_GENERAL]
+            general_page = dlg.tab_widget.widget(dlg.TAB_GENERAL)
+            assert general_page is not None
+            general_scroll = general_page.findChild(QScrollArea)
+            assert general_scroll is not None
             self.assertEqual(
                 general_scroll.horizontalScrollBarPolicy(),
                 Qt.ScrollBarPolicy.ScrollBarAlwaysOff,
             )
-            general_advanced = dlg._advanced_sections[0]
+            general_advanced = next(
+                section
+                for section in general_page.findChildren(CollapsibleSection)
+                if section.lbl_title.text() == "고급 설정"
+            )
             self.assertFalse(general_advanced.is_expanded())
             self.assertFalse(general_advanced.content_widget.isVisible())
             general_advanced.toggle()
@@ -1151,7 +1160,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
                     )
 
                     # 3. 설정 창 기본값 복원(빈 경로) -> 메인 창 작업 폴더도 즉시 비워짐
-                    dlg._rows["root_dir"].btn_reset.click()
+                    next(row for row in dlg.findChildren(SettingRow) if row.key == "root_dir").btn_reset.click()
                     _APP.processEvents()
                     self.assertEqual(mw.header_bar.path_edit.text(), "")
                     self.assertIsNone(mw.classifier)

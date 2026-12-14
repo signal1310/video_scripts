@@ -133,20 +133,12 @@ class TestStartupRestoreWindow(GuiTestCase):
         data_dir = os.path.join(self._tmp.name, "data")
         os.makedirs(data_dir)
         isolate_app_state(self, self._tmp.name)
-        # - 분류 세션, 작업 태스크, 창 복원이 같은 저장소 인스턴스를 쓰도록 주입해 정리 때 연결을 닫음
+        # - 격리된 data 폴더를 기본 DB 경로로 쓰므로 세션과 창이 실제 열 때 같은 파일을 연다
         self.store = AnalysisStore(os.path.join(data_dir, "video_cache.sqlite3"))
         self.addCleanup(self.store.close)
         marker = patch("src.service.analyzed_dirs.get_data_dir", return_value=data_dir)
         marker.start()
         self.addCleanup(marker.stop)
-        for target in (
-            "tests._session_helpers.open_default_store",
-            "src.gui.controllers.session_controller.open_default_store",
-            "src.gui.controllers.restore_resolver.open_default_store",
-        ):
-            shared = patch(target, return_value=self.store)
-            shared.start()
-            self.addCleanup(shared.stop)
 
     def _seed_store(self, paths: list[str]) -> None:
         for path in paths:

@@ -763,6 +763,51 @@ class MainWindowLifecycleTraceTests(GuiTestCase):
         self.assertFalse(window.isVisible())
         self.assertEqual(window._app_state.ui.layout.table_left_scroll, 35)
 
+    def test_submit_after_close_does_not_touch_the_progress_widgets(self) -> None:
+        """창을 닫은 뒤 늦게 들어온 재평가 요청이 위젯을 켜지 않고 on_done만 부르는지 검증"""
+        self._isolated_root()
+        window = MainWindow()
+        self.addCleanup(window.close)
+        window.show()
+        QApplication.processEvents()
+        window.close()
+        classifier = mock.Mock()
+        classifier.cached_report_job.return_value = lambda: make_report([])
+        applied: list[SummaryReport] = []
+        done: list[bool] = []
+
+        with mock.patch.object(window._session, "classifier", classifier):
+            progress = window._session.submit_cached_reevaluation(
+                window._evaluator,
+                applied.append,
+                lambda: done.append(True),
+                dashboard=window.dashboard,
+                footer_bar=window.footer_bar,
+            )
+
+        self.assertIsNone(progress)
+        self.assertEqual(done, [True])
+        self.assertEqual(applied, [])
+        self.assertFalse(window.dashboard.card_files.reevaluating)
+        self.assertEqual(window.footer_bar.lbl_status.text(), "")
+        classifier.cached_report_job.assert_not_called()
+
+    def test_second_accepted_close_does_not_repeat_shutdown_steps(self) -> None:
+        """승인 뒤 다시 close를 불러도 종료 단계를 한 번만 실행하는지 검증"""
+        self._isolated_root()
+        window = MainWindow()
+        self.addCleanup(window.close)
+        window.show()
+        QApplication.processEvents()
+        events: list[str] = []
+        with ExitStack() as stack:
+            self._spy_shutdown(stack, window, events)
+            with self._theme_disconnect_spy(window, events):
+                window.close()
+                window.close()
+        self.assertEqual(events, list(_SHUTDOWN_EVENTS))
+        self.assertFalse(window.isVisible())
+
     def test_reopened_window_reacts_to_theme_and_log_once(self) -> None:
         """앞 창을 닫은 뒤 새 창이 로그와 테마 변경에 한 번씩만 반응하는지 검증"""
         self._isolated_root()

@@ -1061,7 +1061,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
             with (
                 patch("src.core.settings.app_state.get_state_path", return_value=dummy_state),
                 patch("src.core.paths.get_rootdir_path", return_value=dummy_root),
-                patch("src.gui.controllers.session_controller.QMessageBox.warning") as mock_warn,
+                patch.object(QMessageBox, "warning") as mock_warn,
             ):
                 mw = MainWindow()
                 try:

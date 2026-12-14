@@ -474,14 +474,6 @@ class TestStartupTopRestoreWindow(GuiTestCase):
         marker = patch("src.service.analyzed_dirs.get_data_dir", return_value=data_dir)
         marker.start()
         self.addCleanup(marker.stop)
-        for target in (
-            "tests._session_helpers.open_default_store",
-            "src.gui.controllers.session_controller.open_default_store",
-            "src.gui.controllers.restore_resolver.open_default_store",
-        ):
-            shared = patch(target, return_value=self.store)
-            shared.start()
-            self.addCleanup(shared.stop)
 
     def _write_videos(self, names: list[str]) -> list[VideoEvaluation]:
         """이름 목록으로 최소 크기 파일을 만들고 그 평가 결과 목록을 반환"""

@@ -1,10 +1,10 @@
 # 모듈 건강 및 확장 기반 정비
 
-> **상태 `hold`** | 대청소(`codebase-cleanup`) 완료 뒤 `encode-history` 전에 착수하는 동작 불변 진단 리포트, 잔여 허브/복잡도 해소, TODO 확장 축 OCP 경계 정비 계획 | 1판 (2026-12-14)
+> **상태 `hold`** | 대청소(`codebase-cleanup`)와 정책 기준화(`policy-and-lifecycle`) 완료 뒤 `encode-history` 전에 착수하는 동작 불변 진단 리포트, 잔여 허브/복잡도 해소, TODO 확장 축 OCP 경계 정비 계획 | 2판 (2026-12-15)
 
 | 항목 | 내용 |
 |---|---|
-| 위치 | `docs/plans/module-health-and-extensibility/PLAN.md` (선행 계획: `docs/plans/codebase-cleanup/PLAN.md`, 후속 계획: `docs/plans/encode-history/PLAN.md`, 관련 계획: `docs/plans/encode-eta-accuracy/PLAN.md`, `TODO.md`) |
+| 위치 | `docs/plans/module-health-and-extensibility/PLAN.md` (선행 계획: `docs/plans/codebase-cleanup/PLAN.md`, `docs/plans/policy-and-lifecycle/PLAN.md`, 후속 계획: `docs/plans/encode-history/PLAN.md`, 관련 계획: `docs/plans/encode-eta-accuracy/PLAN.md`, `TODO.md`) |
 | 문서 위치(`TEMPLATE.md` 뼈대) | 규칙 절 0절, 승인 표 2.1절, 단계표 6.1절, 진행 기록 8절 |
 | 표기 | `확인`은 `c41154e` 기준 코드, AST, Ruff 실측 사실. `미확인`은 각 단계 설계 시 확정할 사항 |
 | 개정 | 판 변경 내용은 문서 끝 "부록. 개정 이력" |
@@ -19,14 +19,14 @@
 |---|---|
 | **무엇을** | 정기 리뷰용 모듈 건강 리포트와 감사 체크(`0-1`~`0-2`), `EncodeCoordinator` 분리, 예외 규칙 AST 핸들러 테이블화, 잔여 고복잡도 함수/실제 파편/디미터 체인 정리(`1-1`~`1-4`), `EncodePlan`/`ffmpeg_command`/`encode_gate` 확장 경계 및 `EncodeState`/`batch_subdir_for` 안전장치 정비(`2-1`~`2-2`) |
 | **왜** | `EncodeCoordinator`(742줄, `src` 임포트 42개 1위, 필드 32개)와 `encode_plan`/`ffmpeg_command`/`encode_gate`의 고정 분기가 앞으로 진행할 `encode-history`와 `TODO.md` 1.2절(예외 규칙 문법 확장), 2절(비절약 인코딩 8종)의 핵심 병목이자 수정 집중 지점이기 때문 |
-| **지금 어디** | `codebase-cleanup`(`4-1a`~`4-3b`, `4-5a`~`4-5d`, `X1-b-D6`) 완료 대기(`hold`) |
-| **다음 한 걸음** | `codebase-cleanup`이 `done/`으로 이동한 직후 `0-1`부터 순차 착수 |
+| **지금 어디** | `codebase-cleanup` 마감 및 `policy-and-lifecycle` 완료 대기(`hold`) |
+| **다음 한 걸음** | `policy-and-lifecycle` 완료 직후 `0-1`부터 순차 착수 |
 
 **단계 로드맵**
 
 | 묶음 | 단계 | 얻는 효과 | 조건 |
 |---|---|---|---|
-| **0단계** 진단, 감사 체계 | `0-1`~`0-2` | 정기 리뷰 시 OOP 결합도, Git 핫스팟, `tests/` 비공개 접근 추세를 자동 가시화하고 `4-5a`~`4-5d` 이후 기준선을 확정 | `codebase-cleanup` 완료 |
+| **0단계** 진단, 감사 체계 | `0-1`~`0-2` | 정기 리뷰 시 OOP 결합도, Git 핫스팟, `tests/` 비공개 접근 추세를 자동 가시화하고 `4-5a`~`4-5d` 이후 기준선을 확정 | `codebase-cleanup`, `policy-and-lifecycle` 완료 |
 | **1단계** 잔여 허브, 복잡도, 파편 정리 | `1-1`~`1-4` | `EncodeCoordinator` 결합도 해소, 예외 규칙 AST 테이블화, 고복잡도 상위 함수와 확인된 파편 2건/디미터 1위 정리(동작 불변) | 0단계 완료 |
 | **2단계** TODO 확장 축 OCP 경계 준비 | `2-1`~`2-2` | 비절약 인코딩 8종과 하위 폴더 이름 지정이 기존 코어를 뜯어고치지 않고 얹힐 최소 경계와 `EncodeState` 완전성 검사 확보(동작 불변) | 1단계 완료 |
 
@@ -181,11 +181,11 @@
 ### 6.1 단계표
 
 - 상태 값: `미착수`, `진행`, `병합`, `보류`
-- 선행 계획: `codebase-cleanup`(`4-1a`~`4-3b`, `4-5a`~`4-5d`, `X1-b-D6`) 완료 후 착수.
+- 선행 계획: `codebase-cleanup` 마감 및 `policy-and-lifecycle` 완료 후 착수.
 
 | 단계 | 내용 | 주체 | 상태 | 선행 | 근거 | 모델 | 기대 효과 |
 |---|---|---|---|---|---|---|---|
-| `0-1` | `scripts/report_module_health.py` 신설(OOP 결합도, 핫스팟, 디미터, `tests/` 비공개 접근 리포트) 및 `periodic-review` 스킬 연동 | 워커 + 검토(스킬 동기화) | `미착수` | `codebase-cleanup` 완료 | 4.1절 1항, M1, M2 | Sonnet | 정기 리뷰 시 구조 부채 집중 지점 자동 파악 |
+| `0-1` | `scripts/report_module_health.py` 신설(OOP 결합도, 핫스팟, 디미터, `tests/` 비공개 접근 리포트) 및 `periodic-review` 스킬 연동 | 워커 + 검토(스킬 동기화) | `미착수` | `policy-and-lifecycle` 완료 | 4.1절 1항, M1, M2 | Sonnet | 정기 리뷰 시 구조 부채 집중 지점 자동 파악 |
 | `0-2` | `REVIEW.md` 7.2절 테스트 비공개 접근 감사 체크 추가 + `report_module_health.py` 초기 기준선 및 `C901 = 15` 실측 | 검토 | `미착수` | `0-1` | 4.1절 2항, M4 | Sonnet/Opus | `1-1`~`1-4` 브리프 입력 기준선 확정 |
 | `1-1` | `EncodeCoordinator` 특성화 테스트 고정 및 협력 객체 분리(OOP 지표 감축) | 워커 | `미착수` | `0-2` | 4.2절 1항, M3 | Opus 설계 + Sonnet | `Ce=42` 최대 Fan-Out 허브 해소 |
 | `1-2` | `exception_rules.py` AST 노드별 검증/평가 핸들러 테이블화 및 파생 속성 경계 분리 | 워커 | `미착수` | `0-2` | 4.2절 2항 | Sonnet | AST 복잡도 해소 및 문법 확장 OCP 기반 확보 |
@@ -196,10 +196,10 @@
 
 ### 6.2 다음 순서
 
-1. `codebase-cleanup`의 잔여 단계(`4-1a`~`4-3b`, `4-5a`~`4-5d`, `X1-b-D6`)를 완료해 `done/`으로 이동한 뒤, 이 계획의 상태를 `hold`에서 `ready`로 전환한다.
+1. `codebase-cleanup` 마감과 `policy-and-lifecycle` 완료 뒤, 이 계획의 상태를 `hold`에서 `ready`로 전환한다.
 2. `0-1`, `0-2`로 진단 리포트와 감사 체크를 세우고 최신 기준선을 측정한다.
 3. `1-1`~`1-4`를 완료해 잔여 허브와 복잡도, 파편을 정리한다(`1-1`과 `1-2`/`1-4`는 범위가 겹치지 않으면 병렬 또는 순차 진행).
-4. `2-1`, `2-2`를 완료해 확장 경계를 연 뒤, 정기 통합 리뷰(`REVIEW.md` 8절) 1회를 마치고 `done/`으로 마감한다.
+4. `2-1`, `2-2`를 완료해 확장 경계를 연 뒤, 정기 통합 리뷰(`REVIEW.md` 8절) 1회를 마치고 `plan-close` 절차로 마감한다.
 5. 이후 `docs/plans/INDEX.md` 순서에 따라 `encode-history` 1단계 및 `2-0` 조사(또는 필요 시 `TODO.md` 6.5절 인메모리 캐시 개편)에 착수한다.
 
 ---
@@ -226,3 +226,4 @@
 | 판 | 날짜 | 변경 내용 |
 |---|---|---|
 | 1판 | 2026-12-14 | 최초 작성 (`c41154e` 실측 및 `codebase-cleanup` D10~D12 역할 분담 반영) |
+| 2판 | 2026-12-15 | 선행 계획 `policy-and-lifecycle` 신설 반영 및 순서 조정(2번 -> 3번) |

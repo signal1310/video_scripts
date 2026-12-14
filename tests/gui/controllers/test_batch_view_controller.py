@@ -228,6 +228,22 @@ class BatchViewCoordinatorTests(GuiTestCase):
         self.assertTrue(self.window.proxy_model.chip_filter_active)
         self.assertTrue(self.window.filter_bar.is_compact())
 
+    def test_restore_leaves_chip_off_when_its_target_disappeared(self) -> None:
+        """임시 보기 동안 칩 대상이 0이 되면 복원해도 칩과 프록시가 함께 꺼진 채로 남는지 검증"""
+        self._prepare_ordinary_view()
+        self.window.filter_bar.set_review_flagged_count(1)
+        self.window.filter_bar.btn_review_filter.setChecked(True)
+        self.assertTrue(self.window.proxy_model.chip_filter_active)
+        self.coordinator.show(self.book)
+        self.assertFalse(self.window.filter_bar.review_filter_enabled)
+
+        # - 배치 보기 중 대상 수가 사라짐
+        self.window.filter_bar.set_review_flagged_count(0)
+        self.coordinator.restore()
+
+        self.assertFalse(self.window.filter_bar.review_filter_enabled)
+        self.assertFalse(self.window.proxy_model.chip_filter_active)
+
     def test_new_batch_reapplies_the_scope_and_keeps_the_snapshot(self) -> None:
         """같은 배치 저장소에 새 배치가 들어오면 범위만 새 경로로 다시 맞추는지 검증"""
         self._prepare_ordinary_view()

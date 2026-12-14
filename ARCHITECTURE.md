@@ -105,7 +105,7 @@ flowchart TD
 
 | 패키지 | 책임 | 대표 진입점 | 의존 방향 |
 | --- | --- | --- | --- |
-| `service/` 직속 | 분류 세션, 폴더 캐시(`TableCache`), 4단계 프로빙, 영구 분석 SQLite 저장소, 내용 키 지정 이관/백업, 데이터 정리 | `session.py`, `classifier_service.py`, `analysis_store.py`, `analysis_probe.py`, `data_cleanup_service.py` | `core/*`, `service/encode`, `service/frame_analysis` |
+| `service/` 직속 | 분류 세션, 폴더 캐시(`TableCache`), 4단계 프로빙, 영구 분석 SQLite 저장소, 내용 키 지정 이관/백업, 데이터 정리 | `session.py`, `classifier_service.py`, `analysis_store.py`, `analysis_connection.py`, `analysis_probe.py`, `data_cleanup_service.py` | `core/*`, `service/encode`, `service/frame_analysis` |
 | `service/frame_analysis/` | 화질 분석 배치(spawn 풀)와 캐시 재사용 판정, 화질 결과 SQLite 저장소와 스키마, 전후 비교 디코더와 프레임 추출 실행 | `frame_analysis_service.py`, `frame_analysis_store.py`, `frame_analysis_schema.py`, `frame_compare_service.py`, `frame_compare_decoder.py` | `core/*`, `service/` 직속, `service/encode` |
 | `service/encode/` | 배치/항목/진행 시계열/완료 지문 이력, 이어서 인코딩, 정밀 결정 실행과 결과 캐시/크기 예측/자동 품질 단계, 배치 제어와 항목 실행, 사후 게이트와 비파괴 배치/교체 대기 재시도, 동시 실행/일시중지/조기 중단/경로 예약/태그 입출력, 예정 명령, 임시 파일 정리 | `encode_service.py` (`EncodeRunner`), `encode_batch_control.py`, `encode_item_execution.py`, `encode_gate_placement.py`, `encode_history.py`, `encode_output_history.py`, `encode_quality_stage.py`, `encode_precise_tune.py`, `sample_probe_measurement.py`, `encode_placement.py`, `encode_preview.py`, `sample_tuner_service.py` | `core/*`, `service/` 직속 |
 
@@ -226,7 +226,7 @@ sequenceDiagram
 | --- | --- | --- |
 | `data/config.json` | 코어 설정 69개(`ClassifierConfig`)와 UI 상태(`UiState`) JSONC | [app_state.py](src/core/settings/app_state.py), [state_codec.py](src/core/settings/state_codec.py) |
 | `data/rootdir.txt` | 작업 비디오 폴더 목록(다중 경로) | [paths.py](src/core/paths.py) |
-| `data/video_cache.sqlite3` | 프로빙/지정/화질/정밀 결정/인코딩 18개 테이블 DB | [analysis_store.py](src/service/analysis_store.py), [frame_analysis_store.py](src/service/frame_analysis/frame_analysis_store.py), [encode_history.py](src/service/encode/encode_history.py) |
+| `data/video_cache.sqlite3` | 프로빙/지정/화질/정밀 결정/인코딩 18개 테이블 DB | [analysis_store.py](src/service/analysis_store.py), [analysis_connection.py](src/service/analysis_connection.py), [frame_analysis_store.py](src/service/frame_analysis/frame_analysis_store.py), [encode_history.py](src/service/encode/encode_history.py) |
 | `data/analyzed_dirs.json` | 분석 완료 폴더의 볼륨/상대 경로/하위 폴더 기록 | [analyzed_dirs.py](src/service/analyzed_dirs.py) |
 | `data/analysis_timing.json` | 모드별 항목당 소요 최근 10회 이력(예상 분석 시간 추정) | [analysis_timing.py](src/service/analysis_timing.py) |
 | `data/logs/` | `app.log`, `dev.log`, `encode_trace.log`, `breadcrumbs.log`, 세션/네이티브 로그, `crash_*`, `diagnostic_*.zip` | [logging_setup.py](src/core/logging_setup.py), [paths.py](src/core/diagnostics/paths.py), [dev_report.py](src/core/diagnostics/dev_report.py) |

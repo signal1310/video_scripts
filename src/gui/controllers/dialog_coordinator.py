@@ -1,13 +1,16 @@
 """비모달 환경설정, 작업 기록 창 수명주기와 로그 버퍼 조율 모듈"""
 
+import os
 from collections.abc import Callable, Mapping
 from functools import partial
 
-from PyQt6.QtCore import QAbstractItemModel, QPoint, QRect, Qt
+from PyQt6.QtCore import QAbstractItemModel, QPoint, QRect, Qt, QUrl
+from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox, QWidget
 
 from src.core.config import ClassifierConfig, SavingsConfig, ThresholdsConfig
 from src.core.diagnostics.events import ACTION_OPEN, CATEGORY_SETTINGS, describe_task
+from src.core.logging_setup import default_log_file_path
 from src.core.models import VideoProps
 from src.core.settings.app_state import AppState
 from src.core.settings.ui_state import UiState
@@ -16,7 +19,6 @@ from src.gui.diagnostics_qt import create_diagnostic_report, note_event, open_di
 from src.gui.dialogs.exception_rules_dialog import POPOVER_WIDTH_PX, ExceptionRulesDialog
 from src.gui.dialogs.log_dialog import LogDialog, LogTab
 from src.gui.help.help_dialog import HelpDialog
-from src.gui.log_file import open_log_file
 from src.gui.settings.settings_dialog import SettingsDialog
 from src.gui.settings.settings_scroll_memory import SettingsScrollMemory
 from src.gui.table.table_model import VideoTableModel
@@ -24,6 +26,24 @@ from src.gui.widgets.header_bar import HeaderBar
 
 # - 예외 규칙 팝오버를 헤더 바 버튼 아래에 살짝 띄우는 간격
 EXCEPTION_POPOVER_GAP_PX: int = 3
+
+
+def open_log_file(parent: QWidget | None) -> None:
+    """애플리케이션 로그 파일을 기본 프로그램으로 열고, 파일이 없거나 열 수 없으면 안내"""
+    path = default_log_file_path()
+    if not os.path.isfile(path):
+        QMessageBox.information(
+            parent,
+            "로그 파일 열기",
+            "아직 저장된 로그 파일이 없습니다.\n\n안내: 작업을 한 번 실행하면 로그 파일이 만들어집니다.",
+        )
+        return
+    if not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
+        QMessageBox.warning(
+            parent,
+            "로그 파일 열기",
+            "로그 파일을 열지 못했습니다.\n\n안내: 기본으로 연결된 텍스트 편집기가 있는지 확인해 주세요.",
+        )
 
 
 class DialogCoordinator:

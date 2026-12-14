@@ -29,7 +29,6 @@ from src.core.settings.shortcuts import resolve_shortcuts
 from src.core.settings.undo_history import UndoableSnapshot
 from src.core.workspace_paths import format_root_dirs, parse_root_dirs, primary_root_dir
 from src.gui.constants import WINDOW_DEFAULT_HEIGHT, WINDOW_DEFAULT_WIDTH, browse_directory, call_later
-from src.gui.controllers.chip_filter_sync import attach_chip_filters
 from src.gui.controllers.data_cleanup_controller import DataCleanupController
 from src.gui.controllers.dialog_coordinator import DialogCoordinator
 from src.gui.controllers.encode_coordinator import EncodeCoordinator
@@ -77,6 +76,7 @@ from src.gui.table.table_context_menu import set_busy_provider, set_scale_algori
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.table_tooltips import scale_override_for, set_scale_override_provider
 from src.gui.theme import ThemeManager
+from src.gui.window_composition import connect_preview_info_refresh, connect_table_filters
 from src.gui.window_layout import (
     MainWindowCallbacks,
     attach_table_display,
@@ -170,11 +170,15 @@ class MainWindow(QMainWindow):
             self.apply_filters_to_classifier, self._re_evaluate_async,
         )
         self.manual_targets = ManualTargetController(self._build_manual_target_host())
-        self.filter_bar.clear_column_filters_requested.connect(self.proxy_model.clear_all_column_filters)
         # - 여백 확인 필요, 구간별 여백 차이 칩은 열 필터와 별개로 프록시의 보기 필터를 켜고 끔
-        attach_chip_filters(self, self._refresh_filter_summary)
-        self.proxy_model.column_filters_changed.connect(self._on_column_filters_updated)
-        self.proxy_model.sort_keys_changed.connect(lambda: self._session.sync_sort_keys(self.proxy_model))
+        connect_table_filters(
+            self.filter_bar,
+            self.proxy_model,
+            self.table_model,
+            refresh_summary=self._refresh_filter_summary,
+            on_column_filters_changed=self._on_column_filters_updated,
+            sync_sort_keys=lambda: self._session.sync_sort_keys(self.proxy_model),
+        )
 
         self._preview = PreviewController(
             self,
@@ -213,11 +217,11 @@ class MainWindow(QMainWindow):
         self.footer_bar.encode_window_requested.connect(self._encode.open_progress_window)
         self.table_view.current_video_changed.connect(self._preview.on_table_current_changed)
         # - 정보 표시가 표 값을 그대로 보여 주므로 선택 수, 평가 결과, 임시 출력 해상도, 표시 설정이 바뀌면 다시 읽음
-        self.table_view.selection_changed.connect(lambda _count: self._preview.refresh_video_info())
-        self.table_view.table_model.modelReset.connect(self._preview.refresh_video_info)
-        self.table_view.table_model.dataChanged.connect(
-            lambda _top, _bottom, _roles=None: self._preview.refresh_video_info())
-        self.table_view.table_model.config_changed.connect(self._preview.refresh_video_info)
+        connect_preview_info_refresh(
+            self.table_view,
+            self.table_model,
+            self._preview,
+        )
         self.menu = MainMenuController(self, self._build_menu_callbacks(win_cb))
         self.table_view.selection_history_changed.connect(self.menu.update_selection_history_state)
         self.shortcuts = ShortcutsController(self._build_shortcut_host())

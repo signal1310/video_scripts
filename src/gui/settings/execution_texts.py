@@ -8,6 +8,8 @@ from src.core.config import (
     CONCURRENT_JOBS_MAX,
     CONTAINER_POLICY_KEEP,
     CONTAINER_POLICY_MP4,
+    DEFAULT_ARCHIVE_DIRNAME,
+    DEFAULT_OUTPUT_DIRNAME,
     NAME_CONFLICT_NUMBER,
     NAME_CONFLICT_OVERWRITE,
     NAME_CONFLICT_SKIP,
@@ -17,7 +19,13 @@ from src.core.config import (
 )
 from src.core.encode.ffmpeg_capability import MIN_FFMPEG_VERSION
 from src.core.encode_concurrency import AUTO_JOBS_CPU, AUTO_JOBS_HARDWARE
-from src.core.encode_tag import ENCODE_TAG_MODE_HIDDEN, ENCODE_TAG_MODE_OFF, ENCODE_TAG_MODE_VISIBLE
+from src.core.encode_tag import (
+    DEFAULT_ENCODE_TAG_NAME,
+    ENCODE_TAG_MODE_HIDDEN,
+    ENCODE_TAG_MODE_OFF,
+    ENCODE_TAG_MODE_VISIBLE,
+    ENCODE_TAG_NAME_MAX_CHARS,
+)
 from src.core.encoder_specs import ENCODE_FAMILY_LABELS, keep_container_block_reason, keep_container_exts
 from src.core.quality_target import TUNE_TIME_BUDGET_SEC
 
@@ -55,11 +63,11 @@ TOOLTIP_RESULT_POLICY: str = (
 )
 TOOLTIP_ARCHIVE_DIR: str = (
     "원본 보관 후 교체일 때 원본을 옮겨 둘 폴더 이름입니다. 원본 영상과 같은 폴더 안에 만듭니다. "
-    "기본값은 _원본보관입니다."
+    f"기본값은 {DEFAULT_ARCHIVE_DIRNAME}입니다."
 )
 TOOLTIP_OUTPUT_DIR: str = (
     "별도 폴더에 저장할 때 결과를 모을 폴더 이름입니다. 작업 폴더 바로 아래에 만들고 원본의 하위 폴더 구조를 "
-    "유지합니다. 기본값은 _인코딩결과입니다."
+    f"유지합니다. 기본값은 {DEFAULT_OUTPUT_DIRNAME}입니다."
 )
 TOOLTIP_CONCURRENT: str = (
     f"동시에 인코딩할 영상 수입니다. 0이면 인코더에 맞춰 자동으로 정하며, 하드웨어 인코더는 {AUTO_JOBS_HARDWARE}개, "
@@ -105,8 +113,8 @@ TOOLTIP_TAG_MODE: str = (
 )
 TOOLTIP_TAG_NAME: str = (
     "탐색기 태그 칸에 보이는 키워드입니다. 탐색기에서 검색하거나 묶어 볼 때 쓰입니다. "
-    "공백을 뺀 1자 이상, 64자 이하이며 세미콜론(;)과 제어 문자는 쓸 수 없습니다. "
-    "바꾸기 전에 쓴 이름으로 된 인코딩 기록도 계속 인식합니다. 기본값은 re_encoded입니다."
+    f"공백을 뺀 1자 이상, {ENCODE_TAG_NAME_MAX_CHARS}자 이하이며 세미콜론(;)과 제어 문자는 쓸 수 없습니다. "
+    f"바꾸기 전에 쓴 이름으로 된 인코딩 기록도 계속 인식합니다. 기본값은 {DEFAULT_ENCODE_TAG_NAME}입니다."
 )
 TOOLTIP_KEEP_ENCODE_DESIGNATION: str = (
     "인코딩 지정한 영상이 별도 폴더에 저장 모드로 인코딩이 끝나도 지정을 유지합니다. "

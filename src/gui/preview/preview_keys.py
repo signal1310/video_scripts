@@ -300,7 +300,29 @@ class PreviewKeyRouter:
 
     def handle_key(self, event: QKeyEvent) -> bool:
         """창의 keyPressEvent가 받은 키를 처리했으면 참"""
-        if is_close_key(event.key(), event.modifiers()):
+        return self._dispatch_common(event, close_requires_active=False) is True
+
+    def filter_event(self, event: QEvent | None) -> bool:
+        """앱 키 사건을 처리했으면 참, 텍스트 입력과 팝업, 숨김 상태는 넘김"""
+        if event is None or event.type() != QEvent.Type.KeyPress or not isinstance(event, QKeyEvent):
+            return False
+        if not self._is_visible() or blocks_preview_keys():
+            return False
+        if self._dispatch_common(event, close_requires_active=True) is True:
+            return True
+        # - 활성 창일 때만 앱 명령으로 넘김, 비활성이면 활성 창이 이미 그 단축키를 처리함
+        return self._is_active() and self._forward_key(
+            QKeySequence(event.keyCombination()).toString()
+        )
+
+    def _dispatch_common(self, event: QKeyEvent, *, close_requires_active: bool) -> bool | None:
+        """닫기, 전후 비교, 명령 조회를 한 번에 처리. 맡을 동작이 없으면 None
+
+        - 닫기는 앱 이벤트 필터 경로에서만 활성 창일 때 받고, 창의 keyPressEvent 경로는 비활성에서도 받음
+        """
+        if is_close_key(event.key(), event.modifiers()) and (
+            not close_requires_active or self._is_active()
+        ):
             self._get_actions().hide()
             return True
         if self._compare_action(event):
@@ -309,32 +331,9 @@ class PreviewKeyRouter:
             self._get_shortcuts(), QKeySequence(event.keyCombination()).toString()
         )
         if action_id is None:
-            return False
+            return None
         self._run(action_id)
         return True
-
-    def filter_event(self, event: QEvent | None) -> bool:
-        """앱 키 사건을 처리했으면 참, 텍스트 입력과 팝업, 숨김 상태는 넘김"""
-        if event is None or event.type() != QEvent.Type.KeyPress or not isinstance(event, QKeyEvent):
-            return False
-        if not self._is_visible() or blocks_preview_keys():
-            return False
-        key = event.key()
-        if self._is_active() and is_close_key(key, event.modifiers()):
-            self._get_actions().hide()
-            return True
-        if self._compare_action(event):
-            return True
-        action_id = preview_action_for_key(
-            self._get_shortcuts(), QKeySequence(event.keyCombination()).toString()
-        )
-        if action_id is not None:
-            self._run(action_id)
-            return True
-        # - 활성 창일 때만 앱 명령으로 넘김, 비활성이면 활성 창이 이미 그 단축키를 처리함
-        return self._is_active() and self._forward_key(
-            QKeySequence(event.keyCombination()).toString()
-        )
 
     def _compare_action(self, event: QKeyEvent) -> bool:
         """전후 비교 전환 단축키면 같은 창의 모드 전환을 요청

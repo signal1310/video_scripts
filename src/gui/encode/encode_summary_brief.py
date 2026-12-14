@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from src.core.config import RESULT_POLICY_REPLACE
+from src.core.config import RESULT_POLICY_REPLACE, RESULT_POLICY_SEPARATE
 from src.core.encode.encode_summary import (
     BRIEF_NET_CAPTION,
     BRIEF_TITLE,
@@ -389,7 +389,7 @@ def result_policy_label(policy: str) -> str:
     """결과 파일 처리 설정의 화면 표기"""
     if policy == RESULT_POLICY_REPLACE:
         return "원본 교체"
-    if policy == "separate_output":
+    if policy == RESULT_POLICY_SEPARATE:
         return "별도 폴더에 저장"
     return "원본 보관 후 교체"
 

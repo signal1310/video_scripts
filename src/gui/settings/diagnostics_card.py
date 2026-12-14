@@ -9,6 +9,7 @@ from collections.abc import Callable
 from PyQt6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
 from src.core.config import DiagnosticsConfig
+from src.core.diagnostics.watchdog import STALL_THRESHOLD_SEC
 from src.gui.settings.setting_row import SettingRow, make_combo_row
 from src.gui.settings.settings_group_card import SettingsGroupCard
 from src.gui.styles.icons import create_icon_button, get_active_palette, get_icon
@@ -16,7 +17,7 @@ from src.gui.styles.icons import create_icon_button, get_active_palette, get_ico
 DEVELOPER_MODE_KEY: str = "diagnostics.developer_mode"
 DEVELOPER_MODE_TITLE: str = "개발자 모드"
 DEVELOPER_MODE_DESC: str = (
-    "상세 로그를 data/logs/dev.log에 남기고 화면이 0.5초 넘게 멈추면 그때의 호출 스택을 기록합니다. "
+    f"상세 로그를 data/logs/dev.log에 남기고 화면이 {STALL_THRESHOLD_SEC}초 넘게 멈추면 그때의 호출 스택을 기록합니다. "
     "바꾼 값은 다음 실행부터 적용되므로, 설정을 저장한 뒤 앱을 다시 시작해 주십시오. "
     "평소보다 로그 파일이 빨리 커지고 화면 반응이 아주 조금 느려질 수 있으므로, "
     "문제를 확인할 때만 켜 두십시오."

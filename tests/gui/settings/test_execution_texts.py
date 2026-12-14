@@ -3,7 +3,10 @@
 import unittest
 
 from src.gui.settings.execution_texts import (
+    TOOLTIP_ARCHIVE_DIR,
     TOOLTIP_CODEC,
+    TOOLTIP_OUTPUT_DIR,
+    TOOLTIP_TAG_NAME,
     build_container_desc,
 )
 
@@ -80,6 +83,28 @@ class BuildContainerDescTests(unittest.TestCase):
         self.assertIn("시험 인코딩에 실패한 인코더는 목록에 나타나지 않으며", TOOLTIP_CODEC)
         self.assertIn("모든 재생 기기에서 재생된다는 뜻은 아닙니다", TOOLTIP_CODEC)
         self.assertNotIn("샤나", TOOLTIP_CODEC)
+
+    def test_archive_and_output_tooltips_render_the_exact_default_folder_names(self) -> None:
+        """보관, 출력 폴더 툴팁이 상수에서 만든 기본 폴더 이름을 그대로 표시하는지 검증"""
+        self.assertEqual(
+            TOOLTIP_ARCHIVE_DIR,
+            "원본 보관 후 교체일 때 원본을 옮겨 둘 폴더 이름입니다. 원본 영상과 같은 폴더 안에 만듭니다. "
+            "기본값은 _원본보관입니다.",
+        )
+        self.assertEqual(
+            TOOLTIP_OUTPUT_DIR,
+            "별도 폴더에 저장할 때 결과를 모을 폴더 이름입니다. 작업 폴더 바로 아래에 만들고 원본의 하위 폴더 구조를 "
+            "유지합니다. 기본값은 _인코딩결과입니다.",
+        )
+
+    def test_tag_tooltip_renders_the_exact_default_name_and_limit(self) -> None:
+        """태그 이름 툴팁이 상수에서 만든 기본 이름과 최대 글자 수를 그대로 표시하는지 검증"""
+        self.assertEqual(
+            TOOLTIP_TAG_NAME,
+            "탐색기 태그 칸에 보이는 키워드입니다. 탐색기에서 검색하거나 묶어 볼 때 쓰입니다. "
+            "공백을 뺀 1자 이상, 64자 이하이며 세미콜론(;)과 제어 문자는 쓸 수 없습니다. "
+            "바꾸기 전에 쓴 이름으로 된 인코딩 기록도 계속 인식합니다. 기본값은 re_encoded입니다.",
+        )
 
 
 if __name__ == "__main__":

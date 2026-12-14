@@ -855,7 +855,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     return code
 
 
-def _run_checks(argv: Sequence[str] | None = None) -> int:
+def _run_checks(argv: Sequence[str] | None = None) -> int:  # noqa: C901 - 검사 단계 분기가 많아 한 순차 흐름에 모음
     """Ruff 안전 자동 수정, 지문 확인, 정적 검사, 위생 검사, 단위 테스트 샤드를 실행하고 종료 코드를 반환
 
     - 자동 수정은 가장 먼저 순차로 실행해, 지문과 이후 검사가 고친 내용을 보게 함

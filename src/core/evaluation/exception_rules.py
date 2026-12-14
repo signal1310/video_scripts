@@ -244,7 +244,7 @@ def _validate_binop_node(
     _validate_expr_ast(node.right, param_name, next_depth)
 
 
-def _validate_expr_ast(node: ast.AST, param_name: str, depth: int = 0) -> None:
+def _validate_expr_ast(node: ast.AST, param_name: str, depth: int = 0) -> None:  # noqa: C901 - AST 노드 종류별 분기 검증
     """허용된 연산과 속성만 사용하는 안전한 조건식 AST인지 재귀 검증"""
     if depth > _MAX_EXPR_AST_DEPTH:
         raise DomainValueError(
@@ -345,7 +345,7 @@ def _eval_guarded_binop(op: ast.operator, left: Any, right: Any) -> Any:
     return _BIN_OPS[type(op)](left, right)
 
 
-def _eval_expr_ast(node: ast.AST, env: dict[str, Any]) -> Any:
+def _eval_expr_ast(node: ast.AST, env: dict[str, Any]) -> Any:  # noqa: C901 - AST 노드 종류별 분기 해석
     """사전 검증된 AST 노드를 eval/compile 없이 직접 해석하여 값을 평가"""
     if isinstance(node, ast.Constant):
         return node.value

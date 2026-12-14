@@ -364,7 +364,7 @@ class _Running:
     left: float
 
 
-def forecast_finish(input: ForecastInput) -> Forecast:
+def forecast_finish(input: ForecastInput) -> Forecast:  # noqa: C901 - 스케줄 시뮬레이션 단계별 분기가 많음
     """전체 배치가 끝나는 시각과 남은 초를 구함
 
     - 진행 중 슬롯은 자기 남은 작업으로 채우고, 대기 항목은 제출 순서대로 첫 빈 슬롯에 넣음

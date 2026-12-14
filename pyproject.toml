@@ -24,6 +24,7 @@ select = [
     "RUF",  # ruff-specific rules (가변 클래스 속성 RUF012 등)
     "S110", # try-except-pass 침묵 예외 방지
     "S112", # try-except-continue 침묵 예외 방지
+    "C901", # mccabe 순환 복잡도 상한 (파서/디스패처는 noqa로 사유 표기)
 ]
 ignore = [
     "D105",   # 매직 메서드(__str__, __repr__, __lt__ 등) 독스트링 강제 제외
@@ -39,6 +40,9 @@ ignore = [
     "TC002",
     "TC003",
 ]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 18
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

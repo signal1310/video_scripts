@@ -191,7 +191,7 @@ class FrameCacheView:
     manual_frames: dict[str, ActiveFrame]
 
 
-def _resolve_frame_cache_for(
+def _resolve_frame_cache_for(  # noqa: C901 - 캐시 조회와 판정 단계가 지역 상태를 공유해 분리 곤란
     root_dir: str,
     videos: Sequence[VideoProps],
     db_path: str | None,

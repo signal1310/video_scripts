@@ -19,8 +19,8 @@
 |---|---|
 | **무엇을** | 검증 게이트 잠금 해제, CUI/노트북 폐지, 메타 문서 최종 구조화와 자동 게이트 구축(0단계), 순수 3계층(`core/service/gui`) x 도메인 패키지 재편(1단계), 기능 계획을 막는 900줄 이상 9개 파일의 OOP 재편과 단일 호출자 미세 파편 통폐합(2~3단계), 역참조/죽은 코드/설정 경고 청소(4단계). 나머지 900줄 이상 9개는 해당 파일을 고칠 때 분할 |
 | **왜** | `src/` 384개 모듈(116,244줄) 중 900줄 이상 18개(990줄+ 9개)가 한계에 닿아 `encode-history` 1~2단계가 막혀 있고, 100줄 미만 조각 80개(21.0%)와 `gui/dialogs`(40개), `gui/table`(48개), `service/` 직속(22개) 과밀 및 God Object(`MainWindow` 79메서드/42임포트 등)가 누적됨. 동시에 `ARCHITECTURE.md`(133KB), `TERMINOLOGY.md`(138KB), `README.md`(52KB, 5절 누락/6.4KB 1줄 문단) 등 메타 문서 비대와 1:1 테스트 파일 강제가 리팩터링 자체를 가로막고 있음 |
-| **지금 어디** | `3-2a` 병합 완료(`77fbc3a`), 3단계 진행 중 |
-| **다음 한 걸음** | `3-2b` 착수(설계 먼저) |
+| **지금 어디** | `3-2b` 병합 완료(`e066cb1`), 3단계 진행 중 |
+| **다음 한 걸음** | `3-3` 착수(설계 먼저) |
 
 **단계 로드맵**
 
@@ -310,7 +310,7 @@ src/
 | `3-1b` | `video_table_view.py`(1000) OOP 재편, `table_drag`와 `table_overlay_layout` 경계 검토 | 워커 | `완료` | `3-1a` | 4.3절, R2, R3, R6, R7 | Opus 설계 + Sonnet | 뷰 한계 해소와 전용 모듈 응집도 확인 |
 | `3-1c` | `table_grouping.py`(980) OOP 재편, 그룹 접힘 상태와 조율자의 갱신 책임 검토 | 워커 | `완료` | `3-1b` | 4.3절, R2, R3, R7 | Sonnet | 그룹 프록시 한계 해소와 남은 후보 판정 |
 | `3-2a` | `main_window.py`(999) OOP 재편, `build_menu_callbacks`(31인자) 정리 및 배선 파편 3개 흡수 | 워커 | `완료` | `1-1`, `3-1c` | 4.3절, R2, R3, R6 | Sonnet | 메인 창 여유 확보와 Fan-Out 감축 |
-| `3-2b` | `filter_bar.py`(974) 단계 메서드와 필터 상태 객체 분리 | 워커 | `미착수` | `3-2a` | 4.3절, R2, R3, R6 | Sonnet | 필터 바 여유 확보 |
+| `3-2b` | `filter_bar.py`(974) 단계 메서드와 필터 상태 객체 분리 | 워커 | `완료` | `3-2a` | 4.3절, R2, R3, R6 | Sonnet | 필터 바 여유 확보 |
 | `3-3` | `session_controller.py`(995) OOP 재편, `reevaluation_progress`/`view_persistence` 통합, 미실행 예외 4건 + `flush_pending_selection` 해소 | 워커 | `미착수` | `1-4`, `3-2b` | 4.3절, R2, R3 | Sonnet | `encode-history` 2-0/2단계 길 확보, `nondeterministic_functions` 0건 (2차 체크포인트) |
 | `4-1a` | `video_preview_window.py`(999, 25인자), `preview_modes.__init__`(18인자), `preview_keys._run`(중첩 14단계) OOP 재편 | 워커 | `보류` | `1-2` | 4.3절, R2, R3, R6 | Sonnet | 미리 보기 창 한계/인자/중첩 해소 |
 | `4-1b` | `settings_dialog.py`(997, 체인 5건) OOP 재편 및 `settings_form_fields`(17줄) 흡수 | 워커 | `보류` | `1-2` | 4.3절, R2, R3, R6 | Sonnet | 설정 대화상자 한계 해소 |
@@ -367,6 +367,7 @@ src/
 - **`3-1b` 정기 리뷰(2026-12-14)**: 선택 복원 중 파일명 조회가 누적되는 성능 회귀(복원 행 수의 제곱)와 끌기 순서 차이를 확인해 `5cc9c2f`로 수정. 단계별 감사와 전체 검증은 둘 다 잡지 못했고 전후 시간 측정이 끝나지 않아 드러남
 - **`3-1c` 완료(2026-12-14)**: 설계는 Astra high(원문은 브리지 `queue/refs/3-1c-design.md`). `6eba09f`, `0cf688b`, `8bca705`, `10b4c94`. `table_grouping`은 980줄에서 757줄. 그룹 행 상태는 Qt 비의존 `group_row_state`로, 머리글 델리게이트는 `group_header_delegate`로 분리하고, `group_collapse_state`는 `table_grouping_coordinator`에 합침. 다크와 라이트 묶기 화면 14장 동일. 합성 5,000행의 묶기, 정렬, 검색, 접기, 다시 적재 출력 14종이 전후 동일하고 시간 차이는 6% 이내. 검증 중 테스트 전용 네이티브 종료를 하나 더 확인함(부모 없는 `FilterTuningBar`를 남기는 `unittest.TestCase`, 앱은 해당 없음)
 - **`3-2a` 완료(2026-12-14)**: 설계는 Astra high(원문은 브리지 `queue/refs/3-2a-design.md`). `6c1d273`, `bb78572`, `4fb258d`, `a6d14b8`, `2075ed3`, `ed86647`, `77fbc3a`. 앞의 두 커밋은 동작을 고정하는 테스트. `main_window.py`는 1,000줄에서 923줄, 메서드 79개에서 74개, `__init__` 필드 32개에서 30개, `src` 임포트 42줄에서 36줄. 설계 예상(760~830줄, 29필드)에는 못 미침. 조립은 `window_composition`(513줄, 소프트 경고), 외부 연결의 등록과 해제는 그 안의 `WindowBindings`가 담당. 메뉴 조립 인자 32개는 4개, 배선 파편 3개(`main_window_menu_wiring`, `chip_filter_sync`, `log_file`) 삭제. 다크와 라이트 메인 창, 메뉴, 설정 화면 20장이 픽셀 단위로 동일하고 창 생성과 종료 시간 차이는 측정 편차 범위. 설계와 다른 점: `MainWindowCallbacks`를 직접 만들지 않고 `WindowCallbackBindings`로 받음(직접 만들면 창의 임포트가 다시 늘어남), 시작 지연 호출 네 건은 창에 남김
+- **`3-2b` 완료(2026-12-14)**: 설계는 Astra high(원문은 브리지 `queue/refs/3-2b-design.md`). `cf14957`, `c80dab6`, `350e4f6`, `68495f0`, `e066cb1`. 앞의 두 커밋은 테스트의 비공개 결합 해소와 동작 고정. `filter_bar.py`는 974줄에서 928줄, `__init__`은 199줄에서 약 50줄, 생성자 필드 53개에서 35개. 단계 메서드가 늘어 메서드 수는 63개에서 65개. 행 묶기 메뉴와 배지는 `row_group_menu.py`의 `RowGroupButton`(592줄 모듈, 소프트 경고), 집계와 예외 토큰은 같은 파일의 `_FilterBarState`가 담당. 상태 객체는 따로 나누면 호출자가 하나인 작은 모듈이 되므로 나누지 않음(감사 지적 기각). 줄 수 여유는 72줄로 작아, 이 파일에 기능을 더할 때 분할 여부를 다시 검토함. 다크와 라이트 필터 바와 메뉴 화면 32장이 픽셀 단위로 동일하고 생성, 폭 변경, 메뉴, 복원, 검색 지연 시간 차이는 측정 편차 범위
 - **`0-4a`~`0-4b` 완료**: `refactor` 원본과 사본에서 `frozen` 의존을 없애고, 최초 소프트 경고 결과와 이후 추가 경고의 검토 기준을 기록한다.
 - **1단계 완료**: `gui/dialogs/` 15개 이하(11개), `gui/preview -> gui/dialogs` 임포트 0건, `service/` 직속 15개 이하(14개), 오배치 파일 이동 완료, `gui/controllers/` 순환 없음, 신설 패키지 `__init__.py` 무재수출 유지.
 - **2단계 완료**: `encode_progress_window.py`, `encode_summary_view.py`, `encode_service.py`의 OOP 지표 감소와 후속 기능을 덧댈 여유 확인(800줄 안팎 참고), `2-2`의 상태 수명과 파일 보존 조건 검증, 세 작업의 병합 확인.

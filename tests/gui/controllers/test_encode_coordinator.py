@@ -1234,7 +1234,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         other = os.path.join(self.root, "other")
         os.makedirs(other)
         self.busy = True
-        self.session.current_root_dir.return_value = self.root
+        self.session.load.current_root_dir.return_value = self.root
         deferred: list[Any] = []
         with (
             mock.patch.object(
@@ -1247,10 +1247,10 @@ class EncodeCoordinatorTests(GuiTestCase):
             self.coordinator.check_resume(self.root)
             self.assertEqual(len(deferred), 1)
             self.busy = False
-            self.session.current_root_dir.return_value = other
+            self.session.load.current_root_dir.return_value = other
             deferred[0]()
             ask.assert_not_called()
-            self.session.current_root_dir.return_value = self.root
+            self.session.load.current_root_dir.return_value = self.root
             self.coordinator.check_resume(self.root)
         ask.assert_called_once()
 

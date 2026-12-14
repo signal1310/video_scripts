@@ -1,14 +1,11 @@
-"""GUI 시작 경로 결정, 분류 세션 바인딩 및 설정 세션 동기화 컨트롤러 모듈"""
+"""GUI 작업 폴더 명령, 설정 적용 및 위젯 세션 동기화 컨트롤러 모듈"""
 
-import logging
 import os
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from PyQt6.QtWidgets import QMessageBox, QWidget
 
-from src.core.analysis.reanalysis_notice import build_reanalysis_notice_plan
 from src.core.config import (
     ClassifierConfig,
     SavingsConfig,
@@ -17,14 +14,8 @@ from src.core.config import (
 )
 from src.core.evaluation.exception_rules import exclude_exception_tokens, merge_exception_tokens
 from src.core.models import SummaryReport, VideoEvaluation
-from src.core.paths import set_root_dir
 from src.core.settings import app_state as app_state_mod
-from src.core.settings.app_state import (
-    AppState,
-    load_app_state,
-    record_recent_roots,
-    resolve_effective_root_dir,
-)
+from src.core.settings.app_state import AppState, record_recent_roots
 from src.core.sorting import natural_sort_key
 from src.core.workspace_paths import (
     are_all_valid_dirs,
@@ -32,16 +23,8 @@ from src.core.workspace_paths import (
     normalize_root_spec,
     parse_root_dirs,
 )
+from src.gui.controllers.session_load import SessionLoad, load_initial_state, root_keys
 from src.gui.controllers.session_persistence import SessionPersistence
-from src.service.analysis_probe import StoredRows
-from src.service.analysis_store import (
-    load_manual_target_store,
-    load_scale_algorithm_store,
-    open_default_store,
-)
-from src.service.analysis_timing import MODE_FAST, MODE_FULL, average_seconds_per_item
-from src.service.cache import DirSignature
-from src.service.classifier_service import DirScanInputs
 from src.service.session import ClassifierSession
 
 if TYPE_CHECKING:
@@ -54,162 +37,10 @@ if TYPE_CHECKING:
     from src.gui.widgets import FilterTuningBar, HeaderBar
 
 
-def _root_keys(spec: str) -> tuple[str, ...]:
-    """작업 폴더 목록의 비교용 키(순서 포함)"""
-    return tuple(os.path.normcase(os.path.abspath(path)) for path in parse_root_dirs(spec))
-
-
-def resolve_initial_directory(
-    classifier: ClassifierSession | None,
-    initial_dir: str | None,
-) -> str:
-    """초기 분류기 인스턴스, 명시 인자, 또는 data/rootdir.txt 순으로 유효한 시작 경로를 결정"""
-    if classifier is not None:
-        return classifier.root_dir
-    if initial_dir and are_all_valid_dirs(initial_dir):
-        return normalize_root_spec(initial_dir)
-    try:
-        root = resolve_effective_root_dir()
-        if root and are_all_valid_dirs(root):
-            return normalize_root_spec(root)
-    except Exception:
-        logging.getLogger(__name__).debug("data/rootdir.txt 초기 경로 조회 생략", exc_info=True)
-    return ""
-
-
-def load_initial_state(classifier: ClassifierSession | None) -> AppState:
-    """통합 설정 파일(data/config.json)을 로드하고, 기존 분류기 보유 시 해당 설정, 경로, 예외 규칙을 동기화"""
-    state = load_app_state()
-    # - 출력 해상도 직접 지정과 크기 조절 방식 지정은 전용 DB 테이블이 원본이며, 설정 파일의 옛 맵은 테이블 최초 생성 때만 옮김
-    state.ui.manual_target_tiers = load_manual_target_store(state.ui.manual_target_tiers)
-    state.ui.scale_algorithms = load_scale_algorithm_store()
-    if classifier is not None:
-        state.apply_classifier_config(classifier.config)
-        state.paths.recent_dirs = record_recent_roots(
-            state.paths.recent_dirs, classifier.root_dir
-        )
-        if classifier.exception_tokens:
-            state.ui.exception_tokens = list(classifier.exception_tokens)
-        if classifier.manual_target_store:
-            state.ui.manual_target_tiers = classifier.manual_target_store
-        if classifier.scale_algorithm_store:
-            state.ui.scale_algorithms = classifier.scale_algorithm_store
-    return state
-
-
-def _build_classifier(
-    root_dir: str,
-    config: ClassifierConfig | None,
-    exception_tokens: list[str] | None,
-    *,
-    recursive: bool = False,
-) -> ClassifierSession:
-    if config is None:
-        state = load_app_state()
-        cfg = state.to_classifier_config()
-        tokens = exception_tokens if exception_tokens is not None else state.ui.exception_tokens
-    else:
-        cfg = config
-        tokens = exception_tokens
-    clf = ClassifierSession(root_dir=root_dir, config=cfg, store=open_default_store())
-    if tokens is not None:
-        clf.set_exception_tokens(tokens)
-    clf.set_recursive(recursive)
-    return clf
-
-
-def bind_classifier_directory(
-    current: ClassifierSession | None,
-    target_dir: str,
-    *,
-    persist_rootdir: bool = False,
-    config: ClassifierConfig | None = None,
-    exception_tokens: list[str] | None = None,
-    recursive: bool = False,
-) -> tuple[ClassifierSession, bool]:
-    """지정 경로(다중 경로 포함)에 맞는 분류 세션을 생성하거나 루트 경로를 전환하고 변경 여부를 반환"""
-    norm_dir = normalize_root_spec(target_dir)
-    if persist_rootdir:
-        try:
-            set_root_dir(norm_dir)
-        except Exception:
-            logging.getLogger(__name__).warning("data/rootdir.txt 경로 저장 실패", exc_info=True)
-
-    if current is None:
-        return _build_classifier(
-            norm_dir, config, exception_tokens, recursive=recursive
-        ), True
-
-    changed = _root_keys(current.root_dir) != _root_keys(norm_dir)
-    if changed:
-        current.set_root_dir(norm_dir)
-    return current, changed
-
-
 def _sync_table_config(table_model: "VideoTableModel", cfg: ClassifierConfig) -> None:
     """테이블 모델 설정이 다를 때만 갱신해 같은 설정의 중복 필터 재평가를 피함"""
     if table_model.config != cfg:
         table_model.set_config(cfg)
-
-
-def apply_settings_to_classifier(
-    current: ClassifierSession | None,
-    fallback_path: str,
-    new_cfg: ClassifierConfig,
-    new_root: str,
-    *,
-    exception_tokens: list[str] | None = None,
-    recursive: bool = False,
-) -> tuple[ClassifierSession | None, bool, str | None]:
-    """환경설정 변경 사항(ClassifierConfig 및 작업 경로)을 분류기 세션에 반영
-
-    (갱신된 분류기, 경로 변경 여부, 새 경로 문자열 또는 None) 반환
-    """
-    prev_root = current.root_dir if current is not None else fallback_path.strip()
-    stripped_new = new_root.strip()
-    if not stripped_new:
-        root_cleared = bool(prev_root)
-        return None, root_cleared, "" if root_cleared else None
-
-    valid_new_root = normalize_root_spec(stripped_new) if are_all_valid_dirs(stripped_new) else None
-    root_changed = bool(
-        valid_new_root
-        and (not prev_root or _root_keys(prev_root) != _root_keys(valid_new_root))
-    )
-
-    updated = current
-    if updated is not None:
-        # - 같은 작업 폴더면 디렉터리 시그니처를 다시 훑지 않음: 설정만 바꾼 편집에서 폴더를 다시 스캔하거나
-        #   캐시를 잃어 재평가 결과가 사라지지 않게 함
-        if valid_new_root is not None and _root_keys(updated.root_dir) != _root_keys(
-            valid_new_root
-        ):
-            updated.set_root_dir(valid_new_root)
-        updated.set_config(new_cfg)
-    elif valid_new_root is not None:
-        updated = _build_classifier(
-            valid_new_root, new_cfg, exception_tokens, recursive=recursive
-        )
-
-    return updated, root_changed, valid_new_root
-
-
-def create_initial_classifier(
-    classifier: ClassifierSession | None,
-    resolved_dir: str,
-    app_state: AppState,
-) -> ClassifierSession | None:
-    """초기 분류기가 없고 유효한 시작 경로가 존재하면 상태 기반 분류 세션 인스턴스 생성"""
-    if classifier is not None:
-        return classifier
-    if not resolved_dir or not are_all_valid_dirs(resolved_dir):
-        return None
-    return _build_classifier(
-        resolved_dir,
-        app_state.to_classifier_config(),
-        app_state.ui.exception_tokens or None,
-        recursive=app_state.ui.recursive_scan,
-    )
 
 
 def remove_recent_dir(recent_dirs: list[str], target_path: str) -> list[str]:
@@ -228,14 +59,6 @@ def prune_active_exception_tokens(
     return [t for t in disabled_tokens if t.lower() not in active_lower]
 
 
-@dataclass(frozen=True, slots=True)
-class RestoreNotice:
-    """복원 뒤 하단 안내 문구와 사유별 영상 수를 담은 툴팁 문구"""
-
-    text: str
-    tooltip: str
-
-
 class SessionCoordinator:
     """GUI 세션 상태(AppState), 분류 세션, 위젯, 메뉴 동기화를 조율"""
 
@@ -248,11 +71,23 @@ class SessionCoordinator:
         initial_dir: str | None,
     ) -> None:
         self._persistence = SessionPersistence(load_initial_state(classifier))
-        self.initial_dir: str = resolve_initial_directory(classifier, initial_dir)
-        self.classifier: ClassifierSession | None = create_initial_classifier(
-            classifier, self.initial_dir, self.state
-        )
-        self.attach_manual_targets()
+        self._load = SessionLoad(classifier, initial_dir)
+        self._load.start(self.state)
+
+    @property
+    def load(self) -> SessionLoad:
+        """시작 경로와 분류 세션 수명을 소유하는 로드 협력 객체"""
+        return self._load
+
+    @property
+    def classifier(self) -> ClassifierSession | None:
+        """현재 분류 세션(로드 객체와 같은 참조)"""
+        return self._load.classifier
+
+    @property
+    def initial_dir(self) -> str:
+        """창이 처음 열릴 때의 작업 폴더 경로"""
+        return self._load.initial_dir
 
     @property
     def persistence(self) -> SessionPersistence:
@@ -270,9 +105,7 @@ class SessionCoordinator:
 
     def attach_manual_targets(self) -> None:
         """저장된 출력 해상도 직접 지정 맵과 크기 조절 방식 지정 맵을 분류 세션에 적용"""
-        if self.classifier is not None:
-            self.classifier.set_manual_target_store(self.state.ui.manual_target_tiers)
-            self.classifier.set_scale_algorithm_store(self.state.ui.scale_algorithms)
+        self._load.attach_manual_targets(self.state)
 
     def reload_manual_targets(self) -> None:
         """저장 데이터 정리 뒤 직접 지정 맵을 DB에서 다시 읽어 상태와 분류 세션에 반영
@@ -346,35 +179,6 @@ class SessionCoordinator:
             self.state.ui.scale_algorithms = algorithms
             self._persistence.save_scale_algorithms_if_changed()
 
-    def external_scan_inputs(self) -> DirScanInputs | None:
-        """외부 변경 점검 입력 복사본, 분류 세션이나 캐시가 없으면 None"""
-        return self.classifier.service.external_scan_inputs() if self.classifier is not None else None
-
-    def install_stored_rows(self, stored: StoredRows) -> RestoreNotice:
-        """저장된 결과로 분류 캐시를 채우고(분석은 시작하지 않음) 분석 방식에 맞는 재분석 안내와 사유별 툴팁을 반환"""
-        if self.classifier is None:
-            return RestoreNotice("", "")
-        self.classifier.service.install_stored_cache(stored)
-        plan = build_reanalysis_notice_plan(
-            stored.format_changed_count,
-            stored.keyframe_missing_count,
-            include_keyframe=(self.state.ui.analyze_mode == MODE_FULL),
-            fast_sec_per_item=average_seconds_per_item(MODE_FAST),
-            full_sec_per_item=average_seconds_per_item(MODE_FULL),
-        )
-        return RestoreNotice(plan.text, plan.tooltip)
-
-    def prune_external(self, current: DirSignature) -> None:
-        """삭제만 있는 외부 변경을 캐시에 반영"""
-        if self.classifier is not None:
-            self.classifier.service.prune_missing(current)
-
-    def current_root_dir(self, fallback_path: str) -> str:
-        """활성 분류기의 루트 경로 또는 fallback 경로 문자열 반환"""
-        if self.classifier is not None:
-            return self.classifier.root_dir
-        return fallback_path.strip()
-
     def apply_initial_theme(
         self, theme_mgr: "ThemeManager", *, has_external_classifier: bool
     ) -> None:
@@ -398,8 +202,7 @@ class SessionCoordinator:
 
     def close(self) -> None:
         """분석 DB 연결을 닫아 창 종료 뒤 임시 폴더나 DB 파일 정리가 잠금에 막히지 않게 함"""
-        if self.classifier is not None:
-            self.classifier.close()
+        self._load.close()
 
     def sync_classifier_and_table(
         self,
@@ -463,13 +266,7 @@ class SessionCoordinator:
             )
             return None
         was_none = self.classifier is None
-        self.classifier, changed = bind_classifier_directory(
-            self.classifier,
-            target_dir,
-            config=self.state.to_classifier_config(),
-            exception_tokens=self.state.ui.exception_tokens,
-            recursive=self.state.ui.recursive_scan,
-        )
+        changed = self._load.bind_directory(target_dir, persist_rootdir=False, state=self.state)
         if was_none or changed:
             self.sync_classifier_and_table(filter_bar, table_model)
         return self.classifier
@@ -486,22 +283,17 @@ class SessionCoordinator:
         norm_dir = normalize_root_spec(directory)
         # - 경로 입력 확정 직후에는 입력창이 이미 새 경로이므로 적용된 경로와 비교해야 전환을 알아챔
         prev_dir = header_bar.committed_path.strip()
-        dir_changed = not prev_dir or _root_keys(prev_dir) != _root_keys(norm_dir)
+        dir_changed = not prev_dir or root_keys(prev_dir) != root_keys(norm_dir)
         header_bar.set_path(norm_dir)
-        self.classifier, _ = bind_classifier_directory(
-            self.classifier,
-            norm_dir,
-            persist_rootdir=False,
-            config=self.state.to_classifier_config(),
-            exception_tokens=self.state.ui.exception_tokens,
-            recursive=self.state.ui.recursive_scan,
-        )
+        self._load.bind_directory(norm_dir, persist_rootdir=False, state=self.state)
         self.sync_classifier_and_table(filter_bar, table_model)
+        classifier = self.classifier
+        assert classifier is not None
         self.state.paths.recent_dirs = record_recent_roots(
-            self.state.paths.recent_dirs, self.classifier.root_dir
+            self.state.paths.recent_dirs, classifier.root_dir
         )
-        self.persist(root_dir=self.classifier.root_dir)
-        self.refresh_recent_menu(menu, self.classifier.root_dir)
+        self.persist(root_dir=classifier.root_dir)
+        self.refresh_recent_menu(menu, classifier.root_dir)
         return dir_changed
 
     def add_directory(
@@ -516,7 +308,7 @@ class SessionCoordinator:
 
         - 모두 이미 등록된 폴더면 아무 것도 바꾸지 않고 False 반환
         """
-        current = parse_root_dirs(self.current_root_dir(header_bar.path_edit.text()))
+        current = parse_root_dirs(self._load.current_root_dir(header_bar.path_edit.text()))
         merged = parse_root_dirs([*current, directory])
         if len(merged) == len(current):
             return False
@@ -600,18 +392,12 @@ class SessionCoordinator:
         theme_mode: str,
     ) -> bool:
         """설정 다이얼로그 확정 값을 분류기, 상태, 위젯에 반영하고 경로 변경 여부 반환"""
-        previous = self.classifier
-        self.classifier, root_changed, valid_new_root = apply_settings_to_classifier(
-            self.classifier,
-            header_bar.path_edit.text(),
+        root_changed, valid_new_root = self._load.apply_settings(
             new_cfg,
             new_root,
-            exception_tokens=self.state.ui.exception_tokens,
-            recursive=self.state.ui.recursive_scan,
+            header_bar.path_edit.text(),
+            self.state,
         )
-        # - 분류기가 빠지거나 새로 만들어지면 이전 인스턴스의 DB 연결을 먼저 닫아 핸들이 남지 않게 함
-        if previous is not None and previous is not self.classifier:
-            previous.close()
         if valid_new_root is not None:
             header_bar.set_path(valid_new_root)
             if valid_new_root:
@@ -720,7 +506,7 @@ def resolve_preserved_selection(
     """같은 작업 폴더의 재평가, 재분석 결과 반영 시 유지할 선택 파일명 집합 반환"""
     if not selected_filenames or previous_report is None:
         return set()
-    if _root_keys(previous_report.root_dir) != _root_keys(next_report.root_dir):
+    if root_keys(previous_report.root_dir) != root_keys(next_report.root_dir):
         return set()
     return _resolve_renamed_filenames(classifier, selected_filenames)
 

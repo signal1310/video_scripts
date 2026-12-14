@@ -21,6 +21,7 @@ from src.core.messages import ColumnId
 from src.core.models import SummaryReport
 from src.core.settings.app_state import AppState, load_app_state, save_app_state
 from src.core.settings.ui_state import ColumnFilterSnapshot
+from src.core.workspace_paths import normalize_root_spec
 from src.gui.controllers import session_persistence as persistence_module
 from src.gui.controllers.report_evaluator import ReportEvaluator
 from src.gui.controllers.session_controller import SessionCoordinator
@@ -287,7 +288,7 @@ class ApplyFrameMinTierTests(_StorageTestCase):
         """새 측정 대상 값이 반환 설정과 상태에 담기고 분류기, 설정 파일이 함께 갱신됨"""
         coordinator = self._coordinator()
         classifier = mock.Mock()
-        coordinator.classifier = cast("ClassifierSession", classifier)
+        coordinator.load.classifier = cast("ClassifierSession", classifier)
         result = coordinator.apply_frame_min_tier("720p")
         self.assertEqual(result.encode.frame_analysis_min_tier, "720p")
         self.assertEqual(
@@ -307,7 +308,7 @@ class ApplySettingsClassifierLifecycleTests(_StorageTestCase):
         coordinator = self._coordinator()
         previous = mock.Mock()
         previous.root_dir = "C:/work"
-        coordinator.classifier = cast("ClassifierSession", previous)
+        coordinator.load.classifier = cast("ClassifierSession", previous)
         return coordinator, previous
 
     def _apply(self, coordinator: SessionCoordinator, new_root: str) -> None:
@@ -335,11 +336,72 @@ class ApplySettingsClassifierLifecycleTests(_StorageTestCase):
     def test_keeping_the_same_classifier_does_not_close_it(self) -> None:
         """같은 분류기를 그대로 쓰는 폴더 변경에서는 닫지 않는지 검증"""
         coordinator, previous = self._coordinator_with_previous()
-        with mock.patch("src.gui.controllers.session_controller.are_all_valid_dirs", return_value=True):
+        with mock.patch("src.gui.controllers.session_load.are_all_valid_dirs", return_value=True):
             self._apply(coordinator, "C:/other")
 
         previous.close.assert_not_called()
         self.assertIs(coordinator.classifier, previous)
+
+
+class ExternalResyncCallbackBindingTests(_StorageTestCase):
+    """외부 재동기화 콜백이 경로 비우기와 폴더 전환 뒤에도 현재 분류기를 보는지 검증"""
+
+    def test_callbacks_follow_the_current_classifier_after_clear_and_switch(self) -> None:
+        """설정에서 경로를 비운 뒤 폴더를 전환해도 미리 넘긴 콜백이 새 분류기를 쓰고 이전 인스턴스는 한 번만 닫히는지 검증"""
+        first = self._directory("first")
+        second = self._directory("second")
+        coordinator = self._coordinator(first)
+        previous = coordinator.load.classifier
+        assert previous is not None
+        # - 메인 창이 연결하는 것과 같은 로드 객체의 메서드를 콜백으로 미리 넘김
+        get_scan_inputs = coordinator.load.external_scan_inputs
+        prune = coordinator.load.prune_external
+        header = mock.Mock()
+        header.path_edit.text.return_value = first
+        filter_bar = mock.Mock()
+        filter_bar.get_exception_tokens.return_value = []
+        table, menu = mock.Mock(), mock.Mock()
+
+        with mock.patch.object(previous, "close", wraps=previous.close) as closed:
+            coordinator.apply_settings(
+                coordinator.state.to_classifier_config(),
+                "",
+                header,
+                filter_bar,
+                table,
+                menu,
+                coordinator.state.ui.theme_mode,
+            )
+
+        closed.assert_called_once_with()
+        self.assertIsNone(coordinator.classifier)
+        self.assertIsNone(get_scan_inputs())
+
+        header.committed_path = first
+        coordinator.switch_directory(second, header, filter_bar, table, menu)
+        current = coordinator.load.classifier
+        self.assertIsNotNone(current)
+        self.assertIsNot(current, previous)
+        assert current is not None
+        self.assertEqual(coordinator.load.current_root_dir(""), normalize_root_spec(second))
+        with (
+            mock.patch.object(previous.service, "external_scan_inputs") as stale_inputs,
+            mock.patch.object(
+                current.service, "external_scan_inputs", return_value="current-inputs"
+            ) as current_inputs,
+        ):
+            self.assertEqual(get_scan_inputs(), "current-inputs")
+        stale_inputs.assert_not_called()
+        current_inputs.assert_called_once_with()
+
+        signature = (("a.mp4", 1, 1),)
+        with (
+            mock.patch.object(previous.service, "prune_missing") as stale_prune,
+            mock.patch.object(current.service, "prune_missing") as prune_missing,
+        ):
+            prune(signature)
+        stale_prune.assert_not_called()
+        prune_missing.assert_called_once_with(signature)
 
 
 class SetRecursiveScanTests(_StorageTestCase):
@@ -421,7 +483,7 @@ class ManualTargetAndSelectionResetTests(_StorageTestCase):
         coordinator = self._coordinator()
         coordinator.state.ui.manual_target_tiers = {"stale": {"x.mp4": "720p"}}
         classifier = mock.Mock()
-        coordinator.classifier = cast("ClassifierSession", classifier)
+        coordinator.load.classifier = cast("ClassifierSession", classifier)
         with mock.patch.object(
             persistence_module, "save_manual_target_store", wraps=save_manual_target_store
         ) as writer:

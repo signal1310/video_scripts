@@ -371,7 +371,7 @@ class DataCleanupController:
     def _root_spec(self) -> str:
         """현재 작업 폴더 경로 문자열"""
         deps = self._deps
-        return deps.session.current_root_dir(deps.header_bar.path_edit.text())
+        return deps.session.load.current_root_dir(deps.header_bar.path_edit.text())
 
     def _storage_previews(
         self, scope: CleanupScope, root_spec: str

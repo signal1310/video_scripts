@@ -461,7 +461,7 @@ class EncodeCoordinator:
 
     def _resume_if_current(self, root_dir: str) -> None:
         """지연 확인 시점에 아직 같은 작업 폴더면 다시 확인. 다른 폴더로 바뀌었으면 그 폴더가 직접 확인함"""
-        if _root_keys(self._session.current_root_dir("")) != _root_keys(root_dir):
+        if _root_keys(self._session.load.current_root_dir("")) != _root_keys(root_dir):
             return
         self.check_resume(root_dir)
 

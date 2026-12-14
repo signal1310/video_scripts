@@ -325,11 +325,20 @@ class _Classifier:
         self.exception_tokens.append(tokens)
 
 
+class _Load:
+    """로드 협력 객체 대역"""
+
+    def current_root_dir(self, typed: str) -> str:
+        """작업 폴더 경로"""
+        return typed
+
+
 class _Session:
     """세션 조율자 대역"""
 
     def __init__(self, state: AppState) -> None:
         self.state = state
+        self.load = _Load()
         self.classifier: _Classifier | None = _Classifier()
         self.view_override_active: bool = False
         self.persist_calls: int = 0
@@ -338,10 +347,6 @@ class _Session:
         self.selection_clears: int = 0
         self.recent_clears: list[tuple[object, str]] = []
         self.sync_calls: list[object] = []
-
-    def current_root_dir(self, typed: str) -> str:
-        """작업 폴더 경로"""
-        return typed
 
     def persist(self) -> None:
         """상태 저장 횟수 기록"""

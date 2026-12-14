@@ -228,7 +228,7 @@ class RestoreNoticeCountTests(_Fixture):
         self.assertEqual(clf.service.pending_count(include_keyframe=True), 3)
 
         mw._app_state.ui.analyze_mode = "fast"
-        fast_notice = mw._session.install_stored_rows(stored)
+        fast_notice = mw._session.load.install_stored_rows(stored, mw._session.state)
         self.assertEqual(
             fast_notice.text,
             "이 폴더의 영상 중 1개를 다시 분석해야 합니다. / 정밀 분석이 필요한 영상 2개",

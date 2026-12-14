@@ -399,7 +399,7 @@ class MainWindow(QMainWindow):
         return self
 
     def _current_root_dir(self) -> str:
-        return self._session.current_root_dir(self.header_bar.path_edit.text())
+        return self._session.load.current_root_dir(self.header_bar.path_edit.text())
 
     def _is_analysis_busy(self) -> bool:
         """인코딩 시작을 막아야 하는 분석 작업이 도는지 여부

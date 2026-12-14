@@ -15,10 +15,8 @@ from src.core.workspace_paths import (
     normalize_root_spec,
     parse_root_dirs,
 )
-from src.gui.controllers.session_controller import (
-    SessionCoordinator,
-    resolve_initial_directory,
-)
+from src.gui.controllers.session_controller import SessionCoordinator
+from src.gui.controllers.session_load import resolve_initial_directory
 from src.gui.main_window import MainWindow
 from src.gui.widgets.header_bar import HeaderBar
 from src.service.analysis_probe import RestoreScope, StoredRows
@@ -103,7 +101,7 @@ class InitialDirectoryPriorityTests(_IsolatedStateCase):
 
         self.assertIs(coordinator.classifier, clf)
         self.assertEqual(coordinator.initial_dir, self.first)
-        self.assertEqual(coordinator.current_root_dir("C:/fallback"), self.first)
+        self.assertEqual(coordinator.load.current_root_dir("C:/fallback"), self.first)
 
     def test_valid_multi_roots_keep_their_order(self) -> None:
         """세미콜론으로 이은 유효한 여러 경로를 순서 그대로 시작 경로로 쓰는지 검증"""
@@ -274,7 +272,7 @@ class FolderSwitchSelectionTests(GuiWindowTestCase):
         mw.apply_report(report_b)  # type: ignore[arg-type]
 
         with mock.patch.object(
-            mw._session, "install_stored_rows", wraps=mw._session.install_stored_rows
+            mw._session.load, "install_stored_rows", wraps=mw._session.load.install_stored_rows
         ) as install:
             mw._restore_flow.apply_resolved(_stored(dir_a, legacy=True))
             mw._restore_flow.apply_resolved(_stored(dir_b, recursive=True, legacy=True))

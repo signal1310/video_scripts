@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import QApplication
 from src.core.config import ClassifierConfig
 from src.core.models import VideoProps
 from src.core.settings.app_state import AppState, save_app_state
-from src.gui.controllers.session_controller import apply_settings_to_classifier
+from src.gui.controllers.session_load import apply_settings_to_classifier
 from src.gui.main_window import MainWindow
 from src.service.cache import DEFAULT_CACHE_REGISTRY
 from tests._gui_helpers import GuiTestCase

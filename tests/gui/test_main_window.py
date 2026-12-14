@@ -247,7 +247,7 @@ class MainWindowActionTests(GuiTestCase):
 
     def test_analysis_estimate_is_empty_without_a_classifier(self) -> None:
         """분류 세션이 없으면 분석 예상 문구가 빈 문자열인지 검증"""
-        with mock.patch.object(self.window._session, "classifier", None):
+        with mock.patch.object(self.window._session.load, "classifier", None):
             self.assertEqual(self.window.frame_analysis.analysis_estimate_text("fast"), "")
 
     def test_analysis_estimate_with_a_classifier_is_text(self) -> None:
@@ -778,7 +778,7 @@ class MainWindowLifecycleTraceTests(GuiTestCase):
         applied: list[SummaryReport] = []
         done: list[bool] = []
 
-        with mock.patch.object(window._session, "classifier", classifier):
+        with mock.patch.object(window._session.load, "classifier", classifier):
             request = CachedReevaluation(
                 window._session.classifier,
                 applied.append,

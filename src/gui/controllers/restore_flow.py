@@ -79,7 +79,7 @@ class RestoreFlow:
 
     def start(self) -> None:
         """작업 폴더에 이전 분석 결과가 남아 있으면 판정을 백그라운드에서 시작"""
-        clf = self._session.classifier
+        clf = self._session.load.classifier
         # - 한 번도 분석되지 않은 폴더는 같은 이름, 크기, 수정 시각의 파일이 다른 폴더 기록과 겹쳐도 자동 분석하지 않음
         # - 폴더 판정은 볼륨 위치 기록으로 하므로 드라이브 문자나 상위 폴더가 바뀌어도 같은 기록을 찾음
         # - 화면이 하위 폴더를 포함하면 하위 폴더 포함 기록이 있어야 복원하므로 분석하지 않은 하위 폴더를 몰래 분석하지 않음
@@ -120,7 +120,7 @@ class RestoreFlow:
         # - 판정 대기 중 사용자가 시작한 작업이 있으면 그 작업이 바쁨 상태를 관리하므로 건드리지 않음
         if self._tasks.is_running():
             return
-        clf = self._session.classifier
+        clf = self._session.load.classifier
         if not isinstance(stored, StoredRows) or clf is None:
             self._clear_restore_state()
             return
@@ -131,7 +131,7 @@ class RestoreFlow:
         if stored.legacy_names:
             # - 저장 결과만 보여 주고 다시 분석은 사용자가 시작(몰래 대량 재분석하지 않음)
             started = time.monotonic()
-            notice = self._session.install_stored_rows(stored)
+            notice = self._session.load.install_stored_rows(stored, self._session.state)
             self._restore_pending = False
             self._set_busy(False, "")
             self._set_status(notice.text, notice.tooltip)

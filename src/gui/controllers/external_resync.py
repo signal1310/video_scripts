@@ -64,10 +64,10 @@ def attach_external_resync(
     - 인코딩 여부는 필수로 받음. 인코딩 중 점검을 쉬려면 창이 실제 배치 실행 여부를 넘겨야 함
     """
     coordinator = ExternalResyncCoordinator(
-        get_scan_inputs=session.external_scan_inputs,
+        get_scan_inputs=session.load.external_scan_inputs,
         is_busy=tasks.is_running,
         on_reanalyze=on_reanalyze,
-        on_prune=session.prune_external,
+        on_prune=session.load.prune_external,
         on_reevaluate=on_reevaluate,
         is_encoding=is_encoding,
     )

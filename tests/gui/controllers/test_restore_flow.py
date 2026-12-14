@@ -87,7 +87,7 @@ class RestoreFlowStartTests(unittest.TestCase):
         flow, session, _tasks, resolver, _callbacks = _flow()
         clf = MagicMock(root_dir="C:/work", recursive=True)
         clf.service.excluded_dirnames = ("archive", "out")
-        session.classifier = clf
+        session.load.classifier = clf
 
         with (
             patch.object(restore_flow_mod, "is_analyzed_dir", return_value=True),
@@ -102,7 +102,7 @@ class RestoreFlowStartTests(unittest.TestCase):
     def test_start_is_skipped_when_the_folder_was_never_analyzed(self) -> None:
         """한 번도 분석하지 않은 폴더는 판정을 시작하지 않는지 검증"""
         flow, session, _tasks, resolver, _callbacks = _flow()
-        session.classifier = MagicMock(root_dir="C:/work", recursive=False)
+        session.load.classifier = MagicMock(root_dir="C:/work", recursive=False)
         with (
             patch.object(restore_flow_mod, "is_analyzed_dir", return_value=False),
             patch.object(resolver, "start") as start,
@@ -129,7 +129,7 @@ class RestoreFlowAnalyzedDirTests(unittest.TestCase):
         - 볼륨 위치는 모킹해 실제 드라이브 구성과 무관하게 판정
         """
         flow, session, _tasks, resolver, _callbacks = _flow()
-        session.classifier = MagicMock(root_dir="F:/sub", recursive=False)
+        session.load.classifier = MagicMock(root_dir="F:/sub", recursive=False)
         with (
             patch(
                 "src.service.analyzed_dirs.volume_location",
@@ -154,7 +154,7 @@ class RestoreFlowAnalyzedDirTests(unittest.TestCase):
     def test_recursive_view_without_a_recursive_record_does_not_start_restore(self) -> None:
         """하위 폴더를 분석하지 않은 폴더를 하위 폴더 포함 화면으로 열면 복원을 시작하지 않는지 검증"""
         flow, session, _tasks, resolver, _callbacks = _flow()
-        session.classifier = MagicMock(root_dir="F:/", recursive=True)
+        session.load.classifier = MagicMock(root_dir="F:/", recursive=True)
         with (
             patch(
                 "src.service.analyzed_dirs.volume_location",
@@ -174,7 +174,7 @@ class RestoreFlowStaleScopeTests(unittest.TestCase):
     def test_switching_to_an_unanalyzed_folder_invalidates_the_pending_scan(self) -> None:
         """분석하지 않은 폴더로 옮기면 앞선 판정을 무효화하고 복원의 바쁨 표시를 해제하는지 검증"""
         flow, session, _tasks, resolver, callbacks = _flow()
-        session.classifier = MagicMock(root_dir="C:/work", recursive=False)
+        session.load.classifier = MagicMock(root_dir="C:/work", recursive=False)
 
         with (
             patch.object(restore_flow_mod, "is_analyzed_dir", return_value=True),
@@ -182,7 +182,7 @@ class RestoreFlowStaleScopeTests(unittest.TestCase):
         ):
             flow.start()
 
-        session.classifier = MagicMock(root_dir="C:/other", recursive=False)
+        session.load.classifier = MagicMock(root_dir="C:/other", recursive=False)
         with (
             patch.object(restore_flow_mod, "is_analyzed_dir", return_value=False),
             patch.object(resolver, "start") as start,
@@ -198,7 +198,7 @@ class RestoreFlowStaleScopeTests(unittest.TestCase):
         for legacy in (True, False):
             with self.subTest(legacy=legacy):
                 flow, session, tasks, _resolver, callbacks = _flow()
-                session.classifier = MagicMock(root_dir="C:/work", recursive=False)
+                session.load.classifier = MagicMock(root_dir="C:/work", recursive=False)
 
                 with (
                     patch.object(restore_flow_mod, "is_analyzed_dir", return_value=True),
@@ -206,21 +206,21 @@ class RestoreFlowStaleScopeTests(unittest.TestCase):
                 ):
                     flow.start()
 
-                session.classifier = MagicMock(root_dir="C:/other", recursive=False)
+                session.load.classifier = MagicMock(root_dir="C:/other", recursive=False)
                 flow.apply_resolved(_stored(legacy=legacy, root_dir="C:/work"))
 
-                session.install_stored_rows.assert_not_called()
+                session.load.install_stored_rows.assert_not_called()
                 tasks.launch.assert_not_called()
                 self.assertEqual(callbacks["set_busy"].call_args.args, (False, ""))
 
     def test_recursive_flag_mismatch_is_rejected(self) -> None:
         """판정 범위의 하위 폴더 포함 여부가 다르면 결과를 적용하지 않는지 검증"""
         flow, session, tasks, _resolver, callbacks = _flow()
-        session.classifier = MagicMock(root_dir="C:/work", recursive=False)
+        session.load.classifier = MagicMock(root_dir="C:/work", recursive=False)
 
         flow.apply_resolved(_stored(recursive=True))
 
-        session.install_stored_rows.assert_not_called()
+        session.load.install_stored_rows.assert_not_called()
         tasks.launch.assert_not_called()
         self.assertEqual(callbacks["set_busy"].call_args.args, (False, ""))
 
@@ -232,7 +232,7 @@ class RestoreFlowApplyTests(unittest.TestCase):
         """복원 분석을 실행할 때 판정 결과와 복원 표시를 넘기는지 검증"""
         flow, session, tasks, _resolver, _callbacks = _flow()
         clf = MagicMock(root_dir="C:/work", recursive=False)
-        session.classifier = clf
+        session.load.classifier = clf
         stored = _stored()
 
         flow.apply_resolved(stored)
@@ -249,7 +249,7 @@ class RestoreFlowApplyTests(unittest.TestCase):
     def test_full_keyframe_rows_restore_in_full_mode(self) -> None:
         """판정 결과가 키프레임을 모두 가지면 정밀 분석으로 복원하는지 검증"""
         flow, session, tasks, _resolver, _callbacks = _flow()
-        session.classifier = MagicMock(root_dir="C:/work", recursive=False)
+        session.load.classifier = MagicMock(root_dir="C:/work", recursive=False)
 
         flow.apply_resolved(_stored(include_keyframe=True))
 
@@ -258,16 +258,16 @@ class RestoreFlowApplyTests(unittest.TestCase):
     def test_legacy_rows_log_one_summary_line_without_per_video_lines(self) -> None:
         """이전 형식 행만 있는 폴더는 저장 결과를 보여 주고 로그를 요약 한 줄로 끝내는지 검증"""
         flow, session, tasks, _resolver, callbacks = _flow()
-        session.classifier = MagicMock(root_dir="C:/work", recursive=False)
+        session.load.classifier = MagicMock(root_dir="C:/work", recursive=False)
         notice = MagicMock(text="이 폴더의 영상 중 1개를 다시 분석해야 합니다.", tooltip="사유")
-        session.install_stored_rows.return_value = notice
+        session.load.install_stored_rows.return_value = notice
         stored = _stored(legacy=True)
 
         with self.assertLogs("src.gui.controllers.restore_flow", level="INFO") as logs:
             flow.apply_resolved(stored)
 
         tasks.launch.assert_not_called()
-        session.install_stored_rows.assert_called_once_with(stored)
+        session.load.install_stored_rows.assert_called_once_with(stored, session.state)
         self.assertFalse(any("영상 분석 결과" in line for line in logs.output))
         summary = [line for line in logs.output if "이전 분석 결과 복원" in line]
         self.assertEqual(len(summary), 1)
@@ -279,7 +279,7 @@ class RestoreFlowApplyTests(unittest.TestCase):
     def test_unrelated_result_clears_busy_state(self) -> None:
         """복원할 결과가 없으면 미리 켠 바쁨 상태를 해제하는지 검증"""
         flow, session, tasks, _resolver, callbacks = _flow()
-        session.classifier = MagicMock(root_dir="C:/work", recursive=False)
+        session.load.classifier = MagicMock(root_dir="C:/work", recursive=False)
 
         flow.apply_resolved(None)
 
@@ -290,7 +290,7 @@ class RestoreFlowApplyTests(unittest.TestCase):
     def test_result_is_ignored_while_a_task_runs(self) -> None:
         """판정 대기 중 사용자가 시작한 작업이 있으면 상태를 건드리지 않는지 검증"""
         flow, session, tasks, _resolver, callbacks = _flow()
-        session.classifier = MagicMock(root_dir="C:/work", recursive=False)
+        session.load.classifier = MagicMock(root_dir="C:/work", recursive=False)
         tasks.is_running.return_value = True
 
         flow.apply_resolved(_stored())
@@ -314,7 +314,7 @@ class RestoreFlowProgressTests(unittest.TestCase):
     def test_start_switches_the_bar_to_determinate_before_rows_are_listed(self) -> None:
         """목록 나열 전에도 확정 막대(0%)로 표시해 무한 진행에 머물지 않는지 검증"""
         flow, session, _tasks, _resolver, callbacks = _flow()
-        session.classifier = MagicMock(root_dir="C:/work", recursive=False)
+        session.load.classifier = MagicMock(root_dir="C:/work", recursive=False)
 
         with (
             patch.object(restore_flow_mod, "is_analyzed_dir", return_value=True),
@@ -356,8 +356,8 @@ class RestoreFlowProgressTests(unittest.TestCase):
         - footer_bar.set_busy(False)가 막대를 숨기고 값을 0으로 되돌리므로 100%를 보내도 화면에 남지 않음
         """
         flow, session, _tasks, _resolver, callbacks = _flow()
-        session.classifier = MagicMock(root_dir="C:/work", recursive=False)
-        session.install_stored_rows.return_value = MagicMock(text="안내", tooltip="사유")
+        session.load.classifier = MagicMock(root_dir="C:/work", recursive=False)
+        session.load.install_stored_rows.return_value = MagicMock(text="안내", tooltip="사유")
 
         flow.apply_resolved(_stored(legacy=True))
 
@@ -376,7 +376,7 @@ class RestoreFlowEndToEndProgressTests(unittest.TestCase):
         tasks = TaskRunner(host)
         session = MagicMock()
         clf = MagicMock(root_dir="C:/work", recursive=False)
-        session.classifier = clf
+        session.load.classifier = clf
         flow = RestoreFlow(
             session, tasks, QObject(), host.set_busy_state, host.set_status_text,
             host.set_progress, MagicMock(), MagicMock(),
@@ -425,7 +425,7 @@ class RestoreFlowEndToEndProgressTests(unittest.TestCase):
         tasks = TaskRunner(host)
         session = MagicMock()
         clf = MagicMock(root_dir="C:/work", recursive=False)
-        session.classifier = clf
+        session.load.classifier = clf
         flow = RestoreFlow(
             session, tasks, QObject(), host.set_busy_state, host.set_status_text,
             host.set_progress, MagicMock(), MagicMock(),

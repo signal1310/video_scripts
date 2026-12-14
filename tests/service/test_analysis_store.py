@@ -13,6 +13,7 @@ from unittest.mock import patch
 from src.core.analysis.volume_identity import volume_location
 from src.core.models import VideoProps
 from src.service import analysis_connection as connection_mod
+from src.service import analysis_probe_repository as probe_mod
 from src.service import analysis_store as store_mod
 from src.service.analysis_connection import AnalysisConnection
 from src.service.analysis_store import (
@@ -232,10 +233,23 @@ class TestStoreRoundTrip(_StoreTestCase):
         self.assertEqual(len(found), 1234)
         self.assertEqual(len(self.store.fetch_by_sizes([100, 100, 999])), 1234)
 
+    def test_lookup_and_delete_cross_the_chunk_boundary(self) -> None:
+        """청크 경계 양쪽의 이름과 삭제 키가 모두 조회, 삭제되는지 검증"""
+        names = [f"clip_{index}.mp4" for index in range(5)]
+        self.store.apply((), [_entry(name) for name in names])
+        with patch.object(probe_mod, "LOOKUP_CHUNK_SIZE", 2):
+            self.assertEqual(sorted(entry.filename for entry in self.store.fetch_by_names(names)), names)
+            self.store.apply([(name, 100, _BIG_MTIME_NS) for name in names[1:4]], [])
+            self.assertEqual(
+                sorted(entry.filename for entry in self.store.fetch_by_sizes([100])),
+                [names[0], names[4]],
+            )
+        self.assertEqual(self.store.count(), 2)
+
     def test_lookup_returns_rows_of_every_probe_version_with_their_number(self) -> None:
         """조회는 측정 버전을 거르지 않고 행의 번호와 함께 돌려주며, 재사용 판정은 호출 측 규칙이 맡는지 검증"""
         self.store.apply((), [_entry("v.mp4")])
-        with patch.object(store_mod, "PROBE_VERSION", 3):
+        with patch.object(probe_mod, "PROBE_VERSION", 3):
             self.store.apply((), [_entry("old.mp4", fp="e" * 32)])
         by_name = self.store.fetch_by_names(["v.mp4", "old.mp4"])
         self.assertEqual({e.filename: e.probe_version for e in by_name}, {"v.mp4": store_mod.PROBE_VERSION, "old.mp4": 3})
@@ -338,7 +352,7 @@ class TestProbeScopeCost(_StoreTestCase):
         """수천 행 분석 캐시를 현재 폴더 범위로 셀 때 폴더 파싱, scandir, isfile이 행 수를 따르지 않는지 검증"""
         self.store.apply((), [_entry(f"clip_{index}.mp4") for index in range(self.ROW_COUNT)])
         with (
-            patch.object(store_mod, "parse_root_dirs", wraps=store_mod.parse_root_dirs) as parse,
+            patch.object(probe_mod, "parse_root_dirs", wraps=probe_mod.parse_root_dirs) as parse,
             patch.object(store_mod.os.path, "isfile", wraps=os.path.isfile) as isfile,
             patch.object(store_mod.os.path, "isdir", wraps=os.path.isdir) as isdir,
             patch.object(store_mod.os, "scandir", wraps=os.scandir) as scandir,
@@ -668,7 +682,7 @@ class TestContentAndLocationRows(_StoreTestCase):
         """같은 내용의 행에 옛 측정 결과를 저장해도 새 측정 행을 되돌리지 않는지 검증"""
         same = hashlib.sha256(b"measured-content").hexdigest()[:32]
         self.store.apply((), [_entry("a.mp4", fp=same)])
-        with patch.object(store_mod, "PROBE_VERSION", 3):
+        with patch.object(probe_mod, "PROBE_VERSION", 3):
             older = _entry("a.mp4", fp=same)
             older.props = dataclasses.replace(older.props, width=640)
             self.store.apply((), [older])
@@ -699,7 +713,7 @@ class TestScopeKeyForm(TestScopedClear):
         cwd = os.getcwd()
         try:
             os.chdir(os.path.dirname(self.root_a))
-            old_scope = store_mod.format_root_dirs(
+            old_scope = probe_mod.format_root_dirs(
                 [os.path.basename(self.root_b), os.path.basename(self.root_a)]
             )
         finally:
@@ -1023,7 +1037,7 @@ class TestStoreThreads(_StoreTestCase):
                 errors.append(error)
 
         threads = [threading.Thread(target=_write, args=(name,)) for name in ("a.mp4", "b.mp4")]
-        with patch.object(store_mod.sqlite3, "connect", wraps=sqlite3.connect) as connect:
+        with patch.object(connection_mod.sqlite3, "connect", wraps=sqlite3.connect) as connect:
             for thread in threads:
                 thread.start()
             for thread in threads:

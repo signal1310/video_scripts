@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 
 from PyQt6.QtCore import QObject, QRect, pyqtSignal
 from PyQt6.QtGui import QKeyEvent
@@ -126,6 +127,46 @@ class PreviewAudioSync:
         self._notify(mute_notice(muted))
 
 
+@dataclass(frozen=True, slots=True)
+class ModePages:
+    """미리 보기 창이 전환하는 스택과 일반, 비교 페이지 참조"""
+
+    stack: QStackedWidget
+    normal: QWidget
+    compare: QWidget
+
+
+@dataclass(frozen=True, slots=True)
+class NormalPlaybackCommands:
+    """일반 모드에서만 쓰는 재생 명령, 비교 모드에서는 비교 뷰가 대신함"""
+
+    seek: Callable[[int], None]
+    step_frame: Callable[[int], None]
+    toggle: Callable[[], None]
+
+
+@dataclass(frozen=True, slots=True)
+class CompareSettings:
+    """비교 뷰가 저장 대상과 약속한 비교 전용 설정, 창 표시 정책에서 비교 값만 추림"""
+
+    get_top_bar_collapsed: Callable[[], bool] | None = None
+    on_top_bar_collapsed_changed: Callable[[bool], None] | None = None
+    get_magnify_filter: Callable[[], str] | None = None
+    on_magnify_filter_changed: Callable[[str], None] | None = None
+    apply_manual_target: Callable[[VideoEvaluation, str | None], bool] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CompareEnvironment:
+    """비교 뷰를 만들고 채우는 접근자와 비교 전용 설정 묶음"""
+
+    get_seek_seconds: Callable[[], int]
+    get_shortcuts: Callable[[], Mapping[str, str]]
+    get_extractor: Callable[[], FrameExtractor | None]
+    settings: CompareSettings = CompareSettings()
+    cycle_background: Callable[[], str] | None = None
+    set_toggling_window_flag: Callable[[bool], None] | None = None
+
 
 class PreviewModeSwitcher(QObject):
     """일반 미리 보기와 전후 비교 뷰의 페이지, 공용 조작 바, 안내 자리를 바꾸는 전환 담당
@@ -147,45 +188,32 @@ class PreviewModeSwitcher(QObject):
 
     def __init__(
         self,
-        stack: QStackedWidget,
-        normal_page: QWidget,
-        compare_page: QWidget,
+        pages: ModePages,
         controls: PlaybackControls,
         info: PreviewInfoPresenter,
-        *,
-        get_seek_seconds: Callable[[], int],
-        get_shortcuts: Callable[[], Mapping[str, str]],
-        get_extractor: Callable[[], FrameExtractor | None],
-        seek_normal: Callable[[int], None],
-        step_normal: Callable[[int], None],
-        toggle_normal: Callable[[], None],
-        get_compare_top_bar_collapsed: Callable[[], bool] | None = None,
-        on_compare_top_bar_collapsed_changed: Callable[[bool], None] | None = None,
-        apply_manual_target: Callable[[VideoEvaluation, str | None], bool] | None = None,
-        cycle_background: Callable[[], str] | None = None,
-        magnify_filter: Callable[[], str] | None = None,
-        on_magnify_filter_changed: Callable[[str], None] | None = None,
-        set_toggling_window_flag: Callable[[bool], None] | None = None,
+        normal: NormalPlaybackCommands,
+        compare: CompareEnvironment,
     ) -> None:
-        super().__init__(compare_page)
-        self._stack = stack
-        self._normal_page = normal_page
-        self._compare_page = compare_page
+        super().__init__(pages.compare)
+        self._stack = pages.stack
+        self._normal_page = pages.normal
+        self._compare_page = pages.compare
         self._controls = controls
         self._info = info
-        self._get_seek_seconds = get_seek_seconds
-        self._get_shortcuts = get_shortcuts
-        self._get_extractor = get_extractor
-        self._seek_normal = seek_normal
-        self._step_normal = step_normal
-        self._toggle_normal = toggle_normal
-        self._get_compare_top_bar_collapsed = get_compare_top_bar_collapsed
-        self._on_compare_top_bar_collapsed_changed = on_compare_top_bar_collapsed_changed
-        self._apply_manual_target = apply_manual_target
-        self._cycle_background = cycle_background
-        self._get_magnify_filter = magnify_filter
-        self._on_magnify_filter_changed = on_magnify_filter_changed
-        self._set_toggling_window_flag = set_toggling_window_flag
+        self._get_seek_seconds = compare.get_seek_seconds
+        self._get_shortcuts = compare.get_shortcuts
+        self._get_extractor = compare.get_extractor
+        self._seek_normal = normal.seek
+        self._step_normal = normal.step_frame
+        self._toggle_normal = normal.toggle
+        settings = compare.settings
+        self._get_compare_top_bar_collapsed = settings.get_top_bar_collapsed
+        self._on_compare_top_bar_collapsed_changed = settings.on_top_bar_collapsed_changed
+        self._apply_manual_target = settings.apply_manual_target
+        self._cycle_background = compare.cycle_background
+        self._get_magnify_filter = settings.get_magnify_filter
+        self._on_magnify_filter_changed = settings.on_magnify_filter_changed
+        self._set_toggling_window_flag = compare.set_toggling_window_flag
         self._compare_mode: bool = False
         self._view: FrameCompareView | None = None
         # - 비교 뷰를 처음 만들 때도 지금 설정을 적용하도록 마지막 값을 기억

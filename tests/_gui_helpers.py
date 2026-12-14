@@ -6,7 +6,7 @@ import os
 import sys
 import unittest
 import weakref
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from typing import Any, cast
 from unittest.mock import patch
 
@@ -18,7 +18,10 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QMainWindow, QMenu, QMenuBar, QPushButton, QWidget
 
 from src.core.encode.ffmpeg_capability import probe_ffmpeg_capability
+from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
+from src.core.settings.ui_state import UiState
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
+from src.gui.preview.preview_bindings import PlaybackEnvironment, WindowPresentation
 from src.gui.settings.execution_ffmpeg_probe import run_probe_thread_now
 from src.gui.widgets.filter_bar_chips import FilterBarCountBadge
 
@@ -310,6 +313,59 @@ def assert_independent_window(case: unittest.TestCase, window: QWidget) -> None:
     case.assertIsNone(window.parent())
     case.assertEqual(window.windowModality(), Qt.WindowModality.NonModal)
     case.assertEqual(window.windowFlags() & Qt.WindowType.WindowType_Mask, Qt.WindowType.Window)
+
+
+def make_playback_environment(
+    state: UiState,
+    *,
+    shortcuts: Callable[[], Mapping[str, str]] | None = None,
+    set_audio: Callable[[int, bool], None] | None = None,
+    set_playback_rate: Callable[[float], None] | None = None,
+) -> PlaybackEnvironment:
+    """테스트 UI 상태를 읽는 재생 환경, 저장과 단축키 콜백만 필요할 때 바꿈"""
+    return PlaybackEnvironment(
+        get_seek_seconds=lambda: state.preview_seek_seconds,
+        get_audio=lambda: (state.preview_volume, state.preview_muted),
+        set_audio=set_audio if set_audio is not None else (lambda _volume, _muted: None),
+        get_shortcuts=shortcuts if shortcuts is not None else (lambda: DEFAULT_SHORTCUTS),
+        forward_key=lambda _text: False,
+        get_playback_rate=lambda: state.preview_playback_rate,
+        set_playback_rate=(
+            set_playback_rate if set_playback_rate is not None else (lambda _rate: None)
+        ),
+    )
+
+
+def make_window_presentation(
+    state: UiState,
+    *,
+    on_info_changed: Callable[[], None] | None = None,
+    on_fullscreen_changed: Callable[[bool], None] | None = None,
+    on_always_on_top_changed: Callable[[bool], None] | None = None,
+    get_stage_background: Callable[[], str] | None = None,
+    get_frame_outline: Callable[[], bool] | None = None,
+    cycle_background: Callable[[], str] | None = None,
+) -> WindowPresentation:
+    """테스트 UI 상태를 따르는 창 표시 콜백 묶음, 저장 콜백만 필요할 때 바꿈"""
+    return WindowPresentation(
+        get_info_state=lambda: state.preview_info,
+        on_info_changed=on_info_changed if on_info_changed is not None else (lambda: None),
+        get_fullscreen=lambda: state.preview_fullscreen,
+        on_fullscreen_changed=(
+            on_fullscreen_changed
+            if on_fullscreen_changed is not None
+            else (lambda _fullscreen: None)
+        ),
+        get_always_on_top=lambda: state.preview_always_on_top,
+        on_always_on_top_changed=(
+            on_always_on_top_changed
+            if on_always_on_top_changed is not None
+            else (lambda _pinned: None)
+        ),
+        get_stage_background=get_stage_background,
+        get_frame_outline=get_frame_outline,
+        cycle_background=cycle_background,
+    )
 
 
 def make_menu_callbacks() -> MenuBarCallbacks:

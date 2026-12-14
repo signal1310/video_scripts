@@ -25,7 +25,6 @@ from src.gui.preview.crop_overlay import (
     crop_overlay_rects,
     css_rgba_color,
 )
-from src.gui.preview.preview_bindings import PlaybackEnvironment, WindowPresentation
 from src.gui.preview.preview_controller import PreviewPositionMemory
 from src.gui.preview.preview_info_items import PreviewVideoInfo
 from src.gui.preview.video_preview_controls import CROP_UNKNOWN_SIZE_TIP, PlaybackControls
@@ -33,7 +32,12 @@ from src.gui.preview.video_preview_window import VideoPreviewWindow
 from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.styles.palettes import DARK_PALETTE
 from tests._factories import make_eval, make_video
-from tests._gui_helpers import GuiTestCase, wait_until
+from tests._gui_helpers import (
+    GuiTestCase,
+    make_playback_environment,
+    make_window_presentation,
+    wait_until,
+)
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -418,23 +422,8 @@ class CropButtonTests(GuiTestCase):
 def _window() -> VideoPreviewWindow:
     state = UiState()
     return VideoPreviewWindow(
-        PlaybackEnvironment(
-            get_seek_seconds=lambda: state.preview_seek_seconds,
-            get_audio=lambda: (state.preview_volume, state.preview_muted),
-            set_audio=lambda _volume, _muted: None,
-            get_shortcuts=lambda: DEFAULT_SHORTCUTS,
-            forward_key=lambda _text: False,
-            get_playback_rate=lambda: state.preview_playback_rate,
-            set_playback_rate=lambda _rate: None,
-        ),
-        WindowPresentation(
-            get_info_state=lambda: state.preview_info,
-            on_info_changed=lambda: None,
-            get_fullscreen=lambda: state.preview_fullscreen,
-            on_fullscreen_changed=lambda _fullscreen: None,
-            get_always_on_top=lambda: state.preview_always_on_top,
-            on_always_on_top_changed=lambda _pinned: None,
-        ),
+        make_playback_environment(state),
+        make_window_presentation(state),
         PreviewPositionMemory(),
     )
 
@@ -552,7 +541,7 @@ class CropPreviewWindowTests(GuiTestCase):
         self.assertFalse(button.isHidden())
         self.assertTrue(button.isChecked())
         self.assertTrue(overlay.isVisible())
-        rects = self.window._crop_edit.rects()
+        rects = self.window._crop.session.rects()
         assert rects is not None
         self.assertEqual(rects.kept, rects.content)
         self.assertEqual(rects.cuts, ())
@@ -637,12 +626,12 @@ class CropPreviewWindowTests(GuiTestCase):
         _APP.processEvents()
         self.assertTrue(button.isChecked())
         self.assertTrue(overlay.isVisible())
-        self.assertEqual(self.window._crop_hud.size_label.text(), "1920 x 1080")
+        self.assertEqual(self.window._crop.hud.size_label.text(), "1920 x 1080")
         for name in ("PreviewCropResetButton", "PreviewCropFullButton"):
             hud_button = self.window.findChild(QToolButton, name)
             assert hud_button is not None
             self.assertTrue(hud_button.isVisible())
-        rects = self.window._crop_edit.rects()
+        rects = self.window._crop.session.rects()
         assert rects is not None
         self.assertEqual(rects.kept, rects.content)
         self.assertEqual(rects.cuts, ())
@@ -687,14 +676,14 @@ class CropPreviewWindowTests(GuiTestCase):
         button = _crop_button(self.window)
         button.setChecked(True)
         _APP.processEvents()
-        hud = self.window._crop_hud
+        hud = self.window._crop.hud
         calls: list[str] = []
         with (
             mock.patch.object(CropOverlay, "raise_", side_effect=lambda: calls.append("overlay")),
             mock.patch.object(type(hud), "raise_", side_effect=lambda: calls.append("hud")),
         ):
-            self.window._update_crop_overlay()
-            self.window._update_crop_overlay()
+            self.window._crop.update_overlay()
+            self.window._crop.update_overlay()
             _APP.processEvents()
         self.assertGreaterEqual(calls.count("overlay"), 2)
         self.assertGreaterEqual(calls.count("hud"), 2)
@@ -708,10 +697,10 @@ class CropPreviewWindowTests(GuiTestCase):
         button.setChecked(True)
         _APP.processEvents()
         overlay = _overlay(self.window)
-        hud = self.window._crop_hud
+        hud = self.window._crop.hud
         hud_rect = QRect(hud.mapToGlobal(QPoint(0, 0)), hud.size())
         self.assertEqual(overlay._hud_rect, hud_rect)
-        rects = self.window._crop_edit.rects()
+        rects = self.window._crop.session.rects()
         assert rects is not None
         hud_local = QRect(overlay.mapFromGlobal(hud_rect.topLeft()), hud_rect.size())
         pill = crop_label_pill_rect(rects.cuts, QSize(40, 18), hud_rect=hud_local)

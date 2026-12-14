@@ -34,25 +34,13 @@ from src.gui.compare.frame_compare_worker import FrameExtractor
 from src.gui.media_stage import stage_background_notice, stage_color
 from src.gui.preview import crop_resize_guard, preview_modes
 from src.gui.preview import preview_keys as preview
-from src.gui.preview.crop_edit import (
-    CROP_EDIT_MARGIN_PX,
-    HANDLE_EDGE_PX,
-    full_active_frame,
-    kept_label,
-)
-from src.gui.preview.crop_edit_session import (
-    CROP_FULL_TIP,
-    CROP_RESET_TIP,
-    UNDO_DONE_NOTICE,
-    CropEditSession,
-)
-from src.gui.preview.crop_hud import CropEditHud
-from src.gui.preview.crop_overlay import CropOverlay
+from src.gui.preview.crop_edit import HANDLE_EDGE_PX
 from src.gui.preview.preview_bindings import (
     PlaybackEnvironment,
     PreviewPolicy,
     WindowPresentation,
 )
+from src.gui.preview.preview_crop_editor import CropEditSources, PreviewCropEditor
 from src.gui.preview.preview_info_items import PreviewVideoInfo
 from src.gui.preview.preview_info_presenter import PreviewInfoPresenter
 from src.gui.preview.preview_playback import PreviewPlayback
@@ -74,7 +62,6 @@ _POSITION_END_GAP_SEC: float = 1.0
 # - `WM_NCHITTEST` 응답으로 돌려줄 클라이언트 영역 코드. 네이티브 창 없이도 같은 값을 씀
 _HTCLIENT: int = crop_resize_guard.HTCLIENT
 _PLAYBACK_ERROR_TEXT: str = "이 영상은 재생할 수 없습니다. 영상 코덱이 설치되어 있는지 확인해 주세요."
-SAVED_MANUAL_FRAME_TEXT: str = "사용자 지정 활성 화면을 저장했습니다. 인코딩할 때 지정한 영역을 잘라냅니다."
 
 
 class PositionMemory(Protocol):
@@ -129,8 +116,6 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._owner = PreviewOwnerTracker(self, self._set_toggling_window_flag)
         self._video_info: PreviewVideoInfo | None = None
         self._compare_extractor: FrameExtractor | None = None
-        # - 여백 미리 보기는 창을 열 때마다 꺼진 상태로 시작
-        self._crop_enabled: bool = False
         # - 테스트와 후속 설정이 바꿀 수 있는 콜백은 값 객체에서 꺼내 인스턴스에 둠
         self._forward_key: Callable[[str], bool] = self._env.forward_key
         self._on_always_on_top_changed: Callable[[bool], None] = presentation.on_always_on_top_changed
@@ -151,12 +136,6 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
             if presentation.cycle_background is not None
             else self._get_stage_background
         )
-        # - 전역 잘라내기 설정 조회. 연결 전에는 켜진 것으로 고름
-        self._crop_enabled_provider: Callable[[], bool] | None = self._policy.crop_enabled_provider
-        self._apply_manual_active_frame = self._policy.apply_manual_active_frame
-        self._apply_crop_exclusion = self._policy.apply_crop_exclusion
-        # - 겹침 갱신이 편집 여백을 바꿔 영상 위젯 크기를 다시 바꾸므로, 그 안쪽 사건은 다시 처리하지 않음
-        self._syncing_crop_geometry: bool = False
         self._theme_palette: ThemePalette = DARK_PALETTE
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.resize(PREVIEW_WINDOW_WIDTH, PREVIEW_WINDOW_HEIGHT)
@@ -172,7 +151,6 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._error_label.setWordWrap(True)
         self._error_label.hide()
         self._stage = PreviewStage(self._video, self._video_frame_size)
-        self._stage.video_moved.connect(self._on_video_geometry_changed)
         self._normal_page = QWidget(self)
         self._normal_layout = QVBoxLayout(self._normal_page)
         self._normal_layout.setContentsMargins(0, 0, 0, 0)
@@ -186,14 +164,25 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._controls = PlaybackControls(self, self._env.get_shortcuts)
         self._controls.set_shortcut_tooltips(self._env.get_shortcuts())
         self._controls.set_always_on_top(self._always_on_top)
-        self._crop_overlay = CropOverlay(self, self._video_view_rect)
-        self._crop_hud = CropEditHud(self, self._video_view_rect)
-        self._crop_edit = CropEditSession(self._video, self)
-        self._crop_edit.preview_changed.connect(self._update_crop_overlay)
-        self._crop_edit.commit_requested.connect(self._on_crop_commit)
-        self._crop_edit.undo_requested.connect(self._on_crop_undo)
-        self._crop_edit.reset_auto_requested.connect(self._on_crop_reset_auto)
-        self._crop_edit.keep_full_requested.connect(self._on_crop_keep_full)
+        self._crop = PreviewCropEditor(
+            self,
+            self._stage,
+            self._video,
+            self._controls,
+            self._normal_layout,
+            CropEditSources(
+                get_info=lambda: self._video_info,
+                get_frame_size=self._video_frame_size,
+                get_path=lambda: self._path,
+                is_blocked=lambda: self.compare_mode,
+            ),
+        )
+        self._crop.notice_requested.connect(self._on_crop_notice)
+        self._crop.set_targets(
+            self._policy.apply_manual_active_frame,
+            self._policy.apply_crop_exclusion,
+            crop_enabled=self._policy.crop_enabled_provider,
+        )
 
     def _wire_modes_and_playback(self) -> None:
         """재생기, 정보 표시, 키 라우터, 모드 전환 담당을 만들고 신호를 연결"""
@@ -217,22 +206,28 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
             seek_seconds=self._env.get_seek_seconds,
         )
         self._modes = preview_modes.PreviewModeSwitcher(
-            self._stack, self._normal_page, self._compare_page,
+            preview_modes.ModePages(self._stack, self._normal_page, self._compare_page),
             self._controls,
             self._info,
-            get_seek_seconds=self._env.get_seek_seconds,
-            get_shortcuts=self._env.get_shortcuts,
-            get_extractor=lambda: self._compare_extractor,
-            seek_normal=self._playback.set_position,
-            step_normal=lambda direction: self._actions.step_frame(direction),
-            toggle_normal=lambda: self._actions.toggle_playback(),
-            get_compare_top_bar_collapsed=policy.get_compare_top_bar_collapsed,
-            on_compare_top_bar_collapsed_changed=policy.on_compare_top_bar_collapsed_changed,
-            apply_manual_target=policy.apply_compare_manual_target,
-            cycle_background=self._cycle_stage_background,
-            magnify_filter=policy.get_magnify_filter,
-            on_magnify_filter_changed=policy.on_magnify_filter_changed,
-            set_toggling_window_flag=self._set_toggling_window_flag,
+            preview_modes.NormalPlaybackCommands(
+                seek=self._playback.set_position,
+                step_frame=lambda direction: self._actions.step_frame(direction),
+                toggle=lambda: self._actions.toggle_playback(),
+            ),
+            preview_modes.CompareEnvironment(
+                get_seek_seconds=self._env.get_seek_seconds,
+                get_shortcuts=self._env.get_shortcuts,
+                get_extractor=lambda: self._compare_extractor,
+                settings=preview_modes.CompareSettings(
+                    get_top_bar_collapsed=policy.get_compare_top_bar_collapsed,
+                    on_top_bar_collapsed_changed=policy.on_compare_top_bar_collapsed_changed,
+                    get_magnify_filter=policy.get_magnify_filter,
+                    on_magnify_filter_changed=policy.on_magnify_filter_changed,
+                    apply_manual_target=policy.apply_compare_manual_target,
+                ),
+                cycle_background=self._cycle_stage_background,
+                set_toggling_window_flag=self._set_toggling_window_flag,
+            ),
         )
         self._audio_sync = preview_modes.PreviewAudioSync(
             self._playback,
@@ -281,13 +276,6 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._controls.mute_toggled.connect(self._audio_sync.on_mute_toggled)
         self._controls.fullscreen_requested.connect(self._toggle_fullscreen)
         self._controls.always_on_top_toggled.connect(self._apply_always_on_top)
-        self._controls.crop_preview_toggled.connect(self._on_crop_toggled)
-        self._crop_hud.action_buttons.reset_requested.connect(
-            self._crop_edit.request_reset_auto
-        )
-        self._crop_hud.action_buttons.keep_full_requested.connect(
-            self._crop_edit.request_keep_full
-        )
 
     @property
     def _player(self) -> QMediaPlayer:
@@ -299,7 +287,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._theme_palette = palette
         self._apply_stage_style()
         self._modes.apply_theme(palette)
-        self._crop_hud.refresh_icons()
+        self._crop.refresh_icons()
 
     @staticmethod
     def _window_stylesheet(palette: ThemePalette, background: str) -> str:
@@ -367,7 +355,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
             volume=volume_percent,
             muted=muted,
         )
-        self._sync_crop_controls()
+        self._crop.sync()
         if not self.isVisible() or self.isMinimized():
             if self._presentation.get_fullscreen():
                 self.showFullScreen()
@@ -434,7 +422,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._modes.set_rate(playback_rate)
         self.load_path(path, auto_play=auto_play)
         # - 창을 열 때마다 여백 미리 보기는 꺼진 상태로 시작
-        self._reset_crop_preview()
+        self._crop.reset()
         # - 전체 화면 상태는 숨길 때 저장되므로, 저장된 상태가 전체 화면이면 같은 상태로 다시 표시
         if self._presentation.get_fullscreen():
             self.showFullScreen()
@@ -458,20 +446,22 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         crop_enabled: Callable[[], bool] | None = None,
     ) -> None:
         """사용자 지정 활성 화면 저장과 잘라내기 제외 전환 대상, 전역 잘라내기 설정 조회를 바꿈(창을 만들기 전에는 호출하지 않음)"""
-        self._apply_manual_active_frame = apply_manual_active_frame
-        self._apply_crop_exclusion = apply_crop_exclusion
-        self._crop_enabled_provider = crop_enabled
+        self._crop.set_targets(
+            apply_manual_active_frame,
+            apply_crop_exclusion,
+            crop_enabled=crop_enabled,
+        )
+
+    def _on_crop_notice(self, text: str) -> None:
+        """여백 편집 화면이 알린 결과를 공용 토스트로 표시"""
+        self.show_notice(text, duration_ms=preview.FEEDBACK_MS)
 
     def set_video_info(self, info: PreviewVideoInfo | None) -> None:
         """정보 표시에 쓸 지금 영상의 표 값을 전달하고, 프레임 이동에 쓸 FPS를 기억"""
         self._video_info = info
         self._info.set_video_info(info)
         self._stage.update_geometry()
-        self._sync_crop_controls()
-
-    def _video_view_rect(self) -> QRect:
-        """영상 위젯의 지금 화면 전역 영역, 영상 내용은 이 안에서 영상비로 가운데 배치됨"""
-        return QRect(self._video.mapToGlobal(QPoint(0, 0)), self._video.size())
+        self._crop.sync()
 
     def _video_frame_size(self) -> tuple[int, int] | None:
         """영상 위젯이 영상비로 맞춰질 프레임 크기, 표 값이 없으면 None(무대 전체를 씀)"""
@@ -505,124 +495,6 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._modes.set_stage_style(background, outline)
         self.setStyleSheet(self._window_stylesheet(self._theme_palette, background))
 
-    def _crop_active_frame(self) -> ActiveFrame | None:
-        """지금 영상의 잘라내기 기준 영역, 편집 대상이 아니거나 비교 모드면 None
-
-        - 화질 분석 결과가 없어도 영상 크기를 알면 전체 프레임을 편집 영역으로 씀
-        - 표 값 갱신과 버튼 토글이 모두 여기로 옴
-        """
-        info = self._video_info
-        frame_size = self._video_frame_size()
-        if info is None or frame_size is None or self.compare_mode:
-            return None
-        return info.ev.active_frame or full_active_frame(frame_size)
-
-    def _sync_crop_controls(self) -> None:
-        """여백 미리 보기 버튼 표시와 겹침 상태를 지금 영상과 모드에 맞춤
-
-        - 영상 크기를 모르는 동안에는 버튼을 꺼 둔 채 켤 수 없는 이유를 툴팁으로 알림
-        """
-        active = self._crop_active_frame()
-        unknown_size = self._video_info is not None and not self.compare_mode and active is None
-        self._controls.set_crop_available(active is not None, unknown_size=unknown_size)
-        # - 대상이 아닌 영상으로 바뀌면 켜 둔 표시도 함께 끔
-        self._crop_enabled = active is not None and self._controls.crop_button.isChecked()
-        self._update_crop_overlay()
-
-    def _update_crop_overlay(self) -> None:
-        """겹침에 그릴 배치를 지금 영상과 창 크기로 계산해 넘기고, 그릴 것이 없으면 숨김"""
-        active = self._crop_active_frame()
-        info = self._video_info
-        if not self._crop_enabled or active is None or not self.isVisible() or info is None:
-            self._set_crop_editing(False)
-            return
-        self._set_crop_editing(True)
-        on = self._crop_enabled_provider is None or self._crop_enabled_provider()
-        self._crop_edit.set_video(self._path, (info.ev.video.width, info.ev.video.height), active,
-                                  crop_enabled=on, review_candidate=info.review_candidate,
-                                  manual_applied=info.ev.manual_active_frame_applied)
-        self._crop_edit.set_enabled(True)
-        self._crop_overlay.set_size_label(kept_label(self._crop_edit.frame))
-        self._crop_hud.set_kept(self._crop_edit.frame)
-        if self._crop_hud.isVisible():
-            self._crop_hud.reposition()
-        else:
-            self._crop_hud.show_hud()
-        hud_rect = QRect(self._crop_hud.mapToGlobal(QPoint(0, 0)), self._crop_hud.size())
-        self._crop_overlay.set_crop(self._crop_edit.rects(), hud_rect=hud_rect)
-        self._crop_hud.raise_()
-
-    def _set_crop_editing(self, editing: bool) -> None:
-        """편집 중 여부에 맞춰 영상 둘레 여백과 겹침, 편집 도구 모음 표시를 함께 맞춤
-
-        - 여백은 유지 영역 손잡이가 창 테두리 크기 조절 영역에 닿지 않게 영상을 안쪽으로 들임
-        - 여백이 이미 같으면 레이아웃을 다시 풀지 않아 끌기 중 매번 재배치하지 않음
-        """
-        margin = CROP_EDIT_MARGIN_PX if editing else 0
-        if self._normal_layout.contentsMargins().left() != margin:
-            self._normal_layout.setContentsMargins(margin, margin, margin, margin)
-            self._normal_layout.activate()
-        if editing:
-            return
-        self._crop_edit.set_enabled(False)
-        self._crop_overlay.set_crop(None)
-        self._crop_hud.hide()
-
-    def _on_crop_commit(self, frame: ActiveFrame) -> None:
-        """끌기를 마친 유지 영역을 영상별 직접 지정으로 저장하고 알림"""
-        ev = self._video_info.ev if self._video_info is not None else None
-        if ev is None or self._apply_manual_active_frame is None:
-            return
-        self._apply_manual_active_frame(ev, frame)
-        self.show_notice(SAVED_MANUAL_FRAME_TEXT, duration_ms=preview.FEEDBACK_MS)
-
-    def _on_crop_undo(self, frame: ActiveFrame | None) -> None:
-        """창 세션에서 마지막으로 바꾼 값을 다시 저장 요청"""
-        ev = self._video_info.ev if self._video_info is not None else None
-        if ev is None or self._apply_manual_active_frame is None:
-            return
-        self._apply_manual_active_frame(ev, frame)
-        self.show_notice(UNDO_DONE_NOTICE, duration_ms=preview.FEEDBACK_MS)
-
-    def _on_crop_reset_auto(self) -> None:
-        """자동 감지로 되돌리고 잘라내기 제외도 해제. 전역 잘라내기 설정이 꺼진 동안이면 대신 설정 안내"""
-        ev = self._video_info.ev if self._video_info is not None else None
-        provider = self._crop_enabled_provider
-        off = provider is not None and not provider()
-        if ev is None or self._apply_manual_active_frame is None:
-            return
-        if self._apply_crop_exclusion is not None:
-            self._apply_crop_exclusion(ev, False)
-        self._apply_manual_active_frame(ev, None)
-        self.show_notice(preview.CROP_SETTING_OFF_NOTICE if off else CROP_RESET_TIP, duration_ms=preview.FEEDBACK_MS)
-    def _on_crop_keep_full(self) -> None:
-        """이 영상을 자르지 않도록 지정을 지우고 잘라내기 제외를 켬"""
-        ev = self._video_info.ev if self._video_info is not None else None
-        if ev is None or self._apply_crop_exclusion is None:
-            return
-        if self._apply_manual_active_frame is not None:
-            self._apply_manual_active_frame(ev, None)
-        self._apply_crop_exclusion(ev, True)
-        self.show_notice(CROP_FULL_TIP, duration_ms=preview.FEEDBACK_MS)
-
-    def _on_crop_toggled(self, enabled: bool) -> None:
-        """여백 미리 보기 버튼 상태를 따라 겹침을 켜고 끔"""
-        self._crop_enabled = enabled
-        self._update_crop_overlay()
-
-    def _toggle_crop_preview(self) -> None:
-        """여백 미리 보기 단축키: 편집 대상이 아니거나 비교 모드면 아무것도 하지 않음
-
-        - 버튼 토글 한 경로만 써서 아이콘, 겹침, 상태가 함께 바뀌게 함
-        - 알림은 키로 바꿨을 때만 띄워, 영상 전환이나 창 닫기로 꺼질 때 토스트가 남지 않게 함
-        - 영상 크기를 몰라 켤 수 없는 이유는 버튼 툴팁이 알림
-        """
-        if self._crop_active_frame() is None:
-            return
-        button = self._controls.crop_button
-        button.toggle()
-        self.show_notice(preview.crop_notice(button.isChecked()), duration_ms=preview.FEEDBACK_MS)
-
     def _cycle_stage_background(self) -> str:
         """배경 색 전환 단축키: 호출자가 계산해 저장한 새 색을 두 모드에 바로 적용하고 알림
 
@@ -633,17 +505,6 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self.refresh_stage_style()
         self.show_notice(stage_background_notice(background), duration_ms=preview.FEEDBACK_MS)
         return background
-
-    def _reset_crop_preview(self) -> None:
-        """여백 미리 보기를 끄고 버튼 체크도 풀어 새로 연 창이 꺼진 상태에서 시작하게 함"""
-        self._crop_enabled = False
-        self._controls.crop_button.setChecked(False)
-        self._hide_crop_views()
-
-    def _hide_crop_views(self) -> None:
-        """영상 위에 띄운 겹침과 편집 도구 모음을 내림(편집 상태와 버튼 체크는 그대로)"""
-        self._crop_hud.hide()
-        self._crop_overlay.set_crop(None)
 
     def show_path_at(
         self,
@@ -713,13 +574,13 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._playback.load(path, auto_play=auto_play)
         self.setWindowTitle(os.path.basename(path))
         # - 새 영상의 정보가 오기 전까지 이전 영상 기준 겹침과 편집 도구 모음을 지움
-        self._hide_crop_views()
+        self._crop.hide_views()
 
     def showEvent(self, event: QShowEvent | None) -> None:
         """표시될 때 정보 표시 갱신을 시작하고 켜 둔 여백 겹침을 다시 올림"""
         super().showEvent(event)
         self._info.refresh()
-        self._update_crop_overlay()
+        self._crop.update_overlay()
 
     def resizeEvent(self, event: QResizeEvent | None) -> None:
         """창 크기가 바뀌면 정보 표시와 안내를 다시 놓음
@@ -730,21 +591,6 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         super().resizeEvent(event)
         self._info.relayout()
 
-    def _on_video_geometry_changed(self) -> None:
-        """영상 위젯이 실제로 새 크기로 놓이면 여백 겹침과 편집 도구 모음을 그 자리로 즉시 맞춤
-
-        - 창 크기 변경과 전체 화면 전환은 레이아웃 확정이 늦어 창 사건 시점의 영상 영역이 낡으므로,
-          무대가 영상 위젯을 새 영역에 놓는 순간 이 경로로 따라오게 함
-        - 갱신 중 편집 여백 변경으로 다시 들어온 사건은 건너뛰어 무한 반복을 막음
-        """
-        if self._syncing_crop_geometry or not self._crop_overlay.isVisible():
-            return
-        self._syncing_crop_geometry = True
-        try:
-            self._update_crop_overlay()
-        finally:
-            self._syncing_crop_geometry = False
-
     def nativeEvent(
         self, event_type: QByteArray | bytes | bytearray | memoryview, message: sip.voidptr | None
     ) -> tuple[bool, sip.voidptr]:
@@ -754,11 +600,11 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
           잡으려는 누름이 창 크기 변경으로 새지 않게 클라이언트 영역으로 답함
         - 편집 중이 아니면 기본 처리를 그대로 두어 평소 창 크기 조절을 유지
         """
-        if self._crop_enabled and crop_resize_guard.should_keep_client_hit_test(
+        if self._crop.editing and crop_resize_guard.should_keep_client_hit_test(
             event_type,
             message,
-            self._video_view_rect(),
-            edited_kept=self._crop_edit.kept_rect_global(),
+            self._crop.video_area(),
+            edited_kept=self._crop.kept_rect_global(),
             tolerance=HANDLE_EDGE_PX,
         ):
             return (True, sip.voidptr(_HTCLIENT))
@@ -769,9 +615,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         """창이 움직이면 화면 전역 좌표로 놓인 정보 표시와 안내, 겹침, 도구 모음이 따라가게 함"""
         super().moveEvent(event)
         self._info.relayout()
-        if self._crop_overlay.isVisible():
-            self._crop_overlay.reposition()
-        self._crop_hud.reposition()
+        self._crop.reposition()
 
     def sync_shortcuts(self, shortcuts: Mapping[str, str]) -> None:
         """단축키 설정 변경을 조작 바 툴팁과 비교 뷰 상단 바에 반영"""
@@ -785,19 +629,19 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         """
         if self._toggling_window_flag:
             # - 플래그 전환으로 숨을 때도 겹침은 내려 두고, 다시 표시될 때 위치를 맞춤
-            self._hide_crop_views()
+            self._crop.hide_views()
             super().hideEvent(event)
             return
         if (self.isMinimized() and self.isVisible()) or (
             event is not None and event.spontaneous()
         ):
             # - 겹침과 편집 도구 모음은 별도 최상위 창이라 창이 가려질 때 함께 숨겨야 남지 않음
-            self._hide_crop_views()
+            self._crop.hide_views()
             self._playback.pause()
             self._modes.pause()
             super().hideEvent(event)
             return
-        self._hide_crop_views()
+        self._crop.hide_views()
         self._controls.guide_button.close_guide()
         if self._key_filter_installed:
             preview.remove_key_filter(self)
@@ -809,7 +653,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._playback.clear_pending_position()
         self._pending_for = None
         # - 숨긴 창을 다시 열면 여백 미리 보기는 꺼진 상태로 시작
-        self._reset_crop_preview()
+        self._crop.reset()
         if self.isFullScreen() != self._presentation.get_fullscreen():
             self._presentation.on_fullscreen_changed(self.isFullScreen())
         super().hideEvent(event)
@@ -884,7 +728,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
             key_event
             and isinstance(a1, QKeyEvent)
             # - 여백 편집 중 Esc, Ctrl+Z는 창 닫기나 앱 되돌리기보다 먼저 이 창에서 처리
-            and self._crop_key(a1)
+            and self._crop.handle_key(a1)
         ):
             return True
         if key_event and isinstance(a1, QKeyEvent) and self._modes.compare_mode:
@@ -905,7 +749,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         """Space, Esc는 고정으로 닫고, 나머지 키는 지금 모드의 단축키 명령으로 처리"""
         if event is None:
             return
-        if self._crop_key(event):
+        if self._crop.handle_key(event):
             event.accept()
             return
         if self._modes.compare_mode:
@@ -918,23 +762,6 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
             event.accept()
             return
         super().keyPressEvent(event)
-
-    def _crop_key(self, event: QKeyEvent) -> bool:
-        """여백 편집 중 Esc는 끌기 취소, Ctrl+Z는 이 창의 마지막 변경 되돌리기로 처리
-
-        - 끌기 중이 아닌 Esc와 다른 키는 기존 닫기/단축키 동작으로 넘김
-        - Esc는 앱 이벤트 필터에서도 먼저 받아 창 닫기로 새지 않게 함
-        """
-        if not self._crop_enabled:
-            return False
-        if event.key() == Qt.Key.Key_Escape and event.modifiers() == Qt.KeyboardModifier.NoModifier:
-            return self._crop_edit.cancel_drag()
-        if (
-            event.key() == Qt.Key.Key_Z
-            and event.modifiers() == Qt.KeyboardModifier.ControlModifier
-        ):
-            return self._crop_edit.undo()
-        return False
 
     def _key_actions(self) -> preview.PreviewActionHandlers:
         """미리 보기 명령이 부를 재생기와 창 동작 묶음"""
@@ -950,7 +777,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
             rate=lambda: self._player.playbackRate(),
             hide=self.hide,
             toggle_compare=self._on_compare_requested,
-            toggle_crop=self._toggle_crop_preview,
+            toggle_crop=self._crop.toggle_preview,
             cycle_background=self._cycle_stage_background,
         )
 

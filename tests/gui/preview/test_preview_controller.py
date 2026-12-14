@@ -153,11 +153,11 @@ class PreviewControllerTests(GuiTestCase):
         )
         window = self.controller._ensure_window()
         self.addCleanup(window.close)
-        self.assertIsNotNone(window._crop_enabled_provider)
-        assert window._crop_enabled_provider is not None
-        self.assertFalse(window._crop_enabled_provider())
+        self.assertIsNotNone(window._crop.crop_enabled_provider)
+        assert window._crop.crop_enabled_provider is not None
+        self.assertFalse(window._crop.crop_enabled_provider())
         state["enabled"] = True
-        self.assertTrue(window._crop_enabled_provider())
+        self.assertTrue(window._crop.crop_enabled_provider())
 
     def test_attach_crop_edit_before_the_window_opens_keeps_the_callbacks(self) -> None:
         """창을 만들기 전에 연결해도 콜백이 남아 있는지 검증"""
@@ -194,8 +194,8 @@ class PreviewControllerTests(GuiTestCase):
         self.controller.attach_crop_edit(lambda _evals, _frame: None, lambda _evals, _flag: None)
         window = self.controller._ensure_window()
         self.addCleanup(window.close)
-        assert window._crop_enabled_provider is not None
-        self.assertFalse(window._crop_enabled_provider())
+        assert window._crop.crop_enabled_provider is not None
+        self.assertFalse(window._crop.crop_enabled_provider())
 
     def test_refresh_video_info_syncs_the_crop_overlay_from_the_report(self) -> None:
         """표 값 갱신이 여백 미리 보기 겹침에 그 활성 화면을 그대로 넘기는지 검증

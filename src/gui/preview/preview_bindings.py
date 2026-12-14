@@ -46,7 +46,11 @@ class WindowPresentation:
 
 @dataclass(frozen=True, slots=True)
 class PreviewPolicy:
-    """비교 뷰와 crop 편집이 저장 대상에 요청하는 선택 콜백 묶음"""
+    """비교 뷰와 crop 편집이 저장 대상에 요청하는 선택 콜백 묶음
+
+    - 창은 생성 때 이 값을 한 번 읽으므로, 생성 뒤 crop 대상 변경은 창의
+      `set_crop_edit_targets`로만 반영함
+    """
 
     get_compare_top_bar_collapsed: Callable[[], bool] | None = None
     on_compare_top_bar_collapsed_changed: Callable[[bool], None] | None = None

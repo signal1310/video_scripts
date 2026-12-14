@@ -274,6 +274,37 @@ class PreviewActionHandlers:
     cycle_background: Callable[[], str] = _default_background
 
 
+def _step_frame(actions: PreviewActionHandlers, direction: int) -> None:
+    """한 프레임 이동으로 방향을 넘김"""
+    actions.step_frame(direction)
+
+
+_SEEK_COMMANDS: Mapping[str, tuple[int, int]] = {
+    ACTION_SEEK_BACKWARD: (-1, 1),
+    ACTION_SEEK_FORWARD: (1, 1),
+    ACTION_SEEK_BACKWARD_LARGE: (-1, PREVIEW_LARGE_SEEK_MULTIPLIER),
+    ACTION_SEEK_FORWARD_LARGE: (1, PREVIEW_LARGE_SEEK_MULTIPLIER),
+}
+_RATE_COMMANDS: Mapping[str, int] = {
+    ACTION_RATE_DOWN: -1,
+    ACTION_RATE_UP: 1,
+}
+_DIRECTION_COMMANDS: Mapping[str, tuple[Callable[[PreviewActionHandlers, int], None], int]] = {
+    ACTION_PREVIOUS: (lambda actions, direction: actions.request_step(direction), -1),
+    ACTION_NEXT: (lambda actions, direction: actions.request_step(direction), 1),
+    ACTION_FRAME_BACKWARD: (_step_frame, -1),
+    ACTION_FRAME_FORWARD: (_step_frame, 1),
+}
+_NO_ARG_COMMANDS: Mapping[str, Callable[[PreviewActionHandlers], object]] = {
+    ACTION_TOGGLE_PLAYBACK: lambda actions: actions.toggle_playback(),
+    ACTION_TOGGLE_MUTE: lambda actions: actions.toggle_mute(),
+    ACTION_TOGGLE_FULLSCREEN: lambda actions: actions.toggle_fullscreen(),
+    ACTION_TOGGLE_INFO: lambda actions: actions.cycle_info(),
+    ACTION_TOGGLE_CROP: lambda actions: actions.toggle_crop(),
+    ACTION_CYCLE_BACKGROUND: lambda actions: actions.cycle_background(),
+}
+
+
 class PreviewKeyRouter:
     """미리 보기 창 키 입력을 닫기와 사용자 지정 명령으로 나눠 창 동작에 넘김
 
@@ -346,41 +377,28 @@ class PreviewKeyRouter:
         return True
 
     def _run(self, action_id: str) -> None:
-        """명령 식별자에 맞는 창 동작을 실행"""
+        """명령 식별자를 이동량, 속도, 방향, 무인자 동작 묶음으로 나눠 실행
+
+        - 동작 묶음은 실행할 때 읽어, 창이 새로 만든 묶음도 그대로 따름
+        """
         actions = self._get_actions()
-        if action_id in (
-            ACTION_SEEK_BACKWARD,
-            ACTION_SEEK_FORWARD,
-            ACTION_SEEK_BACKWARD_LARGE,
-            ACTION_SEEK_FORWARD_LARGE,
-        ):
-            large = action_id in (ACTION_SEEK_BACKWARD_LARGE, ACTION_SEEK_FORWARD_LARGE)
-            direction = -1 if action_id in (ACTION_SEEK_BACKWARD, ACTION_SEEK_BACKWARD_LARGE) else 1
-            factor = PREVIEW_LARGE_SEEK_MULTIPLIER if large else 1
+        seek = _SEEK_COMMANDS.get(action_id)
+        if seek is not None:
+            direction, factor = seek
             actions.seek_by(direction * self._seek_seconds() * _MS_PER_SECOND * factor)
-        elif action_id == ACTION_RATE_DOWN:
-            actions.set_rate(shift_playback_rate(actions.rate(), -1))
-        elif action_id == ACTION_RATE_UP:
-            actions.set_rate(shift_playback_rate(actions.rate(), 1))
-        elif action_id == ACTION_RATE_RESET:
+            return
+        if action_id == ACTION_RATE_RESET:
             actions.set_rate(DEFAULT_PREVIEW_PLAYBACK_RATE)
-        elif action_id == ACTION_PREVIOUS:
-            actions.request_step(-1)
-        elif action_id == ACTION_NEXT:
-            actions.request_step(1)
-        elif action_id == ACTION_TOGGLE_PLAYBACK:
-            actions.toggle_playback()
-        elif action_id == ACTION_TOGGLE_MUTE:
-            actions.toggle_mute()
-        elif action_id == ACTION_TOGGLE_FULLSCREEN:
-            actions.toggle_fullscreen()
-        elif action_id == ACTION_TOGGLE_INFO:
-            actions.cycle_info()
-        elif action_id == ACTION_TOGGLE_CROP:
-            actions.toggle_crop()
-        elif action_id == ACTION_CYCLE_BACKGROUND:
-            actions.cycle_background()
-        elif action_id == ACTION_FRAME_BACKWARD:
-            actions.step_frame(-1)
-        elif action_id == ACTION_FRAME_FORWARD:
-            actions.step_frame(1)
+            return
+        rate_delta = _RATE_COMMANDS.get(action_id)
+        if rate_delta is not None:
+            actions.set_rate(shift_playback_rate(actions.rate(), rate_delta))
+            return
+        direction_command = _DIRECTION_COMMANDS.get(action_id)
+        if direction_command is not None:
+            run_direction, direction = direction_command
+            run_direction(actions, direction)
+            return
+        no_arg = _NO_ARG_COMMANDS.get(action_id)
+        if no_arg is not None:
+            no_arg(actions)

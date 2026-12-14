@@ -40,7 +40,6 @@ from src.core.settings.ui_state import (
 )
 from src.gui.preview import preview_keys as preview
 from src.gui.preview.choice_menu import ChoiceListMenu
-from src.gui.preview.preview_bindings import PlaybackEnvironment, WindowPresentation
 from src.gui.preview.preview_controller import PreviewController, PreviewPositionMemory
 from src.gui.preview.preview_info_items import PreviewVideoInfo
 from src.gui.preview.preview_keys import blocks_preview_keys
@@ -51,7 +50,14 @@ from src.gui.preview.video_preview_window import VideoPreviewWindow
 from src.gui.table.video_table_view import VideoTableView
 from src.gui.widgets.floating_popup import FloatingPopupFrame
 from tests._factories import make_eval, make_video
-from tests._gui_helpers import GuiTestCase, real_media_playback, release_key, release_modifier_keys
+from tests._gui_helpers import (
+    GuiTestCase,
+    make_playback_environment,
+    make_window_presentation,
+    real_media_playback,
+    release_key,
+    release_modifier_keys,
+)
 
 _APP = QApplication.instance() or QApplication([])
 _POLL_INTERVAL_SECONDS: float = 0.01
@@ -66,21 +72,15 @@ def _make_window(
     """미리 보기 창을 UI 상태 객체 하나에 연결해 생성, 정보 표시 설정 변경은 상태에 바로 쓰임"""
     state = ui if ui is not None else UiState()
     return VideoPreviewWindow(
-        PlaybackEnvironment(
-            get_seek_seconds=lambda: state.preview_seek_seconds,
-            get_audio=lambda: (state.preview_volume, state.preview_muted),
-            set_audio=lambda _v, _m: None,
-            get_shortcuts=lambda: shortcuts if shortcuts is not None else DEFAULT_SHORTCUTS,
-            forward_key=lambda _t: False,
-            get_playback_rate=lambda: state.preview_playback_rate,
+        make_playback_environment(
+            state,
+            shortcuts=lambda: shortcuts if shortcuts is not None else DEFAULT_SHORTCUTS,
             set_playback_rate=_set_rate_into(state),
         ),
-        WindowPresentation(
-            get_info_state=lambda: state.preview_info,
-            on_info_changed=on_info_changed or (lambda: None),
-            get_fullscreen=lambda: state.preview_fullscreen,
+        make_window_presentation(
+            state,
+            on_info_changed=on_info_changed,
             on_fullscreen_changed=_set_fullscreen_into(state),
-            get_always_on_top=lambda: state.preview_always_on_top,
             on_always_on_top_changed=_set_pinned_into(state),
         ),
         PreviewPositionMemory(),

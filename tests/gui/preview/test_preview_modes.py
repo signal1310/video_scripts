@@ -17,7 +17,13 @@ from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.gui.compare.frame_compare_meta import CompareSession
 from src.gui.preview import preview_modes
 from src.gui.preview.preview_info_presenter import PreviewInfoPresenter
-from src.gui.preview.preview_modes import PreviewModeSwitcher
+from src.gui.preview.preview_modes import (
+    CompareEnvironment,
+    CompareSettings,
+    ModePages,
+    NormalPlaybackCommands,
+    PreviewModeSwitcher,
+)
 from src.gui.preview.video_preview_controls import PlaybackControls
 from src.gui.styles.icons import get_active_palette
 from src.gui.styles.palettes import LIGHT_PALETTE
@@ -90,19 +96,23 @@ class ModeSwitcherTests(GuiTestCase):
         self.collapsed_value: list[bool] = [False]
         self.collapsed_changes: list[bool] = []
         self.switcher = PreviewModeSwitcher(
-            self.stack,
-            self.normal_page,
-            self.compare_page,
+            ModePages(self.stack, self.normal_page, self.compare_page),
             self.controls,
             self.info,
-            get_seek_seconds=lambda: 5,
-            get_shortcuts=lambda: DEFAULT_SHORTCUTS,
-            get_extractor=_Extractor,
-            seek_normal=lambda _ms: None,
-            step_normal=lambda _direction: None,
-            toggle_normal=lambda: None,
-            get_compare_top_bar_collapsed=lambda: self.collapsed_value[0],
-            on_compare_top_bar_collapsed_changed=self.collapsed_changes.append,
+            NormalPlaybackCommands(
+                seek=lambda _ms: None,
+                step_frame=lambda _direction: None,
+                toggle=lambda: None,
+            ),
+            CompareEnvironment(
+                get_seek_seconds=lambda: 5,
+                get_shortcuts=lambda: DEFAULT_SHORTCUTS,
+                get_extractor=_Extractor,
+                settings=CompareSettings(
+                    get_top_bar_collapsed=lambda: self.collapsed_value[0],
+                    on_top_bar_collapsed_changed=self.collapsed_changes.append,
+                ),
+            ),
         )
         self.host.show()
         _APP.processEvents()
@@ -156,19 +166,23 @@ class ModeSwitcherTests(GuiTestCase):
         self.magnify_value: list[str] = ["lanczos"]
         self.magnify_changes: list[str] = []
         self.switcher = PreviewModeSwitcher(
-            self.stack,
-            self.normal_page,
-            self.compare_page,
+            ModePages(self.stack, self.normal_page, self.compare_page),
             self.controls,
             self.info,
-            get_seek_seconds=lambda: 5,
-            get_shortcuts=lambda: DEFAULT_SHORTCUTS,
-            get_extractor=_Extractor,
-            seek_normal=lambda _ms: None,
-            step_normal=lambda _direction: None,
-            toggle_normal=lambda: None,
-            magnify_filter=lambda: self.magnify_value[0],
-            on_magnify_filter_changed=self.magnify_changes.append,
+            NormalPlaybackCommands(
+                seek=lambda _ms: None,
+                step_frame=lambda _direction: None,
+                toggle=lambda: None,
+            ),
+            CompareEnvironment(
+                get_seek_seconds=lambda: 5,
+                get_shortcuts=lambda: DEFAULT_SHORTCUTS,
+                get_extractor=_Extractor,
+                settings=CompareSettings(
+                    get_magnify_filter=lambda: self.magnify_value[0],
+                    on_magnify_filter_changed=self.magnify_changes.append,
+                ),
+            ),
         )
         self.switcher.show_session(
             _session(self.path), auto_play=False, rate=1.0, volume=100, muted=False
@@ -246,17 +260,19 @@ class ModeSwitcherTests(GuiTestCase):
 
     def test_without_an_extractor_the_page_does_not_change(self) -> None:
         switcher = PreviewModeSwitcher(
-            self.stack,
-            self.normal_page,
-            self.compare_page,
+            ModePages(self.stack, self.normal_page, self.compare_page),
             self.controls,
             self.info,
-            get_seek_seconds=lambda: 5,
-            get_shortcuts=lambda: DEFAULT_SHORTCUTS,
-            get_extractor=lambda: None,
-            seek_normal=lambda _ms: None,
-            step_normal=lambda _direction: None,
-            toggle_normal=lambda: None,
+            NormalPlaybackCommands(
+                seek=lambda _ms: None,
+                step_frame=lambda _direction: None,
+                toggle=lambda: None,
+            ),
+            CompareEnvironment(
+                get_seek_seconds=lambda: 5,
+                get_shortcuts=lambda: DEFAULT_SHORTCUTS,
+                get_extractor=lambda: None,
+            ),
         )
         switcher.show_session(
             _session(self.path), auto_play=False, rate=1.0, volume=100, muted=False

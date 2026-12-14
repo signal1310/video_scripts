@@ -12,51 +12,36 @@ from PyQt6.QtWidgets import QApplication, QToolButton, QWidget
 
 from src.core.config import ClassifierConfig
 from src.core.models import ActiveFrame, VideoEvaluation
-from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.core.settings.ui_state import UiState
 from src.gui.preview import preview_keys as preview
 from src.gui.preview.crop_edit import CROP_EDIT_MARGIN_PX
 from src.gui.preview.crop_edit_session import CROP_RESET_TIP
 from src.gui.preview.crop_resize_guard import HTCLIENT, WM_NCHITTEST
-from src.gui.preview.preview_bindings import (
-    PlaybackEnvironment,
-    PreviewPolicy,
-    WindowPresentation,
-)
+from src.gui.preview.preview_bindings import PreviewPolicy
 from src.gui.preview.preview_controller import PreviewPositionMemory
 from src.gui.preview.preview_info_items import PreviewVideoInfo
 from src.gui.preview.video_preview_window import VideoPreviewWindow
 from src.gui.styles.icons import SVG_TEMPLATES, get_icon
 from tests._factories import make_eval, make_video
-from tests._gui_helpers import GuiTestCase, release_media_sources, release_modifier_keys
+from tests._gui_helpers import (
+    GuiTestCase,
+    make_playback_environment,
+    make_window_presentation,
+    release_media_sources,
+    release_modifier_keys,
+)
 from tests.gui.preview.test_crop_resize_guard import _message
 
 _APP = QApplication.instance() or QApplication([])
 _DEFAULT_FRAME = ActiveFrame(1920, 800, 0, 140)
 
 
-def _playback(state: UiState) -> PlaybackEnvironment:
-    """테스트 UI 상태를 읽는 재생 환경"""
-    return PlaybackEnvironment(
-        get_seek_seconds=lambda: state.preview_seek_seconds,
-        get_audio=lambda: (state.preview_volume, state.preview_muted),
-        set_audio=lambda _volume, _muted: None,
-        get_shortcuts=lambda: DEFAULT_SHORTCUTS,
-        forward_key=lambda _text: False,
-        get_playback_rate=lambda: state.preview_playback_rate,
-        set_playback_rate=lambda _rate: None,
-    )
-
-
-def _presentation(state: UiState) -> WindowPresentation:
-    """테스트 UI 상태를 따르는 창 표시 콜백 묶음"""
-    return WindowPresentation(
-        get_info_state=lambda: state.preview_info,
-        on_info_changed=lambda: None,
-        get_fullscreen=lambda: state.preview_fullscreen,
-        on_fullscreen_changed=lambda _fullscreen: None,
-        get_always_on_top=lambda: state.preview_always_on_top,
-        on_always_on_top_changed=lambda _pinned: None,
+def _crop_state() -> UiState:
+    """여백 끌기 시험이 따르는 음량, 배속, 핀 값을 기본값 대신 고정값으로 못박음"""
+    return UiState(
+        preview_volume=80,
+        preview_playback_rate=1.0,
+        preview_always_on_top=True,
     )
 
 
@@ -66,12 +51,12 @@ def _window(
     crop_enabled: Callable[[], bool] | None = None,
 ) -> VideoPreviewWindow:
     """직접 지정 저장과 잘라내기 제외 요청을 기록하는 미리 보기 창"""
-    state = UiState()
+    state = _crop_state()
     manual = on_manual if on_manual is not None else []
     exclusion = on_exclusion if on_exclusion is not None else []
     return VideoPreviewWindow(
-        _playback(state),
-        _presentation(state),
+        make_playback_environment(state),
+        make_window_presentation(state),
         PreviewPositionMemory(),
         policy=PreviewPolicy(
             apply_manual_active_frame=lambda ev, frame: manual.append((ev, frame)),
@@ -126,7 +111,7 @@ class CropEditWindowTests(GuiTestCase):
         _APP.processEvents()
 
     def test_dragging_inside_the_overlay_saves_the_new_frame(self) -> None:
-        rects = self.window._crop_edit.rects()
+        rects = self.window._crop.session.rects()
         assert rects is not None
         center = rects.kept.center()
         _drag(self.window._video, center, QPoint(center.x(), center.y() + 20))
@@ -137,7 +122,7 @@ class CropEditWindowTests(GuiTestCase):
         self.assertGreater(frame.y, 140)
 
     def test_dragging_a_handle_resizes_the_frame(self) -> None:
-        rects = self.window._crop_edit.rects()
+        rects = self.window._crop.session.rects()
         assert rects is not None
         edge = QPoint(rects.kept.left() + rects.kept.width(), rects.kept.center().y())
         _drag(self.window._video, edge, QPoint(edge.x() - 40, edge.y()))
@@ -149,7 +134,7 @@ class CropEditWindowTests(GuiTestCase):
         self.manual.clear()
         self.window.set_video_info(_overlay_info())
         _APP.processEvents()
-        rects = self.window._crop_edit.rects()
+        rects = self.window._crop.session.rects()
         assert rects is not None
         self.assertEqual(rects.kept, rects.content)
         edge = QPoint(rects.content.left() + rects.content.width(), rects.content.center().y())
@@ -171,7 +156,7 @@ class CropEditWindowTests(GuiTestCase):
         )
         _APP.processEvents()
         self.assertTrue(self.window._controls.crop_button.isChecked())
-        rects = self.window._crop_edit.rects()
+        rects = self.window._crop.session.rects()
         assert rects is not None
         self.assertEqual(rects.kept, rects.content)
         edge = QPoint(rects.content.left() + rects.content.width(), rects.content.center().y())
@@ -183,7 +168,7 @@ class CropEditWindowTests(GuiTestCase):
         self.assertLess(saved.width, 1920)
 
     def test_escape_cancels_a_drag_without_saving(self) -> None:
-        rects = self.window._crop_edit.rects()
+        rects = self.window._crop.session.rects()
         assert rects is not None
         center = rects.kept.center()
         video = self.window._video
@@ -200,7 +185,7 @@ class CropEditWindowTests(GuiTestCase):
         self.assertTrue(self.window.isVisible())
 
     def test_ctrl_z_undoes_the_last_change(self) -> None:
-        rects = self.window._crop_edit.rects()
+        rects = self.window._crop.session.rects()
         assert rects is not None
         center = rects.kept.center()
         _drag(self.window._video, center, QPoint(center.x(), center.y() + 20))
@@ -254,7 +239,7 @@ class CropEditWindowTests(GuiTestCase):
     def test_no_crop_preview_means_no_mouse_edit(self) -> None:
         self.window._controls.crop_button.setChecked(False)
         _APP.processEvents()
-        rects = self.window._crop_edit.rects()
+        rects = self.window._crop.session.rects()
         assert rects is not None
         center = rects.kept.center()
         _drag(self.window._video, center, QPoint(center.x() + 20, center.y()))
@@ -295,11 +280,11 @@ class CropEditWindowTests(GuiTestCase):
         self.assertIsNone(self.manual[-1][1])
         self.window.set_video_info(_info())
         _APP.processEvents()
-        self.assertEqual(self.window._crop_edit.frame, _DEFAULT_FRAME)
-        rects = self.window._crop_edit.rects()
+        self.assertEqual(self.window._crop.session.frame, _DEFAULT_FRAME)
+        rects = self.window._crop.session.rects()
         assert rects is not None
         self.assertEqual(len(rects.cuts), 2)
-        self.assertEqual(self.window._crop_hud.size_label.text(), "1920 x 800")
+        self.assertEqual(self.window._crop.hud.size_label.text(), "1920 x 800")
         self.assertEqual(len(self.manual), manual_before)
 
     def test_global_crop_setting_off_keeps_the_automatic_frame_in_the_overlay(self) -> None:
@@ -317,9 +302,9 @@ class CropEditWindowTests(GuiTestCase):
         window._controls.crop_button.setChecked(True)
         _APP.processEvents()
         self.assertEqual(
-            window._crop_edit.frame, ActiveFrame(1920, 1080, 0, 0)
+            window._crop.session.frame, ActiveFrame(1920, 1080, 0, 0)
         )
-        rects = window._crop_edit.rects()
+        rects = window._crop.session.rects()
         assert rects is not None
         self.assertEqual(rects.cuts, ())
 
@@ -339,20 +324,20 @@ class CropEditWindowTests(GuiTestCase):
         _APP.processEvents()
         window._controls.crop_button.setChecked(True)
         _APP.processEvents()
-        self.assertEqual(window._crop_edit.frame, _DEFAULT_FRAME)
-        rects = window._crop_edit.rects()
+        self.assertEqual(window._crop.session.frame, _DEFAULT_FRAME)
+        rects = window._crop.session.rects()
         assert rects is not None
         self.assertEqual(len(rects.cuts), 2)
-        self.assertEqual(window._crop_hud.size_label.text(), "1920 x 800")
+        self.assertEqual(window._crop.hud.size_label.text(), "1920 x 800")
 
         window.set_video_info(info)
         _APP.processEvents()
-        self.assertEqual(window._crop_edit.frame, _DEFAULT_FRAME)
+        self.assertEqual(window._crop.session.frame, _DEFAULT_FRAME)
 
         window.hide()
         window.show()
         _APP.processEvents()
-        self.assertEqual(window._crop_edit.frame, _DEFAULT_FRAME)
+        self.assertEqual(window._crop.session.frame, _DEFAULT_FRAME)
 
     def test_reset_auto_notice_reports_the_crop_setting_when_it_is_off(self) -> None:
         """전역 자동 여백 잘라내기 설정이 꺼진 동안 자동 감지로 되돌리면 그 이유를 알리는지 검증"""
@@ -365,32 +350,32 @@ class CropEditWindowTests(GuiTestCase):
         window._controls.crop_button.setChecked(True)
         _APP.processEvents()
         with mock.patch.object(window, "show_notice") as notice:
-            window._crop_edit.request_reset_auto()
+            window._crop.session.request_reset_auto()
             _APP.processEvents()
         notice.assert_called_once_with(
             "자동 감지로 되돌렸습니다. 여백 잘라내기 설정이 꺼져 있어 인코딩할 때 여백을 자르지 않습니다.",
             duration_ms=preview.FEEDBACK_MS,
         )
         self.assertIsNone(self.manual[-1][1])
-        self.assertEqual(window._crop_edit.frame, ActiveFrame(1920, 1080, 0, 0))
+        self.assertEqual(window._crop.session.frame, ActiveFrame(1920, 1080, 0, 0))
 
     def test_reset_auto_notice_reports_the_automatic_frame_when_the_setting_is_on(self) -> None:
         """설정이 켜진 동안 자동 감지로 되돌리면 기존 자동 감지 복귀 알림을 그대로 띄우는지 검증"""
         with mock.patch.object(self.window, "show_notice") as notice:
-            self.window._crop_edit.request_reset_auto()
+            self.window._crop.session.request_reset_auto()
             _APP.processEvents()
         notice.assert_called_once_with(CROP_RESET_TIP, duration_ms=preview.FEEDBACK_MS)
 
     def test_hud_appears_only_while_crop_editing(self) -> None:
         """편집을 켜면 영상 위 도구 모음이 뜨고, 끄면 함께 사라지는지 검증"""
-        self.assertTrue(self.window._crop_hud.isVisible())
-        self.assertEqual(self.window._crop_hud.size_label.text(), "1920 x 800")
+        self.assertTrue(self.window._crop.hud.isVisible())
+        self.assertEqual(self.window._crop.hud.size_label.text(), "1920 x 800")
         self.window._controls.crop_button.setChecked(False)
         _APP.processEvents()
-        self.assertFalse(self.window._crop_hud.isVisible())
+        self.assertFalse(self.window._crop.hud.isVisible())
         self.window._controls.crop_button.setChecked(True)
         _APP.processEvents()
-        self.assertTrue(self.window._crop_hud.isVisible())
+        self.assertTrue(self.window._crop.hud.isVisible())
 
     def test_crop_editing_insets_the_video_away_from_the_window_edge(self) -> None:
         """편집 중 영상 위젯이 창 변에서 안쪽으로 들고, 끄면 원래 여백으로 돌아오는지 검증"""
@@ -411,7 +396,7 @@ class CropEditWindowTests(GuiTestCase):
         self.manual.clear()
         self.window.set_video_info(_overlay_info())
         _APP.processEvents()
-        rects = self.window._crop_edit.rects()
+        rects = self.window._crop.session.rects()
         assert rects is not None
         before = self.window.geometry()
         video = self.window._video
@@ -436,15 +421,15 @@ class CropEditWindowTests(GuiTestCase):
         self.assertLess(latest.width, 1920)
 
     def test_kept_rect_global_follows_the_video_widget_position(self) -> None:
-        rects = self.window._crop_edit.rects()
+        rects = self.window._crop.session.rects()
         assert rects is not None
-        kept = self.window._crop_edit.kept_rect_global()
+        kept = self.window._crop.session.kept_rect_global()
         assert kept is not None
         self.assertEqual(kept.size(), rects.kept.size())
         self.assertEqual(kept.topLeft(), self.window._video.mapToGlobal(rects.kept.topLeft()))
 
     def test_native_hit_test_inside_the_video_is_answered_as_client(self) -> None:
-        inside = self.window._video_view_rect().center()
+        inside = self.window._crop.video_area().center()
         _buf, pointer = _message(WM_NCHITTEST, inside)
         handled, result = self.window.nativeEvent(b"windows_generic_MSG", pointer)
         self.assertTrue(handled)
@@ -453,7 +438,7 @@ class CropEditWindowTests(GuiTestCase):
     def test_native_hit_test_is_left_alone_when_not_editing(self) -> None:
         self.window._controls.crop_button.setChecked(False)
         _APP.processEvents()
-        inside = self.window._video_view_rect().center()
+        inside = self.window._crop.video_area().center()
         _buf, pointer = _message(WM_NCHITTEST, inside)
         handled, _result = self.window.nativeEvent(b"windows_generic_MSG", pointer)
         self.assertFalse(handled)
@@ -462,10 +447,10 @@ class CropEditWindowTests(GuiTestCase):
         """창을 만든 뒤 연결한 대상도 끌기 저장과 제외 요청을 받는지 검증"""
         manual: list[tuple[VideoEvaluation, ActiveFrame | None]] = []
         exclusion: list[tuple[VideoEvaluation, bool]] = []
-        state = UiState()
+        state = _crop_state()
         window = VideoPreviewWindow(
-            _playback(state),
-            _presentation(state),
+            make_playback_environment(state),
+            make_window_presentation(state),
             PreviewPositionMemory(),
         )
         self.addCleanup(window.close)
@@ -479,10 +464,10 @@ class CropEditWindowTests(GuiTestCase):
         _APP.processEvents()
         window._controls.crop_button.setChecked(True)
         _APP.processEvents()
-        rects = window._crop_edit.rects()
+        rects = window._crop.session.rects()
         assert rects is not None
         center = rects.kept.center()
         _drag(window._video, center, QPoint(center.x(), center.y() + 20))
         self.assertEqual(len(manual), 1)
-        window._crop_edit.request_keep_full()
+        window._crop.session.request_keep_full()
         self.assertTrue(exclusion[-1][1])

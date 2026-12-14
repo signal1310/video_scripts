@@ -42,6 +42,8 @@ from tests._factories import make_eval, make_report, make_video
 from tests._gui_helpers import (
     GuiTestCase,
     activate_and_focus,
+    make_playback_environment,
+    make_window_presentation,
     release_media_sources,
     release_modifier_keys,
     wait_until,
@@ -67,15 +69,7 @@ def _playback(
     set_audio: Callable[[int, bool], None] | None = None,
 ) -> PlaybackEnvironment:
     """테스트 UI 상태를 읽고 음량 저장 콜백만 바꿀 수 있는 재생 환경"""
-    return PlaybackEnvironment(
-        get_seek_seconds=lambda: state.preview_seek_seconds,
-        get_audio=lambda: (state.preview_volume, state.preview_muted),
-        set_audio=set_audio if set_audio is not None else (lambda _volume, _muted: None),
-        get_shortcuts=lambda: DEFAULT_SHORTCUTS,
-        forward_key=lambda _text: False,
-        get_playback_rate=lambda: state.preview_playback_rate,
-        set_playback_rate=lambda _rate: None,
-    )
+    return make_playback_environment(state, set_audio=set_audio)
 
 
 def _presentation(
@@ -87,17 +81,9 @@ def _presentation(
     cycle_background: Callable[[], str] | None = None,
 ) -> WindowPresentation:
     """테스트 UI 상태를 따르는 창 표시 콜백 묶음"""
-    return WindowPresentation(
-        get_info_state=lambda: state.preview_info,
-        on_info_changed=lambda: None,
-        get_fullscreen=lambda: state.preview_fullscreen,
-        on_fullscreen_changed=lambda _fullscreen: None,
-        get_always_on_top=lambda: state.preview_always_on_top,
-        on_always_on_top_changed=(
-            on_always_on_top_changed
-            if on_always_on_top_changed is not None
-            else (lambda _pinned: None)
-        ),
+    return make_window_presentation(
+        state,
+        on_always_on_top_changed=on_always_on_top_changed,
         get_stage_background=get_stage_background,
         get_frame_outline=get_frame_outline,
         cycle_background=cycle_background,

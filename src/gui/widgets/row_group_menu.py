@@ -10,8 +10,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QAction, QActionGroup, QPainter, QPaintEvent
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QAction, QActionGroup, QPainter, QPaintEvent, QResizeEvent
 from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -30,6 +30,7 @@ from src.gui.widgets.filter_bar_chips import FilterBarCountBadge, muted_count_ba
 NONE_LABEL: str = "없음"
 EXPAND_ALL_LABEL: str = "모든 그룹 펼치기"
 COLLAPSE_ALL_LABEL: str = "모든 그룹 접기"
+GROUP_BUTTON_PREFIX: str = "그룹: "
 
 # - 이름 오른쪽에 두는 고정 폭 슬롯의 최소 폭. 모든 행의 개수 알약을 같은 자리에 넣어
 #   선택이 바뀌어도 이름 시작 자리와 행 폭이 그대로임. 한 메뉴의 모든 행은 그 메뉴에서 가장 넓은
@@ -397,14 +398,192 @@ def place_row_group_button_badge(button: QPushButton, badge: FilterBarCountBadge
     x = button.width() - ROW_GROUP_CARET_RESERVE_PX - ROW_GROUP_BADGE_GAP_PX - badge.width()
     badge.move(max(0, x), (button.height() - badge.height()) // 2)
 
+class RowGroupButton(QPushButton):
+    """행 묶기 메뉴, 항목별 그룹 수, 현재 선택, 버튼 알약을 스스로 소유하는 드롭다운 버튼
+
+    - 메뉴 항목과 그룹 수는 이 버튼이 유지하고, 바깥에는 열기 직전/선택/펼치기/접기만 시그널로 알림
+    - 선택 처리 중에는 메뉴를 다시 만들지 않아 실행 중인 항목이 사라지지 않게 함
+    - 접힘 단계에 따른 글자와 접근성 이름은 부모가 정하므로 전체 문구만 제공
+    """
+
+    # - 메뉴를 열기 직전 알림. 그룹 수를 처음 열 때 한 번만 다시 세도록 조율자가 받음
+    menu_opening = pyqtSignal()
+    selected = pyqtSignal(str)
+    expand_all_requested = pyqtSignal()
+    collapse_all_requested = pyqtSignal()
+
+    def __init__(
+        self,
+        parent: QWidget | None,
+        *,
+        options: list[tuple[str, str]],
+        counts: dict[str, int],
+        group_by: str,
+        label: str,
+        count: int,
+        palette: ThemePalette,
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("RowGroupButton")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._options: list[tuple[str, str]] = list(options)
+        self._counts: dict[str, int] = dict(counts)
+        self._group_by: str = group_by
+        self._label: str = label if group_by else NONE_LABEL
+        self._count: int = count if group_by else 0
+        self._actions: RowGroupMenuActions | None = None
+        self._emitting: bool = False
+        self._palette: ThemePalette = palette
+        self._badge_pad: int = 0
+        self._menu = QMenu(self)
+        self._menu.setToolTipsVisible(True)
+        self._menu.aboutToShow.connect(self._on_menu_opening)
+        self._menu.hovered.connect(self._on_menu_hovered)
+        self._menu.aboutToHide.connect(self._on_menu_closed)
+        self.setMenu(self._menu)
+        # - 그룹 수는 글자 대신 캐럿 앞 알약으로 보여 주고, 알약 몫만큼 오른쪽 여백을 비움
+        self._badge = FilterBarCountBadge(self)
+        self.setText(self.full_label)
+        if self._options:
+            self._rebuild_menu()
+
+    @property
+    def full_label(self) -> str:
+        """접힘 단계와 관계없이 보여 줄 전체 문구"""
+        return f"{GROUP_BUTTON_PREFIX}{self._label}"
+
+    @property
+    def selection_text(self) -> str:
+        """접힌 버튼 툴팁에 덧붙일 현재 선택과 그룹 수"""
+        if not self._group_by:
+            return f"{GROUP_BUTTON_PREFIX}{NONE_LABEL}"
+        return f"{GROUP_BUTTON_PREFIX}{self._label} ({self._count})"
+
+    def set_options(self, options: list[tuple[str, str]]) -> None:
+        """메뉴에 넣을 (키, 이름) 목록을 바꾸고 다시 만듦"""
+        self._options = list(options)
+        self._rebuild_menu()
+
+    def set_counts(self, counts: dict[str, int]) -> None:
+        """항목별 그룹 수를 바꾸고, 이미 만든 행이 있으면 오른쪽 알약만 고침
+
+        - 0인 항목은 알약을 숨겨 아직 그룹이 없다는 사실을 이름만으로 보여 줌
+        """
+        self._counts = dict(counts)
+        actions = self._actions
+        if actions is None:
+            return
+        for key, action in actions.options.items():
+            if not key:
+                continue
+            row = row_group_action_row(action)
+            if row is not None:
+                row.set_count(self._counts.get(key, 0))
+
+    def set_selection(self, group_by: str, *, label: str, count: int) -> None:
+        """지금 적용 중인 묶기 키를 글자, 알약 배지, 메뉴 체크에 시그널 없이 반영
+
+        - 메뉴 항목은 지우지 않고 체크 상태만 바꿔 실행 중인 triggered 처리 중 동작이 사라지지 않게 함
+        - 그룹 수는 글자가 아니라 캐럿 앞 알약으로 보여 주어 드롭다운 항목과 같은 모양을 씀
+        """
+        self._group_by = group_by
+        self._label = label if group_by else NONE_LABEL
+        self._count = count if group_by else 0
+        self.setText(self.full_label)
+        self.refresh_badge()
+        self._sync_checks()
+
+    def refresh_badge(self) -> None:
+        """알약 개수와 오른쪽 여백이 그대로면 스타일시트를 다시 쓰지 않고 위치만 맞춤
+
+        - 접힘 판단처럼 자주 부르는 곳에서 QSS 재적용을 반복하지 않기 위함
+        """
+        same_count = self._badge.count == self._count
+        pad = (
+            self._badge.width() + ROW_GROUP_BADGE_GAP_PX + ROW_GROUP_TEXT_GAP_PX
+            if self._count
+            else 0
+        )
+        if same_count and pad == self._badge_pad:
+            place_row_group_button_badge(self, self._badge)
+            return
+        self._badge_pad = apply_row_group_button_badge(self, self._badge, self._count)
+
+    def apply_theme(self, palette: ThemePalette) -> None:
+        """버튼 알약과 메뉴 항목 행을 새 팔레트 색으로 다시 칠함"""
+        self._palette = palette
+        self._badge.setStyleSheet(muted_count_badge_style(palette))
+        apply_row_group_menu_theme(self._menu, palette)
+
+    def resizeEvent(self, a0: QResizeEvent | None) -> None:
+        """폭이 바뀌면 알약 배지를 캐럿 앞에 다시 붙임"""
+        super().resizeEvent(a0)
+        place_row_group_button_badge(self, self._badge)
+
+    def _on_menu_opening(self) -> None:
+        """메뉴를 열기 직전에 알리고 기억해 둔 옵션과 수로 항목을 채움"""
+        self.menu_opening.emit()
+        self._rebuild_menu()
+
+    def _on_menu_hovered(self, action: QAction | None) -> None:
+        """메뉴에서 가리키는 항목의 행만 선택 배경으로 칠함(마우스와 키보드 이동 공통)"""
+        set_highlighted_action(self._menu, action)
+
+    def _on_menu_closed(self) -> None:
+        """메뉴를 닫으면 강조 배경을 지워 다음에 열 때 남지 않게 함"""
+        set_highlighted_action(self._menu, None)
+
+    def _on_action_selected(self, group_by: str) -> None:
+        """메뉴에서 고른 묶기 키를 알림, 알림 처리 중에는 메뉴를 다시 만들지 않음
+
+        - 선택 슬롯이 동기적으로 옵션과 선택을 다시 반영하므로 발행 전체를 가드로 감쌈
+        """
+        self._emitting = True
+        try:
+            self.selected.emit(group_by)
+        finally:
+            self._emitting = False
+
+    def _rebuild_menu(self) -> None:
+        """없음, 폴더, 범주형 열과 펼치기, 접기 항목으로 메뉴를 다시 채움
+
+        - 열린 메뉴나 실행 중인 동작을 지우면 triggered 처리 중 객체가 사라지므로 다음에 열 때 다시 만듦
+        """
+        if self._menu.isVisible() or self._emitting:
+            return
+        self._menu.clear()
+        self._actions = build_row_group_menu(
+            self._menu,
+            options=self._options,
+            counts=self._counts,
+            group_by=self._group_by,
+            palette=self._palette,
+            on_select=self._on_action_selected,
+            on_expand=self.expand_all_requested.emit,
+            on_collapse=self.collapse_all_requested.emit,
+        )
+
+    def _sync_checks(self) -> None:
+        """지금 묶기 키에 맞춰 메뉴 체크와 그룹 전체 명령 활성 상태만 바꿈"""
+        actions = self._actions
+        if actions is None:
+            return
+        for key, action in actions.options.items():
+            action.setChecked(key == self._group_by)
+        enabled = bool(self._group_by)
+        actions.expand.setEnabled(enabled)
+        actions.collapse.setEnabled(enabled)
+
 
 __all__ = [
     "COLLAPSE_ALL_LABEL",
     "EXPAND_ALL_LABEL",
+    "GROUP_BUTTON_PREFIX",
     "NONE_LABEL",
     "ROW_GROUP_BADGE_GAP_PX",
     "ROW_GROUP_CARET_RESERVE_PX",
     "ROW_GROUP_TEXT_GAP_PX",
+    "RowGroupButton",
     "RowGroupMenuActions",
     "RowGroupMenuEntry",
     "RowGroupMenuRow",

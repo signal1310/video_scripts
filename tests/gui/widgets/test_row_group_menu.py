@@ -23,6 +23,7 @@ from src.gui.widgets.row_group_menu import (
     ROW_GROUP_BADGE_GAP_PX,
     ROW_GROUP_CARET_RESERVE_PX,
     ROW_GROUP_TAIL_SLOT_PX,
+    RowGroupButton,
     RowGroupMenuEntry,
     RowGroupMenuRow,
     build_row_group_action,
@@ -546,6 +547,103 @@ class TestRowGroupMenuInFilterBar(GuiTestCase):
             button.width() - ROW_GROUP_CARET_RESERVE_PX - ROW_GROUP_BADGE_GAP_PX - badge.width(),
         )
         self.assertEqual(badge.y(), (button.height() - badge.height()) // 2)
+
+
+class TestRowGroupButton(GuiTestCase):
+    """그룹 버튼이 메뉴 수명, 선택 발행, 알약 배치를 스스로 지키는지 검증"""
+
+    def _button(self) -> RowGroupButton:
+        """묶기 항목과 그룹 수를 채운 그룹 버튼을 만들어 정리를 등록하고 반환"""
+        button = RowGroupButton(
+            None,
+            options=[("folder", "폴더"), ("column:4", "코덱")],
+            counts={"folder": 2, "column:4": 0},
+            group_by="",
+            label="",
+            count=0,
+            palette=DARK_PALETTE,
+        )
+        self.addCleanup(button.close)
+        return button
+
+    def test_open_menu_keeps_actions_until_reopened(self) -> None:
+        """메뉴가 열려 있는 동안 옵션을 바꿔도 기존 항목이 그대로 있고, 다시 열면 새 항목인지 검증"""
+        button = self._button()
+        menu = button_menu(button)
+        self.addCleanup(menu.close)
+        menu.popup(button.mapToGlobal(button.rect().bottomLeft()))
+        self.assertTrue(wait_until(menu.isVisible))
+        before = list(menu.actions())
+
+        button.set_options([("folder", "폴더")])
+        self.assertEqual(list(menu.actions()), before)
+
+        menu.close()
+        _APP.processEvents()
+        button.set_options([("folder", "폴더")])
+        self.assertEqual(
+            [action.text() for action in menu.actions() if action.text()],
+            ["없음", "폴더", "모든 그룹 펼치기", "모든 그룹 접기"],
+        )
+
+    def test_action_survives_its_own_trigger(self) -> None:
+        """선택 처리 중 옵션과 선택을 다시 반영해도 실행한 항목이 살아 있고 한 번만 알리는지 검증"""
+        button = self._button()
+        target = button_menu_action(button, "코덱")
+        seen: list[tuple[bool, str, str]] = []
+
+        def on_selected(key: str) -> None:
+            button.set_options([("folder", "폴더"), ("column:4", "코덱")])
+            button.set_selection(key, label="코덱", count=3)
+            seen.append((target.isChecked(), button.text(), button.selection_text))
+
+        button.selected.connect(on_selected)
+        target.trigger()
+
+        self.assertEqual(seen, [(True, "그룹: 코덱", "그룹: 코덱 (3)")])
+        self.assertIn("코덱", [action.text() for action in button_menu_actions(button)])
+        self.assertTrue(target.isChecked())
+
+    def test_opening_slot_counts_land_in_the_same_opening(self) -> None:
+        """열기 직전 슬롯이 공급한 개수가 같은 열기에서 만든 행의 알약으로 보이는지 검증"""
+        button = self._button()
+        openings: list[int] = []
+
+        def on_opening() -> None:
+            openings.append(1)
+            button.set_counts({"folder": 4, "column:4": 7})
+
+        button.menu_opening.connect(on_opening)
+        button_menu(button).aboutToShow.emit()
+
+        self.assertEqual(len(openings), 1)
+        rows = [
+            row_group_action_row(action)
+            for action in button_menu_actions(button)
+            if action.text() in ("폴더", "코덱")
+        ]
+        self.assertEqual(
+            [(row.badge.count if row is not None else None, row.badge.isHidden() if row is not None else None) for row in rows],
+            [(4, False), (7, False)],
+        )
+
+    def test_badge_stays_left_of_the_caret_after_resize(self) -> None:
+        """버튼 폭이 바뀌면 알약이 캐럿 앞 자리로 다시 붙는지 검증"""
+        button = self._button()
+        button.show()
+        _APP.processEvents()
+        button.set_selection("folder", label="폴더", count=5)
+        badge = filter_bar_badge(button)
+        self.assertFalse(badge.isHidden())
+
+        button.resize(220, 30)
+        _APP.processEvents()
+
+        self.assertEqual(
+            badge.x(),
+            220 - ROW_GROUP_CARET_RESERVE_PX - ROW_GROUP_BADGE_GAP_PX - badge.width(),
+        )
+        self.assertEqual(badge.y(), (30 - badge.height()) // 2)
 
 
 if __name__ == "__main__":

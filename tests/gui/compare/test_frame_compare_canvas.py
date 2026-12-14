@@ -19,10 +19,10 @@ from src.gui.compare.frame_compare_canvas import (
     MODE_SIDE,
     MODE_SPLIT,
     MODE_TOGGLE,
-    SIDE_GAP_PX,
     FrameCompareCanvas,
 )
 from src.gui.compare.frame_compare_player import FramePayload
+from src.gui.compare.frame_compare_viewport import SIDE_GAP_PX
 from src.gui.media_stage import stage_outline_rect
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from tests._gui_helpers import GuiTestCase
@@ -163,6 +163,25 @@ class CanvasTests(GuiTestCase):
         self.assertAlmostEqual(self.canvas.scale(), 2.0)
         self.assertEqual(self.canvas.percent_text(), "200%")
         self.canvas.grab()
+
+    def test_first_images_fit_to_the_widget_before_any_resize(self) -> None:
+        """크기 변경 알림을 받기 전에도 첫 프레임이 실제 위젯 크기로 맞춰지는지 검증"""
+        canvas = FrameCompareCanvas()
+        self.addCleanup(canvas.deleteLater)
+        canvas.set_images(_image(), _image())
+        expected = min(canvas.width() / 200, canvas.height() / 100)
+        self.assertAlmostEqual(canvas.scale(), expected)
+        self.assertNotAlmostEqual(canvas.scale(), 1.0)
+        self.assertTrue(canvas.is_fit())
+        target_x = canvas.width() * 0.25
+        QApplication.sendEvent(
+            canvas, _mouse(QEvent.Type.MouseButtonPress, canvas.width() / 2, 50, Qt.MouseButton.LeftButton)
+        )
+        QApplication.sendEvent(canvas, _mouse(QEvent.Type.MouseMove, target_x, 50, Qt.MouseButton.NoButton))
+        QApplication.sendEvent(
+            canvas, _mouse(QEvent.Type.MouseButtonRelease, target_x, 50, Qt.MouseButton.NoButton)
+        )
+        self.assertAlmostEqual(canvas.split_ratio(), 0.25)
 
     def test_modes_switch_corner_labels_and_center_badge(self) -> None:
         self.canvas.set_images(_image(), _image())
@@ -846,7 +865,9 @@ class CanvasMagnifyFilterTests(GuiTestCase):
             target = QImage(self.canvas.size(), QImage.Format.Format_RGB32)
             painter = QPainter(target)
             try:
-                self.canvas._paint_payload(painter, frame, 0.0, allow_gl=True)
+                self.canvas._paint_payload(
+                    painter, frame, 0.0, transform=self.canvas._viewport.transform(), allow_gl=True
+                )
             finally:
                 painter.end()
         forwarded = [call.kwargs["magnify_filter"] for call in renderer.draw_frame.call_args_list]

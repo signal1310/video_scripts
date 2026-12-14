@@ -362,17 +362,20 @@ class CompareTopBarTests(GuiTestCase):
         """편집 없이 확정해도 맞춤 상태와 프리셋 체크가 유지되는지 검증"""
         self.stage.canvas.set_images(_image(), _image())
         self.top.set_zoom_checks("fit")
+        before = self.stage.canvas.scale()
         with mock.patch.object(self.stage.canvas, "apply_zoom_scale") as apply_scale:
             self.assertTrue(self.top.apply_zoom_input())
             self.top.commit_zoom_input()
         apply_scale.assert_not_called()
-        self.assertTrue(self.stage.canvas._fit_mode)
+        self.assertAlmostEqual(self.stage.canvas.scale(), before)
+        self.assertTrue(self.stage.canvas.is_fit())
         self.assertTrue(self.top.zoom_buttons["fit"].isChecked())
 
     def test_zoom_input_below_the_minimum_is_not_applied(self) -> None:
         """최소 배율보다 작아 입력 칸이 10%로 보일 때 확정해도 배율을 바꾸지 않는지 검증"""
         self.stage.canvas.set_images(_image(), _image())
         self.top.set_zoom_checks("fit")
+        before = self.stage.canvas.scale()
         with (
             mock.patch.object(self.stage.canvas, "scale", return_value=0.073),
             mock.patch.object(self.stage.canvas, "apply_zoom_scale") as apply_scale,
@@ -381,7 +384,8 @@ class CompareTopBarTests(GuiTestCase):
             self.top.zoom_input.setValue(layout.ZOOM_INPUT_MIN_PERCENT)
             self.assertTrue(self.top.apply_zoom_input())
         apply_scale.assert_not_called()
-        self.assertTrue(self.stage.canvas._fit_mode)
+        self.assertAlmostEqual(self.stage.canvas.scale(), before)
+        self.assertTrue(self.stage.canvas.is_fit())
         self.assertTrue(self.top.zoom_buttons["fit"].isChecked())
 
     def test_zoom_input_change_after_an_unedited_commit_is_applied(self) -> None:

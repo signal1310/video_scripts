@@ -35,8 +35,6 @@ from src.core.encoder_specs import (
 from src.core.evaluation.classification_policy import CODEC_UPGRADE_MIN_GAIN_RATIO
 from src.core.evaluation.evaluator import VideoEvaluator
 from src.core.evaluation.quality_metrics import (
-    SAME_OR_BETTER_CODEC_OVER_MARGIN,
-    TEN_BIT_SDR_OVER_MARGIN,
     calc_optimal_bitrate,
     calc_optimal_pair,
     reference_codec_weight,
@@ -63,6 +61,8 @@ from src.core.quality_target import (
     MAXRATE_HEADROOM_MULTIPLIER,
     MAXRATE_ROUND_KBPS,
     PROTECT_CQ_DELTA_MAX,
+    SAME_OR_BETTER_CODEC_OVER_MARGIN,
+    TEN_BIT_SDR_OVER_MARGIN,
     corrected_target_kbps,
     encoder_size_factor,
     expected_output_kbps_for_quality,

@@ -18,6 +18,11 @@ from src.core.quality_target import (
     BASELINE_CQ_DEFAULT,
     BASELINE_CQ_MAX,
     BASELINE_CQ_MIN,
+    REFERENCE_OUTPUT_TARGET_KBPS,
+    ROUNDTRIP_SSIM_THRESHOLD,
+    ROUNDTRIP_VMAF_THRESHOLD,
+    SAME_OR_BETTER_CODEC_OVER_MARGIN,
+    TEN_BIT_SDR_OVER_MARGIN,
     TUNE_TIME_BUDGET_MAX_SEC,
     TUNE_TIME_BUDGET_MIN_SEC,
     TUNE_TIME_BUDGET_SEC,
@@ -121,11 +126,11 @@ class ThresholdsConfig:
         metadata=setting_meta("1초 키프레임 인코딩 시 예상 용량 증가율", (0.00, 0.50)),
     )
     same_or_better_codec_over_margin: float = field(
-        default=0.15,
+        default=SAME_OR_BETTER_CODEC_OVER_MARGIN,
         metadata=setting_meta("동급 코덱 과화질 여유 (과화질 판별 배수에 더하는 값)", (0.00, 1.00)),
     )
     ten_bit_sdr_over_margin: float = field(
-        default=0.10,
+        default=TEN_BIT_SDR_OVER_MARGIN,
         metadata=setting_meta("10비트 SDR 과화질 여유 (과화질 판별 배수에 더하는 값)", (0.00, 1.00)),
     )
     codec_upgrade_min_gain_ratio: float = field(
@@ -254,11 +259,11 @@ class EncodeConfig:
         metadata=setting_meta("품질값 정밀 결정 (selective: 선택 적용, all: 모든 대상, off: 사용 안 함)"),
     )
     roundtrip_vmaf_threshold: float = field(
-        default=98.0,
+        default=ROUNDTRIP_VMAF_THRESHOLD,
         metadata=setting_meta("축소 후보 VMAF 기준 (점)", (85.0, 99.9)),
     )
     roundtrip_ssim_threshold: float = field(
-        default=0.996,
+        default=ROUNDTRIP_SSIM_THRESHOLD,
         metadata=setting_meta("축소 후보 SSIM 기준", (0.950, 0.999)),
     )
     active_area_no_bars_ratio: float = field(
@@ -325,7 +330,7 @@ class BitrateModelConfig:
         metadata=setting_meta("기준 영상 해상도 높이 (px)", (240, 4320)),
     )
     base_target_kbps: int = field(
-        default=1500,
+        default=REFERENCE_OUTPUT_TARGET_KBPS,
         metadata=setting_meta("기준 영상 해상도, FPS의 목표 비트레이트 (kbps)", (100, 50000)),
     )
     base_fps: float = field(

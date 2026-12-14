@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import (
     QColor,
     QEnterEvent,
@@ -28,6 +28,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from src.gui.constants import call_later
 from src.gui.dialogs.exception_rules_support import RuleEntry, with_enabled
 from src.gui.styles.icons import set_button_icon
 from src.gui.styles.palettes import ThemePalette
@@ -301,7 +302,7 @@ class RuleRow(QFrame):
         - 이벤트 처리 중에 setFocus를 부르면 이어지는 마우스 처리에서 스크롤 영역이 포커스를 가져가
           글자를 입력할 수 없으므로, 그 처리가 끝난 뒤에 다시 잡음
         """
-        QTimer.singleShot(0, self._focus_edit)
+        call_later(self, 0, self._focus_edit)
 
     def _focus_edit(self) -> None:
         """지금 열린 입력 칸에 포커스를 두고 전체 선택

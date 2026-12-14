@@ -14,9 +14,9 @@ from src.core.analysis.storage_probe import (
     StorageKind,
     classify_storage,
     clear_storage_cache,
+    format_storage_kind,
     probe_storage,
 )
-from src.core.messages import format_storage_kind
 
 _BUS_TYPE_USB: int = 7
 _MOD = "src.core.analysis.storage_probe"

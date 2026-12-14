@@ -19,6 +19,7 @@ from src.core.encode.quality_tuning import (
 )
 from src.core.encode.stream_layout import StreamLayout
 from src.core.encoder_specs import get_encoder_spec
+from src.core.probe_parser import BITS_PER_BYTE, BITS_PER_KBIT
 from src.core.quality_target import PROTECT_CQ_DELTA_MAX, quality_size_factor
 from src.service.encode.encode_events import (
     EVENT_PHASE,
@@ -32,10 +33,7 @@ from src.service.encode.encode_pause import PauseControl
 from src.service.encode.encode_ports import ProcessFactory
 from src.service.encode.encode_sample_engine import run_sample_pass
 
-# - 5지점 x 2초 샘플의 14% 편차를 감안한 보수적 제외 기준(초기값). 예측 전체 크기가 이 배수 이상이면 폐기
 SAMPLE_TEMP_PREFIX: str = "d29_sample_"
-BITS_PER_KBIT: int = 1000
-BITS_PER_BYTE: int = 8
 
 
 @dataclass(frozen=True, slots=True)

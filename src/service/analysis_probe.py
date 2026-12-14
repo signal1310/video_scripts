@@ -21,7 +21,12 @@ from src.core.analysis.probe_version_rules import (
     row_reuse_action,
 )
 from src.core.analysis.prober import FFPROBE_EXECUTABLE_DEFAULT, CancelCheck, ProgressCallback, probe_files
-from src.core.analysis.storage_probe import concurrency_limit, default_worker_count, probe_storage
+from src.core.analysis.storage_probe import (
+    concurrency_limit,
+    default_worker_count,
+    format_storage_kind,
+    probe_storage,
+)
 from src.core.analysis.volume_identity import volume_location
 from src.core.eta import PROGRESS_CHUNK_SIZE, STAGE_CACHE, STAGE_LOCATE, StageProgressCallback
 from src.core.exceptions import DomainInterruptedError, ErrorCode
@@ -29,7 +34,6 @@ from src.core.messages import (
     MSG_ANALYSIS_CANCELLED,
     format_analysis_summary,
     format_lookup_summary,
-    format_storage_kind,
 )
 from src.core.models import VideoProps
 from src.core.probe_parser import (

@@ -1,7 +1,7 @@
 """공통 샘플 구간 선택, 무효 구간 판정, 유효 구간 중앙값 집계 순수 함수 모듈
 
 - 결정 19(축소 손실 측정)와 결정 33(키프레임 교정 품질값 탐색)이 같은 구간 규칙을 공유
-- 무효 구간 임계값은 12.15절까지의 초기값이며 4단계 실측 보정 대상
+- 무효 구간 임계값은 실측에서 유지로 확정한 값(검은 화면 50%, 단색 40dB)
 """
 
 from collections.abc import Sequence
@@ -16,9 +16,9 @@ SAMPLE_SEGMENT_DURATION_SEC: float = DEFAULT_SEGMENT_DURATION_SEC
 SAMPLE_SHORT_VIDEO_THRESHOLD_SEC: float = 20.0
 SAMPLE_RANGE_START_RATIO: float = 0.10
 SAMPLE_RANGE_END_RATIO: float = 0.90
-# - 초기값, 4단계 보정 대상: 검은 화면 비율이 이 값 이상인 구간은 변별력이 없어 제외
+# - 검은 화면 비율이 이 값 이상인 구간은 변별력이 없어 제외(실측에서 유지로 확정)
 BLACK_RATIO_INVALID_THRESHOLD: float = 0.50
-# - 초기값, 4단계 보정 대상: 최저 규격 왕복 SSIM이 이 dB 이상이면 축소 손실이 드러나지 않아 제외
+# - 최저 규격 왕복 SSIM이 이 dB 이상이면 축소 손실이 드러나지 않아 제외(실측에서 유지로 확정)
 FLAT_ROUNDTRIP_SSIM_DB: float = 40.0
 
 
@@ -81,7 +81,7 @@ class SegmentQuality:
 def is_invalid_segment(sample: SegmentQuality) -> bool:
     """검은 화면 비율과 왕복 SSIM 기준으로 변별력이 없는 구간을 판정
 
-    - 임계값은 초기값, 4단계 보정 대상
+    - 임계값은 실측에서 유지로 확정한 값
     - 왕복 SSIM을 재지 않은 구간은 검은 화면 비율만으로 판정
     """
     if sample.black_ratio >= BLACK_RATIO_INVALID_THRESHOLD:

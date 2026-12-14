@@ -615,6 +615,38 @@ class ScaleAlgorithmDesignationTests(_StorageTestCase):
         coordinator.apply_scale_algorithm(["a.mp4"], "lanczos")
         self.assertEqual(load_scale_algorithm_store(), {self._root_key(): {"a.mp4": "lanczos"}})
 
+    def test_reloaded_maps_attach_before_invalidation_and_persist_writes_nothing(self) -> None:
+        """다시 읽은 맵을 적용하면 분류기에 먼저 붙은 뒤 캐시를 비우고, 이어 저장해도 DB에 다시 쓰지 않는지 검증"""
+        root_key = self._root_key()
+        coordinator = self._coordinator_with_maps(
+            {root_key: {"a.mp4": "720p"}}, {root_key: {"a.mp4": "bilinear"}}
+        )
+        classifier = coordinator.classifier
+        assert classifier is not None
+        observed: list[tuple[dict[str, dict[str, str]], dict[str, dict[str, str]]]] = []
+
+        def invalidate() -> None:
+            observed.append(
+                (classifier.manual_target_store, classifier.scale_algorithm_store)
+            )
+
+        coordinator.planned_commands_changed = invalidate
+        coordinator.apply_reloaded_manual_targets(
+            {root_key: {"b.mp4": "1080p"}}, {root_key: {"b.mp4": "lanczos"}}
+        )
+        self.assertEqual(
+            observed,
+            [({root_key: {"b.mp4": "1080p"}}, {root_key: {"b.mp4": "lanczos"}})],
+        )
+        with (
+            mock.patch.object(persistence_module, "save_manual_target_store") as manual_writer,
+            mock.patch.object(persistence_module, "save_scale_algorithm_store") as algorithm_writer,
+        ):
+            coordinator.persistence.persist()
+        manual_writer.assert_not_called()
+        algorithm_writer.assert_not_called()
+
+
 
 
 class SubmitCachedReevaluationTests(_StorageTestCase):

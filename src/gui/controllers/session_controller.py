@@ -265,9 +265,7 @@ class SessionCoordinator:
                 host, "경로 확인 필요", "유효한 작업 폴더를 먼저 선택해 주세요."
             )
             return None
-        was_none = self.classifier is None
-        changed = self._load.bind_directory(target_dir, persist_rootdir=False, state=self.state)
-        if was_none or changed:
+        if self._load.bind_directory(target_dir, state=self.state):
             self.sync_classifier_and_table(filter_bar, table_model)
         return self.classifier
 
@@ -285,7 +283,7 @@ class SessionCoordinator:
         prev_dir = header_bar.committed_path.strip()
         dir_changed = not prev_dir or root_keys(prev_dir) != root_keys(norm_dir)
         header_bar.set_path(norm_dir)
-        self._load.bind_directory(norm_dir, persist_rootdir=False, state=self.state)
+        self._load.bind_directory(norm_dir, state=self.state)
         self.sync_classifier_and_table(filter_bar, table_model)
         classifier = self.classifier
         assert classifier is not None

@@ -49,6 +49,7 @@ from src.gui.controllers.encode_result_feed import SHOWN_STATES, ResultFeed
 from src.gui.controllers.encode_worker import BatchFinished
 from src.gui.controllers.manual_target_reload import ManualTargetReloader
 from src.gui.controllers.session_controller import SessionCoordinator
+from src.gui.controllers.session_load import root_keys
 from src.gui.diagnostics_qt import note_event
 from src.gui.encode.encode_confirm_dialogs import ask_close
 from src.gui.encode.encode_progress_card import LONG_PAUSE_CAUSE
@@ -94,11 +95,6 @@ def _is_within(path: str, root: str) -> bool:
     child = os.path.normcase(os.path.normpath(path))
     base = os.path.normcase(os.path.normpath(root))
     return child == base or child.startswith(base.rstrip(os.sep) + os.sep)
-
-
-def _root_keys(spec: str) -> tuple[str, ...]:
-    """작업 폴더 목록의 비교용 키(순서 포함). 구분자와 대소문자 차이는 무시"""
-    return tuple(os.path.normcase(os.path.abspath(path)) for path in parse_root_dirs(spec))
 
 
 def batch_in_roots(batch_spec: str, root_spec: str) -> bool:
@@ -461,7 +457,7 @@ class EncodeCoordinator:
 
     def _resume_if_current(self, root_dir: str) -> None:
         """지연 확인 시점에 아직 같은 작업 폴더면 다시 확인. 다른 폴더로 바뀌었으면 그 폴더가 직접 확인함"""
-        if _root_keys(self._session.load.current_root_dir("")) != _root_keys(root_dir):
+        if root_keys(self._session.load.current_root_dir("")) != root_keys(root_dir):
             return
         self.check_resume(root_dir)
 

@@ -11,7 +11,6 @@ from dataclasses import dataclass
 
 from src.core.analysis.reanalysis_notice import build_reanalysis_notice_plan
 from src.core.config import ClassifierConfig
-from src.core.paths import set_root_dir
 from src.core.settings.app_state import (
     AppState,
     load_app_state,
@@ -103,19 +102,12 @@ def bind_classifier_directory(
     current: ClassifierSession | None,
     target_dir: str,
     *,
-    persist_rootdir: bool = False,
     config: ClassifierConfig | None = None,
     exception_tokens: list[str] | None = None,
     recursive: bool = False,
 ) -> tuple[ClassifierSession, bool]:
     """지정 경로(다중 경로 포함)에 맞는 분류 세션을 생성하거나 루트 경로를 전환하고 변경 여부를 반환"""
     norm_dir = normalize_root_spec(target_dir)
-
-    if persist_rootdir:
-        try:
-            set_root_dir(norm_dir)
-        except Exception:
-            logging.getLogger(__name__).warning("data/rootdir.txt 경로 저장 실패", exc_info=True)
 
     if current is None:
         return _build_classifier(
@@ -218,15 +210,12 @@ class SessionLoad:
             self.classifier.set_manual_target_store(state.ui.manual_target_tiers)
             self.classifier.set_scale_algorithm_store(state.ui.scale_algorithms)
 
-    def bind_directory(
-        self, target_dir: str, *, persist_rootdir: bool, state: AppState
-    ) -> bool:
+    def bind_directory(self, target_dir: str, *, state: AppState) -> bool:
         """지정 경로 기준으로 분류 세션을 준비하거나 루트를 전환하고 생성/전환 여부를 반환"""
         was_none = self.classifier is None
         self.classifier, changed = bind_classifier_directory(
             self.classifier,
             target_dir,
-            persist_rootdir=persist_rootdir,
             config=state.to_classifier_config(),
             exception_tokens=state.ui.exception_tokens,
             recursive=state.ui.recursive_scan,

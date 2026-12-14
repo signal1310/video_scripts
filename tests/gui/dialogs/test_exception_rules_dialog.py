@@ -24,7 +24,7 @@ from src.gui.dialogs.exception_rules_dialog import ExceptionRulesDialog
 from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.widgets import floating_popup as popup_module
-from tests._gui_helpers import GuiTestCase, activate_and_focus, wait_until
+from tests._gui_helpers import GuiTestCase, activate_and_focus, release_key, wait_until
 
 _APP = QApplication.instance() or QApplication([])
 # - PyQt6 스텁이 QTest.mouseClick을 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
@@ -1162,6 +1162,113 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertTrue(dlg.eventFilter(dlg, escape))
         self.assertFalse(dlg.isVisible())
 
+    def test_case_insensitive_duplicates_are_rejected_in_input_and_inline_edit(self) -> None:
+        """대소문자만 다른 규칙을 입력이나 인라인 편집으로 추가하면 거절되는지 검증"""
+        dlg = self.make_popover(active=("Sample", "BETA"), disabled=("gamma",))
+        for text in ("sample", "beta", "GAMMA"):
+            with self.subTest(text=text):
+                dlg.input_rule.setText(text)
+                self.assertFalse(dlg.btn_add.isEnabled())
+                self.assertIn(f"'{text}'", dlg.lbl_error.text())
+        dlg.input_rule.setText("delta")
+        self.assertTrue(dlg.btn_add.isEnabled())
+        self.assertTrue(dlg.lbl_error.isHidden())
+
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        row = dlg.rule_rows()[0]
+        row.text.clicked.emit()
+        edit = row.inline_edit
+        assert edit is not None
+        edit.setText("BETA")
+        edit.returnPressed.emit()
+        self.assertEqual(applied, [])
+        self.assertEqual(dlg.get_tokens(), (["Sample", "BETA"], ["gamma"]))
+        self.assertIn("'BETA'", dlg.lbl_error.text())
+
+    def test_native_text_undo_keeps_rules_untouched(self) -> None:
+        """입력에 글자가 있으면 Ctrl+Z가 위젯 텍스트만 되돌리고 규칙은 그대로인지 실제 입력으로 검증"""
+        dlg = self.make_popover(active=())
+        dlg.show_clamped_at(QPoint(0, 0))
+        _APP.processEvents()
+        self.assertTrue(dlg.add_rule("other"))
+        self.assertTrue(activate_and_focus(dlg.input_rule))
+        _send_key_clicks(dlg.input_rule, "sam")
+        self.assertEqual(dlg.input_rule.text(), "sam")
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        _send_key_click(dlg.input_rule, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+        release_key(dlg.input_rule, Qt.Key.Key_Control)
+        self.assertEqual(dlg.input_rule.text(), "")
+        self.assertEqual(applied, [])
+        self.assertEqual(dlg.get_tokens(), (["other"], []))
+
+    def test_undo_after_external_sync_returns_to_pre_edit_snapshot(self) -> None:
+        """외부 동기화는 기록을 남기지 않고, 그 뒤 undo가 마지막 편집 직전으로, redo가 동기화 목록으로 돌아가는지 검증"""
+        dlg = self.make_popover(active=("sample",))
+        self.assertTrue(dlg.add_rule("other"))
+        dlg.sync_tokens(["x", "y"], ["z"])
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        self.assertTrue(dlg.undo())
+        self.assertEqual(dlg.get_tokens(), (["sample"], []))
+        self.assertEqual(applied, [(["sample"], [])])
+        self.assertTrue(dlg.redo())
+        self.assertEqual(dlg.get_tokens(), (["x", "y"], ["z"]))
+        self.assertEqual(applied[-1], (["x", "y"], ["z"]))
+
+    def test_set_videos_recounts_rows_and_union_without_emitting(self) -> None:
+        """영상 목록 교체가 행별 배지와 합집합 알약을 다시 세고 적용 신호는 보내지 않는지 검증"""
+        dlg = self.make_popover(active=("sample", 'v.codec == "hevc"'))
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        dlg.set_videos(
+            [make_video("sample_x.mp4", 3.0), make_video("hevc_x.mp4", 50.0, codec="hevc")]
+        )
+        self.assertEqual([row.badge.text() for row in dlg.rule_rows()], ["1개", "1개"])
+        self.assertEqual(dlg.union_pill.text(), "2개 제외")
+        self.assertEqual(applied, [])
+
+    def test_clear_confirmation_in_narrow_anchor_keeps_the_popover_inside(self) -> None:
+        """좁은 앵커에서 모두 삭제 확인을 거절하거나 승인해도 팝업이 다시 뜨고 창 안 폭을 지키는지 검증"""
+        host = QWidget()
+        host.setGeometry(100, 100, 300, 600)
+        host.show()
+        self.addCleanup(host.deleteLater)
+        _APP.processEvents()
+        dlg = ExceptionRulesDialog(["a", "b"], [], parent=host, videos=make_videos())
+        self.addCleanup(dlg.close)
+        dlg.show_anchored(lambda: host.mapToGlobal(QPoint(10, 40)))
+        self.assertTrue(wait_until(lambda: dlg.width() <= host.width()))
+        host_right = host.mapToGlobal(QPoint(host.width() - 1, 0)).x()
+
+        def closed_by_modal(answer: module.QMessageBox.StandardButton) -> Callable[..., object]:
+            def answer_and_close(*_args: object, **_kwargs: object) -> object:
+                dlg.close()
+                return answer
+
+            return answer_and_close
+
+        with mock.patch.object(
+            module.QMessageBox,
+            "question",
+            side_effect=closed_by_modal(module.QMessageBox.StandardButton.No),
+        ):
+            dlg.btn_clear.click()
+        _APP.processEvents()
+        self.assertTrue(dlg.isVisible())
+        self.assertEqual(dlg.get_tokens(), (["a", "b"], []))
+
+        with mock.patch.object(
+            module.QMessageBox,
+            "question",
+            side_effect=closed_by_modal(module.QMessageBox.StandardButton.Yes),
+        ):
+            dlg.btn_clear.click()
+        self.assertTrue(wait_until(lambda: dlg.isVisible() and not dlg.get_tokens()[0]))
+        self.assertEqual(dlg.get_tokens(), ([], []))
+        self.assertLessEqual(dlg.width(), host.width())
+        self.assertLessEqual(dlg.mapToGlobal(QPoint(dlg.width() - 1, 0)).x(), host_right)
 
 
 if __name__ == "__main__":

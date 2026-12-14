@@ -1,6 +1,6 @@
 """화질 분석 실행 흐름과 결과 데이터 모델 모듈
 
-- 1단계 9지점 키프레임 스캔, 2단계 적응형 라운드 1패스 다중 규격 SSIM, 3단계 최저 통과 후보 VMAF 순서로 조율
+- 1단계 9지점 키프레임 스캔, 2단계 SSIM과 3단계 VMAF는 `frame_metric_stages`가 맡고 이 모듈은 한 영상의 실행 순서를 조율
 - 라운드 안의 구간 측정은 유휴 워커가 있으면 병렬로 실행하고, 취소는 `threading.Event`로 실행 중인 FFmpeg를 종료
 - 지표 명령 구성과 파싱은 `frame_analysis.py`, `frame_fast_metrics.py`, `quality_probe.py`를 재사용
 """
@@ -8,75 +8,49 @@
 from __future__ import annotations
 
 import contextlib
-import statistics
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Protocol, TypeVar
+from typing import Protocol
 
 from src.core.analysis.frame_analysis import (
     CROP_SCAN_VERSION,
     DEFAULT_FRAME_ANALYSIS_THRESHOLDS,
     FRAME_ANALYSIS_VERSION,
     METRIC_CROP_ONLY,
-    ROUND_POINT_INDICES,
-    VMAF_SUBSAMPLE,
     FrameAnalysisThresholds,
     TierScore,
     analysis_version_for_mode,
-    build_roundtrip_command,
     candidate_tiers_for,
-    choose_round_points,
     frame_analysis_params,
     is_vr_protected,
-    next_round_tier_keys,
-    select_candidate_tier,
-    ssim_stage_confirmed,
 )
 from src.core.analysis.frame_crop_region import MIN_CROP_SCAN_BOXES, ActiveRegion, merge_crop_union
-from src.core.analysis.frame_fast_metrics import (
-    build_split_ssim_command,
-    clear_metric_logs,
-    moving_score_stats,
-    parse_ssim_logs,
-    ssim_log_name,
-    vmaf_log_name,
-)
 from src.core.analysis.frame_margins import apply_flat_margin_cuts, margin_cuts
-from src.core.analysis.frame_scan import FrameStatsRunner, luma_frame_stats, scan_keyframe_points
-from src.core.analysis.hdr_tone_map import (
-    TONEMAP_UNAVAILABLE_REASON,
-    ToneMapUnavailableError,
-    is_tonemap_filter_error,
+from src.core.analysis.frame_metric_stages import (
+    AnalysisOptions,
+    ExecutionResources,
+    FrameMetricStages,
+    MetricProgress,
+    MetricRequest,
+    VideoInput,
+    check_cancel,
 )
-from src.core.command_history import (
-    STAGE_FRAME_ANALYSIS,
-    command_scope,
+from src.core.analysis.frame_scan import (
+    FrameStatsRunner,
+    KeyframeScanResult,
+    luma_frame_stats,
+    scan_keyframe_points,
 )
-from src.core.command_history import (
-    STAGE_VMAF as COMMAND_STAGE_VMAF,
-)
+from src.core.analysis.hdr_tone_map import ToneMapUnavailableError
 from src.core.config import DEFAULT_FRAME_ANALYSIS_MODE
-from src.core.quality_probe import (
-    METRIC_VMAF,
-    SsimStats,
-    parse_vmaf_log,
-    resolve_metric_name,
-    vmaf_model_for,
-)
-from src.core.resolution_tiers import DEFAULT_SCALE_ALGORITHM, ResolutionTier
-from src.core.sample_points import (
-    DEFAULT_SEGMENT_COUNT,
-    FLAT_ROUNDTRIP_SSIM_DB,
-    crop_scan_points,
-    sample_segments,
-)
+from src.core.quality_probe import resolve_metric_name, vmaf_model_for
+from src.core.resolution_tiers import DEFAULT_SCALE_ALGORITHM
+from src.core.sample_points import DEFAULT_SEGMENT_COUNT, crop_scan_points, sample_segments
 
 POLL_INTERVAL_SEC: float = 0.1
 PROCESS_TERMINATE_TIMEOUT_SEC: float = 5.0
@@ -87,9 +61,6 @@ STAGE_SCAN: str = "scan"
 STAGE_SSIM: str = "ssim"
 STAGE_VMAF: str = "vmaf"
 StageCallback = Callable[[str, int, int], None]
-
-_CANCEL_MESSAGE: str = "화질 분석이 취소되었습니다"
-_T = TypeVar("_T")
 
 
 class StderrCommandRunner(Protocol):
@@ -149,8 +120,7 @@ class ProcessStderrRunner:
     def _wait(self, proc: subprocess.Popen[bytes]) -> int:
         deadline = None if self._timeout_sec is None else self._clock() + self._timeout_sec
         while True:
-            if self._cancel_event is not None and self._cancel_event.is_set():
-                raise InterruptedError(_CANCEL_MESSAGE)
+            check_cancel(self._cancel_event)
             if deadline is not None and self._clock() >= deadline:
                 raise TimeoutError(f"명령 실행 시간({self._timeout_sec:.0f}초)을 초과했습니다")
             try:
@@ -181,11 +151,6 @@ class FrameAnalysisResult:
     unmeasurable_reason: str = ""
     # - 측정할 때 쓴 검은 여백 면적 상한. 없던 행은 저장 전 기본값으로 보고 다시 스캔함
     no_bars_ratio: float | None = None
-
-
-def _check_cancel(cancel_event: threading.Event | None) -> None:
-    if cancel_event is not None and cancel_event.is_set():
-        raise InterruptedError(_CANCEL_MESSAGE)
 
 
 def _unavailable_result(
@@ -245,277 +210,6 @@ def _segment_validity(
     return valid
 
 
-def _median(values: Sequence[float]) -> float | None:
-    """값 목록의 중앙값. 목록이 비면 None"""
-    return statistics.median(values) if values else None
-
-
-def _is_flat_roundtrip(stats: SsimStats) -> bool:
-    """같은 화면이 아닌 프레임만 모은 점수로 축소 손실이 드러나지 않는지 판정
-
-    - 같은 화면 프레임을 모두 뺀 모집단이라 정지 프레임이 평균을 끌어올리지 않음
-    - dB가 기준 이상이면 평탄이며, 평탄 지점은 VMAF 단계에서도 뺌
-    """
-    return stats.db >= FLAT_ROUNDTRIP_SSIM_DB
-
-
-def _run_parallel(tasks: Sequence[Callable[[], _T]], workers: int) -> list[_T]:
-    """라운드 안의 구간 측정을 워커 수만큼 병렬 실행하고 제출 순서대로 결과를 모음"""
-    if workers <= 1 or len(tasks) <= 1:
-        return [task() for task in tasks]
-    with ThreadPoolExecutor(workers) as pool:
-        futures = [pool.submit(task) for task in tasks]
-        try:
-            results = [future.result() for future in futures]
-        except BaseException:
-            for future in futures:
-                future.cancel()
-            raise
-    return results
-
-
-def _measure_ssim_point(
-    *,
-    source_path: str,
-    work_dir: str,
-    runner: StderrCommandRunner,
-    ffmpeg_executable: str,
-    active_region: ActiveRegion,
-    tiers: Sequence[ResolutionTier],
-    segment: tuple[float, float],
-    point_index: int,
-    log_prefix: str,
-    fast_keyframe_seek: bool,
-    cancel_event: threading.Event | None,
-    algorithm: str = DEFAULT_SCALE_ALGORITHM,
-    tonemap: bool = False,
-) -> dict[str, SsimStats] | None:
-    """구간 한 지점의 대상 규격 전체 SSIM 점수와 dB. 명령이 실패하면 None"""
-    _check_cancel(cancel_event)
-    log_names = {tier.key: log_prefix + ssim_log_name(point_index, tier.key) for tier in tiers}
-    clear_metric_logs(work_dir, list(log_names.values()))
-    start_sec, duration_sec = segment
-    args = build_split_ssim_command(
-        ffmpeg_executable=ffmpeg_executable,
-        source_path=source_path,
-        start_sec=start_sec,
-        duration_sec=duration_sec,
-        active_region=active_region,
-        tiers=tiers,
-        log_names=log_names,
-        fast_keyframe_seek=fast_keyframe_seek,
-        algorithm=algorithm,
-        tonemap=tonemap,
-    )
-    with command_scope(
-        STAGE_FRAME_ANALYSIS, args, target=source_path, source_path=source_path
-    ) as handle:
-        returncode, stderr = runner(args, work_dir)
-        handle.exit_code = returncode
-    if returncode != 0:
-        if tonemap and is_tonemap_filter_error(stderr):
-            raise ToneMapUnavailableError(TONEMAP_UNAVAILABLE_REASON)
-        return None
-    scores = parse_ssim_logs(work_dir, log_names)
-    return scores or None
-
-
-def _measure_vmaf_point(
-    *,
-    source_path: str,
-    work_dir: str,
-    runner: StderrCommandRunner,
-    ffmpeg_executable: str,
-    active_region: ActiveRegion,
-    tier: ResolutionTier,
-    model: str,
-    segment: tuple[float, float],
-    point_index: int,
-    log_prefix: str,
-    fast_keyframe_seek: bool,
-    cancel_event: threading.Event | None,
-    algorithm: str = DEFAULT_SCALE_ALGORITHM,
-    tonemap: bool = False,
-) -> float | None:
-    """구간 한 지점의 규격 VMAF 점수. 명령이 실패하거나 로그가 없으면 None"""
-    _check_cancel(cancel_event)
-    log_name = log_prefix + vmaf_log_name(point_index)
-    clear_metric_logs(work_dir, [log_name])
-    start_sec, duration_sec = segment
-    args = build_roundtrip_command(
-        ffmpeg_executable=ffmpeg_executable,
-        source_path=source_path,
-        start_sec=start_sec,
-        duration_sec=duration_sec,
-        active_region=active_region,
-        tier=tier,
-        metric=METRIC_VMAF,
-        model=model,
-        log_name=log_name,
-        fast_keyframe_seek=fast_keyframe_seek,
-        n_subsample=VMAF_SUBSAMPLE,
-        algorithm=algorithm,
-        tonemap=tonemap,
-    )
-    with command_scope(
-        COMMAND_STAGE_VMAF, args, target=source_path, source_path=source_path
-    ) as handle:
-        returncode, stderr = runner(args, work_dir)
-        handle.exit_code = returncode
-    if returncode != 0:
-        if tonemap and is_tonemap_filter_error(stderr):
-            raise ToneMapUnavailableError(TONEMAP_UNAVAILABLE_REASON)
-        return None
-    log_path = Path(work_dir, log_name)
-    if not log_path.is_file():
-        return None
-    return parse_vmaf_log(log_path.read_text(encoding="utf-8", errors="replace"))
-
-
-def _run_ssim_stage(
-    *,
-    points: Sequence[tuple[float, float]],
-    valid_points: set[int],
-    candidates: Sequence[ResolutionTier],
-    source_path: str,
-    work_dir: str,
-    runner: StderrCommandRunner,
-    ffmpeg_executable: str,
-    active_region: ActiveRegion,
-    log_prefix: str,
-    fast_keyframe_seek: bool,
-    cancel_event: threading.Event | None,
-    inner_workers: int,
-    on_stage: StageCallback | None,
-    thresholds: FrameAnalysisThresholds = DEFAULT_FRAME_ANALYSIS_THRESHOLDS,
-    algorithm: str = DEFAULT_SCALE_ALGORITHM,
-    tonemap: bool = False,
-) -> tuple[dict[str, float | None], set[int], set[int]]:
-    """적응형 라운드로 규격별 SSIM 누적 중앙값과 측정 유효 지점, 단색 지점을 반환"""
-    tier_keys = [tier.key for tier in candidates]
-    cumulative: dict[str, list[float]] = {key: [] for key in tier_keys}
-    used_points: set[int] = set()
-    flat_points: set[int] = set()
-    measured_points: set[int] = set()
-    active_tiers: list[ResolutionTier] = list(candidates)
-    total_points = len(valid_points)
-    for group in ROUND_POINT_INDICES:
-        targets = choose_round_points(group, valid_points - flat_points, used_points)
-        if not targets:
-            break
-        tiers = tuple(active_tiers)
-        tasks = [
-            lambda index=index, tiers=tiers: _measure_ssim_point(
-                source_path=source_path,
-                work_dir=work_dir,
-                runner=runner,
-                ffmpeg_executable=ffmpeg_executable,
-                active_region=active_region,
-                tiers=tiers,
-                segment=points[index],
-                point_index=index,
-                log_prefix=log_prefix,
-                fast_keyframe_seek=fast_keyframe_seek,
-                cancel_event=cancel_event,
-                algorithm=algorithm,
-                tonemap=tonemap,
-            )
-            for index in targets
-        ]
-        results = _run_parallel(tasks, inner_workers)
-        for point_index, scores in zip(targets, results, strict=True):
-            if scores is None:
-                continue
-            measured_points.add(point_index)
-            # - 같은 화면 프레임은 점수에서 빠지고, 모든 규격에서 모두 같은 화면인 지점만 정지로 봄
-            population = moving_score_stats(scores)
-            if not population or all(_is_flat_roundtrip(stats) for stats in population.values()):
-                flat_points.add(point_index)
-            else:
-                used_points.add(point_index)
-                for key, stats in population.items():
-                    cumulative[key].append(stats.score)
-            if on_stage is not None:
-                on_stage(STAGE_SSIM, len(measured_points), total_points)
-        medians = {key: _median(values) for key, values in cumulative.items()}
-        if ssim_stage_confirmed([medians[key] for key in tier_keys], thresholds=thresholds):
-            break
-        keep = set(next_round_tier_keys(active_tiers, medians, thresholds=thresholds))
-        active_tiers = [tier for tier in active_tiers if tier.key in keep]
-        if not active_tiers or not (valid_points - flat_points - used_points):
-            break
-    return ({key: _median(values) for key, values in cumulative.items()}, used_points, flat_points)
-
-
-def _run_vmaf_stage(
-    *,
-    points: Sequence[tuple[float, float]],
-    valid_points: set[int],
-    flat_points: set[int],
-    tier: ResolutionTier,
-    source_path: str,
-    work_dir: str,
-    runner: StderrCommandRunner,
-    ffmpeg_executable: str,
-    active_region: ActiveRegion,
-    model: str,
-    log_prefix: str,
-    fast_keyframe_seek: bool,
-    cancel_event: threading.Event | None,
-    inner_workers: int,
-    on_stage: StageCallback | None,
-    thresholds: FrameAnalysisThresholds = DEFAULT_FRAME_ANALYSIS_THRESHOLDS,
-    algorithm: str = DEFAULT_SCALE_ALGORITHM,
-    tonemap: bool = False,
-) -> float | None:
-    """규격 한 개의 VMAF를 적응형 라운드로 재고 누적 중앙값 반환"""
-    usable_points = valid_points - flat_points
-    used_points: set[int] = set()
-    measured_points: set[int] = set()
-    values: list[float] = []
-    total_points = len(usable_points)
-    for group in ROUND_POINT_INDICES:
-        targets = choose_round_points(group, usable_points, used_points)
-        if not targets:
-            break
-        tasks = [
-            lambda index=index: _measure_vmaf_point(
-                source_path=source_path,
-                work_dir=work_dir,
-                runner=runner,
-                ffmpeg_executable=ffmpeg_executable,
-                active_region=active_region,
-                tier=tier,
-                model=model,
-                segment=points[index],
-                point_index=index,
-                log_prefix=log_prefix,
-                fast_keyframe_seek=fast_keyframe_seek,
-                cancel_event=cancel_event,
-                algorithm=algorithm,
-                tonemap=tonemap,
-            )
-            for index in targets
-        ]
-        results = _run_parallel(tasks, inner_workers)
-        for point_index, score in zip(targets, results, strict=True):
-            if score is None:
-                continue
-            measured_points.add(point_index)
-            used_points.add(point_index)
-            values.append(score)
-            if on_stage is not None:
-                on_stage(STAGE_VMAF, len(measured_points), total_points)
-        median = _median(values)
-        if median is not None and (
-            median >= thresholds.vmaf_pass_score or median < thresholds.vmaf_fail_score
-        ):
-            return median
-        if not (usable_points - used_points):
-            break
-    return _median(values)
-
-
 def analyze_frames(
     *,
     source_path: str,
@@ -555,51 +249,239 @@ def analyze_frames(
     - scale_algorithm은 인코딩 축소와 같은 보간 방식을 넘겨 받아 예측과 실제 결과를 맞춤
     - scan_stats_runner는 1단계 픽셀 판정만 대신하게 해, 순수 파이썬 픽셀 루프를 GUI 프로세스 밖에서 돌림
     """
-    params = frame_analysis_params(mode)
-    analysis_version = analysis_version_for_mode(mode, scale_algorithm)
-    _check_cancel(cancel_event)
-    segments = sample_segments(duration_sec, DEFAULT_SEGMENT_COUNT, params.segment_duration_sec)
-    # - 검은 여백 스캔 지점은 측정 구간과 독립. 짧은 영상도 한 지점으로 띠를 확정하지 않게 함
-    scan_points = crop_scan_points(duration_sec, DEFAULT_SEGMENT_COUNT)
-    vr_protected = is_vr_protected(width, height, has_vr_metadata=has_vr_metadata, manual_vr=manual_vr)
-    injected = runner is not None
-    use_pyav = (not injected) if prefer_pyav is None else prefer_pyav
     exec_runner: StderrCommandRunner = (
         runner
         if runner is not None
         else ProcessStderrRunner(cancel_event=cancel_event, timeout_sec=timeout_sec)
     )
+    return _analyze(
+        video=VideoInput(
+            source_path=source_path,
+            width=width,
+            height=height,
+            duration_sec=duration_sec,
+            is_hdr=is_hdr,
+            has_vr_metadata=has_vr_metadata,
+            manual_vr=manual_vr,
+        ),
+        options=AnalysisOptions(
+            mode=mode,
+            thresholds=thresholds,
+            scale_algorithm=scale_algorithm,
+            crop_only=crop_only,
+            has_vmaf=has_vmaf,
+        ),
+        resources=ExecutionResources(
+            work_dir=work_dir,
+            ffmpeg_executable=ffmpeg_executable,
+            runner=exec_runner,
+            scan_stats_runner=scan_stats_runner,
+            cancel_event=cancel_event,
+            on_stage=on_stage,
+            inner_workers=inner_workers,
+            log_prefix=log_prefix,
+            prefer_pyav=(runner is None) if prefer_pyav is None else prefer_pyav,
+        ),
+    )
+
+
+def _stage_progress(stage: str, report: StageCallback | None) -> Callable[[int, int], None] | None:
+    """단계 코드에 묶인 진행 보고 콜백. 보고 통로가 없으면 None
+
+    - 등록 여부를 한 곳에서 정해 지표 단계가 다시 None을 검사하지 않게 함
+    """
+    if report is None:
+        return None
+    return lambda done, total: report(stage, done, total)
+
+
+def _analyze(
+    video: VideoInput, options: AnalysisOptions, resources: ExecutionResources
+) -> FrameAnalysisResult:
+    """영상 한 건의 스캔, 지표 측정, 결과 조립"""
+    params = frame_analysis_params(options.mode)
+    analysis_version = analysis_version_for_mode(options.mode, options.scale_algorithm)
+    check_cancel(resources.cancel_event)
+    segments = sample_segments(video.duration_sec, DEFAULT_SEGMENT_COUNT, params.segment_duration_sec)
+    # - 검은 여백 스캔 지점은 측정 구간과 독립. 짧은 영상도 한 지점으로 띠를 확정하지 않게 함
+    scan_points = crop_scan_points(video.duration_sec, DEFAULT_SEGMENT_COUNT)
+    vr_protected = is_vr_protected(
+        video.width, video.height, has_vr_metadata=video.has_vr_metadata, manual_vr=video.manual_vr
+    )
 
     def _on_scan_point(done: int, total: int) -> None:
-        if on_stage is not None:
-            on_stage(STAGE_SCAN, done, total)
+        if resources.on_stage is not None:
+            resources.on_stage(STAGE_SCAN, done, total)
 
     try:
         scan = scan_keyframe_points(
-            source_path=source_path,
+            source_path=video.source_path,
             points=list(scan_points),
-            ffmpeg_executable=ffmpeg_executable,
-            runner=exec_runner,
-            work_dir=work_dir,
+            ffmpeg_executable=resources.ffmpeg_executable,
+            runner=resources.runner,
+            work_dir=resources.work_dir,
             fast_keyframe_seek=params.fast_keyframe_seek,
-            cancel_event=cancel_event,
+            cancel_event=resources.cancel_event,
             on_point=_on_scan_point,
-            prefer_pyav=use_pyav,
-            tonemap=is_hdr,
-            stats_runner=scan_stats_runner,
+            prefer_pyav=resources.prefer_pyav,
+            tonemap=video.is_hdr,
+            stats_runner=resources.scan_stats_runner,
         )
     except ToneMapUnavailableError as error:
         return _unavailable_result(
-            width,
-            height,
-            len(scan_points) if crop_only else len(segments),
+            video.width,
+            video.height,
+            len(scan_points) if options.crop_only else len(segments),
             vr_protected=vr_protected,
-            crop_only=crop_only,
-            analysis_version=CROP_SCAN_VERSION if crop_only else analysis_version,
+            crop_only=options.crop_only,
+            analysis_version=CROP_SCAN_VERSION if options.crop_only else analysis_version,
             reason=str(error),
-            is_hdr=is_hdr,
-            no_bars_ratio=thresholds.active_area_no_bars_ratio,
+            is_hdr=video.is_hdr,
+            no_bars_ratio=options.thresholds.active_area_no_bars_ratio,
         )
+    outcome = _scan_outcome(
+        scan,
+        segments=segments,
+        scan_points=scan_points,
+        width=video.width,
+        height=video.height,
+        vr_protected=vr_protected,
+        thresholds=options.thresholds,
+    )
+
+    if options.crop_only:
+        return FrameAnalysisResult(
+            active_region=outcome.active_region,
+            metric_used=METRIC_CROP_ONLY,
+            vmaf_model="",
+            tier_scores=(),
+            candidate_tier=None,
+            valid_segment_count=len(outcome.read_points - outcome.black_points),
+            total_segment_count=len(scan_points),
+            unmeasurable=outcome.scan_failed,
+            is_vr_protected=vr_protected,
+            crop_scan_failed=outcome.scan_failed,
+            analysis_version=CROP_SCAN_VERSION,
+            hdr_tonemapped=video.is_hdr,
+            no_bars_ratio=options.thresholds.active_area_no_bars_ratio,
+        )
+    model = vmaf_model_for(outcome.active_region.width, outcome.active_region.height)
+    metric_used = resolve_metric_name(options.has_vmaf)
+
+    def _result(
+        *,
+        tier_scores: tuple[TierScore, ...],
+        candidate_tier: str | None,
+        valid_count: int,
+        unmeasurable: bool,
+    ) -> FrameAnalysisResult:
+        return FrameAnalysisResult(
+            active_region=outcome.active_region,
+            metric_used=metric_used,
+            vmaf_model=model,
+            tier_scores=tier_scores,
+            candidate_tier=candidate_tier,
+            valid_segment_count=valid_count,
+            total_segment_count=len(segments),
+            unmeasurable=unmeasurable,
+            is_vr_protected=vr_protected,
+            crop_scan_failed=outcome.scan_failed,
+            analysis_version=analysis_version,
+            hdr_tonemapped=video.is_hdr,
+            no_bars_ratio=options.thresholds.active_area_no_bars_ratio,
+        )
+
+    candidates = candidate_tiers_for(outcome.active_region.width, outcome.active_region.height)
+    if not candidates:
+        return _result(
+            tier_scores=(),
+            candidate_tier=None,
+            valid_count=len(outcome.valid_points),
+            unmeasurable=False,
+        )
+    if not outcome.valid_points:
+        return _result(tier_scores=(), candidate_tier=None, valid_count=0, unmeasurable=True)
+
+    def _tonemap_failure(error: ToneMapUnavailableError) -> FrameAnalysisResult:
+        return _unavailable_result(
+            video.width,
+            video.height,
+            len(segments),
+            vr_protected=vr_protected,
+            crop_only=False,
+            analysis_version=analysis_version,
+            reason=str(error),
+            is_hdr=video.is_hdr,
+            no_bars_ratio=options.thresholds.active_area_no_bars_ratio,
+        )
+
+    on_stage = resources.on_stage
+
+    stages = FrameMetricStages(
+        video=video,
+        options=options,
+        resources=resources,
+        request=MetricRequest(
+            segments=segments,
+            valid_points=outcome.valid_points,
+            candidates=candidates,
+            active_region=outcome.active_region,
+            model=model,
+        ),
+        progress=MetricProgress(
+            ssim=_stage_progress(STAGE_SSIM, on_stage),
+            vmaf=_stage_progress(STAGE_VMAF, on_stage),
+        ),
+    )
+    try:
+        measurement = stages.measure()
+    except ToneMapUnavailableError as error:
+        return _tonemap_failure(error)
+    if not measurement.used_points:
+        return _result(tier_scores=(), candidate_tier=None, valid_count=0, unmeasurable=True)
+
+    tier_scores = tuple(
+        TierScore(
+            tier=tier.key,
+            ssim=measurement.ssim_medians.get(tier.key),
+            vmaf=measurement.vmaf_medians.get(tier.key),
+        )
+        for tier in candidates
+        if measurement.ssim_medians.get(tier.key) is not None
+        or measurement.vmaf_medians.get(tier.key) is not None
+    )
+    return _result(
+        tier_scores=tier_scores,
+        candidate_tier=measurement.candidate_tier,
+        valid_count=len(measurement.used_points),
+        unmeasurable=False,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ScanOutcome:
+    """1단계 검은 여백 스캔이 확정한 활성 화면과 지점 판정"""
+
+    active_region: ActiveRegion
+    # - 스캔 지점 인덱스
+    read_points: frozenset[int]
+    black_points: frozenset[int]
+    # - 측정 구간 인덱스
+    valid_points: frozenset[int]
+    scan_failed: bool
+
+
+def _scan_outcome(
+    scan: KeyframeScanResult,
+    *,
+    segments: Sequence[tuple[float, float]],
+    scan_points: Sequence[float],
+    width: int,
+    height: int,
+    vr_protected: bool,
+    thresholds: FrameAnalysisThresholds,
+) -> ScanOutcome:
+    """스캔 상자와 지점 판정을 활성 화면과 측정 구간 유효 지점으로 확정"""
     flat_sides = list(scan.flat_sides)
     flat_cuts = margin_cuts(flat_sides, width, height)
     active_region = merge_crop_union(
@@ -614,152 +496,20 @@ def analyze_frames(
     )
     failed_points = scan.failed_points
     # - 프레임을 받은 지점은 검은 화면이어도 읽은 것이라 감지 성공 여부는 이 집합으로 정함
-    read_points = {index for index in range(len(scan_points)) if index not in failed_points}
-    scan_valid_points = read_points - scan.black_points
+    read_points = frozenset(index for index in range(len(scan_points)) if index not in failed_points)
+    black_points = frozenset(scan.black_points)
     # - 지표 구간은 스캔 지점과 수가 달라(짧은 영상은 구간 하나에 지점 여럿) 시간이 가장 가까운 지점의
     #   판정을 그 구간의 것으로 씀
-    valid_points = _segment_validity(segments, scan_points, scan_valid_points)
+    valid_points = frozenset(
+        _segment_validity(segments, scan_points, set(read_points - black_points))
+    )
     # - 읽은 지점이 하나도 없을 때만 감지 실패. 모든 지점이 검은 화면이거나 구간이 없으면 감지는 성공한 것임
     # - VR 보호 영상은 감지 결과를 쓰지 않으므로 스캔이 비어도 실패로 세지 않음
     scan_failed = not vr_protected and bool(failed_points) and not read_points
-    if crop_only:
-        return FrameAnalysisResult(
-            active_region=active_region,
-            metric_used=METRIC_CROP_ONLY,
-            vmaf_model="",
-            tier_scores=(),
-            candidate_tier=None,
-            valid_segment_count=len(scan_valid_points),
-            total_segment_count=len(scan_points),
-            unmeasurable=scan_failed,
-            is_vr_protected=vr_protected,
-            crop_scan_failed=scan_failed,
-            analysis_version=CROP_SCAN_VERSION,
-            hdr_tonemapped=is_hdr,
-            no_bars_ratio=thresholds.active_area_no_bars_ratio,
-        )
-    model = vmaf_model_for(active_region.width, active_region.height)
-    metric_used = resolve_metric_name(has_vmaf)
-
-    def _result(
-        *,
-        tier_scores: tuple[TierScore, ...],
-        candidate_tier: str | None,
-        valid_count: int,
-        unmeasurable: bool,
-    ) -> FrameAnalysisResult:
-        return FrameAnalysisResult(
-            active_region=active_region,
-            metric_used=metric_used,
-            vmaf_model=model,
-            tier_scores=tier_scores,
-            candidate_tier=candidate_tier,
-            valid_segment_count=valid_count,
-            total_segment_count=len(segments),
-            unmeasurable=unmeasurable,
-            is_vr_protected=vr_protected,
-            crop_scan_failed=scan_failed,
-            analysis_version=analysis_version,
-            hdr_tonemapped=is_hdr,
-            no_bars_ratio=thresholds.active_area_no_bars_ratio,
-        )
-
-    candidates = candidate_tiers_for(active_region.width, active_region.height)
-    if not candidates:
-        return _result(tier_scores=(), candidate_tier=None, valid_count=len(valid_points), unmeasurable=False)
-    if not valid_points:
-        return _result(tier_scores=(), candidate_tier=None, valid_count=0, unmeasurable=True)
-
-    def _tonemap_failure(error: ToneMapUnavailableError) -> FrameAnalysisResult:
-        return _unavailable_result(
-            width,
-            height,
-            len(segments),
-            vr_protected=vr_protected,
-            crop_only=False,
-            analysis_version=analysis_version,
-            reason=str(error),
-            is_hdr=is_hdr,
-            no_bars_ratio=thresholds.active_area_no_bars_ratio,
-        )
-
-    try:
-        ssim_medians, used_points, flat_points = _run_ssim_stage(
-            points=segments,
-            valid_points=valid_points,
-            candidates=candidates,
-            source_path=source_path,
-            work_dir=work_dir,
-            runner=exec_runner,
-            ffmpeg_executable=ffmpeg_executable,
-            active_region=active_region,
-            log_prefix=log_prefix,
-            fast_keyframe_seek=params.fast_keyframe_seek,
-            cancel_event=cancel_event,
-            inner_workers=inner_workers,
-            on_stage=on_stage,
-            thresholds=thresholds,
-            algorithm=scale_algorithm,
-            tonemap=is_hdr,
-        )
-    except ToneMapUnavailableError as error:
-        return _tonemap_failure(error)
-    if not used_points:
-        return _result(tier_scores=(), candidate_tier=None, valid_count=0, unmeasurable=True)
-
-    ssim_scores = [TierScore(tier=tier.key, ssim=ssim_medians.get(tier.key)) for tier in candidates]
-    ssim_candidate = select_candidate_tier(ssim_scores, use_vmaf=False, thresholds=thresholds)
-    vmaf_medians: dict[str, float | None] = {}
-    candidate_tier: str | None = None
-    if ssim_candidate is None:
-        candidate_tier = None
-    elif not has_vmaf:
-        candidate_tier = ssim_candidate
-    else:
-        candidate_keys = [tier.key for tier in candidates]
-        prefix = candidates[: candidate_keys.index(ssim_candidate) + 1]
-        for tier in reversed(prefix):
-            _check_cancel(cancel_event)
-            try:
-                median = _run_vmaf_stage(
-                    points=segments,
-                    valid_points=valid_points,
-                    flat_points=flat_points,
-                    tier=tier,
-                    source_path=source_path,
-                    work_dir=work_dir,
-                    runner=exec_runner,
-                    ffmpeg_executable=ffmpeg_executable,
-                    active_region=active_region,
-                    model=model,
-                    log_prefix=log_prefix,
-                    fast_keyframe_seek=params.fast_keyframe_seek,
-                    cancel_event=cancel_event,
-                    inner_workers=inner_workers,
-                    on_stage=on_stage,
-                    thresholds=thresholds,
-                    algorithm=scale_algorithm,
-                    tonemap=is_hdr,
-                )
-            except ToneMapUnavailableError as error:
-                return _tonemap_failure(error)
-            vmaf_medians[tier.key] = median
-            if median is not None and median >= thresholds.vmaf:
-                candidate_tier = tier.key
-                break
-
-    tier_scores = tuple(
-        TierScore(
-            tier=tier.key,
-            ssim=ssim_medians.get(tier.key),
-            vmaf=vmaf_medians.get(tier.key),
-        )
-        for tier in candidates
-        if ssim_medians.get(tier.key) is not None or vmaf_medians.get(tier.key) is not None
-    )
-    return _result(
-        tier_scores=tier_scores,
-        candidate_tier=candidate_tier,
-        valid_count=len(used_points),
-        unmeasurable=False,
+    return ScanOutcome(
+        active_region=active_region,
+        read_points=read_points,
+        black_points=black_points,
+        valid_points=valid_points,
+        scan_failed=scan_failed,
     )

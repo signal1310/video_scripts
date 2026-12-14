@@ -441,6 +441,28 @@ class TestAnalyzeFrames(_RunnerTestCase):
         self.assertEqual(result.total_segment_count, 1)
         self.assertEqual(result.valid_segment_count, 1)
 
+    def test_short_video_scan_denominator_differs_from_metric_segment_denominator(self) -> None:
+        """짧은 영상 전체 분석은 스캔 지점 수와 측정 구간 수가 다르게 남는지 검증
+
+        - 스캔은 지점마다 진행을 보고하므로 분모가 스캔 지점 수, 지표 단계는 구간 하나로 1
+        """
+        runner = FakeStderrRunner()
+        stages: list[tuple[str, int]] = []
+        result = self.analyze(
+            runner,
+            width=1920,
+            height=1080,
+            duration_sec=10.0,
+            has_vmaf=False,
+            on_stage=lambda stage, _done, total: stages.append((stage, total)),
+        )
+        scan_totals = [total for stage, total in stages if stage == STAGE_SCAN]
+        self.assertEqual(runner.count_commands("pgm"), len(crop_scan_points(10.0)))
+        self.assertTrue(scan_totals)
+        self.assertTrue(all(total == len(crop_scan_points(10.0)) for total in scan_totals))
+        self.assertEqual(result.total_segment_count, 1)
+        self.assertEqual(result.valid_segment_count, 1)
+
     def test_short_video_keeps_metric_segment_when_only_first_scan_point_is_black(self) -> None:
         """짧은 영상 구간 하나는 시작 시각 지점이 검은 화면이어도 나머지 지점으로 측정하는지 검증
 

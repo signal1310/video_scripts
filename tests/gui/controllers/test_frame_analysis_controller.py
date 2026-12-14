@@ -14,6 +14,7 @@ from PyQt6 import sip
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from src.core.analysis.file_fingerprint import compute_fingerprint
+from src.core.analysis.frame_analysis import TierScore
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
 from src.core.config import ClassifierConfig
 from src.core.encode.ffmpeg_capability import FfmpegCapability
@@ -732,8 +733,22 @@ class ControllerTests(_ControllerCase):
         self.store.save(self._record_for("a.mp4", dark_outliers_ignored=True))
         new_root = os.path.join(self.root, "new")
         os.makedirs(new_root)
-        with open(os.path.join(new_root, "a.mp4"), "wb") as handle:
+        new_path = os.path.join(new_root, "a.mp4")
+        with open(new_path, "wb") as handle:
             handle.write(b"different-video")
+        stat = os.stat(new_path)
+        self.store.save(
+            replace(
+                make_frame_record(
+                    "a.mp4",
+                    size=stat.st_size,
+                    mtime=stat.st_mtime_ns,
+                    fingerprint=compute_fingerprint(new_path, stat.st_size),
+                ),
+                candidate_tier="1080p",
+                tier_scores=(TierScore("1080p", 0.997, 98.5),),
+            )
+        )
         controller = self.make_controller()
         with mock.patch(
             "src.gui.controllers.frame_cache_loader.FrameCacheLoadWorker", _DeferredCacheWorker
@@ -751,8 +766,9 @@ class ControllerTests(_ControllerCase):
             self.assertEqual(self.view.table_model.review_flagged, frozenset())
             self.assertEqual(self.filter_bar.review_count, 0)
             current.finish()
-        self.assertEqual(controller._results, {})
-        self.assertEqual(self.view.table_model.results, {})
+        self.assertEqual(set(controller._results), {"a.mp4"})
+        self.assertEqual(set(self.view.table_model.results), {"a.mp4"})
+        self.assertEqual(self.view.table_model.results["a.mp4"].candidate_tier, "1080p")
         self.assertEqual(self.view.table_model.review_flagged, frozenset())
         self.assertEqual(self.filter_bar.review_count, 0)
 

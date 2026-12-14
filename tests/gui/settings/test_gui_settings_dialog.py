@@ -133,12 +133,15 @@ def _execution_keys() -> set[str]:
 
 def _rows_by_key(dialog: SettingsDialog) -> dict[str, SettingRow | TunerSliderRow]:
     """조립된 설정 행을 위젯 탐색으로 모아 키로 찾을 수 있게 함"""
-    rows: dict[str, SettingRow | TunerSliderRow] = {}
-    for row in dialog.findChildren(SettingRow):
-        rows[row.key] = row
-    for tuner_row in dialog.findChildren(TunerSliderRow):
-        rows[tuner_row.key] = tuner_row
-    return rows
+    widget_rows: list[SettingRow | TunerSliderRow] = [
+        *dialog.findChildren(SettingRow),
+        *dialog.findChildren(TunerSliderRow),
+    ]
+    keys = [row.key for row in widget_rows]
+    duplicated = sorted({key for key in keys if keys.count(key) > 1})
+    if duplicated:
+        raise AssertionError(f"중복된 설정 행 키: {duplicated}")
+    return {row.key: row for row in widget_rows}
 
 
 def _row(dialog: SettingsDialog, key: str) -> SettingRow | TunerSliderRow:
@@ -241,11 +244,15 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         every_key = set().union(*expected.values())
         self.assertEqual(len(every_key), 71)
         rows = _rows_by_key(dialog)
-        self.assertLessEqual(every_key, set(rows))
-        for page, keys in expected.items():
-            with self.subTest(page=page):
-                actual = {key for key in keys if _page_of_row(dialog, rows[key]) == page}
-                self.assertEqual(actual, keys)
+        expected_pages = {
+            key: page for page, keys in expected.items() for key in keys
+        }
+        # - 저장 값을 다루지 않는 화면 전용 행은 검색 키 집합에 넣지 않고 행 집합에만 둠
+        expected_pages["diagnostics.actions"] = SettingsDialog.TAB_GENERAL
+        expected_pages["analysis.bitrate_model.base_height"] = SettingsDialog.TAB_CRITERIA
+        self.assertEqual(set(rows), set(expected_pages))
+        actual_pages = {key: _page_of_row(dialog, row) for key, row in rows.items()}
+        self.assertEqual(actual_pages, expected_pages)
         self.assertEqual(dialog.shortcuts_panel.matching_count(""), len(dialog.shortcuts_panel._rows))
 
     def test_every_setting_round_trips_to_the_config(self) -> None:

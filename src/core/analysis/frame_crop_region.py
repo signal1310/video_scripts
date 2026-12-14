@@ -143,6 +143,17 @@ def resolve_crop_frame(
     return region.to_active_frame()
 
 
+def is_area_above_no_bars_ratio(
+    width: int,
+    height: int,
+    frame_width: int,
+    frame_height: int,
+    no_bars_ratio: float,
+) -> bool:
+    """활성 화면 면적이 전체 프레임의 검은 띠 없음 상한 비율을 넘는지"""
+    return width * height > frame_width * frame_height * no_bars_ratio
+
+
 def needs_crop_review(region: ActiveRegion) -> bool:
     """어두운 근거로 지점을 무시해 안쪽 경계를 채택한 영상인지(사람 확인 필요)
 
@@ -246,8 +257,6 @@ def _agreed_edge(
     - 반환하는 두 번째 값은 어두운 근거로 무시한 지점이 있었는지(안내용)
     """
     outer = _outmost_low if from_low else _outmost_high
-    if not values:
-        return (outer(values), False)
     tolerance = max(EDGE_SNAP_MIN_PX, round(axis_length * EDGE_SNAP_RATIO))
     required = -(-len(values) * MARGIN_AGREE_NUMERATOR // MARGIN_AGREE_DENOMINATOR)
     best: list[int] = []
@@ -369,7 +378,7 @@ def merge_crop_union(
     no_bars_ratio = (
         ACTIVE_AREA_NO_BARS_RATIO if thresholds is None else thresholds.active_area_no_bars_ratio
     )
-    if width * height > frame_width * frame_height * no_bars_ratio:
+    if is_area_above_no_bars_ratio(width, height, frame_width, frame_height, no_bars_ratio):
         return full_frame
     return ActiveRegion(
         width,

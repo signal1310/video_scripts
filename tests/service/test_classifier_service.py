@@ -131,14 +131,21 @@ class TestClassifierServiceEncodedEvidence(unittest.TestCase):
         self.assertIs(by_name["fresh.mp4"], SmartAction.ENCODE_OVER)
 
         # 3. 직접 지정 축소가 있으면 이미 인코딩 영상도 대상에 포함
-        svc_manual = self._service(manual_targets={"history_only.mp4": "1080p"})
+        svc_manual = self._service(manual_targets={"history_only.mp4": "720p"})
         manual_report = svc_manual.evaluate_cached()
         assert manual_report is not None
+        manual_by_name = {ev.video.filename: ev for ev in manual_report.evaluations}
         self.assertEqual(
-            {ev.video.filename for ev in manual_report.evaluations},
+            set(manual_by_name),
             {"detail.mp4", "old_kw.mp4", "history_only.mp4", "fresh.mp4"},
         )
         self.assertEqual(manual_report.total_count, 4)
+        manual_row = manual_by_name["history_only.mp4"]
+        self.assertIs(manual_row.smart_action, SmartAction.ENCODE_DOWNSCALE)
+        self.assertEqual(manual_row.manual_target, "720p")
+        assert manual_row.target_tier is not None
+        self.assertEqual(manual_row.target_tier.key, "720p")
+        self.assertIs(manual_by_name["detail.mp4"].smart_action, SmartAction.PASS_ALREADY_ENCODED)
 
         # cached_report_job() 생성 시점에는 DB/디스크 조회를 하지 않고 job() 실행 시점에 수행함을 검증
         with mock.patch("src.service.classifier_service.EncodeOutputHistory") as hist_cls:

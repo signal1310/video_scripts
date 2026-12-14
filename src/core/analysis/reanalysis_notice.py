@@ -23,12 +23,15 @@ class ReanalysisNoticePlan:
     tooltip: str
 
 
+def _is_keyframe_unmeasured(keyframe_interval: float | None) -> bool:
+    """키프레임 간격이 측정되지 않았는지"""
+    return keyframe_interval is None or keyframe_interval < 0
+
+
 def count_keyframe_missing(evaluations: Iterable[VideoEvaluation]) -> int:
     """평가 목록에서 키프레임 간격이 미측정인 영상 수를 반환"""
     return sum(
-        1
-        for ev in evaluations
-        if ev.video.keyframe_interval is None or ev.video.keyframe_interval < 0
+        1 for ev in evaluations if _is_keyframe_unmeasured(ev.video.keyframe_interval)
     )
 
 
@@ -36,8 +39,7 @@ def is_reanalysis_blurred(ev: VideoEvaluation) -> bool:
     """이전 형식(LEGACY_FORMAT)이거나 키프레임 간격이 미측정이면 파생 열 블러 대상"""
     if ev.smart_action is SmartAction.LEGACY_FORMAT:
         return True
-    kf = ev.video.keyframe_interval
-    return kf is None or kf < 0
+    return _is_keyframe_unmeasured(ev.video.keyframe_interval)
 
 
 def _estimate_minutes(count: int, sec_per_item: float | None) -> int | None:

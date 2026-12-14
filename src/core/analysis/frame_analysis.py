@@ -11,7 +11,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from src.core.analysis.frame_crop_region import ACTIVE_AREA_NO_BARS_RATIO, ActiveRegion
+from src.core.analysis.frame_crop_region import (
+    ACTIVE_AREA_NO_BARS_RATIO,
+    ActiveRegion,
+    is_area_above_no_bars_ratio,
+)
 from src.core.analysis.hdr_tone_map import tonemap_graph_prefix
 from src.core.config import (
     DEFAULT_FRAME_ANALYSIS_MODE,
@@ -478,7 +482,13 @@ def apply_no_bars_ratio(
     """
     if not region.has_black_bars or frame_width <= 0 or frame_height <= 0:
         return region
-    if region.width * region.height > frame_width * frame_height * thresholds.active_area_no_bars_ratio:
+    if is_area_above_no_bars_ratio(
+        region.width,
+        region.height,
+        frame_width,
+        frame_height,
+        thresholds.active_area_no_bars_ratio,
+    ):
         return ActiveRegion(
             frame_width, frame_height, 0, 0, False, margins_vary=region.margins_vary
         )

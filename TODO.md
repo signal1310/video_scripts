@@ -138,9 +138,9 @@
 
 * **(선택) 실행 흐름, 캐시, IO 분리**: 900줄 이상인 `sample_tuner_service.py`(`4-2b`), [`analysis_store.py`](src/service/analysis_store.py)(`4-2a`), [`encode_service.py`](src/service/encode/encode_service.py)(`2-2`), [`frame_analysis.py`](src/core/analysis/frame_analysis.py)와 [`frame_analysis_runner.py`](src/core/analysis/frame_analysis_runner.py)(`analyze_frames`, `4-3b`)는 재편(`4-2a`, `4-2b`, `4-3b`는 보류하며 해당 파일을 고칠 때 진행)(`cui_printer.py`는 `0-2b` 폐지). 나머지 소프트 상한 초과(`frame_analysis_service.py`, [`analysis_probe.py`](src/service/analysis_probe.py), [`encode_history.py`](src/service/encode/encode_history.py), [`state_codec.py`](src/core/settings/state_codec.py), [`frame_scan.py`](src/core/analysis/frame_scan.py), [`frame_compare.py`](src/core/analysis/frame_compare.py), [`prober.py`](src/core/analysis/prober.py))는 수정 시 선제 분할 규칙으로 관리. `scripts/`의 실측 도구는 단일 목적 스크립트라 손대지 않음
 
-### 6.4. 화이트리스트와 의존 방향 -> `codebase-cleanup` `4-4a`~`4-4b`
+### 6.4. 긴 함수
 
-* **(선택) 프로덕션 코드가 쓰지 않는 메서드 정리** (`4-4b`): `get_rotate_type`, `register_numeric_bucket_builder`, `log_history`, `effective_headers`(2026-11-21 확인). 긴 함수 `build_stylesheet`, `build_cli_parser` 중 `build_cli_parser`는 `0-2b` 폐지
+* **(선택) 긴 함수**: `build_stylesheet`(2026-11-21 확인)
 
 ### 6.5. 인메모리 캐시 -> 대청소 후 별도 후속 계획 (D5 확정)
 
@@ -159,7 +159,7 @@
 
 > `scripts/test_coverage_exceptions.json`의 예외 항목(기준선 122건: 미실행 함수 120, 실행 여부 불안정 함수 2)을 0으로 줄이는 장기 과제입니다. `check.ps1`이 실행할 때마다 진행률을 출력하고, 항목이 있는 모듈을 수정할 때는 그 항목을 같은 커밋에서 해소합니다(`AGENTS.md` 3절). 남은 개수와 진행률은 스크립트 출력을 기준으로 하고 문서에는 숫자를 적지 않습니다.
 
-* **(예정) 비GUI 미실행 함수**: 항목마다 테스트 추가, 호출처 없는 죽은 코드 삭제(`classifier.py`의 `set_*` 7개는 `codebase-cleanup` `0-2b` 폐지, `SummaryReport.unmeasured_keyframe_count`와 `VideoClassifierService.registry`/`invalidate_cache` 후보는 `4-4b` 이관), 외부 프로세스와 OS 호출 기본 구현(`encode_ports`, `power_state`, `EncodeProcess.set_priority`)은 가짜 주입 지점을 통한 테스트 또는 사용자 승인 아래 분류 중에서 결정
+* **(예정) 비GUI 미실행 함수**: 항목마다 테스트 추가, 호출처 없는 죽은 코드 삭제, 외부 프로세스와 OS 호출 기본 구현(`encode_ports`, `power_state`, `EncodeProcess.set_priority`)은 가짜 주입 지점을 통한 테스트 또는 사용자 승인 아래 분류 중에서 결정
 * **(추후) GUI 모듈과 함수**: 영역 단위(메뉴, 설정, 표, 미리 보기, 컨트롤러)로 나눠 진행. 사용자 동작 경로(메뉴, 단축키, 미리 보기)를 우선
 * **(추후) 종료 예약 취소 뒤 빈 작업자 대기**: `77b981e`는 예약 중 건너뛴 대기 영상을 그 회차의 모든 항목이 끝난 뒤 다시 넣음. 예약 중 한 작업자가 비었고 다른 작업자의 영상이 길면, 취소 뒤에도 그 영상이 끝날 때까지 빈 작업자가 놀음. 취소 시점에 건너뛴 항목을 바로 다시 넣는 방식 검토. 회차가 끝난 직후 취소하면 배치가 대기 항목을 남기고 끝나는 좁은 구간도 함께 확인
 * **(추후) 진행 창 후속(5c 편차, 2026-11-20 결정)**: 디코딩 방식 표시(진행 이벤트에 값 추가 필요), 순간 최고 비트레이트 수치. 세부 화면 조정: 최소 크기(380x440)에서 카드 수치 잘림, 결과 표 높이 조절 사용감, 그래프 라벨 겹침, 튀는 값이 크면 선이 아래로 눌리는 축 범위, 탭 디자인 세부
@@ -169,7 +169,6 @@
 * **(본격 진행 예정) `check.ps1` 병렬 실행의 팝오버 Enter 테스트 간헐 실패**: `tests.gui.dialogs.test_exception_rules_dialog`의 `ExceptionRulesPopoverTests.test_acceptance_enter_keeps_popover_open`이 병렬 검사에서 `dlg.completer.is_open`이 거짓으로 실패하고 단독 실행과 재실행은 통과(2026-12-05, 하루 두 번). 타이머나 포커스 시점에 기대는 것으로 추정(미조사). 함수를 직접 호출하거나 타이머를 직접 발동하는 결정적 테스트로 고칠 후보. 2026-12-06 표 복원 테스트(`tests.gui.table.test_table_top_restore`의 `test_saved_file_stays_on_top_after_the_analysis_report_rebuilds_rows`)도 워커 두 개가 도는 부하에서 한 번 실패하고 단독 실행은 통과했으므로 같은 묶음으로 조사해, 병렬 부하에서 깨지는 시점 의존 테스트를 결정적으로 고침(사용자 결정 2026-12-06)
 * **(선택) `6b` 전수 점검 이관 목록(2026-12-03, `docs/plans/done/direct-encoding/REVIEW_6B.md` 7.1.1절)**:
   * **테스트 공백**: `P1-D1`/`P1-D3`(지문, `excluded_dirnames`), `P2-D5`/`P2-D6`(`baseline_cq` 경계, 정책 우선순위), `P3-A-D6`/`P3-A-D7`(취소 중 CPU 재시도 금지, 절전, 메타데이터/색 인자), `P4-B-D1`(SSIM 캐시 복원), `P5-C-D4`(BMP 폴백 반대 순서), `P6-A-D10`(4판 미적중), `P6-B-D8`(도움말/CUI), `X1-a-D2`/`D5`/`D6`, `X1-b-D2`/`D3`/`D5`, `X2-a-D5`/`D7`~`D9`, `X2-b-D7`/`D8`, `X3-a-D3`, `X3-b-D8`, `X4-a-D1`~`D3`/`D7`, `X4-c-D6`
-  * **미사용 코드/상수** -> [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) `4-4b` 이관: `compare_natural_order`/`compare_natural_tokens`(`X1-a-D6`), `on_frame_analysis_selected`/`all`(`X2-a-D6`), `CARD_BORDER_PX`(`X2-a-D8`), `btn_clear_col_filters`/`set_column_filter_count`(`X3-a-D8`), 미사용 팔레트 토큰 6개(`X3-b-D2`), 미참조 번들 SVG `search-dark.svg`/`search-light.svg`(`X3-b-D3`), `PendingQueueList._palette`(`X4-b-D13`)
   * **(보류) `BEGIN IMMEDIATE` 중복(`X1-b-D6`)**: `frame_analysis_schema.py`, `frame_override_rows.py`의 직접 작성 블록은 `COMMIT` 실패 때 `ROLLBACK`하므로 공용 `transaction()`으로 바꾸려면 그 동작부터 맞춰야 함
   * **현행 유지 결정**: 명령 기록 표 영상 열 더블클릭은 명령 복사 유지(`X4-b-D11`)
   * **사용자 실기 확인**: [`docs/QA_CHECKLIST.md`](docs/QA_CHECKLIST.md)로 분리(2026-12-03, `6b` 보고서 4절 체크리스트)

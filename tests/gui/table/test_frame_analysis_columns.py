@@ -8,8 +8,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication
 
-from src.core.analysis.frame_analysis import CROP_SCAN_VERSION, ActiveRegion, TierScore
+from src.core.analysis.frame_analysis import CROP_SCAN_VERSION, TierScore
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
+from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.config import ClassifierConfig
 from src.core.messages import LABEL_FULL_FRAME_CELL
 from src.core.models import ActiveFrame, VideoEvaluation

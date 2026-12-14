@@ -25,10 +25,8 @@ from src.core.analysis.frame_analysis import (
     DEFAULT_FRAME_ANALYSIS_THRESHOLDS,
     FRAME_ANALYSIS_VERSION,
     METRIC_CROP_ONLY,
-    MIN_CROP_SCAN_BOXES,
     ROUND_POINT_INDICES,
     VMAF_SUBSAMPLE,
-    ActiveRegion,
     FrameAnalysisThresholds,
     TierScore,
     analysis_version_for_mode,
@@ -37,11 +35,11 @@ from src.core.analysis.frame_analysis import (
     choose_round_points,
     frame_analysis_params,
     is_vr_protected,
-    merge_crop_union,
     next_round_tier_keys,
     select_candidate_tier,
     ssim_stage_confirmed,
 )
+from src.core.analysis.frame_crop_region import MIN_CROP_SCAN_BOXES, ActiveRegion, merge_crop_union
 from src.core.analysis.frame_fast_metrics import (
     build_split_ssim_command,
     clear_metric_logs,

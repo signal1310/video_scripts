@@ -24,13 +24,9 @@ if TYPE_CHECKING:
     from src.gui.preview.preview_controller import PreviewController
 
 from src.core.analysis.file_fingerprint import compute_fingerprint
-from src.core.analysis.frame_analysis import (
-    CROP_SCAN_VERSION,
-    FRAME_ANALYSIS_VERSION,
-    ActiveRegion,
-    TierScore,
-)
+from src.core.analysis.frame_analysis import CROP_SCAN_VERSION, FRAME_ANALYSIS_VERSION, TierScore
 from src.core.analysis.frame_compare import FrameSource
+from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.config import ClassifierConfig
 from src.core.encode.encode_gate import GatePurpose
 from src.core.encode.encode_state import EncodeState

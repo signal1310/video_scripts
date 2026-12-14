@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import NamedTuple, TypeVar
 
 from src.core.analysis.file_manager import is_video_file
-from src.core.analysis.frame_analysis import ActiveRegion, normalize_manual_active_frame
+from src.core.analysis.frame_crop_region import ActiveRegion, normalize_manual_active_frame
 from src.core.models import ActiveFrame
 from src.core.workspace_paths import LogicalOwnerResolver, is_within_roots
 from src.service.analysis_store import ContentKey, FileKey

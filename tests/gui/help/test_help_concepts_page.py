@@ -11,14 +11,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtWidgets import QApplication
 
 from src.core.analysis.frame_analysis import (
-    EDGE_SNAP_MIN_PX,
-    EDGE_SNAP_RATIO,
     SSIM_CONFIRMED_FAIL_OFFSET,
     SSIM_CONFIRMED_PASS_OFFSET,
     VMAF_CONFIRMED_OFFSET,
     VMAF_SUBSAMPLE,
     VR_MIN_LONG_SIDE,
 )
+from src.core.analysis.frame_crop_region import EDGE_SNAP_MIN_PX, EDGE_SNAP_RATIO
 from src.core.analysis.frame_scan import BLACK_FRAME_PIXEL_RATIO, BLACK_LUMA_THRESHOLD
 from src.core.config import (
     PRECISE_QUALITY_MODE_SELECTIVE,

@@ -18,7 +18,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, cast
 
-from src.core.analysis.frame_analysis import CropBox, EdgeDarkness
+from src.core.analysis.frame_crop_region import CropBox, EdgeDarkness
 from src.core.analysis.frame_margins import (
     EMPTY_FLAT_SIDES,
     FlatSides,

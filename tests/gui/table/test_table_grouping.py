@@ -14,8 +14,8 @@ from PyQt6.QtCore import QModelIndex, QPersistentModelIndex, Qt
 from PyQt6.QtGui import QPainter, QPixmap
 from PyQt6.QtWidgets import QAbstractItemView, QApplication, QMainWindow, QStyleOptionViewItem
 
-from src.core.analysis.frame_analysis import ActiveRegion
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
+from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.config import ClassifierConfig
 from src.core.models import VideoEvaluation
 from src.core.settings.state_codec import (

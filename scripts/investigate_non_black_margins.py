@@ -30,15 +30,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import av
 
-from src.core.analysis.frame_analysis import (
-    DEFAULT_FRAME_ANALYSIS_MODE,
+from src.core.analysis.frame_analysis import DEFAULT_FRAME_ANALYSIS_MODE, frame_analysis_params
+from src.core.analysis.frame_crop_region import (
     EDGE_SNAP_MIN_PX,
     EDGE_SNAP_RATIO,
     MARGIN_AGREE_DENOMINATOR,
     MARGIN_AGREE_NUMERATOR,
     CropBox,
     EdgeDarkness,
-    frame_analysis_params,
     merge_crop_union,
 )
 from src.core.analysis.frame_scan import (

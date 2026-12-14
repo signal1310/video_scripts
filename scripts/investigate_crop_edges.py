@@ -21,14 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import av
 
-from src.core.analysis.frame_analysis import (
-    DEFAULT_FRAME_ANALYSIS_MODE,
-    ActiveRegion,
-    CropBox,
-    EdgeDarkness,
-    frame_analysis_params,
-    merge_crop_union,
-)
+from src.core.analysis.frame_analysis import DEFAULT_FRAME_ANALYSIS_MODE, frame_analysis_params
+from src.core.analysis.frame_crop_region import ActiveRegion, CropBox, EdgeDarkness, merge_crop_union
 from src.core.analysis.frame_scan import (
     FLAT_RAMP_SPREAD_LIMIT,
     RESIDUAL_MARGIN_MAX_LINES,

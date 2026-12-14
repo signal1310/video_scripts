@@ -6,13 +6,9 @@
 import unittest
 from dataclasses import replace
 
-from src.core.analysis.frame_analysis import (
-    CROP_SCAN_VERSION,
-    FRAME_ANALYSIS_VERSION,
-    ActiveRegion,
-    TierScore,
-)
+from src.core.analysis.frame_analysis import CROP_SCAN_VERSION, FRAME_ANALYSIS_VERSION, TierScore
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
+from src.core.analysis.frame_crop_region import ActiveRegion
 from src.service.frame_analysis.frame_analysis_record import (
     RECORD_COLUMNS,
     FrameAnalysisRequest,

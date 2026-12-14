@@ -15,8 +15,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QCoreApplication, QEvent, Qt
 from PyQt6.QtWidgets import QApplication, QHeaderView, QWidget
 
-from src.core.analysis.frame_analysis import ActiveRegion
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
+from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.messages import ColumnId
 from src.core.models import SummaryReport
 from src.core.settings.app_state import AppState, load_app_state, save_app_state

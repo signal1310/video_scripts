@@ -16,9 +16,8 @@ from src.core.analysis.frame_analysis import (
     is_usable_analysis_version,
     is_vr_protected,
     rejudge_candidate_tier,
-    resolve_crop_frame,
-    review_holds_automatic_crop,
 )
+from src.core.analysis.frame_crop_region import resolve_crop_frame, review_holds_automatic_crop
 from src.core.analysis.prober import CancelCheck, ProgressCallback, resolve_ffprobe_executable
 from src.core.config import ClassifierConfig
 from src.core.encode.encode_impact import parse_stream_summary_layout

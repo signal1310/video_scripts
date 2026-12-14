@@ -2,8 +2,9 @@
 
 import unittest
 
-from src.core.analysis.frame_analysis import CROP_SCAN_VERSION, ActiveRegion
+from src.core.analysis.frame_analysis import CROP_SCAN_VERSION
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
+from src.core.analysis.frame_crop_region import ActiveRegion
 from src.gui.controllers.frame_analysis_events import (
     FrameAnalysisFinished,
     FrameAnalysisProgress,

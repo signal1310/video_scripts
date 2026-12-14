@@ -10,13 +10,9 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass
 
-from src.core.analysis.frame_analysis import (
-    ActiveRegion,
-    TierScore,
-    tier_scores_from_json,
-    tier_scores_to_json,
-)
+from src.core.analysis.frame_analysis import TierScore, tier_scores_from_json, tier_scores_to_json
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
+from src.core.analysis.frame_crop_region import ActiveRegion
 from src.service.analysis_store import ContentKey as ContentKey
 from src.service.analysis_store import FileKey as FileKey
 

@@ -23,9 +23,7 @@ from datetime import datetime, timezone
 from multiprocessing import get_context
 
 from src.core.analysis.frame_analysis import (
-    ACTIVE_AREA_NO_BARS_RATIO,
     DEFAULT_FRAME_ANALYSIS_THRESHOLDS,
-    ActiveRegion,
     FrameAnalysisThresholds,
     analysis_version_for_mode,
     apply_no_bars_ratio,
@@ -34,16 +32,20 @@ from src.core.analysis.frame_analysis import (
     is_failed_crop_scan,
     is_usable_analysis_version,
     is_vr_protected,
-    needs_margins_vary_review,
     rejudge_candidate_tier,
-    resolve_crop_frame,
-    review_holds_automatic_crop,
 )
 from src.core.analysis.frame_analysis_runner import (
     FrameAnalysisResult,
     ProcessStderrRunner,
     StderrCommandRunner,
     analyze_frames,
+)
+from src.core.analysis.frame_crop_region import (
+    ACTIVE_AREA_NO_BARS_RATIO,
+    ActiveRegion,
+    needs_margins_vary_review,
+    resolve_crop_frame,
+    review_holds_automatic_crop,
 )
 from src.core.analysis.frame_scan import FrameStatsRunner, LumaPointStats, luma_frame_stats, luma_stats_task
 from src.core.config import DEFAULT_FRAME_ANALYSIS_MODE

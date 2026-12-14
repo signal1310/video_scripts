@@ -8,12 +8,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.core.analysis.frame_analysis import (
-    ActiveRegion,
-    is_crop_only_result,
-    is_failed_crop_scan,
-)
+from src.core.analysis.frame_analysis import is_crop_only_result, is_failed_crop_scan
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
+from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.messages import LABEL_FULL_FRAME_CELL
 from src.core.models import ActiveFrame, VideoEvaluation
 from src.core.quality_probe import METRIC_SSIM, METRIC_VMAF

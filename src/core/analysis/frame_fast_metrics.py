@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from src.core.analysis.frame_analysis import ActiveRegion
+from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.analysis.hdr_tone_map import tonemap_graph_prefix
 from src.core.quality_probe import SsimStats, parse_ssim_stats, ssim_db_from_score
 from src.core.resolution_tiers import (

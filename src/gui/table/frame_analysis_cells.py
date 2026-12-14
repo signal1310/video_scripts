@@ -6,7 +6,7 @@
 
 from collections.abc import Callable, Mapping
 
-from src.core.analysis.frame_analysis import ActiveRegion
+from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.models import ActiveFrame, VideoEvaluation
 from src.gui.styles.palettes import ThemePalette
 from src.gui.table.frame_analysis_columns import (

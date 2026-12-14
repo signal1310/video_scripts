@@ -16,7 +16,7 @@ import os
 import sqlite3
 from collections.abc import Mapping, Sequence
 
-from src.core.analysis.frame_analysis import ActiveRegion, normalize_manual_active_frame
+from src.core.analysis.frame_crop_region import ActiveRegion, normalize_manual_active_frame
 from src.core.models import ActiveFrame
 
 logger = logging.getLogger(__name__)

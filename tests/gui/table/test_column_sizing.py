@@ -12,8 +12,8 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QFont, QFontMetrics
 from PyQt6.QtWidgets import QApplication, QHeaderView, QTableView
 
-from src.core.analysis.frame_analysis import ActiveRegion
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
+from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.config import ClassifierConfig
 from src.core.evaluation.evaluator import VideoEvaluator
 from src.core.models import ActiveFrame, VideoEvaluation

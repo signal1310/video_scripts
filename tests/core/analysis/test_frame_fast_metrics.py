@@ -4,7 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from src.core.analysis.frame_analysis import ActiveRegion, candidate_tiers_for
+from src.core.analysis.frame_analysis import candidate_tiers_for
+from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.analysis.frame_fast_metrics import (
     build_split_ssim_command,
     clear_metric_logs,

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import cast
 from unittest.mock import patch
 
-from src.core.analysis.frame_analysis import ActiveRegion
+from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.analysis.volume_identity import volume_location
 from src.core.encode.encode_fingerprint import EncodeFingerprint
 from src.core.encode.encode_state import EncodeState

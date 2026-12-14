@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from src.core.analysis.frame_analysis import (
+from src.core.analysis.frame_crop_region import (
     EDGE_SNAP_MIN_PX,
     EDGE_SNAP_RATIO,
     MARGIN_AGREE_DENOMINATOR,

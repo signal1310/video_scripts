@@ -12,7 +12,7 @@ from typing import Literal
 
 from PyQt6.QtCore import QPoint, QRect, Qt
 
-from src.core.analysis.frame_analysis import MANUAL_FRAME_MIN_SIZE_PX
+from src.core.analysis.frame_crop_region import MANUAL_FRAME_MIN_SIZE_PX
 from src.core.models import ActiveFrame
 
 HANDLE_EDGE_PX: int = 8

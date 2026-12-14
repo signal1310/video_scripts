@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, ClassVar, cast
 from unittest import mock
 
-from src.core.analysis.frame_analysis import ActiveRegion, CropBox, EdgeDarkness, merge_crop_union
+from src.core.analysis.frame_crop_region import ActiveRegion, CropBox, EdgeDarkness, merge_crop_union
 from src.core.analysis.frame_margins import EMPTY_FLAT_SIDES, measure_flat_sides
 from src.core.analysis.frame_scan import (
     _BLACK_LUMA_TABLE,

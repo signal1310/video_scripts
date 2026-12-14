@@ -2,8 +2,8 @@
 
 import unittest
 
-from src.core.analysis.frame_analysis import ActiveRegion
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
+from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.models import ActiveFrame
 from src.gui.styles.palettes import DARK_PALETTE
 from src.gui.table.frame_analysis_cells import (

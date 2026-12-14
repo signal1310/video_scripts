@@ -5,8 +5,6 @@ from __future__ import annotations
 import html
 
 from src.core.analysis.frame_analysis import (
-    EDGE_SNAP_MIN_PX,
-    EDGE_SNAP_RATIO,
     SSIM_CONFIRMED_FAIL_OFFSET,
     SSIM_CONFIRMED_PASS_OFFSET,
     VMAF_CONFIRMED_OFFSET,
@@ -15,6 +13,7 @@ from src.core.analysis.frame_analysis import (
     VR_ASPECT_RATIO_MIN,
     VR_MIN_LONG_SIDE,
 )
+from src.core.analysis.frame_crop_region import EDGE_SNAP_MIN_PX, EDGE_SNAP_RATIO
 from src.core.analysis.frame_margins import (
     NON_DARK_LEVEL_TOLERANCE,
     NON_DARK_MIN_LINES,

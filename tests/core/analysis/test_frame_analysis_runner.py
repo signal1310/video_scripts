@@ -8,14 +8,7 @@ import unittest
 from collections.abc import Callable
 from unittest import mock
 
-from src.core.analysis.frame_analysis import (
-    CROP_SCAN_VERSION,
-    METRIC_CROP_ONLY,
-    ActiveRegion,
-    CropBox,
-    EdgeDarkness,
-    candidate_tiers_for,
-)
+from src.core.analysis.frame_analysis import CROP_SCAN_VERSION, METRIC_CROP_ONLY, candidate_tiers_for
 from src.core.analysis.frame_analysis_runner import (
     STAGE_SCAN,
     STAGE_SSIM,
@@ -24,6 +17,7 @@ from src.core.analysis.frame_analysis_runner import (
     ProcessStderrRunner,
     analyze_frames,
 )
+from src.core.analysis.frame_crop_region import ActiveRegion, CropBox, EdgeDarkness
 from src.core.analysis.frame_margins import EMPTY_FLAT_SIDES, NON_DARK_MIN_LINES, FlatSide, FlatSides
 from src.core.analysis.frame_scan import LumaPointStats
 from src.core.analysis.hdr_tone_map import tonemap_filter_chain

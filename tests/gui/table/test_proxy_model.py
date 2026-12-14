@@ -148,8 +148,8 @@ class ProxyModelTests(unittest.TestCase):
 
     def test_review_only_chip_filters_flagged_rows(self) -> None:
         """여백 확인 필요 칩이 켜지면 표시된 영상만 남기고 검색과 함께 AND로 거르는지 검증"""
-        from src.core.analysis.frame_analysis import ActiveRegion
         from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
+        from src.core.analysis.frame_crop_region import ActiveRegion
 
         flagged = FrameAnalysisResult(
             active_region=ActiveRegion(1836, 1008, 42, 36, True, dark_outliers_ignored=True),
@@ -185,8 +185,8 @@ class ProxyModelTests(unittest.TestCase):
 
     def test_active_frame_filter_matches_size_or_review_name(self) -> None:
         """활성 화면 열 필터가 크기와 여백 확인 필요 값 중 하나만 골라도 그 행을 남기는지 검증"""
-        from src.core.analysis.frame_analysis import ActiveRegion
         from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
+        from src.core.analysis.frame_crop_region import ActiveRegion
 
         flagged = FrameAnalysisResult(
             active_region=ActiveRegion(1836, 1008, 42, 36, True, dark_outliers_ignored=True),

@@ -3,7 +3,7 @@
 import unittest
 from collections.abc import Sequence
 
-from src.core.analysis.frame_analysis import CropBox
+from src.core.analysis.frame_crop_region import CropBox
 from src.core.analysis.frame_margins import (
     EDGE_OVERSHOOT_LEVELS,
     EMPTY_FLAT_SIDES,

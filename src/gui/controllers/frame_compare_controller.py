@@ -16,14 +16,12 @@ from typing import Protocol
 from PyQt6.QtWidgets import QWidget
 
 from src.core.analysis.frame_analysis import (
-    ActiveRegion,
     FrameAnalysisThresholds,
     analysis_version_for_mode,
     apply_no_bars_ratio,
     frame_thresholds_from_config,
     is_usable_analysis_version,
     rejudge_candidate_tier,
-    resolve_crop_frame,
 )
 from src.core.analysis.frame_compare import (
     ORIGINAL_LABEL,
@@ -33,6 +31,7 @@ from src.core.analysis.frame_compare import (
     resolve_compare_plan,
     result_target,
 )
+from src.core.analysis.frame_crop_region import ActiveRegion, resolve_crop_frame
 from src.core.config import ClassifierConfig
 from src.core.models import ActiveFrame, SummaryReport, VideoEvaluation
 from src.core.quality_probe import METRIC_VMAF

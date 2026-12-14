@@ -12,8 +12,8 @@ from PyQt6.QtCore import QModelIndex, Qt
 from PyQt6.QtGui import QColor, QFont, QIcon
 from PyQt6.QtWidgets import QApplication
 
-from src.core.analysis.frame_analysis import ActiveRegion
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
+from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.config import ClassifierConfig
 from src.core.encode.encode_batch_book import EncodeBatchBook
 from src.core.encode.encode_state import EncodeState
@@ -336,8 +336,8 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
     """화질 분석 세 열의 표시, 툴팁, 필터 값, 우클릭 요청 연결 검증"""
 
     def setUp(self) -> None:
-        from src.core.analysis.frame_analysis import ActiveRegion
         from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
+        from src.core.analysis.frame_crop_region import ActiveRegion
 
         self.model = VideoTableModel()
         self.evals = [make_eval(make_video(filename="a.mp4")), make_eval(make_video(filename="b.mp4"))]
@@ -432,8 +432,8 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
 
     def test_crop_off_setting_adds_the_no_crop_line_to_the_active_frame_tooltip(self) -> None:
         """화면 여백 잘라내기 설정이 꺼져 있으면 활성 화면 툴팁이 자르지 않는다고 알리는지 검증"""
-        from src.core.analysis.frame_analysis import ActiveRegion
         from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
+        from src.core.analysis.frame_crop_region import ActiveRegion
         from src.core.config import ClassifierConfig
 
         cropped = FrameAnalysisResult(

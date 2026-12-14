@@ -10,8 +10,8 @@ from typing import Any
 from PyQt6.QtCore import QItemSelectionModel, Qt
 from PyQt6.QtWidgets import QApplication
 
-from src.core.analysis.frame_analysis import ActiveRegion
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
+from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.settings.ui_state import GROUP_BY_FOLDER, GROUP_BY_NONE
 from src.gui.table.table_grouping import VideoGroupProxyModel
 from src.gui.table.table_model import VideoTableModel

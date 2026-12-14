@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from src.core import workspace_paths as paths_module
 from src.core.analysis.file_fingerprint import compute_fingerprint
-from src.core.analysis.frame_analysis import ActiveRegion
+from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.models import ActiveFrame, VideoProps
 from src.service.analysis_store import ANALYSIS_TABLE_NAME, AnalysisStore, StoredEntry
 from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord

@@ -3,13 +3,8 @@
 import unittest
 
 from src.core.models import ActiveFrame
-from src.gui.controllers.frame_review_flags import (
-    ACK_FULL,
-    ACK_MANUAL,
-    ACK_RESET,
-    ReviewFlags,
-    acknowledgement_kind,
-)
+from src.gui.controllers.frame_result_state import ReviewFlags, acknowledgement_kind
+from src.gui.table.frame_analysis_columns import ACK_FULL, ACK_MANUAL, ACK_RESET
 from src.service.frame_analysis.frame_analysis_service import CropReviewStatus
 
 

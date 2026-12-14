@@ -691,7 +691,7 @@ class ControllerTests(_ControllerCase):
             executable="ffmpeg", version_text="", version=None, filters=frozenset({"libvmaf"}), usable=True
         )
         controller.reload_cached()
-        self.assertEqual([request.filename for request in controller._report_requests], ["a.mp4"])
+        self.assertEqual([request.filename for request in controller._result_state.report_requests], ["a.mp4"])
         with mock.patch(
             "src.gui.controllers.frame_analysis_targets.compute_fingerprint"
         ) as fingerprint, mock.patch(
@@ -721,10 +721,10 @@ class ControllerTests(_ControllerCase):
             self.assertIsNot(first, second)
             self.assertEqual(first.cancelled, 1)
             first.finish()
-            self.assertEqual(controller._results, {})
+            self.assertEqual(controller._result_state.results, {})
             self.assertEqual(self.view.table_model.results, {})
             second.finish()
-        self.assertEqual(set(controller._results), {"a.mp4"})
+        self.assertEqual(set(controller._result_state.results), {"a.mp4"})
         self.assertEqual(set(self.view.table_model.results), {"a.mp4"})
         self.assertEqual(self.filter_bar.review_count, 1)
 
@@ -762,11 +762,11 @@ class ControllerTests(_ControllerCase):
             current = cast("_DeferredCacheWorker", _SyncCacheWorker.instances[-1])
             self.assertEqual(previous.cancelled, 2)
             previous.finish()
-            self.assertEqual(controller._results, {})
+            self.assertEqual(controller._result_state.results, {})
             self.assertEqual(self.view.table_model.review_flagged, frozenset())
             self.assertEqual(self.filter_bar.review_count, 0)
             current.finish()
-        self.assertEqual(set(controller._results), {"a.mp4"})
+        self.assertEqual(set(controller._result_state.results), {"a.mp4"})
         self.assertEqual(set(self.view.table_model.results), {"a.mp4"})
         self.assertEqual(self.view.table_model.results["a.mp4"].candidate_tier, "1080p")
         self.assertEqual(self.view.table_model.review_flagged, frozenset())
@@ -845,7 +845,7 @@ class ControllerTests(_ControllerCase):
         self.assertEqual(self.view.proxy_model.sticky, {"a.mp4": ACK_MANUAL})
         # - 수동 지정 스냅샷과 바뀐 표시 집합 스냅샷 한 번씩만 표에 넘김
         self.assertEqual(len(self.view.table_model.snapshots), applied + 2)
-        controller._apply_review_flags()
+        controller._result_state.apply_review_flags()
         self.assertEqual(len(self.view.table_model.snapshots), applied + 2)
 
     def test_saving_a_manual_frame_clears_the_review_flag_and_holds_it_off(self) -> None:
@@ -870,7 +870,7 @@ class ControllerTests(_ControllerCase):
 
     def test_apply_results_shows_columns_once_per_root(self) -> None:
         controller = self.make_controller()
-        controller._results = {"a.mp4": _result()}
+        controller._result_state.results = {"a.mp4": _result()}
         controller._apply_results()
         controller._apply_results()
         self.assertEqual(self.shown, 1)
@@ -880,7 +880,7 @@ class ControllerTests(_ControllerCase):
     def test_crop_and_quality_column_modes_are_tracked_separately(self) -> None:
         """감지 전용은 활성 화면 열만, 화질 분석은 두 열을 각각 한 번씩 표시하는지 검증"""
         controller = self.make_controller()
-        controller._results = {"a.mp4": _result()}
+        controller._result_state.results = {"a.mp4": _result()}
         controller._apply_results(crop_only=True)
         controller._apply_results(crop_only=True)
         controller._apply_results(crop_only=False)
@@ -888,10 +888,10 @@ class ControllerTests(_ControllerCase):
 
     def test_toggle_manual_vr_updates_store_notice_and_results(self) -> None:
         controller = self.make_controller()
-        controller._results = {"a.mp4": _result()}
+        controller._result_state.results = {"a.mp4": _result()}
         controller.toggle_manual_vr([self.ev], True)
         self.assertEqual(self.store.load_vr_overrides([os.path.join(self.root, "a.mp4")]), frozenset({os.path.join(self.root, "a.mp4")}))
-        self.assertEqual(controller._results, {})
+        self.assertEqual(controller._result_state.results, {})
         self.assertIn("보호를 켰습니다", self.notifications[-1])
         controller.toggle_manual_vr([self.ev], False)
         self.assertIn("보호를 껐습니다", self.notifications[-1])
@@ -899,12 +899,12 @@ class ControllerTests(_ControllerCase):
     def test_toggle_crop_exclusion_updates_store_model_and_notice(self) -> None:
         """잘라내기 제외 전환이 저장, 표 체크, 캐시 보존, 안내와 재평가를 함께 처리하는지 검증"""
         controller = self.make_controller()
-        controller._results = {"a.mp4": _result()}
+        controller._result_state.results = {"a.mp4": _result()}
         path = os.path.join(self.root, "a.mp4")
         controller.toggle_crop_exclusion([self.ev], True)
         self.assertEqual(self.store.load_crop_exclusions([path]), frozenset({path}))
         self.assertEqual(self.view.table_model.crop_excluded, frozenset({"a.mp4"}))
-        self.assertEqual(set(controller._results), {"a.mp4"})
+        self.assertEqual(set(controller._result_state.results), {"a.mp4"})
         self.assertEqual(self.reevaluated, 1)
         self.assertEqual(
             self.notifications[-1],
@@ -929,13 +929,13 @@ class ControllerTests(_ControllerCase):
     def test_set_manual_active_frame_saves_refreshes_and_clears(self) -> None:
         """사용자 지정 활성 화면이 저장, 표 반영, 재평가, 안내까지 처리되고 해제로 되돌아가는지 검증"""
         controller = self.make_controller()
-        controller._results = {"a.mp4": _result()}
+        controller._result_state.results = {"a.mp4": _result()}
         manual = ActiveFrame(1280, 720, 0, 180)
         controller.set_manual_active_frame([self.ev], manual)
         path = os.path.join(self.root, "a.mp4")
         self.assertEqual(self.store.load_manual_active_frames({path: (1920, 1080)}), {path: manual})
         self.assertEqual(self.view.table_model.manual_frames, {"a.mp4": manual})
-        self.assertEqual(set(controller._results), {"a.mp4"})
+        self.assertEqual(set(controller._result_state.results), {"a.mp4"})
         self.assertEqual(self.reevaluated, 1)
         self.assertEqual(
             self.notifications[-1],
@@ -1009,7 +1009,7 @@ class ControllerTests(_ControllerCase):
         controller = self.make_controller()
         controller._apply_snapshot(_sync_snapshot(self.root))
         self.assertEqual(len(self.view.table_model.snapshots), 2)
-        controller._apply_review_flags()
+        controller._result_state.apply_review_flags()
         self.assertEqual(len(self.view.table_model.snapshots), 2)
 
     def test_apply_snapshot_skips_a_report_from_another_root(self) -> None:
@@ -1021,20 +1021,20 @@ class ControllerTests(_ControllerCase):
     def test_set_manual_active_frame_pins_the_row_while_a_chip_filter_is_active(self) -> None:
         """칩 필터가 켜진 동안 확인한 영상은 확인 방법과 함께 고정 목록에 담기는지 검증"""
         controller = self.make_controller()
-        controller._flags.set(frozenset({"a.mp4"}), frozenset())
+        controller._result_state.flags.set(frozenset({"a.mp4"}), frozenset())
         manual = ActiveFrame(1280, 720, 0, 180)
 
         controller.set_manual_active_frame([self.ev], manual)
         self.assertEqual(self.view.proxy_model.sticky, {"a.mp4": ACK_MANUAL})
 
-        controller._flags.set(frozenset(), frozenset({"a.mp4"}))
+        controller._result_state.flags.set(frozenset(), frozenset({"a.mp4"}))
         controller.set_manual_active_frame([self.ev], None)
         self.assertEqual(self.view.proxy_model.sticky["a.mp4"], ACK_RESET)
 
     def test_toggle_crop_exclusion_pins_flagged_rows_on_enable(self) -> None:
         """잘라내기 제외를 켜면 표시 대상이던 영상을 전체 화면 유지로 고정하는지 검증"""
         controller = self.make_controller()
-        controller._flags.set(frozenset({"a.mp4"}), frozenset({"a.mp4"}))
+        controller._result_state.flags.set(frozenset({"a.mp4"}), frozenset({"a.mp4"}))
 
         controller.toggle_crop_exclusion([self.ev], True)
         self.assertEqual(self.view.proxy_model.sticky, {"a.mp4": ACK_FULL})
@@ -1042,7 +1042,7 @@ class ControllerTests(_ControllerCase):
     def test_toggle_crop_exclusion_unpins_full_acknowledged_rows_on_disable(self) -> None:
         """제외를 끄면 전체 화면 유지로 고정한 행을 풀어 다시 표시 대상이 되게 하는지 검증"""
         controller = self.make_controller()
-        controller._flags.set(frozenset({"a.mp4"}), frozenset({"a.mp4"}))
+        controller._result_state.flags.set(frozenset({"a.mp4"}), frozenset({"a.mp4"}))
         controller.toggle_crop_exclusion([self.ev], True)
         self.assertEqual(self.view.proxy_model.sticky, {"a.mp4": ACK_FULL})
 
@@ -1192,7 +1192,7 @@ class ControllerTests(_ControllerCase):
         other, report = self._two_eval_report()
         self.report = report
         controller = self.make_controller()
-        controller._results = {"a.mp4": _result()}
+        controller._result_state.results = {"a.mp4": _result()}
         self.view.selected = [other]
         capability = FfmpegCapability(
             executable="ffmpeg", version_text="", version=None, filters=frozenset({"libvmaf"}), usable=True
@@ -1202,7 +1202,7 @@ class ControllerTests(_ControllerCase):
         ), mock.patch("src.gui.controllers.frame_analysis_controller.FrameAnalysisWorker", _FakeWorker):
             controller.analyze_selected()
         controller._on_completed(FrameAnalysisFinished({"b.mp4": _result()}, cancelled=True))
-        self.assertEqual(set(controller._results), {"a.mp4", "b.mp4"})
+        self.assertEqual(set(controller._result_state.results), {"a.mp4", "b.mp4"})
         self.assertEqual(set(self.view.table_model.results), {"a.mp4", "b.mp4"})
         self.assertEqual(self.reevaluated, 1)
         self.assertEqual(self.notifications[-1], "작업이 중단되었습니다.")
@@ -1247,7 +1247,7 @@ class ControllerTests(_ControllerCase):
         controller.reload_cached()
         self.assertEqual(worker.cancelled, 1)
         controller._on_completed(FrameAnalysisFinished({"a.mp4": _result()}))
-        self.assertEqual(controller._results, {})
+        self.assertEqual(controller._result_state.results, {})
         self.assertEqual(self.view.table_model.results, {})
         self.assertEqual(self.reevaluated, 0)
         self.assertEqual(self.notifications, [])
@@ -1548,7 +1548,7 @@ class AttachTests(_ControllerCase):
             {"apply_candidates", "toggle_vr", "toggle_crop_exclusion", "set_manual_active_frame"},
         )
         self.view.hidden = {19, 20}
-        controller._results = {"a.mp4": _result()}
+        controller._result_state.results = {"a.mp4": _result()}
         controller._apply_results()
         self.assertFalse(self.view.hidden)
         self.assertEqual(window.preset_syncs, 1)

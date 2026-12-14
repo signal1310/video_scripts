@@ -55,9 +55,8 @@ from src.gui.controllers.frame_progress_buffer import (
     SubstageTracker,
     frame_analysis_stage_text,
 )
-from src.gui.controllers.frame_review_flags import (
-    ACK_FULL,
-    ReviewFlags,
+from src.gui.controllers.frame_result_state import (
+    FrameResultState,
     acknowledgement_kind,
 )
 from src.gui.controllers.manual_target_controller import ManualTargetController
@@ -71,6 +70,7 @@ from src.gui.frame_analysis_skip import (
 from src.gui.menus.menu_bar import MainMenuController
 from src.gui.table.column_history import ColumnHistoryRecorder
 from src.gui.table.frame_analysis_columns import (
+    ACK_FULL,
     ACTIVE_FRAME_COLUMN,
     DOWNSCALE_CANDIDATE_COLUMN,
     result_summary_text,
@@ -82,6 +82,7 @@ from src.gui.widgets.footer_bar import FooterBar
 from src.gui.widgets.header_bar import HeaderBar, SplitAnalyzeButton
 from src.service.analysis_store import open_default_store
 from src.service.frame_analysis.frame_analysis_service import (
+    CropReviewStatus,
     FrameAnalysisRequest,
     FrameAnalysisService,
     crop_review_status,
@@ -132,10 +133,6 @@ class FrameAnalysisController:
         self._store = store
         self._worker: FrameAnalysisWorker | None = None
         self._requests: list[FrameAnalysisRequest] = []
-        self._results: dict[str, FrameAnalysisResult] = {}
-        # - 여백 확인 표시를 셀 때 쓰는 리포트 전체 요청. 파일 식별 값 조회(os.stat)를 묶음 주기마다 되풀이하지 않도록 보관
-        self._report_requests: list[FrameAnalysisRequest] = []
-        self._shown_roots: set[tuple[str, bool]] = set()
         self._start_root: str = ""
         self._crop_scan: bool = False
         # - 방금 시작한 실행이 건너뛴 영상의 사유별 개수. 완료 상태 줄에 함께 알리는 데 씀
@@ -158,12 +155,15 @@ class FrameAnalysisController:
         # - 캐시 적재는 워커 스레드가 맡고, 적재를 기다리던 분석 시작은 (대상, 감지 전용, 강제)로 보관
         self._cache = FrameCacheLoader(store)
         self._pending_start: tuple[list[VideoEvaluation], bool, bool] | None = None
-        # - 적재한 리포트 전체 요청의 작업 폴더. 다른 폴더의 요청을 실행 시작에 재사용하지 않으려고 기억
-        self._report_root: str = ""
-        # - 마지막으로 계산한 여백 확인 필요와 구간별 여백 차이 표시. 결과를 적용할 때마다 다시 조회하지 않도록 보관
-        self._flags = ReviewFlags()
-        # - 마지막으로 표에 넘긴 표시 집합. 같은 값을 다시 넘겨 표를 헛되이 다시 그리지 않도록 비교
-        self._applied_flags: tuple[frozenset[str], frozenset[str]] | None = None
+        # - 표에 표시하는 결과와 여백 확인 표시의 소유자. 화면 반영 콜백만 받아 씀
+        self._result_state = FrameResultState(
+            model=host.table_view.table_model,
+            add_sticky=host.table_view.proxy_model.add_sticky,
+            show_columns=host.show_columns,
+            report_provider=host.report_provider,
+            config_provider=host.config_provider,
+            statuses_provider=self._review_statuses,
+        )
         self._shut_down: bool = False
         host.table_view.selection_changed.connect(lambda _count: self.refresh_actions())
         host.table_view.table_model.modelReset.connect(self.reload_cached)
@@ -195,7 +195,9 @@ class FrameAnalysisController:
         else:
             # - 진행 중인 적재가 있으면 그 폴더, 없으면 마지막으로 적용한 폴더를 기준으로 봄
             active_root = (
-                self._cache.root_dir if self._cache.pending else self._report_root
+                self._cache.root_dir
+                if self._cache.pending
+                else self._result_state.report_root
             )
             if active_root and active_root != report.root_dir:
                 # - 폴더가 바뀌면 이전 폴더의 캐시 결과와 지정을 먼저 지워 새 행에 섞이지 않게 함
@@ -229,14 +231,7 @@ class FrameAnalysisController:
     def _clear_cached_state(self) -> None:
         """표에 반영했던 캐시 결과와 영상별 지정을 지움(칩 개수는 표 반영 뒤의 갱신에 맡김)"""
         self._requests = []
-        self._report_requests = []
-        self._report_root = ""
-        self._results = {}
-        self._flags.clear()
-        self._applied_flags = None
-        self._host.table_view.table_model.apply_frame_snapshot(
-            {}, manual_vr=(), crop_excluded=(), manual_frames={}
-        )
+        self._result_state.clear()
 
     def _apply_snapshot(self, snapshot: FrameCacheSnapshot | None) -> None:
         """워커 스레드가 읽은 캐시 결과와 영상별 지정을 표에 한 번에 반영. 적재 실패면 기다리던 시작만 잇게 함
@@ -249,19 +244,9 @@ class FrameAnalysisController:
             return
         if report is None or report.root_dir != snapshot.root_dir:
             return
-        self._report_requests = snapshot.requests
-        self._report_root = snapshot.root_dir
-        self._requests = list(snapshot.requests)
-        self._results = snapshot.results
-        self._flags.set(snapshot.review_flagged, snapshot.vary_flagged)
-        # - 표시 집합은 아래 `_apply_review_flags`가 한 번만 넘기도록 여기서는 넣지 않음
-        self._host.table_view.table_model.apply_frame_snapshot(
-            snapshot.results,
-            manual_vr=snapshot.manual_vr,
-            crop_excluded=snapshot.crop_excluded,
-            manual_frames=snapshot.manual_frames,
-        )
-        self._apply_review_flags()
+        # - 전체 요청과 실행 목록이 같은 목록을 공유하지 않도록 사본을 받아 둠
+        self._requests = self._result_state.apply_snapshot(snapshot)
+        self._sync_flag_chips()
         self.refresh_actions()
         self._resume_pending_start()
 
@@ -284,7 +269,7 @@ class FrameAnalysisController:
             evals,
             crop_only=crop_only,
             force=force,
-            requests=self._report_requests,
+            requests=self._result_state.report_requests,
         )
         if self._worker is None:
             # - 시작하지 못한 경우(대상 없음, FFmpeg 불가) 준비 중으로 잠갔던 메뉴를 풀어 둠
@@ -403,8 +388,8 @@ class FrameAnalysisController:
                 filename=ev.video.filename,
                 manual_vr=protected,
             )
-            self._results.pop(ev.video.filename, None)
-        self._host.table_view.table_model.apply_frame_snapshot(
+            self._result_state.remove(ev.video.filename)
+        self._result_state.apply_designations(
             manual_vr=load_manual_vr_names(self._store, report.evaluations, report.root_dir)
         )
         self._refresh_review_flags()
@@ -425,20 +410,17 @@ class FrameAnalysisController:
         if report is None or not evals:
             return
         # - 전체 화면 유지로 확인해 고정한 행은 제외를 끄면 다시 표시 대상이 되므로 고정을 풂
+        names = (ev.video.filename for ev in evals)
         if excluded:
-            pinned = self._flags.pinned(
-                (ev.video.filename for ev in evals), kind=ACK_FULL
-            )
+            pinned = self._result_state.pinned_names(names, kind=ACK_FULL)
         else:
             pinned = {}
-            self._host.table_view.proxy_model.discard_sticky(
-                (ev.video.filename for ev in evals), kind=ACK_FULL
-            )
+            self._host.table_view.proxy_model.discard_sticky(names, kind=ACK_FULL)
         for ev in evals:
             path = resolve_source_filepath(report.root_dir, ev.video.filename)
             self._store.set_crop_exclusion(path, excluded)
-        self._pin_acknowledged(pinned)
-        self._host.table_view.table_model.apply_frame_snapshot(
+        self._result_state.pin_acknowledged(pinned)
+        self._result_state.apply_designations(
             crop_excluded=load_crop_exclusion_names(
                 self._store, report.evaluations, report.root_dir
             )
@@ -466,7 +448,9 @@ class FrameAnalysisController:
         if report is None or not evals:
             return
         kind = acknowledgement_kind(frame)
-        pinned = self._flags.pinned((ev.video.filename for ev in evals), kind=kind)
+        pinned = self._result_state.pinned_names(
+            (ev.video.filename for ev in evals), kind=kind
+        )
         for ev in evals:
             path = resolve_source_filepath(report.root_dir, ev.video.filename)
             self._acknowledge_review(path, ev.video.filename)
@@ -476,8 +460,8 @@ class FrameAnalysisController:
                 frame_width=ev.video.width,
                 frame_height=ev.video.height,
             )
-        self._pin_acknowledged(pinned)
-        self._host.table_view.table_model.apply_frame_snapshot(
+        self._result_state.pin_acknowledged(pinned)
+        self._result_state.apply_designations(
             manual_frames=load_manual_frame_names(
                 self._store, report.evaluations, report.root_dir
             )
@@ -544,7 +528,11 @@ class FrameAnalysisController:
             self.refresh_actions()
             return
         # - 같은 폴더를 이미 적재했으면 그 요청의 파일 지문을 그대로 써 화면 스레드에서 파일을 다시 읽지 않음
-        loaded = self._report_requests if report.root_dir == self._report_root else None
+        loaded = (
+            self._result_state.report_requests
+            if report.root_dir == self._result_state.report_root
+            else None
+        )
         self._begin(evals, crop_only=crop_only, force=force, requests=loaded)
 
     def _begin(
@@ -648,7 +636,11 @@ class FrameAnalysisController:
     ) -> list[FrameAnalysisRequest]:
         """실행 대상의 요청 목록. 같은 폴더를 미리 적재했으면 그 요청의 지문을 재사용"""
         overrides = self._store.load_vr_overrides(source_paths(targets, root_dir))
-        cached = list(loaded) if loaded is not None and root_dir == self._report_root else []
+        cached = (
+            list(loaded)
+            if loaded is not None and root_dir == self._result_state.report_root
+            else []
+        )
         return build_requests(
             targets,
             root_dir,
@@ -707,7 +699,7 @@ class FrameAnalysisController:
             return
         self._flush_timer.stop()
         self._pending_results = {}
-        self._host.table_view.table_model.update_frame_analysis_results(pending)
+        self._result_state.show_partial(pending)
         if log:
             self._log_result_lines(pending)
 
@@ -793,9 +785,7 @@ class FrameAnalysisController:
                 else f"화질 분석 중 오류가 발생했습니다: {finished.error}"
             )
         else:
-            merged = dict(self._results)
-            merged.update(finished.results)
-            self._results = merged
+            self._result_state.merge_finished(finished.results)
             # - 새로 측정한 영상이 여백 확인 대상일 수 있으므로 표시를 다시 계산한 뒤 반영
             self._refresh_review_flags()
             self._apply_results(crop_only=crop_only)
@@ -820,7 +810,7 @@ class FrameAnalysisController:
         - 자동 감지 영역이 여백 확인 대상일 때만 남겨, 다시 분석해 같은 영역이 나오면 경고가 뜨지 않게 함
         - 자동 감지로 되돌리기와 전체 화면 유지도 같은 호출로 확인 처리됨
         """
-        result = self._results.get(filename)
+        result = self._result_state.result(filename)
         if result is None:
             return
         status = crop_review_status(
@@ -831,61 +821,31 @@ class FrameAnalysisController:
         if status.flagged:
             self._store.set_crop_review_acknowledged(path, result.active_region)
 
-    def _pin_acknowledged(self, kinds: dict[str, str]) -> None:
-        """칩 필터가 켜져 있으면 확인한 행을 확인 방법과 함께 표에 고정
+    def _review_statuses(
+        self, requests: list[FrameAnalysisRequest], config: ClassifierConfig
+    ) -> Mapping[str, CropReviewStatus]:
+        """적재한 요청의 내용 지문으로 여백 확인 필요와 구간별 여백 차이를 조회"""
+        return frame_cache_service(self._store, config).crop_review_statuses(
+            requests,
+            crop_enabled=config.encode.crop_black_bars,
+        )
 
-        - 칩이 모두 꺼져 있으면 고정하지 않아 확인한 행이 바로 표에서 빠짐
-        """
-        if not kinds:
-            return
-        self._host.table_view.proxy_model.add_sticky(kinds)
-
-    def _apply_review_flags(self) -> None:
-        """여백 확인 필요, 구간별 여백 차이 표시 집합과 필터 칩 개수를 마지막으로 계산한 값으로 반영
-
-        - 표는 같은 집합이면 신호를 내지 않으므로 반복 적용이 다시 그리기를 일으키지 않음
-        """
-        model = self._host.table_view.table_model
-        current = (self._flags.review, self._flags.vary)
-        if current != self._applied_flags:
-            # - 표시 집합이 그대로면 표에 다시 넘기지 않아 같은 행 구간을 두 번 그리지 않음
-            self._applied_flags = current
-            model.apply_frame_snapshot(review_flagged=current[0], vary_flagged=current[1])
-        self._host.filter_bar.set_review_flagged_count(len(self._flags.review))
-        self._host.filter_bar.set_vary_flagged_count(len(self._flags.vary))
+    def _sync_flag_chips(self) -> None:
+        """필터 칩의 여백 확인 필요, 구간별 여백 차이 개수를 지금 표시 집합으로 맞춤"""
+        flags = self._result_state.flags
+        self._host.filter_bar.set_review_flagged_count(len(flags.review))
+        self._host.filter_bar.set_vary_flagged_count(len(flags.vary))
 
     def _refresh_review_flags(self) -> None:
-        """여백 확인 필요와 구간별 여백 차이 표시를 지금 캐시와 설정으로 다시 계산
-
-        - 적재한 요청의 내용 지문을 그대로 써 캐시 조회만 하고 파일을 다시 읽지 않음
-        - 실행 대상이 일부만 분석돼도 표의 나머지 영상 표시가 사라지지 않도록 적재한 리포트 전체를 기준으로 셈
-        - 확인 처리로 풀린 표시는 두 집합에서 함께 빠져 두 칩 개수가 같은 시점에 줄어듦
-        """
-        report = self._host.report_provider()
-        config = self._host.config_provider()
-        if report is None or not self._report_requests or report.root_dir != self._report_root:
-            self._flags.clear()
-        else:
-            statuses = frame_cache_service(self._store, config).crop_review_statuses(
-                self._report_requests,
-                crop_enabled=config.encode.crop_black_bars,
-            )
-            self._flags.replace(statuses)
-        self._apply_review_flags()
+        """여백 확인 필요와 구간별 여백 차이 표시를 지금 캐시와 설정으로 다시 계산하고 표에 반영"""
+        self._result_state.refresh_review_flags()
+        self._sync_flag_chips()
 
     def _apply_results(self, *, show_columns: bool = True, crop_only: bool = False) -> None:
-        self._host.table_view.table_model.set_frame_analysis_results(self._results)
-        self._apply_review_flags()
+        self._result_state.apply_results()
+        self._sync_flag_chips()
         if show_columns:
-            self._maybe_show_columns(crop_only)
-
-    def _maybe_show_columns(self, crop_only: bool) -> None:
-        report = self._host.report_provider()
-        key = ("" if report is None else report.root_dir, crop_only)
-        if not self._results or report is None or key in self._shown_roots:
-            return
-        self._shown_roots.add(key)
-        self._host.show_columns(crop_only)
+            self._result_state.maybe_show_columns(crop_only)
 
 
 class FrameAnalysisWindow(Protocol):

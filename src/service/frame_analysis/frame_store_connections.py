@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sqlite3
 import threading
@@ -55,16 +56,45 @@ class FrameStoreConnections:
         return self._connections
 
     def run(self, action: Callable[[sqlite3.Connection], _T]) -> _T:
-        """스레드 연결로 작업하고, 잠금이나 사용 중 오류면 지수 간격으로 재시도"""
+        """스레드 연결로 작업하고, 잠금이나 사용 중 오류면 지수 간격으로 재시도
+
+        - 작업이 트랜잭션을 남긴 채 끝나면(정상 반환, 예외, 재시도 전) 그 연결을 등록에서 빼고 닫아
+          다음 시도가 중첩 BEGIN 없이 깨끗한 연결을 얻음
+        """
         attempt = 0
         while True:
+            conn = self.connection()
             try:
-                return action(self.connection())
+                result = action(conn)
             except sqlite3.OperationalError as error:
                 if not is_locked_error(error) or attempt + 1 >= WRITE_RETRY_ATTEMPTS:
+                    self._discard_dirty(conn)
                     raise
+                self._discard_dirty(conn)
                 self._sleep(WRITE_RETRY_BASE_SEC * (2**attempt))
                 attempt += 1
+                continue
+            except BaseException:
+                self._discard_dirty(conn)
+                raise
+            self._discard_dirty(conn)
+            return result
+
+    def _discard_dirty(self, conn: sqlite3.Connection) -> None:
+        """트랜잭션에 남은 연결을 등록에서 빼고 닫음
+
+        - COMMIT과 ROLLBACK이 함께 실패하면 연결이 트랜잭션에 남아 다음 BEGIN이 중첩으로 실패하므로,
+          남은 연결은 닫아 다음 호출이 새로 엶
+        """
+        if not conn.in_transaction:
+            return
+        with self._lock:
+            for ident, existing in list(self._connections.items()):
+                if existing is conn:
+                    del self._connections[ident]
+                    break
+        with contextlib.suppress(sqlite3.Error):
+            conn.close()
 
     def connection(self) -> sqlite3.Connection:
         """지금 스레드의 연결을 반환하고, 처음이면 열어 표 구성을 마침"""

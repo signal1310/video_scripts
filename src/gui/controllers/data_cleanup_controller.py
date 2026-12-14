@@ -276,12 +276,6 @@ class DataCleanupController:
         """화면과 설정 항목의 미리보기. 기본값과 다른 항목만 1건으로 셈(화면 스레드에서만 호출)"""
         return self.ui_resets.previews()
 
-    def build_preview(self, scope: CleanupScope) -> dict[CleanupItemKey, CleanupItemPreview]:
-        """범위의 항목별 미리보기. 화면과 설정 항목은 기본값과 다른 항목만 1건으로 셈"""
-        previews = self._storage.preview(scope, self._root_spec())
-        previews.update(self.ui_previews())
-        return previews
-
     def execute_cleanup(self, scope: CleanupScope, selected_keys: Sequence[CleanupItemKey]) -> str:
         """선택한 저장 데이터를 지우고 화면과 설정 항목을 기본값으로 되돌린 뒤 결과 문구 반환
 

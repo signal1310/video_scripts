@@ -890,7 +890,8 @@ class PreviewTest(_IsolatedCleanupCase):
     def test_storage_and_ui_items_are_all_present(self) -> None:
         """저장 데이터와 화면, 설정 항목이 모두 미리보기에 들어가고 동명 파일을 루트별로 세는지 검증"""
         self.seed_records()
-        previews = self.controller.build_preview("all")
+        previews = dict(self.controller.storage_preview_fn(self.root_a)("all"))
+        previews.update(self.controller.ui_previews())
         self.assertEqual(set(previews), set(ALL_CLEANUP_ITEM_KEYS))
         self.assertEqual(previews["part_files"].count, 2)
         self.assertEqual(previews["probe_cache"].count, 2)
@@ -899,7 +900,7 @@ class PreviewTest(_IsolatedCleanupCase):
     def test_ui_items_count_changed_state(self) -> None:
         """기본값과 다른 화면, 설정 항목은 1건으로 세는지 검증"""
         self.window._session.state.ui.shortcuts = {"file.open_dir": "Ctrl+Q"}
-        previews = self.controller.build_preview("current")
+        previews = self.controller.ui_previews()
         self.assertEqual(previews["shortcuts_settings"].count, 1)
 
     def test_storage_preview_fn_uses_captured_root_without_reading_widgets(self) -> None:
@@ -918,7 +919,7 @@ class PreviewTest(_IsolatedCleanupCase):
         """작업 폴더가 없으면 현재 범위 저장 데이터를 빈 미리보기로 두고 기록을 건드리지 않는지 검증"""
         self.seed_records()
         self.window.header_bar.path_edit._text = ""
-        previews = self.controller.build_preview("current")
+        previews = self.controller.storage_preview_fn("")("current")
         for key in STORAGE_CLEANUP_ITEM_KEYS:
             self.assertEqual(previews[key].count, 0)
             self.assertFalse(previews[key].available)

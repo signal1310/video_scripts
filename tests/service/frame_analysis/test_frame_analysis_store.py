@@ -93,6 +93,25 @@ class _InjectedFailureConnection:
         return getattr(self._conn, name)
 
 
+class _CommitAndRollbackFailureConnection:
+    """COMMIT과 ROLLBACK이 모두 실패해 트랜잭션을 남기는 연결 대역"""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    @property
+    def in_transaction(self) -> bool:
+        return self._conn.in_transaction
+
+    def execute(self, sql: str, parameters: Any = ()) -> sqlite3.Cursor:
+        if sql in ("COMMIT", "ROLLBACK"):
+            raise sqlite3.OperationalError("트랜잭션 정리 실패")
+        return self._conn.execute(sql, parameters)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._conn, name)
+
+
 class _StoreTestCase(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -114,6 +133,12 @@ class _StoreTestCase(unittest.TestCase):
         proxy = _InjectedFailureConnection(real, fail_prefix=prefix, occurrence=occurrence, message=message)
         self.store._connections.connections[threading.get_ident()] = cast("sqlite3.Connection", proxy)
         return proxy
+
+    def _install_transaction_cleanup_failure(self) -> None:
+        """저장소가 다음부터 재사용하는 연결을 COMMIT과 ROLLBACK이 모두 실패하는 대역으로 교체"""
+        real = self.store._connections.connection()
+        proxy = _CommitAndRollbackFailureConnection(real)
+        self.store._connections.connections[threading.get_ident()] = cast("sqlite3.Connection", proxy)
 
     def _rows(self, sql: str, parameters: Sequence[object] = ()) -> list[tuple[object, ...]]:
         conn = sqlite3.connect(self.db_path)
@@ -1574,36 +1599,63 @@ class TestFrameStoreWriteAtomicity(_StoreTestCase):
         os.rename(clip, moved)
         return clip, moved
 
-    def _table_paths(self) -> set[str]:
-        return (
-            self._paths(FRAME_ANALYSIS_VR_TABLE)
-            | self._paths(FRAME_ANALYSIS_CROP_TABLE)
-            | self._paths(FRAME_ANALYSIS_MANUAL_FRAME_TABLE)
-        )
+    def _table_rows(self) -> dict[str, set[str]]:
+        """지정 표 세 개의 경로 집합을 표별로 따로 반환"""
+        return {
+            FRAME_ANALYSIS_VR_TABLE: self._paths(FRAME_ANALYSIS_VR_TABLE),
+            FRAME_ANALYSIS_CROP_TABLE: self._paths(FRAME_ANALYSIS_CROP_TABLE),
+            FRAME_ANALYSIS_MANUAL_FRAME_TABLE: self._paths(FRAME_ANALYSIS_MANUAL_FRAME_TABLE),
+        }
 
     def test_failed_move_sync_on_second_table_keeps_all_previous_rows(self) -> None:
         """이동 동기화가 두 번째 표에서 실패하면 먼저 옮긴 표까지 모두 이전 경로로 되돌림"""
         clip, moved = self._seed_moved_designations()
+        before = {
+            FRAME_ANALYSIS_VR_TABLE: {clip},
+            FRAME_ANALYSIS_CROP_TABLE: {clip},
+            FRAME_ANALYSIS_MANUAL_FRAME_TABLE: {clip},
+        }
+        self.assertEqual(self._table_rows(), before)
         self._install_failure(prefix=f"INSERT OR REPLACE INTO {FRAME_ANALYSIS_CROP_TABLE}")
 
         with self.assertRaises(sqlite3.OperationalError):
             self.store.sync_designations({moved: self._identity(moved)})
-        self.assertEqual(self._table_paths(), {clip})
+        self.assertEqual(self._table_rows(), before)
 
         self.store.sync_designations({moved: self._identity(moved)})
-        self.assertEqual(self._table_paths(), {moved})
+        self.assertEqual(
+            self._table_rows(),
+            {
+                FRAME_ANALYSIS_VR_TABLE: {moved},
+                FRAME_ANALYSIS_CROP_TABLE: {moved},
+                FRAME_ANALYSIS_MANUAL_FRAME_TABLE: {moved},
+            },
+        )
 
     def test_failed_move_sync_commit_keeps_all_previous_rows(self) -> None:
         """이동 동기화의 COMMIT만 실패해도 모든 표가 이전 경로에 남음"""
         clip, moved = self._seed_moved_designations()
+        before = {
+            FRAME_ANALYSIS_VR_TABLE: {clip},
+            FRAME_ANALYSIS_CROP_TABLE: {clip},
+            FRAME_ANALYSIS_MANUAL_FRAME_TABLE: {clip},
+        }
+        self.assertEqual(self._table_rows(), before)
         self._install_failure(prefix="COMMIT")
 
         with self.assertRaises(sqlite3.OperationalError):
             self.store.sync_designations({moved: self._identity(moved)})
-        self.assertEqual(self._table_paths(), {clip})
+        self.assertEqual(self._table_rows(), before)
 
         self.store.sync_designations({moved: self._identity(moved)})
-        self.assertEqual(self._table_paths(), {moved})
+        self.assertEqual(
+            self._table_rows(),
+            {
+                FRAME_ANALYSIS_VR_TABLE: {moved},
+                FRAME_ANALYSIS_CROP_TABLE: {moved},
+                FRAME_ANALYSIS_MANUAL_FRAME_TABLE: {moved},
+            },
+        )
 
     def test_lock_retry_writes_each_row_once(self) -> None:
         """COMMIT이 잠금으로 실패해 재시도해도 저장과 이동이 행을 중복시키지 않음"""
@@ -1649,6 +1701,34 @@ class TestFrameStoreWriteAtomicity(_StoreTestCase):
         with self.assertLogs("src.service.frame_analysis.frame_record_repository", level="WARNING"):
             self.assertEqual(self.store.resolve_content_keys([(key, clip)]), {key: expected})
         self.assertEqual(self._rows(f"SELECT fingerprint FROM {FRAME_ANALYSIS_LEGACY_TABLE}"), [(None,)])
+
+    def test_save_discards_connection_when_commit_and_rollback_fail(self) -> None:
+        """저장의 COMMIT과 ROLLBACK이 함께 실패하면 남은 연결을 버리고 다음 저장은 새 연결로 성공"""
+        clip = self._clip()
+        record = self._record_for(clip)
+        self._install_transaction_cleanup_failure()
+
+        with self.assertRaises(sqlite3.OperationalError):
+            self.store.save(record)
+        self.assertNotIn(threading.get_ident(), self.store._connections.connections)
+
+        self.store.save(record)
+        self.assertEqual(self._rows(f"SELECT COUNT(*) FROM {FRAME_ANALYSIS_TABLE}"), [(1,)])
+
+    def test_promotion_discards_connection_when_commit_and_rollback_fail(self) -> None:
+        """승격의 COMMIT과 ROLLBACK이 함께 실패해도 찾은 지문을 돌려주고 남은 연결을 버림"""
+        clip = self._clip()
+        stat = os.stat(clip)
+        key = (os.path.basename(clip), stat.st_size, stat.st_mtime_ns)
+        expected = compute_fingerprint(clip, stat.st_size)
+        self._insert_legacy_row(filename=key[0], size=key[1], mtime=key[2])
+        self._install_transaction_cleanup_failure()
+
+        with self.assertLogs("src.service.frame_analysis.frame_record_repository", level="WARNING"):
+            self.assertEqual(self.store.resolve_content_keys([(key, clip)]), {key: expected})
+        self.assertNotIn(threading.get_ident(), self.store._connections.connections)
+
+        self.assertEqual(self.store.resolve_content_keys([(key, clip)]), {key: expected})
 
     def test_lock_retry_uses_five_attempts_and_doubling_waits(self) -> None:
         """잠금 오류가 계속되면 정해진 횟수와 간격으로만 재시도하고 그대로 올리는지 검증"""

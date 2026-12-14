@@ -113,6 +113,35 @@ class TestFrameAnalysisSchema(_SchemaTestCase):
         loaded = store.load_many([(100, fingerprint)])
         self.assertEqual(loaded[(100, fingerprint)].filename, "clip.mp4")
 
+    def test_reopening_a_legacy_database_twice_keeps_the_same_rows(self) -> None:
+        """옛 파일명 키 행이 남은 DB를 두 번 다시 열어도 옛 행과 행 수가 그대로인지 검증"""
+        self._write_legacy_row(filename="clip.mp4", size=100, mtime=1)
+        snapshots: list[tuple[int, list[tuple[object, ...]], list[tuple[object, ...]]]] = []
+        for _ in range(2):
+            store = FrameAnalysisStore(self.db_path)
+            try:
+                count = store.count()
+                conn = sqlite3.connect(self.db_path)
+                try:
+                    schema = [
+                        tuple(row)
+                        for row in conn.execute(
+                            "SELECT type, name, sql FROM sqlite_master"
+                            " WHERE name LIKE 'frame_analysis%' ORDER BY name"
+                        ).fetchall()
+                    ]
+                    rows = conn.execute(
+                        f"SELECT filename, filesize_bytes, mtime_ns FROM {FRAME_ANALYSIS_LEGACY_TABLE}"
+                    ).fetchall()
+                finally:
+                    conn.close()
+            finally:
+                store.close()
+            snapshots.append((count, [tuple(row) for row in rows], schema))
+        self.assertEqual(snapshots[0], snapshots[1])
+        self.assertEqual(snapshots[0][0], 1)
+        self.assertEqual(snapshots[0][1], [("clip.mp4", 100, 1)])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,6 +4,7 @@ import logging
 import os
 import sqlite3
 import tempfile
+import threading
 import time
 import unittest
 from typing import Any
@@ -792,6 +793,80 @@ class TestSchemaShapeCheck(_StoreTestCase):
             conn.close()
         self.assertEqual(pk, list(store_mod.LOCATION_KEY_COLUMN_NAMES))
         self.assertEqual(rows, [("videos/a.mp4",)])
+
+
+class TestStoreLifecycle(_StoreTestCase):
+    """생성 시 디스크를 건드리지 않고, 닫은 뒤 다시 열며, 캐시 비우기가 작업 기록을 지우지 않는지 검증"""
+
+    def test_constructor_does_not_create_the_database_file(self) -> None:
+        self.assertFalse(os.path.exists(self.db_path))
+        self.assertEqual(self.store.db_path, self.db_path)
+        self.assertEqual(self.store.count(), 0)
+        self.assertTrue(os.path.exists(self.db_path))
+
+    def test_close_then_reopen_keeps_rows_and_works_again(self) -> None:
+        self.store.apply((), [_entry("clip.mp4")])
+        self.store.close()
+        self.store.close()
+        self.assertEqual([entry.filename for entry in self.store.fetch_by_names(["clip.mp4"])], ["clip.mp4"])
+
+    def test_clear_keeps_manual_targets_and_table_selections(self) -> None:
+        roots = tempfile.TemporaryDirectory()
+        self.addCleanup(roots.cleanup)
+        root = os.path.join(roots.name, "root_dir_a")
+        key = normalize_root_key(root)
+        self.store.write_manual_targets({key: {"clip.mp4": "720p"}})
+        self.store.write_table_selection(key, ["clip.mp4"])
+        self.store.apply((), [_entry("clip.mp4")])
+        self.assertEqual(self.store.clear(), 1)
+        self.assertEqual(self.store.read_manual_targets({}), {key: {"clip.mp4": "720p"}})
+        self.assertEqual(self.store.read_table_selection(key), {"clip.mp4"})
+
+    def test_same_key_in_two_roots_with_different_content_keeps_both(self) -> None:
+        """이름, 크기, 수정 시각이 같은 키가 두 작업 폴더에 다른 내용으로 있어도 각자 남는지 검증"""
+        roots = tempfile.TemporaryDirectory()
+        self.addCleanup(roots.cleanup)
+        root_a = os.path.join(roots.name, "root_dir_a")
+        root_b = os.path.join(roots.name, "root_dir_b")
+        self.store.apply((), [_entry("clip.mp4", size=100, mtime=1, fp="a" * 32)], root_a)
+        self.store.apply((), [_entry("clip.mp4", size=100, mtime=1, fp="b" * 32)], root_b)
+        self.assertEqual(self.store.count(), 2)
+        self.assertEqual(
+            sorted((hit.fingerprint, hit.root_scope) for hit in self.store.fetch_by_names(["clip.mp4"])),
+            [("a" * 32, store_mod.root_scope_key(root_a)), ("b" * 32, store_mod.root_scope_key(root_b))],
+        )
+        self.assertEqual(self.store.clear_for_roots([root_a]), 1)
+        self.assertEqual(
+            [(hit.fingerprint, hit.root_scope) for hit in self.store.fetch_by_names(["clip.mp4"])],
+            [("b" * 32, store_mod.root_scope_key(root_b))],
+        )
+
+
+class TestStoreThreads(_StoreTestCase):
+    """두 스레드가 같은 저장소를 써도 연결 하나를 잠금 아래 함께 쓰는지 검증"""
+
+    def test_two_threads_share_one_connection(self) -> None:
+        barrier = threading.Barrier(2)
+        errors: list[BaseException] = []
+
+        def _write(name: str) -> None:
+            try:
+                barrier.wait()
+                self.store.apply((), [_entry(name)])
+                self.assertEqual([entry.filename for entry in self.store.fetch_by_names([name])], [name])
+            except BaseException as error:
+                errors.append(error)
+
+        threads = [threading.Thread(target=_write, args=(name,)) for name in ("a.mp4", "b.mp4")]
+        with patch.object(store_mod.sqlite3, "connect", wraps=sqlite3.connect) as connect:
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=30)
+        self.assertFalse(any(thread.is_alive() for thread in threads))
+        self.assertEqual(errors, [])
+        self.assertEqual(connect.call_count, 1)
+        self.assertEqual(sorted(entry.filename for entry in self.store.fetch_by_sizes([100])), ["a.mp4", "b.mp4"])
 
 
 if __name__ == "__main__":

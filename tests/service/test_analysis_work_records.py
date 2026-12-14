@@ -62,6 +62,12 @@ class TestManualTargets(_ConnTestCase):
         self.assertEqual(records.clear_manual_targets(self.conn, [self.root_a]), 0)
         self.assertEqual(records.count_manual_targets(self.conn), 1)
 
+    def test_clearing_named_files_keeps_the_other_targets(self) -> None:
+        """인코딩 완료 후 파일명을 지정해 지울 때 같은 폴더의 다른 지정은 남는지 검증"""
+        records.write_manual_targets(self.conn, {self.key_a: {"a.mp4": "720p", "b.mp4": "1080p"}})
+        self.assertEqual(records.clear_manual_targets(self.conn, [self.root_a], ["a.mp4"]), 1)
+        self.assertEqual(records.read_manual_targets(self.conn, {}), {self.key_a: {"b.mp4": "1080p"}})
+
     def test_read_does_not_wait_for_another_writer_when_the_table_exists(self) -> None:
         """다른 연결이 쓰기 잠금을 잡고 있어도 표가 있으면 기다리지 않고 저장된 행을 읽는지 검증"""
         records.write_manual_targets(self.conn, {self.key_a: {"a.mp4": "720p"}})
@@ -336,6 +342,21 @@ class TestTableSelections(_ConnTestCase):
         self.assertEqual(records.clear_table_selections(self.conn, [self.root_a]), 1)
         self.assertEqual(records.read_table_selection(self.conn, self.key_b), {"b.mp4"})
         self.assertEqual(records.count_table_selections(self.conn), 1)
+
+    def test_rewriting_the_target_map_keeps_the_other_work_tables(self) -> None:
+        """직접 지정 맵 교체가 크기 조절 방식과 표 선택 기억을 건드리지 않는지 검증"""
+        records.write_manual_targets(self.conn, {self.key_a: {"a.mp4": "720p"}})
+        records.write_manual_targets(
+            self.conn, {self.key_a: {"a.mp4": "lanczos"}}, table=records.SCALE_ALGORITHM_TABLE
+        )
+        records.write_table_selection(self.conn, self.key_a, ["a.mp4"])
+        records.write_manual_targets(self.conn, {self.key_b: {"b.mp4": "720p"}})
+        self.assertEqual(records.read_manual_targets(self.conn, {}), {self.key_b: {"b.mp4": "720p"}})
+        self.assertEqual(
+            records.read_manual_targets(self.conn, {}, table=records.SCALE_ALGORITHM_TABLE),
+            {self.key_a: {"a.mp4": "lanczos"}},
+        )
+        self.assertEqual(records.read_table_selection(self.conn, self.key_a), {"a.mp4"})
 
 
 if __name__ == "__main__":

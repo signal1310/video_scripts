@@ -3,6 +3,7 @@
 import os
 import sqlite3
 import tempfile
+import threading
 import time
 import unittest
 from collections.abc import Mapping, Sequence
@@ -1228,3 +1229,54 @@ class TestFrameStoreScopedCleanupCost(_StoreTestCase):
         self.assertLessEqual(parse.call_count, 2)
         self.assertEqual(isfile.call_count, 0)
         self.assertLessEqual(scandir.call_count, 2)
+
+
+class TestFrameStoreLifecycle(_StoreTestCase):
+    """생성 시 파일을 만들지 않고, 두 스레드가 각자의 연결을 하나씩 재사용하는지 검증"""
+
+    def test_constructor_does_not_create_the_database_file(self) -> None:
+        self.assertFalse(os.path.exists(self.db_path))
+        self.assertEqual(self.store.db_path, self.db_path)
+        self.assertEqual(self.store.count(), 0)
+        self.assertTrue(os.path.exists(self.db_path))
+
+    def test_two_threads_reuse_one_connection_each(self) -> None:
+        """동시에 살아 있는 두 스레드가 각자 연결 하나를 열어 두 번 저장에 재사용하는지 검증"""
+        real_connect = sqlite3.connect
+        first_saved = threading.Event()
+        release_first = threading.Event()
+        errors: list[BaseException] = []
+
+        def _save_first() -> None:
+            try:
+                self.store.save(make_frame_record("a.mp4"))
+                first_saved.set()
+                release_first.wait(timeout=10)
+                self.store.save(make_frame_record("a.mp4"))
+            except BaseException as error:
+                errors.append(error)
+
+        def _save_second() -> None:
+            try:
+                first_saved.wait(timeout=10)
+                self.store.save(make_frame_record("b.mp4"))
+                self.store.save(make_frame_record("b.mp4"))
+                release_first.set()
+            except BaseException as error:
+                errors.append(error)
+
+        with patch(
+            "src.service.frame_analysis.frame_analysis_store.sqlite3.connect",
+            side_effect=real_connect,
+        ) as connect:
+            first = threading.Thread(target=_save_first)
+            second = threading.Thread(target=_save_second)
+            first.start()
+            second.start()
+            first.join(timeout=30)
+            second.join(timeout=30)
+            self.assertEqual(len(self.store._connections), 2)
+        self.assertEqual(errors, [])
+        self.assertFalse(first.is_alive() or second.is_alive())
+        self.assertEqual(connect.call_count, 2)
+        self.assertEqual(self.store.count(), 2)

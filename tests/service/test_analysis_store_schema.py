@@ -6,6 +6,7 @@ import sqlite3
 import tempfile
 import time
 import unittest
+from typing import Any
 
 from src.service.analysis_store_schema import (
     ANALYSIS_TABLE_NAME,
@@ -95,6 +96,40 @@ class TestAnalysisStoreSchema(unittest.TestCase):
         rows = conn.execute(f"PRAGMA table_info({LOCATION_TABLE_NAME})").fetchall()
         self.assertTrue(rows)
 
+    def test_reopening_an_older_database_twice_keeps_the_same_schema_and_rows(self) -> None:
+        """옛 버전으로 남은 DB를 다시 열어도 표 구성, 버전, 위치 행이 두 번째에도 같음"""
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        db_path = os.path.join(tmp, "cache.sqlite3")
+        setup = sqlite3.connect(db_path, isolation_level=None)
+        ensure_schema(setup)
+        setup.execute(
+            f"INSERT INTO {LOCATION_TABLE_NAME} VALUES ('vol:0011', 'videos/a.mp4', 100, 1, 'fp')"
+        )
+        setup.execute("PRAGMA user_version = 0")
+        setup.close()
+
+        def _snapshot() -> tuple[int, list[tuple[Any, ...]], list[tuple[Any, ...]]]:
+            conn = sqlite3.connect(db_path, isolation_level=None)
+            try:
+                ensure_schema(conn)
+                version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+                schema = [
+                    tuple(row)
+                    for row in conn.execute(
+                        "SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name"
+                    ).fetchall()
+                ]
+                rows = [tuple(row) for row in conn.execute(f"SELECT * FROM {LOCATION_TABLE_NAME}").fetchall()]
+            finally:
+                conn.close()
+            return version, schema, rows
+
+        first = _snapshot()
+        second = _snapshot()
+        self.assertEqual(first, second)
+        self.assertEqual(first[0], SCHEMA_VERSION)
+        self.assertEqual(first[2], [("vol:0011", "videos/a.mp4", 100, 1, "fp")])
 
 
 if __name__ == "__main__":

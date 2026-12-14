@@ -32,7 +32,14 @@ from src.gui.widgets.row_group_menu import (
     row_group_button_padding_style,
     set_highlighted_action,
 )
-from tests._gui_helpers import GuiTestCase, wait_until
+from tests._gui_helpers import (
+    GuiTestCase,
+    button_menu,
+    button_menu_action,
+    button_menu_actions,
+    filter_bar_badge,
+    wait_until,
+)
 
 _APP = QApplication.instance() or QApplication([])
 # - PyQt6 스텁이 QTest 정적 메서드를 인스턴스 메서드로 선언해 형식 검사가 실패하므로 호출 가능한 형태로 받음
@@ -443,26 +450,38 @@ class TestRowGroupMenuInFilterBar(GuiTestCase):
     def test_menu_rows_keep_plain_action_text(self) -> None:
         """메뉴 동작 글자가 이름뿐이라 hovered 시그널과 접근성 이름이 개수를 섞지 않는지 검증"""
         bar = self._bar()
+        actions = button_menu_actions(bar.btn_row_group)
         self.assertEqual(
-            [act.text() for act in bar._row_group_menu.actions() if act.text()],
+            [act.text() for act in actions if act.text()],
             ["없음", "폴더", "코덱", "모든 그룹 펼치기", "모든 그룹 접기"],
+        )
+        # - 옵션 세 개와 명령 두 개는 체크 가능 여부로 나뉘고 그 사이에 구분선 하나
+        self.assertEqual(
+            [act.isSeparator() for act in actions],
+            [False, False, False, True, False, False],
+        )
+        self.assertEqual(
+            [act.text() for act in actions if act.isCheckable()], ["없음", "폴더", "코덱"]
+        )
+        self.assertEqual(
+            [act.text() for act in actions if not act.isCheckable() and not act.isSeparator()],
+            ["모든 그룹 펼치기", "모든 그룹 접기"],
         )
 
     def test_hovered_signal_highlights_exactly_one_row(self) -> None:
         """메뉴 hovered 시그널이 그 항목 행만 강조하고 닫으면 지우는지 검증"""
         bar = self._bar()
-        bar._row_group_menu.hovered.emit(bar._row_group_actions["folder"])
-        rows = {key: row_group_action_row(act) for key, act in bar._row_group_actions.items()}
-        assert all(row is not None for row in rows.values())
-        folder_row = rows["folder"]
-        codec_row = rows["column:4"]
-        none_row = rows[""]
+        menu = button_menu(bar.btn_row_group)
+        menu.hovered.emit(button_menu_action(bar.btn_row_group, "폴더"))
+        folder_row = row_group_action_row(button_menu_action(bar.btn_row_group, "폴더"))
+        codec_row = row_group_action_row(button_menu_action(bar.btn_row_group, "코덱"))
+        none_row = row_group_action_row(button_menu_action(bar.btn_row_group, "없음"))
         assert folder_row is not None and codec_row is not None and none_row is not None
         self.assertTrue(folder_row.highlighted)
         self.assertFalse(codec_row.highlighted)
         self.assertFalse(none_row.highlighted)
 
-        bar._row_group_menu.aboutToHide.emit()
+        menu.aboutToHide.emit()
         self.assertFalse(folder_row.highlighted)
 
     def test_keyboard_navigation_highlights_the_active_row(self) -> None:
@@ -470,22 +489,24 @@ class TestRowGroupMenuInFilterBar(GuiTestCase):
         bar = self._bar()
         selected: list[str] = []
         bar.row_group_selected.connect(selected.append)
-        bar._row_group_menu.popup(bar.mapToGlobal(bar.rect().bottomLeft()))
+        menu = button_menu(bar.btn_row_group)
+        self.addCleanup(menu.close)
+        menu.popup(bar.mapToGlobal(bar.rect().bottomLeft()))
         _APP.processEvents()
-        self.assertTrue(wait_until(bar._row_group_menu.isVisible))
+        self.assertTrue(wait_until(menu.isVisible))
 
-        _send_key_click(bar._row_group_menu, Qt.Key.Key_Down)
+        _send_key_click(menu, Qt.Key.Key_Down)
         _APP.processEvents()
-        active = bar._row_group_menu.activeAction()
+        active = menu.activeAction()
         assert active is not None
         row = row_group_action_row(active)
         assert row is not None
         self.assertTrue(row.highlighted)
 
-        geometry = bar._row_group_menu.actionGeometry(active)
-        _send_mouse_click(bar._row_group_menu, Qt.MouseButton.LeftButton, pos=geometry.center())
+        geometry = menu.actionGeometry(active)
+        _send_mouse_click(menu, Qt.MouseButton.LeftButton, pos=geometry.center())
         _APP.processEvents()
-        self.assertFalse(bar._row_group_menu.isVisible())
+        self.assertFalse(menu.isVisible())
         # - 마우스 이동 없이 첫 항목(`없음`)이 선택돼 빈 키가 나가고 메뉴가 닫힘
         self.assertEqual(selected, [""])
 
@@ -499,13 +520,14 @@ class TestRowGroupMenuInFilterBar(GuiTestCase):
     def test_button_badge_is_hidden_without_a_group(self) -> None:
         """그룹을 고르지 않았을 때 그룹 버튼 알약이 숨고 여백도 남지 않는지 검증"""
         bar = self._bar()
-        self.assertTrue(bar._row_group_badge.isHidden())
+        badge = filter_bar_badge(bar.btn_row_group)
+        self.assertTrue(badge.isHidden())
         self.assertEqual(bar.btn_row_group.styleSheet(), "")
         self.assertEqual(bar.btn_row_group.text(), "그룹: 없음")
 
         bar.set_row_group("folder", label="폴더", count=3)
-        self.assertFalse(bar._row_group_badge.isHidden())
-        self.assertEqual(bar._row_group_badge.count, 3)
+        self.assertFalse(badge.isHidden())
+        self.assertEqual(badge.count, 3)
 
     def test_place_badge_keeps_it_inside_the_button(self) -> None:
         """알약 배지가 버튼 오른쪽 캐럿 앞에 놓여 밖으로 나가지 않는지 검증"""

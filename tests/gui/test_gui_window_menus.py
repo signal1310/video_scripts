@@ -26,7 +26,12 @@ from src.gui.table.column_layout_state import COL_INDEX_TO_ID, decode_column_lay
 from src.gui.table.table_model import VideoTableModel
 from src.gui.theme import ThemeManager
 from src.service.cache import DEFAULT_CACHE_REGISTRY, TableCache
-from tests._gui_helpers import assert_independent_window, isolate_app_state, wait_until
+from tests._gui_helpers import (
+    assert_independent_window,
+    filter_bar_badge,
+    isolate_app_state,
+    wait_until,
+)
 from tests._gui_window_base import GuiWindowTestCase
 from tests._session_helpers import build_session
 
@@ -536,7 +541,9 @@ class TestGUIWindowMenus(GuiWindowTestCase):
                 )
                 self.assertEqual(mw.proxy_model.rowCount(), 1)
                 self.assertTrue(mw.filter_bar.btn_clear_col_filters.isHidden())
-                self.assertEqual(mw.filter_bar._reset_filters_badge.count, 1)
+                self.assertEqual(
+                    filter_bar_badge(mw.filter_bar.btn_reset_filters).count, 1
+                )
                 self.assertIn("표시 1개", mw.footer_bar.lbl_summary.text())
                 self.assertNotIn("/ 3개", mw.footer_bar.lbl_summary.text())
                 self.assertEqual(

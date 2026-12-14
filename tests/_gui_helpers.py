@@ -12,14 +12,15 @@ from unittest.mock import patch
 
 from PyQt6 import sip
 from PyQt6.QtCore import QCoreApplication, QEvent, QIODevice, Qt, QUrl
-from PyQt6.QtGui import QGuiApplication
+from PyQt6.QtGui import QAction, QGuiApplication
 from PyQt6.QtMultimedia import QMediaPlayer
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QMainWindow, QMenuBar, QWidget
+from PyQt6.QtWidgets import QApplication, QMainWindow, QMenu, QMenuBar, QPushButton, QWidget
 
 from src.core.encode.ffmpeg_capability import probe_ffmpeg_capability
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
 from src.gui.settings.execution_ffmpeg_probe import run_probe_thread_now
+from src.gui.widgets.filter_bar_chips import FilterBarCountBadge
 
 # - 합성 누름 이벤트로 올라간 수식키 상태를 되돌리려고 떼기 이벤트를 보내는 키 목록
 MODIFIER_KEYS: tuple[Qt.Key, ...] = (Qt.Key.Key_Control, Qt.Key.Key_Shift, Qt.Key.Key_Alt, Qt.Key.Key_Meta)
@@ -352,3 +353,32 @@ def menu_bar_of(window: QMainWindow) -> QMenuBar:
     bar = window.menuBar()
     assert bar is not None
     return bar
+
+
+def button_menu(button: QPushButton) -> QMenu:
+    """버튼에 붙은 공개 메뉴를 반환. 메뉴가 없는 버튼은 테스트 대상이 아님"""
+    menu = button.menu()
+    if menu is None:
+        raise AssertionError(f"{button.objectName() or button.text()} 버튼에 메뉴가 없음")
+    return menu
+
+
+def button_menu_actions(button: QPushButton) -> list[QAction]:
+    """버튼의 공개 메뉴에 담긴 항목을 순서대로 반환"""
+    return button_menu(button).actions()
+
+
+def button_menu_action(button: QPushButton, label: str) -> QAction:
+    """버튼의 공개 메뉴에서 문구가 같은 항목을 찾음"""
+    for action in button_menu_actions(button):
+        if action.text() == label:
+            return action
+    raise AssertionError(f"{button.objectName() or button.text()} 메뉴에 '{label}' 항목이 없음")
+
+
+def filter_bar_badge(button: QPushButton) -> FilterBarCountBadge:
+    """버튼 바로 아래 자식인 개수 배지를 반환"""
+    badge = button.findChild(FilterBarCountBadge, options=Qt.FindChildOption.FindDirectChildrenOnly)
+    if not isinstance(badge, FilterBarCountBadge):
+        raise AssertionError(f"{button.objectName() or button.text()} 버튼에 개수 배지가 없음")
+    return badge

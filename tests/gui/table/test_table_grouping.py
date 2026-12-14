@@ -55,9 +55,10 @@ from src.gui.table.table_grouping_coordinator import RowGroupingCoordinator
 from src.gui.table.table_model import VideoTableModel
 from src.gui.theme import ThemeManager
 from src.gui.widgets.filter_bar import FilterTuningBar
+from src.gui.widgets.row_group_menu import COLLAPSE_ALL_LABEL, EXPAND_ALL_LABEL
 from src.gui.window_layout import attach_table_display
 from tests._factories import make_eval, make_video
-from tests._gui_helpers import GuiTestCase
+from tests._gui_helpers import GuiTestCase, button_menu_action, button_menu_actions, filter_bar_badge
 
 _APP = QApplication.instance() or QApplication([])
 _ROOT_DIR: str = "C:/work"
@@ -1384,7 +1385,7 @@ class RowGroupingPresetSyncTests(GuiTestCase):
             self.bar.btn_row_group.text(),
             f"그룹: {group_label(codec_key)}",
         )
-        self.assertEqual(self.bar._row_group_badge.count, group_count)
+        self.assertEqual(filter_bar_badge(self.bar.btn_row_group).count, group_count)
 
         self.view.setColumnHidden(VideoTableModel.COL_CODEC, True)
         self.display.sync_preset()
@@ -1396,12 +1397,21 @@ class RowGroupingPresetSyncTests(GuiTestCase):
             self.bar.btn_row_group.text(),
             f"그룹: {group_label(codec_key)}",
         )
-        self.assertEqual(self.bar._row_group_badge.count, group_count)
-        self.assertIn(codec_key, self.bar._row_group_actions)
-        assert self.bar._expand_groups_action is not None
-        self.assertTrue(self.bar._expand_groups_action.isEnabled())
-        assert self.bar._collapse_groups_action is not None
-        self.assertTrue(self.bar._collapse_groups_action.isEnabled())
+        self.assertEqual(filter_bar_badge(self.bar.btn_row_group).count, group_count)
+        self.assertIn(
+            group_label(codec_key),
+            [
+                act.text()
+                for act in button_menu_actions(self.bar.btn_row_group)
+                if act.isCheckable()
+            ],
+        )
+        self.assertTrue(
+            button_menu_action(self.bar.btn_row_group, EXPAND_ALL_LABEL).isEnabled()
+        )
+        self.assertTrue(
+            button_menu_action(self.bar.btn_row_group, COLLAPSE_ALL_LABEL).isEnabled()
+        )
 
     def test_header_layout_edit_keeps_grouping_for_hidden_column(self) -> None:
         codec_key = f"{GROUP_BY_COLUMN_PREFIX}{VideoTableModel.COL_CODEC}"
@@ -1410,7 +1420,14 @@ class RowGroupingPresetSyncTests(GuiTestCase):
         self.view.filter_header.layout_edit_finished.emit()
         self.assertEqual(self.view.group_model.group_by, codec_key)
         self.assertEqual(self.ui.filters.group_by, codec_key)
-        self.assertIn(codec_key, self.bar._row_group_actions)
+        self.assertIn(
+            group_label(codec_key),
+            [
+                act.text()
+                for act in button_menu_actions(self.bar.btn_row_group)
+                if act.isCheckable()
+            ],
+        )
 
     def test_visible_group_column_survives_preset_sync(self) -> None:
         codec_key = f"{GROUP_BY_COLUMN_PREFIX}{VideoTableModel.COL_CODEC}"
@@ -1418,8 +1435,9 @@ class RowGroupingPresetSyncTests(GuiTestCase):
         self.display.sync_preset()
         self.assertEqual(self.view.group_model.group_by, codec_key)
         self.assertEqual(self.ui.filters.group_by, codec_key)
-        assert self.bar._collapse_groups_action is not None
-        self.assertTrue(self.bar._collapse_groups_action.isEnabled())
+        self.assertTrue(
+            button_menu_action(self.bar.btn_row_group, COLLAPSE_ALL_LABEL).isEnabled()
+        )
 
 
 class GroupHeaderDelegateTests(GuiTestCase):

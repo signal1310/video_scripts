@@ -34,8 +34,13 @@ from src.gui.widgets.filter_bar import (
 )
 from src.gui.widgets.filter_bar_chips import CHIP_REVIEW, CHIP_VARY, count_badge_style
 from src.gui.widgets.header_bar import EXCEPTION_BUTTON_TEXT, HeaderBar
-from src.gui.widgets.row_group_menu import row_group_action_row
-from tests._gui_helpers import GuiTestCase
+from src.gui.widgets.row_group_menu import (
+    ROW_GROUP_BADGE_GAP_PX,
+    ROW_GROUP_CARET_RESERVE_PX,
+    ROW_GROUP_TEXT_GAP_PX,
+    row_group_action_row,
+)
+from tests._gui_helpers import GuiTestCase, button_menu_action, filter_bar_badge
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -74,8 +79,9 @@ def _make_bar() -> FilterTuningBar:
 
 def _exception_header(bar: FilterTuningBar) -> HeaderBar:
     """필터 바에 연결된 헤더 바를 반환(예외 규칙 버튼이 그곳에 있음)"""
-    header = bar._exception_button_host
-    assert isinstance(header, HeaderBar)
+    header = bar.findChild(HeaderBar)
+    if not isinstance(header, HeaderBar):
+        raise AssertionError("필터 바에 연결된 헤더 바가 없음")
     return header
 
 
@@ -121,10 +127,11 @@ class TestFilterBarCollapse(GuiTestCase):
         self.assertEqual(bar.btn_column_preset.text(), "열: 기본")
         # - 그룹 수는 글자가 아니라 알약 배지로만 보임
         self.assertEqual(bar.btn_row_group.text(), "그룹: 코덱")
-        self.assertTrue(bar._row_group_badge.isVisible())
-        self.assertEqual(bar._row_group_badge.count, 12)
-        self.assertEqual(bar._reset_filters_badge.count, 2)
-        self.assertFalse(bar._vary_filter_badge.isVisible())
+        row_group_badge = filter_bar_badge(bar.btn_row_group)
+        self.assertTrue(row_group_badge.isVisible())
+        self.assertEqual(row_group_badge.count, 12)
+        self.assertEqual(filter_bar_badge(bar.btn_reset_filters).count, 2)
+        self.assertFalse(filter_bar_badge(bar.btn_vary_filter).isVisible())
         # - 예외 규칙 개수는 넓은 폭에서도 배지로 보임
         self.assertTrue(header._exception_badge.isVisible())
         self.assertEqual(header._exception_badge.count, 2)
@@ -210,25 +217,28 @@ class TestFilterBarCollapse(GuiTestCase):
         """통합 초기화 배지는 늘 총 개수를 보이고, 두 필터 칩은 접힌 동안에만 개수를 보이는지 검증"""
         bar = self._shown_bar()
         # - 칩은 켜야 세므로 지금은 열 필터 2개만 활성
-        self.assertEqual(bar._reset_filters_badge.count, 2)
+        reset_badge = filter_bar_badge(bar.btn_reset_filters)
+        review_badge = filter_bar_badge(bar.btn_review_filter)
+        vary_badge = filter_bar_badge(bar.btn_vary_filter)
+        self.assertEqual(reset_badge.count, 2)
         self._at_level(bar, COLLAPSE_LEVEL_CHIPS)
-        self.assertTrue(bar._review_filter_badge.isVisible())
-        self.assertTrue(bar._vary_filter_badge.isVisible())
-        self.assertEqual(bar._review_filter_badge.count, 3)
-        self.assertEqual(bar._vary_filter_badge.count, 1)
+        self.assertTrue(review_badge.isVisible())
+        self.assertTrue(vary_badge.isVisible())
+        self.assertEqual(review_badge.count, 3)
+        self.assertEqual(vary_badge.count, 1)
 
         bar.set_column_filter_count(3)
         _APP.processEvents()
-        self.assertEqual(bar._reset_filters_badge.count, 3)
+        self.assertEqual(reset_badge.count, 3)
 
         bar.set_column_filter_count(0)
         _APP.processEvents()
-        self.assertEqual(bar._reset_filters_badge.count, 0)
+        self.assertEqual(reset_badge.count, 0)
 
         bar.resize(WIDE_WIDTH_PX, 44)
         _APP.processEvents()
-        self.assertFalse(bar._review_filter_badge.isVisible())
-        self.assertFalse(bar._vary_filter_badge.isVisible())
+        self.assertFalse(review_badge.isVisible())
+        self.assertFalse(vary_badge.isVisible())
 
     def test_search_keeps_its_minimum_width_until_the_last_step(self) -> None:
         """검색창이 마지막 단계 전까지 기본 최소 폭을 지키고 마지막에만 더 줄어드는지 검증"""
@@ -314,7 +324,7 @@ class TestFilterBarCollapse(GuiTestCase):
         _APP.processEvents()
         self.assertEqual(bar.btn_column_preset.text(), "열: 화질, 해상도")
         self.assertEqual(bar.btn_row_group.text(), "그룹: 폴더")
-        self.assertEqual(bar._row_group_badge.count, 4)
+        self.assertEqual(filter_bar_badge(bar.btn_row_group).count, 4)
         self.assertEqual(header.btn_edit_exceptions.text(), "")
         self.assertEqual(header._exception_badge.count, 3)
 
@@ -397,7 +407,7 @@ class TestFilterBarCollapse(GuiTestCase):
         self.assertEqual(button.sizePolicy().horizontalPolicy(), QSizePolicy.Policy.Fixed)
         self.assertEqual(button.width(), button.height())
         self.assertFalse(button.icon().isNull())
-        self.assertEqual(bar._reset_filters_badge.count, 4)
+        self.assertEqual(filter_bar_badge(button).count, 4)
         self.assertIn("적용 중인 필터 (4개)", button.toolTip())
         self.assertIn("여백 확인 필요", button.toolTip())
         self.assertIn("구간별 여백 차이", button.toolTip())
@@ -407,39 +417,62 @@ class TestFilterBarCollapse(GuiTestCase):
         # - 검색어가 있으면 1을 더하고, 필터가 하나도 없으면 숨김
         bar.search_edit.setText("clip")
         _APP.processEvents()
-        self.assertEqual(bar._reset_filters_badge.count, 5)
+        self.assertEqual(filter_bar_badge(button).count, 5)
         bar.search_edit.clear()
         bar.set_column_filter_count(0)
         bar.clear_chip_filters()
         bar.set_any_filter_active(False)
         _APP.processEvents()
         self.assertTrue(button.isHidden())
-        self.assertEqual(bar._reset_filters_badge.count, 0)
+        self.assertEqual(filter_bar_badge(button).count, 0)
 
     def test_whitespace_only_search_hides_reset_button_and_counts_zero(self) -> None:
         """공백만 입력한 검색어는 활성 필터로 세지 않고 초기화 버튼도 숨기는지 검증"""
         bar = self._shown_bar()
+        button = bar.btn_reset_filters
+        badge = filter_bar_badge(button)
         bar.search_edit.setText("   ")
         _APP.processEvents()
-        # - 칩이 꺼져 있으므로 열 필터 수만 남음
-        self.assertEqual(bar._active_filter_count(), bar._column_filter_count)
-        self.assertNotIn("\n- 검색어", bar.btn_reset_filters.toolTip())
-        self.assertFalse(any(label.startswith("검색어") for label in bar._active_filter_labels()))
+        # - 칩이 꺼져 있으므로 열 필터 2개만 남음
+        self.assertEqual(badge.count, 2)
+        self.assertTrue(badge.isVisible())
+        self.assertEqual(
+            button.toolTip().splitlines(),
+            [
+                "필터 초기화",
+                "적용 중인 필터 (2개)",
+                "- 열 필터 2개",
+                "클릭하면 검색어와 모든 필터를 초기화합니다.",
+            ],
+        )
 
         # - 다른 필터가 없으면 프록시 상태만 참이어도 배지가 0이라 버튼을 숨김
         bar.set_column_filter_count(0)
         bar.clear_chip_filters()
         bar.set_any_filter_active(True)
         _APP.processEvents()
-        self.assertEqual(bar._active_filter_count(), 0)
-        self.assertTrue(bar.btn_reset_filters.isHidden())
+        self.assertEqual(badge.count, 0)
+        self.assertFalse(badge.isVisible())
+        self.assertTrue(button.isHidden())
+        self.assertEqual(
+            button.toolTip().splitlines(),
+            ["필터 초기화", "클릭하면 검색어와 모든 필터를 초기화합니다."],
+        )
 
         bar.search_edit.setText("  clip  ")
         _APP.processEvents()
-        self.assertEqual(bar._active_filter_count(), 1)
-        self.assertFalse(bar.btn_reset_filters.isHidden())
-        # - 앞뒤 공백은 툴팁의 검색어 표기에서도 제거
-        self.assertEqual(bar._active_filter_labels(), ["검색어: clip"])
+        self.assertEqual(badge.count, 1)
+        self.assertFalse(button.isHidden())
+        # - 앞뒤 공백은 툴팁의 검색어 표기에서도 제거하고, 검색어가 목록의 첫 줄
+        self.assertEqual(
+            button.toolTip().splitlines(),
+            [
+                "필터 초기화",
+                "적용 중인 필터 (1개)",
+                "- 검색어: clip",
+                "클릭하면 검색어와 모든 필터를 초기화합니다.",
+            ],
+        )
 
     def test_column_filter_button_stays_hidden_with_count(self) -> None:
         """열 필터 개수가 있어도 중복 `열 필터 N개 ×` 버튼은 보이지 않는지 검증"""
@@ -515,8 +548,9 @@ class TestFilterBarCollapse(GuiTestCase):
         bar.show()
         self._at_level(bar, COLLAPSE_LEVEL_CHIPS)
         self.assertEqual(bar.btn_vary_filter.text(), "")
-        self.assertTrue(bar._vary_filter_badge.isVisible())
-        self.assertEqual(bar._vary_filter_badge.count, 1)
+        vary_badge = filter_bar_badge(bar.btn_vary_filter)
+        self.assertTrue(vary_badge.isVisible())
+        self.assertEqual(vary_badge.count, 1)
 
         bar.set_vary_flagged_count(0)
         self.assertTrue(bar.btn_vary_filter.isHidden())
@@ -713,11 +747,10 @@ class TestFilterBarCollapse(GuiTestCase):
         bar.btn_reset_filters.resize(80, 22)
         self.assertFalse(bar.eventFilter(bar.btn_reset_filters, event))
         # - 고정 크기 버튼이라 resize는 무시되고 실제 폭을 기준으로 배지를 다시 붙임
+        reset_badge = filter_bar_badge(bar.btn_reset_filters)
         self.assertEqual(
-            bar._reset_filters_badge.x(),
-            bar.btn_reset_filters.width()
-            - bar._reset_filters_badge.width()
-            - COUNT_BADGE_OFFSET_PX,
+            reset_badge.x(),
+            bar.btn_reset_filters.width() - reset_badge.width() - COUNT_BADGE_OFFSET_PX,
         )
         self.assertFalse(bar.eventFilter(bar.btn_review_filter, event))
         self.assertFalse(header.eventFilter(header.btn_edit_exceptions, event))
@@ -730,22 +763,29 @@ class TestFilterBarCollapse(GuiTestCase):
         """그룹 버튼이 글자에 개수를 섞지 않고 캐럿 앞 알약으로 그룹 수를 보이는지 검증"""
         bar = self._shown_bar()
         button = bar.btn_row_group
-        badge = bar._row_group_badge
+        badge = filter_bar_badge(button)
         self.assertEqual(button.text(), "그룹: 코덱")
         self.assertTrue(badge.isVisible())
         self.assertEqual(badge.count, 12)
         # - 알약 자리만큼 오른쪽 여백을 비워 캐럿과 겹치지 않게 함
-        self.assertGreater(bar._row_group_badge_pad, 0)
-        self.assertIn(f"padding-right: {bar._row_group_badge_pad}px;", button.styleSheet())
+        pad = badge.width() + ROW_GROUP_BADGE_GAP_PX + ROW_GROUP_TEXT_GAP_PX
+        self.assertGreater(pad, 0)
+        self.assertIn(f"padding-right: {pad}px;", button.styleSheet())
         self.assertLessEqual(badge.x() + badge.width(), button.width())
         self.assertGreaterEqual(badge.x(), 0)
+        self.assertEqual(
+            badge.x(),
+            max(
+                0,
+                button.width() - ROW_GROUP_CARET_RESERVE_PX - ROW_GROUP_BADGE_GAP_PX - badge.width(),
+            ),
+        )
         self.assertEqual(badge.y(), (button.height() - badge.height()) // 2)
 
         bar.set_row_group("", label="", count=0)
         _APP.processEvents()
         self.assertEqual(button.text(), "그룹: 없음")
         self.assertFalse(badge.isVisible())
-        self.assertEqual(bar._row_group_badge_pad, 0)
         self.assertEqual(button.styleSheet(), "")
 
     def test_group_badge_and_rows_use_palette_tokens_on_theme_change(self) -> None:
@@ -753,11 +793,12 @@ class TestFilterBarCollapse(GuiTestCase):
         bar = self._shown_bar()
         bar.set_row_group_options([("folder", "폴더")])
         bar.set_row_group_counts({"folder": 2})
+        badge = filter_bar_badge(bar.btn_row_group)
         for palette in (DARK_PALETTE, LIGHT_PALETTE):
             bar.apply_theme(palette)
-            self.assertIn(palette.bg_elevated, bar._row_group_badge.styleSheet())
-            self.assertIn(palette.text_secondary, bar._row_group_badge.styleSheet())
-            row = row_group_action_row(bar._row_group_actions["folder"])
+            self.assertIn(palette.bg_elevated, badge.styleSheet())
+            self.assertIn(palette.text_secondary, badge.styleSheet())
+            row = row_group_action_row(button_menu_action(bar.btn_row_group, "폴더"))
             assert row is not None
             self.assertIn(palette.bg_elevated, row.badge.styleSheet())
             self.assertIn(palette.text_secondary, row.badge.styleSheet())
@@ -766,14 +807,17 @@ class TestFilterBarCollapse(GuiTestCase):
         bar = self._shown_bar()
         self._at_level(bar, COLLAPSE_LEVEL_CHIPS)
         header = _exception_header(bar)
+        reset_badge = filter_bar_badge(bar.btn_reset_filters)
+        review_badge = filter_bar_badge(bar.btn_review_filter)
+        vary_badge = filter_bar_badge(bar.btn_vary_filter)
         for palette in (DARK_PALETTE, LIGHT_PALETTE):
             bar.apply_theme(palette)
             header.apply_theme(palette)
             self.assertFalse(bar.btn_column_preset.icon().isNull())
             self.assertFalse(bar.btn_reset_filters.icon().isNull())
-            self.assertIn(palette.action_primary_bg, bar._reset_filters_badge.styleSheet())
-            self.assertIn(palette.badge_pending[2], bar._review_filter_badge.styleSheet())
-            self.assertIn(palette.badge_vary[2], bar._vary_filter_badge.styleSheet())
+            self.assertIn(palette.action_primary_bg, reset_badge.styleSheet())
+            self.assertIn(palette.badge_pending[2], review_badge.styleSheet())
+            self.assertIn(palette.badge_vary[2], vary_badge.styleSheet())
             self.assertIn(palette.action_primary_bg, header._exception_badge.styleSheet())
             self.assertEqual(header.btn_edit_exceptions.text(), "")
         self.assertEqual(bar.collapse_level, COLLAPSE_LEVEL_CHIPS)

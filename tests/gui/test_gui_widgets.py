@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
-from PyQt6.QtGui import QAction, QFocusEvent, QFont, QFontMetrics, QKeyEvent, QMouseEvent, QWheelEvent
+from PyQt6.QtGui import QFocusEvent, QFont, QFontMetrics, QKeyEvent, QMouseEvent, QWheelEvent
 from PyQt6.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -53,19 +53,18 @@ from src.gui.widgets.footer_bar import (
 from src.gui.widgets.header_bar import TOP_AREA_COLLAPSE_ICON, HeaderBar, SplitAnalyzeButton
 from src.gui.widgets.row_group_menu import row_group_action_row
 from tests._factories import make_video
-from tests._gui_helpers import GuiTestCase, wait_until
+from tests._gui_helpers import (
+    GuiTestCase,
+    button_menu,
+    button_menu_action,
+    button_menu_actions,
+    filter_bar_badge,
+    wait_until,
+)
 
 # 헤드리스 테스트 환경을 위한 오프스크린 설정
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 _APP = QApplication.instance() or QApplication([])
-
-
-def _row_group_command(bar: FilterTuningBar, text: str) -> QAction:
-    """행 묶기 메뉴에서 문구가 같은 명령 동작을 찾음"""
-    for action in bar._row_group_menu.actions():
-        if action.text() == text:
-            return action
-    raise AssertionError(f"행 묶기 메뉴에 '{text}' 항목이 없음")
 
 
 class TestGUIWidgetsModule(GuiTestCase):
@@ -1257,11 +1256,11 @@ class TestGUIWidgetsModule(GuiTestCase):
         bar.set_column_filter_count(2)
         self.assertTrue(bar.btn_clear_col_filters.isHidden())
         self.assertEqual(bar.btn_clear_col_filters.text(), "")
-        self.assertEqual(bar._reset_filters_badge.count, 2)
+        self.assertEqual(filter_bar_badge(bar.btn_reset_filters).count, 2)
         bar.btn_clear_col_filters.click()
         self.assertEqual(cleared, [True])
         bar.set_column_filter_count(0)
-        self.assertEqual(bar._reset_filters_badge.count, 0)
+        self.assertEqual(filter_bar_badge(bar.btn_reset_filters).count, 0)
 
     def test_filter_bar_column_preset_auto_fit_and_compact_controls(self) -> None:
         """필터 바의 열 프리셋 드롭다운, 크기 맞춤 아이콘 버튼, 좁게 보기 토글이 시그널을 내보내는지 검증"""
@@ -1275,22 +1274,27 @@ class TestGUIWidgetsModule(GuiTestCase):
         bar.compact_toggled.connect(compacts.append)
 
         self.assertEqual(bar.btn_column_preset.text(), "열: 기본")
-        self.assertEqual([act.text() for act in bar._preset_actions.values()], ["기본", "화질, 해상도", "기술 사양", "인코딩", "전체"])
+        self.assertEqual(
+            [act.text() for act in button_menu_actions(bar.btn_column_preset)],
+            ["기본", "화질, 해상도", "기술 사양", "인코딩", "전체"],
+        )
         self.assertEqual(
             bar.btn_column_preset.toolTip(),
             "표에 표시할 열 묶음을 고릅니다. '기본', '화질, 해상도', '기술 사양', '인코딩', '전체' 중에서 선택합니다.",
         )
-        bar._preset_actions["quality"].trigger()
+        button_menu_action(bar.btn_column_preset, "화질, 해상도").trigger()
         self.assertEqual(presets, ["quality"])
         self.assertEqual(bar.btn_column_preset.text(), "열: 화질, 해상도")
 
-        bar._preset_actions["encode"].trigger()
+        button_menu_action(bar.btn_column_preset, "인코딩").trigger()
         self.assertEqual(presets, ["quality", "encode"])
         self.assertEqual(bar.btn_column_preset.text(), "열: 인코딩")
 
         bar.set_column_preset("custom")
         self.assertEqual(bar.btn_column_preset.text(), "열: 사용자 지정")
-        self.assertFalse(any(act.isChecked() for act in bar._preset_actions.values()))
+        self.assertFalse(
+            any(act.isChecked() for act in button_menu_actions(bar.btn_column_preset))
+        )
 
         self.assertEqual(bar.btn_auto_fit.accessibleName(), "모든 열 너비 맞춤")
         self.assertEqual(bar.btn_auto_fit.toolTip(), "모든 열 너비를 셀 값에 맞춥니다.")
@@ -1328,27 +1332,42 @@ class TestGUIWidgetsModule(GuiTestCase):
         self.assertEqual(bar.btn_row_group.toolTip(), ROW_GROUP_TOOLTIP)
         bar.set_row_group_options([("folder", "폴더"), ("column:4", "코덱")])
         self.assertEqual(
-            [act.text() for act in bar._row_group_actions.values()], ["없음", "폴더", "코덱"]
+            [act.text() for act in button_menu_actions(bar.btn_row_group) if act.isCheckable()],
+            ["없음", "폴더", "코덱"],
         )
-        self.assertTrue(bar._row_group_actions[""].isChecked())
-        self.assertFalse(_row_group_command(bar, "모든 그룹 펼치기").isEnabled())
+        self.assertEqual(
+            [
+                act.text()
+                for act in button_menu_actions(bar.btn_row_group)
+                if not act.isCheckable() and not act.isSeparator()
+            ],
+            ["모든 그룹 펼치기", "모든 그룹 접기"],
+        )
+        # - 옵션 세 개와 명령 두 개 사이에 구분선 하나
+        self.assertEqual(
+            [act.isSeparator() for act in button_menu_actions(bar.btn_row_group)],
+            [False, False, False, True, False, False],
+        )
+        self.assertTrue(button_menu_action(bar.btn_row_group, "없음").isChecked())
+        self.assertFalse(button_menu_action(bar.btn_row_group, "모든 그룹 펼치기").isEnabled())
 
-        bar._row_group_actions["column:4"].trigger()
+        button_menu_action(bar.btn_row_group, "코덱").trigger()
         self.assertEqual(selected, ["column:4"])
         bar.set_row_group("column:4", label="코덱", count=3)
         self.assertEqual(bar.btn_row_group.text(), "그룹: 코덱")
-        self.assertEqual(bar._row_group_badge.count, 3)
-        self.assertFalse(bar._row_group_badge.isHidden())
-        self.assertTrue(bar._row_group_actions["column:4"].isChecked())
-        self.assertTrue(_row_group_command(bar, "모든 그룹 접기").isEnabled())
-        _row_group_command(bar, "모든 그룹 펼치기").trigger()
-        _row_group_command(bar, "모든 그룹 접기").trigger()
+        badge = filter_bar_badge(bar.btn_row_group)
+        self.assertEqual(badge.count, 3)
+        self.assertFalse(badge.isHidden())
+        self.assertTrue(button_menu_action(bar.btn_row_group, "코덱").isChecked())
+        self.assertTrue(button_menu_action(bar.btn_row_group, "모든 그룹 접기").isEnabled())
+        button_menu_action(bar.btn_row_group, "모든 그룹 펼치기").trigger()
+        button_menu_action(bar.btn_row_group, "모든 그룹 접기").trigger()
         self.assertEqual(expanded, [True])
         self.assertEqual(collapsed, [True])
 
         bar.set_row_group("", label="", count=0)
         self.assertEqual(bar.btn_row_group.text(), "그룹: 없음")
-        self.assertTrue(bar._row_group_badge.isHidden())
+        self.assertTrue(badge.isHidden())
         bar.apply_theme(DARK_PALETTE)
         self.assertFalse(bar.btn_row_group.icon().isNull())
 
@@ -1358,20 +1377,21 @@ class TestGUIWidgetsModule(GuiTestCase):
         self.addCleanup(bar.close)
         bar.set_row_group_options([("folder", "폴더"), ("column:4", "코덱")])
         bar.set_row_group_counts({"folder": 2, "column:4": 0})
-        self.assertEqual(bar._row_group_actions["folder"].text(), "폴더")
-        self.assertEqual(bar._row_group_actions["column:4"].text(), "코덱")
-        self.assertEqual(bar._row_group_actions[""].text(), "없음")
-        folder_row = row_group_action_row(bar._row_group_actions["folder"])
-        codec_row = row_group_action_row(bar._row_group_actions["column:4"])
+        self.assertEqual(
+            [act.text() for act in button_menu_actions(bar.btn_row_group) if act.isCheckable()],
+            ["없음", "폴더", "코덱"],
+        )
+        folder_row = row_group_action_row(button_menu_action(bar.btn_row_group, "폴더"))
+        codec_row = row_group_action_row(button_menu_action(bar.btn_row_group, "코덱"))
         assert folder_row is not None and codec_row is not None
         # - 0인 항목은 알약 자체를 숨겨 이름만 남김
         self.assertFalse(folder_row.badge.isHidden())
         self.assertEqual(folder_row.badge.count, 2)
         self.assertTrue(codec_row.badge.isHidden())
         # - 메뉴를 새로 만들지 않고 알약 값만 바꾸므로 기준 객체가 그대로 남음
-        first = bar._row_group_actions["folder"]
+        first = button_menu_action(bar.btn_row_group, "폴더")
         bar.set_row_group_counts({"folder": 5})
-        self.assertIs(bar._row_group_actions["folder"], first)
+        self.assertIs(button_menu_action(bar.btn_row_group, "폴더"), first)
         self.assertEqual(folder_row.badge.count, 5)
         self.assertTrue(codec_row.badge.isHidden())
 
@@ -1381,8 +1401,9 @@ class TestGUIWidgetsModule(GuiTestCase):
         self.addCleanup(bar.close)
         openings: list[bool] = []
         bar.row_group_menu_opening.connect(lambda: openings.append(True))
-        bar._row_group_menu.aboutToShow.emit()
-        bar._row_group_menu.aboutToShow.emit()
+        menu = button_menu(bar.btn_row_group)
+        menu.aboutToShow.emit()
+        menu.aboutToShow.emit()
         self.assertEqual(openings, [True, True])
 
     def test_row_group_action_survives_rebuild_during_trigger(self) -> None:
@@ -1393,8 +1414,8 @@ class TestGUIWidgetsModule(GuiTestCase):
         bar = FilterTuningBar()
         self.addCleanup(bar.close)
         bar.set_row_group_options([("folder", "폴더"), ("column:4", "코덱")])
-        order = [act.text() for act in bar._row_group_menu.actions()]
-        target = bar._row_group_actions["column:4"]
+        order = [act.text() for act in button_menu_actions(bar.btn_row_group)]
+        target = button_menu_action(bar.btn_row_group, "코덱")
 
         def _apply(group_by: str) -> None:
             # - 실제 조율자처럼 메뉴 항목을 다시 만들려는 경로를 그대로 거침
@@ -1406,25 +1427,41 @@ class TestGUIWidgetsModule(GuiTestCase):
 
         self.assertTrue(target.isChecked())
         self.assertEqual(bar.btn_row_group.text(), "그룹: 코덱")
-        self.assertEqual(bar._row_group_badge.count, 2)
-        self.assertEqual([act.text() for act in bar._row_group_menu.actions()], order)
-        self.assertFalse(bar._row_group_actions["folder"].isChecked())
+        self.assertEqual(filter_bar_badge(bar.btn_row_group).count, 2)
+        self.assertEqual([act.text() for act in button_menu_actions(bar.btn_row_group)], order)
+        self.assertFalse(button_menu_action(bar.btn_row_group, "폴더").isChecked())
         # - 알림 처리가 끝난 뒤에는 메뉴를 실제로 다시 만들 수 있어야 함
         bar.set_row_group_options([("folder", "폴더")])
-        self.assertNotIn("column:4", bar._row_group_actions)
+        self.assertNotIn("코덱", [act.text() for act in button_menu_actions(bar.btn_row_group)])
 
     def test_row_group_menu_is_not_rebuilt_while_visible(self) -> None:
         """행 묶기 메뉴가 열려 있으면 항목을 지우지 않고 다음에 열 때 다시 만드는지 검증"""
         bar = FilterTuningBar()
         self.addCleanup(bar.close)
         bar.set_row_group_options([("folder", "폴더")])
-        first = bar._row_group_actions["folder"]
-        with patch.object(bar._row_group_menu, "isVisible", return_value=True):
+        menu = button_menu(bar.btn_row_group)
+        self.addCleanup(menu.close)
+        menu.popup(bar.mapToGlobal(QPoint(0, 0)))
+        try:
+            self.assertTrue(wait_until(menu.isVisible))
+            # - 열기 직전 재구성으로 만든 지금 항목이 기준 객체
+            first = button_menu_action(bar.btn_row_group, "폴더")
             bar.set_row_group_options([("folder", "폴더"), ("column:4", "코덱")])
-        self.assertIs(bar._row_group_actions["folder"], first)
-        self.assertNotIn("column:4", bar._row_group_actions)
+            # - 열린 동안에는 지우지 않아 실행 중인 동작이 살아 있고 새 항목은 아직 없음
+            self.assertIs(button_menu_action(bar.btn_row_group, "폴더"), first)
+            self.assertNotIn("코덱", [act.text() for act in menu.actions()])
+        finally:
+            menu.close()
+        _APP.processEvents()
+
+        # - 닫고 다시 열면 새 항목이 반영됨
         bar.set_row_group_options([("folder", "폴더"), ("column:4", "코덱")])
-        self.assertIn("column:4", bar._row_group_actions)
+        menu.popup(bar.mapToGlobal(QPoint(0, 0)))
+        try:
+            self.assertTrue(wait_until(menu.isVisible))
+            self.assertIn("코덱", [act.text() for act in menu.actions()])
+        finally:
+            menu.close()
 
     def test_filter_bar_review_chip_visibility_count_and_toggle(self) -> None:
         """여백 확인 필요 칩이 개수가 있을 때만 보이고, 누르면 시그널을 내보내는지 검증"""

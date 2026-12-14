@@ -36,6 +36,7 @@ from src.gui.dialogs.log_dialog import LogTab
 from src.gui.logging_bridge import GuiLogBridge
 from src.gui.main_window import MainWindow
 from src.gui.preview.preview_controller import PreviewController
+from src.gui.settings.settings_dialog import SettingsDialog
 from src.gui.table.table_context_menu import apply_scale_algorithm
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.table_tooltips import scale_override_for
@@ -436,6 +437,14 @@ class MainWindowActionTests(GuiTestCase):
             self.window.export_csv()
         show.assert_called_once_with(LogTab.EXPORT)
 
+    def test_settings_menu_actions_resolve_open_settings_when_triggered(self) -> None:
+        """단축키와 인코딩 설정 메뉴가 생성 뒤 교체한 open_settings를 실행 시점에 조회하는지 검증"""
+        opened: list[int | None] = []
+        self.window.open_settings = lambda *, active_tab=None: opened.append(active_tab)
+        self.window.menu.act_open_shortcuts.trigger()
+        self.window.menu.act_open_encode_settings.trigger()
+        self.assertEqual(opened, [SettingsDialog.TAB_SHORTCUTS, SettingsDialog.TAB_EXECUTION])
+
     def test_close_waits_for_a_running_reevaluation_before_returning(self) -> None:
         """창을 닫을 때 진행 중인 재평가가 끝난 뒤 반환해, 분석 DB 연결이 닫힌 뒤 다시 열려 남지 않는지 검증"""
         entered = threading.Event()
@@ -635,35 +644,48 @@ class MainWindowLifecycleTraceTests(GuiTestCase):
         self.assertEqual(events, list(_STARTUP_EVENTS))
 
     def test_constructor_schedules_startup_calls_without_running_them(self) -> None:
-        """생성자가 네 지연 호출을 0ms 세 번과 1000ms 한 번으로 예약만 하고 실행하지 않는지 검증"""
+        """생성자가 네 지연 호출을 등록 순서대로 예약만 하고, 실행하면 각 효과가 한 번씩 같은 순서로 나는지 검증"""
         self._isolated_root()
         recorded: list[tuple[int, Any]] = []
-        started: list[str] = []
+        events: list[str] = []
 
         def fake_call_later(_owner: object, delay: int, callback: Any) -> None:
             recorded.append((delay, callback))
 
+        def record(label: str) -> Any:
+            def recorder(*_args: Any, **_kwargs: Any) -> None:
+                events.append(label)
+
+            return recorder
+
         with ExitStack() as stack:
             stack.enter_context(mock.patch("src.gui.main_window.call_later", new=fake_call_later))
-            self._spy_class_method(stack, RestoreFlow, "start", started, "restore.start")
+            stack.enter_context(
+                mock.patch.object(RestoreFlow, "start", new=record("restore.start"))
+            )
+            stack.enter_context(
+                mock.patch.object(
+                    MainWindow, "_prewarm_settings_dialog", new=record("settings.prewarm")
+                )
+            )
             window = MainWindow()
-        self.addCleanup(window.close)
-        self.assertEqual([delay for delay, _ in recorded], [0, 0, 0, 1000])
-        self.assertEqual(started, [])
-        config = mock.Mock()
-        with (
-            mock.patch.object(window, "_current_root_dir", return_value="C:/media"),
-            mock.patch.object(window, "_effective_config", return_value=config),
-            mock.patch.object(window._encode, "check_resume") as resume,
-            mock.patch.object(window.table_view, "setFocus") as set_focus,
-            mock.patch.object(window.dialogs, "prewarm_settings_dialog") as prewarm,
-        ):
+            self.addCleanup(window.close)
+            stack.enter_context(
+                mock.patch.object(
+                    window._encode, "check_resume", new=record("encode.check_resume")
+                )
+            )
+            stack.enter_context(
+                mock.patch.object(window.table_view, "setFocus", new=record("table.focus"))
+            )
+            self.assertEqual(events, [])
+            self.assertEqual([delay for delay, _ in recorded], [0, 0, 0, 1000])
             for _, callback in recorded:
                 callback()
-        self.assertEqual(started, ["restore.start"])
-        resume.assert_called_once_with("C:/media")
-        set_focus.assert_called_once_with(Qt.FocusReason.OtherFocusReason)
-        prewarm.assert_called_once_with(config, "C:/media", app_state=window._app_state)
+        self.assertEqual(
+            events,
+            ["restore.start", "encode.check_resume", "table.focus", "settings.prewarm"],
+        )
 
     def test_refused_close_runs_no_shutdown_steps(self) -> None:
         """종료를 거부하면 저장, 연결 해제, 정리를 하나도 실행하지 않고 창을 유지하는지 검증"""

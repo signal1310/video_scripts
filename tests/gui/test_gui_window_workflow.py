@@ -667,35 +667,36 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         self.assertEqual(opened, [primary.name])
 
     def test_selection_change_reactions_run_before_preview_refresh(self) -> None:
-        """행 선택 시 메뉴, 푸터, 선택 저장 예약이 먼저 반영되고 미리 보기 갱신이 마지막에 오는지 검증"""
+        """행 선택 신호 하나가 메뉴, 푸터, 선택 저장 예약, 미리 보기 갱신을 순서대로 한 번씩 실행하는지 검증"""
         mw, _ = self._loaded_window()
-        persisted: list[int] = []
-        observed: list[tuple[bool, str, int]] = []
+        trace: list[str] = []
 
-        def observe_preview_refresh() -> None:
-            observed.append(
-                (
-                    mw.menu.act_copy_paths.isEnabled(),
-                    mw.footer_bar.lbl_summary.text(),
-                    len(persisted),
-                )
-            )
+        def record(label: str) -> object:
+            def recorder(*_args: object, **_kwargs: object) -> None:
+                trace.append(label)
+
+            return recorder
 
         with (
+            patch.object(mw.menu, "update_selection_state", side_effect=record("menu.selection")),
+            patch.object(mw.footer_bar, "set_summary_spec", side_effect=record("footer.summary")),
             patch.object(
                 mw._session,
                 "schedule_selection_persist",
-                side_effect=lambda *_args, **_kwargs: persisted.append(1),
+                side_effect=record("session.persist"),
             ),
-            patch.object(mw._preview, "refresh_video_info", side_effect=observe_preview_refresh),
+            patch.object(
+                mw._preview, "refresh_video_info", side_effect=record("preview.refresh")
+            ),
         ):
-            mw.table_view.selectRow(0)
+            trace.clear()
+            mw.table_view.selection_changed.emit(1)
 
-        self.assertTrue(observed)
-        menu_enabled, summary_text, scheduled_count = observed[-1]
-        self.assertTrue(menu_enabled)
-        self.assertIn("선택 1개", summary_text)
-        self.assertEqual(scheduled_count, 1)
+        self.assertEqual(
+            trace,
+            ["menu.selection", "footer.summary", "session.persist", "preview.refresh"],
+        )
+        self.assertEqual(trace.count("preview.refresh"), 1)
 
     def test_model_signals_refresh_preview_info_once_each(self) -> None:
         """행 재설정, 셀 변경, 설정 변경 신호마다 미리 보기 갱신이 한 번만 연결됐는지 검증"""

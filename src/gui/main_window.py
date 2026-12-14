@@ -277,7 +277,7 @@ class MainWindow(QMainWindow):
                     get_shortcuts=lambda: self.shortcuts,
                     get_current_report=lambda: self.current_report,
                     refresh_encode_menu=lambda: self.menu.refresh_encode_state(),
-                    open_settings=self.open_settings,
+                    open_settings=lambda **kwargs: self.open_settings(**kwargs),
                     on_select_recent_dir=self._on_select_recent_dir,
                     on_clear_recent_dirs=self._on_clear_recent_dirs,
                     close_window=self.close,

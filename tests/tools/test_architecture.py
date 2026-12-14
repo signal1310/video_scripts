@@ -50,6 +50,20 @@ def _subpackages(layer: str) -> list[pathlib.Path]:
     return sorted(p.parent for p in (_SRC / layer).glob("*/__init__.py"))
 
 
+def _subpackage_import_graph(layer: str) -> dict[str, set[str]]:
+    """`src/<계층>` 하위 패키지 사이의 임포트 방향 그래프. 같은 패키지 내부와 계층 직속 모듈 참조는 제외"""
+    graph: dict[str, set[str]] = {}
+    for package in _subpackages(layer):
+        targets: set[str] = set()
+        for path in package.glob("*.py"):
+            for module in _imported_modules(path):
+                target = _subpackage_of(module)
+                if module.startswith(f"src.{layer}.") and target not in (None, package.name):
+                    targets.add(target)
+        graph[package.name] = targets
+    return graph
+
+
 def _find_cycle(graph: dict[str, set[str]]) -> list[str]:
     """방향 그래프의 순환 하나를 노드 목록으로 반환. 없으면 빈 목록"""
     state: dict[str, int] = {}
@@ -139,15 +153,12 @@ class TestPackageLayout(unittest.TestCase):
 
     def test_gui_packages_have_no_import_cycles(self) -> None:
         """gui 하위 패키지 사이의 임포트 방향에 순환이 없음을 검증"""
-        graph: dict[str, set[str]] = {}
-        for package in _subpackages("gui"):
-            targets: set[str] = set()
-            for path in package.glob("*.py"):
-                for module in _imported_modules(path):
-                    target = _subpackage_of(module)
-                    if module.startswith("src.gui.") and target not in (None, package.name):
-                        targets.add(target)
-            graph[package.name] = targets
+        self.assertEqual(_find_cycle(_subpackage_import_graph("gui")), [])
+
+    def test_service_packages_have_no_import_cycles(self) -> None:
+        """service 하위 패키지 사이의 임포트 방향에 순환이 없음을 검증"""
+        graph = _subpackage_import_graph("service")
+        self.assertTrue({"encode", "frame_analysis"} <= set(graph))
         self.assertEqual(_find_cycle(graph), [])
 
     def test_tests_mirror_source_packages(self) -> None:

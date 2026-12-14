@@ -1,9 +1,8 @@
-"""품질값 정밀 결정 실행 서비스: 대표 구간 샘플 인코딩, VMAF/SSIM 측정, 결과 캐시(결정 18)
+"""품질값 정밀 결정 실행 서비스: 탐색 조율과 결과 캐시(결정 18)
 
 - 판정은 `src/core/evaluation/sample_tuner.py`의 순수 이진 탐색이 맡고 이 모듈은 실행 조율만 다룸
-- 구간 샘플의 화질 측정은 `sample_probe_measurement`가 맡고, 이 모듈은 탐색과 캐시를 조율
-- 샘플 인코딩은 공용 엔진(`run_sample_pass`)과 본 인코딩 인자 빌더를 그대로 재사용
-- 지표 명령은 `quality_probe`의 필터 구성과 로그 파서를 재사용하고 별도 파서를 두지 않음
+- 대표 구간의 샘플 인코딩과 VMAF/SSIM 측정은 `sample_probe_measurement`가 맡고, 이 모듈은 탐색과 캐시를 조율
+- 요청(영상, 계획, 품질값)과 옵션(판정 기준, 실행 자원, 탐색 예산)을 dataclass로 묶어 네 진입점 사이에 그대로 넘김
 - 취소는 `threading.Event`로 전달하며 실행기와 샘플 엔진이 자식 프로세스를 kill함
 """
 
@@ -16,8 +15,8 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 
-from src.core.analysis.frame_analysis_runner import ProcessStderrRunner
 from src.core.analysis.frame_scan import scan_keyframe_points
 from src.core.encode.encode_plan import EncodePlan
 from src.core.encode.ffmpeg_command import FFMPEG_EXECUTABLE_DEFAULT, video_identity_args
@@ -49,7 +48,7 @@ from src.service.encode.encode_trace import EV_END, identity_of, trace
 from src.service.encode.sample_probe_measurement import (
     SAMPLE_TUNER_TEMP_PREFIX,
     ProbeRuntime,
-    build_metric_runner,
+    build_process_runner,
     crop_size,
     measure_probe,
 )
@@ -104,6 +103,57 @@ TARGET_KEY_SEPARATOR: str = "|"
 TARGET_KEY_NONE: str = "none"
 TARGET_KEY_VMAF: str = "vmaf"
 TARGET_KEY_SSIM: str = "ssim"
+
+
+@dataclass(frozen=True, slots=True)
+class TuneRequest:
+    """정밀 탐색 한 번의 입력: 영상 작업과 인코딩 계획"""
+
+    job: TuneJob
+    plan: EncodePlan
+
+
+@dataclass(frozen=True, slots=True)
+class CompareRequest:
+    """축소 비교 한 번의 입력: 같은 원본의 두 계획, 보호/기준 품질값, 선택 재사용 프로브
+
+    - original_quality는 원본 옵션을 잴 때 쓰는 보호 품질값
+    - candidate_quality가 없으면 candidate_probe의 품질값, 그것도 없으면 작업 기준 품질값을 씀
+    """
+
+    job: TuneJob
+    original_plan: EncodePlan
+    candidate_plan: EncodePlan
+    original_quality: float
+    candidate_quality: float | None = None
+    candidate_probe: QualityProbe | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ProbeOptions:
+    """프로브 측정이 공유하는 판정 기준과 실행 자원"""
+
+    ffmpeg_exec: str = FFMPEG_EXECUTABLE_DEFAULT
+    process_factory: ProcessFactory | None = None
+    cancel_event: threading.Event | None = None
+    target: TuneTarget | None = None
+    has_vmaf: bool = True
+    black_ratios: Sequence[float] | None = None
+    metric_runner: Callable[[list[str], str], tuple[int, str]] | None = None
+    process_priority: str | None = None
+    batch_id: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class TuneOptions(ProbeOptions):
+    """정밀 탐색 전용 옵션: 탐색 폭, 시간 예산, 시계, 진행 콜백, 일시중지 제어"""
+
+    max_probes: int = TUNE_MAX_PROBES
+    delta_max: float | None = None
+    max_elapsed_sec: float | None = TUNE_TIME_BUDGET_SEC
+    clock: Callable[[], float] = time.monotonic
+    on_probe: Callable[[int, int, float], None] | None = None
+    control: PauseControl | None = None
 
 
 def plan_signature(plan: EncodePlan) -> str:
@@ -165,7 +215,7 @@ def tuning_black_ratios(
             source_path=source_path,
             points=[start for start, _length in segments],
             ffmpeg_executable=ffmpeg_exec,
-            runner=ProcessStderrRunner(cancel_event=cancel_event),
+            runner=build_process_runner(cancel_event),
             work_dir=work_dir,
             fast_keyframe_seek=True,
             cancel_event=cancel_event,
@@ -180,26 +230,7 @@ def tuning_black_ratios(
     return tuple(ratios)
 
 
-def tune_quality_for_video(
-    *,
-    job: TuneJob,
-    plan: EncodePlan,
-    ffmpeg_exec: str = FFMPEG_EXECUTABLE_DEFAULT,
-    process_factory: ProcessFactory | None = None,
-    cancel_event: threading.Event | None = None,
-    target: TuneTarget | None = None,
-    has_vmaf: bool = True,
-    black_ratios: Sequence[float] | None = None,
-    max_probes: int = TUNE_MAX_PROBES,
-    delta_max: float | None = None,
-    max_elapsed_sec: float | None = TUNE_TIME_BUDGET_SEC,
-    clock: Callable[[], float] = time.monotonic,
-    metric_runner: Callable[[list[str], str], tuple[int, str]] | None = None,
-    on_probe: Callable[[int, int, float], None] | None = None,
-    control: PauseControl | None = None,
-    batch_id: int = 0,
-    process_priority: str | None = None,
-) -> TuneResult:
+def tune_quality_for_video(*, request: TuneRequest, options: TuneOptions) -> TuneResult:
     """영상 한 개의 품질값 정밀 결정을 실제 샘플 인코딩과 지표 측정으로 수행
 
     - 구간 선택은 결정 19 공통 규칙(10~90%, 20초 미만 전체, 검은 구간 제외)을 따름
@@ -215,6 +246,23 @@ def tune_quality_for_video(
     - 기준 화소 크기를 모르는 축소 계획은 지표를 잴 수 없으므로 샘플 인코딩 전에 측정 불가로 되돌림
     - `process_priority`를 주면 샘플 인코딩을 본 인코딩과 같은 우선순위로 돌림
     """
+    job = request.job
+    plan = request.plan
+    ffmpeg_exec = options.ffmpeg_exec
+    process_factory = options.process_factory
+    cancel_event = options.cancel_event
+    target = options.target
+    has_vmaf = options.has_vmaf
+    black_ratios = options.black_ratios
+    max_probes = options.max_probes
+    delta_max = options.delta_max
+    max_elapsed_sec = options.max_elapsed_sec
+    clock = options.clock
+    metric_runner = options.metric_runner
+    on_probe = options.on_probe
+    control = options.control
+    batch_id = options.batch_id
+    process_priority = options.process_priority
     resolved_target = target if target is not None else TuneTarget()
     spec = get_encoder_spec(job.encoder)
     integer_scale = spec is not None and spec.integer_scale
@@ -264,7 +312,7 @@ def tune_quality_for_video(
         probe_runner = (
             metric_runner
             if metric_runner is not None
-            else build_metric_runner(probe_cancel, timeout_sec=_remaining(), clock=clock)
+            else build_process_runner(probe_cancel, timeout_sec=_remaining(), clock=clock)
         )
         runtime = ProbeRuntime(
             ffmpeg_exec=ffmpeg_exec,
@@ -320,24 +368,16 @@ def tune_quality_for_video(
     return result
 
 
-def compare_downscale_samples(
-    *,
-    job: TuneJob,
-    original_plan: EncodePlan,
-    candidate_plan: EncodePlan,
-    baseline_quality: float,
-    protect_quality: float,
-    ffmpeg_exec: str = FFMPEG_EXECUTABLE_DEFAULT,
-    process_factory: ProcessFactory | None = None,
-    cancel_event: threading.Event | None = None,
-    target: TuneTarget | None = None,
-    has_vmaf: bool = True,
-    black_ratios: Sequence[float] | None = None,
-    metric_runner: Callable[[list[str], str], tuple[int, str]] | None = None,
-    candidate_probe: QualityProbe | None = None,
-    process_priority: str | None = None,
-    batch_id: int = 0,
-) -> DownscaleComparison:
+def _resolved_candidate_quality(request: CompareRequest) -> float:
+    """비교 요청의 후보 기준 품질값. 명시 값, 재사용 프로브, 작업 기준 순서"""
+    if request.candidate_quality is not None:
+        return request.candidate_quality
+    if request.candidate_probe is not None:
+        return request.candidate_probe.quality
+    return request.job.baseline_quality
+
+
+def compare_downscale_samples(*, request: CompareRequest, options: ProbeOptions) -> DownscaleComparison:
     """[원본(크롭) 해상도 + 보호 품질값]과 [축소 해상도 + 기준 품질값]을 같은 구간 샘플로 비교
 
     - 두 계획은 원본 경로가 같아야 하고, 비트레이트는 각 계획의 샘플 산출물 실측값으로 비교
@@ -348,8 +388,23 @@ def compare_downscale_samples(
       샘플 인코딩 없이 원본 해상도 유지로 판정
     - `process_priority`를 주면 비교 샘플도 본 인코딩과 같은 우선순위로 돌림
     """
+    job = request.job
+    original_plan = request.original_plan
+    candidate_plan = request.candidate_plan
+    baseline_quality = _resolved_candidate_quality(request)
+    protect_quality = request.original_quality
+    candidate_probe = request.candidate_probe
+    ffmpeg_exec = options.ffmpeg_exec
+    process_factory = options.process_factory
+    cancel_event = options.cancel_event
+    target = options.target
+    has_vmaf = options.has_vmaf
+    black_ratios = options.black_ratios
+    metric_runner = options.metric_runner
+    process_priority = options.process_priority
+    batch_id = options.batch_id
     factory = process_factory if process_factory is not None else default_process_factory
-    runner = metric_runner if metric_runner is not None else build_metric_runner(cancel_event)
+    runner = metric_runner if metric_runner is not None else build_process_runner(cancel_event)
     segments = tuning_segments(job.source_duration_sec, black_ratios)
     if not segments:
         return DownscaleComparison(
@@ -501,22 +556,9 @@ def comparison_from_record(record: SampleTuneRecord) -> DownscaleComparison | No
 
 def compare_downscale_cached(
     *,
-    job: TuneJob,
-    candidate_plan: EncodePlan,
-    original_plan: EncodePlan,
-    candidate_probe: QualityProbe | None = None,
-    original_quality: float,
+    request: CompareRequest,
+    options: ProbeOptions,
     cache: SampleTunerCache,
-    target: TuneTarget | None = None,
-    candidate_quality: float | None = None,
-    process_factory: ProcessFactory | None = None,
-    ffmpeg_exec: str = FFMPEG_EXECUTABLE_DEFAULT,
-    cancel_event: threading.Event | None = None,
-    has_vmaf: bool = True,
-    black_ratios: Sequence[float] | None = None,
-    metric_runner: Callable[[list[str], str], tuple[int, str]] | None = None,
-    process_priority: str | None = None,
-    batch_id: int = 0,
 ) -> DownscaleComparison:
     """축소 비교를 캐시 먼저 확인하고, 없으면 원본 옵션만 샘플 인코딩해 판정한 뒤 저장
 
@@ -527,22 +569,18 @@ def compare_downscale_cached(
     - 취소된 비교도 오염을 막으려고 저장하지 않음
     - `process_priority`를 주면 비교 샘플도 본 인코딩과 같은 우선순위로 돌림
     """
-    resolved_target = target if target is not None else TuneTarget()
-    if candidate_quality is not None:
-        resolved_candidate_quality = candidate_quality
-    elif candidate_probe is not None:
-        resolved_candidate_quality = candidate_probe.quality
-    else:
-        resolved_candidate_quality = job.baseline_quality
-    segments = tuning_segments(job.source_duration_sec, black_ratios)
+    job = request.job
+    resolved_target = options.target if options.target is not None else TuneTarget()
+    resolved_candidate_quality = _resolved_candidate_quality(request)
+    segments = tuning_segments(job.source_duration_sec, options.black_ratios)
     key = tune_cache_key(
         job,
-        baseline_quality=original_quality,
-        plan_hash=comparison_plan_hash(candidate_plan, original_plan),
+        baseline_quality=request.original_quality,
+        plan_hash=comparison_plan_hash(request.candidate_plan, request.original_plan),
         target_key=comparison_target_key(
             target=resolved_target,
             candidate_quality=resolved_candidate_quality,
-            has_vmaf=has_vmaf,
+            has_vmaf=options.has_vmaf,
             segments=segments,
         ),
     )
@@ -551,27 +589,11 @@ def compare_downscale_cached(
         if cached is not None:
             restored = comparison_from_record(cached)
             if restored is not None:
-                trace(batch_id, identity_of(job.source_path), "compare_cache", event=EV_END, end="ok", hit=True)
+                trace(options.batch_id, identity_of(job.source_path), "compare_cache", event=EV_END, end="ok", hit=True)
                 return restored
-    trace(batch_id, identity_of(job.source_path), "compare_cache", event=EV_END, end="ok", hit=False)
-    comparison = compare_downscale_samples(
-        job=job,
-        original_plan=original_plan,
-        candidate_plan=candidate_plan,
-        baseline_quality=resolved_candidate_quality,
-        protect_quality=original_quality,
-        ffmpeg_exec=ffmpeg_exec,
-        process_factory=process_factory,
-        cancel_event=cancel_event,
-        target=resolved_target,
-        has_vmaf=has_vmaf,
-        black_ratios=black_ratios,
-        metric_runner=metric_runner,
-        candidate_probe=candidate_probe,
-        process_priority=process_priority,
-        batch_id=batch_id,
-    )
-    cancelled = cancel_event is not None and cancel_event.is_set()
+    trace(options.batch_id, identity_of(job.source_path), "compare_cache", event=EV_END, end="ok", hit=False)
+    comparison = compare_downscale_samples(request=request, options=options)
+    cancelled = options.cancel_event is not None and options.cancel_event.is_set()
     cacheable = comparison.original_probe.measurable and comparison.reason != REASON_UNMEASURABLE
     if key is not None and not cancelled and cacheable:
         cache.save(record_from_comparison(key, comparison))
@@ -585,24 +607,9 @@ def open_default_cache() -> SampleTunerCache:
 
 def tune_quality_cached(
     *,
-    job: TuneJob,
-    plan: EncodePlan,
+    request: TuneRequest,
+    options: TuneOptions,
     cache: SampleTunerCache,
-    target: TuneTarget | None = None,
-    process_factory: ProcessFactory | None = None,
-    ffmpeg_exec: str = FFMPEG_EXECUTABLE_DEFAULT,
-    cancel_event: threading.Event | None = None,
-    has_vmaf: bool = True,
-    black_ratios: Sequence[float] | None = None,
-    max_probes: int = TUNE_MAX_PROBES,
-    delta_max: float | None = None,
-    max_elapsed_sec: float | None = TUNE_TIME_BUDGET_SEC,
-    clock: Callable[[], float] = time.monotonic,
-    metric_runner: Callable[[list[str], str], tuple[int, str]] | None = None,
-    on_probe: Callable[[int, int, float], None] | None = None,
-    control: PauseControl | None = None,
-    batch_id: int = 0,
-    process_priority: str | None = None,
 ) -> TuneResult:
     """캐시를 먼저 확인하고 없으면 샘플 인코딩으로 탐색한 뒤 결과를 저장
 
@@ -611,9 +618,11 @@ def tune_quality_cached(
     - 제한 시간을 넘겨 수렴하지 못한 결과도 저장하지 않아, 다음 실행이 예산을 다시 씀
     - `process_priority`를 주면 샘플 인코딩을 본 인코딩과 같은 우선순위로 돌림
     """
-    resolved_target = target if target is not None else TuneTarget()
-    started_at = clock()
-    resolved_delta_max = PROTECT_CQ_DELTA_MAX if delta_max is None else delta_max
+    job = request.job
+    plan = request.plan
+    resolved_target = options.target if options.target is not None else TuneTarget()
+    started_at = options.clock()
+    resolved_delta_max = PROTECT_CQ_DELTA_MAX if options.delta_max is None else options.delta_max
     key = tune_cache_key(
         job,
         baseline_quality=job.baseline_quality,
@@ -621,43 +630,33 @@ def tune_quality_cached(
         target_key=tune_target_key(
             target=resolved_target,
             delta_max=resolved_delta_max,
-            max_probes=max_probes,
-            has_vmaf=has_vmaf,
-            segments=tuning_segments(job.source_duration_sec, black_ratios),
+            max_probes=options.max_probes,
+            has_vmaf=options.has_vmaf,
+            segments=tuning_segments(job.source_duration_sec, options.black_ratios),
         ),
     )
     if key is not None:
         cached = cache.load(key)
         if cached is not None:
-            trace(batch_id, identity_of(plan.source_path), "tune_cache", event=EV_END, end="ok",
+            trace(options.batch_id, identity_of(plan.source_path), "tune_cache", event=EV_END, end="ok",
                   hit=True, chosen=cached.result.best_quality)
             return cached.result
-    trace(batch_id, identity_of(plan.source_path), "tune_cache", event=EV_END, end="ok",
+    trace(options.batch_id, identity_of(plan.source_path), "tune_cache", event=EV_END, end="ok",
           hit=False, quality=job.baseline_quality)
-    remaining = None if max_elapsed_sec is None else max(0.0, max_elapsed_sec - (clock() - started_at))
-    result = tune_quality_for_video(
-        job=job,
-        plan=plan,
-        ffmpeg_exec=ffmpeg_exec,
-        process_factory=process_factory,
-        cancel_event=cancel_event,
-        target=resolved_target,
-        has_vmaf=has_vmaf,
-        black_ratios=black_ratios,
-        max_probes=max_probes,
-        delta_max=delta_max,
-        max_elapsed_sec=remaining,
-        clock=clock,
-        metric_runner=metric_runner,
-        on_probe=on_probe,
-        control=control,
-        batch_id=batch_id,
-        process_priority=process_priority,
+    remaining = (
+        None
+        if options.max_elapsed_sec is None
+        else max(0.0, options.max_elapsed_sec - (options.clock() - started_at))
     )
-    cancelled = cancel_event is not None and cancel_event.is_set()
+    result = tune_quality_for_video(request=request, options=replace(options, max_elapsed_sec=remaining))
+    cancelled = options.cancel_event is not None and options.cancel_event.is_set()
     # - 예산을 다 쓰고 수렴하지 못한 결과는 다음 실행이 다시 재도록 저장하지 않음
     #   탐색 안에서 예산을 다 써 중단한 경우도 있으므로 종료 뒤 시계로 다시 판정
-    exhausted = max_elapsed_sec is not None and clock() - started_at >= max_elapsed_sec and not result.converged
+    exhausted = (
+        options.max_elapsed_sec is not None
+        and options.clock() - started_at >= options.max_elapsed_sec
+        and not result.converged
+    )
     if key is not None and not cancelled and not exhausted and result.reason != REASON_UNMEASURABLE:
         cache.save(record_from_result(key, result))
     return result

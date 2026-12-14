@@ -361,11 +361,14 @@ def measure_probe(
         return probe
 
 
-def build_metric_runner(
+def build_process_runner(
     cancel_event: threading.Event | None,
     *,
     timeout_sec: float | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> Callable[[list[str], str], tuple[int, str]]:
-    """지표 명령 실행기. 취소 신호와 남은 시간을 넘겨 실행 중인 FFmpeg를 kill하게 함"""
+    """stderr를 쓰는 FFmpeg 실행기. 취소 신호와 남은 시간을 넘겨 실행 중인 프로세스를 kill하게 함
+
+    - 지표 명령과 키프레임 스캔처럼 실행기 구성이 같은 호출자가 함께 씀
+    """
     return ProcessStderrRunner(cancel_event=cancel_event, timeout_sec=timeout_sec, clock=clock)

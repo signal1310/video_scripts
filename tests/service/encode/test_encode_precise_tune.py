@@ -100,7 +100,7 @@ class _TunerCase(unittest.TestCase):
 
         def _tune(**kwargs: Any) -> TuneResult:
             self.calls.append(kwargs)
-            on_probe = kwargs.get("on_probe")
+            on_probe = kwargs["options"].on_probe
             if on_probe is not None:
                 for index in range(1, len(result.probes) + 1):
                     on_probe(index, len(result.probes), 0.0)
@@ -157,7 +157,7 @@ class TestPreciseQualityTuner(_TunerCase):
             reason=REASON_CONVERGED,
         )
         self._tuner(result)(7, _job(self.tmp, source_width=3840), _plan(self.tmp))
-        tune_job = self.calls[0]["job"]
+        tune_job = self.calls[0]["request"].job
         self.assertEqual((tune_job.width, tune_job.height), (3840, 1600))
 
     def test_tune_job_size_is_zero_when_source_size_is_unknown(self) -> None:
@@ -169,7 +169,7 @@ class TestPreciseQualityTuner(_TunerCase):
             reason=REASON_CONVERGED,
         )
         self._tuner(result)(7, _job(self.tmp), _plan(self.tmp))
-        tune_job = self.calls[0]["job"]
+        tune_job = self.calls[0]["request"].job
         self.assertEqual((tune_job.width, tune_job.height), (0, 0))
 
     def test_cancel_returns_none(self) -> None:
@@ -211,11 +211,11 @@ class TestPreciseQualityTuner(_TunerCase):
         self._tuner(result, abort=abort)(5, _job(self.tmp), _plan(self.tmp))
         self.assertTrue(self.calls)
         call = self.calls[0]
-        self.assertIs(call["cancel_event"], abort)
-        self.assertEqual(call["batch_id"], 5)
-        self.assertEqual(call["job"].encoder, "hevc_nvenc")
-        self.assertEqual(call["job"].baseline_quality, 22.0)
-        self.assertTrue(callable(call["on_probe"]))
+        self.assertIs(call["options"].cancel_event, abort)
+        self.assertEqual(call["options"].batch_id, 5)
+        self.assertEqual(call["request"].job.encoder, "hevc_nvenc")
+        self.assertEqual(call["request"].job.baseline_quality, 22.0)
+        self.assertTrue(callable(call["options"].on_probe))
 
     def test_tuner_forwards_time_budget_as_max_elapsed_sec(self) -> None:
         """time_budget_sec를 정밀 탐색의 max_elapsed_sec로 넘기고, 기본값은 공용 상수인지 확인"""
@@ -235,7 +235,7 @@ class TestPreciseQualityTuner(_TunerCase):
             tune=lambda **kwargs: self.calls.append(kwargs) or result,
         )
         default_tuner(7, _job(self.tmp), _plan(self.tmp))
-        self.assertEqual(self.calls[0]["max_elapsed_sec"], TUNE_TIME_BUDGET_SEC)
+        self.assertEqual(self.calls[0]["options"].max_elapsed_sec, TUNE_TIME_BUDGET_SEC)
 
         self.calls.clear()
         custom_tuner = PreciseQualityTuner(
@@ -248,7 +248,7 @@ class TestPreciseQualityTuner(_TunerCase):
             time_budget_sec=180.0,
         )
         custom_tuner(7, _job(self.tmp), _plan(self.tmp))
-        self.assertEqual(self.calls[0]["max_elapsed_sec"], 180.0)
+        self.assertEqual(self.calls[0]["options"].max_elapsed_sec, 180.0)
 
     def test_tuner_forwards_scanned_black_ratios_to_search(self) -> None:
         """주입한 검은 구간 비율 스캔 결과를 정밀 탐색에 그대로 넘기는지 확인"""
@@ -272,7 +272,7 @@ class TestPreciseQualityTuner(_TunerCase):
             scan_black_ratios=_scan,
         )
         tuner(7, _job(self.tmp), _plan(self.tmp))
-        self.assertEqual(self.calls[0]["black_ratios"], (0.1, 0.9, 0.2))
+        self.assertEqual(self.calls[0]["options"].black_ratios, (0.1, 0.9, 0.2))
 
     def test_all_black_segments_keep_planned_quality_without_measurement(self) -> None:
         """모든 대표 구간이 검은 화면이면 샘플 측정 없이 계획 품질값을 유지하는지 확인"""
@@ -299,7 +299,7 @@ class TestPreciseQualityTuner(_TunerCase):
         )
         outcome = tuner(7, _job(self.tmp), _plan(self.tmp))
         assert outcome is not None
-        self.assertEqual(calls[0]["black_ratios"], (1.0, 1.0, 1.0))
+        self.assertEqual(calls[0]["options"].black_ratios, (1.0, 1.0, 1.0))
         self.assertEqual(outcome.adopted_quality, 22.0)
         self.assertEqual(outcome.reason, "품질값 22.0 유지 (화질 측정 불가)")
         phases = [event.phase for event in self.events if event.phase is not None]
@@ -382,14 +382,14 @@ class TestTargetForwarding(_TunerCase):
         """설정에서 온 VMAF/SSIM 기준이 탐색과 비교 호출에 같은 값으로 전달되는지 확인"""
         target = TuneTarget(vmaf_min=99.0, ssim_min=0.999)
         self._tuner_with_target(target)(7, _downscale_job(self.tmp), _downscale_plan(self.tmp))
-        self.assertEqual(self.calls[0]["target"], target)
-        self.assertEqual(self.compare_calls[0]["target"], target)
-        self.assertEqual(self.compare_calls[0]["batch_id"], 7)
+        self.assertEqual(self.calls[0]["options"].target, target)
+        self.assertEqual(self.compare_calls[0]["options"].target, target)
+        self.assertEqual(self.compare_calls[0]["options"].batch_id, 7)
 
     def test_default_target_matches_the_shared_roundtrip_thresholds(self) -> None:
         """목표를 주지 않으면 왕복 측정과 같은 기본 기준을 씀"""
         self._tuner_with_target(None)(7, _downscale_job(self.tmp), _downscale_plan(self.tmp))
-        self.assertEqual(self.calls[0]["target"], TuneTarget())
+        self.assertEqual(self.calls[0]["options"].target, TuneTarget())
 
 
 def _converged(quality: float) -> TuneResult:
@@ -498,12 +498,12 @@ class TestDownscaleComparisonWiring(_TunerCase):
         self.assertEqual(outcome.adopted_quality, 26.0)
         self.assertEqual(len(self.compare_calls), 1)
         call = self.compare_calls[0]
-        self.assertIsNone(call["original_plan"].scale_filter)
-        self.assertEqual(call["original_plan"].output_size, (3840, 2160))
-        self.assertEqual(call["candidate_plan"].scale_filter, "scale=1920:1080")
-        self.assertEqual(call["original_quality"], 26.0)
-        self.assertEqual(call["candidate_quality"], 22.0)
-        self.assertIsNone(call["candidate_probe"])
+        self.assertIsNone(call["request"].original_plan.scale_filter)
+        self.assertEqual(call["request"].original_plan.output_size, (3840, 2160))
+        self.assertEqual(call["request"].candidate_plan.scale_filter, "scale=1920:1080")
+        self.assertEqual(call["request"].original_quality, 26.0)
+        self.assertEqual(call["request"].candidate_quality, 22.0)
+        self.assertIsNone(call["request"].candidate_probe)
 
     def test_probe_is_reused_only_when_it_matches_the_candidate_baseline(self) -> None:
         """탐색 프로브가 축소 기준 품질값과 같을 때만 재사용하고, 다르면 다시 재도록 넘기지 않음
@@ -519,10 +519,10 @@ class TestDownscaleComparisonWiring(_TunerCase):
         )
         self._tuner_with_compare(comparison, result)(7, _downscale_job(self.tmp), _downscale_plan(self.tmp))
         call = self.compare_calls[0]
-        self.assertEqual(call["candidate_quality"], 22.0)
-        self.assertIsNotNone(call["candidate_probe"])
-        assert call["candidate_probe"] is not None
-        self.assertEqual(call["candidate_probe"].quality, 22.0)
+        self.assertEqual(call["request"].candidate_quality, 22.0)
+        self.assertIsNotNone(call["request"].candidate_probe)
+        assert call["request"].candidate_probe is not None
+        self.assertEqual(call["request"].candidate_probe.quality, 22.0)
 
     def test_unmeasurable_comparison_leaves_the_decision_empty(self) -> None:
         """원본 규격을 재지 못한 비교는 확정 판정 없이 계획한 축소 옵션과 품질값을 그대로 둠(이어서 재시도)"""
@@ -579,7 +579,7 @@ class TestDownscaleComparisonWiring(_TunerCase):
         )
         job = replace(_downscale_job(self.tmp), original_quality=27.0)
         self._tuner_with_compare(comparison)(7, job, _downscale_plan(self.tmp))
-        self.assertEqual(self.compare_calls[0]["original_quality"], 27.0)
+        self.assertEqual(self.compare_calls[0]["request"].original_quality, 27.0)
 
     def test_downscale_wins_and_keeps_the_planned_plan(self) -> None:
         comparison = DownscaleComparison(
@@ -637,8 +637,8 @@ class TestDownscaleComparisonWiring(_TunerCase):
         )
         outcome = tuner(7, _downscale_job(self.tmp), _downscale_plan(self.tmp))
         assert outcome is not None
-        self.assertEqual(tune_calls[0]["process_priority"], "below_normal")
-        self.assertEqual(compare_calls[0]["process_priority"], "below_normal")
+        self.assertEqual(tune_calls[0]["options"].process_priority, "below_normal")
+        self.assertEqual(compare_calls[0]["options"].process_priority, "below_normal")
 
     def test_manual_output_resolution_skips_the_comparison(self) -> None:
         tuner = self._tuner_with_compare(None)

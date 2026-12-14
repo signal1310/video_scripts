@@ -1,7 +1,7 @@
 """인코딩 실행 전 품질값 정밀 결정 단계(결정 18, 6a-2/6a-3)
 
 - 대상 선택은 순수 규칙(`core.precise_tune_policy.should_precise_tune`)이 배치를 만들 때 정함
-- 이 모듈은 실행만 맡고, 샘플 인코딩과 지표 측정, 결과 캐시는 `sample_tuner_service`를 그대로 씀
+- 이 모듈은 실행만 맡고, 구간 표본 측정은 `sample_probe_measurement`, 탐색과 결과 캐시는 `sample_tuner_service`를 그대로 씀
 - 축소 후보는 같은 구간 표본으로 [원본(크롭) + 보호 품질값]을 한 번 더 재서 원본 규격 유지 여부를 정함
 - 진행은 사전 예측과 같은 단계 이벤트로 보내 화면이 정밀 결정 차례를 함께 표시
 - 취소되면 `TuneResult.converged`가 거짓이므로 호출자가 계획한 품질값을 그대로 씀
@@ -43,8 +43,12 @@ from src.service.encode.encode_pause import PauseControl
 from src.service.encode.encode_ports import ProcessFactory
 from src.service.encode.encode_trace import EV_END, trace, trace_stage
 from src.service.encode.sample_tuner_service import (
+    CompareRequest,
+    ProbeOptions,
     SampleTunerCache,
     TuneJob,
+    TuneOptions,
+    TuneRequest,
     compare_downscale_cached,
     open_default_cache,
     tune_quality_cached,
@@ -222,20 +226,21 @@ class PreciseQualityTuner:
             self._notify(batch_id, source, previous_quality, index, total)
 
         result = self._tune(
-            job=tune_job,
-            plan=plan,
+            request=TuneRequest(job=tune_job, plan=plan),
+            options=TuneOptions(
+                ffmpeg_exec=self._ffmpeg,
+                process_factory=self._factory,
+                cancel_event=self._abort,
+                target=self._target,
+                on_probe=_on_probe,
+                control=self._control,
+                batch_id=batch_id,
+                delta_max=self._delta_max,
+                black_ratios=black_ratios,
+                process_priority=self._priority,
+                max_elapsed_sec=self._time_budget_sec,
+            ),
             cache=self._cache,
-            process_factory=self._factory,
-            ffmpeg_exec=self._ffmpeg,
-            cancel_event=self._abort,
-            target=self._target,
-            on_probe=_on_probe,
-            control=self._control,
-            batch_id=batch_id,
-            delta_max=self._delta_max,
-            black_ratios=black_ratios,
-            process_priority=self._priority,
-            max_elapsed_sec=self._time_budget_sec,
         )
         if self._abort.is_set():
             return None
@@ -347,20 +352,24 @@ class PreciseQualityTuner:
         candidate_quality = tune_job.baseline_quality
         reusable = probe if probe.quality == candidate_quality else None
         return self._compare(
-            job=tune_job,
-            candidate_plan=plan,
-            original_plan=original_plan,
-            candidate_probe=reusable,
-            candidate_quality=candidate_quality,
-            original_quality=job.original_quality if job.original_quality is not None else job.quality,
+            request=CompareRequest(
+                job=tune_job,
+                original_plan=original_plan,
+                candidate_plan=plan,
+                original_quality=job.original_quality if job.original_quality is not None else job.quality,
+                candidate_quality=candidate_quality,
+                candidate_probe=reusable,
+            ),
+            options=ProbeOptions(
+                process_factory=self._factory,
+                ffmpeg_exec=self._ffmpeg,
+                cancel_event=self._abort,
+                target=self._target,
+                black_ratios=black_ratios,
+                process_priority=self._priority,
+                batch_id=batch_id,
+            ),
             cache=self._cache,
-            process_factory=self._factory,
-            ffmpeg_exec=self._ffmpeg,
-            cancel_event=self._abort,
-            target=self._target,
-            black_ratios=black_ratios,
-            process_priority=self._priority,
-            batch_id=batch_id,
         )
 
     def _notify(

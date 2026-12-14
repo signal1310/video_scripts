@@ -8,9 +8,10 @@ import sqlite3
 import threading
 import unittest
 from collections.abc import Callable, Sequence
-from dataclasses import replace
+from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from unittest import mock
 
 from src.core import command_history
@@ -49,7 +50,7 @@ from src.service.encode import sample_tuner_service as service
 from src.service.encode.encode_trace import TRACE_LOGGER_NAME, TRACE_PREFIX
 from src.service.encode.sample_probe_measurement import (
     ProbeRuntime,
-    build_metric_runner,
+    build_process_runner,
     build_segment_metric_command,
     measure_probe,
     measure_segment_metric,
@@ -57,11 +58,14 @@ from src.service.encode.sample_probe_measurement import (
 )
 from src.service.encode.sample_tuner_service import (
     CACHE_COLUMNS,
+    CompareRequest,
+    ProbeOptions,
     SampleTunerCache,
     SampleTuneRecord,
     TuneCacheKey,
     TuneJob,
-    compare_downscale_cached,
+    TuneOptions,
+    TuneRequest,
     comparison_from_record,
     comparison_plan_hash,
     plan_signature,
@@ -71,8 +75,6 @@ from src.service.encode.sample_tuner_service import (
     record_from_result,
     record_to_row,
     row_to_record,
-    tune_quality_cached,
-    tune_quality_for_video,
     tuning_segments,
 )
 
@@ -198,6 +200,108 @@ def _probe(
         has_vmaf=has_vmaf,
         reference_size=reference_size,
     )
+
+
+def _tune_call(*, job: TuneJob, plan: EncodePlan, **options: Any) -> TuneResult:
+    """기존 키워드 입력을 요청/옵션 객체로 묶어 정밀 탐색 진입점을 부름"""
+    return service.tune_quality_for_video(
+        request=TuneRequest(job=job, plan=plan),
+        options=TuneOptions(**options),
+    )
+
+
+def _compare_call(
+    *,
+    job: TuneJob,
+    original_plan: EncodePlan,
+    candidate_plan: EncodePlan,
+    baseline_quality: float,
+    protect_quality: float,
+    candidate_probe: QualityProbe | None = None,
+    **options: Any,
+) -> DownscaleComparison:
+    """기존 키워드 입력을 비교 요청/옵션 객체로 묶어 축소 비교 진입점을 부름"""
+    return service.compare_downscale_samples(
+        request=CompareRequest(
+            job=job,
+            original_plan=original_plan,
+            candidate_plan=candidate_plan,
+            original_quality=protect_quality,
+            candidate_quality=baseline_quality,
+            candidate_probe=candidate_probe,
+        ),
+        options=ProbeOptions(**options),
+    )
+
+
+def _tune_cached_call(*, job: TuneJob, plan: EncodePlan, cache: SampleTunerCache, **options: Any) -> TuneResult:
+    """기존 키워드 입력을 요청/옵션 객체로 묶어 캐시 진입점을 부름"""
+    return service.tune_quality_cached(
+        request=TuneRequest(job=job, plan=plan),
+        options=TuneOptions(**options),
+        cache=cache,
+    )
+
+
+def _compare_cached_call(
+    *,
+    job: TuneJob,
+    original_plan: EncodePlan,
+    candidate_plan: EncodePlan,
+    original_quality: float,
+    cache: SampleTunerCache,
+    candidate_quality: float | None = None,
+    candidate_probe: QualityProbe | None = None,
+    **options: Any,
+) -> DownscaleComparison:
+    """기존 키워드 입력을 비교 요청/옵션 객체로 묶어 캐시 비교 진입점을 부름"""
+    return service.compare_downscale_cached(
+        request=CompareRequest(
+            job=job,
+            original_plan=original_plan,
+            candidate_plan=candidate_plan,
+            original_quality=original_quality,
+            candidate_quality=candidate_quality,
+            candidate_probe=candidate_probe,
+        ),
+        options=ProbeOptions(**options),
+        cache=cache,
+    )
+
+
+class TestTunerRequestContracts(unittest.TestCase):
+    """요청/옵션 dataclass가 불변이고 공통 옵션을 상속하는지 확인"""
+
+    def test_requests_and_options_are_frozen_slots(self) -> None:
+        with TemporaryDirectory() as tmp:
+            request = TuneRequest(job=_job(), plan=_plan(tmp))
+            comparison = CompareRequest(
+                job=_job(),
+                original_plan=_plan(tmp),
+                candidate_plan=_plan(tmp),
+                original_quality=26.0,
+            )
+        options = TuneOptions(max_probes=2, black_ratios=(0.0, 0.9, 0.0))
+        self.assertIsInstance(options, ProbeOptions)
+        self.assertEqual(options.max_probes, 2)
+        self.assertFalse(hasattr(request, "__dict__"))
+        self.assertFalse(hasattr(comparison, "__dict__"))
+        self.assertFalse(hasattr(options, "__dict__"))
+        with self.assertRaises(FrozenInstanceError):
+            attribute = "max_probes"
+            setattr(options, attribute, 9)
+
+    def test_compare_request_defaults_candidate_probe_to_none(self) -> None:
+        with TemporaryDirectory() as tmp:
+            request = CompareRequest(
+                job=_job(),
+                original_plan=_plan(tmp),
+                candidate_plan=_plan(tmp),
+                original_quality=26.0,
+            )
+        self.assertIsNone(request.candidate_quality)
+        self.assertIsNone(request.candidate_probe)
+        self.assertEqual(request.original_quality, 26.0)
 
 
 class TestSegmentSelection(unittest.TestCase):
@@ -555,7 +659,7 @@ class TestUnmeasurableCauses(unittest.TestCase):
     def test_failed_segments_report_the_cause(self) -> None:
         """샘플 구간 일부가 실패하면 구간 실패 원인 코드를 남기는지 확인"""
         with TemporaryDirectory() as tmp:
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=lambda args, _line: _FailedSample(args),
@@ -570,7 +674,7 @@ class TestUnmeasurableCauses(unittest.TestCase):
             def _runner(_args: list[str], _work_dir: str) -> tuple[int, str]:
                 raise TimeoutError
 
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=_factory(),
@@ -584,7 +688,7 @@ class TestUnmeasurableCauses(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             cancel = threading.Event()
             cancel.set()
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=_factory(),
@@ -597,7 +701,7 @@ class TestUnmeasurableCauses(unittest.TestCase):
     def test_no_metric_reports_the_cause(self) -> None:
         """VMAF와 SSIM 모두 점수를 내지 못하면 지표 없음 원인 코드를 남기는지 확인"""
         with TemporaryDirectory() as tmp:
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=_factory(),
@@ -612,7 +716,7 @@ class TestUnmeasurableCauses(unittest.TestCase):
             def _runner(_args: list[str], _work_dir: str) -> tuple[int, str]:
                 raise RuntimeError("지표 실행 실패")
 
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=_factory(),
@@ -624,7 +728,7 @@ class TestUnmeasurableCauses(unittest.TestCase):
     def test_no_usable_segments_reports_the_cause(self) -> None:
         """검은 구간을 빼고 남는 구간이 없으면 구간 없음 원인 코드를 남기는지 확인"""
         with TemporaryDirectory() as tmp:
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=_factory(),
@@ -638,7 +742,7 @@ class TestUnmeasurableCauses(unittest.TestCase):
     def test_unknown_reference_size_reports_the_cause(self) -> None:
         """축소 계획의 기준 화소 크기를 모르면 기준 크기 없음 원인 코드를 남기는지 확인"""
         with TemporaryDirectory() as tmp:
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(width=0, height=0),
                 plan=_plan(tmp, scale_filter="scale=1920:1080"),
                 process_factory=_factory(),
@@ -650,7 +754,7 @@ class TestUnmeasurableCauses(unittest.TestCase):
     def test_comparison_without_segments_reports_the_cause(self) -> None:
         """모든 대표 구간이 검은 화면인 비교가 구간 없음 원인 코드를 남기는지 확인"""
         with TemporaryDirectory() as tmp:
-            comparison = service.compare_downscale_samples(
+            comparison = _compare_call(
                 job=_job(),
                 original_plan=_plan(tmp, quality=26.0),
                 candidate_plan=_plan(tmp, quality=22.0, scale_filter="scale=1920:1080"),
@@ -666,7 +770,7 @@ class TestUnmeasurableCauses(unittest.TestCase):
     def test_comparison_without_reference_size_reports_the_cause(self) -> None:
         """기준 화소 크기를 모르는 비교가 기준 크기 없음 원인 코드를 남기는지 확인"""
         with TemporaryDirectory() as tmp:
-            comparison = service.compare_downscale_samples(
+            comparison = _compare_call(
                 job=_job(width=0, height=0),
                 original_plan=_plan(tmp, quality=26.0),
                 candidate_plan=_plan(tmp, quality=22.0, scale_filter="scale=1920:1080"),
@@ -725,7 +829,7 @@ class TestTuneQualityForVideo(unittest.TestCase):
     def test_converged_search_returns_passing_quality(self) -> None:
         with TemporaryDirectory() as tmp:
             tracker = _QualityTracker()
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=tracker.factory,
@@ -747,7 +851,7 @@ class TestTuneQualityForVideo(unittest.TestCase):
                 tracker.factory(args, _on_line)
                 return _PriorityRecorder(args, seen)
 
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=_factory,
@@ -768,7 +872,7 @@ class TestTuneQualityForVideo(unittest.TestCase):
                 graphs.append(args[args.index("-lavfi") + 1])
                 return tracker.runner(args, work_dir)
 
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp, scale_filter="scale=1920:1080", crop_filter="crop=3840:1600:0:280"),
                 process_factory=tracker.factory,
@@ -793,7 +897,7 @@ class TestTuneQualityForVideo(unittest.TestCase):
                 calls.append("runner")
                 return 0, ""
 
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(width=0, height=0),
                 plan=_plan(tmp, scale_filter="scale=1920:1080"),
                 process_factory=_factory,
@@ -809,7 +913,7 @@ class TestTuneQualityForVideo(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             cancel = threading.Event()
             cancel.set()
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=_factory(),
@@ -820,7 +924,7 @@ class TestTuneQualityForVideo(unittest.TestCase):
 
     def test_unmeasurable_scores_fall_back_to_baseline(self) -> None:
         with TemporaryDirectory() as tmp:
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=_factory(),
@@ -832,7 +936,7 @@ class TestTuneQualityForVideo(unittest.TestCase):
     def test_low_curve_falls_back_to_baseline(self) -> None:
         with TemporaryDirectory() as tmp:
             tracker = _QualityTracker(at_baseline=80.0)
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=tracker.factory,
@@ -847,7 +951,7 @@ class TestTuneQualityForVideo(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             tracker = _QualityTracker()
             seen: list[tuple[int, int, float]] = []
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=tracker.factory,
@@ -869,7 +973,7 @@ class TestTuneQualityForVideo(unittest.TestCase):
                 return tracker.runner(args, work_dir)
 
             with mock.patch("tempfile.tempdir", tmp):
-                result = tune_quality_for_video(
+                result = _tune_call(
                     job=_job(),
                     plan=_plan(tmp),
                     process_factory=tracker.factory,
@@ -902,7 +1006,7 @@ class TestTuneQualityForVideo(unittest.TestCase):
                 )
                 return 0, ""
 
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=_factory(),
@@ -922,7 +1026,7 @@ class TestTuneQualityForVideo(unittest.TestCase):
         """예산이 0으로 저장된 배치를 이어서 실행해도 추적 줄을 남기고 죽지 않는지 확인"""
         with TemporaryDirectory() as tmp:
             with self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG") as captured:
-                result = tune_quality_for_video(
+                result = _tune_call(
                     job=_job(),
                     plan=_plan(tmp),
                     process_factory=_factory(),
@@ -947,7 +1051,7 @@ class TestTuneQualityForVideo(unittest.TestCase):
                 calls.append("runner")
                 return 0, ""
 
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=_factory,
@@ -971,7 +1075,7 @@ class TestTuneQualityForVideo(unittest.TestCase):
                 )
                 return 0, ""
 
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=_factory(),
@@ -1004,7 +1108,7 @@ class TestSampleTunerCache(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             cache = self._cache(tmp)
             key = _cache_key()
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=_QualityTracker().factory,
@@ -1025,7 +1129,7 @@ class TestSampleTunerCache(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             cache = self._cache(tmp)
             key = _cache_key()
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=_QualityTracker().factory,
@@ -1057,7 +1161,7 @@ class TestSampleTunerCache(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             cache = self._cache(tmp)
             key = _cache_key()
-            result = tune_quality_for_video(
+            result = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=_QualityTracker().factory,
@@ -1122,7 +1226,7 @@ class TestSampleTunerCache(unittest.TestCase):
             tracker = _QualityTracker()
             captured = self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG")
             with captured as logs:
-                tune_quality_cached(
+                _tune_cached_call(
                     job=_job(),
                     plan=_plan(tmp),
                     cache=cache,
@@ -1145,14 +1249,14 @@ class TestSampleTunerCache(unittest.TestCase):
                 return _QualityTracker().runner(args, work_dir)
 
             tracker = _QualityTracker()
-            first = tune_quality_cached(
+            first = _tune_cached_call(
                 job=_job(),
                 plan=_plan(tmp),
                 cache=cache,
                 process_factory=tracker.factory,
                 metric_runner=tracker.runner,
             )
-            second = tune_quality_cached(
+            second = _tune_cached_call(
                 job=_job(),
                 plan=_plan(tmp),
                 cache=cache,
@@ -1173,7 +1277,7 @@ class TestSampleTunerCache(unittest.TestCase):
                 tracker.factory(args, on_line)
                 return _PriorityRecorder(args, seen)
 
-            tune_quality_cached(
+            _tune_cached_call(
                 job=_job(),
                 plan=_plan(tmp),
                 cache=self._cache(tmp),
@@ -1189,7 +1293,7 @@ class TestSampleTunerCache(unittest.TestCase):
         with TemporaryDirectory() as first_dir, TemporaryDirectory() as second_dir:
             cache = self._cache(first_dir)
             job = _job()
-            tune_quality_cached(
+            _tune_cached_call(
                 job=job,
                 plan=_plan(first_dir),
                 cache=cache,
@@ -1204,7 +1308,7 @@ class TestSampleTunerCache(unittest.TestCase):
                 return (1, "")
 
             moved = replace(job, source_path=os.path.join(second_dir, "renamed.mp4"))
-            tune_quality_cached(
+            _tune_cached_call(
                 job=moved,
                 plan=_plan(second_dir),
                 cache=cache,
@@ -1219,7 +1323,7 @@ class TestSampleTunerCache(unittest.TestCase):
             cache = self._cache(tmp)
             cancel = threading.Event()
             cancel.set()
-            tune_quality_cached(
+            _tune_cached_call(
                 job=_job(),
                 plan=_plan(tmp),
                 cache=cache,
@@ -1245,7 +1349,7 @@ class TestSampleTunerCache(unittest.TestCase):
                 )
                 return 0, ""
 
-            result = tune_quality_cached(
+            result = _tune_cached_call(
                 job=_job(),
                 plan=_plan(tmp),
                 cache=cache,
@@ -1274,7 +1378,7 @@ class TestSampleTunerCache(unittest.TestCase):
                 )
                 return 0, ""
 
-            result = tune_quality_cached(
+            result = _tune_cached_call(
                 job=_job(),
                 plan=_plan(tmp),
                 cache=cache,
@@ -1297,7 +1401,7 @@ class TestSampleTunerCache(unittest.TestCase):
                 rerun_calls.append(args)
                 return tracker.runner(args, work_dir)
 
-            second = tune_quality_cached(
+            second = _tune_cached_call(
                 job=_job(),
                 plan=_plan(tmp),
                 cache=cache,
@@ -1323,7 +1427,7 @@ class TestSampleTunerCache(unittest.TestCase):
                 return tracker.runner(args, work_dir)
 
             with mock.patch("tempfile.tempdir", tmp):
-                comparison = compare_downscale_cached(
+                comparison = _compare_cached_call(
                     job=_job(),
                     candidate_plan=_plan(tmp, scale_filter="scale=1920:1080"),
                     original_plan=_plan(tmp),
@@ -1346,7 +1450,7 @@ class TestSampleTunerCache(unittest.TestCase):
             self.assertEqual(cache.db_path, os.path.join(tmp, "video_cache.sqlite3"))
 
     def test_default_metric_runner_carries_cancel_event(self) -> None:
-        runner = build_metric_runner(None)
+        runner = build_process_runner(None)
         self.assertTrue(callable(runner))
 
 
@@ -1361,7 +1465,7 @@ class TestCompareDownscaleSamples(unittest.TestCase):
                 return _FakeProcess(args, size=1000 if scaled else 4000, cancel=None)
 
             tracker = _QualityTracker(at_baseline=99.0, slope=0.1)
-            comparison = service.compare_downscale_samples(
+            comparison = _compare_call(
                 job=_job(),
                 original_plan=_plan(tmp, quality=26.0),
                 candidate_plan=_plan(tmp, quality=22.0, scale_filter="scale=1920:1080"),
@@ -1383,7 +1487,7 @@ class TestCompareDownscaleSamples(unittest.TestCase):
                 return _PriorityRecorder(args, seen)
 
             tracker = _QualityTracker(at_baseline=99.0, slope=0.1)
-            service.compare_downscale_samples(
+            _compare_call(
                 job=_job(),
                 original_plan=_plan(tmp, quality=26.0),
                 candidate_plan=_plan(tmp, quality=22.0, scale_filter="scale=1920:1080"),
@@ -1409,7 +1513,7 @@ class TestCompareDownscaleSamples(unittest.TestCase):
                 calls.append("runner")
                 return 0, ""
 
-            comparison = service.compare_downscale_samples(
+            comparison = _compare_call(
                 job=_job(width=0, height=0),
                 original_plan=_plan(tmp, quality=26.0),
                 candidate_plan=_plan(tmp, quality=22.0, scale_filter="scale=1920:1080"),
@@ -1441,7 +1545,7 @@ class TestCompareDownscaleSamples(unittest.TestCase):
                 calls.append("runner")
                 return 0, ""
 
-            comparison = service.compare_downscale_samples(
+            comparison = _compare_call(
                 job=_job(),
                 original_plan=_plan(tmp, quality=26.0),
                 candidate_plan=_plan(tmp, quality=22.0, scale_filter="scale=1920:1080"),
@@ -1467,7 +1571,7 @@ class TestCompareDownscaleSamples(unittest.TestCase):
                 graphs.append(args[args.index("-lavfi") + 1])
                 return tracker.runner(args, work_dir)
 
-            comparison = service.compare_downscale_samples(
+            comparison = _compare_call(
                 job=_job(width=0, height=0),
                 original_plan=_plan(tmp, quality=26.0, crop_filter="crop=3840:1600:0:280"),
                 candidate_plan=_plan(
@@ -1546,7 +1650,7 @@ class TestCompareDownscaleCache(unittest.TestCase):
             cache = self._cache(tmp)
             probe = QualityProbe(quality=24.0, vmaf=98.5, ssim=0.998, bitrate_kbps=900.0)
             tracker = _QualityTracker(at_baseline=99.0, slope=0.1)
-            first = compare_downscale_cached(
+            first = _compare_cached_call(
                 job=_job(),
                 candidate_plan=_plan(tmp, scale_filter="scale=1920:1080"),
                 original_plan=_plan(tmp),
@@ -1556,7 +1660,7 @@ class TestCompareDownscaleCache(unittest.TestCase):
                 process_factory=tracker.factory,
                 metric_runner=tracker.runner,
             )
-            second = compare_downscale_cached(
+            second = _compare_cached_call(
                 job=_job(),
                 candidate_plan=_plan(tmp, scale_filter="scale=1920:1080"),
                 original_plan=_plan(tmp),
@@ -1579,7 +1683,7 @@ class TestCompareDownscaleCache(unittest.TestCase):
                 tracker.factory(args, on_line)
                 return _PriorityRecorder(args, seen)
 
-            compare_downscale_cached(
+            _compare_cached_call(
                 job=_job(),
                 candidate_plan=_plan(tmp, scale_filter="scale=1920:1080"),
                 original_plan=_plan(tmp),
@@ -1596,7 +1700,7 @@ class TestCompareDownscaleCache(unittest.TestCase):
     def test_cached_comparison_forwards_black_ratios(self) -> None:
         """compare_downscale_cached가 검은 구간 비율을 비교 호출까지 넘기는지 확인"""
         with TemporaryDirectory() as tmp:
-            calls: list[dict[str, object]] = []
+            calls: list[dict[str, Any]] = []
 
             def _compare(**kwargs: object) -> DownscaleComparison:
                 calls.append(kwargs)
@@ -1608,7 +1712,7 @@ class TestCompareDownscaleCache(unittest.TestCase):
                 )
 
             with mock.patch.object(service, "compare_downscale_samples", side_effect=_compare) as patched:
-                compare_downscale_cached(
+                _compare_cached_call(
                     job=_job(),
                     candidate_plan=_plan(tmp, scale_filter="scale=1920:1080"),
                     original_plan=_plan(tmp),
@@ -1618,13 +1722,13 @@ class TestCompareDownscaleCache(unittest.TestCase):
                     black_ratios=(0.0, 0.9, 0.0),
                 )
                 patched.assert_called_once()
-            self.assertEqual(calls[0]["black_ratios"], (0.0, 0.9, 0.0))
+            self.assertEqual(calls[0]["options"].black_ratios, (0.0, 0.9, 0.0))
 
     def test_unmeasurable_original_keeps_comparison_undecided_and_uncached(self) -> None:
         """원본 옵션 인코딩이 실패하고 후보만 통과해도 판정 불가로 두고 캐시에 저장하지 않는지 확인"""
         with TemporaryDirectory() as tmp:
             cache = self._cache(tmp)
-            comparison = compare_downscale_cached(
+            comparison = _compare_cached_call(
                 job=_job(),
                 candidate_plan=_plan(tmp, scale_filter="scale=1920:1080"),
                 original_plan=_plan(tmp),
@@ -1645,7 +1749,7 @@ class TestCompareDownscaleCache(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             cache = self._cache(tmp)
             tracker = _QualityTracker(at_baseline=99.0, slope=0.1)
-            first = compare_downscale_cached(
+            first = _compare_cached_call(
                 job=_job(),
                 candidate_plan=_plan(tmp, scale_filter="scale=1920:1080"),
                 original_plan=_plan(tmp),
@@ -1662,7 +1766,7 @@ class TestCompareDownscaleCache(unittest.TestCase):
                 calls.append(args)
                 return tracker.runner(args, work_dir)
 
-            second = compare_downscale_cached(
+            second = _compare_cached_call(
                 job=_job(),
                 candidate_plan=_plan(tmp, scale_filter="scale=1920:1080"),
                 original_plan=_plan(tmp),
@@ -1680,7 +1784,7 @@ class TestCompareDownscaleCache(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             tracker = _QualityTracker(at_baseline=99.0, slope=0.1)
             with self.assertLogs(TRACE_LOGGER_NAME, level="DEBUG") as captured:
-                compare_downscale_cached(
+                _compare_cached_call(
                     job=_job(),
                     candidate_plan=_plan(tmp, scale_filter="scale=1920:1080"),
                     original_plan=_plan(tmp),
@@ -1706,7 +1810,7 @@ class TestCompareDownscaleCache(unittest.TestCase):
             cache = self._cache(tmp)
             cancel = threading.Event()
             cancel.set()
-            compare_downscale_cached(
+            _compare_cached_call(
                 job=_job(),
                 candidate_plan=_plan(tmp, scale_filter="scale=1920:1080"),
                 original_plan=_plan(tmp),
@@ -1735,7 +1839,7 @@ class TestTuneCacheKeyCompleteness(unittest.TestCase):
         return SampleTunerCache(os.path.join(tmp, "video_cache.sqlite3"))
 
     def _prime(self, tmp: str, cache: SampleTunerCache) -> None:
-        tune_quality_cached(
+        _tune_cached_call(
             job=_job(),
             plan=_plan(tmp),
             cache=cache,
@@ -1753,13 +1857,13 @@ class TestTuneCacheKeyCompleteness(unittest.TestCase):
             calls.append(args)
             return tracker.runner(args, work_dir)
 
-        tune_quality_cached(
+        _tune_cached_call(
             job=_job(),
             plan=_plan(tmp),
             cache=cache,
             process_factory=tracker.factory,
             metric_runner=_runner,
-            **kwargs,  # type: ignore[arg-type]
+            **kwargs,
         )
         return calls
 
@@ -1814,7 +1918,7 @@ class TestTuneCacheKeyCompleteness(unittest.TestCase):
                 calls.append(args)
                 return _QualityTracker().runner(args, work_dir)
 
-            tune_quality_cached(
+            _tune_cached_call(
                 job=_job(),
                 plan=_plan(tmp),
                 cache=cache,
@@ -1832,14 +1936,14 @@ class TestTuneTargetThresholds(unittest.TestCase):
         """VMAF 기준을 99.0으로 올리면 98.5에서 멈추던 탐색이 통과하지 못하는지 확인"""
         with TemporaryDirectory() as tmp:
             tracker = _QualityTracker(at_baseline=98.5, slope=0.1)
-            relaxed = tune_quality_for_video(
+            relaxed = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=tracker.factory,
                 metric_runner=tracker.runner,
             )
             self.assertTrue(relaxed.converged)
-            strict = tune_quality_for_video(
+            strict = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=_QualityTracker(at_baseline=98.5, slope=0.1).factory,
@@ -1858,7 +1962,7 @@ class TestTuneTargetThresholds(unittest.TestCase):
                 )
                 return 0, ""
 
-            relaxed = tune_quality_for_video(
+            relaxed = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=_factory(),
@@ -1866,7 +1970,7 @@ class TestTuneTargetThresholds(unittest.TestCase):
                 has_vmaf=False,
             )
             self.assertTrue(relaxed.converged)
-            strict = tune_quality_for_video(
+            strict = _tune_call(
                 job=_job(),
                 plan=_plan(tmp),
                 process_factory=_factory(),
@@ -1880,7 +1984,7 @@ class TestTuneTargetThresholds(unittest.TestCase):
         """화질 기준이 달라지면 캐시 키가 달라 다시 재는지 확인"""
         with TemporaryDirectory() as tmp:
             cache = SampleTunerCache(os.path.join(tmp, "video_cache.sqlite3"))
-            tune_quality_cached(
+            _tune_cached_call(
                 job=_job(),
                 plan=_plan(tmp),
                 cache=cache,
@@ -1893,7 +1997,7 @@ class TestTuneTargetThresholds(unittest.TestCase):
                 calls.append(args)
                 return _QualityTracker().runner(args, work_dir)
 
-            tune_quality_cached(
+            _tune_cached_call(
                 job=_job(),
                 plan=_plan(tmp),
                 cache=cache,

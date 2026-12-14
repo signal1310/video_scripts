@@ -2460,7 +2460,7 @@ class TestPreciseQualityTuneFlow(_ServiceCase):
         )
 
         def _tune(**kwargs: Any) -> TuneResult:
-            on_probe = kwargs.get("on_probe")
+            on_probe = kwargs["options"].on_probe
             if on_probe is not None:
                 on_probe(1, 4, 25.0)
             return result

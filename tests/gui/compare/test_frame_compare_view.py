@@ -1017,8 +1017,10 @@ class PlaybackTests(_ViewCase):
         crop = QRect(20, 10, 80, 45)
         payload = FramePayload.of_image(image)
         self.engine.frames_ready.emit(FramePair(payload, payload, crop))
-        self.assertEqual(self.view._canvas._original_crop, crop)
-        self.assertEqual(self.view._canvas._reference_dimensions(), (80, 45))
+        canvas = self.view._canvas
+        self.assertEqual(canvas._original_crop, crop)
+        # - 크롭 80x45가 기준이면 맞춤 배율이 그 크기로 화면을 채움
+        self.assertAlmostEqual(canvas.scale(), min(canvas.width() / 80, canvas.height() / 45))
 
     def test_still_frames_reach_the_canvas_without_a_source_rect(self) -> None:
         """정밀 추출 프레임은 이미 잘려 있으므로 캔버스에 사각형 없이 그대로 가는지 검증"""
@@ -1041,12 +1043,14 @@ class PlaybackTests(_ViewCase):
                 FramePayload.of_frame(QVideoFrame(compared)),
             )
         )
-        playback_reference = self.view._canvas._reference_dimensions()
         playback_scale = self.view._canvas.scale()
         playback_original = self.view._canvas._original
         assert playback_original is not None
         self.assertTrue(playback_original.is_frame())
         self.assertIsNone(self.view._canvas._original_crop)
+        # - 80x45가 기준이라 맞춤 배율이 그 크기로 화면을 채움
+        canvas = self.view._canvas
+        self.assertAlmostEqual(playback_scale, min(canvas.width() / 80, canvas.height() / 45))
         # - 정밀 추출은 이미 잘린 프레임을 그대로 넘기므로 재생 쌍과 같은 기준과 배율이어야 함
         self.view._on_frames_extracted(
             ExtractOutcome(
@@ -1067,7 +1071,6 @@ class PlaybackTests(_ViewCase):
         assert still_original is not None
         self.assertFalse(still_original.is_frame())
         self.assertIsNone(self.view._canvas._original_crop)
-        self.assertEqual(self.view._canvas._reference_dimensions(), playback_reference)
         self.assertAlmostEqual(self.view._canvas.scale(), playback_scale)
 
     def test_wrong_playback_payload_is_ignored_without_raising(self) -> None:

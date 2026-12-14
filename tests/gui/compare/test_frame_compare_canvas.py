@@ -66,6 +66,88 @@ def _render(canvas: FrameCompareCanvas) -> QImage:
     return target
 
 
+def _drawn_payloads(canvas: FrameCompareCanvas) -> list[QRectF]:
+    """직전 그리기에서 각 페이로드가 차지한 화면 사각형(이동, 배율 반영)
+
+    - 페인터에 걸린 이동과 배율, 대상 사각형을 함께 모아 실제 그리기 자리를 잰다
+    """
+    rects: list[QRectF] = []
+    placement = [0.0, 0.0, 1.0]
+    original_translate = QPainter.translate
+    original_scale = QPainter.scale
+    original_draw = QPainter.drawImage
+    original_paint = QVideoFrame.paint
+
+    def translate(painter: QPainter, dx: float, dy: float) -> None:
+        placement[0], placement[1] = dx, dy
+        original_translate(painter, dx, dy)
+
+    def scale(painter: QPainter, sx: float, sy: float) -> None:
+        placement[2] = sx
+        original_scale(painter, sx, sy)
+
+    def record(target: QRectF) -> None:
+        rects.append(
+            QRectF(
+                placement[0] + target.x() * placement[2],
+                placement[1] + target.y() * placement[2],
+                target.width() * placement[2],
+                target.height() * placement[2],
+            )
+        )
+
+    def draw(painter: QPainter, target: QRectF, image: QImage, source: QRectF) -> None:
+        record(target)
+        original_draw(painter, target, image, source)
+
+    def paint(
+        frame: QVideoFrame, painter: QPainter, target: QRectF, options: QVideoFrame.PaintOptions
+    ) -> None:
+        record(target)
+        original_paint(frame, painter, target, options)
+
+    with (
+        mock.patch.object(QPainter, "translate", translate),
+        mock.patch.object(QPainter, "scale", scale),
+        mock.patch.object(QPainter, "drawImage", draw),
+        mock.patch.object(QVideoFrame, "paint", paint),
+    ):
+        canvas.repaint()
+    return rects
+
+
+_MARKER_COLOR = QColor("#FFFF00")
+
+
+def _marker_image(width: int = 200, height: int = 100) -> QImage:
+    """바탕은 파랑, 가운데 작은 노랑 표식이 있는 이미지"""
+    image = _image(width, height, "#0000FF")
+    size = max(min(width, height) // 5, 4)
+    painter = QPainter(image)
+    painter.fillRect(
+        QRect(width // 2 - size // 2, height // 2 - size // 2, size, size), _MARKER_COLOR
+    )
+    painter.end()
+    return image
+
+
+def _marker_center(
+    rendered: QImage, *, x_from: int = 0, x_to: int | None = None
+) -> tuple[float, float]:
+    """그려진 이미지에서 표식 색 화소의 무게 중심"""
+    limit = rendered.width() if x_to is None else x_to
+    xs: list[int] = []
+    ys: list[int] = []
+    for y in range(rendered.height()):
+        for x in range(x_from, limit):
+            if rendered.pixel(x, y) == _MARKER_COLOR.rgb():
+                xs.append(x)
+                ys.append(y)
+    if not xs:
+        raise AssertionError("표식 화소를 찾지 못함")
+    return sum(xs) / len(xs), sum(ys) / len(ys)
+
+
 class CanvasTests(GuiTestCase):
     """캔버스 그리기 상태, 드래그와 확대 조작"""
 
@@ -128,20 +210,43 @@ class CanvasTests(GuiTestCase):
         )
         self.assertAlmostEqual(self.canvas.split_ratio(), 0.05)
         self.assertIsNone(self.canvas._dragging)
+        # - 새 분할선은 화면 위, 아래 끝까지 같은 x에 그려짐
+        image = _render(self.canvas)
+        divider = QColor(DARK_PALETTE.split_divider).name().upper()
+        x = round(self.canvas.split_ratio() * self.canvas.width())
+        for y in (0, self.canvas.height() - 1):
+            self.assertTrue(
+                any(image.pixelColor(px, y).name().upper() == divider for px in range(x - 2, x + 3)),
+                f"분할선이 y={y}, x={x} 근처에 없음",
+            )
 
     def test_pan_moves_the_image_when_zoomed_in_and_clamps(self) -> None:
         self.canvas.set_images(_image(), _image())
         self.canvas.apply_zoom_preset("400")
         self.assertAlmostEqual(self.canvas.scale(), 4.0)
+        # - 분할선(가운데)에서 떨어진 곳을 눌러 이동을 시작. 400%에서 영상은 화면보다 크다
         QApplication.sendEvent(
-            self.canvas, _mouse(QEvent.Type.MouseButtonPress, 200, 100, Qt.MouseButton.LeftButton)
+            self.canvas, _mouse(QEvent.Type.MouseButtonPress, 100, 60, Qt.MouseButton.LeftButton)
         )
-        QApplication.sendEvent(self.canvas, _mouse(QEvent.Type.MouseMove, 260, 140, Qt.MouseButton.NoButton))
+        QApplication.sendEvent(self.canvas, _mouse(QEvent.Type.MouseMove, 160, 100, Qt.MouseButton.NoButton))
         QApplication.sendEvent(
-            self.canvas, _mouse(QEvent.Type.MouseButtonRelease, 260, 140, Qt.MouseButton.NoButton)
+            self.canvas, _mouse(QEvent.Type.MouseButtonRelease, 160, 100, Qt.MouseButton.NoButton)
         )
-        self.assertLessEqual(self.canvas._transform.offset_x, 0)
-        self.assertLessEqual(self.canvas._transform.offset_y, 0)
+        for rect in _drawn_payloads(self.canvas):
+            self.assertAlmostEqual(rect.x(), -140.0)
+            self.assertAlmostEqual(rect.y(), -60.0)
+            self.assertEqual((rect.width(), rect.height()), (800.0, 400.0))
+        # - 영상 가장자리를 화면 밖으로 더 끌면 가장자리가 화면 가장자리에 붙어 멈춘다
+        QApplication.sendEvent(
+            self.canvas, _mouse(QEvent.Type.MouseButtonPress, 100, 60, Qt.MouseButton.LeftButton)
+        )
+        QApplication.sendEvent(self.canvas, _mouse(QEvent.Type.MouseMove, 500, 400, Qt.MouseButton.NoButton))
+        QApplication.sendEvent(
+            self.canvas, _mouse(QEvent.Type.MouseButtonRelease, 500, 400, Qt.MouseButton.NoButton)
+        )
+        for rect in _drawn_payloads(self.canvas):
+            self.assertAlmostEqual(rect.x(), 0.0)
+            self.assertAlmostEqual(rect.y(), 0.0)
 
     def test_toggle_mode_peeks_at_the_original_while_pressed(self) -> None:
         sides: list[bool] = []
@@ -164,15 +269,35 @@ class CanvasTests(GuiTestCase):
 
     def test_wheel_zooms_around_the_cursor_and_side_mode_maps_the_right_pane(self) -> None:
         scales: list[float] = []
+        manual: list[int] = []
         self.canvas.scale_changed.connect(scales.append)
-        self.canvas.set_images(_image(), _image())
+        self.canvas.zoomed_manually.connect(lambda: manual.append(1))
+        self.canvas.set_images(_image(), _marker_image())
         self.canvas.set_mode(MODE_SIDE)
         before = self.canvas.scale()
-        QApplication.sendEvent(self.canvas, _wheel(350, 100, 120))
+        # - 오른쪽 화면 가운데가 표식 가운데라, 그 점에서 굴린 휠은 표식을 같은 자리에 남김
+        cursor = _marker_center(_render(self.canvas), x_from=self.canvas.width() // 2)
+        QApplication.sendEvent(self.canvas, _wheel(cursor[0], cursor[1], 120))
         self.assertGreater(self.canvas.scale(), before)
+        after = _marker_center(_render(self.canvas), x_from=self.canvas.width() // 2)
+        self.assertAlmostEqual(after[0], cursor[0], delta=2.0)
+        self.assertAlmostEqual(after[1], cursor[1], delta=2.0)
         self.assertTrue(scales)
-        half = (self.canvas.width() - 1) / 2
-        self.assertAlmostEqual(self.canvas._local_view_point(QPointF(350, 100))[0], 350 - half - 1)
+        self.assertAlmostEqual(scales[-1], self.canvas.scale())
+        self.assertEqual(manual, [1])
+        self.assertEqual(self.canvas.percent_text(), f"{round(self.canvas.scale() * 100)}%")
+
+    def test_side_mode_puts_the_same_source_point_in_both_panes(self) -> None:
+        """같은 원본 화소가 왼쪽, 오른쪽 화면에서 같은 상대 위치에 그려지는지 검증"""
+        image = _marker_image()
+        self.canvas.set_images(image, image.copy())
+        self.canvas.set_mode(MODE_SIDE)
+        rendered = _render(self.canvas)
+        half = self.canvas.width() // 2
+        left = _marker_center(rendered, x_to=half)
+        right = _marker_center(rendered, x_from=half)
+        self.assertAlmostEqual(right[0] - left[0], (self.canvas.width() - SIDE_GAP_PX) / 2 + SIDE_GAP_PX, delta=1.5)
+        self.assertAlmostEqual(left[1], right[1], delta=0.5)
 
     def test_zoom_presets_and_steps_stay_within_limits(self) -> None:
         self.canvas.set_images(_image(), _image())
@@ -191,39 +316,67 @@ class CanvasTests(GuiTestCase):
         with mock.patch.object(self.canvas, "devicePixelRatioF", return_value=1.5):
             self.canvas.apply_zoom_preset("1")
             # - dpr 1.5에서 1:1은 그리기 배율 1/1.5이고 표시 배율은 1.0
-            self.assertAlmostEqual(self.canvas._transform.scale, 1.0 / 1.5)
+            rects = _drawn_payloads(self.canvas)
+            self.assertEqual(len(rects), 2)
+            for rect in rects:
+                self.assertAlmostEqual(rect.width(), 200.0 / 1.5)
+                self.assertAlmostEqual(rect.height(), 100.0 / 1.5)
             self.assertAlmostEqual(self.canvas.scale(), 1.0)
             self.assertEqual(self.canvas.percent_text(), "100%")
-            # - 200%는 장치 화소 기준 표시 배율이라 그리기 배율 2/1.5
+            # - 200%는 장치 화소 기준 표시 배율이라 그리기 폭이 2/1.5배
             self.canvas.apply_zoom_preset("200")
-            self.assertAlmostEqual(self.canvas._transform.scale, 2.0 / 1.5)
+            for rect in _drawn_payloads(self.canvas):
+                self.assertAlmostEqual(rect.width(), 200.0 * 2.0 / 1.5)
             self.assertAlmostEqual(self.canvas.scale(), 2.0)
             # - 단계 확대도 표시 배율 기준으로 오르내림
             self.canvas.zoom_step(-1)
             self.assertAlmostEqual(self.canvas.scale(), 2.0 / 1.25)
+            self.assertEqual(self.canvas.percent_text(), "160%")
             # - 지정한 표시 배율은 그리기 배율로 환산해 적용
             self.assertTrue(self.canvas.apply_zoom_scale(4.0))
-            self.assertAlmostEqual(self.canvas._transform.scale, 4.0 / 1.5)
+            for rect in _drawn_payloads(self.canvas):
+                self.assertAlmostEqual(rect.width(), 200.0 * 4.0 / 1.5)
             self.assertAlmostEqual(self.canvas.scale(), 4.0)
+            self.assertEqual(self.canvas.percent_text(), "400%")
 
     def test_one_to_one_zoom_is_unchanged_at_dpr_one(self) -> None:
-        """화면 배율 1에서는 1:1 그리기 배율이 1.0으로 그대로인지 검증"""
+        """화면 배율 1에서는 1:1 그리기 배율이 1.0으로 그대로, 원본 폭이 화면 폭 그대로인지 검증"""
         self.canvas.set_images(_image(), _image())
         with mock.patch.object(self.canvas, "devicePixelRatioF", return_value=1.0):
             self.canvas.apply_zoom_preset("1")
-            self.assertAlmostEqual(self.canvas._transform.scale, 1.0)
+            for rect in _drawn_payloads(self.canvas):
+                self.assertAlmostEqual(rect.width(), 200.0)
             self.assertAlmostEqual(self.canvas.scale(), 1.0)
             self.assertEqual(self.canvas.percent_text(), "100%")
 
-    def test_resize_keeps_fit_mode_and_clamps_manual_zoom(self) -> None:
+    def test_resize_refits_in_fit_mode_and_clamps_manual_zoom(self) -> None:
+        scales: list[float] = []
+        manual: list[int] = []
+        self.canvas.scale_changed.connect(scales.append)
+        self.canvas.zoomed_manually.connect(lambda: manual.append(1))
         self.canvas.set_images(_image(), _image())
         self.canvas.resize(800, 400)
         _APP.processEvents()
+        # - 맞춤 상태에서는 창을 키우면 다시 맞춤
         self.assertAlmostEqual(self.canvas.scale(), 4.0)
+        self.assertEqual(self.canvas.percent_text(), "400%")
+        self.assertAlmostEqual(scales[-1], self.canvas.scale())
+        for rect in _drawn_payloads(self.canvas):
+            self.assertEqual((rect.width(), rect.height()), (800.0, 400.0))
         self.canvas.apply_zoom_preset("400")
         self.canvas.resize(100, 100)
         _APP.processEvents()
-        self.assertGreaterEqual(self.canvas._transform.offset_x, -self.canvas.scale() * 200)
+        # - 수동 배율은 유지하고 이동만 화면 안으로 제한
+        self.assertAlmostEqual(self.canvas.scale(), 4.0)
+        self.assertEqual(self.canvas.percent_text(), "400%")
+        for rect in _drawn_payloads(self.canvas):
+            self.assertEqual((rect.width(), rect.height()), (800.0, 400.0))
+            self.assertGreaterEqual(rect.x(), -700.0)
+            self.assertLessEqual(rect.x(), 0.0)
+            self.assertGreaterEqual(rect.y(), -300.0)
+            self.assertLessEqual(rect.y(), 0.0)
+        # - 창 크기 변경은 수동 확대가 아니므로 zoomed_manually는 발행하지 않음
+        self.assertEqual(manual, [])
 
     def test_palette_and_empty_canvas_operations_are_safe(self) -> None:
         self.canvas.apply_palette(LIGHT_PALETTE)
@@ -266,24 +419,36 @@ class CanvasTests(GuiTestCase):
         self.canvas.set_images(_image(160, 90), _image(160, 90, "#0000FF"))
         self.canvas.apply_zoom_preset("400")
         QApplication.sendEvent(
-            self.canvas, _mouse(QEvent.Type.MouseButtonPress, 200, 100, Qt.MouseButton.LeftButton)
+            self.canvas, _mouse(QEvent.Type.MouseButtonPress, 100, 45, Qt.MouseButton.LeftButton)
         )
-        QApplication.sendEvent(self.canvas, _mouse(QEvent.Type.MouseMove, 250, 130, Qt.MouseButton.NoButton))
+        QApplication.sendEvent(self.canvas, _mouse(QEvent.Type.MouseMove, 150, 75, Qt.MouseButton.NoButton))
         QApplication.sendEvent(
-            self.canvas, _mouse(QEvent.Type.MouseButtonRelease, 250, 130, Qt.MouseButton.NoButton)
+            self.canvas, _mouse(QEvent.Type.MouseButtonRelease, 150, 75, Qt.MouseButton.NoButton)
         )
-        before = (self.canvas.scale(), self.canvas._transform.offset_x, self.canvas._transform.offset_y)
+        before = [
+            (rect.x(), rect.y(), rect.width(), rect.height()) for rect in _drawn_payloads(self.canvas)
+        ]
+        self.assertEqual(len(before), 2)
+        # - 같은 해상도로 교체하면 수동 배율과 이동을 그대로 유지
         self.canvas.set_images(_image(160, 90), _image(160, 90, "#0000FF"))
-        self.assertEqual(
-            (self.canvas.scale(), self.canvas._transform.offset_x, self.canvas._transform.offset_y), before
-        )
+        after = [
+            (rect.x(), rect.y(), rect.width(), rect.height()) for rect in _drawn_payloads(self.canvas)
+        ]
+        self.assertEqual(after, before)
+        self.assertEqual(self.canvas.percent_text(), "400%")
+        # - 기준 해상도가 바뀌면 맞춤으로 되돌아감
         self.canvas.set_images(_image(80, 45), _image(80, 45, "#0000FF"))
-        self.assertTrue(self.canvas._fit_mode)
         self.assertAlmostEqual(self.canvas.scale(), 200 / 45)
+        self.assertEqual(self.canvas.percent_text(), "444%")
+        for rect in _drawn_payloads(self.canvas):
+            self.assertAlmostEqual(rect.width(), 80 * 200 / 45)
+            self.assertAlmostEqual(rect.y(), 0.0)
         self.canvas.apply_zoom_preset("1")
+        self.assertEqual(self.canvas.percent_text(), "100%")
         self.canvas.set_images(_image(80, 45), _image(80, 45, "#0000FF"), reset_view=True)
-        self.assertTrue(self.canvas._fit_mode)
         self.assertAlmostEqual(self.canvas.scale(), 200 / 45)
+        for rect in _drawn_payloads(self.canvas):
+            self.assertAlmostEqual(rect.width(), 80 * 200 / 45)
 
     def test_side_mode_paints_both_panes(self) -> None:
         self.canvas.set_images(_image(), _image(color="#0000FF"))
@@ -353,8 +518,12 @@ class CanvasFramePaintTests(GuiTestCase):
         )
         frame_image = _render(self.canvas)
         self.canvas.set_images(FramePayload.of_image(full), FramePayload.of_image(compared))
+        image_draws = self._image_draws()
         image_image = _render(self.canvas)
-        self.assertEqual(self.canvas._reference_dimensions(), (400, 200))
+        # - 기준 크기는 비교 프레임이 아니라 원본 전체라 두 대상 사각형이 모두 400x200
+        self.assertEqual(
+            [(rect.width(), rect.height()) for rect in image_draws], [(400.0, 200.0), (400.0, 200.0)]
+        )
         for point in ((5, 5), (395, 5), (5, 195), (395, 195), (200, 100)):
             self.assertEqual(
                 frame_image.pixelColor(*point),
@@ -389,11 +558,11 @@ class CanvasFramePaintTests(GuiTestCase):
         self.canvas.set_images(FramePayload.of_image(full), FramePayload.of_image(compared))
         with mock.patch.object(self.canvas, "devicePixelRatioF", return_value=1.5):
             self.canvas.apply_zoom_preset("1")
-            self.assertAlmostEqual(self.canvas._transform.scale, 1.0 / 1.5)
             scales = self._drawn_scales()
-        self.assertEqual(len(scales), 2)
-        for scale in scales:
-            self.assertAlmostEqual(scale * 1.5, 1.0)
+            self.assertEqual(len(scales), 2)
+            for scale in scales:
+                self.assertAlmostEqual(scale * 1.5, 1.0)
+            self.assertEqual(self.canvas.percent_text(), "100%")
         # - 화면 배율이 1이면 그리기 배율도 1이라 장치 화소 1개당 원본 화소 1개
         with mock.patch.object(self.canvas, "devicePixelRatioF", return_value=1.0):
             self.canvas.apply_zoom_preset("1")
@@ -409,16 +578,12 @@ class CanvasFramePaintTests(GuiTestCase):
         self.canvas.set_images(
             FramePayload.of_frame(QVideoFrame(full)), FramePayload.of_frame(QVideoFrame(compared))
         )
-        frame_reference = self.canvas._reference_dimensions()
-        frame_scale = self.canvas.scale()
         frame_draws = self._frame_draws()
         frame_image = _render(self.canvas)
         self.canvas.set_images(FramePayload.of_image(full), FramePayload.of_image(compared))
-        self.assertEqual(self.canvas._reference_dimensions(), frame_reference)
-        self.assertAlmostEqual(self.canvas.scale(), frame_scale)
         image_draws = self._image_draws()
         image_image = _render(self.canvas)
-        self.assertEqual(frame_reference, (400, 200))
+        self.assertAlmostEqual(self.canvas.scale(), 1.0)
         self.assertEqual(len(frame_draws), 2)
         self.assertEqual(frame_draws, image_draws)
         self.assertEqual((frame_draws[0].width(), frame_draws[0].height()), (400.0, 200.0))
@@ -435,19 +600,15 @@ class CanvasFramePaintTests(GuiTestCase):
             FramePayload.of_frame(QVideoFrame(compared)),
             crop=crop,
         )
-        frame_reference = self.canvas._reference_dimensions()
         frame_draws = self._frame_draws()
         frame_image = _render(self.canvas)
         self.canvas.set_images(
             FramePayload.of_image(full), FramePayload.of_image(compared), crop=crop
         )
-        self.assertEqual(self.canvas._reference_dimensions(), frame_reference)
         image_draws = self._image_draws()
         image_image = _render(self.canvas)
-        self.assertEqual(frame_reference, (200, 100))
         self.assertEqual(len(frame_draws), 2)
         self.assertEqual(len(image_draws), 2)
-        self.assertEqual(self.canvas._reference_dimensions(), (200, 100))
         for target in image_draws:
             # - 이미지 경로의 대상 사각형은 기준 크기 그대로
             self.assertEqual((target.width(), target.height()), (200.0, 100.0))
@@ -531,21 +692,25 @@ class CanvasFrameModeTests(GuiTestCase):
             crop=QRect(100, 50, 200, 100),
         )
         self.assertTrue(self.canvas.has_image())
-        self.assertEqual(self.canvas._reference_dimensions(), (200, 100))
+        # - 맞춤 2배에서 결과 프레임이 활성 화면 200x100의 두 배 사각형에 그려짐
+        rects = _drawn_payloads(self.canvas)
+        self.assertEqual(len(rects), 2)
+        self.assertEqual((rects[1].width(), rects[1].height()), (400.0, 200.0))
         self.canvas.apply_zoom_preset("1")
         self.assertAlmostEqual(self.canvas.scale(), 1.0)
         self.canvas.clear_images()
         self.assertFalse(self.canvas.has_image())
-        self.assertIsNone(self.canvas._reference_dimensions())
+        self.assertEqual(_drawn_payloads(self.canvas), [])
 
     def test_image_pairs_without_a_crop_still_reach_the_canvas(self) -> None:
         """정밀 추출 프레임처럼 크롭 없는 이미지 쌍을 그대로 받아 그리는지 검증"""
         self.canvas.set_images(_image(160, 90, "#00FF00"), _image(80, 45, "#FF0000"))
-        self.assertIsNone(self.canvas._original_crop)
-        self.assertEqual(self.canvas._reference_dimensions(), (160, 90))
-        original = self.canvas._original
-        assert original is not None
-        self.assertFalse(original.is_frame())
+        # - 원본 160x90이 기준이라 맞춤 배율 2.22, 두 장이 같은 사각형에 그려짐
+        rects = _drawn_payloads(self.canvas)
+        self.assertEqual(len(rects), 2)
+        for rect in rects:
+            self.assertAlmostEqual(rect.width(), 160 * 200 / 90)
+            self.assertAlmostEqual(rect.height(), 200.0)
         image = _render(self.canvas)
         self.assertGreater(image.pixelColor(355, 189).red(), 200)
 
@@ -576,7 +741,9 @@ class CanvasSourceRectTests(GuiTestCase):
         copied_scale = self.canvas.scale()
         copied = _render(self.canvas)
         self.canvas.set_images(full, _image(200, 100, "#00FF00"), crop=QRect(100, 50, 200, 100))
-        self.assertEqual(self.canvas._reference_dimensions(), (200, 100))
+        # - 크롭 기준 200x100이라 맞춤 2배에서 대상 사각형도 400x200
+        for rect in _drawn_payloads(self.canvas):
+            self.assertEqual((rect.width(), rect.height()), (400.0, 200.0))
         self.assertAlmostEqual(self.canvas.scale(), copied_scale)
         source = _render(self.canvas)
         self.assertEqual(source.size(), copied.size())
@@ -599,7 +766,11 @@ class CanvasSourceRectTests(GuiTestCase):
                 self.canvas.set_mode(mode)
                 self.canvas.fit()
                 self.assertAlmostEqual(self.canvas.scale(), expected, places=4)
-                self.assertEqual(self.canvas._reference_dimensions(), (200, 100))
+                rects = _drawn_payloads(self.canvas)
+                self.assertTrue(rects)
+                for rect in rects:
+                    self.assertAlmostEqual(rect.width(), 200 * expected, places=4)
+                    self.assertAlmostEqual(rect.height(), 100 * expected, places=4)
 
     def test_stage_outline_follows_the_crop_rect(self) -> None:
         """바깥 경계 점선이 자르지 않은 원본 크기가 아니라 사각형 크기 자리에 그려지는지 검증"""
@@ -610,9 +781,9 @@ class CanvasSourceRectTests(GuiTestCase):
         _APP.processEvents()
         image = _render(self.canvas)
         outline = QColor(DARK_PALETTE.media_stage_outline)
-        transform = self.canvas._transform
-        left = round(transform.offset_x)
-        top = round(transform.offset_y)
+        rects = _drawn_payloads(self.canvas)
+        left = round(rects[1].x())
+        top = round(rects[1].y())
         rows = range(max(0, top - 2), max(1, top))
         top_line = [
             x
@@ -629,8 +800,8 @@ class CanvasSourceRectTests(GuiTestCase):
         self.canvas.set_images(
             self._marked_image(), _image(200, 100), crop=QRect(300, 150, 200, 100)
         )
-        self.assertIsNone(self.canvas._original_crop)
-        self.assertEqual(self.canvas._reference_dimensions(), (400, 200))
+        for rect in _drawn_payloads(self.canvas):
+            self.assertEqual((rect.width(), rect.height()), (400.0, 200.0))
         self.canvas.grab()
 
 
@@ -797,12 +968,10 @@ class CanvasStageTests(GuiTestCase):
                 self.canvas.apply_zoom_preset("1")
                 _APP.processEvents()
                 image = _render(self.canvas)
-                transform = self.canvas._transform
-                left = transform.offset_x
-                top = transform.offset_y
-                right = left + 200 * transform.scale
-                bottom = top + 100 * transform.scale
-                rect = stage_outline_rect(QRectF(left, top, right - left, bottom - top))
+                frame = _drawn_payloads(self.canvas)[0]
+                left, top = frame.left(), frame.top()
+                right, bottom = frame.right(), frame.bottom()
+                rect = stage_outline_rect(frame)
                 self.assertLess(rect.left(), left)
                 self.assertLess(rect.top(), top)
                 self.assertGreater(rect.right(), right)
@@ -863,29 +1032,12 @@ class CanvasMarginModeTests(GuiTestCase):
             self.canvas.repaint()
         return draws
 
-    def _crop_rect(self) -> QRectF:
-        """화면 좌표의 활성 화면 사각형"""
-        transform = self.canvas._transform
-        return QRectF(
-            transform.offset_x,
-            transform.offset_y,
-            self.CROP.width() * transform.scale,
-            self.CROP.height() * transform.scale,
-        )
-
-    def _full_rect(self) -> QRectF:
-        """화면 좌표의 원본 전체 사각형"""
-        transform = self.canvas._transform
-        return QRectF(
-            transform.offset_x - self.CROP.x() * transform.scale,
-            transform.offset_y - self.CROP.y() * transform.scale,
-            self.FULL_WIDTH * transform.scale,
-            self.FULL_HEIGHT * transform.scale,
-        )
+    def _payload_rects(self) -> list[QRectF]:
+        """화면 좌표의 페이로드 사각형(원본 전체, 활성 화면 순서)"""
+        return _drawn_payloads(self.canvas)
 
     def test_outline_off_keeps_drawing_only_the_crop_area(self) -> None:
         self._load(outline=False)
-        self.assertEqual(self.canvas._reference_dimensions(), (200, 100))
         draws = self._image_draws()
         self.assertEqual(len(draws), 2)
         for target, _source in draws:
@@ -900,7 +1052,6 @@ class CanvasMarginModeTests(GuiTestCase):
         """맞춤에서 활성 화면이 화면을 채우고 원본 전체 사각형은 화면보다 큰지 검증"""
         self._load(outline=True)
         # - 기준 크기는 여백을 뺀 활성 화면 크기 그대로
-        self.assertEqual(self.canvas._reference_dimensions(), (200, 100))
         self.assertAlmostEqual(self.canvas.scale(), 2.0)
         targets = [target for target, _source in self._image_draws()]
         self.assertEqual(len(targets), 2)
@@ -908,8 +1059,9 @@ class CanvasMarginModeTests(GuiTestCase):
         self.assertEqual(targets[0], QRectF(0.0, 0.0, 400.0, 200.0))
         self.assertEqual(targets[1], QRectF(0.0, 0.0, 200.0, 100.0))
         # - 원본 전체 사각형이 화면보다 커서 여백이 화면 밖으로 넘침
-        self.assertGreater(self._full_rect().width(), self.canvas.width())
-        self.assertAlmostEqual(self._full_rect().x(), -2.0 * self.CROP.x())
+        full = self._payload_rects()[0]
+        self.assertGreater(full.width(), self.canvas.width())
+        self.assertAlmostEqual(full.x(), -2.0 * self.CROP.x())
 
     def test_panning_and_zooming_out_reaches_the_margin(self) -> None:
         """이동 제한과 최소 배율이 원본 전체 크기까지 넓어지는지 검증"""
@@ -919,21 +1071,27 @@ class CanvasMarginModeTests(GuiTestCase):
             self.canvas.width() / self.FULL_WIDTH, self.canvas.height() / self.FULL_HEIGHT
         )
         # - 여백 모드에서는 맞춤 배율(2배)보다 더 줄여 원본 전체를 볼 수 있어야 함
-        self.assertLess(self.canvas._min_scale(), full_fit + 1e-9)
+        self.canvas.zoom_step(-1)
+        self.assertLess(self.canvas.scale(), 2.0)
         self.canvas.apply_zoom_scale(full_fit)
         self.assertAlmostEqual(self.canvas.scale(), full_fit, places=4)
-        self.assertAlmostEqual(self._full_rect().x(), 0.0, places=4)
-        self.assertAlmostEqual(self._full_rect().y(), 0.0, places=4)
+        self.assertEqual(self.canvas.percent_text(), "100%")
+        full = self._payload_rects()[0]
+        self.assertAlmostEqual(full.x(), 0.0, places=4)
+        self.assertAlmostEqual(full.y(), 0.0, places=4)
         self.canvas.apply_zoom_preset("400")
         QApplication.sendEvent(
-            self.canvas, _mouse(QEvent.Type.MouseButtonPress, 200, 100, Qt.MouseButton.LeftButton)
+            self.canvas, _mouse(QEvent.Type.MouseButtonPress, 100, 50, Qt.MouseButton.LeftButton)
         )
-        QApplication.sendEvent(self.canvas, _mouse(QEvent.Type.MouseMove, 390, 190, Qt.MouseButton.NoButton))
+        QApplication.sendEvent(self.canvas, _mouse(QEvent.Type.MouseMove, 290, 140, Qt.MouseButton.NoButton))
         QApplication.sendEvent(
-            self.canvas, _mouse(QEvent.Type.MouseButtonRelease, 390, 190, Qt.MouseButton.NoButton)
+            self.canvas, _mouse(QEvent.Type.MouseButtonRelease, 290, 140, Qt.MouseButton.NoButton)
         )
         # - 여백은 활성 화면 왼쪽 위 바깥이라 음수 오프셋 쪽으로 끌어 와야 보임
-        self.assertLess(self._full_rect().x(), 0.0)
+        full = self._payload_rects()[0]
+        self.assertAlmostEqual(full.x(), -410.0)
+        self.assertAlmostEqual(full.y(), -210.0)
+        self.assertLess(full.x(), 0.0)
 
     def test_margin_mode_draws_outlines_for_the_full_frame_and_the_crop(self) -> None:
         """점선이 원본 전체 사각형과 결과 사각형 두 곳에 그려지는지 화소로 검증"""
@@ -952,8 +1110,9 @@ class CanvasMarginModeTests(GuiTestCase):
                 for x in range(0, image.width())
             )
 
-        self.assertTrue(has_line(self._full_rect().top()))
-        self.assertTrue(has_line(self._crop_rect().top()))
+        full, crop = self._payload_rects()
+        self.assertTrue(has_line(full.top()))
+        self.assertTrue(has_line(crop.top()))
 
     def test_margin_mode_keeps_the_result_area_empty_in_the_margin_zone(self) -> None:
         """분할선, 즉시 전환, 좌우 비교에서 결과가 활성 화면 크기로만 그려지는지 검증

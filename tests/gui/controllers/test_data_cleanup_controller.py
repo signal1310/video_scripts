@@ -6,8 +6,9 @@
 
 import os
 import tempfile
+import threading
 import unittest
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping
 from typing import cast
 from unittest import mock
 
@@ -16,6 +17,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from src.core.config import EncodeConfig, ExecutionConfig, ThresholdsConfig
+from src.core.encode.encode_fingerprint import EncodeFingerprint
+from src.core.encode.encode_state import EncodeState
+from src.core.models import VideoProps
 from src.core.settings.state_codec import AppState
 from src.core.settings.ui_state import ColumnFilterSnapshot
 from src.gui.controllers import data_cleanup_controller as controller_module
@@ -27,9 +31,9 @@ from src.gui.controllers.data_cleanup_controller import (
     NOTHING_DONE_TEXT,
     CleanupWindowPort,
     DataCleanupController,
-    DataCleanupDeps,
     result_text,
 )
+from src.service.analysis_store import AnalysisStore, StoredEntry
 from src.service.data_cleanup_service import (
     ALL_CLEANUP_ITEM_KEYS,
     STORAGE_CLEANUP_ITEM_KEYS,
@@ -37,9 +41,12 @@ from src.service.data_cleanup_service import (
     CleanupItemKey,
     CleanupItemPreview,
     CleanupPlanResult,
-    CleanupScope,
-    DataCleanupService,
 )
+from src.service.encode.encode_history import EncodeHistory, NewItem
+from src.service.encode.encode_output_history import EncodeOutputHistory
+from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord
+from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
+from src.service.session import normalize_root_key
 
 _APP = QApplication.instance() or QApplication([])
 ROOT: str = os.path.join(os.sep, "work")
@@ -47,7 +54,49 @@ DEFAULT_COL_ORDER: tuple[int, ...] = (0, 1, 2, 3)
 DEFAULT_HIDDEN_COLS: frozenset[int] = frozenset({4})
 COLUMN_COUNT: int = 5
 SIZE_BYTES: int = 3 * 1024 * 1024
-PART_FILES_KEY: CleanupItemKey = "part_files"
+ROW_SIZE: int = 100
+ROW_MTIME: int = 1
+_PROPS = VideoProps(
+    filename="clip.mp4",
+    width=1920,
+    height=1080,
+    rotate_type=0,
+    fps=30.0,
+    vid_kbps=4000,
+    aud_kbps=128,
+    vid_size_MB=300.0,
+    duration=600.0,
+    codec="hevc",
+)
+
+
+def _stored(filename: str) -> StoredEntry:
+    """분석 캐시에 넣을 동명 파일 행"""
+    return StoredEntry(filename, ROW_SIZE, ROW_MTIME, "f" * 32, _PROPS)
+
+
+def _frame_record(filename: str) -> FrameAnalysisRecord:
+    """화질 분석 캐시에 넣을 동명 파일 행"""
+    return FrameAnalysisRecord(
+        filename=filename,
+        filesize_bytes=ROW_SIZE,
+        mtime_ns=ROW_MTIME,
+        active_width=1080,
+        active_height=1080,
+        active_x=420,
+        active_y=0,
+        has_black_bars=True,
+        metric_used="vmaf",
+        vmaf_model="vmaf_v0.6.1",
+        tier_scores=(),
+        candidate_tier="1080p",
+        valid_segments=9,
+        total_segments=9,
+        unmeasurable=False,
+        is_vr_protected=False,
+        measured_at="2026-01-01T00:00:00Z",
+        analysis_version=1,
+    )
 
 
 class _Header:
@@ -493,43 +542,137 @@ class _Window:
         self.size = (width, height)
 
 
-class _Service:
-    """저장 데이터 정리 서비스 대역"""
+class _IsolatedCleanupCase(unittest.TestCase):
+    """임시 SQLite와 가짜 휴지통 위에서 공개 정리 실행 결과를 확인하는 기반
 
-    def __init__(
+    - 컨트롤러가 여는 저장소 생성자와 휴지통 함수를 모듈 이름으로 바꿔 실제 data/를 건드리지 않음
+    - root A와 root B에 같은 이름의 파일과 기록을 두어 범위 판정을 확인함
+    """
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root_a = os.path.join(tmp.name, "root_dir_a")
+        self.root_b = os.path.join(tmp.name, "root_dir_b")
+        self.trash_dir = os.path.join(tmp.name, "trash")
+        for path in (self.root_a, self.root_b, os.path.join(self.root_a, "sub"), self.trash_dir):
+            os.makedirs(path, exist_ok=True)
+        self.db_path = os.path.join(tmp.name, "video_cache.sqlite3")
+        self.state_file = os.path.join(tmp.name, "config.json")
+        with open(self.state_file, "w", encoding="utf-8") as handle:
+            handle.write("{}\n")
+        self.analysis_store = AnalysisStore(self.db_path)
+        self.addCleanup(self.analysis_store.close)
+        self.frame_store = FrameAnalysisStore(self.db_path)
+        self.addCleanup(self.frame_store.close)
+        self.encode_history = EncodeHistory(self.db_path, sleep=lambda _s: None)
+        self.addCleanup(self.encode_history.close)
+        self.output_history = EncodeOutputHistory(self.db_path, sleep=lambda _s: None)
+        self.addCleanup(self.output_history.close)
+        self.trashed: list[str] = []
+        self.window = _Window()
+        self.window.header_bar.path_edit._text = self.root_a
+        self.controller = _controller(self.window)
+        self._patch_controller_services()
+        self._patch("auto_fit_visible_columns", return_value="layout")
+        self._patch(
+            "store_preset_layout",
+            side_effect=lambda _view, layout, _key: setattr(layout, "table_header_state", "layout"),
+        )
+
+    def _patch(
         self,
-        fail_with: type[Exception] | None = None,
+        name: str,
         *,
-        cleared_counts: dict[CleanupItemKey, int] | None = None,
-        errors: dict[CleanupItemKey, str] | None = None,
-        freed_bytes: int = SIZE_BYTES,
-        preview_size: int = SIZE_BYTES,
-    ) -> None:
-        self.fail_with = fail_with
-        self.cleared_counts = cleared_counts
-        self.errors = errors or {}
-        self.freed_bytes = freed_bytes
-        self.preview_size = preview_size
-        self.preview_scopes: list[tuple[str, str]] = []
-        self.executed: list[tuple[tuple[str, ...], str, str]] = []
+        return_value: object = None,
+        side_effect: Callable[..., object] | None = None,
+    ) -> mock.MagicMock:
+        """컨트롤러 모듈 이름을 대역으로 바꾸고 테스트 정리에서 되돌림"""
+        if side_effect is None:
+            patcher = mock.patch.object(controller_module, name, return_value=return_value)
+        else:
+            patcher = mock.patch.object(controller_module, name, side_effect=side_effect)
+        started = cast("mock.MagicMock", patcher.start())
+        self.addCleanup(patcher.stop)
+        return started
 
-    def preview(self, scope: str, root: str) -> dict[str, CleanupItemPreview]:
-        """범위별 미리보기. 실패 설정이 있으면 예외를 냄"""
-        self.preview_scopes.append((scope, root))
-        if self.fail_with is not None:
-            raise self.fail_with("no root")
-        return {
-            key: CleanupItemPreview(key, 1, self.preview_size if key == "part_files" else 0, True)
-            for key in ALL_CLEANUP_ITEM_KEYS
+    def _patch_controller_services(self) -> None:
+        """컨트롤러가 여는 저장소를 임시 DB로, 휴지통을 가짜 대역으로 교체"""
+        self._patch("open_default_store", side_effect=lambda: AnalysisStore(self.db_path))
+        self._patch("FrameAnalysisStore", side_effect=lambda path: FrameAnalysisStore(path))
+        self._patch("EncodeHistory", side_effect=lambda path: EncodeHistory(path, sleep=lambda _s: None))
+        self._patch(
+            "EncodeOutputHistory",
+            side_effect=lambda path: EncodeOutputHistory(path, sleep=lambda _s: None),
+        )
+        self._patch("get_state_path", return_value=self.state_file)
+        self._patch("move_to_trash", side_effect=self._trash)
+        self._patch("needs_permanent_confirm", return_value=False)
+
+    def _trash(self, path: str) -> bool:
+        """가짜 휴지통: 실제 파일을 임시 휴지통 폴더로 옮기고 원본 경로를 기록"""
+        self.trashed.append(path)
+        target = os.path.join(self.trash_dir, f"{len(self.trashed)}_{os.path.basename(path)}")
+        os.replace(path, target)
+        return True
+
+    def write_file(self, path: str, size: int) -> str:
+        """정리 대상 파일 만들기"""
+        with open(path, "wb") as handle:
+            handle.write(b"x" * size)
+        return path
+
+    def _add_batch(self, root_dir: str, name: str, state: EncodeState, part_path: str | None) -> int:
+        """인코딩 작업 기록과 상태, 임시 파일 경로를 한 묶음으로 만듦"""
+        batch_id = self.encode_history.create_batch(
+            root_dir,
+            "{}",
+            [NewItem(source_path=name, source_size=ROW_SIZE, source_mtime_ns=ROW_MTIME, plan_json="{}")],
+        )
+        self.encode_history.update_item(batch_id, name, {"state": state})
+        if part_path is not None:
+            self.encode_history.update_item(batch_id, name, {"part_path": part_path})
+        return batch_id
+
+    def seed_records(self) -> dict[str, str]:
+        """root A와 root B에 같은 이름 clip.mp4의 기록과 임시 파일을 하나씩 만듦"""
+        paths = {
+            "keep_a": self.write_file(os.path.join(self.root_a, "clip.mp4"), 10),
+            "keep_b": self.write_file(os.path.join(self.root_b, "clip.mp4"), 10),
+            "part_a": self.write_file(os.path.join(self.root_a, "a.mp4.part"), 20),
+            "part_b": self.write_file(os.path.join(self.root_b, "b.mp4.part"), 30),
         }
+        self.analysis_store.apply((), [_stored("clip.mp4"), _stored("root_dir_b/clip.mp4")])
+        self.analysis_store.write_manual_targets(
+            {
+                normalize_root_key(self.root_a): {"clip.mp4": "720p"},
+                normalize_root_key(self.root_b): {"clip.mp4": "1080p"},
+            }
+        )
+        self.analysis_store.write_scale_algorithms(
+            {
+                normalize_root_key(self.root_a): {"clip.mp4": "lanczos"},
+                normalize_root_key(self.root_b): {"clip.mp4": "lanczos"},
+            }
+        )
+        self.frame_store.save(_frame_record("clip.mp4"))
+        self.frame_store.save(_frame_record("root_dir_b/clip.mp4"))
+        for name, path in (("a", paths["keep_a"]), ("b", paths["keep_b"])):
+            self.output_history.record_output(
+                fingerprint=EncodeFingerprint(size=len(name) + 10, digest=name * 32),
+                output_path=path,
+                encoder="hevc_nvenc",
+                quality=22.0,
+            )
+        self._add_batch(self.root_a, "clip.mp4", EncodeState.DISCARDED, paths["part_a"])
+        self._add_batch(self.root_b, "clip.mp4", EncodeState.DISCARDED, paths["part_b"])
+        self._add_batch(self.root_a, "done_a.mp4", EncodeState.DONE, None)
+        self._add_batch(self.root_b, "done_b.mp4", EncodeState.DONE, None)
+        return paths
 
-    def execute_storage_cleanup(
-        self, keys: Sequence[CleanupItemKey], scope: CleanupScope, root: str
-    ) -> CleanupPlanResult:
-        """저장 데이터 정리 실행 기록과 결과"""
-        self.executed.append((tuple(keys), scope, root))
-        cleared = self.cleared_counts if self.cleared_counts is not None else dict.fromkeys(keys, 1)
-        return CleanupPlanResult(cleared, self.errors, self.freed_bytes)
+    def remaining_probe_filenames(self) -> set[str]:
+        """분석 캐시에 남은 파일명 집합"""
+        return {entry.filename for entry in self.analysis_store.fetch_by_sizes([ROW_SIZE])}
 
 
 class _NoWidgetAccess:
@@ -725,190 +868,272 @@ class DialogFlowTest(unittest.TestCase):
         self.assertEqual(kwargs["ui_preview_fn"], self.controller.ui_previews)
 
 
-class PreviewTest(unittest.TestCase):
+class PreviewTest(_IsolatedCleanupCase):
     """미리보기 구성 검증"""
 
-    def setUp(self) -> None:
-        self.window = _Window()
-        self.controller = _controller(self.window)
-
     def test_storage_and_ui_items_are_all_present(self) -> None:
-        """저장 데이터와 화면, 설정 항목이 모두 미리보기에 들어가는지 검증"""
-        service = _Service()
-        self.controller._service_cache = cast("DataCleanupService", service)
+        """저장 데이터와 화면, 설정 항목이 모두 미리보기에 들어가고 동명 파일을 루트별로 세는지 검증"""
+        self.seed_records()
         previews = self.controller.build_preview("all")
         self.assertEqual(set(previews), set(ALL_CLEANUP_ITEM_KEYS))
-        self.assertEqual(previews["part_files"].count, 1)
+        self.assertEqual(previews["part_files"].count, 2)
+        self.assertEqual(previews["probe_cache"].count, 2)
         self.assertEqual(previews["column_order"].count, 0)
-        self.assertEqual(service.preview_scopes, [("all", ROOT)])
 
     def test_ui_items_count_changed_state(self) -> None:
         """기본값과 다른 화면, 설정 항목은 1건으로 세는지 검증"""
-        self.controller._service_cache = cast("DataCleanupService", _Service())
         self.window._session.state.ui.shortcuts = {"file.open_dir": "Ctrl+Q"}
         previews = self.controller.build_preview("current")
         self.assertEqual(previews["shortcuts_settings"].count, 1)
 
     def test_storage_preview_fn_uses_captured_root_without_reading_widgets(self) -> None:
         """미리보기 함수가 만들 때 받은 작업 폴더를 쓰고 메인 창 위젯을 읽지 않는지 검증"""
-        service = _Service()
-        self.controller._service_cache = cast("DataCleanupService", service)
-        self.controller._deps_cache = cast("DataCleanupDeps", _NoWidgetAccess())
-        preview = self.controller.storage_preview_fn(ROOT)
-        expected = {
-            key: CleanupItemPreview(key, 1, SIZE_BYTES if key == "part_files" else 0, True)
-            for key in STORAGE_CLEANUP_ITEM_KEYS
-        }
-        for scope in ("current", "all"):
-            with self.subTest(scope=scope):
-                self.assertEqual(preview(scope), expected)
-        self.assertEqual(service.preview_scopes, [("current", ROOT), ("all", ROOT)])
+        self.seed_records()
+        controller = DataCleanupController(cast("CleanupWindowPort", _NoWidgetAccess()))
+        preview = controller.storage_preview_fn(self.root_a)
+        current = preview("current")
+        every = preview("all")
+        self.assertEqual(current["part_files"].count, 1)
+        self.assertEqual(current["probe_cache"].count, 1)
+        self.assertEqual(every["part_files"].count, 2)
+        self.assertEqual(every["probe_cache"].count, 2)
 
     def test_missing_root_gives_empty_storage_previews(self) -> None:
-        """작업 폴더가 없으면 현재 범위 저장 데이터를 빈 미리보기로 두는지 검증"""
-        self.controller._service_cache = cast("DataCleanupService", _Service(fail_with=ValueError))
+        """작업 폴더가 없으면 현재 범위 저장 데이터를 빈 미리보기로 두고 기록을 건드리지 않는지 검증"""
+        self.seed_records()
+        self.window.header_bar.path_edit._text = ""
         previews = self.controller.build_preview("current")
         for key in STORAGE_CLEANUP_ITEM_KEYS:
             self.assertEqual(previews[key].count, 0)
             self.assertFalse(previews[key].available)
+        self.assertEqual(self.remaining_probe_filenames(), {"clip.mp4", "root_dir_b/clip.mp4"})
+
+    def test_preview_opens_and_closes_its_store_on_the_calling_thread(self) -> None:
+        """미리보기를 다른 스레드에서 불러도 그 스레드에서 저장소를 열고 닫는지 검증"""
+        self.seed_records()
+        events: list[tuple[str, int]] = []
+        original_close = AnalysisStore.close
+
+        def open_store() -> AnalysisStore:
+            events.append(("open", threading.get_ident()))
+            return AnalysisStore(self.db_path)
+
+        def close_store(store: AnalysisStore) -> None:
+            events.append(("close", threading.get_ident()))
+            original_close(store)
+
+        preview = self.controller.storage_preview_fn(self.root_a)
+        with (
+            mock.patch.object(controller_module, "open_default_store", side_effect=open_store),
+            mock.patch.object(AnalysisStore, "close", autospec=True, side_effect=close_store),
+        ):
+            preview("current")
+            results: list[Mapping[CleanupItemKey, CleanupItemPreview]] = []
+            worker = threading.Thread(target=lambda: results.append(preview("current")))
+            worker.start()
+            worker.join(timeout=10)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["probe_cache"].count, 1)
+        self.assertEqual([name for name, _tid in events], ["open", "close", "open", "close"])
+        self.assertNotEqual(events[0][1], events[2][1])
+        self.assertEqual(events[0][1], events[1][1])
+        self.assertEqual(events[2][1], events[3][1])
 
 
-class ExecuteCleanupTest(unittest.TestCase):
-    """정리 실행과 결과 반영 검증"""
+class ExecuteCleanupTest(_IsolatedCleanupCase):
+    """격리 DB와 가짜 휴지통 위에서 정리 실행과 결과 반영 검증"""
 
-    def setUp(self) -> None:
-        self.window = _Window()
-        self.controller = _controller(self.window)
-        self.service = _Service()
-        self.controller._service_cache = cast("DataCleanupService", self.service)
-        for name in ("auto_fit_visible_columns",):
-            patcher = mock.patch.object(controller_module, name, return_value="layout")
-            self.addCleanup(patcher.stop)
-            patcher.start()
-        store_patcher = mock.patch.object(
-            controller_module,
-            "store_preset_layout",
-            side_effect=lambda _view, layout, _key: setattr(
-                layout, "table_header_state", "layout"
-            ),
-        )
-        self.addCleanup(store_patcher.stop)
-        store_patcher.start()
-
-    def test_storage_cleanup_refreshes_views_and_saves_ui_resets(self) -> None:
-        """저장 데이터를 지우고 화면, 설정 항목을 되돌린 뒤 결과와 상태를 남기는지 검증"""
+    def test_mixed_selection_clears_storage_and_saves_ui_resets_once(self) -> None:
+        """저장 데이터를 루트별로 지우고 여러 화면 항목을 되돌린 뒤 한 번만 저장하는지 검증"""
+        paths = self.seed_records()
+        self.window._session.state.ui.exception_tokens = ["bad"]
         text = self.controller.execute_cleanup(
-            "current", ("part_files", "probe_cache", "discarded_history", "shortcuts_settings")
+            "current",
+            ("part_files", "probe_cache", "discarded_history", "shortcuts_settings", "exception_rules"),
         )
         self.assertIn("기록", text)
-        self.assertIn("MB", text)
-        self.assertEqual(len(self.service.executed), 1)
-        keys, scope, root = self.service.executed[0]
-        self.assertEqual(scope, "current")
-        self.assertEqual(root, ROOT)
-        self.assertEqual(set(keys), {"part_files", "probe_cache", "discarded_history"})
+        self.assertIn(controller_module._format_size(20), text)
+        self.assertEqual(self.trashed, [paths["part_a"]])
+        self.assertTrue(os.path.isfile(paths["keep_a"]))
+        self.assertTrue(os.path.isfile(paths["keep_b"]))
+        self.assertEqual(self.remaining_probe_filenames(), {"root_dir_b/clip.mp4"})
+        self.assertEqual(self.encode_history.count_discarded([self.root_a]), 0)
+        self.assertEqual(self.encode_history.count_discarded([self.root_b]), 1)
         classifier = self.window._session.classifier
         assert classifier is not None
         self.assertEqual(classifier.invalidated, 1)
         self.assertEqual(self.window._session.attach_calls, 1)
         self.assertEqual(self.window.frame_analysis.reload_calls, 1)
         self.assertEqual(self.window._encode.book.cleared, 1)
-        self.assertEqual(self.window.menu.refresh_calls, 1)
+        # - 저장 데이터 정리와 설정 재적용이 각각 한 번씩 인코딩 상태를 다시 계산
+        self.assertEqual(self.window.menu.refresh_calls, 2)
         self.assertEqual(self.window._session.state.ui.shortcuts, {})
+        self.assertEqual(self.window._session.state.ui.exception_tokens, [])
         self.assertEqual(self.window.shortcuts.applied[-1], {})
         self.assertEqual(self.window._session.persist_calls, 1)
-        self.assertEqual(self.window.re_evaluate_calls, 1)
+        # - 분석 캐시 정리와 예외 규칙 재적용이 각각 한 번씩 재평가를 요청
+        self.assertEqual(self.window.re_evaluate_calls, 2)
         self.assertEqual(len(self.window.status_texts), 1)
         self.assertNotIn("\n", self.window.status_texts[0])
 
+    def test_current_scope_leaves_other_root_rows_after_reopening_stores(self) -> None:
+        """현재 범위 정리 뒤 새 연결로 다시 읽어도 다른 루트의 동명 행이 남는지 검증"""
+        self.seed_records()
+        self.controller.execute_cleanup("current", ("probe_cache", "frame_cache"))
+        reopened_analysis = AnalysisStore(self.db_path)
+        self.addCleanup(reopened_analysis.close)
+        reopened_frame = FrameAnalysisStore(self.db_path)
+        self.addCleanup(reopened_frame.close)
+        self.assertEqual(
+            {entry.filename for entry in reopened_analysis.fetch_by_sizes([ROW_SIZE])},
+            {"root_dir_b/clip.mp4"},
+        )
+        self.assertEqual(reopened_frame.count_for_roots([self.root_a]), 0)
+        self.assertEqual(reopened_frame.count_for_roots([self.root_b]), 1)
+
+    def test_all_scope_clears_both_roots_and_keeps_originals(self) -> None:
+        """전체 범위는 두 루트의 기록과 임시 파일을 모두 지우고 원본 영상은 남기는지 검증"""
+        paths = self.seed_records()
+        text = self.controller.execute_cleanup(
+            "all", ("part_files", "probe_cache", "encode_output_history")
+        )
+        self.assertEqual(set(self.trashed), {paths["part_a"], paths["part_b"]})
+        self.assertIn(controller_module._format_size(50), text)
+        self.assertEqual(self.remaining_probe_filenames(), set())
+        self.assertEqual(self.output_history.count_outputs(), 0)
+        self.assertTrue(os.path.isfile(paths["keep_a"]))
+        self.assertTrue(os.path.isfile(paths["keep_b"]))
+
     def test_completed_history_only_keeps_discard_marks(self) -> None:
         """인코딩 완료 이력만 지웠을 때 폐기 표시를 지우지 않고 표와 메뉴만 갱신하는지 검증"""
+        self.seed_records()
         self.controller.execute_cleanup("current", ("encode_output_history",))
+        self.assertEqual(self.output_history.count_outputs([self.root_a]), 0)
+        self.assertEqual(self.output_history.count_outputs([self.root_b]), 1)
+        self.assertEqual(self.encode_history.count_completed_history([self.root_a]), 0)
+        self.assertEqual(self.encode_history.count_completed_history([self.root_b]), 1)
         self.assertEqual(self.window._encode.book.cleared, 0)
         self.assertEqual(len(self.window.table_model.encode_books), 1)
         self.assertEqual(self.window.menu.refresh_calls, 1)
 
     def test_discarded_history_clears_discard_marks(self) -> None:
-        """폐기 기록을 지웠을 때는 폐기 표시를 메모리에서 비우는지 검증"""
+        """폐기 기록을 지웠을 때는 폐기 표시를 비우고 임시 파일은 건드리지 않는지 검증"""
+        paths = self.seed_records()
         self.controller.execute_cleanup("current", ("discarded_history",))
+        self.assertEqual(self.encode_history.count_discarded([self.root_a]), 0)
+        self.assertEqual(self.encode_history.count_discarded([self.root_b]), 1)
+        self.assertTrue(os.path.isfile(paths["part_a"]))
         self.assertEqual(self.window._encode.book.cleared, 1)
         self.assertEqual(len(self.window.table_model.encode_books), 1)
         self.assertEqual(self.window.menu.refresh_calls, 1)
 
     def test_manual_targets_are_reloaded_from_db_after_storage_cleanup(self) -> None:
         """직접 지정을 지운 뒤 메모리와 저장 기준을 DB 값으로 다시 읽는지 검증"""
+        self.seed_records()
         self.controller.execute_cleanup("current", ("manual_targets",))
+        self.assertEqual(self.analysis_store.count_manual_targets([self.root_a]), 0)
+        self.assertEqual(self.analysis_store.count_manual_targets([self.root_b]), 1)
         self.assertEqual(self.window._session.reload_calls, 1)
         self.assertEqual(self.window._session.state.ui.manual_target_tiers, {})
         self.assertEqual(self.window._session.attach_calls, 2)
 
     def test_unrelated_storage_cleanup_does_not_reload_manual_targets(self) -> None:
         """직접 지정을 지우지 않았으면 다시 읽지 않는지 검증"""
+        self.seed_records()
         self.controller.execute_cleanup("current", ("probe_cache",))
+        self.assertEqual(self.analysis_store.count_manual_targets([self.root_a]), 1)
         self.assertEqual(self.window._session.reload_calls, 0)
 
     def test_scale_algorithms_are_reloaded_from_db_after_storage_cleanup(self) -> None:
         """크기 조절 방식 지정을 지운 뒤 메모리와 저장 기준을 DB 값으로 다시 읽는지 검증"""
+        self.seed_records()
         self.controller.execute_cleanup("current", ("scale_algorithms",))
+        self.assertEqual(self.analysis_store.count_scale_algorithms([self.root_a]), 0)
+        self.assertEqual(self.analysis_store.count_scale_algorithms([self.root_b]), 1)
         self.assertEqual(self.window._session.reload_calls, 1)
         self.assertEqual(self.window._session.attach_calls, 2)
 
     def test_probe_cache_cleanup_clears_analysis_view_and_encode_state(self) -> None:
         """분석 캐시를 지우면 남은 리포트와 인코딩 버튼 상태를 즉시 비우는지 검증"""
+        self.seed_records()
         self.controller.execute_cleanup("current", ("probe_cache",))
+        self.assertEqual(self.remaining_probe_filenames(), {"root_dir_b/clip.mp4"})
         self.assertEqual(self.window.clear_analysis_view_calls, 1)
         self.assertEqual(self.window.menu.refresh_calls, 1)
         self.assertEqual(self.window.re_evaluate_calls, 1)
 
     def test_frame_cache_cleanup_keeps_the_table_but_refreshes_encode_state(self) -> None:
         """분석 캐시가 아닌 화질 분석 캐시만 지우면 표는 두고 인코딩 상태만 다시 계산하는지 검증"""
+        self.seed_records()
         self.controller.execute_cleanup("current", ("frame_cache",))
+        self.assertEqual(self.frame_store.count_for_roots([self.root_a]), 0)
+        self.assertEqual(self.frame_store.count_for_roots([self.root_b]), 1)
         self.assertEqual(self.window.clear_analysis_view_calls, 0)
         self.assertEqual(self.window.menu.refresh_calls, 1)
 
     def test_ui_reset_refreshes_encode_state(self) -> None:
-        """설정만 기본값으로 되돌려도 인코딩 버튼 상태를 다시 계산하는지 검증"""
+        """설정만 기본값으로 되돌려도 저장 데이터는 두고 인코딩 버튼 상태를 다시 계산하는지 검증"""
+        self.seed_records()
         self.controller.execute_cleanup("all", ("criteria_settings",))
+        self.assertEqual(self.remaining_probe_filenames(), {"clip.mp4", "root_dir_b/clip.mp4"})
         self.assertEqual(self.window.menu.refresh_calls, 1)
         self.assertEqual(self.window.clear_analysis_view_calls, 0)
 
-    def test_ui_only_cleanup_skips_service(self) -> None:
-        """화면, 설정 항목만 고르면 저장 데이터 서비스를 부르지 않는지 검증"""
-        self.controller.execute_cleanup("all", ("column_order",))
-        self.assertEqual(self.service.executed, [])
+    def test_ui_only_cleanup_skips_storage(self) -> None:
+        """화면, 설정 항목만 고르면 저장 데이터를 읽지도 지우지도 않는지 검증"""
+        paths = self.seed_records()
+        text = self.controller.execute_cleanup("all", ("column_order",))
+        self.assertIn("화면 및 설정 1개 항목", text)
+        self.assertEqual(self.trashed, [])
+        self.assertTrue(os.path.isfile(paths["part_a"]))
+        self.assertTrue(os.path.isfile(paths["part_b"]))
 
     def test_nothing_selected_reports_nothing_done(self) -> None:
         """선택 항목이 없으면 정리한 항목이 없다고 안내하는지 검증"""
         self.assertEqual(self.controller.execute_cleanup("all", ()), NOTHING_DONE_TEXT)
 
+    def test_cancelled_dialog_leaves_the_storage_untouched(self) -> None:
+        """대화상자를 취소하면 격리 DB와 휴지통을 건드리지 않는지 검증"""
+        paths = self.seed_records()
+        dialog = _FakeDialog(lambda scope: {}, lambda: {}, self.root_a, self.window)
+        with (
+            mock.patch.object(controller_module, "DataCleanupDialog", return_value=dialog),
+            mock.patch.object(controller_module.QMessageBox, "information"),
+        ):
+            self.controller.open_dialog()
+        self.assertEqual(self.trashed, [])
+        self.assertTrue(os.path.isfile(paths["part_a"]))
+        self.assertEqual(self.remaining_probe_filenames(), {"clip.mp4", "root_dir_b/clip.mp4"})
+
     def test_no_trashed_part_omits_the_cleared_size_line(self) -> None:
-        """옮길 수 없어 남긴 임시 파일만 있으면 확보 용량 줄 없이 실패 사유만 남기는지 검증"""
-        failure = "휴지통이 없는 드라이브에 있는 임시 파일 1개는 지우지 않고 남겼습니다"
-        cleared: dict[CleanupItemKey, int] = {PART_FILES_KEY: 0}
-        errors: dict[CleanupItemKey, str] = {PART_FILES_KEY: failure}
-        self.service.cleared_counts = cleared
-        self.service.errors = errors
-        self.service.freed_bytes = 0
-        text = self.controller.execute_cleanup("current", ("part_files",))
-        self.assertEqual(self.service.executed, [(("part_files",), "current", ROOT)])
+        """옮기지 못한 임시 파일만 있으면 확보 용량 줄 없이 실패 사유만 남기는지 검증"""
+        paths = self.seed_records()
+        with mock.patch.object(controller_module, "move_to_trash", side_effect=lambda _path: False):
+            text = self.controller.execute_cleanup("current", ("part_files",))
+        self.assertEqual(self.trashed, [])
+        self.assertTrue(os.path.isfile(paths["part_a"]))
         self.assertNotIn("정리했습니다", text)
         self.assertIn(FAILURE_HEADER_TEXT, text)
-        self.assertIn(failure, text)
+        self.assertIn("a.mp4.part", text)
 
     def test_cleared_size_uses_only_the_trashed_part_bytes(self) -> None:
-        """실행 완료 문구의 확보 용량이 미리보기 합이 아니라 옮긴 파일 크기만 반영하는지 검증"""
-        cleared: dict[CleanupItemKey, int] = {PART_FILES_KEY: 1}
-        errors: dict[CleanupItemKey, str] = {
-            PART_FILES_KEY: "임시 파일 1개를 휴지통으로 옮기지 못했습니다: b.mp4.part"
-        }
-        self.service.cleared_counts = cleared
-        self.service.errors = errors
-        self.service.freed_bytes = SIZE_BYTES
-        self.service.preview_size = SIZE_BYTES * 2
-        text = self.controller.execute_cleanup("current", ("part_files",))
+        """일부 임시 파일만 옮겼을 때 확보 용량이 미리보기 합이 아니라 옮긴 크기인지 검증"""
+        self.seed_records()
+        failed = self.write_file(os.path.join(self.root_a, "sub", "b.mp4.part"), 40)
+
+        def trash(path: str) -> bool:
+            if path == failed:
+                return False
+            return self._trash(path)
+
+        with mock.patch.object(controller_module, "move_to_trash", side_effect=trash):
+            text = self.controller.execute_cleanup("current", ("part_files",))
         self.assertIn("기록 1건", text)
-        self.assertIn(controller_module._format_size(SIZE_BYTES), text)
-        self.assertNotIn(controller_module._format_size(SIZE_BYTES * 2), text)
+        self.assertIn(controller_module._format_size(20), text)
+        self.assertNotIn(controller_module._format_size(60), text)
+        self.assertIn(FAILURE_HEADER_TEXT, text)
+        self.assertTrue(os.path.isfile(failed))
 
 
 class UiChecksTest(unittest.TestCase):

@@ -19,11 +19,11 @@
   * 후보: 체크 칸의 뜻을 화면에 드러냄, 목록이 남는 높이를 채움, 줄마다 크기, 코덱, 예상 절약 표시. 착수 전 HTML 시안
 
 ### 1.2. 작업 흐름 확장
-* **(예정) 배치별 하위 폴더 이름 지정** (2026-12-11 사용자 요청, 시간이 날 때 구현): 지금은 [`encode_paths.py`](src/core/encode/encode_paths.py)의 `batch_subdir_for`가 `날짜_시각_코덱_품질` 형식(예: `2026-12-11_1430_hevc_cq22`)으로 고정함. `yyyy-mm-dd`처럼 원하는 형식을 쓸 수 있게 함
+* **(예정) 배치별 하위 폴더 이름 지정** (2026-12-11 사용자 요청, 시간이 날 때 구현): 지금은 [`encode_paths.py`](src/core/encode/encode_paths.py)의 `batch_subdir_for`가 `날짜_시각_코덱_품질` 형식(예: `2026-12-11_1430_hevc_cq22`)으로 고정함. `yyyy-mm-dd`처럼 원하는 형식을 쓸 수 있게 함 (선행: [`module-health-and-extensibility`](docs/plans/module-health-and-extensibility/PLAN.md) `2-2`에서 `batch_subdir_for` 토큰 리졸버 구조 정리)
   * 후보: `{날짜}_{코덱}` 같은 형식 직접 입력과 결과 예시 표시(검토 에이전트 추천, 사용자 선택 전), 또는 정해 둔 형식 목록에서 선택
   * 착수 전: 입력 방식 결정, 새 문구 승인, HTML 시안. 파일 이름에 못 쓰는 문자 안내와 같은 이름 폴더의 번호 붙이기를 함께 정함
 * **(보류) 같은 작업 폴더의 오래된 열린 배치 정리**: 중지 뒤 다시 시작할 때마다 이전 배치가 열린 채 남음. 이어서 재인코딩 확인은 같은 폴더의 가장 최근 배치만 묻고(2026-11-20 사용자 결정), 나머지는 열린 채 쌓임. 사용자는 지금처럼 두기를 선택했고, 같은 폴더의 열린 배치를 한꺼번에 닫는 기능은 미구현
-* **(예정) 예외 규칙 조건식 문법 확장(파이썬 람다 수준 자유도)** (2026-11-28 사용자 요청): [`exception_rules.py`](src/core/evaluation/exception_rules.py)의 AST 화이트리스트 보안 경계는 유지하면서 표현력을 넓힘
+* **(예정) 예외 규칙 조건식 문법 확장(파이썬 람다 수준 자유도)** (2026-11-28 사용자 요청): [`exception_rules.py`](src/core/evaluation/exception_rules.py)의 AST 화이트리스트 보안 경계는 유지하면서 표현력을 넓힘 (선행: [`module-health-and-extensibility`](docs/plans/module-health-and-extensibility/PLAN.md) `1-2`에서 AST 노드별 검증/평가 핸들러 테이블화)
   * 속성 확장: [`VideoProps`](src/core/models.py)에 이미 있는 `is_hdr`, `is_10bit`, `has_encode_tag`, `encode_keywords` 노출 및 확장자 편의 속성(`ext`) 검토
   * 컴프리헨션과 내장 함수: `any`, `all`, `sum`, `int`, `float`, `str`, `bool` 및 제너레이터/리스트 컴프리헨션(반복 상한 적용) 지원
   * 문자열과 정규식: `replace`, `split`, `count`, `find` 메서드와 안전한 정규식 헬퍼(`regex(pattern, text)`) 추가
@@ -58,7 +58,7 @@
 * **(보류) 비트레이트 기준점 패널 후속**: 2026-12-07 패널 개편 때 뺀 세 가지. 값 변경 시 판정이 몇 개 바뀌는지 보여 주는 영향 미리보기, 인코더 크기 보정 계수를 사용자가 실측으로 맞추는 설정, 판정과 예상 용량이 목표 비트레이트를 함께 따르지 않게 분리하는 설계
 * **(보류) 앱 표시 이름 확정과 재인코딩 태그 이름 기본값 재논의**: 현재 알파 버전이라 앱 이름이 확정되지 않음(창 제목 상수 [`constants.py`](src/gui/constants.py)의 `APP_WINDOW_TITLE`은 옛 이름 "Video Classifier", README는 "Video Scripts", 패키지는 `video-scripts`). 재인코딩 태그 이름 기본값은 임시로 `re_encoded`(`docs/plans/done/direct-encoding/PLAN.md` 결정 28). 앱 이름을 확정하면 프로그램 고유 이름을 넣은 기본값(예: `<앱이름>_re_encoded`)으로 바꿀지 논의
   * 바꿀 때 주의: 이전 기본값 `re_encoded`를 태그 이름 이력에 남겨 기존 결과 파일이 계속 "이미 재인코딩"으로 판정되게 함
-* **(예정) 향후 비절약(변환/교정) 인코딩 시나리오 확장** (2026-11-27 사용자 확정, `GatePurpose.TRANSFORM` + 결정 33 자동 품질 조절 + 폭증 상한 구조 위에 순차 구현)
+* **(예정) 향후 비절약(변환/교정) 인코딩 시나리오 확장** (2026-11-27 사용자 확정, `GatePurpose.TRANSFORM` + 결정 33 자동 품질 조절 + 폭증 상한 구조 위에 순차 구현. 선행: [`module-health-and-extensibility`](docs/plans/module-health-and-extensibility/PLAN.md) `2-1`에서 `EncodePlan`/`ffmpeg_command` 필터 파이프라인과 `encode_gate` 목적 정책 경계 정리)
   * **인터레이스 해제(Deinterlace)**: 옛 캠코더/TV 녹화물(`.ts`, `.m2ts`, `.mpg`)의 가로 빗살 무늬를 제거함. 현재는 `SKIPPED(인터레이스)`로 건너뛰지만, `yadif`/`bwdif` 필터를 적용한 변환 우선 인코딩으로 복원함(실제 필드 구조 탐지 및 프로그레시브 오탐 방지 포함)
   * **회전 메타데이터 구워 넣기(`rotate=90/270`) 및 비정방 픽셀(SAR) 정규화**: 세로 촬영 회전 태그나 `SAR != 1:1` 영상이 일부 TV/플레이어/편집기에서 눕거나 찌그러지는 문제를 교정함. 픽셀을 실제로 회전/정규화하고 회전 메타데이터를 초기화한 뒤 변환 우선으로 배치함
   * **가변 프레임(VFR) -> 고정 프레임(CFR) 변환 및 고프레임(120fps) 제한**: 스마트폰/OBS 녹화물의 가변 프레임으로 인한 편집기 오디오 싱크 밀림과 구형 기기의 고프레임 끊김을 해소함. 목표 고정 FPS로 변환하며, 정상 CFR/표준 FPS 영상은 건드리지 않고 사용자가 지정하거나 기준을 초과한 영상에만 적용함
@@ -125,7 +125,7 @@
 
 ## 6. 구조 개편 (모듈 크기와 아키텍처)
 
-> 실행 계획과 상세 단계표는 [`docs/plans/codebase-cleanup/PLAN.md`](docs/plans/codebase-cleanup/PLAN.md)로 이관함(6.1~6.4절은 0~4단계, 6.5절은 D5에 따라 별도 후속 계획 분리). `scripts/verify_module_size.py`가 소프트 상한(500줄) 초과와 화이트리스트 기록 대비 증가를 보고하며, 정확한 줄 수는 스크립트 출력을 기준으로 함.
+> 실행 계획과 상세 단계표는 [`docs/plans/codebase-cleanup/PLAN.md`](docs/plans/codebase-cleanup/PLAN.md)(0~4단계)와 후속 [`docs/plans/module-health-and-extensibility/PLAN.md`](docs/plans/module-health-and-extensibility/PLAN.md)(D12 보류 항목, 잔여 허브, `C901` 심화, 확장 축 OCP 경계)로 이관함(6.5절은 D5에 따라 별도 후속 계획 분리). `scripts/verify_module_size.py`가 소프트 상한(500줄) 초과와 화이트리스트 기록 대비 증가를 보고하며, 정확한 줄 수는 스크립트 출력을 기준으로 함.
 
 ### 6.1. 우선 분리 대상 -> `codebase-cleanup` 3~4단계
 
@@ -144,6 +144,7 @@
 
 ### 6.4. 긴 함수
 
+* **(예정) 고복잡도 상위 함수 및 AST 핸들러 정리** -> [`module-health-and-extensibility`](docs/plans/module-health-and-extensibility/PLAN.md) `1-2`~`1-3`
 * **(선택) 긴 함수**: `build_stylesheet`(2026-11-21 확인)
 
 ### 6.5. 인메모리 캐시 -> 대청소 후 별도 후속 계획 (D5 확정)

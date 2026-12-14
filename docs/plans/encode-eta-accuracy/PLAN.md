@@ -1,10 +1,10 @@
 # 인코딩 전체 남은 시간 예측 오차 최소화
 
-> **상태 `hold`** | 배치 전체 완료 시각 예측의 오차와 등락을 PC에 상관없이 줄이고, 근거 기록을 모아 기준을 통과하면 화면에 연결 | 1판 (2026-12-12)
+> **상태 `hold`** | 배치 전체 완료 시각 예측의 오차와 등락을 PC에 상관없이 줄이고, 근거 기록을 모아 기준을 통과하면 화면에 연결 | 2판 (2026-12-14)
 
 | 항목 | 내용 |
 |---|---|
-| 위치 | `docs/plans/encode-eta-accuracy/PLAN.md`. 실측은 같은 폴더의 `MEASUREMENTS.md`(이전 기록 재생은 `docs/plans/done/direct-encoding/MEASUREMENTS.md` 12.45절). 관련 계획 `done/direct-encoding` |
+| 위치 | `docs/plans/encode-eta-accuracy/PLAN.md`. 실측은 같은 폴더의 `MEASUREMENTS.md`(이전 기록 재생은 `docs/plans/done/direct-encoding/MEASUREMENTS.md` 12.45절). 관련 계획 `done/direct-encoding`, `codebase-cleanup`, `module-health-and-extensibility` |
 | 문서 위치(`TEMPLATE.md` 뼈대) | 규칙 절 0절, 승인 표 2.1절, 단계표 6.1절, 진행 기록 8절 |
 | 표기 | 확인은 코드나 하네스 출력으로 직접 본 사실, 가정은 "가정"으로 표시. 수치의 출처는 모두 같은 PC의 2배치(78, 81)이며 독립 표본이 아님 |
 | 개정 | 판 변경 내용은 문서 끝 "부록. 개정 이력" |
@@ -34,6 +34,7 @@
 - 기록 패킷(`queue/refs/*.json` 등)은 저장소 밖 자료이며 저장소에 복사하지 않음. 패킷에는 토큰과 수치만 두고 영상 이름과 경로를 두지 않음
 - 워커는 `docs/plans/**`를 고치지 않음. 실측 기록은 검토 담당이 `MEASUREMENTS.md`에 씀
 - 상수를 실측으로 바꾸면 결정 문서와 실측 기록을 같은 변경에서 갱신(`AGENTS.md` 7.1절)
+- `codebase-cleanup`(`4-5c`) 또는 `module-health-and-extensibility`(`1-3`)에서 `src/core/encode/encode_eta_forecast.py`의 `forecast_finish` 순환 복잡도(`C901`)를 다룰 때도 위 하네스 `--matrix` 판정 기준(4.4절)과 전후 출력 일치를 유지한다
 
 ---
 
@@ -232,3 +233,4 @@
 | 판 | 날짜 | 내용 |
 |---|---|---|
 | 1판 | 2026-12-12 | 최초 작성 |
+| 2판 | 2026-12-14 | `codebase-cleanup`(`4-5c`) 및 `module-health-and-extensibility`(`1-3`)의 `C901` 적용 범위 연계 명시 |

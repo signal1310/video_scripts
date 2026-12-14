@@ -47,18 +47,24 @@ from src.core.quality_probe import (
 )
 from src.service.encode import sample_tuner_service as service
 from src.service.encode.encode_trace import TRACE_LOGGER_NAME, TRACE_PREFIX
+from src.service.encode.sample_probe_measurement import (
+    ProbeRuntime,
+    build_metric_runner,
+    build_segment_metric_command,
+    measure_probe,
+    measure_segment_metric,
+    probe_bitrate_kbps,
+)
 from src.service.encode.sample_tuner_service import (
     CACHE_COLUMNS,
     SampleTunerCache,
     SampleTuneRecord,
     TuneCacheKey,
     TuneJob,
-    build_segment_metric_command,
     compare_downscale_cached,
     comparison_from_record,
     comparison_plan_hash,
     plan_signature,
-    probe_bitrate_kbps,
     probes_from_json,
     probes_to_json,
     record_from_comparison,
@@ -163,6 +169,37 @@ def _factory(size: int = 10, cancel: threading.Event | None = None) -> Callable[
     return _make
 
 
+def _probe(
+    plan: EncodePlan,
+    *,
+    segments: Sequence[tuple[float, float]],
+    quality: float,
+    process_factory: Callable[..., _FakeProcess] | None = None,
+    metric_runner: Callable[[list[str], str], tuple[int, str]] | None = None,
+    cancel_event: threading.Event | None = None,
+    has_vmaf: bool = True,
+    reference_size: tuple[int, int] | None = None,
+) -> QualityProbe:
+    """측정 모듈의 `measure_probe`를 가짜 실행 자원 묶음과 함께 호출"""
+    runtime = ProbeRuntime(
+        ffmpeg_exec="ffmpeg",
+        process_factory=process_factory if process_factory is not None else _factory(),
+        metric_runner=metric_runner if metric_runner is not None else (lambda _args, _work: (0, "")),
+        cancel_event=cancel_event,
+        control=None,
+        batch_id=0,
+        process_priority=None,
+    )
+    return measure_probe(
+        runtime,
+        plan=plan,
+        segments=segments,
+        quality=quality,
+        has_vmaf=has_vmaf,
+        reference_size=reference_size,
+    )
+
+
 class TestSegmentSelection(unittest.TestCase):
     """공통 구간 규칙에서 대표 2~3구간을 고르고 검은 구간을 빼는지 확인"""
 
@@ -208,11 +245,10 @@ class TestProbeMeasurement(unittest.TestCase):
                 )
                 return 0, ""
 
-            probe = service._measure_probe(
+            probe = _probe(
                 plan=_plan(tmp),
                 segments=((10.0, 2.0), (20.0, 2.0), (30.0, 2.0)),
                 quality=22.0,
-                ffmpeg_exec="ffmpeg",
                 process_factory=_factory(size=1000),
                 metric_runner=_runner,
                 has_vmaf=True,
@@ -239,11 +275,10 @@ class TestProbeMeasurement(unittest.TestCase):
                 )
                 return 0, ""
 
-            probe = service._measure_probe(
+            probe = _probe(
                 plan=_plan(tmp),
                 segments=((10.0, 2.0),),
                 quality=23.0,
-                ffmpeg_exec="ffmpeg",
                 process_factory=_factory(),
                 metric_runner=_runner,
                 has_vmaf=True,
@@ -265,7 +300,7 @@ class TestProbeMeasurement(unittest.TestCase):
                 )
                 return 0, ""
 
-            probe = service._measure_probe(
+            probe = _probe(
                 plan=_plan(
                     tmp,
                     scale_filter="scale=1920:1080",
@@ -273,7 +308,6 @@ class TestProbeMeasurement(unittest.TestCase):
                 ),
                 segments=((10.0, 2.0),),
                 quality=22.0,
-                ffmpeg_exec="ffmpeg",
                 process_factory=_factory(),
                 metric_runner=_runner,
                 has_vmaf=True,
@@ -297,11 +331,10 @@ class TestProbeMeasurement(unittest.TestCase):
                 )
                 return 0, ""
 
-            probe = service._measure_probe(
+            probe = _probe(
                 plan=_plan(tmp),
                 segments=((10.0, 2.0),),
                 quality=22.0,
-                ffmpeg_exec="ffmpeg",
                 process_factory=_factory(),
                 metric_runner=_runner,
                 has_vmaf=True,
@@ -314,11 +347,10 @@ class TestProbeMeasurement(unittest.TestCase):
 
     def test_failed_segment_returns_empty_probe(self) -> None:
         with TemporaryDirectory() as tmp:
-            probe = service._measure_probe(
+            probe = _probe(
                 plan=_plan(tmp),
                 segments=((10.0, 2.0), (20.0, 2.0)),
                 quality=22.0,
-                ffmpeg_exec="ffmpeg",
                 process_factory=_factory(size=0),
                 metric_runner=lambda _args, _work: (0, ""),
                 has_vmaf=True,
@@ -331,11 +363,10 @@ class TestProbeMeasurement(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             cancel = threading.Event()
             cancel.set()
-            probe = service._measure_probe(
+            probe = _probe(
                 plan=_plan(tmp),
                 segments=((10.0, 2.0),),
                 quality=22.0,
-                ffmpeg_exec="ffmpeg",
                 process_factory=_factory(),
                 metric_runner=lambda _args, _work: (0, ""),
                 has_vmaf=True,
@@ -355,11 +386,10 @@ class TestProbeMeasurement(unittest.TestCase):
                 )
                 return 0, ""
 
-            probe = service._measure_probe(
+            probe = _probe(
                 plan=_plan(tmp),
                 segments=((10.0, 2.0), (20.0, 2.0)),
                 quality=22.0,
-                ffmpeg_exec="ffmpeg",
                 process_factory=_factory(),
                 metric_runner=_runner,
                 has_vmaf=True,
@@ -382,7 +412,7 @@ class TestProbeMeasurement(unittest.TestCase):
                 )
                 return 0, ""
 
-            service._measure_segment_metric(
+            measure_segment_metric(
                 runner=_runner,
                 command=["ffmpeg", "-i", "a.mp4"],
                 work_dir=tmp,
@@ -413,11 +443,10 @@ class TestProbeMeasurement(unittest.TestCase):
                 )
                 return 0, ""
 
-            probe = service._measure_probe(
+            probe = _probe(
                 plan=_plan(tmp),
                 segments=((10.0, 2.0), (20.0, 2.0)),
                 quality=22.0,
-                ffmpeg_exec="ffmpeg",
                 process_factory=_factory(),
                 metric_runner=_runner,
                 has_vmaf=True,
@@ -1317,7 +1346,7 @@ class TestSampleTunerCache(unittest.TestCase):
             self.assertEqual(cache.db_path, os.path.join(tmp, "video_cache.sqlite3"))
 
     def test_default_metric_runner_carries_cancel_event(self) -> None:
-        runner = service._metric_runner(None)
+        runner = build_metric_runner(None)
         self.assertTrue(callable(runner))
 
 

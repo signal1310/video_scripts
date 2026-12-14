@@ -1,6 +1,7 @@
 """품질값 정밀 결정 실행 서비스: 대표 구간 샘플 인코딩, VMAF/SSIM 측정, 결과 캐시(결정 18)
 
-- 판정은 `src/core/evaluation/sample_tuner.py`의 순수 이진 탐색이 맡고 이 모듈은 프로세스만 다룸
+- 판정은 `src/core/evaluation/sample_tuner.py`의 순수 이진 탐색이 맡고 이 모듈은 실행 조율만 다룸
+- 구간 샘플의 화질 측정은 `sample_probe_measurement`가 맡고, 이 모듈은 탐색과 캐시를 조율
 - 샘플 인코딩은 공용 엔진(`run_sample_pass`)과 본 인코딩 인자 빌더를 그대로 재사용
 - 지표 명령은 `quality_probe`의 필터 구성과 로그 파서를 재사용하고 별도 파서를 두지 않음
 - 취소는 `threading.Event`로 전달하며 실행기와 샘플 엔진이 자식 프로세스를 kill함
@@ -16,24 +17,16 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 
-from src.core.analysis.frame_analysis import VMAF_SUBSAMPLE
 from src.core.analysis.frame_analysis_runner import ProcessStderrRunner
 from src.core.analysis.frame_scan import scan_keyframe_points
-from src.core.command_history import STAGE_FRAME_ANALYSIS, STAGE_VMAF, command_scope
 from src.core.encode.encode_plan import EncodePlan
-from src.core.encode.ffmpeg_command import (
-    FFMPEG_EXECUTABLE_DEFAULT,
-    build_sample_ffmpeg_args,
-    video_identity_args,
-)
+from src.core.encode.ffmpeg_command import FFMPEG_EXECUTABLE_DEFAULT, video_identity_args
 from src.core.encode.quality_tuning import sample_segments
 from src.core.encoder_specs import get_encoder_spec
 from src.core.evaluation.sample_tuner import (
     CAUSE_CANCELLED,
-    CAUSE_NO_METRIC,
     CAUSE_NO_SEGMENTS,
     CAUSE_REFERENCE_SIZE_UNKNOWN,
-    CAUSE_SEGMENTS_FAILED,
     CAUSE_TIME_BUDGET,
     REASON_UNMEASURABLE,
     TUNE_MAX_PROBES,
@@ -43,30 +36,23 @@ from src.core.evaluation.sample_tuner import (
     TuneResult,
     TuneTarget,
     compare_downscale,
-    probe_passes,
     search_quality,
     tune_bounds,
 )
-from src.core.models import ActiveFrame
 from src.core.paths import get_data_dir
-from src.core.quality_probe import (
-    LOG_NAME_SSIM,
-    LOG_NAME_VMAF,
-    METRIC_SSIM,
-    METRIC_VMAF,
-    VMAF_MODEL_DEFAULT,
-    build_segment_metric_filter,
-    parse_ssim_stats,
-    parse_vmaf_log,
-    vmaf_model_for,
-)
 from src.core.quality_target import PROTECT_CQ_DELTA_MAX
 from src.core.sample_points import SegmentQuality, is_invalid_segment
 from src.service.analysis_store import ANALYSIS_DB_FILENAME
 from src.service.encode.encode_pause import PauseControl
 from src.service.encode.encode_ports import ProcessFactory, default_process_factory
-from src.service.encode.encode_sample_engine import run_sample_pass, sample_segment_path
 from src.service.encode.encode_trace import EV_END, identity_of, trace
+from src.service.encode.sample_probe_measurement import (
+    SAMPLE_TUNER_TEMP_PREFIX,
+    ProbeRuntime,
+    build_metric_runner,
+    crop_size,
+    measure_probe,
+)
 from src.service.encode.sample_tuner_cache import (
     CACHE_COLUMNS as CACHE_COLUMNS,
 )
@@ -108,11 +94,8 @@ from src.service.encode.sample_tuner_cache import (
     utc_now_iso as utc_now_iso,
 )
 
-SAMPLE_TUNER_TEMP_PREFIX: str = "d18_tuner_"
 # - 결정 18: 대표 구간 2~3개(공통 5지점에서 균등 선택)로 프로브당 비용을 묶음
 TUNABLE_SEGMENT_COUNT: int = 3
-BITS_PER_BYTE: int = 8
-BITS_PER_KBIT: int = 1000
 PLAN_HASH_HEX_DIGITS: int = 16
 # - 서명 입력 토큰 구분자. 인자 토큰에 나타나지 않는 문자를 써서 서로 다른 인자 목록이 겹치지 않게 함
 PLAN_SIGNATURE_SEPARATOR: str = "\n"
@@ -197,313 +180,6 @@ def tuning_black_ratios(
     return tuple(ratios)
 
 
-def probe_bitrate_kbps(total_bytes: int, sample_duration_sec: float) -> float:
-    """샘플 바이트 합계를 샘플 길이로 나눈 비트레이트(kbps). 길이를 모르면 0"""
-    if total_bytes <= 0 or sample_duration_sec <= 0:
-        return 0.0
-    return total_bytes * BITS_PER_BYTE / BITS_PER_KBIT / sample_duration_sec
-
-
-def build_segment_metric_command(
-    *,
-    ffmpeg_executable: str,
-    distorted_path: str,
-    reference_path: str,
-    start_sec: float,
-    duration_sec: float,
-    metric: str,
-    model: str,
-    log_name: str,
-    n_subsample: int = 0,
-    crop_filter: str | None = None,
-    upscale_size: tuple[int, int] | None = None,
-) -> list[str]:
-    """샘플 구간 결과와 원본 같은 구간의 지표를 재는 FFmpeg 인자 목록
-
-    - 기준 입력에만 시크와 길이를 붙여 원본 전체를 읽지 않음
-    - 샘플은 계획의 크롭과 축소를 거쳤으므로 기준에 같은 크롭을 적용하고, 축소 샘플은 기준 크기로 되돌려 비교
-    - 필터 문자열은 `quality_probe.build_segment_metric_filter`를 그대로 씀
-    """
-    return [
-        ffmpeg_executable,
-        "-hide_banner",
-        "-nostdin",
-        "-y",
-        "-i",
-        distorted_path,
-        "-ss",
-        f"{start_sec:.3f}",
-        "-t",
-        f"{duration_sec:.3f}",
-        "-i",
-        reference_path,
-        "-lavfi",
-        build_segment_metric_filter(
-            metric,
-            model=model,
-            log_name=log_name,
-            n_subsample=n_subsample,
-            crop_filter=crop_filter,
-            upscale_size=upscale_size,
-        ),
-        "-f",
-        "null",
-        "-",
-    ]
-
-
-def _crop_size(crop_filter: str | None) -> tuple[int, int] | None:
-    """crop 필터 문자열의 결과 화소 크기. 필터가 없거나 형식이 다르면 None"""
-    if not crop_filter:
-        return None
-    frame = ActiveFrame.from_crop_filter(crop_filter)
-    return None if frame is None else (frame.width, frame.height)
-
-
-def _median(values: Sequence[float]) -> float | None:
-    """측정값 목록의 중앙값. 값이 없으면 None"""
-    ordered = sorted(values)
-    if not ordered:
-        return None
-    middle = len(ordered) // 2
-    if len(ordered) % 2 == 1:
-        return ordered[middle]
-    return (ordered[middle - 1] + ordered[middle]) / 2.0
-
-
-def _measure_segment_metric(
-    *,
-    runner: Callable[[list[str], str], tuple[int, str]],
-    command: list[str],
-    work_dir: str,
-    metric: str,
-    log_name: str,
-    source_path: str = "",
-) -> float | None:
-    """한 구간의 지표를 재고 로그를 파싱. 명령 실패나 로그 부재는 None
-
-    - 파싱은 `quality_probe`의 로그 파서를 그대로 씀
-    - 지표 명령은 `command_scope`로 감싸 대상과 원본 경로를 원본 영상으로 남김(샘플 산출물 이름이 아니라)
-    """
-    log_path = os.path.join(work_dir, log_name)
-    if os.path.exists(log_path):
-        os.remove(log_path)
-    stage = STAGE_VMAF if metric == METRIC_VMAF else STAGE_FRAME_ANALYSIS
-    with command_scope(stage, command, target=source_path, source_path=source_path) as handle:
-        exit_code = runner(command, work_dir)[0]
-        handle.exit_code = exit_code
-    if exit_code != 0 or not os.path.exists(log_path):
-        return None
-    with open(log_path, encoding="utf-8", errors="replace") as handle:
-        text = handle.read()
-    if metric == METRIC_VMAF:
-        return parse_vmaf_log(text)
-    stats = parse_ssim_stats(text)
-    return None if stats is None else stats.score
-
-
-def _measure_probe(
-    *,
-    plan: EncodePlan,
-    segments: Sequence[tuple[float, float]],
-    quality: float,
-    ffmpeg_exec: str,
-    process_factory: ProcessFactory,
-    metric_runner: Callable[[list[str], str], tuple[int, str]],
-    has_vmaf: bool,
-    cancel_event: threading.Event | None,
-    control: PauseControl | None = None,
-    batch_id: int = 0,
-    reference_size: tuple[int, int] | None = None,
-    process_priority: str | None = None,
-    stop: Callable[[], bool] | None = None,
-    index: int = 0,
-    target: TuneTarget | None = None,
-) -> QualityProbe:
-    """품질값 하나의 표본을 만듭니다: 구간별 샘플 인코딩 뒤 VMAF(없으면 SSIM) 중앙값
-
-    - 산출물은 임시 폴더에만 쓰고 지표 측정이 끝나면 폴더째 지움
-    - 취소되면 점수 없는 프로브를 돌려주고 다음 탐색이 멈추게 함
-    - VMAF 측정이 모두 실패하면 같은 산출물로 SSIM을 재서 대체(결정 18의 지표 우선순위)
-    - control을 주면 샘플 프로세스 묶음을 실행 항목으로 등록해 일시중지와 중지가 전파됨
-    - `reference_size`는 크롭을 적용한 원본 화소 크기. 지표 모델 선택과 축소 샘플 되돌리기에 씀
-    - `process_priority`를 주면 정밀 결정 샘플도 본 인코딩과 같은 우선순위로 시작
-    - `stop`이 참이 되면(취소, 제한 시간 초과) SSIM 대체나 뒤 구간 지표 없이 점수 없는 프로브를 돌려줌
-    - `index`와 `target`은 추적 줄에 프로브 차례와 합격 기준을 적는 데 씀
-    """
-    filename = identity_of(plan.source_path)
-    if not segments or quality <= 0:
-        trace(batch_id, filename, "probe", event=EV_END, end="skip", index=index, quality=quality,
-              reason="no_segments")
-        return QualityProbe(quality=quality, cause=CAUSE_NO_SEGMENTS)
-    # - 중단 조건을 주지 않으면 배치 취소 신호만 본다. 비교 경로는 취소만 확인하면 됨
-    def _halted() -> bool:
-        if stop is not None:
-            return stop()
-        return cancel_event is not None and cancel_event.is_set()
-    # - 샘플은 계획의 크롭/축소를 거치므로 crop 뒤 기준 크기에서 모델을 고르고, 축소 샘플만 그 크기로 되돌림
-    resolved_reference = _crop_size(plan.crop_filter) or reference_size
-    model = (
-        vmaf_model_for(resolved_reference[0], resolved_reference[1])
-        if resolved_reference is not None
-        else VMAF_MODEL_DEFAULT
-    )
-    upscale_size = resolved_reference if plan.scale_filter is not None else None
-    crop_filter = plan.crop_filter
-    with tempfile.TemporaryDirectory(prefix=SAMPLE_TUNER_TEMP_PREFIX) as tmp_dir:
-        sample_started = time.monotonic()
-        try:
-            outcome = run_sample_pass(
-                batch_id=batch_id,
-                source_path=plan.source_path,
-                plan=plan,
-                ffmpeg_exec=ffmpeg_exec,
-                process_factory=process_factory,
-                abort=cancel_event if cancel_event is not None else threading.Event(),
-                segments=tuple(segments),
-                quality=quality,
-                build_args=build_sample_ffmpeg_args,
-                control=control,
-                temp_prefix=SAMPLE_TUNER_TEMP_PREFIX,
-                output_dir=tmp_dir,
-                process_priority=process_priority,
-            )
-        except (TimeoutError, InterruptedError):
-            trace(batch_id, filename, "probe", event=EV_END, end="budget", index=index, quality=quality)
-            return QualityProbe(quality=quality, cause=CAUSE_TIME_BUDGET)
-        sample_sec = round(time.monotonic() - sample_started, 2)
-        if outcome.cancelled or outcome.succeeded_segments < outcome.segment_count:
-            trace(batch_id, filename, "probe", event=EV_END,
-                  end="cancel" if outcome.cancelled else "fail", index=index, quality=quality,
-                  sample_sec=sample_sec, sample_bytes=outcome.total_bytes,
-                  segments=outcome.succeeded_segments, total_segments=outcome.segment_count)
-            sample_failure = CAUSE_CANCELLED if outcome.cancelled else CAUSE_SEGMENTS_FAILED
-            return QualityProbe(quality=quality, cause=sample_failure)
-        if stop is not None and stop():
-            trace(batch_id, filename, "probe", event=EV_END, end="budget", index=index, quality=quality,
-                  sample_sec=sample_sec)
-            return QualityProbe(quality=quality, cause=CAUSE_TIME_BUDGET)
-        sample_duration = sum(segment[1] for segment in segments)
-        vmaf_scores, interrupted = (
-            _metric_scores(
-                segments=segments,
-                tmp_dir=tmp_dir,
-                source_path=plan.source_path,
-                ffmpeg_exec=ffmpeg_exec,
-                metric_runner=metric_runner,
-                metric=METRIC_VMAF,
-                model=model,
-                stop=_halted,
-                crop_filter=crop_filter,
-                upscale_size=upscale_size,
-                batch_id=batch_id,
-            )
-            if has_vmaf
-            else ([], False)
-        )
-        # - 취소나 제한 시간 초과로 끊긴 프로브는 SSIM으로 대체하지 않고 점수 없이 끝냄
-        if interrupted:
-            trace(batch_id, filename, "probe", event=EV_END, end="budget", index=index, quality=quality,
-                  metric=METRIC_VMAF, sample_sec=sample_sec)
-            return QualityProbe(quality=quality, cause=CAUSE_TIME_BUDGET)
-        ssim_scores, ssim_interrupted = (
-            ([], False)
-            if vmaf_scores
-            else _metric_scores(
-                segments=segments,
-                tmp_dir=tmp_dir,
-                source_path=plan.source_path,
-                ffmpeg_exec=ffmpeg_exec,
-                metric_runner=metric_runner,
-                metric=METRIC_SSIM,
-                model=model,
-                stop=_halted,
-                crop_filter=crop_filter,
-                upscale_size=upscale_size,
-                batch_id=batch_id,
-            )
-        )
-        if ssim_interrupted:
-            trace(batch_id, filename, "probe", event=EV_END, end="budget", index=index, quality=quality,
-                  metric=METRIC_SSIM, sample_sec=sample_sec)
-            return QualityProbe(quality=quality, cause=CAUSE_TIME_BUDGET)
-        probe = QualityProbe(
-            quality=quality,
-            vmaf=_median(vmaf_scores),
-            ssim=_median(ssim_scores),
-            bitrate_kbps=probe_bitrate_kbps(outcome.total_bytes, sample_duration),
-            cause="" if vmaf_scores or ssim_scores else CAUSE_NO_METRIC,
-        )
-        trace(batch_id, filename, "probe", event=EV_END, end="ok", index=index, quality=quality,
-              sample_sec=sample_sec, sample_bytes=outcome.total_bytes,
-              bitrate_kbps=probe.bitrate_kbps, scores=",".join(f"{score:.3f}" for score in vmaf_scores or ssim_scores),
-              metric=METRIC_VMAF if vmaf_scores else METRIC_SSIM,
-              median=probe.vmaf if vmaf_scores else probe.ssim,
-              passes=None if target is None else probe_passes(probe, target))
-        return probe
-
-
-def _metric_scores(
-    *,
-    segments: Sequence[tuple[float, float]],
-    tmp_dir: str,
-    source_path: str,
-    ffmpeg_exec: str,
-    metric_runner: Callable[[list[str], str], tuple[int, str]],
-    metric: str,
-    model: str,
-    stop: Callable[[], bool] | None = None,
-    crop_filter: str | None = None,
-    upscale_size: tuple[int, int] | None = None,
-    batch_id: int = 0,
-) -> tuple[list[float], bool]:
-    """구간별 지표 점수 목록과 중단 여부. 중단되면 그때까지의 점수만 돌려줌
-
-    - 왜곡 입력은 샘플 엔진이 남긴 구간 산출물 경로를 같은 함수로 만들어 읽음
-    - VMAF는 화질 분석과 같은 프레임 표본화 간격을 쓰고 SSIM은 모든 프레임을 잼
-    - `stop`(취소, 제한 시간 초과)이 참이 되면 다음 구간 지표를 시작하지 않고 즉시 멈춤
-    """
-    log_name = LOG_NAME_VMAF if metric == METRIC_VMAF else LOG_NAME_SSIM
-    scores: list[float] = []
-    filename = identity_of(source_path)
-    for index, (start_sec, duration_sec) in enumerate(segments):
-        if stop is not None and stop():
-            return scores, True
-        started = time.monotonic()
-        try:
-            score = _measure_segment_metric(
-                runner=metric_runner,
-                command=build_segment_metric_command(
-                    ffmpeg_executable=ffmpeg_exec,
-                    distorted_path=sample_segment_path(tmp_dir, index),
-                    reference_path=source_path,
-                    start_sec=start_sec,
-                    duration_sec=duration_sec,
-                    metric=metric,
-                    model=model,
-                    log_name=log_name,
-                    n_subsample=VMAF_SUBSAMPLE,
-                    crop_filter=crop_filter,
-                    upscale_size=upscale_size,
-                ),
-                work_dir=tmp_dir,
-                metric=metric,
-                log_name=log_name,
-                source_path=source_path,
-            )
-        except TimeoutError:
-            trace(batch_id, filename, "probe_metric", event=EV_END, end="budget",
-                  metric=metric, index=index, sec=round(time.monotonic() - started, 2))
-            return scores, True
-        trace(batch_id, filename, "probe_metric", event=EV_END,
-              end="ok" if score is not None else "fail",
-              metric=metric, index=index, start_sec=start_sec, sec=round(time.monotonic() - started, 2),
-              score=score)
-        if score is not None:
-            scores.append(score)
-    return scores, False
-
-
 def tune_quality_for_video(
     *,
     job: TuneJob,
@@ -548,7 +224,7 @@ def tune_quality_for_video(
     if not segments:
         return TuneResult(best_quality=baseline, probes=(), converged=False, reason=REASON_UNMEASURABLE, cause=CAUSE_NO_SEGMENTS)
     # - 기준 크기는 크롭을 적용한 원본 화소 크기. 축소 계획이면 이 크기로 샘플을 되돌려 지표를 잼
-    reference_size = (job.width, job.height) if job.width > 0 and job.height > 0 else _crop_size(plan.crop_filter)
+    reference_size = (job.width, job.height) if job.width > 0 and job.height > 0 else crop_size(plan.crop_filter)
     # - 옛 작업 JSON을 이어서 인코딩하면 원본 화소 크기가 0으로 복원됨. 축소 샘플을 되돌릴 기준이 없으면
     #   모든 지표가 크기 불일치로 실패하므로 샘플 인코딩을 쓰지 않고 기준 품질값을 유지
     if reference_size is None and plan.scale_filter is not None:
@@ -588,21 +264,24 @@ def tune_quality_for_video(
         probe_runner = (
             metric_runner
             if metric_runner is not None
-            else _metric_runner(probe_cancel, timeout_sec=_remaining(), clock=clock)
+            else build_metric_runner(probe_cancel, timeout_sec=_remaining(), clock=clock)
         )
-        return _measure_probe(
-            plan=plan,
-            segments=segments,
-            quality=quality,
+        runtime = ProbeRuntime(
             ffmpeg_exec=ffmpeg_exec,
             process_factory=factory,
             metric_runner=probe_runner,
-            has_vmaf=has_vmaf,
             cancel_event=probe_cancel,
             control=control,
             batch_id=batch_id,
-            reference_size=reference_size,
             process_priority=process_priority,
+        )
+        return measure_probe(
+            runtime,
+            plan=plan,
+            segments=segments,
+            quality=quality,
+            has_vmaf=has_vmaf,
+            reference_size=reference_size,
             stop=_stop,
             index=probe_count,
             target=resolved_target,
@@ -641,16 +320,6 @@ def tune_quality_for_video(
     return result
 
 
-def _metric_runner(
-    cancel_event: threading.Event | None,
-    *,
-    timeout_sec: float | None = None,
-    clock: Callable[[], float] = time.monotonic,
-) -> Callable[[list[str], str], tuple[int, str]]:
-    """지표 명령 실행기. 취소 신호와 남은 시간을 넘겨 실행 중인 FFmpeg를 kill하게 함"""
-    return ProcessStderrRunner(cancel_event=cancel_event, timeout_sec=timeout_sec, clock=clock)
-
-
 def compare_downscale_samples(
     *,
     job: TuneJob,
@@ -680,7 +349,7 @@ def compare_downscale_samples(
     - `process_priority`를 주면 비교 샘플도 본 인코딩과 같은 우선순위로 돌림
     """
     factory = process_factory if process_factory is not None else default_process_factory
-    runner = metric_runner if metric_runner is not None else _metric_runner(cancel_event)
+    runner = metric_runner if metric_runner is not None else build_metric_runner(cancel_event)
     segments = tuning_segments(job.source_duration_sec, black_ratios)
     if not segments:
         return DownscaleComparison(
@@ -691,7 +360,7 @@ def compare_downscale_samples(
         )
     # - 옛 작업 JSON은 원본 화소 크기가 0이라, 크롭이 있으면 탐색과 같은 크롭 크기를 기준으로 씀
     reference_size = (
-        (job.width, job.height) if job.width > 0 and job.height > 0 else _crop_size(candidate_plan.crop_filter)
+        (job.width, job.height) if job.width > 0 and job.height > 0 else crop_size(candidate_plan.crop_filter)
     )
     if reference_size is None and candidate_plan.scale_filter is not None:
         # - 기준 화소 크기가 없으면 두 계획 모두 지표를 잴 수 없음. 측정 없이 원본 해상도를 유지
@@ -701,32 +370,31 @@ def compare_downscale_samples(
             QualityProbe(quality=protect_quality, cause=CAUSE_REFERENCE_SIZE_UNKNOWN),
             REASON_UNMEASURABLE,
         )
-    original_probe = _measure_probe(
-        plan=original_plan,
-        segments=segments,
-        quality=protect_quality,
+    runtime = ProbeRuntime(
         ffmpeg_exec=ffmpeg_exec,
         process_factory=factory,
         metric_runner=runner,
-        has_vmaf=has_vmaf,
         cancel_event=cancel_event,
-        reference_size=reference_size,
-        process_priority=process_priority,
+        control=None,
         batch_id=batch_id,
+        process_priority=process_priority,
+    )
+    original_probe = measure_probe(
+        runtime,
+        plan=original_plan,
+        segments=segments,
+        quality=protect_quality,
+        has_vmaf=has_vmaf,
+        reference_size=reference_size,
     )
     measured_candidate = (
-        _measure_probe(
+        measure_probe(
+            runtime,
             plan=candidate_plan,
             segments=segments,
             quality=baseline_quality,
-            ffmpeg_exec=ffmpeg_exec,
-            process_factory=factory,
-            metric_runner=runner,
             has_vmaf=has_vmaf,
-            cancel_event=cancel_event,
             reference_size=reference_size,
-            process_priority=process_priority,
-            batch_id=batch_id,
         )
         if candidate_probe is None
         else candidate_probe

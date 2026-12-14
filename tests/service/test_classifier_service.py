@@ -9,6 +9,7 @@ import threading
 import unittest
 from unittest import mock
 
+from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.analysis.frame_analysis import (
     CROP_SCAN_VERSION,
     FRAME_ANALYSIS_VERSION,
@@ -33,12 +34,9 @@ from src.core.workspace_paths import normalize_root_key
 from src.service import analysis_probe as probe_mod
 from src.service import classifier_service
 from src.service.analysis_probe import load_stored_rows
-from src.service.analysis_store import (
-    ANALYSIS_TABLE_NAME,
-    AnalysisStore,
-    StoredEntry,
-    compute_fingerprint,
-)
+from src.service.analysis_probe_repository import StoredEntry
+from src.service.analysis_store import AnalysisStore
+from src.service.analysis_store_schema import ANALYSIS_TABLE_NAME
 from src.service.cache import CacheRegistry, TableCache
 from src.service.classifier_service import VideoClassifierService, _resolve_frame_cache_for
 from src.service.encode.encode_job import jobs_from_evaluations

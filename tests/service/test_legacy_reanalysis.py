@@ -7,12 +7,14 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.exceptions import DomainInterruptedError, ErrorCode
 from src.core.models import VideoProps
 from src.core.probe_parser import PROBE_VERSION
 from src.core.smart_action import SmartAction
 from src.service import analysis_probe as probe_mod
-from src.service.analysis_store import AnalysisStore, StoredEntry, compute_fingerprint
+from src.service.analysis_probe_repository import StoredEntry
+from src.service.analysis_store import AnalysisStore
 from src.service.cache import CacheRegistry
 from src.service.classifier_service import VideoClassifierService
 from tests._factories import make_video

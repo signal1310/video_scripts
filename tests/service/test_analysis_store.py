@@ -10,13 +10,18 @@ import unittest
 from typing import Any
 from unittest.mock import patch
 
+from src.core.analysis.file_fingerprint import FINGERPRINT_CHUNK_BYTES, compute_fingerprint
 from src.core.analysis.volume_identity import volume_location
 from src.core.models import VideoProps
+from src.core.probe_parser import PROBE_VERSION
 from src.service import analysis_connection as connection_mod
 from src.service import analysis_probe_repository as probe_mod
 from src.service import analysis_store as store_mod
+from src.service import analysis_store_schema as schema_mod
 from src.service.analysis_connection import AnalysisConnection
-from src.service.analysis_store import (
+from src.service.analysis_probe_repository import LocationRecord, StoredEntry, lookup_by_names_sql, lookup_by_sizes_sql
+from src.service.analysis_store import AnalysisStore
+from src.service.analysis_store_schema import (
     ALL_COLUMN_NAMES,
     ANALYSIS_TABLE_NAME,
     CONTENT_KEY_COLUMN_NAMES,
@@ -26,15 +31,9 @@ from src.service.analysis_store import (
     LOCATION_TABLE_NAME,
     SCHEMA_VERSION,
     STORED_PROPS_FIELDS,
-    AnalysisStore,
-    LocationRecord,
-    StoredEntry,
-    compute_fingerprint,
+    ensure_schema,
     expected_table_info,
-    lookup_by_names_sql,
-    lookup_by_sizes_sql,
 )
-from src.service.analysis_store_schema import ensure_schema
 from src.service.session import normalize_root_key
 from src.service.sql_transaction import transaction
 
@@ -140,9 +139,9 @@ class TestStoreSchemaOnDisk(_StoreTestCase):
     def test_old_database_without_location_index_gets_it_on_open(self) -> None:
         """위치 표 내용 인덱스가 없던 DB도 열 때 인덱스를 만들고 user_version을 맞추는지 검증"""
         conn = sqlite3.connect(self.db_path)
-        conn.execute(store_mod.CONTENT_TABLE_SQL)
-        conn.execute(store_mod.LEGACY_TABLE_SQL)
-        conn.execute(store_mod.LEGACY_CONTENT_INDEX_SQL)
+        conn.execute(schema_mod.CONTENT_TABLE_SQL)
+        conn.execute(schema_mod.LEGACY_TABLE_SQL)
+        conn.execute(schema_mod.LEGACY_CONTENT_INDEX_SQL)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
         conn.close()
@@ -252,8 +251,8 @@ class TestStoreRoundTrip(_StoreTestCase):
         with patch.object(probe_mod, "PROBE_VERSION", 3):
             self.store.apply((), [_entry("old.mp4", fp="e" * 32)])
         by_name = self.store.fetch_by_names(["v.mp4", "old.mp4"])
-        self.assertEqual({e.filename: e.probe_version for e in by_name}, {"v.mp4": store_mod.PROBE_VERSION, "old.mp4": 3})
-        self.assertEqual({e.probe_version for e in self.store.fetch_by_sizes([100])}, {store_mod.PROBE_VERSION, 3})
+        self.assertEqual({e.filename: e.probe_version for e in by_name}, {"v.mp4": PROBE_VERSION, "old.mp4": 3})
+        self.assertEqual({e.probe_version for e in self.store.fetch_by_sizes([100])}, {PROBE_VERSION, 3})
 
     def test_clear_returns_deleted_count(self) -> None:
         self.store.apply((), [_entry("a.mp4"), _entry("b.mp4")])
@@ -285,7 +284,7 @@ class TestStoreQueryPlan(_StoreTestCase):
 
     def test_orphan_delete_uses_both_content_indexes(self) -> None:
         """내용 행 삭제가 위치 표와 파일명 키 표를 내용 키 인덱스로 확인하는지 검증"""
-        plan = self._plan(store_mod.ORPHAN_CONTENT_ROWS_SQL, [])
+        plan = self._plan(probe_mod.ORPHAN_CONTENT_ROWS_SQL, [])
         self.assertIn(LEGACY_INDEX_NAME, plan)
         self.assertIn(LOCATION_INDEX_NAME, plan)
         self.assertNotIn(f"SCAN {LOCATION_TABLE_NAME}", plan)
@@ -381,7 +380,7 @@ class TestFingerprint(unittest.TestCase):
             self.assertEqual(compute_fingerprint(a, len(payload)), compute_fingerprint(b, len(payload)))
 
     def test_head_or_tail_change_is_detected_for_large_files(self) -> None:
-        size = 4 * store_mod.FINGERPRINT_CHUNK_BYTES
+        size = 4 * FINGERPRINT_CHUNK_BYTES
         base = bytearray(b"A" * size)
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "big.mp4")
@@ -396,7 +395,7 @@ class TestFingerprint(unittest.TestCase):
 
     def test_middle_change_is_not_detected_by_design(self) -> None:
         """앞, 뒤 청크만 읽는 설계상 가운데만 바뀐 파일은 같은 지문이 나오는 한계를 문서화"""
-        size = 4 * store_mod.FINGERPRINT_CHUNK_BYTES
+        size = 4 * FINGERPRINT_CHUNK_BYTES
         base = bytearray(b"A" * size)
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "mid.mp4")
@@ -555,7 +554,7 @@ class TestScopedClear(_StoreTestCase):
         self.assertEqual(self.store.count(), 1)
         self.assertEqual(
             [hit.root_scope for hit in self.store.fetch_by_names(["clip.mp4"])],
-            [store_mod.root_scope_key(self.root_b)],
+            [probe_mod.root_scope_key(self.root_b)],
         )
 
     def test_forgetting_a_key_after_encode_leaves_the_other_root(self) -> None:
@@ -569,7 +568,7 @@ class TestScopedClear(_StoreTestCase):
         self.assertEqual(self.store.count(), 1)
         self.assertEqual(
             self.store.fetch_by_names(["clip.mp4"])[0].root_scope,
-            store_mod.root_scope_key(self.root_b),
+            probe_mod.root_scope_key(self.root_b),
         )
 
     def test_forgetting_a_key_without_scope_leaves_scoped_rows(self) -> None:
@@ -687,7 +686,7 @@ class TestContentAndLocationRows(_StoreTestCase):
             older.props = dataclasses.replace(older.props, width=640)
             self.store.apply((), [older])
         hit = self.store.fetch_by_names(["a.mp4"])[0]
-        self.assertEqual((hit.props.width, hit.probe_version), (3840, store_mod.PROBE_VERSION))
+        self.assertEqual((hit.props.width, hit.probe_version), (3840, PROBE_VERSION))
 
 
 class TestScopeKeyForm(TestScopedClear):
@@ -699,13 +698,13 @@ class TestScopeKeyForm(TestScopedClear):
         try:
             os.chdir(os.path.dirname(self.root_a))
             relative_a = os.path.basename(self.root_a)
-            self.assertEqual(store_mod.root_scope_key(self.root_a), store_mod.root_scope_key(relative_a))
+            self.assertEqual(probe_mod.root_scope_key(self.root_a), probe_mod.root_scope_key(relative_a))
         finally:
             os.chdir(cwd)
-        forward = store_mod.root_scope_key(f"{self.root_a};{self.root_b}")
-        backward = store_mod.root_scope_key(f"{self.root_b};{self.root_a}")
+        forward = probe_mod.root_scope_key(f"{self.root_a};{self.root_b}")
+        backward = probe_mod.root_scope_key(f"{self.root_b};{self.root_a}")
         self.assertEqual(forward, backward)
-        self.assertNotEqual(forward, store_mod.root_scope_key(self.root_a))
+        self.assertNotEqual(forward, probe_mod.root_scope_key(self.root_a))
 
     def test_old_scope_form_rows_are_still_found_and_pruned(self) -> None:
         """옛 표기(폴더 순서, 상대 경로)로 저장한 범위 행도 현재 범위로 찾아 지우는지 검증"""
@@ -741,8 +740,8 @@ class TestSchemaShapeCheck(_StoreTestCase):
         """범위 열은 있지만 기본 키에 빠진 조회 키 표를 다시 만들어 행을 보존하는지 검증"""
         conn = sqlite3.connect(self.db_path)
         try:
-            conn.execute(store_mod.CONTENT_TABLE_SQL)
-            conn.execute(store_mod.LOCATION_TABLE_SQL)
+            conn.execute(schema_mod.CONTENT_TABLE_SQL)
+            conn.execute(schema_mod.LOCATION_TABLE_SQL)
             conn.execute(
                 f"CREATE TABLE {LEGACY_TABLE_NAME} (filename TEXT NOT NULL, filesize_bytes INTEGER NOT NULL, "
                 "mtime_ns INTEGER NOT NULL, fingerprint TEXT NOT NULL, root_scope TEXT NOT NULL, "
@@ -761,16 +760,16 @@ class TestSchemaShapeCheck(_StoreTestCase):
             rows = conn.execute(f"SELECT filename, root_scope FROM {LEGACY_TABLE_NAME}").fetchall()
         finally:
             conn.close()
-        self.assertEqual(pk, list(store_mod.LEGACY_KEY_COLUMN_NAMES))
+        self.assertEqual(pk, list(schema_mod.LEGACY_KEY_COLUMN_NAMES))
         self.assertEqual(rows, [("kept.mp4", "scope")])
 
     def test_missing_legacy_index_is_recreated(self) -> None:
         """열과 키는 맞지만 인덱스가 빠진 표는 열 때 인덱스를 다시 만드는지 검증"""
         conn = sqlite3.connect(self.db_path)
         try:
-            conn.execute(store_mod.CONTENT_TABLE_SQL)
-            conn.execute(store_mod.LEGACY_TABLE_SQL)
-            conn.execute(store_mod.LOCATION_TABLE_SQL)
+            conn.execute(schema_mod.CONTENT_TABLE_SQL)
+            conn.execute(schema_mod.LEGACY_TABLE_SQL)
+            conn.execute(schema_mod.LOCATION_TABLE_SQL)
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             conn.commit()
         finally:
@@ -789,8 +788,8 @@ class TestSchemaShapeCheck(_StoreTestCase):
         """위치 표의 기본 키가 다르면 다시 만들어 같은 열의 행을 보존하는지 검증"""
         conn = sqlite3.connect(self.db_path)
         try:
-            conn.execute(store_mod.CONTENT_TABLE_SQL)
-            conn.execute(store_mod.LEGACY_TABLE_SQL)
+            conn.execute(schema_mod.CONTENT_TABLE_SQL)
+            conn.execute(schema_mod.LEGACY_TABLE_SQL)
             conn.execute(
                 f"CREATE TABLE {LOCATION_TABLE_NAME} (volume_id TEXT NOT NULL, volume_path TEXT NOT NULL, "
                 "filesize_bytes INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, fingerprint TEXT NOT NULL, "
@@ -809,7 +808,7 @@ class TestSchemaShapeCheck(_StoreTestCase):
             rows = conn.execute(f"SELECT volume_path FROM {LOCATION_TABLE_NAME}").fetchall()
         finally:
             conn.close()
-        self.assertEqual(pk, list(store_mod.LOCATION_KEY_COLUMN_NAMES))
+        self.assertEqual(pk, list(schema_mod.LOCATION_KEY_COLUMN_NAMES))
         self.assertEqual(rows, [("videos/a.mp4",)])
 
 
@@ -851,12 +850,12 @@ class TestStoreLifecycle(_StoreTestCase):
         self.assertEqual(self.store.count(), 2)
         self.assertEqual(
             sorted((hit.fingerprint, hit.root_scope) for hit in self.store.fetch_by_names(["clip.mp4"])),
-            [("a" * 32, store_mod.root_scope_key(root_a)), ("b" * 32, store_mod.root_scope_key(root_b))],
+            [("a" * 32, probe_mod.root_scope_key(root_a)), ("b" * 32, probe_mod.root_scope_key(root_b))],
         )
         self.assertEqual(self.store.clear_for_roots([root_a]), 1)
         self.assertEqual(
             [(hit.fingerprint, hit.root_scope) for hit in self.store.fetch_by_names(["clip.mp4"])],
-            [("b" * 32, store_mod.root_scope_key(root_b))],
+            [("b" * 32, probe_mod.root_scope_key(root_b))],
         )
 
 

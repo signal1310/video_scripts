@@ -25,7 +25,7 @@ from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.controllers.task_runner import TaskRunner
 from src.gui.controllers.worker import ClassifierWorker
 from src.service.analysis_probe import StoredRows
-from src.service.analysis_store import root_scope_key
+from src.service.analysis_probe_repository import root_scope_key
 from src.service.analyzed_dirs import is_analyzed_dir
 from src.service.session import ClassifierSession
 

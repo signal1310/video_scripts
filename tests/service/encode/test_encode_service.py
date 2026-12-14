@@ -1763,8 +1763,10 @@ class TestContentFingerprintGate(_ServiceCase):
         super().tearDown()
 
     def _analysis_store(self) -> Any:
+        from src.core.analysis.file_fingerprint import compute_fingerprint
         from src.core.analysis.volume_identity import volume_location
-        from src.service.analysis_store import AnalysisStore, LocationRecord, StoredEntry, compute_fingerprint
+        from src.service.analysis_probe_repository import LocationRecord, StoredEntry
+        from src.service.analysis_store import AnalysisStore
 
         store = AnalysisStore(os.path.join(self._tmp.name, "analysis", "video_cache.sqlite3"))
         self._stores.append(store)

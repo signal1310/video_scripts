@@ -10,6 +10,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Protocol
 
+from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.analysis.volume_identity import volume_location
 from src.core.encode.encode_decision import (
     CAUSE_SOURCE_CONTENT_CHANGED,
@@ -20,12 +21,8 @@ from src.core.encode.encode_decision import (
 )
 from src.core.encode.encode_state import UNFINISHED_STATES, EncodeState
 from src.core.encode.power_state import prevent_sleep
-from src.service.analysis_store import (
-    AnalysisStore,
-    compute_fingerprint,
-    root_scope_key,
-    scope_matches,
-)
+from src.service.analysis_probe_repository import root_scope_key, scope_matches
+from src.service.analysis_store import AnalysisStore
 from src.service.encode import encode_reasons as reasons
 from src.service.encode.encode_events import EVENT_LONG_PAUSE, EncodeEvent, EventSink
 from src.service.encode.encode_history import EncodeHistory, ItemRow, utc_now_iso

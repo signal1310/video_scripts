@@ -17,7 +17,9 @@ from src.core import workspace_paths as paths_module
 from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.models import ActiveFrame, VideoProps
-from src.service.analysis_store import ANALYSIS_TABLE_NAME, AnalysisStore, StoredEntry
+from src.service.analysis_probe_repository import StoredEntry
+from src.service.analysis_store import AnalysisStore
+from src.service.analysis_store_schema import ANALYSIS_TABLE_NAME
 from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord
 from src.service.frame_analysis.frame_analysis_schema import (
     FRAME_ANALYSIS_CROP_TABLE,

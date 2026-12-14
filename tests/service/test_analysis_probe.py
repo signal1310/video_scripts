@@ -7,12 +7,13 @@ from collections.abc import Sequence
 from typing import Any
 from unittest.mock import patch
 
+from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.analysis.volume_identity import VolumeLocation
 from src.core.eta import STAGE_CACHE, STAGE_LOCATE
 from src.core.exceptions import DomainInterruptedError
 from src.core.models import VideoProps
 from src.service import analysis_probe as probe_mod
-from src.service.analysis_store import AnalysisStore, compute_fingerprint
+from src.service.analysis_store import AnalysisStore
 from src.service.cache import TableCache
 
 _CONTENT_A: bytes = b"video-content-A" * 4096

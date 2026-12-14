@@ -15,7 +15,8 @@ from src.core.encode.encode_fingerprint import EncodeFingerprint
 from src.core.encode.encode_state import EncodeState
 from src.core.models import ActiveFrame, VideoProps
 from src.service import data_cleanup_service as cleanup_mod
-from src.service.analysis_store import AnalysisStore, LocationRecord, StoredEntry
+from src.service.analysis_probe_repository import LocationRecord, StoredEntry
+from src.service.analysis_store import AnalysisStore
 from src.service.data_cleanup_service import (
     ALL_CLEANUP_ITEM_KEYS,
     CATEGORY_CLEANUP_ITEM_KEYS,

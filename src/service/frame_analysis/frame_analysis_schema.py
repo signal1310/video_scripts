@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 
 from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.analysis.volume_identity import volume_location
-from src.service.analysis_store import FileKey
+from src.service.analysis_probe_repository import FileKey
 from src.service.analysis_store_schema import (
     ANALYSIS_TABLE_NAME,
     CONTENT_KEY_COLUMN_NAMES,

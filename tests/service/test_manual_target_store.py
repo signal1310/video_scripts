@@ -6,11 +6,13 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.config import ClassifierConfig
 from src.core.models import VideoProps
 from src.service import analysis_connection as connection_mod
 from src.service import analysis_work_records as records
-from src.service.analysis_store import AnalysisStore, StoredEntry, compute_fingerprint
+from src.service.analysis_probe_repository import StoredEntry
+from src.service.analysis_store import AnalysisStore
 from src.service.cache import CacheRegistry
 from src.service.session import ClassifierSession, normalize_root_key
 

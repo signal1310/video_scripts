@@ -14,6 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtWidgets import QApplication
 
+from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.evaluation.classification_policy import make_legacy_format_policy
 from src.core.messages import (
     format_full_analysis_needed,
@@ -25,7 +26,8 @@ from src.core.probe_parser import compress_probe_response
 from src.core.smart_action import SmartAction
 from src.gui.main_window import MainWindow
 from src.service import analysis_probe as probe_mod
-from src.service.analysis_store import AnalysisStore, StoredEntry, compute_fingerprint
+from src.service.analysis_probe_repository import StoredEntry
+from src.service.analysis_store import AnalysisStore
 from src.service.cache import DEFAULT_CACHE_REGISTRY
 from tests._factories import make_video
 from tests._gui_helpers import GuiTestCase, isolate_app_state

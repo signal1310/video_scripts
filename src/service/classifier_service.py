@@ -43,7 +43,8 @@ from src.core.quality_probe import METRIC_VMAF
 from src.core.resolution_tiers import normalize_scale_algorithm
 from src.core.workspace_paths import are_all_valid_dirs, parse_root_dirs, resolve_source_filepath
 from src.service.analysis_probe import FileEntry, StoredRows, count_pending_files
-from src.service.analysis_store import AnalysisStore, FileKey
+from src.service.analysis_probe_repository import FileKey
+from src.service.analysis_store import AnalysisStore
 from src.service.analysis_work_records import DesignationSyncs
 from src.service.cache import DEFAULT_CACHE_REGISTRY, CacheRegistry, DirSignature, TableCache
 from src.service.designation_content import ContentIdentity

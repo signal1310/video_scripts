@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.analysis.probe_version_rules import (
     ROW_LEGACY,
     ROW_REREAD,
@@ -15,7 +16,8 @@ from src.core.analysis.probe_version_rules import (
 )
 from src.core.probe_parser import PROBE_VERSION
 from src.service import analysis_probe as probe_mod
-from src.service.analysis_store import AnalysisStore, StoredEntry, compute_fingerprint
+from src.service.analysis_probe_repository import StoredEntry
+from src.service.analysis_store import AnalysisStore
 from tests._factories import make_video
 
 

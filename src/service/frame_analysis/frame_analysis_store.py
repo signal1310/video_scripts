@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.models import ActiveFrame
-from src.service.analysis_store import ContentKey, FileKey
+from src.service.analysis_probe_repository import ContentKey, FileKey
 from src.service.designation_content import ContentIdentity, ContentMove
 from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord
 from src.service.frame_analysis.frame_designation_repository import (

@@ -9,10 +9,12 @@ from typing import Any
 from unittest.mock import patch
 
 from src.core.analysis import prober as prober_mod
+from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.analysis.probe_version_rules import ROW_REREAD, row_reuse_action
 from src.core.probe_parser import PROBE_VERSION, build_video_props, compress_probe_response, decompress_probe_response
 from src.service import analysis_probe as probe_mod
-from src.service.analysis_store import AnalysisStore, StoredEntry, compute_fingerprint
+from src.service.analysis_probe_repository import StoredEntry
+from src.service.analysis_store import AnalysisStore
 from tests._factories import make_video
 
 _FILE_BYTES: bytes = b"r" * 64

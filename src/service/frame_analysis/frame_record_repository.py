@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 
 from src.core.analysis.file_manager import is_video_file
 from src.core.workspace_paths import LogicalOwnerResolver
-from src.service.analysis_store import ContentKey, FileKey
+from src.service.analysis_probe_repository import ContentKey, FileKey
 from src.service.designation_content import file_content_identity
 from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord, record_to_row, row_to_record
 from src.service.frame_analysis.frame_analysis_schema import (

@@ -12,7 +12,8 @@ from unittest import mock
 
 from src.core.encode.encode_state import BATCH_STATE_CLOSED, EncodeState
 from src.core.workspace_paths import format_root_dirs
-from src.service.analysis_store import ANALYSIS_TABLE_NAME, AnalysisStore
+from src.service.analysis_store import AnalysisStore
+from src.service.analysis_store_schema import ANALYSIS_TABLE_NAME
 from src.service.encode import encode_history
 from src.service.encode.encode_history import (
     ENCODE_BATCH_TABLE,

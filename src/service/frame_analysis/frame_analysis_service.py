@@ -53,7 +53,7 @@ from src.core.encode.ffmpeg_command import FFMPEG_EXECUTABLE_DEFAULT
 from src.core.models import ActiveFrame
 from src.core.quality_probe import METRIC_VMAF, resolve_metric_name
 from src.core.resolution_tiers import DEFAULT_SCALE_ALGORITHM, normalize_scale_algorithm
-from src.service.analysis_store import ContentKey
+from src.service.analysis_probe_repository import ContentKey
 from src.service.frame_analysis.frame_analysis_record import (
     FrameAnalysisRecord,
     FrameAnalysisRequest,

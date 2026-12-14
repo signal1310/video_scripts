@@ -9,13 +9,15 @@ from unittest.mock import patch
 
 from PyQt6.QtWidgets import QApplication
 
+from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.settings.app_state import AppState, save_app_state
 from src.core.settings.ui_state import GROUP_BY_FOLDER, UiFilterState, UiState
 from src.gui.controllers.data_cleanup_controller import DataCleanupController
 from src.gui.controllers.restore_flow import RestoreFlow
 from src.gui.main_window import MainWindow
 from src.service.analysis_probe import resolve_restore_keyframe_mode
-from src.service.analysis_store import AnalysisStore, StoredEntry, compute_fingerprint
+from src.service.analysis_probe_repository import StoredEntry
+from src.service.analysis_store import AnalysisStore
 from src.service.analyzed_dirs import is_analyzed_dir, mark_analyzed_dir
 from src.service.cache import DEFAULT_CACHE_REGISTRY
 from tests._factories import make_eval, make_video

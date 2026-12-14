@@ -13,8 +13,8 @@ from dataclasses import dataclass
 from src.core.analysis.frame_analysis import TierScore, tier_scores_from_json, tier_scores_to_json
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
 from src.core.analysis.frame_crop_region import ActiveRegion
-from src.service.analysis_store import ContentKey as ContentKey
-from src.service.analysis_store import FileKey as FileKey
+from src.service.analysis_probe_repository import ContentKey as ContentKey
+from src.service.analysis_probe_repository import FileKey as FileKey
 
 # - 열 이름과 SQLite 타입. 저장소가 표 DDL을 이 정의에서 만들어 스키마와 행 변환 순서가 어긋나지 않게 함
 RECORD_COLUMN_TYPES: tuple[tuple[str, str], ...] = (

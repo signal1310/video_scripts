@@ -7,17 +7,14 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.config import ClassifierConfig, EncodeConfig, ThresholdsConfig
 from src.core.exceptions import DomainFileNotFoundError, DomainValueError
 from src.core.models import VideoProps
 from src.core.smart_action import SmartAction
 from src.service.analysis_probe import StoredRows
-from src.service.analysis_store import (
-    AnalysisStore,
-    StoredEntry,
-    compute_fingerprint,
-    save_manual_target_store,
-)
+from src.service.analysis_probe_repository import StoredEntry
+from src.service.analysis_store import AnalysisStore, save_manual_target_store
 from src.service.cache import DEFAULT_CACHE_REGISTRY, CacheRegistry, TableCache
 from src.service.session import ClassifierSession, normalize_root_key
 from tests._gui_helpers import isolate_app_state

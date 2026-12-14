@@ -35,7 +35,8 @@ from src.gui.controllers.data_cleanup_controller import (
     DataCleanupController,
     result_text,
 )
-from src.service.analysis_store import AnalysisStore, StoredEntry
+from src.service.analysis_probe_repository import StoredEntry
+from src.service.analysis_store import AnalysisStore
 from src.service.data_cleanup_service import (
     ALL_CLEANUP_ITEM_KEYS,
     STORAGE_CLEANUP_ITEM_KEYS,

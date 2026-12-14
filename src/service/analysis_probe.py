@@ -12,6 +12,7 @@ from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 
+from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.analysis.file_manager import resolve_video_filepath, scan_video_stats
 from src.core.analysis.probe_version_rules import (
     KEYFRAME_MEASURE_VERSION,
@@ -43,16 +44,15 @@ from src.core.probe_parser import (
     summarize_streams_from_probe,
 )
 from src.core.workspace_paths import primary_root_dir, resolve_source_filepath
-from src.service.analysis_store import (
-    AnalysisStore,
+from src.service.analysis_probe_repository import (
     FileKey,
     LocationKey,
     LocationRecord,
     StoredEntry,
-    compute_fingerprint,
     root_scope_key,
     scope_matches,
 )
+from src.service.analysis_store import AnalysisStore
 
 logger = logging.getLogger(__name__)
 

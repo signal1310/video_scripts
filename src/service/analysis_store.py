@@ -9,125 +9,17 @@ import logging
 import os
 from collections.abc import Iterable, Mapping, Sequence
 
-from src.core.analysis.file_fingerprint import (
-    FINGERPRINT_CHUNK_BYTES as FINGERPRINT_CHUNK_BYTES,
-)
-from src.core.analysis.file_fingerprint import (
-    FINGERPRINT_DIGEST_BYTES as FINGERPRINT_DIGEST_BYTES,
-)
-from src.core.analysis.file_fingerprint import (
-    compute_fingerprint as compute_fingerprint,
-)
 from src.core.paths import get_data_dir
-from src.core.probe_parser import PROBE_VERSION as PROBE_VERSION
 from src.service.analysis_connection import AnalysisConnection
 from src.service.analysis_probe_repository import (
-    ORPHAN_CONTENT_ROWS_SQL as ORPHAN_CONTENT_ROWS_SQL,
-)
-from src.service.analysis_probe_repository import (
-    ContentKey as ContentKey,
-)
-from src.service.analysis_probe_repository import (
-    FileKey as FileKey,
-)
-from src.service.analysis_probe_repository import (
-    LocationKey as LocationKey,
-)
-from src.service.analysis_probe_repository import (
-    LocationRecord as LocationRecord,
-)
-from src.service.analysis_probe_repository import (
+    ContentKey,
+    FileKey,
+    LocationKey,
+    LocationRecord,
     ProbeRepository,
+    StoredEntry,
 )
-from src.service.analysis_probe_repository import (
-    StoredEntry as StoredEntry,
-)
-from src.service.analysis_probe_repository import (
-    lookup_by_contents_sql as lookup_by_contents_sql,
-)
-from src.service.analysis_probe_repository import (
-    lookup_by_names_sql as lookup_by_names_sql,
-)
-from src.service.analysis_probe_repository import (
-    lookup_by_sizes_sql as lookup_by_sizes_sql,
-)
-from src.service.analysis_probe_repository import (
-    root_scope_key as root_scope_key,
-)
-from src.service.analysis_probe_repository import (
-    scope_folders as scope_folders,
-)
-from src.service.analysis_probe_repository import (
-    scope_matches as scope_matches,
-)
-from src.service.analysis_store_schema import (
-    ALL_COLUMN_NAMES as ALL_COLUMN_NAMES,
-)
-from src.service.analysis_store_schema import (
-    ALL_COLUMNS as ALL_COLUMNS,
-)
-from src.service.analysis_store_schema import (
-    ANALYSIS_TABLE_NAME as ANALYSIS_TABLE_NAME,
-)
-from src.service.analysis_store_schema import (
-    CONTENT_KEY_COLUMN_NAMES as CONTENT_KEY_COLUMN_NAMES,
-)
-from src.service.analysis_store_schema import (
-    CONTENT_TABLE_SQL as CONTENT_TABLE_SQL,
-)
-from src.service.analysis_store_schema import (
-    LEGACY_CONTENT_INDEX_SQL as LEGACY_CONTENT_INDEX_SQL,
-)
-from src.service.analysis_store_schema import (
-    LEGACY_INDEX_NAME as LEGACY_INDEX_NAME,
-)
-from src.service.analysis_store_schema import (
-    LEGACY_KEY_COLUMN_NAMES as LEGACY_KEY_COLUMN_NAMES,
-)
-from src.service.analysis_store_schema import (
-    LEGACY_TABLE_NAME as LEGACY_TABLE_NAME,
-)
-from src.service.analysis_store_schema import (
-    LEGACY_TABLE_SQL as LEGACY_TABLE_SQL,
-)
-from src.service.analysis_store_schema import (
-    LOCATION_COLUMNS as LOCATION_COLUMNS,
-)
-from src.service.analysis_store_schema import (
-    LOCATION_CONTENT_INDEX_SQL as LOCATION_CONTENT_INDEX_SQL,
-)
-from src.service.analysis_store_schema import (
-    LOCATION_INDEX_NAME as LOCATION_INDEX_NAME,
-)
-from src.service.analysis_store_schema import (
-    LOCATION_KEY_COLUMN_NAMES as LOCATION_KEY_COLUMN_NAMES,
-)
-from src.service.analysis_store_schema import (
-    LOCATION_TABLE_NAME as LOCATION_TABLE_NAME,
-)
-from src.service.analysis_store_schema import (
-    LOCATION_TABLE_SQL as LOCATION_TABLE_SQL,
-)
-from src.service.analysis_store_schema import (
-    PROPS_COLUMNS as PROPS_COLUMNS,
-)
-from src.service.analysis_store_schema import (
-    SCHEMA_VERSION as SCHEMA_VERSION,
-)
-from src.service.analysis_store_schema import (
-    STORED_PROPS_FIELDS as STORED_PROPS_FIELDS,
-)
-from src.service.analysis_store_schema import (
-    ColumnSpec as ColumnSpec,
-)
-from src.service.analysis_store_schema import (
-    expected_table_info as expected_table_info,
-)
-from src.service.analysis_work_records import (
-    WorkRecordRepository,
-    WorkValueRow,
-    WorkValueSync,
-)
+from src.service.analysis_work_records import WorkRecordRepository, WorkValueRow, WorkValueSync
 from src.service.designation_content import ContentIdentity
 
 logger = logging.getLogger(__name__)

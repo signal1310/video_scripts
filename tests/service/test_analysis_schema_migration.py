@@ -13,13 +13,13 @@ from unittest.mock import patch
 from src.core.analysis.probe_version_rules import KEYFRAME_MEASURE_VERSION
 from src.service import analysis_store as store_mod
 from src.service import analysis_store_schema as schema_mod
-from src.service.analysis_store import (
+from src.service.analysis_store import AnalysisStore
+from src.service.analysis_store_schema import (
     ALL_COLUMNS,
     ANALYSIS_TABLE_NAME,
     LEGACY_TABLE_NAME,
     LOCATION_TABLE_NAME,
     SCHEMA_VERSION,
-    AnalysisStore,
     expected_table_info,
 )
 
@@ -144,7 +144,7 @@ class SchemaMigrationTests(unittest.TestCase):
             tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             indexes = {row[1] for row in conn.execute("PRAGMA index_list(video_props_legacy)")}
         self.assertIn(LOCATION_TABLE_NAME, tables)
-        self.assertIn(store_mod.LEGACY_INDEX_NAME, indexes)
+        self.assertIn(schema_mod.LEGACY_INDEX_NAME, indexes)
 
     def test_opening_twice_changes_nothing(self) -> None:
         """같은 DB를 다시 열면 내용 행, 조회 키, 버전이 그대로인지 검증"""
@@ -272,10 +272,10 @@ class SchemaMigrationTests(unittest.TestCase):
         """구조가 같고 버전 번호만 다르면 행과 구조를 건드리지 않고 번호만 맞추는지 검증"""
         conn = sqlite3.connect(self.db_path)
         try:
-            conn.execute(store_mod.CONTENT_TABLE_SQL)
-            conn.execute(store_mod.LEGACY_TABLE_SQL)
-            conn.execute(store_mod.LOCATION_TABLE_SQL)
-            conn.execute(store_mod.LEGACY_CONTENT_INDEX_SQL)
+            conn.execute(schema_mod.CONTENT_TABLE_SQL)
+            conn.execute(schema_mod.LEGACY_TABLE_SQL)
+            conn.execute(schema_mod.LOCATION_TABLE_SQL)
+            conn.execute(schema_mod.LEGACY_CONTENT_INDEX_SQL)
             names = [row[1] for row in conn.execute(f"PRAGMA table_info({ANALYSIS_TABLE_NAME})")]
             _insert_row(conn, names, "kept.mp4", width=640)
             conn.execute(
@@ -297,14 +297,14 @@ class SchemaMigrationTests(unittest.TestCase):
         """분석 범위 열이 없던 조회 키 표는 범위 열을 기본 키에 넣어 다시 만들고 기존 행을 보존하는지 검증"""
         conn = sqlite3.connect(self.db_path)
         try:
-            conn.execute(store_mod.CONTENT_TABLE_SQL)
-            conn.execute(store_mod.LOCATION_TABLE_SQL)
+            conn.execute(schema_mod.CONTENT_TABLE_SQL)
+            conn.execute(schema_mod.LOCATION_TABLE_SQL)
             conn.execute(
                 f"CREATE TABLE {LEGACY_TABLE_NAME} (filename TEXT NOT NULL, filesize_bytes INTEGER NOT NULL, "
                 "mtime_ns INTEGER NOT NULL, fingerprint TEXT NOT NULL, "
                 "PRIMARY KEY (filename, filesize_bytes, mtime_ns)) WITHOUT ROWID"
             )
-            conn.execute(store_mod.LEGACY_CONTENT_INDEX_SQL)
+            conn.execute(schema_mod.LEGACY_CONTENT_INDEX_SQL)
             names = [row[1] for row in conn.execute(f"PRAGMA table_info({ANALYSIS_TABLE_NAME})")]
             _insert_row(conn, names, "kept.mp4")
             conn.execute(
@@ -325,7 +325,7 @@ class SchemaMigrationTests(unittest.TestCase):
                 [("kept.mp4", "")],
             )
             pk = [row[1] for row in conn.execute(f"PRAGMA table_info({LEGACY_TABLE_NAME})") if row[5] > 0]
-        self.assertEqual(pk, list(store_mod.LEGACY_KEY_COLUMN_NAMES))
+        self.assertEqual(pk, list(schema_mod.LEGACY_KEY_COLUMN_NAMES))
 
     def test_failed_migration_preserves_the_damaged_file_and_recreates(self) -> None:
         """옮기는 중 DB 오류가 나면 원본 파일을 손상본 이름으로 보존하고 빈 캐시로 다시 만드는지 검증"""

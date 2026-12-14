@@ -14,7 +14,7 @@ from typing import NamedTuple, TypeVar
 from src.core.analysis.frame_crop_region import ActiveRegion, normalize_manual_active_frame
 from src.core.models import ActiveFrame
 from src.core.workspace_paths import is_within_roots
-from src.service.analysis_store import FileKey
+from src.service.analysis_probe_repository import FileKey
 from src.service.designation_content import (
     ContentIdentity,
     ContentMove,

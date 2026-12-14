@@ -242,7 +242,6 @@ def _row_to_location(row: sqlite3.Row | tuple[Any, ...]) -> LocationRecord:
     return LocationRecord(str(volume_id), str(volume_path), int(filesize_bytes), int(mtime_ns), str(fingerprint))
 
 
-
 CONTENT_UPSERT_SQL: str = (
     f"INSERT INTO {ANALYSIS_TABLE_NAME} ({_SELECT_COLUMNS}) VALUES ({_PLACEHOLDERS}) "
     f"ON CONFLICT ({', '.join(CONTENT_KEY_COLUMN_NAMES)}) DO UPDATE SET "
@@ -286,7 +285,6 @@ LOCATION_UPSERT_SQL: str = (
     f"INSERT OR REPLACE INTO {LOCATION_TABLE_NAME} "
     f"(volume_id, volume_path, filesize_bytes, mtime_ns, fingerprint) VALUES (?, ?, ?, ?, ?)"
 )
-
 
 
 def _chunks(items: Sequence[_T], size: int) -> Iterable[Sequence[_T]]:
@@ -341,7 +339,6 @@ def _probe_cache_count(legacy: Sequence[tuple[FileKey, str, str]], locations: Se
     return len(legacy) + sum(1 for record in locations if (record.filesize_bytes, record.fingerprint) not in covered)
 
 
-
 def _delete_scoped_keys(conn: sqlite3.Connection, delete_keys: Sequence[FileKey], scope: str) -> None:
     """파일 식별 키의 조회 키 행 중 주어진 범위의 행과 범위를 모르는 같은 파일 행만 지움
 
@@ -394,7 +391,6 @@ ORPHAN_CONTENT_ROWS_SQL: str = (
     f"WHERE l.filesize_bytes = {ANALYSIS_TABLE_NAME}.filesize_bytes "
     f"AND l.fingerprint = {ANALYSIS_TABLE_NAME}.fingerprint)"
 )
-
 
 
 class ProbeRepository:

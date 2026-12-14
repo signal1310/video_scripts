@@ -7,7 +7,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtWidgets import QApplication
 
-from src.gui.controllers.reevaluation_progress import ReevaluationProgress
+from src.gui.controllers.session_reevaluation import ReevaluationProgress
 from src.gui.widgets.bento_dashboard import BentoDashboard
 from src.gui.widgets.footer_bar import REEVALUATION_STATUS_TEXT, FooterBar
 

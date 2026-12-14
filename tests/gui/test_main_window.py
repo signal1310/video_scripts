@@ -30,6 +30,7 @@ from src.gui.controllers.frame_compare_controller import FrameCompareController
 from src.gui.controllers.report_evaluator import ReportEvaluator
 from src.gui.controllers.restore_flow import RestoreFlow
 from src.gui.controllers.session_controller import SessionCoordinator
+from src.gui.controllers.session_reevaluation import CachedReevaluation
 from src.gui.controllers.shortcuts_controller import ShortcutsController
 from src.gui.controllers.task_runner import TaskRunner
 from src.gui.dialogs.log_dialog import LogTab
@@ -223,7 +224,7 @@ class MainWindowActionTests(GuiTestCase):
         from tests._factories import make_eval, make_video
 
         with (
-            mock.patch.object(self.window._session, "submit_cached_reevaluation"),
+            mock.patch.object(CachedReevaluation, "submit"),
             mock.patch.object(self.window.frame_analysis, "reload_cached") as reloaded,
         ):
             self.window.manual_targets.request_scale_algorithm(
@@ -777,13 +778,14 @@ class MainWindowLifecycleTraceTests(GuiTestCase):
         done: list[bool] = []
 
         with mock.patch.object(window._session, "classifier", classifier):
-            progress = window._session.submit_cached_reevaluation(
-                window._evaluator,
+            request = CachedReevaluation(
+                window._session.classifier,
                 applied.append,
                 lambda: done.append(True),
                 dashboard=window.dashboard,
                 footer_bar=window.footer_bar,
             )
+            progress = request.submit(window._evaluator)
 
         self.assertIsNone(progress)
         self.assertEqual(done, [True])

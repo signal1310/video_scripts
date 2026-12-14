@@ -13,9 +13,10 @@ from PyQt6.QtWidgets import QApplication
 
 from src.core.models import SummaryReport
 from src.gui.controllers.report_evaluator import ReportEvaluator
-from src.gui.controllers.session_controller import SessionCoordinator
+from src.gui.controllers.session_reevaluation import CachedReevaluation
 from src.gui.widgets.bento_dashboard import BentoDashboard
 from src.gui.widgets.footer_bar import FooterBar
+from src.service.session import ClassifierSession
 from tests._factories import make_report
 from tests._gui_helpers import GuiTestCase, isolate_app_state
 
@@ -91,18 +92,23 @@ class _ReevaluationCase(GuiTestCase):
         self.footer_bar = FooterBar()
         self.addCleanup(self.footer_bar.deleteLater)
         self.report = make_report([])
-        self.coordinator = SessionCoordinator(None, "")
-        self.addCleanup(self.coordinator.close)
         self.classifier = mock.Mock()
         self.classifier.cached_report_job.return_value = lambda: self.report
-        self.coordinator.classifier = cast("object", self.classifier)  # type: ignore[assignment]
 
     def _submit(
         self, evaluator: _RecordingEvaluator, applied: list[SummaryReport], done: list[bool]
     ) -> object:
         """진행 위젯 두 개를 넘겨 재평가 요청을 제출"""
-        return self.coordinator.submit_cached_reevaluation(
-            cast("ReportEvaluator", evaluator),
+        return self._request(applied, done).submit(cast("ReportEvaluator", evaluator))
+
+    def _request(
+        self,
+        applied: list[SummaryReport],
+        done: list[bool],
+    ) -> CachedReevaluation:
+        """제출 시점의 분류기와 진행 위젯 두 개로 요청 객체를 만듦"""
+        return CachedReevaluation(
+            cast("ClassifierSession", self.classifier),
             applied.append,
             lambda: done.append(True),
             dashboard=self.dashboard,
@@ -130,13 +136,13 @@ class SubmitOrderTests(_ReevaluationCase):
             self.assertEqual(trace, ["report"])
             trace.append("done")
 
-        progress = self.coordinator.submit_cached_reevaluation(
-            cast("ReportEvaluator", evaluator),
+        progress = CachedReevaluation(
+            cast("ClassifierSession", self.classifier),
             applied,
             done,
             dashboard=self.dashboard,
             footer_bar=self.footer_bar,
-        )
+        ).submit(cast("ReportEvaluator", evaluator))
 
         self.assertIsNotNone(progress)
         request = evaluator.requests[0]
@@ -205,19 +211,19 @@ class ProgressWidgetRequirementTests(_ReevaluationCase):
             applied: list[SummaryReport] = []
             done: list[bool] = []
             if dashboard_only:
-                progress = self.coordinator.submit_cached_reevaluation(
-                    cast("ReportEvaluator", evaluator),
+                progress = CachedReevaluation(
+                    cast("ClassifierSession", self.classifier),
                     applied.append,
                     lambda: done.append(True),
                     dashboard=self.dashboard,
-                )
+                ).submit(cast("ReportEvaluator", evaluator))
             else:
-                progress = self.coordinator.submit_cached_reevaluation(
-                    cast("ReportEvaluator", evaluator),
+                progress = CachedReevaluation(
+                    cast("ClassifierSession", self.classifier),
                     applied.append,
                     lambda: done.append(True),
                     footer_bar=self.footer_bar,
-                )
+                ).submit(cast("ReportEvaluator", evaluator))
 
             self.assertIsNone(progress)
             request = evaluator.requests[-1]

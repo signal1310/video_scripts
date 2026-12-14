@@ -24,6 +24,7 @@ from src.core.settings.ui_state import ColumnFilterSnapshot
 from src.gui.controllers import session_controller as session_module
 from src.gui.controllers.report_evaluator import ReportEvaluator
 from src.gui.controllers.session_controller import SessionCoordinator
+from src.gui.controllers.session_reevaluation import CachedReevaluation
 from src.gui.table.column_filters import ColumnFilterRule
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.table_model import VideoTableModel
@@ -593,11 +594,23 @@ class SubmitCachedReevaluationTests(_StorageTestCase):
                 on_start()
             return self.started
 
-    def _coordinator_with_classifier(self, classifier: object) -> SessionCoordinator:
-        """실제 상태와 분류기 대역을 가진 세션 조율자"""
-        coordinator = super()._coordinator()
-        coordinator.classifier = cast("ClassifierSession | None", classifier)
-        return coordinator
+    def _request_with_classifier(
+        self,
+        classifier: object,
+        on_report: Callable[[SummaryReport], None],
+        on_done: Callable[[], None],
+        *,
+        dashboard: BentoDashboard | None = None,
+        footer_bar: FooterBar | None = None,
+    ) -> CachedReevaluation:
+        """분류기 대역과 진행 위젯으로 요청 객체를 만듦"""
+        return CachedReevaluation(
+            cast("ClassifierSession | None", classifier),
+            on_report,
+            on_done,
+            dashboard=dashboard,
+            footer_bar=footer_bar,
+        )
 
     def _progress_widgets(self) -> tuple[BentoDashboard, FooterBar]:
         dashboard = BentoDashboard()
@@ -611,19 +624,19 @@ class SubmitCachedReevaluationTests(_StorageTestCase):
         report = make_report([])
         classifier = mock.Mock()
         classifier.cached_report_job.return_value = lambda: report
-        coordinator = self._coordinator_with_classifier(classifier)
         dashboard, footer_bar = self._progress_widgets()
         evaluator = self._FakeEvaluator()
         applied: list[SummaryReport] = []
         done: list[bool] = []
 
-        progress = coordinator.submit_cached_reevaluation(
-            cast("ReportEvaluator", evaluator),
+        request = self._request_with_classifier(
+            classifier,
             applied.append,
             lambda: done.append(True),
             dashboard=dashboard,
             footer_bar=footer_bar,
         )
+        progress = request.submit(cast("ReportEvaluator", evaluator))
 
         self.assertIsNotNone(progress)
         self.assertTrue(dashboard.card_files.reevaluating)
@@ -643,19 +656,20 @@ class SubmitCachedReevaluationTests(_StorageTestCase):
 
     def test_not_started_job_finishes_immediately(self) -> None:
         """캐시가 없어 시작하지 못하면 진행 표시를 바로 되돌리고 on_done만 부르는지 검증"""
-        coordinator = self._coordinator_with_classifier(mock.Mock())
+        classifier = mock.Mock()
         dashboard, footer_bar = self._progress_widgets()
         evaluator = self._FakeEvaluator(started=False)
         done: list[bool] = []
         applied: list[SummaryReport] = []
 
-        progress = coordinator.submit_cached_reevaluation(
-            cast("ReportEvaluator", evaluator),
+        request = self._request_with_classifier(
+            classifier,
             applied.append,
             lambda: done.append(True),
             dashboard=dashboard,
             footer_bar=footer_bar,
         )
+        progress = request.submit(cast("ReportEvaluator", evaluator))
 
         self.assertIsNone(progress)
         self.assertEqual(done, [True])
@@ -667,17 +681,17 @@ class SubmitCachedReevaluationTests(_StorageTestCase):
 
     def test_failure_cleans_up_the_progress_display(self) -> None:
         """작업이 결과 없이 끝나면 실패 정리 콜백이 진행 표시를 되돌리는지 검증"""
-        coordinator = self._coordinator_with_classifier(mock.Mock())
+        classifier = mock.Mock()
         dashboard, footer_bar = self._progress_widgets()
         evaluator = self._FakeEvaluator()
 
-        coordinator.submit_cached_reevaluation(
-            cast("ReportEvaluator", evaluator),
+        self._request_with_classifier(
+            classifier,
             lambda _report: None,
             lambda: None,
             dashboard=dashboard,
             footer_bar=footer_bar,
-        )
+        ).submit(cast("ReportEvaluator", evaluator))
         assert evaluator.on_dropped is not None
         evaluator.on_dropped()
         self.assertFalse(dashboard.card_files.reevaluating)
@@ -687,12 +701,11 @@ class SubmitCachedReevaluationTests(_StorageTestCase):
         """진행 위젯을 넘기지 않으면 진행 표시 없이 제출하는지 검증"""
         classifier = mock.Mock()
         classifier.cached_report_job.return_value = lambda: make_report([])
-        coordinator = self._coordinator_with_classifier(classifier)
         evaluator = self._FakeEvaluator()
 
-        progress = coordinator.submit_cached_reevaluation(
-            cast("ReportEvaluator", evaluator), lambda _report: None, lambda: None
-        )
+        progress = self._request_with_classifier(
+            classifier, lambda _report: None, lambda: None
+        ).submit(cast("ReportEvaluator", evaluator))
 
         self.assertIsNone(progress)
         self.assertIsNone(evaluator.on_progress)
@@ -704,19 +717,18 @@ class SubmitCachedReevaluationTests(_StorageTestCase):
         """
         classifier = mock.Mock()
         classifier.cached_report_job.return_value = lambda: make_report([])
-        coordinator = self._coordinator_with_classifier(classifier)
         dashboard, footer_bar = self._progress_widgets()
         evaluator = ReportEvaluator()
         evaluator.shutdown()
         done: list[bool] = []
 
-        progress = coordinator.submit_cached_reevaluation(
-            evaluator,
+        progress = self._request_with_classifier(
+            classifier,
             lambda _report: None,
             lambda: done.append(True),
             dashboard=dashboard,
             footer_bar=footer_bar,
-        )
+        ).submit(evaluator)
 
         self.assertIsNone(progress)
         self.assertEqual(done, [True])
@@ -731,7 +743,6 @@ class SubmitCachedReevaluationTests(_StorageTestCase):
         """
         classifier = mock.Mock()
         classifier.cached_report_job.return_value = lambda: make_report([])
-        coordinator = self._coordinator_with_classifier(classifier)
         holder = QWidget()
         dashboard = BentoDashboard(holder)
         footer_bar = FooterBar(holder)
@@ -742,13 +753,13 @@ class SubmitCachedReevaluationTests(_StorageTestCase):
         holder.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
-        progress = coordinator.submit_cached_reevaluation(
-            evaluator,
+        progress = self._request_with_classifier(
+            classifier,
             lambda _report: None,
             lambda: done.append(True),
             dashboard=dashboard,
             footer_bar=footer_bar,
-        )
+        ).submit(evaluator)
 
         self.assertIsNone(progress)
         self.assertEqual(done, [True])

@@ -1258,6 +1258,63 @@ class SingleWindowCompareTests(GuiTestCase):
             self.assertTrue(window.eventFilter(window, event))
         self.assertEqual(forwarded, [])
 
+    def test_compare_mode_seek_keys_use_the_interval_and_large_multiple(self) -> None:
+        """비교 모드에서도 같은 구간 이동 키가 간격과 큰 이동 배수로 시점을 옮기는지 검증"""
+        window = self.window
+        window.show_compare_session(_compare_session(self.path))
+        _APP.processEvents()
+        toast = window.findChild(QLabel, "PreviewToast")
+        assert toast is not None
+        _press(window, Qt.Key.Key_Right)
+        self.assertAlmostEqual(window._modes.position_sec, 17.5)
+        self.assertEqual(toast.text(), "구간 이동 +5초")
+        _press(window, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+        self.assertAlmostEqual(window._modes.position_sec, 47.5)
+        self.assertEqual(toast.text(), "구간 이동 +30초")
+        _press(window, Qt.Key.Key_Left)
+        self.assertAlmostEqual(window._modes.position_sec, 42.5)
+        self.assertEqual(toast.text(), "구간 이동 -5초")
+        _press(window, Qt.Key.Key_Left, Qt.KeyboardModifier.ShiftModifier)
+        self.assertAlmostEqual(window._modes.position_sec, 12.5)
+        self.assertEqual(toast.text(), "구간 이동 -30초")
+
+    def test_compare_mode_frame_keys_step_one_frame_and_rate_stops_at_the_bounds(self) -> None:
+        """비교 모드의 프레임 이동 방향과 배속 경계가 일반 모드와 같은 값을 쓰는지 검증"""
+        window = self.window
+        window.show_compare_session(_compare_session(self.path))
+        _APP.processEvents()
+        view = window._modes.view
+        assert view is not None
+        toast = window.findChild(QLabel, "PreviewToast")
+        assert toast is not None
+        _press(window, Qt.Key.Key_Period)
+        self.assertAlmostEqual(view.position_sec, 12.5 + 1 / 30.0, places=4)
+        self.assertEqual(toast.text(), "다음 프레임")
+        _press(window, Qt.Key.Key_Comma)
+        self.assertAlmostEqual(view.position_sec, 12.5, places=4)
+        self.assertEqual(toast.text(), "이전 프레임")
+        view.set_playback_rate(8.0)
+        _press(window, Qt.Key.Key_BracketRight)
+        self.assertEqual(view._engine.rate(), 8.0)
+        _press(window, Qt.Key.Key_BracketLeft)
+        self.assertEqual(view._engine.rate(), 7.5)
+
+    def test_compare_mode_escape_leaves_fullscreen_before_closing(self) -> None:
+        """비교 모드 Esc가 전체화면을 먼저 풀고, 그 다음 눌림에서 창을 닫는지 검증"""
+        window = self.window
+        window.show_compare_session(_compare_session(self.path))
+        _APP.processEvents()
+        _press(window, Qt.Key.Key_F)
+        self.assertTrue(window.isFullScreen())
+        _press(window, Qt.Key.Key_Escape)
+        _APP.processEvents()
+        self.assertTrue(window.isVisible())
+        self.assertFalse(window.isFullScreen())
+        self.assertTrue(window.compare_mode)
+        _press(window, Qt.Key.Key_Escape)
+        _APP.processEvents()
+        self.assertFalse(window.isVisible())
+
     def test_key_press_event_forwards_compare_keys_the_view_ignores(self) -> None:
         """앱 필터를 거치지 않은 키 사건도 비교 모드에서 메인 창 명령으로 넘기는지 검증"""
         window = self.window
@@ -1557,4 +1614,68 @@ class SessionPositionMemoryTests(GuiTestCase):
         ):
             self.window.show_compare_session(_compare_session(self.path))
         self.assertEqual(self.memory.recall(self.path), 3.0)
+
+
+
+class TogglingHideLifecycleTests(GuiTestCase):
+    """창 플래그 전환으로 숨을 때와 정상적으로 닫을 때의 정리 범위"""
+
+    def setUp(self) -> None:
+        self.memory = PreviewPositionMemory()
+        self.window = _make_window(positions=self.memory)
+        self.addCleanup(self.window.deleteLater)
+        self.addCleanup(self.window.hide)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "clip.mp4")
+        with open(self.path, "wb") as handle:
+            handle.write(b"not a real video")
+        self.owners = [QWidget(), QWidget()]
+        for owner in self.owners:
+            self.addCleanup(owner.deleteLater)
+            owner.show()
+        _APP.processEvents()
+
+    def _play_under_first_owner(self) -> None:
+        self.window.show_path(self.path)
+        self.window.set_owner(self.owners[0])
+        _APP.processEvents()
+        self.assertTrue(self.window.isVisible())
+
+    def test_owner_switch_hide_keeps_the_session_and_source(self) -> None:
+        """창 플래그 전환으로 숨을 때는 위치를 저장하지 않고 세션과 파일 핸들을 남기는지 검증"""
+        self._play_under_first_owner()
+        player = cast("object", self.window._player)
+        with (
+            mock.patch.object(player, "position", return_value=5000),
+            mock.patch.object(player, "duration", return_value=60000),
+            mock.patch.object(self.window._playback, "stop") as stop,
+            mock.patch.object(self.window._owner, "raise_owner") as raise_owner,
+        ):
+            self.window.set_owner(self.owners[1])
+            _APP.processEvents()
+        stop.assert_not_called()
+        raise_owner.assert_not_called()
+        self.assertIsNone(self.memory.recall(self.path))
+        self.assertEqual(self.window.current_path, self.path)
+        self.assertTrue(self.window._key_filter_installed)
+        self.assertTrue(self.window.isVisible())
+
+    def test_normal_hide_saves_the_position_and_releases_the_source(self) -> None:
+        """정상적으로 닫을 때는 위치를 기억하고 재생을 멈추며 소유 창을 한 번 올리는지 검증"""
+        self._play_under_first_owner()
+        player = cast("object", self.window._player)
+        with (
+            mock.patch.object(player, "position", return_value=5000),
+            mock.patch.object(player, "duration", return_value=60000),
+            mock.patch.object(self.window._playback, "stop") as stop,
+            mock.patch.object(self.window._owner, "raise_owner") as raise_owner,
+        ):
+            self.window.hide()
+            _APP.processEvents()
+        stop.assert_called_once()
+        raise_owner.assert_called_once()
+        self.assertEqual(self.memory.recall(self.path), 5.0)
+        self.assertEqual(self.window.current_path, "")
+        self.assertFalse(self.window._key_filter_installed)
 

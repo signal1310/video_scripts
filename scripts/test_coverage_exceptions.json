@@ -5,10 +5,6 @@
     "src/core/encode/power_state.py::_set_execution_state",
     "src/core/settings/app_state.py::get_state_path",
     "src/gui/constants.py::browse_directory",
-    "src/gui/controllers/session_controller.py::SessionCoordinator.remove_missing_recent_dir",
-    "src/gui/controllers/session_controller.py::SessionCoordinator.schedule_preview_persist",
-    "src/gui/controllers/session_controller.py::SessionCoordinator.set_recursive_scan",
-    "src/gui/controllers/session_controller.py::remove_recent_dir",
     "src/gui/dialogs/log_dialog.py::LogPanel._copy_logs",
     "src/gui/logging_bridge.py::GuiLogBridge.emitter",
     "src/gui/preview/preview_info_presenter.py::PreviewInfoPresenter._on_anchor_changed",
@@ -31,7 +27,5 @@
     "src/service/encode/encode_ports.py::default_probe.probe",
     "src/service/encode/encode_ports.py::default_process_factory"
   ],
-  "nondeterministic_functions": [
-    "src/gui/controllers/session_controller.py::SessionCoordinator.flush_pending_selection"
-  ]
+  "nondeterministic_functions": []
 }

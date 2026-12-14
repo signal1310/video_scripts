@@ -1,10 +1,13 @@
 """세션 코디네이터의 설정 반영 단위 테스트"""
 
+import contextlib
+import json
 import os
+import tempfile
 import threading
 import unittest
-from collections.abc import Callable
-from typing import cast
+from collections.abc import Callable, Generator
+from typing import ClassVar, cast
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -14,9 +17,11 @@ from PyQt6.QtWidgets import QApplication, QHeaderView, QWidget
 
 from src.core.analysis.frame_analysis import ActiveRegion
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
+from src.core.messages import ColumnId
 from src.core.models import SummaryReport
-from src.core.settings.state_codec import AppState
+from src.core.settings.app_state import AppState, load_app_state, save_app_state
 from src.core.settings.ui_state import ColumnFilterSnapshot
+from src.gui.controllers import session_controller as session_module
 from src.gui.controllers.report_evaluator import ReportEvaluator
 from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.table.column_filters import ColumnFilterRule
@@ -24,12 +29,22 @@ from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.table_model import VideoTableModel
 from src.gui.widgets.bento_dashboard import BentoDashboard
 from src.gui.widgets.footer_bar import REEVALUATION_STATUS_TEXT, FooterBar
-from src.service.session import ClassifierSession
+from src.service.analysis_store import (
+    load_manual_target_store,
+    load_scale_algorithm_store,
+    load_table_selection,
+    save_manual_target_store,
+    save_scale_algorithm_store,
+    save_table_selection,
+)
+from src.service.session import ClassifierSession, normalize_root_key
 from tests._factories import make_eval, make_report, make_video
+from tests._gui_helpers import isolate_app_state
 
 _APP = QApplication.instance() or QApplication([])
 _STALE_ACTION_VALUE: str = "품질 23.9 인코딩"
 _LOGGER_NAME: str = "src.gui.table.table_state_sync"
+_TIMER_TARGET: str = "src.gui.controllers.session_controller.QTimer"
 
 
 def _visible(proxy: VideoSortFilterProxyModel) -> list[str]:
@@ -37,16 +52,121 @@ def _visible(proxy: VideoSortFilterProxyModel) -> list[str]:
     return [ev.video.filename for ev in proxy.iter_visible_evaluations()]
 
 
-class RestoreTableStateTests(unittest.TestCase):
+class _TimerSignal:
+    """`QTimer.timeout` 대역. 연결한 슬롯을 테스트가 직접 발동"""
+
+    def __init__(self) -> None:
+        self._slots: list[Callable[[], None]] = []
+
+    def connect(self, slot: Callable[[], None]) -> None:
+        """타임아웃 슬롯 연결"""
+        self._slots.append(slot)
+
+    def emit(self) -> None:
+        """연결된 슬롯을 순서대로 실행"""
+        for slot in list(self._slots):
+            slot()
+
+
+class _RecordingTimer:
+    """`session_controller.QTimer` 대역. 생성 시점을 남겨 저장 예약을 관찰하고 timeout을 직접 발동"""
+
+    created: ClassVar[list["_RecordingTimer"]] = []
+
+    def __init__(self) -> None:
+        self.timeout = _TimerSignal()
+        self.single_shot = False
+        self.interval_ms = 0
+        self.start_count = 0
+        self.stop_count = 0
+        _RecordingTimer.created.append(self)
+
+    def setSingleShot(self, enabled: bool) -> None:
+        """단발 타이머 여부 기록"""
+        self.single_shot = enabled
+
+    def setInterval(self, interval_ms: int) -> None:
+        """예약 간격 기록"""
+        self.interval_ms = interval_ms
+
+    def start(self) -> None:
+        """시작 횟수 기록"""
+        self.start_count += 1
+
+    def stop(self) -> None:
+        """정지 횟수 기록"""
+        self.stop_count += 1
+
+    def fire(self) -> None:
+        """타임아웃을 직접 발동"""
+        self.timeout.emit()
+
+
+@contextlib.contextmanager
+def _recording_timers() -> Generator[type[_RecordingTimer], None, None]:
+    """세션 모듈의 QTimer를 생성 시점 기록 대역으로 바꾸고 테스트 뒤 되돌림"""
+    _RecordingTimer.created.clear()
+    with mock.patch(_TIMER_TARGET, _RecordingTimer):
+        yield _RecordingTimer
+
+
+def _only_timer(timers: type[_RecordingTimer]) -> _RecordingTimer:
+    """이번 작업에서 만든 단발 500ms 타이머 하나를 반환"""
+    assert len(timers.created) == 1, f"생성된 타이머 수: {len(timers.created)}"
+    timer = timers.created[0]
+    assert timer.single_shot
+    assert timer.interval_ms == 500
+    assert timer.start_count >= 1
+    return timer
+
+
+def _report(root_dir: str, names: list[str] | None = None) -> SummaryReport:
+    """지정 작업 폴더와 파일 목록을 가진 리포트"""
+    evaluations = [make_eval(video=make_video(filename=name)) for name in (names or ["a.mp4"])]
+    return make_report(evaluations, root_dir=root_dir)
+
+
+def _view_selection(names: set[str]) -> mock.Mock:
+    """선택 파일명만 돌려주는 표 뷰 대역"""
+    view = mock.Mock()
+    view.get_selected_filenames.return_value = set(names)
+    return view
+
+
+class _StorageTestCase(unittest.TestCase):
+    """임시 설정 파일과 임시 분석 DB를 쓰는 저장 테스트 기반"""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        isolate_app_state(self, self.root)
+
+    def _coordinator(self, initial_dir: str = "") -> SessionCoordinator:
+        """격리된 설정과 DB를 쓰는 세션 조율자, 임시 폴더 정리 전에 닫음"""
+        coordinator = SessionCoordinator(None, initial_dir)
+        self.addCleanup(coordinator.close)
+        return coordinator
+
+    def _directory(self, name: str) -> str:
+        """임시 루트 아래 폴더를 만들고 절대 경로 반환"""
+        path = os.path.join(self.root, name)
+        os.makedirs(path, exist_ok=True)
+        return path
+
+
+class RestoreTableStateTests(_StorageTestCase):
     """복원할 때 사라진 선택 값을 저장 상태에서도 지워 같은 안내가 반복되지 않는지 검증"""
 
-    def _coordinator(self, columns: dict[str, ColumnFilterSnapshot]) -> SessionCoordinator:
-        """열 필터 저장값만 가진 세션 조율자, 저장 예약은 대역"""
-        coordinator = SessionCoordinator.__new__(SessionCoordinator)
-        coordinator.state = AppState()
+    def _coordinator_with_columns(
+        self,
+        columns: dict[str, ColumnFilterSnapshot],
+        sort_keys: list[tuple[str, bool]] | None = None,
+    ) -> SessionCoordinator:
+        """열 필터와 정렬 저장값을 가진 세션 조율자"""
+        coordinator = super()._coordinator()
         coordinator.state.ui.filters.columns = dict(columns)
-        coordinator.state.ui.filters.sort_keys = []
-        coordinator._schedule_persist = mock.Mock()
+        coordinator.state.ui.filters.sort_keys = list(sort_keys or [])
         return coordinator
 
     def _table_view(self) -> mock.Mock:
@@ -68,52 +188,59 @@ class RestoreTableStateTests(unittest.TestCase):
         proxy.setSourceModel(model)
         return proxy
 
-    def test_stale_column_is_removed_from_the_saved_state(self) -> None:
-        """사라진 선택 값만 있던 열은 저장 상태에서 지우고 저장을 예약하는지 검증"""
-        coordinator = self._coordinator(
+    def test_stale_column_is_removed_from_the_saved_state_and_written(self) -> None:
+        """사라진 선택 값만 있던 열은 저장 상태에서 지우고 지연 저장이 실제 설정 파일에 기록하는지 검증"""
+        coordinator = self._coordinator_with_columns(
             {"action": ColumnFilterSnapshot(selected_values=(_STALE_ACTION_VALUE,))}
         )
-        with self.assertLogs(_LOGGER_NAME, level="INFO"):
+        with _recording_timers() as timers, self.assertLogs(_LOGGER_NAME, level="INFO"):
             coordinator.restore_table_state(self._proxy(), self._table_view())
         self.assertEqual(coordinator.state.ui.filters.columns, {})
-        cast("mock.Mock", coordinator._schedule_persist).assert_called_once()
+        timer = _only_timer(timers)
+        self.assertEqual(timer.stop_count, 0)
+        timer.fire()
+        self.assertEqual(load_app_state().ui.filters.columns, {})
 
     def test_second_restore_keeps_the_cleaned_state_and_does_not_log(self) -> None:
         """한 번 복원한 뒤에는 저장 상태에 사라진 값이 없어 두 번째 복원이 기록을 남기지 않는지 검증"""
-        coordinator = self._coordinator(
+        coordinator = self._coordinator_with_columns(
             {
                 "action": ColumnFilterSnapshot(
                     selected_values=(make_eval().action_label, _STALE_ACTION_VALUE)
                 )
             }
         )
-        with self.assertLogs(_LOGGER_NAME, level="INFO"):
+        with _recording_timers() as timers, self.assertLogs(_LOGGER_NAME, level="INFO"):
             coordinator.restore_table_state(self._proxy(), self._table_view())
+        _only_timer(timers).fire()
         saved = coordinator.state.ui.filters.columns
         self.assertEqual(
             saved, {"action": ColumnFilterSnapshot(selected_values=(make_eval().action_label,))}
         )
-        with self.assertNoLogs(_LOGGER_NAME, level="INFO"):
+        with _recording_timers() as timers, self.assertNoLogs(_LOGGER_NAME, level="INFO"):
             coordinator.restore_table_state(self._proxy(), self._table_view())
+        self.assertEqual(timers.created, [])
         self.assertEqual(coordinator.state.ui.filters.columns, saved)
+        self.assertEqual(load_app_state().ui.filters.columns, saved)
 
     def test_unchanged_state_does_not_schedule_a_save(self) -> None:
         """버릴 값이 없으면 저장 상태를 건드리지도 저장을 예약하지도 않는지 검증"""
         live = make_eval().action_label
-        coordinator = self._coordinator(
+        coordinator = self._coordinator_with_columns(
             {"action": ColumnFilterSnapshot(selected_values=(live,))}
         )
-        with self.assertNoLogs(_LOGGER_NAME, level="INFO"):
+        with _recording_timers() as timers, self.assertNoLogs(_LOGGER_NAME, level="INFO"):
             coordinator.restore_table_state(self._proxy(), self._table_view())
+        self.assertEqual(timers.created, [])
         self.assertEqual(
             coordinator.state.ui.filters.columns,
             {"action": ColumnFilterSnapshot(selected_values=(live,))},
         )
-        cast("mock.Mock", coordinator._schedule_persist).assert_not_called()
+        self.assertFalse(os.path.exists(os.path.join(self.root, "data", "config.json")))
 
     def test_stale_active_frame_filter_is_removed_and_persisted(self) -> None:
         """이전 표기의 활성 화면 선택은 복원 뒤 저장 상태에서도 지우고 저장을 예약하는지 검증"""
-        coordinator = self._coordinator(
+        coordinator = self._coordinator_with_columns(
             {"active_frame": ColumnFilterSnapshot(selected_values=("옛 표기",))}
         )
         result = FrameAnalysisResult(
@@ -128,42 +255,58 @@ class RestoreTableStateTests(unittest.TestCase):
             is_vr_protected=False,
         )
         proxy = self._proxy({"a.mp4": result})
-        with self.assertLogs(_LOGGER_NAME, level="INFO"):
+        with _recording_timers() as timers, self.assertLogs(_LOGGER_NAME, level="INFO"):
             coordinator.restore_table_state(proxy, self._table_view())
         self.assertEqual(coordinator.state.ui.filters.columns, {})
         self.assertIsNone(proxy.get_column_filter(VideoTableModel.COL_ACTIVE_FRAME))
         self.assertEqual(_visible(proxy), ["a.mp4"])
-        cast("mock.Mock", coordinator._schedule_persist).assert_called_once()
+        _only_timer(timers).fire()
+        self.assertEqual(load_app_state().ui.filters.columns, {})
+
+    def test_saved_sort_is_applied_and_kept_in_the_saved_state(self) -> None:
+        """저장된 정렬 우선순위를 프록시에 다시 적용하고 저장 상태를 바꾸지 않는지 검증"""
+        live = make_eval().action_label
+        sort_keys = [(ColumnId.BITRATE.value, False)]
+        coordinator = self._coordinator_with_columns(
+            {"action": ColumnFilterSnapshot(selected_values=(live,))}, sort_keys=sort_keys
+        )
+        proxy = self._proxy()
+        with _recording_timers() as timers:
+            coordinator.restore_table_state(proxy, self._table_view())
+        self.assertEqual(proxy.sort_stack, [(VideoTableModel.COL_BITRATE, Qt.SortOrder.DescendingOrder)])
+        self.assertEqual(coordinator.state.ui.filters.sort_keys, sort_keys)
+        self.assertEqual(timers.created, [])
 
 
-class ApplyFrameMinTierTests(unittest.TestCase):
+
+class ApplyFrameMinTierTests(_StorageTestCase):
     """화질 분석 대상 해상도 변경이 세션 상태, 분류기, 저장에 반영되는지 검증"""
 
     def test_updates_state_classifier_and_persists(self) -> None:
-        """새 측정 대상 값이 반환 설정과 상태에 담기고 분류기, 저장이 함께 갱신됨"""
-        fake = mock.Mock()
-        fake.state = AppState()
-        result = SessionCoordinator.apply_frame_min_tier(
-            cast("SessionCoordinator", fake), "720p"
-        )
+        """새 측정 대상 값이 반환 설정과 상태에 담기고 분류기, 설정 파일이 함께 갱신됨"""
+        coordinator = self._coordinator()
+        classifier = mock.Mock()
+        coordinator.classifier = cast("ClassifierSession", classifier)
+        result = coordinator.apply_frame_min_tier("720p")
         self.assertEqual(result.encode.frame_analysis_min_tier, "720p")
         self.assertEqual(
-            fake.state.to_classifier_config().encode.frame_analysis_min_tier, "720p"
+            coordinator.state.to_classifier_config().encode.frame_analysis_min_tier, "720p"
         )
-        fake.classifier.set_config.assert_called_once_with(result)
-        fake.persist.assert_called_once()
+        classifier.set_config.assert_called_once_with(result)
+        self.assertEqual(
+            load_app_state().to_classifier_config().encode.frame_analysis_min_tier, "720p"
+        )
 
 
-class ApplySettingsClassifierLifecycleTests(unittest.TestCase):
+class ApplySettingsClassifierLifecycleTests(_StorageTestCase):
     """설정 확정으로 분류기가 바뀌거나 사라지면 이전 인스턴스를 닫는지 검증"""
 
-    def _coordinator(self) -> tuple[SessionCoordinator, mock.Mock]:
-        """실제 상태와 대역 위젯을 가진 세션 조율자, 이전 분류기는 DB 연결을 닫는 대역"""
-        coordinator = SessionCoordinator.__new__(SessionCoordinator)
-        coordinator.state = AppState()
+    def _coordinator_with_previous(self) -> tuple[SessionCoordinator, mock.Mock]:
+        """실제 상태와 이전 분류기 대역을 가진 세션 조율자"""
+        coordinator = self._coordinator()
         previous = mock.Mock()
         previous.root_dir = "C:/work"
-        coordinator.classifier = previous
+        coordinator.classifier = cast("ClassifierSession", previous)
         return coordinator, previous
 
     def _apply(self, coordinator: SessionCoordinator, new_root: str) -> None:
@@ -181,7 +324,7 @@ class ApplySettingsClassifierLifecycleTests(unittest.TestCase):
 
     def test_clearing_the_root_closes_the_previous_classifier(self) -> None:
         """작업 폴더를 비우면 사라지는 이전 분류기의 DB 연결을 닫는지 검증"""
-        coordinator, previous = self._coordinator()
+        coordinator, previous = self._coordinator_with_previous()
 
         self._apply(coordinator, "")
 
@@ -190,7 +333,7 @@ class ApplySettingsClassifierLifecycleTests(unittest.TestCase):
 
     def test_keeping_the_same_classifier_does_not_close_it(self) -> None:
         """같은 분류기를 그대로 쓰는 폴더 변경에서는 닫지 않는지 검증"""
-        coordinator, previous = self._coordinator()
+        coordinator, previous = self._coordinator_with_previous()
         with mock.patch("src.gui.controllers.session_controller.are_all_valid_dirs", return_value=True):
             self._apply(coordinator, "C:/other")
 
@@ -198,113 +341,220 @@ class ApplySettingsClassifierLifecycleTests(unittest.TestCase):
         self.assertIs(coordinator.classifier, previous)
 
 
-class ManualTargetAndSelectionResetTests(unittest.TestCase):
+class SetRecursiveScanTests(_StorageTestCase):
+    """하위 폴더 포함 변경이 상태, 분류기, 헤더, 메뉴, 저장에 모두 반영되는지 검증"""
+
+    def test_false_to_true_to_true_returns_change_and_applies_effects(self) -> None:
+        """처음 켜면 True, 같은 값으로 다시 켜면 False를 반환하고 두 번 모두 효과가 적용되는지 검증"""
+        coordinator = self._coordinator(self.root)
+        classifier = coordinator.classifier
+        assert classifier is not None
+        self.assertFalse(coordinator.state.ui.recursive_scan)
+        header_bar = mock.Mock()
+        menu = mock.Mock()
+
+        self.assertTrue(coordinator.set_recursive_scan(True, header_bar, menu))
+        self.assertTrue(coordinator.state.ui.recursive_scan)
+        self.assertTrue(classifier.recursive)
+        header_bar.set_recursive.assert_called_with(True)
+        menu.sync_recursive.assert_called_with(True)
+        self.assertTrue(load_app_state().ui.recursive_scan)
+
+        self.assertFalse(coordinator.set_recursive_scan(True, header_bar, menu))
+        header_bar.set_recursive.assert_called_with(True)
+        menu.sync_recursive.assert_called_with(True)
+        self.assertEqual(header_bar.set_recursive.call_count, 2)
+        self.assertEqual(menu.sync_recursive.call_count, 2)
+        self.assertTrue(load_app_state().ui.recursive_scan)
+
+
+class RemoveMissingRecentDirTests(_StorageTestCase):
+    """없는 최근 폴더 제거가 같은 경로의 다른 표기를 정규화해 목록, 저장, 메뉴에 반영되는지 검증"""
+
+    def test_other_spelling_removes_only_that_path_and_keeps_order(self) -> None:
+        """같은 폴더의 다른 표기로 제거해도 그 항목만 빠지고 나머지 순서가 유지되는지 검증"""
+        first = self._directory("first")
+        second = self._directory("second")
+        third = self._directory("third")
+        coordinator = self._coordinator()
+        coordinator.state.paths.recent_dirs = [first, second, third]
+        coordinator.persist()
+        menu = mock.Mock()
+        # - 구분자와 상위 참조가 섞인 표기: abspath/normcase 정규화가 같은 폴더로 판정
+        other_spelling = os.path.join(first, "nested", "..") + os.sep
+
+        coordinator.remove_missing_recent_dir(other_spelling, menu, f" {second} ")
+
+        self.assertEqual(coordinator.state.paths.recent_dirs, [second, third])
+        menu.update_recent_dirs.assert_called_once_with([second, third], second)
+        reloaded = self._coordinator()
+        self.assertEqual(reloaded.state.paths.recent_dirs, [second, third])
+
+
+class PreviewPersistTests(_StorageTestCase):
+    """미리 보기 설정의 지연 저장 예약이 단발 타이머 만료 때 설정 파일에 기록되는지 검증"""
+
+    def test_schedule_preview_persist_writes_the_changed_state_when_fired(self) -> None:
+        """변경 전에는 파일이 없고 타이머를 발동한 뒤에만 새 값이 기록되는지 검증"""
+        coordinator = self._coordinator()
+        coordinator.state.ui.preview_volume = 33
+        coordinator.state.ui.preview_muted = True
+        config_path = os.path.join(self.root, "data", "config.json")
+        with _recording_timers() as timers:
+            coordinator.schedule_preview_persist()
+            self.assertFalse(os.path.exists(config_path))
+            timer = _only_timer(timers)
+            timer.fire()
+        saved = load_app_state()
+        self.assertEqual((saved.ui.preview_volume, saved.ui.preview_muted), (33, True))
+
+
+
+class ManualTargetAndSelectionResetTests(_StorageTestCase):
     """정리 뒤 직접 지정과 선택 기억을 DB 기준으로 다시 맞추는지 검증"""
 
-    def _coordinator(self) -> SessionCoordinator:
-        """DB와 설정 저장을 대역으로 바꾼 세션 조율자"""
-        coordinator = SessionCoordinator.__new__(SessionCoordinator)
-        coordinator.state = AppState()
-        coordinator.state.ui.manual_target_tiers = {"root": {"a.mp4": "720p"}}
-        coordinator._saved_manual_targets = {"root": {"a.mp4": "720p"}}
-        coordinator.classifier = mock.Mock()
-        coordinator._saved_selections_by_root = {"root": frozenset({"a.mp4"})}
-        coordinator._pending_selection_save = ("root", frozenset({"a.mp4"}))
-        coordinator._selection_persist_timer = None
-        return coordinator
-
-    def test_reload_manual_targets_clears_memory_and_resets_saved_baseline(self) -> None:
-        """직접 지정을 DB에서 다시 읽어 빈 값을 반영하고 저장 기준도 맞추는지 검증"""
+    def test_reload_manual_targets_reads_both_maps_and_resets_saved_baselines(self) -> None:
+        """DB에서 두 맵을 다시 읽어 상태와 분류기에 반영하고, 저장 기준도 바꿔 지운 지정이 되살아나지 않는지 검증"""
+        root_key = normalize_root_key(self.root)
+        save_scale_algorithm_store({root_key: {"a.mp4": "lanczos"}})
         coordinator = self._coordinator()
-        with mock.patch(
-            "src.gui.controllers.session_controller.load_manual_target_store", return_value={}
-        ) as load:
+        coordinator.state.ui.manual_target_tiers = {"stale": {"x.mp4": "720p"}}
+        classifier = mock.Mock()
+        coordinator.classifier = cast("ClassifierSession", classifier)
+        with mock.patch.object(
+            session_module, "save_manual_target_store", wraps=save_manual_target_store
+        ) as writer:
             coordinator.reload_manual_targets()
-        load.assert_called_once_with({})
-        self.assertEqual(coordinator.state.ui.manual_target_tiers, {})
-        self.assertEqual(coordinator._saved_manual_targets, {})
-        classifier = cast("mock.Mock", coordinator.classifier)
-        classifier.set_manual_target_store.assert_called_once_with({})
+            self.assertEqual(coordinator.state.ui.manual_target_tiers, {})
+            self.assertEqual(
+                coordinator.state.ui.scale_algorithms, {root_key: {"a.mp4": "lanczos"}}
+            )
+            classifier.set_manual_target_store.assert_called_once_with({})
+            classifier.set_scale_algorithm_store.assert_called_once_with(
+                {root_key: {"a.mp4": "lanczos"}}
+            )
+            coordinator.state.ui.manual_target_tiers = {"fresh": {"b.mp4": "720p"}}
+            coordinator.persist()
+        self.assertEqual(writer.call_count, 1)
+        self.assertEqual(load_manual_target_store({}), {"fresh": {"b.mp4": "720p"}})
 
-    def test_clear_saved_selections_drops_cached_and_pending_selection(self) -> None:
-        """선택 기억을 비우면 세션이 기억한 값과 대기 중인 저장이 사라지는지 검증"""
+    def test_clear_saved_selections_drops_cached_and_pending_selection_without_writing(self) -> None:
+        """선택 기억을 비우면 세션이 기억한 값과 대기 중인 저장이 사라지고 DB는 그대로인지 검증"""
+        first = self._directory("first")
+        second = self._directory("second")
+        save_table_selection(normalize_root_key(first), {"a.mp4"})
+        save_table_selection(normalize_root_key(second), {"b.mp4"})
         coordinator = self._coordinator()
-        coordinator.clear_saved_selections()
-        self.assertEqual(coordinator._saved_selections_by_root, {})
-        self.assertIsNone(coordinator._pending_selection_save)
+        coordinator.restore_pending_selection(first, mock.Mock())
+        with _recording_timers() as timers:
+            coordinator.schedule_selection_persist(_report(first), _view_selection({"other.mp4"}))
+            self.assertEqual(len(timers.created), 1)
+            coordinator.clear_saved_selections()
+            with mock.patch.object(
+                session_module, "save_table_selection", wraps=save_table_selection
+            ) as writer:
+                coordinator.flush_pending_selection()
+            writer.assert_not_called()
+        self.assertEqual(load_table_selection(normalize_root_key(first)), {"a.mp4"})
+        self.assertEqual(load_table_selection(normalize_root_key(second)), {"b.mp4"})
 
 
-class ScaleAlgorithmDesignationTests(unittest.TestCase):
-    """영상별 크기 조절 방식 지정이 세션에 설정되고 상태에 반영되어 저장되는지 검증"""
+class ScaleAlgorithmDesignationTests(_StorageTestCase):
+    """영상별 크기 조절 방식 지정이 세션에 설정되고 상태와 DB에 반영되는지 검증"""
 
-    def _coordinator(self, classifier: mock.Mock | None) -> SessionCoordinator:
-        coordinator = SessionCoordinator.__new__(SessionCoordinator)
-        coordinator.state = AppState()
-        coordinator.classifier = cast("ClassifierSession | None", classifier)
+    def _root_key(self) -> str:
+        return normalize_root_key(self.root)
+
+    def _coordinator_with_maps(
+        self,
+        manual: dict[str, dict[str, str]],
+        algorithms: dict[str, dict[str, str]],
+    ) -> SessionCoordinator:
+        """두 지정 맵을 DB에 심은 뒤 같은 루트의 실제 분류 세션으로 조율자 생성"""
+        save_manual_target_store(manual)
+        save_scale_algorithm_store(algorithms)
+        coordinator = self._coordinator(self.root)
+        self.assertIsNotNone(coordinator.classifier)
         return coordinator
+
 
     def test_apply_sets_the_algorithm_and_persists_both_maps(self) -> None:
-        """지정하면 세션에 값을 넣고 두 지정 맵을 상태에 옮겨 저장하는지 검증"""
-        classifier = mock.Mock()
-        classifier.manual_target_store = {"root": {"a.mp4": "720p"}}
-        classifier.scale_algorithm_store = {"root": {"a.mp4": "lanczos"}}
-        coordinator = self._coordinator(classifier)
-        with mock.patch.object(SessionCoordinator, "persist") as persist:
+        """지정하면 세션에 값을 넣고 두 지정 맵을 상태와 DB에 옮겨 저장하는지 검증"""
+        root_key = self._root_key()
+        coordinator = self._coordinator_with_maps(
+            {root_key: {"a.mp4": "720p"}}, {root_key: {"a.mp4": "bilinear"}}
+        )
+        with (
+            mock.patch.object(
+                session_module, "save_manual_target_store", wraps=save_manual_target_store
+            ) as manual_writer,
+            mock.patch.object(
+                session_module, "save_scale_algorithm_store", wraps=save_scale_algorithm_store
+            ) as scale_writer,
+            mock.patch.object(session_module, "save_app_state", wraps=save_app_state) as state_writer,
+        ):
             coordinator.apply_scale_algorithm(["a.mp4"], "lanczos")
-        classifier.set_scale_algorithm.assert_called_once_with(["a.mp4"], "lanczos")
-        self.assertEqual(coordinator.state.ui.scale_algorithms, {"root": {"a.mp4": "lanczos"}})
-        self.assertEqual(coordinator.state.ui.manual_target_tiers, {"root": {"a.mp4": "720p"}})
-        persist.assert_called_once_with()
+        self.assertEqual(coordinator.state.ui.scale_algorithms, {root_key: {"a.mp4": "lanczos"}})
+        self.assertEqual(coordinator.state.ui.manual_target_tiers, {root_key: {"a.mp4": "720p"}})
+        manual_writer.assert_called_once()
+        scale_writer.assert_called_once()
+        state_writer.assert_called_once()
+        self.assertEqual(load_manual_target_store({}), {root_key: {"a.mp4": "720p"}})
+        self.assertEqual(load_scale_algorithm_store(), {root_key: {"a.mp4": "lanczos"}})
 
     def test_clear_removes_every_algorithm_and_persists(self) -> None:
-        """모두 해제하면 세션에서 비우고 빈 맵을 상태에 옮겨 저장하는지 검증"""
-        classifier = mock.Mock()
-        classifier.manual_target_store = {}
-        classifier.scale_algorithm_store = {}
-        coordinator = self._coordinator(classifier)
-        coordinator.state.ui.scale_algorithms = {"root": {"a.mp4": "lanczos"}}
-        with mock.patch.object(SessionCoordinator, "persist") as persist:
-            coordinator.clear_scale_algorithms()
-        classifier.clear_scale_algorithms.assert_called_once_with()
+        """모두 해제하면 세션에서 비우고 빈 맵을 상태와 DB에 옮겨 저장하는지 검증"""
+        root_key = self._root_key()
+        coordinator = self._coordinator_with_maps(
+            {root_key: {"a.mp4": "720p"}}, {root_key: {"a.mp4": "lanczos"}}
+        )
+        coordinator.clear_scale_algorithms()
         self.assertEqual(coordinator.state.ui.scale_algorithms, {})
-        persist.assert_called_once_with()
+        self.assertEqual(load_scale_algorithm_store(), {})
+        self.assertEqual(load_manual_target_store({}), {root_key: {"a.mp4": "720p"}})
 
     def test_without_a_session_nothing_happens(self) -> None:
         """세션이 없으면 두 동작 모두 저장하지 않는지 검증"""
-        coordinator = self._coordinator(None)
-        with mock.patch.object(SessionCoordinator, "persist") as persist:
+        coordinator = self._coordinator()
+        with (
+            mock.patch.object(
+                session_module, "save_manual_target_store", wraps=save_manual_target_store
+            ) as manual_writer,
+            mock.patch.object(
+                session_module, "save_scale_algorithm_store", wraps=save_scale_algorithm_store
+            ) as scale_writer,
+            mock.patch.object(session_module, "save_app_state", wraps=save_app_state) as state_writer,
+        ):
             coordinator.apply_scale_algorithm(["a.mp4"], "lanczos")
             coordinator.clear_scale_algorithms()
-        persist.assert_not_called()
+        manual_writer.assert_not_called()
+        scale_writer.assert_not_called()
+        state_writer.assert_not_called()
+        self.assertFalse(os.path.exists(os.path.join(self.root, "data", "config.json")))
 
     def test_designation_changes_invalidate_the_planned_commands(self) -> None:
         """지정을 바꾸면 표의 예정 명령 캐시를 비우도록 연결한 콜백을 부르는지 검증
 
         인자 열이 지정 전 방식으로 만든 명령을 그대로 보여 주지 않게 하려면 캐시를 비워야 함
         """
-        classifier = mock.Mock()
-        classifier.manual_target_store = {}
-        classifier.scale_algorithm_store = {}
-        coordinator = self._coordinator(classifier)
+        root_key = self._root_key()
+        coordinator = self._coordinator_with_maps({}, {root_key: {"a.mp4": "lanczos"}})
         invalidated: list[bool] = []
         coordinator.planned_commands_changed = lambda: invalidated.append(True)
-        with mock.patch.object(SessionCoordinator, "persist"):
-            coordinator.apply_scale_algorithm(["a.mp4"], "lanczos")
-            coordinator.clear_scale_algorithms()
+        coordinator.apply_scale_algorithm([], "lanczos")
+        coordinator.clear_scale_algorithms()
         self.assertEqual(len(invalidated), 2)
 
     def test_missing_invalidation_hook_is_tolerated(self) -> None:
         """캐시 무효화 연결이 없어도 지정 변경이 실패하지 않는지 검증"""
-        classifier = mock.Mock()
-        classifier.manual_target_store = {}
-        classifier.scale_algorithm_store = {}
-        coordinator = self._coordinator(classifier)
+        coordinator = self._coordinator_with_maps({}, {})
         coordinator.planned_commands_changed = None
-        with mock.patch.object(SessionCoordinator, "persist"):
-            coordinator.apply_scale_algorithm(["a.mp4"], "lanczos")
+        coordinator.apply_scale_algorithm(["a.mp4"], "lanczos")
+        self.assertEqual(load_scale_algorithm_store(), {self._root_key(): {"a.mp4": "lanczos"}})
 
 
-class SubmitCachedReevaluationTests(unittest.TestCase):
+
+class SubmitCachedReevaluationTests(_StorageTestCase):
     """캐시 재평가 제출이 진행 표시를 만들고 결과와 실패에서 정리하는지 검증"""
 
     class _FakeEvaluator:
@@ -343,10 +593,9 @@ class SubmitCachedReevaluationTests(unittest.TestCase):
                 on_start()
             return self.started
 
-    def _coordinator(self, classifier: object) -> SessionCoordinator:
-        """분류기와 상태만 가진 세션 조율자"""
-        coordinator = SessionCoordinator.__new__(SessionCoordinator)
-        coordinator.state = AppState()
+    def _coordinator_with_classifier(self, classifier: object) -> SessionCoordinator:
+        """실제 상태와 분류기 대역을 가진 세션 조율자"""
+        coordinator = super()._coordinator()
         coordinator.classifier = cast("ClassifierSession | None", classifier)
         return coordinator
 
@@ -362,7 +611,7 @@ class SubmitCachedReevaluationTests(unittest.TestCase):
         report = make_report([])
         classifier = mock.Mock()
         classifier.cached_report_job.return_value = lambda: report
-        coordinator = self._coordinator(classifier)
+        coordinator = self._coordinator_with_classifier(classifier)
         dashboard, footer_bar = self._progress_widgets()
         evaluator = self._FakeEvaluator()
         applied: list[SummaryReport] = []
@@ -394,7 +643,7 @@ class SubmitCachedReevaluationTests(unittest.TestCase):
 
     def test_not_started_job_finishes_immediately(self) -> None:
         """캐시가 없어 시작하지 못하면 진행 표시를 바로 되돌리고 on_done만 부르는지 검증"""
-        coordinator = self._coordinator(mock.Mock())
+        coordinator = self._coordinator_with_classifier(mock.Mock())
         dashboard, footer_bar = self._progress_widgets()
         evaluator = self._FakeEvaluator(started=False)
         done: list[bool] = []
@@ -415,9 +664,10 @@ class SubmitCachedReevaluationTests(unittest.TestCase):
         self.assertFalse(dashboard.card_files.reevaluating)
         self.assertEqual(footer_bar.lbl_status.text(), "")
 
+
     def test_failure_cleans_up_the_progress_display(self) -> None:
         """작업이 결과 없이 끝나면 실패 정리 콜백이 진행 표시를 되돌리는지 검증"""
-        coordinator = self._coordinator(mock.Mock())
+        coordinator = self._coordinator_with_classifier(mock.Mock())
         dashboard, footer_bar = self._progress_widgets()
         evaluator = self._FakeEvaluator()
 
@@ -437,7 +687,7 @@ class SubmitCachedReevaluationTests(unittest.TestCase):
         """진행 위젯을 넘기지 않으면 진행 표시 없이 제출하는지 검증"""
         classifier = mock.Mock()
         classifier.cached_report_job.return_value = lambda: make_report([])
-        coordinator = self._coordinator(classifier)
+        coordinator = self._coordinator_with_classifier(classifier)
         evaluator = self._FakeEvaluator()
 
         progress = coordinator.submit_cached_reevaluation(
@@ -454,7 +704,7 @@ class SubmitCachedReevaluationTests(unittest.TestCase):
         """
         classifier = mock.Mock()
         classifier.cached_report_job.return_value = lambda: make_report([])
-        coordinator = self._coordinator(classifier)
+        coordinator = self._coordinator_with_classifier(classifier)
         dashboard, footer_bar = self._progress_widgets()
         evaluator = ReportEvaluator()
         evaluator.shutdown()
@@ -481,7 +731,7 @@ class SubmitCachedReevaluationTests(unittest.TestCase):
         """
         classifier = mock.Mock()
         classifier.cached_report_job.return_value = lambda: make_report([])
-        coordinator = self._coordinator(classifier)
+        coordinator = self._coordinator_with_classifier(classifier)
         holder = QWidget()
         dashboard = BentoDashboard(holder)
         footer_bar = FooterBar(holder)
@@ -505,19 +755,9 @@ class SubmitCachedReevaluationTests(unittest.TestCase):
         classifier.cached_report_job.assert_not_called()
 
 
-class ViewOverrideTests(unittest.TestCase):
-    """인코딩 임시 보기 동안 표시 설정과 선택 저장, 종료 저장이 평소 보기를 덮지 않는지 검증"""
 
-    def _coordinator(self) -> SessionCoordinator:
-        coordinator = SessionCoordinator.__new__(SessionCoordinator)
-        coordinator.state = AppState()
-        coordinator._view_override = False
-        coordinator._pending_selection_save = None
-        coordinator._selection_persist_timer = None
-        coordinator._saved_selections_by_root = {}
-        coordinator._schedule_persist = mock.Mock()
-        coordinator.persist = mock.Mock()
-        return coordinator
+class ViewOverrideTests(_StorageTestCase):
+    """인코딩 임시 보기 동안 표시 설정과 선택 저장, 종료 저장이 평소 보기를 덮지 않는지 검증"""
 
     def _proxy(self) -> VideoSortFilterProxyModel:
         model = VideoTableModel()
@@ -542,53 +782,299 @@ class ViewOverrideTests(unittest.TestCase):
         coordinator.set_view_override(True)
         self.assertTrue(coordinator.view_override_active)
 
-        coordinator.sync_filters_to_state(bar)
-        coordinator.sync_sort_keys(proxy)
-        coordinator.sync_column_filters(proxy)
+        with _recording_timers() as timers:
+            coordinator.sync_filters_to_state(bar)
+            coordinator.sync_sort_keys(proxy)
+            coordinator.sync_column_filters(proxy)
+            self.assertEqual(timers.created, [])
 
         self.assertEqual(coordinator.state.ui.filters.search, "")
         self.assertEqual(coordinator.state.ui.filters.columns, {})
         self.assertEqual(coordinator.state.ui.filters.sort_keys, [])
-        schedule = cast("mock.Mock", coordinator._schedule_persist)
-        schedule.assert_not_called()
 
         coordinator.set_view_override(False)
-        coordinator.sync_filters_to_state(bar)
-        self.assertEqual(coordinator.state.ui.filters.search, "a")
-        self.assertEqual(schedule.call_count, 1)
+        with _recording_timers() as timers:
+            coordinator.sync_filters_to_state(bar)
+            self.assertEqual(coordinator.state.ui.filters.search, "a")
+            _only_timer(timers).fire()
+        self.assertEqual(load_app_state().ui.filters.search, "a")
 
     def test_view_override_skips_selection_persistence(self) -> None:
         """임시 보기의 선택이 작업 폴더 선택 DB 저장 예약으로 넘어가지 않는지 검증"""
+        first = self._directory("first")
         coordinator = self._coordinator()
-        table_view = mock.Mock()
-        table_view.get_selected_filenames.return_value = {"a.mp4"}
         coordinator.set_view_override(True)
-        coordinator.schedule_selection_persist(make_report([]), table_view)
-        self.assertIsNone(coordinator._pending_selection_save)
+        with _recording_timers() as timers:
+            coordinator.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
+            coordinator.flush_pending_selection()
+            self.assertEqual(timers.created, [])
+        self.assertEqual(load_table_selection(normalize_root_key(first)), set())
 
     def test_view_override_skips_the_immediate_save_and_keeps_the_pending_one(self) -> None:
         """폴더 전환의 즉시 선택 저장이 임시 보기 선택을 쓰지 않고 대기 저장도 취소하지 않는지 검증"""
+        first = self._directory("first")
+        root_key = normalize_root_key(first)
         coordinator = self._coordinator()
-        table_view = mock.Mock()
-        table_view.get_selected_filenames.return_value = {"a.mp4"}
-        pending = ("C:/work", frozenset({"b.mp4"}))
-        coordinator._pending_selection_save = pending
-        timer = mock.Mock()
-        coordinator._selection_persist_timer = timer
-        coordinator.set_view_override(True)
+        with _recording_timers() as timers:
+            coordinator.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
+            timer = _only_timer(timers)
+            coordinator.set_view_override(True)
 
-        with mock.patch.object(coordinator, "_write_selection_if_changed") as write:
-            coordinator.save_current_selection(make_report([]), table_view)
+            coordinator.save_current_selection(_report(first), _view_selection({"b.mp4"}))
 
-        write.assert_not_called()
-        timer.stop.assert_not_called()
-        self.assertEqual(coordinator._pending_selection_save, pending)
+            self.assertEqual(load_table_selection(root_key), set())
+            self.assertEqual(timer.stop_count, 0)
+            coordinator.set_view_override(False)
+            timer.fire()
+        self.assertEqual(load_table_selection(root_key), {"a.mp4"})
+
+
+
+class SelectionPersistTests(_StorageTestCase):
+    """표 선택 저장 예약이 마지막 값 한 번만, 해당 루트에만 기록되는지 검증"""
+
+    def test_two_schedules_for_one_root_write_once_with_the_last_value(self) -> None:
+        """A 루트의 예약을 두 번 바꾼 뒤 flush를 두 번 불러도 마지막 값 한 번만 쓰고 B 행은 남는지 검증"""
+        first = self._directory("first")
+        second = self._directory("second")
+        first_key = normalize_root_key(first)
+        second_key = normalize_root_key(second)
+        save_table_selection(first_key, {"old.mp4"})
+        save_table_selection(second_key, {"keep.mp4"})
+        coordinator = self._coordinator()
+
+        with _recording_timers() as timers:
+            coordinator.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
+            coordinator.schedule_selection_persist(_report(first), _view_selection({"c.mp4"}))
+            timer = _only_timer(timers)
+            self.assertEqual(timer.start_count, 2)
+            with mock.patch.object(
+                session_module, "save_table_selection", wraps=save_table_selection
+            ) as writer:
+                coordinator.flush_pending_selection()
+                coordinator.flush_pending_selection()
+            self.assertEqual(writer.call_count, 1)
+            self.assertEqual(writer.call_args.args[0], first_key)
+            self.assertEqual(writer.call_args.args[1], frozenset({"c.mp4"}))
+
+        self.assertEqual(load_table_selection(first_key), {"c.mp4"})
+        self.assertEqual(load_table_selection(second_key), {"keep.mp4"})
+
+    def test_timer_timeout_reaches_the_flush_slot(self) -> None:
+        """예약 때 만든 단발 타이머의 timeout을 발동하면 실제 flush 슬롯이 DB에 기록하는지 검증"""
+        first = self._directory("first")
+        first_key = normalize_root_key(first)
+        coordinator = self._coordinator()
+        with _recording_timers() as timers:
+            coordinator.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
+            _only_timer(timers).fire()
+        self.assertEqual(load_table_selection(first_key), {"a.mp4"})
+
+    def test_reverting_to_the_saved_selection_does_not_write(self) -> None:
+        """저장 기준과 같은 선택으로 되돌리면 예약을 만들지 않고 flush도 쓰지 않는지 검증"""
+        first = self._directory("first")
+        first_key = normalize_root_key(first)
+        save_table_selection(first_key, {"a.mp4"})
+        coordinator = self._coordinator()
+        coordinator.restore_pending_selection(first, mock.Mock())
+        with _recording_timers() as timers:
+            coordinator.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
+            self.assertEqual(timers.created, [])
+            with mock.patch.object(
+                session_module, "save_table_selection", wraps=save_table_selection
+            ) as writer:
+                coordinator.flush_pending_selection()
+            writer.assert_not_called()
+        self.assertEqual(load_table_selection(first_key), {"a.mp4"})
+
+    def test_empty_selection_clears_only_that_root(self) -> None:
+        """빈 선택을 저장하면 그 루트의 행만 지우고 다른 루트 선택은 남는지 검증"""
+        first = self._directory("first")
+        second = self._directory("second")
+        first_key = normalize_root_key(first)
+        second_key = normalize_root_key(second)
+        save_table_selection(first_key, {"a.mp4"})
+        save_table_selection(second_key, {"b.mp4"})
+        coordinator = self._coordinator()
+        with _recording_timers() as timers:
+            coordinator.schedule_selection_persist(_report(first), _view_selection(set()))
+            _only_timer(timers).fire()
+        self.assertEqual(load_table_selection(first_key), set())
+        self.assertEqual(load_table_selection(second_key), {"b.mp4"})
+
+    def test_cancel_drops_the_pending_selection(self) -> None:
+        """대기 저장을 취소하면 예약을 없애고 DB를 건드리지 않는지 검증"""
+        first = self._directory("first")
+        first_key = normalize_root_key(first)
+        save_table_selection(first_key, {"a.mp4"})
+        coordinator = self._coordinator()
+        with _recording_timers() as timers:
+            coordinator.schedule_selection_persist(_report(first), _view_selection({"x.mp4"}))
+            timer = _only_timer(timers)
+            coordinator.cancel_selection_persist()
+            self.assertEqual(timer.stop_count, 1)
+            with mock.patch.object(
+                session_module, "save_table_selection", wraps=save_table_selection
+            ) as writer:
+                coordinator.flush_pending_selection()
+            writer.assert_not_called()
+        self.assertEqual(load_table_selection(first_key), {"a.mp4"})
+
+
+    def test_pending_selection_survives_the_temporary_view(self) -> None:
+        """임시 보기로 들어가 즉시 저장을 건너뛰어도 대기 중인 평소 선택 예약은 그대로 실행되는지 검증"""
+        first = self._directory("first")
+        first_key = normalize_root_key(first)
+        coordinator = self._coordinator()
+        with _recording_timers() as timers:
+            coordinator.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
+            timer = _only_timer(timers)
+            coordinator.set_view_override(True)
+            coordinator.save_current_selection(_report(first), _view_selection({"b.mp4"}))
+            self.assertEqual(load_table_selection(first_key), set())
+            coordinator.set_view_override(False)
+            timer.fire()
+        self.assertEqual(load_table_selection(first_key), {"a.mp4"})
+
+    def test_without_a_report_nothing_is_scheduled_or_written(self) -> None:
+        """리포트가 없으면 선택 저장을 예약하지 않고 flush도 쓰지 않는지 검증"""
+        coordinator = self._coordinator()
+        with _recording_timers() as timers:
+            coordinator.schedule_selection_persist(None, _view_selection({"a.mp4"}))
+            coordinator.flush_pending_selection()
+            self.assertEqual(timers.created, [])
+
+    def test_normal_view_saves_immediately_and_cancels_the_pending_value(self) -> None:
+        """일반 보기의 즉시 저장은 대기 값을 버리고 현재 선택을 바로 기록해 이후 flush가 쓰지 않는지 검증"""
+        first = self._directory("first")
+        first_key = normalize_root_key(first)
+        coordinator = self._coordinator()
+        with _recording_timers() as timers:
+            coordinator.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
+            timer = _only_timer(timers)
+            with mock.patch.object(
+                session_module, "save_table_selection", wraps=save_table_selection
+            ) as writer:
+                coordinator.save_current_selection(_report(first), _view_selection({"b.mp4"}))
+                timer.fire()
+            self.assertEqual(writer.call_count, 1)
+        self.assertEqual(load_table_selection(first_key), {"b.mp4"})
+
+
+
+class RecordPreservationTests(_StorageTestCase):
+    """정리와 재기록에서 다른 루트의 지정과 선택, 경고, 상태 교체 수명을 보존하는지 검증"""
+
+    def test_legacy_designation_map_is_migrated_on_first_read(self) -> None:
+        """설정 파일에만 남은 옛 직접 지정 맵이 처음 DB를 만들 때 옮겨지는지 검증"""
+        legacy_root = self._directory("legacy")
+        legacy_key = normalize_root_key(legacy_root)
+        config_path = os.path.join(self.root, "data", "config.json")
+        os.makedirs(os.path.dirname(config_path), exist_ok=True)
+        with open(config_path, "w", encoding="utf-8") as handle:
+            json.dump({"ui": {"manual_target_tiers": {legacy_key: {"same.mp4": "720p"}}}}, handle)
+
+        coordinator = self._coordinator()
+
+        self.assertEqual(coordinator.state.ui.manual_target_tiers, {legacy_key: {"same.mp4": "720p"}})
+        self.assertEqual(load_manual_target_store({}), {legacy_key: {"same.mp4": "720p"}})
+
+    def test_clearing_one_root_keeps_other_rows_and_does_not_resurrect_them(self) -> None:
+        """한 루트의 지정과 선택을 지운 뒤 reload와 persist를 거쳐도 다른 루트 기록만 남는지 검증"""
+        first = self._directory("first")
+        second = self._directory("second")
+        first_key = normalize_root_key(first)
+        second_key = normalize_root_key(second)
+        save_manual_target_store(
+            {
+                first_key: {"same.mp4": "720p", "a_only.mp4": "1080p"},
+                second_key: {"same.mp4": "encode"},
+            }
+        )
+        save_scale_algorithm_store(
+            {
+                first_key: {"same.mp4": "lanczos"},
+                second_key: {"same.mp4": "bilinear"},
+            }
+        )
+        save_table_selection(first_key, {"same.mp4", "a_only.mp4"})
+        save_table_selection(second_key, {"same.mp4"})
+        coordinator = self._coordinator(first)
+        self.assertEqual(
+            coordinator.state.ui.manual_target_tiers,
+            {
+                first_key: {"same.mp4": "720p", "a_only.mp4": "1080p"},
+                second_key: {"same.mp4": "encode"},
+            },
+        )
+
+        coordinator.apply_manual_targets(["same.mp4", "a_only.mp4"], None)
+        coordinator.clear_scale_algorithms()
+        coordinator.save_current_selection(
+            _report(first, ["same.mp4", "a_only.mp4"]), _view_selection(set())
+        )
+
+        self.assertEqual(load_manual_target_store({}), {second_key: {"same.mp4": "encode"}})
+        self.assertEqual(load_scale_algorithm_store(), {second_key: {"same.mp4": "bilinear"}})
+        self.assertEqual(load_table_selection(first_key), set())
+        self.assertEqual(load_table_selection(second_key), {"same.mp4"})
+
+        with (
+            mock.patch.object(
+                session_module, "save_manual_target_store", wraps=save_manual_target_store
+            ) as manual_writer,
+            mock.patch.object(
+                session_module, "save_scale_algorithm_store", wraps=save_scale_algorithm_store
+            ) as scale_writer,
+        ):
+            coordinator.reload_manual_targets()
+            coordinator.persist()
+            coordinator.persist()
+        manual_writer.assert_not_called()
+        scale_writer.assert_not_called()
+        self.assertEqual(load_manual_target_store({}), {second_key: {"same.mp4": "encode"}})
+        self.assertEqual(load_scale_algorithm_store(), {second_key: {"same.mp4": "bilinear"}})
+        self.assertEqual(load_table_selection(first_key), set())
+
+        restarted = self._coordinator(first)
+        self.assertEqual(restarted.state.ui.manual_target_tiers, {second_key: {"same.mp4": "encode"}})
+        self.assertEqual(
+            restarted.state.ui.scale_algorithms, {second_key: {"same.mp4": "bilinear"}}
+        )
+
+
+    def test_setting_write_failure_keeps_the_warning_and_still_writes_designations(self) -> None:
+        """설정 파일 저장이 실패하면 경고를 남기고 뒤따르는 지정 DB 저장은 계속하는지 검증"""
+        first = self._directory("first")
+        first_key = normalize_root_key(first)
+        save_manual_target_store({first_key: {"same.mp4": "720p"}})
+        coordinator = self._coordinator(first)
+
+        with (
+            mock.patch.object(
+                session_module, "save_app_state", side_effect=OSError("디스크 가득 참")
+            ),
+            self.assertLogs("src.gui.controllers.session_controller", level="WARNING") as logs,
+        ):
+            coordinator.apply_manual_targets(["same.mp4"], "1080p")
+
+        self.assertTrue(any("통합 설정 파일 저장 실패" in line for line in logs.output))
+        self.assertEqual(load_manual_target_store({}), {first_key: {"same.mp4": "1080p"}})
+
+    def test_state_replaced_after_a_scheduled_persist_writes_the_new_state(self) -> None:
+        """설정 저장을 예약한 뒤 상태 객체를 교체하면 타이머가 실행 순간의 새 상태를 기록하는지 검증"""
+        coordinator = self._coordinator()
+        coordinator.state.ui.preview_volume = 10
+        with _recording_timers() as timers:
+            coordinator.schedule_preview_persist()
+            timer = _only_timer(timers)
+            fresh = AppState()
+            fresh.ui.preview_volume = 42
+            coordinator.state = fresh
+            timer.fire()
+        self.assertEqual(load_app_state().ui.preview_volume, 42)
 
 
 if __name__ == "__main__":
     unittest.main()
 
-
-
-if __name__ == "__main__":
-    unittest.main()

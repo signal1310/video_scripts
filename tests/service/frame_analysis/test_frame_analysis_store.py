@@ -19,15 +19,15 @@ from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.models import ActiveFrame, VideoProps
 from src.service.analysis_store import ANALYSIS_TABLE_NAME, AnalysisStore, StoredEntry
 from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord
-from src.service.frame_analysis.frame_analysis_schema import computed_fingerprint
-from src.service.frame_analysis.frame_analysis_store import (
+from src.service.frame_analysis.frame_analysis_schema import (
     FRAME_ANALYSIS_CROP_TABLE,
     FRAME_ANALYSIS_LEGACY_TABLE,
     FRAME_ANALYSIS_MANUAL_FRAME_TABLE,
     FRAME_ANALYSIS_TABLE,
     FRAME_ANALYSIS_VR_TABLE,
-    FrameAnalysisStore,
+    computed_fingerprint,
 )
+from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
 from src.service.frame_analysis.frame_store_connections import (
     SQLITE_BUSY_TIMEOUT_SEC,
     is_locked_error,
@@ -746,10 +746,10 @@ class TestFrameStoreChangedFileIdentity(_StoreTestCase):
         )
         with (
             patch(
-                "src.service.frame_analysis.frame_analysis_store.write_row_changes",
+                "src.service.frame_analysis.frame_designation_repository.write_row_changes",
                 side_effect=sqlite3.OperationalError("attempt to write a readonly database"),
             ),
-            self.assertLogs("src.service.frame_analysis.frame_analysis_store", level="WARNING") as logs,
+            self.assertLogs("src.service.frame_analysis.frame_store_connections", level="WARNING") as logs,
         ):
             self.assertEqual(self.store.load_manual_active_frames({self.clip: (1280, 720)}), {})
         self.assertEqual(len(logs.records), 1)
@@ -766,10 +766,10 @@ class TestFrameStoreChangedFileIdentity(_StoreTestCase):
         conn.close()
         with (
             patch(
-                "src.service.frame_analysis.frame_analysis_store.write_row_changes",
+                "src.service.frame_analysis.frame_designation_repository.write_row_changes",
                 side_effect=sqlite3.OperationalError("attempt to write a readonly database"),
             ),
-            self.assertLogs("src.service.frame_analysis.frame_analysis_store", level="WARNING"),
+            self.assertLogs("src.service.frame_analysis.frame_store_connections", level="WARNING"),
         ):
             self.assertEqual(
                 self.store.load_crop_exclusions([self.clip]), frozenset({self.clip})
@@ -802,9 +802,9 @@ class TestFrameStoreChangedFileIdentity(_StoreTestCase):
         started = time.monotonic()
         # - 정리 대기를 아주 짧게 낮춰, 잠금을 오래 기다리는 구현과 확실히 구분되게 함
         with (
-            patch("src.service.frame_analysis.frame_analysis_store.ROW_CLEANUP_BUSY_TIMEOUT_SEC", 0.01),
-            patch("src.service.frame_analysis.frame_analysis_store.sqlite3.connect", _recording_connect),
-            self.assertLogs("src.service.frame_analysis.frame_analysis_store", level="WARNING") as logs,
+            patch("src.service.frame_analysis.frame_store_connections.ROW_CLEANUP_BUSY_TIMEOUT_SEC", 0.01),
+            patch("src.service.frame_analysis.frame_store_connections.sqlite3.connect", _recording_connect),
+            self.assertLogs("src.service.frame_analysis.frame_store_connections", level="WARNING") as logs,
         ):
             result = self.store.load_manual_active_frames({self.clip: (1280, 720)})
         elapsed = time.monotonic() - started
@@ -813,6 +813,57 @@ class TestFrameStoreChangedFileIdentity(_StoreTestCase):
         self.assertIn(0.01, [call.get("timeout") for call in connect_calls])
         # - 공유 연결의 긴 잠금 대기(SQLITE_BUSY_TIMEOUT_SEC)를 쓰지 않고 짧게 포기했는지 시각으로도 확인
         self.assertLess(elapsed, SQLITE_BUSY_TIMEOUT_SEC)
+        blocker.execute("ROLLBACK")
+        self.assertEqual(self.store.count_manual_active_frames(), 1)
+
+    def test_clean_lookup_opens_no_auxiliary_connection(self) -> None:
+        """정리할 행이 없는 조회는 보조 연결을 열지 않고 주 연결만 씀"""
+        manual = ActiveFrame(1600, 1000, 260, 40)
+        self.store.set_manual_active_frame(
+            self.clip, manual, frame_width=1920, frame_height=1080
+        )
+        connect_calls: list[dict[str, Any]] = []
+        real_connect = sqlite3.connect
+
+        def _recording_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+            connect_calls.append(dict(kwargs))
+            return real_connect(*args, **kwargs)
+
+        with patch(
+            "src.service.frame_analysis.frame_store_connections.sqlite3.connect", _recording_connect
+        ):
+            result = self.store.load_manual_active_frames({self.clip: (1920, 1080)})
+        self.assertEqual(result, {self.clip: manual})
+        self.assertEqual(connect_calls, [])
+
+    def test_busy_cleanup_connection_keeps_the_shared_connection(self) -> None:
+        """정리 연결이 잠겨 포기해도 주 연결은 그대로 재사용하고 대기 시간도 바꾸지 않음"""
+        manual = ActiveFrame(1600, 1000, 260, 40)
+        self.store.set_manual_active_frame(
+            self.clip, manual, frame_width=1920, frame_height=1080
+        )
+        shared = self.store._connections.connection()
+        blocker = sqlite3.connect(self.db_path)
+        self.addCleanup(blocker.close)
+        blocker.execute("BEGIN IMMEDIATE")
+        self.addCleanup(
+            lambda: blocker.execute("ROLLBACK") if blocker.in_transaction else None
+        )
+        connect_calls: list[dict[str, Any]] = []
+        real_connect = sqlite3.connect
+
+        def _recording_connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+            connect_calls.append(dict(kwargs))
+            return real_connect(*args, **kwargs)
+
+        with (
+            patch("src.service.frame_analysis.frame_store_connections.ROW_CLEANUP_BUSY_TIMEOUT_SEC", 0.01),
+            patch("src.service.frame_analysis.frame_store_connections.sqlite3.connect", _recording_connect),
+            self.assertLogs("src.service.frame_analysis.frame_store_connections", level="WARNING"),
+        ):
+            self.assertEqual(self.store.load_manual_active_frames({self.clip: (1280, 720)}), {})
+        self.assertEqual([call.get("timeout") for call in connect_calls], [0.01])
+        self.assertIs(self.store._connections.connection(), shared)
         blocker.execute("ROLLBACK")
         self.assertEqual(self.store.count_manual_active_frames(), 1)
 
@@ -1014,7 +1065,7 @@ class TestFrameStoreChangedFileIdentity(_StoreTestCase):
             return result
 
         with patch(
-            "src.service.frame_analysis.frame_analysis_store.validated_manual_rows",
+            "src.service.frame_analysis.frame_designation_repository.validated_manual_rows",
             side_effect=_validate_then_save,
         ):
             self.assertEqual(self.store.load_manual_active_frames({self.clip: (1280, 720)}), {})
@@ -1039,7 +1090,7 @@ class TestFrameStoreChangedFileIdentity(_StoreTestCase):
             return result
 
         with patch(
-            "src.service.frame_analysis.frame_analysis_store.validated_crop_exclusion_rows",
+            "src.service.frame_analysis.frame_designation_repository.validated_crop_exclusion_rows",
             side_effect=_validate_then_save,
         ):
             self.assertEqual(self.store.load_crop_exclusions([self.clip]), frozenset())

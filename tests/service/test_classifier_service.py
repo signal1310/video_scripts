@@ -1149,7 +1149,7 @@ class TestServiceDesignationFollowsContent(unittest.TestCase):
 
     def test_no_designation_means_no_file_is_read(self) -> None:
         with mock.patch(
-            "src.service.frame_analysis.frame_analysis_store.computed_fingerprint",
+            "src.service.frame_analysis.frame_designation_repository.computed_fingerprint",
             side_effect=AssertionError("지정이 없으면 지문을 계산하지 않음"),
         ):
             self.assertEqual(self._service().scan_content_identities(), {})

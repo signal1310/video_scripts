@@ -2,12 +2,14 @@
 
 - 경로, 스레드별 연결 맵과 그 잠금, 잠금 재시도 대기를 한 곳에 모음
 - 첫 사용 때 표 준비를 수행하고, 닫을 때 등록된 모든 스레드의 연결을 정리
+- 조회가 곁들이는 행 정리는 잠금을 오래 기다리지 않는 별도 단기 연결(`run_cleanup`)로 수행
 - 저장소는 이 소유자의 `run`에 행 입출력 함수만 넘기고 연결 수명은 신경 쓰지 않음
 """
 
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import sqlite3
 import threading
@@ -17,11 +19,15 @@ from typing import TypeVar
 
 from src.service.frame_analysis.frame_analysis_schema import prepare_cache_tables
 
+logger = logging.getLogger(__name__)
+
 _T = TypeVar("_T")
 
 SQLITE_BUSY_TIMEOUT_SEC: float = 5.0
 WRITE_RETRY_ATTEMPTS: int = 5
 WRITE_RETRY_BASE_SEC: float = 0.05
+# - 조회 중 곁들이는 행 정리는 화면 스레드에서 돌므로 잠금을 오래 기다리지 않고 포기함
+ROW_CLEANUP_BUSY_TIMEOUT_SEC: float = 0.2
 _LOCKED_MARKERS: tuple[str, ...] = ("locked", "busy")
 
 
@@ -94,6 +100,31 @@ class FrameStoreConnections:
                     del self._connections[ident]
                     break
         with contextlib.suppress(sqlite3.Error):
+            conn.close()
+
+    def run_cleanup(self, action: Callable[[sqlite3.Connection], _T]) -> _T | None:
+        """짧은 잠금 대기 연결로 조회가 걸러 낸 행 정리를 시도하고 실패는 경고만 남김
+
+        - 조회는 화면 스레드에서 돌아 분석 워커가 쓰는 동안 잠금을 오래 기다릴 수 없으므로,
+          공유 연결 대신 별도 연결을 열어 짧게 기다리다 포기함(공유 연결의 대기 시간은 건드리지 않음)
+        - 잠금이나 읽기 전용 DB 때문에 실패해도 조회 결과에는 영향이 없음
+        - 정리되지 않은 행은 다음 조회에서 다시 걸러 내거나 채움
+        """
+        try:
+            conn = sqlite3.connect(
+                self._db_path,
+                timeout=ROW_CLEANUP_BUSY_TIMEOUT_SEC,
+                isolation_level=None,
+            )
+        except sqlite3.Error as error:
+            logger.warning("걸러 낸 지정 행을 정리하지 못했습니다. 다음 조회에서 다시 시도합니다: %s", error)
+            return None
+        try:
+            return action(conn)
+        except sqlite3.Error as error:
+            logger.warning("걸러 낸 지정 행을 정리하지 못했습니다. 다음 조회에서 다시 시도합니다: %s", error)
+            return None
+        finally:
             conn.close()
 
     def connection(self) -> sqlite3.Connection:

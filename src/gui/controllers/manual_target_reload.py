@@ -25,23 +25,20 @@ ManualTargetMaps = tuple[dict[str, dict[str, str]], dict[str, dict[str, str]]]
 
 
 class ManualTargetSession(Protocol):
-    """다시 읽은 맵을 되돌려 놓는 세션 계약
+    """다시 읽은 맵을 세션에 적용하는 계약"""
 
-    - 저장 기준은 세션 모듈의 비공개 상태라 여기서는 이름 상수로만 다룸
-    """
-
-    state: AppState
-    # - 크기 조절 방식이 바뀌면 표의 예정 명령 캐시를 비우도록 메인 창이 연결한 콜백(없으면 None)
-    planned_commands_changed: Callable[[], None] | None
-
-    def attach_manual_targets(self) -> None:
-        """직접 지정 맵과 크기 조절 방식 맵을 분류 세션에 적용"""
+    @property
+    def state(self) -> AppState:
+        """현재 설정 상태(세션 조율자는 영속화 객체의 참조를 돌려줌)"""
         ...
 
-
-# - 저장 기준은 세션의 비공개 상태라, 세션 모듈을 고치지 않고 이름으로만 갱신
-SAVED_MANUAL_TARGETS_ATTR: str = "_saved_manual_targets"
-SAVED_SCALE_ALGORITHMS_ATTR: str = "_saved_scale_algorithms"
+    def apply_reloaded_manual_targets(
+        self,
+        targets: dict[str, dict[str, str]],
+        algorithms: dict[str, dict[str, str]],
+    ) -> None:
+        """다시 읽은 두 지정 맵을 상태와 저장 기준, 분류 세션에 반영하고 표 캐시를 비움"""
+        ...
 
 
 def read_manual_target_maps() -> ManualTargetMaps:
@@ -161,19 +158,10 @@ class ManualTargetReloader(QObject):
         self._start(self._token)
 
     def _apply(self, targets: dict[str, dict[str, str]], algorithms: dict[str, dict[str, str]]) -> None:
-        """읽은 맵을 상태와 저장 기준에 반영하고 분류 세션에 건 뒤 화면 갱신을 알림
+        """읽은 맵을 세션 명령으로 넘겨 상태, 저장 기준, 분류 세션에 반영하고 화면 갱신을 알림
 
-        - 저장 기준을 함께 갱신해야 다음 저장이 DB에서 지운 지정을 메모리 값으로 되살리지 않음
+        - 저장 기준까지 세션이 함께 갱신해야 다음 저장이 DB에서 지운 지정을 메모리 값으로 되살리지 않음
         - 다시 읽은 맵 적용은 비동기라 완료 이벤트의 캐시 비우기보다 늦을 수 있으므로, 적용 뒤 예정 명령 캐시를 다시 비움
         """
-        session = self._session
-        ui = session.state.ui
-        ui.manual_target_tiers = targets
-        setattr(session, SAVED_MANUAL_TARGETS_ATTR, copy_manual_targets(targets))
-        ui.scale_algorithms = algorithms
-        setattr(session, SAVED_SCALE_ALGORITHMS_ATTR, copy_manual_targets(algorithms))
-        session.attach_manual_targets()
-        planned_changed = session.planned_commands_changed
-        if planned_changed is not None:
-            planned_changed()
+        self._session.apply_reloaded_manual_targets(targets, algorithms)
         self._on_applied()

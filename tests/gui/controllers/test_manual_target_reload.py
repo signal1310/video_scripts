@@ -9,7 +9,6 @@ import threading
 import time
 import unittest
 from collections.abc import Callable
-from typing import cast
 from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -18,12 +17,9 @@ from PyQt6.QtWidgets import QApplication
 
 from src.core.settings.app_state import AppState
 from src.gui.controllers import manual_target_reload as reload_module
-from src.gui.controllers.manual_target_reload import (
-    SAVED_MANUAL_TARGETS_ATTR,
-    SAVED_SCALE_ALGORITHMS_ATTR,
-    ManualTargetMaps,
-    ManualTargetReloader,
-)
+from src.gui.controllers import session_persistence as persistence_module
+from src.gui.controllers.manual_target_reload import ManualTargetMaps, ManualTargetReloader
+from src.gui.controllers.session_persistence import SessionPersistence
 
 _APP = QApplication.instance() or QApplication([])
 _LOGGER_NAME: str = "src.gui.controllers.manual_target_reload"
@@ -32,15 +28,25 @@ _STORED_ALGORITHMS: dict[str, dict[str, str]] = {"root": {"a.mp4": "lanczos"}}
 
 
 class _FakeSession:
-    """지정 맵 적용을 받는 세션 대역. 적용과 알림의 순서를 기록"""
+    """지정 맵 적용 명령을 받는 세션 대역. 실제 영속화 객체로 저장 기준 효과를 관찰"""
 
     def __init__(self) -> None:
         self.state = AppState()
+        self.persistence = SessionPersistence(self.state)
         self.order: list[str] = []
         self.planned_commands_changed: Callable[[], None] | None = None
 
-    def attach_manual_targets(self) -> None:
+    def apply_reloaded_manual_targets(
+        self,
+        targets: dict[str, dict[str, str]],
+        algorithms: dict[str, dict[str, str]],
+    ) -> None:
+        """세션 명령과 같은 순서로 상태, 저장 기준, 분류 세션, 표 캐시를 반영"""
+        self.persistence.adopt_manual_target_maps(targets, algorithms)
+        self.order.append("adopt")
         self.order.append("attach")
+        if self.planned_commands_changed is not None:
+            self.planned_commands_changed()
 
 
 def _maps() -> ManualTargetMaps:
@@ -190,15 +196,13 @@ class ManualTargetReloaderTests(unittest.TestCase):
         self.assertEqual(self.applied, 1)
         self.assertEqual(self.session.state.ui.manual_target_tiers, _STORED_TARGETS)
 
-    def test_apply_updates_state_and_saved_baselines_before_notifying(self) -> None:
-        """적용이 상태와 저장 기준을 함께 갱신하고, 화면 갱신 알림은 attach 뒤에 오는지 검증"""
+    def test_apply_goes_through_the_session_command_before_notifying(self) -> None:
+        """적용이 세션 명령(상태, 저장 기준, 분류 세션)을 거친 뒤 화면 갱신 알림을 보내는지 검증"""
         self.reloader.request()
         self._drain()
         self.assertEqual(self.session.state.ui.manual_target_tiers, _STORED_TARGETS)
         self.assertEqual(self.session.state.ui.scale_algorithms, _STORED_ALGORITHMS)
-        self.assertEqual(getattr(self.session, SAVED_MANUAL_TARGETS_ATTR), _STORED_TARGETS)
-        self.assertEqual(getattr(self.session, SAVED_SCALE_ALGORITHMS_ATTR), _STORED_ALGORITHMS)
-        self.assertEqual(self.session.order, ["attach", "applied"])
+        self.assertEqual(self.session.order, ["adopt", "attach", "applied"])
 
     def test_apply_clears_the_planned_command_cache_after_attach(self) -> None:
         """다시 읽은 맵을 적용한 뒤 예정 명령 캐시 비우기 알림을 보내는지 검증
@@ -208,15 +212,45 @@ class ManualTargetReloaderTests(unittest.TestCase):
         self.session.planned_commands_changed = lambda: self.session.order.append("planned")
         self.reloader.request()
         self._drain()
-        self.assertEqual(self.session.order, ["attach", "planned", "applied"])
+        self.assertEqual(self.session.order, ["adopt", "attach", "planned", "applied"])
 
-    def test_saved_baselines_do_not_share_the_read_maps(self) -> None:
-        """적용한 저장 기준이 읽기 결과와 사본을 공유하지 않아 뒤의 변경에 흔들리지 않는지 검증"""
+    def test_a_persist_after_apply_writes_nothing(self) -> None:
+        """다시 읽은 맵을 적용한 뒤 저장해도 같은 값이라 DB에 다시 쓰지 않는지 검증"""
         self.reloader.request()
         self._drain()
-        saved = cast("dict[str, dict[str, str]]", getattr(self.session, SAVED_MANUAL_TARGETS_ATTR))
+        with (
+            mock.patch.object(persistence_module, "save_app_state"),
+            mock.patch.object(persistence_module, "save_manual_target_store") as target_writer,
+            mock.patch.object(persistence_module, "save_scale_algorithm_store") as algorithm_writer,
+        ):
+            self.session.persistence.persist()
+        target_writer.assert_not_called()
+        algorithm_writer.assert_not_called()
+
+    def test_a_designation_deleted_in_the_db_is_not_restored_by_the_next_persist(self) -> None:
+        """DB에서 지운 지정이 다시 읽기 뒤 메모리에 남지 않아 다음 저장이 되살리지 않는지 검증"""
+        self.session.state.ui.manual_target_tiers = {
+            "root": {"a.mp4": "720p", "b.mp4": "1080p"}
+        }
+        self.reloader.request()
+        self._drain()
+        self.assertEqual(self.session.state.ui.manual_target_tiers, _STORED_TARGETS)
+        with (
+            mock.patch.object(persistence_module, "save_app_state"),
+            mock.patch.object(persistence_module, "save_manual_target_store") as target_writer,
+            mock.patch.object(persistence_module, "save_scale_algorithm_store"),
+        ):
+            self.session.persistence.persist()
+        target_writer.assert_not_called()
+
+    def test_adopted_maps_do_not_share_the_saved_baseline(self) -> None:
+        """적용한 저장 기준이 읽기 결과와 사본을 공유하지 않아 뒤의 변경을 새 값으로 감지하는지 검증"""
+        self.reloader.request()
+        self._drain()
         self.session.state.ui.manual_target_tiers["root"]["a.mp4"] = "changed"
-        self.assertEqual(saved, _STORED_TARGETS)
+        with mock.patch.object(persistence_module, "save_manual_target_store") as writer:
+            self.session.persistence.save_manual_targets_if_changed()
+        self.assertEqual(writer.call_args.args[0], {"root": {"a.mp4": "changed"}})
 
     def test_default_reader_reads_both_maps_from_the_default_db(self) -> None:
         """읽기 함수를 주지 않으면 기본 DB 두 표를 각각 읽는지 검증"""

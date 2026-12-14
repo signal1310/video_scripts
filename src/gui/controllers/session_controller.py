@@ -6,8 +6,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from PyQt6.QtCore import QTimer
-from PyQt6.QtWidgets import QMainWindow, QMessageBox, QWidget
+from PyQt6.QtWidgets import QMessageBox, QWidget
 
 from src.core.analysis.reanalysis_notice import build_reanalysis_notice_plan
 from src.core.config import (
@@ -19,14 +18,12 @@ from src.core.config import (
 from src.core.evaluation.exception_rules import exclude_exception_tokens, merge_exception_tokens
 from src.core.models import SummaryReport, VideoEvaluation
 from src.core.paths import set_root_dir
-from src.core.resolution_tiers import copy_manual_targets
 from src.core.settings import app_state as app_state_mod
 from src.core.settings.app_state import (
     AppState,
     load_app_state,
     record_recent_roots,
     resolve_effective_root_dir,
-    save_app_state,
 )
 from src.core.sorting import natural_sort_key
 from src.core.workspace_paths import (
@@ -35,29 +32,17 @@ from src.core.workspace_paths import (
     normalize_root_spec,
     parse_root_dirs,
 )
-from src.gui.controllers.view_persistence import save_window_state
-from src.gui.table.table_state_sync import (
-    apply_saved_filters,
-    apply_saved_sort,
-    snapshot_column_filters,
-    snapshot_sort_keys,
-)
+from src.gui.controllers.session_persistence import SessionPersistence
 from src.service.analysis_probe import StoredRows
 from src.service.analysis_store import (
     load_manual_target_store,
     load_scale_algorithm_store,
-    load_table_selection,
     open_default_store,
-    save_manual_target_store,
-    save_scale_algorithm_store,
-    save_table_selection,
 )
 from src.service.analysis_timing import MODE_FAST, MODE_FULL, average_seconds_per_item
 from src.service.cache import DirSignature
 from src.service.classifier_service import DirScanInputs
-from src.service.session import ClassifierSession, normalize_root_key
-
-FILTER_PERSIST_DEBOUNCE_MS: int = 500
+from src.service.session import ClassifierSession
 
 if TYPE_CHECKING:
     from src.gui.controllers.dialog_coordinator import DialogCoordinator
@@ -262,22 +247,26 @@ class SessionCoordinator:
         classifier: ClassifierSession | None,
         initial_dir: str | None,
     ) -> None:
-        self.state: AppState = load_initial_state(classifier)
-        # - 마지막으로 DB에 기록한 직접 지정, 크기 조절 방식 맵, 달라졌을 때만 다시 기록
-        self._saved_manual_targets: dict[str, dict[str, str]] | None = None
-        self._saved_scale_algorithms: dict[str, dict[str, str]] | None = None
+        self._persistence = SessionPersistence(load_initial_state(classifier))
         self.initial_dir: str = resolve_initial_directory(classifier, initial_dir)
         self.classifier: ClassifierSession | None = create_initial_classifier(
             classifier, self.initial_dir, self.state
         )
-        self.is_syncing: bool = False
-        # - 인코딩 임시 보기 동안 저장 파이프라인이 평소 보기 설정을 덮지 않게 잠그는 표시
-        self._view_override: bool = False
-        self._filter_persist_timer: QTimer | None = None
-        self._selection_persist_timer: QTimer | None = None
-        self._pending_selection_save: tuple[str, frozenset[str]] | None = None
-        self._saved_selections_by_root: dict[str, frozenset[str]] = {}
         self.attach_manual_targets()
+
+    @property
+    def persistence(self) -> SessionPersistence:
+        """창 단독 저장 동작을 직접 연결하는 영속화 협력 객체"""
+        return self._persistence
+
+    @property
+    def state(self) -> AppState:
+        """현재 설정 상태(영속화 객체와 같은 참조)"""
+        return self._persistence.state
+
+    @state.setter
+    def state(self, value: AppState) -> None:
+        self._persistence.state = value
 
     def attach_manual_targets(self) -> None:
         """저장된 출력 해상도 직접 지정 맵과 크기 조절 방식 지정 맵을 분류 세션에 적용"""
@@ -290,11 +279,21 @@ class SessionCoordinator:
 
         - 지운 지정이 메모리에 남아 다음 저장 때 되살아나지 않도록 저장 기준도 함께 비움
         """
-        self.state.ui.manual_target_tiers = load_manual_target_store({})
-        self._saved_manual_targets = copy_manual_targets(self.state.ui.manual_target_tiers)
-        self.state.ui.scale_algorithms = load_scale_algorithm_store()
-        self._saved_scale_algorithms = copy_manual_targets(self.state.ui.scale_algorithms)
+        self._persistence.reload_manual_targets(self.attach_manual_targets)
+
+    def apply_reloaded_manual_targets(
+        self,
+        targets: dict[str, dict[str, str]],
+        algorithms: dict[str, dict[str, str]],
+    ) -> None:
+        """다시 읽은 두 지정 맵을 상태와 저장 기준, 분류 세션에 반영하고 표 캐시를 비움
+
+        - 다시 읽은 맵 적용은 비동기라 완료 이벤트의 캐시 비우기보다 늦을 수 있으므로 적용 뒤 한 번 더 비움
+        """
+        self._persistence.adopt_manual_target_maps(targets, algorithms)
         self.attach_manual_targets()
+        if self.planned_commands_changed is not None:
+            self.planned_commands_changed()
 
     def apply_manual_targets(self, filenames: list[str], value: str | None) -> None:
         """선택 영상의 출력 해상도 직접 지정을 세션에 설정하고 상태에 반영해 저장"""
@@ -342,10 +341,10 @@ class SessionCoordinator:
         algorithms = self.classifier.scale_algorithm_store
         if latest != self.state.ui.manual_target_tiers:
             self.state.ui.manual_target_tiers = latest
-            self._save_manual_targets_if_changed()
+            self._persistence.save_manual_targets_if_changed()
         if algorithms != self.state.ui.scale_algorithms:
             self.state.ui.scale_algorithms = algorithms
-            self._save_scale_algorithms_if_changed()
+            self._persistence.save_scale_algorithms_if_changed()
 
     def external_scan_inputs(self) -> DirScanInputs | None:
         """외부 변경 점검 입력 복사본, 분류 세션이나 캐시가 없으면 None"""
@@ -388,33 +387,8 @@ class SessionCoordinator:
             theme_mgr.set_mode(self.state.ui.theme_mode)
 
     def persist(self, *, root_dir: str | None = None) -> None:
-        """동기화 중이 아닐 때 통합 설정 상태를 안전하게 디스크에 저장"""
-        if self.is_syncing:
-            return
-        if self._filter_persist_timer is not None:
-            self._filter_persist_timer.stop()
-        try:
-            save_app_state(self.state, root_dir=root_dir)
-        except Exception:
-            logging.getLogger(__name__).warning("통합 설정 파일 저장 실패", exc_info=True)
-        self._save_manual_targets_if_changed()
-        self._save_scale_algorithms_if_changed()
-
-    def _save_manual_targets_if_changed(self) -> None:
-        """출력 해상도 직접 지정 맵이 마지막 저장과 다를 때만 전용 DB 테이블에 기록"""
-        current = copy_manual_targets(self.state.ui.manual_target_tiers)
-        if current == self._saved_manual_targets:
-            return
-        save_manual_target_store(current)
-        self._saved_manual_targets = current
-
-    def _save_scale_algorithms_if_changed(self) -> None:
-        """크기 조절 방식 지정 맵이 마지막 저장과 다를 때만 전용 DB 테이블에 기록"""
-        current = copy_manual_targets(self.state.ui.scale_algorithms)
-        if current == self._saved_scale_algorithms:
-            return
-        save_scale_algorithm_store(current)
-        self._saved_scale_algorithms = current
+        """다른 컨트롤러가 함께 쓰는 설정 저장 진입점"""
+        self._persistence.persist(root_dir=root_dir)
 
     def refresh_recent_menu(
         self, menu: "MainMenuController", current_path: str
@@ -453,7 +427,7 @@ class SessionCoordinator:
         apply_proxy_cb: object = None,
     ) -> None:
         """현재 AppState 전체를 상단, 필터, 테이블, 메뉴 위젯에 일괄 반영"""
-        self.is_syncing = True
+        self._persistence.is_syncing = True
         try:
             ui = self.state.ui
             flt = ui.filters
@@ -473,7 +447,7 @@ class SessionCoordinator:
             menu.sync_recursive(ui.recursive_scan)
             self.refresh_recent_menu(menu, header_bar.path_edit.text())
         finally:
-            self.is_syncing = False
+            self._persistence.is_syncing = False
 
     def ensure_classifier(
         self,
@@ -653,82 +627,17 @@ class SessionCoordinator:
         return root_changed
 
     def set_view_override(self, active: bool) -> None:
-        """인코딩 임시 보기 동안 표시 관련 저장을 잠그거나 푸는 표시를 바꿈"""
-        self._view_override = bool(active)
+        """다른 컨트롤러가 함께 쓰는 임시 보기 저장 잠금 전환"""
+        self._persistence.set_view_override(active)
 
     @property
     def view_override_active(self) -> bool:
         """임시 보기라 표시 관련 설정 저장을 잠근 상태인지"""
-        return self._view_override
-
-    def sync_filters_to_state(self, filter_bar: "FilterTuningBar") -> None:
-        """현재 검색 필터 입력을 AppState에 반영하고 타이핑마다 디스크 저장하지 않도록 저장을 지연"""
-        if self._view_override:
-            return
-        self.state.ui.filters.search = filter_bar.search_edit.text()
-        self._schedule_persist()
+        return self._persistence.view_override_active
 
     def sync_column_filters(self, proxy_model: "VideoSortFilterProxyModel") -> None:
-        """프록시 모델의 열별 필터 조건을 열 ID 키로 AppState에 반영하고 저장을 지연"""
-        if self._view_override:
-            return
-        self.state.ui.filters.columns = snapshot_column_filters(proxy_model)
-        self._schedule_persist()
-
-    def sync_sort_keys(self, proxy_model: "VideoSortFilterProxyModel") -> None:
-        """프록시 모델의 정렬 우선순위를 (열 ID, 오름차순 여부) 목록으로 AppState에 반영"""
-        if self._view_override:
-            return
-        self.state.ui.filters.sort_keys = snapshot_sort_keys(proxy_model)
-        self._schedule_persist()
-
-    def restore_table_state(
-        self,
-        proxy_model: "VideoSortFilterProxyModel",
-        table_view: "VideoTableView",
-    ) -> None:
-        """저장된 열 필터와 정렬 우선순위를 프록시에 다시 적용, 복원 중 바뀌는 상태를 피하려고 저장값을 먼저 복사
-
-        - 사라진 선택 값을 버린 열은 저장 상태도 같은 내용으로 고쳐 다음 실행에서 같은 안내가 반복되지 않게 함
-        """
-        filters_state = self.state.ui.filters
-        columns = dict(filters_state.columns)
-        sort_keys = list(filters_state.sort_keys)
-        changes = apply_saved_filters(proxy_model, columns)
-        if changes:
-            remaining = dict(columns)
-            for key, snapshot in changes.items():
-                if snapshot is None:
-                    remaining.pop(key, None)
-                else:
-                    remaining[key] = snapshot
-            filters_state.columns = remaining
-            self._schedule_persist()
-        apply_saved_sort(proxy_model, table_view.filter_header, sort_keys)
-
-    def set_preview_audio(self, volume_percent: int, muted: bool) -> None:
-        """미리 보기 창의 음량과 음소거 상태를 AppState에 반영하고 슬라이더 드래그마다 저장하지 않도록 지연"""
-        self.state.ui.preview_volume = volume_percent
-        self.state.ui.preview_muted = muted
-        self._schedule_persist()
-
-    def set_preview_playback_rate(self, rate: float) -> None:
-        """미리 보기 창의 배속을 AppState에 반영하고 지연 저장 예약"""
-        self.state.ui.preview_playback_rate = rate
-        self._schedule_persist()
-
-    def schedule_preview_persist(self) -> None:
-        """미리 보기 설정이 UI 상태에 바로 쓰인 뒤 슬라이더, 끌기 같은 연속 변경마다 저장하지 않도록 지연 저장 예약"""
-        self._schedule_persist()
-
-    def _schedule_persist(self) -> None:
-        if self._filter_persist_timer is None:
-            timer = QTimer()
-            timer.setSingleShot(True)
-            timer.setInterval(FILTER_PERSIST_DEBOUNCE_MS)
-            timer.timeout.connect(self.persist)
-            self._filter_persist_timer = timer
-        self._filter_persist_timer.start()
+        """다른 컨트롤러가 함께 쓰는 열 필터 저장 예약"""
+        self._persistence.sync_column_filters(proxy_model)
 
     def apply_exception_editor_result(
         self,
@@ -763,93 +672,8 @@ class SessionCoordinator:
         self.refresh_recent_menu(menu, current_path)
 
     def clear_saved_selections(self) -> None:
-        """저장 DB의 표 선택을 지운 뒤 세션이 기억한 선택 기준도 비움
-
-        - 기준이 남으면 같은 선택을 다시 바꿨다고 보고 지운 값을 되살리므로 함께 비움
-        """
-        self._saved_selections_by_root.clear()
-        self.cancel_selection_persist()
-
-    def restore_pending_selection(self, root_dir: str, table_view: "VideoTableView") -> None:
-        """저장 DB에 남아 있는 작업 폴더의 선택 파일명을 다음 표 로드 시 복원하도록 예약"""
-        if not root_dir:
-            return
-        root_key = normalize_root_key(root_dir)
-        saved = frozenset(load_table_selection(root_key))
-        self._saved_selections_by_root[root_key] = saved
-        if saved:
-            table_view.request_selection_restore(saved)
-
-    def schedule_selection_persist(
-        self, report: SummaryReport | None, table_view: "VideoTableView"
-    ) -> None:
-        """표 선택 변경을 디바운스해 작업 폴더별 선택 DB 테이블에 저장 예약"""
-        # - 임시 보기의 선택은 화면에만 두고 복원 때 평소 선택으로 되돌리므로 저장하지 않음
-        if self._view_override or report is None or not report.root_dir:
-            return
-        root_key = normalize_root_key(report.root_dir)
-        names = frozenset(table_view.get_selected_filenames())
-        if self._saved_selections_by_root.get(root_key) == names:
-            self._pending_selection_save = None
-            if self._selection_persist_timer is not None:
-                self._selection_persist_timer.stop()
-            return
-        self._pending_selection_save = (root_key, names)
-        if self._selection_persist_timer is None:
-            timer = QTimer()
-            timer.setSingleShot(True)
-            timer.setInterval(FILTER_PERSIST_DEBOUNCE_MS)
-            timer.timeout.connect(self.flush_pending_selection)
-            self._selection_persist_timer = timer
-        self._selection_persist_timer.start()
-
-    def flush_pending_selection(self) -> None:
-        """예약된 선택 목록 저장을 즉시 DB에 기록"""
-        if self._selection_persist_timer is not None:
-            self._selection_persist_timer.stop()
-        pending, self._pending_selection_save = self._pending_selection_save, None
-        if pending is None:
-            return
-        root_key, names = pending
-        self._write_selection_if_changed(root_key, names)
-
-    def cancel_selection_persist(self) -> None:
-        """뷰 초기화 중 빈 선택이 DB를 덮어쓰지 않도록 대기 중인 선택 저장을 취소"""
-        self._pending_selection_save = None
-        if self._selection_persist_timer is not None:
-            self._selection_persist_timer.stop()
-
-    def save_current_selection(
-        self, report: SummaryReport | None, table_view: "VideoTableView"
-    ) -> None:
-        """현재 로드된 리포트가 있을 때 해당 작업 폴더의 선택 파일명을 DB에 즉시 기록
-
-        - 임시 보기의 선택은 화면에만 두므로 저장하지 않고, 대기 중인 평소 선택 저장도 그대로 둠
-        """
-        if self._view_override:
-            return
-        self.cancel_selection_persist()
-        if report is None or not report.root_dir:
-            return
-        self._write_selection_if_changed(
-            normalize_root_key(report.root_dir), frozenset(table_view.get_selected_filenames())
-        )
-
-    def _write_selection_if_changed(self, root_key: str, names: frozenset[str]) -> None:
-        if not root_key or self._saved_selections_by_root.get(root_key) == names:
-            return
-        save_table_selection(root_key, names)
-        self._saved_selections_by_root[root_key] = names
-
-    def save_window_layout(
-        self,
-        window: QMainWindow,
-        table_view: "VideoTableView",
-        *,
-        report: SummaryReport | None = None,
-    ) -> None:
-        """현재 창 지오메트리와 테이블 헤더 상태를 직렬화하여 저장"""
-        save_window_state(self, window, table_view, report=report)
+        """다른 컨트롤러가 함께 쓰는 선택 저장 기준 초기화"""
+        self._persistence.clear_saved_selections()
 
 
 def update_filter_exceptions(

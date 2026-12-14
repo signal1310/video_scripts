@@ -251,7 +251,7 @@ class FolderSwitchSelectionTests(GuiWindowTestCase):
 
         mw.apply_report(report_b)  # type: ignore[arg-type]
         mw.table_view.select_filenames({"b1.mp4"})
-        mw._session.flush_pending_selection()
+        mw._session.persistence.flush_pending_selection()
         self.assertEqual(load_table_selection(normalize_root_key(dir_b)), {"b1.mp4"})
 
         mw.set_working_directory(dir_a)

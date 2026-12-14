@@ -681,7 +681,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
             patch.object(mw.menu, "update_selection_state", side_effect=record("menu.selection")),
             patch.object(mw.footer_bar, "set_summary_spec", side_effect=record("footer.summary")),
             patch.object(
-                mw._session,
+                mw._session.persistence,
                 "schedule_selection_persist",
                 side_effect=record("session.persist"),
             ),

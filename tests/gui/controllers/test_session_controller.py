@@ -21,7 +21,7 @@ from src.core.messages import ColumnId
 from src.core.models import SummaryReport
 from src.core.settings.app_state import AppState, load_app_state, save_app_state
 from src.core.settings.ui_state import ColumnFilterSnapshot
-from src.gui.controllers import session_controller as session_module
+from src.gui.controllers import session_persistence as persistence_module
 from src.gui.controllers.report_evaluator import ReportEvaluator
 from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.controllers.session_reevaluation import CachedReevaluation
@@ -45,7 +45,7 @@ from tests._gui_helpers import isolate_app_state
 _APP = QApplication.instance() or QApplication([])
 _STALE_ACTION_VALUE: str = "품질 23.9 인코딩"
 _LOGGER_NAME: str = "src.gui.table.table_state_sync"
-_TIMER_TARGET: str = "src.gui.controllers.session_controller.QTimer"
+_TIMER_TARGET: str = "src.gui.controllers.session_persistence.QTimer"
 
 
 def _visible(proxy: VideoSortFilterProxyModel) -> list[str]:
@@ -195,7 +195,7 @@ class RestoreTableStateTests(_StorageTestCase):
             {"action": ColumnFilterSnapshot(selected_values=(_STALE_ACTION_VALUE,))}
         )
         with _recording_timers() as timers, self.assertLogs(_LOGGER_NAME, level="INFO"):
-            coordinator.restore_table_state(self._proxy(), self._table_view())
+            coordinator.persistence.restore_table_state(self._proxy(), self._table_view())
         self.assertEqual(coordinator.state.ui.filters.columns, {})
         timer = _only_timer(timers)
         self.assertEqual(timer.stop_count, 0)
@@ -212,14 +212,14 @@ class RestoreTableStateTests(_StorageTestCase):
             }
         )
         with _recording_timers() as timers, self.assertLogs(_LOGGER_NAME, level="INFO"):
-            coordinator.restore_table_state(self._proxy(), self._table_view())
+            coordinator.persistence.restore_table_state(self._proxy(), self._table_view())
         _only_timer(timers).fire()
         saved = coordinator.state.ui.filters.columns
         self.assertEqual(
             saved, {"action": ColumnFilterSnapshot(selected_values=(make_eval().action_label,))}
         )
         with _recording_timers() as timers, self.assertNoLogs(_LOGGER_NAME, level="INFO"):
-            coordinator.restore_table_state(self._proxy(), self._table_view())
+            coordinator.persistence.restore_table_state(self._proxy(), self._table_view())
         self.assertEqual(timers.created, [])
         self.assertEqual(coordinator.state.ui.filters.columns, saved)
         self.assertEqual(load_app_state().ui.filters.columns, saved)
@@ -231,7 +231,7 @@ class RestoreTableStateTests(_StorageTestCase):
             {"action": ColumnFilterSnapshot(selected_values=(live,))}
         )
         with _recording_timers() as timers, self.assertNoLogs(_LOGGER_NAME, level="INFO"):
-            coordinator.restore_table_state(self._proxy(), self._table_view())
+            coordinator.persistence.restore_table_state(self._proxy(), self._table_view())
         self.assertEqual(timers.created, [])
         self.assertEqual(
             coordinator.state.ui.filters.columns,
@@ -257,7 +257,7 @@ class RestoreTableStateTests(_StorageTestCase):
         )
         proxy = self._proxy({"a.mp4": result})
         with _recording_timers() as timers, self.assertLogs(_LOGGER_NAME, level="INFO"):
-            coordinator.restore_table_state(proxy, self._table_view())
+            coordinator.persistence.restore_table_state(proxy, self._table_view())
         self.assertEqual(coordinator.state.ui.filters.columns, {})
         self.assertIsNone(proxy.get_column_filter(VideoTableModel.COL_ACTIVE_FRAME))
         self.assertEqual(_visible(proxy), ["a.mp4"])
@@ -273,7 +273,7 @@ class RestoreTableStateTests(_StorageTestCase):
         )
         proxy = self._proxy()
         with _recording_timers() as timers:
-            coordinator.restore_table_state(proxy, self._table_view())
+            coordinator.persistence.restore_table_state(proxy, self._table_view())
         self.assertEqual(proxy.sort_stack, [(VideoTableModel.COL_BITRATE, Qt.SortOrder.DescendingOrder)])
         self.assertEqual(coordinator.state.ui.filters.sort_keys, sort_keys)
         self.assertEqual(timers.created, [])
@@ -402,7 +402,7 @@ class PreviewPersistTests(_StorageTestCase):
         coordinator.state.ui.preview_muted = True
         config_path = os.path.join(self.root, "data", "config.json")
         with _recording_timers() as timers:
-            coordinator.schedule_preview_persist()
+            coordinator.persistence.schedule_preview_persist()
             self.assertFalse(os.path.exists(config_path))
             timer = _only_timer(timers)
             timer.fire()
@@ -423,7 +423,7 @@ class ManualTargetAndSelectionResetTests(_StorageTestCase):
         classifier = mock.Mock()
         coordinator.classifier = cast("ClassifierSession", classifier)
         with mock.patch.object(
-            session_module, "save_manual_target_store", wraps=save_manual_target_store
+            persistence_module, "save_manual_target_store", wraps=save_manual_target_store
         ) as writer:
             coordinator.reload_manual_targets()
             self.assertEqual(coordinator.state.ui.manual_target_tiers, {})
@@ -446,15 +446,15 @@ class ManualTargetAndSelectionResetTests(_StorageTestCase):
         save_table_selection(normalize_root_key(first), {"a.mp4"})
         save_table_selection(normalize_root_key(second), {"b.mp4"})
         coordinator = self._coordinator()
-        coordinator.restore_pending_selection(first, mock.Mock())
+        coordinator.persistence.restore_pending_selection(first, mock.Mock())
         with _recording_timers() as timers:
-            coordinator.schedule_selection_persist(_report(first), _view_selection({"other.mp4"}))
+            coordinator.persistence.schedule_selection_persist(_report(first), _view_selection({"other.mp4"}))
             self.assertEqual(len(timers.created), 1)
             coordinator.clear_saved_selections()
             with mock.patch.object(
-                session_module, "save_table_selection", wraps=save_table_selection
+                persistence_module, "save_table_selection", wraps=save_table_selection
             ) as writer:
-                coordinator.flush_pending_selection()
+                coordinator.persistence.flush_pending_selection()
             writer.assert_not_called()
         self.assertEqual(load_table_selection(normalize_root_key(first)), {"a.mp4"})
         self.assertEqual(load_table_selection(normalize_root_key(second)), {"b.mp4"})
@@ -487,12 +487,12 @@ class ScaleAlgorithmDesignationTests(_StorageTestCase):
         )
         with (
             mock.patch.object(
-                session_module, "save_manual_target_store", wraps=save_manual_target_store
+                persistence_module, "save_manual_target_store", wraps=save_manual_target_store
             ) as manual_writer,
             mock.patch.object(
-                session_module, "save_scale_algorithm_store", wraps=save_scale_algorithm_store
+                persistence_module, "save_scale_algorithm_store", wraps=save_scale_algorithm_store
             ) as scale_writer,
-            mock.patch.object(session_module, "save_app_state", wraps=save_app_state) as state_writer,
+            mock.patch.object(persistence_module, "save_app_state", wraps=save_app_state) as state_writer,
         ):
             coordinator.apply_scale_algorithm(["a.mp4"], "lanczos")
         self.assertEqual(coordinator.state.ui.scale_algorithms, {root_key: {"a.mp4": "lanczos"}})
@@ -519,12 +519,12 @@ class ScaleAlgorithmDesignationTests(_StorageTestCase):
         coordinator = self._coordinator()
         with (
             mock.patch.object(
-                session_module, "save_manual_target_store", wraps=save_manual_target_store
+                persistence_module, "save_manual_target_store", wraps=save_manual_target_store
             ) as manual_writer,
             mock.patch.object(
-                session_module, "save_scale_algorithm_store", wraps=save_scale_algorithm_store
+                persistence_module, "save_scale_algorithm_store", wraps=save_scale_algorithm_store
             ) as scale_writer,
-            mock.patch.object(session_module, "save_app_state", wraps=save_app_state) as state_writer,
+            mock.patch.object(persistence_module, "save_app_state", wraps=save_app_state) as state_writer,
         ):
             coordinator.apply_scale_algorithm(["a.mp4"], "lanczos")
             coordinator.clear_scale_algorithms()
@@ -794,9 +794,9 @@ class ViewOverrideTests(_StorageTestCase):
         self.assertTrue(coordinator.view_override_active)
 
         with _recording_timers() as timers:
-            coordinator.sync_filters_to_state(bar)
-            coordinator.sync_sort_keys(proxy)
-            coordinator.sync_column_filters(proxy)
+            coordinator.persistence.sync_filters_to_state(bar)
+            coordinator.persistence.sync_sort_keys(proxy)
+            coordinator.persistence.sync_column_filters(proxy)
             self.assertEqual(timers.created, [])
 
         self.assertEqual(coordinator.state.ui.filters.search, "")
@@ -805,7 +805,7 @@ class ViewOverrideTests(_StorageTestCase):
 
         coordinator.set_view_override(False)
         with _recording_timers() as timers:
-            coordinator.sync_filters_to_state(bar)
+            coordinator.persistence.sync_filters_to_state(bar)
             self.assertEqual(coordinator.state.ui.filters.search, "a")
             _only_timer(timers).fire()
         self.assertEqual(load_app_state().ui.filters.search, "a")
@@ -816,8 +816,8 @@ class ViewOverrideTests(_StorageTestCase):
         coordinator = self._coordinator()
         coordinator.set_view_override(True)
         with _recording_timers() as timers:
-            coordinator.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
-            coordinator.flush_pending_selection()
+            coordinator.persistence.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
+            coordinator.persistence.flush_pending_selection()
             self.assertEqual(timers.created, [])
         self.assertEqual(load_table_selection(normalize_root_key(first)), set())
 
@@ -827,11 +827,11 @@ class ViewOverrideTests(_StorageTestCase):
         root_key = normalize_root_key(first)
         coordinator = self._coordinator()
         with _recording_timers() as timers:
-            coordinator.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
+            coordinator.persistence.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
             timer = _only_timer(timers)
             coordinator.set_view_override(True)
 
-            coordinator.save_current_selection(_report(first), _view_selection({"b.mp4"}))
+            coordinator.persistence.save_current_selection(_report(first), _view_selection({"b.mp4"}))
 
             self.assertEqual(load_table_selection(root_key), set())
             self.assertEqual(timer.stop_count, 0)
@@ -855,15 +855,15 @@ class SelectionPersistTests(_StorageTestCase):
         coordinator = self._coordinator()
 
         with _recording_timers() as timers:
-            coordinator.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
-            coordinator.schedule_selection_persist(_report(first), _view_selection({"c.mp4"}))
+            coordinator.persistence.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
+            coordinator.persistence.schedule_selection_persist(_report(first), _view_selection({"c.mp4"}))
             timer = _only_timer(timers)
             self.assertEqual(timer.start_count, 2)
             with mock.patch.object(
-                session_module, "save_table_selection", wraps=save_table_selection
+                persistence_module, "save_table_selection", wraps=save_table_selection
             ) as writer:
-                coordinator.flush_pending_selection()
-                coordinator.flush_pending_selection()
+                coordinator.persistence.flush_pending_selection()
+                coordinator.persistence.flush_pending_selection()
             self.assertEqual(writer.call_count, 1)
             self.assertEqual(writer.call_args.args[0], first_key)
             self.assertEqual(writer.call_args.args[1], frozenset({"c.mp4"}))
@@ -877,7 +877,7 @@ class SelectionPersistTests(_StorageTestCase):
         first_key = normalize_root_key(first)
         coordinator = self._coordinator()
         with _recording_timers() as timers:
-            coordinator.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
+            coordinator.persistence.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
             _only_timer(timers).fire()
         self.assertEqual(load_table_selection(first_key), {"a.mp4"})
 
@@ -887,14 +887,14 @@ class SelectionPersistTests(_StorageTestCase):
         first_key = normalize_root_key(first)
         save_table_selection(first_key, {"a.mp4"})
         coordinator = self._coordinator()
-        coordinator.restore_pending_selection(first, mock.Mock())
+        coordinator.persistence.restore_pending_selection(first, mock.Mock())
         with _recording_timers() as timers:
-            coordinator.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
+            coordinator.persistence.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
             self.assertEqual(timers.created, [])
             with mock.patch.object(
-                session_module, "save_table_selection", wraps=save_table_selection
+                persistence_module, "save_table_selection", wraps=save_table_selection
             ) as writer:
-                coordinator.flush_pending_selection()
+                coordinator.persistence.flush_pending_selection()
             writer.assert_not_called()
         self.assertEqual(load_table_selection(first_key), {"a.mp4"})
 
@@ -908,7 +908,7 @@ class SelectionPersistTests(_StorageTestCase):
         save_table_selection(second_key, {"b.mp4"})
         coordinator = self._coordinator()
         with _recording_timers() as timers:
-            coordinator.schedule_selection_persist(_report(first), _view_selection(set()))
+            coordinator.persistence.schedule_selection_persist(_report(first), _view_selection(set()))
             _only_timer(timers).fire()
         self.assertEqual(load_table_selection(first_key), set())
         self.assertEqual(load_table_selection(second_key), {"b.mp4"})
@@ -920,14 +920,14 @@ class SelectionPersistTests(_StorageTestCase):
         save_table_selection(first_key, {"a.mp4"})
         coordinator = self._coordinator()
         with _recording_timers() as timers:
-            coordinator.schedule_selection_persist(_report(first), _view_selection({"x.mp4"}))
+            coordinator.persistence.schedule_selection_persist(_report(first), _view_selection({"x.mp4"}))
             timer = _only_timer(timers)
-            coordinator.cancel_selection_persist()
+            coordinator.persistence.cancel_selection_persist()
             self.assertEqual(timer.stop_count, 1)
             with mock.patch.object(
-                session_module, "save_table_selection", wraps=save_table_selection
+                persistence_module, "save_table_selection", wraps=save_table_selection
             ) as writer:
-                coordinator.flush_pending_selection()
+                coordinator.persistence.flush_pending_selection()
             writer.assert_not_called()
         self.assertEqual(load_table_selection(first_key), {"a.mp4"})
 
@@ -938,10 +938,10 @@ class SelectionPersistTests(_StorageTestCase):
         first_key = normalize_root_key(first)
         coordinator = self._coordinator()
         with _recording_timers() as timers:
-            coordinator.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
+            coordinator.persistence.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
             timer = _only_timer(timers)
             coordinator.set_view_override(True)
-            coordinator.save_current_selection(_report(first), _view_selection({"b.mp4"}))
+            coordinator.persistence.save_current_selection(_report(first), _view_selection({"b.mp4"}))
             self.assertEqual(load_table_selection(first_key), set())
             coordinator.set_view_override(False)
             timer.fire()
@@ -951,8 +951,8 @@ class SelectionPersistTests(_StorageTestCase):
         """리포트가 없으면 선택 저장을 예약하지 않고 flush도 쓰지 않는지 검증"""
         coordinator = self._coordinator()
         with _recording_timers() as timers:
-            coordinator.schedule_selection_persist(None, _view_selection({"a.mp4"}))
-            coordinator.flush_pending_selection()
+            coordinator.persistence.schedule_selection_persist(None, _view_selection({"a.mp4"}))
+            coordinator.persistence.flush_pending_selection()
             self.assertEqual(timers.created, [])
 
     def test_normal_view_saves_immediately_and_cancels_the_pending_value(self) -> None:
@@ -961,12 +961,12 @@ class SelectionPersistTests(_StorageTestCase):
         first_key = normalize_root_key(first)
         coordinator = self._coordinator()
         with _recording_timers() as timers:
-            coordinator.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
+            coordinator.persistence.schedule_selection_persist(_report(first), _view_selection({"a.mp4"}))
             timer = _only_timer(timers)
             with mock.patch.object(
-                session_module, "save_table_selection", wraps=save_table_selection
+                persistence_module, "save_table_selection", wraps=save_table_selection
             ) as writer:
-                coordinator.save_current_selection(_report(first), _view_selection({"b.mp4"}))
+                coordinator.persistence.save_current_selection(_report(first), _view_selection({"b.mp4"}))
                 timer.fire()
             self.assertEqual(writer.call_count, 1)
         self.assertEqual(load_table_selection(first_key), {"b.mp4"})
@@ -1021,7 +1021,7 @@ class RecordPreservationTests(_StorageTestCase):
 
         coordinator.apply_manual_targets(["same.mp4", "a_only.mp4"], None)
         coordinator.clear_scale_algorithms()
-        coordinator.save_current_selection(
+        coordinator.persistence.save_current_selection(
             _report(first, ["same.mp4", "a_only.mp4"]), _view_selection(set())
         )
 
@@ -1032,10 +1032,10 @@ class RecordPreservationTests(_StorageTestCase):
 
         with (
             mock.patch.object(
-                session_module, "save_manual_target_store", wraps=save_manual_target_store
+                persistence_module, "save_manual_target_store", wraps=save_manual_target_store
             ) as manual_writer,
             mock.patch.object(
-                session_module, "save_scale_algorithm_store", wraps=save_scale_algorithm_store
+                persistence_module, "save_scale_algorithm_store", wraps=save_scale_algorithm_store
             ) as scale_writer,
         ):
             coordinator.reload_manual_targets()
@@ -1063,7 +1063,7 @@ class RecordPreservationTests(_StorageTestCase):
 
         with (
             mock.patch.object(
-                session_module, "save_app_state", side_effect=OSError("디스크 가득 참")
+                persistence_module, "save_app_state", side_effect=OSError("디스크 가득 참")
             ),
             self.assertLogs("src.gui.controllers.session_controller", level="WARNING") as logs,
         ):
@@ -1077,7 +1077,7 @@ class RecordPreservationTests(_StorageTestCase):
         coordinator = self._coordinator()
         coordinator.state.ui.preview_volume = 10
         with _recording_timers() as timers:
-            coordinator.schedule_preview_persist()
+            coordinator.persistence.schedule_preview_persist()
             timer = _only_timer(timers)
             fresh = AppState()
             fresh.ui.preview_volume = 42

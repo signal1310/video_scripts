@@ -30,6 +30,7 @@ from src.gui.controllers.frame_compare_controller import FrameCompareController
 from src.gui.controllers.report_evaluator import ReportEvaluator
 from src.gui.controllers.restore_flow import RestoreFlow
 from src.gui.controllers.session_controller import SessionCoordinator
+from src.gui.controllers.session_persistence import SessionPersistence
 from src.gui.controllers.session_reevaluation import CachedReevaluation
 from src.gui.controllers.shortcuts_controller import ShortcutsController
 from src.gui.controllers.task_runner import TaskRunner
@@ -215,7 +216,7 @@ class MainWindowActionTests(GuiTestCase):
 
     def test_preview_settings_change_schedules_a_delayed_save(self) -> None:
         """미리 보기 설정 변경이 지연 저장으로 예약되는지 검증"""
-        with mock.patch.object(self.window._session, "schedule_preview_persist") as schedule:
+        with mock.patch.object(self.window._session.persistence, "schedule_preview_persist") as schedule:
             self.window._on_preview_settings_changed()
         schedule.assert_called_once()
 
@@ -568,7 +569,7 @@ class MainWindowLifecycleTraceTests(GuiTestCase):
 
     def _spy_shutdown(self, stack: ExitStack, window: MainWindow, events: list[str]) -> None:
         for cls, name, label in (
-            (SessionCoordinator, "save_window_layout", "session.save_window_layout"),
+            (SessionPersistence, "save_window_state", "session.save_window_layout"),
             (ExternalResyncCoordinator, "reset", "external_resync.reset"),
             (RestoreFlow, "cancel", "restore.cancel"),
             (TaskRunner, "shutdown", "tasks.shutdown"),
@@ -622,7 +623,7 @@ class MainWindowLifecycleTraceTests(GuiTestCase):
             )
             self._spy_class_method(
                 stack,
-                SessionCoordinator,
+                SessionPersistence,
                 "restore_pending_selection",
                 events,
                 "session.restore_pending_selection",

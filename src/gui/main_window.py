@@ -110,6 +110,7 @@ class MainWindow(QMainWindow):
         self._pre_reset_state: UndoableSnapshot | None = None
         self._worker: ClassifierWorker | None = None
         self._session = SessionCoordinator(classifier, initial_dir)
+        self._persistence = self._session.persistence
         self._session.apply_initial_theme(self._theme_mgr, has_external_classifier=(classifier is not None))
 
         self._bindings = WindowBindings(self, self._theme_mgr, self._on_theme_changed)
@@ -213,7 +214,7 @@ class MainWindow(QMainWindow):
             self.table_model,
             refresh_summary=self._refresh_filter_summary,
             on_column_filters_changed=self._on_column_filters_updated,
-            sync_sort_keys=lambda: self._session.sync_sort_keys(self.proxy_model),
+            sync_sort_keys=lambda: self._persistence.sync_sort_keys(self.proxy_model),
         )
 
         self._preview = PreviewController(
@@ -313,7 +314,7 @@ class MainWindow(QMainWindow):
                 sync_preset=lambda: self.table_display.sync_preset(),
             ),
             initial_shortcuts=self._app_state.ui.shortcuts,
-            view_override_active=lambda: self._session.view_override_active,
+            view_override_active=lambda: self._persistence.view_override_active,
         )
         restore_window_ui_state(self, self._app_state.ui.layout, self.table_view)
         self.table_display = attach_table_display(
@@ -325,7 +326,7 @@ class MainWindow(QMainWindow):
             self.frame_analysis.set_manual_active_frame,
             self.frame_analysis.toggle_crop_exclusion,
         )
-        self._session.restore_pending_selection(self._current_root_dir(), self.table_view)
+        self._persistence.restore_pending_selection(self._current_root_dir(), self.table_view)
         self._sync_widgets_from_session()
         self._bindings.configure_shutdown(
             lambda: WindowShutdownSteps(
@@ -424,7 +425,7 @@ class MainWindow(QMainWindow):
             self._theme_mgr.mode,
             apply_proxy_cb=self._apply_proxy_filters_from_ui,
         )
-        self._session.restore_table_state(self.proxy_model, self.table_view)
+        self._persistence.restore_table_state(self.proxy_model, self.table_view)
         self.table_view.set_empty_analyze_mode(self._app_state.ui.analyze_mode)
 
     def _focus_search(self) -> None:
@@ -441,17 +442,17 @@ class MainWindow(QMainWindow):
 
     def _on_preview_audio_changed(self, volume_percent: int, muted: bool) -> None:
         """미리 보기 창의 음량과 음소거 변경을 세션 저장값과 열린 설정 대화상자 사본에 함께 반영"""
-        self._session.set_preview_audio(volume_percent, muted)
+        self._persistence.set_preview_audio(volume_percent, muted)
         self.dialogs.sync_preview_settings(self._session.state.ui)
 
     def _on_preview_rate_changed(self, rate: float) -> None:
         """미리 보기 창의 배속 변경을 세션 저장값과 열린 설정 대화상자 사본에 함께 반영"""
-        self._session.set_preview_playback_rate(rate)
+        self._persistence.set_preview_playback_rate(rate)
         self.dialogs.sync_preview_settings(self._session.state.ui)
 
     def _on_preview_settings_changed(self) -> None:
         """미리 보기 설정 변경을 지연 저장으로 예약하고 열린 설정 대화상자 사본에 반영"""
-        self._session.schedule_preview_persist()
+        self._persistence.schedule_preview_persist()
         self.dialogs.sync_preview_settings(self._session.state.ui)
 
     def _on_select_recent_dir(self, path: str) -> None:
@@ -594,11 +595,11 @@ class MainWindow(QMainWindow):
             self.proxy_model.active_column_filter_count()
         )
         self._refresh_filter_summary()
-        self._session.sync_column_filters(self.proxy_model)
+        self._persistence.sync_column_filters(self.proxy_model)
 
     def _on_filter_changed(self) -> None:
         self._apply_proxy_filters_from_ui()
-        self._session.sync_filters_to_state(self.filter_bar)
+        self._persistence.sync_filters_to_state(self.filter_bar)
 
     def _on_reset_filters(self) -> None:
         self.filter_bar.search_edit.clear()
@@ -611,7 +612,7 @@ class MainWindow(QMainWindow):
     def _on_selection_changed(self, count: int) -> None:
         self.menu.update_selection_state(count)
         self._update_filter_count_label()
-        self._session.schedule_selection_persist(self._current_report, self.table_view)
+        self._persistence.schedule_selection_persist(self._current_report, self.table_view)
 
     def _update_filter_count_label(self) -> None:
         total = self.table_model.rowCount()
@@ -668,7 +669,7 @@ class MainWindow(QMainWindow):
             self._restore_flow.start()
 
     def _clear_analysis_view(self) -> None:
-        self._session.save_current_selection(self._current_report, self.table_view)
+        self._persistence.save_current_selection(self._current_report, self.table_view)
         self.shortcuts.clear_history()
         self._current_report = None
         self._external_resync.reset()
@@ -678,7 +679,7 @@ class MainWindow(QMainWindow):
         self.table_model.set_data_source([], root_dir=self._current_root_dir())
         self._refresh_filter_summary()
         self.dashboard.reset()
-        self._session.restore_pending_selection(self._current_root_dir(), self.table_view)
+        self._persistence.restore_pending_selection(self._current_root_dir(), self.table_view)
         self._encode.check_resume(self._current_root_dir())
 
     def set_working_directory(self, directory: str) -> None:
@@ -906,7 +907,7 @@ class MainWindow(QMainWindow):
             self.set_working_directory(format_root_dirs(dirs))
 
     def _save_ui_state(self) -> None:
-        self._session.save_window_layout(self, self.table_view, report=self._current_report)
+        self._persistence.save_window_state(self, self.table_view, report=self._current_report)
 
     def closeEvent(self, event: QCloseEvent | None) -> None:
         """창 종료 시 UI 상태 저장 및 워커, 로그 브리지, 보조 창 정리"""

@@ -159,16 +159,16 @@ class BatchViewCoordinatorTests(GuiTestCase):
     def test_temporary_edits_do_not_reach_saved_settings(self) -> None:
         """임시 보기의 검색, 정렬, 열 필터, 프리셋 변경이 저장 상태와 프리셋 배치를 덮지 않는지 검증"""
         self._prepare_ordinary_view()
-        self.window._session.sync_filters_to_state(self.window.filter_bar)
+        self.window._session.persistence.sync_filters_to_state(self.window.filter_bar)
         saved_search = self.window._session.state.ui.filters.search
         saved_columns = dict(self.window._session.state.ui.filters.columns)
         saved_sort = list(self.window._session.state.ui.filters.sort_keys)
         self.coordinator.show(self.book)
 
         self.window.filter_bar.search_edit.setText("b2")
-        self.window._session.sync_filters_to_state(self.window.filter_bar)
-        self.window._session.sync_sort_keys(self.window.proxy_model)
-        self.window._session.sync_column_filters(self.window.proxy_model)
+        self.window._session.persistence.sync_filters_to_state(self.window.filter_bar)
+        self.window._session.persistence.sync_sort_keys(self.window.proxy_model)
+        self.window._session.persistence.sync_column_filters(self.window.proxy_model)
 
         self.assertEqual(self.window._session.state.ui.filters.search, saved_search)
         self.assertEqual(dict(self.window._session.state.ui.filters.columns), saved_columns)

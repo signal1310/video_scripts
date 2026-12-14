@@ -88,7 +88,7 @@ class SaveWindowStateTests(GuiTestCase):
         self.table.setColumnHidden(VideoTableModel.COL_CODEC, True)
         self.table.select_filenames({"a.mp4"})
 
-        self.session.save_window_layout(self.window, self.table, report=_report(self.root))
+        self.session.persistence.save_window_state(self.window, self.table, report=_report(self.root))
 
         state = load_app_state()
         self.assertTrue(state.ui.layout.window_geometry)
@@ -105,7 +105,7 @@ class SaveWindowStateTests(GuiTestCase):
         self.table.select_filenames({"a.mp4"})
         report = _report(self.root)
 
-        self.session.save_window_layout(self.window, self.table, report=report)
+        self.session.persistence.save_window_state(self.window, self.table, report=report)
 
         state = load_app_state()
         self.assertTrue(state.ui.layout.window_geometry)
@@ -122,7 +122,7 @@ class SaveWindowStateTests(GuiTestCase):
         header.layout_edit_started.emit()
         header.moveSection(header.visualIndex(VideoTableModel.COL_REASON), 1)
         header.layout_edit_finished.emit()
-        self.session.save_window_layout(self.window, self.table)
+        self.session.persistence.save_window_state(self.window, self.table)
 
         state = load_app_state()
         saved = decode_column_layouts(state.ui.layout.table_header_state)
@@ -145,7 +145,7 @@ class SaveWindowStateTests(GuiTestCase):
         self.table.table_model.set_data_source([])
         _APP.processEvents()
 
-        self.session.save_window_layout(self.window, self.table)
+        self.session.persistence.save_window_state(self.window, self.table)
 
         state = load_app_state()
         self.assertEqual(state.ui.layout.table_top_filename, "older.mp4")

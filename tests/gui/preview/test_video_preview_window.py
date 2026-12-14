@@ -4,6 +4,7 @@ import os
 import tempfile
 import threading
 import unittest
+from collections.abc import Callable
 from typing import cast
 from unittest import mock
 
@@ -22,6 +23,11 @@ from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.core.settings.ui_state import UiState
 from src.gui.compare.frame_compare_meta import CompareSession
 from src.gui.media_stage import next_stage_background
+from src.gui.preview.preview_bindings import (
+    PlaybackEnvironment,
+    PreviewPolicy,
+    WindowPresentation,
+)
 from src.gui.preview.preview_controller import PreviewPositionMemory
 from src.gui.preview.preview_info_items import PreviewVideoInfo
 from src.gui.preview.preview_keys import is_close_key, remove_key_filter
@@ -33,7 +39,13 @@ from src.gui.styles.qss_preview import build_preview_qss
 from src.gui.theme import ThemeManager
 from src.service.frame_analysis.frame_compare_service import ExtractedFrames
 from tests._factories import make_eval, make_report, make_video
-from tests._gui_helpers import GuiTestCase, activate_and_focus, release_modifier_keys, wait_until
+from tests._gui_helpers import (
+    GuiTestCase,
+    activate_and_focus,
+    release_media_sources,
+    release_modifier_keys,
+    wait_until,
+)
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -49,6 +61,49 @@ def _press(
         release_modifier_keys()
 
 
+def _playback(
+    state: UiState,
+    *,
+    set_audio: Callable[[int, bool], None] | None = None,
+) -> PlaybackEnvironment:
+    """테스트 UI 상태를 읽고 음량 저장 콜백만 바꿀 수 있는 재생 환경"""
+    return PlaybackEnvironment(
+        get_seek_seconds=lambda: state.preview_seek_seconds,
+        get_audio=lambda: (state.preview_volume, state.preview_muted),
+        set_audio=set_audio if set_audio is not None else (lambda _volume, _muted: None),
+        get_shortcuts=lambda: DEFAULT_SHORTCUTS,
+        forward_key=lambda _text: False,
+        get_playback_rate=lambda: state.preview_playback_rate,
+        set_playback_rate=lambda _rate: None,
+    )
+
+
+def _presentation(
+    state: UiState,
+    *,
+    on_always_on_top_changed: Callable[[bool], None] | None = None,
+    get_stage_background: Callable[[], str] | None = None,
+    get_frame_outline: Callable[[], bool] | None = None,
+    cycle_background: Callable[[], str] | None = None,
+) -> WindowPresentation:
+    """테스트 UI 상태를 따르는 창 표시 콜백 묶음"""
+    return WindowPresentation(
+        get_info_state=lambda: state.preview_info,
+        on_info_changed=lambda: None,
+        get_fullscreen=lambda: state.preview_fullscreen,
+        on_fullscreen_changed=lambda _fullscreen: None,
+        get_always_on_top=lambda: state.preview_always_on_top,
+        on_always_on_top_changed=(
+            on_always_on_top_changed
+            if on_always_on_top_changed is not None
+            else (lambda _pinned: None)
+        ),
+        get_stage_background=get_stage_background,
+        get_frame_outline=get_frame_outline,
+        cycle_background=cycle_background,
+    )
+
+
 def _make_window(
     saved: list[tuple[int, bool]] | None = None,
     positions: PreviewPositionMemory | None = None,
@@ -61,19 +116,8 @@ def _make_window(
         saved.append((volume, muted))
 
     return VideoPreviewWindow(
-        lambda: state.preview_seek_seconds,
-        lambda: (state.preview_volume, state.preview_muted),
-        set_audio,
-        lambda: DEFAULT_SHORTCUTS,
-        lambda _text: False,
-        lambda: state.preview_info,
-        lambda: None,
-        lambda: state.preview_playback_rate,
-        lambda _rate: None,
-        lambda: state.preview_fullscreen,
-        lambda _fullscreen: None,
-        lambda: state.preview_always_on_top,
-        lambda _pinned: None,
+        _playback(state, set_audio=set_audio),
+        _presentation(state),
         positions if positions is not None else PreviewPositionMemory(),
     )
 
@@ -243,23 +287,7 @@ class PlaybackSyncTests(GuiTestCase):
         state.preview_volume = 35
         state.preview_muted = True
         state.preview_playback_rate = 2.5
-        window = VideoPreviewWindow(
-            lambda: state.preview_seek_seconds,
-            lambda: (state.preview_volume, state.preview_muted),
-            lambda _volume, _muted: None,
-            lambda: DEFAULT_SHORTCUTS,
-            lambda _text: False,
-            lambda: state.preview_info,
-            lambda: None,
-            lambda: state.preview_playback_rate,
-            lambda _rate: None,
-            lambda: state.preview_fullscreen,
-            lambda _fullscreen: None,
-            lambda: state.preview_always_on_top,
-            lambda _pinned: None,
-            PreviewPositionMemory(),
-
-        )
+        window = VideoPreviewWindow(_playback(state), _presentation(state), PreviewPositionMemory())
         self.addCleanup(window.deleteLater)
         self.addCleanup(window.hide)
         with tempfile.TemporaryDirectory() as root:
@@ -393,23 +421,14 @@ class PreviewStageStyleTests(GuiTestCase):
 
     def _window(self, state: UiState) -> VideoPreviewWindow:
         window = VideoPreviewWindow(
-            lambda: state.preview_seek_seconds,
-            lambda: (state.preview_volume, state.preview_muted),
-            lambda _volume, _muted: None,
-            lambda: DEFAULT_SHORTCUTS,
-            lambda _text: False,
-            lambda: state.preview_info,
-            lambda: None,
-            lambda: state.preview_playback_rate,
-            lambda _rate: None,
-            lambda: state.preview_fullscreen,
-            lambda _fullscreen: None,
-            lambda: state.preview_always_on_top,
-            lambda _pinned: None,
+            _playback(state),
+            _presentation(
+                state,
+                get_stage_background=lambda: state.preview_background,
+                get_frame_outline=lambda: state.preview_frame_outline,
+            ),
             PreviewPositionMemory(),
-            get_stage_background=lambda: state.preview_background,
-            get_frame_outline=lambda: state.preview_frame_outline,
-            get_magnify_filter=lambda: state.compare_magnify_filter,
+            policy=PreviewPolicy(get_magnify_filter=lambda: state.compare_magnify_filter),
         )
         self.addCleanup(window.deleteLater)
         self.addCleanup(window.hide)
@@ -531,23 +550,14 @@ class PreviewStageShortcutTests(GuiTestCase):
             return state.preview_background
 
         window = VideoPreviewWindow(
-            lambda: state.preview_seek_seconds,
-            lambda: (state.preview_volume, state.preview_muted),
-            lambda _volume, _muted: None,
-            lambda: DEFAULT_SHORTCUTS,
-            lambda _text: False,
-            lambda: state.preview_info,
-            lambda: None,
-            lambda: state.preview_playback_rate,
-            lambda _rate: None,
-            lambda: state.preview_fullscreen,
-            lambda _fullscreen: None,
-            lambda: state.preview_always_on_top,
-            lambda _pinned: None,
+            _playback(state),
+            _presentation(
+                state,
+                get_stage_background=lambda: state.preview_background,
+                get_frame_outline=lambda: state.preview_frame_outline,
+                cycle_background=cycle,
+            ),
             PreviewPositionMemory(),
-            get_stage_background=lambda: state.preview_background,
-            get_frame_outline=lambda: state.preview_frame_outline,
-            cycle_background=cycle,
         )
         self.addCleanup(window.deleteLater)
         self.addCleanup(window.hide)
@@ -669,21 +679,9 @@ class PinToggleTests(GuiTestCase):
     def _window(self, on_pinned: list[bool]) -> VideoPreviewWindow:
         state = UiState()
         window = VideoPreviewWindow(
-            lambda: state.preview_seek_seconds,
-            lambda: (state.preview_volume, state.preview_muted),
-            lambda _volume, _muted: None,
-            lambda: DEFAULT_SHORTCUTS,
-            lambda _text: False,
-            lambda: state.preview_info,
-            lambda: None,
-            lambda: state.preview_playback_rate,
-            lambda _rate: None,
-            lambda: state.preview_fullscreen,
-            lambda _fullscreen: None,
-            lambda: state.preview_always_on_top,
-            on_pinned.append,
+            _playback(state),
+            _presentation(state, on_always_on_top_changed=on_pinned.append),
             PreviewPositionMemory(),
-
         )
         self.addCleanup(window.deleteLater)
         self.addCleanup(window.hide)
@@ -739,23 +737,7 @@ class PinToggleTests(GuiTestCase):
         """저장된 핀 값을 읽어 처음부터 전역 최상위 플래그 없이 만들고 핀 버튼 표시를 맞추는지 검증"""
         state = UiState()
         state.preview_always_on_top = False
-        window = VideoPreviewWindow(
-            lambda: state.preview_seek_seconds,
-            lambda: (state.preview_volume, state.preview_muted),
-            lambda _volume, _muted: None,
-            lambda: DEFAULT_SHORTCUTS,
-            lambda _text: False,
-            lambda: state.preview_info,
-            lambda: None,
-            lambda: state.preview_playback_rate,
-            lambda _rate: None,
-            lambda: state.preview_fullscreen,
-            lambda _fullscreen: None,
-            lambda: state.preview_always_on_top,
-            lambda _pinned: None,
-            PreviewPositionMemory(),
-
-        )
+        window = VideoPreviewWindow(_playback(state), _presentation(state), PreviewPositionMemory())
         self.addCleanup(window.deleteLater)
         self.addCleanup(window.hide)
         self.assertFalse(window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
@@ -985,23 +967,7 @@ class PinToggleTests(GuiTestCase):
         """표시 중이던 정보 표시와 토스트가 핀 전환 뒤에도 숨지 않고 남는지 검증"""
         state = UiState()
         state.preview_info.mode = INFO_MODE_SUMMARY
-        window = VideoPreviewWindow(
-            lambda: state.preview_seek_seconds,
-            lambda: (state.preview_volume, state.preview_muted),
-            lambda _volume, _muted: None,
-            lambda: DEFAULT_SHORTCUTS,
-            lambda _text: False,
-            lambda: state.preview_info,
-            lambda: None,
-            lambda: state.preview_playback_rate,
-            lambda _rate: None,
-            lambda: state.preview_fullscreen,
-            lambda _fullscreen: None,
-            lambda: state.preview_always_on_top,
-            lambda _pinned: None,
-            PreviewPositionMemory(),
-
-        )
+        window = VideoPreviewWindow(_playback(state), _presentation(state), PreviewPositionMemory())
         self.addCleanup(window.deleteLater)
         window.show()
         _APP.processEvents()
@@ -1026,23 +992,7 @@ class FullscreenRestoreTests(GuiTestCase):
         """전체화면으로 복원한 직후 전체화면 해제 아이콘과 이름으로 바뀌는지 검증"""
         state = UiState()
         state.preview_fullscreen = True
-        window = VideoPreviewWindow(
-            lambda: state.preview_seek_seconds,
-            lambda: (state.preview_volume, state.preview_muted),
-            lambda _volume, _muted: None,
-            lambda: DEFAULT_SHORTCUTS,
-            lambda _text: False,
-            lambda: state.preview_info,
-            lambda: None,
-            lambda: state.preview_playback_rate,
-            lambda _rate: None,
-            lambda: state.preview_fullscreen,
-            lambda _fullscreen: None,
-            lambda: state.preview_always_on_top,
-            lambda _pinned: None,
-            PreviewPositionMemory(),
-
-        )
+        window = VideoPreviewWindow(_playback(state), _presentation(state), PreviewPositionMemory())
         self.addCleanup(window.deleteLater)
         self.addCleanup(window.hide)
         button = window.findChild(QToolButton, "PreviewFullscreenButton")
@@ -1678,4 +1628,70 @@ class TogglingHideLifecycleTests(GuiTestCase):
         self.assertEqual(self.memory.recall(self.path), 5.0)
         self.assertEqual(self.window.current_path, "")
         self.assertFalse(self.window._key_filter_installed)
+
+
+class CreationContractTests(GuiTestCase):
+    """창 생성 계약: 선택 묶음 생략과 전부 주입의 첫 표시, 실행할 때 다시 읽는 설정"""
+
+    def _policy(self) -> PreviewPolicy:
+        """비교 뷰와 crop 편집의 선택 콜백을 모두 채운 정책"""
+        return PreviewPolicy(
+            get_compare_top_bar_collapsed=lambda: False,
+            on_compare_top_bar_collapsed_changed=lambda _collapsed: None,
+            get_magnify_filter=lambda: "",
+            on_magnify_filter_changed=lambda _filter: None,
+            apply_compare_manual_target=lambda _ev, _frame: True,
+            apply_manual_active_frame=lambda _ev, _frame: None,
+            apply_crop_exclusion=lambda _ev, _excluded: None,
+            crop_enabled_provider=lambda: True,
+        )
+
+    def _make(self, state: UiState, policy: PreviewPolicy | None) -> VideoPreviewWindow:
+        window = VideoPreviewWindow(
+            _playback(state),
+            _presentation(state),
+            PreviewPositionMemory(),
+            policy=policy,
+        )
+        self.addCleanup(window.deleteLater)
+        self.addCleanup(window.hide)
+        self.addCleanup(release_media_sources, window)
+        return window
+
+    def test_omitting_the_optional_policy_shows_the_same_first_frame(self) -> None:
+        """선택 정책을 생략한 창과 전부 주입한 창의 첫 표시가 같은지 검증"""
+        state = UiState()
+        omitted = self._make(state, None)
+        injected = self._make(state, self._policy())
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "clip.mp4")
+            with open(path, "wb") as handle:
+                handle.write(b"not a real video")
+            omitted.show_path(path)
+            injected.show_path(path)
+            _APP.processEvents()
+        self.assertEqual(omitted.windowTitle(), injected.windowTitle())
+        self.assertEqual(omitted.size(), injected.size())
+        self.assertEqual(omitted._controls.audio_state(), injected._controls.audio_state())
+        self.assertAlmostEqual(omitted._player.playbackRate(), injected._player.playbackRate())
+        self.assertEqual(omitted._controls.crop_button.isEnabled(),
+                         injected._controls.crop_button.isEnabled())
+
+    def test_changed_setting_is_used_by_the_next_playback(self) -> None:
+        """사용자가 바꾼 음량과 배속을 다음 재생에서 실행 시점에 다시 읽는지 검증"""
+        state = UiState()
+        window = self._make(state, None)
+        with tempfile.TemporaryDirectory() as root:
+            first = os.path.join(root, "a.mp4")
+            second = os.path.join(root, "b.mp4")
+            for path in (first, second):
+                with open(path, "wb") as handle:
+                    handle.write(b"not a real video")
+            window.show_path(first)
+            state.preview_volume = 35
+            state.preview_muted = True
+            state.preview_playback_rate = 2.5
+            window.show_path(second)
+        self.assertEqual(window._controls.audio_state(), (35, True))
+        self.assertAlmostEqual(window._player.playbackRate(), 2.5)
 

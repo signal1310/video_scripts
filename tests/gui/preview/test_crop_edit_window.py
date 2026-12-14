@@ -18,6 +18,11 @@ from src.gui.preview import preview_keys as preview
 from src.gui.preview.crop_edit import CROP_EDIT_MARGIN_PX
 from src.gui.preview.crop_edit_session import CROP_RESET_TIP
 from src.gui.preview.crop_resize_guard import HTCLIENT, WM_NCHITTEST
+from src.gui.preview.preview_bindings import (
+    PlaybackEnvironment,
+    PreviewPolicy,
+    WindowPresentation,
+)
 from src.gui.preview.preview_controller import PreviewPositionMemory
 from src.gui.preview.preview_info_items import PreviewVideoInfo
 from src.gui.preview.video_preview_window import VideoPreviewWindow
@@ -30,6 +35,31 @@ _APP = QApplication.instance() or QApplication([])
 _DEFAULT_FRAME = ActiveFrame(1920, 800, 0, 140)
 
 
+def _playback(state: UiState) -> PlaybackEnvironment:
+    """테스트 UI 상태를 읽는 재생 환경"""
+    return PlaybackEnvironment(
+        get_seek_seconds=lambda: state.preview_seek_seconds,
+        get_audio=lambda: (state.preview_volume, state.preview_muted),
+        set_audio=lambda _volume, _muted: None,
+        get_shortcuts=lambda: DEFAULT_SHORTCUTS,
+        forward_key=lambda _text: False,
+        get_playback_rate=lambda: state.preview_playback_rate,
+        set_playback_rate=lambda _rate: None,
+    )
+
+
+def _presentation(state: UiState) -> WindowPresentation:
+    """테스트 UI 상태를 따르는 창 표시 콜백 묶음"""
+    return WindowPresentation(
+        get_info_state=lambda: state.preview_info,
+        on_info_changed=lambda: None,
+        get_fullscreen=lambda: state.preview_fullscreen,
+        on_fullscreen_changed=lambda _fullscreen: None,
+        get_always_on_top=lambda: state.preview_always_on_top,
+        on_always_on_top_changed=lambda _pinned: None,
+    )
+
+
 def _window(
     on_manual: list[tuple[VideoEvaluation, ActiveFrame | None]] | None = None,
     on_exclusion: list[tuple[VideoEvaluation, bool]] | None = None,
@@ -40,23 +70,14 @@ def _window(
     manual = on_manual if on_manual is not None else []
     exclusion = on_exclusion if on_exclusion is not None else []
     return VideoPreviewWindow(
-        lambda: state.preview_seek_seconds,
-        lambda: (state.preview_volume, state.preview_muted),
-        lambda _volume, _muted: None,
-        lambda: DEFAULT_SHORTCUTS,
-        lambda _text: False,
-        lambda: state.preview_info,
-        lambda: None,
-        lambda: state.preview_playback_rate,
-        lambda _rate: None,
-        lambda: state.preview_fullscreen,
-        lambda _fullscreen: None,
-        lambda: state.preview_always_on_top,
-        lambda _pinned: None,
+        _playback(state),
+        _presentation(state),
         PreviewPositionMemory(),
-        apply_manual_active_frame=lambda ev, frame: manual.append((ev, frame)),
-        apply_crop_exclusion=lambda ev, excluded: exclusion.append((ev, excluded)),
-        crop_enabled_provider=crop_enabled,
+        policy=PreviewPolicy(
+            apply_manual_active_frame=lambda ev, frame: manual.append((ev, frame)),
+            apply_crop_exclusion=lambda ev, excluded: exclusion.append((ev, excluded)),
+            crop_enabled_provider=crop_enabled,
+        ),
     )
 
 
@@ -441,20 +462,10 @@ class CropEditWindowTests(GuiTestCase):
         """창을 만든 뒤 연결한 대상도 끌기 저장과 제외 요청을 받는지 검증"""
         manual: list[tuple[VideoEvaluation, ActiveFrame | None]] = []
         exclusion: list[tuple[VideoEvaluation, bool]] = []
+        state = UiState()
         window = VideoPreviewWindow(
-            lambda: 0,
-            lambda: (80, False),
-            lambda _volume, _muted: None,
-            lambda: DEFAULT_SHORTCUTS,
-            lambda _text: False,
-            lambda: UiState().preview_info,
-            lambda: None,
-            lambda: 1.0,
-            lambda _rate: None,
-            lambda: False,
-            lambda _fullscreen: None,
-            lambda: True,
-            lambda _pinned: None,
+            _playback(state),
+            _presentation(state),
             PreviewPositionMemory(),
         )
         self.addCleanup(window.close)

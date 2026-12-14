@@ -20,6 +20,11 @@ from src.gui.compare.frame_compare_meta import CompareSession
 from src.gui.compare.frame_compare_worker import FrameExtractor
 from src.gui.diagnostics_qt import note_event
 from src.gui.media_stage import next_stage_background
+from src.gui.preview.preview_bindings import (
+    PlaybackEnvironment,
+    PreviewPolicy,
+    WindowPresentation,
+)
 from src.gui.preview.preview_info_items import PreviewVideoInfo
 from src.gui.preview.preview_settings_panel import PreviewSettingsPanel, PreviewSettingsPopup
 from src.gui.preview.video_preview_window import VideoPreviewWindow
@@ -480,31 +485,37 @@ class PreviewController(QObject):
         if window is not None:
             return window
         window = VideoPreviewWindow(
-            lambda: self._get_ui().preview_seek_seconds,
-            lambda: (self._get_ui().preview_volume, self._get_ui().preview_muted),
-            self._set_audio,
-            self._get_shortcuts,
-            self._forward_key,
-            lambda: self._get_ui().preview_info,
-            self._persist,
-            lambda: self._get_ui().preview_playback_rate,
-            self._set_playback_rate,
-            lambda: self._get_ui().preview_fullscreen,
-            self._on_fullscreen_changed,
-            lambda: self._get_ui().preview_always_on_top,
-            self._on_always_on_top_changed,
+            PlaybackEnvironment(
+                get_seek_seconds=lambda: self._get_ui().preview_seek_seconds,
+                get_audio=lambda: (self._get_ui().preview_volume, self._get_ui().preview_muted),
+                set_audio=self._set_audio,
+                get_shortcuts=self._get_shortcuts,
+                forward_key=self._forward_key,
+                get_playback_rate=lambda: self._get_ui().preview_playback_rate,
+                set_playback_rate=self._set_playback_rate,
+            ),
+            WindowPresentation(
+                get_info_state=lambda: self._get_ui().preview_info,
+                on_info_changed=self._persist,
+                get_fullscreen=lambda: self._get_ui().preview_fullscreen,
+                on_fullscreen_changed=self._on_fullscreen_changed,
+                get_always_on_top=lambda: self._get_ui().preview_always_on_top,
+                on_always_on_top_changed=self._on_always_on_top_changed,
+                get_stage_background=lambda: self._get_ui().preview_background,
+                get_frame_outline=lambda: self._get_ui().preview_frame_outline,
+                cycle_background=self._cycle_preview_background,
+            ),
             self._positions,
-            get_compare_top_bar_collapsed=lambda: self._get_ui().compare_top_bar_collapsed,
-            on_compare_top_bar_collapsed_changed=self._on_compare_top_bar_collapsed_changed,
-            get_stage_background=lambda: self._get_ui().preview_background,
-            get_frame_outline=lambda: self._get_ui().preview_frame_outline,
-            get_magnify_filter=lambda: self._get_ui().compare_magnify_filter,
-            on_magnify_filter_changed=self._set_magnify_filter,
-            cycle_background=self._cycle_preview_background,
-            apply_compare_manual_target=self._compare_manual_target,
-            apply_manual_active_frame=self._apply_manual_active_frame,
-            apply_crop_exclusion=self._apply_crop_exclusion,
-            crop_enabled_provider=self._crop_enabled_provider,
+            policy=PreviewPolicy(
+                get_compare_top_bar_collapsed=lambda: self._get_ui().compare_top_bar_collapsed,
+                on_compare_top_bar_collapsed_changed=self._on_compare_top_bar_collapsed_changed,
+                get_magnify_filter=lambda: self._get_ui().compare_magnify_filter,
+                on_magnify_filter_changed=self._set_magnify_filter,
+                apply_compare_manual_target=self._compare_manual_target,
+                apply_manual_active_frame=self._apply_manual_active_frame,
+                apply_crop_exclusion=self._apply_crop_exclusion,
+                crop_enabled_provider=self._crop_enabled_provider,
+            ),
         )
         window.step_requested.connect(self.on_step_requested)
         window.settings_requested.connect(self.show_settings)

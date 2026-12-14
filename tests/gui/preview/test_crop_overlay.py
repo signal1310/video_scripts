@@ -25,6 +25,7 @@ from src.gui.preview.crop_overlay import (
     crop_overlay_rects,
     css_rgba_color,
 )
+from src.gui.preview.preview_bindings import PlaybackEnvironment, WindowPresentation
 from src.gui.preview.preview_controller import PreviewPositionMemory
 from src.gui.preview.preview_info_items import PreviewVideoInfo
 from src.gui.preview.video_preview_controls import CROP_UNKNOWN_SIZE_TIP, PlaybackControls
@@ -417,19 +418,23 @@ class CropButtonTests(GuiTestCase):
 def _window() -> VideoPreviewWindow:
     state = UiState()
     return VideoPreviewWindow(
-        lambda: state.preview_seek_seconds,
-        lambda: (state.preview_volume, state.preview_muted),
-        lambda _volume, _muted: None,
-        lambda: DEFAULT_SHORTCUTS,
-        lambda _text: False,
-        lambda: state.preview_info,
-        lambda: None,
-        lambda: state.preview_playback_rate,
-        lambda _rate: None,
-        lambda: state.preview_fullscreen,
-        lambda _fullscreen: None,
-        lambda: state.preview_always_on_top,
-        lambda _pinned: None,
+        PlaybackEnvironment(
+            get_seek_seconds=lambda: state.preview_seek_seconds,
+            get_audio=lambda: (state.preview_volume, state.preview_muted),
+            set_audio=lambda _volume, _muted: None,
+            get_shortcuts=lambda: DEFAULT_SHORTCUTS,
+            forward_key=lambda _text: False,
+            get_playback_rate=lambda: state.preview_playback_rate,
+            set_playback_rate=lambda _rate: None,
+        ),
+        WindowPresentation(
+            get_info_state=lambda: state.preview_info,
+            on_info_changed=lambda: None,
+            get_fullscreen=lambda: state.preview_fullscreen,
+            on_fullscreen_changed=lambda _fullscreen: None,
+            get_always_on_top=lambda: state.preview_always_on_top,
+            on_always_on_top_changed=lambda _pinned: None,
+        ),
         PreviewPositionMemory(),
     )
 

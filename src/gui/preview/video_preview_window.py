@@ -27,7 +27,7 @@ from PyQt6.QtWidgets import QLabel, QStackedWidget, QVBoxLayout, QWidget
 
 from src.core.messages import format_preview_start
 from src.core.models import ActiveFrame, SummaryReport, VideoEvaluation
-from src.core.settings.ui_state import DEFAULT_PREVIEW_BACKGROUND, UiPreviewInfoState
+from src.core.settings.ui_state import DEFAULT_PREVIEW_BACKGROUND
 from src.gui.compare.frame_compare_meta import CompareSession
 from src.gui.compare.frame_compare_styles import build_compare_qss
 from src.gui.compare.frame_compare_worker import FrameExtractor
@@ -48,6 +48,11 @@ from src.gui.preview.crop_edit_session import (
 )
 from src.gui.preview.crop_hud import CropEditHud
 from src.gui.preview.crop_overlay import CropOverlay
+from src.gui.preview.preview_bindings import (
+    PlaybackEnvironment,
+    PreviewPolicy,
+    WindowPresentation,
+)
 from src.gui.preview.preview_info_items import PreviewVideoInfo
 from src.gui.preview.preview_info_presenter import PreviewInfoPresenter
 from src.gui.preview.preview_playback import PreviewPlayback
@@ -101,50 +106,22 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
 
     def __init__(
         self,
-        get_seek_seconds: Callable[[], int],
-        get_audio: Callable[[], tuple[int, bool]],
-        set_audio: Callable[[int, bool], None],
-        get_shortcuts: Callable[[], Mapping[str, str]],
-        forward_key: Callable[[str], bool],
-        get_info_state: Callable[[], UiPreviewInfoState],
-        on_info_changed: Callable[[], None],
-        get_playback_rate: Callable[[], float],
-        set_playback_rate: Callable[[float], None],
-        get_fullscreen: Callable[[], bool],
-        on_fullscreen_changed: Callable[[bool], None],
-        get_always_on_top: Callable[[], bool],
-        on_always_on_top_changed: Callable[[bool], None],
+        playback: PlaybackEnvironment,
+        presentation: WindowPresentation,
         positions: PositionMemory,
         *,
-        get_stage_background: Callable[[], str] | None = None,
-        get_frame_outline: Callable[[], bool] | None = None,
-        get_magnify_filter: Callable[[], str] | None = None,
-        on_magnify_filter_changed: Callable[[str], None] | None = None,
-        cycle_background: Callable[[], str] | None = None,
-        get_compare_top_bar_collapsed: Callable[[], bool] | None = None,
-        on_compare_top_bar_collapsed_changed: Callable[[bool], None] | None = None,
-        apply_compare_manual_target: Callable[[VideoEvaluation, str | None], bool] | None = None,
-        apply_manual_active_frame: (
-            Callable[[VideoEvaluation, ActiveFrame | None], None] | None
-        ) = None,
-        apply_crop_exclusion: Callable[[VideoEvaluation, bool], None] | None = None,
-        crop_enabled_provider: Callable[[], bool] | None = None,
+        policy: PreviewPolicy | None = None,
     ) -> None:
         # - 소유자 창은 컨트롤러가 정하므로 창 자체는 독립 최상위 창으로 만듦
         super().__init__(None, Qt.WindowType.Window)
-        self._always_on_top = get_always_on_top()
-        self._forward_key = forward_key
+        self._env = playback
+        self._presentation = presentation
+        self._policy = policy if policy is not None else PreviewPolicy()
+        self._always_on_top = presentation.get_always_on_top()
         self._path: str = ""
         self._positions = positions
         # - 읽기 전에 지정한 시점이 어느 영상의 것인지 구분해, 영상을 바꿀 때 이전 영상의 대기 시점을 버림
         self._pending_for: str | None = None
-        self._get_seek_seconds = get_seek_seconds
-        self._get_shortcuts = get_shortcuts
-        self._get_audio = get_audio
-        self._get_playback_rate = get_playback_rate
-        self._get_fullscreen = get_fullscreen
-        self._on_fullscreen_changed = on_fullscreen_changed
-        self._on_always_on_top_changed = on_always_on_top_changed
         self._key_filter_installed: bool = False
         # - 창 플래그를 바꾸는 동안 발생하는 숨김 사건에서 재생과 파일 핸들을 건드리지 않게 하는 표시
         self._toggling_window_flag: bool = False
@@ -154,23 +131,41 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._compare_extractor: FrameExtractor | None = None
         # - 여백 미리 보기는 창을 열 때마다 꺼진 상태로 시작
         self._crop_enabled: bool = False
-        # - 전역 잘라내기 설정 조회. 연결 전에는 켜진 것으로 고름
-        self._crop_enabled_provider: Callable[[], bool] | None = crop_enabled_provider
+        # - 테스트와 후속 설정이 바꿀 수 있는 콜백은 값 객체에서 꺼내 인스턴스에 둠
+        self._forward_key: Callable[[str], bool] = self._env.forward_key
+        self._on_always_on_top_changed: Callable[[bool], None] = presentation.on_always_on_top_changed
         # - 배경 색 접근자와 함께 읽음
         self._get_stage_background: Callable[[], str] = (
-            get_stage_background
-            if get_stage_background is not None
+            presentation.get_stage_background
+            if presentation.get_stage_background is not None
             else (lambda: DEFAULT_PREVIEW_BACKGROUND)
         )
         self._get_frame_outline: Callable[[], bool] = (
-            get_frame_outline if get_frame_outline is not None else (lambda: False)
+            presentation.get_frame_outline
+            if presentation.get_frame_outline is not None
+            else (lambda: False)
         )
         # - 배경 색 전환 단축키는 저장까지 맡은 호출자가 새 색을 돌려주고, 창은 표시만 갱신
-        self._cycle_background: Callable[[], str] = cycle_background or self._get_stage_background
+        self._cycle_background: Callable[[], str] = (
+            presentation.cycle_background
+            if presentation.cycle_background is not None
+            else self._get_stage_background
+        )
+        # - 전역 잘라내기 설정 조회. 연결 전에는 켜진 것으로 고름
+        self._crop_enabled_provider: Callable[[], bool] | None = self._policy.crop_enabled_provider
+        self._apply_manual_active_frame = self._policy.apply_manual_active_frame
+        self._apply_crop_exclusion = self._policy.apply_crop_exclusion
+        # - 겹침 갱신이 편집 여백을 바꿔 영상 위젯 크기를 다시 바꾸므로, 그 안쪽 사건은 다시 처리하지 않음
+        self._syncing_crop_geometry: bool = False
         self._theme_palette: ThemePalette = DARK_PALETTE
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.resize(PREVIEW_WINDOW_WIDTH, PREVIEW_WINDOW_HEIGHT)
+        self._build_widgets()
+        self._wire_modes_and_playback()
+        self._apply_initial_state()
 
+    def _build_widgets(self) -> None:
+        """영상 위젯, 무대, 두 페이지, 재생 바, 여백 편집 겹침을 만든다"""
         self._video = QVideoWidget()
         self._error_label = QLabel(_PLAYBACK_ERROR_TEXT)
         self._error_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -188,15 +183,11 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._stack = QStackedWidget(self)
         self._stack.addWidget(self._normal_page)
         self._stack.addWidget(self._compare_page)
-        self._controls = PlaybackControls(self, get_shortcuts)
-        self._controls.set_shortcut_tooltips(self._get_shortcuts())
+        self._controls = PlaybackControls(self, self._env.get_shortcuts)
+        self._controls.set_shortcut_tooltips(self._env.get_shortcuts())
         self._controls.set_always_on_top(self._always_on_top)
         self._crop_overlay = CropOverlay(self, self._video_view_rect)
         self._crop_hud = CropEditHud(self, self._video_view_rect)
-        # - 겹침 갱신이 편집 여백을 바꿔 영상 위젯 크기를 다시 바꾸므로, 그 안쪽 사건은 다시 처리하지 않음
-        self._syncing_crop_geometry: bool = False
-        self._apply_manual_active_frame = apply_manual_active_frame
-        self._apply_crop_exclusion = apply_crop_exclusion
         self._crop_edit = CropEditSession(self._video, self)
         self._crop_edit.preview_changed.connect(self._update_crop_overlay)
         self._crop_edit.commit_requested.connect(self._on_crop_commit)
@@ -204,6 +195,9 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._crop_edit.reset_auto_requested.connect(self._on_crop_reset_auto)
         self._crop_edit.keep_full_requested.connect(self._on_crop_keep_full)
 
+    def _wire_modes_and_playback(self) -> None:
+        """재생기, 정보 표시, 키 라우터, 모드 전환 담당을 만들고 신호를 연결"""
+        policy = self._policy
         self._playback = PreviewPlayback(self._video, self, frame_rate=self._frame_rate)
         self._playback.position_changed.connect(self._controls.set_position)
         self._playback.duration_changed.connect(self._controls.set_duration)
@@ -211,40 +205,41 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._playback.error_changed.connect(lambda failed: self._error_label.setVisible(failed))
         self._playback.player.mediaStatusChanged.connect(self._on_media_status_changed)
         self._info = PreviewInfoPresenter(
-            self, self._video, self._player, get_info_state, on_info_changed, self._toast_area
+            self, self._video, self._player,
+            self._presentation.get_info_state, self._presentation.on_info_changed, self._toast_area,
         )
         self._keys = preview.PreviewKeyRouter(
-            get_shortcuts=get_shortcuts,
-            forward_key=forward_key,
+            get_shortcuts=self._env.get_shortcuts,
+            forward_key=self._env.forward_key,
             get_actions=self._key_actions,
             is_visible=lambda: self.isVisible(),
             is_active=lambda: self.isActiveWindow(),
-            seek_seconds=get_seek_seconds,
+            seek_seconds=self._env.get_seek_seconds,
         )
         self._modes = preview_modes.PreviewModeSwitcher(
             self._stack, self._normal_page, self._compare_page,
             self._controls,
             self._info,
-            get_seek_seconds=get_seek_seconds,
-            get_shortcuts=get_shortcuts,
+            get_seek_seconds=self._env.get_seek_seconds,
+            get_shortcuts=self._env.get_shortcuts,
             get_extractor=lambda: self._compare_extractor,
             seek_normal=self._playback.set_position,
             step_normal=lambda direction: self._actions.step_frame(direction),
             toggle_normal=lambda: self._actions.toggle_playback(),
-            get_compare_top_bar_collapsed=get_compare_top_bar_collapsed,
-            on_compare_top_bar_collapsed_changed=on_compare_top_bar_collapsed_changed,
-            apply_manual_target=apply_compare_manual_target,
+            get_compare_top_bar_collapsed=policy.get_compare_top_bar_collapsed,
+            on_compare_top_bar_collapsed_changed=policy.on_compare_top_bar_collapsed_changed,
+            apply_manual_target=policy.apply_compare_manual_target,
             cycle_background=self._cycle_stage_background,
-            magnify_filter=get_magnify_filter,
-            on_magnify_filter_changed=on_magnify_filter_changed,
+            magnify_filter=policy.get_magnify_filter,
+            on_magnify_filter_changed=policy.on_magnify_filter_changed,
             set_toggling_window_flag=self._set_toggling_window_flag,
         )
         self._audio_sync = preview_modes.PreviewAudioSync(
             self._playback,
             self._modes,
             self._controls,
-            set_rate=set_playback_rate,
-            set_audio=set_audio,
+            set_rate=self._env.set_playback_rate,
+            set_audio=self._env.set_audio,
             notify=lambda text: self.show_notice(text, duration_ms=preview.FEEDBACK_MS),
         )
         self._actions = preview.PreviewPlaybackActions(
@@ -257,10 +252,13 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         )
         self._connect_compare()
         self._connect_controls()
-        volume_percent, muted = get_audio()
+
+    def _apply_initial_state(self) -> None:
+        """저장된 음량과 배속을 조작 바와 재생기에 반영하고 창 조립을 끝낸다"""
+        volume_percent, muted = self._env.get_audio()
         self._controls.set_audio_state(volume_percent, muted)
         self._audio_sync.apply_audio(volume_percent, muted)
-        playback_rate = get_playback_rate()
+        playback_rate = self._env.get_playback_rate()
         self._controls.set_playback_rate(playback_rate)
         self._player.setPlaybackRate(playback_rate)
 
@@ -357,10 +355,10 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._pending_for = None
         self._path = session.source_path
         self.setWindowTitle(f"전후 비교 - {session.filename}")
-        volume_percent, muted = self._get_audio()
+        volume_percent, muted = self._env.get_audio()
         self._controls.set_audio_state(volume_percent, muted)
         self._audio_sync.apply_audio(volume_percent, muted)
-        playback_rate = self._get_playback_rate()
+        playback_rate = self._env.get_playback_rate()
         self._controls.set_playback_rate(playback_rate)
         self._modes.show_session(
             session,
@@ -371,7 +369,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         )
         self._sync_crop_controls()
         if not self.isVisible() or self.isMinimized():
-            if self._get_fullscreen():
+            if self._presentation.get_fullscreen():
                 self.showFullScreen()
             elif self.isMinimized():
                 self.showNormal()
@@ -427,10 +425,10 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         # - 비교 모드를 먼저 끄면 비교 뷰 시점을 잃으므로, 지금 모드의 위치를 먼저 남김
         self._save_watched_position()
         self._modes.reset()
-        volume_percent, muted = self._get_audio()
+        volume_percent, muted = self._env.get_audio()
         self._controls.set_audio_state(volume_percent, muted)
         self._audio_sync.apply_audio(volume_percent, muted)
-        playback_rate = self._get_playback_rate()
+        playback_rate = self._env.get_playback_rate()
         self._controls.set_playback_rate(playback_rate)
         self._playback.set_rate(playback_rate)
         self._modes.set_rate(playback_rate)
@@ -438,7 +436,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         # - 창을 열 때마다 여백 미리 보기는 꺼진 상태로 시작
         self._reset_crop_preview()
         # - 전체 화면 상태는 숨길 때 저장되므로, 저장된 상태가 전체 화면이면 같은 상태로 다시 표시
-        if self._get_fullscreen():
+        if self._presentation.get_fullscreen():
             self.showFullScreen()
         elif self.isMinimized():
             # - 최소화한 채로 숨겼다가 다시 열면 최소화 상태가 남아 있어 보통 창으로 되돌림
@@ -812,8 +810,8 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._pending_for = None
         # - 숨긴 창을 다시 열면 여백 미리 보기는 꺼진 상태로 시작
         self._reset_crop_preview()
-        if self.isFullScreen() != self._get_fullscreen():
-            self._on_fullscreen_changed(self.isFullScreen())
+        if self.isFullScreen() != self._presentation.get_fullscreen():
+            self._presentation.on_fullscreen_changed(self.isFullScreen())
         super().hideEvent(event)
         self._info.refresh()
         self._raise_owner()
@@ -985,8 +983,8 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         preview_modes.toggle_fullscreen(
             self,
             controls=self._controls,
-            stored=self._get_fullscreen(),
-            on_changed=self._on_fullscreen_changed,
+            stored=self._presentation.get_fullscreen(),
+            on_changed=self._presentation.on_fullscreen_changed,
         )
         self.show_notice(
             preview.fullscreen_notice(self.isFullScreen()), duration_ms=preview.FEEDBACK_MS

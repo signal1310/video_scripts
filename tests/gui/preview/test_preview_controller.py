@@ -22,6 +22,11 @@ from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.core.settings.ui_state import UiPreviewInfoState, UiState
 from src.gui.compare.frame_compare_meta import CompareSession
 from src.gui.preview import preview_controller as module
+from src.gui.preview.preview_bindings import (
+    PlaybackEnvironment,
+    PreviewPolicy,
+    WindowPresentation,
+)
 from src.gui.preview.preview_controller import PreviewController
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import GuiTestCase, wait_until
@@ -473,7 +478,10 @@ class PreviewControllerTests(GuiTestCase):
         with mock.patch.object(module, "VideoPreviewWindow") as window_class:
             self.controller._preview_builtin("C:/a.mp4")
         self.assertNotIn(self.parent, window_class.call_args.args)
-        self.assertEqual(len(window_class.call_args.args), 14)
+        self.assertEqual(len(window_class.call_args.args), 3)
+        self.assertIsInstance(window_class.call_args.args[0], PlaybackEnvironment)
+        self.assertIsInstance(window_class.call_args.args[1], WindowPresentation)
+        self.assertIsInstance(window_class.call_args.kwargs["policy"], PreviewPolicy)
         window_class.return_value.show_path.assert_called_once_with("C:/a.mp4")
         window_class.return_value.set_owner.assert_called_with(self.parent)
 

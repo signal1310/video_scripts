@@ -40,6 +40,7 @@ from src.core.settings.ui_state import (
 )
 from src.gui.preview import preview_keys as preview
 from src.gui.preview.choice_menu import ChoiceListMenu
+from src.gui.preview.preview_bindings import PlaybackEnvironment, WindowPresentation
 from src.gui.preview.preview_controller import PreviewController, PreviewPositionMemory
 from src.gui.preview.preview_info_items import PreviewVideoInfo
 from src.gui.preview.preview_keys import blocks_preview_keys
@@ -65,19 +66,23 @@ def _make_window(
     """미리 보기 창을 UI 상태 객체 하나에 연결해 생성, 정보 표시 설정 변경은 상태에 바로 쓰임"""
     state = ui if ui is not None else UiState()
     return VideoPreviewWindow(
-        lambda: state.preview_seek_seconds,
-        lambda: (state.preview_volume, state.preview_muted),
-        lambda _v, _m: None,
-        lambda: shortcuts if shortcuts is not None else DEFAULT_SHORTCUTS,
-        lambda _t: False,
-        lambda: state.preview_info,
-        on_info_changed or (lambda: None),
-        lambda: state.preview_playback_rate,
-        _set_rate_into(state),
-        lambda: state.preview_fullscreen,
-        _set_fullscreen_into(state),
-        lambda: state.preview_always_on_top,
-        _set_pinned_into(state),
+        PlaybackEnvironment(
+            get_seek_seconds=lambda: state.preview_seek_seconds,
+            get_audio=lambda: (state.preview_volume, state.preview_muted),
+            set_audio=lambda _v, _m: None,
+            get_shortcuts=lambda: shortcuts if shortcuts is not None else DEFAULT_SHORTCUTS,
+            forward_key=lambda _t: False,
+            get_playback_rate=lambda: state.preview_playback_rate,
+            set_playback_rate=_set_rate_into(state),
+        ),
+        WindowPresentation(
+            get_info_state=lambda: state.preview_info,
+            on_info_changed=on_info_changed or (lambda: None),
+            get_fullscreen=lambda: state.preview_fullscreen,
+            on_fullscreen_changed=_set_fullscreen_into(state),
+            get_always_on_top=lambda: state.preview_always_on_top,
+            on_always_on_top_changed=_set_pinned_into(state),
+        ),
         PreviewPositionMemory(),
     )
 

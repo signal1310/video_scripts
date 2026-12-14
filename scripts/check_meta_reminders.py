@@ -1,6 +1,7 @@
 """메타 문서 건강 상태를 안내하는 알림 스크립트
 
 - 정기 리뷰 주기, 계획 적용 범위 겹침, 메타 문서 크기/긴 줄/H1 개수를 안내
+- 작업 트리에서 바뀐 파일의 모듈 크기, 파편/미참조, 화이트리스트 증가를 안내
 - stdout에 한 줄씩만 출력하고 항상 종료 코드 0을 반환. git이나 파일이 없어도 실패하지 않음
 """
 
@@ -10,6 +11,21 @@ import dataclasses
 import pathlib
 import re
 import subprocess
+import sys
+import tempfile
+
+REPO_ROOT: pathlib.Path = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+
+from scripts.verify_module_size import (  # noqa: E402
+    SCAN_DIRS,
+    SRC_DIR,
+    Exceptions,
+    check_sizes,
+    count_lines,
+    find_fragment_warnings,
+    load_exceptions,
+)
 
 REVIEW_LOG_REL_PATH: str = "docs/plans/REVIEW_LOG.md"
 INDEX_REL_PATH: str = "docs/plans/INDEX.md"
@@ -25,6 +41,9 @@ DOC_BUDGETS: tuple[tuple[str, int], ...] = (
 TERMINOLOGY_BUDGET: int = 30 * KILOBYTE
 SCOPE_HEADER: str = "적용 범위"
 GIT_TIMEOUT_SECONDS: int = 10
+# - `AGENTS.md` 1절의 900줄 이상 선제 검토 기준과 소폭 수정을 거르는 증가량
+REVIEW_LINE_THRESHOLD: int = 900
+REVIEW_GROWTH_LINES: int = 20
 REVIEW_HASH_PATTERN: re.Pattern[str] = re.compile(r"`([0-9a-f]{7,40})`\s*~\s*`([0-9a-f]{7,40})`")
 PLAN_LINK_PATTERN: re.Pattern[str] = re.compile(r"\[([^\]]+)\]\([^)]*PLAN\.md\)")
 FENCE_PATTERN: re.Pattern[str] = re.compile(r"(`{3,}|~{3,})")
@@ -300,12 +319,191 @@ def _plan_scope_finding(repo_root: pathlib.Path) -> list[str]:
     return plan_scope_reminder(scopes, _parse_git_status(output))
 
 
+def _changed_paths(repo_root: pathlib.Path) -> list[str] | None:
+    """작업 트리에서 변경, 추가, 이름 바뀐 경로 목록. git 실패면 None
+
+    - 새 폴더 안의 파일도 파일 단위로 보이도록 미추적 파일을 전부 나열함
+    """
+    output = _git_output(
+        repo_root,
+        ["-c", "core.quotepath=false", "status", "--porcelain", "--untracked-files=all", "-z"],
+    )
+    if output is None:
+        return None
+    return _parse_git_status(output)
+
+
+def _git_batch_contents(repo_root: pathlib.Path, revisions: list[str]) -> dict[str, str] | None:
+    """`<리비전>:<경로>` 목록의 내용을 `git cat-file --batch`로 한 번에 읽음
+
+    - 없는 리비전(새 파일)은 결과에서 빠지고, git 실패면 None
+    """
+    if not revisions:
+        return {}
+    request = "".join(f"{revision}\n" for revision in revisions).encode("utf-8")
+    try:
+        result = subprocess.run(
+            ["git", "cat-file", "--batch"],
+            cwd=str(repo_root),
+            input=request,
+            capture_output=True,
+            check=False,
+            timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    contents: dict[str, str] = {}
+    data = result.stdout
+    offset = 0
+    for revision in revisions:
+        header_end = data.find(b"\n", offset)
+        if header_end < 0:
+            return None
+        header = data[offset:header_end].split(b" ")
+        offset = header_end + 1
+        # - 없는 리비전은 `<이름> missing` 한 줄로만 출력됨
+        if len(header) != 3:
+            continue
+        try:
+            size = int(header[2].decode("ascii"))
+        except ValueError:
+            return None
+        contents[revision.split(":", 1)[1]] = data[offset : offset + size].decode(
+            "utf-8", errors="replace"
+        )
+        offset += size + 1
+    return contents
+
+
+def _is_scan_module(rel_path: str) -> bool:
+    """`src/`나 `scripts/` 아래 `.py` 파일인지 판정"""
+    parts = rel_path.split("/")
+    return len(parts) >= 2 and parts[0] in SCAN_DIRS and rel_path.endswith(".py")
+
+
+def _module_size_notices(repo_root: pathlib.Path, changed: list[str]) -> list[str]:
+    """변경된 `src/`/`scripts/` 모듈이 900줄에 새로 닿거나 HEAD 대비 20줄 이상 늘면 알림"""
+    candidates = [
+        rel_path
+        for rel_path in changed
+        if _is_scan_module(rel_path) and (repo_root / rel_path).is_file()
+    ]
+    if not candidates:
+        return []
+    head_contents = _git_batch_contents(repo_root, [f"HEAD:{rel_path}" for rel_path in candidates])
+    if head_contents is None:
+        return []
+    notices: list[str] = []
+    for rel_path in candidates:
+        lines = count_lines(repo_root / rel_path)
+        if lines < REVIEW_LINE_THRESHOLD:
+            continue
+        head_text = head_contents.get(rel_path)
+        if head_text is None:
+            notices.append(
+                f"{rel_path}: {lines}줄 (신규 파일이 {REVIEW_LINE_THRESHOLD}줄 이상, 분할 검토)"
+            )
+            continue
+        head_lines = len(head_text.splitlines())
+        if head_lines < REVIEW_LINE_THRESHOLD:
+            notices.append(
+                f"{rel_path}: {lines}줄 ({REVIEW_LINE_THRESHOLD}줄 이상 신규 진입, 분할 검토)"
+            )
+        elif lines - head_lines >= REVIEW_GROWTH_LINES:
+            notices.append(
+                f"{rel_path}: {lines}줄 (HEAD {head_lines}줄 대비 {lines - head_lines}줄 증가, "
+                f"{REVIEW_LINE_THRESHOLD}줄 이상 파일 분할 검토)"
+            )
+    return notices
+
+
+def _head_fragment_warnings(repo_root: pathlib.Path, exceptions: Exceptions) -> list[str]:
+    """HEAD 시점 `src/` 트리를 임시 폴더에 펼쳐 파편/미참조 경고를 다시 계산"""
+    names_output = _git_output(
+        repo_root, ["ls-tree", "-r", "--name-only", "-z", "HEAD", "--", SRC_DIR]
+    )
+    if names_output is None:
+        return []
+    paths = [name for name in names_output.split("\0") if name.endswith(".py")]
+    contents = _git_batch_contents(repo_root, [f"HEAD:{rel_path}" for rel_path in paths])
+    if contents is None:
+        return []
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        for rel_path, text in contents.items():
+            target = root / rel_path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8", errors="replace")
+        return find_fragment_warnings(root, exceptions)
+
+
+def _fragment_notices(
+    repo_root: pathlib.Path, changed: list[str], exceptions: Exceptions
+) -> list[str]:
+    """변경/추가된 `src/` 모듈이 HEAD에 없던 파편/미참조 경고를 가지면 그 경고를 알림"""
+    candidates = [
+        rel_path
+        for rel_path in changed
+        if rel_path.startswith(f"{SRC_DIR}/") and rel_path.endswith(".py")
+    ]
+    if not candidates:
+        return []
+    current = find_fragment_warnings(repo_root, exceptions)
+    head_warnings: list[str] | None = None
+    notices: list[str] = []
+    for rel_path in candidates:
+        matches = [line for line in current if line.startswith(f"{rel_path}:")]
+        if not matches:
+            continue
+        if head_warnings is None:
+            head_warnings = _head_fragment_warnings(repo_root, exceptions)
+        if any(line.startswith(f"{rel_path}:") for line in head_warnings):
+            continue
+        notices.extend(matches)
+    return notices
+
+
+def _exempt_notices(
+    repo_root: pathlib.Path, changed: list[str], exceptions: Exceptions
+) -> list[str]:
+    """변경된 화이트리스트 파일이 기록 줄 수 대비 허용 증가율을 넘으면 알림"""
+    sizes = {
+        rel_path: count_lines(repo_root / rel_path)
+        for rel_path in changed
+        if rel_path in exceptions.exempt and (repo_root / rel_path).is_file()
+    }
+    if not sizes:
+        return []
+    return check_sizes(sizes, exceptions).warnings
+
+
+def _module_size_findings(repo_root: pathlib.Path) -> list[str]:
+    """작업 트리에서 바뀐 파일만 모듈 크기, 파편, 화이트리스트 증가를 안내
+
+    - git, 예외 파일, 파일 읽기 실패는 알림 없이 넘어가 종료 코드를 바꾸지 않음
+    """
+    changed = _changed_paths(repo_root)
+    if changed is None:
+        return []
+    try:
+        exceptions = load_exceptions(repo_root)
+        notices = _module_size_notices(repo_root, changed)
+        notices.extend(_fragment_notices(repo_root, changed, exceptions))
+        notices.extend(_exempt_notices(repo_root, changed, exceptions))
+    except (OSError, ValueError):
+        return []
+    return notices
+
+
 def collect_findings(repo_root: pathlib.Path) -> list[str]:
     """모든 알림 항목을 모아 반환"""
     findings: list[str] = []
     findings.extend(_review_finding(repo_root))
     findings.extend(_plan_scope_finding(repo_root))
     findings.extend(collect_budget_findings(repo_root))
+    findings.extend(_module_size_findings(repo_root))
     return findings
 
 

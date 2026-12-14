@@ -2,15 +2,22 @@
 
 import contextlib
 import io
+import json
 import pathlib
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
 
 from scripts.check_meta_reminders import (
     PlanScope,
+    _changed_paths,
     _count_h1,
+    _exempt_notices,
+    _fragment_notices,
     _git_output,
+    _module_size_findings,
+    _module_size_notices,
     _parse_git_status,
     _path_in_scope,
     _plan_scope_finding,
@@ -24,6 +31,7 @@ from scripts.check_meta_reminders import (
     plan_scope_reminder,
     review_reminder,
 )
+from scripts.verify_module_size import load_exceptions
 
 _INDEX_TABLE = """\
 | 순서 | 계획 | 상태 | 선행 계획 | 적용 범위 | 막힌 이유 | 모델 등급 | 다음 한 걸음 |
@@ -202,5 +210,212 @@ class TestBudgetFindings(unittest.TestCase):
             self.assertEqual(buffer.getvalue(), "")
 
 
+_GIT_IDENTITY: tuple[str, ...] = (
+    "-c",
+    "user.name=meta-test",
+    "-c",
+    "user.email=meta-test@example.invalid",
+)
+
+
+def _git(root: pathlib.Path, *args: str) -> None:
+    """임시 저장소에서 git 명령 실행"""
+    subprocess.run(["git", *_GIT_IDENTITY, *args], cwd=root, capture_output=True, check=True)
+
+
+def _write_lines(root: pathlib.Path, rel_path: str, lines: int) -> None:
+    """지정한 물리 줄 수의 `.py` 파일 작성"""
+    path = root / rel_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(f"# line {index}\n" for index in range(lines)), encoding="utf-8")
+
+
+def _commit_all(root: pathlib.Path) -> None:
+    """작업 트리 전체를 커밋해 HEAD 기준선을 만듦"""
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "baseline")
+
+
+class TestModuleSizeNotices(unittest.TestCase):
+    """변경 파일의 모듈 크기, 파편, 화이트리스트 증분 알림 테스트"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = pathlib.Path(self._tmp.name)
+        _git(self.root, "init", "-q")
+
+    def test_changed_paths_lists_files_in_new_directory(self) -> None:
+        _write_lines(self.root, "src/pkg/keep.py", 3)
+        _commit_all(self.root)
+        _write_lines(self.root, "src/pkg/newdir/added.py", 4)
+        paths = _changed_paths(self.root)
+        assert paths is not None
+        self.assertIn("src/pkg/newdir/added.py", paths)
+
+    def test_new_file_reaching_900_lines_is_noticed(self) -> None:
+        _write_lines(self.root, "src/pkg/keep.py", 3)
+        _commit_all(self.root)
+        _write_lines(self.root, "src/pkg/big.py", 900)
+        notices = _module_size_notices(self.root, ["src/pkg/big.py"])
+        self.assertEqual(len(notices), 1)
+        self.assertIn("src/pkg/big.py: 900줄", notices[0])
+        self.assertIn("신규 파일", notices[0])
+
+    def test_new_file_below_900_lines_is_silent(self) -> None:
+        _write_lines(self.root, "src/pkg/keep.py", 3)
+        _commit_all(self.root)
+        _write_lines(self.root, "src/pkg/small.py", 899)
+        self.assertEqual(_module_size_notices(self.root, ["src/pkg/small.py"]), [])
+
+    def test_existing_file_entering_900_lines_is_noticed(self) -> None:
+        _write_lines(self.root, "scripts/big.py", 890)
+        _commit_all(self.root)
+        _write_lines(self.root, "scripts/big.py", 905)
+        notices = _module_size_notices(self.root, ["scripts/big.py"])
+        self.assertEqual(len(notices), 1)
+        self.assertIn("900줄 이상 신규 진입", notices[0])
+
+    def test_short_editorial_change_above_900_lines_is_silent(self) -> None:
+        _write_lines(self.root, "src/pkg/big.py", 900)
+        _commit_all(self.root)
+        _write_lines(self.root, "src/pkg/big.py", 919)
+        self.assertEqual(_module_size_notices(self.root, ["src/pkg/big.py"]), [])
+
+    def test_growth_of_20_lines_above_900_lines_is_noticed(self) -> None:
+        _write_lines(self.root, "src/pkg/big.py", 900)
+        _commit_all(self.root)
+        _write_lines(self.root, "src/pkg/big.py", 920)
+        notices = _module_size_notices(self.root, ["src/pkg/big.py"])
+        self.assertEqual(len(notices), 1)
+        self.assertIn("HEAD 900줄 대비 20줄 증가", notices[0])
+
+    def test_unchanged_paths_and_non_python_files_are_ignored(self) -> None:
+        _write_lines(self.root, "src/pkg/big.py", 901)
+        _commit_all(self.root)
+        self.assertEqual(_module_size_notices(self.root, ["src/pkg/big.py"]), [])
+        _write_lines(self.root, "src/pkg/big.py", 950)
+        self.assertEqual(_module_size_notices(self.root, ["docs/notes.md"]), [])
+
+    def test_deleted_module_is_ignored(self) -> None:
+        _write_lines(self.root, "src/pkg/gone.py", 950)
+        _commit_all(self.root)
+        (self.root / "src/pkg/gone.py").unlink()
+        self.assertEqual(_module_size_notices(self.root, ["src/pkg/gone.py"]), [])
+
+    def test_new_unreferenced_module_is_noticed_as_fragment(self) -> None:
+        _write_lines(self.root, "src/pkg/keep.py", 3)
+        _commit_all(self.root)
+        _write_lines(self.root, "src/gui/orphan.py", 10)
+        notices = _fragment_notices(
+            self.root, ["src/gui/orphan.py"], load_exceptions(self.root)
+        )
+        self.assertEqual(len(notices), 1)
+        self.assertIn("src/gui/orphan.py: 10줄", notices[0])
+        self.assertIn("호출자 0곳", notices[0])
+
+    def test_existing_fragment_warning_is_not_repeated(self) -> None:
+        _write_lines(self.root, "src/gui/orphan.py", 10)
+        _commit_all(self.root)
+        _write_lines(self.root, "src/gui/orphan.py", 11)
+        self.assertEqual(
+            _fragment_notices(self.root, ["src/gui/orphan.py"], load_exceptions(self.root)), []
+        )
+
+    def test_changed_module_without_warning_is_silent(self) -> None:
+        _write_lines(self.root, "src/gui/used.py", 100)
+        _write_lines(self.root, "src/gui/first.py", 5)
+        _write_lines(self.root, "src/gui/second.py", 5)
+        _commit_all(self.root)
+        for name in ("first", "second"):
+            (self.root / "src/gui" / f"{name}.py").write_text(
+                "from src.gui.used import helper\n\nhelper()\n", encoding="utf-8"
+            )
+        self.assertEqual(
+            _fragment_notices(self.root, ["src/gui/used.py"], load_exceptions(self.root)), []
+        )
+
+    def test_exempt_file_over_20_percent_is_noticed(self) -> None:
+        exceptions_path = self.root / "scripts" / "module_size_exceptions.json"
+        exceptions_path.parent.mkdir(parents=True)
+        exceptions_path.write_text(
+            json.dumps(
+                {
+                    "frozen": {},
+                    "exempt": {
+                        "src/core/data.py": {
+                            "category": "declarative-data",
+                            "reason": "선언 데이터",
+                            "lines": 100,
+                        }
+                    },
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        _write_lines(self.root, "src/core/data.py", 121)
+        notices = _exempt_notices(
+            self.root, ["src/core/data.py"], load_exceptions(self.root)
+        )
+        self.assertEqual(len(notices), 1)
+        self.assertIn("화이트리스트 기록 100줄 대비", notices[0])
+        self.assertIn("재검토 필요", notices[0])
+
+    def test_exempt_file_within_20_percent_is_silent(self) -> None:
+        exceptions_path = self.root / "scripts" / "module_size_exceptions.json"
+        exceptions_path.parent.mkdir(parents=True)
+        exceptions_path.write_text(
+            json.dumps(
+                {
+                    "frozen": {},
+                    "exempt": {
+                        "src/core/data.py": {
+                            "category": "declarative-data",
+                            "reason": "선언 데이터",
+                            "lines": 100,
+                        }
+                    },
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        _write_lines(self.root, "src/core/data.py", 120)
+        self.assertEqual(
+            _exempt_notices(self.root, ["src/core/data.py"], load_exceptions(self.root)), []
+        )
+
+    def test_clean_tree_prints_nothing(self) -> None:
+        _write_lines(self.root, "src/pkg/big.py", 950)
+        _commit_all(self.root)
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            self.assertEqual(main(self.root), 0)
+        self.assertEqual(buffer.getvalue(), "")
+        self.assertEqual(_module_size_findings(self.root), [])
+
+    def test_git_failure_produces_no_findings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            _write_lines(root, "src/pkg/big.py", 950)
+            self.assertEqual(_module_size_findings(root), [])
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                self.assertEqual(main(root), 0)
+            self.assertEqual(buffer.getvalue(), "")
+
+    def test_main_prints_changed_module_notice_and_returns_zero(self) -> None:
+        _write_lines(self.root, "src/pkg/keep.py", 3)
+        _commit_all(self.root)
+        _write_lines(self.root, "src/pkg/big.py", 900)
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            self.assertEqual(main(self.root), 0)
+        self.assertIn("src/pkg/big.py: 900줄", buffer.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
+
+

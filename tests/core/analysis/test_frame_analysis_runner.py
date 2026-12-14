@@ -460,6 +460,8 @@ class TestAnalyzeFrames(_RunnerTestCase):
         self.assertEqual(runner.count_commands("pgm"), len(crop_scan_points(10.0)))
         self.assertTrue(scan_totals)
         self.assertTrue(all(total == len(crop_scan_points(10.0)) for total in scan_totals))
+        ssim_totals = [total for stage, total in stages if stage == STAGE_SSIM]
+        self.assertEqual(ssim_totals, [1])
         self.assertEqual(result.total_segment_count, 1)
         self.assertEqual(result.valid_segment_count, 1)
 

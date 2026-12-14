@@ -288,7 +288,7 @@ def analyze_frames(
 def _stage_progress(stage: str, report: StageCallback | None) -> Callable[[int, int], None] | None:
     """단계 코드에 묶인 진행 보고 콜백. 보고 통로가 없으면 None
 
-    - 등록 여부를 한 곳에서 정해 지표 단계가 다시 None을 검사하지 않게 함
+    - SSIM, VMAF 단계의 보고 콜백 생성 규칙을 한 곳에 둠
     """
     if report is None:
         return None

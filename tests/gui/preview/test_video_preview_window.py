@@ -1592,19 +1592,29 @@ class TogglingHideLifecycleTests(GuiTestCase):
         _APP.processEvents()
         self.assertTrue(self.window.isVisible())
 
+    def _assert_source_open(self) -> None:
+        """재생기가 열어 둔 소스와 파일 핸들이 남아 있는지 확인"""
+        self.assertIsNotNone(self.window._playback.source_file)
+        self.assertFalse(self.window._player.source().isEmpty())
+
+    def _assert_source_released(self) -> None:
+        """재생기가 소스와 파일 핸들을 모두 놓았는지 확인"""
+        self.assertIsNone(self.window._playback.source_file)
+        self.assertTrue(self.window._player.source().isEmpty())
+
     def test_owner_switch_hide_keeps_the_session_and_source(self) -> None:
         """창 플래그 전환으로 숨을 때는 위치를 저장하지 않고 세션과 파일 핸들을 남기는지 검증"""
         self._play_under_first_owner()
         player = cast("object", self.window._player)
+        self._assert_source_open()
         with (
             mock.patch.object(player, "position", return_value=5000),
             mock.patch.object(player, "duration", return_value=60000),
-            mock.patch.object(self.window._playback, "stop") as stop,
             mock.patch.object(self.window._owner, "raise_owner") as raise_owner,
         ):
             self.window.set_owner(self.owners[1])
             _APP.processEvents()
-        stop.assert_not_called()
+        self._assert_source_open()
         raise_owner.assert_not_called()
         self.assertIsNone(self.memory.recall(self.path))
         self.assertEqual(self.window.current_path, self.path)
@@ -1612,18 +1622,18 @@ class TogglingHideLifecycleTests(GuiTestCase):
         self.assertTrue(self.window.isVisible())
 
     def test_normal_hide_saves_the_position_and_releases_the_source(self) -> None:
-        """정상적으로 닫을 때는 위치를 기억하고 재생을 멈추며 소유 창을 한 번 올리는지 검증"""
+        """정상적으로 닫을 때는 위치를 기억하고 재생을 멈추며 소스와 파일 핸들을 놓는지 검증"""
         self._play_under_first_owner()
         player = cast("object", self.window._player)
+        self._assert_source_open()
         with (
             mock.patch.object(player, "position", return_value=5000),
             mock.patch.object(player, "duration", return_value=60000),
-            mock.patch.object(self.window._playback, "stop") as stop,
             mock.patch.object(self.window._owner, "raise_owner") as raise_owner,
         ):
             self.window.hide()
             _APP.processEvents()
-        stop.assert_called_once()
+        self._assert_source_released()
         raise_owner.assert_called_once()
         self.assertEqual(self.memory.recall(self.path), 5.0)
         self.assertEqual(self.window.current_path, "")

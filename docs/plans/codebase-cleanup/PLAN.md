@@ -19,8 +19,8 @@
 |---|---|
 | **무엇을** | 검증 게이트 잠금 해제, CUI/노트북 폐지, 메타 문서 최종 구조화와 자동 게이트 구축(0단계), 순수 3계층(`core/service/gui`) x 도메인 패키지 재편(1단계), 기능 계획을 막는 900줄 이상 9개 파일의 OOP 재편과 단일 호출자 미세 파편 통폐합(2~3단계), 역참조/죽은 코드/설정 경고 청소(4단계). 나머지 900줄 이상 9개는 해당 파일을 고칠 때 분할 |
 | **왜** | `src/` 384개 모듈(116,244줄) 중 900줄 이상 18개(990줄+ 9개)가 한계에 닿아 `encode-history` 1~2단계가 막혀 있고, 100줄 미만 조각 80개(21.0%)와 `gui/dialogs`(40개), `gui/table`(48개), `service/` 직속(22개) 과밀 및 God Object(`MainWindow` 79메서드/42임포트 등)가 누적됨. 동시에 `ARCHITECTURE.md`(133KB), `TERMINOLOGY.md`(138KB), `README.md`(52KB, 5절 누락/6.4KB 1줄 문단) 등 메타 문서 비대와 1:1 테스트 파일 강제가 리팩터링 자체를 가로막고 있음 |
-| **지금 어디** | `4-4b`까지 병합 완료(`c81e4c1`), 보류를 푼 `4-1a`~`4-3b` 착수 |
-| **다음 한 걸음** | `4-1a`~`4-3b` 설계 |
+| **지금 어디** | 전 단계 병합 완료(`573e1cb`), 마감 정기 리뷰 진행 |
+| **다음 한 걸음** | 리뷰 지적 처리 뒤 사용자 확인으로 `done/` 이동 |
 
 **단계 로드맵**
 
@@ -354,19 +354,19 @@ src/
 | `3-2a` | `main_window.py`(999) OOP 재편, `build_menu_callbacks`(31인자) 정리 및 배선 파편 3개 흡수 | 워커 | `완료` | `1-1`, `3-1c` | 4.3절, R2, R3, R6 | Sonnet | 메인 창 여유 확보와 Fan-Out 감축 |
 | `3-2b` | `filter_bar.py`(974) 단계 메서드와 필터 상태 객체 분리 | 워커 | `완료` | `3-2a` | 4.3절, R2, R3, R6 | Sonnet | 필터 바 여유 확보 |
 | `3-3` | `session_controller.py`(995) OOP 재편, `reevaluation_progress`/`view_persistence` 통합, 미실행 예외 4건 + `flush_pending_selection` 해소 | 워커 | `완료` | `1-4`, `3-2b` | 4.3절, R2, R3 | Sonnet | `encode-history` 2-0/2단계 길 확보, `nondeterministic_functions` 0건 (2차 체크포인트) |
-| `4-1a` | `video_preview_window.py`(999, 25인자), `preview_modes.__init__`(18인자), `preview_keys._run`(중첩 14단계) OOP 재편 | 워커 | `미착수` | `1-2` | 4.3절, R2, R3, R6 | Sonnet | 미리 보기 창 한계/인자/중첩 해소 |
-| `4-1b` | `settings_dialog.py`(997, 체인 5건) OOP 재편 및 `settings_form_fields`(17줄) 흡수 | 워커 | `미착수` | `1-2` | 4.3절, R2, R3, R6 | Sonnet | 설정 대화상자 한계 해소 |
-| `4-1c` | `frame_analysis_controller.py`(994, `frame_review_flags` 흡수) 및 `data_cleanup_controller.py`(694, 체인 10건) OOP 재편 | 워커 | `미착수` | `1-4` | 4.3절, R2, R3, R6 | Sonnet | 화질 분석/데이터 정리 컨트롤러 한계와 디미터 체인 해소 |
-| `4-2a` | `analysis_store.py`(981), `frame_analysis_store.py`(998) 연결/트랜잭션 + 도메인 Repository 조합 재편 | 워커 | `미착수` | `1-4` | 4.3절, R2, R3 | Opus 설계 + Sonnet | 서비스 SQLite 저장소 2개 한계 해소 |
-| `4-2b` | `sample_tuner_service.py`(995, 15~18인자 4개) Parameter Object 도입 및 OOP 재편 | 워커 | `미착수` | `1-3` | 4.3절, R2, R3 | Sonnet | 튜너 서비스 한계와 과다 인자 해소 |
-| `4-3a` | `frame_compare_canvas.py`(986), `exception_rules_dialog.py`(978) 재편 | 워커 | `미착수` | `1-2` | 4.3절, R2, R3, R6 | Sonnet | 비교 캔버스/예외 규칙 창 한계 해소 |
-| `4-3b` | `frame_analysis.py`(962, 픽셀 루프 가드 유지), `frame_analysis_runner.analyze_frames`(247줄/22인자) 분해 및 `reanalysis_display` 흡수 | 워커 | `미착수` | `1-4` | 4.3절, R2, R3, R7 | Sonnet | 화질 분석 규칙 한계 해소 |
+| `4-1a` | `video_preview_window.py`(999, 25인자), `preview_modes.__init__`(18인자), `preview_keys._run`(중첩 14단계) OOP 재편 | 워커 | `완료` | `1-2` | 4.3절, R2, R3, R6 | Sonnet | 미리 보기 창 한계/인자/중첩 해소 |
+| `4-1b` | `settings_dialog.py`(997, 체인 5건) OOP 재편 및 `settings_form_fields`(17줄) 흡수 | 워커 | `완료` | `1-2` | 4.3절, R2, R3, R6 | Sonnet | 설정 대화상자 한계 해소 |
+| `4-1c` | `frame_analysis_controller.py`(994, `frame_review_flags` 흡수) 및 `data_cleanup_controller.py`(694, 체인 10건) OOP 재편 | 워커 | `완료` | `1-4` | 4.3절, R2, R3, R6 | Sonnet | 화질 분석/데이터 정리 컨트롤러 한계와 디미터 체인 해소 |
+| `4-2a` | `analysis_store.py`(981), `frame_analysis_store.py`(998) 연결/트랜잭션 + 도메인 Repository 조합 재편 | 워커 | `완료` | `1-4` | 4.3절, R2, R3 | Opus 설계 + Sonnet | 서비스 SQLite 저장소 2개 한계 해소 |
+| `4-2b` | `sample_tuner_service.py`(995, 15~18인자 4개) Parameter Object 도입 및 OOP 재편 | 워커 | `완료` | `1-3` | 4.3절, R2, R3 | Sonnet | 튜너 서비스 한계와 과다 인자 해소 |
+| `4-3a` | `frame_compare_canvas.py`(986), `exception_rules_dialog.py`(978) 재편 | 워커 | `완료` | `1-2` | 4.3절, R2, R3, R6 | Sonnet | 비교 캔버스/예외 규칙 창 한계 해소 |
+| `4-3b` | `frame_analysis.py`(962, 픽셀 루프 가드 유지), `frame_analysis_runner.analyze_frames`(247줄/22인자) 분해 및 `reanalysis_display` 흡수 | 워커 | `완료` | `1-4` | 4.3절, R2, R3, R7 | Sonnet | 화질 분석 규칙 한계 해소 |
 | `4-4a` | `core/messages.py` 역참조 해소, `core/config.py` 경고 해소, `REFERENCE_OUTPUT_TARGET_KBPS` 단일화, `exception_rule_row` `call_later`, `6b` 낡은 주석/중복 정의 8건 정리 | 워커 | `완료` | `1-4`, `0-2c` | 4.3절 | Sonnet | 역참조/설정 경고/중복 정의 일괄 종료 |
 | `4-4b` | `TODO.md` 6.4/7절 미사용 메서드, `6b` 미사용 코드/팔레트/SVG 일괄 제거 | 워커 | `완료` | `4-4a` | 4.3절 | Sonnet | 죽은 코드와 미사용 자산 일괄 종료 |
-| `4-5a` | `verify_module_size.py` `__init__.py` 본문/실행문 호출 집계 및 계층 교차 단일 호출자 제외, `AGENTS.md` 1절 동기화, 테스트 추가 | 워커 + 검토(`AGENTS.md`) | `미착수` | `4-4b` | 4.4절 1항, D10, D11 | Sonnet | 파편/미참조 오탐 4건 해소 |
-| `4-5b` | `check_meta_reminders.py` 변경 파일 기준 모듈 크기/파편 증분 알림(종료 코드 0) 및 테스트 추가 | 워커 | `미착수` | `4-5a` | 4.4절 2항, D6, D12 | Sonnet | `check.ps1`에서 신규 비대화/파편 가시화 |
-| `4-5c` | Ruff `C901` `max-complexity = 18` 도입(`pyproject.toml`) 및 위반 5건 분해 또는 `# noqa: C901` 사유 주석 정리 | 워커 | `미착수` | `4-4b` | 4.4절 3항, D12 | Sonnet | 줄 수 외 단일 함수 복잡도 상한 확보 |
-| `4-5d` | `tests/tools/test_architecture.py`에 `service/` 하위 패키지 무순환 검사(`test_service_packages_have_no_import_cycles`) 추가 | 워커 | `미착수` | `1-4` | 4.4절 4항, D12 | Sonnet | `service/` 패키지 경계 순환 예방 |
+| `4-5a` | `verify_module_size.py` `__init__.py` 본문/실행문 호출 집계 및 계층 교차 단일 호출자 제외, `AGENTS.md` 1절 동기화, 테스트 추가 | 워커 + 검토(`AGENTS.md`) | `완료` | `4-4b` | 4.4절 1항, D10, D11 | Sonnet | 파편/미참조 오탐 4건 해소 |
+| `4-5b` | `check_meta_reminders.py` 변경 파일 기준 모듈 크기/파편 증분 알림(종료 코드 0) 및 테스트 추가 | 워커 | `완료` | `4-5a` | 4.4절 2항, D6, D12 | Sonnet | `check.ps1`에서 신규 비대화/파편 가시화 |
+| `4-5c` | Ruff `C901` `max-complexity = 18` 도입(`pyproject.toml`) 및 위반 5건 분해 또는 `# noqa: C901` 사유 주석 정리 | 워커 | `완료` | `4-4b` | 4.4절 3항, D12 | Sonnet | 줄 수 외 단일 함수 복잡도 상한 확보 |
+| `4-5d` | `tests/tools/test_architecture.py`에 `service/` 하위 패키지 무순환 검사(`test_service_packages_have_no_import_cycles`) 추가 | 워커 | `완료` | `1-4` | 4.4절 4항, D12 | Sonnet | `service/` 패키지 경계 순환 예방 |
 
 ### 6.2 다음 순서
 
@@ -446,6 +446,18 @@ src/
 - **`0-3b` 시점(2026-12-13, 사용자 지시)**: 뒤로 더 미루지 않고 `2-2` 병합 직후 `2-1a`와 병렬로 착수
 - **`0-3b` 완료(2026-12-13)**: 설계와 분리는 Neon high, 검토는 Sol medium(지적 6건 반영). `docs/terminology/` 5개 파일로 나누고 `TERMINOLOGY.md`를 삭제함. 도메인 파일 4개는 목표 25KB를 넘지만 승인 용어와 툴팁 원문을 보존해 30KB 경고선 안에 둠. 승인 용어 누락은 작성자 스크립트 비교에서 0건. 과거 기록의 옛 파일 이름 표기는 그대로 둠
 - **정기 통합 리뷰(2026-12-13)**: `4cc5cb1` ~ `1dba918`, 지적 4건 처리. `4-4b` 몫 중 `format_duration_seconds`와 효과 없는 설정 `duration_decimals`를 앞당겨 제거(`8041230`, 코어 설정 69개). `0-2c` 기록의 `duration_decimals` 유지는 이것으로 대체함
+
+- **`4-1a` 완료(2026-12-14)**: `17759aa`, `0ac7819`, `47d27d6`, `ee188bf`. `video_preview_window.py` 999줄에서 824줄, 메서드 63개에서 52개, `__init__` 필드 43개에서 18개, 생성 인자 25개에서 4개
+- **`4-1b` 완료(2026-12-14)**: `8641778`, `9a36e80`. `settings_dialog.py` 997줄에서 766줄, 메서드 53개에서 42개, `src` 임포트 모듈 26개에서 16개. `__init__` 필드는 27개에서 28개
+- **`4-1c` 완료(2026-12-14)**: `45a9a87`, `45ca17a`, `33252f5`, `dfb21c6`. `data_cleanup_controller.py` 684줄에서 325줄, 메서드 40개에서 10개. `frame_analysis_controller.py`는 994줄에서 954줄, 필드 25개에서 20개, 임포트 30개 그대로라 여유가 작아 이 파일에 기능을 더할 때 분할 여부를 다시 검토함
+- **`4-2a` 완료(2026-12-14)**: `cae63a0`, `1eba378`, `fd7a5d9`, `505dd9a`, `fdd6f7b`, `4f2c8f6`, `35c2874`. 리뷰 수정 `4088873`, `95d382e`. `analysis_store.py` 981줄에서 274줄, `frame_analysis_store.py` 998줄에서 203줄. 위임 메서드가 남아 메서드 수 감소는 39개에서 35개, 33개에서 30개
+- **`4-2b` 완료(2026-12-14)**: `e54f967`, `35d6f52`. `sample_tuner_service.py` 995줄에서 662줄
+- **`4-3a` 완료(2026-12-14)**: `76115af`, `b74cd04`, `c337214`, `7b93b82`. `frame_compare_canvas.py` 986줄에서 828줄, `exception_rules_dialog.py` 978줄에서 884줄
+- **`4-3b` 완료(2026-12-14)**: `c536daa`, `70a78e4`, `6b5879b`, `cfc374a`. `frame_analysis.py` 962줄에서 612줄, `frame_analysis_runner.py` 767줄에서 515줄, `analyze_frames` 247줄에서 73줄. `analyze_frames`의 인자 22개는 그대로 둠
+- **`X1-b-D6` 완료(2026-12-14)**: `8832f4b`, `957263b`. 공용 `transaction()`이 `COMMIT` 실패 때 되돌리도록 고친 뒤 프레임 저장소의 직접 작성 블록을 옮김. `4-4a` 기록의 "고치지 않음"은 이것으로 대체함
+- **`4-5a`~`4-5d` 완료(2026-12-14~15)**: `b1ffefb`, `a28a01e`, `573e1cb`, `034de2d`, `370ec68`. 파편 경고 15건에서 11건. 복잡도 위반 5건은 분해하지 않고 사유를 단 `noqa`로 둠(심화 정리는 `module-health-and-extensibility`)
+- **보류 단계 동작 비교(2026-12-14, 기준 `c39d75e`)**: 여백 계산 출력이 같고 시간 비는 0.94~1.04, 분석 저장소와 프레임 저장소의 공개 호출 결과(스키마, 전체 행, 비우기, 손상본 보존) 303줄 동일(작업 기록 값 이동 경로는 실행하지 않음), 화면 24장 픽셀 단위 동일. 영상을 연 미리 보기처럼 자동 캡처로 확인하지 못한 화면은 브리지 사람 확인 항목
+- **전체 검증(2026-12-15)**: `573e1cb`에서 통과(트리 `5ca6077471`, 함수 실행 예외 25건)
 
 ---
 

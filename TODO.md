@@ -125,22 +125,19 @@
 
 ## 6. 구조 개편 (모듈 크기와 아키텍처)
 
-> 실행 계획과 상세 단계표는 [`docs/plans/codebase-cleanup/PLAN.md`](docs/plans/codebase-cleanup/PLAN.md)(0~4단계)와 후속 [`docs/plans/module-health-and-extensibility/PLAN.md`](docs/plans/module-health-and-extensibility/PLAN.md)(D12 보류 항목, 잔여 허브, `C901` 심화, 확장 축 OCP 경계)로 이관함(6.5절은 D5에 따라 별도 후속 계획 분리). `scripts/verify_module_size.py`가 소프트 상한(500줄) 초과와 화이트리스트 기록 대비 증가를 보고하며, 정확한 줄 수는 스크립트 출력을 기준으로 함.
+> 모듈 크기 정리는 [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md)(0~4단계)에서 마쳤고, 남은 구조 과제는 [`module-health-and-extensibility`](docs/plans/module-health-and-extensibility/PLAN.md)(D12 보류 항목, 잔여 허브, `C901` 심화, 확장 축 OCP 경계)로 이관함(6.5절은 D5에 따라 별도 후속 계획 분리). `scripts/verify_module_size.py`가 소프트 상한(500줄) 초과와 화이트리스트 기록 대비 증가를 보고하며, 정확한 줄 수는 스크립트 출력을 기준으로 함.
 
-### 6.1. 우선 분리 대상 -> `codebase-cleanup` 3~4단계
+### 6.1. 분할 여부를 다시 볼 파일
 
-* **(예정) 표와 뷰** (`3-1a`~`3-1c`): [`video_table_view.py`](src/gui/table/video_table_view.py), [`table_model.py`](src/gui/table/table_model.py), [`table_grouping.py`](src/gui/table/table_grouping.py)의 OOP 재편과 주변 미세 파편 통폐합(`X4-a-D6`)
-* **(예정) 메인 창 배선** (`3-2a`): [`main_window.py`](src/gui/main_window.py), [`window_layout.py`](src/gui/window_layout.py)의 조립과 런타임 제어 분리
+* **(선택) 여유가 작은 파일**: [`frame_analysis_controller.py`](src/gui/controllers/frame_analysis_controller.py), [`filter_bar.py`](src/gui/widgets/filter_bar.py)는 기능을 더하기 전에 책임 경계를 확인해 분할 여부를 정함
   * 참고(2026-11-16): 설정, 튜너, 도움말 핸들러가 `_session`, `_tasks`, `_app_state`, `dialogs` 등 MainWindow 비공개 속성에 의존해 테스트 참조(`open_tuner`, `_on_criteria_changed` 등)를 함께 정리해야 함
-* **(예정) 컨트롤러** (`3-3`, 보류 중인 `4-1c`): [`session_controller.py`](src/gui/controllers/session_controller.py), [`frame_analysis_controller.py`](src/gui/controllers/frame_analysis_controller.py), [`data_cleanup_controller.py`](src/gui/controllers/data_cleanup_controller.py)의 화면 조립과 서비스 위임 분리
 
-### 6.2. 화면 조립 모듈 -> `codebase-cleanup` 2단계, 4단계
+### 6.2. 대청소 감사에서 남은 낮음 지적
 
-* **(선택) 사용자 작업 단위 분리**: 900줄 이상인 [`settings_dialog.py`](src/gui/settings/settings_dialog.py)(`4-1b`), `encode_progress_window.py`(`2-1a`), [`video_preview_window.py`](src/gui/preview/video_preview_window.py)(`4-1a`)는 필수 분리(`4-1a`, `4-1b`는 보류하며 해당 파일을 고칠 때 진행). 나머지 소프트 상한 초과(`encode_progress_card.py`, `encode_progress_panels.py`, `frame_compare_view.py`, [`header_bar.py`](src/gui/widgets/header_bar.py), [`table_columns.py`](src/gui/table/table_columns.py))는 수정 시 선제 분할 규칙으로 관리
-
-### 6.3. 서비스와 코어 실행 모듈 -> `codebase-cleanup` 2단계, 4단계
-
-* **(선택) 실행 흐름, 캐시, IO 분리**: 900줄 이상인 `sample_tuner_service.py`(`4-2b`), [`analysis_store.py`](src/service/analysis_store.py)(`4-2a`), [`encode_service.py`](src/service/encode/encode_service.py)(`2-2`), [`frame_analysis.py`](src/core/analysis/frame_analysis.py)와 [`frame_analysis_runner.py`](src/core/analysis/frame_analysis_runner.py)(`analyze_frames`, `4-3b`)는 재편(`4-2a`, `4-2b`, `4-3b`는 보류하며 해당 파일을 고칠 때 진행)(`cui_printer.py`는 `0-2b` 폐지). 나머지 소프트 상한 초과(`frame_analysis_service.py`, [`analysis_probe.py`](src/service/analysis_probe.py), [`encode_history.py`](src/service/encode/encode_history.py), [`state_codec.py`](src/core/settings/state_codec.py), [`frame_scan.py`](src/core/analysis/frame_scan.py), [`frame_compare.py`](src/core/analysis/frame_compare.py), [`prober.py`](src/core/analysis/prober.py))는 수정 시 선제 분할 규칙으로 관리. `scripts/`의 실측 도구는 단일 목적 스크립트라 손대지 않음
+* **(선택) SQLite 상수와 보조 파일**: `SQLITE_BUSY_TIMEOUT_SEC`가 저장소 모듈마다 따로 정의됨. [`analysis_connection.py`](src/service/analysis_connection.py)의 `SQLITE_SIDE_FILE_SUFFIXES`에 `-journal`이 없음
+* **(선택) 비교 캔버스**: [`frame_compare_canvas.py`](src/gui/compare/frame_compare_canvas.py)가 뷰포트에 넘기는 크기 조회 `lambda`가 순환 참조를 만듦. `is_fit()`은 테스트만 부름
+* **(선택) 테스트 도우미 중복**: `tests/gui/dialogs/`의 예외 규칙 창 테스트 두 모듈이 `make_video`를 각각 정의함
+* **(추후) 부하에서 느린 테스트**: `tests/service/frame_analysis`가 다른 검사와 함께 돌면 `check.ps1`의 샤드 제한 시간에 걸린 적 있음(2026-12-14)
 
 ### 6.4. 긴 함수
 
@@ -174,7 +171,6 @@
 * **(본격 진행 예정) `check.ps1` 병렬 실행의 팝오버 Enter 테스트 간헐 실패**: `tests.gui.dialogs.test_exception_rules_dialog`의 `ExceptionRulesPopoverTests.test_acceptance_enter_keeps_popover_open`이 병렬 검사에서 `dlg.completer.is_open`이 거짓으로 실패하고 단독 실행과 재실행은 통과(2026-12-05, 하루 두 번). 타이머나 포커스 시점에 기대는 것으로 추정(미조사). 함수를 직접 호출하거나 타이머를 직접 발동하는 결정적 테스트로 고칠 후보. 2026-12-06 표 복원 테스트(`tests.gui.table.test_table_top_restore`의 `test_saved_file_stays_on_top_after_the_analysis_report_rebuilds_rows`)도 워커 두 개가 도는 부하에서 한 번 실패하고 단독 실행은 통과했으므로 같은 묶음으로 조사해, 병렬 부하에서 깨지는 시점 의존 테스트를 결정적으로 고침(사용자 결정 2026-12-06)
 * **(선택) `6b` 전수 점검 이관 목록(2026-12-03, `docs/plans/done/direct-encoding/REVIEW_6B.md` 7.1.1절)**:
   * **테스트 공백**: `P1-D1`/`P1-D3`(지문, `excluded_dirnames`), `P2-D5`/`P2-D6`(`baseline_cq` 경계, 정책 우선순위), `P3-A-D6`/`P3-A-D7`(취소 중 CPU 재시도 금지, 절전, 메타데이터/색 인자), `P4-B-D1`(SSIM 캐시 복원), `P5-C-D4`(BMP 폴백 반대 순서), `P6-A-D10`(4판 미적중), `P6-B-D8`(도움말/CUI), `X1-a-D2`/`D5`/`D6`, `X1-b-D2`/`D3`/`D5`, `X2-a-D5`/`D7`~`D9`, `X2-b-D7`/`D8`, `X3-a-D3`, `X3-b-D8`, `X4-a-D1`~`D3`/`D7`, `X4-c-D6`
-  * **(보류) `BEGIN IMMEDIATE` 중복(`X1-b-D6`)**: `frame_analysis_schema.py`, `frame_override_rows.py`의 직접 작성 블록은 `COMMIT` 실패 때 `ROLLBACK`하므로 공용 `transaction()`으로 바꾸려면 그 동작부터 맞춰야 함
   * **현행 유지 결정**: 명령 기록 표 영상 열 더블클릭은 명령 복사 유지(`X4-b-D11`)
   * **사용자 실기 확인**: [`docs/QA_CHECKLIST.md`](docs/QA_CHECKLIST.md)로 분리(2026-12-03, `6b` 보고서 4절 체크리스트)
 

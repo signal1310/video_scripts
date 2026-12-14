@@ -65,7 +65,6 @@ __all__ = [
 DEFAULT_GROUP_KEY: str = DEFAULT_GROUP_BY
 FOLDER_GROUP_LABEL: str = "폴더"
 NONE_GROUP_LABEL: str = "없음"
-GROUP_BUTTON_PREFIX: str = "그룹: "
 EMPTY_GROUP_LABEL: str = "(값 없음)"
 ROOT_GROUP_LABEL: str = "(최상위)"
 GROUP_BY_OPTION_TIP: str = "영상을 폴더나 범주형 열 값으로 묶어 접을 수 있는 그룹 머리글을 표시합니다."

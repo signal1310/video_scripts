@@ -554,15 +554,9 @@ class TestRowGroupButton(GuiTestCase):
 
     def _button(self) -> RowGroupButton:
         """묶기 항목과 그룹 수를 채운 그룹 버튼을 만들어 정리를 등록하고 반환"""
-        button = RowGroupButton(
-            None,
-            options=[("folder", "폴더"), ("column:4", "코덱")],
-            counts={"folder": 2, "column:4": 0},
-            group_by="",
-            label="",
-            count=0,
-            palette=DARK_PALETTE,
-        )
+        button = RowGroupButton(None, palette=DARK_PALETTE)
+        button.set_options([("folder", "폴더"), ("column:4", "코덱")])
+        button.set_counts({"folder": 2, "column:4": 0})
         self.addCleanup(button.close)
         return button
 

@@ -412,25 +412,15 @@ class RowGroupButton(QPushButton):
     expand_all_requested = pyqtSignal()
     collapse_all_requested = pyqtSignal()
 
-    def __init__(
-        self,
-        parent: QWidget | None,
-        *,
-        options: list[tuple[str, str]],
-        counts: dict[str, int],
-        group_by: str,
-        label: str,
-        count: int,
-        palette: ThemePalette,
-    ) -> None:
+    def __init__(self, parent: QWidget | None, *, palette: ThemePalette) -> None:
         super().__init__(parent)
         self.setObjectName("RowGroupButton")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._options: list[tuple[str, str]] = list(options)
-        self._counts: dict[str, int] = dict(counts)
-        self._group_by: str = group_by
-        self._label: str = label if group_by else NONE_LABEL
-        self._count: int = count if group_by else 0
+        self._options: list[tuple[str, str]] = []
+        self._counts: dict[str, int] = {}
+        self._group_by: str = ""
+        self._label: str = NONE_LABEL
+        self._count: int = 0
         self._actions: RowGroupMenuActions | None = None
         self._emitting: bool = False
         self._palette: ThemePalette = palette
@@ -444,8 +434,6 @@ class RowGroupButton(QPushButton):
         # - 그룹 수는 글자 대신 캐럿 앞 알약으로 보여 주고, 알약 몫만큼 오른쪽 여백을 비움
         self._badge = FilterBarCountBadge(self)
         self.setText(self.full_label)
-        if self._options:
-            self._rebuild_menu()
 
     @property
     def full_label(self) -> str:

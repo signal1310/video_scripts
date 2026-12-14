@@ -9,6 +9,7 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QPoint
+from PyQt6.QtGui import QStandardItemModel
 from PyQt6.QtWidgets import QApplication, QScrollBar, QWidget
 
 from src.core.config import ClassifierConfig
@@ -40,14 +41,29 @@ class DialogCoordinatorLogTests(GuiTestCase):
         self.addCleanup(self.coordinator.close_all)
 
     def test_clear_logs_empties_the_buffer(self) -> None:
-        """로그를 쌓은 뒤 초기화하면 보관 이력이 비는지 검증"""
+        """로그를 쌓은 뒤 작업 기록 창에서 비우면 화면과 보관 이력이 함께 비는지 검증"""
         self.coordinator.append_log("첫 줄")
         self.coordinator.append_log("둘째 줄")
-        self.assertEqual(len(self.coordinator._log_history), 2)
+        model = QStandardItemModel(self.parent)
+        dialog = self.coordinator.show_log_dialog(
+            export_model=model, base_dir_provider=lambda: ""
+        )
+        shown = dialog.text_edit.toPlainText()
+        self.assertIn("첫 줄", shown)
+        self.assertIn("둘째 줄", shown)
 
-        self.coordinator.clear_logs()
+        dialog.log_panel.btn_clear.click()
 
-        self.assertEqual(self.coordinator._log_history, [])
+        cleared = dialog.text_edit.toPlainText()
+        self.assertNotIn("첫 줄", cleared)
+        self.assertNotIn("둘째 줄", cleared)
+        # - 이력이 남아 있으면 다시 연 창에 옛 줄이 나타나므로 재사용 창으로 보관 상태를 확인
+        dialog.close()
+        reopened = self.coordinator.show_log_dialog(
+            export_model=model, base_dir_provider=lambda: ""
+        )
+        self.assertNotIn("첫 줄", reopened.text_edit.toPlainText())
+        self.assertNotIn("둘째 줄", reopened.text_edit.toPlainText())
 
     def test_warn_missing_recent_dir_shows_a_warning_with_the_path(self) -> None:
         """없는 최근 폴더 경고가 부모 위젯, 제목, 경로를 담아 뜨는지 검증"""

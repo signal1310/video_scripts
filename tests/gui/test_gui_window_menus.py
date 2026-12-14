@@ -85,7 +85,6 @@ class TestGUIWindowMenus(GuiWindowTestCase):
         mw, _ = self._loaded_window(with_report=False)
         logging.getLogger("src").warning("테스트 경고 메시지")
         _APP.processEvents()
-        self.assertTrue(any("테스트 경고 메시지" in line for line in mw.dialogs._log_history))
         mw.show_log_dialog()
         dialog = mw.dialogs.log_dialog
         assert dialog is not None

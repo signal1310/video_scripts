@@ -66,6 +66,22 @@ class TestProberModule(unittest.TestCase):
             extract_rotate_info({"tags": {"ROTATE": "270"}}),
             (270, "Stream Tag 270°"),
         )
+        # Display Matrix(CCW 규약): ±180° -> 180°(시계 방향)
+        self.assertEqual(
+            extract_rotate_info({"side_data_list": [{"rotation": -180.0}]}),
+            (180, "Display Matrix -180°"),
+        )
+        self.assertEqual(
+            extract_rotate_info({"side_data_list": [{"rotation": 180.0}]}),
+            (180, "Display Matrix 180°"),
+        )
+        # Display Matrix와 tags.rotate가 함께 있으면 Display Matrix가 우선
+        self.assertEqual(
+            extract_rotate_info(
+                {"side_data_list": [{"rotation": -90.0}], "tags": {"rotate": "180"}}
+            ),
+            (90, "Display Matrix -90°"),
+        )
         self.assertEqual(extract_rotate_info({}), (0, None))
 
     @patch("src.core.analysis.prober.run_ffprobe")

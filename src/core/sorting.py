@@ -30,5 +30,3 @@ def natural_sort_key(name: str) -> list[tuple[int, int | str]]:
         (0, tok) if isinstance(tok, int) else (1, tok)
         for tok in _tokenize_windows_name(str(name))
     ]
-
-

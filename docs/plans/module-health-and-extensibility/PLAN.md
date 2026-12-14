@@ -4,7 +4,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 위치 | `docs/plans/module-health-and-extensibility/PLAN.md` (선행 계획: `docs/plans/codebase-cleanup/PLAN.md`, `docs/plans/policy-and-lifecycle/PLAN.md`, 후속 계획: `docs/plans/encode-history/PLAN.md`, 관련 계획: `docs/plans/encode-eta-accuracy/PLAN.md`, `TODO.md`) |
+| 위치 | `docs/plans/module-health-and-extensibility/PLAN.md` (선행 계획: `docs/plans/done/codebase-cleanup/PLAN.md`, `docs/plans/policy-and-lifecycle/PLAN.md`, 후속 계획: `docs/plans/encode-history/PLAN.md`, 관련 계획: `docs/plans/encode-eta-accuracy/PLAN.md`, `TODO.md`) |
 | 문서 위치(`TEMPLATE.md` 뼈대) | 규칙 절 0절, 승인 표 2.1절, 단계표 6.1절, 진행 기록 8절 |
 | 표기 | `확인`은 `c41154e` 기준 코드, AST, Ruff 실측 사실. `미확인`은 각 단계 설계 시 확정할 사항 |
 | 개정 | 판 변경 내용은 문서 끝 "부록. 개정 이력" |
@@ -47,7 +47,7 @@
 3. **`encode-eta-accuracy` 겹침 규칙(`src/core/encode/encode_eta_forecast.py`)**:
    - `1-3`에서 `forecast_finish`를 추가로 손대야 할 경우 `docs/plans/encode-eta-accuracy/PLAN.md` 0절(하네스 `--matrix` 전후 비교)을 지켜 모든 조건의 출력과 점수가 100% 일치함을 확인하거나 `# noqa: C901` 유지를 먼저 검토한다.
 4. **OOP, 테스트 결합, 동작 유지 확인**:
-   - 허브 분리(`1-1`) 전에는 특성화 테스트를 먼저 고정하고 `tests/`의 비공개(`._`) 결합을 먼저 푼다(`docs/plans/codebase-cleanup/PLAN.md` 0절 규칙 6과 동일).
+   - 허브 분리(`1-1`) 전에는 특성화 테스트를 먼저 고정하고 `tests/`의 비공개(`._`) 결합을 먼저 푼다(`docs/plans/done/codebase-cleanup/PLAN.md` 0절 규칙 6과 동일).
    - `2-1` 병합 전에는 기존 FFmpeg 명령 인자 목록과 사후 게이트 판정 결과의 전후 100% 동치를 단위 테스트로 고정하고, 필요 시 `scripts/measure_encode_scenarios.py`로 합성 시나리오 동치를 확인한다.
    - 신규/수정 테스트가 `src/` 비공개(`._`) 속성에 새로 결합하지 않도록 감시한다.
 

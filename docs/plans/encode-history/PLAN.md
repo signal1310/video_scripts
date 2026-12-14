@@ -4,7 +4,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 위치 | `docs/plans/encode-history/PLAN.md`. 순서와 상태는 `docs/plans/INDEX.md`가 기준이고 `docs/plans/done/direct-encoding/PLAN.md`와는 별개(선행 계획: `docs/plans/codebase-cleanup/PLAN.md`, `docs/plans/module-health-and-extensibility/PLAN.md`) |
+| 위치 | `docs/plans/encode-history/PLAN.md`. 순서와 상태는 `docs/plans/INDEX.md`가 기준이고 `docs/plans/done/direct-encoding/PLAN.md`와는 별개(선행 계획: `docs/plans/done/codebase-cleanup/PLAN.md`, `docs/plans/module-health-and-extensibility/PLAN.md`) |
 | 문서 위치(`TEMPLATE.md` 뼈대) | 규칙 절 0절, 승인 표 2절, 단계표 6절, 진행 기록 8절 |
 | 표기 | "확인"은 코드로 직접 확인한 사실, "미확인"은 아직 코드로 확인하지 않은 가정 |
 | 개정 | 판 변경 내용과 3판 절 번호 대응은 문서 끝 "부록. 개정 이력" |
@@ -487,7 +487,7 @@
 | 4 | 설정 비교, 누적 집계(사용 후 재결정) | `미착수` | 2-5 | 4.11절, D3 | 분석 |
 
 - 2-0 보류 사유와 조건(사용자 결정 2026-12-08, 2026-12-14 순서 조정): 사용자가 `codebase-cleanup`과 후속 `module-health-and-extensibility`를 마친 뒤에 이 계획을 착수하기로 했으므로, 2-0 사전 조사도 선행 계획 완료 뒤로 미룸. 리팩터링(`EncodeCoordinator`, `SessionPersistence`, `table_command_actions` 정리 포함)으로 메인 창, 세션 컨트롤러, 표 주변 경계가 바뀔 수 있어 지금 조사하면 낡을 수 있음
-- 2-0은 대청소 `3-1a`의 `VideoEvaluation` 필드와 식별자 의존성 설계 메모(`docs/plans/codebase-cleanup/EVAL_DEPENDENCIES.md`)를 출발점으로 삼음. 여러 모듈(메인 표, `table_display_values.py`, 정렬 필터 모델, 세션 컨트롤러, 미리 보기 컨트롤러, 전후 비교 세션)을 함께 읽고 최종 재사용 범위와 결합 해제 방법, 특수 열(외부 상태 오버레이)의 OCP 경계 분리 여부를 핫 패스 무할당 조건 아래 판단하는 Opus급 조사임. 조사 결과를 3.5~3.8절에 반영하고, 2-0의 실제 작업 항목은 그 결과로 정함
+- 2-0은 대청소 `3-1a`의 `VideoEvaluation` 필드와 식별자 의존성 설계 메모(`docs/plans/done/codebase-cleanup/EVAL_DEPENDENCIES.md`)를 출발점으로 삼음. 여러 모듈(메인 표, `table_display_values.py`, 정렬 필터 모델, 세션 컨트롤러, 미리 보기 컨트롤러, 전후 비교 세션)을 함께 읽고 최종 재사용 범위와 결합 해제 방법, 특수 열(외부 상태 오버레이)의 OCP 경계 분리 여부를 핫 패스 무할당 조건 아래 판단하는 Opus급 조사임. 조사 결과를 3.5~3.8절에 반영하고, 2-0의 실제 작업 항목은 그 결과로 정함
 - 0단계(저장만 하는 변화 없는 작업)는 메인 창을 건드리지 않으므로 리팩터링과 무관하게 먼저 해도 됨. 착수 시점은 사용자가 정함
 - 시안, 용어, 모델 규칙은 0절
 

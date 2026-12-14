@@ -1,10 +1,10 @@
 # 프로그램 동작 정책 기준화 및 계획 수명 주기 개편
 
-> **상태 `hold`** | 영구 프로그램 정책 문서(`docs/policy/`) 전수 구축, 계획 입구/출구 스킬(`plan-new`, `plan-close`) 신설, 닫힌 계획 흔적(코드, 도움말, 문서, 1회성 스크립트) 정리와 `docs/plans/done/` 폐지 계획 | 3판 (2026-12-15)
+> **상태 `ready`** | 영구 프로그램 정책 문서(`docs/policy/`) 전수 구축, 계획 입구/출구 스킬(`plan-new`, `plan-close`) 신설, 닫힌 계획 흔적(코드, 도움말, 문서, 1회성 스크립트) 정리와 `docs/plans/done/` 폐지 계획 | 3판 (2026-12-15)
 
 | 항목 | 내용 |
 |---|---|
-| 위치 | `docs/plans/policy-and-lifecycle/PLAN.md` (선행 계획: `docs/plans/codebase-cleanup/PLAN.md`, 후속 계획: `docs/plans/module-health-and-extensibility/PLAN.md`, 관련 문서: `AGENTS.md`, `REVIEW.md`, `docs/plans/INDEX.md`, `docs/plans/TEMPLATE.md`, `TODO.md`, `docs/QA_CHECKLIST.md`) |
+| 위치 | `docs/plans/policy-and-lifecycle/PLAN.md` (선행 계획: `docs/plans/done/codebase-cleanup/PLAN.md`, 후속 계획: `docs/plans/module-health-and-extensibility/PLAN.md`, 관련 문서: `AGENTS.md`, `REVIEW.md`, `docs/plans/INDEX.md`, `docs/plans/TEMPLATE.md`, `TODO.md`, `docs/QA_CHECKLIST.md`) |
 | 문서 위치(`TEMPLATE.md` 뼈대) | 규칙 절 0절, 승인 표 2.1절, 단계표 6.1절, 진행 기록 8절 |
 | 표기 | `확인`은 `a19e547` 기준 저장소 실측 사실. `미확인`은 전수 조사(`1-1`)와 스크립트 분류(`2-3`) 시 확정할 사항 |
 | 개정 | 판 변경 내용은 문서 끝 "부록. 개정 이력" |
@@ -19,8 +19,8 @@
 |---|---|
 | **무엇을** | 영구 도메인 정책 문서(`docs/policy/` 5개 도메인 + `README.md` 색인) 1판 전수 구축(`0-1`~`1-2`), 사용자 도움말 UI 3곳과 코드/테스트/상시 문서/1회성 옛 `scripts/`의 닫힌 계획 흔적 정리(`2-1a`~`2-3`), `plan-new`/`plan-close` 스킬 신설과 기존 스킬/메타문서/자동 검사 동기화 및 `docs/plans/done/` 폐지(`3-1`~`3-3`) |
 | **왜** | `docs/plans/done/`(5개 파일, 약 887KB)에 일회성 작업 기록과 영구 프로그램 정책/실측 근거가 혼재되어 `결정 N`, `12.N절` 같은 임시 번호가 `src/`(48개 파일 90줄)와 사용자 도움말 UI(3곳)까지 퍼졌고, 닫힌 계획을 삭제할 판단 기준과 1회성 `scripts/` 정리 절차도 없기 때문 |
-| **지금 어디** | `codebase-cleanup` 마감 정기 리뷰 및 종료 대기(`hold`) |
-| **다음 한 걸음** | `codebase-cleanup` 마감 완료 직후 `hold` 해제 후 `0-1` 정책 구조/졸업 규칙 확정 착수 |
+| **지금 어디** | `codebase-cleanup` 마감 완료(2026-12-15), 착수 대기 |
+| **다음 한 걸음** | `0-1` 정책 구조/졸업 규칙 확정 착수 |
 
 **단계 로드맵**
 

@@ -50,7 +50,7 @@
 * **(예정) VFR 원본의 키프레임 간격**: 앱이 `-g`를 평균 fps(`프레임 수 / 길이`)로 환산한 프레임 수로 주므로 가변 프레임 원본의 느린 구간에서 간격이 1초를 넘음(합성 VFR 표본 1초 GOP `1.752`초, 다섯 인코더 같음, 12.34절). 시간 기반 키프레임(`-force_key_frames expr:gte(t,n_forced*1)`)을 VFR 원본에만 쓰는 안을 검토. 결정 7 원문의 제외 사유(샤나 바이트 일치)는 정책 전환으로 사라짐
 * **(선택) `libsvtav1` 품질값 18 구간**: 매핑(`2.38 x 18 - 41.675`)이 CRF 약 1이 되어 거의 무손실로 인코딩되고 실제 용량이 예상의 약 7배(12.31절 비 중앙값 `7.37`, 12.38절 관찰). 낮은 품질값 구간의 매핑 하한이나 모델 처리를 검토
 * **(선택) `libx265` `no-sao` 재측정**: BD-Rate 중앙값 -2.71%로 채택 기준 -3.0%에 0.29%p 모자라고 표본이 5개뿐(12.33절, 12.39.1절). 표본을 늘려 다시 재면 결론이 바뀔 수 있음
-* **(선택) 크기 보정 계수 중복 곱셈 정리**: `E3-4a` 카드 3번(`size_estimator`의 크기 계수 중복 곱셈 제거)은 수치가 같고 구조만 바뀌어 [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) 범위에서 제외함. 필요하면 별도 카드로 진행. 미완 패치는 브리지 `queue/refs/e34a-step3-wip/e34a_step3_wip.patch`에 보관(현재 코드에는 적용되지 않음)
+* **(선택) 크기 보정 계수 중복 곱셈 정리**: `E3-4a` 카드 3번(`size_estimator`의 크기 계수 중복 곱셈 제거)은 수치가 같고 구조만 바뀌어 [`codebase-cleanup`](docs/plans/done/codebase-cleanup/PLAN.md) 범위에서 제외함. 필요하면 별도 카드로 진행. 미완 패치는 브리지 `queue/refs/e34a-step3-wip/e34a_step3_wip.patch`에 보관(현재 코드에는 적용되지 않음)
 * **(선택) 영상별 직접 지정 백업의 화면 연결 또는 폐기 결정**: `service/designations_backup.py`는 내보내기와 불러오기가 구현되어 있으나 호출하는 화면이 없음(`X1-b-D4`). 연결하면 불러올 때 제외 폴더를 건너뛰지 않는 점을 함께 검토
 * **(예정) `measure_policy.py decode`의 상대 경로 입력**: `--clips-dir`가 상대 경로이면 실행 폴더가 달라 입력을 못 열고 MD5가 빔(12.33절 도구 관찰, 절대 경로로 다시 실행해 우회). 다른 하위 명령은 영향 없음
 * **(선택) MP4 `+faststart`와 `Xtra` 공존**: 로컬 재생에는 이득이 없고 `stco`/`co64` 오프셋 보정 위험이 있어 정책 전환 범위에서 뺌. 네트워크 스트리밍 요구가 생기면 검토
@@ -116,7 +116,7 @@
   * 영어 표기가 더 적절한 모든 곳: 알고리즘뿐 아니라 업계에서 영어로 통용되는 용어(코덱, 지표, 인코딩 설정 이름 등)를 전수 조사해, 한국어로 옮긴 말이 오히려 낯선 곳을 찾아 영어 또는 영어 병기로 바꿀지
   * 과한 현지화 점검: 순화하거나 새로 지은 한국어 용어가 실제 사용자(영상 작업자, 일반 사용자)에게 자연스러운지, 어색한 번역투나 "북한 문화어" 같은 인상을 주는 말은 없는지. 사용자가 이미 아는 영어 용어는 되살림
   * 용어 사전(도움말 용어 사전 탭, [`glossary_data.py`](src/gui/help/glossary_data.py))에 영어 병기를 넣을지. 표제어는 한국어 표준어를 유지하고 영어 원어를 괄호로 병기하거나 검색어로 쓰는 안을 비교
-* **(추후) 다국어(i18n) 대비 카탈로그** (대청소 완료 후 별도 계획 `terminology-i18n-catalog`, [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) 2~4단계에서 i18n-ready 경계 선행 유지)
+* **(추후) 다국어(i18n) 대비 카탈로그** (대청소 완료 후 별도 계획 `terminology-i18n-catalog`, [`codebase-cleanup`](docs/plans/done/codebase-cleanup/PLAN.md) 2~4단계에서 i18n-ready 경계 선행 유지)
   * [`models.py`](src/core/models.py)(`QualityZone`, `SmartAction`), [`file_manager.py`](src/core/analysis/file_manager.py) 경고 등에서 한국어 직결을 제거하고 식별자/코드와 파라미터를 반환
   * GUI(`PyQt6`)와 하위 계층이 함께 쓰는 순수 파이썬 `gettext(.po/.mo)` 또는 `locales/*.json` + `t(key, **params)`로 [`messages.py`](src/core/messages.py) 확장
   * `unittest`에서 기준 언어(`ko`)와 추가 언어팩 간 키, 플레이스홀더(`{count}`, `{kbps}` 등) 일치 검증
@@ -125,7 +125,7 @@
 
 ## 6. 구조 개편 (모듈 크기와 아키텍처)
 
-> 모듈 크기 정리는 [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md)(0~4단계)에서 마쳤고, 남은 구조 과제는 [`module-health-and-extensibility`](docs/plans/module-health-and-extensibility/PLAN.md)(D12 보류 항목, 잔여 허브, `C901` 심화, 확장 축 OCP 경계)로 이관함(6.5절은 D5에 따라 별도 후속 계획 분리). `scripts/verify_module_size.py`가 소프트 상한(500줄) 초과와 화이트리스트 기록 대비 증가를 보고하며, 정확한 줄 수는 스크립트 출력을 기준으로 함.
+> 모듈 크기 정리는 [`codebase-cleanup`](docs/plans/done/codebase-cleanup/PLAN.md)(0~4단계)에서 마쳤고, 남은 구조 과제는 [`module-health-and-extensibility`](docs/plans/module-health-and-extensibility/PLAN.md)(D12 보류 항목, 잔여 허브, `C901` 심화, 확장 축 OCP 경계)로 이관함(6.5절은 D5에 따라 별도 후속 계획 분리). `scripts/verify_module_size.py`가 소프트 상한(500줄) 초과와 화이트리스트 기록 대비 증가를 보고하며, 정확한 줄 수는 스크립트 출력을 기준으로 함.
 
 ### 6.1. 분할 여부를 다시 볼 파일
 
@@ -178,8 +178,8 @@
 
 > 문서에 적은 숫자와 목록이 코드와 어긋나는 것을 줄이는 과제입니다. 경로, 링크, 점 경로는 이미 `test_metadata_sync`가 검사하므로 여기서는 나머지를 다룹니다.
 
-* **(예정) 문서 크기/벽돌 줄 경고 및 정합성 검사** -> [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) `0-4b` 이관: 상시 문서 크기/벽돌 줄 경고와 숫자 계약 검사로 통합(`sync_docs` 자동 생성기는 D2에 따라 필요 시 추후 선택 도입)
-* **(예정) 규칙 구멍 메우기** -> [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) `0-4a` 이관: `sync` 스킬 문서 목록에 TODO.md 추가, `AGENTS.md` 7절의 "요청하지 않은 TODO.md 수정 금지"에 "관련 모듈을 고칠 때의 동기화는 예외" 추가
+* **(예정) 문서 크기/벽돌 줄 경고 및 정합성 검사** -> [`codebase-cleanup`](docs/plans/done/codebase-cleanup/PLAN.md) `0-4b` 이관: 상시 문서 크기/벽돌 줄 경고와 숫자 계약 검사로 통합(`sync_docs` 자동 생성기는 D2에 따라 필요 시 추후 선택 도입)
+* **(예정) 규칙 구멍 메우기** -> [`codebase-cleanup`](docs/plans/done/codebase-cleanup/PLAN.md) `0-4a` 이관: `sync` 스킬 문서 목록에 TODO.md 추가, `AGENTS.md` 7절의 "요청하지 않은 TODO.md 수정 금지"에 "관련 모듈을 고칠 때의 동기화는 예외" 추가
 
 > 보류: 책임 설명 문장과 완료 여부의 자동 판정은 정확도가 낮아 틀렸을 때 신뢰를 떨어뜨리므로 하지 않음. 큰 구조 변경 뒤 정기 점검으로 대신함
 
@@ -195,7 +195,7 @@
   * 역할 경계: `docs/plans/`는 기능 단위의 결정과 순서, 브리지 `queue/`는 워커 브리프(단계 하나)를 맡고 두 층을 합치지 않음
   * 도입 조건: `encode-history`를 두세 번 처리해 점검 항목이 안정되었을 때, 또는 두 번째 계획이 `ready`가 되었을 때
   * 도입할 때 같이 할 일: 스킬 원본은 `.agents/skills/next-plan/SKILL.md`에 쓰고 `python scripts/sync_skills.py --write`로 사본 생성, `README.md` 스킬 표와 `ARCHITECTURE.md` 스킬 목록 갱신, `AGENTS.md` 0.1 문서 지도에 `docs/plans/INDEX.md` 추가(이 줄은 스킬 도입과 별개로 첫 커밋 때 넣어도 됨)
-* **(선택) `INDEX.md` 정합성 검사** -> [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) `0-4b` 이관: `docs/plans/` 하위 폴더와 `INDEX.md` 표의 계획 이름, 상태 값, 적용 범위 경로, `PLAN.md` 뼈대 일치를 자동 검증
-* **(추후) 계획 규칙 자동 안내 스크립트(`scripts/`에 신설)** -> [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) `0-4b` 부분 이관(`check_meta_reminders.py`로 적용 범위 및 `REVIEW_LOG.md` 주기 안내): 변경 파일 목록과 `INDEX.md`의 적용 범위를 대조해 안내를 출력. 규칙 ID와 조건 태그(`gui`, `용어`, `실측`)는 계획 규칙이 더 쌓인 뒤 검토
+* **(선택) `INDEX.md` 정합성 검사** -> [`codebase-cleanup`](docs/plans/done/codebase-cleanup/PLAN.md) `0-4b` 이관: `docs/plans/` 하위 폴더와 `INDEX.md` 표의 계획 이름, 상태 값, 적용 범위 경로, `PLAN.md` 뼈대 일치를 자동 검증
+* **(추후) 계획 규칙 자동 안내 스크립트(`scripts/`에 신설)** -> [`codebase-cleanup`](docs/plans/done/codebase-cleanup/PLAN.md) `0-4b` 부분 이관(`check_meta_reminders.py`로 적용 범위 및 `REVIEW_LOG.md` 주기 안내): 변경 파일 목록과 `INDEX.md`의 적용 범위를 대조해 안내를 출력. 규칙 ID와 조건 태그(`gui`, `용어`, `실측`)는 계획 규칙이 더 쌓인 뒤 검토
 * **(선택) 계획서 머리말 "문서 위치" 줄 형식 통일** (2026-12-09 사용자 논의): 지금 `encode-history`는 머리말 표의 한 행, `direct-encoding`과 `video-engineering-policy`는 `>` 인용문이라 형식이 다름. `TEMPLATE.md`에 줄 형식을 하나로 정하고 기존 두 계획도 맞춤. 위 `INDEX.md` 정합성 검사가 이 줄을 읽으려면 형식이 하나여야 하므로 그 검사보다 먼저 함
 * **(선택) 단계표 상태 표기 정리** (2026-12-09 사용자 논의): 단계표 상태 값이 `미착수`처럼 백틱으로 감싸여 있어 `grep "| 미착수 |"`로 잡히지 않음. `INDEX.md` 상태 값과 같은 방식이라 일관은 되지만, 검사 스크립트나 자동 안내 스크립트를 만들 때 이 형식을 전제로 쓰거나 백틱을 뺄지 정함

@@ -132,7 +132,7 @@ class TestClassifierServiceEncodedEvidence(unittest.TestCase):
 
         # 3. 직접 지정 축소가 있으면 이미 인코딩 영상도 대상에 포함
         svc_manual = self._service(manual_targets={"history_only.mp4": "1080p"})
-        self.assertIs(svc_manual.registry, self.registry)
+        self.assertIs(svc_manual._registry, self.registry)
         manual_report = svc_manual.evaluate_cached()
         assert manual_report is not None
         self.assertEqual(manual_report.total_count, 4)
@@ -1260,7 +1260,7 @@ class TestPrepareCachePrescanReuse(unittest.TestCase):
 
         self.assertEqual([vid.filename for vid in cache.data], ["a.mp4", "b.mp4"])
         # - 다시 나열한 목록을 시그니처로 저장해 다음 점검이 폴더를 다시 훑지 않게 함
-        self.assertEqual(svc.registry.saved_signature(self.root), stored.dir_signature)
+        self.assertEqual(svc._registry.saved_signature(self.root), stored.dir_signature)
 
     def test_scope_change_falls_back_to_a_direct_query(self) -> None:
         """판정 범위와 분석 범위가 다르면 판정 결과를 재사용하지 않는지 검증"""

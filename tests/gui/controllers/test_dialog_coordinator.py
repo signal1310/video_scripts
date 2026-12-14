@@ -43,11 +43,11 @@ class DialogCoordinatorLogTests(GuiTestCase):
         """로그를 쌓은 뒤 초기화하면 보관 이력이 비는지 검증"""
         self.coordinator.append_log("첫 줄")
         self.coordinator.append_log("둘째 줄")
-        self.assertEqual(len(self.coordinator.log_history), 2)
+        self.assertEqual(len(self.coordinator._log_history), 2)
 
         self.coordinator.clear_logs()
 
-        self.assertEqual(self.coordinator.log_history, [])
+        self.assertEqual(self.coordinator._log_history, [])
 
     def test_warn_missing_recent_dir_shows_a_warning_with_the_path(self) -> None:
         """없는 최근 폴더 경고가 부모 위젯, 제목, 경로를 담아 뜨는지 검증"""

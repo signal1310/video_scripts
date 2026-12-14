@@ -321,7 +321,7 @@ class FilterBarChipResetTests(GuiTestCase):
         """검색어, 열 필터, 두 칩 순서로 총 개수와 툴팁을 만듦"""
         bar = _make_bar()
         self.addCleanup(bar.close)
-        bar.set_column_filter_count(2)
+        bar.set_active_column_filter_count(2)
         bar.set_review_flagged_count(3)
         bar.set_vary_flagged_count(1)
         bar.btn_review_filter.click()
@@ -341,7 +341,7 @@ class FilterBarChipResetTests(GuiTestCase):
         """프록시가 비활성으로 알리면 개수가 있어도 초기화 버튼을 숨김"""
         bar = _make_bar()
         self.addCleanup(bar.close)
-        bar.set_column_filter_count(2)
+        bar.set_active_column_filter_count(2)
         bar.set_review_flagged_count(3)
         bar.btn_review_filter.click()
         self.assertFalse(bar.btn_reset_filters.isHidden())
@@ -352,18 +352,15 @@ class FilterBarChipResetTests(GuiTestCase):
 
 
 class FilterBarCommandSignalTests(GuiTestCase):
-    """초기화, 열 해제, 크기 맞춤, 프리셋, 좁게 보기가 내는 요청 시그널을 검증"""
+    """초기화, 크기 맞춤, 프리셋, 좁게 보기가 내는 요청 시그널을 검증"""
 
     def test_each_command_button_emits_only_its_own_request_once(self) -> None:
-        """세 버튼이 각자 하나의 요청만 한 번 내보냄"""
+        """두 버튼이 각자 하나의 요청만 한 번 내보냄"""
         bar = _make_bar()
         self.addCleanup(bar.close)
         trace: list[TraceEntry] = []
         bar.reset_filters_requested.connect(
             lambda: trace.append(("reset_filters_requested", (), None))
-        )
-        bar.clear_column_filters_requested.connect(
-            lambda: trace.append(("clear_column_filters_requested", (), None))
         )
         bar.auto_fit_requested.connect(
             lambda: trace.append(("auto_fit_requested", (), None))
@@ -374,26 +371,13 @@ class FilterBarCommandSignalTests(GuiTestCase):
         _APP.processEvents()
         self.assertEqual(len(trace), 1)
 
-        # - 화면에 보이지 않는 열 해제 버튼도 프로그램 클릭으로 요청을 냄
-        bar.btn_clear_col_filters.click()
-        self.assertEqual(
-            [entry[0] for entry in trace],
-            ["reset_filters_requested", "clear_column_filters_requested"],
-        )
-        _APP.processEvents()
-        self.assertEqual(len(trace), 2)
-
         bar.btn_auto_fit.click()
         self.assertEqual(
             [entry[0] for entry in trace],
-            [
-                "reset_filters_requested",
-                "clear_column_filters_requested",
-                "auto_fit_requested",
-            ],
+            ["reset_filters_requested", "auto_fit_requested"],
         )
         _APP.processEvents()
-        self.assertEqual(len(trace), 3)
+        self.assertEqual(len(trace), 2)
 
     def test_preset_click_emits_after_label_and_check_update(self) -> None:
         """프리셋 항목 클릭은 라벨과 체크를 먼저 바꾼 뒤 키를 한 번 알림"""

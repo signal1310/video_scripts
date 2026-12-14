@@ -56,7 +56,6 @@ from src.core.resolution_tiers import (
     is_near_same_size,
 )
 from src.core.smart_action import ActionBadgeTone, DownscaleReason, SmartAction
-from src.core.sorting import WindowsNameOrder, compare_natural_order, compare_natural_tokens
 from tests._factories import make_eval, make_video
 from tests._legacy_model import use_legacy_size_model as _use_legacy_size_model
 
@@ -651,18 +650,6 @@ class TestEvaluatorModule(unittest.TestCase):
         for duration in (0.0, -5.0):
             vid = VideoProps("v.mp4", 1920, 1080, 0, 30.0, 9000, 128, 200.0, duration, "h264", 1.0)
             self.assertEqual(quality_metrics.estimate_encode_duration_sec(vid, self.cfg), 0.0)
-
-    def test_compare_natural_order_three_way_and_equivalence(self) -> None:
-        """compare_natural_order의 단일 패스 3방향 비교(-1, 0, 1) 및 compare_natural_tokens 일관성 검증"""
-        t2 = WindowsNameOrder("Clip_2.mp4")
-        t10 = WindowsNameOrder("clip_10.mp4")
-        self.assertEqual(compare_natural_order(t2, t10), -1)
-        self.assertEqual(compare_natural_order(t10, t2), 1)
-        self.assertEqual(compare_natural_order(t2, WindowsNameOrder("CLIP_2.mp4")), 0)
-        self.assertEqual(compare_natural_order([1, "a"], [1, "a", 2]), -1)
-        self.assertEqual(compare_natural_order([1, "a", 2], [1, "a"]), 1)
-        self.assertTrue(compare_natural_tokens(t2, t10))
-        self.assertFalse(compare_natural_tokens(t10, t2))
 
     def test_scenario_a_optimal_codec_upgrade_and_savings_filter(self) -> None:
         """적정 구간에서도 C_src/C_target >= 1.25이면 절약 선별을 거쳐 ENCODE_CODEC_UPGRADE로 분류함을 검증(시나리오 A)"""

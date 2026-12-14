@@ -1229,37 +1229,30 @@ class TestGUIWidgetsModule(GuiTestCase):
         popover.clear_filter()
         self.assertEqual(view.proxy_model.rowCount(), 2)
 
-    def test_filter_bar_shows_reset_buttons_only_while_filters_are_active(self) -> None:
+    def test_filter_bar_shows_reset_button_only_while_filters_are_active(self) -> None:
         """필터 활성 여부와 활성 필터 수가 모두 맞을 때 통합 초기화 버튼이 보이고, 클릭 시 요청 시그널이 방출됨을 검증"""
         bar = FilterTuningBar()
         self.addCleanup(bar.close)
-        self.assertTrue(bar.btn_clear_col_filters.isHidden())
         self.assertTrue(bar.btn_reset_filters.isHidden())
         reset_events: list[bool] = []
-        cleared: list[bool] = []
         bar.reset_filters_requested.connect(lambda: reset_events.append(True))
-        bar.clear_column_filters_requested.connect(lambda: cleared.append(True))
 
         # - 프록시 상태만 참이고 셀 수 있는 활성 필터가 없으면 배지와 어긋나므로 숨김
         bar.set_any_filter_active(True)
         self.assertTrue(bar.btn_reset_filters.isHidden())
-        bar.set_column_filter_count(1)
+        bar.set_active_column_filter_count(1)
         self.assertFalse(bar.btn_reset_filters.isHidden())
         bar.btn_reset_filters.click()
         self.assertEqual(reset_events, [True])
-        bar.set_column_filter_count(0)
+        bar.set_active_column_filter_count(0)
         self.assertTrue(bar.btn_reset_filters.isHidden())
         bar.set_any_filter_active(False)
         self.assertTrue(bar.btn_reset_filters.isHidden())
 
-        # - 열 필터 개수는 통합 배지로만 반영되고 중복 버튼은 보이지 않음
-        bar.set_column_filter_count(2)
-        self.assertTrue(bar.btn_clear_col_filters.isHidden())
-        self.assertEqual(bar.btn_clear_col_filters.text(), "")
+        # - 열 필터 개수는 통합 배지로만 반영됨
+        bar.set_active_column_filter_count(2)
         self.assertEqual(filter_bar_badge(bar.btn_reset_filters).count, 2)
-        bar.btn_clear_col_filters.click()
-        self.assertEqual(cleared, [True])
-        bar.set_column_filter_count(0)
+        bar.set_active_column_filter_count(0)
         self.assertEqual(filter_bar_badge(bar.btn_reset_filters).count, 0)
 
     def test_filter_bar_column_preset_auto_fit_and_compact_controls(self) -> None:

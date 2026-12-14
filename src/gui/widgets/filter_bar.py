@@ -161,7 +161,6 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
     filter_changed = pyqtSignal()
     reset_filters_requested = pyqtSignal()
     exceptions_changed = pyqtSignal()
-    clear_column_filters_requested = pyqtSignal()
     # - 열 프리셋 키, 1회 크기 맞춤 요청, 좁게 보기 켜짐 여부
     column_preset_selected = pyqtSignal(str)
     auto_fit_requested = pyqtSignal()
@@ -204,7 +203,6 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         self._row_layout = self._build_row_layout()
         self.search_edit, self._action_search, self._search_timer = self._build_search_controls()
         self.btn_reset_filters, self._reset_filters_badge = self._build_reset_button()
-        self.btn_clear_col_filters = self._build_clear_columns_button()
         self.btn_review_filter, self._review_filter_badge = self._create_chip(CHIP_SPECS[0])
         self.btn_vary_filter, self._vary_filter_badge = self._create_chip(CHIP_SPECS[1])
         self._row_divider = self._build_divider()
@@ -263,14 +261,6 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         badge = FilterBarCountBadge(button)
         set_button_icon(button, "rotate-ccw", color=get_active_palette().accent_blue, size=BAR_ICON_SIZE_PX)
         return button, badge
-
-    def _build_clear_columns_button(self) -> QPushButton:
-        """열 필터 일괄 해제 요청을 받기 위해 숨긴 채로만 남기는 버튼을 만듦"""
-        # - 열 필터 일괄 해제는 통합 초기화 버튼에 흡수됨. 시그널 소비자를 위해 위젯은 숨긴 채로만 남김
-        button = QPushButton("", self)
-        button.setObjectName("ClearColumnFiltersButton")
-        button.setVisible(False)
-        return button
 
     def _build_divider(self) -> QFrame:
         """칩과 드롭다운 사이를 나누는 세로 구분선을 만듦"""
@@ -350,7 +340,6 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         self._search_timer.timeout.connect(self._emit_filter_changed)
         self.search_edit.textChanged.connect(self._on_search_text_changed)
         self.btn_reset_filters.clicked.connect(self.reset_filters_requested.emit)
-        self.btn_clear_col_filters.clicked.connect(self.clear_column_filters_requested.emit)
         self.btn_review_filter.toggled.connect(self._on_chip_toggled)
         self.btn_vary_filter.toggled.connect(self._on_chip_toggled)
         for preset_key, action in self._preset_actions.items():
@@ -847,17 +836,9 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         host.set_disabled_exception_count(self._state.disabled_count)
 
     def set_active_column_filter_count(self, count: int) -> None:
-        """활성화된 열 헤더 동적 필터 개수를 통합 초기화 버튼의 총 개수와 툴팁에 반영
-
-        - 열 필터 전용 해제 버튼은 더 이상 보이지 않으므로 숨김 상태만 유지
-        """
+        """활성화된 열 헤더 동적 필터 개수를 통합 초기화 버튼의 총 개수와 툴팁에 반영"""
         self._state.set_column_filter_count(count)
-        self.btn_clear_col_filters.setVisible(False)
         self._refresh_reset_button()
-
-    def set_column_filter_count(self, count: int) -> None:
-        """열 헤더 필터 개수를 통합 초기화 배지와 툴팁에 반영"""
-        self.set_active_column_filter_count(count)
 
     def set_disabled_exception_count(self, count: int) -> None:
         """비활성화된 예외 규칙 건수를 예외 규칙 버튼 라벨, 툴팁에 반영"""

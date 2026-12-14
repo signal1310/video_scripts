@@ -23,10 +23,7 @@ class AnalysisMenuTests(unittest.TestCase):
         self.addCleanup(self.window.deleteLater)
         bar = self.window.menuBar()
         assert bar is not None
-        self.triggered: list[str] = []
         callbacks = make_menu_callbacks()
-        callbacks.on_frame_analysis_selected = lambda: self.triggered.append("selected")
-        callbacks.on_frame_analysis_all = lambda: self.triggered.append("all")
         self.context = MenuContext(self.window)
         self.menu = build_analysis_menu(self.context, bar, callbacks)
 
@@ -68,9 +65,6 @@ class AnalysisMenuTests(unittest.TestCase):
         labels = [action.text() for action in menu.actions()]
         self.assertIn("선택 영상 화질 분석", labels)
         self.assertIn("전체 영상 화질 분석", labels)
-        self.menu.act_frame_analysis_selected.trigger()
-        self.menu.act_frame_analysis_all.trigger()
-        self.assertEqual(self.triggered, ["selected", "all"])
 
     def test_default_mode_items_use_plain_analysis_labels(self) -> None:
         """기본 분석 모드 라디오 항목이 접두사 없는 분석 이름과 같은 명령 id를 쓰는지 검증"""

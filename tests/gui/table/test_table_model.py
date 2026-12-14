@@ -1466,7 +1466,15 @@ class SetConfigCharacterizationTests(unittest.TestCase):
         self.assertEqual(config_changes, [True])
         after = self._display_values(size_col)
         self.assertNotEqual(after, before)
-        headers_after = self.model.effective_headers()
+        headers_after = [
+            str(
+                self.model.headerData(
+                    col, Qt.Orientation.Horizontal, int(Qt.ItemDataRole.DisplayRole)
+                )
+                or ""
+            )
+            for col in range(len(VideoTableModel.HEADERS))
+        ]
         self.assertIn("GB", headers_after[size_col])
         self.assertNotIn("GB", headers_after[VideoTableModel.COL_NAME])
         self.assertEqual(

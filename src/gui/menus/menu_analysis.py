@@ -78,14 +78,14 @@ def build_analysis_menu(
     act_cancel.setEnabled(False)
     act_frame_analysis_selected = ctx.create_action(
         "선택 영상 화질 분석",
-        callbacks.on_frame_analysis_selected or (lambda: None),
+        lambda: None,
         action_id="analyze.frame_selected",
         icon_name="film",
         status_tip="선택한 영상의 활성 화면과 축소 후보를 화질 분석합니다.",
     )
     act_frame_analysis_all = ctx.create_action(
         "전체 영상 화질 분석",
-        callbacks.on_frame_analysis_all or (lambda: None),
+        lambda: None,
         action_id="analyze.frame_all",
         icon_name="analyze",
         status_tip="모든 영상의 활성 화면과 축소 후보를 화질 분석합니다.",

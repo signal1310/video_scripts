@@ -387,11 +387,6 @@ class VideoClassifierService:
         self.sync_cache_state()
 
     @property
-    def registry(self) -> CacheRegistry:
-        """이 서비스가 캐시를 조회, 저장하는 레지스트리 인스턴스 반환"""
-        return self._registry
-
-    @property
     def root_dirs(self) -> tuple[str, ...]:
         """현재 작업 폴더 목록(주 작업 폴더가 첫 번째)"""
         return parse_root_dirs(self.root_dir)

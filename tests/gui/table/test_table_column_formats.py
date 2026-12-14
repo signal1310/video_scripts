@@ -65,7 +65,6 @@ class EncodeStateBadgeTests(unittest.TestCase):
         """진행 중은 에메랄드, 완료는 중립 회색이라 선택 파랑과 구분되는지 검증"""
         p = DARK_PALETTE
         self.assertNotEqual(encode_state_badge(STATUS_RUNNING, p), p.badge_low)
-        self.assertNotEqual(encode_state_badge(STATUS_DONE, p), p.badge_moved)
         self.assertEqual(encode_state_badge(STATUS_RUNNING, p), p.badge_encode_running)
         self.assertEqual(encode_state_badge(STATUS_DONE, p), p.badge_pass)
 

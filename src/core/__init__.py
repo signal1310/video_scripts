@@ -64,8 +64,6 @@ from src.core.settings.ui_state import UiFilterState, UiLayoutState, UiState
 from src.core.smart_action import ActionBadgeTone, SmartAction
 from src.core.sorting import (
     WindowsNameOrder,
-    compare_natural_order,
-    compare_natural_tokens,
     natural_sort_key,
 )
 from src.core.workspace_paths import format_root_dirs, parse_root_dirs
@@ -112,8 +110,6 @@ __all__ = [
     "build_output_scale_expression",
     "build_scale_expression",
     "calc_scaled_dimensions",
-    "compare_natural_order",
-    "compare_natural_tokens",
     "ensure_default_config_files",
     "ensure_default_rootdir_file",
     "find_source_tier",

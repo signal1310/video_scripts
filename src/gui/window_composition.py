@@ -73,7 +73,6 @@ def connect_table_filters(
         sync_acknowledged()
         refresh_summary()
 
-    filter_bar.clear_column_filters_requested.connect(proxy_model.clear_all_column_filters)
     filter_bar.chip_filters_changed.connect(on_chips_changed)
     proxy_model.sticky_changed.connect(sync_acknowledged)
     proxy_model.column_filters_changed.connect(on_column_filters_changed)

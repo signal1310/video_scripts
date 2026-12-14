@@ -425,13 +425,6 @@ def _build_default_numeric_buckets_cached(
     return builder(cfg)
 
 
-def register_numeric_bucket_builder(
-    kind: NumericBucketKind,
-    builder: NumericBucketBuilder,
-) -> None:
-    """수치 버킷 종류에 대응하는 동적 구간 생성 전략 등록"""
-    _NUMERIC_BUCKET_BUILDERS[kind] = builder
-
 
 def build_numeric_buckets(
     kind: NumericBucketKind,

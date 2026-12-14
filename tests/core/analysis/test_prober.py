@@ -21,7 +21,6 @@ from src.core.models import VideoProps
 from src.core.probe_parser import (
     collect_keyframe_times,
     extract_rotate_info,
-    get_rotate_type,
     mean_keyframe_gap,
     parse_fps,
     safe_dict,
@@ -56,23 +55,8 @@ class TestProberModule(unittest.TestCase):
         self.assertEqual(parse_fps(None), 30.0)
         self.assertEqual(parse_fps(0), 30.0)
 
-    def test_get_rotate_type_side_data_and_tags(self) -> None:
+    def test_extract_rotate_info_side_data_and_tags(self) -> None:
         """비디오 스트림의 side_data_list(Display Matrix) 및 tags 회전 메타데이터의 시계 방향 정규화를 검증"""
-        # Display Matrix(CCW 규약): -90° CCW -> 90° CW, +90° CCW -> 270° CW, ±180° -> 180°
-        self.assertEqual(
-            get_rotate_type({"side_data_list": [{"rotation": -90.0}], "tags": {"rotate": "180"}}),
-            90,
-        )
-        self.assertEqual(get_rotate_type({"side_data_list": [{"rotation": 90.0}]}), 270)
-        self.assertEqual(get_rotate_type({"side_data_list": [{"rotation": -180.0}]}), 180)
-        self.assertEqual(get_rotate_type({"side_data_list": [{"rotation": 180.0}]}), 180)
-
-        # tags.rotate / MKV ROTATE (대소문자 무관, CW 기준): -90 -> 270, 270 -> 270, ROTATE=90 -> 90
-        self.assertEqual(get_rotate_type({"tags": {"rotate": "270"}}), 270)
-        self.assertEqual(get_rotate_type({"tags": {"ROTATE": "90"}}), 90)
-        self.assertEqual(get_rotate_type({"tags": {"rotate": "-90"}}), 270)
-        self.assertEqual(get_rotate_type({"tags": {"ROTATE": "180"}}), 180)
-
         # 원시 메타데이터 출처, 값 반환 검증
         self.assertEqual(
             extract_rotate_info({"side_data_list": [{"rotation": -90.0}]}),
@@ -83,10 +67,6 @@ class TestProberModule(unittest.TestCase):
             (270, "Stream Tag 270°"),
         )
         self.assertEqual(extract_rotate_info({}), (0, None))
-
-        # 메타데이터 없음
-        self.assertEqual(get_rotate_type({}), 0)
-        self.assertEqual(get_rotate_type(None), 0)
 
     @patch("src.core.analysis.prober.run_ffprobe")
     @patch("os.path.getsize", return_value=10 * 1024 * 1024)

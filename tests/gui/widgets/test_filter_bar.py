@@ -69,7 +69,7 @@ def _make_bar() -> FilterTuningBar:
     header = HeaderBar(parent=bar)
     bar.attach_exception_button(header)
     bar.set_any_filter_active(True)
-    bar.set_column_filter_count(2)
+    bar.set_active_column_filter_count(2)
     bar.set_review_flagged_count(3)
     bar.set_vary_flagged_count(1)
     bar.set_exception_tokens(["alpha", "beta"])
@@ -227,11 +227,11 @@ class TestFilterBarCollapse(GuiTestCase):
         self.assertEqual(review_badge.count, 3)
         self.assertEqual(vary_badge.count, 1)
 
-        bar.set_column_filter_count(3)
+        bar.set_active_column_filter_count(3)
         _APP.processEvents()
         self.assertEqual(reset_badge.count, 3)
 
-        bar.set_column_filter_count(0)
+        bar.set_active_column_filter_count(0)
         _APP.processEvents()
         self.assertEqual(reset_badge.count, 0)
 
@@ -393,7 +393,6 @@ class TestFilterBarCollapse(GuiTestCase):
         self.assertIs(order[reset_at - 1], bar.search_edit)
         self.assertIs(order[reset_at + 1], bar.btn_review_filter)
         self.assertIs(order[reset_at + 2], bar.btn_vary_filter)
-        self.assertNotIn(bar.btn_clear_col_filters, order)
 
     def test_reset_button_is_a_flat_icon_with_total_count_badge(self) -> None:
         """통합 초기화 버튼이 글자 없는 정사각 아이콘 버튼이고 총 활성 필터 수를 배지로 보이는지 검증"""
@@ -419,7 +418,7 @@ class TestFilterBarCollapse(GuiTestCase):
         _APP.processEvents()
         self.assertEqual(filter_bar_badge(button).count, 5)
         bar.search_edit.clear()
-        bar.set_column_filter_count(0)
+        bar.set_active_column_filter_count(0)
         bar.clear_chip_filters()
         bar.set_any_filter_active(False)
         _APP.processEvents()
@@ -447,7 +446,7 @@ class TestFilterBarCollapse(GuiTestCase):
         )
 
         # - 다른 필터가 없으면 프록시 상태만 참이어도 배지가 0이라 버튼을 숨김
-        bar.set_column_filter_count(0)
+        bar.set_active_column_filter_count(0)
         bar.clear_chip_filters()
         bar.set_any_filter_active(True)
         _APP.processEvents()
@@ -473,18 +472,6 @@ class TestFilterBarCollapse(GuiTestCase):
                 "클릭하면 검색어와 모든 필터를 초기화합니다.",
             ],
         )
-
-    def test_column_filter_button_stays_hidden_with_count(self) -> None:
-        """열 필터 개수가 있어도 중복 `열 필터 N개 ×` 버튼은 보이지 않는지 검증"""
-        bar = _make_bar()
-        self.addCleanup(bar.close)
-        bar.show()
-        _APP.processEvents()
-        self.assertTrue(bar.btn_clear_col_filters.isHidden())
-        bar.set_column_filter_count(3)
-        _APP.processEvents()
-        self.assertTrue(bar.btn_clear_col_filters.isHidden())
-        self.assertEqual(bar.btn_clear_col_filters.text(), "")
 
     def test_filter_bar_buttons_only_take_keyboard_tab_focus(self) -> None:
         """필터 바 버튼이 마우스 클릭이나 가로 스크롤로 포커스 테두리를 남기지 않도록 탭 포커스만 받는지 검증"""

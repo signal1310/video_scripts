@@ -43,13 +43,6 @@ class TestModelsModule(unittest.TestCase):
         self.assertEqual(data["evaluations"][0]["quality_zone"], QualityZone.OVER.value)
         self.assertEqual(data["savings_summary"]["encode_duration_sec"], 15.0)
 
-    def test_unmeasured_keyframe_count_counts_only_unmeasured_rows(self) -> None:
-        """SummaryReport.unmeasured_keyframe_count가 키프레임 간격 미실측 행만 세는지 검증"""
-        measured = make_eval(make_video(filename="measured.mp4", keyframe_interval=1.0))
-        unmeasured = make_eval(make_video(filename="unmeasured.mp4", keyframe_interval=None))
-        report = make_report([measured, unmeasured, measured])
-        self.assertEqual(report.unmeasured_keyframe_count, 1)
-
     def test_smart_action_codes_roundtrip_and_labels(self) -> None:
         """SmartAction 안정 코드의 역직렬화, 설명 문구 존재, 대표 라벨을 검증"""
         self.assertEqual(SmartAction.ENCODE_OVER.value, "encode_over")
@@ -121,9 +114,9 @@ class TestModelsModule(unittest.TestCase):
         self.assertEqual((target.preview_after_mb, target.preview_delta_mb), (50.0, 50.0))
 
     def test_column_labels_ssot_completeness_and_uniqueness(self) -> None:
-        """COLUMN_LABELS가 모든 ColumnId를 빠짐없이 포괄하고 일반, 축약, CUI 헤더가 중복되지 않음을 검증"""
+        """COLUMN_LABELS가 모든 ColumnId를 빠짐없이 포괄하고 일반, 축약 헤더가 중복되지 않음을 검증"""
         self.assertEqual(set(COLUMN_LABELS.keys()), set(ColumnId))
-        for attr in ("full", "short", "compact_header"):
+        for attr in ("full", "short"):
             labels = [getattr(spec, attr) for spec in COLUMN_LABELS.values()]
             with self.subTest(attr=attr):
                 self.assertTrue(all(labels))

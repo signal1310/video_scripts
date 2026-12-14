@@ -387,14 +387,6 @@ class VideoTableModel(QAbstractTableModel):
             return f"{base_tip}\n[활성 필터] {summary}" if summary else base_tip
         return None
 
-    def effective_headers(self) -> list[str]:
-        """현재 표시 서식 설정(용량 단위 등)이 반영된 수평 헤더 문자열 목록 반환"""
-        display_role = int(Qt.ItemDataRole.DisplayRole)
-        return [
-            str(self.headerData(col, Qt.Orientation.Horizontal, display_role) or "")
-            for col in range(len(self.HEADERS))
-        ]
-
     @classmethod
     def get_filter_value(cls, ev: VideoEvaluation, col: int) -> str | float | None:
         """지정 열의 동적 필터 평가용 정규화 값(문자열, 수치 또는 None) 반환"""

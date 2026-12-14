@@ -26,7 +26,6 @@ from src.gui.table.numeric_buckets import (
     NumericBucketKind,
     NumericBucketSpec,
     build_numeric_buckets,
-    register_numeric_bucket_builder,
     resolve_numeric_bucket,
 )
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
@@ -654,10 +653,10 @@ class TestGUIModelsModule(unittest.TestCase):
         custom_buckets = (
             NumericBucketSpec("fps:custom", "커스텀 (< 50)", lower=None, upper=50.0),
         )
-        with patch.dict("src.gui.table.numeric_buckets._NUMERIC_BUCKET_BUILDERS", clear=False):
-            register_numeric_bucket_builder(
-                NumericBucketKind.FPS, lambda _cfg: custom_buckets
-            )
+        with patch.dict(
+            "src.gui.table.numeric_buckets._NUMERIC_BUCKET_BUILDERS",
+            {NumericBucketKind.FPS: lambda _cfg: custom_buckets},
+        ):
             self.assertEqual(
                 build_numeric_buckets(NumericBucketKind.FPS, self.cfg),
                 custom_buckets,
@@ -717,8 +716,10 @@ class TestGUIModelsModule(unittest.TestCase):
         self.assertIs(b1, b2)
 
         custom_ratio = (NumericBucketSpec("ratio:custom", "커스텀", lower=0.0, upper=2.0),)
-        with patch.dict("src.gui.table.numeric_buckets._NUMERIC_BUCKET_BUILDERS", clear=False):
-            register_numeric_bucket_builder(NumericBucketKind.RATIO, lambda _cfg: custom_ratio)
+        with patch.dict(
+            "src.gui.table.numeric_buckets._NUMERIC_BUCKET_BUILDERS",
+            {NumericBucketKind.RATIO: lambda _cfg: custom_ratio},
+        ):
             self.assertEqual(
                 build_numeric_buckets(NumericBucketKind.RATIO, self.cfg),
                 custom_ratio,

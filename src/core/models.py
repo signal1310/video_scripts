@@ -325,11 +325,6 @@ class SummaryReport:
         return calc_mb_per_min(self.net_saved_mb, self.savings_summary.encode_duration_sec)
 
     @property
-    def unmeasured_keyframe_count(self) -> int:
-        """키프레임 간격이 아직 실측되지 않은 영상 개수"""
-        return sum(1 for ev in self.evaluations if ev.video.keyframe_interval is None)
-
-    @property
     def hdr_preserved_count(self) -> int:
         """HDR 판정으로 색 정보 보호를 위해 원본을 보존하는 영상 개수"""
         return sum(1 for ev in self.evaluations if ev.smart_action == SmartAction.PASS_HDR)

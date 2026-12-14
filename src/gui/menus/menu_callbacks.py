@@ -61,8 +61,6 @@ class MenuBarCallbacks:
     on_start_encode: Callable[[], None] | None = None
     on_open_encode_settings: Callable[[], None] | None = None
     get_encode_state: Callable[[], StartState] | None = None
-    on_frame_analysis_selected: Callable[[], None] | None = None
-    on_frame_analysis_all: Callable[[], None] | None = None
     on_select_column_preset: Callable[[str], None] | None = None
     on_fit_all_columns: Callable[[], None] | None = None
     on_set_compact_table: Callable[[bool], None] | None = None

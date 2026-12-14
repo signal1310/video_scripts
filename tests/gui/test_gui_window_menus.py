@@ -85,7 +85,7 @@ class TestGUIWindowMenus(GuiWindowTestCase):
         mw, _ = self._loaded_window(with_report=False)
         logging.getLogger("src").warning("테스트 경고 메시지")
         _APP.processEvents()
-        self.assertTrue(any("테스트 경고 메시지" in line for line in mw.dialogs.log_history))
+        self.assertTrue(any("테스트 경고 메시지" in line for line in mw.dialogs._log_history))
         mw.show_log_dialog()
         dialog = mw.dialogs.log_dialog
         assert dialog is not None
@@ -540,7 +540,6 @@ class TestGUIWindowMenus(GuiWindowTestCase):
                     ColumnFilterRule(selected_values=frozenset({"h264"})),
                 )
                 self.assertEqual(mw.proxy_model.rowCount(), 1)
-                self.assertTrue(mw.filter_bar.btn_clear_col_filters.isHidden())
                 self.assertEqual(
                     filter_bar_badge(mw.filter_bar.btn_reset_filters).count, 1
                 )
@@ -558,10 +557,9 @@ class TestGUIWindowMenus(GuiWindowTestCase):
                     {VideoTableModel.COL_CODEC},
                 )
 
-                # 3. 배지 버튼 클릭 시 열 필터 일괄 해제
-                mw.filter_bar.btn_clear_col_filters.click()
+                # 3. 통합 초기화 버튼 클릭 시 열 필터 일괄 해제
+                mw.filter_bar.btn_reset_filters.click()
                 self.assertEqual(mw.proxy_model.rowCount(), 3)
-                self.assertTrue(mw.filter_bar.btn_clear_col_filters.isHidden())
                 self.assertEqual(
                     mw.table_view.filter_header.active_filter_columns(), set()
                 )
@@ -574,7 +572,6 @@ class TestGUIWindowMenus(GuiWindowTestCase):
                 self.assertEqual(mw.proxy_model.rowCount(), 1)
                 mw.set_working_directory(dir_b)
                 self.assertEqual(mw.proxy_model.active_column_filter_count(), 0)
-                self.assertTrue(mw.filter_bar.btn_clear_col_filters.isHidden())
 
 
 if __name__ == "__main__":

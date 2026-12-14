@@ -58,7 +58,6 @@ HEADER_SPACING_PX: int = 10
 # 작업 폴더 이름 글꼴 크기와 글자 좌우 안쪽 여백(펼친 헤더와 접힌 줄이 같은 크기, 두께와 시작 위치를 씀)
 FOLDER_NAME_FONT_PT: int = 11
 FOLDER_NAME_PAD_X_PX: int = 8
-CARD_BORDER_PX: int = 1
 FILTER_DEBOUNCE_MS: int = 250
 WORKER_CANCEL_WAIT_MS: int = 3000
 WORKER_TERMINATE_WAIT_MS: int = 1000
@@ -137,7 +136,6 @@ def clear_radio_checks(group: QActionGroup, actions: Iterable[QAction]) -> None:
 
 __all__ = [
     "APP_WINDOW_TITLE",
-    "CARD_BORDER_PX",
     "COLUMN_PRESETS",
     "COMPACT_PROPERTY",
     "COMPACT_VALUE_OFF",

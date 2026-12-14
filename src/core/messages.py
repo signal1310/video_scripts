@@ -54,16 +54,10 @@ class ColumnId(Enum):
 
 @dataclass(frozen=True, slots=True)
 class ColumnLabelSpec:
-    """테이블 열의 일반(GUI), 축약, 콘솔 줄바꿈 헤더 명세"""
+    """테이블 열의 일반(GUI), 축약 헤더 명세"""
 
     full: str
     short: str
-    cui_header: str = ""
-
-    @property
-    def compact_header(self) -> str:
-        """콘솔 표 출력용 줄바꿈 헤더 문자열 반환"""
-        return self.cui_header or f"\n{self.short}"
 
 
 COLUMN_LABELS: dict[ColumnId, ColumnLabelSpec] = {
@@ -73,28 +67,28 @@ COLUMN_LABELS: dict[ColumnId, ColumnLabelSpec] = {
     ColumnId.ROTATE: ColumnLabelSpec("회전", "회전"),
     ColumnId.CODEC: ColumnLabelSpec("코덱", "코덱"),
     ColumnId.FPS: ColumnLabelSpec("FPS", "FPS"),
-    ColumnId.DURATION: ColumnLabelSpec("길이", "길이", "길이\n(초)"),
+    ColumnId.DURATION: ColumnLabelSpec("길이", "길이"),
     ColumnId.BITRATE: ColumnLabelSpec("비트레이트", "BR"),
-    ColumnId.OPT_BITRATE: ColumnLabelSpec("최적 비트레이트", "최적 BR", "최적\nBR"),
-    ColumnId.OUT_BITRATE: ColumnLabelSpec("출력 비트레이트", "출력 BR", "출력\nBR"),
-    ColumnId.RATIO: ColumnLabelSpec("비트레이트 비율", "BR 비율", "BR\n비율"),
-    ColumnId.TARGET_RATIO: ColumnLabelSpec("출력 비트레이트 비율", "출력 BR 비율", "출력\nBR 비율"),
-    ColumnId.ZONE: ColumnLabelSpec("화질 등급", "화질 등급", "화질\n등급"),
-    ColumnId.KEYFRAME: ColumnLabelSpec("키프레임 간격", "KF 간격", "KF\n간격"),
-    ColumnId.SIZE: ColumnLabelSpec("용량", "용량", "용량\n(MB)"),
-    ColumnId.AFTER_SIZE: ColumnLabelSpec("예상 용량", "예상 용량", "예상 용량\n(MB)"),
-    ColumnId.SAVED_SIZE: ColumnLabelSpec("예상 절약", "예상 절약", "예상 절약\n(MB)"),
-    ColumnId.SAVED_PER_MIN: ColumnLabelSpec("분당 절약", "분당 절약", "분당 절약\n(MB/분)"),
-    ColumnId.EST_ENCODE_TIME: ColumnLabelSpec("예상 시간", "예상 시간", "예상\n시간"),
-    ColumnId.OUTPUT_RES: ColumnLabelSpec("출력 해상도", "출력 해상도", "출력\n해상도"),
-    ColumnId.ACTIVE_FRAME: ColumnLabelSpec("활성 화면", "활성 화면", "활성\n화면"),
+    ColumnId.OPT_BITRATE: ColumnLabelSpec("최적 비트레이트", "최적 BR"),
+    ColumnId.OUT_BITRATE: ColumnLabelSpec("출력 비트레이트", "출력 BR"),
+    ColumnId.RATIO: ColumnLabelSpec("비트레이트 비율", "BR 비율"),
+    ColumnId.TARGET_RATIO: ColumnLabelSpec("출력 비트레이트 비율", "출력 BR 비율"),
+    ColumnId.ZONE: ColumnLabelSpec("화질 등급", "화질 등급"),
+    ColumnId.KEYFRAME: ColumnLabelSpec("키프레임 간격", "KF 간격"),
+    ColumnId.SIZE: ColumnLabelSpec("용량", "용량"),
+    ColumnId.AFTER_SIZE: ColumnLabelSpec("예상 용량", "예상 용량"),
+    ColumnId.SAVED_SIZE: ColumnLabelSpec("예상 절약", "예상 절약"),
+    ColumnId.SAVED_PER_MIN: ColumnLabelSpec("분당 절약", "분당 절약"),
+    ColumnId.EST_ENCODE_TIME: ColumnLabelSpec("예상 시간", "예상 시간"),
+    ColumnId.OUTPUT_RES: ColumnLabelSpec("출력 해상도", "출력 해상도"),
+    ColumnId.ACTIVE_FRAME: ColumnLabelSpec("활성 화면", "활성 화면"),
     ColumnId.DOWNSCALE_CANDIDATE: ColumnLabelSpec(
-        "축소 후보 해상도", "축소 후보", "축소\n후보"
+        "축소 후보 해상도", "축소 후보"
     ),
-    ColumnId.QUALITY_METRIC: ColumnLabelSpec("측정 지표", "측정 지표", "측정\n지표"),
-    ColumnId.ACTION: ColumnLabelSpec("권장 처리", "권장 처리", "권장\n처리"),
-    ColumnId.QUALITY_VALUE: ColumnLabelSpec("품질값", "품질값", "품질값"),
-    ColumnId.REASON: ColumnLabelSpec("판정 사유", "판정 사유", "판정\n사유"),
+    ColumnId.QUALITY_METRIC: ColumnLabelSpec("측정 지표", "측정 지표"),
+    ColumnId.ACTION: ColumnLabelSpec("권장 처리", "권장 처리"),
+    ColumnId.QUALITY_VALUE: ColumnLabelSpec("품질값", "품질값"),
+    ColumnId.REASON: ColumnLabelSpec("판정 사유", "판정 사유"),
     ColumnId.ENCODE_STATE: ColumnLabelSpec("인코딩 상태", "인코딩 상태"),
     ColumnId.FFMPEG_ARGS: ColumnLabelSpec("FFmpeg 인자", "인자"),
 }

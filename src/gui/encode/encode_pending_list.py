@@ -98,7 +98,6 @@ class PendingQueueList(QWidget):
         super().__init__(parent)
         self._media: SummaryMedia = media
         self._paths: list[str] = []
-        self._palette: ThemePalette | None = None
         self._title = QLabel(PENDING_TITLE, self)
         self._title.setObjectName("GroupHeaderTitle")
         self._title.setToolTip(PENDING_HINT)
@@ -185,7 +184,6 @@ class PendingQueueList(QWidget):
 
     def apply_palette(self, palette: ThemePalette) -> None:
         """팔레트 토큰으로 목록 색을 칠함"""
-        self._palette = palette
         self._list.setStyleSheet(
             f"QListWidget#EncodePendingList {{ background: {palette.bg_card};"
             f" border: 1px solid {palette.border_subtle}; border-radius: {LIST_RADIUS_PX}px;"

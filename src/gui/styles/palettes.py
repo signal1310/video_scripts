@@ -72,7 +72,6 @@ class ThemePalette:
     badge_std_encode: tuple[str, str, str]
     badge_low_kf_encode: tuple[str, str, str]
     badge_pass: tuple[str, str, str]
-    badge_moved: tuple[str, str, str]
     badge_pending: tuple[str, str, str]
     badge_exception: tuple[str, str, str]
     badge_encode_running: tuple[str, str, str]
@@ -92,8 +91,6 @@ class ThemePalette:
     # - 쓰지 않는 값을 흐리게 보일 때 쓰는 전경색. text_muted보다 배경에 가까움
     fg_cell_inactive: str
     fg_ratio_over: str
-    fg_ratio_opt: str
-    fg_ratio_low: str
     fg_kf_exceeded: str
     fg_kf_opt: str
     fg_saved_pos: str
@@ -115,9 +112,6 @@ class ThemePalette:
     action_primary_bg: str = "#2563EB"
     action_primary_hover: str = "#1D4ED8"
     action_primary_border: str = "#3B82F6"
-    action_success_bg: str = "#059669"
-    action_success_hover: str = "#047857"
-    action_success_border: str = "#10B981"
     action_danger_bg: str = "#DC2626"
     action_danger_hover: str = "#B91C1C"
     action_danger_border: str = "#EF4444"
@@ -190,7 +184,6 @@ DARK_PALETTE = ThemePalette(
     badge_std_encode=("#241E2E", "#D8B4FE", "#3D314E"),
     badge_low_kf_encode=("#2E1C2B", "#F0ABFC", "#4E2A48"),
     badge_pass=("#1F1F1F", "#8E8E8E", "#353535"),
-    badge_moved=("#123824", "#4ADE80", "#228B4E"),
     badge_pending=("#362409", "#FBBF24", "#B45309"),
     badge_exception=("#1E1B4B", "#A5B4FC", "#4338CA"),
     badge_encode_running=("#123829", "#6EE7B7", "#10B981"),
@@ -203,8 +196,6 @@ DARK_PALETTE = ThemePalette(
     fg_cell_muted="#4B4B4B",
     fg_cell_inactive="#6E6E6E",
     fg_ratio_over="#FCA5A5",
-    fg_ratio_opt="#86EFAC",
-    fg_ratio_low="#93C5FD",
     fg_kf_exceeded="#FDA4AF",
     fg_kf_opt="#86EFAC",
     fg_saved_pos="#4ADE80",
@@ -266,7 +257,6 @@ LIGHT_PALETTE = ThemePalette(
     badge_std_encode=("#FAF5FF", "#6B21A8", "#E9D5FF"),
     badge_low_kf_encode=("#FDF4FF", "#86198F", "#F5D0FE"),
     badge_pass=("#F8FAFC", "#64748B", "#CBD5E1"),
-    badge_moved=("#DCFCE7", "#166534", "#22C55E"),
     badge_pending=("#FEF3C7", "#92400E", "#F59E0B"),
     badge_exception=("#E0E7FF", "#3730A3", "#818CF8"),
     badge_encode_running=("#D1FAE5", "#065F46", "#059669"),
@@ -279,8 +269,6 @@ LIGHT_PALETTE = ThemePalette(
     fg_cell_muted="#BCC7D4",
     fg_cell_inactive="#8290A3",
     fg_ratio_over="#DC2626",
-    fg_ratio_opt="#16A34A",
-    fg_ratio_low="#2563EB",
     fg_kf_exceeded="#E11D48",
     fg_kf_opt="#16A34A",
     fg_saved_pos="#166534",

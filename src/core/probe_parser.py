@@ -231,11 +231,6 @@ def extract_rotate_info(vid_stream: dict[str, Any] | None) -> tuple[int, str | N
     return 0, None
 
 
-def get_rotate_type(vid_stream: dict[str, Any] | None) -> int:
-    """비디오 스트림의 메타데이터를 컨테이너 무관 시계 방향 각도(0, 90, 180, 270)로 정규화"""
-    rotate_deg, _ = extract_rotate_info(vid_stream)
-    return rotate_deg
-
 
 def _parse_packet_time(raw: Any) -> float | None:
     """패킷 타임스탬프 문자열을 실수로 변환하며 N/A나 무효 값은 None 반환"""

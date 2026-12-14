@@ -128,11 +128,6 @@ class DialogCoordinator:
         """열려 있거나 마지막으로 생성된 예외 규칙 편집기 대화상자 인스턴스 반환"""
         return self._exception_dialog
 
-    @property
-    def log_history(self) -> list[str]:
-        """누적된 GUI 로그 이력 목록 반환"""
-        return self._log_history
-
     def open_settings(
         self,
         current_config: ClassifierConfig,

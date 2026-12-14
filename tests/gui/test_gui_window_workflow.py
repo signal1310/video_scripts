@@ -489,7 +489,16 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         with open(csv_path, encoding="utf-8-sig", newline="") as f:
             rows = list(csv.reader(f))
         self.assertEqual(len(rows), 4)
-        self.assertEqual(rows[0], mw.table_model.effective_headers())
+        expected_headers = [
+            str(
+                mw.table_model.headerData(
+                    col, Qt.Orientation.Horizontal, int(Qt.ItemDataRole.DisplayRole)
+                )
+                or ""
+            )
+            for col in range(len(VideoTableModel.HEADERS))
+        ]
+        self.assertEqual(rows[0], expected_headers)
         self.assertEqual(rows[0][VideoTableModel.COL_SIZE], "용량")
 
     def test_drag_drop_overlay_and_directory_switch(self) -> None:

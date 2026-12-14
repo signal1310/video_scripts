@@ -14,6 +14,7 @@ from scripts.verify_module_size import (
     ExemptEntry,
     check_sizes,
     collect_module_sizes,
+    collect_src_importers,
     find_fragment_warnings,
     load_exceptions,
     main,
@@ -171,6 +172,82 @@ class TestFragmentWarnings(unittest.TestCase):
             self._write(root, "src/pkg/impl.py", "VALUE = 1\n")
             warnings = self._warnings(root)
             self.assertTrue(any("src/pkg/impl.py" in w and "0곳" in w for w in warnings), warnings)
+
+    def test_reexport_only_with_all_entry_is_not_counted_as_init_caller(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            # - 임포트와 __all__ 항목만 있는 순수 재수출은 호출이 아님
+            self._write(
+                root,
+                "src/pkg/__init__.py",
+                'from .impl import VALUE\n\n__all__ = ["VALUE"]\n',
+            )
+            self._write(root, "src/pkg/impl.py", "VALUE = 1\n")
+            warnings = self._warnings(root)
+            self.assertTrue(any("src/pkg/impl.py" in w and "0곳" in w for w in warnings), warnings)
+
+    def test_init_function_body_use_counts_as_caller(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            # - __init__.py가 임포트한 이름을 함수 본문에서 쓰면 그 정의 모듈의 호출자
+            self._write(
+                root,
+                "src/pkg/__init__.py",
+                "from .impl import VALUE\n\n\ndef use() -> int:\n    return VALUE\n",
+            )
+            self._write(root, "src/pkg/impl.py", "VALUE = 1\n")
+            warnings = self._warnings(root)
+            self.assertTrue(any("src/pkg/impl.py" in w and "1곳" in w for w in warnings), warnings)
+
+    def test_init_executed_statement_use_counts_as_caller(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write(root, "src/pkg/__init__.py", "from .impl import VALUE\n\nRESULT = VALUE + 1\n")
+            self._write(root, "src/pkg/impl.py", "VALUE = 1\n")
+            warnings = self._warnings(root)
+            self.assertTrue(any("src/pkg/impl.py" in w and "1곳" in w for w in warnings), warnings)
+
+    def test_init_body_use_keeps_reexport_attribution(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            # - __init__ 본문 사용은 정의 모듈 호출로 남고, 소비자 재수출 임포트도 그대로 귀속
+            self._write(
+                root,
+                "src/pkg/__init__.py",
+                "from .impl import VALUE\n\n\ndef use() -> int:\n    return VALUE\n",
+            )
+            self._write(root, "src/pkg/impl.py", "VALUE = 1\n")
+            self._write(root, "src/gui/consumer.py", "from src.pkg import VALUE\n")
+            importers = collect_src_importers(root)
+            self.assertEqual(
+                importers.get("src/pkg/impl.py"),
+                {"src/pkg/__init__.py", "src/gui/consumer.py"},
+            )
+
+    def test_cross_layer_single_caller_is_not_a_fragment(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            # - core 모듈의 단일 호출자가 gui 계층이면 3계층 경계의 정상 분리
+            self._write(root, "src/core/fragment.py", "VALUE = 1\n")
+            self._write(root, "src/gui/consumer.py", "import src.core.fragment\n")
+            warnings = self._warnings(root)
+            self.assertFalse(any("src/core/fragment.py" in w for w in warnings), warnings)
+
+    def test_same_layer_single_caller_is_still_a_fragment(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write(root, "src/core/fragment.py", "VALUE = 1\n")
+            self._write(root, "src/core/consumer.py", "import src.core.fragment\n")
+            warnings = self._warnings(root)
+            self.assertTrue(any("src/core/fragment.py" in w and "1곳" in w for w in warnings), warnings)
+
+    def test_cross_layer_does_not_hide_zero_caller_modules(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write(root, "src/core/orphan.py", "VALUE = 1\n")
+            self._write(root, "src/gui/consumer.py", "VALUE = 1\n")
+            warnings = self._warnings(root)
+            self.assertTrue(any("src/core/orphan.py" in w and "0곳" in w for w in warnings), warnings)
 
     def test_symbol_imported_through_package_counts_consumers(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

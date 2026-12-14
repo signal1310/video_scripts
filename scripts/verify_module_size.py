@@ -26,6 +26,7 @@ JSON_INDENT: int = 2
 FRAGMENT_SOFT_LINE_LIMIT: int = 80
 FRAGMENT_MAX_CALLERS: int = 1
 SRC_DIR: str = "src"
+TOP_LAYERS: tuple[str, ...] = ("core", "service", "gui")
 # - 실행 명령(`python -m src`, `python -m src.gui`)이 직접 시작하는 모듈. 호출자 0곳이어도 미참조로 보지 않음
 ENTRY_MODULES: tuple[str, ...] = ("src/__main__.py", "src/gui/__main__.py")
 
@@ -261,10 +262,53 @@ def _collect_reexports(
     return resolved
 
 
+def _used_names(tree: ast.AST) -> set[str]:
+    """모듈 본문에서 값으로 읽히는 이름 집합
+
+    - `__all__` 재수출 항목은 문자열이라 이름으로 잡히지 않음. 임포트한 이름이 함수/클래스 본문이나
+      실행 문장에서 실제로 쓰였는지만 판별하는 데 씀
+    """
+    return {node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
+
+
+def _init_import_targets(
+    dotted: str,
+    node: ast.Import | ast.ImportFrom,
+    registry: dict[str, str],
+    packages: set[str],
+    reexports: dict[tuple[str, str], str],
+    used_names: set[str],
+) -> list[str]:
+    """`__init__.py` 임포트 구문이 가리키는 모듈 점 이름 중 실제 사용된 이름의 대상만 반환
+
+    - 최상위 재수출(임포트 + `__all__` 항목)만 하는 이름은 호출로 세지 않음
+    """
+    targets: list[str] = []
+    if isinstance(node, ast.Import):
+        for alias in node.names:
+            if (alias.asname or alias.name.split(".")[0]) in used_names:
+                targets.append(alias.name)
+        return targets
+    base = _resolve_from_base(dotted, True, node)
+    if base is None:
+        return targets
+    for alias in node.names:
+        if alias.name == "*" or (alias.asname or alias.name) not in used_names:
+            continue
+        submodule = f"{base}.{alias.name}"
+        targets.append(submodule if submodule in registry else base)
+        if base in packages:
+            defining = reexports.get((base, alias.name))
+            if defining is not None:
+                targets.append(defining)
+    return targets
+
+
 def collect_src_importers(repo_root: pathlib.Path) -> dict[str, set[str]]:
     """`src/` 모듈별로 그 모듈을 임포트하는 다른 `src/` 모듈 상대 경로 집합을 수집
 
-    - `__init__.py`는 호출자로 세지 않고, 패키지를 통한 심볼 임포트는 정의 모듈의 호출로 귀속
+    - `__init__.py`는 임포트한 이름을 본문(함수/클래스, 실행 문장)에서 실제로 쓸 때만 호출자로 셈
+    - 패키지를 통한 심볼 임포트는 정의 모듈의 호출로 귀속
     """
     modules = _iter_src_modules(repo_root)
     registry = {dotted: rel_path for dotted, _is_package, rel_path, _path in modules}
@@ -272,25 +316,28 @@ def collect_src_importers(repo_root: pathlib.Path) -> dict[str, set[str]]:
     reexports = _collect_reexports(modules, registry)
     importers: dict[str, set[str]] = {}
     for dotted, is_package, rel_path, file_path in modules:
-        if _is_init_module(rel_path):
-            continue
         try:
             tree = ast.parse(file_path.read_text(encoding="utf-8", errors="replace"))
         except SyntaxError:
             continue
+        is_init = _is_init_module(rel_path)
+        used = _used_names(tree) if is_init else set()
         for node in ast.walk(tree):
             if not isinstance(node, (ast.Import, ast.ImportFrom)):
                 continue
-            targets = list(_import_targets(dotted, is_package, node))
-            if isinstance(node, ast.ImportFrom):
-                base = _resolve_from_base(dotted, is_package, node)
-                if base in packages:
-                    for alias in node.names:
-                        if alias.name == "*":
-                            continue
-                        defining = reexports.get((base, alias.name))
-                        if defining is not None:
-                            targets.append(defining)
+            if is_init:
+                targets = _init_import_targets(dotted, node, registry, packages, reexports, used)
+            else:
+                targets = list(_import_targets(dotted, is_package, node))
+                if isinstance(node, ast.ImportFrom):
+                    base = _resolve_from_base(dotted, is_package, node)
+                    if base in packages:
+                        for alias in node.names:
+                            if alias.name == "*":
+                                continue
+                            defining = reexports.get((base, alias.name))
+                            if defining is not None:
+                                targets.append(defining)
             for target_dotted in targets:
                 target_rel = registry.get(target_dotted)
                 if target_rel is None or target_rel == rel_path or _is_init_module(target_rel):
@@ -299,12 +346,33 @@ def collect_src_importers(repo_root: pathlib.Path) -> dict[str, set[str]]:
     return importers
 
 
+def _top_layer(rel_path: str) -> str:
+    """`src/<계층>/...` 상대 경로의 최상위 계층 이름(`core`, `service`, `gui`)
+
+    - `src/` 직속 모듈이나 패키지는 인정된 3계층이 아니므로 빈 문자열
+    """
+    parts = pathlib.PurePosixPath(rel_path).parts
+    if len(parts) >= 3 and parts[0] == SRC_DIR and parts[1] in TOP_LAYERS:
+        return parts[1]
+    return ""
+
+
+def _crosses_layer(module_rel: str, caller_rel: str) -> bool:
+    """모듈과 단일 호출자가 서로 다른 인정 계층에 있는지 판정"""
+    module_layer = _top_layer(module_rel)
+    caller_layer = _top_layer(caller_rel)
+    return module_layer != "" and caller_layer != "" and module_layer != caller_layer
+
+
 def find_fragment_warnings(
     repo_root: pathlib.Path,
     exceptions: Exceptions,
     entry_modules: tuple[str, ...] = ENTRY_MODULES,
 ) -> list[str]:
-    """80줄 미만 단일 호출자와 호출자 0곳 모듈을 미세 파편/미참조 후보로 보고"""
+    """80줄 미만 단일 호출자와 호출자 0곳 모듈을 미세 파편/미참조 후보로 보고
+
+    - 단일 호출자가 다른 최상위 계층이면 3계층 단방향 경계의 정상 분리로 보고 경고하지 않음
+    """
     importers = collect_src_importers(repo_root)
     exempt_paths = set(exceptions.exempt)
     entry_paths = set(entry_modules)
@@ -315,10 +383,13 @@ def find_fragment_warnings(
         if rel_path in entry_paths or rel_path in exempt_paths:
             continue
         lines = count_lines(file_path)
-        callers = len(importers.get(rel_path, set()))
+        caller_paths = importers.get(rel_path, set())
+        callers = len(caller_paths)
         if callers == 0:
             warnings.append(f"{rel_path}: {lines}줄 (src/ 내 호출자 0곳, 미참조 모듈 후보)")
         elif callers <= FRAGMENT_MAX_CALLERS and lines < FRAGMENT_SOFT_LINE_LIMIT:
+            if callers == 1 and _crosses_layer(rel_path, next(iter(caller_paths))):
+                continue
             warnings.append(f"{rel_path}: {lines}줄 (src/ 내 호출자 {callers}곳, 미세 파편 후보)")
     return sorted(warnings)
 

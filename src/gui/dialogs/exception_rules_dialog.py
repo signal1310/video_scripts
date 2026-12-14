@@ -25,17 +25,14 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from src.core.evaluation.exception_rules import validate_exception_token
 from src.core.models import VideoProps
 from src.gui.dialogs.exception_rule_completer import ExceptionRuleCompleter
 from src.gui.dialogs.exception_rule_helpers import ExceptionHelperStrip
 from src.gui.dialogs.exception_rule_row import RuleRow
 from src.gui.dialogs.exception_rules_support import (
-    MatchCounter,
-    RuleEntry,
-    RuleHistory,
-    normalize_tokens,
-    with_enabled,
+    RuleChange,
+    RuleCommandResult,
+    RuleListState,
 )
 from src.gui.styles.icons import get_active_palette, set_button_icon
 from src.gui.styles.palettes import ThemePalette
@@ -93,7 +90,6 @@ _MASTER_TOOLTIP_HAS_OFF: str = "모든 예외 규칙을 한 번에 켭니다."
 _MATCH_PILL_TEMPLATE: str = "{n}개 매칭"
 UNION_PILL_TEMPLATE: str = "{n}개 제외"
 _EMPTY_LABEL_TEXT: str = "아직 등록한 예외 규칙이 없습니다."
-_DUPLICATE_ERROR: str = "이미 동일한 예외 규칙이 등록되어 있습니다: '{token}'"
 
 
 class _HintScrollArea(QScrollArea):
@@ -141,11 +137,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         # - 내용 변경 한 묶음에서 팝오버 경계는 마지막에 한 번만 다시 잡음
         self._bounds_depth: int = 0
         self._bounds_pending: bool = False
-        self._entries: tuple[RuleEntry, ...] = normalize_tokens(
-            active_tokens, disabled_tokens or []
-        )
-        self._history = RuleHistory()
-        self._counter = MatchCounter(videos)
+        self._state = RuleListState(active_tokens, disabled_tokens or [], videos)
 
         card, body = self._build_card("ExceptionRulesPopoverCard", _CARD_PADDING_PX)
         self._card = card
@@ -517,9 +509,9 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         """규칙 목록과 매칭 수를 다시 그려 표시를 지금 상태에 맞춤"""
         palette = get_active_palette()
         self._clear_rows()
-        for index, entry in enumerate(self._entries):
+        for index, entry in enumerate(self._state.entries):
             row = RuleRow(
-                index, entry, self._counter.count_for(entry.token), palette, self._rows_host
+                index, entry, self._state.count_for(entry.token), palette, self._rows_host
             )
             row.toggled.connect(self._on_row_toggled)
             row.edit_requested.connect(self._on_row_edit_requested)
@@ -532,24 +524,24 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         if self._rows_host.isVisible():
             for row in self.rule_rows():
                 row.show()
-        self._empty_label.setVisible(not self._entries)
+        self._empty_label.setVisible(not self._state.has_entries)
         self._refresh_strip()
         self._request_bounds()
 
     def _refresh_strip(self) -> None:
         """전체 토글 칩 문구, 합집합 제외 알약, 지우기, 되돌리기와 다시 실행 가능 상태를 맞춤"""
-        count = len(self._entries)
-        all_on = count > 0 and all(entry.enabled for entry in self._entries)
+        count = len(self._state.entries)
+        all_on = self._state.all_enabled
         self.master_chip.setText(MASTER_ON_LABEL if all_on else MASTER_OFF_LABEL)
         self.master_chip.setToolTip(_MASTER_TOOLTIP_ALL_ON if all_on else _MASTER_TOOLTIP_HAS_OFF)
         self.master_chip.setEnabled(count > 0 and not self._busy)
         set_state_property(self.master_chip, "allOn", all_on)
-        excluded = self._counter.union_count(self._entries)
+        excluded = self._state.union_count()
         self.union_pill.setText(UNION_PILL_TEMPLATE.format(n=excluded))
         set_state_property(self.union_pill, "hasHits", excluded > 0)
         self.btn_clear.setEnabled(count > 0 and not self._busy)
-        self.btn_undo.setEnabled(self._history.can_undo and not self._busy)
-        self.btn_redo.setEnabled(self._history.can_redo and not self._busy)
+        self.btn_undo.setEnabled(self._state.can_undo and not self._busy)
+        self.btn_redo.setEnabled(self._state.can_redo and not self._busy)
         self._paint_strip_icons()
 
     def _paint_strip_icons(self) -> None:
@@ -561,45 +553,42 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
             set_button_icon(button, str(name), color=color, size=_ICON_SIZE_PX, pad_right=0)
 
     # ----- 상태 변경 -----
-    def _apply_entries(self, entries: Sequence[RuleEntry], *, record: bool = True) -> None:
-        """바뀐 규칙 목록을 반영해 다시 그리고 적용 결과를 즉시 알림
-
-        - 다시 그리기와 입력 상태 갱신이 각각 경계를 요청해도 한 번만 다시 잡도록 묶음
-        """
+    def _rebuild_in_batch(self) -> None:
+        """규칙 목록과 입력 상태를 한 묶음으로 갱신해 팝오버 경계를 한 번만 다시 잡음"""
         self._begin_bounds_batch()
         try:
-            if record:
-                self._history.record(self._entries)
-            self._entries = tuple(entries)
             self._rebuild_rows()
             self._refresh_composer()
         finally:
             self._end_bounds_batch()
+
+    def _run(self, result: RuleCommandResult) -> bool:
+        """규칙 명령 결과에 따라 다시 그리기, 오류 안내, 적용 알림만 수행
+
+        - 동일 결과면 아무것도 하지 않고, 거절이면 오류 안내만 함
+        """
+        if result.status is RuleChange.REJECTED:
+            self._show_error(result.error or "")
+            return False
+        if result.status is not RuleChange.CHANGED:
+            return False
+        self._rebuild_in_batch()
         self._emit_applied()
+        return True
 
     def _emit_applied(self) -> None:
         """켜진 규칙과 꺼진 규칙 목록을 지금 바로 알림"""
-        self.rules_applied.emit(
-            [entry.token for entry in self._entries if entry.enabled],
-            [entry.token for entry in self._entries if not entry.enabled],
-        )
+        active, disabled = self._state.tokens()
+        self.rules_applied.emit(active, disabled)
 
     def get_tokens(self) -> tuple[list[str], list[str]]:
         """현재 목록의 (활성 규칙 목록, 비활성 규칙 목록)"""
-        return (
-            [entry.token for entry in self._entries if entry.enabled],
-            [entry.token for entry in self._entries if not entry.enabled],
-        )
+        return self._state.tokens()
 
     def set_videos(self, videos: Sequence[VideoProps]) -> None:
         """매칭 수를 셀 영상 목록을 바꾸고 표시를 갱신"""
-        self._counter.set_videos(videos)
-        self._begin_bounds_batch()
-        try:
-            self._rebuild_rows()
-            self._on_input_changed(self.input_rule.text())
-        finally:
-            self._end_bounds_batch()
+        self._state.set_videos(videos)
+        self._rebuild_in_batch()
 
     def sync_tokens(
         self,
@@ -607,39 +596,19 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         disabled_tokens: list[str] | None = None,
     ) -> None:
         """외부 예외 규칙으로 목록을 맞춤. 되돌리기 기록은 세션 동안 유지"""
-        self._begin_bounds_batch()
-        try:
-            self._entries = normalize_tokens(active_tokens, disabled_tokens or [])
-            self._rebuild_rows()
-            self._refresh_composer()
-        finally:
-            self._end_bounds_batch()
+        self._state.apply_external(active_tokens, disabled_tokens or [])
+        self._rebuild_in_batch()
 
     def set_busy(self, busy: bool) -> None:
         """백그라운드 작업 중에는 입력과 규칙 변경을 잠금"""
         self._busy = busy
         self.input_rule.setEnabled(not busy)
         self.helper_strip.setEnabled(not busy)
-        self._set_add_enabled(not busy and self._can_add(self.input_rule.text()))
+        self._set_add_enabled(not busy and self._state.can_add(self.input_rule.text()))
         self._refresh_strip()
 
 
     # ----- 입력 영역 -----
-    def _validate_input(self, text: str) -> str | None:
-        """입력 문구의 오류 문구. 비었으면 None, 중복과 구문 오류를 차례로 봄"""
-        clean = text.strip()
-        if not clean:
-            return None
-        lowered = clean.lower()
-        if any(entry.token.lower() == lowered for entry in self._entries):
-            return _DUPLICATE_ERROR.format(token=clean)
-        _, err = validate_exception_token(clean)
-        return f"예외 규칙 오류: {err}" if err else None
-
-    def _can_add(self, text: str) -> bool:
-        """지금 추가할 수 있는 입력인지"""
-        return bool(text.strip()) and self._validate_input(text) is None
-
     def _refresh_composer(self) -> None:
         """규칙 목록이 바뀐 뒤에도 입력 문구의 중복, 구문 오류와 추가 버튼 상태를 다시 맞춤"""
         self._on_input_changed(self.input_rule.text())
@@ -647,11 +616,11 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
     def _on_input_changed(self, text: str) -> None:
         """입력이 바뀌면 매칭 미리 보기, 오류 안내, 추가 버튼 상태를 함께 갱신"""
         clean = text.strip()
-        error = self._validate_input(text)
-        self._set_add_enabled(not self._busy and self._can_add(text))
+        error = self._state.validation_error(text)
+        self._set_add_enabled(not self._busy and self._state.can_add(text))
         set_state_property(self._composer_box, "invalid", bool(clean) and error is not None)
         if clean and error is None:
-            matches = self._counter.count_for(clean)
+            matches = self._state.count_for(clean)
             self.match_pill.setText(_MATCH_PILL_TEMPLATE.format(n=matches))
             self.match_pill.setVisible(True)
         else:
@@ -703,40 +672,21 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
 
     def add_rule(self, token: str, *, enabled: bool = True) -> bool:
         """새 규칙을 검증해 목록 끝에 추가하고 성공 여부를 반환"""
-        clean = token.strip()
-        if not clean:
-            self._show_error("추가할 예외 규칙(단어 또는 조건식)을 입력해 주세요.")
-            return False
-        error = self._validate_input(clean)
-        if error is not None:
-            self._show_error(error)
-            return False
-        self._apply_entries([*self._entries, RuleEntry(clean, enabled)])
-        return True
+        return self._run(self._state.add(token, enabled=enabled))
 
     def remove_rule(self, index: int) -> bool:
         """지정 위치의 규칙을 삭제"""
-        if not 0 <= index < len(self._entries):
-            return False
-        entries = list(self._entries)
-        del entries[index]
-        self._apply_entries(entries)
-        return True
+        return self._run(self._state.remove(index))
 
     def set_all_enabled(self, enabled: bool) -> None:
         """모든 규칙의 켜짐 상태를 일괄 전환"""
-        if not self._entries:
-            return
-        if all(entry.enabled == enabled for entry in self._entries):
-            return
-        self._apply_entries([with_enabled(entry, enabled) for entry in self._entries])
+        self._run(self._state.set_all_enabled(enabled))
 
     def clear_all(self) -> bool:
         """모든 규칙을 한 번의 변경으로 지움. 실행 취소 한 번으로 켜짐 상태와 순서까지 되돌아감"""
-        if self._busy or not self._entries:
+        if self._busy:
             return False
-        self._apply_entries([])
-        return True
+        return self._run(self._state.clear())
 
     def _on_clear_clicked(self) -> None:
         """모두 삭제 전에 확인을 받고, 확인 대화상자가 닫아 버린 팝업은 이어서 다시 띄움
@@ -744,7 +694,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         - 확인 대화상자로 팝업이 비활성 상태가 되면 닫히므로, 삭제 여부와 관계없이
           사용자가 같은 자리에서 계속 편집하도록 닫히기 전 위치나 앵커로 다시 표시함
         """
-        if self._busy or not self._entries:
+        if self._busy or not self._state.has_entries:
             return
         was_visible = self.isVisible()
         anchor = self._anchor_provider
@@ -752,7 +702,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         answer = QMessageBox.question(
             self,
             _CLEAR_CONFIRM_TITLE,
-            _CLEAR_CONFIRM_TEMPLATE.format(n=len(self._entries)),
+            _CLEAR_CONFIRM_TEMPLATE.format(n=len(self._state.entries)),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -775,16 +725,11 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
             self.show_clamped_at(origin)
 
     def _on_master_clicked(self) -> None:
-        all_on = bool(self._entries) and all(entry.enabled for entry in self._entries)
-        self.set_all_enabled(not all_on)
+        self.set_all_enabled(not self._state.all_enabled)
 
     # ----- 줄 조작 -----
     def _on_row_toggled(self, index: int, enabled: bool) -> None:
-        if not 0 <= index < len(self._entries):
-            return
-        entries = list(self._entries)
-        entries[index] = with_enabled(entries[index], enabled)
-        self._apply_entries(entries)
+        self._run(self._state.toggle(index, enabled))
 
     def _on_row_delete(self, index: int) -> None:
         self.remove_rule(index)
@@ -847,31 +792,14 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
 
     def _apply_row_edit(self, index: int, text: str) -> None:
         """확정한 문구를 검증해 반영하고, 반영하지 못하면 원래 문구로 다시 그림"""
-        if not 0 <= index < len(self._entries):
-            self._rebuild_rows()
+        result = self._state.commit_edit(index, text)
+        self._rebuild_rows()
+        if result.status is RuleChange.REJECTED:
+            self._show_error(result.error or "")
             return
-        current = self._entries[index]
-        clean = text.strip()
-        if not clean or clean == current.token:
-            self._rebuild_rows()
-            return
-        lowered = clean.lower()
-        duplicate = any(
-            position != index and entry.token.lower() == lowered
-            for position, entry in enumerate(self._entries)
-        )
-        if duplicate:
-            self._rebuild_rows()
-            self._show_error(_DUPLICATE_ERROR.format(token=clean))
-            return
-        _, err = validate_exception_token(clean)
-        if err:
-            self._rebuild_rows()
-            self._show_error(f"예외 규칙 오류: {err}")
-            return
-        entries = list(self._entries)
-        entries[index] = RuleEntry(clean, current.enabled)
-        self._apply_entries(entries)
+        if result.status is RuleChange.CHANGED:
+            self._refresh_composer()
+            self._emit_applied()
 
     def cancel_inline_edit(self) -> bool:
         """인라인 편집 중이면 그 편집만 취소하고 True 반환"""
@@ -889,35 +817,13 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         """바로 앞 규칙 목록으로 되돌리고 적용 결과를 즉시 알림"""
         if self._busy:
             return False
-        previous = self._history.undo(self._entries)
-        if previous is None:
-            return False
-        self._begin_bounds_batch()
-        try:
-            self._entries = previous
-            self._rebuild_rows()
-            self._refresh_composer()
-        finally:
-            self._end_bounds_batch()
-        self._emit_applied()
-        return True
+        return self._run(self._state.undo())
 
     def redo(self) -> bool:
         """되돌린 규칙 목록을 다시 적용하고 결과를 즉시 알림"""
         if self._busy:
             return False
-        restored = self._history.redo(self._entries)
-        if restored is None:
-            return False
-        self._begin_bounds_batch()
-        try:
-            self._entries = restored
-            self._rebuild_rows()
-            self._refresh_composer()
-        finally:
-            self._end_bounds_batch()
-        self._emit_applied()
-        return True
+        return self._run(self._state.redo())
 
 
     # ----- 키 입력과 테마 -----

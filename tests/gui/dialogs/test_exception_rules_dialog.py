@@ -571,9 +571,10 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertEqual(dlg.input_rule.text(), "v.aspect_ratio")
     def _assert_matches_reopened(self, dlg: ExceptionRulesDialog, host: QWidget) -> None:
         """지금 목록으로 다시 연 팝오버의 높이와 목록 높이를 기준으로 삼음"""
+        rows = dlg.rule_rows()
         reference = ExceptionRulesDialog(
-            [entry.token for entry in dlg._entries],
-            [entry.token for entry in dlg._entries if not entry.enabled],
+            [row.entry.token for row in rows],
+            [row.entry.token for row in rows if not row.entry.enabled],
             parent=host,
             videos=make_videos(),
         )

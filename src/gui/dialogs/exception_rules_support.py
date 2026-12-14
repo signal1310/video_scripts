@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from enum import Enum
 
 from src.core.evaluation.exception_rules import validate_exception_token
 from src.core.models import VideoProps
@@ -21,6 +22,11 @@ MODE_EXPRESSION: str = "expr"
 MODE_LABELS: dict[str, str] = {MODE_KEYWORD: "단어", MODE_EXPRESSION: "조건식"}
 # - 파일명 키워드와 구분하도록 단어 경계 뒤 `v.속성` 또는 `v[` 형태만 조건식으로 봄
 _EXPRESSION_PATTERN: re.Pattern[str] = re.compile(r"(?<![\w.])v(?:\.|\[)")
+
+
+DUPLICATE_RULE_ERROR: str = "이미 동일한 예외 규칙이 등록되어 있습니다: '{token}'"
+SYNTAX_ERROR_TEMPLATE: str = "예외 규칙 오류: {err}"
+EMPTY_RULE_ERROR: str = "추가할 예외 규칙(단어 또는 조건식)을 입력해 주세요."
 
 
 def is_condition_expression(token: str) -> bool:
@@ -157,14 +163,207 @@ class MatchCounter:
         return sum(1 for video in self._videos if any(check(video) for check in predicates))
 
 
+class RuleChange(Enum):
+    """규칙 목록 명령의 결과 종류"""
+
+    SAME = "same"
+    REJECTED = "rejected"
+    CHANGED = "changed"
+
+
+@dataclass(frozen=True, slots=True)
+class RuleCommandResult:
+    """규칙 목록 명령 결과. 거절이면 표시할 오류 문구를 함께 담음"""
+
+    status: RuleChange
+    error: str | None = None
+
+
+class RuleListState:
+    """규칙 목록, 되돌리기 기록, 매칭 수의 단일 소유자
+
+    - 변경 명령은 바뀔 때만 직전 스냅샷을 한 번 기록하고 결과 종류를 돌려줌
+    - 외부 교체는 기록을 남기지 않고 세션 되돌리기 기록을 그대로 둠
+    - 위젯과 무관하게 목록과 판정 결과만 다룸
+    """
+
+    def __init__(
+        self,
+        active_tokens: Sequence[str],
+        disabled_tokens: Sequence[str] = (),
+        videos: Sequence[VideoProps] = (),
+    ) -> None:
+        self._entries: tuple[RuleEntry, ...] = normalize_tokens(active_tokens, disabled_tokens)
+        self._history = RuleHistory()
+        self._counter = MatchCounter(videos)
+
+    @property
+    def entries(self) -> tuple[RuleEntry, ...]:
+        """지금 규칙 목록. 활성, 비활성 순서를 보존함"""
+        return self._entries
+
+    @property
+    def has_entries(self) -> bool:
+        """규칙이 하나 이상 있는지"""
+        return bool(self._entries)
+
+    @property
+    def all_enabled(self) -> bool:
+        """규칙이 있고 전부 켜져 있는지"""
+        return bool(self._entries) and all(entry.enabled for entry in self._entries)
+
+    @property
+    def can_undo(self) -> bool:
+        """되돌릴 기록이 있는지"""
+        return self._history.can_undo
+
+    @property
+    def can_redo(self) -> bool:
+        """다시 실행할 기록이 있는지"""
+        return self._history.can_redo
+
+    def count_for(self, token: str) -> int:
+        """한 규칙 문구에 맞는 영상 수"""
+        return self._counter.count_for(token)
+
+    def union_count(self) -> int:
+        """켜진 규칙 중 하나라도 맞는 영상 수"""
+        return self._counter.union_count(self._entries)
+
+    def set_videos(self, videos: Sequence[VideoProps]) -> None:
+        """매칭 수를 셀 영상 목록을 교체"""
+        self._counter.set_videos(videos)
+
+    def tokens(self) -> tuple[list[str], list[str]]:
+        """현재 목록의 (활성 규칙 목록, 비활성 규칙 목록)"""
+        return (
+            [entry.token for entry in self._entries if entry.enabled],
+            [entry.token for entry in self._entries if not entry.enabled],
+        )
+
+    def validation_error(self, text: str) -> str | None:
+        """입력 문구의 오류 문구. 비었으면 None, 중복과 구문 오류를 차례로 봄"""
+        return self._input_error(text.strip())
+
+    def can_add(self, text: str) -> bool:
+        """지금 추가할 수 있는 입력인지"""
+        return bool(text.strip()) and self.validation_error(text) is None
+
+    def add(self, token: str, *, enabled: bool = True) -> RuleCommandResult:
+        """새 규칙을 검증해 목록 끝에 추가"""
+        clean = token.strip()
+        if not clean:
+            return RuleCommandResult(RuleChange.REJECTED, EMPTY_RULE_ERROR)
+        error = self._input_error(clean)
+        if error is not None:
+            return RuleCommandResult(RuleChange.REJECTED, error)
+        return self._apply((*self._entries, RuleEntry(clean, enabled)))
+
+    def remove(self, index: int) -> RuleCommandResult:
+        """지정 위치의 규칙을 삭제"""
+        if not 0 <= index < len(self._entries):
+            return RuleCommandResult(RuleChange.SAME)
+        entries = list(self._entries)
+        del entries[index]
+        return self._apply(entries)
+
+    def toggle(self, index: int, enabled: bool) -> RuleCommandResult:
+        """지정 위치의 규칙 켜짐 상태를 바꿈"""
+        if not 0 <= index < len(self._entries):
+            return RuleCommandResult(RuleChange.SAME)
+        current = self._entries[index]
+        if current.enabled == enabled:
+            return RuleCommandResult(RuleChange.SAME)
+        entries = list(self._entries)
+        entries[index] = with_enabled(current, enabled)
+        return self._apply(entries)
+
+    def set_all_enabled(self, enabled: bool) -> RuleCommandResult:
+        """모든 규칙의 켜짐 상태를 일괄 전환"""
+        if not self._entries or all(entry.enabled == enabled for entry in self._entries):
+            return RuleCommandResult(RuleChange.SAME)
+        return self._apply([with_enabled(entry, enabled) for entry in self._entries])
+
+    def clear(self) -> RuleCommandResult:
+        """모든 규칙을 한 번의 변경으로 지움"""
+        if not self._entries:
+            return RuleCommandResult(RuleChange.SAME)
+        return self._apply([])
+
+    def commit_edit(self, index: int, text: str) -> RuleCommandResult:
+        """인라인 편집 확정. 빈 문구, 같은 문구, 중복, 구문 오류면 반영하지 않음"""
+        if not 0 <= index < len(self._entries):
+            return RuleCommandResult(RuleChange.SAME)
+        current = self._entries[index]
+        clean = text.strip()
+        if not clean or clean == current.token:
+            return RuleCommandResult(RuleChange.SAME)
+        error = self._input_error(clean, skip_index=index)
+        if error is not None:
+            return RuleCommandResult(RuleChange.REJECTED, error)
+        entries = list(self._entries)
+        entries[index] = RuleEntry(clean, current.enabled)
+        return self._apply(entries)
+
+    def undo(self) -> RuleCommandResult:
+        """바로 앞 규칙 목록으로 되돌림"""
+        previous = self._history.undo(self._entries)
+        if previous is None:
+            return RuleCommandResult(RuleChange.SAME)
+        self._entries = previous
+        return RuleCommandResult(RuleChange.CHANGED)
+
+    def redo(self) -> RuleCommandResult:
+        """되돌린 규칙 목록을 다시 적용"""
+        restored = self._history.redo(self._entries)
+        if restored is None:
+            return RuleCommandResult(RuleChange.SAME)
+        self._entries = restored
+        return RuleCommandResult(RuleChange.CHANGED)
+
+    def apply_external(
+        self,
+        active_tokens: Sequence[str],
+        disabled_tokens: Sequence[str] = (),
+    ) -> None:
+        """외부 규칙으로 목록을 맞춤. 기록을 남기지 않고 세션 undo를 유지함"""
+        self._entries = normalize_tokens(active_tokens, disabled_tokens)
+
+    def _input_error(self, clean: str, *, skip_index: int | None = None) -> str | None:
+        """중복과 구문 오류를 차례로 봄. `skip_index`는 편집 중인 자기 줄을 뺌"""
+        if not clean:
+            return None
+        lowered = clean.lower()
+        duplicate = any(
+            position != skip_index and entry.token.lower() == lowered
+            for position, entry in enumerate(self._entries)
+        )
+        if duplicate:
+            return DUPLICATE_RULE_ERROR.format(token=clean)
+        _, err = validate_exception_token(clean)
+        return SYNTAX_ERROR_TEMPLATE.format(err=err) if err else None
+
+    def _apply(self, entries: Sequence[RuleEntry]) -> RuleCommandResult:
+        """직전 스냅샷을 한 번 기록하고 바뀐 목록을 반영"""
+        self._history.record(self._entries)
+        self._entries = tuple(entries)
+        return RuleCommandResult(RuleChange.CHANGED)
+
+
 __all__ = [
+    "DUPLICATE_RULE_ERROR",
+    "EMPTY_RULE_ERROR",
     "MODE_EXPRESSION",
     "MODE_KEYWORD",
     "MODE_LABELS",
     "RULE_HISTORY_LIMIT",
+    "SYNTAX_ERROR_TEMPLATE",
     "MatchCounter",
+    "RuleChange",
+    "RuleCommandResult",
     "RuleEntry",
     "RuleHistory",
+    "RuleListState",
     "is_condition_expression",
     "normalize_tokens",
     "with_enabled",

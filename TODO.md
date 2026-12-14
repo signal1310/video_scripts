@@ -50,7 +50,6 @@
 * **(예정) VFR 원본의 키프레임 간격**: 앱이 `-g`를 평균 fps(`프레임 수 / 길이`)로 환산한 프레임 수로 주므로 가변 프레임 원본의 느린 구간에서 간격이 1초를 넘음(합성 VFR 표본 1초 GOP `1.752`초, 다섯 인코더 같음, 12.34절). 시간 기반 키프레임(`-force_key_frames expr:gte(t,n_forced*1)`)을 VFR 원본에만 쓰는 안을 검토. 결정 7 원문의 제외 사유(샤나 바이트 일치)는 정책 전환으로 사라짐
 * **(선택) `libsvtav1` 품질값 18 구간**: 매핑(`2.38 x 18 - 41.675`)이 CRF 약 1이 되어 거의 무손실로 인코딩되고 실제 용량이 예상의 약 7배(12.31절 비 중앙값 `7.37`, 12.38절 관찰). 낮은 품질값 구간의 매핑 하한이나 모델 처리를 검토
 * **(선택) `libx265` `no-sao` 재측정**: BD-Rate 중앙값 -2.71%로 채택 기준 -3.0%에 0.29%p 모자라고 표본이 5개뿐(12.33절, 12.39.1절). 표본을 늘려 다시 재면 결론이 바뀔 수 있음
-* **(선택) 예상 출력 기준 비트레이트 상수 중복** -> [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) `4-4a` 이관: [`quality_target.py`](src/core/quality_target.py)의 `REFERENCE_OUTPUT_TARGET_KBPS`(1500)와 [`config.py`](src/core/config.py) `BitrateModelConfig.base_target_kbps` 기본값(1500) 단일화
 * **(선택) 크기 보정 계수 중복 곱셈 정리**: `E3-4a` 카드 3번(`size_estimator`의 크기 계수 중복 곱셈 제거)은 수치가 같고 구조만 바뀌어 [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) 범위에서 제외함. 필요하면 별도 카드로 진행. 미완 패치는 브리지 `queue/refs/e34a-step3-wip/e34a_step3_wip.patch`에 보관(현재 코드에는 적용되지 않음)
 * **(선택) 영상별 직접 지정 백업의 화면 연결 또는 폐기 결정**: `service/designations_backup.py`는 내보내기와 불러오기가 구현되어 있으나 호출하는 화면이 없음(`X1-b-D4`). 연결하면 불러올 때 제외 폴더를 건너뛰지 않는 점을 함께 검토
 * **(예정) `measure_policy.py decode`의 상대 경로 입력**: `--clips-dir`가 상대 경로이면 실행 폴더가 달라 입력을 못 열고 MD5가 빔(12.33절 도구 관찰, 절대 경로로 다시 실행해 우회). 다른 하위 명령은 영향 없음
@@ -119,7 +118,6 @@
   * `unittest`에서 기준 언어(`ko`)와 추가 언어팩 간 키, 플레이스홀더(`{count}`, `{kbps}` 등) 일치 검증
   * 도입 시 메시지 키 네이밍을 `gui.label.*`(짧은 명사구)와 `tooltip.*`, `desc.*`, `error.*`(존댓말 문장)로 분리
 
-* **(선택) `call_later` 규칙 예외 후보 확인** -> [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) `4-4a` 이관(2026-12-09): [`exception_rule_row.py`](src/gui/dialogs/exception_rule_row.py)의 `_schedule_focus`가 `QTimer.singleShot(0, self._focus_edit)`를 씀. `AGENTS.md` 2절에 맞춰 `call_later`로 바꾸거나 예외 사유 주석 기록
 
 ## 6. 구조 개편 (모듈 크기와 아키텍처)
 
@@ -142,8 +140,6 @@
 
 ### 6.4. 화이트리스트와 의존 방향 -> `codebase-cleanup` `4-4a`~`4-4b`
 
-* **(보류) [`config.py`](src/core/config.py)**: 화이트리스트 기록 대비 20% 초과 경고(`0-2c` `CuiConfig` 제거 후 `4-4a`에서 섹션 분리 또는 기준선 갱신으로 해소)
-* **(예정) [`messages.py`](src/core/messages.py)의 영역 역참조**: `messages.py`가 [`storage_probe.py`](src/core/analysis/storage_probe.py)의 `StorageKind`, `StorageInfo`, `BUS_TYPE_USB`를 참조하는 역의존 해소(`4-4a`)
 * **(선택) 프로덕션 코드가 쓰지 않는 메서드 정리** (`4-4b`): `get_rotate_type`, `register_numeric_bucket_builder`, `log_history`, `effective_headers`(2026-11-21 확인). 긴 함수 `build_stylesheet`, `build_cli_parser` 중 `build_cli_parser`는 `0-2b` 폐지
 
 ### 6.5. 인메모리 캐시 -> 대청소 후 별도 후속 계획 (D5 확정)
@@ -174,7 +170,7 @@
 * **(선택) `6b` 전수 점검 이관 목록(2026-12-03, `docs/plans/done/direct-encoding/REVIEW_6B.md` 7.1.1절)**:
   * **테스트 공백**: `P1-D1`/`P1-D3`(지문, `excluded_dirnames`), `P2-D5`/`P2-D6`(`baseline_cq` 경계, 정책 우선순위), `P3-A-D6`/`P3-A-D7`(취소 중 CPU 재시도 금지, 절전, 메타데이터/색 인자), `P4-B-D1`(SSIM 캐시 복원), `P5-C-D4`(BMP 폴백 반대 순서), `P6-A-D10`(4판 미적중), `P6-B-D8`(도움말/CUI), `X1-a-D2`/`D5`/`D6`, `X1-b-D2`/`D3`/`D5`, `X2-a-D5`/`D7`~`D9`, `X2-b-D7`/`D8`, `X3-a-D3`, `X3-b-D8`, `X4-a-D1`~`D3`/`D7`, `X4-c-D6`
   * **미사용 코드/상수** -> [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) `4-4b` 이관: `compare_natural_order`/`compare_natural_tokens`(`X1-a-D6`), `on_frame_analysis_selected`/`all`(`X2-a-D6`), `CARD_BORDER_PX`(`X2-a-D8`), `btn_clear_col_filters`/`set_column_filter_count`(`X3-a-D8`), 미사용 팔레트 토큰 6개(`X3-b-D2`), 미참조 번들 SVG `search-dark.svg`/`search-light.svg`(`X3-b-D3`), `PendingQueueList._palette`(`X4-b-D13`)
-  * **낡은 주석, 중복 정의** -> [`codebase-cleanup`](docs/plans/codebase-cleanup/PLAN.md) `4-4a` 이관: 기준값 이중 정의(`P4-A-D1`), `sample_points.py` 4단계 보정 주석(`P4-A-D2`), `encode_sample_predict.py` 폐기 배수 주석과 단위 상수 중복(`P4-A-D3`), `BEGIN IMMEDIATE` 중복(`X1-b-D6`), `"separate_output"` 리터럴(`X4-b-D6`), 문구 내 상수 직접 기재(`X4-c-D5`), `PreviewKeyRouter` 분기 중복(`X4-c-D7`), `column_sizing.py` 모듈 독스트링 확인(`X4-a-DD2`)
+  * **(보류) `BEGIN IMMEDIATE` 중복(`X1-b-D6`)**: `frame_analysis_schema.py`, `frame_override_rows.py`의 직접 작성 블록은 `COMMIT` 실패 때 `ROLLBACK`하므로 공용 `transaction()`으로 바꾸려면 그 동작부터 맞춰야 함
   * **현행 유지 결정**: 명령 기록 표 영상 열 더블클릭은 명령 복사 유지(`X4-b-D11`)
   * **사용자 실기 확인**: [`docs/QA_CHECKLIST.md`](docs/QA_CHECKLIST.md)로 분리(2026-12-03, `6b` 보고서 4절 체크리스트)
 

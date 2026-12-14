@@ -4,6 +4,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from unittest import mock
 
 from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.service.frame_analysis.frame_analysis_schema import (
@@ -67,6 +68,20 @@ class TestFrameAnalysisSchema(_SchemaTestCase):
         prepare_cache_tables(self.conn)
         self.assertEqual(table_columns(self.conn, FRAME_ANALYSIS_TABLE), columns)
         self.assertTrue(_content_table_is_current(self.conn))
+
+    def test_prepare_keeps_schema_when_fingerprint_adoption_fails(self) -> None:
+        """옛 행 승격이 실패해도 표 구성은 적용된 채로 남고 연결에 트랜잭션이 남지 않음"""
+        with (
+            mock.patch(
+                "src.service.frame_analysis.frame_analysis_schema.adopt_known_fingerprints",
+                side_effect=RuntimeError("stop"),
+            ),
+            self.assertRaises(RuntimeError),
+        ):
+            prepare_cache_tables(self.conn)
+        self.assertTrue(table_exists(self.conn, FRAME_ANALYSIS_TABLE))
+        self.assertTrue(table_exists(self.conn, FRAME_ANALYSIS_LEGACY_TABLE))
+        self.assertFalse(self.conn.in_transaction)
 
     def test_legacy_row_is_promoted_once_its_fingerprint_is_known(self) -> None:
         self._write_legacy_row(filename="clip.mp4", size=100, mtime=1)

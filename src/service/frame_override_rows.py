@@ -18,6 +18,7 @@ from collections.abc import Mapping, Sequence
 
 from src.core.analysis.frame_crop_region import ActiveRegion, normalize_manual_active_frame
 from src.core.models import ActiveFrame
+from src.service.sql_transaction import transaction
 
 logger = logging.getLogger(__name__)
 
@@ -311,8 +312,7 @@ def write_row_changes(
     """
     if not dropped and not stamped:
         return
-    conn.execute("BEGIN IMMEDIATE")
-    try:
+    with transaction(conn):
         if dropped:
             conn.executemany(
                 f"DELETE FROM {table} WHERE {_match_clause(drop_columns)}",
@@ -325,7 +325,3 @@ def write_row_changes(
                 f" AND {IDENTITY_COLUMNS[0]} IS NULL AND {IDENTITY_COLUMNS[1]} IS NULL",
                 stamped,
             )
-        conn.execute("COMMIT")
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise

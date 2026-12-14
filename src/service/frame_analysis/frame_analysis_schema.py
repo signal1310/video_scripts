@@ -27,6 +27,7 @@ from src.service.frame_analysis.frame_analysis_record import (
     row_to_record,
 )
 from src.service.frame_override_rows import add_missing_columns, table_exists
+from src.service.sql_transaction import transaction
 
 logger = logging.getLogger(__name__)
 
@@ -449,10 +450,5 @@ def prepare_cache_tables(conn: sqlite3.Connection) -> None:
     for statement in _SCHEMA_STATEMENTS:
         conn.execute(statement)
     add_cache_missing_columns(conn)
-    conn.execute("BEGIN IMMEDIATE")
-    try:
+    with transaction(conn):
         adopt_known_fingerprints(conn)
-        conn.execute("COMMIT")
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise

@@ -15,6 +15,7 @@
   "scripts/hooks/pre-commit",
   "scripts/hooks/command_guard.py",
   "scripts/sync_*.py",
+  "scripts/*.json",
   "tests/tools/*.py",
   "tests/gui/help/**"
 ]

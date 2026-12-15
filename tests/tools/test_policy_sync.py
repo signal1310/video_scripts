@@ -24,6 +24,7 @@ from tests.tools._doc_helpers import (
     Table,
     anchored_text,
     code_spans,
+    criteria_compare_operators,
     evaluate_constant_row,
     exists_exact_case,
     find_section,
@@ -423,6 +424,7 @@ class TestPolicyVerdictTable(unittest.TestCase):
                     f" != 계약 {sorted(declared_symbols)}"
                 )
             criteria = _resolve(module_name, "Criteria")()
+            code_ops = criteria_compare_operators(source)
             for check in contract["threshold_checks"]:
                 row_key = str(check["row_key"])
                 row = find_single_row(problems, table, 0, row_key, doc_path, contract_id)
@@ -430,6 +432,13 @@ class TestPolicyVerdictTable(unittest.TestCase):
                     continue
                 symbol = str(check["symbol"])
                 operator = str(check["operator"])
+                expected_code_op = ">" if row_key == "6" and symbol == "strong_gain" and operator == "<=" else operator
+                actual_ops = code_ops.get(symbol, set())
+                if expected_code_op not in actual_ops:
+                    problems.append(
+                        f"{doc_path}:{row.line_no} '{row_key}' ({symbol}): 코드 비교 연산자 "
+                        f"{sorted(actual_ops)}에 '{expected_code_op}' 없음"
+                    )
                 value = float(getattr(criteria, symbol))
                 label = f"{doc_path}:{row.line_no} '{row_key}' ({symbol} {operator} {value:g})"
                 segments = operator_segments(row.cells[int(check["column"])], operator)

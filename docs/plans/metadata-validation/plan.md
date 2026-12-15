@@ -19,8 +19,8 @@
 |---|---|
 | **목표** | 남은 용어 불일치를 정정하고 공용 JSON 기준 정의 4종(`contracts.json`, `retired_terms.json`, `meta_docs.json`, `hygiene_rules.json`)을 바탕으로 정책, 용어, 아키텍처, 리뷰 기록, 메타 문서와 계획 색인의 회귀 검사를 보강한 뒤 문서 경로와 파일명 정리 |
 | **배경** | 링크와 파일이 남아 있으면 현행 값이나 계약 표가 바뀌어도 기존 검사가 통과할 수 있고, 메타 문서 경로, 폐기어, 금지 경로 규칙이 여러 테스트와 스크립트에 중복 하드코딩되어 있음 |
-| **진행 상황** | `0-1`~`3-3` 완료(`4-1` 통합 확인 및 정기 통합 리뷰 착수 가능) |
-| **다음 작업** | `4-1` 통합 검증(검사 범위, `module-health-and-extensibility` 및 정기 리뷰 경계 확인) 뒤 정기 통합 리뷰 |
+| **진행 상황** | `0-1`~`4-1` 전 단계 완료 및 정기 통합 리뷰(`Sol medium`) 지적 직접 수정 완료(`plan-close` 마감 대기) |
+| **다음 작업** | 사용자 허락 후 `plan-close`로 `metadata-validation` 마감 |
 
 **단계 요약**
 
@@ -264,7 +264,7 @@
 | `3-1` | `scripts/meta_docs.json`/`hygiene_rules.json`, 문서 지도/비-`.py` 경로/`.gitignore`/IDE/`USER_GUIDE`/`ARCHITECTURE`/`REVIEW`/스킬/`CLAUDE`/훅/`pre-commit` 연동/`REVIEW_LOG`/전역 금지 문자 검사 | 워커 | `완료` | `1-2`, `2-2` | 0절, 4.4절 1항, 4.5절 | Sonnet |
 | `3-2` | `test_plan_index_sync.py` `INDEX` 상태/중복/선행/단계표 동적 파싱, `STAGE_DIR` 분리 및 보존 커밋 3세대 복원 검사, `pre-commit` 등록 | 워커 | `완료` | `3-1` | 0절, 4.4절 2항 | Sonnet |
 | `3-3` | `meta_docs.json` 기반 루트 문서 편입, 문서 소문자화, `exists_exact_case`, 상시 문서/스킬/타 계획/주석/브리지(`forbiddenFiles`, `crlfFiles`) 전환 | 검토(+코드/테스트 분리 가능) | `완료` | `3-1`, `3-2` 병합 | 4.6절, 7절 | Sonnet |
-| `4-1` | 통합 검증으로 검사 범위, `module-health-and-extensibility` 및 정기 리뷰 경계 확인 | 검토 | `미착수` | `1-1`~`3-3` 병합 | 5절, 7절 | Sonnet |
+| `4-1` | 통합 검증으로 검사 범위, `module-health-and-extensibility` 및 정기 리뷰 경계 확인 | 검토 | `완료` | `1-1`~`3-3` 병합 | 5절, 7절 | Sonnet |
 
 이 계획은 `module-health-and-extensibility`의 필수 선행이 아니며, 기존 계획 간 선행 관계를 바꾸지 않는다.
 
@@ -300,6 +300,7 @@
 - `2026-12-15` `3-1` 완료(`639cfb7`): `scripts/meta_docs.json`, `scripts/hygiene_rules.json` 신설 및 소비자 통합, `tests/tools/_meta_manifest.py`/`test_meta_manifest.py` 추가(문서 지도, `.gitignore`, IDE, `USER_GUIDE`/`ARCHITECTURE`/`REVIEW`/`CLAUDE`/훅/`REVIEW_LOG`/전역 금지 문자 검사), `pre-commit` 게이트 등록. `scope.json` 및 `docs/architecture.md` 동기화.
 - `2026-12-16` `3-2` 완료(`0651f75`): `tests/tools/test_plan_index_sync.py` 신설(`INDEX.md` 활성/완료 표, 선행/순환/동적 단계표, `(_REPO_ROOT / ".git").exists()` 기반 스테이징 사본 분리 및 보존 커밋 3세대 복원 검사), `pre-commit` 등록. `TEMPLATE.md` 단계 상태 값(`완료`) 및 `docs/architecture.md` 동기화.
 - `2026-12-16` `3-3` 완료(`9af1b46` + 전환 커밋): `exists_exact_case` 대소문자 정확 검사 도입, 루트 3종 `docs/` 편입 및 12종 소문자화(`docs/policy/README.md`, `docs/terminology/README.md`는 대문자 유지 확정), 상시 문서/스킬/타 계획 `scope.json`/주석/도구/`meta_docs.json`/브리지 `config.json` 일괄 전환.
+- `2026-12-16` `4-1` 및 정기 통합 리뷰 완료(`f2ee2da` + 직접 수정): `Sol medium` 정기 리뷰 지적(중간 5건 및 `scope.json` 소속, `deciding` 빈 줄, `sample_tuner.py` 조사)을 직접 수정하고 `docs/plans/review_log.md` 갱신.
 
 ---
 

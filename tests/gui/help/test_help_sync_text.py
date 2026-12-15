@@ -16,16 +16,14 @@ from src.gui.help.glossary_view import build_glossary_html, glossary_placeholder
 from src.gui.help.help_concepts_page import build_concepts_html
 from src.gui.help.help_guide_pages import build_guide_html, build_syntax_shortcuts_html
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
-from tests.tools._retired_terms import find_forbidden_chars, load_retired_terms
+from tests.tools._retired_terms import find_forbidden_chars, load_retired_terms, strip_html_tags
 
 _APP = QApplication.instance() or QApplication([])
 
 _PLACEHOLDER = re.compile(r"\{[a-z_]+\}")
 
 
-def _strip_tags(html_text: str) -> str:
-    """HTML 태그를 지워 화면에 보이는 글자만 남김"""
-    return re.sub(r"<[^>]+>", "", html_text)
+_strip_tags = strip_html_tags
 
 
 class GlossaryPlaceholderTests(unittest.TestCase):

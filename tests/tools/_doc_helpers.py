@@ -388,6 +388,9 @@ def evaluate_constant_row(
             elif fmt == "fraction":
                 if not fraction_present(cell, float(value)):
                     problems.append(f"{symbol}: Fraction(분자, 분모) 비율 불일치")
+            elif fmt == "string":
+                if not token_present(cell, str(value)):
+                    problems.append(f"{symbol}: 문자열 '{value}' 누락")
             elif fmt == "scalar":
                 problems.extend(
                     f"{symbol}: 값 {format_number(number)} 누락"
@@ -428,6 +431,35 @@ def function_returns(source: str, func_name: str) -> list[tuple[str, ...]]:
         collected.append((node.lineno, values))
     collected.sort(key=lambda item: item[0])
     return [values for _, values in collected]
+
+
+_CMP_OPERATOR_TEXT: dict[type[ast.cmpop], str] = {
+    ast.Gt: ">",
+    ast.GtE: ">=",
+    ast.Lt: "<",
+    ast.LtE: "<=",
+}
+
+
+def criteria_compare_operators(source: str) -> dict[str, set[str]]:
+    """`criteria.<심볼>` 비교식에서 사용한 AST 비교 연산자 집합을 심볼별로 반환"""
+    tree = ast.parse(source)
+    operators: dict[str, set[str]] = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Compare):
+            continue
+        for op, comparator in zip(node.ops, node.comparators, strict=False):
+            op_text = _CMP_OPERATOR_TEXT.get(type(op))
+            if op_text is None:
+                continue
+            for sub in ast.walk(comparator):
+                if (
+                    isinstance(sub, ast.Attribute)
+                    and isinstance(sub.value, ast.Name)
+                    and sub.value.id == "criteria"
+                ):
+                    operators.setdefault(sub.attr, set()).add(op_text)
+    return operators
 
 @dataclass(frozen=True)
 class ReferenceItem:

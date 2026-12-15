@@ -808,27 +808,41 @@ _HYGIENE_LIST_KEYS: tuple[str, ...] = (
     "forbidden_dir_parts",
     "forbidden_prefixes",
     "forbidden_suffixes",
-    "add_patterns",
+    "forbidden_substrings",
 )
 
 
+def _compile_guard_patterns(rules: Mapping[str, Any]) -> list[re.Pattern[str]]:
+    """`hygiene_rules.json` 공용 목록으로 `git add` 금지 정규식 목록 생성"""
+    formats = (
+        ("forbidden_exact_names", r"(^|/){}$"),
+        ("forbidden_dir_parts", r"(^|/){}(/|$)"),
+        ("forbidden_prefixes", r"(^|/){}"),
+        ("forbidden_suffixes", r"{}$"),
+        ("forbidden_substrings", r"{}"),
+    )
+    compiled: list[re.Pattern[str]] = []
+    for key, template in formats:
+        values = rules.get(key)
+        if isinstance(values, list):
+            compiled.extend(
+                re.compile(template.format(re.escape(item)))
+                for item in values
+                if isinstance(item, str)
+            )
+    return compiled
+
+
 def hygiene_rules_schema_problems(root: pathlib.Path, rules: Mapping[str, Any]) -> list[str]:
-    """위생 규칙 JSON의 금지 경로 목록, 정규식, `.gitignore` 샘플 형식과 패턴 대응 검사"""
+    """위생 규칙 JSON의 공용 금지 경로 목록과 `.gitignore` 샘플이 양쪽 소비자에서 일치하는지 검사"""
+    from scripts import verify_hygiene
+
     problems: list[str] = []
     for key in _HYGIENE_LIST_KEYS:
         values = rules.get(key)
         if not isinstance(values, list) or not values or not all(isinstance(item, str) for item in values):
             problems.append(f"{key}: 비어 있지 않은 문자열 배열이어야 함")
-    compiled: list[re.Pattern[str]] = []
-    patterns = rules.get("add_patterns")
-    if isinstance(patterns, list):
-        for pattern in patterns:
-            if not isinstance(pattern, str):
-                continue
-            try:
-                compiled.append(re.compile(pattern))
-            except re.error as exc:
-                problems.append(f"add_patterns: 정규식 오류 {pattern!r} ({exc})")
+    compiled = _compile_guard_patterns(rules)
     samples = rules.get("gitignore_samples")
     if not isinstance(samples, list) or not samples:
         problems.append("gitignore_samples: 비어 있지 않은 배열이어야 함")
@@ -840,9 +854,11 @@ def hygiene_rules_schema_problems(root: pathlib.Path, rules: Mapping[str, Any]) 
             and isinstance(sample.get("rule"), str)
             and sample["path"]
         ):
-            # - `.gitignore` 대표 경로와 `git add` 금지 패턴이 같은 대상을 막는지 함께 확인
-            if not any(pattern.search(sample["path"]) for pattern in compiled):
-                problems.append(f"add_patterns: 대표 금지 경로를 막지 못함: {sample['path']}")
+            sample_path = sample["path"]
+            if not any(pattern.search(sample_path) for pattern in compiled):
+                problems.append(f"command_guard: 대표 금지 경로를 막지 못함: {sample_path}")
+            if verify_hygiene.is_forbidden_path(sample_path) is None:
+                problems.append(f"verify_hygiene: 대표 금지 경로를 막지 못함: {sample_path}")
         else:
             problems.append(f"gitignore_samples[{index}]: path/rule 문자열이 필요함")
     return problems

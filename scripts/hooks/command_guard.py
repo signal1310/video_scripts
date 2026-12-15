@@ -113,10 +113,21 @@ def _load_forbidden_add_patterns() -> tuple[re.Pattern[str], ...]:
     data: object = json.loads(rules_path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise ValueError(f"{rules_path.name}: 규칙은 JSON 객체여야 함")
-    patterns = data.get("add_patterns")
-    if not isinstance(patterns, list) or not all(isinstance(item, str) for item in patterns):
-        raise ValueError(f"{rules_path.name}: 'add_patterns'는 문자열 배열이어야 함")
-    return tuple(re.compile(pattern) for pattern in patterns)
+    patterns: list[re.Pattern[str]] = []
+    key_formats = (
+        ("forbidden_exact_names", r"(^|/){}$"),
+        ("forbidden_dir_parts", r"(^|/){}(/|$)"),
+        ("forbidden_prefixes", r"(^|/){}"),
+        ("forbidden_suffixes", r"{}$"),
+        ("forbidden_substrings", r"{}"),
+    )
+    for key, template in key_formats:
+        values = data.get(key)
+        if not isinstance(values, list) or not all(isinstance(item, str) for item in values):
+            raise ValueError(f"{rules_path.name}: '{key}'는 문자열 배열이어야 함")
+        for item in values:
+            patterns.append(re.compile(template.format(re.escape(item))))
+    return tuple(patterns)
 
 
 FORBIDDEN_ADD_PATTERNS: tuple[re.Pattern[str], ...] = _load_forbidden_add_patterns()

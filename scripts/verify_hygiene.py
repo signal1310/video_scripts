@@ -43,6 +43,8 @@ FORBIDDEN_PREFIXES: tuple[str, ...] = _string_list(_RULES, "forbidden_prefixes")
 
 FORBIDDEN_SUFFIXES: tuple[str, ...] = _string_list(_RULES, "forbidden_suffixes")
 
+FORBIDDEN_SUBSTRINGS: tuple[str, ...] = _string_list(_RULES, "forbidden_substrings")
+
 SCANNABLE_EXACT_NAMES: frozenset[str] = frozenset({
     ".gitignore",
 })
@@ -167,9 +169,11 @@ def is_forbidden_path(rel_posix_path: str) -> str | None:
         return "로컬 환경/플레이그라운드 전용 파일"
     if any(part in FORBIDDEN_DIR_PARTS for part in p.parts):
         return "가상환경 또는 캐시 디렉터리"
-    if any(name.startswith(prefix) for prefix in FORBIDDEN_PREFIXES):
+    if any(part.startswith(prefix) for part in p.parts for prefix in FORBIDDEN_PREFIXES):
         return "로컬 캐시/환경 전용 파일"
-    if any(name.endswith(suffix) for suffix in FORBIDDEN_SUFFIXES):
+    if any(name.endswith(suffix) for suffix in FORBIDDEN_SUFFIXES) or any(
+        sub in name for sub in FORBIDDEN_SUBSTRINGS
+    ):
         return "바이트코드/로그/DB/내보내기 산출물"
     return None
 

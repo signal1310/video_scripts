@@ -103,6 +103,7 @@ from tests.tools._retired_terms import (
     find_forbidden_chars,
     find_term_hits,
     load_retired_terms,
+    strip_html_tags,
 )
 
 _APP = QApplication.instance() or QApplication([])
@@ -623,7 +624,7 @@ class TestHelpConceptsPage(unittest.TestCase):
 
     def test_no_retired_terms_in_concepts_html(self) -> None:
         """판정 원리 본문에 레지스트리 폐기어와 금지 문자가 남지 않았는지 검증"""
-        text = re.sub(r"<[^>]+>", "", self._html())
+        text = strip_html_tags(self._html())
         registry = load_retired_terms()
         offenders = [
             hit.describe("판정 원리")

@@ -57,6 +57,7 @@
         {
           "row_key": "DEFAULT_SCALE_ALGORITHM, MIN_DOWNSCALE_AREA_RATIO",
           "checks": [
+            {"module": "src.core.resolution_tiers", "symbol": "DEFAULT_SCALE_ALGORITHM", "format": "string"},
             {"module": "src.core.resolution_tiers", "symbol": "MIN_DOWNSCALE_AREA_RATIO", "format": "fraction"}
           ]
         },

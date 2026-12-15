@@ -5,7 +5,6 @@
 """
 
 import os
-import re
 import unittest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -29,19 +28,12 @@ from tests.tools._retired_terms import (
     find_forbidden_chars,
     find_term_hits,
     load_retired_terms,
+    strip_html_tags,
 )
 
 _APP = QApplication.instance() or QApplication([])
 
-_BLOCK_BOUNDARY_RE = re.compile(
-    r"</(?:p|div|li|tr|table|ul|ol|h[1-6]|blockquote|section)\s*>|<br\s*/?>",
-    re.IGNORECASE,
-)
-
-
-def _strip_tags(html_text: str) -> str:
-    """HTML 태그를 지워 화면에 보이는 글자만 남기고 블록 경계는 줄바꿈으로 나눔"""
-    return re.sub(r"<[^>]+>", "", _BLOCK_BOUNDARY_RE.sub("\n", html_text))
+_strip_tags = strip_html_tags
 
 
 def _rendered_pages() -> dict[str, str]:

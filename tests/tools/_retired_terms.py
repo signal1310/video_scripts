@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import pathlib
 import re
@@ -198,6 +199,18 @@ def load_retired_terms(root: pathlib.Path | None = None) -> RetiredTerms:
         allow_contexts=tuple(allow_entries),
         search_aliases=tuple(_require_string_list(data.get("search_aliases"), "search_aliases")),
     )
+
+
+_BLOCK_BOUNDARY_RE: re.Pattern[str] = re.compile(
+    r"</(?:p|div|li|tr|table|ul|ol|h[1-6]|blockquote|section)\s*>|<br\s*/?>",
+    re.IGNORECASE,
+)
+
+
+def strip_html_tags(html_text: str) -> str:
+    """HTML 태그를 지우고 블록 경계를 줄바꿈으로 나눈 뒤 문자 참조를 해석한 가시 본문"""
+    stripped = re.sub(r"<[^>]+>", "", _BLOCK_BOUNDARY_RE.sub("\n", html_text))
+    return html.unescape(stripped)
 
 
 def _line_no(text: str, index: int) -> int:

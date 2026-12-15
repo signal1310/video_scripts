@@ -209,14 +209,10 @@ def plan_original_files(files: list[str], name: str) -> list[str]:
     return matches
 
 
-def _scope_files(files: list[str], name: str) -> list[str]:
-    """보존 커밋 트리에서 해당 계획 폴더의 `scope.json` 경로"""
-    return [
-        path
-        for path in files
-        if pathlib.PurePosixPath(path).parent.name == name
-        and pathlib.PurePosixPath(path).name == SCOPE_FILE_NAME
-    ]
+def _scope_files(files: list[str], plan_path: str) -> list[str]:
+    """보존 커밋 트리에서 복원한 계획 원문과 같은 폴더의 `scope.json` 경로"""
+    expected = f"{pathlib.PurePosixPath(plan_path).parent}/{SCOPE_FILE_NAME}"
+    return [expected] if expected in files else []
 
 
 def preserved_plan_text(
@@ -267,13 +263,16 @@ def preservation_problems(
         if files is None:
             problems.append(f"{plan.name}: 보존 커밋 이력을 읽을 수 없음: {plan.commit}")
             continue
+        candidates = plan_original_files(files, plan.name)
         text, error = preserved_plan_text(root, commit, plan.name, files)
         if error is not None:
             problems.append(f"{plan.name}: {error}: {plan.commit}")
             continue
         if text is not None and not text.strip():
             problems.append(f"{plan.name}: 보존 커밋의 계획 원문이 비어 있음: {plan.commit}")
-        if scope_required(root, commit, since) and not _scope_files(files, plan.name):
+        if scope_required(root, commit, since) and not _scope_files(
+            files, sorted(candidates, key=len)[0]
+        ):
             problems.append(f"{plan.name}: {plan.commit} 시점에 {SCOPE_FILE_NAME} 없음")
     return problems
 
@@ -335,8 +334,8 @@ def _decision_wait_problems(entry: PlanEntry, plan_text: str) -> list[str]:
     # - 결정 대기 줄이 여러 개면 어느 하나라도 '없음'으로 시작하는지 확인함
     for marker in markers:
         detail = marker[len(DECISION_WAIT_MARKER) :].lstrip(": ").strip()
-        if detail.startswith("없음"):
-            return [f"{entry.name}/plan.md: deciding 상태인데 결정 대기 줄이 '없음'으로 시작함"]
+        if not detail or detail.startswith("없음"):
+            return [f"{entry.name}/plan.md: deciding 상태인데 결정 대기 줄이 비었거나 '없음'으로 시작함"]
     return []
 
 

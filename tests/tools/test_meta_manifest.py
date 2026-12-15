@@ -136,9 +136,10 @@ class TestManifestAgainstRepository(unittest.TestCase):
         )
         self.assertEqual(verify_hygiene.FORBIDDEN_PREFIXES, tuple(rules["forbidden_prefixes"]))
         self.assertEqual(verify_hygiene.FORBIDDEN_SUFFIXES, tuple(rules["forbidden_suffixes"]))
+        self.assertEqual(verify_hygiene.FORBIDDEN_SUBSTRINGS, tuple(rules["forbidden_substrings"]))
         self.assertEqual(
             [pattern.pattern for pattern in command_guard.FORBIDDEN_ADD_PATTERNS],
-            list(rules["add_patterns"]),
+            [pattern.pattern for pattern in mm._compile_guard_patterns(rules)],
         )
 
     def test_check_meta_reminders_consumes_meta_docs(self) -> None:
@@ -531,17 +532,17 @@ class TestManifestFailureBranches(unittest.TestCase):
                 capture_output=True,
             )
             _write(root / ".gitignore", "data/\n")
-            bad_rules = {"forbidden_exact_names": [], "add_patterns": ["["], "gitignore_samples": []}
+            bad_rules = {"forbidden_exact_names": [], "forbidden_substrings": [], "gitignore_samples": []}
             joined = "\n".join(mm.hygiene_rules_schema_problems(root, bad_rules))
             self.assertIn("forbidden_exact_names", joined)
-            self.assertIn("정규식 오류", joined)
+            self.assertIn("forbidden_substrings", joined)
             self.assertIn("gitignore_samples", joined)
             rules = {
                 "forbidden_exact_names": [".env"],
                 "forbidden_dir_parts": ["data"],
                 "forbidden_prefixes": [".video_cache"],
                 "forbidden_suffixes": [".csv"],
-                "add_patterns": ["\\.env"],
+                "forbidden_substrings": [".sqlite3"],
                 "gitignore_samples": [
                     {"path": "data/config.json", "rule": "data"},
                     {"path": "keep.env", "rule": "env"},

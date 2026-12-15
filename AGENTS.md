@@ -11,7 +11,7 @@
 - `docs/terminology/README.md`: 사용자 노출 용어의 표준어와 계획, 정책 운영 용어의 문서 색인
 - `docs/todo.md`: 남은 과제와 보류 사유
 - `CLAUDE.md`: Claude Code 진입점, 훅, 응답 언어
-- `docs/plans/index.md`: 처리 순서 표에서 계획과 상태, 선행, 대기 사유를 확인함. 적용 경로는 계획 폴더의 `scope.json`에서 확인하고, 고치는 파일이 범위에 걸리면 같은 폴더의 `PLAN.md` 규칙 절을 먼저 읽음
+- `docs/plans/index.md`: 처리 순서 표에서 계획과 상태, 선행, 대기 사유를 확인함. 적용 경로는 계획 폴더의 `scope.json`에서 확인하고, 고치는 파일이 범위에 걸리면 같은 폴더의 `plan.md` 규칙 절을 먼저 읽음
 - `docs/plans/review_log.md`: 정기 통합 리뷰(`docs/review.md` 8절) 완료 구간
 - `docs/review.md`: 구현과 검토를 나눠 맡는 작업의 역할 분담과 검토 규칙
 

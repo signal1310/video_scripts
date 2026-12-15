@@ -5,7 +5,7 @@
 ## 폴더 규칙
 
 - 계획 하나가 `docs/plans/<이름>/` 폴더 하나. 새 계획은 `docs/plans/TEMPLATE.md`를 복사해 만듦. `PLAN.md`(결정, 범위, 단계표), 선택으로 `HISTORY.md`(끝난 단계의 구현 기록), `MEASUREMENTS.md`(실측), `refs/`(조사 결과, 시안 경로)
-- 상태는 폴더를 옮겨 바꾸지 않고 이 표와 `PLAN.md` 머리말에서 바꿈. 끝난 계획만 `docs/plans/done/`으로 폴더째 옮김
+- 상태는 폴더를 옮겨 바꾸지 않고 이 표와 `PLAN.md` 머리말에서 바꿈. 모든 단계가 병합된 계획은 [`docs/policy/README.md`](../policy/README.md)의 "계획 졸업 기준"과 `plan-close` 스킬 절차로 정책을 졸업시킨 뒤 완료 표에 보존 기준 커밋과 요약을 남기고 폴더를 삭제함
 - 단계는 `PLAN.md`의 단계 번호(예: `2-1`)로 부르고, 브리지 브리프 본문에 `Plan: <이름> <단계 번호>` 줄을 적어 잇는다
 - 계획 고유 규칙은 그 계획의 규칙 절에만 둠. 적용 범위 열의 경로에 걸리는 파일을 고치면 그 계획 `PLAN.md`의 규칙 절을 먼저 읽고, 브리프에는 `Plan:` 줄과 함께 규칙 절을 먼저 읽으라고 적음
 - 규칙이 둘 이상의 계획에 쓰이면 `AGENTS.md`나 `REVIEW.md`의 전역 규칙으로 올리고 계획서에는 올렸다는 포인터만 남김
@@ -30,7 +30,7 @@
 | `ready` | 결정이 끝나 브리프로 만들 수 있음 |
 | `running` | 단계 일부가 큐나 작업 중 |
 | `hold` | 선행 조건 때문에 대기. 막힌 이유 칸에 적음 |
-| `done` | 모든 단계 병합 완료. `done/`으로 이동 |
+| `done` | 모든 단계 병합 완료 및 정책 졸업 후 폴더 삭제(완료 표에 보존 기준 커밋 기록) |
 
 ## 처리 순서
 
@@ -43,13 +43,13 @@
 | 3 | [encode-history](encode-history/PLAN.md) | `hold` | codebase-cleanup, module-health-and-extensibility | 0단계: `src/core/encode/encode_decision.py`, `src/service/encode/encode_history.py`, `src/service/encode/encode_quality_stage.py`. 2단계 범위는 2-0 조사 뒤 정함 | `module-health-and-extensibility` 완료 뒤 1단계, 2단계 착수(2026-12-14 순서 조정). 2단계: E2, E3 시안 확정, 2-0 조사는 선행 계획 병합 뒤 | 구현 Sonnet, 2-0 조사 Opus | 0단계 병합, `1-2` 시안 확정. 선행 계획 완료 대기 |
 | 4 | [encode-eta-accuracy](encode-eta-accuracy/PLAN.md) | `hold` | - | `src/core/encode/encode_eta_forecast.py`, `scripts/replay_encode_eta*.py`, `scripts/make_eta_packet.py`, `src/core/diagnostics/encode_trace_log.py`, `src/service/encode/encode_trace.py` | 다른 PC나 구성의 배치 기록 2배치 이상이 모여 4.4절 판정을 통과해야 화면 연결(5-1) 착수. 우선순위 낮음(사용자 2026-12-12) | 구현 Sonnet, 4-2와 4-3 판정 Opus | 3-3 병합. 순서 재배치(6-1)는 승인받으면 바로 착수 가능, 나머지는 다른 PC 기록이 모일 때까지 대기 |
 
-## 완료 (`done/`)
+## 완료
 
-| 계획 | 상태 | 선행 계획 | 완료일 | 비고 |
-|---|---|---|---|---|
-| [codebase-cleanup](done/codebase-cleanup/PLAN.md) | `done` | - | 2026-12-15 | 0~4단계, 보류 해제 `4-1a`~`4-3b`, `4-5a`~`4-5d`, `X1-b-D6`. 사람 확인은 브리지 현황판에서 처리 |
-| [direct-encoding](done/direct-encoding/PLAN.md) | `done` | - | 2026-12-12 | 1~6단계, `6b`(`REVIEW_6B.md`), `E0`~`E5`, `E2-3`, `size-estimate-ten-bit`, `U4` 실기 확인 종료(2026-12-11) |
-| [video-engineering-policy](done/video-engineering-policy/PLAN.md) | `done` | direct-encoding | 2026-12-12 | `D0`~`D3`, `E0`~`E5`, `size-estimate-ten-bit`, `U4` 실기 확인 종료(2026-12-11) |
+| 계획 | 완료일 | 보존 기준 커밋 | 졸업 요약 |
+|---|---|---|---|
+| codebase-cleanup | 2026-12-15 | `1b013e2` | 900줄+ 허브 분리, 표 계층 재편(`EVAL_DEPENDENCIES.md` `encode-history` 이관), 크기/복잡도 게이트, 핫패스 무할당/실측 기각 근거 졸업 |
+| direct-encoding | 2026-12-12 | `1b013e2` | 직접 인코딩, 사후 게이트, 재인코딩 태그, 진행 창 규칙과 `QA_CHECKLIST.md` 상시 항목을 `docs/policy/` 및 상시 문서로 졸업 |
+| video-engineering-policy | 2026-12-12 | `1b013e2` | 인코더/화질/보정 기준선, BD-Rate 판정 규칙 및 기각 대안을 `docs/policy/calibration.md`로 졸업 |
 
 ## 열 설명
 

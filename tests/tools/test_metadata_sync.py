@@ -137,16 +137,11 @@ def _first_backtick_value(text: str) -> str | None:
 
 
 def _plan_folders() -> set[str]:
-    """`docs/plans`와 `docs/plans/done` 아래 모든 `PLAN.md`의 상대 경로"""
-    folders: set[str] = {
+    """`docs/plans` 아래 모든 활성 계획 `PLAN.md`의 상대 경로"""
+    return {
         plan_file.relative_to(_PLANS_DIR).as_posix()
         for plan_file in _PLANS_DIR.glob("*/PLAN.md")
     }
-    folders.update(
-        plan_file.relative_to(_PLANS_DIR).as_posix()
-        for plan_file in (_PLANS_DIR / "done").glob("*/PLAN.md")
-    )
-    return folders
 
 
 def _index_plan_rows(index_text: str | None = None) -> list[tuple[str, str | None, list[str]]]:
@@ -616,12 +611,9 @@ class TestMetadataSync(unittest.TestCase):
                 # - 상태는 첫 `## ` 절 앞의 머리말 블록에서만 찾아 본문 오검출을 막음
                 header_block = re.split(r"(?m)^## ", plan_text, maxsplit=1)[0]
                 header_match = re.search(r"상태\s*`([^`]+)`", header_block)
-                if header_match is not None:
-                    self.assertEqual(index_status, header_match.group(1), plan_rel)
-                else:
-                    # - 뼈대 이전 완료 계획은 백틱 상태 값 없이 완료 문구만 있음
-                    self.assertTrue(plan_rel.startswith("done/"), f"{plan_rel}: PLAN.md 머리말 상태 값 없음")
-                    self.assertEqual(index_status, "done", plan_rel)
+                self.assertIsNotNone(header_match, f"{plan_rel}: PLAN.md 머리말 상태 값 없음")
+                assert header_match is not None
+                self.assertEqual(index_status, header_match.group(1), plan_rel)
 
     def test_index_applied_scope_paths_exist(self) -> None:
         """INDEX.md 적용 범위 열의 구체 경로와 글롭이 하나 이상 존재하는지 검증"""
@@ -700,6 +692,26 @@ class TestMetadataSync(unittest.TestCase):
                 )
             )
         self.assertEqual(offenders, [], "닫힌 계획의 결정 번호가 코드나 상시 문서에 재유입됨")
+
+    def test_done_plan_folder_absent_and_unreferenced(self) -> None:
+        """docs/plans/done/ 폴더가 존재하지 않고 코드/상시 문서/활성 계획서에 참조되지 않는지 검증"""
+        self.assertFalse((_PLANS_DIR / "done").exists(), "docs/plans/done/ 폴더는 폐지되어 없어야 함")
+        targets = [
+            *sorted((_REPO_ROOT / "src").rglob("*.py")),
+            *sorted((_REPO_ROOT / "scripts").rglob("*.py")),
+            *(_REPO_ROOT / name for name in _DECISION_GUARD_DOC_FILES if name not in {"AGENTS.md", "REVIEW.md"}),
+            *_policy_markdown_files(),
+        ]
+        for plan_dir in sorted(_PLANS_DIR.iterdir()):
+            if plan_dir.is_dir() and plan_dir.name != "policy-and-lifecycle":
+                targets.extend(sorted(plan_dir.glob("*.md")))
+        offenders: list[str] = []
+        for path in targets:
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for line_no, line in enumerate(text.splitlines(), 1):
+                if "docs/plans/done/" in line or "plans/done/" in line:
+                    offenders.append(f"{path.relative_to(_REPO_ROOT).as_posix()}:{line_no}")
+        self.assertEqual(offenders, [], "폐지된 docs/plans/done/ 경로 참조가 남아 있음")
 
 
 class TestDecisionNumberPattern(unittest.TestCase):

@@ -329,7 +329,7 @@
 | `3-1` | 스킬 구축 및 현행화(`plan-new`, `plan-close` 신설, `sync`/`review`/`periodic-review`/`setting` 갱신, 역할 경계는 4.4.1, `TODO.md` 9절 `next-plan`은 실행 역할만 유지, `sync_skills.py --write`, `README.md`/`ARCHITECTURE.md` 동기화, 선택 `P7`) | 검토 | `병합` | `2-2` | 4.2절, 4.4절, P4, P7 | Sonnet | 계획 입구/출구 스킬 정착과 단계 실행 역할 분리 |
 | `3-2a` | 자동 검사 1차 코드 확장(`check_meta_reminders.py` 예산/무링크 완료 표 호환, `test_check_meta_reminders.py`, `test_metadata_sync.py`의 `docs/policy/` 동기화/유령 경로/`결정 N` 회귀 검사) | 워커 | `병합` | `2-1a`, `2-1b`, `2-2`, `2-3`, `3-1` | 4.5절 1항, P4 | Sonnet | 정책 문서 비대화 및 `결정 N` 재유입 자동 차단 |
 | `3-2b` | 메타문서 개편(`AGENTS.md`, `REVIEW.md`, `TEMPLATE.md`) | 검토 | `병합` | `3-2a` | 4.2절, 4.5절 2항, P3, P4 | Sonnet | 전역 규칙과 계획서 뼈대에 새 정책/졸업 체계 반영 |
-| `3-3` | 원자적 `done/` 폐지 전환(`docs/plans/done/` 삭제(`P8` 반영) + `INDEX.md` 완료 표 보존 기준 커밋 전환 + `test_metadata_sync.py` `done/` 해제/부재 검사 활성화) 및 `check.ps1` 통과 후 이 계획을 `plan-close`로 마감 | 검토 + 워커 | `미착수` | `3-2b` | 4.2절, 4.5절 3항, P3, P8 | Sonnet | `done/` 폴더 완전 폐지 및 새 수명 주기 첫 실전 검증 |
+| `3-3` | 원자적 `done/` 폐지 전환(`docs/plans/done/` 삭제(`P8` 반영) + `INDEX.md` 완료 표 보존 기준 커밋 전환 + `test_metadata_sync.py` `done/` 해제/부재 검사 활성화) 및 `check.ps1` 통과 후 이 계획을 `plan-close`로 마감 | 검토 + 워커 | `병합` | `3-2b` | 4.2절, 4.5절 3항, P3, P8 | Sonnet | `done/` 폴더 완전 폐지 및 새 수명 주기 첫 실전 검증 |
 
 ### 6.2 다음 순서
 

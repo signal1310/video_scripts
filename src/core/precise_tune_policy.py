@@ -1,4 +1,4 @@
-"""품질값 정밀 결정 대상 선택 규칙(결정 18, 6a-2)
+"""품질값 정밀 결정 대상 선택 규칙
 
 - 적용 범위 설정과 판정 결과만 보는 순수 함수. 프로세스 실행이나 화면 의존 없음
 - 게이트 목적 판정은 `smart_action.purpose_for_evaluation` 한 곳을 그대로 씀(기준 정의 하나)
@@ -26,7 +26,7 @@ def should_precise_tune(ev: VideoEvaluation, mode: str, config: ClassifierConfig
     - `off`는 항상 거짓, `all`은 절약 목적 인코딩 대상 전부
     - `selective`는 절약 목적 중 과화질(`ENCODE_OVER`)이거나 축소 후보인 영상 전부
     - 과화질이 아닌 절약 목적은 비트레이트 비율이 과화질/저화질 경계 여유 안쪽일 때만 대상
-    - 키프레임 교정(결정 33), 변환 우선(직접 지정, 사용자 지정 활성 화면 축소), 호환 인코딩은
+    - 키프레임 교정, 변환 우선(직접 지정, 사용자 지정 활성 화면 축소), 호환 인코딩은
       절약 목적이 아니므로 건드리지 않음
     - 목적 판정은 `purpose_for_evaluation`에 사용자 지정 활성 화면 적용 여부까지 넘겨 작업 목적과 같게 봄
     """
@@ -74,7 +74,7 @@ def original_resolution_maxrate_kbps(
 ) -> int | None:
     """원본 해상도 옵션의 최대 비트레이트(kbps). 규격 상한이 없으면 상한 없음(None)
 
-    - 5d-2 규칙과 같은 `general_maxrate_kbps`를 쓰고, 원본 화소 크기가 담기는 규격의 상한만 적용
+    - 출력 해상도 옵션 규칙과 같은 `general_maxrate_kbps`를 쓰고, 원본 화소 크기가 담기는 규격의 상한만 적용
     - 목표 비트레이트를 모르면 상한을 걸 수 없으므로 None
     """
     if original_target_kbps is None or width <= 0 or height <= 0:

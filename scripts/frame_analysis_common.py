@@ -264,7 +264,7 @@ class Env:
         duration_sec: float,
         metric: str,
     ) -> MetricValue:
-        """규격으로 줄였다 되돌린 프레임과 원본을 한 번에 비교(결정 19)"""
+        """규격으로 줄였다 되돌린 프레임과 원본을 한 번에 비교"""
         out_width, out_height = calc_scaled_dimensions(facts.props.width, facts.props.height, tier)
         if (out_width, out_height) == (facts.props.width, facts.props.height):
             return MetricValue(None, None, 0.0, -2)

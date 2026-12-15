@@ -68,7 +68,7 @@ class LumaPointStats:
 FrameStatsRunner = Callable[[bytes, int, int, int], LumaPointStats]
 
 
-# - 검은 프레임 판정: Y < 26 픽셀 비율 98% 이상(12.19절), 여백 줄, 열 평균 24 이하
+# - 검은 프레임 판정: Y < 26 픽셀 비율 98% 이상, 여백 줄, 열 평균 24 이하
 BLACK_LUMA_THRESHOLD: int = 26
 BLACK_FRAME_PIXEL_RATIO: float = 0.98
 BLACK_EDGE_MEAN_THRESHOLD: float = 24.0
@@ -89,7 +89,7 @@ FLAT_RAMP_STEP_MIN: float = 3.0
 RESIDUAL_MARGIN_MAX_LINES: int = 3
 RESIDUAL_MARGIN_MEAN_LIMIT: float = 32.0
 RESIDUAL_MARGIN_STEP_MIN: float = 2.0
-# - 띠와 그림 사이 반화소 재표본 혼합 줄에서 그림이 차지하는 휘도 몫의 허용 범위(12.21절 실측)
+# - 띠와 그림 사이 반화소 재표본 혼합 줄에서 그림이 차지하는 휘도 몫의 허용 범위(실측)
 RESIDUAL_BLEND_PICTURE_SHARE_MIN: float = 0.5
 RESIDUAL_BLEND_PICTURE_SHARE_MAX: float = 0.7
 # - 띠 안에 박힌 자막처럼 얇은 비-띠 구간을 건너뛰는 최대 두께(축 길이 비율, 최소 줄 수)

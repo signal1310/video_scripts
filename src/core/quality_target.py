@@ -31,8 +31,8 @@ SAME_OR_BETTER_CODEC_OVER_MARGIN: float = 0.15
 TEN_BIT_SDR_OVER_MARGIN: float = 0.10
 # - 품질값 1 변화당 비트레이트 배수의 지수(2^(-delta/K)). 미등록 인코더의 기본값
 QUALITY_BITRATE_K: float = 6.0
-# - 인코더별 지수. 4a-1 실측 중앙값(12.16절)을 반올림한 확정값
-# - libsvtav1은 프리셋 4(medium) 실측 중앙값(12.25절 200 재검산)
+# - 인코더별 지수. 실측 중앙값을 반올림한 확정값(docs/policy/calibration.md)
+# - libsvtav1은 프리셋 4(medium) 실측 중앙값(200편 재검산)
 ENCODER_QUALITY_BITRATE_K: dict[str, float] = {
     "hevc_nvenc": 5.8,
     "libx265": 5.7,
@@ -40,8 +40,8 @@ ENCODER_QUALITY_BITRATE_K: dict[str, float] = {
     "libx264": 6.9,
     "libsvtav1": 9.145,
 }
-# - 같은 VMAF 매핑 뒤에도 남는 인코더 출력 크기 편차(실제/예측 중앙값, docs/plans/done/direct-encoding/MEASUREMENTS.md 12.38절 재측정)
-# - hevc_nvenc은 레벨 상한이 없는 모델에 1회 적합한 값이라 제품 모델과 비례하지 않으므로 제품 모델 자체에서 다시 탐색한 값(12.39절)
+# - 같은 VMAF 매핑 뒤에도 남는 인코더 출력 크기 편차(실제/예측 중앙값, docs/policy/calibration.md 재측정)
+# - hevc_nvenc은 레벨 상한이 없는 모델에 1회 적합한 값이라 제품 모델과 비례하지 않으므로 제품 모델 자체에서 다시 탐색한 값
 #   quality 22에서 실제/예상 편차 중앙값이 0.261 -> 0.205(튠 11편), 0.138 -> 0.109(홀드아웃 6편)
 ENCODER_SIZE_FACTORS: dict[str, float] = {
     "hevc_nvenc": 3.25,
@@ -51,7 +51,7 @@ ENCODER_SIZE_FACTORS: dict[str, float] = {
     "libsvtav1": 4.305,
 }
 # - 8비트 SDR 원본을 10비트 색으로 저장할 때 같은 VMAF-NEG 품질에서 남는 출력 크기 비(10비트 / 8비트)
-# - docs/plans/done/direct-encoding/MEASUREMENTS.md 12.35절 BD-Rate 중앙값(hevc_nvenc -5.45~-5.5%, libx265 -9.8%, libsvtav1 -4.7%)을 1 - 절약률로 옮긴 값
+# - docs/policy/calibration.md BD-Rate 중앙값(hevc_nvenc -5.45~-5.5%, libx265 -9.8%, libsvtav1 -4.7%)을 1 - 절약률로 옮긴 값
 # - 1.0은 변화 없음. 등록되지 않은 인코더와 H.264처럼 10비트 출력이 적용되지 않는 경우에 씀
 TEN_BIT_OUTPUT_SIZE_FACTORS: dict[str, float] = {
     "hevc_nvenc": 0.945,
@@ -59,7 +59,7 @@ TEN_BIT_OUTPUT_SIZE_FACTORS: dict[str, float] = {
     "libsvtav1": 0.953,
 }
 # - 기준 인코더(hevc_nvenc) 품질값을 같은 VMAF의 인코더 척도로 옮기는 선형 매핑(기울기, 절편)
-# - libsvtav1은 프리셋 4의 q22/q26 실측이 CRF 11/20이 되는 값(12.25절 200 재검산)
+# - libsvtav1은 프리셋 4의 q22/q26 실측이 CRF 11/20이 되는 값(200편 재검산)
 ENCODER_QUALITY_MAPPINGS: dict[str, tuple[float, float]] = {
     "libx265": (0.43, 8.8),
     "libx264": (0.45, 9.45),
@@ -77,9 +77,9 @@ DEFAULT_ENCODER_QUALITY_RANGE: tuple[float, float] = (0.0, 51.0)
 # - 5단계 연속 보호 품질값의 상한 차이. 초기값
 PROTECT_CQ_DELTA_MAX: float = 6.0
 # - 저화질 보호와 품질값 자동 조정이 올린 값의 절대 상한
-# - 이 위는 평균 VMAF 77.7, 최악 영상 59.6으로 보호 단계에 부족(docs/plans/done/direct-encoding/MEASUREMENTS.md 12.44절)
+# - 이 위는 평균 VMAF 77.7, 최악 영상 59.6으로 보호 단계에 부족(docs/policy/calibration.md)
 PROTECT_CQ_ABSOLUTE_MAX: float = 40.0
-# - 화질 분석 왕복 측정과 품질값 정밀 결정이 공유하는 목표 화질 기준(12.17절 승인)
+# - 화질 분석 왕복 측정과 품질값 정밀 결정이 공유하는 목표 화질 기준
 ROUNDTRIP_VMAF_THRESHOLD: float = 98.0
 ROUNDTRIP_SSIM_THRESHOLD: float = 0.996
 # - 최대 비트레이트는 보정 목표 비트레이트의 이 배수까지 허용(복잡한 장면의 일시적 상승분)

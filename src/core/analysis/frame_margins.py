@@ -4,7 +4,7 @@
 - 줄 표본의 위아래 10%를 뺀 편차로 평탄함을 재, 방송사 워터마크처럼 줄 일부만 밝은 덧그림에 흔들리지 않음
 - 표본은 이미 검은 띠 규칙이 자른 상자 안쪽에서 재, 평탄 구간은 그 상자 끝에서 시작하고 길이는 프레임 끝 기준으로 환산
 - 면마다 지점 요약만 내고, 자를 길이는 지점 상자를 합치는 쪽이 9지점 합의로 정함
-- 값의 근거는 12.23절 실측이며 조사 스크립트 `scripts/investigate_non_black_margins.py`와 같은 규칙
+- 값의 근거는 비검은 평탄 여백 규칙 실측이며 조사 스크립트 `scripts/investigate_non_black_margins.py`와 같은 규칙(docs/policy/calibration.md)
 """
 
 from __future__ import annotations

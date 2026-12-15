@@ -222,7 +222,7 @@ def continuous_dimensions(
     low_bitrate_ratio: float,
     area_scaling_exponent: float,
 ) -> tuple[int, int] | None:
-    """결정 5 연속 배율의 출력 크기 반환, 축소가 아니면 None
+    """연속 배율의 출력 크기 반환, 축소가 아니면 None
 
     - 활성 화면(M2) 크기에 `s = (r_src / r_low)^(1/(2 alpha))` 배율을 곱해 4의 배수로 내림
     - 저화질 원본(`r_src < r_low`)에서만 배율이 1 미만이 되며, 그 밖은 None
@@ -336,7 +336,7 @@ def build_output_scale_expression(
 ) -> str:
     """확정된 출력 크기 그대로의 FFmpeg scale 필터 식 생성
 
-    - 결정 5 연속 배율처럼 규격 박스로 만들 수 없는 크기를 인코딩 인자로 넘길 때 씀
+    - 연속 배율처럼 규격 박스로 만들 수 없는 크기를 인코딩 인자로 넘길 때 씀
     - 크기는 이미 4의 배수로 정렬된 값을 받으므로 식에서 다시 내림하지 않음
     """
     return scale_filter(str(width), str(height), algorithm)

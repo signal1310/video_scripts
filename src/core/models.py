@@ -161,7 +161,7 @@ class VideoEvaluation:
     target_maxrate_kbps: int = 0
     downscale_reason: DownscaleReason | None = None
     downscale_skip_reason: DownscaleSkipReason | None = None
-    # - 규격 박스가 아닌 연속 배율(결정 5)로 정한 출력 크기면 참. 인코딩 인자가 규격명 대신 정확한 크기를 씀
+    # - 규격 박스가 아닌 연속 배율로 정한 출력 크기면 참. 인코딩 인자가 규격명 대신 정확한 크기를 씀
     downscale_continuous: bool = False
     # - 영상별 직접 지정 값(규격 키, 축소 안 함, 비트레이트 맞춤, 인코딩 지정, 인코딩 제외), 자동 판정이면 None. 판정이 아닌 표시(체크 표시, 툴팁)에만 사용
     manual_target: str | None = None

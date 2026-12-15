@@ -43,14 +43,14 @@ from src.core.resolution_tiers import (
     scale_filter,
 )
 
-# - 부가 정보가 없는 2:1 VR180 영상 보호 범위(결정 27, 12.17절 5항)
+# - 부가 정보가 없는 2:1 VR180 영상 보호 범위(docs/policy/analysis.md 화질 분석: 9지점 왕복 측정과 보호 규칙)
 VR_ASPECT_RATIO_MIN: float = 1.95
 VR_ASPECT_RATIO_MAX: float = 2.05
 VR_MIN_LONG_SIDE: int = 2560
-# - 4K 모델과 기본 모델 공통 기준(12.17절 승인). 품질값 정밀 결정과 공유하려고 `quality_target`에 정의
+# - 4K 모델과 기본 모델 공통 목표 화질 기준. 품질값 정밀 결정과 공유하려고 `quality_target`에 정의(실측 근거는 docs/policy/calibration.md)
 ROUNDTRIP_VMAF_THRESHOLD: float = _ROUNDTRIP_VMAF_THRESHOLD
 ROUNDTRIP_SSIM_THRESHOLD: float = _ROUNDTRIP_SSIM_THRESHOLD
-# - 12.19절 확정: 누적 중앙값이 이 값을 넘으면 통과 확정, 첫 탈락이 이 값 미만이면 탈락 확정
+# - 누적 중앙값이 이 값을 넘으면 통과 확정, 첫 탈락이 이 값 미만이면 탈락 확정
 SSIM_CONFIRMED_PASS_SCORE: float = 0.998
 SSIM_CONFIRMED_FAIL_SCORE: float = 0.995
 VMAF_CONFIRMED_PASS_SCORE: float = 99.5
@@ -63,7 +63,7 @@ SSIM_SCORE_MIN: float = 0.0
 VMAF_CONFIRMED_OFFSET: float = 1.5
 VMAF_SCORE_MAX: float = 100.0
 VMAF_SCORE_MIN: float = 0.0
-# - 서브샘플 2는 12.19절에서 판정 변화 0건, 1.71배 단축 확인
+# - 서브샘플 2는 판정 변화 0건, 1.71배 단축 확인(실측 근거는 docs/policy/calibration.md)
 VMAF_SUBSAMPLE: int = 2
 # - 적응형 라운드 순서: 가운데 50% -> 양옆 -> 양 끝 -> 나머지(누적 1, 3, 5, 9구간)
 ROUND_POINT_INDICES: tuple[tuple[int, ...], ...] = ((4,), (2, 6), (0, 8), (1, 3, 5, 7))
@@ -201,7 +201,7 @@ class TierScore:
 class FrameAnalysisThresholds:
     """축소 후보 판정 기준과 검은 여백 무시 면적 상한
 
-    - 설정 값이 없으면 12.17절, 12.19절 확정값을 그대로 씀
+    - 설정 값이 없으면 확정된 기본 기준값을 그대로 씀
     - 조기 확정 경계는 기준에서 상대 오프셋으로 파생해 기준을 바꿔도 앞뒤 여유가 같은 비율로 유지됨
     """
 
@@ -285,7 +285,7 @@ def _build_roundtrip_chain(
     """활성 화면 기준 축소 왕복과 지표 필터를 잇는 필터 그래프 문자열 생성
 
     - HDR이면 `split` 앞에서 SDR 톤 매핑을 거쳐 기준과 축소본이 같은 변환 결과로 비교되게 함
-    - 검은 띠가 있으면 입력에 `crop`을 먼저 적용해 좌우 검은 띠가 SSIM을 부풀리지 않게 함(결정 20)
+    - 검은 띠가 있으면 입력에 `crop`을 먼저 적용해 좌우 검은 띠가 SSIM을 부풀리지 않게 함
     - 왕복은 활성 화면 크기로 줄였다가 활성 화면 크기로 되돌린 뒤 원본과 비교
     - 보간 방식은 인코딩 축소와 같은 값을 받아 예측과 실제 결과를 맞춤
     """

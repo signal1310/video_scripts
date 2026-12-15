@@ -264,7 +264,7 @@ class GatePurpose(Enum):
 def purpose_for_action(
     action: SmartAction, *, manual_active_frame_applied: bool = False
 ) -> GatePurpose:
-    """권장 처리 종류에서 게이트 목적을 정함(결정 10)
+    """권장 처리 종류에서 게이트 목적을 정함
 
     - 품질 인코딩(직접 지정)은 원본 화질을 바꾸는 것이 목적이므로 변환 우선
     - 사용자 지정 활성 화면을 자른 축소 인코딩도 화면을 바꾸는 것이 목적이므로 변환 우선
@@ -284,7 +284,7 @@ def purpose_for_action(
 def purpose_for_evaluation(
     action: SmartAction, keyframe_exceeded: bool, *, manual_active_frame_applied: bool = False
 ) -> GatePurpose:
-    """평가 결과에서 게이트 목적을 정함. 키프레임 간격이 초과된 영상은 판정 종류와 무관하게 KF 교정(결정 10 개정)"""
+    """평가 결과에서 게이트 목적을 정함. 키프레임 간격이 초과된 영상은 판정 종류와 무관하게 KF 교정"""
     if keyframe_exceeded:
         return GatePurpose.KEYFRAME_FIX
     return purpose_for_action(action, manual_active_frame_applied=manual_active_frame_applied)

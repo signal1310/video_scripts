@@ -1,16 +1,16 @@
 """공통 샘플 구간 선택, 무효 구간 판정, 유효 구간 중앙값 집계 순수 함수 모듈
 
-- 결정 19(축소 손실 측정)와 결정 33(키프레임 교정 품질값 탐색)이 같은 구간 규칙을 공유
+- 축소 손실 측정과 키프레임 교정 품질값 탐색이 같은 구간 규칙을 공유
 - 무효 구간 임계값은 실측에서 유지로 확정한 값(검은 화면 50%, 단색 40dB)
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-# - 결정 19 공통 기본: 9지점 x 2초
+# - 축소 손실 측정 공통 기본: 9지점 x 2초
 DEFAULT_SEGMENT_COUNT: int = 9
 DEFAULT_SEGMENT_DURATION_SEC: float = 2.0
-# - 결정 33 기본: 5지점 x 2초(12.15절 실측)
+# - 키프레임 교정 품질값 탐색 기본: 5지점 x 2초(실측)
 SAMPLE_SEGMENT_COUNT: int = 5
 SAMPLE_SEGMENT_DURATION_SEC: float = DEFAULT_SEGMENT_DURATION_SEC
 SAMPLE_SHORT_VIDEO_THRESHOLD_SEC: float = 20.0
@@ -27,7 +27,7 @@ def sample_segments(
     count: int = DEFAULT_SEGMENT_COUNT,
     segment_sec: float = DEFAULT_SEGMENT_DURATION_SEC,
 ) -> tuple[tuple[float, float], ...]:
-    """결정 19 공통 구간 규칙에 따라 (시작 시각, 길이) 쌍을 반환. 20초 미만은 전체 1구간
+    """공통 구간 규칙에 따라 (시작 시각, 길이) 쌍을 반환. 20초 미만은 전체 1구간
 
     - 10%~90% 구간에 균등 배치하고, 마지막 구간이 영상 끝을 넘지 않게 자름
     - 간격이 구간 길이보다 짧아지는 짧은 영상은 구간 수를 줄여 겹침을 없앰

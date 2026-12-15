@@ -1,4 +1,4 @@
-"""품질값 정밀 결정의 이진 탐색과 축소 후보 비교 순수 규칙(결정 18)
+"""품질값 정밀 결정의 이진 탐색과 축소 후보 비교 순수 규칙
 
 - 프로브 측정(샘플 인코딩, VMAF/SSIM)은 서비스 계층(`sample_probe_measurement`)이 맡고 이 모듈은 판정만 함
 - 품질값이 높을수록(저비트레이트) 화질이 떨어지는 단조 관계를 전제로, 목표를 통과하는 가장 높은 값 탐색
@@ -27,7 +27,7 @@ from src.core.quality_target import (
 # - 판 6: 캐시 키에 탐색 폭, 프로브 상한, 지표 유무, 대표 구간, 비교 후보 품질값을 넣고 원본을 재지 못한 비교는 판정을 미룸
 # - 판 7: 게이트 프로브를 먼저 재 탐색 순서가 달라지고, VMAF 지표가 프레임 표본화로 같은 품질값에서 다른 점수를 냄
 SAMPLE_TUNER_VERSION: int = 7
-# - 결정 18: 영상당 3~4회 샘플 인코딩을 넘기지 않음. 게이트 프로브는 이 상한에 넣지 않음
+# - 영상당 3~4회 샘플 인코딩을 넘기지 않음. 게이트 프로브는 이 상한에 넣지 않음
 TUNE_MAX_PROBES: int = 4
 # - 게이트 프로브까지 더한 영상 한 개의 최대 프로브 수. 진행 표시의 전체 값
 TUNE_PROGRESS_TOTAL: int = TUNE_MAX_PROBES + 1
@@ -36,7 +36,7 @@ TUNE_PROGRESS_TOTAL: int = TUNE_MAX_PROBES + 1
 # - 인코더 품질 눈금. 정수 척도 인코더는 인코더 척도 1눈금(기준 척도 1/scale), 소수 첫째 자리 인코더는 0.1(`snap_quality`와 같은 규칙)
 QUALITY_GRANULARITY_INTEGER: float = 1.0
 QUALITY_GRANULARITY_DECIMAL: float = 0.1
-# - 6a-2 설정/화면이 그대로 쓰는 사유 코드. 문구는 서비스와 화면이 고름
+# - 설정 대화상자와 화면이 그대로 쓰는 사유 코드. 문구는 서비스와 화면이 고름
 REASON_CONVERGED: str = "converged"
 REASON_FALLBACK_BASELINE: str = "fallback_baseline"
 REASON_UNMEASURABLE: str = "unmeasurable"
@@ -376,7 +376,7 @@ def relative_bitrate_saving_percent(comparison: DownscaleComparison) -> int:
 
 
 def format_result_reason(result: TuneResult) -> str:
-    """탐색 결과를 사유 한 줄로 바꿈. 6a-2 화면과 표시가 같은 표현을 쓰도록 한 곳에 둠
+    """탐색 결과를 사유 한 줄로 바꿈. 결과 화면과 표시가 같은 표현을 쓰도록 한 곳에 둠
 
     - 측정한 프로브가 VMAF 없이 SSIM만으로 판정됐으면 사유 괄호에 SSIM 대체를 덧붙여 지표를 밝힘
     """

@@ -350,7 +350,7 @@ def parse_duration_tag(text: str) -> float | None:
 def video_duration_sec(video_stream: Mapping[str, Any] | None, fmt: Mapping[str, Any]) -> float:
     """영상 길이(초)를 영상 스트림 duration, 영상 스트림 DURATION 태그, 컨테이너 duration 순으로 첫 유효값에서 구함
 
-    - 컨테이너 길이를 먼저 쓰면 오디오가 영상보다 긴 파일에서 영상 길이가 과대 평가됨(결정 10)
+    - 컨테이너 길이를 먼저 쓰면 오디오가 영상보다 긴 파일에서 영상 길이가 과대 평가됨
     - 원본 분석 프로빙과 결과 사후 게이트가 같은 함수를 써서 두 길이를 같은 기준으로 비교
     """
     if video_stream is not None:

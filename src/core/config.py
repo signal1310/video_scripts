@@ -64,7 +64,7 @@ FRAME_ANALYSIS_MODE_CHOICES: tuple[tuple[str, str], ...] = (
     ("정밀", FRAME_ANALYSIS_MODE_PRECISE),
 )
 
-# - 품질값 정밀 결정(결정 18) 적용 범위: 선택 적용(축소 후보와 판정 경계 영상), 모든 대상, 사용 안 함
+# - 품질값 정밀 결정 적용 범위: 선택 적용(축소 후보와 판정 경계 영상), 모든 대상, 사용 안 함
 PRECISE_QUALITY_MODE_SELECTIVE: str = "selective"
 PRECISE_QUALITY_MODE_ALL: str = "all"
 PRECISE_QUALITY_MODE_OFF: str = "off"

@@ -192,7 +192,7 @@ class VideoEvaluator:
             encoder=config.encode.encode_codec,
             ten_bit_output=config.execution.ten_bit_output,
         )
-        # - 키프레임 초과 영상은 결정 33이 품질값을 올려 목표 크기(S_other + V_orig x (1 + r_kf))에 맞추므로
+        # - 키프레임 초과 영상은 키프레임 교정이 품질값을 올려 목표 크기(S_other + V_orig x (1 + r_kf))에 맞추므로
         #   판정 예상도 그 목표를 넘지 않게 해 과도한 절약 표시를 막음
         if is_keyframe_exceeded:
             kf_target_mb = vid.vid_size_MB + estimate_video_stream_mb(

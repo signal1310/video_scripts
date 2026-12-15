@@ -1,6 +1,6 @@
 # 메타 문서, 정책, 용어 검증 보강
 
-> **상태 `ready`** | 정책과 용어의 코드 계약 및 메타 문서 참조를 자동 대조하고 문서 경로 정리 | 3판 (2026-12-15)
+> **상태 `ready`** | 정책과 용어의 코드 계약 및 메타 문서 참조를 자동 대조하고 공용 JSON 기준 정의와 문서 경로 정리 | 6판 (2026-12-15)
 
 | 항목 | 내용 |
 |---|---|
@@ -13,37 +13,40 @@
 
 ## 한눈에 보기
 
-> 현행 코드와 직접 비교할 수 있는 정책 값, 용어 표, 메타 문서 참조를 기존 검사에 추가한다.
+> 현행 코드와 직접 비교할 수 있는 정책 값, 계약 표, 용어 표, 아키텍처와 메타 문서 참조를 기존 검사에 추가하고 문서 경로를 정리한다.
 
 | | |
 |---|---|
-| **목표** | 확인된 문서 불일치 두 곳을 정정하고 정책, 용어, 메타 문서와 계획 색인의 회귀 검사를 보강한 뒤 문서 경로와 파일명 정리 |
-| **배경** | 링크와 파일이 남아 있으면 현행 값이 바뀌거나 용어 표 행이 빠져도 기존 검사가 통과할 수 있음 |
-| **진행 상황** | 기준선 조사와 계획 작성 완료, `policy-and-lifecycle` 마감 완료(`0-1` 착수 가능) |
-| **다음 작업** | 최신 기준선에서 두 불일치와 임시 검사 예외의 상태 재확인(`0-1`) |
+| **목표** | 남은 용어 불일치를 정정하고 공용 JSON 기준 정의 4종(`contracts.json`, `retired_terms.json`, `meta_docs.json`, `hygiene_rules.json`)을 바탕으로 정책, 용어, 아키텍처, 리뷰 기록, 메타 문서와 계획 색인의 회귀 검사를 보강한 뒤 문서 경로와 파일명 정리 |
+| **배경** | 링크와 파일이 남아 있으면 현행 값이나 계약 표가 바뀌어도 기존 검사가 통과할 수 있고, 메타 문서 경로, 폐기어, 금지 경로 규칙이 여러 테스트와 스크립트에 중복 하드코딩되어 있음 |
+| **진행 상황** | `policy-and-lifecycle` 마감 및 6판 기준선 정비(`5a5a685`) 완료(`0-1` 착수 가능, `TODO.md` 8절과 `policy-and-lifecycle` 예외는 기해소) |
+| **다음 작업** | 남은 용어 불일치 3건 정정(`0-1`) 뒤 `1-1`~`3-2` 공용 JSON 기준 정의와 도메인별 동기화 검사 보강, `3-3` 문서 경로 일괄 전환 |
 
 **단계 요약**
 
 | 묶음 | 단계 | 결과 | 조건 |
 |---|---|---|---|
-| 기준선 정리 | `0-1` | 누락 열 행과 검사 주체 설명 정정 | 선행 계획 마감 |
-| 정책 | `1-1`~`1-2` | 현행 상수 셀 및 기준 코드, 절 참조 대조 | 기준선 정리 |
-| 용어 | `2-1`~`2-2` | 용어 색인 검증, 코드에서 생성한 열 명세, 노출 문구 폐기어 회귀 방지 | 기준선 정리 |
-| 메타 문서와 계획 색인 | `3-1`~`3-2` | 설정 수, 링크, 훅, 선행 및 보존 기준 커밋 검사 | 기준선 정리, 선행 마감의 예외 정리 확인 |
-| 문서 경로와 파일명 | `3-3` | 루트 문서 편입, 문서 소문자화, 경로를 읽는 도구와 보호 설정 동기화 | `3-1`, `3-2` 병합 및 같은 경로를 쓰는 진행 중 작업 정리 |
-| 통합 확인 | `4-1` | 검사, 문서 경로 전환, 검토 책임의 경계 확인 | 앞 단계 병합 |
+| 기준선 정리 | `0-1` | `common.md` 누락 열/판정 사유 행과 `encode.md` 설명 줄 폐기어 정정 | 착수 가능 |
+| 정책 | `1-1`~`1-2` | `contracts.json` 기반 상수/1:1 계약 표, 기준 코드, 절 앵커, `reason-review` 양방향 대조 | 기준선 정리 |
+| 용어 | `2-1`~`2-2` | 용어 색인, 코드 기준 표 생성과 계약 표 대조, `retired_terms.json` 기반 F1/UI 폐기어 회귀 방지 | 기준선 정리 |
+| 메타 문서와 계획 색인 | `3-1`~`3-2` | `meta_docs.json`/`hygiene_rules.json`, 문서 지도/경로/`.gitignore`/IDE/아키텍처/훅/리뷰 기록/색인/보존 커밋 검사 및 `pre-commit` 연동 | 기준선 정리 |
+| 문서 경로와 파일명 | `3-3` | `meta_docs.json` 기반 루트 문서 편입, 소문자화, 대소문자 정확 검사, 스킬/타 계획/브리지 전환 | `3-1`, `3-2` 병합 및 같은 경로를 쓰는 진행 중 작업 정리 |
+| 통합 확인 | `4-1` | 검사, 문서 경로 전환, `module-health-and-extensibility` 및 검토 책임 경계 확인 | 앞 단계 병합 |
 
-**결정 대기**: 없음. 착수 조건은 선행 계획 마감이다.
+**결정 대기**: 없음(6판 공용 JSON 기준 정의, 테스트 모듈 분할과 `pre-commit` 연동, 제외 경계는 0절, 2.2절, 4.5절, 5절에 명시).
 
 ---
 
 ## 0. 작업 규칙
 
 - [적용 범위](scope.json)
-- 검사 구현은 `tests/tools/test_metadata_sync.py`, `tests/tools/test_check_meta_reminders.py`, `tests/gui/help/`를 우선 사용한다. `scripts/check_meta_reminders.py`는 알림 동작이나 안내 문구의 동기화가 필요한 경우만 검토한다.
-- `src/`와 측정 스크립트는 비교 기준으로 읽는다. 앱 동작, 설정 기본값, 불변식, 실측 채택 기준은 유지한다. 테스트는 실제 `data/`, 레지스트리, 미디어를 쓰지 않는다.
+- 테스트 모듈 분할과 `pre-commit` 연동: `tests/tools/test_metadata_sync.py`(기준선 693줄)에 모든 검사를 누적하지 않고, 공용 파서/대소문자/앵커 도우미(`tests/tools/_doc_helpers.py`)와 도메인별 동기화 테스트 모듈(`test_metadata_sync.py` 메타/문서/아키텍처/훅/IDE, `test_policy_sync.py` 정책 `1-1`~`1-2`, `test_terminology_sync.py` 용어/표/폐기어 `2-1`~`2-2`, `test_plan_index_sync.py` 색인/리뷰 기록/보존 커밋 `3-2`)로 분리해 병합 충돌과 비대화를 막는다. 분리된 순수 파이썬 동기화 테스트 모듈은 `scripts/hooks/pre-commit`과 `test_shared_pre_commit_hook_enforces_gates`에 모두 연결한다(Qt 렌더링이 필요한 `tests/gui/help/`는 기존대로 `check.ps1` 전담).
+- 스크립트 크기 경계: `scripts/check_meta_reminders.py`(기준선 590줄), `scripts/verify_hygiene.py`, `scripts/hooks/command_guard.py`(기준선 845줄)는 `verify_module_size.py` 대상(`SCAN_DIRS`)이므로 900줄 선제 검토선과 1000줄 상한을 넘지 않게 유지한다(`check_meta_reminders.py`가 비대해지면 공용 JSON 로더나 색인 파서를 응집 단위로 분리). `2-1` 표 생성 스크립트는 `scripts/sync_terminology_tables.py`로 둔다.
+- 공용 JSON 기준 정의 4종(`docs/policy/contracts.json`, `docs/terminology/retired_terms.json`, `scripts/meta_docs.json`, `scripts/hygiene_rules.json`)은 코드의 기준 값 자체를 복제하지 않고 연결, 목록, 규칙만 담는다. `scripts/` 아래 새 JSON 파일은 `3-1` 생성 시 `scope.json`에 함께 등록한다.
+- 역할 분담(`REVIEW.md` 1절, 7.1절): 서술형 메타 문서(`docs/plans/**`, `docs/policy/*.md`, `docs/terminology/*.md`, `TODO.md`, `REVIEW.md`)는 워커가 임의 수정하지 않고 검토 담당이 편집한다. 반면 공용 JSON 기준 정의 4종은 검증/알림 스크립트와 테스트가 소비하는 기계 판독 선언 파일이므로 승인된 스키마 범위 안에서 해당 단계 워커가 `allowed_paths`로 생성/갱신할 수 있다. `3-3`의 문서 이동, 타 계획 `scope.json`, 저장소 밖 브리지 설정(`forbiddenFiles`, `crlfFiles`) 전환은 검토 담당이 직접 수행하거나 코드/테스트 동기화만 좁혀 분리한다.
+- `src/`와 측정 스크립트는 비교 기준으로 읽는다. 앱 동작, 설정 기본값, 불변식, 실측 채택 기준은 유지한다(`3-3`의 주석 내 문서 경로 동기화 4곳은 4.6절에 명시). 테스트는 실제 `data/`, 레지스트리, 미디어를 쓰지 않는다.
 - 공통 검사가 읽는 형식은 대상을 좁혀 정의한다. 변경 근거와 기대값은 코드의 기준 정의를 가리키고, 실패에는 문서 경로, 줄 또는 행, 관련 심볼을 표시한다.
-- 이 계획 작성 변경은 `PLAN.md`, `INDEX.md`, 관련 `TODO.md` 링크로 한정한다. 문서 정정과 검사 구현은 선행 마감 뒤 진행하고, 파일 이동과 경로 동기화는 검사 보강과 분리해 반영한다.
+- 파일 이동과 경로 동기화(`3-3`)는 검사 보강(`1-1`~`3-2`)과 분리해 병합한다.
 
 ---
 
@@ -51,16 +54,17 @@
 
 ### 1.1 출발점
 
-- 정책 문서는 색인, 참조, 폐지된 계획 흔적을 검사한다. 현행 값이나 참조가 가리키는 심볼의 정확성은 일부 검사 범위 밖이다.
-- 용어 문서와 도움말의 코드 대조는 지정된 용어와 화면에 한정된다. 표준어가 다른 절에 남아 있으면 구조화된 표 누락을 문자열 검사로 잡을 수 없다.
-- 계획 색인은 파일과 상태의 일치 및 적용 범위 존재를 검사한다. 상태 허용값, 중복 행, 선행 이름 및 완료 표의 복원 가능성에는 별도 구조 검사가 필요하다.
+- 정책 문서는 색인, 상대 링크, 결정 번호, 폐지 경로 흔적을 검사한다. 현행 상수, 코드와 1:1 계약인 표, `기준 코드` 심볼, 로컬 `#` 앵커, `reason-review.md` 행 대조는 검사 범위 밖이다.
+- 용어 문서는 고정 파일 목록과 일부 용어의 본문 포함을 보며, `README.md` 도메인 색인 양방향 대조, 코드 기준 표 생성, `QualityZone`/`SmartAction`/`EncodeState`/식별자 표 대조, F1 외 UI 문구와 용어집 자체 본문의 폐기어 검사가 빠져 있다.
+- 아키텍처, 가이드, 훅, 리뷰 기록에서는 `AGENTS.md` 0.1절 문서 지도와 `meta_docs.json` 대조, 상시 문서의 비-`.py` 저장소 경로(`docs/`, `.agents/`, `.claude/`), `.gitignore`와 금지 경로 교차 검증, `pyproject.toml`/`.vscode/settings.json` 전체 공통 규칙 및 Python 버전 3자 일치, `ARCHITECTURE.md` 3절 표 짧은 `.py`/SQLite 18테이블/6절 스킬 목록 양방향 일치, `USER_GUIDE.md` 설정 수와 열 프리셋, `REVIEW.md` 상대 링크, `.claude/settings.json`과 `command_guard.py` 모드, `PYRIGHT_THREADS` 동기화, `REVIEW_LOG.md` 보존/조상 단조성, `AGENTS.md` 4절 전역 금지 문자의 자동 검사가 비어 있다.
+- 계획 색인은 `parse_plan_scopes`가 처리 순서 표의 헤더, 열 수, 링크, 표 내 중복, `scope.json` 기본 구조를 검증한다. 활성 상태 허용값, 완료 표 중복, 선행 계획, 단계표 상태, 보존 기준 커밋의 Git 트리 원문 복원은 별도 구조 검사가 필요하다.
 
 ### 1.2 목표와 사용 시나리오
 
-- 코드의 상수나 열 표시 이름을 바꾸고 정책 또는 용어 표를 갱신하지 않으면, 해당 행과 코드 심볼을 지목해 실패한다.
-- 파일, 심볼, 절, 훅, 계획 선행 관계를 바꿀 때 대응 참조가 낡으면 검출한다.
-- 사용자 노출 화면에서 이미 폐기한 문구가 되살아나면 해당 렌더링 테스트가 실패한다. 조사 기록, 내부 검색 별칭, 문맥상 허용 표기는 유지한다.
-- 이동한 문서는 문서 지도에서 찾을 수 있고, 경로를 읽는 검사와 도구의 동작 및 완료 계획 원문의 복원 가능성을 유지한다.
+- 코드의 상수, 규격 표, 열 이름, 테이블 목록, 심볼을 바꾸고 정책, 용어, 아키텍처 문서를 갱신하지 않으면 해당 행과 코드 심볼을 지목해 실패한다.
+- 파일, 심볼, `#` 앵커, 훅 진입점, `REVIEW_LOG.md` 해시, 계획 선행 관계나 `reason-review.md` 짝이 어긋나면 검출한다.
+- 사용자 노출 화면(F1 도움말 4탭과 GUI 메시지)과 문서에서 폐기 문구 및 `AGENTS.md` 4절 금지 문자가 되살아나면 실패한다. 검색 전용 별칭과 승인된 문맥 표기는 유지한다.
+- 이동한 문서는 문서 지도에서 찾을 수 있고, 경로를 읽는 검사와 도구가 대소문자까지 정확히 대조하며, 완료 계획 원문은 3세대 보존 커밋 경로 모두에서 복원된다.
 
 ---
 
@@ -77,98 +81,172 @@
 ### 2.2 결정 상태
 
 - 확정 범위는 2.1절을 따른다. [정책 색인](../../policy/README.md), [판정 정책](../../policy/evaluation.md), [실측 근거와 기각 대안](../../policy/calibration.md), `AGENTS.md` 5절을 대조했다. 현행 정책과 기각 대안의 재검토 조건은 유지한다.
-- 결정 대기 없음. 선행 계획 마감 대기는 착수 조건으로 관리한다. 4.5절의 JSON 후보는 이번 수용 기준 밖의 후속 검토로 둔다. 구현 중 정책 변경이나 기각 대안 재검토가 필요해지면 사유를 이 절에 먼저 올린다.
+- **4판 기준선 및 범위 보완(`5a5a685` 대조)**:
+  - **기해소 정리**: `TODO.md` 8절 검사 주체(`0604b68`), `test_metadata_sync.py`의 `policy-and-lifecycle` 예외 분기(`5a5a685`), `parse_plan_scopes` 기본 구조 검증(`0604b68`), F1 판정 원리/용어 사전 기본 폐기어 테스트(`6d15fef`)는 기준선에 이미 반영되어 제외한다.
+  - **구체화 및 고효율 보강**: `1-1`(상수 셀 경계 고정 + 정책 1:1 코드 계약 표), `1-2`(4개 도메인 문서 `기준 코드` 파싱, 클래스 멤버 AST, GFM `#` 앵커, `reason-review.md` 양방향 대조), `2-1`(`DEFAULT_COL_ORDER`+`COL_INDEX_TO_ID` 전환, 생성 CLI/마커, 계약 용어 표/식별자 대조), `2-2`(F1 4탭/검색 별칭/승인 문맥 구분/비-도움말 UI 금지어), `3-1`(`CLAUDE.md` `pre-bash` 전제 교정, `ARCHITECTURE.md` 짧은 `.py`/SQLite 18테이블/단축키 수, `USER_GUIDE.md` 설정 수/열 프리셋, `PYRIGHT_THREADS`, `REVIEW_LOG.md` 연속성, `AGENTS.md` 4절 전역 금지 문자), `3-2`(이력 환경 판별, 보존 커밋 3세대 경로, 선행/상태 규칙), `3-3`(역할 분담, 스킬 단독 백틱 경로화, 타 계획 `scope.json`/코드 주석/보조 문서 전수 전환, `_exists_exact_case`)를 4절에 구체화했다.
+- **5판 공용 JSON 기준 정의 도입 및 제외 경계**:
+  - **도입(4종)**: 2곳 이상에 중복 하드코딩되거나 문서-코드 연결을 선언적으로 공유하는 영역만 JSON 기준 정의로 추출한다: (1) `docs/policy/contracts.json`(정책 절/행 <-> 코드 심볼 연결, 값 복제 금지), (2) `docs/terminology/retired_terms.json`(폐기어, 금지 비ASCII 문자 코드포인트, 적용 범위, 승인 문맥), (3) `scripts/meta_docs.json`(메타 문서 경로, 문서 크기 기준, 문서 지도 포함 여부, 역할 태그), (4) `scripts/hygiene_rules.json`(위생 검사와 `command_guard.py` 공용 금지 경로 규칙).
+  - **과설계 제외(4종)**: 제품 코드 상수/규격/인코더/설정 스키마(파이썬 정적 타입 유지), 제품 코드 UI 문자열/열/상태/사유/용어 사전(다국어 착수 전까지 코드 기준 정의 유지), `INDEX.md`의 JSON 생성(`scope.json` 분리와 구조 검사로 충분), 용어 문서 본문 전체의 JSON 생성은 도입하지 않는다(4.5절, 5절).
+- **6판 정합성 교정 및 미고려 영역 보강**:
+  - **정합성 교정**: (1) `0절`/`6.1절` 서술 `.md` vs 기계 판독 JSON 역할 경계 일치, (2) 실측 확인된 `common.md` 7.2절 `PASS_MANUAL_EXCLUDE` 누락 행을 `0-1`에 추가하고 `_SMART_ACTION_META` 17종으로 정정, (3) `common.md` 6.1절 생성 표를 `| 열 | full | short | 기본 표시 |` 단일 4열 규칙으로 확정, (4) `ARCHITECTURE.md` 3절 표 `대표 진입점` 행별 패키지 결합(140종)과 `src/service/` 테이블 상수 18종 대조로 교정, (5) `REVIEW_LOG.md` 현행 다중 범위 줄을 반영해 조상 단조성(`git merge-base --is-ancestor`)으로 교정, (6) `module-health-and-extensibility`(`ready` 상태의 후속 결정 대기)와 `encode-eta-accuracy`(무백틱 상태 셀)를 반영해 `3-2` 규칙과 동적 `상태` 열 파싱 교정, (7) `3-3`에 브리지 `crlfFiles`, `AGENTS.md` 0.1절 문서 지도, `README.md`/`QA_CHECKLIST.md`/`reason-review.md`/`REVIEW_LOG.md`/`docs/terminology/README.md` 전환 반영.
+  - **신규 보강**: (1) `tests/tools/` 도메인별 테스트 모듈 분리와 `scripts/hooks/pre-commit` 연동, (2) `AGENTS.md` 0.1절 문서 지도 <-> `meta_docs.json` 양방향 검증, (3) 상시 문서(`TODO.md` 제외)의 비-`.py` 저장소 경로(`docs/`, `.agents/`, `.claude/`) 실존 검사, (4) `.gitignore` <-> `hygiene_rules.json` 금지 경로 샘플 `git check-ignore` 교차 검증, (5) `pyproject.toml`/`.vscode/settings.json` 전체 공통 규칙 및 Python 버전 3자 일치, `ARCHITECTURE.md` 6절 스킬 목록 양방향 일치.
+- 결정 대기 없음. 구현 중 정책 변경이나 기각 대안 재검토가 필요해지면 사유를 이 절에 먼저 올린다.
 
 ---
 
 ## 3. 현재 상태
 
-기준 커밋 `add472b`.
+기준 커밋 `5a5a685` (`0604b68`, `c9ad259`, `5a5a685` 반영).
 
 | 확인 항목 | 기준선 | 근거 |
 |---|---|---|
-| 메인 표 용어 | 실제 열 `출력 해상도`의 `full`과 `short`는 모두 `출력 해상도`다. 열 명세에는 빠져 있고 같은 문서 프리셋 설명에는 나온다 | `docs/terminology/common.md` 6.1절과 6.2절, `src/core/messages.py`의 `COLUMN_LABELS`, `src/gui/table/table_columns.py`의 `COL_DEFS` |
-| 검사 주체 | `TODO.md` 8절은 색인 기본 일치를 알림 스크립트에 돌린다. 폴더, 링크, 상태, 글롭 대조는 메타 테스트가 하고 알림은 변경 경로의 적용 범위와 문서 예산을 안내한다 | `TODO.md` 8절, `tests/tools/test_metadata_sync.py`, `scripts/check_meta_reminders.py` |
-| 정책과 용어 검사 | 정책 파일 색인과 경로 검사가 있다. 용어는 고정 파일 목록과 일부 용어의 본문 포함을 보며 도메인 색인 및 열 표를 행 단위로 읽지 않는다 | `tests/tools/test_metadata_sync.py` |
-| 선행 마감과 겹침 | 선행 계획이 정책, 용어, 메타 테스트를 포함하며 폐지 경로 검사에 계획 이름 예외가 남아 있다. 기존 후속 계획의 상대 순서와 선행 조건은 유지한다. `module-health-and-extensibility`와는 `REVIEW.md`, 정기 리뷰 스킬 읽기 범위가 겹친다 | `docs/plans/INDEX.md`, `docs/plans/REVIEW_LOG.md`, `tests/tools/test_metadata_sync.py` |
+| 용어 문서 불일치 | (1) `출력 해상도`가 `common.md` 6.1절 열 명세에 빠져 있음(6.2절에만 존재). (2) `_SMART_ACTION_META`는 17종이나 `common.md` 7.2절 표에 `PASS_MANUAL_EXCLUDE`(`보존` / `인코딩 제외`) 행이 빠져 16행뿐(표 아래 불릿에만 존재). (3) `encode.md` 7줄에 폐기어 `프레임레이트` 1건이 남아 있음(`DEFAULT_HIDDEN_COLS`는 9개 열이며 `키프레임 교정`은 `encode_summary.py`의 `KEYFRAME_FIX` 목적 표기 문맥이 별도 존재) | `docs/terminology/common.md` 6.1~6.2절, 7.2절, `docs/terminology/encode.md` 7줄, `src/core/messages.py` `COLUMN_LABELS`, `src/core/smart_action.py` `_SMART_ACTION_META`, `src/gui/table/column_sizing.py` `DEFAULT_COL_ORDER`/`DEFAULT_HIDDEN_COLS`, `src/gui/table/column_layout_state.py` `COL_INDEX_TO_ID` |
+| 기해소된 기준선 항목 | `TODO.md` 8절은 이미 `test_metadata_sync.py`와 `check_meta_reminders.py` 역할을 구분해 적고 있고, `test_metadata_sync.py`의 `policy-and-lifecycle` 예외도 `5a5a685`에서 제거됨. `parse_plan_scopes`는 헤더, 열 수, 링크, 활성 표 중복, `scope.json` 구조를 이미 검증함 | `TODO.md` 8절, `tests/tools/test_metadata_sync.py` 656줄, `scripts/check_meta_reminders.py` 140~176줄 |
+| 정책과 기준 코드 | 정책 파일 색인, 경로, 결정 번호 검사는 있으나 상수 셀/계약 표 대조가 없음. 도메인 4개 문서 `- **기준 코드**:` 37줄 중 `is_keyframe_exceeded`, `_rebuild_exception_rules`는 클래스 멤버이고, 로컬 `#` 링크는 4개 파일 `#선정-이유-미확인-항목`이 있음. `reason-review.md` 37행과 도메인 4문서 표 행 이름 33행(이 중 4개 행은 `calibration.md` 등 분산) 간 양방향 검사가 없음 | `docs/policy/*.md`, `src/core/evaluation/evaluator.py` 94줄, `src/service/session.py` 175줄, `tests/tools/test_metadata_sync.py` 593~629줄 |
+| 용어 표와 노출 문구 | `docs/terminology/`는 고정 6파일 목록만 검사하고 `README.md` 색인과 하위 파일을 양방향 비교하지 않음. `test_help_concepts_page.py`, `test_glossary_data.py`, `test_glossary_view.py`에 기본 폐기어 검사가 이미 있으나 F1 안내/단축키 탭과 비-도움말 UI 문구, `QualityZone`/`SmartAction`/`EncodeState` 표 대조는 비어 있음. `docs/terminology/README.md` 5~7절은 `test_metadata_sync.py` 수동 목록을 가리킴 | `docs/terminology/README.md` 5~7절, `tests/gui/help/test_help_concepts_page.py` 618~623줄, `test_glossary_data.py` 119~125줄, `test_glossary_view.py` 15~38줄 |
+| 메타, 아키텍처, 훅, 리뷰 로그 | `AGENTS.md` 0.1절 문서 지도(11종)와 상시 문서의 `docs/`/`.agents/` 백틱 경로, `.gitignore` 교차 검증, `pyproject.toml`/`.vscode/settings.json` 전체 공통 규칙 및 Python 버전 3자 일치가 미검사. `CLAUDE.md`에는 `PreToolUse(Bash\|PowerShell)`과 `scripts/hooks/command_guard.py`만 있고 `pre-bash` 토큰은 `.claude/settings.json`에만 있음. `ARCHITECTURE.md` 3절 표 `대표 진입점` 짧은 `.py` 140종(본문 114줄 `test_architecture.py` 별도)/SQLite 18테이블 상수/`89종` 단축키/6절 스킬 목록 양방향, `USER_GUIDE.md` 5범주 중 4범주 설정 수(`69`/`71`)/열 프리셋, `REVIEW.md` 링크, `REVIEW_LOG.md` 16건(기준선 1+15건, 9줄은 2범위 기재로 조상 단조성 성립), `AGENTS.md` 4절 전역 금지 문자는 미검사(현재 `.md`와 `src/` 위반 0건) | `AGENTS.md` 0.1절, `CLAUDE.md`, `.claude/settings.json`, `pyproject.toml`, `.vscode/settings.json`, `ARCHITECTURE.md` 3절/5.2절/6절, `docs/USER_GUIDE.md` 7.1절, `docs/plans/REVIEW_LOG.md` 8~10줄, `tests/gui/help/test_help_sync_text.py` 23~32줄 |
+| 계획 색인과 보존 커밋 | `INDEX.md` 완료 표 보존 커밋 중 `1b013e2` 3건은 구 완료 하위 폴더에 있고 `scope.json`이 없으며, `c9ad259` 1건은 `docs/plans/policy-and-lifecycle/`에 있음. 현행 `module-health-and-extensibility`는 `ready` 상태이나 후속 결정 대기가 기재되어 있고, `encode-eta-accuracy` 6.1절 단계표는 상태 셀에 백틱이 없으며 계획마다 `상태` 열 위치가 다름. `pre-commit`은 `.git/precommit-stage`에서 실행되어 `GIT_DIR`을 상속하며 현재 `test_metadata_sync` 하나만 호출함 | `docs/plans/INDEX.md` 54~59줄, `docs/plans/module-health-and-extensibility/PLAN.md` 33줄, `docs/plans/encode-eta-accuracy/PLAN.md` 172~186줄, `scripts/hooks/pre-commit` 21~40줄, `tests/tools/test_metadata_sync.py` 650~665줄 |
+| `3-3` 연동과 계획 겹침 | `test_agent_skills_references_exist`의 `search_roots`에 `docs`가 없어 스킬 내 `TODO.md`/`REVIEW.md`/`ARCHITECTURE.md` 단독 백틱이 `3-3` 시 실패함. `module-health-and-extensibility`와 `REVIEW.md`, `periodic-review/SKILL.md`가 겹치고, `src/`/`tests/` 4곳에 이동 대상 문서 주석/문자열이 있으며, 브리지 `config.json`의 `forbiddenFiles`(`TODO.md`, 구 `POSTHOC_REVIEW.md`)와 `crlfFiles`(`TODO.md`, 마감된 `direct-encoding/PLAN.md`) 동기화가 필요함 | `tests/tools/test_metadata_sync.py` 482~514줄, `docs/plans/module-health-and-extensibility/scope.json`, `src/core/messages.py` 361줄, `src/core/evaluation/size_estimator.py` 19줄, `tests/core/test_messages.py` 86줄, `tests/tools/test_command_guard.py` 165줄 |
 
 ---
 
 ## 4. 설계
 
-### 4.1 확인된 문서 불일치 정리
+### 4.1 확인된 문서 불일치 정리 (`0-1`)
 
-- `docs/terminology/common.md` 6.1절에 `출력 해상도` 행을 추가하고 `full`과 `short`를 `COLUMN_LABELS`와 맞춘다.
-- 적용 범위를 `scope.json`으로 분리하면서 정정한 `TODO.md` 8절을 재확인한다. 색인과 문서 계약 검사는 `test_metadata_sync`가, 예산 및 적용 범위 안내는 `check_meta_reminders.py`가 맡는다.
+- `docs/terminology/common.md` 6.1절에 `출력 해상도` 행을 추가하고 `full`과 `short`를 `COLUMN_LABELS`(`출력 해상도`, `출력 해상도`)와 맞춘다(추후 `2-1` 표 생성 규칙 전환 전 기준선 정정).
+- `docs/terminology/common.md` 7.2절 `권장 처리와 판정 사유` 표에 누락된 `PASS_MANUAL_EXCLUDE`(`보존` / `인코딩 제외`) 행을 추가해 `_SMART_ACTION_META` 17종과 맞춘다.
+- `docs/terminology/encode.md` 7줄의 폐기어 `프레임레이트`를 `FPS`로 정정한다.
+- `TODO.md` 8절과 `policy-and-lifecycle` 예외 분기는 `5a5a685` 기준 이미 해소됨을 확인하고 건드리지 않는다.
 
-### 4.2 정책 값과 기준 참조
+### 4.2 정책 값, 계약 표, 기준 참조와 `reason-review` 정합성 (`1-1`~`1-2`)
 
-| 문서 경로 | 코드 기준 | 비교 단위 |
+#### 1) 현행 상수와 1:1 계약 표 대조 (`1-1`)
+
+| 문서 경로 | 대상 절/열 | 코드 기준 | 비교 단위 |
+|---|---|---|---|
+| `calibration.md` | `상수 실측 근거 요약` 표 3열(`현행 값과 역할`) | `src/core/quality_target.py` (`BASELINE_CQ_*`, `PROTECT_CQ_ABSOLUTE_MAX`, `ENCODER_QUALITY_BITRATE_K`, `QUALITY_BITRATE_K`, `ENCODER_QUALITY_MAPPINGS`, `ENCODER_SIZE_FACTORS`, `TEN_BIT_OUTPUT_SIZE_FACTORS`, `ROUNDTRIP_*`), `src/core/resolution_tiers.py` (`MIN_DOWNSCALE_AREA_RATIO`), `src/core/encode_concurrency.py` (`AUTO_JOBS_*`), `src/core/encode/encode_progress.py` (`EARLY_STOP_*`) | 지정 행의 3열 현행 값(4열 실측 근거, 5열, 기각 대안 제외) |
+| `calibration.md` | `사전 걸러내기, 곡선 측정과 BD-Rate 계산` 절 | `scripts/policy_bdrate.py` (`MIN_POINTS`, `MIN_OVERLAP_RATIO`, `TRAPEZOIDS`) | 최소 점 `4`, 겹침 비율 `50%`와 `0.5`, 적분 구간 `400` |
+| `calibration.md` | `채택 판정 순서` 8행 표 | `scripts/policy_bdrate.py` (`decide`) | 판정 순서, 임계값 경계, 판정, 사유 코드 |
+| `evaluation.md` | `축소 후보 선택, 가드와 최대 비트레이트` `가드와 화질 보호` 문장 | `src/core/resolution_tiers.py` (`MIN_DOWNSCALE_AREA_RATIO`) | 지정 현행 문장의 퍼센트(`95%`) |
+| `evaluation.md` | `코덱 가중치` 표, `해상도 규격과 출력 크기` 8규격 표, `예외 규칙의 평가와 보안 경계` 허용 표 | `src/core/codec_groups.py`/`CodecWeightsConfig`, `src/core/resolution_tiers.py` (`RESOLUTION_TIERS`), `src/core/evaluation/exception_rules.py` | 코덱 목록과 기본 가중치, 8규격 이름/박스/최대 비트레이트, 허용 속성/함수/메서드 집합 |
+| `encoding.md` | `인코딩 계획과 명령 생성` 활성 인코더 6종 표 | `src/core/encoder_specs.py` | 인코더 키, 품질 옵션, 척도 범위, 기본 인자, 10비트 프로필 |
+
+- 표 셀은 3열(`현행 값과 역할`) 또는 계약 열만 읽고 4열 과거 실측 표본값, 날짜, 기각 대안 수치는 검증에서 제외한다. 백틱과 단위를 정규화하고 누락, 중복, 해석 불가, 값 불일치를 각각 드러낸다.
+- **정책-코드 바인딩 맵(`docs/policy/contracts.json`)**: 상수 값 자체는 절대 JSON에 복제하지 않고 `policy_doc`, `section`, `row_key`, `module`, `symbols`, `format` 연결 선언만 저장한다. `1-1` 테스트(`tests/tools/test_policy_sync.py`)는 이 JSON을 읽어 실제 코드 모듈을 import해 문서와 대조하고, `scripts/check_meta_reminders.py`도 같은 JSON을 읽어 `src/` 기준 상수 파일이 작업 트리에서 바뀔 때 관련 정책 문서 동기화 안내를 출력한다.
+
+#### 2) 기준 코드, `#` 앵커와 `reason-review` 양방향 대조 (`1-2`)
+
+- **기준 코드 파싱 범위**: 도메인 4개 정책 문서(`evaluation.md`, `analysis.md`, `encoding.md`, `app-data-and-ux.md`)의 `- **기준 코드**:` 줄만 대상으로 고정한다(`reason-review.md` 표 1열 축약 표기는 별도 형식이라 제외).
+- 디렉터리 그룹(예: `` `src/core/analysis/`(`file_manager.py`, `file_fingerprint.py`) ``)과 단일 파일 경로를 결합해 실존 파일 여부를 검사한다.
+- 파일 뒤 괄호 속 심볼은 해당 파일 AST에서 모듈 최상위 정의(`FunctionDef`, `AsyncFunctionDef`, `ClassDef`, `Assign`, `AnnAssign`)와 최상위 `ClassDef` 직계 메서드/속성(`is_keyframe_exceeded`, `_rebuild_exception_rules` 등)을 확인한다.
+- 로컬 Markdown `#` 절 링크(`doc.md#anchor`, 같은 파일 `#anchor`)는 대상 파일과 헤딩에서 생성한 GFM 앵커(코드 펜스 제외, 구두점 제거, 공백 -> `-`, 한글/소문자 유지, 중복 헤딩 `-1`/`-2` 접미사)를 함께 확인한다. 외부 `http(s)` 링크는 제외하고, 고정 단위 테스트 예제로 공백, 한글, 중복 제목을 검증한다.
+- **미확인 목록 양방향 대조**: `reason-review.md`의 4개 절 표 행 이름(1열 `(` 앞 제목)과 4개 도메인 문서 `## 선정 이유 미확인 항목` 표의 행 이름(1열)을 양방향 대조한다(기존 합산 구조인 4개 행은 명시 매핑으로 허용).
+
+### 4.3 용어 표, 생성 구간과 노출 문구 (`2-1`~`2-2`)
+
+#### 1) 용어 색인, 코드 기준 표 생성과 계약 표 대조 (`2-1`)
+
+- `docs/terminology/README.md`의 `## 도메인 문서 색인` 표에 있는 링크와 `README.md` 자신을 제외한 직접 하위 용어 문서를 양방향 비교한다. 다른 절의 링크가 빠진 색인 행을 대신하지 못하게 한다.
+- `common.md` 6.1절 `표 열 명세`는 `src/gui/table/column_sizing.py`의 `DEFAULT_COL_ORDER` 순서와 `src/gui/table/column_layout_state.py`의 `COL_INDEX_TO_ID`를 거쳐 `src/core/messages.py`의 `COLUMN_LABELS`와 `src/gui/table/table_columns.py`의 `COL_DEFS`를 대조해 생성한다.
+  - `ColumnId`, `COLUMN_LABELS`, `COL_INDEX_TO_ID`, `COL_DEFS`, `DEFAULT_COL_ORDER` 간 열 ID 누락과 중복 0건을 검사한다.
+  - 표 형식은 `| 열 | full | short | 기본 표시 |` 4열 단일 규칙으로 확정한다(`열`은 `short`, `기본 표시`는 `DEFAULT_HIDDEN_COLS` 9개 열이면 `숨김`, 그 외 `표시`로 코드에서 직접 산출해 특례 표기 제거). `<!-- BEGIN GENERATED: table-columns -->` / `<!-- END GENERATED: table-columns -->` 마커 사이만 `scripts/sync_terminology_tables.py --write`가 갱신하며, 기존 파일의 줄바꿈(`LF`/`CRLF`)을 `newline=""`로 감지해 그대로 보존하고 표 패딩 금지를 유지한다.
+  - `tests/tools/test_terminology_sync.py`는 메모리에서 생성한 표 문자열과 체크인된 마커 구간이 일치하는지 읽기 전용으로 비교한다.
+- **추가 코드 계약 용어 대조**:
+  - `common.md` 7.1절(`QualityZone` 화질 등급 3종), 7.2절(`_SMART_ACTION_META` 권장 처리/판정 사유 17종: 내부 판정 키 집합 일치, `권장 처리`는 `action_label` 접두 일치로 괄호 부기 허용, `판정 사유`는 `/` 분리 항목에 `reason_label` 포함 검사), `encode.md` 2절(`src/core/encode/encode_state.py` `EncodeState` / `src/core/encode/encode_batch_book.py` 상태 표기/툴팁)과 3절(`src/service/encode/encode_reasons.py` 사유), `docs/terminology/README.md` 5절 기준 정의 표와 8절 코드 식별자 표의 심볼 실존 여부를 검사한다.
+
+#### 2) 노출 문구 및 용어집/UI 폐기어 회귀 검사 (`2-2`)
+
+- **공용 레지스트리(`docs/terminology/retired_terms.json`)**: `test_metadata_sync.py`(`deprecated`, `plan_terms`, `화질 비교`), `test_glossary_view.py`(`_RETIRED_LABELS`), `test_help_concepts_page.py`, `test_glossary_data.py`, `test_help_sync_text.py`(`_FORBIDDEN_CHARS`) 5곳에 중복 하드코딩된 폐기어, 금지 비ASCII 문자 코드포인트, 적용 범위(`scopes`: `user_docs`, `operating_docs`, `help_html`, `gui_strings`, `terminology_body`), 승인 문맥(`allow_contexts`: `단축키`, `제외된 과화질`, `탐색기`, `선택 폴더 탐색`, `KEYFRAME_FIX`)을 단일 JSON으로 통합한다. `docs/terminology/README.md` 5~7절의 `test_metadata_sync.py` 수동 참조 문구도 `retired_terms.json` 기준으로 갱신한다(검토 담당).
+- 기존 `test_help_concepts_page.py`, `test_glossary_data.py`, `test_glossary_view.py`를 기준선으로 삼고, F1 도움말 4개 렌더링 함수(`build_guide_html`, `build_concepts_html`, `build_syntax_shortcuts_html`, `build_glossary_html`)의 `_strip_tags` 출력 전체에 `retired_terms.json` 기반 화면별 금지어 검사를 적용한다. `GLOSSARY_TERMS`의 중복 `term` 및 빈 설명 금지도 함께 확인한다.
+- `glossary_data.py`의 `keywords` 검색 별칭(`프레임레이트`, `소요`, `단축`, `재귀 탐색`)은 `filter_glossary_terms` 검색을 통과하되 `build_glossary_html` 가시 본문에는 나오지 않음을 검증한다.
+- 승인된 문맥(`단축키`, `제외된 과화질` 카드의 `단축`, `탐색기`, `선택 폴더 탐색`, `KEYFRAME_FIX` 목적 문맥 `키프레임 교정`)을 통과 사례로 두고, 도움말 밖 `src/core/messages.py`와 `src/gui/` 사용자 노출 문자열 및 `docs/terminology/` 본문(`쓰지 않음` 열 제외)에서 `retired_terms.json`의 명확한 복합 금지어 재유입을 검출한다.
+
+### 4.4 메타 문서, 아키텍처, 훅, 리뷰 기록, 전역 문자와 계획 색인 (`3-1`~`3-2`)
+
+#### 1) 메타 문서, 아키텍처, 훅, IDE, 리뷰 기록, 전역 금지 문자 (`3-1`)
+
+- **메타 문서 매니페스트(`scripts/meta_docs.json`)**: `test_metadata_sync.py`(`_DOC_FILES`, `_TERMINOLOGY_FILES`, `_REFERENCE_DOC_FILES`, `_DECISION_GUARD_DOC_FILES`, `_INDEX_PATH`), `check_meta_reminders.py`(`DOC_BUDGETS`, `REVIEW_LOG_REL_PATH`, `INDEX_REL_PATH`), `test_architecture.py`(`ARCHITECTURE.md`) 3곳의 문서 경로, 문서 크기 기준(KB, 예산 비대상 문서는 `null`), `AGENTS.md` 0.1절 문서 지도 포함 여부(`in_doc_map`), 역할 태그를 단일 JSON으로 통합한다.
+- **저장소 위생/훅 금지 경로 규칙(`scripts/hygiene_rules.json`)**: `scripts/verify_hygiene.py`(`FORBIDDEN_*`)와 `scripts/hooks/command_guard.py`(`FORBIDDEN_ADD_PATTERNS`)의 중복 금지 경로 목록을 단일 JSON으로 통합한다(`command_guard.py`는 외부 에이전트 전역 훅에서도 호출되므로 `sys.path` 의존 없이 `Path(__file__).resolve().parents[1] / "hygiene_rules.json"` 상대 경로로 읽음). `.git` 존재 환경에서는 `hygiene_rules.json`의 금지 파일/디렉터리 대표 샘플 경로들이 `.gitignore`에서 `git check-ignore`로 모두 무시되는지 교차 검증한다.
+- **`AGENTS.md` 0.1절 문서 지도 및 상시 문서 저장소 경로**: `AGENTS.md` 0.1절 문서 지도 목록과 `meta_docs.json`의 `in_doc_map` 대상이 양방향 일치하는지 검사한다. 또한 상시 문서(`README.md`, `ARCHITECTURE.md`, `AGENTS.md`, `REVIEW.md`, `CLAUDE.md`, `docs/USER_GUIDE.md`, `docs/QA_CHECKLIST.md`, `docs/terminology/*.md`; 미래 예정 경로를 적는 `TODO.md` 제외)의 백틱 `docs/`, `.agents/`, `.claude/` 경로도 실존 여부를 검사한다(규칙 인용 1곳 예외는 좁게 유지).
+- **`pyproject.toml`과 `.vscode/settings.json` 전체 동기화**: `pyproject.toml`의 `requires-python`, Ruff `target-version`, BasedPyright `pythonVersion` 3자 버전 일치와, `.vscode/settings.json`의 `exclude` 및 `diagnosticSeverityOverrides` 공통 규칙 전체(테스트 편의 예외인 `reportPrivateUsage`만 명시 허용) 일치를 검증한다.
+- `docs/USER_GUIDE.md` 7.1절에서 `코어 설정 (\d+)개`와 합계(`(\d+)개 항목`) 및 5개 범주 중 항목 수가 적힌 4개 범주(`일반`, `해상도 및 분석`, `판별 기준`, `인코딩`) 항목 수 합이 `CORE_SETTING_COUNT`(+2)와 일치하는지 추출 검사한다(다른 절 숫자의 우연 일치 차단). `USER_GUIDE.md` 2.3절 열 프리셋 5종 목록과 순서도 `src/gui/table/column_presets.py`와 대조한다.
+- `ARCHITECTURE.md` 3절 표(`패키지 | 책임 | 대표 진입점 | 의존 방향`)의 `대표 진입점` 열 짧은 `.py`(기준선 140종)를 해당 행 `패키지` 경로와 결합해 `src/<패키지>/<파일>.py` 실존 여부를 검사한다(본문 114줄 `test_architecture.py` 오탐 차단). 5.2절 SQLite 18개 테이블 이름은 `src/service/` 6개 스키마/저장소 모듈의 `*_TABLE*` 상수 집합과 양방향 대조하고, 3.2절 단축키 수가 `len(SHORTCUT_SPECS)`와 일치하는지, 6절 스킬 목록 행의 스킬 집합이 `.agents/skills/`와 양방향 일치하는지 검사한다.
+- `REVIEW.md`와 `.agents/skills/*/SKILL.md`의 실제 상대 링크를 검사한다(`REVIEW.md`를 `_REFERENCE_DOC_FILES` 또는 전용 링크 검사에 편입).
+- `test_done_plan_folder_absent_and_unreferenced`에서 불필요한 `REVIEW.md` 예외를 제거하고, `AGENTS.md`는 규칙 인용 문맥 1곳만 좁게 허용하며, `docs/plans/*.md`와 `.agents/skills/*/SKILL.md`를 스캔 대상에 포함한다.
+- `CLAUDE.md`의 `@AGENTS.md` 대상 파일, `PreToolUse(Bash|PowerShell)`, `scripts/hooks/command_guard.py`가 `.claude/settings.json`과 일치하는지 검증하고, `.claude/settings.json`의 `pre-bash` 인자가 `command_guard.py`의 실제 지원 모드(`pre-bash`, `pre-agy`, `check_cline_payload` 공용)인지 함께 확인한다. `scripts/hooks/pre-commit`의 `--threads` 값과 `scripts/check_runner.py` `PYRIGHT_THREADS` 일치 및 분리된 동기화 테스트 모듈(`test_metadata_sync`, `test_policy_sync`, `test_terminology_sync`, `test_plan_index_sync`) 전체 호출을 함께 확인한다.
+- `docs/plans/REVIEW_LOG.md`의 `완료 구간` 기록이 보존 규칙(기준선 1건 + 최근 15건 = 16건 이하)과 해시 형식을 지키는지 검사하고, `.git` 이력 환경에서는 각 해시의 커밋 실존, 항목별 `start <= end`, 연속 항목 간 `prev_end <= next_start` 조상 단조성(`git merge-base --is-ancestor`, 9줄처럼 본문 내 재감사 범위가 함께 적힌 기존 기록 호환)을 확인한다.
+- `AGENTS.md` 4절 금지 비ASCII 문자(가운뎃점, 화살표, 역화살표, 겹화살표, 절 기호, 줄표, 반각 줄표, 꺾쇠)를 `docs/terminology/retired_terms.json`에서 읽어 모든 `.md` 문서(승인 배지 특수 기호 제외)와 `src/**/*.py`에 들어오지 않도록 전역 회귀 검사를 추가한다.
+
+#### 2) 계획 색인과 보존 커밋 복원 (`3-2`)
+
+- `scripts/check_meta_reminders.py`의 `parse_plan_scopes`가 이미 처리하는 헤더, 열 수, 계획 링크, 활성 표 중복, `scope.json` 구조 검증 위에 다음을 보강한다(`tests/tools/test_plan_index_sync.py` 및 `test_check_meta_reminders.py`).
+  - 활성 표 상태 허용값(`idea`, `deciding`, `ready`, `running`, `hold`), `hold` 시 `대기 사유 != "-"`, 모든 활성 `PLAN.md` `한눈에 보기`에 `**결정 대기**` 줄 존재 여부(`deciding` 상태일 때는 `없음`으로 시작 금지, `ready`/`running`은 후속 단계 보류 결정 기재 허용), `PLAN.md` 단계표(헤더에서 `상태` 열 인덱스를 동적으로 찾고 선택적 백틱을 제거)의 상태 값이 허용값(`미착수`, `진행`, `병합`, `보류`)만 쓰는지 확인한다.
+  - `## 완료` 표 파싱: 완료 표 내부 계획명 중복 및 활성-완료 간 중복 금지, `완료일`(`YYYY-MM-DD`)과 `보존 기준 커밋`(`[0-9a-f]{7,40}`) 형식 검사.
+  - `선행 계획` 셀 파싱(`-` 제외, 쉼표 분리): 활성 또는 완료 표에 실존하는 계획명인지, 자기 참조나 순환 참조가 없는지, 미완료 선행 계획이 남아 있을 때 `ready`/`running` 상태가 아닌지 확인한다.
+- **보존 기준 커밋 복원과 스테이징 환경 분리**:
+  - `(_REPO_ROOT / ".git").exists()`로 Git 이력 접근 환경을 판별한다(공유 `pre-commit` 훅은 `.git/precommit-stage`에서 실행되며 `GIT_DIR` 환경변수를 상속하므로 단순 `git rev-parse` 대신 `.git` 존재 여부와 `GIT_DIR` 영향 배제로 스테이징 사본을 정확히 구분).
+  - 이력 환경에서는 보존 기준 커밋을 커밋 객체로 해석한 뒤 `git ls-tree -r --name-only <해시> -- docs/plans` 결과에서 해당 계획의 원문(`/<이름>/plan.md`, `/<이름>/PLAN.md`, `1b013e2` 시점 구 완료 하위 폴더 포함)을 찾아 읽는다(`scope.json`은 `c9ad259` 이후 완료 계획에만 필수 요구). `tests/tools/test_plan_index_sync.py`에 이 로직을 두고 `"docs/plans/"` + `"done/"` 직접 리터럴을 쓰지 않아 `scripts/` 폐지 경로 검사와 충돌하지 않게 한다.
+  - `.git` 없는 스테이징 사본에서는 해시 형식과 표 구조 검사만 수행하고, 이력 환경에서 커밋 해석이나 원문 읽기에 실패하면 검증 실패로 보고한다. 격리된 임시 Git 저장소 단위 테스트로 두 환경과 실패 분기를 검증한다.
+
+### 4.5 구조화 원본(JSON 기준 정의)과 제외 경계
+
+| 대상 | 이번 계획의 처리 | 제외 사유 / 후속 조건 |
 |---|---|---|
-| `calibration.md` 상수 실측 근거 요약 | `src/core/quality_target.py`의 `BASELINE_CQ_DEFAULT`, `BASELINE_CQ_MIN`, `BASELINE_CQ_MAX` | 해당 행의 현행 기본값과 범위 |
-| `calibration.md` 미세 축소 가드, `evaluation.md` 축소 후보 선택 절 | `src/core/resolution_tiers.py`의 `MIN_DOWNSCALE_AREA_RATIO` | 지정한 현행 값의 분수와 퍼센트 |
-| `calibration.md` 사전 걸러내기, 곡선 측정과 BD-Rate 계산 절 | `scripts/policy_bdrate.py`의 `MIN_POINTS`, `MIN_OVERLAP_RATIO`, `TRAPEZOIDS` | 최소 점, 겹침 비율, 적분 구간 수 |
+| 정책 <-> 코드 바인딩(`docs/policy/contracts.json`) | `1-1` 도입: 문서 절/행과 코드 심볼의 연결만 선언(값 복제 금지), `test_metadata_sync`와 `check_meta_reminders` 공용 | 기준 값 자체는 `src/` 파이썬 코드에 유지 |
+| 폐기어/금지 문자/승인 문맥(`docs/terminology/retired_terms.json`) | `2-2` 도입: 5곳 중복 목록 통합, `test_metadata_sync`/`tests/gui/help/`/UI 검사 공용 | 용어 본문 전체의 JSON 생성은 서술 편집성 저하로 제외 |
+| 메타 문서 매니페스트(`scripts/meta_docs.json`) | `3-1` 도입: 경로, 크기 기준, `in_doc_map`, 역할 태그 통합, `3-3` 단일 전환 지점 | 문서 본문 서술은 Markdown 유지 |
+| 위생/훅 금지 경로(`scripts/hygiene_rules.json`) | `3-1` 도입: `verify_hygiene.py`와 `command_guard.py` 공용(`sys.path` 무의존 상대 경로 로드) + `.gitignore` `git check-ignore` 교차 검증 | `.gitignore` 파일 생성 자체는 Git 고유 문법이라 제외 |
+| 제품 코드 상수, 규격, 인코더, 설정 스키마 | 도입 제외(`src/` 파이썬 코드가 영구 기준 정의) | `Fraction`/`Enum`/`dataclass`/`basedpyright strict` 정적 타입 보호 |
+| 제품 코드 UI 문자열, 열, 상태, 사유, 용어 사전 | 도입 제외(`common.md` 6.1절만 코드 -> 문서 생성) | `TODO.md` 5절 다국어(i18n) 카탈로그 착수 시 `locales/*.json` 검토 |
+| 계획 색인(`INDEX.md`) 편집 원본 JSON 생성 | 도입 제외(`scope.json` 분리 + `3-2` 구조 검사 유지) | 활성 계획 수가 소수여서 생성 파이프라인 대비 편집 마찰이 큼 |
 
-- 현행 셀과 현재 규칙 문장만 비교한다. 실측 표본값, 측정일, 과거 값, 기각 대안 수치는 검증 대상에서 제외한다. 백틱과 단위를 정규화하고 누락, 중복, 해석 불가, 값 불일치를 각각 드러낸다.
-- `기준 코드` 행의 디렉터리와 괄호 속 짧은 파일명을 결합해 정확한 파일을 검사한다. 파일 뒤 명시된 심볼은 그 파일의 선언을 AST로 확인한다. 실제 코드라면 모듈의 명시적 재수출이나 클래스 멤버 등 필요한 형식만 지원한다.
-- 정책 문서의 명시적인 로컬 Markdown `#` 절 링크는 대상 파일과 앵커를 함께 확인한다. 헤딩의 공백, 한글과 중복 제목을 다루는 작은 고정 예제로 지원 형태를 검증한다. 외부 링크는 로컬 검사 대상에서 제외한다.
+- 명시적 재생성(`sync_terminology_tables.py --write`)과 읽기 전용 불일치 검사를 분리하고, 생성 결과와 JSON 원본은 Git에 함께 남긴다.
 
-### 4.3 용어 표와 노출 문구
+### 4.6 루트 문서 편입, 파일명 소문자화와 대소문자 정확 검사 (`3-3`)
 
-- `docs/terminology/README.md`의 도메인 색인 표에 있는 링크와 README 자신을 제외한 직접 하위 용어 문서를 양방향 비교한다. 다른 절의 링크가 빠진 색인 행을 대신하지 못하게 한다.
-- `common.md` 6.1절의 열 명세 표만 `COLUMN_LABELS`에서 생성한다. 열 순서는 실제 메인 표의 `COL_DEFS`를 기준으로 삼고 두 코드 정의의 열 ID 누락과 중복을 확인한다. 기존 문서 경로와 절 제목을 유지하고 생성 구간을 표시한다. 생성은 명시적으로 실행하며 메타 테스트는 메모리에서 만든 결과를 체크인된 표와 비교한다. 용어 설명 전체에 대한 품질 판정은 검토 항목으로 둔다.
-- 기존 F1 판정 원리와 용어 사전 테스트를 재사용해 화면에 표시되는 제목, 설명과 값에 한정한 폐기어 회귀 검사를 보강한다. 판정 원리의 `프레임레이트`, `교정`, `무결성 검사`와 용어 사전의 `검은 띠` 등 확인된 범위를 먼저 고정한다. `쓰지 않음` 열 전체를 소스 전역 금지 패턴으로 확대하지 않는다. 검색 전용 별칭이나 승인된 문맥은 별도로 확인한다.
-
-### 4.4 기타 메타 문서와 계획 색인
-
-- `docs/USER_GUIDE.md`의 환경 설정 절에서 코어 설정 키 개수를 추출해 `CORE_SETTING_COUNT`와 비교한다. 다른 항목 수나 다른 절의 우연히 같은 숫자로 통과하지 않게 한다.
-- `REVIEW.md`와 `.agents/skills/` 문서의 실제 상대 링크를 검사한다. 폐지 경로 검사에서는 규칙 설명에 필요한 인용만 좁게 허용하고 계획 이름이나 문서 전체를 제외하는 분기를 제거한다. 선행 마감에서 이미 제거된 예외는 회귀 사례로 확인하고 다시 추가하지 않는다.
-- `CLAUDE.md`의 `@AGENTS.md` 참조 대상을 확인한다. 훅 설명의 `PreToolUse`, `Bash|PowerShell`, 가드 스크립트 및 `pre-bash` 진입점이 `.claude/settings.json`의 유효한 항목과 일치하는지 확인한다. 실제 배치나 외부 에이전트 훅 실행은 요구하지 않는다.
-- `INDEX.md`의 처리 순서와 완료 표를 구분한다. 활성 상태 허용값, 행 중복, 활성 및 완료 간 계획명 중복을 검사한다. 처리 우선순위는 행 위치로 정한다. 선행 이름은 활성 또는 완료 표에서 찾아 완료 여부를 확인한다.
-- 완료 표의 보존 기준 커밋은 Git 객체가 있는 저장소에서 커밋으로 해석하고, 그 커밋 트리에서 해당 계획 원문의 경로를 확인해 읽는다. 현행 디렉터리와 파일명에 의존하는 복원 명령은 커밋 시점의 경로를 사용하도록 동기화한다. Git 메타데이터 없는 스테이징 사본에서는 해시 형식과 표 구조를 확인한다. 이력 접근 환경과 격리된 테스트 저장소에서 복원을 검증하고, 객체나 원문을 읽을 수 없는 사유를 검증 성공과 구별해 보고한다.
-
-### 4.5 구조화 원본과 Markdown 생성 범위
-
-| 대상 | 이번 계획의 처리 | JSON 재검토 조건 |
+| 대상 | 전환 전 | 전환 후 |
 |---|---|---|
-| 용어 표준어와 문맥별 폐기어 | 코드 기준이 있는 열 명세부터 생성하고 용어 본문은 Markdown으로 유지 | 한 도메인의 표준어와 폐기어를 문서 생성과 실제 노출 문구 테스트 양쪽에서 재사용할 때 작은 범위로 검토 |
-| 계획 색인과 적용 범위 | Markdown 색인과 계획별 `scope.json`을 공용 로더로 읽어 상태, 선행, 경로와 완료 기록을 검사 | 순서와 상태까지 구조화할 때 수동 표 동기화가 줄어드는지 별도 검토 |
-| 정책, ARCHITECTURE, README, 사용 가이드 | 이미 코드에 있는 값은 직접 대조한다. 생성 가능성이 있는 표도 기존 검사의 효과를 먼저 확인한다 | 기준 값 자체의 복제본을 만들지 않는다. 비교 대상 절과 코드 심볼의 연결을 여러 곳에서 재사용할 때만 구조화 검토 |
-| AGENTS, REVIEW, CLAUDE, 스킬, 계획 본문, 리뷰 로그, TODO, QA 체크리스트 | 서술, 승인 원문, 실기 항목과 검토 기록은 Markdown 유지. 기존 훅 설정과 스킬 메타데이터를 직접 검증 | 항목별 상태나 리뷰 구간을 여러 도구에서 집계해야 할 때 해당 데이터만 검토 |
+| 루트 일반 메타 문서(3종) | `ARCHITECTURE.md`, `REVIEW.md`, `TODO.md` | `docs/architecture.md`, `docs/review.md`, `docs/todo.md` |
+| `docs/` 직속 문서(2종) | `docs/USER_GUIDE.md`, `docs/QA_CHECKLIST.md` | `docs/user_guide.md`, `docs/qa_checklist.md` |
+| `docs/policy/`, `docs/terminology/` | `README.md` | `docs/policy/readme.md`, `docs/terminology/readme.md` |
+| `docs/plans/` 공통 및 활성 계획 | `INDEX.md`, `REVIEW_LOG.md`, `TEMPLATE.md`, `*/PLAN.md`, `encode-history/EVAL_DEPENDENCIES.md`, `encode-eta-accuracy/MEASUREMENTS.md` | `index.md`, `review_log.md`, `template.md`, `*/plan.md`, `encode-history/eval_dependencies.md`, `encode-eta-accuracy/measurements.md` |
+| 고정 진입점과 유지 이름 | 루트 `README.md`, `AGENTS.md`, `CLAUDE.md`, `.agents/skills/*/SKILL.md`, `.claude/skills/*/SKILL.md`, `scripts/flaky_worker_rules.md`, `docs/plans/*/scope.json` | 현재 이름과 위치 유지 |
 
-- 용어 JSON을 채택하는 후속 작업은 항목 ID, 표준어, 사용처, 설명과 적용 문맥이 있는 폐기어부터 평가한다. 검색 별칭과 전역 금지어를 구분한다. 앱 런타임의 JSON 로딩과 다국어 카탈로그는 별도 범위다.
-- 색인 JSON을 채택하는 후속 작업은 계획 ID, 순서, 상태, 선행 목록과 완료일 및 보존 커밋을 편집 원본에 두고 처리 순서 표와 완료 표를 생성한다. 적용 범위는 계획별 `scope.json`에서 읽고 `PLAN.md` 머리말의 상태 일치 검사를 유지한다.
-- 후속 생성 방식도 명시적 재생성과 읽기 전용 불일치 검사를 분리한다. 생성 결과는 Git에 남기고, 원본과 결과를 한 변경에서 확인한다.
-
-### 4.6 루트 문서 편입과 파일명 소문자화
-
-| 대상 | 전환 범위 |
-|---|---|
-| 루트 일반 메타 문서 | `ARCHITECTURE.md`를 `docs/architecture.md`로, `REVIEW.md`를 `docs/review.md`로, `TODO.md`를 `docs/todo.md`로 이동 |
-| `docs/` 아래 Markdown 파일 | `USER_GUIDE.md`, `QA_CHECKLIST.md`, 정책과 용어 색인의 `README.md`, 계획 색인, 템플릿, 리뷰 기록, 각 계획 본문과 보조 문서의 파일명을 소문자로 변경. 밑줄과 하이픈은 현재 표기 유지 |
-| 고정 진입점과 디렉터리 | 루트 `README.md`, `AGENTS.md`, `CLAUDE.md`, 스킬 원본과 사본의 `SKILL.md`, `docs/plans/`는 현재 이름과 위치 유지 |
-
-- 착수 시 추적 중인 Markdown 파일의 기존 경로와 새 경로를 대조해 충돌 여부를 확인한다. 같은 문서 경로를 쓰는 구현, 브리프 또는 감사가 진행 중이면 병합 뒤 전환한다.
-- 이동, 상대 링크, 문서 지도, 계획별 `scope.json`, 문서 예산 경로, 계획 파일 검색과 링크 파서를 함께 갱신한다. `.agents/skills/`에서 참조를 바꾸고 `scripts/sync_skills.py --write`로 사본을 재생성한다. 저장소 밖 브리지 안내를 동기화하고, 다른 저장소의 기존 보호를 유지하면서 `docs/todo.md`를 워커 편집 금지 경로에 반영한다.
-- Windows에서는 대소문자만 바뀌는 파일을 임시 이름을 거쳐 전환하고 Git에 기록될 철자와 대소문자를 대조한다. 일반 파일 존재 검사로 통과할 수 있는 대소문자 오기 사례를 추가한다. Git 없는 스테이징 사본에서는 실제 디렉터리 항목 이름으로 확인한다.
-- 완료 계획은 보존 커밋에서 확인한 원문 경로를 그대로 사용한다. 기존 완료 계획과 파일명 변경 뒤 완료되는 계획의 복원, 활성 계획 상태와 적용 범위, 문서 예산, 리뷰 기록 읽기를 각각 확인한다.
+- **사전 확인과 역할 분담**: 착수 시 추적 중인 Markdown 파일의 옛 경로와 새 경로 충돌, 진행 중 작업 겹침을 확인하고 대량 이동/개명 범위를 사용자와 합의한다(`AGENTS.md` 7.1절). `docs/**`와 브리지 `forbiddenFiles`/`crlfFiles` 전환은 검토 담당이 직접 처리한다.
+- **스킬 및 검사 파괴 방지**:
+  - `test_agent_skills_references_exist`는 `docs/`를 검색 루트에 포함하지 않으므로, `.agents/skills/*/SKILL.md`(7개: `gui-design`, `perf`, `periodic-review`, `plan-close`, `plan-new`, `setting`, `sync`)에서 이동 대상 단독 백틱(`TODO.md`, `REVIEW.md`, `ARCHITECTURE.md`)을 저장소 기준 상대 경로(`docs/todo.md`, `docs/review.md`, `docs/architecture.md`, `docs/policy/readme.md`, `docs/terminology/readme.md`)로 함께 바꾼 뒤 `scripts/sync_skills.py --write`를 실행한다. `plan-close/SKILL.md`의 `PLAN.md` 보존 커밋 복원 안내도 `plan.md` 및 이전 판 공존으로 맞춘다.
+- **상시 문서, 타 계획, 코드 주석, 도구 동기화 목록**:
+  - 상시 문서 내부 경로: `AGENTS.md` 0.1절 문서 지도(11종) 및 본문 참조, `README.md` 링크/백틱, `docs/qa_checklist.md`(3줄 `TODO.md`), `docs/policy/reason-review.md`(74줄 `TODO.md`), `docs/policy/readme.md`, `docs/plans/review_log.md`(3줄 `REVIEW.md`), `docs/terminology/readme.md`(5~7절).
+  - 타 계획: `docs/plans/module-health-and-extensibility/scope.json`(`"REVIEW.md"` -> `"docs/review.md"`), `docs/plans/metadata-validation/scope.json`(루트 3종 제거), `docs/plans/encode-history/plan.md`, `docs/plans/encode-eta-accuracy/plan.md`, `docs/plans/module-health-and-extensibility/plan.md`, `docs/plans/index.md`, `docs/plans/template.md`, `docs/terminology/plan_policy.md`.
+  - 코드/테스트 주석 및 문자열: `src/core/messages.py`(361줄), `src/core/evaluation/size_estimator.py`(19줄), `tests/core/test_messages.py`(86줄), `tests/tools/test_command_guard.py`(165줄).
+  - 도구 및 메타 테스트: `scripts/meta_docs.json`(단일 경로 전환 지점), `docs/policy/contracts.json`, `scripts/check_meta_reminders.py`, `scripts/sync_terminology_tables.py`, `tests/tools/_doc_helpers.py`, `tests/tools/test_check_meta_reminders.py`, `tests/tools/test_metadata_sync.py`, `tests/tools/test_policy_sync.py`, `tests/tools/test_terminology_sync.py`, `tests/tools/test_plan_index_sync.py`, `tests/tools/test_architecture.py`.
+- **Windows 대소문자 전환과 정확 일치 검사**:
+  - 대소문자만 바뀌는 파일은 `git mv` 임시 이름을 거쳐 전환하고 `git ls-files`의 실제 철자/대소문자를 확인한다.
+  - 공용 헬퍼 `_exists_exact_case(base, rel_path)`(`os.listdir`/`Path.iterdir`로 세그먼트별 실제 파일명 대소문자 대조, `tests/tools/_doc_helpers.py`)를 도입해 로컬 링크, 정책 경로, 스킬 참조, `scope.json` 경로, `.py` 경로 검사에 모두 적용하고, 옛 대소문자 표기 실패 단위 테스트를 추가한다(Git 없는 스테이징 사본도 동일 동작).
+- **저장소 밖 브리지 및 완료 계획 복원**:
+  - 전환 전에 저장소 밖 브리지 `~/.cline-bridge/config.json`의 `forbiddenFiles`에 `docs/todo.md`를 먼저 추가해(`TODO.md` 병행 유지로 타 저장소 호환, 낡은 `POSTHOC_REVIEW.md` 점검) 새 TODO 경로 편집을 차단하고, `crlfFiles`(`TODO.md` -> `docs/todo.md`, 이미 마감 삭제된 `docs/plans/direct-encoding/PLAN.md` 정리)와 전역 안내도 함께 동기화한다.
+  - 기존 완료 계획(`1b013e2`, `c9ad259`)과 전환 후 완료 계획 양쪽 모두 보존 커밋 트리 원문 복원이 통과하는지 확인한다.
 
 ---
 
 ## 5. 범위 밖과 리스크
 
 - 정기 리뷰 담당 범위는 용어의 자연스러움과 문맥별 어휘, 아키텍처 책임 설명과 흐름, `TODO.md` 완료 및 보류 판단, 실측의 대표성과 재측정 필요성, 실제 장치와 앱에서의 실기 확인이다.
-- 프로그램 정책 변경, 설정 기본값 조정, 새 번역 카탈로그와 전역 금지어 수집기는 범위 밖이다.
+- 프로그램 정책 변경, 설정 기본값 조정, 제품 코드 상수/설정/UI 문자열의 런타임 JSON화, `INDEX.md`/용어 본문 전체의 JSON 생성은 범위 밖이다(4.5절).
 
 | 리스크 | 영향 | 대응 |
 |---|---|---|
-| 실측 과거 값과 현행 값을 같은 숫자로 취급 | 의도한 이력까지 실패 | 절과 행의 현행 셀만 비교하고 과거 값이 남아도 통과하는 사례 검증 |
-| 짧은 코드 참조와 앵커 표기 차이 | 정상 참조 오탐 또는 누락 | 실제 문서 형식에 맞춰 선택적으로 검사하고 경로, 심볼, 앵커 각각의 실패 예제 고정 |
-| 폐기어가 검색 별칭 또는 승인된 다른 문맥에 존재 | 정상 검색과 문구 수정 압력 | 렌더링된 노출 영역 중심으로 검사하고 허용 문맥 사례 검증 |
-| 스테이징 사본에 Git 이력이 없음 | 공유 훅이 항상 실패하거나 복원 검증이 사라짐 | 구조 검사와 이력 검사를 분리하고 두 환경의 동작 확인 |
-| JSON과 코드 양쪽에 같은 기준 값을 둠 | 동기화 대상 증가 | 코드 기준 값은 직접 읽고 JSON 후보는 문서와 검사에서 실제로 공유할 데이터로 한정 |
-| Windows에서 예전 대소문자로도 경로를 열 수 있음 | 대소문자를 구분하는 환경에서 링크나 검색 실패 | 추적 경로와 실제 이름을 정확히 대조하고 옛 표기의 링크 실패 사례 검증 |
-| 저장소 밖 브리지에 옛 문서 경로가 남음 | 새 TODO 경로의 편집 차단 누락 또는 검토 문서 탐색 실패 | 전역 안내와 새 보호 경로를 전환 시점에 함께 확인 |
+| 실측 과거 값과 현행 값을 같은 숫자로 취급 | 의도한 이력까지 실패 | 3열(`현행 값과 역할`)과 현행 문장만 비교하고 과거 값이 남아도 통과하는 사례 검증 |
+| 짧은 코드 참조, 클래스 멤버, 앵커 표기 차이 | 정상 참조 오탐 또는 누락 | 도메인 4문서 `- **기준 코드**:`로 한정하고 클래스 멤버 AST, GFM 앵커 예제 고정 |
+| 승인 문맥어(`키프레임 교정`, `단축`, `탐색`)와 검색 별칭 오탐 | 정상 문구 수정 압력 | 렌더링된 노출 영역 중심으로 검사하고 승인 문맥과 검색 별칭 통과 사례 검증 |
+| `pre-commit` 스테이징 사본과 `GIT_DIR` 상속 | 복원 검증 실패 또는 스테이징 오판 | `(_REPO_ROOT / ".git").exists()` 기반 분리, 격리 임시 저장소로 두 환경 검증 |
+| `scripts/` 안의 코드에 구 완료 하위 폴더 문자열 직접 표기 | `test_done_plan_folder_absent_and_unreferenced` 자가 실패 | 보존 커밋 복원 로직을 `tests/tools/`에 두고 동적 `ls-tree` 접미사 매칭 사용 |
+| Windows에서 예전 대소문자로도 `Path.exists()` 통과 | 대소문자 구분 환경에서 링크나 검색 실패 | `_exists_exact_case`로 실제 엔트리 이름 대조 및 옛 대소문자 실패 사례 검증 |
+| `3-3` 중 스킬 단독 백틱 및 타 계획 `scope.json` 누락 | `test_agent_skills_references_exist`, `test_index_applied_scope_paths_exist` 실패 | 4.6절 전수 목록을 같은 변경에서 일괄 전환하고 `sync_skills.py --write` 실행 |
+| `tests/tools/` 분리 뒤 `pre-commit` 게이트 누락 | 새 정책/용어/계획 색인 검사가 커밋 전 실행되지 않음 | 분리된 순수 파이썬 동기화 테스트 모듈을 `scripts/hooks/pre-commit`과 `test_shared_pre_commit_hook_enforces_gates`에 모두 등록 |
+| `scripts/check_meta_reminders.py` 비대화 | 900줄 선제 검토선 초과 및 유지보수 저하 | 공용 JSON 로더/색인 파서를 응집 분리하고 `verify_module_size.py` 기준 준수 |
+| 저장소 밖 브리지에 옛 문서 경로만 남음 | `docs/todo.md` 워커 편집 차단 누락 및 `crlfFiles` 불일치 | 전환 직전 `forbiddenFiles`/`crlfFiles`에 `docs/todo.md` 선반영 및 낡은 항목 정리, 전역 안내 동기화 |
 
 ---
 
@@ -176,38 +254,39 @@
 
 ### 6.1 단계표
 
-| 단계 | 내용 | 상태 | 선행 | 근거 | 모델 |
-|---|---|---|---|---|---|
-| `0-1` | 열 명세 누락과 TODO 검사 주체 정정, 최신 기준선 재확인 | `미착수` | - | 3절, 4.1절 | Sonnet |
-| `1-1` | 정책의 현행 상수 셀과 코드 기준 대조 | `미착수` | `0-1` | 4.2절 | Sonnet |
-| `1-2` | 정책 기준 코드 파일, 심볼, 절 앵커 대조 | `미착수` | `0-1` | 4.2절 | Sonnet |
-| `2-1` | 용어 색인 양방향 대조, 코드 기준 열 명세 생성과 동기화 검사 | `미착수` | `0-1` | 4.3절, 4.5절 | Sonnet |
-| `2-2` | 사용자 노출 렌더링 문구의 폐기어 회귀 검사 | `미착수` | `0-1` | 4.3절 | Sonnet |
-| `3-1` | 가이드 설정 수, REVIEW와 스킬 링크, 폐지 경로 예외, CLAUDE 훅 검사 | `미착수` | `0-1` | 4.4절 | Sonnet |
-| `3-2` | INDEX 상태, 중복, 선행, 보존 커밋 검사 | `미착수` | `0-1` | 4.4절, 5절 | Sonnet |
-| `3-3` | 루트 메타 문서 편입과 Markdown 파일명 소문자화, 경로를 읽는 도구와 보호 설정 전환 | `미착수` | `3-1`, `3-2` 병합 | 4.6절, 7절 | Sonnet |
-| `4-1` | 통합 검증으로 검사 범위와 정기 리뷰 경계 확인 | `미착수` | `1-1`~`3-3` 병합 | 5절, 7절 | Sonnet |
+| 단계 | 내용 | 주체 | 상태 | 선행 | 근거 | 모델 |
+|---|---|---|---|---|---|---|
+| `0-1` | `common.md` 열 명세/`PASS_MANUAL_EXCLUDE` 누락 행과 `encode.md` 설명 줄 폐기어 정정 | 검토 | `미착수` | - | 3절, 4.1절 | Sonnet |
+| `1-1` | `docs/policy/contracts.json` 신설, `test_policy_sync.py` 상수 3열 셀/1:1 계약 표 대조, `check_meta_reminders` 정책 알림 연동 | 워커 | `미착수` | `0-1` | 0절, 4.2절 1항, 4.5절 | Sonnet |
+| `1-2` | `test_policy_sync.py` + `_doc_helpers.py` 도메인 정책 기준 코드 파일/심볼(클래스 멤버 포함), `#` 앵커, `reason-review` 양방향 대조 | 워커 | `미착수` | `1-1` | 0절, 4.2절 2항 | Sonnet |
+| `2-1` | `test_terminology_sync.py` 용어 색인 양방향, 4열 `common.md` 생성 CLI(`sync_terminology_tables.py`) 및 계약 용어 표(17종)/식별자 대조 | 워커 + 검토(`common.md`) | `미착수` | `0-1` | 0절, 4.3절 1항, 4.5절 | Sonnet |
+| `2-2` | `docs/terminology/retired_terms.json` 신설, F1 4탭/비-도움말 UI 폐기어 회귀, 검색 별칭/승인 문맥 통과 검사, 용어집 `README.md` 안내 갱신 | 워커 + 검토(`docs/terminology/README.md`) | `미착수` | `2-1` | 0절, 4.3절 2항, 4.5절 | Sonnet |
+| `3-1` | `scripts/meta_docs.json`/`hygiene_rules.json`, 문서 지도/비-`.py` 경로/`.gitignore`/IDE/`USER_GUIDE`/`ARCHITECTURE`/`REVIEW`/스킬/`CLAUDE`/훅/`pre-commit` 연동/`REVIEW_LOG`/전역 금지 문자 검사 | 워커 | `미착수` | `1-2`, `2-2` | 0절, 4.4절 1항, 4.5절 | Sonnet |
+| `3-2` | `test_plan_index_sync.py` `INDEX` 상태/중복/선행/단계표 동적 파싱, `STAGE_DIR` 분리 및 보존 커밋 3세대 복원 검사, `pre-commit` 등록 | 워커 | `미착수` | `3-1` | 0절, 4.4절 2항 | Sonnet |
+| `3-3` | `meta_docs.json` 기반 루트 문서 편입, 문서 소문자화, `_exists_exact_case`, 상시 문서/스킬/타 계획/주석/브리지(`forbiddenFiles`, `crlfFiles`) 전환 | 검토(+코드/테스트 분리 가능) | `미착수` | `3-1`, `3-2` 병합 | 4.6절, 7절 | Sonnet |
+| `4-1` | 통합 검증으로 검사 범위, `module-health-and-extensibility` 및 정기 리뷰 경계 확인 | 검토 | `미착수` | `1-1`~`3-3` 병합 | 5절, 7절 | Sonnet |
 
-`0-1` 보류 사유는 선행 계획 마감 대기다. 이 계획은 `module-health-and-extensibility`의 필수 선행이 아니며, 기존 계획 간 선행 관계를 바꾸지 않는다.
+이 계획은 `module-health-and-extensibility`의 필수 선행이 아니며, 기존 계획 간 선행 관계를 바꾸지 않는다.
 
 ### 6.2 다음 순서
 
-1. 선행 계획 마감 뒤 현재 문서 형식과 예외를 다시 읽고 기준선을 확인한다.
-2. 문서 불일치를 정정하고, 같은 메타 테스트 파일을 고치는 단계는 앞 단계 변경을 반영해 순차로 통합한다.
-3. `3-1`과 `3-2`가 병합되면 기존 경로에서 검사 통과를 확인한다. 같은 경로를 쓰는 진행 중 작업과 브리지 설정의 전환 시점을 확인한 뒤 `3-3`을 별도 변경으로 진행한다.
-4. 통합 검증에서 양방향 누락, 모호한 참조, 정상 예외 및 Git 없는 스냅샷 사례를 확인한다.
+1. `0-1`에서 남은 용어 문서 불일치 3건을 정정하고 기준선을 고정한다.
+2. `1-1`->`1-2`(정책 축)와 `2-1`->`2-2`(용어 축)는 도메인별 테스트 파일이 분리되어 있어 비중복 병렬 진행이 가능하다.
+3. `3-1`과 `3-2`에서 `meta_docs.json`, `hygiene_rules.json`, 분리된 테스트 모듈의 `pre-commit` 연동, 계획 색인/보존 커밋 검사를 마무리하고 기존 경로에서 전체 검사 통과를 확인한다.
+4. 같은 경로를 쓰는 진행 중 작업과 브리지 `forbiddenFiles`/`crlfFiles` 선반영을 확인한 뒤 `3-3`을 별도 변경으로 진행한다.
+5. `4-1` 통합 검증에서 양방향 누락, 대소문자 불일치, 승인 문맥, Git 없는 스테이징 사본 사례를 확인하고 정기 통합 리뷰 뒤 `plan-close`로 마감한다.
 
 ---
 
 ## 7. 수용 기준
 
-1. `출력 해상도`의 `full`과 `short` 행이 실제 라벨과 같고, TODO에는 실제 검사 주체가 기록된다.
-2. 정책 현행 값만 바꾸거나 코드만 바꾸면 해당 셀 검사가 실패한다. 과거 측정값은 동일성 비교에 섞이지 않는다. 존재하지 않는 축약 파일, 심볼, 절 링크는 각각 실패한다.
-3. 용어 색인 행 삭제와 끊어진 링크 추가는 실패한다. 코드의 열 이름이나 순서가 바뀌고 표를 재생성하지 않은 경우, 생성 구간의 행 누락, 중복과 수동 수정은 읽기 전용 검사에서 실패한다. 금지 문구를 대상으로 삼은 화면에 되살리면 실패하고, 승인된 문맥과 검색 전용 별칭은 통과한다.
-4. 가이드의 설정 수 불일치, 문서나 스킬의 깨진 상대 링크, 실제 폐지 경로 참조 및 Claude 훅 설정 불일치에 대응하는 실패 사례가 있다.
-5. 잘못된 상태, 중복 행, 해석할 수 없는 선행 계획, 원문 복원이 불가능한 보존 커밋을 검출한다. Git 메타데이터 없는 스테이징 사본의 구조 검사도 유지한다.
-6. 편입 문서와 소문자 파일이 정확한 이름으로 기록되고 고정 진입점이 해석된다. 상대 링크, 활성 계획과 색인, 문서 예산과 리뷰 기록, 스킬 원본과 사본이 새 경로에서 일치한다. 브리지는 새 TODO 경로의 워커 편집을 차단한다. 완료 계획 원문은 보존 커밋에서 복원할 수 있다.
-7. 구현 단계별 타깃 테스트, 병합 뒤 저장소 표준 통합 검증, 정기 리뷰를 완료한다. 검증은 임시 자료로 격리하고 정책 값과 앱 동작은 유지한다.
+1. `common.md` 6.1절 `출력 해상도` 행이 `COLUMN_LABELS`와 같고, 7.2절 표에 `PASS_MANUAL_EXCLUDE`(`보존` / `인코딩 제외`) 행이 추가되어 17종이 되며, `encode.md` 7줄에서 `프레임레이트`가 `FPS`로 정정된다.
+2. `docs/policy/contracts.json`에 값 복제 없이 문서-코드 연결이 선언되고, 정책 현행 값이나 1:1 계약 표(`codec_groups`, `RESOLUTION_TIERS`, `exception_rules`, `encoder_specs`, `decide`)를 코드와 어긋나게 바꾸면 `test_policy_sync.py`가 실패하며 과거 실측 근거 수치에는 반응하지 않는다. 존재하지 않는 기준 코드 파일, 심볼(클래스 멤버 포함), `#` 앵커 및 `reason-review.md` 행 불일치는 각각 실패한다.
+3. 용어 색인 누락, `COLUMN_LABELS`/`COL_DEFS`/`DEFAULT_COL_ORDER`/`DEFAULT_HIDDEN_COLS` 불일치, 4열 생성 구간 수동 편집은 읽기 전용 검사(`test_terminology_sync.py`)에서 실패하고 `sync_terminology_tables.py --write`가 줄바꿈을 보존하며 멱등 재생성한다. `docs/terminology/retired_terms.json`이 5곳의 중복 금지어/금지 문자 목록을 통합하고, `QualityZone`/`SmartAction`(17종)/`EncodeState`/`encode_reasons`/8절 식별자 불일치 및 대상 화면/UI 폐기어 재유입은 실패하며 승인 문맥과 검색 전용 별칭은 통과한다.
+4. `scripts/meta_docs.json`과 `scripts/hygiene_rules.json`이 메타 문서 경로/크기 기준/문서 지도 및 위생/훅 금지 경로의 단일 기준 정의로 동작한다. `AGENTS.md` 0.1절 문서 지도, 상시 문서의 비-`.py` 저장소 경로, `.gitignore` `git check-ignore`, `pyproject.toml`/`.vscode/settings.json` 공통 규칙과 Python 버전 3자 일치, `USER_GUIDE.md` 설정 수/프리셋, `ARCHITECTURE.md` 3절 표 짧은 `.py`(140종)/SQLite 18테이블/단축키 수/6절 스킬 목록, `REVIEW.md`/스킬 링크, `CLAUDE.md`/`.claude/settings.json`/`command_guard.py`, `PYRIGHT_THREADS`, `pre-commit` 분리 모듈 전체 호출, `REVIEW_LOG.md` 16건 상한 및 조상 단조성, 전역 비ASCII 금지 문자 위반에 대응하는 실패 사례가 있다.
+5. 잘못된 활성/단계표 상태(동적 열 위치 및 무백틱 상태 지원), 중복 행, `deciding` 시 `결정 대기` 누락, 순환/미완료 선행 모순, 원문 복원이 불가능한 보존 커밋을 `test_plan_index_sync.py`가 검출한다. `.git` 없는 스테이징 사본에서는 구조 검사만 유지한다.
+6. 편입 문서와 소문자 파일이 대소문자까지 정확히 기록되고 고정 진입점이 해석된다. `AGENTS.md` 0.1절 문서 지도, 상대 링크, 스킬 원본과 사본, 타 계획 `scope.json`과 주석 참조, 문서 크기 기준과 리뷰 기록이 새 경로에서 일치하고 `_exists_exact_case`가 옛 대소문자를 실패시킨다. 브리지 `forbiddenFiles`/`crlfFiles`가 `docs/todo.md`를 반영하고, 3세대 완료 계획 원문 모두 보존 커밋에서 복원된다.
+7. 구현 단계별 타깃 테스트, 병합 뒤 `check.ps1` 통합 검증(모듈 크기 상한 포함), 정기 통합 리뷰를 완료한다. 검증은 임시 자료로 격리하고 정책 값과 앱 동작은 유지한다.
 
 ---
 
@@ -224,3 +303,6 @@
 | 1판 | 2026-12-15 | 기준 커밋 `add472b`에서 확인한 문서 불일치와 검사 보강 범위를 등록 |
 | 2판 | 2026-12-15 | 코드 기준 열 명세 생성과 용어 및 계획 색인 JSON의 재검토 조건을 추가 |
 | 3판 | 2026-12-15 | 문서 편입과 파일명 소문자화 단계, 고정 진입점 예외, 기존 완료 계획 복원 및 경로 전환 검증을 추가 |
+| 4판 | 2026-12-15 | 기준 커밋 `5a5a685` 반영, 기해소 항목 정리, 단계별 경계/파싱 구체화, 전역 금지 문자/정책 표/아키텍처/리뷰 로그 및 `3-3` 연동 범위 보강 |
+| 5판 | 2026-12-15 | 공용 JSON 기준 정의 4종(`contracts.json`, `retired_terms.json`, `meta_docs.json`, `hygiene_rules.json`) 도입과 과설계 제외 경계 반영 |
+| 6판 | 2026-12-15 | 실측 기준 정합성 교정(`PASS_MANUAL_EXCLUDE` 17종, 4열 생성 표, 3절 표 140종/SQLite 18상수, `REVIEW_LOG` 조상 단조성, `ready` 후속 결정 및 무백틱 단계표, 브리지 `crlfFiles`, JSON 역할 경계) 및 `tests/tools/` 분리+`pre-commit` 연동, `AGENTS.md` 문서 지도, 비-`.py` 경로, `.gitignore`, IDE/Python 버전 3자 일치 보강 |

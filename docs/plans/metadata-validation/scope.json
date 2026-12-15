@@ -10,10 +10,11 @@
   ".claude/skills/**",
   ".agents/skills/**",
   "scripts/check_meta_reminders.py",
-  "scripts/sync_skills.py",
-  "tests/tools/test_metadata_sync.py",
-  "tests/tools/test_check_meta_reminders.py",
-  "tests/tools/test_architecture.py",
-  "tests/tools/test_sync_skills.py",
+  "scripts/check_runner.py",
+  "scripts/verify_hygiene.py",
+  "scripts/hooks/pre-commit",
+  "scripts/hooks/command_guard.py",
+  "scripts/sync_*.py",
+  "tests/tools/*.py",
   "tests/gui/help/**"
 ]

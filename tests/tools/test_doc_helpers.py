@@ -21,6 +21,7 @@ from tests.tools._doc_helpers import (
     operator_segments,
     policy_anchor_problems,
     reason_review_row_problems,
+    reference_code_problems,
     reference_line_problems,
     strip_ticks,
     token_present,
@@ -373,6 +374,22 @@ class TestExactCasePaths(unittest.TestCase):
             problems = policy_anchor_problems(root, ["docs/policy/EVALUATION.md"])
             self.assertTrue(problems, "대문자 정책 문서 경로는 실패해야 함")
             self.assertIn("EVALUATION.md", problems[0])
+
+    def test_inline_reference_marker_mention_is_ignored(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "docs" / "policy").mkdir(parents=True)
+            (root / "scripts").mkdir()
+            (root / "scripts" / "tool.py").write_text("def run() -> None:\n    pass\n", encoding="utf-8")
+            (root / "docs" / "policy" / "validation.md").write_text(
+                "- **대상**: 본문에서 `- **기준 코드**:`를 인용만 함\n"
+                "- **기준 코드**: `scripts/tool.py` (`run`)\n",
+                encoding="utf-8",
+            )
+            stats: dict[str, int] = {}
+            problems = reference_code_problems(root, ["docs/policy/validation.md"], stats=stats)
+            self.assertEqual(problems, [])
+            self.assertEqual(stats, {"documents": 1, "lines": 1, "items": 1})
 
 
 if __name__ == "__main__":

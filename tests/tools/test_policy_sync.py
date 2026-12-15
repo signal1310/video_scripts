@@ -142,6 +142,13 @@ _REQUIRED_CONTRACTS: dict[str, set[str]] = {
     "evaluation-resolution-tiers": set(),
     "evaluation-exception-allowlist": {"영상 속성", "함수", "문자열 메서드"},
     "encoding-active-encoders": set(),
+    "validation-constants": {
+        "PYRIGHT_THREADS, SHARD_CORE_DIVISOR",
+        "MAX_TESTS_PER_WORKER, DEFAULT_TIMES, DEFAULT_LOAD",
+        "SOFT_LIMIT, HARD_LIMIT, REVIEW_GROWTH_PERCENT",
+        "FRAGMENT_SOFT_LINE_LIMIT, FRAGMENT_MAX_CALLERS",
+        "REVIEW_COMMIT_THRESHOLD, LONG_LINE_BYTES, REVIEW_LINE_THRESHOLD, REVIEW_GROWTH_LINES",
+    },
 }
 
 
@@ -691,9 +698,9 @@ def _encoder_row_problems(
 
 
 # - 스캔 대상이 비면 대조가 통째로 사라져도 통과하므로 실문서 최소 규모를 함께 고정
-_MIN_REFERENCE_DOCS = 4
-_MIN_REFERENCE_LINES = 37
-_MIN_REFERENCE_ITEMS = 291
+_MIN_REFERENCE_DOCS = 5
+_MIN_REFERENCE_LINES = 44
+_MIN_REFERENCE_ITEMS = 310
 _MIN_ANCHOR_LINKS = 4
 _MIN_REASON_REVIEW_ROWS = 37
 
@@ -872,6 +879,20 @@ class TestContractDetectsMutations(unittest.TestCase):
         self.assertEqual(set(criteria_compare_operators(mutated_aux)["aux_bad_bd"]), {">", ">="})
         mutated_mult = source.replace("criteria.min_tune_coverage * assigned", "criteria.min_tune_coverage + assigned", 1)
         self.assertFalse(criteria_tune_coverage_uses_mult(mutated_mult))
+
+    def test_validation_constant_swap_and_change_fail(self) -> None:
+        self._expect_doc_failure(
+            TestPolicyConstantTables,
+            "test_constant_summary_matches_code",
+            "docs/policy/validation.md",
+            [("`500` / `1000` / `20`", "`1000` / `500` / `20`")],
+        )
+        self._expect_doc_failure(
+            TestPolicyConstantTables,
+            "test_constant_summary_matches_code",
+            "docs/policy/validation.md",
+            [("`25` / `20` / `8`", "`30` / `20` / `8`")],
+        )
 
     def test_empty_contract_list_fails(self) -> None:
         case = TestPolicyContractsStructure("test_required_contracts_and_items_present")

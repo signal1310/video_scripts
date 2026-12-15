@@ -32,34 +32,34 @@
   - 순서 있는 값과 매핑 키별 값 대응, 코덱 집합 양방향 일치, 활성 인코더 인자 순서 토큰, 지정 문장 퍼센트, `decide` 분기별 비교 연산자와 피연산자 AST까지 검증한다.
   - `- **기준 코드**:`는 파일 실존과 모듈 최상위 정의 및 최상위 클래스 직계 멤버 AST를 확인한다. 로컬 `#` 앵커는 GFM 규칙(코드 펜스 제외, 구두점 제거, 중복 접미사)으로 대조한다.
   - [README.md](README.md) 링크 목록과 `docs/policy/*.md` 파일 집합, `reason-review.md` 4개 절과 도메인 문서 `선정 이유 미확인 항목` 표 행 이름은 양방향 일치해야 한다.
-- **기준 코드**: `tests/tools/test_policy_sync.py`, `tests/tools/_doc_helpers.py`, `tests/tools/test_metadata_sync.py`, `docs/policy/contracts.json`
+- **기준 코드**: `tests/tools/test_policy_sync.py` (`TestPolicyContractsStructure`, `TestPolicyConstantTables`), `tests/tools/_doc_helpers.py` (`reference_code_problems`, `policy_anchor_problems`), `tests/tools/test_metadata_sync.py`, `docs/policy/contracts.json`
 
 ### 용어 표 생성과 폐기어 검사
 
 - **용어 색인과 코드 기준 표 생성**: `docs/terminology/README.md`의 `도메인 문서 색인` 표 링크와 `docs/terminology/*.md` 파일 집합은 양방향 일치해야 한다. `common.md`의 `표 열 명세`는 `DEFAULT_COL_ORDER` -> `COL_INDEX_TO_ID` -> `COLUMN_LABELS`/`COL_DEFS`/`DEFAULT_HIDDEN_COLS` 순으로 대조해 열 ID 누락/중복 0건을 확인한 뒤 4열 표를 생성한다.
 - **생성 실행과 보존**: `scripts/sync_terminology_tables.py --write`는 `<!-- BEGIN GENERATED: table-columns -->`와 종료 마커 사이만 교체하고 기존 줄바꿈(`LF`/`CRLF`)과 최소 공백 표 서식을 보존한다. `tests/tools/test_terminology_sync.py`는 메모리 렌더링 결과와 체크인 본문, `QualityZone`, `_SMART_ACTION_META`, `EncodeState`, `encode_reasons` 계약을 읽기 전용으로 대조한다.
 - **폐기어와 승인 문맥**: `tests/tools/_retired_terms.py`가 `retired_terms.json`을 읽어 사용자 문서, 운영 문서, F1 도움말 4개 탭 HTML, 비-도움말 GUI 문자열, 용어집 본문을 검사한다. HTML 문자 참조를 풀어 평문으로 만든 뒤 검색 별칭과 등록된 `phrase`/`line` 승인 문맥만 허용한다.
-- **기준 코드**: `scripts/sync_terminology_tables.py`, `tests/tools/test_terminology_sync.py`, `tests/tools/_retired_terms.py`, `tests/gui/help/test_help_retired_terms.py`, `docs/terminology/retired_terms.json`
+- **기준 코드**: `scripts/sync_terminology_tables.py` (`render_column_table`), `tests/tools/test_terminology_sync.py`, `tests/tools/_retired_terms.py` (`load_retired_terms`), `tests/gui/help/test_help_retired_terms.py`, `docs/terminology/retired_terms.json`
 
 ### 대소문자 정확 경로 검사와 메타 매니페스트
 
 - **대소문자 정확 경로 검사**: Windows의 대소문자 무감각 파일시스템에서 경로 오기를 막기 위해 `_doc_helpers.py`의 `exists_exact_case`로 모든 경로 세그먼트의 실제 엔트리 이름을 대조한다. 정책/상시 문서 링크, 백틱 저장소 경로, 점 경로, 스킬 참조, 계획 `scope.json` 글롭 모두 같은 함수를 사용한다.
 - **스킬 사본 동기화**: `scripts/sync_skills.py`와 `test_metadata_sync.py`가 `.agents/skills` 원본과 `.claude/skills` 사본의 파일 집합 및 줄바꿈 정규화 본문을 읽기 전용으로 비교한다. `--write` 실행 시 사본 트리 전체를 재생성한다.
 - **메타 매니페스트와 IDE/문서 일관성**: `scripts/meta_docs.json`이 [AGENTS.md](../../AGENTS.md) 0.1절 문서 지도와 양방향 일치해야 하며, `docs/architecture.md`의 3절 대표 진입점/18개 SQLite 상수/단축키 수/6절 스킬 목록, `docs/user_guide.md` 설정/단축키, `pyproject.toml`과 `.vscode/settings.json` 공통 규칙/Python 버전, 스캔 대상(`.md`와 `src/**/*.py`, 무시 폴더 제외) 내 금지 비ASCII 문자(`non_ascii_baseline` 기준선 이하)를 검사한다.
-- **기준 코드**: `tests/tools/test_meta_manifest.py`, `tests/tools/_meta_manifest.py`, `tests/tools/test_metadata_sync.py`, `tests/tools/test_doc_helpers.py`, `scripts/sync_skills.py`
+- **기준 코드**: `tests/tools/test_meta_manifest.py`, `tests/tools/_meta_manifest.py` (`load_meta_docs`, `non_ascii_problems`), `tests/tools/test_metadata_sync.py`, `tests/tools/_doc_helpers.py` (`exists_exact_case`), `scripts/sync_skills.py` (`find_differences`)
 
 ## 계획 색인과 보존 커밋 검사
 
 - **색인 구조와 선행 규칙**: `scripts/check_meta_reminders.py`의 `parse_plan_scopes`가 `docs/plans/index.md`의 `처리 순서` 표와 활성 `scope.json`을 읽고, `test_metadata_sync.py`가 머리말 `상태` 일치와 `scope.json` 글롭 실존을 검증하며, `tests/tools/test_plan_index_sync.py`가 `완료` 표, 활성/완료 중복 금지, `hold` 대기 사유 필수, 미완료 선행 계획 시 `ready`/`running` 금지, 순환 참조 금지, `단계표` 상태 열 일치를 검사한다.
 - **환경 분리와 보존 커밋 복원**: `test_plan_index_sync.py`는 `(_REPO_ROOT / ".git").exists()`로 Git 이력 환경과 `.git` 없는 스테이징 사본을 분리하고, 보존 복원용 `git` 호출에서 `GIT_*` 환경변수를 지우고 `safe.directory`를 지정한다. 이력 환경에서는 `보존 기준 커밋`에서 `git ls-tree -r --name-only`로 계획 원문(`plan.md` 및 `c9ad259` 이후 `scope.json`) 복원을 확인하며, `.git` 없는 스테이징 사본에서도 선행/활성 계획 본문과 해시 형식 검사는 유지한다.
-- **기준 코드**: `tests/tools/test_plan_index_sync.py`, `tests/tools/test_metadata_sync.py`, `scripts/check_meta_reminders.py` (`parse_plan_scopes`)
+- **기준 코드**: `tests/tools/test_plan_index_sync.py`, `tests/tools/test_metadata_sync.py` (`_index_plan_scopes`), `scripts/check_meta_reminders.py` (`parse_plan_scopes`)
 
 ## 위생, 커밋 훅과 명령 가드
 
 - **저장소 위생 검사**: `scripts/verify_hygiene.py`는 작업 트리 모드에서 `git ls-files -z`와 `--others --exclude-standard`를 합치고, `--staged` 모드에서 `git diff --cached --name-only -z --diff-filter=ACMR` 목록을 수집한다. `hygiene_rules.json`의 금지 정확 이름, 디렉터리 요소, 접두어, 접미어, 부분 문자열(`.sqlite3`)로 차단하며, 스캔 대상 텍스트 확장자의 본문에서 홈 절대 경로, 임의 드라이브 경로(테스트 폴더 제외), UNC 경로, 사설 IPv4, `ThreadPoolExecutor`/`ProcessPoolExecutor`의 `max_workers` 정수 하드코딩을 탐지한다. 줄에 `hygiene: ignore`가 있으면 해당 줄의 **본문 검사 전체**를 생략하지만 금지 경로 판정은 별도로 적용한다.
 - **스테이징 스냅샷 `pre-commit` 훅**: `scripts/hooks/pre-commit`은 `git checkout-index -a`로 전체 인덱스 사본(`STAGE_DIR`)을 만든 뒤 Ruff(`--no-cache`), BasedPyright(`--threads 4`), `verify_hygiene.py --staged --content-root "$STAGE_DIR"`(스테이징 변경 경로만 스냅샷에서 본문 읽기), 순수 파이썬 동기화 테스트 6종(`test_metadata_sync`, `test_meta_manifest`, `test_policy_sync`, `test_terminology_sync`, `test_plan_index_sync`, `test_doc_helpers`)을 실행한다. 규칙과 본문 모두 스냅샷에서 읽어 작업 트리나 부분 스테이징 혼입을 차단한다.
 - **명령 가드와 규칙 공유**: `scripts/hooks/command_guard.py`는 중첩 셸(`cmd /c`, `pwsh -c`, `bash -c` 등)까지 풀어 훅 우회(`--no-verify`, `core.hooksPath`, `SKIP`), 강제 푸시, 비대상 스테이징(`git add .`/`-A`), `hygiene_rules.json` 금지 파일 직접 스테이징, 강제 워크트리 삭제, 입력 대기 Git, 새 창 실행, `cmd set` 공백 함정, 별도 Ruff `--fix`, 링크 폴더 재귀 삭제, 프로세스 종료 제한(`node.exe` 등)을 차단한다. 대화형 페이저는 `pre-bash`에서 읽기 전용이면 `updatedInput`으로 자동 대체하고, 그 밖과 `pre-agy`/Cline에서는 대체 명령 안내와 함께 차단한다. `command_guard.py`는 `sys.path` 없이 상대 경로로 JSON을 직접 읽는다.
-- **기준 코드**: `scripts/verify_hygiene.py`, `scripts/hooks/pre-commit`, `scripts/hooks/command_guard.py`, `scripts/hygiene_rules.json`, `tests/tools/test_hygiene.py`
+- **기준 코드**: `scripts/verify_hygiene.py` (`collect_target_paths`, `run_hygiene_check`), `scripts/hooks/pre-commit`, `scripts/hooks/command_guard.py` (`check_cline_payload`), `scripts/hygiene_rules.json`, `tests/tools/test_hygiene.py`
 
 ## 통합 검증, 간헐 실패, 구조 검사, 알림과 수동 도구
 
@@ -68,4 +68,16 @@
 - **계층, 모듈 크기와 함수 실행 커버리지**: `tests/tools/test_architecture.py`는 `gui -> service -> core` 3계층 단방향, `core`/`service` PyQt6 격리, 1단계 패키지 깊이, `docs/architecture.md` 패키지 목록 일치를 검사한다(`src/` 직속 `__init__.py` 무재수출은 `AGENTS.md` 1절 규칙). `scripts/verify_module_size.py`는 `src/`와 `scripts/` `.py` 파일을 검사해 소프트 500줄 경고, 하드 1000줄 상한, `frozen` 상한 초과 실패, `exempt` 기록 대비 20% 초과 경고를 내고, `src/` 안에서 0호출자 모듈은 줄 수 무관하게, 1호출자 모듈은 80줄 미만일 때(타 계층 호출자, 진입점, `__init__.py`, `exempt` 제외) 파편 후보로 본다(`--write`는 `frozen` 하향/삭제만 허용). `scripts/verify_test_coverage.py`는 커버리지상 `src/` 함수 본문 1줄 이상 실행(`abstractmethod`/`overload` 스텁 제외)을 검사하며 미실행 함수와 해소된 예외 잔존을 모두 실패로 처리한다(`--write`는 해소/소멸 예외만 제거하고 `baseline_total` 보존).
 - **메타 알림(`check_meta_reminders.py`)**: 항상 종료 코드 0을 반환하며 `docs/plans/review_log.md` 마지막 완료 구간 뒤 `git log <끝 해시>..HEAD -- src` 기준 `src` 변경 커밋 5건, `contracts.json` 연결 모듈 경로 변경(값 변동 무관), 활성 계획 `scope.json` 경로 겹침, 문서 크기 예산/1,500바이트 초과 줄/다중 H1, 변경 모듈 900줄 진입 및 HEAD 대비 +20줄 증가, HEAD 대비 신규 파편/화이트리스트 증가를 한 줄씩 안내한다(조상 단조성은 `test_meta_manifest.py` 담당).
 - **수동 검증 및 진단 도구의 입출력 경계**: `scripts/verify_frame_analysis_synthetic.py`는 실행별 새 임시 폴더에 합성 영상과 SQLite를 만들어 해당 폴더만 정리하고, `scripts/measure_encode.py`와 `scripts/measure_encode_scenarios.py`는 사본을 써서 지정 작업 폴더의 기존 결과를 정리하며 시나리오 도구는 지정 시 실물 표본을 복사할 수 있다. `scripts/measure_compare_playback.py`는 실제 전후 비교 창에서 사본 재생 비용을 재며, `scripts/check_hw_decode_edges.py`와 `scripts/stall_native_dump.py`의 실행 옵션은 각 독스트링에 위임한다.
-- **기준 코드**: `scripts/check.ps1`, `scripts/check_runner.py`, `scripts/flaky_ledger.py`, `scripts/flaky_backlog.py`, `scripts/flaky_repeat.py`, `scripts/verify_module_size.py`, `scripts/verify_test_coverage.py`, `scripts/check_meta_reminders.py`, `tests/tools/test_architecture.py`
+- **기준 코드**: `scripts/check.ps1`, `scripts/check_runner.py` (`working_tree_hash`, `can_record`), `scripts/flaky_ledger.py` (`confirm_passed_tree`, `confirm_retried_tests`), `scripts/flaky_backlog.py` (`needed_workers`, `write_briefs`), `scripts/flaky_repeat.py`, `scripts/verify_module_size.py` (`check_sizes`, `find_fragment_warnings`), `scripts/verify_test_coverage.py` (`check_coverage`, `shrink_exceptions`), `scripts/check_meta_reminders.py` (`collect_budget_findings`), `tests/tools/test_architecture.py`
+
+## 검증 기준 상수 요약
+
+이 표의 `현행 값과 역할` 열은 [contracts.json](contracts.json)을 통해 해당 스크립트 상수와 자동 대조한다.
+
+| 상수 | 코드 위치 | 현행 값과 역할 |
+|---|---|---|
+| `PYRIGHT_THREADS`, `SHARD_CORE_DIVISOR` | `scripts/check_runner.py` | `4` / `2` (`basedpyright` 스레드 수, 논리 코어 샤드 제수) |
+| `MAX_TESTS_PER_WORKER`, `DEFAULT_TIMES`, `DEFAULT_LOAD` | `scripts/flaky_backlog.py` | `25` / `20` / `8` (워커당 최대 테스트 수, 기본 반복 횟수, CPU 부하 수) |
+| `SOFT_LIMIT`, `HARD_LIMIT`, `REVIEW_GROWTH_PERCENT` | `scripts/verify_module_size.py` | `500` / `1000` / `20` (소프트 경고 줄 수, 하드 상한 줄 수, 예외 증가 경고율 `%`) |
+| `FRAGMENT_SOFT_LINE_LIMIT`, `FRAGMENT_MAX_CALLERS` | `scripts/verify_module_size.py` | `80` / `1` (단일 호출자 파편 기준 줄 수 미만, 파편 기준 최대 호출자 수) |
+| `REVIEW_COMMIT_THRESHOLD`, `LONG_LINE_BYTES`, `REVIEW_LINE_THRESHOLD`, `REVIEW_GROWTH_LINES` | `scripts/check_meta_reminders.py` | `5` / `1500` / `900` / `20` (정기 리뷰 `src` 커밋 주기, 긴 줄 바이트, 900줄 선제 기준, HEAD 대비 증가 줄 수) |

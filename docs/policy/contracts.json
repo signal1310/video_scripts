@@ -209,6 +209,81 @@
       "quality_column": 2,
       "args_column": 3,
       "profile_column": 4
+    },
+    {
+      "id": "validation-constants",
+      "kind": "constant-table",
+      "policy_doc": "docs/policy/validation.md",
+      "section": "검증 기준 상수 요약",
+      "table_headers": ["상수", "코드 위치", "현행 값과 역할"],
+      "key_column": 0,
+      "value_column": 2,
+      "rows": [
+        {
+          "row_key": "PYRIGHT_THREADS, SHARD_CORE_DIVISOR",
+          "checks": [
+            {
+              "format": "ordered",
+              "symbols": [
+                {"module": "scripts.check_runner", "symbol": "PYRIGHT_THREADS"},
+                {"module": "scripts.check_runner", "symbol": "SHARD_CORE_DIVISOR"}
+              ]
+            }
+          ]
+        },
+        {
+          "row_key": "MAX_TESTS_PER_WORKER, DEFAULT_TIMES, DEFAULT_LOAD",
+          "checks": [
+            {
+              "format": "ordered",
+              "symbols": [
+                {"module": "scripts.flaky_backlog", "symbol": "MAX_TESTS_PER_WORKER"},
+                {"module": "scripts.flaky_backlog", "symbol": "DEFAULT_TIMES"},
+                {"module": "scripts.flaky_backlog", "symbol": "DEFAULT_LOAD"}
+              ]
+            }
+          ]
+        },
+        {
+          "row_key": "SOFT_LIMIT, HARD_LIMIT, REVIEW_GROWTH_PERCENT",
+          "checks": [
+            {
+              "format": "ordered",
+              "symbols": [
+                {"module": "scripts.verify_module_size", "symbol": "SOFT_LIMIT"},
+                {"module": "scripts.verify_module_size", "symbol": "HARD_LIMIT"},
+                {"module": "scripts.verify_module_size", "symbol": "REVIEW_GROWTH_PERCENT"}
+              ]
+            }
+          ]
+        },
+        {
+          "row_key": "FRAGMENT_SOFT_LINE_LIMIT, FRAGMENT_MAX_CALLERS",
+          "checks": [
+            {
+              "format": "ordered",
+              "symbols": [
+                {"module": "scripts.verify_module_size", "symbol": "FRAGMENT_SOFT_LINE_LIMIT"},
+                {"module": "scripts.verify_module_size", "symbol": "FRAGMENT_MAX_CALLERS"}
+              ]
+            }
+          ]
+        },
+        {
+          "row_key": "REVIEW_COMMIT_THRESHOLD, LONG_LINE_BYTES, REVIEW_LINE_THRESHOLD, REVIEW_GROWTH_LINES",
+          "checks": [
+            {
+              "format": "ordered",
+              "symbols": [
+                {"module": "scripts.check_meta_reminders", "symbol": "REVIEW_COMMIT_THRESHOLD"},
+                {"module": "scripts.check_meta_reminders", "symbol": "LONG_LINE_BYTES"},
+                {"module": "scripts.check_meta_reminders", "symbol": "REVIEW_LINE_THRESHOLD"},
+                {"module": "scripts.check_meta_reminders", "symbol": "REVIEW_GROWTH_LINES"}
+              ]
+            }
+          ]
+        }
+      ]
     }
   ]
 }

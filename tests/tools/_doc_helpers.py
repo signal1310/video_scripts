@@ -31,6 +31,11 @@ DOMAIN_REFERENCE_DOCS: tuple[str, ...] = (
     "encoding.md",
     "app-data-and-ux.md",
 )
+# - 기준 코드 줄 검사는 reason-review 양방향 짝이 없는 검증 정책 문서까지 포함
+POLICY_REFERENCE_DOCS: tuple[str, ...] = (
+    *DOMAIN_REFERENCE_DOCS,
+    "validation.md",
+)
 # - 도메인 문서별 선정 이유 확인 목록 절과 대조할 reason-review.md 절 제목
 DOMAIN_REASON_SECTIONS: dict[str, str] = {
     "evaluation.md": "1. 판정",
@@ -594,7 +599,7 @@ def reference_code_problems(
     """
     targets = doc_paths
     if targets is None:
-        targets = [f"{POLICY_DIR}/{name}" for name in DOMAIN_REFERENCE_DOCS]
+        targets = [f"{POLICY_DIR}/{name}" for name in POLICY_REFERENCE_DOCS]
     problems: list[str] = []
     for doc_path in targets:
         source = root / doc_path
@@ -603,8 +608,8 @@ def reference_code_problems(
             continue
         if stats is not None:
             stats["documents"] = stats.get("documents", 0) + 1
-        for line_no, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
-            if REFERENCE_MARKER in line:
+        for line_no, line in _iter_unfenced_numbered_lines(source.read_text(encoding="utf-8")):
+            if line.lstrip().startswith(REFERENCE_MARKER):
                 if stats is not None:
                     stats["lines"] = stats.get("lines", 0) + 1
                     stats["items"] = stats.get("items", 0) + len(

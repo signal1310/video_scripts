@@ -1,6 +1,6 @@
 # 프로그램 동작 정책 기준화 및 계획 수명 주기 개편
 
-> **상태 `ready`** | 영구 프로그램 정책 문서(`docs/policy/`) 전수 구축, 계획 입구/출구 스킬(`plan-new`, `plan-close`) 신설, 닫힌 계획 흔적(코드, 도움말, 문서, 1회성 스크립트) 정리와 `docs/plans/done/` 폐지 계획 | 3판 (2026-12-15)
+> **상태 `ready`** | 영구 프로그램 정책 문서(`docs/policy/`) 전수 구축, 계획 입구/출구 스킬(`plan-new`, `plan-close`) 신설, 닫힌 계획 흔적(코드, 도움말, 문서, 1회성 스크립트) 정리와 `docs/plans/done/` 폐지 계획 | 4판 (2026-12-15)
 
 | 항목 | 내용 |
 |---|---|
@@ -128,6 +128,7 @@
   - `.agents/skills/setting/SKILL.md` 13줄이 이전 경로 `src/gui/dialogs/`를 가리킴(실제 경로 `src/gui/settings/`).
   - `scripts/check_meta_reminders.py`는 `AGENTS.md`(20KB), `ARCHITECTURE.md`(30KB), `README.md`(20KB), `docs/terminology/*.md`(30KB)만 크기 예산을 감시하고 `REVIEW.md`, `TODO.md`, `docs/plans/REVIEW_LOG.md`는 누락.
   - `tests/tools/test_metadata_sync.py`의 `_plan_folders()`와 `test_index_status_matches_plan_header`가 `docs/plans/done/` 존재를 전제함.
+  - `TODO.md` 9절의 `next-plan` 스킬 항목은 `plan-new`/`plan-close` 설계와 이름, 범위, 신설 시점이 겹치며 두 문서가 서로를 참조하지 않는다. 같은 절의 `AGENTS.md` 0.1 문서 지도 추가 지시는 이미 반영되어 있음(`AGENTS.md` 0.1절).
 
 ---
 
@@ -178,7 +179,7 @@
 1. **입구(`plan-new` 스킬)**: 새 계획 작성 시 (1) `docs/policy/` 기존 규칙/기각 대안 사전 대조, (2) `TEMPLATE.md` 0~8절 뼈대 작성, (3) `INDEX.md` 순서/선행/적용 범위 등록 및 겹침 확인, (4) 타 계획 선행/역참조와 `TODO.md` 링크 동기화, (5) `verify_hygiene.py`, `test_metadata_sync`, `check_meta_reminders.py` 검증을 표준 절차로 수행한다.
 2. **출구(`plan-close` 스킬)**: 계획의 모든 단계가 병합된 뒤 (1) 완료 조건 확인, (2) 4단계 졸업 분류(동작 규칙 -> `docs/policy/`, 상수 근거/기각 대안 -> `docs/policy/calibration.md`, 용어 -> `docs/terminology/`, 남은 후속/실기 -> `TODO.md`/`docs/QA_CHECKLIST.md`), (3) 코드/테스트/도움말/문서에서 해당 계획의 임시 번호 잔재 0건 확인, (4) 계획 전용 1회성 `scripts/` 정리, (5) `INDEX.md` 완료 표에 `| 계획 | 완료일 | 보존 기준 커밋 | 졸업 요약 |` 1줄 기록 후 `docs/plans/<이름>/` 폴더 삭제를 한 흐름으로 수행한다.
    - **보존 기준 커밋 규칙**: 삭제 커밋 자신의 해시는 커밋 전에 알 수 없고 삭제 후 원문도 없으므로, 완료 표에는 반드시 **폴더 삭제 직전 `HEAD` 커밋 해시**를 적는다(`git show <해시>:docs/plans/<이름>/PLAN.md`로 삭제 직전 최종본 즉시 조회 가능).
-3. **`INDEX.md`와 `TEMPLATE.md` 개정**: `done/` 이동 규칙을 "졸업 체크리스트 통과 후 폴더 삭제"로 교체하고, `TEMPLATE.md`에 완료 졸업 체크리스트를 추가하며 옛 계획(`direct-encoding`, `video-engineering-policy`) 예외 문구를 제거한다.
+3. **`INDEX.md`와 `TEMPLATE.md` 개정**: `done/` 이동 규칙을 "졸업 체크리스트 통과 후 폴더 삭제"로 교체하고, `TEMPLATE.md`에는 졸업 기준 정본(`docs/policy/README.md`의 "계획 졸업 기준")을 가리키는 1줄만 추가해 절차를 복제하지 않으며, 옛 계획(`direct-encoding`, `video-engineering-policy`) 예외 문구를 제거한다.
 
 ### 4.3 코드, 도움말 UI, 상시 문서, `scripts/` 정리 설계
 
@@ -187,7 +188,7 @@
   - **`2-1b` (서비스 + GUI + 도움말 UI 3곳)**: `src/service/`, `src/gui/`, `tests/service/`, `tests/gui/`의 주석 정리와 함께 사용자 노출 도움말 UI 3곳(`help_concepts_cost.py`, `help_concepts_rules.py`의 `결정 33`, `glossary_data.py`의 `결정 18` 검색어)을 `docs/terminology/encode.md` 표준어(`품질값 자동 조정`, `키프레임 교정`)로 정리. `AGENTS.md` 3.1절에 따라 완료 보고에 **도움말 변경 전후 문구 전문**을 기재하고 대응 GUI 도움말 테스트를 갱신한다.
   - 국소적 Why는 주석만으로 자립시키고, 여러 모듈에 걸치는 교차 정책이나 상수 실측 근거만 `docs/policy/<파일>.md` 절 이름을 가리킨다.
 - **상시 문서 정돈**:
-  - `TODO.md`: 완료된 실측 관찰과 기각 실험 메모(`no-sao`, `libsvtav1` q18, 화질 34/38/42, VMAF 스레드 기각 등)를 `docs/policy/calibration.md`로 이관하고 남은 과제 백로그와 보류 사유만 남긴다.
+  - `TODO.md`: 완료된 실측 관찰과 기각 실험 메모(`no-sao`, `libsvtav1` q18, 화질 34/38/42, VMAF 스레드 기각 등)를 `docs/policy/calibration.md`로 이관하고 남은 과제 백로그와 보류 사유만 남긴다. 9절의 `next-plan` 항목은 계획 추가 역할을 `plan-new`로 넘기고 흡수되지 않는 실행 역할(다음 계획 선택, 브리프 작성, 큐 투입, 병합 뒤 상태 갱신)만 후속 과제로 남기며, `done/` 이동을 현행 규칙으로 적은 서술과 이미 반영된 `AGENTS.md` 0.1 지시 문구를 지운다.
   - `docs/QA_CHECKLIST.md`: `6b` 이벤트 종속 제목과 세션 ID(`X2-a`~`X4-c`, `P1`~`P6-B`) 및 `done/` 링크를 제거하고 기능 영역별 상시 실기 회귀 체크리스트로 전환한다.
   - `docs/terminology/`: `encode.md`, `settings_dialogs.md`의 `HISTORY.md` 원본 기록 포인터 5줄을 제거한다(이미 `docs/terminology/` 자체가 기준 정의).
   - `docs/plans/REVIEW_LOG.md`: "마지막 리뷰 기준선 + 최근 15건 유지, 이전 기록은 Git 히스토리 위임" 순환 규칙을 머리말에 명시한다.
@@ -200,24 +201,27 @@
 
 | 시점 / 작업 | 호출 스킬 | 다루는 핵심 범위 |
 |---|---|---|
-| 새 계획 기획, 작성, 순서 재배치 | `plan-new` (신설) | `docs/policy/` 사전 대조, `TEMPLATE.md` 0~8절 작성, `INDEX.md`/후속 계획/`TODO.md` 동기화 |
+| 새 계획 기획, 작성, 순서 재배치(입구) | `plan-new` (신설) | `docs/policy/` 사전 대조, `TEMPLATE.md` 뼈대 작성, `INDEX.md`/후속 계획/`TODO.md` 동기화 |
 | 진행 중 코드, 모듈, 소규모 정책/상수 동기화 | `sync` (갱신) | export, `ARCHITECTURE.md`, `README.md`, `docs/USER_GUIDE.md`, `docs/policy/`, `TODO.md`, IDE 설정 |
 | 설정 키 추가, 변경, 승계 규칙 변경 | `setting` (갱신) | `config.py`, JSONC, `src/gui/settings/`, `docs/policy/app-data-and-ux.md`, 테스트, 문서 키 수 |
 | 커밋 전 작업 트리 diff 감수 | `review` (갱신) | `AGENTS.md` 대조, `docs/policy/` 동기화, 코드/UI의 닫힌 계획 번호 유입 차단 |
 | 병합 5건 누적 또는 단계 종료 통합 리뷰 | `periodic-review` (갱신) | 누적 diff 영역별 검토, `docs/policy/` 및 활성 계획과 코드 불일치, `REVIEW_LOG.md` 순환 유지 |
 | 계획 전체 병합 완료 후 마감 및 삭제 | `plan-close` (신설) | 4단계 정책 졸업, 임시 번호 흔적 전수 청소, 1회성 `scripts/` 정리, `INDEX.md` 완료 전환 후 폴더 삭제 |
+| 계획 단계 선택, 브리프 작성, 큐 투입, 병합 뒤 상태 갱신 | `next-plan` (후속, 보류) | `INDEX.md`의 `ready` 계획 선택, 막힌 이유/결정 대기/시안/모델 등급 점검, `worker-brief`로 브리지 큐 투입, 병합 뒤 `PLAN.md` 단계 상태와 `INDEX.md` 갱신 |
+
+- `plan-new`/`plan-close`는 계획의 입구와 출구만 맡고 단계 실행은 다루지 않는다. `TODO.md` 9절의 `next-plan` 항목은 실행 역할만 남기고 계획 추가 역할은 `plan-new`가 대신한다.
 
 #### 4.4.2 신설 스킬 1: `plan-new` (`.agents/skills/plan-new/SKILL.md`)
 
-- **호출 조건(frontmatter)**: 사용자가 새 계획을 세우거나 `docs/plans/<이름>/PLAN.md`를 신설, 재배치할 때(`"새 계획"`, `"계획서 작성"`, `"계획 추가"`, `"plan-new"`). 단일 커밋으로 끝나는 소폭 버그 수정이나 단순 아이디어 메모에는 쓰지 않는다(계획 폴더 남발 방지).
+- **호출 조건(frontmatter)**: 사용자가 새 계획을 세우거나 `docs/plans/<이름>/PLAN.md`를 신설, 재배치할 때(`"새 계획"`, `"계획서 작성"`, `"계획 추가"`, `"plan-new"`). 단일 커밋으로 끝나는 소폭 버그 수정이나 단순 아이디어 메모에는 쓰지 않는다(계획 폴더 남발 방지). frontmatter는 `name: plan-new`로 두고 디렉터리 이름과 같게 유지한다(`tests.tools.test_metadata_sync` 검사).
 - **사전 입력 확인**: 계획 슬러그(`kebab-case`, 기존 폴더와 비중복), 목표와 비목표, 초기 상태(`idea`/`deciding`/`ready`/`hold`), 선행 계획, 적용 범위 글롭 후보.
 - **실행 절차 (7단계)**:
   1. **기존 정책 및 기각 대안 대조**: `docs/policy/README.md` 색인에서 대상 도메인 문서를 골라 현행 규칙, `AGENTS.md` 5절 불변식, `docs/policy/calibration.md`의 기각 대안과 재검토 조건을 먼저 확인한다. 기존 정책을 바꾸거나 기각 대안을 다시 꺼내는 항목은 계획서 2.2절(결정 대기)에 사유와 함께 명시한다.
   2. **진행 중 계획 및 `TODO.md` 관계 파악**: `docs/plans/INDEX.md` 처리 순서 표와 `TODO.md`를 읽어 선행 관계, 적용 범위 겹침, 타 계획 역참조 필요 대상을 정리한다.
-  3. **`TEMPLATE.md` 0~8절 뼈대 작성**: `docs/plans/<이름>/PLAN.md`를 0~8절 고정 구조로 작성한다. 머리말 상태 값, 뼈대 대응 줄, `한눈에 보기`, `git rev-parse --short HEAD`로 확인한 기준 커밋 해시를 적고, `2.1` 승인 표에는 사용자가 실제로 승인한 결정만 넣으며 미승인 항목은 `2.2`에 분리한다.
-  4. **`INDEX.md` 등록 및 순서 조정**: 처리 순서 표에 행을 넣고, 적용 범위 열의 모든 글롭이 현재 저장소에 존재하는 경로에 매칭되는지 확인한다(아직 만들지 않은 폴더/파일 경로는 직접 적지 않고 상위 존재 경로 예: `docs/**`로 적음).
+  3. **`TEMPLATE.md` 뼈대 작성**: `docs/plans/<이름>/PLAN.md`를 `TEMPLATE.md`에서 복사해 0~8절 고정 구조로 채운다. 머리말 표(위치, 문서 위치, 표기, 개정), `한눈에 보기`(무엇을/왜/지금 어디/다음 한 걸음, 단계 로드맵, 결정 대기), 단계표 필수/선택 열, 60KB 초과 시 분할과 `refs/` 배치까지 `TEMPLATE.md`를 따른다. 기준 커밋 해시는 3절("현재 상태")에 적고, `2.1` 승인 표에는 사용자가 실제로 승인한 결정만 넣으며 미승인 항목은 `2.2`로 분리한다.
+  4. **`INDEX.md` 등록 및 순서 조정**: 처리 순서 표에 `순서`, `계획`, `상태`, `선행 계획`, `적용 범위`, `막힌 이유`, `모델 등급`, `다음 한 걸음` 8열을 모두 채워 행을 넣는다. 상태 값은 `PLAN.md` 머리말과 같게 적고(`tests.tools.test_metadata_sync`의 `test_index_status_matches_plan_header`가 검사), 적용 범위 열의 모든 글롭이 현재 저장소에 존재하는 경로에 매칭되는지 확인한다(아직 만들지 않은 폴더/파일 경로는 직접 적지 않고 상위 존재 경로 예: `docs/**`로 적음).
   5. **연관 계획 및 `TODO.md` 역참조 동기화**: 뒤로 밀리거나 선행 조건이 바뀐 후속 계획의 `위치`, `지금 어디`, `다음 한 걸음`, `6.1` 선행, `부록. 개정 이력`을 갱신하고 `TODO.md` 관련 항목에 링크를 연결한다.
-  6. **서식 및 자동 검증**: 새/수정한 모든 계획 파일의 LF 줄바꿈, 한글 외 ASCII 밖 문자 0건, 최소 공백 표를 확인한 뒤 아래 명령을 실행한다.
+  6. **서식 확인(수동)과 자동 검증**: LF 줄바꿈, 한글 외 ASCII 밖 문자 0건, 최소 공백 표는 자동 검사가 없으므로 직접 확인한다. 이어서 아래 명령을 실행한다.
      - `.venv\Scripts\python.exe scripts\verify_hygiene.py`
      - `cmd /c ".venv\Scripts\python.exe -m unittest -b tests.tools.test_metadata_sync tests.tools.test_check_meta_reminders 2>&1"`
      - `.venv\Scripts\python.exe scripts\check_meta_reminders.py`
@@ -225,11 +229,14 @@
 - **금지 사항(가드레일)**:
   - 기존 계획의 `2.1` 승인 표와 `"승인"` 표기를 임의로 수정하지 않는다.
   - 계획서 작성 턴에서 앱 코드(`src/`, `tests/`)를 수정하거나 구현 워커를 시작하지 않는다.
+  - 계획 단계 선택, 브리프 작성, 브리지 큐 투입은 하지 않는다(후속 `next-plan` 범위).
   - 상시 문서에 전체 파일 수/줄 수 같은 변동 수치를 쓰지 않는다(실측 근거는 계획서 3절 기준 커밋 표기와 함께만 기재).
 
 #### 4.4.3 신설 스킬 2: `plan-close` (`.agents/skills/plan-close/SKILL.md`)
 
-- **호출 조건(frontmatter)**: 계획의 모든 단계가 병합되어 마감하고 정책을 졸업시킬 때(`"계획 마감"`, `"정책 졸업"`, `"계획 완료 정리"`, `"plan-close"`). 사용자가 명시 요청하거나 계획 최종 단계 마감 검토 시에만 실행하며 자동으로 실행하지 않는다.
+졸업 기준과 이관 대상 분류는 `docs/policy/README.md`의 "계획 졸업 기준"을 정본으로 두고, 이 스킬은 실행 절차와 검증만 적는다. 아래 단계는 이 기준 5항을 실행 순서로 풀어 쓴 것이므로, 기준이 바뀌면 `docs/policy/README.md`를 먼저 고치고 이 스킬을 맞춘다.
+
+- **호출 조건(frontmatter)**: 계획의 모든 단계가 병합되어 마감하고 정책을 졸업시킬 때(`"계획 마감"`, `"정책 졸업"`, `"계획 완료 정리"`, `"plan-close"`). 사용자가 명시 요청하거나 계획 최종 단계 마감 검토 시에만 실행하며 자동으로 실행하지 않는다. frontmatter는 `name: plan-close`로 두고 디렉터리 이름과 같게 유지한다(`tests.tools.test_metadata_sync` 검사).
 - **착수 사전 게이트(하나라도 미충족 시 중단하고 사유 보고)**:
   - 대상 계획 `PLAN.md` 6.1절 단계표의 모든 단계가 `병합`(또는 명시적 보류/이관 확정) 상태임.
   - 미해결 감사 지적, 미처리 사람 확인(`add_human_check`), 마감 정기 통합 리뷰(`REVIEW.md` 8절) 누락이 없음.
@@ -245,6 +252,7 @@
   4. **계획 전용 1회성 `scripts/` 정리**: 해당 계획에서 만든 측정/조사 스크립트가 있으면 "상시 재사용 도구"와 "1회성 실험 스크립트"로 분류해 사용자 합의(`AGENTS.md` 7.1절) 뒤 1회성 스크립트와 연결 테스트/문서 참조를 함께 삭제한다(해당 없으면 건너뜀).
   5. **`INDEX.md` 완료 표 전환 및 폴더 삭제**:
      - `INDEX.md` 처리 순서 표에서 해당 계획 행을 제거하고, 완료 표에 `| <계획> | <완료일> | <삭제 직전 HEAD 커밋 해시> | <졸업 문서 요약> |` 1줄을 추가한다(`git show <해시>:docs/plans/<이름>/PLAN.md`로 삭제 직전 원문 복원 가능).
+     - 완료 표 열 구성은 `INDEX.md` 현행 표를 따르고, `3-3` 원자적 전환 뒤에는 `계획`, `완료일`, `보존 기준 커밋`, `졸업 요약` 4열을 쓴다.
      - 다른 활성 계획의 `선행 계획`, `막힌 이유`에 이 계획이 남아 있으면 해제하거나 다음 선행으로 갱신한다.
      - `docs/plans/<이름>/` 폴더를 삭제한다.
   6. **회귀 및 동기화 검증**: `verify_hygiene.py`, `unittest -b tests.tools.test_metadata_sync tests.tools.test_check_meta_reminders`, `check_meta_reminders.py`를 실행한다(코드/스크립트 변경이 있었으면 `check.ps1` 통과 확인).
@@ -263,7 +271,7 @@
 | `.agents/skills/periodic-review/SKILL.md` | `2. 영역별로 읽기`, `3. 보고` | `"계획서 결정과 코드의 불일치"` -> `"docs/policy/ 및 활성 계획서와 코드의 불일치"`로 확대 / `3. 보고`의 `REVIEW_LOG.md` 갱신 줄에 "최근 15건 순환 유지 규칙 준수" 추가 |
 | `.agents/skills/setting/SKILL.md` | `3. GUI`, `4. 문서` | 낡은 경로 `src/gui/dialogs/` -> `src/gui/settings/` 정정 / `4. 문서`에 "설정 동작 정책이나 이전 키 승계/폐기 규칙 변경 시 `docs/policy/app-data-and-ux.md` 동기화" 추가 |
 
-- **스킬 변경 공통 마감 절차**: 위 6개 스킬(`.agents/skills/`)을 작성/수정한 뒤 `python scripts/sync_skills.py --write`로 `.claude/skills/` 사본을 재생성하고, `README.md` 5.1절 스킬 표와 `ARCHITECTURE.md` 6절 스킬 목록을 갱신한 뒤 `tests.tools.test_sync_skills`와 `tests.tools.test_metadata_sync` 통과를 확인한다.
+- **스킬 변경 공통 마감 절차**: 위 6개 스킬(`.agents/skills/`)을 작성/수정한 뒤 frontmatter `name`을 디렉터리 이름과 같게 유지하고 `python scripts/sync_skills.py --write`로 `.claude/skills/` 사본을 재생성하며, `README.md` 5.1절 스킬 표와 `ARCHITECTURE.md` 6절 스킬 목록을 갱신한 뒤 `tests.tools.test_sync_skills`와 `tests.tools.test_metadata_sync` 통과를 확인한다.
 - **선택 연동(`P7`, 저장소 밖)**: 사용자가 동의하면 전역 브리지 스킬(`worker-brief`, `bridge-loop`)에 도메인 정책 변경 시 `docs/policy/` 사전 읽기 지시와 계획 마감 시 `plan-close` 호출 안내를 반영한다.
 
 ### 4.5 메타문서 및 자동 검증 설계 (워커/검토 경계 및 원자적 전환)
@@ -274,7 +282,7 @@
    - `scripts/check_meta_reminders.py`: `POLICY_DIR = "docs/policy"`, `POLICY_BUDGET = 30 * KILOBYTE` 추가, `DOC_BUDGETS`에 `REVIEW.md`(25KB), `TODO.md`(25KB), `docs/plans/REVIEW_LOG.md`(20KB) 추가. `INDEX.md` 완료 표에서 `[계획](done/.../PLAN.md)` 링크가 없는 행이 들어와도 파서가 오류 없이 동작함을 확인하고 `tests/tools/test_check_meta_reminders.py`에 단위 테스트 추가.
    - `tests/tools/test_metadata_sync.py`: `docs/policy/README.md` 색인과 `docs/policy/*.md` 양방향 일치 및 `docs/policy/` 내 유령 경로 검증 추가, `src/`와 상시 문서(`AGENTS.md`, `REVIEW.md`, `README.md`, `ARCHITECTURE.md`, `TODO.md`, `docs/USER_GUIDE.md`, `docs/QA_CHECKLIST.md`, `docs/terminology/`) 내 `결정 <숫자>` 회귀 방지 검사 추가(활성 계획서 본문 제외). 이 단계에서는 `done/`이 아직 남아 있으므로 `done/` 전제 코드는 유지한다.
 2. **`3-2b` (검토 담당 전용 - 메타문서 개편)**:
-   - `AGENTS.md`(0.1 문서 지도, 4절 계획 번호 금지, 7.1 근거 동기화 대상), `REVIEW.md`(1절 정책 편집 주체, 2~3절 옛 예시 정리 및 브리프 `docs/policy/` 참조), `docs/plans/TEMPLATE.md`(완료 졸업 체크리스트 추가, 옛 계획 예외 문구 제거) 개편. (`README.md`/`ARCHITECTURE.md` 문서 지도와 3절 상세 경계 링크는 `3-1`에서 함께 반영.)
+   - `AGENTS.md`(0.1 문서 지도, 4절 계획 번호 금지, 7.1 근거 동기화 대상), `REVIEW.md`(1절 정책 편집 주체, 2~3절 옛 예시 정리 및 브리프 `docs/policy/` 참조), `docs/plans/TEMPLATE.md`(`docs/policy/README.md` 졸업 기준 참조 1줄 추가, 옛 계획 예외 문구 제거) 개편. (`README.md`/`ARCHITECTURE.md` 문서 지도와 3절 상세 경계 링크는 `3-1`에서 함께 반영.)
 3. **`3-3` (원자적 `done/` 폐지 전환)**:
    - `docs/plans/done/` 폴더 삭제(`codebase-cleanup` 포함) + `docs/plans/INDEX.md` 완료 표를 `보존 기준 커밋`(삭제 직전 `HEAD` 커밋 해시) 형식으로 전환 + `tests/tools/test_metadata_sync.py`의 `done/` 전제 해제 및 `docs/plans/done/` 부재/경로 참조 금지 검사 활성화를 **같은 전환 단위**로 묶어 중간 실패 없이 `check.ps1` 통과를 확인한다.
    - 마지막으로 이 계획(`policy-and-lifecycle`) 자체를 `plan-close` 절차로 마감한다.
@@ -316,9 +324,9 @@
 | `1-2` | 5개 도메인 초안 교차 중복 제거 및 `docs/policy/` 5개 파일 1판 작성, 사용자 검토 확정 | 검토 | `병합` | `1-1`, `P5` 확정 | 4.1절, P2 | Opus / Sonnet | 프로그램 전체 동작 정책과 실측 근거의 단일 기준 문서 완성 |
 | `2-1a` | `src/core/`, `tests/core/`, 유지 대상 `scripts/`의 닫힌 계획/결정 번호 흔적 정리 | 워커 | `미착수` | `1-2` | 0절 4항, 4.3절 | Sonnet | 코어 및 유지 스크립트 주석의 도메인 개념화 |
 | `2-1b` | `src/service/`, `src/gui/`(사용자 도움말 UI 3곳 포함, 전후 문구 전문 보고), `tests/service/`, `tests/gui/`의 닫힌 계획/결정 번호 흔적 정리 | 워커 | `미착수` | `1-2` | 0절 4항, 4.3절 | Sonnet | 도움말 UI 내부 번호 제거 및 서비스/GUI 주석 개념화 |
-| `2-2` | 상시 문서 정리(`TODO.md` 슬림화, `docs/QA_CHECKLIST.md` 상시화, `docs/terminology/` 포인터 제거, `REVIEW_LOG.md` 순환 규칙, 활성 계획서 `done/` 참조 정리) | 검토 | `미착수` | `1-2` | 4.3절, P4 | Sonnet | 상시 문서에서 닫힌 계획 의존 제거 |
+| `2-2` | 상시 문서 정리(`TODO.md` 슬림화와 9절 `next-plan` 대체, `docs/QA_CHECKLIST.md` 상시화, `docs/terminology/` 포인터 제거, `REVIEW_LOG.md` 순환 규칙, 활성 계획서 `done/` 참조 정리) | 검토 | `미착수` | `1-2` | 4.3절, P4 | Sonnet | 상시 문서에서 닫힌 계획 의존과 스킬 서술 중복 제거 |
 | `2-3` | `scripts/` 1회성 옛 계획 실험 스크립트 분류 표 작성(`P6` 합의) 및 합의 항목과 대응 테스트/참조 정리 | 검토 + 워커 | `미착수` | `1-2`, `P6` 확정 | 0절 5항, 4.3절, P6 | Sonnet | `scripts/`에 상시 도구만 유지 |
-| `3-1` | 스킬 구축 및 현행화(`plan-new`, `plan-close` 신설, `sync`/`review`/`periodic-review`/`setting` 갱신, `sync_skills.py --write`, `README.md`/`ARCHITECTURE.md` 동기화, 선택 `P7`) | 검토 | `미착수` | `2-2` | 4.2절, 4.4절, P4, P7 | Sonnet | 계획 입구/출구 스킬과 현행 경로 정착 |
+| `3-1` | 스킬 구축 및 현행화(`plan-new`, `plan-close` 신설, `sync`/`review`/`periodic-review`/`setting` 갱신, 역할 경계는 4.4.1, `TODO.md` 9절 `next-plan`은 실행 역할만 유지, `sync_skills.py --write`, `README.md`/`ARCHITECTURE.md` 동기화, 선택 `P7`) | 검토 | `미착수` | `2-2` | 4.2절, 4.4절, P4, P7 | Sonnet | 계획 입구/출구 스킬 정착과 단계 실행 역할 분리 |
 | `3-2a` | 자동 검사 1차 코드 확장(`check_meta_reminders.py` 예산/무링크 완료 표 호환, `test_check_meta_reminders.py`, `test_metadata_sync.py`의 `docs/policy/` 동기화/유령 경로/`결정 N` 회귀 검사) | 워커 | `미착수` | `2-1a`, `2-1b`, `2-2`, `2-3`, `3-1` | 4.5절 1항, P4 | Sonnet | 정책 문서 비대화 및 `결정 N` 재유입 자동 차단 |
 | `3-2b` | 메타문서 개편(`AGENTS.md`, `REVIEW.md`, `TEMPLATE.md`) | 검토 | `미착수` | `3-2a` | 4.2절, 4.5절 2항, P3, P4 | Sonnet | 전역 규칙과 계획서 뼈대에 새 정책/졸업 체계 반영 |
 | `3-3` | 원자적 `done/` 폐지 전환(`docs/plans/done/` 삭제(`P8` 반영) + `INDEX.md` 완료 표 보존 기준 커밋 전환 + `test_metadata_sync.py` `done/` 해제/부재 검사 활성화) 및 `check.ps1` 통과 후 이 계획을 `plan-close`로 마감 | 검토 + 워커 | `미착수` | `3-2b` | 4.2절, 4.5절 3항, P3, P8 | Sonnet | `done/` 폴더 완전 폐지 및 새 수명 주기 첫 실전 검증 |
@@ -341,6 +349,7 @@
 4. `.agents/skills/`와 `.claude/skills/`에 `plan-new`, `plan-close`가 추가되고 `sync`, `review`, `periodic-review`, `setting`이 갱신되어 `scripts/sync_skills.py` 검사에서 불일치 0건이다.
 5. `scripts/check_meta_reminders.py`가 `docs/policy/*.md`, `REVIEW.md`, `TODO.md`, `docs/plans/REVIEW_LOG.md` 예산을 감시하고, `tests/tools/test_metadata_sync.py`가 `docs/policy/` 동기화, 유령 경로, 닫힌 계획 흔적 회귀 방지를 검증한다.
 6. `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\check.ps1`이 오류 및 필수 검사 스킵 없이 통과한다.
+7. `.agents/skills/plan-new/SKILL.md`와 `.agents/skills/plan-close/SKILL.md`의 frontmatter `name`이 디렉터리 이름과 같고 `README.md` 스킬 표와 `ARCHITECTURE.md` 스킬 목록에 등재된다. `TODO.md` 9절은 계획 추가 역할을 `plan-new`로 넘기고 실행 역할(`next-plan`)만 남겨 두 스킬과 모순되지 않는다.
 
 ---
 
@@ -348,7 +357,7 @@
 
 - `0-1` 기준 확정(`b4fac65`). `1-1` 조사와 검토 자료는 `refs/`에 보존한다.
 - `1-1` 전수 조사 완료: `src` 426개와 `docs/plans/done` 8개(합계 434개) 전수 열람 대장(`refs/coverage-manifest.md`, 완료 400 + 범위 밖 34)과 GUI 보완 조사 4종(`refs/survey-gui-*.md`) 작성.
-- `1-2` 1판 완료: `docs/policy/` 5개 도메인(`evaluation.md`, `analysis.md`, `encoding.md`, `app-data-and-ux.md`, `calibration.md`) 및 `README.md`, `reason-review.md` 작성 후 Neon medium 교차 검토(`refs/review-policy-1st.md`, 사용자 전환 승인)의 필수 4건·경미 4건 반영 완료. (`P5` 미확인 목록은 `reason-review.md`에 분리 보관.)
+- `1-2` 1판 완료: `docs/policy/` 5개 도메인(`evaluation.md`, `analysis.md`, `encoding.md`, `app-data-and-ux.md`, `calibration.md`) 및 `README.md`, `reason-review.md` 작성 후 Neon medium 교차 검토(`refs/review-policy-1st.md`, 사용자 전환 승인)의 필수 4건, 경미 4건 반영 완료. (`P5` 미확인 목록은 `reason-review.md`에 분리 보관.)
 - `P6` 분류표 초안 준비: `refs/scripts-classification.md`에 `scripts/` 46개 전수 분류(유지 29, 이관/조건부 유지 3, 삭제 후보 14) 정리.
 - 사용자 결정: 현재 실사용이 없으므로 조사에서 발견한 결함은 이 계획 이후 후속 작업으로 처리한다. 확인된 항목과 추가 검증 대상은 `TODO.md`에 남긴다.
 
@@ -361,3 +370,4 @@
 | 1판 | 2026-12-15 | 최초 작성 (`a19e547` 기준 `docs/plans/done/` 및 저장소 전역 닫힌 계획 흔적 실측, 추천안 P1~P4 반영) |
 | 2판 | 2026-12-15 | `4.4절` 스킬 상세 설계 보강(`plan-new`/`plan-close` 호출 조건, 사전 게이트, 7단계 절차, 가드레일 및 기존 4개 스킬 변경 명세 분리, `4.5절` 분리) |
 | 3판 | 2026-12-15 | 실행 시뮬레이션 보강 5건 반영(`src/` -> `docs/policy/` 매핑 표와 표준 뼈대/`calibration.md` 스키마, `1-1` 5도메인 분할, `2-1a`/`2-1b` 분할 및 도움말 전문 보고, `INDEX.md` 보존 기준 커밋 기준 명확화, `3-2a`/`3-2b`/`3-3` 워커-검토 경계와 원자적 `done/` 폐지 전환) |
+| 4판 | 2026-12-15 | `plan-new` 명세와 `TODO.md` 9절 `next-plan` 대조 결과 반영(`4.4.1`에 단계 실행 역할 분리, `plan-new` 3/4/6단계 보강과 frontmatter `name` 규약, `plan-close`의 `docs/policy/README.md` 졸업 기준 정본화와 완료 표 전환 시점 명시, `2-2`/`3-1` 범위에 `next-plan` 대체 추가, `TEMPLATE.md` 개정의 절차 복제 금지, 수용 기준 7 추가) |

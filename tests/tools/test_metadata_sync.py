@@ -408,6 +408,7 @@ class TestMetadataSync(unittest.TestCase):
             "tests.tools.test_meta_manifest",
             "tests.tools.test_policy_sync",
             "tests.tools.test_terminology_sync",
+            "tests.tools.test_plan_index_sync",
             "tests.tools.test_doc_helpers",
         ):
             self.assertIn(token, hook_text)

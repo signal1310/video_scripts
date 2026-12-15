@@ -36,5 +36,5 @@ echo "[pre-commit] Running BasedPyright strict type check (staged snapshot)..."
 echo "[pre-commit] Running repository hygiene and local-leak check..."
 "$PYTHON" scripts/verify_hygiene.py --staged
 
-echo "[pre-commit] Running metadata, policy and terminology sync check (staged snapshot)..."
-(cd "$STAGE_DIR" && "$PYTHON" -m unittest tests.tools.test_metadata_sync tests.tools.test_meta_manifest tests.tools.test_policy_sync tests.tools.test_terminology_sync tests.tools.test_doc_helpers -b)
+echo "[pre-commit] Running metadata, policy, terminology and plan index sync check (staged snapshot)..."
+(cd "$STAGE_DIR" && "$PYTHON" -m unittest tests.tools.test_metadata_sync tests.tools.test_meta_manifest tests.tools.test_policy_sync tests.tools.test_terminology_sync tests.tools.test_plan_index_sync tests.tools.test_doc_helpers -b)

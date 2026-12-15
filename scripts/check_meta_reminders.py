@@ -42,6 +42,7 @@ PLAN_ORDER_HEADER: tuple[str, ...] = (
     "선행 계획",
     "대기 사유",
 )
+ACTIVE_STATUS_VALUES: tuple[str, ...] = ("idea", "deciding", "ready", "running", "hold")
 GIT_TIMEOUT_SECONDS: int = 10
 # - `AGENTS.md` 1절의 900줄 이상 선제 검토 기준과 소폭 수정을 거르는 증가량
 REVIEW_LINE_THRESHOLD: int = 900
@@ -229,6 +230,10 @@ def parse_plan_scopes(index_text: str, plans_dir: pathlib.Path) -> list[PlanScop
             raise ValueError(f"처리 순서 표의 계획 중복: {name}")
         names.add(name)
         status_value = status.group(1)
+        if status_value not in ACTIVE_STATUS_VALUES:
+            raise ValueError(f"처리 순서 표의 상태 값이 허용 범위 밖: {status_value} ({line})")
+        if status_value == "hold" and cells[3] in {"", "-"}:
+            raise ValueError(f"처리 순서 표의 hold 계획에 대기 사유 누락: {name}")
         globs = _load_scope_globs(plans_dir / name / SCOPE_FILE_NAME)
         if not globs and status_value != "idea":
             raise ValueError(f"{name}/{SCOPE_FILE_NAME}: idea 외 상태에는 적용 범위가 필요함")
@@ -274,8 +279,7 @@ def plan_scope_reminder(scopes: list[PlanScope], changed_paths: list[str]) -> li
     matched = [
         scope.name
         for scope in scopes
-        if scope.status != "done"
-        and any(_path_in_scope(path, scope.globs) for path in changed_paths)
+        if any(_path_in_scope(path, scope.globs) for path in changed_paths)
     ]
     if not matched:
         return []

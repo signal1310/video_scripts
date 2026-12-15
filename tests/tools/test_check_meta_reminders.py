@@ -145,13 +145,15 @@ class TestPlanScope(unittest.TestCase):
                 _write_scope_file(self.plans_dir, "alpha", text)
                 parse_plan_scopes(_INDEX_TEXT, self.plans_dir)
 
-    def test_plan_scope_reminder_matches_active_plan_only(self) -> None:
-        scopes = [PlanScope("alpha", "running", ("src/**",)), PlanScope("beta", "done", ("docs/**",))]
+    def test_plan_scope_reminder_matches_registered_plans(self) -> None:
+        scopes = [PlanScope("alpha", "running", ("src/**",)), PlanScope("beta", "hold", ("docs/**",))]
         message = plan_scope_reminder(scopes, ["src/gui/x.py"])
         self.assertEqual(len(message), 1)
         self.assertIn("alpha", message[0])
         self.assertNotIn("beta", message[0])
-        self.assertEqual(plan_scope_reminder(scopes, ["docs/plans/INDEX.md"]), [])
+        docs_message = plan_scope_reminder(scopes, ["docs/plans/INDEX.md"])
+        self.assertEqual(len(docs_message), 1)
+        self.assertIn("beta", docs_message[0])
         self.assertEqual(plan_scope_reminder(scopes, ["other/file.py"]), [])
 
 
@@ -690,6 +692,36 @@ class TestPolicyContractReminder(unittest.TestCase):
         self.assertIn("docs/policy/calibration.md", notices[0])
         self.assertIn("docs/policy/evaluation.md", notices[0])
         self.assertEqual(policy_contract_reminder(mapping, ["README.md"]), [])
+
+
+class TestPlanIndexStatusRules(unittest.TestCase):
+    """색인 활성 상태 허용값과 hold 대기 사유 검사"""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.plans_dir = pathlib.Path(temporary.name)
+        _write_scope_file(self.plans_dir, "alpha", '["src/**"]')
+
+    def _index(self, status: str, reason: str = "-") -> str:
+        return (
+            "## 처리 순서\n\n"
+            "| 계획 | 상태 | 선행 계획 | 대기 사유 |\n"
+            "|---|---|---|---|\n"
+            f"| [alpha](alpha/PLAN.md) | `{status}` | - | {reason} |\n"
+        )
+
+    def test_rejects_status_outside_allowed_values(self) -> None:
+        with self.assertRaisesRegex(ValueError, "상태 값이 허용 범위 밖"):
+            parse_plan_scopes(self._index("done"), self.plans_dir)
+
+    def test_hold_requires_wait_reason(self) -> None:
+        with self.assertRaisesRegex(ValueError, "hold 계획에 대기 사유 누락"):
+            parse_plan_scopes(self._index("hold"), self.plans_dir)
+
+    def test_hold_with_reason_is_accepted(self) -> None:
+        scopes = parse_plan_scopes(self._index("hold", "선행 계획 완료 대기"), self.plans_dir)
+        self.assertEqual(scopes, [PlanScope("alpha", "hold", ("src/**",))])
 
 
 if __name__ == "__main__":

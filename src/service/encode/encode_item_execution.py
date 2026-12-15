@@ -308,7 +308,7 @@ class ItemExecutor:
         job, plan = stage_result.job, stage_result.plan
         if job.purpose in (GatePurpose.TRANSFORM, GatePurpose.KEYFRAME_FIX, GatePurpose.COMPAT):
             # - 변환 우선, 키프레임 교정, 호환 인코딩은 크기를 지키는 것이 목적이 아니므로
-            #   결정 33 품질 시험으로 결과가 원본 목표를 넘지 않게 맞춘 뒤 인코딩
+            #   품질 자동 조정 시험으로 결과가 원본 목표를 넘지 않게 맞춘 뒤 인코딩
             with self._item_trace(batch_id, job).stage(
                 "quality_tune", purpose=job.purpose.value, quality=job.quality
             ) as stage:
@@ -433,7 +433,7 @@ class ItemExecutor:
         sink_override: RetryWatch | None = None,
         decisions: list[DecisionRecord] | None = None,
     ) -> EncodeAttempt:
-        """인코딩을 실행하고, 하드웨어 디코딩 실패는 CPU 디코딩으로 한 번 더 시도(결정 14)"""
+        """인코딩을 실행하고, 하드웨어 디코딩 실패는 CPU 디코딩으로 한 번 더 시도"""
         deps = self._deps
         decisions = decisions if decisions is not None else []
         margin = deps.settings.early_stop_margin

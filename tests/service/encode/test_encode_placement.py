@@ -172,7 +172,7 @@ class TestArchiveUntouched(_PlacementCase):
 
 
 class TestCaseInsensitiveSourceMatch(_PlacementCase):
-    """대소문자만 다른 결과 경로를 원본과 같은 파일로 보고 원본 교체로 처리(P3-A-D2)"""
+    """대소문자만 다른 결과 경로를 원본과 같은 파일로 보고 원본 교체로 처리"""
 
     def _fake_case_insensitive_fs(self, files: dict[str, int]) -> dict[str, list[tuple[str, str]]]:
         """대소문자 무시 파일 시스템을 흉내 내는 os 함수 묶음과 호출 기록"""

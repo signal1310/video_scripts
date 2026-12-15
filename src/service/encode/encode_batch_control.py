@@ -261,7 +261,7 @@ class BatchControl:
         self.control.resume_all()
 
     def check_long_pause(self) -> None:
-        """현재 일시중지 지속 시간이 안내 기준을 넘은 항목마다 안내 이벤트를 보냄(결정 16)"""
+        """현재 일시중지 지속 시간이 안내 기준을 넘은 항목마다 장시간 일시중지 안내 이벤트를 보냄"""
         self.control.check_long_pause()
 
     def _notify_long_pause(self, batch_id: int, source: str) -> None:

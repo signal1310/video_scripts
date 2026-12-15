@@ -255,9 +255,9 @@ class EncodeJob:
     # - 설정의 화질 기준값(실제 기준 CQ). 품질값은 저화질 보호 오프셋만큼 기준보다 높을 수 있어
     #   자동 조정 상한은 이 값 기준으로 계산. 이전 기록에는 없으므로 None이며 그때는 quality를 기준으로 씀
     baseline_quality: float | None = None
-    # - 품질값 정밀 결정(결정 18) 대상 여부. 배치를 만들 때 설정과 판정으로 정해 기록에 남김
+    # - 품질값 정밀 결정 대상 여부. 배치를 만들 때 설정과 판정으로 정해 기록에 남김
     precise_tune: bool = False
-    # - 축소 후보 비교(6a-3) 입력: 축소 전 원본(크롭) 화소 크기와 원본 해상도 기준 보정 목표 비트레이트.
+    # - 축소 후보 비교 입력: 축소 전 원본(크롭) 화소 크기와 원본 해상도 기준 보정 목표 비트레이트.
     #   원본 옵션이 이기면 job의 출력 크기, scale, maxrate를 이 값으로 다시 계산. 모르면 None/0
     source_width: int | None = None
     source_height: int | None = None

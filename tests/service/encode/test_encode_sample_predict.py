@@ -1,4 +1,4 @@
-"""결정 29 B 절약 목적 영상 샘플 크기 예측(encode_sample_predict) 단위 테스트"""
+"""절약 목적 영상 샘플 크기 예측(encode_sample_predict) 단위 테스트"""
 
 import dataclasses
 import os

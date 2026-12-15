@@ -1,4 +1,4 @@
-"""인코딩 실행 전 품질값 정밀 결정 단계(결정 18, 6a-2/6a-3)
+"""인코딩 실행 전 품질값 정밀 결정 단계
 
 - 대상 선택은 순수 규칙(`core.precise_tune_policy.should_precise_tune`)이 배치를 만들 때 정함
 - 이 모듈은 실행만 맡고, 구간 표본 측정은 `sample_probe_measurement`, 탐색과 결과 캐시는 `sample_tuner_service`를 그대로 씀

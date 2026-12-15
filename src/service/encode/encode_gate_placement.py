@@ -139,7 +139,7 @@ class GatePlacement:
             # - 태그 미기록 안내와 품질값 조정 사유를 함께 남겨, 한쪽 문구가 다른 쪽을 지우지 않게 함
             done_reason = join_reasons(attempt.tuning_reason, tag_notice)
             if plan.downgrade_reason:
-                # - 10비트 원본을 8비트로 저장한 사유를 결과 사유에 남김(결정 27)
+                # - 10비트 원본을 8비트로 저장한 사유를 결과 사유에 남김
                 done_reason = join_reasons(plan.downgrade_reason, done_reason)
             surge = self._transform_surge_reason(job, output_bytes)
             if surge is not None:
@@ -177,7 +177,7 @@ class GatePlacement:
         )
 
     def _transform_surge_reason(self, job: EncodeJob, output_bytes: int) -> str | None:
-        """변환 우선 결과가 원본보다 커졌지만 급증 상한 안이면 그 폭을 사유로 남김(제안 2.3절 2단계)
+        """변환 우선 결과가 원본보다 커졌지만 급증 상한 안이면 그 폭을 사유로 남김
 
         - 변환 우선 목적만 해당. 절약 목적은 사전 예측과 사후 게이트가 커진 결과를 이미 막고,
           키프레임 교정과 호환 인코딩은 증가를 원래 수용하며 사유가 따로 있음

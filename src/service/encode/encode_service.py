@@ -198,7 +198,7 @@ class EncodeRunner:
         self._batch.resume_all()
 
     def check_long_pause(self) -> None:
-        """현재 일시중지 지속 시간이 안내 기준을 넘은 항목마다 안내 이벤트를 보냄(결정 16)"""
+        """현재 일시중지 지속 시간이 안내 기준을 넘은 항목마다 장시간 일시중지 안내 이벤트를 보냄"""
         self._batch.check_long_pause()
 
     def retry_replace_pending(
@@ -220,7 +220,7 @@ class EncodeRunner:
         return self._gate.discard_replace_pending(batch_id, source_path)
 
     def _clear_encode_designation(self, job: EncodeJob) -> None:
-        """인코딩 지정 영상이 결과를 배치해 완료되면 지정을 해제(제안 2.2절)
+        """인코딩 지정 영상이 결과를 배치해 완료되면 지정을 해제
 
         - 원본 교체, 원본 보관 후 교체 모드는 결과가 원본을 대체하므로 2중 재압축을 막으려면 항상 해제
         - 별도 폴더에 저장 모드는 설정을 켠 경우에만 유지하고, 꺼진 기본값에서는 해제

@@ -58,7 +58,7 @@ class PlannedCommand:
 def _inherit_bit_depth(layout: StreamLayout, video: VideoProps) -> StreamLayout:
     """저장된 요약에 주 영상의 픽셀 형식이 없으면 판정의 10비트 값을 채움
 
-    - 5d-4 이전에 저장한 요약에는 `pix_fmt`가 없어, 그대로 두면 예정 명령이 실제 인코딩과 달리 8비트를 보임
+    - 이전 판에 저장한 요약에는 `pix_fmt`가 없어, 그대로 두면 예정 명령이 실제 인코딩과 달리 8비트를 보임
     - HDR 원본은 판정에서 보존하므로 이 경로에 오지 않고, 와도 8비트가 맞아 채우지 않음
     """
     primary = layout.primary_video

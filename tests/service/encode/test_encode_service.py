@@ -676,7 +676,7 @@ class TestPostGate(_ServiceCase):
         self.assertFalse(os.path.exists(path + ".part"))
 
     def test_keyframe_fix_result_larger_than_source_is_placed_not_discarded(self) -> None:
-        """키프레임 교정 목적은 결과가 원본보다 커도 크기로 폐기하지 않고 배치함(결정 10 개정)"""
+        """키프레임 교정 목적은 결과가 원본보다 커도 크기로 폐기하지 않고 배치함"""
         path = self._source()
         job = dataclasses.replace(self._job(path), purpose=GatePurpose.KEYFRAME_FIX)
         settings = self._settings()
@@ -1027,7 +1027,7 @@ class TestCancelStopAndReplace(_ServiceCase):
 
 
 class TestReplaceOverCapActions(_ServiceCase):
-    """급증 상한을 넘어 교체 대기로 보류한 항목의 그대로 교체와 폐기(제안 2.3절 3단계)"""
+    """급증 상한을 넘어 교체 대기로 보류한 항목의 그대로 교체와 폐기(변환 우선 급증 상한 초과)"""
 
     def _replace_pending_surge(self, path: str) -> ItemRow:
         job = dataclasses.replace(self._job(path), purpose=GatePurpose.TRANSFORM)
@@ -1139,7 +1139,7 @@ class TestReplaceOverCapActions(_ServiceCase):
 
 
 class TestTransformSurge(_ServiceCase):
-    """변환 우선 목적의 크기 급증 상한 처리(제안 2.3절)"""
+    """변환 우선 목적의 크기 급증 상한 처리"""
 
     def _run_purpose(self, path: str, purpose: GatePurpose, *, policy: str, output_bytes: int) -> ItemRow:
         job = dataclasses.replace(self._job(path), purpose=purpose)
@@ -1257,7 +1257,7 @@ class TestTransformSurge(_ServiceCase):
 
 
 class TestPauseAndLongPauseNotice(_ServiceCase):
-    """일시중지는 실행 중 프로세스에 적용되고, 10분을 넘으면 안내 이벤트가 나옴(결정 16)"""
+    """일시중지는 실행 중 프로세스에 적용되고, 10분을 넘으면 장시간 일시중지 안내 이벤트가 나옴"""
 
     def test_long_pause_notice_follows_current_pause_duration(self) -> None:
         path = self._source()
@@ -2181,7 +2181,7 @@ class TestSavingQualityAdjustmentFlow(_ServiceCase):
         )
 
     def test_keyframe_fix_purpose_is_not_adjusted(self) -> None:
-        """키프레임 교정 목적은 사전 예측 경로를 타지 않아 이 규칙으로 품질값을 바꾸지 않음(결정 33 유지)"""
+        """키프레임 교정 목적은 사전 예측 경로를 타지 않아 이 규칙으로 품질값을 바꾸지 않음"""
         path = self._source(size=self._SOURCE_SIZE_BYTES)
         job = dataclasses.replace(
             self._job_with_target(path, self._TARGET_KBPS), purpose=GatePurpose.KEYFRAME_FIX
@@ -2189,7 +2189,7 @@ class TestSavingQualityAdjustmentFlow(_ServiceCase):
         encoder = _FakeEncoder(sample_bytes=self._segment_bytes(self._CAPPED_KBPS))
         item = self._run_job(job, encoder)
         self.assertIs(item.state, EncodeState.DONE)
-        # - 결정 33 경로는 사전 예측이 아니라 품질 시험 사유를 남김
+        # - 키프레임 교정 품질 시험 경로는 사전 예측이 아니라 품질 시험 사유를 남김
         self.assertNotIn("사전 예측 초과", item.reason)
 
     def test_adjustment_that_still_exceeds_discard_factor_is_discarded(self) -> None:
@@ -2521,7 +2521,7 @@ class TestQualityDisplayConsistency(_ServiceCase):
         return self.history.list_items(batch_id)[0]
 
     def test_main_phase_event_and_reason_start_from_post_precise_quality(self) -> None:
-        """정밀 결정 22 -> 23 뒤 사전 예측 23 -> 25가 이벤트와 사유에 23에서 시작해 보이는지 검증"""
+        """품질값 22 -> 23(정밀 결정) 뒤 사전 예측 23 -> 25가 이벤트와 사유에 23에서 시작해 보이는지 검증"""
         path = self._source(size=self._SOURCE_SIZE_BYTES)
         encoder = _FakeEncoder(sample_bytes=self._segment_bytes(self._PREDICTION_KBPS))
         item = self._run_saving(path, encoder=encoder, tuner=_FakePreciseTuner(adopted=23.0))
@@ -3005,7 +3005,7 @@ class _HwFailThenProgressProcess(_ProgressProcess):
 
 
 class TestCpuDecodeRetry(_ServiceCase):
-    """CPU 디코딩 재시도도 첫 시도와 같이 조기 중단을 확인하고 결정 33 감시를 타는지 검증(P3-A-D3)"""
+    """CPU 디코딩 재시도도 첫 시도와 같이 조기 중단을 확인하고 품질 자동 조정 감시를 타는지 검증"""
 
     def _runner_with(
         self, encoder: _HwFailThenProgressEncoder, clock_box: list[float], *, probe: _FakeProbe | None = None
@@ -3067,7 +3067,7 @@ class TestCpuDecodeRetry(_ServiceCase):
         self.assertTrue(item.decode_retry)
 
     def test_cpu_retry_goes_through_the_retry_watch(self) -> None:
-        """CPU 재시도도 결정 33 본 인코딩 감시를 그대로 타서 크기 재시도가 실제로 일어나는지 검증"""
+        """CPU 재시도도 품질 자동 조정 본 인코딩 감시를 그대로 타서 크기 재시도가 실제로 일어나는지 검증"""
         clock_box = [CLOCK_START_SEC]
         encoder = _HwFailThenProgressEncoder(factors={"a.mp4": 8.0}, clock_box=clock_box)
         path = self._source("a.mp4")

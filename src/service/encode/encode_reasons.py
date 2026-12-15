@@ -71,12 +71,12 @@ def _surge_percent(output_size_bytes: int, source_size_bytes: int) -> int:
 
 
 def transform_priority_reason(output_size_bytes: int, source_size_bytes: int) -> str:
-    """변환 우선 인코딩 결과가 원본보다 커졌을 때 사유(제안 2.3절 2단계)"""
+    """변환 우선 인코딩 결과가 원본보다 커졌을 때 사유(변환 우선 급증 상한 안)"""
     return f"{TRANSFORM_PRIORITY}, {TRANSFORM_SIZE_SURGE_PREFIX}{_surge_percent(output_size_bytes, source_size_bytes)}%"
 
 
 def transform_surge_reason(output_size_bytes: int, source_size_bytes: int) -> str:
-    """변환 우선 결과가 급증 상한을 넘었을 때 사유(제안 2.3절 3단계)"""
+    """변환 우선 결과가 급증 상한을 넘었을 때 사유(변환 우선 급증 상한 초과)"""
     return TRANSFORM_SIZE_SURGE.format(percent=_surge_percent(output_size_bytes, source_size_bytes))
 
 

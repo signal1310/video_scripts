@@ -23,6 +23,7 @@ from src.core.settings.shortcuts import (
 from src.gui.help.glossary_data import GLOSSARY_TERMS
 from src.gui.table.table_model import VideoTableModel
 from tests._repo_root import REPO_ROOT as _REPO_ROOT
+from tests.tools._doc_helpers import accidental_tilde_strikethrough_problems
 from tests.tools._meta_manifest import (
     load_meta_docs,
     meta_docs_schema_problems,
@@ -635,6 +636,33 @@ class TestMetadataSync(unittest.TestCase):
                 if "docs/plans/done/" in line or "plans/done/" in line:
                     offenders.append(f"{path.relative_to(_REPO_ROOT).as_posix()}:{line_no}")
         self.assertEqual(offenders, [], "폐지된 docs/plans/done/ 경로 참조가 남아 있음")
+
+    def test_markdown_documents_have_no_accidental_tilde_strikethrough(self) -> None:
+        """메타, 정책, 용어, 계획, 스킬 마크다운에 단일 `~` 짝으로 인한 취소선 오인이 없는지 검증"""
+        targets: list[pathlib.Path] = [
+            *(_REPO_ROOT / name for name in _DECISION_GUARD_DOC_FILES),
+            *_policy_markdown_files(),
+            *sorted((_REPO_ROOT / ".agents" / "skills").glob("*/SKILL.md")),
+            _PLANS_DIR / "INDEX.md",
+            _PLANS_DIR / "REVIEW_LOG.md",
+        ]
+        for plan_dir in sorted(_PLANS_DIR.iterdir()):
+            if plan_dir.is_dir():
+                targets.extend(sorted(plan_dir.glob("*.md")))
+        seen: set[pathlib.Path] = set()
+        problems: list[str] = []
+        for path in targets:
+            resolved = path.resolve()
+            if resolved in seen or not path.is_file():
+                continue
+            seen.add(resolved)
+            rel_path = path.relative_to(_REPO_ROOT).as_posix()
+            problems.extend(
+                accidental_tilde_strikethrough_problems(
+                    path.read_text(encoding="utf-8", errors="replace"), rel_path
+                )
+            )
+        self.assertEqual(problems, [], "문단 또는 표 셀에 단일 '~' 짝이 있어 취소선으로 깨짐")
 
 
 class TestDecisionNumberPattern(unittest.TestCase):

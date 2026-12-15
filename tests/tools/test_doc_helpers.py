@@ -7,6 +7,7 @@ from typing import Any
 
 from tests._repo_root import REPO_ROOT as _REPO_ROOT
 from tests.tools._doc_helpers import (
+    accidental_tilde_strikethrough_problems,
     anchor_link_problems,
     evaluate_constant_row,
     find_section,
@@ -271,6 +272,39 @@ class TestReasonReviewHelpers(unittest.TestCase):
         review = self._REVIEW.replace("없는 항목", "같은 항목")
         doc = self._DOMAIN.replace("다른 항목", "같은 항목")
         self.assertEqual(reason_review_row_problems(review, doc, _DOC, "1. 판정"), [])
+
+
+class TestAccidentalTildeStrikethrough(unittest.TestCase):
+    """문단과 표 셀의 단일 물결표 취소선 오인 검출 검증"""
+
+    def test_detects_paired_tildes_in_paragraph_and_table_cell(self) -> None:
+        text = (
+            "15~35분 작업마다 5~10분 대기한다\n\n"
+            "| 항목 | 범위 |\n"
+            "|---|---|\n"
+            "| A | 10~20% 및 30~40% |\n"
+        )
+        problems = accidental_tilde_strikethrough_problems(text, "sample.md")
+        self.assertEqual(len(problems), 2)
+        self.assertIn("sample.md:1", problems[0])
+        self.assertIn("sample.md:5 (2열)", problems[1])
+
+    def test_ignores_single_tilde_escape_code_span_fence_and_double_tilde(self) -> None:
+        text = (
+            "15~35분만 있는 문단\n\n"
+            "15\\~35분 및 5\\~10분\n\n"
+            "`1-1~1-2`와 `2-1~2-3`\n\n"
+            "~~의도된 취소선~~과 1~2개\n\n"
+            "| 열1 | 열2 |\n"
+            "|---|---|\n"
+            "| 1~2 | 3~4 |\n\n"
+            "- 상위 1~2\n"
+            "  - 하위 3~4\n\n"
+            "```\n"
+            "1~2 그리고 3~4\n"
+            "```\n"
+        )
+        self.assertEqual(accidental_tilde_strikethrough_problems(text, "sample.md"), [])
 
 
 if __name__ == "__main__":

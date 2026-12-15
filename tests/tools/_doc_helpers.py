@@ -51,6 +51,12 @@ _REFERENCE_ITEM_RE: re.Pattern[str] = re.compile(r"`([^`]+)`(?:\s*\(([^)]*)\))?"
 _FENCE_RE: re.Pattern[str] = re.compile(r"^\s*(```|~~~)")
 _LINK_RE: re.Pattern[str] = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
 _GITHUB_PUNCT_RE: re.Pattern[str] = re.compile(r"[^\w\s-]", re.UNICODE)
+_INLINE_CODE_STRIP_RE: re.Pattern[str] = re.compile(r"`[^`]+`")
+_DOUBLE_STRIKE_RE: re.Pattern[str] = re.compile(r"~~.*?~~")
+_PARAGRAPH_BREAK_RE: re.Pattern[str] = re.compile(
+    r"^\s*(?:$|#{1,6}\s|[-*+]\s|\d+\.\s|>\s?|---+$|\*\*\*+$|___+$)"
+)
+_LIST_OR_QUOTE_RE: re.Pattern[str] = re.compile(r"^\s*(?:[-*+]|\d+\.|>)\s")
 
 # - 코드 모듈에서 심볼 값을 꺼내는 해석기(모듈 점 경로, 심볼 이름) -> 값
 Resolver = Callable[[str, str], Any]
@@ -749,4 +755,51 @@ def reason_review_problems(
         problems.extend(
             reason_review_row_problems(review_text, doc_text, doc_path, section, stats=stats)
         )
+    return problems
+
+
+def _strip_tilde_noise(text: str) -> str:
+    """인라인 코드 스팬, 이스케이프 물결, 이중 취소선을 뺀 텍스트"""
+    cleaned = _INLINE_CODE_STRIP_RE.sub("", text)
+    cleaned = cleaned.replace(r"\~", "")
+    return _DOUBLE_STRIKE_RE.sub("", cleaned)
+
+
+def accidental_tilde_strikethrough_problems(text: str, doc_path: str) -> list[str]:
+    """문단 또는 표 셀에 단일 `~`가 2번 이상 나와 GFM 취소선으로 깨지는 구간 검출"""
+    problems: list[str] = []
+    para_start = 0
+    para_lines: list[str] = []
+
+    def _flush() -> None:
+        if not para_lines:
+            return
+        joined = " ".join(para_lines)
+        count = _strip_tilde_noise(joined).count("~")
+        if count >= 2:
+            problems.append(f"{doc_path}:{para_start} 단일 '~' {count}회(취소선 오인): {joined[:80]}")
+
+    for line_no, line in _iter_unfenced_numbered_lines(text):
+        stripped = line.strip()
+        if stripped.startswith("|") and "|" in stripped[1:]:
+            _flush()
+            para_lines.clear()
+            for col_no, cell in enumerate(split_table_row(line), 1):
+                count = _strip_tilde_noise(cell).count("~")
+                if count >= 2:
+                    problems.append(
+                        f"{doc_path}:{line_no} ({col_no}열) 단일 '~' {count}회(취소선 오인): {cell[:80]}"
+                    )
+            continue
+        if _PARAGRAPH_BREAK_RE.match(line):
+            _flush()
+            para_lines.clear()
+            if _LIST_OR_QUOTE_RE.match(line):
+                para_start = line_no
+                para_lines.append(line)
+            continue
+        if not para_lines:
+            para_start = line_no
+        para_lines.append(line)
+    _flush()
     return problems

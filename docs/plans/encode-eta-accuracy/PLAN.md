@@ -4,7 +4,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 위치 | `docs/plans/encode-eta-accuracy/PLAN.md`. 실측은 같은 폴더의 `MEASUREMENTS.md`(이전 기록 재생은 `docs/plans/done/direct-encoding/MEASUREMENTS.md` 12.45절). 관련 계획 `done/direct-encoding`, `codebase-cleanup`, `module-health-and-extensibility` |
+| 위치 | `docs/plans/encode-eta-accuracy/PLAN.md`. 실측은 같은 폴더의 `MEASUREMENTS.md`(개편 전 후보 모델 근거는 [calibration.md](../../policy/calibration.md) 및 Git 히스토리). 관련 계획 `codebase-cleanup`(완료), `module-health-and-extensibility` |
 | 문서 위치(`TEMPLATE.md` 뼈대) | 규칙 절 0절, 승인 표 2.1절, 단계표 6.1절, 진행 기록 8절 |
 | 표기 | 확인은 코드나 하네스 출력으로 직접 본 사실, 가정은 "가정"으로 표시. 수치의 출처는 모두 같은 PC의 2배치(78, 81)이며 독립 표본이 아님 |
 | 개정 | 판 변경 내용은 문서 끝 "부록. 개정 이력" |

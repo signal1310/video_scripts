@@ -1,6 +1,6 @@
 # 남은 시간 예측 실측 기록
 
-`PLAN.md`의 단계를 진행할 때 읽는 실측 기록. 이전의 성긴 기록 재생(개편 전 후보 모델)은 `docs/plans/done/direct-encoding/MEASUREMENTS.md` 12.45절.
+`PLAN.md`의 단계를 진행할 때 읽는 실측 기록. 개편 전 후보 모델 기준은 [calibration.md](../../policy/calibration.md)의 `encode_eta_forecast.py` 기각 항목 참조.
 
 ## 1. 전체 배치 완료 시각 예측의 일반화 판정(2026-12-12, `main` `529bcb1`)
 

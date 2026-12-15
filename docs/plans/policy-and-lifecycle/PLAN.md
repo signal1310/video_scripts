@@ -322,9 +322,9 @@
 | `0-1` | `docs/policy/README.md` 입주 기준, 문서 5축 경계, 졸업 체크리스트 확정 및 `P8` 확인 | 검토 | `병합` | `codebase-cleanup` 마감 | 4.1절, 4.2절, P2, P3, P8 | Sonnet | 정책 문서 기준선과 졸업 범위 확정 |
 | `1-1` | 5개 도메인 묶음별(`evaluation`, `analysis`, `encoding`, `app-data-and-ux`, `calibration`) 전체 코드 전수 분석 + `docs/plans/done/` 유효 정책/실측 추출 조사(읽기 전용) 및 미확인 Why 목록(`P5`) 보고 | 조사 + 검토 | `병합` | `0-1` | 0절 2항, 4.1절, P2, P5 | Opus / Neon high | 빠짐없는 전체 도메인 정책 초안 근거 확보 |
 | `1-2` | 5개 도메인 초안 교차 중복 제거 및 `docs/policy/` 5개 파일 1판 작성, 사용자 검토 확정 | 검토 | `병합` | `1-1`, `P5` 확정 | 4.1절, P2 | Opus / Sonnet | 프로그램 전체 동작 정책과 실측 근거의 단일 기준 문서 완성 |
-| `2-1a` | `src/core/`, `tests/core/`, 유지 대상 `scripts/`의 닫힌 계획/결정 번호 흔적 정리 | 워커 | `미착수` | `1-2` | 0절 4항, 4.3절 | Sonnet | 코어 및 유지 스크립트 주석의 도메인 개념화 |
-| `2-1b` | `src/service/`, `src/gui/`(사용자 도움말 UI 3곳 포함, 전후 문구 전문 보고), `tests/service/`, `tests/gui/`의 닫힌 계획/결정 번호 흔적 정리 | 워커 | `미착수` | `1-2` | 0절 4항, 4.3절 | Sonnet | 도움말 UI 내부 번호 제거 및 서비스/GUI 주석 개념화 |
-| `2-2` | 상시 문서 정리(`TODO.md` 슬림화와 9절 `next-plan` 대체, `docs/QA_CHECKLIST.md` 상시화, `docs/terminology/` 포인터 제거, `REVIEW_LOG.md` 순환 규칙, 활성 계획서 `done/` 참조 정리) | 검토 | `미착수` | `1-2` | 4.3절, P4 | Sonnet | 상시 문서에서 닫힌 계획 의존과 스킬 서술 중복 제거 |
+| `2-1a` | `src/core/`, `tests/core/`, 유지 대상 `scripts/`의 닫힌 계획/결정 번호 흔적 정리 | 워커 | `병합` | `1-2` | 0절 4항, 4.3절 | Sonnet | 코어 및 유지 스크립트 주석의 도메인 개념화 |
+| `2-1b` | `src/service/`, `src/gui/`(사용자 도움말 UI 3곳 포함, 전후 문구 전문 보고), `tests/service/`, `tests/gui/`의 닫힌 계획/결정 번호 흔적 정리 | 워커 | `병합` | `1-2` | 0절 4항, 4.3절 | Sonnet | 도움말 UI 내부 번호 제거 및 서비스/GUI 주석 개념화 |
+| `2-2` | 상시 문서 정리(`TODO.md` 슬림화와 9절 `next-plan` 대체, `docs/QA_CHECKLIST.md` 상시화, `docs/terminology/` 포인터 제거, `REVIEW_LOG.md` 순환 규칙, 활성 계획서 `done/` 참조 정리) | 검토 | `병합` | `1-2` | 4.3절, P4 | Sonnet | 상시 문서에서 닫힌 계획 의존과 스킬 서술 중복 제거 |
 | `2-3` | `scripts/` 1회성 옛 계획 실험 스크립트 분류 표 작성(`P6` 합의) 및 합의 항목과 대응 테스트/참조 정리 | 검토 + 워커 | `미착수` | `1-2`, `P6` 확정 | 0절 5항, 4.3절, P6 | Sonnet | `scripts/`에 상시 도구만 유지 |
 | `3-1` | 스킬 구축 및 현행화(`plan-new`, `plan-close` 신설, `sync`/`review`/`periodic-review`/`setting` 갱신, 역할 경계는 4.4.1, `TODO.md` 9절 `next-plan`은 실행 역할만 유지, `sync_skills.py --write`, `README.md`/`ARCHITECTURE.md` 동기화, 선택 `P7`) | 검토 | `미착수` | `2-2` | 4.2절, 4.4절, P4, P7 | Sonnet | 계획 입구/출구 스킬 정착과 단계 실행 역할 분리 |
 | `3-2a` | 자동 검사 1차 코드 확장(`check_meta_reminders.py` 예산/무링크 완료 표 호환, `test_check_meta_reminders.py`, `test_metadata_sync.py`의 `docs/policy/` 동기화/유령 경로/`결정 N` 회귀 검사) | 워커 | `미착수` | `2-1a`, `2-1b`, `2-2`, `2-3`, `3-1` | 4.5절 1항, P4 | Sonnet | 정책 문서 비대화 및 `결정 N` 재유입 자동 차단 |

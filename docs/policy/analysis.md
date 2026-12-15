@@ -92,7 +92,7 @@
   - **표 표시, 필터와 칩 고정**: 활성 화면 열은 VR 보호가 수동 지정보다 우선하며, 자동 잘라내기 켬+영상별 제외 검은 띠는 `전체 화면 유지`, 자동 건너뜀 HDR은 결과 없을 때 `HDR` 알약(우클릭 측정 시 결과 우선), 자동 잘라내기 끔은 자동 감지 여백만 취소선 표시한다. 열 필터는 확인 필요 행에 크기/`여백 확인 필요`를 모두 부여하고 구간별 여백 차이는 별도 특수 항목으로 분리한다. `여백 확인 필요`가 `구간별 여백 차이`보다 강조/접근성 우선이며 칩 필터(`review_only`, `vary_only`)는 OR 결합한다. 칩 활성 중 확인 처리한 행은 표에 고정하고 칩 해제, 폴더 전환, 파일명 목록 변경 시 푼다.
 - **설계 근거와 기각 대안**:
   - 합집합, 어두운 근거 검증, `dark_outliers_ignored` 보류는 어두운 장면/열린 매트 오절단을 막고, 구간별 차이는 사용자 확인 안내로만 쓴다.
-  - 반화소 혼합(`0.5~0.7`)과 비검은 평탄 여백은 로컬 표본 실측 근거가 있으며 일반화 한계는 [실측 근거](calibration.md)를 따른다. `spawn` 풀은 순수 파이썬 루프의 GUI GIL 점유를 없앤다.
+  - 반화소 혼합(`0.5~0.7`)과 비검은 평탄 여백은 로컬 표본 실측 근거가 있으며 일반화 한계는 [실측 근거](calibration.md)를 따른다. `spawn` 풀은 순수 파이썬 루프의 GUI GIL 점유를 없애며, `frame_analysis`/`frame_scan`/`frame_margins` 화소 루프 핫 패스에서는 임시 객체 할당을 피한다.
 - **기준 코드**: `src/core/analysis/`(`frame_scan.py`, `frame_margins.py`, `frame_crop_region.py`, `frame_analysis_runner.py`), `src/service/frame_analysis/frame_analysis_service.py`, `src/gui/table/`(`frame_analysis_cells.py`, `frame_analysis_columns.py`, `proxy_model.py`)
 
 ## 화질 분석: 9지점 왕복 측정과 보호 규칙

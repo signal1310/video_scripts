@@ -4,11 +4,11 @@
 
 ---
 
-`docs/plans/policy-and-lifecycle/refs/p5-candidates.md`를 상세 조사와 대조하면, **현행 정책에는 아래 값과 동작을 기록하고, 별도 검토 목록에는 각 표의 마지막 열만 남기면 됩니다.** 특히 코덱 전환 경계 `1.25`, 규격별 비트레이트 산식, 10비트 SDR 보호의 원래 목적은 상세 조사에 근거가 있습니다. `미확인`은 대조한 자료에서 선정 이유를 확인하지 못했다는 뜻입니다.
+현행 동작과 수치는 각 도메인 정책에 함께 기록하고, 이 문서는 선정 이유를 확인하지 못한 항목의 사유 열만 모아 추후 검토한다. 미확인은 대조한 원천 자료에서 선정 이유를 확인하지 못했다는 뜻이다.
 
 ## 1. 판정/용량/해상도
 
-코드 위치에서 `evaluation/`은 `src/core/evaluation/`, 그 밖의 파일은 `src/core/` 기준입니다(GUI 경로는 전체 표기). `docs/plans/policy-and-lifecycle/refs/survey-evaluation.md`, `survey-initial.md`, `survey-gui-dialogs-encode.md`, `survey-gui-settings-widgets.md`, `survey-gui-table.md`
+코드 위치의 `evaluation/`은 `src/core/evaluation/`, 그 밖의 짧은 이름은 `src/core/` 기준이며 GUI 경로는 전체 경로로 적는다. 정책 본문은 [판정 정책](evaluation.md)에 둔다.
 
 | 항목과 코드 | 현행 값/동작 | 확인된 근거 | 별도 검토에 남길 이유 |
 |---|---|---|---|
@@ -26,12 +26,12 @@
 
 ## 2. 분석/화질 측정/미리 보기
 
-`docs/plans/policy-and-lifecycle/refs/survey-initial.md`, `survey-unread.md`, `survey-gui-compare-preview.md`, `survey-gui-controllers.md`, `survey-gui-settings-widgets.md`
+정책 본문은 [분석 정책](analysis.md)에 둔다.
 
 | 항목과 코드 | 현행 값/동작 | 확인된 근거 | 별도 검토에 남길 이유 |
 |---|---|---|---|
 | 탐색/분석 지문/장치 (`src/core/analysis/`의 `file_manager.py`, `file_fingerprint.py`, `volume_identity.py`, `storage_probe.py`) | 확장자 19종. 파일 크기와 앞뒤 각 64KiB로 16바이트 BLAKE2b 지문 생성, 128KiB 이하는 전체 사용. 볼륨 캐시 60초/4096개, 네트워크 동시성 제수 2 | 단일 순회는 네트워크 비용 절감, 지문과 볼륨 ID는 이동/개명 재사용. HDD 상한을 두지 않은 것은 처리량 실측 결과 | 확장자 구성, 지문 구간/길이, 캐시 한도, 네트워크에 적용한 제수 |
-| 프로빙/캐시/시간 이력 (`src/core/analysis/`의 `probe_parser.py`, `prober.py`, `src/service/analysis_probe_repository.py`, `analysis_store_schema.py`, `analysis_timing.py`) | 영상 비트레이트 최소 몫 0.85. 키프레임 창 2.5/5.5/10초, 짧은 영상 기준 1초, 읽기 10.5초, 제한 30초. 응답 zlib 6, 실패 로그 20줄, 조회 500건, 소요 시간 최근 10회 | 단일 프로브 통합, 빠른 분석 시 기존 정밀 키프레임 보존, 미분석 하위 폴더 자동 실행 방지 근거 있음 | 비율/창/시간 제한/압축 수준/로그 및 조회량/평균 구간의 선정 이유 |
+| 프로빙/캐시/시간 이력 (`src/core/probe_parser.py`, `src/core/analysis/prober.py`, `src/service/analysis_probe_repository.py`, `analysis_store_schema.py`, `analysis_timing.py`) | 영상 비트레이트 최소 몫 0.85. 키프레임 창 2.5/5.5/10초, 짧은 영상 기준 1초, 읽기 10.5초, 제한 30초. 응답 zlib 6, 실패 로그 20줄, 조회 500건, 소요 시간 최근 10회 | 단일 프로브 통합, 빠른 분석 시 기존 정밀 키프레임 보존, 미분석 하위 폴더 자동 실행 방지 근거 있음 | 비율/창/시간 제한/압축 수준/로그 및 조회량/평균 구간의 선정 이유 |
 | 장치 배속 추천 (`src/core/analysis/system_probe.py`) | CPU 계수 0.12/0.24/0.08, 범위 0.4~5.0. GPU 세대별 6/4.5/4/3, Arc 4. 코덱 배율 1/1.25/0.85 | CPU/GPU와 코덱을 나눠 추천한다는 동작 확인 | 각 계수와 범위를 도출한 표본 또는 선정 기록 |
 | 검은 화면/여백 (`src/core/analysis/`의 `frame_scan.py`, `frame_margins.py`, `frame_crop_region.py`) | 검은 화면 `Y<26` 98%, 검은 띠 평균/편차/계단 24/8/6. 완만한 경계 0.06/6줄/20/1.5/4/3, 자막 섬 5%/2줄/3배, 잔여 여백 3줄/32/2. 활성 화면 90%, 경계 합의 허용폭 2%/8px, 구간 차이 추가폭 5% | 열린 매트 등 경계가 불확실하면 자동 크롭을 보류하고, 구간별 차이는 안내에만 쓰는 근거가 있음 | 각 검출/합의 문턱의 정확한 선정 이유 |
 | 왕복 화질 측정/HDR (`src/core/analysis/`의 `frame_analysis.py`, `frame_metric_stages.py`, `hdr_tone_map.py`, `src/service/frame_analysis/`, `src/gui/frame_analysis_skip.py`) | 평탄 제외 40dB, 조기 확정 여유 +0.002/-0.001 및 +-1.5. 지점 순서 `(4) -> (2,6) -> (0,8) -> (1,3,5,7)`. 외부 워커 4, 내부 분배 4/2/1. HDR `npl=100`, `desat=0`. 자동 여백 감지에서는 `manual_target` 미제외 | 단계별 왕복 측정과 HDR 변환 미지원 시 측정 차단은 결정/실측 기록이 있음. 자동 여백 감지의 직접 지정 포함은 직접 지정 판정을 덮어쓰지 않는다는 코드 주석 확인 | 정확한 문턱/지점 순서/동시성 배분/HDR 인자, 자동 여백 감지에서 수동 지정 영상을 계속 포함할지 여부 |
@@ -41,7 +41,7 @@
 
 ## 3. 인코딩/진행/이력
 
-`docs/plans/policy-and-lifecycle/refs/survey-initial.md`, `survey-evaluation.md`, `survey-remaining.md`, `survey-gui-controllers.md`, `survey-gui-dialogs-encode.md`, `survey-gui-settings-widgets.md`
+정책 본문은 [인코딩 정책](encoding.md)에 둔다.
 
 | 항목과 코드 | 현행 값/동작 | 확인된 근거 | 별도 검토에 남길 이유 |
 |---|---|---|---|
@@ -56,19 +56,19 @@
 
 ## 4. 설정/저장/진단/UX
 
-`docs/plans/policy-and-lifecycle/refs/survey-app-data.md`, `survey-followup.md`, `survey-remaining.md`, `review-data-preservation.md`, `review-reset-and-persistence.md`, `survey-gui-controllers.md`, `survey-gui-dialogs-encode.md`, `survey-gui-settings-widgets.md`, `survey-gui-table.md`
+정책 본문은 [앱 데이터와 전역 UX 정책](app-data-and-ux.md)에 둔다.
 
 | 항목과 코드 | 현행 값/동작 | 확인된 근거 | 별도 검토에 남길 이유 |
 |---|---|---|---|
 | 설정 승계 (`src/core/config.py`, `src/core/settings/state_codec.py`, `ui_state.py`) | `analysis.efficiency`, `keyframe_1s_overhead_rate`, `ui.scan_mode`, `name_conflict="settings_subdir"` 승계 경로 유지 | 과거 계획에는 실사용자 부재로 하위 호환을 고려하지 않는다는 기록도 있음 | 이 네 승계 경로를 남긴 개별 배경과 유지 기한 |
-| JSON/SQLite 손상 (`src/core/settings/app_state.py`, `analyzed_dirs.py`, `src/service/analysis_connection.py`, `analysis_store_schema.py`) | 설정 읽기 실패 시 기본값, 분석 폴더 기록 실패 시 빈 목록. 이후 저장이 옛 JSON을 교체할 수 있음. 분석 DB는 열기/초기화 중 해당 오류에서 손상본을 옮기고, 사용 중 오류와 같은 DB의 직접 연결은 다른 경로를 탐 | 같은 DB의 작업 기록/지정을 보존하는 이유와 분석 스키마 이전 시 사용자 표를 유지하는 원칙은 명시됨 | JSON 종류별 보존 차이, 일시적 읽기 실패 뒤에도 저장을 허용하는 배경. 사용 중 오류를 개방 시 오류와 다르게 취급한 배경. 복구 구현의 소유권은 별개 |
+| JSON/SQLite 손상 (`src/core/settings/app_state.py`, `src/service/analyzed_dirs.py`, `src/service/analysis_connection.py`, `analysis_store_schema.py`) | 설정 읽기 실패 시 기본값, 분석 폴더 기록 실패 시 빈 목록. 이후 저장이 옛 JSON을 교체할 수 있음. 분석 DB는 열기/초기화 중 해당 오류에서 손상본을 옮기고, 사용 중 오류와 같은 DB의 직접 연결은 다른 경로를 탐 | 같은 DB의 작업 기록/지정을 보존하는 이유와 분석 스키마 이전 시 사용자 표를 유지하는 원칙은 명시됨 | JSON 종류별 보존 차이, 일시적 읽기 실패 뒤에도 저장을 허용하는 배경. 사용 중 오류를 개방 시 오류와 다르게 취급한 배경. 복구 구현의 소유권은 별개 |
 | 명시적 정리/초기화 (`src/service/data_cleanup_service.py`, `src/gui/dialogs/data_cleanup_dialog.py`, `src/gui/settings/settings_dialog.py`, `src/gui/main_window.py`) | 설정 범주는 경고와 재확인. 완료 이력/해상도 지정/크기 조절 지정은 재확인. 여백 제외/사용자 지정 활성 화면/수동 VR 보호만 고르면 추가 확인 없음. 설정 창 전체 초기화에는 해상도/크기 조절 지정과 단축키가 포함되고 같은 실행 중 되돌리기 가능 | 선택 항목별 실제 확인 경계와 두 초기화 경로의 차이는 검토로 확인됨 | 지정 종류별 경고 수준, 전체 초기화 포함 범위, 정리 경로와 설정 창의 되돌리기 차이를 선택한 이유 |
 | 기록 밖 `.part`/완료 이력 정리 (`src/service/data_cleanup_service.py`, `src/core/encode/encode_leftovers.py`, `src/service/encode/encode_output_history.py`) | 현재 작업 폴더의 명시적 정리는 하위 폴더의 기록 밖 `.part`도 후보로 삼음. 완료 이력 정리는 결과 지문과 완료 행을 지우며 파일 표식은 유지 | 과거 결정은 타 프로그램도 쓰는 `.part`의 **자동 삭제** 금지. 배치 실패 결과 보존 원칙도 명시됨. 과거에는 이력 비우기 메뉴를 만들지 않는다는 기록이 있음 | 명시적 정리에서 출처 확인 범위가 달라진 배경, 완료 이력 정리가 통합 허브에 들어온 경위. 지문 실패 뒤 완료 가능한 경로는 기존 불변식과의 차이로 기록하며 승인된 예외로 간주하지 않음 |
 | 저장 한도/재시도 (`src/core/settings/ui_state.py`, `src/service/analysis_connection.py`, `analysis_store_schema.py`) | 최근 폴더 10, 접힌 그룹 라벨 500. SQLite 대기 5초, 쓰기 재시도 5회/0.05초, 행 정리 잠금 0.2초, 재구축 여유 2배 | 사용자 기록을 보존하며 재구축하는 목적은 확인됨 | 개별 보관량/시간/횟수/공간 배수 |
 | 로그/진단 (`src/core/diagnostics/`, `src/core/command_history.py`) | 앱 로그 2MiB/백업 3, 개발 로그 2MiB/백업 2, 인코딩 추적 3MiB/백업 3. 네이티브 로그 1MiB, 동작 기록 256KiB/200건/꼬리 50줄, 보고서 10/진단 ZIP 5/꼬리 400줄, 명령 기록 2000건. 멈춤 감시 0.5초/하트비트 100ms | 사고 감지를 표식 정리보다 먼저 하는 이유는 미보고 로그 보호. 보존 추적 로그의 지문 토큰과 개발 로그의 전체 경로도 용도가 구분됨 | 각 용량/세대 수/건수/꼬리 길이/감시 주기의 선정 근거 |
 | 되돌리기/저장/외부 점검 (`src/core/settings/undo_history.py`, `src/gui/controllers/session_persistence.py`, `external_resync.py`) | 되돌리기 50단계/800ms 병합, 세션 저장 500ms 모음, 외부 점검 최소 2초/드래그 후 150ms | 인코딩 종료 뒤 한 번 점검하는 이유와 임시 보기 중 평소 화면 상태를 보존하는 동작은 확인. **2초는 기록상 초기값** | 각 수치의 선정 이유. 특히 2초가 적절하다는 실측 근거는 확인되지 않음 |
-| 표/재개/종료 (`src/gui/table/video_table_view.py`, `src/gui/controllers/encode_coordinator.py`, `task_runner.py`, `src/gui/constants.py`, `table_actions.py`) | 대량 재생 확인 기준 10, 선택 기록 20, 탐색기 창 최대 5, 이어 하기 재확인 1초, 분석 워커 종료 대기 3초/후속 대기 1초 | 탐색기 창 5개는 **추천값**으로 기록. 최근 배치만 이어 묻는 이유와 인코딩 워커에 분석 워커의 강제 종료 방식을 쓰지 않기로 한 결정은 확인 | 각 개수/시간의 정확한 선정 이유. 최근 배치 선택이나 워커 종류별 종료 정책 자체는 재검토 목록에서 제외 |
+| 표/종료 (`src/gui/table/video_table_view.py`, `src/gui/table/table_actions.py`, `src/gui/controllers/task_runner.py`, `src/gui/constants.py`) | 대량 재생 확인 기준 10, 선택 기록 20, 탐색기 창 최대 5, 분석 워커 종료 대기 3초/후속 대기 1초 | 탐색기 창 5개는 **추천값**으로 기록. 인코딩 워커에 분석 워커의 강제 종료 방식을 쓰지 않기로 한 결정은 확인 | 각 개수/시간의 정확한 선정 이유. 워커 종류별 종료 정책 자체는 재검토 목록에서 제외 |
 | 설정/대화상자/위젯 주기 및 상한 (`src/gui/main_window.py`, `src/gui/constants.py`, `src/gui/settings/settings_nav.py`, `src/gui/dialogs/command_history_panel.py`, `export_panel.py`, `src/gui/widgets/filter_bar.py`, `path_autocomplete.py`, `bento_dashboard.py`, `custom_spinbox.py`) | 설정 사전 생성 1000ms, 사이드바 자동 레일 620px 미만/52px, 필터 입력 디바운스 250ms, 필터 바 검색 디바운스 150ms/최소 폭 220px->140px/안전 여유 6px, 경로 자동완성 250ms/200개, 명령 기록 표 갱신 200ms, 로그 버퍼 2000줄, CSV 미리 보기 100행/150ms, 대시보드 재계산 불투명도 0.55/제외 단축 없음 1.0초, 스핀박스 PageUp/Down 10배/자동 반복 시작 350ms/간격 60ms | 첫 열기 지연 완화, 좁은 창 레일 축소, 입력/렌더 부하 완화, 재계산 시각 피드백 동작은 확인 | 각 지연 시간, 픽셀 폭, 상한 건수, 불투명도와 반복 간격의 정확한 수치 선정 이유 |
 | 표 표시/필터/복원 상수 (`src/gui/table/cell_background.py`, `column_sizing.py`, `video_table_view.py`, `table_top_restore.py`, `table_viewport_restore.py`, `filter_header_view.py`, `column_filter_popover.py`, `numeric_buckets.py`) | 행 강조 호버 글자색 혼합 0.06, 내용 폭 표본 400행, 파일명 폭 104~360px, 행 높이 34px(초기)/32px(일반)/26px(좁게), 폭 캐시 50,000문자/8글꼴, 최소 열 폭 36px, 가로 스크롤 20px, 복원 대기 5000ms(맨 위 행/포커스)/1500ms(가로 스크롤), 헤더 최소 폰트 7.5pt(0.5pt 단위)/필터 버튼 최소 폭 38px/좁은 열 56px/리사이즈 그립 6px, 필터 팝오버 폭 280~440px/체크리스트 최대 높이 230px(범주)/196px(수치), 수치 열 11종 도메인 버킷 경계(키프레임 주의 상한 `<= 4.5초` 시 5.0초/초과 시 2배 포함) | 표 폭 측정 비용 제한, 복원 정착 대기, 좁은 열 조작성 확보, 도메인 구간 필터 제공 동작은 확인 | 각 표본 수, 픽셀/폰트 크기, 캐시 상한, 복원 대기 시간, 11종 수치 버킷 경계값의 선정 이유 |
 
-이 목록은 **상세 조사에서 선정 이유가 비어 있다고 식별한 항목**을 기준으로 합니다. 직접 실측하지 않았더라도 산식/사용자 결정/기각 대안이 남아 있으면 그 근거를 보존했습니다. 분석 중 초기화, 지정 DB 저장 실패, 정리 미리보기 실패, 배치 후 이력 쓰기 실패, 카운트다운 충돌 등은 후속 결함으로 분리했습니다. 문서와 소스만 직접 읽었으며 파일 수정, 실제 데이터 접근, 위임은 없었습니다.
+이 목록은 선정 이유가 확인되지 않은 항목을 기준으로 하며, 산식/사용자 결정/기각 대안이 남아 있는 근거는 보존했다. 조사에서 확인된 구현 결함(분석 중 초기화, 지정 DB 저장 실패, 정리 미리보기 실패, 배치 후 이력 쓰기 실패, 카운트다운 충돌 등)은 `TODO.md` 후속 과제로 분리했다.

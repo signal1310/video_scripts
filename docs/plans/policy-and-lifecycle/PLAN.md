@@ -19,8 +19,8 @@
 |---|---|
 | **무엇을** | 영구 도메인 정책 문서(`docs/policy/` 5개 도메인 + `README.md` 색인) 1판 전수 구축(`0-1`~`1-2`), 사용자 도움말 UI 3곳과 코드/테스트/상시 문서/1회성 옛 `scripts/`의 닫힌 계획 흔적 정리(`2-1a`~`2-3`), `plan-new`/`plan-close` 스킬 신설과 기존 스킬/메타문서/자동 검사 동기화 및 `docs/plans/done/` 폐지(`3-1`~`3-3`) |
 | **왜** | `docs/plans/done/`(5개 파일, 약 887KB)에 일회성 작업 기록과 영구 프로그램 정책/실측 근거가 혼재되어 `결정 N`, `12.N절` 같은 임시 번호가 `src/`(48개 파일 90줄)와 사용자 도움말 UI(3곳)까지 퍼졌고, 닫힌 계획을 삭제할 판단 기준과 1회성 `scripts/` 정리 절차도 없기 때문 |
-| **지금 어디** | `1-1` 전수 조사 완료, `1-2` 정책 1판 5개 도메인 작성 및 교차 중복 제거 완료(Astra 검토 및 사용자 확정 대기) |
-| **다음 한 걸음** | `1-2` Astra 6.3 medium 교차 검토 및 사용자 확정(`P5`), `2-3` 대비 `P6` 합의 |
+| **지금 어디** | `1-2` 정책 1판 5개 도메인 작성 및 교차 검토 완료, `2단계`(`2-1a`, `2-1b`, `2-2`) 착수 |
+| **다음 한 걸음** | `2-1a`/`2-1b` 워커 정리 + `2-2` 상시 문서 정리(`2-3` 전 `P6` 합의) |
 
 **단계 로드맵**
 
@@ -313,7 +313,7 @@
 |---|---|---|---|---|---|---|---|
 | `0-1` | `docs/policy/README.md` 입주 기준, 문서 5축 경계, 졸업 체크리스트 확정 및 `P8` 확인 | 검토 | `병합` | `codebase-cleanup` 마감 | 4.1절, 4.2절, P2, P3, P8 | Sonnet | 정책 문서 기준선과 졸업 범위 확정 |
 | `1-1` | 5개 도메인 묶음별(`evaluation`, `analysis`, `encoding`, `app-data-and-ux`, `calibration`) 전체 코드 전수 분석 + `docs/plans/done/` 유효 정책/실측 추출 조사(읽기 전용) 및 미확인 Why 목록(`P5`) 보고 | 조사 + 검토 | `병합` | `0-1` | 0절 2항, 4.1절, P2, P5 | Opus / Neon high | 빠짐없는 전체 도메인 정책 초안 근거 확보 |
-| `1-2` | 5개 도메인 초안 교차 중복 제거 및 `docs/policy/` 5개 파일 1판 작성, 사용자 검토 확정 | 검토 | `진행` | `1-1`, `P5` 확정 | 4.1절, P2 | Opus / Sonnet | 프로그램 전체 동작 정책과 실측 근거의 단일 기준 문서 완성 |
+| `1-2` | 5개 도메인 초안 교차 중복 제거 및 `docs/policy/` 5개 파일 1판 작성, 사용자 검토 확정 | 검토 | `병합` | `1-1`, `P5` 확정 | 4.1절, P2 | Opus / Sonnet | 프로그램 전체 동작 정책과 실측 근거의 단일 기준 문서 완성 |
 | `2-1a` | `src/core/`, `tests/core/`, 유지 대상 `scripts/`의 닫힌 계획/결정 번호 흔적 정리 | 워커 | `미착수` | `1-2` | 0절 4항, 4.3절 | Sonnet | 코어 및 유지 스크립트 주석의 도메인 개념화 |
 | `2-1b` | `src/service/`, `src/gui/`(사용자 도움말 UI 3곳 포함, 전후 문구 전문 보고), `tests/service/`, `tests/gui/`의 닫힌 계획/결정 번호 흔적 정리 | 워커 | `미착수` | `1-2` | 0절 4항, 4.3절 | Sonnet | 도움말 UI 내부 번호 제거 및 서비스/GUI 주석 개념화 |
 | `2-2` | 상시 문서 정리(`TODO.md` 슬림화, `docs/QA_CHECKLIST.md` 상시화, `docs/terminology/` 포인터 제거, `REVIEW_LOG.md` 순환 규칙, 활성 계획서 `done/` 참조 정리) | 검토 | `미착수` | `1-2` | 4.3절, P4 | Sonnet | 상시 문서에서 닫힌 계획 의존 제거 |
@@ -348,7 +348,7 @@
 
 - `0-1` 기준 확정(`b4fac65`). `1-1` 조사와 검토 자료는 `refs/`에 보존한다.
 - `1-1` 전수 조사 완료: `src` 426개와 `docs/plans/done` 8개(합계 434개) 전수 열람 대장(`refs/coverage-manifest.md`, 완료 400 + 범위 밖 34)과 GUI 보완 조사 4종(`refs/survey-gui-*.md`) 작성.
-- `1-2` 1판 초안 작성 완료: `docs/policy/` 5개 도메인(`evaluation.md`, `analysis.md`, `encoding.md`, `app-data-and-ux.md`, `calibration.md`) 및 `README.md`, `reason-review.md` 동기화 완료. Astra 6.3 medium 교차 검토(Codex 한도 13:11 해제 이후)와 사용자 확정 대기.
+- `1-2` 1판 완료: `docs/policy/` 5개 도메인(`evaluation.md`, `analysis.md`, `encoding.md`, `app-data-and-ux.md`, `calibration.md`) 및 `README.md`, `reason-review.md` 작성 후 Neon medium 교차 검토(`refs/review-policy-1st.md`, 사용자 전환 승인)의 필수 4건·경미 4건 반영 완료. (`P5` 미확인 목록은 `reason-review.md`에 분리 보관.)
 - `P6` 분류표 초안 준비: `refs/scripts-classification.md`에 `scripts/` 46개 전수 분류(유지 29, 이관/조건부 유지 3, 삭제 후보 14) 정리.
 - 사용자 결정: 현재 실사용이 없으므로 조사에서 발견한 결함은 이 계획 이후 후속 작업으로 처리한다. 확인된 항목과 추가 검증 대상은 `TODO.md`에 남긴다.
 

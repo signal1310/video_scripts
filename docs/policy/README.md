@@ -33,6 +33,7 @@
 | [encoding.md](encoding.md) | 인코딩 계획, 품질 제어, 사후 게이트와 배치 실행 |
 | [app-data-and-ux.md](app-data-and-ux.md) | 설정 승계, 저장소, 데이터 보호, 진단과 전역 UX |
 | [calibration.md](calibration.md) | 상수 실측, 정책 판정, 기각 대안과 재측정 조건 |
+| [reason-review.md](reason-review.md) | 선정 이유 미확인 정책과 수치 목록 |
 
 도메인 정책은 현행 규칙, 확인된 설계 근거와 기각 대안, 기준 코드로 구성한다. 실측 문서는 상수 근거, 인코딩 정책 판정, 기각 대안과 재검토 조건을 구분한다. 파일당 30KB를 예산으로 두고 초과 시 기능 단위 수평 분할을 검토한다.
 

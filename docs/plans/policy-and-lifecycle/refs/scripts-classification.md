@@ -1,14 +1,15 @@
 # `scripts/` 전수 분류 (`P6` 합의용)
 
-2026-12-15 기준 `git ls-files -- scripts` 46개 전체와 대응 `tests/tools/` 및 활성 계획서 참조를 대조한 분류다. `2-3` 착수 전 사용자 합의로 삭제 범위를 확정한다.
+2026-12-15 기준 `git ls-files -- scripts` 46개 전체와 대응 `tests/tools/` 및 활성 계획서 참조를 대조한 분류다. `GPT-6.2-Sol (medium)` 재평가 후 사용자 `A`안 합의로 **유지 35개(상시 29 + 재측정 5 + 조건부 유지 1), 이관 후 삭제 11개**를 확정했다.
 
 ## 요약
 
 | 구분 | 개수 | 처리 방향 | 비고 |
 |---|---:|---|---|
 | 상시 유지 (운영/검증/정책/진단/활성 계획) | 29 | 유지 | CI/훅/위생/정책 재측정/`encode-eta-accuracy` 도구 |
-| 이관 또는 조건부 유지 필요 (옛 계획이나 현재 참조 중) | 3 | `P6` 선택 | `measure_5d_quality.py`, `measure_5d_level.py`, `measure_encode_scenarios.py` |
-| 완료 계획 1회성 측정/조사 스크립트 | 14 | 삭제 후보 | 대응 `tests/tools/` 2개 파일 + 1개 일부 함께 정리 |
+| 재측정 유지 (`Sol medium` 재평가 + `A`안 합의) | 5 | 유지 | `check_hw_decode_edges.py`, `measure_compare_playback*.py` 3종(+ 테스트), `measure_encode.py` |
+| 조건부 유지 (활성 후속 계획 검증) | 1 | 유지 | `measure_encode_scenarios.py`(`module-health-and-extensibility` `1-1`/`2-1` 마감까지) |
+| 이관/정리 후 삭제 (`A`안 확정) | 11 | 삭제 | 공용 심볼 이관 2종(`measure_5d_quality.py`, `measure_5d_level.py`) + 완료 계획 1회성 9종(`test_measure_e2e_6b.py` 포함) |
 
 ## 1. 상시 유지 대상 (29개)
 

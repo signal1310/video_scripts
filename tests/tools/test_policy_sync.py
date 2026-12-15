@@ -33,11 +33,12 @@ from tests.tools._doc_helpers import (
     missing_numbers,
     operator_segments,
     percent_values,
+    policy_anchor_problems,
+    reason_review_problems,
+    reference_code_problems,
     strip_ticks,
     token_present,
 )
-
-_SCALAR_CHECK: list[dict[str, Any]] = [{"module": "fake", "symbol": "FOO", "format": "scalar"}]
 
 _CONTRACTS_PATH = _REPO_ROOT / "docs" / "policy" / "contracts.json"
 _KNOWN_KINDS = {
@@ -642,104 +643,49 @@ def _encoder_row_problems(
     return problems
 
 
+# - 스캔 대상이 비면 대조가 통째로 사라져도 통과하므로 실문서 최소 규모를 함께 고정
+_MIN_REFERENCE_DOCS = 4
+_MIN_REFERENCE_LINES = 37
+_MIN_REFERENCE_ITEMS = 291
+_MIN_ANCHOR_LINKS = 4
+_MIN_REASON_REVIEW_ROWS = 37
 
-class TestConstantRowComparison(unittest.TestCase):
-    """값 열 비교가 값/순서/키 대응 불일치에 실패하고 4열 실측 수치에는 반응하지 않는지 검증"""
 
-    def _resolve(self, value: float) -> Any:
-        return lambda _module, _symbol: value
+class TestPolicyReferenceAnchors(unittest.TestCase):
+    """도메인 정책 문서 기준 코드, 로컬 `#` 앵커, 선정 이유 확인 목록 양방향 대조"""
 
-    def test_value_mismatch_fails(self) -> None:
-        cells = ("`FOO`", "코드", "`1.5` (설명)", "실측 2026-12-05 값 9.9", "한계")
-        self.assertEqual(evaluate_constant_row(cells, 2, _SCALAR_CHECK, self._resolve(1.5)), [])
-        problems = evaluate_constant_row(cells, 2, _SCALAR_CHECK, self._resolve(2.5))
-        self.assertTrue(problems, "현행 값이 어긋나면 문제가 보고되어야 함")
-
-    def test_measured_column_change_is_ignored(self) -> None:
-        cells_a = ("`FOO`", "코드", "`1.5` (설명)", "실측 9.9", "한계")
-        cells_b = ("`FOO`", "코드", "`1.5` (설명)", "과거 표본 1.1, 7.7, 날짜", "한계")
-        for cells in (cells_a, cells_b):
-            self.assertEqual(
-                evaluate_constant_row(cells, 2, _SCALAR_CHECK, self._resolve(1.5)),
-                [],
-                "4열 실측 근거가 바뀌어도 통과해야 함",
-            )
-
-    def test_mapping_compares_numbers_not_spelling(self) -> None:
-        checks = [{"module": "fake", "symbol": "MAP", "format": "mapping"}]
-        resolver = lambda _module, _symbol: {"libsvtav1": 2.38}  # noqa: E731
-        cells = ("`MAP`", "코드", "`libsvtav1 2.380`", "실측", "한계")
-        self.assertEqual(
-            evaluate_constant_row(cells, 2, checks, resolver),
-            [],
-            "2.380과 2.38은 같은 숫자로 봐야 함",
+    def test_reference_code_files_and_symbols_exist(self) -> None:
+        stats: dict[str, int] = {}
+        problems = reference_code_problems(_REPO_ROOT, stats=stats)
+        self.assertEqual(problems, [], "\n".join(problems))
+        self.assertGreaterEqual(
+            stats.get("documents", 0), _MIN_REFERENCE_DOCS, "기준 코드 문서를 읽지 않음"
+        )
+        self.assertGreaterEqual(
+            stats.get("lines", 0), _MIN_REFERENCE_LINES, "기준 코드 줄을 스캔하지 않음"
+        )
+        self.assertGreaterEqual(
+            stats.get("items", 0), _MIN_REFERENCE_ITEMS, "기준 코드 항목을 해석하지 않음"
         )
 
-    def test_ordered_values_keep_position(self) -> None:
-        checks = [
-            {
-                "format": "ordered",
-                "symbols": [
-                    {"module": "fake", "symbol": "A_HW"},
-                    {"module": "fake", "symbol": "A_CPU"},
-                ],
-            }
-        ]
-        values = {"A_HW": 3.0, "A_CPU": 2.0}
-        resolver = lambda _module, symbol: values[symbol]  # noqa: E731
-        self.assertEqual(
-            evaluate_constant_row(("`X`", "코드", "`3` / `2`", "실측", "한계"), 2, checks, resolver),
-            [],
+    def test_policy_local_anchors_resolve(self) -> None:
+        stats: dict[str, int] = {}
+        problems = policy_anchor_problems(_REPO_ROOT, stats=stats)
+        self.assertEqual(problems, [], "\n".join(problems))
+        self.assertGreaterEqual(
+            stats.get("documents", 0), _MIN_REFERENCE_DOCS, "정책 문서를 읽지 않음"
         )
-        swapped = ("`X`", "코드", "`2` / `3`", "실측", "한계")
-        self.assertTrue(
-            evaluate_constant_row(swapped, 2, checks, resolver),
-            "순서가 바뀌면 값이 모두 있어도 실패해야 함",
+        self.assertGreaterEqual(
+            stats.get("anchors", 0), _MIN_ANCHOR_LINKS, "`#` 앵커 링크를 검사하지 않음"
         )
 
-    def test_mapping_key_and_number_must_share_span(self) -> None:
-        checks = [{"module": "fake", "symbol": "MAP", "format": "mapping"}]
-        resolver = lambda _module, _symbol: {"hevc_nvenc": 3.25}  # noqa: E731
-        split_cell = ("`MAP`", "코드", "`hevc_nvenc` `3.25`", "실측", "한계")
-        self.assertTrue(
-            evaluate_constant_row(split_cell, 2, checks, resolver),
-            "키와 숫자가 다른 코드 구간이면 실패해야 함",
+    def test_reason_review_rows_match(self) -> None:
+        stats: dict[str, int] = {}
+        problems = reason_review_problems(_REPO_ROOT, stats=stats)
+        self.assertEqual(problems, [], "\n".join(problems))
+        self.assertGreaterEqual(
+            stats.get("review_rows", 0), _MIN_REASON_REVIEW_ROWS, "reason-review 행을 읽지 않음"
         )
-        swapped_cell = ("`MAP`", "코드", "`hevc_nvenc 2.41`, `h264_nvenc 3.25`", "실측", "한계")
-        swapped = lambda _module, _symbol: {"hevc_nvenc": 3.25, "h264_nvenc": 2.41}  # noqa: E731
-        self.assertTrue(
-            evaluate_constant_row(swapped_cell, 2, checks, swapped),
-            "키별 값이 서로 바뀌면 실패해야 함",
-        )
-
-    def test_section_and_table_parse(self) -> None:
-        text = "# 제목\n## 표 절\n| 키 | 값 |\n|---|---|\n| `A` | `1` |\n"
-        body, first_line = find_section(text, "표 절")
-        table = find_table(body, first_line, ["키", "값"])
-        self.assertEqual(len(table.rows), 1)
-        self.assertEqual(table.rows[0].line_no, 5)
-        self.assertEqual(strip_ticks(table.rows[0].cells[0]), "A")
-
-
-class TestBoundaryHelpers(unittest.TestCase):
-    """경계 토큰과 연산자 조각 비교가 부분 문자열을 통과시키지 않는지 검증"""
-
-    def test_token_boundary(self) -> None:
-        self.assertTrue(token_present("`TRAPEZOIDS = 400`", "TRAPEZOIDS = 400"))
-        self.assertFalse(token_present("`TRAPEZOIDS = 4000`", "TRAPEZOIDS = 400"))
-        self.assertTrue(token_present("값은 95% 초과면", "95%"))
-        self.assertFalse(token_present("값은 195% 초과면", "95%"))
-
-    def test_operator_segments_pair_nearest_number(self) -> None:
-        text = "BD-Rate > `+2.0%`인 표본 `>= 2`개"
-        greater = operator_segments(text, ">")
-        self.assertEqual(len(greater), 1)
-        self.assertEqual(missing_numbers(greater[0], [2.0]), [])
-        self.assertEqual(missing_numbers(greater[0], [9.0]), [9.0])
-        at_least = operator_segments(text, ">=")
-        self.assertEqual(len(at_least), 1)
-        self.assertEqual(missing_numbers(at_least[0], [2.0]), [])
-        self.assertEqual(missing_numbers(at_least[0], [3.0]), [3.0])
 
 
 

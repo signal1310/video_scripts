@@ -2,14 +2,16 @@
 
 - 값을 복제하지 않고 문서 셀에서 숫자와 코드 이름만 뽑아 코드 기준 정의와 비교한다
 - 표의 값 열만 읽어 실측 근거 열(4열 등)이나 과거 수치가 바뀌어도 반응하지 않는다
+- 기준 코드 줄의 파일/심볼(AST), 로컬 `#` 앵커(GFM), 선정 이유 표 행 이름도 같은 방식으로 대조한다
 """
 
 from __future__ import annotations
 
 import ast
 import math
+import pathlib
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,6 +20,37 @@ PERCENT_RE: re.Pattern[str] = re.compile(r"(\d+)%")
 CODE_SPAN_RE: re.Pattern[str] = re.compile(r"`([^`]+)`")
 HEADING_RE: re.Pattern[str] = re.compile(r"^(#{1,6})\s+(.*)$")
 _SEPARATOR_CELLS = {"-", ":", " "}
+
+POLICY_DIR = "docs/policy"
+REFERENCE_MARKER = "- **기준 코드**:"
+DOMAIN_REFERENCE_DOCS: tuple[str, ...] = (
+    "evaluation.md",
+    "analysis.md",
+    "encoding.md",
+    "app-data-and-ux.md",
+)
+# - 도메인 문서별 선정 이유 확인 목록 절과 대조할 reason-review.md 절 제목
+DOMAIN_REASON_SECTIONS: dict[str, str] = {
+    "evaluation.md": "1. 판정",
+    "analysis.md": "2. 분석",
+    "encoding.md": "3. 인코딩",
+    "app-data-and-ux.md": "4. 설정",
+}
+REASON_REVIEW_DOC = "reason-review.md"
+REASON_REVIEW_HEADER: tuple[str, ...] = (
+    "항목과 코드",
+    "현행 값/동작",
+    "확인된 근거",
+    "별도 검토에 남길 이유",
+)
+UNCONFIRMED_HEADER: tuple[str, ...] = ("확인 목록의 항목", "이 문서의 절", "이유를 확인하지 못한 내용")
+# - reason-review 한 행이 여러 도메인 행을 합쳐 적힌 경우의 명시 대응. 현재 문서는 1:1이라 비어 있음
+REASON_REVIEW_ALIASES: dict[str, tuple[str, ...]] = {}
+
+_REFERENCE_ITEM_RE: re.Pattern[str] = re.compile(r"`([^`]+)`(?:\s*\(([^)]*)\))?")
+_FENCE_RE: re.Pattern[str] = re.compile(r"^\s*(```|~~~)")
+_LINK_RE: re.Pattern[str] = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
+_GITHUB_PUNCT_RE: re.Pattern[str] = re.compile(r"[^\w\s-]", re.UNICODE)
 
 # - 코드 모듈에서 심볼 값을 꺼내는 해석기(모듈 점 경로, 심볼 이름) -> 값
 Resolver = Callable[[str, str], Any]
@@ -366,3 +399,354 @@ def function_returns(source: str, func_name: str) -> list[tuple[str, ...]]:
         collected.append((node.lineno, values))
     collected.sort(key=lambda item: item[0])
     return [values for _, values in collected]
+
+@dataclass(frozen=True)
+class ReferenceItem:
+    """기준 코드 한 항목: 저장소 기준 파일 경로와 그 첫 파일에 적용할 심볼 이름"""
+
+    files: tuple[str, ...]
+    symbols: tuple[str, ...]
+    line_no: int
+
+
+def parse_reference_items(line: str, line_no: int) -> list[ReferenceItem]:
+    """`- **기준 코드**:` 줄에서 파일 경로와 괄호 속 심볼 묶음 추출
+
+    - 디렉터리 표기(`src/core/analysis/`) 뒤 괄호는 파일 이름으로 결합한다
+    - 파일 경로 뒤 괄호는 그 파일의 심볼이다
+    """
+    _head, _sep, text = line.partition(REFERENCE_MARKER)
+    items: list[ReferenceItem] = []
+    for match in _REFERENCE_ITEM_RE.finditer(text):
+        name = match.group(1).strip()
+        tokens = CODE_SPAN_RE.findall(match.group(2) or "")
+        if name.endswith("/"):
+            items.extend(ReferenceItem((name + token,), (), line_no) for token in tokens)
+        else:
+            items.append(ReferenceItem((name,), tuple(tokens), line_no))
+    return items
+
+
+def _assigned_names(target: ast.expr) -> list[str]:
+    """대입 대상에서 뽑은 이름 목록(튜플/리스트 분해 포함)"""
+    if isinstance(target, ast.Name):
+        return [target.id]
+    if isinstance(target, ast.Tuple | ast.List):
+        return [name for element in target.elts for name in _assigned_names(element)]
+    return []
+
+
+def module_defined_symbols(path: pathlib.Path) -> set[str]:
+    """모듈 최상위 정의와 최상위 클래스 직계 메서드/속성 이름 집합"""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    names: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            names.add(node.name)
+        elif isinstance(node, ast.ClassDef):
+            names.add(node.name)
+            for child in node.body:
+                if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                    names.add(child.name)
+                elif isinstance(child, ast.Assign):
+                    for target in child.targets:
+                        names.update(_assigned_names(target))
+                elif isinstance(child, ast.AnnAssign):
+                    names.update(_assigned_names(child.target))
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                names.update(_assigned_names(target))
+        elif isinstance(node, ast.AnnAssign):
+            names.update(_assigned_names(node.target))
+    return names
+
+
+def _malformed_reference_problems(doc_path: str, line: str, line_no: int) -> list[str]:
+    """파일 뒤 괄호에 백틱 심볼이 없어 심볼 검사를 건너뛰는 표기를 문제로 보고"""
+    _head, _sep, text = line.partition(REFERENCE_MARKER)
+    problems: list[str] = []
+    for match in _REFERENCE_ITEM_RE.finditer(text):
+        parenthetical = match.group(2)
+        if parenthetical is None or not parenthetical.strip():
+            continue
+        if CODE_SPAN_RE.findall(parenthetical):
+            continue
+        problems.append(
+            f"{doc_path}:{line_no} 기준 코드 괄호에 백틱 심볼 없음:"
+            f" {match.group(1).strip()} ({parenthetical.strip()})"
+        )
+    return problems
+
+
+def reference_line_problems(
+    root: pathlib.Path, doc_path: str, line: str, line_no: int
+) -> list[str]:
+    """기준 코드 한 줄의 파일 실존과 심볼(클래스 멤버 포함) 존재 문제 목록"""
+    items = parse_reference_items(line, line_no)
+    problems = _malformed_reference_problems(doc_path, line, line_no)
+    if not items:
+        problems.append(f"{doc_path}:{line_no} 기준 코드 항목 해석 불가: {line.strip()}")
+        return problems
+    for item in items:
+        for file_path in item.files:
+            target = root / file_path
+            if not target.is_file():
+                problems.append(f"{doc_path}:{line_no} 기준 코드 파일 없음: {file_path}")
+                continue
+            if not item.symbols:
+                continue
+            try:
+                defined = module_defined_symbols(target)
+            except SyntaxError as exc:
+                problems.append(f"{doc_path}:{line_no} 구문 오류: {file_path} ({exc})")
+                continue
+            for symbol in item.symbols:
+                if symbol not in defined:
+                    problems.append(f"{doc_path}:{line_no} 심볼 없음: {file_path} `{symbol}`")
+    return problems
+
+
+def reference_code_problems(
+    root: pathlib.Path,
+    doc_paths: Sequence[str] | None = None,
+    stats: dict[str, int] | None = None,
+) -> list[str]:
+    """도메인 정책 문서의 기준 코드 줄을 파일/심볼(AST)까지 대조한 문제 목록
+
+    - `stats`를 주면 읽은 문서 수, 기준 코드 줄 수, 해석한 항목 수를 누적한다
+    """
+    targets = doc_paths
+    if targets is None:
+        targets = [f"{POLICY_DIR}/{name}" for name in DOMAIN_REFERENCE_DOCS]
+    problems: list[str] = []
+    for doc_path in targets:
+        source = root / doc_path
+        if not source.is_file():
+            problems.append(f"{doc_path} 파일 없음")
+            continue
+        if stats is not None:
+            stats["documents"] = stats.get("documents", 0) + 1
+        for line_no, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
+            if REFERENCE_MARKER in line:
+                if stats is not None:
+                    stats["lines"] = stats.get("lines", 0) + 1
+                    stats["items"] = stats.get("items", 0) + len(
+                        parse_reference_items(line, line_no)
+                    )
+                problems.extend(reference_line_problems(root, doc_path, line, line_no))
+    return problems
+
+
+
+
+def gfm_anchor(heading: str) -> str:
+    """헤딩 텍스트를 GFM 앵커로 변환(구두점 제거, 공백 -> `-`, 소문자, 한글 유지)"""
+    return _GITHUB_PUNCT_RE.sub("", heading.strip()).replace(" ", "-").lower()
+
+
+def _iter_unfenced_numbered_lines(text: str) -> Iterator[tuple[int, str]]:
+    """코드 펜스 안을 제외한 (1 기준 줄 번호, 줄)을 순서대로 반환"""
+    fence: str | None = None
+    for line_no, line in enumerate(text.splitlines(), 1):
+        marker = _FENCE_RE.match(line)
+        if marker is not None:
+            token = marker.group(1)
+            if fence is None:
+                fence = token
+            elif fence == token:
+                fence = None
+            continue
+        if fence is None:
+            yield line_no, line
+
+
+def _iter_unfenced_lines(text: str) -> Iterator[str]:
+    """코드 펜스 안을 제외한 줄을 순서대로 반환"""
+    for _line_no, line in _iter_unfenced_numbered_lines(text):
+        yield line
+
+
+def heading_anchors(text: str) -> list[str]:
+    """코드 펜스를 제외한 헤딩의 GFM 앵커 목록(중복은 유일해질 때까지 `-N` 접미사)
+
+    - `A`, `A`, `A-1`처럼 접미사가 기존 앵커와 겹치면 `a-1-1`로 늘려 GitHub와 맞춘다
+    """
+    anchors: list[str] = []
+    used: set[str] = set()
+    for line in _iter_unfenced_lines(text):
+        match = HEADING_RE.match(line)
+        if match is None:
+            continue
+        base = gfm_anchor(match.group(2))
+        anchor = base
+        index = 1
+        while anchor in used:
+            anchor = f"{base}-{index}"
+            index += 1
+        used.add(anchor)
+        anchors.append(anchor)
+    return anchors
+
+
+def local_markdown_links(text: str) -> list[tuple[int, str]]:
+    """외부 http(s) 링크와 코드 펜스 안을 뺀 로컬 Markdown 링크 대상 목록(줄 번호, 대상)"""
+    links: list[tuple[int, str]] = []
+    for line_no, line in _iter_unfenced_numbered_lines(text):
+        for target in _LINK_RE.findall(line):
+            if target.startswith(("http://", "https://", "mailto:")):
+                continue
+            links.append((line_no, target))
+    return links
+
+
+def anchor_link_problems(
+    root: pathlib.Path,
+    doc_path: str,
+    text: str,
+    stats: dict[str, int] | None = None,
+) -> list[str]:
+    """로컬 Markdown 링크의 대상 파일 실존과 `#` 앵커 해석 문제 목록
+
+    - `stats`를 주면 검사한 로컬 링크 수와 `#` 앵커 링크 수를 누적한다
+    """
+    cache: dict[str, list[str]] = {doc_path: heading_anchors(text)}
+    problems: list[str] = []
+    for line_no, target in local_markdown_links(text):
+        if stats is not None:
+            stats["links"] = stats.get("links", 0) + 1
+            if target.partition("#")[2]:
+                stats["anchors"] = stats.get("anchors", 0) + 1
+        file_part, _sep, anchor = target.partition("#")
+        if file_part:
+            resolved = pathlib.PurePosixPath(doc_path).parent / file_part
+            if not (root / resolved).is_file():
+                problems.append(f"{doc_path}:{line_no} 링크 대상 파일 없음: {target}")
+                continue
+            doc_key = resolved.as_posix()
+        else:
+            doc_key = doc_path
+        if not anchor:
+            continue
+        if doc_key not in cache:
+            cache[doc_key] = heading_anchors((root / doc_key).read_text(encoding="utf-8"))
+        if anchor not in cache[doc_key]:
+            problems.append(f"{doc_path}:{line_no} 앵커 없음: {target}")
+    return problems
+
+
+def policy_anchor_problems(
+    root: pathlib.Path,
+    doc_paths: Sequence[str] | None = None,
+    stats: dict[str, int] | None = None,
+) -> list[str]:
+    """docs/policy 문서의 로컬 링크와 `#` 앵커를 모두 대조한 문제 목록
+
+    - `stats`를 주면 읽은 문서 수, 검사한 로컬 링크 수, `#` 앵커 링크 수를 누적한다
+    """
+    targets = doc_paths
+    if targets is None:
+        targets = sorted(
+            f"{POLICY_DIR}/{path.name}" for path in (root / POLICY_DIR).glob("*.md")
+        )
+    problems: list[str] = []
+    for doc_path in targets:
+        source = root / doc_path
+        if not source.is_file():
+            problems.append(f"{doc_path} 파일 없음")
+            continue
+        if stats is not None:
+            stats["documents"] = stats.get("documents", 0) + 1
+        problems.extend(
+            anchor_link_problems(root, doc_path, source.read_text(encoding="utf-8"), stats)
+        )
+    return problems
+
+def row_title(cell: str) -> str:
+    """표 1열에서 괄호 앞 제목만 정규화한 행 이름"""
+    return normalize_key(cell.split(" (", 1)[0])
+
+
+def _column_names(table: Table) -> list[tuple[int, str]]:
+    """표 데이터 행의 1열 이름과 줄 번호 목록"""
+    return [(row.line_no, row_title(row.cells[0])) for row in table.rows if row.cells]
+
+
+def reason_review_row_problems(
+    review_text: str,
+    doc_text: str,
+    doc_path: str,
+    section: str,
+    aliases: Mapping[str, tuple[str, ...]] | None = None,
+    stats: dict[str, int] | None = None,
+) -> list[str]:
+    """reason-review 한 절 표와 도메인 문서 미확인 표의 행 이름 양방향 문제 목록
+
+    - 별칭 그룹은 대응 쪽에 그룹의 모든 이름이 실제로 있어야 인정한다
+    - `stats`를 주면 reason-review 쪽 데이터 행 수를 누적한다
+    """
+    try:
+        body, first_line = find_section(review_text, section)
+        review_table = find_table(body, first_line, REASON_REVIEW_HEADER)
+    except ValueError as exc:
+        return [f"{POLICY_DIR}/{REASON_REVIEW_DOC} {section}: {exc}"]
+    try:
+        body, first_line = find_section(doc_text, "선정 이유 미확인 항목")
+        doc_table = find_table(body, first_line, UNCONFIRMED_HEADER)
+    except ValueError as exc:
+        return [f"{doc_path}: {exc}"]
+    alias_map = REASON_REVIEW_ALIASES if aliases is None else aliases
+    review_rows = _column_names(review_table)
+    doc_rows = _column_names(doc_table)
+    review_names = {name for _line, name in review_rows}
+    doc_names = {name for _line, name in doc_rows}
+    if stats is not None:
+        stats["review_rows"] = stats.get("review_rows", 0) + len(review_rows)
+    expanded_review = set(review_names)
+    expanded_doc = set(doc_names)
+    problems: list[str] = []
+    for name, covered in alias_map.items():
+        group = {name, *covered}
+        if name not in review_names and name not in doc_names:
+            continue
+        expanded_review |= group
+        expanded_doc |= group
+        if name in review_names:
+            for member in sorted(set(covered) - doc_names):
+                problems.append(
+                    f"{doc_path} ({POLICY_DIR}/{REASON_REVIEW_DOC} {section}):"
+                    f" 별칭 '{name}' 대응 행 없음 '{member}'"
+                )
+        if name in doc_names:
+            for member in sorted(set(covered) - review_names):
+                problems.append(
+                    f"{doc_path} ({POLICY_DIR}/{REASON_REVIEW_DOC} {section}):"
+                    f" 별칭 '{name}' 확인 목록 행 없음 '{member}'"
+                )
+    for line_no, name in review_rows:
+        if name not in expanded_doc:
+            problems.append(
+                f"{doc_path} ({POLICY_DIR}/{REASON_REVIEW_DOC} {section}:{line_no}):"
+                f" 도메인 표에 행 없음 '{name}'"
+            )
+    for line_no, name in doc_rows:
+        if name not in expanded_review:
+            problems.append(
+                f"{doc_path}:{line_no} ({POLICY_DIR}/{REASON_REVIEW_DOC} {section}):"
+                f" 확인 목록에 행 없음 '{name}'"
+            )
+    return problems
+
+
+def reason_review_problems(
+    root: pathlib.Path, stats: dict[str, int] | None = None
+) -> list[str]:
+    """reason-review.md 4개 절과 도메인 4문서 선정 이유 미확인 표의 양방향 대조"""
+    review_text = (root / POLICY_DIR / REASON_REVIEW_DOC).read_text(encoding="utf-8")
+    problems: list[str] = []
+    for name, section in DOMAIN_REASON_SECTIONS.items():
+        doc_path = f"{POLICY_DIR}/{name}"
+        doc_text = (root / doc_path).read_text(encoding="utf-8")
+        problems.extend(
+            reason_review_row_problems(review_text, doc_text, doc_path, section, stats=stats)
+        )
+    return problems

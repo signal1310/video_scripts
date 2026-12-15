@@ -443,6 +443,7 @@ class TestMetadataSync(unittest.TestCase):
             "scripts/verify_hygiene.py --staged",
             "tests.tools.test_metadata_sync",
             "tests.tools.test_policy_sync",
+            "tests.tools.test_doc_helpers",
         ):
             self.assertIn(token, hook_text)
 

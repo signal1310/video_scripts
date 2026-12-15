@@ -77,7 +77,7 @@
 
 1. 새 용어가 필요하면 `AGENTS.md` 3절 절차로 승인받은 뒤 해당 도메인 문서의 표를 먼저 수정
 2. 위 기준 정의를 수정하고, 같은 용어를 직접 쓰는 문자열(툴팁, 카드, 설정 제목)을 함께 수정
-3. 문서와 코드에서 해당 도메인 표의 `쓰지 않음` 열과 `tests/tools/test_metadata_sync.py` 폐기어 목록이 남아 있지 않은지 `rg`로 점검
+3. 문서와 코드에서 해당 도메인 표의 `쓰지 않음` 열과 [retired_terms.json](retired_terms.json) 폐기어 목록이 남아 있지 않은지 `rg` 및 동기화 테스트로 점검
 4. 문자열을 단언하는 테스트 갱신
 5. `README.md`, `ARCHITECTURE.md`, `docs/USER_GUIDE.md`의 용어 동기화
 6. `scripts/check.ps1` 통과 확인
@@ -90,14 +90,14 @@
 2. 영문 약어이면 좁은 곳 전용으로 한정하고 툴팁에 풀이 추가
 3. "미미", "불량" 같은 주관어가 아닌 기준어("초과", "미달")로 작성
 4. 부호 규칙(P4)과 문체(P7) 확인
-5. 해당 도메인 문서의 표에 행을 추가하고, 대체되는 문맥성 옛 용어는 같은 행의 `쓰지 않음` 열에 기록하며 회귀 위험이 큰 명확한 복합 금지어는 `tests/tools/test_metadata_sync.py`에 추가
+5. 해당 도메인 문서의 표에 행을 추가하고, 대체되는 문맥성 옛 용어는 같은 행의 `쓰지 않음` 열에 기록하며 회귀 위험이 큰 명확한 복합 금지어는 [retired_terms.json](retired_terms.json)에 추가
 
 ## 7. 폐기 용어 관리
 
 문서와 코드에서 폐기 용어가 남아 있지 않도록 점검한다(수동 점검은 `rg`로 수행). 폐기 용어는 성격에 따라 두 층으로 나누어 관리한다.
 
 - 문맥성 대체어와 도메인별 폐기어(예: 해상도 의미의 `가로/세로`, 여백 의미의 `띠`, 재생 위치 이동 의미의 `탐색`, 개명 전 화면 용어): 해당 도메인 문서 표의 `쓰지 않음` 열에 표준어와 나란히 기록해 문맥을 보며 점검
-- 명확한 복합 금지어(회귀 위험이 크고 일반 문장에 쓰이지 않는 복합어): `tests/tools/test_metadata_sync.py`의 `test_deprecated_terms_absent_from_docs` 단일 목록으로 자동 검사(`전후 비교` 옛 이름의 코드 회귀는 같은 파일의 `test_compare_feature_old_name_absent_from_gui_and_core_sources`가 별도 검사)
+- 명확한 복합 금지어(회귀 위험이 크고 일반 문장에 쓰이지 않는 복합어): [retired_terms.json](retired_terms.json) 공용 레지스트리를 기준으로 `tests/tools/test_metadata_sync.py`, `tests/tools/test_terminology_sync.py`, `tests/gui/help/`가 문서, 도움말, UI 문자열의 재유입을 자동 검사
 - 허용 예외: "단축"은 "단축키" 전용, "탐색"은 "탐색기"와 경로 자동완성의 폴더 열기 동작(예: `선택 폴더 탐색`)에만 허용하며 재생 위치 이동에는 쓰지 않음. 제외된 과화질 카드의 `N분 단축`, `단축 없음`은 승인된 표기([common.md](common.md) 3절, 8절)
 - 가이드 수식의 변수 표기(`B_opt` 등)와 "I-프레임"은 3절의 첫 등장 병기 규칙에 따라 유지
 - 사용 가이드의 용어 사전 탭은 `src/gui/help/glossary_data.py`를 기준 정의로 사용하며 별도 웹 페이지는 만들지 않음

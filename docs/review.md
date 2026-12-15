@@ -1,10 +1,10 @@
 # 검토 작업 규칙 (`docs/review.md`)
 
-구현 에이전트와 검토 담당이 나눠 맡는 작업(`docs/plans/index.md`의 `PLAN.md`)에서 검토 담당이 지키는 규칙. 구현 규칙은 `AGENTS.md`가 기준이며, 이 문서는 검토, 계획, 사용자 소통 절차를 더함.
+구현 에이전트와 검토 담당이 나눠 맡는 작업(`docs/plans/index.md`의 `plan.md`)에서 검토 담당이 지키는 규칙. 구현 규칙은 `AGENTS.md`가 기준이며, 이 문서는 검토, 계획, 사용자 소통 절차를 더함.
 
 ## 1. 역할 분담
 - 구현 에이전트: 코드와 테스트를 쓰고 커밋함. 필수 동기화 문서(`docs/architecture.md`, `README.md`, `docs/terminology/` 등)는 해당 코드 커밋에 포함. 계획서(`docs/plans/**`), `docs/policy/**`, `docs/todo.md` 같은 메타 문서는 수정하지 않으며 메타 문서만의 커밋도 만들지 않음
-- 검토 담당: 구현 보고와 커밋을 해당 `PLAN.md`, `docs/policy/`, `AGENTS.md`, `CLAUDE.md`와 대조해 검토하고, 진행 기록과 메타 문서(`docs/plans/**`, `docs/policy/**`, `docs/todo.md`, `docs/terminology/`)를 직접 편집함. 브리프를 쓰고 결정 대기 항목을 정리하며, 코드는 사용자가 요청한 작은 수정 외에는 쓰지 않음
+- 검토 담당: 구현 보고와 커밋을 해당 `plan.md`, `docs/policy/`, `AGENTS.md`, `CLAUDE.md`와 대조해 검토하고, 진행 기록과 메타 문서(`docs/plans/**`, `docs/policy/**`, `docs/todo.md`, `docs/terminology/`)를 직접 편집함. 브리프를 쓰고 결정 대기 항목을 정리하며, 코드는 사용자가 요청한 작은 수정 외에는 쓰지 않음
 - 위임과 감사: 구현/수정은 `cline-bridge` 워커(`start_implementer`, `dispatch_implementer`)에 맡겨 커밋과 보고를 수거함(브리지 부재 시만 붙여넣기 전달). 감사는 7절을 따르며 구현 세션과 분리된 읽기 전용 워커로 돌림
 - 현황과 인계: 실행 중 run, 큐, 브랜치 상태, 감사는 브리지 `tasks.md`가 정본이므로 여기서부터 읽음(브리지 `AGENTS.md` 1.1절). 대기 작업은 브리지 `queue/`(한 항목 한 파일, 승인 시각 포함), 긴 참고 자료는 `queue/refs/`에 둠. 지속 규칙은 이 문서, `AGENTS.md`, 계획서, `docs/policy/`, `docs/todo.md`에만 두고 개인 메모리/세션 임시 폴더/저장소 메모 파일에는 두지 않음
 - 사용자 답변은 `.agents/skills/adhd-mode/SKILL.md`를 따름. 수동 전달 폴백 시 브리프는 코드 블록 하나로 주고 앞에 "다음 할 일: 붙여넣기"를 둠
@@ -19,7 +19,7 @@
 
 ## 3. 브리프 골격
 1. 작업 한 줄. 이번에 하지 않을 것을 명시(예: "후속 단계 범위는 제외합니다")
-2. 먼저 읽을 것: `AGENTS.md`, 해당 계획 `PLAN.md`의 규칙 절, 관련 `docs/policy/*.md` 문서, 관련 코드 경로
+2. 먼저 읽을 것: `AGENTS.md`, 해당 계획 `plan.md`의 규칙 절, 관련 `docs/policy/*.md` 문서, 관련 코드 경로
 3. 항목별 지시와 수용 기준(Contract-First): 통과할 테스트 시나리오/실패 재현 조건 명시. 결함은 재현 테스트를 먼저 쓰고 실패 확인 뒤 수정
 4. 지킬 것
    - 붙여넣기 전달 세션은 계층/원인별 소커밋마다 `check.ps1` 통과 필수(메타 단독 커밋 금지). `cline-bridge` 워커는 `git commit`과 `check.ps1` 실행을 하지 않고 Ruff, BasedPyright(변경 파일), 타깃 `unittest -b` 통과 후 `.cline_commit_message.txt`를 남기며, 커밋과 `check.ps1`은 브리지와 검토 담당이 처리(브리지 `AGENTS.md` 1.2절, 7.3절)
@@ -33,7 +33,7 @@
 
 ## 4. 사용자 결정과 문서 커밋
 - 결정 항목은 번호와 추천안(맨 앞), 한 줄 대안을 제시(미응답 결정은 밝히고 재질문). 사용자는 "추천대로" 또는 "번호 + 대안"으로 답함
-- 문서(`PLAN.md`, `docs/policy/`, `docs/todo.md`, `docs/terminology/`, `docs/architecture.md`) 커밋은 사용자 "커밋" 지시 뒤에만 하며 큰 단계 전환 시점 1커밋으로 모음("추천대로, 커밋"은 기록+커밋, "추천대로"는 기록만). 커밋 전 `git status`로 워커 미커밋 변경 확인 및 선커밋. `verify_hygiene.py` + `test_metadata_sync` + `pre-commit`으로 갈음, `Co-Authored-By` 금지
+- 문서(`plan.md`, `docs/policy/`, `docs/todo.md`, `docs/terminology/`, `docs/architecture.md`) 커밋은 사용자 "커밋" 지시 뒤에만 하며 큰 단계 전환 시점 1커밋으로 모음("추천대로, 커밋"은 기록+커밋, "추천대로"는 기록만). 커밋 전 `git status`로 워커 미커밋 변경 확인 및 선커밋. `verify_hygiene.py` + `test_metadata_sync` + `pre-commit`으로 갈음, `Co-Authored-By` 금지
 - 큰 리팩터링: 다중 모듈 시 후보/순서/보류/커밋 단위를 먼저 정리한 뒤(확인 항목 3, 대량 제거/개명은 항상 합의) 일괄 수행. 분할 후 `verify_module_size.py` 확인
 - `자동` 모드 기록은 7.6절 따름. 사용자 확인 `응답:` 수정 지시는 후속 처리(워커는 사용자 확인 미작성). GUI 결과에는 라이트/다크 실기 확인 항목을 적고, 취향 지적은 팔레트 토큰 시안 여러 개+추천안 1개 제시
 

@@ -217,16 +217,16 @@ def _git_paths(args: list[str]) -> list[str]:
         encoding="utf-8",
         errors="replace",
     )
-    return [line.strip() for line in out.splitlines() if line.strip()]
+    return [entry for entry in out.split("\0") if entry]
 
 
 def collect_target_paths(staged_only: bool) -> list[str]:
     """검사 대상 상대 경로(POSIX 형식) 목록을 수집"""
     if staged_only:
-        return _git_paths(["diff", "--cached", "--name-only", "--diff-filter=ACMR"])
+        return _git_paths(["diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR"])
 
-    tracked = _git_paths(["ls-files"])
-    untracked = _git_paths(["ls-files", "--others", "--exclude-standard"])
+    tracked = _git_paths(["ls-files", "-z"])
+    untracked = _git_paths(["ls-files", "-z", "--others", "--exclude-standard"])
     # 중복 제거 및 순서 보존
     seen: set[str] = set()
     merged: list[str] = []
@@ -241,9 +241,11 @@ def collect_target_paths(staged_only: bool) -> list[str]:
 def run_hygiene_check(
     repo_root: pathlib.Path,
     staged_only: bool = False,
+    content_root: pathlib.Path | None = None,
 ) -> tuple[list[HygieneViolation], int]:
     """대상 파일 목록에 대해 금지 경로와 로컬 정보 유출 규칙을 검증"""
     paths = collect_target_paths(staged_only=staged_only)
+    read_root = content_root or repo_root
     violations: list[HygieneViolation] = []
 
     for rel in paths:
@@ -252,7 +254,7 @@ def run_hygiene_check(
             violations.append(HygieneViolation(path=rel, line=None, reason=forbidden_reason))
             continue
 
-        file_path = repo_root / rel
+        file_path = read_root / rel
         if not file_path.is_file():
             continue
         if not is_scannable_path(file_path):
@@ -274,10 +276,20 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Git 스테이징 영역(--cached) 파일만 대상으로 검사합니다.",
     )
+    parser.add_argument(
+        "--content-root",
+        type=pathlib.Path,
+        default=None,
+        help="본문을 읽을 루트 디렉터리(스테이징 스냅샷 검사 시 지정).",
+    )
     args = parser.parse_args(argv)
 
     repo_root = pathlib.Path(__file__).resolve().parent.parent
-    violations, checked_count = run_hygiene_check(repo_root, staged_only=bool(args.staged))
+    violations, checked_count = run_hygiene_check(
+        repo_root,
+        staged_only=bool(args.staged),
+        content_root=args.content_root,
+    )
 
     if violations:
         for item in violations:

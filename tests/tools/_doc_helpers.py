@@ -441,10 +441,10 @@ _CMP_OPERATOR_TEXT: dict[type[ast.cmpop], str] = {
 }
 
 
-def criteria_compare_operators(source: str) -> dict[str, set[str]]:
-    """`criteria.<심볼>` 비교식에서 사용한 AST 비교 연산자 집합을 심볼별로 반환"""
+def criteria_compare_operators(source: str) -> dict[str, list[str]]:
+    """`criteria.<심볼>` 비교식에서 사용한 모든 AST 비교 연산자를 심볼별로 반환"""
     tree = ast.parse(source)
-    operators: dict[str, set[str]] = {}
+    operators: dict[str, list[str]] = {}
     for node in ast.walk(tree):
         if not isinstance(node, ast.Compare):
             continue
@@ -458,8 +458,24 @@ def criteria_compare_operators(source: str) -> dict[str, set[str]]:
                     and isinstance(sub.value, ast.Name)
                     and sub.value.id == "criteria"
                 ):
-                    operators.setdefault(sub.attr, set()).add(op_text)
+                    operators.setdefault(sub.attr, []).append(op_text)
     return operators
+
+
+def criteria_tune_coverage_uses_mult(source: str) -> bool:
+    """`criteria.min_tune_coverage` 비율이 곱셈(`*`) 피연산자로 쓰이는지 확인"""
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
+            for side in (node.left, node.right):
+                if (
+                    isinstance(side, ast.Attribute)
+                    and isinstance(side.value, ast.Name)
+                    and side.value.id == "criteria"
+                    and side.attr == "min_tune_coverage"
+                ):
+                    return True
+    return False
 
 @dataclass(frozen=True)
 class ReferenceItem:

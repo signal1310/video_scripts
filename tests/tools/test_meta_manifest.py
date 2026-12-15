@@ -137,10 +137,9 @@ class TestManifestAgainstRepository(unittest.TestCase):
         self.assertEqual(verify_hygiene.FORBIDDEN_PREFIXES, tuple(rules["forbidden_prefixes"]))
         self.assertEqual(verify_hygiene.FORBIDDEN_SUFFIXES, tuple(rules["forbidden_suffixes"]))
         self.assertEqual(verify_hygiene.FORBIDDEN_SUBSTRINGS, tuple(rules["forbidden_substrings"]))
-        self.assertEqual(
-            [pattern.pattern for pattern in command_guard.FORBIDDEN_ADD_PATTERNS],
-            [pattern.pattern for pattern in mm._compile_guard_patterns(rules)],
-        )
+        for sample in mm.forbidden_sample_paths(rules):
+            self.assertIsNotNone(command_guard.check_bash_command(f"git add {sample}"), sample)
+            self.assertIsNotNone(verify_hygiene.is_forbidden_path(sample), sample)
 
     def test_check_meta_reminders_consumes_meta_docs(self) -> None:
         """알림 스크립트의 문서 예산과 색인/리뷰 기록 경로가 매니페스트에서 옴"""

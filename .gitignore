@@ -178,7 +178,7 @@ cython_debug/
 classify.ipynb
 
 # Local portable config/state, persistent cache DB & CSV exports
-/data/
+data/
 *.sqlite3*
 .video_cache*
 *.csv

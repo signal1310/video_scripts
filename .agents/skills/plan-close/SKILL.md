@@ -15,13 +15,13 @@ description: >-
 
 하나라도 미충족이면 중단하고 사유를 보고한다.
 
-- 대상 계획 `docs/plans/<이름>/plan.md` `6.1`절 단계표의 모든 단계가 `병합`(또는 명시적 보류/이관 확정) 상태임
+- 대상 계획 `docs/plans/<이름>/plan.md` `6.1`절 단계표의 모든 단계가 `병합` 또는 `완료`(혹은 명시적 보류/이관 확정) 상태임
 - 미해결 감사 지적, 미처리 사용자 확인(`add_human_check`), 마감 정기 통합 리뷰(`docs/review.md` 8절) 누락이 없음(마감 직전 마지막 정기 리뷰 지적 수정은 워커에 위임하지 않고 Sonnet high 이상 급 모델이 직접 수정)
 - `git status -s`에 이번 마감과 무관한 미커밋 코드 변경이 섞여 있지 않음
 
 ## 2. 실행 절차 (7단계)
 
-1. **마감 분류표 작성**: 대상 계획 폴더(`docs/plans/<이름>/` 아래 PLAN.md, HISTORY.md, MEASUREMENTS.md, refs 등)의 모든 절을 아래 4가지로 빠짐없이 분류해 사용자에게 요약 제시한다.
+1. **마감 분류표 작성**: 대상 계획 폴더(`docs/plans/<이름>/` 아래 plan.md, HISTORY.md, measurements.md, refs 등)의 모든 절을 아래 4가지로 빠짐없이 분류해 사용자에게 요약 제시한다.
    - `(가)` 현행 도메인 동작 규칙, 경계, 예외 -> `docs/policy/<도메인>.md`
    - `(나)` 현행 상수 실측 근거, 채택/판정 기준, 기각된 대안과 재검토 조건 -> `docs/policy/calibration.md`
    - `(다)` 남은 후속 과제, 실기 확인, 용어, 구조 -> `docs/todo.md`, `docs/qa_checklist.md`, `docs/terminology/`, `docs/architecture.md`

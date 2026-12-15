@@ -133,6 +133,6 @@
 
 > 계획은 `docs/plans/<이름>/plan.md`, 전체 순서와 상태는 `docs/plans/index.md`를 따릅니다. 계획 등록(`plan-new`)과 계획 마감(`plan-close`)은 해당 스킬이 맡고, 아래는 단계 실행 자동화를 위한 후속 과제입니다.
 
-* **(추후) `next-plan` 스킬 도입 검토** (`plan-new`와 분리된 **단계 실행 전용**): `INDEX.md`의 `ready` 최상위 계획 선택 -> 대기 사유/결정 대기/시안/모델 점검 -> `worker-brief`로 브리지 큐 투입 -> 병합 뒤 `PLAN.md` 단계 상태와 `INDEX.md` 갱신. `encode-history` 처리 경험으로 점검 항목이 안정되거나 두 번째 계획이 `ready`가 되면 `.agents/skills/next-plan/SKILL.md`로 신설(`sync_skills.py --write`, `README.md`, `docs/architecture.md` 동기화).
+* **(추후) `next-plan` 스킬 도입 검토** (`plan-new`와 분리된 **단계 실행 전용**): `docs/plans/index.md`의 `ready` 최상위 계획 선택 -> 대기 사유/결정 대기/시안/모델 점검 -> `worker-brief`로 브리지 큐 투입 -> 병합 뒤 `plan.md` 단계 상태와 `docs/plans/index.md` 갱신. `encode-history` 처리 경험으로 점검 항목이 안정되거나 두 번째 계획이 `ready`가 되면 `.agents/skills/next-plan/SKILL.md`로 신설(`sync_skills.py --write`, `README.md`, `docs/architecture.md` 동기화).
 * **(선택) 단계표 상태 표기 정리**: 단계표 상태 값이 백틱으로 감싸여 있어 단순 grep과 검사 파서 기준을 맞출지 검토.
 * **(선택) `docs/plans/template.md` 세부 표기 규칙 정비**: 결정 번호 접두어(`D1`/`M1`/`V1` 등), `2.2` 결정 상태 표 열/상태 값, 단계 번호 시작 기준(`0-1` vs `1-1`), 보류 사유 기록 위치(`5절` vs `6.1절`)를 한 기준으로 정리.

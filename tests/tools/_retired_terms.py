@@ -263,4 +263,3 @@ def find_forbidden_chars(
 ) -> tuple[ForbiddenChar, ...]:
     """본문에 들어온 금지 문자 목록(중복 없이 정의 순서)"""
     return tuple(entry for entry in chars if entry.char in text)
-

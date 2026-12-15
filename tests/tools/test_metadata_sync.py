@@ -453,7 +453,7 @@ class TestMetadataSync(unittest.TestCase):
         for token in (
             "ruff",
             "basedpyright",
-            "scripts/verify_hygiene.py --staged",
+            'verify_hygiene.py" --staged --content-root "$STAGE_DIR"',
             "tests.tools.test_metadata_sync",
             "tests.tools.test_meta_manifest",
             "tests.tools.test_policy_sync",

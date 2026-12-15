@@ -333,8 +333,9 @@ def _decision_wait_problems(entry: PlanEntry, plan_text: str) -> list[str]:
         return []
     # - 결정 대기 줄이 여러 개면 어느 하나라도 '없음'으로 시작하는지 확인함
     for marker in markers:
-        detail = marker[len(DECISION_WAIT_MARKER) :].lstrip(": ").strip()
-        if not detail or detail.startswith("없음"):
+        raw = marker[len(DECISION_WAIT_MARKER) :].lstrip(": ").strip()
+        visible = re.sub(r"<!--.*?-->", "", raw).replace("`", "").strip()
+        if not visible or visible.startswith("없음"):
             return [f"{entry.name}/plan.md: deciding 상태인데 결정 대기 줄이 비었거나 '없음'으로 시작함"]
     return []
 
@@ -855,4 +856,3 @@ class TestPreservationRestoration(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

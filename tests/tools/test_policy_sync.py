@@ -13,7 +13,6 @@ import math
 import pathlib
 import re
 import unittest
-from collections import Counter
 from collections.abc import Mapping, Sequence
 from types import ModuleType
 from typing import Any
@@ -25,6 +24,7 @@ from tests.tools._doc_helpers import (
     anchored_text,
     code_spans,
     criteria_compare_operators,
+    criteria_tune_coverage_uses_mult,
     evaluate_constant_row,
     exists_exact_case,
     find_section,
@@ -245,6 +245,17 @@ class TestPolicyContractsStructure(unittest.TestCase):
             missing = required - _declared_keys(contract)
             if missing:
                 problems.append(f"{contract_id}: 필수 항목 누락 {sorted(missing)}")
+            if contract_id == "calibration-constants":
+                declared_symbols: set[str] = set()
+                for row in contract.get("rows", []):
+                    for check in row.get("checks", []):
+                        if "symbol" in check:
+                            declared_symbols.add(str(check["symbol"]))
+                        for nested in check.get("symbols", []):
+                            declared_symbols.add(str(nested["symbol"]))
+                for required_sym in ("DEFAULT_SCALE_ALGORITHM", "MIN_DOWNSCALE_AREA_RATIO"):
+                    if required_sym not in declared_symbols:
+                        problems.append(f"{contract_id}: 필수 심볼 누락 '{required_sym}'")
         self.assertEqual(problems, [], "\n".join(problems))
 
     def test_contracts_have_required_fields(self) -> None:
@@ -425,6 +436,10 @@ class TestPolicyVerdictTable(unittest.TestCase):
                 )
             criteria = _resolve(module_name, "Criteria")()
             code_ops = criteria_compare_operators(source)
+            if not criteria_tune_coverage_uses_mult(source):
+                problems.append(
+                    f"{doc_path} ({contract_id}) {module_name}: min_tune_coverage 곱셈(*) 식 없음"
+                )
             for check in contract["threshold_checks"]:
                 row_key = str(check["row_key"])
                 row = find_single_row(problems, table, 0, row_key, doc_path, contract_id)
@@ -433,11 +448,11 @@ class TestPolicyVerdictTable(unittest.TestCase):
                 symbol = str(check["symbol"])
                 operator = str(check["operator"])
                 expected_code_op = ">" if row_key == "6" and symbol == "strong_gain" and operator == "<=" else operator
-                actual_ops = code_ops.get(symbol, set())
-                if expected_code_op not in actual_ops:
+                actual_ops = code_ops.get(symbol, [])
+                if set(actual_ops) != {expected_code_op}:
                     problems.append(
                         f"{doc_path}:{row.line_no} '{row_key}' ({symbol}): 코드 비교 연산자 "
-                        f"{sorted(actual_ops)}에 '{expected_code_op}' 없음"
+                        f"{actual_ops} != ['{expected_code_op}']"
                     )
                 value = float(getattr(criteria, symbol))
                 label = f"{doc_path}:{row.line_no} '{row_key}' ({symbol} {operator} {value:g})"
@@ -658,12 +673,14 @@ def _encoder_row_problems(
     if spec.profile is not None:
         expected_tokens.extend(["-profile:v", spec.profile])
     doc_tokens = strip_ticks(row.cells[args_column]).split()
-    missing_tokens = Counter(expected_tokens) - Counter(doc_tokens)
-    extra_tokens = Counter(doc_tokens) - Counter(expected_tokens)
-    if missing_tokens:
-        problems.append(f"{label}: 기본 인자 누락 {sorted(missing_tokens.elements())}")
-    if extra_tokens:
-        problems.append(f"{label}: 기본 인자 초과 {sorted(extra_tokens.elements())}")
+    valid_orders = [expected_tokens]
+    if spec.profile is not None and "-level:v" in spec.base_args:
+        idx = spec.base_args.index("-level:v")
+        valid_orders.append(
+            [*spec.base_args[:idx], "-profile:v", spec.profile, *spec.base_args[idx:]]
+        )
+    if doc_tokens not in valid_orders:
+        problems.append(f"{label}: 기본 인자 순서/내용 {doc_tokens} != {valid_orders[0]}")
     profile_cell = strip_ticks(row.cells[profile_column])
     if spec.ten_bit_profile is not None:
         if profile_cell != spec.ten_bit_profile:
@@ -842,6 +859,19 @@ class TestContractDetectsMutations(unittest.TestCase):
             "docs/policy/encoding.md",
             [("`-preset:v p4 -tune:v hq -rc vbr -profile:v main", "`-preset:v p40 -tune:v hq -rc vbr -profile:v main")],
         )
+        self._expect_doc_failure(
+            TestPolicyEncoderTable,
+            "test_active_encoders_match_code",
+            "docs/policy/encoding.md",
+            [("`-preset:v medium`", "`medium -preset:v`")],
+        )
+
+    def test_ast_operator_and_mult_regressions_fail(self) -> None:
+        source = (_REPO_ROOT / "scripts" / "policy_bdrate.py").read_text(encoding="utf-8")
+        mutated_aux = source.replace("xpsnr > criteria.aux_bad_bd", "xpsnr >= criteria.aux_bad_bd", 1)
+        self.assertEqual(set(criteria_compare_operators(mutated_aux)["aux_bad_bd"]), {">", ">="})
+        mutated_mult = source.replace("criteria.min_tune_coverage * assigned", "criteria.min_tune_coverage + assigned", 1)
+        self.assertFalse(criteria_tune_coverage_uses_mult(mutated_mult))
 
     def test_empty_contract_list_fails(self) -> None:
         case = TestPolicyContractsStructure("test_required_contracts_and_items_present")

@@ -119,7 +119,7 @@ def _load_forbidden_add_patterns() -> tuple[re.Pattern[str], ...]:
         ("forbidden_dir_parts", r"(^|/){}(/|$)"),
         ("forbidden_prefixes", r"(^|/){}"),
         ("forbidden_suffixes", r"{}$"),
-        ("forbidden_substrings", r"{}"),
+        ("forbidden_substrings", r"(^|/)[^/]*{}[^/]*$"),
     )
     for key, template in key_formats:
         values = data.get(key)

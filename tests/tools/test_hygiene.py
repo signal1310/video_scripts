@@ -196,6 +196,30 @@ class TestVerifyHygiene(unittest.TestCase):
                 self.assertIn("[HYGIENE FAIL] .env", err_buf2.getvalue())
                 self.assertIn("[HYGIENE FAIL] src/bad.py:1", err_buf2.getvalue())
 
+    def test_content_root_reads_staged_snapshot_and_nul_paths(self) -> None:
+        self.assertIsNone(is_forbidden_path("sample.sqlite3-fixtures/index.json"))
+        self.assertIsNotNone(is_forbidden_path("sample.sqlite3-journal"))
+        self.assertIsNotNone(is_forbidden_path("nested/.video_cache/index.json"))
+        with (
+            patch("scripts.verify_hygiene.subprocess.check_output", return_value="src/한글.py\0"),
+        ):
+            self.assertEqual(verify_hygiene.collect_target_paths(staged_only=True), ["src/한글.py"])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            work_file = root / "work" / "src" / "a.py"
+            stage_file = root / "stage" / "src" / "a.py"
+            work_file.parent.mkdir(parents=True, exist_ok=True)
+            stage_file.parent.mkdir(parents=True, exist_ok=True)
+            work_file.write_text("VALUE = 1\n", encoding="utf-8")
+            leak = "C:" + "\\Us" + "ers\\bob\\leak.mp4"
+            stage_file.write_text(f'PATH = "{leak}"\n', encoding="utf-8")
+            with patch("scripts.verify_hygiene.collect_target_paths", return_value=["src/a.py"]):
+                violations, _count = run_hygiene_check(
+                    root / "work", staged_only=True, content_root=root / "stage"
+                )
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0].path, "src/a.py")
+
 
 if __name__ == "__main__":
     unittest.main()

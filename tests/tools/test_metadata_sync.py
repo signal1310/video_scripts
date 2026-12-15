@@ -138,7 +138,7 @@ def _plan_folders() -> set[str]:
     """`docs/plans` 아래 모든 활성 계획 `PLAN.md`의 상대 경로"""
     return {
         plan_file.relative_to(_PLANS_DIR).as_posix()
-        for plan_file in _PLANS_DIR.glob("*/PLAN.md")
+        for plan_file in _PLANS_DIR.glob("*/plan.md")
     }
 
 
@@ -218,7 +218,7 @@ class TestMetadataSync(unittest.TestCase):
     def test_default_configs_count_and_docs_match(self) -> None:
         """문서 내 기본 설정 키 개수 표기가 CORE_SETTING_COUNT와 일치하는지 검증"""
         expected_count_token = f"{CORE_SETTING_COUNT}개"
-        for doc_name in ("README.md", "ARCHITECTURE.md"):
+        for doc_name in ("README.md", "docs/architecture.md"):
             doc_text = (_REPO_ROOT / doc_name).read_text(encoding="utf-8")
             self.assertIn(
                 expected_count_token,
@@ -257,7 +257,7 @@ class TestMetadataSync(unittest.TestCase):
         """README가 ARCHITECTURE.md를 가리키고, 문서 전반의 src, tests, scripts .py 참조가 실존 경로인지 검증"""
         readme_text = (_REPO_ROOT / "README.md").read_text(encoding="utf-8")
 
-        self.assertIn("ARCHITECTURE.md", readme_text)
+        self.assertIn("docs/architecture.md", readme_text)
 
         # 문서 전반의 src, tests, scripts 아래 .py 참조가 삭제, 이동한 존재하지 않는 경로나
         # 대소문자가 다른 경로가 아닌지 검증
@@ -306,12 +306,12 @@ class TestMetadataSync(unittest.TestCase):
         user_terms = registry.terms_for(SCOPE_USER_DOCS)
         operating_terms = registry.terms_for(SCOPE_OPERATING_DOCS)
         self.assertTrue(user_terms and operating_terms, "폐기어 레지스트리 적용 범위가 비어 있음")
-        plans = sorted(_PLANS_DIR.glob("*/PLAN.md"))
+        plans = sorted(_PLANS_DIR.glob("*/plan.md"))
         operating_docs = (
-            _REPO_ROOT / "REVIEW.md",
+            _REPO_ROOT / "docs" / "review.md",
             _REPO_ROOT / "CLAUDE.md",
             _INDEX_PATH,
-            _PLANS_DIR / "TEMPLATE.md",
+            _PLANS_DIR / "template.md",
             *_policy_markdown_files(),
             *sorted((_REPO_ROOT / ".agents" / "skills").glob("*/SKILL.md")),
             *plans,
@@ -331,7 +331,7 @@ class TestMetadataSync(unittest.TestCase):
 
     def test_docs_match_code_contracts_and_ui_bindings(self) -> None:
         """USER_GUIDE, ARCHITECTURE의 확장자, 열 수, 단축키, 예외 AST 허용 목록, 버튼명이 코드와 일치하는지 검증"""
-        user_guide_text = (_REPO_ROOT / "docs" / "USER_GUIDE.md").read_text(encoding="utf-8")
+        user_guide_text = (_REPO_ROOT / "docs" / "user_guide.md").read_text(encoding="utf-8")
         arch_text = _ARCHITECTURE_PATH.read_text(encoding="utf-8")
 
         # 1) 지원 비디오 확장자 목록 일치
@@ -581,14 +581,14 @@ class TestMetadataSync(unittest.TestCase):
     def test_index_plan_folders_and_links_match(self) -> None:
         """INDEX.md 표의 계획 링크와 docs/plans의 PLAN.md 폴더가 양방향으로 일치하는지 검증"""
         plan_files = _plan_folders()
-        linked = {f"{scope.name}/PLAN.md" for scope in _index_plan_scopes()}
+        linked = {f"{scope.name}/plan.md" for scope in _index_plan_scopes()}
         self.assertEqual(plan_files - linked, set(), "INDEX.md에 없는 계획 폴더")
         self.assertEqual(linked - plan_files, set(), "INDEX.md가 가리키는 PLAN.md가 없음")
 
     def test_index_status_matches_plan_header(self) -> None:
         """INDEX.md 상태 값이 각 PLAN.md 머리말 상태와 일치하는지 검증"""
         for scope in _index_plan_scopes():
-            plan_rel = f"{scope.name}/PLAN.md"
+            plan_rel = f"{scope.name}/plan.md"
             with self.subTest(plan=plan_rel):
                 plan_text = (_PLANS_DIR / plan_rel).read_text(encoding="utf-8")
                 # - 상태는 첫 `## ` 절 앞의 머리말 블록에서만 찾아 본문 오검출을 막음
@@ -604,7 +604,7 @@ class TestMetadataSync(unittest.TestCase):
         self.assertTrue(scopes, "INDEX.md 처리 순서 표에 계획이 없음")
         missing: list[str] = []
         for scope in scopes:
-            plan_text = (_PLANS_DIR / scope.name / "PLAN.md").read_text(encoding="utf-8")
+            plan_text = (_PLANS_DIR / scope.name / "plan.md").read_text(encoding="utf-8")
             self.assertRegex(plan_text, r"\[[^\]]+\]\((?:\./)?scope\.json\)", f"{scope.name}: 적용 범위 링크 누락")
             for pattern in scope.globs:
                 if not _glob_matches_existing(pattern):
@@ -699,8 +699,8 @@ class TestMetadataSync(unittest.TestCase):
             *(_REPO_ROOT / name for name in _DECISION_GUARD_DOC_FILES),
             *_policy_markdown_files(),
             *sorted((_REPO_ROOT / ".agents" / "skills").glob("*/SKILL.md")),
-            _PLANS_DIR / "INDEX.md",
-            _PLANS_DIR / "REVIEW_LOG.md",
+            _PLANS_DIR / "index.md",
+            _PLANS_DIR / "review_log.md",
         ]
         for plan_dir in sorted(_PLANS_DIR.iterdir()):
             if plan_dir.is_dir():

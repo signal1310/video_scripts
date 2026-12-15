@@ -79,7 +79,7 @@
 2. 위 기준 정의를 수정하고, 같은 용어를 직접 쓰는 문자열(툴팁, 카드, 설정 제목)을 함께 수정
 3. 문서와 코드에서 해당 도메인 표의 `쓰지 않음` 열과 [retired_terms.json](retired_terms.json) 폐기어 목록이 남아 있지 않은지 `rg` 및 동기화 테스트로 점검
 4. 문자열을 단언하는 테스트 갱신
-5. `README.md`, `ARCHITECTURE.md`, `docs/USER_GUIDE.md`의 용어 동기화
+5. `README.md`, `docs/architecture.md`, `docs/user_guide.md`의 용어 동기화
 6. `scripts/check.ps1` 통과 확인
 
 ## 6. 새 용어 추가 체크리스트

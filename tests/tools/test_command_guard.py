@@ -162,7 +162,7 @@ class TestCheckBashCommand(unittest.TestCase):
             ("git log -n 10 | less", "git --no-pager log -n 10"),
             ("git status | more", "git status"),
             ("less AGENTS.md", "cat AGENTS.md"),
-            ("more AGENTS.md REVIEW.md", "cat AGENTS.md REVIEW.md"),
+            ("more AGENTS.md docs/review.md", "cat AGENTS.md docs/review.md"),
         )
         for raw, expected in cases:
             with self.subTest(command=raw):

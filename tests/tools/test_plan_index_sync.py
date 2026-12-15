@@ -29,8 +29,8 @@ from tests.tools._doc_helpers import exists_exact_case, find_section, split_tabl
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLANS_REL_PATH = "docs/plans"
 PLANS_PATH_PARTS = tuple(PLANS_REL_PATH.split("/"))
-INDEX_REL_PATH = f"{PLANS_REL_PATH}/INDEX.md"
-PLAN_FILE_NAME = "PLAN.md"
+INDEX_REL_PATH = f"{PLANS_REL_PATH}/index.md"
+PLAN_FILE_NAME = "plan.md"
 SCOPE_FILE_NAME = "scope.json"
 SCOPE_REQUIRED_SINCE = "c9ad259"
 GIT_TIMEOUT_SECONDS = 10
@@ -308,16 +308,16 @@ def _stage_status_problems(name: str, plan_text: str) -> list[str]:
         for line in block[2:]:
             cells = split_table_row(line)
             if len(cells) != len(header):
-                problems.append(f"{name}/PLAN.md: 단계표 행의 열 수 불일치: {line.strip()}")
+                problems.append(f"{name}/plan.md: 단계표 행의 열 수 불일치: {line.strip()}")
                 continue
             value = cells[status_column].replace("`", "").strip()
             if value not in STAGE_STATUS_VALUES:
                 problems.append(
-                    f"{name}/PLAN.md: 단계표 상태 값이 허용 범위 밖: {value or '(빈 값)'}"
+                    f"{name}/plan.md: 단계표 상태 값이 허용 범위 밖: {value or '(빈 값)'}"
                     f" ({line.strip()})"
                 )
     if not found:
-        problems.append(f"{name}/PLAN.md: 상태 열이 있는 단계표 없음")
+        problems.append(f"{name}/plan.md: 상태 열이 있는 단계표 없음")
     return problems
 
 
@@ -326,17 +326,17 @@ def _decision_wait_problems(entry: PlanEntry, plan_text: str) -> list[str]:
     try:
         body, _first_line = find_section(plan_text, "한눈에 보기")
     except ValueError:
-        return [f"{entry.name}/PLAN.md: 한눈에 보기 절 없음"]
+        return [f"{entry.name}/plan.md: 한눈에 보기 절 없음"]
     markers = [line.strip() for line in body if line.strip().startswith(DECISION_WAIT_MARKER)]
     if not markers:
-        return [f"{entry.name}/PLAN.md: 한눈에 보기에 {DECISION_WAIT_MARKER} 줄 없음"]
+        return [f"{entry.name}/plan.md: 한눈에 보기에 {DECISION_WAIT_MARKER} 줄 없음"]
     if entry.status != "deciding":
         return []
     # - 결정 대기 줄이 여러 개면 어느 하나라도 '없음'으로 시작하는지 확인함
     for marker in markers:
         detail = marker[len(DECISION_WAIT_MARKER) :].lstrip(": ").strip()
         if detail.startswith("없음"):
-            return [f"{entry.name}/PLAN.md: deciding 상태인데 결정 대기 줄이 '없음'으로 시작함"]
+            return [f"{entry.name}/plan.md: deciding 상태인데 결정 대기 줄이 '없음'으로 시작함"]
     return []
 
 
@@ -411,7 +411,7 @@ def _index_problems(
             )
         plan_text = plan_texts.get(entry.name)
         if plan_text is None:
-            problems.append(f"{entry.name}: PLAN.md를 읽을 수 없음")
+            problems.append(f"{entry.name}: plan.md를 읽을 수 없음")
             continue
         problems.extend(_decision_wait_problems(entry, plan_text))
         problems.extend(_stage_status_problems(entry.name, plan_text))
@@ -500,10 +500,10 @@ def _write_plan(root: pathlib.Path, name: str, text: str) -> None:
 
 
 def _write_index(root: pathlib.Path, body: str) -> None:
-    """`docs/plans/INDEX.md` 작성"""
+    """`docs/plans/index.md` 작성"""
     plans = root / PLANS_REL_PATH
     plans.mkdir(parents=True, exist_ok=True)
-    (plans / "INDEX.md").write_text(body, encoding="utf-8")
+    (plans / "index.md").write_text(body, encoding="utf-8")
 
 
 def _commit(root: pathlib.Path, message: str = "snapshot") -> str:
@@ -529,7 +529,7 @@ class TestPlanIndexRules(unittest.TestCase):
     def test_parses_active_and_completed_rows(self) -> None:
         text = (
             _INDEX_RULE_HEADER
-            + "| [alpha](alpha/PLAN.md) | `running` | - | - |\n"
+            + "| [alpha](alpha/plan.md) | `running` | - | - |\n"
             + "\n"
             + _COMPLETED_RULE_HEADER
             + "| old-plan | 2026-12-15 | `c9ad259` | 정리 |\n"
@@ -543,13 +543,13 @@ class TestPlanIndexRules(unittest.TestCase):
     def test_rejects_unknown_active_status(self) -> None:
         with self.assertRaisesRegex(ValueError, "상태 값이 허용 범위 밖"):
             parse_active_plans(
-                _INDEX_RULE_HEADER + "| [alpha](alpha/PLAN.md) | `done` | - | - |\n"
+                _INDEX_RULE_HEADER + "| [alpha](alpha/plan.md) | `done` | - | - |\n"
             )
 
     def test_hold_requires_wait_reason_and_prerequisites_must_exist(self) -> None:
         problems = self._problems(
-            "| [alpha](alpha/PLAN.md) | `hold` | - | - |\n"
-            "| [beta](beta/PLAN.md) | `hold` | ghost, alpha | 기다림 |\n",
+            "| [alpha](alpha/plan.md) | `hold` | - | - |\n"
+            "| [beta](beta/plan.md) | `hold` | ghost, alpha | 기다림 |\n",
             plans={"alpha": _minimal_plan(), "beta": _minimal_plan()},
         )
         self.assertTrue(any("alpha: hold 상태에는 대기 사유" in problem for problem in problems))
@@ -557,16 +557,16 @@ class TestPlanIndexRules(unittest.TestCase):
 
     def test_ready_plan_with_unfinished_prerequisite_is_rejected(self) -> None:
         problems = self._problems(
-            "| [alpha](alpha/PLAN.md) | `ready` | - | - |\n"
-            "| [beta](beta/PLAN.md) | `running` | alpha | - |\n",
+            "| [alpha](alpha/plan.md) | `ready` | - | - |\n"
+            "| [beta](beta/plan.md) | `running` | alpha | - |\n",
             plans={"alpha": _minimal_plan(), "beta": _minimal_plan()},
         )
         self.assertTrue(any("beta: 미완료 선행 계획(alpha)" in problem for problem in problems))
 
     def test_self_and_cycle_references_are_rejected(self) -> None:
         problems = self._problems(
-            "| [alpha](alpha/PLAN.md) | `hold` | alpha, beta | 기다림 |\n"
-            "| [beta](beta/PLAN.md) | `hold` | alpha | 기다림 |\n",
+            "| [alpha](alpha/plan.md) | `hold` | alpha, beta | 기다림 |\n"
+            "| [beta](beta/plan.md) | `hold` | alpha | 기다림 |\n",
             plans={"alpha": _minimal_plan(), "beta": _minimal_plan()},
         )
         self.assertTrue(any("alpha: 선행 계획에 자기 참조" in problem for problem in problems))
@@ -574,7 +574,7 @@ class TestPlanIndexRules(unittest.TestCase):
 
     def test_plan_name_shared_by_active_and_completed_tables_is_rejected(self) -> None:
         problems = self._problems(
-            "| [alpha](alpha/PLAN.md) | `running` | - | - |\n",
+            "| [alpha](alpha/plan.md) | `running` | - | - |\n",
             "| alpha | 2026-12-15 | `abcdef0` | 정리 |\n",
         )
         self.assertTrue(any("활성 표와 완료 표의 계획 중복: alpha" in problem for problem in problems))
@@ -605,7 +605,7 @@ class TestPlanIndexRules(unittest.TestCase):
             any(
                 "**결정 대기** 줄 없음" in problem
                 for problem in self._problems(
-                    "| [alpha](alpha/PLAN.md) | `running` | - | - |\n",
+                    "| [alpha](alpha/plan.md) | `running` | - | - |\n",
                     plans={"alpha": missing},
                 )
             )
@@ -615,7 +615,7 @@ class TestPlanIndexRules(unittest.TestCase):
             any(
                 "deciding 상태인데" in problem
                 for problem in self._problems(
-                    "| [alpha](alpha/PLAN.md) | `deciding` | - | - |\n",
+                    "| [alpha](alpha/plan.md) | `deciding` | - | - |\n",
                     plans={"alpha": placeholder},
                 )
             )
@@ -624,7 +624,7 @@ class TestPlanIndexRules(unittest.TestCase):
     def test_stage_status_column_is_found_dynamically_without_backticks(self) -> None:
         text = (
             _INDEX_RULE_HEADER
-            + "| [alpha](alpha/PLAN.md) | `running` | - | - |\n"
+            + "| [alpha](alpha/plan.md) | `running` | - | - |\n"
             + "\n"
             + _COMPLETED_RULE_HEADER
         )
@@ -649,7 +649,7 @@ class TestPlanIndexRules(unittest.TestCase):
     def test_missing_stage_table_and_plan_text_are_reported(self) -> None:
         text = (
             _INDEX_RULE_HEADER
-            + "| [alpha](alpha/PLAN.md) | `running` | - | - |\n"
+            + "| [alpha](alpha/plan.md) | `running` | - | - |\n"
             + "\n"
             + _COMPLETED_RULE_HEADER
         )
@@ -658,7 +658,7 @@ class TestPlanIndexRules(unittest.TestCase):
         )
         self.assertTrue(any("단계표 없음" in problem for problem in problems))
         self.assertTrue(
-            any("PLAN.md를 읽을 수 없음" in problem for problem in plan_index_problems(text, {}))
+            any("plan.md를 읽을 수 없음" in problem for problem in plan_index_problems(text, {}))
         )
 
     def test_missing_index_section_is_reported(self) -> None:
@@ -679,7 +679,7 @@ class TestPlanIndexRules(unittest.TestCase):
             "**결정 대기**: 검토 중", "**결정 대기**: 검토 중\n**결정 대기**: 없음"
         )
         problems = self._problems(
-            "| [alpha](alpha/PLAN.md) | `deciding` | - | - |\n",
+            "| [alpha](alpha/plan.md) | `deciding` | - | - |\n",
             plans={"alpha": plan},
         )
         self.assertTrue(any("'없음'으로 시작함" in problem for problem in problems))
@@ -702,7 +702,7 @@ class TestStagingCopy(unittest.TestCase):
             _write_index(
                 root,
                 _INDEX_RULE_HEADER
-                + "| [alpha](alpha/PLAN.md) | `running` | - | - |\n\n"
+                + "| [alpha](alpha/plan.md) | `running` | - | - |\n\n"
                 + _COMPLETED_RULE_HEADER
                 + "| old-plan | 2026-12-15 | `abcdef0` | 정리 |\n",
             )
@@ -716,7 +716,7 @@ class TestStagingCopy(unittest.TestCase):
             _write_index(
                 root,
                 _INDEX_RULE_HEADER
-                + "| [alpha](alpha/PLAN.md) | `running` | - | - |\n\n"
+                + "| [alpha](alpha/plan.md) | `running` | - | - |\n\n"
                 + _COMPLETED_RULE_HEADER
                 + "| old-plan | 2026-12-15 | `not-a-hash` | 정리 |\n",
             )
@@ -732,11 +732,11 @@ class TestStagingCopy(unittest.TestCase):
             _write_index(
                 root,
                 _INDEX_RULE_HEADER
-                + "| [alpha](alpha/PLAN.md) | `running` | - | - |\n\n"
+                + "| [alpha](alpha/plan.md) | `running` | - | - |\n\n"
                 + _COMPLETED_RULE_HEADER,
             )
             problems = plan_index_problems_for_root(root)
-            self.assertTrue(any("PLAN.md를 읽을 수 없음" in problem for problem in problems))
+            self.assertTrue(any("plan.md를 읽을 수 없음" in problem for problem in problems))
 
     def test_uppercase_index_file_is_reported(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -744,7 +744,7 @@ class TestStagingCopy(unittest.TestCase):
             _write_plan(root, "alpha", _minimal_plan())
             plans = root / PLANS_REL_PATH
             (plans / "Index.md").write_text(
-                _INDEX_RULE_HEADER + "| [alpha](alpha/PLAN.md) | `running` | - | - |\n",
+                _INDEX_RULE_HEADER + "| [alpha](alpha/plan.md) | `running` | - | - |\n",
                 encoding="utf-8",
             )
             problems = plan_index_problems_for_root(root)
@@ -764,7 +764,9 @@ class TestPreservationRestoration(unittest.TestCase):
         assert initialized is not None and initialized.returncode == 0, initialized
 
     def test_restores_uppercase_plan_original(self) -> None:
-        _write_plan(self.root, "alpha", _minimal_plan())
+        alpha_dir = self.root / PLANS_REL_PATH / "alpha"
+        alpha_dir.mkdir(parents=True, exist_ok=True)
+        (alpha_dir / "PLAN.md").write_text(_minimal_plan(), encoding="utf-8")
         commit = _commit(self.root)
         files = files_in_commit(self.root, commit)
         assert files is not None
@@ -842,7 +844,7 @@ class TestPreservationRestoration(unittest.TestCase):
         _write_index(
             self.root,
             _INDEX_RULE_HEADER
-            + "| [alpha](alpha/PLAN.md) | `running` | - | - |\n\n"
+            + "| [alpha](alpha/plan.md) | `running` | - | - |\n\n"
             + _COMPLETED_RULE_HEADER
             + "| old-plan | 2026-12-15 | `abcdef0` | 정리 |\n",
         )

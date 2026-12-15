@@ -16,7 +16,7 @@ KF_CLAMP_MIN_SEC: float = 1.0
 KF_CLAMP_MAX_SEC: float = 10.0
 DEFAULT_UNKNOWN_KF_SEC: float = 5.0
 DEFAULT_BASE_FPS: float = 30.0
-# - FPS 보정과 정적 화면 가중치는 미실측 추정치로, 샘플 인코딩 기반 보정(TODO.md 2절) 전까지 예상 용량에만 반영
+# - FPS 보정과 정적 화면 가중치는 미실측 추정치로, 샘플 인코딩 기반 보정(docs/todo.md 2절) 전까지 예상 용량에만 반영
 FPS_KF_CORRECTION_EXPONENT: float = 0.5
 FPS_KF_FACTOR_MIN: float = 0.5
 FPS_KF_FACTOR_MAX: float = 1.5

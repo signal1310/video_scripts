@@ -4,9 +4,9 @@
 
 | 항목 | 내용 |
 |---|---|
-| 계획 경로 | `docs/plans/dev-verification-speed/PLAN.md` (선행 계획: `docs/plans/metadata-validation/PLAN.md`, 관련 항목: `TODO.md` 6.2절) |
+| 계획 경로 | `docs/plans/dev-verification-speed/plan.md` (선행 계획: `docs/plans/metadata-validation/plan.md`, 관련 항목: `docs/todo.md` 6.2절) |
 | 절 안내(`TEMPLATE.md` 뼈대) | 규칙 절 0절, 승인 표 2.1절, 단계표 6.1절, 진행 기록 8절 |
-| 표기 | `확인`은 `0651f75` 기준 코드, `REVIEW.md` 및 `.git/video-scripts-check/` 최근 실측 로그에서 직접 확인한 사실. `제안`은 각 단계 설계 및 결정 시 확정할 사항 |
+| 표기 | `확인`은 `0651f75` 기준 코드, `docs/review.md` 및 `.git/video-scripts-check/` 최근 실측 로그에서 직접 확인한 사실. `제안`은 각 단계 설계 및 결정 시 확정할 사항 |
 | 개정 | 판 변경 내용은 문서 끝 "부록. 개정 이력" |
 
 ---
@@ -37,7 +37,7 @@
 
 ## 0. 작업 규칙
 
-전역 규칙(`AGENTS.md`, `REVIEW.md`) 위에 이 계획에만 적용하는 규칙을 둔다. 경로는 [적용 범위](scope.json)를 따른다.
+전역 규칙(`AGENTS.md`, `docs/review.md`) 위에 이 계획에만 적용하는 규칙을 둔다. 경로는 [적용 범위](scope.json)를 따른다.
 
 1. **검증 무결성 불변식**:
    - Git 훅 우회(`--no-verify`, `core.hooksPath` 변경, `SKIP`)나 정적/타입/위생/커버리지 기준 완화는 도입하지 않는다.
@@ -47,8 +47,8 @@
 2. **`scripts/check_runner.py` 모듈 크기 상한 준수**:
    - `0651f75` 기준 `scripts/check_runner.py`가 1000줄 하드 상한에 도달해 있으므로(`AGENTS.md` 1절), `2-1`에서 기능을 추가하기 전에 응집 단위(검증 지문/캐시, 샤드 배분/재실행, 타깃 매핑)를 별도 모듈로 분리해 900줄 미만으로 낮춘다.
 3. **`metadata-validation`과의 겹침 및 브리지 설정 경계**:
-   - `REVIEW.md`, `AGENTS.md`, `scripts/hooks/pre-commit`, `scripts/check_runner.py`, `tests/tools/test_metadata_sync.py`가 `docs/plans/metadata-validation/scope.json`과 겹치므로 `metadata-validation` 완료 뒤에 착수하며, `test_shared_pre_commit_hook_enforces_gates` 등 훅 계약을 함께 동기화한다.
-   - 저장소 밖 브리지 설정(`~/.cline-bridge`의 `integration_check` 설정 등) 전환은 `REVIEW.md` 1절 역할 분담에 따라 검토 담당이 직접 동기화한다.
+   - `docs/review.md`, `AGENTS.md`, `scripts/hooks/pre-commit`, `scripts/check_runner.py`, `tests/tools/test_metadata_sync.py`가 `docs/plans/metadata-validation/scope.json`과 겹치므로 `metadata-validation` 완료 뒤에 착수하며, `test_shared_pre_commit_hook_enforces_gates` 등 훅 계약을 함께 동기화한다.
+   - 저장소 밖 브리지 설정(`~/.cline-bridge`의 `integration_check` 설정 등) 전환은 `docs/review.md` 1절 역할 분담에 따라 검토 담당이 직접 동기화한다.
 4. **앱 동작 불변**:
    - 본 계획은 검증 도구, 훅, 테스트 실행 구조, 검토/워커 검증 주기와 개발 환경만 다루며 `src/`의 프로덕션 앱 동작, 설정 스키마, 5절 불변식은 변경하지 않는다.
 
@@ -60,7 +60,7 @@
 
 기능 개발과 워커 위임 과정에서 품질 게이트(`pre-commit`, `check.ps1`)가 안전망 역할을 하고 있으나, 다음 구조적 비효율로 개발 및 병합 루프의 대기 시간이 크게 누적되고 있다.
 
-1. **워커 건별 `check.ps1` 중복 실행 병목**: `REVIEW.md` 7.3절 기준 워커 1건(15\~35분 작업) 완료 시마다 브리지 워크트리에서 `check.ps1`을 1회 돌리고, `main` 병합 후 통합 트리에서 또 1회 돌려 작업당 5\~10분이 전체 검증 대기로 소모된다.
+1. **워커 건별 `check.ps1` 중복 실행 병목**: `docs/review.md` 7.3절 기준 워커 1건(15\~35분 작업) 완료 시마다 브리지 워크트리에서 `check.ps1`을 1회 돌리고, `main` 병합 후 통합 트리에서 또 1회 돌려 작업당 5\~10분이 전체 검증 대기로 소모된다.
 2. **`check.ps1` 단일 테스트 꼬리 병목**: 10개 병렬 샤드 중 8개는 126~134초에 끝나지만, 단일 테스트 파일 2개(`test_frame_analysis_runner.py` 273.2초, `test_frame_analysis_service.py` 220.3초)가 각각 샤드 1개를 통째로 잡아 전체 소요 시간이 274초로 고정된다.
 3. **실패-수정 루프의 중복 대기**: `check_runner.py`의 `run_all`이 정적 검사와 10개 샤드를 동시에 띄우고 전부 끝날 때까지 기다려, Ruff(0.17초)나 Hygiene(3.1초) 실패도 274초 뒤에 보고되며, 실패 수정 뒤에도 실패 항목만 먼저 재검증하는 내장 경로가 없다.
 4. **`pre-commit`의 무조건 전체 재실행**: `check.ps1`을 방금 통과한 동일 트리나 `.md`/스킬 전용 커밋에서도 매번 1,000+ 파일을 임시 폴더로 복사(`git checkout-index -a`)하고 BasedPyright(단독 약 20초, 경합 시 53.6초)와 동기화 테스트 5종을 처음부터 실행한다.
@@ -83,7 +83,7 @@
 |---|---|---|
 | **V1** | `pre-commit`은 `verify_hygiene.py --staged`를 최우선 실행하고, 비-`.py`/`pyproject.toml` 커밋 시 Ruff/BasedPyright 생략, 메타/문서/설정 무관 시 동기화 테스트 5종 생략, `git write-tree`와 환경 해시가 `verified/` 기록과 일치 시 즉시 통과, 불필요 시 `checkout-index` 생략을 적용한다 | 2026-12-16 |
 | **V2** | `check.ps1`은 Ruff+Hygiene 3초 선행 게이트를 기본 적용하고, BasedPyright/샤드 실패 시 잔여 샤드 조기 중단은 `-FailFast` 옵션으로 제공한다 | 2026-12-16 |
-| **V3** | 워커 검증을 2단으로 전환한다: 워커 완료 시 브리지 `integration_check`는 전체 `check.ps1` 대신 스마트 정적 검사+변경 대응 타깃 `unittest -b`(`-Quick`/`--changed`)를 강제 실행하고, 전체 `check.ps1`은 계획의 한 단계(묶음) 완료 시 `main`에서 1회 실행한다(`REVIEW.md` 7.3절 및 브리지 설정 반영). 단, `AGENTS.md` 5절 불변식 또는 공용 코어 계약(`src/core/config.py`, `src/core/models.py` 등) 변경 워커는 예외적으로 병합 직후 `check.ps1`을 실행한다 | 2026-12-16 |
+| **V3** | 워커 검증을 2단으로 전환한다: 워커 완료 시 브리지 `integration_check`는 전체 `check.ps1` 대신 스마트 정적 검사+변경 대응 타깃 `unittest -b`(`-Quick`/`--changed`)를 강제 실행하고, 전체 `check.ps1`은 계획의 한 단계(묶음) 완료 시 `main`에서 1회 실행한다(`docs/review.md` 7.3절 및 브리지 설정 반영). 단, `AGENTS.md` 5절 불변식 또는 공용 코어 계약(`src/core/config.py`, `src/core/models.py` 등) 변경 워커는 예외적으로 병합 직후 `check.ps1`을 실행한다 | 2026-12-16 |
 | **V4** | 1차로 `tests/_frame_analysis_fakes.py`의 `_gray_plane`/`_pgm_bytes` `lru_cache`를 적용해 실측하고, 목표(130초대 이하) 미달 시 흐름 테스트 경량 주입 및 대형 모듈 분할/`TestCase` 단위 샤딩까지 단계적으로 확장한다 | 2026-12-16 |
 | **V5** | `POLICY_REAL_FFMPEG_TESTS`는 단계 완료 전체 `check.ps1`에 기본 포함을 유지하고, 워커 1단 경량 검증(`-Quick`)에서는 제외한다 | 2026-12-16 |
 | **V6** | Python 3.12+ 업그레이드 및 `coverage` `sys.monitoring` 전환은 3단계 완료 뒤 실측 시간을 보고 별도 임시 가상 환경에서 PyQt6/의존성 호환성과 속도 향상 폭을 검증한 뒤 적용 여부를 확정한다(`4-1` 조건부 착수) | 2026-12-16 |
@@ -105,13 +105,13 @@
 
 ## 3. 현재 상태 (확인)
 
-기준 커밋: `0651f75`, 측정 출처: `REVIEW.md` 7.3절 및 `.git/video-scripts-check/last.log`, `timings.json`(2026-12-16 00:35 실행 기록).
+기준 커밋: `0651f75`, 측정 출처: `docs/review.md` 7.3절 및 `.git/video-scripts-check/last.log`, `timings.json`(2026-12-16 00:35 실행 기록).
 
 - **실행 환경**: `.venv`는 `Python 3.10.11`. 원격 GitHub Actions CI 없음. `git config core.hooksPath`는 `scripts/hooks`.
-- **워커 검증 주기(`REVIEW.md` 7.3절)**:
+- **워커 검증 주기(`docs/review.md` 7.3절)**:
   - 워커 `completed` 시 브리지가 워크트리에서 `check.ps1` 실행(`integration_check`), 누락 시 검토 담당이 즉시 실행.
   - `main` 스쿼시 병합 직후 통합 트리에서 `check.ps1` 1회 추가 실행(워커 1건당 사실상 `check.ps1` 2회).
-  - 반면 정기 통합 리뷰(`REVIEW.md` 8절)는 병합 5건 누적 또는 계획 하위 단계 1개 종료 시 주기로 운영 중.
+  - 반면 정기 통합 리뷰(`docs/review.md` 8절)는 병합 5건 누적 또는 계획 하위 단계 1개 종료 시 주기로 운영 중.
 - **`pre-commit` 구성(`scripts/hooks/pre-commit`, 40줄)**:
   1. `git checkout-index -a --prefix="$STAGE_DIR/"`로 매 커밋 전체 저장소 복사
   2. `ruff check --no-cache`
@@ -163,9 +163,9 @@
    - `BasedPyright`와 테스트 샤드 동시 실행 시의 CPU 경합 및 GUI 샤드 간헐 실패 발생률을 비교 측정해 최적 동시성(샤드 수, `PYRIGHT_THREADS`, GUI 샤드 분리 여부)을 확정한다.
 4. **워커/단계 2단 검증 주기 (`2-3`)**:
    - **1단(매 워커 완료 및 매 커밋)**: 브리지 `integration_check`가 전체 `check.ps1` 대신 경량 검증 진입점(예: `check.ps1 -Quick` 또는 `--changed`)을 실행한다. 포함 항목은 `Ruff` + `BasedPyright` + `verify_hygiene.py` + **변경된 `src/`/`tests/`에 대응하는 타깃 `unittest -b`**(패키지 미러 매핑 + 직접 수정 테스트 모듈)이다. 워커 자체 보고에 의존하지 않으면서도 수 초\~20초대에 끝난다.
-   - **2단(계획의 한 단계/묶음 완료 시, 계획당 3\~6회)**: 해당 단계의 마지막 워커 병합 뒤(정기 통합 리뷰 `REVIEW.md` 8절 시점과 동기화) `main`에서 전체 `check.ps1`(전체 샤드 + 실제 FFmpeg + `verify_test_coverage.py`)을 1회 실행한다.
+   - **2단(계획의 한 단계/묶음 완료 시, 계획당 3\~6회)**: 해당 단계의 마지막 워커 병합 뒤(정기 통합 리뷰 `docs/review.md` 8절 시점과 동기화) `main`에서 전체 `check.ps1`(전체 샤드 + 실제 FFmpeg + `verify_test_coverage.py`)을 1회 실행한다.
    - **예외**: `AGENTS.md` 5절 불변식 또는 공용 코어 계약(`src/core/config.py`, `src/core/models.py` 등)을 변경하는 워커는 병합 직후 즉시 전체 `check.ps1`을 실행한다.
-   - `REVIEW.md` 7.3절과 `AGENTS.md` 7.2절, 저장소 밖 브리지 설정의 `integration_check` 규칙을 새 2단 주기에 맞춰 동기화한다.
+   - `docs/review.md` 7.3절과 `AGENTS.md` 7.2절, 저장소 밖 브리지 설정의 `integration_check` 규칙을 새 2단 주기에 맞춰 동기화한다.
 
 ### 4.3 테스트 병목 직접 해소 (`3단계`)
 
@@ -192,7 +192,7 @@
 
 - Git 훅 우회(`--no-verify`)나 정적/타입/위생/커버리지 기준 자체의 완화
 - `src/` 프로덕션 앱 기능 변경이나 정책/상수 변경
-- `TODO.md` 7절의 함수 실행 예외 목록(기준선 122건) 전체 해소(단, 본 계획으로 신규 예외가 늘어나지 않게 유지)
+- `docs/todo.md` 7절의 함수 실행 예외 목록(기준선 122건) 전체 해소(단, 본 계획으로 신규 예외가 늘어나지 않게 유지)
 
 ### 리스크
 
@@ -216,7 +216,7 @@
 | `1-2` | `pre-commit` 변경 경로 기반 조건부 생략 및 훅 테스트 동기화 | `미착수` | `1-1` | 0절, 4.1절, V1 | Sonnet | 문서/스킬 커밋 2\~3초 단축, 파이썬 커밋은 컴파일러 수준 유지 |
 | `2-1` | `check_runner.py` 응집 분리(900줄 미만), Ruff/Hygiene 3초 선행 게이트, `-FailFast` | `미착수` | `1-2` | 0절, 4.2절, V2 | Sonnet | 린트/위생 실패를 274초 대신 3초 만에 확인 |
 | `2-2` | `check.ps1` `--rerun-failed` 모드 및 CPU/GUI 샤드 자원 경합 튜닝 | `미착수` | `2-1` | 4.2절 | Sonnet | 실패 수정 중 1\~5초 재검증, 간헐 실패 빈도 감소 |
-| `2-3` | 변경 대응 타깃 테스트 진입점(`-Quick`/`--changed`) 도입 및 워커 2단 검증 주기(`REVIEW.md` 7.3절, 브리지 설정) 전환 | `미착수` | `2-2` | 0절, 4.2절, V3, V5 | Sonnet | 워커 1건마다 돌던 `check.ps1`을 계획 단계당 1회(계획당 3\~6회)로 단축 |
+| `2-3` | 변경 대응 타깃 테스트 진입점(`-Quick`/`--changed`) 도입 및 워커 2단 검증 주기(`docs/review.md` 7.3절, 브리지 설정) 전환 | `미착수` | `2-2` | 0절, 4.2절, V3, V5 | Sonnet | 워커 1건마다 돌던 `check.ps1`을 계획 단계당 1회(계획당 3\~6회)로 단축 |
 | `3-1` | `_frame_analysis_fakes.py` 캐시/경량화 및 대형 테스트 샤드 균형 개선 | `미착수` | `2-3` | 3절, 4.3절, V4 | Sonnet | `check.ps1` 1회 실행 시간 274초 -> 130초대 이하 단축 |
 | `3-2` | 상위 느린 GUI 테스트 초기화 최적화 및 `POLICY_REAL_FFMPEG_TESTS` 2단 경계 확인 | `미착수` | `3-1` | 3절, 4.3절, V5 | Sonnet | GUI 테스트 시간 추가 절감 |
 | `4-1` | Python 3.12+ 및 `coverage` `sys.monitoring` 전환 실측 및 적용(조건부) | `보류` | `3-2` | 4.4절, V6 | Opus | 인터프리터 및 커버리지 측정 전반 가속 |

@@ -1,11 +1,8 @@
 [
   "docs/**",
   "AGENTS.md",
-  "ARCHITECTURE.md",
   "README.md",
-  "REVIEW.md",
   "CLAUDE.md",
-  "TODO.md",
   ".claude/settings.json",
   ".claude/skills/**",
   ".agents/skills/**",

@@ -1,5 +1,5 @@
 [
-  "REVIEW.md",
+  "docs/review.md",
   ".agents/skills/periodic-review/SKILL.md",
   "pyproject.toml",
   ".vscode/settings.json",

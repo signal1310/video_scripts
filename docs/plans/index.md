@@ -4,17 +4,17 @@
 
 ## 폴더 규칙
 
-- 계획 하나가 `docs/plans/<이름>/` 폴더 하나. 필수 파일은 `PLAN.md`(결정, 단계표)와 `scope.json`(적용 경로). 새 계획 본문은 `docs/plans/TEMPLATE.md`를 복사해 만듦. 선택 파일은 `HISTORY.md`(끝난 단계의 구현 기록), `MEASUREMENTS.md`(실측), `refs/`(조사 결과, 시안 경로)
+- 계획 하나가 `docs/plans/<이름>/` 폴더 하나. 필수 파일은 `PLAN.md`(결정, 단계표)와 `scope.json`(적용 경로). 새 계획 본문은 `docs/plans/template.md`를 복사해 만듦. 선택 파일은 `HISTORY.md`(끝난 단계의 구현 기록), `measurements.md`(실측), `refs/`(조사 결과, 시안 경로)
 - 상태는 폴더를 옮겨 바꾸지 않고 이 표와 `PLAN.md` 머리말에서 바꿈. 모든 단계가 병합된 계획은 [`docs/policy/README.md`](../policy/README.md)의 "계획 마감 기준"과 `plan-close` 스킬 절차로 상시 문서에 이관한 뒤 완료 표에 보존 기준 커밋과 요약을 남기고 폴더를 삭제함
 - 단계는 `PLAN.md`의 단계 번호(예: `2-1`)로 부르고, 브리지 브리프 본문에 `Plan: <이름> <단계 번호>` 줄을 적어 잇는다
 - 고치는 파일이 계획의 [적용 범위](#적용-범위)에 걸리면 해당 `PLAN.md`의 규칙 절을 먼저 읽고, 브리프에는 `Plan:` 줄과 함께 규칙 절을 먼저 읽으라고 적음
-- 규칙이 둘 이상의 계획에 쓰이면 `AGENTS.md`나 `REVIEW.md`의 전역 규칙으로 올리고 계획서에는 올렸다는 참조만 남김
-- 정기 리뷰 기록은 계획 하나에 속하지 않으므로 `docs/plans/REVIEW_LOG.md`에 둠
+- 규칙이 둘 이상의 계획에 쓰이면 `AGENTS.md`나 `docs/review.md`의 전역 규칙으로 올리고 계획서에는 올렸다는 참조만 남김
+- 정기 리뷰 기록은 계획 하나에 속하지 않으므로 `docs/plans/review_log.md`에 둠
 - 계획서는 메타 문서이므로 워커가 고치지 않고(브리지 `forbiddenFiles`가 `docs/plans/**`를 막음) 검토 담당이 편집함. 한글을 제외한 ASCII 밖 문자를 쓰지 않고 커밋은 사용자의 "커밋" 지시 뒤에만 함
 
 ## PLAN.md 뼈대
 
-새 계획은 `TEMPLATE.md`의 뼈대(0~8절 고정)로 만들어 절 번호가 계획마다 같음(2절은 항상 결정). 뼈대 이전의 계획은 번호를 바꾸지 않고 머리말에 뼈대 대응을 적음. 메타 문서가 절 번호 대신 이름으로 부를 수 있도록 `PLAN.md` 머리말에 아래 네 가지의 위치를 한 줄로 적음. 해당 없는 항목은 "없음"으로 적음.
+새 계획은 `template.md`의 뼈대(0~8절 고정)로 만들어 절 번호가 계획마다 같음(2절은 항상 결정). 뼈대 이전의 계획은 번호를 바꾸지 않고 머리말에 뼈대 대응을 적음. 메타 문서가 절 번호 대신 이름으로 부를 수 있도록 `PLAN.md` 머리말에 아래 네 가지의 위치를 한 줄로 적음. 해당 없는 항목은 "없음"으로 적음.
 
 - 규칙 절: 그 계획에만 적용되는 작업 규칙
 - 승인 표: 사용자가 승인한 결정과 문구. 수정 금지
@@ -38,11 +38,11 @@
 
 | 계획 | 상태 | 선행 계획 | 대기 사유 |
 |---|---|---|---|
-| [metadata-validation](metadata-validation/PLAN.md) | `running` | - | - |
-| [module-health-and-extensibility](module-health-and-extensibility/PLAN.md) | `ready` | - | - |
-| [dev-verification-speed](dev-verification-speed/PLAN.md) | `hold` | metadata-validation | 선행 계획 metadata-validation 완료 대기 |
-| [encode-history](encode-history/PLAN.md) | `hold` | codebase-cleanup, module-health-and-extensibility | 선행 계획 완료 대기. 2단계는 E2, E3 시안 확정도 필요 |
-| [encode-eta-accuracy](encode-eta-accuracy/PLAN.md) | `hold` | - | 화면 연결은 다른 PC나 구성의 기록 2배치 이상과 4.4절 판정 통과 대기 |
+| [metadata-validation](metadata-validation/plan.md) | `running` | - | - |
+| [module-health-and-extensibility](module-health-and-extensibility/plan.md) | `ready` | - | - |
+| [dev-verification-speed](dev-verification-speed/plan.md) | `hold` | metadata-validation | 선행 계획 metadata-validation 완료 대기 |
+| [encode-history](encode-history/plan.md) | `hold` | codebase-cleanup, module-health-and-extensibility | 선행 계획 완료 대기. 2단계는 E2, E3 시안 확정도 필요 |
+| [encode-eta-accuracy](encode-eta-accuracy/plan.md) | `hold` | - | 화면 연결은 다른 PC나 구성의 기록 2배치 이상과 4.4절 판정 통과 대기 |
 
 다음 작업은 각 계획의 `한눈에 보기`, 필요한 모델은 단계표에서 확인함.
 
@@ -55,7 +55,7 @@
 | 계획 | 완료일 | 보존 기준 커밋 | 마감 요약 |
 |---|---|---|---|
 | policy-and-lifecycle | 2026-12-15 | `c9ad259` | 5개 도메인 정책 1판(`docs/policy/`), 미확인 목록(`reason-review.md`), `plan-new`/`plan-close` 신설, 상시 문서/도움말/`scripts` 11종 정리 및 `done/` 폐지 |
-| codebase-cleanup | 2026-12-15 | `1b013e2` | 900줄+ 허브 분리, 표 계층 재편(`EVAL_DEPENDENCIES.md` `encode-history` 이관), 크기/복잡도 검사, 핫패스 무할당/실측 기각 근거 이관 |
+| codebase-cleanup | 2026-12-15 | `1b013e2` | 900줄+ 허브 분리, 표 계층 재편(`eval_dependencies.md` `encode-history` 이관), 크기/복잡도 검사, 핫패스 무할당/실측 기각 근거 이관 |
 | direct-encoding | 2026-12-12 | `1b013e2` | 직접 인코딩, 사후 검증, 재인코딩 태그, 진행 창 규칙과 `QA_CHECKLIST.md` 상시 항목을 `docs/policy/` 및 상시 문서로 이관 |
 | video-engineering-policy | 2026-12-12 | `1b013e2` | 인코더/화질/보정 기준선, BD-Rate 판정 규칙 및 기각 대안을 `docs/policy/calibration.md`로 이관 |
 

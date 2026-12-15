@@ -17,33 +17,33 @@
 
 ### 1.1. 레이아웃, 상호작용
 * **(선택) 커스텀 제목 표시줄(Windows 11 네이티브 캡션 동치)**: 설정 창 등에 항상 위(`pin`), 도움말(`?`) 버튼을 제목 띠에 두기 위한 `FramelessWindowHint` + Win32 `WM_NCCALCSIZE`/`WM_NCHITTEST` 도입 검토(Windows 11 `46x32` DIP, `Segoe Fluent Icons`, `HTMAXBUTTON`, 8방향 리사이즈, 고DPI 다중 모니터, 전 창 일관성 검증 필요).
-* **(예정) 설정창 예상 출력 비트레이트 입력 후속**: [`baseline_bitrate_link.py`](src/gui/settings/baseline_bitrate_link.py) `_draft_is_stale`가 빈 입력을 입력 중으로 남기는 동작과 [`settings_dialog.py`](src/gui/settings/settings_dialog.py) `_collect_search_entries`의 행 키당 1항목 한계 재현 정리.
-* **(예정) 인코딩 창 `시작 전 대기열`의 맥락 보강** (2026-12-14 사용자 의견): [`encode_pending_list.py`](src/gui/encode/encode_pending_list.py)에 체크 뜻 노출, 남는 높이 채움([`encode_progress_layout.py`](src/gui/encode/encode_progress_layout.py)), 줄별 크기/코덱/예상 절약 표시 검토(착수 전 HTML 시안).
+* **(예정) 설정창 예상 출력 비트레이트 입력 후속**: [`baseline_bitrate_link.py`](../src/gui/settings/baseline_bitrate_link.py) `_draft_is_stale`가 빈 입력을 입력 중으로 남기는 동작과 [`settings_dialog.py`](../src/gui/settings/settings_dialog.py) `_collect_search_entries`의 행 키당 1항목 한계 재현 정리.
+* **(예정) 인코딩 창 `시작 전 대기열`의 맥락 보강** (2026-12-14 사용자 의견): [`encode_pending_list.py`](../src/gui/encode/encode_pending_list.py)에 체크 뜻 노출, 남는 높이 채움([`encode_progress_layout.py`](../src/gui/encode/encode_progress_layout.py)), 줄별 크기/코덱/예상 절약 표시 검토(착수 전 HTML 시안).
 
 ### 1.2. 작업 흐름 확장
-* **(예정) 배치별 하위 폴더 이름 지정** (2026-12-11 사용자 요청, 선행: [`module-health-and-extensibility`](docs/plans/module-health-and-extensibility/PLAN.md) `2-2` 토큰 리졸버): [`encode_paths.py`](src/core/encode/encode_paths.py) `batch_subdir_for` 고정 형식을 `{날짜}_{코덱}` 입력+미리 보기 또는 목록 선택으로 확장(착수 전 입력 방식/새 문구/HTML 시안, 금지 문자/번호 붙이기 정리).
+* **(예정) 배치별 하위 폴더 이름 지정** (2026-12-11 사용자 요청, 선행: [`module-health-and-extensibility`](plans/module-health-and-extensibility/plan.md) `2-2` 토큰 리졸버): [`encode_paths.py`](../src/core/encode/encode_paths.py) `batch_subdir_for` 고정 형식을 `{날짜}_{코덱}` 입력+미리 보기 또는 목록 선택으로 확장(착수 전 입력 방식/새 문구/HTML 시안, 금지 문자/번호 붙이기 정리).
 * **(보류) 같은 작업 폴더의 오래된 열린 배치 정리**: 재개 확인은 가장 최근 배치만 묻고(사용자 결정), 나머지 열린 배치를 일괄 닫는 기능은 미구현.
-* **(예정) 예외 규칙 조건식 문법 확장(파이썬 람다 수준 자유도)** (선행: [`module-health-and-extensibility`](docs/plans/module-health-and-extensibility/PLAN.md) `1-2`): [`exception_rules.py`](src/core/evaluation/exception_rules.py) AST 보안 경계를 유지하며 `VideoProps` 속성(`is_hdr`, `is_10bit`, `has_encode_tag`, `encode_keywords`, `ext`), `any`/`all`/`sum`/`int`/`float`/`str`/`bool`/컴프리헨션(반복 상한), 문자열 메서드(`replace`, `split`, `count`, `find`), `regex(pattern, text)` 추가.
-* **(예정) 도움말에 예외 규칙 문법 예시 보강**: [`help_concepts_page.py`](src/gui/help/help_concepts_page.py) 등에 내장 함수, 문자열 메서드, 비교/논리/삼항/인덱싱, `lambda v:` 실전 예시 정리.
-* **(예정) 다중 폴더 배치 큐**: [`window_layout.py`](src/gui/window_layout.py) `handle_drop_dirs_event` 이후 복수 폴더 순차 분석/분류 큐 구현.
+* **(예정) 예외 규칙 조건식 문법 확장(파이썬 람다 수준 자유도)** (선행: [`module-health-and-extensibility`](plans/module-health-and-extensibility/plan.md) `1-2`): [`exception_rules.py`](../src/core/evaluation/exception_rules.py) AST 보안 경계를 유지하며 `VideoProps` 속성(`is_hdr`, `is_10bit`, `has_encode_tag`, `encode_keywords`, `ext`), `any`/`all`/`sum`/`int`/`float`/`str`/`bool`/컴프리헨션(반복 상한), 문자열 메서드(`replace`, `split`, `count`, `find`), `regex(pattern, text)` 추가.
+* **(예정) 도움말에 예외 규칙 문법 예시 보강**: [`help_concepts_page.py`](../src/gui/help/help_concepts_page.py) 등에 내장 함수, 문자열 메서드, 비교/논리/삼항/인덱싱, `lambda v:` 실전 예시 정리.
+* **(예정) 다중 폴더 배치 큐**: [`window_layout.py`](../src/gui/window_layout.py) `handle_drop_dirs_event` 이후 복수 폴더 순차 분석/분류 큐 구현.
 * **(보류) 검은 여백이 구간마다 다른 영상을 여러 영상으로 분할**: 1입력 1출력 불변식(원본 교체, 이력, 재처리 방지) 및 오디오/키프레임 컷 동기화 정책과 충돌해 보류. 선행 후보: 구간별 여백 차이 툴팁, 활성 화면 수동 덮어쓰기.
 * **(예정) 영상별 크기 조절 방식 지정 메뉴 개선 필요, 다시 검토** (2026-12-07 사용자 의견): 우클릭 11개 방식 메뉴의 실사용성, 자리/항목 수, 전역 `크기 조절 방식`과의 역할 중복 재검토.
-* **(예정) VR 보호 전면 재검토** (2026-12-11 사용자 의견): [`frame_analysis.py`](src/core/analysis/frame_analysis.py) `is_vr_protected` 2:1 비율(긴 변 2560+) 오탐, 우클릭 메뉴 자동 보호 체크 미표시 및 영상별 해제 불가, `VR 보호` 표기/정렬, `sv3d` 실측 표본 미확보([`QA_CHECKLIST.md`](docs/QA_CHECKLIST.md)) 함께 검토.
+* **(예정) VR 보호 전면 재검토** (2026-12-11 사용자 의견): [`frame_analysis.py`](../src/core/analysis/frame_analysis.py) `is_vr_protected` 2:1 비율(긴 변 2560+) 오탐, 우클릭 메뉴 자동 보호 체크 미표시 및 영상별 해제 불가, `VR 보호` 표기/정렬, `sv3d` 실측 표본 미확보([`QA_CHECKLIST.md`](qa_checklist.md)) 함께 검토.
 
 ## 2. 인코딩 연동
 
 * **(예정) 예상 절약 예측 오차(평가 로직)**: 다중 트랙, 자막, 글꼴 첨부, 표지, 챕터 등 컨테이너 특성으로 `expected_delta_mb`와 조기 중단 추정이 빗나가는 문제를 `encode_item.output_size` 기록과 함께 분석해 평가 보정 규칙 수립, 실사용 정확도 확인.
-* **(예정) VFR 원본의 키프레임 간격**: 가변 프레임 원본의 느린 구간에서 평균 fps 기반 `-g` 간격이 1초를 넘음(합성 VFR 표본 `1.752`초, [calibration.md](docs/policy/calibration.md)). VFR 원본 전용 시간 기반 `-force_key_frames expr:gte(t,n_forced*1)` 적용 검토.
-* **(선택) `libsvtav1` 품질값 18 구간**: 매핑(`2.38 x 18 - 41.675`)이 CRF 약 1이 되어 과다 출력됨([calibration.md](docs/policy/calibration.md)). 낮은 품질값 구간 하한 또는 모델 처리 검토.
-* **(선택) `libx265` `no-sao` 재측정**: 표본 5개 BD-Rate 중앙값 -2.71%로 -3.0% 기준 미달 기각([calibration.md](docs/policy/calibration.md)). 표본 확대 후 재검토.
+* **(예정) VFR 원본의 키프레임 간격**: 가변 프레임 원본의 느린 구간에서 평균 fps 기반 `-g` 간격이 1초를 넘음(합성 VFR 표본 `1.752`초, [calibration.md](policy/calibration.md)). VFR 원본 전용 시간 기반 `-force_key_frames expr:gte(t,n_forced*1)` 적용 검토.
+* **(선택) `libsvtav1` 품질값 18 구간**: 매핑(`2.38 x 18 - 41.675`)이 CRF 약 1이 되어 과다 출력됨([calibration.md](policy/calibration.md)). 낮은 품질값 구간 하한 또는 모델 처리 검토.
+* **(선택) `libx265` `no-sao` 재측정**: 표본 5개 BD-Rate 중앙값 -2.71%로 -3.0% 기준 미달 기각([calibration.md](policy/calibration.md)). 표본 확대 후 재검토.
 * **(선택) 크기 보정 계수 중복 곱셈 정리**: `size_estimator` 구조 정리 카드(참고 패치: 브리지 `queue/refs/e34a-step3-wip/e34a_step3_wip.patch`, 미적용).
 * **(선택) 영상별 직접 지정 백업의 화면 연결 또는 폐기 결정**: `service/designations_backup.py` UI 미연결(연결 시 제외 폴더 건너뜀 여부 함께 검토).
 * **(예정) `measure_policy.py decode`의 상대 경로 입력**: `--clips-dir`가 상대 경로일 때 실행 폴더 차이로 MD5가 비는 도구 버그 수정.
-* **(선택) MP4 `+faststart`와 `Xtra` 공존**: 로컬 재생 이득 없고 `stco`/`co64` 오프셋 보정 위험으로 보류([calibration.md](docs/policy/calibration.md)). 스트리밍 요구 시 재검토.
-* **(선택) 키프레임 증가율 실측 보정**: `keyframe_1s_increase_rate`(기본 0.06)의 1초 대 원본 키프레임 크기 차이 직접 실측 보정([calibration.md](docs/policy/calibration.md)).
+* **(선택) MP4 `+faststart`와 `Xtra` 공존**: 로컬 재생 이득 없고 `stco`/`co64` 오프셋 보정 위험으로 보류([calibration.md](policy/calibration.md)). 스트리밍 요구 시 재검토.
+* **(선택) 키프레임 증가율 실측 보정**: `keyframe_1s_increase_rate`(기본 0.06)의 1초 대 원본 키프레임 크기 차이 직접 실측 보정([calibration.md](policy/calibration.md)).
 * **(보류) 비트레이트 기준점 패널 후속**: 값 변경 영향 미리보기, 실측 크기 보정 계수 사용자 설정, 판정과 예상 용량의 목표 비트레이트 결합 분리.
-* **(보류) 앱 표시 이름 확정과 재인코딩 태그 이름 기본값 재논의**: [`constants.py`](src/gui/constants.py) `APP_WINDOW_TITLE`("Video Classifier"), README("Video Scripts"), 패키지(`video-scripts`) 이름 확정 뒤 태그 기본값(`re_encoded`) 변경 검토(변경 시 이전 `re_encoded`를 태그 이력에 유지).
-* **(예정) 향후 비절약(변환/교정) 인코딩 시나리오 확장** (선행: [`module-health-and-extensibility`](docs/plans/module-health-and-extensibility/PLAN.md) `2-1` 필터 파이프라인과 `GatePolicy` 경계):
+* **(보류) 앱 표시 이름 확정과 재인코딩 태그 이름 기본값 재논의**: [`constants.py`](../src/gui/constants.py) `APP_WINDOW_TITLE`("Video Classifier"), README("Video Scripts"), 패키지(`video-scripts`) 이름 확정 뒤 태그 기본값(`re_encoded`) 변경 검토(변경 시 이전 `re_encoded`를 태그 이력에 유지).
+* **(예정) 향후 비절약(변환/교정) 인코딩 시나리오 확장** (선행: [`module-health-and-extensibility`](plans/module-health-and-extensibility/plan.md) `2-1` 필터 파이프라인과 `GatePolicy` 경계):
   * **인터레이스 해제(Deinterlace)**: `SKIPPED(인터레이스)` 대신 실제 필드 탐지 뒤 `yadif`/`bwdif` 변환 우선 배치(프로그레시브 오탐 방지).
   * **회전 구워 넣기(`rotate=90/270`) 및 비정방 픽셀(SAR) 정규화**: 픽셀 회전/정규화 및 회전 메타데이터 초기화.
   * **VFR -> CFR 변환 및 고프레임(120fps) 제한**: 사용자 지정 또는 기준 초과 영상만 목표 고정 FPS로 변환.
@@ -60,49 +60,49 @@
 * **폴더 범위 정리가 메모리의 폐기 표시를 전부 지움**: `EncodeBatchBook.clear_discarded`가 실제로 지운 경로만 반영하도록 수정.
 * **프레임 캐시 비우기의 삭제 건수가 실제와 다를 수 있음**: `frame_record_repository.py` 조회와 삭제를 한 쓰기 트랜잭션으로 묶어 실제 삭제 행 수 반환.
 * **SQLite 잠금 판별과 재시도 정책이 여러 곳에 정의됨**: `frame_store_connections.py`, `encode_history.py`, `encode_output_history.py` 정의를 공용 헬퍼로 통합.
-* **(예정) 데이터 정리 창의 `불러오는 중` 지연 줄이기**: [`frame_record_repository.py`](src/service/frame_analysis/frame_record_repository.py) `_current_file_keys`의 앞뒤 구간 반복 읽기와 [`data_cleanup_preview_loader.py`](src/gui/dialogs/data_cleanup_preview_loader.py)의 범위 전환 중첩 읽기 개선(범위 결과 캐시, 버린 읽기 중단, 위치 행 stat 일치 재사용).
+* **(예정) 데이터 정리 창의 `불러오는 중` 지연 줄이기**: [`frame_record_repository.py`](../src/service/frame_analysis/frame_record_repository.py) `_current_file_keys`의 앞뒤 구간 반복 읽기와 [`data_cleanup_preview_loader.py`](../src/gui/dialogs/data_cleanup_preview_loader.py)의 범위 전환 중첩 읽기 개선(범위 결과 캐시, 버린 읽기 중단, 위치 행 stat 일치 재사용).
 * **(보류) 파일 목록 중복 수집 제거**: `resolve_restore_keyframe_mode`, `count_pending_files`, `probe_directory_with_store`의 목록 수집 공유(15,000개 기준 약 30ms로 체감 지연 확인 시 진행).
 * **(보류) `PyAV`(`av`) 인프로세스 연동**: 키프레임 측정이 단일 `ffprobe` 호출에 통합되어 우선순위 낮음.
 * **(예정) 외장 HDD 지문 병렬화 측정**: USB 브리지(`UNKNOWN`)에서 `(코어+4)` 병렬이 순차보다 느리면 작업 수 1로 제한. 안전 규칙: 신규 폴더 1곳의 합성 파일만 쓰기/삭제, 기존 미디어 열거/읽기/ffprobe 금지, 드라이브/장치 정보는 실행 인자로만 전달.
 * **(예정) 네트워크 드라이브 동시 실행 상한 확정**: CPU 절반 상한의 실측 후 유지 또는 `None` 복귀 결정.
 * **(예정) 저장 장치 상한 정책 실효성 검토**: HDD/SSD 상한 `None` 구조에 대해 장치별 정책 상수 실측 또는 단순화 결정(`UNKNOWN`은 기본값 유지, `max_workers` 정수/PC 사양 고정 금지, Windows 외 `UNKNOWN`).
 * **(선택) 지문 계산 취소 지원**: `_fingerprints_for` 배치 단위 취소 플래그 확인.
-* **(예정) 화질 분석 고속화 후보**: 여백 스캔 4K 9지점 픽셀 판정(스캔 2/3) 프로세스 풀 동시 맡김. SSIM/VMAF 이중 디코딩 통합과 `cuda` 디코딩은 복잡도/역효과로 보류([calibration.md](docs/policy/calibration.md)).
+* **(예정) 화질 분석 고속화 후보**: 여백 스캔 4K 9지점 픽셀 판정(스캔 2/3) 프로세스 풀 동시 맡김. SSIM/VMAF 이중 디코딩 통합과 `cuda` 디코딩은 복잡도/역효과로 보류([calibration.md](policy/calibration.md)).
 * **(보류) 프레임 스캔의 GIL 점유로 인한 화면 멈춤**: `frame_scan.py`(`_row_stats`, `_median_deviation`, `_column_stats`) 0.5~0.7초 멈춤 확인. 개발자 모드 끈 상태 버벅임 또는 `scripts/stall_native_dump.py`(`VIDEO_SCRIPTS_STALL_BEAT_FILE`) 1초+ 재발 시 `numpy` 평면 단위 계산(기존 `_ref/clips`와 합성 5종 대조 + 캐시 버전 상향) 또는 프로세스 풀 재개.
 * **(선택) 시작 직후 설정창 미리 만들기 멈춤**: `dialog_coordinator.py` `prewarm_settings_dialog` 중 `shortcut_row.py` 스타일 재적용 0.5~0.6초 멈춤 개선.
-* **(예정) 화질 기준값 상한 36 확대 뒤 보호 한도 확정**: `protect_cq_delta_max` 기본 하향 또는 절대 상한 40 유지 최종 결정([calibration.md](docs/policy/calibration.md)).
+* **(예정) 화질 기준값 상한 36 확대 뒤 보호 한도 확정**: `protect_cq_delta_max` 기본 하향 또는 절대 상한 40 유지 최종 결정([calibration.md](policy/calibration.md)).
 * **(보류) 콜드 캐시 GUI 멈춤 측정**: 웜 캐시/빈 파일 기준 외 재부팅 콜드 측정 미수행.
 
 ## 5. 표준화 잔여
 
-* **(예정) 용어 전체 점검: 영어 표기와 한국어 현지화 수위 검토**: 구현 완료 뒤 별도 점검. 대상: (1) 알고리즘 이름(`쌍선형`/`쌍삼차` vs `Bilinear`/`Bicubic`, `bicubic`/`bicublin` 중복 표기 해소), (2) 코덱/지표/인코딩 설정의 영어 원어 복원 또는 병기, (3) 어색한 번역투/과한 현지화 점검, (4) [`glossary_data.py`](src/gui/help/glossary_data.py) 영어 병기 방식.
-* **(추후) 다국어(i18n) 대비 카탈로그** (`terminology-i18n-catalog`): [`models.py`](src/core/models.py)/[`file_manager.py`](src/core/analysis/file_manager.py) 한국어 직결 -> 코드/파라미터 분리, [`messages.py`](src/core/messages.py) `gettext`/`locales/*.json` 확장, `ko`/추가 언어 키 및 플레이스홀더 검증, 메시지 키 `gui.label.*`/`tooltip.*`/`desc.*`/`error.*` 분리.
+* **(예정) 용어 전체 점검: 영어 표기와 한국어 현지화 수위 검토**: 구현 완료 뒤 별도 점검. 대상: (1) 알고리즘 이름(`쌍선형`/`쌍삼차` vs `Bilinear`/`Bicubic`, `bicubic`/`bicublin` 중복 표기 해소), (2) 코덱/지표/인코딩 설정의 영어 원어 복원 또는 병기, (3) 어색한 번역투/과한 현지화 점검, (4) [`glossary_data.py`](../src/gui/help/glossary_data.py) 영어 병기 방식.
+* **(추후) 다국어(i18n) 대비 카탈로그** (`terminology-i18n-catalog`): [`models.py`](../src/core/models.py)/[`file_manager.py`](../src/core/analysis/file_manager.py) 한국어 직결 -> 코드/파라미터 분리, [`messages.py`](../src/core/messages.py) `gettext`/`locales/*.json` 확장, `ko`/추가 언어 키 및 플레이스홀더 검증, 메시지 키 `gui.label.*`/`tooltip.*`/`desc.*`/`error.*` 분리.
 
 ## 6. 구조 개편 (모듈 크기와 아키텍처)
 
-> 모듈 크기 정리는 완료했고, 남은 구조 과제는 [`module-health-and-extensibility`](docs/plans/module-health-and-extensibility/PLAN.md)(진단 리포트, 테스트 비공개 접근 감시, 잔여 허브, `C901` 심화, 확장 축 OCP 경계)로 이관함(6.5절은 별도 후속 계획). 줄 수와 경계는 `scripts/verify_module_size.py` 출력을 기준으로 함.
+> 모듈 크기 정리는 완료했고, 남은 구조 과제는 [`module-health-and-extensibility`](plans/module-health-and-extensibility/plan.md)(진단 리포트, 테스트 비공개 접근 감시, 잔여 허브, `C901` 심화, 확장 축 OCP 경계)로 이관함(6.5절은 별도 후속 계획). 줄 수와 경계는 `scripts/verify_module_size.py` 출력을 기준으로 함.
 
 ### 6.1. 분할 여부를 다시 볼 파일
 
-* **(선택) 여유가 작은 파일**: [`frame_analysis_controller.py`](src/gui/controllers/frame_analysis_controller.py), [`filter_bar.py`](src/gui/widgets/filter_bar.py) 기능 추가 전 책임 경계 확인(MainWindow 비공개 속성 의존 테스트 함께 정리).
+* **(선택) 여유가 작은 파일**: [`frame_analysis_controller.py`](../src/gui/controllers/frame_analysis_controller.py), [`filter_bar.py`](../src/gui/widgets/filter_bar.py) 기능 추가 전 책임 경계 확인(MainWindow 비공개 속성 의존 테스트 함께 정리).
 
 ### 6.2. 감사에서 남은 낮음 지적
 
-* **(선택) SQLite 상수와 보조 파일**: `SQLITE_BUSY_TIMEOUT_SEC` 저장소별 중복 통합, [`analysis_connection.py`](src/service/analysis_connection.py) `SQLITE_SIDE_FILE_SUFFIXES`에 `-journal` 추가.
-* **(선택) 비교 캔버스**: [`frame_compare_canvas.py`](src/gui/compare/frame_compare_canvas.py) 크기 조회 `lambda` 순환 참조 해소, 테스트 전용 `is_fit()` 정리.
+* **(선택) SQLite 상수와 보조 파일**: `SQLITE_BUSY_TIMEOUT_SEC` 저장소별 중복 통합, [`analysis_connection.py`](../src/service/analysis_connection.py) `SQLITE_SIDE_FILE_SUFFIXES`에 `-journal` 추가.
+* **(선택) 비교 캔버스**: [`frame_compare_canvas.py`](../src/gui/compare/frame_compare_canvas.py) 크기 조회 `lambda` 순환 참조 해소, 테스트 전용 `is_fit()` 정리.
 * **(선택) 테스트 도우미 중복**: `tests/gui/dialogs/` 예외 규칙 창 테스트 2개 모듈의 `make_video` 통합.
-* **(추후) 부하에서 느린 테스트**: `tests/service/frame_analysis` 샤드 시간 초과 간헐 발생 완화([`dev-verification-speed`](docs/plans/dev-verification-speed/PLAN.md)).
+* **(추후) 부하에서 느린 테스트**: `tests/service/frame_analysis` 샤드 시간 초과 간헐 발생 완화([`dev-verification-speed`](plans/dev-verification-speed/plan.md)).
 
 ### 6.4. 긴 함수
 
-* **(예정) 고복잡도 상위 함수 및 AST 핸들러 정리** -> [`module-health-and-extensibility`](docs/plans/module-health-and-extensibility/PLAN.md) `1-2`~`1-3`
+* **(예정) 고복잡도 상위 함수 및 AST 핸들러 정리** -> [`module-health-and-extensibility`](plans/module-health-and-extensibility/plan.md) `1-2`~`1-3`
 * **(선택) 긴 함수**: `build_stylesheet`
 
 ### 6.5. 인메모리 캐시 -> 별도 후속 계획
 
 * **(예정) 인메모리 캐시(`CacheRegistry`, `TableCache`) 전면 리팩터링**:
-  * 문제: [`cache.py`](src/service/cache.py) `CacheRegistry._caches` 상한 없음, [`classifier_service.py`](src/service/classifier_service.py) `cached_report_job`의 매 재평가 디스크 DB/stat 반복 조회, [`task_runner.py`](src/gui/controllers/task_runner.py)의 전역 `DEFAULT_CACHE_REGISTRY` 결합.
-  * 목표: 전역 다중 폴더 캐시를 현재 작업 폴더 1개의 통합 스냅샷(`ClassifierSession`/`VideoClassifierService`)으로 대체하고, 영구 복원은 [`analysis_store.py`](src/service/analysis_store.py)에 일임해 설정/예외/해상도/되돌리기 재평가를 완전 0-I/O 인메모리 연산으로 전환([`external_resync.py`](src/gui/controllers/external_resync.py) `prune_missing`, `TaskRunner.clear_analysis_cache` 함께 정리).
+  * 문제: [`cache.py`](../src/service/cache.py) `CacheRegistry._caches` 상한 없음, [`classifier_service.py`](../src/service/classifier_service.py) `cached_report_job`의 매 재평가 디스크 DB/stat 반복 조회, [`task_runner.py`](../src/gui/controllers/task_runner.py)의 전역 `DEFAULT_CACHE_REGISTRY` 결합.
+  * 목표: 전역 다중 폴더 캐시를 현재 작업 폴더 1개의 통합 스냅샷(`ClassifierSession`/`VideoClassifierService`)으로 대체하고, 영구 복원은 [`analysis_store.py`](../src/service/analysis_store.py)에 일임해 설정/예외/해상도/되돌리기 재평가를 완전 0-I/O 인메모리 연산으로 전환([`external_resync.py`](../src/gui/controllers/external_resync.py) `prune_missing`, `TaskRunner.clear_analysis_cache` 함께 정리).
 
 ## 7. 함수 실행 예외 줄이기
 
@@ -118,12 +118,12 @@
 * **(본격 진행 예정) 병렬 부하에서 깨지는 시점 의존 테스트 결정적 수정**: `tests.gui.dialogs.test_exception_rules_dialog` `test_acceptance_enter_keeps_popover_open`과 `tests.gui.table.test_table_top_restore` `test_saved_file_stays_on_top_after_the_analysis_report_rebuilds_rows`를 타이머/함수 직접 호출로 전환.
 * **(선택) 전수 점검 이관 목록**(2026-12-03, 테스트 공백과 실기 확인):
   * 테스트 공백: `P1-D1`/`P1-D3`(지문, `excluded_dirnames`), `P2-D5`/`P2-D6`(`baseline_cq` 경계, 정책 우선순위), `P3-A-D6`/`P3-A-D7`(취소 중 CPU 재시도 금지, 절전, 메타데이터/색 인자), `P4-B-D1`(SSIM 캐시 복원), `P5-C-D4`(BMP 폴백 반대 순서), `P6-A-D10`(4판 미적중), `P6-B-D8`(도움말/CUI), `X1-a-D2`/`D5`/`D6`, `X1-b-D2`/`D3`/`D5`, `X2-a-D5`/`D7`\~`D9`, `X2-b-D7`/`D8`, `X3-a-D3`, `X3-b-D8`, `X4-a-D1`\~`D3`/`D7`, `X4-c-D6`.
-  * 현행 유지: 명령 기록 표 영상 열 더블클릭 명령 복사([`app-data-and-ux.md`](docs/policy/app-data-and-ux.md)).
-  * 사용자 실기 확인: [`docs/QA_CHECKLIST.md`](docs/QA_CHECKLIST.md).
+  * 현행 유지: 명령 기록 표 영상 열 더블클릭 명령 복사([`app-data-and-ux.md`](policy/app-data-and-ux.md)).
+  * 사용자 실기 확인: [`docs/qa_checklist.md`](qa_checklist.md).
 
 ## 8. 메타 문서 자동 최신화
 
-* **(계획) 메타 문서, 정책, 용어 검증 보강**: [metadata-validation](docs/plans/metadata-validation/PLAN.md)에서 문서 불일치 정정과 코드 계약 대조를 진행합니다.
+* **(계획) 메타 문서, 정책, 용어 검증 보강**: [metadata-validation](plans/metadata-validation/plan.md)에서 문서 불일치 정정과 코드 계약 대조를 진행합니다.
 
 > 경로, 링크, 점 경로와 `INDEX.md`의 계획 폴더, 상태, 계획별 `scope.json` 일치는 `tests/tools/test_metadata_sync.py`가 검사합니다. 변경 파일의 적용 범위 겹침과 문서 크기 기준은 `scripts/check_meta_reminders.py`가 안내합니다.
 
@@ -131,8 +131,8 @@
 
 ## 9. 계획서 큐 체계 (`docs/plans/`)
 
-> 계획은 `docs/plans/<이름>/PLAN.md`, 전체 순서와 상태는 `docs/plans/INDEX.md`를 따릅니다. 계획 등록(`plan-new`)과 계획 마감(`plan-close`)은 해당 스킬이 맡고, 아래는 단계 실행 자동화를 위한 후속 과제입니다.
+> 계획은 `docs/plans/<이름>/plan.md`, 전체 순서와 상태는 `docs/plans/index.md`를 따릅니다. 계획 등록(`plan-new`)과 계획 마감(`plan-close`)은 해당 스킬이 맡고, 아래는 단계 실행 자동화를 위한 후속 과제입니다.
 
-* **(추후) `next-plan` 스킬 도입 검토** (`plan-new`와 분리된 **단계 실행 전용**): `INDEX.md`의 `ready` 최상위 계획 선택 -> 대기 사유/결정 대기/시안/모델 점검 -> `worker-brief`로 브리지 큐 투입 -> 병합 뒤 `PLAN.md` 단계 상태와 `INDEX.md` 갱신. `encode-history` 처리 경험으로 점검 항목이 안정되거나 두 번째 계획이 `ready`가 되면 `.agents/skills/next-plan/SKILL.md`로 신설(`sync_skills.py --write`, `README.md`, `ARCHITECTURE.md` 동기화).
+* **(추후) `next-plan` 스킬 도입 검토** (`plan-new`와 분리된 **단계 실행 전용**): `INDEX.md`의 `ready` 최상위 계획 선택 -> 대기 사유/결정 대기/시안/모델 점검 -> `worker-brief`로 브리지 큐 투입 -> 병합 뒤 `PLAN.md` 단계 상태와 `INDEX.md` 갱신. `encode-history` 처리 경험으로 점검 항목이 안정되거나 두 번째 계획이 `ready`가 되면 `.agents/skills/next-plan/SKILL.md`로 신설(`sync_skills.py --write`, `README.md`, `docs/architecture.md` 동기화).
 * **(선택) 단계표 상태 표기 정리**: 단계표 상태 값이 백틱으로 감싸여 있어 단순 grep과 검사 파서 기준을 맞출지 검토.
-* **(선택) `docs/plans/TEMPLATE.md` 세부 표기 규칙 정비**: 결정 번호 접두어(`D1`/`M1`/`V1` 등), `2.2` 결정 상태 표 열/상태 값, 단계 번호 시작 기준(`0-1` vs `1-1`), 보류 사유 기록 위치(`5절` vs `6.1절`)를 한 기준으로 정리.
+* **(선택) `docs/plans/template.md` 세부 표기 규칙 정비**: 결정 번호 접두어(`D1`/`M1`/`V1` 등), `2.2` 결정 상태 표 열/상태 값, 단계 번호 시작 기준(`0-1` vs `1-1`), 보류 사유 기록 위치(`5절` vs `6.1절`)를 한 기준으로 정리.

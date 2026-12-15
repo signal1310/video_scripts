@@ -1,16 +1,16 @@
 {
   "documents": [
     {"path": "README.md", "roles": ["user_doc", "reference", "decision_guard", "standing_doc", "doc_map"], "size_budget_kb": 20},
-    {"path": "ARCHITECTURE.md", "roles": ["user_doc", "reference", "decision_guard", "standing_doc", "doc_map", "architecture"], "size_budget_kb": 30},
+    {"path": "docs/architecture.md", "roles": ["user_doc", "reference", "decision_guard", "standing_doc", "doc_map", "architecture"], "size_budget_kb": 30},
     {"path": "AGENTS.md", "roles": ["user_doc", "reference", "decision_guard", "standing_doc"], "size_budget_kb": 20},
-    {"path": "TODO.md", "roles": ["user_doc", "reference", "decision_guard", "doc_map"], "size_budget_kb": 25},
-    {"path": "REVIEW.md", "roles": ["decision_guard", "standing_doc", "doc_map"], "size_budget_kb": 25},
+    {"path": "docs/todo.md", "roles": ["user_doc", "reference", "decision_guard", "doc_map"], "size_budget_kb": 25},
+    {"path": "docs/review.md", "roles": ["decision_guard", "standing_doc", "doc_map"], "size_budget_kb": 25},
     {"path": "CLAUDE.md", "roles": ["reference", "decision_guard", "standing_doc", "doc_map"], "size_budget_kb": null},
-    {"path": "docs/USER_GUIDE.md", "roles": ["user_doc", "reference", "decision_guard", "standing_doc", "doc_map"], "size_budget_kb": null},
-    {"path": "docs/QA_CHECKLIST.md", "roles": ["user_doc", "reference", "decision_guard", "standing_doc", "doc_map"], "size_budget_kb": null},
+    {"path": "docs/user_guide.md", "roles": ["user_doc", "reference", "decision_guard", "standing_doc", "doc_map"], "size_budget_kb": null},
+    {"path": "docs/qa_checklist.md", "roles": ["user_doc", "reference", "decision_guard", "standing_doc", "doc_map"], "size_budget_kb": null},
     {"path": "docs/policy/README.md", "roles": ["doc_map"], "size_budget_kb": null},
-    {"path": "docs/plans/INDEX.md", "roles": ["index", "doc_map"], "size_budget_kb": null},
-    {"path": "docs/plans/REVIEW_LOG.md", "roles": ["review_log", "doc_map"], "size_budget_kb": 20},
+    {"path": "docs/plans/index.md", "roles": ["index", "doc_map"], "size_budget_kb": null},
+    {"path": "docs/plans/review_log.md", "roles": ["review_log", "doc_map"], "size_budget_kb": 20},
     {"path": "docs/terminology/README.md", "roles": ["terminology", "reference", "decision_guard", "standing_doc", "doc_map"], "size_budget_kb": null},
     {"path": "docs/terminology/common.md", "roles": ["terminology", "reference", "decision_guard", "standing_doc"], "size_budget_kb": null},
     {"path": "docs/terminology/encode.md", "roles": ["terminology", "reference", "decision_guard", "standing_doc"], "size_budget_kb": null},
@@ -24,7 +24,7 @@
     "docs/policy": 30
   },
   "non_ascii_baseline": [
-    {"path": "docs/plans/metadata-validation/PLAN.md", "label": "가운뎃점", "count": 1},
+    {"path": "docs/plans/metadata-validation/plan.md", "label": "가운뎃점", "count": 1},
     {"path": "src/core/analysis/system_probe.py", "label": "화살표", "count": 8},
     {"path": "src/core/encode/encode_progress_values.py", "label": "화살표", "count": 1},
     {"path": "src/gui/table/table_tooltips.py", "label": "화살표", "count": 1},

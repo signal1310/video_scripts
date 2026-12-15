@@ -366,10 +366,10 @@ def ide_settings_problems(root: pathlib.Path) -> list[str]:
 
 def user_guide_setting_problems(root: pathlib.Path, core_setting_count: int) -> list[str]:
     """`USER_GUIDE.md` 7.1절 코어 설정 수, 합계, 범주별 항목 수 대조"""
-    guide = (root / "docs" / "USER_GUIDE.md").read_text(encoding="utf-8")
+    guide = (root / "docs" / "user_guide.md").read_text(encoding="utf-8")
     section = _section_text(guide, "### 7.1")
     if not section:
-        return ["docs/USER_GUIDE.md: 7.1절 없음"]
+        return ["docs/user_guide.md: 7.1절 없음"]
     problems: list[str] = []
     core = [int(value) for value in re.findall(r"코어 설정 (\d+)개", section)]
     totals = [int(value) for value in re.findall(r"합친 (\d+)개 항목", section)]
@@ -392,11 +392,11 @@ def user_guide_setting_problems(root: pathlib.Path, core_setting_count: int) -> 
 
 def user_guide_preset_problems(root: pathlib.Path, presets: Sequence[str]) -> list[str]:
     """`USER_GUIDE.md` 2.3절 열 프리셋 목록과 순서 대조"""
-    guide = (root / "docs" / "USER_GUIDE.md").read_text(encoding="utf-8")
+    guide = (root / "docs" / "user_guide.md").read_text(encoding="utf-8")
     section = _section_text(guide, "### 2.3")
     match = re.search(r"열 프리셋\(([^)]*)\)", section)
     if match is None:
-        return ["docs/USER_GUIDE.md: 2.3절 열 프리셋 목록 없음"]
+        return ["docs/user_guide.md: 2.3절 열 프리셋 목록 없음"]
     listed = re.findall(r"`([^`]+)`", match.group(1))
     if listed != list(presets):
         return [f"2.3절 열 프리셋 {listed} != 코드 {list(presets)}"]

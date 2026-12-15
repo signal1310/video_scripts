@@ -4,7 +4,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 계획 경로 | `docs/plans/module-health-and-extensibility/PLAN.md` (선행 완료 계획: `codebase-cleanup`, `policy-and-lifecycle`, 후속 계획: `docs/plans/encode-history/PLAN.md`, 관련 계획: `docs/plans/encode-eta-accuracy/PLAN.md`, `TODO.md`) |
+| 계획 경로 | `docs/plans/module-health-and-extensibility/plan.md` (선행 완료 계획: `codebase-cleanup`, `policy-and-lifecycle`, 후속 계획: `docs/plans/encode-history/plan.md`, 관련 계획: `docs/plans/encode-eta-accuracy/plan.md`, `docs/todo.md`) |
 | 절 안내(`TEMPLATE.md` 뼈대) | 규칙 절 0절, 승인 표 2.1절, 단계표 6.1절, 진행 기록 8절 |
 | 표기 | `확인`은 `c41154e` 기준 코드, AST, Ruff 실측 사실. `미확인`은 각 단계 설계 시 확정할 사항 |
 | 개정 | 판 변경 내용은 문서 끝 "부록. 개정 이력" |
@@ -13,12 +13,12 @@
 
 ## 한눈에 보기
 
-> `codebase-cleanup`이 남긴 D12 보류 항목(결합도, 핫스팟 진단 리포트와 테스트 비공개 접근 감시), 잔여 대형 허브(`EncodeCoordinator`), 극단 복잡도/파편 정리, 그리고 `TODO.md` 확정 확장 축을 위한 최소 OCP 경계를 기능 추가 없이 선행 정비한다.
+> `codebase-cleanup`이 남긴 D12 보류 항목(결합도, 핫스팟 진단 리포트와 테스트 비공개 접근 감시), 잔여 대형 허브(`EncodeCoordinator`), 극단 복잡도/파편 정리, 그리고 `docs/todo.md` 확정 확장 축을 위한 최소 OCP 경계를 기능 추가 없이 선행 정비한다.
 
 | | |
 |---|---|
 | **목표** | 정기 리뷰용 모듈 건강 리포트와 감사 체크(`0-1`\~`0-2`), `EncodeCoordinator` 분리, 예외 규칙 AST 핸들러 테이블화, 잔여 고복잡도 함수/실제 파편/디미터 체인 정리(`1-1`\~`1-4`), `EncodePlan`/`ffmpeg_command`/`encode_gate` 확장 경계 및 `EncodeState`/`batch_subdir_for` 안전장치 정비(`2-1`\~`2-2`) |
-| **배경** | `EncodeCoordinator`(742줄, `src` 임포트 42개 1위, 필드 32개)와 `encode_plan`/`ffmpeg_command`/`encode_gate`의 고정 분기가 앞으로 진행할 `encode-history`와 `TODO.md` 1.2절(예외 규칙 문법 확장), 2절(비절약 인코딩 8종)의 핵심 병목이자 수정 집중 지점이기 때문 |
+| **배경** | `EncodeCoordinator`(742줄, `src` 임포트 42개 1위, 필드 32개)와 `encode_plan`/`ffmpeg_command`/`encode_gate`의 고정 분기가 앞으로 진행할 `encode-history`와 `docs/todo.md` 1.2절(예외 규칙 문법 확장), 2절(비절약 인코딩 8종)의 핵심 병목이자 수정 집중 지점이기 때문 |
 | **진행 상황** | `codebase-cleanup`과 `policy-and-lifecycle` 완료(`0-1` 착수 가능) |
 | **다음 작업** | `0-1`부터 순차 착수 |
 
@@ -36,7 +36,7 @@
 
 ## 0. 작업 규칙
 
-전역 규칙(`AGENTS.md`, `REVIEW.md`) 위에 이 계획에만 적용하는 규칙을 둔다. 경로는 [적용 범위](scope.json)를 따른다.
+전역 규칙(`AGENTS.md`, `docs/review.md`) 위에 이 계획에만 적용하는 규칙을 둔다. 경로는 [적용 범위](scope.json)를 따른다.
 
 1. **동작 불변 경계(전 구간 `0-1`~`2-2`)**:
    - PyQt6 데스크톱 앱의 외부 동작, UI 배치, 설정 JSONC 직렬화 형식, SQLite 스키마, 비파괴 인코딩 및 재처리 방지 불변식(`AGENTS.md` 5절), 1입력 1출력 계약을 바꾸지 않는다.
@@ -45,7 +45,7 @@
    - `verify_module_size.py` 오탐 보정(`4-5a`), `check_meta_reminders.py` 증분 알림(`4-5b`), Ruff `C901 = 18` 1차 도입(`4-5c`), `test_architecture.py` `service/` 무순환 검사(`4-5d`)는 `codebase-cleanup`이 완료한다.
    - 본 계획은 그 결과 위에 D12 보류 항목(리포트 스크립트, 테스트 비공개 접근 감사)과 잔여 허브, 심화 복잡도, 확장 경계 정비를 수행한다.
 3. **`encode-eta-accuracy` 겹침 규칙(`src/core/encode/encode_eta_forecast.py`)**:
-   - `1-3`에서 `forecast_finish`를 추가로 손대야 할 경우 `docs/plans/encode-eta-accuracy/PLAN.md` 0절(시험 도구 `--matrix` 전후 비교)을 지켜 모든 조건의 출력과 점수가 100% 일치함을 확인하거나 `# noqa: C901` 유지를 먼저 검토한다.
+   - `1-3`에서 `forecast_finish`를 추가로 손대야 할 경우 `docs/plans/encode-eta-accuracy/plan.md` 0절(시험 도구 `--matrix` 전후 비교)을 지켜 모든 조건의 출력과 점수가 100% 일치함을 확인하거나 `# noqa: C901` 유지를 먼저 검토한다.
 4. **OOP, 테스트 결합, 동작 유지 확인**:
    - 허브 분리(`1-1`) 전에는 특성화 테스트를 먼저 고정하고 `tests/`의 비공개(`._`) 결합을 먼저 푼다(대청소 단계의 비공개 접근 완화 원칙과 동일).
    - `2-1` 병합 전에는 기존 FFmpeg 명령 인자 목록과 사후 검증 판정 결과의 전후 100% 동치를 단위 테스트로 고정하고, 필요 시 `scripts/measure_encode_scenarios.py`로 합성 시나리오 동치를 확인한다.
@@ -61,13 +61,13 @@
 
 1. **줄 수 상한 아래 숨어 있는 결합도와 테스트 마찰**: `EncodeCoordinator`(742줄)는 1000줄 상한 미만이라 대청소 대상에서 빠졌지만 `src` 임포트 42개(전체 1위), `__init__` 필드 32개, 메서드 45개, 최근 300커밋 중 10회 변경이 몰린 핵심 허브다. `tests/`의 비-`self` 비공개(`._`) 접근도 2,623건(123개 테스트 파일) 누적되어 리팩터링 비용을 키우고 있다.
 2. **함수 내부 분기 복잡도와 확인된 잔여 파편**: `exception_rules.py`의 `_validate_expr_ast`와 `_eval_expr_ast`(Ruff `C901=24`), `summarize_encode_impact`(Ruff `C901=16`), `merge_crop_union`(AST McCabe 37) 등 단일 함수 분기 쏠림과, 전수 검토에서 확인된 실제 파편 2건(`frame_analysis_min_tier.py` 76줄, `table_command_actions.py` 79줄), 디미터 체인 1위(`session_persistence.py` 10건)가 남아 있다.
-3. **`TODO.md` 확정 확장 축 앞의 닫힌 분기**: `TODO.md` 1.2절(예외 규칙 문법 확장, 배치 하위 폴더 이름 지정)과 2절(비절약 인코딩 8종)이 확정되어 있으나, `EncodePlan`/`ffmpeg_command.py`가 `crop_filter`/`scale_filter` 2개 고정 조합에 묶여 있고 `encode_gate.py`가 `SAVING`/`TRANSFORM` 2분기로 닫혀 있다.
+3. **`docs/todo.md` 확정 확장 축 앞의 닫힌 분기**: `docs/todo.md` 1.2절(예외 규칙 문법 확장, 배치 하위 폴더 이름 지정)과 2절(비절약 인코딩 8종)이 확정되어 있으나, `EncodePlan`/`ffmpeg_command.py`가 `crop_filter`/`scale_filter` 2개 고정 조합에 묶여 있고 `encode_gate.py`가 `SAVING`/`TRANSFORM` 2분기로 닫혀 있다.
 
 ### 1.2 목표
 
-1. **부작용 없는 지속 감시 체계(`0단계`)**: 강제 차단 검사를 늘려 억지 우회(dict 포장, 주석 삭제)를 유발하는 대신, 정기 통합 리뷰(`REVIEW.md` 8절)가 매번 보는 읽기 전용 건강 리포트와 감사 체크로 결합도/핫스팟/테스트 결합 추세를 통제한다.
+1. **부작용 없는 지속 감시 체계(`0단계`)**: 강제 차단 검사를 늘려 억지 우회(dict 포장, 주석 삭제)를 유발하는 대신, 정기 통합 리뷰(`docs/review.md` 8절)가 매번 보는 읽기 전용 건강 리포트와 감사 체크로 결합도/핫스팟/테스트 결합 추세를 통제한다.
 2. **핵심 허브와 극단 복잡도 마무리(`1단계`)**: `encode-history`와 비절약 인코딩 확장에서 가장 먼저 부딪힐 `EncodeCoordinator`와 `exception_rules.py`, 고복잡도 상위 함수, 확인된 실제 파편 2건을 동작 불변으로 정리한다.
-3. **실용적 OCP 경계 선행 확보(`2단계`)**: `TODO.md`의 확정 확장 축만 겨냥해 필터 파이프라인, 사후 검증 정책, `EncodeState` 정적 완전성 검사, 하위 폴더 이름 토큰 맵 경계를 열어 후속 기능 계획의 수정 범위를 최소화한다.
+3. **실용적 OCP 경계 선행 확보(`2단계`)**: `docs/todo.md`의 확정 확장 축만 겨냥해 필터 파이프라인, 사후 검증 정책, `EncodeState` 정적 완전성 검사, 하위 폴더 이름 토큰 맵 경계를 열어 후속 기능 계획의 수정 범위를 최소화한다.
 
 ---
 
@@ -122,7 +122,7 @@
   - 출력 항목(상위 10개): (1) Git 핫스팟(최근 비-대량이동 커밋 수 x `sum_cc`), (2) `src` Fan-Out 상위(`Ce >= 25`), (3) 클래스 메서드 수(`>= 50`) 및 `__init__` 필드 수(`>= 25`), (4) 디미터 체인(`>= 4`), (5) `tests/` 비-`self` `._` 접근 상위 `src/` 대상 모듈.
   - `.agents/skills/periodic-review/SKILL.md` 리뷰 시작 절차에 리포트 실행 안내 1줄을 추가하고 `python scripts/sync_skills.py --write`로 `.claude/skills/`를 동기화한다.
 - **`0-2` 감사 체크 보강 및 `4-5a`\~`4-5d` 이후 기준선 검증**
-  - `REVIEW.md` 7.2절 감사 확인 목록에 "신규/수정 테스트가 `src/` 객체의 비공개(`_`) 메서드/속성에 새로 결합하지 않았는지" 1줄을 추가한다.
+  - `docs/review.md` 7.2절 감사 확인 목록에 "신규/수정 테스트가 `src/` 객체의 비공개(`_`) 메서드/속성에 새로 결합하지 않았는지" 1줄을 추가한다.
   - `codebase-cleanup` `4-5a`\~`4-5d` 완료 상태의 저장소에서 `report_module_health.py` 초기 기준선과 `C901 = 15` 기준 위반 목록을 측정해 1단계(`1-1`\~`1-4`) 브리프 입력으로 확정한다.
 
 ### 4.2 1단계: 잔여 허브, 복잡도, 파편, 디미터 체인 정리 (`1-1`~`1-4`, 동작 불변)
@@ -132,17 +132,17 @@
   - 분리 방향(M3 설계 시 확정): 현재 742줄/`Ce=42`/필드 32/메서드 45를 상태와 수명 경계로 분할한다(예: 창 열기/종료 확인/재개 조율, FFmpeg 능력/인코더 시험 준비, 진행/완료/이력 이벤트 연결). 부모 `EncodeCoordinator`의 `src` 임포트, 필드, 메서드 수 전후 감소를 기록한다.
 - **`1-2` `exception_rules.py` AST 핸들러 테이블화 (`src/core/evaluation/exception_rules.py`)**
   - `_validate_expr_ast`와 `_eval_expr_ast`의 `isinstance` 체인을 AST 노드 타입 -> 검증기/평가기 매핑 테이블(`dict[type[ast.AST], ...]`)로 전환하고, `VideoProps` 파생 속성(`ext` 등 향후 확장에 대응할 훅) 조회 경계를 분리한다.
-  - `4-5c`에서 `# noqa: C901`로 남았든 부분 분해되었든, 이 단계에서 테이블 기반으로 정리해 `# noqa: C901`을 제거하고 `TODO.md` 1.2절 문법 확장(`any`/`all`/`sum`, 컴프리헨션, `regex`)이 기존 노드 핸들러를 최소 수정으로 확장할 수 있게 만든다.
+  - `4-5c`에서 `# noqa: C901`로 남았든 부분 분해되었든, 이 단계에서 테이블 기반으로 정리해 `# noqa: C901`을 제거하고 `docs/todo.md` 1.2절 문법 확장(`any`/`all`/`sum`, 컴프리헨션, `regex`)이 기존 노드 핸들러를 최소 수정으로 확장할 수 있게 만든다.
   - 기존 보안 상한(`_MAX_EXPR_AST_DEPTH`, `_MAX_POW_EXPONENT`, `_MAX_POW_BASE`, `_MAX_SEQ_REPEAT`)과 `Domain*Error` 오류 코드/메시지를 100% 동일하게 유지한다.
 - **`1-3` 잔여 고복잡도 상위 함수 정리 및 `C901` 15 하향 검토 (`pyproject.toml` 외)**
   - `0-2` 실측 결과를 바탕으로 `summarize_encode_impact`, `merge_crop_union` 등 분기가 엉킨 상위 함수를 단계별 순수 함수로 분해한다.
   - `table_model.data`(핫 패스 1홉 조회), `state_codec._scan_jsonc`(상태 머신 문자 스캐너), `encode_eta_forecast.forecast_finish`(`encode-eta-accuracy` 소유)처럼 분해가 오히려 성능이나 가독성, 타 계획 계약을 해치는 함수는 `# noqa: C901` + 한국어 사유 주석을 유지하고, 정리 가능 비용이 작으면 `pyproject.toml` `[tool.ruff.lint.mccabe] max-complexity = 15`로 하향 및 `.vscode/settings.json` 동기화(M4).
 - **`1-4` 확인된 실제 파편 2건 및 디미터 체인 1위 정리**
   - `src/gui/controllers/frame_analysis_min_tier.py`(76줄): `frame_analysis_controller.py`(954줄, `4-1c`에서 분리 예정)의 배선 책임을 컨트롤러 협력 객체로 흡수할지, `4-1c` 결과에 맞춰 통합할지 확인해 단일 호출자 파편을 해소한다.
-  - `src/gui/table/table_command_actions.py`(79줄): `table_actions.py` 또는 유일 호출자 `table_context_menu.py`와의 통합 여부를 검토해 파편을 정리하고 `ARCHITECTURE.md` 등 경로 참조를 동기화한다.
+  - `src/gui/table/table_command_actions.py`(79줄): `table_actions.py` 또는 유일 호출자 `table_context_menu.py`와의 통합 여부를 검토해 파편을 정리하고 `docs/architecture.md` 등 경로 참조를 동기화한다.
   - `src/gui/controllers/session_persistence.py`(316줄, 디미터 체인 10건): `self.state.ui.*` 접근 등을 협력자 메서드/좁은 값 전달로 줄여 디미터 체인 밀집도를 낮춘다.
 
-### 4.3 2단계: `TODO.md` 확정 확장 축의 실용적 OCP 경계 준비 (`2-1`~`2-2`, 동작 불변)
+### 4.3 2단계: `docs/todo.md` 확정 확장 축의 실용적 OCP 경계 준비 (`2-1`~`2-2`, 동작 불변)
 
 - **`2-1` 인코딩 필터 파이프라인 및 목적별 사후 검증 정책 경계 (`encode_plan.py`, `ffmpeg_command.py`, `encode_gate.py`)**
   - `EncodePlan` & `ffmpeg_command.py`: `crop_filter`, `scale_filter` 2개 고정 필드 직접 결합 외에, 순서가 고정된 필터 체인(`video_filters: tuple[str, ...]`)과 향후 오디오 필터/구간/메타 옵션 기여 지점을 깔끔히 수용하도록 빌더를 정리한다(기존 `crop_filter`, `scale_filter` 호출부와 생성 FFmpeg 인자 목록 100% 동일 유지).
@@ -150,7 +150,7 @@
   - 1입력 1출력 비파괴 불변식은 그대로 유지하며, 1:N 분할 워크플로 일반화는 넣지 않는다.
 - **`2-2` `EncodeState` 정적 완전성 검사 및 `batch_subdir_for` 토큰 리졸버 구조**
   - 공용 `assert_never(value: NoReturn) -> NoReturn` 유틸을 두고, `encode_batch_book.py`, `encode_item_execution.py`, `encode_resume.py` 등 핵심 `EncodeState` 분기에 적용해 새 상태 추가 시 `basedpyright strict`가 누락 분기를 컴파일 타임에 잡게 한다.
-  - `src/core/encode/encode_paths.py::batch_subdir_for`: 날짜, 시각, 코덱, 품질 등 토큰 -> 문자열 변환기 매핑 구조로 내부를 정리해 `TODO.md` 1.2절 "배치별 하위 폴더 이름 지정" 착수 시 템플릿 문자열만 연결하면 되게 준비한다(기본 출력 `YYYY-MM-DD_HHMM_<코덱>_<품질>` 100% 동일 유지).
+  - `src/core/encode/encode_paths.py::batch_subdir_for`: 날짜, 시각, 코덱, 품질 등 토큰 -> 문자열 변환기 매핑 구조로 내부를 정리해 `docs/todo.md` 1.2절 "배치별 하위 폴더 이름 지정" 착수 시 템플릿 문자열만 연결하면 되게 준비한다(기본 출력 `YYYY-MM-DD_HHMM_<코덱>_<품질>` 100% 동일 유지).
 
 ---
 
@@ -186,7 +186,7 @@
 | 단계 | 내용 | 주체 | 상태 | 선행 | 근거 | 모델 | 기대 효과 |
 |---|---|---|---|---|---|---|---|
 | `0-1` | `scripts/report_module_health.py` 신설(OOP 결합도, 핫스팟, 디미터, `tests/` 비공개 접근 리포트) 및 `periodic-review` 스킬 연동 | 워커 + 검토(스킬 동기화) | `미착수` | - | 4.1절 1항, M1, M2 | Sonnet | 정기 리뷰 시 구조 부채 집중 지점 자동 파악 |
-| `0-2` | `REVIEW.md` 7.2절 테스트 비공개 접근 감사 체크 추가 + `report_module_health.py` 초기 기준선 및 `C901 = 15` 실측 | 검토 | `미착수` | `0-1` | 4.1절 2항, M4 | Sonnet/Opus | `1-1`~`1-4` 브리프 입력 기준선 확정 |
+| `0-2` | `docs/review.md` 7.2절 테스트 비공개 접근 감사 체크 추가 + `report_module_health.py` 초기 기준선 및 `C901 = 15` 실측 | 검토 | `미착수` | `0-1` | 4.1절 2항, M4 | Sonnet/Opus | `1-1`~`1-4` 브리프 입력 기준선 확정 |
 | `1-1` | `EncodeCoordinator` 특성화 테스트 고정 및 협력 객체 분리(OOP 지표 감축) | 워커 | `미착수` | `0-2` | 4.2절 1항, M3 | Opus 설계 + Sonnet | `Ce=42` 최대 Fan-Out 허브 해소 |
 | `1-2` | `exception_rules.py` AST 노드별 검증/평가 핸들러 테이블화 및 파생 속성 경계 분리 | 워커 | `미착수` | `0-2` | 4.2절 2항 | Sonnet | AST 복잡도 해소 및 문법 확장 OCP 기반 확보 |
 | `1-3` | 고복잡도 상위 함수(`summarize_encode_impact`, `merge_crop_union` 등) 정리 및 `C901` 15 하향 검토/적용 | 워커 | `미착수` | `1-2` | 4.2절 3항, M4 | Sonnet | 단일 함수 분기 과다 차단 및 `C901` 잠금 강화 |
@@ -199,8 +199,8 @@
 1. `codebase-cleanup` 마감과 `policy-and-lifecycle` 완료 뒤, 이 계획의 상태를 `hold`에서 `ready`로 전환한다.
 2. `0-1`, `0-2`로 진단 리포트와 감사 체크를 세우고 최신 기준선을 측정한다.
 3. `1-1`~`1-4`를 완료해 잔여 허브와 복잡도, 파편을 정리한다(`1-1`과 `1-2`/`1-4`는 범위가 겹치지 않으면 병렬 또는 순차 진행).
-4. `2-1`, `2-2`를 완료해 확장 경계를 연 뒤, 정기 통합 리뷰(`REVIEW.md` 8절) 1회를 마치고 `plan-close` 절차로 마감한다.
-5. 이후 `docs/plans/INDEX.md` 순서에 따라 `encode-history` 1단계 및 `2-0` 조사(또는 필요 시 `TODO.md` 6.5절 인메모리 캐시 개편)에 착수한다.
+4. `2-1`, `2-2`를 완료해 확장 경계를 연 뒤, 정기 통합 리뷰(`docs/review.md` 8절) 1회를 마치고 `plan-close` 절차로 마감한다.
+5. 이후 `docs/plans/index.md` 순서에 따라 `encode-history` 1단계 및 `2-0` 조사(또는 필요 시 `docs/todo.md` 6.5절 인메모리 캐시 개편)에 착수한다.
 
 ---
 
@@ -211,7 +211,7 @@
 3. 전 구간(`0-1`~`2-2`)에서 앱 외부 동작, UI 배치, 설정 JSONC 호환, SQLite 스키마, 비파괴 인코딩 및 재처리 방지 불변식이 바뀌지 않는다.
 4. `1-1` 완료 시 `EncodeCoordinator`의 `src` 임포트 수(Fan-Out), `__init__` 필드 수, 메서드 수의 전후 감소 실측이 보고에 기록된다.
 5. `1-2`, `2-1`, `2-2` 완료 시 기존 조건식 평가, FFmpeg 인자 생성 및 `video_identity_args`, 사후 검증 판정, `batch_subdir_for` 기본 출력이 전후 100% 동일함을 단위 테스트(및 `2-1`의 `measure_encode_scenarios.py`)로 확인한다.
-6. `0-1` 완료 후 정기 통합 리뷰(`REVIEW.md` 8절) 1회에서 `scripts/report_module_health.py` 출력 기준선을 확인하고 `docs/plans/REVIEW_LOG.md`를 갱신한다.
+6. `0-1` 완료 후 정기 통합 리뷰(`docs/review.md` 8절) 1회에서 `scripts/report_module_health.py` 출력 기준선을 확인하고 `docs/plans/review_log.md`를 갱신한다.
 
 ---
 

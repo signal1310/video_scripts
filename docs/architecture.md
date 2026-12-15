@@ -1,4 +1,4 @@
-# 프로젝트 구조 및 아키텍처 (`ARCHITECTURE.md`)
+# 프로젝트 구조 및 아키텍처 (`docs/architecture.md`)
 
 `video_scripts`의 **계층 경계**, **패키지 지도**, **핵심 실행 흐름**, **데이터 저장소**, **자동 검증** 기준 문서입니다. PyQt6 데스크톱 GUI(`src/gui/`)가 UI 무관 세션(`ClassifierSession`)과 서비스(`src/service/`), 순수 도메인(`src/core/`)을 단방향 호출하는 순수 3계층 구조이며, 개별 모듈 상세는 각 모듈 독스트링에 위임합니다.
 
@@ -84,9 +84,9 @@ flowchart TD
 
 | 경로 | 책임 | 비고 |
 | --- | --- | --- |
-| [src/__init__.py](src/__init__.py) | 최상위 패키지 초기화 | 재수출 없음 |
-| [src/__main__.py](src/__main__.py) | `python -m src` 진입점 | `src.gui.run_gui()` 호출 |
-| [src/gui/__main__.py](src/gui/__main__.py) | `python -m src.gui` 진입점 | `src.gui.run_gui()` 호출 |
+| [src/__init__.py](../src/__init__.py) | 최상위 패키지 초기화 | 재수출 없음 |
+| [src/__main__.py](../src/__main__.py) | `python -m src` 진입점 | `src.gui.run_gui()` 호출 |
+| [src/gui/__main__.py](../src/gui/__main__.py) | `python -m src.gui` 진입점 | `src.gui.run_gui()` 호출 |
 
 ### 3.2. `src/core/`
 
@@ -224,25 +224,25 @@ sequenceDiagram
 
 | 경로 | 용도 | 주요 모듈 |
 | --- | --- | --- |
-| `data/config.json` | 코어 설정 69개(`ClassifierConfig`)와 UI 상태(`UiState`) JSONC | [app_state.py](src/core/settings/app_state.py), [state_codec.py](src/core/settings/state_codec.py) |
-| `data/rootdir.txt` | 작업 비디오 폴더 목록(다중 경로) | [paths.py](src/core/paths.py) |
-| `data/video_cache.sqlite3` | 프로빙/지정/화질/정밀 결정/인코딩 18개 테이블 DB | [analysis_store.py](src/service/analysis_store.py), [analysis_connection.py](src/service/analysis_connection.py), [frame_analysis_store.py](src/service/frame_analysis/frame_analysis_store.py), [encode_history.py](src/service/encode/encode_history.py) |
-| `data/analyzed_dirs.json` | 분석 완료 폴더의 볼륨/상대 경로/하위 폴더 기록 | [analyzed_dirs.py](src/service/analyzed_dirs.py) |
-| `data/analysis_timing.json` | 모드별 항목당 소요 최근 10회 이력(예상 분석 시간 추정) | [analysis_timing.py](src/service/analysis_timing.py) |
-| `data/logs/` | `app.log`, `dev.log`, `encode_trace.log`, `breadcrumbs.log`, 세션/네이티브 로그, `crash_*`, `diagnostic_*.zip` | [logging_setup.py](src/core/logging_setup.py), [paths.py](src/core/diagnostics/paths.py), [dev_report.py](src/core/diagnostics/dev_report.py) |
+| `data/config.json` | 코어 설정 69개(`ClassifierConfig`)와 UI 상태(`UiState`) JSONC | [app_state.py](../src/core/settings/app_state.py), [state_codec.py](../src/core/settings/state_codec.py) |
+| `data/rootdir.txt` | 작업 비디오 폴더 목록(다중 경로) | [paths.py](../src/core/paths.py) |
+| `data/video_cache.sqlite3` | 프로빙/지정/화질/정밀 결정/인코딩 18개 테이블 DB | [analysis_store.py](../src/service/analysis_store.py), [analysis_connection.py](../src/service/analysis_connection.py), [frame_analysis_store.py](../src/service/frame_analysis/frame_analysis_store.py), [encode_history.py](../src/service/encode/encode_history.py) |
+| `data/analyzed_dirs.json` | 분석 완료 폴더의 볼륨/상대 경로/하위 폴더 기록 | [analyzed_dirs.py](../src/service/analyzed_dirs.py) |
+| `data/analysis_timing.json` | 모드별 항목당 소요 최근 10회 이력(예상 분석 시간 추정) | [analysis_timing.py](../src/service/analysis_timing.py) |
+| `data/logs/` | `app.log`, `dev.log`, `encode_trace.log`, `breadcrumbs.log`, 세션/네이티브 로그, `crash_*`, `diagnostic_*.zip` | [logging_setup.py](../src/core/logging_setup.py), [paths.py](../src/core/diagnostics/paths.py), [dev_report.py](../src/core/diagnostics/dev_report.py) |
 
 ### 5.2. `data/video_cache.sqlite3` 18개 테이블
 
-캐시와 사용자 지정/이력을 분리해 캐시 비우기나 스키마 재생성이 지정과 이력을 지우지 않게 합니다(정리는 [data_cleanup_service.py](src/service/data_cleanup_service.py)).
+캐시와 사용자 지정/이력을 분리해 캐시 비우기나 스키마 재생성이 지정과 이력을 지우지 않게 합니다(정리는 [data_cleanup_service.py](../src/service/data_cleanup_service.py)).
 
 | 영역 | 테이블 (총 18개) | 키와 보존 성격 | 소유 모듈 |
 | --- | --- | --- | --- |
-| 프로빙 캐시 (3) | `video_props`, `video_props_legacy`, `video_location` | 내용 키(크기, 지문), 옛 파일명 키, 볼륨 위치 키 | [analysis_store_schema.py](src/service/analysis_store_schema.py) |
-| 작업 기록/지정 (3) | `manual_target`, `manual_scale_algorithm`, `table_selection` | 폴더 키 + 파일명(+ 내용 키 이관). 캐시와 독립 보존 | [analysis_work_records.py](src/service/analysis_work_records.py) |
-| 화질 분석 (6) | `frame_analysis_cache`, `frame_analysis_cache_legacy`, `frame_analysis_vr_override`, `frame_analysis_crop_exclude`, `frame_analysis_manual_active_frame`, `frame_analysis_crop_review_ack` | 측정 캐시는 내용 키, 지정 4종은 경로 + 내용 키/식별 검증 | [frame_analysis_schema.py](src/service/frame_analysis/frame_analysis_schema.py) |
-| 정밀 결정 (1) | `sample_tuner_cache` | 원본 내용 키, 인코더, 품질값, 계획 해시, 목표, 판 번호 | [sample_tuner_cache.py](src/service/encode/sample_tuner_cache.py) |
-| 인코딩 배치 (3) | `encode_batch`, `encode_item`, `encode_progress` | 배치/항목 상태, 결정 기록, 진행 시계열(동반 삭제) | [encode_history.py](src/service/encode/encode_history.py) |
-| 완료 이력 (2) | `encode_output`, `encode_tag_name_history` | 완료 결과 내용 지문과 태그 이름 이력(재처리 방지) | [encode_output_history.py](src/service/encode/encode_output_history.py) |
+| 프로빙 캐시 (3) | `video_props`, `video_props_legacy`, `video_location` | 내용 키(크기, 지문), 옛 파일명 키, 볼륨 위치 키 | [analysis_store_schema.py](../src/service/analysis_store_schema.py) |
+| 작업 기록/지정 (3) | `manual_target`, `manual_scale_algorithm`, `table_selection` | 폴더 키 + 파일명(+ 내용 키 이관). 캐시와 독립 보존 | [analysis_work_records.py](../src/service/analysis_work_records.py) |
+| 화질 분석 (6) | `frame_analysis_cache`, `frame_analysis_cache_legacy`, `frame_analysis_vr_override`, `frame_analysis_crop_exclude`, `frame_analysis_manual_active_frame`, `frame_analysis_crop_review_ack` | 측정 캐시는 내용 키, 지정 4종은 경로 + 내용 키/식별 검증 | [frame_analysis_schema.py](../src/service/frame_analysis/frame_analysis_schema.py) |
+| 정밀 결정 (1) | `sample_tuner_cache` | 원본 내용 키, 인코더, 품질값, 계획 해시, 목표, 판 번호 | [sample_tuner_cache.py](../src/service/encode/sample_tuner_cache.py) |
+| 인코딩 배치 (3) | `encode_batch`, `encode_item`, `encode_progress` | 배치/항목 상태, 결정 기록, 진행 시계열(동반 삭제) | [encode_history.py](../src/service/encode/encode_history.py) |
+| 완료 이력 (2) | `encode_output`, `encode_tag_name_history` | 완료 결과 내용 지문과 태그 이름 이력(재처리 방지) | [encode_output_history.py](../src/service/encode/encode_output_history.py) |
 
 ### 5.3. UI 상태 저장 범위와 복원 순서
 
@@ -266,15 +266,15 @@ sequenceDiagram
 
 | 경로 | 역할 |
 | --- | --- |
-| [requirements.txt](requirements.txt), [requirements-dev.txt](requirements-dev.txt) | 앱 의존성(`PyQt6`, `psutil`, `av`) 및 개발 도구(`ruff`, `basedpyright`, `coverage`) |
-| [pyproject.toml](pyproject.toml) | Ruff, BasedPyright `strict` 설정(`.vscode/settings.json` 동기화) |
-| [scripts/check.ps1](scripts/check.ps1), [scripts/check_runner.py](scripts/check_runner.py) | 통합 검증(Ruff 자동 수정/린트 -> BasedPyright -> 위생 -> 병렬 `unittest`/커버리지 -> 트리 해시 기록/재시도) |
-| [scripts/verify_hygiene.py](scripts/verify_hygiene.py), [scripts/hygiene_rules.json](scripts/hygiene_rules.json) | 공용 금지 경로/위생 규칙 기반 차단 및 로컬 경로/사설 IP/`max_workers` 탐지 |
-| [scripts/verify_module_size.py](scripts/verify_module_size.py), [scripts/verify_test_coverage.py](scripts/verify_test_coverage.py) | 모듈 줄 수(500/1000) 및 `src/` 전 함수 실행 커버리지 검사(예외 JSON 관리) |
-| [scripts/check_meta_reminders.py](scripts/check_meta_reminders.py), [scripts/meta_docs.json](scripts/meta_docs.json), [scripts/sync_terminology_tables.py](scripts/sync_terminology_tables.py) | 정기 리뷰 주기, 공용 메타 매니페스트, 색인과 계획별 `scope.json` 작업 경로 겹침, 메타 문서 크기/긴 줄/H1 안내 및 용어 표 코드 기준 생성(`--write`) |
-| [tests/tools/test_architecture.py](tests/tools/test_architecture.py), [tests/tools/test_metadata_sync.py](tests/tools/test_metadata_sync.py), [tests/tools/test_meta_manifest.py](tests/tools/test_meta_manifest.py), [tests/tools/test_plan_index_sync.py](tests/tools/test_plan_index_sync.py) | 3계층/패키지/PyQt6 격리 및 문서 경로/링크/용어/설정/단축키/예외 AST/스킬/표 패딩/매니페스트/계획 색인 검증 |
-| [scripts/hooks/pre-commit](scripts/hooks/pre-commit), [scripts/hooks/command_guard.py](scripts/hooks/command_guard.py) | 공유 Git `pre-commit` 훅 및 금지 셸 패턴 가드 |
-| [scripts/flaky_ledger.py](scripts/flaky_ledger.py), [scripts/flaky_backlog.py](scripts/flaky_backlog.py), [scripts/flaky_repeat.py](scripts/flaky_repeat.py), [scripts/flaky_worker_rules.md](scripts/flaky_worker_rules.md) | 간헐 실패 장부, 백로그 브리프 생성, CPU 부하 반복 재현 |
-| [scripts/stall_native_dump.py](scripts/stall_native_dump.py), `scripts/measure_*.py`, [scripts/verify_frame_analysis_synthetic.py](scripts/verify_frame_analysis_synthetic.py) | 멈춤 `py-spy` 덤프 및 합성 `lavfi` 수동 측정 도구 |
-| [AGENTS.md](AGENTS.md), [REVIEW.md](REVIEW.md), [docs/policy/](docs/policy/README.md), [docs/terminology/](docs/terminology/README.md), [README.md](README.md), [docs/USER_GUIDE.md](docs/USER_GUIDE.md), [TODO.md](TODO.md), [docs/QA_CHECKLIST.md](docs/QA_CHECKLIST.md) | 작업/검토 규칙, 동작 정책/실측 근거, 용어 표준, 개요/사용 가이드, 로드맵/실기 체크리스트 |
-| [.agents/skills/](.agents/skills/), [.claude/skills/](.claude/skills/), [scripts/sync_skills.py](scripts/sync_skills.py) | 에이전트 스킬 원본(`setting`, `test`, `sync`, `perf`, `refactor`, `gui-design`, `review`, `adhd-mode`, `commit`, `periodic-review`, `flaky-sweep`, `handoff-prompt`, `plan-new`, `plan-close`)과 사본 동기화 |
+| [requirements.txt](../requirements.txt), [requirements-dev.txt](../requirements-dev.txt) | 앱 의존성(`PyQt6`, `psutil`, `av`) 및 개발 도구(`ruff`, `basedpyright`, `coverage`) |
+| [pyproject.toml](../pyproject.toml) | Ruff, BasedPyright `strict` 설정(`.vscode/settings.json` 동기화) |
+| [scripts/check.ps1](../scripts/check.ps1), [scripts/check_runner.py](../scripts/check_runner.py) | 통합 검증(Ruff 자동 수정/린트 -> BasedPyright -> 위생 -> 병렬 `unittest`/커버리지 -> 트리 해시 기록/재시도) |
+| [scripts/verify_hygiene.py](../scripts/verify_hygiene.py), [scripts/hygiene_rules.json](../scripts/hygiene_rules.json) | 공용 금지 경로/위생 규칙 기반 차단 및 로컬 경로/사설 IP/`max_workers` 탐지 |
+| [scripts/verify_module_size.py](../scripts/verify_module_size.py), [scripts/verify_test_coverage.py](../scripts/verify_test_coverage.py) | 모듈 줄 수(500/1000) 및 `src/` 전 함수 실행 커버리지 검사(예외 JSON 관리) |
+| [scripts/check_meta_reminders.py](../scripts/check_meta_reminders.py), [scripts/meta_docs.json](../scripts/meta_docs.json), [scripts/sync_terminology_tables.py](../scripts/sync_terminology_tables.py) | 정기 리뷰 주기, 공용 메타 매니페스트, 색인과 계획별 `scope.json` 작업 경로 겹침, 메타 문서 크기/긴 줄/H1 안내 및 용어 표 코드 기준 생성(`--write`) |
+| [tests/tools/test_architecture.py](../tests/tools/test_architecture.py), [tests/tools/test_metadata_sync.py](../tests/tools/test_metadata_sync.py), [tests/tools/test_meta_manifest.py](../tests/tools/test_meta_manifest.py), [tests/tools/test_plan_index_sync.py](../tests/tools/test_plan_index_sync.py) | 3계층/패키지/PyQt6 격리 및 문서 경로/링크/용어/설정/단축키/예외 AST/스킬/표 패딩/매니페스트/계획 색인 검증 |
+| [scripts/hooks/pre-commit](../scripts/hooks/pre-commit), [scripts/hooks/command_guard.py](../scripts/hooks/command_guard.py) | 공유 Git `pre-commit` 훅 및 금지 셸 패턴 가드 |
+| [scripts/flaky_ledger.py](../scripts/flaky_ledger.py), [scripts/flaky_backlog.py](../scripts/flaky_backlog.py), [scripts/flaky_repeat.py](../scripts/flaky_repeat.py), [scripts/flaky_worker_rules.md](../scripts/flaky_worker_rules.md) | 간헐 실패 장부, 백로그 브리프 생성, CPU 부하 반복 재현 |
+| [scripts/stall_native_dump.py](../scripts/stall_native_dump.py), `scripts/measure_*.py`, [scripts/verify_frame_analysis_synthetic.py](../scripts/verify_frame_analysis_synthetic.py) | 멈춤 `py-spy` 덤프 및 합성 `lavfi` 수동 측정 도구 |
+| [AGENTS.md](../AGENTS.md), [REVIEW.md](review.md), [docs/policy/](policy/README.md), [docs/terminology/](terminology/README.md), [README.md](../README.md), [docs/user_guide.md](user_guide.md), [TODO.md](todo.md), [docs/qa_checklist.md](qa_checklist.md) | 작업/검토 규칙, 동작 정책/실측 근거, 용어 표준, 개요/사용 가이드, 로드맵/실기 체크리스트 |
+| [.agents/skills/](../.agents/skills/), [.claude/skills/](../.claude/skills/), [scripts/sync_skills.py](../scripts/sync_skills.py) | 에이전트 스킬 원본(`setting`, `test`, `sync`, `perf`, `refactor`, `gui-design`, `review`, `adhd-mode`, `commit`, `periodic-review`, `flaky-sweep`, `handoff-prompt`, `plan-new`, `plan-close`)과 사본 동기화 |

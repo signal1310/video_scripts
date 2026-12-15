@@ -40,8 +40,8 @@ _INDEX_TEXT = """\
 
 | 계획 | 상태 | 선행 계획 | 대기 사유 |
 |---|---|---|---|
-| [alpha](alpha/PLAN.md) | `running` | - | - |
-| [beta](beta/PLAN.md) | `idea` | - | - |
+| [alpha](alpha/plan.md) | `running` | - | - |
+| [beta](beta/plan.md) | `idea` | - | - |
 """
 
 _COMPLETED_TABLE = """\
@@ -125,8 +125,8 @@ class TestPlanScope(unittest.TestCase):
     def test_parse_plan_scopes_reports_malformed_or_duplicate_order_row(self) -> None:
         for original, replacement, error in (
             ("| `idea` | - | - |", "| `idea` | - |", "열 수 불일치"),
-            ("[beta](beta/PLAN.md)", "[beta](alpha/PLAN.md)", "계획 링크"),
-            ("[beta](beta/PLAN.md)", "[alpha](alpha/PLAN.md)", "계획 중복"),
+            ("[beta](beta/plan.md)", "[beta](alpha/plan.md)", "계획 링크"),
+            ("[beta](beta/plan.md)", "[alpha](alpha/plan.md)", "계획 중복"),
         ):
             with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
                 parse_plan_scopes(_INDEX_TEXT.replace(original, replacement), self.plans_dir)
@@ -151,7 +151,7 @@ class TestPlanScope(unittest.TestCase):
         self.assertEqual(len(message), 1)
         self.assertIn("alpha", message[0])
         self.assertNotIn("beta", message[0])
-        docs_message = plan_scope_reminder(scopes, ["docs/plans/INDEX.md"])
+        docs_message = plan_scope_reminder(scopes, ["docs/plans/index.md"])
         self.assertEqual(len(docs_message), 1)
         self.assertIn("beta", docs_message[0])
         self.assertEqual(plan_scope_reminder(scopes, ["other/file.py"]), [])
@@ -169,7 +169,7 @@ class TestPlanScopeGlobs(unittest.TestCase):
         self.assertTrue(_path_in_scope("src/gui/app.py", ("src/**/*.py",)))
 
     def test_double_star_tail_matches_any_depth(self) -> None:
-        self.assertTrue(_path_in_scope("docs/plans/INDEX.md", ("docs/**",)))
+        self.assertTrue(_path_in_scope("docs/plans/index.md", ("docs/**",)))
         self.assertTrue(_path_in_scope("docs/INDEX.md", ("docs/**",)))
 
 
@@ -225,15 +225,15 @@ class TestBudgetFindings(unittest.TestCase):
             (policy / "encoding.md").write_bytes(b"a" * (30 * 1024 + 1))
             plans = root / "docs" / "plans"
             plans.mkdir(parents=True)
-            (root / "REVIEW.md").write_bytes(b"a" * (25 * 1024 + 1))
-            (root / "TODO.md").write_bytes(b"a" * (25 * 1024 + 1))
-            (plans / "REVIEW_LOG.md").write_bytes(b"a" * (20 * 1024 + 1))
+            (root / "docs" / "review.md").write_bytes(b"a" * (25 * 1024 + 1))
+            (root / "docs" / "todo.md").write_bytes(b"a" * (25 * 1024 + 1))
+            (plans / "review_log.md").write_bytes(b"a" * (20 * 1024 + 1))
             joined = "\n".join(collect_budget_findings(root))
             for rel_path in (
                 "docs/policy/encoding.md",
-                "REVIEW.md",
-                "TODO.md",
-                "docs/plans/REVIEW_LOG.md",
+                "docs/review.md",
+                "docs/todo.md",
+                "docs/plans/review_log.md",
             ):
                 self.assertIn(rel_path, joined)
 
@@ -275,10 +275,10 @@ class TestBudgetFindings(unittest.TestCase):
             root = pathlib.Path(tmp)
             plans = root / "docs" / "plans"
             plans.mkdir(parents=True)
-            (plans / "REVIEW_LOG.md").write_text(
+            (plans / "review_log.md").write_text(
                 "- **완료 구간**: `aaaaaaa` ~ `bbbbbbb`\n", encoding="utf-8"
             )
-            (plans / "INDEX.md").write_text(_INDEX_TEXT, encoding="utf-8")
+            (plans / "index.md").write_text(_INDEX_TEXT, encoding="utf-8")
             _write_scope_file(plans, "alpha", '["src/**"]')
             _write_scope_file(plans, "beta", "[]")
             self.assertEqual(_review_finding(root), [])
@@ -289,7 +289,7 @@ class TestBudgetFindings(unittest.TestCase):
             root = pathlib.Path(tmp)
             plans = root / "docs" / "plans"
             plans.mkdir(parents=True)
-            (plans / "INDEX.md").write_text(_INDEX_TEXT, encoding="utf-8")
+            (plans / "index.md").write_text(_INDEX_TEXT, encoding="utf-8")
             _write_scope_file(plans, "alpha", '["src/**"]')
             self.assertRegex(_plan_scope_finding(root)[0], r"beta/scope\.json:.*읽을 수 없음")
 
@@ -708,7 +708,7 @@ class TestPlanIndexStatusRules(unittest.TestCase):
             "## 처리 순서\n\n"
             "| 계획 | 상태 | 선행 계획 | 대기 사유 |\n"
             "|---|---|---|---|\n"
-            f"| [alpha](alpha/PLAN.md) | `{status}` | - | {reason} |\n"
+            f"| [alpha](alpha/plan.md) | `{status}` | - | {reason} |\n"
         )
 
     def test_rejects_status_outside_allowed_values(self) -> None:

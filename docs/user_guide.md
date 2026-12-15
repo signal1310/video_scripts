@@ -1,6 +1,6 @@
 # 데스크톱 GUI 사용 가이드
 
-`video_scripts` 데스크톱 앱의 상세 화면 사용법, 단축키 목록, 예외 규칙 문법을 정리한 가이드입니다. 프로젝트 개요와 판정 기준은 [README.md](../README.md), 내부 구조와 저장소는 [ARCHITECTURE.md](../ARCHITECTURE.md), 용어 기준은 [docs/terminology/README.md](terminology/README.md)를 참고하세요.
+`video_scripts` 데스크톱 앱의 상세 화면 사용법, 단축키 목록, 예외 규칙 문법을 정리한 가이드입니다. 프로젝트 개요와 판정 기준은 [README.md](../README.md), 내부 구조와 저장소는 [ARCHITECTURE.md](architecture.md), 용어 기준은 [docs/terminology/README.md](terminology/README.md)를 참고하세요.
 
 ---
 

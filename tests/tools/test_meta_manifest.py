@@ -81,7 +81,7 @@ class TestManifestAgainstRepository(unittest.TestCase):
     def test_review_and_skill_relative_links_exist(self) -> None:
         """`REVIEW.md`와 스킬 문서의 실제 상대 링크와 앵커 대상 실존"""
         targets = [
-            "REVIEW.md",
+            "docs/review.md",
             *sorted(
                 path.relative_to(_REPO_ROOT).as_posix()
                 for path in (_REPO_ROOT / ".agents" / "skills").glob("*/SKILL.md")
@@ -360,7 +360,7 @@ class TestManifestFailureBranches(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             _write(
-                root / "docs" / "USER_GUIDE.md",
+                root / "docs" / "user_guide.md",
                 "### 7.1. 환경 설정\n- 코어 설정 7개\n- 합친 9개 항목\n"
                 "  - `일반`(2개): a\n  - `해상도 및 분석`(2개): b\n"
                 "  - `판별 기준`(2개): c\n  - `인코딩`(2개): d\n\n### 7.2. 다음\n",
@@ -374,7 +374,7 @@ class TestManifestFailureBranches(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             _write(
-                root / "docs" / "USER_GUIDE.md",
+                root / "docs" / "user_guide.md",
                 "### 2.3. 열 프리셋\n- 열 프리셋(`기본`, `전체`)\n\n### 3. 다음\n",
             )
             self.assertTrue(mm.user_guide_preset_problems(root, ["기본", "전체", "인코딩"]))

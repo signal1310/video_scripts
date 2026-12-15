@@ -1,12 +1,12 @@
-# 검토 작업 규칙 (`REVIEW.md`)
+# 검토 작업 규칙 (`docs/review.md`)
 
-구현 에이전트와 검토 담당이 나눠 맡는 작업(`docs/plans/INDEX.md`의 `PLAN.md`)에서 검토 담당이 지키는 규칙. 구현 규칙은 `AGENTS.md`가 기준이며, 이 문서는 검토, 계획, 사용자 소통 절차를 더함.
+구현 에이전트와 검토 담당이 나눠 맡는 작업(`docs/plans/index.md`의 `PLAN.md`)에서 검토 담당이 지키는 규칙. 구현 규칙은 `AGENTS.md`가 기준이며, 이 문서는 검토, 계획, 사용자 소통 절차를 더함.
 
 ## 1. 역할 분담
-- 구현 에이전트: 코드와 테스트를 쓰고 커밋함. 필수 동기화 문서(`ARCHITECTURE.md`, `README.md`, `docs/terminology/` 등)는 해당 코드 커밋에 포함. 계획서(`docs/plans/**`), `docs/policy/**`, `TODO.md` 같은 메타 문서는 수정하지 않으며 메타 문서만의 커밋도 만들지 않음
-- 검토 담당: 구현 보고와 커밋을 해당 `PLAN.md`, `docs/policy/`, `AGENTS.md`, `CLAUDE.md`와 대조해 검토하고, 진행 기록과 메타 문서(`docs/plans/**`, `docs/policy/**`, `TODO.md`, `docs/terminology/`)를 직접 편집함. 브리프를 쓰고 결정 대기 항목을 정리하며, 코드는 사용자가 요청한 작은 수정 외에는 쓰지 않음
+- 구현 에이전트: 코드와 테스트를 쓰고 커밋함. 필수 동기화 문서(`docs/architecture.md`, `README.md`, `docs/terminology/` 등)는 해당 코드 커밋에 포함. 계획서(`docs/plans/**`), `docs/policy/**`, `docs/todo.md` 같은 메타 문서는 수정하지 않으며 메타 문서만의 커밋도 만들지 않음
+- 검토 담당: 구현 보고와 커밋을 해당 `PLAN.md`, `docs/policy/`, `AGENTS.md`, `CLAUDE.md`와 대조해 검토하고, 진행 기록과 메타 문서(`docs/plans/**`, `docs/policy/**`, `docs/todo.md`, `docs/terminology/`)를 직접 편집함. 브리프를 쓰고 결정 대기 항목을 정리하며, 코드는 사용자가 요청한 작은 수정 외에는 쓰지 않음
 - 위임과 감사: 구현/수정은 `cline-bridge` 워커(`start_implementer`, `dispatch_implementer`)에 맡겨 커밋과 보고를 수거함(브리지 부재 시만 붙여넣기 전달). 감사는 7절을 따르며 구현 세션과 분리된 읽기 전용 워커로 돌림
-- 현황과 인계: 실행 중 run, 큐, 브랜치 상태, 감사는 브리지 `tasks.md`가 정본이므로 여기서부터 읽음(브리지 `AGENTS.md` 1.1절). 대기 작업은 브리지 `queue/`(한 항목 한 파일, 승인 시각 포함), 긴 참고 자료는 `queue/refs/`에 둠. 지속 규칙은 이 문서, `AGENTS.md`, 계획서, `docs/policy/`, `TODO.md`에만 두고 개인 메모리/세션 임시 폴더/저장소 메모 파일에는 두지 않음
+- 현황과 인계: 실행 중 run, 큐, 브랜치 상태, 감사는 브리지 `tasks.md`가 정본이므로 여기서부터 읽음(브리지 `AGENTS.md` 1.1절). 대기 작업은 브리지 `queue/`(한 항목 한 파일, 승인 시각 포함), 긴 참고 자료는 `queue/refs/`에 둠. 지속 규칙은 이 문서, `AGENTS.md`, 계획서, `docs/policy/`, `docs/todo.md`에만 두고 개인 메모리/세션 임시 폴더/저장소 메모 파일에는 두지 않음
 - 사용자 답변은 `.agents/skills/adhd-mode/SKILL.md`를 따름. 수동 전달 폴백 시 브리프는 코드 블록 하나로 주고 앞에 "다음 할 일: 붙여넣기"를 둠
 
 ## 2. 검토 순서와 기준
@@ -33,7 +33,7 @@
 
 ## 4. 사용자 결정과 문서 커밋
 - 결정 항목은 번호와 추천안(맨 앞), 한 줄 대안을 제시(미응답 결정은 밝히고 재질문). 사용자는 "추천대로" 또는 "번호 + 대안"으로 답함
-- 문서(`PLAN.md`, `docs/policy/`, `TODO.md`, `docs/terminology/`, `ARCHITECTURE.md`) 커밋은 사용자 "커밋" 지시 뒤에만 하며 큰 단계 전환 시점 1커밋으로 모음("추천대로, 커밋"은 기록+커밋, "추천대로"는 기록만). 커밋 전 `git status`로 워커 미커밋 변경 확인 및 선커밋. `verify_hygiene.py` + `test_metadata_sync` + `pre-commit`으로 갈음, `Co-Authored-By` 금지
+- 문서(`PLAN.md`, `docs/policy/`, `docs/todo.md`, `docs/terminology/`, `docs/architecture.md`) 커밋은 사용자 "커밋" 지시 뒤에만 하며 큰 단계 전환 시점 1커밋으로 모음("추천대로, 커밋"은 기록+커밋, "추천대로"는 기록만). 커밋 전 `git status`로 워커 미커밋 변경 확인 및 선커밋. `verify_hygiene.py` + `test_metadata_sync` + `pre-commit`으로 갈음, `Co-Authored-By` 금지
 - 큰 리팩터링: 다중 모듈 시 후보/순서/보류/커밋 단위를 먼저 정리한 뒤(확인 항목 3, 대량 제거/개명은 항상 합의) 일괄 수행. 분할 후 `verify_module_size.py` 확인
 - `자동` 모드 기록은 7.6절 따름. 사용자 확인 `응답:` 수정 지시는 후속 처리(워커는 사용자 확인 미작성). GUI 결과에는 라이트/다크 실기 확인 항목을 적고, 취향 지적은 팔레트 토큰 시안 여러 개+추천안 1개 제시
 
@@ -51,13 +51,13 @@
 - GUI 크기 결함은 오프스크린 `QApplication.setFont(13pt)` 후 `sizeHint`, `minimumSizeHint`, `geometry()` 숫자로 재현
 
 ## 7. `cline-bridge` 워커, 감사, 사용자 확인 절차
-운영 일반은 브리지 폴더(`~/.cline-bridge`)의 `AGENTS.md`, `ARCHITECTURE.md`가 기준이며 이 절은 이 저장소의 정책만 다룸.
+운영 일반은 브리지 폴더(`~/.cline-bridge`)의 `AGENTS.md`, `docs/architecture.md`가 기준이며 이 절은 이 저장소의 정책만 다룸.
 
 ### 7.1 호출과 병합
 - 호출 전: 검토 담당 코드 수정은 커밋/정리 후 호출(dirty 차단, `**/*.md`는 `mainDirtyAllowGlobs` 허용)
 - 브리프: 영어로 작성하고 노출 문구/용어/식별자/경로는 원문 인용. 워커 주석/독스트링/커밋 메시지는 한국어(`AGENTS.md` 4절). PID 종료/감사 규칙은 브리지 자동 첨부로 생략
 - 격리: 구현은 `isolation="worktree"`(`impl/<run_id>`), `fix`/피드백 보완은 `continue_run_id`로 이어 감(`inplace`는 소폭 1회성만)
-- 병합: `merge_implementer_branch(strategy="squash")`로 1작업 1커밋(`TODO.md` 제외, 충돌 직접 해결, `Co-Authored-By` 금지)
+- 병합: `merge_implementer_branch(strategy="squash")`로 1작업 1커밋(`docs/todo.md` 제외, 충돌 직접 해결, `Co-Authored-By` 금지)
 - 병합 후 정리: 감사 `final_report`와 `.cline_handoff.md` 잔여 지적은 큐/TODO로 이관(브리지 `AGENTS.md` 1.3절). 미추적 산출물(`out.txt` 등) 커밋 금지
 - 허용 경로: 구현은 영역 글롭으로 넉넉히, 수정은 지적 파일 위주로 좁힘(`allowOverlappingPaths` 켜짐). 로그는 `conversation.md`/`tasks.md` 참조
 
@@ -105,7 +105,7 @@
 ## 8. 정기 통합 리뷰(검토 담당이 직접 읽는 누적 코드 리뷰)
 - 목적: 병합 누적 후 보이는 문제(상호작용, 중복, 계층 위반, 모듈 크기 추세, `docs/policy/` 및 계획서 불일치, 죽은 코드, 테스트 품질)를 직접 탐색(워커 감사와 독립)
 - 주기: 마지막 정기 리뷰 뒤 병합 5건 누적 또는 계획 단계표 하위 단계 1개 종료 시(다음 하위 단계 전 완료)
-- 범위/방법/처리: `REVIEW_LOG.md` 마지막 기준선 이후 누적 diff와 호출처를 `periodic-review` 스킬대로 검토하고 `REVIEW_LOG.md` 갱신(최근 15건 기록 보존 규칙 유지). 경미 결함은 `fix` 워커, 구조/결정 변경은 확인 항목 3, 보류는 `TODO.md`. 미검토 커밋 누적 시 별도 읽기 전용 세션 위임. 단, `plan-close` 마감 직전 마지막 정기 리뷰의 지적 수정은 워커가 아니라 Sonnet high 이상 급 모델이 직접 수정함
+- 범위/방법/처리: `REVIEW_LOG.md` 마지막 기준선 이후 누적 diff와 호출처를 `periodic-review` 스킬대로 검토하고 `REVIEW_LOG.md` 갱신(최근 15건 기록 보존 규칙 유지). 경미 결함은 `fix` 워커, 구조/결정 변경은 확인 항목 3, 보류는 `docs/todo.md`. 미검토 커밋 누적 시 별도 읽기 전용 세션 위임. 단, `plan-close` 마감 직전 마지막 정기 리뷰의 지적 수정은 워커가 아니라 Sonnet high 이상 급 모델이 직접 수정함
 
 ## 9. 검토 담당의 토큰 사용 규칙
 - 완료 확인(브리지 `AGENTS.md` 1.1절): `final_report` 대신 커밋 읽음(2절 1항). `diff_lines`로 규모 확인 후 `src/`만 읽고 테스트는 이름/개수 확인(감사 기준 초과 시 감사 지적과 핵심 호출처 우선 확인)

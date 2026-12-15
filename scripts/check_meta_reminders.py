@@ -48,7 +48,7 @@ GIT_TIMEOUT_SECONDS: int = 10
 REVIEW_LINE_THRESHOLD: int = 900
 REVIEW_GROWTH_LINES: int = 20
 REVIEW_HASH_PATTERN: re.Pattern[str] = re.compile(r"`([0-9a-f]{7,40})`\s*~\s*`([0-9a-f]{7,40})`")
-PLAN_LINK_PATTERN: re.Pattern[str] = re.compile(r"\[([a-z0-9-]+)\]\(\1/PLAN\.md\)")
+PLAN_LINK_PATTERN: re.Pattern[str] = re.compile(r"\[([a-z0-9-]+)\]\(\1/plan\.md\)")
 FENCE_PATTERN: re.Pattern[str] = re.compile(r"(`{3,}|~{3,})")
 H1_PATTERN: re.Pattern[str] = re.compile(r"# [^#]")
 
@@ -138,9 +138,9 @@ def directory_budgets(meta_docs: dict[str, object]) -> tuple[tuple[str, int], ..
 
 _META_DOCS: dict[str, object] = load_meta_docs(REPO_ROOT)
 REVIEW_LOG_REL_PATH: str = role_path(
-    _META_DOCS, REVIEW_LOG_ROLE, "docs/plans/REVIEW_LOG.md"
+    _META_DOCS, REVIEW_LOG_ROLE, "docs/plans/review_log.md"
 )
-INDEX_REL_PATH: str = role_path(_META_DOCS, INDEX_ROLE, "docs/plans/INDEX.md")
+INDEX_REL_PATH: str = role_path(_META_DOCS, INDEX_ROLE, "docs/plans/index.md")
 
 
 def _split_row(line: str) -> list[str]:

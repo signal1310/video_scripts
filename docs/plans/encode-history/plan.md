@@ -4,7 +4,7 @@
 
 | 항목 | 내용 |
 |---|---|
-| 계획 경로 | `docs/plans/encode-history/PLAN.md`. 순서와 상태는 `docs/plans/INDEX.md`가 기준이고 완료된 `direct-encoding`과는 별개(선행 완료 계획: `codebase-cleanup`, 대기 선행 계획: `docs/plans/module-health-and-extensibility/PLAN.md`) |
+| 계획 경로 | `docs/plans/encode-history/plan.md`. 순서와 상태는 `docs/plans/index.md`가 기준이고 완료된 `direct-encoding`과는 별개(선행 완료 계획: `codebase-cleanup`, 대기 선행 계획: `docs/plans/module-health-and-extensibility/plan.md`) |
 | 절 안내(`TEMPLATE.md` 뼈대) | 규칙 절 0절, 승인 표 2절, 단계표 6절, 진행 기록 8절 |
 | 표기 | "확인"은 코드로 직접 확인한 사실, "미확인"은 아직 코드로 확인하지 않은 가정 |
 | 개정 | 판 변경 내용과 3판 절 번호 대응은 문서 끝 "부록. 개정 이력" |
@@ -44,7 +44,7 @@
 
 ## 0. 작업 규칙
 
-이 계획에만 적용하는 규칙(전역 규칙은 `AGENTS.md`, `REVIEW.md`). [적용 범위](scope.json)는 0단계 기준이며, 2단계 적용 범위는 `2-0` 조사 뒤 정함.
+이 계획에만 적용하는 규칙(전역 규칙은 `AGENTS.md`, `docs/review.md`). [적용 범위](scope.json)는 0단계 기준이며, 2단계 적용 범위는 `2-0` 조사 뒤 정함.
 
 - **모듈 크기**: 예외를 추가하지 않음(E5, 2.1절). `main_window.py`, `session_controller.py`, `table_model.py`는 하드 상한 근처이므로 기록 보기는 새 모듈에 두고 기존 파일에는 연결만 최소로 더함(3.5절 1)
 - **착수 순서**: 0단계(저장만 하는 변화 없는 작업)는 메인 창을 건드리지 않으므로 먼저 해도 됨. 1단계와 메인 창을 바꾸는 2단계는 `codebase-cleanup` 및 후속 `module-health-and-extensibility`(`EncodeCoordinator` 분리, `EncodePlan`/`encode_gate` 경계 정리) 완료와 2-0 조사 뒤에 착수(6.1절)
@@ -463,7 +463,7 @@
 - 선행과 근거 열은 2026-12-09에 단계 내용에서 추정한 초안이며 브리프를 쓸 때 확정
 - 각 줄은 큐 작업 하나 또는 둘. 소스 변경이 대략 300줄을 넘으면 더 나눔. 각 단계는 따로 병합해 써 볼 수 있음
 - 상태 값: `미착수`, `진행`, `병합`, `보류`
-- 1단계 구현 선행 조건은 `codebase-cleanup` 완료 및 후속 [모듈 건강 및 확장 기반 정비](../module-health-and-extensibility/PLAN.md) 완료이다(2026-12-14 순서 조정: 대청소 1차 체크포인트 당시 3단계 우선 결정 뒤, 4단계와 확장 기반 정비를 먼저 끝내고 착수하기로 함). 이 계획 `1-2`의 시안은 확정됨(4.2절).
+- 1단계 구현 선행 조건은 `codebase-cleanup` 완료 및 후속 [모듈 건강 및 확장 기반 정비](../module-health-and-extensibility/plan.md) 완료이다(2026-12-14 순서 조정: 대청소 1차 체크포인트 당시 3단계 우선 결정 뒤, 4단계와 확장 기반 정비를 먼저 끝내고 착수하기로 함). 이 계획 `1-2`의 시안은 확정됨(4.2절).
 
 | 단계 | 내용 | 상태 | 선행 | 근거 | 사용자가 보는 변화 |
 |---|---|---|---|---|---|
@@ -487,7 +487,7 @@
 | 4 | 설정 비교, 누적 집계(사용 후 재결정) | `미착수` | 2-5 | 4.11절, D3 | 분석 |
 
 - 2-0 보류 사유와 조건(사용자 결정 2026-12-08, 2026-12-14 순서 조정): 사용자가 `codebase-cleanup`과 후속 `module-health-and-extensibility`를 마친 뒤에 이 계획을 착수하기로 했으므로, 2-0 사전 조사도 선행 계획 완료 뒤로 미룸. 리팩터링(`EncodeCoordinator`, `SessionPersistence`, `table_command_actions` 정리 포함)으로 메인 창, 세션 컨트롤러, 표 주변 경계가 바뀔 수 있어 지금 조사하면 낡을 수 있음
-- 2-0은 표 계층의 `VideoEvaluation` 필드와 식별자 의존성 설계 메모([`EVAL_DEPENDENCIES.md`](EVAL_DEPENDENCIES.md))를 출발점으로 삼음. 여러 모듈(메인 표, `table_display_values.py`, 정렬 필터 모델, 세션 컨트롤러, 미리 보기 컨트롤러, 전후 비교 세션)을 함께 읽고 최종 재사용 범위와 결합 해제 방법, 특수 열(외부 상태 오버레이)의 OCP 경계 분리 여부를 핫 패스 무할당 조건 아래 판단하는 Opus급 조사임. 조사 결과를 3.5~3.8절에 반영하고, 2-0의 실제 작업 항목은 그 결과로 정함
+- 2-0은 표 계층의 `VideoEvaluation` 필드와 식별자 의존성 설계 메모([`eval_dependencies.md`](eval_dependencies.md))를 출발점으로 삼음. 여러 모듈(메인 표, `table_display_values.py`, 정렬 필터 모델, 세션 컨트롤러, 미리 보기 컨트롤러, 전후 비교 세션)을 함께 읽고 최종 재사용 범위와 결합 해제 방법, 특수 열(외부 상태 오버레이)의 OCP 경계 분리 여부를 핫 패스 무할당 조건 아래 판단하는 Opus급 조사임. 조사 결과를 3.5~3.8절에 반영하고, 2-0의 실제 작업 항목은 그 결과로 정함
 - 0단계(저장만 하는 변화 없는 작업)는 메인 창을 건드리지 않으므로 리팩터링과 무관하게 먼저 해도 됨. 착수 시점은 사용자가 정함
 - 시안, 용어, 모델 규칙은 0절
 

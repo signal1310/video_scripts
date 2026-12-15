@@ -1,5 +1,5 @@
 [
-  "REVIEW.md",
+  "docs/review.md",
   "AGENTS.md",
   "scripts/hooks/pre-commit",
   "scripts/check.ps1",

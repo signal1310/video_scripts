@@ -28,25 +28,14 @@ from scripts.verify_module_size import (  # noqa: E402
     load_exceptions,
 )
 
-REVIEW_LOG_REL_PATH: str = "docs/plans/REVIEW_LOG.md"
-INDEX_REL_PATH: str = "docs/plans/INDEX.md"
+META_DOCS_REL_PATH: str = "scripts/meta_docs.json"
+REVIEW_LOG_ROLE: str = "review_log"
+INDEX_ROLE: str = "index"
 SCOPE_FILE_NAME: str = "scope.json"
-TERMINOLOGY_DIR: str = "docs/terminology"
-POLICY_DIR: str = "docs/policy"
 POLICY_CONTRACTS_REL_PATH: str = "docs/policy/contracts.json"
 REVIEW_COMMIT_THRESHOLD: int = 5
 LONG_LINE_BYTES: int = 1500
 KILOBYTE: int = 1024
-DOC_BUDGETS: tuple[tuple[str, int], ...] = (
-    ("AGENTS.md", 20 * KILOBYTE),
-    ("ARCHITECTURE.md", 30 * KILOBYTE),
-    ("README.md", 20 * KILOBYTE),
-    ("REVIEW.md", 25 * KILOBYTE),
-    ("TODO.md", 25 * KILOBYTE),
-    (REVIEW_LOG_REL_PATH, 20 * KILOBYTE),
-)
-TERMINOLOGY_BUDGET: int = 30 * KILOBYTE
-POLICY_BUDGET: int = 30 * KILOBYTE
 PLAN_ORDER_HEADER: tuple[str, ...] = (
     "계획",
     "상태",
@@ -78,6 +67,79 @@ def _read_text(path: pathlib.Path) -> str | None:
         return path.read_text(encoding="utf-8")
     except OSError:
         return None
+
+
+def load_meta_docs(repo_root: pathlib.Path) -> dict[str, object]:
+    """`scripts/meta_docs.json`을 읽고 해석할 수 없으면 빈 매핑
+
+    - 검사 대상 사본에 매니페스트가 없으면 스크립트가 있는 저장소의 정의를 대신 읽음
+    - 알림 스크립트이므로 잘못된 입력은 예외 대신 빈 결과로 처리
+    """
+    for base in (repo_root, REPO_ROOT):
+        text = _read_text(base / META_DOCS_REL_PATH)
+        if text is None:
+            continue
+        try:
+            data: object = json.loads(text)
+        except (ValueError, UnicodeError):
+            return {}
+        return data if isinstance(data, dict) else {}
+    return {}
+
+
+def _documents(meta_docs: dict[str, object]) -> list[dict[str, object]]:
+    """매니페스트의 문서 항목 목록"""
+    documents = meta_docs.get("documents")
+    if not isinstance(documents, list):
+        return []
+    return [item for item in documents if isinstance(item, dict)]
+
+
+def role_paths(meta_docs: dict[str, object], role: str) -> tuple[str, ...]:
+    """역할 태그를 가진 문서 경로 목록(선언 순서 유지)"""
+    paths: list[str] = []
+    for document in _documents(meta_docs):
+        roles = document.get("roles")
+        path = document.get("path")
+        if isinstance(roles, list) and role in roles and isinstance(path, str):
+            paths.append(path)
+    return tuple(paths)
+
+
+def role_path(meta_docs: dict[str, object], role: str, default: str) -> str:
+    """역할 태그 문서가 정확히 하나면 그 경로, 아니면 기본값"""
+    paths = role_paths(meta_docs, role)
+    return paths[0] if len(paths) == 1 else default
+
+
+def doc_budgets(meta_docs: dict[str, object]) -> tuple[tuple[str, int], ...]:
+    """문서별 크기 예산(KB)을 바이트 기준으로 변환한 목록"""
+    budgets: list[tuple[str, int]] = []
+    for document in _documents(meta_docs):
+        path = document.get("path")
+        kilobytes = document.get("size_budget_kb")
+        if isinstance(path, str) and isinstance(kilobytes, int):
+            budgets.append((path, kilobytes * KILOBYTE))
+    return tuple(budgets)
+
+
+def directory_budgets(meta_docs: dict[str, object]) -> tuple[tuple[str, int], ...]:
+    """디렉터리별 문서 크기 예산(KB)을 바이트 기준으로 변환한 목록"""
+    raw = meta_docs.get("directory_budgets_kb")
+    if not isinstance(raw, dict):
+        return ()
+    return tuple(
+        (directory, kilobytes * KILOBYTE)
+        for directory, kilobytes in raw.items()
+        if isinstance(directory, str) and isinstance(kilobytes, int)
+    )
+
+
+_META_DOCS: dict[str, object] = load_meta_docs(REPO_ROOT)
+REVIEW_LOG_REL_PATH: str = role_path(
+    _META_DOCS, REVIEW_LOG_ROLE, "docs/plans/REVIEW_LOG.md"
+)
+INDEX_REL_PATH: str = role_path(_META_DOCS, INDEX_ROLE, "docs/plans/INDEX.md")
 
 
 def _split_row(line: str) -> list[str]:
@@ -355,16 +417,17 @@ def _budget_findings(rel_path: str, path: pathlib.Path, limit: int) -> list[str]
 
 
 def collect_budget_findings(repo_root: pathlib.Path) -> list[str]:
-    """상시 메타 문서, 용어 문서, 동작 정책 문서의 예산/긴 줄/H1 안내 목록"""
+    """상시 메타 문서, 용어 문서, 동작 정책 문서의 예산/긴 줄/H1 안내 목록
+
+    - 문서 경로와 크기 예산은 `scripts/meta_docs.json`을 기준으로 읽음
+    """
+    meta_docs = load_meta_docs(repo_root)
     findings: list[str] = []
-    for rel_path, limit in DOC_BUDGETS:
+    for rel_path, limit in doc_budgets(meta_docs):
         path = repo_root / rel_path
         if path.is_file():
             findings.extend(_budget_findings(rel_path, path, limit))
-    for rel_dir, limit in (
-        (TERMINOLOGY_DIR, TERMINOLOGY_BUDGET),
-        (POLICY_DIR, POLICY_BUDGET),
-    ):
+    for rel_dir, limit in directory_budgets(meta_docs):
         directory = repo_root / rel_dir
         if not directory.is_dir():
             continue

@@ -23,30 +23,25 @@ from src.core.settings.shortcuts import (
 from src.gui.help.glossary_data import GLOSSARY_TERMS
 from src.gui.table.table_model import VideoTableModel
 from tests._repo_root import REPO_ROOT as _REPO_ROOT
+from tests.tools._meta_manifest import (
+    load_meta_docs,
+    meta_docs_schema_problems,
+    path_for_role,
+    paths_for_role,
+)
 from tests.tools._retired_terms import (
     SCOPE_OPERATING_DOCS,
     SCOPE_USER_DOCS,
     load_retired_terms,
 )
 
-_DOC_FILES = (
-    "README.md",
-    "ARCHITECTURE.md",
-    "AGENTS.md",
-    "TODO.md",
-    "docs/USER_GUIDE.md",
-    "docs/QA_CHECKLIST.md",
-)
-_TERMINOLOGY_FILES = (
-    "docs/terminology/README.md",
-    "docs/terminology/common.md",
-    "docs/terminology/encode.md",
-    "docs/terminology/frame_analysis.md",
-    "docs/terminology/plan_policy.md",
-    "docs/terminology/settings_dialogs.md",
-)
+_META_DOCS = load_meta_docs(_REPO_ROOT)
+_ARCHITECTURE_PATH = _REPO_ROOT / path_for_role(_META_DOCS, "architecture")
+
+_DOC_FILES = paths_for_role(_META_DOCS, "user_doc")
+_TERMINOLOGY_FILES = paths_for_role(_META_DOCS, "terminology")
 # 경로, 링크, 점 경로 참조 검사 대상
-_REFERENCE_DOC_FILES = (*_DOC_FILES, "CLAUDE.md", *_TERMINOLOGY_FILES)
+_REFERENCE_DOC_FILES = paths_for_role(_META_DOCS, "reference")
 _POLICY_DIR = _REPO_ROOT / "docs" / "policy"
 # - 닫힌 계획의 임시 번호. 뒤에 숫자가 더 붙은 날짜(`결정 2026-12-15`)와 범위(`결정 5-1`)는 제외
 _DECISION_NUMBER_PATTERN = re.compile(r"결정\s+[0-9]{1,2}(?!\d|-)")
@@ -56,7 +51,7 @@ _DECISION_EXAMPLE_PATTERNS = (
     re.compile(r'예:\s*"[^"]*"'),
 )
 # - 상시 문서의 결정 번호 재유입 검사 대상. 계획 본문(`docs/plans/`)은 활성 계획이라 제외
-_DECISION_GUARD_DOC_FILES = (*_REFERENCE_DOC_FILES, "REVIEW.md")
+_DECISION_GUARD_DOC_FILES = paths_for_role(_META_DOCS, "decision_guard")
 _POLICY_PATH_TOKEN_PREFIXES = ("src/", "tests/", "scripts/", "docs/", ".agents/")
 
 
@@ -128,7 +123,7 @@ def _resolves_to_module(dotted: str) -> bool:
 
 
 _PLANS_DIR = _REPO_ROOT / "docs" / "plans"
-_INDEX_PATH = _PLANS_DIR / "INDEX.md"
+_INDEX_PATH = _REPO_ROOT / path_for_role(_META_DOCS, "index")
 
 
 def _plan_folders() -> set[str]:
@@ -287,7 +282,7 @@ class TestMetadataSync(unittest.TestCase):
     def test_docs_match_code_contracts_and_ui_bindings(self) -> None:
         """USER_GUIDE, ARCHITECTURE의 확장자, 열 수, 단축키, 예외 AST 허용 목록, 버튼명이 코드와 일치하는지 검증"""
         user_guide_text = (_REPO_ROOT / "docs" / "USER_GUIDE.md").read_text(encoding="utf-8")
-        arch_text = (_REPO_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
+        arch_text = _ARCHITECTURE_PATH.read_text(encoding="utf-8")
 
         # 1) 지원 비디오 확장자 목록 일치
         ext_match = re.search(r"\(지원 확장자: ([^)]+)\)", user_guide_text)
@@ -392,6 +387,14 @@ class TestMetadataSync(unittest.TestCase):
         self.assertIs(vscode_settings.get("[markdown]", {}).get("editor.formatOnSave"), False)
         self.assertIs(vscode_settings.get("markdown.extension.tableFormatter.enabled"), False)
 
+    def test_meta_docs_manifest_is_single_source_and_schema_valid(self) -> None:
+        """`scripts/meta_docs.json`이 문서 역할의 단일 기준 정의이며 구조가 유효한지 검증"""
+        self.assertEqual(meta_docs_schema_problems(_REPO_ROOT, _META_DOCS), [])
+        self.assertTrue(_DOC_FILES, "user_doc 역할 문서가 비어 있음")
+        self.assertTrue(set(_DOC_FILES) <= set(_REFERENCE_DOC_FILES))
+        self.assertTrue(set(_REFERENCE_DOC_FILES) <= set(_DECISION_GUARD_DOC_FILES))
+        self.assertTrue(paths_for_role(_META_DOCS, "doc_map"))
+
     def test_shared_pre_commit_hook_enforces_gates(self) -> None:
         """공유 pre-commit 훅이 린트, 타입, 위생, 메타/정책/용어 동기화 검사를 모두 호출하는지 검증"""
         hook_path = _REPO_ROOT / "scripts" / "hooks" / "pre-commit"
@@ -402,6 +405,7 @@ class TestMetadataSync(unittest.TestCase):
             "basedpyright",
             "scripts/verify_hygiene.py --staged",
             "tests.tools.test_metadata_sync",
+            "tests.tools.test_meta_manifest",
             "tests.tools.test_policy_sync",
             "tests.tools.test_terminology_sync",
             "tests.tools.test_doc_helpers",
@@ -426,7 +430,7 @@ class TestMetadataSync(unittest.TestCase):
             )
 
         readme_text = (_REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        arch_text = (_REPO_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
+        arch_text = _ARCHITECTURE_PATH.read_text(encoding="utf-8")
 
         readme_table = re.search(
             r"\| 스킬 \| 호출 상황 \| 주요 역할 \|\s*\r?\n\| --- \| --- \| --- \|\s*\r?\n((?:\| `[^`]+` \|[^\r\n]*(?:\r?\n|$))+)",
@@ -608,13 +612,14 @@ class TestMetadataSync(unittest.TestCase):
         self.assertEqual(offenders, [], "닫힌 계획의 결정 번호가 코드나 상시 문서에 재유입됨")
 
     def test_done_plan_folder_absent_and_unreferenced(self) -> None:
-        """docs/plans/done/ 폴더가 존재하지 않고 코드/상시 문서/활성 계획서에 참조되지 않는지 검증"""
+        """docs/plans/done/ 폴더가 없고 코드, 상시 문서, 계획서, 스킬이 참조하지 않는지 검증"""
         self.assertFalse((_PLANS_DIR / "done").exists(), "docs/plans/done/ 폴더는 폐지되어 없어야 함")
         targets = [
             *sorted((_REPO_ROOT / "src").rglob("*.py")),
             *sorted((_REPO_ROOT / "scripts").rglob("*.py")),
-            *(_REPO_ROOT / name for name in _DECISION_GUARD_DOC_FILES if name not in {"AGENTS.md", "REVIEW.md"}),
+            *(_REPO_ROOT / name for name in _DECISION_GUARD_DOC_FILES),
             *_policy_markdown_files(),
+            *sorted((_REPO_ROOT / ".agents" / "skills").glob("*/SKILL.md")),
         ]
         for plan_dir in sorted(_PLANS_DIR.iterdir()):
             if plan_dir.is_dir():
@@ -623,6 +628,9 @@ class TestMetadataSync(unittest.TestCase):
         for path in targets:
             text = path.read_text(encoding="utf-8", errors="replace")
             for line_no, line in enumerate(text.splitlines(), 1):
+                # - `AGENTS.md` 4절의 닫힌 계획 경로 규칙 인용 한 줄만 좁게 허용
+                if path.name == "AGENTS.md" and "닫힌 계획 경로(`docs/plans/done/`)" in line:
+                    continue
                 if "docs/plans/done/" in line or "plans/done/" in line:
                     offenders.append(f"{path.relative_to(_REPO_ROOT).as_posix()}:{line_no}")
         self.assertEqual(offenders, [], "폐지된 docs/plans/done/ 경로 참조가 남아 있음")

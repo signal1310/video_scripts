@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import pathlib
 import re
 import shlex
 import subprocess
@@ -101,16 +102,24 @@ KILL_PROTECTED_MESSAGE = (
     "PID {pid}는 `{image}`라 종료할 수 없습니다. 브리지와 다른 워커도 `node.exe`로 돌므로 "
     "직접 시작한 프로세스가 아니면 건드리지 않습니다. 시간 제한은 도구가 알아서 처리합니다."
 )
-FORBIDDEN_ADD_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"(^|/)data(/|$)"),
-    re.compile(r"(^|/)\.env(\.|$)"),
-    re.compile(r"(^|/)\.rootdir"),
-    re.compile(r"(^|/)\.venv(/|$)"),
-    re.compile(r"(^|/)classify\.ipynb$"),
-    re.compile(r"\.sqlite3"),
-    re.compile(r"\.video_cache"),
-    re.compile(r"\.csv$"),
-)
+
+
+def _load_forbidden_add_patterns() -> tuple[re.Pattern[str], ...]:
+    """`scripts/hygiene_rules.json`의 스테이징 금지 경로 정규식 목록
+
+    - 외부 에이전트 전역 훅에서 직접 호출되므로 `sys.path`에 기대지 않고 파일 기준 상대 경로로 읽음
+    """
+    rules_path = pathlib.Path(__file__).resolve().parents[1] / "hygiene_rules.json"
+    data: object = json.loads(rules_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{rules_path.name}: 규칙은 JSON 객체여야 함")
+    patterns = data.get("add_patterns")
+    if not isinstance(patterns, list) or not all(isinstance(item, str) for item in patterns):
+        raise ValueError(f"{rules_path.name}: 'add_patterns'는 문자열 배열이어야 함")
+    return tuple(re.compile(pattern) for pattern in patterns)
+
+
+FORBIDDEN_ADD_PATTERNS: tuple[re.Pattern[str], ...] = _load_forbidden_add_patterns()
 
 
 @dataclass(frozen=True)

@@ -12,8 +12,11 @@ import unittest
 from unittest import mock
 
 from tests._repo_root import REPO_ROOT as _REPO_ROOT
+from tests.tools._meta_manifest import load_meta_docs, path_for_role
 
 _SRC = _REPO_ROOT / "src"
+_META_DOCS = load_meta_docs(_REPO_ROOT)
+_ARCHITECTURE_PATH = _REPO_ROOT / path_for_role(_META_DOCS, "architecture")
 
 # 계층별 임포트 허용 대상: gui -> service -> core 단방향, core는 자기 계층만 참조
 _ALLOWED_TARGETS: dict[str, frozenset[str]] = {
@@ -175,7 +178,7 @@ class TestPackageLayout(unittest.TestCase):
 
     def test_architecture_package_list_matches_source(self) -> None:
         """ARCHITECTURE.md 원칙 2의 패키지 목록이 실제 하위 패키지와 일치함을 검증"""
-        arch_text = (_REPO_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
+        arch_text = _ARCHITECTURE_PATH.read_text(encoding="utf-8")
         package_line = next(line for line in arch_text.splitlines() if line.strip().startswith("- 영역 패키지:"))
         documented = set(re.findall(r"`((?:core|service|gui)/[a-z_]+)`", package_line))
         actual = {f"{layer}/{pkg.name}" for layer in _ALLOWED_TARGETS for pkg in _subpackages(layer)}

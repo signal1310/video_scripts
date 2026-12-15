@@ -3,43 +3,45 @@
 from __future__ import annotations
 
 import argparse
+import json
 import pathlib
 import re
 import subprocess
 import sys
 from dataclasses import dataclass
+from typing import Any
 
-FORBIDDEN_EXACT_NAMES: frozenset[str] = frozenset({
-    ".env",
-    ".rootdir",
-    "classify.ipynb",
-})
+HYGIENE_RULES_PATH: pathlib.Path = pathlib.Path(__file__).resolve().parent / "hygiene_rules.json"
 
-FORBIDDEN_DIR_PARTS: frozenset[str] = frozenset({
-    ".venv",
-    "__pycache__",
-    ".ruff_cache",
-    ".pytest_cache",
-    ".mypy_cache",
-    ".ipynb_checkpoints",
-    "data",
-})
 
-FORBIDDEN_PREFIXES: tuple[str, ...] = (
-    ".video_cache",
-    ".env.",
-    ".rootdir.",
-)
+def _load_rules() -> dict[str, Any]:
+    """금지 경로 규칙 JSON을 읽어 검사 목록을 돌려줌
 
-FORBIDDEN_SUFFIXES: tuple[str, ...] = (
-    ".sqlite3",
-    ".sqlite3-wal",
-    ".sqlite3-shm",
-    ".pyc",
-    ".pyo",
-    ".log",
-    ".csv",
-)
+    - `scripts/hygiene_rules.json`이 금지 이름, 디렉터리, 접두/접미의 단일 기준 정의
+    """
+    data: object = json.loads(HYGIENE_RULES_PATH.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{HYGIENE_RULES_PATH.name}: 규칙은 JSON 객체여야 함")
+    return data
+
+
+def _string_list(rules: dict[str, Any], key: str) -> tuple[str, ...]:
+    """규칙 JSON의 문자열 배열 항목을 튜플로 변환"""
+    value = rules.get(key)
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ValueError(f"{HYGIENE_RULES_PATH.name}: '{key}'는 문자열 배열이어야 함")
+    return tuple(value)
+
+
+_RULES = _load_rules()
+
+FORBIDDEN_EXACT_NAMES: frozenset[str] = frozenset(_string_list(_RULES, "forbidden_exact_names"))
+
+FORBIDDEN_DIR_PARTS: frozenset[str] = frozenset(_string_list(_RULES, "forbidden_dir_parts"))
+
+FORBIDDEN_PREFIXES: tuple[str, ...] = _string_list(_RULES, "forbidden_prefixes")
+
+FORBIDDEN_SUFFIXES: tuple[str, ...] = _string_list(_RULES, "forbidden_suffixes")
 
 SCANNABLE_EXACT_NAMES: frozenset[str] = frozenset({
     ".gitignore",

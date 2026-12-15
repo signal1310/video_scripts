@@ -121,8 +121,8 @@ _APP = QApplication.instance() or QApplication([])
 # - 인코딩 예상 시간 카드 개편(동시 인코딩 및 품질 측정 시간 반영) 문구로 갱신
 # - 예 표가 H.264 기준 목표 비트레이트를 쓴다고 밝힌 문구로 갱신
 # - 개요와 절 문구에서 내부 결정 번호를 덜어 낸 렌더링 결과로 갱신
-DARK_HTML_SHA256 = "626bdb2e9e4ca717731062fbb3bd5b4b38d9ae848b17e7878b95161e7ccd2150"
-LIGHT_HTML_SHA256 = "91a89feda38d4706c55905cebf90e4265823e5a50d7919f20ea0a980c4e04a4b"
+DARK_HTML_SHA256 = "abe6fbb35554ab06215393ce4a6cc2422c1563bceb75c10cddb5cdf877a62f45"
+LIGHT_HTML_SHA256 = "29536ce86e5bec3be0aafeec0540827a40ab9261abd5c7b9d715a9eaa295f448"
 
 
 class TestHelpConceptsPage(unittest.TestCase):
@@ -618,7 +618,7 @@ class TestHelpConceptsPage(unittest.TestCase):
     def test_no_retired_terms_in_concepts_html(self) -> None:
         """판정 원리 본문에 폐기어와 가운뎃점이 남지 않았는지 검증"""
         html = self._html()
-        for retired in ("프레임레이트", "·", "무결성 검사"):
+        for retired in ("프레임레이트", "교정", "·", "무결성 검사"):
             with self.subTest(retired=retired):
                 self.assertNotIn(retired, html)
 

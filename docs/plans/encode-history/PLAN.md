@@ -44,7 +44,7 @@
 
 ## 0. 작업 규칙
 
-이 계획에만 적용하는 규칙(전역 규칙은 `AGENTS.md`, `REVIEW.md`). 적용 범위 경로는 착수 때 `docs/plans/INDEX.md`에 채움.
+이 계획에만 적용하는 규칙(전역 규칙은 `AGENTS.md`, `REVIEW.md`). [적용 범위](scope.json)는 0단계 기준이며, 2단계 적용 범위는 `2-0` 조사 뒤 정함.
 
 - **모듈 크기**: 예외를 추가하지 않음(E5, 2.1절). `main_window.py`, `session_controller.py`, `table_model.py`는 하드 상한 근처이므로 기록 보기는 새 모듈에 두고 기존 파일에는 연결만 최소로 더함(3.5절 1)
 - **착수 순서**: 0단계(저장만 하는 변화 없는 작업)는 메인 창을 건드리지 않으므로 먼저 해도 됨. 1단계와 메인 창을 바꾸는 2단계는 `codebase-cleanup` 및 후속 `module-health-and-extensibility`(`EncodeCoordinator` 분리, `EncodePlan`/`encode_gate` 경계 정리) 완료와 2-0 조사 뒤에 착수(6.1절)

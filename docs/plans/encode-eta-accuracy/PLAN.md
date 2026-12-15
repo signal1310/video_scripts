@@ -29,7 +29,7 @@
 
 ## 0. 작업 규칙
 
-- 적용 범위: `src/core/encode/encode_eta_forecast.py`, `scripts/replay_encode_eta*.py`, `scripts/make_eta_packet.py`, `src/core/diagnostics/encode_trace_log.py`, `src/service/encode/encode_trace.py`
+- [적용 범위](scope.json)
 - 판정은 하네스로만 함. 한 PC 기록에서 좋아진 값으로 계수를 정하지 않고, 값을 바꾸면 하네스의 `--matrix`를 전후로 돌려 통과 수 변화를 같은 변경에 적음
 - 기록 패킷(`queue/refs/*.json` 등)은 저장소 밖 자료이며 저장소에 복사하지 않음. 패킷에는 토큰과 수치만 두고 영상 이름과 경로를 두지 않음
 - 워커는 `docs/plans/**`를 고치지 않음. 실측 기록은 검토 담당이 `MEASUREMENTS.md`에 씀

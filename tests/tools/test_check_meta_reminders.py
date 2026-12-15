@@ -33,24 +33,30 @@ from scripts.check_meta_reminders import (
 )
 from scripts.verify_module_size import find_fragment_warnings, load_exceptions
 
-_INDEX_TABLE = """\
-| 순서 | 계획 | 상태 | 선행 계획 | 적용 범위 | 막힌 이유 | 모델 등급 | 다음 한 걸음 |
-|---|---|---|---|---|---|---|---|
-| 1 | [alpha](alpha/PLAN.md) | `running` | - | `src/**`, `scripts/verify_*.py` | - | - | a |
-| 2 | [beta](beta/PLAN.md) | `done` | - | `docs/**` | - | - | b |
+_INDEX_TEXT = """\
+## 처리 순서
+
+| 순서 | 계획 | 상태 | 선행 계획 | 막힌 이유 | 모델 등급 | 다음 한 걸음 |
+|---|---|---|---|---|---|---|
+| 1 | [alpha](alpha/PLAN.md) | `running` | - | - | - | a |
+| 2 | [beta](beta/PLAN.md) | `idea` | - | - | - | b |
 """
 
-# 완료 표는 PLAN.md 링크 대신 계획 이름 일반 텍스트와 보존 기준 커밋 해시를 씀
-_INDEX_WITH_COMPLETED_TABLE = """\
-| 순서 | 계획 | 상태 | 선행 계획 | 적용 범위 | 막힌 이유 | 모델 등급 | 다음 한 걸음 |
-|---|---|---|---|---|---|---|---|
-| 1 | [alpha](alpha/PLAN.md) | `running` | - | `src/**` | - | - | a |
+_COMPLETED_TABLE = """\
+## 완료
 
 | 계획 | 완료일 | 보존 기준 커밋 | 졸업 요약 |
 |---|---|---|---|
 | codebase-cleanup | 2026-12-15 | `ac4450f` | 정리 완료 |
 | direct-encoding | 2026-12-12 | `4e5d221` | 정책 이관 |
 """
+
+
+def _write_scope_file(plans_dir: pathlib.Path, name: str, text: str) -> None:
+    """임시 계획 폴더에 범위 파일 입력을 준비"""
+    directory = plans_dir / name
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "scope.json").write_text(text, encoding="utf-8")
 
 
 class TestReviewReminder(unittest.TestCase):
@@ -83,26 +89,59 @@ class TestReviewReminder(unittest.TestCase):
 
 
 class TestPlanScope(unittest.TestCase):
-    """INDEX 적용 범위 파싱과 계획 겹침 안내 테스트"""
+    """색인과 계획별 scope.json 파싱 및 경로 겹침 안내 테스트"""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.plans_dir = pathlib.Path(temporary.name)
+        _write_scope_file(self.plans_dir, "alpha", '["src/**", "scripts/verify_*.py"]')
+        _write_scope_file(self.plans_dir, "beta", "[]")
 
     def test_parse_plan_scopes_extracts_status_and_globs(self) -> None:
-        scopes = parse_plan_scopes(_INDEX_TABLE)
-        self.assertEqual([scope.name for scope in scopes], ["alpha", "beta"])
-        self.assertEqual(scopes[0].status, "running")
-        self.assertEqual(scopes[0].globs, ("src/**", "scripts/verify_*.py"))
-        self.assertEqual(scopes[1].status, "done")
+        expected = [PlanScope("alpha", "running", ("src/**", "scripts/verify_*.py")), PlanScope("beta", "idea", ())]
+        for text in (_INDEX_TEXT, _INDEX_TEXT.replace("\n", "\r\n")):
+            self.assertEqual(parse_plan_scopes(text, self.plans_dir), expected)
 
     def test_parse_plan_scopes_without_table_is_empty(self) -> None:
-        self.assertEqual(parse_plan_scopes("표 없음"), [])
+        self.assertEqual(parse_plan_scopes("표 없음", self.plans_dir), [])
 
-    def test_parse_plan_scopes_skips_completed_rows_without_links(self) -> None:
-        scopes = parse_plan_scopes(_INDEX_WITH_COMPLETED_TABLE)
-        self.assertEqual([scope.name for scope in scopes], ["alpha"])
-        self.assertEqual(scopes[0].status, "running")
+    def test_parse_plan_scopes_skips_completed_table(self) -> None:
+        self.assertEqual(
+            parse_plan_scopes(_INDEX_TEXT + "\n" + _COMPLETED_TABLE, self.plans_dir),
+            parse_plan_scopes(_INDEX_TEXT, self.plans_dir),
+        )
 
     def test_parse_plan_scopes_completed_table_only_is_empty(self) -> None:
-        completed_only = _INDEX_WITH_COMPLETED_TABLE.split("\n\n", 1)[1]
-        self.assertEqual(parse_plan_scopes(completed_only), [])
+        self.assertEqual(parse_plan_scopes(_COMPLETED_TABLE, self.plans_dir), [])
+
+    def test_parse_plan_scopes_reports_unregistered_scope_file(self) -> None:
+        _write_scope_file(self.plans_dir, "gamma", '["docs/**"]')
+        with self.assertRaisesRegex(ValueError, r"처리 순서 표에 없는 적용 범위: gamma"):
+            parse_plan_scopes(_INDEX_TEXT, self.plans_dir)
+
+    def test_parse_plan_scopes_reports_malformed_or_duplicate_order_row(self) -> None:
+        for original, replacement, error in (
+            ("| - | b |", "| b |", "열 수 불일치"),
+            ("[beta](beta/PLAN.md)", "[beta](alpha/PLAN.md)", "계획 링크"),
+            ("[beta](beta/PLAN.md)", "[alpha](alpha/PLAN.md)", "계획 중복"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                parse_plan_scopes(_INDEX_TEXT.replace(original, replacement), self.plans_dir)
+
+    def test_parse_plan_scopes_reports_invalid_scope_json(self) -> None:
+        for text, error in (
+            ("[", "JSON 구문 오류"),
+            ('{"globs": []}', "경로 문자열 배열"),
+            ("[13]", "상대 경로 또는 글롭"),
+            ('["../docs/**"]', "상대 경로 또는 글롭"),
+            ('["C:/docs/**"]', "상대 경로 또는 글롭"),
+            ('["src/**", "src/**"]', "경로 중복"),
+            ("[]", "idea 외 상태에는 적용 범위가 필요함"),
+        ):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, f"alpha/scope.json:.*{error}"):
+                _write_scope_file(self.plans_dir, "alpha", text)
+                parse_plan_scopes(_INDEX_TEXT, self.plans_dir)
 
     def test_plan_scope_reminder_matches_active_plan_only(self) -> None:
         scopes = [PlanScope("alpha", "running", ("src/**",)), PlanScope("beta", "done", ("docs/**",))]
@@ -235,9 +274,20 @@ class TestBudgetFindings(unittest.TestCase):
             (plans / "REVIEW_LOG.md").write_text(
                 "- **완료 구간**: `aaaaaaa` ~ `bbbbbbb`\n", encoding="utf-8"
             )
-            (plans / "INDEX.md").write_text(_INDEX_TABLE, encoding="utf-8")
+            (plans / "INDEX.md").write_text(_INDEX_TEXT, encoding="utf-8")
+            _write_scope_file(plans, "alpha", '["src/**"]')
+            _write_scope_file(plans, "beta", "[]")
             self.assertEqual(_review_finding(root), [])
             self.assertEqual(_plan_scope_finding(root), [])
+
+    def test_plan_scope_finding_reports_missing_scope_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            plans = root / "docs" / "plans"
+            plans.mkdir(parents=True)
+            (plans / "INDEX.md").write_text(_INDEX_TEXT, encoding="utf-8")
+            _write_scope_file(plans, "alpha", '["src/**"]')
+            self.assertRegex(_plan_scope_finding(root)[0], r"beta/scope\.json:.*읽을 수 없음")
 
     def test_main_with_temp_root_prints_findings_and_returns_zero(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

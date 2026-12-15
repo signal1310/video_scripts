@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import pathlib
 import re
 import subprocess
@@ -29,6 +30,7 @@ from scripts.verify_module_size import (  # noqa: E402
 
 REVIEW_LOG_REL_PATH: str = "docs/plans/REVIEW_LOG.md"
 INDEX_REL_PATH: str = "docs/plans/INDEX.md"
+SCOPE_FILE_NAME: str = "scope.json"
 TERMINOLOGY_DIR: str = "docs/terminology"
 POLICY_DIR: str = "docs/policy"
 REVIEW_COMMIT_THRESHOLD: int = 5
@@ -44,20 +46,28 @@ DOC_BUDGETS: tuple[tuple[str, int], ...] = (
 )
 TERMINOLOGY_BUDGET: int = 30 * KILOBYTE
 POLICY_BUDGET: int = 30 * KILOBYTE
-SCOPE_HEADER: str = "적용 범위"
+PLAN_ORDER_HEADER: tuple[str, ...] = (
+    "순서",
+    "계획",
+    "상태",
+    "선행 계획",
+    "막힌 이유",
+    "모델 등급",
+    "다음 한 걸음",
+)
 GIT_TIMEOUT_SECONDS: int = 10
 # - `AGENTS.md` 1절의 900줄 이상 선제 검토 기준과 소폭 수정을 거르는 증가량
 REVIEW_LINE_THRESHOLD: int = 900
 REVIEW_GROWTH_LINES: int = 20
 REVIEW_HASH_PATTERN: re.Pattern[str] = re.compile(r"`([0-9a-f]{7,40})`\s*~\s*`([0-9a-f]{7,40})`")
-PLAN_LINK_PATTERN: re.Pattern[str] = re.compile(r"\[([^\]]+)\]\([^)]*PLAN\.md\)")
+PLAN_LINK_PATTERN: re.Pattern[str] = re.compile(r"\[([a-z0-9-]+)\]\(\1/PLAN\.md\)")
 FENCE_PATTERN: re.Pattern[str] = re.compile(r"(`{3,}|~{3,})")
 H1_PATTERN: re.Pattern[str] = re.compile(r"# [^#]")
 
 
 @dataclasses.dataclass(frozen=True)
 class PlanScope:
-    """INDEX.md 처리 순서 표의 진행 중 계획과 적용 범위 글롭"""
+    """색인의 계획 상태와 계획 폴더에 등록된 경로 글롭"""
 
     name: str
     status: str
@@ -77,10 +87,32 @@ def _split_row(line: str) -> list[str]:
     return [cell.strip() for cell in line.strip().strip("|").split("|")]
 
 
-def _first_backtick(text: str) -> str | None:
-    """문자열에서 첫 번째 백틱 값을 추출"""
-    match = re.search(r"`([^`]+)`", text)
-    return match.group(1) if match else None
+def _load_scope_globs(path: pathlib.Path) -> tuple[str, ...]:
+    """계획 폴더의 JSON에서 저장소 기준 상대 경로 배열을 읽음"""
+    label = f"{path.parent.name}/{path.name}"
+    try:
+        data: object = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError) as exc:
+        raise ValueError(f"{label}: 적용 범위 파일을 UTF-8로 읽을 수 없음") from exc
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{label}: {exc.lineno}행 {exc.colno}열 JSON 구문 오류") from exc
+    if not isinstance(data, list):
+        raise ValueError(f"{label}: 적용 범위는 경로 문자열 배열이어야 함")
+
+    globs: list[str] = []
+    for row, pattern in enumerate(data, 1):
+        if (
+            not isinstance(pattern, str)
+            or pattern.strip() != pattern
+            or "\\" in pattern
+            or pathlib.PureWindowsPath(pattern).drive
+            or any(part in {"", ".", ".."} for part in pattern.split("/"))
+        ):
+            raise ValueError(f"{label}: {row}번째 항목은 저장소 기준 상대 경로 또는 글롭이어야 함")
+        globs.append(pattern)
+    if len(globs) != len(set(globs)):
+        raise ValueError(f"{label}: 적용 범위 경로 중복")
+    return tuple(globs)
 
 
 def parse_last_reviewed_commit(review_log_text: str) -> str | None:
@@ -108,41 +140,42 @@ def review_reminder(src_commits_since_review: list[str], last_commit: str) -> st
     )
 
 
-def parse_plan_scopes(index_text: str) -> list[PlanScope]:
-    """INDEX.md 처리 순서 표에서 계획 이름, 상태, 적용 범위 글롭을 추출
-
-    - 적용 범위 표 뒤에 붙는 완료 표 행은 PLAN.md 링크가 없어 조용히 건너뜀
-    """
-    lines = index_text.splitlines()
-    header: list[str] = []
-    data_lines: list[str] = []
-    scope_idx: int | None = None
-    for index, line in enumerate(lines):
-        if line.strip().startswith("|") and SCOPE_HEADER in line:
-            header = _split_row(line)
-            if SCOPE_HEADER in header:
-                scope_idx = header.index(SCOPE_HEADER)
-                data_lines = lines[index + 2 :]
-                break
-    if scope_idx is None:
+def parse_plan_scopes(index_text: str, plans_dir: pathlib.Path) -> list[PlanScope]:
+    """처리 순서 표의 계획과 해당 폴더의 scope.json을 결합"""
+    blocks = re.split(r"(?m)^## (.+)$", "\n".join(index_text.splitlines()))
+    sections = dict(zip(blocks[1::2], blocks[2::2], strict=True))
+    table = [line for line in sections.get("처리 순서", "").splitlines() if line.startswith("|")]
+    if not table:
         return []
+    if (
+        tuple(_split_row(table[0])) != PLAN_ORDER_HEADER
+        or len(table) < 2
+        or _split_row(table[1]) != ["---"] * len(PLAN_ORDER_HEADER)
+    ):
+        raise ValueError("처리 순서 표의 열 또는 구분선 불일치")
+
+    names: set[str] = set()
     scopes: list[PlanScope] = []
-    for line in data_lines:
-        stripped = line.strip()
-        if not stripped.startswith("|"):
-            break
-        cells = _split_row(stripped)
-        if len(cells) != len(header):
-            continue
-        for cell_index, cell in enumerate(cells):
-            match = PLAN_LINK_PATTERN.search(cell)
-            if match:
-                status = (
-                    _first_backtick(cells[cell_index + 1]) if cell_index + 1 < len(cells) else None
-                )
-                globs = tuple(re.findall(r"`([^`]+)`", cells[scope_idx]))
-                scopes.append(PlanScope(name=match.group(1), status=status or "", globs=globs))
-                break
+    for line in table[2:]:
+        cells = _split_row(line)
+        if len(cells) != len(PLAN_ORDER_HEADER):
+            raise ValueError(f"처리 순서 표 행의 열 수 불일치: {line}")
+        plan = PLAN_LINK_PATTERN.fullmatch(cells[1])
+        status = re.fullmatch(r"`([^`]+)`", cells[2])
+        if plan is None or status is None:
+            raise ValueError(f"처리 순서 표에 계획 링크 또는 상태 누락: {line}")
+        name = plan.group(1)
+        if name in names:
+            raise ValueError(f"처리 순서 표의 계획 중복: {name}")
+        names.add(name)
+        status_value = status.group(1)
+        globs = _load_scope_globs(plans_dir / name / SCOPE_FILE_NAME)
+        if not globs and status_value != "idea":
+            raise ValueError(f"{name}/{SCOPE_FILE_NAME}: idea 외 상태에는 적용 범위가 필요함")
+        scopes.append(PlanScope(name=name, status=status_value, globs=globs))
+    unregistered = sorted(path.parent.name for path in plans_dir.glob(f"*/{SCOPE_FILE_NAME}") if path.parent.name not in names)
+    if unregistered:
+        raise ValueError(f"처리 순서 표에 없는 적용 범위: {', '.join(unregistered)}")
     return scopes
 
 
@@ -320,13 +353,15 @@ def _review_finding(repo_root: pathlib.Path) -> list[str]:
 
 def _plan_scope_finding(repo_root: pathlib.Path) -> list[str]:
     """작업 트리 변경이 진행 중 계획의 적용 범위에 걸리면 안내"""
-    text = _read_text(repo_root / INDEX_REL_PATH)
+    index_path = repo_root / INDEX_REL_PATH
+    text = _read_text(index_path)
     if text is None:
         return []
-    scopes = parse_plan_scopes(text)
-    output = _git_output(
-        repo_root, ["-c", "core.quotepath=false", "status", "--porcelain", "-z"]
-    )
+    try:
+        scopes = parse_plan_scopes(text, index_path.parent)
+    except ValueError as exc:
+        return [f"{INDEX_REL_PATH}: {exc}"]
+    output = _git_output(repo_root, ["-c", "core.quotepath=false", "status", "--porcelain", "-z"])
     if output is None:
         return []
     return plan_scope_reminder(scopes, _parse_git_status(output))

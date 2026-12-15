@@ -1,0 +1,5 @@
+[
+  "src/core/encode/encode_decision.py",
+  "src/service/encode/encode_history.py",
+  "src/service/encode/encode_quality_stage.py"
+]

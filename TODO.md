@@ -123,7 +123,9 @@
 
 ## 8. 메타 문서 자동 최신화
 
-> 경로, 링크, 점 경로는 `tests/tools/test_metadata_sync.py`, 문서 예산/적용 범위 안내/`INDEX.md` 기본 일치는 `scripts/check_meta_reminders.py`가 검사합니다.
+* **(계획) 메타 문서, 정책, 용어 검증 보강**: [metadata-validation](docs/plans/metadata-validation/PLAN.md)에서 문서 불일치 정정과 코드 계약 대조를 진행합니다.
+
+> 경로, 링크, 점 경로와 `INDEX.md`의 계획 폴더, 상태, 계획별 `scope.json` 일치는 `tests/tools/test_metadata_sync.py`가 검사합니다. 변경 파일의 적용 범위 겹침과 문서 예산은 `scripts/check_meta_reminders.py`가 안내합니다.
 
 * **(보류) 책임 설명 문장과 완료 여부 자동 판정**: 정확도가 낮아 신뢰를 떨어뜨리므로 하지 않고 정기 통합 리뷰로 대신함.
 

@@ -1,0 +1,7 @@
+[
+  "src/core/encode/encode_eta_forecast.py",
+  "scripts/replay_encode_eta*.py",
+  "scripts/make_eta_packet.py",
+  "src/core/diagnostics/encode_trace_log.py",
+  "src/service/encode/encode_trace.py"
+]

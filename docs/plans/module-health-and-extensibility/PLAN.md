@@ -1,10 +1,10 @@
 # 모듈 건강 및 확장 기반 정비
 
-> **상태 `hold`** | 대청소(`codebase-cleanup`)와 정책 기준화(`policy-and-lifecycle`) 완료 뒤 `encode-history` 전에 착수하는 동작 불변 진단 리포트, 잔여 허브/복잡도 해소, TODO 확장 축 OCP 경계 정비 계획 | 2판 (2026-12-15)
+> **상태 `ready`** | 대청소(`codebase-cleanup`)와 정책 기준화(`policy-and-lifecycle`) 완료 뒤 `encode-history` 전에 착수하는 동작 불변 진단 리포트, 잔여 허브/복잡도 해소, TODO 확장 축 OCP 경계 정비 계획 | 2판 (2026-12-15)
 
 | 항목 | 내용 |
 |---|---|
-| 계획 경로 | `docs/plans/module-health-and-extensibility/PLAN.md` (선행 완료 계획: `codebase-cleanup`, `docs/plans/policy-and-lifecycle/PLAN.md`, 후속 계획: `docs/plans/encode-history/PLAN.md`, 관련 계획: `docs/plans/encode-eta-accuracy/PLAN.md`, `TODO.md`) |
+| 계획 경로 | `docs/plans/module-health-and-extensibility/PLAN.md` (선행 완료 계획: `codebase-cleanup`, `policy-and-lifecycle`, 후속 계획: `docs/plans/encode-history/PLAN.md`, 관련 계획: `docs/plans/encode-eta-accuracy/PLAN.md`, `TODO.md`) |
 | 절 안내(`TEMPLATE.md` 뼈대) | 규칙 절 0절, 승인 표 2.1절, 단계표 6.1절, 진행 기록 8절 |
 | 표기 | `확인`은 `c41154e` 기준 코드, AST, Ruff 실측 사실. `미확인`은 각 단계 설계 시 확정할 사항 |
 | 개정 | 판 변경 내용은 문서 끝 "부록. 개정 이력" |
@@ -19,8 +19,8 @@
 |---|---|
 | **목표** | 정기 리뷰용 모듈 건강 리포트와 감사 체크(`0-1`~`0-2`), `EncodeCoordinator` 분리, 예외 규칙 AST 핸들러 테이블화, 잔여 고복잡도 함수/실제 파편/디미터 체인 정리(`1-1`~`1-4`), `EncodePlan`/`ffmpeg_command`/`encode_gate` 확장 경계 및 `EncodeState`/`batch_subdir_for` 안전장치 정비(`2-1`~`2-2`) |
 | **배경** | `EncodeCoordinator`(742줄, `src` 임포트 42개 1위, 필드 32개)와 `encode_plan`/`ffmpeg_command`/`encode_gate`의 고정 분기가 앞으로 진행할 `encode-history`와 `TODO.md` 1.2절(예외 규칙 문법 확장), 2절(비절약 인코딩 8종)의 핵심 병목이자 수정 집중 지점이기 때문 |
-| **진행 상황** | `codebase-cleanup` 마감 및 `policy-and-lifecycle` 완료 대기(`hold`) |
-| **다음 작업** | `policy-and-lifecycle` 완료 직후 `0-1`부터 순차 착수 |
+| **진행 상황** | `codebase-cleanup`과 `policy-and-lifecycle` 완료(`0-1` 착수 가능) |
+| **다음 작업** | `0-1`부터 순차 착수 |
 
 **단계 요약**
 
@@ -185,7 +185,7 @@
 
 | 단계 | 내용 | 주체 | 상태 | 선행 | 근거 | 모델 | 기대 효과 |
 |---|---|---|---|---|---|---|---|
-| `0-1` | `scripts/report_module_health.py` 신설(OOP 결합도, 핫스팟, 디미터, `tests/` 비공개 접근 리포트) 및 `periodic-review` 스킬 연동 | 워커 + 검토(스킬 동기화) | `미착수` | `policy-and-lifecycle` 완료 | 4.1절 1항, M1, M2 | Sonnet | 정기 리뷰 시 구조 부채 집중 지점 자동 파악 |
+| `0-1` | `scripts/report_module_health.py` 신설(OOP 결합도, 핫스팟, 디미터, `tests/` 비공개 접근 리포트) 및 `periodic-review` 스킬 연동 | 워커 + 검토(스킬 동기화) | `미착수` | - | 4.1절 1항, M1, M2 | Sonnet | 정기 리뷰 시 구조 부채 집중 지점 자동 파악 |
 | `0-2` | `REVIEW.md` 7.2절 테스트 비공개 접근 감사 체크 추가 + `report_module_health.py` 초기 기준선 및 `C901 = 15` 실측 | 검토 | `미착수` | `0-1` | 4.1절 2항, M4 | Sonnet/Opus | `1-1`~`1-4` 브리프 입력 기준선 확정 |
 | `1-1` | `EncodeCoordinator` 특성화 테스트 고정 및 협력 객체 분리(OOP 지표 감축) | 워커 | `미착수` | `0-2` | 4.2절 1항, M3 | Opus 설계 + Sonnet | `Ce=42` 최대 Fan-Out 허브 해소 |
 | `1-2` | `exception_rules.py` AST 노드별 검증/평가 핸들러 테이블화 및 파생 속성 경계 분리 | 워커 | `미착수` | `0-2` | 4.2절 2항 | Sonnet | AST 복잡도 해소 및 문법 확장 OCP 기반 확보 |

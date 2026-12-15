@@ -654,7 +654,7 @@ class TestMetadataSync(unittest.TestCase):
             *_policy_markdown_files(),
         ]
         for plan_dir in sorted(_PLANS_DIR.iterdir()):
-            if plan_dir.is_dir() and plan_dir.name != "policy-and-lifecycle":
+            if plan_dir.is_dir():
                 targets.extend(sorted(plan_dir.glob("*.md")))
         offenders: list[str] = []
         for path in targets:

@@ -38,9 +38,8 @@
 
 | 계획 | 상태 | 선행 계획 | 대기 사유 |
 |---|---|---|---|
-| [policy-and-lifecycle](policy-and-lifecycle/PLAN.md) | `ready` | codebase-cleanup | - |
-| [metadata-validation](metadata-validation/PLAN.md) | `hold` | policy-and-lifecycle | 선행 계획 마감 대기 |
-| [module-health-and-extensibility](module-health-and-extensibility/PLAN.md) | `hold` | codebase-cleanup, policy-and-lifecycle | 선행 계획 완료 대기 |
+| [metadata-validation](metadata-validation/PLAN.md) | `ready` | - | - |
+| [module-health-and-extensibility](module-health-and-extensibility/PLAN.md) | `ready` | - | - |
 | [encode-history](encode-history/PLAN.md) | `hold` | codebase-cleanup, module-health-and-extensibility | 선행 계획 완료 대기. 2단계는 E2, E3 시안 확정도 필요 |
 | [encode-eta-accuracy](encode-eta-accuracy/PLAN.md) | `hold` | - | 화면 연결은 다른 PC나 구성의 기록 2배치 이상과 4.4절 판정 통과 대기 |
 
@@ -54,6 +53,7 @@
 
 | 계획 | 완료일 | 보존 기준 커밋 | 마감 요약 |
 |---|---|---|---|
+| policy-and-lifecycle | 2026-12-15 | `c9ad259` | 5개 도메인 정책 1판(`docs/policy/`), 미확인 목록(`reason-review.md`), `plan-new`/`plan-close` 신설, 상시 문서/도움말/`scripts` 11종 정리 및 `done/` 폐지 |
 | codebase-cleanup | 2026-12-15 | `1b013e2` | 900줄+ 허브 분리, 표 계층 재편(`EVAL_DEPENDENCIES.md` `encode-history` 이관), 크기/복잡도 검사, 핫패스 무할당/실측 기각 근거 이관 |
 | direct-encoding | 2026-12-12 | `1b013e2` | 직접 인코딩, 사후 검증, 재인코딩 태그, 진행 창 규칙과 `QA_CHECKLIST.md` 상시 항목을 `docs/policy/` 및 상시 문서로 이관 |
 | video-engineering-policy | 2026-12-12 | `1b013e2` | 인코더/화질/보정 기준선, BD-Rate 판정 규칙 및 기각 대안을 `docs/policy/calibration.md`로 이관 |

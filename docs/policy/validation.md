@@ -20,6 +20,7 @@
   - **제품 코드 상수/규격/인코더/설정 스키마의 런타임 JSON화**: `src/` 파이썬 코드가 영구 기준 정의이며 `Fraction`, `Enum`, `dataclass`, `basedpyright` `strict` 타입 보호를 유지하기 위해 제외했다.
   - **UI 문자열, 열, 상태, 사유, 용어집 전체의 JSON 생성**: 서술 편집성 저하를 막기 위해 제외하고 [common.md](../terminology/common.md) 표 열 명세 구간만 코드 기준 생성을 적용한다. 다국어 카탈로그는 [TODO 5절](../todo.md) 범위에서 별도 검토한다.
   - **계획 색인(`docs/plans/index.md`) 편집 원본 JSON 생성**: 활성 계획 수가 소수여서 생성 파이프라인 대비 편집 마찰이 크므로 제외하고 `scope.json` 분리와 구조 검사를 쓴다.
+  - **문장 의미/완료 여부 자동 판정과 암묵적 자동 편집**: 책임 설명 문장과 계획 완료 여부 자동 판정은 정확도가 낮아 신뢰를 떨어뜨리므로 하지 않고 정기 통합 리뷰([docs/todo.md](../todo.md) 8절)에 맡긴다. `pre-commit`과 `check.ps1`은 검증만 수행하고 메타문서를 암묵적으로 덮어쓰지 않으며, 생성/축소는 명시적 `--write` 명령으로만 실행한다.
   - **기준 코드**: `docs/policy/contracts.json`, `docs/terminology/retired_terms.json`, `scripts/meta_docs.json`, `scripts/hygiene_rules.json`
 
 ## 정책, 용어, 메타 문서 동기화

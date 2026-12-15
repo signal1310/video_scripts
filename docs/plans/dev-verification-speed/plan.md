@@ -37,7 +37,7 @@
 
 ## 0. 작업 규칙
 
-전역 규칙(`AGENTS.md`, `docs/review.md`) 위에 이 계획에만 적용하는 규칙을 둔다. 경로는 [적용 범위](scope.json)를 따른다.
+전역 규칙(`AGENTS.md`, `docs/review.md`)과 검증 정책(`docs/policy/validation.md`) 위에 이 계획에만 적용하는 규칙을 둔다. 경로는 [적용 범위](scope.json)를 따른다. 훅/검증 동작이 바뀌면 `docs/policy/validation.md`를 같은 변경에서 갱신한다.
 
 1. **검증 무결성 불변식**:
    - Git 훅 우회(`--no-verify`, `core.hooksPath` 변경, `SKIP`)나 정적/타입/위생/커버리지 기준 완화는 도입하지 않는다.

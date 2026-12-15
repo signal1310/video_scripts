@@ -123,7 +123,7 @@
 
 ## 8. 메타 문서 자동 최신화
 
-* **(계획) 메타 문서, 정책, 용어 검증 보강**: [metadata-validation](plans/metadata-validation/plan.md)에서 문서 불일치 정정과 코드 계약 대조를 진행합니다.
+* **(진행) 메타 문서, 정책, 용어 검증 보강**: [metadata-validation](plans/metadata-validation/plan.md)의 전체 단계 구현과 [검증 및 메타 동기화 정책](policy/validation.md) 이관을 마치고 최종 마감 확인 대기 중입니다.
 
 > 경로, 링크, 점 경로와 `docs/plans/index.md`의 계획 폴더, 상태, 계획별 `scope.json` 일치는 `tests/tools/test_metadata_sync.py`가 검사합니다. 변경 파일의 적용 범위 겹침과 문서 크기 기준은 `scripts/check_meta_reminders.py`가 안내합니다.
 

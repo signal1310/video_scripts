@@ -18,7 +18,7 @@
 | `docs/architecture.md` | 계층, 패키지, 실행 흐름과 저장소 구조 |
 | `docs/terminology/` | 사용자 용어, 표기와 코드 식별자 명명 |
 | `docs/user_guide.md` | 사용자 조작, 단축키, 예외 규칙 작성법 |
-| `docs/policy/` | 프로그램 동작, 경계, 설계 근거와 실측 근거 |
+| `docs/policy/` | 프로그램/검증 동작, 경계, 설계 근거와 실측 근거 |
 
 예외 규칙의 사용자 작성법은 사용 가이드에, 평가 및 보안 경계는 정책에 둔다. 최상위 불변식은 `AGENTS.md`에 유지하고 상세 동작은 정책에 둔다.
 
@@ -33,6 +33,7 @@
 | [encoding.md](encoding.md) | 인코딩 계획, 품질 제어, 사후 검증과 배치 실행 |
 | [app-data-and-ux.md](app-data-and-ux.md) | 설정 승계, 저장소, 데이터 보호, 진단과 전역 UX |
 | [calibration.md](calibration.md) | 상수 실측, 정책 판정, 기각 대안과 재측정 조건 |
+| [validation.md](validation.md) | 검증 도구, 메타/정책/용어 동기화, 위생, 커밋 훅과 제외 경계 |
 | [reason-review.md](reason-review.md) | 선정 이유 미확인 정책과 수치 목록 |
 
 도메인 정책은 현행 규칙, 확인된 설계 근거와 기각 대안, 기준 코드로 구성한다. 실측 문서는 상수 근거, 인코딩 정책 판정, 기각 대안과 재검토 조건을 구분한다. 파일당 30KB를 크기 기준으로 두고 초과 시 기능 단위 주제별 분할을 검토한다.

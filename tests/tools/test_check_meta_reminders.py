@@ -25,10 +25,12 @@ from scripts.check_meta_reminders import (
     _review_finding,
     collect_budget_findings,
     collect_findings,
+    load_contract_module_docs,
     main,
     parse_last_reviewed_commit,
     parse_plan_scopes,
     plan_scope_reminder,
+    policy_contract_reminder,
     review_reminder,
 )
 from scripts.verify_module_size import find_fragment_warnings, load_exceptions
@@ -555,6 +557,139 @@ class TestModuleSizeNotices(unittest.TestCase):
         with contextlib.redirect_stdout(buffer):
             self.assertEqual(main(self.root), 0)
         self.assertIn("src/pkg/big.py: 900줄", buffer.getvalue())
+
+
+class TestPolicyContractReminder(unittest.TestCase):
+    """contracts.json 기반 정책 문서 동기화 안내 테스트"""
+
+    def test_maps_modules_to_policy_docs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            policy_dir = root / "docs" / "policy"
+            policy_dir.mkdir(parents=True)
+            payload = {
+                "version": 1,
+                "contracts": [
+                    {
+                        "id": "a",
+                        "kind": "constant-table",
+                        "policy_doc": "docs/policy/calibration.md",
+                        "rows": [
+                            {
+                                "row_key": "x",
+                                "checks": [
+                                    {
+                                        "module": "src.core.quality_target",
+                                        "symbol": "X",
+                                        "format": "scalar",
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                    {
+                        "id": "b",
+                        "kind": "codec-weights",
+                        "policy_doc": "docs/policy/evaluation.md",
+                        "module": "src.core.codec_groups",
+                        "config_module": "src.core.config",
+                    },
+                ],
+            }
+            (policy_dir / "contracts.json").write_text(
+                json.dumps(payload), encoding="utf-8"
+            )
+            mapping = load_contract_module_docs(root)
+            self.assertEqual(
+                mapping["src/core/quality_target.py"], ("docs/policy/calibration.md",)
+            )
+            self.assertIn("src/core/codec_groups.py", mapping)
+            self.assertIn("src/core/config.py", mapping)
+
+    def test_ordered_symbols_map_nested_modules(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            policy_dir = root / "docs" / "policy"
+            policy_dir.mkdir(parents=True)
+            payload = {
+                "version": 1,
+                "contracts": [
+                    {
+                        "id": "a",
+                        "kind": "constant-table",
+                        "policy_doc": "docs/policy/calibration.md",
+                        "rows": [
+                            {
+                                "row_key": "x",
+                                "checks": [
+                                    {
+                                        "format": "ordered",
+                                        "symbols": [
+                                            {
+                                                "module": "src.core.encode_concurrency",
+                                                "symbol": "AUTO_JOBS_HARDWARE",
+                                            },
+                                            {
+                                                "module": "src.core.encode.encode_progress",
+                                                "symbol": "EARLY_STOP_MARGIN",
+                                            },
+                                            {
+                                                "module": "src.core.quality_probe",
+                                                "symbol": "SSIM_DB_MAX",
+                                            },
+                                        ],
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            }
+            (policy_dir / "contracts.json").write_text(
+                json.dumps(payload), encoding="utf-8"
+            )
+            mapping = load_contract_module_docs(root)
+            self.assertEqual(
+                mapping["src/core/encode_concurrency.py"],
+                ("docs/policy/calibration.md",),
+            )
+            self.assertEqual(
+                mapping["src/core/encode/encode_progress.py"],
+                ("docs/policy/calibration.md",),
+            )
+            self.assertEqual(
+                mapping["src/core/quality_probe.py"],
+                ("docs/policy/calibration.md",),
+            )
+            notices = policy_contract_reminder(mapping, ["src/core/quality_probe.py"])
+            self.assertEqual(len(notices), 1)
+            self.assertIn("docs/policy/calibration.md", notices[0])
+
+    def test_missing_or_broken_file_returns_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self.assertEqual(load_contract_module_docs(root), {})
+            policy_dir = root / "docs" / "policy"
+            policy_dir.mkdir(parents=True)
+            (policy_dir / "contracts.json").write_text("{bad", encoding="utf-8")
+            self.assertEqual(load_contract_module_docs(root), {})
+
+    def test_reminder_lists_related_policy_docs(self) -> None:
+        mapping = {
+            "src/core/quality_target.py": ("docs/policy/calibration.md",),
+            "src/core/config.py": (
+                "docs/policy/calibration.md",
+                "docs/policy/evaluation.md",
+            ),
+        }
+        notices = policy_contract_reminder(
+            mapping, ["src/core/config.py", "README.md"]
+        )
+        self.assertEqual(len(notices), 1)
+        self.assertIn("src/core/config.py", notices[0])
+        self.assertIn("docs/policy/calibration.md", notices[0])
+        self.assertIn("docs/policy/evaluation.md", notices[0])
+        self.assertEqual(policy_contract_reminder(mapping, ["README.md"]), [])
 
 
 if __name__ == "__main__":

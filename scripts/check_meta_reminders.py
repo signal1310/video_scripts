@@ -33,6 +33,7 @@ INDEX_REL_PATH: str = "docs/plans/INDEX.md"
 SCOPE_FILE_NAME: str = "scope.json"
 TERMINOLOGY_DIR: str = "docs/terminology"
 POLICY_DIR: str = "docs/policy"
+POLICY_CONTRACTS_REL_PATH: str = "docs/policy/contracts.json"
 REVIEW_COMMIT_THRESHOLD: int = 5
 LONG_LINE_BYTES: int = 1500
 KILOBYTE: int = 1024
@@ -221,6 +222,88 @@ def plan_scope_reminder(scopes: list[PlanScope], changed_paths: list[str]) -> li
         + ", ".join(matched)
         + " (계획 규칙 절 확인)"
     ]
+
+
+def _contract_checks(contract: dict[str, object]) -> list[dict[str, object]]:
+    """계약의 검사 항목(최상위 checks, threshold_checks, rows[].checks)을 중첩 symbols까지 펼쳐 모음"""
+    items: list[dict[str, object]] = []
+    for value in (contract.get("checks"), contract.get("threshold_checks")):
+        if isinstance(value, list):
+            items.extend(item for item in value if isinstance(item, dict))
+    rows = contract.get("rows")
+    if isinstance(rows, list):
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            inner = row.get("checks")
+            if isinstance(inner, list):
+                items.extend(item for item in inner if isinstance(item, dict))
+    flattened: list[dict[str, object]] = []
+    for item in items:
+        flattened.append(item)
+        nested = item.get("symbols")
+        if isinstance(nested, list):
+            flattened.extend(entry for entry in nested if isinstance(entry, dict))
+    return flattened
+
+
+def load_contract_module_docs(repo_root: pathlib.Path) -> dict[str, tuple[str, ...]]:
+    """contracts.json에서 기준 모듈 파일 경로 -> 관련 정책 문서 목록 매핑
+
+    - 읽기나 해석에 실패하면 빈 매핑을 돌려 알림 실패가 검증을 막지 않게 함
+    """
+    text = _read_text(repo_root / POLICY_CONTRACTS_REL_PATH)
+    if text is None:
+        return {}
+    try:
+        data: object = json.loads(text)
+    except (ValueError, UnicodeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    contracts = data.get("contracts")
+    if not isinstance(contracts, list):
+        return {}
+    mapping: dict[str, set[str]] = {}
+    for contract in contracts:
+        if not isinstance(contract, dict):
+            continue
+        doc = contract.get("policy_doc")
+        if not isinstance(doc, str):
+            continue
+        modules = [contract.get("module"), contract.get("config_module")]
+        modules.extend(check.get("module") for check in _contract_checks(contract))
+        for module in modules:
+            if isinstance(module, str):
+                mapping.setdefault(module.replace(".", "/") + ".py", set()).add(doc)
+    return {path: tuple(sorted(docs)) for path, docs in mapping.items()}
+
+
+def policy_contract_reminder(
+    module_docs: dict[str, tuple[str, ...]], changed_paths: list[str]
+) -> list[str]:
+    """변경된 기준 모듈 파일에 연결된 정책 문서 동기화 안내 목록"""
+    matched: dict[str, set[str]] = {}
+    for rel_path in changed_paths:
+        docs = module_docs.get(rel_path)
+        if docs:
+            matched.setdefault(rel_path, set()).update(docs)
+    return [
+        f"{rel_path}: 정책 계약 기준 코드 변경, 관련 정책 문서 동기화 확인: "
+        + ", ".join(sorted(matched[rel_path]))
+        for rel_path in sorted(matched)
+    ]
+
+
+def _policy_contract_findings(repo_root: pathlib.Path) -> list[str]:
+    """작업 트리에서 바뀐 기준 모듈에 연결된 정책 문서 동기화 안내"""
+    module_docs = load_contract_module_docs(repo_root)
+    if not module_docs:
+        return []
+    changed = _changed_paths(repo_root)
+    if changed is None:
+        return []
+    return policy_contract_reminder(module_docs, changed)
 
 
 def _count_h1(text: str) -> int:
@@ -567,6 +650,7 @@ def collect_findings(repo_root: pathlib.Path) -> list[str]:
     findings.extend(_review_finding(repo_root))
     findings.extend(_plan_scope_finding(repo_root))
     findings.extend(collect_budget_findings(repo_root))
+    findings.extend(_policy_contract_findings(repo_root))
     findings.extend(_module_size_findings(repo_root))
     return findings
 

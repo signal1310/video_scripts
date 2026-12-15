@@ -433,7 +433,7 @@ class TestMetadataSync(unittest.TestCase):
         self.assertIs(vscode_settings.get("markdown.extension.tableFormatter.enabled"), False)
 
     def test_shared_pre_commit_hook_enforces_gates(self) -> None:
-        """공유 pre-commit 훅이 린트, 타입, 위생, 메타 동기화 검사를 모두 호출하는지 검증"""
+        """공유 pre-commit 훅이 린트, 타입, 위생, 메타/정책 동기화 검사를 모두 호출하는지 검증"""
         hook_path = _REPO_ROOT / "scripts" / "hooks" / "pre-commit"
         self.assertTrue(hook_path.is_file(), "scripts/hooks/pre-commit 파일이 없음")
         hook_text = hook_path.read_text(encoding="utf-8")
@@ -442,6 +442,7 @@ class TestMetadataSync(unittest.TestCase):
             "basedpyright",
             "scripts/verify_hygiene.py --staged",
             "tests.tools.test_metadata_sync",
+            "tests.tools.test_policy_sync",
         ):
             self.assertIn(token, hook_text)
 

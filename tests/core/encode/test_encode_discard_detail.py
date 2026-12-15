@@ -156,7 +156,7 @@ class UserDiscardTests(unittest.TestCase):
         self.assertEqual(fields["그 뒤"].label_tip, "")
 
     def test_gate_discard_keeps_next_run_sentence_hint_and_previous_tooltip(self) -> None:
-        """게이트에서 폐기한 행은 다음 인코딩 안내, 해볼 수 있는 것, 이전 폐기 툴팁을 그대로 씀"""
+        """사후 검증에서 폐기한 행은 다음 인코딩 안내, 해볼 수 있는 것, 이전 폐기 툴팁을 그대로 씀"""
         detail = discard_detail(_row(), REASONS.larger_than_source, REASONS)
         self.assertEqual(detail.outcome_text, OUTCOME_TEXT)
         fields = {field.label: field for field in detail_fields(detail)}

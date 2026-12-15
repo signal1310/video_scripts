@@ -204,7 +204,7 @@ class ExternalResyncCoordinatorTests(unittest.TestCase):
     def test_request_during_scan_runs_once_more_after_it_finishes(self) -> None:
         """실행 중 요청은 동시에 돌지 않고 끝난 뒤 한 번 더 실행되는지 검증
 
-        - 첫 점검을 게이트로 붙잡아 두 번째 요청이 반드시 실행 중에 도착하게 하고,
+        - 첫 점검을 차단 이벤트로 붙잡아 두 번째 요청이 반드시 실행 중에 도착하게 하고,
           남는 점검이 없는지는 실행 중 표시와 대기 표시가 모두 내려간 뒤에 확인
         """
         _write(os.path.join(self.root, "a.mp4"))

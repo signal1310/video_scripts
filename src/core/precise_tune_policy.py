@@ -1,7 +1,7 @@
 """품질값 정밀 결정 대상 선택 규칙
 
 - 적용 범위 설정과 판정 결과만 보는 순수 함수. 프로세스 실행이나 화면 의존 없음
-- 게이트 목적 판정은 `smart_action.purpose_for_evaluation` 한 곳을 그대로 씀(기준 정의 하나)
+- 검증 목적 판정은 `smart_action.purpose_for_evaluation` 한 곳을 그대로 씀(기준 정의 하나)
 """
 
 from src.core.config import (

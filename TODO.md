@@ -125,13 +125,13 @@
 
 * **(계획) 메타 문서, 정책, 용어 검증 보강**: [metadata-validation](docs/plans/metadata-validation/PLAN.md)에서 문서 불일치 정정과 코드 계약 대조를 진행합니다.
 
-> 경로, 링크, 점 경로와 `INDEX.md`의 계획 폴더, 상태, 계획별 `scope.json` 일치는 `tests/tools/test_metadata_sync.py`가 검사합니다. 변경 파일의 적용 범위 겹침과 문서 예산은 `scripts/check_meta_reminders.py`가 안내합니다.
+> 경로, 링크, 점 경로와 `INDEX.md`의 계획 폴더, 상태, 계획별 `scope.json` 일치는 `tests/tools/test_metadata_sync.py`가 검사합니다. 변경 파일의 적용 범위 겹침과 문서 크기 기준은 `scripts/check_meta_reminders.py`가 안내합니다.
 
 * **(보류) 책임 설명 문장과 완료 여부 자동 판정**: 정확도가 낮아 신뢰를 떨어뜨리므로 하지 않고 정기 통합 리뷰로 대신함.
 
 ## 9. 계획서 큐 체계 (`docs/plans/`)
 
-> 계획은 `docs/plans/<이름>/PLAN.md`, 전체 순서와 상태는 `docs/plans/INDEX.md`를 따릅니다. 입구(`plan-new`)와 출구(`plan-close`)는 해당 스킬이 맡고, 아래는 단계 실행 자동화를 위한 후속 과제입니다.
+> 계획은 `docs/plans/<이름>/PLAN.md`, 전체 순서와 상태는 `docs/plans/INDEX.md`를 따릅니다. 계획 등록(`plan-new`)과 계획 마감(`plan-close`)은 해당 스킬이 맡고, 아래는 단계 실행 자동화를 위한 후속 과제입니다.
 
-* **(추후) `next-plan` 스킬 도입 검토** (`plan-new`와 분리된 **단계 실행 전용**): `INDEX.md`의 `ready` 최상위 계획 선택 -> 막힌 이유/결정 대기/시안/모델 등급 점검 -> `worker-brief`로 브리지 큐 투입 -> 병합 뒤 `PLAN.md` 단계 상태와 `INDEX.md` 갱신. `encode-history` 처리 경험으로 점검 항목이 안정되거나 두 번째 계획이 `ready`가 되면 `.agents/skills/next-plan/SKILL.md`로 신설(`sync_skills.py --write`, `README.md`, `ARCHITECTURE.md` 동기화).
+* **(추후) `next-plan` 스킬 도입 검토** (`plan-new`와 분리된 **단계 실행 전용**): `INDEX.md`의 `ready` 최상위 계획 선택 -> 대기 사유/결정 대기/시안/모델 점검 -> `worker-brief`로 브리지 큐 투입 -> 병합 뒤 `PLAN.md` 단계 상태와 `INDEX.md` 갱신. `encode-history` 처리 경험으로 점검 항목이 안정되거나 두 번째 계획이 `ready`가 되면 `.agents/skills/next-plan/SKILL.md`로 신설(`sync_skills.py --write`, `README.md`, `ARCHITECTURE.md` 동기화).
 * **(선택) 단계표 상태 표기 정리**: 단계표 상태 값이 백틱으로 감싸여 있어 단순 grep과 검사 파서 기준을 맞출지 검토.

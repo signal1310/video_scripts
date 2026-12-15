@@ -37,9 +37,10 @@ _TERMINOLOGY_FILES = (
     "docs/terminology/common.md",
     "docs/terminology/encode.md",
     "docs/terminology/frame_analysis.md",
+    "docs/terminology/plan_policy.md",
     "docs/terminology/settings_dialogs.md",
 )
-# 경로, 링크, 점 경로 참조 검사 대상. 폐기 용어 검사는 쓰지 않음 열을 담은 docs/terminology/를 빼고 _DOC_FILES만 씀
+# 경로, 링크, 점 경로 참조 검사 대상
 _REFERENCE_DOC_FILES = (*_DOC_FILES, "CLAUDE.md", *_TERMINOLOGY_FILES)
 _POLICY_DIR = _REPO_ROOT / "docs" / "policy"
 # - 닫힌 계획의 임시 번호. 뒤에 숫자가 더 붙은 날짜(`결정 2026-12-15`)와 범위(`결정 5-1`)는 제외
@@ -211,7 +212,7 @@ class TestMetadataSync(unittest.TestCase):
 
         self.assertIn("ARCHITECTURE.md", readme_text)
 
-        # 문서 전반의 src, tests, scripts 아래 .py 참조가 삭제, 이동한 유령 경로가 아닌지 검증
+        # 문서 전반의 src, tests, scripts 아래 .py 참조가 삭제, 이동한 존재하지 않는 경로가 아닌지 검증
         src_ref_re = re.compile(r"(?<![A-Za-z0-9_./])((?:src|tests|scripts)/[A-Za-z0-9_/]+\.py)\b")
         for doc_name in _REFERENCE_DOC_FILES:
             doc_text = (_REPO_ROOT / doc_name).read_text(encoding="utf-8")
@@ -251,7 +252,7 @@ class TestMetadataSync(unittest.TestCase):
         self.assertEqual(missing, [], "문서가 가리키는 점 경로 모듈이 저장소에 없음")
 
     def test_deprecated_terms_absent_from_docs(self) -> None:
-        """전체 문서에 회귀 위험이 큰 명확한 복합 금지어가 잔존하지 않는지 검증(문맥성 폐기어는 docs/terminology/ 쓰지 않음 열에서 관리)"""
+        """사용자 문서와 현행 운영 문서에 폐기 용어가 남지 않았는지 검증"""
         deprecated = (
             "소형 클립",
             "가분류",
@@ -281,18 +282,47 @@ class TestMetadataSync(unittest.TestCase):
             "절감 미미",
             "환경설정",
         )
-        targets: list[tuple[str, str]] = [
-            (doc_name, (_REPO_ROOT / doc_name).read_text(encoding="utf-8"))
-            for doc_name in _DOC_FILES
-        ]
-
-        for label, content in targets:
-            for term in deprecated:
-                self.assertNotIn(
-                    term,
-                    content,
-                    f"{label}에 폐기 용어 '{term}' 잔존",
-                )
+        plan_terms = (
+            "계획 입구",
+            "계획 출구",
+            "사후 게이트",
+            "사람 확인 게이트",
+            "착수 사전 게이트",
+            "계획 졸업 기준",
+            "정책 졸업",
+            "입주 기준",
+            "현행 진실",
+            "가드레일",
+            "유령 링크",
+            "유령 경로",
+            "유령 행",
+            "다음 한 걸음",
+            "막힌 이유",
+            "수평 분할",
+            "졸업 요약",
+        )
+        plans = sorted(_PLANS_DIR.glob("*/PLAN.md"))
+        operating_docs = (
+            _REPO_ROOT / "REVIEW.md",
+            _REPO_ROOT / "CLAUDE.md",
+            _INDEX_PATH,
+            _PLANS_DIR / "TEMPLATE.md",
+            *_policy_markdown_files(),
+            *sorted((_REPO_ROOT / ".agents" / "skills").glob("*/SKILL.md")),
+            *plans,
+        )
+        user_docs = tuple(_REPO_ROOT / name for name in _DOC_FILES)
+        for path in (*user_docs, *operating_docs):
+            content = path.read_text(encoding="utf-8")
+            if path in plans:
+                # 승인 표에는 확정 당시 원문을 보존
+                content = re.sub(r"^### 2\.1 [^\n]*\n.*?(?=^#{1,3} |\Z)", "", content, flags=re.M | re.S)
+            terms = (*deprecated, *plan_terms) if path in user_docs else plan_terms
+            for term in terms:
+                if term in content:
+                    label = path.relative_to(_REPO_ROOT).as_posix()
+                    with self.subTest(path=label, term=term):
+                        self.fail(f"{label}에 폐기 용어 '{term}' 잔존")
 
     def test_docs_match_code_contracts_and_ui_bindings(self) -> None:
         """USER_GUIDE, ARCHITECTURE의 확장자, 열 수, 단축키, 예외 AST 허용 목록, 버튼명이 코드와 일치하는지 검증"""
@@ -403,7 +433,7 @@ class TestMetadataSync(unittest.TestCase):
         self.assertIs(vscode_settings.get("markdown.extension.tableFormatter.enabled"), False)
 
     def test_shared_pre_commit_hook_enforces_gates(self) -> None:
-        """공유 pre-commit 훅이 린트, 타입, 위생, 메타 동기화 게이트를 모두 호출하는지 검증"""
+        """공유 pre-commit 훅이 린트, 타입, 위생, 메타 동기화 검사를 모두 호출하는지 검증"""
         hook_path = _REPO_ROOT / "scripts" / "hooks" / "pre-commit"
         self.assertTrue(hook_path.is_file(), "scripts/hooks/pre-commit 파일이 없음")
         hook_text = hook_path.read_text(encoding="utf-8")
@@ -573,7 +603,7 @@ class TestMetadataSync(unittest.TestCase):
             if "/" not in target and target.endswith(".md")
         }
         self.assertEqual(policy_files - linked, set(), "docs/policy/README.md 색인에 빠진 정책 문서")
-        self.assertEqual(linked - policy_files, set(), "docs/policy/README.md 색인이 가리키는 유령 문서")
+        self.assertEqual(linked - policy_files, set(), "docs/policy/README.md 색인이 가리키는 존재하지 않는 문서")
 
     def test_policy_documents_have_no_ghost_links_or_paths(self) -> None:
         """docs/policy 문서의 상대 링크와 백틱 저장소 경로가 실존 대상만 가리키는지 검증"""
@@ -596,7 +626,7 @@ class TestMetadataSync(unittest.TestCase):
                     continue
                 if not (_REPO_ROOT / rel_path).exists():
                     offenders.append(f"{doc_path.name}: 경로 {rel_path}")
-        self.assertEqual(offenders, [], "docs/policy/ 문서의 유령 링크 또는 경로")
+        self.assertEqual(offenders, [], "docs/policy/ 문서의 끊어진 링크 또는 존재하지 않는 경로")
 
     def test_closed_plan_decision_numbers_absent_from_sources_and_standing_docs(self) -> None:
         """src/와 상시 문서에 닫힌 계획의 결정 번호(`결정 N`)가 다시 들어오지 않는지 검증"""

@@ -67,7 +67,7 @@ SAVING_COUNT_NAME: str = "용량 절약"
 TRANSFORM_COUNT_NAME: str = "변환 우선"
 DESIGNATION_CHIP_TEMPLATE: str = "{name} {count}개"
 TRANSFORM_SURGE_TEMPLATE: str = "최대 +{percent}%"
-# - 변환 우선 내역의 항목 이름. 항목이 0개면 그 줄을 빼므로 게이트 목적을 이 순서로만 나열
+# - 변환 우선 내역의 항목 이름. 항목이 0개면 그 줄을 빼므로 검증 목적을 이 순서로만 나열
 TRANSFORM_ITEM_ENCODE: str = "인코딩 지정"
 TRANSFORM_ITEM_ACTIVE_FRAME: str = "사용자 지정 활성 화면 자르기"
 TRANSFORM_ITEM_KEYFRAME: str = "키프레임 교정"
@@ -281,7 +281,7 @@ class DesignationCounts:
 
     - transform은 절약 선별을 거치지 않은 직접 지정(인코딩 지정, 사용자 지정 활성 화면) 대상
     - already_designated는 그 가운데 인코딩 표식이 있어 원래 보존 판정이었던 영상 수
-    - breakdown은 변환 우선 대상을 게이트 목적별 이름과 개수로 나눈 것. 0개 항목은 넣지 않음
+    - breakdown은 변환 우선 대상을 검증 목적별 이름과 개수로 나눈 것. 0개 항목은 넣지 않음
     """
 
     total: int
@@ -294,7 +294,7 @@ class DesignationCounts:
 def is_transform_target(evaluation: VideoEvaluation) -> bool:
     """절약 선별을 거치지 않은 직접 지정 대상인지 판별(docs/policy/evaluation.md 절약 선별)
 
-    - `jobs_from_evaluations`와 같은 기준으로 게이트 목적을 구해 변환 우선만 셈(인코딩 지정, 사용자 지정 활성 화면,
+    - `jobs_from_evaluations`와 같은 기준으로 검증 목적을 구해 변환 우선만 셈(인코딩 지정, 사용자 지정 활성 화면,
       키프레임 초과, 호환 인코딩)
     - 인코딩 제외로 지정한 영상은 직접 지정 대상이 아니므로, 대상 목록에 섞여도 변환 우선으로 세지 않음
     """
@@ -326,7 +326,7 @@ def transform_item_name(evaluation: VideoEvaluation, purpose: GatePurpose) -> st
 
 
 def transform_breakdown(evaluations: Sequence[VideoEvaluation]) -> tuple[tuple[str, int], ...]:
-    """변환 우선 대상을 게이트 목적별 이름과 개수로 나눔. 0개 항목은 빼고 고정 순서로 돌려줌
+    """변환 우선 대상을 검증 목적별 이름과 개수로 나눔. 0개 항목은 빼고 고정 순서로 돌려줌
 
     - `직접 지정 / 변환 우선` 줄의 툴팁 내역이며, 인코딩 제외처럼 변환 우선이 아닌 행은 세지 않음
     """
@@ -381,7 +381,7 @@ def designation_transform_chip(counts: DesignationCounts) -> str:
 
 
 def transform_surge_percent() -> int:
-    """변환 우선 결과의 용량 증가 상한 퍼센트. 게이트 상수에서만 만듦"""
+    """변환 우선 결과의 용량 증가 상한 퍼센트. 사후 검증 상수에서만 만듦"""
     return _TRANSFORM_SURGE_PERCENT
 
 

@@ -76,7 +76,7 @@ class DiscardRow:
     """결과를 쓰지 않고 지운 항목의 크기 값
 
     - expected_bytes: 계획의 예상 절약으로 구한 예상 결과 크기. 계획 값이 없으면 None
-    - measured_bytes: 게이트 판정 때 잰 결과 크기, 조기 중단이면 추정 크기. 기록이 없으면 None
+    - measured_bytes: 검증 판정 때 잰 결과 크기, 조기 중단이면 추정 크기. 기록이 없으면 None
     - estimated: 조기 중단처럼 측정이 아니라 추정이면 참
     - sample_predicted: 본 인코딩 전 사전 예측으로 폐기한 항목이면 참
     - user_discarded: 사용자가 교체 대기 행을 직접 폐기했으면 참

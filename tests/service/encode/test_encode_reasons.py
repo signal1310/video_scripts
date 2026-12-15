@@ -1,4 +1,4 @@
-"""인코딩 결과 사유 문구 검증: 승인 문구 고정, 동적 사유 형식, 게이트 판정과 상태 짝"""
+"""인코딩 결과 사유 문구 검증: 승인 문구 고정, 동적 사유 형식, 검증 판정과 상태 짝"""
 
 import unittest
 
@@ -32,7 +32,7 @@ class EncodeReasonsTest(unittest.TestCase):
         self.assertEqual(reasons.replace_pending(error), "교체 대기: 열기 실패: clip.mp4")
 
     def test_gate_failure_pairs_state_and_reason(self) -> None:
-        """게이트 불통과 판정마다 상태와 사유가 짝으로 정해지는지 검증"""
+        """사후 검증 불통과 판정마다 상태와 사유가 짝으로 정해지는지 검증"""
         self.assertEqual(
             reasons.gate_failure(GateVerdict.DISCARD_LARGER), (EncodeState.DISCARDED, "결과가 원본보다 큼")
         )

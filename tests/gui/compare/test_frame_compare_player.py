@@ -375,7 +375,7 @@ class EngineTests(GuiTestCase):
     def test_burst_of_one_side_does_not_starve_the_other_side(self) -> None:
         """5배속처럼 양쪽이 계속 프레임을 보내면 어느 쪽도 멈추지 않는지 검증
 
-        - 수정 전에는 두 재생기가 같은 30fps 게이트를 다투어, 게이트를 이긴 쪽만 갱신되고
+        - 수정 전에는 두 재생기가 같은 30fps 갱신 제한을 다투어, 먼저 갱신한 쪽만 갱신되고
           반대쪽은 직전 이미지를 되풀이해 한쪽만 움직였다
         """
         self._load(None)

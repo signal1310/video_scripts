@@ -47,13 +47,10 @@ DOC_BUDGETS: tuple[tuple[str, int], ...] = (
 TERMINOLOGY_BUDGET: int = 30 * KILOBYTE
 POLICY_BUDGET: int = 30 * KILOBYTE
 PLAN_ORDER_HEADER: tuple[str, ...] = (
-    "순서",
     "계획",
     "상태",
     "선행 계획",
-    "막힌 이유",
-    "모델 등급",
-    "다음 한 걸음",
+    "대기 사유",
 )
 GIT_TIMEOUT_SECONDS: int = 10
 # - `AGENTS.md` 1절의 900줄 이상 선제 검토 기준과 소폭 수정을 거르는 증가량
@@ -160,8 +157,8 @@ def parse_plan_scopes(index_text: str, plans_dir: pathlib.Path) -> list[PlanScop
         cells = _split_row(line)
         if len(cells) != len(PLAN_ORDER_HEADER):
             raise ValueError(f"처리 순서 표 행의 열 수 불일치: {line}")
-        plan = PLAN_LINK_PATTERN.fullmatch(cells[1])
-        status = re.fullmatch(r"`([^`]+)`", cells[2])
+        plan = PLAN_LINK_PATTERN.fullmatch(cells[0])
+        status = re.fullmatch(r"`([^`]+)`", cells[1])
         if plan is None or status is None:
             raise ValueError(f"처리 순서 표에 계획 링크 또는 상태 누락: {line}")
         name = plan.group(1)

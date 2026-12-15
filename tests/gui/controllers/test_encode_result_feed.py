@@ -132,7 +132,7 @@ class ResultFeedTests(unittest.TestCase):
         self.assertEqual((row.measured_bytes, row.estimated), (150, True))
 
     def test_discarded_row_without_estimate_passes_the_measured_result_size(self) -> None:
-        """게이트에서 폐기된 항목은 잰 결과 크기를 측정 크기로 넘기고 추정 표시를 거짓으로 둠"""
+        """사후 검증에서 폐기된 항목은 잰 결과 크기를 측정 크기로 넘기고 추정 표시를 거짓으로 둠"""
         self.history.update_item(
             self.batch_id, self.source, {"state": EncodeState.DISCARDED, "output_size": 90}
         )
@@ -163,7 +163,7 @@ class ResultFeedTests(unittest.TestCase):
         self.assertTrue(row.user_discarded)
 
     def test_gate_discard_row_keeps_the_flag_clear(self) -> None:
-        """게이트가 폐기한 항목은 사용자 폐기 표시를 세우지 않음"""
+        """사후 검증이 폐기한 항목은 사용자 폐기 표시를 세우지 않음"""
         self.history.update_item(
             self.batch_id,
             self.source,

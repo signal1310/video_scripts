@@ -1371,7 +1371,7 @@ class TestSampleTunerCache(unittest.TestCase):
                 return elapsed["now"]
 
             def _runner(args: list[str], work_dir: str) -> tuple[int, str]:
-                # - 게이트 프로브 한 번에 예산을 넘겨 중단되게 함
+                # - 선행 시험 한 번에 예산을 넘겨 중단되게 함
                 elapsed["now"] += 500.0
                 Path(work_dir, LOG_NAME_VMAF).write_text(
                     '{"pooled_metrics": {"vmaf": {"mean": 80.0}}}', encoding="utf-8"

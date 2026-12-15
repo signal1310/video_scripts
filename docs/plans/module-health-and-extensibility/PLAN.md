@@ -4,8 +4,8 @@
 
 | 항목 | 내용 |
 |---|---|
-| 위치 | `docs/plans/module-health-and-extensibility/PLAN.md` (선행 완료 계획: `codebase-cleanup`, `docs/plans/policy-and-lifecycle/PLAN.md`, 후속 계획: `docs/plans/encode-history/PLAN.md`, 관련 계획: `docs/plans/encode-eta-accuracy/PLAN.md`, `TODO.md`) |
-| 문서 위치(`TEMPLATE.md` 뼈대) | 규칙 절 0절, 승인 표 2.1절, 단계표 6.1절, 진행 기록 8절 |
+| 계획 경로 | `docs/plans/module-health-and-extensibility/PLAN.md` (선행 완료 계획: `codebase-cleanup`, `docs/plans/policy-and-lifecycle/PLAN.md`, 후속 계획: `docs/plans/encode-history/PLAN.md`, 관련 계획: `docs/plans/encode-eta-accuracy/PLAN.md`, `TODO.md`) |
+| 절 안내(`TEMPLATE.md` 뼈대) | 규칙 절 0절, 승인 표 2.1절, 단계표 6.1절, 진행 기록 8절 |
 | 표기 | `확인`은 `c41154e` 기준 코드, AST, Ruff 실측 사실. `미확인`은 각 단계 설계 시 확정할 사항 |
 | 개정 | 판 변경 내용은 문서 끝 "부록. 개정 이력" |
 
@@ -17,12 +17,12 @@
 
 | | |
 |---|---|
-| **무엇을** | 정기 리뷰용 모듈 건강 리포트와 감사 체크(`0-1`~`0-2`), `EncodeCoordinator` 분리, 예외 규칙 AST 핸들러 테이블화, 잔여 고복잡도 함수/실제 파편/디미터 체인 정리(`1-1`~`1-4`), `EncodePlan`/`ffmpeg_command`/`encode_gate` 확장 경계 및 `EncodeState`/`batch_subdir_for` 안전장치 정비(`2-1`~`2-2`) |
-| **왜** | `EncodeCoordinator`(742줄, `src` 임포트 42개 1위, 필드 32개)와 `encode_plan`/`ffmpeg_command`/`encode_gate`의 고정 분기가 앞으로 진행할 `encode-history`와 `TODO.md` 1.2절(예외 규칙 문법 확장), 2절(비절약 인코딩 8종)의 핵심 병목이자 수정 집중 지점이기 때문 |
-| **지금 어디** | `codebase-cleanup` 마감 및 `policy-and-lifecycle` 완료 대기(`hold`) |
-| **다음 한 걸음** | `policy-and-lifecycle` 완료 직후 `0-1`부터 순차 착수 |
+| **목표** | 정기 리뷰용 모듈 건강 리포트와 감사 체크(`0-1`~`0-2`), `EncodeCoordinator` 분리, 예외 규칙 AST 핸들러 테이블화, 잔여 고복잡도 함수/실제 파편/디미터 체인 정리(`1-1`~`1-4`), `EncodePlan`/`ffmpeg_command`/`encode_gate` 확장 경계 및 `EncodeState`/`batch_subdir_for` 안전장치 정비(`2-1`~`2-2`) |
+| **배경** | `EncodeCoordinator`(742줄, `src` 임포트 42개 1위, 필드 32개)와 `encode_plan`/`ffmpeg_command`/`encode_gate`의 고정 분기가 앞으로 진행할 `encode-history`와 `TODO.md` 1.2절(예외 규칙 문법 확장), 2절(비절약 인코딩 8종)의 핵심 병목이자 수정 집중 지점이기 때문 |
+| **진행 상황** | `codebase-cleanup` 마감 및 `policy-and-lifecycle` 완료 대기(`hold`) |
+| **다음 작업** | `policy-and-lifecycle` 완료 직후 `0-1`부터 순차 착수 |
 
-**단계 로드맵**
+**단계 요약**
 
 | 묶음 | 단계 | 얻는 효과 | 조건 |
 |---|---|---|---|
@@ -45,10 +45,10 @@
    - `verify_module_size.py` 오탐 보정(`4-5a`), `check_meta_reminders.py` 증분 알림(`4-5b`), Ruff `C901 = 18` 1차 도입(`4-5c`), `test_architecture.py` `service/` 무순환 검사(`4-5d`)는 `codebase-cleanup`이 완료한다.
    - 본 계획은 그 결과 위에 D12 보류 항목(리포트 스크립트, 테스트 비공개 접근 감사)과 잔여 허브, 심화 복잡도, 확장 경계 정비를 수행한다.
 3. **`encode-eta-accuracy` 겹침 규칙(`src/core/encode/encode_eta_forecast.py`)**:
-   - `1-3`에서 `forecast_finish`를 추가로 손대야 할 경우 `docs/plans/encode-eta-accuracy/PLAN.md` 0절(하네스 `--matrix` 전후 비교)을 지켜 모든 조건의 출력과 점수가 100% 일치함을 확인하거나 `# noqa: C901` 유지를 먼저 검토한다.
+   - `1-3`에서 `forecast_finish`를 추가로 손대야 할 경우 `docs/plans/encode-eta-accuracy/PLAN.md` 0절(시험 도구 `--matrix` 전후 비교)을 지켜 모든 조건의 출력과 점수가 100% 일치함을 확인하거나 `# noqa: C901` 유지를 먼저 검토한다.
 4. **OOP, 테스트 결합, 동작 유지 확인**:
    - 허브 분리(`1-1`) 전에는 특성화 테스트를 먼저 고정하고 `tests/`의 비공개(`._`) 결합을 먼저 푼다(대청소 단계의 비공개 접근 완화 원칙과 동일).
-   - `2-1` 병합 전에는 기존 FFmpeg 명령 인자 목록과 사후 게이트 판정 결과의 전후 100% 동치를 단위 테스트로 고정하고, 필요 시 `scripts/measure_encode_scenarios.py`로 합성 시나리오 동치를 확인한다.
+   - `2-1` 병합 전에는 기존 FFmpeg 명령 인자 목록과 사후 검증 판정 결과의 전후 100% 동치를 단위 테스트로 고정하고, 필요 시 `scripts/measure_encode_scenarios.py`로 합성 시나리오 동치를 확인한다.
    - 신규/수정 테스트가 `src/` 비공개(`._`) 속성에 새로 결합하지 않도록 감시한다.
 
 ---
@@ -57,7 +57,7 @@
 
 ### 1.1 출발점
 
-`codebase-cleanup`으로 900줄+ 병목과 미세 파편 대다수를 정리하고 `4-5a`~`4-5d`로 기본 크기/복잡도 게이트를 세운 뒤에도 세 가지 구조적 과제가 남는다.
+`codebase-cleanup`으로 900줄+ 병목과 미세 파편 대다수를 정리하고 `4-5a`~`4-5d`로 기본 크기/복잡도 검사를 세운 뒤에도 세 가지 구조적 과제가 남는다.
 
 1. **줄 수 상한 아래 숨어 있는 결합도와 테스트 마찰**: `EncodeCoordinator`(742줄)는 1000줄 상한 미만이라 대청소 대상에서 빠졌지만 `src` 임포트 42개(전체 1위), `__init__` 필드 32개, 메서드 45개, 최근 300커밋 중 10회 변경이 몰린 핵심 허브다. `tests/`의 비-`self` 비공개(`._`) 접근도 2,623건(123개 테스트 파일) 누적되어 리팩터링 비용을 키우고 있다.
 2. **함수 내부 분기 복잡도와 확인된 잔여 파편**: `exception_rules.py`의 `_validate_expr_ast`와 `_eval_expr_ast`(Ruff `C901=24`), `summarize_encode_impact`(Ruff `C901=16`), `merge_crop_union`(AST McCabe 37) 등 단일 함수 분기 쏠림과, 전수 검토에서 확인된 실제 파편 2건(`frame_analysis_min_tier.py` 76줄, `table_command_actions.py` 79줄), 디미터 체인 1위(`session_persistence.py` 10건)가 남아 있다.
@@ -65,9 +65,9 @@
 
 ### 1.2 목표
 
-1. **부작용 없는 지속 감시 체계(`0단계`)**: 하드 게이트를 늘려 억지 우회(dict 포장, 주석 삭제)를 유발하는 대신, 정기 통합 리뷰(`REVIEW.md` 8절)가 매번 보는 읽기 전용 건강 리포트와 감사 체크로 결합도/핫스팟/테스트 결합 추세를 통제한다.
+1. **부작용 없는 지속 감시 체계(`0단계`)**: 강제 차단 검사를 늘려 억지 우회(dict 포장, 주석 삭제)를 유발하는 대신, 정기 통합 리뷰(`REVIEW.md` 8절)가 매번 보는 읽기 전용 건강 리포트와 감사 체크로 결합도/핫스팟/테스트 결합 추세를 통제한다.
 2. **핵심 허브와 극단 복잡도 마무리(`1단계`)**: `encode-history`와 비절약 인코딩 확장에서 가장 먼저 부딪힐 `EncodeCoordinator`와 `exception_rules.py`, 고복잡도 상위 함수, 확인된 실제 파편 2건을 동작 불변으로 정리한다.
-3. **실용적 OCP 경계 선행 확보(`2단계`)**: `TODO.md`의 확정 확장 축만 겨냥해 필터 파이프라인, 게이트 정책, `EncodeState` 정적 완전성 검사, 하위 폴더 이름 토큰 맵 경계를 열어 후속 기능 계획의 수정 범위를 최소화한다.
+3. **실용적 OCP 경계 선행 확보(`2단계`)**: `TODO.md`의 확정 확장 축만 겨냥해 필터 파이프라인, 사후 검증 정책, `EncodeState` 정적 완전성 검사, 하위 폴더 이름 토큰 맵 경계를 열어 후속 기능 계획의 수정 범위를 최소화한다.
 
 ---
 
@@ -144,7 +144,7 @@
 
 ### 4.3 2단계: `TODO.md` 확정 확장 축의 실용적 OCP 경계 준비 (`2-1`~`2-2`, 동작 불변)
 
-- **`2-1` 인코딩 필터 파이프라인 및 목적별 사후 게이트 정책 경계 (`encode_plan.py`, `ffmpeg_command.py`, `encode_gate.py`)**
+- **`2-1` 인코딩 필터 파이프라인 및 목적별 사후 검증 정책 경계 (`encode_plan.py`, `ffmpeg_command.py`, `encode_gate.py`)**
   - `EncodePlan` & `ffmpeg_command.py`: `crop_filter`, `scale_filter` 2개 고정 필드 직접 결합 외에, 순서가 고정된 필터 체인(`video_filters: tuple[str, ...]`)과 향후 오디오 필터/구간/메타 옵션 기여 지점을 깔끔히 수용하도록 빌더를 정리한다(기존 `crop_filter`, `scale_filter` 호출부와 생성 FFmpeg 인자 목록 100% 동일 유지).
   - `encode_gate.py`: `judge_result()`의 `SAVING`/`TRANSFORM` 분기를 목적별 `GatePolicy`(무결성, 태그, 크기 규칙 조합) 구조로 분리해, 향후 "앞뒤 구간 자르기"(길이 허용 완화)나 "절대 용량 상한"(목표 용량 비교)을 추가할 때 기존 `SAVING`/`TRANSFORM` 규칙을 건드리지 않게 연다.
   - 1입력 1출력 비파괴 불변식은 그대로 유지하며, 1:N 분할 워크플로 일반화는 넣지 않는다.
@@ -160,7 +160,7 @@
 
 1. **줄 수 측정에서 주석/독스트링 제외**(`codebase-cleanup` D10 유지: 전체 461파일 137,901줄 중 주석 1.4%, 독스트링 11.6%로 물리 줄 500/900/1000과 구조 일치).
 2. **파편 기준 `120/1`, `200/1`, `200/3` 강화**(`codebase-cleanup` D11 유지: 표본 실측에서 `120/1`은 90%, `200/1`과 `200/3`은 100% 오탐으로 확인).
-3. **`PLR0913`(인자 수), `PLR0915`(문장 수), 클래스 메서드 수/필드 수 하드 게이트 도입**: Qt 위젯/DI 오탐 및 `dict` 포장 등 형식적 우회 유발.
+3. **`PLR0913`(인자 수), `PLR0915`(문장 수), 클래스 메서드 수/필드 수 강제 차단 검사 도입**: Qt 위젯/DI 오탐 및 `dict` 포장 등 형식적 우회 유발.
 4. **`main_window.py`, `filter_bar.py`, `video_table_view.py` 즉시 2차 분할**: 방금 3단계 재편 완료. 900줄 선제 검토 및 증분 알림으로 관리.
 5. **`tests/` 기존 비공개(`._`) 접근 2,623건 일괄 제거**: 감사 체크로 신규 증가만 억제하고 해당 모듈 수정 시 점진 해소.
 6. **표 특수 열 미리 일반화 / 설정 위젯 동적 어댑터화 / 1:1 파이프라인의 1:N 일반화**: 표 특수 열은 `encode-history` `2-0` 조사에서 실제 요구에 맞춰 설계하고, 구간별 여백 분할은 별도 1:N 워크플로 계획으로 분리한다.
@@ -210,7 +210,7 @@
 2. `tests/tools/test_architecture.py`와 `tests/tools/test_metadata_sync.py`가 모두 통과한다.
 3. 전 구간(`0-1`~`2-2`)에서 앱 외부 동작, UI 배치, 설정 JSONC 호환, SQLite 스키마, 비파괴 인코딩 및 재처리 방지 불변식이 바뀌지 않는다.
 4. `1-1` 완료 시 `EncodeCoordinator`의 `src` 임포트 수(Fan-Out), `__init__` 필드 수, 메서드 수의 전후 감소 실측이 보고에 기록된다.
-5. `1-2`, `2-1`, `2-2` 완료 시 기존 조건식 평가, FFmpeg 인자 생성 및 `video_identity_args`, 사후 게이트 판정, `batch_subdir_for` 기본 출력이 전후 100% 동일함을 단위 테스트(및 `2-1`의 `measure_encode_scenarios.py`)로 확인한다.
+5. `1-2`, `2-1`, `2-2` 완료 시 기존 조건식 평가, FFmpeg 인자 생성 및 `video_identity_args`, 사후 검증 판정, `batch_subdir_for` 기본 출력이 전후 100% 동일함을 단위 테스트(및 `2-1`의 `measure_encode_scenarios.py`)로 확인한다.
 6. `0-1` 완료 후 정기 통합 리뷰(`REVIEW.md` 8절) 1회에서 `scripts/report_module_health.py` 출력 기준선을 확인하고 `docs/plans/REVIEW_LOG.md`를 갱신한다.
 
 ---

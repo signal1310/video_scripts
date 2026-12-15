@@ -5,10 +5,10 @@
 ## 폴더 규칙
 
 - 계획 하나가 `docs/plans/<이름>/` 폴더 하나. 필수 파일은 `PLAN.md`(결정, 단계표)와 `scope.json`(적용 경로). 새 계획 본문은 `docs/plans/TEMPLATE.md`를 복사해 만듦. 선택 파일은 `HISTORY.md`(끝난 단계의 구현 기록), `MEASUREMENTS.md`(실측), `refs/`(조사 결과, 시안 경로)
-- 상태는 폴더를 옮겨 바꾸지 않고 이 표와 `PLAN.md` 머리말에서 바꿈. 모든 단계가 병합된 계획은 [`docs/policy/README.md`](../policy/README.md)의 "계획 졸업 기준"과 `plan-close` 스킬 절차로 정책을 졸업시킨 뒤 완료 표에 보존 기준 커밋과 요약을 남기고 폴더를 삭제함
+- 상태는 폴더를 옮겨 바꾸지 않고 이 표와 `PLAN.md` 머리말에서 바꿈. 모든 단계가 병합된 계획은 [`docs/policy/README.md`](../policy/README.md)의 "계획 마감 기준"과 `plan-close` 스킬 절차로 상시 문서에 이관한 뒤 완료 표에 보존 기준 커밋과 요약을 남기고 폴더를 삭제함
 - 단계는 `PLAN.md`의 단계 번호(예: `2-1`)로 부르고, 브리지 브리프 본문에 `Plan: <이름> <단계 번호>` 줄을 적어 잇는다
 - 고치는 파일이 계획의 [적용 범위](#적용-범위)에 걸리면 해당 `PLAN.md`의 규칙 절을 먼저 읽고, 브리프에는 `Plan:` 줄과 함께 규칙 절을 먼저 읽으라고 적음
-- 규칙이 둘 이상의 계획에 쓰이면 `AGENTS.md`나 `REVIEW.md`의 전역 규칙으로 올리고 계획서에는 올렸다는 포인터만 남김
+- 규칙이 둘 이상의 계획에 쓰이면 `AGENTS.md`나 `REVIEW.md`의 전역 규칙으로 올리고 계획서에는 올렸다는 참조만 남김
 - 정기 리뷰 기록은 계획 하나에 속하지 않으므로 `docs/plans/REVIEW_LOG.md`에 둠
 - 계획서는 메타 문서이므로 워커가 고치지 않고(브리지 `forbiddenFiles`가 `docs/plans/**`를 막음) 검토 담당이 편집함. 한글을 제외한 ASCII 밖 문자를 쓰지 않고 커밋은 사용자의 "커밋" 지시 뒤에만 함
 
@@ -29,20 +29,22 @@
 | `deciding` | 사용자 결정이나 시안 확인이 남음 |
 | `ready` | 결정이 끝나 브리프로 만들 수 있음 |
 | `running` | 단계 일부가 큐나 작업 중 |
-| `hold` | 선행 조건 때문에 대기. 막힌 이유 칸에 적음 |
-| `done` | 모든 단계 병합 완료 및 정책 졸업 후 폴더 삭제(완료 표에 보존 기준 커밋 기록) |
+| `hold` | 선행 조건 때문에 대기. 대기 사유 칸에 적음 |
+| `done` | 모든 단계 병합 완료 및 상시 문서 이관 후 폴더 삭제(완료 표에 보존 기준 커밋 기록) |
 
 ## 처리 순서
 
-위에서 아래로 처리하되 `hold`는 막힌 이유가 풀릴 때까지 건너뜀. 순서를 바꿀 때는 표의 줄을 옮김. 작업 경로는 [적용 범위](#적용-범위) 절에서 확인함.
+위에서 아래로 처리하되 `hold`는 대기 사유가 풀릴 때까지 건너뜀. 순서를 바꿀 때는 표의 줄을 옮김. 작업 경로는 [적용 범위](#적용-범위) 절에서 확인함.
 
-| 순서 | 계획 | 상태 | 선행 계획 | 막힌 이유 | 모델 등급 | 다음 한 걸음 |
-|---|---|---|---|---|---|---|
-| 1 | [policy-and-lifecycle](policy-and-lifecycle/PLAN.md) | `ready` | codebase-cleanup | - | 구현 Sonnet, 1-1/1-2 전수 조사 및 정책 작성 Opus/Neon high | `0-1` |
-| 2 | [metadata-validation](metadata-validation/PLAN.md) | `hold` | policy-and-lifecycle | `policy-and-lifecycle` 마감 대기 | Sonnet | 마감 뒤 기준선 재확인 및 문서 불일치 정정(`0-1`) |
-| 3 | [module-health-and-extensibility](module-health-and-extensibility/PLAN.md) | `hold` | codebase-cleanup, policy-and-lifecycle | `codebase-cleanup` 마감 및 `policy-and-lifecycle` 완료 뒤 착수(2026-12-15 순서 조정) | 구현 Sonnet, 1-1/2-1 설계 Opus | `policy-and-lifecycle` 완료 대기 후 `0-1` |
-| 4 | [encode-history](encode-history/PLAN.md) | `hold` | codebase-cleanup, module-health-and-extensibility | `module-health-and-extensibility` 완료 뒤 1단계, 2단계 착수(2026-12-14 순서 조정). 2단계: E2, E3 시안 확정, 2-0 조사는 선행 계획 병합 뒤 | 구현 Sonnet, 2-0 조사 Opus | 0단계 병합, `1-2` 시안 확정. 선행 계획 완료 대기 |
-| 5 | [encode-eta-accuracy](encode-eta-accuracy/PLAN.md) | `hold` | - | 다른 PC나 구성의 배치 기록 2배치 이상이 모여 4.4절 판정을 통과해야 화면 연결(5-1) 착수. 우선순위 낮음(사용자 2026-12-12) | 구현 Sonnet, 4-2와 4-3 판정 Opus | 3-3 병합. 순서 재배치(6-1)는 승인받으면 바로 착수 가능, 나머지는 다른 PC 기록이 모일 때까지 대기 |
+| 계획 | 상태 | 선행 계획 | 대기 사유 |
+|---|---|---|---|
+| [policy-and-lifecycle](policy-and-lifecycle/PLAN.md) | `ready` | codebase-cleanup | - |
+| [metadata-validation](metadata-validation/PLAN.md) | `hold` | policy-and-lifecycle | 선행 계획 마감 대기 |
+| [module-health-and-extensibility](module-health-and-extensibility/PLAN.md) | `hold` | codebase-cleanup, policy-and-lifecycle | 선행 계획 완료 대기 |
+| [encode-history](encode-history/PLAN.md) | `hold` | codebase-cleanup, module-health-and-extensibility | 선행 계획 완료 대기. 2단계는 E2, E3 시안 확정도 필요 |
+| [encode-eta-accuracy](encode-eta-accuracy/PLAN.md) | `hold` | - | 화면 연결은 다른 PC나 구성의 기록 2배치 이상과 4.4절 판정 통과 대기 |
+
+다음 작업은 각 계획의 `한눈에 보기`, 필요한 모델은 단계표에서 확인함.
 
 ## 적용 범위
 
@@ -50,15 +52,13 @@
 
 ## 완료
 
-| 계획 | 완료일 | 보존 기준 커밋 | 졸업 요약 |
+| 계획 | 완료일 | 보존 기준 커밋 | 마감 요약 |
 |---|---|---|---|
-| codebase-cleanup | 2026-12-15 | `1b013e2` | 900줄+ 허브 분리, 표 계층 재편(`EVAL_DEPENDENCIES.md` `encode-history` 이관), 크기/복잡도 게이트, 핫패스 무할당/실측 기각 근거 졸업 |
-| direct-encoding | 2026-12-12 | `1b013e2` | 직접 인코딩, 사후 게이트, 재인코딩 태그, 진행 창 규칙과 `QA_CHECKLIST.md` 상시 항목을 `docs/policy/` 및 상시 문서로 졸업 |
-| video-engineering-policy | 2026-12-12 | `1b013e2` | 인코더/화질/보정 기준선, BD-Rate 판정 규칙 및 기각 대안을 `docs/policy/calibration.md`로 졸업 |
+| codebase-cleanup | 2026-12-15 | `1b013e2` | 900줄+ 허브 분리, 표 계층 재편(`EVAL_DEPENDENCIES.md` `encode-history` 이관), 크기/복잡도 검사, 핫패스 무할당/실측 기각 근거 이관 |
+| direct-encoding | 2026-12-12 | `1b013e2` | 직접 인코딩, 사후 검증, 재인코딩 태그, 진행 창 규칙과 `QA_CHECKLIST.md` 상시 항목을 `docs/policy/` 및 상시 문서로 이관 |
+| video-engineering-policy | 2026-12-12 | `1b013e2` | 인코더/화질/보정 기준선, BD-Rate 판정 규칙 및 기각 대안을 `docs/policy/calibration.md`로 이관 |
 
 ## 열 설명
 
 - 선행 계획: 먼저 끝나거나 순서 기준이 되는 계획의 폴더 이름. 없으면 `-`
-- 막힌 이유: 없으면 `-`. 있으면 풀리는 조건을 적음
-- 모델 등급: 구현은 Sonnet, 해석과 설계 조사가 큰 단계는 Opus. Opus가 필요해지거나 불필요해지면 사용자에게 먼저 알림
-- 다음 한 걸음: 시작하면 바로 할 일을 한 줄로
+- 대기 사유: 없으면 `-`. 있으면 풀리는 조건을 적음

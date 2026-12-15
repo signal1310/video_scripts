@@ -1,4 +1,4 @@
-"""사후 게이트 판정 모듈: 출력 무결성, 처리 표식, 절약 목적 크기 기준을 순수 함수로 판정
+"""사후 검증 판정 모듈: 출력 무결성, 처리 표식, 절약 목적 크기 기준을 순수 함수로 판정
 
 - 프로세스 실행과 파일 배치는 서비스 계층이 담당하고, 여기서는 probe 결과 요약과 판정 규칙만 다룸
 - 판정 순서는 무결성, 처리 표식, 크기 순서. 표식 누락 결과를 배치하면 재처리 방지가 깨지므로 크기보다 먼저 검사
@@ -42,7 +42,7 @@ DONE_SURGE_BADGE: str = "⚠ 완료"
 
 
 class GateVerdict(Enum):
-    """사후 게이트 판정 결과"""
+    """사후 검증 판정 결과"""
 
     PASS = "pass"
     FAIL_INTEGRITY = "fail_integrity"
@@ -53,7 +53,7 @@ class GateVerdict(Enum):
 
 @dataclass(frozen=True, slots=True)
 class OutputSummary:
-    """출력 파일 probe에서 게이트에 필요한 값만 뽑은 요약"""
+    """출력 파일 probe에서 사후 검증에 필요한 값만 뽑은 요약"""
 
     stream_count: int
     duration_sec: float

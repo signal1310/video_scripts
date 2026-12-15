@@ -36,16 +36,16 @@ from scripts.verify_module_size import find_fragment_warnings, load_exceptions
 _INDEX_TEXT = """\
 ## 처리 순서
 
-| 순서 | 계획 | 상태 | 선행 계획 | 막힌 이유 | 모델 등급 | 다음 한 걸음 |
-|---|---|---|---|---|---|---|
-| 1 | [alpha](alpha/PLAN.md) | `running` | - | - | - | a |
-| 2 | [beta](beta/PLAN.md) | `idea` | - | - | - | b |
+| 계획 | 상태 | 선행 계획 | 대기 사유 |
+|---|---|---|---|
+| [alpha](alpha/PLAN.md) | `running` | - | - |
+| [beta](beta/PLAN.md) | `idea` | - | - |
 """
 
 _COMPLETED_TABLE = """\
 ## 완료
 
-| 계획 | 완료일 | 보존 기준 커밋 | 졸업 요약 |
+| 계획 | 완료일 | 보존 기준 커밋 | 마감 요약 |
 |---|---|---|---|
 | codebase-cleanup | 2026-12-15 | `ac4450f` | 정리 완료 |
 | direct-encoding | 2026-12-12 | `4e5d221` | 정책 이관 |
@@ -122,7 +122,7 @@ class TestPlanScope(unittest.TestCase):
 
     def test_parse_plan_scopes_reports_malformed_or_duplicate_order_row(self) -> None:
         for original, replacement, error in (
-            ("| - | b |", "| b |", "열 수 불일치"),
+            ("| `idea` | - | - |", "| `idea` | - |", "열 수 불일치"),
             ("[beta](beta/PLAN.md)", "[beta](alpha/PLAN.md)", "계획 링크"),
             ("[beta](beta/PLAN.md)", "[alpha](alpha/PLAN.md)", "계획 중복"),
         ):

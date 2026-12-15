@@ -60,7 +60,7 @@ def _bisection_without_gate(
     *,
     max_probes: int = TUNE_MAX_PROBES,
 ) -> TuneResult:
-    """게이트 도입 전의 이진 탐색. 같은 곡선에서 고른 값이 그대로인지 대조하려고 테스트에 남김"""
+    """선행 시험 도입 전의 이진 탐색. 같은 곡선에서 고른 값이 그대로인지 대조하려고 테스트에 남김"""
     target = TuneTarget()
     low_bound, high_bound = (low, high) if high >= low else (high, low)
     granularity = quality_granularity(False)
@@ -133,7 +133,7 @@ class TestSearchQuality(unittest.TestCase):
         result = search_quality(_curve(100.0, 0.1), 22.0, 28.0)
         self.assertTrue(result.converged)
         self.assertEqual(result.best_quality, 28.0)
-        # - 게이트 프로브와 상한까지 두 번을 더 잼
+        # - 선행 시험와 상한까지 두 번을 더 잼
         self.assertEqual(len(result.probes), 3)
 
     def test_integer_scale_stops_at_whole_value(self) -> None:
@@ -212,7 +212,7 @@ class TestSearchQuality(unittest.TestCase):
             return QualityProbe(quality=quality, vmaf=99.0)
 
         search_quality(_measure, 22.0, 28.0, max_probes=2)
-        # - 게이트 프로브는 상한에 넣지 않으므로 상한 + 1회까지 잼
+        # - 선행 시험는 상한에 넣지 않으므로 상한 + 1회까지 잼
         self.assertEqual(len(calls), 2 + 1)
 
     def test_time_budget_stops_before_the_next_probe(self) -> None:
@@ -260,13 +260,13 @@ class TestSearchQuality(unittest.TestCase):
             return QualityProbe(quality=quality, vmaf=99.0, ssim=0.999, bitrate_kbps=1000.0)
 
         result = search_quality(_measure, 22.0, 28.0, max_elapsed_sec=120.0, clock=_clock)
-        # - 게이트 70초 뒤 남은 50초가 직전 프로브보다 짧아 두 번째 프로브를 시작하지 않음
+        # - 선행 시험 70초 뒤 남은 50초가 직전 프로브보다 짧아 두 번째 프로브를 시작하지 않음
         self.assertEqual([probe.quality for probe in result.probes], [22.4])
         self.assertTrue(result.converged)
         self.assertEqual(result.best_quality, 22.4)
 
     def test_time_budget_keeps_earlier_passing_probe(self) -> None:
-        """예산을 넘겨 멈출 때 게이트가 통과했으면 그 값을 유지하는지 확인"""
+        """예산을 넘겨 멈출 때 선행 시험이 통과했으면 그 값을 유지하는지 확인"""
         elapsed = {"now": 0.0}
         calls: list[float] = []
 
@@ -311,7 +311,7 @@ class TestSearchQuality(unittest.TestCase):
 
 
 class TestGateProbe(unittest.TestCase):
-    """게이트 프로브가 실패 전량을 1회로 줄이면서 통과한 값은 잃지 않는지 확인"""
+    """선행 시험가 실패 전량을 1회로 줄이면서 통과한 값은 잃지 않는지 확인"""
 
     def test_gate_is_the_lowest_all_fail_candidate(self) -> None:
         """모든 프로브가 실패할 때 상한 안의 탐색이 닿는 가장 낮은 후보인지 확인"""
@@ -341,7 +341,7 @@ class TestGateProbe(unittest.TestCase):
         self.assertEqual(result.best_quality, 22.0)
 
     def test_gate_value_is_reused_instead_of_remeasured(self) -> None:
-        """게이트가 통과하고 탐색이 같은 후보에 닿으면 그 결과를 그대로 쓰는지 확인"""
+        """선행 시험이 통과하고 탐색이 같은 후보에 닿으면 그 결과를 그대로 쓰는지 확인"""
         calls: list[float] = []
 
         def _measure(quality: float) -> QualityProbe:
@@ -355,7 +355,7 @@ class TestGateProbe(unittest.TestCase):
         self.assertEqual(result.best_quality, 22.4)
 
     def test_chosen_value_matches_bisection_without_gate(self) -> None:
-        """게이트를 붙여도 통과 구간마다 고른 값이 게이트 이전 탐색과 같은지 확인"""
+        """선행 시험을 붙여도 통과 구간마다 고른 값이 선행 시험 이전 탐색과 같은지 확인"""
         step = 0.1
         passing = [22.0 + step * index for index in range(round(6.0 / step) + 1)]
         for quality in passing:

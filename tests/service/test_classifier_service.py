@@ -602,7 +602,7 @@ class TestClassifierServiceEncodedEvidence(unittest.TestCase):
         self.assertEqual(jobs[0].crop_filter, "crop=1280:720:0:180")
 
     def test_manual_active_frame_judges_as_manual_encode_with_transform_gate(self) -> None:
-        """저장된 사용자 지정 활성 화면이 판정에 전달되어 품질 인코딩과 변환 우선 게이트로 이어지는지 검증"""
+        """저장된 사용자 지정 활성 화면이 판정에 전달되어 품질 인코딩과 변환 우선 사후 검증으로 이어지는지 검증"""
         clip = os.path.join(self.root, "manual_gate.mp4")
         with open(clip, "wb") as handle:
             handle.write(b"v" * 2048)

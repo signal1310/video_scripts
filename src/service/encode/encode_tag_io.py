@@ -1,7 +1,7 @@
-"""인코딩 서비스의 원본 태그 읽기, MP4/MOV Xtra 쓰기, 게이트용 출력 태그 조회 모듈
+"""인코딩 서비스의 원본 태그 읽기, MP4/MOV Xtra 쓰기, 사후 검증용 출력 태그 조회 모듈
 
 - 원본 MP4/MOV는 Xtra의 WM/Category와 나머지 항목을 읽고, MKV는 KEYWORDS, WMV/ASF는 WM/Category와 별점을 읽음
-- FFmpeg 완료 뒤 MP4/MOV .part에 Xtra를 합쳐 쓰고, moov가 파일 끝이 아니면 쓰지 않고 게이트 태그 확인을 면제
+- FFmpeg 완료 뒤 MP4/MOV .part에 Xtra를 합쳐 쓰고, moov가 파일 끝이 아니면 쓰지 않고 사후 검증 태그 확인을 면제
 """
 
 import dataclasses
@@ -83,7 +83,7 @@ def read_source_tag_inputs(
 
 
 def write_result_tags(plan: EncodePlan, *, source_rating: int | None = None) -> tuple[bool, str]:
-    """FFmpeg가 끝난 MP4/MOV .part에 Xtra를 씀. 미적용이면 (True, 사유)를 돌려 게이트를 면제"""
+    """FFmpeg가 끝난 MP4/MOV .part에 Xtra를 씀. 미적용이면 (True, 사유)를 돌려 사후 검증을 면제"""
     if plan.container not in (CONTAINER_MP4, CONTAINER_MOV):
         return False, ""
     source_ext = os.path.splitext(plan.source_path)[1].lstrip(".").lower()
@@ -108,7 +108,7 @@ def write_result_tags(plan: EncodePlan, *, source_rating: int | None = None) -> 
 
 
 def merge_mp4_output_tags(part_path: str, container: str, summary: OutputSummary) -> OutputSummary:
-    """MP4/MOV 출력의 Xtra 키워드와 상세 값을 읽어 게이트 요약에 반영"""
+    """MP4/MOV 출력의 Xtra 키워드와 상세 값을 읽어 사후 검증 요약에 반영"""
     if container not in (CONTAINER_MP4, CONTAINER_MOV):
         return summary
     keywords: list[str] = []

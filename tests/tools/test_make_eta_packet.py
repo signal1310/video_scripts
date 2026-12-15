@@ -1,7 +1,7 @@
 """추적 로그를 재생 패킷으로 바꾸는 스크립트 검증: 구간, 항목 id, 화면 값, 토큰 비노출
 
 - 보존 로그 줄은 실제 포맷터(`format_trace_parts`)로 고정 등록부를 써서 만듬
-- 만든 패킷을 `normalise_packet`과 `replay_batch`에 그대로 넣어 하네스 호환을 확인
+- 만든 패킷을 `normalise_packet`과 `replay_batch`에 그대로 넣어 시험 도구 호환을 확인
 """
 
 import json
@@ -161,7 +161,7 @@ class ConvertTests(unittest.TestCase):
 
 
 class HarnessTests(unittest.TestCase):
-    """만든 패킷을 실제 하네스가 받아들이는지와 배속 기본값"""
+    """만든 패킷을 실제 시험 도구가 받아들이는지와 배속 기본값"""
 
     def _write_packet(self) -> tuple[str, list[dict[str, Any]]]:
         batches, _skipped = convert_lines(_lines())

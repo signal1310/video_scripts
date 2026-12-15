@@ -61,7 +61,7 @@ class ResultFeed:
         )
 
     def _record_discard(self, row: ItemRow) -> None:
-        """폐기 항목의 예상 크기(계획의 예상 절약)와 측정 크기(샘플 예측, 조기 중단 추정, 게이트 측정)를 진행 창에 넘김"""
+        """폐기 항목의 예상 크기(계획의 예상 절약)와 측정 크기(샘플 예측, 조기 중단 추정, 사후 검증 측정)를 진행 창에 넘김"""
         job = job_from_json(row.plan_json)
         estimate = row.early_stop_estimate_bytes
         sample = row.sample_predicted_bytes

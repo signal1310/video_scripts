@@ -33,7 +33,7 @@ description: >-
 - `core`, `service`, `gui`, `tests`, `docs` 순으로 단계 분할
 - `data/config.json`, `QHeaderView.restoreState()`처럼 디스크에 남은 과거 상태가 새 정책을 덮어쓰지 않는지 복원 경계 점검
 - 단계마다 대상 `unittest -b`로 회귀 확인
-- 분리, 축소 후 `python scripts/verify_module_size.py`로 상한과 경고를 확인. 화이트리스트 등록과 기록 줄 수 갱신은 `AGENTS.md` 0.2절 운영 모드(`REVIEW.md` 7.6절 게이트 3)를 따름
+- 분리, 축소 후 `python scripts/verify_module_size.py`로 상한과 경고를 확인. 화이트리스트 등록과 기록 줄 수 갱신은 `AGENTS.md` 0.2절 운영 모드(`REVIEW.md` 7.6절 확인 항목 3)를 따름
 
 ## 마무리
 

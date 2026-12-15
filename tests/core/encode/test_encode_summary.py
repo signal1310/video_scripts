@@ -284,7 +284,7 @@ class DesignationCountTests(unittest.TestCase):
         self.assertEqual(counts.already_designated, 1)
 
     def test_transform_count_follows_the_gate_purpose(self) -> None:
-        """게이트 목적이 변환 우선인 키프레임 교정과 호환 인코딩도 직접 지정으로 셈(단일 기준)"""
+        """검증 목적이 변환 우선인 키프레임 교정과 호환 인코딩도 직접 지정으로 셈(단일 기준)"""
         keyframe = make_eval(
             video=make_video(filename="k.mp4"),
             smart_action=SmartAction.ENCODE_OPT_KF,
@@ -346,7 +346,7 @@ class DesignationCountTests(unittest.TestCase):
         self.assertEqual(designation_transform_chip(designated), "변환 우선 1개")
 
     def test_surge_percent_comes_from_the_gate_ratio(self) -> None:
-        """변환 우선 칩의 상한 퍼센트를 게이트 상수에서 만드는지 검증"""
+        """변환 우선 칩의 상한 퍼센트를 사후 검증 상수에서 만드는지 검증"""
         from src.core.encode.encode_gate import TRANSFORM_SIZE_SURGE_RATIO
 
         counts = designation_counts(
@@ -358,7 +358,7 @@ class DesignationCountTests(unittest.TestCase):
         self.assertEqual(designation_transform_chip(counts), "변환 우선 1개")
 
     def test_breakdown_names_each_transform_purpose(self) -> None:
-        """변환 우선 내역이 게이트 목적별 이름과 개수로 나뉘는지 검증"""
+        """변환 우선 내역이 검증 목적별 이름과 개수로 나뉘는지 검증"""
         designated = make_eval(
             video=make_video(filename="d.mp4"),
             smart_action=SmartAction.ENCODE_MANUAL,

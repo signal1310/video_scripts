@@ -328,7 +328,7 @@ if __name__ == "__main__":
 
 
 class TestVideoDurationSec(unittest.TestCase):
-    """원본 분석과 결과 게이트가 공유하는 영상 길이 함수의 우선순위와 태그 파싱을 검증"""
+    """원본 분석과 사후 검증이 공유하는 영상 길이 함수의 우선순위와 태그 파싱을 검증"""
 
     def test_parse_duration_tag_accepts_mkv_format_and_rejects_others(self) -> None:
         """HH:MM:SS.nnnnnnnnn 형식만 초로 바꾸고, 형식이 다르거나 0 이하이면 None을 반환함을 검증"""

@@ -103,7 +103,7 @@ def main_encode_early_stop(hit: EarlyStopHit, margin: float) -> DecisionRecord:
 
 
 def gate_result(verdict: GateVerdict) -> str:
-    """사후 게이트 판정을 결정 기록 결과 코드로 바꿈"""
+    """사후 검증 판정을 결정 기록 결과 코드로 바꿈"""
     if verdict in (GateVerdict.PASS, GateVerdict.PASS_SURGE):
         return RESULT_OK
     if verdict is GateVerdict.DISCARD_LARGER:

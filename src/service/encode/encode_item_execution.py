@@ -103,7 +103,7 @@ DISK_SPACE_RATIO: float = 1.1
 
 
 class GatePlacementPort(Protocol):
-    """사후 게이트와 결과 배치 단계의 좁은 인터페이스"""
+    """사후 검증과 결과 배치 단계의 좁은 인터페이스"""
 
     def gate_and_place(
         self,
@@ -116,7 +116,7 @@ class GatePlacementPort(Protocol):
         decisions: list[DecisionRecord],
         trace_log: ItemTrace,
     ) -> ItemOutcome:
-        """게이트를 통과하면 배치한 결과 상태를 돌려줌"""
+        """사후 검증을 통과하면 배치한 결과 상태를 돌려줌"""
         ...
 
 
@@ -440,7 +440,7 @@ class ItemExecutor:
         first = self._run_ffmpeg(batch_id, job, plan, sink_override=sink_override)
         early = self._take_early_stop(job.source_path)
         if early is not None:
-            # - 중단 요청이 수락됐어도 종료 코드 0이면 결과가 완성된 것이므로 일반 사후 게이트로 보냄
+            # - 중단 요청이 수락됐어도 종료 코드 0이면 결과가 완성된 것이므로 일반 사후 검증으로 보냄
             if first.returncode == 0:
                 decisions.append(decision(DECISION_MAIN_ENCODE, RESULT_OK))
                 return EncodeAttempt()
@@ -471,7 +471,7 @@ class ItemExecutor:
         )
         early = self._take_early_stop(job.source_path)
         if early is not None:
-            # - CPU 재시도도 첫 시도와 같은 규칙으로: 종료 코드 0이면 결과가 완성된 것이므로 일반 사후 게이트로 보냄
+            # - CPU 재시도도 첫 시도와 같은 규칙으로: 종료 코드 0이면 결과가 완성된 것이므로 일반 사후 검증으로 보냄
             if retry.returncode == 0:
                 decisions.append(decision(DECISION_MAIN_ENCODE, RESULT_OK))
                 return EncodeAttempt(decode_retry=True)

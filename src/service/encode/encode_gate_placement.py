@@ -1,7 +1,7 @@
-"""사후 게이트와 결과 배치: 태그 기록, 결과 검사, 비파괴 배치, 교체 대기 처리
+"""사후 검증과 결과 배치: 태그 기록, 결과 검사, 비파괴 배치, 교체 대기 처리
 
 - 결과 이력 연결과 배치/교체 대기 동작을 이 클래스가 맡고, 파일 배치는 place_result 경계를 씀
-- 게이트 판정 값과 파티션은 core의 encode_gate가 만들고, 이 클래스는 실행 순서와 기록만 담당
+- 검증 판정 값과 파티션은 core의 encode_gate가 만들고, 이 클래스는 실행 순서와 기록만 담당
 - 항목 추적 단계는 항목 실행기가 넘긴 ItemTrace에 남겨 추적 상태 소유를 한 곳에 둠
 """
 
@@ -57,7 +57,7 @@ def _expected_stream_count(plan: EncodePlan) -> int:
 
 @dataclass(frozen=True, slots=True)
 class GatePlacementDeps:
-    """사후 게이트와 배치에 필요한 실행기 의존성. 실행기 사적 속성 대신 명시적 콜백으로 받음"""
+    """사후 검증과 배치에 필요한 실행기 의존성. 실행기 사적 속성 대신 명시적 콜백으로 받음"""
 
     history: EncodeHistory
     settings: EncodeSettings
@@ -72,9 +72,9 @@ class GatePlacementDeps:
 
 
 class GatePlacement:
-    """사후 게이트 판정, 결과 배치와 교체 대기 재시도를 실행
+    """사후 검증 판정, 결과 배치와 교체 대기 재시도를 실행
 
-    - 게이트를 통과하면 place_result로 배치하고, 배치가 실패하면 교체 대기로 남김
+    - 사후 검증을 통과하면 place_result로 배치하고, 배치가 실패하면 교체 대기로 남김
     - 결과 이력 연결을 닫는 것은 이 실행기가 연 경우에만 호출자가 맡김
     """
 
@@ -96,7 +96,7 @@ class GatePlacement:
         decisions: list[DecisionRecord],
         trace_log: ItemTrace,
     ) -> ItemOutcome:
-        """사후 게이트를 통과하면 배치하고, 아니면 결과를 지우고 판정에 맞는 상태를 돌려줌"""
+        """사후 검증을 통과하면 배치하고, 아니면 결과를 지우고 판정에 맞는 상태를 돌려줌"""
         deps = self._deps
         part = plan.part_path
         try:
@@ -179,7 +179,7 @@ class GatePlacement:
     def _transform_surge_reason(self, job: EncodeJob, output_bytes: int) -> str | None:
         """변환 우선 결과가 원본보다 커졌지만 급증 상한 안이면 그 폭을 사유로 남김
 
-        - 변환 우선 목적만 해당. 절약 목적은 사전 예측과 사후 게이트가 커진 결과를 이미 막고,
+        - 변환 우선 목적만 해당. 절약 목적은 사전 예측과 사후 검증이 커진 결과를 이미 막고,
           키프레임 교정과 호환 인코딩은 증가를 원래 수용하며 사유가 따로 있음
         - 원본보다 크지 않으면 None
         """

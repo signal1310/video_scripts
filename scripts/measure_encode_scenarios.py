@@ -2,7 +2,7 @@
 
 - 합성 입력은 FFmpeg lavfi와 작은 생성 파일로 만들고, 작업 폴더 안에서만 읽고 씀
 - 실행은 실제 `EncodeRunner`(보관 정책 기본값)를 사용하고, 실패 주입에만 인자 재작성 공장을 씀
-- 검사 항목: 트랙 보존과 사유 기록, 처리 표식 읽기, 일시중지와 재개, 즉시 중지, 실패와 게이트 미통과 시 원본 무변경, 미리 보기 중 교체 대기와 재시도
+- 검사 항목: 트랙 보존과 사유 기록, 처리 표식 읽기, 일시중지와 재개, 즉시 중지, 실패와 사후 검증 미통과 시 원본 무변경, 미리 보기 중 교체 대기와 재시도
 - 실행 예: python -I -X utf8 scripts/measure_encode_scenarios.py all --work <작업 폴더>
 """
 
@@ -599,7 +599,7 @@ def scenario_pause_stop(base: Path, src: Path, report: dict[str, Any]) -> None:
 
 
 def scenario_failures(base: Path, src: Path, report: dict[str, Any]) -> None:
-    """실패와 게이트 미통과: 결과 상태와 원본 무변경(sha256 비교)"""
+    """실패와 사후 검증 미통과: 결과 상태와 원본 무변경(sha256 비교)"""
     rows: list[dict[str, Any]] = []
 
     def strip_tag(args: Sequence[str], _on_line: Callable[[str], None]) -> EncodeProcess:

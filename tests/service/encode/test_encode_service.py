@@ -1,4 +1,4 @@
-"""인코딩 실행 서비스 검증: FFmpeg와 ffprobe를 가짜로 바꿔 배치, 사후 게이트, 교체 대기, 취소, 일시중지를 확인
+"""인코딩 실행 서비스 검증: FFmpeg와 ffprobe를 가짜로 바꿔 배치, 사후 검증, 교체 대기, 취소, 일시중지를 확인
 
 - 원본과 결과 파일, 보관 폴더와 기록은 실제 임시 폴더와 SQLite에서 확인
 - 실제 FFmpeg는 실행하지 않음(단위 테스트는 합성 입력만 사용)
@@ -221,7 +221,7 @@ class _FakeEncoder:
         return [call for call in self.calls if not os.path.basename(call[-1]).startswith("seg_")]
 
     def block_for(self, args: Sequence[str]) -> threading.Event | None:
-        """임시 파일 이름에 맞는 게이트를 돌려주고, 없으면 공용 차단 이벤트를 돌려줌"""
+        """임시 파일 이름에 맞는 차단 이벤트를 돌려주고, 없으면 공용 차단 이벤트를 돌려줌"""
         return self._gates.get(os.path.basename(args[-1]), self._block)
 
     @property
@@ -496,7 +496,7 @@ class TestPlacementPolicies(_ServiceCase):
         self.assertEqual(os.path.getsize(path), SOURCE_BYTES)
 
     def test_overwrite_replaces_existing_result_after_the_gate_passes(self) -> None:
-        """별도 폴더 + 덮어쓰기는 사후 게이트를 통과한 결과로 기존 결과 파일을 교체함"""
+        """별도 폴더 + 덮어쓰기는 사후 검증을 통과한 결과로 기존 결과 파일을 교체함"""
         path = self._source()
         os.makedirs(os.path.join(self.root, "_인코딩결과"))
         existing = os.path.join(self.root, "_인코딩결과", "clip.mp4")
@@ -513,7 +513,7 @@ class TestPlacementPolicies(_ServiceCase):
         self.assertEqual(item.output_path, existing)
 
     def test_overwrite_keeps_existing_result_when_the_gate_discards(self) -> None:
-        """사후 게이트가 결과를 폐기하면 기존 결과 파일과 원본을 그대로 둠"""
+        """사후 검증이 결과를 폐기하면 기존 결과 파일과 원본을 그대로 둠"""
         path = self._source()
         os.makedirs(os.path.join(self.root, "_인코딩결과"))
         existing = os.path.join(self.root, "_인코딩결과", "clip.mp4")
@@ -662,7 +662,7 @@ class TestPlacementPolicies(_ServiceCase):
 
 
 class TestPostGate(_ServiceCase):
-    """사후 게이트 실패는 원본을 건드리지 않고 임시 파일을 지움"""
+    """사후 검증 실패는 원본을 건드리지 않고 임시 파일을 지움"""
 
     def test_larger_result_is_discarded_and_original_kept(self) -> None:
         path = self._source()
@@ -1510,7 +1510,7 @@ class TestNoOverwriteAndClaims(_ServiceCase):
         settings = self._settings()
         first_batch = create_batch(self.history, settings, self.root, [self._job(path)])
         runner = self._runner(settings)
-        # - 인코딩과 사후 게이트는 통과하고 결과를 최종 경로로 옮기는 단계만 실패하게 함
+        # - 인코딩과 사후 검증은 통과하고 결과를 최종 경로로 옮기는 단계만 실패하게 함
         with mock.patch(
             "src.service.encode.encode_gate_placement.place_result",
             side_effect=OSError("배치 실패"),
@@ -2762,7 +2762,7 @@ class TestEarlyStop(_ServiceCase):
         self.assertIsNone(item.early_stop_progress)
 
     def test_accepted_request_with_zero_exit_goes_through_normal_gate(self) -> None:
-        """중단 요청이 수락됐어도 프로세스가 종료 코드 0으로 끝나면 조기 중단 폐기가 아니라 일반 사후 게이트로 보냄"""
+        """중단 요청이 수락됐어도 프로세스가 종료 코드 0으로 끝나면 조기 중단 폐기가 아니라 일반 사후 검증으로 보냄"""
         clock_box = [CLOCK_START_SEC]
         encoder = _ProgressEncoder(factors={"a.mp4": 1.5}, clock_box=clock_box, exit_zero_on_cancel=True)
         settings = self._settings()
@@ -2776,7 +2776,7 @@ class TestEarlyStop(_ServiceCase):
         self.assertTrue(os.path.exists(item.output_path or ""))
 
     def test_out_time_unavailable_is_never_stopped_early_and_gate_discards_larger_result(self) -> None:
-        """out_time이 N/A인 항목은 조기 중단하지 않고 끝까지 인코딩한 뒤, 결과가 원본보다 크면 일반 게이트에서 폐기"""
+        """out_time이 N/A인 항목은 조기 중단하지 않고 끝까지 인코딩한 뒤, 결과가 원본보다 크면 일반 사후 검증에서 폐기"""
         clock_box = [CLOCK_START_SEC]
         encoder = _ProgressEncoder(
             factors={"a.mp4": 1.5},
@@ -3052,7 +3052,7 @@ class TestCpuDecodeRetry(_ServiceCase):
         self.assertNotEqual(retried.reason, EARLY_STOP_REASON)
 
     def test_cpu_retry_request_with_zero_exit_goes_through_normal_gate(self) -> None:
-        """CPU 재시도가 중단 요청을 받았어도 종료 코드 0이면 폐기가 아니라 일반 사후 게이트로 보냄"""
+        """CPU 재시도가 중단 요청을 받았어도 종료 코드 0이면 폐기가 아니라 일반 사후 검증으로 보냄"""
         clock_box = [CLOCK_START_SEC]
         encoder = _HwFailThenProgressEncoder(
             factors={"a.mp4": 1.5}, clock_box=clock_box, exit_zero_on_cancel=True

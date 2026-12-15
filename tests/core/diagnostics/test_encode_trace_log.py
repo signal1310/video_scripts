@@ -661,7 +661,7 @@ class ProducerEndToEndTests(unittest.TestCase):
 
 
 class ReplayFieldEndToEndTests(unittest.TestCase):
-    """재생 하네스가 쓰는 필드가 보존 로그에만 수치로 남는지 검증"""
+    """재생 시험 도구가 쓰는 필드가 보존 로그에만 수치로 남는지 검증"""
 
     def tearDown(self) -> None:
         for handler in list(LOGGER.handlers):

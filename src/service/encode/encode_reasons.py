@@ -56,7 +56,7 @@ DISCARDED_BY_USER: str = "임시 결과 파일을 삭제하고 원본을 그대�
 def join_reasons(*reasons: str) -> str:
     """결과 사유 줄에 남길 문구를 빈 값 없이 이어 붙임
 
-    - 화질 시험, 사전 예측, 사후 게이트, 배치가 만든 사유를 한 줄로 합침
+    - 화질 시험, 사전 예측, 사후 검증, 배치가 만든 사유를 한 줄로 합침
     """
     return " / ".join(reason for reason in reasons if reason)
 
@@ -128,7 +128,7 @@ def replace_pending_after_retry(previous_reason: str, error: Exception) -> str:
 
 
 def gate_failure(verdict: GateVerdict) -> tuple[EncodeState, str]:
-    """사후 게이트 불통과 판정의 상태와 사유. PASS는 호출하지 않음"""
+    """사후 검증 불통과 판정의 상태와 사유. PASS는 호출하지 않음"""
     if verdict is GateVerdict.DISCARD_LARGER:
         return EncodeState.DISCARDED, LARGER_THAN_SOURCE
     if verdict is GateVerdict.FAIL_TAG:

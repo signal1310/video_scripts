@@ -692,7 +692,7 @@ if __name__ == "__main__":
 
 
 class TestPurposeByKeyframe(unittest.TestCase):
-    """계획 입력의 게이트 목적: 키프레임 간격이 초과된 영상은 판정 종류와 무관하게 KF 교정, 정상이면 판정 종류대로"""
+    """계획 입력의 검증 목적: 키프레임 간격이 초과된 영상은 판정 종류와 무관하게 KF 교정, 정상이면 판정 종류대로"""
 
     def _purpose(self, action: SmartAction, keyframe_exceeded: bool) -> GatePurpose:
         with tempfile.TemporaryDirectory() as tmp:

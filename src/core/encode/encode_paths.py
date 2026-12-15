@@ -166,7 +166,7 @@ def resolve_output_path(
       같은 이름 처리 선택을 그대로 적용
     - 덮어쓰기는 이번 배치 전부터 있던 파일만 교체한다. reserved(이번 배치가 이미 쓴 경로 키)에
       든 경로는 번호 규칙으로 물러나 같은 배치의 다른 항목 결과를 지우지 않음
-    - 덮어쓰기는 경로만 돌려주며, 실제 교체는 사후 게이트를 통과한 뒤 배치 단계가 함
+    - 덮어쓰기는 경로만 돌려주며, 실제 교체는 사후 검증을 통과한 뒤 배치 단계가 함
     """
     effective = name_conflict
     if result_policy != RESULT_POLICY_SEPARATE:

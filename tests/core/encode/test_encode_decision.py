@@ -94,7 +94,7 @@ class TestDecisionBuilders(unittest.TestCase):
         self.assertEqual(record.values, {"progress": 0.2, "estimate_bytes": 1500, "margin": 1.2})
 
     def test_gate_result_maps_pass_discard_and_fail(self) -> None:
-        """게이트 판정이 통과, 폐기, 실패 결과 코드로 바뀜"""
+        """검증 판정이 통과, 폐기, 실패 결과 코드로 바뀜"""
         self.assertEqual(gate_result(GateVerdict.PASS), RESULT_OK)
         self.assertEqual(gate_result(GateVerdict.PASS_SURGE), RESULT_OK)
         self.assertEqual(gate_result(GateVerdict.DISCARD_LARGER), RESULT_DISCARD)

@@ -1,4 +1,4 @@
-"""인코딩 태그 입출력(encode_tag_io)의 원본 읽기, Xtra 쓰기, moov 예외, 게이트 조회 단위 테스트"""
+"""인코딩 태그 입출력(encode_tag_io)의 원본 읽기, Xtra 쓰기, moov 예외, 사후 검증 조회 단위 테스트"""
 
 import os
 import struct
@@ -152,7 +152,7 @@ class TestEncodeTagIo(unittest.TestCase):
         self.assertIsNone(mkv_rating)
 
     def test_moov_not_at_end_exempts_gate_and_returns_reason(self) -> None:
-        """moov가 파일 끝이 아니면 쓰지 않고 게이트 면제와 사유를 돌려줌을 검증"""
+        """moov가 파일 끝이 아니면 쓰지 않고 사후 검증 면제와 사유를 돌려줌을 검증"""
         source = self._write_file("src.mp4", _mp4_bytes())
         part = self._write_file("faststart.mp4.part", _mp4_bytes(moov_first=True))
         with open(part, "rb") as handle:

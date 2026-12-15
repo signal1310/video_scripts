@@ -4,7 +4,7 @@
 - 상태와 진행 변화는 on_event 콜백으로 전달하고, 호출자가 화면 스레드로 옮김
 - FFmpeg 프로세스, ffprobe 실행, 분석 캐시 저장소는 주입 가능. 단위 테스트는 가짜 구현을 씀
 - 배치 루프와 중지/일시중지 상태는 encode_batch_control, 항목 실행은 encode_item_execution,
-  사후 게이트와 배치는 encode_gate_placement가 소유하고, 이 클래스는 협력자를 조립하고 공개 API를 노출
+  사후 검증과 배치는 encode_gate_placement가 소유하고, 이 클래스는 협력자를 조립하고 공개 API를 노출
 """
 
 import logging

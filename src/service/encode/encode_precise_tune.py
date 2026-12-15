@@ -86,7 +86,7 @@ def replace_downscale_with_original(
 ) -> tuple[EncodeJob, EncodePlan]:
     """원본 해상도 옵션이 이겼을 때 작업과 계획을 원본 규격으로 바꿔 돌려줌
 
-    - 사전 예측과 사후 게이트가 쓰는 목표 비트레이트도 원본 해상도 기준 값으로 함께 바꿈
+    - 사전 예측과 사후 검증이 쓰는 목표 비트레이트도 원본 해상도 기준 값으로 함께 바꿈
     - 확정 결과를 작업에 남겨 이어서 인코딩할 때 같은 비교를 반복하지 않음
     """
     original_target = job.original_target_kbps

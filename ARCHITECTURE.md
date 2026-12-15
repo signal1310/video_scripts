@@ -1,13 +1,13 @@
 # 프로젝트 구조 및 아키텍처 (`ARCHITECTURE.md`)
 
-`video_scripts`의 **계층 경계**, **패키지 지도**, **핵심 실행 흐름**, **데이터 저장소**, **검증 게이트** 기준 문서입니다. PyQt6 데스크톱 GUI(`src/gui/`)가 UI 무관 세션(`ClassifierSession`)과 서비스(`src/service/`), 순수 도메인(`src/core/`)을 단방향 호출하는 순수 3계층 구조이며, 개별 모듈 상세는 각 모듈 독스트링에 위임합니다.
+`video_scripts`의 **계층 경계**, **패키지 지도**, **핵심 실행 흐름**, **데이터 저장소**, **자동 검증** 기준 문서입니다. PyQt6 데스크톱 GUI(`src/gui/`)가 UI 무관 세션(`ClassifierSession`)과 서비스(`src/service/`), 순수 도메인(`src/core/`)을 단방향 호출하는 순수 3계층 구조이며, 개별 모듈 상세는 각 모듈 독스트링에 위임합니다.
 
 ---
 
 ## 1. 핵심 설계 원칙
 
 1. **순수 3계층 단방향 의존성 (`gui` -> `service` -> `core`)**
-   - `src/core/`: 도메인 모델, 설정, 프로빙 파싱, 판정 정책, 화질 분석, 인코딩 계획/게이트, 진단. 상위 계층과 PyQt6 임포트 금지.
+   - `src/core/`: 도메인 모델, 설정, 프로빙 파싱, 판정 정책, 화질 분석, 인코딩 계획/사후 검증, 진단. 상위 계층과 PyQt6 임포트 금지.
    - `src/service/`: 캐시, SQLite 저장소, `ClassifierSession`, 화질 분석/전후 비교/정밀 결정/인코딩 조율. `gui`와 PyQt6 임포트 금지.
    - `src/gui/`: PyQt6 UI, 표, 미리 보기/비교, 설정/도움말/인코딩 대화상자, 컨트롤러와 워커.
    - 임포트 방향과 PyQt6 비의존은 `tests/tools/test_architecture.py`가 자동 검증합니다.
@@ -18,7 +18,7 @@
    - `tests/`는 `src/` 패키지 구조를 따르며(`tests/tools/`는 구조/메타/위생 검증 전용), 공용 도우미는 `tests/` 직속에 둡니다.
 
 3. **4대 도메인 불변식과 병렬 중단**
-   - **비파괴 분석/인코딩**: 분석은 원본을 변경하지 않습니다. 인코딩은 `.part` 출력과 사후 게이트 통과 뒤에만 배치하고 기존 파일 덮어쓰기를 금지합니다(별도 폴더 저장에서 덮어쓰기를 명시 선택한 경우에만 게이트 통과 후 원자적 교체 허용, 보관 폴더 예외 없음). 배치 실패 시 원본과 결과를 모두 보존합니다.
+   - **비파괴 분석/인코딩**: 분석은 원본을 변경하지 않습니다. 인코딩은 `.part` 출력과 사후 검증 통과 뒤에만 배치하고 기존 파일 덮어쓰기를 금지합니다(별도 폴더 저장에서 덮어쓰기를 명시 선택한 경우에만 사후 검증 통과 후 원자적 교체 허용, 보관 폴더 예외 없음). 배치 실패 시 원본과 결과를 모두 보존합니다.
    - **재처리 방지**: 완료 결과는 `encode_output` 이력에 기록하고 설정에 따라 재인코딩 태그(키워드, 상세 값 `video_scripts_encode`)를 남깁니다. 태그, 상세 값, 이력 중 하나라도 일치하면 직접 지정 없이 재인코딩 대상에 넣지 않습니다.
    - **손상 데이터 보존**: 사용자 기록 저장소가 손상되면 `.corrupt-<나노초>`로 보존 후 새로 만듭니다(재생성 가능한 캐시 제외).
    - **건너뜀 사유와 중단 제어**: 지원 범위 밖이나 근거 부족 영상은 사유를 남기고 건너뜁니다. 워커는 Qt 객체에 접근하지 않으며 `threading.Event`로 `ffprobe`/`ffmpeg` 프로세스를 즉시 회수합니다.
@@ -97,7 +97,7 @@ flowchart TD
 | `core/` 직속 | 모델, 코어 설정 69개(`CORE_SETTING_COUNT`), 판정 어휘, 코덱 가중치, 해상도 규격/보간, 인코더 명세, 화질 기준값/샘플 구간, MP4 `Xtra`, 경로, 공유 핸들, 포맷/ETA/정렬/로깅/명령 기록 | `models.py`, `config.py`, `smart_action.py`, `resolution_tiers.py`, `encoder_specs.py`, `quality_target.py`, `probe_parser.py` | stdlib, 일부 `core/*` |
 | `core/analysis/` | 병렬 `ffprobe`/취소 회수, 파일 탐색/지문/볼륨/저장 장치, 화질 분석 규칙/9지점 휘도/평탄 여백/HDR 톤 매핑/다중 규격 `split` SSIM, 전후 비교 기하/명령 | `prober.py`, `file_manager.py`, `storage_probe.py`, `frame_analysis.py`, `frame_crop_region.py`, `frame_analysis_runner.py`, `frame_metric_stages.py`, `frame_compare.py` | `core/` 직속, `ffprobe`/`ffmpeg`, `PyAV`, WinAPI |
 | `core/evaluation/` | 정책 체인 판정, `B_opt` 화질 등급, 출력 해상도 후보 선택, 예상 용량, AST 예외 규칙, 품질값 정밀 결정 순수 탐색 | `evaluator.py`, `classification_policy.py`, `downscale_resolver.py`, `size_estimator.py`, `exception_rules.py`, `sample_tuner.py` | `core/` 직속 |
-| `core/encode/` | 스트림 배치, 인코딩 계획/FFmpeg 인자, 인코더 시험, 진행 파싱/조기 중단/ETA 예측, 사후 게이트/결정 기록/임시 파일 판정, 결과 지문, 프로세스/절전 제어 | `encode_plan.py`, `ffmpeg_command.py`, `encode_gate.py`, `encode_process.py`, `encode_paths.py`, `encode_fingerprint.py`, `power_state.py` | `core/` 직속, `ffmpeg`, `psutil`, WinAPI |
+| `core/encode/` | 스트림 배치, 인코딩 계획/FFmpeg 인자, 인코더 시험, 진행 파싱/조기 중단/ETA 예측, 사후 검증/결정 기록/임시 파일 판정, 결과 지문, 프로세스/절전 제어 | `encode_plan.py`, `ffmpeg_command.py`, `encode_gate.py`, `encode_process.py`, `encode_paths.py`, `encode_fingerprint.py`, `power_state.py` | `core/` 직속, `ffmpeg`, `psutil`, WinAPI |
 | `core/settings/` | GUI 상태(`UiState`, `UiFilterState`, `UiLayoutState`, `UiPreviewInfoState`), 미리 보기 정보, 89종 단축키, 되돌리기, `config.json` JSONC 입출력 | `app_state.py`, `state_codec.py`, `ui_state.py`, `shortcuts.py`, `undo_history.py` | `core/` 직속 |
 | `core/diagnostics/` | 인스턴스별 세션 표식, 비정상 종료 보고서, 네이티브 로그, 브레드크럼, `dev.log`/`encode_trace.log`, 멈춤 감시, 진단 zip | `runtime.py`, `report.py`, `dev_logging.py`, `encode_trace_log.py`, `watchdog.py`, `dev_report.py` | `core/` 직속 |
 
@@ -107,7 +107,7 @@ flowchart TD
 | --- | --- | --- | --- |
 | `service/` 직속 | 분류 세션, 폴더 캐시(`TableCache`), 4단계 프로빙, 영구 분석 SQLite 저장소, 내용 키 지정 이관/백업, 데이터 정리 | `session.py`, `classifier_service.py`, `analysis_store.py`, `analysis_connection.py`, `analysis_probe_repository.py`, `analysis_work_records.py`, `analysis_probe.py`, `data_cleanup_service.py` | `core/*`, `service/encode`, `service/frame_analysis` |
 | `service/frame_analysis/` | 화질 분석 배치(spawn 풀)와 캐시 재사용 판정, 화질 결과 SQLite 저장소와 스키마, 연결 소유/내용 행 입출력/영상별 지정, 전후 비교 디코더와 프레임 추출 실행 | `frame_analysis_service.py`, `frame_analysis_store.py`, `frame_store_connections.py`, `frame_record_repository.py`, `frame_designation_repository.py`, `frame_analysis_schema.py`, `frame_compare_service.py`, `frame_compare_decoder.py` | `core/*`, `service/` 직속, `service/encode` |
-| `service/encode/` | 배치/항목/진행 시계열/완료 지문 이력, 이어서 인코딩, 정밀 결정 실행과 결과 캐시/크기 예측/자동 품질 단계, 배치 제어와 항목 실행, 사후 게이트와 비파괴 배치/교체 대기 재시도, 동시 실행/일시중지/조기 중단/경로 예약/태그 입출력, 예정 명령, 임시 파일 정리 | `encode_service.py` (`EncodeRunner`), `encode_batch_control.py`, `encode_item_execution.py`, `encode_gate_placement.py`, `encode_history.py`, `encode_output_history.py`, `encode_quality_stage.py`, `encode_precise_tune.py`, `sample_probe_measurement.py`, `encode_placement.py`, `encode_preview.py`, `sample_tuner_service.py` | `core/*`, `service/` 직속 |
+| `service/encode/` | 배치/항목/진행 시계열/완료 지문 이력, 이어서 인코딩, 정밀 결정 실행과 결과 캐시/크기 예측/자동 품질 단계, 배치 제어와 항목 실행, 사후 검증과 비파괴 배치/교체 대기 재시도, 동시 실행/일시중지/조기 중단/경로 예약/태그 입출력, 예정 명령, 임시 파일 정리 | `encode_service.py` (`EncodeRunner`), `encode_batch_control.py`, `encode_item_execution.py`, `encode_gate_placement.py`, `encode_history.py`, `encode_output_history.py`, `encode_quality_stage.py`, `encode_precise_tune.py`, `sample_probe_measurement.py`, `encode_placement.py`, `encode_preview.py`, `sample_tuner_service.py` | `core/*`, `service/` 직속 |
 
 ### 3.4. `src/gui/`
 
@@ -185,7 +185,7 @@ sequenceDiagram
 
 - **GIL 격리와 단일 창 왕복**: 픽셀 여백 판정(`frame_scan.py`, `frame_margins.py`)은 배치 수명 `spawn` 프로세스 풀로 분리합니다. 미리 보기와 비교 창은 시점/재생/배속/음량/배경을 이어받으며 100% 이상 확대는 `frame_compare_gl.py` 셰이더로 그립니다.
 
-### 4.3. 직접 인코딩, 정밀 결정, 사후 게이트, 이력
+### 4.3. 직접 인코딩, 정밀 결정, 사후 검증, 이력
 
 ```mermaid
 sequenceDiagram
@@ -203,7 +203,7 @@ sequenceDiagram
         Runner->>Proc: build_encode_plan() + build_ffmpeg_args() -> .part
         Proc-->>UI: 0.5초 진행 이벤트 (EarlyStopWatch 감시)
         Runner->>Gate: write_result_tags() -> judge_result()
-        alt 게이트 통과
+        alt 사후 검증 통과
             Runner->>Gate: place_result() (잠금 시 replace_pending)
             Runner->>Hist: 완료 지문/태그 이력 및 진행 시계열 기록
         else 실패 또는 폐기
@@ -260,7 +260,7 @@ sequenceDiagram
 
 ---
 
-## 6. 검증 게이트와 개발 도구
+## 6. 자동 검증과 개발 도구
 
 상세 옵션과 구현은 각 스크립트 독스트링에 위임합니다.
 

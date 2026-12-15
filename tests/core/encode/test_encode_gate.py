@@ -1,4 +1,4 @@
-"""사후 게이트 판정: 무결성, 처리 표식, 절약 목적 크기 기준과 목적별 분류 검증"""
+"""사후 검증 판정: 무결성, 처리 표식, 절약 목적 크기 기준과 목적별 분류 검증"""
 
 import unittest
 
@@ -229,7 +229,7 @@ class TestSurgeDoneBadge(unittest.TestCase):
 
 
 class TestPurposeMapping(unittest.TestCase):
-    """권장 처리 종류와 사용자 지정 활성 화면 적용 여부별 게이트 목적"""
+    """권장 처리 종류와 사용자 지정 활성 화면 적용 여부별 검증 목적"""
 
     def test_keyframe_actions_map_to_keyframe_fix(self) -> None:
         self.assertIs(purpose_for_action(SmartAction.ENCODE_OPT_KF), GatePurpose.KEYFRAME_FIX)

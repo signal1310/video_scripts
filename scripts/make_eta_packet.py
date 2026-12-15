@@ -1,4 +1,4 @@
-"""보존 인코딩 추적 로그를 완료 시각 예측 재생 하네스용 패킷으로 바꾸는 수동 스크립트
+"""보존 인코딩 추적 로그를 완료 시각 예측 재생 시험 도구용 패킷으로 바꾸는 수동 스크립트
 
 - 입력은 가장 오래된 것부터 준 `encode_trace.log` 파일들(`.3`, `.2`, `.1`, 현재)
 - `batch ev=start` 줄마다 배치 한 개를 열고, 그 줄의 시각을 0으로 둔 상대 시각을 적음
@@ -81,7 +81,7 @@ def _parse_size(text: str | None) -> list[int] | None:
 
 
 def _plan_item(item_id: int, fields: dict[str, str]) -> dict[str, Any]:
-    """항목 시작 줄에서 계획 입력만 뽑아 재생 하네스의 계획 항목으로 만듦"""
+    """항목 시작 줄에서 계획 입력만 뽑아 재생 시험 도구의 계획 항목으로 만듦"""
     source = _parse_size(fields.get("source_res"))
     return {
         "id": item_id,
@@ -192,7 +192,7 @@ def convert_files(paths: Sequence[str]) -> tuple[list[dict[str, Any]], int]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """추적 로그를 패킷 JSON으로 쓰고 배치, 사건, 건너뛴 줄 수를 알림"""
-    parser = argparse.ArgumentParser(description="보존 인코딩 추적 로그를 재생 하네스용 패킷 JSON으로 바꿈")
+    parser = argparse.ArgumentParser(description="보존 인코딩 추적 로그를 재생 시험 도구용 패킷 JSON으로 바꿈")
     parser.add_argument("logs", nargs="+", metavar="LOG", help="가장 오래된 파일부터 순서대로")
     parser.add_argument("-o", "--output", required=True, help="출력 패킷 JSON 경로")
     args = parser.parse_args(argv)

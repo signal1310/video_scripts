@@ -1,0 +1,648 @@
+"""용어 문서 색인, 생성 표, 계약 표와 코드 식별자 대조 테스트
+
+- 문서 표와 실제 코드 기준 정의(`COLUMN_LABELS`, `QualityZone`, `_SMART_ACTION_META`, `EncodeState`, 결과 사유)를 대조함
+- 생성 표는 메모리에서 다시 만들어 체크인된 마커 구간과 읽기 전용으로 비교함
+- 공용 Markdown 표 파서는 `tests/tools/_doc_helpers.py`를 재사용함
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib
+import pathlib
+import re
+import tempfile
+import unittest
+
+from scripts.sync_terminology_tables import (
+    BEGIN_MARKER,
+    END_MARKER,
+    HIDDEN_LABEL,
+    VISIBLE_LABEL,
+    column_contract_problems,
+    document_problems,
+    generated_region,
+    read_document,
+    render_column_table,
+    replace_generated_block,
+    write_document,
+)
+
+from src.core.encode.encode_batch_book import (
+    STATUS_ENCODE_TARGET,
+    status_label,
+    status_tooltip,
+)
+from src.core.encode.encode_state import EncodeState
+from src.core.messages import COLUMN_LABELS
+from src.core.models import QualityZone
+from src.core.smart_action import DownscaleReason, SmartAction
+from src.gui.table.column_layout_state import COL_INDEX_TO_ID
+from src.gui.table.column_sizing import DEFAULT_COL_ORDER, DEFAULT_HIDDEN_COLS
+from tests._repo_root import REPO_ROOT as _REPO_ROOT
+from tests.tools._doc_helpers import (
+    Table,
+    code_spans,
+    find_section,
+    find_table,
+    module_defined_symbols,
+    split_table_row,
+    strip_ticks,
+)
+
+_TERMINOLOGY_DIR = _REPO_ROOT / "docs" / "terminology"
+_README_REL = "docs/terminology/README.md"
+_COMMON_REL = "docs/terminology/common.md"
+_ENCODE_REL = "docs/terminology/encode.md"
+_REASONS_MODULE_REL = "src/service/encode/encode_reasons.py"
+_REASONS_EXTRA_MODULE_REL = "src/core/encode/encode_plan.py"
+_ENCODE_GATE_MODULE_REL = "src/core/encode/encode_gate.py"
+_ENCODE_SOURCE_DIRS: tuple[str, ...] = ("src/service/encode", "src/core/encode")
+_MARKDOWN_LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+_PAREN_GROUP_RE = re.compile(r"\(([^)]*)\)")
+_PLACEHOLDER_RE = re.compile(r"\{[^}]*\}")
+_REASON_DELIMITERS: tuple[str, ...] = ("(", ":", ", ")
+# - 호출부에 상태가 문구와 함께 상수로 드러나지 않는 사유의 기대 상태(배치 단계에서 정해짐)
+_REASON_STATE_CONTEXTS: dict[str, frozenset[EncodeState]] = {
+    "TAG_NOT_RECORDED": frozenset({EncodeState.DONE}),
+    "TRANSFORM_PRIORITY": frozenset({EncodeState.DONE}),
+    "TRANSFORM_SIZE_SURGE": frozenset({EncodeState.REPLACE_PENDING, EncodeState.DONE}),
+    "TEN_BIT_H264_DOWNGRADE_REASON": frozenset({EncodeState.DONE}),
+}
+# - 한 행이 둘 이상의 축소 사유를 `/`로 잇는 판정
+_ACTION_EXTRA_REASONS: dict[SmartAction, tuple[DownscaleReason, ...]] = {
+    SmartAction.ENCODE_DOWNSCALE: (DownscaleReason.FRAME_ANALYSIS, DownscaleReason.BITRATE_FIT),
+}
+
+
+
+def _module_names() -> set[str]:
+    """`src/` 파이썬 모듈 파일 이름 집합(모듈 개념 식별자 실존 검사용)"""
+    return {path.stem for path in (_REPO_ROOT / "src").rglob("*.py")}
+
+
+def _constant_str(
+    node: ast.expr, values: dict[str, ast.expr], seen: frozenset[str] = frozenset()
+) -> str | None:
+    """문자열 상수, 같은 모듈 이름 참조, 덧셈 연결을 편 값"""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.Name) and node.id not in seen:
+        target = values.get(node.id)
+        if target is not None:
+            return _constant_str(target, values, seen | {node.id})
+        return None
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left = _constant_str(node.left, values, seen)
+        right = _constant_str(node.right, values, seen)
+        if left is not None and right is not None:
+            return left + right
+    return None
+
+
+def _string_templates(path: pathlib.Path) -> dict[str, str]:
+    """모듈의 문자열 상수와 문자열 반환 함수의 첫 리터럴 조각(이름 -> 템플릿)"""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    functions: dict[str, str] = {}
+    values: dict[str, ast.expr] = {}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            template = _first_joined_literal(node)
+            if template is not None:
+                functions[node.name] = template
+            continue
+        if isinstance(node, ast.Assign):
+            targets = list(node.targets)
+            value = node.value
+        elif isinstance(node, ast.AnnAssign):
+            targets = [node.target]
+            value = node.value
+        else:
+            continue
+        if value is None:
+            continue
+        for target in targets:
+            if isinstance(target, ast.Name):
+                values[target.id] = value
+    templates = dict(functions)
+    for name, value in values.items():
+        text = _constant_str(value, values)
+        if text is not None:
+            templates[name] = text
+    return templates
+
+
+def _first_joined_literal(function: ast.AST) -> str | None:
+    """함수 본문 첫 f-string 반환의 선행 리터럴 조각"""
+    for node in ast.walk(function):
+        if not isinstance(node, ast.Return) or not isinstance(node.value, ast.JoinedStr):
+            continue
+        first = node.value.values[0] if node.value.values else None
+        if isinstance(first, ast.Constant) and isinstance(first.value, str) and first.value:
+            return first.value
+    return None
+
+def _state_attr(node: ast.expr) -> EncodeState | None:
+    """`EncodeState.X` 표기의 상태, 아니면 None"""
+    if not isinstance(node, ast.Attribute) or not isinstance(node.value, ast.Name):
+        return None
+    if node.value.id != "EncodeState":
+        return None
+    try:
+        return EncodeState[node.attr]
+    except KeyError:
+        return None
+
+
+def _reason_name(node: ast.expr) -> str | None:
+    """사유 상수나 사유 생성 함수의 이름(`reasons.NAME`과 `NAME` 모두)"""
+    if isinstance(node, ast.Call):
+        return _reason_name(node.func)
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    if isinstance(node, ast.Name):
+        return node.id
+    return None
+
+
+def _state_reason_pair(
+    state_node: ast.expr, reason_node: ast.expr
+) -> tuple[str, EncodeState] | None:
+    """상태 표기와 사유 표기가 짝이면 (사유 이름, 상태)"""
+    state = _state_attr(state_node)
+    name = _reason_name(reason_node)
+    if state is None or name is None:
+        return None
+    return name, state
+
+
+def _read(rel_path: str) -> str:
+    """저장소 기준 상대 경로의 UTF-8 문서 읽기"""
+    return (_REPO_ROOT / rel_path).read_text(encoding="utf-8")
+
+
+def _node_state_reason_pairs(node: ast.AST) -> list[tuple[str, EncodeState]]:
+    """한 AST 노드가 드러내는 (사유 이름, 상태) 짝 목록
+
+    - `ItemOutcome(EncodeState.X, reasons.NAME)` 호출, `EncodeState.X`가 든 튜플,
+      `state`/`reason` 키를 함께 가진 딕셔너리를 읽음
+    """
+    pairs: list[tuple[str, EncodeState]] = []
+    if isinstance(node, ast.Call):
+        if isinstance(node.func, ast.Name) and node.func.id == "ItemOutcome" and len(node.args) >= 2:
+            pair = _state_reason_pair(node.args[0], node.args[1])
+            if pair is not None:
+                pairs.append(pair)
+    elif isinstance(node, ast.Tuple):
+        if sum(1 for element in node.elts if _state_attr(element) is not None) == 1:
+            for index, element in enumerate(node.elts):
+                for other in node.elts[:index] + node.elts[index + 1 :]:
+                    pair = _state_reason_pair(element, other)
+                    if pair is not None:
+                        pairs.append(pair)
+    elif isinstance(node, ast.Dict):
+        fields: dict[str, ast.expr] = {}
+        for key, value in zip(node.keys, node.values, strict=True):
+            if isinstance(key, ast.Constant) and isinstance(key.value, str):
+                fields[key.value] = value
+        if "state" in fields and "reason" in fields:
+            pair = _state_reason_pair(fields["state"], fields["reason"])
+            if pair is not None:
+                pairs.append(pair)
+    return pairs
+
+
+def _section_table(rel_path: str, title: str, headers: tuple[str, ...]) -> Table:
+    """문서의 제목 절에서 헤더가 맞는 표 찾기"""
+    body, first_line = find_section(_read(rel_path), title)
+    return find_table(body, first_line, headers)
+
+
+def _encode_reason_states() -> dict[str, set[EncodeState]]:
+    """사유 문구 앞부분별 기대 상태(호출부, 상태 표기, 문구 템플릿에서 산출)"""
+    templates: dict[str, str] = {}
+    for rel_path in (_REASONS_MODULE_REL, _REASONS_EXTRA_MODULE_REL, _ENCODE_GATE_MODULE_REL):
+        templates.update(_string_templates(_REPO_ROOT / rel_path))
+    states: dict[str, set[EncodeState]] = {
+        name: set(values) for name, values in _REASON_STATE_CONTEXTS.items()
+    }
+    for base in _ENCODE_SOURCE_DIRS:
+        for path in sorted((_REPO_ROOT / base).glob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                for name, state in _node_state_reason_pairs(node):
+                    states.setdefault(name, set()).add(state)
+    expected: dict[str, set[EncodeState]] = {}
+    for name, text in templates.items():
+        reason_states = states.get(name)
+        if not reason_states:
+            continue
+        prefix = _reason_prefix(_PLACEHOLDER_RE.sub("N", text))
+        if prefix:
+            expected.setdefault(prefix, set()).update(reason_states)
+    return expected
+
+
+def _state_labels(cell: str) -> set[str]:
+    """표 상태 칸에 적힌 상태 표기 집합(괄호 부기와 백틱 제거)"""
+    labels: set[str] = set()
+    for part in cell.split(","):
+        text = strip_ticks(_PAREN_GROUP_RE.sub("", part)).strip()
+        if text:
+            labels.add(text)
+    return labels
+
+
+
+def _python_symbols() -> set[str]:
+    """`src/` 파이썬 모듈의 식별자 이름 집합(AST 기준)"""
+    names: set[str] = set()
+    for path in (_REPO_ROOT / "src").rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name):
+                names.add(node.id)
+            elif isinstance(node, ast.Attribute):
+                names.add(node.attr)
+            elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                names.add(node.name)
+            elif isinstance(node, ast.arg):
+                names.add(node.arg)
+    return names
+
+
+def _symbol_present(token: str, symbols: set[str]) -> bool:
+    """이름 그대로이거나 도메인 접두/접미가 붙은 식별자 안에 있으면 인정(대소문자 무시)"""
+    lowered = token.lower()
+    return any(
+        name.lower() == lowered
+        or name.lower().startswith(f"{lowered}_")
+        or name.lower().endswith(f"_{lowered}")
+        for name in symbols
+    )
+
+
+def _all_source_text() -> str:
+    """`src/` 파이썬 모듈의 소스 텍스트 전체(문구 실존 검사용)"""
+    return "\n".join(
+        path.read_text(encoding="utf-8") for path in (_REPO_ROOT / "src").rglob("*.py")
+    )
+
+
+def _reason_prefix(reason: str) -> str:
+    """사유 문구에서 자리표시자 안내를 뺀 앞부분"""
+    prefix = reason
+    for delimiter in _REASON_DELIMITERS:
+        prefix = prefix.split(delimiter, 1)[0]
+    return prefix.strip()
+
+
+def _reason_corpus() -> str:
+    """결과 사유 모듈의 소스와 문자열 상수(자리표시자는 `N`으로 정규화)"""
+    modules = (
+        importlib.import_module(_REASONS_MODULE_REL.removesuffix(".py").replace("/", ".")),
+        importlib.import_module(_REASONS_EXTRA_MODULE_REL.removesuffix(".py").replace("/", ".")),
+    )
+    texts = [_read(_REASONS_MODULE_REL), _read(_REASONS_EXTRA_MODULE_REL)]
+    texts.extend(
+        value for module in modules for value in vars(module).values() if isinstance(value, str)
+    )
+    return re.sub(r"\{[^}]*\}", "N", "\n".join(texts))
+
+
+def _identifier_table_problems(text: str) -> tuple[list[str], int]:
+    """README 8절 식별자 표의 기준 식별자와 괄호 예시를 `src/`와 대조한 문제와 검사 수"""
+    body, first_line = find_section(text, "8. 코드 식별자 명명")
+    table = find_table(body, first_line, ("개념", "식별자"))
+    symbols = _python_symbols()
+    modules = _module_names()
+    problems: list[str] = []
+    checked = 0
+    for row in table.rows:
+        for span in code_spans(_PAREN_GROUP_RE.sub(" ", row.cells[1])):
+            if not (_symbol_present(span, symbols) or span in modules):
+                problems.append(
+                    f"{_README_REL}:{row.line_no} 식별자 표 기준 식별자 없음: `{span}`"
+                )
+            checked += 1
+        for group in _PAREN_GROUP_RE.findall(row.cells[1]):
+            for span in code_spans(group):
+                for token in span.split("."):
+                    if not _symbol_present(token, symbols):
+                        problems.append(
+                            f"{_README_REL}:{row.line_no} 식별자 표 예시 없음: `{token}`"
+                        )
+                    checked += 1
+    return problems, checked
+
+
+def _encode_reason_table_problems(text: str) -> tuple[list[str], int]:
+    """encode.md 3절 사유 표의 문구와 상태를 코드 기준 정의와 대조한 문제와 검사 수"""
+    body, first_line = find_section(text, "3. 인코딩 결과 사유")
+    table = find_table(body, first_line, ("사유", "상태", "조건", "쓰지 않음"))
+    reasons_source = _reason_corpus()
+    expected_states = _encode_reason_states()
+    problems: list[str] = []
+    checked = 0
+    for row in table.rows:
+        reason = strip_ticks(row.cells[0])
+        prefix = _reason_prefix(reason)
+        if not prefix or prefix not in reasons_source:
+            problems.append(
+                f"{_ENCODE_REL}:{row.line_no} 사유 '{reason}'의 기준 정의가"
+                f" {_REASONS_MODULE_REL}에 없음"
+            )
+        expected_labels = {
+            status_label(state, False) for state in expected_states.get(prefix, set())
+        }
+        if not expected_labels:
+            problems.append(
+                f"{_ENCODE_REL}:{row.line_no} 사유 '{reason}'의 기대 상태를 코드에서 찾지 못함"
+            )
+        elif _state_labels(row.cells[1]) != expected_labels:
+            problems.append(
+                f"{_ENCODE_REL}:{row.line_no} 사유 '{reason}' 상태 '{row.cells[1]}'가"
+                f" 코드 기대 {sorted(expected_labels)}와 다름"
+            )
+        checked += 1
+    return problems, checked
+
+
+class TerminologySyncTests(unittest.TestCase):
+    """용어 색인, 생성 표와 코드 계약 표 동기화 검사"""
+
+    def test_domain_index_links_match_terminology_files(self) -> None:
+        """도메인 문서 색인 표 링크와 직접 하위 용어 문서 양방향 일치"""
+        table = _section_table(_README_REL, "도메인 문서 색인", ("문서", "다루는 범위"))
+        self.assertGreater(len(table.rows), 0, f"{_README_REL} 도메인 문서 색인 행이 없음")
+        indexed: dict[str, int] = {}
+        for row in table.rows:
+            targets = _MARKDOWN_LINK_RE.findall(row.cells[0])
+            self.assertEqual(
+                len(targets),
+                1,
+                f"{_README_REL}:{row.line_no} 색인 행 링크는 1개여야 함: {row.cells[0]!r}",
+            )
+            target = targets[0]
+            self.assertNotIn(
+                "#", target, f"{_README_REL}:{row.line_no} 색인 링크에 절 앵커 사용: {target}"
+            )
+            self.assertNotIn(
+                target,
+                indexed,
+                f"{_README_REL}:{row.line_no} 색인 링크 중복: {target} (앞 줄 {indexed.get(target)})",
+            )
+            indexed[target] = row.line_no
+        actual = {
+            path.name for path in _TERMINOLOGY_DIR.glob("*.md") if path.name != "README.md"
+        }
+        missing = sorted(actual - set(indexed))
+        extra = sorted(set(indexed) - actual)
+        self.assertEqual(
+            (missing, extra),
+            ([], []),
+            f"{_README_REL} 도메인 문서 색인 불일치: 누락 {missing}, 색인에만 있음 {extra}",
+        )
+
+    def test_common_column_table_matches_generated(self) -> None:
+        """common.md 생성 표가 열 계약에서 만든 4열 표와 같은지 읽기 전용 대조"""
+        problems = column_contract_problems()
+        self.assertEqual(problems, [], f"열 ID 계약 불일치: {problems}")
+        expected = render_column_table()
+        self.assertGreater(len(expected), 2, "생성 표에 데이터 행이 없음")
+        self.assertEqual(len(expected), len(DEFAULT_COL_ORDER) + 2)
+        for col, line in zip(DEFAULT_COL_ORDER, expected[2:], strict=True):
+            cells = split_table_row(line)
+            label = COLUMN_LABELS[COL_INDEX_TO_ID[col]]
+            self.assertEqual(cells[0], label.short, f"열 인덱스 {col} 첫 열은 short: {line}")
+            self.assertEqual(cells[1], label.full, f"열 인덱스 {col} full 불일치: {line}")
+            self.assertEqual(cells[2], label.short, f"열 인덱스 {col} short 불일치: {line}")
+            shown = HIDDEN_LABEL if col in DEFAULT_HIDDEN_COLS else VISIBLE_LABEL
+            self.assertEqual(cells[3], shown, f"열 인덱스 {col} 기본 표시 불일치: {line}")
+            self.assertNotIn("  ", line, f"생성 표에 열 폭 패딩이 들어감: {line}")
+        text = read_document(_REPO_ROOT / _COMMON_REL)
+        try:
+            first_line, region = generated_region(text)
+        except ValueError as exc:
+            raise AssertionError(f"{_COMMON_REL}: {exc}") from exc
+        self.assertEqual(
+            region,
+            expected,
+            f"{_COMMON_REL}:{first_line} 생성 구간이 코드 기준 표와 다름"
+            " (scripts/sync_terminology_tables.py --write로 재생성)",
+        )
+        self.assertEqual(document_problems(text), [])
+
+    def test_manual_generated_table_edit_reported(self) -> None:
+        """생성 구간 표를 손으로 고치면 경로와 줄을 담은 불일치로 보고"""
+        text = read_document(_REPO_ROOT / _COMMON_REL)
+        _, region = generated_region(text)
+        self.assertGreater(len(region), 2, "생성 구간에 데이터 행이 없음")
+        original = region[2]
+        edited = text.replace(original, original[: original.rfind("| 표시 |")] + "| 숨김 |", 1)
+        self.assertNotEqual(edited, text, "표 한 줄을 바꾸지 못함")
+        problems = document_problems(edited)
+        self.assertTrue(problems, "수동 편집한 생성 표를 통과시킴")
+        self.assertIn(_COMMON_REL, problems[0])
+        self.assertIn("생성 표 불일치", problems[0])
+        self.assertIn("sync_terminology_tables.py --write", problems[0])
+
+    def test_write_roundtrip_preserves_newline_and_is_idempotent(self) -> None:
+        """임시 파일 `--write` 경로가 CRLF/LF를 보존하고 두 번 써도 같음"""
+        table = render_column_table()
+        for newline in ("\r\n", "\n"):
+            with tempfile.TemporaryDirectory() as temp:
+                path = pathlib.Path(temp) / "common.md"
+                document = newline.join(
+                    ["# 제목", "", BEGIN_MARKER, "| 낡은 | 표 |", END_MARKER, "", "끝"]
+                )
+                write_document(path, document + newline)
+                updated = replace_generated_block(read_document(path), table)
+                write_document(path, updated)
+                first = read_document(path)
+                self.assertIn(f"{BEGIN_MARKER}{newline}{table[0]}", first)
+                if newline == "\r\n":
+                    self.assertNotIn("\n", first.replace("\r\n", ""), "CRLF 문서에 LF가 섞임")
+                else:
+                    self.assertNotIn("\r", first, "LF 문서에 CR이 섞임")
+                self.assertEqual(first, updated)
+                write_document(path, replace_generated_block(first, table))
+                self.assertEqual(read_document(path), first, "두 번째 쓰기가 결과를 바꿈")
+
+    def test_quality_zone_table_matches_enum(self) -> None:
+        """common.md 7.1절 화질 등급 표와 `QualityZone` 3종 대조"""
+        table = _section_table(_COMMON_REL, "7.1 화질 등급", ("값", "조건", "쓰지 않음"))
+        self.assertGreater(len(table.rows), 0, f"{_COMMON_REL} 7.1절 표 행이 없음")
+        expected = {zone.value for zone in QualityZone}
+        actual = {strip_ticks(row.cells[0]) for row in table.rows}
+        self.assertEqual(len(table.rows), len(expected), f"{_COMMON_REL} 7.1절 행 수 불일치")
+        self.assertEqual(actual, expected, f"{_COMMON_REL} 7.1절 화질 등급 값 불일치")
+
+    def test_smart_action_table_matches_meta(self) -> None:
+        """common.md 7.2절 권장 처리/판정 사유 17행과 `_SMART_ACTION_META` 대조"""
+        table = _section_table(
+            _COMMON_REL, "7.2 권장 처리와 판정 사유", ("판정(내부)", "권장 처리", "판정 사유", "쓰지 않음")
+        )
+        self.assertGreater(len(table.rows), 0, f"{_COMMON_REL} 7.2절 표 행이 없음")
+        self.assertEqual(len(SmartAction), 17, "SmartAction 판정 종류가 17종이 아님")
+        self.assertEqual(len(table.rows), len(SmartAction), f"{_COMMON_REL} 7.2절 행 수 불일치")
+        seen: set[str] = set()
+        for row in table.rows:
+            key = strip_ticks(row.cells[0])
+            try:
+                action = SmartAction[key]
+            except KeyError as exc:
+                raise AssertionError(
+                    f"{_COMMON_REL}:{row.line_no} 알 수 없는 판정 키 '{key}'"
+                ) from exc
+            seen.add(key)
+            action_cell = row.cells[1].strip()
+            label = action.action_label
+            self.assertTrue(
+                action_cell.startswith(label),
+                f"{_COMMON_REL}:{row.line_no} '{key}' 권장 처리 '{action_cell}'가 '{label}'로 시작하지 않음",
+            )
+            remainder = action_cell[len(label) :].strip()
+            self.assertTrue(
+                remainder == "" or remainder.startswith("("),
+                f"{_COMMON_REL}:{row.line_no} '{key}' 괄호 부기 외 추가 문구: '{remainder}'",
+            )
+            reason_items = [part.strip() for part in row.cells[2].split("/")]
+            self.assertTrue(
+                reason_items and action.reason_label in reason_items[0],
+                f"{_COMMON_REL}:{row.line_no} '{key}' 판정 사유 '{row.cells[2]}'에"
+                f" '{action.reason_label}' 없음",
+            )
+            extra_reasons = _ACTION_EXTRA_REASONS.get(action, ())
+            self.assertEqual(
+                reason_items[1:],
+                [reason.value for reason in extra_reasons],
+                f"{_COMMON_REL}:{row.line_no} '{key}' 판정 사유의 추가 축소 사유가"
+                " DownscaleReason과 다름",
+            )
+        expected = {action.name for action in SmartAction}
+        self.assertEqual(seen, expected, f"{_COMMON_REL} 7.2절 판정 키 집합 불일치")
+
+    def test_encode_state_table_matches_batch_book(self) -> None:
+        """encode.md 2절 상태 코드 표기/툴팁과 `EncodeState`, `encode_batch_book` 대조"""
+        table = _section_table(
+            _ENCODE_REL, "2. 인코딩 상태", ("코드 값", "화면 표기", "툴팁 문장")
+        )
+        self.assertGreater(len(table.rows), 0, f"{_ENCODE_REL} 2절 표 행이 없음")
+        self.assertEqual(len(table.rows), len(EncodeState) + 2, f"{_ENCODE_REL} 2절 행 수 불일치")
+        source = _all_source_text()
+        checked = 0
+        for row in table.rows:
+            spans = code_spans(row.cells[0])
+            if not spans:
+                self.assertEqual(
+                    row.cells[1],
+                    STATUS_ENCODE_TARGET,
+                    f"{_ENCODE_REL}:{row.line_no} 표기 전용 상태 불일치",
+                )
+                self.assertIn(
+                    row.cells[2],
+                    source,
+                    f"{_ENCODE_REL}:{row.line_no} 표기 전용 툴팁 문구의 기준 정의 없음",
+                )
+                continue
+            state = EncodeState(spans[0])
+            paused = "일시중지" in row.cells[0]
+            self.assertEqual(
+                row.cells[1],
+                status_label(state, paused),
+                f"{_ENCODE_REL}:{row.line_no} '{spans[0]}' 화면 표기 불일치",
+            )
+            self.assertEqual(
+                row.cells[2],
+                status_tooltip(state, paused, ""),
+                f"{_ENCODE_REL}:{row.line_no} '{spans[0]}' 툴팁 문장 불일치",
+            )
+            checked += 1
+        self.assertGreater(checked, 0, f"{_ENCODE_REL} 2절 코드 상태 행을 읽지 못함")
+
+    def test_encode_reason_table_matches_source(self) -> None:
+        """encode.md 3절 결과 사유 문구와 상태가 encode_reasons 기준 정의와 맞는지 대조"""
+        problems, checked = _encode_reason_table_problems(_read(_ENCODE_REL))
+        self.assertEqual(problems, [])
+        self.assertGreater(checked, 0, f"{_ENCODE_REL} 3절 사유 행을 읽지 못함")
+
+    def test_encode_reason_state_mutation_detected(self) -> None:
+        """3절 사유 표의 상태를 다른 상태로 바꾸면 검사가 실패로 보고"""
+        text = _read(_ENCODE_REL)
+        original = "| 원본 변경 또는 없음 | 건너뜀 |"
+        self.assertIn(original, text, "변이 기준 행을 찾지 못함")
+        mutated = text.replace(original, "| 원본 변경 또는 없음 | 실패 |", 1)
+        self.assertNotEqual(mutated, text)
+        problems, _checked = _encode_reason_table_problems(mutated)
+        self.assertTrue(problems, "사유 상태를 '실패'로 바꾼 문서를 통과시킴")
+        self.assertIn("원본 변경 또는 없음", problems[0])
+
+    def test_terminology_reference_table_paths_and_symbols(self) -> None:
+        """README.md 5절 기준 정의 표의 경로 실존과 심볼 정의 대조"""
+        table = _section_table(_README_REL, "5. 기준 정의와 변경 절차", ("대상", "위치"))
+        self.assertGreater(len(table.rows), 0, f"{_README_REL} 5절 표 행이 없음")
+        path_checked = 0
+        symbol_checked = 0
+        for row in table.rows:
+            spans = code_spans(row.cells[1])
+            row_paths = [span for span in spans if "/" in span]
+            for span in row_paths:
+                self.assertTrue(
+                    (_REPO_ROOT / span).is_file(),
+                    f"{_README_REL}:{row.line_no} 기준 정의 파일 없음: {span}",
+                )
+                path_checked += 1
+            for span in spans:
+                if "/" in span:
+                    continue
+                if span.endswith(".py"):
+                    candidate = pathlib.PurePosixPath(row_paths[-1]).parent / span
+                    self.assertTrue(
+                        (_REPO_ROOT / candidate).is_file(),
+                        f"{_README_REL}:{row.line_no} 기준 정의 파일 없음: {candidate.as_posix()}",
+                    )
+                    path_checked += 1
+                    continue
+                if not row_paths:
+                    continue
+                defined = set().union(
+                    *(
+                        module_defined_symbols(_REPO_ROOT / path)
+                        for path in row_paths
+                        if (_REPO_ROOT / path).is_file()
+                    )
+                )
+                self.assertIn(
+                    span,
+                    defined,
+                    f"{_README_REL}:{row.line_no} 기준 정의 심볼 없음: {row_paths[0]} `{span}`",
+                )
+                symbol_checked += 1
+        self.assertGreater(path_checked, 0, f"{_README_REL} 5절 경로를 읽지 못함")
+        self.assertGreater(symbol_checked, 0, f"{_README_REL} 5절 심볼을 읽지 못함")
+
+    def test_terminology_identifier_table_symbols_exist(self) -> None:
+        """README.md 8절 코드 식별자 표의 기준 식별자와 예시 심볼이 `src/`에 실존하는지 대조"""
+        problems, checked = _identifier_table_problems(_read(_README_REL))
+        self.assertEqual(problems, [])
+        self.assertGreater(checked, 0, f"{_README_REL} 8절 식별자 예시를 읽지 못함")
+
+    def test_terminology_identifier_table_mutation_detected(self) -> None:
+        """8절 식별자 표의 기준 식별자를 없는 이름으로 바꾸면 검사가 실패로 보고"""
+        text = _read(_README_REL)
+        original = "| 절약 기준 설정 | `savings` (`SavingsConfig`, `analysis.savings`) |"
+        self.assertIn(original, text, "변이 기준 행을 찾지 못함")
+        mutated = text.replace(
+            original,
+            "| 절약 기준 설정 | `savings_bogus` (`SavingsConfig`, `analysis.savings`) |",
+            1,
+        )
+        self.assertNotEqual(mutated, text)
+        problems, _checked = _identifier_table_problems(mutated)
+        self.assertTrue(problems, "없는 기준 식별자를 넣은 문서를 통과시킴")
+        self.assertIn("savings_bogus", problems[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

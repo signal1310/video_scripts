@@ -30,6 +30,7 @@ from scripts.verify_module_size import (  # noqa: E402
 REVIEW_LOG_REL_PATH: str = "docs/plans/REVIEW_LOG.md"
 INDEX_REL_PATH: str = "docs/plans/INDEX.md"
 TERMINOLOGY_DIR: str = "docs/terminology"
+POLICY_DIR: str = "docs/policy"
 REVIEW_COMMIT_THRESHOLD: int = 5
 LONG_LINE_BYTES: int = 1500
 KILOBYTE: int = 1024
@@ -37,8 +38,12 @@ DOC_BUDGETS: tuple[tuple[str, int], ...] = (
     ("AGENTS.md", 20 * KILOBYTE),
     ("ARCHITECTURE.md", 30 * KILOBYTE),
     ("README.md", 20 * KILOBYTE),
+    ("REVIEW.md", 25 * KILOBYTE),
+    ("TODO.md", 25 * KILOBYTE),
+    (REVIEW_LOG_REL_PATH, 20 * KILOBYTE),
 )
 TERMINOLOGY_BUDGET: int = 30 * KILOBYTE
+POLICY_BUDGET: int = 30 * KILOBYTE
 SCOPE_HEADER: str = "적용 범위"
 GIT_TIMEOUT_SECONDS: int = 10
 # - `AGENTS.md` 1절의 900줄 이상 선제 검토 기준과 소폭 수정을 거르는 증가량
@@ -104,7 +109,10 @@ def review_reminder(src_commits_since_review: list[str], last_commit: str) -> st
 
 
 def parse_plan_scopes(index_text: str) -> list[PlanScope]:
-    """INDEX.md 처리 순서 표에서 계획 이름, 상태, 적용 범위 글롭을 추출"""
+    """INDEX.md 처리 순서 표에서 계획 이름, 상태, 적용 범위 글롭을 추출
+
+    - 적용 범위 표 뒤에 붙는 완료 표 행은 PLAN.md 링크가 없어 조용히 건너뜀
+    """
     lines = index_text.splitlines()
     header: list[str] = []
     data_lines: list[str] = []
@@ -234,17 +242,22 @@ def _budget_findings(rel_path: str, path: pathlib.Path, limit: int) -> list[str]
 
 
 def collect_budget_findings(repo_root: pathlib.Path) -> list[str]:
-    """상시 메타 문서와 용어 문서의 예산/긴 줄/H1 안내 목록"""
+    """상시 메타 문서, 용어 문서, 동작 정책 문서의 예산/긴 줄/H1 안내 목록"""
     findings: list[str] = []
     for rel_path, limit in DOC_BUDGETS:
         path = repo_root / rel_path
         if path.is_file():
             findings.extend(_budget_findings(rel_path, path, limit))
-    terminology_dir = repo_root / TERMINOLOGY_DIR
-    if terminology_dir.is_dir():
-        for md_path in sorted(terminology_dir.glob("*.md")):
+    for rel_dir, limit in (
+        (TERMINOLOGY_DIR, TERMINOLOGY_BUDGET),
+        (POLICY_DIR, POLICY_BUDGET),
+    ):
+        directory = repo_root / rel_dir
+        if not directory.is_dir():
+            continue
+        for md_path in sorted(directory.glob("*.md")):
             rel_path = md_path.relative_to(repo_root).as_posix()
-            findings.extend(_budget_findings(rel_path, md_path, TERMINOLOGY_BUDGET))
+            findings.extend(_budget_findings(rel_path, md_path, limit))
     return findings
 
 

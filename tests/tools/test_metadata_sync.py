@@ -2,6 +2,7 @@
 
 import ast
 import json
+import pathlib
 import re
 import unittest
 from dataclasses import fields
@@ -39,6 +40,17 @@ _TERMINOLOGY_FILES = (
 )
 # 경로, 링크, 점 경로 참조 검사 대상. 폐기 용어 검사는 쓰지 않음 열을 담은 docs/terminology/를 빼고 _DOC_FILES만 씀
 _REFERENCE_DOC_FILES = (*_DOC_FILES, "CLAUDE.md", *_TERMINOLOGY_FILES)
+_POLICY_DIR = _REPO_ROOT / "docs" / "policy"
+# - 닫힌 계획의 임시 번호. 뒤에 숫자가 더 붙은 날짜(`결정 2026-12-15`)와 범위(`결정 5-1`)는 제외
+_DECISION_NUMBER_PATTERN = re.compile(r"결정\s+[0-9]{1,2}(?!\d|-)")
+# - 규칙 설명을 위해 금지 형태를 인용한 예시 구간(괄호 예시, 인용 예시)은 검사에서 뺌
+_DECISION_EXAMPLE_PATTERNS = (
+    re.compile(r"\(예[^)]*\)"),
+    re.compile(r'예:\s*"[^"]*"'),
+)
+# - 상시 문서의 결정 번호 재유입 검사 대상. 계획 본문(`docs/plans/`)은 활성 계획이라 제외
+_DECISION_GUARD_DOC_FILES = (*_REFERENCE_DOC_FILES, "REVIEW.md")
+_POLICY_PATH_TOKEN_PREFIXES = ("src/", "tests/", "scripts/", "docs/", ".agents/")
 
 
 def _extract_string_collection(node: ast.AST) -> set[str]:
@@ -205,6 +217,23 @@ def _glob_matches_existing(pattern: str) -> bool:
         return next(iter(_REPO_ROOT.glob(pattern)), None) is not None
     except (ValueError, NotImplementedError):
         return False
+
+
+def _policy_markdown_files() -> list[pathlib.Path]:
+    """`docs/policy` 아래 정책 문서 경로 목록"""
+    return sorted(_POLICY_DIR.glob("*.md"))
+
+
+def _decision_number_hits(text: str) -> list[str]:
+    """본문에서 발견한 닫힌 계획 결정 번호의 줄 목록. 예시 인용 구간은 걷어내고 봄"""
+    hits: list[str] = []
+    for line_number, line in enumerate(text.splitlines(), 1):
+        stripped = line
+        for pattern in _DECISION_EXAMPLE_PATTERNS:
+            stripped = pattern.sub("", stripped)
+        if _DECISION_NUMBER_PATTERN.search(stripped):
+            hits.append(f"{line_number}: {line.strip()}")
+    return hits
 
 
 class TestMetadataSync(unittest.TestCase):
@@ -617,6 +646,84 @@ class TestMetadataSync(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             _index_plan_rows(broken)
+
+    def test_policy_index_matches_policy_files(self) -> None:
+        """docs/policy/README.md 색인과 docs/policy/*.md 문서가 양방향으로 일치하는지 검증"""
+        index_path = _POLICY_DIR / "README.md"
+        self.assertTrue(index_path.is_file(), "docs/policy/README.md 색인 파일이 없음")
+        policy_files = {path.name for path in _policy_markdown_files()} - {index_path.name}
+        self.assertTrue(policy_files, "docs/policy/*.md 정책 문서가 없음")
+        link_re = re.compile(r"\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)")
+        linked = {
+            target
+            for target in link_re.findall(index_path.read_text(encoding="utf-8"))
+            if "/" not in target and target.endswith(".md")
+        }
+        self.assertEqual(policy_files - linked, set(), "docs/policy/README.md 색인에 빠진 정책 문서")
+        self.assertEqual(linked - policy_files, set(), "docs/policy/README.md 색인이 가리키는 유령 문서")
+
+    def test_policy_documents_have_no_ghost_links_or_paths(self) -> None:
+        """docs/policy 문서의 상대 링크와 백틱 저장소 경로가 실존 대상만 가리키는지 검증"""
+        link_re = re.compile(r"\[[^\]]+\]\(([^)#]+)(?:#[^)]*)?\)")
+        prefix_alternation = "|".join(
+            re.escape(prefix) for prefix in _POLICY_PATH_TOKEN_PREFIXES
+        )
+        path_token_re = re.compile(r"`((?:" + prefix_alternation + r")[^`\s]+)`")
+        offenders: list[str] = []
+        for doc_path in _policy_markdown_files():
+            doc_text = doc_path.read_text(encoding="utf-8")
+            for target in link_re.findall(doc_text):
+                if target.startswith(("http://", "https://", "mailto:")):
+                    continue
+                if not (doc_path.parent / target).exists():
+                    offenders.append(f"{doc_path.name}: 링크 {target}")
+            for token in sorted(set(path_token_re.findall(doc_text))):
+                rel_path = token.split(":", 1)[0]
+                if "*" in rel_path:
+                    continue
+                if not (_REPO_ROOT / rel_path).exists():
+                    offenders.append(f"{doc_path.name}: 경로 {rel_path}")
+        self.assertEqual(offenders, [], "docs/policy/ 문서의 유령 링크 또는 경로")
+
+    def test_closed_plan_decision_numbers_absent_from_sources_and_standing_docs(self) -> None:
+        """src/와 상시 문서에 닫힌 계획의 결정 번호(`결정 N`)가 다시 들어오지 않는지 검증"""
+        targets = [path for path in sorted((_REPO_ROOT / "src").rglob("*.py"))]
+        targets.extend(_REPO_ROOT / name for name in _DECISION_GUARD_DOC_FILES)
+        targets.extend(_policy_markdown_files())
+        offenders: list[str] = []
+        for path in targets:
+            rel_path = path.relative_to(_REPO_ROOT).as_posix()
+            offenders.extend(
+                f"{rel_path}: {hit}"
+                for hit in _decision_number_hits(
+                    path.read_text(encoding="utf-8", errors="replace")
+                )
+            )
+        self.assertEqual(offenders, [], "닫힌 계획의 결정 번호가 코드나 상시 문서에 재유입됨")
+
+
+class TestDecisionNumberPattern(unittest.TestCase):
+    """결정 번호 회귀 패턴이 날짜와 범위를 오탐하지 않는지 검증"""
+
+    def test_pattern_matches_plan_decision_numbers(self) -> None:
+        for text in ("결정 33", "결정  7 잔존", "결정 12절"):
+            self.assertRegex(text, _DECISION_NUMBER_PATTERN)
+
+    def test_pattern_ignores_dates_ranges_and_long_numbers(self) -> None:
+        for text in ("결정 2026-12-15", "결정 5-1", "결정 123"):
+            self.assertNotRegex(text, _DECISION_NUMBER_PATTERN)
+
+    def test_hits_skip_example_lines(self) -> None:
+        text = (
+            "결정 12 잔존\n"
+            "결정 표(예: 결정 23 진행 창) 대조\n"
+            '예: "5e와 결정 33은 하지 않습니다"\n'
+        )
+        self.assertEqual(_decision_number_hits(text), ["1: 결정 12 잔존"])
+
+    def test_hits_keep_number_outside_example_segment(self) -> None:
+        text = '예: "결정 33은 제외" 뒤에 결정 12 잔존\n'
+        self.assertEqual(_decision_number_hits(text), [f"1: {text.strip()}"])
 
 
 if __name__ == "__main__":

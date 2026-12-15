@@ -40,6 +40,18 @@ _INDEX_TABLE = """\
 | 2 | [beta](beta/PLAN.md) | `done` | - | `docs/**` | - | - | b |
 """
 
+# 완료 표는 PLAN.md 링크 대신 계획 이름 일반 텍스트와 보존 기준 커밋 해시를 씀
+_INDEX_WITH_COMPLETED_TABLE = """\
+| 순서 | 계획 | 상태 | 선행 계획 | 적용 범위 | 막힌 이유 | 모델 등급 | 다음 한 걸음 |
+|---|---|---|---|---|---|---|---|
+| 1 | [alpha](alpha/PLAN.md) | `running` | - | `src/**` | - | - | a |
+
+| 계획 | 완료일 | 보존 기준 커밋 | 졸업 요약 |
+|---|---|---|---|
+| codebase-cleanup | 2026-12-15 | `ac4450f` | 정리 완료 |
+| direct-encoding | 2026-12-12 | `4e5d221` | 정책 이관 |
+"""
+
 
 class TestReviewReminder(unittest.TestCase):
     """완료 구간 파싱과 리뷰 주기 안내 테스트"""
@@ -82,6 +94,15 @@ class TestPlanScope(unittest.TestCase):
 
     def test_parse_plan_scopes_without_table_is_empty(self) -> None:
         self.assertEqual(parse_plan_scopes("표 없음"), [])
+
+    def test_parse_plan_scopes_skips_completed_rows_without_links(self) -> None:
+        scopes = parse_plan_scopes(_INDEX_WITH_COMPLETED_TABLE)
+        self.assertEqual([scope.name for scope in scopes], ["alpha"])
+        self.assertEqual(scopes[0].status, "running")
+
+    def test_parse_plan_scopes_completed_table_only_is_empty(self) -> None:
+        completed_only = _INDEX_WITH_COMPLETED_TABLE.split("\n\n", 1)[1]
+        self.assertEqual(parse_plan_scopes(completed_only), [])
 
     def test_plan_scope_reminder_matches_active_plan_only(self) -> None:
         scopes = [PlanScope("alpha", "running", ("src/**",)), PlanScope("beta", "done", ("docs/**",))]
@@ -152,6 +173,34 @@ class TestBudgetFindings(unittest.TestCase):
     def test_collect_budget_findings_empty_when_no_docs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(collect_budget_findings(pathlib.Path(tmp)), [])
+
+    def test_collect_budget_findings_covers_policy_and_review_documents(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            policy = root / "docs" / "policy"
+            policy.mkdir(parents=True)
+            (policy / "encoding.md").write_bytes(b"a" * (30 * 1024 + 1))
+            plans = root / "docs" / "plans"
+            plans.mkdir(parents=True)
+            (root / "REVIEW.md").write_bytes(b"a" * (25 * 1024 + 1))
+            (root / "TODO.md").write_bytes(b"a" * (25 * 1024 + 1))
+            (plans / "REVIEW_LOG.md").write_bytes(b"a" * (20 * 1024 + 1))
+            joined = "\n".join(collect_budget_findings(root))
+            for rel_path in (
+                "docs/policy/encoding.md",
+                "REVIEW.md",
+                "TODO.md",
+                "docs/plans/REVIEW_LOG.md",
+            ):
+                self.assertIn(rel_path, joined)
+
+    def test_collect_budget_findings_policy_within_budget_is_silent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            policy = root / "docs" / "policy"
+            policy.mkdir(parents=True)
+            (policy / "encoding.md").write_bytes(b"a\n" * (15 * 1024))
+            self.assertEqual(collect_budget_findings(root), [])
 
     def test_collect_findings_without_git_or_plans_is_empty(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

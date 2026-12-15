@@ -1,7 +1,7 @@
 """영상 한 개의 인코딩 계획 데이터와 컨테이너, 스트림 처리 규칙을 정의하는 모듈
 
 - 판정 결과와 스트림 목록, 설정 사본을 받아 FFmpeg 인자를 만들 수 있는 불변 계획을 산출
-- 디코딩 기본 구성은 결정 14 실측 확정값(HEVC와 AV1은 하드웨어, 나머지는 CPU, 12.9절)
+- 디코딩 기본 구성은 실측 확정값(HEVC와 AV1은 하드웨어, 나머지는 CPU, docs/policy/calibration.md 상수 실측 근거 요약)
 """
 
 from dataclasses import dataclass, replace
@@ -32,7 +32,7 @@ CONTAINER_MOV: str = "mov"
 MP4_AUDIO_CODECS: frozenset[str] = frozenset({"aac", "mp3", "ac3", "eac3", "alac", "mp2"})
 WMA_AUDIO_CODECS: frozenset[str] = frozenset({"wmav1", "wmav2", "wmapro", "wmavoice"})
 DEFAULT_PIXEL_FORMAT: str = "yuv420p"
-# - 10비트 SDR 유지 경로의 출력 픽셀 형식(결정 27). NVENC는 p010le, CPU는 yuv420p10le만 받음
+# - 10비트 SDR 유지 경로의 출력 픽셀 형식. NVENC는 p010le, CPU는 yuv420p10le만 받음
 NVENC_TEN_BIT_PIXEL_FORMAT: str = "p010le"
 CPU_TEN_BIT_PIXEL_FORMAT: str = "yuv420p10le"
 # - 10비트 SDR 원본에 H.264를 고른 경우의 8비트 유지 사유(재생기와 VR 기기 호환성)
@@ -47,7 +47,7 @@ ACTION_DROP: str = "drop"
 
 
 class DecodeMode(Enum):
-    """디코딩 구성. 기본값은 HEVC와 AV1을 하드웨어로 디코딩하고 나머지는 CPU로 디코딩(12.9절 실측)"""
+    """디코딩 구성. 기본값은 HEVC와 AV1을 하드웨어로 디코딩하고 나머지는 CPU로 디코딩(실측)"""
 
     AUTO = "auto"
     CPU_ONLY = "cpu_only"
@@ -109,7 +109,7 @@ class EncodePlan:
 
 
 def resolve_pixel_format(encoder: str, layout: StreamLayout, ten_bit_output: bool = False) -> str:
-    """출력 픽셀 형식을 고른다(결정 27, E2-3)
+    """출력 픽셀 형식을 고른다(10비트 SDR 유지, 8비트 SDR 원본의 10비트 출력)
 
     - 10비트 SDR 원본을 HEVC나 AV1로 인코딩하면 10비트 유지(NVENC는 p010le, CPU는 yuv420p10le)
     - ten_bit_output이 켜져 있으면 8비트 SDR 원본도 같은 계열에서 10비트로 올려 저장
@@ -143,7 +143,7 @@ def resolve_profile(encoder: str, pixel_format: str) -> str | None:
 
 
 def choose_container(source_ext: str, layout: StreamLayout, container_policy: str, family: str) -> str:
-    """결정 8의 컨테이너 규칙으로 출력 형식을 고른다
+    """컨테이너 규칙으로 출력 형식을 고른다
 
     - 비트맵 자막이 있으면 MKV(MP4에 저장할 수 없음)
     - 항상 MP4 정책이면 MP4
@@ -164,7 +164,7 @@ def _is_audio_compatible(codec: str, container: str) -> bool:
 
 
 def plan_stream_actions(layout: StreamLayout, container: str) -> tuple[StreamAction, ...]:
-    """스트림마다 인코딩, 복사, 변환, 제외를 정한다(결정 8 표 기준)
+    """스트림마다 인코딩, 복사, 변환, 제외를 정한다(스트림 처리 규칙 기준)
 
     - 주 영상만 인코딩하고, 추가 영상 스트림은 제외. 커버(첨부 이미지)는 복사
     - MKV 전용 첨부 파일과 비트맵 자막은 MP4 출력에서 제외(사유 기록)

@@ -215,7 +215,7 @@ class TestSizeGate(unittest.TestCase):
 
 
 class TestSurgeDoneBadge(unittest.TestCase):
-    """급증 상한을 넘고 배치된 완료 행의 주의 배지(안 A)를 검증"""
+    """급증 상한을 넘고 배치된 완료 행의 주의 배지를 검증"""
 
     def test_done_with_surge_reason_shows_the_caution_badge(self) -> None:
         from src.core.encode.encode_gate import DONE_SURGE_BADGE
@@ -229,7 +229,7 @@ class TestSurgeDoneBadge(unittest.TestCase):
 
 
 class TestPurposeMapping(unittest.TestCase):
-    """권장 처리 종류와 사용자 지정 활성 화면 적용 여부별 게이트 목적(결정 10)"""
+    """권장 처리 종류와 사용자 지정 활성 화면 적용 여부별 게이트 목적"""
 
     def test_keyframe_actions_map_to_keyframe_fix(self) -> None:
         self.assertIs(purpose_for_action(SmartAction.ENCODE_OPT_KF), GatePurpose.KEYFRAME_FIX)
@@ -297,7 +297,7 @@ if __name__ == "__main__":
 
 
 class TestOutputDurationFromProbe(unittest.TestCase):
-    """결과 영상 길이는 영상 스트림 길이, 영상 DURATION 태그, 컨테이너 길이 순으로 구함(결정 10)"""
+    """결과 영상 길이는 영상 스트림 길이, 영상 DURATION 태그, 컨테이너 길이 순으로 구함"""
 
     def test_longer_audio_in_mp4_does_not_inflate_duration(self) -> None:
         """MP4에서 오디오가 9초, 영상이 6초이면 영상 스트림 길이 6초를 씀을 검증"""

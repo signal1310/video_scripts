@@ -219,7 +219,7 @@ class TestDiscardRows(unittest.TestCase):
         self.assertEqual(plain[0].discard_detail.stage, "사후 검사")
 
     def test_surge_done_line_is_flagged_for_the_caution_badge(self) -> None:
-        """급증 상한을 넘고 배치된 완료 줄만 주의 배지 표시 플래그가 서는지 검증(안 A)"""
+        """급증 상한을 넘고 배치된 완료 줄만 주의 배지 표시 플래그가 서는지 검증"""
         root = os.path.join("work", "root")
         surged = os.path.join(root, "a.mp4")
         plain = os.path.join(root, "b.mp4")

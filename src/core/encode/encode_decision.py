@@ -13,7 +13,7 @@ from typing import cast
 from src.core.encode.encode_gate import GateVerdict
 from src.core.encode.encode_progress import EarlyStopHit
 
-# - 결정 단계(PLAN 4.1절). 저장 값이므로 바꾸지 않음
+# - 결정 단계. 저장 값이므로 바꾸지 않음
 STAGE_PRECHECK: str = "precheck"
 STAGE_QUALITY_TRIAL: str = "quality_trial"
 STAGE_SIZE_TRIAL: str = "size_trial"

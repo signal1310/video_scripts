@@ -220,7 +220,7 @@ class PausableClock:
 
 
 def needs_long_run_notice(current_pause_sec: float) -> bool:
-    """현재 일시중지 지속 시간이 장시간 점유 안내 기준을 넘었는지 여부(결정 16)"""
+    """현재 일시중지 지속 시간이 장시간 점유 안내 기준을 넘었는지 여부"""
     return current_pause_sec > LONG_RUN_NOTICE_SEC
 
 

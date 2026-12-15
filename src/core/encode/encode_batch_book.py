@@ -221,7 +221,7 @@ class EncodeBatchBook:
     def label_of(self, path: str) -> str | None:
         """경로의 상태 표기. 배치 대상이 아니면 None
 
-        - 급증 상한을 넘고 배치된 완료 항목은 기존 완료 대신 주의 배지 글자를 씀(안 A)
+        - 급증 상한을 넘고 배치된 완료 항목은 기존 완료 대신 주의 배지 글자를 씀
         """
         state = self._states.get(path)
         if state is None:

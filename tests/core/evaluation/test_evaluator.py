@@ -1477,7 +1477,7 @@ def _source_opt(vid: VideoProps, cfg: ClassifierConfig) -> int:
 
 
 class TestContinuousDownscale(unittest.TestCase):
-    """결정 5 연속 배율 후보의 활성 화면 기준 크기, 미세 축소 가드, 고정 규격 비교와 인코딩 크기를 검증"""
+    """연속 배율 후보의 활성 화면 기준 크기, 미세 축소 가드, 고정 규격 비교와 인코딩 크기를 검증"""
 
     def setUp(self) -> None:
         _use_legacy_size_model(self)
@@ -1990,7 +1990,7 @@ class TestEncoderCalibration(unittest.TestCase):
         self.assertAlmostEqual(after, fixed + stream * (size_factor * min(1.0, 1.0 / 2.5, 0.8)))
 
     def test_keyframe_exceeded_expected_size_is_capped_at_decision_33_target(self) -> None:
-        """키프레임 초과 영상의 예상 크기가 결정 33 목표 크기를 넘지 않는지 검증"""
+        """키프레임 초과 영상의 예상 크기가 키프레임 교정 목표 크기를 넘지 않는지 검증"""
         cfg = ClassifierConfig()
         vid = _vid("optkf.mp4", 1300, 60.0, kf=5.0)
         ev = VideoEvaluator.evaluate_video(vid, cfg)

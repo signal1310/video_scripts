@@ -157,7 +157,7 @@ class TestEncoderCalibration(unittest.TestCase):
         self.assertEqual(to_encoder_quality(22.0), 22.0)
 
     def test_svt_av1_measured_qualities_map_to_crf_11_and_20(self) -> None:
-        """프리셋 4에서 기준 품질값 22/26이 같은 VMAF의 CRF 11/20으로 매핑됨을 검증(12.25절 200 재검산)"""
+        """프리셋 4에서 기준 품질값 22/26이 같은 VMAF의 CRF 11/20으로 매핑됨을 검증(AV1 실측 재검산)"""
         self.assertEqual(to_encoder_quality(22.0, encoder="libsvtav1", integer_scale=True), 11.0)
         self.assertEqual(to_encoder_quality(26.0, encoder="libsvtav1", integer_scale=True), 20.0)
 

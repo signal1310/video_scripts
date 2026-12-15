@@ -62,7 +62,7 @@ def _plan(layout: StreamLayout, *, source_ext: str = ".mp4", encoder: str = "hev
 
 
 class TestContainerAndStreams(unittest.TestCase):
-    """결정 8의 컨테이너 선택과 스트림 처리 표"""
+    """컨테이너 선택과 스트림 처리 규칙"""
 
     def test_container_keeps_original_and_moves_other_formats_to_mp4(self) -> None:
         """MP4, MKV, MOV는 원본 형식을 유지하고 WMV 등은 MP4로 바뀜을 검증"""
@@ -149,7 +149,7 @@ class TestEncodeTag(unittest.TestCase):
 
 
 class TestFfmpegArguments(unittest.TestCase):
-    """계획을 FFmpeg 인자로 바꾸는 규칙(4.3절 인자, 결정 7, 결정 8, 결정 27, 결정 9 표식)"""
+    """계획을 FFmpeg 인자로 바꾸는 규칙(인자 구성, 컨테이너, 10비트 유지, 인코딩 표식)"""
 
     def _args(self, plan: EncodePlan) -> list[str]:
         return build_ffmpeg_args(plan, "ffmpeg-custom")

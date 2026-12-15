@@ -277,7 +277,7 @@ def final_speed_text(elapsed: str, average: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class DesignationCounts:
-    """용량 절약과 변환 우선으로 나눈 대상 수 묶음(제안 2.3절, 2.4절)
+    """용량 절약과 변환 우선으로 나눈 대상 수 묶음(docs/policy/evaluation.md 절약 선별)
 
     - transform은 절약 선별을 거치지 않은 직접 지정(인코딩 지정, 사용자 지정 활성 화면) 대상
     - already_designated는 그 가운데 인코딩 표식이 있어 원래 보존 판정이었던 영상 수
@@ -292,7 +292,7 @@ class DesignationCounts:
 
 
 def is_transform_target(evaluation: VideoEvaluation) -> bool:
-    """절약 선별을 거치지 않은 직접 지정 대상인지 판별(제안 2.4절)
+    """절약 선별을 거치지 않은 직접 지정 대상인지 판별(docs/policy/evaluation.md 절약 선별)
 
     - `jobs_from_evaluations`와 같은 기준으로 게이트 목적을 구해 변환 우선만 셈(인코딩 지정, 사용자 지정 활성 화면,
       키프레임 초과, 호환 인코딩)
@@ -350,7 +350,7 @@ def transform_breakdown(evaluations: Sequence[VideoEvaluation]) -> tuple[tuple[s
 
 
 def designation_counts(evaluations: Sequence[VideoEvaluation]) -> DesignationCounts:
-    """대상 목록을 용량 절약과 변환 우선으로 나눠 셈(제안 2.4절)
+    """대상 목록을 용량 절약과 변환 우선으로 나눠 셈(docs/policy/evaluation.md 절약 선별)
 
     - already_designated는 판정과 같은 인코딩 근거(태그 상세, 태그 이름, 이력 지문)로 셈
     """

@@ -74,7 +74,7 @@ def _all_mode_versions() -> list[int]:
 
 
 class TestApprovedConstants(unittest.TestCase):
-    """12.17절 승인 확정값과 측정 규칙 버전이 고정값인지 검증"""
+    """승인 확정값과 측정 규칙 버전이 고정값인지 검증"""
 
     def test_constants_match_approved_values(self) -> None:
         self.assertEqual(ACTIVE_AREA_NO_BARS_RATIO, 0.90)

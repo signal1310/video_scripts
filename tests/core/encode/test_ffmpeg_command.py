@@ -254,7 +254,7 @@ class TestVideoArgsSummary(unittest.TestCase):
 
 
 class TestTenBitSdrCommandArguments(unittest.TestCase):
-    """10비트 SDR 유지 경로의 본 인코딩, 샘플 인코딩 인자 검증(결정 27)
+    """10비트 SDR 유지 경로의 본 인코딩, 샘플 인코딩 인자 검증
 
     - 디코딩 -> 필터(자르기, 축소) -> 인코딩 구간에 8비트 형식이 나오지 않아야 함
     """
@@ -321,7 +321,7 @@ class TestTenBitSdrCommandArguments(unittest.TestCase):
 
 
 class TestTenBitSdrSampleAndDowngradeArguments(unittest.TestCase):
-    """샘플 인코딩 경로의 10비트 인자와 H.264, HDR 8비트 경로 검증(결정 27)"""
+    """샘플 인코딩 경로의 10비트 인자와 H.264, HDR 8비트 경로 검증"""
 
     @staticmethod
     def _layout(transfer: str = "bt709") -> Any:
@@ -402,7 +402,7 @@ class TestTenBitSdrSampleAndDowngradeArguments(unittest.TestCase):
 
 
 class TestAv1EncoderArguments(unittest.TestCase):
-    """AV1 인코더 선택지의 본 인코딩, 샘플 인코딩 인자와 Main 정수 프로파일 검증(결정 22, 12.25절 200)"""
+    """AV1 인코더 선택지의 본 인코딩, 샘플 인코딩 인자와 Main 정수 프로파일 검증(AV1 실측 재검산)"""
 
     _LAYOUT = parse_stream_layout(
         {"streams": [{"index": 0, "codec_type": "video", "codec_name": "h264", "pix_fmt": "yuv420p"}]}

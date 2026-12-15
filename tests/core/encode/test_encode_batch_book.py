@@ -110,7 +110,7 @@ class EncodeBatchBookTests(unittest.TestCase):
         )
 
     def test_surge_done_item_shows_the_caution_badge_label_and_keeps_the_reason(self) -> None:
-        """급증 상한을 넘고 배치된 완료 항목은 주의 배지 글자를 쓰고 사유는 그대로 남는지 검증(안 A)"""
+        """급증 상한을 넘고 배치된 완료 항목은 주의 배지 글자를 쓰고 사유는 그대로 남는지 검증"""
         self.book.start([_A, _B])
         self.book.apply(_A, EncodeState.DONE, "원본 대비 +42% 급증")
         self.assertEqual(self.book.label_of(_A), "⚠ 완료")

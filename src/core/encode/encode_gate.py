@@ -33,11 +33,11 @@ from src.core.smart_action import (
 DATA_CODEC_TYPE: str = "data"
 DURATION_TOLERANCE_MIN_SEC: float = 0.5
 DURATION_TOLERANCE_RATIO: float = 0.005
-# - 변환 우선 인코딩 결과가 원본 크기의 이 배수를 넘으면 그대로 배치하지 않고 보류(제안 2.3절 3단계)
+# - 변환 우선 인코딩 결과가 원본 크기의 이 배수를 넘으면 그대로 배치하지 않고 보류
 TRANSFORM_SIZE_SURGE_RATIO: float = 1.30
 TRANSFORM_SIZE_SURGE_PREFIX: str = "원본 대비 +"
 TRANSFORM_SIZE_SURGE: str = TRANSFORM_SIZE_SURGE_PREFIX + "{percent}% 급증"
-# - 급증 상한을 넘어도 배치된 완료 행의 주의 배지 글자(안 A). 상태 이름은 기존 완료를 그대로 씀
+# - 급증 상한을 넘어도 배치된 완료 행의 주의 배지 글자. 상태 이름은 기존 완료를 그대로 씀
 DONE_SURGE_BADGE: str = "⚠ 완료"
 
 
@@ -75,7 +75,7 @@ def summarize_probe(probe: Mapping[str, Any]) -> OutputSummary:
     raw_format = probe.get("format")
     fmt: Mapping[str, Any] = raw_format if isinstance(raw_format, Mapping) else {}
     tags = format_tags(fmt)
-    # - 데이터 스트림은 결정 8에서 제외 대상이며, `-map_chapters 0`이면 MP4 muxer가 챕터 트랙을 데이터 스트림으로 다시 씀
+    # - 데이터 스트림은 스트림 처리 규칙에서 제외 대상이며, `-map_chapters 0`이면 MP4 muxer가 챕터 트랙을 데이터 스트림으로 다시 씀
     return OutputSummary(
         stream_count=sum(1 for stream in streams if stream.get("codec_type") != DATA_CODEC_TYPE),
         duration_sec=video_duration_sec(select_video_stream(streams), fmt),
@@ -152,7 +152,7 @@ def is_transform_surge_reason(reason: str) -> bool:
 
 
 def surge_done_badge(state: EncodeState, reason: str) -> str | None:
-    """완료 행이 급증 상한을 넘고 배치된 결과면 주의 배지 글자를, 아니면 None(안 A)"""
+    """완료 행이 급증 상한을 넘고 배치된 결과면 주의 배지 글자를, 아니면 None"""
     if state is EncodeState.DONE and is_transform_surge_reason(reason):
         return DONE_SURGE_BADGE
     return None

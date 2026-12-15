@@ -307,10 +307,10 @@ class TestMaxResolutionBasisGeometry(unittest.TestCase):
 
 
 class TestContinuousDimensions(unittest.TestCase):
-    """결정 5 연속 배율 크기의 활성 화면 기준, 4의 배수 내림, 축소 불가 조건을 검증"""
+    """연속 배율 크기의 활성 화면 기준, 4의 배수 내림, 축소 불가 조건을 검증"""
 
     def test_measured_clips_keep_aspect_and_align(self) -> None:
-        """12.25절 실측 표본(3840x2160 r 0.5694, 1920x1080 r 0.638)의 크기를 재현"""
+        """실측 표본(3840x2160 r 0.5694, 1920x1080 r 0.638)의 크기를 재현"""
         self.assertEqual(continuous_dimensions(3840, 2160, 0.5694, 0.8, 0.82), (3120, 1752))
         self.assertEqual(continuous_dimensions(1920, 1080, 0.638, 0.8, 0.82), (1672, 940))
 

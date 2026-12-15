@@ -105,7 +105,7 @@ def _ten_bit_layout(pix_fmt: str = "yuv420p10le", transfer: str = "bt709") -> St
 
 
 class TestTenBitSdrPixelFormat(unittest.TestCase):
-    """10비트 SDR 유지(결정 27) 픽셀 형식, 프로필, H.264 8비트 사유를 검증"""
+    """10비트 SDR 유지 픽셀 형식, 프로필, H.264 8비트 사유를 검증"""
 
     def _plan(self, encoder: str, layout: StreamLayout) -> EncodePlan:
         return build_encode_plan(
@@ -171,7 +171,7 @@ class TestTenBitSdrPixelFormat(unittest.TestCase):
 
 
 class TestTenBitOutputFromEightBitSource(unittest.TestCase):
-    """8비트 SDR 원본을 10비트로 올려 저장하는 설정(E2-3)의 픽셀 형식과 프로필을 검증"""
+    """8비트 SDR 원본을 10비트로 올려 저장하는 설정의 픽셀 형식과 프로필을 검증"""
 
     _EIGHT_BIT = parse_stream_layout({"streams": [{**_VIDEO, "index": 0, "pix_fmt": "yuv420p"}]})
     _HDR = parse_stream_layout(

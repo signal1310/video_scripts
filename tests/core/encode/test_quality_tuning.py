@@ -121,7 +121,7 @@ class TestSavingQualityAdjustment(unittest.TestCase):
 
 
 class TestQualityTuning(unittest.TestCase):
-    """결정 33 구간 배치, 비영상 분리, 2차/최종 품질값 계산, 재시도 판정을 검증"""
+    """품질값 자동 조정 구간 배치, 비영상 분리, 2차/최종 품질값 계산, 재시도 판정을 검증"""
 
     def test_sample_segments_handles_short_and_normal_videos(self) -> None:
         self.assertEqual(sample_segments(0.0), ())

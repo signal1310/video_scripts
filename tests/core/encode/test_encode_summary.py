@@ -252,7 +252,7 @@ class AttentionBoxTests(unittest.TestCase):
 
 
 class DesignationCountTests(unittest.TestCase):
-    """용량 절약과 변환 우선으로 나눈 대상 수와 시작 확인 창 요약 줄을 검증(제안 2.3절, 2.4절)"""
+    """용량 절약과 변환 우선으로 나눈 대상 수와 시작 확인 창 요약 줄을 검증"""
 
     def test_counts_split_saving_and_transform_targets(self) -> None:
         """절약 선별 대상과 직접 지정 대상을 나눠 세고, 직접 지정 중 인코딩 근거가 있는 영상을 함께 셈"""

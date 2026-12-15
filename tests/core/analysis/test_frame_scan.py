@@ -354,7 +354,7 @@ class TestBlendEdgeColumn(unittest.TestCase):
     def _frame(self, edge_luma: int, *, picture: int = 200) -> list[list[int]]:
         """왼쪽 검은 여백 105열, 경계 혼합 열, 오른쪽 그림으로 이루어진 480x360 회색 평면
 
-        - video23 실측 경계 열(12.21절): 여백 16, 혼합 열 105(그림 218 방향), 그림 첫 열 106(그림)
+        - video23 실측 경계 열: 여백 16, 혼합 열 105(그림 218 방향), 그림 첫 열 106(그림)
         - 혼합 열 못지않게 여백 열도 남겨 어느 쪽이 여백인지 판정이 갈리는 상황을 재현
         """
         width, height = 480, 360

@@ -36,7 +36,7 @@ BUFSIZE_MULTIPLIER: int = 2
 # - 진행 값은 stdout으로 기계 판독 형식을 내보내고, 사람이 읽는 통계 줄은 끔
 PROGRESS_ARGS: tuple[str, ...] = ("-progress", "pipe:1", "-nostats")
 CONTAINER_FORMAT_NAMES: dict[str, str] = {"mp4": "mp4", "mkv": "matroska", "mov": "mov"}
-# - HEVC 출력은 mp4/mov에서 hvc1 태그를 써야 재생기가 인식(결정 27)
+# - HEVC 출력은 mp4/mov에서 hvc1 태그를 써야 재생기가 인식
 HEVC_MP4_TAG: str = "hvc1"
 
 
@@ -182,7 +182,7 @@ def build_ffmpeg_args(plan: EncodePlan, ffmpeg_executable: str = FFMPEG_EXECUTAB
     args += stream_args
 
     args += ["-map_metadata", "0", "-map_chapters", "0"]
-    # - MOV 입력의 타임코드 트랙(데이터 스트림)을 MP4, MOV muxer가 자동으로 되살리지 않도록 끔(결정 8 제외 규칙)
+    # - MOV 입력의 타임코드 트랙(데이터 스트림)을 MP4, MOV muxer가 자동으로 되살리지 않도록 끔(스트림 제외 규칙)
     if plan.container != CONTAINER_MKV:
         args += ["-write_tmcd", "0"]
     args += _metadata_args(plan)

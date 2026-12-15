@@ -40,6 +40,7 @@
 |---|---|---|---|
 | [metadata-validation](metadata-validation/PLAN.md) | `running` | - | - |
 | [module-health-and-extensibility](module-health-and-extensibility/PLAN.md) | `ready` | - | - |
+| [dev-verification-speed](dev-verification-speed/PLAN.md) | `hold` | metadata-validation | 선행 계획 metadata-validation 완료 대기 |
 | [encode-history](encode-history/PLAN.md) | `hold` | codebase-cleanup, module-health-and-extensibility | 선행 계획 완료 대기. 2단계는 E2, E3 시안 확정도 필요 |
 | [encode-eta-accuracy](encode-eta-accuracy/PLAN.md) | `hold` | - | 화면 연결은 다른 PC나 구성의 기록 2배치 이상과 4.4절 판정 통과 대기 |
 

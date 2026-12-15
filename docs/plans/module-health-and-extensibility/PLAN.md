@@ -17,7 +17,7 @@
 
 | | |
 |---|---|
-| **목표** | 정기 리뷰용 모듈 건강 리포트와 감사 체크(`0-1`~`0-2`), `EncodeCoordinator` 분리, 예외 규칙 AST 핸들러 테이블화, 잔여 고복잡도 함수/실제 파편/디미터 체인 정리(`1-1`~`1-4`), `EncodePlan`/`ffmpeg_command`/`encode_gate` 확장 경계 및 `EncodeState`/`batch_subdir_for` 안전장치 정비(`2-1`~`2-2`) |
+| **목표** | 정기 리뷰용 모듈 건강 리포트와 감사 체크(`0-1`\~`0-2`), `EncodeCoordinator` 분리, 예외 규칙 AST 핸들러 테이블화, 잔여 고복잡도 함수/실제 파편/디미터 체인 정리(`1-1`\~`1-4`), `EncodePlan`/`ffmpeg_command`/`encode_gate` 확장 경계 및 `EncodeState`/`batch_subdir_for` 안전장치 정비(`2-1`\~`2-2`) |
 | **배경** | `EncodeCoordinator`(742줄, `src` 임포트 42개 1위, 필드 32개)와 `encode_plan`/`ffmpeg_command`/`encode_gate`의 고정 분기가 앞으로 진행할 `encode-history`와 `TODO.md` 1.2절(예외 규칙 문법 확장), 2절(비절약 인코딩 8종)의 핵심 병목이자 수정 집중 지점이기 때문 |
 | **진행 상황** | `codebase-cleanup`과 `policy-and-lifecycle` 완료(`0-1` 착수 가능) |
 | **다음 작업** | `0-1`부터 순차 착수 |
@@ -94,7 +94,7 @@
 
 기준 커밋: `c41154e` (모듈 크기 검토 실측 `4f2c8f6` + 대청소 `4-2a`/`4-3b` 부분 병합 반영).
 
-- **대청소 잔여와의 경계**: `codebase-cleanup`에서 `4-1a`~`4-3b`, `4-5a`~`4-5d`, `X1-b-D6`이 진행/대기 중이며 `4-5a`~`4-5d`가 `verify_module_size.py` 보정, `check_meta_reminders.py` 증분 알림, Ruff `C901 = 18` 1차 도입, `service/` 순환 검사를 처리한다.
+- **대청소 잔여와의 경계**: `codebase-cleanup`에서 `4-1a`\~`4-3b`, `4-5a`\~`4-5d`, `X1-b-D6`이 진행/대기 중이며 `4-5a`\~`4-5d`가 `verify_module_size.py` 보정, `check_meta_reminders.py` 증분 알림, Ruff `C901 = 18` 1차 도입, `service/` 순환 검사를 처리한다.
 - **잔여 대형 허브 지표(`4f2c8f6` 실측, `c41154e` 기준 줄 수 동일)**:
   - `src/gui/controllers/encode_coordinator.py`: 742줄, `src` 임포트 42개(전체 1위), `__init__` 필드 32개, 메서드 45개.
   - `src/gui/controllers/session_persistence.py`: 316줄, 디미터 체인(`self.a.b.c.d`) 10건(전체 1위).
@@ -121,9 +121,9 @@
   - `check.ps1`에는 넣지 않는 읽기 전용 CLI 스크립트(표준 라이브러리 `ast`, `git log`만 사용).
   - 출력 항목(상위 10개): (1) Git 핫스팟(최근 비-대량이동 커밋 수 x `sum_cc`), (2) `src` Fan-Out 상위(`Ce >= 25`), (3) 클래스 메서드 수(`>= 50`) 및 `__init__` 필드 수(`>= 25`), (4) 디미터 체인(`>= 4`), (5) `tests/` 비-`self` `._` 접근 상위 `src/` 대상 모듈.
   - `.agents/skills/periodic-review/SKILL.md` 리뷰 시작 절차에 리포트 실행 안내 1줄을 추가하고 `python scripts/sync_skills.py --write`로 `.claude/skills/`를 동기화한다.
-- **`0-2` 감사 체크 보강 및 `4-5a`~`4-5d` 이후 기준선 검증**
+- **`0-2` 감사 체크 보강 및 `4-5a`\~`4-5d` 이후 기준선 검증**
   - `REVIEW.md` 7.2절 감사 확인 목록에 "신규/수정 테스트가 `src/` 객체의 비공개(`_`) 메서드/속성에 새로 결합하지 않았는지" 1줄을 추가한다.
-  - `codebase-cleanup` `4-5a`~`4-5d` 완료 상태의 저장소에서 `report_module_health.py` 초기 기준선과 `C901 = 15` 기준 위반 목록을 측정해 1단계(`1-1`~`1-4`) 브리프 입력으로 확정한다.
+  - `codebase-cleanup` `4-5a`\~`4-5d` 완료 상태의 저장소에서 `report_module_health.py` 초기 기준선과 `C901 = 15` 기준 위반 목록을 측정해 1단계(`1-1`\~`1-4`) 브리프 입력으로 확정한다.
 
 ### 4.2 1단계: 잔여 허브, 복잡도, 파편, 디미터 체인 정리 (`1-1`~`1-4`, 동작 불변)
 

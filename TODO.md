@@ -91,7 +91,7 @@
 * **(선택) SQLite 상수와 보조 파일**: `SQLITE_BUSY_TIMEOUT_SEC` 저장소별 중복 통합, [`analysis_connection.py`](src/service/analysis_connection.py) `SQLITE_SIDE_FILE_SUFFIXES`에 `-journal` 추가.
 * **(선택) 비교 캔버스**: [`frame_compare_canvas.py`](src/gui/compare/frame_compare_canvas.py) 크기 조회 `lambda` 순환 참조 해소, 테스트 전용 `is_fit()` 정리.
 * **(선택) 테스트 도우미 중복**: `tests/gui/dialogs/` 예외 규칙 창 테스트 2개 모듈의 `make_video` 통합.
-* **(추후) 부하에서 느린 테스트**: `tests/service/frame_analysis` 샤드 시간 초과 간헐 발생 완화.
+* **(추후) 부하에서 느린 테스트**: `tests/service/frame_analysis` 샤드 시간 초과 간헐 발생 완화([`dev-verification-speed`](docs/plans/dev-verification-speed/PLAN.md)).
 
 ### 6.4. 긴 함수
 
@@ -117,7 +117,7 @@
 * **(추후) `check.ps1` 병렬 실행의 1초 타임아웃 간헐 실패**: `tests.tools.test_check_runner` `test_fault_timeout_dumps_stack_inside_shard` 원인 조사.
 * **(본격 진행 예정) 병렬 부하에서 깨지는 시점 의존 테스트 결정적 수정**: `tests.gui.dialogs.test_exception_rules_dialog` `test_acceptance_enter_keeps_popover_open`과 `tests.gui.table.test_table_top_restore` `test_saved_file_stays_on_top_after_the_analysis_report_rebuilds_rows`를 타이머/함수 직접 호출로 전환.
 * **(선택) 전수 점검 이관 목록**(2026-12-03, 테스트 공백과 실기 확인):
-  * 테스트 공백: `P1-D1`/`P1-D3`(지문, `excluded_dirnames`), `P2-D5`/`P2-D6`(`baseline_cq` 경계, 정책 우선순위), `P3-A-D6`/`P3-A-D7`(취소 중 CPU 재시도 금지, 절전, 메타데이터/색 인자), `P4-B-D1`(SSIM 캐시 복원), `P5-C-D4`(BMP 폴백 반대 순서), `P6-A-D10`(4판 미적중), `P6-B-D8`(도움말/CUI), `X1-a-D2`/`D5`/`D6`, `X1-b-D2`/`D3`/`D5`, `X2-a-D5`/`D7`~`D9`, `X2-b-D7`/`D8`, `X3-a-D3`, `X3-b-D8`, `X4-a-D1`~`D3`/`D7`, `X4-c-D6`.
+  * 테스트 공백: `P1-D1`/`P1-D3`(지문, `excluded_dirnames`), `P2-D5`/`P2-D6`(`baseline_cq` 경계, 정책 우선순위), `P3-A-D6`/`P3-A-D7`(취소 중 CPU 재시도 금지, 절전, 메타데이터/색 인자), `P4-B-D1`(SSIM 캐시 복원), `P5-C-D4`(BMP 폴백 반대 순서), `P6-A-D10`(4판 미적중), `P6-B-D8`(도움말/CUI), `X1-a-D2`/`D5`/`D6`, `X1-b-D2`/`D3`/`D5`, `X2-a-D5`/`D7`\~`D9`, `X2-b-D7`/`D8`, `X3-a-D3`, `X3-b-D8`, `X4-a-D1`\~`D3`/`D7`, `X4-c-D6`.
   * 현행 유지: 명령 기록 표 영상 열 더블클릭 명령 복사([`app-data-and-ux.md`](docs/policy/app-data-and-ux.md)).
   * 사용자 실기 확인: [`docs/QA_CHECKLIST.md`](docs/QA_CHECKLIST.md).
 
@@ -135,3 +135,4 @@
 
 * **(추후) `next-plan` 스킬 도입 검토** (`plan-new`와 분리된 **단계 실행 전용**): `INDEX.md`의 `ready` 최상위 계획 선택 -> 대기 사유/결정 대기/시안/모델 점검 -> `worker-brief`로 브리지 큐 투입 -> 병합 뒤 `PLAN.md` 단계 상태와 `INDEX.md` 갱신. `encode-history` 처리 경험으로 점검 항목이 안정되거나 두 번째 계획이 `ready`가 되면 `.agents/skills/next-plan/SKILL.md`로 신설(`sync_skills.py --write`, `README.md`, `ARCHITECTURE.md` 동기화).
 * **(선택) 단계표 상태 표기 정리**: 단계표 상태 값이 백틱으로 감싸여 있어 단순 grep과 검사 파서 기준을 맞출지 검토.
+* **(선택) `docs/plans/TEMPLATE.md` 세부 표기 규칙 정비**: 결정 번호 접두어(`D1`/`M1`/`V1` 등), `2.2` 결정 상태 표 열/상태 값, 단계 번호 시작 기준(`0-1` vs `1-1`), 보류 사유 기록 위치(`5절` vs `6.1절`)를 한 기준으로 정리.

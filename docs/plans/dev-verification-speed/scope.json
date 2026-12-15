@@ -1,0 +1,15 @@
+[
+  "REVIEW.md",
+  "AGENTS.md",
+  "scripts/hooks/pre-commit",
+  "scripts/check.ps1",
+  "scripts/check_runner.py",
+  "scripts/verify_test_coverage.py",
+  "tests/_frame_analysis_fakes.py",
+  "tests/core/analysis/test_frame_analysis_runner.py",
+  "tests/service/frame_analysis/test_frame_analysis_service.py",
+  "tests/tools/test_check_runner.py",
+  "tests/tools/test_check_verified.py",
+  "tests/tools/test_metadata_sync.py",
+  "pyproject.toml"
+]

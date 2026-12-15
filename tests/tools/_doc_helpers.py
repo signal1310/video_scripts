@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import ast
 import math
+import os
 import pathlib
+import posixpath
 import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -95,6 +97,27 @@ def split_table_row(line: str) -> list[str]:
 def strip_ticks(text: str) -> str:
     """백틱을 걷어낸 문자열"""
     return text.replace("`", "").strip()
+
+
+def exists_exact_case(base: pathlib.Path, rel_path: str) -> bool:
+    """경로 세그먼트별 실제 엔트리 이름이 대소문자까지 일치하는지 판정
+
+    - Windows 대소문자 무시 파일시스템에서 `Path.exists()`가 옛 대소문자를 통과시키는 문제를 차단
+    - 빈 세그먼트, `.`, `..`, 절대 경로, 순회 중 없는 세그먼트는 안전하게 False
+    """
+    parts = rel_path.split("/")
+    if not parts or rel_path.startswith("/") or any(part in {"", ".", ".."} for part in parts):
+        return False
+    current = base
+    for part in parts:
+        try:
+            entries = os.listdir(current)
+        except OSError:
+            return False
+        if part not in entries:
+            return False
+        current = current / part
+    return True
 
 
 def normalize_key(text: str) -> str:
@@ -496,7 +519,7 @@ def reference_line_problems(
     for item in items:
         for file_path in item.files:
             target = root / file_path
-            if not target.is_file():
+            if not exists_exact_case(root, file_path) or not target.is_file():
                 problems.append(f"{doc_path}:{line_no} 기준 코드 파일 없음: {file_path}")
                 continue
             if not item.symbols:
@@ -527,7 +550,7 @@ def reference_code_problems(
     problems: list[str] = []
     for doc_path in targets:
         source = root / doc_path
-        if not source.is_file():
+        if not exists_exact_case(root, doc_path) or not source.is_file():
             problems.append(f"{doc_path} 파일 없음")
             continue
         if stats is not None:
@@ -625,10 +648,10 @@ def anchor_link_problems(
         file_part, _sep, anchor = target.partition("#")
         if file_part:
             resolved = pathlib.PurePosixPath(doc_path).parent / file_part
-            if not (root / resolved).is_file():
+            doc_key = posixpath.normpath(resolved.as_posix())
+            if not exists_exact_case(root, doc_key) or not (root / doc_key).is_file():
                 problems.append(f"{doc_path}:{line_no} 링크 대상 파일 없음: {target}")
                 continue
-            doc_key = resolved.as_posix()
         else:
             doc_key = doc_path
         if not anchor:
@@ -657,7 +680,7 @@ def policy_anchor_problems(
     problems: list[str] = []
     for doc_path in targets:
         source = root / doc_path
-        if not source.is_file():
+        if not exists_exact_case(root, doc_path) or not source.is_file():
             problems.append(f"{doc_path} 파일 없음")
             continue
         if stats is not None:

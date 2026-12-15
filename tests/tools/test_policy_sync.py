@@ -25,6 +25,7 @@ from tests.tools._doc_helpers import (
     anchored_text,
     code_spans,
     evaluate_constant_row,
+    exists_exact_case,
     find_section,
     find_single_row,
     find_table,
@@ -195,7 +196,9 @@ def _resolve(module_name: str, symbol: str) -> Any:
 
 
 def _read_doc(rel_path: str) -> str:
-    """정책 문서 텍스트 읽기"""
+    """정책 문서 텍스트 읽기(대소문자까지 일치하는 경로만)"""
+    if not exists_exact_case(_REPO_ROOT, rel_path):
+        raise ValueError(f"{rel_path}: 대소문자까지 일치하는 문서 경로가 없음")
     return (_REPO_ROOT / rel_path).read_text(encoding="utf-8")
 
 
@@ -256,6 +259,24 @@ class TestPolicyContractsStructure(unittest.TestCase):
                 _declared_keys(contract)
             ):
                 problems.append(f"{contract_id}: 검사 항목 없음")
+        self.assertEqual(problems, [], "\n".join(problems))
+
+    def test_contract_paths_match_exact_case(self) -> None:
+        """contracts.json의 정책 문서와 코드 모듈 경로가 대소문자까지 일치"""
+        problems: list[str] = []
+        for contract in _load_contracts():
+            contract_id = str(contract.get("id"))
+            doc_path = str(contract.get("policy_doc"))
+            if not exists_exact_case(_REPO_ROOT, doc_path):
+                problems.append(f"{contract_id}: 정책 문서 경로 불일치 {doc_path}")
+            modules = [str(contract[key]) for key in ("module", "config_module") if key in contract]
+            for check in contract.get("checks", []):
+                entries = check["symbols"] if check.get("format") == "ordered" else [check]
+                modules.extend(str(entry["module"]) for entry in entries if "module" in entry)
+            for module in modules:
+                rel_path = module.replace(".", "/") + ".py"
+                if not exists_exact_case(_REPO_ROOT, rel_path):
+                    problems.append(f"{contract_id}: 모듈 경로 불일치 {rel_path}")
         self.assertEqual(problems, [], "\n".join(problems))
 
     def test_declared_modules_and_symbols_resolve(self) -> None:

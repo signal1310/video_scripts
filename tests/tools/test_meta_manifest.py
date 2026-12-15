@@ -250,6 +250,75 @@ class TestManifestFailureBranches(unittest.TestCase):
             self.assertEqual(len(problems), 1)
             self.assertIn("docs/missing.md", problems[0])
 
+    def test_schema_reports_uppercase_document_path(self) -> None:
+        """매니페스트 문서 경로가 실제 파일과 대소문자가 다르면 실패"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            _write(root / "docs" / "user_guide.md", "# 안내\n")
+            meta = _meta_documents(
+                {"path": "docs/USER_GUIDE.md", "roles": ["user_doc"], "size_budget_kb": None}
+            )
+            joined = "\n".join(mm.meta_docs_schema_problems(root, meta))
+            self.assertIn("docs/USER_GUIDE.md: 문서 파일 없음", joined)
+
+    def test_doc_map_requires_exact_case(self) -> None:
+        """문서 지도 파일 경로가 대소문자까지 달라도 실패"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            _write(root / "agents.md", "### 0.1 문서 지도\n- `README.md`: 개요\n")
+            meta = _meta_documents(
+                {"path": "README.md", "roles": ["doc_map"], "size_budget_kb": None}
+            )
+            meta["doc_map"] = {"doc": "AGENTS.md", "heading": "0.1 문서 지도"}
+            problems = mm.doc_map_problems(root, meta)
+            self.assertTrue(any("문서 지도 파일 없음" in problem for problem in problems))
+
+    def test_standing_path_requires_exact_case(self) -> None:
+        """상시 문서의 백틱 경로가 대소문자까지 일치해야 통과"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            _write(root / "docs" / "user_guide.md", "# 안내\n")
+            _write(root / "AGENTS.md", "## 0. 절\n- `docs/user_guide.md` 안내\n")
+            meta = _meta_documents(
+                {"path": "AGENTS.md", "roles": ["standing_doc"], "size_budget_kb": None}
+            )
+            self.assertEqual(mm.standing_path_problems(root, meta), [])
+            _write(root / "AGENTS.md", "## 0. 절\n- `docs/USER_GUIDE.md` 안내\n")
+            problems = mm.standing_path_problems(root, meta)
+            self.assertTrue(any("docs/USER_GUIDE.md" in problem for problem in problems))
+
+    def test_standing_doc_path_itself_requires_exact_case(self) -> None:
+        """상시 문서 자체 경로도 대소문자까지 일치해야 통과"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            _write(root / "agents.md", "## 0. 절\n")
+            meta = _meta_documents(
+                {"path": "AGENTS.md", "roles": ["standing_doc"], "size_budget_kb": None}
+            )
+            self.assertEqual(
+                mm.standing_path_problems(root, meta), ["AGENTS.md: 상시 문서 없음"]
+            )
+
+    def test_architecture_entry_requires_exact_case(self) -> None:
+        """대표 진입점 `.py` 경로가 대소문자까지 일치해야 통과"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            _write(root / "src" / "core" / "sample.py", "VALUE = 1\n")
+            _write(
+                root / "ARCHITECTURE.md",
+                "| 패키지 | 책임 | 대표 진입점 | 의존 방향 |\n| --- | --- | --- | --- |\n"
+                "| `core/` 직속 | 모델 | `sample.py` | - |\n",
+            )
+            _paths, problems = mm.architecture_entry_paths(root, "ARCHITECTURE.md")
+            self.assertEqual(problems, [])
+            _write(
+                root / "ARCHITECTURE.md",
+                "| 패키지 | 책임 | 대표 진입점 | 의존 방향 |\n| --- | --- | --- | --- |\n"
+                "| `core/` 직속 | 모델 | `Sample.py` | - |\n",
+            )
+            _paths, problems = mm.architecture_entry_paths(root, "ARCHITECTURE.md")
+            self.assertTrue(any("src/core/Sample.py" in problem for problem in problems))
+
     def test_python_version_reports_mismatch(self) -> None:
         """requires-python, Ruff, BasedPyright 버전이 다르면 실패"""
         with tempfile.TemporaryDirectory() as tmp:

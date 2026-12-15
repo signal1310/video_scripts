@@ -24,7 +24,7 @@ from scripts.check_meta_reminders import (
     PLAN_ORDER_HEADER,
 )
 
-from tests.tools._doc_helpers import find_section, split_table_row
+from tests.tools._doc_helpers import exists_exact_case, find_section, split_table_row
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLANS_REL_PATH = "docs/plans"
@@ -429,13 +429,14 @@ def _index_problems(
 
 
 def _plan_texts(root: pathlib.Path, names: list[str]) -> dict[str, str]:
-    """활성 계획 이름별 `PLAN.md` 본문(없으면 생략)"""
+    """활성 계획 이름별 `PLAN.md` 본문(대소문자까지 일치하는 파일만, 없으면 생략)"""
     texts: dict[str, str] = {}
     for name in names:
+        rel_path = f"{PLANS_REL_PATH}/{name}/{PLAN_FILE_NAME}"
+        if not exists_exact_case(root, rel_path):
+            continue
         try:
-            texts[name] = (root / PLANS_REL_PATH / name / PLAN_FILE_NAME).read_text(
-                encoding="utf-8"
-            )
+            texts[name] = (root / rel_path).read_text(encoding="utf-8")
         except OSError:
             continue
     return texts
@@ -446,6 +447,8 @@ def plan_index_problems_for_root(root: pathlib.Path) -> list[str]:
 
     - 색인은 한 번만 파싱해 규칙 검사와 보존 커밋 검사에 함께 씀
     """
+    if not exists_exact_case(root, INDEX_REL_PATH):
+        return [f"{INDEX_REL_PATH}: 대소문자까지 일치하는 색인 파일을 읽을 수 없음"]
     try:
         index_text = (root / INDEX_REL_PATH).read_text(encoding="utf-8")
     except OSError:
@@ -719,6 +722,35 @@ class TestStagingCopy(unittest.TestCase):
             )
             problems = plan_index_problems_for_root(root)
             self.assertTrue(any("보존 기준 커밋 형식 불일치" in problem for problem in problems))
+
+    def test_uppercase_plan_file_is_not_read(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            directory = root / PLANS_REL_PATH / "alpha"
+            directory.mkdir(parents=True)
+            (directory / "Plan.md").write_text(_minimal_plan(), encoding="utf-8")
+            _write_index(
+                root,
+                _INDEX_RULE_HEADER
+                + "| [alpha](alpha/PLAN.md) | `running` | - | - |\n\n"
+                + _COMPLETED_RULE_HEADER,
+            )
+            problems = plan_index_problems_for_root(root)
+            self.assertTrue(any("PLAN.md를 읽을 수 없음" in problem for problem in problems))
+
+    def test_uppercase_index_file_is_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            _write_plan(root, "alpha", _minimal_plan())
+            plans = root / PLANS_REL_PATH
+            (plans / "Index.md").write_text(
+                _INDEX_RULE_HEADER + "| [alpha](alpha/PLAN.md) | `running` | - | - |\n",
+                encoding="utf-8",
+            )
+            problems = plan_index_problems_for_root(root)
+            self.assertTrue(
+                any("대소문자까지 일치하는 색인 파일" in problem for problem in problems)
+            )
 
 
 class TestPreservationRestoration(unittest.TestCase):

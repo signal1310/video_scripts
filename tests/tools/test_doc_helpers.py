@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pathlib
+import tempfile
 import unittest
 from typing import Any
 
@@ -10,12 +12,14 @@ from tests.tools._doc_helpers import (
     accidental_tilde_strikethrough_problems,
     anchor_link_problems,
     evaluate_constant_row,
+    exists_exact_case,
     find_section,
     find_table,
     heading_anchors,
     local_markdown_links,
     missing_numbers,
     operator_segments,
+    policy_anchor_problems,
     reason_review_row_problems,
     reference_line_problems,
     strip_ticks,
@@ -305,6 +309,70 @@ class TestAccidentalTildeStrikethrough(unittest.TestCase):
             "```\n"
         )
         self.assertEqual(accidental_tilde_strikethrough_problems(text, "sample.md"), [])
+
+
+class TestExactCasePaths(unittest.TestCase):
+    """대소문자 무시 파일시스템에서도 실제 엔트리 이름과 다른 표기를 실패로 검출"""
+
+    def _make_docs(self, root: pathlib.Path) -> None:
+        (root / "docs").mkdir()
+        (root / "docs" / "user_guide.md").write_text("# 안내\n", encoding="utf-8")
+
+    def test_helper_compares_each_segment_case(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._make_docs(root)
+            self.assertTrue(exists_exact_case(root, "docs/user_guide.md"))
+            self.assertFalse(exists_exact_case(root, "docs/USER_GUIDE.md"))
+            self.assertFalse(exists_exact_case(root, "Docs/user_guide.md"))
+            self.assertTrue(exists_exact_case(root, "docs"))
+
+    def test_helper_rejects_unsafe_or_missing_segments(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._make_docs(root)
+            for rel_path in (
+                "",
+                ".",
+                "..",
+                "/docs/user_guide.md",
+                "docs//user_guide.md",
+                "docs/./user_guide.md",
+                "docs/../docs/user_guide.md",
+                "docs/missing.md",
+            ):
+                with self.subTest(rel_path=rel_path):
+                    self.assertFalse(exists_exact_case(root, rel_path))
+
+    def test_local_link_uppercase_variant_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._make_docs(root)
+            exact = anchor_link_problems(root, "docs/readme.md", "[문서](user_guide.md)\n")
+            self.assertEqual(exact, [])
+            problems = anchor_link_problems(root, "docs/readme.md", "[문서](USER_GUIDE.md)\n")
+            self.assertTrue(problems, "대문자 링크는 실패해야 함")
+            self.assertIn("USER_GUIDE.md", problems[0])
+
+    def test_reference_code_uppercase_path_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "src" / "core").mkdir(parents=True)
+            (root / "src" / "core" / "quality_target.py").write_text("VALUE = 1\n", encoding="utf-8")
+            line = "- **기준 코드**: `src/core/QUALITY_TARGET.py`"
+            problems = reference_line_problems(root, _DOC, line, 1)
+            self.assertTrue(problems, "대문자 기준 코드 경로는 실패해야 함")
+            self.assertIn("QUALITY_TARGET.py", problems[0])
+
+    def test_policy_uppercase_document_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "docs" / "policy").mkdir(parents=True)
+            (root / "docs" / "policy" / "evaluation.md").write_text("# 정책\n", encoding="utf-8")
+            self.assertEqual(policy_anchor_problems(root, ["docs/policy/evaluation.md"]), [])
+            problems = policy_anchor_problems(root, ["docs/policy/EVALUATION.md"])
+            self.assertTrue(problems, "대문자 정책 문서 경로는 실패해야 함")
+            self.assertIn("EVALUATION.md", problems[0])
 
 
 if __name__ == "__main__":

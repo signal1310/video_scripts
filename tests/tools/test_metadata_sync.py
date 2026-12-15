@@ -1,9 +1,12 @@
 """코드, 문서, IDE 설정, 에이전트 스킬 메타데이터 동기화 검증"""
 
 import ast
+import fnmatch
 import json
 import pathlib
+import posixpath
 import re
+import tempfile
 import unittest
 from dataclasses import fields
 
@@ -23,7 +26,10 @@ from src.core.settings.shortcuts import (
 from src.gui.help.glossary_data import GLOSSARY_TERMS
 from src.gui.table.table_model import VideoTableModel
 from tests._repo_root import REPO_ROOT as _REPO_ROOT
-from tests.tools._doc_helpers import accidental_tilde_strikethrough_problems
+from tests.tools._doc_helpers import (
+    accidental_tilde_strikethrough_problems,
+    exists_exact_case,
+)
 from tests.tools._meta_manifest import (
     load_meta_docs,
     meta_docs_schema_problems,
@@ -111,15 +117,16 @@ def _extract_exception_rule_whitelists() -> tuple[set[str], set[str], set[str]]:
 
 
 def _resolves_to_module(dotted: str) -> bool:
-    """점 경로가 저장소의 모듈이나 패키지를 가리키는지 판정. 모듈 뒤에 붙은 심볼 이름은 허용"""
+    """점 경로가 저장소의 모듈이나 패키지를 대소문자까지 맞게 가리키는지 판정. 모듈 뒤 심볼 이름은 허용"""
     parts = dotted.split(".")
     for end in range(len(parts), 1, -1):
-        base = _REPO_ROOT.joinpath(*parts[:end])
-        if base.with_suffix(".py").is_file():
+        module_rel = "/".join(parts[:end]) + ".py"
+        if exists_exact_case(_REPO_ROOT, module_rel):
             return True
-        init = base / "__init__.py"
-        if init.is_file():
-            return end == len(parts) or parts[end] in init.read_text(encoding="utf-8")
+        init_rel = "/".join([*parts[:end], "__init__.py"])
+        if exists_exact_case(_REPO_ROOT, init_rel):
+            init_text = (_REPO_ROOT / init_rel).read_text(encoding="utf-8")
+            return end == len(parts) or parts[end] in init_text
     return False
 
 
@@ -140,12 +147,52 @@ def _index_plan_scopes() -> list[PlanScope]:
     return parse_plan_scopes(_INDEX_PATH.read_text(encoding="utf-8"), _PLANS_DIR)
 
 
-def _glob_matches_existing(pattern: str) -> bool:
-    """적용 범위 경로/글롭이 저장소에 하나 이상 존재하는지 판정"""
+def _segment_matches(directory: pathlib.Path, segment: str) -> list[pathlib.Path]:
+    """한 경로 세그먼트와 이름이 대소문자까지 맞는 하위 엔트리 목록
+
+    - `**`는 현재 폴더와 모든 하위 폴더를 후보로 넘겨 중간 세그먼트도 `Path.glob`처럼 하위 폴더를 건너뜀
+    """
+    if segment == "**":
+        return [directory, *sorted(path for path in directory.rglob("*") if path.is_dir())]
     try:
-        return next(iter(_REPO_ROOT.glob(pattern)), None) is not None
-    except (ValueError, NotImplementedError):
-        return False
+        entries = sorted(directory.iterdir())
+    except OSError:
+        return []
+    return [entry for entry in entries if fnmatch.fnmatchcase(entry.name, segment)]
+
+
+def _glob_matches_existing(pattern: str, root: pathlib.Path | None = None) -> bool:
+    """적용 범위 경로/글롭이 저장소에 하나 이상 존재하는지 대소문자까지 판정
+
+    - Windows의 대소문자 무시 글롭과 달리 세그먼트별 실제 엔트리 이름을 비교
+    """
+    base = _REPO_ROOT if root is None else root
+    positions = [base]
+    for segment in pattern.split("/"):
+        if segment in {"", ".", ".."}:
+            return False
+        positions = [
+            entry
+            for position in positions
+            for entry in _segment_matches(position, segment)
+        ]
+        if not positions:
+            return False
+    return True
+
+
+# - 문서의 `src`, `tests`, `scripts` 아래 `.py` 참조. 앞뒤에 경로/식별자 문자가 붙은 표기는 제외
+_SRC_REFERENCE_RE = re.compile(r"(?<![A-Za-z0-9_./])((?:src|tests|scripts)/[A-Za-z0-9_/]+\.py)\b")
+
+
+def _ghost_module_references(root: pathlib.Path, doc_name: str) -> list[str]:
+    """문서가 참조하는 `.py` 경로 중 없거나 대소문자가 다른 목록"""
+    text = (root / doc_name).read_text(encoding="utf-8")
+    return [
+        rel_ref
+        for rel_ref in sorted(set(_SRC_REFERENCE_RE.findall(text)))
+        if not (exists_exact_case(root, rel_ref) and (root / rel_ref).is_file())
+    ]
 
 
 def _policy_markdown_files() -> list[pathlib.Path]:
@@ -212,16 +259,15 @@ class TestMetadataSync(unittest.TestCase):
 
         self.assertIn("ARCHITECTURE.md", readme_text)
 
-        # 문서 전반의 src, tests, scripts 아래 .py 참조가 삭제, 이동한 존재하지 않는 경로가 아닌지 검증
-        src_ref_re = re.compile(r"(?<![A-Za-z0-9_./])((?:src|tests|scripts)/[A-Za-z0-9_/]+\.py)\b")
+        # 문서 전반의 src, tests, scripts 아래 .py 참조가 삭제, 이동한 존재하지 않는 경로나
+        # 대소문자가 다른 경로가 아닌지 검증
+        missing: list[str] = []
         for doc_name in _REFERENCE_DOC_FILES:
-            doc_text = (_REPO_ROOT / doc_name).read_text(encoding="utf-8")
-            for rel_ref in set(src_ref_re.findall(doc_text)):
-                with self.subTest(doc=doc_name, ghost_check=rel_ref):
-                    self.assertTrue(
-                        (_REPO_ROOT / rel_ref).is_file(),
-                        f"{doc_name}에 존재하지 않는 모듈 참조 잔존: {rel_ref}",
-                    )
+            missing.extend(
+                f"{doc_name}: {rel_ref}"
+                for rel_ref in _ghost_module_references(_REPO_ROOT, doc_name)
+            )
+        self.assertEqual(missing, [], "문서에 존재하지 않거나 대소문자가 다른 모듈 참조 잔존")
 
     def test_markdown_local_links_resolve_to_existing_paths(self) -> None:
         """메타 문서(README, ARCHITECTURE, AGENTS, TODO, USER_GUIDE, QA_CHECKLIST, CLAUDE, docs/terminology)의 상대 파일 링크가 실존 경로인지 검증"""
@@ -233,9 +279,12 @@ class TestMetadataSync(unittest.TestCase):
                 if target.startswith(("http://", "https://", "mailto:")):
                     continue
                 resolved = doc_path.parent / target
+                link_rel = posixpath.normpath(
+                    (pathlib.PurePosixPath(doc_name).parent / target).as_posix()
+                )
                 with self.subTest(doc=doc_name, target=target):
                     self.assertTrue(
-                        resolved.exists(),
+                        exists_exact_case(_REPO_ROOT, link_rel) and resolved.exists(),
                         f"{doc_name}의 링크 대상이 존재하지 않음: {target}",
                     )
 
@@ -475,8 +524,11 @@ class TestMetadataSync(unittest.TestCase):
                     if token not in source_text:
                         missing.append(f"{skill_file.parent.name}: {token}")
                 elif file_token.match(token):
+                    rel_path = token.rstrip("/")
                     exists = (
-                        (_REPO_ROOT / token).exists() if "/" in token else token in known_names
+                        exists_exact_case(_REPO_ROOT, rel_path)
+                        if token.endswith("/") or "/" in token
+                        else token in known_names
                     )
                     if not exists:
                         missing.append(f"{skill_file.parent.name}: {token}")
@@ -584,16 +636,20 @@ class TestMetadataSync(unittest.TestCase):
         offenders: list[str] = []
         for doc_path in _policy_markdown_files():
             doc_text = doc_path.read_text(encoding="utf-8")
+            doc_rel = doc_path.relative_to(_REPO_ROOT).as_posix()
             for target in link_re.findall(doc_text):
                 if target.startswith(("http://", "https://", "mailto:")):
                     continue
-                if not (doc_path.parent / target).exists():
+                link_rel = posixpath.normpath(
+                    (pathlib.PurePosixPath(doc_rel).parent / target).as_posix()
+                )
+                if not exists_exact_case(_REPO_ROOT, link_rel):
                     offenders.append(f"{doc_path.name}: 링크 {target}")
             for token in sorted(set(path_token_re.findall(doc_text))):
-                rel_path = token.split(":", 1)[0]
+                rel_path = token.split(":", 1)[0].rstrip("/")
                 if "*" in rel_path:
                     continue
-                if not (_REPO_ROOT / rel_path).exists():
+                if not exists_exact_case(_REPO_ROOT, rel_path):
                     offenders.append(f"{doc_path.name}: 경로 {rel_path}")
         self.assertEqual(offenders, [], "docs/policy/ 문서의 끊어진 링크 또는 존재하지 않는 경로")
 
@@ -663,6 +719,46 @@ class TestMetadataSync(unittest.TestCase):
                 )
             )
         self.assertEqual(problems, [], "문단 또는 표 셀에 단일 '~' 짝이 있어 취소선으로 깨짐")
+
+
+class TestExactCaseReferences(unittest.TestCase):
+    """적용 범위 글롭 검사가 대소문자만 다른 표기를 통과시키지 않는지 검증"""
+
+    def test_glob_requires_exact_segment_case(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "scripts").mkdir()
+            (root / "scripts" / "sync_skills.py").write_text("", encoding="utf-8")
+            (root / "docs").mkdir()
+            self.assertTrue(_glob_matches_existing("scripts/sync_*.py", root))
+            self.assertTrue(_glob_matches_existing("docs/**", root))
+            self.assertFalse(_glob_matches_existing("scripts/SYNC_*.py", root))
+            self.assertFalse(_glob_matches_existing("Scripts/sync_*.py", root))
+            self.assertFalse(_glob_matches_existing("scripts/../scripts/sync_*.py", root))
+
+    def test_document_module_reference_requires_exact_case(self) -> None:
+        """문서의 `.py` 참조가 대소문자만 다른 실제 파일을 통과시키지 않는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "src" / "core").mkdir(parents=True)
+            (root / "src" / "core" / "messages.py").write_text("", encoding="utf-8")
+            (root / "DOC.md").write_text(
+                "`src/core/messages.py` 참조\n`src/core/MESSAGES.py` 참조\n", encoding="utf-8"
+            )
+            self.assertEqual(_ghost_module_references(root, "DOC.md"), ["src/core/MESSAGES.py"])
+
+    def test_glob_crosses_nested_directories_with_double_star(self) -> None:
+        """중간 `**` 세그먼트가 하위 폴더를 넘어 대소문자까지 맞는 대상을 찾는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "docs").mkdir()
+            (root / "docs" / "index.md").write_text("", encoding="utf-8")
+            (root / "docs" / "policy").mkdir()
+            (root / "docs" / "policy" / "nested.md").write_text("", encoding="utf-8")
+            self.assertTrue(_glob_matches_existing("docs/**/index.md", root))
+            self.assertTrue(_glob_matches_existing("docs/**/nested.md", root))
+            self.assertFalse(_glob_matches_existing("docs/**/NESTED.md", root))
+            self.assertFalse(_glob_matches_existing("docs/**/missing.md", root))
 
 
 class TestDecisionNumberPattern(unittest.TestCase):

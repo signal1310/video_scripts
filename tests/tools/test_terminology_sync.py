@@ -14,6 +14,7 @@ import pathlib
 import re
 import tempfile
 import unittest
+from unittest import mock
 
 from scripts.sync_terminology_tables import (
     BEGIN_MARKER,
@@ -44,6 +45,7 @@ from tests._repo_root import REPO_ROOT as _REPO_ROOT
 from tests.tools._doc_helpers import (
     Table,
     code_spans,
+    exists_exact_case,
     find_section,
     find_table,
     module_defined_symbols,
@@ -603,6 +605,10 @@ class TerminologySyncTests(unittest.TestCase):
                 indexed,
                 f"{_README_REL}:{row.line_no} 색인 링크 중복: {target} (앞 줄 {indexed.get(target)})",
             )
+            self.assertTrue(
+                exists_exact_case(_TERMINOLOGY_DIR, target),
+                f"{_README_REL}:{row.line_no} 색인 링크 대상이 대소문자까지 일치하지 않음: {target}",
+            )
             indexed[target] = row.line_no
         actual = {
             path.name for path in _TERMINOLOGY_DIR.glob("*.md") if path.name != "README.md"
@@ -800,7 +806,7 @@ class TerminologySyncTests(unittest.TestCase):
             row_paths = [span for span in spans if "/" in span]
             for span in row_paths:
                 self.assertTrue(
-                    (_REPO_ROOT / span).is_file(),
+                    exists_exact_case(_REPO_ROOT, span) and (_REPO_ROOT / span).is_file(),
                     f"{_README_REL}:{row.line_no} 기준 정의 파일 없음: {span}",
                 )
                 path_checked += 1
@@ -810,7 +816,8 @@ class TerminologySyncTests(unittest.TestCase):
                 if span.endswith(".py"):
                     candidate = pathlib.PurePosixPath(row_paths[-1]).parent / span
                     self.assertTrue(
-                        (_REPO_ROOT / candidate).is_file(),
+                        exists_exact_case(_REPO_ROOT, candidate.as_posix())
+                        and (_REPO_ROOT / candidate).is_file(),
                         f"{_README_REL}:{row.line_no} 기준 정의 파일 없음: {candidate.as_posix()}",
                     )
                     path_checked += 1
@@ -821,7 +828,7 @@ class TerminologySyncTests(unittest.TestCase):
                     *(
                         module_defined_symbols(_REPO_ROOT / path)
                         for path in row_paths
-                        if (_REPO_ROOT / path).is_file()
+                        if exists_exact_case(_REPO_ROOT, path) and (_REPO_ROOT / path).is_file()
                     )
                 )
                 self.assertIn(
@@ -967,6 +974,25 @@ class TerminologySyncTests(unittest.TestCase):
         )
         self.assertTrue(mutated_problems, "승인 문맥을 벗어난 '단축'을 통과시킴")
         self.assertIn("'단축'", mutated_problems[0])
+
+
+class TestTerminologyExactCase(unittest.TestCase):
+    """소문자 용어 문서 사본에서 대문자 색인 표기를 실패로 검출"""
+
+    def test_uppercase_index_target_fails(self) -> None:
+        text = "## 도메인 문서 색인\n\n| 문서 | 다루는 범위 |\n|---|---|\n| [공통]({}) | 공통 |\n"
+        case = TerminologySyncTests("test_domain_index_links_match_terminology_files")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "common.md").write_text("# 공통\n", encoding="utf-8")
+            with mock.patch(f"{__name__}._TERMINOLOGY_DIR", root):
+                with mock.patch(f"{__name__}._read", return_value=text.format("common.md")):
+                    case.test_domain_index_links_match_terminology_files()
+                with (
+                    mock.patch(f"{__name__}._read", return_value=text.format("Common.md")),
+                    self.assertRaises(AssertionError),
+                ):
+                    case.test_domain_index_links_match_terminology_files()
 
 
 if __name__ == "__main__":

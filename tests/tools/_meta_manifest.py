@@ -15,7 +15,7 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from tests.tools._doc_helpers import anchor_link_problems, split_table_row
+from tests.tools._doc_helpers import anchor_link_problems, exists_exact_case, split_table_row
 
 META_DOCS_REL_PATH = "scripts/meta_docs.json"
 HYGIENE_RULES_REL_PATH = "scripts/hygiene_rules.json"
@@ -117,7 +117,7 @@ def meta_docs_schema_problems(root: pathlib.Path, meta_docs: Mapping[str, Any]) 
         if path in seen:
             problems.append(f"{path}: 문서 경로 중복")
         seen.add(path)
-        if not (root / path).is_file():
+        if not exists_exact_case(root, path) or not (root / path).is_file():
             problems.append(f"{path}: 문서 파일 없음")
         if not isinstance(roles, list) or not roles or not all(isinstance(role, str) for role in roles):
             problems.append(f"{path}: roles는 비어 있지 않은 문자열 배열이어야 함")
@@ -174,7 +174,7 @@ def doc_map_entries(root: pathlib.Path, meta_docs: Mapping[str, Any]) -> tuple[l
     if not isinstance(doc, str) or not isinstance(heading, str):
         return [], ["doc_map: doc/heading 형식 오류"]
     path = root / doc
-    if not path.is_file():
+    if not exists_exact_case(root, doc) or not path.is_file():
         return [], [f"{doc}: 문서 지도 파일 없음"]
     section = _section_text(path.read_text(encoding="utf-8"), f"### {heading}")
     if not section:
@@ -208,17 +208,17 @@ def standing_path_problems(root: pathlib.Path, meta_docs: Mapping[str, Any]) -> 
     problems: list[str] = []
     for rel_path in paths_for_role(meta_docs, "standing_doc"):
         path = root / rel_path
-        if not path.is_file():
+        if not exists_exact_case(root, rel_path) or not path.is_file():
             problems.append(f"{rel_path}: 상시 문서 없음")
             continue
         for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             for token in _PATH_TOKEN_RE.findall(line):
-                target = token.split("#", 1)[0].rstrip(".,);:>")
+                target = token.split("#", 1)[0].rstrip(".,);:>").rstrip("/")
                 if not target or any(char in target for char in "*<>{}"):
                     continue
                 if f"{_CITATION_PREFIX}{token}`)" in line:
                     continue
-                if not (root / target).exists():
+                if not exists_exact_case(root, target):
                     problems.append(f"{rel_path}:{line_no} 저장소 경로 없음: {token}")
     return problems
 
@@ -457,7 +457,7 @@ def architecture_entry_paths(root: pathlib.Path, arch_rel_path: str) -> tuple[li
             found += 1
             rel_path = base + match.group(1)
             paths.append(rel_path)
-            if not (root / rel_path).is_file():
+            if not exists_exact_case(root, rel_path) or not (root / rel_path).is_file():
                 problems.append(f"{arch_rel_path}: 대표 진입점 없음: {rel_path}")
         if found == 0:
             problems.append(f"{arch_rel_path}: 대표 진입점 .py 없음 {cells[0]}")
@@ -566,7 +566,7 @@ def markdown_link_problems(root: pathlib.Path, rel_paths: Sequence[str]) -> list
     problems: list[str] = []
     for rel_path in rel_paths:
         path = root / rel_path
-        if not path.is_file():
+        if not exists_exact_case(root, rel_path) or not path.is_file():
             problems.append(f"{rel_path}: 링크 검사 대상 문서 없음")
             continue
         problems.extend(anchor_link_problems(root, rel_path, path.read_text(encoding="utf-8")))

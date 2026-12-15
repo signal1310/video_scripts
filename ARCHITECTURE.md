@@ -271,7 +271,7 @@ sequenceDiagram
 | [scripts/check.ps1](scripts/check.ps1), [scripts/check_runner.py](scripts/check_runner.py) | 통합 검증(Ruff 자동 수정/린트 -> BasedPyright -> 위생 -> 병렬 `unittest`/커버리지 -> 트리 해시 기록/재시도) |
 | [scripts/verify_hygiene.py](scripts/verify_hygiene.py) | 금지 파일 차단 및 로컬 경로/사설 IP/`max_workers` 탐지 |
 | [scripts/verify_module_size.py](scripts/verify_module_size.py), [scripts/verify_test_coverage.py](scripts/verify_test_coverage.py) | 모듈 줄 수(500/1000) 및 `src/` 전 함수 실행 커버리지 검사(예외 JSON 관리) |
-| [scripts/check_meta_reminders.py](scripts/check_meta_reminders.py) | 정기 리뷰 주기, 색인과 계획별 `scope.json`을 읽어 확인한 작업 경로 겹침, 메타 문서 크기/긴 줄/H1 안내(종료 코드 무영향) |
+| [scripts/check_meta_reminders.py](scripts/check_meta_reminders.py), [scripts/sync_terminology_tables.py](scripts/sync_terminology_tables.py) | 정기 리뷰 주기, 색인과 계획별 `scope.json` 작업 경로 겹침, 메타 문서 크기/긴 줄/H1 안내 및 용어 표 코드 기준 생성(`--write`) |
 | [tests/tools/test_architecture.py](tests/tools/test_architecture.py), [tests/tools/test_metadata_sync.py](tests/tools/test_metadata_sync.py) | 3계층/패키지/PyQt6 격리 및 문서 경로/링크/용어/설정/단축키/예외 AST/스킬/표 패딩 검증 |
 | [scripts/hooks/pre-commit](scripts/hooks/pre-commit), [scripts/hooks/command_guard.py](scripts/hooks/command_guard.py) | 공유 Git `pre-commit` 훅 및 금지 셸 패턴 가드 |
 | [scripts/flaky_ledger.py](scripts/flaky_ledger.py), [scripts/flaky_backlog.py](scripts/flaky_backlog.py), [scripts/flaky_repeat.py](scripts/flaky_repeat.py), [scripts/flaky_worker_rules.md](scripts/flaky_worker_rules.md) | 간헐 실패 장부, 백로그 브리프 생성, CPU 부하 반복 재현 |

@@ -1,4 +1,4 @@
-"""4.1절 표본 배정과 `--clips` 요청 해석(읽기 전용 표)
+"""표본 배정과 `--clips` 요청 해석(읽기 전용 표)
 
 - 배정 표는 결과를 본 뒤 바꾸지 않고, `--clips`는 표본 id 단위로 해석
 - 조정용과 보류용은 서로 겹치지 않으며, 반대편 배정 표본을 요청하면 거부
@@ -11,7 +11,7 @@ from pathlib import Path
 
 from scripts.frame_analysis_common import Env
 
-# - 4.1절 표본 배정(읽기 전용, 결과를 본 뒤 바꾸지 않음)
+# - 표본 배정(읽기 전용, 결과를 본 뒤 바꾸지 않음)
 TUNE_CLIPS: tuple[str, ...] = (
     "video1", "video2", "video3", "video6", "video7", "video9",
     "video10", "video13", "video14", "video16", "video17",
@@ -20,7 +20,7 @@ HOLDOUT_CLIPS: tuple[str, ...] = ("video4", "video5", "video8", "video11", "vide
 
 
 def assignment(name: str) -> tuple[str, ...]:
-    """`--set` 값에 맞는 표본 접두사 목록(4.1절 표)"""
+    """`--set` 값에 맞는 표본 접두사 목록(배정 표)"""
     return TUNE_CLIPS if name == "tune" else HOLDOUT_CLIPS
 
 
@@ -40,7 +40,7 @@ def matches_assignment(stem: str, name: str) -> bool:
 def select_clips(env: Env, names: Sequence[str], *, exact: bool) -> list[Path]:
     """이름 목록에 맞는 클립 파일을 고름
 
-    - `exact`는 4.1절 배정 표본용(이름 경계를 지킴), 아니면 사용자가 준 `--clips` 접두사용
+    - `exact`는 배정 표본용(이름 경계를 지킴), 아니면 사용자가 준 `--clips` 접두사용
     """
     if not names:
         return env.select(())
@@ -58,7 +58,7 @@ def clip_selection(env: Env, set_name: str, clips: Sequence[str]) -> list[Path]:
 
 
 def allocation_names(set_name: str, requested: Sequence[str]) -> tuple[str, ...]:
-    """`--clips` 문자열을 4.1절 표본 id로 해석
+    """`--clips` 문자열을 배정 표본 id로 해석
 
     - 표본 id 단위로 맞추므로 `video1`은 `video1` 하나만 가리킴(`video10`, `video11` 아님)
     - 반대편 배정(조정용 요약에 보류용 표본 등)에 속한 id는 커버리지를 부풀리므로 거부
@@ -83,7 +83,7 @@ def allocation_names(set_name: str, requested: Sequence[str]) -> tuple[str, ...]
 def tune_allocation(clips: Sequence[str]) -> int:
     """커버리지 분모가 되는 조정용 표본 수
 
-    - `--clips`가 없으면 4.1절 배정 전체
+    - `--clips`가 없으면 배정 전체
     - `--clips`도 표본 id로 해석하므로 `video1`은 `video1` 하나만 셈
     - 배정에 없는 이름이나 보류용 표본만 있으면 요청 하나를 표본 하나로 셈
     """
@@ -99,7 +99,7 @@ def tune_allocation(clips: Sequence[str]) -> int:
 def summary_selection(env: Env, requested: Sequence[str]) -> tuple[list[Path], int]:
     """summary의 조정용 클립과 커버리지 분모(둘 다 표본 id 기준)
 
-    - `--clips`가 없으면 4.1절 조정용 배정 전체
+    - `--clips`가 없으면 조정용 배정 전체
     - `--clips`는 표본 id로 해석하므로 `video1`이 `video10`, `video11`까지 잡지 않음
     - 해석된 표본이 하나도 없으면 클립은 비고, 분모는 요청 수(측정 0이면 표본 부족으로 판정)
     """

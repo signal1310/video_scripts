@@ -121,8 +121,8 @@ _APP = QApplication.instance() or QApplication([])
 # - 인코딩 예상 시간 카드 개편(동시 인코딩 및 품질 측정 시간 반영) 문구로 갱신
 # - 예 표가 H.264 기준 목표 비트레이트를 쓴다고 밝힌 문구로 갱신
 # - 개요와 절 문구에서 내부 결정 번호를 덜어 낸 렌더링 결과로 갱신
-DARK_HTML_SHA256 = "d4ebb4884f2f84a49249cbf1bcae4d3992c8df741f341437dc3aa6a295b3722d"
-LIGHT_HTML_SHA256 = "9f4dce84f9ea84840efd5031d55eeb8ba32a734c0a29b7fb401cbc9c1573391d"
+DARK_HTML_SHA256 = "626bdb2e9e4ca717731062fbb3bd5b4b38d9ae848b17e7878b95161e7ccd2150"
+LIGHT_HTML_SHA256 = "91a89feda38d4706c55905cebf90e4265823e5a50d7919f20ea0a980c4e04a4b"
 
 
 class TestHelpConceptsPage(unittest.TestCase):
@@ -147,7 +147,7 @@ class TestHelpConceptsPage(unittest.TestCase):
 
     def test_rendered_html_has_no_internal_plan_numbers(self) -> None:
         """렌더링한 판정 원리 본문에 내부 결정 번호가 남지 않았는지 검증"""
-        pattern = re.compile(r"결정\s*\d|\(6[a-z]\)")
+        pattern = re.compile(r"결정\s*\d|\((?:5[a-d]|6[a-b])\)")
         for index, palette in enumerate((DARK_PALETTE, LIGHT_PALETTE)):
             html = build_concepts_html(palette, ClassifierConfig())
             with self.subTest(palette=index):

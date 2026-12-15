@@ -15,9 +15,9 @@ from unittest import mock
 
 from scripts import measure_policy, policy_modes
 from scripts.frame_analysis_common import ClipFacts, Env
-from scripts.measure_5d_quality import SEGMENT_SEC
 from scripts.measure_policy import RunResult, Tool
 from scripts.policy_cache import CACHE_SCHEMA
+from scripts.policy_metrics import SEGMENT_SEC
 from scripts.policy_modes import CURVE_KEYS
 
 from src.core.encode.stream_layout import KIND_VIDEO, StreamInfo, StreamLayout
@@ -200,7 +200,7 @@ def make_clip(directory: Path, name: str = "video7.mp4") -> Path:
 
 
 class GopTests(unittest.TestCase):
-    """4.4절 gop: `-g` 값과 결과 행 키, 최대 키프레임 간격"""
+    """gop: `-g` 값과 결과 행 키, 최대 키프레임 간격"""
 
     def test_variant_sets_one_and_two_second_gop(self) -> None:
         rows = policy_modes.gop_variants(30.0)
@@ -219,7 +219,7 @@ class GopTests(unittest.TestCase):
             tool = build_tool(directory, FakeRunner(), record=record)
             records = policy_modes.run_gop(tool, encoder="hevc_nvenc", clips=(clip,))
             self.assertEqual(len(records), 2)
-            # - 4.4절 gop 키를 모두 담고, 실패 판정과 이어 쓰기를 위해 곡선 키도 함께 남김
+            # - gop 행 키를 모두 담고, 실패 판정과 이어 쓰기를 위해 곡선 키도 함께 남김
             self.assertLessEqual(
                 {"clip", "gop_sec", "kbps", "neg", "max_keyframe_gap_sec"}, set(records[0])
             )
@@ -233,7 +233,7 @@ class GopTests(unittest.TestCase):
 
 
 class TenbitTests(unittest.TestCase):
-    """4.4절 tenbit: 8비트 원본의 8비트/10비트 인코딩과 지표 10비트 비교"""
+    """tenbit: 8비트 원본의 8비트/10비트 인코딩과 지표 10비트 비교"""
 
     def test_variant_pixel_format_follows_encoder_family(self) -> None:
         gpu = {row.variant.name: dict(row.variant.options)["-pix_fmt"] for row in policy_modes.tenbit_variants("hevc_nvenc")}
@@ -265,7 +265,7 @@ class TenbitTests(unittest.TestCase):
 
 
 class LevelTests(unittest.TestCase):
-    """4.4절 level: 현행과 `-maxrate` 3안, 코딩 레벨/티어 열"""
+    """level: 현행과 `-maxrate` 3안, 코딩 레벨/티어 열"""
 
     def test_variants_cover_current_and_three_maxrates(self) -> None:
         rows = policy_modes.level_variants()
@@ -350,7 +350,7 @@ class LevelTests(unittest.TestCase):
 
 
 class ScaleTests(unittest.TestCase):
-    """4.4절 scale: 스케일러 3안, accurate_rnd, 연속 배율, 최대 비트레이트 3안"""
+    """scale: 스케일러 3안, accurate_rnd, 연속 배율, 최대 비트레이트 3안"""
 
     def test_scale_expression_appends_accurate_rnd(self) -> None:
         self.assertEqual(policy_modes.scale_expression(1920, 1080, "bicubic"), "scale=1920:1080:flags=bicubic")
@@ -435,7 +435,7 @@ class ScaleTests(unittest.TestCase):
 
 
 class DecodeTests(unittest.TestCase):
-    """4.4절 decode: 하드웨어/소프트웨어 디코딩 화소 MD5 일치와 시간"""
+    """decode: 하드웨어/소프트웨어 디코딩 화소 MD5 일치와 시간"""
 
     def test_decode_args_toggle_hwaccel(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -449,7 +449,7 @@ class DecodeTests(unittest.TestCase):
             self.assertEqual(hw[hw.index("-f") + 1], "md5")
 
     def test_decode_args_use_ten_bit_pixel_format(self) -> None:
-        # - 4.2절 디코더 일치 명령은 양쪽을 yuv420p10le로 맞춤(10비트 표본의 하위 비트 보존)
+        # - 디코더 일치 명령은 양쪽을 yuv420p10le로 맞춤(10비트 표본의 하위 비트 보존)
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
             path = make_clip(directory)
@@ -582,7 +582,7 @@ def make_4k_facts(path: Path) -> ClipFacts:
 
 
 class ConstantsTests(unittest.TestCase):
-    """4.4절 constants: 측정 변형의 K, 크기 계수와 기존 상수의 출처 표시"""
+    """constants: 측정 변형의 K, 크기 계수와 기존 상수의 출처 표시"""
 
     def test_row_keys_and_k_uses_quality_probe(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -672,7 +672,7 @@ class ShortDurRunner(FakeRunner):
 
 
 class BaselineTests(unittest.TestCase):
-    """4.4절 baseline: 현행 인자 전 표본 곡선과 예상 용량 오차"""
+    """baseline: 현행 인자 전 표본 곡선과 예상 용량 오차"""
 
     def test_predicted_segment_mb_scales_with_row_quality(self) -> None:
         facts = make_4k_facts(Path("video10.mp4"))

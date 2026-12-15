@@ -27,20 +27,17 @@ from scripts.frame_analysis_common import (  # noqa: E402
     ClipFacts,
     Env,
 )
-from scripts.measure_5d_quality import (  # noqa: E402
-    SEGMENT_SEC,
-    SEGMENT_START_SEC,
-    drop_overwrite_flags,
-    set_video_option,
-)
 from scripts.policy_bdrate import MIN_POINTS, bd_rate, clean_points, decide  # noqa: E402
 from scripts.policy_cache import cache_key, ffmpeg_version_line, sample_args_signature  # noqa: E402
 from scripts.policy_metrics import (  # noqa: E402
     FAILURE_TAIL_CHARS,
     REQUIRED_METRIC_FIELDS,
+    SEGMENT_SEC,
+    SEGMENT_START_SEC,
     CurveMetrics,
     baseline_neg,
     cambi_delta,
+    drop_overwrite_flags,
     kbps_of,
     median_bd_rate,
     merge_records,
@@ -56,6 +53,7 @@ from scripts.policy_metrics import (  # noqa: E402
     point_measured,
     points,
     segment_bounds,
+    set_video_option,
     time_ratio_of,
     worst_of,
     xpsnr_filter,
@@ -339,7 +337,7 @@ class Tool:
         return seconds
 
     def segment(self, path: Path) -> tuple[float, float]:
-        """클립 길이에 맞춘 구간 시작과 길이(4.1절)"""
+        """클립 길이에 맞춘 구간 시작과 길이"""
         return segment_bounds(self.duration(path))
 
 
@@ -350,7 +348,7 @@ def video_option_flag(name: str) -> str:
 
 
 def video_packet_bytes(tool: Tool, path: Path) -> int:
-    """출력 파일의 주 영상 스트림(v:0) 패킷 크기 합(4.2절 크기)"""
+    """출력 파일의 주 영상 스트림(v:0) 패킷 크기 합(패킷 합 크기)"""
     result = tool.run(
         [
             tool.env.ffprobe,
@@ -423,7 +421,7 @@ def measure_curve_metrics(
 ) -> tuple[CurveMetrics, bool, str]:
     """한 점의 주/보조 지표를 VMAF 로그 한 번과 XPSNR 한 번으로 잼
 
-    - 축소 변형도 비교할 수 있게 두 스트림을 원본(기준 구간) 크기로 맞춤(4.2절)
+    - 축소 변형도 비교할 수 있게 두 스트림을 원본(기준 구간) 크기로 맞춤(docs/policy/calibration.md)
     - 10비트 표본은 양쪽을 `yuv420p10le`로 맞춰 정밀도를 지킴(`ten_bit`을 주면 그 값을 씀)
     - VMAF나 XPSNR 명령이 실패했거나 필수 지표가 하나라도 없으면 실패로 봄(불완전한 행을 캐시하지 않기 위함)
     - 실패하면 세 번째 값에 실패한 명령의 stderr 요약을 담아 원인을 남김
@@ -650,7 +648,7 @@ def run_noop(
     variants: Sequence[Variant],
     clips: Sequence[Path],
 ) -> list[dict[str, Any]]:
-    """변형 x 품질값마다 패킷 MD5를 현행과 비교(4.4절 noop)"""
+    """변형 x 품질값마다 패킷 MD5를 현행과 비교(noop 측정)"""
     base = base_variant(variants)
     candidates = [variant for variant in variants if variant.options]
     records: list[dict[str, Any]] = []
@@ -702,9 +700,9 @@ def run_curve(
     clips: Sequence[Path],
     qualities: Sequence[float] = QUALITY_GRID,
 ) -> list[dict[str, Any]]:
-    """변형 x 품질값 격자의 크기, 지표, 시간(4.4절 curve)
+    """변형 x 품질값 격자의 크기, 지표, 시간(curve 측정)
 
-    - 유효점이 4.2절 기준(4개)에 못 미치면 34, 38을 차례로 더함
+    - 유효점이 지표 비교 기준(4개)에 못 미치면 34, 38을 차례로 더함
     - 시간이 다하면 다음 인코딩 전에 멈춤
     """
     records: list[dict[str, Any]] = []
@@ -818,7 +816,7 @@ def curve_rows_with_extensions(
     variant: Variant,
     qualities: Sequence[float],
 ) -> list[dict[str, Any]]:
-    """한 변형의 곡선 행. 유효점이 4개 미만이면 34, 38을 차례로 더함(4.2절)
+    """한 변형의 곡선 행. 유효점이 4개 미만이면 34, 38을 차례로 더함(docs/policy/calibration.md)
 
     - 현행과 후보를 따로 늘림: 한쪽만 포화로 모자라도 다른 쪽 격자점을 버리지 않음
     - 유효점 판정은 실행 시점 확장과 같은 `point_measured` 기준(모든 필수 지표가 있는 점)을 씀
@@ -877,7 +875,7 @@ def run_summary(
     qualities: Sequence[float] = QUALITY_GRID,
     tune_allocated: int | None = None,
 ) -> list[dict[str, Any]]:
-    """`curve` 캐시 행에서 표본별 BD-Rate, 중앙값, 시간 비율, 판정(4.4절 summary)
+    """`curve` 캐시 행에서 표본별 BD-Rate, 중앙값, 시간 비율, 판정(summary 측정)
 
     - `tune_allocated`는 조정용 배정 표본 수. 폴더에 없는 표본도 분모에 넣어 커버리지를 낮춤
     """
@@ -904,7 +902,7 @@ def run_summary(
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    """명령줄 인자 해석(4.4절 공통 인자와 하위 명령)"""
+    """명령줄 인자 해석(공통 인자와 하위 명령)"""
     parser = argparse.ArgumentParser(description="정책 측정 도구(noop, curve, summary, gop, tenbit, level, scale, decode, constants, baseline)")
     parser.add_argument(
         "command",

@@ -580,7 +580,7 @@ def _run_name_list(text: str) -> tuple[str, ...]:
 
 def build_parser() -> argparse.ArgumentParser:
     """명령줄 인자 파서(하위 명령별 필수 인자 정의)"""
-    parser = argparse.ArgumentParser(description="재인코딩 실측 스크립트(계획서 5.3절 커밋 4)")
+    parser = argparse.ArgumentParser(description="재인코딩 실측 스크립트")
     sub = parser.add_subparsers(dest="command", required=True)
 
     prep = sub.add_parser("prepare", help="원본 클립을 작업 폴더로 복사하고 여유 공간 검사")

@@ -302,7 +302,7 @@ class TestConfigModule(unittest.TestCase):
         self.assertIn("min_mb_per_min", bounds)
         self.assertIn("exempt_saved_mb", bounds)
         self.assertIn("encode_speed_factor", bounds)
-        # - 5c 신규 수식 계수 9개와 화질 분석 기준 3개가 범위 사전에 함께 수집됨
+        # - 신규 수식 계수 9개와 화질 분석 기준 3개가 범위 사전에 함께 수집됨
         for key in (
             "roundtrip_vmaf_threshold",
             "roundtrip_ssim_threshold",

@@ -285,7 +285,7 @@ class ArgsAndOutDirTests(unittest.TestCase):
 
 
 class SegmentTests(unittest.TestCase):
-    """4.1절 구간 보정과 4.2절 패킷 합 기준 크기"""
+    """구간 보정과 패킷 합 기준 크기"""
 
     def test_bounds_follow_duration(self) -> None:
         self.assertEqual(segment_bounds(None), (10.0, 6.0))
@@ -416,7 +416,7 @@ class SourceMtimeCacheTests(unittest.TestCase):
 
 
 class MetricTests(unittest.TestCase):
-    """4.3절 CAMBI/하위 5% 보간과 실제 FFmpeg XPSNR 출력 해석"""
+    """CAMBI/하위 5% 보간과 실제 FFmpeg XPSNR 출력 해석"""
 
     def test_metric_filter_escapes_model_separator_once(self) -> None:
         graph = metric_filter("vmaf_v0.6.1", "out.json")
@@ -936,7 +936,7 @@ class MainExitTests(unittest.TestCase):
 
 
 class CurveExtensionTests(unittest.TestCase):
-    """4.2절: 유효점이 4개가 안 되면 34, 38을 차례로 더하는지"""
+    """유효점이 4개가 안 되면 34, 38을 차례로 더하는지"""
 
     def test_valid_point_count_ignores_saturated_points(self) -> None:
         rows = [
@@ -1139,7 +1139,7 @@ class SummaryTests(unittest.TestCase):
 
 
 class SummaryExtensionTests(unittest.TestCase):
-    """4.2절: 현행과 후보가 각자 부족한 만큼 34, 38을 읽는지"""
+    """현행과 후보가 각자 부족한 만큼 34, 38을 읽는지"""
 
     def _put(self, tool: Tool, path: Path, variant: Variant, quality: float, kbps: float, neg: float, seconds: float) -> None:
         row = measured_row(kbps, neg, encode_sec=seconds, quality=quality)

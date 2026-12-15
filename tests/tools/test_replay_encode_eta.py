@@ -131,7 +131,7 @@ class PassRuleTests(unittest.TestCase):
         self.assertFalse(_passes(25.0, 5.0, 20.0, 10.0))
         self.assertFalse(_passes(10.0, 15.0, 20.0, 10.0))
         self.assertFalse(_passes(25.0, 15.0, 20.0, 10.0))
-        # - 같으면 통과(4.4절: 기준선 이하)
+        # - 같으면 통과(기준선 이하)
         self.assertTrue(_passes(20.0, 10.0, 20.0, 10.0))
         self.assertFalse(_passes(20.5, 10.0, 20.0, 10.0))
         self.assertFalse(_passes(20.0, 10.5, 20.0, 10.0))

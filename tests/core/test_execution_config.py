@@ -18,7 +18,7 @@ class TestExecutionConfig(unittest.TestCase):
     """execution 섹션의 기본값과 로드 보정"""
 
     def test_defaults_match_plan_values(self) -> None:
-        """기본값이 계획서 4.4절(보관 후 교체, 원본 형식 유지, 절전 방지 켬, 보통 우선순위, 건너뜀)과 같음을 검증"""
+        """기본값이 보관 후 교체, 원본 형식 유지, 절전 방지 켬, 보통 우선순위, 건너뜀과 같음을 검증"""
         execution = ExecutionConfig()
         self.assertEqual(execution.result_policy, "archive_original")
         self.assertEqual(execution.archive_dirname, "_원본보관")

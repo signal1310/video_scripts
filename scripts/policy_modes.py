@@ -1,7 +1,7 @@
 """정책 측정 도구의 나머지 하위 명령(gop, tenbit, level, scale, decode, constants, baseline)
 
 - `measure_policy`의 `Tool`, 캐시, 지표 명령을 그대로 쓰고 인코딩마다 같은 캐시 키 규칙을 지킴
-- 제품 인자는 `build_sample_ffmpeg_args`가 만들고, 변형은 그 목록의 영상 옵션만 덮어씀(4.4절)
+- 제품 인자는 `build_sample_ffmpeg_args`가 만들고, 변형은 그 목록의 영상 옵션만 덮어씀
 - K와 크기 비율은 `src/core/quality_probe.py`의 함수로만 계산하고 다시 구현하지 않음
 """
 
@@ -16,8 +16,6 @@ from pathlib import Path
 from typing import Any
 
 from scripts.frame_analysis_common import ClipFacts
-from scripts.measure_5d_level import format_level_idc
-from scripts.measure_5d_quality import SEGMENT_SEC
 from scripts.measure_policy import (
     BASE_VARIANT_NAME,
     QUALITY_GRID,
@@ -32,7 +30,7 @@ from scripts.measure_policy import (
     run_summary,
 )
 from scripts.policy_alloc import clip_selection, summary_selection
-from scripts.policy_metrics import max_keyframe_gap, parse_md5_line, parse_packet_times
+from scripts.policy_metrics import SEGMENT_SEC, max_keyframe_gap, parse_md5_line, parse_packet_times
 from scripts.policy_reference import map_selector, primary_video_index
 
 from src.core.config import ClassifierConfig
@@ -76,13 +74,13 @@ SCALE_TIER_KEY: str = "1080p"
 MAPPING_SOURCE_EXISTING: str = "existing-mapping"
 KEYFRAME_SOURCE_MODEL: str = "model-value"
 EXTRADATA_LINE_RE: re.Pattern[str] = re.compile(r"^[0-9a-f]{8}: (.{0,39})")
-# - 4.2절 디코더 일치 명령: 10비트 표본의 하위 비트 차이가 8비트로 깎이지 않도록 양쪽을 yuv420p10le로 맞춤
+# - 디코더 일치 명령: 10비트 표본의 하위 비트 차이가 8비트로 깎이지 않도록 양쪽을 yuv420p10le로 맞춤
 DECODE_PIXEL_FORMAT: str = "yuv420p10le"
 HVC_CONFIG_VERSION: int = 1
 HVC_TIER_BIT_SHIFT: int = 5
 HVC_CONFIG_HEADER_HEX: int = 4
 TIER_NAMES: dict[int, str] = {0: "main", 1: "high"}
-# - 4.4절 결과 행의 곡선 키. tenbit, level, scale, baseline은 여기에 열을 더함
+# - 결과 행의 곡선 키. tenbit, level, scale, baseline은 여기에 열을 더함
 CURVE_KEYS: tuple[str, ...] = (
     "clip",
     "encoder",
@@ -118,6 +116,15 @@ def gop_frames(fps: float, seconds: float) -> int:
     return max(1, round(fps * seconds))
 
 
+def format_level_idc(codec: str | None, level_idc: int | None) -> str | None:
+    """ffprobe 레벨 식별자(HEVC 153, H.264 51)를 5.1, 6.2 표기로 바꿈"""
+    if level_idc is None or level_idc <= 0:
+        return None
+    if codec == "hevc":
+        return f"{level_idc // 30}.{(level_idc % 30) // 3}"
+    return f"{level_idc // 10}.{level_idc % 10}"
+
+
 def clip_holder(tool: Tool, path: Path, index: int) -> LazyClip:
     """캐시 적중 시 클립 로드와 기준 구간 생성을 미루는 홀더"""
     return LazyClip(tool, path, CLIP_FIRST_INDEX + index)
@@ -140,7 +147,7 @@ def median_or_none(values: Sequence[float]) -> float | None:
 
 
 def curve_row(row: dict[str, Any], **extras: Any) -> dict[str, Any]:
-    """곡선 행에서 4.4절 곡선 키만 남기고 추가 열을 붙임"""
+    """곡선 행에서 곡선 키만 남기고 추가 열을 붙임"""
     return {**{key: row.get(key) for key in CURVE_KEYS}, **extras}
 
 
@@ -264,7 +271,7 @@ def probe_keyframe_gap(tool: Tool, path: Path) -> float | None:
 
 
 def gop_variants(fps: float) -> list[VariantRow]:
-    """`-g`를 1초와 2초 프레임 수로 바꾼 변형(4.4절 gop)"""
+    """`-g`를 1초와 2초 프레임 수로 바꾼 변형(gop 측정)"""
     return [
         VariantRow(
             Variant(f"{seconds:g}s", (("-g", str(gop_frames(fps, seconds))),)),
@@ -280,7 +287,7 @@ def gop_columns(tool: Tool, out_path: Path) -> dict[str, Any]:
 
 
 def run_gop(tool: Tool, *, encoder: str, clips: Sequence[Path]) -> list[dict[str, Any]]:
-    """`-g`를 1초/2초 프레임 수로 바꾼 크기와 최대 키프레임 간격(4.4절 gop)"""
+    """`-g`를 1초/2초 프레임 수로 바꾼 크기와 최대 키프레임 간격(gop 측정)"""
     records: list[dict[str, Any]] = []
     for index, path in enumerate(clips):
         clip = clip_holder(tool, path, index)
@@ -315,7 +322,7 @@ def tenbit_pixel_format(encoder: str, ten_bit: bool) -> str:
 
 
 def tenbit_variants(encoder: str) -> list[VariantRow]:
-    """8비트 원본을 8비트/10비트로 인코딩하는 변형(4.4절 tenbit)
+    """8비트 원본을 8비트/10비트로 인코딩하는 변형(tenbit 측정)
 
     - 10비트는 픽셀 형식을 바꾸고, 인코더 정의에 10비트 프로필이 있을 때만 `-profile`도 덮어씀
     """
@@ -331,7 +338,7 @@ def tenbit_variants(encoder: str) -> list[VariantRow]:
 
 
 def run_tenbit(tool: Tool, *, encoder: str, clips: Sequence[Path]) -> list[dict[str, Any]]:
-    """8비트 원본의 8비트/10비트 곡선(지표 비교는 양쪽 10비트 정밀도, 4.4절 tenbit)"""
+    """8비트 원본의 8비트/10비트 곡선(지표 비교는 양쪽 10비트 정밀도, tenbit 측정)"""
     records: list[dict[str, Any]] = []
     for index, path in enumerate(clips):
         clip = clip_holder(tool, path, index)
@@ -347,7 +354,7 @@ def run_tenbit(tool: Tool, *, encoder: str, clips: Sequence[Path]) -> list[dict[
 
 
 def level_variants() -> list[VariantRow]:
-    """현행(제품 `-level:v auto`)과 `-maxrate` 60M/80M/120M(4.4절 level)"""
+    """현행(제품 `-level:v auto`)과 `-maxrate` 60M/80M/120M(level 측정)"""
     variants = [VariantRow(Variant("current", ()), maxrate_rule="current")]
     variants.extend(
         VariantRow(Variant(f"{maxrate // 1000:d}M", (("-maxrate", f"{maxrate}k"),)), maxrate_rule="maxrate")
@@ -369,7 +376,7 @@ def level_columns(tool: Tool, out_path: Path) -> dict[str, Any]:
 
 
 def run_level(tool: Tool, *, encoder: str, clips: Sequence[Path]) -> list[dict[str, Any]]:
-    """현행과 `-maxrate` 3안의 크기, 지표, 코딩 레벨과 티어(4.4절 level)"""
+    """현행과 `-maxrate` 3안의 크기, 지표, 코딩 레벨과 티어(level 측정)"""
     records: list[dict[str, Any]] = []
     for index, path in enumerate(clips):
         clip = clip_holder(tool, path, index)
@@ -442,7 +449,7 @@ def decode_once(
 
 
 def run_decode(tool: Tool, *, clips: Sequence[Path]) -> list[dict[str, Any]]:
-    """하드웨어 자동 디코딩과 CPU 디코딩의 화소 MD5 일치와 시간(4.4절 decode)
+    """하드웨어 자동 디코딩과 CPU 디코딩의 화소 MD5 일치와 시간(decode 측정)
 
     - 다른 모드와 같이 디코딩을 시작하기 전에 시간 예산을 보고, 다 쓰면 `stopped`만 세움
     - MD5가 없는 쪽(하드웨어 미지원 등)은 실패이고, 두 MD5가 모두 있을 때만 일치 여부를 판단함
@@ -481,7 +488,7 @@ def scale_expression(width: int, height: int, scaler: str) -> str:
 
 
 def scale_variants(facts: ClipFacts, config: ClassifierConfig, encoder: str) -> list[VariantRow]:
-    """스케일러, accurate_rnd, 연속 배율 대 fit_tier, 최대 비트레이트 3안(4.4절 scale)"""
+    """스케일러, accurate_rnd, 연속 배율 대 fit_tier, 최대 비트레이트 3안(scale 측정)"""
     tier = RESOLUTION_TIER_BY_KEY[SCALE_TIER_KEY]
     fit_size = calc_scaled_dimensions(facts.props.width, facts.props.height, tier)
     rows: list[VariantRow] = [
@@ -567,7 +574,7 @@ def maxrate_rules(facts: ClipFacts, config: ClassifierConfig, encoder: str) -> d
 
 
 def run_scale(tool: Tool, *, encoder: str, clips: Sequence[Path]) -> list[dict[str, Any]]:
-    """축소 변형의 곡선 한 점과 출력 크기, 스케일러, 최대 비트레이트 규칙(4.4절 scale)"""
+    """축소 변형의 곡선 한 점과 출력 크기, 스케일러, 최대 비트레이트 규칙(scale 측정)"""
     records: list[dict[str, Any]] = []
     for index, path in enumerate(clips):
         clip = clip_holder(tool, path, index)
@@ -696,7 +703,7 @@ def run_constants(
     variants: Sequence[Variant] = (),
     qualities: Sequence[float] = QUALITY_GRID,
 ) -> list[dict[str, Any]]:
-    """측정 변형의 K, 크기 계수와 기존 상수(매핑, 키프레임 증가율)(4.4절 constants)
+    """측정 변형의 K, 크기 계수와 기존 상수(매핑, 키프레임 증가율)(constants 측정)
 
     - `variants` 후보가 있으면 그 변형 인자로 재고, 없으면 제품 인자 그대로 잼
     - K와 크기 계수는 `fit_quality_slope_k`, `median_size_ratio`로만 계산
@@ -771,7 +778,7 @@ def run_baseline(
     clips: Sequence[Path],
     qualities: Sequence[float] = QUALITY_GRID,
 ) -> list[dict[str, Any]]:
-    """현행 인자의 전 표본 곡선과 예상 용량 오차(4.4절 baseline)"""
+    """현행 인자의 전 표본 곡선과 예상 용량 오차(baseline 측정)"""
     config = config_for(encoder)
     records: list[dict[str, Any]] = []
     for index, path in enumerate(clips):
@@ -811,7 +818,7 @@ def dispatch(
     set_name: str,
     qualities: Sequence[float] | None = None,
 ) -> list[dict[str, Any]]:
-    """하위 명령 하나를 실행해 결과 행 목록을 돌려줌(4.4절 명령 표)
+    """하위 명령 하나를 실행해 결과 행 목록을 돌려줌(명령 표)
 
     - 접두사가 있으면 그 접두사로, 없으면 `--set` 배정 표본으로 클립을 고름
     - 변형을 받는 명령(noop, curve, summary, constants)만 `variants`를 쓰고 나머지는 명령별 변형을 만듬

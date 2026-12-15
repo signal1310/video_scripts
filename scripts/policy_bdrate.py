@@ -146,7 +146,7 @@ def bd_rate(reference: Sequence[Point], candidate: Sequence[Point]) -> float | N
 
 @dataclass(frozen=True)
 class Criteria:
-    """4.3절 채택 기준값. 경계값은 이상/이하에 포함"""
+    """채택 기준값. 경계값은 이상/이하에 포함"""
 
     min_tune_coverage: float = 0.70
     min_bd_gain: float = -3.0
@@ -167,7 +167,7 @@ def _median_of(rows: Sequence[dict[str, Any]], key: str) -> float | None:
 
 
 def _aux_opposite(measured: Sequence[dict[str, Any]], criteria: Criteria) -> bool:
-    """보조 지표 중 하나라도 반대로 나오면 참(4.3절 7번)"""
+    """보조 지표 중 하나라도 반대로 나오면 참(docs/policy/calibration.md)"""
     xpsnr = _median_of(measured, "xpsnr")
     ssim = _median_of(measured, "ssim")
     cambi = _median_of(measured, "cambi")
@@ -188,7 +188,7 @@ def decide(
     *,
     allocated_tune: int | None = None,
 ) -> tuple[str, str]:
-    """4.3절 판정 순서대로 (판정, 사유)를 반환
+    """채택 판정 순서대로 (판정, 사유)를 반환
 
     - 조정용 행은 배정 전체를 담고, 측정 실패 행은 `bd_rate`가 None
     - `allocated_tune`은 배정된 조정용 표본 수(행이 없는 표본 포함). 없으면 행 수를 씀
@@ -228,5 +228,5 @@ def judge(
     *,
     allocated_tune: int | None = None,
 ) -> str:
-    """4.3절 판정 결과 문자열(ADOPT, KEEP, SPLIT)만 반환"""
+    """채택 판정 결과 문자열(ADOPT, KEEP, SPLIT)만 반환"""
     return decide(rows_tune, rows_holdout, time_ratio, criteria, allocated_tune=allocated_tune)[0]

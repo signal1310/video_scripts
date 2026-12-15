@@ -1,4 +1,4 @@
-"""BD-Rate 계산과 4.3절 채택 판정의 합성 곡선 단위 테스트"""
+"""BD-Rate 계산과 채택 판정의 합성 곡선 단위 테스트"""
 
 import unittest
 
@@ -75,7 +75,7 @@ class BdRateTests(unittest.TestCase):
 
 
 class JudgeTests(unittest.TestCase):
-    """4.3절 판정 표의 행마다 한 테스트와 경계값"""
+    """채택 판정 표의 행마다 한 테스트와 경계값"""
 
     def test_sample_shortage_keeps(self) -> None:
         rows = tune_rows([-10.0] * 6 + [None] * 4)

@@ -2,6 +2,7 @@
 
 - 외부 프로세스나 캐시를 다루지 않아 단위 테스트에서 그대로 부를 수 있음
 - `measure_policy`가 곡선 한 점을 기록할 때 이 함수들만 씀
+- 측정 구간 상수와 제품 인자 사본을 다루는 헬퍼도 여기서 한 번만 정의해 모든 측정 도구가 공유
 """
 
 from __future__ import annotations
@@ -14,11 +15,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from scripts.measure_5d_quality import SEGMENT_SEC, SEGMENT_START_SEC
-
 from src.core.quality_probe import VMAF_THREADS
 
+SEGMENT_START_SEC: float = 10.0
+SEGMENT_SEC: float = 6.0
 LOW5_FRACTION: float = 0.05
+# - 비교 변형 인자에서 빌드가 넣는 덮어쓰기 방지 플래그. 다시 쓰는 비교 행은 이 플래그를 뺌
+VARIANT_DROP_FLAGS: tuple[str, ...] = ("-n",)
 BYTES_PER_KBPS_NUMERATOR: float = 8.0
 BASELINE_QUALITY: float = 22.0
 TEN_BIT_PIXEL_FORMAT: str = "yuv420p10le"
@@ -55,7 +58,7 @@ def common_geometry(width: int | None, height: int | None) -> str:
     """두 비교 스트림을 같은 크기로 맞추는 필터 조각
 
     - 축소 변형은 기준 구간과 geometry가 달라 libvmaf와 xpsnr이 프레임 크기 불일치로 실패함
-    - 왜곡 스트림을 원본(기준 구간) 크기로 되돌려 같은 크기에서 비교함(4.2절, 5.3절 `E1-G`)
+    - 왜곡 스트림을 원본(기준 구간) 크기로 되돌려 같은 크기에서 비교함(docs/policy/calibration.md)
     - 기준 스트림도 같은 필터를 거치지만 원본 크기라 화소는 그대로임
     """
     if width and height:
@@ -64,7 +67,7 @@ def common_geometry(width: int | None, height: int | None) -> str:
 
 
 def precision_convert(ten_bit: bool) -> str:
-    """10비트 비교에서 양쪽 정밀도를 `yuv420p10le`로 맞추는 조각(4.2절)"""
+    """10비트 비교에서 양쪽 정밀도를 `yuv420p10le`로 맞추는 조각(docs/policy/calibration.md)"""
     return f"format={TEN_BIT_PIXEL_FORMAT}," if ten_bit else ""
 
 
@@ -199,7 +202,7 @@ def kbps_of(size_bytes: int, duration_sec: float = SEGMENT_SEC) -> float | None:
 
 
 def segment_bounds(duration_sec: float | None) -> tuple[float, float]:
-    """4.1절 구간: 10초 지점 6초, 16초보다 짧으면 `min(10, 길이 - 6)`, 6초 이하면 전체
+    """측정 구간: 10초 지점 6초, 16초보다 짧으면 `min(10, 길이 - 6)`, 6초 이하면 전체
 
     - 길이를 모르면 기본 구간(10초 지점 6초)을 씀
     """
@@ -208,6 +211,23 @@ def segment_bounds(duration_sec: float | None) -> tuple[float, float]:
     if duration_sec <= SEGMENT_SEC:
         return 0.0, duration_sec
     return min(SEGMENT_START_SEC, duration_sec - SEGMENT_SEC), SEGMENT_SEC
+
+
+def drop_overwrite_flags(args: list[str]) -> list[str]:
+    """제품 인자 사본에서 덮어쓰기 방지 플래그(`-n`)를 뺀 목록
+
+    - 변형 비교는 같은 이름의 출력 파일을 다시 쓰므로 `-n`이 있으면 두 번째 실행부터 실패함
+    """
+    return [argument for argument in args if argument not in VARIANT_DROP_FLAGS]
+
+
+def set_video_option(args: list[str], flag: str, value: str) -> None:
+    """출력 영상 옵션 값 하나를 바꾸고, 없던 옵션이면 인코더 이름 바로 뒤에 넣음"""
+    if flag in args:
+        args[args.index(flag) + 1] = value
+        return
+    codec_index = args.index("-c:v:0")
+    args[codec_index + 2 : codec_index + 2] = [flag, value]
 
 
 def parse_packet_bytes(text: str) -> int:
@@ -376,7 +396,7 @@ def row_identity(row: dict[str, Any]) -> tuple[Any, ...]:
 
     - 곡선 행은 (표본, 인코더, 변형, 품질)
     - decode 행은 표본마다 한 행이라 `clip`만 씀(변형/품질 열이 없음)
-    - constants 행은 인코더마다 한 행이라 `encoder`만 씀(`E1-I`가 인코더별로 돌려도 행이 남게)
+    - constants 행은 인코더마다 한 행이라 `encoder`만 씀(인코더별로 돌려도 행이 남게)
     - summary 행은 변형마다 한 행이라 `variant`만 씀
     """
     if "quality" in row:

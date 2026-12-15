@@ -1,6 +1,6 @@
 """화질 분석 실측 스크립트 공통 실행기, 클립 정보, 캐시, 측정 환경
 
-- `measure_frame_analysis.py`와 `measure_frame_analysis_vr.py`가 함께 씀
+- `measure_policy.py`, `policy_alloc.py`, `policy_cache.py`, `policy_modes.py`가 함께 씀
 - 세그먼트 인코딩은 제품 인자(`build_encode_plan`, `build_sample_ffmpeg_args`)를 재사용
 """
 

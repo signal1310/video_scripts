@@ -1,4 +1,4 @@
-"""4.1절 표본 배정과 `--clips` 요청 해석 검증: 이름 경계, 중복, 배정 충돌"""
+"""표본 배정과 `--clips` 요청 해석 검증: 이름 경계, 중복, 배정 충돌"""
 
 import tempfile
 import unittest
@@ -21,7 +21,7 @@ def make_env(directory: Path) -> Env:
 
 
 class SelectionTests(unittest.TestCase):
-    """4.1절 배정 표본은 이름 경계를 지키고 `--clips`는 접두사로 고르는지"""
+    """배정 표본은 이름 경계를 지키고 `--clips`는 접두사로 고르는지"""
 
     def _clips(self, directory: Path) -> None:
         for name in ("video1_4k24.mp4", "video10_phone.mp4", "video11.mp4", "video12.mp4", "video15.mp4"):
@@ -57,7 +57,7 @@ class SelectionTests(unittest.TestCase):
 
 
 class AllocationTests(unittest.TestCase):
-    """커버리지 분모가 4.1절 배정 id와 `--clips` 요청을 따르는지"""
+    """커버리지 분모가 배정 id와 `--clips` 요청을 따르는지"""
 
     def test_default_allocation_is_full_tune_set(self) -> None:
         self.assertEqual(tune_allocation(()), len(TUNE_CLIPS))

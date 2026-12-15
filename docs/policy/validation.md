@@ -5,9 +5,9 @@
 - 이 문서는 개발 검증 도구의 동작 규칙과 JSON 경계를 정의하며, 최상위 작업/검토 규칙은 [AGENTS.md](../../AGENTS.md)와 [검토 규칙](../review.md), 도구 목록은 [아키텍처 6절](../architecture.md#6-자동-검증과-개발-도구), 용어 표준은 [용어 컨벤션](../terminology/README.md)에 둔다.
 - 상세 옵션과 실행 인자는 각 스크립트 독스트링이 단일 기준이며, 이 문서는 도메인 정책 문서 중 선정 이유 미확인 상수 목록([선정 이유 확인 목록](reason-review.md)) 대상에는 포함하지 않는다.
 
-## 구조화 원본과 제외 경계
+## 공용 레지스트리와 제외 경계
 
-기계 판독용 JSON 원본은 아래 네 가지로 한정하며, 각각의 역할 밖으로 상수 값이나 서술 본문을 복제하지 않는다.
+공용으로 참조되는 기계 판독 JSON 레지스트리는 아래 네 가지이며, 계획별 적용 범위(`docs/plans/*/scope.json`)와 도구별 예외 파일([module_size_exceptions.json](../../scripts/module_size_exceptions.json), [test_coverage_exceptions.json](../../scripts/test_coverage_exceptions.json))은 별도 역할로 분리한다. 각각의 역할 밖으로 상수 값이나 서술 본문을 복제하지 않는다.
 
 | 파일 | 기준 역할 | 공용 소비자 | 제외 경계 |
 |---|---|---|---|
@@ -26,7 +26,7 @@
 
 ### 정책 문서와 코드 계약 대조
 
-- **대상과 비대상**: 도메인 4개 문서([evaluation.md](evaluation.md), [analysis.md](analysis.md), [encoding.md](encoding.md), [app-data-and-ux.md](app-data-and-ux.md))의 `- **기준 코드**:` 줄과 `#` 로컬 링크, `reason-review.md` 양방향 매칭을 검사한다. [calibration.md](calibration.md)는 상수 실측 근거와 BD-Rate 판정 표 계약으로 대조하며, 이 문서([validation.md](validation.md))와 [README.md](README.md)는 링크/경로/색인 검사만 적용한다.
+- **대상과 비대상**: 도메인 4개 문서([evaluation.md](evaluation.md), [analysis.md](analysis.md), [encoding.md](encoding.md), [app-data-and-ux.md](app-data-and-ux.md))의 `- **기준 코드**:` 줄과 `reason-review.md` 양방향 매칭을 검사한다. 로컬 `#` 앵커 검사는 `docs/policy/*.md` 전체에 적용하며, [calibration.md](calibration.md)는 상수 실측 근거와 BD-Rate 판정 표 계약으로 대조한다. 이 문서([validation.md](validation.md))와 [README.md](README.md)는 링크/경로/색인/앵커 검사만 적용한다.
 - **계약 검사 정밀도**:
   - 표 계약은 값 열(예: 3열 `현행 값과 역할`)과 계약 열만 읽고 4열 과거 실측 표본/날짜와 기각 대안 수치는 제외한다.
   - 순서 있는 값과 매핑 키별 값 대응, 코덱 집합 양방향 일치, 활성 인코더 인자 순서 토큰, 지정 문장 퍼센트, `decide` 분기별 비교 연산자와 피연산자 AST까지 검증한다.
@@ -44,25 +44,28 @@
 ### 대소문자 정확 경로 검사와 메타 매니페스트
 
 - **대소문자 정확 경로 검사**: Windows의 대소문자 무감각 파일시스템에서 경로 오기를 막기 위해 `_doc_helpers.py`의 `exists_exact_case`로 모든 경로 세그먼트의 실제 엔트리 이름을 대조한다. 정책/상시 문서 링크, 백틱 저장소 경로, 점 경로, 스킬 참조, 계획 `scope.json` 글롭 모두 같은 함수를 사용한다.
-- **메타 매니페스트와 IDE/문서 일관성**: `scripts/meta_docs.json`이 [AGENTS.md](../../AGENTS.md) 0.1절 문서 지도와 양방향 일치해야 하며, `docs/architecture.md`의 3절 대표 진입점/18개 SQLite 상수/단축키 수/6절 스킬 목록, `docs/user_guide.md` 설정/단축키, `pyproject.toml`과 `.vscode/settings.json` 공통 규칙/Python 버전, 전역 금지 비ASCII 문자(`non_ascii_baseline` 외 0건)를 검사한다.
-- **기준 코드**: `tests/tools/test_meta_manifest.py`, `tests/tools/_meta_manifest.py`, `tests/tools/test_metadata_sync.py`, `tests/tools/test_doc_helpers.py`
+- **스킬 사본 동기화**: `scripts/sync_skills.py`와 `test_metadata_sync.py`가 `.agents/skills` 원본과 `.claude/skills` 사본의 파일 집합 및 줄바꿈 정규화 본문을 읽기 전용으로 비교한다. `--write` 실행 시 사본 트리 전체를 재생성한다.
+- **메타 매니페스트와 IDE/문서 일관성**: `scripts/meta_docs.json`이 [AGENTS.md](../../AGENTS.md) 0.1절 문서 지도와 양방향 일치해야 하며, `docs/architecture.md`의 3절 대표 진입점/18개 SQLite 상수/단축키 수/6절 스킬 목록, `docs/user_guide.md` 설정/단축키, `pyproject.toml`과 `.vscode/settings.json` 공통 규칙/Python 버전, 스캔 대상(`.md`와 `src/**/*.py`, 무시 폴더 제외) 내 금지 비ASCII 문자(`non_ascii_baseline` 기준선 이하)를 검사한다.
+- **기준 코드**: `tests/tools/test_meta_manifest.py`, `tests/tools/_meta_manifest.py`, `tests/tools/test_metadata_sync.py`, `tests/tools/test_doc_helpers.py`, `scripts/sync_skills.py`
 
 ## 계획 색인과 보존 커밋 검사
 
-- **색인 구조와 선행 규칙**: `tests/tools/test_plan_index_sync.py`와 `scripts/check_meta_reminders.py`의 `parse_plan_scopes`가 `docs/plans/index.md`의 `처리 순서` 표와 `완료` 표를 함께 검사한다. 활성/완료 중복 금지, `hold` 상태 대기 사유 필수, 미완료 선행 계획 시 `ready`/`running` 금지, 순환 참조 금지, `plan.md` 머리말 상태와 `단계표` 상태 일치를 검증한다.
-- **환경 분리와 보존 커밋 복원**: `(_REPO_ROOT / ".git").exists()`로 Git 이력 환경과 `.git` 없는 스테이징 사본을 분리하고, 모든 `git` 호출에서 `GIT_*` 환경변수를 지우고 `safe.directory`를 지정한다. 이력 환경에서는 완료 표의 `보존 기준 커밋`에서 `git ls-tree -r --name-only`로 해당 계획 원문(`plan.md` 및 `c9ad259` 이후 `scope.json`) 복원을 확인하며, 스테이징 사본에서는 표 구조와 해시 형식만 검사한다.
-- **기준 코드**: `tests/tools/test_plan_index_sync.py`, `scripts/check_meta_reminders.py` (`parse_plan_scopes`)
+- **색인 구조와 선행 규칙**: `scripts/check_meta_reminders.py`의 `parse_plan_scopes`가 `docs/plans/index.md`의 `처리 순서` 표와 활성 `scope.json`을 읽고, `test_metadata_sync.py`가 머리말 `상태` 일치와 `scope.json` 글롭 실존을 검증하며, `tests/tools/test_plan_index_sync.py`가 `완료` 표, 활성/완료 중복 금지, `hold` 대기 사유 필수, 미완료 선행 계획 시 `ready`/`running` 금지, 순환 참조 금지, `단계표` 상태 열 일치를 검사한다.
+- **환경 분리와 보존 커밋 복원**: `test_plan_index_sync.py`는 `(_REPO_ROOT / ".git").exists()`로 Git 이력 환경과 `.git` 없는 스테이징 사본을 분리하고, 보존 복원용 `git` 호출에서 `GIT_*` 환경변수를 지우고 `safe.directory`를 지정한다. 이력 환경에서는 `보존 기준 커밋`에서 `git ls-tree -r --name-only`로 계획 원문(`plan.md` 및 `c9ad259` 이후 `scope.json`) 복원을 확인하며, `.git` 없는 스테이징 사본에서도 선행/활성 계획 본문과 해시 형식 검사는 유지한다.
+- **기준 코드**: `tests/tools/test_plan_index_sync.py`, `tests/tools/test_metadata_sync.py`, `scripts/check_meta_reminders.py` (`parse_plan_scopes`)
 
 ## 위생, 커밋 훅과 명령 가드
 
-- **저장소 위생 검사**: `scripts/verify_hygiene.py`는 `hygiene_rules.json`의 금지 정확 이름, 디렉터리 요소, 접두어, 접미어, 부분 문자열(`.sqlite3`)로 추적/스테이징을 차단하고, 스캔 대상 텍스트 확장자의 본문에서 홈 절대 경로, 임의 드라이브 경로(테스트 폴더 제외), UNC 경로, 사설 IPv4, `ThreadPoolExecutor`/`ProcessPoolExecutor`의 `max_workers` 정수 하드코딩을 탐지한다.
-- **스테이징 스냅샷 `pre-commit` 훅**: `scripts/hooks/pre-commit`은 `git checkout-index -a`로 인덱스 사본(`STAGE_DIR`)을 만든 뒤 Ruff(`--no-cache`), BasedPyright(`--threads 4`), `verify_hygiene.py --staged --content-root "$STAGE_DIR"`(`git ls-files -z` NUL 구분), 순수 파이썬 동기화 테스트 6종(`test_metadata_sync`, `test_meta_manifest`, `test_policy_sync`, `test_terminology_sync`, `test_plan_index_sync`, `test_doc_helpers`)을 실행한다. 규칙과 본문 모두 스냅샷에서 읽어 작업 트리나 부분 스테이징 혼입을 차단한다.
-- **명령 가드와 규칙 공유**: `scripts/hooks/command_guard.py`는 셸 명령을 파싱해 훅 우회(`--no-verify`, `core.hooksPath`, `SKIP`), 강제 푸시, 비대상 스테이징(`git add .`/`-A`), `hygiene_rules.json` 금지 파일 직접 스테이징, 링크 폴더 재귀 삭제, 대화형 페이저를 차단 또는 대체한다. `command_guard.py`는 `sys.path`에 의존하지 않고 상대 경로로 JSON을 직접 읽는다.
+- **저장소 위생 검사**: `scripts/verify_hygiene.py`는 작업 트리 모드에서 `git ls-files -z`와 `--others --exclude-standard`를 합치고, `--staged` 모드에서 `git diff --cached --name-only -z --diff-filter=ACMR` 목록을 수집한다. `hygiene_rules.json`의 금지 정확 이름, 디렉터리 요소, 접두어, 접미어, 부분 문자열(`.sqlite3`)로 차단하며, 스캔 대상 텍스트 확장자의 본문에서 홈 절대 경로, 임의 드라이브 경로(테스트 폴더 제외), UNC 경로, 사설 IPv4, `ThreadPoolExecutor`/`ProcessPoolExecutor`의 `max_workers` 정수 하드코딩을 탐지한다. 줄에 `hygiene: ignore`가 있으면 해당 줄의 **본문 검사 전체**를 생략하지만 금지 경로 판정은 별도로 적용한다.
+- **스테이징 스냅샷 `pre-commit` 훅**: `scripts/hooks/pre-commit`은 `git checkout-index -a`로 전체 인덱스 사본(`STAGE_DIR`)을 만든 뒤 Ruff(`--no-cache`), BasedPyright(`--threads 4`), `verify_hygiene.py --staged --content-root "$STAGE_DIR"`(스테이징 변경 경로만 스냅샷에서 본문 읽기), 순수 파이썬 동기화 테스트 6종(`test_metadata_sync`, `test_meta_manifest`, `test_policy_sync`, `test_terminology_sync`, `test_plan_index_sync`, `test_doc_helpers`)을 실행한다. 규칙과 본문 모두 스냅샷에서 읽어 작업 트리나 부분 스테이징 혼입을 차단한다.
+- **명령 가드와 규칙 공유**: `scripts/hooks/command_guard.py`는 중첩 셸(`cmd /c`, `pwsh -c`, `bash -c` 등)까지 풀어 훅 우회(`--no-verify`, `core.hooksPath`, `SKIP`), 강제 푸시, 비대상 스테이징(`git add .`/`-A`), `hygiene_rules.json` 금지 파일 직접 스테이징, 강제 워크트리 삭제, 입력 대기 Git, 새 창 실행, `cmd set` 공백 함정, 별도 Ruff `--fix`, 링크 폴더 재귀 삭제, 프로세스 종료 제한(`node.exe` 등)을 차단한다. 대화형 페이저는 `pre-bash`에서 읽기 전용이면 `updatedInput`으로 자동 대체하고, 그 밖과 `pre-agy`/Cline에서는 대체 명령 안내와 함께 차단한다. `command_guard.py`는 `sys.path` 없이 상대 경로로 JSON을 직접 읽는다.
 - **기준 코드**: `scripts/verify_hygiene.py`, `scripts/hooks/pre-commit`, `scripts/hooks/command_guard.py`, `scripts/hygiene_rules.json`, `tests/tools/test_hygiene.py`
 
-## 통합 검증, 정적/구조 검사와 알림
+## 통합 검증, 간헐 실패, 구조 검사, 알림과 수동 도구
 
-- **통합 검증(`check.ps1`)**: `scripts/check_runner.py`가 Ruff 안전 자동 수정 뒤 Ruff 린트, BasedPyright `strict`, `verify_hygiene.py`, `POLICY_REAL_FFMPEG_TESTS` 기본 활성 병렬 `unittest` 샤드, 실패 샤드 1회 재실행과 `flaky_ledger.py` 확정 기록, `coverage combine`과 `scripts/verify_test_coverage.py` 함수 실행 검사(예외 줄이기만 허용)를 순서대로 실행한다. 스킵 없이 통과하면 트리/환경 지문을 남긴다.
-- **계층과 모듈 크기**: `tests/tools/test_architecture.py`는 `gui -> service -> core` 3계층 단방향과 `core`/`service` PyQt6 격리, 패키지 깊이, `src/` 직속 `__init__.py` 무재수출을 검사한다. `scripts/verify_module_size.py`는 소프트 500줄 경고, 하드 1000줄 상한, 파편 후보(80줄 미만 단일/무호출자), 동결/화이트리스트 예외를 검사한다.
-- **메타 알림(`check_meta_reminders.py`)**: 항상 종료 코드 0을 반환하며 `docs/plans/review_log.md` 조상 단조성 기반 정기 리뷰 주기(5건), `contracts.json` 기준 상수 파일 변경 알림, 계획 `scope.json` 경로 겹침, 문서 크기 예산/1,500바이트 초과 줄/다중 H1, 모듈 900줄 선제 경고를 한 줄씩 안내한다.
-- **기준 코드**: `scripts/check.ps1`, `scripts/check_runner.py`, `scripts/verify_module_size.py`, `scripts/verify_test_coverage.py`, `scripts/check_meta_reminders.py`, `tests/tools/test_architecture.py`
+- **통합 검증(`check.ps1`)과 `verified/` 재사용**: `scripts/check_runner.py`는 Ruff 안전 자동 수정을 먼저 적용한 뒤 지문을 조회한다. 지문은 임시 Git 인덱스(`working_tree_hash`, 추적 파일 + 무시되지 않은 새 파일)와 Python 버전/`site-packages` `.dist-info` 목록 해시로 구성되며, FFmpeg 버전, 환경 변수(`POLICY_REAL_FFMPEG_TESTS` 등), 재시도 옵션 변경은 지문에 포함하지 않는다. `-Force`가 없고 이전 `verified/` 기록과 일치하면 정적 검사/테스트/커버리지를 생략하고 즉시 통과한다. 미적중 시 Ruff 린트, BasedPyright `strict`, `verify_hygiene.py`, 병렬 `unittest` 샤드를 **동시에** 실행하고, 모두 통과하면 `coverage combine`과 `verify_test_coverage.py`를 순차 실행한다. 어떤 검사 결과에도 `skipped=`나 실패가 없을 때만 `verified/` 기록을 남긴다. `scripts/check.ps1`은 러너 성공 때만 `check_meta_reminders.py`를 호출하며 알림 결과는 종료 코드에 영향을 주지 않는다.
+- **간헐 실패 장부, 재실행과 백로그 정리**: 정적 검사가 모두 통과하고 `--no-retry`가 꺼졌을 때만 실패 샤드를 1회 재실행한다. 샤드 요약 수와 실행 가능한 `FAIL:`/`ERROR:` 테스트 ID가 1:1 일치하면 테스트 ID로 재실행해 `auto-retry` 확정을 남기며, 픽스처/로더 실패, 출력 잘림, 타임아웃 시에는 샤드 모듈 전체로 재실행하고 `auto-retry` 확정은 남기지 않는다. Git 공용 디렉터리의 추가 기록형 `flaky-ledger.jsonl`(`flaky_ledger.py`)은 `(시각, 테스트)` 중복 방지 키로 `fail`을 적재하고, 같은 트리 전체 통과 시 해당 트리 기존 `fail`을 `confirmed`로 확정한다(트리 미상 과거 실패는 확정 제외). `resolved` 이후 다시 `fail`/`confirmed`가 오면 자동으로 다시 열린다. `scripts/flaky_backlog.py`는 열린 확정만 그룹당 브리프 파일(`brief`)로 내보내고(25건당 워커 산정, 브리지 직접 호출 없음) `resolve --note`로 종결 사건을 추가하며, `scripts/flaky_repeat.py`는 인자 순서대로 한 프로세스에서 반복 실행하고 타임아웃을 실패로 집계하며 자신이 띄운 부하 프로세스만 정리한다.
+- **계층, 모듈 크기와 함수 실행 커버리지**: `tests/tools/test_architecture.py`는 `gui -> service -> core` 3계층 단방향, `core`/`service` PyQt6 격리, 1단계 패키지 깊이, `docs/architecture.md` 패키지 목록 일치를 검사한다(`src/` 직속 `__init__.py` 무재수출은 `AGENTS.md` 1절 규칙). `scripts/verify_module_size.py`는 `src/`와 `scripts/` `.py` 파일을 검사해 소프트 500줄 경고, 하드 1000줄 상한, `frozen` 상한 초과 실패, `exempt` 기록 대비 20% 초과 경고를 내고, `src/` 안에서 0호출자 모듈은 줄 수 무관하게, 1호출자 모듈은 80줄 미만일 때(타 계층 호출자, 진입점, `__init__.py`, `exempt` 제외) 파편 후보로 본다(`--write`는 `frozen` 하향/삭제만 허용). `scripts/verify_test_coverage.py`는 커버리지상 `src/` 함수 본문 1줄 이상 실행(`abstractmethod`/`overload` 스텁 제외)을 검사하며 미실행 함수와 해소된 예외 잔존을 모두 실패로 처리한다(`--write`는 해소/소멸 예외만 제거하고 `baseline_total` 보존).
+- **메타 알림(`check_meta_reminders.py`)**: 항상 종료 코드 0을 반환하며 `docs/plans/review_log.md` 마지막 완료 구간 뒤 `git log <끝 해시>..HEAD -- src` 기준 `src` 변경 커밋 5건, `contracts.json` 연결 모듈 경로 변경(값 변동 무관), 활성 계획 `scope.json` 경로 겹침, 문서 크기 예산/1,500바이트 초과 줄/다중 H1, 변경 모듈 900줄 진입 및 HEAD 대비 +20줄 증가, HEAD 대비 신규 파편/화이트리스트 증가를 한 줄씩 안내한다(조상 단조성은 `test_meta_manifest.py` 담당).
+- **수동 검증 및 진단 도구의 입출력 경계**: `scripts/verify_frame_analysis_synthetic.py`는 실행별 새 임시 폴더에 합성 영상과 SQLite를 만들어 해당 폴더만 정리하고, `scripts/measure_encode.py`와 `scripts/measure_encode_scenarios.py`는 사본을 써서 지정 작업 폴더의 기존 결과를 정리하며 시나리오 도구는 지정 시 실물 표본을 복사할 수 있다. `scripts/measure_compare_playback.py`는 실제 전후 비교 창에서 사본 재생 비용을 재며, `scripts/check_hw_decode_edges.py`와 `scripts/stall_native_dump.py`의 실행 옵션은 각 독스트링에 위임한다.
+- **기준 코드**: `scripts/check.ps1`, `scripts/check_runner.py`, `scripts/flaky_ledger.py`, `scripts/flaky_backlog.py`, `scripts/flaky_repeat.py`, `scripts/verify_module_size.py`, `scripts/verify_test_coverage.py`, `scripts/check_meta_reminders.py`, `tests/tools/test_architecture.py`

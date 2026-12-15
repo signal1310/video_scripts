@@ -330,7 +330,7 @@ class PlaybackControls(QWidget):
         self.crop_preview_toggled.emit(checked)
 
     def set_guide_mode(self, title: str, action_ids: Sequence[str]) -> None:
-        """단축키 안내의 제목과 표시할 명령 목록을 바꿈, 다음 단계의 단일 창 전환에 대비"""
+        """단축키 안내의 제목과 표시할 명령 목록을 바꿈"""
         self._btn_guide.set_guide_mode(title, action_ids)
 
     def _shortcut(self, action_id: str) -> str:

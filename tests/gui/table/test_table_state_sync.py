@@ -352,7 +352,7 @@ class FrameAnalysisFilterRestoreTests(unittest.TestCase):
         self.assertEqual(_visible(proxy), ["b.mp4"])
 
     def test_surge_done_badge_is_a_current_encode_state_value(self) -> None:
-        """급증 상한을 넘고 배치된 완료 표기도 현재 값으로 인정해 필터에서 버리지 않고 그 행만 남기는지 검증(안 A)"""
+        """급증 상한을 넘고 배치된 완료 표기도 현재 값으로 인정해 필터에서 버리지 않고 그 행만 남기는지 검증"""
         proxy = _build_proxy()
         model = proxy.sourceModel()
         assert isinstance(model, VideoTableModel)

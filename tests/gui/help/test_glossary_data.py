@@ -1,5 +1,6 @@
 """용어 사전의 인코딩 설명이 실제 동작(요약 탭에서 시작한 뒤 인코딩)과 맞고 예전 문장이 남지 않았는지 검증"""
 
+import re
 import unittest
 
 from src.core.messages import LABEL_FULL_FRAME_CELL
@@ -24,6 +25,21 @@ _NEW_SENTENCE: str = "인코딩 창 요약 탭에서 시작한 뒤 실제로 인
 
 class GlossaryReencodeDescriptionTests(unittest.TestCase):
     """인코딩 용어 설명 문장을 검증"""
+
+    def test_no_term_text_keeps_internal_plan_numbers(self) -> None:
+        """용어 이름, 설명, 검색어에 닫힌 계획의 내부 번호가 남지 않았는지 검증"""
+        pattern = re.compile(r"결정\s*\d|\(6[a-z]\)")
+        for term in GLOSSARY_TERMS:
+            texts = (
+                term.term,
+                term.desc,
+                term.example,
+                term.keywords,
+                *(value.name for value in term.values),
+                *(value.meaning for value in term.values),
+            )
+            with self.subTest(term=term.term):
+                self.assertFalse(any(pattern.search(text) for text in texts))
 
     def test_reencode_term_describes_the_summary_start_then_encode_flow(self) -> None:
         """인코딩 용어 설명이 요약 탭에서 시작한 뒤 실제로 인코딩한다고 적는지 검증"""

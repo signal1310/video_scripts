@@ -407,7 +407,7 @@ class CompareTopBar(QObject):
     def apply_theme(self, palette: ThemePalette) -> None:
         """아이콘과 오버레이 속성 스타일을 현재 팔레트로 맞춤
 
-        - 비교 버튼은 `eye`, 출력 버튼은 `download` 아이콘을 앞에 둠(프로토타입 L3 표기)
+        - 비교 버튼은 `eye`, 출력 버튼은 `download` 아이콘을 앞에 둠
         - 라벨과 값의 글자색은 QSS가 아니라 팔레트로 칠하므로 두 버튼에 팔레트를 넘김
         """
         self.target_button.apply_palette(palette)
@@ -493,7 +493,7 @@ class CompareTopBar(QObject):
     def _zoom_group(self, on_zoom: Callable[[str], None]) -> ZoomGroupParts:
         """배율 세그먼트, 배율 입력, 확대 표시 방식 버튼을 한 테두리 상자로 묶음
 
-        - 확대 표시 방식 아이콘 버튼은 이 상자 맨 끝에 둠(프로토타입 P2 배치)
+        - 확대 표시 방식 아이콘 버튼은 이 상자 맨 끝에 둠
         - 안쪽 위젯은 자체 테두리를 숨겨 상자 테두리 하나만 보이게 함(테마 QSS 담당)
         """
         group = QFrame(self.container)

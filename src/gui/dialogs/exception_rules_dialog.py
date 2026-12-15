@@ -45,7 +45,7 @@ from src.gui.widgets.floating_popup import (
     inherit_stays_on_top,
 )
 
-# - 팝오버 폭은 프로토타입 v11의 520px를 그대로 씀
+# - 팝오버 기본 폭은 520px로 둠
 POPOVER_WIDTH_PX: int = 520
 # - 창이 기본 폭보다 좁을 때 줄일 수 있는 최소 폭. 이보다 좁은 창에서는 조작부를 유지하려고 창 밖으로 조금 넘겨도 둠
 _MIN_POPOVER_WIDTH_PX: int = 240

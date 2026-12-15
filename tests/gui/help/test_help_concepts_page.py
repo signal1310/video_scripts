@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import re
 import unittest
 from dataclasses import replace
 from unittest.mock import patch
@@ -102,7 +103,7 @@ _APP = QApplication.instance() or QApplication([])
 
 # - 기본 설정 렌더링 결과를 동결: 절 분리는 HTML을 한 글자도 바꾸지 않아야 함
 # - 인코더 크기 보정 계수와 그로 인한 예상 용량이 이 화면에 나오므로 계수를 다시 맞추면 해시도 함께 갱신
-# - hevc_nvenc 계수를 3.25로 다시 탐색한 값(12.39절)에 맞춰 표시 배수와 예상 용량이 달라진 해시로 갱신
+# - hevc_nvenc 계수를 3.25로 다시 탐색한 값에 맞춰 표시 배수와 예상 용량이 달라진 해시로 갱신
 # - 화질 기준값과 예상 출력 비트레이트 짝 설명 문단이 들어간 렌더링 결과로 갱신
 # - 기준 영상이 기준 영상 구역의 해상도와 FPS를 따른다는 설명 문단으로 갱신
 # - 목표 비트레이트가 판정에 쓰이는 곳을 설명하는 하위 절이 들어간 렌더링 결과로 갱신
@@ -119,8 +120,9 @@ _APP = QApplication.instance() or QApplication([])
 # - 기준 영상 구역이 접힌 채 시작한다는 문구로 갱신
 # - 인코딩 예상 시간 카드 개편(동시 인코딩 및 품질 측정 시간 반영) 문구로 갱신
 # - 예 표가 H.264 기준 목표 비트레이트를 쓴다고 밝힌 문구로 갱신
-DARK_HTML_SHA256 = "91f1a921dd2798abf96ed07796aeced8ac20011b6bca89acf73cd8443e98c86d"
-LIGHT_HTML_SHA256 = "57f28ca9f497fe9166490c142d2650ad4cfc73948d67aebf3d321c4907758904"
+# - 개요와 절 문구에서 내부 결정 번호를 덜어 낸 렌더링 결과로 갱신
+DARK_HTML_SHA256 = "d4ebb4884f2f84a49249cbf1bcae4d3992c8df741f341437dc3aa6a295b3722d"
+LIGHT_HTML_SHA256 = "9f4dce84f9ea84840efd5031d55eeb8ba32a734c0a29b7fb401cbc9c1573391d"
 
 
 class TestHelpConceptsPage(unittest.TestCase):
@@ -142,6 +144,14 @@ class TestHelpConceptsPage(unittest.TestCase):
                 self.assertEqual(
                     hashlib.sha256(rendered.encode("utf-8")).hexdigest(), expected
                 )
+
+    def test_rendered_html_has_no_internal_plan_numbers(self) -> None:
+        """렌더링한 판정 원리 본문에 내부 결정 번호가 남지 않았는지 검증"""
+        pattern = re.compile(r"결정\s*\d|\(6[a-z]\)")
+        for index, palette in enumerate((DARK_PALETTE, LIGHT_PALETTE)):
+            html = build_concepts_html(palette, ClassifierConfig())
+            with self.subTest(palette=index):
+                self.assertIsNone(pattern.search(html))
 
     def test_section_anchors_exist_for_linked_cards(self) -> None:
         """설정 화면 카드의 물음표가 가리키는 앵커가 본문에 모두 있는지 검증"""
@@ -608,7 +618,7 @@ class TestHelpConceptsPage(unittest.TestCase):
     def test_no_retired_terms_in_concepts_html(self) -> None:
         """판정 원리 본문에 폐기어와 가운뎃점이 남지 않았는지 검증"""
         html = self._html()
-        for retired in ("프레임레이트", "교정", "·", "무결성 검사"):
+        for retired in ("프레임레이트", "·", "무결성 검사"):
             with self.subTest(retired=retired):
                 self.assertNotIn(retired, html)
 

@@ -481,7 +481,7 @@ class ResultActionTests(unittest.TestCase):
         self.assertEqual((retried, forfeited, discarded), ([self.pending], [self.pending], [self.pending]))
 
     def test_surge_done_row_shows_the_caution_badge_text_and_pending_colors(self) -> None:
-        """급증 상한을 넘은 완료 행은 주의 배지 글자를 쓰고 주의 배지 색으로 칠해지는지 검증(안 A)"""
+        """급증 상한을 넘은 완료 행은 주의 배지 글자를 쓰고 주의 배지 색으로 칠해지는지 검증"""
         self.results.set_lines([ResultLine("a.mp4", "", "완료", "", "원본 대비 +42% 급증", source_path=self.done, surge_done=True)])
         # - 상태 표기 자체는 완료로 두고, 행 배지 글자만 주의 배지로 바꿔 씀
         self.assertEqual(self.results._lines[0].status, "완료")

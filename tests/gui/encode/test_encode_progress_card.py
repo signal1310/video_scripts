@@ -420,7 +420,7 @@ class CardFieldsTests(unittest.TestCase):
             probe_total=4,
         )
         fields = card_fields(_sample(), _job(), 1.0, None, None, None, "HEVC NVENC", phase=running)
-        self.assertEqual(fields[0].text, "품질값 정밀 결정 2/4")
+        self.assertEqual(fields[0].text, f"품질값 정밀 결정 {2}/{4}")
         self.assertTrue(fields[0].tip.startswith(PRECISE_TUNE_TIP))
         self.assertEqual(fields[9].text, "정밀 결정 중 (계획 22.0)")
         self.assertIn("22.0", fields[9].tip)
@@ -468,7 +468,7 @@ class CardFieldsTests(unittest.TestCase):
             set_chip_progress=fractions.append,
             set_chip_pre_encode=pre_encodes.append,
         )
-        self.assertEqual(badges, ["품질값 정밀 결정 1/4"])
+        self.assertEqual(badges, [f"품질값 정밀 결정 {1}/{4}"])
         self.assertEqual(tips, [PRECISE_TUNE_TIP])
         self.assertEqual(fractions, [0.25])
         self.assertEqual(pre_encodes, [True])

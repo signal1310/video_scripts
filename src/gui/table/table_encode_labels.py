@@ -78,7 +78,7 @@ class EncodeStateLabels:
     def label_of(self, ev: VideoEvaluation) -> str | None:
         """영상의 인코딩 상태 표기. 배치 상태가 있으면 그것을, 없고 이전 폐기 기록이 있으면 이전 폐기, 인코딩 대상이면 대상, 그 밖은 None
 
-        - 급증 상한을 넘고 배치된 완료 항목은 주의 배지 글자로 바꿔 씀(안 A)
+        - 급증 상한을 넘고 배치된 완료 항목은 주의 배지 글자로 바꿔 씀
         - 대상 표기는 배치 유무와 상관없이 인코딩 대상 판정이 나온 행에 쓰며, 배치 상태와 이전 폐기가 있으면 그것이 우선함
         """
         filename = ev.video.filename

@@ -89,7 +89,7 @@ CARD_CAPTIONS: tuple[str, ...] = (
     "인코더",
     "순간 비트레이트",
 )
-# - docs/terminology/encode.md 5절과 docs/plans/done/direct-encoding/HISTORY.md 11.1절 풀이를 재사용한 항목별 기본 툴팁
+# - docs/terminology/encode.md 5절 풀이를 재사용한 항목별 기본 툴팁
 CAPTION_TIPS: tuple[str, ...] = (
     "전체 영상 길이 중 현재까지 인코딩이 진행된 시각입니다.",
     "원본 재생 시간 대비 인코딩 속도(배속)와 초당 처리 프레임 수(fps)입니다.",
@@ -115,7 +115,7 @@ SAVING_ADJUST_TIP: str = (
     "사전 예측에서 예상 크기가 보정 목표를 넘어 품질값을 {previous}에서 {current}로 올렸습니다. "
     "다시 샘플 인코딩하지 않고 계산만으로 정한 값입니다."
 )
-# - 품질값 정밀 결정(결정 18) 단계와 결과 안내
+# - 품질값 정밀 결정 단계와 결과 안내
 PRECISE_TUNE_TIP: str = (
     "본 인코딩 전에 대표 구간 몇 곳을 먼저 인코딩해 화질을 재고, 화질 기준을 지키는 가장 높은 품질값을 찾고 있습니다. "
     "영상 하나에 1~3분쯤 걸리며, 같은 조건으로 다시 인코딩할 때는 결과를 저장해 두었다가 다시 씁니다."
@@ -124,7 +124,7 @@ PRECISE_TUNE_RESULT_TIP: str = (
     "품질값 정밀 결정으로 정한 목표 품질값입니다. 대표 구간을 실제로 인코딩해 잰 화질 점수가 기준을 넘는 가장 높은 값입니다."
 )
 PRECISE_TUNE_NOTICE: str = "품질값 정밀 결정 CQ{previous} -> CQ{current}"
-# - 축소 후보 비교(6a-3) 결과 안내. 원본을 유지하면 확정 전 계획한 축소를 쓰지 않았다는 뜻
+# - 원본/축소 해상도 비교 결과 안내. 원본을 유지하면 확정 전 계획한 축소를 쓰지 않았다는 뜻
 PRECISE_KEEP_ORIGINAL_TEXT: str = "원본 해상도 유지 (정밀 결정)"
 PRECISE_KEEP_ORIGINAL_TIP: str = (
     "정밀 결정에서 같은 구간을 축소 후보와 원본 해상도로 각각 인코딩해 비교한 결과, 원본 해상도를 유지하기로 했습니다. "

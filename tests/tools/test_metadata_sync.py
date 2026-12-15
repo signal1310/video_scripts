@@ -23,6 +23,11 @@ from src.core.settings.shortcuts import (
 from src.gui.help.glossary_data import GLOSSARY_TERMS
 from src.gui.table.table_model import VideoTableModel
 from tests._repo_root import REPO_ROOT as _REPO_ROOT
+from tests.tools._retired_terms import (
+    SCOPE_OPERATING_DOCS,
+    SCOPE_USER_DOCS,
+    load_retired_terms,
+)
 
 _DOC_FILES = (
     "README.md",
@@ -196,8 +201,7 @@ class TestMetadataSync(unittest.TestCase):
 
     def test_compare_feature_old_name_absent_from_gui_and_core_sources(self) -> None:
         """전후 비교로 개명한 창의 옛 이름이 src/gui, src/core 소스에 다시 들어오지 않는지 검증"""
-        # - 검사 대상 문자열을 쪼개 두어 저장소 전체 옛 이름 검색에 이 테스트가 걸리지 않게 함
-        banned = "화질 " + "비교"
+        banned = load_retired_terms(_REPO_ROOT).term("화질 비교")
         offenders: list[str] = []
         for package in ("gui", "core"):
             for path in sorted((_REPO_ROOT / "src" / package).rglob("*.py")):
@@ -253,54 +257,10 @@ class TestMetadataSync(unittest.TestCase):
 
     def test_deprecated_terms_absent_from_docs(self) -> None:
         """사용자 문서와 현행 운영 문서에 폐기 용어가 남지 않았는지 검증"""
-        deprecated = (
-            "소형 클립",
-            "가분류",
-            "예상후",
-            "예상절감",
-            "절감 효율",
-            "화질 과다",
-            "중과화질",
-            "고도 과화질",
-            "초과화질",
-            "극저화질",
-            "적정화질",
-            "KF 불량",
-            "키프레임 불량",
-            "KF 교정",
-            "키프레임 교정",
-            "분류 복원",
-            "폴더 분류 이동",
-            "예외 목록",
-            "이동 안 함",
-            "이동 예정",
-            "이동 완료",
-            "인코딩 불필요",
-            "예상 소요",
-            "권장 작업",
-            "시간 비효율",
-            "절감 미미",
-            "환경설정",
-        )
-        plan_terms = (
-            "계획 입구",
-            "계획 출구",
-            "사후 게이트",
-            "사람 확인 게이트",
-            "착수 사전 게이트",
-            "계획 졸업 기준",
-            "정책 졸업",
-            "입주 기준",
-            "현행 진실",
-            "가드레일",
-            "유령 링크",
-            "유령 경로",
-            "유령 행",
-            "다음 한 걸음",
-            "막힌 이유",
-            "수평 분할",
-            "졸업 요약",
-        )
+        registry = load_retired_terms(_REPO_ROOT)
+        user_terms = registry.terms_for(SCOPE_USER_DOCS)
+        operating_terms = registry.terms_for(SCOPE_OPERATING_DOCS)
+        self.assertTrue(user_terms and operating_terms, "폐기어 레지스트리 적용 범위가 비어 있음")
         plans = sorted(_PLANS_DIR.glob("*/PLAN.md"))
         operating_docs = (
             _REPO_ROOT / "REVIEW.md",
@@ -317,7 +277,7 @@ class TestMetadataSync(unittest.TestCase):
             if path in plans:
                 # 승인 표에는 확정 당시 원문을 보존
                 content = re.sub(r"^### 2\.1 [^\n]*\n.*?(?=^#{1,3} |\Z)", "", content, flags=re.M | re.S)
-            terms = (*deprecated, *plan_terms) if path in user_docs else plan_terms
+            terms = user_terms if path in user_docs else operating_terms
             for term in terms:
                 if term in content:
                     label = path.relative_to(_REPO_ROOT).as_posix()

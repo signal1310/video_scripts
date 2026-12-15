@@ -18,6 +18,7 @@ from src.gui.table.frame_analysis_columns import (
     ACTIVE_FRAME_KEEP_FULL_TEXT,
     CROP_REVIEW_TEXT,
 )
+from tests.tools._retired_terms import load_retired_terms
 
 _OLD_SENTENCE: str = "실제 인코딩은 아직 실행하지 않습니다"
 _NEW_SENTENCE: str = "인코딩 창 요약 탭에서 시작한 뒤 실제로 인코딩합니다."
@@ -118,13 +119,16 @@ class GlossaryReencodeDescriptionTests(unittest.TestCase):
 
     def test_retired_terms_and_phrases_are_absent(self) -> None:
         """폐기한 검은 띠, 인코딩 중 자동 조정, 사유 열에서 표현이 남아 있지 않은지 검증"""
+        registry = load_retired_terms()
+        black_bar = registry.term("검은 띠")
+        old_auto = registry.term("인코딩 중 자동 조정")
         for term in GLOSSARY_TERMS:
             with self.subTest(term=term.term):
                 for text in (term.desc, term.keywords):
-                    self.assertNotIn("검은 띠", text)
+                    self.assertNotIn(black_bar, text)
         quality_value = next(term for term in GLOSSARY_TERMS if term.term == "품질값")
         self.assertIn("품질값 자동 조정", quality_value.desc)
-        self.assertNotIn("인코딩 중 자동 조정", quality_value.desc)
+        self.assertNotIn(old_auto, quality_value.desc)
         quality_encode = next(term for term in GLOSSARY_TERMS if term.term == "품질 인코딩")
         self.assertIn("판정 사유 열에서", quality_encode.desc)
 

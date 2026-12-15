@@ -11,30 +11,10 @@ from src.gui.help.glossary_view import (
     glossary_placeholder_values,
 )
 from src.gui.styles.palettes import DARK_PALETTE
-
-_RETIRED_LABELS: tuple[str, ...] = (
-    "스캔",
-    "교정",
-    "절감",
-    "과다",
-    "낮음",
-    "불량",
-    "소요",
-    "권장 작업",
-    "이동 완료",
-    "이동 예정",
-    "이동 안 함",
-    "인코딩 불필요",
-    "예상후",
-    "예상절감",
-    "미미",
-    "실익",
-    "트랜스코딩",
-    "원본 유지",
-    "환경설정",
-    "분류 복원",
-    "폴더 분류",
-    "예외 목록",
+from tests.tools._retired_terms import (
+    SCOPE_HELP_HTML,
+    find_term_hits,
+    load_retired_terms,
 )
 
 
@@ -82,14 +62,21 @@ class TestGlossaryView(unittest.TestCase):
     def test_visible_text_uses_standard_terms_only(self) -> None:
         """화면에 보이는 용어 설명에 폐기된 구용어가 없음을 검증"""
         rendered = build_glossary_html(GLOSSARY_TERMS, ClassifierConfig(), DARK_PALETTE)
-        for label in _RETIRED_LABELS:
-            with self.subTest(label=label):
-                self.assertNotIn(label, rendered)
+        registry = load_retired_terms()
+        offenders = [
+            hit.describe("용어 사전")
+            for hit in find_term_hits(
+                rendered, registry.terms_for(SCOPE_HELP_HTML), registry.allow_contexts
+            )
+        ]
+        self.assertEqual(offenders, [], "용어 사전 본문에 폐기어 재유입")
 
     def test_no_middle_dot_in_ui_strings(self) -> None:
         """사용자 노출 문구에 가운뎃점을 쓰지 않음을 검증(AGENTS.md 4절)"""
         rendered = build_glossary_html(GLOSSARY_TERMS, ClassifierConfig(), DARK_PALETTE)
-        self.assertNotIn("·", rendered)
+        registry = load_retired_terms()
+        dot = next(entry for entry in registry.forbidden_chars if entry.label == "가운뎃점")
+        self.assertNotIn(dot.char, rendered)
 
     def test_new_codec_upgrade_compat_terms_present(self) -> None:
         """코덱 전환, 코덱 호환 사유와 구형 코덱 호환 인코딩 설정 용어가 사전에 포함됨을 검증"""

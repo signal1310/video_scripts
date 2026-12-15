@@ -98,6 +98,12 @@ from src.gui.settings.baseline_bitrate_link import (
 )
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from tests._factories import make_eval
+from tests.tools._retired_terms import (
+    SCOPE_HELP_HTML,
+    find_forbidden_chars,
+    find_term_hits,
+    load_retired_terms,
+)
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -616,11 +622,20 @@ class TestHelpConceptsPage(unittest.TestCase):
         self.assertIn(f"<b>{target:,} kbps</b>", html)
 
     def test_no_retired_terms_in_concepts_html(self) -> None:
-        """판정 원리 본문에 폐기어와 가운뎃점이 남지 않았는지 검증"""
-        html = self._html()
-        for retired in ("프레임레이트", "교정", "·", "무결성 검사"):
-            with self.subTest(retired=retired):
-                self.assertNotIn(retired, html)
+        """판정 원리 본문에 레지스트리 폐기어와 금지 문자가 남지 않았는지 검증"""
+        text = re.sub(r"<[^>]+>", "", self._html())
+        registry = load_retired_terms()
+        offenders = [
+            hit.describe("판정 원리")
+            for hit in find_term_hits(
+                text, registry.terms_for(SCOPE_HELP_HTML), registry.allow_contexts
+            )
+        ]
+        offenders.extend(
+            f"판정 원리 '{entry.label}' ({entry.codepoint})"
+            for entry in find_forbidden_chars(text, registry.forbidden_chars)
+        )
+        self.assertEqual(offenders, [], "판정 원리 본문에 폐기어 또는 금지 문자 재유입")
 
 
 class TestBitrateBasisHelp(unittest.TestCase):

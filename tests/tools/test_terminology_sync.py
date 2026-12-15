@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import importlib
+import json
 import pathlib
 import re
 import tempfile
@@ -48,6 +49,18 @@ from tests.tools._doc_helpers import (
     module_defined_symbols,
     split_table_row,
     strip_ticks,
+)
+from tests.tools._retired_terms import (
+    REGISTRY_REL_PATH,
+    SCOPE_GUI_STRINGS,
+    SCOPE_HELP_HTML,
+    SCOPE_NAMES,
+    SCOPE_OPERATING_DOCS,
+    SCOPE_TERMINOLOGY_BODY,
+    SCOPE_USER_DOCS,
+    RetiredTerms,
+    find_term_hits,
+    load_retired_terms,
 )
 
 _TERMINOLOGY_DIR = _REPO_ROOT / "docs" / "terminology"
@@ -368,6 +381,204 @@ def _encode_reason_table_problems(text: str) -> tuple[list[str], int]:
     return problems, checked
 
 
+_GUI_STRING_SCAN_EXCLUDED = ("src/gui/help/",)
+_TABLE_LINE_RE = re.compile(r"^\s*\|.*\|\s*$")
+_TABLE_SEPARATOR_RE = re.compile(r"^\s*\|(?:\s*:?-+:?\s*\|)+\s*$")
+_UNUSED_COLUMN_HEADER = "쓰지 않음"
+_DOCSTRING_HOLDERS = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+# - 폐기어 레지스트리 전량 고정: 행 삭제나 오타로 검사 범위가 조용히 줄어드는 회귀를 막음
+_EXPECTED_RETIRED_TERMS: tuple[str, ...] = (
+    "소형 클립",
+    "가분류",
+    "예상후",
+    "예상절감",
+    "절감 효율",
+    "화질 과다",
+    "중과화질",
+    "고도 과화질",
+    "초과화질",
+    "극저화질",
+    "적정화질",
+    "KF 불량",
+    "키프레임 불량",
+    "KF 교정",
+    "키프레임 교정",
+    "분류 복원",
+    "폴더 분류 이동",
+    "예외 목록",
+    "이동 안 함",
+    "이동 예정",
+    "이동 완료",
+    "인코딩 불필요",
+    "예상 소요",
+    "권장 작업",
+    "시간 비효율",
+    "절감 미미",
+    "환경설정",
+    "화질 비교",
+    "프레임레이트",
+    "무결성 검사",
+    "검은 띠",
+    "인코딩 중 자동 조정",
+    "스캔",
+    "교정",
+    "절감",
+    "과다",
+    "낮음",
+    "불량",
+    "소요",
+    "미미",
+    "실익",
+    "트랜스코딩",
+    "원본 유지",
+    "폴더 분류",
+    "단축",
+    "탐색",
+    "계획 입구",
+    "계획 출구",
+    "사후 게이트",
+    "사람 확인 게이트",
+    "착수 사전 게이트",
+    "계획 졸업 기준",
+    "정책 졸업",
+    "입주 기준",
+    "현행 진실",
+    "가드레일",
+    "유령 링크",
+    "유령 경로",
+    "유령 행",
+    "다음 한 걸음",
+    "막힌 이유",
+    "수평 분할",
+    "졸업 요약",
+)
+
+
+def _retired_terms() -> RetiredTerms:
+    """공용 폐기어 레지스트리 로드"""
+    return load_retired_terms(_REPO_ROOT)
+
+
+def _docstring_ids(tree: ast.AST) -> set[int]:
+    """모듈, 클래스, 함수 첫 문장 독스트링 상수 노드 id 집합"""
+    ids: set[int] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, _DOCSTRING_HOLDERS):
+            continue
+        body = getattr(node, "body", [])
+        if not body:
+            continue
+        first = body[0]
+        if (
+            isinstance(first, ast.Expr)
+            and isinstance(first.value, ast.Constant)
+            and isinstance(first.value.value, str)
+        ):
+            ids.add(id(first.value))
+    return ids
+
+
+def _user_visible_strings(source: str) -> list[tuple[int, str]]:
+    """소스에서 독스트링을 뺀 문자열 상수의 (1 기준 줄 번호, 값) 목록"""
+    tree = ast.parse(source)
+    docstrings = _docstring_ids(tree)
+    return [
+        (node.lineno, node.value)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and id(node) not in docstrings
+    ]
+
+
+def _strip_unused_columns(text: str) -> str:
+    """Markdown 표에서 `쓰지 않음` 열을 빼낸 본문
+
+    - 폐기어는 그 열에 표준어와 함께 기록되므로 본문 검사에서 제외한다
+    - 표 밖 줄과 `쓰지 않음` 열이 없는 표는 그대로 둔다
+    """
+    lines = text.splitlines()
+    output: list[str] = []
+    unused_index: int | None = None
+    in_table = False
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if not _TABLE_LINE_RE.match(line):
+            in_table = False
+            unused_index = None
+            output.append(line)
+            index += 1
+            continue
+        next_line = lines[index + 1] if index + 1 < len(lines) else ""
+        is_separator = bool(_TABLE_SEPARATOR_RE.match(next_line))
+        if not in_table and is_separator:
+            in_table = True
+            header = split_table_row(line)
+            unused_index = (
+                header.index(_UNUSED_COLUMN_HEADER)
+                if _UNUSED_COLUMN_HEADER in header
+                else None
+            )
+            output.append(line)
+            index += 1
+            continue
+        if in_table and unused_index is not None and not is_separator:
+            cells = split_table_row(line)
+            if unused_index < len(cells):
+                del cells[unused_index]
+            output.append("| " + " | ".join(cells) + " |")
+        else:
+            output.append(line)
+        index += 1
+    return "\n".join(output)
+
+
+def _gui_scan_paths() -> list[pathlib.Path]:
+    """비-도움말 UI 폐기어 검사 대상(메시지 정의와 도움말 밖 GUI 모듈)"""
+    paths = [_REPO_ROOT / "src" / "core" / "messages.py"]
+    paths.extend(
+        path
+        for path in sorted((_REPO_ROOT / "src" / "gui").rglob("*.py"))
+        if not any(part in path.as_posix() for part in _GUI_STRING_SCAN_EXCLUDED)
+    )
+    return paths
+
+
+def _gui_string_problems(
+    sources: list[tuple[str, str]], registry: RetiredTerms
+) -> tuple[list[str], int]:
+    """사용자 노출 문자열의 폐기어 문제(표시 이름:줄 용어)와 검사한 문자열 수"""
+    terms = registry.terms_for(SCOPE_GUI_STRINGS)
+    problems: list[str] = []
+    checked = 0
+    for label, source in sources:
+        for line_no, text in _user_visible_strings(source):
+            checked += 1
+            problems.extend(
+                f"{label}:{line_no} '{hit.term}'"
+                for hit in find_term_hits(text, terms, registry.allow_contexts)
+            )
+    return problems, checked
+
+
+def _terminology_body_problems(
+    documents: list[tuple[str, str]], registry: RetiredTerms
+) -> tuple[list[str], int]:
+    """용어집 본문(`쓰지 않음` 열 제외)의 폐기어 문제와 검사한 줄 수"""
+    terms = registry.terms_for(SCOPE_TERMINOLOGY_BODY)
+    problems: list[str] = []
+    checked = 0
+    for label, text in documents:
+        body = _strip_unused_columns(text)
+        checked += sum(1 for line in body.splitlines() if line.strip())
+        problems.extend(
+            hit.describe(label)
+            for hit in find_term_hits(body, terms, registry.allow_contexts)
+        )
+    return problems, checked
+
+
 class TerminologySyncTests(unittest.TestCase):
     """용어 색인, 생성 표와 코드 계약 표 동기화 검사"""
 
@@ -642,6 +853,120 @@ class TerminologySyncTests(unittest.TestCase):
         problems, _checked = _identifier_table_problems(mutated)
         self.assertTrue(problems, "없는 기준 식별자를 넣은 문서를 통과시킴")
         self.assertIn("savings_bogus", problems[0])
+
+
+    def test_retired_terms_registry_covers_scopes_aliases_and_contexts(self) -> None:
+        """공용 레지스트리가 다섯 적용 범위, 검색 별칭과 승인 문맥을 담는지 검증"""
+        registry = _retired_terms()
+        self.assertEqual(registry.scopes, SCOPE_NAMES)
+        self.assertEqual(
+            tuple(entry.term for entry in registry.terms),
+            _EXPECTED_RETIRED_TERMS,
+            "폐기어 레지스트리 항목이 고정 목록과 다름",
+        )
+        unscoped = [entry.term for entry in registry.terms if not entry.scopes]
+        self.assertEqual(unscoped, [], "적용 범위가 없는 폐기어")
+        for scope in SCOPE_NAMES:
+            self.assertTrue(registry.terms_for(scope), f"적용 범위 '{scope}'에 폐기어가 없음")
+        phrases = {context.phrase for context in registry.allow_contexts}
+        for phrase in (
+            "단축키",
+            "제외된 과화질",
+            "탐색기",
+            "선택 폴더 탐색",
+            "이진 탐색",
+            "정밀 탐색",
+            "키프레임 교정",
+        ):
+            self.assertIn(phrase, phrases)
+        self.assertIn("KEYFRAME_FIX", {context.code_context for context in registry.allow_contexts})
+        for alias in ("프레임레이트", "소요", "단축", "재귀 탐색"):
+            self.assertIn(alias, registry.search_aliases)
+        for term in ("프레임레이트", "교정", "무결성 검사", "탐색"):
+            self.assertIn(term, registry.terms_for(SCOPE_HELP_HTML))
+        for scope in (SCOPE_USER_DOCS, SCOPE_OPERATING_DOCS):
+            self.assertIn("계획 입구", registry.terms_for(scope))
+
+    def test_retired_terms_loader_rejects_empty_scope(self) -> None:
+        """적용 범위가 빈 폐기어 항목을 레지스트리 로더가 거부하는지 검증"""
+        source = json.loads((_REPO_ROOT / REGISTRY_REL_PATH).read_text(encoding="utf-8"))
+        source["terms"][0]["scopes"] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            target = root / REGISTRY_REL_PATH
+            target.parent.mkdir(parents=True)
+            target.write_text(json.dumps(source, ensure_ascii=False), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_retired_terms(root)
+
+    def test_gui_user_strings_have_no_retired_terms(self) -> None:
+        """메시지와 도움말 밖 GUI 문자열에 폐기어가 다시 들어오지 않았는지 검증"""
+        registry = _retired_terms()
+        sources = [
+            (path.relative_to(_REPO_ROOT).as_posix(), path.read_text(encoding="utf-8"))
+            for path in _gui_scan_paths()
+        ]
+        problems, checked = _gui_string_problems(sources, registry)
+        self.assertEqual(problems, [], "비-도움말 UI 문자열에 폐기어 재유입")
+        self.assertGreater(checked, 0, "검사한 GUI 문자열이 없음")
+
+    def test_gui_retired_term_mutation_detected(self) -> None:
+        """합성 GUI 문자열에 폐기어를 넣으면 파일/줄/용어로 보고하고 독스트링은 건너뜀"""
+        registry = _retired_terms()
+        term = registry.term("화질 비교")
+        problems, checked = _gui_string_problems([("synthetic.py", f'MESSAGE = "{term}"\n')], registry)
+        self.assertGreater(checked, 0)
+        self.assertTrue(problems, "폐기어를 넣은 문자열을 통과시킴")
+        self.assertIn(f"synthetic.py:1 '{term}'", problems[0])
+        doc_only = f'"""{term} 설명"""\nMESSAGE = "정상"\n'
+        doc_problems, _checked = _gui_string_problems([("synthetic.py", doc_only)], registry)
+        self.assertEqual(doc_problems, [], "독스트링 설명을 사용자 노출 문자열로 오인")
+
+    def test_terminology_body_has_no_retired_terms(self) -> None:
+        """용어집 본문에서 `쓰지 않음` 열을 뺀 나머지에 폐기어가 없는지 검증"""
+        registry = _retired_terms()
+        documents = [
+            (path.relative_to(_REPO_ROOT).as_posix(), path.read_text(encoding="utf-8"))
+            for path in sorted(_TERMINOLOGY_DIR.glob("*.md"))
+        ]
+        problems, checked = _terminology_body_problems(documents, registry)
+        self.assertEqual(problems, [], "용어집 본문에 폐기어 재유입")
+        self.assertGreater(checked, 0, "검사한 용어집 본문 줄이 없음")
+
+    def test_terminology_retired_term_mutation_detected(self) -> None:
+        """`쓰지 않음` 열은 통과하고 본문에 넣은 폐기어는 줄과 함께 실패로 보고"""
+        registry = _retired_terms()
+        term = registry.term("화질 비교")
+        header = "| 표준어 | 뜻 | 쓰지 않음 |\n|---|---|---|\n"
+        unused_problems, _checked = _terminology_body_problems(
+            [("synthetic.md", header + f"| 표준어 | 설명 | {term} |\n")], registry
+        )
+        self.assertEqual(unused_problems, [], "`쓰지 않음` 열의 폐기어 기록을 본문으로 오인")
+        body_problems, _checked = _terminology_body_problems(
+            [("synthetic.md", header + f"| 표준어 | {term} 설명 | |\n")], registry
+        )
+        self.assertTrue(body_problems, "본문에 넣은 폐기어를 통과시킴")
+        self.assertIn(f"synthetic.md:3 '{term}'", body_problems[0])
+
+    def test_approved_contexts_pass_and_mutation_fails(self) -> None:
+        """승인 문맥의 `단축`, `교정`은 통과하고 문맥을 벗어난 표기는 실패로 보고"""
+        registry = _retired_terms()
+        approved = (
+            "| 표준어 | 뜻 |\n"
+            "|---|---|\n"
+            "| 단축키 | 단축키 설정 |\n"
+            "| 제외된 과화질 | N분 단축, 단축 없음 |\n"
+            "| 키프레임 교정 | 키프레임 교정 대상 |\n"
+        )
+        problems, checked = _terminology_body_problems([("synthetic.md", approved)], registry)
+        self.assertEqual(problems, [], "승인 문맥 표기를 폐기어로 오인")
+        self.assertGreater(checked, 0)
+        mutated = approved.replace("| 제외된 과화질 | N분 단축, 단축 없음 |", "| 비용 | N분 단축 |")
+        mutated_problems, _checked = _terminology_body_problems(
+            [("synthetic.md", mutated)], registry
+        )
+        self.assertTrue(mutated_problems, "승인 문맥을 벗어난 '단축'을 통과시킴")
+        self.assertIn("'단축'", mutated_problems[0])
 
 
 if __name__ == "__main__":

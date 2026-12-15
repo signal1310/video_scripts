@@ -16,20 +16,10 @@ from src.gui.help.glossary_view import build_glossary_html, glossary_placeholder
 from src.gui.help.help_concepts_page import build_concepts_html
 from src.gui.help.help_guide_pages import build_guide_html, build_syntax_shortcuts_html
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
+from tests.tools._retired_terms import find_forbidden_chars, load_retired_terms
 
 _APP = QApplication.instance() or QApplication([])
 
-# - AGENTS.md 4절: 문서, 주석, 사용자 문자열에 가운뎃점, 화살표, 절 기호, 줄표 금지
-_FORBIDDEN_CHARS: tuple[tuple[str, str], ...] = (
-    ("가운뎃점", "\u00b7"),
-    ("화살표", "\u2192"),
-    ("역화살표", "\u2190"),
-    ("겹화살표", "\u21d2"),
-    ("절 기호", "\u00a7"),
-    ("줄표", "\u2014"),
-    ("반각 줄표", "\u2013"),
-    ("꺾쇠", "\u203a"),
-)
 _PLACEHOLDER = re.compile(r"\{[a-z_]+\}")
 
 
@@ -116,11 +106,13 @@ class HelpForbiddenCharacterTests(unittest.TestCase):
             "concepts_dark": build_concepts_html(DARK_PALETTE, config),
             "glossary": build_glossary_html(GLOSSARY_TERMS, config, DARK_PALETTE),
         }
-        for page, html_text in pages.items():
-            text = _strip_tags(html_text)
-            for label, char in _FORBIDDEN_CHARS:
-                with self.subTest(page=page, char=label):
-                    self.assertNotIn(char, text)
+        registry = load_retired_terms()
+        offenders = [
+            f"{page} '{entry.label}' ({entry.codepoint})"
+            for page, html_text in pages.items()
+            for entry in find_forbidden_chars(_strip_tags(html_text), registry.forbidden_chars)
+        ]
+        self.assertEqual(offenders, [], "도움말 본문에 금지 문자 재유입")
 
 
 if __name__ == "__main__":

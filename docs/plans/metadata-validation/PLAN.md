@@ -19,8 +19,8 @@
 |---|---|
 | **목표** | 남은 용어 불일치를 정정하고 공용 JSON 기준 정의 4종(`contracts.json`, `retired_terms.json`, `meta_docs.json`, `hygiene_rules.json`)을 바탕으로 정책, 용어, 아키텍처, 리뷰 기록, 메타 문서와 계획 색인의 회귀 검사를 보강한 뒤 문서 경로와 파일명 정리 |
 | **배경** | 링크와 파일이 남아 있으면 현행 값이나 계약 표가 바뀌어도 기존 검사가 통과할 수 있고, 메타 문서 경로, 폐기어, 금지 경로 규칙이 여러 테스트와 스크립트에 중복 하드코딩되어 있음 |
-| **진행 상황** | `0-1`, `1-1` 완료(`1-2` 정책 기준 코드/앵커/미확인 대조 및 `2-1` 용어 색인/표 생성 착수 가능) |
-| **다음 작업** | `1-2`(기준 코드 AST, `#` 앵커, `reason-review` 양방향 대조) 착수 |
+| **진행 상황** | `0-1`, `1-1`, `1-2` 완료(정책 축 완료, `2-1` 용어 축 착수 가능) |
+| **다음 작업** | `2-1`(용어 색인 양방향, 4열 `common.md` 생성 CLI, 계약 용어 표/식별자 대조) 착수 |
 
 **단계 요약**
 
@@ -258,7 +258,7 @@
 |---|---|---|---|---|---|---|
 | `0-1` | `common.md` 열 명세/`PASS_MANUAL_EXCLUDE` 누락 행과 `encode.md` 설명 줄 폐기어 정정 | 검토 | `완료` | - | 3절, 4.1절 | Sonnet |
 | `1-1` | `docs/policy/contracts.json` 신설, `test_policy_sync.py` 상수 3열 셀/1:1 계약 표 대조, `check_meta_reminders` 정책 알림 연동 | 워커 | `완료` | `0-1` | 0절, 4.2절 1항, 4.5절 | Sonnet |
-| `1-2` | `test_policy_sync.py` + `_doc_helpers.py` 도메인 정책 기준 코드 파일/심볼(클래스 멤버 포함), `#` 앵커, `reason-review` 양방향 대조 | 워커 | `미착수` | `1-1` | 0절, 4.2절 2항 | Sonnet |
+| `1-2` | `test_policy_sync.py` + `_doc_helpers.py` 도메인 정책 기준 코드 파일/심볼(클래스 멤버 포함), `#` 앵커, `reason-review` 양방향 대조 | 워커 | `완료` | `1-1` | 0절, 4.2절 2항 | Sonnet |
 | `2-1` | `test_terminology_sync.py` 용어 색인 양방향, 4열 `common.md` 생성 CLI(`sync_terminology_tables.py`) 및 계약 용어 표(17종)/식별자 대조 | 워커 + 검토(`common.md`) | `미착수` | `0-1` | 0절, 4.3절 1항, 4.5절 | Sonnet |
 | `2-2` | `docs/terminology/retired_terms.json` 신설, F1 4탭/비-도움말 UI 폐기어 회귀, 검색 별칭/승인 문맥 통과 검사, 용어집 `README.md` 안내 갱신 | 워커 + 검토(`docs/terminology/README.md`) | `미착수` | `2-1` | 0절, 4.3절 2항, 4.5절 | Sonnet |
 | `3-1` | `scripts/meta_docs.json`/`hygiene_rules.json`, 문서 지도/비-`.py` 경로/`.gitignore`/IDE/`USER_GUIDE`/`ARCHITECTURE`/`REVIEW`/스킬/`CLAUDE`/훅/`pre-commit` 연동/`REVIEW_LOG`/전역 금지 문자 검사 | 워커 | `미착수` | `1-2`, `2-2` | 0절, 4.4절 1항, 4.5절 | Sonnet |
@@ -294,6 +294,7 @@
 
 - `2026-12-15` `0-1` 완료: `docs/terminology/common.md` 6.1절 `출력 해상도` 행 및 7.2절 `PASS_MANUAL_EXCLUDE` 행 추가, `docs/terminology/encode.md` 7줄 `프레임레이트` -> `FPS` 정정.
 - `2026-12-15` `1-1` 완료(`4cb6669`): `docs/policy/contracts.json` 신설, `tests/tools/_doc_helpers.py` 및 `tests/tools/test_policy_sync.py` 추가, `scripts/check_meta_reminders.py` 정책 알림 연동, `scripts/hooks/pre-commit` 게이트 등록.
+- `2026-12-15` `1-2` 완료(`7b97790`): 도메인 4문서 `- **기준 코드**:` AST/클래스 멤버 검사, 로컬 `#` 앵커(GFM), `reason-review.md` 양방향 대조(실측 37행 vs 37행 1:1 일치) 추가, `tests/tools/test_doc_helpers.py` 및 `pre-commit` 게이트 등록.
 
 ---
 

@@ -13,6 +13,7 @@ from PyQt6.QtCore import QMimeData, QPointF, Qt, QUrl
 from PyQt6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent, QKeyEvent
 from PyQt6.QtWidgets import QApplication, QHeaderView, QLabel, QMessageBox, QScrollArea
 
+from src.core.config import ClassifierConfig
 from src.core.encode_concurrency import AUTO_JOBS_CPU, AUTO_JOBS_HARDWARE
 from src.core.models import MB_PER_GB
 from src.core.settings.app_state import load_app_state
@@ -46,6 +47,26 @@ def _ratio_value(mw: MainWindow) -> float:
     value = mw.table_model.get_filter_value_for(ev, VideoTableModel.COL_RATIO)
     assert isinstance(value, float)
     return value
+
+
+def _apply_cached_reevaluation(mw: MainWindow) -> None:
+    """캐시 재평가 작업을 지금 흐름에서 실행해 보고서를 화면에 반영
+
+    - 설정 적용은 재평가를 백그라운드 요청으로 제출하고, 대체되거나 취소된 요청은 결과를 적용하지 않고 끝남
+    - 요청 완료를 벽시계로 기다리면 실행 부하에 따라 이전 보고서가 남으므로, 평가기가 워커에서 돌리는 같은
+      작업을 직접 실행해 결과 적용을 확정
+    """
+    classifier = mw.classifier
+    assert classifier is not None
+    job = classifier.cached_report_job()
+    assert job is not None
+    mw.apply_report(job())
+
+
+def _apply_settings_now(mw: MainWindow, cfg: ClassifierConfig, root: str) -> None:
+    """설정을 적용하고 그 자리에서 재평가 보고서까지 반영"""
+    with patch.object(mw, "_re_evaluate_async", new=lambda: _apply_cached_reevaluation(mw)):
+        mw.apply_settings(cfg, root)
 
 
 class TestGUIWindowWorkflow(GuiWindowTestCase):
@@ -292,15 +313,13 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         base.execution.concurrent_jobs = 0
         base.encode.encode_codec = "hevc_nvenc"
         with patch("src.core.evaluation.evaluator.os.cpu_count", return_value=16):
-            mw.apply_settings(base, root)
-            settle_reevaluation(mw)
+            _apply_settings_now(mw, base, root)
             auto_hardware = mw.current_report
             assert auto_hardware is not None
             self.assertEqual(auto_hardware.concurrent_slots, AUTO_JOBS_HARDWARE)
 
             single = replace(base, execution=replace(base.execution, concurrent_jobs=1))
-            mw.apply_settings(single, root)
-            settle_reevaluation(mw)
+            _apply_settings_now(mw, single, root)
             single_report = mw.current_report
             assert single_report is not None
             self.assertIsNot(single_report, auto_hardware)
@@ -311,8 +330,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
             )
 
             software = replace(base, encode=replace(base.encode, encode_codec="libx265"))
-            mw.apply_settings(software, root)
-            settle_reevaluation(mw)
+            _apply_settings_now(mw, software, root)
             software_report = mw.current_report
             assert software_report is not None
             self.assertEqual(software_report.concurrent_slots, AUTO_JOBS_CPU)

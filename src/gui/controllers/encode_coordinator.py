@@ -2,6 +2,7 @@
 
 - 생성자는 디스크에 접근하지 않음. 이력 DB 연결은 첫 쓰기 때 열림
 - 시작 준비(대상 선택, 브리핑 계획, 시작 항목 상태)는 EncodeStartPlanner에 맡기고, 헤더 배지 갱신만 여기서 함
+- 이어서 인코딩 확인은 EncodeResumePrompt에 맡기고, 확인에서 이어서 인코딩을 고를 때의 실행만 여기서 함
 - 확인 창은 수락될 때만 배치를 시작하며, 시작 항목 상태는 같은 조건 함수로 다시 확인함
 - 실행 중 창 닫기는 확인 창으로 묻고, 종료를 고르면 배치가 끝난 뒤 닫기를 다시 요청함(화면 스레드를 막지 않음)
 - 창을 닫을 때 close로 실행 중 배치를 멈추고 이력과 분석 DB 연결을 닫음
@@ -36,24 +37,22 @@ from src.core.encode.encode_state import EncodeState
 from src.core.encoder_specs import get_encode_codec_label
 from src.core.models import SummaryReport, VideoEvaluation
 from src.core.settings.shortcuts import resolve_shortcuts
-from src.core.workspace_paths import parse_root_dirs, resolve_source_filepath
-from src.gui.constants import call_later
+from src.core.workspace_paths import resolve_source_filepath
 from src.gui.controllers.batch_view_controller import BatchViewCoordinator, BatchViewHost
 from src.gui.controllers.encode_cleanup import LeftoverCleanup
 from src.gui.controllers.encode_completion import CompletionFlow
 from src.gui.controllers.encode_controller import EncodeController
 from src.gui.controllers.encode_item_actions import EncodeItemActions, notify_text
 from src.gui.controllers.encode_result_feed import SHOWN_STATES, ResultFeed
+from src.gui.controllers.encode_resume_prompt import EncodeResumePrompt
 from src.gui.controllers.encode_start_planner import EncodeStartPlanner
 from src.gui.controllers.encode_worker import BatchFinished
 from src.gui.controllers.manual_target_reload import ManualTargetReloader
 from src.gui.controllers.session_controller import SessionCoordinator
-from src.gui.controllers.session_load import root_keys
 from src.gui.diagnostics_qt import note_event
 from src.gui.encode.encode_confirm_dialogs import ask_close
 from src.gui.encode.encode_progress_card import LONG_PAUSE_CAUSE
 from src.gui.encode.encode_progress_window import BatchInfo, EncodeProgressWindow
-from src.gui.encode.encode_resume_dialogs import ResumeChoice, ask_resume
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
 from src.gui.preview.preview_controller import PreviewController
 from src.gui.widgets.header_bar import HeaderBar
@@ -67,15 +66,10 @@ from src.service.encode.encode_job import (
     job_from_json,
     resolve_workers,
 )
-from src.service.encode.encode_resume import (
-    count_resume,
-    find_unrecorded_parts,
-    prepare_resume,
-)
+from src.service.encode.encode_resume import prepare_resume
 
 logger = logging.getLogger(__name__)
 
-RESUME_RETRY_MS: int = 1000
 LONG_PAUSE_MINUTES: int = int(LONG_RUN_NOTICE_SEC // 60)
 # - 사용자 동작 기록에 남길 배치 작업 이름. 시작과 종료가 같은 이름을 씀
 ENCODE_LABEL: str = "인코딩 배치"
@@ -83,19 +77,6 @@ LONG_PAUSE_LOG_TEMPLATE: str = (
     "인코딩 장시간 일시중지: {name}, {minutes}분을 넘게 멈춰 있습니다. " + LONG_PAUSE_CAUSE + " 오래 멈출 때는 현재 영상 후 중지를 권장합니다."
 )
 RETRY_ERROR_TEXT: str = "교체 대기를 다시 시도하는 중 오류가 나 중단했습니다. 결과 목록에서 상태를 확인해 주세요. 오류: {error}"
-
-
-def _is_within(path: str, root: str) -> bool:
-    """경로가 작업 폴더와 같거나 그 아래인지. 구분자와 대소문자 차이는 무시하고, 이름만 같은 접두 폴더는 안이 아님"""
-    child = os.path.normcase(os.path.normpath(path))
-    base = os.path.normcase(os.path.normpath(root))
-    return child == base or child.startswith(base.rstrip(os.sep) + os.sep)
-
-
-def batch_in_roots(batch_spec: str, root_spec: str) -> bool:
-    """배치의 작업 폴더가 모두 현재 작업 폴더 안에 있는지. 여러 폴더는 세미콜론으로 구분된 문자열"""
-    current = parse_root_dirs(root_spec)
-    return all(any(_is_within(batch_root, root) for root in current) for batch_root in parse_root_dirs(batch_spec))
 
 
 class CompareOpener(Protocol):
@@ -143,6 +124,16 @@ class EncodeCoordinator:
         self._controller.item_pause_changed.connect(self._on_item_pause_changed)
         self._controller.replace_retry_finished.connect(self._on_replace_retry_finished)
         self._cleanup: LeftoverCleanup = LeftoverCleanup(parent, history)
+        self._resume_prompt: EncodeResumePrompt = EncodeResumePrompt(
+            parent,
+            session,
+            history,
+            self._cleanup,
+            is_analysis_busy,
+            lambda: self.is_running,
+            self._planner.output_dirname,
+            self._resume_batch,
+        )
         self._book: EncodeBatchBook = EncodeBatchBook()
         self._progress_window: EncodeProgressWindow | None = None
         self._results: ResultFeed = ResultFeed(history, self._ensure_progress_window)
@@ -166,7 +157,6 @@ class EncodeCoordinator:
         self._batch_id: int | None = None
         self._batch_settings: EncodeSettings | None = None
         self._open_settings: Callable[[], None] = lambda: None
-        self._asked_roots: set[str] = set()
         self._on_changed: Callable[[], None] | None = None
         self._batch_finished_cb: Callable[[object], None] | None = None
         self._on_book_changed: Callable[[EncodeBatchBook], None] | None = None
@@ -347,50 +337,8 @@ class EncodeCoordinator:
         self._notify_book_changed()
 
     def check_resume(self, root_dir: str) -> None:
-        """앱 시작과 작업 폴더 변경 때 같은 폴더의 미완료 배치 중 가장 최근 것을 찾아 이어서 인코딩을 묻는다
-
-        - 작업 폴더마다 실행 중 한 번만 묻고, 어떤 선택을 해도 같은 폴더의 다음 배치는 같은 실행에서 묻지 않음
-        - 분석이 도는 중이면 끝날 때까지 기다렸다가, 그사이 작업 폴더가 바뀌지 않았을 때만 다시 확인
-        """
-        if self.is_running or root_dir in self._asked_roots:
-            return
-        if self._planner.analysis_busy:
-            call_later(self._parent, RESUME_RETRY_MS, lambda: self._resume_if_current(root_dir))
-            return
-        candidates = [
-            b for b in self._planner.history.list_open_batches() if batch_in_roots(b.root_dir, root_dir)
-        ]
-        batch = candidates[-1] if candidates else None
-        if batch is None:
-            return
-        self._asked_roots.add(root_dir)
-        choice = self._ask_batch(batch, root_dir)
-        if choice is ResumeChoice.RESUME:
-            self._resume_batch(batch)
-        elif choice is ResumeChoice.DISCARD:
-            self._cleanup.discard_batch(batch.batch_id)
-
-    def _resume_if_current(self, root_dir: str) -> None:
-        """지연 확인 시점에 아직 같은 작업 폴더면 다시 확인. 다른 폴더로 바뀌었으면 그 폴더가 직접 확인함"""
-        if root_keys(self._planner.session.load.current_root_dir("")) != root_keys(root_dir):
-            return
-        self.check_resume(root_dir)
-
-    def _ask_batch(self, batch: BatchRow, root_dir: str) -> ResumeChoice:
-        """이어서 인코딩 확인. 정리를 고르면 정리 창을 연 뒤 기록 밖 목록을 새로 읽어 다시 묻는다"""
-        while True:
-            unrecorded = find_unrecorded_parts(
-                parse_root_dirs(batch.root_dir), self._planner.history.recorded_part_paths()
-            )
-            settings = EncodeSettings.from_json(batch.settings_json)
-            choice = ask_resume(
-                self._parent,
-                count_resume(self._planner.history, batch.batch_id, settings.args_revision),
-                unrecorded,
-            )
-            if choice is not ResumeChoice.CLEANUP:
-                return choice
-            self._cleanup.open(root_dir, self._planner.output_dirname())
+        """앱 시작과 작업 폴더 변경 때 이어서 인코딩 확인을 재개 확인 객체에 맡김"""
+        self._resume_prompt.check(root_dir)
 
     def has_encode_batch(self) -> bool:
         """배치를 한 번이라도 시작했으면 참"""

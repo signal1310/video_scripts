@@ -48,6 +48,7 @@ from src.core.smart_action import SmartAction
 from src.core.workspace_paths import resolve_source_filepath
 from src.gui.controllers import encode_coordinator as coordinator_module
 from src.gui.controllers import encode_item_actions as item_actions_module
+from src.gui.controllers import encode_resume_prompt as prompt_module
 from src.gui.controllers import encode_start_planner as planner_module
 from src.gui.controllers.encode_completion import CompletionFlow
 from src.gui.controllers.encode_controller import ControllableRunner, EncodeController
@@ -1209,7 +1210,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         other = os.path.join(self.root, "other")
         os.makedirs(other)
         self._resumable_batch(self.root, "a.mp4")
-        with mock.patch.object(coordinator_module, "ask_resume", return_value=ResumeChoice.LATER) as ask:
+        with mock.patch.object(prompt_module, "ask_resume", return_value=ResumeChoice.LATER) as ask:
             self.coordinator.check_resume(other)
             self.coordinator.check_resume(self.root)
             self.coordinator.check_resume(self.root)
@@ -1219,7 +1220,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         """열린 배치가 여럿이어도 한 실행에서는 한 번만 묻고, 이어 하지 않음 뒤에도 다음 배치를 이어서 묻지 않음"""
         self._resumable_batch(self.root, "a.mp4")
         self._resumable_batch(self.root, "b.mp4")
-        with mock.patch.object(coordinator_module, "ask_resume", return_value=ResumeChoice.DISCARD) as ask:
+        with mock.patch.object(prompt_module, "ask_resume", return_value=ResumeChoice.DISCARD) as ask:
             self.coordinator.check_resume(self.root)
         ask.assert_called_once()
         self.assertEqual(len(self.history.list_open_batches()), 1)
@@ -1229,7 +1230,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         self._resumable_batch(self.root, "a.mp4")
         newest = self._resumable_batch(self.root, "b.mp4")
         with (
-            mock.patch.object(coordinator_module, "ask_resume", return_value=ResumeChoice.DISCARD) as ask,
+            mock.patch.object(prompt_module, "ask_resume", return_value=ResumeChoice.DISCARD) as ask,
             mock.patch.object(coordinator_module.LeftoverCleanup, "discard_batch") as discard,
         ):
             self.coordinator.check_resume(self.root)
@@ -1281,7 +1282,7 @@ class EncodeCoordinatorTests(GuiTestCase):
     def test_discard_closes_the_batch_and_keeps_its_files(self) -> None:
         """이어 하지 않음을 고르면 배치를 닫고 목록에서 뺌"""
         self._resumable_batch(self.root, "b.mp4")
-        with mock.patch.object(coordinator_module, "ask_resume", return_value=ResumeChoice.DISCARD):
+        with mock.patch.object(prompt_module, "ask_resume", return_value=ResumeChoice.DISCARD):
             self.coordinator.check_resume(self.root)
         self.assertEqual(self.history.list_open_batches(), [])
 
@@ -1289,7 +1290,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         """이어서 인코딩을 고르면 저장된 설정으로 배치를 실행기에 넘기고 진행 창을 연다"""
         batch_id = self._resumable_batch(self.root, "c.mp4")
         with (
-            mock.patch.object(coordinator_module, "ask_resume", return_value=ResumeChoice.RESUME),
+            mock.patch.object(prompt_module, "ask_resume", return_value=ResumeChoice.RESUME),
             mock.patch.object(EncodeController, "resume") as resume,
         ):
             self.coordinator.check_resume(self.root)
@@ -1303,7 +1304,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         batch_id = self._resumable_batch(self.root, "old.mp4")
         with (
             mock.patch.object(encoder_specs, "ENCODE_ARGS_REVISION", 1),
-            mock.patch.object(coordinator_module, "ask_resume", return_value=ResumeChoice.RESUME) as ask,
+            mock.patch.object(prompt_module, "ask_resume", return_value=ResumeChoice.RESUME) as ask,
             mock.patch.object(EncodeController, "resume"),
         ):
             self.coordinator.check_resume(self.root)
@@ -1323,11 +1324,11 @@ class EncodeCoordinatorTests(GuiTestCase):
         deferred: list[Any] = []
         with (
             mock.patch.object(
-                coordinator_module,
+                prompt_module,
                 "call_later",
                 side_effect=lambda _owner, _delay, callback: deferred.append(callback),
             ),
-            mock.patch.object(coordinator_module, "ask_resume", return_value=ResumeChoice.LATER) as ask,
+            mock.patch.object(prompt_module, "ask_resume", return_value=ResumeChoice.LATER) as ask,
         ):
             self.coordinator.check_resume(self.root)
             self.assertEqual(len(deferred), 1)
@@ -1343,7 +1344,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         """이어서 인코딩 확인에서 정리를 고르면 정리 창을 연 뒤 같은 배치를 다시 묻는다"""
         self._resumable_batch(self.root, "f.mp4")
         with (
-            mock.patch.object(coordinator_module, "ask_resume", side_effect=[ResumeChoice.CLEANUP, ResumeChoice.LATER]) as ask,
+            mock.patch.object(prompt_module, "ask_resume", side_effect=[ResumeChoice.CLEANUP, ResumeChoice.LATER]) as ask,
             mock.patch.object(coordinator_module.LeftoverCleanup, "open") as opened,
         ):
             self.coordinator.check_resume(self.root)
@@ -1377,7 +1378,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         batch_id = self._resumable_batch(self.root, name)
         self.history.update_item(batch_id, source, fields)
         with (
-            mock.patch.object(coordinator_module, "ask_resume", return_value=ResumeChoice.RESUME),
+            mock.patch.object(prompt_module, "ask_resume", return_value=ResumeChoice.RESUME),
             mock.patch.object(EncodeController, "resume"),
         ):
             self.coordinator.check_resume(self.root)
@@ -1404,7 +1405,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         first = os.path.join(self.root, "first")
         second = os.path.join(self.root, "second")
         self._batch_at(f"{first};{second}", "f.mp4")
-        with mock.patch.object(coordinator_module, "ask_resume", return_value=ResumeChoice.LATER) as ask:
+        with mock.patch.object(prompt_module, "ask_resume", return_value=ResumeChoice.LATER) as ask:
             self.coordinator.check_resume(self.root)
         ask.assert_called_once()
 
@@ -1417,19 +1418,9 @@ class EncodeCoordinatorTests(GuiTestCase):
         with open(stray, "wb") as handle:
             handle.write(b"x")
         self._batch_at(f"{first};{second}", "g.mp4")
-        with mock.patch.object(coordinator_module, "ask_resume", return_value=ResumeChoice.LATER) as ask:
+        with mock.patch.object(prompt_module, "ask_resume", return_value=ResumeChoice.LATER) as ask:
             self.coordinator.check_resume(self.root)
         self.assertEqual(ask.call_args.args[2], [stray])
-
-    def test_batch_folders_must_all_lie_inside_the_working_folders(self) -> None:
-        """배치 폴더 판정은 모든 폴더가 작업 폴더 안에 있을 때만 참이고, 이름만 같은 접두 폴더는 안이 아님"""
-        a = os.path.join(self.root, "a")
-        ab = os.path.join(self.root, "ab")
-        b = os.path.join(self.root, "b")
-        self.assertTrue(coordinator_module.batch_in_roots(f"{a};{b}", f"{a};{b};{ab}"))
-        self.assertFalse(coordinator_module.batch_in_roots(f"{a};{b}", a))
-        self.assertTrue(coordinator_module.batch_in_roots(os.path.join(a, "sub"), a))
-        self.assertFalse(coordinator_module.batch_in_roots(ab, a))
 
     def test_reveal_leftover_selects_the_recorded_part_of_a_replace_pending_row(self) -> None:
         """교체 대기 행의 더블클릭은 원본이 아니라 그 결과 임시 파일을 탐색기에서 선택"""
@@ -1555,7 +1546,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.busy = True
         scheduled: list[tuple[object, int]] = []
         with mock.patch.object(
-            coordinator_module,
+            prompt_module,
             "call_later",
             side_effect=lambda owner, delay, _callback: scheduled.append((owner, delay)),
         ):
@@ -1564,7 +1555,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         owner, delay = scheduled[0]
         self.assertIs(owner, self.parent)
         self.assertIsNot(owner, self.coordinator)
-        self.assertEqual(delay, coordinator_module.RESUME_RETRY_MS)
+        self.assertEqual(delay, prompt_module.RESUME_RETRY_MS)
 
 
 if __name__ == "__main__":

@@ -1384,6 +1384,103 @@ class EncodeCoordinatorTests(GuiTestCase):
             self.assertTrue(self.coordinator._items.reveal_leftover(source))
         notice.assert_called_once()
 
+    def _done_row(self, path: str, output: str) -> ItemRow:
+        """완료 상태 이벤트가 결과로 읽을 이력 행 하나"""
+        return ItemRow(
+            batch_id=1,
+            source_path=path,
+            source_size=2000,
+            source_mtime_ns=1,
+            plan_json=job_to_json(_plan_job(path)),
+            state=EncodeState.DONE,
+            reason="",
+            part_path=None,
+            output_path=output,
+            archive_path=None,
+            started_at=None,
+            ended_at=None,
+            output_size=800,
+            decode_retry=False,
+            stderr_tail="",
+        )
+
+    def test_event_signal_updates_the_state_store_before_the_window_result(self) -> None:
+        """이벤트 신호가 상태 저장소를 먼저 갱신하고 이력 행을 읽은 뒤 진행 창 결과를 넘기는지 검증"""
+        _book_sink, _summary_sink, path = self._start_with_views()
+        row = self._done_row(path, os.path.join(self.root, "out", "a.mp4"))
+        order: list[str] = []
+        book = self.coordinator.book
+        original_apply = book.apply
+
+        def record_apply(source: str, state: EncodeState, reason: str = "") -> None:
+            order.append("state_store")
+            original_apply(source, state, reason)
+
+        def read_row(_batch_id: int, _source_path: str) -> ItemRow:
+            order.append("history")
+            return row
+
+        def show_result(_result: object) -> None:
+            order.append("window")
+
+        with (
+            mock.patch.object(book, "apply", side_effect=record_apply),
+            mock.patch.object(EncodeHistory, "get_item", side_effect=read_row),
+            mock.patch.object(EncodeProgressWindow, "set_result", side_effect=show_result),
+        ):
+            self.coordinator._controller.event_received.emit(
+                EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.DONE)
+            )
+        self.assertEqual(order, ["state_store", "history", "window"])
+
+    def test_reserved_close_asks_once_when_the_batch_finishes_and_skips_the_hook(self) -> None:
+        """종료를 예약하면 배치 종료 신호가 닫기 요청을 한 번만 보내고, 끝난 배치 훅은 부르지 않는지 검증"""
+        finished_calls: list[object] = []
+        self.coordinator.attach_batch_finished(finished_calls.append)
+        with (
+            mock.patch.object(EncodeController, "is_running", new_callable=mock.PropertyMock, return_value=True),
+            mock.patch.object(coordinator_module, "ask_close", return_value=CloseChoice.AFTER_CURRENT),
+            mock.patch.object(EncodeController, "request_stop_after_current"),
+        ):
+            self.assertFalse(self.coordinator.can_close(self._close_event()))
+            self.assertEqual(self.ready_to_close, 0)
+            self.coordinator._controller.batch_finished.emit(BatchFinished(batch_id=1, error=""))
+            self.assertEqual(self.ready_to_close, 1)
+        self.assertEqual(self.ready_to_close, 1)
+        self.assertEqual(finished_calls, [])
+
+
+    def test_done_event_from_the_signal_records_a_result_and_one_reload_request(self) -> None:
+        """완료 상태 이벤트가 이력 행을 한 번 읽어 결과를 기록하고 지정 맵 재읽기를 한 번 요청하는지 검증"""
+        _book_sink, _summary_sink, path = self._start_with_views()
+        row = self._done_row(path, os.path.join(self.root, "out", "a.mp4"))
+        with (
+            mock.patch.object(EncodeHistory, "get_item", return_value=row) as get_item,
+            mock.patch.object(EncodeProgressWindow, "set_result") as set_result,
+        ):
+            self.coordinator._controller.event_received.emit(
+                EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.DONE)
+            )
+        self.assertEqual(self.reloader.requests, 1)
+        self.assertEqual(get_item.call_count, 1)
+        set_result.assert_called_once()
+
+    def test_deferred_resume_check_is_owned_by_the_main_window(self) -> None:
+        """분석이 바쁠 때 미룬 이어서 인코딩 확인의 지연 호출 소유자가 메인 창인지 검증"""
+        self.busy = True
+        scheduled: list[tuple[object, int]] = []
+        with mock.patch.object(
+            coordinator_module,
+            "call_later",
+            side_effect=lambda owner, delay, _callback: scheduled.append((owner, delay)),
+        ):
+            self.coordinator.check_resume(self.root)
+        self.assertEqual(len(scheduled), 1)
+        owner, delay = scheduled[0]
+        self.assertIs(owner, self.parent)
+        self.assertIsNot(owner, self.coordinator)
+        self.assertEqual(delay, coordinator_module.RESUME_RETRY_MS)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

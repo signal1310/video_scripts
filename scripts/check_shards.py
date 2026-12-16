@@ -27,6 +27,8 @@ SHARD_KILL_MARGIN_SEC: int = 30
 RETRY_TIMEOUT_SEC: int = 300
 FAILURE_TAIL_LINES: int = 60
 LOG_FILE_NAME: str = "last.log"
+# - 로그 끝 표식. 쓰기가 중간에 끊긴 로그를 완전한 로그로 읽지 않도록 마지막 줄에 남김
+LOG_END_MARKER: str = "--- end of log ---"
 # - 샤드 수는 논리 코어 수를 이 값으로 나눈 몫(최소 1). 물리 코어 기준은 측정에서 뚜렷이 빠르지 않아 쓰지 않음
 SHARD_CORE_DIVISOR: int = 2
 # - 모듈별 시간은 다음 실행의 배분에 쓰도록 로그 디렉터리에 남김. 기록이 없으면 파일 크기로 배분
@@ -243,7 +245,10 @@ def format_failure(result: CommandResult, log_text: str) -> str:
 
 
 def render_log(results: Sequence[CommandResult], total_sec: float) -> str:
-    """모든 단계와 샤드의 명령, 종료 코드, 플래그, 시간, 전체 출력을 한 파일 텍스트로 만듦"""
+    """모든 단계와 샤드의 명령, 종료 코드, 플래그, 시간, 전체 출력을 한 파일 텍스트로 만듦
+
+    - 마지막 줄에 로그 끝 표식을 남겨 읽는 쪽이 잘린 로그를 구분하게 함
+    """
     lines: list[str] = [f"total time: {total_sec:.2f}s", ""]
     for res in results:
         command = ["<shard wrapper>" if arg == SHARD_WRAPPER else arg for arg in res.spec.command]
@@ -257,6 +262,7 @@ def render_log(results: Sequence[CommandResult], total_sec: float) -> str:
         lines.append("--- output ---")
         lines.append(res.output.rstrip("\n"))
         lines.append("")
+    lines.append(LOG_END_MARKER)
     return "\n".join(lines)
 
 

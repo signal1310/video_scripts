@@ -1,7 +1,8 @@
 param(
     [switch]$VerboseTests,
     [switch]$Force,
-    [switch]$FailFast
+    [switch]$FailFast,
+    [switch]$RerunFailed
 )
 
 $ErrorActionPreference = "Stop"
@@ -13,6 +14,7 @@ try {
     if ($VerboseTests) { $runnerArgs += "--verbose" }
     if ($Force) { $runnerArgs += "--force" }
     if ($FailFast) { $runnerArgs += "--fail-fast" }
+    if ($RerunFailed) { $runnerArgs += "--rerun-failed" }
 
     & "$Root\.venv\Scripts\python.exe" "$Root\scripts\check_runner.py" @runnerArgs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

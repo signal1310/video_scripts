@@ -4,6 +4,9 @@
 - 로그는 Git 공용 디렉터리(`git rev-parse --git-common-dir`) 아래에 둬서 작업 트리가 달라도 같은 위치를 봄
 - Ruff 린트와 위생 검사를 선행 게이트로 먼저 끝내, 값싼 검사의 실패를 테스트 샤드를 띄우기 전에 보고
 - `--fail-fast`는 첫 실패에서 실행 중인 형제 검사와 샤드를 취소하고 남은 작업을 시작하지 않음(취소는 실패로 세지 않음)
+- `--rerun-failed`는 직전 실행 로그(`last.log`)에서 실패한 정적 단계와 테스트만 다시 실행하는 중간 확인 모드
+  - 대상 선택은 `scripts/check_rerun.py`의 순수 함수가 맡고, 이 모듈은 실행과 종료 코드만 맡음
+  - 중간 확인이므로 검증 기록(`verified/`)과 간헐 실패 장부를 쓰지 않고, 실패 로그도 남기지 않음
 - 실패한 샤드의 테스트는 한 번만 재실행. 재실행에 모두 통과하면 간헐 실패로 보고 통과 처리하며 장부에 확정 기록(`--no-retry`는 재실행하지 않음)
   - 샤드 요약의 실패 수와 파싱한 테스트 id 수가 다르거나, 픽스처/임포트 실패 줄이 섞이거나, 샤드가 죽었으면 빠진 실패가 생기므로 그 샤드는 모듈 전체로 재실행하고 장부에 확정하지 않음
 - 실패한 테스트는 간헐 실패 장부(`flaky_ledger.py`)에 쌓고, 같은 트리가 다음 실행에서 통과하면 간헐 실패로 확정해 알림. `--flaky-report`는 장부 집계를 출력
@@ -33,7 +36,7 @@ import psutil
 REPO_ROOT: pathlib.Path = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from scripts import check_shards  # noqa: E402
+from scripts import check_rerun, check_shards  # noqa: E402
 from scripts.check_shards import (  # noqa: E402
     COVERAGE_DATA_NAME,
     COVERAGE_DIR_NAME,
@@ -97,6 +100,8 @@ SKIPPED_TEST_NOTICE: str = "스킵된 테스트가 있어 verified/ 기록을 �
 # - 값싼 정적 검사(Ruff)와 위생 검사는 테스트 샤드를 띄우기 전에 끝내 실패를 몇 초 안에 보고
 GATE_STEP_PREFIXES: tuple[str, ...] = ("[1/5]", "[3/5]")
 FAIL_FAST_CANCELLED_NOTICE: str = "실패가 나와 나머지 실행을 중단함(취소된 항목은 실패로 세지 않음):"
+# - 실패 재확인 모드에서 테스트 대상을 한 프로세스로 묶은 명령의 표시 이름
+RERUN_TEST_LABEL: str = "실패 테스트 재확인"
 # - 취소 이벤트를 확인하는 주기. 자식 출력은 별도 스레드가 계속 읽어 파이프가 차지 않게 함
 CANCEL_POLL_SEC: float = 0.05
 
@@ -222,6 +227,26 @@ def can_record(results: Sequence[CommandResult]) -> bool:
     return not any(res.failed or "skipped=" in res.output for res in results)
 
 
+def static_step_specs(root: str) -> list[CommandSpec]:
+    """정적 검사 세 단계의 명령. 전체 검사와 실패 재확인 모드가 같은 명령을 쓰도록 한 곳에 둠
+
+    - 라벨은 `scripts/check_rerun.py`의 `STATIC_STEP_LABELS`를 그대로 써 재확인 대상 선택과 어긋나지 않게 함
+    """
+    python_exe = venv_script(root, "python.exe")
+    ruff_label, pyright_label, hygiene_label = check_rerun.STATIC_STEP_LABELS
+    return [
+        CommandSpec(ruff_label, [venv_script(root, "ruff.exe"), "check"]),
+        CommandSpec(
+            pyright_label,
+            [venv_script(root, "basedpyright.exe"), "--threads", str(PYRIGHT_THREADS)],
+        ),
+        CommandSpec(
+            hygiene_label,
+            [python_exe, os.path.join(root, "scripts", "verify_hygiene.py")],
+        ),
+    ]
+
+
 def build_specs(
     root: str,
     unit_flag: str,
@@ -229,17 +254,7 @@ def build_specs(
 ) -> tuple[list[CommandSpec], list[CommandSpec]]:
     """정적 검사 세 단계와 단위 테스트 샤드 명령. 샤드 수는 코어 수에서, 배분은 이전 실행의 모듈별 시간에서 정함"""
     python_exe = venv_script(root, "python.exe")
-    steps = [
-        CommandSpec("[1/5] Running Ruff static linter...", [venv_script(root, "ruff.exe"), "check"]),
-        CommandSpec(
-            "[2/5] Running BasedPyright strict type checker...",
-            [venv_script(root, "basedpyright.exe"), "--threads", str(PYRIGHT_THREADS)],
-        ),
-        CommandSpec(
-            "[3/5] Running repository hygiene and local-leak check...",
-            [python_exe, os.path.join(root, "scripts", "verify_hygiene.py")],
-        ),
-    ]
+    steps = static_step_specs(root)
     shard_count = default_shard_count(os.cpu_count())
     shards = plan_shards(discover_test_modules(root), shard_count, records)
     shard_specs = [
@@ -470,6 +485,61 @@ def run_retry(root: str, targets: Sequence[str], unit_flag: str, env: dict[str, 
     return run_command(spec, root, env)
 
 
+def rerun_specs(root: str, plan: check_rerun.RerunPlan, unit_flag: str) -> list[CommandSpec]:
+    """실패 재확인 모드에서 실행할 명령. 실패한 정적 단계 명령과, 테스트 대상을 한 프로세스로 묶은 명령
+
+    - 정적 단계는 전체 검사와 같은 명령을 그대로 다시 실행. 대상은 계획 단계에서 실행 가능한 라벨만 고름
+    - 테스트는 실패 id와 모듈 폴백을 한 번에 넘겨 프로세스 하나로 끝냄(1~5초 목표)
+    """
+    known = {spec.label: spec for spec in static_step_specs(root)}
+    specs = [known[label] for label in plan.step_labels]
+    targets = list(plan.targets)
+    if targets:
+        specs.append(
+            CommandSpec(
+                label=RERUN_TEST_LABEL,
+                command=shard_command(
+                    venv_script(root, "python.exe"), targets, unit_flag, timeout_sec=RETRY_TIMEOUT_SEC
+                ),
+                timeout_sec=RETRY_TIMEOUT_SEC + SHARD_KILL_MARGIN_SEC,
+                modules=plan.modules,
+            )
+        )
+    return specs
+
+
+def run_rerun(root: str, unit_flag: str, env: dict[str, str], last_path: pathlib.Path | None) -> int:
+    """직전 실행에서 실패한 항목만 다시 확인하고 종료 코드를 반환
+
+    - 중간 확인 모드라 검증 기록(`verified/`)과 간헐 실패 장부를 쓰지 않고, 실패 로그도 남기지 않음
+    - 로그가 없거나 해석할 수 없거나 대상을 정하지 못한 실패가 있으면 추측하지 않고 실패로 끝냄
+    """
+    try:
+        plan = check_rerun.load_plan(last_path)
+    except check_rerun.RerunError as error:
+        print(f"실패 항목 재확인 중단: {error}", flush=True)
+        return 1
+    _print_text(check_rerun.format_plan(plan))
+    if plan.unresolved:
+        return 1
+    if plan.empty:
+        return 0
+    started = time.monotonic()
+    results = [run_command(spec, root, env) for spec in rerun_specs(root, plan, unit_flag)]
+    failed = [res for res in results if res.failed]
+    for res in results:
+        if res.failed:
+            print(format_failure(res, check_rerun.RERUN_LOG_NOTE), flush=True)
+        else:
+            print(res.spec.label, flush=True)
+            _print_text(res.output)
+    print(
+        f"재확인 대상 {len(results)}개, {time.monotonic() - started:.1f}s, {'FAILED' if failed else 'OK'}",
+        flush=True,
+    )
+    return 1 if failed else 0
+
+
 def _print_text(text: str) -> None:
     if text:
         print(text, end="" if text.endswith("\n") else "\n", flush=True)
@@ -486,6 +556,11 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--fail-fast",
         action="store_true",
         help="첫 실패에서 실행 중인 정적 검사와 테스트 샤드를 취소하고 남은 작업을 시작하지 않음",
+    )
+    parser.add_argument(
+        "--rerun-failed",
+        action="store_true",
+        help="직전 실행 로그에서 실패한 정적 단계와 테스트만 다시 실행(검증 기록과 간헐 실패 장부 미기록)",
     )
     return parser.parse_args(argv)
 
@@ -519,6 +594,7 @@ def _run_checks(argv: Sequence[str] | None = None) -> int:  # noqa: C901 - 검�
     - 자동 수정은 가장 먼저 순차로 실행해, 지문과 이후 검사가 고친 내용을 보게 함
     - 같은 지문의 검증 기록이 있으면 전체 검사 없이 끝냄(`--force`는 기록을 무시)
     - Ruff 린트와 위생 검사는 샤드보다 먼저 끝내 실패를 몇 초 안에 보고하고, `--fail-fast`는 첫 실패에서 남은 작업을 취소
+    - `--rerun-failed`는 직전 로그의 실패 대상만 실행하고 검증 기록과 간헐 실패 장부를 남기지 않음
     """
     args = _parse_args(argv)
     root: str = args.root
@@ -533,6 +609,9 @@ def _run_checks(argv: Sequence[str] | None = None) -> int:  # noqa: C901 - 검�
         events = read_events(ledger) if ledger is not None else []
         print(format_report(summarize(events)), flush=True)
         return 0
+    # - 재확인 모드는 자동 수정, 지문 조회, 전체 검사를 건너뛰고 선택한 대상만 실행
+    if args.rerun_failed:
+        return run_rerun(root, unit_flag, env, last_path)
     changed, fix_result = apply_ruff_fixes(root, venv_script(root, "ruff.exe"), env)
     if fix_result.returncode not in (0, RUFF_VIOLATIONS_EXIT_CODE):
         log_text = _save_run(last_path, [fix_result], time.monotonic() - started)

@@ -18,6 +18,7 @@ from scripts.check_runner import (
     OPEN_BACKLOG_REMINDER_THRESHOLD,
     PYRIGHT_THREADS,
     REAL_FFMPEG_ENV,
+    RERUN_TEST_LABEL,
     RUFF_FIX_LABEL,
     Fingerprint,
     apply_ruff_fixes,
@@ -36,6 +37,7 @@ from scripts.check_runner import (
 from scripts.check_shards import (
     COVERAGE_ENV,
     FAILURE_LOG_RE,
+    LOG_END_MARKER,
     LOG_FILE_NAME,
     LOG_KEEP_COUNT,
     RETRY_LABEL,
@@ -1011,8 +1013,134 @@ class FailFastTests(unittest.TestCase):
         self.assertFalse((log_dir / "verified").exists())
 
 
+_RERUN_LOG = (
+    "total time: 20.00s\n\n"
+    "== [1/5] Running Ruff static linter...\n"
+    "command: ruff check\n"
+    "exit: 1 (0x00000001)\n"
+    "flags: timed_out=False, cancelled=False, fault_timeout=False\n"
+    "elapsed: 0.20s, output bytes: 10\n"
+    "--- output ---\n"
+    "would reformat: src/a.py\n"
+    "\n"
+    "== shard 1/10\n"
+    "command: <shard wrapper> probe\n"
+    "exit: 1 (0x00000001)\n"
+    "flags: timed_out=False, cancelled=False, fault_timeout=False\n"
+    "elapsed: 10.00s, output bytes: 10\n"
+    "modules: tests.test_a\n"
+    "--- output ---\n"
+    "FAIL: test_x (tests.test_a.A)\nRan 1 test\nFAILED (failures=1)\n"
+    "\n"
+    f"{LOG_END_MARKER}\n"
+)
+
+_COVERAGE_FAIL_LABEL = "[5/5] Checking function execution..."
+
+
+class RerunFailedModeTests(unittest.TestCase):
+    """`--rerun-failed`가 실패한 대상만 다시 실행하고 검증 기록, 장부, 실패 로그를 남기지 않는지 검증"""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self.log_dir = pathlib.Path(tmp.name)
+        self.last = self.log_dir / LOG_FILE_NAME
+        self.last.write_text(_RERUN_LOG, encoding="utf-8")
+
+    def _run(self, returncode: int = 0) -> tuple[int, str, list[CommandSpec]]:
+        """실패한 Ruff 단계와 샤드 하나가 담긴 직전 로그로 재확인을 실행. (종료 코드, 출력, 실행한 명령)"""
+        ran: list[CommandSpec] = []
+
+        def fake_run(spec: CommandSpec, cwd: str, env: dict[str, str]) -> CommandResult:
+            ran.append(spec)
+            output = "Ran 1 test\nOK\n" if returncode == 0 else "FAIL: test_x (tests.test_a.A)\nFAILED (failures=1)\n"
+            return CommandResult(spec, returncode, output, 0.1, False)
+
+        out = io.StringIO()
+        with (
+            patch("scripts.check_runner.run_command", fake_run),
+            patch("scripts.check_runner.resolve_log_path", return_value=self.last),
+            patch("scripts.check_runner.apply_ruff_fixes") as apply_fixes,
+            patch("scripts.check_runner.save_verified") as save_verified,
+            contextlib.redirect_stdout(out),
+        ):
+            code = main([self.root, "--rerun-failed"])
+        self.assertFalse(apply_fixes.called)
+        self.assertFalse(save_verified.called)
+        return code, out.getvalue(), ran
+
+    def test_only_failed_targets_run_and_nothing_is_recorded(self) -> None:
+        """실패한 Ruff 단계와 테스트 id만 실행하고 검증 기록, 장부, 실패 로그를 남기지 않는지 검증"""
+        code, out, ran = self._run()
+        self.assertEqual(code, 0)
+        self.assertEqual([spec.label for spec in ran], ["[1/5] Running Ruff static linter...", RERUN_TEST_LABEL])
+        self.assertIn("tests.test_a.A.test_x", ran[1].command)
+        self.assertIn(RERUN_TEST_LABEL, out)
+        self.assertEqual(sorted(entry.name for entry in self.log_dir.iterdir()), [LOG_FILE_NAME])
+        self.assertFalse((self.log_dir / "verified").exists())
+        self.assertFalse((self.log_dir / LEDGER_FILE_NAME).exists())
+        self.assertEqual(list_failure_logs(self.log_dir), [])
+
+    def test_still_failing_target_exits_nonzero_without_failure_log(self) -> None:
+        """재확인에서도 실패하면 종료 코드 1로 끝나고 실패 로그를 새로 쓰지 않는지 검증"""
+        code, out, ran = self._run(returncode=1)
+        self.assertEqual(code, 1)
+        self.assertEqual(len(ran), 2)
+        self.assertIn("FAILED", out)
+        self.assertFalse((self.log_dir / "verified").exists())
+        self.assertEqual(list_failure_logs(self.log_dir), [])
+
+    def test_missing_log_stops_before_running_anything(self) -> None:
+        """직전 로그가 없으면 추측하지 않고 실패로 끝나며 어떤 명령도 실행하지 않는지 검증"""
+        out = io.StringIO()
+        with (
+            patch("scripts.check_runner.run_command") as run_command_mock,
+            patch("scripts.check_runner.resolve_log_path", return_value=self.log_dir / "missing.log"),
+            patch("scripts.check_runner.apply_ruff_fixes") as apply_fixes,
+            contextlib.redirect_stdout(out),
+        ):
+            code = main([self.root, "--rerun-failed"])
+        self.assertEqual(code, 1)
+        self.assertFalse(run_command_mock.called)
+        self.assertFalse(apply_fixes.called)
+        self.assertIn("재확인 중단", out.getvalue())
+
+
+    def test_unselectable_failed_section_stops_with_unresolved_target(self) -> None:
+        """재확인 모드가 실행할 수 없는 `[5/5]` 실패는 버리지 않고 종료 코드 1로 끝나는지 검증"""
+        self.last.write_text(
+            "total time: 20.00s\n\n"
+            f"== {_COVERAGE_FAIL_LABEL}\n"
+            "command: python scripts/verify_test_coverage.py\n"
+            "exit: 1 (0x00000001)\n"
+            "flags: timed_out=False, cancelled=False, fault_timeout=False\n"
+            "elapsed: 0.30s, output bytes: 10\n"
+            "--- output ---\n"
+            "미실행 함수 1개\n"
+            "\n"
+            f"{LOG_END_MARKER}\n",
+            encoding="utf-8",
+        )
+        code, out, ran = self._run()
+        self.assertEqual(code, 1)
+        self.assertEqual(ran, [])
+        self.assertIn(f"대상을 정하지 못함: {_COVERAGE_FAIL_LABEL}", out)
+        self.assertIn("check.ps1", out)
+
+    def test_truncated_log_stops_before_running_anything(self) -> None:
+        """끝 표식이 없는 잘린 로그는 조용히 통과하지 않고 재확인을 중단하는지 검증"""
+        self.last.write_text(_RERUN_LOG.replace(f"{LOG_END_MARKER}\n", ""), encoding="utf-8")
+        code, out, ran = self._run()
+        self.assertEqual(code, 1)
+        self.assertEqual(ran, [])
+        self.assertIn("재확인 중단", out)
+        self.assertIn("끝까지 쓰이지 않아", out)
+
+
 class CheckScriptFlagTests(unittest.TestCase):
-    """`scripts/check.ps1`이 `-FailFast`를 선언하고 러너 인자로 넘기는지 검증"""
+    """`scripts/check.ps1`이 `-FailFast`와 `-RerunFailed`를 선언하고 러너 인자로 넘기는지 검증"""
 
     def test_fail_fast_switch_is_declared_and_forwarded(self) -> None:
         """param 블록의 `[switch]$FailFast`와 `--fail-fast` 전달 줄이 있는지 검증"""
@@ -1020,6 +1148,13 @@ class CheckScriptFlagTests(unittest.TestCase):
         self.assertIn("[switch]$FailFast", text)
         self.assertIn("if ($FailFast) {", text)
         self.assertIn('$runnerArgs += "--fail-fast"', text)
+
+    def test_rerun_failed_switch_is_declared_and_forwarded(self) -> None:
+        """param 블록의 `[switch]$RerunFailed`와 `--rerun-failed` 전달 줄이 있는지 검증"""
+        text = (_REPO_ROOT / "scripts" / "check.ps1").read_text(encoding="utf-8")
+        self.assertIn("[switch]$RerunFailed", text)
+        self.assertIn("if ($RerunFailed) {", text)
+        self.assertIn('$runnerArgs += "--rerun-failed"', text)
 
 
 if __name__ == "__main__":

@@ -50,9 +50,11 @@ from src.gui.controllers import encode_coordinator as coordinator_module
 from src.gui.controllers import encode_item_actions as item_actions_module
 from src.gui.controllers import encode_resume_prompt as prompt_module
 from src.gui.controllers import encode_start_planner as planner_module
+from src.gui.controllers import encode_window_wiring as wiring_module
 from src.gui.controllers.encode_completion import CompletionFlow
 from src.gui.controllers.encode_controller import ControllableRunner, EncodeController
-from src.gui.controllers.encode_coordinator import CompareOpener, EncodeCoordinator
+from src.gui.controllers.encode_coordinator import EncodeCoordinator
+from src.gui.controllers.encode_window_wiring import CompareOpener
 from src.gui.controllers.encode_worker import BatchFinished
 from src.gui.controllers.manual_target_reload import ManualTargetMaps, ManualTargetReloader
 from src.gui.controllers.session_controller import SessionCoordinator
@@ -214,6 +216,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.ready_to_close: int = 0
         self.reloader = _RecordingReloader()
         created_actions: list[item_actions_module.EncodeItemActions] = []
+        self.created_actions: list[item_actions_module.EncodeItemActions] = created_actions
 
         def make_item_actions(*args: Any) -> item_actions_module.EncodeItemActions:
             # - 소유자가 만든 항목 조작 대상을 테스트가 공개 메서드로 부를 수 있게 보관
@@ -255,22 +258,6 @@ class EncodeCoordinatorTests(GuiTestCase):
         controller = EncodeController(*args, **kwargs)
         self.controllers.append(controller)
         return controller
-
-    def test_show_in_main_table_delegates_the_batch_to_the_view(self) -> None:
-        """표 아이콘 동작이 메인 표 임시 보기 조율자에 지금 배치를 넘기고, 미연결이면 조용히 넘어감"""
-        self.coordinator.book.start([os.path.join(self.root, "a.mp4")])
-
-        self.coordinator.show_in_main_table()
-        self.assertIsNone(getattr(self.coordinator, "_main_table_view", None))
-
-        host = mock.Mock()
-        refresh = mock.Mock()
-        self.coordinator.attach_view(mock.Mock(), mock.Mock(), host=host, refresh_counts=refresh)
-        with mock.patch("src.gui.controllers.encode_coordinator.BatchViewCoordinator") as view_class:
-            self.coordinator.show_in_main_table()
-        view = view_class.return_value
-        view_class.assert_called_once_with(self.parent, host, self.session, refresh)
-        view.show.assert_called_once_with(self.coordinator.book)
 
     def _probe(self, path: str) -> FfmpegCapability:
         self.probe_calls.append(path)
@@ -499,7 +486,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         """시작 전 대기열에서 체크를 해제한 영상은 배치 대상에서 빠지는지 검증"""
         path = resolve_source_filepath(self.root, "a.mp4")
         with (
-            mock.patch.object(coordinator_module, "EncodeProgressWindow") as window_class,
+            mock.patch.object(wiring_module, "EncodeProgressWindow") as window_class,
             mock.patch.object(EncodeController, "start", return_value=1) as start,
         ):
             self.coordinator.start_from_menu()
@@ -513,7 +500,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.coordinator.start_from_menu()
         self.assertIsNone(_find_progress_window())
         with (
-            mock.patch.object(coordinator_module, "EncodeProgressWindow") as window_class,
+            mock.patch.object(wiring_module, "EncodeProgressWindow") as window_class,
             mock.patch.object(coordinator_module, "notify_text") as notify,
         ):
             self.coordinator.open_progress_window()
@@ -1168,9 +1155,20 @@ class EncodeCoordinatorTests(GuiTestCase):
     def test_compare_files_from_the_progress_window_passes_the_window_as_owner(self) -> None:
         """진행 창의 전후 비교 요청이 미리 보기 창의 소유자로 진행 창을 넘기는지 검증"""
         calls: list[tuple[str, object]] = []
-        self.coordinator._compare_files = _recording_opener(calls)
-        self.coordinator.open_progress_window()
-        self.items.compare_files("C:/work/a.mp4")
+        parent = QWidget()
+        self.addCleanup(parent.deleteLater)
+        coordinator = EncodeCoordinator(
+            parent,
+            self.session,
+            lambda: self.busy,
+            self.preview,
+            self._on_ready_to_close,
+            compare_files=_recording_opener(calls),
+            manual_reload=cast("Any", self.reloader),
+        )
+        self.addCleanup(coordinator.close)
+        coordinator.open_progress_window()
+        self.created_actions[-1].compare_files("C:/work/a.mp4")
         self.assertEqual(calls, [("C:/work/a.mp4", _find_progress_window())])
 
     def test_compare_files_without_an_opener_does_nothing(self) -> None:

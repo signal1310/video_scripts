@@ -116,7 +116,7 @@ flowchart TD
 | 패키지 | 책임 | 대표 진입점 | 의존 방향 |
 | --- | --- | --- | --- |
 | `gui/` 직속 | `QApplication` 부트스트랩, `MainWindow` 런타임/호스트와 메뉴 명령과 표 표시 조립, 창 생존 외부 연결(테마 신호, 로그 브리지, 앱 이벤트 필터, 표 툴팁/우클릭 공급자)의 등록과 승인된 종료 해제, 표와 미리 보기 배선, 열 표시 조율, 테마, `call_later`, Qt 로그/진단 어댑터, 비정상 종료 막대, 무대 배경/건너뜀 규칙 | `__init__.py` (`run_gui`), `main_window.py`, `window_composition.py`, `window_layout.py`, `theme.py`, `constants.py` | `core/*`, `service/` 직속, `gui/*` |
-| `gui/controllers/` | 세션/시작 로드/상태 저장/되돌리기, 시작 복원, `QThread` 분석/재평가/외부 재동기화, 화질 분석/직접 지정/단축키, 인코딩 워커/결과 조작, 전후 비교 라우팅, 대화상자/정리 조율 | `session_controller.py`, `session_load.py`, `session_persistence.py`, `task_runner.py`, `report_evaluator.py`, `frame_analysis_controller.py`, `frame_result_state.py`, `frame_compare_controller.py`, `encode_coordinator.py`, `encode_controller.py`, `data_cleanup_controller.py`, `cleanup_storage.py`, `cleanup_ui_resets.py` | `core/*`, `service/*`, `gui/*` |
+| `gui/controllers/` | 세션/시작 로드/상태 저장/되돌리기, 시작 복원, `QThread` 분석/재평가/외부 재동기화, 화질 분석/직접 지정/단축키, 인코딩 워커/결과 조작, 진행 창과 메인 표 임시 보기 배선, 전후 비교 라우팅, 대화상자/정리 조율 | `session_controller.py`, `session_load.py`, `session_persistence.py`, `task_runner.py`, `report_evaluator.py`, `frame_analysis_controller.py`, `frame_result_state.py`, `frame_compare_controller.py`, `encode_coordinator.py`, `encode_controller.py`, `data_cleanup_controller.py`, `cleanup_storage.py`, `cleanup_ui_resets.py` | `core/*`, `service/*`, `gui/*` |
 | `gui/table/` | 28열 모델/스키마/포맷/툴팁/예정 인자 캐시, 검색/자연 정렬/필터/행 묶기 프록시, 열 프리셋/맞춤/좁게 보기/되돌리기, 델리게이트, 우클릭/드래그/복원 | `table_model.py`, `video_table_view.py`, `proxy_model.py`, `table_grouping.py`, `column_presets.py` | `core/*`, `service/encode`, `gui/` 직속, `menus`, `styles`, `widgets` |
 | `gui/menus/` | 메인 메뉴바(`파일`, `편집`, `보기`, `분석`, `인코딩`, `도움말`), 동적 최근 폴더/열 표시, 출력 해상도/크기 조절 방식 지정 메뉴 | `menu_bar.py` (`MainMenuController`), `menu_callbacks.py`, `manual_target_menu.py`, `scale_algorithm_menu.py` | `core/*`, `gui/` 직속, `styles`, `widgets` |
 | `gui/preview/` | 내장 미리 보기 창 수명 관리, 일반/전후 비교 단일 창 전환, 공용 재생 바, 영상 위 정보 표시, 여백 미리 보기/활성 화면 직접 편집, 설정 패널, 전용 선택 목록/단축키 안내/재생 위치 슬라이더 | `preview_controller.py`, `video_preview_window.py`, `preview_modes.py`, `preview_crop_editor.py`, `preview_bindings.py`, `crop_overlay.py`, `preview_settings_panel.py`, `choice_menu.py`, `shortcut_guide_popover.py`, `track_slider.py` | `core/*`, `gui/` 직속, `compare`, `styles`, `table`, `widgets` |
@@ -128,7 +128,7 @@ flowchart TD
 | `gui/widgets/` | 헤더 바/경로 자동완성/분석/인코딩 버튼, 4카드 대시보드, 필터 바/칩, 접히는 상단, 푸터 바, 공용 팝업, 가로 흐름 배치 | `header_bar.py`, `bento_dashboard.py`, `filter_bar.py`, `footer_bar.py`, `flow_layout.py` | `core/*`, `gui/` 직속, `styles` |
 | `gui/styles/` | 다크/라이트 팔레트 토큰, 영역별 QSS 조립, 메뉴 표시기, SVG 아이콘 지연 색칠 캐시(`src/gui/assets/icons/`) | `palettes.py`, `stylesheet.py`, `icons.py` | `gui/` 직속 |
 
-`gui/controllers/encode_start_planner.py`는 인코딩 시작 준비(대상 선택, 브리핑 계획, 시작 항목 상태)를 `EncodeCoordinator`에서 나눠 맡습니다. `gui/controllers/encode_resume_prompt.py`는 이어서 인코딩 확인(폴더 안 미완료 배치 찾기, 폴더당 한 번 묻기, 분석 중 재확인 연기)을 나눠 맡고, 이어서 실행은 `EncodeCoordinator`가 콜백으로 받습니다.
+`gui/controllers/encode_start_planner.py`는 인코딩 시작 준비(대상 선택, 브리핑 계획, 시작 항목 상태)를 `EncodeCoordinator`에서 나눠 맡습니다. `gui/controllers/encode_resume_prompt.py`는 이어서 인코딩 확인(폴더 안 미완료 배치 찾기, 폴더당 한 번 묻기, 분석 중 재확인 연기)을 나눠 맡고, 이어서 실행은 `EncodeCoordinator`가 콜백으로 받습니다. `gui/controllers/encode_window_wiring.py`는 진행 창과 메인 표 임시 보기의 생성, 표시, 전후 비교 소유자 전달을 나눠 맡습니다.
 
 ---
 

@@ -7,12 +7,12 @@
 - 실행 중 창 닫기는 확인 창으로 묻고, 종료를 고르면 배치가 끝난 뒤 닫기를 다시 요청함(화면 스레드를 막지 않음)
 - 창을 닫을 때 close로 실행 중 배치를 멈추고 이력과 분석 DB 연결을 닫음
 - 완료 후 동작은 정상 종료한 배치에만 카운트다운 뒤 실행함(즉시 중지, 현재 영상 후 중지, 실행 오류 제외)
+- 진행 창과 메인 표 임시 보기의 생성과 조작은 EncodeWindowWiring에 맡김
 """
 
 import logging
 import os
-from collections.abc import Callable, Mapping, Sequence
-from typing import Protocol
+from collections.abc import Callable, Sequence
 
 from PyQt6.QtGui import QCloseEvent
 from PyQt6.QtWidgets import QWidget
@@ -36,9 +36,8 @@ from src.core.encode.encode_start_state import StartState
 from src.core.encode.encode_state import EncodeState
 from src.core.encoder_specs import get_encode_codec_label
 from src.core.models import SummaryReport, VideoEvaluation
-from src.core.settings.shortcuts import resolve_shortcuts
 from src.core.workspace_paths import resolve_source_filepath
-from src.gui.controllers.batch_view_controller import BatchViewCoordinator, BatchViewHost
+from src.gui.controllers.batch_view_controller import BatchViewHost
 from src.gui.controllers.encode_cleanup import LeftoverCleanup
 from src.gui.controllers.encode_completion import CompletionFlow
 from src.gui.controllers.encode_controller import EncodeController
@@ -46,13 +45,14 @@ from src.gui.controllers.encode_item_actions import EncodeItemActions, notify_te
 from src.gui.controllers.encode_result_feed import SHOWN_STATES, ResultFeed
 from src.gui.controllers.encode_resume_prompt import EncodeResumePrompt
 from src.gui.controllers.encode_start_planner import EncodeStartPlanner
+from src.gui.controllers.encode_window_wiring import CompareOpener, EncodeWindowWiring
 from src.gui.controllers.encode_worker import BatchFinished
 from src.gui.controllers.manual_target_reload import ManualTargetReloader
 from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.diagnostics_qt import note_event
 from src.gui.encode.encode_confirm_dialogs import ask_close
 from src.gui.encode.encode_progress_card import LONG_PAUSE_CAUSE
-from src.gui.encode.encode_progress_window import BatchInfo, EncodeProgressWindow
+from src.gui.encode.encode_progress_window import BatchInfo
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
 from src.gui.preview.preview_controller import PreviewController
 from src.gui.widgets.header_bar import HeaderBar
@@ -77,14 +77,6 @@ LONG_PAUSE_LOG_TEMPLATE: str = (
     "인코딩 장시간 일시중지: {name}, {minutes}분을 넘게 멈춰 있습니다. " + LONG_PAUSE_CAUSE + " 오래 멈출 때는 현재 영상 후 중지를 권장합니다."
 )
 RETRY_ERROR_TEXT: str = "교체 대기를 다시 시도하는 중 오류가 나 중단했습니다. 결과 목록에서 상태를 확인해 주세요. 오류: {error}"
-
-
-class CompareOpener(Protocol):
-    """진행 창의 결과 목록에서 요청한 전후 비교를 미리 보기 창의 비교 모드로 넘기는 열기 함수"""
-
-    def __call__(self, source: str, *, owner: QWidget | None = None) -> None:
-        """원본 경로와 비교를 요청한 창을 받아 비교 모드를 엶"""
-        ...
 
 
 class EncodeCoordinator:
@@ -135,24 +127,35 @@ class EncodeCoordinator:
             self._resume_batch,
         )
         self._book: EncodeBatchBook = EncodeBatchBook()
-        self._progress_window: EncodeProgressWindow | None = None
-        self._results: ResultFeed = ResultFeed(history, self._ensure_progress_window)
+        self._wiring: EncodeWindowWiring = EncodeWindowWiring(
+            parent,
+            self._controller,
+            self._book,
+            session,
+            items=lambda: self._items,
+            start_requested=self._start_from_window,
+            get_open_settings=lambda: self._open_settings,
+            get_batch_view_host=lambda: self._batch_view_host,
+            get_refresh_counts=lambda: self._refresh_view_counts,
+            on_close_cancel=self._cancel_close,
+            compare_files=compare_files,
+        )
+        self._results: ResultFeed = ResultFeed(history, self._wiring.progress_window)
         # - 완료 이벤트마다 두 지정 맵을 다시 읽되, 읽기는 워커 스레드가 맡고 적용 뒤에 화면을 갱신
         self._manual_reload: ManualTargetReloader = (
             manual_reload
             if manual_reload is not None
             else ManualTargetReloader(session, on_applied=self._notify_changed)
         )
-        self._compare_files: CompareOpener | None = compare_files
         self._items: EncodeItemActions = EncodeItemActions(
             self._controller,
             history,
             self._cleanup,
             preview,
-            self._ensure_progress_window,
+            self._wiring.progress_window,
             self._active_batch,
             self._refresh_batch_rows,
-            self._compare_from_progress,
+            self._wiring.compare_from_progress,
         )
         self._batch_id: int | None = None
         self._batch_settings: EncodeSettings | None = None
@@ -162,14 +165,9 @@ class EncodeCoordinator:
         self._on_book_changed: Callable[[EncodeBatchBook], None] | None = None
         self._on_status_changed: Callable[[EncodeChipStatus], None] | None = None
         self._header_bar: HeaderBar | None = None
-        # - 메인 표의 이번 배치 임시 보기. 첫 요청 때 만들어 창의 위젯을 읽음
+        # - 메인 표의 이번 배치 임시 보기를 여는 표 위젯과 개수 갱신 함수. 이번 배치 임시 보기 자체는 배선 객체가 소유
         self._batch_view_host: BatchViewHost | None = None
         self._refresh_view_counts: Callable[[], None] = lambda: None
-        self._main_table_view: BatchViewCoordinator | None = None
-        # - 진행 창도 표, 미리 보기와 같은 전후 비교 전환 단축키를 읽도록 최신 설정을 넘김
-        self._get_shortcuts: Callable[[], Mapping[str, str]] = lambda: resolve_shortcuts(
-            session.state.ui.shortcuts
-        )
 
     @property
     def is_running(self) -> bool:
@@ -263,13 +261,13 @@ class EncodeCoordinator:
         report = self._planner.current_report()
         plan = self._planner.build_plan(report) if self.start_state().enabled and report is not None else None
         if plan is not None:
-            window = self._ensure_progress_window()
+            window = self._wiring.progress_window()
             window.set_plan(plan)
             self.open_progress_window()
             self._notify_changed()
             return
         if self._book.has_batch:
-            window = self._ensure_progress_window()
+            window = self._wiring.progress_window()
             window.set_start_available(self._planner.has_new_targets())
             self.open_progress_window()
 
@@ -282,7 +280,7 @@ class EncodeCoordinator:
         if not state.enabled or report is None:
             # - 창의 시작 버튼은 대상 유무만 보므로, 분석 등으로 막힌 사유를 그대로 알려 조용히 끝나지 않게 함
             if state.reason:
-                notify_text(self._ensure_progress_window(), state.reason)
+                notify_text(self._wiring.progress_window(), state.reason)
             return
         config = self._planner.session.state.to_classifier_config()
         targets = [
@@ -290,7 +288,7 @@ class EncodeCoordinator:
             for ev in self._planner.targets(report)
             if resolve_source_filepath(report.root_dir, ev.video.filename) not in excluded
         ]
-        window = self._ensure_progress_window()
+        window = self._wiring.progress_window()
         if not targets:
             window.set_start_available(False)
             return
@@ -350,68 +348,13 @@ class EncodeCoordinator:
 
     def open_progress_window(self) -> None:
         """인코딩 진행 창을 보이게 함. 배치가 없으면 빈 상태로 열림"""
-        window = self._ensure_progress_window()
-        window.show()
-        window.raise_()
-        window.activateWindow()
-
-    def show_in_main_table(self) -> None:
-        """메인 창을 앞으로 가져와 이번 배치 영상과 인코딩 열만 보는 임시 보기를 염
-
-        - 진행 창은 모달이 아니므로 닫지 않고 그대로 둠
-        """
-        if self._batch_view_host is None or self._book.total() <= 0:
-            return
-        self._main_table_view_coordinator().show(self._book)
-
-    def _main_table_view_coordinator(self) -> BatchViewCoordinator:
-        if self._main_table_view is None:
-            host = self._batch_view_host
-            if host is None:
-                raise RuntimeError("메인 표 임시 보기 위젯이 연결되지 않았습니다.")
-            self._main_table_view = BatchViewCoordinator(
-                self._parent, host, self._planner.session, self._refresh_view_counts
-            )
-        return self._main_table_view
-
-    def _compare_from_progress(self, source: str) -> None:
-        """진행 창의 결과 목록에서 요청한 전후 비교를 진행 창을 소유자로 넘겨 엶
-
-        - 미리 보기 창의 소유자를 진행 창으로 두어, 미리 보기 활성화가 메인 창을 진행 창 위로 올리지 않게 함
-        """
-        opener = self._compare_files
-        if opener is None:
-            return
-        opener(source, owner=self._ensure_progress_window())
+        self._wiring.open_progress_window()
 
     def _active_batch(self) -> tuple[int, EncodeSettings] | None:
         """현재 배치의 번호와 설정. 배치를 시작하지 않았으면 없음"""
         if self._batch_id is None or self._batch_settings is None:
             return None
         return self._batch_id, self._batch_settings
-
-    def _ensure_progress_window(self) -> EncodeProgressWindow:
-        """진행 창을 한 번만 만들고 재사용. 배치 시작 때 미리 만들어 첫 이벤트를 놓치지 않게 함
-
-        - 메인 창의 자식이 아닌 독립 창(설정 창과 같은 방식). 처음 만들 때만 메인 창 가운데에 둠
-        """
-        if self._progress_window is None:
-            window = EncodeProgressWindow(
-                self._controller,
-                self._book,
-                self._items,
-                None,
-                start_requested=self._start_from_window,
-                open_settings=self._open_settings,
-                get_shortcuts=self._get_shortcuts,
-                show_in_table=self.show_in_main_table,
-            )
-            window.close_cancel_requested.connect(self._cancel_close)
-            if self._parent.isVisible():
-                center = self._parent.frameGeometry().center()
-                window.move(center.x() - window.width() // 2, center.y() - window.height() // 2)
-            self._progress_window = window
-        return self._progress_window
 
     def can_close(self, event: QCloseEvent | None) -> bool:
         """메인 창 닫기 요청을 처리. 바로 닫아도 되면 참, 아니면 이벤트를 무시하고 거짓
@@ -437,7 +380,7 @@ class EncodeCoordinator:
         self._controller.request_stop_after_current()
         if self._book.any_paused():
             self._controller.resume_all()
-        self._ensure_progress_window().set_close_pending(True)
+        self._wiring.progress_window().set_close_pending(True)
         self.open_progress_window()
 
     def _cancel_close(self) -> None:
@@ -446,7 +389,7 @@ class EncodeCoordinator:
             return
         self._close_pending = False
         self._controller.cancel_stop_after_current()
-        window = self._ensure_progress_window()
+        window = self._wiring.progress_window()
         window.set_close_pending(False)
         window.clear_stop_after_request()
 
@@ -478,7 +421,7 @@ class EncodeCoordinator:
             workers=workers,
             tune_budget_sec=settings.precise_tune_time_budget_sec,
         )
-        window = self._ensure_progress_window()
+        window = self._wiring.progress_window()
         window.set_resumed()
         window.start_batch(jobs, info)
         for row in rows:
@@ -494,8 +437,7 @@ class EncodeCoordinator:
 
     def close(self) -> None:
         """창 종료 때 실행 중 배치를 멈추고 이력과 분석 DB 연결을 닫음. 독립 창인 진행 창도 함께 숨김"""
-        if self._progress_window is not None:
-            self._progress_window.hide()
+        self._wiring.hide_progress_window()
         self._manual_reload.close()
         self._controller.shutdown()
         self._planner.history.close()
@@ -507,12 +449,13 @@ class EncodeCoordinator:
         note_event(CATEGORY_ENCODE, describe_task(ENCODE_LABEL, ACTION_FINISH))
         self._notify_changed()
         self._notify_book_changed()
-        if self._progress_window is not None:
-            self._progress_window.set_start_available(self._planner.has_new_targets())
+        window = self._wiring.existing_progress_window()
+        if window is not None:
+            window.set_start_available(self._planner.has_new_targets())
         if self._close_pending:
             self._close_pending = False
-            if self._progress_window is not None:
-                self._progress_window.set_close_pending(False)
+            if window is not None:
+                window.set_close_pending(False)
             self._on_ready_to_close()
             return
         # - 인코딩 중 막아 둔 외부 변경 점검을 배치가 끝난 뒤 한 번 다시 실행
@@ -556,14 +499,14 @@ class EncodeCoordinator:
             self._book.apply(row.source_path, row.state, row.reason)
             if row.state in SHOWN_STATES:
                 self._results.record(batch_id, row.source_path)
-        self._ensure_progress_window().refresh_rows()
+        self._wiring.progress_window().refresh_rows()
         self._notify_book_changed()
 
     def _on_replace_retry_finished(self, error: str) -> None:
         if self._batch_id is not None:
             self._refresh_batch_rows(self._batch_id)
         if error:
-            notify_text(self._ensure_progress_window(), RETRY_ERROR_TEXT.format(error=error))
+            notify_text(self._wiring.progress_window(), RETRY_ERROR_TEXT.format(error=error))
 
     def _on_pause_changed(self, paused: bool) -> None:
         self._book.set_paused(paused)
@@ -579,8 +522,7 @@ class EncodeCoordinator:
         status = self.chip_status()
         if self._on_status_changed is not None:
             self._on_status_changed(status)
-        if self._main_table_view is not None:
-            self._main_table_view.update(self._book)
+        self._wiring.update_main_table()
         self._sync_active_state(status)
 
     def _sync_active_state(self, status: EncodeChipStatus) -> None:

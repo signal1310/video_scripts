@@ -756,11 +756,15 @@ def _run_checks(argv: Sequence[str] | None = None) -> int:  # noqa: C901 - 검�
     log_text = _save_run(last_path, log_results, total_sec)
     record_flaky_failures(last_path, fingerprint.tree if fingerprint is not None else None, log_results)
     # - 취소된 샤드는 측정을 마치지 못했으므로 다음 배분의 기록에 넣지 않음
+    # - 큰 모듈을 클래스나 메서드 단위로 실행한 기록도 다음 배분에 쓰도록 계획된 단위 이름을 넘김
+    planned_units = set(discover_test_modules(root))
+    for spec in shard_specs:
+        planned_units.update(spec.modules)
     save_timings(
         last_path,
         records,
         [res for res in shard_results if not res.cancelled],
-        discover_test_modules(root).keys(),
+        planned_units,
     )
 
     failed_step = next((res for res in step_results if res.failed), None)

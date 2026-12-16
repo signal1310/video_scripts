@@ -2,11 +2,13 @@
 
 - `scripts/check_runner.py`가 실행 흐름(지문, 프로세스 실행, 종료 코드)을 맡고, 이 모듈은 순수 계산과 로그 파일 입출력만 맡음
 - 샤드 배분은 이전 실행의 모듈별 시간 기록을 먼저 쓰고, 기록이 없으면 파일 크기로 추정
+- 한 모듈이 샤드 하나를 지배하면 클래스, 테스트 메서드 단위로 나눠 여러 샤드에 흩어 담음
 - 실패 판정과 재실행 대상 해석은 샤드 래퍼가 남기는 unittest 출력 형식을 기준으로 함
 """
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import glob
 import json
@@ -31,6 +33,14 @@ LOG_FILE_NAME: str = "last.log"
 LOG_END_MARKER: str = "--- end of log ---"
 # - 샤드 수는 논리 코어 수를 이 값으로 나눈 몫(최소 1). 물리 코어 기준은 측정에서 뚜렷이 빠르지 않아 쓰지 않음
 SHARD_CORE_DIVISOR: int = 2
+# - 한 실행 단위가 균형 목표(전체 시간/샤드 수)의 이 비율을 넘으면 샤드 하나를 지배한다고 보고 더 나눔
+SHARD_SPLIT_TARGET_SHARE: float = 0.5
+# - 이보다 짧은 모듈은 나눠도 배분이 나아지지 않고 이름 목록만 길어져 그대로 둠
+SHARD_SPLIT_MIN_SEC: float = 30.0
+# - 클래스 수준 픽스처를 쓰는 클래스는 메서드로 쪼개면 준비 비용이 샤드 수만큼 늘어 그대로 둠
+CLASS_LEVEL_HOOK_NAMES: frozenset[str] = frozenset({"setUpClass", "tearDownClass"})
+# - 모듈 수준 훅은 실행 범위나 준비를 클래스 밖에서 정하므로 모듈을 클래스로 쪼개지 않음
+MODULE_LEVEL_HOOK_NAMES: frozenset[str] = frozenset({"load_tests", "setUpModule", "tearDownModule"})
 # - 모듈별 시간은 다음 실행의 배분에 쓰도록 로그 디렉터리에 남김. 기록이 없으면 파일 크기로 배분
 TIMINGS_FILE_NAME: str = "timings.json"
 TIMINGS_RE: re.Pattern[str] = re.compile(r"TIMINGS_BEGIN (.*?) TIMINGS_END", re.DOTALL)
@@ -129,6 +139,14 @@ class CommandResult:
         return not self.cancelled and (self.timed_out or self.returncode != 0)
 
 
+@dataclass(frozen=True)
+class TestClass:
+    """테스트 모듈의 최상위 클래스 하나. 테스트 메서드 이름과 클래스 수준 픽스처 공유 여부"""
+
+    methods: tuple[str, ...]
+    shared_fixture: bool
+
+
 def format_exit_code(code: int) -> str:
     """종료 코드를 부호 없는 10진수와 16진수로 표시"""
     value = code & UNSIGNED_MASK
@@ -183,17 +201,162 @@ def discover_test_modules(root: str) -> dict[str, str]:
     return {module_name(root, path): path for path in sorted(found)}
 
 
+def module_seconds(name: str, records: Mapping[str, float]) -> float | None:
+    """모듈의 기록 시간. 모듈을 클래스나 메서드 단위로 실행해 하위 단위 기록만 있으면 그 합계를 씀. 기록이 없으면 None"""
+    if name in records:
+        return records[name]
+    prefix = name + "."
+    nested = [seconds for unit, seconds in records.items() if unit.startswith(prefix)]
+    return sum(nested) if nested else None
+
+
 def estimate_weights(test_modules: Mapping[str, str], records: Mapping[str, float]) -> dict[str, float]:
     """모듈별 배분 가중치. 기록이 있으면 기록 시간, 없으면 기록된 초당 비율로 파일 크기에서 추정
 
     - 기록이 하나도 없으면 파일 크기 자체를 가중치로 씀(상대 순서만 쓰므로 단위는 무관)
     """
     sizes = {name: os.path.getsize(path) for name, path in test_modules.items()}
-    known = [name for name in sizes if name in records]
-    if not known:
+    measured = {name: seconds for name in sizes if (seconds := module_seconds(name, records)) is not None}
+    if not measured:
         return {name: float(size) for name, size in sizes.items()}
-    ratio = sum(records[name] for name in known) / max(1, sum(sizes[name] for name in known))
-    return {name: records[name] if name in records else sizes[name] * ratio for name in sizes}
+    ratio = sum(measured.values()) / max(1, sum(sizes[name] for name in measured))
+    return {name: measured.get(name, sizes[name] * ratio) for name in sizes}
+
+
+def discover_test_classes(path: str) -> dict[str, TestClass]:
+    """테스트 모듈 파일의 테스트 클래스별 테스트 메서드와 클래스 수준 픽스처 공유 여부. 해석할 수 없으면 빈 매핑
+
+    - `load_tests`, `setUpModule`, `tearDownModule`은 클래스 밖에서 실행 범위나 준비를 정하므로 클래스 단위로
+      나누면 실행 범위가 달라지거나 준비 비용이 배로 들어 빈 매핑
+    - 같은 파일 안의 기반 클래스가 `setUpClass`를 정의한 클래스도 공유 픽스처로 표시해 메서드 단위 분할을 막음
+    """
+    try:
+        tree = ast.parse(pathlib.Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, SyntaxError, ValueError):
+        return {}
+    if any(isinstance(node, ast.FunctionDef) and node.name in MODULE_LEVEL_HOOK_NAMES for node in tree.body):
+        return {}
+    nodes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
+    shared = _shared_fixture_classes(nodes)
+    return {
+        node.name: TestClass(
+            methods=tuple(
+                item.name for item in node.body if isinstance(item, ast.FunctionDef) and item.name.startswith("test")
+            ),
+            shared_fixture=node.name in shared,
+        )
+        for node in _test_class_nodes(nodes)
+    }
+
+
+def _base_names(node: ast.ClassDef) -> list[str]:
+    """클래스 정의의 기반 클래스 이름. `unittest.TestCase`처럼 점으로 붙인 이름은 마지막 이름만 씀"""
+    return [base.id for base in node.bases if isinstance(base, ast.Name)] + [
+        base.attr for base in node.bases if isinstance(base, ast.Attribute)
+    ]
+
+
+def _test_class_nodes(nodes: Sequence[ast.ClassDef]) -> list[ast.ClassDef]:
+    """테스트를 담은 최상위 클래스. `unittest` 로더는 클래스를 인스턴스화하므로 테스트 클래스만 골라야 함
+
+    - 테스트 메서드를 정의했거나, 이름이 `TestCase`로 끝나는 기반 클래스를 두었거나, 같은 파일에서
+      그런 클래스를 상속한 클래스를 테스트 클래스로 봄
+    """
+    bases = {node.name: _base_names(node) for node in nodes}
+    has_tests = {
+        node.name
+        for node in nodes
+        if any(isinstance(item, ast.FunctionDef) and item.name.startswith("test") for item in node.body)
+    }
+    chosen = {
+        name for name, names in bases.items() if name in has_tests or any(base.endswith("TestCase") for base in names)
+    }
+    pending = list(chosen)
+    while pending:
+        current = pending.pop()
+        for name, names in bases.items():
+            if current in names and name not in chosen:
+                chosen.add(name)
+                pending.append(name)
+    return [node for node in nodes if node.name in chosen]
+
+
+def _shared_fixture_classes(nodes: Sequence[ast.ClassDef]) -> set[str]:
+    """클래스 수준 픽스처를 정의한 클래스와 같은 파일에서 그를 상속한 클래스 이름
+
+    - 상속받은 클래스는 픽스처를 함께 쓰므로 메서드로 쪼개면 준비 비용이 샤드 수만큼 늘어남
+    """
+    parents = {node.name: _base_names(node) for node in nodes}
+    shared = {
+        node.name
+        for node in nodes
+        if any(isinstance(item, ast.FunctionDef) and item.name in CLASS_LEVEL_HOOK_NAMES for item in node.body)
+    }
+    pending = list(shared)
+    while pending:
+        current = pending.pop()
+        for name, bases in parents.items():
+            if current in bases and name not in shared:
+                shared.add(name)
+                pending.append(name)
+    return shared
+
+
+def split_threshold(total_weight: float, shard_count: int) -> float:
+    """실행 단위를 더 나눌 가중치 기준. 균형 목표(전체 시간/샤드 수)의 절반과 최소값 중 큰 쪽"""
+    return max(SHARD_SPLIT_MIN_SEC, total_weight / max(1, shard_count) * SHARD_SPLIT_TARGET_SHARE)
+
+
+def _unit_children(
+    unit: str,
+    test_modules: Mapping[str, str],
+    classes: dict[str, dict[str, TestClass]],
+) -> dict[str, float]:
+    """실행 단위를 한 단계 나눈 하위 단위와 테스트 메서드 수. 더 나눌 수 없으면 빈 매핑
+
+    - 모듈은 최상위 클래스로, 클래스는 테스트 메서드로 나눔
+    - 테스트 메서드가 없는 클래스도 단위로 남겨 상속받은 테스트를 빠뜨리지 않음
+    - 클래스 수준 픽스처를 쓰는 클래스는 메서드로 나누지 않음
+    """
+    if unit in test_modules:
+        found = classes.setdefault(unit, discover_test_classes(test_modules[unit]))
+        return {f"{unit}.{name}": float(len(info.methods)) for name, info in found.items()}
+    module, _, class_name = unit.rpartition(".")
+    info = classes.get(module, {}).get(class_name)
+    if info is None or info.shared_fixture:
+        return {}
+    return {f"{unit}.{name}": 1.0 for name in info.methods}
+
+
+def _plan_units(
+    unit: str,
+    weight: float,
+    threshold: float,
+    records: Mapping[str, float],
+    test_modules: Mapping[str, str],
+    classes: dict[str, dict[str, TestClass]],
+) -> list[tuple[str, float]]:
+    """실행 단위 하나를 기준 이하가 될 때까지 나눈 (단위 이름, 가중치) 목록
+
+    - 하위 단위 기록이 모두 있으면 그 시간을, 아니면 테스트 메서드 수 비율로 부모 시간을 나눔
+    """
+    children = _unit_children(unit, test_modules, classes) if weight > threshold else {}
+    counts = sum(children.values())
+    if not children or counts <= 0.0:
+        return [(unit, weight)]
+    share = weight / counts
+    return [
+        part
+        for child, count in children.items()
+        for part in _plan_units(
+            child,
+            records[child] if child in records else count * share,
+            threshold,
+            records,
+            test_modules,
+            classes,
+        )
+    ]
 
 
 def plan_shards(
@@ -201,15 +364,27 @@ def plan_shards(
     shard_count: int,
     records: Mapping[str, float] | None = None,
 ) -> list[list[str]]:
-    """가중치 내림차순 탐욕 배분으로 테스트 모듈을 샤드에 나눔. 같은 가중치는 이름순으로 정해 재현 순서를 고정"""
-    weights = estimate_weights(test_modules, records or {})
-    ordered = sorted(weights, key=lambda name: (-weights[name], name))
+    """가중치 내림차순 탐욕 배분으로 테스트 실행 단위를 샤드에 나눔. 같은 가중치는 이름순으로 정해 재현 순서를 고정
+
+    - 샤드 하나를 지배하는 큰 모듈은 클래스, 클래스도 크면 테스트 메서드 단위로 흩어 담음
+    - 단위 이름은 샤드 래퍼가 `unittest` 로더에 그대로 넘기는 점 경로(`module.Class.method`)임
+    """
+    record_map = records or {}
+    weights = estimate_weights(test_modules, record_map)
+    threshold = split_threshold(sum(weights.values()), shard_count)
+    classes: dict[str, dict[str, TestClass]] = {}
+    units = [
+        part
+        for name, weight in weights.items()
+        for part in _plan_units(name, weight, threshold, record_map, test_modules, classes)
+    ]
+    ordered = sorted(units, key=lambda item: (-item[1], item[0]))
     shards: list[list[str]] = [[] for _ in range(shard_count)]
     loads: list[float] = [0.0] * shard_count
-    for name in ordered:
+    for name, weight in ordered:
         target = loads.index(min(loads))
         shards[target].append(name)
-        loads[target] += weights[name]
+        loads[target] += weight
     return [shard for shard in shards if shard]
 
 
@@ -326,15 +501,22 @@ def save_run_logs(
     return failure_path
 
 
+def _units_overlap(first: str, second: str) -> bool:
+    """두 실행 단위의 실행 범위가 겹치는지. 같거나 한쪽이 다른 쪽의 상위 단위(모듈, 클래스)면 겹침"""
+    return first == second or first.startswith(second + ".") or second.startswith(first + ".")
+
+
 def save_timings(
     last_path: pathlib.Path | None,
     records: Mapping[str, float],
     results: Sequence[CommandResult],
     existing_modules: Collection[str],
 ) -> None:
-    """이번 샤드 출력의 모듈별 시간을 이전 기록에 덮어써 저장. 측정값이 없으면 아무것도 쓰지 않음
+    """이번 샤드 출력의 실행 단위 시간을 이전 기록에 덮어써 저장. 측정값이 없으면 아무것도 쓰지 않음
 
-    - 더 이상 존재하지 않는 모듈(개명, 삭제)의 기록은 저장할 때 버림
+    - 이번에 측정한 단위와 실행 범위가 겹치는 옛 기록은 버림. 모듈을 나눠 측정했으면 옛 모듈 기록이,
+      모듈 전체를 측정했으면 옛 하위 단위 기록이 남아 배분 가중치가 오래된 시간으로 계산되는 것을 막음
+    - 이번에 측정하지 않은 다른 단위의 기록은 그대로 두고, 더 이상 존재하지 않는 모듈(개명, 삭제)의 기록은 버림
     """
     if last_path is None:
         return
@@ -343,7 +525,16 @@ def save_timings(
         measured.update(parse_timings(res.output))
     if not measured:
         return
-    merged = {name: seconds for name, seconds in {**records, **measured}.items() if name in existing_modules}
+    superseded = {
+        name
+        for name in records
+        if name not in measured and any(_units_overlap(name, unit) for unit in measured)
+    }
+    merged = {
+        name: seconds
+        for name, seconds in {**records, **measured}.items()
+        if name in existing_modules and name not in superseded
+    }
     write_log(last_path.parent / TIMINGS_FILE_NAME, json.dumps(merged, ensure_ascii=False, indent=1))
 
 

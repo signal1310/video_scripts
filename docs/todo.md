@@ -72,6 +72,10 @@
 * **(선택) 시작 직후 설정창 미리 만들기 멈춤**: `dialog_coordinator.py` `prewarm_settings_dialog` 중 `shortcut_row.py` 스타일 재적용 0.5~0.6초 멈춤 개선.
 * **(예정) 화질 기준값 상한 36 확대 뒤 보호 한도 확정**: `protect_cq_delta_max` 기본 하향 또는 절대 상한 40 유지 최종 결정([calibration.md](policy/calibration.md)).
 * **(보류) 콜드 캐시 GUI 멈춤 측정**: 웜 캐시/빈 파일 기준 외 재부팅 콜드 측정 미수행.
+* **(추후) 검증 시간 130초대 목표 미달**: `check.ps1` 전체 실행은 150초 이하를 달성했으나 130초대에는 미달. 남은 샤드 병목은 설정 대화상자, 되돌리기 등 GUI 테스트와 인코딩 서비스 테스트. GUI/FFmpeg 테스트 다이어트(불필요한 창과 스타일시트 반복 생성 축소, 실제 FFmpeg 테스트 기본 포함 여부 정리)는 미착수([`validation.md`](policy/validation.md) 통합 검증 절 참조).
+* **(보류) 저장 시 미러 테스트 워처**: 사용자가 편집 루프 대기를 불편으로 확인할 때만 진행. 나머지 보조 도구 후보(`basedpyright --watch`, `ty`/`pyrefly`, CI 오프로딩)는 [`calibration.md`](policy/calibration.md) 기각 대안 절의 재검토 조건을 따름.
+* **(선택) 빠른 검사의 비파이썬 변경 안내**: 변경 경로에 `.py`와 `.md`가 없으면 대상 없음 안내 없이 끝남. 현재 테스트가 이 동작을 고정하고 있어 안내 추가 여부를 정책으로 먼저 결정해야 함.
+* **(선택) `check.ps1 -Quick`/`-RerunFailed` 종료 문구**: 두 모드도 끝에 `ALL CHECKS PASSED.`를 출력하고 모드 우선순위는 문서화되어 있지 않음. 문구 변경은 워커 계약에 닿으므로 [`validation.md`](policy/validation.md) 기준으로 결정 필요.
 
 ## 5. 표준화 잔여
 
@@ -86,13 +90,14 @@
 
 * **(선택) 여유가 작은 파일**: [`frame_analysis_controller.py`](../src/gui/controllers/frame_analysis_controller.py), [`filter_bar.py`](../src/gui/widgets/filter_bar.py) 기능 추가 전 책임 경계 확인(MainWindow 비공개 속성 의존 테스트 함께 정리).
 
+* **(선택) `scripts/check_runner.py` 책임 분리**: 프로세스 실행과 취소, 빠른/재실행 모드, 간헐 실패 장부, 지문, 커버리지, 단계 조립(`_run_checks`, 복잡도 예외 표시 `noqa: C901`)이 한 파일에 있음. 분리는 설계 결정이 필요하며 상태를 부모에 남긴 얇은 위임 모듈로 나누지 않음.
+
 ### 6.2. 감사에서 남은 낮음 지적
 
+* **(선택) 검증 스크립트 중복 정의**: `STATIC_STEP_LABELS`(`check_rerun.py`)와 `GATE_STEP_PREFIXES`(`check_runner.py`)가 두 곳에 있고, `QUICK_LOG_NOTE`와 `RERUN_LOG_NOTE`의 정의 위치가 사용 모듈과 어긋남. `git_output`(`check_quick.py`)과 `git_text`(`check_verified.py`)는 같은 Git 호출 래퍼가 중복됨.
 * **(선택) SQLite 상수와 보조 파일**: `SQLITE_BUSY_TIMEOUT_SEC` 저장소별 중복 통합, [`analysis_connection.py`](../src/service/analysis_connection.py) `SQLITE_SIDE_FILE_SUFFIXES`에 `-journal` 추가.
 * **(선택) 비교 캔버스**: [`frame_compare_canvas.py`](../src/gui/compare/frame_compare_canvas.py) 크기 조회 `lambda` 순환 참조 해소, 테스트 전용 `is_fit()` 정리.
 * **(선택) 테스트 도우미 중복**: `tests/gui/dialogs/` 예외 규칙 창 테스트 2개 모듈의 `make_video` 통합.
-* **(추후) 부하에서 느린 테스트**: `tests/service/frame_analysis` 샤드 시간 초과 간헐 발생 완화([`dev-verification-speed`](plans/dev-verification-speed/plan.md)).
-
 ### 6.4. 긴 함수
 
 * **(예정) 고복잡도 상위 함수 및 AST 핸들러 정리** -> [`module-health-and-extensibility`](plans/module-health-and-extensibility/plan.md) `1-2`~`1-3`

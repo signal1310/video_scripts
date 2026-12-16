@@ -85,7 +85,7 @@ FFmpeg 능력 확인, 인코딩 계획, 품질 제어, 사후 검증과 비파�
   - **임시 파일 정리**: `BLOCKED`(교체 대기/포기, 열린 배치, 최근 10분 수정) 체크 차단, `RECORDED`/`OWN_RESULT`(기본 체크)/`UNKNOWN` 분류. 직전 크기/수정 시각 재확인 후 휴지통 이동, 미지원/미확인 드라이브는 별도 영구 삭제 확인(거절 시 건너뜀). 기록 밖 `.part` 자동 삭제 금지, `이어 하지 않음`은 휴지통 이동 가능 파일만 처리.
 - **설계 근거와 기각 대안**:
   - 자동 동시 수 3/2는 NVENC 편차 내, x265 메모리 여유 실측으로 유지했다. 인코딩 워커는 프로세스/임시 파일 정합성 때문에 분석 워커의 강제 스레드 종료를 쓰지 않는다. 기록 밖 `.part` 자동 삭제 금지와 휴지통 기본은 타 프로그램 파일 보호용이며, `이어 하지 않음`의 즉시 닫기는 휴지통 복구 가능성에 근거한다.
-- **기준 코드**: `src/core/encode_concurrency.py`, `src/core/encode/`(`encode_process.py`, `encode_close.py`, `encode_leftovers.py`, `power_state.py`), `src/service/encode/`(`encode_batch_control.py`, `encode_item_execution.py`, `encode_path_claims.py`, `encode_pause.py`, `encode_resume.py`, `encode_leftovers.py`, `encode_history.py`), `src/gui/controllers/`(`encode_coordinator.py`, `encode_completion.py`, `encode_cleanup.py`)
+- **기준 코드**: `src/core/encode_concurrency.py`, `src/core/encode/`(`encode_process.py`, `encode_close.py`, `encode_leftovers.py`, `power_state.py`), `src/service/encode/`(`encode_batch_control.py`, `encode_item_execution.py`, `encode_path_claims.py`, `encode_pause.py`, `encode_resume.py`, `encode_leftovers.py`, `encode_history.py`), `src/gui/controllers/`(`encode_coordinator.py`, `encode_run_tracker.py`, `encode_completion.py`, `encode_cleanup.py`)
 
 ## 재인코딩 태그와 결과 이력
 

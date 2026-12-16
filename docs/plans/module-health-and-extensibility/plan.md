@@ -20,7 +20,7 @@
 | **목표** | 정기 리뷰용 모듈 건강 리포트와 감사 체크(`0-1`\~`0-2`), `EncodeCoordinator` 분리, 예외 규칙 AST 핸들러 테이블화, 잔여 고복잡도 함수/실제 파편/디미터 체인 정리(`1-1`\~`1-4`), `EncodePlan`/`ffmpeg_command`/`encode_gate` 확장 경계 및 `EncodeState`/`batch_subdir_for` 안전장치 정비(`2-1`\~`2-2`) |
 | **배경** | `EncodeCoordinator`(742줄, `src` 임포트 42개 1위, 필드 32개)와 `encode_plan`/`ffmpeg_command`/`encode_gate`의 고정 분기가 앞으로 진행할 `encode-history`와 `docs/todo.md` 1.2절(예외 규칙 문법 확장), 2절(비절약 인코딩 8종)의 핵심 병목이자 수정 집중 지점이기 때문 |
 | **진행 상황** | `codebase-cleanup`과 `policy-and-lifecycle` 완료(`0-1` 착수 가능) |
-| **다음 작업** | `0-2` 검토 담당 작업(7.2절 문장 반영과 기준선 확정), 이어서 `1-1` 설계(Opus medium) |
+| **다음 작업** | `1-2`(`exception_rules.py` 핸들러 테이블화), 이어서 `1-3`, `1-4` |
 
 **단계 요약**
 
@@ -84,8 +84,8 @@
 | 번호 | 항목 | 상태 | 설명 |
 |---|---|---|---|
 | **M2** | 건강 리포트 기준선과 출력 형식 | 미결정(0-1 설계 시 확정) | Git 핫스팟 기간(예: 최근 300커밋), `Ce`/메서드/필드/디미터/`._` 상위 출력 개수 |
-| **M3** | `EncodeCoordinator` 분리 경계 | 미결정(1-1 설계 시 확정) | 실행 제어, 창 배선, 재개/이력 조율 협력 객체 간 책임 및 `Protocol` 경계 |
-| **M4** | Ruff `C901` 상한 18 -> 15 하향 여부 | 미결정(0-2/1-3 실측 후 확정) | `4-5c` 이후 `max-complexity = 15` 위반 분포와 정당한 핫패스/스캐너 `# noqa: C901` 수 비용 비교 |
+| **M3** | `EncodeCoordinator` 분리 경계 | 결정(1-1 설계: 협력 객체 4개) | `EncodeStartPlanner`(시작 준비), `EncodeResumePrompt`(재개 확인), `EncodeWindowWiring`(창 배선과 메인 표 보기), `EncodeRunTracker`(실행 이벤트와 `ProgressWindowAccess` Protocol), 부모는 자원 소유와 닫기 순서 유지 |
+| **M4** | Ruff `C901` 상한 18 -> 15 하향 여부 | 보류(1-3으로 이월, 1-1 중 결정하지 않음) | `4-5c` 이후 `max-complexity = 15` 위반 분포와 정당한 핫패스/스캐너 `# noqa: C901` 수 비용 비교 |
 | **M5** | `EncodePlan`/`ffmpeg_command`/`encode_gate` OCP 경계 | 미결정(2-1 설계 시 확정) | `video_filters` 표현(`tuple[str, ...]`), `GatePolicy` 인터페이스 형태와 호환 경계 |
 
 ---
@@ -186,8 +186,8 @@
 | 단계 | 내용 | 주체 | 상태 | 선행 | 근거 | 모델 | 기대 효과 |
 |---|---|---|---|---|---|---|---|
 | `0-1` | `scripts/report_module_health.py` 신설(OOP 결합도, 핫스팟, 디미터, `tests/` 비공개 접근 리포트) 및 `periodic-review` 스킬 연동 | 워커 + 검토(스킬 동기화) | `병합` | - | 4.1절 1항, M1, M2 | Sonnet | 정기 리뷰 시 구조 부채 집중 지점 자동 파악 |
-| `0-2` | `docs/review.md` 7.2절 테스트 비공개 접근 감사 체크 추가 + `report_module_health.py` 초기 기준선 및 `C901 = 15` 실측 | 검토 | `미착수` | `0-1` | 4.1절 2항, M4 | Sonnet/Opus | `1-1`~`1-4` 브리프 입력 기준선 확정 |
-| `1-1` | `EncodeCoordinator` 특성화 테스트 고정 및 협력 객체 분리(OOP 지표 감축) | 워커 | `미착수` | `0-2` | 4.2절 1항, M3 | Opus 설계 + Sonnet | `Ce=42` 최대 Fan-Out 허브 해소 |
+| `0-2` | `docs/review.md` 7.2절 테스트 비공개 접근 감사 체크 추가 + `report_module_health.py` 초기 기준선 및 `C901 = 15` 실측 | 검토 | `완료` | `0-1` | 4.1절 2항, M4 | Sonnet/Opus | `1-1`~`1-4` 브리프 입력 기준선 확정 |
+| `1-1` | `EncodeCoordinator` 특성화 테스트 고정 및 협력 객체 분리(OOP 지표 감축) | 워커 | `완료` | `0-2` | 4.2절 1항, M3 | Opus 설계 + Sonnet | `Ce=42` -> `31`, 줄 수 742 -> 470(S0~S5 병합) |
 | `1-2` | `exception_rules.py` AST 노드별 검증/평가 핸들러 테이블화 및 파생 속성 경계 분리 | 워커 | `미착수` | `0-2` | 4.2절 2항 | Sonnet | AST 복잡도 해소 및 문법 확장 OCP 기반 확보 |
 | `1-3` | 고복잡도 상위 함수(`summarize_encode_impact`, `merge_crop_union` 등) 정리 및 `C901` 15 하향 검토/적용 | 워커 | `미착수` | `1-2` | 4.2절 3항, M4 | Sonnet | 단일 함수 분기 과다 차단 및 `C901` 잠금 강화 |
 | `1-4` | 실제 파편 2건(`frame_analysis_min_tier`, `table_command_actions`) 통합 및 `session_persistence` 디미터 체인 완화 | 워커 | `미착수` | `0-2` | 4.2절 4항 | Sonnet | 확인된 실제 파편 0건화 및 체인 결합 완화 |

@@ -882,7 +882,6 @@ class TerminologySyncTests(unittest.TestCase):
             "탐색기",
             "선택 폴더 탐색",
             "이진 탐색",
-            "정밀 탐색",
             "키프레임 교정",
         ):
             self.assertIn(phrase, phrases)

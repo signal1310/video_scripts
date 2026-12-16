@@ -87,7 +87,6 @@
     {"phrase": "탐색기", "terms": ["탐색"], "mode": "phrase"},
     {"phrase": "선택 폴더 탐색", "terms": ["탐색"], "mode": "phrase"},
     {"phrase": "이진 탐색", "terms": ["탐색"], "mode": "phrase"},
-    {"phrase": "정밀 탐색", "terms": ["탐색"], "mode": "phrase"},
     {"phrase": "키프레임 교정", "terms": ["교정"], "mode": "phrase", "code_context": "KEYFRAME_FIX"}
   ],
   "search_aliases": [

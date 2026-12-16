@@ -4,6 +4,7 @@
   "scripts/hooks/pre-commit",
   "scripts/check.ps1",
   "scripts/check_runner.py",
+  "scripts/check_shards.py",
   "scripts/check_verified.py",
   "scripts/verify_test_coverage.py",
   "docs/architecture.md",

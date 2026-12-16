@@ -19,6 +19,8 @@ description: >-
 
 ## 2. 영역별로 읽기
 
+영역 읽기 전에 `python scripts/report_module_health.py`를 실행해 상위 목록(Git 핫스팟, src Fan-Out, 클래스 형태, 디미터 체인, 테스트 비공개 접근)을 먼저 읽음.
+
 영역(core, service, gui, tests) 순서로 `git --no-pager diff <끝 커밋>..main -- src/<영역>`과 바뀐 모듈의 호출처를 직접 읽음. 검증은 다시 돌리지 않고 병합 기록의 트리 해시와 대조함(`docs/review.md` 2절 4항).
 
 영역마다 찾을 것:

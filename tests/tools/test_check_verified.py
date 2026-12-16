@@ -28,11 +28,15 @@ from scripts.check_verified import (
     VERIFIED_FILE_RE,
     VERIFIED_KEEP_COUNT,
     Fingerprint,
+    StagedPlan,
     check_staged_verified,
+    classify_staged_paths,
     environment_hash,
     find_verified,
     installed_packages,
     save_verified,
+    staged_changed_paths,
+    staged_plan_for_root,
     staged_tree_hash,
     verified_dir_for_root,
 )
@@ -453,6 +457,65 @@ class StagedVerifiedTests(_GitEnvironmentTestCase):
             self.assertIsNone(check_staged_verified(self.root))
 
 
+class StagedChangedPathTests(_GitEnvironmentTestCase):
+    """스테이징 경로 수집과 분류: 삭제 경로 포함, 첫 커밋 저장소, 비저장소 폴백을 검증"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = self._tmp.name
+        _init_repo(self.root)
+        _write(self.root, "module.py", "value = 1\n")
+        _write(self.root, "docs/guide.md", "# guide\n")
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-q", "-m", "sources")
+
+    def test_deleted_paths_stay_in_the_change_list(self) -> None:
+        """삭제된 `.py`와 `docs/` 경로도 변경 목록에 남아 해당 검사를 실행하는지 검증"""
+        (pathlib.Path(self.root, "module.py")).unlink()
+        (pathlib.Path(self.root, "docs", "guide.md")).unlink()
+        _git(self.root, "add", "-A")
+        paths = staged_changed_paths(self.root)
+        assert paths is not None
+        self.assertIn("module.py", paths)
+        self.assertIn("docs/guide.md", paths)
+        self.assertEqual(classify_staged_paths(paths), StagedPlan(run_py=True, run_sync=True))
+
+    def test_unborn_head_repo_lists_index_paths(self) -> None:
+        """커밋이 아직 없는 저장소는 인덱스 전체를 첫 커밋 대상으로 보는지 검증"""
+        with tempfile.TemporaryDirectory() as fresh:
+            _git(fresh, "init", "-q")
+            _write(fresh, "first.py", "value = 1\n")
+            _git(fresh, "add", "-A")
+            self.assertEqual(staged_changed_paths(fresh), ["first.py"])
+
+    def test_non_git_directory_falls_back_to_running_both(self) -> None:
+        """Git 정보를 읽지 못하면 경로를 모르는 것으로 보고 두 검사를 모두 실행하는지 검증"""
+        with tempfile.TemporaryDirectory() as plain:
+            self.assertIsNone(staged_changed_paths(plain))
+            self.assertEqual(staged_plan_for_root(plain), StagedPlan(run_py=True, run_sync=True))
+
+    def test_staged_plan_cli_reports_one_line_token(self) -> None:
+        """`--staged-plan`이 스테이징 경로에 맞는 토큰 한 줄을 출력하고 0으로 끝나는지 검증"""
+        cases: list[tuple[str | None, str]] = [
+            (None, "no-py no-sync"),
+            ("assets/sample.png", "no-py no-sync"),
+            ("docs/guide.md", "no-py sync"),
+            ("src/core/config.py", "py sync"),
+            ("module.py", "py no-sync"),
+        ]
+        for name, expected in cases:
+            _git(self.root, "reset", "-q")
+            if name is not None:
+                _write(self.root, name, "x")
+                _git(self.root, "add", name)
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                code = check_verified.main(["--staged-plan", "--root", self.root])
+            self.assertEqual(code, 0)
+            self.assertEqual(out.getvalue().strip(), expected)
+
+
 def _git_sh_exe() -> str | None:
     """Git이 함께 배포하는 셸 실행 파일 경로. `shutil.which("git")`에서 상대 경로로 유도"""
     git = shutil.which("git")
@@ -464,8 +527,8 @@ def _git_sh_exe() -> str | None:
     return shutil.which("sh")
 
 
-# 훅이 실행하는 도구 자리에 두는 통과 스텁. 실제 Ruff/BasedPyright 설치에 기대지 않음
-_STUB_TOOL_SCRIPT = "#!/bin/sh\nexit 0\n"
+# 훅이 실행하는 도구 자리에 두는 통과 스텁. 실행 여부를 기록하고 실제 Ruff/BasedPyright 설치에 기대지 않음
+_STUB_TOOL_SCRIPT = '#!/bin/sh\nprintf "%s\\n" "$(basename "$0")" >> "$CHECK_TOOL_LOG"\nexit 0\n'
 # 훅이 스테이징 스냅숏에서 unittest로 실행하는 대상 모듈
 _STUB_TEST_MODULES = (
     "test_metadata_sync",
@@ -493,6 +556,12 @@ class PreCommitHookTests(_GitEnvironmentTestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.root = pathlib.Path(self._tmp.name)
+        self._logs = tempfile.TemporaryDirectory()
+        self.addCleanup(self._logs.cleanup)
+        self.log_dir = pathlib.Path(self._logs.name)
+        self.tool_log = self.log_dir / "tools.log"
+        self.git_trace = self.log_dir / "git-trace.log"
+        self.sync_marker = self.log_dir / "sync-ran.marker"
         _init_repo(str(self.root))
         self._install_hook_files()
         self._install_stub_venv()
@@ -544,13 +613,40 @@ class PreCommitHookTests(_GitEnvironmentTestCase):
         return subprocess.run(
             [self.sh, str(cwd / "scripts" / "hooks" / "pre-commit")],
             cwd=cwd,
-            env={**_git_env(), "PYTHONUTF8": "1"},
+            env={
+                **_git_env(),
+                "PYTHONUTF8": "1",
+                "CHECK_TOOL_LOG": str(self.tool_log),
+                "CHECK_SYNC_MARKER": str(self.sync_marker),
+                "GIT_TRACE": str(self.git_trace),
+            },
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             timeout=120,
         )
+
+    def _stage(self, name: str, text: str) -> None:
+        """파일을 만들어 스테이징"""
+        _write(str(self.root), name, text)
+        _git(str(self.root), "add", name)
+
+    def _tool_calls(self) -> list[str]:
+        """훅이 실행한 Ruff/BasedPyright 스텁의 이름 목록"""
+        if not self.tool_log.is_file():
+            return []
+        return self.tool_log.read_text(encoding="utf-8").split()
+
+    def _git_trace_lines(self) -> list[str]:
+        """훅이 실행한 Git 명령의 추적 기록"""
+        if not self.git_trace.is_file():
+            return []
+        return self.git_trace.read_text(encoding="utf-8", errors="replace").splitlines()
+
+    def _exported_full_index(self) -> bool:
+        """훅이 `git checkout-index -f -a`로 인덱스 전체를 내보냈는지"""
+        return any("checkout-index -f -a" in line for line in self._git_trace_lines())
 
     def test_verified_record_skips_stage_dir_and_static_checks(self) -> None:
         """검증 기록이 맞으면 임시 폴더 생성과 Ruff/BasedPyright/unittest 없이 0으로 끝나는지 검증"""
@@ -587,14 +683,65 @@ class PreCommitHookTests(_GitEnvironmentTestCase):
 
         - `git checkout-index -a`에 `-f`가 없으면 먼저 내보낸 파일에서 `already exists, no checkout`으로 실패함
         """
-        _write(str(self.root), "clean.txt", "ok")
-        _git(str(self.root), "add", "clean.txt")
+        _write(str(self.root), "clean.py", "value = 1\n")
+        _git(str(self.root), "add", "clean.py")
         result = self._run_hook(self.root)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("already exists, no checkout", result.stderr)
         self.assertIn("Running Ruff", result.stdout)
         self.assertIn("Running BasedPyright", result.stdout)
         self.assertFalse((self.root / ".git" / "precommit-stage").exists())
+
+    def test_markdown_only_commit_skips_static_checks_and_runs_sync_tests(self) -> None:
+        """`.md`만 스테이징하면 Ruff/BasedPyright 없이 동기화 unittest만 실행하는지 검증"""
+        _write(
+            str(self.root),
+            "tests/tools/test_metadata_sync.py",
+            "import os\nimport pathlib\npathlib.Path(os.environ['CHECK_SYNC_MARKER']).write_text('ran')\n",
+        )
+        _git(str(self.root), "add", "tests/tools/test_metadata_sync.py")
+        _git(str(self.root), "commit", "-q", "-m", "sync marker")
+        _write(str(self.root), "notes.md", "# notes\n")
+        _git(str(self.root), "add", "notes.md")
+        result = self._run_hook(self.root)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Staged path plan: no-py sync", result.stdout)
+        self.assertIn("sync check (staged snapshot)", result.stdout)
+        self.assertNotIn("Running Ruff", result.stdout)
+        self.assertNotIn("Running BasedPyright", result.stdout)
+        self.assertEqual(self._tool_calls(), [])
+        self.assertTrue(self._exported_full_index())
+        self.assertTrue(self.sync_marker.is_file(), "동기화 unittest가 스테이징 스냅숏에서 실행되지 않음")
+
+    def test_non_metadata_asset_commit_skips_export_and_all_checks(self) -> None:
+        """메타와 파이썬에 무관한 경로만 스테이징하면 전체 내보내기와 모든 검사를 건너뛰는지 검증"""
+        self._stage("assets/sample.png", "binary")
+        result = self._run_hook(self.root)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Skipping static and sync checks", result.stdout)
+        self.assertNotIn("Running Ruff", result.stdout)
+        self.assertNotIn("Running BasedPyright", result.stdout)
+        self.assertNotIn("sync check (staged snapshot)", result.stdout)
+        self.assertEqual(self._tool_calls(), [])
+        self.assertFalse(self._exported_full_index())
+
+    def test_python_commit_checks_staged_snapshot_and_blocks_on_type_failure(self) -> None:
+        """`.py` 커밋은 스테이징 스냅숏으로 BasedPyright를 실행하고 실패 시 커밋을 막는지 검증"""
+        bin_dir = self.root / ".venv" / ("Scripts" if os.name == "nt" else "bin")
+        suffix = ".exe" if os.name == "nt" else ""
+        (bin_dir / f"basedpyright{suffix}").write_text(
+            '#!/bin/sh\ngrep -q "TYPE_ERROR" clean.py && exit 1\nexit 0\n', encoding="utf-8", newline="\n"
+        )
+        self._stage("clean.py", "value = 1\n")
+        # 작업 트리에만 있는 변경은 스테이징 스냅숏 검사에 섞이지 않아야 함
+        _write(str(self.root), "clean.py", "TYPE_ERROR value = 1\n")
+        staged_only = self._run_hook(self.root)
+        self.assertEqual(staged_only.returncode, 0, staged_only.stdout + staged_only.stderr)
+        self.assertIn("Running BasedPyright", staged_only.stdout)
+        _git(str(self.root), "add", "clean.py")
+        with_error = self._run_hook(self.root)
+        self.assertNotEqual(with_error.returncode, 0)
+        self.assertIn("Running BasedPyright", with_error.stdout)
 
     def test_hygiene_violation_fails_before_static_checks(self) -> None:
         """금지 파일이 스테이징되면 전체 인덱스 내보내기와 Ruff/BasedPyright 없이 실패하는지 검증"""

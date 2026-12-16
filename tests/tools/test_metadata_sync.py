@@ -11,6 +11,7 @@ import unittest
 from dataclasses import fields
 
 from scripts.check_meta_reminders import PlanScope, parse_plan_scopes
+from scripts.check_verified import StagedPlan, classify_staged_paths
 from scripts.sync_skills import find_differences as find_skill_differences
 
 from src.core.analysis.file_manager import VIDEO_EXTENSIONS
@@ -446,12 +447,17 @@ class TestMetadataSync(unittest.TestCase):
         self.assertTrue(paths_for_role(_META_DOCS, "doc_map"))
 
     def test_shared_pre_commit_hook_enforces_gates(self) -> None:
-        """공유 pre-commit 훅이 검증 캐시 조회, 위생 선행, 린트, 타입, 메타/정책/용어 동기화 검사를 모두 호출하는지 검증"""
+        """공유 pre-commit 훅이 검증 캐시 조회, 위생 선행, 경로 분류, 린트, 타입, 메타/정책/용어 동기화 검사를 호출하는지 검증"""
         hook_path = _REPO_ROOT / "scripts" / "hooks" / "pre-commit"
         self.assertTrue(hook_path.is_file(), "scripts/hooks/pre-commit 파일이 없음")
         hook_text = hook_path.read_text(encoding="utf-8")
         for token in (
             'check_verified.py" --staged',
+            'check_verified.py" --staged-plan',
+            "*no-py*",
+            "*no-sync*",
+            "RUN_PY=1",
+            "RUN_SYNC=1",
             "ruff",
             "basedpyright",
             'verify_hygiene.py" --staged --content-root "$STAGE_DIR"',
@@ -467,6 +473,15 @@ class TestMetadataSync(unittest.TestCase):
         hygiene_at = hook_text.index("verify_hygiene.py")
         self.assertLess(hygiene_at, hook_text.index('git checkout-index -f -a --prefix="$STAGE_DIR/"'))
         self.assertLess(hygiene_at, hook_text.index('"$PYRIGHT" --threads'))
+        # 경로 분류는 위생 검사 뒤, 전체 인덱스 내보내기 전에 실행
+        self.assertLess(hygiene_at, hook_text.index("--staged-plan"))
+        self.assertLess(hook_text.index("--staged-plan"), hook_text.index('git checkout-index -f -a --prefix="$STAGE_DIR/"'))
+        # 두 검사를 모두 건너뛰는 분기는 인덱스 내보내기 전에 끝남
+        skip_at = hook_text.index("Skipping static and sync checks")
+        self.assertLess(skip_at, hook_text.index('git checkout-index -f -a --prefix="$STAGE_DIR/"'))
+        self.assertLess(skip_at, hook_text.index('"$RUFF" check'))
+        self.assertLess(skip_at, hook_text.index('"$PYRIGHT" --threads'))
+        self.assertLess(skip_at, hook_text.index("tests.tools.test_metadata_sync"))
 
     def test_agent_skills_documented_in_readme_and_architecture(self) -> None:
         """프로젝트 에이전트 스킬(.agents/skills)의 프런트매터와 문서 목록 일치를 검증"""
@@ -724,6 +739,51 @@ class TestMetadataSync(unittest.TestCase):
                 )
             )
         self.assertEqual(problems, [], "문단 또는 표 셀에 단일 '~' 짝이 있어 취소선으로 깨짐")
+
+
+class TestStagedPathClassification(unittest.TestCase):
+    """커밋될 경로가 정적 검사와 메타 동기화 테스트 실행 여부로 나뉘는지 검증"""
+
+    def test_paths_select_static_and_sync_checks(self) -> None:
+        """파이썬/메타/무관 경로를 각각 맞는 검사 묶음으로 분류하는지 검증"""
+        cases: list[tuple[str, StagedPlan]] = [
+            ("module.py", StagedPlan(run_py=True, run_sync=False)),
+            ("src/core/typing_stubs.pyi", StagedPlan(run_py=True, run_sync=True)),
+            ("pyproject.toml", StagedPlan(run_py=True, run_sync=True)),
+            ("README.md", StagedPlan(run_py=False, run_sync=True)),
+            ("docs/policy/validation.md", StagedPlan(run_py=False, run_sync=True)),
+            (".agents/skills/commit/SKILL.md", StagedPlan(run_py=False, run_sync=True)),
+            (".claude/skills/commit/SKILL.md", StagedPlan(run_py=False, run_sync=True)),
+            (".vscode/settings.json", StagedPlan(run_py=False, run_sync=True)),
+            (".gitignore", StagedPlan(run_py=False, run_sync=True)),
+            ("scripts/hygiene_rules.json", StagedPlan(run_py=False, run_sync=True)),
+            ("src/core/config.py", StagedPlan(run_py=True, run_sync=True)),
+            ("tests/tools/test_doc_helpers.py", StagedPlan(run_py=True, run_sync=True)),
+            ("tests/core/test_config.py", StagedPlan(run_py=True, run_sync=False)),
+            ("assets/logo.png", StagedPlan(run_py=False, run_sync=False)),
+            ("src/core/removed.py", StagedPlan(run_py=True, run_sync=True)),
+        ]
+        for path, expected in cases:
+            with self.subTest(path=path):
+                self.assertEqual(classify_staged_paths([path]), expected)
+
+    def test_empty_and_mixed_lists(self) -> None:
+        """빈 목록은 둘 다 생략하고, 무관 경로가 섞여도 관련 경로 하나로 실행을 결정하는지 검증"""
+        self.assertEqual(classify_staged_paths([]), StagedPlan(run_py=False, run_sync=False))
+        mixed = classify_staged_paths(["assets/logo.png", "notes.txt", "src/gui/theme.py"])
+        self.assertEqual(mixed, StagedPlan(run_py=True, run_sync=True))
+        self.assertEqual(
+            classify_staged_paths(["assets/logo.png", "notes.txt"]),
+            StagedPlan(run_py=False, run_sync=False),
+        )
+
+    def test_windows_separators_and_suffix_case_are_normalized(self) -> None:
+        """역슬래시 구분자와 대문자 확장자도 같은 규칙으로 분류하는지 검증"""
+        self.assertEqual(
+            classify_staged_paths(["src\\core\\config.py"]), StagedPlan(run_py=True, run_sync=True)
+        )
+        self.assertEqual(classify_staged_paths(["CHANGELOG.MD"]), StagedPlan(run_py=False, run_sync=True))
+        self.assertEqual(classify_staged_paths(["src/core/Model.PY"]), StagedPlan(run_py=True, run_sync=True))
 
 
 class TestExactCaseReferences(unittest.TestCase):

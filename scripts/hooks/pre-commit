@@ -51,15 +51,36 @@ git diff --cached --name-only -z --diff-filter=ACMR | git checkout-index -f --pr
 echo "[pre-commit] Running repository hygiene and local-leak check (staged snapshot)..."
 "$PYTHON" "$STAGE_DIR/scripts/verify_hygiene.py" --staged --content-root "$STAGE_DIR"
 
+# 커밋될 경로로 실행할 검사를 고른다. 분류를 읽지 못하면 두 검사를 모두 실행한다.
+PLAN="$("$PYTHON" "$REPO_ROOT/scripts/check_verified.py" --staged-plan || true)"
+RUN_PY=1
+RUN_SYNC=1
+case "$PLAN" in
+    *no-py*) RUN_PY=0 ;;
+esac
+case "$PLAN" in
+    *no-sync*) RUN_SYNC=0 ;;
+esac
+echo "[pre-commit] Staged path plan: ${PLAN:-unknown}"
+
+if [ "$RUN_PY" -eq 0 ] && [ "$RUN_SYNC" -eq 0 ]; then
+    echo "[pre-commit] Skipping static and sync checks: no staged Python or metadata paths (staged snapshot not exported)."
+    exit 0
+fi
+
 # 인덱스 전체를 내보낸다(스테이징된 blob 기준)
 git checkout-index -f -a --prefix="$STAGE_DIR/"
 
-echo "[pre-commit] Running Ruff static check (staged snapshot)..."
-(cd "$STAGE_DIR" && "$RUFF" check --no-cache)
+if [ "$RUN_PY" -eq 1 ]; then
+    echo "[pre-commit] Running Ruff static check (staged snapshot)..."
+    (cd "$STAGE_DIR" && "$RUFF" check --no-cache)
 
-echo "[pre-commit] Running BasedPyright strict type check (staged snapshot)..."
-# 스레드 수는 scripts/check_runner.py의 PYRIGHT_THREADS와 같음
-(cd "$STAGE_DIR" && "$PYRIGHT" --threads 4 --pythonpath "$PYTHON")
+    echo "[pre-commit] Running BasedPyright strict type check (staged snapshot)..."
+    # 스레드 수는 scripts/check_runner.py의 PYRIGHT_THREADS와 같음
+    (cd "$STAGE_DIR" && "$PYRIGHT" --threads 4 --pythonpath "$PYTHON")
+fi
 
-echo "[pre-commit] Running metadata, policy, terminology and plan index sync check (staged snapshot)..."
-(cd "$STAGE_DIR" && "$PYTHON" -m unittest tests.tools.test_metadata_sync tests.tools.test_meta_manifest tests.tools.test_policy_sync tests.tools.test_terminology_sync tests.tools.test_plan_index_sync tests.tools.test_doc_helpers -b)
+if [ "$RUN_SYNC" -eq 1 ]; then
+    echo "[pre-commit] Running metadata, policy, terminology and plan index sync check (staged snapshot)..."
+    (cd "$STAGE_DIR" && "$PYTHON" -m unittest tests.tools.test_metadata_sync tests.tools.test_meta_manifest tests.tools.test_policy_sync tests.tools.test_terminology_sync tests.tools.test_plan_index_sync tests.tools.test_doc_helpers -b)
+fi

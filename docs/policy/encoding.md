@@ -55,7 +55,7 @@ FFmpeg 능력 확인, 인코딩 계획, 품질 제어, 사후 검증과 비파�
   - **이전 폐기 대조**: 원본 크기, `mtime_ns`, 인코더, 적용 품질값이 최신 폐기 기록과 모두 같으면 시작 대상 제외(`DISCARDED_BY_USER`, 직접 지정, 키프레임 초과, 원본 조회 실패 예외).
 - **설계 근거와 기각 대안**:
   - 절약 목적은 예측/조기 중단으로 폐기 낭비를 줄이고 비절약 목적은 품질 자동 조정으로 원본 목표 근처에 맞춘다. 선행 시험과 직전 소요 중단은 전량 실패 낭비/예산 초과를 막는다. 구간 지표 동시 실행은 단축폭이 작아 기각, `frame` 기반 조기 중단은 MKV 오중단으로 기각했다. 절대 상한 40.0은 초과 구간 화질 저하 실측에 근거한다([실측 근거](calibration.md)).
-- **기준 코드**: `src/core/`(`sample_points.py`, `precise_tune_policy.py`, `quality_target.py`, `quality_probe.py`), `src/core/encode/`(`quality_tuning.py`, `encode_progress.py`, `encode_previous_discard.py`), `src/core/evaluation/sample_tuner.py`, `src/service/encode/`(`encode_sample_engine.py`, `encode_quality_tuner.py`, `encode_quality_stage.py`, `encode_precise_tune.py`, `sample_probe_measurement.py`, `sample_tuner_cache.py`, `sample_tuner_service.py`, `encode_sample_predict.py`, `encode_early_stop.py`, `encode_previous_discard.py`)
+- **기준 코드**: `src/core/`(`sample_points.py`, `precise_tune_policy.py`, `quality_target.py`, `quality_probe.py`), `src/core/encode/`(`quality_tuning.py`, `encode_progress.py`, `encode_previous_discard.py`), `src/core/evaluation/sample_tuner.py`, `src/service/encode/`(`encode_sample_engine.py`, `encode_quality_tuner.py`, `encode_quality_stage.py`, `encode_precise_tune.py`, `sample_probe_measurement.py`, `sample_tuner_cache.py`, `sample_tuner_service.py`, `encode_sample_predict.py`, `encode_early_stop.py`, `encode_previous_discard.py`), `src/gui/controllers/encode_start_planner.py`
 
 ## 사후 검증과 비파괴 배치
 
@@ -85,7 +85,7 @@ FFmpeg 능력 확인, 인코딩 계획, 품질 제어, 사후 검증과 비파�
   - **임시 파일 정리**: `BLOCKED`(교체 대기/포기, 열린 배치, 최근 10분 수정) 체크 차단, `RECORDED`/`OWN_RESULT`(기본 체크)/`UNKNOWN` 분류. 직전 크기/수정 시각 재확인 후 휴지통 이동, 미지원/미확인 드라이브는 별도 영구 삭제 확인(거절 시 건너뜀). 기록 밖 `.part` 자동 삭제 금지, `이어 하지 않음`은 휴지통 이동 가능 파일만 처리.
 - **설계 근거와 기각 대안**:
   - 자동 동시 수 3/2는 NVENC 편차 내, x265 메모리 여유 실측으로 유지했다. 인코딩 워커는 프로세스/임시 파일 정합성 때문에 분석 워커의 강제 스레드 종료를 쓰지 않는다. 기록 밖 `.part` 자동 삭제 금지와 휴지통 기본은 타 프로그램 파일 보호용이며, `이어 하지 않음`의 즉시 닫기는 휴지통 복구 가능성에 근거한다.
-- **기준 코드**: `src/core/encode_concurrency.py`, `src/core/encode/`(`encode_process.py`, `encode_close.py`, `encode_leftovers.py`, `power_state.py`), `src/service/encode/`(`encode_batch_control.py`, `encode_item_execution.py`, `encode_path_claims.py`, `encode_pause.py`, `encode_resume.py`, `encode_leftovers.py`, `encode_history.py`), `src/gui/controllers/`(`encode_coordinator.py`, `encode_run_tracker.py`, `encode_completion.py`, `encode_cleanup.py`)
+- **기준 코드**: `src/core/encode_concurrency.py`, `src/core/encode/`(`encode_process.py`, `encode_close.py`, `encode_leftovers.py`, `power_state.py`), `src/service/encode/`(`encode_batch_control.py`, `encode_item_execution.py`, `encode_path_claims.py`, `encode_pause.py`, `encode_resume.py`, `encode_leftovers.py`, `encode_history.py`), `src/gui/controllers/`(`encode_coordinator.py`, `encode_run_tracker.py`, `encode_start_planner.py`, `encode_resume_prompt.py`, `encode_window_wiring.py`, `encode_completion.py`, `encode_cleanup.py`)
 
 ## 재인코딩 태그와 결과 이력
 

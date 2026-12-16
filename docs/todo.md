@@ -98,6 +98,8 @@
 * **(선택) SQLite 상수와 보조 파일**: `SQLITE_BUSY_TIMEOUT_SEC` 저장소별 중복 통합, [`analysis_connection.py`](../src/service/analysis_connection.py) `SQLITE_SIDE_FILE_SUFFIXES`에 `-journal` 추가.
 * **(선택) 비교 캔버스**: [`frame_compare_canvas.py`](../src/gui/compare/frame_compare_canvas.py) 크기 조회 `lambda` 순환 참조 해소, 테스트 전용 `is_fit()` 정리.
 * **(선택) 테스트 도우미 중복**: `tests/gui/dialogs/` 예외 규칙 창 테스트 2개 모듈의 `make_video` 통합.
+- 배치 폴더가 작업 폴더 안인지 판정하는 코드가 `encode_resume_prompt.py`(`batch_in_roots`)와 `encode_history.py`(`_batch_in_roots`)에 두 벌 있음. 빈 폴더 문자열에서 결과가 달라(GUI 참, service 거짓) 통합 전에 의도를 정해야 함
+
 ### 6.4. 긴 함수
 
 * **(예정) 고복잡도 상위 함수 및 AST 핸들러 정리** -> [`module-health-and-extensibility`](plans/module-health-and-extensibility/plan.md) `1-2`~`1-3`

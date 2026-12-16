@@ -19,8 +19,8 @@
 |---|---|
 | **목표** | 정기 리뷰용 모듈 건강 리포트와 감사 체크(`0-1`\~`0-2`), `EncodeCoordinator` 분리, 예외 규칙 AST 핸들러 테이블화, 잔여 고복잡도 함수/실제 파편/디미터 체인 정리(`1-1`\~`1-4`), `EncodePlan`/`ffmpeg_command`/`encode_gate` 확장 경계 및 `EncodeState`/`batch_subdir_for` 안전장치 정비(`2-1`\~`2-2`) |
 | **배경** | `EncodeCoordinator`(742줄, `src` 임포트 42개 1위, 필드 32개)와 `encode_plan`/`ffmpeg_command`/`encode_gate`의 고정 분기가 앞으로 진행할 `encode-history`와 `docs/todo.md` 1.2절(예외 규칙 문법 확장), 2절(비절약 인코딩 8종)의 핵심 병목이자 수정 집중 지점이기 때문 |
-| **진행 상황** | `codebase-cleanup`과 `policy-and-lifecycle` 완료(`0-1` 착수 가능) |
-| **다음 작업** | `1-2`(`exception_rules.py` 핸들러 테이블화), 이어서 `1-3`, `1-4` |
+| **진행 상황** | `codebase-cleanup`과 `policy-and-lifecycle` 완료, `0-1`~`1-2` 병합 |
+| **다음 작업** | `1-3`(`C901` 15), 이어서 `1-4`, `2-1`(Opus 설계) |
 
 **단계 요약**
 
@@ -220,6 +220,9 @@
 - `0-1` 병합: 구현 `830d195`, 감사 지적 보정 `8ebcccc`(main 병합 `48fa532`, squash), 문서 경량 검증 목록 보정 `cf77da6`(main 병합 `41837b5`). main 전체 `check.ps1` 통과(검증 트리 `7441eb2c1d`)
 - 편차(승인 전 보정): 문서 경량 검증 목록(`scripts/check_docs_only.py`의 `DOC_READING_TESTS`)에 신규 테스트 모듈이 빠져 main 검사가 실패했고, 한 줄 추가로 보정함. 계획 범위 밖 파일이지만 0-1 병합의 필수 동기화임
 - `0-2` 측정(Opus medium 읽기 전용 하위 에이전트): `C901` 15 기준 위반 14건(그중 `noqa: C901` 5건, 15 하향 시 새로 걸리는 9건은 src 4건, scripts 1건, tests 4건). 기준선 대조는 `EncodeCoordinator` Ce 42, 메서드 45, 필드 32 일치, tests 비공개 접근 2,623건 일치, 디미터 1위는 `cleanup_ui_resets.py`(14건)로 확인됨(계획서는 `session_persistence` 10건을 1위로 적었으나 10건은 2위)
+- `1-1` 병합: S0~S5(`4f2efcd`, `183e4a5`, `200ea85`, `4aa45f3`), 각 main 전체 `check.ps1` 통과. `EncodeCoordinator` `Ce` 42 -> 31, 메서드 45 -> 28, `__init__` 필드 32 -> 25, 줄 수 742 -> 470
+- `1-2` 병합: `f8e590e`, 노드별 핸들러 테이블 전환, 식 34개 차분 실행으로 동등성 확인
+- 정기 통합 리뷰: `3705c06` ~ `2f40bb7`(결과는 `docs/plans/review_log.md`)
 
 ---
 

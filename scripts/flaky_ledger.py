@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -87,11 +87,13 @@ def import_failure_logs(
     ledger_path: pathlib.Path,
     logs: Sequence[tuple[datetime, pathlib.Path]],
     trees: Mapping[pathlib.Path, str],
+    excluded_tests: Collection[str] = (),
 ) -> int:
     """실패 로그의 실패 테스트를 장부에 가져옴. 새로 더한 사건 수를 반환
 
     - 사건 키는 (실패 로그 시각, 테스트)라 같은 로그를 다시 가져와도 늘지 않음
     - `trees`에 없는 로그는 트리를 모르는 채로 기록(재실행 확정은 트리를 아는 사건만 대상)
+    - `excluded_tests`의 테스트는 취소된 실행이 남긴 줄이라 측정을 마치지 못했으므로 실패로 세지 않음
     """
     known = {
         (event.get("time"), event.get("test"))
@@ -103,7 +105,7 @@ def import_failure_logs(
         stamp = when.strftime(TIME_LABEL_FORMAT)
         text = path.read_text(encoding="utf-8", errors="replace")
         for test in failed_test_ids(text):
-            if (stamp, test) in known:
+            if test in excluded_tests or (stamp, test) in known:
                 continue
             added.append({"kind": KIND_FAIL, "time": stamp, "test": test, "tree": trees.get(path)})
     append_events(ledger_path, added)

@@ -562,6 +562,23 @@ class FlakyLedgerWiringTests(unittest.TestCase):
         self.assertEqual({event["test"]: event["tree"] for event in events}, {"pkg.Case.test_old": None, "pkg.Case.test_a": "TREE"})
         self.assertTrue(all(event["kind"] == KIND_FAIL for event in events))
 
+    def test_cancelled_shard_failures_stay_out_of_the_ledger(self) -> None:
+        """취소된 샤드가 이미 찍은 실패 줄은 장부에 넣지 않고 실패한 샤드의 줄만 기록하는지 검증"""
+        failed = self._failed_result()
+        cancelled = CommandResult(
+            CommandSpec("shard 2/2", ["y"], None, ("tests.test_b",)),
+            1,
+            "FAIL: test_late (pkg.Other)\n",
+            0.1,
+            False,
+            cancelled=True,
+        )
+        results = [failed, cancelled]
+        save_run_logs(self.last, results, 1.0, self.now)
+        record_flaky_failures(self.last, "TREE", results)
+        events = read_events(self.log_dir / LEDGER_FILE_NAME)
+        self.assertEqual([event["test"] for event in events], ["pkg.Case.test_a"])
+
     def test_nothing_is_recorded_without_a_log_dir_or_failure_logs(self) -> None:
         """로그 경로가 없거나 실패 로그가 없으면 장부를 만들지 않는지 검증"""
         record_flaky_failures(None, "TREE", [self._failed_result()])

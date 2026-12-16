@@ -81,6 +81,7 @@ from scripts.flaky_ledger import (  # noqa: E402
     LEDGER_FILE_NAME,
     confirm_passed_tree,
     confirm_retried_tests,
+    failed_test_ids,
     format_report,
     import_failure_logs,
     read_events,
@@ -117,6 +118,7 @@ def record_flaky_failures(last_path: pathlib.Path | None, tree: str | None, resu
     """남은 실패 로그를 장부로 가져옴. 이번 실행이 실패했으면 가장 최근 로그에 이 트리를 붙임
 
     - 이번 실행의 실패 로그는 가져오기 전에 prune이 지우지 않도록 `save_run_logs` 뒤에 호출
+    - 취소된 결과가 이미 찍은 실패 줄은 측정을 마치지 못한 줄이라 장부에 넣지 않음
     """
     if last_path is None:
         return
@@ -124,7 +126,8 @@ def record_flaky_failures(last_path: pathlib.Path | None, tree: str | None, resu
     trees: dict[pathlib.Path, str] = {}
     if tree is not None and logs and any(res.failed for res in results):
         trees[logs[-1][1]] = tree
-    import_failure_logs(last_path.parent / LEDGER_FILE_NAME, logs, trees)
+    cancelled_tests = {test for res in results if res.cancelled for test in failed_test_ids(res.output)}
+    import_failure_logs(last_path.parent / LEDGER_FILE_NAME, logs, trees, cancelled_tests)
 
 
 def confirm_flaky_tests(last_path: pathlib.Path | None, tree: str | None, now: datetime) -> str:

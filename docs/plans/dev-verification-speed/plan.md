@@ -1,10 +1,10 @@
 # 개발 검증 및 커밋 속도 개선
 
-> **상태 `hold`** | 스마트 `pre-commit`, 워커 2단 검증 주기(커밋별 정적/타깃 + 단계별 전체 `check.ps1`), `check.ps1` 실패 루프 단축, 느린 테스트 병목 해소 및 런타임 고속화 계획 | 2판 (2026-12-16)
+> **상태 `ready`** | 스마트 `pre-commit`, 워커 2단 검증 주기(커밋별 정적/타깃 + 단계별 전체 `check.ps1`), `check.ps1` 실패 루프 단축, 느린 테스트 병목 해소 및 런타임 고속화 계획 | 2판 (2026-12-16)
 
 | 항목 | 내용 |
 |---|---|
-| 계획 경로 | `docs/plans/dev-verification-speed/plan.md` (선행 계획: `docs/plans/metadata-validation/plan.md`, 관련 항목: `docs/todo.md` 6.2절) |
+| 계획 경로 | `docs/plans/dev-verification-speed/plan.md` (선행 완료 계획: `metadata-validation`, 관련 항목: `docs/todo.md` 6.2절) |
 | 절 안내(`TEMPLATE.md` 뼈대) | 규칙 절 0절, 승인 표 2.1절, 단계표 6.1절, 진행 기록 8절 |
 | 표기 | `확인`은 `0651f75` 기준 코드, `docs/review.md` 및 `.git/video-scripts-check/` 최근 실측 로그에서 직접 확인한 사실. `제안`은 각 단계 설계 및 결정 시 확정할 사항 |
 | 개정 | 판 변경 내용은 문서 끝 "부록. 개정 이력" |
@@ -19,8 +19,8 @@
 |---|---|
 | **목표** | `pre-commit` 검증 캐시 재사용 및 변경 경로별 조건부 실행(`1-1`\~`1-2`), `check.ps1` 선행 게이트/Fail-Fast/실패 재실행 및 워커 2단 검증 주기 전환(`2-1`\~`2-3`), 느린 테스트 병목 해소(`3-1`\~`3-2`), Python 3.12+ 커버리지 고속화 및 개발 보조 도구 검토(`4-1`\~`4-2`) |
 | **배경** | 워커 1건(15\~35분)마다 워크트리 `integration_check`와 병합 후 `main`에서 `check.ps1`이 중복 실행되어 5\~10분씩 병목이 생기고, `check.ps1` 내부는 4K/FHD 가짜 PGM 프레임을 매번 생성하고 스캔하는 단일 테스트 2개가 273초/220초를 점유하며, `pre-commit`도 문서 커밋이나 직전 검증 완료 트리에서 매번 전체 BasedPyright를 재실행함 |
-| **진행 상황** | `V1~V7` 결정 확정(`hold`). 선행 계획 `metadata-validation` 완료 뒤 `1-1` 착수 |
-| **다음 작업** | `metadata-validation` 완료 확인 후 `1-1` 착수 |
+| **진행 상황** | `V1~V7` 결정 확정(`ready`). 선행 계획 `metadata-validation` 마감 완료, `1-1` 착수 대기 |
+| **다음 작업** | `1-1` 착수 |
 
 **단계 요약**
 
@@ -47,7 +47,7 @@
 2. **`scripts/check_runner.py` 모듈 크기 상한 준수**:
    - `0651f75` 기준 `scripts/check_runner.py`가 1000줄 하드 상한에 도달해 있으므로(`AGENTS.md` 1절), `2-1`에서 기능을 추가하기 전에 응집 단위(검증 지문/캐시, 샤드 배분/재실행, 타깃 매핑)를 별도 모듈로 분리해 900줄 미만으로 낮춘다.
 3. **`metadata-validation`과의 겹침 및 브리지 설정 경계**:
-   - `docs/review.md`, `AGENTS.md`, `scripts/hooks/pre-commit`, `scripts/check_runner.py`, `tests/tools/test_metadata_sync.py`가 `docs/plans/metadata-validation/scope.json`과 겹치므로 `metadata-validation` 완료 뒤에 착수하며, `test_shared_pre_commit_hook_enforces_gates` 등 훅 계약을 함께 동기화한다.
+   - `docs/review.md`, `AGENTS.md`, `scripts/hooks/pre-commit`, `scripts/check_runner.py`, `tests/tools/test_metadata_sync.py`가 선행 완료된 `metadata-validation` 적용 범위와 겹쳤으나 마감 완료되었으므로 착수 가능하며, `test_shared_pre_commit_hook_enforces_gates` 등 훅 계약을 함께 동기화한다.
    - 저장소 밖 브리지 설정(`~/.cline-bridge`의 `integration_check` 설정 등) 전환은 `docs/review.md` 1절 역할 분담에 따라 검토 담당이 직접 동기화한다.
 4. **앱 동작 불변**:
    - 본 계획은 검증 도구, 훅, 테스트 실행 구조, 검토/워커 검증 주기와 개발 환경만 다루며 `src/`의 프로덕션 앱 동작, 설정 스키마, 5절 불변식은 변경하지 않는다.
@@ -226,7 +226,7 @@
 
 ### 6.2 다음 순서
 
-1. 선행 계획 `metadata-validation` 완료 확인 후 `INDEX.md` 상태를 `ready`로 전환
+1. 선행 계획 `metadata-validation` 마감 완료 확인(`ready` 상태)
 2. `1-1`부터 순차 착수
 
 ---

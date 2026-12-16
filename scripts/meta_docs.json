@@ -24,7 +24,6 @@
     "docs/policy": 30
   },
   "non_ascii_baseline": [
-    {"path": "docs/plans/metadata-validation/plan.md", "label": "가운뎃점", "count": 1},
     {"path": "src/core/analysis/system_probe.py", "label": "화살표", "count": 8},
     {"path": "src/core/encode/encode_progress_values.py", "label": "화살표", "count": 1},
     {"path": "src/gui/table/table_tooltips.py", "label": "화살표", "count": 1},

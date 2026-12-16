@@ -345,12 +345,26 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
         spin = _dialog_row(dlg, "analysis.bitrate_model.base_target_kbps").value_widget
         assert isinstance(spin, CustomIntegerSpinBox)
         before = spin.value()
+        spin.clearFocus()
+        spin.edit.clearFocus()
+        _APP.processEvents()
+        unfocused = self._wheel_event()
+        QApplication.sendEvent(spin, unfocused)
+        self.assertFalse(unfocused.isAccepted())
+        self.assertEqual(spin.value(), before)
+
+        dlg.show()
+        dlg.activateWindow()
         spin.edit.setFocus()
         _APP.processEvents()
-        if not spin.edit.hasFocus():
-            self.skipTest("오프스크린 환경에서 포커스를 얻지 못함")
-        event = self._wheel_event()
-        QApplication.sendEvent(spin, event)
+        if spin.edit.hasFocus():
+            event = self._wheel_event()
+            QApplication.sendEvent(spin, event)
+        else:
+            # - 오프스크린 플러그인은 창 활성화를 반영하지 않아 실제 포커스를 기대할 수 없으므로 포커스 판정만 대체
+            with patch.object(spin.edit, "hasFocus", return_value=True):
+                event = self._wheel_event()
+                QApplication.sendEvent(spin, event)
         self.assertTrue(event.isAccepted())
         self.assertGreater(spin.value(), before)
 

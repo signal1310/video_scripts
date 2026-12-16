@@ -46,7 +46,7 @@ trap 'rm -rf "$STAGE_DIR"' EXIT INT TERM
 
 # 위생 검사는 스크립트와 규칙, 스테이징된 경로만 먼저 내보내 가장 먼저 실행한다(1~3초 실패).
 git checkout-index -f --prefix="$STAGE_DIR/" -- scripts/verify_hygiene.py scripts/hygiene_rules.json
-git diff --cached --name-only -z --diff-filter=ACMR | git checkout-index -f --prefix="$STAGE_DIR/" -z --stdin
+git diff --cached --name-only -z --diff-filter=ACMRT | git checkout-index -f --prefix="$STAGE_DIR/" -z --stdin
 
 echo "[pre-commit] Running repository hygiene and local-leak check (staged snapshot)..."
 "$PYTHON" "$STAGE_DIR/scripts/verify_hygiene.py" --staged --content-root "$STAGE_DIR"

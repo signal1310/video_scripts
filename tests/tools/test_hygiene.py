@@ -220,6 +220,15 @@ class TestVerifyHygiene(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertEqual(violations[0].path, "src/a.py")
 
+    def test_staged_target_paths_include_typechange_entries(self) -> None:
+        """`--staged` 대상 수집이 파일 타입 변경(`T`)도 포함하도록 필터를 넘기는지 검증"""
+        with (
+            patch("scripts.verify_hygiene.subprocess.check_output", return_value="linked.txt\0") as check_output,
+        ):
+            self.assertEqual(verify_hygiene.collect_target_paths(staged_only=True), ["linked.txt"])
+        git_args = check_output.call_args.args[0]
+        self.assertIn("--diff-filter=ACMRT", git_args)
+
 
 if __name__ == "__main__":
     unittest.main()

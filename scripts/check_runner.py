@@ -33,20 +33,11 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.check_verified import (  # noqa: E402
     LOG_DIR_NAME,
-    SHORT_HASH_LEN,
     VERIFIED_DIR_NAME,
-    VERIFIED_FILE_PREFIX,
-    VERIFIED_FILE_RE,
-    VERIFIED_KEEP_COUNT,
-    VERIFIED_TIME_FORMAT,
-    VERIFIED_TIME_LABEL_FORMAT,
     Fingerprint,
-    VerifiedRecord,
     environment_fingerprint,
-    environment_hash,
     find_verified,
     git_text,
-    installed_packages,
     resolve_common_git_dir,
     save_verified,
     short_hash,
@@ -61,19 +52,6 @@ from scripts.flaky_ledger import (  # noqa: E402
     read_events,
     summarize,
 )
-
-# - 이동한 검증 기록 이름은 기존 호출부가 이 모듈에서도 가져다 쓸 수 있게 재수출
-__all__ = [
-    "SHORT_HASH_LEN",
-    "VERIFIED_FILE_PREFIX",
-    "VERIFIED_FILE_RE",
-    "VERIFIED_KEEP_COUNT",
-    "VERIFIED_TIME_FORMAT",
-    "VERIFIED_TIME_LABEL_FORMAT",
-    "VerifiedRecord",
-    "environment_hash",
-    "installed_packages",
-]
 
 SHARD_TIMEOUT_SEC: int = 300
 # - 바깥 예비 제한 시간은 샤드 안쪽 faulthandler보다 길어야 스택이 먼저 남음
@@ -92,7 +70,7 @@ PYRIGHT_THREADS: int = 4  # 단일 스레드 약 37초 -> 4개 약 20초, 6개�
 # - 모듈별 시간은 다음 실행의 배분에 쓰도록 로그 디렉터리에 남김. 기록이 없으면 파일 크기로 배분
 TIMINGS_FILE_NAME: str = "timings.json"
 TIMINGS_RE: re.Pattern[str] = re.compile(r"TIMINGS_BEGIN (.*?) TIMINGS_END", re.DOTALL)
-# - 검증 기록 상수와 저장/조회 구현은 `scripts/check_verified.py`에 있고, 이 모듈은 이름을 그대로 재수출
+# - 검증 기록 저장/조회 구현은 `scripts/check_verified.py`가 기준
 # - 실패 로그는 시각 순으로 정렬되는 이름을 써서 최근 것만 남길 때 이름 순서로 고를 수 있게 함
 LOG_KEEP_COUNT: int = 10
 FAILURE_LOG_PREFIX: str = "failure-"
@@ -131,6 +109,9 @@ RETRY_WARNING_HEADER: str = "간헐 실패 통과(같은 트리에서 재실행 
 # - id를 뽑지 못해 모듈 전체로 재실행한 경우는 테스트 id가 없어 장부에 확정할 수 없음. 기록하지 않았다는 점을 헤더에 밝힘
 RETRY_WARNING_HEADER_MODULES: str = "간헐 실패 통과(같은 트리에서 모듈 전체 재실행 1회에 통과, 장부에 기록하지 않음):"
 RETRY_FAILED_NOTE: str = "재실행 1회를 시도했지만 아래 테스트가 계속 실패함"
+# - 검증 기록을 남기지 않은 경우를 조용히 넘기지 않고 밝혀, 같은 트리를 다시 검사하는 이유를 알 수 있게 함
+MID_RUN_CHANGE_NOTICE: str = "검증 중 파일 또는 환경이 변경되어 verified/ 기록을 저장하지 않음"
+SKIPPED_TEST_NOTICE: str = "스킵된 테스트가 있어 verified/ 기록을 저장하지 않음"
 SHARD_WRAPPER: str = (
     "import faulthandler, json, os, sys, time, unittest\n"
     "faulthandler.dump_traceback_later(float(sys.argv[1]), exit=True)\n"
@@ -886,7 +867,13 @@ def _run_checks(argv: Sequence[str] | None = None) -> int:  # noqa: C901 - 검�
         else:
             recordable = can_record(results)
         if recordable:
-            save_verified(verified_dir, fingerprint, total, datetime.now())
+            # - 지문 계산 뒤 검사 중에 파일이나 환경이 바뀌었으면 지금 트리는 검증되지 않았으므로 기록을 남기지 않음
+            if current_fingerprint(root) == fingerprint:
+                save_verified(verified_dir, fingerprint, total, datetime.now())
+            else:
+                print(MID_RUN_CHANGE_NOTICE, flush=True)
+        else:
+            print(SKIPPED_TEST_NOTICE, flush=True)
     if fingerprint is not None:
         # - 스킵이 있어 검증 기록을 못 남기는 통과도 같은 트리의 이전 실패는 간헐 실패로 확정
         _print_text(confirm_flaky_tests(last_path, fingerprint.tree, datetime.now()))

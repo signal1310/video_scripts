@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 import sysconfig
+import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -39,8 +40,19 @@ SHORT_HASH_LEN: int = 10
 PYTHON_PATH_SUFFIXES: tuple[str, ...] = (".py", ".pyi")
 PY_EXACT_PATHS: frozenset[str] = frozenset({"pyproject.toml"})
 SYNC_PATH_SUFFIXES: tuple[str, ...] = (".md",)
-SYNC_EXACT_PATHS: frozenset[str] = frozenset({"pyproject.toml", ".vscode/settings.json", ".gitignore"})
+SYNC_EXACT_PATHS: frozenset[str] = frozenset(
+    {
+        "pyproject.toml",
+        ".vscode/settings.json",
+        ".gitignore",
+        "tests/_repo_root.py",
+        "requirements.txt",
+        "requirements-dev.txt",
+    }
+)
 SYNC_PATH_PREFIXES: tuple[str, ...] = ("docs/", ".agents/", ".claude/", "src/", "scripts/", "tests/tools/")
+DELETION_STATUS_PREFIX: str = "D"
+VERIFIED_TEMP_PREFIX: str = ".tmp-verified-"
 PLAN_PY_TOKEN: str = "py"
 PLAN_NO_PY_TOKEN: str = "no-py"
 PLAN_SYNC_TOKEN: str = "sync"
@@ -138,7 +150,10 @@ def environment_fingerprint() -> str:
 
 
 def save_verified(verified_dir: pathlib.Path, fingerprint: Fingerprint, tests: int, now: datetime) -> None:
-    """통과한 상태를 기록하고 최근 VERIFIED_KEEP_COUNT개만 남김"""
+    """통과한 상태를 기록하고 최근 VERIFIED_KEEP_COUNT개만 남김
+
+    - 임시 파일을 거쳐 원자적으로 배치해, 같은 폴더를 다른 프로세스가 읽는 중에 반쯤 쓴 JSON을 보지 않게 함
+    """
     record = {
         "verified_at": now.strftime(VERIFIED_TIME_LABEL_FORMAT),
         "tests": tests,
@@ -147,7 +162,15 @@ def save_verified(verified_dir: pathlib.Path, fingerprint: Fingerprint, tests: i
     }
     name = VERIFIED_FILE_PREFIX + now.strftime(VERIFIED_TIME_FORMAT) + ".json"
     verified_dir.mkdir(parents=True, exist_ok=True)
-    (verified_dir / name).write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8")
+    handle_fd, temp_name = tempfile.mkstemp(prefix=VERIFIED_TEMP_PREFIX, dir=verified_dir)
+    try:
+        with os.fdopen(handle_fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False, indent=1))
+        os.replace(temp_name, verified_dir / name)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temp_name)
+        raise
     names = sorted(
         entry.name for entry in verified_dir.iterdir() if entry.is_file() and VERIFIED_FILE_RE.fullmatch(entry.name)
     )
@@ -157,20 +180,25 @@ def save_verified(verified_dir: pathlib.Path, fingerprint: Fingerprint, tests: i
 
 
 def find_verified(verified_dir: pathlib.Path, fingerprint: Fingerprint) -> VerifiedRecord | None:
-    """두 지문이 같은 가장 최근 검증 기록. 기록이 없거나 깨졌으면 None"""
+    """두 지문이 같은 가장 최근 검증 기록. 기록이 없거나 깨졌으면 None
+
+    - JSON 최상위가 객체가 아니거나(`[]`, `null` 등) 테스트 수가 정수가 아니어도 예외 없이 건너뜀
+    """
     if not verified_dir.is_dir():
         return None
     for path in sorted(verified_dir.iterdir(), reverse=True):
         if not VERIFIED_FILE_RE.fullmatch(path.name):
             continue
         try:
-            raw: dict[str, object] = json.loads(path.read_text(encoding="utf-8"))
+            raw: object = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            continue
+        if not isinstance(raw, dict):
             continue
         tests = raw.get("tests")
         record = VerifiedRecord(
             verified_at=str(raw.get("verified_at", "")),
-            tests=tests if isinstance(tests, int) else 0,
+            tests=tests if isinstance(tests, int) and not isinstance(tests, bool) else 0,
             fingerprint=Fingerprint(tree=str(raw.get("tree", "")), env=str(raw.get("env", ""))),
         )
         if record.fingerprint == fingerprint:
@@ -202,17 +230,34 @@ def git_nul_paths(root: str, args: Sequence[str]) -> list[str] | None:
 
 
 def staged_changed_paths(root: str) -> list[str] | None:
-    """커밋될 변경 경로. 삭제와 이름 변경도 포함하고, Git 정보를 읽지 못하면 None
+    """커밋될 변경 경로. 삭제와 이름 변경의 양쪽 경로를 포함하고, Git 정보를 읽지 못하면 None
 
     - `--diff-filter`를 쓰지 않아 삭제된 `.py`나 `docs/` 경로도 검사 대상으로 남음
+    - `--no-renames`로 이름 변경을 삭제와 추가로 나눠 기존 경로도 함께 반환(기본 이름 변경 감지는 새 경로만 남김)
     - 아직 커밋이 없는 저장소는 비교 기준이 없으므로 인덱스 전체를 첫 커밋 대상으로 봄
     """
-    paths = git_nul_paths(root, ["diff", "--cached", "--name-only", "-z"])
+    paths = git_nul_paths(root, ["diff", "--cached", "--name-only", "--no-renames", "-z"])
     if paths is not None:
         return paths
     if git_text(root, ["rev-parse", "--verify", "--quiet", "HEAD"]) is None:
         return git_nul_paths(root, ["ls-files", "--cached", "-z"])
     return None
+
+
+def staged_changed_statuses(root: str) -> list[tuple[str, str]] | None:
+    """커밋될 변경의 (상태, 경로) 목록. 삭제와 이름 변경의 양쪽 경로를 포함하고, Git 정보를 읽지 못하면 None
+
+    - `--name-status`의 출력은 `상태`와 `경로`가 NUL로 번갈아 오므로 두 칸씩 묶어 읽음
+    - 이름 변경 감지를 끄면 `git mv`도 기존 경로 삭제(`D`)와 새 경로 추가(`A`)로 나뉘어 분류에서 빠지지 않음
+    - 아직 커밋이 없는 저장소는 인덱스 전체를 추가(`A`)로 봄
+    """
+    tokens = git_nul_paths(root, ["diff", "--cached", "--name-status", "--no-renames", "-z"])
+    if tokens is None:
+        if git_text(root, ["rev-parse", "--verify", "--quiet", "HEAD"]) is not None:
+            return None
+        listed = git_nul_paths(root, ["ls-files", "--cached", "-z"])
+        return None if listed is None else [("A", path) for path in listed]
+    return [(tokens[index], tokens[index + 1]) for index in range(0, len(tokens) - 1, 2)]
 
 
 def normalize_repo_path(path: str) -> str:
@@ -238,12 +283,25 @@ def classify_staged_paths(paths: Sequence[str]) -> StagedPlan:
     return StagedPlan(run_py=run_py, run_sync=run_sync)
 
 
+def classify_staged_changes(changes: Sequence[tuple[str, str]]) -> StagedPlan:
+    """커밋될 (상태, 경로) 목록에서 실행할 검사 묶음
+
+    - 삭제(`D`, 이름 변경의 기존 경로 포함)는 경로만으로 관련 검사를 알 수 없어 동기화 테스트를 함께 실행
+    - 경로 분류는 `classify_staged_paths`와 같은 규칙을 씀
+    """
+    plan = classify_staged_paths([path for _status, path in changes])
+    if plan.run_sync:
+        return plan
+    deleted = any(status.upper().startswith(DELETION_STATUS_PREFIX) for status, _path in changes)
+    return StagedPlan(run_py=plan.run_py, run_sync=deleted)
+
+
 def staged_plan_for_root(root: str) -> StagedPlan:
     """커밋될 경로의 분류 결과. 경로를 읽지 못하면 두 검사를 모두 실행하는 쪽으로 판단"""
-    paths = staged_changed_paths(root)
-    if paths is None:
+    changes = staged_changed_statuses(root)
+    if changes is None:
         return StagedPlan(run_py=True, run_sync=True)
-    return classify_staged_paths(paths)
+    return classify_staged_changes(changes)
 
 
 def plan_token(plan: StagedPlan) -> str:

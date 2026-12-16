@@ -15,8 +15,10 @@ from unittest.mock import patch
 
 from scripts import check_verified
 from scripts.check_runner import (
+    MID_RUN_CHANGE_NOTICE,
     RETRY_LABEL,
     RETRY_WARNING_HEADER,
+    SKIPPED_TEST_NOTICE,
     CommandResult,
     CommandSpec,
     can_record,
@@ -210,6 +212,19 @@ class VerifiedRecordTests(unittest.TestCase):
         pathlib.Path(self.verified_dir, "verified-20261119-120000-000001.json").write_text("{bad", encoding="utf-8")
         self.assertIsNone(find_verified(self.verified_dir, Fingerprint(tree="t", env="e")))
 
+    def test_non_object_json_is_ignored_and_older_record_is_found(self) -> None:
+        """객체가 아닌 JSON(`[]`, `null`)도 예외 없이 건너뛰고 이전 유효 기록을 찾는지 검증"""
+        fingerprint = Fingerprint(tree="t" * 40, env="e" * 64)
+        save_verified(self.verified_dir, fingerprint, 7, _NOW)
+        for name, text in (
+            ("verified-20261119-130000-000001.json", "[]"),
+            ("verified-20261119-140000-000001.json", "null"),
+        ):
+            pathlib.Path(self.verified_dir, name).write_text(text, encoding="utf-8")
+        found = find_verified(self.verified_dir, fingerprint)
+        assert found is not None
+        self.assertEqual(found.tests, 7)
+
     def test_failed_or_skipped_run_is_not_recordable(self) -> None:
         """실패나 스킵이 있는 실행은 기록 대상이 아니고, 깨끗한 통과만 기록 대상인지 검증"""
         spec = CommandSpec(label="shard 1/1", command=["python"])
@@ -240,6 +255,9 @@ class MainVerificationFlowTests(_GitEnvironmentTestCase):
         self.log_path = pathlib.Path(self._logs.name, "video-scripts-check", "last.log")
         self.shard_calls: list[str] = []
         self.shard_returncode = 0
+        self.shard_skipped = False
+        # - 검사가 도는 중에 파일이 바뀐 상황을 흉내 낼 때 한 번만 참
+        self.mid_run_mutation = False
         # - 재실행(같은 테스트를 한 번 더 돌림)은 대상 테스트가 실제로 통과할 때만 통과로 흉내 냄. 기본은 계속 실패
         self.retry_returncode = 1
         self.retry_calls: list[str] = []
@@ -252,7 +270,11 @@ class MainVerificationFlowTests(_GitEnvironmentTestCase):
             return CommandResult(spec=spec, returncode=self.retry_returncode, output=output, elapsed_sec=0.1, timed_out=False)
         if spec.label.startswith("shard"):
             self.shard_calls.append(spec.label)
-            output = "Ran 3 tests in 0.1s\nOK" if self.shard_returncode == 0 else "FAIL: test_x (tests.test_one.A)\nRan 3 tests in 0.1s\nFAILED (failures=1)"
+            if self.mid_run_mutation:
+                self.mid_run_mutation = False
+                _write(self.root, "mid-run.txt", "changed during run")
+            passed = "Ran 3 tests in 0.1s\nOK (skipped=1)" if self.shard_skipped else "Ran 3 tests in 0.1s\nOK"
+            output = passed if self.shard_returncode == 0 else "FAIL: test_x (tests.test_one.A)\nRan 3 tests in 0.1s\nFAILED (failures=1)"
             return CommandResult(spec=spec, returncode=self.shard_returncode, output=output, elapsed_sec=0.1, timed_out=False)
         return CommandResult(spec=spec, returncode=0, output="", elapsed_sec=0.0, timed_out=False)
 
@@ -344,6 +366,22 @@ class MainVerificationFlowTests(_GitEnvironmentTestCase):
         self.assertEqual(len(self.retry_calls), 1)
         self.assertIn(RETRY_WARNING_HEADER, out)
         self.assertEqual(len(self._verified_files()), 1)
+
+    def test_mid_run_change_skips_verified_record(self) -> None:
+        """검사 중 파일이 바뀌면 지문이 달라져 검증 기록을 남기지 않고 안내를 출력하는지 검증"""
+        self.mid_run_mutation = True
+        code, out = self._run()
+        self.assertEqual(code, 0)
+        self.assertIn(MID_RUN_CHANGE_NOTICE, out)
+        self.assertEqual(self._verified_files(), [])
+
+    def test_skipped_tests_skip_verified_record_with_notice(self) -> None:
+        """스킵된 테스트가 있는 통과는 검증 기록을 남기지 않고 안내를 출력하는지 검증"""
+        self.shard_skipped = True
+        code, out = self._run()
+        self.assertEqual(code, 0)
+        self.assertIn(SKIPPED_TEST_NOTICE, out)
+        self.assertEqual(self._verified_files(), [])
 
 
 class StagedVerifiedTests(_GitEnvironmentTestCase):
@@ -458,7 +496,7 @@ class StagedVerifiedTests(_GitEnvironmentTestCase):
 
 
 class StagedChangedPathTests(_GitEnvironmentTestCase):
-    """스테이징 경로 수집과 분류: 삭제 경로 포함, 첫 커밋 저장소, 비저장소 폴백을 검증"""
+    """스테이징 경로 수집과 분류: 삭제 경로 포함, 이름 변경 양쪽 경로, 첫 커밋 저장소, 비저장소 폴백을 검증"""
 
     def setUp(self) -> None:
         super().setUp()
@@ -468,6 +506,8 @@ class StagedChangedPathTests(_GitEnvironmentTestCase):
         _init_repo(self.root)
         _write(self.root, "module.py", "value = 1\n")
         _write(self.root, "docs/guide.md", "# guide\n")
+        _write(self.root, "pyproject.toml", "[project]\nname = 'sample'\n")
+        _write(self.root, "assets/sample.png", "binary\n")
         _git(self.root, "add", "-A")
         _git(self.root, "commit", "-q", "-m", "sources")
 
@@ -481,6 +521,21 @@ class StagedChangedPathTests(_GitEnvironmentTestCase):
         self.assertIn("module.py", paths)
         self.assertIn("docs/guide.md", paths)
         self.assertEqual(classify_staged_paths(paths), StagedPlan(run_py=True, run_sync=True))
+
+    def test_rename_keeps_both_paths_and_runs_sync_checks(self) -> None:
+        """`git mv`로 이름을 바꾸면 기존 경로도 남아 동기화 검사를 실행하는지 검증"""
+        _git(self.root, "mv", "pyproject.toml", "pyproject.backup")
+        paths = staged_changed_paths(self.root)
+        assert paths is not None
+        self.assertIn("pyproject.toml", paths)
+        self.assertIn("pyproject.backup", paths)
+        self.assertEqual(staged_plan_for_root(self.root), StagedPlan(run_py=True, run_sync=True))
+
+    def test_deleting_non_meta_file_runs_sync_checks(self) -> None:
+        """메타와 파이썬에 무관한 파일을 삭제하면 판단 근거가 없으므로 동기화 검사를 실행하는지 검증"""
+        pathlib.Path(self.root, "assets", "sample.png").unlink()
+        _git(self.root, "add", "-A")
+        self.assertEqual(staged_plan_for_root(self.root), StagedPlan(run_py=False, run_sync=True))
 
     def test_unborn_head_repo_lists_index_paths(self) -> None:
         """커밋이 아직 없는 저장소는 인덱스 전체를 첫 커밋 대상으로 보는지 검증"""
@@ -609,7 +664,9 @@ class PreCommitHookTests(_GitEnvironmentTestCase):
         """복사한 인터프리터는 site-packages가 없으므로 패키지 목록이 빈 환경 지문"""
         return environment_hash(sys.version, [])
 
-    def _run_hook(self, cwd: pathlib.Path) -> subprocess.CompletedProcess[str]:
+    def _run_hook(
+        self, cwd: pathlib.Path, extra_env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [self.sh, str(cwd / "scripts" / "hooks" / "pre-commit")],
             cwd=cwd,
@@ -619,6 +676,7 @@ class PreCommitHookTests(_GitEnvironmentTestCase):
                 "CHECK_TOOL_LOG": str(self.tool_log),
                 "CHECK_SYNC_MARKER": str(self.sync_marker),
                 "GIT_TRACE": str(self.git_trace),
+                **(extra_env or {}),
             },
             capture_output=True,
             text=True,
@@ -661,6 +719,7 @@ class PreCommitHookTests(_GitEnvironmentTestCase):
         self.assertIn("이미 검증됨", result.stdout)
         self.assertNotIn("Running Ruff", result.stdout)
         self.assertFalse((self.root / ".git" / "precommit-stage").exists())
+        self.assertFalse(any("checkout-index" in line for line in self._git_trace_lines()))
 
     def test_worktree_without_local_venv_uses_common_venv(self) -> None:
         """로컬 `.venv`가 없는 링크드 워크트리가 공용 저장소 `.venv`로 검증 캐시를 조회하는지 검증"""
@@ -677,6 +736,33 @@ class PreCommitHookTests(_GitEnvironmentTestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("이미 검증됨", result.stdout)
         self.assertNotIn(".venv를 찾지 못했습니다", result.stderr)
+
+    def test_worktree_cache_miss_with_inherited_index_file_runs_checks(self) -> None:
+        """`GIT_INDEX_FILE`를 물려받은 워크트리 훅이 그 인덱스로 캐시를 조회해 미적중이면 전체 검사를 실행하는지 검증
+
+        - 부분 커밋이 만든 임시 인덱스가 자식 프로세스로 넘어오면 해당 인덱스의 트리로만 캐시를 찾아야 함
+        """
+        with tempfile.TemporaryDirectory() as holder:
+            worktree = pathlib.Path(holder, "wt")
+            _git(str(self.root), "worktree", "add", "-q", "-b", "wt-index-branch", str(worktree))
+            _write(str(worktree), "note.txt", "hi")
+            subprocess.run(["git", "add", "note.txt"], cwd=worktree, env=_git_env(), check=True, capture_output=True)
+            tree = staged_tree_hash(str(worktree))
+            verified = verified_dir_for_root(str(self.root))
+            assert tree is not None and verified is not None
+            save_verified(verified, Fingerprint(tree=tree, env=self._stub_environment_hash()), 42, _NOW)
+            with tempfile.TemporaryDirectory() as index_holder:
+                index_path = os.path.join(index_holder, "index")
+                index_env = {**_git_env(), "GIT_INDEX_FILE": index_path}
+                subprocess.run(["git", "read-tree", "HEAD"], cwd=worktree, env=index_env, check=True, capture_output=True)
+                _write(str(worktree), "extra.py", "value = 1\n")
+                subprocess.run(["git", "add", "extra.py"], cwd=worktree, env=index_env, check=True, capture_output=True)
+                stage_dir = pathlib.Path(worktree, _git(str(worktree), "rev-parse", "--git-dir"), "precommit-stage")
+                result = self._run_hook(worktree, {"GIT_INDEX_FILE": index_path})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("이미 검증됨", result.stdout)
+        self.assertIn("Running Ruff", result.stdout)
+        self.assertFalse(stage_dir.exists())
 
     def test_cache_miss_exports_full_index_over_hygiene_files(self) -> None:
         """캐시 미스로 전체 인덱스를 내보낼 때 위생 선행 내보내기 파일과 겹쳐도 0으로 끝나는지 검증

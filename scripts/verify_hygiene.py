@@ -223,7 +223,7 @@ def _git_paths(args: list[str]) -> list[str]:
 def collect_target_paths(staged_only: bool) -> list[str]:
     """검사 대상 상대 경로(POSIX 형식) 목록을 수집"""
     if staged_only:
-        return _git_paths(["diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR"])
+        return _git_paths(["diff", "--cached", "--name-only", "-z", "--diff-filter=ACMRT"])
 
     tracked = _git_paths(["ls-files", "-z"])
     untracked = _git_paths(["ls-files", "-z", "--others", "--exclude-standard"])

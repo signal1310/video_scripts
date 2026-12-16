@@ -1,6 +1,7 @@
 """인코딩 이력 저장소와 실행 컨트롤러를 소유하고, 메뉴의 시작 요청과 이어서 인코딩, 완료 후 동작, 진행 창의 조작을 잇는 모듈
 
 - 생성자는 디스크에 접근하지 않음. 이력 DB 연결은 첫 쓰기 때 열림
+- 시작 준비(대상 선택, 브리핑 계획, 시작 항목 상태)는 EncodeStartPlanner에 맡기고, 헤더 배지 갱신만 여기서 함
 - 확인 창은 수락될 때만 배치를 시작하며, 시작 항목 상태는 같은 조건 함수로 다시 확인함
 - 실행 중 창 닫기는 확인 창으로 묻고, 종료를 고르면 배치가 끝난 뒤 닫기를 다시 요청함(화면 스레드를 막지 않음)
 - 창을 닫을 때 close로 실행 중 배치를 멈추고 이력과 분석 DB 연결을 닫음
@@ -29,16 +30,13 @@ from src.core.encode.encode_batch_book import (
     status_label,
 )
 from src.core.encode.encode_close import CloseAction, CloseChoice, close_action
-from src.core.encode.encode_impact import parse_stream_summary_layout, summarize_encode_impact
 from src.core.encode.encode_progress import LONG_RUN_NOTICE_SEC
-from src.core.encode.encode_start_state import StartState, evaluate_start_state
+from src.core.encode.encode_start_state import StartState
 from src.core.encode.encode_state import EncodeState
-from src.core.encode.encoder_trial import SHARED_ENCODER_TRIAL_CACHE, check_encoder
-from src.core.encode.ffmpeg_capability import FfmpegCapability, probe_ffmpeg_capability
-from src.core.encoder_specs import get_encode_codec_family, get_encode_codec_label
+from src.core.encoder_specs import get_encode_codec_label
 from src.core.models import SummaryReport, VideoEvaluation
 from src.core.settings.shortcuts import resolve_shortcuts
-from src.core.workspace_paths import parse_root_dirs, resolve_source_filepath, split_logical_filename
+from src.core.workspace_paths import parse_root_dirs, resolve_source_filepath
 from src.gui.constants import call_later
 from src.gui.controllers.batch_view_controller import BatchViewCoordinator, BatchViewHost
 from src.gui.controllers.encode_cleanup import LeftoverCleanup
@@ -46,6 +44,7 @@ from src.gui.controllers.encode_completion import CompletionFlow
 from src.gui.controllers.encode_controller import EncodeController
 from src.gui.controllers.encode_item_actions import EncodeItemActions, notify_text
 from src.gui.controllers.encode_result_feed import SHOWN_STATES, ResultFeed
+from src.gui.controllers.encode_start_planner import EncodeStartPlanner
 from src.gui.controllers.encode_worker import BatchFinished
 from src.gui.controllers.manual_target_reload import ManualTargetReloader
 from src.gui.controllers.session_controller import SessionCoordinator
@@ -55,7 +54,6 @@ from src.gui.encode.encode_confirm_dialogs import ask_close
 from src.gui.encode.encode_progress_card import LONG_PAUSE_CAUSE
 from src.gui.encode.encode_progress_window import BatchInfo, EncodeProgressWindow
 from src.gui.encode.encode_resume_dialogs import ResumeChoice, ask_resume
-from src.gui.encode.encode_summary_view import EncodeStartPlan
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
 from src.gui.preview.preview_controller import PreviewController
 from src.gui.widgets.header_bar import HeaderBar
@@ -68,15 +66,12 @@ from src.service.encode.encode_job import (
     EncodeSettings,
     job_from_json,
     resolve_workers,
-    settings_with_batch_dirname,
 )
-from src.service.encode.encode_previous_discard import find_previous_discards
 from src.service.encode.encode_resume import (
     count_resume,
     find_unrecorded_parts,
     prepare_resume,
 )
-from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
 
 logger = logging.getLogger(__name__)
 
@@ -130,9 +125,6 @@ class EncodeCoordinator:
         manual_reload: ManualTargetReloader | None = None,
     ) -> None:
         self._parent: QWidget = parent
-        self._session: SessionCoordinator = session
-        self._get_report: Callable[[], SummaryReport | None] | None = None
-        self._is_analysis_busy: Callable[[], bool] = is_analysis_busy
         self._preview: PreviewController = preview
         self._on_ready_to_close: Callable[[], object] = on_ready_to_close
         self._completion: CompletionFlow = (
@@ -140,18 +132,20 @@ class EncodeCoordinator:
         )
         self._close_pending: bool = False
         self._store: AnalysisStore = open_default_store()
-        self._history: EncodeHistory = EncodeHistory(self._store.db_path)
-        self._controller: EncodeController = EncodeController(self._history, store=self._store, parent=parent)
+        history = EncodeHistory(self._store.db_path)
+        self._planner: EncodeStartPlanner = EncodeStartPlanner(
+            session, is_analysis_busy, history, self._store.db_path
+        )
+        self._controller: EncodeController = EncodeController(history, store=self._store, parent=parent)
         self._controller.batch_finished.connect(self._on_batch_finished)
         self._controller.event_received.connect(self._on_event)
         self._controller.pause_changed.connect(self._on_pause_changed)
         self._controller.item_pause_changed.connect(self._on_item_pause_changed)
         self._controller.replace_retry_finished.connect(self._on_replace_retry_finished)
-        self._cleanup: LeftoverCleanup = LeftoverCleanup(parent, self._history)
+        self._cleanup: LeftoverCleanup = LeftoverCleanup(parent, history)
         self._book: EncodeBatchBook = EncodeBatchBook()
-        self._capability_cache: tuple[str, FfmpegCapability] | None = None
         self._progress_window: EncodeProgressWindow | None = None
-        self._results: ResultFeed = ResultFeed(self._history, self._ensure_progress_window)
+        self._results: ResultFeed = ResultFeed(history, self._ensure_progress_window)
         # - 완료 이벤트마다 두 지정 맵을 다시 읽되, 읽기는 워커 스레드가 맡고 적용 뒤에 화면을 갱신
         self._manual_reload: ManualTargetReloader = (
             manual_reload
@@ -161,7 +155,7 @@ class EncodeCoordinator:
         self._compare_files: CompareOpener | None = compare_files
         self._items: EncodeItemActions = EncodeItemActions(
             self._controller,
-            self._history,
+            history,
             self._cleanup,
             preview,
             self._ensure_progress_window,
@@ -184,7 +178,7 @@ class EncodeCoordinator:
         self._main_table_view: BatchViewCoordinator | None = None
         # - 진행 창도 표, 미리 보기와 같은 전후 비교 전환 단축키를 읽도록 최신 설정을 넘김
         self._get_shortcuts: Callable[[], Mapping[str, str]] = lambda: resolve_shortcuts(
-            self._session.state.ui.shortcuts
+            session.state.ui.shortcuts
         )
 
     @property
@@ -237,7 +231,7 @@ class EncodeCoordinator:
         header_bar: HeaderBar | None = None,
     ) -> None:
         """인코딩 메뉴 콜백을 연결하고, 판정 결과 조회와 시작 항목 상태가 바뀔 때 부를 함수를 등록"""
-        self._get_report = get_report
+        self._planner.set_report_source(get_report)
         self._open_settings = open_settings
         callbacks.on_start_encode = self.start_from_menu
         callbacks.on_open_encode_settings = open_settings
@@ -251,49 +245,21 @@ class EncodeCoordinator:
 
     def previous_discard_paths(self, evaluations: Sequence[VideoEvaluation], root_dir: str) -> frozenset[str]:
         """이전 결과 폐기 기록과 원본이 같아 인코딩 대상에서 뺄 경로. 기록 DB 파일이 없으면 기록이 없는 것으로 봄"""
-        if not os.path.exists(self._store.db_path):
-            return frozenset()
-        encoder = EncodeSettings.from_config(self._session.state.to_classifier_config()).encoder
-        return find_previous_discards(evaluations, root_dir, self._history.discarded_facts(), encoder)
-
-    def _targets(self, report: SummaryReport) -> list[VideoEvaluation]:
-        """인코딩 대상 판정. 이전 결과 폐기 기록과 원본이 같은 영상은 뺌"""
-        candidates = [ev for ev in report.evaluations if ev.is_encode_target]
-        excluded = self.previous_discard_paths(candidates, report.root_dir)
-        return [ev for ev in candidates if resolve_source_filepath(report.root_dir, ev.video.filename) not in excluded]
-
-    def _output_dirname(self) -> str:
-        return EncodeSettings.from_config(self._session.state.to_classifier_config()).output_dirname
+        return self._planner.previous_discard_paths(evaluations, root_dir)
 
     def scale_algorithm_for(self, filename: str) -> str:
         """영상 한 개의 축소 보간 방식. 영상별 지정이 없으면 전역 설정을 씀(배치와 같은 기준)"""
-        classifier = self._session.classifier
-        if classifier is None:
-            return self._session.state.to_classifier_config().encode.scale_algorithm
-        return classifier.effective_scale_algorithm(filename)
+        return self._planner.scale_algorithm_for(filename)
 
     def start_state(self) -> StartState:
-        """현재 조건으로 시작 항목 상태를 계산. FFmpeg 확인은 경로별로 한 번만 하고, 인코더는 시험 캐시를 씀"""
-        config = self._session.state.to_classifier_config()
-        capability = self._capability(config.execution.ffmpeg_path)
-        report = self._current_report()
-        targets = self._targets(report) if report is not None else []
+        """현재 조건으로 시작 항목 상태를 계산하고, 그 계산에 쓴 대상 수를 헤더 배지에 넘김
+
+        - 대상 수는 같은 계산에서 이미 세므로 상태를 다시 계산할 때 배지도 함께 맞춤
+        """
+        state, target_count = self._planner.check(self.is_running, self._book.has_batch)
         if self._header_bar is not None:
-            # - 대상 수는 이 계산에서 이미 쓰므로, 상태를 다시 계산할 때 배지도 함께 맞춤
-            self._header_bar.set_encode_target_count(len(targets))
-        encoder = (
-            check_encoder(capability, config.encode.encode_codec, SHARED_ENCODER_TRIAL_CACHE)
-            if capability.usable
-            else None
-        )
-        return evaluate_start_state(
-            analysis_busy=self._is_analysis_busy(),
-            encode_running=self.is_running,
-            has_targets=bool(targets),
-            capability=capability,
-            encoder=encoder,
-            has_batch=self._book.has_batch,
-        )
+            self._header_bar.set_encode_target_count(target_count)
+        return state
 
     def start_from_menu(self) -> None:
         """인코딩 시작 항목 동작: 인코딩 창을 열고, 시작 전이면 요약 탭 브리핑을 채움
@@ -304,8 +270,8 @@ class EncodeCoordinator:
         if self.is_running:
             self.open_progress_window()
             return
-        report = self._current_report()
-        plan = self._build_plan(report) if self.start_state().enabled and report is not None else None
+        report = self._planner.current_report()
+        plan = self._planner.build_plan(report) if self.start_state().enabled and report is not None else None
         if plan is not None:
             window = self._ensure_progress_window()
             window.set_plan(plan)
@@ -314,69 +280,31 @@ class EncodeCoordinator:
             return
         if self._book.has_batch:
             window = self._ensure_progress_window()
-            window.set_start_available(self._has_new_targets())
+            window.set_start_available(self._planner.has_new_targets())
             self.open_progress_window()
-
-    def _build_plan(
-        self, report: SummaryReport, targets: Sequence[VideoEvaluation] | None = None
-    ) -> EncodeStartPlan | None:
-        """현재 판정 결과와 설정으로 시작 전 브리핑 값을 만듦. 대상이 없으면 None
-
-        - targets를 주면 그 목록만 브리핑에 넣음(창에서 제외한 영상을 뺀 목록)
-        """
-        selected = list(self._targets(report)) if targets is None else list(targets)
-        if not selected:
-            return None
-        config = self._session.state.to_classifier_config()
-        # - 브리핑과 시작이 같은 배치 하위 폴더 이름을 쓰도록 여기서 한 번 정해 계획에 담음
-        settings = settings_with_batch_dirname(
-            EncodeSettings.from_config(config),
-            batch_subdir=config.execution.batch_subdir,
-            baseline_cq=config.encode.baseline_cq,
-            root_dirs=(
-                split_logical_filename(report.root_dir, ev.video.filename)[0] for ev in selected
-            ),
-            exists=os.path.exists,
-        )
-        vr_filenames = self._vr_filenames(selected, report.root_dir)
-        summary = summarize_encode_impact(
-            selected,
-            settings.container_policy,
-            get_encode_codec_family(settings.encoder),
-            vr_filenames,
-        )
-        return EncodeStartPlan(
-            evaluations=tuple(selected),
-            paths=tuple(resolve_source_filepath(report.root_dir, ev.video.filename) for ev in selected),
-            summary=summary,
-            settings=settings,
-            root_dir=report.root_dir,
-            target_codec_label=get_encode_codec_label(settings.encoder),
-            baseline_quality=config.encode.baseline_cq,
-        )
 
     def _start_from_window(self, excluded: frozenset[str]) -> None:
         """창의 시작 버튼에서 배치를 시작. 시작 시점의 설정과 포함 대상으로 원본 교체를 다시 확인"""
         if self.is_running:
             return
         state = self.start_state()
-        report = self._current_report()
+        report = self._planner.current_report()
         if not state.enabled or report is None:
             # - 창의 시작 버튼은 대상 유무만 보므로, 분석 등으로 막힌 사유를 그대로 알려 조용히 끝나지 않게 함
             if state.reason:
                 notify_text(self._ensure_progress_window(), state.reason)
             return
-        config = self._session.state.to_classifier_config()
+        config = self._planner.session.state.to_classifier_config()
         targets = [
             ev
-            for ev in self._targets(report)
+            for ev in self._planner.targets(report)
             if resolve_source_filepath(report.root_dir, ev.video.filename) not in excluded
         ]
         window = self._ensure_progress_window()
         if not targets:
             window.set_start_available(False)
             return
-        plan = self._build_plan(report, targets=targets)
+        plan = self._planner.build_plan(report, targets)
         if plan is None:
             window.set_start_available(False)
             return
@@ -418,21 +346,6 @@ class EncodeCoordinator:
         self._notify_changed()
         self._notify_book_changed()
 
-    def _vr_filenames(self, targets: Sequence[VideoEvaluation], root_dir: str) -> frozenset[str]:
-        """VR 부가 정보가 있거나 수동 보호한 영상 파일명 집합(MP4 출력 시 입체 정보 소실 안내용)"""
-        store = FrameAnalysisStore(self._store.db_path)
-        try:
-            paths = [resolve_source_filepath(root_dir, ev.video.filename) for ev in targets]
-            overrides = store.load_vr_overrides(paths)
-        finally:
-            store.close()
-        names: set[str] = set()
-        for ev, path in zip(targets, paths, strict=True):
-            layout = parse_stream_summary_layout(ev.video.stream_summary)
-            if (layout is not None and layout.is_vr) or path in overrides:
-                names.add(ev.video.filename)
-        return frozenset(names)
-
     def check_resume(self, root_dir: str) -> None:
         """앱 시작과 작업 폴더 변경 때 같은 폴더의 미완료 배치 중 가장 최근 것을 찾아 이어서 인코딩을 묻는다
 
@@ -441,10 +354,12 @@ class EncodeCoordinator:
         """
         if self.is_running or root_dir in self._asked_roots:
             return
-        if self._is_analysis_busy():
+        if self._planner.analysis_busy:
             call_later(self._parent, RESUME_RETRY_MS, lambda: self._resume_if_current(root_dir))
             return
-        candidates = [b for b in self._history.list_open_batches() if batch_in_roots(b.root_dir, root_dir)]
+        candidates = [
+            b for b in self._planner.history.list_open_batches() if batch_in_roots(b.root_dir, root_dir)
+        ]
         batch = candidates[-1] if candidates else None
         if batch is None:
             return
@@ -457,21 +372,25 @@ class EncodeCoordinator:
 
     def _resume_if_current(self, root_dir: str) -> None:
         """지연 확인 시점에 아직 같은 작업 폴더면 다시 확인. 다른 폴더로 바뀌었으면 그 폴더가 직접 확인함"""
-        if root_keys(self._session.load.current_root_dir("")) != root_keys(root_dir):
+        if root_keys(self._planner.session.load.current_root_dir("")) != root_keys(root_dir):
             return
         self.check_resume(root_dir)
 
     def _ask_batch(self, batch: BatchRow, root_dir: str) -> ResumeChoice:
         """이어서 인코딩 확인. 정리를 고르면 정리 창을 연 뒤 기록 밖 목록을 새로 읽어 다시 묻는다"""
         while True:
-            unrecorded = find_unrecorded_parts(parse_root_dirs(batch.root_dir), self._history.recorded_part_paths())
+            unrecorded = find_unrecorded_parts(
+                parse_root_dirs(batch.root_dir), self._planner.history.recorded_part_paths()
+            )
             settings = EncodeSettings.from_json(batch.settings_json)
             choice = ask_resume(
-                self._parent, count_resume(self._history, batch.batch_id, settings.args_revision), unrecorded
+                self._parent,
+                count_resume(self._planner.history, batch.batch_id, settings.args_revision),
+                unrecorded,
             )
             if choice is not ResumeChoice.CLEANUP:
                 return choice
-            self._cleanup.open(root_dir, self._output_dirname())
+            self._cleanup.open(root_dir, self._planner.output_dirname())
 
     def has_encode_batch(self) -> bool:
         """배치를 한 번이라도 시작했으면 참"""
@@ -503,7 +422,7 @@ class EncodeCoordinator:
             if host is None:
                 raise RuntimeError("메인 표 임시 보기 위젯이 연결되지 않았습니다.")
             self._main_table_view = BatchViewCoordinator(
-                self._parent, host, self._session, self._refresh_view_counts
+                self._parent, host, self._planner.session, self._refresh_view_counts
             )
         return self._main_table_view
 
@@ -585,13 +504,16 @@ class EncodeCoordinator:
 
     def _jobs_of(self, batch_id: int) -> dict[str, EncodeJob]:
         """배치 행의 계획 입력을 경로별로 읽음(원본 길이와 최대 비트레이트는 진행 창이 씀)"""
-        return {row.source_path: job_from_json(row.plan_json) for row in self._history.list_items(batch_id)}
+        return {
+            row.source_path: job_from_json(row.plan_json)
+            for row in self._planner.history.list_items(batch_id)
+        }
 
     def _resume_batch(self, batch: BatchRow) -> None:
         """기록된 배치를 준비하고 이어서 실행. 진행 창에는 기록된 상태와 결과를 그대로 보여 줌"""
         settings = EncodeSettings.from_json(batch.settings_json)
-        prepare_resume(self._history, batch.batch_id, settings.args_revision)
-        rows = self._history.list_items(batch.batch_id)
+        prepare_resume(self._planner.history, batch.batch_id, settings.args_revision)
+        rows = self._planner.history.list_items(batch.batch_id)
         self._batch_id = batch.batch_id
         self._batch_settings = settings
         self._book.start(row.source_path for row in rows)
@@ -628,26 +550,8 @@ class EncodeCoordinator:
             self._progress_window.hide()
         self._manual_reload.close()
         self._controller.shutdown()
-        self._history.close()
+        self._planner.history.close()
         self._store.close()
-
-    def _capability(self, path: str) -> FfmpegCapability:
-        """FFmpeg 능력은 실행 파일 경로별로 한 번만 확인하고 같은 경로면 다시 실행하지 않음"""
-        cached = self._capability_cache
-        if cached is not None and cached[0] == path:
-            return cached[1]
-        capability = probe_ffmpeg_capability(path)
-        self._capability_cache = (path, capability)
-        return capability
-
-    def _current_report(self) -> SummaryReport | None:
-        """메뉴 연결 전에는 판정 결과가 없는 것으로 봄"""
-        return self._get_report() if self._get_report is not None else None
-
-    def _has_new_targets(self) -> bool:
-        """지금 판정 결과에 새 인코딩 대상이 있는지"""
-        report = self._current_report()
-        return report is not None and bool(self._targets(report))
 
     def _on_batch_finished(self, finished: object) -> None:
         self._book.set_paused(False)
@@ -656,7 +560,7 @@ class EncodeCoordinator:
         self._notify_changed()
         self._notify_book_changed()
         if self._progress_window is not None:
-            self._progress_window.set_start_available(self._has_new_targets())
+            self._progress_window.set_start_available(self._planner.has_new_targets())
         if self._close_pending:
             self._close_pending = False
             if self._progress_window is not None:
@@ -700,7 +604,7 @@ class EncodeCoordinator:
 
     def _refresh_batch_rows(self, batch_id: int) -> None:
         """기록 DB를 다시 읽어 상태 저장소, 결과 목록, 요약을 맞춤. 이벤트 없이 바뀐 교체 대기 결과에 씀"""
-        for row in self._history.list_items(batch_id):
+        for row in self._planner.history.list_items(batch_id):
             self._book.apply(row.source_path, row.state, row.reason)
             if row.state in SHOWN_STATES:
                 self._results.record(batch_id, row.source_path)

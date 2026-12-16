@@ -31,7 +31,7 @@ MODIFIER_KEYS: tuple[Qt.Key, ...] = (Qt.Key.Key_Control, Qt.Key.Key_Shift, Qt.Ke
 _send_key_release: Callable[..., None] = QTest.keyRelease
 _qt_wait: Callable[[int], None] = cast("Callable[[int], None]", QTest.qWait)
 # - 창을 만들 때마다 FFmpeg를 하위 프로세스로 세 번 실행하는 비용을 프로세스 안에서 경로별 한 번으로 줄임
-_PROBE_TARGET: str = "src.gui.controllers.encode_coordinator.probe_ffmpeg_capability"
+_PROBE_TARGET: str = "src.gui.controllers.encode_start_planner.probe_ffmpeg_capability"
 # - 테스트가 창을 띄울 때마다 배경 스레드를 띄우고 결과를 기다리지 않도록 같은 흐름에서 확인을 끝냄
 _SETTINGS_PROBE_SPAWN_TARGET: str = "src.gui.settings.execution_sections.start_probe_thread"
 _cached_probe = functools.lru_cache(maxsize=None)(probe_ffmpeg_capability)

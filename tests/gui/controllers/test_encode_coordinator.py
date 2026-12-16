@@ -48,6 +48,7 @@ from src.core.smart_action import SmartAction
 from src.core.workspace_paths import resolve_source_filepath
 from src.gui.controllers import encode_coordinator as coordinator_module
 from src.gui.controllers import encode_item_actions as item_actions_module
+from src.gui.controllers import encode_start_planner as planner_module
 from src.gui.controllers.encode_completion import CompletionFlow
 from src.gui.controllers.encode_controller import ControllableRunner, EncodeController
 from src.gui.controllers.encode_coordinator import CompareOpener, EncodeCoordinator
@@ -207,8 +208,8 @@ class EncodeCoordinatorTests(GuiTestCase):
         self._patch("src.gui.controllers.encode_coordinator.open_default_store", make_store)
         self._patch("src.gui.controllers.encode_coordinator.EncodeHistory", make_history)
         self._patch("src.gui.controllers.encode_coordinator.EncodeController", self._make_controller)
-        self._patch("src.gui.controllers.encode_coordinator.SHARED_ENCODER_TRIAL_CACHE", self.trial)
-        self._patch("src.gui.controllers.encode_coordinator.probe_ffmpeg_capability", self._probe)
+        self._patch("src.gui.controllers.encode_start_planner.SHARED_ENCODER_TRIAL_CACHE", self.trial)
+        self._patch("src.gui.controllers.encode_start_planner.probe_ffmpeg_capability", self._probe)
         self.ready_to_close: int = 0
         self.reloader = _RecordingReloader()
         created_actions: list[item_actions_module.EncodeItemActions] = []
@@ -426,7 +427,7 @@ class EncodeCoordinatorTests(GuiTestCase):
     def test_pending_trial_reports_checking_and_asks_for_recheck(self) -> None:
         """인코더 시험이 끝나지 않으면 확인하는 중 문구이고 다시 확인이 필요하다고 알리는지 검증"""
         pending = EncoderTrialCache(runner=lambda _command, _timeout: 0, spawn=lambda _task: None)
-        with mock.patch.object(coordinator_module, "SHARED_ENCODER_TRIAL_CACHE", pending):
+        with mock.patch.object(planner_module, "SHARED_ENCODER_TRIAL_CACHE", pending):
             state = self.coordinator.start_state()
         self.assertEqual(state.reason, ENCODER_CHECKING_TEXT)
         self.assertTrue(state.pending)

@@ -43,6 +43,16 @@ def _layout(order: int, width: int, *, hidden: bool = False) -> ColumnLayout:
     return ColumnLayout(order=order, width=width, hidden=hidden)
 
 
+def _restore_theme(mode: str) -> None:
+    """테스트가 테마를 바꿨을 때만 원래 모드로 되돌림
+
+    - 같은 모드 재적용도 테마 신호를 내보내 살아 있는 창을 모두 다시 칠하므로 생략함
+    """
+    manager = ThemeManager()
+    if manager.mode != mode:
+        manager.set_mode(mode)
+
+
 class TestDescribeColumnChange(unittest.TestCase):
     """열 상태 전후 비교가 변경 종류에 맞는 되돌리기 라벨을 고르는지 검증"""
 
@@ -81,7 +91,7 @@ class _WindowTestCase(GuiTestCase):
         reset_sandbox_files()
         self.addCleanup(reset_sandbox_files)
         original_theme = ThemeManager().mode
-        self.addCleanup(ThemeManager().set_mode, original_theme)
+        self.addCleanup(_restore_theme, original_theme)
 
     def _build_window(self) -> MainWindow:
         work = tempfile.TemporaryDirectory()

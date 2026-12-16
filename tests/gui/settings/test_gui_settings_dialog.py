@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from collections.abc import Callable
 from dataclasses import fields
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 from unittest.mock import patch
 
 from PyQt6.QtCore import QEvent, QObject, Qt
@@ -74,7 +74,7 @@ from src.gui.settings.settings_nav import WIDTH_EXPANDED
 from src.gui.settings.tuner_slider_row import TunerSliderRow
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.theme import ThemeManager
-from tests._gui_helpers import wait_until
+from tests._gui_helpers import isolate_app_state, wait_until
 from tests._gui_settings_base import GuiSettingsTestCase, count_pixels_by_lightness
 
 _APP = QApplication.instance() or QApplication([])
@@ -228,12 +228,57 @@ def _change_row(dialog: SettingsDialog, key: str) -> tuple[object, object]:
     return before, after
 
 
+class _ClassCleanupTarget:
+    """테스트 인스턴스 정리를 클래스 정리로 넘기는 대역
+
+    - `isolate_app_state`가 인스턴스의 `addCleanup`으로 패치를 되돌리므로, 클래스 수명 동안 유지할 패치를 여기에 등록함
+    """
+
+    def __init__(self, case: type[unittest.TestCase]) -> None:
+        self._case = case
+
+    def addCleanup(self, function: Callable[..., None], /, *args: Any, **kwargs: Any) -> None:
+        """정리 함수를 클래스 정리 목록에 등록"""
+        self._case.addClassCleanup(function, *args, **kwargs)
+
+
 class TestGUISettingsDialog(GuiSettingsTestCase):
     """설정 대화상자의 배치, 바인딩, 검색, 저장과 초기화 검증"""
 
+    _shared_dialog: ClassVar[SettingsDialog | None] = None
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        """위젯만 읽는 테스트가 함께 쓰는 설정 창을 클래스당 한 번 만듦
+
+        - 창을 바꾸지 않는 테스트만 이 창을 쓰고, 값을 바꾸는 테스트는 테스트마다 새 창을 만듦
+        - 행 71개를 다시 만드는 비용(약 0.5초)을 5개 테스트에서 한 번으로 줄임
+        - 테마 구독을 끊어 다른 테스트의 테마 전환이 이 창을 다시 칠하지 않게 함(이 창의 스타일은 단언하지 않음)
+        """
+        super().setUpClass()
+        work = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(work.cleanup)
+        isolate_app_state(cast("unittest.TestCase", _ClassCleanupTarget(cls)), work.name)
+        # - `_isolated_dialog`와 같은 격리 조건(키프레임 오버헤드 0.08, 3000kbps)으로 만듦
+        config = ClassifierConfig(
+            thresholds=ThresholdsConfig(keyframe_1s_increase_rate=0.08),
+            bitrate_model=BitrateModelConfig(base_target_kbps=3000),
+        )
+        dialog = SettingsDialog(current_config=config, current_root_dir=work.name)
+        cls.addClassCleanup(dialog.close)
+        ThemeManager().theme_changed.disconnect(dialog.apply_theme)
+        cls._shared_dialog = dialog
+
+    @classmethod
+    def _read_only_dialog(cls) -> SettingsDialog:
+        """클래스에서 한 번 만든 읽기 전용 설정 창"""
+        dialog = cls._shared_dialog
+        assert dialog is not None
+        return dialog
+
     def test_rows_cover_every_setting_by_category(self) -> None:
         """범주별 행이 71개 행(코어 69 설정에서 병합한 기준 높이 1개를 빼고 화면 전용 3행: 테마, 작업 폴더, 예상 출력 비트레이트)을 빠짐없이 덮는지 검증"""
-        dialog, _root, _path = self._isolated_dialog()
+        dialog = self._read_only_dialog()
 
         expected = {
             SettingsDialog.TAB_GENERAL: _general_keys(),
@@ -623,7 +668,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
 
     def test_general_page_keeps_the_reset_header_row(self) -> None:
         """복원 버튼이 있는 페이지는 상단 버튼 줄과 스크롤 본문 두 항목을 가지는지 검증"""
-        dialog, _root, _path = self._isolated_dialog()
+        dialog = self._read_only_dialog()
 
         page = dialog.tab_widget.widget(SettingsDialog.TAB_GENERAL)
         assert page is not None
@@ -740,7 +785,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
 
     def test_help_buttons_emit_help_anchor(self) -> None:
         """상단 사용 가이드, 카드 물음표, 고급 설정 내부 기준값 버튼이 같은 도움말 신호를 보내는지 검증"""
-        dialog, _root, _path = self._isolated_dialog()
+        dialog = self._read_only_dialog()
         anchors: list[tuple[object, str]] = []
         dialog.help_requested.connect(lambda cfg, anchor: anchors.append((cfg, anchor)))
 
@@ -811,7 +856,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
 
     def test_combo_default_labels_match_config_field_defaults(self) -> None:
         """(기본) 표시가 붙은 선택 항목이 그 설정 필드의 실제 기본값인지 검증"""
-        dialog, _root, _path = self._isolated_dialog()
+        dialog = self._read_only_dialog()
         checked = 0
         for key, row in _rows_by_key(dialog).items():
             widget = row.value_widget
@@ -1260,7 +1305,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
 
     def test_dialog_buttons_do_not_take_enter_as_default(self) -> None:
         """입력칸에서 Enter를 눌러도 전체 초기화 등 버튼이 기본 버튼으로 눌리지 않도록 자동 기본 설정이 꺼져 있음"""
-        dialog, _root, _path = self._isolated_dialog()
+        dialog = self._read_only_dialog()
         buttons = dialog.findChildren(QPushButton)
         self.assertTrue(buttons)
         for button in buttons:

@@ -1,4 +1,4 @@
-"""검사 실행기의 샤드 배분, 종료 코드 표기, 제한 시간 구분, 실패 로그를 검증"""
+"""검사 실행기의 샤드 배분, 종료 코드 표기, 제한 시간 구분, 실패 로그, 선행 게이트와 Fail-Fast를 검증"""
 
 import contextlib
 import io
@@ -7,63 +7,67 @@ import os
 import pathlib
 import sys
 import tempfile
+import time
 import unittest
 from collections.abc import Sequence
 from datetime import datetime
 from unittest.mock import patch
 
 from scripts.check_runner import (
-    COVERAGE_ENV,
-    FAILURE_LOG_RE,
-    LOG_DIR_NAME,
-    LOG_FILE_NAME,
-    LOG_KEEP_COUNT,
+    FAIL_FAST_CANCELLED_NOTICE,
     OPEN_BACKLOG_REMINDER_THRESHOLD,
     PYRIGHT_THREADS,
     REAL_FFMPEG_ENV,
-    RETRY_LABEL,
-    RETRY_WARNING_HEADER,
-    RETRY_WARNING_HEADER_MODULES,
     RUFF_FIX_LABEL,
-    SHARD_WRAPPER,
-    TIMINGS_FILE_NAME,
-    CommandResult,
-    CommandSpec,
     Fingerprint,
     apply_ruff_fixes,
     build_env,
     build_specs,
-    can_record_retried,
     confirm_flaky_tests,
     coverage_progress_line,
+    flaky_backlog_reminder,
+    main,
+    open_backlog_count,
+    record_flaky_failures,
+    run_all,
+    run_command,
+    run_retry,
+)
+from scripts.check_shards import (
+    COVERAGE_ENV,
+    FAILURE_LOG_RE,
+    LOG_FILE_NAME,
+    LOG_KEEP_COUNT,
+    RETRY_LABEL,
+    RETRY_WARNING_HEADER,
+    RETRY_WARNING_HEADER_MODULES,
+    SHARD_WRAPPER,
+    TIMINGS_FILE_NAME,
+    CommandResult,
+    CommandSpec,
+    can_record_retried,
     default_shard_count,
     describe_failure,
     discover_test_modules,
     failure_log_name,
     failure_log_time,
-    flaky_backlog_reminder,
     format_exit_code,
     format_failure,
     list_failure_logs,
     load_timings,
-    main,
     module_name,
-    open_backlog_count,
     parse_timings,
     plan_shards,
     prune_failure_logs,
-    record_flaky_failures,
     render_log,
     resolve_log_path,
     retry_targets,
-    run_all,
-    run_command,
-    run_retry,
     save_run_logs,
     save_timings,
     shard_command,
     write_log,
 )
+from scripts.check_verified import LOG_DIR_NAME
 from scripts.flaky_ledger import KIND_CONFIRMED, KIND_FAIL, LEDGER_FILE_NAME, read_events
 
 from tests._repo_root import REPO_ROOT as _REPO_ROOT
@@ -881,6 +885,141 @@ class BacklogReminderTests(unittest.TestCase):
             code = main(["root"])
         self.assertEqual(code, 0)
         self.assertIn(f"열린 확정 {OPEN_BACKLOG_REMINDER_THRESHOLD}개", out.getvalue())
+
+
+_SLEEP_TEN_SEC = "import time; time.sleep(10)"
+_FAIL_FAST_FAILING_MODULE = (
+    "print('FAIL: test_x (tests.test_fast.A)')\n"
+    "print('Ran 1 test')\n"
+    "print('FAILED (failures=1)')\n"
+    "raise SystemExit(1)\n"
+)
+
+
+class PreGateTests(unittest.TestCase):
+    """Ruff 린트와 위생 검사 선행 게이트가 실패하면 BasedPyright와 테스트 샤드를 시작하지 않는지 검증"""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.log_dir = pathlib.Path(tmp.name)
+        self.last = self.log_dir / LOG_FILE_NAME
+        self.step_specs = [
+            CommandSpec("[1/5] ruff", ["ruff"]),
+            CommandSpec("[2/5] pyright", ["pyright"]),
+            CommandSpec("[3/5] hygiene", ["hygiene"]),
+        ]
+        self.shard_specs = [
+            CommandSpec("shard 1/2", ["s1"], 30, ("tests.test_a",)),
+            CommandSpec("shard 2/2", ["s2"], 30, ("tests.test_b",)),
+        ]
+
+    def _run(self, failing_label: str) -> tuple[int, list[str], str]:
+        """게이트 단계 하나만 실패하는 실행을 흉내 냄. (종료 코드, 실제 실행한 라벨, 출력)"""
+        ran: list[str] = []
+
+        def fake_run(spec: CommandSpec, cwd: str, env: dict[str, str]) -> CommandResult:
+            ran.append(spec.label)
+            returncode = 1 if spec.label == failing_label else 0
+            output = "FAIL: test_x (tests.test_a.A)\nRan 1 test\nFAILED (failures=1)\n" if returncode else ""
+            return CommandResult(spec, returncode, output, 0.1, False)
+
+        fix = CommandResult(CommandSpec(RUFF_FIX_LABEL, ["ruff"]), 0, "", 0.0, False)
+        out = io.StringIO()
+        with (
+            patch("scripts.check_runner.apply_ruff_fixes", return_value=([], fix)),
+            patch("scripts.check_runner.build_specs", return_value=(self.step_specs, self.shard_specs)),
+            patch("scripts.check_runner.run_command", fake_run),
+            patch("scripts.check_runner.resolve_log_path", return_value=self.last),
+            contextlib.redirect_stdout(out),
+        ):
+            code = main([str(self.log_dir)])
+        return code, ran, out.getvalue()
+
+    def test_ruff_gate_failure_skips_pyright_and_every_shard(self) -> None:
+        """[1/5] Ruff가 실패하면 [2/5]와 모든 샤드를 시작하지 않고 실패 로그만 남기는지 검증"""
+        code, ran, out = self._run("[1/5] ruff")
+        self.assertEqual(code, 1)
+        self.assertEqual(sorted(ran), ["[1/5] ruff", "[3/5] hygiene"])
+        self.assertIn("FAILED: [1/5] ruff", out)
+        self.assertTrue(list_failure_logs(self.log_dir))
+        self.assertFalse((self.log_dir / "verified").exists())
+
+    def test_hygiene_gate_failure_skips_pyright_and_every_shard(self) -> None:
+        """[3/5] 위생 검사가 실패해도 [2/5]와 모든 샤드를 시작하지 않는지 검증"""
+        code, ran, out = self._run("[3/5] hygiene")
+        self.assertEqual(code, 1)
+        self.assertEqual(sorted(ran), ["[1/5] ruff", "[3/5] hygiene"])
+        self.assertIn("FAILED: [3/5] hygiene", out)
+        self.assertTrue(list_failure_logs(self.log_dir))
+        self.assertFalse((self.log_dir / "verified").exists())
+
+
+class FailFastTests(unittest.TestCase):
+    """`--fail-fast`가 첫 실패에서 형제 프로세스를 취소하고 남은 작업을 시작하지 않는지 검증"""
+
+    def test_slow_sibling_is_cancelled_instead_of_failed(self) -> None:
+        """느린 형제 프로세스가 취소 표시로 끝나고, 느린 프로세스의 수면 시간을 기다리지 않는지 검증"""
+        specs = [
+            CommandSpec("shard 1/2", [sys.executable, "-c", _SLEEP_TEN_SEC], 60, ("tests.test_slow",)),
+            CommandSpec("shard 2/2", [sys.executable, "-c", "raise SystemExit(1)"], 60, ("tests.test_fast",)),
+        ]
+        started = time.monotonic()
+        results = run_all(".", specs, [], dict(os.environ), fail_fast=True)
+        elapsed = time.monotonic() - started
+        by_label = {res.spec.label: res for res in results}
+        self.assertTrue(by_label["shard 2/2"].failed)
+        self.assertTrue(by_label["shard 1/2"].cancelled)
+        self.assertFalse(by_label["shard 1/2"].failed)
+        self.assertLess(elapsed, 8.0)
+
+    def test_fail_fast_run_stops_early_without_cancelled_failures_or_record(self) -> None:
+        """실패한 샤드 뒤 느린 샤드를 취소하고, 취소된 샤드는 장부와 검증 기록에 남기지 않는지 검증"""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        log_dir = pathlib.Path(tmp.name)
+        last = log_dir / LOG_FILE_NAME
+        shard_specs = [
+            CommandSpec("shard 1/2", [sys.executable, "-c", _SLEEP_TEN_SEC], 60, ("tests.test_slow",)),
+            CommandSpec("shard 2/2", [sys.executable, "-c", _FAIL_FAST_FAILING_MODULE], 60, ("tests.test_fast",)),
+        ]
+        fix = CommandResult(CommandSpec(RUFF_FIX_LABEL, ["ruff"]), 0, "", 0.0, False)
+        out = io.StringIO()
+        started = time.monotonic()
+        with (
+            patch("scripts.check_runner.apply_ruff_fixes", return_value=([], fix)),
+            patch("scripts.check_runner.build_specs", return_value=([], shard_specs)),
+            patch("scripts.check_runner.resolve_log_path", return_value=last),
+            patch(
+                "scripts.check_runner.current_fingerprint",
+                return_value=Fingerprint(tree="T" * 40, env="E" * 40),
+            ),
+            contextlib.redirect_stdout(out),
+        ):
+            code = main([tmp.name, "--fail-fast"])
+        elapsed = time.monotonic() - started
+        printed = out.getvalue()
+        self.assertEqual(code, 1)
+        self.assertLess(elapsed, 8.0)
+        self.assertIn("FAILED: shard 2/2", printed)
+        self.assertIn(FAIL_FAST_CANCELLED_NOTICE, printed)
+        self.assertIn("shard 1/2", printed)
+        self.assertEqual(
+            [event["test"] for event in read_events(log_dir / LEDGER_FILE_NAME)],
+            ["tests.test_fast.A.test_x"],
+        )
+        self.assertFalse((log_dir / "verified").exists())
+
+
+class CheckScriptFlagTests(unittest.TestCase):
+    """`scripts/check.ps1`이 `-FailFast`를 선언하고 러너 인자로 넘기는지 검증"""
+
+    def test_fail_fast_switch_is_declared_and_forwarded(self) -> None:
+        """param 블록의 `[switch]$FailFast`와 `--fail-fast` 전달 줄이 있는지 검증"""
+        text = (_REPO_ROOT / "scripts" / "check.ps1").read_text(encoding="utf-8")
+        self.assertIn("[switch]$FailFast", text)
+        self.assertIn("if ($FailFast) {", text)
+        self.assertIn('$runnerArgs += "--fail-fast"', text)
 
 
 if __name__ == "__main__":

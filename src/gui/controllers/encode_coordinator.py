@@ -3,6 +3,7 @@
 - 생성자는 디스크에 접근하지 않음. 이력 DB 연결은 첫 쓰기 때 열림
 - 시작 준비(대상 선택, 브리핑 계획, 시작 항목 상태)는 EncodeStartPlanner에 맡기고, 헤더 배지 갱신만 여기서 함
 - 이어서 인코딩 확인은 EncodeResumePrompt에 맡기고, 확인에서 이어서 인코딩을 고를 때의 실행만 여기서 함
+- 실행 이벤트(상태, 배치 종료, 일시중지, 교체 대기 재시도)를 상태 저장소, 결과 목록, 진행 창에 옮기는 일은 EncodeRunTracker에 맡김
 - 확인 창은 수락될 때만 배치를 시작하며, 시작 항목 상태는 같은 조건 함수로 다시 확인함
 - 실행 중 창 닫기는 확인 창으로 묻고, 종료를 고르면 배치가 끝난 뒤 닫기를 다시 요청함(화면 스레드를 막지 않음)
 - 창을 닫을 때 close로 실행 중 배치를 멈추고 이력과 분석 DB 연결을 닫음
@@ -18,22 +19,10 @@ from PyQt6.QtGui import QCloseEvent
 from PyQt6.QtWidgets import QWidget
 
 from src.core.config import NAME_CONFLICT_OVERWRITE, RESULT_POLICY_REPLACE, RESULT_POLICY_SEPARATE
-from src.core.diagnostics.events import (
-    ACTION_FINISH,
-    ACTION_START,
-    CATEGORY_ENCODE,
-    describe_task,
-)
-from src.core.encode.encode_batch_book import (
-    ACTIVE_CHIP_STATES,
-    EncodeBatchBook,
-    EncodeChipStatus,
-    status_label,
-)
+from src.core.diagnostics.events import ACTION_START, CATEGORY_ENCODE, describe_task
+from src.core.encode.encode_batch_book import ACTIVE_CHIP_STATES, EncodeBatchBook, EncodeChipStatus
 from src.core.encode.encode_close import CloseAction, CloseChoice, close_action
-from src.core.encode.encode_progress import LONG_RUN_NOTICE_SEC
 from src.core.encode.encode_start_state import StartState
-from src.core.encode.encode_state import EncodeState
 from src.core.encoder_specs import get_encode_codec_label
 from src.core.models import SummaryReport, VideoEvaluation
 from src.core.workspace_paths import resolve_source_filepath
@@ -44,21 +33,19 @@ from src.gui.controllers.encode_controller import EncodeController
 from src.gui.controllers.encode_item_actions import EncodeItemActions, notify_text
 from src.gui.controllers.encode_result_feed import SHOWN_STATES, ResultFeed
 from src.gui.controllers.encode_resume_prompt import EncodeResumePrompt
+from src.gui.controllers.encode_run_tracker import ENCODE_LABEL, EncodeRunTracker
 from src.gui.controllers.encode_start_planner import EncodeStartPlanner
 from src.gui.controllers.encode_window_wiring import CompareOpener, EncodeWindowWiring
-from src.gui.controllers.encode_worker import BatchFinished
 from src.gui.controllers.manual_target_reload import ManualTargetReloader
 from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.diagnostics_qt import note_event
 from src.gui.encode.encode_confirm_dialogs import ask_close
-from src.gui.encode.encode_progress_card import LONG_PAUSE_CAUSE
 from src.gui.encode.encode_progress_window import BatchInfo
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
 from src.gui.preview.preview_controller import PreviewController
 from src.gui.widgets.header_bar import HeaderBar
 from src.gui.window_layout import apply_encode_title_prefix
 from src.service.analysis_store import AnalysisStore, open_default_store
-from src.service.encode.encode_events import EVENT_LONG_PAUSE, EVENT_STATE, EncodeEvent
 from src.service.encode.encode_history import BatchRow, EncodeHistory
 from src.service.encode.encode_job import (
     EncodeJob,
@@ -69,14 +56,6 @@ from src.service.encode.encode_job import (
 from src.service.encode.encode_resume import prepare_resume
 
 logger = logging.getLogger(__name__)
-
-LONG_PAUSE_MINUTES: int = int(LONG_RUN_NOTICE_SEC // 60)
-# - 사용자 동작 기록에 남길 배치 작업 이름. 시작과 종료가 같은 이름을 씀
-ENCODE_LABEL: str = "인코딩 배치"
-LONG_PAUSE_LOG_TEMPLATE: str = (
-    "인코딩 장시간 일시중지: {name}, {minutes}분을 넘게 멈춰 있습니다. " + LONG_PAUSE_CAUSE + " 오래 멈출 때는 현재 영상 후 중지를 권장합니다."
-)
-RETRY_ERROR_TEXT: str = "교체 대기를 다시 시도하는 중 오류가 나 중단했습니다. 결과 목록에서 상태를 확인해 주세요. 오류: {error}"
 
 
 class EncodeCoordinator:
@@ -110,11 +89,7 @@ class EncodeCoordinator:
             session, is_analysis_busy, history, self._store.db_path
         )
         self._controller: EncodeController = EncodeController(history, store=self._store, parent=parent)
-        self._controller.batch_finished.connect(self._on_batch_finished)
-        self._controller.event_received.connect(self._on_event)
-        self._controller.pause_changed.connect(self._on_pause_changed)
         self._controller.item_pause_changed.connect(self._on_item_pause_changed)
-        self._controller.replace_retry_finished.connect(self._on_replace_retry_finished)
         self._cleanup: LeftoverCleanup = LeftoverCleanup(parent, history)
         self._resume_prompt: EncodeResumePrompt = EncodeResumePrompt(
             parent,
@@ -147,6 +122,28 @@ class EncodeCoordinator:
             if manual_reload is not None
             else ManualTargetReloader(session, on_applied=self._notify_changed)
         )
+        self._run_tracker: EncodeRunTracker = EncodeRunTracker(
+            self._book,
+            history,
+            self._results,
+            self._completion,
+            self._manual_reload.request,
+            self._wiring.progress_window,
+            self._wiring.existing_progress_window,
+            self._planner.has_new_targets,
+            lambda: self._batch_id,
+            lambda: self._batch_settings,
+            self._notify_changed,
+            self._notify_book_changed,
+            lambda text: notify_text(self._wiring.progress_window(), text),
+            self._consume_close_pending,
+            self._on_ready_to_close,
+            lambda: self._controller.interrupted,
+        )
+        self._controller.batch_finished.connect(self._run_tracker.on_batch_finished)
+        self._controller.event_received.connect(self._run_tracker.on_event)
+        self._controller.pause_changed.connect(self._run_tracker.on_pause_changed)
+        self._controller.replace_retry_finished.connect(self._run_tracker.on_replace_retry_finished)
         self._items: EncodeItemActions = EncodeItemActions(
             self._controller,
             history,
@@ -154,14 +151,13 @@ class EncodeCoordinator:
             preview,
             self._wiring.progress_window,
             self._active_batch,
-            self._refresh_batch_rows,
+            self._run_tracker.refresh_batch_rows,
             self._wiring.compare_from_progress,
         )
         self._batch_id: int | None = None
         self._batch_settings: EncodeSettings | None = None
         self._open_settings: Callable[[], None] = lambda: None
         self._on_changed: Callable[[], None] | None = None
-        self._batch_finished_cb: Callable[[object], None] | None = None
         self._on_book_changed: Callable[[EncodeBatchBook], None] | None = None
         self._on_status_changed: Callable[[EncodeChipStatus], None] | None = None
         self._header_bar: HeaderBar | None = None
@@ -207,7 +203,7 @@ class EncodeCoordinator:
 
     def attach_batch_finished(self, on_batch_finished: Callable[[object], None]) -> None:
         """배치가 끝나 상태 정리가 끝난 뒤 부를 함수를 등록(인코딩 중 쉬던 외부 변경 점검 재개)"""
-        self._batch_finished_cb = on_batch_finished
+        self._run_tracker.attach_batch_finished(on_batch_finished)
 
     def attach_menu(
         self,
@@ -443,74 +439,12 @@ class EncodeCoordinator:
         self._planner.history.close()
         self._store.close()
 
-    def _on_batch_finished(self, finished: object) -> None:
-        self._book.set_paused(False)
-        logger.info("인코딩 배치 종료: %d/%d개 처리", self._book.processed(), self._book.total())
-        note_event(CATEGORY_ENCODE, describe_task(ENCODE_LABEL, ACTION_FINISH))
-        self._notify_changed()
-        self._notify_book_changed()
-        window = self._wiring.existing_progress_window()
-        if window is not None:
-            window.set_start_available(self._planner.has_new_targets())
-        if self._close_pending:
-            self._close_pending = False
-            if window is not None:
-                window.set_close_pending(False)
-            self._on_ready_to_close()
-            return
-        # - 인코딩 중 막아 둔 외부 변경 점검을 배치가 끝난 뒤 한 번 다시 실행
-        if self._batch_finished_cb is not None:
-            self._batch_finished_cb(finished)
-        if (
-            isinstance(finished, BatchFinished)
-            and not finished.error
-            and not self._controller.interrupted
-            and self._batch_settings is not None
-        ):
-            self._completion.start(self._batch_settings.after_complete)
-
-    def _on_event(self, event: object) -> None:
-        if not isinstance(event, EncodeEvent):
-            return
-        if event.kind == EVENT_STATE and event.state is not None:
-            self._book.apply(event.source_path, event.state, event.reason)
-            reason_part = f", 사유: {event.reason}" if event.reason else ""
-            logger.info(
-                "인코딩 상태: %s, %s%s",
-                os.path.basename(event.source_path),
-                status_label(event.state, self._book.paused),
-                reason_part,
-            )
-            if event.state in SHOWN_STATES:
-                self._results.record(event.batch_id, event.source_path)
-            if event.state is EncodeState.DONE:
-                # - 실행기가 지운 인코딩 지정이 메모리에 남아 다음 저장 때 되살아나지 않도록 DB에서 다시 읽음
-                # - 읽기는 워커 스레드가 맡고, 읽은 결과를 적용하거나 읽기에 실패한 뒤에 화면 갱신을 알려 화면 스레드를 막지 않음
-                self._manual_reload.request()
-            self._notify_book_changed()
-        elif event.kind == EVENT_LONG_PAUSE:
-            logger.info(
-                LONG_PAUSE_LOG_TEMPLATE.format(name=os.path.basename(event.source_path), minutes=LONG_PAUSE_MINUTES)
-            )
-
-    def _refresh_batch_rows(self, batch_id: int) -> None:
-        """기록 DB를 다시 읽어 상태 저장소, 결과 목록, 요약을 맞춤. 이벤트 없이 바뀐 교체 대기 결과에 씀"""
-        for row in self._planner.history.list_items(batch_id):
-            self._book.apply(row.source_path, row.state, row.reason)
-            if row.state in SHOWN_STATES:
-                self._results.record(batch_id, row.source_path)
-        self._wiring.progress_window().refresh_rows()
-        self._notify_book_changed()
-
-    def _on_replace_retry_finished(self, error: str) -> None:
-        if self._batch_id is not None:
-            self._refresh_batch_rows(self._batch_id)
-        if error:
-            notify_text(self._wiring.progress_window(), RETRY_ERROR_TEXT.format(error=error))
-
-    def _on_pause_changed(self, paused: bool) -> None:
-        self._book.set_paused(paused)
-        self._notify_book_changed()
+    def _consume_close_pending(self) -> bool:
+        """종료 예약이 걸려 있었으면 풀고 참. 배치가 끝난 뒤 닫기를 이어 갈지 판단에 씀"""
+        if not self._close_pending:
+            return False
+        self._close_pending = False
+        return True
 
     def _notify_changed(self) -> None:
         if self._on_changed is not None:

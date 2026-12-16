@@ -49,11 +49,13 @@ from src.core.workspace_paths import resolve_source_filepath
 from src.gui.controllers import encode_coordinator as coordinator_module
 from src.gui.controllers import encode_item_actions as item_actions_module
 from src.gui.controllers import encode_resume_prompt as prompt_module
+from src.gui.controllers import encode_run_tracker as tracker_module
 from src.gui.controllers import encode_start_planner as planner_module
 from src.gui.controllers import encode_window_wiring as wiring_module
 from src.gui.controllers.encode_completion import CompletionFlow
 from src.gui.controllers.encode_controller import ControllableRunner, EncodeController
 from src.gui.controllers.encode_coordinator import EncodeCoordinator
+from src.gui.controllers.encode_start_planner import EncodeStartPlanner
 from src.gui.controllers.encode_window_wiring import CompareOpener
 from src.gui.controllers.encode_worker import BatchFinished
 from src.gui.controllers.manual_target_reload import ManualTargetMaps, ManualTargetReloader
@@ -473,13 +475,16 @@ class EncodeCoordinatorTests(GuiTestCase):
         assert window is not None
         with (
             mock.patch.object(EncodeController, "start", return_value=1),
-            mock.patch.object(coordinator_module, "note_event") as noted,
+            mock.patch.object(coordinator_module, "note_event") as start_noted,
+            mock.patch.object(tracker_module, "note_event") as finish_noted,
         ):
             window._start_new_batch()
             self._events().batch_finished.emit(None)
         self.assertEqual(
-            [call.args for call in noted.call_args_list],
-            [("인코딩", "인코딩 배치 시작"), ("인코딩", "인코딩 배치 완료")],
+            [call.args for call in start_noted.call_args_list], [("인코딩", "인코딩 배치 시작")]
+        )
+        self.assertEqual(
+            [call.args for call in finish_noted.call_args_list], [("인코딩", "인코딩 배치 완료")]
         )
 
     def test_start_button_excludes_unchecked_targets(self) -> None:
@@ -783,6 +788,28 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.assertEqual(expected, 1)
         header.set_encode_target_count.assert_called_with(expected)
 
+    def test_header_badge_is_filled_after_the_start_state_check(self) -> None:
+        """헤더 배지는 같은 계산에서 센 대상 수를 쓰므로 시작 항목 상태 계산 뒤에 채우는지 검증"""
+        header = mock.Mock(spec=HeaderBar)
+        self.coordinator.attach_menu(
+            make_menu_callbacks(),
+            get_report=lambda: self.report,
+            open_settings=self._open_settings,
+            on_changed=self._on_changed,
+            header_bar=header,
+        )
+        order: list[str] = []
+        original_check = EncodeStartPlanner.check
+        header.set_encode_target_count.side_effect = lambda _count: order.append("badge")
+
+        def tracked_check(planner: EncodeStartPlanner, encode_running: bool, has_batch: bool) -> Any:
+            order.append("check")
+            return original_check(planner, encode_running, has_batch)
+
+        with mock.patch.object(EncodeStartPlanner, "check", tracked_check):
+            self.coordinator.start_state()
+        self.assertEqual(order, ["check", "badge"])
+
     def _start_with_views(self) -> tuple[mock.Mock, mock.Mock, str]:
         """배치를 시작하고 표와 하단 칩 함수를 연결한 뒤 대상 경로를 돌려줌"""
         book_sink = mock.Mock()
@@ -871,23 +898,24 @@ class EncodeCoordinatorTests(GuiTestCase):
     def test_state_event_is_logged_with_file_name_label_and_reason(self) -> None:
         """상태 이벤트가 파일 이름, 상태 표기, 결과 사유와 함께 INFO 로그로 남는지 검증"""
         _book_sink, _summary_sink, path = self._start_with_views()
-        with self.assertLogs("src.gui.controllers.encode_coordinator", level="INFO") as logs:
+        with self.assertLogs(tracker_module.logger, level="INFO") as logs:
             self._events().event_received.emit(
                 EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.DISCARDED, reason="결과가 원본보다 큼")
             )
         self.assertEqual(
             logs.output,
-            ["INFO:src.gui.controllers.encode_coordinator:인코딩 상태: a.mp4, 결과 폐기, 사유: 결과가 원본보다 큼"],
+            ["INFO:src.gui.controllers.encode_run_tracker:인코딩 상태: a.mp4, 결과 폐기, 사유: 결과가 원본보다 큼"],
         )
 
     def test_batch_start_and_end_are_logged_with_target_and_processed_counts(self) -> None:
         """배치 시작은 대상 수, 종료는 처리 수를 INFO 로그로 남기는지 검증"""
-        with self.assertLogs("src.gui.controllers.encode_coordinator", level="INFO") as logs:
+        with self.assertLogs(coordinator_module.logger, level="INFO") as start_logs:
             _book_sink, _summary_sink, path = self._start_with_views()
+        with self.assertLogs(tracker_module.logger, level="INFO") as end_logs:
             self._events().event_received.emit(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.DONE))
             self._events().batch_finished.emit(None)
-        self.assertIn("INFO:src.gui.controllers.encode_coordinator:인코딩 배치 시작: 대상 1개", logs.output)
-        self.assertEqual(logs.output[-1], "INFO:src.gui.controllers.encode_coordinator:인코딩 배치 종료: 1/1개 처리")
+        self.assertIn("INFO:src.gui.controllers.encode_coordinator:인코딩 배치 시작: 대상 1개", start_logs.output)
+        self.assertEqual(end_logs.output[-1], "INFO:src.gui.controllers.encode_run_tracker:인코딩 배치 종료: 1/1개 처리")
 
     def _close_event(self) -> QCloseEvent:
         return QCloseEvent()
@@ -1032,7 +1060,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         """장시간 일시중지 이벤트는 작업 기록에 파일 이름과 10분 안내를 한 줄 남김"""
         self._start_with_views()
         path = resolve_source_filepath(self.root, "a.mp4")
-        with self.assertLogs(coordinator_module.logger, level="INFO") as logs:
+        with self.assertLogs(tracker_module.logger, level="INFO") as logs:
             self._events().event_received.emit(EncodeEvent(EVENT_LONG_PAUSE, 1, path))
         self.assertEqual(len(logs.output), 1)
         self.assertIn("인코딩 장시간 일시중지: a.mp4, 10분을 넘게 멈춰 있습니다.", logs.output[0])

@@ -55,11 +55,6 @@ class EncodeStartPlanner:
         """이어서 인코딩과 완료 정리가 함께 쓰는 인코딩 이력 저장소"""
         return self._history
 
-    @property
-    def analysis_busy(self) -> bool:
-        """분석이 실행 중인지. 시작 항목 상태와 이어서 인코딩 확인 연기 판단에 씀"""
-        return self._is_analysis_busy()
-
     def set_report_source(self, get_report: Callable[[], SummaryReport | None]) -> None:
         """판정 결과 조회 함수를 등록. 등록 전에는 판정 결과가 없는 것으로 봄"""
         self._get_report = get_report

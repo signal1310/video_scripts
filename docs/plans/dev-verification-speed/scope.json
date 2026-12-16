@@ -22,6 +22,7 @@
   "tests/tools/test_check_targets.py",
   "tests/tools/test_check_docs_only.py",
   "tests/tools/test_check_rerun.py",
+  "tests/tools/test_check_shards.py",
   "tests/tools/test_check_quick.py",
   "tests/tools/test_check_verified.py",
   "tests/tools/test_metadata_sync.py",

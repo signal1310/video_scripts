@@ -85,6 +85,22 @@ def _process_events(seconds: float) -> None:
         time.sleep(0.01)
 
 
+def _find_progress_window() -> EncodeProgressWindow | None:
+    """앱의 최상위 위젯에서 인코딩 진행 창을 찾음. 아직 만들어지지 않았으면 None
+
+    - 진행 창은 메인 창의 자식이 아닌 독립 창이므로 소유자의 비공개 필드 대신 화면에서 찾음
+    - 테스트 기반 클래스가 테스트마다 새 최상위 위젯을 지우므로 앞선 테스트의 창은 남지 않음
+    - `QApplication.instance()`의 반환 타입이 `QCoreApplication`일 수 있어 앱 종류를 먼저 확인함
+    """
+    app = QApplication.instance()
+    if not isinstance(app, QApplication):
+        return None
+    for widget in app.topLevelWidgets():
+        if isinstance(widget, EncodeProgressWindow):
+            return widget
+    return None
+
+
 class _BlockingRetryRunner:
     """교체 대기 재시도가 관문에서 멈추는 실행기. 시작, 종료 정리 대기를 검증할 때 씀"""
 
@@ -410,12 +426,12 @@ class EncodeCoordinatorTests(GuiTestCase):
         """분석 중이면 인코딩 창을 열지 않는지 검증"""
         self.busy = True
         self.coordinator.start_from_menu()
-        self.assertIsNone(self.coordinator._progress_window)
+        self.assertIsNone(_find_progress_window())
 
     def test_menu_start_opens_the_window_with_the_summary_plan(self) -> None:
         """시작 항목이 확인 창 없이 인코딩 창을 열고 요약 탭에 브리핑을 채우는지 검증"""
         self.coordinator.start_from_menu()
-        window = self.coordinator._progress_window
+        window = _find_progress_window()
         assert window is not None
         self.assertTrue(window.isVisible())
         self.assertEqual(window._summary.target_text, "1개")
@@ -425,7 +441,7 @@ class EncodeCoordinatorTests(GuiTestCase):
     def test_start_button_starts_the_batch_and_reports_the_change(self) -> None:
         """창의 시작 버튼이 판정 결과로 배치를 시작하고 상태 변경과 대기열을 알리는지 검증"""
         self.coordinator.start_from_menu()
-        window = self.coordinator._progress_window
+        window = _find_progress_window()
         assert window is not None
         with mock.patch.object(EncodeController, "start", return_value=1) as start:
             window._start_new_batch()
@@ -441,7 +457,7 @@ class EncodeCoordinatorTests(GuiTestCase):
     def test_start_and_finish_note_the_encode_batch_in_breadcrumbs(self) -> None:
         """인코딩 배치 시작과 종료가 인코딩 분류로 기록되는지 검증"""
         self.coordinator.start_from_menu()
-        window = self.coordinator._progress_window
+        window = _find_progress_window()
         assert window is not None
         with (
             mock.patch.object(EncodeController, "start", return_value=1),
@@ -465,7 +481,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         """창의 시작 버튼이 분석 중 등으로 막히면 사유를 안내하는지 검증"""
         self.busy = True
         self.coordinator.start_from_menu()
-        self.assertIsNone(self.coordinator._progress_window)
+        self.assertIsNone(_find_progress_window())
         with mock.patch.object(
             coordinator_module, "notify_text"
         ) as notify:
@@ -477,7 +493,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         """배치를 마친 뒤에도 새 대상이 있으면 기존 창에 새 브리핑을 채워 요약 탭을 엶"""
         self.coordinator.book.start([resolve_source_filepath(self.root, "a.mp4")])
         self.coordinator.start_from_menu()
-        window = self.coordinator._progress_window
+        window = _find_progress_window()
         assert window is not None
         self.assertTrue(window.isVisible())
         self.assertEqual(window._summary.target_text, "1개")
@@ -491,7 +507,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         )
         self.coordinator.book.start([resolve_source_filepath(self.root, "a.mp4")])
         self.coordinator.start_from_menu()
-        window = self.coordinator._progress_window
+        window = _find_progress_window()
         assert window is not None
         self.assertTrue(window.isVisible())
         self.assertFalse(window._start_btn.isEnabled())
@@ -501,7 +517,7 @@ class EncodeCoordinatorTests(GuiTestCase):
     def test_start_from_window_confirms_replace_with_the_current_settings(self) -> None:
         """창을 연 뒤 설정이 원본 교체로 바뀌어도 시작 시점 설정과 포함 대상 수로 다시 확인"""
         self.coordinator.start_from_menu()
-        window = self.coordinator._progress_window
+        window = _find_progress_window()
         assert window is not None
         self.config.execution.result_policy = RESULT_POLICY_REPLACE
         with (
@@ -520,7 +536,9 @@ class EncodeCoordinatorTests(GuiTestCase):
 
     def test_start_from_window_confirms_replace_after_a_resumed_batch(self) -> None:
         """이어서 하기로 브리핑이 없어진 창에서도 시작 시점 설정이 원본 교체면 확인을 거침"""
-        window = self.coordinator._ensure_progress_window()
+        self.coordinator.open_progress_window()
+        window = _find_progress_window()
+        assert window is not None
         window.set_resumed()
         self.config.execution.result_policy = RESULT_POLICY_REPLACE
         with (
@@ -534,7 +552,7 @@ class EncodeCoordinatorTests(GuiTestCase):
     def test_start_from_window_confirms_separate_overwrite(self) -> None:
         """별도 폴더 + 덮어쓰기면 시작 시점에 기존 결과 교체를 다시 확인하고, 취소하면 시작하지 않음"""
         self.coordinator.start_from_menu()
-        window = self.coordinator._progress_window
+        window = _find_progress_window()
         assert window is not None
         self.config.execution.result_policy = RESULT_POLICY_SEPARATE
         self.config.execution.name_conflict = NAME_CONFLICT_OVERWRITE
@@ -560,7 +578,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.config.execution.batch_subdir = True
         with mock.patch("src.service.encode.encode_job.batch_subdir_for", return_value=folder):
             self.coordinator.start_from_menu()
-            window = self.coordinator._progress_window
+            window = _find_progress_window()
             assert window is not None
             with mock.patch.object(EncodeController, "start", return_value=1) as start:
                 window._start_new_batch()
@@ -573,7 +591,7 @@ class EncodeCoordinatorTests(GuiTestCase):
     def test_start_from_window_skips_the_overwrite_confirm_for_other_policies(self) -> None:
         """원본 교체나 다른 같은 이름 처리 정책에서는 덮어쓰기 확인을 띄우지 않음"""
         self.coordinator.start_from_menu()
-        window = self.coordinator._progress_window
+        window = _find_progress_window()
         assert window is not None
         for policy in (RESULT_POLICY_ARCHIVE, RESULT_POLICY_REPLACE):
             with self.subTest(policy=policy):
@@ -593,7 +611,7 @@ class EncodeCoordinatorTests(GuiTestCase):
             self.root, [make_eval(make_video(filename="a.mp4")), make_eval(make_video(filename="b.mp4"))]
         )
         self.coordinator.start_from_menu()
-        window = self.coordinator._progress_window
+        window = _find_progress_window()
         assert window is not None
         pending_list = window._pending.findChild(QListWidget, "EncodePendingList")
         assert pending_list is not None
@@ -621,7 +639,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.assertFalse(self.coordinator.has_encode_batch())
         self._start_with_views()
         self.assertTrue(self.coordinator.has_encode_batch())
-        window = self.coordinator._progress_window
+        window = _find_progress_window()
         assert window is not None
         window.hide()
         callbacks.on_start_encode()
@@ -665,7 +683,8 @@ class EncodeCoordinatorTests(GuiTestCase):
     def test_close_hides_the_independent_progress_window_so_the_app_can_exit(self) -> None:
         """메인 창의 자식이 아닌 진행 창이 떠 있어도 종료 때 숨겨서 앱이 끝날 수 있게 함"""
         self.coordinator.open_progress_window()
-        window = self.coordinator._ensure_progress_window()
+        window = _find_progress_window()
+        assert window is not None
         self.assertTrue(window.isVisible())
         self.coordinator.close()
         self.assertFalse(window.isVisible())
@@ -673,7 +692,8 @@ class EncodeCoordinatorTests(GuiTestCase):
     def test_idle_close_hides_the_progress_window_without_asking(self) -> None:
         """배치가 없을 때 메인 창 닫기 요청은 확인 없이 바로 닫고, 떠 있던 인코딩 창도 함께 숨김"""
         self.coordinator.open_progress_window()
-        window = self.coordinator._ensure_progress_window()
+        window = _find_progress_window()
+        assert window is not None
         event = self._close_event()
         self.assertTrue(window.isVisible())
         with mock.patch.object(coordinator_module, "ask_close") as ask:
@@ -750,7 +770,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.coordinator.attach_view(book_sink, status_sink)
         path = resolve_source_filepath(self.root, "a.mp4")
         self.coordinator.start_from_menu()
-        window = self.coordinator._progress_window
+        window = _find_progress_window()
         assert window is not None
         with mock.patch.object(EncodeController, "start", return_value=1):
             window._start_new_batch()
@@ -809,7 +829,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         """진행 창을 열면 보이고, 항목 일시중지 신호가 상태 저장소의 진행 중 표기에 반영되는지 검증"""
         _book_sink, _summary_sink, path = self._start_with_views()
         self.coordinator.open_progress_window()
-        window = self.coordinator._progress_window
+        window = _find_progress_window()
         self.assertIsNotNone(window)
         self.assertTrue(window is not None and window.isVisible())
         self._events().event_received.emit(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.RUNNING))
@@ -853,7 +873,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         return QCloseEvent()
 
     def _window(self) -> EncodeProgressWindow:
-        window = self.coordinator._progress_window
+        window = _find_progress_window()
         if window is None:
             self.fail("진행 창이 아직 만들어지지 않았습니다")
         return window
@@ -1113,21 +1133,21 @@ class EncodeCoordinatorTests(GuiTestCase):
             self.items.preview_file(existing)
             self.items.preview_file(missing)
         start.assert_called_once_with(existing)
-        self.preview.preview_path.assert_called_once_with(existing, owner=self.coordinator._progress_window)
+        self.preview.preview_path.assert_called_once_with(existing, owner=_find_progress_window())
         self.assertEqual(notice.call_count, 2)
 
     def test_compare_files_from_the_progress_window_passes_the_window_as_owner(self) -> None:
         """진행 창의 전후 비교 요청이 미리 보기 창의 소유자로 진행 창을 넘기는지 검증"""
         calls: list[tuple[str, object]] = []
         self.coordinator._compare_files = _recording_opener(calls)
-        self.coordinator._ensure_progress_window()
+        self.coordinator.open_progress_window()
         self.items.compare_files("C:/work/a.mp4")
-        self.assertEqual(calls, [("C:/work/a.mp4", self.coordinator._progress_window)])
+        self.assertEqual(calls, [("C:/work/a.mp4", _find_progress_window())])
 
     def test_compare_files_without_an_opener_does_nothing(self) -> None:
         """비교 열기 함수가 없으면 진행 창 비교 요청이 조용히 끝나는지 검증"""
         self.items.compare_files("C:/work/a.mp4")
-        self.assertIsNone(self.coordinator._progress_window)
+        self.assertIsNone(_find_progress_window())
 
     def test_replace_retry_finished_signal_refreshes_the_rows_from_the_record(self) -> None:
         """재시도 워커가 끝나 신호를 보내면 기록을 다시 읽어 진행 창을 갱신"""
@@ -1207,7 +1227,9 @@ class EncodeCoordinatorTests(GuiTestCase):
 
     def test_progress_window_is_an_independent_nonmodal_window_like_the_settings_dialog(self) -> None:
         """진행 창은 메인 창의 자식이 아닌 독립 창이고 비모달이어야 함. 설정 창과 같은 방식"""
-        window = self.coordinator._ensure_progress_window()
+        self.coordinator.open_progress_window()
+        window = _find_progress_window()
+        assert window is not None
         self.assertIsNone(window.parentWidget())
         self.assertEqual(window.windowModality(), Qt.WindowModality.NonModal)
         self.assertTrue(window.windowFlags() & Qt.WindowType.Window)
@@ -1223,7 +1245,9 @@ class EncodeCoordinatorTests(GuiTestCase):
             {"state": EncodeState.DISCARDED, "reason": "진행 중 중단, 예상 크기가 원본보다 큼", "early_stop_estimate_bytes": 150},
         )
         self._events().event_received.emit(EncodeEvent(EVENT_STATE, batch_id, source, state=EncodeState.DISCARDED))
-        results = self.coordinator._ensure_progress_window()._results
+        window = _find_progress_window()
+        assert window is not None
+        results = window._results
         self.assertIn("추정", results.size_text(0))
 
     def test_discard_closes_the_batch_and_keeps_its_files(self) -> None:
@@ -1244,7 +1268,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         resume.assert_called_once()
         self.assertEqual(resume.call_args.args[0], batch_id)
         self.assertEqual(resume.call_args.args[1].encoder, EncodeSettings.from_config(self.config).encoder)
-        self.assertIsNotNone(self.coordinator._progress_window)
+        self.assertIsNotNone(_find_progress_window())
 
     def test_resume_passes_the_stored_args_revision_and_skips_an_older_batch(self) -> None:
         """저장된 설정의 인자 판을 넘겨, 옛 판 배치의 대기 항목은 이어서 인코딩하지 않고 제외"""
@@ -1343,7 +1367,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         )
         self.assertEqual(self.coordinator.book.total(), 1)
         self.assertIs(self.coordinator.book.state_of(source), EncodeState.REPLACE_PENDING)
-        window = self.coordinator._progress_window
+        window = _find_progress_window()
         assert window is not None
         self.assertEqual(window._results.row_count(), 1)
 

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Sequence
 
 from scripts.check_shards import (
     SHARD_SPLIT_MIN_SEC,
@@ -124,6 +125,57 @@ class Feature(unittest.TestCase):
 
     def test_two(self):
         self.assertTrue(True)
+"""
+
+
+_INHERITED_SOURCE = """import unittest
+
+
+class Base(unittest.TestCase):
+    def test_one(self):
+        self.assertTrue(True)
+
+    def test_two(self):
+        self.assertTrue(True)
+
+
+class Child(Base):
+    def test_three(self):
+        self.assertTrue(True)
+"""
+
+_MIXIN_SOURCE = """import unittest
+
+
+class Mixin:
+    def test_one(self):
+        self.assertTrue(True)
+
+    def test_two(self):
+        self.assertTrue(True)
+
+
+class TestAlpha(Mixin, unittest.TestCase):
+    def test_three(self):
+        self.assertTrue(True)
+"""
+
+_COLLECT_IDS_SCRIPT = """import json, sys, unittest
+
+ids = []
+
+
+def collect(suite):
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            collect(item)
+        else:
+            ids.append(item.id())
+
+
+for name in sys.argv[1:]:
+    collect(unittest.defaultTestLoader.loadTestsFromName(name))
+print(json.dumps(sorted(ids)))
 """
 
 
@@ -253,12 +305,63 @@ class ClassDiscoveryTests(ShardPlanTestCase):
         )
         found = discover_test_classes(path)
         self.assertEqual(found["Base"].methods, ())
-        self.assertTrue(found["Base"].shared_fixture)
+        self.assertTrue(found["Base"].keep_whole)
         self.assertEqual(found["Child"].methods, ("test_one",))
-        self.assertTrue(found["Child"].shared_fixture)
+        self.assertTrue(found["Child"].keep_whole)
         self.assertEqual(found["Free"].methods, ("test_two",))
-        self.assertFalse(found["Free"].shared_fixture)
+        self.assertFalse(found["Free"].keep_whole)
         self.assertNotIn("WorkerPool", found)
+
+
+class InheritedUnitTests(ShardPlanTestCase):
+    """상속으로 테스트를 물려받은 클래스가 실행 범위를 잃지 않는지 검증"""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.package = pathlib.Path(self.root, "sample")
+        self.package.mkdir()
+        self.package.joinpath("__init__.py").write_text("", encoding="utf-8")
+
+    def write_package_module(self, name: str, source: str) -> None:
+        """`sample` 패키지 안에 테스트 모듈 원본을 만듦"""
+        self.package.joinpath(name + ".py").write_text(source, encoding="utf-8")
+
+    def plan(self, module: str) -> list[str]:
+        """합성 모듈을 두 샤드로 나눈 실행 단위 이름 목록"""
+        path = str(self.package.joinpath(module + ".py"))
+        shards = plan_shards({"sample." + module: path}, 2, {"sample." + module: 100.0})
+        return [unit for shard in shards for unit in shard]
+
+    def executed(self, units: Sequence[str]) -> list[str]:
+        """단위를 로더에 넘겼을 때 실행될 테스트 id 목록. 로더가 오류를 내면 실패"""
+        completed = subprocess.run(
+            [sys.executable, "-c", _COLLECT_IDS_SCRIPT, *units],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        loaded = json.loads(completed.stdout)
+        return [str(name) for name in loaded]
+
+    def test_inherited_tests_keep_the_child_class_whole(self) -> None:
+        """같은 파일 기반 클래스의 테스트를 물려받은 클래스는 메서드로 나누지 않고 실행 범위도 같은지 검증"""
+        self.write_package_module("test_inherit", _INHERITED_SOURCE)
+        units = self.plan("test_inherit")
+        self.assertIn("sample.test_inherit.Base.test_one", units)
+        self.assertIn("sample.test_inherit.Child", units)
+        self.assertNotIn("sample.test_inherit.Child.test_three", units)
+        self.assertEqual(self.executed(units), self.executed(["sample.test_inherit"]))
+
+    def test_non_testcase_mixin_is_not_a_planned_unit(self) -> None:
+        """`TestCase`를 상속하지 않은 기반 클래스는 실행 단위로 만들지 않고 자식 클래스를 통째로 두는지 검증"""
+        self.write_package_module("test_mixin", _MIXIN_SOURCE)
+        units = self.plan("test_mixin")
+        self.assertEqual([unit for unit in units if unit.startswith("sample.test_mixin.Mixin")], [])
+        self.assertIn("sample.test_mixin.TestAlpha", units)
+        self.assertEqual(self.executed(units), self.executed(["sample.test_mixin"]))
 
 
 class TimingRecordTests(ShardPlanTestCase):

@@ -141,10 +141,10 @@ class CommandResult:
 
 @dataclass(frozen=True)
 class TestClass:
-    """테스트 모듈의 최상위 클래스 하나. 테스트 메서드 이름과 클래스 수준 픽스처 공유 여부"""
+    """테스트 모듈의 최상위 클래스 하나. 테스트 메서드 이름과 클래스 단위 유지 여부"""
 
     methods: tuple[str, ...]
-    shared_fixture: bool
+    keep_whole: bool
 
 
 def format_exit_code(code: int) -> str:
@@ -224,11 +224,12 @@ def estimate_weights(test_modules: Mapping[str, str], records: Mapping[str, floa
 
 
 def discover_test_classes(path: str) -> dict[str, TestClass]:
-    """테스트 모듈 파일의 테스트 클래스별 테스트 메서드와 클래스 수준 픽스처 공유 여부. 해석할 수 없으면 빈 매핑
+    """테스트 모듈 파일의 테스트 클래스별 테스트 메서드와 클래스 단위 유지 여부. 해석할 수 없으면 빈 매핑
 
     - `load_tests`, `setUpModule`, `tearDownModule`은 클래스 밖에서 실행 범위나 준비를 정하므로 클래스 단위로
       나누면 실행 범위가 달라지거나 준비 비용이 배로 들어 빈 매핑
-    - 같은 파일 안의 기반 클래스가 `setUpClass`를 정의한 클래스도 공유 픽스처로 표시해 메서드 단위 분할을 막음
+    - 같은 파일의 다른 클래스를 상속한 클래스는 물려받은 테스트가 자식 문맥에서 돌지 않아 실행 범위가 줄어드므로
+      클래스 단위로 남김
     """
     try:
         tree = ast.parse(pathlib.Path(path).read_text(encoding="utf-8-sig"))
@@ -237,13 +238,13 @@ def discover_test_classes(path: str) -> dict[str, TestClass]:
     if any(isinstance(node, ast.FunctionDef) and node.name in MODULE_LEVEL_HOOK_NAMES for node in tree.body):
         return {}
     nodes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
-    shared = _shared_fixture_classes(nodes)
+    whole = _whole_unit_classes(nodes)
     return {
         node.name: TestClass(
             methods=tuple(
                 item.name for item in node.body if isinstance(item, ast.FunctionDef) and item.name.startswith("test")
             ),
-            shared_fixture=node.name in shared,
+            keep_whole=node.name in whole,
         )
         for node in _test_class_nodes(nodes)
     }
@@ -259,18 +260,11 @@ def _base_names(node: ast.ClassDef) -> list[str]:
 def _test_class_nodes(nodes: Sequence[ast.ClassDef]) -> list[ast.ClassDef]:
     """테스트를 담은 최상위 클래스. `unittest` 로더는 클래스를 인스턴스화하므로 테스트 클래스만 골라야 함
 
-    - 테스트 메서드를 정의했거나, 이름이 `TestCase`로 끝나는 기반 클래스를 두었거나, 같은 파일에서
-      그런 클래스를 상속한 클래스를 테스트 클래스로 봄
+    - 이름이 `TestCase`로 끝나는 기반 클래스를 두었거나, 같은 파일에서 그런 클래스를 상속한 클래스만 테스트 클래스로 봄
+    - 테스트 메서드만 정의한 일반 클래스는 로더가 인스턴스를 만들 때 TypeError를 내므로 제외
     """
     bases = {node.name: _base_names(node) for node in nodes}
-    has_tests = {
-        node.name
-        for node in nodes
-        if any(isinstance(item, ast.FunctionDef) and item.name.startswith("test") for item in node.body)
-    }
-    chosen = {
-        name for name, names in bases.items() if name in has_tests or any(base.endswith("TestCase") for base in names)
-    }
+    chosen = {name for name, names in bases.items() if any(base.endswith("TestCase") for base in names)}
     pending = list(chosen)
     while pending:
         current = pending.pop()
@@ -281,25 +275,28 @@ def _test_class_nodes(nodes: Sequence[ast.ClassDef]) -> list[ast.ClassDef]:
     return [node for node in nodes if node.name in chosen]
 
 
-def _shared_fixture_classes(nodes: Sequence[ast.ClassDef]) -> set[str]:
-    """클래스 수준 픽스처를 정의한 클래스와 같은 파일에서 그를 상속한 클래스 이름
+def _whole_unit_classes(nodes: Sequence[ast.ClassDef]) -> set[str]:
+    """메서드 단위로 나누지 않고 클래스 단위로 실행할 클래스 이름
 
-    - 상속받은 클래스는 픽스처를 함께 쓰므로 메서드로 쪼개면 준비 비용이 샤드 수만큼 늘어남
+    - 클래스 수준 픽스처를 정의한 클래스와 같은 파일에서 그를 상속한 클래스는 메서드로 쪼개면 준비 비용이 샤드 수만큼 늘어남
+    - 같은 파일의 다른 클래스를 상속한 클래스는 물려받은 테스트를 자식 문맥에서 실행하므로 메서드 단위로 나누면 그 실행이 빠짐
     """
+    names = {node.name for node in nodes}
     parents = {node.name: _base_names(node) for node in nodes}
-    shared = {
+    whole = {
         node.name
         for node in nodes
         if any(isinstance(item, ast.FunctionDef) and item.name in CLASS_LEVEL_HOOK_NAMES for item in node.body)
     }
-    pending = list(shared)
+    whole |= {name for name, bases in parents.items() if any(base in names for base in bases)}
+    pending = list(whole)
     while pending:
         current = pending.pop()
         for name, bases in parents.items():
-            if current in bases and name not in shared:
-                shared.add(name)
+            if current in bases and name not in whole:
+                whole.add(name)
                 pending.append(name)
-    return shared
+    return whole
 
 
 def split_threshold(total_weight: float, shard_count: int) -> float:
@@ -316,14 +313,14 @@ def _unit_children(
 
     - 모듈은 최상위 클래스로, 클래스는 테스트 메서드로 나눔
     - 테스트 메서드가 없는 클래스도 단위로 남겨 상속받은 테스트를 빠뜨리지 않음
-    - 클래스 수준 픽스처를 쓰는 클래스는 메서드로 나누지 않음
+    - 클래스 수준 픽스처를 쓰거나 같은 파일 클래스를 상속한 클래스는 메서드로 나누지 않음
     """
     if unit in test_modules:
         found = classes.setdefault(unit, discover_test_classes(test_modules[unit]))
         return {f"{unit}.{name}": float(len(info.methods)) for name, info in found.items()}
     module, _, class_name = unit.rpartition(".")
     info = classes.get(module, {}).get(class_name)
-    if info is None or info.shared_fixture:
+    if info is None or info.keep_whole:
         return {}
     return {f"{unit}.{name}": 1.0 for name in info.methods}
 

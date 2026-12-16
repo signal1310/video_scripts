@@ -7,6 +7,7 @@
   "scripts/check_shards.py",
   "scripts/check_targets.py",
   "scripts/check_docs_only.py",
+  "scripts/check_rerun.py",
   "scripts/check_verified.py",
   "scripts/verify_test_coverage.py",
   "docs/architecture.md",
@@ -19,6 +20,7 @@
   "tests/tools/test_check_runner.py",
   "tests/tools/test_check_targets.py",
   "tests/tools/test_check_docs_only.py",
+  "tests/tools/test_check_rerun.py",
   "tests/tools/test_check_verified.py",
   "tests/tools/test_metadata_sync.py",
   "pyproject.toml"

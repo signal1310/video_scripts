@@ -4,6 +4,7 @@
 - `DOC_READING_TESTS`는 문서 경량 검증에서 실행할 테스트 모듈 이름의 단일 기준
 - 목록 완전성은 `tests/tools/test_check_docs_only.py`의 계약 테스트가 지킴. 독스트링을 뺀 문자열 리터럴에서
   `docs/`나 `.md`를 찾는 휴리스틱이라 과잉 포함은 그대로 두고, 실패하면 빠진 모듈을 검토해 목록에 더함
+- 이 목록에는 문서 경로를 입력값으로만 쓰는 모듈도 포함함(과잉 포함 허용)
 - 이 모듈은 테스트 실행이나 Git 조회를 하지 않음. 변경 경로 수집과 지문 비교는 호출자가 맡음
 """
 
@@ -18,6 +19,7 @@ DOC_READING_TESTS: tuple[str, ...] = (
     "tests.tools.test_architecture",
     "tests.tools.test_check_docs_only",
     "tests.tools.test_check_meta_reminders",
+    "tests.tools.test_check_targets",
     "tests.tools.test_check_verified",
     "tests.tools.test_command_guard",
     "tests.tools.test_doc_helpers",

@@ -28,6 +28,7 @@ DOC_READING_TESTS: tuple[str, ...] = (
     "tests.tools.test_metadata_sync",
     "tests.tools.test_plan_index_sync",
     "tests.tools.test_policy_sync",
+    "tests.tools.test_report_module_health",
     "tests.tools.test_sync_skills",
     "tests.tools.test_terminology_sync",
 )

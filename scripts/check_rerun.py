@@ -181,15 +181,20 @@ def plan_rerun(sections: Sequence[LogSection]) -> RerunPlan:
     - 테스트 id를 다 뽑은 샤드는 id로, 못 뽑은 샤드는 모듈로 다시 실행
     - 재확인 모드가 실행할 수 없는 실패 구역(커버리지 검사, 자동 수정 등)과 모듈도 없는 샤드는
       대상을 추측하지 않고 `unresolved`에 남김
+    - 간헐 실패 재실행 구역은 실패한 샤드의 대상을 다시 돌린 결과라, 샤드 구역이 대상을 정했으면 같은 대상이
+      픽스처 실패 등으로 id를 못 뽑아도 대상 미정으로 세지 않음
     """
     failed = failed_sections(sections)
     step_labels = tuple(section.label for section in failed if is_static_step(section.label))
     retryable = [section for section in failed if is_test_section(section.label) and has_target(section)]
     test_ids, modules = retry_targets([section_result(section) for section in retryable])
+    shard_resolved = any(section.label.startswith(SHARD_LABEL_PREFIX) for section in retryable)
     unresolved = tuple(
         section.label
         for section in failed
-        if not is_static_step(section.label) and (not is_test_section(section.label) or not has_target(section))
+        if not is_static_step(section.label)
+        and (not is_test_section(section.label) or not has_target(section))
+        and not (section.label == RETRY_LABEL and shard_resolved)
     )
     return RerunPlan(
         step_labels=step_labels,

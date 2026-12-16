@@ -32,6 +32,7 @@ import threading
 import time
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import datetime
 
 import psutil
@@ -480,6 +481,13 @@ def run_all(
     results.extend(_run_parallel(root, rest, env, cancel_event))
     if any(res.failed for res in results):
         return results
+    results.extend(_run_followups(root, followups, env))
+    return results
+
+
+def _run_followups(root: str, followups: Sequence[CommandSpec], env: dict[str, str]) -> list[CommandResult]:
+    """후속 명령을 순서대로 실행하고 실패하면 거기서 멈춤"""
+    results: list[CommandResult] = []
     for spec in followups:
         res = run_command(spec, root, env)
         results.append(res)
@@ -540,20 +548,7 @@ def run_rerun(root: str, unit_flag: str, env: dict[str, str], last_path: pathlib
         return 1
     if plan.empty:
         return 0
-    started = time.monotonic()
-    results = [run_command(spec, root, env) for spec in rerun_specs(root, plan, unit_flag)]
-    failed = [res for res in results if res.failed]
-    for res in results:
-        if res.failed:
-            print(format_failure(res, check_rerun.RERUN_LOG_NOTE), flush=True)
-        else:
-            print(res.spec.label, flush=True)
-            _print_text(res.output)
-    print(
-        f"재확인 대상 {len(results)}개, {time.monotonic() - started:.1f}s, {'FAILED' if failed else 'OK'}",
-        flush=True,
-    )
-    return 1 if failed else 0
+    return _run_and_report(root, rerun_specs(root, plan, unit_flag), env, check_rerun.RERUN_LOG_NOTE, "재확인 대상")
 
 
 def quick_specs(root: str, plan: check_quick.QuickPlan, unit_flag: str) -> list[CommandSpec]:
@@ -564,20 +559,12 @@ def quick_specs(root: str, plan: check_quick.QuickPlan, unit_flag: str) -> list[
     """
     python_exe = venv_script(root, "python.exe")
     ruff_label, pyright_label, hygiene_label = check_rerun.STATIC_STEP_LABELS
-    specs = [CommandSpec(ruff_label, [venv_script(root, "ruff.exe"), "check"])]
+    known = {spec.label: spec for spec in static_step_specs(root)}
+    specs = [known[ruff_label]]
     if plan.pyright_files:
-        specs.append(
-            CommandSpec(
-                pyright_label,
-                [venv_script(root, "basedpyright.exe"), "--threads", str(PYRIGHT_THREADS), *plan.pyright_files],
-            )
-        )
-    specs.append(
-        CommandSpec(
-            hygiene_label,
-            [python_exe, os.path.join(root, "scripts", "verify_hygiene.py")],
-        )
-    )
+        pyright = known[pyright_label]
+        specs.append(replace(pyright, command=[*pyright.command, *plan.pyright_files]))
+    specs.append(known[hygiene_label])
     if plan.test_modules:
         specs.append(
             CommandSpec(
@@ -604,17 +591,31 @@ def run_quick(root: str, unit_flag: str, env: dict[str, str]) -> int:
         return 1
     plan = check_quick.quick_plan(pathlib.Path(root), changed)
     _print_text(check_quick.format_plan(plan))
+    return _run_and_report(root, quick_specs(root, plan, unit_flag), env, QUICK_LOG_NOTE, "빠른 검사")
+
+
+def _run_and_report(
+    root: str,
+    specs: Sequence[CommandSpec],
+    env: dict[str, str],
+    log_note: str,
+    summary_label: str,
+) -> int:
+    """명령을 순서대로 실행해 통과 출력과 실패 블록을 보여 주고 종료 코드를 반환. 기록은 남기지 않음
+
+    - 실패한 명령이 있어도 나머지를 끝까지 실행해 한 번에 모든 실패를 보임
+    """
     started = time.monotonic()
-    results = [run_command(spec, root, env) for spec in quick_specs(root, plan, unit_flag)]
+    results = [run_command(spec, root, env) for spec in specs]
     failed = [res for res in results if res.failed]
     for res in results:
         if res.failed:
-            print(format_failure(res, QUICK_LOG_NOTE), flush=True)
+            print(format_failure(res, log_note), flush=True)
         else:
             print(res.spec.label, flush=True)
             _print_text(res.output)
     print(
-        f"빠른 검사 {len(results)}개, {time.monotonic() - started:.1f}s, {'FAILED' if failed else 'OK'}",
+        f"{summary_label} {len(results)}개, {time.monotonic() - started:.1f}s, {'FAILED' if failed else 'OK'}",
         flush=True,
     )
     return 1 if failed else 0
@@ -730,10 +731,7 @@ def _run_checks(argv: Sequence[str] | None = None) -> int:  # noqa: C901 - 검�
         run_env = {**env, COVERAGE_ENV: os.path.join(parallel_dir, COVERAGE_DATA_NAME)}
         followups = coverage_specs(root, parallel_dir, data_file)
         check_specs = [*step_specs, *shard_specs]
-        if args.fail_fast:
-            results = run_all(root, check_specs, followups, run_env, fail_fast=True)
-        else:
-            results = run_all(root, check_specs, followups, run_env)
+        results = run_all(root, check_specs, followups, run_env, fail_fast=args.fail_fast)
         step_results = _select_results(results, step_specs)
         shard_results = _select_results(results, shard_specs)
         steps_ok = not any(res.failed for res in step_results)
@@ -747,11 +745,7 @@ def _run_checks(argv: Sequence[str] | None = None) -> int:  # noqa: C901 - 검�
                 retry_result = run_retry(root, targets, unit_flag, run_env)
                 # - 재실행이 통과하면 실패한 테스트가 커버리지 데이터를 남겼으므로 지금 합치고 대응 검사를 함
                 if not retry_result.failed:
-                    for spec in followups:
-                        res = run_command(spec, root, run_env)
-                        results.append(res)
-                        if res.failed:
-                            break
+                    results.extend(_run_followups(root, followups, run_env))
     coverage_results = _select_results(results, followups)
     total_sec = time.monotonic() - started
 

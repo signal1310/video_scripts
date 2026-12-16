@@ -36,6 +36,7 @@ from scripts.check_runner import (
     run_all,
     run_command,
     run_retry,
+    static_step_specs,
 )
 from scripts.check_shards import (
     COVERAGE_ENV,
@@ -631,7 +632,12 @@ class AutoRetryTests(unittest.TestCase):
             return CommandResult(spec, 0, "Ran 1 test\nOK\n", 0.0, False)
 
         def fake_run_all(
-            root: str, specs: Sequence[CommandSpec], followups: Sequence[CommandSpec], env: dict[str, str]
+            root: str,
+            specs: Sequence[CommandSpec],
+            followups: Sequence[CommandSpec],
+            env: dict[str, str],
+            *,
+            fail_fast: bool = False,
         ) -> list[CommandResult]:
             return [CommandResult(spec, 0, "", 0.0, False) for spec in step_specs] + [shard_result]
 
@@ -1220,6 +1226,11 @@ class QuickModeTests(unittest.TestCase):
             ],
         )
         self.assertIn("scripts/check_runner.py", ran[1].command)
+        # - 정적 단계 명령은 전체 검사와 같고, BasedPyright만 변경 파일 인자가 더해짐
+        full = {spec.label: spec for spec in static_step_specs(self.root)}
+        self.assertEqual(ran[0], full[ran[0].label])
+        self.assertEqual(ran[2], full[ran[2].label])
+        self.assertEqual(ran[1].command, [*full[ran[1].label].command, "scripts/check_runner.py"])
         self.assertEqual(ran[-1].modules, ("tests.tools.test_check_runner",))
         self.assertIn("빠른 검사", out)
         self.assertIn("\nOK", out)

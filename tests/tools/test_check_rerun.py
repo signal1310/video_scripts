@@ -201,6 +201,20 @@ class ModuleFallbackTests(unittest.TestCase):
         self.assertFalse(plan.empty)
         self.assertIn(f"대상을 정하지 못함: {RETRY_LABEL}", format_plan(plan))
 
+    def test_unparseable_retry_section_does_not_block_resolved_shard_targets(self) -> None:
+        """픽스처 실패로 모듈 재실행도 실패한 로그에서 재실행 구역이 샤드가 정한 대상을 막지 않는지 검증"""
+        broken = "ERROR: setUpClass (tests.test_a.A)\nRan 1 test\nFAILED (errors=1)\n"
+        plan = plan_rerun(
+            parse_log(
+                _log(
+                    _section(_SHARD_LABEL, returncode=1, modules=("tests.test_a",), output=broken),
+                    _section(RETRY_LABEL, returncode=1, output=broken),
+                )
+            )
+        )
+        self.assertEqual(plan.modules, ("tests.test_a",))
+        self.assertEqual(plan.unresolved, ())
+
     def test_passing_run_has_nothing_to_rerun(self) -> None:
         """모두 통과한 로그는 빈 계획이 되고 안내 한 줄만 남기는지 검증"""
         plan = plan_rerun(parse_log(_log(_section(_SHARD_LABEL, output=_OK_OUTPUT))))

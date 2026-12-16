@@ -228,8 +228,8 @@ def discover_test_classes(path: str) -> dict[str, TestClass]:
 
     - `load_tests`, `setUpModule`, `tearDownModule`은 클래스 밖에서 실행 범위나 준비를 정하므로 클래스 단위로
       나누면 실행 범위가 달라지거나 준비 비용이 배로 들어 빈 매핑
-    - 같은 파일의 다른 클래스를 상속한 클래스는 물려받은 테스트가 자식 문맥에서 돌지 않아 실행 범위가 줄어드므로
-      클래스 단위로 남김
+    - 같은 파일 조상이 테스트 메서드를 정의한 클래스는 물려받은 테스트가 자식 문맥에서 돌아 실행 범위가 줄어드므로
+      클래스 단위로 남김. 테스트 메서드가 없는 보조 기반 클래스만 상속한 클래스는 그대로 나눔
     """
     try:
         tree = ast.parse(pathlib.Path(path).read_text(encoding="utf-8-sig"))
@@ -275,20 +275,38 @@ def _test_class_nodes(nodes: Sequence[ast.ClassDef]) -> list[ast.ClassDef]:
     return [node for node in nodes if node.name in chosen]
 
 
+def _file_ancestors(name: str, parents: Mapping[str, Sequence[str]]) -> set[str]:
+    """같은 파일 안에서 이어지는 기반 클래스 이름(전이 상속 포함). 파일 밖 기반 클래스는 뺌"""
+    found: set[str] = set()
+    pending = [base for base in parents[name] if base in parents]
+    while pending:
+        current = pending.pop()
+        if current in found:
+            continue
+        found.add(current)
+        pending.extend(base for base in parents[current] if base in parents)
+    return found
+
+
 def _whole_unit_classes(nodes: Sequence[ast.ClassDef]) -> set[str]:
     """메서드 단위로 나누지 않고 클래스 단위로 실행할 클래스 이름
 
     - 클래스 수준 픽스처를 정의한 클래스와 같은 파일에서 그를 상속한 클래스는 메서드로 쪼개면 준비 비용이 샤드 수만큼 늘어남
-    - 같은 파일의 다른 클래스를 상속한 클래스는 물려받은 테스트를 자식 문맥에서 실행하므로 메서드 단위로 나누면 그 실행이 빠짐
+    - 같은 파일 조상이 테스트 메서드를 정의한 클래스는 물려받은 테스트가 자식 문맥에서 돌아 메서드 단위로 나누면 그 실행이 빠짐
+    - 테스트 메서드가 없는 보조 기반 클래스만 상속한 클래스는 물려받는 테스트가 없어 그대로 나눔
     """
-    names = {node.name for node in nodes}
     parents = {node.name: _base_names(node) for node in nodes}
+    defining = {
+        node.name
+        for node in nodes
+        if any(isinstance(item, ast.FunctionDef) and item.name.startswith("test") for item in node.body)
+    }
     whole = {
         node.name
         for node in nodes
         if any(isinstance(item, ast.FunctionDef) and item.name in CLASS_LEVEL_HOOK_NAMES for item in node.body)
     }
-    whole |= {name for name, bases in parents.items() if any(base in names for base in bases)}
+    whole |= {name for name in parents if _file_ancestors(name, parents) & defining}
     pending = list(whole)
     while pending:
         current = pending.pop()
@@ -313,7 +331,7 @@ def _unit_children(
 
     - 모듈은 최상위 클래스로, 클래스는 테스트 메서드로 나눔
     - 테스트 메서드가 없는 클래스도 단위로 남겨 상속받은 테스트를 빠뜨리지 않음
-    - 클래스 수준 픽스처를 쓰거나 같은 파일 클래스를 상속한 클래스는 메서드로 나누지 않음
+    - 클래스 수준 픽스처를 쓰거나 같은 파일 조상이 테스트 메서드를 정의한 클래스는 메서드로 나누지 않음
     """
     if unit in test_modules:
         found = classes.setdefault(unit, discover_test_classes(test_modules[unit]))

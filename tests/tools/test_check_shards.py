@@ -160,6 +160,49 @@ class TestAlpha(Mixin, unittest.TestCase):
         self.assertTrue(True)
 """
 
+_HELPER_BASE_SOURCE = """import unittest
+
+
+class _Helper(unittest.TestCase):
+    def setUp(self):
+        self.value = 1
+
+
+class TestX(_Helper):
+    def test_one(self):
+        self.assertEqual(self.value, 1)
+
+    def test_two(self):
+        self.assertEqual(self.value, 1)
+
+    def test_three(self):
+        self.assertEqual(self.value, 1)
+"""
+
+_MIDDLE_TESTS_SOURCE = """import unittest
+
+
+class Root(unittest.TestCase):
+    def setUp(self):
+        self.value = 1
+
+
+class Middle(Root):
+    def test_one(self):
+        self.assertEqual(self.value, 1)
+
+    def test_two(self):
+        self.assertEqual(self.value, 1)
+
+    def test_three(self):
+        self.assertEqual(self.value, 1)
+
+
+class Leaf(Middle):
+    def test_four(self):
+        self.assertEqual(self.value, 1)
+"""
+
 _COLLECT_IDS_SCRIPT = """import json, sys, unittest
 
 ids = []
@@ -362,6 +405,28 @@ class InheritedUnitTests(ShardPlanTestCase):
         self.assertEqual([unit for unit in units if unit.startswith("sample.test_mixin.Mixin")], [])
         self.assertIn("sample.test_mixin.TestAlpha", units)
         self.assertEqual(self.executed(units), self.executed(["sample.test_mixin"]))
+
+    def test_helper_base_without_tests_is_split_into_methods(self) -> None:
+        """테스트 메서드가 없는 보조 기반 클래스만 상속한 클래스는 메서드 단위로 나누는지 검증"""
+        self.write_package_module("test_helper_base", _HELPER_BASE_SOURCE)
+        units = self.plan("test_helper_base")
+        self.assertNotIn("sample.test_helper_base.TestX", units)
+        for method in ("test_one", "test_two", "test_three"):
+            self.assertIn(f"sample.test_helper_base.TestX.{method}", units)
+        self.assertEqual(self.executed(units), self.executed(["sample.test_helper_base"]))
+
+    def test_leaf_of_a_chain_with_tests_in_the_middle_stays_whole(self) -> None:
+        """중간 클래스만 테스트를 정의한 3단 상속에서 잎 클래스는 메서드로 나누지 않는지 검증"""
+        self.write_package_module("test_middle", _MIDDLE_TESTS_SOURCE)
+        found = discover_test_classes(str(self.package.joinpath("test_middle.py")))
+        self.assertFalse(found["Root"].keep_whole)
+        self.assertFalse(found["Middle"].keep_whole)
+        self.assertTrue(found["Leaf"].keep_whole)
+        units = self.plan("test_middle")
+        self.assertIn("sample.test_middle.Middle.test_one", units)
+        self.assertIn("sample.test_middle.Leaf", units)
+        self.assertNotIn("sample.test_middle.Leaf.test_four", units)
+        self.assertEqual(self.executed(units), self.executed(["sample.test_middle"]))
 
 
 class TimingRecordTests(ShardPlanTestCase):

@@ -316,16 +316,7 @@ class EncodeCoordinator:
         if batch_id is not None:
             self._batch_id = batch_id
             self._batch_settings = settings
-            workers = resolve_workers(settings, os.cpu_count() or 1)
-            info = BatchInfo(
-                total=self._book.total(),
-                single_panel=min(workers, self._book.total()) <= 1,
-                encoder_label=get_encode_codec_label(settings.encoder),
-                batch_id=batch_id,
-                workers=workers,
-                tune_budget_sec=settings.precise_tune_time_budget_sec,
-            )
-            window.start_batch(self._jobs_of(batch_id), info)
+            window.start_batch(self._jobs_of(batch_id), self._batch_info(settings, batch_id))
             self.open_progress_window()
         self._notify_changed()
         self._notify_book_changed()
@@ -396,6 +387,19 @@ class EncodeCoordinator:
             for row in self._planner.history.list_items(batch_id)
         }
 
+    def _batch_info(self, settings: EncodeSettings, batch_id: int) -> BatchInfo:
+        """진행 창에 넘길 배치 정보: 대상 수, 단일 패널 여부, 인코더 표기, 실행 슬롯 수, 정밀 결정 예산"""
+        workers = resolve_workers(settings, os.cpu_count() or 1)
+        total = self._book.total()
+        return BatchInfo(
+            total=total,
+            single_panel=min(workers, total) <= 1,
+            encoder_label=get_encode_codec_label(settings.encoder),
+            batch_id=batch_id,
+            workers=workers,
+            tune_budget_sec=settings.precise_tune_time_budget_sec,
+        )
+
     def _resume_batch(self, batch: BatchRow) -> None:
         """기록된 배치를 준비하고 이어서 실행. 진행 창에는 기록된 상태와 결과를 그대로 보여 줌"""
         settings = EncodeSettings.from_json(batch.settings_json)
@@ -408,18 +412,9 @@ class EncodeCoordinator:
             self._book.apply(row.source_path, row.state, row.reason)
         self._controller.resume(batch.batch_id, settings)
         jobs = self._jobs_of(batch.batch_id)
-        workers = resolve_workers(settings, os.cpu_count() or 1)
-        info = BatchInfo(
-            total=self._book.total(),
-            single_panel=min(workers, self._book.total()) <= 1,
-            encoder_label=get_encode_codec_label(settings.encoder),
-            batch_id=batch.batch_id,
-            workers=workers,
-            tune_budget_sec=settings.precise_tune_time_budget_sec,
-        )
         window = self._wiring.progress_window()
         window.set_resumed()
-        window.start_batch(jobs, info)
+        window.start_batch(jobs, self._batch_info(settings, batch.batch_id))
         for row in rows:
             if row.state in SHOWN_STATES:
                 self._results.record(batch.batch_id, row.source_path)

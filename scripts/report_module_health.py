@@ -25,8 +25,8 @@ REPO_ROOT: pathlib.Path = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from scripts.verify_module_size import (  # noqa: E402
-    _import_targets,  # pyright: ignore[reportPrivateUsage]
-    _split_module_relative,  # pyright: ignore[reportPrivateUsage]
+    import_targets,
+    split_module_relative,
 )
 
 GIT_HISTORY_WINDOW: int = 300
@@ -200,18 +200,18 @@ def collect_fan_out(sources: dict[str, str]) -> dict[str, int]:
     """
     registry: dict[str, str] = {}
     for rel_path in sources:
-        dotted, _is_package = _split_module_relative(rel_path)
+        dotted, _is_package = split_module_relative(rel_path)
         registry[dotted] = rel_path
     fan_out: dict[str, int] = {}
     for rel_path, source in sources.items():
-        dotted, is_package = _split_module_relative(rel_path)
+        dotted, is_package = split_module_relative(rel_path)
         tree = _parse(source)
         targets: set[str] = set()
         if tree is not None:
             for node in ast.walk(tree):
                 if not isinstance(node, (ast.Import, ast.ImportFrom)):
                     continue
-                for target_dotted in _import_targets(dotted, is_package, node):
+                for target_dotted in import_targets(dotted, is_package, node):
                     target_rel = registry.get(target_dotted)
                     if target_rel is not None and target_rel != rel_path:
                         targets.add(target_rel)

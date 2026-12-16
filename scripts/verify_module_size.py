@@ -156,7 +156,7 @@ def check_sizes(sizes: dict[str, int], exceptions: Exceptions) -> SizeReport:
     return SizeReport(failures=failures, warnings=warnings, stale=stale)
 
 
-def _split_module_relative(rel_path: str) -> tuple[str, bool]:
+def split_module_relative(rel_path: str) -> tuple[str, bool]:
     """`src/a/b.py` 상대 경로를 점 모듈 이름과 패키지 여부로 분해"""
     parts = rel_path[: -len(".py")].split("/")
     if parts[-1] == "__init__":
@@ -174,7 +174,7 @@ def _iter_src_modules(repo_root: pathlib.Path) -> list[tuple[str, bool, str, pat
         if "__pycache__" in file_path.parts:
             continue
         rel_path = file_path.relative_to(repo_root).as_posix()
-        dotted, is_package = _split_module_relative(rel_path)
+        dotted, is_package = split_module_relative(rel_path)
         modules.append((dotted, is_package, rel_path, file_path))
     return modules
 
@@ -200,7 +200,7 @@ def _resolve_from_base(importer: str, is_package: bool, node: ast.ImportFrom) ->
     return ".".join(parts) if parts else None
 
 
-def _import_targets(importer: str, is_package: bool, node: ast.AST) -> list[str]:
+def import_targets(importer: str, is_package: bool, node: ast.AST) -> list[str]:
     """한 임포트 구문이 가리키는 점 모듈 이름 목록(`from pkg import sub`는 sub도 포함)"""
     targets: list[str] = []
     if isinstance(node, ast.Import):
@@ -328,7 +328,7 @@ def collect_src_importers(repo_root: pathlib.Path) -> dict[str, set[str]]:
             if is_init:
                 targets = _init_import_targets(dotted, node, registry, packages, reexports, used)
             else:
-                targets = list(_import_targets(dotted, is_package, node))
+                targets = list(import_targets(dotted, is_package, node))
                 if isinstance(node, ast.ImportFrom):
                     base = _resolve_from_base(dotted, is_package, node)
                     if base in packages:

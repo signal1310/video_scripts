@@ -72,7 +72,7 @@ from src.service.analysis_store import (
 )
 from src.service.encode.encode_events import EVENT_LONG_PAUSE, EVENT_PROGRESS, EVENT_STATE, EncodeEvent
 from src.service.encode.encode_history import EncodeHistory, ItemRow, NewItem
-from src.service.encode.encode_job import EncodeJob, EncodeSettings, job_to_json
+from src.service.encode.encode_job import EncodeJob, EncodeSettings, job_to_json, resolve_workers
 from src.service.encode.encode_reasons import PART_LEFT, RESUME_ARGS_CHANGED
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import GuiTestCase, isolate_app_state, make_menu_callbacks
@@ -1324,6 +1324,33 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.assertEqual(resume.call_args.args[0], batch_id)
         self.assertEqual(resume.call_args.args[1].encoder, EncodeSettings.from_config(self.config).encoder)
         self.assertIsNotNone(_find_progress_window())
+
+    def test_batch_info_values_are_pinned_for_new_and_resumed_batches(self) -> None:
+        """새 배치와 이어서 인코딩한 배치가 진행 창에 같은 기준으로 계산한 배치 정보를 넘기는지 검증"""
+        settings = EncodeSettings.from_config(self.config)
+        workers = resolve_workers(settings, os.cpu_count() or 1)
+        with (
+            mock.patch.object(wiring_module, "EncodeProgressWindow") as window_class,
+            mock.patch.object(EncodeController, "start", return_value=7),
+        ):
+            self.coordinator.start_from_menu()
+            window_class.call_args.kwargs["start_requested"](frozenset())
+            new_info = window_class.return_value.start_batch.call_args.args[1]
+            batch_id = self._resumable_batch(self.root, "c.mp4")
+            with (
+                mock.patch.object(prompt_module, "ask_resume", return_value=ResumeChoice.RESUME),
+                mock.patch.object(EncodeController, "resume"),
+            ):
+                self.coordinator.check_resume(self.root)
+            resumed_info = window_class.return_value.start_batch.call_args.args[1]
+        for info, expected_batch_id in ((new_info, 7), (resumed_info, batch_id)):
+            with self.subTest(batch_id=expected_batch_id):
+                self.assertEqual(info.total, 1)
+                self.assertTrue(info.single_panel)
+                self.assertEqual(info.encoder_label, encoder_specs.get_encode_codec_label(settings.encoder))
+                self.assertEqual(info.batch_id, expected_batch_id)
+                self.assertEqual(info.workers, workers)
+                self.assertEqual(info.tune_budget_sec, settings.precise_tune_time_budget_sec)
 
     def test_resume_passes_the_stored_args_revision_and_skips_an_older_batch(self) -> None:
         """저장된 설정의 인자 판을 넘겨, 옛 판 배치의 대기 항목은 이어서 인코딩하지 않고 제외"""

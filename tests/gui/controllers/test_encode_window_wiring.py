@@ -71,7 +71,9 @@ class EncodeWindowWiringTests(GuiTestCase):
         self.assertIs(kwargs["start_requested"], self.start_requested)
         self.assertIs(kwargs["open_settings"], self.open_settings)
         # - 단축키 접근자는 배선이 최신 설정으로 만든 하나만 넘어가야 함
-        self.assertIs(kwargs["get_shortcuts"], vars(self.wiring)["_get_shortcuts"])
+        self.session.state.ui.shortcuts = {"classify.compare_selected": "Ctrl+Shift+X"}
+        shortcuts = kwargs["get_shortcuts"]()
+        self.assertEqual(shortcuts["classify.compare_selected"], "Ctrl+Shift+X")
         self.assertEqual(kwargs["show_in_table"], self.wiring.show_in_main_table)
         window.close_cancel_requested.connect.assert_called_once_with(self.on_close_cancel)
         self.assertIs(self.wiring.progress_window(), window)

@@ -6,16 +6,37 @@ set -e
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
-if [ -x ".venv/Scripts/python.exe" ]; then
+# 워크트리에는 .venv가 없고 공용 저장소 루트에만 있을 수 있으므로 그쪽도 찾는다.
+if [ -x "$REPO_ROOT/.venv/Scripts/python.exe" ]; then
     VENV_DIR="$REPO_ROOT/.venv/Scripts"
+elif [ -x "$REPO_ROOT/.venv/bin/python" ]; then
+    VENV_DIR="$REPO_ROOT/.venv/bin"
+else
+    COMMON_GIT_DIR="$(git rev-parse --git-common-dir)"
+    COMMON_ROOT="$(cd "$(dirname "$COMMON_GIT_DIR")" && pwd)"
+    if [ -x "$COMMON_ROOT/.venv/Scripts/python.exe" ]; then
+        VENV_DIR="$COMMON_ROOT/.venv/Scripts"
+    elif [ -x "$COMMON_ROOT/.venv/bin/python" ]; then
+        VENV_DIR="$COMMON_ROOT/.venv/bin"
+    else
+        echo "[pre-commit] .venv를 찾지 못했습니다: $REPO_ROOT/.venv 또는 $COMMON_ROOT/.venv 확인 필요" >&2
+        exit 1
+    fi
+fi
+
+if [ -x "$VENV_DIR/python.exe" ]; then
     PYTHON="$VENV_DIR/python.exe"
     RUFF="$VENV_DIR/ruff.exe"
     PYRIGHT="$VENV_DIR/basedpyright.exe"
 else
-    VENV_DIR="$REPO_ROOT/.venv/bin"
     PYTHON="$VENV_DIR/python"
     RUFF="$VENV_DIR/ruff"
     PYRIGHT="$VENV_DIR/basedpyright"
+fi
+
+# 직전 전체 검증과 스테이징 트리, 실행 환경이 같으면 무거운 검사를 생략한다.
+if "$PYTHON" "$REPO_ROOT/scripts/check_verified.py" --staged; then
+    exit 0
 fi
 
 STAGE_DIR="$(git rev-parse --git-dir)/precommit-stage"
@@ -23,8 +44,15 @@ rm -rf "$STAGE_DIR"
 mkdir -p "$STAGE_DIR"
 trap 'rm -rf "$STAGE_DIR"' EXIT INT TERM
 
+# 위생 검사는 스크립트와 규칙, 스테이징된 경로만 먼저 내보내 가장 먼저 실행한다(1~3초 실패).
+git checkout-index -f --prefix="$STAGE_DIR/" -- scripts/verify_hygiene.py scripts/hygiene_rules.json
+git diff --cached --name-only -z --diff-filter=ACMR | git checkout-index -f --prefix="$STAGE_DIR/" -z --stdin
+
+echo "[pre-commit] Running repository hygiene and local-leak check (staged snapshot)..."
+"$PYTHON" "$STAGE_DIR/scripts/verify_hygiene.py" --staged --content-root "$STAGE_DIR"
+
 # 인덱스 전체를 내보낸다(스테이징된 blob 기준)
-git checkout-index -a --prefix="$STAGE_DIR/"
+git checkout-index -f -a --prefix="$STAGE_DIR/"
 
 echo "[pre-commit] Running Ruff static check (staged snapshot)..."
 (cd "$STAGE_DIR" && "$RUFF" check --no-cache)
@@ -32,9 +60,6 @@ echo "[pre-commit] Running Ruff static check (staged snapshot)..."
 echo "[pre-commit] Running BasedPyright strict type check (staged snapshot)..."
 # 스레드 수는 scripts/check_runner.py의 PYRIGHT_THREADS와 같음
 (cd "$STAGE_DIR" && "$PYRIGHT" --threads 4 --pythonpath "$PYTHON")
-
-echo "[pre-commit] Running repository hygiene and local-leak check (staged snapshot)..."
-"$PYTHON" "$STAGE_DIR/scripts/verify_hygiene.py" --staged --content-root "$STAGE_DIR"
 
 echo "[pre-commit] Running metadata, policy, terminology and plan index sync check (staged snapshot)..."
 (cd "$STAGE_DIR" && "$PYTHON" -m unittest tests.tools.test_metadata_sync tests.tools.test_meta_manifest tests.tools.test_policy_sync tests.tools.test_terminology_sync tests.tools.test_plan_index_sync tests.tools.test_doc_helpers -b)

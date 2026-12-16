@@ -268,7 +268,7 @@ sequenceDiagram
 | --- | --- |
 | [requirements.txt](../requirements.txt), [requirements-dev.txt](../requirements-dev.txt) | 앱 의존성(`PyQt6`, `psutil`, `av`) 및 개발 도구(`ruff`, `basedpyright`, `coverage`) |
 | [pyproject.toml](../pyproject.toml) | Ruff, BasedPyright `strict` 설정(`.vscode/settings.json` 동기화) |
-| [scripts/check.ps1](../scripts/check.ps1), [scripts/check_runner.py](../scripts/check_runner.py) | 통합 검증(Ruff 자동 수정 -> 지문 캐시 조회 -> 정적/위생/병렬 `unittest` 동시 실행 -> 커버리지 순차 검증 -> 실패 재실행/`flaky_ledger.py`/`verified/` 기록) |
+| [scripts/check.ps1](../scripts/check.ps1), [scripts/check_runner.py](../scripts/check_runner.py), [scripts/check_verified.py](../scripts/check_verified.py) | 통합 검증(Ruff 자동 수정 -> 지문 캐시 조회 -> 정적/위생/병렬 `unittest` 동시 실행 -> 커버리지 순차 검증 -> 실패 재실행/`flaky_ledger.py`/`verified/` 기록)과 커밋 훅의 `verified/` 지문 재사용(`--staged`) |
 | [scripts/verify_hygiene.py](../scripts/verify_hygiene.py), [scripts/hygiene_rules.json](../scripts/hygiene_rules.json) | 공용 금지 경로/위생 규칙 기반 차단 및 로컬 경로/사설 IP/`max_workers` 탐지 |
 | [scripts/verify_module_size.py](../scripts/verify_module_size.py), [scripts/verify_test_coverage.py](../scripts/verify_test_coverage.py) | 모듈 줄 수(500/1000) 및 `src/` 전 함수 실행 커버리지 검사(예외 JSON 관리) |
 | [scripts/check_meta_reminders.py](../scripts/check_meta_reminders.py), [scripts/meta_docs.json](../scripts/meta_docs.json), [scripts/sync_terminology_tables.py](../scripts/sync_terminology_tables.py), [docs/policy/contracts.json](policy/contracts.json), [docs/terminology/retired_terms.json](terminology/retired_terms.json) | 정기 리뷰 주기, 공용 메타 매니페스트/정책 계약/폐기어 레지스트리, 색인과 계획별 `scope.json` 작업 경로 겹침, 문서 크기 안내 및 용어 표 코드 기준 생성(`--write`) |

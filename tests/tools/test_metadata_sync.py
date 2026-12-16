@@ -446,11 +446,12 @@ class TestMetadataSync(unittest.TestCase):
         self.assertTrue(paths_for_role(_META_DOCS, "doc_map"))
 
     def test_shared_pre_commit_hook_enforces_gates(self) -> None:
-        """공유 pre-commit 훅이 린트, 타입, 위생, 메타/정책/용어 동기화 검사를 모두 호출하는지 검증"""
+        """공유 pre-commit 훅이 검증 캐시 조회, 위생 선행, 린트, 타입, 메타/정책/용어 동기화 검사를 모두 호출하는지 검증"""
         hook_path = _REPO_ROOT / "scripts" / "hooks" / "pre-commit"
         self.assertTrue(hook_path.is_file(), "scripts/hooks/pre-commit 파일이 없음")
         hook_text = hook_path.read_text(encoding="utf-8")
         for token in (
+            'check_verified.py" --staged',
             "ruff",
             "basedpyright",
             'verify_hygiene.py" --staged --content-root "$STAGE_DIR"',
@@ -462,6 +463,10 @@ class TestMetadataSync(unittest.TestCase):
             "tests.tools.test_doc_helpers",
         ):
             self.assertIn(token, hook_text)
+        # 위생 검사는 전체 인덱스 내보내기(git checkout-index -f -a)와 타입 검사보다 먼저 실행
+        hygiene_at = hook_text.index("verify_hygiene.py")
+        self.assertLess(hygiene_at, hook_text.index('git checkout-index -f -a --prefix="$STAGE_DIR/"'))
+        self.assertLess(hygiene_at, hook_text.index('"$PYRIGHT" --threads'))
 
     def test_agent_skills_documented_in_readme_and_architecture(self) -> None:
         """프로젝트 에이전트 스킬(.agents/skills)의 프런트매터와 문서 목록 일치를 검증"""

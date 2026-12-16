@@ -21,7 +21,6 @@ import pathlib
 import re
 import subprocess
 import sys
-import sysconfig
 import tempfile
 import time
 from collections.abc import Collection, Mapping, Sequence
@@ -32,6 +31,26 @@ from datetime import datetime
 REPO_ROOT: pathlib.Path = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
+from scripts.check_verified import (  # noqa: E402
+    LOG_DIR_NAME,
+    SHORT_HASH_LEN,
+    VERIFIED_DIR_NAME,
+    VERIFIED_FILE_PREFIX,
+    VERIFIED_FILE_RE,
+    VERIFIED_KEEP_COUNT,
+    VERIFIED_TIME_FORMAT,
+    VERIFIED_TIME_LABEL_FORMAT,
+    Fingerprint,
+    VerifiedRecord,
+    environment_fingerprint,
+    environment_hash,
+    find_verified,
+    git_text,
+    installed_packages,
+    resolve_common_git_dir,
+    save_verified,
+    short_hash,
+)
 from scripts.flaky_ledger import (  # noqa: E402
     FAIL_ID_RE,
     LEDGER_FILE_NAME,
@@ -43,6 +62,19 @@ from scripts.flaky_ledger import (  # noqa: E402
     summarize,
 )
 
+# - 이동한 검증 기록 이름은 기존 호출부가 이 모듈에서도 가져다 쓸 수 있게 재수출
+__all__ = [
+    "SHORT_HASH_LEN",
+    "VERIFIED_FILE_PREFIX",
+    "VERIFIED_FILE_RE",
+    "VERIFIED_KEEP_COUNT",
+    "VERIFIED_TIME_FORMAT",
+    "VERIFIED_TIME_LABEL_FORMAT",
+    "VerifiedRecord",
+    "environment_hash",
+    "installed_packages",
+]
+
 SHARD_TIMEOUT_SEC: int = 300
 # - 바깥 예비 제한 시간은 샤드 안쪽 faulthandler보다 길어야 스택이 먼저 남음
 SHARD_KILL_MARGIN_SEC: int = 30
@@ -53,7 +85,6 @@ OPEN_BACKLOG_REMINDER_THRESHOLD: int = 5
 FAILURE_TAIL_LINES: int = 60
 # - 실제 FFmpeg를 쓰는 테스트는 이 변수가 켜져야 돌고 아니면 스킵되어 검증 기록이 남지 않으므로, 검사에서는 기본으로 켬(사용자가 직접 정한 값이 우선)
 REAL_FFMPEG_ENV: str = "POLICY_REAL_FFMPEG_TESTS"
-LOG_DIR_NAME: str = "video-scripts-check"
 LOG_FILE_NAME: str = "last.log"
 # - 샤드 수는 논리 코어 수를 이 값으로 나눈 몫(최소 1). 물리 코어 기준은 측정에서 뚜렷이 빠르지 않아 쓰지 않음
 SHARD_CORE_DIVISOR: int = 2
@@ -61,14 +92,7 @@ PYRIGHT_THREADS: int = 4  # 단일 스레드 약 37초 -> 4개 약 20초, 6개�
 # - 모듈별 시간은 다음 실행의 배분에 쓰도록 로그 디렉터리에 남김. 기록이 없으면 파일 크기로 배분
 TIMINGS_FILE_NAME: str = "timings.json"
 TIMINGS_RE: re.Pattern[str] = re.compile(r"TIMINGS_BEGIN (.*?) TIMINGS_END", re.DOTALL)
-# - 통과한 상태의 검증 기록은 로그와 같은 공용 디렉터리 아래 전용 폴더에 두고 최근 것만 보관
-VERIFIED_DIR_NAME: str = "verified"
-VERIFIED_FILE_PREFIX: str = "verified-"
-VERIFIED_TIME_FORMAT: str = "%Y%m%d-%H%M%S-%f"
-VERIFIED_FILE_RE: re.Pattern[str] = re.compile(re.escape(VERIFIED_FILE_PREFIX) + r"\d{8}-\d{6}-\d{6}\.json")
-VERIFIED_KEEP_COUNT: int = 5
-VERIFIED_TIME_LABEL_FORMAT: str = "%Y-%m-%d %H:%M:%S"
-SHORT_HASH_LEN: int = 10
+# - 검증 기록 상수와 저장/조회 구현은 `scripts/check_verified.py`에 있고, 이 모듈은 이름을 그대로 재수출
 # - 실패 로그는 시각 순으로 정렬되는 이름을 써서 최근 것만 남길 때 이름 순서로 고를 수 있게 함
 LOG_KEEP_COUNT: int = 10
 FAILURE_LOG_PREFIX: str = "failure-"
@@ -339,20 +363,8 @@ def write_log(path: pathlib.Path, text: str) -> None:
 
 def resolve_log_path(root: str) -> pathlib.Path | None:
     """Git 공용 디렉터리 아래 로그 경로. Git 저장소가 아니면 None"""
-    try:
-        completed = subprocess.run(
-            ["git", "rev-parse", "--git-common-dir"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-        )
-    except OSError:
-        return None
-    if completed.returncode != 0 or not completed.stdout.strip():
-        return None
-    return pathlib.Path(root, completed.stdout.strip()) / LOG_DIR_NAME / LOG_FILE_NAME
+    common = resolve_common_git_dir(root)
+    return common / LOG_DIR_NAME / LOG_FILE_NAME if common is not None else None
 
 
 def failure_log_name(now: datetime) -> str:
@@ -490,51 +502,9 @@ def apply_ruff_fixes(root: str, ruff_exe: str, env: dict[str, str]) -> tuple[lis
     return changed_files(before, after, root), result
 
 
-@dataclass(frozen=True)
-class Fingerprint:
-    """검증 상태의 두 지문. 작업 트리 내용의 트리 해시와 Python, 패키지 환경의 해시"""
-
-    tree: str
-    env: str
-
-
-@dataclass(frozen=True)
-class VerifiedRecord:
-    """통과한 검사 한 번의 기록. 통과 시각 라벨, 테스트 수, 지문"""
-
-    verified_at: str
-    tests: int
-    fingerprint: Fingerprint
-
-
 def build_env(base: Mapping[str, str]) -> dict[str, str]:
     """샤드와 단계에 넘길 환경 변수. 실제 FFmpeg 테스트를 기본으로 켜고 UTF-8 모드를 강제"""
     return {REAL_FFMPEG_ENV: "1", **base, "PYTHONUTF8": "1"}
-
-
-def short_hash(tree: str) -> str:
-    """사람이 보는 짧은 트리 해시"""
-    return tree[:SHORT_HASH_LEN]
-
-
-def git_text(root: str, args: Sequence[str], env: dict[str, str] | None = None) -> str | None:
-    """git 명령의 표준 출력. 저장소가 아니거나 명령이 실패하면 None"""
-    try:
-        completed = subprocess.run(
-            ["git", *args],
-            cwd=root,
-            env=env,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
-    except OSError:
-        return None
-    if completed.returncode != 0:
-        return None
-    return completed.stdout.strip()
 
 
 def working_tree_hash(root: str) -> str | None:
@@ -555,82 +525,15 @@ def working_tree_hash(root: str) -> str | None:
         return git_text(root, ["write-tree"], env)
 
 
-def installed_packages(site_dir: str) -> list[tuple[str, str]]:
-    """site-packages의 dist-info 디렉터리 이름에서 패키지 이름과 버전을 읽음. pip을 실행하지 않아 빠름
-
-    - 디렉터리가 없으면 빈 목록(환경 지문은 Python 버전만 반영)
-    """
-    try:
-        with os.scandir(site_dir) as entries:
-            found = [entry.name for entry in entries if entry.is_dir() and entry.name.endswith(".dist-info")]
-    except OSError:
-        return []
-    packages: list[tuple[str, str]] = []
-    for dist_name in found:
-        name, _sep, version = dist_name[: -len(".dist-info")].rpartition("-")
-        if name:
-            packages.append((name, version))
-    return sorted(packages)
-
-
-def environment_hash(python_version: str, packages: Sequence[tuple[str, str]]) -> str:
-    """Python 버전과 패키지 이름, 버전 목록의 해시. 패키지가 바뀌면 달라짐"""
-    lines = [python_version, *(f"{name}=={version}" for name, version in sorted(packages))]
-    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
-
-
 def current_fingerprint(root: str) -> Fingerprint | None:
     """작업 트리와 실행 환경의 지문. Git 저장소가 아니면 None"""
     tree = working_tree_hash(root)
-    if tree is None:
-        return None
-    packages = installed_packages(sysconfig.get_paths()["purelib"])
-    return Fingerprint(tree=tree, env=environment_hash(sys.version, packages))
+    return None if tree is None else Fingerprint(tree=tree, env=environment_fingerprint())
 
 
 def can_record(results: Sequence[CommandResult]) -> bool:
     """전체 검사가 실패나 스킵 없이 통과했는지. 스킵된 테스트가 있으면 기록하지 않음"""
     return not any(res.failed or "skipped=" in res.output for res in results)
-
-
-def save_verified(verified_dir: pathlib.Path, fingerprint: Fingerprint, tests: int, now: datetime) -> None:
-    """통과한 상태를 기록하고 최근 VERIFIED_KEEP_COUNT개만 남김"""
-    record = {
-        "verified_at": now.strftime(VERIFIED_TIME_LABEL_FORMAT),
-        "tests": tests,
-        "tree": fingerprint.tree,
-        "env": fingerprint.env,
-    }
-    name = VERIFIED_FILE_PREFIX + now.strftime(VERIFIED_TIME_FORMAT) + ".json"
-    write_log(verified_dir / name, json.dumps(record, ensure_ascii=False, indent=1))
-    names = sorted(
-        entry.name for entry in verified_dir.iterdir() if entry.is_file() and VERIFIED_FILE_RE.fullmatch(entry.name)
-    )
-    for old in names[:-VERIFIED_KEEP_COUNT]:
-        with contextlib.suppress(OSError):
-            (verified_dir / old).unlink()
-
-
-def find_verified(verified_dir: pathlib.Path, fingerprint: Fingerprint) -> VerifiedRecord | None:
-    """두 지문이 같은 가장 최근 검증 기록. 기록이 없거나 깨졌으면 None"""
-    if not verified_dir.is_dir():
-        return None
-    for path in sorted(verified_dir.iterdir(), reverse=True):
-        if not VERIFIED_FILE_RE.fullmatch(path.name):
-            continue
-        try:
-            raw: dict[str, object] = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        tests = raw.get("tests")
-        record = VerifiedRecord(
-            verified_at=str(raw.get("verified_at", "")),
-            tests=tests if isinstance(tests, int) else 0,
-            fingerprint=Fingerprint(tree=str(raw.get("tree", "")), env=str(raw.get("env", ""))),
-        )
-        if record.fingerprint == fingerprint:
-            return record
-    return None
 
 
 def build_specs(

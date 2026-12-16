@@ -30,7 +30,12 @@ from src.service.frame_analysis.frame_analysis_service import (
 )
 from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
 from src.service.frame_override_rows import review_region_box
-from tests._frame_analysis_fakes import FakeStderrRunner, fake_fingerprint, make_frame_record
+from tests._frame_analysis_fakes import (
+    FakeStderrRunner,
+    fake_fingerprint,
+    light_scan_stats,
+    make_frame_record,
+)
 
 # - 파일 수정 시각을 테스트가 직접 정해, 쓰기 순서나 파일 시스템 시계 정밀도에 기대지 않음
 SHARED_MTIME_NS: int = 1_600_000_000_000_000_000
@@ -81,7 +86,13 @@ class _ServiceTestCase(unittest.TestCase):
         video_workers: int = 1,
         thresholds: FrameAnalysisThresholds | None = None,
         use_process_scan: bool = False,
+        light_scan: bool = False,
     ) -> FrameAnalysisService:
+        # - 픽셀 판정 자체를 보지 않는 흐름 테스트는 서비스가 픽셀을 훑지 않게 스캔 대역을 끼움
+        if light_scan:
+            patcher = mock.patch.object(service_module, "luma_frame_stats", light_scan_stats)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         service = FrameAnalysisService(
             self.store,
             work_dir=self.work_dir,
@@ -120,7 +131,7 @@ class TestFrameAnalysisService(_ServiceTestCase):
 
     def test_batch_measures_and_caches_each_item(self) -> None:
         runner = FakeStderrRunner()
-        service = self.make_service(runner)
+        service = self.make_service(runner, light_scan=True)
         progress: list[tuple[int, int, str]] = []
         results = service.analyze_batch(
             [_request("a.mp4"), _request("b.mp4")],
@@ -133,7 +144,7 @@ class TestFrameAnalysisService(_ServiceTestCase):
 
     def test_cache_hit_skips_runner(self) -> None:
         runner = FakeStderrRunner()
-        service = self.make_service(runner)
+        service = self.make_service(runner, light_scan=True)
         first = service.analyze_batch([_request("a.mp4")])
         runner.commands.clear()
         second = service.analyze_batch([_request("a.mp4")])
@@ -151,7 +162,7 @@ class TestFrameAnalysisService(_ServiceTestCase):
             handle.write(b"m" * 512)
         stat = os.stat(original)
         runner = FakeStderrRunner()
-        service = self.make_service(runner)
+        service = self.make_service(runner, light_scan=True)
         service.analyze_batch(
             [
                 _request(
@@ -200,7 +211,7 @@ class TestFrameAnalysisService(_ServiceTestCase):
         stat = os.stat(first)
         self.assertEqual(os.stat(second).st_mtime_ns, SHARED_MTIME_NS)
         runner = FakeStderrRunner()
-        service = self.make_service(runner)
+        service = self.make_service(runner, light_scan=True)
         service.analyze_batch(
             [
                 _request(
@@ -253,7 +264,7 @@ class TestFrameAnalysisService(_ServiceTestCase):
         )
         self.store.save(record)
         runner = FakeStderrRunner()
-        service = self.make_service(runner, thresholds=FrameAnalysisThresholds(vmaf=99.0))
+        service = self.make_service(runner, thresholds=FrameAnalysisThresholds(vmaf=99.0), light_scan=True)
         service.analyze_batch([_request("a.mp4", width=3840, height=2160)])
         self.assertGreater(len(runner.commands), 0)
 
@@ -328,7 +339,7 @@ class TestFrameAnalysisService(_ServiceTestCase):
 
     def test_count_cached_reports_only_reusable_rows(self) -> None:
         """실행 전 캐시 재사용 가능 건수를 세고 force면 0으로 보는지 검증"""
-        service = self.make_service(FakeStderrRunner())
+        service = self.make_service(FakeStderrRunner(), light_scan=True)
         self.assertEqual(service.count_cached([]), 0)
         self.assertEqual(service.count_cached([_request("a.mp4")]), 0)
         service.analyze_batch([_request("a.mp4")])
@@ -338,7 +349,7 @@ class TestFrameAnalysisService(_ServiceTestCase):
     def test_version_mismatch_triggers_reanalysis(self) -> None:
         self.store.save(make_frame_record("a.mp4", version=0))
         runner = FakeStderrRunner()
-        service = self.make_service(runner)
+        service = self.make_service(runner, light_scan=True)
         service.analyze_batch([_request("a.mp4")])
         self.assertGreater(len(runner.commands), 0)
         record = self.store.load_many([_request("a.mp4").content_key])[_request("a.mp4").content_key]
@@ -346,7 +357,7 @@ class TestFrameAnalysisService(_ServiceTestCase):
 
     def test_force_reanalyzes_cached_item(self) -> None:
         runner = FakeStderrRunner()
-        service = self.make_service(runner)
+        service = self.make_service(runner, light_scan=True)
         service.analyze_batch([_request("a.mp4")])
         runner.commands.clear()
         service.analyze_batch([_request("a.mp4")], force=True)
@@ -355,7 +366,7 @@ class TestFrameAnalysisService(_ServiceTestCase):
 
     def test_cancel_after_first_item_keeps_completed_cache(self) -> None:
         cancel = threading.Event()
-        service = self.make_service(FakeStderrRunner())
+        service = self.make_service(FakeStderrRunner(), light_scan=True)
 
         def _cancel_after_first(completed: int, _total: int, _name: str, _result: object) -> None:
             if completed == 1:
@@ -383,7 +394,7 @@ class TestFrameAnalysisService(_ServiceTestCase):
 
     def test_duplicate_requests_are_measured_once(self) -> None:
         runner = FakeStderrRunner()
-        service = self.make_service(runner)
+        service = self.make_service(runner, light_scan=True)
         calls: list[tuple[int, int]] = []
         results = service.analyze_batch(
             [_request("a.mp4"), _request("a.mp4")],
@@ -621,7 +632,7 @@ class TestFrameAnalysisService(_ServiceTestCase):
         self.assertIsInstance(default_service._runner_for(None), ProcessStderrRunner)
 
     def test_ssim_only_service_records_metric_name(self) -> None:
-        service = self.make_service(FakeStderrRunner(), has_vmaf=False)
+        service = self.make_service(FakeStderrRunner(), has_vmaf=False, light_scan=True)
         result = service.analyze_batch([_request("a.mp4")])["a.mp4"]
         self.assertEqual(result.metric_used, "ssim")
         record = self.store.load_many([_request("a.mp4").content_key])[_request("a.mp4").content_key]
@@ -853,7 +864,7 @@ class TestFrameAnalysisService(_ServiceTestCase):
         stale = replace(make_frame_record("a.mp4"), unmeasurable=False)
         self.store.save(stale)
         runner = FakeStderrRunner()
-        service = self.make_service(runner)
+        service = self.make_service(runner, light_scan=True)
         request = _request("a.mp4", height=1280, width=720)
         hdr_request = replace(request, is_hdr=True)
         self.assertEqual(service.count_cached([hdr_request]), 0)
@@ -869,7 +880,7 @@ class TestFrameAnalysisService(_ServiceTestCase):
 
     def test_hdr_result_replaces_the_row_for_the_same_content(self) -> None:
         """내용 키가 같은 한 행에 톤 매핑 표식을 남겨, 다음 HDR 요청이 그 행을 재사용함"""
-        service = self.make_service(FakeStderrRunner())
+        service = self.make_service(FakeStderrRunner(), light_scan=True)
         request = _request("a.mp4")
         service.analyze_batch([request])
         service.analyze_batch([replace(request, is_hdr=True)])
@@ -883,7 +894,7 @@ class TestFrameAnalysisService(_ServiceTestCase):
         - VR 보호 여부에 따라 측정 영역 자체가 달라지므로 저장된 행의 보호 여부가 다르면 재사용하지 않음
         """
         runner = FakeStderrRunner()
-        service = self.make_service(runner)
+        service = self.make_service(runner, light_scan=True)
         service.analyze_batch([_request("a.mp4")])
         runner.commands.clear()
         service.analyze_batch([_request("a.mp4", has_vr_metadata=True)])
@@ -906,7 +917,8 @@ class TestFrameAnalysisService(_ServiceTestCase):
         )
         self.addCleanup(service.close)
         requests = [_request("a.mp4"), _request("missing.mp4", size=200, mtime=2)]
-        service.analyze_batch([_request("a.mp4")])
+        with mock.patch.object(service_module, "luma_frame_stats", light_scan_stats):
+            service.analyze_batch([_request("a.mp4")])
         self.assertTrue(os.path.isdir(work_dir))
         self.assertEqual(set(service.load_results(requests)), {"a.mp4"})
         self.store.save(make_frame_record("old.mp4", version=0))
@@ -915,11 +927,11 @@ class TestFrameAnalysisService(_ServiceTestCase):
 
     def test_mode_change_invalidates_cache_and_reanalyzes(self) -> None:
         """방식이 바뀌면 캐시 버전이 달라져 다시 재고 새 버전으로 저장하는지 검증"""
-        service = self.make_service(FakeStderrRunner(), mode="balanced")
+        service = self.make_service(FakeStderrRunner(), mode="balanced", light_scan=True)
         service.analyze_batch([_request("a.mp4")])
         self.assertEqual(self.store.count(), 1)
         fast_runner = FakeStderrRunner()
-        fast_service = self.make_service(fast_runner, mode="fast")
+        fast_service = self.make_service(fast_runner, mode="fast", light_scan=True)
         self.assertEqual(fast_service.count_cached([_request("a.mp4")]), 0)
         fast_service.analyze_batch([_request("a.mp4")])
         self.assertGreater(len(fast_runner.commands), 0)
@@ -928,11 +940,11 @@ class TestFrameAnalysisService(_ServiceTestCase):
 
     def test_scale_algorithm_change_invalidates_cache_and_changes_filters(self) -> None:
         """보간 방식을 바꾸면 캐시를 다시 재고 필터에도 그 방식이 들어가는지 검증"""
-        service = self.make_service(FakeStderrRunner(), scale_algorithm="bicubic")
+        service = self.make_service(FakeStderrRunner(), scale_algorithm="bicubic", light_scan=True)
         service.analyze_batch([_request("a.mp4")])
         self.assertEqual(service.count_cached([_request("a.mp4")]), 1)
         lanczos_runner = FakeStderrRunner()
-        lanczos_service = self.make_service(lanczos_runner, scale_algorithm="lanczos")
+        lanczos_service = self.make_service(lanczos_runner, scale_algorithm="lanczos", light_scan=True)
         self.assertEqual(lanczos_service.count_cached([_request("a.mp4")]), 0)
         lanczos_service.analyze_batch([_request("a.mp4")])
         self.assertGreater(len(lanczos_runner.commands), 0)
@@ -953,7 +965,7 @@ class TestFrameAnalysisService(_ServiceTestCase):
 
     def test_request_scale_algorithm_gives_only_that_video_its_own_cache_row(self) -> None:
         """영상별 보간 방식이 담긴 요청만 다른 캐시 버전을 쓰고 이웃 요청은 기본 버전을 그대로 쓰는지 검증"""
-        service = self.make_service(FakeStderrRunner(), scale_algorithm="bicubic")
+        service = self.make_service(FakeStderrRunner(), scale_algorithm="bicubic", light_scan=True)
         plain = _request("a.mp4")
         overridden = replace(_request("b.mp4"), scale_algorithm="lanczos")
         service.analyze_batch([plain, overridden])
@@ -982,7 +994,7 @@ class TestFrameAnalysisService(_ServiceTestCase):
         )
 
     def test_stage_callback_reports_current_video_and_stage(self) -> None:
-        service = self.make_service(FakeStderrRunner())
+        service = self.make_service(FakeStderrRunner(), light_scan=True)
         stages: list[tuple[str, str, int, int]] = []
         service.analyze_batch(
             [_request("a.mp4")],
@@ -994,7 +1006,7 @@ class TestFrameAnalysisService(_ServiceTestCase):
 
     def test_parallel_video_workers_analyze_all_requests(self) -> None:
         runner = FakeStderrRunner(vmaf_by_tier={"360p": 99.6})
-        service = self.make_service(runner, video_workers=2)
+        service = self.make_service(runner, video_workers=2, light_scan=True)
         results = service.analyze_batch([_request("a.mp4"), _request("b.mp4")])
         self.assertEqual(set(results), {"a.mp4", "b.mp4"})
         self.assertEqual(self.store.count(), 2)

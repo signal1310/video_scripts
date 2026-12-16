@@ -19,11 +19,11 @@ from src.core.analysis.frame_analysis_runner import (
 )
 from src.core.analysis.frame_crop_region import ActiveRegion, CropBox, EdgeDarkness
 from src.core.analysis.frame_margins import EMPTY_FLAT_SIDES, NON_DARK_MIN_LINES, FlatSide, FlatSides
-from src.core.analysis.frame_scan import LumaPointStats
+from src.core.analysis.frame_scan import LumaPointStats, luma_frame_stats
 from src.core.analysis.hdr_tone_map import tonemap_filter_chain
 from src.core.quality_probe import VMAF_MODEL_4K, VMAF_MODEL_DEFAULT, ssim_db_from_score
 from src.core.sample_points import crop_scan_points
-from tests._frame_analysis_fakes import FakeStderrRunner, _gray_plane, _pgm_bytes
+from tests._frame_analysis_fakes import FakeStderrRunner, _gray_plane, _pgm_bytes, light_scan_stats
 
 _DURATION_SEC: float = 20.0
 _SEGMENT_COUNT: int = 9
@@ -74,9 +74,11 @@ class _RunnerTestCase(unittest.TestCase):
         crop_only: bool = False,
         duration_sec: float = _DURATION_SEC,
         is_hdr: bool = False,
+        pixel_scan: bool = False,
     ) -> FrameAnalysisResult:
         # - 대역이 만드는 회색조 프레임을 분석 대상 크기와 맞춰, 스캔이 같은 크기를 보게 함
         runner.frame_size = (width, height)
+        # - 픽셀 판정 자체를 보는 테스트만 실제 스캔을 쓰고, 흐름 테스트는 가벼운 대역을 씀
         return analyze_frames(
             source_path="movie.mp4",
             width=width,
@@ -94,6 +96,7 @@ class _RunnerTestCase(unittest.TestCase):
             on_stage=on_stage,
             crop_only=crop_only,
             is_hdr=is_hdr,
+            scan_stats_runner=luma_frame_stats if pixel_scan else light_scan_stats,
         )
 
 
@@ -312,24 +315,24 @@ class TestAnalyzeFrames(_RunnerTestCase):
 
     def test_black_segments_are_unmeasurable(self) -> None:
         runner = FakeStderrRunner(black_frame=True)
-        result = self.analyze(runner)
+        result = self.analyze(runner, pixel_scan=True)
         self.assertTrue(result.unmeasurable)
         self.assertEqual(result.valid_segment_count, 0)
         self.assertEqual(runner.count_commands("-filter_complex"), 0)
 
     def test_scan_failure_treats_segment_as_black(self) -> None:
-        result = self.analyze(FakeStderrRunner(black_returncode=1))
+        result = self.analyze(FakeStderrRunner(black_returncode=1), pixel_scan=True)
         self.assertTrue(result.unmeasurable)
         self.assertEqual(result.valid_segment_count, 0)
 
     def test_full_analysis_scan_failure_is_marked_as_detection_failure(self) -> None:
         """전체 화질 분석에서 지점을 하나도 읽지 못하면 감지 실패로 표시하는지 검증"""
-        result = self.analyze(FakeStderrRunner(black_returncode=1))
+        result = self.analyze(FakeStderrRunner(black_returncode=1), pixel_scan=True)
         self.assertTrue(result.crop_scan_failed)
 
     def test_full_analysis_without_valid_points_but_read_frames_is_not_a_scan_failure(self) -> None:
         """모든 지점을 읽었는데 유효 구간이 없는 전체 분석은 감지 성공으로 두는지 검증"""
-        black = self.analyze(FakeStderrRunner(black_frame=True))
+        black = self.analyze(FakeStderrRunner(black_frame=True), pixel_scan=True)
         self.assertTrue(black.unmeasurable)
         self.assertFalse(black.crop_scan_failed)
         self.assertFalse(black.active_region.has_black_bars)
@@ -342,7 +345,7 @@ class TestAnalyzeFrames(_RunnerTestCase):
 
     def test_full_analysis_marks_vr_scan_failure_as_no_detection_failure(self) -> None:
         """VR 보호 영상은 전체 분석에서도 스캔이 비어 감지 실패로 세지 않는지 검증"""
-        result = self.analyze(FakeStderrRunner(black_returncode=1), width=3840, height=1920)
+        result = self.analyze(FakeStderrRunner(black_returncode=1), width=3840, height=1920, pixel_scan=True)
         self.assertTrue(result.is_vr_protected)
         self.assertFalse(result.crop_scan_failed)
 
@@ -360,7 +363,7 @@ class TestAnalyzeFrames(_RunnerTestCase):
 
     def test_black_bars_detected_as_active_region(self) -> None:
         runner = FakeStderrRunner(boxes=[(720, 1080, 600, 0)])
-        result = self.analyze(runner, width=1920, height=1080)
+        result = self.analyze(runner, width=1920, height=1080, pixel_scan=True)
         self.assertEqual(result.active_region, ActiveRegion(720, 1080, 600, 0, True))
         self.assertFalse(result.is_vr_protected)
 
@@ -519,6 +522,7 @@ class TestAnalyzeFrames(_RunnerTestCase):
             height=1080,
             on_stage=lambda stage, _done, _total: stages.append(stage),
             crop_only=True,
+            pixel_scan=True,
         )
         self.assertEqual(runner.count_commands("pgm"), _SCAN_POINT_COUNT)
         self.assertEqual(runner.count_commands("-filter_complex"), 0)
@@ -535,14 +539,14 @@ class TestAnalyzeFrames(_RunnerTestCase):
 
     def test_crop_only_without_valid_points_is_unmeasurable(self) -> None:
         """유효 지점이 없는 감지 전용 결과 중 스캔 실패만 측정 불가로 표시되는지 검증"""
-        failed_points = self.analyze(FakeStderrRunner(black_returncode=1), crop_only=True)
+        failed_points = self.analyze(FakeStderrRunner(black_returncode=1), crop_only=True, pixel_scan=True)
         self.assertTrue(failed_points.unmeasurable)
         self.assertEqual(failed_points.valid_segment_count, 0)
         self.assertEqual(failed_points.total_segment_count, _SCAN_POINT_COUNT)
 
     def test_crop_only_all_black_points_stays_measurable(self) -> None:
         """모든 지점이 검은 화면인 감지 전용 결과는 감지에 성공했으므로 측정 불가가 아님"""
-        black = self.analyze(FakeStderrRunner(black_frame=True), crop_only=True)
+        black = self.analyze(FakeStderrRunner(black_frame=True), crop_only=True, pixel_scan=True)
         self.assertFalse(black.unmeasurable)
         self.assertEqual(black.valid_segment_count, 0)
         self.assertEqual(black.total_segment_count, _SCAN_POINT_COUNT)
@@ -558,7 +562,7 @@ class TestAnalyzeFrames(_RunnerTestCase):
     def test_crop_only_vr_with_failed_scan_is_not_a_detection_failure(self) -> None:
         """VR 보호 영상은 스캔이 비어도 감지 실패로 세지 않아 캐시를 재사용하는지 검증"""
         runner = FakeStderrRunner(black_returncode=1)
-        result = self.analyze(runner, width=3840, height=1920, crop_only=True)
+        result = self.analyze(runner, width=3840, height=1920, crop_only=True, pixel_scan=True)
         self.assertTrue(result.is_vr_protected)
         self.assertFalse(result.unmeasurable)
         self.assertEqual(result.valid_segment_count, 0)
@@ -576,7 +580,7 @@ class TestAnalyzeFrames(_RunnerTestCase):
                     runner.black_returncode = 1
 
         runner.on_call = fail_last_point
-        result = self.analyze(runner, crop_only=True)
+        result = self.analyze(runner, crop_only=True, pixel_scan=True)
         self.assertEqual(runner.count_commands("pgm"), _SCAN_POINT_COUNT)
         self.assertFalse(result.unmeasurable)
         self.assertEqual(result.valid_segment_count, 0)
@@ -589,13 +593,14 @@ class TestAnalyzeFrames(_RunnerTestCase):
             width=3840,
             height=1920,
             crop_only=True,
+            pixel_scan=True,
         )
         self.assertTrue(result.is_vr_protected)
         self.assertEqual(result.active_region, ActiveRegion(3840, 1920, 0, 0, False))
 
     def test_vr_forces_full_frame_even_with_boxes(self) -> None:
         runner = FakeStderrRunner(boxes=[(720, 1080, 600, 0)])
-        result = self.analyze(runner, width=3840, height=1920)
+        result = self.analyze(runner, width=3840, height=1920, pixel_scan=True)
         self.assertTrue(result.is_vr_protected)
         self.assertEqual(result.active_region, ActiveRegion(3840, 1920, 0, 0, False))
         self.assertEqual(result.vmaf_model, VMAF_MODEL_4K)

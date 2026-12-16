@@ -11,7 +11,9 @@ from pathlib import Path
 
 from src.core.analysis.frame_analysis import CROP_SCAN_VERSION, FRAME_ANALYSIS_VERSION, TierScore
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
-from src.core.analysis.frame_crop_region import ActiveRegion
+from src.core.analysis.frame_crop_region import ActiveRegion, CropBox, EdgeDarkness
+from src.core.analysis.frame_margins import FlatSide, FlatSides
+from src.core.analysis.frame_scan import LumaPointStats
 from src.core.resolution_tiers import RESOLUTION_TIERS, calc_scaled_dimensions
 from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord
 
@@ -110,6 +112,28 @@ def make_failed_crop_result() -> FrameAnalysisResult:
         unmeasurable=True,
         is_vr_protected=False,
         analysis_version=CROP_SCAN_VERSION,
+    )
+
+
+def light_scan_stats(data: bytes, line_size: int, width: int, height: int) -> LumaPointStats:
+    """픽셀을 훑지 않고 회색 화면 한 장의 판정과 같은 값을 돌려주는 스캔 대역
+
+    - 흐름 테스트가 `luma_frame_stats`의 픽셀 루프를 돌지 않게 같은 모양의 값을 만듬
+    - 값은 여백 없는 회색 화면 평면 한 장과 같아 자를 면이 없는 전체 화면 판정이 됨
+    """
+    del data, line_size
+    picture_luma = float(_GRAY_PICTURE_LUMA)
+    horizontal = FlatSide(
+        run=height, mean=picture_luma, median=picture_luma, spread=0.0, step=0.0, blend=0
+    )
+    vertical = FlatSide(
+        run=width, mean=picture_luma, median=picture_luma, spread=0.0, step=0.0, blend=0
+    )
+    return LumaPointStats(
+        box=CropBox(width=width, height=height, x=0, y=0),
+        black_ratio=0.0,
+        edges=EdgeDarkness(0, 0, 0, 0),
+        flat_sides=FlatSides(top=horizontal, bottom=horizontal, left=vertical, right=vertical),
     )
 
 

@@ -75,11 +75,13 @@ class MainWindowActionTests(GuiTestCase):
 
     def test_encode_batch_end_restarts_the_external_resync_check(self) -> None:
         """인코딩 배치 완료가 외부 변경 점검의 즉시 재확인으로 이어지는지 검증"""
-        self.assertEqual(
-            self.window._encode._batch_finished_cb, self.window._external_resync.on_encode_finished
-        )
-        with mock.patch.object(self.window._external_resync, "request") as request:
-            self.window._encode._on_batch_finished(None)
+        with mock.patch.object(EncodeCoordinator, "attach_batch_finished") as attach:
+            window = MainWindow()
+        self.addCleanup(window.close)
+        on_batch_finished = attach.call_args.args[0]
+        self.assertEqual(on_batch_finished, window._external_resync.on_encode_finished)
+        with mock.patch.object(window._external_resync, "request") as request:
+            on_batch_finished(None)
         request.assert_called_once_with(immediate=True)
 
     def test_focus_search_moves_focus_and_selects_the_search_text(self) -> None:

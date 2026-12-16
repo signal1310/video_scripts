@@ -3,7 +3,6 @@
 - FFmpeg 확인, 인코더 시험, 확인 창, 배치 시작은 모두 가짜로 바꿔 실제 FFmpeg와 사용자 data 폴더에 닿지 않음
 """
 
-import dataclasses
 import json
 import os
 import tempfile
@@ -189,10 +188,25 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.capability = _USABLE
         self.trial = _sync_cache()
         self.probe_calls: list[str] = []
-        self._patch(
-            "src.gui.controllers.encode_coordinator.open_default_store",
-            lambda: AnalysisStore(os.path.join(self.root, "video_cache.sqlite3")),
-        )
+        self.stores: list[AnalysisStore] = []
+        self.histories: list[EncodeHistory] = []
+        self.controllers: list[EncodeController] = []
+
+        def make_store() -> AnalysisStore:
+            # - 소유자가 연 기본 저장소를 테스트가 공개 메서드로 다루도록 보관
+            store = AnalysisStore(os.path.join(self.root, "video_cache.sqlite3"))
+            self.stores.append(store)
+            return store
+
+        def make_history(db_path: str) -> EncodeHistory:
+            # - 소유자가 쓸 이력 저장소를 같은 DB 경로로 만들어 테스트가 미리 행을 넣을 수 있게 함
+            history = EncodeHistory(db_path)
+            self.histories.append(history)
+            return history
+
+        self._patch("src.gui.controllers.encode_coordinator.open_default_store", make_store)
+        self._patch("src.gui.controllers.encode_coordinator.EncodeHistory", make_history)
+        self._patch("src.gui.controllers.encode_coordinator.EncodeController", self._make_controller)
         self._patch("src.gui.controllers.encode_coordinator.SHARED_ENCODER_TRIAL_CACHE", self.trial)
         self._patch("src.gui.controllers.encode_coordinator.probe_ffmpeg_capability", self._probe)
         self.ready_to_close: int = 0
@@ -214,6 +228,9 @@ class EncodeCoordinatorTests(GuiTestCase):
             self._on_ready_to_close,
             manual_reload=cast("Any", self.reloader),
         )
+        self.controller: EncodeController = self.controllers[0]
+        self.history: EncodeHistory = self.histories[0]
+        self.store: AnalysisStore = self.stores[0]
         self.items: item_actions_module.EncodeItemActions = created_actions[0]
         self.report: Any = _report(self.root, [make_eval(make_video(filename="a.mp4"))])
         self.coordinator.attach_menu(
@@ -230,6 +247,12 @@ class EncodeCoordinatorTests(GuiTestCase):
         patcher = mock.patch(target, replacement)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def _make_controller(self, *args: Any, **kwargs: Any) -> EncodeController:
+        """소유자가 만든 실행 컨트롤러를 테스트가 공개 신호로 부를 수 있게 보관"""
+        controller = EncodeController(*args, **kwargs)
+        self.controllers.append(controller)
+        return controller
 
     def test_show_in_main_table_delegates_the_batch_to_the_view(self) -> None:
         """표 아이콘 동작이 메인 표 임시 보기 조율자에 지금 배치를 넘기고, 미연결이면 조용히 넘어감"""
@@ -473,8 +496,13 @@ class EncodeCoordinatorTests(GuiTestCase):
     def test_start_button_excludes_unchecked_targets(self) -> None:
         """시작 전 대기열에서 체크를 해제한 영상은 배치 대상에서 빠지는지 검증"""
         path = resolve_source_filepath(self.root, "a.mp4")
-        with mock.patch.object(EncodeController, "start", return_value=1) as start:
-            self.coordinator._start_from_window(frozenset({path}))
+        with (
+            mock.patch.object(coordinator_module, "EncodeProgressWindow") as window_class,
+            mock.patch.object(EncodeController, "start", return_value=1) as start,
+        ):
+            self.coordinator.start_from_menu()
+            start_from_window = window_class.call_args.kwargs["start_requested"]
+            start_from_window(frozenset({path}))
         start.assert_not_called()
 
     def test_start_button_explains_why_the_batch_cannot_start(self) -> None:
@@ -482,10 +510,13 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.busy = True
         self.coordinator.start_from_menu()
         self.assertIsNone(_find_progress_window())
-        with mock.patch.object(
-            coordinator_module, "notify_text"
-        ) as notify:
-            self.coordinator._start_from_window(frozenset())
+        with (
+            mock.patch.object(coordinator_module, "EncodeProgressWindow") as window_class,
+            mock.patch.object(coordinator_module, "notify_text") as notify,
+        ):
+            self.coordinator.open_progress_window()
+            start_from_window = window_class.call_args.kwargs["start_requested"]
+            start_from_window(frozenset())
         notify.assert_called_once()
         self.assertEqual(notify.call_args.args[1], ANALYSIS_BUSY_TEXT)
 
@@ -759,7 +790,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         )
         header.set_encode_target_count.reset_mock()
         self.coordinator.start_state()
-        expected = len(self.coordinator._targets(self.report))
+        expected = header.set_encode_target_count.call_args.args[0]
         self.assertEqual(expected, 1)
         header.set_encode_target_count.assert_called_with(expected)
 
@@ -833,7 +864,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.assertIsNotNone(window)
         self.assertTrue(window is not None and window.isVisible())
         self._events().event_received.emit(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.RUNNING))
-        self.coordinator._controller.item_pause_changed.emit(path, True)
+        self._events().item_pause_changed.emit(path, True)
         self.assertTrue(self.coordinator.book.is_item_paused(path))
         self.assertEqual(self.coordinator.book.label_of(path), "진행 중 (일시중지)")
 
@@ -946,33 +977,33 @@ class EncodeCoordinatorTests(GuiTestCase):
         """배치가 없어도 교체 대기 재시도가 돌면 is_busy만 참이고 is_running은 거짓인지 검증"""
         gate = threading.Event()
         runner = _BlockingRetryRunner(gate)
-        self.coordinator._controller._make_runner = lambda _settings, _sink: cast("ControllableRunner", runner)
+        self.controller._make_runner = lambda _settings, _sink: cast("ControllableRunner", runner)
         try:
             self.assertTrue(
-                self.coordinator._controller.retry_replace(1, EncodeSettings.from_config(self.config), "a.mp4")
+                self.controller.retry_replace(1, EncodeSettings.from_config(self.config), "a.mp4")
             )
             self.assertFalse(self.coordinator.is_running)
             self.assertTrue(self.coordinator.is_busy)
         finally:
             gate.set()
-            self.coordinator._controller.shutdown()
+            self.controller.shutdown()
         self.assertFalse(self.coordinator.is_busy)
 
     def test_close_waits_for_a_replace_retry_before_closing_the_databases(self) -> None:
         """교체 대기 재시도가 남은 채 창을 닫으면, 그 워커가 끝날 때까지 이력과 분석 DB를 닫지 않음"""
         gate = threading.Event()
         runner = _BlockingRetryRunner(gate)
-        self.coordinator._controller._make_runner = lambda _settings, _sink: cast("ControllableRunner", runner)
+        self.controller._make_runner = lambda _settings, _sink: cast("ControllableRunner", runner)
         self.assertTrue(
-            self.coordinator._controller.retry_replace(1, EncodeSettings.from_config(self.config), "a.mp4")
+            self.controller.retry_replace(1, EncodeSettings.from_config(self.config), "a.mp4")
         )
         self.assertFalse(self.coordinator.is_running)
-        retry_worker = self.coordinator._controller._retry_worker
+        retry_worker = self.controller._retry_worker
         self.assertIsNotNone(retry_worker)
         closes: list[str] = []
         with (
-            mock.patch.object(self.coordinator._history, "close", side_effect=lambda: closes.append("history")),
-            mock.patch.object(self.coordinator._store, "close", side_effect=lambda: closes.append("store")),
+            mock.patch.object(self.history, "close", side_effect=lambda: closes.append("history")),
+            mock.patch.object(self.store, "close", side_effect=lambda: closes.append("store")),
         ):
             closer = threading.Thread(target=self.coordinator.close)
             closer.start()
@@ -986,14 +1017,10 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.assertEqual(closes, ["history", "store"])
         self.assertEqual(runner.retried, [(1, "a.mp4")])
 
-
-    def _settings_with(self, after_complete: str) -> EncodeSettings:
-        return dataclasses.replace(EncodeSettings.from_config(self.config), after_complete=after_complete)
-
     def test_normal_finish_hands_the_batch_action_to_the_completion_flow(self) -> None:
         """정상 종료한 배치의 완료 후 동작을 카운트다운 흐름에 넘김"""
+        self.config.execution.after_complete = "sleep"
         self._start_with_views()
-        self.coordinator._batch_settings = self._settings_with("sleep")
         with (
             mock.patch.object(EncodeController, "interrupted", new_callable=mock.PropertyMock, return_value=False),
             mock.patch.object(CompletionFlow, "start") as start,
@@ -1003,8 +1030,8 @@ class EncodeCoordinatorTests(GuiTestCase):
 
     def test_interrupted_or_failed_batches_start_no_completion_action(self) -> None:
         """즉시 중지나 현재 영상 후 중지, 실행 오류로 끝난 배치는 완료 후 동작을 실행하지 않음"""
+        self.config.execution.after_complete = "shutdown"
         self._start_with_views()
-        self.coordinator._batch_settings = self._settings_with("shutdown")
         with mock.patch.object(CompletionFlow, "start") as start:
             with mock.patch.object(EncodeController, "interrupted", new_callable=mock.PropertyMock, return_value=True):
                 self._events().batch_finished.emit(BatchFinished(batch_id=1, error=""))
@@ -1153,7 +1180,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         """재시도 워커가 끝나 신호를 보내면 기록을 다시 읽어 진행 창을 갱신"""
         self._start_with_views()
         with mock.patch.object(EncodeProgressWindow, "refresh_rows") as refresh:
-            self.coordinator._controller.replace_retry_finished.emit("")
+            self._events().replace_retry_finished.emit("")
         refresh.assert_called_once()
 
     def test_confirmed_forfeit_refreshes_the_rows_from_the_record(self) -> None:
@@ -1172,7 +1199,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         """이어서 인코딩 대상 배치 하나를 기록 DB에 만듦"""
         source = os.path.join(root, name)
         settings_json = EncodeSettings.from_config(self.config).to_json()
-        return self.coordinator._history.create_batch(
+        return self.history.create_batch(
             root, settings_json, [NewItem(source, 4, 1, job_to_json(_plan_job(source)))]
         )
 
@@ -1194,7 +1221,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         with mock.patch.object(coordinator_module, "ask_resume", return_value=ResumeChoice.DISCARD) as ask:
             self.coordinator.check_resume(self.root)
         ask.assert_called_once()
-        self.assertEqual(len(self.coordinator._history.list_open_batches()), 1)
+        self.assertEqual(len(self.history.list_open_batches()), 1)
 
     def test_several_open_batches_in_a_folder_ask_about_the_most_recent_one(self) -> None:
         """열린 배치가 여럿이면 가장 최근 배치를 묻고, 그 배치를 이어 하지 않음으로 닫아도 같은 실행에서 다시 묻지 않음"""
@@ -1202,7 +1229,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         newest = self._resumable_batch(self.root, "b.mp4")
         with (
             mock.patch.object(coordinator_module, "ask_resume", return_value=ResumeChoice.DISCARD) as ask,
-            mock.patch.object(self.coordinator._cleanup, "discard_batch") as discard,
+            mock.patch.object(coordinator_module.LeftoverCleanup, "discard_batch") as discard,
         ):
             self.coordinator.check_resume(self.root)
             self.coordinator.check_resume(self.root)
@@ -1215,15 +1242,15 @@ class EncodeCoordinatorTests(GuiTestCase):
         with open(source, "wb") as handle:
             handle.write(b"source")
         stat = os.stat(source)
-        settings = EncodeSettings.from_config(self.coordinator._session.state.to_classifier_config())
+        settings = EncodeSettings.from_config(self.session.state.to_classifier_config())
         plan = json.dumps({"quality": BASELINE_CQ_DEFAULT})
-        batch_id = self.coordinator._history.create_batch(
+        batch_id = self.history.create_batch(
             self.root, settings.to_json(), [NewItem(source, stat.st_size, stat.st_mtime_ns, plan)]
         )
-        self.coordinator._history.update_item(batch_id, source, {"state": EncodeState.DISCARDED})
-        self.assertEqual(self.coordinator._targets(self.report), [])
+        self.history.update_item(batch_id, source, {"state": EncodeState.DISCARDED})
+        self.assertFalse(self.coordinator.start_state().enabled)
         os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
-        self.assertEqual(len(self.coordinator._targets(self.report)), 1)
+        self.assertTrue(self.coordinator.start_state().enabled)
 
     def test_progress_window_is_an_independent_nonmodal_window_like_the_settings_dialog(self) -> None:
         """진행 창은 메인 창의 자식이 아닌 독립 창이고 비모달이어야 함. 설정 창과 같은 방식"""
@@ -1239,7 +1266,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         batch_id = self._resumable_batch(self.root, "d.mp4")
         source = os.path.join(self.root, "d.mp4")
         self.coordinator.book.start([source])
-        self.coordinator._history.update_item(
+        self.history.update_item(
             batch_id,
             source,
             {"state": EncodeState.DISCARDED, "reason": "진행 중 중단, 예상 크기가 원본보다 큼", "early_stop_estimate_bytes": 150},
@@ -1255,7 +1282,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         self._resumable_batch(self.root, "b.mp4")
         with mock.patch.object(coordinator_module, "ask_resume", return_value=ResumeChoice.DISCARD):
             self.coordinator.check_resume(self.root)
-        self.assertEqual(self.coordinator._history.list_open_batches(), [])
+        self.assertEqual(self.history.list_open_batches(), [])
 
     def test_resume_hands_the_batch_to_the_controller_with_its_saved_settings(self) -> None:
         """이어서 인코딩을 고르면 저장된 설정으로 배치를 실행기에 넘기고 진행 창을 연다"""
@@ -1281,7 +1308,7 @@ class EncodeCoordinatorTests(GuiTestCase):
             self.coordinator.check_resume(self.root)
         count = ask.call_args.args[1]
         self.assertEqual((count.resumable, count.excluded), (0, 1))
-        item = self.coordinator._history.list_items(batch_id)[0]
+        item = self.history.list_items(batch_id)[0]
         self.assertIs(item.state, EncodeState.SKIPPED)
         self.assertEqual(item.reason, RESUME_ARGS_CHANGED)
 
@@ -1339,7 +1366,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         first = root_spec.split(";")[0]
         source = os.path.join(first, name)
         settings_json = EncodeSettings.from_config(self.config).to_json()
-        return self.coordinator._history.create_batch(
+        return self.history.create_batch(
             root_spec, settings_json, [NewItem(source, 4, 1, job_to_json(_plan_job(source)))]
         )
 
@@ -1347,7 +1374,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         """배치를 만들고 항목 행을 주어진 값으로 바꾼 뒤 이어서 인코딩으로 연다. 항목의 원본 경로를 돌려줌"""
         source = os.path.join(self.root, name)
         batch_id = self._resumable_batch(self.root, name)
-        self.coordinator._history.update_item(batch_id, source, fields)
+        self.history.update_item(batch_id, source, fields)
         with (
             mock.patch.object(coordinator_module, "ask_resume", return_value=ResumeChoice.RESUME),
             mock.patch.object(EncodeController, "resume"),
@@ -1485,7 +1512,7 @@ class EncodeCoordinatorTests(GuiTestCase):
             mock.patch.object(EncodeHistory, "get_item", side_effect=read_row),
             mock.patch.object(EncodeProgressWindow, "set_result", side_effect=show_result),
         ):
-            self.coordinator._controller.event_received.emit(
+            self._events().event_received.emit(
                 EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.DONE)
             )
         self.assertEqual(order, ["state_store", "history", "window"])
@@ -1501,7 +1528,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         ):
             self.assertFalse(self.coordinator.can_close(self._close_event()))
             self.assertEqual(self.ready_to_close, 0)
-            self.coordinator._controller.batch_finished.emit(BatchFinished(batch_id=1, error=""))
+            self._events().batch_finished.emit(BatchFinished(batch_id=1, error=""))
             self.assertEqual(self.ready_to_close, 1)
         self.assertEqual(self.ready_to_close, 1)
         self.assertEqual(finished_calls, [])
@@ -1515,7 +1542,7 @@ class EncodeCoordinatorTests(GuiTestCase):
             mock.patch.object(EncodeHistory, "get_item", return_value=row) as get_item,
             mock.patch.object(EncodeProgressWindow, "set_result") as set_result,
         ):
-            self.coordinator._controller.event_received.emit(
+            self._events().event_received.emit(
                 EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.DONE)
             )
         self.assertEqual(self.reloader.requests, 1)

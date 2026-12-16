@@ -128,6 +128,7 @@
 > 경로, 링크, 점 경로와 `docs/plans/index.md`의 계획 폴더, 상태, 계획별 `scope.json` 일치는 `tests/tools/test_metadata_sync.py`가 검사합니다. 변경 파일의 적용 범위 겹침과 문서 크기 기준은 `scripts/check_meta_reminders.py`가 안내합니다.
 
 * **(보류) 책임 설명 문장과 완료 여부 자동 판정**: 정확도가 낮아 신뢰를 떨어뜨리므로 하지 않고 정기 통합 리뷰로 대신함.
+* **(선택) `_doc_helpers.py` `decide` 곱셈 피연산자 및 스테이징 `.gitignore` 보강**: `criteria_tune_coverage_uses_mult`의 곱셈 양쪽 피연산자 동시 검증과 `.git` 없는 스테이징 사본의 격리 `.gitignore` 검사 여부 검토(현재 단계 말 `check.ps1`에서 전체 검사로 보완).
 
 ## 9. 계획서 큐 체계 (`docs/plans/`)
 

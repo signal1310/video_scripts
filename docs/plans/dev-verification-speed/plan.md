@@ -19,8 +19,8 @@
 |---|---|
 | **목표** | `pre-commit` 검증 캐시 재사용 및 변경 경로별 조건부 실행(`1-1`\~`1-2`), `check.ps1` 선행 게이트/Fail-Fast/실패 재실행 및 워커 2단 검증 주기 전환(`2-1`\~`2-3`), 느린 테스트 병목 해소(`3-1`\~`3-2`), Python 3.12+ 커버리지 고속화 및 개발 보조 도구 검토(`4-1`\~`4-2`) |
 | **배경** | 워커 1건(15\~35분)마다 워크트리 `integration_check`와 병합 후 `main`에서 `check.ps1`이 중복 실행되어 5\~10분씩 병목이 생기고, `check.ps1` 내부는 4K/FHD 가짜 PGM 프레임을 매번 생성하고 스캔하는 단일 테스트 2개가 273초/220초를 점유하며, `pre-commit`도 문서 커밋이나 직전 검증 완료 트리에서 매번 전체 BasedPyright를 재실행함 |
-| **진행 상황** | `V1~V7` 결정 확정. `1-1`(`da43ef2`), `1-2`(`4dd90ba`) 병합 완료(`1단계` 완료) |
-| **다음 작업** | `1단계` 정기 통합 리뷰 및 `main` `check.ps1` 완료 후 `2-1` 착수 |
+| **진행 상황** | `V1~V7` 결정 확정. `1단계`(`1-1`, `1-2`) 및 정기 리뷰 수정(`fb9d7ab`) 병합 완료 |
+| **다음 작업** | `main` `check.ps1` 통과 확인 후 `2-1` 착수 |
 
 **단계 요약**
 
@@ -226,8 +226,8 @@
 
 ### 6.2 다음 순서
 
-1. 선행 계획 `metadata-validation` 마감 완료 확인(`ready` 상태)
-2. `1-1`부터 순차 착수
+1. `1단계` 완료 및 정기 통합 리뷰 반영(`fb9d7ab`)
+2. `main` `check.ps1` 통과 및 `verified/` 저장 확인 뒤 `2-1`부터 순차 착수
 
 ---
 
@@ -251,6 +251,7 @@
 |---|---|---|---|
 | 2026-12-16 | `1-1` | `da43ef2` | `scripts/check_verified.py` 지문/기록/CLI 분리, `pre-commit` `verified/` 재사용과 위생 선행(`-f -a`), 워크트리 `.venv` 폴백, 훅 테스트 및 `docs/architecture.md`/`docs/policy/validation.md` 동기화 (`8,307` 테스트, 트리 `332758b3b5` 통과; 선행 내보내기 `-f` 누락은 `fix`로 수정) |
 | 2026-12-16 | `1-2` | `4dd90ba` | `scripts/check_verified.py` 보수적 경로 분류(`classify_staged_paths`, `--staged-plan`), `pre-commit` 비파이썬 Ruff/BasedPyright 생략 및 무관 경로 `checkout-index` 생략, `TestStagedPathClassification`/훅 테스트 및 `docs/architecture.md`/`docs/policy/validation.md` 동기화 (`8,317` 테스트, 트리 `41d8bfafed` 통과) |
+| 2026-12-16 | `1단계 정기 리뷰` | `fb9d7ab` | `f2ee2da..9f507b3` 정기 통합 리뷰 지적 반영(`check_runner.py` `verified/` 저장 직전 지문 재확인/스킵 안내/미사용 `__all__` 제거, `check_verified.py` `--no-renames`/`D` 분류/비객체 JSON 방어/원자 저장, `--diff-filter=ACMRT`, `test_gui_settings_panels.py` 포커스 `skipTest` 제거 및 회귀 테스트, `8,324` 테스트, 트리 `20c59797a0` 통과) |
 
 ---
 

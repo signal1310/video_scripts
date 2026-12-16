@@ -23,7 +23,7 @@ from src.core.analysis.frame_scan import LumaPointStats
 from src.core.analysis.hdr_tone_map import tonemap_filter_chain
 from src.core.quality_probe import VMAF_MODEL_4K, VMAF_MODEL_DEFAULT, ssim_db_from_score
 from src.core.sample_points import crop_scan_points
-from tests._frame_analysis_fakes import FakeStderrRunner
+from tests._frame_analysis_fakes import FakeStderrRunner, _gray_plane, _pgm_bytes
 
 _DURATION_SEC: float = 20.0
 _SEGMENT_COUNT: int = 9
@@ -663,6 +663,26 @@ class TestProcessStderrRunner(_RunnerTestCase):
         runner = ProcessStderrRunner(timeout_sec=0.1)
         with self.assertRaises(TimeoutError):
             runner([sys.executable, "-c", "import time; time.sleep(60)"], self.work_dir)
+
+
+class TestFakePlaneCache(unittest.TestCase):
+    """대역 픽셀 평면 캐시가 같은 입력을 다시 만들지 않는지 검증"""
+
+    def test_identical_calls_reuse_the_cached_plane_and_pgm(self) -> None:
+        frame_size = (37, 21)
+        box = (17, 11, 5, 4)
+        plane = _gray_plane(frame_size, box, black=False)
+        self.assertEqual(len(plane), frame_size[0] * frame_size[1])
+        plane_hits = _gray_plane.cache_info().hits
+        self.assertEqual(_gray_plane(frame_size, box, black=False), plane)
+        self.assertEqual(_gray_plane.cache_info().hits, plane_hits + 1)
+
+        pgm = _pgm_bytes(plane, frame_size[0], frame_size[1])
+        self.assertTrue(pgm.startswith(f"P5\n{frame_size[0]} {frame_size[1]}\n255\n".encode("ascii")))
+        self.assertTrue(pgm.endswith(plane))
+        pgm_hits = _pgm_bytes.cache_info().hits
+        self.assertEqual(_pgm_bytes(plane, frame_size[0], frame_size[1]), pgm)
+        self.assertEqual(_pgm_bytes.cache_info().hits, pgm_hits + 1)
 
 
 if __name__ == "__main__":

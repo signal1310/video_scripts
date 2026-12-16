@@ -1,5 +1,6 @@
 """화질 분석 테스트 대역: 실행기 대역, 명령 해석 도우미, 캐시 행 생성기(FFmpeg 없이 측정 흐름 검증)"""
 
+import functools
 import hashlib
 import json
 import math
@@ -22,6 +23,8 @@ _STATS_RE: re.Pattern[str] = re.compile(r"stats_file=([^\[\];]+)")
 _VMAF_LOG_RE: re.Pattern[str] = re.compile(r"log_path=([^:]+):log_fmt=json")
 _GRAY_BAR_LUMA: int = 16
 _GRAY_PICTURE_LUMA: int = 120
+# - 픽셀 평면 캐시 크기. 테스트가 쓰는 크기, 상자, 검은 화면 조합이 모두 들어가는 상한
+PLANE_CACHE_SIZE: int = 32
 # - 대역이 회색조 프레임을 만들 때 쓰는 기본 영상 크기. 실제 크기를 아는 호출자는 `frame_size`로 바꿈
 DEFAULT_FAKE_FRAME_SIZE: tuple[int, int] = (1920, 1080)
 DEFAULT_FAKE_SSIM_SCORE: float = 0.9995
@@ -183,12 +186,14 @@ class FakeFailedCropService(FakeFrameAnalysisService):
         return {"a.mp4": make_failed_crop_result()}
 
 
+@functools.lru_cache(maxsize=PLANE_CACHE_SIZE)
 def _gray_plane(
     frame_size: tuple[int, int], box: tuple[int, int, int, int] | None, *, black: bool
 ) -> bytes:
     """검은 화면이거나 `box` 밖을 화면 여백로 채운 회색조 평면
 
     - 실제 프레임과 같이 화면 여백는 평탄하고 그림과의 경계가 계단이 되게 채움
+    - 반환값이 불변 bytes라 같은 키의 평면을 여러 테스트가 나눠 씀
     """
     width, height = frame_size
     if black:
@@ -210,8 +215,9 @@ def _gray_plane(
     return bytes(plane)
 
 
+@functools.lru_cache(maxsize=PLANE_CACHE_SIZE)
 def _pgm_bytes(plane: bytes, width: int, height: int) -> bytes:
-    """8-bit `P5` PGM 파일 바이트"""
+    """8-bit `P5` PGM 파일 바이트. 평면이 불변이라 같은 입력의 결과를 나눠 씀"""
     return f"P5\n{width} {height}\n255\n".encode("ascii") + plane
 
 

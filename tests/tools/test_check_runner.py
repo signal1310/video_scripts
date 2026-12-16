@@ -13,10 +13,13 @@ from collections.abc import Sequence
 from datetime import datetime
 from unittest.mock import patch
 
+from scripts.check_quick import QuickCheckError
 from scripts.check_runner import (
     FAIL_FAST_CANCELLED_NOTICE,
     OPEN_BACKLOG_REMINDER_THRESHOLD,
     PYRIGHT_THREADS,
+    QUICK_LOG_NOTE,
+    QUICK_TEST_LABEL,
     REAL_FFMPEG_ENV,
     RERUN_TEST_LABEL,
     RUFF_FIX_LABEL,
@@ -818,6 +821,11 @@ class BuildEnvTests(unittest.TestCase):
 
         self.assertEqual(REAL_FFMPEG_ENV, GATE)
 
+    def test_quick_mode_forces_real_ffmpeg_tests_off(self) -> None:
+        """빠른 검사는 사용자가 켠 값도 덮어써 실제 FFmpeg 테스트를 끄는지 검증"""
+        self.assertEqual(build_env({}, quick=True)[REAL_FFMPEG_ENV], "0")
+        self.assertEqual(build_env({REAL_FFMPEG_ENV: "1"}, quick=True)[REAL_FFMPEG_ENV], "0")
+
 
 class PyrightThreadsTests(unittest.TestCase):
     """BasedPyright 스레드 수가 검사 실행기와 커밋 훅에서 같은 값인지 검증"""
@@ -1139,8 +1147,114 @@ class RerunFailedModeTests(unittest.TestCase):
         self.assertIn("끝까지 쓰이지 않아", out)
 
 
+class QuickModeTests(unittest.TestCase):
+    """`--quick`이 변경 대응 검사만 실행하고 검증 기록, 간헐 실패 장부, 실제 FFmpeg 테스트를 쓰지 않는지 검증"""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self.log_dir = pathlib.Path(tmp.name)
+        self.last = self.log_dir / LOG_FILE_NAME
+        for rel in ("scripts/check_runner.py", "tests/tools/test_check_runner.py"):
+            path = self.log_dir / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("", encoding="utf-8")
+
+    def _run(self, returncode: int = 0) -> tuple[int, str, list[CommandSpec], list[dict[str, str]]]:
+        """변경 파일 하나를 흉내 낸 빠른 검사를 실행. (종료 코드, 출력, 실행한 명령, 넘긴 환경)"""
+        ran: list[CommandSpec] = []
+        envs: list[dict[str, str]] = []
+
+        def fake_run(spec: CommandSpec, cwd: str, env: dict[str, str]) -> CommandResult:
+            ran.append(spec)
+            envs.append(dict(env))
+            output = "Ran 1 test\nOK\n" if returncode == 0 else "FAIL: test_x (tests.test_a.A)\nFAILED (failures=1)\n"
+            return CommandResult(spec, returncode, output, 0.1, False)
+
+        out = io.StringIO()
+        with (
+            patch("scripts.check_quick.changed_paths", return_value=["scripts/check_runner.py"]),
+            patch("scripts.check_runner.run_command", fake_run),
+            patch("scripts.check_runner.resolve_log_path", return_value=self.last),
+            patch("scripts.check_runner.apply_ruff_fixes") as apply_fixes,
+            patch("scripts.check_runner.save_verified") as save_verified,
+            patch("scripts.check_runner.record_flaky_failures") as record_failures,
+            patch.dict(os.environ, {REAL_FFMPEG_ENV: "1"}),
+            contextlib.redirect_stdout(out),
+        ):
+            code = main([self.root, "--quick"])
+        self.assertFalse(apply_fixes.called)
+        self.assertFalse(save_verified.called)
+        self.assertFalse(record_failures.called)
+        return code, out.getvalue(), ran, envs
+
+    def test_quick_run_checks_changed_files_only_and_records_nothing(self) -> None:
+        """Ruff, 변경 파일 BasedPyright, 위생 검사, 타깃 테스트만 실행하고 기록을 남기지 않는지 검증"""
+        code, out, ran, _envs = self._run()
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            [spec.label for spec in ran],
+            [
+                "[1/5] Running Ruff static linter...",
+                "[2/5] Running BasedPyright strict type checker...",
+                "[3/5] Running repository hygiene and local-leak check...",
+                QUICK_TEST_LABEL,
+            ],
+        )
+        self.assertIn("scripts/check_runner.py", ran[1].command)
+        self.assertEqual(ran[-1].modules, ("tests.tools.test_check_runner",))
+        self.assertIn("빠른 검사", out)
+        self.assertIn("\nOK", out)
+        self.assertFalse((self.log_dir / "verified").exists())
+        self.assertFalse((self.log_dir / LEDGER_FILE_NAME).exists())
+        self.assertEqual(list_failure_logs(self.log_dir), [])
+
+    def test_quick_run_never_enables_real_ffmpeg_tests(self) -> None:
+        """사용자가 실제 FFmpeg 테스트를 켜 두어도 빠른 검사 환경에서는 끄는지 검증"""
+        _code, _out, ran, envs = self._run()
+        self.assertTrue(ran)
+        self.assertEqual({env[REAL_FFMPEG_ENV] for env in envs}, {"0"})
+
+    def test_failed_quick_run_exits_nonzero_without_failure_log_or_ledger(self) -> None:
+        """빠른 검사가 실패하면 종료 코드 1로 끝나고 실패 로그와 장부를 남기지 않는지 검증"""
+        code, out, ran, _envs = self._run(returncode=1)
+        self.assertEqual(code, 1)
+        self.assertTrue(ran)
+        self.assertIn("FAILED: [1/5] Running Ruff static linter...", out)
+        self.assertIn(QUICK_LOG_NOTE, out)
+        self.assertFalse((self.log_dir / "verified").exists())
+        self.assertFalse((self.log_dir / LEDGER_FILE_NAME).exists())
+        self.assertEqual(list_failure_logs(self.log_dir), [])
+
+    def test_git_failure_exits_nonzero_without_running_checks(self) -> None:
+        """변경 경로 Git 조회가 실패하면 검사를 하나도 실행하지 않고 사유와 함께 종료 코드 1로 끝나는지 검증"""
+        ran: list[CommandSpec] = []
+
+        def fake_run(spec: CommandSpec, _cwd: str, _env: dict[str, str]) -> CommandResult:
+            ran.append(spec)
+            return CommandResult(spec, 0, "", 0.1, False)
+
+        out = io.StringIO()
+        with (
+            patch(
+                "scripts.check_quick.changed_paths",
+                side_effect=QuickCheckError("git diff main 실행에 실패해 변경 경로를 확인하지 못함"),
+            ),
+            patch("scripts.check_runner.run_command", fake_run),
+            patch("scripts.check_runner.resolve_log_path", return_value=self.last),
+            contextlib.redirect_stdout(out),
+        ):
+            code = main([self.root, "--quick"])
+        self.assertEqual(code, 1)
+        self.assertEqual(ran, [])
+        self.assertIn("빠른 검사 중단", out.getvalue())
+        self.assertIn("git diff main", out.getvalue())
+        self.assertFalse((self.log_dir / LEDGER_FILE_NAME).exists())
+
+
 class CheckScriptFlagTests(unittest.TestCase):
-    """`scripts/check.ps1`이 `-FailFast`와 `-RerunFailed`를 선언하고 러너 인자로 넘기는지 검증"""
+    """`scripts/check.ps1`이 `-FailFast`, `-RerunFailed`, `-Quick`를 선언하고 러너 인자로 넘기는지 검증"""
 
     def test_fail_fast_switch_is_declared_and_forwarded(self) -> None:
         """param 블록의 `[switch]$FailFast`와 `--fail-fast` 전달 줄이 있는지 검증"""
@@ -1155,6 +1269,13 @@ class CheckScriptFlagTests(unittest.TestCase):
         self.assertIn("[switch]$RerunFailed", text)
         self.assertIn("if ($RerunFailed) {", text)
         self.assertIn('$runnerArgs += "--rerun-failed"', text)
+
+    def test_quick_switch_is_declared_and_forwarded(self) -> None:
+        """param 블록의 `[switch]$Quick`과 `--quick` 전달 줄이 있는지 검증"""
+        text = (_REPO_ROOT / "scripts" / "check.ps1").read_text(encoding="utf-8")
+        self.assertIn("[switch]$Quick", text)
+        self.assertIn("if ($Quick) {", text)
+        self.assertIn('$runnerArgs += "--quick"', text)
 
 
 if __name__ == "__main__":

@@ -70,8 +70,10 @@
 - 판정: 코드를 직접 읽어 확정(발생 불가 경로 방어 코드 금지 `AGENTS.md` 7절 적용해 기각/근거 기록, low/범위 밖은 사람 확인이나 TODO)
 
 ### 7.3 검증
-- 워커 `completed` 시 브리지가 `check.ps1`을 실행해 `integration_check` 보고(실패 시 같은 워크트리 수정, 워커 자체 보고 불인정)
-- `integration_check` 누락 시 검토 담당이 그 워크트리에서 `check.ps1` 즉시 실행. 병합 후 통합 트리 `check.ps1` 1회 실행. `recovered_unverified`는 `check.ps1` 확인 후에만 `allow_with_violations=true` 병합
+- 워커 `completed` 시 브리지가 `check.ps1 -Quick`을 실행해 `integration_check` 보고(실패 시 같은 워크트리 수정, 워커 자체 보고 불인정)
+  - 빠른 검사는 `main`과 다른 경로로 위생 검사, Ruff, 변경한 `.py`의 BasedPyright, 변경 대응 타깃 `unittest -b`만 실행하고, 문서만 바꾼 트리는 문서를 읽는 테스트로 갈음하며, 검증 기록(`verified/`)과 간헐 실패 장부를 남기지 않고 실제 FFmpeg 테스트를 끔
+- 전체 `check.ps1`은 계획의 한 단계(묶음) 완료 시 `main`에서 1회 실행하고, 공용 코어 계약(`src/core/config.py`, `src/core/models.py` 등) 변경은 빠른 검사가 안내하면 병합 직후 1회 더 실행
+- `integration_check` 누락 시 검토 담당이 그 워크트리에서 `check.ps1 -Quick` 즉시 실행. `recovered_unverified`는 `check.ps1` 확인 후에만 `allow_with_violations=true` 병합
 
 ### 7.4 토큰과 진행 확인
 - 대기: 현황 `tasks.md`(`transcript.md` 미열람), 대기는 `wait-run.mjs` 1회(브리지 `AGENTS.md` 1.1절)

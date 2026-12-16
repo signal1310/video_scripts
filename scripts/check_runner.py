@@ -7,6 +7,9 @@
 - `--rerun-failed`는 직전 실행 로그(`last.log`)에서 실패한 정적 단계와 테스트만 다시 실행하는 중간 확인 모드
   - 대상 선택은 `scripts/check_rerun.py`의 순수 함수가 맡고, 이 모듈은 실행과 종료 코드만 맡음
   - 중간 확인이므로 검증 기록(`verified/`)과 간헐 실패 장부를 쓰지 않고, 실패 로그도 남기지 않음
+- `--quick`은 워커 완료용 경량 검사 모드
+  - 대상은 `scripts/check_quick.py`가 변경 경로로 정하고, 이 모듈은 실행과 종료 코드만 맡음
+  - 검증 기록(`verified/`)과 간헐 실패 장부를 쓰지 않고, 실패 로그도 남기지 않으며 실제 FFmpeg 테스트를 끔
 - 실패한 샤드의 테스트는 한 번만 재실행. 재실행에 모두 통과하면 간헐 실패로 보고 통과 처리하며 장부에 확정 기록(`--no-retry`는 재실행하지 않음)
   - 샤드 요약의 실패 수와 파싱한 테스트 id 수가 다르거나, 픽스처/임포트 실패 줄이 섞이거나, 샤드가 죽었으면 빠진 실패가 생기므로 그 샤드는 모듈 전체로 재실행하고 장부에 확정하지 않음
 - 실패한 테스트는 간헐 실패 장부(`flaky_ledger.py`)에 쌓고, 같은 트리가 다음 실행에서 통과하면 간헐 실패로 확정해 알림. `--flaky-report`는 장부 집계를 출력
@@ -36,7 +39,7 @@ import psutil
 REPO_ROOT: pathlib.Path = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
-from scripts import check_rerun, check_shards  # noqa: E402
+from scripts import check_quick, check_rerun, check_shards  # noqa: E402
 from scripts.check_shards import (  # noqa: E402
     COVERAGE_DATA_NAME,
     COVERAGE_DIR_NAME,
@@ -102,6 +105,10 @@ GATE_STEP_PREFIXES: tuple[str, ...] = ("[1/5]", "[3/5]")
 FAIL_FAST_CANCELLED_NOTICE: str = "실패가 나와 나머지 실행을 중단함(취소된 항목은 실패로 세지 않음):"
 # - 실패 재확인 모드에서 테스트 대상을 한 프로세스로 묶은 명령의 표시 이름
 RERUN_TEST_LABEL: str = "실패 테스트 재확인"
+# - 빠른 검사에서 변경 대응 타깃 테스트를 한 프로세스로 묶은 명령의 표시 이름
+QUICK_TEST_LABEL: str = "빠른 검사 타깃 테스트"
+# - 빠른 검사는 워커 완료 게이트라 실패 로그를 따로 남기지 않음
+QUICK_LOG_NOTE: str = "빠른 검사라 실패 로그를 남기지 않음"
 # - 취소 이벤트를 확인하는 주기. 자식 출력은 별도 스레드가 계속 읽어 파이프가 차지 않게 함
 CANCEL_POLL_SEC: float = 0.05
 
@@ -193,9 +200,15 @@ def apply_ruff_fixes(root: str, ruff_exe: str, env: dict[str, str]) -> tuple[lis
     return changed_files(before, after, root), result
 
 
-def build_env(base: Mapping[str, str]) -> dict[str, str]:
-    """샤드와 단계에 넘길 환경 변수. 실제 FFmpeg 테스트를 기본으로 켜고 UTF-8 모드를 강제"""
-    return {REAL_FFMPEG_ENV: "1", **base, "PYTHONUTF8": "1"}
+def build_env(base: Mapping[str, str], *, quick: bool = False) -> dict[str, str]:
+    """샤드와 단계에 넘길 환경 변수. 실제 FFmpeg 테스트를 기본으로 켜고 UTF-8 모드를 강제
+
+    - 빠른 검사는 워커 완료 게이트라 실제 FFmpeg 테스트를 끔(사용자가 켠 값도 덮어씀)
+    """
+    env = {REAL_FFMPEG_ENV: "1", **base, "PYTHONUTF8": "1"}
+    if quick:
+        env[REAL_FFMPEG_ENV] = "0"
+    return env
 
 
 def working_tree_hash(root: str) -> str | None:
@@ -540,6 +553,70 @@ def run_rerun(root: str, unit_flag: str, env: dict[str, str], last_path: pathlib
     return 1 if failed else 0
 
 
+def quick_specs(root: str, plan: check_quick.QuickPlan, unit_flag: str) -> list[CommandSpec]:
+    """빠른 검사 계획의 명령. 정적 단계 라벨은 전체 검사와 공유하고, 테스트는 대상을 한 프로세스로 묶음
+
+    - BasedPyright는 변경한 `.py` 파일만 검사해 시간을 줄임
+    - 테스트 모듈이 없으면 테스트 명령을 만들지 않음
+    """
+    python_exe = venv_script(root, "python.exe")
+    ruff_label, pyright_label, hygiene_label = check_rerun.STATIC_STEP_LABELS
+    specs = [CommandSpec(ruff_label, [venv_script(root, "ruff.exe"), "check"])]
+    if plan.pyright_files:
+        specs.append(
+            CommandSpec(
+                pyright_label,
+                [venv_script(root, "basedpyright.exe"), "--threads", str(PYRIGHT_THREADS), *plan.pyright_files],
+            )
+        )
+    specs.append(
+        CommandSpec(
+            hygiene_label,
+            [python_exe, os.path.join(root, "scripts", "verify_hygiene.py")],
+        )
+    )
+    if plan.test_modules:
+        specs.append(
+            CommandSpec(
+                label=QUICK_TEST_LABEL,
+                command=shard_command(python_exe, list(plan.test_modules), unit_flag),
+                timeout_sec=SHARD_TIMEOUT_SEC + SHARD_KILL_MARGIN_SEC,
+                modules=plan.test_modules,
+            )
+        )
+    return specs
+
+
+def run_quick(root: str, unit_flag: str, env: dict[str, str]) -> int:
+    """변경 파일 기준 빠른 검사만 실행하고 종료 코드를 반환
+
+    - 계획은 `scripts/check_quick.py`가 만들고, 이 함수는 실행과 보고만 맡음
+    - 워커 완료 게이트라 검증 기록(`verified/`), 간헐 실패 장부, 실패 로그를 남기지 않음
+    - Git 조회가 실패하면 검사를 하나도 실행하지 않고 종료 코드 1로 끝나 조용히 통과하지 않음
+    """
+    try:
+        changed = check_quick.changed_paths(root)
+    except check_quick.QuickCheckError as error:
+        print(f"빠른 검사 중단: {error}", flush=True)
+        return 1
+    plan = check_quick.quick_plan(pathlib.Path(root), changed)
+    _print_text(check_quick.format_plan(plan))
+    started = time.monotonic()
+    results = [run_command(spec, root, env) for spec in quick_specs(root, plan, unit_flag)]
+    failed = [res for res in results if res.failed]
+    for res in results:
+        if res.failed:
+            print(format_failure(res, QUICK_LOG_NOTE), flush=True)
+        else:
+            print(res.spec.label, flush=True)
+            _print_text(res.output)
+    print(
+        f"빠른 검사 {len(results)}개, {time.monotonic() - started:.1f}s, {'FAILED' if failed else 'OK'}",
+        flush=True,
+    )
+    return 1 if failed else 0
+
+
 def _print_text(text: str) -> None:
     if text:
         print(text, end="" if text.endswith("\n") else "\n", flush=True)
@@ -561,6 +638,11 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--rerun-failed",
         action="store_true",
         help="직전 실행 로그에서 실패한 정적 단계와 테스트만 다시 실행(검증 기록과 간헐 실패 장부 미기록)",
+    )
+    parser.add_argument(
+        "--quick",
+        action="store_true",
+        help="변경 파일 기준 빠른 검사(위생, Ruff, 변경 .py의 BasedPyright, 타깃 테스트)만 실행(검증 기록 미기록)",
     )
     return parser.parse_args(argv)
 
@@ -595,11 +677,12 @@ def _run_checks(argv: Sequence[str] | None = None) -> int:  # noqa: C901 - 검�
     - 같은 지문의 검증 기록이 있으면 전체 검사 없이 끝냄(`--force`는 기록을 무시)
     - Ruff 린트와 위생 검사는 샤드보다 먼저 끝내 실패를 몇 초 안에 보고하고, `--fail-fast`는 첫 실패에서 남은 작업을 취소
     - `--rerun-failed`는 직전 로그의 실패 대상만 실행하고 검증 기록과 간헐 실패 장부를 남기지 않음
+    - `--quick`은 변경 파일 기준 경량 검사만 실행하고 검증 기록, 간헐 실패 장부, 실패 로그를 남기지 않음
     """
     args = _parse_args(argv)
     root: str = args.root
     unit_flag = "-v" if args.verbose else "-b"
-    env = build_env(os.environ)
+    env = build_env(os.environ, quick=args.quick)
     started = time.monotonic()
 
     last_path = resolve_log_path(root)
@@ -609,9 +692,11 @@ def _run_checks(argv: Sequence[str] | None = None) -> int:  # noqa: C901 - 검�
         events = read_events(ledger) if ledger is not None else []
         print(format_report(summarize(events)), flush=True)
         return 0
-    # - 재확인 모드는 자동 수정, 지문 조회, 전체 검사를 건너뛰고 선택한 대상만 실행
+    # - 재확인 모드와 빠른 검사 모드는 자동 수정, 지문 조회, 전체 검사를 건너뛰고 선택한 대상만 실행
     if args.rerun_failed:
         return run_rerun(root, unit_flag, env, last_path)
+    if args.quick:
+        return run_quick(root, unit_flag, env)
     changed, fix_result = apply_ruff_fixes(root, venv_script(root, "ruff.exe"), env)
     if fix_result.returncode not in (0, RUFF_VIOLATIONS_EXIT_CODE):
         log_text = _save_run(last_path, [fix_result], time.monotonic() - started)

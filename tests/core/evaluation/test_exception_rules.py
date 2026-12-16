@@ -21,6 +21,14 @@ _SAMPLE_VID = VideoProps(
 class TestExceptionRulesModule(unittest.TestCase):
     """AST 화이트리스트 기반 예외 조건식 파싱, 검증 및 토큰 분리 유틸리티를 검증"""
 
+    def _assert_error_contains(self, cases: dict[str, str]) -> None:
+        for expr, expected in cases.items():
+            with self.subTest(expr=expr):
+                fn, err = validate_exception_token(expr)
+                self.assertIsNone(fn)
+                assert err is not None
+                self.assertIn(expected, err)
+
     def test_split_exception_tokens_delimiters_and_whitespace(self) -> None:
         """쉼표, 세미콜론 구분자 및 공백, 빈 토큰 정리를 검증"""
         self.assertEqual(
@@ -181,6 +189,83 @@ class TestExceptionRulesModule(unittest.TestCase):
                 "b'x' == v.codec",
                 "1j > v.fps",
             ]
+        )
+
+
+    def test_ast_node_handlers_accept_known_forms(self) -> None:
+        """AST 노드 종류별 허용 예제가 검증을 통과하고 기존과 같은 값으로 평가되는지 고정"""
+        self._assert_evaluates(
+            [
+                ("lambda v: 1 == 1", True),  # Constant
+                ("lambda v: v == v", True),  # Name
+                ("v.fps == 60", True),  # Attribute
+                ("len(v.filename) > 3", True),  # Call
+                ("v.codec[0] == 'h'", True),  # Subscript
+                ("v.codec[1:] == '264'", True),  # Slice
+                ("v.fps == 60 and v.width == 1920", True),  # BoolOp
+                ("not v.fps == 0", True),  # UnaryOp
+                ("v.fps / 2 == 30", True),  # BinOp
+                ("10 <= v.duration <= 200", True),  # Compare
+                ("lambda v: 1 if v.fps > 0 else 2", True),  # IfExp
+                ("v.codec in ('h264', 'hevc')", True),  # Tuple
+                ("lambda v: len([1, 2]) == 2", True),  # List
+                ("lambda v: 1 in {1, 2}", True),  # Set
+            ]
+        )
+
+    def test_ast_node_handlers_reject_disallowed_forms(self) -> None:
+        """AST 노드 종류별 거부 예제가 검증 단계에서 기존과 같이 차단되는지 고정"""
+        self._assert_rejected(
+            [
+                "b'x' == v.codec",  # Constant
+                "lambda v: w > 0",  # Name
+                "v.__class__",  # Attribute
+                "lambda v: eval('1')",  # Call
+                "lambda v: [1, 2][v.__class__] == 1",  # Subscript
+                "v.codec[v.__class__:] == ''",  # Slice
+                "v.fps == 60 and v.__class__",  # BoolOp
+                "v.codec == v.__class__",  # Compare
+                "lambda v: 1 if v.__class__ else 2",  # IfExp
+                "lambda v: (v.__class__,) == (1,)",  # Tuple
+                "lambda v: [v.__class__] == []",  # List
+                "lambda v: {v.__class__} == {1}",  # Set
+            ]
+        )
+
+    def test_ast_node_handlers_block_failing_runtime_forms(self) -> None:
+        """검증을 통과해도 실행 시 예외가 나는 예제가 판정 False로 유지되는지 고정"""
+        self._assert_evaluates(
+            [
+                ("v.width[0] == 1", False),  # Subscript 인덱싱 대상 타입
+                ("v.codec[1:2:0] == ''", False),  # Slice 간격 0
+                ("-v.filename > 0", False),  # UnaryOp 피연산자 타입
+            ]
+        )
+
+    def test_rejection_messages_keep_security_wording(self) -> None:
+        """보안 경계 오류 메시지가 노드 종류별로 기존 문구를 유지하는지 고정"""
+        self._assert_error_contains(
+            {
+                "v.__class__": "내부 속성 접근은 허용되지 않습니다: '__class__'",
+                "v.nonexistent_field == 1": "존재하지 않거나 허용되지 않은 비디오 속성입니다: 'nonexistent_field'",
+                "v.codec.title == 'x'": "허용되지 않은 속성 접근입니다: 'title'",
+                "lambda v: eval('1')": "허용되지 않은 함수 호출입니다: 'eval'",
+                "v.filename.format('x') == ''": "허용되지 않은 메서드 호출입니다: 'format'",
+                "v.width << 2": "허용되지 않은 이항 연산자입니다: LShift",
+                "lambda v: [x for x in v.filename]": "허용되지 않은 문법 요소입니다: ListComp",
+            }
+        )
+
+    def test_video_props_derived_attribute_lookup(self) -> None:
+        """VideoProps 파생 속성 조회가 허용 속성은 값을 돌려주고 그 밖은 판정 False로 차단하는지 고정"""
+        self._assert_evaluates(
+            [
+                ("v.aspect_ratio >= 1.7", True),
+                ("lambda v: v.codec.lower", False),
+            ]
+        )
+        self._assert_error_contains(
+            {"v.nonexistent_field == 1": "존재하지 않거나 허용되지 않은 비디오 속성입니다"}
         )
 
 

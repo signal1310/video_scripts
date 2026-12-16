@@ -244,72 +244,132 @@ def _validate_binop_node(
     _validate_expr_ast(node.right, param_name, next_depth)
 
 
-def _validate_expr_ast(node: ast.AST, param_name: str, depth: int = 0) -> None:  # noqa: C901 - AST 노드 종류별 분기 검증
+def _validate_constant_node(
+    node: ast.Constant, _param_name: str, _next_depth: int
+) -> None:
+    """리터럴 타입 화이트리스트 검증"""
+    if node.value is not None and not isinstance(
+        node.value, (int, float, str, bool)
+    ):
+        raise DomainValueError(
+            f"허용되지 않은 리터럴 타입입니다: {type(node.value).__name__}",
+            code=ErrorCode.RULE_SYNTAX_UNSUPPORTED,
+        )
+
+
+def _validate_name_node(
+    node: ast.Name, param_name: str, _next_depth: int
+) -> None:
+    """파라미터 이름만 참조하는지 검증"""
+    if node.id != param_name:
+        raise DomainValueError(
+            f"허용되지 않은 식별자입니다: '{node.id}'",
+            code=ErrorCode.RULE_SYNTAX_UNSUPPORTED,
+        )
+
+
+def _validate_subscript_node(
+    node: ast.Subscript, param_name: str, next_depth: int
+) -> None:
+    """인덱싱 대상과 인덱스, 슬라이스 노드 재귀 검증"""
+    _validate_expr_ast(node.value, param_name, next_depth)
+    _validate_expr_ast(node.slice, param_name, next_depth)
+
+
+def _validate_slice_node(
+    node: ast.Slice, param_name: str, next_depth: int
+) -> None:
+    """슬라이스 하한, 상한, 간격 노드 재귀 검증"""
+    for bound in (node.lower, node.upper, node.step):
+        if bound is not None:
+            _validate_expr_ast(bound, param_name, next_depth)
+
+
+def _validate_boolop_node(
+    node: ast.BoolOp, param_name: str, next_depth: int
+) -> None:
+    """and/or 피연산자 노드 재귀 검증"""
+    for val in node.values:
+        _validate_expr_ast(val, param_name, next_depth)
+
+
+def _validate_unaryop_node(
+    node: ast.UnaryOp, param_name: str, next_depth: int
+) -> None:
+    """단항 연산자 허용 여부 및 피연산자 재귀 검증"""
+    if type(node.op) not in _UNARY_OPS:
+        raise DomainValueError(
+            f"허용되지 않은 단항 연산자입니다: {type(node.op).__name__}",
+            code=ErrorCode.RULE_SYNTAX_UNSUPPORTED,
+        )
+    _validate_expr_ast(node.operand, param_name, next_depth)
+
+
+def _validate_compare_node(
+    node: ast.Compare, param_name: str, next_depth: int
+) -> None:
+    """비교 연산자 허용 여부 및 비교 대상 노드 재귀 검증"""
+    if any(type(op) not in _CMP_OPS for op in node.ops):
+        raise DomainValueError(
+            "허용되지 않은 비교 연산자입니다.",
+            code=ErrorCode.RULE_SYNTAX_UNSUPPORTED,
+        )
+    _validate_expr_ast(node.left, param_name, next_depth)
+    for comp in node.comparators:
+        _validate_expr_ast(comp, param_name, next_depth)
+
+
+def _validate_ifexp_node(
+    node: ast.IfExp, param_name: str, next_depth: int
+) -> None:
+    """조건식 분기 노드 재귀 검증"""
+    for branch in (node.test, node.body, node.orelse):
+        _validate_expr_ast(branch, param_name, next_depth)
+
+
+def _validate_sequence_node(
+    node: ast.Tuple | ast.List | ast.Set, param_name: str, next_depth: int
+) -> None:
+    """튜플, 리스트, 집합 원소 노드 재귀 검증"""
+    for elt in node.elts:
+        _validate_expr_ast(elt, param_name, next_depth)
+
+
+_ExprValidator = Callable[[Any, str, int], None]
+
+# - ast.parse 결과는 노드 클래스가 정확히 일치하므로 isinstance 서브클래스 탐색 없이 타입 조회로 충분
+_AST_VALIDATORS: dict[type[ast.AST], _ExprValidator] = {
+    ast.Constant: _validate_constant_node,
+    ast.Name: _validate_name_node,
+    ast.Attribute: _validate_attribute_node,
+    ast.Call: _validate_call_node,
+    ast.Subscript: _validate_subscript_node,
+    ast.Slice: _validate_slice_node,
+    ast.BoolOp: _validate_boolop_node,
+    ast.UnaryOp: _validate_unaryop_node,
+    ast.BinOp: _validate_binop_node,
+    ast.Compare: _validate_compare_node,
+    ast.IfExp: _validate_ifexp_node,
+    ast.Tuple: _validate_sequence_node,
+    ast.List: _validate_sequence_node,
+    ast.Set: _validate_sequence_node,
+}
+
+
+def _validate_expr_ast(node: ast.AST, param_name: str, depth: int = 0) -> None:
     """허용된 연산과 속성만 사용하는 안전한 조건식 AST인지 재귀 검증"""
     if depth > _MAX_EXPR_AST_DEPTH:
         raise DomainValueError(
             "조건식 중첩 깊이가 허용 상한을 초과했습니다.",
             code=ErrorCode.RULE_NESTING_EXCEEDED,
         )
-    next_depth = depth + 1
-
-    if isinstance(node, ast.Constant):
-        if node.value is not None and not isinstance(
-            node.value, (int, float, str, bool)
-        ):
-            raise DomainValueError(
-                f"허용되지 않은 리터럴 타입입니다: {type(node.value).__name__}",
-                code=ErrorCode.RULE_SYNTAX_UNSUPPORTED,
-            )
-    elif isinstance(node, ast.Name):
-        if node.id != param_name:
-            raise DomainValueError(
-                f"허용되지 않은 식별자입니다: '{node.id}'",
-                code=ErrorCode.RULE_SYNTAX_UNSUPPORTED,
-            )
-    elif isinstance(node, ast.Attribute):
-        _validate_attribute_node(node, param_name, next_depth)
-    elif isinstance(node, ast.Call):
-        _validate_call_node(node, param_name, next_depth)
-    elif isinstance(node, ast.Subscript):
-        _validate_expr_ast(node.value, param_name, next_depth)
-        _validate_expr_ast(node.slice, param_name, next_depth)
-    elif isinstance(node, ast.Slice):
-        for bound in (node.lower, node.upper, node.step):
-            if bound is not None:
-                _validate_expr_ast(bound, param_name, next_depth)
-    elif isinstance(node, ast.BoolOp):
-        for val in node.values:
-            _validate_expr_ast(val, param_name, next_depth)
-    elif isinstance(node, ast.UnaryOp):
-        if type(node.op) not in _UNARY_OPS:
-            raise DomainValueError(
-                f"허용되지 않은 단항 연산자입니다: {type(node.op).__name__}",
-                code=ErrorCode.RULE_SYNTAX_UNSUPPORTED,
-            )
-        _validate_expr_ast(node.operand, param_name, next_depth)
-    elif isinstance(node, ast.BinOp):
-        _validate_binop_node(node, param_name, next_depth)
-    elif isinstance(node, ast.Compare):
-        if any(type(op) not in _CMP_OPS for op in node.ops):
-            raise DomainValueError(
-                "허용되지 않은 비교 연산자입니다.",
-                code=ErrorCode.RULE_SYNTAX_UNSUPPORTED,
-            )
-        _validate_expr_ast(node.left, param_name, next_depth)
-        for comp in node.comparators:
-            _validate_expr_ast(comp, param_name, next_depth)
-    elif isinstance(node, ast.IfExp):
-        for branch in (node.test, node.body, node.orelse):
-            _validate_expr_ast(branch, param_name, next_depth)
-    elif isinstance(node, (ast.Tuple, ast.List, ast.Set)):
-        for elt in node.elts:
-            _validate_expr_ast(elt, param_name, next_depth)
-    else:
+    handler = _AST_VALIDATORS.get(type(node))
+    if handler is None:
         raise DomainValueError(
             f"허용되지 않은 문법 요소입니다: {type(node).__name__}",
             code=ErrorCode.RULE_SYNTAX_UNSUPPORTED,
         )
+    handler(node, param_name, depth + 1)
 
 
 def _eval_guarded_binop(op: ast.operator, left: Any, right: Any) -> Any:
@@ -345,82 +405,154 @@ def _eval_guarded_binop(op: ast.operator, left: Any, right: Any) -> Any:
     return _BIN_OPS[type(op)](left, right)
 
 
-def _eval_expr_ast(node: ast.AST, env: dict[str, Any]) -> Any:  # noqa: C901 - AST 노드 종류별 분기 해석
-    """사전 검증된 AST 노드를 eval/compile 없이 직접 해석하여 값을 평가"""
-    if isinstance(node, ast.Constant):
-        return node.value
-    if isinstance(node, ast.Name):
-        return env[node.id]
-    if isinstance(node, ast.Attribute):
-        target = _eval_expr_ast(node.value, env)
-        if isinstance(target, VideoProps) and node.attr in _SAFE_VIDEO_ATTRS:
-            return getattr(target, node.attr)
+def _eval_slice_value(node: ast.Slice, env: dict[str, Any]) -> slice:
+    """슬라이스 하한, 상한, 간격을 평가해 slice 객체 생성"""
+    lower = _eval_expr_ast(node.lower, env) if node.lower is not None else None
+    upper = _eval_expr_ast(node.upper, env) if node.upper is not None else None
+    step = _eval_expr_ast(node.step, env) if node.step is not None else None
+    return slice(lower, upper, step)
+
+
+def _eval_constant_node(node: ast.Constant, _env: dict[str, Any]) -> Any:
+    """리터럴 노드 값을 그대로 반환"""
+    return node.value
+
+
+def _eval_name_node(node: ast.Name, env: dict[str, Any]) -> Any:
+    """식별자 이름으로 평가 환경 값을 조회"""
+    return env[node.id]
+
+
+def _video_attr_value(target: Any, attr: str) -> Any:
+    """VideoProps 허용 속성 값 조회, 파생 속성(aspect_ratio 등) 확장 지점"""
+    if isinstance(target, VideoProps) and attr in _SAFE_VIDEO_ATTRS:
+        return getattr(target, attr)
+    raise DomainAttributeError(
+        f"접근할 수 없는 속성입니다: '{attr}'",
+        code=ErrorCode.RULE_ATTR_ACCESS_DENIED,
+    )
+
+
+def _eval_attribute_node(node: ast.Attribute, env: dict[str, Any]) -> Any:
+    """허용 속성 접근을 VideoProps 값 조회로 위임"""
+    return _video_attr_value(_eval_expr_ast(node.value, env), node.attr)
+
+
+def _eval_call_node(node: ast.Call, env: dict[str, Any]) -> Any:
+    """허용 함수 또는 문자열 메서드 호출 평가"""
+    args = [_eval_expr_ast(arg, env) for arg in node.args]
+    if isinstance(node.func, ast.Name):
+        return _SAFE_FUNCTIONS[node.func.id](*args)
+    if isinstance(node.func, ast.Attribute):
+        recv = _eval_expr_ast(node.func.value, env)
+        if isinstance(recv, str) and node.func.attr in _SAFE_STR_METHODS:
+            return getattr(recv, node.func.attr)(*args)
         raise DomainAttributeError(
-            f"접근할 수 없는 속성입니다: '{node.attr}'",
-            code=ErrorCode.RULE_ATTR_ACCESS_DENIED,
+            f"호출할 수 없는 메서드입니다: '{node.func.attr}'",
+            code=ErrorCode.RULE_CALL_DENIED,
         )
-    if isinstance(node, ast.Call):
-        args = [_eval_expr_ast(arg, env) for arg in node.args]
-        if isinstance(node.func, ast.Name):
-            return _SAFE_FUNCTIONS[node.func.id](*args)
-        if isinstance(node.func, ast.Attribute):
-            recv = _eval_expr_ast(node.func.value, env)
-            if isinstance(recv, str) and node.func.attr in _SAFE_STR_METHODS:
-                return getattr(recv, node.func.attr)(*args)
-            raise DomainAttributeError(
-                f"호출할 수 없는 메서드입니다: '{node.func.attr}'",
-                code=ErrorCode.RULE_CALL_DENIED,
-            )
-    if isinstance(node, ast.Subscript):
-        target = _eval_expr_ast(node.value, env)
-        if not isinstance(target, (str, list, tuple, dict)):
-            raise DomainTypeError(
-                f"인덱싱을 지원하지 않는 타입입니다: {type(target).__name__}",
-                code=ErrorCode.RULE_INDEX_TYPE,
-            )
-        if isinstance(node.slice, ast.Slice):
-            lower = _eval_expr_ast(node.slice.lower, env) if node.slice.lower is not None else None
-            upper = _eval_expr_ast(node.slice.upper, env) if node.slice.upper is not None else None
-            step = _eval_expr_ast(node.slice.step, env) if node.slice.step is not None else None
-            return target[slice(lower, upper, step)]
-        return target[_eval_expr_ast(node.slice, env)]
-    if isinstance(node, ast.BoolOp):
-        is_and = isinstance(node.op, ast.And)
-        result: Any = is_and
-        for val_node in node.values:
-            result = _eval_expr_ast(val_node, env)
-            if (is_and and not result) or (not is_and and result):
-                return result
-        return result
-    if isinstance(node, ast.UnaryOp):
-        return _UNARY_OPS[type(node.op)](_eval_expr_ast(node.operand, env))
-    if isinstance(node, ast.BinOp):
-        return _eval_guarded_binop(
-            node.op, _eval_expr_ast(node.left, env), _eval_expr_ast(node.right, env)
-        )
-    if isinstance(node, ast.Compare):
-        left = _eval_expr_ast(node.left, env)
-        for op, comp_node in zip(node.ops, node.comparators, strict=True):
-            right = _eval_expr_ast(comp_node, env)
-            if not _CMP_OPS[type(op)](left, right):
-                return False
-            left = right
-        return True
-
-    if isinstance(node, ast.IfExp):
-        branch = node.body if _eval_expr_ast(node.test, env) else node.orelse
-        return _eval_expr_ast(branch, env)
-    if isinstance(node, ast.Tuple):
-        return tuple(_eval_expr_ast(elt, env) for elt in node.elts)
-    if isinstance(node, ast.List):
-        return [_eval_expr_ast(elt, env) for elt in node.elts]
-    if isinstance(node, ast.Set):
-        return {_eval_expr_ast(elt, env) for elt in node.elts}
-
     raise DomainValueError(
         f"지원하지 않는 AST 노드입니다: {type(node).__name__}",
         code=ErrorCode.RULE_SYNTAX_UNSUPPORTED,
     )
+
+
+def _eval_subscript_node(node: ast.Subscript, env: dict[str, Any]) -> Any:
+    """인덱싱 대상 타입 확인 뒤 인덱스 또는 슬라이스로 값 조회"""
+    target = _eval_expr_ast(node.value, env)
+    if not isinstance(target, (str, list, tuple, dict)):
+        raise DomainTypeError(
+            f"인덱싱을 지원하지 않는 타입입니다: {type(target).__name__}",
+            code=ErrorCode.RULE_INDEX_TYPE,
+        )
+    if isinstance(node.slice, ast.Slice):
+        return target[_eval_slice_value(node.slice, env)]
+    return target[_eval_expr_ast(node.slice, env)]
+
+
+def _eval_boolop_node(node: ast.BoolOp, env: dict[str, Any]) -> Any:
+    """and/or 단축 평가 후 마지막 피연산자 값 반환"""
+    is_and = isinstance(node.op, ast.And)
+    result: Any = is_and
+    for val_node in node.values:
+        result = _eval_expr_ast(val_node, env)
+        if (is_and and not result) or (not is_and and result):
+            return result
+    return result
+
+
+def _eval_unaryop_node(node: ast.UnaryOp, env: dict[str, Any]) -> Any:
+    """단항 연산자 적용"""
+    return _UNARY_OPS[type(node.op)](_eval_expr_ast(node.operand, env))
+
+
+def _eval_binop_node(node: ast.BinOp, env: dict[str, Any]) -> Any:
+    """상한 검증을 거친 이항 연산 적용"""
+    return _eval_guarded_binop(
+        node.op, _eval_expr_ast(node.left, env), _eval_expr_ast(node.right, env)
+    )
+
+
+def _eval_compare_node(node: ast.Compare, env: dict[str, Any]) -> Any:
+    """연쇄 비교를 앞에서부터 평가하고 불일치 시 False 반환"""
+    left = _eval_expr_ast(node.left, env)
+    for op, comp_node in zip(node.ops, node.comparators, strict=True):
+        right = _eval_expr_ast(comp_node, env)
+        if not _CMP_OPS[type(op)](left, right):
+            return False
+        left = right
+    return True
+
+
+def _eval_ifexp_node(node: ast.IfExp, env: dict[str, Any]) -> Any:
+    """조건 결과에 따라 분기 식 하나만 평가"""
+    branch = node.body if _eval_expr_ast(node.test, env) else node.orelse
+    return _eval_expr_ast(branch, env)
+
+
+def _eval_tuple_node(node: ast.Tuple, env: dict[str, Any]) -> Any:
+    """튜플 원소를 순서대로 평가"""
+    return tuple(_eval_expr_ast(elt, env) for elt in node.elts)
+
+
+def _eval_list_node(node: ast.List, env: dict[str, Any]) -> Any:
+    """리스트 원소를 순서대로 평가"""
+    return [_eval_expr_ast(elt, env) for elt in node.elts]
+
+
+def _eval_set_node(node: ast.Set, env: dict[str, Any]) -> Any:
+    """집합 원소를 평가"""
+    return {_eval_expr_ast(elt, env) for elt in node.elts}
+
+
+_ExprEvaluator = Callable[[Any, dict[str, Any]], Any]
+
+_AST_EVALUATORS: dict[type[ast.AST], _ExprEvaluator] = {
+    ast.Constant: _eval_constant_node,
+    ast.Name: _eval_name_node,
+    ast.Attribute: _eval_attribute_node,
+    ast.Call: _eval_call_node,
+    ast.Subscript: _eval_subscript_node,
+    ast.BoolOp: _eval_boolop_node,
+    ast.UnaryOp: _eval_unaryop_node,
+    ast.BinOp: _eval_binop_node,
+    ast.Compare: _eval_compare_node,
+    ast.IfExp: _eval_ifexp_node,
+    ast.Tuple: _eval_tuple_node,
+    ast.List: _eval_list_node,
+    ast.Set: _eval_set_node,
+}
+
+
+def _eval_expr_ast(node: ast.AST, env: dict[str, Any]) -> Any:
+    """사전 검증된 AST 노드를 eval/compile 없이 직접 해석하여 값을 평가"""
+    handler = _AST_EVALUATORS.get(type(node))
+    if handler is None:
+        raise DomainValueError(
+            f"지원하지 않는 AST 노드입니다: {type(node).__name__}",
+            code=ErrorCode.RULE_SYNTAX_UNSUPPORTED,
+        )
+    return handler(node, env)
 
 
 _SAFE_PREDICATE_ERRORS = (TypeError, ValueError, ZeroDivisionError, KeyError, IndexError, AttributeError)

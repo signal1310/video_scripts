@@ -20,7 +20,7 @@
 | **목표** | 정기 리뷰용 모듈 건강 리포트와 감사 체크(`0-1`\~`0-2`), `EncodeCoordinator` 분리, 예외 규칙 AST 핸들러 테이블화, 잔여 고복잡도 함수/실제 파편/디미터 체인 정리(`1-1`\~`1-4`), `EncodePlan`/`ffmpeg_command`/`encode_gate` 확장 경계 및 `EncodeState`/`batch_subdir_for` 안전장치 정비(`2-1`\~`2-2`) |
 | **배경** | `EncodeCoordinator`(742줄, `src` 임포트 42개 1위, 필드 32개)와 `encode_plan`/`ffmpeg_command`/`encode_gate`의 고정 분기가 앞으로 진행할 `encode-history`와 `docs/todo.md` 1.2절(예외 규칙 문법 확장), 2절(비절약 인코딩 8종)의 핵심 병목이자 수정 집중 지점이기 때문 |
 | **진행 상황** | `codebase-cleanup`과 `policy-and-lifecycle` 완료(`0-1` 착수 가능) |
-| **다음 작업** | `0-1`부터 순차 착수 |
+| **다음 작업** | `0-2` 검토 담당 작업(7.2절 문장 반영과 기준선 확정), 이어서 `1-1` 설계(Opus medium) |
 
 **단계 요약**
 
@@ -185,7 +185,7 @@
 
 | 단계 | 내용 | 주체 | 상태 | 선행 | 근거 | 모델 | 기대 효과 |
 |---|---|---|---|---|---|---|---|
-| `0-1` | `scripts/report_module_health.py` 신설(OOP 결합도, 핫스팟, 디미터, `tests/` 비공개 접근 리포트) 및 `periodic-review` 스킬 연동 | 워커 + 검토(스킬 동기화) | `미착수` | - | 4.1절 1항, M1, M2 | Sonnet | 정기 리뷰 시 구조 부채 집중 지점 자동 파악 |
+| `0-1` | `scripts/report_module_health.py` 신설(OOP 결합도, 핫스팟, 디미터, `tests/` 비공개 접근 리포트) 및 `periodic-review` 스킬 연동 | 워커 + 검토(스킬 동기화) | `병합` | - | 4.1절 1항, M1, M2 | Sonnet | 정기 리뷰 시 구조 부채 집중 지점 자동 파악 |
 | `0-2` | `docs/review.md` 7.2절 테스트 비공개 접근 감사 체크 추가 + `report_module_health.py` 초기 기준선 및 `C901 = 15` 실측 | 검토 | `미착수` | `0-1` | 4.1절 2항, M4 | Sonnet/Opus | `1-1`~`1-4` 브리프 입력 기준선 확정 |
 | `1-1` | `EncodeCoordinator` 특성화 테스트 고정 및 협력 객체 분리(OOP 지표 감축) | 워커 | `미착수` | `0-2` | 4.2절 1항, M3 | Opus 설계 + Sonnet | `Ce=42` 최대 Fan-Out 허브 해소 |
 | `1-2` | `exception_rules.py` AST 노드별 검증/평가 핸들러 테이블화 및 파생 속성 경계 분리 | 워커 | `미착수` | `0-2` | 4.2절 2항 | Sonnet | AST 복잡도 해소 및 문법 확장 OCP 기반 확보 |
@@ -217,7 +217,9 @@
 
 ## 8. 진행 기록
 
-없음(착수 전).
+- `0-1` 병합: 구현 `830d195`, 감사 지적 보정 `8ebcccc`(main 병합 `48fa532`, squash), 문서 경량 검증 목록 보정 `cf77da6`(main 병합 `41837b5`). main 전체 `check.ps1` 통과(검증 트리 `7441eb2c1d`)
+- 편차(승인 전 보정): 문서 경량 검증 목록(`scripts/check_docs_only.py`의 `DOC_READING_TESTS`)에 신규 테스트 모듈이 빠져 main 검사가 실패했고, 한 줄 추가로 보정함. 계획 범위 밖 파일이지만 0-1 병합의 필수 동기화임
+- `0-2` 측정(Opus medium 읽기 전용 하위 에이전트): `C901` 15 기준 위반 14건(그중 `noqa: C901` 5건, 15 하향 시 새로 걸리는 9건은 src 4건, scripts 1건, tests 4건). 기준선 대조는 `EncodeCoordinator` Ce 42, 메서드 45, 필드 32 일치, tests 비공개 접근 2,623건 일치, 디미터 1위는 `cleanup_ui_resets.py`(14건)로 확인됨(계획서는 `session_persistence` 10건을 1위로 적었으나 10건은 2위)
 
 ---
 

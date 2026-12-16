@@ -25,6 +25,12 @@ _ALLOWED_TARGETS: dict[str, frozenset[str]] = {
     "gui": frozenset({"core", "service", "gui"}),
 }
 
+# - 자식 인터프리터가 임포트 중 잠금이나 IO에서 멈춰도 테스트가 매달리지 않도록 두는 상한.
+#   샤드 제한 시간(300초)보다 훨씬 짧아 매달림이 명확한 실패 메시지로 먼저 드러남
+_CHILD_TIMEOUT_SEC: int = 120
+# - 실패 메시지에 붙이는 자식 출력 꼬리 길이. 원인 단서는 남기고 메시지는 짧게 유지
+_CHILD_OUTPUT_TAIL_CHARS: int = 1000
+
 
 def _imported_modules(path: pathlib.Path) -> set[str]:
     """파일이 절대 경로로 임포트하는 `src` 모듈 이름 집합"""
@@ -135,13 +141,48 @@ def _find_cycle(graph: dict[str, set[str]]) -> list[str]:
     return []
 
 
+def _child_output_tail(output: str | bytes | None) -> str:
+    """자식 프로세스 stdout/stderr 꼬리. 부분 출력은 바이트로 올 수 있어 함께 처리"""
+    if output is None:
+        return ""
+    text = output.decode("utf-8", "replace") if isinstance(output, bytes) else output
+    stripped = text.strip()
+    if len(stripped) <= _CHILD_OUTPUT_TAIL_CHARS:
+        return stripped
+    return f"...{stripped[-_CHILD_OUTPUT_TAIL_CHARS:]}"
+
+
 def _loaded_modules_after(statement: str) -> set[str]:
-    """새 인터프리터에서 임포트 문을 실행한 뒤 로드된 모듈 이름 집합 반환"""
+    """새 인터프리터에서 임포트 문을 실행한 뒤 로드된 모듈 이름 집합 반환
+
+    - 자식이 임포트 중 잠금이나 IO에서 멈춰도 테스트가 매달리지 않도록 제한 시간을 둠
+    - 실패와 시간 초과는 실행 문장과 자식 출력 꼬리를 담은 `AssertionError`로 올려 원인을 바로 보이게 함
+    """
     code = f"import json, sys; {statement}; print(json.dumps(sorted(sys.modules)))"
     env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
-    out = subprocess.run(
-        [sys.executable, "-c", code], cwd=_REPO_ROOT, capture_output=True, text=True, check=True, env=env
-    )
+    try:
+        out = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=_REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+            stdin=subprocess.DEVNULL,
+            timeout=_CHILD_TIMEOUT_SEC,
+            env=env,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise AssertionError(
+            f"자식 프로세스가 제한 시간 {_CHILD_TIMEOUT_SEC}초를 넘겨 종료됨: {statement}\n"
+            f"stdout:\n{_child_output_tail(error.stdout)}\n"
+            f"stderr:\n{_child_output_tail(error.stderr)}"
+        ) from error
+    except subprocess.CalledProcessError as error:
+        raise AssertionError(
+            f"자식 프로세스가 종료 코드 {error.returncode}로 실패함: {statement}\n"
+            f"stdout:\n{_child_output_tail(error.stdout)}\n"
+            f"stderr:\n{_child_output_tail(error.stderr)}"
+        ) from error
     return set(json.loads(out.stdout))
 
 
@@ -283,6 +324,50 @@ class TestPyQt6Isolation(unittest.TestCase):
             "for m in pkgutil.walk_packages(p.__path__, p.__name__ + '.')]"
         )
         self.assertFalse({name for name in loaded if name.split(".")[0] == "PyQt6"})
+
+
+class TestChildProcessFailure(unittest.TestCase):
+    """자식 프로세스가 매달리거나 실패할 때 원인을 담은 실패로 드러나는지 검증"""
+
+    def test_child_runs_with_time_limit_and_closed_stdin(self) -> None:
+        """자식 실행에 제한 시간과 닫힌 표준 입력이 전달됨을 검증"""
+        completed = subprocess.CompletedProcess(args=[], returncode=0, stdout='["src.sample"]', stderr="")
+        with mock.patch(f"{__name__}.subprocess.run", return_value=completed) as run:
+            loaded = _loaded_modules_after("import src.core")
+        kwargs = run.call_args.kwargs
+        self.assertEqual(kwargs["timeout"], _CHILD_TIMEOUT_SEC)
+        self.assertIs(kwargs["stdin"], subprocess.DEVNULL)
+        self.assertEqual(loaded, {"src.sample"})
+
+    def test_timeout_raises_message_with_limit_and_statement(self) -> None:
+        """자식이 제한 시간을 넘기면 제한 시간과 실행 문장, 출력 꼬리를 담아 실패함을 검증"""
+        expired = subprocess.TimeoutExpired(
+            cmd="python", timeout=_CHILD_TIMEOUT_SEC, output=b"partial stdout", stderr=b"partial stderr"
+        )
+        with (
+            mock.patch(f"{__name__}.subprocess.run", side_effect=expired),
+            self.assertRaises(AssertionError) as caught,
+        ):
+            _loaded_modules_after("import src.service")
+        message = str(caught.exception)
+        self.assertIn(f"{_CHILD_TIMEOUT_SEC}초", message)
+        self.assertIn("import src.service", message)
+        self.assertIn("partial stdout", message)
+        self.assertIn("partial stderr", message)
+
+    def test_non_zero_exit_raises_message_with_return_code(self) -> None:
+        """자식이 0이 아닌 코드로 끝나면 종료 코드와 출력 꼬리를 담아 실패함을 검증"""
+        failed = subprocess.CalledProcessError(returncode=3, cmd="python", output="child stdout", stderr="child stderr")
+        with (
+            mock.patch(f"{__name__}.subprocess.run", side_effect=failed),
+            self.assertRaises(AssertionError) as caught,
+        ):
+            _loaded_modules_after("import src.core")
+        message = str(caught.exception)
+        self.assertIn("종료 코드 3", message)
+        self.assertIn("import src.core", message)
+        self.assertIn("child stdout", message)
+        self.assertIn("child stderr", message)
 
 
 if __name__ == "__main__":

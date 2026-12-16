@@ -180,6 +180,15 @@ class EncodeCoordinatorTests(GuiTestCase):
         self._patch("src.gui.controllers.encode_coordinator.probe_ffmpeg_capability", self._probe)
         self.ready_to_close: int = 0
         self.reloader = _RecordingReloader()
+        created_actions: list[item_actions_module.EncodeItemActions] = []
+
+        def make_item_actions(*args: Any) -> item_actions_module.EncodeItemActions:
+            # - 소유자가 만든 항목 조작 대상을 테스트가 공개 메서드로 부를 수 있게 보관
+            actions = item_actions_module.EncodeItemActions(*args)
+            created_actions.append(actions)
+            return actions
+
+        self._patch("src.gui.controllers.encode_coordinator.EncodeItemActions", make_item_actions)
         self.coordinator = EncodeCoordinator(
             self.parent,
             self.session,
@@ -188,6 +197,7 @@ class EncodeCoordinatorTests(GuiTestCase):
             self._on_ready_to_close,
             manual_reload=cast("Any", self.reloader),
         )
+        self.items: item_actions_module.EncodeItemActions = created_actions[0]
         self.report: Any = _report(self.root, [make_eval(make_video(filename="a.mp4"))])
         self.coordinator.attach_menu(
             make_menu_callbacks(),
@@ -974,8 +984,8 @@ class EncodeCoordinatorTests(GuiTestCase):
             mock.patch.object(EncodeController, "retry_replace") as retry,
             mock.patch.object(item_actions_module, "ask_forfeit") as ask,
         ):
-            self.coordinator._items.retry_replace(path)
-            self.coordinator._items.forfeit_replace(path)
+            self.items.retry_replace(path)
+            self.items.forfeit_replace(path)
             retry.assert_not_called()
             ask.assert_not_called()
         self._start_with_views()
@@ -983,7 +993,7 @@ class EncodeCoordinatorTests(GuiTestCase):
             mock.patch.object(item_actions_module, "ask_forfeit", return_value=False) as ask,
             mock.patch.object(EncodeController, "forfeit_replace") as forfeit,
         ):
-            self.coordinator._items.forfeit_replace(path)
+            self.items.forfeit_replace(path)
             ask.assert_called_once()
             forfeit.assert_not_called()
 
@@ -997,8 +1007,8 @@ class EncodeCoordinatorTests(GuiTestCase):
             mock.patch.object(item_actions_module, "ask_forfeit", return_value=True),
             mock.patch.object(item_actions_module.QMessageBox, "information") as notice,
         ):
-            self.coordinator._items.retry_replace(path)
-            self.coordinator._items.forfeit_replace(path)
+            self.items.retry_replace(path)
+            self.items.forfeit_replace(path)
         self.assertEqual(notice.call_count, 2)
         self.assertIn(item_actions_module.RETRY_BUSY_TEXT, notice.call_args_list[0].args)
 
@@ -1010,15 +1020,15 @@ class EncodeCoordinatorTests(GuiTestCase):
             mock.patch.object(item_actions_module, "ask_discard_replace", return_value=False) as ask,
             mock.patch.object(EncodeController, "discard_replace") as discard,
         ):
-            self.coordinator._items.discard_replace(path)
+            self.items.discard_replace(path)
             ask.assert_called_once()
             discard.assert_not_called()
         with (
             mock.patch.object(item_actions_module, "ask_discard_replace", return_value=True),
             mock.patch.object(EncodeController, "discard_replace", return_value=(True, "")) as discard,
-            mock.patch.object(self.coordinator._items, "_refresh_batch") as refresh,
+            mock.patch.object(EncodeProgressWindow, "refresh_rows") as refresh,
         ):
-            self.coordinator._items.discard_replace(path)
+            self.items.discard_replace(path)
         discard.assert_called_once()
         refresh.assert_called_once()
 
@@ -1033,10 +1043,10 @@ class EncodeCoordinatorTests(GuiTestCase):
                 "discard_replace",
                 return_value=(False, "임시 결과 파일을 삭제하지 못했습니다: 공유 위반"),
             ),
-            mock.patch.object(self.coordinator._items, "_refresh_batch") as refresh,
+            mock.patch.object(EncodeProgressWindow, "refresh_rows") as refresh,
             mock.patch.object(item_actions_module.QMessageBox, "information") as notice,
         ):
-            self.coordinator._items.discard_replace(path)
+            self.items.discard_replace(path)
         refresh.assert_not_called()
         self.assertIn("공유 위반", notice.call_args.args[2])
 
@@ -1050,7 +1060,7 @@ class EncodeCoordinatorTests(GuiTestCase):
             ) as ask,
             mock.patch.object(EncodeController, "replace_designated") as replace,
         ):
-            self.coordinator._items.replace_designated(path)
+            self.items.replace_designated(path)
             ask.assert_called_once()
             replace.assert_not_called()
         with (
@@ -1058,9 +1068,9 @@ class EncodeCoordinatorTests(GuiTestCase):
                 item_actions_module, "ask_replace_designated", return_value=True
             ),
             mock.patch.object(EncodeController, "replace_designated", return_value=True) as replace,
-            mock.patch.object(self.coordinator._items, "_refresh_batch") as refresh,
+            mock.patch.object(EncodeProgressWindow, "refresh_rows") as refresh,
         ):
-            self.coordinator._items.replace_designated(path)
+            self.items.replace_designated(path)
         replace.assert_called_once()
         refresh.assert_called_once()
 
@@ -1074,10 +1084,10 @@ class EncodeCoordinatorTests(GuiTestCase):
             mock.patch.object(item_actions_module.QMessageBox, "information") as notice,
             mock.patch("os.startfile", create=True) as start,
         ):
-            self.coordinator._items.open_file(existing)
-            self.coordinator._items.open_file(missing)
-            self.coordinator._items.preview_file(existing)
-            self.coordinator._items.preview_file(missing)
+            self.items.open_file(existing)
+            self.items.open_file(missing)
+            self.items.preview_file(existing)
+            self.items.preview_file(missing)
         start.assert_called_once_with(existing)
         self.preview.preview_path.assert_called_once_with(existing, owner=self.coordinator._progress_window)
         self.assertEqual(notice.call_count, 2)
@@ -1087,13 +1097,13 @@ class EncodeCoordinatorTests(GuiTestCase):
         calls: list[tuple[str, object]] = []
         self.coordinator._compare_files = _recording_opener(calls)
         self.coordinator._ensure_progress_window()
-        self.coordinator._items.compare_files("C:/work/a.mp4")
+        self.items.compare_files("C:/work/a.mp4")
         self.assertEqual(calls, [("C:/work/a.mp4", self.coordinator._progress_window)])
 
     def test_compare_files_without_an_opener_does_nothing(self) -> None:
         """비교 열기 함수가 없으면 진행 창 비교 요청이 조용히 끝나는지 검증"""
         self.coordinator._compare_files = None
-        self.coordinator._items.compare_files("C:/work/a.mp4")
+        self.items.compare_files("C:/work/a.mp4")
         self.assertIsNone(self.coordinator._progress_window)
 
     def test_replace_retry_finished_signal_refreshes_the_rows_from_the_record(self) -> None:
@@ -1112,7 +1122,7 @@ class EncodeCoordinatorTests(GuiTestCase):
             mock.patch.object(EncodeController, "forfeit_replace", return_value=True),
             mock.patch.object(EncodeProgressWindow, "refresh_rows") as refresh,
         ):
-            self.coordinator._items.forfeit_replace(path)
+            self.items.forfeit_replace(path)
         refresh.assert_called_once()
 
     def _resumable_batch(self, root: str, name: str) -> int:
@@ -1270,11 +1280,11 @@ class EncodeCoordinatorTests(GuiTestCase):
         planned = os.path.join(self.root, "_인코딩결과", "g.mp4")
         source = self._resume_with_row("g.mp4", {"state": EncodeState.FAILED, "reason": PART_LEFT, "output_path": planned})
         with mock.patch.object(coordinator_module.LeftoverCleanup, "trash_part") as trash:
-            self.coordinator._items.trash_leftover(source)
+            self.items.trash_leftover(source)
         trash.assert_called_once_with(planned + ".part")
         other = self._resume_with_row("h.mp4", {"state": EncodeState.FAILED, "reason": "다른 실패", "output_path": planned})
         with mock.patch.object(coordinator_module.LeftoverCleanup, "trash_part") as trash:
-            self.coordinator._items.trash_leftover(other)
+            self.items.trash_leftover(other)
         trash.assert_not_called()
 
     def _batch_at(self, root_spec: str, name: str) -> int:
@@ -1354,7 +1364,7 @@ class EncodeCoordinatorTests(GuiTestCase):
             "h.mp4", {"state": EncodeState.REPLACE_PENDING, "reason": "교체 실패", "part_path": output + ".part", "output_path": output}
         )
         with mock.patch.object(item_actions_module, "reveal_path", return_value=True) as reveal:
-            self.assertTrue(self.coordinator._items.reveal_leftover(source))
+            self.assertTrue(self.items.reveal_leftover(source))
         reveal.assert_called_once_with(output + ".part")
 
     def test_reveal_leftover_uses_the_planned_part_of_a_part_left_failure(self) -> None:
@@ -1362,7 +1372,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         planned = os.path.join(self.root, "_인코딩결과", "i.mp4")
         source = self._resume_with_row("i.mp4", {"state": EncodeState.FAILED, "reason": PART_LEFT, "output_path": planned})
         with mock.patch.object(item_actions_module, "reveal_path", return_value=True) as reveal:
-            self.assertTrue(self.coordinator._items.reveal_leftover(source))
+            self.assertTrue(self.items.reveal_leftover(source))
         reveal.assert_called_once_with(planned + ".part")
 
     def test_reveal_leftover_is_false_for_done_rows_so_their_result_opens(self) -> None:
@@ -1370,7 +1380,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         output = os.path.join(self.root, "_인코딩결과", "j.mp4")
         source = self._resume_with_row("j.mp4", {"state": EncodeState.DONE, "output_path": output, "part_path": None})
         with mock.patch.object(item_actions_module, "reveal_path") as reveal:
-            self.assertFalse(self.coordinator._items.reveal_leftover(source))
+            self.assertFalse(self.items.reveal_leftover(source))
         reveal.assert_not_called()
 
     def test_reveal_leftover_says_the_file_is_missing_when_the_part_is_gone(self) -> None:
@@ -1381,7 +1391,7 @@ class EncodeCoordinatorTests(GuiTestCase):
             mock.patch.object(item_actions_module, "reveal_path", return_value=False),
             mock.patch.object(item_actions_module.QMessageBox, "information") as notice,
         ):
-            self.assertTrue(self.coordinator._items.reveal_leftover(source))
+            self.assertTrue(self.items.reveal_leftover(source))
         notice.assert_called_once()
 
     def _done_row(self, path: str, output: str) -> ItemRow:

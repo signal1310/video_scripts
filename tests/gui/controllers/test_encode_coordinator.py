@@ -49,6 +49,7 @@ from src.core.smart_action import SmartAction
 from src.core.workspace_paths import resolve_source_filepath
 from src.gui.controllers import encode_coordinator as coordinator_module
 from src.gui.controllers import encode_item_actions as item_actions_module
+from src.gui.controllers.encode_completion import CompletionFlow
 from src.gui.controllers.encode_controller import ControllableRunner, EncodeController
 from src.gui.controllers.encode_coordinator import CompareOpener, EncodeCoordinator
 from src.gui.controllers.encode_worker import BatchFinished
@@ -243,9 +244,32 @@ class EncodeCoordinatorTests(GuiTestCase):
     def _on_ready_to_close(self) -> None:
         self.ready_to_close += 1
 
+    def _events(self, parent: QWidget | None = None) -> EncodeController:
+        """소유자가 창 아래에 자식으로 등록한 실행 컨트롤러. 공개 신호를 그대로 보내는 데 씀"""
+        controller = (self.parent if parent is None else parent).findChild(EncodeController)
+        assert controller is not None
+        return controller
+
+    def _coordinator_with_reload(
+        self, session: Any, reloader: ManualTargetReloader
+    ) -> tuple[EncodeCoordinator, EncodeController]:
+        """지정 재읽기 조율자를 생성자로 받은 소유자를 새 창 아래에 만들어 그 실행 컨트롤러와 함께 돌려줌"""
+        parent = QWidget()
+        self.addCleanup(parent.deleteLater)
+        coordinator = EncodeCoordinator(
+            parent,
+            session,
+            lambda: self.busy,
+            self.preview,
+            self._on_ready_to_close,
+            manual_reload=reloader,
+        )
+        self.addCleanup(coordinator.close)
+        return coordinator, self._events(parent)
+
     def test_done_event_requests_a_manual_target_reload(self) -> None:
         """완료 이벤트가 실행기가 지운 인코딩 지정을 다시 읽도록 재읽기 요청을 한 번 보내는지 검증"""
-        self.coordinator._on_event(EncodeEvent(EVENT_STATE, 1, "C:/work/a.mp4", state=EncodeState.DONE))
+        self._events().event_received.emit(EncodeEvent(EVENT_STATE, 1, "C:/work/a.mp4", state=EncodeState.DONE))
         self.assertEqual(self.reloader.requests, 1)
 
     def test_done_event_is_refreshed_even_when_the_reload_read_fails(self) -> None:
@@ -259,14 +283,14 @@ class EncodeCoordinatorTests(GuiTestCase):
 
         reloader = ManualTargetReloader(
             session,
-            on_applied=self.coordinator._notify_changed,
+            on_applied=self._on_changed,
             read_maps=failing,
             start_background=lambda run: run(),
         )
         self.addCleanup(reloader.close)
-        self.coordinator._manual_reload = reloader
+        _coordinator, controller = self._coordinator_with_reload(session, reloader)
         with self.assertLogs("src.gui.controllers.manual_target_reload", level="ERROR"):
-            self.coordinator._on_event(EncodeEvent(EVENT_STATE, 1, "C:/work/a.mp4", state=EncodeState.DONE))
+            controller.event_received.emit(EncodeEvent(EVENT_STATE, 1, "C:/work/a.mp4", state=EncodeState.DONE))
         self.assertEqual(self.changed_count, 1)
 
     def test_done_reload_keeps_a_cleared_designation_from_being_saved_back(self) -> None:
@@ -283,13 +307,13 @@ class EncodeCoordinatorTests(GuiTestCase):
 
         reloader = ManualTargetReloader(
             session,
-            on_applied=self.coordinator._notify_changed,
+            on_applied=self._on_changed,
             read_maps=read,
             start_background=lambda run: run(),
         )
         self.addCleanup(reloader.close)
-        self.coordinator._manual_reload = reloader
-        self.coordinator._on_event(EncodeEvent(EVENT_STATE, 1, "C:/work/a.mp4", state=EncodeState.DONE))
+        _coordinator, controller = self._coordinator_with_reload(session, reloader)
+        controller.event_received.emit(EncodeEvent(EVENT_STATE, 1, "C:/work/a.mp4", state=EncodeState.DONE))
         self.assertEqual(session.state.ui.manual_target_tiers, {})
         self.assertEqual(load_manual_target_store({}), {})
         self.assertEqual(self.changed_count, 1)
@@ -302,7 +326,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         """완료가 아닌 상태 이벤트는 지정 맵을 다시 읽지 않는지 검증"""
         for state in (EncodeState.RUNNING, EncodeState.FAILED, EncodeState.DISCARDED):
             with self.subTest(state=state):
-                self.coordinator._on_event(EncodeEvent(EVENT_STATE, 1, "C:/work/a.mp4", state=state))
+                self._events().event_received.emit(EncodeEvent(EVENT_STATE, 1, "C:/work/a.mp4", state=state))
         self.assertEqual(self.reloader.requests, 0)
 
     def test_close_stops_pending_reloads_so_no_result_reaches_the_closed_session(self) -> None:
@@ -424,7 +448,7 @@ class EncodeCoordinatorTests(GuiTestCase):
             mock.patch.object(coordinator_module, "note_event") as noted,
         ):
             window._start_new_batch()
-            self.coordinator._on_batch_finished(None)
+            self._events().batch_finished.emit(None)
         self.assertEqual(
             [call.args for call in noted.call_args_list],
             [("인코딩", "인코딩 배치 시작"), ("인코딩", "인코딩 배치 완료")],
@@ -618,7 +642,7 @@ class EncodeCoordinatorTests(GuiTestCase):
 
     def test_batch_finish_reports_the_state_change_to_the_menu(self) -> None:
         """배치가 끝나 종료 항목이 오면 시작 항목 상태 갱신을 알리는지 검증"""
-        self.coordinator._on_batch_finished(None)
+        self._events().batch_finished.emit(None)
         self.assertEqual(self.changed_count, 1)
 
     def test_batch_finished_hook_runs_after_the_batch_state_is_cleared(self) -> None:
@@ -629,7 +653,7 @@ class EncodeCoordinatorTests(GuiTestCase):
             calls.append((finished, self.coordinator.is_running))
 
         self.coordinator.attach_batch_finished(record)
-        self.coordinator._on_batch_finished(None)
+        self._events().batch_finished.emit(None)
         self.assertEqual(calls, [(None, False)])
 
     def test_close_shuts_down_the_controller_and_releases_stores(self) -> None:
@@ -666,7 +690,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         with mock.patch.object(EncodeController, "is_running", new_callable=mock.PropertyMock) as running:
             running.return_value = True
             self.assertEqual(self.coordinator.chip_status().state, CHIP_STATE_RUNNING)
-            self.coordinator._on_pause_changed(True)
+            self._events().pause_changed.emit(True)
             self.assertEqual(self.coordinator.chip_status().state, CHIP_STATE_PAUSED)
         self.assertEqual(self.coordinator.chip_status().state, CHIP_STATE_FINISHED)
         self.assertEqual(self.coordinator.book.state_of(path), EncodeState.PENDING)
@@ -678,9 +702,9 @@ class EncodeCoordinatorTests(GuiTestCase):
         path = resolve_source_filepath(self.root, "a.mp4")
         with mock.patch.object(EncodeController, "is_running", new_callable=mock.PropertyMock) as running:
             running.return_value = True
-            self.coordinator._on_event(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.DONE))
+            self._events().event_received.emit(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.DONE))
             self.assertEqual(self.parent.windowTitle(), "[100%] 기본 제목")
-        self.coordinator._on_event(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.FAILED))
+        self._events().event_received.emit(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.FAILED))
         self.assertEqual(self.parent.windowTitle(), "기본 제목")
 
     def test_header_button_status_follows_the_batch(self) -> None:
@@ -696,10 +720,10 @@ class EncodeCoordinatorTests(GuiTestCase):
         self._start_with_views()
         with mock.patch.object(EncodeController, "is_running", new_callable=mock.PropertyMock) as running:
             running.return_value = True
-            self.coordinator._notify_book_changed()
+            self._events().pause_changed.emit(False)
             status = header.set_encode_status.call_args.args[0]
             self.assertEqual(status.state, CHIP_STATE_RUNNING)
-        self.coordinator._notify_book_changed()
+        self._events().pause_changed.emit(False)
         status = header.set_encode_status.call_args.args[0]
         self.assertNotEqual(status.state, CHIP_STATE_RUNNING)
 
@@ -744,9 +768,9 @@ class EncodeCoordinatorTests(GuiTestCase):
     def test_state_event_updates_the_book_and_the_chip(self) -> None:
         """상태 이벤트가 항목 상태와 처리 수, 하단 칩 상태를 갱신하고 진행 이벤트는 상태를 바꾸지 않는지 검증"""
         _book_sink, status_sink, path = self._start_with_views()
-        self.coordinator._on_event(EncodeEvent(EVENT_PROGRESS, 1, path))
+        self._events().event_received.emit(EncodeEvent(EVENT_PROGRESS, 1, path))
         self.assertEqual(self.coordinator.book.state_of(path), EncodeState.PENDING)
-        self.coordinator._on_event(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.DONE))
+        self._events().event_received.emit(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.DONE))
         self.assertEqual(self.coordinator.book.state_of(path), EncodeState.DONE)
         status = status_sink.call_args.args[0]
         self.assertEqual((status.done, status.total, status.percent), (1, 1, 100))
@@ -776,7 +800,7 @@ class EncodeCoordinatorTests(GuiTestCase):
             mock.patch.object(EncodeHistory, "get_item", return_value=row),
             mock.patch.object(EncodeProgressWindow, "set_result") as set_result,
         ):
-            self.coordinator._on_event(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.DONE))
+            self._events().event_received.emit(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.DONE))
         result = set_result.call_args.args[0]
         self.assertEqual((result.source_bytes, result.output_bytes, result.output_path), (2000, 800, output))
         self.assertIsNone(result.expected_delta_mb)
@@ -788,7 +812,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         window = self.coordinator._progress_window
         self.assertIsNotNone(window)
         self.assertTrue(window is not None and window.isVisible())
-        self.coordinator._on_event(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.RUNNING))
+        self._events().event_received.emit(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.RUNNING))
         self.coordinator._controller.item_pause_changed.emit(path, True)
         self.assertTrue(self.coordinator.book.is_item_paused(path))
         self.assertEqual(self.coordinator.book.label_of(path), "진행 중 (일시중지)")
@@ -796,11 +820,11 @@ class EncodeCoordinatorTests(GuiTestCase):
     def test_pause_change_is_shown_on_running_items_and_cleared_when_the_batch_ends(self) -> None:
         """일시중지 전환이 진행 중 항목에 표시되고, 배치가 끝나면 일시중지가 풀리는지 검증"""
         book_sink, _summary_sink, path = self._start_with_views()
-        self.coordinator._on_event(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.RUNNING))
-        self.coordinator._on_pause_changed(True)
+        self._events().event_received.emit(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.RUNNING))
+        self._events().pause_changed.emit(True)
         self.assertEqual(self.coordinator.book.label_of(path), "진행 중 (일시중지)")
         book_sink.assert_called_with(self.coordinator.book)
-        self.coordinator._on_batch_finished(None)
+        self._events().batch_finished.emit(None)
         self.assertEqual(self.coordinator.book.label_of(path), "진행 중")
         self.assertFalse(self.coordinator.book.paused)
 
@@ -808,7 +832,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         """상태 이벤트가 파일 이름, 상태 표기, 결과 사유와 함께 INFO 로그로 남는지 검증"""
         _book_sink, _summary_sink, path = self._start_with_views()
         with self.assertLogs("src.gui.controllers.encode_coordinator", level="INFO") as logs:
-            self.coordinator._on_event(
+            self._events().event_received.emit(
                 EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.DISCARDED, reason="결과가 원본보다 큼")
             )
         self.assertEqual(
@@ -820,8 +844,8 @@ class EncodeCoordinatorTests(GuiTestCase):
         """배치 시작은 대상 수, 종료는 처리 수를 INFO 로그로 남기는지 검증"""
         with self.assertLogs("src.gui.controllers.encode_coordinator", level="INFO") as logs:
             _book_sink, _summary_sink, path = self._start_with_views()
-            self.coordinator._on_event(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.DONE))
-            self.coordinator._on_batch_finished(None)
+            self._events().event_received.emit(EncodeEvent(EVENT_STATE, 1, path, state=EncodeState.DONE))
+            self._events().batch_finished.emit(None)
         self.assertIn("INFO:src.gui.controllers.encode_coordinator:인코딩 배치 시작: 대상 1개", logs.output)
         self.assertEqual(logs.output[-1], "INFO:src.gui.controllers.encode_coordinator:인코딩 배치 종료: 1/1개 처리")
 
@@ -853,7 +877,7 @@ class EncodeCoordinatorTests(GuiTestCase):
             cancel_all.assert_called_once()
             self.assertEqual(self.ready_to_close, 0)
             with mock.patch.object(EncodeController, "is_running", new_callable=mock.PropertyMock, return_value=False):
-                self.coordinator._on_batch_finished(None)
+                self._events().batch_finished.emit(None)
         self.assertEqual(self.ready_to_close, 1)
 
     def test_keep_choice_ignores_the_close_and_asks_again_next_time(self) -> None:
@@ -949,31 +973,31 @@ class EncodeCoordinatorTests(GuiTestCase):
     def test_normal_finish_hands_the_batch_action_to_the_completion_flow(self) -> None:
         """정상 종료한 배치의 완료 후 동작을 카운트다운 흐름에 넘김"""
         self._start_with_views()
-        completion = mock.Mock()
-        self.coordinator._completion = completion
         self.coordinator._batch_settings = self._settings_with("sleep")
-        with mock.patch.object(EncodeController, "interrupted", new_callable=mock.PropertyMock, return_value=False):
-            self.coordinator._on_batch_finished(BatchFinished(batch_id=1, error=""))
-        completion.start.assert_called_once_with("sleep")
+        with (
+            mock.patch.object(EncodeController, "interrupted", new_callable=mock.PropertyMock, return_value=False),
+            mock.patch.object(CompletionFlow, "start") as start,
+        ):
+            self._events().batch_finished.emit(BatchFinished(batch_id=1, error=""))
+        start.assert_called_once_with("sleep")
 
     def test_interrupted_or_failed_batches_start_no_completion_action(self) -> None:
         """즉시 중지나 현재 영상 후 중지, 실행 오류로 끝난 배치는 완료 후 동작을 실행하지 않음"""
         self._start_with_views()
-        completion = mock.Mock()
-        self.coordinator._completion = completion
         self.coordinator._batch_settings = self._settings_with("shutdown")
-        with mock.patch.object(EncodeController, "interrupted", new_callable=mock.PropertyMock, return_value=True):
-            self.coordinator._on_batch_finished(BatchFinished(batch_id=1, error=""))
-        with mock.patch.object(EncodeController, "interrupted", new_callable=mock.PropertyMock, return_value=False):
-            self.coordinator._on_batch_finished(BatchFinished(batch_id=1, error="boom"))
-        completion.start.assert_not_called()
+        with mock.patch.object(CompletionFlow, "start") as start:
+            with mock.patch.object(EncodeController, "interrupted", new_callable=mock.PropertyMock, return_value=True):
+                self._events().batch_finished.emit(BatchFinished(batch_id=1, error=""))
+            with mock.patch.object(EncodeController, "interrupted", new_callable=mock.PropertyMock, return_value=False):
+                self._events().batch_finished.emit(BatchFinished(batch_id=1, error="boom"))
+        start.assert_not_called()
 
     def test_long_pause_event_writes_one_work_log_line_with_the_file_name(self) -> None:
         """장시간 일시중지 이벤트는 작업 기록에 파일 이름과 10분 안내를 한 줄 남김"""
         self._start_with_views()
         path = resolve_source_filepath(self.root, "a.mp4")
         with self.assertLogs(coordinator_module.logger, level="INFO") as logs:
-            self.coordinator._on_event(EncodeEvent(EVENT_LONG_PAUSE, 1, path))
+            self._events().event_received.emit(EncodeEvent(EVENT_LONG_PAUSE, 1, path))
         self.assertEqual(len(logs.output), 1)
         self.assertIn("인코딩 장시간 일시중지: a.mp4, 10분을 넘게 멈춰 있습니다.", logs.output[0])
 
@@ -1102,7 +1126,6 @@ class EncodeCoordinatorTests(GuiTestCase):
 
     def test_compare_files_without_an_opener_does_nothing(self) -> None:
         """비교 열기 함수가 없으면 진행 창 비교 요청이 조용히 끝나는지 검증"""
-        self.coordinator._compare_files = None
         self.items.compare_files("C:/work/a.mp4")
         self.assertIsNone(self.coordinator._progress_window)
 
@@ -1199,7 +1222,7 @@ class EncodeCoordinatorTests(GuiTestCase):
             source,
             {"state": EncodeState.DISCARDED, "reason": "진행 중 중단, 예상 크기가 원본보다 큼", "early_stop_estimate_bytes": 150},
         )
-        self.coordinator._on_event(EncodeEvent(EVENT_STATE, batch_id, source, state=EncodeState.DISCARDED))
+        self._events().event_received.emit(EncodeEvent(EVENT_STATE, batch_id, source, state=EncodeState.DISCARDED))
         results = self.coordinator._ensure_progress_window()._results
         self.assertIn("추정", results.size_text(0))
 

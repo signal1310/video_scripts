@@ -4,6 +4,7 @@
   "pyproject.toml",
   ".vscode/settings.json",
   "src/gui/controllers/encode_coordinator.py",
+  "src/gui/controllers/encode_start_planner.py",
   "src/gui/controllers/session_persistence.py",
   "src/gui/controllers/frame_analysis_min_tier.py",
   "src/gui/table/table_command_actions.py",

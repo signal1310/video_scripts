@@ -135,21 +135,24 @@ class SessionPersistence:
         """현재 검색 필터 입력을 AppState에 반영하고 타이핑마다 디스크 저장하지 않도록 저장을 지연"""
         if self._view_override:
             return
-        self.state.ui.filters.search = filter_bar.search_edit.text()
+        filters_state = self.state.ui.filters
+        filters_state.search = filter_bar.search_edit.text()
         self._schedule_persist()
 
     def sync_column_filters(self, proxy_model: VideoSortFilterProxyModel) -> None:
         """프록시 모델의 열별 필터 조건을 열 ID 키로 AppState에 반영하고 저장을 지연"""
         if self._view_override:
             return
-        self.state.ui.filters.columns = snapshot_column_filters(proxy_model)
+        filters_state = self.state.ui.filters
+        filters_state.columns = snapshot_column_filters(proxy_model)
         self._schedule_persist()
 
     def sync_sort_keys(self, proxy_model: VideoSortFilterProxyModel) -> None:
         """프록시 모델의 정렬 우선순위를 (열 ID, 오름차순 여부) 목록으로 AppState에 반영"""
         if self._view_override:
             return
-        self.state.ui.filters.sort_keys = snapshot_sort_keys(proxy_model)
+        filters_state = self.state.ui.filters
+        filters_state.sort_keys = snapshot_sort_keys(proxy_model)
         self._schedule_persist()
 
     def restore_table_state(
@@ -294,21 +297,22 @@ class SessionPersistence:
         filter_bar = getattr(window, "filter_bar", None)
         if filter_bar is not None:
             filter_bar.flush_pending()
+        layout_state = self.state.ui.layout
         geom_b64, _ = export_window_ui_state(window, table_view)
-        self.state.ui.layout.window_geometry = geom_b64
-        self.state.ui.layout.top_area_collapsed = export_top_area_collapsed(window)
+        layout_state.window_geometry = geom_b64
+        layout_state.top_area_collapsed = export_top_area_collapsed(window)
         if self.view_override_active:
             self.persist()
             return
         # - 활성 프리셋 배치에도 현재 배치를 남겨 다음 실행에서 그 프리셋을 고르면 같은 배치가 나오게 함
         #   프리셋 기본 배치 그대로면 저장 키를 두지 않아 초기화한 상태가 종료 때 되살아나지 않음
-        store_preset_layout(table_view, self.state.ui.layout, self.state.ui.layout.column_preset)
+        store_preset_layout(table_view, layout_state, layout_state.column_preset)
         # - 빈 표에서는 맨 위 행이 없으므로 이전에 저장한 위치를 유지
         if (top := table_view.top_visible_row_key()) is not None:
-            self.state.ui.layout.table_top_filename, self.state.ui.layout.table_top_row = top
+            layout_state.table_top_filename, layout_state.table_top_row = top
         left, current = capture_viewport_state(table_view)
-        self.state.ui.layout.table_left_scroll = left
-        self.state.ui.layout.table_current_filename = current
+        layout_state.table_left_scroll = left
+        layout_state.table_current_filename = current
         self.save_current_selection(report, table_view)
         self.persist()
 

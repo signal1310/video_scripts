@@ -21,9 +21,9 @@
 * **(예정) 인코딩 창 `시작 전 대기열`의 맥락 보강** (2026-12-14 사용자 의견): [`encode_pending_list.py`](../src/gui/encode/encode_pending_list.py)에 체크 뜻 노출, 남는 높이 채움([`encode_progress_layout.py`](../src/gui/encode/encode_progress_layout.py)), 줄별 크기/코덱/예상 절약 표시 검토(착수 전 HTML 시안).
 
 ### 1.2. 작업 흐름 확장
-* **(예정) 배치별 하위 폴더 이름 지정** (2026-12-11 사용자 요청, 선행 완료: [`module-health-and-extensibility`](plans/module-health-and-extensibility/plan.md) `2-2` 토큰 변환기): [`encode_paths.py`](../src/core/encode/encode_paths.py) `batch_subdir_for` 고정 형식을 `{날짜}_{코덱}` 입력+미리 보기 또는 목록 선택으로 확장(착수 전 입력 방식/새 문구/HTML 시안, 금지 문자/번호 붙이기 정리).
+* **(예정) 배치별 하위 폴더 이름 지정** (2026-12-11 사용자 요청, 선행 완료: `batch_subdir_for` 토큰 변환기): [`encode_paths.py`](../src/core/encode/encode_paths.py) `batch_subdir_for` 고정 형식을 `{날짜}_{코덱}` 입력+미리 보기 또는 목록 선택으로 확장(착수 전 입력 방식/새 문구/HTML 시안, 금지 문자/번호 붙이기 정리).
 * **(보류) 같은 작업 폴더의 오래된 열린 배치 정리**: 재개 확인은 가장 최근 배치만 묻고(사용자 결정), 나머지 열린 배치를 일괄 닫는 기능은 미구현.
-* **(예정) 예외 규칙 조건식 문법 확장(파이썬 람다 수준 자유도)** (선행 완료: [`module-health-and-extensibility`](plans/module-health-and-extensibility/plan.md) `1-2` 핸들러 테이블): [`exception_rules.py`](../src/core/evaluation/exception_rules.py) AST 보안 경계를 유지하며 `VideoProps` 속성(`is_hdr`, `is_10bit`, `has_encode_tag`, `encode_keywords`, `ext`), `any`/`all`/`sum`/`int`/`float`/`str`/`bool`/컴프리헨션(반복 상한), 문자열 메서드(`replace`, `split`, `count`, `find`), `regex(pattern, text)` 추가.
+* **(예정) 예외 규칙 조건식 문법 확장(파이썬 람다 수준 자유도)** (선행 완료: AST 노드별 핸들러 테이블): [`exception_rules.py`](../src/core/evaluation/exception_rules.py) AST 보안 경계를 유지하며 `VideoProps` 속성(`is_hdr`, `is_10bit`, `has_encode_tag`, `encode_keywords`, `ext`), `any`/`all`/`sum`/`int`/`float`/`str`/`bool`/컴프리헨션(반복 상한), 문자열 메서드(`replace`, `split`, `count`, `find`), `regex(pattern, text)` 추가.
 * **(예정) 도움말에 예외 규칙 문법 예시 보강**: [`help_concepts_page.py`](../src/gui/help/help_concepts_page.py) 등에 내장 함수, 문자열 메서드, 비교/논리/삼항/인덱싱, `lambda v:` 실전 예시 정리.
 * **(예정) 다중 폴더 배치 큐**: [`window_layout.py`](../src/gui/window_layout.py) `handle_drop_dirs_event` 이후 복수 폴더 순차 분석/분류 큐 구현.
 * **(보류) 검은 여백이 구간마다 다른 영상을 여러 영상으로 분할**: 1입력 1출력 불변식(원본 교체, 이력, 재처리 방지) 및 오디오/키프레임 컷 동기화 정책과 충돌해 보류. 선행 후보: 구간별 여백 차이 툴팁, 활성 화면 수동 덮어쓰기.
@@ -43,7 +43,7 @@
 * **(선택) 키프레임 증가율 실측 보정**: `keyframe_1s_increase_rate`(기본 0.06)의 1초 대 원본 키프레임 크기 차이 직접 실측 보정([calibration.md](policy/calibration.md)).
 * **(보류) 비트레이트 기준점 패널 후속**: 값 변경 영향 미리보기, 실측 크기 보정 계수 사용자 설정, 판정과 예상 용량의 목표 비트레이트 결합 분리.
 * **(보류) 앱 표시 이름 확정과 재인코딩 태그 이름 기본값 재논의**: [`constants.py`](../src/gui/constants.py) `APP_WINDOW_TITLE`("Video Classifier"), README("Video Scripts"), 패키지(`video-scripts`) 이름 확정 뒤 태그 기본값(`re_encoded`) 변경 검토(변경 시 이전 `re_encoded`를 태그 이력에 유지).
-* **(예정) 향후 비절약(변환/교정) 인코딩 시나리오 확장** (선행 완료: [`module-health-and-extensibility`](plans/module-health-and-extensibility/plan.md) `2-1` 필터 체인과 크기 규칙 표 `GATE_SIZE_RULES`):
+* **(예정) 향후 비절약(변환/교정) 인코딩 시나리오 확장** (선행 완료: 필터 체인과 크기 규칙 표 `GATE_SIZE_RULES`):
   * **인터레이스 해제(Deinterlace)**: `SKIPPED(인터레이스)` 대신 실제 필드 탐지 뒤 `yadif`/`bwdif` 변환 우선 배치(프로그레시브 오탐 방지).
   * **회전 구워 넣기(`rotate=90/270`) 및 비정방 픽셀(SAR) 정규화**: 픽셀 회전/정규화 및 회전 메타데이터 초기화.
   * **VFR -> CFR 변환 및 고프레임(120fps) 제한**: 사용자 지정 또는 기준 초과 영상만 목표 고정 FPS로 변환.
@@ -76,6 +76,7 @@
 * **(보류) 저장 시 미러 테스트 워처**: 사용자가 편집 루프 대기를 불편으로 확인할 때만 진행. 나머지 보조 도구 후보(`basedpyright --watch`, `ty`/`pyrefly`, CI 오프로딩)는 [`calibration.md`](policy/calibration.md) 기각 대안 절의 재검토 조건을 따름.
 * **(선택) 빠른 검사의 비파이썬 변경 안내**: 변경 경로에 `.py`와 `.md`가 없으면 대상 없음 안내 없이 끝남. 현재 테스트가 이 동작을 고정하고 있어 안내 추가 여부를 정책으로 먼저 결정해야 함.
 * **(선택) `check.ps1 -Quick`/`-RerunFailed` 종료 문구**: 두 모드도 끝에 `ALL CHECKS PASSED.`를 출력하고 모드 우선순위는 문서화되어 있지 않음. 문구 변경은 워커 계약에 닿으므로 [`validation.md`](policy/validation.md) 기준으로 결정 필요.
+* **(예정) `check.ps1 -Quick` 300초 타임아웃 구조 개선**: `scripts/check_runner.py`의 `quick_specs`가 타깃 테스트 모듈 전체를 python 프로세스 하나에 묶어 `SHARD_TIMEOUT_SEC = 300`을 누적 적용한다. 공용 모듈 변경 시 타깃이 커지면(예: 199개 모듈, 기록 합계 약 674초) 300초 시점에 실행 중인 테스트에서 타임아웃으로 실패한다. `plan_shards`와 `timings.json`으로 빠른 검사도 여러 샤드로 나누고 실패 샤드 재시도를 붙이거나, 기록 합계가 크면 전체 검사로 전환하도록 안내한다.
 
 ## 5. 표준화 잔여
 
@@ -84,11 +85,12 @@
 
 ## 6. 구조 개편 (모듈 크기와 아키텍처)
 
-> 모듈 크기 정리는 완료했고, 남은 구조 과제는 [`module-health-and-extensibility`](plans/module-health-and-extensibility/plan.md)(진단 리포트, 테스트 비공개 접근 감시, 잔여 허브, `C901` 심화, 확장 축 OCP 경계)로 이관함(6.5절은 별도 후속 계획). 줄 수와 경계는 `scripts/verify_module_size.py` 출력을 기준으로 함.
+> 모듈 크기 정리와 구조 건강화(진단 리포트, 테스트 비공개 접근 감시, 잔여 허브, `C901` 15 하향, 확장 축 경계)를 마쳤고, 남은 구조 과제와 6.5절 별도 후속 계획을 아래에 관리함. 줄 수와 경계는 `scripts/verify_module_size.py` 출력을 기준으로 하고 현재 구조 규칙은 [`validation.md`](policy/validation.md)를 따름.
 
 ### 6.1. 분할 여부를 다시 볼 파일
 
 * **(선택) 여유가 작은 파일**: [`frame_analysis_controller.py`](../src/gui/controllers/frame_analysis_controller.py), [`filter_bar.py`](../src/gui/widgets/filter_bar.py) 기능 추가 전 책임 경계 확인(MainWindow 비공개 속성 의존 테스트 함께 정리).
+* **(선택) 모듈 크기 소프트 경고 파일**: [`table_context_menu.py`](../src/gui/table/table_context_menu.py), [`exception_rules.py`](../src/core/evaluation/exception_rules.py)은 기능 수정 시 책임 경계 재확인.
 
 * **(선택) `scripts/check_runner.py` 책임 분리**: 프로세스 실행과 취소, 빠른/재실행 모드, 간헐 실패 장부, 지문, 커버리지, 단계 조립(`_run_checks`, 복잡도 예외 표시 `noqa: C901`)이 한 파일에 있음. 분리는 설계 결정이 필요하며 상태를 부모에 남긴 얇은 위임 모듈로 나누지 않음.
 
@@ -99,10 +101,13 @@
 * **(선택) 비교 캔버스**: [`frame_compare_canvas.py`](../src/gui/compare/frame_compare_canvas.py) 크기 조회 `lambda` 순환 참조 해소, 테스트 전용 `is_fit()` 정리.
 * **(선택) 테스트 도우미 중복**: `tests/gui/dialogs/` 예외 규칙 창 테스트 2개 모듈의 `make_video` 통합.
 - 배치 폴더가 작업 폴더 안인지 판정하는 코드가 `encode_resume_prompt.py`(`batch_in_roots`)와 `encode_history.py`(`_batch_in_roots`)에 두 벌 있음. 빈 폴더 문자열에서 결과가 달라(GUI 참, service 거짓) 통합 전에 의도를 정해야 함
+* **(선택) `session_persistence.py` 구조 결합**: `self.state.ui.filters`/`layout` 접근을 협력자 메서드나 좁은 값 전달로 줄이지 못하고 지역 별칭 정리만 수행함. 디미터 체인 수는 줄었지만 `AppState` 내부 구조 결합은 유지됨.
+* **(선택) 예외 규칙 `ErrorCode` 테스트의 비공개 임포트**: [`test_exception_rules.py`](../tests/core/evaluation/test_exception_rules.py)가 `_validate_expr_ast`/`_eval_expr_ast`를 직접 임포트하고 모듈 전역 `DomainValueError`를 mock함. 공개 `validate_exception_token`이 오류 코드를 문자열로 바꿔 잃으므로 공개 검증 진입점을 정할 때 해소.
 
 ### 6.4. 긴 함수
 
 * **(선택) 긴 함수**: `build_stylesheet`
+* **(예정) 고복잡도 함수 미분해**: [`encode_impact.py`](../src/core/encode/encode_impact.py) `summarize_encode_impact`(Ruff `C901=16`, 사유 주석 `# noqa: C901` 유지)와 [`frame_crop_region.py`](../src/core/analysis/frame_crop_region.py) `merge_crop_union`(AST McCabe 37)을 단계별 순수 함수로 분해 검토.
 
 ### 6.5. 인메모리 캐시 -> 별도 후속 계획
 

@@ -38,8 +38,7 @@
 
 | 계획 | 상태 | 선행 계획 | 대기 사유 |
 |---|---|---|---|
-| [module-health-and-extensibility](module-health-and-extensibility/plan.md) | `ready` | - | - |
-| [encode-history](encode-history/plan.md) | `hold` | codebase-cleanup, module-health-and-extensibility | 선행 계획 완료 대기. 2단계는 E2, E3 시안 확정도 필요 |
+| [encode-history](encode-history/plan.md) | `hold` | - | 1단계 착수 시 사용자 지시 대기, 2단계는 E2, E3 시안 확정도 필요 |
 | [encode-eta-accuracy](encode-eta-accuracy/plan.md) | `hold` | - | 화면 연결은 다른 PC나 구성의 기록 2배치 이상과 4.4절 판정 통과 대기 |
 
 다음 작업은 각 계획의 `한눈에 보기`, 필요한 모델은 단계표에서 확인함.
@@ -52,6 +51,7 @@
 
 | 계획 | 완료일 | 보존 기준 커밋 | 마감 요약 |
 |---|---|---|---|
+| module-health-and-extensibility | 2026-12-18 | `20456e1` | 모듈 건강 리포트와 테스트 비공개 접근 감사 체크, `EncodeCoordinator` 협력 객체 분리, `exception_rules` AST 핸들러 테이블과 `C901` 15 하향, 잔여 파편 통합, `EncodePlan.video_filters`/`GATE_SIZE_RULES`/`assert_never`/`batch_subdir_for` 토큰 변환기, 정책/규정 이관 |
 | dev-verification-speed | 2026-12-16 | `3705c06` | `pre-commit` 스마트화와 `verified/` 재사용, `check.ps1` 실패 단축(`-FailFast`, `-RerunFailed`, `-Quick`)과 워커 2단 검증, 흐름 테스트 경량 대역과 샤드 분할로 전체 실행 벽시계 150초 이하 달성(130초대 목표 미달). Python 3.12 전환은 no-go, 개발 보조 도구는 보류. 정책은 `validation.md`와 `calibration.md`, 잔여 과제는 `todo.md`로 이관 |
 | metadata-validation | 2026-12-16 | `a88b70f` | 정책/용어/메타/색인 JSON 계약 및 AST/위생 스냅샷 검증, 루트 문서 `docs/` 편입과 소문자화, `validation.md` 및 상수 계약 이관 |
 | policy-and-lifecycle | 2026-12-15 | `c9ad259` | 5개 도메인 정책 1판(`docs/policy/`), 미확인 목록(`reason-review.md`), `plan-new`/`plan-close` 신설, 상시 문서/도움말/`scripts` 11종 정리 및 `done/` 폐지 |

@@ -128,7 +128,7 @@ flowchart TD
 | `gui/widgets/` | 헤더 바/경로 자동완성/분석/인코딩 버튼, 4카드 대시보드, 필터 바/칩, 접히는 상단, 푸터 바, 공용 팝업, 가로 흐름 배치 | `header_bar.py`, `bento_dashboard.py`, `filter_bar.py`, `footer_bar.py`, `flow_layout.py` | `core/*`, `gui/` 직속, `styles` |
 | `gui/styles/` | 다크/라이트 팔레트 토큰, 영역별 QSS 조립, 메뉴 표시기, SVG 아이콘 지연 색칠 캐시(`src/gui/assets/icons/`) | `palettes.py`, `stylesheet.py`, `icons.py` | `gui/` 직속 |
 
-`gui/controllers/encode_start_planner.py`는 인코딩 시작 준비(대상 선택, 브리핑 계획, 시작 항목 상태)를 `EncodeCoordinator`에서 나눠 맡습니다. `gui/controllers/encode_resume_prompt.py`는 이어서 인코딩 확인(폴더 안 미완료 배치 찾기, 폴더당 한 번 묻기, 분석 중 재확인 연기)을 나눠 맡고, 이어서 실행은 `EncodeCoordinator`가 콜백으로 받습니다. `gui/controllers/encode_window_wiring.py`는 진행 창과 메인 표 임시 보기의 생성, 표시, 전후 비교 소유자 전달을 나눠 맡습니다. `gui/controllers/encode_run_tracker.py`는 실행 이벤트(상태, 배치 종료, 일시중지, 교체 대기 재시도)를 배치 상태 저장소, 진행 창의 행, 결과 목록으로 옮기는 일을 나눠 맡고, 진행 창은 `ProgressWindowAccess` 프로토콜로만 다룹니다.
+`gui/controllers/encode_start_planner.py`는 인코딩 시작 준비(대상 선택, 브리핑 계획, 시작 항목 상태)를 `EncodeCoordinator`에서 나눠 맡습니다. `gui/controllers/encode_resume_prompt.py`는 이어서 인코딩 확인(폴더 안 미완료 배치 찾기, 폴더당 한 번 묻기, 분석 중 재확인 연기)을 나눠 맡고, 이어서 실행은 `EncodeCoordinator`가 콜백으로 받습니다. `gui/controllers/encode_window_wiring.py`는 진행 창과 메인 표 임시 보기의 생성, 표시, 전후 비교 소유자 전달을 나눠 맡습니다. `gui/controllers/encode_run_tracker.py`는 실행 이벤트(상태, 배치 종료, 일시중지, 교체 대기 재시도)를 배치 상태 저장소, 진행 창의 행, 결과 목록으로 옮기는 일을 나눠 맡고, 진행 창은 `ProgressWindowAccess` 프로토콜로만 다룹니다. `gui/controllers/frame_analysis_wiring.py`는 화질 분석 컨트롤러와 메인 창, 최소 규격 팝업 오버레이 배선을 상태 없이 연결합니다.
 
 ---
 

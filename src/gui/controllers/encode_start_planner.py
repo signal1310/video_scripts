@@ -1,8 +1,8 @@
 """인코딩 시작 준비: 판정 결과에서 대상을 고르고, 시작 전 브리핑 계획과 시작 항목 상태를 만드는 모듈
 
-- 세션, 이력 저장소, 판정 결과 조회, 분석 여부 확인을 소유하고 호출 시점의 값을 읽음
+- 세션과 이력 저장소는 조정자가 소유한 객체를 받아 읽기만 하고, 판정 결과 조회와 분석 여부 확인은 호출 시점의 값을 읽음
 - 이전 결과 폐기 기록과 원본이 같은 영상은 대상에서 빼고, FFmpeg 능력은 실행 파일 경로별로 한 번만 확인함
-- 실행 중 여부와 배치 보유 여부는 호출자가 넘김(진행 창과 실행 컨트롤러는 조정자의 소유)
+- 실행 중 여부와 배치 보유 여부는 호출자가 넘김(진행 창, 실행 컨트롤러, 이력 저장소는 조정자의 소유)
 """
 
 import os
@@ -25,9 +25,10 @@ from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
 
 
 class EncodeStartPlanner:
-    """인코딩 대상 선택, 시작 전 브리핑 계획, 시작 항목 상태 계산의 소유자
+    """인코딩 대상 선택, 시작 전 브리핑 계획, 시작 항목 상태 계산의 담당
 
-    - 이력 저장소는 이전 폐기 기록과 대상 제외 판정에만 쓰고, DB 파일 경로는 그 기록 존재 확인에 씀
+    - 세션과 이력 저장소는 조정자가 소유한 객체를 받아 읽기만 함. 이력 저장소는 이전 폐기 기록과
+      대상 제외 판정에만 쓰고, DB 파일 경로는 그 기록 존재 확인에 씀
     - 판정 결과 조회 함수는 메뉴 연결 때 set_report_source로 받으며, 등록 전에는 결과가 없는 것으로 봄
     """
 
@@ -44,16 +45,6 @@ class EncodeStartPlanner:
         self._db_path: str = db_path
         self._get_report: Callable[[], SummaryReport | None] | None = None
         self._capability_cache: tuple[str, FfmpegCapability] | None = None
-
-    @property
-    def session(self) -> SessionCoordinator:
-        """시작 준비가 읽는 세션. 실행 컨트롤러와 창 배선도 같은 세션을 씀"""
-        return self._session
-
-    @property
-    def history(self) -> EncodeHistory:
-        """이어서 인코딩과 완료 정리가 함께 쓰는 인코딩 이력 저장소"""
-        return self._history
 
     def set_report_source(self, get_report: Callable[[], SummaryReport | None]) -> None:
         """판정 결과 조회 함수를 등록. 등록 전에는 판정 결과가 없는 것으로 봄"""

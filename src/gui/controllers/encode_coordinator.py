@@ -59,8 +59,10 @@ logger = logging.getLogger(__name__)
 
 
 class EncodeCoordinator:
-    """인코딩 이력 저장소, 실행 컨트롤러, 시작과 이어서 인코딩 흐름, 완료 후 동작의 소유자(메인 창 밖)
+    """이력 저장소와 세션, 실행 컨트롤러, 시작과 이어서 인코딩 흐름, 완료 후 동작의 소유자(메인 창 밖)
 
+    - 이력 저장소와 세션은 여기서 소유하고 협력 객체들은 같은 객체를 받아 씀. 닫기는 실행 컨트롤러와
+      창 배선, 지정 재읽기, 이력, 분석 DB 순으로 함
     - 설정, 판정 결과, 분석 여부는 호출 시점의 값을 읽음. 판정 결과 함수는 메인 창 연결(attach_menu) 때 받음
     - 진행 창의 영상 열기, 미리 보기, 교체 대기 조작을 맡음(ProgressMedia 인터페이스)
     """
@@ -77,6 +79,7 @@ class EncodeCoordinator:
         manual_reload: ManualTargetReloader | None = None,
     ) -> None:
         self._parent: QWidget = parent
+        self._session: SessionCoordinator = session
         self._preview: PreviewController = preview
         self._on_ready_to_close: Callable[[], object] = on_ready_to_close
         self._completion: CompletionFlow = (
@@ -84,17 +87,19 @@ class EncodeCoordinator:
         )
         self._close_pending: bool = False
         self._store: AnalysisStore = open_default_store()
-        history = EncodeHistory(self._store.db_path)
+        self._history: EncodeHistory = EncodeHistory(self._store.db_path)
         self._planner: EncodeStartPlanner = EncodeStartPlanner(
-            session, is_analysis_busy, history, self._store.db_path
+            self._session, is_analysis_busy, self._history, self._store.db_path
         )
-        self._controller: EncodeController = EncodeController(history, store=self._store, parent=parent)
+        self._controller: EncodeController = EncodeController(
+            self._history, store=self._store, parent=parent
+        )
         self._controller.item_pause_changed.connect(self._on_item_pause_changed)
-        self._cleanup: LeftoverCleanup = LeftoverCleanup(parent, history)
+        self._cleanup: LeftoverCleanup = LeftoverCleanup(parent, self._history)
         self._resume_prompt: EncodeResumePrompt = EncodeResumePrompt(
             parent,
-            session,
-            history,
+            self._session,
+            self._history,
             self._cleanup,
             is_analysis_busy,
             lambda: self.is_running,
@@ -106,7 +111,7 @@ class EncodeCoordinator:
             parent,
             self._controller,
             self._book,
-            session,
+            self._session,
             items=lambda: self._items,
             start_requested=self._start_from_window,
             get_open_settings=lambda: self._open_settings,
@@ -115,16 +120,16 @@ class EncodeCoordinator:
             on_close_cancel=self._cancel_close,
             compare_files=compare_files,
         )
-        self._results: ResultFeed = ResultFeed(history, self._wiring.progress_window)
+        self._results: ResultFeed = ResultFeed(self._history, self._wiring.progress_window)
         # - 완료 이벤트마다 두 지정 맵을 다시 읽되, 읽기는 워커 스레드가 맡고 적용 뒤에 화면을 갱신
         self._manual_reload: ManualTargetReloader = (
             manual_reload
             if manual_reload is not None
-            else ManualTargetReloader(session, on_applied=self._notify_changed)
+            else ManualTargetReloader(self._session, on_applied=self._notify_changed)
         )
         self._run_tracker: EncodeRunTracker = EncodeRunTracker(
             self._book,
-            history,
+            self._history,
             self._results,
             self._completion,
             self._manual_reload.request,
@@ -146,7 +151,7 @@ class EncodeCoordinator:
         self._controller.replace_retry_finished.connect(self._run_tracker.on_replace_retry_finished)
         self._items: EncodeItemActions = EncodeItemActions(
             self._controller,
-            history,
+            self._history,
             self._cleanup,
             preview,
             self._wiring.progress_window,
@@ -278,7 +283,7 @@ class EncodeCoordinator:
             if state.reason:
                 notify_text(self._wiring.progress_window(), state.reason)
             return
-        config = self._planner.session.state.to_classifier_config()
+        config = self._session.state.to_classifier_config()
         targets = [
             ev
             for ev in self._planner.targets(report)
@@ -384,7 +389,7 @@ class EncodeCoordinator:
         """배치 행의 계획 입력을 경로별로 읽음(원본 길이와 최대 비트레이트는 진행 창이 씀)"""
         return {
             row.source_path: job_from_json(row.plan_json)
-            for row in self._planner.history.list_items(batch_id)
+            for row in self._history.list_items(batch_id)
         }
 
     def _batch_info(self, settings: EncodeSettings, batch_id: int) -> BatchInfo:
@@ -403,8 +408,8 @@ class EncodeCoordinator:
     def _resume_batch(self, batch: BatchRow) -> None:
         """기록된 배치를 준비하고 이어서 실행. 진행 창에는 기록된 상태와 결과를 그대로 보여 줌"""
         settings = EncodeSettings.from_json(batch.settings_json)
-        prepare_resume(self._planner.history, batch.batch_id, settings.args_revision)
-        rows = self._planner.history.list_items(batch.batch_id)
+        prepare_resume(self._history, batch.batch_id, settings.args_revision)
+        rows = self._history.list_items(batch.batch_id)
         self._batch_id = batch.batch_id
         self._batch_settings = settings
         self._book.start(row.source_path for row in rows)
@@ -431,7 +436,7 @@ class EncodeCoordinator:
         self._wiring.hide_progress_window()
         self._manual_reload.close()
         self._controller.shutdown()
-        self._planner.history.close()
+        self._history.close()
         self._store.close()
 
     def _consume_close_pending(self) -> bool:

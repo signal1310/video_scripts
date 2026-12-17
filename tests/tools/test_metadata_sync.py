@@ -3,6 +3,7 @@
 import ast
 import fnmatch
 import json
+import os
 import pathlib
 import posixpath
 import re
@@ -567,9 +568,11 @@ class TestMetadataSync(unittest.TestCase):
         long_dash_re = re.compile(r"-{4,}")
         offenders: list[str] = []
 
-        for md_path in sorted(_REPO_ROOT.rglob("*.md")):
-            if any(part in ignored_dirs for part in md_path.parts):
-                continue
+        md_paths: list[pathlib.Path] = []
+        for current_dir, dirs, files in os.walk(_REPO_ROOT):
+            dirs[:] = [name for name in dirs if name not in ignored_dirs]
+            md_paths.extend(pathlib.Path(current_dir, name) for name in files if name.endswith(".md"))
+        for md_path in sorted(md_paths):
             in_fence = False
             fence_char = ""
             fence_len = 0

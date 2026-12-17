@@ -33,7 +33,7 @@ INDEX_REL_PATH = f"{PLANS_REL_PATH}/index.md"
 PLAN_FILE_NAME = "plan.md"
 SCOPE_FILE_NAME = "scope.json"
 SCOPE_REQUIRED_SINCE = "c9ad259"
-GIT_TIMEOUT_SECONDS = 10
+GIT_TIMEOUT_SECONDS = 60
 _GIT_IDENTITY: tuple[str, ...] = (
     "-c",
     "user.name=plan-index-test",
@@ -159,8 +159,8 @@ def _git_environment() -> dict[str, str]:
     return {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
 
 
-def _git(root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str] | None:
-    """`safe.directory`를 지정하고 `GIT_*`를 지운 상태로 git 실행"""
+def _git(root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """`safe.directory`를 지정하고 `GIT_*`를 지운 상태로 git 실행. 실행 실패는 AssertionError로 알림"""
     command = ["git", "-c", f"safe.directory={root.resolve().as_posix()}", *args]
     try:
         return subprocess.run(
@@ -174,14 +174,14 @@ def _git(root: pathlib.Path, *args: str) -> subprocess.CompletedProcess[str] | N
             timeout=GIT_TIMEOUT_SECONDS,
             env=_git_environment(),
         )
-    except (OSError, subprocess.SubprocessError):
-        return None
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise AssertionError(f"git 실행 실패: {command}: {exc}") from exc
 
 
 def resolve_commit(root: pathlib.Path, value: str) -> str | None:
     """보존 기준 해시를 커밋 객체로 해석한 전체 해시, 실패면 None"""
     result = _git(root, "rev-parse", "--verify", "--quiet", f"{value}^{{commit}}")
-    if result is None or result.returncode != 0:
+    if result.returncode != 0:
         return None
     commit = result.stdout.strip()
     return commit or None
@@ -190,7 +190,7 @@ def resolve_commit(root: pathlib.Path, value: str) -> str | None:
 def files_in_commit(root: pathlib.Path, commit: str) -> list[str] | None:
     """커밋 트리의 `docs/plans` 아래 경로 목록, 이력 조회 실패면 None"""
     result = _git(root, "ls-tree", "-r", "--name-only", commit, "--", PLANS_REL_PATH)
-    if result is None or result.returncode != 0:
+    if result.returncode != 0:
         return None
     return [line for line in result.stdout.splitlines() if line]
 
@@ -228,7 +228,7 @@ def preserved_plan_text(
         return None, "보존 커밋에 계획 원문 없음"
     path = sorted(candidates, key=len)[0]
     result = _git(root, "show", f"{commit}:{path}")
-    if result is None or result.returncode != 0:
+    if result.returncode != 0:
         return None, f"계획 원문을 읽을 수 없음: {path}"
     return result.stdout, None
 
@@ -240,7 +240,7 @@ def scope_required(
     if since is None:
         return False
     result = _git(root, "merge-base", "--is-ancestor", since, commit)
-    return result is not None and result.returncode == 0
+    return result.returncode == 0
 
 
 def preservation_problems(
@@ -509,11 +509,11 @@ def _write_index(root: pathlib.Path, body: str) -> None:
 def _commit(root: pathlib.Path, message: str = "snapshot") -> str:
     """작업 트리 전체를 커밋하고 전체 해시 반환"""
     added = _git(root, "add", "-A")
-    assert added is not None and added.returncode == 0, added
+    assert added.returncode == 0, added
     committed = _git(root, *_GIT_IDENTITY, "commit", "-q", "-m", message)
-    assert committed is not None and committed.returncode == 0, committed
+    assert committed.returncode == 0, committed
     head = _git(root, "rev-parse", "HEAD")
-    assert head is not None and head.returncode == 0, head
+    assert head.returncode == 0, head
     return head.stdout.strip()
 
 
@@ -761,7 +761,7 @@ class TestPreservationRestoration(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = pathlib.Path(temporary.name)
         initialized = _git(self.root, "init", "-q")
-        assert initialized is not None and initialized.returncode == 0, initialized
+        assert initialized.returncode == 0, initialized
 
     def test_restores_uppercase_plan_original(self) -> None:
         alpha_dir = self.root / PLANS_REL_PATH / "alpha"

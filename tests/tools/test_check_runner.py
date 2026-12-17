@@ -256,6 +256,12 @@ class ShardProcessTests(unittest.TestCase):
             with open(os.path.join(self._tmp.name, name), "w", encoding="utf-8") as f:
                 f.write(body)
 
+    def _shard_env(self) -> dict[str, str]:
+        """부모 검사 실행이 넘긴 커버리지 대상 경로를 제거한 샤드 환경"""
+        env = dict(os.environ)
+        env.pop(COVERAGE_ENV, None)
+        return env
+
     def test_fault_timeout_dumps_stack_inside_shard(self) -> None:
         """제한 시간을 넘긴 샤드가 안에서 스택을 남기고 종료하며, 바깥 제한 시간으로 끝나지 않는지 검증"""
         spec = CommandSpec(
@@ -264,7 +270,7 @@ class ShardProcessTests(unittest.TestCase):
             timeout_sec=30,
             modules=("slow_probe",),
         )
-        result = run_command(spec, self._tmp.name, dict(os.environ))
+        result = run_command(spec, self._tmp.name, self._shard_env())
         self.assertTrue(result.fault_timeout)
         self.assertFalse(result.timed_out)
         self.assertEqual(result.returncode, 1)
@@ -280,7 +286,7 @@ class ShardProcessTests(unittest.TestCase):
             timeout_sec=30,
             modules=("fast_probe",),
         )
-        result = run_command(spec, self._tmp.name, dict(os.environ))
+        result = run_command(spec, self._tmp.name, self._shard_env())
         self.assertEqual(result.returncode, 0)
         self.assertFalse(result.failed)
         self.assertFalse(result.fault_timeout)
@@ -294,7 +300,7 @@ class ShardProcessTests(unittest.TestCase):
             timeout_sec=30,
             modules=("print_probe",),
         )
-        result = run_command(spec, self._tmp.name, dict(os.environ))
+        result = run_command(spec, self._tmp.name, self._shard_env())
         self.assertEqual(result.returncode, 0)
         self.assertIn("PROBE_STDOUT_MARKER", result.output)
 
@@ -306,7 +312,7 @@ class ShardProcessTests(unittest.TestCase):
             timeout_sec=30,
             modules=("print_probe",),
         )
-        result = run_command(spec, self._tmp.name, dict(os.environ))
+        result = run_command(spec, self._tmp.name, self._shard_env())
         self.assertEqual(result.returncode, 0)
         self.assertNotIn("PROBE_STDOUT_MARKER", result.output)
 
@@ -318,7 +324,7 @@ class ShardProcessTests(unittest.TestCase):
             timeout_sec=30,
             modules=("fast_probe",),
         )
-        result = run_command(spec, self._tmp.name, dict(os.environ))
+        result = run_command(spec, self._tmp.name, self._shard_env())
         timings = parse_timings(result.output)
         self.assertEqual(list(timings), ["fast_probe"])
         self.assertGreaterEqual(timings["fast_probe"], 0.0)
@@ -330,7 +336,7 @@ class ShardProcessTests(unittest.TestCase):
             command=[sys.executable, "-c", "import time; time.sleep(30)"],
             timeout_sec=0.5,
         )
-        result = run_command(spec, self._tmp.name, dict(os.environ))
+        result = run_command(spec, self._tmp.name, self._shard_env())
         self.assertTrue(result.timed_out)
         self.assertFalse(result.fault_timeout)
         # 자식 sleep 30초보다 작게 두어 바깥 제한이 끊었다는 증명을 유지하면서 프로세스 기동 지연을 흡수

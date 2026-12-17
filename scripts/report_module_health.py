@@ -482,7 +482,7 @@ def main(argv: list[str] | None = None, repo_root: pathlib.Path | None = None) -
     parser.parse_args(argv)
 
     if repo_root is None:
-        repo_root = pathlib.Path(__file__).resolve().parent.parent
+        repo_root = REPO_ROOT
     src_sources = read_sources(repo_root, SRC_DIR)
     tests_sources = read_sources(repo_root, TESTS_DIR)
 

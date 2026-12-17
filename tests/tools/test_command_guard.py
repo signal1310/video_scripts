@@ -268,12 +268,24 @@ class TestCheckBashCommand(unittest.TestCase):
             "node wait-run.mjs",
             "node ../bridge/wait-run.mjs --mode=any run1",
             "cd x && node ..\\bridge\\wait-run.mjs",
+            'pwsh -c "node wait-run.mjs"',
+            'powershell -Command "node wait-run.mjs --mode=any run1"',
+            'cmd /c "node wait-run.mjs"',
+            'bash -c "node wait-run.mjs"',
+            'FOO=1 pwsh -c "node wait-run.mjs"',
+            "FOO=1 node wait-run.mjs",
         )
         for command in blocked:
             with self.subTest(command=command):
                 self.assertIsNotNone(check_foreground_wait(command, run_in_background=False))
                 self.assertIsNone(check_foreground_wait(command, run_in_background=True))
-        for command in ("git status", "node server.mjs", "echo wait-run.mjs"):
+        for command in (
+            "git status",
+            "node server.mjs",
+            "echo wait-run.mjs",
+            'pwsh -c "node server.mjs"',
+            'cmd /c "echo wait-run.mjs"',
+        ):
             with self.subTest(command=command):
                 self.assertIsNone(check_foreground_wait(command, run_in_background=False))
 

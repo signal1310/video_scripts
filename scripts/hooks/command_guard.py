@@ -570,14 +570,20 @@ def _check_process_kill(name: str, args: list[str]) -> str | None:
 
 
 def check_foreground_wait(command: str, run_in_background: bool) -> str | None:
-    """`node wait-run.mjs`를 백그라운드 없이 실행하는 명령의 위반 사유 반환"""
+    """`node wait-run.mjs`를 백그라운드 없이 실행하는 명령(다른 셸에 넘긴 명령 포함)의 위반 사유 반환"""
     if run_in_background:
         return None
     for words in _split_segments(command):
         _, rest = _strip_env_prefix(words)
-        if rest and _command_name(rest[0]) == "node" and any(
+        if not rest:
+            continue
+        name = _command_name(rest[0])
+        if name == "node" and any(
             word.replace("\\", "/").endswith(WAIT_RUN_SCRIPT) for word in rest[1:]
         ):
+            return FOREGROUND_WAIT_MESSAGE
+        nested = _nested_shell_command(name, rest[1:])
+        if nested is not None and check_foreground_wait(nested, False) is not None:
             return FOREGROUND_WAIT_MESSAGE
     return None
 

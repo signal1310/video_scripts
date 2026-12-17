@@ -1,6 +1,6 @@
 """에이전트 공통 명령어 훅 가드 모듈
 
-- `AGENTS.md` 6절, 7절의 금지 명령 차단: Git 훅 우회(`--no-verify`, `core.hooksPath`, pre-commit `SKIP`), 강제 푸시(`+` refspec 포함), 비대상 스테이징, 강제 워크트리 삭제, 입력을 기다리는 Git, 새 창 실행, cmd `set` 공백 함정, `unittest` 디렉터리 탐색 실행, 링크 폴더 재귀 삭제, 별도 `ruff check --fix`, 프로세스 종료(이름이나 목록 지정, 여러 PID, `node.exe`)
+- `AGENTS.md` 6절, 7절의 금지 명령 차단: Git 훅 우회(`--no-verify`, `core.hooksPath`, pre-commit `SKIP`), 강제 푸시(`+` refspec 포함), 비대상 스테이징, 강제 워크트리 삭제, 입력을 기다리는 Git, 새 창 실행, cmd `set` 공백 함정, `unittest` 디렉터리 탐색 실행, 링크 폴더 재귀 삭제, 별도 `ruff check --fix`, 프로세스 종료(이름이나 목록 지정, 여러 PID, `node.exe`), 백그라운드 없이 실행한 `node wait-run.mjs`(Claude Code `pre-bash`만 검사)
 - 다른 셸에 넘긴 명령(`cmd /c`, `pwsh -c`, `powershell -Command`, `bash -c`)도 같은 규칙으로 검사
 - 페이저 명령(`git log`/`diff`/`show` 등, `| more`/`| less`, 단독 `more`/`less`)은 비대화형 대체 명령을 계산해 안내
 - 실행 모드:
@@ -51,6 +51,7 @@ RUFF_FIX_OPTIONS = frozenset({"--fix", "--fix-only", "--unsafe-fixes"})
 CMD_SET_TRAP_SEPARATORS = frozenset({"&&", "&", "||"})
 CLINE_SHELL_TOOLS = frozenset({"execute_command", "run_commands", "run_command", "bash", "shell", "powershell"})
 PROTECTED_RECURSIVE_TARGETS = ("worktree", ".venv")
+WAIT_RUN_SCRIPT = "wait-run.mjs"
 KILL_COMMANDS = frozenset({"taskkill", "stop-process", "spps", "kill", "pkill", "killall"})
 NAME_KILL_COMMANDS = frozenset({"pkill", "killall"})
 # - 브리지 서버, Cline 워커, BasedPyright가 모두 `node.exe`로 돌아 PID를 직접 지정해도 남의 프로세스를 끊을 수 있음
@@ -96,6 +97,10 @@ LINK_RECURSIVE_DELETE_MESSAGE = (
 KILL_BY_NAME_MESSAGE = (
     "프로세스를 이름이나 목록으로 종료할 수 없습니다(`taskkill /IM`, `Stop-Process -Name`, `Get-Process | Stop-Process`, `pkill`). "
     "브리지와 다른 워커도 `node.exe`로 돌므로, 직접 시작한 프로세스의 PID 하나만 숫자로 지정해 주세요."
+)
+FOREGROUND_WAIT_MESSAGE = (
+    "`wait-run.mjs`를 앞에서 실행하면 run이 끝날 때까지 에이전트가 멈춥니다. "
+    "백그라운드로 실행해(`run_in_background`) 완료 알림을 받아 주세요."
 )
 KILL_MANY_MESSAGE = "여러 PID를 한 번에 종료할 수 없습니다. 직접 시작한 프로세스의 PID 하나만 지정해 주세요."
 KILL_PROTECTED_MESSAGE = (
@@ -564,6 +569,19 @@ def _check_process_kill(name: str, args: list[str]) -> str | None:
     return None
 
 
+def check_foreground_wait(command: str, run_in_background: bool) -> str | None:
+    """`node wait-run.mjs`를 백그라운드 없이 실행하는 명령의 위반 사유 반환"""
+    if run_in_background:
+        return None
+    for words in _split_segments(command):
+        _, rest = _strip_env_prefix(words)
+        if rest and _command_name(rest[0]) == "node" and any(
+            word.replace("\\", "/").endswith(WAIT_RUN_SCRIPT) for word in rest[1:]
+        ):
+            return FOREGROUND_WAIT_MESSAGE
+    return None
+
+
 def _check_shell_hard_block(words: list[str]) -> str | None:
     """자동 대체할 수 없는 비-Git 셸 규칙 위반 사유 반환"""
     env_vars, rest = _strip_env_prefix(words)
@@ -819,7 +837,13 @@ def main(argv: list[str]) -> int:
 
     if mode == "pre-bash":
         tool_input = _as_dict(payload.get("tool_input"))
-        decision = evaluate_bash_command(str(tool_input.get("command", "")))
+        command = str(tool_input.get("command", ""))
+        foreground_wait = check_foreground_wait(command, tool_input.get("run_in_background") is True)
+        if foreground_wait is not None:
+            sys.stderr.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
+            print(foreground_wait, file=sys.stderr)
+            return BLOCK_EXIT_CODE
+        decision = evaluate_bash_command(command)
         if decision.action == "allow":
             return 0
         if decision.action == "rewrite" and is_read_only_command(decision.rewritten_command):

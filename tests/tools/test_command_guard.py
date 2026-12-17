@@ -9,6 +9,7 @@ from scripts.hooks.command_guard import (
     BLOCK_EXIT_CODE,
     check_bash_command,
     check_cline_payload,
+    check_foreground_wait,
     evaluate_agy_payload,
     evaluate_bash_command,
     is_read_only_command,
@@ -260,6 +261,32 @@ class TestCheckBashCommand(unittest.TestCase):
 
         allowed = {"tool_name": "PowerShell", "tool_input": {"command": "git worktree list"}}
         with patch("sys.stdin", io.StringIO(json.dumps(allowed))):
+            self.assertEqual(main(["command_guard.py", "pre-bash"]), 0)
+
+    def test_wait_run_must_run_in_the_background(self) -> None:
+        blocked = (
+            "node wait-run.mjs",
+            "node ../bridge/wait-run.mjs --mode=any run1",
+            "cd x && node ..\\bridge\\wait-run.mjs",
+        )
+        for command in blocked:
+            with self.subTest(command=command):
+                self.assertIsNotNone(check_foreground_wait(command, run_in_background=False))
+                self.assertIsNone(check_foreground_wait(command, run_in_background=True))
+        for command in ("git status", "node server.mjs", "echo wait-run.mjs"):
+            with self.subTest(command=command):
+                self.assertIsNone(check_foreground_wait(command, run_in_background=False))
+
+        foreground = {"tool_name": "Bash", "tool_input": {"command": "node wait-run.mjs"}}
+        raw_err = io.BytesIO()
+        err = io.TextIOWrapper(raw_err, encoding="utf-8")
+        with patch("sys.stdin", io.StringIO(json.dumps(foreground))), patch("sys.stderr", err):
+            self.assertEqual(main(["command_guard.py", "pre-bash"]), BLOCK_EXIT_CODE)
+        err.flush()
+        self.assertIn("run_in_background", raw_err.getvalue().decode("utf-8"))
+
+        background = {"tool_name": "Bash", "tool_input": {"command": "node wait-run.mjs", "run_in_background": True}}
+        with patch("sys.stdin", io.StringIO(json.dumps(background))):
             self.assertEqual(main(["command_guard.py", "pre-bash"]), 0)
 
     def test_pre_agy_adapter_returns_allow_overwrite_and_deny_json(self) -> None:

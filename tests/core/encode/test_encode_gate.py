@@ -363,3 +363,67 @@ class TestDataStreamsAreNotCounted(unittest.TestCase):
             "format": {"duration": "6.0"},
         }
         self.assertEqual(summarize_probe(probe).stream_count, 2)
+
+
+_MATRIX_SOURCE_DURATION = 600.0
+_MATRIX_SOURCE_SIZE = 1_000_010
+_MATRIX_PURPOSES = (
+    GatePurpose.SAVING,
+    GatePurpose.TRANSFORM,
+    GatePurpose.KEYFRAME_FIX,
+    GatePurpose.COMPAT,
+)
+# - 행 하나: 이름, 결과 요약, 원본 크기, 결과 크기, 목적 순서(SAVING, TRANSFORM, KEYFRAME_FIX, COMPAT)별 기대 판정
+# - 원본과 결과 크기를 비대칭으로 두어 인자 순서를 바꾸면 기대 판정이 어긋나게 함
+_MATRIX_ROWS: tuple[tuple[str, OutputSummary | None, int, int, tuple[GateVerdict, ...]], ...] = (
+    ("probe_none", None, _MATRIX_SOURCE_SIZE, 400_003,
+     (GateVerdict.FAIL_INTEGRITY, GateVerdict.FAIL_INTEGRITY, GateVerdict.FAIL_INTEGRITY, GateVerdict.FAIL_INTEGRITY)),
+    ("stream_count_mismatch", _ok(stream_count=1), _MATRIX_SOURCE_SIZE, 400_003,
+     (GateVerdict.FAIL_INTEGRITY, GateVerdict.FAIL_INTEGRITY, GateVerdict.FAIL_INTEGRITY, GateVerdict.FAIL_INTEGRITY)),
+    ("duration_tolerance_exceeded", _ok(duration_sec=_MATRIX_SOURCE_DURATION + 4.0), _MATRIX_SOURCE_SIZE, 400_003,
+     (GateVerdict.FAIL_INTEGRITY, GateVerdict.FAIL_INTEGRITY, GateVerdict.FAIL_INTEGRITY, GateVerdict.FAIL_INTEGRITY)),
+    ("tag_missing_smaller_result", _ok(has_encode_tag=False, keywords=()), _MATRIX_SOURCE_SIZE, 400_003,
+     (GateVerdict.FAIL_TAG, GateVerdict.FAIL_TAG, GateVerdict.FAIL_TAG, GateVerdict.FAIL_TAG)),
+    ("result_smaller_than_source", _ok(), _MATRIX_SOURCE_SIZE, 777_777,
+     (GateVerdict.PASS, GateVerdict.PASS, GateVerdict.PASS, GateVerdict.PASS)),
+    ("result_equals_source", _ok(), _MATRIX_SOURCE_SIZE, _MATRIX_SOURCE_SIZE,
+     (GateVerdict.DISCARD_LARGER, GateVerdict.PASS, GateVerdict.PASS, GateVerdict.PASS)),
+    ("source_below_result_below_1_30", _ok(), _MATRIX_SOURCE_SIZE, 1_200_011,
+     (GateVerdict.DISCARD_LARGER, GateVerdict.PASS, GateVerdict.PASS, GateVerdict.PASS)),
+    ("result_exactly_1_30", _ok(), _MATRIX_SOURCE_SIZE, 1_300_013,
+     (GateVerdict.DISCARD_LARGER, GateVerdict.PASS, GateVerdict.PASS, GateVerdict.PASS)),
+    ("result_above_1_30", _ok(), _MATRIX_SOURCE_SIZE, 1_300_014,
+     (GateVerdict.DISCARD_LARGER, GateVerdict.PASS_SURGE, GateVerdict.PASS_SURGE, GateVerdict.PASS_SURGE)),
+    ("source_zero_output_positive", _ok(), 0, 777_777,
+     (GateVerdict.DISCARD_LARGER, GateVerdict.PASS, GateVerdict.PASS, GateVerdict.PASS)),
+    ("source_zero_output_zero", _ok(), 0, 0,
+     (GateVerdict.DISCARD_LARGER, GateVerdict.PASS, GateVerdict.PASS, GateVerdict.PASS)),
+)
+
+
+class TestGateVerdictMatrix(unittest.TestCase):
+    """무결성, 표식, 크기 조건과 네 목적을 조합한 판정 행렬을 현재 동작 리터럴로 고정"""
+
+    def test_verdict_matrix_matches_golden(self) -> None:
+        """조건마다 네 목적의 판정이 저장한 리터럴과 일치함을 검증"""
+        for case, output, source_size, output_size, expected in _MATRIX_ROWS:
+            for purpose, verdict in zip(_MATRIX_PURPOSES, expected, strict=True):
+                with self.subTest(case=case, purpose=purpose.name):
+                    self.assertIs(
+                        judge_result(
+                            output=output,
+                            expected_stream_count=2,
+                            source_duration_sec=_MATRIX_SOURCE_DURATION,
+                            source_size_bytes=source_size,
+                            output_size_bytes=output_size,
+                            purpose=purpose,
+                        ),
+                        verdict,
+                    )
+
+    def test_matrix_covers_every_purpose_and_case(self) -> None:
+        """행마다 목적 네 개 판정이 모두 적혀 있음을 검증"""
+        self.assertEqual(len(_MATRIX_PURPOSES), 4)
+        for case, _output, _source_size, _output_size, expected in _MATRIX_ROWS:
+            with self.subTest(case=case):
+                self.assertEqual(len(expected), len(_MATRIX_PURPOSES))

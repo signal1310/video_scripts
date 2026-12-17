@@ -8,7 +8,11 @@ import unittest
 from datetime import datetime, timezone
 
 from src.core.encode.encode_plan import EncodePlan, build_encode_plan
-from src.core.encode.ffmpeg_command import build_ffmpeg_args, build_sample_ffmpeg_args
+from src.core.encode.ffmpeg_command import (
+    build_ffmpeg_args,
+    build_sample_ffmpeg_args,
+    video_identity_args,
+)
 from src.core.encode.stream_layout import StreamLayout, parse_stream_layout
 from src.core.encode_tag import build_encode_tag
 
@@ -463,6 +467,171 @@ class TestGoldenEncodeArgs(unittest.TestCase):
                 self.assertEqual(
                     tuple(args), _expected_sample_row(_SAMPLE_VIDEO_ARGS[encoder])
                 )
+
+
+_COMBINED_FILTER = _CROP_FILTER + "," + _SCALE_FILTER
+
+
+def _combined_plan(
+    encoder: str,
+    source_ext: str,
+    *,
+    crop_filter: str | None,
+    scale_filter: str | None,
+    maxrate: bool,
+) -> EncodePlan:
+    """자르기와 축소를 함께 쓰는 계획. 필터 값과 최대 비트레이트는 인자로만 정함"""
+    source_path = f"videos/a{source_ext}"
+    return build_encode_plan(
+        source_path=source_path,
+        part_path=source_path + ".part",
+        output_path=source_path,
+        source_ext=source_ext,
+        encoder=encoder,
+        quality=_QUALITY,
+        fps=_FPS,
+        layout=_layout(False),
+        container_policy="keep",
+        tag_value=build_encode_tag(encoder, _QUALITY, _TAG_TIME),
+        output_size=_OUTPUT_SIZE if scale_filter is not None else None,
+        scale_filter=scale_filter,
+        crop_filter=crop_filter,
+        maxrate_kbps=_MAXRATE_KBPS if maxrate else None,
+    )
+
+
+# - 자르기와 축소를 함께 쓰는 행의 전체 인자 리터럴. 필터 값은 자르기, 축소 순서로 이어 붙음
+_COMBINED_FULL_ARGS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("hevc_nvenc", ".mp4"): (
+        "ffmpeg", "-hide_banner", "-nostdin", "-n", "-progress", "pipe:1", "-nostats", "-threads", "0",
+        "-thread_type", "frame", "-hwaccel", "auto", "-i", "videos/a.mp4", "-map", "0:0", "-map", "0:1",
+        "-c:v:0", "hevc_nvenc", "-preset:v:0", "p4", "-tune:v:0", "hq", "-rc:v:0", "vbr", "-level:v:0", "auto",
+        "-profile:v:0", "main", "-cq:v:0", "23.9", "-pix_fmt:v:0", "yuv420p", "-filter:v:0",
+        "crop=1920:1080:0:0,scale=1280:720", "-maxrate:v:0", "8000k", "-tag:v:0", "hvc1", "-g:v:0", "30",
+        "-color_primaries:v:0", "bt709", "-color_trc:v:0", "bt709", "-colorspace:v:0", "bt709",
+        "-color_range:v:0", "tv", "-c:a:0", "copy", "-map_metadata", "0", "-map_chapters", "0",
+        "-write_tmcd", "0", "-metadata", "video_scripts_encode=", "-fps_mode", "passthrough", "-f", "mp4",
+        "videos/a.mp4.part"
+    ),
+    ("libx265", ".mkv"): (
+        "ffmpeg", "-hide_banner", "-nostdin", "-n", "-progress", "pipe:1", "-nostats", "-threads", "0",
+        "-thread_type", "frame", "-hwaccel", "auto", "-i", "videos/a.mkv", "-map", "0:0", "-map", "0:1",
+        "-c:v:0", "libx265", "-preset:v:0", "medium", "-crf:v:0", "19.1", "-pix_fmt:v:0", "yuv420p",
+        "-filter:v:0", "crop=1920:1080:0:0,scale=1280:720", "-maxrate:v:0", "8000k", "-bufsize:v:0",
+        "16000k", "-g:v:0", "30", "-color_primaries:v:0", "bt709", "-color_trc:v:0", "bt709",
+        "-colorspace:v:0", "bt709", "-color_range:v:0", "tv", "-c:a:0", "copy", "-map_metadata", "0",
+        "-map_chapters", "0", "-metadata", "video_scripts_encode=", "-metadata", "KEYWORDS=", "-metadata",
+        "VIDEO_SCRIPTS_ENCODE=" + _TAG_VALUES["libx265"], "-fps_mode", "passthrough", "-f", "matroska",
+        "videos/a.mkv.part"
+    ),
+    ("libx264", ".mp4"): (
+        "ffmpeg", "-hide_banner", "-nostdin", "-n", "-progress", "pipe:1", "-nostats", "-threads", "0",
+        "-thread_type", "frame", "-hwaccel", "auto", "-i", "videos/a.mp4", "-map", "0:0", "-map", "0:1",
+        "-c:v:0", "libx264", "-preset:v:0", "medium", "-crf:v:0", "20.2", "-pix_fmt:v:0", "yuv420p",
+        "-filter:v:0", "crop=1920:1080:0:0,scale=1280:720", "-maxrate:v:0", "8000k", "-bufsize:v:0",
+        "16000k", "-g:v:0", "30", "-color_primaries:v:0", "bt709", "-color_trc:v:0", "bt709",
+        "-colorspace:v:0", "bt709", "-color_range:v:0", "tv", "-c:a:0", "copy", "-map_metadata", "0",
+        "-map_chapters", "0", "-write_tmcd", "0", "-metadata", "video_scripts_encode=", "-fps_mode",
+        "passthrough", "-f", "mp4", "videos/a.mp4.part"
+    ),
+}
+
+
+# - `video_identity_args` 리터럴: 디코딩 인자 뒤에 고정 품질 22.0, 30.0의 영상 인자를 차례로 붙임
+_COMBINED_IDENTITY_ARGS: dict[str, tuple[str, ...]] = {
+    "hevc_nvenc": (
+        "-threads", "0", "-thread_type", "frame", "-hwaccel", "auto", "-c:v:0", "hevc_nvenc", "-preset:v:0",
+        "p4", "-tune:v:0", "hq", "-rc:v:0", "vbr", "-level:v:0", "auto", "-profile:v:0", "main", "-cq:v:0",
+        "22.0", "-pix_fmt:v:0", "yuv420p", "-filter:v:0", "crop=1920:1080:0:0,scale=1280:720",
+        "-maxrate:v:0", "8000k", "-tag:v:0", "hvc1", "-g:v:0", "30", "-color_primaries:v:0", "bt709",
+        "-color_trc:v:0", "bt709", "-colorspace:v:0", "bt709", "-color_range:v:0", "tv",
+        "-c:v:0", "hevc_nvenc", "-preset:v:0", "p4", "-tune:v:0", "hq", "-rc:v:0", "vbr", "-level:v:0",
+        "auto", "-profile:v:0", "main", "-cq:v:0", "30.0", "-pix_fmt:v:0", "yuv420p", "-filter:v:0",
+        "crop=1920:1080:0:0,scale=1280:720", "-maxrate:v:0", "8000k", "-tag:v:0", "hvc1", "-g:v:0", "30",
+        "-color_primaries:v:0", "bt709", "-color_trc:v:0", "bt709", "-colorspace:v:0", "bt709",
+        "-color_range:v:0", "tv"
+    ),
+    "libx265": (
+        "-threads", "0", "-thread_type", "frame", "-hwaccel", "auto", "-c:v:0", "libx265", "-preset:v:0",
+        "medium", "-crf:v:0", "18.3", "-pix_fmt:v:0", "yuv420p", "-filter:v:0",
+        "crop=1920:1080:0:0,scale=1280:720", "-maxrate:v:0", "8000k", "-bufsize:v:0", "16000k",
+        "-tag:v:0", "hvc1", "-g:v:0", "30", "-color_primaries:v:0", "bt709", "-color_trc:v:0", "bt709",
+        "-colorspace:v:0", "bt709", "-color_range:v:0", "tv", "-c:v:0", "libx265", "-preset:v:0", "medium",
+        "-crf:v:0", "21.7", "-pix_fmt:v:0", "yuv420p", "-filter:v:0",
+        "crop=1920:1080:0:0,scale=1280:720", "-maxrate:v:0", "8000k", "-bufsize:v:0", "16000k",
+        "-tag:v:0", "hvc1", "-g:v:0", "30", "-color_primaries:v:0", "bt709", "-color_trc:v:0", "bt709",
+        "-colorspace:v:0", "bt709", "-color_range:v:0", "tv"
+    ),
+}
+
+# - 필터가 없는 `video_identity_args` 리터럴. 필터 인자가 끼지 않음
+_SOURCE_IDENTITY_ARGS: tuple[str, ...] = (
+    "-threads", "0", "-thread_type", "frame", "-hwaccel", "auto", "-c:v:0", "h264_nvenc", "-preset:v:0",
+    "p4", "-tune:v:0", "hq", "-rc:v:0", "vbr", "-level:v:0", "auto", "-profile:v:0", "high", "-cq:v:0",
+    "23.4", "-pix_fmt:v:0", "yuv420p", "-g:v:0", "30", "-color_primaries:v:0", "bt709", "-color_trc:v:0",
+    "bt709", "-colorspace:v:0", "bt709", "-color_range:v:0", "tv", "-c:v:0", "h264_nvenc", "-preset:v:0",
+    "p4", "-tune:v:0", "hq", "-rc:v:0", "vbr", "-level:v:0", "auto", "-profile:v:0", "high", "-cq:v:0",
+    "30.9", "-pix_fmt:v:0", "yuv420p", "-g:v:0", "30", "-color_primaries:v:0", "bt709", "-color_trc:v:0",
+    "bt709", "-colorspace:v:0", "bt709", "-color_range:v:0", "tv"
+)
+
+# - 빈 자르기 필터는 필터 체인에서 빠지고 축소 필터만 남은 행의 전체 인자 리터럴
+_EMPTY_CROP_WITH_SCALE_ARGS: tuple[str, ...] = (
+    "ffmpeg", "-hide_banner", "-nostdin", "-n", "-progress", "pipe:1", "-nostats", "-threads", "0",
+    "-thread_type", "frame", "-hwaccel", "auto", "-i", "videos/a.mp4", "-map", "0:0", "-map", "0:1",
+    "-c:v:0", "libx264", "-preset:v:0", "medium", "-crf:v:0", "20.2", "-pix_fmt:v:0", "yuv420p",
+    "-filter:v:0", "scale=1280:720", "-g:v:0", "30", "-color_primaries:v:0", "bt709", "-color_trc:v:0",
+    "bt709", "-colorspace:v:0", "bt709", "-color_range:v:0", "tv", "-c:a:0", "copy", "-map_metadata", "0",
+    "-map_chapters", "0", "-write_tmcd", "0", "-metadata", "video_scripts_encode=", "-fps_mode",
+    "passthrough", "-f", "mp4", "videos/a.mp4.part"
+)
+
+
+class TestCombinedFilterGoldenArgs(unittest.TestCase):
+    """자르기와 축소를 함께 쓰는 계획의 전체 인자와 영상 정체성 인자, 빈 필터 처리"""
+
+    def test_combined_filter_full_argument_list_matches_golden(self) -> None:
+        """필터 값 `crop=1920:1080:0:0,scale=1280:720` 행의 전체 인자 목록이 리터럴과 일치함을 검증"""
+        for encoder, container in (("hevc_nvenc", ".mp4"), ("libx265", ".mkv"), ("libx264", ".mp4")):
+            with self.subTest(encoder=encoder, container=container):
+                plan = _combined_plan(
+                    encoder, container, crop_filter=_CROP_FILTER, scale_filter=_SCALE_FILTER, maxrate=True
+                )
+                self.assertEqual(tuple(build_ffmpeg_args(plan)), _COMBINED_FULL_ARGS[(encoder, container)])
+
+    def test_combined_filter_value_joins_crop_then_scale(self) -> None:
+        """필터 값이 자르기, 축소 순서로 이어 붙은 한 인자임을 검증"""
+        plan = _combined_plan(
+            "libx264", ".mp4", crop_filter=_CROP_FILTER, scale_filter=_SCALE_FILTER, maxrate=True
+        )
+        args = build_ffmpeg_args(plan)
+        self.assertEqual(args[args.index("-filter:v:0") + 1], _COMBINED_FILTER)
+
+    def test_combined_filter_video_identity_args_match_golden(self) -> None:
+        """자르기와 축소를 함께 쓴 계획의 `video_identity_args` 튜플이 리터럴과 일치함을 검증"""
+        for encoder in ("hevc_nvenc", "libx265"):
+            with self.subTest(encoder=encoder):
+                plan = _combined_plan(
+                    encoder, ".mp4", crop_filter=_CROP_FILTER, scale_filter=_SCALE_FILTER, maxrate=True
+                )
+                self.assertEqual(video_identity_args(plan), _COMBINED_IDENTITY_ARGS[encoder])
+
+    def test_source_video_identity_args_match_golden(self) -> None:
+        """필터가 없는 계획의 `video_identity_args` 튜플에 필터 인자가 없음을 리터럴로 검증"""
+        plan = _combined_plan("h264_nvenc", ".mp4", crop_filter=None, scale_filter=None, maxrate=False)
+        self.assertEqual(video_identity_args(plan), _SOURCE_IDENTITY_ARGS)
+
+    def test_empty_crop_filter_keeps_only_the_scale_filter(self) -> None:
+        """빈 문자열 자르기 필터는 빠지고 축소 필터만 남은 전체 인자를 검증"""
+        plan = _combined_plan("libx264", ".mp4", crop_filter="", scale_filter=_SCALE_FILTER, maxrate=False)
+        self.assertEqual(tuple(build_ffmpeg_args(plan)), _EMPTY_CROP_WITH_SCALE_ARGS)
+
+    def test_empty_crop_filter_without_scale_equals_the_source_row(self) -> None:
+        """빈 문자열 자르기 필터에 축소가 없으면 필터 인자가 없고 필터 없는 행과 같음을 검증"""
+        plan = _combined_plan("libx264", ".mp4", crop_filter="", scale_filter=None, maxrate=False)
+        args = tuple(build_ffmpeg_args(plan))
+        self.assertNotIn("-filter:v:0", args)
+        self.assertEqual(args, _expected_row("libx264", ".mp4", _VIDEO_ARGS[("libx264", "source", ".mp4")]))
 
 
 if __name__ == "__main__":

@@ -338,13 +338,13 @@ class MainWindowActionTests(GuiTestCase):
                 return_value=True,
             ),
             mock.patch.object(
-                type(self.window._encode), "is_running", new_callable=mock.PropertyMock, return_value=True
+                EncodeCoordinator, "is_running", new_callable=mock.PropertyMock, return_value=True
             ),
         ):
             self.assertFalse(self.window._is_analysis_busy())
             state = evaluate_start_state(
                 analysis_busy=self.window._is_analysis_busy(),
-                encode_running=self.window._encode.is_running,
+                encode_running=True,
                 has_targets=True,
                 capability=FfmpegCapability("ffmpeg", "", (6, 1), usable=True),
                 encoder=EncoderTrialResult("libx264", usable=True, reason=""),

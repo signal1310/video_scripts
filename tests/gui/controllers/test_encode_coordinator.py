@@ -609,7 +609,14 @@ class EncodeCoordinatorTests(GuiTestCase):
                 window._start_new_batch()
         planned = start.call_args.kwargs["settings"]
         self.assertEqual(planned.batch_dirname, folder)
-        self.assertIs(self.coordinator._batch_settings, planned)
+        source = resolve_source_filepath(self.root, "a.mp4")
+        with mock.patch.object(EncodeController, "retry_replace") as retry:
+            self.items.retry_replace(source)
+        retry.assert_called_once()
+        batch_id, retained = retry.call_args.args[:2]
+        self.assertEqual(batch_id, 1)
+        self.assertIs(retained, planned)
+        self.assertEqual(retained.batch_dirname, folder)
         assert window._summary._plan is not None
         self.assertEqual(window._summary._plan.settings.batch_dirname, folder)
 

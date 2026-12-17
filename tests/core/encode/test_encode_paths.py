@@ -119,15 +119,19 @@ class TestBatchDefinedOutput(unittest.TestCase):
     def test_batch_subdir_name_uses_start_time_codec_and_baseline_quality(self) -> None:
         """배치 하위 폴더 이름이 시작 시각, 코덱 계열, 화질 기준값으로 정해지고 금지 문자를 쓰지 않음"""
         started = datetime(2026, 12, 11, 14, 30)
-        self.assertEqual(batch_subdir_for("hevc_nvenc", 22.0, started), "2026-12-11_1430_hevc_cq22")
-        self.assertEqual(batch_subdir_for("libx264", 23.0, started), "2026-12-11_1430_h264_crf23")
-        self.assertEqual(batch_subdir_for("hevc_nvenc", 22.5, started), "2026-12-11_1430_hevc_cq22p5")
-        for name in (
+        names = (
+            batch_subdir_for("hevc_nvenc", 22.0, started),
+            batch_subdir_for("libx264", 23.0, started),
+            batch_subdir_for("hevc_nvenc", 22.5, started),
             batch_subdir_for("libx265", 19.75, started),
             batch_subdir_for("av1_nvenc", 30.0, started),
-        ):
+        )
+        self.assertEqual(names[0], "2026-12-11_1430_hevc_cq22")
+        self.assertEqual(names[1], "2026-12-11_1430_h264_crf23")
+        self.assertEqual(names[2], "2026-12-11_1430_hevc_cq22p5")
+        for name in names:
             with self.subTest(name=name):
-                for forbidden in (".", " ", ":", "/", "\\"):
+                for forbidden in ('<', '>', ':', '"', '/', '\\', '|', '?', '*', ' ', '.'):
                     self.assertNotIn(forbidden, name)
 
     def test_batch_subdir_pins_fixed_start_time_encoder_and_default_quality_token(self) -> None:

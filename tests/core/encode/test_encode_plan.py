@@ -374,11 +374,15 @@ class TestVideoFilters(unittest.TestCase):
 
     def test_video_filters_drops_empty_strings(self) -> None:
         """빈 문자열 필터는 체인에서 제외"""
-        cases = (("", ""), (self._CROP, ""), ("", self._SCALE))
-        for crop, scale in cases:
+        cases = (
+            ("", "", ()),
+            (self._CROP, "", (self._CROP,)),
+            ("", self._SCALE, (self._SCALE,)),
+        )
+        for crop, scale, expected in cases:
             with self.subTest(crop=crop, scale=scale):
                 plan = self._plan(crop, scale)
-                self.assertEqual(plan.video_filters, tuple(expr for expr in (crop, scale) if expr))
+                self.assertEqual(plan.video_filters, expected)
 
 
 if __name__ == "__main__":

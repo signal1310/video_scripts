@@ -1,6 +1,15 @@
+import ast
 import unittest
+from unittest import mock
 
-from src.core.evaluation.exception_rules import split_exception_tokens, validate_exception_token
+from src.core.evaluation import exception_rules
+from src.core.evaluation.exception_rules import (
+    _eval_expr_ast,
+    _validate_expr_ast,
+    split_exception_tokens,
+    validate_exception_token,
+)
+from src.core.exceptions import DomainValueError, ErrorCode, VideoScriptsError
 from src.core.models import VideoProps
 
 _SAMPLE_VID = VideoProps(
@@ -255,6 +264,61 @@ class TestExceptionRulesModule(unittest.TestCase):
                 "lambda v: [x for x in v.filename]": "허용되지 않은 문법 요소입니다: ListComp",
             }
         )
+
+    def test_validation_error_codes(self) -> None:
+        """검증 단계 오류가 공개 ErrorCode 값을 유지하는지 고정"""
+        cases: list[tuple[str, ErrorCode]] = [
+            ("v.__class__", ErrorCode.RULE_ATTR_ACCESS_DENIED),
+            ("v.nonexistent_field == 1", ErrorCode.RULE_ATTR_ACCESS_DENIED),
+            ("v.codec.title == 'x'", ErrorCode.RULE_ATTR_ACCESS_DENIED),
+            ("eval('1')", ErrorCode.RULE_CALL_DENIED),
+            ("v.filename.format('x') == ''", ErrorCode.RULE_CALL_DENIED),
+            ("v.width << 2", ErrorCode.RULE_SYNTAX_UNSUPPORTED),
+            ("[x for x in v.filename]", ErrorCode.RULE_SYNTAX_UNSUPPORTED),
+            ("v.duration < 9**99", ErrorCode.RULE_POWER_RANGE),
+            ("len(v.filename * 100000) > 0", ErrorCode.RULE_SEQ_REPEAT_LIMIT),
+            ("abs(" * 32 + "v.fps" + ")" * 32, ErrorCode.RULE_NESTING_EXCEEDED),
+        ]
+        for expr, expected in cases:
+            with self.subTest(expr=expr):
+                node = ast.parse(expr, mode="eval").body
+                with self.assertRaises(DomainValueError) as ctx:
+                    _validate_expr_ast(node, param_name="v")
+                self.assertEqual(ctx.exception.code, expected)
+
+    def test_lambda_format_error_code(self) -> None:
+        """람다 형식 검증 오류가 공개 ErrorCode 값을 유지하는지 고정"""
+        codes: list[ErrorCode] = []
+        original_error = DomainValueError
+
+        def _capture(message: str, *, code: ErrorCode, hint: str | None = None) -> DomainValueError:
+            codes.append(code)
+            return original_error(message, code=code, hint=hint)
+
+        with mock.patch.object(exception_rules, "DomainValueError", side_effect=_capture):
+            fn, err = validate_exception_token("(lambda v: v.fps > 0)")
+        self.assertIsNone(fn)
+        assert err is not None
+        self.assertIn("람다 식은 'lambda v: ...' 형태로 입력해야 합니다.", err)
+        self.assertEqual(codes, [ErrorCode.RULE_LAMBDA_FORMAT])
+
+    def test_evaluation_error_codes(self) -> None:
+        """평가 단계 오류가 공개 ErrorCode 값을 유지하는지 고정"""
+        cases: list[tuple[str, ErrorCode]] = [
+            ("v.codec.title", ErrorCode.RULE_ATTR_ACCESS_DENIED),
+            ("v.filename.format('x')", ErrorCode.RULE_CALL_DENIED),
+            ("v.codec ** 2", ErrorCode.RULE_POWER_TYPE),
+            ("v.width ** 21", ErrorCode.RULE_POWER_RANGE),
+            ("v.filename * 1001", ErrorCode.RULE_SEQ_REPEAT_LIMIT),
+            ("v.width[0]", ErrorCode.RULE_INDEX_TYPE),
+            ("f'{v.fps}'", ErrorCode.RULE_SYNTAX_UNSUPPORTED),
+        ]
+        for expr, expected in cases:
+            with self.subTest(expr=expr):
+                node = ast.parse(expr, mode="eval").body
+                with self.assertRaises(VideoScriptsError) as ctx:
+                    _ = _eval_expr_ast(node, {"v": _SAMPLE_VID})
+                self.assertEqual(ctx.exception.code, expected)
 
     def test_video_props_derived_attribute_lookup(self) -> None:
         """VideoProps 파생 속성 조회가 허용 속성은 값을 돌려주고 그 밖은 판정 False로 차단하는지 고정"""

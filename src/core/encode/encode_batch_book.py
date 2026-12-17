@@ -22,6 +22,7 @@ STATUS_REPLACE_PENDING: str = "교체 대기"
 # - 배치를 시작하기 전 인코딩 대상 행의 표시. 배치 상태가 생기면 그 표기가 우선함
 STATUS_ENCODE_TARGET: str = "대상"
 
+
 def _status_for_state(state: EncodeState) -> str:
     """상태 코드별 화면 표기. 상태가 늘어나면 분기 누락을 정적 검사가 잡도록 모든 상태를 나열함"""
     match state:
@@ -72,6 +73,8 @@ ENCODED_STATES: frozenset[EncodeState] = PROCESSED_STATES - {EncodeState.SKIPPED
 REASON_STATES: frozenset[EncodeState] = frozenset(
     {EncodeState.DISCARDED, EncodeState.FAILED, EncodeState.SKIPPED, EncodeState.REPLACE_PENDING}
 )
+
+
 def _sentence_for_state(state: EncodeState) -> str:
     """상태 코드별 툴팁 기본 문장. 상태가 늘어나면 분기 누락을 정적 검사가 잡도록 모든 상태를 나열함"""
     match state:

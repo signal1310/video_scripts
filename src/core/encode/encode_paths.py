@@ -35,8 +35,6 @@ BATCH_TOKEN_QUALITY: str = "quality"
 BATCH_DIRNAME_TEMPLATE: str = (
     f"{{{BATCH_TOKEN_DATE}}}_{{{BATCH_TOKEN_TIME}}}_{{{BATCH_TOKEN_CODEC}}}_{{{BATCH_TOKEN_QUALITY}}}"
 )
-# - 파일 이름에 쓸 수 없는 문자(경로 구분자, Windows 예약 문자, 공백, 점). 이름에 들어오면 밑줄로 바꿈
-FORBIDDEN_FILENAME_CHARS: frozenset[str] = frozenset('<>:"/\\|?* .')
 
 
 def excluded_folder_names(execution: ExecutionConfig) -> tuple[str, ...]:
@@ -133,18 +131,10 @@ _BATCH_TOKEN_RESOLVERS: dict[str, Callable[[_BatchDirInput], str]] = {
 }
 
 
-def _safe_batch_dirname(name: str) -> str:
-    """파일 이름에 쓸 수 없는 문자를 밑줄로 바꿔 배치 하위 폴더 이름에 넣지 않음"""
-    return "".join(
-        "_" if char in FORBIDDEN_FILENAME_CHARS or ord(char) < 32 else char
-        for char in name
-    )
-
-
 def _assemble_batch_subdir(template: str, values: _BatchDirInput) -> str:
     """토큰 변환기로 템플릿의 자리표시자를 채워 배치 하위 폴더 이름을 만듦"""
     resolved = {token: resolver(values) for token, resolver in _BATCH_TOKEN_RESOLVERS.items()}
-    return _safe_batch_dirname(template.format_map(resolved))
+    return template.format_map(resolved)
 
 
 def batch_subdir_for(

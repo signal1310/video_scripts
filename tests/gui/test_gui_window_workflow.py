@@ -866,12 +866,9 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
             side_effect=AssertionError("재평가 중 재분석"),
         ) as no_probe:
             mw.table_view.set_manual_target_for(None, "720p")
-        no_probe.assert_not_called()
+            settle_reevaluation(mw)
+            no_probe.assert_not_called()
 
-        deadline = time.monotonic() + ASYNC_WAIT_SECONDS
-        while mw.current_report is before and time.monotonic() < deadline:
-            _APP.processEvents()
-            time.sleep(0.01)
         mw.menu.manual_target_menu.aboutToShow.emit()
         after = mw.current_report
         assert after is not None
@@ -901,13 +898,9 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         clear_all = mw.menu.act_clear_manual_targets
         self.assertEqual(clear_all.text(), "직접 지정 모두 해제")
         self.assertTrue(clear_all.isEnabled())
-        applied = mw.current_report
         with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
             clear_all.trigger()
-        deadline = time.monotonic() + ASYNC_WAIT_SECONDS
-        while mw.current_report is applied and time.monotonic() < deadline:
-            _APP.processEvents()
-            time.sleep(0.01)
+        settle_reevaluation(mw)
         cleared = mw.current_report
         assert cleared is not None
         self.assertIsNone(cleared.evaluations[0].target_tier)

@@ -2,19 +2,23 @@
 
 import os
 import tempfile
+import threading
 import time
 import unittest
 from collections.abc import Callable
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6.QtCore import QCoreApplication
 from PyQt6.QtWidgets import QApplication
 
+from src.gui.controllers.external_resync import SCAN_THREAD_NAME
 from src.gui.main_window import MainWindow
 from src.gui.table.table_actions import MSG_MISSING_EXCLUDED, MSG_MISSING_REFRESH
 from src.service.cache import DEFAULT_CACHE_REGISTRY, TableCache
 from tests._factories import make_video
 from tests._gui_helpers import GuiTestCase, isolate_app_state, isolate_clipboard
+from tests._gui_window_base import settle_reevaluation
 from tests.gui.controllers.test_external_resync import drain_scan_threads
 
 _APP = QApplication.instance() or QApplication([])
@@ -29,6 +33,22 @@ def _wait(predicate: Callable[[], bool], timeout: float = _WAIT_SEC) -> bool:
         _APP.processEvents()
         time.sleep(0.01)
     return True
+
+
+def _finish_missing_file_resync(mw: MainWindow) -> None:
+    """없는 파일 안내가 시작한 점검 스레드와 그 결과로 시작된 재평가 적용을 결정적으로 끝냄"""
+    deadline = time.monotonic() + _WAIT_SEC
+    scans = [thread for thread in threading.enumerate() if thread.name == SCAN_THREAD_NAME]
+    for scan in scans:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        scan.join(remaining)
+    if any(scan.is_alive() for scan in scans):
+        raise AssertionError("외부 파일 변경 점검 스레드가 제한 시간 안에 끝나지 않음")
+    QCoreApplication.sendPostedEvents(mw._external_resync)
+    _APP.processEvents()
+    settle_reevaluation(mw)
 
 
 class MissingFileWindowTests(GuiTestCase):
@@ -64,7 +84,8 @@ class MissingFileWindowTests(GuiTestCase):
         self.assertEqual(self.mw.footer_bar.lbl_status.text(), MSG_MISSING_REFRESH)
         report = self.mw.current_report
         assert report is not None
-        self.assertTrue(_wait(lambda: self._evaluation_names() == ["a.mp4"]))
+        _finish_missing_file_resync(self.mw)
+        self.assertEqual(self._evaluation_names(), ["a.mp4"])
 
     def test_copy_with_some_missing_rows_excludes_them_and_says_how_many(self) -> None:
         """복사 대상 일부가 없으면 그 파일은 빼고 제외 건수를 알리는지 검증"""

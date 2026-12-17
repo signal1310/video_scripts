@@ -4,7 +4,7 @@ import os
 import tempfile
 import time
 
-from PyQt6.QtCore import QPointF, Qt
+from PyQt6.QtCore import QCoreApplication, QPointF, Qt
 from PyQt6.QtGui import QMouseEvent
 from PyQt6.QtWidgets import QApplication, QWidget
 
@@ -23,11 +23,28 @@ ASYNC_WAIT_SECONDS: float = 5.0
 
 
 def settle_reevaluation(mw: "MainWindow") -> None:
-    """설정 변경 뒤 백그라운드 재평가 결과가 화면에 적용될 때까지 이벤트를 처리하며 대기"""
+    """설정 변경 뒤 백그라운드 재평가 결과가 화면에 적용될 때까지 결정적으로 처리
+
+    - 대기 중인 요청이 있으면 평가기 워커를 유한 시간 안에 join하고, 큐에 쌓인 결과 시그널을
+      평가기에 전달해 결과 적용까지 진행
+    - 제한 시간이 지났는데도 요청이 남아 있거나 워커가 살아 있으면 조용히 돌아가지 않고 실패
+    """
+    evaluator = mw._evaluator
     deadline = time.monotonic() + ASYNC_WAIT_SECONDS
-    while mw._evaluator.pending and time.monotonic() < deadline:
+    while evaluator.pending or (evaluator._worker is not None and evaluator._worker.is_alive()):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        worker = evaluator._worker
+        if worker is not None and worker.is_alive():
+            worker.join(remaining)
+        QCoreApplication.sendPostedEvents(evaluator)
         _APP.processEvents()
-        time.sleep(0.01)
+    if evaluator.pending:
+        raise AssertionError("재평가 결과 적용 대기 시간 초과: 대기 중인 요청이 남아 있음")
+    worker = evaluator._worker
+    if worker is not None and worker.is_alive():
+        raise AssertionError("재평가 워커 스레드가 제한 시간 안에 끝나지 않음")
 
 
 def wait_for_flag(flag: list[bool]) -> None:

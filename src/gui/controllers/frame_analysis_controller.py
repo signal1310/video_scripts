@@ -10,7 +10,6 @@ import logging
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Protocol
 
 from PyQt6 import sip
 from PyQt6.QtCore import QTimer
@@ -30,7 +29,6 @@ from src.gui.controllers.frame_analysis_events import (
     FrameAnalysisFinished,
     completion_status_text,
 )
-from src.gui.controllers.frame_analysis_min_tier import attach_frame_min_tier
 from src.gui.controllers.frame_analysis_targets import (
     NO_CROP_TARGETS_TEXT,
     NO_FRAME_TARGETS_TEXT,
@@ -59,7 +57,6 @@ from src.gui.controllers.frame_result_state import (
     FrameResultState,
     acknowledgement_kind,
 )
-from src.gui.controllers.manual_target_controller import ManualTargetController
 from src.gui.frame_analysis_skip import (
     SkipKind,
     select_run_targets,
@@ -68,19 +65,14 @@ from src.gui.frame_analysis_skip import (
     skip_reason_for_frame_analysis,
 )
 from src.gui.menus.menu_bar import MainMenuController
-from src.gui.table.column_history import ColumnHistoryRecorder
 from src.gui.table.frame_analysis_columns import (
     ACK_FULL,
-    ACTIVE_FRAME_COLUMN,
-    DOWNSCALE_CANDIDATE_COLUMN,
     result_summary_text,
 )
-from src.gui.table.table_context_menu import set_row_frame_analysis_opener
 from src.gui.table.video_table_view import VideoTableView
 from src.gui.widgets.filter_bar import FilterTuningBar
 from src.gui.widgets.footer_bar import FooterBar
-from src.gui.widgets.header_bar import HeaderBar, SplitAnalyzeButton
-from src.service.analysis_store import open_default_store
+from src.gui.widgets.header_bar import SplitAnalyzeButton
 from src.service.frame_analysis.frame_analysis_service import (
     CropReviewStatus,
     FrameAnalysisRequest,
@@ -846,109 +838,4 @@ class FrameAnalysisController:
         self._sync_flag_chips()
         if show_columns:
             self._result_state.maybe_show_columns(crop_only)
-
-
-class FrameAnalysisWindow(Protocol):
-    """화질 분석 컨트롤러를 붙이는 메인 창의 공개 인터페이스"""
-
-    table_view: VideoTableView
-    footer_bar: FooterBar
-    menu: MainMenuController
-    manual_targets: ManualTargetController
-    column_history: ColumnHistoryRecorder
-    header_bar: HeaderBar
-    filter_bar: FilterTuningBar
-
-    @property
-    def current_report(self) -> SummaryReport | None:
-        """가장 최근에 적용한 요약 리포트"""
-        ...
-
-    @property
-    def classifier(self) -> ClassifierSession | None:
-        """현재 분류 세션"""
-        ...
-
-    def set_status_text(self, text: str, tooltip: str = "") -> None:
-        """하단 상태 줄 문구 설정"""
-        ...
-
-    def start_analyze(self, include_keyframe: bool = True) -> None:
-        """빠른 분석 또는 정밀 분석 백그라운드 작업 시작"""
-        ...
-
-    def sync_preset(self) -> None:
-        """표의 숨김 열이 바뀐 뒤 필터 바 라벨과 보기 메뉴 열 프리셋 체크를 다시 맞춤"""
-        ...
-
-
-def attach_frame_analysis(
-    window: FrameAnalysisWindow,
-    re_evaluate: Callable[[Callable[[], None]], None],
-    is_busy: Callable[[], bool],
-) -> FrameAnalysisController:
-    """메인 창에 화질 분석 컨트롤러를 만들어 메뉴, 하단 취소, 우클릭 요청을 연결"""
-    default_store = open_default_store()
-    try:
-        store = FrameAnalysisStore(default_store.db_path)
-    finally:
-        default_store.close()
-
-    def show_columns(crop_only: bool) -> None:
-        # - 분석 결과에 따른 자동 표시는 사용자 열 표시 변경이 아니므로 실행 취소 기록을 남기지 않음
-        columns = (ACTIVE_FRAME_COLUMN,) if crop_only else (ACTIVE_FRAME_COLUMN, DOWNSCALE_CANDIDATE_COLUMN)
-        for col in columns:
-            if window.table_view.isColumnHidden(col):
-                window.table_view.setColumnHidden(col, False)
-        # - 자동으로 연 열 때문에 프리셋 라벨과 보기 메뉴 체크가 어긋나지 않도록 다시 맞춤
-        window.sync_preset()
-
-    def config_provider() -> ClassifierConfig:
-        classifier = window.classifier
-        return classifier.config if classifier is not None else ClassifierConfig()
-
-    def _start_meta_analysis(include_keyframe: bool) -> bool:
-        window.start_analyze(include_keyframe=include_keyframe)
-        return is_busy()
-
-    host = FrameAnalysisHost(
-        parent=window.table_view,
-        table_view=window.table_view,
-        footer=window.footer_bar,
-        menu=window.menu,
-        filter_bar=window.filter_bar,
-        report_provider=lambda: window.current_report,
-        config_provider=config_provider,
-        classifier_provider=lambda: window.classifier,
-        start_analysis=_start_meta_analysis,
-        is_busy=is_busy,
-        re_evaluate=re_evaluate,
-        apply_candidates=window.manual_targets.apply_candidates,
-        show_columns=show_columns,
-        notify=window.set_status_text,
-    )
-    controller = FrameAnalysisController(host, store)
-    host.table_view.table_model.set_frame_action_handlers(
-        apply_candidates=controller.apply_candidates,
-        toggle_vr=controller.toggle_manual_vr,
-        toggle_crop_exclusion=controller.toggle_crop_exclusion,
-        set_manual_active_frame=controller.set_manual_active_frame,
-    )
-    window.menu.act_frame_selected.triggered.connect(controller.analyze_selected)
-    window.menu.act_frame_all.triggered.connect(controller.run_frame_mode)
-    window.menu.act_crop_selected.triggered.connect(controller.detect_crop_selected)
-    window.menu.act_crop_all.triggered.connect(controller.detect_crop_all)
-    window.menu.act_cancel.triggered.connect(controller.cancel)
-    attach_frame_min_tier(
-        window.header_bar,
-        getattr(window.table_view, "empty_overlay", None),
-        window.manual_targets,
-        config_tier=lambda: config_provider().encode.frame_analysis_min_tier,
-        estimate_text=controller.analysis_estimate_text,
-    )
-    set_row_frame_analysis_opener(controller.analyze_evaluations)
-    window.footer_bar.frame_analysis_cancel_requested.connect(controller.cancel)
-    window.footer_bar.destroyed.connect(controller.shutdown)
-    window.footer_bar.destroyed.connect(lambda: set_row_frame_analysis_opener(None))
-    return controller
 

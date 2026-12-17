@@ -31,7 +31,7 @@ from src.gui.controllers.data_cleanup_controller import DataCleanupController
 from src.gui.controllers.dialog_coordinator import DialogCoordinator
 from src.gui.controllers.encode_coordinator import EncodeCoordinator
 from src.gui.controllers.external_resync import attach_external_resync
-from src.gui.controllers.frame_analysis_controller import attach_frame_analysis
+from src.gui.controllers.frame_analysis_wiring import attach_frame_analysis
 from src.gui.controllers.frame_compare_controller import attach_frame_compare
 from src.gui.controllers.manual_target_controller import ManualTargetController
 from src.gui.controllers.report_evaluator import ReportEvaluator

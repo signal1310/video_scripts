@@ -1,9 +1,9 @@
-"""화질 분석 최소 규격 선택 UI 배선 도우미 검증"""
+"""화질 분석 배선 모듈의 최소 규격 선택 UI 연결 검증"""
 
 import unittest
 from typing import cast
 
-from src.gui.controllers.frame_analysis_min_tier import attach_frame_min_tier
+from src.gui.controllers.frame_analysis_wiring import attach_frame_min_tier
 from src.gui.controllers.manual_target_controller import ManualTargetController
 
 

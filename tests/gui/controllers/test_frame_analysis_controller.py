@@ -24,14 +24,16 @@ from src.gui.controllers.frame_analysis_controller import (
     FRAME_ANALYSIS_FLUSH_MS,
     FrameAnalysisController,
     FrameAnalysisHost,
-    FrameAnalysisWindow,
-    attach_frame_analysis,
 )
 from src.gui.controllers.frame_analysis_events import (
     FrameAnalysisFinished,
     completion_status_text,
 )
 from src.gui.controllers.frame_analysis_targets import build_requests
+from src.gui.controllers.frame_analysis_wiring import (
+    FrameAnalysisWindow,
+    attach_frame_analysis,
+)
 from src.gui.controllers.frame_analysis_worker import FrameAnalysisWorker
 from src.gui.controllers.frame_cache_loader import (
     FrameCacheSnapshot,
@@ -1539,7 +1541,7 @@ class AttachTests(_ControllerCase):
     def test_attach_wires_actions_and_shows_columns(self) -> None:
         window = _FakeWindow(self)
         with mock.patch(
-            "src.gui.controllers.frame_analysis_controller.open_default_store",
+            "src.gui.controllers.frame_analysis_wiring.open_default_store",
             return_value=mock.Mock(db_path=os.path.join(self.root, "video_cache.sqlite3")),
         ):
             controller = attach_frame_analysis(cast("FrameAnalysisWindow", window), self._re_evaluate, lambda: False)

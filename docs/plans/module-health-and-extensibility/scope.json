@@ -6,7 +6,7 @@
   "src/gui/controllers/encode_coordinator.py",
   "src/gui/controllers/encode_start_planner.py",
   "src/gui/controllers/session_persistence.py",
-  "src/gui/controllers/frame_analysis_min_tier.py",
+  "src/gui/controllers/frame_analysis_wiring.py",
   "src/core/evaluation/exception_rules.py",
   "src/core/encode/encode_impact.py",
   "src/core/analysis/frame_crop_region.py",

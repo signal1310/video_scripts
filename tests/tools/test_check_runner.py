@@ -47,6 +47,8 @@ from scripts.check_shards import (
     RETRY_LABEL,
     RETRY_WARNING_HEADER,
     RETRY_WARNING_HEADER_MODULES,
+    SHARD_KILL_MARGIN_SEC,
+    SHARD_TIMEOUT_SEC,
     SHARD_WRAPPER,
     TIMINGS_FILE_NAME,
     CommandResult,
@@ -1184,8 +1186,12 @@ class QuickModeTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("", encoding="utf-8")
 
-    def _run(self, returncode: int = 0) -> tuple[int, str, list[CommandSpec], list[dict[str, str]]]:
-        """변경 파일 하나를 흉내 낸 빠른 검사를 실행. (종료 코드, 출력, 실행한 명령, 넘긴 환경)"""
+    def _run(
+        self,
+        returncode: int = 0,
+        changed: Sequence[str] | None = None,
+    ) -> tuple[int, str, list[CommandSpec], list[dict[str, str]]]:
+        """변경 파일 목록을 흉내 낸 빠른 검사를 실행. (종료 코드, 출력, 실행한 명령, 넘긴 환경)"""
         ran: list[CommandSpec] = []
         envs: list[dict[str, str]] = []
 
@@ -1195,9 +1201,10 @@ class QuickModeTests(unittest.TestCase):
             output = "Ran 1 test\nOK\n" if returncode == 0 else "FAIL: test_x (tests.test_a.A)\nFAILED (failures=1)\n"
             return CommandResult(spec, returncode, output, 0.1, False)
 
+        paths = list(changed) if changed is not None else ["scripts/check_runner.py"]
         out = io.StringIO()
         with (
-            patch("scripts.check_quick.changed_paths", return_value=["scripts/check_runner.py"]),
+            patch("scripts.check_quick.changed_paths", return_value=paths),
             patch("scripts.check_runner.run_command", fake_run),
             patch("scripts.check_runner.resolve_log_path", return_value=self.last),
             patch("scripts.check_runner.apply_ruff_fixes") as apply_fixes,
@@ -1243,6 +1250,57 @@ class QuickModeTests(unittest.TestCase):
         _code, _out, ran, envs = self._run()
         self.assertTrue(ran)
         self.assertEqual({env[REAL_FFMPEG_ENV] for env in envs}, {"0"})
+
+    def test_slow_target_is_sharded_by_timings_without_writing_records(self) -> None:
+        """기록 시간이 목표를 넘는 타깃은 여러 샤드로 나눠 병렬 실행하고 시간 기록과 검증 산출물을 바꾸지 않는지 검증"""
+        module_rel = "tests/tools/test_quick_sharded.py"
+        module_path = self.log_dir / module_rel
+        module_path.parent.mkdir(parents=True, exist_ok=True)
+        lines = ["import unittest", ""]
+        for class_index in range(4):
+            lines.extend(
+                [
+                    f"class QuickCase{class_index}(unittest.TestCase):",
+                    "    def test_a(self):",
+                    "        self.assertTrue(True)",
+                    "",
+                    "    def test_b(self):",
+                    "        self.assertTrue(True)",
+                    "",
+                ]
+            )
+        module_path.write_text("\n".join(lines), encoding="utf-8")
+        module = "tests.tools.test_quick_sharded"
+        timings_path = self.log_dir / TIMINGS_FILE_NAME
+        original_timings = json.dumps({module: 500.0})
+        timings_path.write_text(original_timings, encoding="utf-8")
+
+        code, out, ran, _envs = self._run(changed=[module_rel])
+        self.assertEqual(code, 0)
+        test_specs = [spec for spec in ran if spec.label.startswith(QUICK_TEST_LABEL)]
+        expected_labels = [f"{QUICK_TEST_LABEL} {index}/4" for index in range(1, 5)]
+        self.assertEqual(sorted(spec.label for spec in test_specs), expected_labels)
+        self.assertEqual([spec.label for spec in ran[:3]], [spec.label for spec in static_step_specs(self.root)])
+        self.assertEqual(len(ran), 3 + len(test_specs))
+        expected_units = {
+            f"{module}.QuickCase{class_index}.test_{method}"
+            for class_index in range(4)
+            for method in ("a", "b")
+        }
+        units = [unit for spec in test_specs for unit in spec.modules]
+        self.assertEqual(len(units), len(expected_units))
+        self.assertEqual(sorted(units), sorted(expected_units))
+        for spec in test_specs:
+            self.assertEqual(spec.timeout_sec, SHARD_TIMEOUT_SEC + SHARD_KILL_MARGIN_SEC)
+            self.assertIn(SHARD_WRAPPER, spec.command)
+        for label in expected_labels:
+            self.assertIn(label, out)
+        self.assertIn("\nOK", out)
+        self.assertFalse((self.log_dir / "verified").exists())
+        self.assertFalse((self.log_dir / LEDGER_FILE_NAME).exists())
+        self.assertEqual(list_failure_logs(self.log_dir), [])
+        self.assertEqual(timings_path.read_text(encoding="utf-8"), original_timings)
+        self.assertFalse(self.last.exists())
 
     def test_failed_quick_run_exits_nonzero_without_failure_log_or_ledger(self) -> None:
         """빠른 검사가 실패하면 종료 코드 1로 끝나고 실패 로그와 장부를 남기지 않는지 검증"""

@@ -2,6 +2,7 @@
 
 import pathlib
 import subprocess
+import tempfile
 import unittest
 from collections.abc import Sequence
 from unittest.mock import patch
@@ -13,6 +14,7 @@ from scripts.check_quick import (
     DOCS_ONLY_NOTICE,
     NO_CHANGE_NOTICE,
     NO_TARGET_NOTICE,
+    QUICK_SHARD_TARGET_SEC,
     SHARED_CONTRACT_NOTICE,
     SHARED_CONTRACT_PATHS,
     UNTRACKED_ARGS,
@@ -21,6 +23,7 @@ from scripts.check_quick import (
     format_plan,
     git_output,
     quick_plan,
+    quick_test_shards,
     shared_contract_paths,
 )
 
@@ -182,6 +185,108 @@ class TestQuickPlan(unittest.TestCase):
         self.assertIn(DOCS_ONLY_NOTICE, text)
         self.assertIn("tests.tools.test_architecture", text)
         self.assertNotIn("BasedPyright", text)
+
+
+class TestQuickTestShards(unittest.TestCase):
+    """빠른 검사 타깃 테스트의 기록 시간 기반 샤드 분할과 원본 모듈 보존 검증"""
+
+    def _write_modules(self, root: pathlib.Path, names: Sequence[str], content: str = "x = 1\n") -> None:
+        """임시 저장소의 `tests/` 아래에 작은 `test_*.py` 파일을 만듦"""
+        tests_dir = root / "tests"
+        tests_dir.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            (tests_dir / f"{name}.py").write_text(content, encoding="utf-8")
+
+    def _assert_exact_targets(self, shards: tuple[tuple[str, ...], ...], modules: Sequence[str]) -> None:
+        """모든 샤드가 비어 있지 않은 튜플이고 원본 모듈을 정확히 한 번씩 담는지 확인"""
+        self.assertIsInstance(shards, tuple)
+        for shard in shards:
+            self.assertIsInstance(shard, tuple)
+            self.assertTrue(shard)
+        flat = [unit for shard in shards for unit in shard]
+        self.assertEqual(len(flat), len(modules))
+        self.assertEqual(sorted(flat), sorted(modules))
+
+    def test_empty_targets_return_empty_tuple(self) -> None:
+        """대상 모듈이 없으면 빈 튜플을 돌려주는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(quick_test_shards(pathlib.Path(tmp), (), {}), ())
+
+    def test_measured_total_within_target_stays_single_with_original_order(self) -> None:
+        """기록 시간 합계가 목표 시간 이하이면 원래 모듈 순서를 유지한 단일 튜플인지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write_modules(root, ("test_a", "test_b"))
+            modules = ("tests.test_b", "tests.test_a")
+            half = QUICK_SHARD_TARGET_SEC / 2
+            shards = quick_test_shards(
+                root,
+                modules,
+                {"tests.test_a": half, "tests.test_b": half},
+                cpu_count=20,
+            )
+            self.assertEqual(shards, (modules,))
+            self.assertEqual(QUICK_SHARD_TARGET_SEC, 150.0)
+
+    def test_measured_total_over_target_is_sharded_with_all_targets_once(self) -> None:
+        """기록 합계가 목표를 넘으면 코어 수에 따라 샤드를 나누고 모든 대상을 정확히 한 번씩 담는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write_modules(root, ("test_a", "test_b", "test_c", "test_d"))
+            modules = ("tests.test_a", "tests.test_b", "tests.test_c", "tests.test_d")
+            records = {name: 100.0 for name in modules}
+            for cpu_count, expected_count in ((4, 3), (20, 4)):
+                with self.subTest(cpu_count=cpu_count):
+                    shards = quick_test_shards(root, modules, records, cpu_count=cpu_count)
+                    self.assertEqual(len(shards), expected_count)
+                    self._assert_exact_targets(shards, modules)
+
+    def test_single_measured_module_stays_single(self) -> None:
+        """큰 기록 시간이 있어도 테스트 클래스가 없는 모듈 하나는 단일 튜플로 남는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write_modules(root, ("test_a",))
+            shards = quick_test_shards(root, ("tests.test_a",), {"tests.test_a": 500.0}, cpu_count=20)
+            self.assertEqual(shards, (("tests.test_a",),))
+
+    def test_missing_requested_module_keeps_single_process(self) -> None:
+        """요청한 모듈 경로가 없으면 임포트 오류 보고를 위해 원래 순서의 단일 튜플을 돌려주는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write_modules(root, ("test_a",))
+            modules = ("tests.test_a", "tests.test_missing")
+            shards = quick_test_shards(root, modules, {"tests.test_a": 500.0}, cpu_count=20)
+            self.assertEqual(shards, (modules,))
+
+    def test_no_timing_record_single_module_stays_single(self) -> None:
+        """시간 기록이 없어도 모듈 하나는 코어 수와 무관하게 단일 튜플인지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write_modules(root, ("test_a",))
+            shards = quick_test_shards(root, ("tests.test_a",), {}, cpu_count=20)
+            self.assertEqual(shards, (("tests.test_a",),))
+
+    def test_no_timing_record_multiple_modules_split_when_cores_allow(self) -> None:
+        """시간 기록이 없으면 코어 수가 허용할 때만 여러 모듈을 샤드로 나누는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write_modules(root, ("test_a", "test_b", "test_c", "test_d"))
+            modules = ("tests.test_a", "tests.test_b", "tests.test_c", "tests.test_d")
+            sharded = quick_test_shards(root, modules, {}, cpu_count=4)
+            self.assertEqual(len(sharded), 2)
+            self._assert_exact_targets(sharded, modules)
+            self.assertEqual(quick_test_shards(root, modules, {}, cpu_count=2), (modules,))
+
+    def test_none_cpu_count_reads_os_cpu_count(self) -> None:
+        """`cpu_count`를 생략하면 `os.cpu_count()`를 기준으로 샤드 수를 정하는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._write_modules(root, ("test_a", "test_b", "test_c", "test_d"))
+            modules = ("tests.test_a", "tests.test_b", "tests.test_c", "tests.test_d")
+            with patch("scripts.check_quick.os.cpu_count", return_value=4):
+                sharded = quick_test_shards(root, modules, {})
+            self.assertEqual(len(sharded), 2)
+            self._assert_exact_targets(sharded, modules)
 
 
 class TestSharedContractNotice(unittest.TestCase):

@@ -11,12 +11,14 @@
 
 from __future__ import annotations
 
+import math
+import os
 import pathlib
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from scripts import check_targets
+from scripts import check_shards, check_targets
 from scripts.check_docs_only import DOC_READING_TESTS, is_docs_only
 
 # - 워크트리가 갈라진 기준 브랜치. 전체 검사는 `main`에서 하고 워커 트리는 여기서 갈라짐
@@ -41,6 +43,9 @@ QUICK_PLAN_HEADER: str = "빠른 검사(워커 완료용, 검증 기록과 간�
 STATIC_LINE: str = "  위생 검사, Ruff"
 PYRIGHT_PREFIX: str = "  BasedPyright: "
 TEST_PREFIX: str = "  타깃 테스트: "
+# - 빠른 검사 테스트 샤드 하나의 목표 시간. 샤드 래퍼의 하드 제한 300초의 절반으로 두어
+#   부하 변동이 있어도 한 샤드가 300초에 닿지 않게 헤드룸을 남김
+QUICK_SHARD_TARGET_SEC: float = 150.0
 
 GitRunner = Callable[[str, Sequence[str]], str | None]
 TargetsSelector = Callable[[pathlib.Path, Sequence[str]], list[str]]
@@ -145,3 +150,44 @@ def format_plan(plan: QuickPlan) -> str:
         lines.append(TEST_PREFIX + ", ".join(plan.test_modules))
     lines.extend(f"  {note}" for note in plan.notes)
     return "\n".join(lines)
+
+
+def quick_test_shards(
+    root: pathlib.Path,
+    test_modules: Sequence[str],
+    records: Mapping[str, float],
+    *,
+    cpu_count: int | None = None,
+) -> tuple[tuple[str, ...], ...]:
+    """빠른 검사 타깃 테스트를 샤드 래퍼 제한 시간 안에 들도록 샤드로 나눔
+
+    - 빈 대상은 빈 튜플. 하나의 샤드로 끝나면 원래 모듈 순서를 그대로 유지한 단일 튜플
+    - 요청한 모듈 중 찾을 수 없는 경로가 있으면 unittest가 임포트 오류를 보고하도록 한 프로세스로 실행
+    - 기록 시간 합계가 목표 시간을 넘을 때만 나누고, 기록이 없으면 코어 수 기준으로 나누되 한 모듈은 그대로 둠
+    """
+    if not test_modules:
+        return ()
+    discovered = check_shards.discover_test_modules(str(root))
+    if any(name not in discovered for name in test_modules):
+        return (tuple(test_modules),)
+    paths = {name: discovered[name] for name in test_modules}
+    has_timing = any(check_shards.module_seconds(name, records) is not None for name in test_modules)
+    cores = os.cpu_count() if cpu_count is None else cpu_count
+    default_count = check_shards.default_shard_count(cores)
+    if has_timing:
+        weights = check_shards.estimate_weights(paths, records)
+        estimated_total = sum(weights.values())
+        if estimated_total <= QUICK_SHARD_TARGET_SEC:
+            return (tuple(test_modules),)
+        shard_count = max(
+            math.ceil(estimated_total / QUICK_SHARD_TARGET_SEC),
+            min(default_count, len(test_modules)),
+        )
+    else:
+        if len(test_modules) == 1:
+            return (tuple(test_modules),)
+        shard_count = min(default_count, len(test_modules))
+        if shard_count <= 1:
+            return (tuple(test_modules),)
+    shards = check_shards.plan_shards(paths, shard_count, records)
+    return tuple(tuple(shard) for shard in shards if shard)

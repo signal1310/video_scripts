@@ -551,11 +551,17 @@ def run_rerun(root: str, unit_flag: str, env: dict[str, str], last_path: pathlib
     return _run_and_report(root, rerun_specs(root, plan, unit_flag), env, check_rerun.RERUN_LOG_NOTE, "재확인 대상")
 
 
-def quick_specs(root: str, plan: check_quick.QuickPlan, unit_flag: str) -> list[CommandSpec]:
-    """빠른 검사 계획의 명령. 정적 단계 라벨은 전체 검사와 공유하고, 테스트는 대상을 한 프로세스로 묶음
+def quick_specs(
+    root: str,
+    plan: check_quick.QuickPlan,
+    unit_flag: str,
+    test_shards: Sequence[Sequence[str]] | None = None,
+) -> list[CommandSpec]:
+    """빠른 검사 계획의 명령. 정적 단계 라벨은 전체 검사와 공유하고, 테스트는 샤드별 명령으로 나눔
 
     - BasedPyright는 변경한 `.py` 파일만 검사해 시간을 줄임
     - 테스트 모듈이 없으면 테스트 명령을 만들지 않음
+    - 샤드가 하나면 기존 라벨을 유지하고, 여러 샤드면 1부터 번호를 붙임
     """
     python_exe = venv_script(root, "python.exe")
     ruff_label, pyright_label, hygiene_label = check_rerun.STATIC_STEP_LABELS
@@ -565,13 +571,19 @@ def quick_specs(root: str, plan: check_quick.QuickPlan, unit_flag: str) -> list[
         pyright = known[pyright_label]
         specs.append(replace(pyright, command=[*pyright.command, *plan.pyright_files]))
     specs.append(known[hygiene_label])
-    if plan.test_modules:
+    if test_shards is None:
+        shards: tuple[tuple[str, ...], ...] = (tuple(plan.test_modules),) if plan.test_modules else ()
+    else:
+        shards = tuple(tuple(shard) for shard in test_shards)
+    total = len(shards)
+    for index, shard in enumerate(shards, start=1):
+        label = QUICK_TEST_LABEL if total == 1 else f"{QUICK_TEST_LABEL} {index}/{total}"
         specs.append(
             CommandSpec(
-                label=QUICK_TEST_LABEL,
-                command=shard_command(python_exe, list(plan.test_modules), unit_flag),
+                label=label,
+                command=shard_command(python_exe, list(shard), unit_flag),
                 timeout_sec=SHARD_TIMEOUT_SEC + SHARD_KILL_MARGIN_SEC,
-                modules=plan.test_modules,
+                modules=tuple(shard),
             )
         )
     return specs
@@ -581,6 +593,7 @@ def run_quick(root: str, unit_flag: str, env: dict[str, str]) -> int:
     """변경 파일 기준 빠른 검사만 실행하고 종료 코드를 반환
 
     - 계획은 `scripts/check_quick.py`가 만들고, 이 함수는 실행과 보고만 맡음
+    - 타깃 테스트는 이전 시간 기록으로 샤드를 나눠 병렬 실행해 한 샤드의 제한 시간에 몰리지 않게 함
     - 워커 완료 게이트라 검증 기록(`verified/`), 간헐 실패 장부, 실패 로그를 남기지 않음
     - Git 조회가 실패하면 검사를 하나도 실행하지 않고 종료 코드 1로 끝나 조용히 통과하지 않음
     """
@@ -591,7 +604,11 @@ def run_quick(root: str, unit_flag: str, env: dict[str, str]) -> int:
         return 1
     plan = check_quick.quick_plan(pathlib.Path(root), changed)
     _print_text(check_quick.format_plan(plan))
-    return _run_and_report(root, quick_specs(root, plan, unit_flag), env, QUICK_LOG_NOTE, "빠른 검사")
+    log_path = resolve_log_path(root)
+    records = load_timings(log_path.parent / TIMINGS_FILE_NAME if log_path is not None else None)
+    test_shards = check_quick.quick_test_shards(pathlib.Path(root), plan.test_modules, records)
+    specs = quick_specs(root, plan, unit_flag, test_shards)
+    return _run_and_report(root, specs, env, QUICK_LOG_NOTE, "빠른 검사", parallel_tail=len(test_shards))
 
 
 def _run_and_report(
@@ -600,13 +617,18 @@ def _run_and_report(
     env: dict[str, str],
     log_note: str,
     summary_label: str,
+    *,
+    parallel_tail: int = 0,
 ) -> int:
     """명령을 순서대로 실행해 통과 출력과 실패 블록을 보여 주고 종료 코드를 반환. 기록은 남기지 않음
 
     - 실패한 명령이 있어도 나머지를 끝까지 실행해 한 번에 모든 실패를 보임
+    - `parallel_tail`이 양수면 마지막 그 개수만큼은 병렬 실행하고 결과를 스펙 순서로 합침
     """
     started = time.monotonic()
-    results = [run_command(spec, root, env) for spec in specs]
+    split = max(0, len(specs) - parallel_tail)
+    results = [run_command(spec, root, env) for spec in specs[:split]]
+    results.extend(_run_parallel(root, specs[split:], env, None))
     failed = [res for res in results if res.failed]
     for res in results:
         if res.failed:

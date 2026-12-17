@@ -76,7 +76,6 @@
 * **(보류) 저장 시 미러 테스트 워처**: 사용자가 편집 루프 대기를 불편으로 확인할 때만 진행. 나머지 보조 도구 후보(`basedpyright --watch`, `ty`/`pyrefly`, CI 오프로딩)는 [`calibration.md`](policy/calibration.md) 기각 대안 절의 재검토 조건을 따름.
 * **(선택) 빠른 검사의 비파이썬 변경 안내**: 변경 경로에 `.py`와 `.md`가 없으면 대상 없음 안내 없이 끝남. 현재 테스트가 이 동작을 고정하고 있어 안내 추가 여부를 정책으로 먼저 결정해야 함.
 * **(선택) `check.ps1 -Quick`/`-RerunFailed` 종료 문구**: 두 모드도 끝에 `ALL CHECKS PASSED.`를 출력하고 모드 우선순위는 문서화되어 있지 않음. 문구 변경은 워커 계약에 닿으므로 [`validation.md`](policy/validation.md) 기준으로 결정 필요.
-* **(예정) `check.ps1 -Quick` 300초 타임아웃 구조 개선**: `scripts/check_runner.py`의 `quick_specs`가 타깃 테스트 모듈 전체를 python 프로세스 하나에 묶어 `SHARD_TIMEOUT_SEC = 300`을 누적 적용한다. 공용 모듈 변경 시 타깃이 커지면(예: 199개 모듈, 기록 합계 약 674초) 300초 시점에 실행 중인 테스트에서 타임아웃으로 실패한다. `plan_shards`와 `timings.json`으로 빠른 검사도 여러 샤드로 나누고 실패 샤드 재시도를 붙이거나, 기록 합계가 크면 전체 검사로 전환하도록 안내한다.
 
 ## 5. 표준화 잔여
 

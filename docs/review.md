@@ -5,7 +5,7 @@
 ## 1. 역할 분담
 - 구현 에이전트: 코드와 테스트를 쓰고 커밋함. 필수 동기화 문서(`docs/architecture.md`, `README.md`, `docs/terminology/` 등)는 해당 코드 커밋에 포함. 계획서(`docs/plans/**`), `docs/policy/**`, `docs/todo.md` 같은 메타 문서는 수정하지 않으며 메타 문서만의 커밋도 만들지 않음
 - 검토 담당: 구현 보고와 커밋을 해당 `plan.md`, `docs/policy/`, `AGENTS.md`, `CLAUDE.md`와 대조해 검토하고, 진행 기록과 메타 문서(`docs/plans/**`, `docs/policy/**`, `docs/todo.md`, `docs/terminology/`)를 직접 편집함. 브리프를 쓰고 결정 대기 항목을 정리하며, 코드는 사용자가 요청한 작은 수정 외에는 쓰지 않음
-- 위임과 감사: 구현/수정은 `cline-bridge` 워커(`start_implementer`, `dispatch_implementer`)에 맡겨 커밋과 보고를 수거함(브리지 부재 시만 붙여넣기 전달). 감사는 7절을 따르며 구현 세션과 분리된 읽기 전용 워커로 돌림
+- 위임과 감사: 구현/수정은 `worker-bridge` 워커(`start_implementer`, `dispatch_implementer`)에 맡겨 커밋과 보고를 수거함(브리지 부재 시만 붙여넣기 전달). 감사는 7절을 따르며 구현 세션과 분리된 읽기 전용 워커로 돌림
 - 현황과 인계: 실행 중 run, 큐, 브랜치 상태, 감사는 브리지 `tasks.md`가 정본이므로 여기서부터 읽음(브리지 `AGENTS.md` 1.1절). 대기 작업은 브리지 `queue/`(한 항목 한 파일, 승인 시각 포함), 긴 참고 자료는 `queue/refs/`에 둠. 지속 규칙은 이 문서, `AGENTS.md`, 계획서, `docs/policy/`, `docs/todo.md`에만 두고 개인 메모리/세션 임시 폴더/저장소 메모 파일에는 두지 않음
 - 사용자 답변은 `.agents/skills/adhd-mode/SKILL.md`를 따름. 수동 전달 폴백 시 브리프는 코드 블록 하나로 주고 앞에 "다음 할 일: 붙여넣기"를 둠
 
@@ -22,14 +22,14 @@
 2. 먼저 읽을 것: `AGENTS.md`, 해당 계획 `plan.md`의 규칙 절, 관련 `docs/policy/*.md` 문서, 관련 코드 경로
 3. 항목별 지시와 수용 기준(Contract-First): 통과할 테스트 시나리오/실패 재현 조건 명시. 결함은 재현 테스트를 먼저 쓰고 실패 확인 뒤 수정
 4. 지킬 것
-   - 붙여넣기 전달 세션은 계층/원인별 소커밋마다 `check.ps1` 통과 필수(메타 단독 커밋 금지). `cline-bridge` 워커는 `git commit`과 `check.ps1` 실행을 하지 않고 Ruff, BasedPyright(변경 파일), 타깃 `unittest -b` 통과 후 `.cline_commit_message.txt`를 남기며, 커밋과 `check.ps1`은 브리지와 검토 담당이 처리(브리지 `AGENTS.md` 1.2절, 7.3절)
+   - 붙여넣기 전달 세션은 계층/원인별 소커밋마다 `check.ps1` 통과 필수(메타 단독 커밋 금지). `worker-bridge` 워커는 `git commit`과 `check.ps1` 실행을 하지 않고 Ruff, BasedPyright(변경 파일), 타깃 `unittest -b` 통과 후 `.bridge_commit_message.txt`를 남기며, 커밋과 `check.ps1`은 브리지와 검토 담당이 처리(브리지 `AGENTS.md` 1.2절, 7.3절)
    - `main` 병합은 `merge_implementer_branch(strategy="squash")`로 1작업 1커밋. 10파일 또는 300줄 이상은 본문에 요약과 설계 이유를 개조식으로 남김
    - 계획서 승인 표/기록, "승인" 표기는 수정 금지. 작업 트리 CRLF 문서(`git ls-files --eol`)는 줄바꿈 유지
    - 모듈 크기/파편 기준은 `AGENTS.md` 1절(900줄+ 파일 수정 시 상태/책임 경계 먼저 검토). 막히면 보수적인 쪽(파일 보존)을 택하고 보고 첫머리에 적음
 5. 보고 형식: 편차, 커밋/트리 해시(미커밋 계획 문서가 있으면 커밋/작업 트리 둘 다 기재), 테스트 이름, 새 문구 전문, 모듈 줄 수, 실화면 확인 항목(라이트/다크)
 - GUI 작업은 코드 전 HTML 프로토타입과 새 문구 후보 표(후보 2~3개 + 추천안)를 게시(`mode="prototype"`, `allow_gui=false`, `AGENTS.md` 3.1). 게시 뒤 멈춤은 7.6절 따름
 - 렌더 확인: HTML 시안은 게시 전, 앱 위젯은 실제 플랫폼 `QWidget.grab()` PNG를 직접 읽어 1회 확인(오프스크린 캡처 판단 금지). 임시 스크립트와 PNG는 저장소 밖 임시 폴더, 가짜 데이터만 사용. 호버/툴팁은 문자열 단언과 실기 확인으로 보완
-- 시안 경로 제시는 드라이브 문자+백슬래시(\) 절대 경로(`<드라이브>:\<사용자 폴더>\.cline-bridge\prototypes\<파일>.html`)만 사용(`~`, 상대 경로, 슬래시, 파일명 단독 금지). Artifact 링크는 보조로만 첨부
+- 시안 경로 제시는 드라이브 문자+백슬래시(\) 절대 경로(`<드라이브>:\<사용자 폴더>\.worker-bridge\prototypes\<파일>.html`)만 사용(`~`, 상대 경로, 슬래시, 파일명 단독 금지). Artifact 링크는 보조로만 첨부
 
 ## 4. 사용자 결정과 문서 커밋
 - 결정 항목은 번호와 추천안(맨 앞), 한 줄 대안을 제시(미응답 결정은 밝히고 재질문). 사용자는 "추천대로" 또는 "번호 + 대안"으로 답함
@@ -50,15 +50,15 @@
 - `data/video_cache.sqlite3`는 `uri=True` `mode=ro&immutable=1`로 조회, `data/config.json`은 `strip_jsonc_comments` 거쳐 읽기
 - GUI 크기 결함은 오프스크린 `QApplication.setFont(13pt)` 후 `sizeHint`, `minimumSizeHint`, `geometry()` 숫자로 재현
 
-## 7. `cline-bridge` 워커, 감사, 사용자 확인 절차
-운영 일반은 브리지 폴더(`~/.cline-bridge`)의 `AGENTS.md`, `docs/architecture.md`가 기준이며 이 절은 이 저장소의 정책만 다룸.
+## 7. `worker-bridge` 워커, 감사, 사용자 확인 절차
+운영 일반은 브리지 폴더(`~/.worker-bridge`)의 `AGENTS.md`, `docs/architecture.md`가 기준이며 이 절은 이 저장소의 정책만 다룸.
 
 ### 7.1 호출과 병합
 - 호출 전: 검토 담당 코드 수정은 커밋/정리 후 호출(dirty 차단, `**/*.md`는 `mainDirtyAllowGlobs` 허용)
 - 브리프: 영어로 작성하고 노출 문구/용어/식별자/경로는 원문 인용. 워커 주석/독스트링/커밋 메시지는 한국어(`AGENTS.md` 4절). PID 종료/감사 규칙은 브리지 자동 첨부로 생략
 - 격리: 구현은 `isolation="worktree"`(`impl/<run_id>`), `fix`/피드백 보완은 `continue_run_id`로 이어 감(`inplace`는 소폭 1회성만)
 - 병합: `merge_implementer_branch(strategy="squash")`로 1작업 1커밋(`docs/todo.md` 제외, 충돌 직접 해결, `Co-Authored-By` 금지)
-- 병합 후 정리: 감사 `final_report`와 `.cline_handoff.md` 잔여 지적은 큐/TODO로 이관(브리지 `AGENTS.md` 1.3절). 미추적 산출물(`out.txt` 등) 커밋 금지
+- 병합 후 정리: 감사 `final_report`와 `.bridge_handoff.md` 잔여 지적은 큐/TODO로 이관(브리지 `AGENTS.md` 1.3절). 미추적 산출물(`out.txt` 등) 커밋 금지
 - 허용 경로: 구현은 영역 글롭으로 넉넉히, 수정은 지적 파일 위주로 좁힘(`allowOverlappingPaths` 켜짐). 로그는 `conversation.md`/`tasks.md` 참조
 
 ### 7.2 감사
@@ -80,7 +80,7 @@
 - 대기: 현황 `tasks.md`(`transcript.md` 미열람), 대기는 `wait-run.mjs` 1회(브리지 `AGENTS.md` 1.1절)
 - 토큰 부족/일시중지: 새 워커 중단, 감사 대상 미감사 병합/편법 분할 금지, subagent 감사 후 `record-reviewer-audit.mjs` 기록 병합. 사용자 중단 시 자동 감사도 끔
 - 추론 깊이: 구현 `high`/`medium`, 수정/마무리 `low`, 감사 7.2절
-- 제한/미커밋 회수: 제한 시간 초과 시 워크트리 유지 후 `continue_run_id` 재개(`iteration` 미증가). 미커밋 변경은 타깃 테스트/Ruff/BasedPyright 검증 후 커밋하고 남은 단계만 이어 감. 2회 이어가기 초과 시 `commands.log`/`.cline_handoff.md`로 끊긴 지점을 찾아 5파일 이하 2~3개로 분할 큐잉(분할 후 2회 초과 시 해당 작업만 보류하고 확인 항목 6 상신)
+- 제한/미커밋 회수: 제한 시간 초과 시 워크트리 유지 후 `continue_run_id` 재개(`iteration` 미증가). 미커밋 변경은 타깃 테스트/Ruff/BasedPyright 검증 후 커밋하고 남은 단계만 이어 감. 2회 이어가기 초과 시 `commands.log`/`.bridge_handoff.md`로 끊긴 지점을 찾아 5파일 이하 2~3개로 분할 큐잉(분할 후 2회 초과 시 해당 작업만 보류하고 확인 항목 6 상신)
 - 작업 크기: 1회 수정 5~8파일(탐색 5회 내 편집 착수, 900줄+는 분할/위임 검토, 단계별 커밋 메시지 갱신). 워커는 타깃 `unittest -b`/Ruff/BasedPyright만, 전체 `check.ps1`은 검토 담당 실행
 
 ### 7.5 무인 순환과 롤백

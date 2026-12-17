@@ -766,7 +766,7 @@ def measure_run(
     return result
 
 
-def print_report(results: list[RunResult], fps: float) -> None:
+def print_report(results: list[RunResult], fps: float) -> None:  # noqa: C901 - 측정 결과 표를 섹션별로 연달아 출력하는 보고기
     """측정 결과를 표와 근거 주석으로 출력"""
     print()
     print(

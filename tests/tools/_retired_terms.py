@@ -129,7 +129,7 @@ def _scope_list(value: object, label: str) -> list[str]:
     return [str(item) for item in value]
 
 
-def load_retired_terms(root: pathlib.Path | None = None) -> RetiredTerms:
+def load_retired_terms(root: pathlib.Path | None = None) -> RetiredTerms:  # noqa: C901 - 레지스트리 세 절을 순서대로 검증하는 파서
     """레지스트리 JSON을 읽어 구조와 범위 참조를 검증한 정의를 반환"""
     source = (root or REPO_ROOT) / REGISTRY_REL_PATH
     data = json.loads(source.read_text(encoding="utf-8"))

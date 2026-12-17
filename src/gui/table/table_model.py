@@ -725,7 +725,7 @@ class VideoTableModel(QAbstractTableModel):
         """
         return self._visuals.column_font_varies(col)
 
-    def data(
+    def data(  # noqa: C901 - Qt 역할 디스패처로 역할별 1홉 조회를 한 지점에 모음
         self, index: QModelIndex, role: int = int(Qt.ItemDataRole.DisplayRole)
     ) -> Any:
         """지정 셀의 표시 문자열, 정렬 값, 배지, 툴팁 및 폰트 등 역할별 데이터 반환"""

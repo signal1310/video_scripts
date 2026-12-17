@@ -449,8 +449,7 @@ class FrameAnalysisService:
         results: dict[str, FrameAnalysisResult] = {}
         metric_name = resolve_metric_name(self._has_vmaf)
         os.makedirs(self._work_dir, exist_ok=True)
-        if cancel_event is not None and cancel_event.is_set():
-            raise InterruptedError("화질 분석이 취소되었습니다")
+        _check_cancel(cancel_event)
         runner_injected = self._runner is not None
         inner_workers = _inner_round_workers(total, runner_injected=runner_injected)
         exec_runner = self._runner_for(cancel_event)
@@ -520,8 +519,7 @@ class FrameAnalysisService:
                     results[request.filename] = result
                     if on_progress is not None:
                         on_progress(completed, total, request.filename, result)
-                    if cancel_event is not None and cancel_event.is_set():
-                        raise InterruptedError("화질 분석이 취소되었습니다")
+                    _check_cancel(cancel_event)
                 return results
             with ThreadPoolExecutor(self._video_workers) as threads:
                 futures = [threads.submit(_analyze_one, item) for item in items]
@@ -533,8 +531,7 @@ class FrameAnalysisService:
                         results[request.filename] = result
                         if on_progress is not None:
                             on_progress(completed, total, request.filename, result)
-                        if cancel_event is not None and cancel_event.is_set():
-                            raise InterruptedError("화질 분석이 취소되었습니다")
+                        _check_cancel(cancel_event)
                 except BaseException:
                     for future in futures:
                         future.cancel()

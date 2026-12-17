@@ -99,7 +99,7 @@ def path_for_role(meta_docs: Mapping[str, Any], role: str) -> str:
 
 
 
-def meta_docs_schema_problems(root: pathlib.Path, meta_docs: Mapping[str, Any]) -> list[str]:
+def meta_docs_schema_problems(root: pathlib.Path, meta_docs: Mapping[str, Any]) -> list[str]:  # noqa: C901 - 매니페스트 전 항목을 한 번에 훑는 스키마 검사기
     """매니페스트 구조, 역할 태그, 경로 실존, 단일 역할, 예산 형식 검사"""
     problems: list[str] = []
     documents = document_entries(meta_docs)
@@ -310,7 +310,7 @@ def _normalize_severity(value: str) -> str:
     return "none" if token == "false" else token
 
 
-def ide_settings_problems(root: pathlib.Path) -> list[str]:
+def ide_settings_problems(root: pathlib.Path) -> list[str]:  # noqa: C901 - pyproject과 IDE 설정을 항목별로 대조하는 검사기
     """`.vscode/settings.json`의 제외 경로와 진단 수준이 `pyproject.toml`과 일치하는지 검사
 
     - `tests` 실행 환경의 `reportPrivateUsage = false` 편의만 `none`으로 허용
@@ -573,7 +573,7 @@ def markdown_link_problems(root: pathlib.Path, rel_paths: Sequence[str]) -> list
     return problems
 
 
-def claude_hook_problems(root: pathlib.Path) -> list[str]:
+def claude_hook_problems(root: pathlib.Path) -> list[str]:  # noqa: C901 - 훅 설정 형식 검사 분기가 많아 한 흐름에 모음
     """`CLAUDE.md`, `.claude/settings.json`, `command_guard.py` 실행 모드 일치 검사"""
     claude_path = root / "CLAUDE.md"
     settings_path = root / ".claude" / "settings.json"

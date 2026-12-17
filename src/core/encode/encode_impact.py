@@ -220,7 +220,7 @@ def restrict_summary(summary: EncodeImpactSummary, filenames: Collection[str]) -
     )
 
 
-def summarize_encode_impact(
+def summarize_encode_impact(  # noqa: C901 - 영상별 누적 버킷 다섯 개를 한 루프가 공유해 단계 분리 시 단일 호출 래퍼만 늘어남
     evaluations: Sequence[VideoEvaluation],
     container_policy: str,
     family: str,

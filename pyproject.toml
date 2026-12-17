@@ -42,7 +42,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.mccabe]
-max-complexity = 18
+max-complexity = 15
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

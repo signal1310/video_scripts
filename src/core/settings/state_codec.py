@@ -213,7 +213,7 @@ class AppState:
         }
 
 
-def _scan_jsonc(text: str, *, mode: str) -> str:
+def _scan_jsonc(text: str, *, mode: str) -> str:  # noqa: C901 - 문자열과 주석, 후행 쉼표를 한 번에 훑는 문자 스캐너 상태 머신
     out: list[str] = []
     in_string = False
     escaped = False

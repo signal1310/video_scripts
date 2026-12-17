@@ -19,8 +19,8 @@
 |---|---|
 | **목표** | 정기 리뷰용 모듈 건강 리포트와 감사 체크(`0-1`\~`0-2`), `EncodeCoordinator` 분리, 예외 규칙 AST 핸들러 테이블화, 잔여 고복잡도 함수/실제 파편/디미터 체인 정리(`1-1`\~`1-4`), `EncodePlan`/`ffmpeg_command`/`encode_gate` 확장 경계 및 `EncodeState`/`batch_subdir_for` 안전장치 정비(`2-1`\~`2-2`) |
 | **배경** | `EncodeCoordinator`(742줄, `src` 임포트 42개 1위, 필드 32개)와 `encode_plan`/`ffmpeg_command`/`encode_gate`의 고정 분기가 앞으로 진행할 `encode-history`와 `docs/todo.md` 1.2절(예외 규칙 문법 확장), 2절(비절약 인코딩 8종)의 핵심 병목이자 수정 집중 지점이기 때문 |
-| **진행 상황** | `codebase-cleanup`과 `policy-and-lifecycle` 완료, `0-1`~`1-2` 병합 |
-| **다음 작업** | `1-3`(`C901` 15), 이어서 `1-4`, `2-1`(Opus 설계) |
+| **진행 상황** | `codebase-cleanup`과 `policy-and-lifecycle` 완료, `0-1`~`1-4`와 `2-1` 병합 |
+| **다음 작업** | `2-2`(`EncodeState` 완전성 검사, `batch_subdir_for` 토큰 구조), 이어서 최종 정기 리뷰와 `plan-close`(사용자 허락 필요). 브리지 교체 전까지 워커 시작 보류 |
 
 **단계 요약**
 

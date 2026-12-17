@@ -23,7 +23,7 @@ from src.core.encode.encode_decision import (
     decision,
 )
 from src.core.encode.encode_paths import PART_SUFFIX, part_path_of
-from src.core.encode.encode_state import EncodeState
+from src.core.encode.encode_state import EncodeState, assert_never
 from src.service.encode import encode_reasons as reasons
 from src.service.encode.encode_history import EncodeHistory, ItemRow
 
@@ -57,17 +57,22 @@ def count_resume(history: EncodeHistory, batch_id: int, args_revision: int) -> R
     excluded = 0
     replace_pending = 0
     for row in history.list_items(batch_id):
-        if row.state is EncodeState.REPLACE_PENDING:
-            replace_pending += 1
-        elif row.state in (EncodeState.RUNNING, EncodeState.PENDING):
-            if _interrupted_after_archive(row):
+        match row.state:
+            case EncodeState.REPLACE_PENDING:
                 replace_pending += 1
-            elif revision_changed:
-                excluded += 1
-            elif _same_stat(row):
-                resumable += 1
-            else:
-                excluded += 1
+            case EncodeState.RUNNING | EncodeState.PENDING:
+                if _interrupted_after_archive(row):
+                    replace_pending += 1
+                elif revision_changed:
+                    excluded += 1
+                elif _same_stat(row):
+                    resumable += 1
+                else:
+                    excluded += 1
+            case EncodeState.DONE | EncodeState.DISCARDED | EncodeState.FAILED | EncodeState.SKIPPED:
+                pass
+            case _:
+                assert_never(row.state)
     return ResumeCount(resumable=resumable, excluded=excluded, replace_pending=replace_pending)
 
 

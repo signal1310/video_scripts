@@ -8,6 +8,7 @@ from src.core.encode.encode_batch_book import (
     CHIP_STATE_PAUSED,
     CHIP_STATE_RUNNING,
     PAUSED_TOOLTIP,
+    STATUS_BY_STATE,
     STATUS_DISCARDED,
     STATUS_DONE,
     STATUS_FAILED,
@@ -73,6 +74,33 @@ class StatusTextTests(unittest.TestCase):
             status_tooltip(EncodeState.FAILED, False, ""),
             "인코딩하지 못했습니다. 원본은 그대로입니다.",
         )
+
+    def test_label_and_tooltip_are_identical_for_every_state(self) -> None:
+        """일곱 상태 모두 표기와 툴팁 문장이 정해진 값 그대로인지 검증"""
+        expected_labels = {
+            EncodeState.PENDING: STATUS_PENDING,
+            EncodeState.RUNNING: STATUS_RUNNING,
+            EncodeState.DONE: STATUS_DONE,
+            EncodeState.DISCARDED: STATUS_DISCARDED,
+            EncodeState.FAILED: STATUS_FAILED,
+            EncodeState.SKIPPED: STATUS_SKIPPED,
+            EncodeState.REPLACE_PENDING: STATUS_REPLACE_PENDING,
+        }
+        expected_sentences = {
+            EncodeState.PENDING: "인코딩 순서를 기다리는 중입니다.",
+            EncodeState.RUNNING: "인코딩하는 중입니다.",
+            EncodeState.DONE: "인코딩을 마쳤습니다.",
+            EncodeState.DISCARDED: "인코딩 결과를 쓰지 않고 지웠습니다. 원본은 그대로입니다.",
+            EncodeState.FAILED: "인코딩하지 못했습니다. 원본은 그대로입니다.",
+            EncodeState.SKIPPED: "인코딩하지 않고 건너뛰었습니다. 원본은 그대로입니다.",
+            EncodeState.REPLACE_PENDING: "결과 파일을 원본 자리에 아직 옮기지 못했습니다. 원본과 결과 파일이 모두 남아 있습니다.",
+        }
+        self.assertEqual(set(EncodeState), set(expected_labels))
+        self.assertEqual(STATUS_BY_STATE, expected_labels)
+        for state in EncodeState:
+            with self.subTest(state=state):
+                self.assertEqual(status_label(state, paused=False), expected_labels[state])
+                self.assertEqual(status_tooltip(state, paused=False, reason=""), expected_sentences[state])
 
 
 class EncodeBatchBookTests(unittest.TestCase):

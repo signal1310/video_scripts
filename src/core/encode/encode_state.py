@@ -4,6 +4,7 @@
 """
 
 from enum import Enum
+from typing import NoReturn
 
 
 class EncodeState(Enum):
@@ -21,3 +22,8 @@ class EncodeState(Enum):
 BATCH_STATE_OPEN: str = "open"
 BATCH_STATE_CLOSED: str = "closed"
 UNFINISHED_STATES: frozenset[EncodeState] = frozenset({EncodeState.PENDING, EncodeState.RUNNING})
+
+
+def assert_never(value: NoReturn) -> NoReturn:
+    """도달할 수 없는 분기를 검사함. 열거형 값 누락은 정적 검사가 잡고 실행 중에는 오류를 냄"""
+    raise AssertionError(f"Unexpected value: {value!r}")

@@ -6,6 +6,7 @@
 
 import os
 from collections.abc import Callable, Collection, Iterable
+from dataclasses import dataclass
 from datetime import datetime
 
 from src.core.config import (
@@ -23,8 +24,19 @@ MAX_NUMBERED_CANDIDATES: int = 999
 CONTAINER_EXTENSIONS: dict[str, str] = {"mp4": ".mp4", "mkv": ".mkv", "mov": ".mov"}
 # - 인코더 정의에 품질 옵션이 없을 때 배치 하위 폴더 이름에 쓰는 기본 표식
 DEFAULT_QUALITY_TOKEN: str = "cq"
-# - 배치 하위 폴더 이름의 시작 시각 표기(로컬 시각)
-BATCH_DIRNAME_TIME_FORMAT: str = "%Y-%m-%d_%H%M"
+# - 배치 하위 폴더 이름의 날짜와 시각 토큰 형식(로컬 시각)
+BATCH_DATE_FORMAT: str = "%Y-%m-%d"
+BATCH_TIME_FORMAT: str = "%H%M"
+# - 배치 하위 폴더 이름 템플릿의 토큰 이름. 템플릿 문자열은 이 토큰을 자리표시자로 씀
+BATCH_TOKEN_DATE: str = "date"
+BATCH_TOKEN_TIME: str = "time"
+BATCH_TOKEN_CODEC: str = "codec"
+BATCH_TOKEN_QUALITY: str = "quality"
+BATCH_DIRNAME_TEMPLATE: str = (
+    f"{{{BATCH_TOKEN_DATE}}}_{{{BATCH_TOKEN_TIME}}}_{{{BATCH_TOKEN_CODEC}}}_{{{BATCH_TOKEN_QUALITY}}}"
+)
+# - 파일 이름에 쓸 수 없는 문자(경로 구분자, Windows 예약 문자, 공백, 점). 이름에 들어오면 밑줄로 바꿈
+FORBIDDEN_FILENAME_CHARS: frozenset[str] = frozenset('<>:"/\\|?* .')
 
 
 def excluded_folder_names(execution: ExecutionConfig) -> tuple[str, ...]:
@@ -76,22 +88,77 @@ def _quality_token(quality: float) -> str:
     return text.replace(".", "p").replace("-", "m")
 
 
+@dataclass(frozen=True, slots=True)
+class _BatchDirInput:
+    """배치 하위 폴더 이름 토큰에 넘기는 입력 값"""
+
+    started: datetime
+    encoder: str
+    baseline_cq: float
+
+
+def _quality_prefix(encoder: str) -> str:
+    """배치 하위 폴더 이름의 품질 표식. 인코더 품질 옵션이 없으면 기본 표식"""
+    spec = get_encoder_spec(encoder)
+    if spec is None or not spec.quality_option:
+        return DEFAULT_QUALITY_TOKEN
+    return spec.quality_option.strip("-").split(":")[0] or DEFAULT_QUALITY_TOKEN
+
+
+def _date_token(values: _BatchDirInput) -> str:
+    """배치 하위 폴더 날짜 토큰(YYYY-MM-DD)"""
+    return values.started.strftime(BATCH_DATE_FORMAT)
+
+
+def _time_token(values: _BatchDirInput) -> str:
+    """배치 하위 폴더 시각 토큰(HHMM)"""
+    return values.started.strftime(BATCH_TIME_FORMAT)
+
+
+def _codec_token(values: _BatchDirInput) -> str:
+    """배치 하위 폴더 코덱 계열 토큰"""
+    return get_encode_codec_family(values.encoder)
+
+
+def _quality_dir_token(values: _BatchDirInput) -> str:
+    """배치 하위 폴더 품질 토큰. 품질 옵션 표식과 정규화한 화질 기준값을 붙임"""
+    return f"{_quality_prefix(values.encoder)}{_quality_token(values.baseline_cq)}"
+
+
+_BATCH_TOKEN_RESOLVERS: dict[str, Callable[[_BatchDirInput], str]] = {
+    BATCH_TOKEN_DATE: _date_token,
+    BATCH_TOKEN_TIME: _time_token,
+    BATCH_TOKEN_CODEC: _codec_token,
+    BATCH_TOKEN_QUALITY: _quality_dir_token,
+}
+
+
+def _safe_batch_dirname(name: str) -> str:
+    """파일 이름에 쓸 수 없는 문자를 밑줄로 바꿔 배치 하위 폴더 이름에 넣지 않음"""
+    return "".join(
+        "_" if char in FORBIDDEN_FILENAME_CHARS or ord(char) < 32 else char
+        for char in name
+    )
+
+
+def _assemble_batch_subdir(template: str, values: _BatchDirInput) -> str:
+    """토큰 변환기로 템플릿의 자리표시자를 채워 배치 하위 폴더 이름을 만듦"""
+    resolved = {token: resolver(values) for token, resolver in _BATCH_TOKEN_RESOLVERS.items()}
+    return _safe_batch_dirname(template.format_map(resolved))
+
+
 def batch_subdir_for(
     encoder: str, baseline_cq: float, started_at: datetime | None = None
 ) -> str:
     """배치 결과를 모을 하위 폴더 이름(예: 2026-12-11_1430_hevc_cq22)
 
-    - 배치를 시작한 로컬 시각, 코덱 계열, 품질 옵션 이름과 배치 설정의 화질 기준값으로 만듦
+    - 토큰 변환기로 배치를 시작한 로컬 시각, 코덱 계열, 품질 옵션 표식과 화질 기준값을 채움
     - 영상별 적용 품질값이 저화질 보호로 달라도 한 배치의 결과가 한 폴더에 모이도록 기준값만 씀
     - 파일 이름에 쓸 수 없는 문자는 넣지 않음
     """
     started = datetime.now() if started_at is None else started_at
-    family = get_encode_codec_family(encoder)
-    spec = get_encoder_spec(encoder)
-    prefix = DEFAULT_QUALITY_TOKEN
-    if spec is not None and spec.quality_option:
-        prefix = spec.quality_option.strip("-").split(":")[0] or DEFAULT_QUALITY_TOKEN
-    return f"{started.strftime(BATCH_DIRNAME_TIME_FORMAT)}_{family}_{prefix}{_quality_token(baseline_cq)}"
+    values = _BatchDirInput(started=started, encoder=encoder, baseline_cq=baseline_cq)
+    return _assemble_batch_subdir(BATCH_DIRNAME_TEMPLATE, values)
 
 
 def unique_batch_subdir(

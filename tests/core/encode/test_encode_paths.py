@@ -130,6 +130,11 @@ class TestBatchDefinedOutput(unittest.TestCase):
                 for forbidden in (".", " ", ":", "/", "\\"):
                     self.assertNotIn(forbidden, name)
 
+    def test_batch_subdir_pins_fixed_start_time_encoder_and_default_quality_token(self) -> None:
+        """고정 시작 시각과 품질 옵션이 없는 인코더에서 기본 이름이 시각, 계열, cq 표식 순서로 고정되는지 검증"""
+        started = datetime(2026, 12, 11, 9, 5)
+        self.assertEqual(batch_subdir_for("hevc_amf", 22.5, started), "2026-12-11_0905_hevc_cq22p5")
+
     def test_existing_batch_folder_under_any_root_gets_a_number(self) -> None:
         """작업 폴더 어느 쪽 출력 폴더에든 같은 이름의 폴더가 있으면 _2, _3을 붙임"""
         taken = {os.path.join("other", "_인코딩결과", "2026-12-11_1430_hevc_cq22")}

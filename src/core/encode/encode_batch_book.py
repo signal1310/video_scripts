@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from src.core.encode.encode_gate import surge_done_badge
-from src.core.encode.encode_state import EncodeState
+from src.core.encode.encode_state import EncodeState, assert_never
 
 STATUS_PENDING: str = "대기"
 STATUS_RUNNING: str = "진행 중"
@@ -22,14 +22,29 @@ STATUS_REPLACE_PENDING: str = "교체 대기"
 # - 배치를 시작하기 전 인코딩 대상 행의 표시. 배치 상태가 생기면 그 표기가 우선함
 STATUS_ENCODE_TARGET: str = "대상"
 
+def _status_for_state(state: EncodeState) -> str:
+    """상태 코드별 화면 표기. 상태가 늘어나면 분기 누락을 정적 검사가 잡도록 모든 상태를 나열함"""
+    match state:
+        case EncodeState.PENDING:
+            return STATUS_PENDING
+        case EncodeState.RUNNING:
+            return STATUS_RUNNING
+        case EncodeState.DONE:
+            return STATUS_DONE
+        case EncodeState.DISCARDED:
+            return STATUS_DISCARDED
+        case EncodeState.FAILED:
+            return STATUS_FAILED
+        case EncodeState.SKIPPED:
+            return STATUS_SKIPPED
+        case EncodeState.REPLACE_PENDING:
+            return STATUS_REPLACE_PENDING
+        case _:
+            assert_never(state)
+
+
 STATUS_BY_STATE: dict[EncodeState, str] = {
-    EncodeState.PENDING: STATUS_PENDING,
-    EncodeState.RUNNING: STATUS_RUNNING,
-    EncodeState.DONE: STATUS_DONE,
-    EncodeState.DISCARDED: STATUS_DISCARDED,
-    EncodeState.FAILED: STATUS_FAILED,
-    EncodeState.SKIPPED: STATUS_SKIPPED,
-    EncodeState.REPLACE_PENDING: STATUS_REPLACE_PENDING,
+    state: _status_for_state(state) for state in EncodeState
 }
 # - 요약 툴팁의 줄 순서. 일시중지 항목은 진행 중 줄에 함께 셈
 SUMMARY_ORDER: tuple[str, ...] = (
@@ -57,14 +72,29 @@ ENCODED_STATES: frozenset[EncodeState] = PROCESSED_STATES - {EncodeState.SKIPPED
 REASON_STATES: frozenset[EncodeState] = frozenset(
     {EncodeState.DISCARDED, EncodeState.FAILED, EncodeState.SKIPPED, EncodeState.REPLACE_PENDING}
 )
+def _sentence_for_state(state: EncodeState) -> str:
+    """상태 코드별 툴팁 기본 문장. 상태가 늘어나면 분기 누락을 정적 검사가 잡도록 모든 상태를 나열함"""
+    match state:
+        case EncodeState.PENDING:
+            return "인코딩 순서를 기다리는 중입니다."
+        case EncodeState.RUNNING:
+            return "인코딩하는 중입니다."
+        case EncodeState.DONE:
+            return "인코딩을 마쳤습니다."
+        case EncodeState.DISCARDED:
+            return "인코딩 결과를 쓰지 않고 지웠습니다. 원본은 그대로입니다."
+        case EncodeState.FAILED:
+            return "인코딩하지 못했습니다. 원본은 그대로입니다."
+        case EncodeState.SKIPPED:
+            return "인코딩하지 않고 건너뛰었습니다. 원본은 그대로입니다."
+        case EncodeState.REPLACE_PENDING:
+            return "결과 파일을 원본 자리에 아직 옮기지 못했습니다. 원본과 결과 파일이 모두 남아 있습니다."
+        case _:
+            assert_never(state)
+
+
 _SENTENCE_BY_STATE: dict[EncodeState, str] = {
-    EncodeState.PENDING: "인코딩 순서를 기다리는 중입니다.",
-    EncodeState.RUNNING: "인코딩하는 중입니다.",
-    EncodeState.DONE: "인코딩을 마쳤습니다.",
-    EncodeState.DISCARDED: "인코딩 결과를 쓰지 않고 지웠습니다. 원본은 그대로입니다.",
-    EncodeState.FAILED: "인코딩하지 못했습니다. 원본은 그대로입니다.",
-    EncodeState.SKIPPED: "인코딩하지 않고 건너뛰었습니다. 원본은 그대로입니다.",
-    EncodeState.REPLACE_PENDING: "결과 파일을 원본 자리에 아직 옮기지 못했습니다. 원본과 결과 파일이 모두 남아 있습니다.",
+    state: _sentence_for_state(state) for state in EncodeState
 }
 PAUSED_TOOLTIP: str = "인코딩이 일시중지되어 있습니다."
 SUMMARY_HEADING: str = "상태별 개수"

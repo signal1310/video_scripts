@@ -1,12 +1,14 @@
 """인코딩 항목 상태 코드와 배치 상태 상수, 재개 대상 상태 묶음을 검증"""
 
 import unittest
+from typing import NoReturn, cast
 
 from src.core.encode.encode_state import (
     BATCH_STATE_CLOSED,
     BATCH_STATE_OPEN,
     UNFINISHED_STATES,
     EncodeState,
+    assert_never,
 )
 
 
@@ -29,6 +31,12 @@ class EncodeStateTests(unittest.TestCase):
         """배치 상태 코드가 열림과 닫힘 두 값인지 검증"""
         self.assertEqual(BATCH_STATE_OPEN, "open")
         self.assertEqual(BATCH_STATE_CLOSED, "closed")
+
+    def test_assert_never_rejects_a_value_outside_the_enum(self) -> None:
+        """열거형에 없는 값이 들어오면 AssertionError로 그 값을 보여 주는지 검증"""
+        with self.assertRaises(AssertionError) as caught:
+            assert_never(cast("NoReturn", "unknown"))
+        self.assertIn("'unknown'", str(caught.exception))
 
 
 if __name__ == "__main__":

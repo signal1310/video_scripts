@@ -3,6 +3,7 @@
 import unittest
 
 from src.core.encode.encode_gate import (
+    GATE_SIZE_RULES,
     GatePurpose,
     GateVerdict,
     OutputSummary,
@@ -427,3 +428,12 @@ class TestGateVerdictMatrix(unittest.TestCase):
         for case, _output, _source_size, _output_size, expected in _MATRIX_ROWS:
             with self.subTest(case=case):
                 self.assertEqual(len(expected), len(_MATRIX_PURPOSES))
+
+
+class TestGateSizeRules(unittest.TestCase):
+    """목적별 크기 규칙 표가 모든 목적을 덮는지 검증"""
+
+    def test_gate_size_rules_cover_every_purpose(self) -> None:
+        """GATE_SIZE_RULES 키 집합이 GatePurpose 전체와 일치"""
+        self.assertEqual(set(GATE_SIZE_RULES), set(GatePurpose))
+

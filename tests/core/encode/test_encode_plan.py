@@ -338,5 +338,48 @@ class TestRetargetEncoder(unittest.TestCase):
                 retarget_encoder(self._base(self._TEN_BIT), encoder, self._TEN_BIT)
 
 
+class TestVideoFilters(unittest.TestCase):
+    """영상 필터 체인 순서와 빈 값 제외 검증"""
+
+    _CROP = "crop=1900:1060:10:10"
+    _SCALE = "scale=1280:720"
+
+    def _plan(self, crop: str | None, scale: str | None) -> EncodePlan:
+        return build_encode_plan(
+            source_path="in.mp4",
+            part_path="out.mp4.part",
+            output_path="out.mp4",
+            source_ext=".mp4",
+            encoder="hevc_nvenc",
+            quality=22.0,
+            fps=30.0,
+            layout=parse_stream_layout({"streams": [{**_VIDEO, "index": 0}]}),
+            container_policy=CONTAINER_POLICY_MP4,
+            tag_value="v=1",
+            crop_filter=crop,
+            scale_filter=scale,
+        )
+
+    def test_video_filters_orders_crop_before_scale(self) -> None:
+        """필터 두 개가 모두 있으면 crop, scale 순서로 반환"""
+        cases = (
+            (None, None, ()),
+            (self._CROP, None, (self._CROP,)),
+            (None, self._SCALE, (self._SCALE,)),
+            (self._CROP, self._SCALE, (self._CROP, self._SCALE)),
+        )
+        for crop, scale, expected in cases:
+            with self.subTest(crop=crop, scale=scale):
+                self.assertEqual(self._plan(crop, scale).video_filters, expected)
+
+    def test_video_filters_drops_empty_strings(self) -> None:
+        """빈 문자열 필터는 체인에서 제외"""
+        cases = (("", ""), (self._CROP, ""), ("", self._SCALE))
+        for crop, scale in cases:
+            with self.subTest(crop=crop, scale=scale):
+                plan = self._plan(crop, scale)
+                self.assertEqual(plan.video_filters, tuple(expr for expr in (crop, scale) if expr))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

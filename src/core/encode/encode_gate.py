@@ -1,10 +1,10 @@
-"""사후 검증 판정 모듈: 출력 무결성, 처리 표식, 절약 목적 크기 기준을 순수 함수로 판정
+"""사후 검증 판정 모듈: 출력 무결성, 처리 표식, 목적별 크기 규칙을 순수 함수로 판정
 
 - 프로세스 실행과 파일 배치는 서비스 계층이 담당하고, 여기서는 probe 결과 요약과 판정 규칙만 다룸
 - 판정 순서는 무결성, 처리 표식, 크기 순서. 표식 누락 결과를 배치하면 재처리 방지가 깨지므로 크기보다 먼저 검사
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
@@ -113,6 +113,32 @@ def exceeds_transform_surge(source_size_bytes: int, output_size_bytes: int) -> b
     return output_size_bytes * 100 > source_size_bytes * _TRANSFORM_SIZE_SURGE_PERCENT
 
 
+GateSizeRule = Callable[[int, int], GateVerdict]
+
+
+def _saving_size_verdict(source_size_bytes: int, output_size_bytes: int) -> GateVerdict:
+    """절약 목적: 결과가 원본보다 작지 않으면 배치하지 않음"""
+    if output_size_bytes >= source_size_bytes:
+        return GateVerdict.DISCARD_LARGER
+    return GateVerdict.PASS
+
+
+def _surge_size_verdict(source_size_bytes: int, output_size_bytes: int) -> GateVerdict:
+    """변환 우선 목적: 급증 상한을 넘으면 주의 배지로 배치"""
+    if exceeds_transform_surge(source_size_bytes, output_size_bytes):
+        return GateVerdict.PASS_SURGE
+    return GateVerdict.PASS
+
+
+# - 목적마다 크기 허용 규칙 하나를 골라 judge_result 분기를 표로 대체
+GATE_SIZE_RULES: Mapping[GatePurpose, GateSizeRule] = {
+    GatePurpose.SAVING: _saving_size_verdict,
+    GatePurpose.TRANSFORM: _surge_size_verdict,
+    GatePurpose.KEYFRAME_FIX: _surge_size_verdict,
+    GatePurpose.COMPAT: _surge_size_verdict,
+}
+
+
 def judge_result(
     *,
     output: OutputSummary | None,
@@ -134,13 +160,7 @@ def judge_result(
         return GateVerdict.FAIL_INTEGRITY
     if not _has_required_tag(output, tag_mode, tag_name, tag_exempt):
         return GateVerdict.FAIL_TAG
-    if purpose is GatePurpose.SAVING:
-        if output_size_bytes >= source_size_bytes:
-            return GateVerdict.DISCARD_LARGER
-        return GateVerdict.PASS
-    if exceeds_transform_surge(source_size_bytes, output_size_bytes):
-        return GateVerdict.PASS_SURGE
-    return GateVerdict.PASS
+    return GATE_SIZE_RULES[purpose](source_size_bytes, output_size_bytes)
 
 
 def is_transform_surge_reason(reason: str) -> bool:

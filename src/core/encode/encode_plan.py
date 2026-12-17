@@ -107,6 +107,11 @@ class EncodePlan:
         """키프레임 간격 1초에 대응하는 프레임 수(round(fps), 최소 1)"""
         return max(1, round(self.fps))
 
+    @property
+    def video_filters(self) -> tuple[str, ...]:
+        """crop 좌표가 원본 기준이므로 scale보다 먼저 적용"""
+        return tuple(expr for expr in (self.crop_filter, self.scale_filter) if expr)
+
 
 def resolve_pixel_format(encoder: str, layout: StreamLayout, ten_bit_output: bool = False) -> str:
     """출력 픽셀 형식을 고른다(10비트 SDR 유지, 8비트 SDR 원본의 10비트 출력)

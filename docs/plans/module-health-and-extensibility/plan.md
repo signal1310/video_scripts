@@ -19,8 +19,8 @@
 |---|---|
 | **목표** | 정기 리뷰용 모듈 건강 리포트와 감사 체크(`0-1`\~`0-2`), `EncodeCoordinator` 분리, 예외 규칙 AST 핸들러 테이블화, 잔여 고복잡도 함수/실제 파편/디미터 체인 정리(`1-1`\~`1-4`), `EncodePlan`/`ffmpeg_command`/`encode_gate` 확장 경계 및 `EncodeState`/`batch_subdir_for` 안전장치 정비(`2-1`\~`2-2`) |
 | **배경** | `EncodeCoordinator`(742줄, `src` 임포트 42개 1위, 필드 32개)와 `encode_plan`/`ffmpeg_command`/`encode_gate`의 고정 분기가 앞으로 진행할 `encode-history`와 `docs/todo.md` 1.2절(예외 규칙 문법 확장), 2절(비절약 인코딩 8종)의 핵심 병목이자 수정 집중 지점이기 때문 |
-| **진행 상황** | `codebase-cleanup`과 `policy-and-lifecycle` 완료, `0-1`~`1-4`와 `2-1` 병합 |
-| **다음 작업** | `2-2`(`EncodeState` 완전성 검사, `batch_subdir_for` 토큰 구조), 이어서 최종 정기 리뷰와 `plan-close`(사용자 허락 필요). 브리지 교체 전까지 워커 시작 보류 |
+| **진행 상황** | `codebase-cleanup`과 `policy-and-lifecycle` 완료, `0-1`~`2-2` 병합 |
+| **다음 작업** | 최종 정기 리뷰와 `plan-close`(사용자 허락 필요) |
 
 **단계 요약**
 
@@ -189,10 +189,10 @@
 | `0-2` | `docs/review.md` 7.2절 테스트 비공개 접근 감사 체크 추가 + `report_module_health.py` 초기 기준선 및 `C901 = 15` 실측 | 검토 | `완료` | `0-1` | 4.1절 2항, M4 | Sonnet/Opus | `1-1`~`1-4` 브리프 입력 기준선 확정 |
 | `1-1` | `EncodeCoordinator` 특성화 테스트 고정 및 협력 객체 분리(OOP 지표 감축) | 워커 | `완료` | `0-2` | 4.2절 1항, M3 | Opus 설계 + Sonnet | `Ce=42` -> `31`, 줄 수 742 -> 470(S0~S5 병합) |
 | `1-2` | `exception_rules.py` AST 노드별 검증/평가 핸들러 테이블화 및 파생 속성 경계 분리 | 워커 | `완료` | `0-2` | 4.2절 2항 | Sonnet | AST 복잡도 해소 및 문법 확장 OCP 기반 확보 |
-| `1-3` | 고복잡도 상위 함수(`summarize_encode_impact`, `merge_crop_union` 등) 정리 및 `C901` 15 하향 검토/적용 | 워커 | `미착수` | `1-2` | 4.2절 3항, M4 | Sonnet | 단일 함수 분기 과다 차단 및 `C901` 잠금 강화 |
-| `1-4` | 실제 파편 2건(`frame_analysis_min_tier`, `table_command_actions`) 통합 및 `session_persistence` 디미터 체인 완화 | 워커 | `미착수` | `0-2` | 4.2절 4항 | Sonnet | 확인된 실제 파편 0건화 및 체인 결합 완화 |
-| `2-1` | `EncodePlan`/`ffmpeg_command` 필터 파이프라인과 `encode_gate` `GatePolicy` 경계 분리(인자/판정 100% 동치) | 워커 | `미착수` | `1-1` | 4.3절 1항, M5 | Opus 설계 + Sonnet | 비절약 인코딩 8종 확장 기반 확보 |
-| `2-2` | `EncodeState` `assert_never` 정적 완전성 검사 적용 및 `batch_subdir_for` 토큰 리졸버 구조 정리 | 워커 | `미착수` | `2-1` | 4.3절 2항 | Sonnet | 상태 누락 정적 차단 및 폴더 형식 지정 준비 |
+| `1-3` | 고복잡도 상위 함수(`summarize_encode_impact`, `merge_crop_union` 등) 정리 및 `C901` 15 하향 검토/적용 | 워커 | `완료` | `1-2` | 4.2절 3항, M4 | Sonnet | 단일 함수 분기 과다 차단 및 `C901` 잠금 강화 |
+| `1-4` | 실제 파편 2건(`frame_analysis_min_tier`, `table_command_actions`) 통합 및 `session_persistence` 디미터 체인 완화 | 워커 | `완료` | `0-2` | 4.2절 4항 | Sonnet | 확인된 실제 파편 0건화 및 체인 결합 완화 |
+| `2-1` | `EncodePlan`/`ffmpeg_command` 필터 파이프라인과 `encode_gate` `GatePolicy` 경계 분리(인자/판정 100% 동치) | 워커 | `완료` | `1-1` | 4.3절 1항, M5 | Opus 설계 + Sonnet | 비절약 인코딩 8종 확장 기반 확보 |
+| `2-2` | `EncodeState` `assert_never` 정적 완전성 검사 적용 및 `batch_subdir_for` 토큰 리졸버 구조 정리 | 워커 | `완료` | `2-1` | 4.3절 2항 | Sonnet | 상태 누락 정적 차단 및 폴더 형식 지정 준비 |
 
 ### 6.2 다음 순서
 
@@ -223,6 +223,11 @@
 - `1-1` 병합: S0~S5(`4f2efcd`, `183e4a5`, `200ea85`, `4aa45f3`), 각 main 전체 `check.ps1` 통과. `EncodeCoordinator` `Ce` 42 -> 31, 메서드 45 -> 28, `__init__` 필드 32 -> 25, 줄 수 742 -> 470
 - `1-2` 병합: `f8e590e`, 노드별 핸들러 테이블 전환, 식 34개 차분 실행으로 동등성 확인
 - 정기 통합 리뷰: `3705c06` ~ `2f40bb7`(결과는 `docs/plans/review_log.md`)
+- `1-3` 병합: `ca3d375`, Ruff `C901` 상한 15 하향, `frame_analysis_service.analyze_batch` 취소 검사 `_check_cancel` 추출, 해당 복잡도 함수 5건은 사유 주석과 함께 `# noqa: C901` 유지
+- `1-4` 병합: `f624008`, `table_command_actions.py`를 `table_context_menu.py`로 통합, `session_persistence.py` 디미터 체인 완화, `docs/policy/encoding.md` 참조 동기화
+- 정기 리뷰 지적 보정: `d67b477`, `EncodeCoordinator` 배치 정보 계산 `_batch_info` 통합과 `verify_module_size.py` 공개 이름 정리
+- `2-1` 병합: 특성화 `2c1678c`, 구현 `17b5f2d`(`EncodePlan.video_filters`, `encode_gate` 크기 규칙 경계 분리)
+- `2-2` 병합: `4e2ebad`, 공용 `assert_never` 추가와 상태 표기/문장/재개 분류 완전 분기(`encode_item_execution.py`은 전체 상태 분기가 없어 유지), `batch_subdir_for` 토큰 변환기 구조. 빠른 검사 시간 초과는 워크트리 `check.ps1 -Force` 통과 뒤 `allow_with_violations`로 병합, main 전체 `check.ps1` 통과(검증 트리 `696ce67959`)
 
 ---
 

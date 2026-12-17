@@ -63,9 +63,9 @@
 
 ### 7.2 감사
 - 목적: 워커 변경과 주변(호출처, 동일 상태, 테스트) 누락/결함 포착(전역 탐색은 8절 정기 리뷰 몫)
-- 대상과 횟수: src 변경 200줄(`auditGate.srcLinesThreshold`) 초과 구현 브랜치를 같은 작업 트리에서 `mode: implement` 직후 1회 감사(보고 없이 시간 초과 시 이어가기 1회 허용; 200줄 이하와 `fix` run은 감사 워커 대신 검토 담당이 diff 직접 확인 후 `record-reviewer-audit.mjs` 기록). 새 작업 트리 감사 금지(main 기병합 커밋 사후 감사만 예외)
+- 대상과 횟수: src 변경 200줄(`auditGate.srcLinesThreshold`) 초과 구현 브랜치를 같은 작업 트리에서 `mode: implement` 직후 1회 감사(보고 없이 시간 초과 시 이어가기 1회 허용; 200줄 이하와 `fix` run은 감사 워커 대신 Sonnet medium 급 서브 에이전트에게 감사를 위임해 보고서를 `record-reviewer-audit.mjs`로 기록). 새 작업 트리 감사 금지(main 기병합 커밋 사후 감사만 예외)
 - 설정과 브리프: `autoAudit.thinking`, `defaultTimeoutMinutes` 사용(`max`는 시간 초과 반복으로 미사용). 브리프에는 대상 head, 범위, 우선 확인 경로만 기재
-- 결과와 분할: 보고 부실 시 이어가기/직접 감사, 시간 초과 시 `thinking.log` 끝부분 확인(`audit_unusable` 시 7.4절). 큰 브랜치는 커밋 묶음으로 범위 분할하며, 감사 워커 불가 시 검토 담당이 직접 감사 후 기록
+- 결과와 분할: 보고 부실 시 이어가기/직접 감사, 시간 초과 시 `thinking.log` 끝부분 확인(`audit_unusable` 시 7.4절). 큰 브랜치는 커밋 묶음으로 범위 분할하며, 감사 워커 불가 시 Sonnet medium 급 서브 에이전트가 감사 후 `record-reviewer-audit.mjs`로 기록
 - 감사-수정 상한: 브랜치당 `maxIterations`까지(큐 수정 포함, API 오류 재시도 제외, 다단계는 단계별 계산). 직접 찾은 결함도 high/medium만 수정 회부. 상한 도달 시 `check.ps1` 결과와 사람 확인 상신
 - 테스트 결합: 신규/수정 테스트가 `src/` 객체의 비공개(`_`) 메서드/속성에 새로 결합하지 않았는지 확인(기존 결합은 해당 모듈 수정 시 점진 해소, 추세는 `scripts/report_module_health.py`의 5절)
 - 판정: 코드를 직접 읽어 확정(발생 불가 경로 방어 코드 금지 `AGENTS.md` 7절 적용해 기각/근거 기록, low/범위 밖은 사람 확인이나 TODO)
@@ -78,7 +78,7 @@
 
 ### 7.4 토큰과 진행 확인
 - 대기: 현황 `tasks.md`(`transcript.md` 미열람), 대기는 `wait-run.mjs` 1회(브리지 `AGENTS.md` 1.1절)
-- 토큰 부족/일시중지: 새 워커 중단, 감사 대상 미감사 병합/편법 분할 금지, subagent 감사 후 `record-reviewer-audit.mjs` 기록 병합. 사용자 중단 시 자동 감사도 끔
+- 토큰 부족/일시중지: 새 워커 중단, 감사 대상 미감사 병합/편법 분할 금지, Sonnet medium 급 서브 에이전트 감사 후 `record-reviewer-audit.mjs` 기록 병합. 사용자 중단 시 자동 감사도 끔
 - 추론 깊이: 구현 `high`/`medium`, 수정/마무리 `low`, 감사 7.2절
 - 제한/미커밋 회수: 제한 시간 초과 시 워크트리 유지 후 `continue_run_id` 재개(`iteration` 미증가). 미커밋 변경은 타깃 테스트/Ruff/BasedPyright 검증 후 커밋하고 남은 단계만 이어 감. 2회 이어가기 초과 시 `commands.log`/`.bridge_handoff.md`로 끊긴 지점을 찾아 5파일 이하 2~3개로 분할 큐잉(분할 후 2회 초과 시 해당 작업만 보류하고 확인 항목 6 상신)
 - 작업 크기: 1회 수정 5~8파일(탐색 5회 내 편집 착수, 900줄+는 분할/위임 검토, 단계별 커밋 메시지 갱신). 워커는 타깃 `unittest -b`/Ruff/BasedPyright만, 전체 `check.ps1`은 검토 담당 실행
@@ -108,7 +108,7 @@
 ## 8. 정기 통합 리뷰(검토 담당이 직접 읽는 누적 코드 리뷰)
 - 목적: 병합 누적 후 보이는 문제(상호작용, 중복, 계층 위반, 모듈 크기 추세, `docs/policy/` 및 계획서 불일치, 죽은 코드, 테스트 품질)를 직접 탐색(워커 감사와 독립)
 - 주기: 마지막 정기 리뷰 뒤 병합 5건 누적 또는 계획 단계표 하위 단계 1개 종료 시(다음 하위 단계 전 완료)
-- 범위/방법/처리: `docs/plans/review_log.md` 마지막 기준선 이후 누적 diff와 호출처를 `periodic-review` 스킬대로 검토하고 `docs/plans/review_log.md` 갱신(최근 15건 기록 보존 규칙 유지). 경미 결함은 `fix` 워커, 구조/결정 변경은 확인 항목 3, 보류는 `docs/todo.md`. 미검토 커밋 누적 시 별도 읽기 전용 세션 위임. 단, `plan-close` 마감 직전 마지막 정기 리뷰의 지적 수정은 워커가 아니라 Sonnet high 이상 급 모델이 직접 수정함
+- 범위/방법/처리: `docs/plans/review_log.md` 마지막 기준선 이후 누적 diff와 호출처를 `periodic-review` 스킬대로 검토하고 `docs/plans/review_log.md` 갱신(최근 15건 기록 보존 규칙 유지). 경미 결함은 `fix` 워커, 구조/결정 변경은 확인 항목 3, 보류는 `docs/todo.md`. 미검토 커밋 누적 시 별도 읽기 전용 세션 위임. 단, `plan-close` 마감 직전 마지막 정기 리뷰는 Sonnet high 이상 급 모델의 서브 에이전트가 수행하고, 그 지적 수정도 같은 서브 에이전트가 직접 수행함(워커나 다른 에이전트에 위임하지 않음)
 
 ## 9. 검토 담당의 토큰 사용 규칙
 - 완료 확인(브리지 `AGENTS.md` 1.1절): `final_report` 대신 커밋 읽음(2절 1항). `diff_lines`로 규모 확인 후 `src/`만 읽고 테스트는 이름/개수 확인(감사 기준 초과 시 감사 지적과 핵심 호출처 우선 확인)

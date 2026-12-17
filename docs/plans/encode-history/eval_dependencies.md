@@ -23,4 +23,4 @@
 | `group_row_state` | 신설 | 그룹 구성, 접힘, 행 매핑을 함께 갱신. Qt 비의존이라 단독 테스트 |
 | `group_header_delegate` | 분리 | 그리기만 담당하고 프록시의 행 상태를 갖지 않음 |
 | `table_grouping_coordinator` | 유지, `group_collapse_state` 흡수 | 접힘 저장은 묶기 기준 변경, 접기 조작 때만 조율자가 갱신 |
-| `table_command_actions` | 유지 | 상태 없는 복사 동작, 호출자는 우클릭 메뉴 하나지만 단독 테스트 있음 |
+| `table_command_actions` | 삭제, `table_context_menu`에 통합 | 상태 없는 복사 동작이고 호출자가 우클릭 메뉴 하나여서 통합. 테스트도 `test_table_context_menu`로 옮김 |

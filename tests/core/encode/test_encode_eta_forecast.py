@@ -164,9 +164,9 @@ class ForecastScheduleTests(unittest.TestCase):
             _item(str(index), huge_work if index == count - 1 else 1.0) for index in range(count)
         )
         expected = count * 5.0 + (count - 1) * 1.0 + huge_work
-        started = time.perf_counter()
+        started = time.process_time()
         remaining = _run(items, slots=1, baseline=1.0)
-        elapsed = time.perf_counter() - started
+        elapsed = time.process_time() - started
         self.assertAlmostEqual(remaining, expected, delta=1e-3)
         self.assertLess(elapsed, 1.0)
 

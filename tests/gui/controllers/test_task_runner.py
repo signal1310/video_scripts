@@ -2,6 +2,7 @@
 
 import time
 import unittest
+from collections.abc import Callable
 from unittest.mock import MagicMock, patch
 
 from src.core.eta import (
@@ -24,8 +25,8 @@ from tests._factories import make_eval, make_report, make_video
 class _CountingEstimator(ProgressEstimator):
     """estimate 호출을 세어 파일 진행 추정기가 하위 단계에 쓰이는지 확인하는 추정기"""
 
-    def __init__(self) -> None:
-        super().__init__()
+    def __init__(self, clock: Callable[[], float]) -> None:
+        super().__init__(clock)
         self.calls: int = 0
 
     def estimate(self, done: float, total: int) -> ProgressEstimate:
@@ -342,7 +343,8 @@ class TaskRunnerProgressTests(unittest.TestCase):
     def test_stage_progress_uses_a_separate_estimator(self) -> None:
         """하위 단계 진행이 파일 프로빙 추정기를 쓰지 않아 분석 이력 기록 표본이 유지되는지 검증"""
         runner, _host = _runner()
-        counting = _CountingEstimator()
+        now = [0.0]
+        counting = _CountingEstimator(lambda: now[0])
         runner._estimator = counting
         clf = MagicMock(root_dir="C:/dummy", recursive=False)
         with (
@@ -358,6 +360,7 @@ class TaskRunnerProgressTests(unittest.TestCase):
 
         runner.handle_progress(10, 10, "a.mp4")
         runner.handle_progress(30, 30, "b.mp4")
+        now[0] = 30.0
         seeded = runner._estimator.seconds_per_item(100)
         self.assertIsNotNone(seeded)
         probe_calls = counting.calls

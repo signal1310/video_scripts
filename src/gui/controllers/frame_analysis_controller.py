@@ -838,4 +838,3 @@ class FrameAnalysisController:
         self._sync_flag_chips()
         if show_columns:
             self._result_state.maybe_show_columns(crop_only)
-

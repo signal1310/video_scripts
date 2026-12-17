@@ -21,9 +21,9 @@
 * **(예정) 인코딩 창 `시작 전 대기열`의 맥락 보강** (2026-12-14 사용자 의견): [`encode_pending_list.py`](../src/gui/encode/encode_pending_list.py)에 체크 뜻 노출, 남는 높이 채움([`encode_progress_layout.py`](../src/gui/encode/encode_progress_layout.py)), 줄별 크기/코덱/예상 절약 표시 검토(착수 전 HTML 시안).
 
 ### 1.2. 작업 흐름 확장
-* **(예정) 배치별 하위 폴더 이름 지정** (2026-12-11 사용자 요청, 선행: [`module-health-and-extensibility`](plans/module-health-and-extensibility/plan.md) `2-2` 토큰 리졸버): [`encode_paths.py`](../src/core/encode/encode_paths.py) `batch_subdir_for` 고정 형식을 `{날짜}_{코덱}` 입력+미리 보기 또는 목록 선택으로 확장(착수 전 입력 방식/새 문구/HTML 시안, 금지 문자/번호 붙이기 정리).
+* **(예정) 배치별 하위 폴더 이름 지정** (2026-12-11 사용자 요청, 선행 완료: [`module-health-and-extensibility`](plans/module-health-and-extensibility/plan.md) `2-2` 토큰 변환기): [`encode_paths.py`](../src/core/encode/encode_paths.py) `batch_subdir_for` 고정 형식을 `{날짜}_{코덱}` 입력+미리 보기 또는 목록 선택으로 확장(착수 전 입력 방식/새 문구/HTML 시안, 금지 문자/번호 붙이기 정리).
 * **(보류) 같은 작업 폴더의 오래된 열린 배치 정리**: 재개 확인은 가장 최근 배치만 묻고(사용자 결정), 나머지 열린 배치를 일괄 닫는 기능은 미구현.
-* **(예정) 예외 규칙 조건식 문법 확장(파이썬 람다 수준 자유도)** (선행: [`module-health-and-extensibility`](plans/module-health-and-extensibility/plan.md) `1-2`): [`exception_rules.py`](../src/core/evaluation/exception_rules.py) AST 보안 경계를 유지하며 `VideoProps` 속성(`is_hdr`, `is_10bit`, `has_encode_tag`, `encode_keywords`, `ext`), `any`/`all`/`sum`/`int`/`float`/`str`/`bool`/컴프리헨션(반복 상한), 문자열 메서드(`replace`, `split`, `count`, `find`), `regex(pattern, text)` 추가.
+* **(예정) 예외 규칙 조건식 문법 확장(파이썬 람다 수준 자유도)** (선행 완료: [`module-health-and-extensibility`](plans/module-health-and-extensibility/plan.md) `1-2` 핸들러 테이블): [`exception_rules.py`](../src/core/evaluation/exception_rules.py) AST 보안 경계를 유지하며 `VideoProps` 속성(`is_hdr`, `is_10bit`, `has_encode_tag`, `encode_keywords`, `ext`), `any`/`all`/`sum`/`int`/`float`/`str`/`bool`/컴프리헨션(반복 상한), 문자열 메서드(`replace`, `split`, `count`, `find`), `regex(pattern, text)` 추가.
 * **(예정) 도움말에 예외 규칙 문법 예시 보강**: [`help_concepts_page.py`](../src/gui/help/help_concepts_page.py) 등에 내장 함수, 문자열 메서드, 비교/논리/삼항/인덱싱, `lambda v:` 실전 예시 정리.
 * **(예정) 다중 폴더 배치 큐**: [`window_layout.py`](../src/gui/window_layout.py) `handle_drop_dirs_event` 이후 복수 폴더 순차 분석/분류 큐 구현.
 * **(보류) 검은 여백이 구간마다 다른 영상을 여러 영상으로 분할**: 1입력 1출력 불변식(원본 교체, 이력, 재처리 방지) 및 오디오/키프레임 컷 동기화 정책과 충돌해 보류. 선행 후보: 구간별 여백 차이 툴팁, 활성 화면 수동 덮어쓰기.
@@ -43,7 +43,7 @@
 * **(선택) 키프레임 증가율 실측 보정**: `keyframe_1s_increase_rate`(기본 0.06)의 1초 대 원본 키프레임 크기 차이 직접 실측 보정([calibration.md](policy/calibration.md)).
 * **(보류) 비트레이트 기준점 패널 후속**: 값 변경 영향 미리보기, 실측 크기 보정 계수 사용자 설정, 판정과 예상 용량의 목표 비트레이트 결합 분리.
 * **(보류) 앱 표시 이름 확정과 재인코딩 태그 이름 기본값 재논의**: [`constants.py`](../src/gui/constants.py) `APP_WINDOW_TITLE`("Video Classifier"), README("Video Scripts"), 패키지(`video-scripts`) 이름 확정 뒤 태그 기본값(`re_encoded`) 변경 검토(변경 시 이전 `re_encoded`를 태그 이력에 유지).
-* **(예정) 향후 비절약(변환/교정) 인코딩 시나리오 확장** (선행: [`module-health-and-extensibility`](plans/module-health-and-extensibility/plan.md) `2-1` 필터 파이프라인과 `GatePolicy` 경계):
+* **(예정) 향후 비절약(변환/교정) 인코딩 시나리오 확장** (선행 완료: [`module-health-and-extensibility`](plans/module-health-and-extensibility/plan.md) `2-1` 필터 체인과 크기 규칙 표 `GATE_SIZE_RULES`):
   * **인터레이스 해제(Deinterlace)**: `SKIPPED(인터레이스)` 대신 실제 필드 탐지 뒤 `yadif`/`bwdif` 변환 우선 배치(프로그레시브 오탐 방지).
   * **회전 구워 넣기(`rotate=90/270`) 및 비정방 픽셀(SAR) 정규화**: 픽셀 회전/정규화 및 회전 메타데이터 초기화.
   * **VFR -> CFR 변환 및 고프레임(120fps) 제한**: 사용자 지정 또는 기준 초과 영상만 목표 고정 FPS로 변환.
@@ -102,7 +102,6 @@
 
 ### 6.4. 긴 함수
 
-* **(예정) 고복잡도 상위 함수 및 AST 핸들러 정리** -> [`module-health-and-extensibility`](plans/module-health-and-extensibility/plan.md) `1-2`~`1-3`
 * **(선택) 긴 함수**: `build_stylesheet`
 
 ### 6.5. 인메모리 캐시 -> 별도 후속 계획
@@ -141,6 +140,5 @@
 
 > 계획은 `docs/plans/<이름>/plan.md`, 전체 순서와 상태는 `docs/plans/index.md`를 따릅니다. 계획 등록(`plan-new`)과 계획 마감(`plan-close`)은 해당 스킬이 맡고, 아래는 단계 실행 자동화를 위한 후속 과제입니다.
 
-* **(추후) `next-plan` 스킬 도입 검토** (`plan-new`와 분리된 **단계 실행 전용**): `docs/plans/index.md`의 `ready` 최상위 계획 선택 -> 대기 사유/결정 대기/시안/모델 점검 -> `worker-brief`로 브리지 큐 투입 -> 병합 뒤 `plan.md` 단계 상태와 `docs/plans/index.md` 갱신. `encode-history` 처리 경험으로 점검 항목이 안정되거나 두 번째 계획이 `ready`가 되면 `.agents/skills/next-plan/SKILL.md`로 신설(`sync_skills.py --write`, `README.md`, `docs/architecture.md` 동기화).
 * **(선택) 단계표 상태 표기 정리**: 단계표 상태 값이 백틱으로 감싸여 있어 단순 grep과 검사 파서 기준을 맞출지 검토.
 * **(선택) `docs/plans/template.md` 세부 표기 규칙 정비**: 결정 번호 접두어(`D1`/`M1`/`V1` 등), `2.2` 결정 상태 표 열/상태 값, 단계 번호 시작 기준(`0-1` vs `1-1`), 보류 사유 기록 위치(`5절` vs `6.1절`)를 한 기준으로 정리.

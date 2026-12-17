@@ -30,7 +30,7 @@
 | **1단계** 잔여 허브, 복잡도, 파편 정리 | `1-1`~`1-4` | `EncodeCoordinator` 결합도 해소, 예외 규칙 AST 테이블화, 고복잡도 상위 함수와 확인된 파편 2건/디미터 1위 정리(동작 불변) | 0단계 완료 |
 | **2단계** TODO 확장 축 OCP 경계 준비 | `2-1`~`2-2` | 비절약 인코딩 8종과 하위 폴더 이름 지정이 기존 코어를 뜯어고치지 않고 얹힐 최소 경계와 `EncodeState` 완전성 검사 확보(동작 불변) | 1단계 완료 |
 
-**결정 대기**: `M2`~`M5`(리포트 출력 임계값, `EncodeCoordinator` 분리 경계, `C901` 15 하향 여부, `EncodePlan`/`GatePolicy` 타입 형태)는 착수 및 설계 단계에서 확정(2.2절).
+**결정 대기**: 없음. `M2`~`M5`(리포트 출력 임계값, `EncodeCoordinator` 분리 경계, `C901` 15 하향 여부, `EncodePlan` 필터 체인과 사후 검증 크기 규칙 형태)는 2.2절에서 확정함.
 
 ---
 
@@ -83,10 +83,10 @@
 
 | 번호 | 항목 | 상태 | 설명 |
 |---|---|---|---|
-| **M2** | 건강 리포트 기준선과 출력 형식 | 미결정(0-1 설계 시 확정) | Git 핫스팟 기간(예: 최근 300커밋), `Ce`/메서드/필드/디미터/`._` 상위 출력 개수 |
+| **M2** | 건강 리포트 기준선과 출력 형식 | 결정(0-1 구현) | Git 핫스팟은 최근 300커밋(20파일 이상 변경은 대량 변경으로 제외), 출력 기준은 `Ce` 25 이상, 메서드 50 이상, `__init__` 필드 25 이상, 디미터 체인 4 이상이고 각 항목 상위 10개 |
 | **M3** | `EncodeCoordinator` 분리 경계 | 결정(1-1 설계: 협력 객체 4개) | `EncodeStartPlanner`(시작 준비), `EncodeResumePrompt`(재개 확인), `EncodeWindowWiring`(창 배선과 메인 표 보기), `EncodeRunTracker`(실행 이벤트와 `ProgressWindowAccess` Protocol), 부모는 자원 소유와 닫기 순서 유지 |
-| **M4** | Ruff `C901` 상한 18 -> 15 하향 여부 | 보류(1-3으로 이월, 1-1 중 결정하지 않음) | `4-5c` 이후 `max-complexity = 15` 위반 분포와 정당한 핫패스/스캐너 `# noqa: C901` 수 비용 비교 |
-| **M5** | `EncodePlan`/`ffmpeg_command`/`encode_gate` OCP 경계 | 미결정(2-1 설계 시 확정) | `video_filters` 표현(`tuple[str, ...]`), `GatePolicy` 인터페이스 형태와 호환 경계 |
+| **M4** | Ruff `C901` 상한 18 -> 15 하향 여부 | 결정(1-3: 15로 하향) | 핫패스/스캐너/타 계획 소유 함수 등 `src/` 5건은 사유 주석과 함께 `# noqa: C901`을 유지하고 나머지는 분해함 |
+| **M5** | `EncodePlan`/`ffmpeg_command`/`encode_gate` OCP 경계 | 결정(2-1: `GatePolicy` 인터페이스 대신 크기 규칙 표로 축소) | `EncodePlan.video_filters`(`crop_filter`, `scale_filter`에서 파생하는 `tuple[str, ...]` 속성)를 `ffmpeg_command`가 쓰고, `encode_gate.GATE_SIZE_RULES`(`GatePurpose` -> 크기 규칙 함수 표)가 `judge_result`의 목적별 크기 분기를 대체함. 무결성과 태그 검사는 `judge_result`에 그대로 둠 |
 
 ---
 
@@ -146,7 +146,7 @@
 
 - **`2-1` 인코딩 필터 파이프라인 및 목적별 사후 검증 정책 경계 (`encode_plan.py`, `ffmpeg_command.py`, `encode_gate.py`)**
   - `EncodePlan` & `ffmpeg_command.py`: `crop_filter`, `scale_filter` 2개 고정 필드 직접 결합 외에, 순서가 고정된 필터 체인(`video_filters: tuple[str, ...]`)과 향후 오디오 필터/구간/메타 옵션 기여 지점을 깔끔히 수용하도록 빌더를 정리한다(기존 `crop_filter`, `scale_filter` 호출부와 생성 FFmpeg 인자 목록 100% 동일 유지).
-  - `encode_gate.py`: `judge_result()`의 `SAVING`/`TRANSFORM` 분기를 목적별 `GatePolicy`(무결성, 태그, 크기 규칙 조합) 구조로 분리해, 향후 "앞뒤 구간 자르기"(길이 허용 완화)나 "절대 용량 상한"(목표 용량 비교)을 추가할 때 기존 `SAVING`/`TRANSFORM` 규칙을 건드리지 않게 연다.
+  - `encode_gate.py`: `judge_result()`의 `SAVING`/`TRANSFORM` 분기를 목적별 크기 규칙 표(`GATE_SIZE_RULES`, 무결성과 태그 검사는 공통 유지)로 분리해, 향후 "앞뒤 구간 자르기"(길이 허용 완화)나 "절대 용량 상한"(목표 용량 비교)을 추가할 때 기존 `SAVING`/`TRANSFORM` 규칙을 건드리지 않게 연다.
   - 1입력 1출력 비파괴 불변식은 그대로 유지하며, 1:N 분할 워크플로 일반화는 넣지 않는다.
 - **`2-2` `EncodeState` 정적 완전성 검사 및 `batch_subdir_for` 토큰 리졸버 구조**
   - 공용 `assert_never(value: NoReturn) -> NoReturn` 유틸을 두고, `encode_batch_book.py`, `encode_item_execution.py`, `encode_resume.py` 등 핵심 `EncodeState` 분기에 적용해 새 상태 추가 시 `basedpyright strict`가 누락 분기를 컴파일 타임에 잡게 한다.
@@ -191,7 +191,7 @@
 | `1-2` | `exception_rules.py` AST 노드별 검증/평가 핸들러 테이블화 및 파생 속성 경계 분리 | 워커 | `완료` | `0-2` | 4.2절 2항 | Sonnet | AST 복잡도 해소 및 문법 확장 OCP 기반 확보 |
 | `1-3` | 고복잡도 상위 함수(`summarize_encode_impact`, `merge_crop_union` 등) 정리 및 `C901` 15 하향 검토/적용 | 워커 | `완료` | `1-2` | 4.2절 3항, M4 | Sonnet | 단일 함수 분기 과다 차단 및 `C901` 잠금 강화 |
 | `1-4` | 실제 파편 2건(`frame_analysis_min_tier`, `table_command_actions`) 통합 및 `session_persistence` 디미터 체인 완화 | 워커 | `완료` | `0-2` | 4.2절 4항 | Sonnet | 확인된 실제 파편 0건화 및 체인 결합 완화 |
-| `2-1` | `EncodePlan`/`ffmpeg_command` 필터 파이프라인과 `encode_gate` `GatePolicy` 경계 분리(인자/판정 100% 동치) | 워커 | `완료` | `1-1` | 4.3절 1항, M5 | Opus 설계 + Sonnet | 비절약 인코딩 8종 확장 기반 확보 |
+| `2-1` | `EncodePlan`/`ffmpeg_command` 필터 파이프라인과 `encode_gate` 크기 규칙 표(`GATE_SIZE_RULES`) 경계 분리(인자/판정 100% 동치) | 워커 | `완료` | `1-1` | 4.3절 1항, M5 | Opus 설계 + Sonnet | 비절약 인코딩 8종 확장 기반 확보 |
 | `2-2` | `EncodeState` `assert_never` 정적 완전성 검사 적용 및 `batch_subdir_for` 토큰 리졸버 구조 정리 | 워커 | `완료` | `2-1` | 4.3절 2항 | Sonnet | 상태 누락 정적 차단 및 폴더 형식 지정 준비 |
 
 ### 6.2 다음 순서
@@ -224,10 +224,11 @@
 - `1-2` 병합: `f8e590e`, 노드별 핸들러 테이블 전환, 식 34개 차분 실행으로 동등성 확인
 - 정기 통합 리뷰: `3705c06` ~ `2f40bb7`(결과는 `docs/plans/review_log.md`)
 - `1-3` 병합: `ca3d375`, Ruff `C901` 상한 15 하향, `frame_analysis_service.analyze_batch` 취소 검사 `_check_cancel` 추출, 해당 복잡도 함수 5건은 사유 주석과 함께 `# noqa: C901` 유지
-- `1-4` 병합: `f624008`, `table_command_actions.py`를 `table_context_menu.py`로 통합, `session_persistence.py` 디미터 체인 완화, `docs/policy/encoding.md` 참조 동기화
+- `1-4` 병합: `f624008`, `table_command_actions.py`를 `table_context_menu.py`로 통합, `session_persistence.py` 디미터 체인 완화, `docs/policy/encoding.md` 참조 동기화. 다른 파편 `frame_analysis_min_tier.py`는 이 병합에서 처리하지 않고 뒤의 `9b95565`에서 처리함
 - 정기 리뷰 지적 보정: `d67b477`, `EncodeCoordinator` 배치 정보 계산 `_batch_info` 통합과 `verify_module_size.py` 공개 이름 정리
 - `2-1` 병합: 특성화 `2c1678c`, 구현 `17b5f2d`(`EncodePlan.video_filters`, `encode_gate` 크기 규칙 경계 분리)
 - `2-2` 병합: `4e2ebad`, 공용 `assert_never` 추가와 상태 표기/문장/재개 분류 완전 분기(`encode_item_execution.py`은 전체 상태 분기가 없어 유지), `batch_subdir_for` 토큰 변환기 구조. 빠른 검사 시간 초과는 워크트리 `check.ps1 -Force` 통과 뒤 `allow_with_violations`로 병합, main 전체 `check.ps1` 통과(검증 트리 `696ce67959`)
+- 전범위 리뷰 지적 보정 4건(`7796482..d9a9dad` 리뷰 결과, main 전체 `check.ps1` 통과, 검증 트리 `59dd65620e`): `c91c542`(`EncodeCoordinator`가 이력 저장소와 세션을 직접 소유하고 `EncodeStartPlanner`의 `session`/`history` 노출 제거), `4a2a197`(`command_guard`의 중첩 셸 안 전경 `wait-run.mjs` 차단, `report_module_health` 저장소 루트 상수 재사용), `9b95565`(화질 분석 상태 없는 배선을 `frame_analysis_wiring.py`로 모으고 `frame_analysis_min_tier.py` 흡수, 1-4가 남긴 파편 해소), `4bc3410`(`encode_paths`의 도달하지 않는 파일 이름 치환 제거, 예외 규칙 오류 코드 테스트와 빈 필터 단언 보강)
 
 ---
 

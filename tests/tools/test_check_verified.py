@@ -14,6 +14,7 @@ from datetime import datetime
 from unittest.mock import patch
 
 from scripts import check_verified
+from scripts.check_quick import GIT_TIMEOUT_SEC, git_output
 from scripts.check_runner import (
     MID_RUN_CHANGE_NOTICE,
     RETRY_LABEL,
@@ -35,6 +36,8 @@ from scripts.check_verified import (
     classify_staged_paths,
     environment_hash,
     find_verified,
+    git_stdout,
+    git_text,
     installed_packages,
     save_verified,
     staged_changed_paths,
@@ -152,6 +155,37 @@ class WorkingTreeHashTests(_GitEnvironmentTestCase):
         """Git 저장소 밖에서는 지문이 없는지 검증"""
         with tempfile.TemporaryDirectory() as plain:
             self.assertIsNone(working_tree_hash(plain))
+
+
+class GitHelperTests(unittest.TestCase):
+    """공용 Git 호출 래퍼의 공백 정리, 환경 전달, 제한 시간과 실패 시 None 동작 검증"""
+
+    def test_git_text_strips_output_and_forwards_env(self) -> None:
+        """`git_text`가 표준 출력의 앞뒤 공백을 지우고 넘긴 환경을 그대로 전달하는지 검증"""
+        completed = subprocess.CompletedProcess(args=["git"], returncode=0, stdout="  main \n", stderr="")
+        env = {"GIT_INDEX_FILE": "index"}
+        with patch("scripts.check_verified.subprocess.run", return_value=completed) as run_mock:
+            self.assertEqual(git_text("R", ["rev-parse"], env), "main")
+        self.assertEqual(run_mock.call_args.kwargs["env"], env)
+        self.assertIsNone(run_mock.call_args.kwargs["timeout"])
+
+    def test_git_output_passes_timeout_and_keeps_raw_stdout(self) -> None:
+        """`git_output`이 공통 제한 시간을 넘기고 출력 공백을 그대로 두는지 검증"""
+        completed = subprocess.CompletedProcess(args=["git"], returncode=0, stdout="src/a.py\n", stderr="")
+        with patch("scripts.check_verified.subprocess.run", return_value=completed) as run_mock:
+            self.assertEqual(git_output("R", ["diff"]), "src/a.py\n")
+        self.assertEqual(run_mock.call_args.kwargs["timeout"], GIT_TIMEOUT_SEC)
+
+    def test_git_stdout_returns_none_on_timeout_or_failure(self) -> None:
+        """시간 초과 예외와 0이 아닌 종료 코드를 모두 None으로 바꾸는지 검증"""
+        with patch(
+            "scripts.check_verified.subprocess.run",
+            side_effect=subprocess.TimeoutExpired(["git"], 1.0),
+        ):
+            self.assertIsNone(git_stdout("R", ["status"], timeout=1.0))
+        failed = subprocess.CompletedProcess(args=["git"], returncode=1, stdout="out", stderr="err")
+        with patch("scripts.check_verified.subprocess.run", return_value=failed):
+            self.assertIsNone(git_stdout("R", ["status"]))
 
 
 class EnvironmentFingerprintTests(unittest.TestCase):

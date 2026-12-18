@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from scripts.check_shards import (
     LOG_END_MARKER,
     RETRY_LABEL,
+    STATIC_STEP_LABELS,
     CommandResult,
     CommandSpec,
     retry_targets,
@@ -31,12 +32,6 @@ EXIT_PREFIX: str = "exit: "
 FLAGS_PREFIX: str = "flags: "
 MODULES_PREFIX: str = "modules: "
 MODULES_SEPARATOR: str = ", "
-# - 재확인 모드가 같은 명령으로 다시 실행할 수 있는 정적 단계 라벨. 실행기는 이 라벨로 명령 스펙을 만듦
-STATIC_STEP_LABELS: tuple[str, str, str] = (
-    "[1/5] Running Ruff static linter...",
-    "[2/5] Running BasedPyright strict type checker...",
-    "[3/5] Running repository hygiene and local-leak check...",
-)
 # - 테스트 샤드 라벨은 `shard 1/10` 형식
 SHARD_LABEL_PREFIX: str = "shard "
 FLAG_RE: re.Pattern[str] = re.compile(r"(timed_out|cancelled)=(\w+)")
@@ -45,8 +40,6 @@ LOG_UNREADABLE_NOTICE: str = "직전 실행 로그를 해석할 수 없음"
 LOG_TRUNCATED_NOTICE: str = "직전 실행 로그가 끝까지 쓰이지 않아 실패 항목을 알 수 없음(check.ps1을 다시 실행할 것)"
 NO_FAILURES_NOTICE: str = "직전 실행에서 실패한 항목이 없어 다시 확인할 대상이 없음"
 UNRESOLVED_HINT: str = "  대상을 정하지 못한 항목은 실패 로그의 출력을 확인하고 전체 scripts/check.ps1을 다시 실행할 것"
-# - 재확인 모드가 실패 블록 끝에 남기는 로그 안내. 이 모드는 실패 로그를 따로 남기지 않음
-RERUN_LOG_NOTE: str = "재확인 모드라 실패 로그를 남기지 않음"
 
 
 class RerunError(Exception):

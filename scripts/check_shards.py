@@ -31,6 +31,12 @@ FAILURE_TAIL_LINES: int = 60
 LOG_FILE_NAME: str = "last.log"
 # - 로그 끝 표식. 쓰기가 중간에 끊긴 로그를 완전한 로그로 읽지 않도록 마지막 줄에 남김
 LOG_END_MARKER: str = "--- end of log ---"
+# - 실행기가 정적 검사 단계로 쓰고 재확인 모드가 같은 명령으로 다시 실행할 수 있는 라벨. 순서가 단계 번호와 같음
+STATIC_STEP_LABELS: tuple[str, str, str] = (
+    "[1/5] Running Ruff static linter...",
+    "[2/5] Running BasedPyright strict type checker...",
+    "[3/5] Running repository hygiene and local-leak check...",
+)
 # - 샤드 수는 논리 코어 수를 이 값으로 나눈 몫(최소 1). 물리 코어 기준은 측정에서 뚜렷이 빠르지 않아 쓰지 않음
 SHARD_CORE_DIVISOR: int = 2
 # - 한 실행 단위가 균형 목표(전체 시간/샤드 수)의 이 비율을 넘으면 샤드 하나를 지배한다고 보고 더 나눔

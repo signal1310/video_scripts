@@ -104,16 +104,16 @@ class TestChangedPaths(unittest.TestCase):
     def test_default_runner_parses_git_stdout(self) -> None:
         """기본 Git 호출이 `git --no-pager ...`를 실행하고 표준 출력을 경로로 읽는지 검증"""
         completed = subprocess.CompletedProcess(args=["git"], returncode=0, stdout="src/a.py\n", stderr="")
-        with patch("scripts.check_quick.subprocess.run", return_value=completed) as run_mock:
+        with patch("scripts.check_verified.subprocess.run", return_value=completed) as run_mock:
             self.assertEqual(changed_paths(str(REPO_ROOT)), ["src/a.py"])
         self.assertEqual(run_mock.call_args_list[0].args[0][:2], ["git", "--no-pager"])
 
     def test_git_output_is_none_on_failure_or_missing_git(self) -> None:
         """Git이 0이 아닌 코드로 끝나거나 실행할 수 없으면 None을 돌려주는지 검증"""
         failed = subprocess.CompletedProcess(args=["git"], returncode=128, stdout="", stderr="fatal")
-        with patch("scripts.check_quick.subprocess.run", return_value=failed):
+        with patch("scripts.check_verified.subprocess.run", return_value=failed):
             self.assertIsNone(git_output("R", DIFF_ARGS))
-        with patch("scripts.check_quick.subprocess.run", side_effect=OSError("git 없음")):
+        with patch("scripts.check_verified.subprocess.run", side_effect=OSError("git 없음")):
             self.assertIsNone(git_output("R", DIFF_ARGS))
 
 

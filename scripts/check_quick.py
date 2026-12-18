@@ -14,12 +14,12 @@ from __future__ import annotations
 import math
 import os
 import pathlib
-import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from scripts import check_shards, check_targets
 from scripts.check_docs_only import DOC_READING_TESTS, is_docs_only
+from scripts.check_verified import git_stdout
 
 # - 워크트리가 갈라진 기준 브랜치. 전체 검사는 `main`에서 하고 워커 트리는 여기서 갈라짐
 BASE_REF: str = "main"
@@ -65,20 +65,7 @@ def git_failure_message(args: Sequence[str]) -> str:
 
 def git_output(root: str, args: Sequence[str]) -> str | None:
     """Git 명령의 표준 출력. 실패하거나 Git을 실행할 수 없으면 None"""
-    try:
-        completed = subprocess.run(
-            ["git", *args],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-            timeout=GIT_TIMEOUT_SEC,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return completed.stdout if completed.returncode == 0 else None
+    return git_stdout(root, args, timeout=GIT_TIMEOUT_SEC)
 
 
 def changed_paths(root: str, git: GitRunner = git_output) -> list[str]:

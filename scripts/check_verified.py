@@ -89,8 +89,15 @@ def short_hash(tree: str) -> str:
     return tree[:SHORT_HASH_LEN]
 
 
-def git_text(root: str, args: Sequence[str], env: Mapping[str, str] | None = None) -> str | None:
-    """git 명령의 표준 출력. 저장소가 아니거나 명령이 실패하면 None"""
+def git_stdout(
+    root: str,
+    args: Sequence[str],
+    *,
+    env: Mapping[str, str] | None = None,
+    timeout: float | None = None,
+    strip: bool = False,
+) -> str | None:
+    """Git 명령의 표준 출력. 저장소가 아니거나 명령이 실패하거나 실행할 수 없으면 None"""
     try:
         completed = subprocess.run(
             ["git", *args],
@@ -101,12 +108,18 @@ def git_text(root: str, args: Sequence[str], env: Mapping[str, str] | None = Non
             encoding="utf-8",
             errors="replace",
             check=False,
+            timeout=timeout,
         )
-    except OSError:
+    except (OSError, subprocess.SubprocessError):
         return None
     if completed.returncode != 0:
         return None
-    return completed.stdout.strip()
+    return completed.stdout.strip() if strip else completed.stdout
+
+
+def git_text(root: str, args: Sequence[str], env: Mapping[str, str] | None = None) -> str | None:
+    """git 명령의 표준 출력. 저장소가 아니거나 명령이 실패하면 None"""
+    return git_stdout(root, args, env=env, strip=True)
 
 
 def resolve_common_git_dir(root: str) -> pathlib.Path | None:

@@ -52,6 +52,7 @@ from scripts.check_shards import (  # noqa: E402
     RETRY_WARNING_HEADER_MODULES,
     SHARD_KILL_MARGIN_SEC,
     SHARD_TIMEOUT_SEC,
+    STATIC_STEP_LABELS,
     TEST_SUMMARY_RE,
     TIMINGS_FILE_NAME,
     CommandResult,
@@ -103,7 +104,10 @@ RUFF_VIOLATIONS_EXIT_CODE: int = 1
 MID_RUN_CHANGE_NOTICE: str = "검증 중 파일 또는 환경이 변경되어 verified/ 기록을 저장하지 않음"
 SKIPPED_TEST_NOTICE: str = "스킵된 테스트가 있어 verified/ 기록을 저장하지 않음"
 # - 값싼 정적 검사(Ruff)와 위생 검사는 테스트 샤드를 띄우기 전에 끝내 실패를 몇 초 안에 보고
-GATE_STEP_PREFIXES: tuple[str, ...] = ("[1/5]", "[3/5]")
+# - 게이트 단계는 정적 단계 라벨의 단계 번호 접두사로 찾아 정적 단계 목록과 어긋나지 않게 함
+GATE_STEP_PREFIXES: tuple[str, ...] = tuple(
+    STATIC_STEP_LABELS[index].split(" ", 1)[0] for index in (0, 2)
+)
 FAIL_FAST_CANCELLED_NOTICE: str = "실패가 나와 나머지 실행을 중단함(취소된 항목은 실패로 세지 않음):"
 # - 실패 재확인 모드에서 테스트 대상을 한 프로세스로 묶은 명령의 표시 이름
 RERUN_TEST_LABEL: str = "실패 테스트 재확인"
@@ -111,6 +115,8 @@ RERUN_TEST_LABEL: str = "실패 테스트 재확인"
 QUICK_TEST_LABEL: str = "빠른 검사 타깃 테스트"
 # - 빠른 검사는 워커 완료 게이트라 실패 로그를 따로 남기지 않음
 QUICK_LOG_NOTE: str = "빠른 검사라 실패 로그를 남기지 않음"
+# - 재확인 모드는 중간 확인이라 실패 로그를 따로 남기지 않음
+RERUN_LOG_NOTE: str = "재확인 모드라 실패 로그를 남기지 않음"
 # - 취소 이벤트를 확인하는 주기. 자식 출력은 별도 스레드가 계속 읽어 파이프가 차지 않게 함
 CANCEL_POLL_SEC: float = 0.05
 
@@ -247,10 +253,10 @@ def can_record(results: Sequence[CommandResult]) -> bool:
 def static_step_specs(root: str) -> list[CommandSpec]:
     """정적 검사 세 단계의 명령. 전체 검사와 실패 재확인 모드가 같은 명령을 쓰도록 한 곳에 둠
 
-    - 라벨은 `scripts/check_rerun.py`의 `STATIC_STEP_LABELS`를 그대로 써 재확인 대상 선택과 어긋나지 않게 함
+    - 라벨은 `scripts/check_shards.py`의 `STATIC_STEP_LABELS`를 그대로 써 재확인 대상 선택과 어긋나지 않게 함
     """
     python_exe = venv_script(root, "python.exe")
-    ruff_label, pyright_label, hygiene_label = check_rerun.STATIC_STEP_LABELS
+    ruff_label, pyright_label, hygiene_label = STATIC_STEP_LABELS
     return [
         CommandSpec(ruff_label, [venv_script(root, "ruff.exe"), "check"]),
         CommandSpec(
@@ -548,7 +554,7 @@ def run_rerun(root: str, unit_flag: str, env: dict[str, str], last_path: pathlib
         return 1
     if plan.empty:
         return 0
-    return _run_and_report(root, rerun_specs(root, plan, unit_flag), env, check_rerun.RERUN_LOG_NOTE, "재확인 대상")
+    return _run_and_report(root, rerun_specs(root, plan, unit_flag), env, RERUN_LOG_NOTE, "재확인 대상")
 
 
 def quick_specs(
@@ -564,7 +570,7 @@ def quick_specs(
     - 샤드가 하나면 기존 라벨을 유지하고, 여러 샤드면 1부터 번호를 붙임
     """
     python_exe = venv_script(root, "python.exe")
-    ruff_label, pyright_label, hygiene_label = check_rerun.STATIC_STEP_LABELS
+    ruff_label, pyright_label, hygiene_label = STATIC_STEP_LABELS
     known = {spec.label: spec for spec in static_step_specs(root)}
     specs = [known[ruff_label]]
     if plan.pyright_files:

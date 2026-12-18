@@ -61,7 +61,8 @@ from tests._gui_helpers import (
 
 _APP = QApplication.instance() or QApplication([])
 _POLL_INTERVAL_SECONDS: float = 0.01
-_END_TIMEOUT_SECONDS: float = 10.0
+# - 반복 부하 검사에서 실제 재생 종료가 10초를 넘긴 실행이 있어 여유를 둠
+_END_TIMEOUT_SECONDS: float = 30.0
 
 
 def _make_window(
@@ -443,11 +444,22 @@ class PreviewEndOfMediaTests(GuiTestCase):
         player.mediaStatusChanged.connect(
             lambda status: ended.append(True) if status == QMediaPlayer.MediaStatus.EndOfMedia else None
         )
+        # - 탐색 전에 남아 있던 유효 프레임과 구별하려고 새 프레임 렌더링 횟수를 기록
+        frame_renders: list[bool] = []
+        sink.videoFrameChanged.connect(lambda _frame: frame_renders.append(True))
+
+        def _wait_for_new_frame(renders_before: int) -> bool:
+            return _wait_until(
+                lambda: len(frame_renders) > renders_before and sink.videoFrame().isValid(),
+                _END_TIMEOUT_SECONDS,
+            )
+
         with real_media_playback():
+            renders_before = len(frame_renders)
             window.show_path(clip)
 
             self.assertTrue(_wait_until(lambda: bool(ended), _END_TIMEOUT_SECONDS))
-            self.assertTrue(_wait_until(lambda: sink.videoFrame().isValid(), _END_TIMEOUT_SECONDS))
+            self.assertTrue(_wait_for_new_frame(renders_before))
             self.assertEqual(player.playbackState(), QMediaPlayer.PlaybackState.PausedState)
             self.assertGreater(player.duration(), 0)
             # - 끝에 정확히 두면 디코딩할 프레임이 없어 한 프레임 안쪽에 둠
@@ -455,18 +467,24 @@ class PreviewEndOfMediaTests(GuiTestCase):
             self.assertGreaterEqual(player.position(), player.duration() - 100)
 
             half = player.duration() // 2
+            renders_before = len(frame_renders)
             player.setPosition(half)
-            self.assertTrue(_wait_until(lambda: sink.videoFrame().isValid(), _END_TIMEOUT_SECONDS))
+            self.assertTrue(_wait_for_new_frame(renders_before))
             self.assertEqual(player.position(), half)
 
+            renders_before = len(frame_renders)
             player.setPosition(player.duration())
-            self.assertTrue(_wait_until(lambda: sink.videoFrame().isValid(), _END_TIMEOUT_SECONDS))
+            self.assertTrue(_wait_for_new_frame(renders_before))
             _press(window, Qt.Key.Key_Left)
             self.assertTrue(_wait_until(lambda: player.position() < player.duration(), _END_TIMEOUT_SECONDS))
             self.assertEqual(player.playbackState(), QMediaPlayer.PlaybackState.PausedState)
 
+            renders_before = len(frame_renders)
             player.setPosition(player.duration())
-            self.assertTrue(_wait_until(lambda: sink.videoFrame().isValid(), _END_TIMEOUT_SECONDS))
+            self.assertTrue(_wait_for_new_frame(renders_before))
+            # - 재생이 다시 끝까지 진행해도 되돌아간 직후의 위치를 놓치지 않도록 신호로 모두 기록
+            restarted_positions: list[int] = []
+            player.positionChanged.connect(restarted_positions.append)
             _press(window, Qt.Key.Key_K)
             self.assertTrue(
                 _wait_until(
@@ -474,7 +492,12 @@ class PreviewEndOfMediaTests(GuiTestCase):
                     _END_TIMEOUT_SECONDS,
                 )
             )
-            self.assertTrue(_wait_until(lambda: player.position() < half, _END_TIMEOUT_SECONDS))
+            self.assertTrue(
+                _wait_until(
+                    lambda: any(position < half for position in restarted_positions),
+                    _END_TIMEOUT_SECONDS,
+                )
+            )
 
 
 class PreviewEndSeekRegressionTests(GuiTestCase):

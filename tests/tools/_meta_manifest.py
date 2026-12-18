@@ -13,6 +13,7 @@ import pathlib
 import re
 import subprocess
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from tests.tools._doc_helpers import anchor_link_problems, exists_exact_case, split_table_row
@@ -876,17 +877,144 @@ def _check_ignored(root: pathlib.Path, samples: Sequence[str]) -> set[str] | Non
     return {line.strip() for line in result.stdout.splitlines() if line.strip()}
 
 
+@dataclass(frozen=True)
+class _GitignoreRule:
+    """`.gitignore` 한 줄의 패턴과 적용 범위"""
+
+    regex: re.Pattern[str]
+    negated: bool
+    directory_only: bool
+    anchored: bool
+
+    def matches(self, path: str, is_dir: bool) -> bool:
+        """상대 경로 후보가 규칙에 맞는지 판별"""
+        if self.directory_only and not is_dir:
+            return False
+        target = path if self.anchored else path.rsplit("/", 1)[-1]
+        return self.regex.fullmatch(target) is not None
+
+
+def _trim_gitignore_spaces(line: str) -> str:
+    """이스케이프되지 않은 줄 끝 공백 제거"""
+    while line.endswith(" ") and not line.endswith("\\ "):
+        line = line[:-1]
+    return line
+
+
+def _gitignore_glob_regex(pattern: str) -> str:
+    """경로 구분자를 넘지 않는 `.gitignore` 글롭 정규식 조각 변환"""
+    parts: list[str] = []
+    index = 0
+    while index < len(pattern):
+        char = pattern[index]
+        if char == "*":
+            if pattern.startswith("**/", index):
+                parts.append("(?:.*/)?")
+                index += 3
+            elif pattern.startswith("**", index):
+                parts.append(".*")
+                index += 2
+            else:
+                parts.append("[^/]*")
+                index += 1
+        elif char == "?":
+            parts.append("[^/]")
+            index += 1
+        elif char == "[":
+            end = pattern.find("]", index + 1)
+            if end == -1:
+                parts.append(re.escape(char))
+                index += 1
+            else:
+                body = pattern[index + 1:end]
+                if body.startswith("!"):
+                    body = "^" + body[1:]
+                parts.append(f"[{body}]")
+                index = end + 1
+        elif char == "\\" and index + 1 < len(pattern):
+            parts.append(re.escape(pattern[index + 1]))
+            index += 2
+        else:
+            parts.append(re.escape(char))
+            index += 1
+    return "".join(parts)
+
+
+def _parse_gitignore_rules(text: str) -> list[_GitignoreRule]:
+    """`.gitignore` 본문을 순서 보존 규칙 목록으로 해석"""
+    rules: list[_GitignoreRule] = []
+    for raw_line in text.splitlines():
+        line = _trim_gitignore_spaces(raw_line)
+        if not line or line.startswith("#"):
+            continue
+        negated = line.startswith("!")
+        if negated:
+            line = line[1:]
+        directory_only = line.endswith("/")
+        if directory_only:
+            line = line[:-1]
+        if not line:
+            continue
+        anchored = line.startswith("/") or "/" in line
+        line = line.removeprefix("/")
+        regex = re.compile(_gitignore_glob_regex(line))
+        rules.append(
+            _GitignoreRule(
+                regex=regex,
+                negated=negated,
+                directory_only=directory_only,
+                anchored=anchored,
+            )
+        )
+    return rules
+
+
+def _gitignore_ignores_path(rules: Sequence[_GitignoreRule], rel_path: str) -> bool:
+    """경로와 조상 디렉터리에 규칙을 순서대로 적용해 무시 여부 판정
+
+    - 마지막 일치 규칙이 이기며 무시된 조상 디렉터리 안쪽은 다시 포함할 수 없음
+    """
+    norm = rel_path.replace("\\", "/")
+    while norm.startswith("./"):
+        norm = norm.removeprefix("./")
+    parts = [part for part in norm.split("/") if part]
+    for index in range(1, len(parts) + 1):
+        prefix = "/".join(parts[:index])
+        is_dir = index < len(parts)
+        ignored = False
+        for rule in rules:
+            if rule.matches(prefix, is_dir):
+                ignored = not rule.negated
+        if ignored:
+            return True
+    return False
+
+
+def _python_ignored(root: pathlib.Path, samples: Sequence[str]) -> set[str] | None:
+    """`.gitignore`를 순수 파이썬 규칙으로 해석한 무시 경로 집합. 파일이 없으면 None"""
+    path = root / ".gitignore"
+    if not path.is_file():
+        return None
+    rules = _parse_gitignore_rules(path.read_text(encoding="utf-8", errors="replace"))
+    return {sample for sample in samples if _gitignore_ignores_path(rules, sample)}
+
+
 def gitignore_ignore_problems(root: pathlib.Path, rules: Mapping[str, Any], use_git: bool) -> list[str]:
     """`.gitignore`가 위생 규칙의 대표 금지 경로를 모두 무시하는지 교차 검증
 
-    - `.git`이 없는 스테이징 사본에서는 Git 확인이 불가능하므로 이 검사를 건너뜀
+    - `.git`이 없는 스테이징 사본에서는 격리된 `.gitignore`를 순수 파이썬 규칙으로 해석해 검사
     """
     samples = forbidden_sample_paths(rules)
     problems = [f"gitignore_samples 비어 있음: {len(samples)}"] if not samples else []
-    if not use_git or not (root / ".git").exists():
+    if not samples:
         return problems
-    ignored = _check_ignored(root, samples)
-    if ignored is None:
-        return [*problems, ".gitignore: git check-ignore 확인 실패"]
+    if use_git and (root / ".git").exists():
+        ignored = _check_ignored(root, samples)
+        if ignored is None:
+            return [*problems, ".gitignore: git check-ignore 확인 실패"]
+    else:
+        ignored = _python_ignored(root, samples)
+        if ignored is None:
+            return [*problems, ".gitignore 파일 없음"]
     problems.extend(f"{path}: .gitignore에서 무시되지 않음" for path in samples if path not in ignored)
     return problems

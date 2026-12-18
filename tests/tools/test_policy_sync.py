@@ -443,9 +443,10 @@ class TestPolicyVerdictTable(unittest.TestCase):
                 )
             criteria = _resolve(module_name, "Criteria")()
             code_ops = criteria_compare_operators(source)
-            if not criteria_tune_coverage_uses_mult(source):
+            if not criteria_tune_coverage_uses_mult(source, function_name):
                 problems.append(
-                    f"{doc_path} ({contract_id}) {module_name}: min_tune_coverage 곱셈(*) 식 없음"
+                    f"{doc_path} ({contract_id}) {module_name}:"
+                    f" {function_name}의 min_tune_coverage * assigned 비교식 없음"
                 )
             for check in contract["threshold_checks"]:
                 row_key = str(check["row_key"])

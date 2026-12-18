@@ -11,6 +11,7 @@ from tests._repo_root import REPO_ROOT as _REPO_ROOT
 from tests.tools._doc_helpers import (
     accidental_tilde_strikethrough_problems,
     anchor_link_problems,
+    criteria_tune_coverage_uses_mult,
     evaluate_constant_row,
     exists_exact_case,
     find_section,
@@ -107,6 +108,42 @@ class TestConstantRowComparison(unittest.TestCase):
         self.assertEqual(len(table.rows), 1)
         self.assertEqual(table.rows[0].line_no, 5)
         self.assertEqual(strip_ticks(table.rows[0].cells[0]), "A")
+
+
+class TestDecideCoverageFormula(unittest.TestCase):
+    """decide 표본 부족 비교식의 곱셈 양쪽 피연산자와 함수 범위를 검증"""
+
+    def _decide(self, condition: str, name: str = "decide") -> str:
+        return f"def {name}(measured, assigned, criteria):\n    if {condition}:\n        return True\n    return False\n"
+
+    def test_real_condition_passes(self) -> None:
+        source = self._decide(
+            "assigned == 0 or len(measured) < criteria.min_tune_coverage * assigned"
+        )
+        self.assertTrue(criteria_tune_coverage_uses_mult(source))
+
+    def test_wrong_multiplication_operand_fails(self) -> None:
+        for condition in (
+            "len(measured) < criteria.min_tune_coverage * 2",
+            "len(measured) < criteria.min_tune_coverage * other",
+            "len(measured) < 1.5 * criteria.min_tune_coverage",
+        ):
+            with self.subTest(condition=condition):
+                self.assertFalse(criteria_tune_coverage_uses_mult(self._decide(condition)))
+
+    def test_non_multiplication_or_wrong_compare_fails(self) -> None:
+        for condition in (
+            "len(measured) < criteria.min_tune_coverage + assigned",
+            "total < criteria.min_tune_coverage * assigned",
+        ):
+            with self.subTest(condition=condition):
+                self.assertFalse(criteria_tune_coverage_uses_mult(self._decide(condition)))
+
+    def test_requires_the_named_function(self) -> None:
+        condition = "len(measured) < criteria.min_tune_coverage * assigned"
+        source = self._decide(condition, name="other")
+        self.assertFalse(criteria_tune_coverage_uses_mult(source))
+        self.assertFalse(criteria_tune_coverage_uses_mult(source, "missing"))
 
 
 class TestBoundaryHelpers(unittest.TestCase):

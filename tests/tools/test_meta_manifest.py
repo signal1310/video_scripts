@@ -551,6 +551,41 @@ class TestManifestFailureBranches(unittest.TestCase):
             self.assertIn("keep.env", joined)
             self.assertNotIn("data/config.json", joined)
 
+    def test_staging_snapshot_gitignore_checked_without_git(self) -> None:
+        """`.git` 없는 스테이징 사본에서도 격리된 `.gitignore`로 대표 금지 경로를 검사"""
+        rules = mm.load_hygiene_rules(_REPO_ROOT)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            _write(root / ".gitignore", (_REPO_ROOT / ".gitignore").read_text(encoding="utf-8"))
+            self.assertEqual(mm.gitignore_ignore_problems(root, rules, use_git=True), [])
+            _write(root / ".gitignore", "data/\n")
+            joined = "\n".join(mm.gitignore_ignore_problems(root, rules, use_git=True))
+            self.assertNotIn("data/config.json", joined)
+            self.assertIn(".env", joined)
+
+    def test_non_git_gitignore_fallback_honors_negation_and_anchoring(self) -> None:
+        """비Git 대체 해석이 무효화, 디렉터리 전용, 루트 고정 패턴을 구분"""
+        rules = {
+            "gitignore_samples": [
+                {"path": "data/config.json", "rule": "data"},
+                {"path": "app.log", "rule": "log"},
+                {"path": "important.log", "rule": "negated"},
+                {"path": "build/out.txt", "rule": "anchored"},
+                {"path": "nested/build/out.txt", "rule": "anchored nested"},
+            ]
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            _write(root / ".gitignore", "data/\n*.log\n!important.log\n/build/\n")
+            problems = mm.gitignore_ignore_problems(root, rules, use_git=True)
+            self.assertEqual(
+                problems,
+                [
+                    "important.log: .gitignore에서 무시되지 않음",
+                    "nested/build/out.txt: .gitignore에서 무시되지 않음",
+                ],
+            )
+
     def test_check_meta_reminders_reads_budget_from_manifest(self) -> None:
         """알림 스크립트의 문서 예산이 대상 사본의 `meta_docs.json`을 따름"""
         with tempfile.TemporaryDirectory() as tmp:

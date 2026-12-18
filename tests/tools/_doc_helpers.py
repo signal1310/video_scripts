@@ -467,19 +467,65 @@ def criteria_compare_operators(source: str) -> dict[str, list[str]]:
     return operators
 
 
-def criteria_tune_coverage_uses_mult(source: str) -> bool:
-    """`criteria.min_tune_coverage` 비율이 곱셈(`*`) 피연산자로 쓰이는지 확인"""
+def _is_criteria_attribute(node: ast.expr, attr: str) -> bool:
+    """`criteria.<attr>` 속성 참조인지 판별"""
+    return (
+        isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id == "criteria"
+        and node.attr == attr
+    )
+
+
+def _is_len_call(node: ast.expr, name: str) -> bool:
+    """인자 하나짜리 `len(<name>)` 호출인지 판별"""
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "len"
+        and len(node.args) == 1
+        and not node.keywords
+        and isinstance(node.args[0], ast.Name)
+        and node.args[0].id == name
+    )
+
+
+def _is_min_tune_coverage_product(node: ast.expr) -> bool:
+    """`criteria.min_tune_coverage * assigned` 곱셈식인지 양쪽 피연산자를 함께 확인"""
+    if not isinstance(node, ast.BinOp) or not isinstance(node.op, ast.Mult):
+        return False
+    left, right = node.left, node.right
+    return (
+        _is_criteria_attribute(left, "min_tune_coverage")
+        and isinstance(right, ast.Name)
+        and right.id == "assigned"
+    ) or (
+        _is_criteria_attribute(right, "min_tune_coverage")
+        and isinstance(left, ast.Name)
+        and left.id == "assigned"
+    )
+
+
+def criteria_tune_coverage_uses_mult(source: str, function_name: str = "decide") -> bool:
+    """지정 함수의 표본 부족 비교식이 `min_tune_coverage * assigned` 곱셈을 쓰는지 확인"""
     tree = ast.parse(source)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
-            for side in (node.left, node.right):
-                if (
-                    isinstance(side, ast.Attribute)
-                    and isinstance(side.value, ast.Name)
-                    and side.value.id == "criteria"
-                    and side.attr == "min_tune_coverage"
-                ):
-                    return True
+    function = next(
+        (
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            and node.name == function_name
+        ),
+        None,
+    )
+    if function is None:
+        return False
+    for node in ast.walk(function):
+        if not isinstance(node, ast.Compare) or not _is_len_call(node.left, "measured"):
+            continue
+        for op, comparator in zip(node.ops, node.comparators, strict=False):
+            if isinstance(op, ast.Lt) and _is_min_tune_coverage_product(comparator):
+                return True
     return False
 
 @dataclass(frozen=True)

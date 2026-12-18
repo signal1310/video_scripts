@@ -47,6 +47,7 @@ logger = logging.getLogger(TRACE_LOGGER_NAME)
 
 # - 진행 중인 배치의 영상 표가 무한히 커지지 않게 두는 상한. 넘으면 오래된 배치부터 버림
 MAX_IDENTITY_ENTRIES: int = 4096
+MAX_FINGERPRINT_ENTRIES: int = MAX_IDENTITY_ENTRIES
 
 
 class TraceIdentityRegistry:
@@ -136,8 +137,43 @@ class TraceIdentityRegistry:
             return len(self._entries)
 
 
+class FingerprintCache:
+    """배치별 원본 내용 지문 표. 워커가 읽은 지문을 기억해 화면 스레드의 재등록을 돕음
+
+    - 배치와 논리 이름별로 따로 기억해 새 배치가 지난 배치 토큰을 해제한 뒤에도 같은 지문을 찾게 함
+    - 최근에 쓴 항목을 뒤로 옮기고 상한을 넘으면 오래된 항목부터 버림
+    """
+
+    def __init__(self, max_entries: int = MAX_FINGERPRINT_ENTRIES) -> None:
+        self._lock: threading.Lock = threading.Lock()
+        self._entries: OrderedDict[tuple[int, str], str] = OrderedDict()
+        self._max_entries: int = max(1, max_entries)
+
+    def remember(self, batch_id: int, logical_name: str, fingerprint: str) -> None:
+        """배치의 논리 이름에 해당하는 내용 지문을 기억"""
+        if not logical_name or not fingerprint:
+            return
+        key = (batch_id, logical_name)
+        with self._lock:
+            self._entries[key] = fingerprint
+            self._entries.move_to_end(key)
+            while len(self._entries) > self._max_entries:
+                self._entries.popitem(last=False)
+
+    def get(self, batch_id: int, logical_name: str) -> str | None:
+        """기억한 내용 지문. 없으면 None"""
+        key = (batch_id, logical_name)
+        with self._lock:
+            fingerprint = self._entries.get(key)
+            if fingerprint is not None:
+                self._entries.move_to_end(key)
+            return fingerprint
+
+
 # - 원본 경로에서 추적 줄에 쓰는 논리 파일 이름을 찾는 표. 작업을 만들 때 서비스가 채움
 _IDENTITIES: TraceIdentityRegistry = TraceIdentityRegistry()
+# - 워커가 읽은 내용 지문을 배치별로 기억하는 표. 화면 스레드에서 원본을 다시 읽지 않게 함
+_FINGERPRINTS: FingerprintCache = FingerprintCache()
 
 
 def filename_of(path: str) -> str:
@@ -169,35 +205,52 @@ def register_content_token(
     source_size: int,
     *,
     fingerprint: str | None = None,
+    read_fingerprint: bool = True,
 ) -> None:
     """원본 내용 지문으로 추적 토큰을 등록. 이미 등록했으면 다시 읽지 않음
 
     - 워커 스레드에서 그 영상의 첫 추적 줄 전에 불러 보존 로그가 내용 기반 토큰을 쓰게 함
     - 보존 핸들러가 없거나 추적 로거가 DEBUG를 받지 않으면 소비자가 없으므로 파일을 읽기 전에 돌아감
+    - read_fingerprint가 거짓이면 원본을 읽지 않고 이미 등록한 토큰이나 워커가 기억한 지문만 재사용
     - 읽지 못하면 등록하지 않아 보존 로그가 프로세스 공용 무작위 키 HMAC으로 이름을 가림
     """
     if not trace_log_installed() or not logger.isEnabledFor(logging.DEBUG):
         return
+    if fingerprint is not None:
+        _FINGERPRINTS.remember(batch_id, logical_name, fingerprint)
     if trace_token_of(batch_id, logical_name) is not None:
         return
     if fingerprint is None:
+        fingerprint = _FINGERPRINTS.get(batch_id, logical_name)
+    if fingerprint is None:
+        if not read_fingerprint:
+            return
         try:
             fingerprint = compute_fingerprint(source_path, source_size)
         except OSError:
             return
+        _FINGERPRINTS.remember(batch_id, logical_name, fingerprint)
     register_trace_token(batch_id, logical_name, fingerprint)
 
 
 def register_item_trace(
-    batch_id: int, source_path: str, logical_name: str, source_size: int
+    batch_id: int,
+    source_path: str,
+    logical_name: str,
+    source_size: int,
+    *,
+    read_fingerprint: bool = True,
 ) -> None:
     """원본 경로의 논리 이름과 내용 지문 토큰을 함께 등록
 
     - 다시 시작한 실행의 교체 줄도 그 영상의 항목 줄과 같은 토큰을 쓰게 함
+    - read_fingerprint를 끄면 화면 스레드에서 원본 내용을 읽지 않고 기존 토큰이나 기억한 지문만 씀
     """
     # - 새 배치가 시작돼 표를 정리한 뒤에도 교체 재시도 줄이 같은 논리 이름을 찾도록 배치를 함께 적음
     register_identity(source_path, logical_name, batch_id)
-    register_content_token(batch_id, source_path, logical_name, source_size)
+    register_content_token(
+        batch_id, source_path, logical_name, source_size, read_fingerprint=read_fingerprint
+    )
 
 
 def _quote(text: str) -> str:

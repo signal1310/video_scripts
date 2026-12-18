@@ -4,6 +4,7 @@
 """
 
 import dataclasses
+import logging
 import os
 import tempfile
 import unittest
@@ -12,6 +13,11 @@ from typing import cast
 from unittest import mock
 
 from src.core.config import RESULT_POLICY_ARCHIVE
+from src.core.diagnostics.encode_trace_log import (
+    TraceTokenRegistry,
+    install_encode_trace_log,
+    remove_encode_trace_log,
+)
 from src.core.encode.encode_decision import (
     CAUSE_DISCARDED_BY_USER,
     CAUSE_PLACED,
@@ -29,6 +35,7 @@ from src.core.encode.encode_decision import (
 from src.core.encode.encode_gate import GatePurpose
 from src.core.encode.encode_state import EncodeState
 from src.service.encode import encode_reasons as reasons
+from src.service.encode import encode_trace
 from src.service.encode.encode_history import EncodeHistory, ItemRow
 from src.service.encode.encode_job import EncodeJob, EncodeSettings, job_to_json
 from src.service.encode.encode_output_history import EncodeOutputHistory
@@ -40,6 +47,7 @@ from src.service.encode.encode_replace_pending import (
     replace_designated_pending,
     retry_replace_pending,
 )
+from src.service.encode.encode_trace import TRACE_LOGGER_NAME, FingerprintCache, TraceIdentityRegistry
 
 _ROOT: str = "root"
 _PATH: str = "root/clip.mp4"
@@ -349,6 +357,37 @@ class TestReplacePending(unittest.TestCase):
         self.assertFalse(changed)
         self.assertIn("공유 위반", failure)
         self.assertEqual(history.updates, [])
+
+    def test_ui_operations_do_not_read_source_content_for_trace_tokens(self) -> None:
+        """화면 슬롯에서 부른 포기, 그대로 교체, 폐기는 추적 토큰 때문에 원본 내용을 읽지 않음"""
+        trace_logger = logging.getLogger(TRACE_LOGGER_NAME)
+        previous_level = trace_logger.level
+        trace_logger.setLevel(logging.DEBUG)
+        self.addCleanup(trace_logger.setLevel, previous_level)
+        session = install_encode_trace_log(self._tmp.name)
+        self.addCleanup(remove_encode_trace_log, session)
+        with (
+            mock.patch.object(encode_trace, "_IDENTITIES", TraceIdentityRegistry()),
+            mock.patch.object(encode_trace, "_FINGERPRINTS", FingerprintCache()),
+            mock.patch("src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()),
+            mock.patch.object(
+                encode_trace, "compute_fingerprint", side_effect=AssertionError("원본을 읽음")
+            ) as fingerprint,
+        ):
+            forfeit_history = _FakeHistory([_row(part_path=self.part_path)])
+            self.assertTrue(forfeit_replace_pending(_ctx(forfeit_history), 1, _PATH))
+            designated_history = _FakeHistory([_row(output_path=self.output_path)])
+            self.assertTrue(
+                replace_designated_pending(
+                    _ctx(designated_history, move_into_place=mock.Mock()), 1, _PATH
+                )
+            )
+            discard_history = _FakeHistory([_row()])
+            self.assertEqual(
+                discard_replace_pending(_ctx(discard_history, remove_part=mock.Mock()), 1, _PATH),
+                (True, ""),
+            )
+        fingerprint.assert_not_called()
 
     def test_operation_appends_to_existing_records_instead_of_replacing(self) -> None:
         """이미 기록이 있는 항목의 교체 동작은 기존 기록을 유지하고 새 배치 기록을 뒤에 덧붙임"""

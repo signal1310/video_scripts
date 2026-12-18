@@ -51,6 +51,13 @@ class ReplacePendingContext:
     remove_part: Callable[[str], None]
 
 
+def _register_ui_item_trace(batch_id: int, source_path: str, job: EncodeJob) -> None:
+    """화면 슬롯에서 부른 교체 대기 동작의 추적 신원 등록. 원본 내용 지문은 읽지 않음"""
+    register_item_trace(
+        batch_id, source_path, job.filename, job.source_size, read_fingerprint=False
+    )
+
+
 def _with_decision(
     row: ItemRow, fields: Mapping[str, object], record: DecisionRecord
 ) -> dict[str, object]:
@@ -134,7 +141,7 @@ def forfeit_replace_pending(ctx: ReplacePendingContext, batch_id: int, source_pa
     if row is None or row.state is not EncodeState.REPLACE_PENDING:
         return False
     job = job_from_json(row.plan_json)
-    register_item_trace(batch_id, source_path, job.filename, job.source_size)
+    _register_ui_item_trace(batch_id, source_path, job)
     result_left = bool(row.part_path and os.path.exists(row.part_path)) or (
         row.output_path is not None
         and path_key(row.output_path) != path_key(job.source_path)
@@ -159,7 +166,7 @@ def replace_designated_pending(ctx: ReplacePendingContext, batch_id: int, source
     if row is None or row.state is not EncodeState.REPLACE_PENDING or row.output_path is None:
         return False
     job = job_from_json(row.plan_json)
-    register_item_trace(batch_id, source_path, job.filename, job.source_size)
+    _register_ui_item_trace(batch_id, source_path, job)
     try:
         _move_pending(ctx, batch_id, row, job, row.output_path)
     except OSError as error:
@@ -202,7 +209,7 @@ def discard_replace_pending(ctx: ReplacePendingContext, batch_id: int, source_pa
     if row is None or row.state is not EncodeState.REPLACE_PENDING:
         return False, ""
     job = job_from_json(row.plan_json)
-    register_item_trace(batch_id, source_path, job.filename, job.source_size)
+    _register_ui_item_trace(batch_id, source_path, job)
     try:
         ctx.remove_part(row.part_path or "")
     except OSError as error:

@@ -25,6 +25,7 @@ from src.service.encode.encode_trace import (
     EV_START,
     TRACE_INTERVAL_SEC,
     TRACE_LOGGER_NAME,
+    FingerprintCache,
     ItemTrace,
     ProgressTrace,
     TraceIdentityRegistry,
@@ -542,6 +543,61 @@ class TestIdentity(unittest.TestCase):
             self.assertIn(f'v="{expected}"', text)
             self.assertNotIn(logical, text)
             self.assertNotIn("clip.mp4", text)
+
+    def test_ui_replace_trace_reuses_worker_fingerprint_without_reading_source(self) -> None:
+        """화면 스레드 교체 대기 줄은 이미 읽은 지문이나 등록된 토큰을 쓰고 원본을 다시 읽지 않음"""
+        self._enable_trace_logs()
+        with (
+            mock.patch.object(encode_trace, "_IDENTITIES", TraceIdentityRegistry()),
+            mock.patch.object(encode_trace, "_FINGERPRINTS", FingerprintCache()),
+            mock.patch("src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()),
+            tempfile.TemporaryDirectory() as tmp,
+        ):
+            folder = os.path.join(tmp, "sub")
+            os.makedirs(folder)
+            source = os.path.join(folder, "clip.mp4")
+            with open(source, "wb") as handle:
+                handle.write(b"ui-bytes")
+            size = os.path.getsize(source)
+            logical = "sub/clip.mp4"
+            expected = f"f-{compute_fingerprint(source, size)[:12]}"
+            session = install_encode_trace_log(tmp)
+            try:
+                self._start_batch(60)
+                register_item_trace(60, source, logical, size)
+                self.assertEqual(trace_token_of(60, logical), expected)
+                self._start_batch(61)
+                self.assertIsNone(trace_token_of(60, logical))
+                with mock.patch.object(
+                    encode_trace, "compute_fingerprint", side_effect=AssertionError("원본을 읽음")
+                ) as fingerprint:
+                    register_item_trace(60, source, logical, size, read_fingerprint=False)
+                    register_item_trace(60, source, logical, size, read_fingerprint=False)
+                fingerprint.assert_not_called()
+                self.assertEqual(trace_token_of(60, logical), expected)
+                self.assertEqual(identity_of(source), logical)
+                other_logical = "sub/other.mp4"
+                register_item_trace(
+                    60, os.path.join(folder, "other.mp4"), other_logical, size, read_fingerprint=False
+                )
+                self.assertEqual(identity_of(os.path.join(folder, "other.mp4")), other_logical)
+                self.assertIsNone(trace_token_of(60, other_logical))
+            finally:
+                remove_encode_trace_log(session)
+
+    def test_fingerprint_cache_is_bounded_and_keeps_recent_entries(self) -> None:
+        """지문 기억 표는 상한을 넘으면 오래된 항목부터 버리고 최근 항목을 유지"""
+        cache = FingerprintCache(max_entries=2)
+        cache.remember(1, "first/a.mp4", "a" * 32)
+        cache.remember(1, "second/b.mp4", "b" * 32)
+        self.assertEqual(cache.get(1, "first/a.mp4"), "a" * 32)
+        cache.remember(1, "third/c.mp4", "c" * 32)
+        self.assertIsNone(cache.get(1, "second/b.mp4"))
+        self.assertEqual(cache.get(1, "third/c.mp4"), "c" * 32)
+        self.assertIsNone(cache.get(2, "third/c.mp4"))
+        cache.remember(1, "", "d" * 32)
+        cache.remember(1, "empty/f.mp4", "")
+        self.assertIsNone(cache.get(1, "empty/f.mp4"))
 
     def test_batch_start_releases_tokens_of_finished_batches(self) -> None:
         """새 배치 시작 줄을 남길 때 지난 배치의 토큰은 해제하고 이 배치의 토큰은 그대로 둠"""

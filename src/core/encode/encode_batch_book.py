@@ -5,11 +5,12 @@
 - 일시중지는 진행 중 항목에만 덧붙는 표시이며, 상태 코드는 바꾸지 않음
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
 from src.core.encode.encode_gate import surge_done_badge
 from src.core.encode.encode_state import EncodeState, assert_never
+from src.core.workspace_paths import is_within_roots
 
 STATUS_PENDING: str = "대기"
 STATUS_RUNNING: str = "진행 중"
@@ -210,9 +211,16 @@ class EncodeBatchBook:
         self._reasons[path] = reason
         self._paused_items.discard(path)
 
-    def clear_discarded(self) -> None:
-        """메모리에 남아 있는 결과 폐기(DISCARDED) 항목을 비움"""
-        discarded = [item_path for item_path, state in self._states.items() if state is EncodeState.DISCARDED]
+    def clear_discarded(self, roots: Sequence[str] | None = None) -> None:
+        """메모리에 남아 있는 결과 폐기(DISCARDED) 항목을 비움
+
+        - roots를 주면 그 작업 폴더 범위에 든 폐기 항목만 비우고 다른 폴더의 표시는 남김
+        """
+        discarded = [
+            item_path
+            for item_path, state in self._states.items()
+            if state is EncodeState.DISCARDED and (roots is None or is_within_roots(item_path, roots))
+        ]
         for item_path in discarded:
             del self._states[item_path]
             self._reasons.pop(item_path, None)

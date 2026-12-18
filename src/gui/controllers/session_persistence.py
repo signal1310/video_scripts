@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -114,9 +115,15 @@ class SessionPersistence:
         """저장 데이터 정리 뒤 직접 지정 맵을 DB에서 다시 읽어 상태에 반영
 
         - 지운 지정이 메모리에 남아 다음 저장 때 되살아나지 않도록 저장 기준도 함께 비움
+        - DB를 읽지 못하면 빈 기본값으로 바꾸지 않고 지금 메모리의 지정을 그대로 둠
         """
-        targets = load_manual_target_store({})
-        algorithms = load_scale_algorithm_store()
+        try:
+            targets = load_manual_target_store({}, strict=True)
+            algorithms = load_scale_algorithm_store(strict=True)
+        except (sqlite3.Error, OSError) as error:
+            _logger().warning("영상별 지정을 다시 읽지 못해 현재 지정을 유지합니다: %s", error)
+            attach()
+            return
         self.adopt_manual_target_maps(targets, algorithms)
         attach()
 

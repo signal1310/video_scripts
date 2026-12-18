@@ -333,6 +333,7 @@ class DataCleanupService:
                 count, moved_bytes, error = self._clear_storage_item(key, roots)
             except (sqlite3.Error, OSError, ValueError) as failure:
                 logger.warning("데이터 정리 항목을 지우지 못했습니다: %s (%s)", key, failure)
+                # - 실패 항목은 지운 건수에 넣지 않아 결과 화면이 0건 성공으로 보지 않게 함
                 errors[key] = str(failure)
                 continue
             cleared[key] = count
@@ -412,11 +413,11 @@ class DataCleanupService:
         if key == "encode_output_history":
             return self._clear_output_history(roots)
         if key == "probe_cache":
-            return self._analysis_store.clear_for_roots(roots)
+            return self._analysis_store.clear_for_roots(roots, strict=True)
         if key == "manual_targets":
-            return self._analysis_store.clear_manual_targets(roots)
+            return self._analysis_store.clear_manual_targets(roots, strict=True)
         if key == "scale_algorithms":
-            return self._analysis_store.clear_scale_algorithms(roots)
+            return self._analysis_store.clear_scale_algorithms(roots, strict=True)
         if key == "frame_cache":
             return self._frame_store.clear_for_roots(roots)
         if key == "crop_exclusions":

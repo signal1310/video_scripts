@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import QDialog, QMessageBox, QWidget
 
 from src.core.encode.encode_progress_values import bytes_to_mb
 from src.core.formatting import format_size_mb
+from src.core.workspace_paths import parse_root_dirs
 from src.gui.controllers.cleanup_storage import CleanupStorage
 from src.gui.controllers.cleanup_ui_resets import CleanupUiResets
 from src.gui.controllers.encode_coordinator import EncodeCoordinator
@@ -37,6 +38,7 @@ from src.gui.widgets.header_bar import HeaderBar
 from src.gui.window_layout import TableDisplayCoordinator
 from src.service.data_cleanup_service import (
     CLEANUP_ITEM_LABELS,
+    CLEANUP_SCOPE_ALL,
     CleanupItemKey,
     CleanupItemPreview,
     CleanupPlanResult,
@@ -285,8 +287,9 @@ class DataCleanupController:
         storage_keys, ui_keys = partition_cleanup_keys(selected_keys)
         result = CleanupPlanResult({}, {})
         if storage_keys:
-            result = self._storage.execute(storage_keys, scope, self._root_spec())
-            self._refresh_after_storage_cleanup(storage_keys)
+            root_spec = self._root_spec()
+            result = self._storage.execute(storage_keys, scope, root_spec)
+            self._refresh_after_storage_cleanup(tuple(result.cleared_counts), scope, root_spec)
         self.ui_resets.apply(ui_keys)
         if ui_keys:
             self._deps.session.persist()
@@ -299,10 +302,12 @@ class DataCleanupController:
         deps = self._deps
         return deps.session.load.current_root_dir(deps.header_bar.path_edit.text())
 
-    def _refresh_after_storage_cleanup(self, keys: Sequence[CleanupItemKey]) -> None:
-        """지운 항목에 영향받는 분석 뷰, 표, 배지, 메뉴 상태를 즉시 다시 읽음"""
+    def _refresh_after_storage_cleanup(
+        self, cleared_keys: Sequence[CleanupItemKey], scope: CleanupScope, root_spec: str
+    ) -> None:
+        """실제로 지운 항목에 영향받는 분석 뷰, 표, 배지, 메뉴 상태를 즉시 다시 읽음"""
         deps = self._deps
-        cleared = set(keys)
+        cleared = set(cleared_keys)
         if cleared & ANALYSIS_STORAGE_KEYS:
             classifier = deps.session.classifier
             if classifier is not None:
@@ -317,9 +322,10 @@ class DataCleanupController:
             deps.frame_analysis.reload_cached()
             deps.re_evaluate()
         if cleared & ENCODE_STORAGE_KEYS:
-            # - 폐기 표시는 폐기 기록을 지웠을 때만 메모리에서 비움(다른 항목만 지웠는데 표시가 사라지면 안 됨)
+            # - 폐기 표시는 이번 정리 범위에서 실제로 지운 폐기 기록만 비움
             if "discarded_history" in cleared:
-                deps.encode.book.clear_discarded()
+                roots = None if scope == CLEANUP_SCOPE_ALL else parse_root_dirs(root_spec)
+                deps.encode.book.clear_discarded(roots)
             deps.table_model.set_encode_book(deps.encode.book)
         # - 저장 데이터를 지우면 인코딩 대상과 시작 가능 상태가 달라지므로 지운 항목과 무관하게 다시 계산
         deps.menu.refresh_encode_state()

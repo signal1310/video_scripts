@@ -90,9 +90,9 @@ class AnalysisStore:
         """영상 분석 캐시 행 수 반환(root_dirs를 주면 그 작업 폴더 소속만). 파일명 키가 없는 위치 행도 셈"""
         return self._probe.count_for_roots(root_dirs)
 
-    def clear_for_roots(self, root_dirs: Sequence[str] | None = None) -> int:
-        """영상 분석 캐시 행과 위치 행을 지우고 지운 행 수 반환(root_dirs를 주면 그 작업 폴더 소속만)"""
-        return self._probe.clear_for_roots(root_dirs)
+    def clear_for_roots(self, root_dirs: Sequence[str] | None = None, *, strict: bool = False) -> int:
+        """영상 분석 캐시 행과 위치 행을 지우고 지운 행 수 반환(root_dirs를 주면 그 작업 폴더 소속만, strict면 오류를 올림)"""
+        return self._probe.clear_for_roots(root_dirs, strict=strict)
 
     def count_manual_targets(self, root_dirs: Sequence[str] | None = None) -> int:
         """영상별 출력 해상도 직접 지정 건수. root_dirs를 주면 그 작업 폴더 키의 지정만 셈"""
@@ -122,21 +122,33 @@ class AnalysisStore:
         """스캔이 확인한 내용 키로 크기 조절 방식 지정을 새 경로(다른 작업 폴더 포함)에 붙임"""
         return self._work.sync_scale_algorithm_designations(found, root_dir)
 
-    def clear_manual_targets(self, root_dirs: Sequence[str] | None = None, filenames: Sequence[str] | None = None) -> int:
+    def clear_manual_targets(
+        self,
+        root_dirs: Sequence[str] | None = None,
+        filenames: Sequence[str] | None = None,
+        *,
+        strict: bool = False,
+    ) -> int:
         """영상별 직접 지정을 지우고 지운 건수 반환
 
         - filenames를 주면 정리 범위 안에서 그 파일명 행만 지움(인코딩 완료 후 인코딩 지정 자동 해제)
+        - strict면 DB 오류를 0건으로 바꾸지 않고 올림
         """
-        return self._work.clear_manual_targets(root_dirs, filenames)
+        return self._work.clear_manual_targets(root_dirs, filenames, strict=strict)
 
     def clear_scale_algorithms(
-        self, root_dirs: Sequence[str] | None = None, filenames: Sequence[str] | None = None
+        self,
+        root_dirs: Sequence[str] | None = None,
+        filenames: Sequence[str] | None = None,
+        *,
+        strict: bool = False,
     ) -> int:
         """영상별 크기 조절 방식 지정을 지우고 지운 건수 반환
 
         - filenames를 주면 정리 범위 안에서 그 파일명 행만 지움
+        - strict면 DB 오류를 0건으로 바꾸지 않고 올림
         """
-        return self._work.clear_scale_algorithms(root_dirs, filenames)
+        return self._work.clear_scale_algorithms(root_dirs, filenames, strict=strict)
 
     def count_table_selections(self, root_dirs: Sequence[str] | None = None) -> int:
         """표 선택 기억(작업 폴더별 선택 파일명) 건수. root_dirs를 주면 그 작업 폴더 키만 셈"""
@@ -147,22 +159,24 @@ class AnalysisStore:
         return self._work.clear_table_selections(root_dirs)
 
     def read_manual_targets(
-        self, legacy: Mapping[str, Mapping[str, str]]
+        self, legacy: Mapping[str, Mapping[str, str]], *, strict: bool = False
     ) -> dict[str, dict[str, str]]:
         """작업 폴더별 출력 해상도 직접 지정 맵을 전용 테이블에서 읽음
 
         - 테이블을 처음 만드는 때만 설정 파일에 남은 옛 맵(legacy)을 옮김
         - DB를 쓸 수 없으면 legacy 사본을 반환해 현재 세션의 지정이 사라지지 않게 함
+        - strict면 DB 오류를 기본값으로 바꾸지 않고 올림
         """
-        return self._work.read_manual_targets(legacy)
+        return self._work.read_manual_targets(legacy, strict=strict)
 
-    def read_scale_algorithms(self) -> dict[str, dict[str, str]]:
+    def read_scale_algorithms(self, *, strict: bool = False) -> dict[str, dict[str, str]]:
         """작업 폴더별 크기 조절 방식 지정 맵을 전용 테이블에서 읽음
 
         - 종전 설정 파일에만 있던 맵이 없으므로 옛 맵 이전 없이 표만 만듬
         - DB를 쓸 수 없으면 빈 맵을 반환해 영상별 지정 없이 전역 설정을 따르게 함
+        - strict면 DB 오류를 기본값으로 바꾸지 않고 올림
         """
-        return self._work.read_scale_algorithms()
+        return self._work.read_scale_algorithms(strict=strict)
 
     def write_manual_targets(self, store: Mapping[str, Mapping[str, str]]) -> None:
         """작업 폴더별 직접 지정 맵 전체를 전용 테이블에 한 트랜잭션으로 교체 저장"""
@@ -214,12 +228,15 @@ def open_default_store() -> AnalysisStore:
 
 
 def load_manual_target_store(
-    legacy: Mapping[str, Mapping[str, str]],
+    legacy: Mapping[str, Mapping[str, str]], *, strict: bool = False
 ) -> dict[str, dict[str, str]]:
-    """기본 DB에서 출력 해상도 직접 지정 맵을 읽는 편의 함수, 옛 맵은 테이블 최초 생성 때만 사용"""
+    """기본 DB에서 출력 해상도 직접 지정 맵을 읽는 편의 함수, 옛 맵은 테이블 최초 생성 때만 사용
+
+    - strict면 DB 오류를 기본값으로 바꾸지 않고 올림
+    """
     store = open_default_store()
     try:
-        return store.read_manual_targets(legacy)
+        return store.read_manual_targets(legacy, strict=strict)
     finally:
         store.close()
 
@@ -233,11 +250,11 @@ def save_manual_target_store(store: Mapping[str, Mapping[str, str]]) -> None:
         db.close()
 
 
-def load_scale_algorithm_store() -> dict[str, dict[str, str]]:
-    """기본 DB에서 영상별 크기 조절 방식 지정 맵을 읽는 편의 함수"""
+def load_scale_algorithm_store(*, strict: bool = False) -> dict[str, dict[str, str]]:
+    """기본 DB에서 영상별 크기 조절 방식 지정 맵을 읽는 편의 함수(strict면 DB 오류를 올림)"""
     store = open_default_store()
     try:
-        return store.read_scale_algorithms()
+        return store.read_scale_algorithms(strict=strict)
     finally:
         store.close()
 

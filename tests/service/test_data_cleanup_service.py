@@ -14,6 +14,7 @@ from src.core.analysis.volume_identity import volume_location
 from src.core.encode.encode_fingerprint import EncodeFingerprint
 from src.core.encode.encode_state import EncodeState
 from src.core.models import ActiveFrame, VideoProps
+from src.service import analysis_connection as connection_mod
 from src.service import data_cleanup_service as cleanup_mod
 from src.service.analysis_probe_repository import LocationRecord, StoredEntry
 from src.service.analysis_store import AnalysisStore
@@ -588,6 +589,30 @@ class TestExecuteStorageCleanup(_CleanupCase):
         self.assertIn("probe_cache", result.errors)
         self.assertEqual(result.cleared_counts, {"frame_cache": 2})
         self.assertEqual(self.frame_store.count(), 0)
+
+    def test_locked_store_deletion_is_error_not_zero_cleared(self) -> None:
+        """잠긴 DB의 삭제 실패를 0건 성공이 아니라 오류로 보고하고 다른 항목도 계속하는지 검증"""
+        self.seed_records()
+        service = self.make_service()
+        locker = sqlite3.connect(self.db_path, isolation_level=None)
+        self.addCleanup(locker.close)
+        locker.execute("BEGIN IMMEDIATE")
+        try:
+            with (
+                patch.object(connection_mod, "SQLITE_BUSY_TIMEOUT_SEC", 0.01),
+                self.assertLogs(cleanup_mod.logger, level="WARNING"),
+            ):
+                result = service.execute_storage_cleanup(
+                    ["probe_cache", "manual_targets"], CLEANUP_SCOPE_ALL
+                )
+        finally:
+            locker.execute("ROLLBACK")
+        for key in ("probe_cache", "manual_targets"):
+            with self.subTest(key=key):
+                self.assertIn(key, result.errors)
+                self.assertNotIn(key, result.cleared_counts)
+        self.assertEqual(result.freed_bytes, 0)
+        self.assertEqual(self.analysis_store.count_manual_targets(), 2)
 
     def test_completed_history_clear_keeps_batches_with_other_items(self) -> None:
         """완료 항목만 지우고 폐기 항목이 남은 배치는 기록째로 지우지 않음"""

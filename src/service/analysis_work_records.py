@@ -617,15 +617,29 @@ class WorkRecordRepository:
         )
 
     def clear_manual_targets(
-        self, root_dirs: Sequence[str] | None = None, filenames: Sequence[str] | None = None
+        self,
+        root_dirs: Sequence[str] | None = None,
+        filenames: Sequence[str] | None = None,
+        *,
+        strict: bool = False,
     ) -> int:
-        """영상별 직접 지정을 지우고 지운 건수 반환(filenames를 주면 그 파일명 행만 지움)"""
+        """영상별 직접 지정을 지우고 지운 건수 반환(filenames를 주면 그 파일명 행만 지움, strict면 오류를 올림)"""
+        if strict:
+            return self._connection.run_strict(lambda conn: clear_manual_targets(conn, root_dirs, filenames))
         return self._connection.run(lambda conn: clear_manual_targets(conn, root_dirs, filenames), 0)
 
     def clear_scale_algorithms(
-        self, root_dirs: Sequence[str] | None = None, filenames: Sequence[str] | None = None
+        self,
+        root_dirs: Sequence[str] | None = None,
+        filenames: Sequence[str] | None = None,
+        *,
+        strict: bool = False,
     ) -> int:
-        """영상별 크기 조절 방식 지정을 지우고 지운 건수 반환(filenames를 주면 그 파일명 행만 지움)"""
+        """영상별 크기 조절 방식 지정을 지우고 지운 건수 반환(filenames를 주면 그 파일명 행만 지움, strict면 오류를 올림)"""
+        if strict:
+            return self._connection.run_strict(
+                lambda conn: clear_manual_targets(conn, root_dirs, filenames, table=SCALE_ALGORITHM_TABLE)
+            )
         return self._connection.run(
             lambda conn: clear_manual_targets(conn, root_dirs, filenames, table=SCALE_ALGORITHM_TABLE),
             0,
@@ -640,17 +654,26 @@ class WorkRecordRepository:
         return self._connection.run(lambda conn: clear_table_selections(conn, root_dirs), 0)
 
 
-    def read_manual_targets(self, legacy: Mapping[str, Mapping[str, str]]) -> dict[str, dict[str, str]]:
+    def read_manual_targets(
+        self, legacy: Mapping[str, Mapping[str, str]], *, strict: bool = False
+    ) -> dict[str, dict[str, str]]:
         """작업 폴더별 출력 해상도 직접 지정 맵을 전용 테이블에서 읽음
 
         - 테이블을 처음 만드는 때만 설정 파일에 남은 옛 맵(legacy)을 옮김
         - DB를 쓸 수 없으면 legacy 사본을 반환해 현재 세션의 지정이 사라지지 않게 함
+        - strict면 DB 오류를 기본값으로 바꾸지 않고 올림
         """
         fallback = copy_manual_targets(legacy)
+        if strict:
+            return self._connection.run_strict(lambda conn: read_manual_targets(conn, fallback))
         return self._connection.run(lambda conn: read_manual_targets(conn, fallback), fallback)
 
-    def read_scale_algorithms(self) -> dict[str, dict[str, str]]:
-        """작업 폴더별 크기 조절 방식 지정 맵을 전용 테이블에서 읽음(옛 맵 이전 없음)"""
+    def read_scale_algorithms(self, *, strict: bool = False) -> dict[str, dict[str, str]]:
+        """작업 폴더별 크기 조절 방식 지정 맵을 전용 테이블에서 읽음(옛 맵 이전 없음, strict면 오류를 올림)"""
+        if strict:
+            return self._connection.run_strict(
+                lambda conn: read_manual_targets(conn, {}, table=SCALE_ALGORITHM_TABLE)
+            )
         return self._connection.run(
             lambda conn: read_manual_targets(conn, {}, table=SCALE_ALGORITHM_TABLE), {}
         )

@@ -5,10 +5,11 @@
 """
 
 import os
+import sqlite3
 import tempfile
 import threading
 import unittest
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import cast
 from unittest import mock
 
@@ -17,6 +18,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from src.core.config import EncodeConfig, ExecutionConfig, ThresholdsConfig
+from src.core.encode.encode_batch_book import EncodeBatchBook
 from src.core.encode.encode_fingerprint import EncodeFingerprint
 from src.core.encode.encode_state import EncodeState
 from src.core.models import VideoProps
@@ -327,14 +329,18 @@ class _FrameAnalysis:
 
 
 class _EncodeBook:
-    """폐기 기록부 대역"""
+    """폐기 기록부 대역. 실제 메모리 기록부에 범위를 넘겨 동작도 확인"""
 
     def __init__(self) -> None:
         self.cleared: int = 0
+        self.roots: list[tuple[str, ...] | None] = []
+        self.book = EncodeBatchBook()
 
-    def clear_discarded(self) -> None:
-        """폐기 기록 비우기 횟수 기록"""
+    def clear_discarded(self, roots: Sequence[str] | None = None) -> None:
+        """폐기 기록 비우기 횟수와 범위 기록"""
         self.cleared += 1
+        self.roots.append(None if roots is None else tuple(roots))
+        self.book.clear_discarded(roots)
 
 
 class _Encode:
@@ -764,6 +770,15 @@ class ResultTextTest(unittest.TestCase):
         self.assertIn(FAILURE_HEADER_TEXT, text)
         self.assertIn("임시 .part 파일: 잠김", text)
 
+    def test_failed_item_is_not_shown_as_zero_success(self) -> None:
+        """삭제 실패만 있으면 0건 정리 성공이 아니라 실패 안내만 보이는지 검증"""
+        text = result_text(CleanupPlanResult({}, {"probe_cache": "database is locked"}, 0), 0, 0)
+        self.assertIn(FAILURE_HEADER_TEXT, text)
+        self.assertIn("영상 분석 캐시: database is locked", text)
+        self.assertNotIn("정리했습니다", text)
+        self.assertNotIn("기록 0건", text)
+        self.assertNotEqual(text, NOTHING_DONE_TEXT)
+
 
 class BusyGuardTest(unittest.TestCase):
     """실행 중 작업이 있으면 대화상자를 열지 않는지 검증"""
@@ -1045,6 +1060,55 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
         self.assertEqual(self.window._encode.book.cleared, 1)
         self.assertEqual(len(self.window.table_model.encode_books), 1)
         self.assertEqual(self.window.menu.refresh_calls, 1)
+
+    def test_scoped_discarded_cleanup_keeps_out_of_scope_memory_marks(self) -> None:
+        """현재 폴더 범위 정리는 그 범위의 폐기 표시만 비우고 다른 폴더 표시는 남기는지 검증"""
+        self.seed_records()
+        book = self.window._encode.book
+        discarded_a = os.path.join(self.root_a, "clip.mp4")
+        discarded_b = os.path.join(self.root_b, "clip.mp4")
+        book.book.start([discarded_a, discarded_b])
+        book.book.apply(discarded_a, EncodeState.DISCARDED, "결과가 원본보다 큼")
+        book.book.apply(discarded_b, EncodeState.DISCARDED, "결과가 원본보다 큼")
+        self.controller.execute_cleanup("current", ("discarded_history",))
+        self.assertEqual(book.roots[-1], (self.root_a,))
+        self.assertIsNone(book.book.state_of(discarded_a))
+        self.assertEqual(book.book.state_of(discarded_b), EncodeState.DISCARDED)
+        self.assertEqual(book.book.reason_of(discarded_b), "결과가 원본보다 큼")
+
+    def test_all_scope_discarded_cleanup_clears_all_memory_marks(self) -> None:
+        """전체 범위 정리는 모든 폴더의 폐기 표시를 비우는지 검증"""
+        self.seed_records()
+        book = self.window._encode.book
+        discarded_a = os.path.join(self.root_a, "clip.mp4")
+        discarded_b = os.path.join(self.root_b, "clip.mp4")
+        book.book.start([discarded_a, discarded_b])
+        book.book.apply(discarded_a, EncodeState.DISCARDED, "결과가 원본보다 큼")
+        book.book.apply(discarded_b, EncodeState.DISCARDED, "결과가 원본보다 큼")
+        self.controller.execute_cleanup("all", ("discarded_history",))
+        self.assertIsNone(book.roots[-1])
+        self.assertIsNone(book.book.state_of(discarded_a))
+        self.assertIsNone(book.book.state_of(discarded_b))
+
+    def test_failed_store_deletion_is_surfaced_without_zero_success(self) -> None:
+        """저장소 삭제 실패를 오류로 안내하고 0건 성공이나 분석 화면 초기화로 처리하지 않는지 검증"""
+        self.seed_records()
+        with (
+            mock.patch.object(
+                AnalysisStore,
+                "clear_for_roots",
+                side_effect=sqlite3.OperationalError("database is locked"),
+            ),
+            self.assertLogs("src.service.data_cleanup_service", level="WARNING"),
+        ):
+            text = self.controller.execute_cleanup("current", ("probe_cache",))
+        self.assertIn(FAILURE_HEADER_TEXT, text)
+        self.assertIn("영상 분석 캐시", text)
+        self.assertIn("database is locked", text)
+        self.assertNotIn("정리했습니다", text)
+        self.assertNotIn("기록 0건", text)
+        self.assertEqual(self.window.clear_analysis_view_calls, 0)
+        self.assertEqual(self.window.re_evaluate_calls, 0)
 
     def test_manual_targets_are_reloaded_from_db_after_storage_cleanup(self) -> None:
         """직접 지정을 지운 뒤 메모리와 저장 기준을 DB 값으로 다시 읽는지 검증"""

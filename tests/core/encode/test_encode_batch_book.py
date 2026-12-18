@@ -209,6 +209,20 @@ class EncodeBatchBookTests(unittest.TestCase):
         self.assertEqual(self.book.state_of(_C), EncodeState.DONE)
         self.assertEqual(self.book.total(), 2)
 
+    def test_clear_discarded_with_roots_keeps_other_roots_items(self) -> None:
+        """작업 폴더 범위를 주면 그 범위의 폐기 항목만 지우고 다른 폴더 표시는 남기는지 검증"""
+        path_a = "/src/root_a/a.mp4"
+        path_b = "/src/root_b/b.mp4"
+        self.book.start([path_a, path_b])
+        self.book.apply(path_a, EncodeState.DISCARDED, "결과가 원본보다 큼")
+        self.book.apply(path_b, EncodeState.DISCARDED, "결과가 원본보다 큼")
+        self.book.clear_discarded(["/src/root_a"])
+        self.assertIsNone(self.book.state_of(path_a))
+        self.assertIsNone(self.book.reason_of(path_a))
+        self.assertEqual(self.book.state_of(path_b), EncodeState.DISCARDED)
+        self.assertEqual(self.book.reason_of(path_b), "결과가 원본보다 큼")
+        self.assertEqual(self.book.total(), 1)
+
 
 class ItemPauseTests(unittest.TestCase):
     """영상 하나의 일시중지 표시, 대상 목록, 상태가 바뀔 때의 정리를 검증"""

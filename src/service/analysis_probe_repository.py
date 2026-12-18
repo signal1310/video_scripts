@@ -554,12 +554,16 @@ class ProbeRepository:
 
         return self._connection.run(_delete, 0)
 
-    def clear_for_roots(self, root_dirs: Sequence[str] | None = None) -> int:
+    def clear_for_roots(self, root_dirs: Sequence[str] | None = None, *, strict: bool = False) -> int:
         """영상 분석 캐시 행과 위치 행을 지우고 지운 행 수 반환(root_dirs를 주면 그 작업 폴더 소속만)
 
         - 같은 이름, 크기, 수정 시각의 키가 다른 작업 폴더에도 있으므로 저장 범위까지 함께 맞춰 지움
+        - strict면 DB 오류를 0건으로 바꾸지 않고 올림
         """
-        legacy, locations = self._connection.run(lambda conn: _probe_scope_rows(conn, root_dirs), ([], []))
+        if strict:
+            legacy, locations = self._connection.run_strict(lambda conn: _probe_scope_rows(conn, root_dirs))
+        else:
+            legacy, locations = self._connection.run(lambda conn: _probe_scope_rows(conn, root_dirs), ([], []))
         if not legacy and not locations:
             return 0
         keys = [(*key, scope) for key, _fingerprint, scope in legacy]
@@ -572,5 +576,7 @@ class ProbeRepository:
                 conn.execute(ORPHAN_CONTENT_ROWS_SQL)
             return _probe_cache_count(legacy, locations)
 
+        if strict:
+            return self._connection.run_strict(_delete)
         return self._connection.run(_delete, 0)
 

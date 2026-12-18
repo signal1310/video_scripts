@@ -3,6 +3,7 @@
 import contextlib
 import json
 import os
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -500,6 +501,28 @@ class ManualTargetAndSelectionResetTests(_StorageTestCase):
             coordinator.persist()
         self.assertEqual(writer.call_count, 1)
         self.assertEqual(load_manual_target_store({}), {"fresh": {"b.mp4": "720p"}})
+
+    def test_reload_manual_targets_keeps_memory_maps_when_read_fails(self) -> None:
+        """다시 읽기가 실패하면 빈 기본값으로 바꾸지 않고 메모리의 지정을 유지하는지 검증"""
+        root_key = normalize_root_key(self.root)
+        coordinator = self._coordinator()
+        coordinator.state.ui.manual_target_tiers = {root_key: {"a.mp4": "720p"}}
+        coordinator.state.ui.scale_algorithms = {root_key: {"a.mp4": "lanczos"}}
+        classifier = mock.Mock()
+        coordinator.load.classifier = cast("ClassifierSession", classifier)
+        with (
+            mock.patch.object(
+                persistence_module,
+                "load_manual_target_store",
+                side_effect=sqlite3.OperationalError("database is locked"),
+            ),
+            self.assertLogs("src.gui.controllers.session_controller", level="WARNING"),
+        ):
+            coordinator.reload_manual_targets()
+        self.assertEqual(coordinator.state.ui.manual_target_tiers, {root_key: {"a.mp4": "720p"}})
+        self.assertEqual(coordinator.state.ui.scale_algorithms, {root_key: {"a.mp4": "lanczos"}})
+        classifier.set_manual_target_store.assert_called_once_with({root_key: {"a.mp4": "720p"}})
+        classifier.set_scale_algorithm_store.assert_called_once_with({root_key: {"a.mp4": "lanczos"}})
 
     def test_clear_saved_selections_drops_cached_and_pending_selection_without_writing(self) -> None:
         """선택 기억을 비우면 세션이 기억한 값과 대기 중인 저장이 사라지고 DB는 그대로인지 검증"""

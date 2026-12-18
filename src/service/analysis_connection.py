@@ -19,6 +19,7 @@ from src.service.sqlite_connection import SQLITE_BUSY_TIMEOUT_SEC
 _T = TypeVar("_T")
 
 SQLITE_SIDE_FILE_SUFFIXES: tuple[str, ...] = ("", "-wal", "-shm", "-journal")
+DB_DISABLED_TEXT: str = "분석 캐시 DB를 사용할 수 없습니다"
 
 
 def _preserve_corrupt_db_files(db_path: str) -> str:
@@ -63,21 +64,47 @@ class AnalysisConnection:
         with self._lock:
             if self._disabled:
                 return default
-            conn: sqlite3.Connection | None = self._conn
             try:
-                if conn is None:
-                    conn = self._open_with_recovery()
-                    self._conn = conn
-                return action(conn)
+                return self._invoke(action)
             except (sqlite3.Error, OSError) as e:
                 self._log.warning("분석 캐시 DB 작업에 실패해 캐시 없이 계속합니다: %s", e)
-                self._discard_stale_connection(conn)
-                if conn is None:
-                    self._disabled = True
                 return default
-            except BaseException:
-                self._discard_stale_connection(conn)
+
+    def run_strict(self, action: Callable[[sqlite3.Connection], _T]) -> _T:
+        """잠금 아래 공유 연결로 작업하고, DB 오류를 기본값으로 바꾸지 않고 올림
+
+        - 저장소 삭제처럼 실패를 호출자에게 알려야 하는 작업이 씀
+        - 비활성화된 저장소나 열지 못한 연결은 OperationalError로 알림
+        """
+        with self._lock:
+            if self._disabled:
+                raise sqlite3.OperationalError(DB_DISABLED_TEXT)
+            try:
+                return self._invoke(action)
+            except (sqlite3.Error, OSError) as e:
+                self._log.warning("분석 캐시 DB 작업에 실패했습니다: %s", e)
                 raise
+
+    def _invoke(self, action: Callable[[sqlite3.Connection], _T]) -> _T:
+        """공유 연결을 준비해 작업하고, 실패한 연결은 버린 뒤 예외를 올림
+
+        - 연결 자체가 열리지 않은 경우만 이후 작업을 비활성화
+        - 실패한 작업이 트랜잭션을 남기면 그 연결을 등록에서 빼고 닫음
+        """
+        conn: sqlite3.Connection | None = self._conn
+        try:
+            if conn is None:
+                conn = self._open_with_recovery()
+                self._conn = conn
+            return action(conn)
+        except (sqlite3.Error, OSError):
+            self._discard_stale_connection(conn)
+            if conn is None:
+                self._disabled = True
+            raise
+        except BaseException:
+            self._discard_stale_connection(conn)
+            raise
 
     def run_isolated(self, action: Callable[[sqlite3.Connection], _T], default: _T) -> _T:
         """이번 호출 전용 연결로 작업하고 바로 닫음

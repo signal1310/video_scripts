@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import time
+import weakref
 
 from PyQt6.QtCore import QPointF, QRect, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import (
@@ -68,6 +69,14 @@ LABEL_RADIUS_PX: int = CORNER_RADIUS_MEDIUM_PX
 _TRANSPARENT = Qt.WidgetAttribute.WA_TransparentForMouseEvents
 
 
+def _widget_size(canvas_ref: weakref.ReferenceType[FrameCompareCanvas]) -> tuple[int, int]:
+    """약한 참조로 캔버스의 현재 논리 크기를 읽음. 캔버스가 사라졌으면 빈 크기"""
+    canvas = canvas_ref()
+    if canvas is None:
+        return 0, 0
+    return canvas.width(), canvas.height()
+
+
 class FrameCompareCanvas(QOpenGLWidget):
     """원본과 비교 대상 프레임을 3모드로 그리는 캔버스
 
@@ -109,9 +118,10 @@ class FrameCompareCanvas(QOpenGLWidget):
         self._original_crop: QRect | None = None
         self._mode: str = MODE_SPLIT
         # - 배율, 오프셋, 맞춤 여부, 분할 비율, 기준/제한 크기는 뷰포트가 소유
-        # - 위젯 크기는 뷰포트가 지금 값을 직접 읽어, 첫 크기 변경 알림 전에도 실제 크기로 맞춤
+        # - 위젯 크기는 약한 참조 제공자로 지금 값을 읽어, 첫 크기 변경 알림 전에도 실제 크기로 맞춤
+        canvas_ref: weakref.ReferenceType[FrameCompareCanvas] = weakref.ref(self)
         self._viewport: FrameCompareViewport = FrameCompareViewport(
-            lambda: (self.width(), self.height())
+            lambda: _widget_size(canvas_ref)
         )
         self._mouse_peek: bool = False
         self._pinned_original: bool = False
@@ -277,10 +287,6 @@ class FrameCompareCanvas(QOpenGLWidget):
     def scale(self) -> float:
         """현재 화면 표시 배율. 100%면 원본 화소 1개를 장치 화소 1개로 그림"""
         return self._viewport.display_scale(self.devicePixelRatioF())
-
-    def is_fit(self) -> bool:
-        """맞춤 상태인지: 이후 창 크기 변경에도 영상 전체에 맞춤"""
-        return self._viewport.is_fit()
 
     def _stage_fill_rect(self) -> QRectF:
         """배경을 채울 논리 사각형. 프레임버퍼의 마지막 장치 화소 열/행까지 덮음

@@ -70,10 +70,6 @@ class FrameCompareViewport:
         """지금 그리기에 쓰는 배율과 오프셋"""
         return self._transform
 
-    def is_fit(self) -> bool:
-        """맞춤 상태인지: 이후 창 크기 변경에도 다시 맞춤"""
-        return self._fit_mode
-
     def margin_mode(self) -> bool:
         """여백 표시 모드인지: 경계 점선과 crop이 함께 있을 때"""
         return self._frame.margin

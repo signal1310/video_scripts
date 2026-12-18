@@ -172,7 +172,6 @@ class CanvasTests(GuiTestCase):
         expected = min(canvas.width() / 200, canvas.height() / 100)
         self.assertAlmostEqual(canvas.scale(), expected)
         self.assertNotAlmostEqual(canvas.scale(), 1.0)
-        self.assertTrue(canvas.is_fit())
         target_x = canvas.width() * 0.25
         QApplication.sendEvent(
             canvas, _mouse(QEvent.Type.MouseButtonPress, canvas.width() / 2, 50, Qt.MouseButton.LeftButton)
@@ -182,6 +181,13 @@ class CanvasTests(GuiTestCase):
             canvas, _mouse(QEvent.Type.MouseButtonRelease, target_x, 50, Qt.MouseButton.NoButton)
         )
         self.assertAlmostEqual(canvas.split_ratio(), 0.25)
+        # - 첫 맞춤 상태가 유지되어 표시 뒤 창 크기를 바꾸면 새 크기로 다시 맞춤
+        canvas.show()
+        _APP.processEvents()
+        canvas.resize(800, 400)
+        _APP.processEvents()
+        self.assertAlmostEqual(canvas.scale(), min(800 / 200, 400 / 100))
+        self.assertNotAlmostEqual(canvas.scale(), expected)
 
     def test_modes_switch_corner_labels_and_center_badge(self) -> None:
         self.canvas.set_images(_image(), _image())

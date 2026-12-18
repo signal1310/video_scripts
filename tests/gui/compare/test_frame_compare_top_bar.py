@@ -67,6 +67,14 @@ class CompareTopBarTests(GuiTestCase):
         margins = layout_obj.contentsMargins()
         return margins.left(), margins.top(), margins.right(), margins.bottom()
 
+    def _assert_canvas_refits_on_resize(self) -> None:
+        """맞춤 상태가 유지되어 캔버스 크기를 바꾸면 새 크기로 다시 맞추는지 확인"""
+        canvas = self.stage.canvas
+        canvas.resize(400, 200)
+        QApplication.sendEvent(canvas, QEvent(QEvent.Type.Resize))
+        expected = min(canvas.width() / 80, canvas.height() / 40)
+        self.assertAlmostEqual(canvas.scale(), expected)
+
     def _move_canvas(self, pos: QPoint) -> None:
         """캔버스 좌표로 마우스 이동 사건을 보내 상단 바의 반응을 확인"""
         event = QMouseEvent(
@@ -368,8 +376,8 @@ class CompareTopBarTests(GuiTestCase):
             self.top.commit_zoom_input()
         apply_scale.assert_not_called()
         self.assertAlmostEqual(self.stage.canvas.scale(), before)
-        self.assertTrue(self.stage.canvas.is_fit())
         self.assertTrue(self.top.zoom_buttons["fit"].isChecked())
+        self._assert_canvas_refits_on_resize()
 
     def test_zoom_input_below_the_minimum_is_not_applied(self) -> None:
         """최소 배율보다 작아 입력 칸이 10%로 보일 때 확정해도 배율을 바꾸지 않는지 검증"""
@@ -385,8 +393,8 @@ class CompareTopBarTests(GuiTestCase):
             self.assertTrue(self.top.apply_zoom_input())
         apply_scale.assert_not_called()
         self.assertAlmostEqual(self.stage.canvas.scale(), before)
-        self.assertTrue(self.stage.canvas.is_fit())
         self.assertTrue(self.top.zoom_buttons["fit"].isChecked())
+        self._assert_canvas_refits_on_resize()
 
     def test_zoom_input_change_after_an_unedited_commit_is_applied(self) -> None:
         """같은 값으로 한 번 확정한 뒤 실제로 고친 값은 적용되는지 검증"""

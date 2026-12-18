@@ -34,6 +34,7 @@ from src.service.encode.encode_trace import (
     EV_END,
     identity_of,
     register_content_token,
+    register_identity,
     trace,
     trace_batch_end,
     trace_batch_start,
@@ -143,7 +144,11 @@ class BatchControl:
         """대기 항목을 풀에 넣어 실행. 현재 영상 후 중지 때문에 시작하지 못한 항목은 예약이 풀리면 같은 배치에서 다시 넣음"""
         pending = [row for row in self._history.list_items(batch_id) if row.state is EncodeState.PENDING]
         while pending and not self.abort.is_set() and not self.stop_requested():
-            futures = [(row, pool.submit(process_item, batch_id, row, job_from_json(row.plan_json))) for row in pending]
+            futures = []
+            for row in pending:
+                job = job_from_json(row.plan_json)
+                register_identity(job.source_path, job.filename, batch_id)
+                futures.append((row, pool.submit(process_item, batch_id, row, job)))
             pending = [row for row, future in futures if future.result()]
 
     def _trace_batch_end(self, batch_id: int, started: float) -> None:
@@ -173,6 +178,7 @@ class BatchControl:
             if row.state is not EncodeState.PENDING:
                 continue
             job = job_from_json(row.plan_json)
+            register_identity(job.source_path, job.filename, batch_id)
             current = self._current_fingerprint(job)
             if current is not None:
                 register_content_token(batch_id, job.source_path, job.filename, job.source_size, fingerprint=current)

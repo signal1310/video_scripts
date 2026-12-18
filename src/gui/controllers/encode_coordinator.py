@@ -55,6 +55,7 @@ from src.service.encode.encode_job import (
     resolve_workers,
 )
 from src.service.encode.encode_resume import prepare_resume
+from src.service.encode.encode_trace import register_identity
 
 logger = logging.getLogger(__name__)
 
@@ -416,6 +417,10 @@ class EncodeCoordinator:
         settings = EncodeSettings.from_json(batch.settings_json)
         prepare_resume(self._history, batch.batch_id, settings.args_revision)
         rows = self._history.list_items(batch.batch_id)
+        # - 작업 스레드가 내용 검사를 마치기 전에 들어온 개별 제어 줄도 항목 줄과 같은 이름을 쓰도록 미리 등록
+        for row in rows:
+            job = job_from_json(row.plan_json)
+            register_identity(job.source_path, job.filename, batch.batch_id)
         self._batch_id = batch.batch_id
         self._batch_settings = settings
         self._book.start(row.source_path for row in rows)

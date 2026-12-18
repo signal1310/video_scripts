@@ -3,6 +3,7 @@
 - FFmpeg 확인, 인코더 시험, 확인 창, 배치 시작은 모두 가짜로 바꿔 실제 FFmpeg와 사용자 data 폴더에 닿지 않음
 """
 
+import dataclasses
 import json
 import os
 import tempfile
@@ -26,6 +27,12 @@ from src.core.config import (
     RESULT_POLICY_REPLACE,
     RESULT_POLICY_SEPARATE,
     ClassifierConfig,
+)
+from src.core.diagnostics.encode_trace_log import (
+    TraceTokenRegistry,
+    install_encode_trace_log,
+    remove_encode_trace_log,
+    trace_token_of,
 )
 from src.core.encode.encode_batch_book import (
     CHIP_STATE_FINISHED,
@@ -71,10 +78,18 @@ from src.service.analysis_store import (
     load_scale_algorithm_store,
     save_manual_target_store,
 )
+from src.service.encode import encode_trace
+from src.service.encode.encode_batch_control import BatchControl
 from src.service.encode.encode_events import EVENT_LONG_PAUSE, EVENT_PROGRESS, EVENT_STATE, EncodeEvent
 from src.service.encode.encode_history import EncodeHistory, ItemRow, NewItem
 from src.service.encode.encode_job import EncodeJob, EncodeSettings, job_to_json, resolve_workers
 from src.service.encode.encode_reasons import PART_LEFT, RESUME_ARGS_CHANGED
+from src.service.encode.encode_trace import (
+    TraceIdentityRegistry,
+    identity_of,
+    register_content_token,
+    trace_batch_start,
+)
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import GuiTestCase, isolate_app_state, make_menu_callbacks
 from tests.gui.controllers._encode_test_helpers import sync_cache
@@ -1358,6 +1373,93 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.assertEqual(resume.call_args.args[0], batch_id)
         self.assertEqual(resume.call_args.args[1].encoder, EncodeSettings.from_config(self.config).encoder)
         self.assertIsNotNone(_find_progress_window())
+
+    def test_resume_registers_batch_identities_before_the_worker_starts_and_next_batch_releases_them(self) -> None:
+        """앱을 새로 시작해 신원 표가 비어 있어도 작업 스레드 전에 이어서 배치 항목의 신원을 배치 번호와 함께 등록해 개별 제어 줄이 항목과 같은 내용 토큰을 쓰는지 검증"""
+        folder = os.path.join(self.root, "sub")
+        os.makedirs(folder)
+        logicals = ["sub/one.mp4", "sub/two.mp4"]
+        sources = [os.path.join(folder, name) for name in ("one.mp4", "two.mp4")]
+        items: list[NewItem] = []
+        for index, (source, logical) in enumerate(zip(sources, logicals, strict=True)):
+            with open(source, "wb") as handle:
+                handle.write(f"resume-bytes-{index}".encode())
+            stat = os.stat(source)
+            job = dataclasses.replace(
+                _plan_job(source),
+                filename=logical,
+                source_size=stat.st_size,
+                source_mtime_ns=stat.st_mtime_ns,
+            )
+            items.append(NewItem(source, stat.st_size, stat.st_mtime_ns, job_to_json(job)))
+        settings = EncodeSettings.from_config(self.config)
+        batch_id = self.history.create_batch(self.root, settings.to_json(), items)
+        registry = TraceIdentityRegistry()
+        tokens = TraceTokenRegistry()
+        with (
+            mock.patch.object(encode_trace, "_IDENTITIES", registry),
+            mock.patch("src.core.diagnostics.encode_trace_log.TRACE_TOKENS", tokens),
+            mock.patch.object(prompt_module, "ask_resume", return_value=ResumeChoice.RESUME),
+            mock.patch.object(EncodeController, "resume") as resume,
+            tempfile.TemporaryDirectory() as trace_dir,
+        ):
+            self.coordinator.check_resume(self.root)
+            resume.assert_called_once()
+            for source, logical in zip(sources, logicals, strict=True):
+                self.assertEqual(identity_of(source), logical)
+                self.assertIn(source, registry)
+            session = install_encode_trace_log(trace_dir)
+            try:
+                expected: list[str] = []
+                for source, logical in zip(sources, logicals, strict=True):
+                    register_content_token(batch_id, source, logical, os.path.getsize(source))
+                    token = trace_token_of(batch_id, logical)
+                    assert token is not None
+                    expected.append(token)
+                control = BatchControl(
+                    history=self.history,
+                    settings=settings,
+                    store=None,
+                    cpu_count=1,
+                    clock=time.monotonic,
+                    emit=lambda _event: None,
+                    update=lambda _batch_id, _source, _fields: None,
+                    environment=lambda: "",
+                    forget_analysis_row=lambda _job: None,
+                )
+                control._batch_id = batch_id
+                control.pause_one(sources[0])
+                control.cancel_one(sources[1])
+                with open(session.path, encoding="utf-8") as handle:
+                    lines = handle.read().splitlines()
+                control_lines = [line for line in lines if "stage=control" in line]
+                self.assertEqual(len(control_lines), 2)
+                self.assertIn(f'v="{expected[0]}"', control_lines[0])
+                self.assertIn("action=pause_one", control_lines[0])
+                self.assertIn(f'v="{expected[1]}"', control_lines[1])
+                self.assertIn("action=cancel_one", control_lines[1])
+                trace_batch_start(
+                    batch_id + 1,
+                    encoder=settings.encoder,
+                    workers=1,
+                    speed_factor=settings.encode_speed_factor,
+                    precise_mode=settings.precise_quality_mode,
+                    vmaf_min=settings.roundtrip_vmaf_threshold,
+                    ssim_min=settings.roundtrip_ssim_threshold,
+                    delta_max=settings.protect_cq_delta_max,
+                    budget_sec=settings.precise_tune_time_budget_sec,
+                    early_margin=settings.early_stop_margin,
+                    result_policy=settings.result_policy,
+                    name_conflict=settings.name_conflict,
+                    priority=settings.process_priority,
+                    targets=0,
+                    resumed=False,
+                )
+            finally:
+                remove_encode_trace_log(session)
+            for source in sources:
+                self.assertNotIn(source, registry)
+                self.assertEqual(identity_of(source), os.path.basename(source))
 
     def test_batch_info_values_are_pinned_for_new_and_resumed_batches(self) -> None:
         """새 배치와 이어서 인코딩한 배치가 진행 창에 같은 기준으로 계산한 배치 정보를 넘기는지 검증"""

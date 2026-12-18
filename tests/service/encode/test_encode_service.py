@@ -3250,6 +3250,25 @@ class TestTraceLogging(_ServiceCase):
             self.assertIn(f"b={batch_id}", line)
             self.assertIn("end=ok", line)
 
+    def test_started_batch_identity_is_released_when_next_batch_starts(self) -> None:
+        """활성 배치에서 기록 복원으로 등록한 항목 신원이 다음 배치 시작 때 지워지는지 검증"""
+        from src.service.encode.encode_trace import TraceIdentityRegistry, identity_of
+
+        first_path = self._source("clip.mp4", folder="first")
+        next_path = self._source("clip.mp4", folder="next")
+        settings = self._settings()
+        registry = TraceIdentityRegistry()
+        with mock.patch("src.service.encode.encode_trace._IDENTITIES", registry):
+            first = create_batch(self.history, settings, self.root, [self._job(first_path)])
+            self._runner(settings).run(first)
+            self.assertIn(first_path, registry)
+            self.assertEqual(identity_of(first_path), "first/clip.mp4")
+            second = create_batch(self.history, settings, self.root, [self._job(next_path)])
+            self._runner(settings).run(second)
+            self.assertNotIn(first_path, registry)
+            self.assertEqual(identity_of(first_path), "clip.mp4")
+            self.assertIn(next_path, registry)
+
     def test_failing_history_read_still_finishes_control_and_closes_output(self) -> None:
         """이력 조회가 실패해도 일시중지 제어를 끝내고 결과 이력 연결을 닫는지 확인"""
         path = self._source()

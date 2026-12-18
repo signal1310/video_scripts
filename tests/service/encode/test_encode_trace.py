@@ -3,6 +3,7 @@
 import logging
 import os
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -14,9 +15,11 @@ from src.core.diagnostics.encode_trace_log import (
     remove_encode_trace_log,
     trace_token_of,
 )
+from src.core.encode.encode_gate import GatePurpose
 from src.core.encode.encode_progress import ProgressSample
 from src.service.encode import encode_trace
 from src.service.encode.encode_events import EVENT_PROGRESS, EncodeEvent
+from src.service.encode.encode_job import EncodeJob, job_from_json, job_to_json
 from src.service.encode.encode_trace import (
     END_ERROR,
     EV_START,
@@ -24,6 +27,7 @@ from src.service.encode.encode_trace import (
     TRACE_LOGGER_NAME,
     ItemTrace,
     ProgressTrace,
+    TraceIdentityRegistry,
     TraceThrottle,
     filename_of,
     format_trace,
@@ -34,6 +38,7 @@ from src.service.encode.encode_trace import (
     register_item_trace,
     trace,
     trace_batch_start,
+    trace_replace,
     trace_stage,
 )
 
@@ -312,6 +317,219 @@ class TestIdentity(unittest.TestCase):
         ) as fingerprint:
             register_content_token(42, "clip.mp4", "sub/clip.mp4", 10)
         fingerprint.assert_not_called()
+
+    def _start_batch(self, batch_id: int) -> None:
+        trace_batch_start(
+            batch_id, encoder="libx265", workers=2, speed_factor=1.5, precise_mode="off",
+            vmaf_min=95.0, ssim_min=0.99, delta_max=6.0, budget_sec=180.0,
+            early_margin=1.2, result_policy="separate", name_conflict="number",
+            priority="normal", targets=1, resumed=False,
+        )
+
+    def test_identity_registry_is_thread_safe_under_concurrent_use(self) -> None:
+        """여러 스레드가 동시에 등록하고 조회해도 등록한 논리 이름을 잃지 않는지 검증"""
+        registry = TraceIdentityRegistry()
+        errors: list[BaseException] = []
+        barrier = threading.Barrier(4)
+
+        def worker(index: int) -> None:
+            try:
+                barrier.wait(2.0)
+                for offset in range(80):
+                    source = rf"C:\media\thread{index}\clip_{offset}.mp4"
+                    logical = f"thread{index}/clip_{offset}.mp4"
+                    register_identity(source, logical)
+                    found = identity_of(source)
+                    if found != logical:
+                        raise AssertionError(f"{source}: {found}")
+            except BaseException as error:
+                errors.append(error)
+
+        with mock.patch.object(encode_trace, "_IDENTITIES", registry):
+            threads = [threading.Thread(target=worker, args=(index,)) for index in range(4)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(5.0)
+        self.assertEqual(errors, [])
+        self.assertEqual(len(registry), 4 * 80)
+
+    def test_identity_registry_is_bounded_and_releases_finished_batch_entries(self) -> None:
+        """상한을 넘으면 오래된 항목을 버리고 새 배치가 시작되면 지난 배치 항목을 지우는지 검증"""
+        bounded = TraceIdentityRegistry(max_entries=3)
+        with mock.patch.object(encode_trace, "_IDENTITIES", bounded):
+            for index in range(6):
+                register_identity(rf"C:\media\clip_{index}.mp4", f"dir/clip_{index}.mp4")
+            self.assertEqual(len(bounded), 3)
+            self.assertIn(r"C:\media\clip_5.mp4", bounded)
+            self.assertNotIn(r"C:\media\clip_0.mp4", bounded)
+            self.assertEqual(identity_of(r"C:\media\clip_5.mp4"), "dir/clip_5.mp4")
+            self.assertEqual(identity_of(r"C:\media\clip_0.mp4"), "clip_0.mp4")
+            bounded.clear()
+            self.assertEqual(len(bounded), 0)
+            bounded.register("clip.mp4", "dir/clip.mp4")
+            self.assertEqual(len(bounded), 1)
+            bounded.clear()
+            self.assertEqual(identity_of("clip.mp4"), "clip.mp4")
+            self.assertNotIn(123, bounded)
+        registry = TraceIdentityRegistry()
+        with (
+            mock.patch.object(encode_trace, "_IDENTITIES", registry),
+            mock.patch("src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()),
+        ):
+            pre_batch = r"C:\media\pre.mp4"
+            active = r"C:\media\active.mp4"
+            register_identity(pre_batch, "folder/pre.mp4")
+            self._start_batch(1)
+            self.assertEqual(identity_of(pre_batch), "folder/pre.mp4")
+            register_identity(active, "folder/active.mp4", 1)
+            self.assertEqual(identity_of(active), "folder/active.mp4")
+            self._start_batch(2)
+            self.assertEqual(identity_of(pre_batch), "pre.mp4")
+            self.assertEqual(identity_of(active), "active.mp4")
+            self.assertNotIn(active, registry)
+
+    def test_active_batch_identity_from_job_from_json_is_released_on_next_batch(self) -> None:
+        """활성 배치에서 기록 복원으로 등록한 신원은 다음 배치 시작 때 지워지고 복원 자체는 표를 바꾸지 않음"""
+        registry = TraceIdentityRegistry()
+        job = EncodeJob(
+            filename="sub/active.mp4",
+            root_dir=r"C:\media",
+            source_path=r"C:\media\sub\active.mp4",
+            source_size=10,
+            source_mtime_ns=1,
+            source_duration_sec=2.0,
+            source_ext="mp4",
+            fps=30.0,
+            quality=22.0,
+            purpose=GatePurpose.SAVING,
+            output_size=None,
+            scale_filter=None,
+            maxrate_kbps=None,
+        )
+        plan = job_to_json(job)
+        with mock.patch.object(encode_trace, "_IDENTITIES", registry):
+            self._start_batch(1)
+            restored = job_from_json(plan)
+            self.assertNotIn(restored.source_path, registry)
+            register_identity(restored.source_path, restored.filename, 1)
+            self.assertEqual(identity_of(restored.source_path), "sub/active.mp4")
+            self._start_batch(2)
+            self.assertNotIn(restored.source_path, registry)
+            self.assertEqual(identity_of(restored.source_path), "active.mp4")
+
+    def test_identity_registered_before_next_batch_survives_batch_start(self) -> None:
+        """배치 1 진행 중 다음 배치용으로 등록한 신원이 배치 2 시작 뒤에도 남고 같은 토큰을 쓰는지 검증"""
+        self._enable_trace_logs()
+        registry = TraceIdentityRegistry()
+        with (
+            mock.patch.object(encode_trace, "_IDENTITIES", registry),
+            mock.patch("src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()),
+            tempfile.TemporaryDirectory() as tmp,
+        ):
+            folder = os.path.join(tmp, "sub")
+            os.makedirs(folder)
+            source = os.path.join(folder, "queued.mp4")
+            with open(source, "wb") as handle:
+                handle.write(b"queued-bytes")
+            size = os.path.getsize(source)
+            logical = "sub/queued.mp4"
+            expected = f"f-{compute_fingerprint(source, size)[:12]}"
+            self._start_batch(1)
+            register_identity(source, logical)
+            self._start_batch(2)
+            self.assertEqual(identity_of(source), logical)
+            self.assertIn(source, registry)
+            register_content_token(2, source, identity_of(source), size)
+            self.assertEqual(trace_token_of(2, identity_of(source)), expected)
+            register_item_trace(2, source, logical, size)
+            self.assertEqual(trace_token_of(2, logical), expected)
+            session = install_encode_trace_log(tmp)
+            try:
+                trace(2, identity_of(source), "item", event="start", quality=22.0)
+            finally:
+                remove_encode_trace_log(session)
+            with open(session.path, encoding="utf-8") as handle:
+                text = handle.read()
+            self.assertIn(f'v="{expected}"', text)
+            self.assertNotIn(logical, text)
+            self.assertNotIn("queued.mp4", text)
+
+    def test_eviction_keeps_a_new_entry_when_the_current_batch_fills_the_registry(self) -> None:
+        """상한이 찬 현재 배치에서 지난 배치 교체 재시도 신원을 등록해도 새 항목과 토큰이 남는지 검증"""
+        self._enable_trace_logs()
+        registry = TraceIdentityRegistry(max_entries=2)
+        with (
+            mock.patch.object(encode_trace, "_IDENTITIES", registry),
+            mock.patch("src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()),
+            tempfile.TemporaryDirectory() as tmp,
+        ):
+            current = [os.path.join(tmp, f"current_{index}.mp4") for index in range(2)]
+            retried = os.path.join(tmp, "retried.mp4")
+            for path in current:
+                with open(path, "wb") as handle:
+                    handle.write(b"current-bytes")
+            with open(retried, "wb") as handle:
+                handle.write(b"retried-bytes")
+            size = os.path.getsize(retried)
+            logical = "dir/retried.mp4"
+            expected = f"f-{compute_fingerprint(retried, size)[:12]}"
+            self._start_batch(60)
+            self._start_batch(61)
+            for index, path in enumerate(current):
+                register_identity(path, f"dir/current_{index}.mp4", 61)
+            self.assertEqual(len(registry), 2)
+            register_item_trace(60, retried, logical, size)
+            self.assertEqual(len(registry), 2)
+            self.assertIn(retried, registry)
+            self.assertEqual(identity_of(retried), logical)
+            self.assertEqual(trace_token_of(60, logical), expected)
+            self.assertIn(current[1], registry)
+            self.assertNotIn(current[0], registry)
+            # - 새 항목이 아닌 지난 배치 항목이 있으면 현재 배치 항목보다 먼저 버림
+            registry.clear()
+            registry.begin_batch(61)
+            register_identity(current[0], "dir/current_0.mp4", 61)
+            register_identity(retried, "dir/retried.mp4", 59)
+            register_identity(current[1], "dir/current_1.mp4", 61)
+            self.assertIn(current[0], registry)
+            self.assertIn(current[1], registry)
+            self.assertNotIn(retried, registry)
+
+    def test_replace_pending_retry_after_cleanup_keeps_identity_and_token(self) -> None:
+        """새 배치 정리 뒤 지난 배치 교체 재시도가 같은 논리 이름과 내용 토큰을 쓰는지 검증"""
+        self._enable_trace_logs()
+        with (
+            mock.patch.object(encode_trace, "_IDENTITIES", TraceIdentityRegistry()),
+            mock.patch("src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()),
+            tempfile.TemporaryDirectory() as tmp,
+        ):
+            folder = os.path.join(tmp, "sub")
+            os.makedirs(folder)
+            source = os.path.join(folder, "clip.mp4")
+            with open(source, "wb") as handle:
+                handle.write(b"retry-bytes")
+            size = os.path.getsize(source)
+            logical = "sub/clip.mp4"
+            expected = f"f-{compute_fingerprint(source, size)[:12]}"
+            self._start_batch(60)
+            register_item_trace(60, source, logical, size)
+            self._start_batch(61)
+            self.assertEqual(identity_of(source), "clip.mp4")
+            self.assertIsNone(trace_token_of(60, logical))
+            register_item_trace(60, source, logical, size)
+            self.assertEqual(identity_of(source), logical)
+            self.assertEqual(trace_token_of(60, logical), expected)
+            session = install_encode_trace_log(tmp)
+            try:
+                trace_replace(60, source, action="retry", end="fail")
+            finally:
+                remove_encode_trace_log(session)
+            with open(session.path, encoding="utf-8") as handle:
+                text = handle.read()
+            self.assertIn(f'v="{expected}"', text)
+            self.assertNotIn(logical, text)
+            self.assertNotIn("clip.mp4", text)
 
     def test_batch_start_releases_tokens_of_finished_batches(self) -> None:
         """새 배치 시작 줄을 남길 때 지난 배치의 토큰은 해제하고 이 배치의 토큰은 그대로 둠"""

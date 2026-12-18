@@ -10,14 +10,19 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
+import importlib
 import logging
 import os
 import re
 import secrets
+import sys
+import tempfile
 import threading
 import time
+from collections.abc import Generator
 from dataclasses import dataclass, field
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
@@ -39,8 +44,9 @@ EMPTY_TOKEN: str = "-"
 BATCH_FILENAME: str = "-"
 SEC_KEY: str = "sec"
 MAX_TOKEN_LENGTH: int = 48
-# - 계시가 문자열로 넘긴 소요 시간("9.00")을 그대로 남기기 위한 순수 십진수 형식
-DECIMAL_RE = re.compile(r"^-?\d+(\.\d+)?$")
+# - 계시가 문자열로 넘긴 소요 시간("9.00")을 그대로 남기기 위한 ASCII 십진수 형식
+# - \d는 Unicode 십진 숫자도 받으므로 숫자 범위를 [0-9]로 묶음
+DECIMAL_RE = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
 # - 수치를 문자열로 받아도 되는 키: sec, pre_sec과 아래 NUMERIC_FIELD_PREFIXES의 키
 NUMERIC_STRING_KEYS: frozenset[str] = frozenset({SEC_KEY, "pre_sec"})
 
@@ -137,11 +143,11 @@ ALLOWED_FIELD_KEYS: tuple[str, ...] = (
 # - 단계 누적 시간(sec_<이름>), 상태별 개수(n_<상태>)처럼 이름이 붙는 수치 필드의 접두사
 NUMERIC_FIELD_PREFIXES: tuple[str, ...] = ("sec_", "n_")
 # - 영상별 속도와 남은 초(v1_rate, v2_remain). 이름 자체(v1)는 아래 ITEM_INDEX_RE
-NUMERIC_ITEM_RE = re.compile(r"^v\d+_(?:rate|remain)$")
+NUMERIC_ITEM_RE = re.compile(r"^v[0-9]+_(?:rate|remain)$")
 # - 남은 시간 줄의 영상 순번(v1, v2). 값은 파일 이름이므로 토큰으로 바꿔 남김
-ITEM_INDEX_RE = re.compile(r"^v\d+$")
-# - 짧은 ASCII 토큰만 허용해 공백, 경로 구분자, 따옴표가 든 자유 문구를 버림(밑줄은 고정 어휘에 쓰이므로 허용)
-PLAIN_TOKEN_RE = re.compile(r"^[A-Za-z0-9_.:+x-]+$")
+ITEM_INDEX_RE = re.compile(r"^v[0-9]+$")
+# - 짧은 ASCII 토큰만 허용해 공백, 경로 구분자, 따옴표, 파일 확장자 점, 드라이브 콜론이 든 문구를 버림
+PLAIN_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 # - 문자열 값을 받아도 되는 필드. 호출부가 코드 상수나 고정 어휘만 넣는 필드이며,
 #   이름, 경로, 사유를 담을 수 있는 키는 여기에 넣지 않음
 ENUM_FIELD_KEYS: frozenset[str] = frozenset(
@@ -406,19 +412,151 @@ class EncodeTraceFormatter(logging.Formatter):
             return ""
 
 
-def _create_handler(path: str, tokens: TraceTokenRegistry | None = None) -> RotatingFileHandler | None:
+_IS_WINDOWS: bool = sys.platform == "win32"
+# - 같은 프로세스 안의 핸들러 인스턴스끼리 파일 잠금 앞에서 한 번에 하나만 들어가게 함
+_TRACE_WRITE_LOCK: threading.Lock = threading.Lock()
+_WAIT_OBJECT_0: int = 0
+_WAIT_ABANDONED: int = 0x80
+_INFINITE: int = 0xFFFFFFFF
+_LOCK_NAME_PREFIX: str = "Local\\video_scripts_encode_trace_"
+
+
+def _trace_lock_digest(path: str) -> str:
+    """추적 로그 경로를 정규화한 절대 경로의 해시 앞부분"""
+    normalized = os.path.normcase(os.path.abspath(path))
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:32]
+
+
+def _acquire_windows_mutex(name: str) -> int:
+    """다른 앱 인스턴스와 공유하는 이름 있는 뮤텍스 잠금 획득"""
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    try:
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        kernel32.CreateMutexW.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p)
+        kernel32.WaitForSingleObject.restype = ctypes.c_uint32
+        kernel32.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+        kernel32.ReleaseMutex.restype = ctypes.c_int
+        kernel32.ReleaseMutex.argtypes = (ctypes.c_void_p,)
+        kernel32.CloseHandle.restype = ctypes.c_int
+        kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
+    except (AttributeError, TypeError) as error:
+        raise OSError("Win32 잠금 함수를 준비하지 못했습니다") from error
+    handle = kernel32.CreateMutexW(None, 0, name)
+    if not handle:
+        raise OSError(ctypes.get_last_error(), "추적 로그 잠금을 만들지 못했습니다")
+    result = kernel32.WaitForSingleObject(handle, _INFINITE)
+    if result not in (_WAIT_OBJECT_0, _WAIT_ABANDONED):
+        code = ctypes.get_last_error()
+        kernel32.CloseHandle(handle)
+        raise OSError(code, "추적 로그 잠금을 기다리지 못했습니다")
+    return int(handle)
+
+
+def _release_windows_mutex(handle: int) -> None:
+    """이름 있는 뮤텍스 잠금 해제와 핸들 정리"""
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.ReleaseMutex.argtypes = (ctypes.c_void_p,)
+    kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
+    try:
+        kernel32.ReleaseMutex(handle)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+@contextlib.contextmanager
+def _trace_log_lock(path: str) -> Generator[None, None, None]:
+    """같은 추적 로그에 쓰는 스레드와 앱 인스턴스를 한 레코드씩 직렬화하는 잠금
+
+    - Windows는 경로 해시로 이름 붙인 뮤텍스, 그 밖은 임시 폴더 잠금 파일의 배타 잠금
+    """
+    digest = _trace_lock_digest(path)
+    with _TRACE_WRITE_LOCK:
+        if _IS_WINDOWS:
+            handle = _acquire_windows_mutex(f"{_LOCK_NAME_PREFIX}{digest}")
+            try:
+                yield
+            finally:
+                _release_windows_mutex(handle)
+            return
+        lock_path = os.path.join(
+            tempfile.gettempdir(), f"video_scripts_encode_trace_{digest}.lock"
+        )
+        descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl_module = importlib.import_module("fcntl")
+            fcntl_module.flock(descriptor, fcntl_module.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl_module.flock(descriptor, fcntl_module.LOCK_UN)
+        finally:
+            os.close(descriptor)
+
+
+class EncodeTraceFileHandler(RotatingFileHandler):
+    """여러 앱 인스턴스가 같은 추적 로그에 줄을 섞지 않게 직렬화하는 순환 파일 핸들러
+
+    - 잠금 안에서 한 레코드를 순환 확인부터 기록, 닫기까지 마쳐 부분 줄이 섞이지 않게 함
+    - 쓰기나 열기가 실패하면 다음 기록부터 시도하지 않고 조용히 버려 stderr를 더럽히지 않음
+    """
+
+    def __init__(self, filename: str, *, maxBytes: int, backupCount: int) -> None:
+        super().__init__(
+            filename,
+            maxBytes=maxBytes,
+            backupCount=backupCount,
+            encoding="utf-8",
+            delay=True,
+        )
+        self._write_failed: bool = False
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """잠금 안에서 한 줄을 포맷하고 순환을 확인한 뒤 완전히 쓴다. 어떤 실패든 기록을 멈춤"""
+        if self._write_failed:
+            return
+        try:
+            message = self.format(record)
+            with _trace_log_lock(self.baseFilename):
+                stream = self.stream
+                if stream is None:
+                    stream = self._open()
+                    self.stream = stream
+                if self.shouldRollover(record):
+                    self.doRollover()
+                    # - delay=True라 순환 뒤 스트림이 닫힌 채이므로 새 파일을 다시 엶
+                    stream = self._open()
+                    self.stream = stream
+                stream.write(message + self.terminator)
+                stream.flush()
+                self._close_stream_quietly()
+        except Exception:
+            self._write_failed = True
+            self._close_stream_quietly()
+
+    def _close_stream_quietly(self) -> None:
+        """열린 스트림을 닫고 참조를 비움. 닫기 실패는 무시"""
+        stream = self.stream
+        self.stream = None
+        if stream is not None:
+            with contextlib.suppress(Exception):
+                stream.close()
+
+
+def _create_handler(path: str, tokens: TraceTokenRegistry | None = None) -> EncodeTraceFileHandler | None:
     """추적 보존 순환 파일 핸들러 생성. 만들지 못하면 None
 
     - delay=True로 첫 기록 전에는 파일을 만들지 않아 설정만 켠 상태에서 빈 로그가 생기지 않게 함
     """
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        handler = RotatingFileHandler(
+        handler = EncodeTraceFileHandler(
             path,
             maxBytes=ENCODE_TRACE_MAX_BYTES,
             backupCount=ENCODE_TRACE_BACKUP_COUNT,
-            encoding="utf-8",
-            delay=True,
         )
     except OSError:
         logger.warning("인코딩 추적 보존 파일을 준비하지 못했습니다", exc_info=True)

@@ -2,21 +2,32 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import logging
 import os
+import subprocess
+import sys
 import tempfile
+import threading
 import unittest
 from datetime import datetime
+from typing import TextIO
+from unittest import mock
 
 from src.core.diagnostics.encode_trace_log import (
     ENCODE_TRACE_BACKUP_COUNT,
     ENCODE_TRACE_HANDLER_NAME,
     ENCODE_TRACE_LOGGER_NAME,
     ENCODE_TRACE_MAX_BYTES,
+    ENUM_FIELD_KEYS,
+    EncodeTraceFileHandler,
     EncodeTraceFilter,
     EncodeTraceFormatter,
     TraceParts,
     TraceTokenRegistry,
+    _create_handler,
+    _trace_log_lock,
     fallback_token,
     format_trace_parts,
     install_encode_trace_log,
@@ -71,6 +82,15 @@ def _parts(*fields: tuple[str, object]) -> TraceParts:
 def _emit(parts: TraceParts) -> None:
     """TraceParts를 실은 DEBUG 레코드를 추적 로거로 보냄"""
     LOGGER.debug("raw %s", parts.filename, extra={"encode_trace": parts})
+
+
+def _record(parts: TraceParts) -> logging.LogRecord:
+    """핸들러에 직접 넘길 TraceParts 실린 DEBUG 레코드 생성"""
+    record = logging.LogRecord(ENCODE_TRACE_LOGGER_NAME, logging.DEBUG, __file__, 1, "raw", (), None)
+    record.encode_trace = parts
+    record.relativeCreated = 500.0
+    record.created = _AT
+    return record
 
 
 def _read(path: str) -> str:
@@ -271,9 +291,56 @@ class FormatTests(unittest.TestCase):
         for key in keys:
             kept = format_trace_parts(_parts((key, "saving")), _TOKENS)
             self.assertIn(f"{key}=saving", kept)
-            for bad in ("C:\\media\\clip.mp4", "media/clip.mp4", "clip file.mp4", "x" * 49):
+            for bad in (
+                "C:\\media\\clip.mp4",
+                "media/clip.mp4",
+                "clip file.mp4",
+                "clip.mp4",
+                "sample_video_01.mp4",
+                "C:clip.mp4",
+                "x" * 49,
+            ):
                 dropped = format_trace_parts(_parts((key, bad)), _TOKENS)
                 self.assertNotIn(f"{key}=", dropped)
+
+    def test_every_fixed_vocabulary_field_drops_filename_like_values(self) -> None:
+        """모든 고정 어휘 필드가 확장자 붙은 파일 이름과 경로를 버리고 일반 어휘만 남기는지 검증"""
+        bad_values = (
+            "sample_video_01.mp4",
+            "clip.mkv",
+            "C:clip.mp4",
+            "C:\\media\\clip.mp4",
+            "media/clip.mp4",
+            "clip file.mp4",
+        )
+        for key in sorted(ENUM_FIELD_KEYS):
+            kept = format_trace_parts(_parts((key, "saving")), _TOKENS)
+            self.assertIn(f"{key}=saving", kept)
+            for bad in bad_values:
+                dropped = format_trace_parts(_parts((key, bad)), _TOKENS)
+                self.assertNotIn(f"{key}=", dropped, msg=f"{key}={bad}")
+
+    def test_numeric_string_fields_reject_unicode_digits(self) -> None:
+        """수치 문자열 필드와 동적 수치 키가 아랍 인도 숫자와 전각 숫자를 버리는지 검증"""
+        for key in ("sec", "pre_sec", "sec_tune", "n_done"):
+            for bad in ("١٢.٥", "１２.５", "١٢", "１２"):
+                line = format_trace_parts(_parts((key, bad)), _TOKENS)
+                self.assertNotIn(f"{key}=", line, msg=f"{key}={bad}")
+
+    def test_unicode_digit_item_keys_are_not_treated_as_numeric_fields(self) -> None:
+        """v١, v１처럼 Unicode 숫자가 든 키는 영상 순번이나 수치 필드로 인정하지 않는지 검증"""
+        line = format_trace_parts(
+            _parts(
+                ("v١", REAL_NAME),
+                ("v١_rate", 1.0),
+                ("v１", REAL_NAME),
+                ("v１_remain", 30.0),
+            ),
+            _TOKENS,
+        )
+        for key in ("v١", "v١_rate", "v１", "v１_remain"):
+            self.assertNotIn(f"{key}=", line)
+        self.assertNotIn(REAL_NAME, line)
 
     def test_batch_scope_filename_renders_a_literal_dash(self) -> None:
         """배치 단위 줄의 파일 이름 자리("-")는 토큰으로 바꾸지 않고 그대로 남기는지 검증"""
@@ -517,6 +584,225 @@ class InstallTests(unittest.TestCase):
             self.assertNotIn(unregistered, text)
             self.assertNotIn("unregistered_clip", text)
             self.assertIn(f'v="{fallback_token(unregistered)}"', text)
+
+
+class TraceFileHandlerTests(unittest.TestCase):
+    """추적 파일 핸들러의 다중 인스턴스 직렬화, 순환 상한, 쓰기 실패 조용한 비활성화 검증"""
+
+    def test_two_handler_instances_do_not_interleave_partial_lines(self) -> None:
+        """한 핸들러가 줄을 반씩 쓰는 동안 다른 핸들러가 끼어들지 못하는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = trace_path(tmp)
+            first = _create_handler(path, _TOKENS)
+            second = _create_handler(path, _TOKENS)
+            assert first is not None
+            assert second is not None
+            self.addCleanup(first.close)
+            self.addCleanup(second.close)
+            first_record = _record(_parts(("sec", 1.0), ("encoder", "libx265")))
+            second_record = _record(_parts(("sec", 2.0), ("encoder", "libx264")))
+            expected_first = EncodeTraceFormatter(_TOKENS).format(first_record)
+            expected_second = EncodeTraceFormatter(_TOKENS).format(second_record)
+            entered = threading.Event()
+            release = threading.Event()
+
+            class _SplittingStream:
+                def __init__(self, inner: TextIO) -> None:
+                    self._inner = inner
+
+                def write(self, text: str) -> int:
+                    middle = max(1, len(text) // 2)
+                    self._inner.write(text[:middle])
+                    self._inner.flush()
+                    entered.set()
+                    release.wait(2.0)
+                    self._inner.write(text[middle:])
+                    return len(text)
+
+                def __getattr__(self, name: str) -> object:
+                    return getattr(self._inner, name)
+
+            first_open = first._open
+            second_opened = threading.Event()
+            second_open = second._open
+
+            def open_second() -> TextIO:
+                second_opened.set()
+                return second_open()
+
+            errors: list[BaseException] = []
+
+            def emit_first() -> None:
+                try:
+                    first.handle(first_record)
+                except BaseException as error:
+                    errors.append(error)
+
+            def emit_second() -> None:
+                try:
+                    second.handle(second_record)
+                except BaseException as error:
+                    errors.append(error)
+
+            with (
+                mock.patch.object(first, "_open", side_effect=lambda: _SplittingStream(first_open())),
+                mock.patch.object(second, "_open", side_effect=open_second),
+            ):
+                thread_a = threading.Thread(target=emit_first)
+                thread_b = threading.Thread(target=emit_second)
+                thread_a.start()
+                self.assertTrue(entered.wait(2.0))
+                thread_b.start()
+                self.assertFalse(second_opened.wait(0.2))
+                release.set()
+                thread_a.join(2.0)
+                thread_b.join(2.0)
+            self.assertEqual(errors, [])
+            with open(path, encoding="utf-8") as handle:
+                lines = handle.read().splitlines()
+            self.assertEqual(lines, [expected_first, expected_second])
+
+    def test_rotation_keeps_backup_cap_and_complete_lines(self) -> None:
+        """작은 상한의 순환 핸들러도 백업 수를 지키고 완전한 줄만 남기는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = trace_path(tmp)
+            handler = EncodeTraceFileHandler(path, maxBytes=220, backupCount=2)
+            self.addCleanup(handler.close)
+            handler.setFormatter(EncodeTraceFormatter(_TOKENS))
+            handler.addFilter(EncodeTraceFilter())
+            for index in range(8):
+                handler.handle(_record(_parts(("sec", float(index)), ("encoder", "libx265"))))
+            names = sorted(os.listdir(tmp))
+            self.assertIn("encode_trace.log", names)
+            self.assertIn("encode_trace.log.1", names)
+            self.assertNotIn("encode_trace.log.3", names)
+            self.assertLessEqual(len(names), 3)
+            for name in names:
+                with open(os.path.join(tmp, name), encoding="utf-8") as handle:
+                    for line in handle.read().splitlines():
+                        self.assertTrue(line.startswith("[인코딩 추적] "))
+                        self.assertEqual(line.count("encoder="), 1)
+
+    def test_unwritable_open_disables_handler_without_stderr_traceback(self) -> None:
+        """열기가 OSError로 실패하면 한 번만 시도하고 조용히 멈춰 stderr 트레이스백이 없는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            handler = _create_handler(trace_path(tmp), _TOKENS)
+            assert handler is not None
+            self.addCleanup(handler.close)
+            attempts: list[int] = []
+
+            def fail_open() -> TextIO:
+                attempts.append(1)
+                raise OSError("disk full")
+
+            stderr = io.StringIO()
+            with mock.patch.object(handler, "_open", side_effect=fail_open), contextlib.redirect_stderr(stderr):
+                for _ in range(4):
+                    handler.handle(_record(_parts(("sec", 1.0))))
+            self.assertEqual(len(attempts), 1)
+            self.assertTrue(handler._write_failed)
+            self.assertEqual(stderr.getvalue(), "")
+
+    def test_path_becoming_unwritable_after_setup_sends_nothing_to_stderr(self) -> None:
+        """설치 뒤 로그 경로가 쓰기 불가 폴더로 바뀌어도 기록마다 stderr 트레이스백을 내지 않는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            session = install_encode_trace_log(tmp)
+            self.assertIsNotNone(session.handler)
+            try:
+                os.mkdir(session.path)
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr):
+                    for _ in range(3):
+                        _emit(_parts(("sec", 1.0)))
+                self.assertEqual(stderr.getvalue(), "")
+                assert isinstance(session.handler, EncodeTraceFileHandler)
+                self.assertTrue(session.handler._write_failed)
+            finally:
+                remove_encode_trace_log(session)
+
+    def _assert_write_error_disables_handler(self, error: Exception) -> None:
+        """지정한 예외를 내는 스트림에 기록해 조용히 비활성화되고 스트림을 닫는지 확인"""
+        with tempfile.TemporaryDirectory() as tmp:
+            handler = _create_handler(trace_path(tmp), _TOKENS)
+            assert handler is not None
+            self.addCleanup(handler.close)
+            attempts: list[int] = []
+            closed: list[bool] = []
+
+            class _FailingStream:
+                def write(self, _text: str) -> int:
+                    attempts.append(1)
+                    raise error
+
+                def flush(self) -> None:
+                    pass
+
+                def seek(self, _offset: int, _whence: int = 0) -> int:
+                    return 0
+
+                def tell(self) -> int:
+                    return 0
+
+                def close(self) -> None:
+                    closed.append(True)
+
+            stream = _FailingStream()
+            stderr = io.StringIO()
+            with (
+                mock.patch.object(handler, "_open", side_effect=lambda: stream),
+                contextlib.redirect_stderr(stderr),
+            ):
+                for _ in range(3):
+                    handler.handle(_record(_parts(("sec", 1.0))))
+            self.assertEqual(len(attempts), 1)
+            self.assertTrue(handler._write_failed)
+            self.assertIsNone(handler.stream)
+            self.assertEqual(closed, [True])
+            self.assertEqual(stderr.getvalue(), "")
+
+    def test_write_value_error_and_unicode_error_disable_handler_quietly(self) -> None:
+        """스트림 쓰기가 ValueError나 UnicodeEncodeError를 내도 전파하지 않고 스트림을 닫으며 재시도하지 않는지 검증"""
+        for error in (ValueError("bad write"), UnicodeEncodeError("ascii", "가", 0, 1, "bad")):
+            with self.subTest(error=type(error).__name__):
+                self._assert_write_error_disables_handler(error)
+
+    def test_cross_process_lock_blocks_until_release(self) -> None:
+        """다른 프로세스가 같은 추적 로그 잠금을 잡을 때 해제 전에는 얻지 못하고 해제 뒤에 얻는지 검증"""
+        root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+        script = (
+            "import sys\n"
+            "from src.core.diagnostics.encode_trace_log import _trace_log_lock\n"
+            "path = sys.argv[1]\n"
+            "print('ready', flush=True)\n"
+            "with _trace_log_lock(path):\n"
+            "    print('acquired', flush=True)\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            lock_path = trace_path(tmp)
+            with _trace_log_lock(lock_path):
+                child = subprocess.Popen(
+                    [sys.executable, "-c", script, lock_path],
+                    cwd=root,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                )
+
+                def stop_child() -> None:
+                    if child.poll() is None:
+                        child.kill()
+                        child.wait(timeout=5.0)
+
+                self.addCleanup(stop_child)
+                assert child.stdout is not None
+                self.assertEqual(child.stdout.readline().strip(), "ready")
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    child.wait(timeout=0.5)
+            remaining, stderr = child.communicate(timeout=10.0)
+            self.assertEqual((remaining or "").strip(), "acquired", msg=stderr or "")
+            self.assertEqual(child.returncode, 0)
 
 
 class _CollectingHandler(logging.Handler):

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections.abc import Iterable, Sequence
 from pathlib import Path
@@ -26,8 +27,10 @@ from src.core.diagnostics.encode_trace_log import (
     EMPTY_TOKEN,
     ENUM_FIELD_KEYS,
     ITEM_INDEX_RE,
+    MAX_TOKEN_LENGTH,
     NUMERIC_FIELD_PREFIXES,
     NUMERIC_ITEM_RE,
+    PLAIN_TOKEN_RE,
     TRACE_PREFIX,
 )
 from src.core.encode.encode_progress_estimate import estimate_ready
@@ -35,6 +38,9 @@ from src.core.encode.encode_progress_estimate import estimate_ready
 PACKET_VERSION: int = 1
 # - 이미 사건 머리로 옮긴 필드와 영상 신원 필드(v, vN, vN_rate, vN_remain)는 값으로 옮기지 않음
 _RESERVED_KEYS: frozenset[str] = frozenset({"t", "v", "stage", "ev"})
+# - Unicode 십진 숫자와 밑줄을 받는 float()/int() 대신 추적 토큰이 쓰는 ASCII 숫자, 부호, 지수만 받음
+_NUMERIC_TOKEN_RE = re.compile(r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$")
+_POSITIVE_INT_RE = re.compile(r"^[0-9]+$")
 
 
 def parse_trace_line(line: str) -> dict[str, str] | None:
@@ -54,8 +60,10 @@ def parse_trace_line(line: str) -> dict[str, str] | None:
 
 
 def _parse_float(text: str | None) -> float | None:
-    """숫자 토큰을 실수로 바꿈. 빈 값 표식이나 숫자가 아니면 None"""
+    """ASCII 숫자 토큰을 실수로 바꿈. 빈 값 표식이나 숫자가 아니면 None"""
     if text is None or text == EMPTY_TOKEN:
+        return None
+    if _NUMERIC_TOKEN_RE.fullmatch(text) is None:
         return None
     try:
         return float(text)
@@ -64,11 +72,13 @@ def _parse_float(text: str | None) -> float | None:
 
 
 def _parse_size(text: str | None) -> list[int] | None:
-    """`WxH` 화소 크기를 [너비, 높이]로 바꿈. 빈 값이나 형식이 다르면 None"""
+    """`WxH` 화소 크기를 [너비, 높이]로 바꿈. 빈 값이나 ASCII 숫자 형식이 아니면 None"""
     if text is None or text == EMPTY_TOKEN:
         return None
     width_text, separator, height_text = text.partition("x")
     if not separator:
+        return None
+    if _POSITIVE_INT_RE.fullmatch(width_text) is None or _POSITIVE_INT_RE.fullmatch(height_text) is None:
         return None
     try:
         width = int(width_text)
@@ -106,10 +116,12 @@ def _is_event_field(key: str) -> bool:
 
 
 def _event_value(key: str, text: str) -> object | None:
-    """필드 토큰을 수치나 고정 어휘 값으로 바꿈. 모르는 문자열은 넣지 않음"""
+    """필드 토큰을 수치나 고정 어휘 값으로 바꿈. 모르는 문자열이나 경로처럼 생긴 고정 어휘 값은 넣지 않음"""
     if text == EMPTY_TOKEN:
         return None
     if key in ENUM_FIELD_KEYS:
+        if len(text) > MAX_TOKEN_LENGTH or PLAIN_TOKEN_RE.fullmatch(text) is None:
+            return None
         return text
     return _parse_float(text)
 

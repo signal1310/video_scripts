@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from types import TracebackType
 
@@ -42,8 +44,99 @@ QUOTE_ESCAPE: str = "'"
 
 logger = logging.getLogger(TRACE_LOGGER_NAME)
 
+# - 진행 중인 배치의 영상 표가 무한히 커지지 않게 두는 상한. 넘으면 오래된 배치부터 버림
+MAX_IDENTITY_ENTRIES: int = 4096
+
+
+class TraceIdentityRegistry:
+    """원본 경로별 논리 파일 이름 표. 스레드 안전하며 배치가 바뀌면 지난 배치 항목을 지움
+
+    - 최근에 쓴 항목을 뒤로 옮기고 상한을 넘으면 현재 배치가 아닌 항목부터 지움
+    - 배치를 지정하지 않고 등록한 항목은 다음에 시작할 배치에 속한 것으로 옮겨 유지함
+    """
+
+    def __init__(self, max_entries: int = MAX_IDENTITY_ENTRIES) -> None:
+        self._lock: threading.Lock = threading.Lock()
+        self._entries: OrderedDict[str, tuple[str, int | None]] = OrderedDict()
+        self._current_batch: int | None = None
+        self._max_entries: int = max(1, max_entries)
+
+    def register(
+        self, source_path: str, logical_name: str, batch_id: int | None = None
+    ) -> None:
+        """원본 경로와 논리 파일 이름을 짝지어 둠. 배치를 주지 않으면 다음 배치에 속할 항목으로 둠"""
+        if not source_path or not logical_name:
+            return
+        key = os.path.normcase(source_path)
+        with self._lock:
+            owner = batch_id if batch_id is not None else None
+            self._entries[key] = (logical_name, owner)
+            self._entries.move_to_end(key)
+            while len(self._entries) > self._max_entries:
+                victim = next(
+                    (
+                        entry_key
+                        for entry_key, (_name, entry_batch) in self._entries.items()
+                        if entry_key != key
+                        and entry_batch is not None
+                        and entry_batch != self._current_batch
+                    ),
+                    None,
+                )
+                if victim is None:
+                    victim = next(entry_key for entry_key in self._entries if entry_key != key)
+                del self._entries[victim]
+
+    def get(self, source_path: str) -> str | None:
+        """원본 경로의 논리 파일 이름. 없으면 None"""
+        key = os.path.normcase(source_path)
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                return None
+            self._entries.move_to_end(key)
+            return entry[0]
+
+    def begin_batch(self, batch_id: int) -> None:
+        """지정한 배치가 아닌 항목을 지우고 남은 항목을 모두 지정한 배치로 표시
+
+        - 같은 배치를 다시 시작하면 그 배치 항목과 상한 안의 최근 항목을 그대로 둠
+        - 배치를 지정하지 않고 등록한 항목은 다음 배치의 항목으로 옮겨 유지함
+        """
+        with self._lock:
+            stale = [
+                key
+                for key, (_name, owner) in self._entries.items()
+                if owner is not None and owner != batch_id
+            ]
+            for key in stale:
+                del self._entries[key]
+            self._entries = OrderedDict(
+                (key, (name, batch_id)) for key, (name, _owner) in self._entries.items()
+            )
+            self._current_batch = batch_id
+
+    def clear(self) -> None:
+        """등록된 항목과 현재 배치 기억을 모두 비움"""
+        with self._lock:
+            self._entries.clear()
+            self._current_batch = None
+
+    def __contains__(self, source_path: object) -> bool:
+        """원본 경로가 등록되어 있는지 여부"""
+        if not isinstance(source_path, str):
+            return False
+        with self._lock:
+            return os.path.normcase(source_path) in self._entries
+
+    def __len__(self) -> int:
+        """등록된 항목 수"""
+        with self._lock:
+            return len(self._entries)
+
+
 # - 원본 경로에서 추적 줄에 쓰는 논리 파일 이름을 찾는 표. 작업을 만들 때 서비스가 채움
-_IDENTITIES: dict[str, str] = {}
+_IDENTITIES: TraceIdentityRegistry = TraceIdentityRegistry()
 
 
 def filename_of(path: str) -> str:
@@ -51,19 +144,21 @@ def filename_of(path: str) -> str:
     return os.path.basename(path) or path
 
 
-def register_identity(source_path: str, logical_name: str) -> None:
+def register_identity(
+    source_path: str, logical_name: str, batch_id: int | None = None
+) -> None:
     """원본 경로와 배치 안에서 유일한 논리 파일 이름을 짝지어 둠
 
-    - 인코딩 작업을 만들거나 기록에서 복원할 때 서비스가 채움
+    - 배치를 시작할 때 작업을 만들거나 배치 실행 중 항목 기록을 복원할 때 서비스가 채움
     - 제어 줄처럼 원본 경로만 아는 자리가 같은 영상의 같은 토큰을 만들 수 있게 함
+    - batch_id를 주지 않으면 다음에 시작할 배치에 속한 것으로 기록함
     """
-    if source_path and logical_name:
-        _IDENTITIES[os.path.normcase(source_path)] = logical_name
+    _IDENTITIES.register(source_path, logical_name, batch_id)
 
 
 def identity_of(source_path: str) -> str:
     """원본 경로의 논리 파일 이름. 등록된 적이 없으면 마지막 이름을 씀"""
-    return _IDENTITIES.get(os.path.normcase(source_path)) or filename_of(source_path)
+    return _IDENTITIES.get(source_path) or filename_of(source_path)
 
 
 def register_content_token(
@@ -99,7 +194,8 @@ def register_item_trace(
 
     - 다시 시작한 실행의 교체 줄도 그 영상의 항목 줄과 같은 토큰을 쓰게 함
     """
-    register_identity(source_path, logical_name)
+    # - 새 배치가 시작돼 표를 정리한 뒤에도 교체 재시도 줄이 같은 논리 이름을 찾도록 배치를 함께 적음
+    register_identity(source_path, logical_name, batch_id)
     register_content_token(batch_id, source_path, logical_name, source_size)
 
 
@@ -419,10 +515,11 @@ def trace_batch_start(
 ) -> None:
     """배치 시작 줄: 인코더, 동시 실행 수, 기준 배속, 품질 결정 기준, 결과 정책과 대상 수
 
-    - 새 배치를 시작하면 지난 배치의 토큰 등록을 해제해 등록부가 배치 수만큼 커지지 않게 함
+    - 새 배치를 시작하면 지난 배치의 토큰 등록과 영상 이름 표를 정리해 배치 수만큼 커지지 않게 함
     - 이 배치의 토큰은 아직 없으므로 해제 뒤 등록되는 토큰은 그대로 유지됨
     """
     release_trace_tokens_except(batch_id)
+    _IDENTITIES.begin_batch(batch_id)
     trace(
         batch_id,
         BATCH_SCOPE,

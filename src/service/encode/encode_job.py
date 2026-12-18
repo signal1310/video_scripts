@@ -341,7 +341,6 @@ def job_from_json(text: str) -> EncodeJob:
         encode_designation=bool(raw.get("encode_designation", False)),
         original_quality=_optional_float(raw.get("original_quality")),
     )
-    register_identity(job.source_path, job.filename)
     return job
 
 

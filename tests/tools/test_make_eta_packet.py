@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from scripts.make_eta_packet import PACKET_VERSION, convert_lines
+from scripts.make_eta_packet import PACKET_VERSION, _parse_float, _parse_size, convert_lines
 from scripts.replay_encode_eta_replay import (
     batch_speed_factor,
     normalise_packet,
@@ -158,6 +158,98 @@ class ConvertTests(unittest.TestCase):
         remaining = next(event for event in events if event["stage"] == "remaining")
         self.assertNotIn("v1_rate", remaining)
         self.assertNotIn("v", remaining)
+
+
+class UnicodeDigitTests(unittest.TestCase):
+    """숫자 토큰 파싱이 ASCII 숫자, 부호, 지수만 받고 Unicode 숫자를 거부하는지 검증"""
+
+    def test_parse_float_accepts_only_ascii_numbers(self) -> None:
+        self.assertEqual(_parse_float("12.5"), 12.5)
+        self.assertEqual(_parse_float("-3"), -3.0)
+        self.assertEqual(_parse_float("+1.5e2"), 150.0)
+        for bad in ("١٢.٥", "１２.５", "١٢", "１２", "١٢e٢", "１２e２", "1_0", "nan", "inf"):
+            self.assertIsNone(_parse_float(bad), msg=bad)
+
+    def test_parse_size_accepts_only_ascii_digits(self) -> None:
+        self.assertEqual(_parse_size("1920x1080"), [1920, 1080])
+        for bad in (
+            "١٩٢٠x١٠٨٠",
+            "１９２０x１０８０",
+            "1920x١٠٨٠",
+            "1920x",
+            "x1080",
+            "0x1080",
+            "+10x20",
+        ):
+            self.assertIsNone(_parse_size(bad), msg=bad)
+
+    def test_parse_size_rejects_tokens_too_long_for_int_conversion(self) -> None:
+        """자릿수가 큰 화소 크기 토큰은 예외 없이 None을 돌려주는지 검증"""
+        huge = "1" * 5000
+        self.assertIsNone(_parse_size(f"{huge}x2"))
+        self.assertIsNone(_parse_size(f"2x{huge}"))
+
+    def test_path_and_filename_enum_values_are_not_copied_into_the_packet(self) -> None:
+        """오래된 만들어진 로그의 경로나 파일 이름 같은 고정 어휘 값은 패킷에서 빠지고 정상 어휘는 남는지 검증"""
+        lines = [
+            '[인코딩 추적] b=78 t=0.000 at=2026-12-12T09:00:00 v="-" '
+            "stage=batch ev=start encoder=C:clip.mp4 purpose=saving workers=1",
+            '[인코딩 추적] b=78 t=0.500 at=2026-12-12T09:00:01 v="f-0123456789ab" '
+            "stage=item ev=start duration_sec=120 fps=30 quality=22 "
+            r"source_res=C:\media\clip.mp4 codec=clip.mp4 output_size=1280x720 precise_tune=0",
+            '[인코딩 추적] b=78 t=1.000 at=2026-12-12T09:00:02 v="f-0123456789ab" '
+            "stage=item ev=end sec=1.0 end=ok",
+        ]
+        batches, _skipped = convert_lines(lines)
+        batch = batches[0]
+        events = batch["events"]
+        assert isinstance(events, list)
+        batch_start = next(event for event in events if event["stage"] == "batch")
+        self.assertNotIn("encoder", batch_start)
+        self.assertEqual(batch_start.get("purpose"), "saving")
+        item_start = next(
+            event for event in events if event["stage"] == "item" and event["event"] == "start"
+        )
+        self.assertNotIn("source_res", item_start)
+        self.assertNotIn("codec", item_start)
+        item_end = next(
+            event for event in events if event["stage"] == "item" and event["event"] == "end"
+        )
+        self.assertEqual(item_end.get("end"), "ok")
+        plan = batch["plan_in_submission_order"][0]
+        self.assertEqual(plan["source_width"], 0)
+        self.assertEqual(plan["source_height"], 0)
+        self.assertEqual(plan["output_size"], [1280, 720])
+        text = json.dumps({"version": PACKET_VERSION, "batches": batches}, ensure_ascii=False)
+        self.assertNotIn("clip.mp4", text)
+        self.assertNotIn("C:", text)
+        self.assertNotIn("media", text)
+
+    def test_unicode_digit_trace_tokens_are_skipped_or_ignored(self) -> None:
+        """Unicode 숫자로 된 시각 토큰은 줄을 건너뛰고 수치 필드는 값을 비우는지 검증"""
+        skipped_line = (
+            '[인코딩 추적] b=78 t=０.５ at=2026-12-12T09:00:00 v="f-0123456789ab" '
+            'stage=batch ev=start workers=1 speed_factor=8.0'
+        )
+        batches, skipped = convert_lines([skipped_line])
+        self.assertEqual(batches, [])
+        self.assertEqual(skipped, 1)
+        lines = [
+            '[인코딩 추적] b=78 t=0.000 at=2026-12-12T09:00:00 v="-" '
+            "stage=batch ev=start workers=1 speed_factor=8.0",
+            '[인코딩 추적] b=78 t=0.500 at=2026-12-12T09:00:01 v="f-0123456789ab" '
+            "stage=item ev=start duration_sec=١٢٠ fps=３０ quality=２٢ "
+            "source_res=١٩٢٠x١٠٨٠ output_size=１２８０x７２０ precise_tune=0",
+        ]
+        converted, skipped = convert_lines(lines)
+        self.assertEqual(skipped, 0)
+        plan = converted[0]["plan_in_submission_order"][0]
+        self.assertEqual(plan["source_duration_sec"], 0.0)
+        self.assertIsNone(plan["fps"])
+        self.assertEqual(plan["quality"], 0.0)
+        self.assertEqual(plan["source_width"], 0)
+        self.assertEqual(plan["source_height"], 0)
+        self.assertIsNone(plan["output_size"])
 
 
 class HarnessTests(unittest.TestCase):

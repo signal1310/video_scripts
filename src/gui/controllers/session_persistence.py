@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING
 from PyQt6.QtCore import QTimer
 
 from src.core.models import SummaryReport
-from src.core.resolution_tiers import copy_manual_targets
 from src.core.settings.app_state import AppState, save_app_state
 from src.gui.table.column_presets import store_preset_layout
 from src.gui.table.table_state_sync import (
@@ -84,7 +83,7 @@ class SessionPersistence:
 
     def save_manual_targets_if_changed(self) -> None:
         """출력 해상도 직접 지정 맵이 마지막 저장과 다를 때만 전용 DB 테이블에 기록"""
-        current = copy_manual_targets(self.state.ui.manual_target_tiers)
+        current = self.state.copy_manual_target_tiers()
         if current == self.saved_manual_targets:
             return
         save_manual_target_store(current)
@@ -92,7 +91,7 @@ class SessionPersistence:
 
     def save_scale_algorithms_if_changed(self) -> None:
         """크기 조절 방식 지정 맵이 마지막 저장과 다를 때만 전용 DB 테이블에 기록"""
-        current = copy_manual_targets(self.state.ui.scale_algorithms)
+        current = self.state.copy_scale_algorithms()
         if current == self.saved_scale_algorithms:
             return
         save_scale_algorithm_store(current)
@@ -107,10 +106,9 @@ class SessionPersistence:
 
         - 저장 기준을 사본으로 함께 갱신해야 다음 저장이 DB에서 지운 지정을 메모리 값으로 되살리지 않음
         """
-        self.state.ui.manual_target_tiers = targets
-        self.saved_manual_targets = copy_manual_targets(targets)
-        self.state.ui.scale_algorithms = algorithms
-        self.saved_scale_algorithms = copy_manual_targets(algorithms)
+        self.state.replace_manual_target_maps(targets, algorithms)
+        self.saved_manual_targets = self.state.copy_manual_target_tiers()
+        self.saved_scale_algorithms = self.state.copy_scale_algorithms()
 
     def reload_manual_targets(self, attach: Callable[[], None]) -> None:
         """저장 데이터 정리 뒤 직접 지정 맵을 DB에서 다시 읽어 상태에 반영
@@ -135,24 +133,21 @@ class SessionPersistence:
         """현재 검색 필터 입력을 AppState에 반영하고 타이핑마다 디스크 저장하지 않도록 저장을 지연"""
         if self._view_override:
             return
-        filters_state = self.state.ui.filters
-        filters_state.search = filter_bar.search_edit.text()
+        self.state.set_filter_search(filter_bar.search_edit.text())
         self._schedule_persist()
 
     def sync_column_filters(self, proxy_model: VideoSortFilterProxyModel) -> None:
         """프록시 모델의 열별 필터 조건을 열 ID 키로 AppState에 반영하고 저장을 지연"""
         if self._view_override:
             return
-        filters_state = self.state.ui.filters
-        filters_state.columns = snapshot_column_filters(proxy_model)
+        self.state.set_filter_columns(snapshot_column_filters(proxy_model))
         self._schedule_persist()
 
     def sync_sort_keys(self, proxy_model: VideoSortFilterProxyModel) -> None:
         """프록시 모델의 정렬 우선순위를 (열 ID, 오름차순 여부) 목록으로 AppState에 반영"""
         if self._view_override:
             return
-        filters_state = self.state.ui.filters
-        filters_state.sort_keys = snapshot_sort_keys(proxy_model)
+        self.state.set_filter_sort_keys(snapshot_sort_keys(proxy_model))
         self._schedule_persist()
 
     def restore_table_state(
@@ -164,9 +159,8 @@ class SessionPersistence:
 
         - 사라진 선택 값을 버린 열은 저장 상태도 같은 내용으로 고쳐 다음 실행에서 같은 안내가 반복되지 않게 함
         """
-        filters_state = self.state.ui.filters
-        columns = dict(filters_state.columns)
-        sort_keys = list(filters_state.sort_keys)
+        columns = self.state.copy_filter_columns()
+        sort_keys = self.state.copy_filter_sort_keys()
         changes = apply_saved_filters(proxy_model, columns)
         if changes:
             remaining = dict(columns)
@@ -175,19 +169,18 @@ class SessionPersistence:
                     remaining.pop(key, None)
                 else:
                     remaining[key] = snapshot
-            filters_state.columns = remaining
+            self.state.set_filter_columns(remaining)
             self._schedule_persist()
         apply_saved_sort(proxy_model, table_view.filter_header, sort_keys)
 
     def set_preview_audio(self, volume_percent: int, muted: bool) -> None:
         """미리 보기 창의 음량과 음소거 상태를 AppState에 반영하고 슬라이더 드래그마다 저장하지 않도록 지연"""
-        self.state.ui.preview_volume = volume_percent
-        self.state.ui.preview_muted = muted
+        self.state.set_preview_audio(volume_percent, muted)
         self._schedule_persist()
 
     def set_preview_playback_rate(self, rate: float) -> None:
         """미리 보기 창의 배속을 AppState에 반영하고 지연 저장 예약"""
-        self.state.ui.preview_playback_rate = rate
+        self.state.set_preview_playback_rate(rate)
         self._schedule_persist()
 
     def schedule_preview_persist(self) -> None:
@@ -297,22 +290,20 @@ class SessionPersistence:
         filter_bar = getattr(window, "filter_bar", None)
         if filter_bar is not None:
             filter_bar.flush_pending()
-        layout_state = self.state.ui.layout
         geom_b64, _ = export_window_ui_state(window, table_view)
-        layout_state.window_geometry = geom_b64
-        layout_state.top_area_collapsed = export_top_area_collapsed(window)
+        self.state.record_window_frame(geom_b64, export_top_area_collapsed(window))
         if self.view_override_active:
             self.persist()
             return
         # - 활성 프리셋 배치에도 현재 배치를 남겨 다음 실행에서 그 프리셋을 고르면 같은 배치가 나오게 함
         #   프리셋 기본 배치 그대로면 저장 키를 두지 않아 초기화한 상태가 종료 때 되살아나지 않음
+        layout_state = self.state.layout_for_storage()
         store_preset_layout(table_view, layout_state, layout_state.column_preset)
         # - 빈 표에서는 맨 위 행이 없으므로 이전에 저장한 위치를 유지
         if (top := table_view.top_visible_row_key()) is not None:
-            layout_state.table_top_filename, layout_state.table_top_row = top
+            self.state.record_table_top_position(*top)
         left, current = capture_viewport_state(table_view)
-        layout_state.table_left_scroll = left
-        layout_state.table_current_filename = current
+        self.state.record_table_viewport(left, current)
         self.save_current_selection(report, table_view)
         self.persist()
 

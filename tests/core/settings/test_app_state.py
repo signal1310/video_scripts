@@ -34,7 +34,12 @@ from src.core.settings.app_state import (
     save_app_state,
 )
 from src.core.settings.state_codec import strip_jsonc_comments
-from src.core.settings.ui_state import UiFilterState, UiLayoutState, UiState
+from src.core.settings.ui_state import (
+    ColumnFilterSnapshot,
+    UiFilterState,
+    UiLayoutState,
+    UiState,
+)
 from src.service.analysis_store import (
     load_manual_target_store,
     load_scale_algorithm_store,
@@ -213,6 +218,59 @@ class TestAppStateModule(unittest.TestCase):
 
             save_scale_algorithm_store({})
             self.assertNotIn(work, load_scale_algorithm_store())
+
+    def test_state_slice_helpers_update_and_copy_fields(self) -> None:
+        """AppState의 상태 조각 도우미가 필드 갱신과 독립 사본을 제공함을 검증"""
+        state = AppState()
+        snapshot = ColumnFilterSnapshot(selected_values=("h264",))
+        state.set_filter_search("intro")
+        state.set_filter_columns({"codec": snapshot})
+        state.set_filter_sort_keys([("bitrate", False)])
+        self.assertEqual(state.ui.filters.search, "intro")
+        self.assertEqual(state.ui.filters.columns, {"codec": snapshot})
+        self.assertEqual(state.ui.filters.sort_keys, [("bitrate", False)])
+        copied_columns = state.copy_filter_columns()
+        copied_columns.pop("codec")
+        self.assertIn("codec", state.ui.filters.columns)
+        copied_sort_keys = state.copy_filter_sort_keys()
+        copied_sort_keys.clear()
+        self.assertEqual(state.ui.filters.sort_keys, [("bitrate", False)])
+
+        state.record_window_frame("GEOM", True)
+        layout = state.layout_for_storage()
+        self.assertIs(layout, state.ui.layout)
+        state.record_table_top_position("a.mp4", 3)
+        state.record_table_viewport(40, "b.mp4")
+        self.assertEqual(
+            (
+                layout.window_geometry,
+                layout.top_area_collapsed,
+                layout.table_top_filename,
+                layout.table_top_row,
+                layout.table_left_scroll,
+                layout.table_current_filename,
+            ),
+            ("GEOM", True, "a.mp4", 3, 40, "b.mp4"),
+        )
+
+        state.replace_manual_target_maps(
+            {"root": {"a.mp4": "720p"}}, {"root": {"a.mp4": "lanczos"}}
+        )
+        self.assertEqual(state.ui.manual_target_tiers, {"root": {"a.mp4": "720p"}})
+        self.assertEqual(state.ui.scale_algorithms, {"root": {"a.mp4": "lanczos"}})
+        copied_targets = state.copy_manual_target_tiers()
+        copied_targets["root"]["a.mp4"] = "keep"
+        copied_algorithms = state.copy_scale_algorithms()
+        copied_algorithms["root"]["a.mp4"] = "area"
+        self.assertEqual(state.ui.manual_target_tiers, {"root": {"a.mp4": "720p"}})
+        self.assertEqual(state.ui.scale_algorithms, {"root": {"a.mp4": "lanczos"}})
+
+        state.set_preview_audio(42, True)
+        state.set_preview_playback_rate(1.5)
+        self.assertEqual(
+            (state.ui.preview_volume, state.ui.preview_muted, state.ui.preview_playback_rate),
+            (42, True, 1.5),
+        )
 
     def test_shortcut_overrides_are_saved_copied_and_reset(self) -> None:
         """단축키 오버라이드가 저장과 불러오기에서 유지되고, 복사본은 독립적이며, 초기화하면 비워짐을 검증"""

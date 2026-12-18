@@ -17,7 +17,11 @@ from src.core.config import (
     PathsConfig,
 )
 from src.core.messages import ColumnId
-from src.core.resolution_tiers import SCALE_ALGORITHM_BY_VALUE, is_valid_manual_target
+from src.core.resolution_tiers import (
+    SCALE_ALGORITHM_BY_VALUE,
+    copy_manual_targets,
+    is_valid_manual_target,
+)
 from src.core.settings.preview_info import (
     DEFAULT_DETAIL_INFO_KEYS,
     DEFAULT_INFO_ANCHOR_X,
@@ -141,6 +145,71 @@ class AppState:
         self.display = replace(cfg.display)
         self.execution = replace(cfg.execution)
         self.diagnostics = replace(cfg.diagnostics)
+
+    def copy_manual_target_tiers(self) -> dict[str, dict[str, str]]:
+        """직접 지정 출력 해상도 맵의 독립 사본 반환"""
+        return copy_manual_targets(self.ui.manual_target_tiers)
+
+    def copy_scale_algorithms(self) -> dict[str, dict[str, str]]:
+        """크기 조절 방식 지정 맵의 독립 사본 반환"""
+        return copy_manual_targets(self.ui.scale_algorithms)
+
+    def replace_manual_target_maps(
+        self,
+        targets: dict[str, dict[str, str]],
+        algorithms: dict[str, dict[str, str]],
+    ) -> None:
+        """직접 지정 맵과 크기 조절 방식 맵을 상태에 반영"""
+        self.ui.manual_target_tiers = targets
+        self.ui.scale_algorithms = algorithms
+
+    def copy_filter_columns(self) -> dict[str, ColumnFilterSnapshot]:
+        """열별 필터 조건 저장값의 얕은 사본 반환"""
+        return dict(self.ui.filters.columns)
+
+    def copy_filter_sort_keys(self) -> list[tuple[str, bool]]:
+        """정렬 우선순위 저장값의 사본 반환"""
+        return list(self.ui.filters.sort_keys)
+
+    def set_filter_search(self, search: str) -> None:
+        """검색어 필터를 상태에 반영"""
+        self.ui.filters.search = search
+
+    def set_filter_columns(self, columns: dict[str, ColumnFilterSnapshot]) -> None:
+        """열별 필터 조건을 상태에 반영"""
+        self.ui.filters.columns = columns
+
+    def set_filter_sort_keys(self, sort_keys: list[tuple[str, bool]]) -> None:
+        """정렬 우선순위를 상태에 반영"""
+        self.ui.filters.sort_keys = sort_keys
+
+    def record_window_frame(self, window_geometry: str, top_area_collapsed: bool) -> None:
+        """창 지오메트리와 상단 영역 접힘 상태를 레이아웃에 기록"""
+        self.ui.layout.window_geometry = window_geometry
+        self.ui.layout.top_area_collapsed = top_area_collapsed
+
+    def layout_for_storage(self) -> UiLayoutState:
+        """프리셋 배치 저장에 넘길 레이아웃 상태"""
+        return self.ui.layout
+
+    def record_table_top_position(self, filename: str, row: int) -> None:
+        """표 맨 위 행 파일명과 행 번호를 레이아웃에 기록"""
+        self.ui.layout.table_top_filename = filename
+        self.ui.layout.table_top_row = row
+
+    def record_table_viewport(self, left_scroll: int, current_filename: str) -> None:
+        """표 가로 스크롤 위치와 현재 파일명을 레이아웃에 기록"""
+        self.ui.layout.table_left_scroll = left_scroll
+        self.ui.layout.table_current_filename = current_filename
+
+    def set_preview_audio(self, volume_percent: int, muted: bool) -> None:
+        """미리 보기 음량과 음소거 상태를 상태에 반영"""
+        self.ui.preview_volume = volume_percent
+        self.ui.preview_muted = muted
+
+    def set_preview_playback_rate(self, rate: float) -> None:
+        """미리 보기 배속을 상태에 반영"""
+        self.ui.preview_playback_rate = rate
 
     def to_dict(self) -> dict[str, Any]:
         """계층화된 2~3단계 통합 설정 스키마 사전 표현으로 변환"""

@@ -3,6 +3,8 @@
 - 입력은 가장 오래된 것부터 준 `encode_trace.log` 파일들(`.3`, `.2`, `.1`, 현재)
 - `batch ev=start` 줄마다 배치 한 개를 열고, 그 줄의 시각을 0으로 둔 상대 시각을 적음
   (재개한 배치는 같은 배치 번호로 새 구간을 열어 시각이 다시 0에서 시작)
+- 줄은 `b=` 배치 번호가 가리키는 구간에 붙이므로 앱 둘의 줄이 섞여도 배치끼리 섞이지 않음
+  (두 앱이 같은 배치 번호를 동시에 쓰면 구분할 수 없고, 배치 번호가 없는 줄은 건너뜀)
 - 영상 토큰은 처음 `item ev=start`가 나온 순서대로 정수 id로 바꾸고, 토큰 자체는 패킷에 넣지 않음
 - 화면 값 `display_sec`은 로그에 없어 `smooth_sec`을 준비 조건으로 걸러 채움
 
@@ -14,9 +16,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -66,9 +70,22 @@ def _parse_float(text: str | None) -> float | None:
     if _NUMERIC_TOKEN_RE.fullmatch(text) is None:
         return None
     try:
-        return float(text)
+        number = float(text)
     except ValueError:
         return None
+    return number if math.isfinite(number) else None
+
+
+def _parse_batch_id(text: str | None) -> int | None:
+    """ASCII 십진수 배치 번호를 정수로 바꿈. 형식이 아니거나 너무 길면 None"""
+    if text is None or len(text) > MAX_TOKEN_LENGTH or _POSITIVE_INT_RE.fullmatch(text) is None:
+        return None
+    return int(text)
+
+
+def _is_plain_token(text: str) -> bool:
+    """추적 줄이 고정 어휘로만 쓰는 짧은 ASCII 토큰인지"""
+    return 0 < len(text) <= MAX_TOKEN_LENGTH and PLAIN_TOKEN_RE.fullmatch(text) is not None
 
 
 def _parse_size(text: str | None) -> list[int] | None:
@@ -112,7 +129,10 @@ def _is_event_field(key: str) -> bool:
         return False
     if ITEM_INDEX_RE.fullmatch(key) is not None or NUMERIC_ITEM_RE.fullmatch(key) is not None:
         return False
-    return key in ALLOWED_FIELD_KEYS or key.startswith(NUMERIC_FIELD_PREFIXES)
+    if key in ALLOWED_FIELD_KEYS:
+        return True
+    # - sec_<이름>, n_<상태>의 이름 부분도 고정 어휘 토큰일 때만 받아 경로 같은 키가 패킷 키로 새지 않게 함
+    return key.startswith(NUMERIC_FIELD_PREFIXES) and _is_plain_token(key)
 
 
 def _event_value(key: str, text: str) -> object | None:
@@ -137,14 +157,55 @@ def _display_sec(fields: dict[str, str], first_main_t: float | None) -> float | 
     return smooth if estimate_ready(_parse_float(fields.get("fraction")), encode_elapsed) else None
 
 
+@dataclass
+class _Segment:
+    """배치 구간 하나의 패킷 항목과 항목 id 표, 시작 시각, 첫 본 인코딩 시각"""
+
+    packet: dict[str, Any]
+    start_t: float
+    item_ids: dict[str, int] = field(default_factory=lambda: {})
+    first_main_t: float | None = None
+
+
+def _row_of(
+    segment: _Segment, fields: dict[str, str], stage: str, event_name: str, t: float
+) -> dict[str, Any]:
+    """줄 하나를 구간 기준 사건으로 바꿈. 항목 시작 줄이면 계획 항목도 구간에 더함"""
+    at = round(max(t - segment.start_t, 0.0), 3)
+    if stage == "main_encode" and event_name == "start" and segment.first_main_t is None:
+        segment.first_main_t = at
+    token = fields.get("v", EMPTY_TOKEN)
+    item_id: int | None = None
+    if token and token != EMPTY_TOKEN:
+        item_id = segment.item_ids.get(token)
+        if stage == "item" and event_name == "start" and item_id is None:
+            item_id = len(segment.item_ids) + 1
+            segment.item_ids[token] = item_id
+            segment.packet["plan_in_submission_order"].append(_plan_item(item_id, fields))
+    row: dict[str, Any] = {"t": at, "stage": stage, "event": event_name}
+    if item_id is not None:
+        row["id"] = item_id
+    for key, text in fields.items():
+        if not _is_event_field(key):
+            continue
+        value = _event_value(key, text)
+        if value is None:
+            continue
+        row[key] = value
+    if stage == "remaining":
+        row["display_sec"] = _display_sec(fields, segment.first_main_t)
+    return row
+
+
 def convert_lines(lines: Iterable[str]) -> tuple[list[dict[str, Any]], int]:
-    """추적 줄들을 배치별 계획과 사건으로 바꿈. 시각이 없는 줄 수를 함께 돌려줌"""
+    """추적 줄들을 배치별 계획과 사건으로 바꿈. 시각이 없는 줄 수를 함께 돌려줌
+
+    - 배치 번호별로 가장 최근에 연 구간을 따로 들고 있어 앱 둘의 줄이 섞여도 배치끼리 섞이지 않음
+    - 배치 번호나 단계, 사건 이름이 형식에 맞지 않는 줄은 건너뜀
+    """
     batches: list[dict[str, Any]] = []
     skipped = 0
-    current: dict[str, Any] | None = None
-    item_ids: dict[str, int] = {}
-    segment_start = 0.0
-    first_main_t: float | None = None
+    segments: dict[int, _Segment] = {}
     for line in lines:
         fields = parse_trace_line(line)
         if fields is None:
@@ -153,44 +214,23 @@ def convert_lines(lines: Iterable[str]) -> tuple[list[dict[str, Any]], int]:
         if t is None:
             skipped += 1
             continue
+        batch_id = _parse_batch_id(fields.get("b"))
         stage = fields.get("stage", "")
         event_name = fields.get("ev", "")
+        if batch_id is None or not _is_plain_token(stage) or not _is_plain_token(event_name):
+            continue
         if stage == "batch" and event_name == "start":
-            current = {
-                "batch": int(_parse_float(fields.get("b")) or 0),
+            packet: dict[str, Any] = {
+                "batch": batch_id,
                 "plan_in_submission_order": [],
                 "events": [],
             }
-            batches.append(current)
-            item_ids = {}
-            segment_start = t
-            first_main_t = None
-        if current is None:
+            batches.append(packet)
+            segments[batch_id] = _Segment(packet=packet, start_t=t)
+        segment = segments.get(batch_id)
+        if segment is None:
             continue
-        at = round(max(t - segment_start, 0.0), 3)
-        if stage == "main_encode" and event_name == "start" and first_main_t is None:
-            first_main_t = at
-        token = fields.get("v", EMPTY_TOKEN)
-        item_id: int | None = None
-        if token and token != EMPTY_TOKEN:
-            item_id = item_ids.get(token)
-            if stage == "item" and event_name == "start" and item_id is None:
-                item_id = len(item_ids) + 1
-                item_ids[token] = item_id
-                current["plan_in_submission_order"].append(_plan_item(item_id, fields))
-        row: dict[str, Any] = {"t": at, "stage": stage, "event": event_name}
-        if item_id is not None:
-            row["id"] = item_id
-        for key, text in fields.items():
-            if not _is_event_field(key):
-                continue
-            value = _event_value(key, text)
-            if value is None:
-                continue
-            row[key] = value
-        if stage == "remaining":
-            row["display_sec"] = _display_sec(fields, first_main_t)
-        current["events"].append(row)
+        segment.packet["events"].append(_row_of(segment, fields, stage, event_name, t))
     return batches, skipped
 
 

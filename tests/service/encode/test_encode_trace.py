@@ -464,6 +464,20 @@ class TestIdentity(unittest.TestCase):
             self.assertNotIn(logical, text)
             self.assertNotIn("queued.mp4", text)
 
+    def test_current_batch_identities_survive_beyond_the_capacity(self) -> None:
+        """현재 배치에 상한보다 많은 영상을 등록해도 논리 이름을 잃지 않고 지난 배치 항목만 버리는지 검증"""
+        registry = TraceIdentityRegistry(max_entries=3)
+        with mock.patch.object(encode_trace, "_IDENTITIES", registry):
+            registry.begin_batch(70)
+            register_identity(r"C:\media\old.mp4", "dir/old.mp4", 69)
+            paths = [rf"C:\media\clip_{index}.mp4" for index in range(8)]
+            for index, path in enumerate(paths):
+                register_identity(path, f"dir/clip_{index}.mp4", 70)
+            for index, path in enumerate(paths):
+                self.assertEqual(identity_of(path), f"dir/clip_{index}.mp4")
+            self.assertEqual(identity_of(r"C:\media\old.mp4"), "old.mp4")
+            self.assertEqual(len(registry), len(paths))
+
     def test_eviction_keeps_a_new_entry_when_the_current_batch_fills_the_registry(self) -> None:
         """상한이 찬 현재 배치에서 지난 배치 교체 재시도 신원을 등록해도 새 항목과 토큰이 남는지 검증"""
         self._enable_trace_logs()
@@ -493,12 +507,13 @@ class TestIdentity(unittest.TestCase):
                 register_item_trace(60, retried, logical, size)
             finally:
                 remove_encode_trace_log(session)
-            self.assertEqual(len(registry), 2)
+            # - 현재 배치 항목은 상한을 넘어도 버리지 않아 새 항목과 함께 모두 남음
+            self.assertEqual(len(registry), 3)
             self.assertIn(retried, registry)
             self.assertEqual(identity_of(retried), logical)
             self.assertEqual(trace_token_of(60, logical), expected)
+            self.assertIn(current[0], registry)
             self.assertIn(current[1], registry)
-            self.assertNotIn(current[0], registry)
             # - 새 항목이 아닌 지난 배치 항목이 있으면 현재 배치 항목보다 먼저 버림
             registry.clear()
             registry.begin_batch(61)
@@ -543,6 +558,42 @@ class TestIdentity(unittest.TestCase):
             self.assertIn(f'v="{expected}"', text)
             self.assertNotIn(logical, text)
             self.assertNotIn("clip.mp4", text)
+
+    def test_duplicate_content_tokens_stay_stable_after_the_next_batch_starts(self) -> None:
+        """같은 내용의 두 영상이 다음 배치 시작 뒤 거꾸로 재등록돼도 처음 받은 서로 다른 토큰을 되찾는지 검증"""
+        self._enable_trace_logs()
+        with (
+            mock.patch.object(encode_trace, "_IDENTITIES", TraceIdentityRegistry()),
+            mock.patch.object(encode_trace, "_FINGERPRINTS", FingerprintCache()),
+            mock.patch("src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()),
+            tempfile.TemporaryDirectory() as tmp,
+        ):
+            sources: dict[str, str] = {}
+            for name in ("a", "b"):
+                sources[name] = os.path.join(tmp, f"{name}.mp4")
+                with open(sources[name], "wb") as handle:
+                    handle.write(b"identical-bytes")
+            size = os.path.getsize(sources["a"])
+            session = install_encode_trace_log(tmp)
+            try:
+                self._start_batch(60)
+                register_item_trace(60, sources["a"], "dir/a.mp4", size)
+                register_item_trace(60, sources["b"], "dir/b.mp4", size)
+                first_a = trace_token_of(60, "dir/a.mp4")
+                first_b = trace_token_of(60, "dir/b.mp4")
+                self.assertIsNotNone(first_a)
+                self.assertNotEqual(first_a, first_b)
+                self._start_batch(61)
+                self.assertIsNone(trace_token_of(60, "dir/a.mp4"))
+                with mock.patch.object(
+                    encode_trace, "compute_fingerprint", side_effect=AssertionError("원본을 읽음")
+                ):
+                    register_item_trace(60, sources["b"], "dir/b.mp4", size, read_fingerprint=False)
+                    register_item_trace(60, sources["a"], "dir/a.mp4", size, read_fingerprint=False)
+                self.assertEqual(trace_token_of(60, "dir/b.mp4"), first_b)
+                self.assertEqual(trace_token_of(60, "dir/a.mp4"), first_a)
+            finally:
+                remove_encode_trace_log(session)
 
     def test_ui_replace_trace_reuses_worker_fingerprint_without_reading_source(self) -> None:
         """화면 스레드 교체 대기 줄은 이미 읽은 지문이나 등록된 토큰을 쓰고 원본을 다시 읽지 않음"""

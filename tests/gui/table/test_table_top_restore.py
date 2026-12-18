@@ -10,7 +10,7 @@ from unittest.mock import patch
 from PyQt6.QtCore import QPoint, QPointF, Qt
 from PyQt6.QtGui import QWheelEvent
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QAbstractSlider, QApplication
+from PyQt6.QtWidgets import QAbstractSlider, QApplication, QScrollBar
 
 from src.core.config import ClassifierConfig
 from src.core.evaluation.evaluator import VideoEvaluator
@@ -26,7 +26,7 @@ from src.core.settings.ui_state import (
 from src.gui.controllers.frame_analysis_controller import FRAME_ANALYSIS_FLUSH_MS
 from src.gui.main_window import MainWindow
 from src.gui.table.table_model import VideoTableModel
-from src.gui.table.table_top_restore import ANCHOR_SETTLE_MS
+from src.gui.table.table_top_restore import ANCHOR_SETTLE_MS, preserve_scroll_positions
 from src.gui.table.table_viewport_restore import attach_viewport_restore
 from src.gui.table.video_table_view import VideoTableView
 from src.service.analysis_store import AnalysisStore
@@ -550,6 +550,50 @@ class TestStartupTopRestoreWindow(GuiTestCase):
         """음수 행 번호는 0으로 보정됨을 검증"""
         parsed = parse_state_mapping({"ui": {"layout": {"table_top_filename": "a.mp4", "table_top_row": -3}}})
         self.assertEqual(parsed.ui.layout.table_top_row, 0)
+
+
+class _ScrollBarOwner:
+    """세로, 가로 스크롤바 두 개만 가진 가짜 표 뷰"""
+
+    def __init__(self) -> None:
+        self.vertical = QScrollBar(Qt.Orientation.Vertical)
+        self.horizontal = QScrollBar(Qt.Orientation.Horizontal)
+        for bar in (self.vertical, self.horizontal):
+            bar.setRange(0, 100)
+
+    def verticalScrollBar(self) -> QScrollBar:
+        return self.vertical
+
+    def horizontalScrollBar(self) -> QScrollBar:
+        return self.horizontal
+
+
+class TestPreserveScrollPositions(GuiTestCase):
+    """포커스 이동의 자동 스크롤 복원을 두 호출자가 함께 쓰는 도우미 검증"""
+
+    def test_scroll_values_changed_inside_the_block_are_restored(self) -> None:
+        owner = _ScrollBarOwner()
+        owner.vertical.setValue(30)
+        owner.horizontal.setValue(40)
+        with preserve_scroll_positions(owner):
+            owner.vertical.setValue(80)
+            owner.horizontal.setValue(0)
+        self.assertEqual((owner.vertical.value(), owner.horizontal.value()), (30, 40))
+
+    def test_scroll_values_are_restored_when_the_block_raises(self) -> None:
+        owner = _ScrollBarOwner()
+        owner.vertical.setValue(10)
+        with self.assertRaises(RuntimeError), preserve_scroll_positions(owner):
+            owner.vertical.setValue(90)
+            raise RuntimeError("복원 중 오류")
+        self.assertEqual(owner.vertical.value(), 10)
+
+    def test_disabled_block_leaves_scroll_values_alone(self) -> None:
+        owner = _ScrollBarOwner()
+        owner.vertical.setValue(10)
+        with preserve_scroll_positions(owner, enabled=False):
+            owner.vertical.setValue(90)
+        self.assertEqual(owner.vertical.value(), 90)
 
 
 if __name__ == "__main__":

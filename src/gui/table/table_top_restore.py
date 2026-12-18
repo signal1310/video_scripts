@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import Any
 
 from PyQt6.QtCore import QObject, Qt, QTimer
@@ -30,6 +32,27 @@ _NAVIGATION_KEY_CODES: frozenset[int] = frozenset(
         Qt.Key.Key_End,
     )
 )
+
+
+@contextmanager
+def preserve_scroll_positions(view: Any, *, enabled: bool = True) -> Generator[None, None, None]:
+    """블록 안의 포커스 이동이 뷰 자동 스크롤로 세로, 가로 스크롤 값을 바꿨으면 원래 값으로 되돌림
+
+    - 포커스 복원 setCurrentIndex가 실행하는 자동 스크롤이 기준 영상의 맨 위 위치와 가로 스크롤을 덮어쓰지 않게 함
+    - enabled가 거짓이면 아무것도 하지 않아 호출자가 정책 조건만 정함
+    """
+    bars = (
+        [bar for bar in (view.verticalScrollBar(), view.horizontalScrollBar()) if bar is not None]
+        if enabled
+        else []
+    )
+    values = [bar.value() for bar in bars]
+    try:
+        yield
+    finally:
+        for bar, value in zip(bars, values, strict=True):
+            if bar.value() != value:
+                bar.setValue(value)
 
 
 class TableTopRestoreController(QObject):
@@ -147,4 +170,4 @@ class TableTopRestoreController(QObject):
         bar.setValue(min(max(row, bar.minimum()), bar.maximum()))
 
 
-__all__ = ["ANCHOR_SETTLE_MS", "TableTopRestoreController"]
+__all__ = ["ANCHOR_SETTLE_MS", "TableTopRestoreController", "preserve_scroll_positions"]

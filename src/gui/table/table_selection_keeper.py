@@ -11,6 +11,8 @@ from typing import Any
 
 from PyQt6.QtCore import QItemSelectionModel
 
+from src.gui.table.table_top_restore import preserve_scroll_positions
+
 __all__ = ["PendingSelectionRestore", "SelectionHistory", "SelectionKeeper"]
 
 
@@ -180,37 +182,28 @@ class SelectionKeeper:
             return
         group_model = view.group_model
         rows = self.rows_of_filenames()
-        # - 포커스 복원 setCurrentIndex가 실행하는 뷰 자동 스크롤이 기준 영상의 맨 위 위치와
-        #   가로 스크롤을 덮어쓰지 않도록 복원 전후 스크롤 값을 원래대로 둠
-        scroll_bars = [
-            bar
-            for bar in (view.verticalScrollBar(), view.horizontalScrollBar())
-            if bar is not None
-        ]
-        scroll_values = [bar.value() for bar in scroll_bars]
         view.set_selection_sync_guard(True)
         try:
             sel_model = view.selectionModel()
             if sel_model is None:
                 return
-            if filenames:
-                sel_model.clearSelection()
-                for filename, row in rows.items():
-                    if filename in filenames:
-                        sel_model.select(
-                            group_model.index(row, 0),
-                            QItemSelectionModel.SelectionFlag.Select
-                            | QItemSelectionModel.SelectionFlag.Rows,
-                        )
-            if current and current in rows:
-                sel_model.setCurrentIndex(
-                    group_model.index(rows[current], 0),
-                    QItemSelectionModel.SelectionFlag.NoUpdate,
-                )
+            # - 포커스 복원 setCurrentIndex의 자동 스크롤이 기준 영상의 맨 위 위치와 가로 스크롤을 덮어쓰지 않게 함
+            with preserve_scroll_positions(view):
+                if filenames:
+                    sel_model.clearSelection()
+                    for filename, row in rows.items():
+                        if filename in filenames:
+                            sel_model.select(
+                                group_model.index(row, 0),
+                                QItemSelectionModel.SelectionFlag.Select
+                                | QItemSelectionModel.SelectionFlag.Rows,
+                            )
+                if current and current in rows:
+                    sel_model.setCurrentIndex(
+                        group_model.index(rows[current], 0),
+                        QItemSelectionModel.SelectionFlag.NoUpdate,
+                    )
         finally:
-            for bar, value in zip(scroll_bars, scroll_values, strict=True):
-                if bar.value() != value:
-                    bar.setValue(value)
             view.set_selection_sync_guard(False)
 
     def select_filenames(self, filenames: set[str]) -> None:

@@ -186,6 +186,12 @@ class TestProgressSeriesJson(unittest.TestCase):
         raw = '{"points": [[1.0, 2.0]], "average_speed": NaN}'
         self.assertEqual(series_from_json(raw), ProgressSeries(points=(ProgressSeriesPoint(1.0, 2.0),)))
 
+    def test_huge_integers_are_missing(self) -> None:
+        """실수로 바꿀 수 없는 큰 정수는 예외 없이 없는 값으로 읽는지"""
+        huge = "9" * 400
+        raw = f'{{"points": [[{huge}, 2.0], [1.0, {huge}], [3.0, 4.0]], "average_speed": {huge}}}'
+        self.assertEqual(series_from_json(raw), ProgressSeries(points=(ProgressSeriesPoint(3.0, 4.0),)))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -11,6 +11,7 @@ from typing import Any
 from PyQt6.QtCore import QItemSelectionModel, QObject, QTimer
 
 from src.gui.table.table_grouping import filename_at_row
+from src.gui.table.table_top_restore import preserve_scroll_positions
 
 # - 행이 처음 만들어진 뒤 이만큼 지나도 가로 스크롤 범위가 없으면 저장값을 버림.
 #   범위가 계속 0이면 저장값이 의미가 없고, 나중에 사용자가 열 폭을 바꿀 때 화면을 가로채지 않기 위함
@@ -160,34 +161,18 @@ class TableViewportRestoreController(QObject):
         sel_model = self._view.selectionModel()
         if sel_model is None:
             return False
-        # - 맨 위 기준이 살아 있으면 포커스 복원 setCurrentIndex가 실행하는 뷰 자동 스크롤이
-        #   기준 영상의 맨 위 위치와 가로 스크롤을 덮어쓰지 않도록 복원 전후 스크롤 값을 원래대로 둠
+        # - 맨 위 기준이 살아 있을 때만 포커스 복원의 자동 스크롤이 기준 위치를 덮어쓰지 않게 막음
         top_restore = getattr(self._view, "top_restore", None)
-        preserve_scroll = bool(getattr(top_restore, "active", False))
-        scroll_bars = (
-            [
-                bar
-                for bar in (
-                    self._view.verticalScrollBar(),
-                    self._view.horizontalScrollBar(),
-                )
-                if bar is not None
-            ]
-            if preserve_scroll
-            else []
-        )
-        scroll_values = [bar.value() for bar in scroll_bars]
         self._applying = True
         try:
-            sel_model.setCurrentIndex(
-                self._view.group_model.index(row, 0),
-                QItemSelectionModel.SelectionFlag.NoUpdate,
-            )
+            with preserve_scroll_positions(
+                self._view, enabled=bool(getattr(top_restore, "active", False))
+            ):
+                sel_model.setCurrentIndex(
+                    self._view.group_model.index(row, 0),
+                    QItemSelectionModel.SelectionFlag.NoUpdate,
+                )
         finally:
-            if preserve_scroll:
-                for bar, value in zip(scroll_bars, scroll_values, strict=True):
-                    if bar.value() != value:
-                        bar.setValue(value)
             self._applying = False
         return True
 

@@ -120,10 +120,13 @@ def series_to_json(series: ProgressSeries) -> str:
 
 
 def _finite_number(value: object) -> float | None:
-    """숫자 값이면 유한한 실수로 돌려주고 불리언이나 유한하지 않은 값은 None"""
+    """숫자 값이면 유한한 실수로 돌려주고 불리언, 실수 범위를 넘는 정수, 유한하지 않은 값은 None"""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
     return number if math.isfinite(number) else None
 
 

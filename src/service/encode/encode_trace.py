@@ -45,7 +45,7 @@ QUOTE_ESCAPE: str = "'"
 
 logger = logging.getLogger(TRACE_LOGGER_NAME)
 
-# - 진행 중인 배치의 영상 표가 무한히 커지지 않게 두는 상한. 넘으면 오래된 배치부터 버림
+# - 영상 표가 지난 배치 항목으로 무한히 커지지 않게 두는 상한. 넘으면 오래된 배치부터 버리고 현재 배치 항목은 남김
 MAX_IDENTITY_ENTRIES: int = 4096
 MAX_FINGERPRINT_ENTRIES: int = MAX_IDENTITY_ENTRIES
 
@@ -53,7 +53,7 @@ MAX_FINGERPRINT_ENTRIES: int = MAX_IDENTITY_ENTRIES
 class TraceIdentityRegistry:
     """원본 경로별 논리 파일 이름 표. 스레드 안전하며 배치가 바뀌면 지난 배치 항목을 지움
 
-    - 최근에 쓴 항목을 뒤로 옮기고 상한을 넘으면 현재 배치가 아닌 항목부터 지움
+    - 최근에 쓴 항목을 뒤로 옮기고 상한을 넘으면 현재 배치가 아닌 항목부터 지우며, 현재 배치 항목은 지우지 않음
     - 배치를 지정하지 않고 등록한 항목은 다음에 시작할 배치에 속한 것으로 옮겨 유지함
     """
 
@@ -71,23 +71,28 @@ class TraceIdentityRegistry:
             return
         key = os.path.normcase(source_path)
         with self._lock:
-            owner = batch_id if batch_id is not None else None
-            self._entries[key] = (logical_name, owner)
+            self._entries[key] = (logical_name, batch_id)
             self._entries.move_to_end(key)
             while len(self._entries) > self._max_entries:
-                victim = next(
-                    (
-                        entry_key
-                        for entry_key, (_name, entry_batch) in self._entries.items()
-                        if entry_key != key
-                        and entry_batch is not None
-                        and entry_batch != self._current_batch
-                    ),
-                    None,
-                )
+                victim = self._eviction_victim_locked(key)
                 if victim is None:
-                    victim = next(entry_key for entry_key in self._entries if entry_key != key)
+                    break
                 del self._entries[victim]
+
+    def _eviction_victim_locked(self, keep_key: str) -> str | None:
+        """상한을 넘을 때 버릴 항목. 지난 배치 항목, 다음 배치 항목 순이며 현재 배치 항목은 버리지 않음
+
+        - 현재 배치 항목을 버리면 제어, 튜닝, 남은 시간 줄이 항목 줄과 다른 이름을 쓰게 되므로 배치 크기만큼은 상한을 넘김
+        """
+        unassigned: str | None = None
+        for entry_key, (_name, owner) in self._entries.items():
+            if entry_key == keep_key:
+                continue
+            if owner is not None and owner != self._current_batch:
+                return entry_key
+            if owner is None and unassigned is None:
+                unassigned = entry_key
+        return unassigned
 
     def get(self, source_path: str) -> str | None:
         """원본 경로의 논리 파일 이름. 없으면 None"""
@@ -138,36 +143,54 @@ class TraceIdentityRegistry:
 
 
 class FingerprintCache:
-    """배치별 원본 내용 지문 표. 워커가 읽은 지문을 기억해 화면 스레드의 재등록을 돕음
+    """배치별 원본 내용 지문과 배정된 토큰 표. 워커가 읽은 값을 기억해 화면 스레드의 재등록을 돕음
 
-    - 배치와 논리 이름별로 따로 기억해 새 배치가 지난 배치 토큰을 해제한 뒤에도 같은 지문을 찾게 함
+    - 배치와 논리 이름별로 따로 기억해 새 배치가 지난 배치 토큰을 해제한 뒤에도 같은 지문과 토큰을 찾게 함
+    - 같은 내용의 영상이 둘이면 접미사가 붙은 토큰을 그대로 되살려, 해제 뒤 재등록 순서가 달라도 토큰이 겹치지 않음
     - 최근에 쓴 항목을 뒤로 옮기고 상한을 넘으면 오래된 항목부터 버림
     """
 
     def __init__(self, max_entries: int = MAX_FINGERPRINT_ENTRIES) -> None:
         self._lock: threading.Lock = threading.Lock()
-        self._entries: OrderedDict[tuple[int, str], str] = OrderedDict()
+        self._entries: OrderedDict[tuple[int, str], tuple[str, str | None]] = OrderedDict()
         self._max_entries: int = max(1, max_entries)
 
     def remember(self, batch_id: int, logical_name: str, fingerprint: str) -> None:
-        """배치의 논리 이름에 해당하는 내용 지문을 기억"""
+        """배치의 논리 이름에 해당하는 내용 지문을 기억. 지문이 바뀌면 배정된 토큰은 잊음"""
         if not logical_name or not fingerprint:
             return
         key = (batch_id, logical_name)
         with self._lock:
-            self._entries[key] = fingerprint
+            previous = self._entries.get(key)
+            token = previous[1] if previous is not None and previous[0] == fingerprint else None
+            self._entries[key] = (fingerprint, token)
             self._entries.move_to_end(key)
             while len(self._entries) > self._max_entries:
                 self._entries.popitem(last=False)
+
+    def remember_token(self, batch_id: int, logical_name: str, token: str) -> None:
+        """내용 지문을 기억한 항목에 배정된 토큰을 붙임. 지문을 기억하지 않은 항목은 무시"""
+        key = (batch_id, logical_name)
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is not None:
+                self._entries[key] = (entry[0], token)
 
     def get(self, batch_id: int, logical_name: str) -> str | None:
         """기억한 내용 지문. 없으면 None"""
         key = (batch_id, logical_name)
         with self._lock:
-            fingerprint = self._entries.get(key)
-            if fingerprint is not None:
-                self._entries.move_to_end(key)
-            return fingerprint
+            entry = self._entries.get(key)
+            if entry is None:
+                return None
+            self._entries.move_to_end(key)
+            return entry[0]
+
+    def token_of(self, batch_id: int, logical_name: str) -> str | None:
+        """기억한 배정 토큰. 없으면 None"""
+        with self._lock:
+            entry = self._entries.get((batch_id, logical_name))
+            return None if entry is None else entry[1]
 
 
 # - 원본 경로에서 추적 줄에 쓰는 논리 파일 이름을 찾는 표. 작업을 만들 때 서비스가 채움
@@ -212,13 +235,16 @@ def register_content_token(
     - 워커 스레드에서 그 영상의 첫 추적 줄 전에 불러 보존 로그가 내용 기반 토큰을 쓰게 함
     - 보존 핸들러가 없거나 추적 로거가 DEBUG를 받지 않으면 소비자가 없으므로 파일을 읽기 전에 돌아감
     - read_fingerprint가 거짓이면 원본을 읽지 않고 이미 등록한 토큰이나 워커가 기억한 지문만 재사용
+    - 해제된 배치를 다시 등록할 때는 기억해 둔 토큰을 되살려 같은 내용의 영상끼리 접미사가 바뀌지 않게 함
     - 읽지 못하면 등록하지 않아 보존 로그가 프로세스 공용 무작위 키 HMAC으로 이름을 가림
     """
     if not trace_log_installed() or not logger.isEnabledFor(logging.DEBUG):
         return
     if fingerprint is not None:
         _FINGERPRINTS.remember(batch_id, logical_name, fingerprint)
-    if trace_token_of(batch_id, logical_name) is not None:
+    registered = trace_token_of(batch_id, logical_name)
+    if registered is not None:
+        _FINGERPRINTS.remember_token(batch_id, logical_name, registered)
         return
     if fingerprint is None:
         fingerprint = _FINGERPRINTS.get(batch_id, logical_name)
@@ -230,7 +256,10 @@ def register_content_token(
         except OSError:
             return
         _FINGERPRINTS.remember(batch_id, logical_name, fingerprint)
-    register_trace_token(batch_id, logical_name, fingerprint)
+    token = register_trace_token(
+        batch_id, logical_name, fingerprint, _FINGERPRINTS.token_of(batch_id, logical_name)
+    )
+    _FINGERPRINTS.remember_token(batch_id, logical_name, token)
 
 
 def register_item_trace(

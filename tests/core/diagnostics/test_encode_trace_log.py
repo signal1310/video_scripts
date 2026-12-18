@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import logging
 import os
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from datetime import datetime
 from typing import TextIO
 from unittest import mock
 
+from src.core.diagnostics import encode_trace_log as trace_log_module
 from src.core.diagnostics.encode_trace_log import (
     ENCODE_TRACE_BACKUP_COUNT,
     ENCODE_TRACE_HANDLER_NAME,
@@ -24,15 +27,18 @@ from src.core.diagnostics.encode_trace_log import (
     EncodeTraceFileHandler,
     EncodeTraceFilter,
     EncodeTraceFormatter,
+    TraceLockTimeoutError,
     TraceParts,
     TraceTokenRegistry,
     _create_handler,
+    _name_digest,
     _trace_log_lock,
     fallback_token,
     format_trace_parts,
     install_encode_trace_log,
     register_trace_token,
     remove_encode_trace_log,
+    trace_log_installed,
     trace_path,
 )
 from src.core.diagnostics.runtime import shutdown_diagnostics, start_diagnostics
@@ -164,6 +170,124 @@ class TokenRegistryTests(unittest.TestCase):
             self.assertTrue(any(name.startswith("tokens.json.corrupt-") for name in names))
             with open(state_path, encoding="utf-8") as handle:
                 self.assertIn(_TOKEN, handle.read())
+
+    def test_undecodable_token_state_is_preserved_and_registry_starts_fresh(self) -> None:
+        """UTF-8로 풀 수 없는 상태 파일도 예외 없이 손상 이름으로 보존하고 새로 시작하는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = os.path.join(tmp, "tokens.json")
+            with open(state_path, "wb") as handle:
+                handle.write(b'{"tokens": [\xff\xfe]}')
+            registry = TraceTokenRegistry(state_path=state_path)
+            self.assertEqual(registry.register(7, "a.mp4", _FINGERPRINT), _TOKEN)
+            self.assertTrue(any(name.startswith("tokens.json.corrupt-") for name in os.listdir(tmp)))
+
+    def test_malformed_token_state_entries_are_dropped_and_never_reach_the_log(self) -> None:
+        """형식에 맞지 않는 토큰, 이름 해시, 배치 번호 항목은 버리고 올바른 항목만 읽는지 검증"""
+        good_digest = _name_digest("good.mp4")
+        entries: list[list[object]] = [
+            [7, good_digest, _TOKEN],
+            [7, _name_digest("path.mp4"), r"C:\media\clip.mp4"],
+            [7, _name_digest("short.mp4"), "f-zz"],
+            [7, _name_digest("suffix.mp4"), f"{_TOKEN}-x"],
+            [7, _name_digest("long.mp4"), f"{_TOKEN}-{'9' * 40}"],
+            [7, "not-a-digest", _OTHER_TOKEN],
+            [-1, _name_digest("negative.mp4"), _OTHER_TOKEN],
+            [2**70, _name_digest("huge.mp4"), _OTHER_TOKEN],
+            [7, _name_digest("dup.mp4"), _TOKEN],
+            ["7", _name_digest("text.mp4"), _OTHER_TOKEN],
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = os.path.join(tmp, "tokens.json")
+            with open(state_path, "w", encoding="utf-8") as handle:
+                json.dump({"version": 1, "tokens": entries}, handle)
+            registry = TraceTokenRegistry(state_path=state_path)
+        self.assertEqual(registry.token_of(7, "good.mp4"), _TOKEN)
+        for name in ("path.mp4", "short.mp4", "suffix.mp4", "long.mp4", "negative.mp4", "huge.mp4", "dup.mp4", "text.mp4"):
+            with self.subTest(name=name):
+                self.assertIsNone(registry.token_of(7, name))
+        self.assertEqual(registry.register(7, "dup.mp4", _FINGERPRINT), f"{_TOKEN}-2")
+
+    def test_two_registries_sharing_a_state_file_keep_each_others_tokens(self) -> None:
+        """한 상태 파일을 쓰는 두 등록부가 번갈아 등록해도 서로의 토큰을 잃지 않고 중복 접미사가 겹치지 않는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = os.path.join(tmp, "tokens.json")
+            first = TraceTokenRegistry(state_path=state_path)
+            second = TraceTokenRegistry(state_path=state_path)
+            a_token = first.register(7, "a.mp4", _FINGERPRINT)
+            b_token = second.register(7, "b.mp4", _FINGERPRINT)
+            c_token = first.register(7, "c.mp4", _OTHER_FINGERPRINT)
+            d_token = second.register(7, "d.mp4", _FINGERPRINT)
+            self.assertEqual(len({a_token, b_token, d_token}), 3)
+            self.assertEqual(a_token, _TOKEN)
+            self.assertEqual(b_token, f"{_TOKEN}-2")
+            self.assertEqual(d_token, f"{_TOKEN}-3")
+            restarted = TraceTokenRegistry(state_path=state_path)
+            for name, token in (("a.mp4", a_token), ("b.mp4", b_token), ("c.mp4", c_token), ("d.mp4", d_token)):
+                self.assertEqual(restarted.token_of(7, name), token, msg=name)
+
+    def test_two_processes_registering_at_once_lose_no_tokens(self) -> None:
+        """두 프로세스가 같은 상태 파일에 같은 내용을 동시에 등록해도 항목을 잃지 않고 토큰이 모두 다른지 검증"""
+        root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+        count = 25
+        script = (
+            "import sys\n"
+            "from src.core.diagnostics.encode_trace_log import TraceTokenRegistry\n"
+            "registry = TraceTokenRegistry(state_path=sys.argv[1])\n"
+            f"for index in range({count}):\n"
+            "    registry.register(7, f'child-{index}.mp4', sys.argv[2])\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = os.path.join(tmp, "tokens.json")
+            child = subprocess.Popen(
+                [sys.executable, "-c", script, state_path, _FINGERPRINT],
+                cwd=root,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            self.addCleanup(lambda: child.poll() is None and child.kill())
+            registry = TraceTokenRegistry(state_path=state_path)
+            for index in range(count):
+                registry.register(7, f"parent-{index}.mp4", _FINGERPRINT)
+            _out, stderr = child.communicate(timeout=60.0)
+            self.assertEqual(child.returncode, 0, msg=stderr)
+            restarted = TraceTokenRegistry(state_path=state_path)
+            tokens = [
+                restarted.token_of(7, f"{owner}-{index}.mp4")
+                for owner in ("parent", "child")
+                for index in range(count)
+            ]
+            self.assertNotIn(None, tokens)
+            self.assertEqual(len(set(tokens)), 2 * count)
+
+    def test_release_except_keeps_newer_batches_of_other_apps_on_disk(self) -> None:
+        """새 배치 시작 때 상태 파일에서는 더 오래된 배치만 지우고 다른 앱이 쓰는 더 새 배치는 남기는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = os.path.join(tmp, "tokens.json")
+            other_app = TraceTokenRegistry(state_path=state_path)
+            newer = other_app.register(9, "newer.mp4", _OTHER_FINGERPRINT)
+            this_app = TraceTokenRegistry(state_path=state_path)
+            this_app.register(7, "old.mp4", _FINGERPRINT)
+            current = this_app.register(8, "current.mp4", _FINGERPRINT)
+            this_app.release_except(8)
+            self.assertIsNone(this_app.token_of(7, "old.mp4"))
+            restarted = TraceTokenRegistry(state_path=state_path)
+            self.assertIsNone(restarted.token_of(7, "old.mp4"))
+            self.assertEqual(restarted.token_of(8, "current.mp4"), current)
+            self.assertEqual(restarted.token_of(9, "newer.mp4"), newer)
+            # - 파일에만 남은 더 새 배치를 이 앱의 다음 저장이 지우지 않음
+            this_app.register(8, "second.mp4", _OTHER_FINGERPRINT)
+            self.assertEqual(TraceTokenRegistry(state_path=state_path).token_of(9, "newer.mp4"), newer)
+
+    def test_preferred_token_is_restored_only_when_it_fits_the_content_and_is_free(self) -> None:
+        """되살릴 토큰은 같은 내용 형식이고 같은 배치의 다른 영상이 안 쓸 때만 받는지 검증"""
+        registry = TraceTokenRegistry()
+        self.assertEqual(registry.register(7, "b.mp4", _FINGERPRINT, f"{_TOKEN}-2"), f"{_TOKEN}-2")
+        self.assertEqual(registry.register(7, "a.mp4", _FINGERPRINT), f"{_TOKEN}-3")
+        self.assertNotEqual(registry.register(7, "c.mp4", _FINGERPRINT, f"{_TOKEN}-2"), f"{_TOKEN}-2")
+        self.assertEqual(registry.register(7, "d.mp4", _OTHER_FINGERPRINT, f"{_TOKEN}-2"), _OTHER_TOKEN)
 
     def test_token_has_prefix_length_and_never_contains_the_name(self) -> None:
         """토큰이 f- 접두사와 12자리 16진수이고 원래 이름을 담지 않는지 검증"""
@@ -571,6 +695,41 @@ class InstallTests(unittest.TestCase):
             self.assertEqual(tokens[0], tokens[1])
             self.assertEqual(tokens[0], _TOKEN)
 
+    def test_token_state_failure_rolls_back_the_install(self) -> None:
+        """토큰 상태를 준비하지 못하면 핸들러를 붙이지 않고 로거 상태도 바꾸지 않는지 검증"""
+        previous_level = LOGGER.level
+        previous_propagate = LOGGER.propagate
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(
+                trace_log_module.TRACE_TOKENS, "configure_state", side_effect=[OSError("state"), None]
+            ):
+                session = install_encode_trace_log(tmp)
+            self.assertIsNone(session.handler)
+            self.assertFalse(trace_log_installed())
+            self.assertIsNone(trace_log_module._installed_handler)
+            self.assertEqual(LOGGER.level, previous_level)
+            self.assertEqual(LOGGER.propagate, previous_propagate)
+            retry = install_encode_trace_log(tmp)
+            try:
+                self.assertIsNotNone(retry.handler)
+            finally:
+                remove_encode_trace_log(retry)
+
+    def test_undecodable_token_state_does_not_break_install(self) -> None:
+        """UTF-8로 풀 수 없는 토큰 상태 파일이 있어도 설치가 끝나고 손상 파일이 보존되는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = os.path.join(tmp, "encode_trace_tokens.json")
+            with open(state_path, "wb") as handle:
+                handle.write(b"\xff\xfe\x00")
+            session = install_encode_trace_log(tmp)
+            try:
+                self.assertIsNotNone(session.handler)
+                self.assertTrue(trace_log_installed())
+                self.assertTrue(any(".corrupt-" in name for name in os.listdir(tmp)))
+            finally:
+                remove_encode_trace_log(session)
+            self.assertFalse(trace_log_installed())
+
     def test_cleanup_removes_handler_and_restores_level_and_propagation(self) -> None:
         """정리하면 핸들러가 떨어지고 로거 레벨과 전파 값이 설치 전으로 돌아가는지 검증"""
         original_level = LOGGER.level
@@ -849,6 +1008,111 @@ class TraceFileHandlerTests(unittest.TestCase):
             remaining, stderr = child.communicate(timeout=10.0)
             self.assertEqual((remaining or "").strip(), "acquired", msg=stderr or "")
             self.assertEqual(child.returncode, 0)
+
+
+    def _hold_lock_in_child(self, lock_path: str) -> subprocess.Popen[str]:
+        """다른 프로세스가 추적 로그 잠금을 쥐고 표준 입력이 닫힐 때까지 놓지 않게 함"""
+        root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+        script = (
+            "import sys\n"
+            "from src.core.diagnostics.encode_trace_log import _trace_log_lock\n"
+            "with _trace_log_lock(sys.argv[1], 30.0):\n"
+            "    print('held', flush=True)\n"
+            "    sys.stdin.read()\n"
+        )
+        child = subprocess.Popen(
+            [sys.executable, "-c", script, lock_path],
+            cwd=root,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+
+        def stop_child() -> None:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=5.0)
+
+        self.addCleanup(stop_child)
+        assert child.stdout is not None
+        self.assertEqual(child.stdout.readline().strip(), "held")
+        return child
+
+    def test_lock_wait_is_bounded_in_process_and_across_processes(self) -> None:
+        """잠금을 쥔 스레드나 다른 프로세스가 놓지 않아도 기한 뒤 TraceLockTimeoutError로 돌아오는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            lock_path = trace_path(tmp)
+            with _trace_log_lock(lock_path):
+                started = time.monotonic()
+                with self.assertRaises(TraceLockTimeoutError), _trace_log_lock(lock_path, 0.05):
+                    pass
+                self.assertLess(time.monotonic() - started, 5.0)
+            child = self._hold_lock_in_child(lock_path)
+            assert child.stdin is not None
+            started = time.monotonic()
+            with self.assertRaises(TraceLockTimeoutError), _trace_log_lock(lock_path, 0.2):
+                pass
+            self.assertLess(time.monotonic() - started, 5.0)
+            child.stdin.close()
+            child.wait(timeout=10.0)
+            with _trace_log_lock(lock_path, 5.0):
+                pass
+
+    def test_posix_lock_polls_until_free_and_times_out_at_the_deadline(self) -> None:
+        """POSIX 잠금이 풀릴 때까지 다시 시도하다 얻고, 기한이 지나면 TraceLockTimeoutError를 내는지 검증"""
+
+        class _FakeFcntl:
+            LOCK_EX = 2
+            LOCK_NB = 4
+
+            def __init__(self, busy_calls: int) -> None:
+                self.busy_calls = busy_calls
+                self.calls = 0
+
+            def flock(self, _descriptor: int, _operation: int) -> None:
+                self.calls += 1
+                if self.calls <= self.busy_calls:
+                    raise BlockingIOError
+
+        freeing = _FakeFcntl(busy_calls=2)
+        with mock.patch.object(trace_log_module.importlib, "import_module", return_value=freeing):
+            trace_log_module._acquire_posix_lock(0, time.monotonic() + 5.0)
+        self.assertEqual(freeing.calls, 3)
+        stuck = _FakeFcntl(busy_calls=10**9)
+        with (
+            mock.patch.object(trace_log_module.importlib, "import_module", return_value=stuck),
+            self.assertRaises(TraceLockTimeoutError),
+        ):
+            trace_log_module._acquire_posix_lock(0, time.monotonic() + 0.05)
+
+    def test_stalled_lock_holder_drops_records_without_blocking_or_disabling_the_handler(self) -> None:
+        """다른 앱이 잠금을 쥐고 멈추면 기록 호출이 기한 뒤 돌아오고, 잠시 줄만 버린 뒤 다시 기록하는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            handler = _create_handler(trace_path(tmp), _TOKENS)
+            assert handler is not None
+            self.addCleanup(handler.close)
+            child = self._hold_lock_in_child(handler.baseFilename)
+            assert child.stdin is not None
+            with mock.patch.object(trace_log_module, "TRACE_LOCK_TIMEOUT_SEC", 0.2):
+                started = time.monotonic()
+                handler.handle(_record(_parts(("sec", 1.0))))
+                self.assertLess(time.monotonic() - started, 5.0)
+            self.assertFalse(handler._write_failed)
+            # - 물러나는 동안에는 잠금을 다시 기다리지 않고 바로 버림
+            with mock.patch.object(trace_log_module, "_trace_log_lock", side_effect=AssertionError("잠금을 기다림")):
+                handler.handle(_record(_parts(("sec", 2.0))))
+            child.stdin.close()
+            child.wait(timeout=10.0)
+            self.assertFalse(os.path.exists(handler.baseFilename))
+            handler._lock_retry_after = 0.0
+            handler.handle(_record(_parts(("sec", 3.0))))
+            text = _read(handler.baseFilename)
+            self.assertIn("sec=3.00", text)
+            self.assertNotIn("sec=1.00", text)
+            self.assertNotIn("sec=2.00", text)
 
 
 class _CollectingHandler(logging.Handler):

@@ -160,6 +160,83 @@ class ConvertTests(unittest.TestCase):
         self.assertNotIn("v", remaining)
 
 
+class InterleavedBatchTests(unittest.TestCase):
+    """앱 둘의 줄이 섞여도 배치 번호별로 구간이 갈리는지 검증"""
+
+    def test_interleaved_batches_keep_their_own_events_and_items(self) -> None:
+        lines = [
+            _line(10, "-", "batch", "start", 0.0, workers=1),
+            _line(20, "-", "batch", "start", 100.0, workers=2),
+            _line(10, "a.mp4", "item", "start", 5.0, **_item_fields(60.0)),
+            _line(20, "b.mp4", "item", "start", 105.0, **_item_fields(90.0)),
+            _line(10, "a.mp4", "main_encode", "start", 8.0, attempt=1),
+            _line(20, "b.mp4", "main_encode", "start", 110.0, attempt=1),
+            _line(10, "-", "batch", "end", 30.0, sec=30.0, end="ok"),
+            _line(20, "-", "batch", "end", 150.0, sec=50.0, end="ok"),
+        ]
+        batches, _skipped = convert_lines(lines)
+        self.assertEqual([batch["batch"] for batch in batches], [10, 20])
+        first, second = batches
+        self.assertEqual([item["source_duration_sec"] for item in first["plan_in_submission_order"]], [60.0])
+        self.assertEqual([item["source_duration_sec"] for item in second["plan_in_submission_order"]], [90.0])
+        self.assertEqual([event["t"] for event in first["events"]], [0.0, 5.0, 8.0, 30.0])
+        self.assertEqual([event["t"] for event in second["events"]], [0.0, 5.0, 10.0, 50.0])
+
+    def test_lines_without_a_batch_number_or_open_batch_are_dropped(self) -> None:
+        lines = [
+            '[인코딩 추적] t=1.000 v="-" stage=batch ev=start workers=1',
+            _line(30, "a.mp4", "item", "start", 1.0, **_item_fields(60.0)),
+            _line(40, "-", "batch", "start", 0.0),
+        ]
+        batches, _skipped = convert_lines(lines)
+        self.assertEqual([batch["batch"] for batch in batches], [40])
+        self.assertEqual(len(batches[0]["events"]), 1)
+
+
+class HostileTraceLineTests(unittest.TestCase):
+    """손상되거나 오래된 로그의 경로와 비유한 수치가 패킷에 닿지 않는지 검증"""
+
+    def test_stage_and_event_names_must_be_plain_tokens(self) -> None:
+        lines = [
+            _line(78, "-", "batch", "start", 0.0, workers=1),
+            '[인코딩 추적] b=78 t=1.000 v="-" stage=clip.mp4 ev=C:\\media\\clip.mp4 workers=1',
+            '[인코딩 추적] b=78 t=2.000 v="-" stage=item ev=C:\\media\\clip.mp4 workers=1',
+        ]
+        batches, _skipped = convert_lines(lines)
+        events = batches[0]["events"]
+        self.assertEqual(len(events), 1)
+        text = json.dumps({"version": PACKET_VERSION, "batches": batches}, ensure_ascii=False)
+        self.assertNotIn("clip.mp4", text)
+        self.assertNotIn("media", text)
+
+    def test_dynamic_field_names_must_be_plain_tokens(self) -> None:
+        lines = [
+            '[인코딩 추적] b=78 t=0.000 v="-" stage=batch ev=start '
+            "sec_C:\\media\\clip.mp4=1.5 n_clip.mp4=2 sec_prep=1.5 n_done=3",
+        ]
+        batches, _skipped = convert_lines(lines)
+        event = batches[0]["events"][0]
+        self.assertEqual(event["sec_prep"], 1.5)
+        self.assertEqual(event["n_done"], 3.0)
+        text = json.dumps(batches, ensure_ascii=False)
+        self.assertNotIn("clip.mp4", text)
+        self.assertNotIn("media", text)
+
+    def test_non_finite_numbers_do_not_crash(self) -> None:
+        lines = [
+            '[인코딩 추적] b=1e999 t=0.000 v="-" stage=batch ev=start workers=1',
+            '[인코딩 추적] b=78 t=0.000 v="-" stage=batch ev=start workers=1e999 fps=1e999',
+            '[인코딩 추적] b=78 t=1e999 v="-" stage=batch ev=info workers=1',
+        ]
+        batches, skipped = convert_lines(lines)
+        self.assertEqual([batch["batch"] for batch in batches], [78])
+        self.assertEqual(skipped, 1)
+        event = batches[0]["events"][0]
+        self.assertNotIn("workers", event)
+        self.assertNotIn("fps", event)
+        self.assertIsNone(_parse_float("1e999"))
+
+
 class UnicodeDigitTests(unittest.TestCase):
     """숫자 토큰 파싱이 ASCII 숫자, 부호, 지수만 받고 Unicode 숫자를 거부하는지 검증"""
 

@@ -867,6 +867,7 @@ class TestCorruptDatabasePreservation(_StoreTestCase):
             "": b"this is not a sqlite database" * 200,
             "-wal": b"wal side file bytes",
             "-shm": b"shm side file bytes",
+            "-journal": b"journal side file bytes",
         }
         for suffix, payload in payloads.items():
             with open(self.db_path + suffix, "wb") as handle:
@@ -882,7 +883,7 @@ class TestCorruptDatabasePreservation(_StoreTestCase):
         )
 
     def test_corrupt_db_and_side_files_are_kept_under_the_same_stamp(self) -> None:
-        """본체와 -wal, -shm을 같은 접미사로 옮겨 원래 바이트 그대로 보존하는지 검증"""
+        """본체와 -wal, -shm, -journal을 같은 접미사로 옮겨 원래 바이트 그대로 보존하는지 검증"""
         payloads = self._write_corrupt_files()
         with (
             patch.object(
@@ -900,7 +901,7 @@ class TestCorruptDatabasePreservation(_StoreTestCase):
         base = os.path.basename(self.db_path)
         self.assertEqual(
             names,
-            sorted(base + suffix + f".corrupt-{stamp}" for suffix in ("", "-wal", "-shm")),
+            sorted(base + suffix + f".corrupt-{stamp}" for suffix in ("", "-wal", "-shm", "-journal")),
         )
         for suffix, payload in payloads.items():
             with open(self.db_path + suffix + f".corrupt-{stamp}", "rb") as handle:

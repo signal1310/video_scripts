@@ -14,11 +14,11 @@ from collections.abc import Callable
 from typing import TypeVar
 
 from src.service.analysis_store_schema import ensure_schema
+from src.service.sqlite_connection import SQLITE_BUSY_TIMEOUT_SEC
 
 _T = TypeVar("_T")
 
-SQLITE_BUSY_TIMEOUT_SEC: float = 5.0
-SQLITE_SIDE_FILE_SUFFIXES: tuple[str, ...] = ("", "-wal", "-shm")
+SQLITE_SIDE_FILE_SUFFIXES: tuple[str, ...] = ("", "-wal", "-shm", "-journal")
 
 
 def _preserve_corrupt_db_files(db_path: str) -> str:

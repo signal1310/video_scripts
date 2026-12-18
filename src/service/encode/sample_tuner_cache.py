@@ -22,11 +22,11 @@ from src.core.evaluation.sample_tuner import (
     QualityProbe,
     TuneResult,
 )
+from src.service.sqlite_connection import SQLITE_BUSY_TIMEOUT_SEC
 
 logger = logging.getLogger(__name__)
 
 SAMPLE_TUNER_TABLE_NAME: str = "sample_tuner_cache"
-SQLITE_BUSY_TIMEOUT_SEC: float = 5.0
 CACHE_COLUMNS: tuple[str, ...] = (
     "filesize_bytes",
     "fingerprint",

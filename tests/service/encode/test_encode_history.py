@@ -22,6 +22,7 @@ from src.service.encode.encode_history import (
     EncodeHistory,
     NewItem,
 )
+from src.service.sqlite_connection import WRITE_RETRY_ATTEMPTS
 
 # - 쓰기 스레드들이 같은 시점에 출발하도록 장벽을 기다리는 한도와, 끝나기를 기다리는 한도
 THREAD_START_WAIT_SEC: float = 30.0
@@ -181,7 +182,7 @@ class TestLockRetry(_HistoryCase):
                 strict.update_item(batch_id, "a.mp4", {"reason": "기록 못함"})
         finally:
             strict.close()
-        self.assertEqual(len(delays), encode_history.WRITE_RETRY_ATTEMPTS - 1)
+        self.assertEqual(len(delays), WRITE_RETRY_ATTEMPTS - 1)
         self.assertEqual(delays, sorted(delays))
 
     def test_non_lock_errors_are_not_retried(self) -> None:

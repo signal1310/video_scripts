@@ -21,6 +21,7 @@ from src.core.encode.encode_previous_discard import DiscardFact
 from src.core.encode.encode_state import BATCH_STATE_CLOSED, BATCH_STATE_OPEN, EncodeState
 from src.core.workspace_paths import is_within_roots, parse_root_dirs
 from src.service.encode.encode_reasons import DISCARDED_BY_USER
+from src.service.sqlite_connection import SQLITE_BUSY_TIMEOUT_SEC, retry_on_locked
 
 logger = logging.getLogger(__name__)
 
@@ -29,10 +30,6 @@ _T = TypeVar("_T")
 ENCODE_BATCH_TABLE: str = "encode_batch"
 ENCODE_ITEM_TABLE: str = "encode_item"
 ENCODE_PROGRESS_TABLE: str = "encode_progress"
-SQLITE_BUSY_TIMEOUT_SEC: float = 5.0
-WRITE_RETRY_ATTEMPTS: int = 5
-WRITE_RETRY_BASE_SEC: float = 0.05
-_LOCKED_MARKERS: tuple[str, ...] = ("locked", "busy")
 ITEM_UPDATABLE_COLUMNS: frozenset[str] = frozenset(
     {
         "state",
@@ -206,11 +203,6 @@ class PartRecord:
 def utc_now_iso() -> str:
     """UTC 기준 ISO 8601 시각 문자열(초 단위)"""
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-def _is_locked_error(error: sqlite3.OperationalError) -> bool:
-    message = str(error).lower()
-    return any(marker in message for marker in _LOCKED_MARKERS)
 
 
 def _to_column_value(value: object) -> object:
@@ -545,17 +537,11 @@ class EncodeHistory:
             self._connections.clear()
 
     def _run(self, action: Callable[[sqlite3.Connection], _T]) -> _T:
-        attempt = 0
-        while True:
-            try:
-                return action(self._connection())
-            except sqlite3.OperationalError as error:
-                if not _is_locked_error(error) or attempt + 1 >= WRITE_RETRY_ATTEMPTS:
-                    raise
-                delay = WRITE_RETRY_BASE_SEC * (2**attempt)
-                logger.debug("작업 기록 DB 잠금으로 %.2f초 뒤 재시도합니다", delay)
-                self._sleep(delay)
-                attempt += 1
+        return retry_on_locked(
+            lambda: action(self._connection()),
+            sleep=self._sleep,
+            on_retry=lambda delay: logger.debug("작업 기록 DB 잠금으로 %.2f초 뒤 재시도합니다", delay),
+        )
 
     def _connection(self) -> sqlite3.Connection:
         ident = threading.get_ident()

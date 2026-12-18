@@ -35,16 +35,13 @@ from src.service.frame_analysis.frame_analysis_schema import (
 from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
 from src.service.frame_analysis.frame_designation_repository import FrameDesignationRepository
 from src.service.frame_analysis.frame_record_repository import FrameRecordRepository
-from src.service.frame_analysis.frame_store_connections import (
-    SQLITE_BUSY_TIMEOUT_SEC,
-    FrameStoreConnections,
-    is_locked_error,
-)
+from src.service.frame_analysis.frame_store_connections import FrameStoreConnections
 from src.service.frame_override_rows import (
     review_region_box,
     validated_crop_exclusion_rows,
     validated_manual_rows,
 )
+from src.service.sqlite_connection import SQLITE_BUSY_TIMEOUT_SEC, is_locked_error
 from tests._frame_analysis_fakes import make_frame_record
 
 # - 파일 수정 시각을 테스트가 직접 정해, 쓰기 순서나 파일 시스템 시계 정밀도에 기대지 않음

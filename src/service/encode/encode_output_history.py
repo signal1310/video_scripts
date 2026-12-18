@@ -18,6 +18,7 @@ from src.core.app_version import APP_VERSION
 from src.core.encode.encode_fingerprint import EncodeFingerprint, compute_encode_fingerprint
 from src.core.encode_tag import ENCODE_TAG_MODE_VISIBLE, normalize_tag_name
 from src.core.workspace_paths import is_within_roots
+from src.service.sqlite_connection import SQLITE_BUSY_TIMEOUT_SEC, retry_on_locked
 
 logger = logging.getLogger(__name__)
 
@@ -26,11 +27,7 @@ _T = TypeVar("_T")
 ENCODE_OUTPUT_TABLE: str = "encode_output"
 ENCODE_OUTPUT_SIZE_INDEX: str = "idx_encode_output_size"
 ENCODE_TAG_NAME_TABLE: str = "encode_tag_name_history"
-SQLITE_BUSY_TIMEOUT_SEC: float = 5.0
 _SQLITE_IN_CHUNK_SIZE: int = 500
-WRITE_RETRY_ATTEMPTS: int = 5
-WRITE_RETRY_BASE_SEC: float = 0.05
-_LOCKED_MARKERS: tuple[str, ...] = ("locked", "busy")
 
 _SCHEMA_STATEMENTS: tuple[str, ...] = (
     f"CREATE TABLE IF NOT EXISTS {ENCODE_OUTPUT_TABLE} (\n"
@@ -67,11 +64,6 @@ class EncodeOutputRecord:
 
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _is_locked_error(error: sqlite3.OperationalError) -> bool:
-    text = str(error).lower()
-    return any(marker in text for marker in _LOCKED_MARKERS)
 
 
 def _output_ids(conn: sqlite3.Connection, root_dirs: Sequence[str] | None) -> list[int]:
@@ -267,16 +259,7 @@ class EncodeOutputHistory:
             conn.close()
 
     def _run(self, action: Callable[[sqlite3.Connection], _T]) -> _T:
-        attempt = 0
-        while True:
-            try:
-                return action(self._connection())
-            except sqlite3.OperationalError as error:
-                if not _is_locked_error(error) or attempt + 1 >= WRITE_RETRY_ATTEMPTS:
-                    raise
-                delay = WRITE_RETRY_BASE_SEC * (2**attempt)
-                self._sleep(delay)
-                attempt += 1
+        return retry_on_locked(lambda: action(self._connection()), sleep=self._sleep)
 
     def _connection(self) -> sqlite3.Connection:
         ident = threading.get_ident()

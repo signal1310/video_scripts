@@ -18,23 +18,14 @@ from collections.abc import Callable
 from typing import TypeVar
 
 from src.service.frame_analysis.frame_analysis_schema import prepare_cache_tables
+from src.service.sqlite_connection import SQLITE_BUSY_TIMEOUT_SEC, retry_on_locked
 
 logger = logging.getLogger(__name__)
 
 _T = TypeVar("_T")
 
-SQLITE_BUSY_TIMEOUT_SEC: float = 5.0
-WRITE_RETRY_ATTEMPTS: int = 5
-WRITE_RETRY_BASE_SEC: float = 0.05
 # - 조회 중 곁들이는 행 정리는 화면 스레드에서 돌므로 잠금을 오래 기다리지 않고 포기함
 ROW_CLEANUP_BUSY_TIMEOUT_SEC: float = 0.2
-_LOCKED_MARKERS: tuple[str, ...] = ("locked", "busy")
-
-
-def is_locked_error(error: sqlite3.OperationalError) -> bool:
-    """잠금이나 사용 중 때문에 난 오류인지. 다른 운영 오류는 재시도하지 않음"""
-    text = str(error).lower()
-    return any(marker in text for marker in _LOCKED_MARKERS)
 
 
 class FrameStoreConnections:
@@ -66,15 +57,7 @@ class FrameStoreConnections:
 
         - 첫 사용의 연결 열기와 표 준비도 재시도 범위에 포함
         """
-        attempt = 0
-        while True:
-            try:
-                return self._run_once(action)
-            except sqlite3.OperationalError as error:
-                if not is_locked_error(error) or attempt + 1 >= WRITE_RETRY_ATTEMPTS:
-                    raise
-                self._sleep(WRITE_RETRY_BASE_SEC * (2**attempt))
-                attempt += 1
+        return retry_on_locked(lambda: self._run_once(action), sleep=self._sleep)
 
     def _run_once(self, action: Callable[[sqlite3.Connection], _T]) -> _T:
         """한 번 실행하고, 트랜잭션이 남은 연결은 버림

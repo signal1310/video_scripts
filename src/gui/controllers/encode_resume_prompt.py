@@ -5,12 +5,11 @@
 - 지연 호출의 소유자는 창 수명에 묶으려고 메인 창(부모)을 씀
 """
 
-import os
 from collections.abc import Callable
 
 from PyQt6.QtWidgets import QWidget
 
-from src.core.workspace_paths import parse_root_dirs
+from src.core.workspace_paths import batch_in_roots, parse_root_dirs
 from src.gui.constants import call_later
 from src.gui.controllers.encode_cleanup import LeftoverCleanup
 from src.gui.controllers.session_controller import SessionCoordinator
@@ -21,19 +20,6 @@ from src.service.encode.encode_job import EncodeSettings
 from src.service.encode.encode_resume import count_resume, find_unrecorded_parts
 
 RESUME_RETRY_MS: int = 1000
-
-
-def _is_within(path: str, root: str) -> bool:
-    """경로가 작업 폴더와 같거나 그 아래인지. 구분자와 대소문자 차이는 무시하고, 이름만 같은 접두 폴더는 안이 아님"""
-    child = os.path.normcase(os.path.normpath(path))
-    base = os.path.normcase(os.path.normpath(root))
-    return child == base or child.startswith(base.rstrip(os.sep) + os.sep)
-
-
-def batch_in_roots(batch_spec: str, root_spec: str) -> bool:
-    """배치의 작업 폴더가 모두 현재 작업 폴더 안에 있는지. 여러 폴더는 세미콜론으로 구분된 문자열"""
-    current = parse_root_dirs(root_spec)
-    return all(any(_is_within(batch_root, root) for root in current) for batch_root in parse_root_dirs(batch_spec))
 
 
 class EncodeResumePrompt:

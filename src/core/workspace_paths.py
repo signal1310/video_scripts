@@ -97,6 +97,17 @@ def is_within_roots(path: str, roots: Sequence[str]) -> bool:
     return False
 
 
+def batch_in_roots(batch_spec: str | Sequence[str], root_spec: str | Sequence[str]) -> bool:
+    """배치 작업 폴더가 모두 현재 작업 폴더 안인지 판정
+
+    - 여러 작업 폴더는 세미콜론 구분 문자열이나 시퀀스로 받음
+    - 배치 작업 폴더가 비면 알 수 없는 위치로 보고 범위 밖으로 판정
+    """
+    batch_roots = parse_root_dirs(batch_spec)
+    current = parse_root_dirs(root_spec)
+    return bool(batch_roots) and all(is_within_roots(root, current) for root in batch_roots)
+
+
 def normalize_root_spec(raw: str) -> str:
     """사용자 입력 작업 폴더 문자열을 원화 기호 치환, 폴더별 normpath 표준 표기로 변환"""
     return format_root_dirs(

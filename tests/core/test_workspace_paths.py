@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from src.core import workspace_paths as paths_module
-from src.core.workspace_paths import LogicalOwnerResolver, is_within_roots, logical_owner_root
+from src.core.workspace_paths import LogicalOwnerResolver, batch_in_roots, is_within_roots, logical_owner_root
 
 
 class _RootCase(unittest.TestCase):
@@ -48,6 +48,30 @@ class TestIsWithinRoots(_RootCase):
         self.assertFalse(is_within_roots("", [""]))
         self.assertFalse(is_within_roots(self.root_a, [""]))
         self.assertFalse(is_within_roots("", [self.root_a]))
+
+
+class TestBatchInRoots(_RootCase):
+    """배치 작업 폴더 전체가 현재 작업 폴더 범위 안일 때만 범위 안으로 봄"""
+
+    def test_multiple_batch_roots_must_all_be_inside_any_current_root(self) -> None:
+        roots = (self.root_a, self.root_b)
+        self.assertTrue(batch_in_roots(os.path.join(self.root_a, "sub") + ";" + self.root_b, roots))
+        self.assertFalse(batch_in_roots(f"{self.root_a};{self.root_a_twin}", roots))
+
+    def test_nested_paths_and_separator_case_trailing_separator_variants(self) -> None:
+        nested = os.path.join(self.root_a, "sub", "deep", "a.mp4")
+        self.assertTrue(batch_in_roots(nested, [self.root_a + os.sep]))
+        self.assertTrue(batch_in_roots(self.root_a.upper(), [self.root_a.lower()]))
+        self.assertTrue(batch_in_roots(nested.replace(os.sep, "/"), self.root_a.replace(os.sep, "/")))
+
+    def test_sibling_prefix_folder_is_outside(self) -> None:
+        self.assertFalse(batch_in_roots(self.root_a_twin, [self.root_a]))
+        self.assertFalse(batch_in_roots(os.path.join(self.root_a_twin, "sub"), [self.root_a]))
+
+    def test_empty_batch_spec_is_outside_even_with_current_roots(self) -> None:
+        self.assertFalse(batch_in_roots("", self.root_a))
+        self.assertFalse(batch_in_roots("   ", [self.root_a]))
+        self.assertFalse(batch_in_roots(self.root_a, []))
 
 
 class TestLogicalOwnerRoot(_RootCase):

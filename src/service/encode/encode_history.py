@@ -19,7 +19,7 @@ from typing import TypeVar
 
 from src.core.encode.encode_previous_discard import DiscardFact
 from src.core.encode.encode_state import BATCH_STATE_CLOSED, BATCH_STATE_OPEN, EncodeState
-from src.core.workspace_paths import is_within_roots, parse_root_dirs
+from src.core.workspace_paths import batch_in_roots, is_within_roots
 from src.service.encode.encode_reasons import DISCARDED_BY_USER
 from src.service.sqlite_connection import SQLITE_BUSY_TIMEOUT_SEC, retry_on_locked
 
@@ -609,19 +609,15 @@ def _filter_keys(conn: sqlite3.Connection, state: EncodeState, root_dirs: Sequen
     for row in rows:
         source_path = str(row[1])
         if root_dirs is not None:
-            inside = is_within_roots(source_path, root_dirs) if os.path.isabs(source_path) else _batch_in_roots(
-                str(row[2]), root_dirs
+            inside = (
+                is_within_roots(source_path, root_dirs)
+                if os.path.isabs(source_path)
+                else batch_in_roots(str(row[2]), root_dirs)
             )
             if not inside:
                 continue
         keys.append((int(row[0]), source_path))
     return keys
-
-
-def _batch_in_roots(batch_root_spec: str, root_dirs: Sequence[str]) -> bool:
-    """배치의 작업 폴더가 정리 범위 안에 있는지. 배치 폴더가 여러 개면 모두 안에 있어야 함"""
-    batch_roots = parse_root_dirs(batch_root_spec)
-    return bool(batch_roots) and all(is_within_roots(root, root_dirs) for root in batch_roots)
 
 
 def _discarded_keys(conn: sqlite3.Connection, root_dirs: Sequence[str] | None) -> list[tuple[int, str]]:

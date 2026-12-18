@@ -15,8 +15,9 @@ from PyQt6.QtWidgets import QApplication, QWidget
 
 from src.core.config import ClassifierConfig
 from src.core.encode.encode_gate import GatePurpose
+from src.core.workspace_paths import batch_in_roots
 from src.gui.controllers import encode_resume_prompt as prompt_module
-from src.gui.controllers.encode_resume_prompt import EncodeResumePrompt, batch_in_roots
+from src.gui.controllers.encode_resume_prompt import EncodeResumePrompt
 from src.gui.encode.encode_resume_dialogs import ResumeChoice
 from src.service.encode.encode_history import EncodeHistory, NewItem
 from src.service.encode.encode_job import EncodeJob, EncodeSettings, job_to_json
@@ -92,6 +93,7 @@ class EncodeResumePromptTests(GuiTestCase):
         self.assertFalse(batch_in_roots(f"{a};{b}", a))
         self.assertTrue(batch_in_roots(os.path.join(a, "sub"), a))
         self.assertFalse(batch_in_roots(ab, a))
+        self.assertFalse(batch_in_roots("", a))
 
     def test_check_asks_at_most_once_for_the_same_root(self) -> None:
         """같은 작업 폴더는 나중에 선택을 골라도 한 실행에서 두 번 묻지 않음"""

@@ -22,9 +22,11 @@ from src.core.diagnostics.encode_trace_log import (
     SEC_KEY,
     TRACE_PREFIX,
     TraceParts,
+    trace_log_installed,
+)
+from src.core.diagnostics.encode_trace_tokens import (
     register_trace_token,
     release_trace_tokens_except,
-    trace_log_installed,
     trace_token_of,
 )
 from src.core.models import ActiveFrame

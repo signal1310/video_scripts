@@ -19,9 +19,9 @@ from scripts.replay_encode_eta_replay import (
 
 from src.core.diagnostics.encode_trace_log import (
     TraceParts,
-    TraceTokenRegistry,
     format_trace_parts,
 )
+from src.core.diagnostics.encode_trace_tokens import TraceTokenRegistry
 
 TOKENS = TraceTokenRegistry()
 _AT = 1_700_000_000.0

@@ -17,7 +17,13 @@ from datetime import datetime
 from typing import TextIO
 from unittest import mock
 
+from src.core.diagnostics import encode_trace_locks as trace_locks_module
 from src.core.diagnostics import encode_trace_log as trace_log_module
+from src.core.diagnostics import encode_trace_tokens as trace_tokens_module
+from src.core.diagnostics.encode_trace_locks import (
+    TraceLockTimeoutError,
+    trace_log_lock,
+)
 from src.core.diagnostics.encode_trace_log import (
     ENCODE_TRACE_BACKUP_COUNT,
     ENCODE_TRACE_HANDLER_NAME,
@@ -27,19 +33,19 @@ from src.core.diagnostics.encode_trace_log import (
     EncodeTraceFileHandler,
     EncodeTraceFilter,
     EncodeTraceFormatter,
-    TraceLockTimeoutError,
     TraceParts,
-    TraceTokenRegistry,
     _create_handler,
-    _name_digest,
-    _trace_log_lock,
-    fallback_token,
     format_trace_parts,
     install_encode_trace_log,
-    register_trace_token,
     remove_encode_trace_log,
     trace_log_installed,
     trace_path,
+)
+from src.core.diagnostics.encode_trace_tokens import (
+    TraceTokenRegistry,
+    _name_digest,
+    fallback_token,
+    register_trace_token,
 )
 from src.core.diagnostics.runtime import shutdown_diagnostics, start_diagnostics
 from src.service.encode.encode_trace import (
@@ -231,7 +237,7 @@ class TokenRegistryTests(unittest.TestCase):
         count = 25
         script = (
             "import sys\n"
-            "from src.core.diagnostics.encode_trace_log import TraceTokenRegistry\n"
+            "from src.core.diagnostics.encode_trace_tokens import TraceTokenRegistry\n"
             "registry = TraceTokenRegistry(state_path=sys.argv[1])\n"
             f"for index in range({count}):\n"
             "    registry.register(7, f'child-{index}.mp4', sys.argv[2])\n"
@@ -701,7 +707,7 @@ class InstallTests(unittest.TestCase):
         previous_propagate = LOGGER.propagate
         with tempfile.TemporaryDirectory() as tmp:
             with mock.patch.object(
-                trace_log_module.TRACE_TOKENS, "configure_state", side_effect=[OSError("state"), None]
+                trace_tokens_module.TRACE_TOKENS, "configure_state", side_effect=[OSError("state"), None]
             ):
                 session = install_encode_trace_log(tmp)
             self.assertIsNone(session.handler)
@@ -976,15 +982,15 @@ class TraceFileHandlerTests(unittest.TestCase):
         root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
         script = (
             "import sys\n"
-            "from src.core.diagnostics.encode_trace_log import _trace_log_lock\n"
+            "from src.core.diagnostics.encode_trace_locks import trace_log_lock\n"
             "path = sys.argv[1]\n"
             "print('ready', flush=True)\n"
-            "with _trace_log_lock(path):\n"
+            "with trace_log_lock(path):\n"
             "    print('acquired', flush=True)\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
             lock_path = trace_path(tmp)
-            with _trace_log_lock(lock_path):
+            with trace_log_lock(lock_path):
                 child = subprocess.Popen(
                     [sys.executable, "-c", script, lock_path],
                     cwd=root,
@@ -1015,8 +1021,8 @@ class TraceFileHandlerTests(unittest.TestCase):
         root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
         script = (
             "import sys\n"
-            "from src.core.diagnostics.encode_trace_log import _trace_log_lock\n"
-            "with _trace_log_lock(sys.argv[1], 30.0):\n"
+            "from src.core.diagnostics.encode_trace_locks import trace_log_lock\n"
+            "with trace_log_lock(sys.argv[1], 30.0):\n"
             "    print('held', flush=True)\n"
             "    sys.stdin.read()\n"
         )
@@ -1045,20 +1051,20 @@ class TraceFileHandlerTests(unittest.TestCase):
         """잠금을 쥔 스레드나 다른 프로세스가 놓지 않아도 기한 뒤 TraceLockTimeoutError로 돌아오는지 검증"""
         with tempfile.TemporaryDirectory() as tmp:
             lock_path = trace_path(tmp)
-            with _trace_log_lock(lock_path):
+            with trace_log_lock(lock_path):
                 started = time.monotonic()
-                with self.assertRaises(TraceLockTimeoutError), _trace_log_lock(lock_path, 0.05):
+                with self.assertRaises(TraceLockTimeoutError), trace_log_lock(lock_path, 0.05):
                     pass
                 self.assertLess(time.monotonic() - started, 5.0)
             child = self._hold_lock_in_child(lock_path)
             assert child.stdin is not None
             started = time.monotonic()
-            with self.assertRaises(TraceLockTimeoutError), _trace_log_lock(lock_path, 0.2):
+            with self.assertRaises(TraceLockTimeoutError), trace_log_lock(lock_path, 0.2):
                 pass
             self.assertLess(time.monotonic() - started, 5.0)
             child.stdin.close()
             child.wait(timeout=10.0)
-            with _trace_log_lock(lock_path, 5.0):
+            with trace_log_lock(lock_path, 5.0):
                 pass
 
     def test_posix_lock_polls_until_free_and_times_out_at_the_deadline(self) -> None:
@@ -1078,15 +1084,15 @@ class TraceFileHandlerTests(unittest.TestCase):
                     raise BlockingIOError
 
         freeing = _FakeFcntl(busy_calls=2)
-        with mock.patch.object(trace_log_module.importlib, "import_module", return_value=freeing):
-            trace_log_module._acquire_posix_lock(0, time.monotonic() + 5.0)
+        with mock.patch.object(trace_locks_module.importlib, "import_module", return_value=freeing):
+            trace_locks_module._acquire_posix_lock(0, time.monotonic() + 5.0)
         self.assertEqual(freeing.calls, 3)
         stuck = _FakeFcntl(busy_calls=10**9)
         with (
-            mock.patch.object(trace_log_module.importlib, "import_module", return_value=stuck),
+            mock.patch.object(trace_locks_module.importlib, "import_module", return_value=stuck),
             self.assertRaises(TraceLockTimeoutError),
         ):
-            trace_log_module._acquire_posix_lock(0, time.monotonic() + 0.05)
+            trace_locks_module._acquire_posix_lock(0, time.monotonic() + 0.05)
 
     def test_stalled_lock_holder_drops_records_without_blocking_or_disabling_the_handler(self) -> None:
         """다른 앱이 잠금을 쥐고 멈추면 기록 호출이 기한 뒤 돌아오고, 잠시 줄만 버린 뒤 다시 기록하는지 검증"""
@@ -1096,13 +1102,13 @@ class TraceFileHandlerTests(unittest.TestCase):
             self.addCleanup(handler.close)
             child = self._hold_lock_in_child(handler.baseFilename)
             assert child.stdin is not None
-            with mock.patch.object(trace_log_module, "TRACE_LOCK_TIMEOUT_SEC", 0.2):
+            with mock.patch.object(trace_locks_module, "TRACE_LOCK_TIMEOUT_SEC", 0.2):
                 started = time.monotonic()
                 handler.handle(_record(_parts(("sec", 1.0))))
                 self.assertLess(time.monotonic() - started, 5.0)
             self.assertFalse(handler._write_failed)
             # - 물러나는 동안에는 잠금을 다시 기다리지 않고 바로 버림
-            with mock.patch.object(trace_log_module, "_trace_log_lock", side_effect=AssertionError("잠금을 기다림")):
+            with mock.patch.object(trace_locks_module, "trace_log_lock", side_effect=AssertionError("잠금을 기다림")):
                 handler.handle(_record(_parts(("sec", 2.0))))
             child.stdin.close()
             child.wait(timeout=10.0)

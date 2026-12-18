@@ -14,10 +14,10 @@ from unittest import mock
 
 from src.core.config import RESULT_POLICY_ARCHIVE
 from src.core.diagnostics.encode_trace_log import (
-    TraceTokenRegistry,
     install_encode_trace_log,
     remove_encode_trace_log,
 )
+from src.core.diagnostics.encode_trace_tokens import TraceTokenRegistry
 from src.core.encode.encode_decision import (
     CAUSE_DISCARDED_BY_USER,
     CAUSE_PLACED,
@@ -369,7 +369,7 @@ class TestReplacePending(unittest.TestCase):
         with (
             mock.patch.object(encode_trace, "_IDENTITIES", TraceIdentityRegistry()),
             mock.patch.object(encode_trace, "_FINGERPRINTS", FingerprintCache()),
-            mock.patch("src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()),
+            mock.patch("src.core.diagnostics.encode_trace_tokens.TRACE_TOKENS", TraceTokenRegistry()),
             mock.patch.object(
                 encode_trace, "compute_fingerprint", side_effect=AssertionError("원본을 읽음")
             ) as fingerprint,

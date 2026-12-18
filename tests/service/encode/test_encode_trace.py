@@ -9,10 +9,12 @@ from unittest import mock
 
 from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.diagnostics.encode_trace_log import (
-    TraceTokenRegistry,
     install_encode_trace_log,
-    register_trace_token,
     remove_encode_trace_log,
+)
+from src.core.diagnostics.encode_trace_tokens import (
+    TraceTokenRegistry,
+    register_trace_token,
     trace_token_of,
 )
 from src.core.encode.encode_gate import GatePurpose
@@ -311,7 +313,7 @@ class TestIdentity(unittest.TestCase):
                 self.assertEqual(trace_token_of(41, logical), expected)
                 self.assertEqual(identity_of(source), logical)
                 with mock.patch(
-                    "src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()
+                    "src.core.diagnostics.encode_trace_tokens.TRACE_TOKENS", TraceTokenRegistry()
                 ):
                     register_item_trace(41, source, logical, size)
                     self.assertEqual(trace_token_of(41, logical), expected)
@@ -384,7 +386,7 @@ class TestIdentity(unittest.TestCase):
         registry = TraceIdentityRegistry()
         with (
             mock.patch.object(encode_trace, "_IDENTITIES", registry),
-            mock.patch("src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()),
+            mock.patch("src.core.diagnostics.encode_trace_tokens.TRACE_TOKENS", TraceTokenRegistry()),
         ):
             pre_batch = r"C:\media\pre.mp4"
             active = r"C:\media\active.mp4"
@@ -433,7 +435,7 @@ class TestIdentity(unittest.TestCase):
         registry = TraceIdentityRegistry()
         with (
             mock.patch.object(encode_trace, "_IDENTITIES", registry),
-            mock.patch("src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()),
+            mock.patch("src.core.diagnostics.encode_trace_tokens.TRACE_TOKENS", TraceTokenRegistry()),
             tempfile.TemporaryDirectory() as tmp,
         ):
             folder = os.path.join(tmp, "sub")
@@ -484,7 +486,7 @@ class TestIdentity(unittest.TestCase):
         registry = TraceIdentityRegistry(max_entries=2)
         with (
             mock.patch.object(encode_trace, "_IDENTITIES", registry),
-            mock.patch("src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()),
+            mock.patch("src.core.diagnostics.encode_trace_tokens.TRACE_TOKENS", TraceTokenRegistry()),
             tempfile.TemporaryDirectory() as tmp,
         ):
             current = [os.path.join(tmp, f"current_{index}.mp4") for index in range(2)]
@@ -529,7 +531,7 @@ class TestIdentity(unittest.TestCase):
         self._enable_trace_logs()
         with (
             mock.patch.object(encode_trace, "_IDENTITIES", TraceIdentityRegistry()),
-            mock.patch("src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()),
+            mock.patch("src.core.diagnostics.encode_trace_tokens.TRACE_TOKENS", TraceTokenRegistry()),
             tempfile.TemporaryDirectory() as tmp,
         ):
             folder = os.path.join(tmp, "sub")
@@ -565,7 +567,7 @@ class TestIdentity(unittest.TestCase):
         with (
             mock.patch.object(encode_trace, "_IDENTITIES", TraceIdentityRegistry()),
             mock.patch.object(encode_trace, "_FINGERPRINTS", FingerprintCache()),
-            mock.patch("src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()),
+            mock.patch("src.core.diagnostics.encode_trace_tokens.TRACE_TOKENS", TraceTokenRegistry()),
             tempfile.TemporaryDirectory() as tmp,
         ):
             sources: dict[str, str] = {}
@@ -601,7 +603,7 @@ class TestIdentity(unittest.TestCase):
         with (
             mock.patch.object(encode_trace, "_IDENTITIES", TraceIdentityRegistry()),
             mock.patch.object(encode_trace, "_FINGERPRINTS", FingerprintCache()),
-            mock.patch("src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()),
+            mock.patch("src.core.diagnostics.encode_trace_tokens.TRACE_TOKENS", TraceTokenRegistry()),
             tempfile.TemporaryDirectory() as tmp,
         ):
             folder = os.path.join(tmp, "sub")
@@ -653,7 +655,7 @@ class TestIdentity(unittest.TestCase):
     def test_batch_start_releases_tokens_of_finished_batches(self) -> None:
         """새 배치 시작 줄을 남길 때 지난 배치의 토큰은 해제하고 이 배치의 토큰은 그대로 둠"""
         with mock.patch(
-            "src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()
+            "src.core.diagnostics.encode_trace_tokens.TRACE_TOKENS", TraceTokenRegistry()
         ):
             register_trace_token(51, "old/a.mp4", "a" * 32)
             register_trace_token(52, "new/b.mp4", "b" * 32)

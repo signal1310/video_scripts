@@ -99,7 +99,7 @@ flowchart TD
 | `core/evaluation/` | 정책 체인 판정, `B_opt` 화질 등급, 출력 해상도 후보 선택, 예상 용량, AST 예외 규칙, 품질값 정밀 결정 순수 탐색 | `evaluator.py`, `classification_policy.py`, `downscale_resolver.py`, `size_estimator.py`, `exception_rules.py`, `sample_tuner.py` | `core/` 직속 |
 | `core/encode/` | 스트림 배치, 인코딩 계획/FFmpeg 인자, 인코더 시험, 진행 파싱/조기 중단/ETA 예측, 사후 검증/결정 기록/임시 파일 판정, 결과 지문, 프로세스/절전 제어 | `encode_plan.py`, `ffmpeg_command.py`, `encode_gate.py`, `encode_process.py`, `encode_paths.py`, `encode_fingerprint.py`, `power_state.py` | `core/` 직속, `ffmpeg`, `psutil`, WinAPI |
 | `core/settings/` | GUI 상태(`UiState`, `UiFilterState`, `UiLayoutState`, `UiPreviewInfoState`), 미리 보기 정보, 89종 단축키, 되돌리기, `config.json` JSONC 입출력 | `app_state.py`, `state_codec.py`, `ui_state.py`, `shortcuts.py`, `undo_history.py` | `core/` 직속 |
-| `core/diagnostics/` | 인스턴스별 세션 표식, 비정상 종료 보고서, 네이티브 로그, 브레드크럼, `dev.log`/`encode_trace.log`, 멈춤 감시, 진단 zip | `runtime.py`, `report.py`, `dev_logging.py`, `encode_trace_log.py`, `watchdog.py`, `dev_report.py` | `core/` 직속 |
+| `core/diagnostics/` | 인스턴스별 세션 표식, 비정상 종료 보고서, 네이티브 로그, 브레드크럼, `dev.log`/`encode_trace.log`, 멈춤 감시, 진단 zip | `runtime.py`, `report.py`, `dev_logging.py`, `encode_trace_log.py`, `encode_trace_locks.py`, `encode_trace_tokens.py`, `watchdog.py`, `dev_report.py` | `core/` 직속 |
 
 ### 3.3. `src/service/`
 

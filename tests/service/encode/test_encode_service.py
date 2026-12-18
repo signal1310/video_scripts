@@ -29,9 +29,11 @@ from src.core.config import (
     ClassifierConfig,
 )
 from src.core.diagnostics.encode_trace_log import (
-    TraceTokenRegistry,
     install_encode_trace_log,
     remove_encode_trace_log,
+)
+from src.core.diagnostics.encode_trace_tokens import (
+    TraceTokenRegistry,
     trace_token_of,
 )
 from src.core.encode.encode_decision import (
@@ -1015,7 +1017,7 @@ class TestCancelStopAndReplace(_ServiceCase):
             allowed.update({retry, rows[retry].part_path or "", designated, rows[designated].part_path or ""})
             runner = self._runner(settings)
             # - 다시 시작한 상황을 흉내 내 비어 있는 등록부를 설치 전에 갈아 끼워 핸들러가 그 등록부를 쓰게 함
-            with mock.patch("src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()):
+            with mock.patch("src.core.diagnostics.encode_trace_tokens.TRACE_TOKENS", TraceTokenRegistry()):
                 session = install_encode_trace_log(trace_dir)
                 try:
                     # - 네 동작이 직접 항목의 내용 토큰을 다시 등록해야 빈 등록부에서도 같은 토큰이 남음

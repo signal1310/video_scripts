@@ -29,9 +29,11 @@ from src.core.config import (
     ClassifierConfig,
 )
 from src.core.diagnostics.encode_trace_log import (
-    TraceTokenRegistry,
     install_encode_trace_log,
     remove_encode_trace_log,
+)
+from src.core.diagnostics.encode_trace_tokens import (
+    TraceTokenRegistry,
     trace_token_of,
 )
 from src.core.encode.encode_batch_book import (
@@ -1398,7 +1400,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         tokens = TraceTokenRegistry()
         with (
             mock.patch.object(encode_trace, "_IDENTITIES", registry),
-            mock.patch("src.core.diagnostics.encode_trace_log.TRACE_TOKENS", tokens),
+            mock.patch("src.core.diagnostics.encode_trace_tokens.TRACE_TOKENS", tokens),
             mock.patch.object(prompt_module, "ask_resume", return_value=ResumeChoice.RESUME),
             mock.patch.object(EncodeController, "resume") as resume,
             tempfile.TemporaryDirectory() as trace_dir,

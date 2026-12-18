@@ -26,7 +26,7 @@ from src.core.settings.app_state import AppState
 from src.core.settings.shortcuts import resolve_shortcuts
 from src.core.settings.undo_history import UndoableSnapshot
 from src.core.workspace_paths import format_root_dirs, parse_root_dirs, primary_root_dir
-from src.gui.constants import WINDOW_DEFAULT_HEIGHT, WINDOW_DEFAULT_WIDTH, browse_directory, call_later
+from src.gui.constants import WINDOW_DEFAULT_HEIGHT, WINDOW_DEFAULT_WIDTH, browse_directory
 from src.gui.controllers.data_cleanup_controller import DataCleanupController
 from src.gui.controllers.dialog_coordinator import DialogCoordinator
 from src.gui.controllers.encode_coordinator import EncodeCoordinator
@@ -65,12 +65,14 @@ from src.gui.window_composition import (
     WindowBindings,
     WindowCallbackBindings,
     WindowShutdownSteps,
+    WindowStartupActions,
     build_manual_target_host,
     build_menu_bar_callbacks,
     build_window_callbacks,
     connect_preview_info_refresh,
     connect_table_filters,
     create_shortcuts_and_columns,
+    schedule_window_startup,
 )
 from src.gui.window_layout import (
     attach_table_display,
@@ -84,7 +86,6 @@ from src.gui.window_layout import (
 )
 from src.service.session import ClassifierSession
 
-_SETTINGS_PREWARM_DELAY_MS: int = 1000
 REFRESH_NO_FOLDER_TEXT: str = "새로고침할 작업 폴더가 없습니다. 작업 폴더를 먼저 선택해 주세요."
 REFRESH_BUSY_TEXT: str = "작업 중에는 새로고침할 수 없습니다."
 
@@ -344,13 +345,15 @@ class MainWindow(QMainWindow):
             self.dialogs,
         )
         self._bindings.install_app_filter()
-        # - 창이 그려진 뒤 복원해야 진행 표시와 완료 반영이 보이므로 이벤트 루프 진입 후 실행
-        call_later(self, 0, self._restore_flow.start)
-        call_later(self, 0, lambda: self._encode.check_resume(self._current_root_dir()))
-        # - 표 전용 명령(Space 미리 보기)은 표에 포커스가 있어야 동작하므로 시작 직후 표에 포커스를 둠
-        call_later(self, 0, lambda: self.table_view.setFocus(Qt.FocusReason.OtherFocusReason))
-        # - 시작 직후의 복원과 첫 화면 표시가 끝난 뒤 생성해 시작 지연에 섞이지 않게 함
-        call_later(self, _SETTINGS_PREWARM_DELAY_MS, self._prewarm_settings_dialog)
+        schedule_window_startup(
+            self,
+            WindowStartupActions(
+                restore=self._restore_flow.start,
+                check_encode_resume=lambda: self._encode.check_resume(self._current_root_dir()),
+                focus_table=lambda: self.table_view.setFocus(Qt.FocusReason.OtherFocusReason),
+                prewarm_settings=self._prewarm_settings_dialog,
+            ),
+        )
 
     def _prewarm_settings_dialog(self) -> None:
         """설정 대화상자를 숨긴 상태로 미리 만들어 첫 열기 때의 생성 지연을 없앰"""

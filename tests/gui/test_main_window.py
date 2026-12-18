@@ -8,6 +8,7 @@ import threading
 import unittest
 from collections.abc import Generator
 from contextlib import ExitStack
+from dataclasses import fields
 from typing import Any
 from unittest import mock
 
@@ -42,6 +43,8 @@ from src.gui.settings.settings_dialog import SettingsDialog
 from src.gui.table.table_context_menu import apply_scale_algorithm
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.table_tooltips import scale_override_for
+from src.gui.window_composition import WindowCallbackBindings, build_window_callbacks
+from src.gui.window_layout import MainWindowCallbacks
 from src.service.analysis_store import AnalysisStore
 from src.service.session import ClassifierSession
 from tests._factories import make_report
@@ -524,6 +527,37 @@ class _SignalDisconnectRecorder:
         return self._signal.disconnect(slot)
 
 
+class WindowCallbackBindingsTests(unittest.TestCase):
+    """창 쪽 콜백 바인딩이 메인 창 콜백 묶음과 같은 공용 필드를 쓰는지 검증"""
+
+    def test_every_binding_field_reaches_built_callbacks(self) -> None:
+        """모든 바인딩 필드가 같은 객체로 조립된 콜백 묶음에 전달되는지 검증"""
+        values: dict[str, Any] = {
+            field.name: mock.Mock(name=field.name)
+            for field in fields(WindowCallbackBindings)
+        }
+        bindings = WindowCallbackBindings(**values)
+        callbacks = build_window_callbacks(
+            bindings,
+            header_bar_provider=mock.Mock,
+            filter_bar_provider=mock.Mock,
+        )
+        for field_name, value in values.items():
+            self.assertIs(getattr(callbacks, field_name), value, field_name)
+
+    def test_binding_and_callback_field_sets_stay_in_sync(self) -> None:
+        """파생 콜백을 뺀 두 필드 집합이 어긋나지 않는지 검증"""
+        binding_names = {field.name for field in fields(WindowCallbackBindings)}
+        callback_names = {field.name for field in fields(MainWindowCallbacks)}
+        derived_names = {
+            "on_open_explorer",
+            "on_append_exception",
+            "on_append_exceptions",
+            "on_remove_exceptions",
+        }
+        self.assertEqual(callback_names - derived_names, binding_names)
+
+
 class MainWindowLifecycleTraceTests(GuiTestCase):
     """메인 창 생성과 종료에서 협력 객체 호출 순서와 연결 수명을 검증"""
 
@@ -650,17 +684,19 @@ class MainWindowLifecycleTraceTests(GuiTestCase):
     def test_constructor_schedules_startup_calls_without_running_them(self) -> None:
         """생성자가 네 지연 호출을 등록 순서대로 예약만 하고, 실행하면 각 효과가 한 번씩 같은 순서와 인자로 나는지 검증"""
         self._isolated_root()
-        recorded: list[tuple[int, Any]] = []
+        recorded: list[tuple[object, int, Any]] = []
         events: list[str] = []
 
-        def fake_call_later(_owner: object, delay: int, callback: Any) -> None:
-            recorded.append((delay, callback))
+        def fake_call_later(owner: object, delay: int, callback: Any) -> None:
+            recorded.append((owner, delay, callback))
 
         def record(label: str) -> mock.Mock:
             return mock.Mock(side_effect=lambda *_args, **_kwargs: events.append(label))
 
         with ExitStack() as stack:
-            stack.enter_context(mock.patch("src.gui.main_window.call_later", new=fake_call_later))
+            stack.enter_context(
+                mock.patch("src.gui.window_composition.call_later", new=fake_call_later)
+            )
             stack.enter_context(
                 mock.patch.object(RestoreFlow, "start", new=record("restore.start"))
             )
@@ -686,8 +722,9 @@ class MainWindowLifecycleTraceTests(GuiTestCase):
                 mock.patch.object(window.dialogs, "prewarm_settings_dialog", new=prewarm)
             )
             self.assertEqual(events, [])
-            self.assertEqual([delay for delay, _ in recorded], [0, 0, 0, 1000])
-            for _, callback in recorded:
+            self.assertEqual([own for own, _, _ in recorded], [window] * len(recorded))
+            self.assertEqual([delay for _, delay, _ in recorded], [0, 0, 0, 1000])
+            for _, _, callback in recorded:
                 callback()
         self.assertEqual(
             events,

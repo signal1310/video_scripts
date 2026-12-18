@@ -5,13 +5,16 @@
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from functools import partial
+from typing import Any
 
+from PyQt6.QtCore import QObject
 from PyQt6.QtWidgets import QApplication, QMainWindow, QWidget
 
 from src.core.models import SummaryReport, VideoEvaluation
 from src.core.settings.undo_history import UndoableSnapshot
+from src.gui.constants import call_later
 from src.gui.controllers.data_cleanup_controller import DataCleanupController
 from src.gui.controllers.dialog_coordinator import DialogCoordinator
 from src.gui.controllers.encode_coordinator import EncodeCoordinator
@@ -221,6 +224,35 @@ class WindowCallbackBindings:
     can_start_drag: Callable[[], bool]
 
 
+_DERIVED_CALLBACK_FIELDS: frozenset[str] = frozenset(
+    {
+        "on_open_explorer",
+        "on_append_exception",
+        "on_append_exceptions",
+        "on_remove_exceptions",
+    }
+)
+
+
+def _shared_callback_values(bindings: WindowCallbackBindings) -> dict[str, Any]:
+    """바인딩 필드를 MainWindowCallbacks와 대조하고 공용 필드 값을 그대로 추출
+
+    - 파생 필드를 뺀 양쪽 필드가 어긋나면 콜백 누락을 조용히 넘기지 않도록 즉시 실패
+    """
+    binding_names = {field.name for field in fields(WindowCallbackBindings)}
+    callback_names = {field.name for field in fields(MainWindowCallbacks)}
+    derived_names = set(_DERIVED_CALLBACK_FIELDS)
+    expected_names = callback_names - derived_names
+    if not derived_names <= callback_names or binding_names != expected_names:
+        raise ValueError(
+            "WindowCallbackBindings 필드가 MainWindowCallbacks와 어긋남: "
+            f"누락 {sorted(expected_names - binding_names)}, "
+            f"초과 {sorted(binding_names - expected_names)}, "
+            f"파생 누락 {sorted(derived_names - callback_names)}"
+        )
+    return {field.name: getattr(bindings, field.name) for field in fields(WindowCallbackBindings)}
+
+
 def build_window_callbacks(
     bindings: WindowCallbackBindings,
     header_bar_provider: Callable[[], HeaderBar],
@@ -230,19 +262,10 @@ def build_window_callbacks(
 
     - 탐색기 열기와 예외 목록 갱신은 조립 시점에 아직 없는 위젯을 지연 조회
     """
+    shared = _shared_callback_values(bindings)
     return MainWindowCallbacks(
-        root_dir_provider=bindings.root_dir_provider,
-        on_browse_dir=bindings.on_browse_dir,
-        on_add_dir=bindings.on_add_dir,
-        on_toggle_recursive=bindings.on_toggle_recursive,
+        **shared,
         on_open_explorer=lambda: open_root_in_explorer(header_bar_provider().path_edit.text()),
-        on_analyze_fast=bindings.on_analyze_fast,
-        on_analyze_full=bindings.on_analyze_full,
-        on_analyze_frame=bindings.on_analyze_frame,
-        on_cancel=bindings.on_cancel,
-        on_open_settings=bindings.on_open_settings,
-        on_filter_changed=bindings.on_filter_changed,
-        on_exceptions_changed=bindings.on_exceptions_changed,
         on_append_exception=lambda keyword: update_filter_exceptions(
             filter_bar_provider(), [keyword], add=True
         ),
@@ -252,18 +275,31 @@ def build_window_callbacks(
         on_remove_exceptions=lambda keywords: update_filter_exceptions(
             filter_bar_provider(), keywords, add=False
         ),
-        on_selection_changed=bindings.on_selection_changed,
-        on_shortcut_analyze=bindings.on_shortcut_analyze,
-        on_reset_filters=bindings.on_reset_filters,
-        on_show_logs=bindings.on_show_logs,
-        on_export_csv=bindings.on_export_csv,
-        on_focus_search=bindings.on_focus_search,
-        on_analyze_mode_changed=bindings.on_analyze_mode_changed,
-        on_open_exception_editor=bindings.on_open_exception_editor,
-        on_manual_targets_requested=bindings.on_manual_targets_requested,
-        on_manual_targets_cleared=bindings.on_manual_targets_cleared,
-        can_start_drag=bindings.can_start_drag,
     )
+
+
+SETTINGS_PREWARM_DELAY_MS: int = 1000
+
+
+@dataclass(frozen=True, slots=True)
+class WindowStartupActions:
+    """창 생성 뒤 이벤트 루프 진입 시점에 실행할 시작 동작 묶음"""
+
+    restore: Callable[[], None]
+    check_encode_resume: Callable[[], None]
+    focus_table: Callable[[], None]
+    prewarm_settings: Callable[[], None]
+
+
+def schedule_window_startup(owner: QObject, actions: WindowStartupActions) -> None:
+    """창 시작 직후 지연 호출을 기존 순서와 지연 시간으로 소유 객체에 예약"""
+    # - 창이 그려진 뒤 복원해야 진행 표시와 완료 반영이 보이므로 이벤트 루프 진입 후 실행
+    call_later(owner, 0, actions.restore)
+    call_later(owner, 0, actions.check_encode_resume)
+    # - 표 전용 명령(Space 미리 보기)은 표에 포커스가 있어야 동작하므로 시작 직후 표에 포커스를 둠
+    call_later(owner, 0, actions.focus_table)
+    # - 시작 직후의 복원과 첫 화면 표시가 끝난 뒤 생성해 시작 지연에 섞이지 않게 함
+    call_later(owner, SETTINGS_PREWARM_DELAY_MS, actions.prewarm_settings)
 
 
 @dataclass(frozen=True, slots=True)

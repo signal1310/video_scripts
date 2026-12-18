@@ -338,6 +338,7 @@ def _validate_sequence_node(
 _ExprValidator = Callable[[Any, str, int], None]
 
 # - ast.parse 결과는 노드 클래스가 정확히 일치하므로 isinstance 서브클래스 탐색 없이 타입 조회로 충분
+# - 검증 표와 평가 표는 같은 노드 키 집합을 공유하는 계약이므로 한 모듈에서 함께 유지
 _AST_VALIDATORS: dict[type[ast.AST], _ExprValidator] = {
     ast.Constant: _validate_constant_node,
     ast.Name: _validate_name_node,
@@ -405,7 +406,7 @@ def _eval_guarded_binop(op: ast.operator, left: Any, right: Any) -> Any:
     return _BIN_OPS[type(op)](left, right)
 
 
-def _eval_slice_value(node: ast.Slice, env: dict[str, Any]) -> slice:
+def _eval_slice_node(node: ast.Slice, env: dict[str, Any]) -> slice:
     """슬라이스 하한, 상한, 간격을 평가해 slice 객체 생성"""
     lower = _eval_expr_ast(node.lower, env) if node.lower is not None else None
     upper = _eval_expr_ast(node.upper, env) if node.upper is not None else None
@@ -465,8 +466,6 @@ def _eval_subscript_node(node: ast.Subscript, env: dict[str, Any]) -> Any:
             f"인덱싱을 지원하지 않는 타입입니다: {type(target).__name__}",
             code=ErrorCode.RULE_INDEX_TYPE,
         )
-    if isinstance(node.slice, ast.Slice):
-        return target[_eval_slice_value(node.slice, env)]
     return target[_eval_expr_ast(node.slice, env)]
 
 
@@ -533,6 +532,7 @@ _AST_EVALUATORS: dict[type[ast.AST], _ExprEvaluator] = {
     ast.Attribute: _eval_attribute_node,
     ast.Call: _eval_call_node,
     ast.Subscript: _eval_subscript_node,
+    ast.Slice: _eval_slice_node,
     ast.BoolOp: _eval_boolop_node,
     ast.UnaryOp: _eval_unaryop_node,
     ast.BinOp: _eval_binop_node,
@@ -576,6 +576,27 @@ def _build_safe_predicate(
     return _predicate
 
 
+def validate_exception_expression(expr: str, param_name: str = "v") -> ast.expr:
+    """예외 조건식 문자열을 파싱하고 AST 화이트리스트 검증을 통과한 본문 노드 반환
+
+    - 구문 오류는 SyntaxError, 규칙 위반은 ErrorCode를 담은 DomainValueError로 전파
+    - 괄호로 감싼 람다는 람다 형식 오류로 거부
+    """
+    tree = ast.parse(expr.strip(), mode="eval")
+    if isinstance(tree.body, ast.Lambda):
+        raise DomainValueError(
+            "람다 식은 'lambda v: ...' 형태로 입력해야 합니다.",
+            code=ErrorCode.RULE_LAMBDA_FORMAT,
+        )
+    _validate_expr_ast(tree.body, param_name=param_name)
+    return tree.body
+
+
+def evaluate_exception_ast(node: ast.AST, env: dict[str, Any]) -> Any:
+    """사전 검증된 AST 노드를 eval/compile 없이 해석해 값 반환"""
+    return _eval_expr_ast(node, env)
+
+
 def validate_exception_token(
     token: str,
 ) -> tuple[Callable[[VideoProps], bool] | None, str | None]:
@@ -613,14 +634,8 @@ def validate_exception_token(
 
     if _ATTR_EXPR_PATTERN.search(expr):
         try:
-            tree = ast.parse(expr, mode="eval")
-            if isinstance(tree.body, ast.Lambda):
-                raise DomainValueError(
-                    "람다 식은 'lambda v: ...' 형태로 입력해야 합니다.",
-                    code=ErrorCode.RULE_LAMBDA_FORMAT,
-                )
-            _validate_expr_ast(tree.body, param_name="v")
-            return _build_safe_predicate(tree.body, "v"), None
+            body = validate_exception_expression(expr, param_name="v")
+            return _build_safe_predicate(body, "v"), None
         except (SyntaxError, ValueError) as exc:
             return None, f"조건식 오류 ({exc}): '{expr}'"
 

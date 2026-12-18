@@ -1,12 +1,11 @@
 import ast
 import unittest
-from unittest import mock
 
 from src.core.evaluation import exception_rules
 from src.core.evaluation.exception_rules import (
-    _eval_expr_ast,
-    _validate_expr_ast,
+    evaluate_exception_ast,
     split_exception_tokens,
+    validate_exception_expression,
     validate_exception_token,
 )
 from src.core.exceptions import DomainValueError, ErrorCode, VideoScriptsError
@@ -85,7 +84,6 @@ class TestExceptionRulesModule(unittest.TestCase):
         assert fn_chain is not None
         self.assertIsNone(err_chain)
         self.assertFalse(fn_chain(_SAMPLE_VID))
-
 
     def _assert_evaluates(self, cases: list[tuple[str, bool]]) -> None:
         for expr, expected in cases:
@@ -200,7 +198,6 @@ class TestExceptionRulesModule(unittest.TestCase):
             ]
         )
 
-
     def test_ast_node_handlers_accept_known_forms(self) -> None:
         """AST 노드 종류별 허용 예제가 검증을 통과하고 기존과 같은 값으로 평가되는지 고정"""
         self._assert_evaluates(
@@ -281,26 +278,22 @@ class TestExceptionRulesModule(unittest.TestCase):
         ]
         for expr, expected in cases:
             with self.subTest(expr=expr):
-                node = ast.parse(expr, mode="eval").body
                 with self.assertRaises(DomainValueError) as ctx:
-                    _validate_expr_ast(node, param_name="v")
+                    validate_exception_expression(expr, param_name="v")
                 self.assertEqual(ctx.exception.code, expected)
 
     def test_lambda_format_error_code(self) -> None:
         """람다 형식 검증 오류가 공개 ErrorCode 값을 유지하는지 고정"""
-        codes: list[ErrorCode] = []
-        original_error = DomainValueError
+        expr = "(lambda v: v.fps > 0)"
+        with self.assertRaises(DomainValueError) as ctx:
+            validate_exception_expression(expr)
+        self.assertEqual(ctx.exception.code, ErrorCode.RULE_LAMBDA_FORMAT)
+        self.assertIn("람다 식은 'lambda v: ...' 형태로 입력해야 합니다.", str(ctx.exception))
 
-        def _capture(message: str, *, code: ErrorCode, hint: str | None = None) -> DomainValueError:
-            codes.append(code)
-            return original_error(message, code=code, hint=hint)
-
-        with mock.patch.object(exception_rules, "DomainValueError", side_effect=_capture):
-            fn, err = validate_exception_token("(lambda v: v.fps > 0)")
+        fn, err = validate_exception_token(expr)
         self.assertIsNone(fn)
         assert err is not None
         self.assertIn("람다 식은 'lambda v: ...' 형태로 입력해야 합니다.", err)
-        self.assertEqual(codes, [ErrorCode.RULE_LAMBDA_FORMAT])
 
     def test_evaluation_error_codes(self) -> None:
         """평가 단계 오류가 공개 ErrorCode 값을 유지하는지 고정"""
@@ -317,8 +310,39 @@ class TestExceptionRulesModule(unittest.TestCase):
             with self.subTest(expr=expr):
                 node = ast.parse(expr, mode="eval").body
                 with self.assertRaises(VideoScriptsError) as ctx:
-                    _ = _eval_expr_ast(node, {"v": _SAMPLE_VID})
+                    _ = evaluate_exception_ast(node, {"v": _SAMPLE_VID})
                 self.assertEqual(ctx.exception.code, expected)
+
+    def test_ast_handler_tables_are_paired(self) -> None:
+        """검증, 평가 AST 핸들러 표가 같은 노드 키를 갖고 모든 핸들러가 호출 가능한지 고정"""
+        validator_table = exception_rules._AST_VALIDATORS
+        evaluator_table = exception_rules._AST_EVALUATORS
+        self.assertEqual(set(validator_table), set(evaluator_table))
+        representative_cases: dict[type[ast.AST], str] = {
+            ast.Constant: "lambda v: 1 == 1",
+            ast.Name: "lambda v: v == v",
+            ast.Attribute: "v.fps == 60",
+            ast.Call: "len(v.filename) > 3",
+            ast.Subscript: "v.codec[0] == 'h'",
+            ast.Slice: "v.codec[1:] == '264'",
+            ast.BoolOp: "v.fps == 60 and v.width == 1920",
+            ast.UnaryOp: "not v.fps == 0",
+            ast.BinOp: "v.fps / 2 == 30",
+            ast.Compare: "10 <= v.duration <= 200",
+            ast.IfExp: "lambda v: 1 if v.fps > 0 else 2",
+            ast.Tuple: "v.codec in ('h264', 'hevc')",
+            ast.List: "lambda v: len([1, 2]) == 2",
+            ast.Set: "lambda v: 1 in {1, 2}",
+        }
+        self.assertEqual(set(representative_cases), set(validator_table))
+        for node_type, expr in representative_cases.items():
+            with self.subTest(node_type=node_type.__name__, expr=expr):
+                self.assertTrue(callable(validator_table.get(node_type)))
+                self.assertTrue(callable(evaluator_table.get(node_type)))
+                fn, err = validate_exception_token(expr)
+                self.assertIsNone(err)
+                assert fn is not None
+                self.assertTrue(fn(_SAMPLE_VID))
 
     def test_video_props_derived_attribute_lookup(self) -> None:
         """VideoProps 파생 속성 조회가 허용 속성은 값을 돌려주고 그 밖은 판정 False로 차단하는지 고정"""

@@ -17,7 +17,6 @@ from src.core.encode.encode_start_state import (
     NO_TARGET_TEXT,
 )
 from src.core.encode.encode_state import EncodeState
-from src.core.encode.encoder_trial import EncoderTrialCache
 from src.core.encode.ffmpeg_capability import FfmpegCapability
 from src.core.workspace_paths import resolve_source_filepath
 from src.gui.controllers import encode_start_planner as planner_module
@@ -25,16 +24,12 @@ from src.gui.controllers.encode_start_planner import EncodeStartPlanner
 from src.service.encode.encode_history import EncodeHistory, NewItem
 from src.service.encode.encode_job import EncodeSettings
 from tests._factories import make_eval, make_video
+from tests.gui.controllers._encode_test_helpers import sync_cache
 
 _CODEC: str = "libx264"
 _USABLE = FfmpegCapability(
     "ffmpeg", "ffmpeg version 6.1", (6, 1), encoders=frozenset({_CODEC}), usable=True
 )
-
-
-def _sync_cache(returncode: int = 0) -> EncoderTrialCache:
-    """시험을 바로 끝내는 캐시. 백그라운드 스레드를 만들지 않음"""
-    return EncoderTrialCache(runner=lambda _command, _timeout: returncode, spawn=lambda task: task())
 
 
 class EncodeStartPlannerTests(unittest.TestCase):
@@ -58,7 +53,7 @@ class EncodeStartPlannerTests(unittest.TestCase):
         patcher = mock.patch.object(planner_module, "probe_ffmpeg_capability", return_value=_USABLE)
         patcher.start()
         self.addCleanup(patcher.stop)
-        trial = mock.patch.object(planner_module, "SHARED_ENCODER_TRIAL_CACHE", _sync_cache())
+        trial = mock.patch.object(planner_module, "SHARED_ENCODER_TRIAL_CACHE", sync_cache())
         trial.start()
         self.addCleanup(trial.stop)
         self.report: Any = self._report([make_eval(make_video(filename="a.mp4"))])

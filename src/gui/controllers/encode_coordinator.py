@@ -26,6 +26,7 @@ from src.core.encode.encode_start_state import StartState
 from src.core.encoder_specs import get_encode_codec_label
 from src.core.models import SummaryReport, VideoEvaluation
 from src.core.workspace_paths import resolve_source_filepath
+from src.gui.constants import ENCODE_LABEL
 from src.gui.controllers.batch_view_controller import BatchViewHost
 from src.gui.controllers.encode_cleanup import LeftoverCleanup
 from src.gui.controllers.encode_completion import CompletionFlow
@@ -33,7 +34,7 @@ from src.gui.controllers.encode_controller import EncodeController
 from src.gui.controllers.encode_item_actions import EncodeItemActions, notify_text
 from src.gui.controllers.encode_result_feed import SHOWN_STATES, ResultFeed
 from src.gui.controllers.encode_resume_prompt import EncodeResumePrompt
-from src.gui.controllers.encode_run_tracker import ENCODE_LABEL, EncodeRunTracker
+from src.gui.controllers.encode_run_tracker import EncodeRunTracker
 from src.gui.controllers.encode_start_planner import EncodeStartPlanner
 from src.gui.controllers.encode_window_wiring import CompareOpener, EncodeWindowWiring
 from src.gui.controllers.manual_target_reload import ManualTargetReloader
@@ -243,11 +244,16 @@ class EncodeCoordinator:
     def start_state(self) -> StartState:
         """현재 조건으로 시작 항목 상태를 계산하고, 그 계산에 쓴 대상 수를 헤더 배지에 넘김
 
-        - 대상 수는 같은 계산에서 이미 세므로 상태를 다시 계산할 때 배지도 함께 맞춤
+        - 대상 수는 인코더 시험 전에 넘겨 시험이 실패해도 배지가 이전 값을 유지하지 않게 함
         """
-        state, target_count = self._planner.check(self.is_running, self._book.has_batch)
-        if self._header_bar is not None:
-            self._header_bar.set_encode_target_count(target_count)
+
+        def update_badge(target_count: int) -> None:
+            if self._header_bar is not None:
+                self._header_bar.set_encode_target_count(target_count)
+
+        state, _target_count = self._planner.check(
+            self.is_running, self._book.has_batch, on_target_count=update_badge
+        )
         return state
 
     def start_from_menu(self) -> None:

@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from collections.abc import Callable
 from typing import Any, cast
 from unittest import mock
 
@@ -76,6 +77,7 @@ from src.service.encode.encode_job import EncodeJob, EncodeSettings, job_to_json
 from src.service.encode.encode_reasons import PART_LEFT, RESUME_ARGS_CHANGED
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import GuiTestCase, isolate_app_state, make_menu_callbacks
+from tests.gui.controllers._encode_test_helpers import sync_cache
 
 _APP = QApplication.instance() or QApplication([])
 _WAIT_SEC: float = 5.0
@@ -119,11 +121,6 @@ class _BlockingRetryRunner:
 
 _USABLE = FfmpegCapability("ffmpeg", "ffmpeg version 6.1", (6, 1), encoders=frozenset({_CODEC}), usable=True)
 _UNUSABLE = FfmpegCapability("ffmpeg", "", None, usable=False, reason="찾을 수 없음")
-
-
-def _sync_cache(returncode: int = 0) -> EncoderTrialCache:
-    """시험을 바로 끝내는 캐시. 백그라운드 스레드를 만들지 않음"""
-    return EncoderTrialCache(runner=lambda _command, _timeout: returncode, spawn=lambda task: task())
 
 
 def _report(root: str, evaluations: list[VideoEvaluation]) -> Any:
@@ -192,7 +189,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.parent = QWidget()
         self.addCleanup(self.parent.deleteLater)
         self.capability = _USABLE
-        self.trial = _sync_cache()
+        self.trial = sync_cache()
         self.probe_calls: list[str] = []
         self.stores: list[AnalysisStore] = []
         self.histories: list[EncodeHistory] = []
@@ -780,23 +777,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.assertNotEqual(status.state, CHIP_STATE_RUNNING)
 
     def test_start_state_feeds_the_target_count_to_the_header_badge(self) -> None:
-        """시작 항목 상태를 계산할 때 그 계산에 쓴 대상 수를 헤더 배지로 넘기는지 검증"""
-        header = mock.Mock(spec=HeaderBar)
-        self.coordinator.attach_menu(
-            make_menu_callbacks(),
-            get_report=lambda: self.report,
-            open_settings=self._open_settings,
-            on_changed=self._on_changed,
-            header_bar=header,
-        )
-        header.set_encode_target_count.reset_mock()
-        self.coordinator.start_state()
-        expected = header.set_encode_target_count.call_args.args[0]
-        self.assertEqual(expected, 1)
-        header.set_encode_target_count.assert_called_with(expected)
-
-    def test_header_badge_is_filled_after_the_start_state_check(self) -> None:
-        """헤더 배지는 같은 계산에서 센 대상 수를 쓰므로 시작 항목 상태 계산 뒤에 채우는지 검증"""
+        """시작 항목 상태를 계산할 때 그 계산에 쓴 대상 수를 시작 항목 상태 계산 뒤 헤더 배지로 넘기는지 검증"""
         header = mock.Mock(spec=HeaderBar)
         self.coordinator.attach_menu(
             make_menu_callbacks(),
@@ -809,13 +790,46 @@ class EncodeCoordinatorTests(GuiTestCase):
         original_check = EncodeStartPlanner.check
         header.set_encode_target_count.side_effect = lambda _count: order.append("badge")
 
-        def tracked_check(planner: EncodeStartPlanner, encode_running: bool, has_batch: bool) -> Any:
+        def tracked_check(
+            planner: EncodeStartPlanner,
+            encode_running: bool,
+            has_batch: bool,
+            *,
+            on_target_count: Callable[[int], None] | None = None,
+        ) -> tuple[Any, int]:
             order.append("check")
-            return original_check(planner, encode_running, has_batch)
+            return original_check(
+                planner, encode_running, has_batch, on_target_count=on_target_count
+            )
 
         with mock.patch.object(EncodeStartPlanner, "check", tracked_check):
             self.coordinator.start_state()
+        expected = header.set_encode_target_count.call_args.args[0]
+        self.assertEqual(expected, 1)
+        header.set_encode_target_count.assert_called_with(expected)
         self.assertEqual(order, ["check", "badge"])
+
+    def test_header_badge_gets_the_new_target_count_when_the_encoder_trial_raises(self) -> None:
+        """인코더 시험이 예외를 내도 계산한 대상 수를 헤더 배지에 넘기는지 검증"""
+        header = mock.Mock(spec=HeaderBar)
+        self.coordinator.attach_menu(
+            make_menu_callbacks(),
+            get_report=lambda: self.report,
+            open_settings=self._open_settings,
+            on_changed=self._on_changed,
+            header_bar=header,
+        )
+        header.set_encode_target_count.reset_mock()
+        self.report = _report(
+            self.root,
+            [make_eval(make_video(filename="a.mp4")), make_eval(make_video(filename="b.mp4"))],
+        )
+        with (
+            mock.patch.object(planner_module, "check_encoder", side_effect=RuntimeError("시험 실패")),
+            self.assertRaises(RuntimeError),
+        ):
+            self.coordinator.start_state()
+        header.set_encode_target_count.assert_called_once_with(2)
 
     def _start_with_views(self) -> tuple[mock.Mock, mock.Mock, str]:
         """배치를 시작하고 표와 하단 칩 함수를 연결한 뒤 대상 경로를 돌려줌"""
@@ -878,6 +892,19 @@ class EncodeCoordinatorTests(GuiTestCase):
         result = set_result.call_args.args[0]
         self.assertEqual((result.source_bytes, result.output_bytes, result.output_path), (2000, 800, output))
         self.assertIsNone(result.expected_delta_mb)
+
+    def test_progress_window_main_table_action_uses_the_attached_host_and_refresh_counts(self) -> None:
+        """진행 창의 표 아이콘 동작이 연결한 표 호스트와 개수 갱신 함수로 메인 표 임시 보기를 여는지 검증"""
+        host = mock.Mock()
+        refresh = mock.Mock()
+        self.coordinator.attach_view(mock.Mock(), mock.Mock(), host=host, refresh_counts=refresh)
+        self.coordinator.book.start([resolve_source_filepath(self.root, "a.mp4")])
+        self.coordinator.open_progress_window()
+        window = self._window()
+        with mock.patch.object(wiring_module, "BatchViewCoordinator") as view_class:
+            window._show_in_table_requested()
+        view_class.assert_called_once_with(self.parent, host, self.session, refresh)
+        view_class.return_value.show.assert_called_once_with(self.coordinator.book)
 
     def test_open_progress_window_shows_it_and_item_pause_reaches_the_book(self) -> None:
         """진행 창을 열면 보이고, 항목 일시중지 신호가 상태 저장소의 진행 중 표기에 반영되는지 검증"""

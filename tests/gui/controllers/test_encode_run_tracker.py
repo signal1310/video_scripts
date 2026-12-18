@@ -81,23 +81,26 @@ class EncodeRunTrackerTests(unittest.TestCase):
         self.finished_calls: list[object] = []
         self.new_targets: bool = True
         self.tracker = EncodeRunTracker(
-            self.book,
-            self.history,
-            self.results,
-            self.completion,
-            self._request_reload,
-            lambda: self.window,
-            lambda: self.window,
-            lambda: self.new_targets,
-            lambda: self.batch_id,
-            lambda: self.batch_settings,
-            self._notify_changed,
-            self._notify_book_changed,
-            self.notices.append,
-            self._consume_close_pending,
-            self._ready,
-            lambda: self.interrupted,
+            book=self.book,
+            history=self.history,
+            results=self.results,
+            completion=self.completion,
+            request_manual_reload=self._request_reload,
+            progress_window=self._window,
+            existing_progress_window=self._window,
+            has_new_targets=lambda: self.new_targets,
+            get_batch_id=lambda: self.batch_id,
+            get_batch_settings=lambda: self.batch_settings,
+            notify_changed=self._notify_changed,
+            notify_book_changed=self._notify_book_changed,
+            notify_retry_error=self.notices.append,
+            consume_close_pending=self._consume_close_pending,
+            on_ready_to_close=self._ready,
+            is_interrupted=lambda: self.interrupted,
         )
+
+    def _window(self) -> _RecordingWindow:
+        return self.window
 
     def _request_reload(self) -> None:
         self.reloads += 1
@@ -144,18 +147,13 @@ class EncodeRunTrackerTests(unittest.TestCase):
         self.completion.start.assert_not_called()
 
     def test_completion_flow_runs_only_for_a_clean_finished_batch(self) -> None:
-        """오류나 즉시 중지가 없고 배치 설정이 있으면 완료 후 동작을 카운트다운 흐름에 넘기는지 검증"""
+        """오류나 즉시 중지가 없고 배치 설정이 있으면 완료 후 동작을 넘기고, 예외 경우에는 실행하지 않는지 검증"""
         self.batch_settings = cast("EncodeSettings", mock.Mock(after_complete="sleep"))
         self.tracker.on_batch_finished(BatchFinished(batch_id=_BATCH_ID, error=""))
         self.completion.start.assert_called_once_with("sleep")
         self.completion.start.reset_mock()
         self.tracker.on_batch_finished(BatchFinished(batch_id=_BATCH_ID, error="boom"))
         self.tracker.on_batch_finished(None)
-        self.completion.start.assert_not_called()
-
-    def test_interrupted_batch_skips_the_completion_flow(self) -> None:
-        """사용자가 멈춘 배치는 배치 설정이 있어도 완료 후 동작을 실행하지 않는지 검증"""
-        self.batch_settings = cast("EncodeSettings", mock.Mock(after_complete="shutdown"))
         self.interrupted = True
         self.tracker.on_batch_finished(BatchFinished(batch_id=_BATCH_ID, error=""))
         self.completion.start.assert_not_called()

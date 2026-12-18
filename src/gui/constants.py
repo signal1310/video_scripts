@@ -65,6 +65,8 @@ MAX_LOG_HISTORY: int = 2000
 CSV_PREVIEW_ROW_LIMIT: int = 100
 CSV_PREVIEW_REFRESH_DEBOUNCE_MS: int = 150
 SAVED_COLOR_THRESHOLD_MB: float = 0.05
+# - 사용자 동작 기록에 남길 배치 작업 이름. 시작과 종료가 같은 이름을 씀
+ENCODE_LABEL: str = "인코딩 배치"
 
 # 강조 배경 위 아이콘/텍스트 공통 전경색
 ON_ACCENT_COLOR: str = "#FFFFFF"
@@ -147,6 +149,7 @@ __all__ = [
     "CSV_PREVIEW_REFRESH_DEBOUNCE_MS",
     "CSV_PREVIEW_ROW_LIMIT",
     "CUSTOM_PRESET_LABEL",
+    "ENCODE_LABEL",
     "FILTER_DEBOUNCE_MS",
     "FOLDER_NAME_FONT_PT",
     "FOLDER_NAME_PAD_X_PX",

@@ -122,16 +122,25 @@ class EncodeStartPlanner:
         report = self.current_report()
         return report is not None and bool(self.targets(report))
 
-    def check(self, encode_running: bool, has_batch: bool) -> tuple[StartState, int]:
+    def check(
+        self,
+        encode_running: bool,
+        has_batch: bool,
+        *,
+        on_target_count: Callable[[int], None] | None = None,
+    ) -> tuple[StartState, int]:
         """현재 조건의 시작 항목 상태와 그 계산에 쓴 인코딩 대상 수
 
         - FFmpeg 확인은 경로별로 한 번만 하고, 인코더는 공유 시험 캐시를 씀
-        - 대상 수는 상태 계산에서 이미 세므로 호출자가 헤더 배지에 그대로 넘김
+        - 대상 수는 상태 계산에서 이미 세므로 on_target_count가 있으면 인코더 시험 전에 넘김
         """
         config = self._config()
         capability = self._capability(config.execution.ffmpeg_path)
         report = self.current_report()
         targets = self.targets(report) if report is not None else []
+        target_count = len(targets)
+        if on_target_count is not None:
+            on_target_count(target_count)
         encoder = (
             check_encoder(capability, config.encode.encode_codec, SHARED_ENCODER_TRIAL_CACHE)
             if capability.usable
@@ -145,7 +154,7 @@ class EncodeStartPlanner:
             encoder=encoder,
             has_batch=has_batch,
         )
-        return state, len(targets)
+        return state, target_count
 
     def _config(self) -> ClassifierConfig:
         """호출 시점의 세션 설정"""

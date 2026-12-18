@@ -14,6 +14,7 @@ from src.core.diagnostics.events import ACTION_FINISH, CATEGORY_ENCODE, describe
 from src.core.encode.encode_batch_book import EncodeBatchBook, status_label
 from src.core.encode.encode_progress import LONG_RUN_NOTICE_SEC
 from src.core.encode.encode_state import EncodeState
+from src.gui.constants import ENCODE_LABEL
 from src.gui.controllers.encode_completion import CompletionFlow
 from src.gui.controllers.encode_result_feed import SHOWN_STATES, ResultFeed
 from src.gui.controllers.encode_worker import BatchFinished
@@ -26,8 +27,6 @@ from src.service.encode.encode_job import EncodeSettings
 logger = logging.getLogger(__name__)
 
 LONG_PAUSE_MINUTES: int = int(LONG_RUN_NOTICE_SEC // 60)
-# - 사용자 동작 기록에 남길 배치 작업 이름. 시작과 종료가 같은 이름을 씀
-ENCODE_LABEL: str = "인코딩 배치"
 LONG_PAUSE_LOG_TEMPLATE: str = (
     "인코딩 장시간 일시중지: {name}, {minutes}분을 넘게 멈춰 있습니다. " + LONG_PAUSE_CAUSE + " 오래 멈출 때는 현재 영상 후 중지를 권장합니다."
 )

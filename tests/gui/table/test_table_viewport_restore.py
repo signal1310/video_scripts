@@ -241,6 +241,24 @@ class TableViewportRestoreTests(GuiTestCase):
 
         self.assertNotEqual(self._current_filename(), "f042.mp4")
 
+    def test_focus_restore_keeps_the_anchored_top_row_at_viewport_top(self) -> None:
+        """저장한 포커스 행 복원이 살아 있는 맨 위 기준 스크롤을 덮어쓰지 않음을 검증"""
+        self.view.request_top_restore("f090.mp4", 90)
+        attach_viewport_restore(self.view, UiLayoutState(table_current_filename="f010.mp4"))
+        self._load()
+        _APP.processEvents()
+        self.assertTrue(
+            wait_until(lambda: self.view.rowAt(0) == 90, timeout_ms=_LAYOUT_SETTLE_MS),
+            f"기준 영상이 맨 위에 오지 않음: {self.view.rowAt(0)}",
+        )
+        self.assertEqual(self._current_filename(), "f010.mp4")
+
+        self.view.top_restore.settle()
+
+        self.assertEqual(self.view.rowAt(0), 90)
+        self.assertEqual(self.view.top_visible_row_key(), ("f090.mp4", 90))
+        self.assertEqual(self._current_filename(), "f010.mp4")
+
     def _current_filename(self) -> str:
         return filename_at_row(self.view, self.view.currentIndex().row())
 

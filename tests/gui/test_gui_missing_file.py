@@ -151,12 +151,16 @@ class TopFileAfterRemovalTests(GuiTestCase):
         os.remove(os.path.join(root, "v002.mp4"))
         mw._external_resync.request(immediate=True)
         self.assertTrue(_wait(lambda: view.proxy_model.rowCount() == len(names) - 1))
+        # - 기준을 먼저 놓아야 기준 영상 저장 값이 아니라 실제 뷰포트 맨 위를 확인할 수 있음
+        view.top_restore.settle()
+        expected_row = before[1] - 1
         # - 행이 빠진 뒤 기준 영상을 다시 맨 위에 놓는 스크롤도 이벤트 루프 뒤에 반영되므로
-        #   고정 시간 대기 대신 같은 영상이 맨 위에 남을 때까지 기다림
+        #   고정 시간 대기 대신 실제 뷰포트 맨 위 행이 자리 잡을 때까지 기다림
         self.assertTrue(
-            _wait(lambda: (view.top_visible_row_key() or ("", -1))[0] == before[0]),
-            f"맨 위 영상이 {before[0]}에서 바뀜: {view.top_visible_row_key()}",
+            _wait(lambda: view.rowAt(0) == expected_row),
+            f"뷰포트 맨 위 행이 {expected_row}가 아님: {view.rowAt(0)}",
         )
+        self.assertEqual(view.rowAt(0), expected_row)
         after = view.top_visible_row_key()
         assert after is not None
         self.assertEqual(after[0], before[0])

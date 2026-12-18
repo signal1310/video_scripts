@@ -19,7 +19,7 @@ from src.gui.table.table_selection_keeper import (
 )
 from src.gui.table.video_table_view import VideoTableView
 from tests._factories import make_eval, make_video
-from tests._gui_helpers import GuiTestCase
+from tests._gui_helpers import GuiTestCase, wait_until
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -119,6 +119,12 @@ class _FakeView:
 
     def setCurrentIndex(self, index: tuple[int, int], _flags: Any) -> None:
         self.current_row = index[0]
+
+    def verticalScrollBar(self) -> None:
+        return None
+
+    def horizontalScrollBar(self) -> None:
+        return None
 
 
 def _eval(filename: str) -> VideoEvaluation:
@@ -490,6 +496,40 @@ class CurrentVideoSignalTests(GuiTestCase):
         self.view.select_filenames({"b.mp4"})
         self.assertEqual(self.view.get_selected_filenames(), {"b.mp4"})
         self.assertFalse(self.view.is_selection_syncing())
+
+    def test_restore_keeps_viewport_scroll_when_focus_is_restored(self) -> None:
+        """행 초기화 뒤 포커스를 되돌려도 세로와 가로 스크롤 위치를 옮기지 않는지 검증"""
+        view = VideoTableView()
+        view.resize(400, 300)
+        view.show()
+        self.addCleanup(view.close)
+        evals = [_eval(f"v{i:03d}.mp4") for i in range(60)]
+        view.table_model.set_data_source(evals, root_dir="C:/work")
+        sel_model = view.selectionModel()
+        assert sel_model is not None
+        sel_model.setCurrentIndex(
+            view.group_model.index(0, 0),
+            QItemSelectionModel.SelectionFlag.ClearAndSelect
+            | QItemSelectionModel.SelectionFlag.Rows,
+        )
+        bar = view.verticalScrollBar()
+        hbar = view.horizontalScrollBar()
+        assert bar is not None
+        assert hbar is not None
+        self.assertTrue(wait_until(lambda: bar.maximum() > 0, timeout_ms=1000))
+        self.assertTrue(wait_until(lambda: hbar.maximum() > 0, timeout_ms=1000))
+        view.scrollTo(view.group_model.index(30, 0), view.ScrollHint.PositionAtTop)
+        self.assertTrue(wait_until(lambda: view.rowAt(0) == 30, timeout_ms=1000))
+        hbar.setValue(120)
+
+        view.table_model.set_data_source(evals[:-1], root_dir="C:/work")
+
+        self.assertEqual(bar.value(), 30)
+        self.assertTrue(wait_until(lambda: view.rowAt(0) == 30, timeout_ms=1000))
+        self.assertEqual(hbar.value(), 120)
+        current = view.get_evaluation_at(view.currentIndex())
+        assert current is not None
+        self.assertEqual(current.video.filename, "v000.mp4")
 
 
 if __name__ == "__main__":

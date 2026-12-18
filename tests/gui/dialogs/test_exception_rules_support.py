@@ -35,6 +35,15 @@ def make_video(filename: str, duration: float, codec: str = "h264") -> VideoProp
     )
 
 
+def make_videos() -> list[VideoProps]:
+    """규칙마다 매칭 수가 다르게 나오는 영상 세 개"""
+    return [
+        make_video("sample_a.mp4", 8.0),
+        make_video("sample_b.mp4", 30.0),
+        make_video("other.mp4", 5.0, codec="hevc"),
+    ]
+
+
 class TestRuleEntry(unittest.TestCase):
     """규칙 한 줄의 모드 판정과 켜짐 상태 변경 검증"""
 
@@ -140,11 +149,8 @@ class TestMatchCounter(unittest.TestCase):
 class TestRuleListState(unittest.TestCase):
     """규칙 목록, 되돌리기, 외부 교체 명령 검증"""
 
-    def make_videos(self) -> list[VideoProps]:
-        return [make_video("sample_a.mp4", 8.0), make_video("sample_b.mp4", 30.0)]
-
     def test_tokens_counts_and_flags(self) -> None:
-        state = RuleListState(["sample"], ["v.codec == \"hevc\""], self.make_videos())
+        state = RuleListState(["sample"], ["v.codec == \"hevc\""], make_videos())
         self.assertEqual(state.tokens(), (["sample"], ['v.codec == "hevc"']))
         self.assertEqual(state.count_for("sample"), 2)
         self.assertEqual(state.union_count(), 2)

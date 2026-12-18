@@ -25,38 +25,13 @@ from src.gui.styles.icons import get_active_palette, get_icon
 from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from src.gui.widgets import floating_popup as popup_module
 from tests._gui_helpers import GuiTestCase, activate_and_focus, release_key, wait_until
+from tests.gui.dialogs.test_exception_rules_support import make_video, make_videos
 
 _APP = QApplication.instance() or QApplication([])
 # - PyQt6 스텁이 QTest.mouseClick을 인스턴스 메서드로 선언해 정적 호출의 형식 검사가 실패하므로 호출 가능한 형태로 받음
 _send_mouse_click: Callable[..., None] = QTest.mouseClick
 _send_key_clicks: Callable[..., None] = QTest.keyClicks
 _send_key_click: Callable[..., None] = QTest.keyClick
-
-
-def make_video(filename: str, duration: float, codec: str = "h264") -> VideoProps:
-    """팝오버 매칭 수 검증용 최소 영상"""
-    return VideoProps(
-        filename=filename,
-        width=1920,
-        height=1080,
-        rotate_type=0,
-        fps=30.0,
-        vid_kbps=5000,
-        aud_kbps=128,
-        vid_size_MB=50.0,
-        duration=duration,
-        codec=codec,
-        keyframe_interval=1.0,
-    )
-
-
-def make_videos() -> list[VideoProps]:
-    """규칙마다 매칭 수가 다르게 나오는 영상 세 개"""
-    return [
-        make_video("sample_a.mp4", 8.0),
-        make_video("sample_b.mp4", 30.0),
-        make_video("other.mp4", 5.0, codec="hevc"),
-    ]
 
 
 class ExceptionRulesPopoverTests(GuiTestCase):

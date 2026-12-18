@@ -113,7 +113,7 @@ from src.service.encode.encode_reasons import (
 from src.service.encode.encode_resume import find_unrecorded_parts, prepare_resume
 from src.service.encode.encode_service import EncodeRunner
 from src.service.encode.encode_trace import TRACE_LOGGER_NAME, TRACE_PREFIX
-from src.service.encode.sample_tuner_service import SampleTunerCache
+from src.service.encode.sample_tuner_service import SampleTunerCache, TuneOptions
 from tests._factories import make_eval, make_video
 
 SOURCE_BYTES: int = 1000
@@ -2434,23 +2434,52 @@ class TestPreciseQualityTuneFlow(_ServiceCase):
         self.assertEqual(recorded.output_size, (1920, 1080))
         self.assertEqual(recorded.maxrate_kbps, 5400)
 
+    def _tune_options_with(self, settings: EncodeSettings, *, name: str = "clip.mp4") -> list[TuneOptions]:
+        """배치 설정으로 실제 정밀 결정 실행기가 탐색 함수에 넘긴 옵션을 모음"""
+        captured: list[TuneOptions] = []
+        result = TuneResult(best_quality=22.0, probes=(), converged=True, reason=REASON_CONVERGED)
+
+        def _tune(**kwargs: Any) -> TuneResult:
+            options: TuneOptions = kwargs["options"]
+            captured.append(options)
+            return result
+
+        def _build(**kwargs: Any) -> PreciseQualityTuner:
+            # - 실제 탐색 대신 옵션만 기록하고, 사용자 캐시와 실제 FFmpeg에는 닿지 않게 함
+            return PreciseQualityTuner(
+                **kwargs,
+                cache=SampleTunerCache(os.path.join(self._tmp.name, "video_cache.sqlite3")),
+                tune=_tune,
+                scan_black_ratios=lambda _path, _duration: None,
+            )
+
+        path = self._source(name)
+        job = self._saving_job(path, precise_tune=True)
+        batch_id = create_batch(self.history, settings, self.root, [job])
+        with mock.patch("src.service.encode.encode_item_execution.PreciseQualityTuner", side_effect=_build):
+            self._runner(settings, encoder=_FakeEncoder(sample_bytes=1)).run(batch_id)
+        return captured
+
     def test_settings_roundtrip_thresholds_reach_the_tuner_target(self) -> None:
-        """배치 설정의 화질 기준이 실제 정밀 결정 실행기의 목표로 전달되는지 확인"""
+        """배치 설정의 화질 기준이 실제 정밀 결정 탐색 옵션의 목표로 전달되는지 확인"""
         settings = dataclasses.replace(
             self._settings(),
             roundtrip_vmaf_threshold=99.0,
             roundtrip_ssim_threshold=0.999,
         )
-        precise_tuner = self._runner(settings).item_executor._precise_tuner()
-        self.assertEqual(precise_tuner._target, TuneTarget(vmaf_min=99.0, ssim_min=0.999))
+        options = self._tune_options_with(settings)
+        self.assertEqual(len(options), 1)
+        self.assertEqual(options[0].target, TuneTarget(vmaf_min=99.0, ssim_min=0.999))
 
     def test_settings_time_budget_reaches_the_tuner(self) -> None:
-        """배치 설정의 정밀 결정 제한 시간이 실제 정밀 결정 실행기로 전달되는지 확인"""
+        """배치 설정의 정밀 결정 제한 시간이 실제 정밀 결정 탐색 옵션 예산으로 전달되는지 확인"""
         settings = dataclasses.replace(self._settings(), precise_tune_time_budget_sec=180.0)
-        precise_tuner = self._runner(settings).item_executor._precise_tuner()
-        self.assertEqual(precise_tuner._time_budget_sec, 180.0)
-        default_tuner = self._runner(self._settings()).item_executor._precise_tuner()
-        self.assertEqual(default_tuner._time_budget_sec, TUNE_TIME_BUDGET_SEC)
+        configured = self._tune_options_with(settings, name="budget.mp4")
+        self.assertEqual(len(configured), 1)
+        self.assertEqual(configured[0].max_elapsed_sec, 180.0)
+        default = self._tune_options_with(self._settings(), name="default.mp4")
+        self.assertEqual(len(default), 1)
+        self.assertEqual(default[0].max_elapsed_sec, TUNE_TIME_BUDGET_SEC)
 
     def test_keyframe_fix_purpose_never_calls_the_tuner(self) -> None:
         path = self._source()

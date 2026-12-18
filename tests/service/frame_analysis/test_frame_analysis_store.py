@@ -154,6 +154,38 @@ class _CommitAndRollbackFailureConnection:
         return getattr(self._conn, name)
 
 
+class _RowPreDeletingConnection:
+    """지정한 DELETE가 실행되기 직전에 대응하는 행을 먼저 지워 실제 삭제 행 수가 줄어드는 연결 대역
+
+    - 조회 결과와 실제 삭제 사이에 행이 사라진 경우를 재현해, 보고 건수가 조회 목록이 아니라
+      실제 삭제 행 수인지 검증함
+    - 삭제 문장 접두사마다 한 번만 행을 먼저 지움
+    """
+
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        removals: Mapping[str, tuple[str, Sequence[object]]],
+    ) -> None:
+        self._conn = conn
+        self._removals = dict(removals)
+
+    @property
+    def in_transaction(self) -> bool:
+        return self._conn.in_transaction
+
+    def execute(self, sql: str, parameters: Any = ()) -> sqlite3.Cursor:
+        for prefix in list(self._removals):
+            if sql.startswith(prefix):
+                removal_sql, removal_parameters = self._removals.pop(prefix)
+                self._conn.execute(removal_sql, removal_parameters)
+                break
+        return self._conn.execute(sql, parameters)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._conn, name)
+
+
 class _StoreTestCase(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -1253,6 +1285,31 @@ class TestFrameStoreScopedCleanup(_StoreTestCase):
             self.assertEqual(self.store.clear_for_roots(), count)
         deletes = [text for text in statements if text.startswith("DELETE FROM frame_analysis_cache ")]
         self.assertEqual(len(deletes), 3)
+        self.assertEqual(self.store.count(), 0)
+
+    def test_clear_reports_rows_actually_deleted(self) -> None:
+        """조회한 뒤 삭제 직전에 행이 사라져도 실제로 지운 행 수만 반환하는지 검증"""
+        self.store.save(make_frame_record("first.mp4", fingerprint="a" * 32))
+        self.store.save(make_frame_record("second.mp4", fingerprint="b" * 32))
+        self._insert_legacy_row(filename="legacy_one.mp4", size=100, mtime=1)
+        self._insert_legacy_row(filename="legacy_two.mp4", size=100, mtime=1)
+        real = self.store._connections.connection()
+        proxy = _RowPreDeletingConnection(
+            real,
+            removals={
+                f"DELETE FROM {FRAME_ANALYSIS_TABLE} ": (
+                    f"DELETE FROM {FRAME_ANALYSIS_TABLE} WHERE filesize_bytes = ? AND fingerprint = ?",
+                    (100, "b" * 32),
+                ),
+                f"DELETE FROM {FRAME_ANALYSIS_LEGACY_TABLE} ": (
+                    f"DELETE FROM {FRAME_ANALYSIS_LEGACY_TABLE} WHERE filename = ?",
+                    ("legacy_two.mp4",),
+                ),
+            },
+        )
+        self.store._connections.connections[threading.get_ident()] = cast("sqlite3.Connection", proxy)
+
+        self.assertEqual(self.store.clear_for_roots(), 2)
         self.assertEqual(self.store.count(), 0)
 
 

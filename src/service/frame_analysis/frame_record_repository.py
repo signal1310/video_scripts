@@ -228,30 +228,32 @@ class FrameRecordRepository:
     def clear_for_roots(self, root_dirs: Sequence[str] | None = None) -> int:
         """화질 분석 캐시 행을 지우고 지운 행 수 반환
 
+        - 조회와 삭제를 한 쓰기 트랜잭션에서 해, 조회 뒤 다른 연결이 지운 행은 세지 않음
         - 수동 VR 보호와 잘라내기 제외 지정은 별도 테이블이라 함께 지우지 않음
         """
         keys = self._keys_under_roots(root_dirs)
-        content, legacy = self._connections.run(lambda conn: _frame_cache_keys(conn, root_dirs, keys))
-        if not content and not legacy:
-            return 0
 
         def _delete(conn: sqlite3.Connection) -> int:
+            deleted = 0
             with transaction(conn):
+                content, legacy = _frame_cache_keys(conn, root_dirs, keys)
                 for start in range(0, len(content), _LOOKUP_CHUNK_SIZE):
                     chunk = content[start : start + _LOOKUP_CHUNK_SIZE]
                     pairs = ", ".join("(?, ?)" for _ in chunk)
-                    conn.execute(
+                    cursor = conn.execute(
                         f"DELETE FROM {FRAME_ANALYSIS_TABLE} "
                         f"WHERE ({', '.join(CONTENT_KEY_COLUMN_NAMES)}) IN ({pairs})",
                         [value for key in chunk for value in key],
                     )
-                if legacy:
-                    conn.executemany(
+                    deleted += cursor.rowcount
+                for key in legacy:
+                    cursor = conn.execute(
                         f"DELETE FROM {FRAME_ANALYSIS_LEGACY_TABLE} "
                         "WHERE filename = ? AND filesize_bytes = ? AND mtime_ns = ?",
-                        legacy,
+                        key,
                     )
-            return len(content) + len(legacy)
+                    deleted += cursor.rowcount
+            return deleted
 
         return self._connections.run(_delete)
 

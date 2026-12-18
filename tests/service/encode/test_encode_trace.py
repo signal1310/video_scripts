@@ -245,10 +245,10 @@ class TestIdentity(unittest.TestCase):
             size = os.path.getsize(source)
             expected = f"f-{compute_fingerprint(source, size)[:12]}"
             register_identity(source, logical)
-            register_content_token(12, source, logical, size)
-            self.assertEqual(identity_of(source), logical)
             session = install_encode_trace_log(tmp)
             try:
+                register_content_token(12, source, logical, size)
+                self.assertEqual(identity_of(source), logical)
                 ItemTrace(12, identity_of(source)).start(quality=22.0)
                 trace(12, identity_of(source), "control", action="pause_one", applied=True)
                 trace(12, identity_of(source), "tune_search", event="end", end="ok", quality=21.0)
@@ -277,12 +277,16 @@ class TestIdentity(unittest.TestCase):
             for path, payload in ((same_a, b"same-bytes"), (same_b, b"same-bytes"), (other, b"other-bytes")):
                 with open(path, "wb") as handle:
                     handle.write(payload)
-            register_content_token(31, same_a, "first/a.mp4", os.path.getsize(same_a))
-            register_content_token(32, same_b, "second/b.mp4", os.path.getsize(same_b))
-            register_content_token(33, other, "second/c.mp4", os.path.getsize(other))
-            token_a = trace_token_of(31, "first/a.mp4")
-            token_b = trace_token_of(32, "second/b.mp4")
-            token_c = trace_token_of(33, "second/c.mp4")
+            session = install_encode_trace_log(first)
+            try:
+                register_content_token(31, same_a, "first/a.mp4", os.path.getsize(same_a))
+                register_content_token(32, same_b, "second/b.mp4", os.path.getsize(same_b))
+                register_content_token(33, other, "second/c.mp4", os.path.getsize(other))
+                token_a = trace_token_of(31, "first/a.mp4")
+                token_b = trace_token_of(32, "second/b.mp4")
+                token_c = trace_token_of(33, "second/c.mp4")
+            finally:
+                remove_encode_trace_log(session)
         self.assertIsNotNone(token_a)
         self.assertEqual(token_a, token_b)
         self.assertNotEqual(token_a, token_c)
@@ -300,15 +304,19 @@ class TestIdentity(unittest.TestCase):
             size = os.path.getsize(source)
             logical = "sub/clip.mp4"
             expected = f"f-{compute_fingerprint(source, size)[:12]}"
-            register_item_trace(41, source, logical, size)
-            self.assertEqual(trace_token_of(41, logical), expected)
-            self.assertEqual(identity_of(source), logical)
-            with mock.patch(
-                "src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()
-            ):
+            session = install_encode_trace_log(tmp)
+            try:
                 register_item_trace(41, source, logical, size)
                 self.assertEqual(trace_token_of(41, logical), expected)
                 self.assertEqual(identity_of(source), logical)
+                with mock.patch(
+                    "src.core.diagnostics.encode_trace_log.TRACE_TOKENS", TraceTokenRegistry()
+                ):
+                    register_item_trace(41, source, logical, size)
+                    self.assertEqual(trace_token_of(41, logical), expected)
+                    self.assertEqual(identity_of(source), logical)
+            finally:
+                remove_encode_trace_log(session)
 
     def test_register_content_token_skips_the_file_when_trace_logs_are_off(self) -> None:
         """추적 로거가 DEBUG를 받지 않으면 내용 지문을 읽지 않음"""
@@ -440,12 +448,12 @@ class TestIdentity(unittest.TestCase):
             self._start_batch(2)
             self.assertEqual(identity_of(source), logical)
             self.assertIn(source, registry)
-            register_content_token(2, source, identity_of(source), size)
-            self.assertEqual(trace_token_of(2, identity_of(source)), expected)
-            register_item_trace(2, source, logical, size)
-            self.assertEqual(trace_token_of(2, logical), expected)
             session = install_encode_trace_log(tmp)
             try:
+                register_content_token(2, source, identity_of(source), size)
+                self.assertEqual(trace_token_of(2, identity_of(source)), expected)
+                register_item_trace(2, source, logical, size)
+                self.assertEqual(trace_token_of(2, logical), expected)
                 trace(2, identity_of(source), "item", event="start", quality=22.0)
             finally:
                 remove_encode_trace_log(session)
@@ -479,7 +487,11 @@ class TestIdentity(unittest.TestCase):
             for index, path in enumerate(current):
                 register_identity(path, f"dir/current_{index}.mp4", 61)
             self.assertEqual(len(registry), 2)
-            register_item_trace(60, retried, logical, size)
+            session = install_encode_trace_log(tmp)
+            try:
+                register_item_trace(60, retried, logical, size)
+            finally:
+                remove_encode_trace_log(session)
             self.assertEqual(len(registry), 2)
             self.assertIn(retried, registry)
             self.assertEqual(identity_of(retried), logical)
@@ -512,16 +524,16 @@ class TestIdentity(unittest.TestCase):
             size = os.path.getsize(source)
             logical = "sub/clip.mp4"
             expected = f"f-{compute_fingerprint(source, size)[:12]}"
-            self._start_batch(60)
-            register_item_trace(60, source, logical, size)
-            self._start_batch(61)
-            self.assertEqual(identity_of(source), "clip.mp4")
-            self.assertIsNone(trace_token_of(60, logical))
-            register_item_trace(60, source, logical, size)
-            self.assertEqual(identity_of(source), logical)
-            self.assertEqual(trace_token_of(60, logical), expected)
             session = install_encode_trace_log(tmp)
             try:
+                self._start_batch(60)
+                register_item_trace(60, source, logical, size)
+                self._start_batch(61)
+                self.assertEqual(identity_of(source), "clip.mp4")
+                self.assertIsNone(trace_token_of(60, logical))
+                register_item_trace(60, source, logical, size)
+                self.assertEqual(identity_of(source), logical)
+                self.assertEqual(trace_token_of(60, logical), expected)
                 trace_replace(60, source, action="retry", end="fail")
             finally:
                 remove_encode_trace_log(session)

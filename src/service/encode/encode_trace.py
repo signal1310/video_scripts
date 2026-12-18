@@ -24,6 +24,7 @@ from src.core.diagnostics.encode_trace_log import (
     TraceParts,
     register_trace_token,
     release_trace_tokens_except,
+    trace_log_installed,
     trace_token_of,
 )
 from src.core.models import ActiveFrame
@@ -172,10 +173,10 @@ def register_content_token(
     """원본 내용 지문으로 추적 토큰을 등록. 이미 등록했으면 다시 읽지 않음
 
     - 워커 스레드에서 그 영상의 첫 추적 줄 전에 불러 보존 로그가 내용 기반 토큰을 쓰게 함
-    - 추적 로거가 DEBUG를 받지 않으면 소비자가 없으므로 파일을 읽기 전에 돌아감
+    - 보존 핸들러가 없거나 추적 로거가 DEBUG를 받지 않으면 소비자가 없으므로 파일을 읽기 전에 돌아감
     - 읽지 못하면 등록하지 않아 보존 로그가 프로세스 공용 무작위 키 HMAC으로 이름을 가림
     """
-    if not logger.isEnabledFor(logging.DEBUG):
+    if not trace_log_installed() or not logger.isEnabledFor(logging.DEBUG):
         return
     if trace_token_of(batch_id, logical_name) is not None:
         return

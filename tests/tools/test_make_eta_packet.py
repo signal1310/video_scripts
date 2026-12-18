@@ -192,12 +192,12 @@ class UnicodeDigitTests(unittest.TestCase):
     def test_path_and_filename_enum_values_are_not_copied_into_the_packet(self) -> None:
         """오래된 만들어진 로그의 경로나 파일 이름 같은 고정 어휘 값은 패킷에서 빠지고 정상 어휘는 남는지 검증"""
         lines = [
-            '[인코딩 추적] b=78 t=0.000 at=2026-12-12T09:00:00 v="-" '
+            '[인코딩 추적] b=78 t=0.000 at=2026-12-12T09:00:00+09:00 v="-" '
             "stage=batch ev=start encoder=C:clip.mp4 purpose=saving workers=1",
-            '[인코딩 추적] b=78 t=0.500 at=2026-12-12T09:00:01 v="f-0123456789ab" '
+            '[인코딩 추적] b=78 t=0.500 at=2026-12-12T09:00:01+09:00 v="f-0123456789ab" '
             "stage=item ev=start duration_sec=120 fps=30 quality=22 "
             r"source_res=C:\media\clip.mp4 codec=clip.mp4 output_size=1280x720 precise_tune=0",
-            '[인코딩 추적] b=78 t=1.000 at=2026-12-12T09:00:02 v="f-0123456789ab" '
+            '[인코딩 추적] b=78 t=1.000 at=2026-12-12T09:00:02+09:00 v="f-0123456789ab" '
             "stage=item ev=end sec=1.0 end=ok",
         ]
         batches, _skipped = convert_lines(lines)
@@ -228,16 +228,16 @@ class UnicodeDigitTests(unittest.TestCase):
     def test_unicode_digit_trace_tokens_are_skipped_or_ignored(self) -> None:
         """Unicode 숫자로 된 시각 토큰은 줄을 건너뛰고 수치 필드는 값을 비우는지 검증"""
         skipped_line = (
-            '[인코딩 추적] b=78 t=０.５ at=2026-12-12T09:00:00 v="f-0123456789ab" '
+            '[인코딩 추적] b=78 t=０.５ at=2026-12-12T09:00:00+09:00 v="f-0123456789ab" '
             'stage=batch ev=start workers=1 speed_factor=8.0'
         )
         batches, skipped = convert_lines([skipped_line])
         self.assertEqual(batches, [])
         self.assertEqual(skipped, 1)
         lines = [
-            '[인코딩 추적] b=78 t=0.000 at=2026-12-12T09:00:00 v="-" '
+            '[인코딩 추적] b=78 t=0.000 at=2026-12-12T09:00:00+09:00 v="-" '
             "stage=batch ev=start workers=1 speed_factor=8.0",
-            '[인코딩 추적] b=78 t=0.500 at=2026-12-12T09:00:01 v="f-0123456789ab" '
+            '[인코딩 추적] b=78 t=0.500 at=2026-12-12T09:00:01+09:00 v="f-0123456789ab" '
             "stage=item ev=start duration_sec=١٢٠ fps=３０ quality=２٢ "
             "source_res=١٩٢٠x١٠٨٠ output_size=１２８０x７２０ precise_tune=0",
         ]

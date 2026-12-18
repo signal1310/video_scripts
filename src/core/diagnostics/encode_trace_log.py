@@ -14,6 +14,7 @@ import contextlib
 import hashlib
 import hmac
 import importlib
+import json
 import logging
 import os
 import re
@@ -31,6 +32,7 @@ from src.core.diagnostics.paths import diagnostics_file
 
 ENCODE_TRACE_LOGGER_NAME: str = "src.service.encode.trace"
 ENCODE_TRACE_FILE_NAME: str = "encode_trace.log"
+ENCODE_TRACE_TOKEN_STATE_NAME: str = "encode_trace_tokens.json"
 ENCODE_TRACE_HANDLER_NAME: str = "video_scripts_encode_trace"
 ENCODE_TRACE_MAX_BYTES: int = 3 * 1024 * 1024
 ENCODE_TRACE_BACKUP_COUNT: int = 3
@@ -40,6 +42,7 @@ TOKEN_PREFIX: str = "f-"
 # - 32비트(8자리)는 영상 1만 개에서 1% 정도 충돌하므로 48비트로 넓혀 다른 영상이 섞이지 않게 함
 TOKEN_HEX_LEN: int = 12
 WALL_CLOCK_FORMAT: str = "%Y-%m-%dT%H:%M:%S"
+WALL_CLOCK_OFFSET_FORMAT: str = "%z"
 EMPTY_TOKEN: str = "-"
 BATCH_FILENAME: str = "-"
 SEC_KEY: str = "sec"
@@ -200,6 +203,12 @@ class EncodeTraceSession:
     directory: str | None = None
     previous_level: int | None = None
     previous_propagate: bool | None = None
+    token_state_path: str | None = None
+
+
+def _name_digest(logical_name: str) -> str:
+    """논리 파일 이름을 이름이 드러나지 않는 고정 길이 16진수로 바꿈"""
+    return hashlib.sha256(logical_name.encode("utf-8")).hexdigest()
 
 
 @dataclass
@@ -208,31 +217,50 @@ class TraceTokenRegistry:
 
     - 같은 배치 안에서 같은 내용은 등록 순서대로 접미사(-2, -3)를 붙여 다른 토큰이 되게 함
     - 배치가 다르면 같은 내용이 같은 토큰이 되어 실행을 건너도 대조할 수 있음
+    - 상태 파일을 주면 이름 대신 해시를 열쇠로 토큰 배정을 보존해 다시 시작해도 같은 파일이 같은 토큰을 씀
     """
 
+    state_path: str | None = None
     _tokens: dict[tuple[int, str], str] = field(default_factory=dict, repr=False)
     _counts: dict[tuple[int, str], int] = field(default_factory=dict, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _persist_failed: bool = field(default=False, repr=False)
+
+    def __post_init__(self) -> None:
+        """상태 파일 경로를 준 채 만들면 기존 배정을 읽어 들임"""
+        if self.state_path is not None:
+            self._load_locked()
+
+    def configure_state(self, state_path: str | None) -> None:
+        """토큰 배정 상태 파일 경로를 바꾸고 기존 파일이 있으면 읽어 들임"""
+        with self._lock:
+            if state_path == self.state_path:
+                return
+            self.state_path = state_path
+            self._persist_failed = False
+            if state_path is not None:
+                self._load_locked()
 
     def register(self, batch_id: int, logical_name: str, fingerprint: str) -> str:
         """논리 파일 이름에 내용 지문 토큰을 등록하고 그 토큰을 돌려줌. 이미 등록했으면 같은 토큰"""
-        key = (batch_id, logical_name)
+        key = (batch_id, _name_digest(logical_name))
         with self._lock:
             existing = self._tokens.get(key)
             if existing is not None:
                 return existing
             base = f"{TOKEN_PREFIX}{fingerprint[:TOKEN_HEX_LEN]}"
-            content_key = (batch_id, fingerprint)
+            content_key = (batch_id, base)
             count = self._counts.get(content_key, 0) + 1
             self._counts[content_key] = count
             token = base if count == 1 else f"{base}-{count}"
             self._tokens[key] = token
+            self._save_locked()
             return token
 
     def token_of(self, batch_id: int, logical_name: str) -> str | None:
         """등록된 토큰. 등록한 적이 없으면 None"""
         with self._lock:
-            return self._tokens.get((batch_id, logical_name))
+            return self._tokens.get((batch_id, _name_digest(logical_name)))
 
     def release_except(self, batch_id: int) -> None:
         """지정한 배치를 제외한 모든 등록을 지움
@@ -248,6 +276,97 @@ class TraceTokenRegistry:
             stale_counts = [key for key in self._counts if key[0] != batch_id]
             for key in stale_counts:
                 del self._counts[key]
+            if stale_tokens:
+                self._save_locked()
+
+    def _load_locked(self) -> None:
+        """상태 파일에서 이름 해시별 토큰을 읽어 들이고 접미사 수를 다시 셈
+
+        - 읽거나 해석하지 못한 파일은 지우지 않고 손상 이름으로 옮겨 보존한 뒤 새로 시작함
+        """
+        path = self.state_path
+        if path is None:
+            return
+        try:
+            with open(path, encoding="utf-8") as handle:
+                raw = handle.read()
+        except FileNotFoundError:
+            return
+        except OSError:
+            return
+        try:
+            payload: object = json.loads(raw)
+        except (ValueError, TypeError):
+            self._preserve_corrupt_locked(path)
+            return
+        if not isinstance(payload, dict):
+            self._preserve_corrupt_locked(path)
+            return
+        entries = payload.get("tokens")
+        if not isinstance(entries, list):
+            self._preserve_corrupt_locked(path)
+            return
+        for entry in entries:
+            if not isinstance(entry, list) or len(entry) != 3:
+                continue
+            batch, digest, token = entry
+            if (
+                isinstance(batch, bool)
+                or not isinstance(batch, int)
+                or not isinstance(digest, str)
+                or not isinstance(token, str)
+            ):
+                continue
+            self._tokens.setdefault((batch, digest), token)
+        self._recount_locked()
+
+    def _preserve_corrupt_locked(self, path: str) -> None:
+        """해석하지 못한 상태 파일을 손상 이름으로 옮겨 보존"""
+        corrupted = f"{path}.corrupt-{time.time_ns()}"
+        with contextlib.suppress(OSError):
+            os.replace(path, corrupted)
+
+    def _recount_locked(self) -> None:
+        """등록된 토큰에서 내용별 중복 접미사 수를 다시 셈"""
+        counts: dict[tuple[int, str], int] = {}
+        base_len = len(TOKEN_PREFIX) + TOKEN_HEX_LEN
+        for (batch_id, _digest), token in self._tokens.items():
+            base = token[:base_len]
+            suffix = token[base_len:]
+            count = int(suffix[1:]) if suffix.startswith("-") and suffix[1:].isdigit() else 1
+            key = (batch_id, base)
+            if count > counts.get(key, 0):
+                counts[key] = count
+        self._counts = counts
+
+    def _save_locked(self) -> None:
+        """상태 파일에 이름 해시별 토큰을 원자적으로 저장. 실패해도 등록은 계속함"""
+        path = self.state_path
+        if path is None:
+            return
+        entries: list[list[object]] = [
+            [batch_id, digest, token]
+            for (batch_id, digest), token in sorted(self._tokens.items())
+        ]
+        payload = {"version": 1, "tokens": entries}
+        parent = os.path.dirname(path) or "."
+        tmp_path: str | None = None
+        try:
+            os.makedirs(parent, exist_ok=True)
+            fd, tmp_path = tempfile.mkstemp(
+                dir=parent, prefix=".encode_trace_tokens_", suffix=".part"
+            )
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle, ensure_ascii=False)
+            os.replace(tmp_path, path)
+            self._persist_failed = False
+        except OSError:
+            if tmp_path is not None:
+                with contextlib.suppress(OSError):
+                    os.remove(tmp_path)
+            if not self._persist_failed:
+                self._persist_failed = True
+                logger.warning("추적 토큰 상태 파일을 저장하지 못했습니다", exc_info=True)
 
 
 # - 설치한 핸들러와 최초 설치 전 상태: 세션을 잃어버려도 다음 설치가 새로 붙이고,
@@ -279,6 +398,12 @@ def trace_token_of(batch_id: int, logical_name: str) -> str | None:
 def release_trace_tokens_except(batch_id: int) -> None:
     """프로세스 공용 등록부에서 지정한 배치를 제외한 지난 배치의 토큰을 해제"""
     TRACE_TOKENS.release_except(batch_id)
+
+
+def trace_log_installed() -> bool:
+    """추적 보존 핸들러가 지금 추적 로거에 붙어 있는지 여부"""
+    target = logging.getLogger(ENCODE_TRACE_LOGGER_NAME)
+    return any(handler.get_name() == ENCODE_TRACE_HANDLER_NAME for handler in target.handlers)
 
 
 def fallback_token(filename: str) -> str:
@@ -339,9 +464,10 @@ def _format_identity_value(
 
 
 def wall_clock(created: float | None) -> str:
-    """레코드 생성 시각(에폭 초)을 지역 벽시계 문자열로 바꿈. 없으면 지금 시각"""
-    moment = datetime.fromtimestamp(time.time() if created is None else created)
-    return moment.strftime(WALL_CLOCK_FORMAT)
+    """레코드 생성 시각(에폭 초)을 지역 벽시계와 숫자 UTC 오프셋 문자열로 바꿈. 없으면 지금 시각"""
+    moment = datetime.fromtimestamp(time.time() if created is None else created).astimezone()
+    offset = moment.strftime(WALL_CLOCK_OFFSET_FORMAT)
+    return f"{moment.strftime(WALL_CLOCK_FORMAT)}{offset[:3]}:{offset[3:]}"
 
 
 def format_trace_parts(
@@ -353,7 +479,7 @@ def format_trace_parts(
     """TraceParts를 내용 토큰과 허용 필드만 담은 추적 한 줄로 만듦
 
     - relative_sec를 주면 프로세스 시작 뒤 흐른 초를 t=로 적어 시간 순서를 다시 만들 수 있게 함
-    - at=에는 레코드의 지역 벽시계 시각을 적어 파일만으로 실행 시각을 알 수 있게 함
+    - at=에는 레코드의 지역 벽시계 시각과 UTC 오프셋을 적어 지역을 드러내지 않고 실행 시각을 알 수 있게 함
     """
     # - 배치 단위 줄의 파일 이름 자리("-")는 이름이 아니므로 토큰으로 바꾸지 않고 그대로 남김
     token = EMPTY_TOKEN
@@ -596,12 +722,15 @@ def install_encode_trace_log(
         target.propagate = False
     target.addHandler(created)
     _installed_handler = created
+    token_state_path = diagnostics_file(ENCODE_TRACE_TOKEN_STATE_NAME, directory)
+    TRACE_TOKENS.configure_state(token_state_path)
     return EncodeTraceSession(
         path=path,
         handler=created,
         directory=directory,
         previous_level=_saved_level,
         previous_propagate=_saved_propagate,
+        token_state_path=token_state_path,
     )
 
 
@@ -627,3 +756,6 @@ def remove_encode_trace_log(session: EncodeTraceSession | None) -> None:
         if _saved_propagate == session.previous_propagate:
             _saved_propagate = None
         session.previous_propagate = None
+    if session.token_state_path is not None:
+        TRACE_TOKENS.configure_state(None)
+        session.token_state_path = None

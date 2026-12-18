@@ -40,7 +40,9 @@ from src.service.encode.encode_trace import (
     RemainingTrace,
     identity_of,
     item_start_fields,
+    register_content_token,
     register_identity,
+    register_item_trace,
     trace,
     trace_batch_start,
     trace_stage,
@@ -66,6 +68,13 @@ def _tokens() -> TraceTokenRegistry:
 
 
 _TOKENS = _tokens()
+
+
+def _wall_clock(created: float) -> str:
+    """테스트용 지역 벽시계와 숫자 UTC 오프셋 문자열 생성"""
+    moment = datetime.fromtimestamp(created).astimezone()
+    offset = moment.strftime("%z")
+    return f"{moment.strftime('%Y-%m-%dT%H:%M:%S')}{offset[:3]}:{offset[3:]}"
 
 
 def _parts(*fields: tuple[str, object]) -> TraceParts:
@@ -120,6 +129,41 @@ class TokenRegistryTests(unittest.TestCase):
         self.assertEqual(registry.register(7, "a.mp4", _FINGERPRINT), _TOKEN)
         self.assertEqual(registry.register(7, "b.mp4", _FINGERPRINT), f"{_TOKEN}-2")
         self.assertEqual(registry.register(7, "c.mp4", _FINGERPRINT), f"{_TOKEN}-3")
+
+    def test_duplicate_content_tokens_stay_with_each_file_across_restart_and_order(self) -> None:
+        """중복 내용 토큰이 등록부를 새로 만들어 다른 순서로 등록해도 파일별로 안정되고 겹치지 않는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = os.path.join(tmp, "tokens.json")
+            first = TraceTokenRegistry(state_path=state_path)
+            a_first = first.register(7, "folder/a.mp4", _FINGERPRINT)
+            b_first = first.register(7, "folder/b.mp4", _FINGERPRINT)
+            self.assertEqual(a_first, _TOKEN)
+            self.assertEqual(b_first, f"{_TOKEN}-2")
+            restarted = TraceTokenRegistry(state_path=state_path)
+            b_alone = restarted.register(7, "folder/b.mp4", _FINGERPRINT)
+            a_second = restarted.register(7, "folder/a.mp4", _FINGERPRINT)
+            c_second = restarted.register(7, "folder/c.mp4", _FINGERPRINT)
+            self.assertEqual(b_alone, b_first)
+            self.assertEqual(a_second, a_first)
+            self.assertNotEqual(a_second, b_alone)
+            self.assertEqual(c_second, f"{_TOKEN}-3")
+            with open(state_path, encoding="utf-8") as handle:
+                text = handle.read()
+            for name in ("folder/a.mp4", "folder/b.mp4", "folder/c.mp4"):
+                self.assertNotIn(name, text)
+
+    def test_corrupt_token_state_is_preserved_and_registry_starts_fresh(self) -> None:
+        """토큰 상태 파일이 깨져 있으면 지우지 않고 손상 이름으로 옮긴 뒤 새로 등록하는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = os.path.join(tmp, "tokens.json")
+            with open(state_path, "w", encoding="utf-8") as handle:
+                handle.write("{broken")
+            registry = TraceTokenRegistry(state_path=state_path)
+            self.assertEqual(registry.register(7, "a.mp4", _FINGERPRINT), _TOKEN)
+            names = os.listdir(tmp)
+            self.assertTrue(any(name.startswith("tokens.json.corrupt-") for name in names))
+            with open(state_path, encoding="utf-8") as handle:
+                self.assertIn(_TOKEN, handle.read())
 
     def test_token_has_prefix_length_and_never_contains_the_name(self) -> None:
         """토큰이 f- 접두사와 12자리 16진수이고 원래 이름을 담지 않는지 검증"""
@@ -356,21 +400,23 @@ class FormatTests(unittest.TestCase):
         self.assertNotIn(fallback_token("-"), line)
 
     def test_relative_seconds_follow_the_batch_id_when_given(self) -> None:
-        """상대 시각을 주면 배치 번호 바로 뒤에 t=와 at=가 차례로 적히는지 검증"""
+        """상대 시각을 주면 배치 번호 바로 뒤에 t=와 시간대 표시가 붙은 at=가 차례로 적히는지 검증"""
         line = format_trace_parts(_parts(("quality", 22.0)), _TOKENS, 12.3456, _AT)
-        expected = datetime.fromtimestamp(_AT).strftime("%Y-%m-%dT%H:%M:%S")
+        expected = _wall_clock(_AT)
         self.assertTrue(line.startswith(f'[인코딩 추적] b=7 t=12.346 at={expected} v="'))
 
     def test_wall_clock_field_matches_the_record_time(self) -> None:
-        """at=가 레코드 생성 시각의 지역 벽시계 값인지 검증"""
+        """at=가 레코드 생성 시각의 지역 벽시계 값과 숫자 UTC 오프셋을 담는지 검증"""
         formatter = EncodeTraceFormatter(_TOKENS)
         record = logging.LogRecord("x", logging.DEBUG, __file__, 1, "raw", (), None)
         record.encode_trace = _parts(("quality", 22.0))
         record.created = _AT
         record.relativeCreated = 500.0
         line = formatter.format(record)
-        expected = datetime.fromtimestamp(_AT).strftime("%Y-%m-%dT%H:%M:%S")
+        expected = _wall_clock(_AT)
         self.assertIn(f"at={expected}", line)
+        self.assertRegex(expected, r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}$")
+        self.assertIsNotNone(datetime.fromisoformat(expected).tzinfo)
         self.assertIn(" t=0.500 ", line)
 
     def test_formatter_writes_non_decreasing_relative_times(self) -> None:
@@ -893,6 +939,31 @@ class RuntimeIntegrationTests(unittest.TestCase):
                 handler.get_name() == ENCODE_TRACE_HANDLER_NAME for handler in LOGGER.handlers
             )
         )
+
+    def test_developer_mode_without_preservation_does_not_read_fingerprints(self) -> None:
+        """개발자 모드에서 보존이 꺼져 있으면 내용 토큰 등록이 원본 지문을 읽지 않는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = start_diagnostics(
+                directory=tmp, developer_mode=True, encode_trace_keep=False, now=_WHEN, pid=9873
+            )
+            try:
+                self.assertIsNone(runtime.encode_trace)
+                self.assertFalse(
+                    any(
+                        handler.get_name() == ENCODE_TRACE_HANDLER_NAME
+                        for handler in LOGGER.handlers
+                    )
+                )
+                with mock.patch("src.service.encode.encode_trace.compute_fingerprint") as fingerprint:
+                    register_content_token(
+                        77, r"C:\media\dev_mode_clip.mp4", "sub/dev_mode_clip.mp4", 10
+                    )
+                    register_item_trace(
+                        77, r"C:\media\dev_mode_item.mp4", "sub/dev_mode_item.mp4", 10
+                    )
+                fingerprint.assert_not_called()
+            finally:
+                shutdown_diagnostics(runtime, now=_WHEN)
 
 
 class ProducerEndToEndTests(unittest.TestCase):

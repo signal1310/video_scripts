@@ -1826,6 +1826,25 @@ class TestContentFingerprintGate(_ServiceCase):
         self.assertEqual(store.count(), 0)
         self.assertEqual(os.path.getsize(path), SOURCE_BYTES)
 
+    def test_rewritten_source_skip_clears_stale_progress_series(self) -> None:
+        """다시 실행 때 내용이 바뀐 원본으로 건너뛴 항목은 이전 시도의 진행 시계열을 지우는지 검증"""
+        path = self._source()
+        store = self._analysis_store()
+        self._record(store, path)
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        self.history.set_progress_series(batch_id, path, '{"points":[[1.0,2.0]]}')
+        with open(path, "wb") as handle:
+            handle.write(b"t" * SOURCE_BYTES)
+        os.utime(path, ns=(MTIME_NS, MTIME_NS))
+
+        self._runner(settings, store=store).run(batch_id)
+
+        item = self.history.list_items(batch_id)[0]
+        self.assertIs(item.state, EncodeState.SKIPPED)
+        self.assertEqual(item.reason, SOURCE_CONTENT_CHANGED)
+        self.assertIsNone(self.history.get_progress_series(batch_id, path))
+
     def _run_with_store(self, path: str, store: Any) -> ItemRow:
         settings = self._settings()
         batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
@@ -3540,6 +3559,32 @@ class TestProgressSeriesStorage(_ServiceCase):
         self.history.set_progress_series(batch_id, path, '{"points":[[1.0,2.0]]}')
         self._runner(settings).run(batch_id)
         self.assertIs(self.history.list_items(batch_id)[0].state, EncodeState.DONE)
+        self.assertIsNone(self.history.get_progress_series(batch_id, path))
+
+    def test_stopped_item_clears_its_partial_progress_series(self) -> None:
+        """실행 중 중지해 대기로 돌아간 항목은 중간까지 모은 진행 시계열을 남기지 않는지"""
+        path = self._source("a.mp4")
+        clock_box = [CLOCK_START_SEC]
+        runner_holder: list[EncodeRunner] = []
+
+        def stop_at_third_block(block: int) -> None:
+            if block == 3:
+                runner_holder[0].cancel_one(path)
+
+        encoder = _ProgressEncoder(factors={"a.mp4": 1.1}, clock_box=clock_box, on_block=stop_at_third_block)
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        runner = EncodeRunner(
+            self.history, settings, probe=_FakeProbe(), process_factory=encoder.factory,
+            on_event=self.events.append, cpu_count=1, clock=lambda: clock_box[0],
+        )
+        self.addCleanup(runner.close_output_history)
+        runner_holder.append(runner)
+
+        runner.run(batch_id)
+
+        item = self.history.list_items(batch_id)[0]
+        self.assertIs(item.state, EncodeState.PENDING)
         self.assertIsNone(self.history.get_progress_series(batch_id, path))
 
 

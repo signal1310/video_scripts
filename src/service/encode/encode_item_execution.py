@@ -229,6 +229,9 @@ class ItemExecutor:
     def _finish(self, batch_id: int, row: ItemRow, job: EncodeJob, outcome: ItemOutcome) -> None:
         deps = self._deps
         deps.history.update_item(batch_id, row.source_path, build_finish_fields(outcome, utc_now_iso()))
+        if outcome.state in (EncodeState.PENDING, EncodeState.SKIPPED):
+            # - 중지나 건너뜀으로 끝난 시도의 부분 시계열은 다음 실행까지 남기지 않음
+            deps.history.delete_progress_series(batch_id, row.source_path)
         deps.emit(EncodeEvent(EVENT_STATE, batch_id, row.source_path, state=outcome.state, reason=outcome.reason))
         with self._lock:
             state = self._traces.pop(job.source_path, None)

@@ -97,6 +97,29 @@ class TestProgressSeriesCollector(unittest.TestCase):
         assert series.average_speed is not None
         self.assertAlmostEqual(series.average_speed, 1.0)
 
+    def test_samples_past_duration_are_not_added_to_last_bucket(self) -> None:
+        """원본 길이를 넘는 구간은 마지막 구간에 더하지 않고 정확히 끝나는 구간은 남기는지"""
+        collector = ProgressSeriesCollector(4.0, max_points=4)
+        collector.add(_sample(out_time=0.0, size=0), 1.0)
+        collector.add(_sample(out_time=3.5, size=3500), 2.0)
+        collector.add(_sample(out_time=4.0, size=4000), 3.0)
+        collector.add(_sample(out_time=5.0, size=50000), 4.0)
+        series = collector.build()
+        self.assertEqual(len(series.points), 2)
+        self.assertAlmostEqual(series.points[0].out_time_sec, 1.5)
+        self.assertAlmostEqual(series.points[0].bitrate_kbps, 8.0)
+        self.assertAlmostEqual(series.points[1].out_time_sec, 3.5)
+        self.assertAlmostEqual(series.points[1].bitrate_kbps, 8.0)
+
+        straddling = ProgressSeriesCollector(4.0, max_points=4)
+        straddling.add(_sample(out_time=0.0, size=0), 1.0)
+        straddling.add(_sample(out_time=3.5, size=3500), 2.0)
+        straddling.add(_sample(out_time=5.0, size=50000), 3.0)
+        points = straddling.build().points
+        self.assertEqual(len(points), 1)
+        self.assertAlmostEqual(points[0].out_time_sec, 1.5)
+        self.assertAlmostEqual(points[0].bitrate_kbps, 8.0)
+
 
 class TestProgressSeriesJson(unittest.TestCase):
     """저장한 JSON과 시계열의 왕복"""
@@ -114,6 +137,53 @@ class TestProgressSeriesJson(unittest.TestCase):
     def test_unreadable_entries_are_dropped(self) -> None:
         """해석할 수 없는 점과 값은 빼고 읽는지"""
         raw = '{"points": [[1.0, 2.0], ["x", 3.0], [4.0]], "average_speed": "fast", "last_frame": true}'
+        self.assertEqual(series_from_json(raw), ProgressSeries(points=(ProgressSeriesPoint(1.0, 2.0),)))
+
+    def test_malformed_json_returns_empty_series(self) -> None:
+        """손상된 JSON 문자열은 예외 없이 빈 시계열로 읽는지"""
+        for raw in ("", "{", '{"points": [', "not json"):
+            with self.subTest(raw=raw):
+                self.assertEqual(series_from_json(raw), ProgressSeries())
+
+    def test_non_object_json_returns_empty_series(self) -> None:
+        """객체가 아닌 JSON 값은 빈 시계열로 읽는지"""
+        for raw in ("[]", "null", '"text"', "12", "true"):
+            with self.subTest(raw=raw):
+                self.assertEqual(series_from_json(raw), ProgressSeries())
+
+    def test_wrong_field_types_are_ignored(self) -> None:
+        """필드 형식이 잘못된 항목은 빼고 읽는지"""
+        raw = '{"points": "bad", "average_speed": {}, "last_frame": "300"}'
+        self.assertEqual(series_from_json(raw), ProgressSeries())
+        raw = '{"points": [{"out": 1.0, "kbps": 2.0}], "average_speed": [], "last_frame": 1.5}'
+        self.assertEqual(series_from_json(raw), ProgressSeries())
+
+    def test_malformed_points_are_skipped(self) -> None:
+        """길이나 값의 형식이 잘못된 점은 빼고 읽는지"""
+        raw = (
+            '{"points": [[1.0, 2.0], [3.0], [4.0, 5.0, 6.0], "x", '
+            '["slow", 7.0], [8.0, "fast"], [null, 9.0], [10.0, null]], "average_speed": 1.0}'
+        )
+        expected = ProgressSeries(points=(ProgressSeriesPoint(1.0, 2.0),), average_speed=1.0)
+        self.assertEqual(series_from_json(raw), expected)
+
+    def test_boolean_numeric_values_are_rejected(self) -> None:
+        """불리언 평균 속도와 점 값은 숫자로 읽지 않는지"""
+        for speed in ("true", "false"):
+            with self.subTest(speed=speed):
+                raw = f'{{"points": [[true, 2.0], [1.0, false], [2.0, 3.0]], "average_speed": {speed}}}'
+                expected = ProgressSeries(points=(ProgressSeriesPoint(2.0, 3.0),))
+                self.assertEqual(series_from_json(raw), expected)
+
+    def test_non_finite_numeric_values_are_missing(self) -> None:
+        """NaN과 무한대 값은 없는 값으로 읽는지"""
+        raw = (
+            '{"points": [[NaN, 2.0], [1.0, Infinity], [2.0, -Infinity], [3.0, 4.0]], '
+            '"average_speed": Infinity, "last_frame": 12}'
+        )
+        expected = ProgressSeries(points=(ProgressSeriesPoint(3.0, 4.0),), last_frame=12)
+        self.assertEqual(series_from_json(raw), expected)
+        raw = '{"points": [[1.0, 2.0]], "average_speed": NaN}'
         self.assertEqual(series_from_json(raw), ProgressSeries(points=(ProgressSeriesPoint(1.0, 2.0),)))
 
 

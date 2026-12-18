@@ -187,6 +187,7 @@ class BatchControl:
                 "decisions_json": appended_decisions_json(
                     row.decisions_json, decision(STAGE_PRECHECK, RESULT_SKIP, CAUSE_SOURCE_CONTENT_CHANGED)),
             })
+            self._history.delete_progress_series(batch_id, row.source_path)
             trace(batch_id, identity_of(row.source_path), "content_check", event=EV_END, end="skip",
                   reason=reasons.SOURCE_CONTENT_CHANGED)
             dropped += 1

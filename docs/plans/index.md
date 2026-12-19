@@ -38,7 +38,7 @@
 
 | 계획 | 상태 | 선행 계획 | 대기 사유 |
 |---|---|---|---|
-| [encode-history](encode-history/plan.md) | `hold` | - | 1단계 착수 시 사용자 지시 대기, 2단계는 E2, E3 시안 확정도 필요 |
+| [encode-history](encode-history/plan.md) | `hold` | - | 0-4 기록 보존 분리 착수 지시 대기, 2단계 화면 구현 전 2-0 조사와 E2, E3 시안 확정 필요 |
 | [encode-eta-accuracy](encode-eta-accuracy/plan.md) | `hold` | - | 화면 연결은 다른 PC나 구성의 기록 2배치 이상과 4.4절 판정 통과 대기 |
 
 다음 작업은 각 계획의 `한눈에 보기`, 필요한 모델은 단계표에서 확인함.

@@ -56,10 +56,6 @@
 ## 3. 실행 성능
 
 * **선택 복원이 행 수에 따라 크게 느려짐**: 5,000행 중 2,000행 선택 복원 시 수~수십 초 소요(`SelectionKeeper`, `select_filenames`, `selectionChanged` 집계 검토).
-* **데이터 정리의 삭제 실패가 0건으로 보임**: 잠금 등으로 저장소 삭제 실패 시 0건 반환 및 지정 빈 지도 치환 문제 수정.
-* **폴더 범위 정리가 메모리의 폐기 표시를 전부 지움**: `EncodeBatchBook.clear_discarded`가 실제로 지운 경로만 반영하도록 수정.
-* **프레임 캐시 비우기의 삭제 건수가 실제와 다를 수 있음**: `frame_record_repository.py` 조회와 삭제를 한 쓰기 트랜잭션으로 묶어 실제 삭제 행 수 반환.
-* **SQLite 잠금 판별과 재시도 정책이 여러 곳에 정의됨**: `frame_store_connections.py`, `encode_history.py`, `encode_output_history.py` 정의를 공용 헬퍼로 통합.
 * **(예정) 데이터 정리 창의 `불러오는 중` 지연 줄이기**: [`frame_record_repository.py`](../src/service/frame_analysis/frame_record_repository.py) `_current_file_keys`의 앞뒤 구간 반복 읽기와 [`data_cleanup_preview_loader.py`](../src/gui/dialogs/data_cleanup_preview_loader.py)의 범위 전환 중첩 읽기 개선(범위 결과 캐시, 버린 읽기 중단, 위치 행 stat 일치 재사용).
 * **(보류) 파일 목록 중복 수집 제거**: `resolve_restore_keyframe_mode`, `count_pending_files`, `probe_directory_with_store`의 목록 수집 공유(15,000개 기준 약 30ms로 체감 지연 확인 시 진행).
 * **(보류) `PyAV`(`av`) 인프로세스 연동**: 키프레임 측정이 단일 `ffprobe` 호출에 통합되어 우선순위 낮음.
@@ -93,16 +89,6 @@
 
 * **(선택) `scripts/check_runner.py` 책임 분리**: 프로세스 실행과 취소, 빠른/재실행 모드, 간헐 실패 장부, 지문, 커버리지, 단계 조립(`_run_checks`, 복잡도 예외 표시 `noqa: C901`)이 한 파일에 있음. 분리는 설계 결정이 필요하며 상태를 부모에 남긴 얇은 위임 모듈로 나누지 않음.
 
-### 6.2. 감사에서 남은 낮음 지적
-
-* **(선택) 검증 스크립트 중복 정의**: `STATIC_STEP_LABELS`(`check_rerun.py`)와 `GATE_STEP_PREFIXES`(`check_runner.py`)가 두 곳에 있고, `QUICK_LOG_NOTE`와 `RERUN_LOG_NOTE`의 정의 위치가 사용 모듈과 어긋남. `git_output`(`check_quick.py`)과 `git_text`(`check_verified.py`)는 같은 Git 호출 래퍼가 중복됨.
-* **(선택) SQLite 상수와 보조 파일**: `SQLITE_BUSY_TIMEOUT_SEC` 저장소별 중복 통합, [`analysis_connection.py`](../src/service/analysis_connection.py) `SQLITE_SIDE_FILE_SUFFIXES`에 `-journal` 추가.
-* **(선택) 비교 캔버스**: [`frame_compare_canvas.py`](../src/gui/compare/frame_compare_canvas.py) 크기 조회 `lambda` 순환 참조 해소, 테스트 전용 `is_fit()` 정리.
-* **(선택) 테스트 도우미 중복**: `tests/gui/dialogs/` 예외 규칙 창 테스트 2개 모듈의 `make_video` 통합.
-- 배치 폴더가 작업 폴더 안인지 판정하는 코드가 `encode_resume_prompt.py`(`batch_in_roots`)와 `encode_history.py`(`_batch_in_roots`)에 두 벌 있음. 빈 폴더 문자열에서 결과가 달라(GUI 참, service 거짓) 통합 전에 의도를 정해야 함
-* **(선택) `session_persistence.py` 구조 결합**: `self.state.ui.filters`/`layout` 접근을 협력자 메서드나 좁은 값 전달로 줄이지 못하고 지역 별칭 정리만 수행함. 디미터 체인 수는 줄었지만 `AppState` 내부 구조 결합은 유지됨.
-* **(선택) 예외 규칙 `ErrorCode` 테스트의 비공개 임포트**: [`test_exception_rules.py`](../tests/core/evaluation/test_exception_rules.py)가 `_validate_expr_ast`/`_eval_expr_ast`를 직접 임포트하고 모듈 전역 `DomainValueError`를 mock함. 공개 `validate_exception_token`이 오류 코드를 문자열로 바꿔 잃으므로 공개 검증 진입점을 정할 때 해소.
-
 ### 6.4. 긴 함수
 
 * **(선택) 긴 함수**: `build_stylesheet`
@@ -124,8 +110,6 @@
 * **(추후) 진행 창 후속**: 디코딩 방식/순간 최고 비트레이트 표시, 최소 크기(380x440) 잘림, 결과 표 높이, 그래프 축 범위/라벨 겹침 개선.
 * **(추후) 재평가 취소 신호**: 창 종료 때 `ReportEvaluator.shutdown`에 취소 `threading.Event` 전달.
 * **(추후) FFmpeg 능력 확인 캐시**: `EncodeCoordinator` 실행 중 1회 캐시와 설정 탭 FFmpeg 새로 고침 연동 검토.
-* **(추후) `check.ps1` 병렬 실행의 1초 타임아웃 간헐 실패**: `tests.tools.test_check_runner` `test_fault_timeout_dumps_stack_inside_shard` 원인 조사.
-* **(본격 진행 예정) 병렬 부하에서 깨지는 시점 의존 테스트 결정적 수정**: `tests.gui.dialogs.test_exception_rules_dialog` `test_acceptance_enter_keeps_popover_open`과 `tests.gui.table.test_table_top_restore` `test_saved_file_stays_on_top_after_the_analysis_report_rebuilds_rows`를 타이머/함수 직접 호출로 전환.
 * **(선택) 전수 점검 이관 목록**(2026-12-03, 테스트 공백과 실기 확인):
   * 테스트 공백: `P1-D1`/`P1-D3`(지문, `excluded_dirnames`), `P2-D5`/`P2-D6`(`baseline_cq` 경계, 정책 우선순위), `P3-A-D6`/`P3-A-D7`(취소 중 CPU 재시도 금지, 절전, 메타데이터/색 인자), `P4-B-D1`(SSIM 캐시 복원), `P5-C-D4`(BMP 폴백 반대 순서), `P6-A-D10`(4판 미적중), `P6-B-D8`(도움말/CUI), `X1-a-D2`/`D5`/`D6`, `X1-b-D2`/`D3`/`D5`, `X2-a-D5`/`D7`\~`D9`, `X2-b-D7`/`D8`, `X3-a-D3`, `X3-b-D8`, `X4-a-D1`\~`D3`/`D7`, `X4-c-D6`.
   * 현행 유지: 명령 기록 표 영상 열 더블클릭 명령 복사([`app-data-and-ux.md`](policy/app-data-and-ux.md)).
@@ -138,7 +122,6 @@
 > 경로, 링크, 점 경로와 `docs/plans/index.md`의 계획 폴더, 상태, 계획별 `scope.json` 일치는 `tests/tools/test_metadata_sync.py`가 검사합니다. 변경 파일의 적용 범위 겹침과 문서 크기 기준은 `scripts/check_meta_reminders.py`가 안내합니다.
 
 * **(보류) 책임 설명 문장과 완료 여부 자동 판정**: 정확도가 낮아 신뢰를 떨어뜨리므로 하지 않고 정기 통합 리뷰로 대신함.
-* **(선택) `_doc_helpers.py` `decide` 곱셈 피연산자 및 스테이징 `.gitignore` 보강**: `criteria_tune_coverage_uses_mult`의 곱셈 양쪽 피연산자 동시 검증과 `.git` 없는 스테이징 사본의 격리 `.gitignore` 검사 여부 검토(현재 단계 말 `check.ps1`에서 전체 검사로 보완).
 
 ## 9. 계획서 큐 체계 (`docs/plans/`)
 

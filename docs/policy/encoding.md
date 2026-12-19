@@ -104,11 +104,15 @@ FFmpeg 능력 확인, 인코딩 계획, 품질 제어, 사후 검증과 비파�
   - **작업량 가중 진행률과 남은 시간**: 화면 남은 시간은 `encode_progress_estimate.py`가 계산한다. 작업량은 `길이 x 출력 화소(출력 크기 -> crop -> 원본) x fps`이며 미상 길이/작업량은 알려진 평균으로 보충한다. `DONE`/`REPLACE_PENDING`만 계획 전체를 집계하고 폐기/실패는 도달 위치만 반영하며 건너뜀/개별 중지/무위치 종료는 활성 범위에서 뺀다(단조 위치/진행률 유지).
     - 최근 45초(최대 240표본, 최소 2표본)와 `PausableClock`을 쓰며 진행 3% 또는 첫 진행 뒤 20초 전에는 `계산 중`이다. `MIN_BUSY`(0.5) 미만이면 마지막 추정치를 유지하고 10초 상수로 평활한다. 3초 미만 정밀 결정은 캐시 적중으로 평균에서 빼며 표본 공백 시 3초까지만 잔여 작업을 줄인다.
     - 별도 배치 예측 모듈(`encode_eta_forecast.py`)은 스크립트/테스트 전용이며 화면 연결은 보류 중이다.
-  - **비트레이트 그래프와 시계열**: 연속 일시중지를 합치고 이동평균 창을 비우며 미측정 점은 선만 끊는다. Y축은 최소 1000kbps, 여유 1.1배, 500kbps 올림, 기준선 호버 반경 3.0px이며 `PHASE_MAIN` 변경 `maxrate_kbps`를 반영한다. 저장 시계열은 중점 구간 누적으로 최대 120점을 기록한다.
+  - **비트레이트 그래프와 시계열**: 연속 일시중지를 합치고 이동평균 창을 비우며 미측정 점은 선만 끊는다. Y축은 최소 1000kbps, 여유 1.1배, 500kbps 올림, 기준선 호버 반경 3.0px이며 `PHASE_MAIN` 변경 `maxrate_kbps`를 반영한다. 저장 시계열은 중점 구간 누적으로 최대 120점을 기록하고 원본 길이를 넘는 구간은 마지막 구간에 더하지 않고 건너뛴다. 중지, 건너뜀, 내용 변경으로 끝난 항목의 부분 시계열은 지우고, 읽은 JSON의 깨진 항목, 불리언, 유한하지 않은 값, 실수 범위를 넘는 정수는 누락으로 다룬다.
   - **추적 로그와 결정 기록**: `encode_trace.log`(3MiB x 백업 3개)는 파일명 대신 내용 지문 토큰을 쓰고 진행/남은 시간은 첫 줄 즉시 이후 5초 간격이다. `dev.log`는 논리 이름과 원본 전체 경로를 남긴다. `encode_decision.py`는 단계, 결과, 원인과 스칼라 근거만 JSON 기록한다(깨진 JSON은 빈 목록, 오류 항목 제외).
+    - 토큰은 내용 지문 12자리 `f-<12hex>`와 배치 안 중복 접미사(`-2`)를 쓰며, 상태 파일(`encode_trace_tokens.json`)과 배치별 지문 캐시로 재시작이나 다음 배치 시작 뒤에도 같은 논리 이름에 같은 토큰을 되살린다. 새 배치 정리는 현재 배치와 다른 앱이 진행 중일 수 있는 더 새 배치 항목을 남긴다.
+    - 보존 핸들러가 없거나 추적 로거가 DEBUG를 받지 않으면 원본 지문을 읽지 않고, 교체 대기 화면처럼 원본을 읽지 않는 경로는 등록된 토큰이나 기억한 지문만 쓴다. 다른 앱과 토큰 상태 파일을 잠금 안에서 병합해 저장하며, 로그와 상태 파일 잠금은 1초만 기다린다. 로그 잠금 실패는 그 줄을 버리고 30초 동안 재시도하지 않으며, 상태 파일 잠금 실패는 30초 동안 파일 접근을 미루되 프로세스 메모리 등록은 계속한다.
+    - 영상 이름 표와 지문 캐시는 상한을 넘으면 최근 항목을 유지하고 현재 배치가 아닌 항목부터 버리며, 배치를 지정하지 않은 신원은 다음 배치 항목으로 옮긴다.
+    - `at=`는 지역 벽시계에 UTC 오프셋(`+09:00`)을 붙인다.
 - **설계 근거와 기각 대안**:
-  - 해상도/FPS 혼재 배치의 오차를 줄이려 작업량 가중을 채택했다. 보존 로그 토큰화는 경로 유출을 막고 교차 PC 식별을 지원한다. `encode_eta_forecast.py`는 독립 PC 검증 통과 전까지 화면 연결을 보류했다.
-- **기준 코드**: `src/core/encode/`(`encode_progress_estimate.py`, `encode_progress_run.py`, `encode_progress_values.py`, `encode_progress_view.py`, `encode_progress_series.py`, `encode_eta_forecast.py`, `encode_decision.py`, `encode_snapshot.py`, `encode_summary.py`), `src/core/diagnostics/encode_trace_log.py`, `src/service/encode/`(`encode_events.py`, `encode_trace.py`), `src/gui/encode/`(`encode_progress_state.py`, `bitrate_graph.py`)
+  - 해상도/FPS 혼재 배치의 오차를 줄이려 작업량 가중을 채택했다. 보존 로그 토큰화는 경로 유출을 막고 교차 PC 식별을 지원한다. `encode_eta_forecast.py`는 독립 PC 검증 통과 전까지 화면 연결을 보류했다. 추적 잠금 대기 상한과 실패 뒤 재시도 보류는 멈춘 다른 앱이 화면을 막지 않게 하고, 더 새 배치 토큰 보존은 동시 실행 앱의 배정을 잃지 않게 한다.
+- **기준 코드**: `src/core/encode/`(`encode_progress_estimate.py`, `encode_progress_run.py`, `encode_progress_values.py`, `encode_progress_view.py`, `encode_progress_series.py`, `encode_eta_forecast.py`, `encode_decision.py`, `encode_snapshot.py`, `encode_summary.py`), `src/core/diagnostics/`(`encode_trace_log.py`, `encode_trace_tokens.py`, `encode_trace_locks.py`), `src/service/encode/`(`encode_events.py`, `encode_trace.py`), `src/gui/encode/`(`encode_progress_state.py`, `bitrate_graph.py`)
 
 ## 인코딩 화면과 표 연동
 

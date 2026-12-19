@@ -23,10 +23,10 @@
 
 - **현행 규칙**:
   - **단일 DB 공존과 보존 구분**: `data/video_cache.sqlite3`(WAL, `synchronous = NORMAL`, 대기 5.0초)에 재생성 캐시(프로빙 내용/조회/위치, 화질 분석 캐시, 정밀 결정 캐시)와 사용자 기록/이력(해상도/크기 조절 지정, 표 선택, 화질 분석 지정 4종, 인코딩 배치/항목/시계열, 완료/태그 이름 이력)이 공존한다. JSON 중 `data/analysis_timing.json`(최근 10회)은 캐시, `data/analyzed_dirs.json`(볼륨 ID+상대 경로+`recursive`, 미연결 드라이브 옛 키 보존)은 분석 완료 기록이다.
-  - **손상 보존과 스키마 이전**: `AnalysisConnection`은 열기/초기화 중 `OperationalError`(잠금, 경로, 디스크 부족)를 상위로 전파해 저장소를 비활성화하고, 그 밖의 `DatabaseError`만 DB 본체와 존재하는 `-wal`/`-shm`을 `.corrupt-<나노초>`로 `os.replace` 보존한 뒤 새 DB를 만든다. 분석 스키마 이전은 `DROP` 없이 `ALTER TABLE ADD COLUMN` 또는 공통 열 복사 재구성(DB 크기 2.0배 여유 부족 시 `OperationalError` 중단)을 쓰며 작업 기록과 지정 표를 건드리지 않는다(캐시 재사용/승격 [분석 정책](analysis.md) 참조).
+  - **손상 보존과 스키마 이전**: `AnalysisConnection`은 열기/초기화 중 `OperationalError`(잠금, 경로, 디스크 부족)를 상위로 전파해 저장소를 비활성화하고, 그 밖의 `DatabaseError`만 DB 본체와 존재하는 `-wal`/`-shm`/`-journal`을 `.corrupt-<나노초>`로 `os.replace` 보존한 뒤 새 DB를 만든다. 분석 스키마 이전은 `DROP` 없이 `ALTER TABLE ADD COLUMN` 또는 공통 열 복사 재구성(DB 크기 2.0배 여유 부족 시 `OperationalError` 중단)을 쓰며 작업 기록과 지정 표를 건드리지 않는다(캐시 재사용/승격 [분석 정책](analysis.md) 참조).
   - **트랜잭션과 잠금 재시도**: `AnalysisConnection`/`FrameStoreConnections`는 COMMIT/ROLLBACK 실패로 트랜잭션이 남은 연결을 폐기한다. 단발 조회는 `run_isolated`, UI 스레드 행 정리(`run_cleanup`)는 0.2초 타임아웃(실패 시 경고 후 건너뜀)을 쓴다. `FrameStoreConnections`, `EncodeHistory`, `EncodeOutputHistory`는 스레드별 연결과 `locked`/`busy` 5회 지수 백오프(`0.05 * 2^attempt`초) 재시도를 쓴다.
   - **현행 예외와 JSON 읽기 실패 경계**:
-    - 이미 열린 연결의 사용 중 오류는 경고와 기본값으로 처리하며 그 시점에 `.corrupt-*`로 옮기지 않는다. 같은 DB를 직접 여는 `FrameStoreConnections`/`EncodeHistory`/`EncodeOutputHistory`/`SampleTunerCache`에는 개별 손상 보존 경로가 없다. 지정 DB 쓰기 실패(`sqlite3.Error`/`OSError`)는 연결 계층이 경고 후 `None`을 반환해 상위 계층이 실패를 구분하지 못한 채 저장 기준을 갱신하므로 같은 맵 재저장을 생략할 수 있다(전용 안내 없음).
+    - 이미 열린 연결의 사용 중 오류는 경고와 기본값으로 처리하며 그 시점에 `.corrupt-*`로 옮기지 않는다. 같은 DB를 직접 여는 `FrameStoreConnections`/`EncodeHistory`/`EncodeOutputHistory`/`SampleTunerCache`에는 개별 손상 보존 경로가 없다. 일반 저장/조회의 지정 DB 쓰기 실패(`sqlite3.Error`/`OSError`)는 연결 계층이 경고 후 `None`을 반환해 상위 계층이 실패를 구분하지 못한 채 저장 기준을 갱신하므로 같은 맵 재저장을 생략할 수 있다(전용 안내 없음). 데이터 정리의 저장 데이터 삭제는 `run_strict`로 오류를 올려 실패 항목으로 집계한다.
     - `data/config.json` 읽기/파싱 실패 시 기본 `AppState()`, `data/analyzed_dirs.json` 실패 시 빈 목록으로 폴백한다. 로드 자체는 파일을 덮지 않으나 `.corrupt-*` 사본이 없어 후속 저장이 옛 파일을 덮어쓸 수 있다.
   - **영상별 지정 백업**: `designations_backup.py`는 5종 지정(출력 해상도, 크기 조절, 수동 활성 화면, 여백 제외, 수동 VR)을 v1 JSON(`video_scripts_designations`, `.part` -> `os.replace`)으로 내보낸다. 불러오기는 원본 읽기 전용으로 `(filesize_bytes, fingerprint)` 우선 매칭(개명 추적) 후 `(normcase(path), filesize_bytes)`로 대체하며 형식/버전 불일치 거절, 미매칭/무효 건 집계 후 나머지를 병합(타 폴더 보존)한다. 현재 GUI 미연결이다.
 - **설계 근거와 기각 대안**:
@@ -37,8 +37,8 @@
 
 - **현행 규칙**:
   - **범주, 프리셋과 범위**: 4범주(인코딩, 분석, 화면 배치, 설정)와 6종 프리셋을 제공한다. 범위는 `현재 작업 폴더`(미지정 시 비활성, 전체 고정)와 `전체 저장 데이터`(기록 경로만 대상, 드라이브 미순회)다.
-  - **보호와 실행 순서**: 원본 영상과 인코딩 결과 파일은 삭제하지 않는다. DB 부재 시 빈 DB를 만들지 않으며 부분 실패 시 사유를 집계해 나머지를 계속 수행한다. 일반/화질 분석, 인코딩 배치(교체 대기 재시도 포함) 중에는 창 열기와 실행 직전 2중 차단한다. 실행 순서는 `저장 데이터 -> 메모리 재동기화 -> 화면/설정 초기화 -> 1회 저장 -> 상태 줄`이며 되돌리기 이력에 기록하지 않는다.
-  - **비동기 미리 보기와 확인 경계**: 화면/설정은 UI 스레드 즉시 계산, 저장 데이터는 백그라운드 `QThread`가 세대 번호로 최신 결과만 반영한다(로딩 중 실행 잠금, 창 닫기 시 대기 없이 폐기, 실행 중 스레드 수거 보호). 저장소 조회 오류(`ValueError`, `OSError`, `sqlite3.Error`) 시 0건으로 표시하고 실행 잠금을 해제한다.
+  - **보호와 실행 순서**: 원본 영상과 인코딩 결과 파일은 삭제하지 않는다. DB 부재 시 빈 DB를 만들지 않으며 부분 실패 시 사유를 집계해 나머지를 계속 수행하되, 실패 항목은 지운 건수에서 빼고 결과 창에 실패 사유를 안내한다. 일반/화질 분석, 인코딩 배치(교체 대기 재시도 포함) 중에는 창 열기와 실행 직전 2중 차단한다. 실행 순서는 `저장 데이터 -> 메모리 재동기화 -> 화면/설정 초기화 -> 1회 저장 -> 상태 줄`이며 되돌리기 이력에 기록하지 않는다. 화면 갱신은 실제로 지운 항목만 반영하고 폐기 표시는 정리 범위의 폐기 기록만 해제한다.
+  - **비동기 미리 보기와 확인 경계**: 화면/설정은 UI 스레드 즉시 계산, 저장 데이터는 백그라운드 `QThread`가 세대 번호로 최신 결과만 반영한다(로딩 중 실행 잠금, 창 닫기 시 대기 없이 폐기, 실행 중 스레드 수거 보호). 미리 보기의 저장소 조회 오류(`ValueError`, `OSError`, `sqlite3.Error`)만 0건으로 표시하고 실행 잠금을 해제한다.
 
 | 선택 항목 | 경고 / 위험 버튼 | 확인 창(기본 `No`) |
 |---|---|---|
@@ -65,12 +65,13 @@
 | `native_crash-<pid>.log` | 1MiB | `faulthandler` PID별 분리 기록 |
 | `breadcrumbs.log` | 256KiB / 200건 | 50줄마다 검사, 초과 시 절반 꼬리 유지, 허용 로거 4개 INFO+/외 WARNING+, 파일명만/오류 120자 1줄 절단 |
 
+  - **추적 토큰 상태(`data/logs/encode_trace_tokens.json`)**: 이름 해시별 배치 토큰을 `.part` -> `os.replace`로 보존한다. 읽거나 해석하지 못한 파일은 `.corrupt-<나노초>`로 옮긴 뒤 새로 시작하고, 형식이 잘못된 항목만 버린다([인코딩 정책](encoding.md) 참조).
   - **비정상 종료 감지, 보고서와 진단 ZIP**: PID별 표식(`session-<pid>.json`, 구 `session.json` 호환)을 쓰며 다음 시작 시 표식 정리보다 사고 감지를 먼저 실행한다. `state != "clean"`이고 PID가 죽은 표식(Windows `OpenProcess` 생존 확인, 접근 거부 생존 간주)이 있으면 `crash_YYYYMMDD-HHMMSS/`(최대 10개)에 보고서, 이전 표식, `app`(400줄)/`native`(오프셋 256KiB)/`breadcrumbs`(200건) 꼬리를 조립한다. 여러 건이면 최근 1건만 `CrashNoticeBar`로 알리고 보고한 표식/네이티브 로그를 지운다. 정상 종료는 `atexit`에서 `faulthandler` 종료 -> 자기 PID 표식 `clean` -> 로그 큐 비우기 순이다. 사용자 진단 ZIP(`diagnostic_YYYYMMDD-HHMMSS.zip`, 최대 5개)은 원본 로그를 자르지 않고 400줄 꼬리, 표식, 실행 환경을 묶으며 로컬 경로/환경 포함 가능성을 머리글에 안내한다.
   - **개발자 모드 격리, 멈춤 감시, 예외 훅**: 개발자 모드 `(설정, 기본 끔)`와 인코딩 진행 기록 보존 `(설정, 기본 켬)`은 다음 실행부터 적용하며 실행 중 설정 변경 로그는 `running_developer_mode` 기준으로 격리한다. 멈춤 감시는 개발자 모드(`configured` 또는 `VIDEO_SCRIPTS_DEV`)에서 `QApplication` 준비 뒤 100ms 하트비트/0.5초 초과 시 메인 스레드와 타 스레드 최대 32개 x 6프레임을 1회 경고한다(`VIDEO_SCRIPTS_STALL_BEAT_FILE` 지원). 예외 훅(`sys`/`threading`/`unraisable`/Qt 메시지 훅, `KeyboardInterrupt`/`SystemExit` 제외)은 원본 체인 유지 후 즉시 flush한다.
   - **작업 기록 창 3탭**: 비모달 `LogDialog`는 로그, FFmpeg 명령 기록, CSV 내보내기 3탭이다. 로그 탭은 최대 2000줄을 `weakref` 브리지로 받아 증분 추가/회전 시 첫 줄만 제거하며 화면 비우기는 파일을 유지한다. 명령 기록 탭은 코어 링 버퍼(2000건)를 `weakref` 구독해 200ms 묶음 갱신/시그니처 비교 생략을 적용하고 `source_path` 우선 파일명/전체 경로 툴팁과 영상 열 더블클릭 시 명령 복사 유지를 둔다. CSV 내보내기는 미리 보기(100행, 150ms)와 저장이 같은 스냅샷을 쓰며 GUI 스레드에서 표시 행/설정/상태 셀만 복사해 데몬 스레드에서 UTF-8 BOM(`utf-8-sig`) 저장한다(분석/저장 중, 0행 차단).
 - **설계 근거와 기각 대안**:
   - 큐 리스너 분리는 GUI 스레드 순환 검사 GIL 멈춤 방지, `atexit`/`faulthandler` 선종료는 Qt 정리 중 네이티브 크래시 포착과 스택 유실 방지용이다. 사고 감지 선행은 PID 재사용 시 미보고 로그 삭제 방지, PID별 분리는 동시 실행 덮어쓰기 방지, 48비트(12자리) 토큰은 32비트의 1만 편 약 1% 충돌 회피, 타 스레드 스택은 GIL 점유 스레드 식별용이다.
-- **기준 코드**: `src/core/`(`logging_setup.py`, `command_history.py`), `src/core/diagnostics/`(`paths.py`, `session.py`, `runtime.py`, `hooks.py`, `breadcrumbs.py`, `dev_logging.py`, `dev_report.py`, `encode_trace_log.py`, `report.py`, `watchdog.py`), `src/gui/`(`diagnostics_qt.py`, `crash_notice_bar.py`, `logging_bridge.py`), `src/gui/settings/diagnostics_card.py`, `src/gui/dialogs/`(`log_dialog.py`, `command_history_panel.py`, `export_panel.py`, `exporters.py`)
+- **기준 코드**: `src/core/`(`logging_setup.py`, `command_history.py`), `src/core/diagnostics/`(`paths.py`, `session.py`, `runtime.py`, `hooks.py`, `breadcrumbs.py`, `dev_logging.py`, `dev_report.py`, `encode_trace_log.py`, `encode_trace_tokens.py`, `encode_trace_locks.py`, `report.py`, `watchdog.py`), `src/gui/`(`diagnostics_qt.py`, `crash_notice_bar.py`, `logging_bridge.py`), `src/gui/settings/diagnostics_card.py`, `src/gui/dialogs/`(`log_dialog.py`, `command_history_panel.py`, `export_panel.py`, `exporters.py`)
 
 ## 공유 핸들 보호, 외부 변경 점검과 앱 수명 주기
 

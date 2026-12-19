@@ -35,6 +35,7 @@ from src.core.analysis.frame_scan import (
     transpose_edge_darkness,
 )
 from src.core.analysis.hdr_tone_map import ToneMapUnavailableError, tonemap_filter_chain
+from src.core.color_tags import RESET_COLOR_TAGS_FILTER
 from tests._frame_analysis_fakes import FakeStderrRunner
 
 if TYPE_CHECKING:
@@ -539,7 +540,7 @@ class TestScanCommandAndGrayFrame(unittest.TestCase):
         self.assertEqual(args[args.index("-ss") + 1], "1.500")
         self.assertIn("-noaccurate_seek", args)
         self.assertEqual(args[args.index("-skip_frame") + 1], "nokey")
-        self.assertEqual(args[args.index("-vf") + 1], "format=gray")
+        self.assertEqual(args[args.index("-vf") + 1], f"{RESET_COLOR_TAGS_FILTER},format=gray")
         self.assertEqual(args[args.index("-c:v") + 1], "pgm")
         self.assertEqual(args[-1], "frame.pgm")
         self.assertNotIn("-", args)
@@ -576,7 +577,7 @@ class TestScanCommandAndGrayFrame(unittest.TestCase):
             fast_keyframe_seek=True,
             frame_path="frame.pgm",
         )
-        self.assertEqual(sdr[sdr.index("-vf") + 1], "format=gray")
+        self.assertEqual(sdr[sdr.index("-vf") + 1], f"{RESET_COLOR_TAGS_FILTER},format=gray")
 
     def test_parse_gray_frame_reads_header_and_plane(self) -> None:
         data = b"P5\n4 2\n255\n" + bytes(range(8))

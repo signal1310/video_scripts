@@ -16,7 +16,7 @@ from src.core.analysis.frame_crop_region import (
     ActiveRegion,
     is_area_above_no_bars_ratio,
 )
-from src.core.analysis.hdr_tone_map import tonemap_graph_prefix
+from src.core.analysis.hdr_tone_map import input_graph_prefix
 from src.core.config import (
     DEFAULT_FRAME_ANALYSIS_MODE,
     FRAME_ANALYSIS_MODE_BALANCED,
@@ -294,7 +294,7 @@ def _build_roundtrip_chain(
         if active_region.has_black_bars
         else ""
     )
-    prefix = f"{_ACTIVE_LABELS}{tonemap_graph_prefix(hdr=tonemap)}{crop}"
+    prefix = f"{_ACTIVE_LABELS}{input_graph_prefix(hdr=tonemap)}{crop}"
     out_width, out_height = calc_scaled_dimensions(active_region.width, active_region.height, tier)
     chain = (
         f"{prefix}split=2[ref][dist];"

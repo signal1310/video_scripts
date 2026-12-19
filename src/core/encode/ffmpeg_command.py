@@ -8,6 +8,7 @@
 from collections.abc import Sequence
 from dataclasses import replace
 
+from src.core.color_tags import encoder_color_value
 from src.core.encode.encode_plan import (
     ACTION_COPY,
     ACTION_DROP,
@@ -100,8 +101,9 @@ def _video_encode_args(plan: EncodePlan, out_index: int) -> list[str]:
         ("-colorspace", color.space),
         ("-color_range", color.range),
     ):
-        if value:
-            args += [_vopt(flag, out_index), value]
+        encoder_value = encoder_color_value(flag, value)
+        if encoder_value:
+            args += [_vopt(flag, out_index), encoder_value]
     return args
 
 

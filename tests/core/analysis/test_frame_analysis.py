@@ -58,6 +58,7 @@ from src.core.analysis.frame_crop_region import (
     resolve_crop_frame,
 )
 from src.core.analysis.hdr_tone_map import tonemap_filter_chain
+from src.core.color_tags import RESET_COLOR_TAGS_FILTER
 from src.core.config import ClassifierConfig
 from src.core.models import ActiveFrame
 from src.core.quality_probe import VMAF_THREADS
@@ -484,7 +485,7 @@ class TestCommandBuilders(unittest.TestCase):
             log_name="metric_ssim.log",
         )
         chain = args[args.index("-filter_complex") + 1]
-        self.assertTrue(chain.startswith("[0:v]crop=720:1080:600:0,split=2[ref][dist];"))
+        self.assertTrue(chain.startswith(f"[0:v]{RESET_COLOR_TAGS_FILTER},crop=720:1080:600:0,split=2[ref][dist];"))
         self.assertIn("[dist]scale=540:808:flags=bicubic,scale=720:1080:flags=bicubic[sc]", chain)
         self.assertTrue(chain.endswith("[sc][ref]ssim=stats_file=metric_ssim.log"))
 
@@ -502,7 +503,7 @@ class TestCommandBuilders(unittest.TestCase):
             log_name="metric_vmaf.json",
         )
         chain = args[args.index("-filter_complex") + 1]
-        self.assertTrue(chain.startswith("[0:v]split=2[ref][dist];"))
+        self.assertTrue(chain.startswith(f"[0:v]{RESET_COLOR_TAGS_FILTER},split=2[ref][dist];"))
         self.assertNotIn("crop=", chain)
         self.assertIn(f"[sc][ref]libvmaf=model=version=vmaf_4k_v0.6.1:n_threads={VMAF_THREADS}", chain)
         self.assertIn("log_path=metric_vmaf.json:log_fmt=json", chain)

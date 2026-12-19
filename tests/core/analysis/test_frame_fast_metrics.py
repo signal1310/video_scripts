@@ -15,6 +15,7 @@ from src.core.analysis.frame_fast_metrics import (
     vmaf_log_name,
 )
 from src.core.analysis.hdr_tone_map import tonemap_filter_chain
+from src.core.color_tags import RESET_COLOR_TAGS_FILTER
 from src.core.quality_probe import SsimStats
 
 
@@ -71,7 +72,7 @@ class TestSplitSsimCommand(unittest.TestCase):
     def test_black_bars_are_cropped_first_and_precise_seek_is_accurate(self) -> None:
         args, _names = self._build(2, bars=True, fast_seek=False)
         chain = args[args.index("-filter_complex") + 1]
-        self.assertTrue(chain.startswith("[0:v]crop=1280:720:100:20,split=3"))
+        self.assertTrue(chain.startswith(f"[0:v]{RESET_COLOR_TAGS_FILTER},crop=1280:720:100:20,split=3"))
         self.assertNotIn("-noaccurate_seek", args)
 
     def test_chains_use_the_requested_scale_algorithm(self) -> None:

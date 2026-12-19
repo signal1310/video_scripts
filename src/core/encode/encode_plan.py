@@ -7,6 +7,7 @@
 from dataclasses import dataclass, replace
 from enum import Enum
 
+from src.core.color_tags import RESET_COLOR_TAGS_FILTER, has_rejected_color_tags
 from src.core.config import CONTAINER_POLICY_MP4
 from src.core.encode.stream_layout import (
     BITMAP_SUBTITLE_CODECS,
@@ -109,8 +110,16 @@ class EncodePlan:
 
     @property
     def video_filters(self) -> tuple[str, ...]:
-        """crop 좌표가 원본 기준이므로 scale보다 먼저 적용"""
-        return tuple(expr for expr in (self.crop_filter, self.scale_filter) if expr)
+        """crop 좌표가 원본 기준이므로 scale보다 먼저 적용
+
+        - 원본 색 태그를 필터가 거부하는 값이면 맨 앞에서 재설정해 scale과 픽셀 형식 변환이 실패하지 않게 함
+        """
+        reset = (
+            RESET_COLOR_TAGS_FILTER
+            if has_rejected_color_tags(self.color.primaries, self.color.transfer)
+            else ""
+        )
+        return tuple(expr for expr in (reset, self.crop_filter, self.scale_filter) if expr)
 
 
 def resolve_pixel_format(encoder: str, layout: StreamLayout, ten_bit_output: bool = False) -> str:

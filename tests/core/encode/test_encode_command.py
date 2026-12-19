@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 
 from src.core.app_version import APP_VERSION
+from src.core.color_tags import RESET_COLOR_TAGS_FILTER
 from src.core.encode.encode_plan import (
     ACTION_COPY,
     ACTION_DROP,
@@ -250,6 +251,26 @@ class TestFfmpegArguments(unittest.TestCase):
         args = self._args(_plan(_layout(_HEVC_VIDEO)))
         self.assertEqual(args[args.index("-color_primaries:v:0") + 1], "bt709")
         self.assertEqual(args[args.index("-color_range:v:0") + 1], "tv")
+
+    def test_color_flags_skip_values_rejected_by_encoder(self) -> None:
+        """ffprobe가 reserved로 보고한 원색과 전달 특성은 인코더가 거부하므로 인자에서 빠짐을 검증"""
+        video = {**_HEVC_VIDEO, "color_primaries": "reserved", "color_transfer": "reserved"}
+        args = self._args(_plan(_layout(video)))
+        self.assertNotIn("-color_primaries:v:0", args)
+        self.assertNotIn("-color_trc:v:0", args)
+        self.assertEqual(args[args.index("-colorspace:v:0") + 1], "bt709")
+
+    def test_color_flags_rename_ffprobe_names_the_encoder_rejects(self) -> None:
+        """ffprobe 이름과 인코더 옵션 이름이 다른 전달 특성은 옵션 이름으로 바꿔 전달됨을 검증"""
+        video = {**_HEVC_VIDEO, "color_transfer": "bt470bg"}
+        args = self._args(_plan(_layout(video)))
+        self.assertEqual(args[args.index("-color_trc:v:0") + 1], "gamma28")
+
+    def test_reserved_tags_reset_in_filter_chain(self) -> None:
+        """reserved 태그 원본은 필터 체인 앞에서 재설정되어 scale이 실패하지 않음을 검증"""
+        video = {**_HEVC_VIDEO, "color_primaries": "reserved", "color_transfer": "reserved"}
+        args = self._args(_plan(_layout(video)))
+        self.assertEqual(args[args.index("-filter:v:0") + 1], RESET_COLOR_TAGS_FILTER)
 
     def test_video_identity_args_use_fixed_qualities_and_mp4_arguments(self) -> None:
         """video_identity_args는 디코딩 인자와 고정 품질 두 벌의 인코딩 인자를 컨테이너와 무관하게 돌려줌"""

@@ -11,6 +11,7 @@ import os
 from dataclasses import dataclass, replace
 
 from src.core.analysis.frame_analysis import candidate_tiers_for
+from src.core.color_tags import RESET_COLOR_TAGS_FILTER
 from src.core.formatting import format_size_mb
 from src.core.models import BYTES_PER_KB, ActiveFrame
 from src.core.resolution_tiers import (
@@ -401,9 +402,11 @@ def build_frame_extract_command(
     tier = source.tier
     crop = source.extract_crop
     if tier is not None:
-        args += ["-vf", roundtrip_filter(frame_width, frame_height, tier, crop, algorithm)]
-    elif crop is not None:
-        args += ["-vf", crop.crop_filter_expr()]
+        scales = roundtrip_filter(frame_width, frame_height, tier, crop, algorithm)
+    else:
+        scales = "" if crop is None else crop.crop_filter_expr()
+    # - 거부되는 색 태그는 BMP 변환에서도 실패하므로 모든 추출 앞에서 재설정
+    args += ["-vf", f"{RESET_COLOR_TAGS_FILTER},{scales}" if scales else RESET_COLOR_TAGS_FILTER]
     args += _frame_output_args(output_path)
     return args
 
@@ -433,6 +436,7 @@ def build_downscale_pair_command(
     crop = source.extract_crop
     if crop is not None:
         split_filter = f"{crop.crop_filter_expr()},{split_filter}"
+    split_filter = f"{RESET_COLOR_TAGS_FILTER},{split_filter}"
     args = _frame_input_args(ffmpeg_executable, source.path, time_sec)
     args += ["-filter_complex", split_filter]
     args += ["-map", "[base]", *_frame_output_args(original_output)]

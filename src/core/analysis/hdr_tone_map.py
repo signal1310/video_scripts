@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from src.core.color_tags import RESET_COLOR_TAGS_FILTER
+
 # - PQ, HLG 공통 체인. 리니어로 옮겨 톤 커브를 적용한 뒤 TV 범위 BT.709 4:2:0 8-bit로 돌림
 _TONEMAP_NODES: tuple[tuple[str, str], ...] = (
     ("zscale", "t=linear:npl=100"),
@@ -47,13 +49,13 @@ def tonemap_filter_chain(*, hdr: bool) -> str:
     return ",".join(f"{name}={args}" if args else name for name, args in _TONEMAP_NODES)
 
 
-def tonemap_graph_prefix(*, hdr: bool) -> str:
-    """필터 그래프에서 입력 레이블 뒤에 붙일 톤 매핑 체인(끝에 `,` 포함), SDR이면 빈 문자열
+def input_graph_prefix(*, hdr: bool) -> str:
+    """필터 그래프에서 입력 레이블 뒤에 붙일 입력 정리 체인(끝에 `,` 포함)
 
+    - HDR이면 톤 매핑 체인, SDR이면 거부되는 색 태그를 재설정해 scale 같은 변환이 실패하지 않게 함
     - `[0:v]` 뒤, `crop`이나 `split` 앞에 두어 원본과 축소본을 같은 변환 결과로 비교하게 함
     """
-    chain = tonemap_filter_chain(hdr=hdr)
-    return "" if not chain else f"{chain},"
+    return f"{tonemap_filter_chain(hdr=hdr) or RESET_COLOR_TAGS_FILTER},"
 
 
 def tonemap_filter_nodes(*, hdr: bool) -> tuple[tuple[str, str], ...]:

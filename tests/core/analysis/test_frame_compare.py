@@ -60,6 +60,7 @@ from src.core.analysis.frame_compare import (
     zoom_around,
     zoom_preset_scale,
 )
+from src.core.color_tags import RESET_COLOR_TAGS_FILTER
 from src.core.models import ActiveFrame
 from src.core.resolution_tiers import RESOLUTION_TIER_BY_KEY
 
@@ -306,7 +307,7 @@ class CommandTests(_Files):
         self.assertEqual(args[:4], ["ffmpeg", "-hide_banner", "-nostdin", "-y"])
         self.assertEqual(args[args.index("-ss") + 1], "83.400")
         self.assertLess(args.index("-ss"), args.index("-i"))
-        self.assertNotIn("-vf", args)
+        self.assertEqual(args[args.index("-vf") + 1], RESET_COLOR_TAGS_FILTER)
         self.assertEqual(
             args[-10:],
             ["-frames:v", "1", "-an", "-sn", "-dn", "-c:v", "bmp", "-f", "image2", "out.bmp"],
@@ -324,7 +325,9 @@ class CommandTests(_Files):
             frame_height=2160,
         )
         self.assertEqual(args[args.index("-ss") + 1], "0.000")
-        self.assertEqual(args[args.index("-vf") + 1], roundtrip_filter(3840, 2160, tier))
+        self.assertEqual(
+            args[args.index("-vf") + 1], f"{RESET_COLOR_TAGS_FILTER},{roundtrip_filter(3840, 2160, tier)}"
+        )
         self.assertEqual(
             roundtrip_filter(3840, 2160, tier),
             "scale=1920:1080:flags=bicubic,scale=3840:2160:flags=bicubic",
@@ -378,7 +381,7 @@ class CommandTests(_Files):
         )
         self.assertEqual(args[args.index("-ss") + 1], "1.000")
         filter_value = args[args.index("-filter_complex") + 1]
-        self.assertTrue(filter_value.startswith("split=2[base][down];"))
+        self.assertTrue(filter_value.startswith(f"{RESET_COLOR_TAGS_FILTER},split=2[base][down];"))
         self.assertIn(roundtrip_filter(3840, 2160, tier), filter_value)
         self.assertEqual(args.count("-map"), 2)
         self.assertEqual(args[args.index("[base]") + 10], "a.bmp")
@@ -406,7 +409,7 @@ class CommandTests(_Files):
         self.assertEqual(filter_value.count("crop="), 1)
         self.assertEqual(
             filter_value,
-            "crop=1600:1000:260:40,split=2[base][down];"
+            f"{RESET_COLOR_TAGS_FILTER},crop=1600:1000:260:40,split=2[base][down];"
             "[down]scale=1152:720:flags=bicubic,scale=1600:1000:flags=bicubic[rt]",
         )
         self.assertEqual(
@@ -427,7 +430,9 @@ class CommandTests(_Files):
             frame_width=3840,
             frame_height=2160,
         )
-        self.assertEqual(args[args.index("-vf") + 1], "crop=1216:2160:1312:0")
+        self.assertEqual(
+            args[args.index("-vf") + 1], f"{RESET_COLOR_TAGS_FILTER},crop=1216:2160:1312:0"
+        )
 
     def test_full_frame_original_skips_the_crop_filter(self) -> None:
         """여백까지 보여 줄 때 원본 전체를 추출하고, 끄면 지금처럼 잘라내는지 검증"""
@@ -441,7 +446,7 @@ class CommandTests(_Files):
             frame_width=3840,
             frame_height=2160,
         )
-        self.assertNotIn("-vf", args)
+        self.assertEqual(args[args.index("-vf") + 1], RESET_COLOR_TAGS_FILTER)
         self.assertIsNone(full.extract_crop)
         cropped = FrameSource(key="원본", path="in.mp4", label="원본", crop=crop)
         kept = build_frame_extract_command(
@@ -452,7 +457,9 @@ class CommandTests(_Files):
             frame_width=3840,
             frame_height=2160,
         )
-        self.assertEqual(kept[kept.index("-vf") + 1], "crop=1216:2160:1312:0")
+        self.assertEqual(
+            kept[kept.index("-vf") + 1], f"{RESET_COLOR_TAGS_FILTER},crop=1216:2160:1312:0"
+        )
 
     def test_original_for_keeps_the_crop_only_for_full_frame_result_comparison(self) -> None:
         """결과 비교에서만 크롭을 화면 표시용으로 남긴 채 원본 전체 추출로 바꾸는지 검증"""

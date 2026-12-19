@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from src.core.analysis.frame_crop_region import ActiveRegion
-from src.core.analysis.hdr_tone_map import tonemap_graph_prefix
+from src.core.analysis.hdr_tone_map import input_graph_prefix
 from src.core.quality_probe import SsimStats, parse_ssim_stats, ssim_db_from_score
 from src.core.resolution_tiers import (
     DEFAULT_SCALE_ALGORITHM,
@@ -88,7 +88,7 @@ def build_split_ssim_command(
     """
     count = len(tiers)
     parts: list[str] = []
-    prefix = f"[0:v]{tonemap_graph_prefix(hdr=tonemap)}{_crop_prefix(active_region)}"
+    prefix = f"[0:v]{input_graph_prefix(hdr=tonemap)}{_crop_prefix(active_region)}"
     distorted_labels = "".join(f"[d{index}]" for index in range(count))
     if count == 1:
         parts.append(f"{prefix}split=2[ref]{distorted_labels}")

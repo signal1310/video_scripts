@@ -15,6 +15,7 @@ from typing import cast
 from unittest import mock
 
 from src.core.analysis.frame_compare import FrameSource
+from src.core.color_tags import RESET_COLOR_TAGS_FILTER
 from src.core.command_history import STAGE_FRAME_COMPARE, clear, snapshot
 from src.core.encode.encode_state import EncodeState
 from src.core.models import ActiveFrame, VideoProps
@@ -219,8 +220,12 @@ class ExtractPairTests(_Base):
         )
         by_name = {args[-1].rsplit(os.sep, 1)[-1]: args for args in self.calls}
         original_args = by_name["original.bmp"]
-        self.assertEqual(original_args[original_args.index("-vf") + 1], "crop=1216:2160:1312:0")
-        self.assertNotIn("-vf", by_name["compared.bmp"])
+        self.assertEqual(
+            original_args[original_args.index("-vf") + 1],
+            f"{RESET_COLOR_TAGS_FILTER},crop=1216:2160:1312:0",
+        )
+        compared_args = by_name["compared.bmp"]
+        self.assertEqual(compared_args[compared_args.index("-vf") + 1], RESET_COLOR_TAGS_FILTER)
 
     def test_downscale_comparison_decodes_one_file_once(self) -> None:
         original = FrameSource(key="original", path=self.make("a.mp4"), label="원본")

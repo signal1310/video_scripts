@@ -34,6 +34,7 @@ from src.core.analysis.hdr_tone_map import (
     tonemap_filter_chain,
     tonemap_filter_nodes,
 )
+from src.core.color_tags import RESET_COLOR_TAGS_FILTER
 from src.core.command_history import STAGE_FRAME_ANALYSIS, command_scope
 from src.core.file_sharing import open_shared_binary
 
@@ -164,8 +165,7 @@ def build_scan_command(
     - PyAV 경로와 같은 판정을 쓰려고 로그 대신 픽셀을 받음. 한 지점에 프로세스 한 번
     - HDR이면 회색조 변환 전에 SDR 톤 매핑을 거쳐 PQ 휘도를 그대로 8비트로 자르지 않음
     """
-    tonemap_chain = tonemap_filter_chain(hdr=tonemap)
-    grayscale = f"{tonemap_chain},format=gray" if tonemap_chain else "format=gray"
+    grayscale = f"{tonemap_filter_chain(hdr=tonemap) or RESET_COLOR_TAGS_FILTER},format=gray"
     args = [
         ffmpeg_executable,
         "-hide_banner",

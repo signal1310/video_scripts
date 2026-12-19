@@ -2,6 +2,7 @@
 
 import unittest
 
+from src.core.color_tags import RESET_COLOR_TAGS_FILTER
 from src.core.config import CONTAINER_POLICY_KEEP, CONTAINER_POLICY_MP4
 from src.core.encode.encode_plan import (
     ACTION_COPY,
@@ -344,7 +345,9 @@ class TestVideoFilters(unittest.TestCase):
     _CROP = "crop=1900:1060:10:10"
     _SCALE = "scale=1280:720"
 
-    def _plan(self, crop: str | None, scale: str | None) -> EncodePlan:
+    def _plan(
+        self, crop: str | None, scale: str | None, video: dict[str, object] = _VIDEO
+    ) -> EncodePlan:
         return build_encode_plan(
             source_path="in.mp4",
             part_path="out.mp4.part",
@@ -353,7 +356,7 @@ class TestVideoFilters(unittest.TestCase):
             encoder="hevc_nvenc",
             quality=22.0,
             fps=30.0,
-            layout=parse_stream_layout({"streams": [{**_VIDEO, "index": 0}]}),
+            layout=parse_stream_layout({"streams": [{**video, "index": 0}]}),
             container_policy=CONTAINER_POLICY_MP4,
             tag_value="v=1",
             crop_filter=crop,
@@ -383,6 +386,17 @@ class TestVideoFilters(unittest.TestCase):
             with self.subTest(crop=crop, scale=scale):
                 plan = self._plan(crop, scale)
                 self.assertEqual(plan.video_filters, expected)
+
+    def test_video_filters_start_with_color_tag_reset_for_reserved_tags(self) -> None:
+        """원색이나 전달 특성이 reserved면 scale 앞에서 태그를 재설정하고, 정상 값이면 넣지 않음"""
+        reserved = {**_VIDEO, "color_primaries": "reserved", "color_transfer": "reserved"}
+        self.assertEqual(
+            self._plan(self._CROP, self._SCALE, reserved).video_filters,
+            (RESET_COLOR_TAGS_FILTER, self._CROP, self._SCALE),
+        )
+        self.assertEqual(self._plan(None, None, reserved).video_filters, (RESET_COLOR_TAGS_FILTER,))
+        normal = {**_VIDEO, "color_primaries": "bt709", "color_transfer": "bt709"}
+        self.assertEqual(self._plan(None, self._SCALE, normal).video_filters, (self._SCALE,))
 
 
 if __name__ == "__main__":

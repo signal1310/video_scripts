@@ -16,11 +16,12 @@ from PyQt6.QtCore import QCoreApplication
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from src.core.config import ClassifierConfig
+from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.gui.controllers.dialog_coordinator import DialogCoordinator
 from src.gui.help.help_concepts_page import build_concepts_html
 from src.gui.help.help_dialog import HelpDialog
 from src.gui.settings.settings_group_card import SettingsGroupCard
-from src.gui.styles.palettes import LIGHT_PALETTE
+from src.gui.styles.palettes import DARK_PALETTE, LIGHT_PALETTE
 from tests._gui_helpers import GuiTestCase, isolate_app_state
 
 _APP = QApplication.instance() or QApplication([])
@@ -174,6 +175,62 @@ class HelpAnchorScrollTests(GuiTestCase):
         self.assertIs(dialog, first)
         _pump()
         self._assert_anchor_at_top(dialog, "internal-thresholds")
+
+
+class HelpScrollPreservationTests(GuiTestCase):
+    """도움말 창을 다시 그려도 탭별 스크롤 위치가 유지되는지 검증"""
+
+    def setUp(self) -> None:
+        self.work = tempfile.TemporaryDirectory()
+        self.addCleanup(self.work.cleanup)
+        isolate_app_state(self, self.work.name)
+        self.headings = _anchor_headings()
+
+    def test_rerender_keeps_concepts_scroll_across_config_theme_and_shortcuts(self) -> None:
+        """설정, 테마, 단축키 변경으로 다시 그릴 때 판정 원리 탭의 스크롤 값이 유지되는지 검증"""
+        dialog = HelpDialog(ClassifierConfig(), active_tab=HelpDialog.TAB_CONCEPTS)
+        self.addCleanup(dialog.close)
+        dialog.show()
+        _pump()
+        scroll_bar = dialog.browser_concepts.verticalScrollBar()
+        assert scroll_bar is not None
+        self.assertGreater(scroll_bar.maximum(), 0)
+        scroll_bar.setValue(scroll_bar.maximum() // 2)
+        self.assertGreater(scroll_bar.value(), 0)
+        updated = ClassifierConfig()
+        updated.encode.baseline_cq = 24.0
+        changes = (
+            ("update_config", lambda: dialog.update_config(updated)),
+            ("apply_theme", lambda: dialog.apply_theme(DARK_PALETTE)),
+            ("update_shortcuts", lambda: dialog.update_shortcuts(dict(DEFAULT_SHORTCUTS))),
+        )
+        for name, apply_change in changes:
+            with self.subTest(change=name):
+                before = scroll_bar.value()
+                self.assertGreater(before, 0)
+                apply_change()
+                self.assertEqual(scroll_bar.value(), min(before, scroll_bar.maximum()))
+                self.assertGreater(scroll_bar.value(), 0)
+
+    def test_pending_anchor_wins_over_restored_scroll(self) -> None:
+        """앵커 요청 중에는 이전 스크롤 값 대신 대기 중인 앵커 위치가 우선하는지 검증"""
+        dialog = HelpDialog(ClassifierConfig(), active_tab=HelpDialog.TAB_CONCEPTS)
+        self.addCleanup(dialog.close)
+        dialog.show()
+        _pump()
+        scroll_bar = dialog.browser_concepts.verticalScrollBar()
+        assert scroll_bar is not None
+        previous_scroll = min(300, scroll_bar.maximum())
+        self.assertGreater(previous_scroll, 0)
+        scroll_bar.setValue(previous_scroll)
+        self.assertEqual(scroll_bar.value(), previous_scroll)
+        dialog.open_anchor("internal-thresholds")
+        self.assertNotEqual(scroll_bar.value(), previous_scroll)
+        _pump()
+        value, top = _scroll_state(dialog, self.headings["internal-thresholds"])
+        self.assertGreaterEqual(value, _MIN_SCROLL_FOR_LOWER_SECTION)
+        self.assertLessEqual(abs(top), _TOP_TOLERANCE_PX)
+        self.assertEqual(dialog.current_anchor(), "")
 
 
 if __name__ == "__main__":

@@ -223,25 +223,54 @@ class HelpDialog(QDialog, ThemeAwareMixin):
         self._shortcuts = dict(shortcuts)
         self._render_contents(ThemeManager().current_palette)
 
-    def _render_contents(self, palette: ThemePalette) -> None:
-        self.browser_guide.setHtml(
-            pad_inline_code(build_guide_html(palette, self._shortcuts, self._config))
-        )
-        self.browser_concepts.setHtml(
-            pad_inline_code(build_concepts_html(palette, self._config, self._shortcuts))
-        )
-        self.browser_syntax.setHtml(
-            pad_inline_code(build_syntax_shortcuts_html(palette, self._shortcuts))
-        )
-        self._render_glossary(palette)
+    @staticmethod
+    def _set_browser_html(
+        browser: QTextBrowser, html: str, *, preserve_scroll: bool = False
+    ) -> None:
+        """브라우저 본문을 교체하고, 요청 시 교체 전 세로 스크롤 값을 새 최대 범위로 잘라 복원"""
+        previous_scroll = 0
+        if preserve_scroll:
+            scroll_bar = browser.verticalScrollBar()
+            if scroll_bar is not None:
+                previous_scroll = scroll_bar.value()
+        browser.setHtml(html)
+        if not preserve_scroll:
+            return
+        scroll_bar = browser.verticalScrollBar()
+        if scroll_bar is None:
+            return
+        scroll_bar.setValue(min(previous_scroll, scroll_bar.maximum()))
 
-    def _render_glossary(self, palette: ThemePalette) -> None:
+    def _render_contents(self, palette: ThemePalette) -> None:
+        preserve_scroll = not self._pending_anchor
+        self._set_browser_html(
+            self.browser_guide,
+            pad_inline_code(build_guide_html(palette, self._shortcuts, self._config)),
+            preserve_scroll=preserve_scroll,
+        )
+        self._set_browser_html(
+            self.browser_concepts,
+            pad_inline_code(build_concepts_html(palette, self._config, self._shortcuts)),
+            preserve_scroll=preserve_scroll,
+        )
+        self._set_browser_html(
+            self.browser_syntax,
+            pad_inline_code(build_syntax_shortcuts_html(palette, self._shortcuts)),
+            preserve_scroll=preserve_scroll,
+        )
+        self._render_glossary(palette, preserve_scroll=preserve_scroll)
+
+    def _render_glossary(
+        self, palette: ThemePalette, *, preserve_scroll: bool = False
+    ) -> None:
         terms = filter_glossary_terms(
             self.glossary_search.text(), str(self.glossary_category.currentData())
         )
         body = build_glossary_html(terms, self._config, palette)
-        self.browser_glossary.setHtml(
-            pad_inline_code(f"{render_styles(palette)}<h2>용어 사전</h2>{_GLOSSARY_INTRO}{body}")
+        self._set_browser_html(
+            self.browser_glossary,
+            pad_inline_code(f"{render_styles(palette)}<h2>용어 사전</h2>{_GLOSSARY_INTRO}{body}"),
+            preserve_scroll=preserve_scroll,
         )
 
     def apply_theme(self, palette: ThemePalette) -> None:

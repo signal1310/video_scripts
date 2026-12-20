@@ -42,6 +42,18 @@ class HelpConceptsRulesTests(unittest.TestCase):
                 self.assertIn(f"상한은 {limit}입니다", updated)
         self.assertIn("상한은 40.0입니다", updated)
 
+    def test_order_html_active_area_item_is_terse(self) -> None:
+        """6절 활성 화면 항목이 이웃 항목과 같은 간결한 끝맺음인지 검증"""
+        html = order_html(ClassifierConfig())
+        expected = (
+            "<li><b>활성 화면</b>: 화면 여백을 뺀 크기로 기준 비트레이트를 다시 계산. "
+            "전역 잘라내기가 꺼져 있으면 자동 감지 영역과 VR 보호 영상은 자르지 않고, "
+            "사용자 지정 활성 화면은 설정과 무관하게 적용</li>"
+        )
+        self.assertIn(expected, html)
+        self.assertNotIn("다시 계산합니다", html)
+        self.assertNotIn("그 영역을 씁니다", html)
+
     def test_downscale_html_names_the_resolution_bases(self) -> None:
         """7절이 앵커와 세 가지 최대 해상도 기준의 예시 크기를 보여 주는지 검증"""
         html = downscale_html()

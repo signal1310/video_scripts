@@ -128,8 +128,9 @@ _APP = QApplication.instance() or QApplication([])
 # - 인코딩 예상 시간 카드 개편(동시 인코딩 및 품질 측정 시간 반영) 문구로 갱신
 # - 예 표가 H.264 기준 목표 비트레이트를 쓴다고 밝힌 문구로 갱신
 # - 개요와 절 문구에서 내부 결정 번호를 덜어 낸 렌더링 결과로 갱신
-DARK_HTML_SHA256 = "abe6fbb35554ab06215393ce4a6cc2422c1563bceb75c10cddb5cdf877a62f45"
-LIGHT_HTML_SHA256 = "29536ce86e5bec3be0aafeec0540827a40ab9261abd5c7b9d715a9eaa295f448"
+# - 6절 활성 화면 항목을 다른 항목처럼 간결한 명사구로 줄인 문구로 갱신
+DARK_HTML_SHA256 = "b3a20eea3acbfc13d36a4d261152eee72e8db6f0ce86a31b81e6e6e7b1147df4"
+LIGHT_HTML_SHA256 = "cedd689e8bfa36bcfebf219cecb3d94faa85c8c6350a5b2bed891cf19aab506a"
 
 
 class TestHelpConceptsPage(unittest.TestCase):

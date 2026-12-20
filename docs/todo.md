@@ -14,6 +14,11 @@
   * **비교/미리 보기**: `frame_compare_player.py` `_frame_rate`의 `int` 메타데이터 FPS 누락 및 독스트링 불일치, `crop_edit_session.py`/`preview_crop_editor.py` `request_keep_full` 뒤 `Ctrl+Z` 시 `crop_exclusion` 미해제 및 수동 지정 저장.
   * **컨트롤러/대화상자**: `encode_item_actions.py` `REPLACE_FAILED_TEXT` 미사용 및 실패 시 오안내, `frame_analysis_controller.py`/`frame_compare_controller.py` `window.classifier is None` 기본 설정 폴백, `exception_rules_dialog.py` `set_busy(True)` 중 기존 `RuleRow` 조작 미차단.
   * **표/설정/도움말**: `column_filter_values.py` `_ACTIVE_FRAME_VALUE_SET` `"HDR"` 누락으로 필터 복원 시 제거, `video_table_view.py` 초기 행 높이 34px vs `column_sizing.py` 32px 불일치, `column_sizing.py` `DONE_SURGE_BADGE` 폭/아이콘 불일치, `glossary_data.py` 키프레임 간격 최장 시간 오설명, `help_concepts_cost.py` 예시 판정식 대용량 예외 누락, 독스트링/미사용 상수 불일치 6건(`data_cleanup_dialog.py`, `criteria_tuner_panel.py`, `settings_sections.py`, `execution_texts.py`, `settings_dialog.py`, `frame_analysis_columns.py`/`planned_commands.py`).
+* **(추후) 전후 비교 GPU 렌더러 정기 리뷰 후보**: [`frame_compare_gl.py`](../src/gui/compare/frame_compare_gl.py) `draw_frame`이 바꾼 OpenGL 상태가 같은 컨텍스트의 `QPainter`에 새는지 확인(언팩 정렬 누수는 수정함, 같은 종류의 누수 점검).
+  * **상태 복원**: 뷰포트, 블렌드, 깊이 테스트 변경이 `endNativePainting` 뒤에 복원되는지 확인. 가위 테스트만 되돌리고 있음. 확인은 상태를 일부러 바꿔 둔 채 이미지를 그려 보는 방식으로 함.
+  * **컨텍스트 호환**: 즉시 모드(`glBegin`/`glEnd`)와 `#version 120` 셰이더는 호환 프로파일에서만 동작함. 코어 프로파일이나 ANGLE에서 초기화 실패 후 `QVideoFrame.paint` 폴백 경로가 실제로 도는지 확인.
+  * **하드웨어 프레임**: `is_gl_supported_frame`은 픽셀 포맷만 보고 `map()` 성공 여부는 그릴 때 알 수 있음. 하드웨어 디코딩 프레임에서 `map()` 실패 뒤 폴백이 정상인지 확인.
+  * **테스트 방식**: 같은 컨텍스트에서 `draw_frame` 뒤에 `QImage`를 그리는 시험을 폭이 4의 배수가 아닌 이미지, NV12, 회전 프레임 조합으로 구성.
 
 ### 1.1. 레이아웃, 상호작용
 * **(선택) 커스텀 제목 표시줄(Windows 11 네이티브 캡션 동치)**: 설정 창 등에 항상 위(`pin`), 도움말(`?`) 버튼을 제목 띠에 두기 위한 `FramelessWindowHint` + Win32 `WM_NCCALCSIZE`/`WM_NCHITTEST` 도입 검토(Windows 11 `46x32` DIP, `Segoe Fluent Icons`, `HTMAXBUTTON`, 8방향 리사이즈, 고DPI 다중 모니터, 전 창 일관성 검증 필요).

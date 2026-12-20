@@ -126,7 +126,7 @@ def _row_to_entry(row: sqlite3.Row | tuple[Any, ...], columns: Sequence[str]) ->
         filesize_bytes=int(values["filesize_bytes"]),
         mtime_ns=mtime_ns,
         fingerprint=str(values["fingerprint"]),
-        props=VideoProps(filename=filename, **prop_kwargs),
+        props=VideoProps(filename=filename, mtime_ns=mtime_ns, **prop_kwargs),
         probe_version=int(values["probe_version"]),
         keyframe_version=int(values["keyframe_version"]),
         probe_raw=bytes(values["probe_raw"]) if values["probe_raw"] is not None else None,

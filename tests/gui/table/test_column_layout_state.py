@@ -240,6 +240,7 @@ class ColumnLayoutApplyTests(GuiTestCase):
             ColumnId.INTERLACED,
             ColumnId.VR_INFO,
             ColumnId.FILE_EXT,
+            ColumnId.MODIFIED_DATE,
         }
         old_cols = [
             col
@@ -282,9 +283,9 @@ class ColumnLayoutApplyTests(GuiTestCase):
                 self.assertEqual(view.isColumnHidden(col), saved_hidden[col])
         self.assertEqual(
             [header.logicalIndex(index) for index in range(len(saved_order), len(DEFAULT_COL_ORDER))],
-            list(DEFAULT_COL_ORDER[-13:]),
+            list(DEFAULT_COL_ORDER[-len(new_ids):]),
         )
-        for col in DEFAULT_COL_ORDER[-13:]:
+        for col in DEFAULT_COL_ORDER[-len(new_ids):]:
             with self.subTest(new_col=col):
                 self.assertTrue(view.isColumnHidden(col))
                 self.assertGreater(view.column_width_for_state(col), 0)

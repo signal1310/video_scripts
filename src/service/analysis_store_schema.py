@@ -102,7 +102,7 @@ KEY_COLUMNS: tuple[ColumnSpec, ...] = (
 )
 ALL_COLUMNS: tuple[ColumnSpec, ...] = (*KEY_COLUMNS, *META_COLUMNS, *PROPS_COLUMNS)
 ALL_COLUMN_NAMES: tuple[str, ...] = tuple(col.name for col in ALL_COLUMNS)
-STORED_PROPS_FIELDS: tuple[str, ...] = ("filename", *(col.name for col in PROPS_COLUMNS))
+STORED_PROPS_FIELDS: tuple[str, ...] = ("filename", "mtime_ns", *(col.name for col in PROPS_COLUMNS))
 
 # - 키를 저장한 분석 범위(정규화한 작업 폴더 목록). 같은 이름의 옛 키를 지울 때 이 범위 안으로 한정
 LEGACY_SCOPE_COLUMN: ColumnSpec = ColumnSpec("root_scope", "TEXT", True, str)

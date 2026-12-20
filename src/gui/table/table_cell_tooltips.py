@@ -13,6 +13,7 @@ from src.gui.table.table_column_formats import (
     audio_share_percent,
     encode_keywords_text,
     file_extension,
+    format_modified_date_text,
     stream_summary_props,
 )
 from src.service.encode.encode_preview import PlannedCommand, plan_approximation_note
@@ -83,6 +84,17 @@ def fps_cell_tip(ev: VideoEvaluation) -> str:
 def duration_cell_tip(ev: VideoEvaluation) -> str:
     """재생 시간 셀 툴팁"""
     return f"재생 시간 {format_duration_hms(ev.video.duration)}"
+
+
+def modified_date_cell_tip(ev: VideoEvaluation) -> str:
+    """수정 날짜 셀 툴팁, 마지막 수정 시각이며 촬영 날짜가 아님을 안내"""
+    mtime_ns = ev.video.mtime_ns
+    if mtime_ns is None:
+        return "파일 수정 시각 정보가 없습니다."
+    return (
+        f"파일을 마지막으로 수정한 시각은 {format_modified_date_text(mtime_ns)}입니다. "
+        "영상을 촬영하거나 저장한 날짜가 아닙니다."
+    )
 
 
 def bitrate_cell_tip(ev: VideoEvaluation) -> str:

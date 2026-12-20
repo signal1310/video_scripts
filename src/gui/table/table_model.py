@@ -125,6 +125,7 @@ class VideoTableModel(QAbstractTableModel):
     COL_INTERLACED = 38
     COL_VR_INFO = 39
     COL_FILE_EXT = 40
+    COL_MODIFIED_DATE = 41
     # - 표시 값이 모델 상태(화질 분석 결과, 인코딩 배치, 예정 명령)에서 오는 열
     MODEL_STATE_COLUMNS: ClassVar[tuple[int, ...]] = (
         *FRAME_ANALYSIS_COLUMNS,

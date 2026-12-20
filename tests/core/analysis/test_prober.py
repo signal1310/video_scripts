@@ -2,6 +2,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
@@ -28,6 +29,11 @@ from src.core.probe_parser import (
 
 # - 실행 중 워커가 취소 이벤트를 기다리는 한도. 제한 시간이 풀리기 전에 취소가 와야 함을 보장하려고 넉넉히 둠
 WORKER_CANCEL_WAIT_SEC: float = 30.0
+
+
+def _fake_stat(size: int) -> SimpleNamespace:
+    """파일 크기와 수정 시각만 담은 os.stat 대역"""
+    return SimpleNamespace(st_size=size, st_mtime_ns=1_700_000_000_000_000_000)
 
 
 class TestProberModule(unittest.TestCase):
@@ -85,7 +91,7 @@ class TestProberModule(unittest.TestCase):
         self.assertEqual(extract_rotate_info({}), (0, None))
 
     @patch("src.core.analysis.prober.run_ffprobe")
-    @patch("os.path.getsize", return_value=10 * 1024 * 1024)
+    @patch("src.core.analysis.prober.os.stat", return_value=_fake_stat(10 * 1024 * 1024))
     def test_extract_video_props_attached_pic_filter(
         self, _mock_getsize: MagicMock, mock_probe: MagicMock
     ) -> None:
@@ -121,9 +127,10 @@ class TestProberModule(unittest.TestCase):
         self.assertEqual(props.height, 1080)
         self.assertEqual(props.codec, "h264")
         self.assertEqual(props.vid_kbps, 3000)
+        self.assertEqual(props.mtime_ns, 1_700_000_000_000_000_000)
 
     @patch("src.core.analysis.prober.run_ffprobe")
-    @patch("os.path.getsize", return_value=10 * 1024 * 1024)
+    @patch("src.core.analysis.prober.os.stat", return_value=_fake_stat(10 * 1024 * 1024))
     def test_extract_video_props_rotation_dimension_swap(
         self, _mock_getsize: MagicMock, mock_probe: MagicMock
     ) -> None:
@@ -161,7 +168,7 @@ class TestProberModule(unittest.TestCase):
         self.assertEqual(props_180.height, 1080)
 
     @patch("src.core.analysis.prober.run_ffprobe")
-    @patch("os.path.getsize", return_value=5 * 1024 * 1024)
+    @patch("src.core.analysis.prober.os.stat", return_value=_fake_stat(5 * 1024 * 1024))
     def test_extract_video_props_bitrate_fallback_chain(
         self, _mock_getsize: MagicMock, mock_probe: MagicMock
     ) -> None:
@@ -338,7 +345,7 @@ class TestProberModule(unittest.TestCase):
         )
 
     @patch("src.core.analysis.prober.run_ffprobe")
-    @patch("os.path.getsize", return_value=10 * 1024 * 1024)
+    @patch("src.core.analysis.prober.os.stat", return_value=_fake_stat(10 * 1024 * 1024))
     def test_extract_video_props_keyframe_uses_single_call(
         self, _mock_getsize: MagicMock, mock_probe: MagicMock
     ) -> None:

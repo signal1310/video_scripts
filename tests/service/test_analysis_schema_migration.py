@@ -197,6 +197,7 @@ class SchemaMigrationTests(unittest.TestCase):
         self.addCleanup(store.close)
         hits = store.fetch_by_names(["kept.mp4"])
         self.assertEqual([(hit.filename, hit.mtime_ns, hit.props.width) for hit in hits], [("kept.mp4", 200, 640)])
+        self.assertEqual(hits[0].props.mtime_ns, 200)
 
     def test_missing_video_props_column_is_added_and_row_kept(self) -> None:
         """내용 행 스키마에서 VideoProps 열 하나가 빠진 옛 테이블은 열만 추가되어 행이 보존되는지 검증"""

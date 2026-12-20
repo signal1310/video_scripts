@@ -119,6 +119,7 @@ class VideoProps:
     encode_keywords: str = ""  # 세미콜론 구분 키워드 목록(탐색기 태그 칸, MKV KEYWORDS)
     fingerprint_lookup_size: int = 0  # 인코딩 이력 조회 키 크기(MP4 계열은 mdat 크기, 그 밖은 파일 크기)
     stream_summary: str = ""  # 저장된 ffprobe 스트림 요약 JSON(내부 요소 집계용)
+    mtime_ns: int | None = None  # 스캔 때 읽은 파일 수정 시각(ns), 캐시 키의 mtime_ns와 같은 값
 
     @property
     def aspect_ratio(self) -> float:

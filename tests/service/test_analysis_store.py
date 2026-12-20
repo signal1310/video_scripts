@@ -41,10 +41,16 @@ _BIG_MTIME_NS: int = 2**62 + 12345
 _FULL_FILENAME: str = "한글 🍓 video ㅋㅋ.mp4"
 
 
-def _full_props(filename: str = _FULL_FILENAME, *, keyframe: float | None = 0.4166666666666667) -> VideoProps:
+def _full_props(
+    filename: str = _FULL_FILENAME,
+    *,
+    keyframe: float | None = 0.4166666666666667,
+    mtime_ns: int = _BIG_MTIME_NS,
+) -> VideoProps:
     """저장 대상 필드를 모두 기본값이 아닌 값으로 채운 VideoProps"""
     return VideoProps(
         filename=filename,
+        mtime_ns=mtime_ns,
         width=3840,
         height=2160,
         rotate_type=270,
@@ -72,7 +78,9 @@ def _entry(
 ) -> StoredEntry:
     """파일 하나를 나타내는 저장 항목. 지문을 주지 않으면 파일명에서 내용 지문을 만듦"""
     fingerprint = fp if fp is not None else hashlib.sha256(filename.encode("utf-8")).hexdigest()[:32]
-    return StoredEntry(filename, size, mtime, fingerprint, _full_props(filename, keyframe=keyframe))
+    return StoredEntry(
+        filename, size, mtime, fingerprint, _full_props(filename, keyframe=keyframe, mtime_ns=mtime)
+    )
 
 
 class _StoreTestCase(unittest.TestCase):
@@ -205,6 +213,7 @@ class TestStoreRoundTrip(_StoreTestCase):
     def test_none_keyframe_and_false_flags_round_trip(self) -> None:
         props = dataclasses.replace(
             _full_props("plain.mp4", keyframe=None),
+            mtime_ns=1,
             is_hdr=False,
             is_10bit=False,
             rotate_source=None,

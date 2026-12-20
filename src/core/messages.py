@@ -63,6 +63,7 @@ class ColumnId(Enum):
     INTERLACED = "interlaced"
     VR_INFO = "vr_info"
     FILE_EXT = "file_ext"
+    MODIFIED_DATE = "modified_date"
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,6 +118,7 @@ COLUMN_LABELS: dict[ColumnId, ColumnLabelSpec] = {
     ColumnId.INTERLACED: ColumnLabelSpec("인터레이스", "인터레이스"),
     ColumnId.VR_INFO: ColumnLabelSpec("VR 부가 정보", "VR"),
     ColumnId.FILE_EXT: ColumnLabelSpec("확장자", "확장자"),
+    ColumnId.MODIFIED_DATE: ColumnLabelSpec("수정 날짜", "수정일"),
 }
 
 # 로그 레벨 태그(표준 4단계만 사용, 작업 상태는 레벨과 문장으로 표현)

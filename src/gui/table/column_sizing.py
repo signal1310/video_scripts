@@ -87,6 +87,7 @@ MIN_COL_WIDTHS: dict[int, int] = {
     VideoTableModel.COL_INTERLACED: 58,
     VideoTableModel.COL_VR_INFO: 60,
     VideoTableModel.COL_FILE_EXT: 50,
+    VideoTableModel.COL_MODIFIED_DATE: 112,
 }
 # - 값 목록이 고정된 열은 표본 행 대신 목록 전체의 폭으로 잼. 표본 밖 행에만 있는 긴 값이 잘리는 것을 막음
 FIXED_VALUE_COLUMNS: dict[int, tuple[str, ...]] = {
@@ -135,6 +136,7 @@ DEFAULT_COL_ORDER: tuple[int, ...] = (
     VideoTableModel.COL_INTERLACED,
     VideoTableModel.COL_VR_INFO,
     VideoTableModel.COL_FILE_EXT,
+    VideoTableModel.COL_MODIFIED_DATE,
 )
 ALL_COLUMNS: frozenset[int] = frozenset(range(len(VideoTableModel.HEADERS)))
 DEFAULT_HIDDEN_COLS: frozenset[int] = frozenset(
@@ -161,6 +163,7 @@ DEFAULT_HIDDEN_COLS: frozenset[int] = frozenset(
         VideoTableModel.COL_INTERLACED,
         VideoTableModel.COL_VR_INFO,
         VideoTableModel.COL_FILE_EXT,
+        VideoTableModel.COL_MODIFIED_DATE,
     }
 )
 

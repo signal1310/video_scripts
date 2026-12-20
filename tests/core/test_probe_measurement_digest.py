@@ -123,7 +123,10 @@ def _measurement_digest() -> str:
     for name, probe in _CASES.items():
         props = build_video_props(f"{name}.mp4", _SIZE_BYTES, probe)
         props.keyframe_interval = measure_keyframe_interval(probe, props.duration)
-        results[name] = asdict(props)
+        # - 수정 시각은 스캔 때 파일에서 읽어 채우는 값이라 측정 결과가 아니므로 해시에서 뺌
+        measured = asdict(props)
+        measured.pop("mtime_ns", None)
+        results[name] = measured
     payload: dict[str, Any] = {
         "args": {"default": list(FFPROBE_DEFAULT_EXTRA_ARGS), "keyframe": list(FFPROBE_KEYFRAME_EXTRA_ARGS)},
         "stages": list(KEYFRAME_PROBE_WINDOWS_SEC),

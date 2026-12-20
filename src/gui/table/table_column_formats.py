@@ -5,6 +5,7 @@
 
 import os
 from collections.abc import Callable
+from datetime import datetime
 
 from src.core.config import ClassifierConfig
 from src.core.encode.encode_batch_book import (
@@ -84,6 +85,8 @@ BADGE_BY_REASON: dict[str, Callable[[ThemePalette], tuple[str, str, str]]] = {
 }
 KEYFRAME_EXCEEDED_ICON: str = "alert-triangle"
 _ENCODE_DONE_ICON: str = "check"
+NANOSECONDS_PER_SECOND: int = 1_000_000_000
+MODIFIED_DATE_LOCAL_FORMAT: str = "%Y-%m-%d %H:%M"
 
 
 def action_badge(
@@ -156,6 +159,29 @@ def size_unit_desc(size_unit: str) -> str:
 def format_duration(seconds: float) -> str:
     """초 단위 재생 시간을 'MM:SS' 또는 'HH:MM:SS' 형식으로 변환"""
     return format_duration_hms(seconds)
+
+
+def format_modified_date_text(mtime_ns: int | None) -> str:
+    """파일 수정 시각(ns)을 로컬 시간 'YYYY-MM-DD HH:MM' 문자열로 바꾸고, 값이 없으면 빈칸"""
+    if mtime_ns is None:
+        return ""
+    local = datetime.fromtimestamp(mtime_ns // NANOSECONDS_PER_SECOND)
+    return local.strftime(MODIFIED_DATE_LOCAL_FORMAT)
+
+
+def format_modified_date_display(ev: VideoEvaluation, _cfg: ClassifierConfig) -> str:
+    """수정 날짜 열 표시 문자열"""
+    return format_modified_date_text(ev.video.mtime_ns)
+
+
+def modified_date_filter_value(ev: VideoEvaluation) -> str:
+    """수정 날짜 열 필터 값(표시 문자열과 같은 로컬 시각, 없으면 빈 문자열)"""
+    return format_modified_date_text(ev.video.mtime_ns)
+
+
+def modified_date_sort_value(ev: VideoEvaluation) -> int | None:
+    """수정 날짜 열 정렬 값(수정 시각 ns, 없으면 빈칸 정렬 값 None)"""
+    return ev.video.mtime_ns
 
 
 def output_res_filter_value(ev: VideoEvaluation) -> str:

@@ -75,7 +75,7 @@ class PresetOrderDefinitionTests(unittest.TestCase):
     """프리셋별 기본 순서와 표시 열 정의가 전체 열을 빠짐없이 덮는지 검증"""
 
     def test_every_preset_lists_each_column_once(self) -> None:
-        """프리셋마다 41개 열이 중복 없이 한 번씩만 순서에 들어 있는지 검증"""
+        """프리셋마다 42개 열이 중복 없이 한 번씩만 순서에 들어 있는지 검증"""
         for preset_key in COLUMN_PRESETS:
             with self.subTest(preset=preset_key):
                 order = PRESET_COL_ORDERS[preset_key]
@@ -132,7 +132,7 @@ class PresetOrderDefinitionTests(unittest.TestCase):
             order.index(VideoTableModel.COL_CODEC), order.index(VideoTableModel.COL_FPS)
         )
         self.assertEqual(
-            order[-13:],
+            order[-14:],
             (
                 VideoTableModel.COL_AUDIO_BITRATE,
                 VideoTableModel.COL_AUDIO_SHARE,
@@ -147,6 +147,7 @@ class PresetOrderDefinitionTests(unittest.TestCase):
                 VideoTableModel.COL_INTERLACED,
                 VideoTableModel.COL_VR_INFO,
                 VideoTableModel.COL_FILE_EXT,
+                VideoTableModel.COL_MODIFIED_DATE,
             ),
         )
 

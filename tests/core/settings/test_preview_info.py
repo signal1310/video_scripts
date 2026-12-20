@@ -262,6 +262,7 @@ class PreviewInfoTableConsistencyTests(unittest.TestCase):
             VideoTableModel.COL_INTERLACED,
             VideoTableModel.COL_VR_INFO,
             VideoTableModel.COL_FILE_EXT,
+            VideoTableModel.COL_MODIFIED_DATE,
         }
         covered = set(TABLE_INFO_COLUMNS.values()) | set(RESOLUTION_INFO_COLUMNS)
         self.assertEqual(covered, set(COL_DEF_MAP) - not_in_overlay)
@@ -290,6 +291,7 @@ class PreviewInfoTableConsistencyTests(unittest.TestCase):
             ColumnId.INTERLACED.value,
             ColumnId.VR_INFO.value,
             ColumnId.FILE_EXT.value,
+            ColumnId.MODIFIED_DATE.value,
         }
         self.assertEqual(set(TABLE_INFO_COLUMNS), column_ids - merged - not_in_overlay)
         table_backed = set(VIDEO_INFO_KEYS) | set(JUDGMENT_INFO_KEYS)

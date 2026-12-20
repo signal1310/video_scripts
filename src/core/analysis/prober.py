@@ -249,8 +249,10 @@ def extract_video_probe(
     probe: dict[str, Any] = run_ffprobe(
         filepath, extra_args=extra_args, cancel_event=cancel_event, ffprobe=ffprobe
     )
-    filesize_bytes: int = os.path.getsize(filepath)
+    file_stat = os.stat(filepath)
+    filesize_bytes: int = file_stat.st_size
     props = build_video_props(filename, filesize_bytes, probe)
+    props.mtime_ns = file_stat.st_mtime_ns
     try:
         mp4_info = read_mp4_probe_info(filepath)
     except (OSError, ValueError):

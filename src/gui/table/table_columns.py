@@ -73,6 +73,7 @@ from src.gui.table.table_cell_tooltips import (
     height_cell_tip,
     interlaced_cell_tip,
     keyframe_cell_tip,
+    modified_date_cell_tip,
     optimal_bitrate_cell_tip,
     out_bitrate_cell_tip,
     quality_value_cell_tip,
@@ -117,6 +118,7 @@ from src.gui.table.table_column_formats import (
     format_audio_track_count_display,
     format_duration,
     format_keyframe_display,
+    format_modified_date_display,
     format_output_res_display,
     format_quality_value_display,
     format_rotate_text,
@@ -128,6 +130,8 @@ from src.gui.table.table_column_formats import (
     interlaced_sort_key,
     keyframe_filter_value,
     keyframe_icon_name,
+    modified_date_filter_value,
+    modified_date_sort_value,
     output_res_filter_value,
     output_res_sort_value,
     reason_foreground,
@@ -843,6 +847,21 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
         filter_value=file_extension,
         sort_value=file_extension_sort_key,
         align=ALIGN_CENTER,
+    ),
+    TableColumnDef(
+        col_id=41,
+        header=COLUMN_LABELS[ColumnId.MODIFIED_DATE].short,
+        full_header=COLUMN_LABELS[ColumnId.MODIFIED_DATE].full,
+        spec=ColumnSpec(41, ColumnDataType.TEXT),
+        tooltip_factory=_static_tip(
+            "파일을 마지막으로 수정한 시각입니다. 영상을 촬영하거나 저장한 날짜가 아닙니다."
+        ),
+        cell_tooltip=modified_date_cell_tip,
+        filter_value=modified_date_filter_value,
+        display_value=format_modified_date_display,
+        sort_value=modified_date_sort_value,
+        align=ALIGN_LEFT,
+        font_kind=FONT_MONO,
     ),
 )
 

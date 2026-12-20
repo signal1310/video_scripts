@@ -217,6 +217,12 @@ def probe_directory_with_store(
         )
         fresh = [*fresh, *(replace(props, keyframe_interval=carried[props.filename]) for props in meta_only)]
     by_name = {entry.filename: entry for entry in pending}
+    fresh = [
+        replace(props, mtime_ns=by_name[props.filename].mtime_ns)
+        if props.filename in by_name
+        else props
+        for props in fresh
+    ]
     fingerprints.update(_store_fresh(store, root_dir, fresh, by_name, fingerprints, raw))
     # - 확인한 파일의 위치를 남겨 다음 조회가 파일 읽기 없이 위치로 찾게 함(이름 키와 지문 단계에서 찾은 파일 포함)
     store.record_locations(_location_records(entries, locations, fingerprints))
@@ -309,7 +315,15 @@ def persist_keyframes(store: AnalysisStore, root_dir: str, updated: Sequence[Vid
         except OSError:
             logger.warning("키프레임 저장을 건너뜁니다(파일 읽기 실패): %s", props.filename)
             continue
-        entries.append(StoredEntry(props.filename, stat.st_size, stat.st_mtime_ns, fingerprint, props))
+        entries.append(
+            StoredEntry(
+                props.filename,
+                stat.st_size,
+                stat.st_mtime_ns,
+                fingerprint,
+                replace(props, mtime_ns=stat.st_mtime_ns),
+            )
+        )
     store.apply((), entries, root_dir)
 
 
@@ -340,7 +354,7 @@ def _recompute_from_raw(hit: StoredEntry, include_keyframe: bool) -> StoredEntry
     props = build_video_props(hit.filename, hit.filesize_bytes, decompress_probe_response(hit.probe_raw))
     if include_keyframe:
         props = replace(props, keyframe_interval=_carried_keyframe(hit))
-    return replace(hit, props=props)
+    return replace(hit, props=replace(props, mtime_ns=hit.mtime_ns))
 
 
 @dataclass(frozen=True, slots=True)
@@ -413,7 +427,9 @@ def _display_props(hit: StoredEntry) -> tuple[VideoProps, bool]:
         return _upgrade_props(hit), False
     if action == ROW_REREAD and hit.probe_raw is not None:
         props = build_video_props(hit.filename, hit.filesize_bytes, decompress_probe_response(hit.probe_raw))
-        return replace(props, keyframe_interval=_carried_keyframe(hit)), False
+        return replace(
+            props, keyframe_interval=_carried_keyframe(hit), mtime_ns=hit.mtime_ns
+        ), False
     return hit.props, True
 
 
@@ -564,7 +580,7 @@ def _content_hit(content: StoredEntry, entry: FileEntry, fingerprint: str) -> St
         entry.filesize_bytes,
         entry.mtime_ns,
         fingerprint,
-        replace(content.props, filename=entry.filename),
+        replace(content.props, filename=entry.filename, mtime_ns=entry.mtime_ns),
         probe_version=content.probe_version,
         keyframe_version=content.keyframe_version,
         probe_raw=content.probe_raw,
@@ -755,7 +771,9 @@ def _resolve_by_fingerprint(
         moved.append((match, entry))
         if renamed_out is not None and match.filename != entry.filename:
             renamed_out[match.filename] = entry.filename
-        upgraded_props = replace(_upgrade_props(match), filename=entry.filename)
+        upgraded_props = replace(
+            _upgrade_props(match), filename=entry.filename, mtime_ns=entry.mtime_ns
+        )
         resolved[entry.filename] = _for_request(upgraded_props, include_keyframe)
 
     if moved:
@@ -767,7 +785,9 @@ def _resolve_by_fingerprint(
                     entry.filesize_bytes,
                     entry.mtime_ns,
                     match.fingerprint,
-                    replace(_upgrade_props(match), filename=entry.filename),
+                    replace(
+                        _upgrade_props(match), filename=entry.filename, mtime_ns=entry.mtime_ns
+                    ),
                     probe_raw=match.probe_raw,
                 )
                 for match, entry in moved

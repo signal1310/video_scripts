@@ -145,6 +145,7 @@
 | 인터레이스 | `interlaced` (`INTERLACED`, `is_interlaced`) |
 | VR 부가 정보 | `vr_info` (`VR_INFO`, `vr_types`) |
 | 확장자 | `file_ext` (`FILE_EXT`) |
+| 수정 날짜 | `modified_date` (`MODIFIED_DATE`, `COL_MODIFIED_DATE`, `format_modified_date`) |
 | 조기 중단 | `early_stop` (`EarlyStopJudge`, `EarlyStopWatch`, `EARLY_STOP_REASON`, `EARLY_STOP_MIN_PROGRESS`, `EARLY_STOP_MARGIN`, `EARLY_STOP_RECHECK_SEC`, `early_stop_progress`, `early_stop_estimate_bytes`) |
 | 인코딩 이력 지문 | `encode_fingerprint` (`EncodeFingerprint`, `compute_encode_fingerprint`) |
 | 인코딩 결과 사유 | `encode_reasons` (`gate_failure`, `processing_error`, `encode_failed`, `encode_retry_failed`, `replace_pending`, `tag_write_failed`) |

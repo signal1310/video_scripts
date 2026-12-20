@@ -167,7 +167,7 @@ class CsvExporterTests(unittest.TestCase):
         rows = snapshot_table_rows(proxy, headers).render_rows()
         action_col = VideoTableModel.COL_ACTION
         quality_col = VideoTableModel.COL_QUALITY_VALUE
-        self.assertEqual(len(headers), 41)
+        self.assertEqual(len(headers), len(VideoTableModel.HEADERS))
         self.assertEqual(headers[quality_col], "품질값")
         self.assertEqual(rows[0][action_col], "품질 인코딩")
         self.assertEqual(rows[0][quality_col], "24.4")

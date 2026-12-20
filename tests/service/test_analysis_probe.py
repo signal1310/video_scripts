@@ -101,6 +101,15 @@ class TestNameLookup(_ProbeTestCase):
         self.assertEqual(self.recorder.probed, [])
         self.assertEqual(second, first)
 
+    def test_scan_carries_file_mtime_on_fresh_and_cached_rows(self) -> None:
+        """신규 스캔과 캐시 재사용 모두 캐시 키의 수정 시각을 VideoProps에 싣는지 검증"""
+        self._write("clip.mp4", _CONTENT_A)
+        expected = os.stat(os.path.join(self.root, "clip.mp4")).st_mtime_ns
+        self.assertEqual(self._scan()[0].mtime_ns, expected)
+        self.recorder.calls.clear()
+        self.assertEqual(self._scan()[0].mtime_ns, expected)
+        self.assertEqual(self.recorder.probed, [])
+
     def test_results_keep_directory_order(self) -> None:
         for name in ("c.mp4", "a.mp4", "b.mp4"):
             self._write(name, _CONTENT_A)

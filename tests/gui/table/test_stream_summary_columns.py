@@ -104,7 +104,7 @@ class StreamSummaryColumnContractTests(unittest.TestCase):
         self.assertEqual(COLUMN_LABELS[ColumnId.VR_INFO].short, "VR")
         self.assertEqual(COLUMN_LABELS[ColumnId.FILE_EXT].full, "확장자")
         self.assertEqual(COLUMN_LABELS[ColumnId.FILE_EXT].short, "확장자")
-        self.assertEqual(DEFAULT_COL_ORDER[-8:], _NEW_COLS)
+        self.assertEqual(DEFAULT_COL_ORDER[-9:-1], _NEW_COLS)
 
     def test_filter_specs_follow_existing_category_numeric_and_boolean_types(self) -> None:
         for col in (

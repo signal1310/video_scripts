@@ -55,6 +55,7 @@ COL_INDEX_TO_ID: dict[int, ColumnId] = {
     VideoTableModel.COL_INTERLACED: ColumnId.INTERLACED,
     VideoTableModel.COL_VR_INFO: ColumnId.VR_INFO,
     VideoTableModel.COL_FILE_EXT: ColumnId.FILE_EXT,
+    VideoTableModel.COL_MODIFIED_DATE: ColumnId.MODIFIED_DATE,
 }
 COL_ID_TO_INDEX: dict[ColumnId, int] = {cid: col for col, cid in COL_INDEX_TO_ID.items()}
 

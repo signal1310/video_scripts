@@ -63,7 +63,12 @@ from src.gui.controllers import encode_run_tracker as tracker_module
 from src.gui.controllers import encode_start_planner as planner_module
 from src.gui.controllers import encode_window_wiring as wiring_module
 from src.gui.controllers.encode_completion import CompletionFlow
-from src.gui.controllers.encode_controller import ControllableRunner, EncodeController
+from src.gui.controllers.encode_controller import (
+    ControllableRunner,
+    EncodeController,
+    ResultAction,
+    ResultActionCompletion,
+)
 from src.gui.controllers.encode_coordinator import EncodeCoordinator
 from src.gui.controllers.encode_start_planner import EncodeStartPlanner
 from src.gui.controllers.encode_window_wiring import CompareOpener
@@ -132,9 +137,10 @@ class _BlockingRetryRunner:
         self._gate: threading.Event = gate
         self.retried: list[tuple[int, str | None]] = []
 
-    def retry_replace_pending(self, batch_id: int, only_source: str | None = None) -> None:
+    def retry_replace_pending(self, batch_id: int, only_source: str | None = None) -> bool:
         self.retried.append((batch_id, only_source))
         self._gate.wait(_WAIT_SEC)
+        return True
 
 _USABLE = FfmpegCapability("ffmpeg", "ffmpeg version 6.1", (6, 1), encoders=frozenset({_CODEC}), usable=True)
 _UNUSABLE = FfmpegCapability("ffmpeg", "", None, usable=False, reason="찾을 수 없음")
@@ -1066,8 +1072,8 @@ class EncodeCoordinatorTests(GuiTestCase):
             self.controller.retry_replace(1, EncodeSettings.from_config(self.config), "a.mp4")
         )
         self.assertFalse(self.coordinator.is_running)
-        retry_worker = self.controller._retry_worker
-        self.assertIsNotNone(retry_worker)
+        result_worker = self.controller._result_worker
+        self.assertIsNotNone(result_worker)
         closes: list[str] = []
         with (
             mock.patch.object(self.history, "close", side_effect=lambda: closes.append("history")),
@@ -1078,7 +1084,7 @@ class EncodeCoordinatorTests(GuiTestCase):
             _process_events(0.05)
             self.assertEqual(closes, [])
             self.assertTrue(closer.is_alive())
-            self.assertTrue(retry_worker is not None and retry_worker.isRunning())
+            self.assertTrue(result_worker is not None and result_worker.isRunning())
             gate.set()
             closer.join(_WAIT_SEC)
         self.assertFalse(closer.is_alive())
@@ -1136,8 +1142,8 @@ class EncodeCoordinatorTests(GuiTestCase):
             ask.assert_called_once()
             forfeit.assert_not_called()
 
-    def test_busy_retry_and_forfeit_tell_the_user_to_wait(self) -> None:
-        """실행 중이라 재시도나 포기를 시작하지 못하면 끝난 뒤에 하라고 안내"""
+    def test_busy_retry_and_forfeit_tell_the_user_the_row_is_already_busy(self) -> None:
+        """같은 행의 다른 동작이나 마무리 때문에 재시도와 포기를 받지 못하면 그 사실을 안내"""
         self._start_with_views()
         path = resolve_source_filepath(self.root, "a.mp4")
         with (
@@ -1151,8 +1157,8 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.assertEqual(notice.call_count, 2)
         self.assertIn(item_actions_module.RETRY_BUSY_TEXT, notice.call_args_list[0].args)
 
-    def test_discard_replace_needs_confirmation_and_refreshes_after_it(self) -> None:
-        """폐기는 확인 창을 거쳐야 하고, 확인하면 결과 파일을 지운 뒤 행을 갱신함(AGENTS 3.1절)"""
+    def test_discard_replace_needs_confirmation_and_submits_without_waiting_for_refresh(self) -> None:
+        """폐기는 확인 창을 거쳐야 하고, 접수만 하며 행 갱신은 결과 신호가 맡음"""
         self._start_with_views()
         path = resolve_source_filepath(self.root, "a.mp4")
         with (
@@ -1169,28 +1175,40 @@ class EncodeCoordinatorTests(GuiTestCase):
         ):
             self.items.discard_replace(path)
         discard.assert_called_once()
-        refresh.assert_called_once()
+        refresh.assert_not_called()
 
-    def test_failed_discard_notice_keeps_the_row_and_explains_why(self) -> None:
-        """임시 파일을 지우지 못한 폐기는 사유를 안내하고 행을 다시 읽지 않음"""
-        self._start_with_views()
-        path = resolve_source_filepath(self.root, "a.mp4")
+    def test_failed_discard_notice_arrives_through_the_result_action_signal(self) -> None:
+        """결과 워커가 임시 파일 삭제 실패를 알리면 진행 창 안내 창으로 사유를 보여 줌"""
+        _book_sink, _status_sink, path = self._start_with_views()
+        row = mock.Mock(
+            state=EncodeState.REPLACE_PENDING,
+            source_path=path,
+            reason="",
+            part_path=None,
+            output_path=None,
+            output_size=None,
+            archive_path=None,
+            plan_json=job_to_json(_plan_job(path)),
+            source_size=2000,
+            decode_retry=False,
+        )
         with (
-            mock.patch.object(item_actions_module, "ask_discard_replace", return_value=True),
-            mock.patch.object(
-                EncodeController,
-                "discard_replace",
-                return_value=(False, "임시 결과 파일을 삭제하지 못했습니다: 공유 위반"),
-            ),
-            mock.patch.object(EncodeProgressWindow, "refresh_rows") as refresh,
+            mock.patch.object(self.history, "get_item", return_value=row),
+            mock.patch.object(EncodeProgressWindow, "refresh_rows"),
             mock.patch.object(item_actions_module.QMessageBox, "information") as notice,
         ):
-            self.items.discard_replace(path)
-        refresh.assert_not_called()
+            self._events().result_action_finished.emit(
+                ResultActionCompletion(
+                    ResultAction.DISCARD,
+                    1,
+                    path,
+                    failure="임시 결과 파일을 삭제하지 못했습니다: 공유 위반",
+                )
+            )
         self.assertIn("공유 위반", notice.call_args.args[2])
 
-    def test_replace_designated_needs_confirmation_and_refreshes_after_it(self) -> None:
-        """그대로 교체는 원본 교체 확인 창을 거쳐 실행기에 넘기고 성공하면 행을 다시 읽음(AGENTS 3.1절)"""
+    def test_replace_designated_needs_confirmation_and_submits_without_waiting_for_refresh(self) -> None:
+        """그대로 교체는 원본 교체 확인 창을 거쳐 접수하고, 행 갱신은 결과 신호가 맡음"""
         self._start_with_views()
         path = resolve_source_filepath(self.root, "a.mp4")
         with (
@@ -1211,7 +1229,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         ):
             self.items.replace_designated(path)
         replace.assert_called_once()
-        refresh.assert_called_once()
+        refresh.assert_not_called()
 
     def test_media_actions_open_or_preview_existing_files_and_warn_when_missing(self) -> None:
         """진행 창의 열기와 미리 보기는 파일이 있을 때만 실행하고, 없으면 안내"""
@@ -1255,24 +1273,43 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.items.compare_files("C:/work/a.mp4")
         self.assertIsNone(_find_progress_window())
 
-    def test_replace_retry_finished_signal_refreshes_the_rows_from_the_record(self) -> None:
-        """재시도 워커가 끝나 신호를 보내면 기록을 다시 읽어 진행 창을 갱신"""
-        self._start_with_views()
-        with mock.patch.object(EncodeProgressWindow, "refresh_rows") as refresh:
-            self._events().replace_retry_finished.emit("")
+    def test_result_action_finished_signal_refreshes_the_affected_row(self) -> None:
+        """결과 워커 동작이 끝나 신호를 보내면 영향 행을 다시 읽어 진행 창을 갱신"""
+        _book_sink, _status_sink, path = self._start_with_views()
+        row = mock.Mock(
+            state=EncodeState.REPLACE_PENDING,
+            source_path=path,
+            reason="",
+            part_path=None,
+            output_path=None,
+            output_size=None,
+            archive_path=None,
+            plan_json=job_to_json(_plan_job(path)),
+            source_size=2000,
+            decode_retry=False,
+        )
+        with (
+            mock.patch.object(self.history, "get_item", return_value=row) as get_item,
+            mock.patch.object(EncodeProgressWindow, "refresh_rows") as refresh,
+        ):
+            self._events().result_action_finished.emit(
+                ResultActionCompletion(ResultAction.RETRY, 1, path, changed=True)
+            )
+        get_item.assert_any_call(1, path)
         refresh.assert_called_once()
 
-    def test_confirmed_forfeit_refreshes_the_rows_from_the_record(self) -> None:
-        """교체 포기를 확인하면 기록을 다시 읽어 진행 창의 행을 갱신"""
+    def test_confirmed_forfeit_submits_to_the_result_worker_without_immediate_refresh(self) -> None:
+        """교체 포기를 확인하면 결과 워커에 접수하고 행 갱신은 완료 신호가 맡음"""
         self._start_with_views()
         path = resolve_source_filepath(self.root, "a.mp4")
         with (
             mock.patch.object(item_actions_module, "ask_forfeit", return_value=True),
-            mock.patch.object(EncodeController, "forfeit_replace", return_value=True),
+            mock.patch.object(EncodeController, "forfeit_replace", return_value=True) as forfeit,
             mock.patch.object(EncodeProgressWindow, "refresh_rows") as refresh,
         ):
             self.items.forfeit_replace(path)
-        refresh.assert_called_once()
+        forfeit.assert_called_once()
+        refresh.assert_not_called()
 
     def _resumable_batch(self, root: str, name: str) -> int:
         """이어서 인코딩 대상 배치 하나를 기록 DB에 만듦"""

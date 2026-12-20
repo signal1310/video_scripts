@@ -1,6 +1,6 @@
 """인코딩 실행 이벤트를 배치 상태 저장소, 진행 창의 행, 이력 결과로 옮기는 모듈
 
-- 실행 컨트롤러의 상태, 배치 종료, 일시중지, 교체 대기 재시도 신호를 받아 저장소와 화면을 갱신
+- 실행 컨트롤러의 상태, 배치 종료, 일시중지, 교체 대기 동작 신호를 받아 저장소와 화면을 갱신
 - 창과 저장소는 소유하지 않고 호출자가 넘긴 접근자로만 다룸(수명과 종료 순서는 조정자의 소유)
 - 배치 종료 훅은 상태 정리가 끝난 뒤 한 번 부르도록 여기서 보관
 """
@@ -11,17 +11,18 @@ from collections.abc import Callable
 from typing import Protocol
 
 from src.core.diagnostics.events import ACTION_FINISH, CATEGORY_ENCODE, describe_task
-from src.core.encode.encode_batch_book import EncodeBatchBook, status_label
+from src.core.encode.encode_batch_book import STATUS_BY_STATE, EncodeBatchBook, status_label
 from src.core.encode.encode_progress import LONG_RUN_NOTICE_SEC
 from src.core.encode.encode_state import EncodeState
 from src.gui.constants import ENCODE_LABEL
 from src.gui.controllers.encode_completion import CompletionFlow
+from src.gui.controllers.encode_controller import ResultAction, ResultActionCompletion
 from src.gui.controllers.encode_result_feed import SHOWN_STATES, ResultFeed
 from src.gui.controllers.encode_worker import BatchFinished
 from src.gui.diagnostics_qt import note_event
 from src.gui.encode.encode_progress_card import LONG_PAUSE_CAUSE
 from src.service.encode.encode_events import EVENT_LONG_PAUSE, EVENT_STATE, EncodeEvent
-from src.service.encode.encode_history import EncodeHistory
+from src.service.encode.encode_history import EncodeHistory, ItemRow
 from src.service.encode.encode_job import EncodeSettings
 
 logger = logging.getLogger(__name__)
@@ -30,7 +31,10 @@ LONG_PAUSE_MINUTES: int = int(LONG_RUN_NOTICE_SEC // 60)
 LONG_PAUSE_LOG_TEMPLATE: str = (
     "인코딩 장시간 일시중지: {name}, {minutes}분을 넘게 멈춰 있습니다. " + LONG_PAUSE_CAUSE + " 오래 멈출 때는 현재 영상 후 중지를 권장합니다."
 )
-RETRY_ERROR_TEXT: str = "교체 대기를 다시 시도하는 중 오류가 나 중단했습니다. 결과 목록에서 상태를 확인해 주세요. 오류: {error}"
+RESULT_ACTION_ERROR_TEXT: str = "교체 대기 작업 중 오류가 나 중단했습니다. 결과 목록에서 상태를 확인해 주세요. 오류: {error}"
+RESULT_ACTION_DONE_TEXT: str = "결과 파일을 원본 자리에 옮기지 못했습니다. 교체 대기로 남겨 두었습니다."
+RESULT_ACTION_BLOCKED_TEXT: str = "다른 작업이 같은 파일을 처리 중이라 실행하지 않았습니다."
+RESULT_ACTION_STATE_TEXT: str = "이미 처리된 항목입니다. 현재 상태: {status}"
 
 
 class ProgressWindowAccess(Protocol):
@@ -149,22 +153,86 @@ class EncodeRunTracker:
         ):
             self._completion.start(batch_settings.after_complete)
 
-    def refresh_batch_rows(self, batch_id: int) -> None:
-        """기록 DB를 다시 읽어 상태 저장소, 결과 목록, 진행 창의 행을 맞춤. 이벤트 없이 바뀐 교체 대기 결과에 씀"""
+    def _apply_history_row(self, batch_id: int, source_path: str) -> ItemRow | None:
+        """기록에서 그 행만 다시 읽어 상태 저장소와 결과 목록에 반영. 다른 행의 일시중지 표시는 유지됨"""
+        row = self._history.get_item(batch_id, source_path)
+        if row is None:
+            return None
+        self._book.apply(row.source_path, row.state, row.reason)
+        if row.state in SHOWN_STATES:
+            self._results.record(batch_id, row.source_path)
+        return row
+
+    def refresh_batch_rows(self, batch_id: int) -> bool:
+        """기록 DB를 다시 읽어 상태 저장소, 결과 목록, 진행 창의 행을 맞춤. 이벤트 없이 바뀐 교체 대기 결과에 씀. 완료 행이 하나라도 있으면 참"""
+        has_done = False
         for row in self._history.list_items(batch_id):
             self._book.apply(row.source_path, row.state, row.reason)
             if row.state in SHOWN_STATES:
                 self._results.record(batch_id, row.source_path)
+            if row.state is EncodeState.DONE:
+                has_done = True
         self._progress_window().refresh_rows()
         self._notify_book_changed()
+        return has_done
 
-    def on_replace_retry_finished(self, error: str) -> None:
-        """교체 대기 재시도가 끝나면 행을 다시 읽고, 실패 사유가 있으면 안내"""
-        batch_id = self._get_batch_id()
-        if batch_id is not None:
-            self.refresh_batch_rows(batch_id)
-        if error:
-            self._notify_retry_error(RETRY_ERROR_TEXT.format(error=error))
+    def _notify_result_action_problem(self, completion: ResultActionCompletion) -> None:
+        """동작의 예외나 실패 사유를 안내"""
+        if completion.error:
+            self._notify_retry_error(RESULT_ACTION_ERROR_TEXT.format(error=completion.error))
+        elif completion.failure:
+            self._notify_retry_error(completion.failure)
+
+    def on_result_action_finished(self, completion: object) -> None:
+        """교체 대기 사용자 동작이 끝나면 영향 행만 다시 읽고, 지정 재적재와 실제 결과 안내를 처리"""
+        if not isinstance(completion, ResultActionCompletion):
+            return
+        if completion.batch_id != self._get_batch_id():
+            # - 이전 배치의 늦은 완료가 새 배치의 같은 경로 행을 덮지 않게 저장소와 진행 창은 건드리지 않음
+            if (
+                completion.action in (ResultAction.RETRY, ResultAction.DESIGNATE)
+                and completion.changed
+            ):
+                self._request_manual_reload()
+            self._notify_result_action_problem(completion)
+            return
+        row: ItemRow | None = None
+        batch_has_done = False
+        if completion.source_path is not None:
+            row = self._apply_history_row(completion.batch_id, completion.source_path)
+            if row is not None:
+                self._progress_window().refresh_rows()
+                self._notify_book_changed()
+        elif self.refresh_batch_rows(completion.batch_id):
+            batch_has_done = True
+        if (
+            completion.action in (ResultAction.RETRY, ResultAction.DESIGNATE)
+            and ((row is not None and row.state is EncodeState.DONE) or batch_has_done)
+        ):
+            # - 별도 실행기의 완료 이벤트는 화면에 보내지 않으므로 성공 뒤 지정 재적재를 직접 요청
+            self._request_manual_reload()
+        if completion.error or completion.failure:
+            self._notify_result_action_problem(completion)
+        elif (
+            completion.action in (
+                ResultAction.RETRY, ResultAction.FORFEIT, ResultAction.DESIGNATE, ResultAction.DISCARD
+            )
+            and not completion.changed
+        ):
+            notice = self._result_action_notice(completion.action, row, completion.blocked)
+            if notice:
+                self._notify_retry_error(notice)
+
+    def _result_action_notice(self, action: ResultAction, row: ItemRow | None, blocked: bool) -> str:
+        """동작이 바뀌지 않았을 때 실제 상태나 경로 충돌을 안내"""
+        if row is None:
+            return ""
+        if row.state is not EncodeState.REPLACE_PENDING:
+            status = STATUS_BY_STATE.get(row.state, row.state.value)
+            return RESULT_ACTION_STATE_TEXT.format(status=status)
+        if action is ResultAction.DESIGNATE and not blocked:
+            return RESULT_ACTION_DONE_TEXT
+        return RESULT_ACTION_BLOCKED_TEXT
 
     def on_pause_changed(self, paused: bool) -> None:
         """전체 일시중지 전환을 항목 표시에 반영"""

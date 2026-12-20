@@ -2,12 +2,16 @@
 
 - 화면 스레드에서만 호출. 워커가 채운 큐는 화면 스레드 타이머가 주기적으로 비움
 - 시작 확인과 원본 교체 확인은 통합 창의 시작 흐름이 맡고, 이 컨트롤러는 확인하지 않음
+- 교체 대기 동작 네 가지는 배치와 별개인 결과 워커 스레드에서 실행하고, 배치 실행기와
+  경로 예약과 행 조정을 공유함
 """
 
 import logging
 import os
 import queue
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from enum import Enum
 from functools import partial
 from typing import Protocol
 
@@ -25,6 +29,13 @@ from src.service.encode.encode_job import (
     create_batch,
     jobs_from_evaluations,
     settings_with_batch_dirname,
+)
+from src.service.encode.encode_path_claims import ResultPathClaims
+from src.service.encode.encode_replace_pending import DesignateOutcome
+from src.service.encode.encode_result_coordination import (
+    ResultActionCoordinator,
+    UserActionDecision,
+    UserActionGrant,
 )
 from src.service.encode.encode_service import EncodeRunner
 from src.service.encode.encode_trace import size_text, trace
@@ -66,15 +77,16 @@ class ControllableRunner(Protocol):
     def cancel_one(self, source: str) -> None:
         """실행 중인 영상 하나를 즉시 중지하고 대기로 되돌림"""
 
-    def retry_replace_pending(self, batch_id: int, only_source: str | None = None) -> None:
-        """교체 대기 항목을 다시 배치(only_source가 있으면 그 항목만)"""
+    def retry_replace_pending(self, batch_id: int, only_source: str | None = None) -> bool:
+        """교체 대기 항목을 다시 배치(only_source가 있으면 그 항목만). 행을 바꿨으면 참"""
+        ...
 
     def forfeit_replace_pending(self, batch_id: int, source_path: str) -> bool:
         """교체 대기 항목을 실패로 바꿈. 바꾸면 참"""
         ...
 
-    def replace_designated_pending(self, batch_id: int, source_path: str) -> bool:
-        """교체 대기 항목을 그대로 교체(사용자 확인). 배치면 참"""
+    def replace_designated_pending(self, batch_id: int, source_path: str) -> DesignateOutcome:
+        """교체 대기 항목을 그대로 교체(사용자 확인). 결과 배치 여부와 막힘 사유를 돌려줌"""
         ...
 
     def discard_replace_pending(self, batch_id: int, source_path: str) -> tuple[bool, str]:
@@ -85,45 +97,167 @@ class ControllableRunner(Protocol):
 RunnerFactory = Callable[[EncodeSettings, QueueSink], ControllableRunner]
 
 
+class ResultAction(Enum):
+    """사용자가 교체 대기 행에 요청한 동작"""
+
+    RETRY = "retry"
+    FORFEIT = "forfeit"
+    DESIGNATE = "designate"
+    DISCARD = "discard"
+
+
+@dataclass(frozen=True, slots=True)
+class ResultActionRequest:
+    """결과 워커에 넣을 교체 대기 동작 요청"""
+
+    action: ResultAction
+    batch_id: int
+    settings: EncodeSettings
+    source_path: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ResultActionCompletion:
+    """교체 대기 동작이 끝났거나 중단됐다는 결과. 오류는 error, 파일 삭제 등 실패 사유는 failure, 경로나 행 예약으로 막히면 blocked"""
+
+    action: ResultAction
+    batch_id: int
+    source_path: str | None
+    changed: bool = False
+    failure: str = ""
+    error: str = ""
+    blocked: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class _QueuedResultAction:
+    request: ResultActionRequest
+    grant: UserActionGrant
+
+
 def make_encode_runner(
     history: EncodeHistory,
     store: AnalysisStore | None,
     settings: EncodeSettings,
     sink: QueueSink,
+    *,
+    claims: ResultPathClaims | None = None,
+    coordination: ResultActionCoordinator | None = None,
 ) -> EncodeRunner:
     """배치 설정 사본으로 실행기를 만듦. 실행은 하지 않음"""
     return EncodeRunner(
-        history, settings, on_event=sink, store=store, ffmpeg_version=read_ffmpeg_version
+        history,
+        settings,
+        on_event=sink,
+        store=store,
+        ffmpeg_version=read_ffmpeg_version,
+        claims=claims,
+        coordination=coordination,
     )
 
 
 def _discard_event(_item: QueueItem) -> None:
-    """배치 밖에서 만든 실행기(재시도, 포기)의 이벤트는 화면에 보내지 않음. 상태는 기록 DB로 다시 읽음"""
+    """배치 밖에서 만든 실행기(교체 대기 동작)의 이벤트는 화면에 보내지 않음. 상태는 기록 DB로 다시 읽음"""
 
 
-class ReplaceRetryWorker(QThread):
-    """교체 대기 재시도를 화면 스레드 밖에서 실행. 파일 옮기기가 오래 걸릴 수 있어 막지 않게 함"""
+def execute_result_action(
+    runner: ControllableRunner, request: ResultActionRequest
+) -> ResultActionCompletion:
+    """실행기 하나로 교체 대기 동작 하나를 실행하고 결과를 돌려줌"""
+    action = request.action
+    batch_id = request.batch_id
+    source = request.source_path
+    if action is ResultAction.RETRY:
+        changed = runner.retry_replace_pending(batch_id, source)
+        return ResultActionCompletion(action, batch_id, source, changed=changed)
+    if action is ResultAction.FORFEIT:
+        changed = runner.forfeit_replace_pending(batch_id, source or "")
+        return ResultActionCompletion(action, batch_id, source, changed=changed)
+    if action is ResultAction.DESIGNATE:
+        outcome = runner.replace_designated_pending(batch_id, source or "")
+        return ResultActionCompletion(
+            action,
+            batch_id,
+            source,
+            changed=outcome is DesignateOutcome.PLACED,
+            blocked=outcome is DesignateOutcome.BLOCKED,
+        )
+    changed, failure = runner.discard_replace_pending(batch_id, source or "")
+    return ResultActionCompletion(action, batch_id, source, changed=changed, failure=failure)
+
+
+class ResultActionWorker(QThread):
+    """교체 대기 사용자 동작을 배치와 별개인 전용 스레드에서 순서대로 실행
+
+    - 큐에 넣은 동작을 하나씩 처리하고 배치 실행기와 다른 실행기를 새로 만듦
+    - 동작마다 접수 해제를 워커 쪽에서 해야 배치 마무리 대기가 화면 스레드 없이도 풀림
+    """
+
+    action_finished = pyqtSignal(object)
 
     def __init__(
         self,
-        runner: ControllableRunner,
-        batch_id: int,
-        only_source: str | None,
+        make_runner: RunnerFactory,
+        coordination: ResultActionCoordinator,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
-        self._runner: ControllableRunner = runner
-        self._batch_id: int = batch_id
-        self._only_source: str | None = only_source
-        self.error: str = ""
+        self._make_runner: RunnerFactory = make_runner
+        self._coordination: ResultActionCoordinator = coordination
+        self._queue: queue.SimpleQueue[_QueuedResultAction | None] = queue.SimpleQueue()
+        self._started: bool = False
+        self._stop_queued: bool = False
+
+    def submit(self, request: ResultActionRequest, grant: UserActionGrant) -> None:
+        """동작을 큐에 넣고 워커를 아직 시작하지 않았으면 시작"""
+        self._queue.put(_QueuedResultAction(request, grant))
+        if not self._started:
+            self._started = True
+            self.start()
+
+    def request_stop(self) -> None:
+        """이미 넣은 동작을 모두 처리한 뒤 스레드를 끝내도록 종료 표식을 큐 끝에 넣음"""
+        if not self._stop_queued:
+            self._stop_queued = True
+            self._queue.put(None)
+
+    def drain_abandoned(self) -> None:
+        """시작되지 못한 워커 큐에 남은 동작의 접수 표시를 풀어 행이 잠긴 채 남지 않게 함"""
+        while True:
+            try:
+                task = self._queue.get_nowait()
+            except queue.Empty:
+                return
+            if task is not None:
+                self._coordination.finish_user_action(task.grant)
 
     def run(self) -> None:
-        """교체 대기 항목을 다시 배치. 예외는 스레드 밖으로 내보내지 않고 오류 문구로 남김(처리되지 않은 예외는 앱을 끝냄)"""
+        """워커 스레드 본문: 큐에 있는 동작을 끝까지 처리하고 결과 신호를 보냄"""
+        while True:
+            task = self._queue.get()
+            if task is None:
+                return
+            completion = self._process(task)
+            self.action_finished.emit(completion)
+
+    def _process(self, task: _QueuedResultAction) -> ResultActionCompletion:
+        """동작 하나를 실행. 예외는 스레드 밖으로 내보내지 않고 오류 문구로 남김"""
+        request = task.request
         try:
-            self._runner.retry_replace_pending(self._batch_id, self._only_source)
+            runner = self._make_runner(request.settings, _discard_event)
+            return execute_result_action(runner, request)
         except Exception as error:
-            logger.exception("교체 대기 재시도가 중단되었습니다: %s", self._batch_id)
-            self.error = error_text(error)
+            logger.exception(
+                "교체 대기 동작이 중단되었습니다: %s %s", request.action.value, request.batch_id
+            )
+            return ResultActionCompletion(
+                request.action,
+                request.batch_id,
+                request.source_path,
+                error=error_text(error),
+            )
+        finally:
+            self._coordination.finish_user_action(task.grant)
 
 
 class EncodeController(QObject):
@@ -131,13 +265,14 @@ class EncodeController(QObject):
 
     - event_received는 진행과 상태 이벤트를 화면 스레드에서 보냄
     - batch_finished는 배치가 끝나 상태가 정리된 뒤 한 번 보냄
+    - result_action_finished는 교체 대기 사용자 동작이 끝난 결과를 화면 스레드에서 보냄
     """
 
     event_received = pyqtSignal(object)
     batch_finished = pyqtSignal(object)
     pause_changed = pyqtSignal(bool)
     item_pause_changed = pyqtSignal(str, bool)
-    replace_retry_finished = pyqtSignal(str)
+    result_action_finished = pyqtSignal(object)
 
     def __init__(
         self,
@@ -148,8 +283,19 @@ class EncodeController(QObject):
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
+        # - 배치 실행기와 수동 결과 실행기가 같은 경로 예약과 행 조정을 쓰도록 컨트롤러가 소유
+        self._claims: ResultPathClaims = ResultPathClaims()
+        self._coordination: ResultActionCoordinator = ResultActionCoordinator()
         self._make_runner: RunnerFactory = (
-            make_runner if make_runner is not None else partial(make_encode_runner, history, store)
+            make_runner
+            if make_runner is not None
+            else partial(
+                make_encode_runner,
+                history,
+                store,
+                claims=self._claims,
+                coordination=self._coordination,
+            )
         )
         self._history: EncodeHistory = history
         self._queue: queue.SimpleQueue[QueueItem] = queue.SimpleQueue()
@@ -158,7 +304,7 @@ class EncodeController(QObject):
         self._timer.timeout.connect(self._drain)
         self._runner: ControllableRunner | None = None
         self._worker: EncodeWorker | None = None
-        self._retry_worker: ReplaceRetryWorker | None = None
+        self._result_worker: ResultActionWorker | None = None
         self._stop_after: bool = False
         self._cancelled: bool = False
 
@@ -169,8 +315,8 @@ class EncodeController(QObject):
 
     @property
     def is_retrying(self) -> bool:
-        """교체 대기 재시도 워커가 실행 중이면 참"""
-        return self._retry_worker is not None
+        """접수한 교체 대기 사용자 동작이 아직 끝나지 않았으면 참"""
+        return self._coordination.has_pending_user_actions()
 
     @property
     def interrupted(self) -> bool:
@@ -272,48 +418,62 @@ class EncodeController(QObject):
             raise RuntimeError("인코딩이 이미 실행 중입니다")
         self._launch(batch_id, settings)
 
-    def forfeit_replace(self, batch_id: int, settings: EncodeSettings, source: str) -> bool:
-        """교체 대기 항목을 실패로 바꿈. 배치나 교체 재시도가 실행 중이면 바꾸지 않고 거짓을 돌려줌
+    def _accept_result_action(
+        self,
+        action: ResultAction,
+        batch_id: int,
+        settings: EncodeSettings,
+        source_path: str | None,
+    ) -> UserActionDecision:
+        """사용자 교체 동작을 접수해 결과 워커 큐에 넣음. 거부 사유는 중복 또는 배치 마무리"""
+        decision = self._coordination.accept_user_action(batch_id, source_path)
+        grant = decision.grant
+        if grant is None:
+            return decision
+        worker = self._result_worker
+        if worker is None:
+            worker = ResultActionWorker(
+                lambda runner_settings, sink: self._make_runner(runner_settings, sink),
+                self._coordination,
+                self,
+            )
+            worker.action_finished.connect(self._on_result_action_finished)
+            self._result_worker = worker
+        request = ResultActionRequest(action, batch_id, settings, source_path)
+        try:
+            worker.submit(request, grant)
+        except Exception:
+            self._coordination.finish_user_action(grant)
+            raise
+        return decision
 
-        - 재시도 워커가 같은 임시 파일을 옮기는 중이면 기록이 뒤섞이므로 함께 막음
-        """
-        if self.is_running or self._retry_worker is not None:
-            return False
-        return self._make_runner(settings, _discard_event).forfeit_replace_pending(batch_id, source)
+    def forfeit_replace(self, batch_id: int, settings: EncodeSettings, source: str) -> bool:
+        """교체 대기 항목을 실패로 바꾸는 동작을 결과 워커에 접수. 같은 행 중복이나 마무리 중이면 거짓"""
+        decision = self._accept_result_action(ResultAction.FORFEIT, batch_id, settings, source)
+        return decision.grant is not None
 
     def replace_designated(self, batch_id: int, settings: EncodeSettings, source: str) -> bool:
-        """교체 대기 항목을 그대로 교체. 배치나 교체 재시도가 실행 중이면 바꾸지 않고 거짓을 돌려줌"""
-        if self.is_running or self._retry_worker is not None:
-            return False
-        return self._make_runner(settings, _discard_event).replace_designated_pending(batch_id, source)
+        """교체 대기 항목을 그대로 교체하는 동작을 결과 워커에 접수. 거부되면 거짓"""
+        decision = self._accept_result_action(ResultAction.DESIGNATE, batch_id, settings, source)
+        return decision.grant is not None
 
     def discard_replace(self, batch_id: int, settings: EncodeSettings, source: str) -> tuple[bool, str]:
-        """교체 대기 항목의 임시 결과를 지우고 폐기로 바꿈. (성공 여부, 실패 사유)를 돌려줌
-
-        - 배치나 교체 재시도가 실행 중이면 (거짓, 빈 문구)로 거부하고, 임시 파일을 지우지 못하면 사유를 돌려줌
-        - 화면 슬롯에서 바로 불리므로 지우기 실패(OSError)를 예외가 아니라 사유로 돌려줌
-        """
-        if self.is_running or self._retry_worker is not None:
+        """교체 대기 항목의 임시 결과를 지우는 동작을 결과 워커에 접수. 거부되면 (거짓, 빈 문구)"""
+        decision = self._accept_result_action(ResultAction.DISCARD, batch_id, settings, source)
+        if decision.grant is None:
             return False, ""
-        return self._make_runner(settings, _discard_event).discard_replace_pending(batch_id, source)
+        return True, ""
 
     def retry_replace(self, batch_id: int, settings: EncodeSettings, only_source: str | None) -> bool:
-        """교체 대기 재시도를 워커에서 시작. 배치나 다른 재시도가 실행 중이면 시작하지 않고 거짓을 돌려줌"""
-        if self.is_running or self._retry_worker is not None:
-            return False
-        worker = ReplaceRetryWorker(self._make_runner(settings, _discard_event), batch_id, only_source, self)
-        worker.finished.connect(self._on_retry_finished)
-        self._retry_worker = worker
-        worker.start()
-        return True
+        """교체 대기 재시도를 결과 워커에 접수. 같은 행 중복이나 마무리 중이면 거짓"""
+        decision = self._accept_result_action(ResultAction.RETRY, batch_id, settings, only_source)
+        return decision.grant is not None
 
-    def _on_retry_finished(self) -> None:
-        worker = self._retry_worker
-        if worker is None:
-            # - 종료 정리가 연결을 끊고 워커를 비운 뒤 늦게 도착한 완료 신호는 이미 닫은 DB를 건드리지 않게 버림
+    def _on_result_action_finished(self, completion: object) -> None:
+        """결과 워커가 보낸 완료 결과를 화면 스레드 신호로 넘김"""
+        if self._result_worker is None or not isinstance(completion, ResultActionCompletion):
             return
-        self._retry_worker = None
-        self.replace_retry_finished.emit(worker.error)
+        self.result_action_finished.emit(completion)
 
     def _launch(self, batch_id: int, settings: EncodeSettings) -> None:
         self._stop_after = False
@@ -373,24 +533,27 @@ class EncodeController(QObject):
         """실행 중인 배치를 즉시 중지하고 워커가 끝날 때까지 기다림. 남은 큐 항목은 버림
 
         - 화면 닫기는 조정자가 실행 중이 아닐 때만 이 함수에 도달하게 함. 여기서 기다리는 것은 워커가 남아 있을 때의 안전장치
-        - 교체 대기 재시도는 취소할 수 없으므로 완료 신호를 끊고 끝날 때까지 기다린 뒤, 이력과 분석 DB를 닫는 조정자 정리로 넘김
+        - 결과 워커는 이미 접수한 동작을 끝까지 처리한 뒤 끝내고, 완료 신호를 끊어 이미 닫은 DB를 건드리지 않게 함
         - 중지는 즉시 중지와 같아 원본은 바뀌지 않고 영상은 대기로 되돌아감
         """
-        worker = self._worker
-        retry_worker = self._retry_worker
-        if worker is None and retry_worker is None:
+        batch_worker = self._worker
+        result_worker = self._result_worker
+        if batch_worker is None and result_worker is None:
             return
         self.cancel_all()
-        if worker is not None:
-            worker.wait()
+        if result_worker is not None:
+            # - 종료 정리에서는 화면 이벤트를 받지 않고, 이미 접수한 동작은 worker가 끝까지 처리함
+            result_worker.action_finished.disconnect(self._on_result_action_finished)
+            result_worker.request_stop()
+            self._result_worker = None
+        if batch_worker is not None:
+            batch_worker.wait()
             self._timer.stop()
             self._worker = None
             self._runner = None
-        if retry_worker is not None:
-            # - 기다린 뒤 늦게 도착한 완료 신호가 이미 닫은 이력 DB를 다시 읽지 않게 연결을 끊고 먼저 비움
-            retry_worker.finished.disconnect(self._on_retry_finished)
-            self._retry_worker = None
-            retry_worker.wait()
+        if result_worker is not None:
+            result_worker.wait()
+            result_worker.drain_abandoned()
 
     def _drain(self) -> None:
         """큐의 항목을 순서대로 전달하고, 종료 항목이 나오면 배치 상태를 정리"""

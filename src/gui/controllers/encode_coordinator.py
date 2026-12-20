@@ -3,7 +3,7 @@
 - 생성자는 디스크에 접근하지 않음. 이력 DB 연결은 첫 쓰기 때 열림
 - 시작 준비(대상 선택, 브리핑 계획, 시작 항목 상태)는 EncodeStartPlanner에 맡기고, 헤더 배지 갱신만 여기서 함
 - 이어서 인코딩 확인은 EncodeResumePrompt에 맡기고, 확인에서 이어서 인코딩을 고를 때의 실행만 여기서 함
-- 실행 이벤트(상태, 배치 종료, 일시중지, 교체 대기 재시도)를 상태 저장소, 결과 목록, 진행 창에 옮기는 일은 EncodeRunTracker에 맡김
+- 실행 이벤트(상태, 배치 종료, 일시중지, 교체 대기 동작)를 상태 저장소, 결과 목록, 진행 창에 옮기는 일은 EncodeRunTracker에 맡김
 - 확인 창은 수락될 때만 배치를 시작하며, 시작 항목 상태는 같은 조건 함수로 다시 확인함
 - 실행 중 창 닫기는 확인 창으로 묻고, 종료를 고르면 배치가 끝난 뒤 닫기를 다시 요청함(화면 스레드를 막지 않음)
 - 창을 닫을 때 close로 실행 중 배치를 멈추고 이력과 분석 DB 연결을 닫음
@@ -150,7 +150,7 @@ class EncodeCoordinator:
         self._controller.batch_finished.connect(self._run_tracker.on_batch_finished)
         self._controller.event_received.connect(self._run_tracker.on_event)
         self._controller.pause_changed.connect(self._run_tracker.on_pause_changed)
-        self._controller.replace_retry_finished.connect(self._run_tracker.on_replace_retry_finished)
+        self._controller.result_action_finished.connect(self._run_tracker.on_result_action_finished)
         self._items: EncodeItemActions = EncodeItemActions(
             self._controller,
             self._history,
@@ -179,9 +179,9 @@ class EncodeCoordinator:
 
     @property
     def is_busy(self) -> bool:
-        """배치나 교체 대기 재시도가 실행 중이면 참
+        """배치나 교체 대기 사용자 동작이 실행 중이면 참
 
-        - 다른 창을 여는 판단에는 재시도도 실행 중으로 보지만, 실행 중 창 닫기 확인은 is_running만 봄
+        - 다른 창을 여는 판단에는 교체 대기 동작도 실행 중으로 보지만, 실행 중 창 닫기 확인은 is_running만 봄
         """
         return self._controller.is_running or self._controller.is_retrying
 

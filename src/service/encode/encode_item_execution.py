@@ -378,6 +378,15 @@ class ItemExecutor:
                 decisions.append(decision(STAGE_PRECHECK, RESULT_FAIL, CAUSE_ARCHIVE_EXISTS))
                 return ItemOutcome(EncodeState.FAILED, reasons.ARCHIVE_EXISTS)
         part = part_path_of(final)
+        claim_paths: list[str] = [final, part, source]
+        if archive is not None:
+            claim_paths.append(archive)
+        # - 같은 경로를 고른 다른 항목이 먼저 임시 파일을 쓰기 시작했더라도 경로 충돌로 건너뛰게 예약을 먼저 확인
+        if not deps.claims.claim(source, claim_paths):
+            trace(batch_id, job.filename, "precheck", event=EV_END, check="claim",
+                  end="skip", output_path=final, reason=reasons.PATH_IN_USE)
+            decisions.append(decision(STAGE_PRECHECK, RESULT_SKIP, CAUSE_PATH_IN_USE))
+            return ItemOutcome(EncodeState.SKIPPED, reasons.PATH_IN_USE)
         if os.path.exists(part):
             # - 같은 자리의 임시 파일은 이 실행이 만든 파일이 아니므로 임시 파일 경로는 기록하지 않고 결과 경로만 남김
             deps.update(batch_id, source, {"output_path": final})
@@ -385,11 +394,6 @@ class ItemExecutor:
                   end="fail", part_path=part, reason=reasons.PART_LEFT)
             decisions.append(decision(STAGE_PRECHECK, RESULT_FAIL, CAUSE_PART_LEFT))
             return ItemOutcome(EncodeState.FAILED, reasons.PART_LEFT)
-        if not deps.claims.claim(source, (final, part)):
-            trace(batch_id, job.filename, "precheck", event=EV_END, check="claim",
-                  end="skip", output_path=final, reason=reasons.PATH_IN_USE)
-            decisions.append(decision(STAGE_PRECHECK, RESULT_SKIP, CAUSE_PATH_IN_USE))
-            return ItemOutcome(EncodeState.SKIPPED, reasons.PATH_IN_USE)
         trace(batch_id, job.filename, "precheck", event=EV_END, check="output_path",
               end="ok", output_path=final, container=container, archive_path=archive)
         plan, source_rating = build_tagged_plan(

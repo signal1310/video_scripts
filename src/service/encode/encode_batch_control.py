@@ -29,6 +29,7 @@ from src.service.encode.encode_history import EncodeHistory, ItemRow, utc_now_is
 from src.service.encode.encode_job import EncodeJob, EncodeSettings, job_from_json, resolve_workers
 from src.service.encode.encode_pause import PauseControl
 from src.service.encode.encode_ports import UpdateFields
+from src.service.encode.encode_result_coordination import ResultActionCoordinator
 from src.service.encode.encode_trace import (
     BATCH_SCOPE,
     EV_END,
@@ -49,8 +50,8 @@ class RetryReplacePending(Protocol):
 
     def __call__(
         self, batch_id: int, only_source: str | None = None, *, automatic: bool = False
-    ) -> None:
-        """교체 대기 항목을 한 번 더 배치"""
+    ) -> bool:
+        """교체 대기 항목을 한 번 더 배치. 행을 바꿨으면 참"""
         ...
 
 
@@ -74,8 +75,12 @@ class BatchControl:
         update: UpdateFields,
         environment: Callable[[], str],
         forget_analysis_row: Callable[[EncodeJob], None],
+        coordination: ResultActionCoordinator | None = None,
     ) -> None:
         self._history: EncodeHistory = history
+        self._coordination: ResultActionCoordinator = (
+            coordination if coordination is not None else ResultActionCoordinator()
+        )
         self._settings: EncodeSettings = settings
         self._store: AnalysisStore | None = store
         self._cpu_count: int = cpu_count
@@ -125,6 +130,9 @@ class BatchControl:
                     stage.add(dropped=self._drop_content_changed(batch_id))
                 with ThreadPoolExecutor(workers) as pool:
                     self._run_pending(pool, batch_id, process_item)
+                # - 배치 끝 정리는 사용자 동작을 먼저 받지 않고 기다린 뒤 최신 상태로 자동 재시도를 판단함
+                self._coordination.stop_accepting_user_actions()
+                self._coordination.wait_for_user_actions()
                 if not self.abort.is_set():
                     retry_replace_pending(batch_id, automatic=True)
                 if not any(row.state in UNFINISHED_STATES for row in self._history.list_items(batch_id)):
@@ -133,6 +141,7 @@ class BatchControl:
             # - 분리 전 순서 그대로: 일시중지 정리를 마친 뒤 결과 이력 연결을 닫고 마지막으로 배치 끝 줄을 남김
             self.control.finish()
             close_output_history()
+            self._coordination.resume_accepting_user_actions()
             self._trace_batch_end(batch_id, started)
 
     def stop_requested(self) -> bool:

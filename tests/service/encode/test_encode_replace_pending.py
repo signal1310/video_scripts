@@ -39,14 +39,17 @@ from src.service.encode import encode_trace
 from src.service.encode.encode_history import EncodeHistory, ItemRow
 from src.service.encode.encode_job import EncodeJob, EncodeSettings, job_to_json
 from src.service.encode.encode_output_history import EncodeOutputHistory
+from src.service.encode.encode_path_claims import ResultPathClaims
 from src.service.encode.encode_placement import place_result
 from src.service.encode.encode_replace_pending import (
+    DesignateOutcome,
     ReplacePendingContext,
     discard_replace_pending,
     forfeit_replace_pending,
     replace_designated_pending,
     retry_replace_pending,
 )
+from src.service.encode.encode_result_coordination import ResultActionCoordinator
 from src.service.encode.encode_trace import TRACE_LOGGER_NAME, FingerprintCache, TraceIdentityRegistry
 
 _ROOT: str = "root"
@@ -120,20 +123,62 @@ class _FakeHistory:
     def get_item(self, batch_id: int, source_path: str) -> ItemRow | None:
         return next((row for row in self.rows if row.source_path == source_path), None)
 
-    def update_item(self, batch_id: int, source_path: str, fields: Mapping[str, object]) -> None:
+    def matching_row(self, source_path: str, expected_state: EncodeState | None) -> ItemRow | None:
+        """갱신 대상 행. 기대 상태가 있으면 그 상태인 행만 고름"""
+        row = self.get_item(0, source_path)
+        if row is None:
+            return None
+        if expected_state is not None and row.state is not expected_state:
+            return None
+        return row
+
+    def update_item(
+        self,
+        batch_id: int,
+        source_path: str,
+        fields: Mapping[str, object],
+        *,
+        expected_state: EncodeState | None = None,
+    ) -> bool:
+        if self.matching_row(source_path, expected_state) is None:
+            return False
         self.updates.append((source_path, dict(fields)))
+        return True
 
 
 class _ApplyingHistory(_FakeHistory):
     """갱신 필드를 행에도 반영해 다음 시도가 앞선 저장 값을 읽게 함"""
 
-    def update_item(self, batch_id: int, source_path: str, fields: Mapping[str, object]) -> None:
-        super().update_item(batch_id, source_path, fields)
+    def update_item(
+        self,
+        batch_id: int,
+        source_path: str,
+        fields: Mapping[str, object],
+        *,
+        expected_state: EncodeState | None = None,
+    ) -> bool:
+        if not super().update_item(batch_id, source_path, fields, expected_state=expected_state):
+            return False
         self.rows = [
             dataclasses.replace(row, **dict(fields))
             if row.source_path == source_path else row
             for row in self.rows
         ]
+        return True
+
+
+def _update(history: _FakeHistory, batch_id: int, source_path: str, fields: Mapping[str, object]) -> None:
+    history.update_item(batch_id, source_path, fields)
+
+
+def _update_if_state(
+    history: _FakeHistory,
+    batch_id: int,
+    source_path: str,
+    fields: Mapping[str, object],
+    expected_state: EncodeState,
+) -> bool:
+    return history.update_item(batch_id, source_path, fields, expected_state=expected_state)
 
 
 def _ctx(
@@ -145,17 +190,27 @@ def _ctx(
     remove_part: mock.Mock | None = None,
     forget_analysis_row: mock.Mock | None = None,
     clear_encode_designation: mock.Mock | None = None,
+    claims: ResultPathClaims | None = None,
+    coordination: ResultActionCoordinator | None = None,
 ) -> ReplacePendingContext:
     return ReplacePendingContext(
         history=cast("EncodeHistory", history),
         settings=cast(
             "EncodeSettings",
-            mock.Mock(encoder="libx264", encode_tag_mode="visible", encode_tag_name="tag"),
+            mock.Mock(
+                encoder="libx264", encode_tag_mode="visible", encode_tag_name="tag",
+                result_policy=RESULT_POLICY_ARCHIVE, archive_dirname="_원본보관",
+            ),
         ),
         output_history=cast("EncodeOutputHistory", output_history or mock.Mock()),
         owns_output_history=owns_output_history,
+        claims=claims if claims is not None else ResultPathClaims(),
+        coordination=coordination if coordination is not None else ResultActionCoordinator(),
         move_into_place=move_into_place or mock.Mock(),
-        update=history.update_item,
+        update=lambda batch_id, source_path, fields: _update(history, batch_id, source_path, fields),
+        update_if_state=lambda batch_id, source_path, fields, expected_state: _update_if_state(
+            history, batch_id, source_path, fields, expected_state
+        ),
         forget_analysis_row=forget_analysis_row or mock.Mock(),
         clear_encode_designation=clear_encode_designation or mock.Mock(),
         remove_part=remove_part or mock.Mock(),
@@ -186,7 +241,7 @@ class TestReplacePending(unittest.TestCase):
             history, output_history=output_history, move_into_place=move,
             forget_analysis_row=forget, clear_encode_designation=clear,
         )
-        retry_replace_pending(ctx, 1)
+        self.assertTrue(retry_replace_pending(ctx, 1))
         move.assert_called_once()
         _, fields = history.updates[0]
         self.assertEqual(fields["state"], EncodeState.DONE)
@@ -203,7 +258,7 @@ class TestReplacePending(unittest.TestCase):
         history = _FakeHistory([_row(output_path=self.output_path, reason=surge)])
         move = mock.Mock()
         ctx = _ctx(history, move_into_place=move)
-        retry_replace_pending(ctx, 1, automatic=True)
+        self.assertFalse(retry_replace_pending(ctx, 1, automatic=True))
         move.assert_not_called()
         self.assertEqual(history.updates, [])
 
@@ -213,12 +268,24 @@ class TestReplacePending(unittest.TestCase):
         move = mock.Mock(side_effect=OSError("공유 위반"))
         output_history = mock.Mock()
         ctx = _ctx(history, output_history=output_history, move_into_place=move)
-        retry_replace_pending(ctx, 1)
+        self.assertTrue(retry_replace_pending(ctx, 1))
         _, fields = history.updates[0]
         self.assertNotIn("state", fields)
         self.assertIn("reason", fields)
         self.assertEqual(_last_record(fields), (STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING))
         output_history.close.assert_called_once_with()
+
+    def test_retry_reports_false_when_no_row_changes(self) -> None:
+        """재시도가 상태가 다른 행이나 경로 예약이 막힌 행을 건너뛰면 바꾼 행이 없다고 돌려줌"""
+        history = _FakeHistory([_row(state=EncodeState.DONE)])
+        claims = ResultPathClaims()
+        ctx = _ctx(history, claims=claims)
+        self.assertFalse(retry_replace_pending(ctx, 1))
+        pending = _FakeHistory([_row(output_path=self.output_path)])
+        claims.claim(_PATH, (_PATH,))
+        self.addCleanup(claims.release, _PATH)
+        self.assertFalse(retry_replace_pending(_ctx(pending, claims=claims), 1))
+        self.assertEqual(pending.updates, [])
 
     def test_forfeit_turns_pending_into_failed(self) -> None:
         """포기는 교체 대기 항목을 실패로 바꾸고, 교체 대기가 아니면 거짓을 돌려줌"""
@@ -280,9 +347,9 @@ class TestReplacePending(unittest.TestCase):
         history, _final = self._unsized_history()
         ctx = _ctx(history, move_into_place=self._placing_move())
         with mock.patch("src.service.encode.encode_placement.os.utime", side_effect=OSError("공유 위반")):
-            self.assertFalse(replace_designated_pending(ctx, 1, _PATH))
+            self.assertIs(replace_designated_pending(ctx, 1, _PATH), DesignateOutcome.FAILED)
         self.assertEqual(history.rows[0].output_size, 20)
-        self.assertTrue(replace_designated_pending(ctx, 1, _PATH))
+        self.assertIs(replace_designated_pending(ctx, 1, _PATH), DesignateOutcome.PLACED)
         self.assertIs(history.rows[0].state, EncodeState.DONE)
 
     def test_forfeit_with_a_placed_result_reports_the_result_left(self) -> None:
@@ -316,7 +383,7 @@ class TestReplacePending(unittest.TestCase):
         output_history = mock.Mock()
         move = mock.Mock()
         ctx = _ctx(history, output_history=output_history, move_into_place=move)
-        self.assertTrue(replace_designated_pending(ctx, 1, _PATH))
+        self.assertIs(replace_designated_pending(ctx, 1, _PATH), DesignateOutcome.PLACED)
         move.assert_called_once()
         _, fields = history.updates[0]
         self.assertEqual(fields["state"], EncodeState.DONE)
@@ -329,11 +396,32 @@ class TestReplacePending(unittest.TestCase):
         history = _FakeHistory([_row(output_path=self.output_path)])
         move = mock.Mock(side_effect=OSError("공유 위반"))
         ctx = _ctx(history, move_into_place=move)
-        self.assertFalse(replace_designated_pending(ctx, 1, _PATH))
+        self.assertIs(replace_designated_pending(ctx, 1, _PATH), DesignateOutcome.FAILED)
         _, fields = history.updates[0]
         self.assertNotIn("state", fields)
         self.assertIn("reason", fields)
         self.assertEqual(_last_record(fields), (STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING))
+
+    def test_replace_designated_reports_blocked_when_claim_or_row_cannot_be_used(self) -> None:
+        """그대로 교체가 경로 예약이나 행 예약에 막히면 배치 실패와 구분해 BLOCKED를 돌려줌"""
+        history = _FakeHistory([_row(output_path=self.output_path)])
+        claims = ResultPathClaims()
+        claims.claim(_PATH, (_PATH,))
+        self.addCleanup(claims.release, _PATH)
+        self.assertIs(
+            replace_designated_pending(_ctx(history, claims=claims), 1, _PATH),
+            DesignateOutcome.BLOCKED,
+        )
+        coordinator = ResultActionCoordinator()
+        reservation = coordinator.reserve_row(1, _PATH)
+        self.assertIsNotNone(reservation)
+        self.assertIs(
+            replace_designated_pending(_ctx(history, coordination=coordinator), 1, _PATH),
+            DesignateOutcome.BLOCKED,
+        )
+        assert reservation is not None
+        coordinator.release_row(reservation)
+        self.assertEqual(history.updates, [])
 
     def test_discard_success_marks_discarded(self) -> None:
         """폐기는 임시 결과를 지우고 폐기로 두며, 교체 대기가 아니면 (거짓, 빈 문구)를 돌려줌"""
@@ -377,10 +465,11 @@ class TestReplacePending(unittest.TestCase):
             forfeit_history = _FakeHistory([_row(part_path=self.part_path)])
             self.assertTrue(forfeit_replace_pending(_ctx(forfeit_history), 1, _PATH))
             designated_history = _FakeHistory([_row(output_path=self.output_path)])
-            self.assertTrue(
+            self.assertIs(
                 replace_designated_pending(
                     _ctx(designated_history, move_into_place=mock.Mock()), 1, _PATH
-                )
+                ),
+                DesignateOutcome.PLACED,
             )
             discard_history = _FakeHistory([_row()])
             self.assertEqual(

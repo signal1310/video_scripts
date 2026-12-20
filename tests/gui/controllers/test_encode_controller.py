@@ -18,14 +18,21 @@ from src.core.encode.encode_state import EncodeState
 from src.core.models import VideoEvaluation
 from src.gui.controllers.encode_controller import (
     EncodeController,
-    ReplaceRetryWorker,
+    ResultAction,
+    ResultActionCompletion,
+    ResultActionRequest,
+    ResultActionWorker,
     _discard_event,
+    _QueuedResultAction,
+    execute_result_action,
     make_encode_runner,
 )
 from src.gui.controllers.encode_worker import BatchFinished, QueueSink
 from src.service.encode.encode_events import EVENT_STATE, EncodeEvent
 from src.service.encode.encode_history import EncodeHistory
 from src.service.encode.encode_job import EncodeSettings
+from src.service.encode.encode_replace_pending import DesignateOutcome
+from src.service.encode.encode_result_coordination import ResultActionCoordinator
 from src.service.encode.encode_service import EncodeRunner
 from tests._factories import make_eval, make_video
 
@@ -76,16 +83,17 @@ class _FakeRunner:
     def cancel_all(self) -> None:
         self.calls.append("cancel")
 
-    def retry_replace_pending(self, batch_id: int, only_source: str | None = None) -> None:
+    def retry_replace_pending(self, batch_id: int, only_source: str | None = None) -> bool:
         self.calls.append(f"retry:{only_source}")
+        return True
 
     def forfeit_replace_pending(self, batch_id: int, source_path: str) -> bool:
         self.calls.append(f"forfeit:{source_path}")
         return True
 
-    def replace_designated_pending(self, batch_id: int, source_path: str) -> bool:
+    def replace_designated_pending(self, batch_id: int, source_path: str) -> DesignateOutcome:
         self.calls.append(f"replace:{source_path}")
-        return True
+        return DesignateOutcome.PLACED
 
     def discard_replace_pending(self, batch_id: int, source_path: str) -> tuple[bool, str]:
         self.calls.append(f"discard:{source_path}")
@@ -306,7 +314,7 @@ class EncodeControllerTest(unittest.TestCase):
         self.assertIn("cancel", self.runners[0].calls)
 
 class ResumeRetryForfeitTests(unittest.TestCase):
-    """이어서 실행, 교체 대기 재시도와 포기의 실행기 전달, 중지 요청의 정상 종료 판정"""
+    """이어서 실행, 교체 대기 사용자 동작의 결과 워커 전달, 중지 요청의 정상 종료 판정"""
 
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -314,17 +322,24 @@ class ResumeRetryForfeitTests(unittest.TestCase):
         self.history = EncodeHistory(os.path.join(self._tmp.name, "video_cache.sqlite3"), sleep=lambda _s: None)
         self.addCleanup(self.history.close)
         self.runners: list[_FakeRunner] = []
+        self.batch_gate = threading.Event()
+        self.addCleanup(self.batch_gate.set)
 
         def make(_settings: EncodeSettings, sink: QueueSink) -> _FakeRunner:
-            runner = _FakeRunner(sink)
+            runner = _FakeRunner(sink, gate=self.batch_gate if sink is not _discard_event else None)
             self.runners.append(runner)
             return runner
 
         self.controller = EncodeController(self.history, make_runner=make)
         self.addCleanup(self.controller.shutdown)
         self.settings = EncodeSettings.from_config(ClassifierConfig())
-        self.retry_done: list[str] = []
-        self.controller.replace_retry_finished.connect(lambda error: self.retry_done.append(error))
+        self.completions: list[ResultActionCompletion] = []
+        self.finished: list[object] = []
+        self.controller.result_action_finished.connect(lambda completion: self.completions.append(completion))
+        self.controller.batch_finished.connect(self.finished.append)
+
+    def _wait_completions(self, count: int) -> None:
+        self.assertTrue(_wait(lambda: len(self.completions) >= count))
 
     def test_interrupted_follows_stop_and_cancel_requests(self) -> None:
         """현재 영상 후 중지 요청은 예약 취소로 풀리고, 즉시 중지는 되돌려지지 않음"""
@@ -336,79 +351,155 @@ class ResumeRetryForfeitTests(unittest.TestCase):
         self.assertFalse(self.controller.interrupted)
         self.controller.cancel_all()
         self.assertTrue(self.controller.interrupted)
+        self.batch_gate.set()
         self.assertTrue(_wait(lambda: not self.controller.is_running))
 
     def test_event_sink_for_side_runners_is_discarded(self) -> None:
         """재시도와 포기 전용 실행기의 이벤트는 화면에 보내지 않고 버림"""
         _discard_event(EncodeEvent(EVENT_STATE, 1, _SOURCE_NAME, state=EncodeState.DONE))
 
-    def test_replace_retry_worker_body_runs_the_runner_retry_without_a_thread(self) -> None:
-        """워커 본문은 스레드 밖에서 직접 실행해 같은 원본만 재시도 대상으로 넘기는지 검증"""
-        runner = _FakeRunner(_discard_event)
-        ReplaceRetryWorker(runner, 1, "a.mp4").run()
-        self.assertEqual(runner.calls, ["retry:a.mp4"])
+    def test_execute_result_action_dispatches_all_four_actions_without_a_thread(self) -> None:
+        """결과 워커 본문은 스레드 밖에서 실행해 네 동작을 실행기의 해당 메서드로 넘기는지 검증"""
+        requests = (
+            (ResultAction.RETRY, "retry:a.mp4"),
+            (ResultAction.FORFEIT, "forfeit:a.mp4"),
+            (ResultAction.DESIGNATE, "replace:a.mp4"),
+            (ResultAction.DISCARD, "discard:a.mp4"),
+        )
+        for action, expected in requests:
+            with self.subTest(action=action):
+                runner = _FakeRunner(_discard_event)
+                completion = execute_result_action(
+                    runner, ResultActionRequest(action, 1, self.settings, "a.mp4")
+                )
+                self.assertEqual(runner.calls, [expected])
+                self.assertIs(completion.action, action)
+                self.assertTrue(completion.changed)
 
-    def test_forfeit_and_retry_reach_a_runner_built_for_the_batch(self) -> None:
-        """포기는 바로 실행기에 전달되고, 재시도는 워커에서 실행된 뒤 완료 신호를 보냄"""
+    def test_result_action_worker_body_processes_queued_actions_without_a_thread(self) -> None:
+        """결과 워커 본문은 스레드 밖에서 직접 실행해 큐의 동작을 처리하고 종료 표식에서 끝남"""
+        runner = _FakeRunner(_discard_event)
+        coordination = ResultActionCoordinator()
+        worker = ResultActionWorker(lambda _settings, _sink: runner, coordination)
+        completions: list[ResultActionCompletion] = []
+        worker.action_finished.connect(completions.append)
+        decision = coordination.accept_user_action(1, "a.mp4")
+        assert decision.grant is not None
+        request = ResultActionRequest(ResultAction.FORFEIT, 1, self.settings, "a.mp4")
+        worker._queue.put(_QueuedResultAction(request, decision.grant))
+        worker._queue.put(None)
+        worker.run()
+        self.assertEqual(runner.calls, ["forfeit:a.mp4"])
+        self.assertEqual(len(completions), 1)
+        self.assertIs(completions[0].action, ResultAction.FORFEIT)
+        self.assertFalse(coordination.has_pending_user_actions())
+
+    def test_execute_result_action_reports_unchanged_retry_and_blocked_designate(self) -> None:
+        """재시도가 행을 바꾸지 않았거나 그대로 교체가 막히면 완료 결과에 그 사실을 담음"""
+        runner = _FakeRunner(_discard_event)
+        with mock.patch.object(runner, "retry_replace_pending", return_value=False):
+            retry = execute_result_action(
+                runner, ResultActionRequest(ResultAction.RETRY, 1, self.settings, "a.mp4")
+            )
+        self.assertFalse(retry.changed)
+        with mock.patch.object(
+            runner, "replace_designated_pending", return_value=DesignateOutcome.BLOCKED
+        ):
+            blocked = execute_result_action(
+                runner, ResultActionRequest(ResultAction.DESIGNATE, 1, self.settings, "a.mp4")
+            )
+        self.assertFalse(blocked.changed)
+        self.assertTrue(blocked.blocked)
+        with mock.patch.object(
+            runner, "replace_designated_pending", return_value=DesignateOutcome.FAILED
+        ):
+            failed = execute_result_action(
+                runner, ResultActionRequest(ResultAction.DESIGNATE, 1, self.settings, "a.mp4")
+            )
+        self.assertFalse(failed.changed)
+        self.assertFalse(failed.blocked)
+
+    def test_forfeit_designate_discard_and_retry_run_off_the_gui_thread(self) -> None:
+        """네 동작이 모두 결과 워커에서 실행되고 완료 신호로 돌아옴"""
+        actions = (
+            (self.controller.forfeit_replace, ResultAction.FORFEIT, "forfeit:a.mp4"),
+            (self.controller.replace_designated, ResultAction.DESIGNATE, "replace:a.mp4"),
+            (self.controller.discard_replace, ResultAction.DISCARD, "discard:a.mp4"),
+            (self.controller.retry_replace, ResultAction.RETRY, "retry:a.mp4"),
+        )
+        for call, action, expected in actions:
+            with self.subTest(action=action):
+                before = len(self.completions)
+                accepted = call(1, self.settings, "a.mp4")
+                if isinstance(accepted, tuple):
+                    self.assertTrue(accepted[0])
+                else:
+                    self.assertTrue(accepted)
+                self._wait_completions(before + 1)
+                completion = self.completions[-1]
+                self.assertIs(completion.action, action)
+                self.assertIn(expected, self.runners[-1].calls)
+
+    def test_actions_are_accepted_and_finish_while_a_batch_runs(self) -> None:
+        """배치가 실행 중이어도 교체 대기 동작이 접수되어 배치를 기다리지 않고 끝남"""
+        self.controller.resume(1, self.settings)
+        self.assertTrue(self.controller.is_running)
         self.assertTrue(self.controller.forfeit_replace(1, self.settings, "a.mp4"))
-        self.assertIn("forfeit:a.mp4", self.runners[-1].calls)
-        self.assertTrue(self.controller.retry_replace(1, self.settings, "a.mp4"))
-        self.assertTrue(_wait(lambda: bool(self.retry_done)))
-        self.assertIn("retry:a.mp4", self.runners[-1].calls)
-
-    def test_retry_worker_body_keeps_the_error_text_instead_of_raising(self) -> None:
-        """재시도 워커 본문에서 예외가 나도 스레드 밖으로 던지지 않고 오류 문구를 남기는지 검증"""
-        runner = _FakeRunner(_discard_event)
-        with mock.patch.object(runner, "retry_replace_pending", side_effect=RuntimeError(_RETRY_ERROR_TEXT)):
-            worker = ReplaceRetryWorker(runner, 1, "a.mp4")
-            worker.run()
-        self.assertEqual(worker.error, _RETRY_ERROR_TEXT)
+        self.assertTrue(self.controller.retry_replace(1, self.settings, "b.mp4"))
+        self._wait_completions(2)
+        self.assertTrue(self.controller.is_running)
+        self.assertEqual(
+            [completion.action for completion in self.completions],
+            [ResultAction.FORFEIT, ResultAction.RETRY],
+        )
+        self.assertFalse(self.controller.interrupted)
+        self.batch_gate.set()
+        self.assertTrue(_wait(lambda: not self.controller.is_running))
 
     def test_failed_retry_sends_its_error_text_with_the_finished_signal(self) -> None:
-        """재시도가 실패해도 끝 신호는 나가고, 신호 인자로 오류 문구가 전달되는지 검증"""
+        """재시도가 예외로 중단되어도 끝 신호는 나가고, 신호 인자로 오류 문구가 전달되는지 검증"""
         with mock.patch.object(_FakeRunner, "retry_replace_pending", side_effect=RuntimeError(_RETRY_ERROR_TEXT)):
             self.assertTrue(self.controller.retry_replace(1, self.settings, "a.mp4"))
-            self.assertTrue(_wait(lambda: bool(self.retry_done)))
-        self.assertEqual(self.retry_done, [_RETRY_ERROR_TEXT])
+            self._wait_completions(1)
+        self.assertEqual(self.completions[0].error, _RETRY_ERROR_TEXT)
 
-    def test_forfeit_and_retry_refuse_while_a_batch_runs(self) -> None:
-        """배치가 실행 중이면 포기와 재시도를 시작하지 않음"""
-        self.controller.resume(1, self.settings)
-        self.assertFalse(self.controller.forfeit_replace(1, self.settings, "a.mp4"))
-        self.assertFalse(self.controller.retry_replace(1, self.settings, None))
-        self.controller.cancel_all()
-        self.assertTrue(_wait(lambda: not self.controller.is_running))
+    def test_same_row_duplicate_action_is_rejected_with_a_second_notice(self) -> None:
+        """같은 행의 동작이 결과 워커에서 처리 중이면 다시 시도, 포기, 그대로 교체, 폐기를 거부"""
+        runner = _FakeRunner(_discard_event)
+        entered = threading.Event()
+        release = threading.Event()
 
-    def test_discard_replace_reaches_a_runner_built_for_the_batch(self) -> None:
-        """폐기는 되돌릴 수 없는 동작이라 컨트롤러는 확인 없이 실행기에 전달만 하고, 실행 중이면 거부"""
-        self.assertEqual(self.controller.discard_replace(1, self.settings, "a.mp4"), (True, ""))
-        self.assertIn("discard:a.mp4", self.runners[-1].calls)
-        self.controller.resume(1, self.settings)
-        self.assertEqual(self.controller.discard_replace(1, self.settings, "a.mp4"), (False, ""))
-        self.controller.cancel_all()
-        self.assertTrue(_wait(lambda: not self.controller.is_running))
+        def blocked_retry(_batch_id: int, _only_source: str | None = None) -> None:
+            entered.set()
+            release.wait(_WAIT_SEC)
 
-    def test_replace_designated_reaches_a_runner_built_for_the_batch(self) -> None:
-        """그대로 교체는 바로 실행기에 전달되고, 배치가 실행 중이면 거부"""
-        self.assertTrue(self.controller.replace_designated(1, self.settings, "a.mp4"))
-        self.assertIn("replace:a.mp4", self.runners[-1].calls)
-        self.controller.resume(1, self.settings)
-        self.assertFalse(self.controller.replace_designated(1, self.settings, "a.mp4"))
-        self.controller.cancel_all()
-        self.assertTrue(_wait(lambda: not self.controller.is_running))
-
-    def test_discard_and_forfeit_refuse_while_a_replace_retry_runs(self) -> None:
-        """교체 재시도 워커가 도는 동안에는 폐기와 포기가 같은 임시 파일을 건드리지 않게 거부"""
-        with mock.patch.object(ReplaceRetryWorker, "start"):
+        self.controller._make_runner = lambda _settings, _sink: runner
+        with mock.patch.object(runner, "retry_replace_pending", side_effect=blocked_retry):
             self.assertTrue(self.controller.retry_replace(1, self.settings, "a.mp4"))
-            self.assertEqual(self.controller.discard_replace(1, self.settings, "a.mp4"), (False, ""))
+            self.assertTrue(entered.wait(_WAIT_SEC))
             self.assertFalse(self.controller.forfeit_replace(1, self.settings, "a.mp4"))
+            self.assertFalse(self.controller.retry_replace(1, self.settings, "a.mp4"))
             self.assertFalse(self.controller.replace_designated(1, self.settings, "a.mp4"))
+            self.assertEqual(self.controller.discard_replace(1, self.settings, "a.mp4"), (False, ""))
+            # - 다른 행의 동작은 같은 행 중복과 별개로 접수됨
+            self.assertTrue(self.controller.retry_replace(1, self.settings, "b.mp4"))
+            release.set()
+            self._wait_completions(2)
 
-    def test_shutdown_waits_for_a_replace_retry_worker_finishing(self) -> None:
-        """교체 재시도 워커가 도는 중에는 실행 중으로 보지 않지만, 종료 정리는 그 워커가 끝날 때까지 기다림
+    def test_replace_and_discard_are_accepted_during_a_running_batch(self) -> None:
+        """배치 실행 중에도 그대로 교체와 폐기가 접수되어 거부되지 않음"""
+        self.controller.resume(1, self.settings)
+        self.assertTrue(self.controller.is_running)
+        self.assertTrue(self.controller.replace_designated(1, self.settings, "a.mp4"))
+        self.assertEqual(self.controller.discard_replace(1, self.settings, "b.mp4"), (True, ""))
+        self._wait_completions(2)
+        self.batch_gate.set()
+        self.assertTrue(_wait(lambda: not self.controller.is_running))
 
-        - 고정 시간을 기다려 종료 스레드의 생존을 보는 대신, 재시도 본문이 끝났다는 표식이
+    def test_shutdown_waits_for_a_result_action_worker_finishing(self) -> None:
+        """결과 워커가 도는 중에는 실행 중으로 보지 않지만, 종료 정리는 그 워커가 끝날 때까지 기다림
+
+        - 고정 시간을 기다려 종료 스레드의 생존을 보는 대신, 동작 본문이 끝났다는 표식이
           `shutdown` 복귀 뒤에 서 있는지로 기다림을 확인
         """
         runner = _FakeRunner(_discard_event)
@@ -423,21 +514,23 @@ class ResumeRetryForfeitTests(unittest.TestCase):
             self.controller._make_runner = lambda _settings, _sink: runner
             self.assertTrue(self.controller.retry_replace(1, self.settings, "a.mp4"))
             self.assertFalse(self.controller.is_running)
+            self.assertTrue(self.controller.is_retrying)
             threading.Timer(_RETRY_RELEASE_DELAY_SEC, gate.set).start()
             self.controller.shutdown()
         self.assertTrue(finished.is_set())
-        self.assertIsNone(self.controller._retry_worker)
-        self.assertEqual(self.retry_done, [])
+        self.assertIsNone(self.controller._result_worker)
+        self.assertEqual(self.completions, [])
 
-    def test_a_late_retry_finish_signal_after_clearing_the_worker_is_ignored(self) -> None:
-        """완료 신호를 처리해 워커를 비운 뒤 늦게 다시 온 완료 신호는 조정자 신호를 또 보내지 않음"""
+    def test_a_late_result_signal_after_shutdown_is_ignored(self) -> None:
+        """종료 정리로 결과 워커를 비운 뒤 늦게 온 완료 신호는 화면 신호를 또 보내지 않음"""
         runner = _FakeRunner(_discard_event)
         self.controller._make_runner = lambda _settings, _sink: runner
         self.assertTrue(self.controller.retry_replace(1, self.settings, "a.mp4"))
-        self.assertTrue(_wait(lambda: self.controller._retry_worker is None))
-        self.assertEqual(self.retry_done, [""])
-        self.controller._on_retry_finished()
-        self.assertEqual(self.retry_done, [""])
+        self._wait_completions(1)
+        completion = self.completions[0]
+        self.controller.shutdown()
+        self.controller._on_result_action_finished(completion)
+        self.assertEqual(len(self.completions), 1)
 
 
 if __name__ == "__main__":

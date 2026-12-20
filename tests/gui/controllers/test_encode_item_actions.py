@@ -77,7 +77,7 @@ class ItemActionsWithBatchTests(_ItemActionCase):
         self.assertEqual(notice.call_args.args[2], LEFTOVER_MISSING_TEXT)
 
     def test_replace_designated_asks_for_confirmation_before_it_runs(self) -> None:
-        """그대로 교체는 원본 교체 확인을 거쳐 실행기에 넘기고, 취소하면 실행하지 않으며, 거부되면 실행 중 안내"""
+        """그대로 교체는 원본 교체 확인을 거쳐 결과 워커에 접수하고, 취소하면 접수하지 않으며, 거부되면 안내"""
         self.batch = (7, EncodeSettings.from_config(ClassifierConfig()))
         with mock.patch.object(
             encode_item_actions, "ask_replace_designated", return_value=False
@@ -96,7 +96,7 @@ class ItemActionsWithBatchTests(_ItemActionCase):
         ):
             self.actions.replace_designated("a.mp4")
         self.controller.replace_designated.assert_called_once_with(7, self.batch[1], "a.mp4")
-        self.refresh.assert_called_once_with(7)
+        self.refresh.assert_not_called()
         notice.assert_not_called()
 
         self.controller.replace_designated.return_value = False
@@ -110,16 +110,16 @@ class ItemActionsWithBatchTests(_ItemActionCase):
         self.assertEqual(notice.call_args.args[2], encode_item_actions.REPLACE_BUSY_TEXT)
 
     def test_discard_failure_notice_is_about_discarding_not_forfeiting(self) -> None:
-        """폐기가 실패하면 지운 결과 파일을 지우지 못했다는 사유를 안내하고, 거부되면 폐기 전용 안내를 씀"""
+        """폐기가 접수되면 바로 갱신하지 않고, 결과 워커가 실패와 거부 결과를 안내"""
         self.batch = (7, EncodeSettings.from_config(ClassifierConfig()))
-        self.controller.discard_replace.return_value = (False, "임시 결과 파일을 삭제하지 못했습니다: 공유 위반")
+        self.controller.discard_replace.return_value = (True, "")
         with (
             mock.patch.object(encode_item_actions, "ask_discard_replace", return_value=True),
             mock.patch.object(encode_item_actions.QMessageBox, "information") as notice,
         ):
             self.actions.discard_replace("a.mp4")
-        self.assertIn("공유 위반", notice.call_args.args[2])
-        self.assertNotIn(encode_item_actions.FORFEIT_BUSY_TEXT, notice.call_args.args[2])
+        notice.assert_not_called()
+        self.refresh.assert_not_called()
 
         self.controller.discard_replace.return_value = (False, "")
         with (
@@ -128,6 +128,17 @@ class ItemActionsWithBatchTests(_ItemActionCase):
         ):
             self.actions.discard_replace("a.mp4")
         self.assertEqual(notice.call_args.args[2], encode_item_actions.DISCARD_BUSY_TEXT)
+
+    def test_busy_notices_do_not_promise_a_later_encoding_end(self) -> None:
+        """중복과 마무리 안내가 인코딩 종료 뒤 가능하다고 말하지 않는지 검증"""
+        for text in (
+            encode_item_actions.RETRY_BUSY_TEXT,
+            encode_item_actions.FORFEIT_BUSY_TEXT,
+            encode_item_actions.DISCARD_BUSY_TEXT,
+            encode_item_actions.REPLACE_BUSY_TEXT,
+        ):
+            self.assertNotIn("인코딩이 끝난 뒤", text)
+            self.assertIn("이미", text)
 
     def test_compare_files_delegates_to_the_injected_opener(self) -> None:
         """전후 비교 요청은 주입한 열기 함수로 원본 경로를 넘김"""

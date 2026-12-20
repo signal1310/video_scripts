@@ -9,6 +9,7 @@ from typing import Any, Protocol
 
 from src.core.analysis.prober import run_ffprobe
 from src.core.encode.encode_process import EncodeProcess, ProcessOutcome
+from src.core.encode.encode_state import EncodeState
 from src.core.exceptions import DomainInterruptedError, DomainRuntimeError, DomainTimeoutError
 
 
@@ -51,6 +52,8 @@ LAYOUT_PROBE_ARGS: tuple[str, ...] = ("-show_streams", "-show_format", "-show_ch
 
 # - 기록 행 하나의 필드 갱신 호출 계약(EncodeRunner._update와 같은 시그니처)
 UpdateFields = Callable[[int, str, Mapping[str, object]], None]
+# - 기대 상태인 행만 갱신하는 호출 계약. 실제로 바뀌었으면 참
+UpdateFieldsIfState = Callable[[int, str, Mapping[str, object], EncodeState], bool]
 
 # - 항목 실행 중 회복 가능한 오류: 배치를 멈추지 않고 그 항목만 실패나 대기로 기록
 RECOVERABLE_ERRORS: tuple[type[Exception], ...] = (

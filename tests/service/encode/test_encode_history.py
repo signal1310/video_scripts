@@ -93,6 +93,32 @@ class TestBatchAndItemRecords(_HistoryCase):
         with self.assertRaises(ValueError):
             self.history.update_item(batch_id, "a.mp4", {"source_size": 1})
 
+    def test_update_with_expected_state_cannot_overwrite_a_changed_row(self) -> None:
+        """기대 상태가 있는 갱신은 그 상태인 행만 바꿔 낡은 시도가 끝난 행을 덮지 않음"""
+        batch_id = self.history.create_batch("C:/work", "{}", _items("a.mp4"))
+        self.assertFalse(
+            self.history.update_item(
+                batch_id, "a.mp4", {"state": EncodeState.DONE}, expected_state=EncodeState.REPLACE_PENDING
+            )
+        )
+        self.assertIs(self.history.list_items(batch_id)[0].state, EncodeState.PENDING)
+        self.assertTrue(
+            self.history.update_item(
+                batch_id, "a.mp4", {"state": EncodeState.REPLACE_PENDING}, expected_state=EncodeState.PENDING
+            )
+        )
+        self.assertTrue(
+            self.history.update_item(
+                batch_id, "a.mp4", {"state": EncodeState.DONE}, expected_state=EncodeState.REPLACE_PENDING
+            )
+        )
+        self.assertFalse(
+            self.history.update_item(
+                batch_id, "a.mp4", {"state": EncodeState.FAILED}, expected_state=EncodeState.REPLACE_PENDING
+            )
+        )
+        self.assertIs(self.history.list_items(batch_id)[0].state, EncodeState.DONE)
+
     def test_running_items_go_back_to_pending_on_reset(self) -> None:
         batch_id = self.history.create_batch("C:/work", "{}", _items("a.mp4", "b.mp4"))
         self.history.update_item(batch_id, "a.mp4", {"state": EncodeState.RUNNING, "started_at": "t"})

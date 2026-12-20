@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import QMessageBox, QWidget
 
 from src.gui.controllers.encode_cleanup import LeftoverCleanup
 from src.gui.controllers.encode_controller import EncodeController
+from src.gui.controllers.encode_run_tracker import RESULT_ACTION_DONE_TEXT
 from src.gui.encode.encode_progress_window import WINDOW_TITLE, EncodeProgressWindow
 from src.gui.encode.encode_resume_dialogs import (
     ask_discard_replace,
@@ -24,11 +25,11 @@ from src.service.encode.encode_job import EncodeSettings
 from src.service.encode.encode_reasons import PART_LEFT
 from src.service.encode.encode_resume import leftover_part_path
 
-RETRY_BUSY_TEXT: str = "인코딩이 끝난 뒤 다시 시도할 수 있습니다."
-FORFEIT_BUSY_TEXT: str = "인코딩이 끝난 뒤 포기할 수 있습니다."
-DISCARD_BUSY_TEXT: str = "인코딩이 끝난 뒤 결과를 폐기할 수 있습니다."
-REPLACE_BUSY_TEXT: str = "인코딩이 끝난 뒤 그대로 교체할 수 있습니다."
-REPLACE_FAILED_TEXT: str = "결과 파일을 원본 자리에 옮기지 못했습니다. 교체 대기로 남겨 두었습니다."
+RETRY_BUSY_TEXT: str = "이 항목은 이미 처리 중이거나 인코딩을 마무리하는 중이라 다시 시도할 수 없습니다."
+FORFEIT_BUSY_TEXT: str = "이 항목은 이미 처리 중이거나 인코딩을 마무리하는 중이라 교체를 포기할 수 없습니다."
+DISCARD_BUSY_TEXT: str = "이 항목은 이미 처리 중이거나 인코딩을 마무리하는 중이라 결과를 폐기할 수 없습니다."
+REPLACE_BUSY_TEXT: str = "이 항목은 이미 처리 중이거나 인코딩을 마무리하는 중이라 그대로 교체할 수 없습니다."
+REPLACE_FAILED_TEXT: str = RESULT_ACTION_DONE_TEXT
 LEFTOVER_MISSING_TEXT: str = "임시 파일을 찾을 수 없습니다. 이미 지워졌거나 옮겨졌을 수 있습니다."
 
 
@@ -48,7 +49,7 @@ class EncodeItemActions:
         preview: PreviewController,
         window: Callable[[], EncodeProgressWindow],
         active_batch: Callable[[], tuple[int, EncodeSettings] | None],
-        refresh_batch: Callable[[int], None],
+        refresh_batch: Callable[[int], bool],
         compare_files: Callable[[str], None] | None = None,
     ) -> None:
         self._controller: EncodeController = controller
@@ -57,7 +58,7 @@ class EncodeItemActions:
         self._preview: PreviewController = preview
         self._window: Callable[[], EncodeProgressWindow] = window
         self._active_batch: Callable[[], tuple[int, EncodeSettings] | None] = active_batch
-        self._refresh_batch: Callable[[int], None] = refresh_batch
+        self._refresh_batch: Callable[[int], bool] = refresh_batch
         self._compare_files: Callable[[str], None] | None = compare_files
 
     def compare_files(self, source: str) -> None:
@@ -81,7 +82,7 @@ class EncodeItemActions:
         self._preview.preview_path(path, owner=self._window())
 
     def retry_replace(self, source: str) -> None:
-        """교체 대기 항목 하나를 다시 배치. 인코딩이 실행 중이거나 다른 재시도 중이면 안내"""
+        """교체 대기 항목 하나를 다시 배치. 같은 행의 다른 작업이나 마무리 때문에 거부되면 안내"""
         batch = self._active_batch()
         if batch is None:
             return
@@ -90,30 +91,26 @@ class EncodeItemActions:
             self._notify(RETRY_BUSY_TEXT)
 
     def forfeit_replace(self, source: str) -> None:
-        """교체 대기 항목을 포기해 실패로 바꿈. 확인 창에서 교체 포기를 골랐을 때만 바꿈"""
+        """교체 대기 항목을 포기해 실패로 바꿈. 확인 창에서 교체 포기를 골랐을 때만 결과 워커에 접수"""
         batch = self._active_batch()
         if batch is None:
             return
         batch_id, settings = batch
         if not ask_forfeit(self._window()):
             return
-        if self._controller.forfeit_replace(batch_id, settings, source):
-            self._refresh_batch(batch_id)
-        else:
+        if not self._controller.forfeit_replace(batch_id, settings, source):
             self._notify(FORFEIT_BUSY_TEXT)
 
     def replace_designated(self, source: str) -> None:
-        """교체 대기 항목을 확인 창을 거쳐 원본 자리에 그대로 교체(docs/terminology/encode.md 1절). 실행 중이면 안내"""
+        """교체 대기 항목을 확인 창을 거쳐 원본 자리에 그대로 교체(docs/terminology/encode.md 1절). 거부되면 안내"""
         batch = self._active_batch()
         if batch is None:
             return
         batch_id, settings = batch
         if not ask_replace_designated(self._window()):
             return
-        if self._controller.replace_designated(batch_id, settings, source):
-            self._refresh_batch(batch_id)
-            return
-        self._notify(REPLACE_BUSY_TEXT)
+        if not self._controller.replace_designated(batch_id, settings, source):
+            self._notify(REPLACE_BUSY_TEXT)
 
     def discard_replace(self, source: str) -> None:
         """교체 대기 항목의 임시 결과를 지우고 폐기로 바꿈. 되돌릴 수 없으므로 확인 창을 거침"""
@@ -123,12 +120,8 @@ class EncodeItemActions:
         batch_id, settings = batch
         if not ask_discard_replace(self._window()):
             return
-        changed, failure = self._controller.discard_replace(batch_id, settings, source)
-        if changed:
-            self._refresh_batch(batch_id)
-        elif failure:
-            self._notify(failure)
-        else:
+        changed, _failure = self._controller.discard_replace(batch_id, settings, source)
+        if not changed:
             self._notify(DISCARD_BUSY_TEXT)
 
     def reveal_leftover(self, source: str) -> bool:

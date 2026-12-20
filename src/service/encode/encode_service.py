@@ -32,6 +32,8 @@ from src.service.encode.encode_output_history import EncodeOutputHistory
 from src.service.encode.encode_path_claims import ResultPathClaims
 from src.service.encode.encode_ports import ProbeFn, ProcessFactory, default_probe, default_process_factory
 from src.service.encode.encode_precise_tune import PreciseQualityTuner
+from src.service.encode.encode_replace_pending import DesignateOutcome
+from src.service.encode.encode_result_coordination import ResultActionCoordinator
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +61,8 @@ class EncodeRunner:
         clock: Callable[[], float] = time.monotonic,
         ffmpeg_version: Callable[[str], str] | None = None,
         item_executor_factory: ItemExecutorFactory = ItemExecutor,
+        claims: ResultPathClaims | None = None,
+        coordination: ResultActionCoordinator | None = None,
     ) -> None:
         self._history: EncodeHistory = history
         self._owns_output_history: bool = output_history is None
@@ -74,8 +78,11 @@ class EncodeRunner:
         self._version_probe: Callable[[str], str] | None = ffmpeg_version
         self._environment_json: str = ""
         self._environment_ready: bool = False
-        # - 결과 경로 예약은 실행기 하나가 공유하므로 여기서 만들어 항목 실행기에 넘김
-        self._claims: ResultPathClaims = ResultPathClaims()
+        # - 결과 경로 예약과 교체 대기 조정은 배치 실행기와 수동 결과 실행기가 공유함
+        self._claims: ResultPathClaims = claims if claims is not None else ResultPathClaims()
+        self._coordination: ResultActionCoordinator = (
+            coordination if coordination is not None else ResultActionCoordinator()
+        )
         batch = BatchControl(
             history=history,
             settings=settings,
@@ -86,13 +93,17 @@ class EncodeRunner:
             update=self._update,
             environment=self._environment,
             forget_analysis_row=self._forget_analysis_row,
+            coordination=self._coordination,
         )
         gate = GatePlacement(GatePlacementDeps(
             history=history,
             settings=settings,
             output_history=self._output_history,
             owns_output_history=self._owns_output_history,
+            claims=self._claims,
+            coordination=self._coordination,
             update=self._update,
+            update_if_state=self._update_if_state,
             forget_analysis_row=self._forget_analysis_row,
             clear_encode_designation=self._clear_encode_designation,
             remove_part=self._remove_part,
@@ -203,15 +214,15 @@ class EncodeRunner:
 
     def retry_replace_pending(
         self, batch_id: int, only_source: str | None = None, *, automatic: bool = False
-    ) -> None:
-        """교체 대기 항목을 한 번 더 배치"""
-        self._gate.retry_replace_pending(batch_id, only_source, automatic=automatic)
+    ) -> bool:
+        """교체 대기 항목을 한 번 더 배치. 행을 바꿨으면 참"""
+        return self._gate.retry_replace_pending(batch_id, only_source, automatic=automatic)
 
     def forfeit_replace_pending(self, batch_id: int, source_path: str) -> bool:
         """교체 대기 항목을 실패로 바꿔 더 시도하지 않음"""
         return self._gate.forfeit_replace_pending(batch_id, source_path)
 
-    def replace_designated_pending(self, batch_id: int, source_path: str) -> bool:
+    def replace_designated_pending(self, batch_id: int, source_path: str) -> DesignateOutcome:
         """사용자가 그대로 교체를 고른 교체 대기 항목을 배치"""
         return self._gate.replace_designated_pending(batch_id, source_path)
 
@@ -252,6 +263,20 @@ class EncodeRunner:
         self._history.update_item(batch_id, source_path, fields)
         if isinstance(state := fields.get("state"), EncodeState):
             self._emit(EncodeEvent(EVENT_STATE, batch_id, source_path, state=state))
+
+    def _update_if_state(
+        self,
+        batch_id: int,
+        source_path: str,
+        fields: Mapping[str, object],
+        expected_state: EncodeState,
+    ) -> bool:
+        updated = self._history.update_item(
+            batch_id, source_path, fields, expected_state=expected_state
+        )
+        if updated and isinstance(state := fields.get("state"), EncodeState):
+            self._emit(EncodeEvent(EVENT_STATE, batch_id, source_path, state=state))
+        return updated
 
     def _emit(self, event: EncodeEvent) -> None:
         if self._on_event is not None:

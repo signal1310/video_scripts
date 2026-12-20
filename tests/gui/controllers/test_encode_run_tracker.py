@@ -10,13 +10,21 @@ from unittest import mock
 
 from src.core.encode.encode_batch_book import EncodeBatchBook
 from src.core.encode.encode_state import EncodeState
-from src.gui.controllers.encode_run_tracker import RETRY_ERROR_TEXT, EncodeRunTracker
+from src.gui.controllers.encode_controller import ResultAction, ResultActionCompletion
+from src.gui.controllers.encode_run_tracker import (
+    RESULT_ACTION_BLOCKED_TEXT,
+    RESULT_ACTION_DONE_TEXT,
+    RESULT_ACTION_ERROR_TEXT,
+    RESULT_ACTION_STATE_TEXT,
+    EncodeRunTracker,
+)
 from src.gui.controllers.encode_worker import BatchFinished
 from src.service.encode.encode_events import EVENT_LONG_PAUSE, EVENT_PROGRESS, EVENT_STATE, EncodeEvent
 from src.service.encode.encode_history import ItemRow
 from src.service.encode.encode_job import EncodeSettings
 
 _PATH: str = "C:/work/a.mp4"
+_OTHER: str = "C:/work/b.mp4"
 _BATCH_ID: int = 7
 
 
@@ -38,11 +46,11 @@ class _RecordingWindow:
         self.refreshes += 1
 
 
-def _row(state: EncodeState) -> ItemRow:
+def _row(state: EncodeState, source_path: str = _PATH) -> ItemRow:
     """이력 재읽기 대역이 돌려줄 항목 한 행"""
     return ItemRow(
         batch_id=_BATCH_ID,
-        source_path=_PATH,
+        source_path=source_path,
         source_size=2000,
         source_mtime_ns=1,
         plan_json="{}",
@@ -202,21 +210,109 @@ class EncodeRunTrackerTests(unittest.TestCase):
         self.assertEqual(len(logs.output), 1)
         self.assertIn("인코딩 장시간 일시중지: a.mp4", logs.output[0])
 
-    def test_replace_retry_finished_refreshes_only_a_started_batch(self) -> None:
-        """배치를 시작하지 않았으면 재읽기 없이 끝나고, 시작했으면 현재 배치 행을 다시 읽는지 검증"""
-        self.batch_id = None
-        self.tracker.on_replace_retry_finished("")
-        self.history.list_items.assert_not_called()
-        self.batch_id = _BATCH_ID
+    def test_result_action_updates_only_the_affected_row_and_keeps_other_pause_markers(self) -> None:
+        """수동 동작 완료는 영향 행만 갱신해 다른 영상의 개별 일시중지 표시가 남는지 검증"""
+        self.book.start([_PATH, _OTHER])
+        self.book.set_item_paused(_OTHER, True)
+        self.history.get_item.return_value = _row(EncodeState.DONE)
+        completion = ResultActionCompletion(ResultAction.DESIGNATE, _BATCH_ID, _PATH, changed=True)
+        self.tracker.on_result_action_finished(completion)
+        self.history.get_item.assert_called_once_with(_BATCH_ID, _PATH)
+        self.assertEqual(self.book.state_of(_PATH), EncodeState.DONE)
+        self.assertTrue(self.book.is_item_paused(_OTHER))
+        self.results.record.assert_called_once_with(_BATCH_ID, _PATH)
+        self.assertEqual((self.reloads, self.book_changes, self.window.refreshes), (1, 1, 1))
+
+    def test_manual_replace_success_requests_the_designation_reload(self) -> None:
+        """별도 실행기로 완료한 그대로 교체와 재시도가 완료로 끝나면 지정 재읽기를 요청"""
+        self.book.start([_PATH])
+        self.history.get_item.return_value = _row(EncodeState.DONE)
+        for action in (ResultAction.DESIGNATE, ResultAction.RETRY):
+            with self.subTest(action=action):
+                before = self.reloads
+                self.tracker.on_result_action_finished(
+                    ResultActionCompletion(action, _BATCH_ID, _PATH, changed=True)
+                )
+                self.assertEqual(self.reloads, before + 1)
+
+    def test_result_action_without_a_source_refreshes_all_rows(self) -> None:
+        """행을 지정하지 않은 전체 재시도는 기존 배치 행 전체를 다시 읽음"""
         self.book.start([_PATH])
         self.history.list_items.return_value = [_row(EncodeState.REPLACE_PENDING)]
-        self.tracker.on_replace_retry_finished("")
+        self.tracker.on_result_action_finished(
+            ResultActionCompletion(ResultAction.RETRY, _BATCH_ID, None, changed=True)
+        )
         self.history.list_items.assert_called_once_with(_BATCH_ID)
         self.assertEqual(self.book.state_of(_PATH), EncodeState.REPLACE_PENDING)
-        self.assertEqual(self.notices, [])
 
-    def test_replace_retry_failure_shows_the_reason(self) -> None:
-        """교체 대기 재시도가 오류로 끝나면 그 사유를 담은 안내를 한 번 요청하는지 검증"""
-        self.tracker.on_replace_retry_finished("공유 위반")
-        self.assertEqual(self.notices, [RETRY_ERROR_TEXT.format(error="공유 위반")])
-        self.assertIn("공유 위반", self.notices[0])
+    def test_batch_wide_retry_with_a_done_row_requests_the_designation_reload(self) -> None:
+        """행을 지정하지 않은 전체 재시도로 완료 행이 생기면 지정 재적재를 요청"""
+        self.book.start([_PATH])
+        self.history.list_items.return_value = [_row(EncodeState.DONE)]
+        self.tracker.on_result_action_finished(
+            ResultActionCompletion(ResultAction.RETRY, _BATCH_ID, None, changed=True)
+        )
+        self.assertEqual(self.reloads, 1)
+
+    def test_result_action_from_another_batch_does_not_touch_the_active_book(self) -> None:
+        """활성 배치가 아닌 늦은 완료는 상태 저장소와 진행 창을 덮지 않고 안전한 갱신과 오류 안내만 처리"""
+        self.book.start([_PATH])
+        self.batch_id = _BATCH_ID + 1
+        self.tracker.on_result_action_finished(
+            ResultActionCompletion(ResultAction.RETRY, _BATCH_ID, _PATH, changed=True)
+        )
+        self.history.get_item.assert_not_called()
+        self.assertEqual(self.book.state_of(_PATH), EncodeState.PENDING)
+        self.assertEqual((self.window.refreshes, self.book_changes, self.results.record.call_count), (0, 0, 0))
+        self.assertEqual(self.reloads, 1)
+        self.tracker.on_result_action_finished(
+            ResultActionCompletion(ResultAction.DISCARD, _BATCH_ID, _PATH, failure="삭제 실패")
+        )
+        self.assertEqual(self.notices[-1], "삭제 실패")
+        self.assertEqual(self.window.refreshes, 0)
+
+    def test_result_action_error_and_failure_are_reported(self) -> None:
+        """동작의 예외와 파일 삭제 실패 사유를 각각 한 번씩 안내"""
+        self.book.start([_PATH])
+        self.history.get_item.return_value = _row(EncodeState.REPLACE_PENDING)
+        self.tracker.on_result_action_finished(
+            ResultActionCompletion(ResultAction.FORFEIT, _BATCH_ID, _PATH, error="공유 위반")
+        )
+        self.assertEqual(self.notices, [RESULT_ACTION_ERROR_TEXT.format(error="공유 위반")])
+        self.tracker.on_result_action_finished(
+            ResultActionCompletion(ResultAction.DISCARD, _BATCH_ID, _PATH, failure="삭제 실패")
+        )
+        self.assertEqual(self.notices[-1], "삭제 실패")
+
+    def test_result_action_race_shows_the_actual_state(self) -> None:
+        """확인 뒤 자동 재시도가 먼저 끝나 동작이 바뀌지 않으면 최신 상태를 안내"""
+        self.book.start([_PATH])
+        self.history.get_item.return_value = _row(EncodeState.DONE)
+        for action in (ResultAction.FORFEIT, ResultAction.RETRY):
+            with self.subTest(action=action):
+                self.tracker.on_result_action_finished(
+                    ResultActionCompletion(action, _BATCH_ID, _PATH, changed=False)
+                )
+                self.assertEqual(self.notices[-1], RESULT_ACTION_STATE_TEXT.format(status="완료"))
+        self.assertEqual(self.book.state_of(_PATH), EncodeState.DONE)
+
+    def test_result_action_pending_row_explains_the_blocked_attempt(self) -> None:
+        """행이 교체 대기로 남아 있으면 경로 충돌이나 그대로 교체 실패를 구분해 안내"""
+        self.book.start([_PATH])
+        self.history.get_item.return_value = _row(EncodeState.REPLACE_PENDING)
+        cases = (
+            (ResultActionCompletion(ResultAction.FORFEIT, _BATCH_ID, _PATH, changed=False), RESULT_ACTION_BLOCKED_TEXT),
+            (ResultActionCompletion(ResultAction.RETRY, _BATCH_ID, _PATH, changed=False), RESULT_ACTION_BLOCKED_TEXT),
+            (
+                ResultActionCompletion(ResultAction.DESIGNATE, _BATCH_ID, _PATH, changed=False, blocked=True),
+                RESULT_ACTION_BLOCKED_TEXT,
+            ),
+            (
+                ResultActionCompletion(ResultAction.DESIGNATE, _BATCH_ID, _PATH, changed=False),
+                RESULT_ACTION_DONE_TEXT,
+            ),
+        )
+        for completion, expected in cases:
+            with self.subTest(action=completion.action, blocked=completion.blocked):
+                self.tracker.on_result_action_finished(completion)
+                self.assertEqual(self.notices[-1], expected)

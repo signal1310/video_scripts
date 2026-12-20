@@ -366,24 +366,40 @@ class EncodeHistory:
 
         return self._run(_query)
 
-    def update_item(self, batch_id: int, source_path: str, fields: Mapping[str, object]) -> None:
-        """항목의 지정 열만 갱신. 허용되지 않은 열 이름은 ValueError"""
+    def update_item(
+        self,
+        batch_id: int,
+        source_path: str,
+        fields: Mapping[str, object],
+        *,
+        expected_state: EncodeState | None = None,
+    ) -> bool:
+        """항목의 지정 열만 갱신하고 실제로 바뀌었으면 참. 허용되지 않은 열 이름은 ValueError
+
+        - expected_state를 주면 그 상태인 행만 갱신해 사용자가 끝낸 행을 낡은 시도가 덮지 않게 함
+        """
         unknown = set(fields) - ITEM_UPDATABLE_COLUMNS
         if unknown:
             raise ValueError(f"갱신할 수 없는 항목 열입니다: {sorted(unknown)}")
         if not fields:
-            return
+            return False
         names = list(fields)
         assignments = ", ".join(f"{name} = ?" for name in names)
         values = [_to_column_value(fields[name]) for name in names]
+        where = "batch_id = ? AND source_path = ?"
+        params = [*values, batch_id, source_path]
+        if expected_state is not None:
+            where += " AND state = ?"
+            params.append(expected_state.value)
 
-        def _update(conn: sqlite3.Connection) -> None:
-            conn.execute(
-                f"UPDATE {ENCODE_ITEM_TABLE} SET {assignments} WHERE batch_id = ? AND source_path = ?",
-                [*values, batch_id, source_path],
+        def _update(conn: sqlite3.Connection) -> bool:
+            cursor = conn.execute(
+                f"UPDATE {ENCODE_ITEM_TABLE} SET {assignments} WHERE {where}",
+                params,
             )
+            return cursor.rowcount > 0
 
-        self._run(_update)
+        return self._run(_update)
 
     def set_progress_series(self, batch_id: int, source_path: str, data_json: str) -> None:
         """항목의 진행 시계열 저장 값을 넣거나 같은 항목의 이전 값을 바꿈"""

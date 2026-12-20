@@ -37,14 +37,17 @@ from src.service.encode.encode_history import EncodeHistory
 from src.service.encode.encode_job import EncodeJob, EncodeSettings
 from src.service.encode.encode_outcome import EncodeAttempt, ItemOutcome, outcome_with_tuning
 from src.service.encode.encode_output_history import EncodeOutputHistory, record_done_output
+from src.service.encode.encode_path_claims import ResultPathClaims
 from src.service.encode.encode_placement import place_result
 from src.service.encode.encode_ports import (
     LAYOUT_PROBE_ARGS,
     RECOVERABLE_ERRORS,
     ProbeFn,
     UpdateFields,
+    UpdateFieldsIfState,
 )
 from src.service.encode.encode_reasons import join_reasons
+from src.service.encode.encode_result_coordination import ResultActionCoordinator
 from src.service.encode.encode_tag_io import merge_mp4_output_tags, write_result_tags
 from src.service.encode.encode_trace import EV_END, ItemTrace, trace
 
@@ -63,7 +66,10 @@ class GatePlacementDeps:
     settings: EncodeSettings
     output_history: EncodeOutputHistory
     owns_output_history: bool
+    claims: ResultPathClaims
+    coordination: ResultActionCoordinator
     update: UpdateFields
+    update_if_state: UpdateFieldsIfState
     forget_analysis_row: Callable[[EncodeJob], None]
     clear_encode_designation: Callable[[EncodeJob], None]
     remove_part: Callable[[str], None]
@@ -239,9 +245,9 @@ class GatePlacement:
 
     def retry_replace_pending(
         self, batch_id: int, only_source: str | None = None, *, automatic: bool = False
-    ) -> None:
+    ) -> bool:
         """교체 대기 항목을 한 번 더 배치(실행은 encode_replace_pending에 위임)"""
-        replace_pending.retry_replace_pending(
+        return replace_pending.retry_replace_pending(
             self._replace_pending_deps(), batch_id, only_source, automatic=automatic
         )
 
@@ -249,7 +255,9 @@ class GatePlacement:
         """교체 대기 항목을 실패로 바꿔 더 시도하지 않음(실행은 encode_replace_pending에 위임)"""
         return replace_pending.forfeit_replace_pending(self._replace_pending_deps(), batch_id, source_path)
 
-    def replace_designated_pending(self, batch_id: int, source_path: str) -> bool:
+    def replace_designated_pending(
+        self, batch_id: int, source_path: str
+    ) -> replace_pending.DesignateOutcome:
         """사용자가 그대로 교체를 고른 교체 대기 항목을 배치(실행은 encode_replace_pending에 위임)"""
         return replace_pending.replace_designated_pending(self._replace_pending_deps(), batch_id, source_path)
 
@@ -265,8 +273,11 @@ class GatePlacement:
             settings=deps.settings,
             output_history=deps.output_history,
             owns_output_history=deps.owns_output_history,
+            claims=deps.claims,
+            coordination=deps.coordination,
             move_into_place=self._move_into_place,
             update=deps.update,
+            update_if_state=deps.update_if_state,
             forget_analysis_row=deps.forget_analysis_row,
             clear_encode_designation=deps.clear_encode_designation,
             remove_part=deps.remove_part,

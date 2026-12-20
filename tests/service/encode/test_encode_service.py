@@ -61,7 +61,7 @@ from src.core.encode.encode_gate import (
     is_transform_surge_reason,
     surge_done_badge,
 )
-from src.core.encode.encode_paths import part_path_of
+from src.core.encode.encode_paths import archive_path_of, part_path_of
 from src.core.encode.encode_plan import TEN_BIT_H264_DOWNGRADE_REASON
 from src.core.encode.encode_process import ProcessOutcome
 from src.core.encode.encode_progress import EARLY_STOP_MARGIN, EARLY_STOP_MIN_PROGRESS, LONG_RUN_NOTICE_SEC
@@ -80,6 +80,7 @@ from src.core.quality_target import PROTECT_CQ_DELTA_MAX, TUNE_TIME_BUDGET_SEC
 from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY, RESOLUTION_TIER_BY_KEY
 from src.core.smart_action import SmartAction
 from src.core.workspace_paths import normalize_root_key
+from src.service.encode import encode_reasons as reasons
 from src.service.encode.encode_events import (
     EVENT_LONG_PAUSE,
     PHASE_MAIN,
@@ -100,6 +101,7 @@ from src.service.encode.encode_job import (
     resolve_workers,
 )
 from src.service.encode.encode_output_history import EncodeOutputHistory
+from src.service.encode.encode_path_claims import ResultPathClaims
 from src.service.encode.encode_pause import PauseControl
 from src.service.encode.encode_precise_tune import PreciseQualityTuner, PreciseTuneOutcome
 from src.service.encode.encode_reasons import (
@@ -112,6 +114,8 @@ from src.service.encode.encode_reasons import (
     SOURCE_CONTENT_CHANGED,
     TAG_NOT_RECORDED,
 )
+from src.service.encode.encode_replace_pending import DesignateOutcome
+from src.service.encode.encode_result_coordination import ResultActionCoordinator
 from src.service.encode.encode_resume import find_unrecorded_parts, prepare_resume
 from src.service.encode.encode_service import EncodeRunner
 from src.service.encode.encode_trace import TRACE_LOGGER_NAME, TRACE_PREFIX
@@ -318,6 +322,29 @@ class _SkipWatchRunner(EncodeRunner):
         )
 
 
+class _TrackingCoordinator(ResultActionCoordinator):
+    """배치 마무리와 사용자 동작 대기 지점을 이벤트로 알려 주는 조정자"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stopped_accepting: threading.Event = threading.Event()
+        self.waiting_user_actions: threading.Event = threading.Event()
+        self.waiting_row_action: dict[str, threading.Event] = {}
+
+    def stop_accepting_user_actions(self) -> None:
+        super().stop_accepting_user_actions()
+        self.stopped_accepting.set()
+
+    def wait_for_user_actions(self) -> None:
+        self.waiting_user_actions.set()
+        super().wait_for_user_actions()
+
+    def wait_for_user_action(self, batch_id: int, source_path: str | None) -> None:
+        if source_path is not None:
+            self.waiting_row_action.setdefault(source_path, threading.Event()).set()
+        super().wait_for_user_action(batch_id, source_path)
+
+
 class _ServiceCase(unittest.TestCase):
     """임시 작업 폴더, 기록 DB, 설정 사본과 실행기 생성 도우미"""
 
@@ -393,6 +420,8 @@ class _ServiceCase(unittest.TestCase):
         clock: Any = None,
         tuner: Any = None,
         store: Any = None,
+        claims: ResultPathClaims | None = None,
+        coordination: ResultActionCoordinator | None = None,
     ) -> EncodeRunner:
         runner = EncodeRunner(
             self.history,
@@ -403,6 +432,8 @@ class _ServiceCase(unittest.TestCase):
             store=store,
             cpu_count=1,
             clock=clock if clock is not None else time.monotonic,
+            claims=claims,
+            coordination=coordination,
         )
         if tuner is not None:
             runner.set_precise_tuner(tuner)
@@ -1051,14 +1082,14 @@ class TestReplaceOverCapActions(_ServiceCase):
         part = item.part_path or ""
 
         runner = self._runner(self._settings(result_policy=RESULT_POLICY_REPLACE))
-        self.assertTrue(runner.replace_designated_pending(item.batch_id, path))
+        self.assertIs(runner.replace_designated_pending(item.batch_id, path), DesignateOutcome.PLACED)
         replaced = self.history.list_items(item.batch_id)[0]
         self.assertIs(replaced.state, EncodeState.DONE)
         self.assertIn("급증", replaced.reason)
         self.assertIn("사용자 확인", replaced.reason)
         self.assertFalse(os.path.exists(part))
         self.assertGreaterEqual(os.path.getsize(path), int(SOURCE_BYTES * 1.2))
-        self.assertFalse(runner.replace_designated_pending(item.batch_id, path))
+        self.assertIs(runner.replace_designated_pending(item.batch_id, path), DesignateOutcome.BLOCKED)
 
     def test_replace_designated_clears_the_encode_designation(self) -> None:
         """그대로 교체로 완료된 지정 영상은 `_finish`와 같이 인코딩 지정이 해제됨"""
@@ -1074,7 +1105,7 @@ class TestReplaceOverCapActions(_ServiceCase):
         store = mock.Mock()
 
         runner = self._runner(settings, store=store)
-        self.assertTrue(runner.replace_designated_pending(item.batch_id, path))
+        self.assertIs(runner.replace_designated_pending(item.batch_id, path), DesignateOutcome.PLACED)
         store.clear_manual_targets.assert_called_once_with([self.root], ["clip.mkv"])
 
     def test_retry_replace_pending_clears_the_encode_designation(self) -> None:
@@ -1572,13 +1603,83 @@ class _RecordingRetryRunner(EncodeRunner):
 
     def retry_replace_pending(
         self, batch_id: int, only_source: str | None = None, *, automatic: bool = False
-    ) -> None:
+    ) -> bool:
         self.retry_calls.append((batch_id, only_source, automatic))
-        super().retry_replace_pending(batch_id, only_source, automatic=automatic)
+        return super().retry_replace_pending(batch_id, only_source, automatic=automatic)
+
+
+class _RecordingCoordinator(ResultActionCoordinator):
+    """배치 마무리 단계 호출 순서를 기록하는 조정자"""
+
+    def __init__(self, events: list[str]) -> None:
+        super().__init__()
+        self.events: list[str] = events
+
+    def stop_accepting_user_actions(self) -> None:
+        self.events.append("stop")
+        super().stop_accepting_user_actions()
+
+    def wait_for_user_actions(self) -> None:
+        self.events.append("wait")
+        super().wait_for_user_actions()
+
+    def resume_accepting_user_actions(self) -> None:
+        self.events.append("resume")
+        super().resume_accepting_user_actions()
 
 
 class TestBatchEndCleanup(_ServiceCase):
     """배치 끝 정리 순서와 자동 재시도 호출 경로가 협력자 분리 전과 같음"""
+
+    def test_batch_end_stops_user_actions_waits_retries_closes_then_reopens(self) -> None:
+        """배치 끝은 새 사용자 동작을 막고 접수분을 기다린 뒤 자동 재시도, 배치 닫기, 결과 이력 닫기 순서"""
+        path = self._source()
+        settings = self._settings()
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        events: list[str] = []
+        coordinator = _RecordingCoordinator(events)
+        runner = self._runner(settings, coordination=coordinator)
+        original_retry = runner.retry_replace_pending
+        original_close_batch = self.history.close_batch
+        finish = PauseControl.finish
+        close = EncodeOutputHistory.close
+
+        def record_retry(
+            batch: int, only_source: str | None = None, *, automatic: bool = False
+        ) -> bool:
+            events.append("auto_retry")
+            return original_retry(batch, only_source, automatic=automatic)
+
+        def record_close_batch(batch: int) -> None:
+            events.append("close_batch")
+            original_close_batch(batch)
+
+        def record_finish(control: PauseControl) -> None:
+            events.append("finish")
+            finish(control)
+
+        def record_close(output_history: EncodeOutputHistory) -> None:
+            events.append("close_output")
+            close(output_history)
+
+        def record_trace(*args: Any, **kwargs: Any) -> None:
+            events.append("trace")
+
+        runner.retry_replace_pending = record_retry  # type: ignore[method-assign]
+        with (
+            mock.patch.object(self.history, "close_batch", record_close_batch),
+            mock.patch.object(PauseControl, "finish", record_finish),
+            mock.patch.object(EncodeOutputHistory, "close", record_close),
+            mock.patch("src.service.encode.encode_batch_control.trace_batch_end", record_trace),
+        ):
+            runner.run(batch_id)
+        self.assertEqual(
+            events,
+            [
+                "stop", "wait", "auto_retry", "close_output",
+                "close_batch", "finish", "close_output", "resume", "trace",
+            ],
+        )
 
     def test_batch_end_closes_output_history_after_pause_and_before_trace(self) -> None:
         """일시중지 정리, 결과 이력 연결 닫기, 배치 끝 줄 순서를 지킴"""
@@ -3641,6 +3742,275 @@ class TestProgressSeriesStorage(_ServiceCase):
         item = self.history.list_items(batch_id)[0]
         self.assertIs(item.state, EncodeState.PENDING)
         self.assertIsNone(self.history.get_progress_series(batch_id, path))
+
+
+class TestResultActionCoordination(_ServiceCase):
+    """교체 대기 사용자 동작과 배치 자동 재시도의 행 예약, 경로 예약, 대기 순서 검증"""
+
+    def _pending_row(
+        self,
+        name: str,
+        *,
+        settings: EncodeSettings | None = None,
+        reason: str = "",
+        part_bytes: int = OUTPUT_BYTES,
+    ) -> tuple[int, str, str, str]:
+        """임시 결과가 남은 교체 대기 행 하나를 기록 DB에 만듦"""
+        path = self._source(name)
+        settings = settings if settings is not None else self._settings(result_policy=RESULT_POLICY_ARCHIVE)
+        batch_id = create_batch(self.history, settings, self.root, [self._job(path)])
+        part = part_path_of(path)
+        with open(part, "wb") as handle:
+            handle.write(b"r" * part_bytes)
+        archive = archive_path_of(path, settings.archive_dirname)
+        self.history.update_item(batch_id, path, {
+            "state": EncodeState.REPLACE_PENDING,
+            "reason": reason,
+            "part_path": part,
+            "output_path": path,
+            "archive_path": archive,
+            "output_size": part_bytes,
+        })
+        return batch_id, path, part, archive
+
+    def test_second_action_on_a_reserved_row_is_rejected(self) -> None:
+        """같은 행 예약이 잡혀 있으면 다른 사용자 동작이 행을 바꾸지 않음"""
+        settings = self._settings(result_policy=RESULT_POLICY_ARCHIVE)
+        batch_id, path, _part, _archive = self._pending_row("clip.mp4", settings=settings)
+        claims = ResultPathClaims()
+        coordinator = ResultActionCoordinator()
+        reservation = coordinator.reserve_row(batch_id, path)
+        self.assertIsNotNone(reservation)
+        assert reservation is not None
+        runner = self._runner(settings, claims=claims, coordination=coordinator)
+        self.assertFalse(runner.forfeit_replace_pending(batch_id, path))
+        self.assertEqual(runner.discard_replace_pending(batch_id, path), (False, ""))
+        self.assertIs(runner.replace_designated_pending(batch_id, path), DesignateOutcome.BLOCKED)
+        self.assertFalse(runner.retry_replace_pending(batch_id, only_source=path))
+        self.assertIs(self.history.list_items(batch_id)[0].state, EncodeState.REPLACE_PENDING)
+        coordinator.release_row(reservation)
+        self.assertTrue(runner.forfeit_replace_pending(batch_id, path))
+        self.assertIs(self.history.list_items(batch_id)[0].state, EncodeState.FAILED)
+
+    def test_shared_path_claims_block_a_manual_action_colliding_with_batch_item(self) -> None:
+        """배치가 인코딩 중인 항목과 결과 경로가 겹치는 수동 동작은 경로 예약 때문에 거절됨"""
+        settings = self._settings(result_policy=RESULT_POLICY_ARCHIVE)
+        first = self._source("a.mp4")
+        second = self._source("b.mp4")
+        batch_id = create_batch(
+            self.history, settings, self.root, [self._job(first), self._job(second)]
+        )
+        second_part = part_path_of(second)
+        with open(second_part, "wb") as handle:
+            handle.write(b"r" * OUTPUT_BYTES)
+        surge = reasons.transform_surge_reason(2000, 1000)
+        self.history.update_item(batch_id, second, {
+            "state": EncodeState.REPLACE_PENDING,
+            "reason": surge,
+            "part_path": second_part,
+            "output_path": first,
+            "archive_path": archive_path_of(second, settings.archive_dirname),
+            "output_size": OUTPUT_BYTES,
+        })
+        claims = ResultPathClaims()
+        coordinator = ResultActionCoordinator()
+        gate = threading.Event()
+        encoder = _FakeEncoder(block=gate)
+        batch_runner = self._runner(
+            settings, encoder=encoder, claims=claims, coordination=coordinator
+        )
+        worker = self.start_runner_thread(batch_runner, batch_id)
+        self.assertTrue(encoder.started.wait(WORKER_SETTLE_TIMEOUT_SEC))
+        manual_runner = self._runner(settings, claims=claims, coordination=coordinator)
+        self.assertIs(manual_runner.replace_designated_pending(batch_id, second), DesignateOutcome.BLOCKED)
+        self.assertEqual(manual_runner.discard_replace_pending(batch_id, second), (False, ""))
+        rows = {row.source_path: row for row in self.history.list_items(batch_id)}
+        self.assertIs(rows[first].state, EncodeState.RUNNING)
+        self.assertIs(rows[second].state, EncodeState.REPLACE_PENDING)
+        self.assertTrue(os.path.exists(second_part))
+        gate.set()
+        self.join_runner_thread(worker)
+        rows = {row.source_path: row for row in self.history.list_items(batch_id)}
+        self.assertIs(rows[first].state, EncodeState.DONE)
+        self.assertIs(rows[second].state, EncodeState.REPLACE_PENDING)
+
+    def test_auto_retry_waits_for_manual_retry_failure_and_then_retries(self) -> None:
+        """수동 재시도가 진행 중이면 배치 끝 자동 재시도가 기다리고, 실패로 교체 대기가 남으면 이어서 재시도함"""
+        settings = self._settings(result_policy=RESULT_POLICY_ARCHIVE)
+        batch_id, path, part, archive = self._pending_row("clip.mp4", settings=settings)
+        claims = ResultPathClaims()
+        coordinator = _TrackingCoordinator()
+        manual_runner = self._runner(settings, claims=claims, coordination=coordinator)
+        auto_runner = self._runner(settings, claims=claims, coordination=coordinator)
+        grant_decision = coordinator.accept_user_action(batch_id, path)
+        grant = grant_decision.grant
+        assert grant is not None
+        entered = threading.Event()
+        release = threading.Event()
+        real_rename = os.rename
+        calls: list[int] = []
+
+        def flaky_rename(src: str, dst: str) -> None:
+            if src == path:
+                calls.append(1)
+                if len(calls) == 1:
+                    entered.set()
+                    release.wait(WORKER_SETTLE_TIMEOUT_SEC)
+                    raise PermissionError("공유 위반")
+            real_rename(src, dst)
+
+        with mock.patch("src.service.encode.encode_placement.os.rename", side_effect=flaky_rename):
+            manual_worker = threading.Thread(
+                target=manual_runner.retry_replace_pending, args=(batch_id,), kwargs={"only_source": path}
+            )
+            manual_worker.start()
+            self.assertTrue(entered.wait(WORKER_SETTLE_TIMEOUT_SEC))
+            auto_worker = threading.Thread(
+                target=auto_runner.retry_replace_pending, args=(batch_id,), kwargs={"automatic": True}
+            )
+            auto_worker.start()
+            waiter = coordinator.waiting_row_action.setdefault(path, threading.Event())
+            self.assertTrue(waiter.wait(WORKER_SETTLE_TIMEOUT_SEC))
+            self.assertTrue(auto_worker.is_alive())
+            self.assertIs(self.history.list_items(batch_id)[0].state, EncodeState.REPLACE_PENDING)
+            release.set()
+            manual_worker.join(WORKER_SETTLE_TIMEOUT_SEC)
+            self.assertFalse(manual_worker.is_alive())
+            failed = self.history.list_items(batch_id)[0]
+            self.assertIs(failed.state, EncodeState.REPLACE_PENDING)
+            self.assertIn("교체 대기: 공유 위반", failed.reason)
+            coordinator.finish_user_action(grant)
+            auto_worker.join(WORKER_SETTLE_TIMEOUT_SEC)
+            self.assertFalse(auto_worker.is_alive())
+        done = self.history.list_items(batch_id)[0]
+        self.assertIs(done.state, EncodeState.DONE)
+        self.assertEqual(os.path.getsize(os.path.join(archive)), SOURCE_BYTES)
+        self.assertEqual(os.path.getsize(path), OUTPUT_BYTES)
+        self.assertFalse(os.path.exists(part))
+
+    def test_auto_retry_waits_for_in_flight_user_action_and_skips_finalized_row(self) -> None:
+        """진행 중인 사용자 동작을 기다린 뒤 최신 상태를 다시 읽어 이미 끝난 행은 건너뜀"""
+        for index, state in enumerate((EncodeState.DONE, EncodeState.FAILED, EncodeState.DISCARDED)):
+            with self.subTest(state=state):
+                settings = self._settings(result_policy=RESULT_POLICY_ARCHIVE)
+                batch_id, path, part, archive = self._pending_row(
+                    f"clip-{index}.mp4", settings=settings
+                )
+                claims = ResultPathClaims()
+                coordinator = _TrackingCoordinator()
+                runner = self._runner(settings, claims=claims, coordination=coordinator)
+                grant_decision = coordinator.accept_user_action(batch_id, path)
+                grant = grant_decision.grant
+                assert grant is not None
+                auto_worker = threading.Thread(
+                    target=runner.retry_replace_pending,
+                    args=(batch_id,),
+                    kwargs={"automatic": True},
+                )
+                auto_worker.start()
+                waiter = coordinator.waiting_row_action.setdefault(path, threading.Event())
+                self.assertTrue(waiter.wait(WORKER_SETTLE_TIMEOUT_SEC))
+                self.assertTrue(auto_worker.is_alive())
+                self.assertTrue(
+                    self.history.update_item(
+                        batch_id, path, {"state": state}, expected_state=EncodeState.REPLACE_PENDING
+                    )
+                )
+                coordinator.finish_user_action(grant)
+                auto_worker.join(WORKER_SETTLE_TIMEOUT_SEC)
+                self.assertFalse(auto_worker.is_alive())
+                row = self.history.list_items(batch_id)[0]
+                self.assertIs(row.state, state)
+                self.assertTrue(os.path.exists(part))
+                self.assertTrue(os.path.exists(path))
+                self.assertFalse(os.path.exists(archive))
+
+    def test_batch_finalization_waits_for_in_flight_user_action_before_closing(self) -> None:
+        """배치 끝은 새 사용자 동작을 막고 접수된 동작이 끝난 뒤에만 자동 재시도와 배치 닫기를 함"""
+        settings = self._settings(result_policy=RESULT_POLICY_ARCHIVE)
+        batch_id, path, part, _archive = self._pending_row("clip.mp4", settings=settings)
+        coordinator = _TrackingCoordinator()
+        runner = self._runner(settings, coordination=coordinator)
+        grant_decision = coordinator.accept_user_action(batch_id, path)
+        grant = grant_decision.grant
+        assert grant is not None
+        worker = threading.Thread(target=runner.run, args=(batch_id,))
+        worker.start()
+        self.assertTrue(coordinator.stopped_accepting.wait(WORKER_SETTLE_TIMEOUT_SEC))
+        self.assertTrue(coordinator.waiting_user_actions.wait(WORKER_SETTLE_TIMEOUT_SEC))
+        self.assertTrue(worker.is_alive())
+        self.assertEqual([batch.batch_id for batch in self.history.list_open_batches()], [batch_id])
+        closing = coordinator.accept_user_action(batch_id, "new.mp4")
+        self.assertIsNone(closing.grant)
+        self.assertEqual(closing.reason, "closing")
+        self.assertTrue(
+            self.history.update_item(
+                batch_id, path, {"state": EncodeState.DONE}, expected_state=EncodeState.REPLACE_PENDING
+            )
+        )
+        coordinator.finish_user_action(grant)
+        worker.join(WORKER_SETTLE_TIMEOUT_SEC)
+        self.assertFalse(worker.is_alive())
+        self.assertIs(self.history.list_items(batch_id)[0].state, EncodeState.DONE)
+        self.assertTrue(os.path.exists(part))
+        self.assertEqual(self.history.list_open_batches(), [])
+        reopened = coordinator.accept_user_action(batch_id, "new.mp4")
+        self.assertIsNotNone(reopened.grant)
+        if reopened.grant is not None:
+            coordinator.finish_user_action(reopened.grant)
+
+    def test_batch_finalization_auto_retries_after_user_action_releases_pending_row(self) -> None:
+        """접수된 사용자 동작이 행을 교체 대기로 남긴 채 끝나면 기다린 배치 끝 자동 재시도가 처리함"""
+        settings = self._settings(result_policy=RESULT_POLICY_ARCHIVE)
+        batch_id, path, part, archive = self._pending_row("clip.mp4", settings=settings)
+        coordinator = _TrackingCoordinator()
+        runner = self._runner(settings, coordination=coordinator)
+        grant_decision = coordinator.accept_user_action(batch_id, path)
+        grant = grant_decision.grant
+        assert grant is not None
+        worker = threading.Thread(target=runner.run, args=(batch_id,))
+        worker.start()
+        self.assertTrue(coordinator.waiting_user_actions.wait(WORKER_SETTLE_TIMEOUT_SEC))
+        coordinator.finish_user_action(grant)
+        worker.join(WORKER_SETTLE_TIMEOUT_SEC)
+        self.assertFalse(worker.is_alive())
+        self.assertIs(self.history.list_items(batch_id)[0].state, EncodeState.DONE)
+        self.assertEqual(os.path.getsize(os.path.join(archive)), SOURCE_BYTES)
+        self.assertTrue(os.path.exists(path))
+        self.assertFalse(os.path.exists(part))
+
+    def test_stop_after_current_runs_auto_retry_while_immediate_abort_skips_it(self) -> None:
+        """현재 영상 후 중지는 배치 끝 자동 재시도를 실행하고 즉시 중지는 건너뜀"""
+        settings = self._settings(result_policy=RESULT_POLICY_ARCHIVE, concurrent_jobs=1)
+        pending = self._source("a.mp4")
+        replace_source = self._source("b.mp4")
+        batch_id = create_batch(
+            self.history, settings, self.root, [self._job(pending), self._job(replace_source)]
+        )
+        part = part_path_of(replace_source)
+        with open(part, "wb") as handle:
+            handle.write(b"r" * OUTPUT_BYTES)
+        archive = archive_path_of(replace_source, settings.archive_dirname)
+        self.history.update_item(batch_id, replace_source, {
+            "state": EncodeState.REPLACE_PENDING,
+            "reason": "",
+            "part_path": part,
+            "output_path": replace_source,
+            "archive_path": archive,
+            "output_size": OUTPUT_BYTES,
+        })
+        block = threading.Event()
+        encoder = _FakeEncoder(block=block)
+        runner = self._runner(settings, encoder=encoder)
+        worker = self.start_runner_thread(runner, batch_id)
+        self.assertTrue(encoder.started.wait(WORKER_SETTLE_TIMEOUT_SEC))
+        runner.request_stop_after_current()
+        block.set()
+        self.join_runner_thread(worker)
+        rows = {row.source_path: row for row in self.history.list_items(batch_id)}
+        self.assertIs(rows[pending].state, EncodeState.DONE)
+        self.assertIs(rows[replace_source].state, EncodeState.DONE)
+        self.assertEqual(os.path.getsize(os.path.join(archive)), SOURCE_BYTES)
 
 
 class TestPredictionErrorRecord(_ServiceCase):

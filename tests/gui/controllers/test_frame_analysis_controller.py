@@ -1489,6 +1489,124 @@ class LiveRefreshTests(_ControllerCase):
         self.assertEqual(self.footer.progress, (0, 1, "a.mp4"))
         self.assertEqual(self.footer.detail, "")
 
+    def _switch_to_other_root(self) -> str:
+        """같은 파일명이 있는 다른 작업 폴더로 바꾸고 표 재적재까지 마침"""
+        other_root = os.path.join(self.root, "other")
+        os.makedirs(other_root, exist_ok=True)
+        self._write_video(other_root, "a.mp4")
+        self.report = make_report([self.ev], root_dir=other_root)
+        return other_root
+
+    def _capability(self) -> FfmpegCapability:
+        return FfmpegCapability(
+            executable="ffmpeg",
+            version_text="",
+            version=None,
+            filters=frozenset({"libvmaf"}),
+            usable=True,
+        )
+
+    def test_folder_switch_ignores_stale_progress_results_and_stage_updates(self) -> None:
+        """폴더 전환 뒤 이전 실행의 진행, 결과, 단계 이벤트는 새 화면과 대기 버퍼에 반영되지 않음"""
+        controller, worker = self._start_with_fake_worker()
+        self._switch_to_other_root()
+        self.view.table_model.modelReset.emit()
+        self.assertEqual(worker.cancelled, 1)
+        progress = self.footer.progress
+        cleared = self.footer.cleared
+        self.assertEqual(controller._current_completed, 0)
+        worker.progress.emit(1, 1, "a.mp4", _result())
+        worker.stage_progress.emit(0, 1, "a.mp4", "scan", 1, 9)
+        self.assertEqual(self.footer.progress, progress)
+        self.assertEqual(self.footer.cleared, cleared)
+        self.assertEqual(controller._current_completed, 0)
+        self.assertEqual(controller._pending_results, {})
+        self.assertFalse(controller._flush_timer.isActive())
+        self.assertFalse(controller._stage_buffer.is_bundling())
+        controller._flush_timer.timeout.emit()
+        self.assertEqual(self.view.table_model.partial_calls, [])
+        self.assertEqual(self.view.table_model.results, {})
+
+    def test_folder_switch_discards_a_scheduled_flush_and_stale_completion(self) -> None:
+        """폴더 전환 전에 예약된 묶음 플러시가 전환 뒤 실행돼도 옛 결과와 안내가 새 폴더에 남지 않음"""
+        controller, worker = self._start_with_fake_worker()
+        worker.progress.emit(1, 1, "a.mp4", _result())
+        self.assertTrue(controller._flush_timer.isActive())
+        self.assertIn("a.mp4", controller._pending_results)
+        self._switch_to_other_root()
+        self.view.table_model.modelReset.emit()
+        self.assertFalse(controller._flush_timer.isActive())
+        self.assertEqual(controller._pending_results, {})
+        controller._flush_timer.timeout.emit()
+        self.assertEqual(self.view.table_model.partial_calls, [])
+        self.assertEqual(self.view.table_model.results, {})
+        worker.completed.emit(
+            FrameAnalysisFinished({"a.mp4": _result()}, total=1, cached_count=1)
+        )
+        self.assertFalse(controller.is_running)
+        self.assertIsNone(controller._worker)
+        self.assertEqual(self.view.table_model.results, {})
+        self.assertEqual(self.notifications, [])
+        self.assertEqual(self.reevaluated, 0)
+
+    def test_stale_completion_after_folder_switch_allows_a_new_run_on_the_new_root(self) -> None:
+        """폴더 전환 뒤 이전 완료가 상태를 비우고 안내를 내지 않으며 새 폴더 분석이 정상 동작함"""
+        controller, old_worker = self._start_with_fake_worker()
+        self._switch_to_other_root()
+        controller.reload_cached()
+        self.assertEqual(old_worker.cancelled, 1)
+        old_worker.completed.emit(
+            FrameAnalysisFinished({"a.mp4": _result()}, total=1, cached_count=1)
+        )
+        self.assertFalse(controller.is_running)
+        self.assertIsNone(controller._worker)
+        self.assertFalse(controller._crop_scan)
+        self.assertEqual(self.view.table_model.results, {})
+        self.assertEqual(self.notifications, [])
+        self.assertEqual(self.reevaluated, 0)
+        with mock.patch(
+            "src.gui.controllers.frame_analysis_controller.probe_ffmpeg_capability",
+            return_value=self._capability(),
+        ), mock.patch(
+            "src.gui.controllers.frame_analysis_controller.FrameAnalysisWorker", _FakeWorker
+        ):
+            controller.analyze_selected()
+        self.assertTrue(controller.is_running)
+        new_worker = cast("_FakeWorker", controller._worker)
+        self.assertIsNot(new_worker, old_worker)
+        self.assertEqual(self.footer.progress, (0, 1, "a.mp4"))
+        new_worker.progress.emit(1, 1, "a.mp4", _result())
+        controller._flush_timer.timeout.emit()
+        self.assertEqual(len(self.view.table_model.partial_calls), 1)
+        new_worker.completed.emit(FrameAnalysisFinished({"a.mp4": _result()}, total=1))
+        self.assertEqual(set(self.view.table_model.results), {"a.mp4"})
+        self.assertEqual(self.notifications[-1], "화질 분석 완료: 1개")
+
+    def test_stale_error_and_cancel_after_folder_switch_are_ignored(self) -> None:
+        """폴더 전환 뒤 이전 실행의 오류와 취소 완료도 안내 없이 상태만 정리함"""
+        for finished in (
+            FrameAnalysisFinished({}, error="boom"),
+            FrameAnalysisFinished({"a.mp4": _result()}, cancelled=True),
+        ):
+            with self.subTest(error=finished.error, cancelled=finished.cancelled):
+                self.notifications.clear()
+                self.reevaluated = 0
+                self.view.table_model.results = {}
+                self.view.table_model.partial_calls = []
+                self.report = make_report([self.ev], root_dir=self.root)
+                controller, worker = self._start_with_fake_worker()
+                self._switch_to_other_root()
+                controller.reload_cached()
+                self.assertEqual(worker.cancelled, 1)
+                worker.completed.emit(finished)
+                self.assertFalse(controller.is_running)
+                self.assertIsNone(controller._worker)
+                self.assertEqual(self.notifications, [])
+                self.assertEqual(self.reevaluated, 0)
+                self.assertEqual(self.view.table_model.results, {})
+                self.assertEqual(controller._pending_results, {})
+                self.assertFalse(controller._flush_timer.isActive())
+
     def test_volume_guard_keeps_a_large_flush_cheap(self) -> None:
         """영상 결과 3000건을 한 번에 반영해도 기록과 표 갱신이 1초 미만인지 검증"""
         controller = self.make_controller()

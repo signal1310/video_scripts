@@ -126,6 +126,9 @@ class FrameAnalysisController:
         self._worker: FrameAnalysisWorker | None = None
         self._requests: list[FrameAnalysisRequest] = []
         self._start_root: str = ""
+        # - 실행 세대 번호. 시작과 폴더 전환마다 올려 이전 실행의 늦은 콜백을 거름
+        self._run_token: int = 0
+        self._worker_token: int | None = None
         self._crop_scan: bool = False
         # - 방금 시작한 실행이 건너뛴 영상의 사유별 개수. 완료 상태 줄에 함께 알리는 데 씀
         self._skipped_counts: dict[SkipKind, int] = {}
@@ -138,6 +141,8 @@ class FrameAnalysisController:
         self._current_filename: str = ""
         # - 실시간 표 갱신용 대기 결과와 짧은 묶음 타이머. 타이머가 살아 있으면 다시 걸지 않아 주기를 지킴
         self._pending_results: dict[str, FrameAnalysisResult] = {}
+        self._pending_results_token: int | None = None
+        self._stage_run_token: int | None = None
         self._flush_timer = QTimer()
         self._flush_timer.setSingleShot(True)
         self._flush_timer.setInterval(FRAME_ANALYSIS_FLUSH_MS)
@@ -181,6 +186,7 @@ class FrameAnalysisController:
         if self.is_running and (report is None or report.root_dir != self._start_root):
             self.cancel()
         if report is None:
+            self._invalidate_analysis_run()
             self._cache.cancel()
             if self._pending_start is not None:
                 self._clear_preparing_state()
@@ -192,12 +198,16 @@ class FrameAnalysisController:
                 if self._cache.pending
                 else self._result_state.report_root
             )
-            if active_root and active_root != report.root_dir:
+            switched = bool(active_root and active_root != report.root_dir)
+            if switched:
+                self._invalidate_analysis_run()
                 # - 폴더가 바뀌면 이전 폴더의 캐시 결과와 지정을 먼저 지워 새 행에 섞이지 않게 함
                 self._cache.cancel()
                 if self._pending_start is not None:
                     self._clear_preparing_state()
                 self._clear_cached_state()
+            elif self._start_root and report.root_dir != self._start_root:
+                self._invalidate_analysis_run()
             self._cache.start(
                 report.evaluations,
                 report.root_dir,
@@ -207,6 +217,32 @@ class FrameAnalysisController:
             )
         self._apply_results(show_columns=False)
         self.refresh_actions()
+
+    def _is_current_run(self, run_token: int | None = None) -> bool:
+        """콜백이 지금 작업 폴더와 현재 실행 세대에 속하는지 여부
+
+        - 토큰 없는 내부 직접 호출은 기준 폴더가 정해져 있을 때만 대조해 기존 경로를 유지
+        """
+        report = self._host.report_provider()
+        if report is None:
+            return False
+        if self._start_root and report.root_dir != self._start_root:
+            return False
+        return run_token is None or not self._run_token or run_token == self._run_token
+
+    def _invalidate_analysis_run(self) -> None:
+        """이전 실행의 콜백을 무효화하고 남은 진행 결과와 묶음 타이머를 버림"""
+        self._run_token += 1
+        self._discard_pending_results()
+        self._stage_buffer.drop()
+        self._stage_run_token = None
+
+    def _discard_pending_results(self) -> None:
+        """대기 중인 영상 결과와 묶음 타이머를 비움"""
+        if not sip.isdeleted(self._flush_timer):
+            self._flush_timer.stop()
+        self._pending_results = {}
+        self._pending_results_token = None
 
     def _folder_scale_algorithms(self) -> dict[str, str]:
         """현재 작업 폴더의 영상별 축소 보간 방식 사본. 세션이 없으면 빈 사본
@@ -495,10 +531,9 @@ class FrameAnalysisController:
             worker.wait()
         # - 캐시 적재 스레드도 저장소를 쓰므로 연결을 닫기 전에 끝까지 기다림
         self._cache.shutdown()
-        if not sip.isdeleted(self._flush_timer):
-            self._flush_timer.stop()
+        self._discard_pending_results()
         self._stage_buffer.drop()
-        self._pending_results = {}
+        self._stage_run_token = None
         self._store.close()
 
     def _start(
@@ -598,16 +633,36 @@ class FrameAnalysisController:
             crop_only=crop_only,
             crop_only_names=crop_only_names,
         )
-        worker.progress.connect(self._on_progress)
-        worker.stage_progress.connect(self._on_stage)
-        worker.completed.connect(self._on_completed)
+        self._run_token += 1
+        run_token = self._run_token
+        worker.progress.connect(
+            lambda completed, total, filename, result, token=run_token: self._on_progress(
+                completed, total, filename, result, run_token=token
+            )
+        )
+        worker.stage_progress.connect(
+            lambda completed, total, filename, stage, stage_done, stage_total, token=run_token: self._on_stage(
+                completed,
+                total,
+                filename,
+                stage,
+                stage_done,
+                stage_total,
+                run_token=token,
+            )
+        )
+        worker.completed.connect(
+            lambda event, token=run_token: self._on_completed(event, run_token=token)
+        )
         self._worker = worker
+        self._worker_token = run_token
         self._estimator = ProgressEstimator()
         self._current_completed = 0
         self._current_total = len(requests)
         self._current_filename = requests[0].filename
         self._fractions.reset()
-        self._pending_results = {}
+        self._discard_pending_results()
+        self._stage_run_token = None
         self._host.footer.set_frame_analysis_progress(
             0,
             len(requests),
@@ -648,29 +703,50 @@ class FrameAnalysisController:
         return classifier.effective_scale_algorithm(filename)
 
     def _on_progress(
-        self, completed: int, total: int, filename: str, result: FrameAnalysisResult | None = None
+        self,
+        completed: int,
+        total: int,
+        filename: str,
+        result: FrameAnalysisResult | None = None,
+        *,
+        run_token: int | None = None,
     ) -> None:
+        if not self._is_current_run(run_token):
+            return
         self._current_completed = completed
         self._current_total = total
         self._current_filename = filename
         # - 묶여 있던 단계 표시는 지금 값보다 오래되었으므로 버려 새 진행 값을 덮지 않게 함
         self._stage_buffer.drop()
+        self._stage_run_token = None
         # - 영상 완료가 기준을 넘기면 세부 단계 누적을 새 영상 기준으로 되돌림
         effective = self._fractions.advance(completed, total, "", 0, 0)
         if result is not None:
             self._pending_results[filename] = result
+            self._pending_results_token = (
+                run_token if run_token is not None else (self._run_token or None)
+            )
             # - 묶음 타이머가 도는 중이면 다시 걸지 않아 갱신 주기가 늘어나지 않게 함
             if not self._flush_timer.isActive():
                 self._flush_timer.start()
-        self._show_progress(completed, total, filename, "", effective)
+        self._show_progress(completed, total, filename, "", effective, run_token=run_token)
 
     def _show_progress(
-        self, completed: int, total: int, filename: str, detail: str, effective: float
+        self,
+        completed: int,
+        total: int,
+        filename: str,
+        detail: str,
+        effective: float,
+        *,
+        run_token: int | None = None,
     ) -> None:
         """하단 진행 표시를 갱신, 감지 전용 실행은 세부 단계 문구를 붙이지 않음
 
         - effective는 세부 단계를 반영한 소수 진행. 진행 막대 위치와 남은 시간이 영상 안에서도 갱신됨
         """
+        if not self._is_current_run(run_token):
+            return
         self._host.footer.set_frame_analysis_progress(
             completed,
             total,
@@ -682,13 +758,21 @@ class FrameAnalysisController:
             effective_completed=effective,
         )
 
-    def _flush_frame_results(self, *, log: bool = True) -> None:
+    def _flush_frame_results(
+        self, *, log: bool = True, run_token: int | None = None
+    ) -> None:
         """대기 중인 화질 분석 결과를 표에 반영하고, 요청 시 도착분의 영상별 결과 줄을 기록"""
         pending = self._pending_results
         if not pending:
             return
-        self._flush_timer.stop()
+        token = run_token if run_token is not None else self._pending_results_token
+        if not self._is_current_run(token):
+            self._discard_pending_results()
+            return
+        if not sip.isdeleted(self._flush_timer):
+            self._flush_timer.stop()
         self._pending_results = {}
+        self._pending_results_token = None
         self._result_state.show_partial(pending)
         if log:
             self._log_result_lines(pending)
@@ -699,13 +783,14 @@ class FrameAnalysisController:
         for filename, result in results.items():
             logger.info("%s 결과: %s, %s", label, filename, result_summary_text(result))
 
-    def _flush_on_stop(self, *, log: bool = True) -> None:
+    def _flush_on_stop(self, *, log: bool = True, run_token: int | None = None) -> None:
         """실행 종료 직전에 묶음 타이머를 멈추고 남은 결과를 모두 반영
 
         - 오류로 끝난 실행은 표에만 반영하고 영상별 결과 줄은 남기지 않음
         """
-        self._flush_timer.stop()
-        self._flush_frame_results(log=log)
+        if not sip.isdeleted(self._flush_timer):
+            self._flush_timer.stop()
+        self._flush_frame_results(log=log, run_token=run_token)
 
     def _on_stage(
         self,
@@ -715,19 +800,26 @@ class FrameAnalysisController:
         stage: str,
         stage_done: int,
         stage_total: int,
+        *,
+        run_token: int | None = None,
     ) -> None:
+        if not self._is_current_run(run_token):
+            return
         # - 세부 단계 이벤트는 영상 완료 수를 담지 않으므로 마지막 진행 값을 유지
         if total <= 0:
             completed = self._current_completed
             total = self._current_total
             filename = filename or self._current_filename
+        self._stage_run_token = run_token
         self._stage_buffer.submit(StageProgress(completed, total, filename or "", stage, stage_done, stage_total))
 
     def _apply_stage_progress(self, progress: StageProgress) -> None:
         """묶여 있던 단계 진행 값을 하단 표시에 반영
 
-        - 세부 단계 진행을 소수 완료로 환산해 진행 막대 위치와 남은 시간을 영상 안에서도 갱신
+        - 세부 단계 진행을 소수 완료로 환산해 진행 막대 위치와 남은 시간이 영상 안에서도 갱신됨
         """
+        if not self._is_current_run(self._stage_run_token):
+            return
         text = frame_analysis_stage_text(progress.stage, progress.stage_done, progress.stage_total)
         effective = self._fractions.advance(
             progress.completed,
@@ -737,7 +829,14 @@ class FrameAnalysisController:
             progress.stage_total,
             crop_only=self._crop_scan,
         )
-        self._show_progress(progress.completed, progress.total, progress.filename, text, effective)
+        self._show_progress(
+            progress.completed,
+            progress.total,
+            progress.filename,
+            text,
+            effective,
+            run_token=self._stage_run_token,
+        )
 
     def _remaining_text(self, completed: float, total: int) -> str:
         """완료 수 기준 예상 남은 시간 문구. 추정 전이거나 감지 전용 실행의 대상이 적으면 빈 문자열"""
@@ -746,27 +845,36 @@ class FrameAnalysisController:
         remaining = self._estimator.estimate(completed, total).remaining_sec
         return format_remaining(remaining) if remaining is not None else ""
 
-    def _on_completed(self, event: object) -> None:
+    def _on_completed(self, event: object, *, run_token: int | None = None) -> None:
         worker = self._worker
+        newer_run_active = (
+            worker is not None
+            and run_token is not None
+            and self._worker_token is not None
+            and self._worker_token != run_token
+        )
+        if newer_run_active:
+            # - 새 실행이 이미 도는 중이면 이전 실행의 늦은 완료가 새 실행 상태를 건드리지 않게 함
+            return
         if worker is not None:
             worker.wait()
             self._worker = None
+            self._worker_token = None
         finished = event if isinstance(event, FrameAnalysisFinished) else FrameAnalysisFinished({})
         crop_only = finished.crop_only
         # - 끝난 실행의 건너뜀 수는 완료 상태 줄에만 쓰고 곧바로 비워, 취소, 오류, 폴더 전환 뒤 다음 배치로 새지 않게 함
         skip_counts = self._skipped_counts
         self._skipped_counts = {}
         self._stage_buffer.drop()
+        self._stage_run_token = None
         self._host.footer.clear_frame_analysis_progress()
-        report = self._host.report_provider()
-        if report is None or report.root_dir != self._start_root:
+        if not self._is_current_run(run_token):
             self._crop_scan = False
-            self._pending_results = {}
-            self._flush_timer.stop()
+            self._discard_pending_results()
             self.refresh_actions()
             return
         # - 마지막 결과 줄이 실행 종류(여백 감지/화질 분석)를 따르도록 flush 뒤에 해제
-        self._flush_on_stop(log=finished.error == "")
+        self._flush_on_stop(log=finished.error == "", run_token=run_token)
         self._crop_scan = False
         if finished.error:
             self._host.notify(

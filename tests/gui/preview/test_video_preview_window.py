@@ -23,6 +23,7 @@ from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.core.settings.ui_state import UiState
 from src.gui.compare.frame_compare_meta import CompareSession
 from src.gui.media_stage import next_stage_background
+from src.gui.playback_failure import PlaybackFailure, playback_failure_message
 from src.gui.preview.preview_bindings import (
     PlaybackEnvironment,
     PreviewPolicy,
@@ -313,6 +314,52 @@ class PlaybackSyncTests(GuiTestCase):
         play.assert_not_called()
         self.assertTrue(pause.called)
         self.assertEqual(self.window._playback._pending_position_ms, 7500)
+
+
+class PlaybackFailureNoticeTests(GuiTestCase):
+    """재생기 오류와 무프레임 시간 초과를 미리 보기 창 안내로 보여 주는지"""
+
+    def setUp(self) -> None:
+        self.window = _make_window()
+        self.addCleanup(self.window.deleteLater)
+        self.addCleanup(self.window.hide)
+        self.window.show()
+        _APP.processEvents()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "clip.webm")
+        with open(self.path, "wb") as handle:
+            handle.write(b"not a real video")
+
+    def test_player_error_shows_the_error_message(self) -> None:
+        self.window.load_path(self.path, auto_play=False)
+        self.window._playback._on_error(QMediaPlayer.Error.FormatError, "boom")
+        self.assertFalse(self.window._error_label.isHidden())
+        self.assertEqual(
+            self.window._error_label.text(), playback_failure_message(PlaybackFailure.ERROR)
+        )
+
+    def test_no_frame_timeout_shows_the_no_frames_message(self) -> None:
+        self.window.load_path(self.path, auto_play=False)
+        self.window._playback.play()
+        # - 미디어를 읽은 뒤부터 무프레임 감시가 시작되므로 읽기 완료 신호를 먼저 보냄
+        self.window._playback._on_media_status_changed(QMediaPlayer.MediaStatus.LoadedMedia)
+        self.window._playback._on_no_frame_timeout()
+        self.assertFalse(self.window._error_label.isHidden())
+        self.assertEqual(
+            self.window._error_label.text(),
+            playback_failure_message(PlaybackFailure.NO_FRAMES),
+        )
+
+    def test_loading_another_video_hides_the_previous_failure(self) -> None:
+        self.window.load_path(self.path, auto_play=False)
+        self.window._playback.play()
+        # - 미디어를 읽은 뒤부터 무프레임 감시가 시작되므로 읽기 완료 신호를 먼저 보냄
+        self.window._playback._on_media_status_changed(QMediaPlayer.MediaStatus.LoadedMedia)
+        self.window._playback._on_no_frame_timeout()
+        self.assertFalse(self.window._error_label.isHidden())
+        self.window.load_path(self.path, auto_play=False)
+        self.assertTrue(self.window._error_label.isHidden())
 
 
 class FrameStepTests(GuiTestCase):

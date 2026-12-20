@@ -161,6 +161,7 @@ class FrameCompareView(QWidget):
         self._session: CompareSession | None = None
         self._target_key: str | None = None
         self._position_sec: float = 0.0
+        self._playback_start_sec: float = 0.0
         self._reset_view_pending: bool = True
         self._evaluation: VideoEvaluation | None = None
         # - 미리 보기 설정의 배경 색과 영상 테두리를 캔버스에 그대로 넘김
@@ -184,6 +185,7 @@ class FrameCompareView(QWidget):
         self._engine.position_changed.connect(self._on_playback_position)
         self._engine.playing_changed.connect(self._on_playing_changed)
         self._engine.end_reached.connect(self._on_playback_end)
+        self._engine.playback_failed.connect(self._on_playback_failed)
         # - 두 파일 비교의 4K 변환은 캔버스 그리기 안에서 일어나므로, 그 소요 시간을 엔진에 넘겨
         #   화면 갱신 간격을 실제 비용에 맞춤
         self._canvas.frame_painted.connect(self._engine.note_paint_cost)
@@ -347,6 +349,7 @@ class FrameCompareView(QWidget):
         self._sync_output_state()
         self._reload_playback()
         if was_playing:
+            self._playback_start_sec = self._position_sec
             self._engine.play()
             return
         self._request_precise_frame()
@@ -516,6 +519,7 @@ class FrameCompareView(QWidget):
             return
         self._extraction.cancel()
         self._hide_overlay()
+        self._playback_start_sec = self._position_sec
         self._engine.seek(round(self._position_sec * _MS_PER_SECOND))
         self._engine.play()
 
@@ -596,6 +600,12 @@ class FrameCompareView(QWidget):
         """끝까지 재생하면 일시중지 상태로 마지막 위치에 머묾"""
         self._position_sec = self._duration
         self._sync_position_widgets()
+
+    def _on_playback_failed(self, message: str) -> None:
+        """재생을 시작하지 못하면 시작 전 시점으로 되돌리고 오류 안내를 표시"""
+        self._position_sec = clamp_time_sec(self._playback_start_sec, self._duration)
+        self._sync_position_widgets()
+        self._status.show_playback_error(message)
 
     def _on_frames_extracted(self, outcome: object) -> None:
         """정밀 추출 프레임을 캔버스에 반영, 읽지 못한 이미지는 오류로 표시

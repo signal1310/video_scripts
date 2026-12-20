@@ -36,6 +36,7 @@ from src.gui.compare.frame_compare_meta import CompareSession
 from src.gui.compare.frame_compare_player import FramePair, FramePayload
 from src.gui.compare.frame_compare_view import FrameCompareView
 from src.gui.compare.frame_compare_worker import ExtractOutcome
+from src.gui.playback_failure import PlaybackFailure, playback_failure_message
 from src.gui.styles.palettes import LIGHT_PALETTE
 from src.service.frame_analysis.frame_compare_decoder import DecodedFrame
 from src.service.frame_analysis.frame_compare_service import (
@@ -101,6 +102,7 @@ class _FakeEngine(QObject):
     position_changed = pyqtSignal(int)
     playing_changed = pyqtSignal(bool)
     end_reached = pyqtSignal()
+    playback_failed = pyqtSignal(str)
 
     def __init__(self) -> None:
         super().__init__()
@@ -1093,6 +1095,30 @@ class PlaybackTests(_ViewCase):
         self.engine.end_reached.emit()
         self.assertAlmostEqual(self.view.position_sec, 100.0)
         self.assertEqual(self.view._top.meta.time.text(), "시점 01:40.000")
+
+    def test_playback_failure_shows_overlay_and_restores_start_position(self) -> None:
+        """재생 실패는 시작 시점을 유지한 채 전용 제목과 안내 문구를 오버레이로 표시"""
+        self.load()
+        _press(self.view, Qt.Key.Key_K)
+        self.engine.position_changed.emit(40_000)
+        self.engine.playing_changed.emit(False)
+        message = playback_failure_message(PlaybackFailure.NO_FRAMES)
+        self.engine.playback_failed.emit(message)
+        self.assertFalse(self.view._stage.overlay.isHidden())
+        self.assertEqual(self.view._stage.title.text(), layout.PLAYBACK_ERROR_TITLE)
+        self.assertEqual(self.view._stage.body.text(), message)
+        self.assertAlmostEqual(self.view.position_sec, 10.0)
+        self.assertEqual(self.view._top.meta.time.text(), "시점 00:10.000")
+
+    def test_target_change_while_playing_restores_failure_to_current_position(self) -> None:
+        """재생 중 대상을 바꾼 뒤 실패하면 바꾼 때 위치로 되돌림"""
+        self.load()
+        _press(self.view, Qt.Key.Key_K)
+        self.engine.position_changed.emit(20_000)
+        self.view.set_target("1080p")
+        self.engine.playback_failed.emit(playback_failure_message(PlaybackFailure.NO_FRAMES))
+        self.assertAlmostEqual(self.view.position_sec, 20.0)
+        self.assertEqual(self.view._top.meta.time.text(), "시점 00:20.000")
 
     def test_stop_playback_stops_the_engine_and_releases_the_extraction(self) -> None:
         self.load()

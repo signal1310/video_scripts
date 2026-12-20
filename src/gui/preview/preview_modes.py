@@ -66,8 +66,8 @@ def build_playback_ports(
         is_playing=lambda: player.playbackState() == QMediaPlayer.PlaybackState.PlayingState,
         frame_rate=frame_rate,
         seek=playback.set_position,
-        pause=lambda: player.pause(),
-        play=lambda: player.play(),
+        pause=playback.pause,
+        play=playback.play,
         set_rate=set_rate,
         notify=notify,
     )

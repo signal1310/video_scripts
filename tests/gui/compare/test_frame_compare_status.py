@@ -69,6 +69,15 @@ class StatusIndicatorTests(GuiTestCase):
         self.assertEqual(self.stage.body.text(), "파일이 없습니다.")
         self.assertTrue(self.stage.pill.isHidden())
 
+    def test_playback_error_uses_its_own_title(self) -> None:
+        """재생 실패는 프레임 추출 오류와 다른 제목으로 표시하는지 검증"""
+        self.indicator.show_playback_error("화면을 표시하지 못했습니다.")
+        self.assertFalse(self.stage.overlay.isHidden())
+        self.assertEqual(self.stage.title.text(), layout.PLAYBACK_ERROR_TITLE)
+        self.assertNotEqual(self.stage.title.text(), layout.ERROR_TITLE)
+        self.assertEqual(self.stage.body.text(), "화면을 표시하지 못했습니다.")
+        self.assertTrue(self.stage.pill.isHidden())
+
     def test_plan_error_uses_its_own_title(self) -> None:
         """대상이 없는 계획 사유는 프레임 오류와 다른 제목으로 표시하는지 검증"""
         self.indicator.show_plan_error("비교할 대상이 없습니다. ...")

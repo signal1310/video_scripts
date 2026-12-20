@@ -13,6 +13,7 @@ from src.gui.compare.frame_compare_layout import (
     ERROR_TITLE,
     LOADING_TEXT,
     PLAN_ERROR_TITLE,
+    PLAYBACK_ERROR_TITLE,
     CompareStage,
 )
 
@@ -57,6 +58,10 @@ class CompareStatusIndicator(QObject):
     def show_error(self, body: str) -> None:
         """오류 사유를 캔버스 전체 오버레이에 표시"""
         self._show_message(ERROR_TITLE, body)
+
+    def show_playback_error(self, body: str) -> None:
+        """재생기가 화면을 표시하지 못한 사유를 프레임 추출 오류와 다른 제목으로 표시"""
+        self._show_message(PLAYBACK_ERROR_TITLE, body)
 
     def show_plan_error(self, body: str, title: str = PLAN_ERROR_TITLE) -> None:
         """비교 계획이 대상을 못 만든 사유를 프레임 오류와 다른 제목으로 표시

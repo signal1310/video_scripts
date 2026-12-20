@@ -36,6 +36,13 @@ from src.gui.compare.frame_compare_playback_rules import (
     select_best_pair,
     source_frame_us,
 )
+from src.gui.playback_failure import (
+    LOAD_STALL_TIMEOUT_MS,
+    NO_FRAME_TIMEOUT_MS,
+    PlaybackFailure,
+    PlaybackWatch,
+    playback_failure_message,
+)
 from src.gui.shared_file_handle import open_shared_read_file
 
 SYNC_CHECK_INTERVAL_MS: int = 200
@@ -171,6 +178,7 @@ class ComparePlaybackEngine(QObject):
     position_changed = pyqtSignal(int)
     playing_changed = pyqtSignal(bool)
     end_reached = pyqtSignal()
+    playback_failed = pyqtSignal(str)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -192,6 +200,14 @@ class ComparePlaybackEngine(QObject):
         self._ready: bool = False
         self._dual: bool = False
         self._pending_position_ms: int | None = None
+        self._watch = PlaybackWatch()
+        self._primary_delivery_seen: bool = False
+        self._secondary_delivery_seen: bool = False
+        self._frame_timeout_armed: bool = False
+        self._load_stall_armed: bool = False
+        self._playback_primary_seen: bool = False
+        self._playback_secondary_seen: bool = False
+        self._media_error: bool = False
         self._source_files: list[QFile] = []
         # - 두 파일 비교는 한쪽이 앞서 도착해도 짝을 기다릴 수 있게 양쪽 최근 몇 장을 함께 남김
         self._primary_frames: deque[QVideoFrame] = deque(maxlen=PAIR_BUFFER_FRAMES)
@@ -224,9 +240,20 @@ class ComparePlaybackEngine(QObject):
         self._primary.playbackStateChanged.connect(self._on_playback_state)
         self._primary.mediaStatusChanged.connect(self._on_primary_status)
         self._secondary.mediaStatusChanged.connect(self._on_secondary_status)
+        self._primary.errorOccurred.connect(self._on_primary_error)
+        self._secondary.errorOccurred.connect(self._on_secondary_error)
+        self._secondary.playbackStateChanged.connect(self._on_secondary_playback_state)
         self._sync_timer = QTimer(self)
         self._sync_timer.setInterval(SYNC_CHECK_INTERVAL_MS)
         self._sync_timer.timeout.connect(self._sync_secondary)
+        self._no_frame_timer = QTimer(self)
+        self._no_frame_timer.setSingleShot(True)
+        self._no_frame_timer.setInterval(NO_FRAME_TIMEOUT_MS)
+        self._no_frame_timer.timeout.connect(self._on_no_frame_timeout)
+        self._load_stall_timer = QTimer(self)
+        self._load_stall_timer.setSingleShot(True)
+        self._load_stall_timer.setInterval(LOAD_STALL_TIMEOUT_MS)
+        self._load_stall_timer.timeout.connect(self._on_load_stall_timeout)
 
     def load(
         self,
@@ -264,12 +291,28 @@ class ComparePlaybackEngine(QObject):
             return
         if restart_from_start(self._primary.position(), self._primary.duration(), self._frame_rate()):
             self.seek(0)
+        self._watch.begin()
+        self._playback_primary_seen = False
+        self._playback_secondary_seen = False
+        self._frame_timeout_armed = False
+        self._no_frame_timer.stop()
+        self._stop_load_stall_timeout()
+        if self._media_error:
+            self._report_failure(PlaybackFailure.ERROR, error=True)
+            return
+        self._arm_no_frame_timer_if_ready()
+        if not self._frame_timeout_armed:
+            self._arm_load_stall_timeout()
         self._primary.play()
         if self._dual:
             self._secondary.play()
 
     def pause(self) -> None:
         """두 재생기를 멈추고 위치 보정 타이머를 멈춤"""
+        self._watch.disarm()
+        self._frame_timeout_armed = False
+        self._no_frame_timer.stop()
+        self._stop_load_stall_timeout()
         self._primary.pause()
         if self._dual:
             self._secondary.pause()
@@ -327,6 +370,15 @@ class ComparePlaybackEngine(QObject):
         """재생을 멈추고 소스를 비운 뒤 공유 파일 핸들을 닫음"""
         # - 해제 과정에서 재생기가 위치를 0으로 알려도 창 시점을 덮어쓰지 않게 재생 상태를 먼저 내림
         self._playing = False
+        self._watch.reset()
+        self._frame_timeout_armed = False
+        self._no_frame_timer.stop()
+        self._stop_load_stall_timeout()
+        self._primary_delivery_seen = False
+        self._secondary_delivery_seen = False
+        self._playback_primary_seen = False
+        self._playback_secondary_seen = False
+        self._media_error = False
         self._sync_timer.stop()
         self._reset_sync_rates()
         self._release_player(self._primary)
@@ -410,26 +462,130 @@ class ComparePlaybackEngine(QObject):
         playing = state == QMediaPlayer.PlaybackState.PlayingState
         self._playing = playing
         if playing:
+            if self._ready:
+                self._primary_delivery_seen = True
+                self._arm_no_frame_timer_if_ready()
             self._sync_timer.start()
         else:
             self._sync_timer.stop()
         self.playing_changed.emit(playing)
+
+    def _on_secondary_playback_state(self, state: QMediaPlayer.PlaybackState) -> None:
+        """종 재생기가 재생 상태에 들어가면 미디어를 읽은 것으로 보고 무프레임 감시를 세움"""
+        if not self._dual or state != QMediaPlayer.PlaybackState.PlayingState:
+            return
+        if self._ready:
+            self._secondary_delivery_seen = True
+            self._arm_no_frame_timer_if_ready()
 
     def _on_primary_position(self, position_ms: int) -> None:
         """주 재생기 위치를 화면에 알림"""
         if self._ready:
             self.position_changed.emit(position_ms)
 
+    def _arm_no_frame_timer_if_ready(self) -> None:
+        """쓰는 재생기가 모두 미디어를 읽었거나 재생 상태에 들어가면 프레임 도착 제한 시간을 세기 시작
+
+        - 미디어를 읽기 전의 느린 로딩은 프레임 없음 실패로 보지 않음
+        - 두 파일 비교는 양쪽 재생기가 모두 준비되어야 시간을 세기 시작
+        """
+        if not self._watch.armed or self._frame_timeout_armed:
+            return
+        if not self._primary_delivery_seen:
+            return
+        if self._dual and not self._secondary_delivery_seen:
+            return
+        self._stop_load_stall_timeout()
+        self._frame_timeout_armed = True
+        self._no_frame_timer.start()
+
+    def _arm_load_stall_timeout(self) -> None:
+        """재생을 시작한 뒤 읽기나 재생 상태 신호가 오는지 지켜보기 시작"""
+        self._load_stall_armed = True
+        self._load_stall_timer.start()
+
+    def _stop_load_stall_timeout(self) -> None:
+        """로딩 지연 감시를 멈춤"""
+        self._load_stall_armed = False
+        self._load_stall_timer.stop()
+
+    def _on_load_stall_timeout(self) -> None:
+        """재생 시작 뒤 정해진 시간 동안 읽기나 재생 상태 신호가 없으면 실패로 표시"""
+        if not self._load_stall_armed:
+            return
+        self._stop_load_stall_timeout()
+        self._report_failure(PlaybackFailure.NO_FRAMES)
+
+    def _on_no_frame_timeout(self) -> None:
+        """재생 시작 뒤 정해진 시간 동안 유효 프레임이 없으면 실패로 표시"""
+        if not self._frame_timeout_armed:
+            return
+        self._report_failure(PlaybackFailure.NO_FRAMES)
+
+    def _report_failure(self, failure: PlaybackFailure, *, error: bool = False) -> bool:
+        """실패를 처음 보고할 때만 재생을 멈추고 안내를 알림"""
+        if not self._watch.take_failure(error=error):
+            return False
+        self._stop_load_stall_timeout()
+        self.pause()
+        if self._playing:
+            self._playing = False
+            self.playing_changed.emit(False)
+        self.playback_failed.emit(playback_failure_message(failure))
+        return True
+
+    def _on_primary_error(self, error: QMediaPlayer.Error, _text: str) -> None:
+        """주 재생기 오류를 기록하고 재생 중이면 실패로 알림"""
+        if error == QMediaPlayer.Error.NoError or not self._ready:
+            return
+        self._media_error = True
+        if self._watch.armed or self._playing:
+            self._report_failure(PlaybackFailure.ERROR, error=True)
+
+    def _on_secondary_error(self, error: QMediaPlayer.Error, _text: str) -> None:
+        """종 재생기 오류를 기록하고 두 파일 재생 중이면 실패로 알림"""
+        if error == QMediaPlayer.Error.NoError or not self._ready:
+            return
+        if not self._dual:
+            return
+        self._media_error = True
+        if self._watch.armed or self._playing:
+            self._report_failure(PlaybackFailure.ERROR, error=True)
+
+    def _note_playback_frame(self) -> None:
+        """이번 재생에 필요한 유효 프레임이 다 오면 무프레임 감시를 끝냄
+
+        - 두 파일 비교는 원본과 결과 양쪽에서 프레임이 와야 화면이 바뀜
+        """
+        if not self._watch.armed:
+            return
+        complete = self._playback_primary_seen and (
+            not self._dual or self._playback_secondary_seen
+        )
+        if not complete:
+            return
+        self._watch.note_frame()
+        self._frame_timeout_armed = False
+        self._no_frame_timer.stop()
+
     def _on_primary_status(self, status: QMediaPlayer.MediaStatus) -> None:
         """미디어를 읽으면 대기하던 시점으로 옮기고, 끝에 닿으면 일시중지로 마지막 위치를 유지"""
-        if (
-            status in (QMediaPlayer.MediaStatus.LoadedMedia, QMediaPlayer.MediaStatus.BufferedMedia)
-            and self._pending_position_ms is not None
-        ):
-            pending = self._pending_position_ms
-            self._pending_position_ms = None
-            self.seek(pending)
+        if status == QMediaPlayer.MediaStatus.InvalidMedia:
+            self._media_error = True
+            if self._watch.armed or self._playing:
+                self._report_failure(PlaybackFailure.ERROR, error=True)
+            return
+        if status in (QMediaPlayer.MediaStatus.LoadedMedia, QMediaPlayer.MediaStatus.BufferedMedia):
+            self._primary_delivery_seen = True
+            self._arm_no_frame_timer_if_ready()
+            if self._pending_position_ms is not None:
+                pending = self._pending_position_ms
+                self._pending_position_ms = None
+                self.seek(pending)
         if status != QMediaPlayer.MediaStatus.EndOfMedia:
+            return
+        # - 프레임을 하나도 받지 못한 채 끝나면 검은 화면이나 멈춘 화면 대신 재생 불가로 알림
+        if self._report_failure(PlaybackFailure.NO_FRAMES):
             return
         self._primary.pause()
         self._primary.setPosition(self._clamp_position(self._primary.duration()))
@@ -437,7 +593,20 @@ class ComparePlaybackEngine(QObject):
 
     def _on_secondary_status(self, status: QMediaPlayer.MediaStatus) -> None:
         """종 재생기가 끝에 닿으면 마지막 프레임을 유지"""
-        if status == QMediaPlayer.MediaStatus.EndOfMedia:
+        if status == QMediaPlayer.MediaStatus.InvalidMedia:
+            self._media_error = True
+            if self._dual and (self._watch.armed or self._playing):
+                self._report_failure(PlaybackFailure.ERROR, error=True)
+            return
+        if self._dual and status in (
+            QMediaPlayer.MediaStatus.LoadedMedia,
+            QMediaPlayer.MediaStatus.BufferedMedia,
+        ):
+            self._secondary_delivery_seen = True
+            self._arm_no_frame_timer_if_ready()
+        if status == QMediaPlayer.MediaStatus.EndOfMedia and self._dual:
+            if self._report_failure(PlaybackFailure.NO_FRAMES):
+                return
             self._secondary.pause()
 
     def _apply_rates(self, primary_rate: float, secondary_rate: float, *, force: bool = False) -> None:
@@ -593,6 +762,8 @@ class ComparePlaybackEngine(QObject):
         """받은 주 프레임을 최근 몇 장 보관하고, 축소 비교면 바로 비교 쌍을 만듦"""
         if not frame.isValid():
             return
+        self._playback_primary_seen = True
+        self._note_playback_frame()
         # - 신호 인자는 소유하지 않은 참조라 슬롯이 끝나면 사라지므로 보관용 복사본을 씀
         self._primary_frames.append(QVideoFrame(frame))
         if self._dual:
@@ -622,6 +793,8 @@ class ComparePlaybackEngine(QObject):
         """종 재생기 프레임을 최근 몇 장 보관하고 주 프레임과 시각이 맞는 짝을 내보냄"""
         if not self._playing or not self._dual or not frame.isValid():
             return
+        self._playback_secondary_seen = True
+        self._note_playback_frame()
         self._secondary_frames.append(QVideoFrame(frame))
         self._render_pair()
 

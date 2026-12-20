@@ -61,7 +61,6 @@ _POSITION_MIN_SEC: float = 0.5
 _POSITION_END_GAP_SEC: float = 1.0
 # - `WM_NCHITTEST` 응답으로 돌려줄 클라이언트 영역 코드. 네이티브 창 없이도 같은 값을 씀
 _HTCLIENT: int = crop_resize_guard.HTCLIENT
-_PLAYBACK_ERROR_TEXT: str = "이 영상은 재생할 수 없습니다. 영상 코덱이 설치되어 있는지 확인해 주세요."
 
 
 class PositionMemory(Protocol):
@@ -146,7 +145,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
     def _build_widgets(self) -> None:
         """영상 위젯, 무대, 두 페이지, 재생 바, 여백 편집 겹침을 만든다"""
         self._video = QVideoWidget()
-        self._error_label = QLabel(_PLAYBACK_ERROR_TEXT)
+        self._error_label = QLabel("")
         self._error_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._error_label.setWordWrap(True)
         self._error_label.hide()
@@ -191,7 +190,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         self._playback.position_changed.connect(self._controls.set_position)
         self._playback.duration_changed.connect(self._controls.set_duration)
         self._playback.playing_changed.connect(self._controls.set_playing)
-        self._playback.error_changed.connect(lambda failed: self._error_label.setVisible(failed))
+        self._playback.playback_failed.connect(self._show_playback_failure)
         self._playback.player.mediaStatusChanged.connect(self._on_media_status_changed)
         self._info = PreviewInfoPresenter(
             self, self._video, self._player,
@@ -525,7 +524,12 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         if geometry is not None and not self.isFullScreen():
             self.setGeometry(geometry)
         if not auto_play:
-            self._player.pause()
+            self._playback.pause()
+
+    def _show_playback_failure(self, message: str) -> None:
+        """재생기가 화면을 표시하지 못한 사유를 영상 아래 안내로 표시"""
+        self._error_label.setText(message)
+        self._error_label.show()
 
     def show_notice(self, text: str, *, duration_ms: int = TOAST_DURATION_MS) -> None:
         """영상 위에 실행 결과 문구를 잠깐 표시, 비교 모드에서도 같은 토스트를 씀"""

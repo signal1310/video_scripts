@@ -54,12 +54,16 @@ from src.gui.table.numeric_buckets import NumericBucketKind
 from src.gui.table.table_cell_tooltips import (
     action_cell_tip,
     after_size_cell_tip,
+    audio_bitrate_cell_tip,
+    audio_share_cell_tip,
     bitrate_cell_tip,
     codec_cell_tip,
     duration_cell_tip,
     encode_state_cell_tip,
+    encode_tag_cell_tip,
     est_encode_time_cell_tip,
     fps_cell_tip,
+    hdr_cell_tip,
     height_cell_tip,
     keyframe_cell_tip,
     optimal_bitrate_cell_tip,
@@ -72,22 +76,32 @@ from src.gui.table.table_cell_tooltips import (
     saved_size_cell_tip,
     size_cell_tip,
     target_ratio_cell_tip,
+    ten_bit_cell_tip,
     width_cell_tip,
     zone_cell_tip,
 )
 from src.gui.table.table_column_formats import (
+    AUDIO_SHARE_DECIMALS,
     BADGE_BY_ZONE,
+    BOOL_FILTER_LABELS,
     OUTPUT_RES_FILTER_LABELS,
     action_badge,
     action_foreground,
+    audio_bitrate_kbps,
+    audio_share_percent,
+    encode_keywords_text,
+    encode_tag_sort_key,
     fg_output_res,
     fg_rotate,
+    format_audio_bitrate_display,
+    format_audio_share_display,
     format_duration,
     format_keyframe_display,
     format_output_res_display,
     format_quality_value_display,
     format_rotate_text,
     format_saved_per_min_display,
+    format_yes_no,
     keyframe_filter_value,
     keyframe_icon_name,
     output_res_filter_value,
@@ -586,6 +600,91 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
         filter_value=lambda ev: ev.planned_cq,
         display_value=format_quality_value_display,
         align=ALIGN_CENTER,
+    ),
+    TableColumnDef(
+        col_id=28,
+        header=COLUMN_LABELS[ColumnId.AUDIO_BITRATE].short,
+        full_header=COLUMN_LABELS[ColumnId.AUDIO_BITRATE].full,
+        spec=_num_spec(
+            28,
+            "kbps",
+            0,
+            100.0,
+            NumericBucketKind.BITRATE,
+            nullable_label="오디오 비트레이트 없음",
+        ),
+        tooltip_factory=_static_tip(
+            "오디오 BR(오디오 비트레이트)은 영상에 포함된 오디오 스트림의 합계 비트레이트입니다. "
+            "단위는 kbps입니다."
+        ),
+        cell_tooltip=audio_bitrate_cell_tip,
+        filter_value=audio_bitrate_kbps,
+        display_value=format_audio_bitrate_display,
+        sort_value=audio_bitrate_kbps,
+        font_kind=FONT_MONO,
+    ),
+    TableColumnDef(
+        col_id=29,
+        header=COLUMN_LABELS[ColumnId.AUDIO_SHARE].short,
+        full_header=COLUMN_LABELS[ColumnId.AUDIO_SHARE].full,
+        spec=_num_spec(
+            29,
+            "%",
+            AUDIO_SHARE_DECIMALS,
+            1.0,
+            NumericBucketKind.NONE,
+            nullable_label="오디오 비율 없음",
+        ),
+        tooltip_factory=_static_tip(
+            "오디오 %(오디오 비율)는 비디오와 오디오 비트레이트를 합한 전체 비트레이트에서 "
+            "오디오가 차지하는 비율입니다. 단위는 %입니다. "
+            "최적 비트레이트와 비교하는 비트레이트 비율과는 다릅니다. "
+            "오디오 비트레이트를 알 수 없으면 비어 있습니다."
+        ),
+        cell_tooltip=audio_share_cell_tip,
+        filter_value=audio_share_percent,
+        display_value=format_audio_share_display,
+        sort_value=audio_share_percent,
+        font_kind=FONT_MONO,
+    ),
+    TableColumnDef(
+        col_id=30,
+        header=COLUMN_LABELS[ColumnId.TEN_BIT].full,
+        spec=ColumnSpec(30, ColumnDataType.ENUM, preset_values=BOOL_FILTER_LABELS),
+        tooltip_factory=_static_tip(
+            "10비트는 영상이 10비트 이상의 색 깊이를 쓰는지 나타냅니다. 해당하면 예, 8비트이면 아니오로 표시합니다."
+        ),
+        cell_tooltip=ten_bit_cell_tip,
+        filter_value=lambda ev: format_yes_no(ev.video.is_10bit),
+        sort_value=lambda ev: 1 if ev.video.is_10bit else 0,
+        align=ALIGN_CENTER,
+    ),
+    TableColumnDef(
+        col_id=31,
+        header=COLUMN_LABELS[ColumnId.HDR].full,
+        spec=ColumnSpec(31, ColumnDataType.ENUM, preset_values=BOOL_FILTER_LABELS),
+        tooltip_factory=_static_tip(
+            "HDR은 PQ나 HLG 전달 함수 또는 Dolby Vision 정보가 있는 고명암비 영상인지 나타냅니다. "
+            "해당하면 예, 아니면 아니오로 표시합니다."
+        ),
+        cell_tooltip=hdr_cell_tip,
+        filter_value=lambda ev: format_yes_no(ev.video.is_hdr),
+        sort_value=lambda ev: 1 if ev.video.is_hdr else 0,
+        align=ALIGN_CENTER,
+    ),
+    TableColumnDef(
+        col_id=32,
+        header=COLUMN_LABELS[ColumnId.ENCODE_TAG].short,
+        full_header=COLUMN_LABELS[ColumnId.ENCODE_TAG].full,
+        spec=ColumnSpec(32, ColumnDataType.TEXT),
+        tooltip_factory=_static_tip(
+            "인코딩 태그는 이 프로그램이 인코딩한 결과임을 알리는 표시입니다. "
+            "파일에 기록된 태그 키워드를 보여 주며, 태그가 없으면 비어 있습니다."
+        ),
+        cell_tooltip=encode_tag_cell_tip,
+        filter_value=encode_keywords_text,
+        sort_value=encode_tag_sort_key,
+        align=ALIGN_LEFT,
     ),
 )
 

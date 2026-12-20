@@ -74,6 +74,11 @@ MIN_COL_WIDTHS: dict[int, int] = {
     VideoTableModel.COL_OUT_BITRATE: 50,
     VideoTableModel.COL_FFMPEG_ARGS: 90,
     VideoTableModel.COL_ENCODE_STATE: 64,
+    VideoTableModel.COL_AUDIO_BITRATE: 54,
+    VideoTableModel.COL_AUDIO_SHARE: 54,
+    VideoTableModel.COL_TEN_BIT: 44,
+    VideoTableModel.COL_HDR: 40,
+    VideoTableModel.COL_ENCODE_TAG: 78,
 }
 # - 값 목록이 고정된 열은 표본 행 대신 목록 전체의 폭으로 잼. 표본 밖 행에만 있는 긴 값이 잘리는 것을 막음
 FIXED_VALUE_COLUMNS: dict[int, tuple[str, ...]] = {
@@ -109,6 +114,11 @@ DEFAULT_COL_ORDER: tuple[int, ...] = (
     VideoTableModel.COL_TARGET_RATIO,
     VideoTableModel.COL_AFTER_SIZE,
     VideoTableModel.COL_FFMPEG_ARGS,
+    VideoTableModel.COL_AUDIO_BITRATE,
+    VideoTableModel.COL_AUDIO_SHARE,
+    VideoTableModel.COL_TEN_BIT,
+    VideoTableModel.COL_HDR,
+    VideoTableModel.COL_ENCODE_TAG,
 )
 ALL_COLUMNS: frozenset[int] = frozenset(range(len(VideoTableModel.HEADERS)))
 DEFAULT_HIDDEN_COLS: frozenset[int] = frozenset(
@@ -122,6 +132,11 @@ DEFAULT_HIDDEN_COLS: frozenset[int] = frozenset(
         VideoTableModel.COL_DOWNSCALE_CANDIDATE,
         VideoTableModel.COL_QUALITY_METRIC,
         VideoTableModel.COL_FFMPEG_ARGS,
+        VideoTableModel.COL_AUDIO_BITRATE,
+        VideoTableModel.COL_AUDIO_SHARE,
+        VideoTableModel.COL_TEN_BIT,
+        VideoTableModel.COL_HDR,
+        VideoTableModel.COL_ENCODE_TAG,
     }
 )
 

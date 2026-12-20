@@ -133,6 +133,10 @@
 | 작업 폴더 추가, 다중 작업 폴더 | `root_dirs` (`add_root_dir`) |
 | 프로그램 버전 | `app_version` (`APP_VERSION`) |
 | 인코딩 태그 | `encode_tag` (`encode_tag_mode`, `encode_tag_name`, `normalize_tag_name`, `has_tag_name_keyword`) |
+| 오디오 비트레이트 | `aud_kbps` (`AUDIO_BITRATE`) |
+| 오디오 비율 | `audio_share` (`AUDIO_SHARE`) |
+| 10비트 | `is_10bit` (`TEN_BIT`) |
+| HDR | `is_hdr` (`HDR`) |
 | 조기 중단 | `early_stop` (`EarlyStopJudge`, `EarlyStopWatch`, `EARLY_STOP_REASON`, `EARLY_STOP_MIN_PROGRESS`, `EARLY_STOP_MARGIN`, `EARLY_STOP_RECHECK_SEC`, `early_stop_progress`, `early_stop_estimate_bytes`) |
 | 인코딩 이력 지문 | `encode_fingerprint` (`EncodeFingerprint`, `compute_encode_fingerprint`) |
 | 인코딩 결과 사유 | `encode_reasons` (`gate_failure`, `processing_error`, `encode_failed`, `encode_retry_failed`, `replace_pending`, `tag_write_failed`) |

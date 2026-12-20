@@ -36,6 +36,10 @@ from src.gui.styles.palettes import ThemePalette
 
 HALF_TURN_DEG: int = 180
 SAVED_PER_MIN_DECIMALS: int = 1
+BOOL_LABEL_YES: str = "예"
+BOOL_LABEL_NO: str = "아니오"
+BOOL_FILTER_LABELS: tuple[str, str] = (BOOL_LABEL_YES, BOOL_LABEL_NO)
+AUDIO_SHARE_DECIMALS: int = 1
 OUTPUT_RES_CONTINUOUS_LABEL: str = "연속 배율"
 OUTPUT_RES_FILTER_LABELS: tuple[str, ...] = (
     LABEL_FULL_FRAME_CELL,
@@ -198,6 +202,49 @@ def format_quality_value_display(ev: VideoEvaluation, _cfg: ClassifierConfig) ->
     """품질값 표시 문자열. 계획 값이 없으면 `-`"""
     cq = ev.planned_cq
     return LABEL_EMPTY_CELL if cq is None else format_cq_value(cq)
+
+
+def format_yes_no(value: bool) -> str:
+    """불리언 값을 예, 아니오 표시 문자열로 변환"""
+    return BOOL_LABEL_YES if value else BOOL_LABEL_NO
+
+
+def audio_bitrate_kbps(ev: VideoEvaluation) -> float | None:
+    """오디오 비트레이트(kbps), 값이 없으면 None"""
+    aud = ev.video.aud_kbps
+    return float(aud) if aud > 0 else None
+
+
+def audio_share_percent(ev: VideoEvaluation) -> float | None:
+    """비디오와 오디오 비트레이트 합에서 오디오가 차지하는 비율(%), 값을 계산할 수 없으면 None"""
+    aud = ev.video.aud_kbps
+    vid = ev.video.vid_kbps
+    if aud <= 0 or vid <= 0:
+        return None
+    return aud * 100.0 / (aud + vid)
+
+
+def format_audio_bitrate_display(ev: VideoEvaluation, _cfg: ClassifierConfig) -> str:
+    """오디오 비트레이트 표시 문자열, 값이 없으면 빈칸"""
+    kbps = audio_bitrate_kbps(ev)
+    return "" if kbps is None else f"{kbps:.0f}"
+
+
+def format_audio_share_display(ev: VideoEvaluation, _cfg: ClassifierConfig) -> str:
+    """오디오 비율 표시 문자열, 값이 없으면 빈칸"""
+    share = audio_share_percent(ev)
+    return "" if share is None else format_float_precision(share, AUDIO_SHARE_DECIMALS)
+
+
+def encode_keywords_text(ev: VideoEvaluation) -> str:
+    """인코딩 태그 키워드 표시 문자열, 없으면 빈칸"""
+    return ev.video.encode_keywords.strip()
+
+
+def encode_tag_sort_key(ev: VideoEvaluation) -> str | None:
+    """인코딩 태그 정렬 값. 셀에 보이는 키워드 문자열(대소문자 무시), 키워드가 없으면 빈칸(None)"""
+    text = encode_keywords_text(ev)
+    return text.casefold() if text else None
 
 
 def fg_output_res(ev: VideoEvaluation, p: ThemePalette) -> str | None:

@@ -112,6 +112,11 @@ class VideoTableModel(QAbstractTableModel):
     COL_OUT_BITRATE = 24
     COL_ENCODE_STATE = 25
     COL_FFMPEG_ARGS = 26
+    COL_AUDIO_BITRATE = 28
+    COL_AUDIO_SHARE = 29
+    COL_TEN_BIT = 30
+    COL_HDR = 31
+    COL_ENCODE_TAG = 32
     # - 표시 값이 모델 상태(화질 분석 결과, 인코딩 배치, 예정 명령)에서 오는 열
     MODEL_STATE_COLUMNS: ClassVar[tuple[int, ...]] = (
         *FRAME_ANALYSIS_COLUMNS,

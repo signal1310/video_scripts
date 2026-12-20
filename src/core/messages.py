@@ -50,6 +50,11 @@ class ColumnId(Enum):
     REASON = "reason"
     ENCODE_STATE = "encode_state"
     FFMPEG_ARGS = "ffmpeg_args"
+    AUDIO_BITRATE = "audio_bitrate"
+    AUDIO_SHARE = "audio_share"
+    TEN_BIT = "ten_bit"
+    HDR = "hdr"
+    ENCODE_TAG = "encode_tag"
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +96,11 @@ COLUMN_LABELS: dict[ColumnId, ColumnLabelSpec] = {
     ColumnId.REASON: ColumnLabelSpec("판정 사유", "판정 사유"),
     ColumnId.ENCODE_STATE: ColumnLabelSpec("인코딩 상태", "인코딩 상태"),
     ColumnId.FFMPEG_ARGS: ColumnLabelSpec("FFmpeg 인자", "인자"),
+    ColumnId.AUDIO_BITRATE: ColumnLabelSpec("오디오 비트레이트", "오디오 BR"),
+    ColumnId.AUDIO_SHARE: ColumnLabelSpec("오디오 비율", "오디오 %"),
+    ColumnId.TEN_BIT: ColumnLabelSpec("10비트", "10비트"),
+    ColumnId.HDR: ColumnLabelSpec("HDR", "HDR"),
+    ColumnId.ENCODE_TAG: ColumnLabelSpec("인코딩 태그", "태그"),
 }
 
 # 로그 레벨 태그(표준 4단계만 사용, 작업 상태는 레벨과 문장으로 표현)

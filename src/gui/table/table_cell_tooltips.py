@@ -7,6 +7,12 @@ from src.core.models import VideoEvaluation
 from src.core.quality_target import format_cq_value
 from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY, ENCODE_EXCLUDE_KEY
 from src.core.smart_action import SmartAction
+from src.gui.table.table_column_formats import (
+    AUDIO_SHARE_DECIMALS,
+    audio_bitrate_kbps,
+    audio_share_percent,
+    encode_keywords_text,
+)
 from src.service.encode.encode_preview import PlannedCommand, plan_approximation_note
 
 ENCODE_DESIGNATION_REASON_TIP: str = "인코딩하도록 직접 지정한 영상입니다."
@@ -158,6 +164,52 @@ def quality_value_cell_tip(ev: VideoEvaluation) -> str:
             "품질값 정밀 결정이나 자동 조정을 켜면 실제 인코딩 값은 이 값에서 달라질 수 있습니다."
         )
     return f"{tip}{_blur_note(ev)}"
+
+
+def audio_bitrate_cell_tip(ev: VideoEvaluation) -> str:
+    """오디오 비트레이트 셀 툴팁, 값이 없으면 안내"""
+    kbps = audio_bitrate_kbps(ev)
+    if kbps is None:
+        return "오디오 비트레이트 정보가 없습니다."
+    return f"오디오 비트레이트는 {int(kbps):,} kbps입니다."
+
+
+def audio_share_cell_tip(ev: VideoEvaluation) -> str:
+    """오디오 비율 셀 툴팁, 전체 비트레이트 중 오디오 몫이며 비트레이트 비율과 다름을 안내"""
+    share = audio_share_percent(ev)
+    if share is None:
+        return "오디오 비율을 계산할 수 없습니다. 비디오 또는 오디오 비트레이트 정보가 없습니다."
+    total = ev.video.aud_kbps + ev.video.vid_kbps
+    return (
+        f"오디오 비율 {share:.{AUDIO_SHARE_DECIMALS}f}%입니다. "
+        f"비디오 {ev.video.vid_kbps:,} kbps와 오디오 {ev.video.aud_kbps:,} kbps를 합한 "
+        f"전체 {total:,} kbps 중 오디오가 차지하는 비율입니다. "
+        "최적 비트레이트와 비교하는 비트레이트 비율과는 다릅니다."
+    )
+
+
+def ten_bit_cell_tip(ev: VideoEvaluation) -> str:
+    """10비트 셀 툴팁, 영상의 색 깊이를 안내"""
+    if ev.video.is_10bit:
+        return "10비트 이상 색을 쓰는 영상입니다."
+    return "8비트 색을 쓰는 영상입니다."
+
+
+def hdr_cell_tip(ev: VideoEvaluation) -> str:
+    """HDR 셀 툴팁, HDR 여부와 근거를 안내"""
+    if ev.video.is_hdr:
+        return "HDR 영상입니다. PQ나 HLG 전달 함수 또는 Dolby Vision 정보가 있습니다."
+    return "HDR 영상이 아닙니다."
+
+
+def encode_tag_cell_tip(ev: VideoEvaluation) -> str:
+    """인코딩 태그 셀 툴팁, 키워드나 태그 유무를 안내"""
+    keywords = encode_keywords_text(ev)
+    if keywords:
+        return f"인코딩 태그 키워드: {keywords}"
+    if ev.video.has_encode_tag:
+        return "인코딩 태그가 있지만 표시할 키워드가 없습니다."
+    return "인코딩 태그가 없습니다."
 
 
 def reason_cell_tip(ev: VideoEvaluation) -> str:

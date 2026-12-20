@@ -10,6 +10,7 @@ from src.core.messages import ColumnId
 from src.gui.constants import PRESET_SPECS
 from src.gui.table.column_layout_state import (
     COL_INDEX_TO_ID,
+    COLUMN_STATE_VERSION,
     NO_STORED_WIDTH,
     ColumnLayout,
     apply_column_layouts,
@@ -222,6 +223,63 @@ class ColumnLayoutApplyTests(GuiTestCase):
             header.visualIndex(VideoTableModel.COL_ZONE),
             DEFAULT_COL_ORDER.index(VideoTableModel.COL_ZONE),
         )
+
+    def test_old_saved_layout_without_new_prop_columns_keeps_existing_columns_in_place(self) -> None:
+        """새 열이 없는 버전 2 저장 배치를 복원해도 기존 열 위치가 밀리지 않고 새 열만 뒤에 붙는지 검증"""
+        new_ids = {
+            ColumnId.AUDIO_BITRATE,
+            ColumnId.AUDIO_SHARE,
+            ColumnId.TEN_BIT,
+            ColumnId.HDR,
+            ColumnId.ENCODE_TAG,
+        }
+        old_cols = [
+            col
+            for col in DEFAULT_COL_ORDER
+            if COL_INDEX_TO_ID[col] not in new_ids
+        ]
+        # - 첫 열만 맨 앞으로 옮기고 나머지 기존 열은 기본 순서를 유지한 이전 저장 배치
+        saved_order = [
+            VideoTableModel.COL_SIZE,
+            *(
+                col
+                for col in old_cols
+                if col != VideoTableModel.COL_SIZE
+            ),
+        ]
+        saved_hidden = {
+            col: col in (VideoTableModel.COL_CODEC, VideoTableModel.COL_ROTATE)
+            for col in old_cols
+        }
+        columns = {
+            COL_INDEX_TO_ID[col].value: {
+                "order": order,
+                "width": 80 + order,
+                "hidden": saved_hidden[col],
+            }
+            for order, col in enumerate(saved_order)
+        }
+        payload = {"version": COLUMN_STATE_VERSION, "columns": columns}
+        decoded = decode_column_layouts(json.dumps(payload))
+        self.assertIsNotNone(decoded)
+        assert decoded is not None
+        self.assertEqual(set(decoded), {COL_INDEX_TO_ID[col] for col in old_cols})
+
+        view = VideoTableView()
+        apply_column_layouts(view, decoded)
+        header = view.filter_header
+        for order, col in enumerate(saved_order):
+            with self.subTest(col=col):
+                self.assertEqual(header.visualIndex(col), order)
+                self.assertEqual(view.isColumnHidden(col), saved_hidden[col])
+        self.assertEqual(
+            [header.logicalIndex(index) for index in range(len(saved_order), len(DEFAULT_COL_ORDER))],
+            list(DEFAULT_COL_ORDER[-5:]),
+        )
+        for col in DEFAULT_COL_ORDER[-5:]:
+            with self.subTest(new_col=col):
+                self.assertTrue(view.isColumnHidden(col))
+                self.assertGreater(view.column_width_for_state(col), 0)
 
 
 if __name__ == "__main__":

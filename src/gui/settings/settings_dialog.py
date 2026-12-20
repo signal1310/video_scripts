@@ -127,6 +127,7 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
         self.setMinimumSize(_DIALOG_MIN_WIDTH, _DIALOG_MIN_HEIGHT)
 
         self._is_loading: bool = True
+        self._busy: bool = False
         self._owner: QWidget | None = parent
         self._pinned: bool = False
         base_state = app_state.copy() if app_state is not None else load_app_state()
@@ -222,6 +223,7 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
         self._is_loading = False
         self._disable_button_auto_default()
         self.init_theme_listener()
+        self.set_busy(busy)
 
     def set_owner(self, owner: QWidget | None) -> None:
         """앱 범위 항상 위 고정에 쓸 소유자 창을 기록"""
@@ -362,8 +364,10 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
             self._app_state.ui.layout.settings_tab = target
 
     def set_busy(self, busy: bool) -> None:
-        """백그라운드 스캔, 분석 중 판별 기준 조작 잠금 동기화"""
+        """백그라운드 스캔, 분석 중 판별 기준 조작과 전체 초기화 잠금 동기화"""
+        self._busy = busy
         self.criteria_panel.set_busy(busy)
+        self.btn_reset_defaults.setEnabled(not busy)
 
     def _on_pin_toggled(self, checked: bool) -> None:
         """앱 범위 항상 위 고정을 소유자 전환으로 적용하고 아이콘과 접근성 이름을 갱신"""
@@ -601,6 +605,8 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
         )
 
     def _on_reset_defaults_clicked(self) -> None:
+        if self._busy:
+            return
         answer = QMessageBox.question(
             self,
             "전체 초기화",
@@ -610,6 +616,9 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
+            return
+        # - 확인 창을 띄운 사이 작업이 시작되면 메인 창이 세션을 교체하지 못하므로 상태 변경 전에 중단
+        if self._busy:
             return
 
         # - 테마가 아래에서 먼저 바뀌므로 호출자가 초기화 전 상태를 캡처할 수 있게 변경 전에 알림

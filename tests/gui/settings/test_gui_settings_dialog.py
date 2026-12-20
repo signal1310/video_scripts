@@ -1167,6 +1167,8 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
                 self.assertEqual(len(reset_events), 0)
                 self.assertEqual(_shown(dlg, "analysis.bitrate_model.base_target_kbps"), 4200)
 
+                dlg.search_edit.setText("VMAF")
+                self.assertEqual(dlg.search_edit.text(), "VMAF")
                 with patch.object(
                     QMessageBox,
                     "question",
@@ -1180,6 +1182,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
                     DEFAULT_BITRATE_MODEL.base_target_kbps,
                 )
                 self.assertEqual(tm.mode, ThemeManager.MODE_SYSTEM)
+                self.assertEqual(dlg.search_edit.text(), "")
 
                 reloaded = load_app_state()
                 self.assertEqual(get_root_dir(), tmpdir)
@@ -1196,6 +1199,165 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
                 self.assertEqual(reloaded.ui.analyze_mode, "fast")
                 self.assertEqual(reloaded.ui.filters.search, "")
                 self.assertEqual(reloaded.ui.theme_mode, "system")
+
+    def test_reset_defaults_blocks_while_busy_without_question_save_or_signals(self) -> None:
+        """백그라운드 작업 중에는 전체 초기화 버튼이 잠기고 직접 호출도 확인, 저장, 신호 방출 없이 끝나는지 검증"""
+        tm = ThemeManager()
+        prev_mode = tm.mode
+        self.addCleanup(tm.set_mode, prev_mode)
+        tm.set_mode(ThemeManager.MODE_DARK)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dummy_root = os.path.join(tmpdir, DATA_DIR_NAME, ROOTDIR_FILENAME)
+            dummy_state = os.path.join(tmpdir, DATA_DIR_NAME, CONFIG_FILENAME)
+            with (
+                patch("src.core.paths.get_rootdir_path", return_value=dummy_root),
+                patch("src.core.settings.app_state.get_state_path", return_value=dummy_state),
+            ):
+                initial_state = AppState(
+                    paths=PathsConfig(recent_dirs=[tmpdir]),
+                    analysis=AnalysisConfig(
+                        thresholds=ThresholdsConfig(over_bitrate_ratio=1.65),
+                        bitrate_model=BitrateModelConfig(base_target_kbps=4200),
+                    ),
+                    ui=UiState(
+                        theme_mode=ThemeManager.MODE_DARK,
+                        analyze_mode="full",
+                        exception_tokens=["@h264"],
+                        filters=UiFilterState(search="clip"),
+                    ),
+                )
+                save_app_state(initial_state, root_dir=tmpdir)
+                dlg = SettingsDialog(app_state=initial_state, current_root_dir=tmpdir)
+                self.addCleanup(dlg.close)
+                reset_confirmed: list[bool] = []
+                reset_events: list[AppState] = []
+                dlg.settings_reset_confirmed.connect(lambda: reset_confirmed.append(True))
+                dlg.settings_reset.connect(reset_events.append)
+
+                self.assertTrue(dlg.btn_reset_defaults.isEnabled())
+                dlg.set_busy(True)
+                self.assertFalse(dlg.btn_reset_defaults.isEnabled())
+                with (
+                    patch.object(QMessageBox, "question") as question,
+                    patch("src.gui.settings.settings_dialog.save_app_state") as save_mock,
+                    patch("src.gui.settings.settings_dialog.reset_app_state") as reset_mock,
+                ):
+                    dlg.btn_reset_defaults.click()
+                    dlg._on_reset_defaults_clicked()
+
+                question.assert_not_called()
+                save_mock.assert_not_called()
+                reset_mock.assert_not_called()
+                self.assertEqual(reset_confirmed, [])
+                self.assertEqual(reset_events, [])
+                self.assertEqual(_shown(dlg, "analysis.bitrate_model.base_target_kbps"), 4200)
+                self.assertAlmostEqual(dlg._cfg.thresholds.over_bitrate_ratio, 1.65)
+                self.assertEqual(dlg._app_state.ui.analyze_mode, "full")
+                self.assertEqual(dlg._app_state.ui.exception_tokens, ["@h264"])
+                self.assertEqual(tm.mode, ThemeManager.MODE_DARK)
+
+    def test_busy_started_during_reset_confirmation_aborts_before_mutating_or_saving(self) -> None:
+        """확인 창을 띄운 사이 작업이 시작되면 승인해도 초기화와 저장을 하지 않는지 검증"""
+        tm = ThemeManager()
+        prev_mode = tm.mode
+        self.addCleanup(tm.set_mode, prev_mode)
+        tm.set_mode(ThemeManager.MODE_DARK)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dummy_root = os.path.join(tmpdir, DATA_DIR_NAME, ROOTDIR_FILENAME)
+            dummy_state = os.path.join(tmpdir, DATA_DIR_NAME, CONFIG_FILENAME)
+            with (
+                patch("src.core.paths.get_rootdir_path", return_value=dummy_root),
+                patch("src.core.settings.app_state.get_state_path", return_value=dummy_state),
+            ):
+                initial_state = AppState(
+                    paths=PathsConfig(recent_dirs=[tmpdir]),
+                    analysis=AnalysisConfig(
+                        thresholds=ThresholdsConfig(over_bitrate_ratio=1.65),
+                        bitrate_model=BitrateModelConfig(base_target_kbps=4200),
+                    ),
+                    ui=UiState(
+                        theme_mode=ThemeManager.MODE_DARK,
+                        analyze_mode="full",
+                        exception_tokens=["@h264"],
+                        filters=UiFilterState(search="clip"),
+                    ),
+                )
+                save_app_state(initial_state, root_dir=tmpdir)
+                dlg = SettingsDialog(app_state=initial_state, current_root_dir=tmpdir)
+                self.addCleanup(dlg.close)
+                reset_confirmed: list[bool] = []
+                reset_events: list[AppState] = []
+                dlg.settings_reset_confirmed.connect(lambda: reset_confirmed.append(True))
+                dlg.settings_reset.connect(reset_events.append)
+                dlg.search_edit.setText("VMAF")
+                self.assertEqual(dlg.search_edit.text(), "VMAF")
+
+                def _accept_after_busy(
+                    *_args: object, **_kwargs: object
+                ) -> QMessageBox.StandardButton:
+                    dlg.set_busy(True)
+                    return QMessageBox.StandardButton.Yes
+
+                with (
+                    patch.object(
+                        QMessageBox, "question", side_effect=_accept_after_busy
+                    ) as question,
+                    patch(
+                        "src.gui.settings.settings_dialog.save_app_state",
+                        wraps=save_app_state,
+                    ) as persist,
+                    patch("src.gui.settings.settings_dialog.reset_app_state") as reset_mock,
+                ):
+                    dlg._on_reset_defaults_clicked()
+
+                question.assert_called_once()
+                persist.assert_not_called()
+                reset_mock.assert_not_called()
+                self.assertEqual(reset_confirmed, [])
+                self.assertEqual(reset_events, [])
+                self.assertFalse(dlg.btn_reset_defaults.isEnabled())
+                self.assertEqual(_shown(dlg, "analysis.bitrate_model.base_target_kbps"), 4200)
+                self.assertEqual(dlg._app_state.ui.analyze_mode, "full")
+                self.assertEqual(dlg._app_state.ui.exception_tokens, ["@h264"])
+                self.assertEqual(dlg.search_edit.text(), "VMAF")
+                self.assertEqual(tm.mode, ThemeManager.MODE_DARK)
+
+    def test_reset_defaults_availability_follows_busy_open_and_reload(self) -> None:
+        """작업 중 열기와 상태 동기화, 작업 종료가 전체 초기화 버튼 잠금에 반영되는지 검증"""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            isolate_app_state(self, tmpdir)
+            dlg = SettingsDialog(
+                current_config=ClassifierConfig(),
+                current_root_dir=tmpdir,
+                busy=True,
+            )
+            self.addCleanup(dlg.close)
+            self.assertFalse(dlg.btn_reset_defaults.isEnabled())
+
+            dlg.reload_state(
+                dlg._cfg,
+                tmpdir,
+                AppState(),
+                active_tab=SettingsDialog.TAB_GENERAL,
+                busy=True,
+            )
+            self.assertFalse(dlg.btn_reset_defaults.isEnabled())
+
+            dlg.reload_state(
+                dlg._cfg,
+                tmpdir,
+                AppState(),
+                active_tab=SettingsDialog.TAB_GENERAL,
+                busy=False,
+            )
+            self.assertTrue(dlg.btn_reset_defaults.isEnabled())
+
+            dlg.set_busy(True)
+            self.assertFalse(dlg.btn_reset_defaults.isEnabled())
+            dlg.set_busy(False)
+            self.assertTrue(dlg.btn_reset_defaults.isEnabled())
 
     def test_theme_switch_updates_icons(self) -> None:
         """테마 전환 시 콤보박스, 탐색 버튼, 설정 행 복원 버튼 아이콘이 고대비로 바뀌는지 검증"""
@@ -1385,9 +1547,12 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
             )
             self.assertEqual(dialog.edit_root_dir.text(), dir_b)
             self.assertFalse(dialog.criteria_panel.spin_over_ratio.isEnabled())
+            self.assertFalse(dialog.btn_reset_defaults.isEnabled())
             self.assertEqual(applied, [])
             self.assertEqual(persist.call_count, 0)
 
+            dialog.set_busy(False)
+            self.assertTrue(dialog.btn_reset_defaults.isEnabled())
             dialog.edit_root_dir.setText(dir_a)
             self.assertEqual(len(applied), 1)
             self.assertEqual(applied[0][1], dir_a)

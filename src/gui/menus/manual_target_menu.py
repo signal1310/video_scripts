@@ -20,6 +20,7 @@ from src.core.resolution_tiers import (
     is_meaningful_downscale,
 )
 from src.core.smart_action import SmartAction
+from src.gui.menus.menu_base import add_menu_intro
 from src.gui.styles.icons import get_icon
 from src.gui.styles.palettes import ThemePalette
 
@@ -329,6 +330,7 @@ def fill_manual_target_menu(
     include_encode_designation: bool = True,
     hide_bitrate_fit: bool = False,
     note_encode_replacement: bool = False,
+    intro_tip: str = "",
 ) -> None:
     """하위 메뉴 항목을 다시 구성하고, 화질 분석 후보 적용과 전체 해제 항목은 지정 시에만 추가
 
@@ -337,9 +339,12 @@ def fill_manual_target_menu(
       (전후 비교 창의 출력 드롭다운은 해상도만 다루므로 인코딩 지정과 제외를 보이지 않음)
     - hide_bitrate_fit이 참이면 고정 규격만 보이는 메뉴이므로 `비트레이트 맞춤` 항목을 빼고, 그 값으로 지정된 행은 자동으로 봄
     - note_encode_replacement가 참이면 인코딩 지정/제외가 하위 메뉴 밖에 있을 때 `자동` 툴팁으로 대체 관계를 알림
+    - intro_tip이 비어 있지 않으면 맨 위에 클릭되지 않는 설명 줄과 구분선을 둠
     - 구분선은 항목 위치가 아니라 값으로 정해, 인코딩 지정/제외를 빼도 규격 묶음 앞에 한 번만 들어감
     """
     menu.clear()
+    if intro_tip:
+        add_menu_intro(menu, intro_tip)
     keys: Mapping[str, str] = shortcuts or {}
     hidden_values = () if include_encode_designation else ENCODE_DESIGNATION_KEYS
     if hidden_values:

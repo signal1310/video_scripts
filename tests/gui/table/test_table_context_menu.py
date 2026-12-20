@@ -28,8 +28,13 @@ from src.gui.menus.manual_target_menu import (
     MANUAL_TARGET_CLEAR_ALL_TIP,
     MANUAL_TARGET_MENU_TIP,
     MANUAL_TARGET_MENU_TITLE,
+    fill_manual_target_menu,
 )
-from src.gui.menus.scale_algorithm_menu import SCALE_ALGORITHM_MENU_TITLE
+from src.gui.menus.scale_algorithm_menu import (
+    SCALE_ALGORITHM_MENU_TIP,
+    SCALE_ALGORITHM_MENU_TITLE,
+    fill_scale_algorithm_menu,
+)
 from src.gui.table.column_filter_popover import ColumnFilterPopover
 from src.gui.table.column_filters import ColumnFilterRule
 from src.gui.table.column_history import COLUMN_PRESET_HISTORY_LABEL
@@ -682,6 +687,72 @@ class TestRowContextMenu(GuiTestCase):
             assert submenu is not None
             self.assertTrue(submenu.toolTipsVisible())
 
+    def test_every_row_menu_action_has_a_tooltip_and_status_tip(self) -> None:
+        """단수, 복수 선택과 예외 규칙 제거 유무의 모든 행 메뉴 항목이 툴팁과 상태 팁을 가짐을 검증"""
+        cases = (
+            ([self.clicked], []),
+            ([self.clicked, self.other], []),
+            ([self.clicked], ["c"]),
+            ([self.clicked, self.other], ["c", "d"]),
+        )
+        for targets, to_remove in cases:
+            actions = self._row_menu(targets, to_remove=to_remove)
+            self.assertTrue(actions)
+            for text, action in actions.items():
+                self.assertTrue(action.toolTip().strip(), text)
+                self.assertEqual(action.statusTip(), action.toolTip(), text)
+        single = self._row_menu([self.clicked], to_remove=[])
+        self.assertIn("선택한 영상을", single["선택 영상 재생"].toolTip())
+        multiple = self._row_menu([self.clicked, self.other], to_remove=[])
+        self.assertIn("선택한 2개 영상", multiple["선택한 2개 영상 재생"].toolTip())
+        self.assertIn("명령줄", multiple[_FFMPEG_COPY_MULTI].toolTip())
+
+    def test_submenus_start_with_disabled_explanation_and_keep_entries(self) -> None:
+        """두 하위 메뉴가 첫 줄에 비활성 설명과 구분선을 두고 뒤쪽 항목 구성은 그대로임을 검증"""
+        self.addCleanup(set_scale_override_provider, None)
+        set_scale_override_provider(lambda _name: None)
+        targets = [self.clicked]
+        actions = self._row_menu(targets, to_remove=[])
+        self.assertEqual(actions[MANUAL_TARGET_MENU_TITLE].toolTip(), MANUAL_TARGET_MENU_TIP)
+        self.assertEqual(actions[SCALE_ALGORITHM_MENU_TITLE].toolTip(), SCALE_ALGORITHM_MENU_TIP)
+        expected_manual = QMenu()
+        self.addCleanup(expected_manual.deleteLater)
+        fill_manual_target_menu(
+            expected_manual,
+            targets,
+            lambda _value: None,
+            on_apply_candidates=lambda: None,
+            include_encode_designation=False,
+            note_encode_replacement=True,
+        )
+        manual_submenu = actions[MANUAL_TARGET_MENU_TITLE].menu()
+        assert manual_submenu is not None
+        self._assert_intro_row(manual_submenu, MANUAL_TARGET_MENU_TIP, expected_manual)
+        expected_scale = QMenu()
+        self.addCleanup(expected_scale.deleteLater)
+        fill_scale_algorithm_menu(
+            expected_scale, targets, lambda _value: None, override_of=lambda _name: None
+        )
+        scale_submenu = actions[SCALE_ALGORITHM_MENU_TITLE].menu()
+        assert scale_submenu is not None
+        self._assert_intro_row(scale_submenu, SCALE_ALGORITHM_MENU_TIP, expected_scale)
+
+    def _assert_intro_row(self, submenu: QMenu, expected_text: str, expected_menu: QMenu) -> None:
+        """하위 메뉴 첫 줄이 비활성 설명이고 둘째 줄이 구분선이며 뒤 항목이 직접 채운 메뉴와 같은지 확인"""
+        actions = submenu.actions()
+        self.assertEqual(actions[0].text(), expected_text)
+        self.assertFalse(actions[0].isSeparator())
+        self.assertFalse(actions[0].isEnabled())
+        self.assertTrue(actions[1].isSeparator())
+        following = [
+            "---" if action.isSeparator() else action.text() for action in actions[2:]
+        ]
+        expected = [
+            "---" if action.isSeparator() else action.text()
+            for action in expected_menu.actions()
+        ]
+        self.assertEqual(following, expected)
+
     def test_designation_entries_are_disabled_with_the_busy_reason(self) -> None:
         """작업 중에는 행 우클릭 메뉴의 세 지정 항목도 비활성과 사유를 보이는지 검증"""
         busy = True
@@ -1021,12 +1092,23 @@ class TestAddMenuAction(GuiTestCase):
         menu = QMenu()
         self.addCleanup(menu.close)
         calls: list[str] = []
-        with_icon = add_menu_action(menu, "재생", lambda: calls.append("play"), icon_name="play", palette=get_active_palette())
+        with_icon = add_menu_action(
+            menu,
+            "재생",
+            lambda: calls.append("play"),
+            icon_name="play",
+            palette=get_active_palette(),
+            tooltip="재생 문장입니다.",
+        )
         no_palette = add_menu_action(menu, "복사", lambda: calls.append("copy"), icon_name="copy")
         disabled = add_menu_action(menu, "불가", lambda: calls.append("never"), enabled=False)
 
         self.assertFalse(with_icon.icon().isNull())
+        self.assertEqual(with_icon.toolTip(), "재생 문장입니다.")
+        self.assertEqual(with_icon.statusTip(), "재생 문장입니다.")
         self.assertTrue(no_palette.icon().isNull())
+        self.assertEqual(no_palette.toolTip(), "복사")
+        self.assertEqual(no_palette.statusTip(), "")
         self.assertFalse(disabled.isEnabled())
         with_icon.trigger()
         no_palette.trigger()

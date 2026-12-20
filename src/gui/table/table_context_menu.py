@@ -25,6 +25,7 @@ from src.gui.menus.manual_target_menu import (
 )
 from src.gui.menus.menu_base import enable_menu_tooltips
 from src.gui.menus.scale_algorithm_menu import (
+    SCALE_ALGORITHM_MENU_TIP,
     SCALE_ALGORITHM_MENU_TITLE,
     fill_scale_algorithm_menu,
 )
@@ -44,6 +45,10 @@ _SCALE_ALGORITHM_ICON: str = "sliders"
 _VR_PROTECT_LABEL: str = "VR 영상으로 보호"
 _CROP_EXCLUDE_LABEL: str = "여백 잘라내기 제외"
 _COMPARE_LABEL: str = COMPARE_MENU_TEXT
+_COMPARE_TIP: str = (
+    "우클릭한 영상의 전후 비교 창을 엽니다. "
+    "여러 영상을 선택해도 우클릭한 영상 하나만 엽니다."
+)
 _COMPARE_ICON: str = "compare"
 _VR_PROTECT_TIP: str = (
     "여백 감지와 잘라내기에서만 보호하며 축소 후보는 정상 측정합니다."
@@ -51,6 +56,28 @@ _VR_PROTECT_TIP: str = (
 _CROP_EXCLUDE_TIP: str = (
     "화면 여백이 감지되어도 이 영상은 인코딩할 때 화면 여백을 잘라내지 않습니다."
 )
+_PLAY_LABEL: str = "선택 영상 재생"
+_PLAY_MULTI_LABEL: str = "선택한 {count}개 영상 재생"
+_PLAY_TIP: str = "선택한 영상을 기본 미디어 플레이어로 재생합니다."
+_PLAY_MULTI_TIP: str = "선택한 {count}개 영상을 기본 미디어 플레이어로 재생합니다."
+_REVEAL_LABEL: str = "탐색기에서 위치 열기"
+_REVEAL_TIP: str = "우클릭한 영상 파일의 위치를 파일 탐색기에서 엽니다."
+_COPY_NAMES_LABEL: str = "선택 파일명 복사"
+_COPY_NAMES_MULTI_LABEL: str = "선택한 {count}개 파일명 복사"
+_COPY_NAMES_TIP: str = "선택한 영상의 파일명을 클립보드에 복사합니다."
+_COPY_NAMES_MULTI_TIP: str = "선택한 {count}개 영상의 파일명을 클립보드에 복사합니다."
+_COPY_PATHS_LABEL: str = "선택 전체 경로 복사"
+_COPY_PATHS_MULTI_LABEL: str = "선택한 {count}개 전체 경로 복사"
+_COPY_PATHS_TIP: str = "선택한 영상의 전체 경로를 클립보드에 복사합니다."
+_COPY_PATHS_MULTI_TIP: str = "선택한 {count}개 영상의 전체 경로를 클립보드에 복사합니다."
+_COPY_COMMANDS_LABEL: str = "FFmpeg 명령 복사"
+_COPY_COMMANDS_MULTI_LABEL: str = "선택한 {count}개 FFmpeg 명령 복사"
+_COPY_COMMANDS_TIP: str = "선택한 영상의 예정 FFmpeg 명령줄을 클립보드에 복사합니다."
+_COPY_COMMANDS_MULTI_TIP: str = "선택한 {count}개 영상의 예정 FFmpeg 명령줄을 클립보드에 복사합니다."
+_REMOVE_EXCEPTION_LABEL: str = "선택 항목 예외 규칙에서 제거"
+_REMOVE_EXCEPTION_MULTI_LABEL: str = "선택한 {count}개 항목을 예외 규칙에서 제거"
+_REMOVE_EXCEPTION_TIP: str = "선택한 항목과 일치하는 이름 키워드를 예외 규칙에서 제거합니다."
+_REMOVE_EXCEPTION_MULTI_TIP: str = "선택한 {count}개 항목과 일치하는 이름 키워드를 예외 규칙에서 제거합니다."
 RowCompareOpener = Callable[[VideoEvaluation], None]
 RowScaleAlgorithmApplier = Callable[[list[VideoEvaluation], "str | None"], object]
 # - (대상 영상 목록, 검은 여백만 감지 여부)를 받는 화질 분석 실행 함수
@@ -191,14 +218,18 @@ def add_menu_action(
     icon_name: str = "",
     palette: ThemePalette | None = None,
     enabled: bool = True,
+    tooltip: str = "",
 ) -> QAction:
-    """아이콘, 활성 상태가 적용된 QAction을 생성해 메뉴에 추가"""
+    """아이콘, 활성 상태, 툴팁이 적용된 QAction을 생성해 메뉴에 추가"""
     act = (
         QAction(get_icon(icon_name, palette=palette, size=_MENU_ICON_SIZE), text, menu)
         if icon_name and palette is not None
         else QAction(text, menu)
     )
     act.setEnabled(enabled)
+    if tooltip:
+        act.setToolTip(tooltip)
+        act.setStatusTip(tooltip)
     act.triggered.connect(lambda _checked=False: slot())
     menu.addAction(act)
     return act
@@ -444,10 +475,11 @@ def show_row_context_menu(
     menu = QMenu(parent_widget)
     add_menu_action(
         menu,
-        "선택 영상 재생" if count == 1 else f"선택한 {count}개 영상 재생",
+        _PLAY_LABEL if count == 1 else _PLAY_MULTI_LABEL.format(count=count),
         lambda: view.play_selected(targets),
         icon_name="play",
         palette=p,
+        tooltip=_PLAY_TIP if count == 1 else _PLAY_MULTI_TIP.format(count=count),
     )
     add_menu_action(
         menu,
@@ -455,6 +487,7 @@ def show_row_context_menu(
         lambda: _open_row_compare(clicked_ev),
         icon_name=_COMPARE_ICON,
         palette=p,
+        tooltip=_COMPARE_TIP,
     )
     add_menu_action(
         menu,
@@ -462,6 +495,7 @@ def show_row_context_menu(
         lambda: _open_row_frame_analysis(targets, crop_only=False),
         icon_name="film",
         palette=p,
+        tooltip=_FRAME_ANALYSIS_TIP,
     )
     add_menu_action(
         menu,
@@ -469,37 +503,40 @@ def show_row_context_menu(
         lambda: _open_row_frame_analysis(targets, crop_only=True),
         icon_name=_CROP_ICON,
         palette=p,
+        tooltip=_CROP_SCAN_TIP,
     )
     add_menu_action(
         menu,
-        "탐색기에서 위치 열기",
+        _REVEAL_LABEL,
         lambda: view.reveal_selected(clicked_ev),
         icon_name="folder",
         palette=p,
+        tooltip=_REVEAL_TIP,
     )
     menu.addSeparator()
     add_menu_action(
         menu,
-        "선택 파일명 복사" if count == 1 else f"선택한 {count}개 파일명 복사",
+        _COPY_NAMES_LABEL if count == 1 else _COPY_NAMES_MULTI_LABEL.format(count=count),
         lambda: view.copy_selected_names(targets),
         icon_name="copy",
         palette=p,
+        tooltip=_COPY_NAMES_TIP if count == 1 else _COPY_NAMES_MULTI_TIP.format(count=count),
     )
     add_menu_action(
         menu,
-        "선택 전체 경로 복사"
-        if count == 1
-        else f"선택한 {count}개 전체 경로 복사",
+        _COPY_PATHS_LABEL if count == 1 else _COPY_PATHS_MULTI_LABEL.format(count=count),
         lambda: view.copy_selected_paths(targets),
         icon_name="copy",
         palette=p,
+        tooltip=_COPY_PATHS_TIP if count == 1 else _COPY_PATHS_MULTI_TIP.format(count=count),
     )
     copy_commands = add_menu_action(
         menu,
-        "FFmpeg 명령 복사" if count == 1 else f"선택한 {count}개 FFmpeg 명령 복사",
+        _COPY_COMMANDS_LABEL if count == 1 else _COPY_COMMANDS_MULTI_LABEL.format(count=count),
         lambda: copy_ffmpeg_commands(view.table_model, targets, parent_widget),
         icon_name="copy",
         palette=p,
+        tooltip=_COPY_COMMANDS_TIP if count == 1 else _COPY_COMMANDS_MULTI_TIP.format(count=count),
     )
     # - 활성 여부는 메모리에 있는 선택 상태만으로 정함. 예정 명령 계산은 파일 존재 확인을 하므로
     #   수천 행을 고른 상태에서 메뉴를 열 때 화면 스레드가 멈추지 않도록 복사 실행 때로 미룸
@@ -511,12 +548,17 @@ def show_row_context_menu(
         rem_n = len(to_remove)
         add_menu_action(
             menu,
-            "선택 항목 예외 규칙에서 제거"
+            _REMOVE_EXCEPTION_LABEL
             if rem_n == 1
-            else f"선택한 {rem_n}개 항목을 예외 규칙에서 제거",
+            else _REMOVE_EXCEPTION_MULTI_LABEL.format(count=rem_n),
             lambda: view.remove_selected_from_exceptions(targets),
             icon_name="rotate-ccw",
             palette=p,
+            tooltip=(
+                _REMOVE_EXCEPTION_TIP
+                if rem_n == 1
+                else _REMOVE_EXCEPTION_MULTI_TIP.format(count=rem_n)
+            ),
         )
 
     menu.addSeparator()
@@ -534,7 +576,8 @@ def show_row_context_menu(
         get_icon(_MANUAL_TARGET_ICON, palette=p, size=_MENU_ICON_SIZE), MANUAL_TARGET_MENU_TITLE
     )
     assert manual_target_menu is not None
-    # - 인코딩 지정/제외가 이 하위 메뉴 밖으로 나갔으므로 해상도 선택이 그 값을 대체한다는 안내를 메뉴 항목 툴팁에 붙임
+    # - 인코딩 지정/제외가 이 하위 메뉴 밖으로 나갔으므로 해상도 선택이 그 값을 대체한다는 안내를
+    #   메뉴 항목 툴팁과 하위 메뉴 첫 설명 줄에 붙임
     target_menu_action = manual_target_menu.menuAction()
     assert target_menu_action is not None
     target_menu_action.setToolTip(MANUAL_TARGET_MENU_TIP)
@@ -546,6 +589,7 @@ def show_row_context_menu(
         on_apply_candidates=lambda: view.table_model.apply_frame_analysis_candidates(targets),
         include_encode_designation=False,
         note_encode_replacement=True,
+        intro_tip=MANUAL_TARGET_MENU_TIP,
     )
     scale_algorithm_menu = menu.addMenu(
         get_icon(_SCALE_ALGORITHM_ICON, palette=p, size=_MENU_ICON_SIZE),
@@ -554,11 +598,15 @@ def show_row_context_menu(
     assert scale_algorithm_menu is not None
     scale_menu_action = scale_algorithm_menu.menuAction()
     assert scale_menu_action is not None
+    # - 하위 메뉴를 열면 바로 덮여 호버 툴팁을 읽기 어려우므로 첫 줄에 같은 안내를 둠
+    scale_menu_action.setToolTip(SCALE_ALGORITHM_MENU_TIP)
+    scale_menu_action.setStatusTip(SCALE_ALGORITHM_MENU_TIP)
     fill_scale_algorithm_menu(
         scale_algorithm_menu,
         targets,
         lambda value: apply_scale_algorithm(targets, value),
         override_of=scale_override_for,
+        intro_tip=SCALE_ALGORITHM_MENU_TIP,
     )
     # - 두 하위 메뉴 밖에 두어 이름과 위치가 출력 해상도뿐 아니라 세 지정을 모두 해제함을 드러냄
     hook = clear_all_hook_of(view)

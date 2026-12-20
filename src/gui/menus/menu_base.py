@@ -23,6 +23,14 @@ def enable_menu_bar_tooltips(menu_bar: QMenuBar) -> None:
             enable_menu_tooltips(menu)
 
 
+def add_menu_intro(menu: QMenu, text: str) -> None:
+    """메뉴 맨 위에 클릭되지 않는 설명 줄과 구분선을 둠"""
+    note = QAction(text, menu)
+    note.setEnabled(False)
+    menu.addAction(note)
+    menu.addSeparator()
+
+
 def make_action(
     parent: QMainWindow,
     text: str,

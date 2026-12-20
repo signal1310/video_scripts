@@ -25,7 +25,11 @@ from src.gui.table.column_presets import (
     hidden_columns_for_preset,
 )
 from src.gui.table.column_sizing import DEFAULT_COL_ORDER, DEFAULT_HIDDEN_COLS
-from src.gui.table.table_column_formats import BOOL_FILTER_LABELS, interlaced_sort_key
+from src.gui.table.table_column_formats import (
+    BOOL_FILTER_LABELS,
+    interlaced_sort_key,
+    vr_info_sort_key,
+)
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.video_table_view import VideoTableView
 from tests._factories import make_eval, make_video
@@ -360,6 +364,67 @@ class StreamSummaryColumnSortTests(unittest.TestCase):
         self.assertEqual(
             _sorted_names(model, VideoTableModel.COL_FILE_EXT, Qt.SortOrder.AscendingOrder),
             ["blank.mkv", "b.mp4", "c.noext", "a.webm"],
+        )
+
+    def test_vr_info_sorts_by_casefolded_type_text_with_blanks_last_both_directions(self) -> None:
+        def video_summary(*side_data_types: str) -> str:
+            video: dict[str, object] = {
+                "kind": "video",
+                "codec": "h264",
+                "attached_pic": False,
+            }
+            if side_data_types:
+                video["side_data_types"] = list(side_data_types)
+            return json.dumps([video])
+
+        model = _model_for(
+            make_video(filename="blank_invalid.mp4", stream_summary="not-json"),
+            make_video(
+                filename="stereo.mp4",
+                stream_summary=video_summary("Stereo 3D"),
+            ),
+            make_video(filename="blank_empty.mp4", stream_summary=""),
+            make_video(
+                filename="both.mp4",
+                stream_summary=video_summary("Spherical Mapping", "Stereo 3D"),
+            ),
+            make_video(
+                filename="spherical.mp4",
+                stream_summary=video_summary("Spherical Mapping"),
+            ),
+            make_video(filename="plain.mp4", stream_summary=video_summary()),
+        )
+        by_name = {ev.video.filename: ev for ev in model.evaluations}
+        self.assertEqual(vr_info_sort_key(by_name["spherical.mp4"]), "spherical mapping")
+        self.assertEqual(vr_info_sort_key(by_name["stereo.mp4"]), "stereo 3d")
+        self.assertEqual(
+            vr_info_sort_key(by_name["both.mp4"]),
+            "spherical mapping, stereo 3d",
+        )
+        for name in ("blank_invalid.mp4", "blank_empty.mp4", "plain.mp4"):
+            with self.subTest(name=name):
+                self.assertIsNone(vr_info_sort_key(by_name[name]))
+        self.assertEqual(
+            _sorted_names(model, VideoTableModel.COL_VR_INFO, Qt.SortOrder.AscendingOrder),
+            [
+                "spherical.mp4",
+                "both.mp4",
+                "stereo.mp4",
+                "blank_invalid.mp4",
+                "blank_empty.mp4",
+                "plain.mp4",
+            ],
+        )
+        self.assertEqual(
+            _sorted_names(model, VideoTableModel.COL_VR_INFO, Qt.SortOrder.DescendingOrder),
+            [
+                "stereo.mp4",
+                "both.mp4",
+                "spherical.mp4",
+                "blank_invalid.mp4",
+                "blank_empty.mp4",
+                "plain.mp4",
+            ],
         )
 
     def test_boolean_columns_sort_no_before_yes_with_blanks_last(self) -> None:

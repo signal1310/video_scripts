@@ -33,6 +33,8 @@ from src.gui.compare.frame_compare_gl import (
     GL_SCISSOR_TEST,
     GL_TEXTURE_MAG_FILTER,
     GL_TEXTURE_MIN_FILTER,
+    GL_UNPACK_ALIGNMENT,
+    GL_UNPACK_ROW_LENGTH,
     MAGNIFY_MODE_BICUBIC,
     MAGNIFY_MODE_LANCZOS,
     MAGNIFY_MODE_LINEAR,
@@ -104,6 +106,8 @@ class _FakeGL:
         self.attribs: list[tuple[int, float, float]] = []
         self.viewport_calls: list[tuple[int, int, int, int]] = []
         self.draw_count: int = 0
+        # - OpenGL 기본값(정렬 4바이트, 행 길이 0)에서 시작하는 픽셀 언팩 상태
+        self.pixel_store: dict[int, int] = {GL_UNPACK_ALIGNMENT: 4, GL_UNPACK_ROW_LENGTH: 0}
 
     def initializeOpenGLFunctions(self) -> bool:
         return self.init_ok
@@ -128,7 +132,7 @@ class _FakeGL:
             self.filter_params.append((pname, param))
 
     def glPixelStorei(self, pname: int, param: int) -> None:
-        del pname, param
+        self.pixel_store[pname] = param
 
     def glTexImage2D(
         self,
@@ -762,6 +766,35 @@ class CompareGLRendererTests(unittest.TestCase):
         draw("nearest", 0.5)
         self.assertEqual(shader.uniforms["uMagnifyMode"], MAGNIFY_MODE_LINEAR)
         self.assertEqual(gl.filter_params[-1], (GL_TEXTURE_MAG_FILTER, GL_LINEAR))
+
+    def test_draw_frame_restores_default_pixel_unpack_state(self) -> None:
+        """업로드 뒤 픽셀 언팩 상태가 기본값으로 돌아와 같은 컨텍스트의 `QPainter` 이미지 업로드가 어긋나지 않는지 검증
+
+        - 정렬이 1바이트로 남으면 일시정지 이미지처럼 행 바이트가 4의 배수가 아닌(폭 242 RGB888) 이미지가 행마다 밀려 그려짐
+        """
+        renderer, gl, _shader = self._ready_renderer()
+        yuv_frame = _make_video_frame(242, 180)
+
+        def draw(generation: int) -> bool:
+            return renderer.draw_frame(
+                slot_index=SLOT_ORIGINAL,
+                frame=yuv_frame,
+                generation=generation,
+                target=QRectF(0, 0, 242, 180),
+                clip=None,
+                crop=None,
+                widget_width=242.0,
+                widget_height=180.0,
+                dpr=1.0,
+                scale=1.0,
+            )
+
+        self.assertTrue(draw(1))
+        self.assertEqual(gl.pixel_store, {GL_UNPACK_ALIGNMENT: 4, GL_UNPACK_ROW_LENGTH: 0})
+        # - 평면 업로드 중간에 실패해도 상태를 되돌림
+        with mock.patch.object(yuv_frame, "mappedBytes", side_effect=[1, 0]):
+            self.assertFalse(draw(2))
+        self.assertEqual(gl.pixel_store, {GL_UNPACK_ALIGNMENT: 4, GL_UNPACK_ROW_LENGTH: 0})
 
     def test_draw_frame_rejects_unready_unsupported_or_unmappable_frames(self) -> None:
         unready = CompareGLRenderer()

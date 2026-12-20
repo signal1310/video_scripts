@@ -76,6 +76,8 @@ GL_LINEAR: int = 0x2601
 GL_CLAMP_TO_EDGE: int = 0x812F
 GL_UNPACK_ALIGNMENT: int = 0x0CF5
 GL_UNPACK_ROW_LENGTH: int = 0x0CF2
+# - OpenGL 기본 언팩 정렬. `QPainter`의 이미지 텍스처 업로드가 이 값을 전제로 함
+GL_DEFAULT_UNPACK_ALIGNMENT: int = 4
 GL_LUMINANCE: int = 0x1909
 GL_LUMINANCE_ALPHA: int = 0x190A
 GL_UNSIGNED_BYTE: int = 0x1401
@@ -705,7 +707,12 @@ class CompareGLRenderer:
         self._gl = None
 
     def _upload_slot(self, slot: _TextureSlot, frame: QVideoFrame, generation: int) -> bool:
-        """프레임이 바뀐 경우에만 YUV/NV12 평면을 GPU 텍스처로 업로드"""
+        """프레임이 바뀐 경우에만 YUV/NV12 평면을 GPU 텍스처로 업로드
+
+        - 평면 업로드를 위해 바꾼 픽셀 언팩 상태(정렬, 행 길이)는 성공과 실패 모두에서 기본값으로 되돌림
+          (같은 컨텍스트의 `QPainter` 이미지 업로드가 기본 정렬 4바이트를 전제로 하므로, 1바이트로 남으면
+          행 바이트가 4의 배수가 아닌 이미지가 행마다 밀려 그려짐)
+        """
         gl = self._gl
         if gl is None:
             return False
@@ -755,7 +762,6 @@ class CompareGLRenderer:
                         GL_UNSIGNED_BYTE,
                         ptr,
                     )
-            gl.glPixelStorei(GL_UNPACK_ROW_LENGTH, 0)
             slot.plane_specs = (new_plane_specs[0], new_plane_specs[1], new_plane_specs[2])
             slot.format_id = (
                 FORMAT_ID_NV12
@@ -768,6 +774,8 @@ class CompareGLRenderer:
             slot.generation = generation
             return True
         finally:
+            gl.glPixelStorei(GL_UNPACK_ROW_LENGTH, 0)
+            gl.glPixelStorei(GL_UNPACK_ALIGNMENT, GL_DEFAULT_UNPACK_ALIGNMENT)
             frame.unmap()
 
     def _apply_filter(self, slot: _TextureSlot, *, linear: bool) -> None:

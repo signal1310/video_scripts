@@ -2,6 +2,7 @@
 
 import os
 import unittest
+from unittest.mock import patch
 
 from PyQt6.QtWidgets import QAbstractSlider, QApplication
 
@@ -258,6 +259,133 @@ class TableViewportRestoreTests(GuiTestCase):
         self.assertEqual(self.view.rowAt(0), 90)
         self.assertEqual(self.view.top_visible_row_key(), ("f090.mp4", 90))
         self.assertEqual(self._current_filename(), "f010.mp4")
+
+    def test_fallback_focus_targets_anchored_top_row_not_first_row(self) -> None:
+        """맨 위 기준이 살아 있고 저장한 포커스 영상이 없으면 기준 행에 포커스를 둠을 검증"""
+        self.view.request_top_restore("f090.mp4", 90)
+        attach_viewport_restore(
+            self.view,
+            UiLayoutState(table_current_filename="gone.mp4"),
+            fallback_to_top=True,
+        )
+
+        self._load()
+        _APP.processEvents()
+
+        self.assertTrue(
+            wait_until(lambda: self.view.rowAt(0) == 90, timeout_ms=_LAYOUT_SETTLE_MS),
+            f"기준 영상이 맨 위에 오지 않음: {self.view.rowAt(0)}",
+        )
+        self.assertEqual(self.view.currentIndex().row(), 90)
+        self.assertNotEqual(self._current_filename(), "f000.mp4")
+        self.assertEqual(self.view.top_visible_row_key(), ("f090.mp4", 90))
+
+    def _load_subset(self, count: int) -> None:
+        """저장한 영상이 아직 없는 앞부분 행 집합을 반영하고 배치를 기다림"""
+        self.view.table_model.set_data_source(self.evals[:count], root_dir=_ROOT_DIR)
+        bar = self.view.horizontalScrollBar()
+        assert bar is not None
+        self.assertTrue(
+            wait_until(lambda: bar.maximum() > 0, timeout_ms=_LAYOUT_SETTLE_MS),
+            "부분 행 반영 뒤 가로 스크롤 범위가 생기지 않음",
+        )
+        _APP.processEvents()
+
+    def test_user_vertical_scroll_drops_pending_focus_reservation(self) -> None:
+        """포커스 예약이 남은 채 사용자가 세로 스크롤하면 예약을 버려 뒤 재구성에서 포커스를 옮기지 않음을 검증"""
+        controller = attach_viewport_restore(
+            self.view,
+            UiLayoutState(table_current_filename="f100.mp4"),
+            fallback_to_top=True,
+        )
+        self._load_subset(100)
+        self.assertNotEqual(self._current_filename(), "f100.mp4")
+        self.assertTrue(controller._focus_deadline.isActive())
+
+        vertical = self.view.verticalScrollBar()
+        assert vertical is not None
+        self.assertTrue(
+            wait_until(lambda: vertical.maximum() > 0, timeout_ms=_LAYOUT_SETTLE_MS),
+            "세로 스크롤 범위가 생기지 않음",
+        )
+        vertical.triggerAction(QAbstractSlider.SliderAction.SliderPageStepAdd)
+        _APP.processEvents()
+        self.assertFalse(controller._focus_deadline.isActive())
+        scrolled = vertical.value()
+        self.assertGreater(scrolled, 0)
+        focused = self.view.currentIndex().row()
+
+        self.view.table_model.set_data_source(self.evals, root_dir=_ROOT_DIR)
+        _APP.processEvents()
+
+        self.assertEqual(vertical.value(), scrolled)
+        self.assertEqual(self.view.currentIndex().row(), focused)
+        self.assertNotEqual(self._current_filename(), "f100.mp4")
+
+    def test_vertical_slider_press_drops_pending_focus_reservation(self) -> None:
+        """포커스 예약이 남은 채 사용자가 세로 스크롤바를 누르면 예약을 버림을 검증"""
+        controller = attach_viewport_restore(
+            self.view,
+            UiLayoutState(table_current_filename="f100.mp4"),
+            fallback_to_top=True,
+        )
+        self._load_subset(100)
+        vertical = self.view.verticalScrollBar()
+        assert vertical is not None
+        self.assertTrue(controller._focus_deadline.isActive())
+
+        vertical.sliderPressed.emit()
+        _APP.processEvents()
+        self.assertFalse(controller._focus_deadline.isActive())
+
+        self.view.table_model.set_data_source(self.evals, root_dir=_ROOT_DIR)
+        _APP.processEvents()
+
+        self.assertNotEqual(self._current_filename(), "f100.mp4")
+
+    def test_fallback_focus_applies_once_across_rebuilds_without_scroll(self) -> None:
+        """사용자 스크롤 없이 재구성해도 대체 포커스는 한 번만 적용되고 저장한 영상이 들어오면 포커스를 옮김을 검증"""
+        controller = attach_viewport_restore(
+            self.view,
+            UiLayoutState(table_current_filename="f100.mp4"),
+            fallback_to_top=True,
+        )
+        with patch.object(
+            controller,
+            "_apply_fallback_top",
+            wraps=controller._apply_fallback_top,
+        ) as fallback:
+            self._load_subset(100)
+            self.assertEqual(fallback.call_count, 1)
+            self.assertTrue(controller._focus_deadline.isActive())
+
+            self._load_subset(95)
+            self.assertEqual(fallback.call_count, 1)
+            self.assertTrue(controller._focus_deadline.isActive())
+            self.assertNotEqual(self._current_filename(), "f100.mp4")
+
+            self.view.table_model.set_data_source(self.evals, root_dir=_ROOT_DIR)
+            _APP.processEvents()
+            self.assertEqual(fallback.call_count, 1)
+            self.assertFalse(controller._focus_deadline.isActive())
+            self.assertEqual(self._current_filename(), "f100.mp4")
+
+    def test_fallback_restores_saved_focus_when_it_arrives_in_a_later_batch(self) -> None:
+        """맨 위 대체 뒤에도 저장한 포커스 영상이 뒤 행 집합에 들어오면 그때 포커스를 옮김을 검증"""
+        controller = attach_viewport_restore(
+            self.view,
+            UiLayoutState(table_current_filename="f100.mp4"),
+            fallback_to_top=True,
+        )
+        self._load_subset(100)
+        self.assertTrue(controller._focus_deadline.isActive())
+        self.assertNotEqual(self._current_filename(), "f100.mp4")
+
+        self.view.table_model.set_data_source(self.evals, root_dir=_ROOT_DIR)
+        _APP.processEvents()
+
+        self.assertFalse(controller._focus_deadline.isActive())
+        self.assertEqual(self._current_filename(), "f100.mp4")
 
     def _current_filename(self) -> str:
         return filename_at_row(self.view, self.view.currentIndex().row())

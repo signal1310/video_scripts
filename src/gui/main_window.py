@@ -673,6 +673,7 @@ class MainWindow(QMainWindow):
 
     def _clear_analysis_view(self) -> None:
         self._persistence.save_current_selection(self._current_report, self.table_view)
+        self._persistence.save_current_view_state(self._current_report, self.table_view)
         self.shortcuts.clear_history()
         self._current_report = None
         self._external_resync.reset()
@@ -683,6 +684,7 @@ class MainWindow(QMainWindow):
         self._refresh_filter_summary()
         self.dashboard.reset()
         self._persistence.restore_pending_selection(self._current_root_dir(), self.table_view)
+        self._persistence.restore_pending_view_state(self._current_root_dir(), self.table_view)
         self._encode.check_resume(self._current_root_dir())
 
     def set_working_directory(self, directory: str) -> None:

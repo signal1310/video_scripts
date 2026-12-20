@@ -358,6 +358,7 @@ class CleanupUiResets:
         layout.table_current_filename = ""
         with self._storage.open_store() as store:
             store.clear_table_selections()
+            store.clear_table_view_states()
         # - DB에서 지운 선택이 세션 메모리에서 되살아나 다시 저장되지 않도록 함께 비움
         source.session.clear_saved_selections()
 

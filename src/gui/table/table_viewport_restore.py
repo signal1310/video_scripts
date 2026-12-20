@@ -10,7 +10,7 @@ from typing import Any
 
 from PyQt6.QtCore import QItemSelectionModel, QObject, QTimer
 
-from src.gui.table.table_grouping import filename_at_row
+from src.gui.table.table_grouping import filename_at_row, nearest_video_row
 from src.gui.table.table_top_restore import preserve_scroll_positions
 
 # - 행이 처음 만들어진 뒤 이만큼 지나도 가로 스크롤 범위가 없으면 저장값을 버림.
@@ -45,6 +45,11 @@ class TableViewportRestoreController(QObject):
         self._view: Any = view
         self._left: int | None = None
         self._filename: str = ""
+        # - 저장한 포커스 영상이 표에 없을 때 맨 위 영상으로 대체할지 여부(폴더 전환 복원)
+        self._fallback_to_top: bool = False
+        # - 맨 위 대체 포커스를 이미 옮겼는지 여부. 저장한 영상이 뒤 재구성에서 들어올 수 있어
+        #   예약은 유지한 채 대체만 한 번으로 제한
+        self._fallback_applied: bool = False
         # - 복원이 직접 옮기는 포커스 변경을 사용자 조작으로 오인하지 않도록 잠그는 표시
         self._applying: bool = False
         self._deadline = QTimer(self)
@@ -67,19 +72,27 @@ class TableViewportRestoreController(QObject):
             # - 사용자가 직접 움직인 뒤에는 저장값으로 화면을 되돌리지 않음
             bar.actionTriggered.connect(self._drop_left)
             bar.sliderPressed.connect(self._drop_left)
+        vertical = view.verticalScrollBar()
+        if vertical is not None:
+            # - 사용자가 세로로 스크롤하면 남은 포커스 예약으로 화면을 되돌리지 않음
+            vertical.actionTriggered.connect(self._drop_focus_on_scroll)
+            vertical.sliderPressed.connect(self.drop_focus)
 
     @property
     def pending_left(self) -> int | None:
         """아직 적용하지 못한 가로 스크롤 위치, 예약이 없으면 None"""
         return self._left
 
-    def request(self, left: int, filename: str) -> None:
+    def request(self, left: int, filename: str, *, fallback_to_top: bool = False) -> None:
         """행 구성이 준비되면 적용할 가로 스크롤 위치와 포커스 파일명을 예약
 
         - 표에 이미 행이 있으면 바로 적용
+        - fallback_to_top이면 저장한 포커스 영상이 없을 때 맨 위 영상으로 포커스를 옮김
         """
         self._left = left if left > 0 else None
         self._filename = filename
+        self._fallback_to_top = fallback_to_top
+        self._fallback_applied = False
         self._deadline.stop()
         self._focus_deadline.stop()
         self._apply()
@@ -90,6 +103,8 @@ class TableViewportRestoreController(QObject):
         self._focus_deadline.stop()
         self._left = None
         self._filename = ""
+        self._fallback_to_top = False
+        self._fallback_applied = False
 
     def drop_focus(self) -> None:
         """포커스 행 예약만 버림
@@ -98,6 +113,8 @@ class TableViewportRestoreController(QObject):
         """
         self._focus_deadline.stop()
         self._filename = ""
+        self._fallback_to_top = False
+        self._fallback_applied = False
 
     def settle(self) -> None:
         """가로 스크롤 범위가 끝내 생기지 않았으므로 그 예약만 버림"""
@@ -107,15 +124,22 @@ class TableViewportRestoreController(QObject):
     def _drop_left(self, *_args: int) -> None:
         self.settle()
 
+    def _drop_focus_on_scroll(self, *_args: int) -> None:
+        self.drop_focus()
+
     def _on_current_changed(self, current: object, _previous: object) -> None:
         """사용자가 포커스 행을 직접 옮겼으면 남은 포커스 예약을 버림
 
-        - 모델 재구성은 포커스를 무효 인덱스로 비우므로 그 신호는 사용자 조작으로 보지 않음
+        - 모델 재구성은 포커스를 무효 인덱스로 비우거나 선택 복원 보호 안에서
+          이전 포커스를 되살리므로 그 신호는 사용자 조작으로 보지 않음
         """
         if self._applying:
             return
         is_valid = getattr(current, "isValid", None)
         if callable(is_valid) and not is_valid():
+            return
+        is_syncing = getattr(self._view, "is_selection_syncing", None)
+        if callable(is_syncing) and is_syncing():
             return
         self.drop_focus()
 
@@ -133,6 +157,11 @@ class TableViewportRestoreController(QObject):
         if self._filename and self._apply_current(self._filename):
             self.drop_focus()
         elif self._filename:
+            if self._fallback_to_top and not self._fallback_applied:
+                # - 폴더 전환 복원은 맨 위 행으로 한 번만 대체하고, 저장한 영상은 뒤 재구성에서 다시 찾음
+                self._apply_fallback_top()
+                self._fallback_applied = True
+            # - 저장한 영상이 아직 없으면 정착 시간을 되풀이해 기다리고, 시간이 지나면 예약을 버림
             self._focus_deadline.start()
         if left is not None:
             self._apply_left(left)
@@ -176,6 +205,41 @@ class TableViewportRestoreController(QObject):
             self._applying = False
         return True
 
+    def _apply_fallback_top(self) -> None:
+        """저장한 포커스 영상이 없을 때 맨 위에 보이는 영상 행으로 포커스만 옮김
+
+        - 살아 있는 맨 위 기준이나 지금 뷰포트 맨 위 영상 행을 목표로 삼아 포커스가 화면 밖에 놓이지 않게 함
+        - 포커스 이동이 자동 스크롤로 맨 위 위치를 덮어쓰지 않게 항상 스크롤을 보존
+        """
+        if self._view.group_model.rowCount() == 0:
+            return
+        row = self._fallback_top_row()
+        sel_model = self._view.selectionModel()
+        if sel_model is None:
+            return
+        self._applying = True
+        try:
+            with preserve_scroll_positions(self._view):
+                sel_model.setCurrentIndex(
+                    self._view.group_model.index(row, 0),
+                    QItemSelectionModel.SelectionFlag.NoUpdate,
+                )
+        finally:
+            self._applying = False
+
+    def _fallback_top_row(self) -> int:
+        """맨 위 기준이나 뷰포트 맨 위 영상 행, 아무것도 없으면 첫 영상 행"""
+        top_key = getattr(self._view, "top_visible_row_key", None)
+        key = top_key() if callable(top_key) else None
+        if (
+            isinstance(key, tuple)
+            and len(key) == 2
+            and isinstance(key[0], str)
+            and isinstance(key[1], int)
+        ):
+            return nearest_video_row(self._view, key[0], key[1])
+        return nearest_video_row(self._view, "", 0)
+
 
 def _find_filename_row(view: Any, filename: str) -> int | None:
     """표시 행 중 파일명이 같은 영상 행, 없으면 None"""
@@ -186,7 +250,9 @@ def _find_filename_row(view: Any, filename: str) -> int | None:
     return None
 
 
-def attach_viewport_restore(view: Any, layout: Any) -> TableViewportRestoreController:
+def attach_viewport_restore(
+    view: Any, layout: Any, *, fallback_to_top: bool = False
+) -> TableViewportRestoreController:
     """저장된 가로 스크롤 위치와 포커스 파일명을 표에 다시 적용하도록 연결
 
     - 레이아웃 형식은 호출부가 정하므로 느슨하게 받음
@@ -196,5 +262,9 @@ def attach_viewport_restore(view: Any, layout: Any) -> TableViewportRestoreContr
     if not isinstance(controller, TableViewportRestoreController):
         controller = TableViewportRestoreController(view)
         view._viewport_restore = controller
-    controller.request(int(layout.table_left_scroll), str(layout.table_current_filename))
+    controller.request(
+        int(layout.table_left_scroll),
+        str(layout.table_current_filename),
+        fallback_to_top=fallback_to_top,
+    )
     return controller

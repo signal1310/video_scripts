@@ -65,7 +65,7 @@ class TestManifestAgainstRepository(unittest.TestCase):
         self.assertEqual(len(paths), 145)
 
     def test_sqlite_tables_match_service_constants(self) -> None:
-        """5.2절 SQLite 테이블 18종과 `src/service/` `*_TABLE*` 상수 양방향 대조"""
+        """5.2절 SQLite 테이블과 `src/service/` `*_TABLE*` 상수 양방향 대조"""
         self.assertEqual(mm.sqlite_table_problems(_REPO_ROOT, self.architecture_path), [])
 
     def test_shortcut_count_matches_specs(self) -> None:

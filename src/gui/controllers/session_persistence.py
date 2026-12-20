@@ -16,6 +16,7 @@ from PyQt6.QtCore import QTimer
 
 from src.core.models import SummaryReport
 from src.core.settings.app_state import AppState, save_app_state
+from src.core.settings.ui_state import UiLayoutState
 from src.gui.table.column_presets import store_preset_layout
 from src.gui.table.table_state_sync import (
     apply_saved_filters,
@@ -23,15 +24,21 @@ from src.gui.table.table_state_sync import (
     snapshot_column_filters,
     snapshot_sort_keys,
 )
-from src.gui.table.table_viewport_restore import capture_viewport_state
+from src.gui.table.table_viewport_restore import attach_viewport_restore, capture_viewport_state
 from src.gui.window_layout import export_top_area_collapsed, export_window_ui_state
 from src.service.analysis_store import (
     load_manual_target_store,
     load_scale_algorithm_store,
     load_table_selection,
+    load_table_view_state,
     save_manual_target_store,
     save_scale_algorithm_store,
     save_table_selection,
+    save_table_view_state,
+)
+from src.service.analysis_work_records import (
+    VIEW_STATE_FOCUS_FILENAME_KEY,
+    VIEW_STATE_TOP_FILENAME_KEY,
 )
 from src.service.session import normalize_root_key
 
@@ -221,6 +228,49 @@ class SessionPersistence:
         if saved:
             table_view.request_selection_restore(saved)
 
+    def restore_pending_view_state(self, root_dir: str, table_view: VideoTableView) -> None:
+        """저장 DB에 남아 있는 작업 폴더의 맨 위 행과 포커스 행을 다음 표 로드 시 복원하도록 예약"""
+        if not root_dir:
+            return
+        state = load_table_view_state(normalize_root_key(root_dir))
+        top = state.get(VIEW_STATE_TOP_FILENAME_KEY)
+        focus = state.get(VIEW_STATE_FOCUS_FILENAME_KEY)
+        top_filename = top if isinstance(top, str) else ""
+        # - 없는 기록이면 빈 예약으로 이전 폴더의 남은 맨 위 기준과 포커스 예약을 놓음
+        table_view.request_top_restore(top_filename, 0)
+        if not top_filename:
+            # - 행 재구성 때 이전 폴더의 세로 스크롤 값이 남지 않도록 맨 위로 되돌림
+            scroll_bar = table_view.verticalScrollBar()
+            if scroll_bar is not None:
+                scroll_bar.setValue(scroll_bar.minimum())
+        attach_viewport_restore(
+            table_view,
+            UiLayoutState(table_current_filename=focus if isinstance(focus, str) else ""),
+            fallback_to_top=True,
+        )
+
+    def save_current_view_state(
+        self, report: SummaryReport | None, table_view: VideoTableView
+    ) -> None:
+        """현재 로드된 리포트의 작업 폴더에 맨 위 행과 포커스 행 파일명을 즉시 기록
+
+        - 임시 보기 중에는 평소 보기 기록을 덮지 않도록 저장하지 않음
+        - 빈 표에서는 맨 위 행이 없으므로 이전에 저장한 기록을 유지
+        """
+        if self._view_override or report is None or not report.root_dir:
+            return
+        top = table_view.top_visible_row_key()
+        if top is None:
+            return
+        _, current = capture_viewport_state(table_view)
+        save_table_view_state(
+            normalize_root_key(report.root_dir),
+            {
+                VIEW_STATE_TOP_FILENAME_KEY: top[0],
+                VIEW_STATE_FOCUS_FILENAME_KEY: current,
+            },
+        )
+
     def schedule_selection_persist(
         self, report: SummaryReport | None, table_view: VideoTableView
     ) -> None:
@@ -312,6 +362,7 @@ class SessionPersistence:
         left, current = capture_viewport_state(table_view)
         self.state.record_table_viewport(left, current)
         self.save_current_selection(report, table_view)
+        self.save_current_view_state(report, table_view)
         self.persist()
 
 

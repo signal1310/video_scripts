@@ -1,7 +1,7 @@
 """비디오 메타데이터의 영구 분석 캐시(SQLite) 저장소 모듈
 
 - 내용 행, 파일명 조회 키, 위치 행은 `ProbeRepository`가 다루고 이 저장소는 공개 메서드로 위임
-- 작업 기록(영상별 지정, 크기 조절 방식, 표 선택)은 `WorkRecordRepository`가 같은 연결로 처리
+- 작업 기록(영상별 지정, 크기 조절 방식, 표 선택, 표 보기 상태)은 `WorkRecordRepository`가 같은 연결로 처리
 - 연결 수명과 DB 오류 흡수는 연결 소유자(`AnalysisConnection`)가 맡음
 """
 
@@ -158,6 +158,14 @@ class AnalysisStore:
         """표 선택 기억을 지우고 지운 건수 반환"""
         return self._work.clear_table_selections(root_dirs)
 
+    def count_table_view_states(self, root_dirs: Sequence[str] | None = None) -> int:
+        """표 보기 상태 기억(작업 폴더별 사전) 건수. root_dirs를 주면 그 작업 폴더 키만 셈"""
+        return self._work.count_table_view_states(root_dirs)
+
+    def clear_table_view_states(self, root_dirs: Sequence[str] | None = None) -> int:
+        """표 보기 상태 기억을 지우고 지운 건수 반환"""
+        return self._work.clear_table_view_states(root_dirs)
+
     def read_manual_targets(
         self, legacy: Mapping[str, Mapping[str, str]], *, strict: bool = False
     ) -> dict[str, dict[str, str]]:
@@ -215,6 +223,14 @@ class AnalysisStore:
     def write_table_selection(self, root_key: str, filenames: Iterable[str]) -> None:
         """작업 폴더에 선택된 영상 파일명 집합을 전용 테이블에 한 트랜잭션으로 교체 저장"""
         self._work.write_table_selection(root_key, filenames)
+
+    def read_table_view_state(self, root_key: str) -> dict[str, object]:
+        """작업 폴더에 마지막으로 저장한 표 보기 상태 사전을 전용 테이블에서 읽음"""
+        return self._work.read_table_view_state(root_key)
+
+    def write_table_view_state(self, root_key: str, state: Mapping[str, object]) -> None:
+        """작업 폴더의 표 보기 상태 사전에 값을 합쳐 저장(미상 키 보존)"""
+        self._work.write_table_view_state(root_key, state)
 
     def close(self) -> None:
         """열려 있는 DB 연결을 닫으며 이후 작업 시 다시 연결"""
@@ -286,6 +302,28 @@ def save_table_selection(root_key: str, filenames: Iterable[str]) -> None:
     store = open_default_store()
     try:
         store.write_table_selection(root_key, filenames)
+    finally:
+        store.close()
+
+
+def load_table_view_state(root_key: str) -> dict[str, object]:
+    """기본 DB에서 작업 폴더의 표 보기 상태 사전을 읽는 편의 함수"""
+    if not root_key:
+        return {}
+    store = open_default_store()
+    try:
+        return store.read_table_view_state(root_key)
+    finally:
+        store.close()
+
+
+def save_table_view_state(root_key: str, state: Mapping[str, object]) -> None:
+    """기본 DB에 작업 폴더의 표 보기 상태 사전 값을 합쳐 저장하는 편의 함수"""
+    if not root_key:
+        return
+    store = open_default_store()
+    try:
+        store.write_table_view_state(root_key, state)
     finally:
         store.close()
 

@@ -137,6 +137,7 @@ class TestWorkRecordStoreContract(unittest.TestCase):
         self.store.write_manual_targets({self.key_a: {"a.mp4": "720p"}})
         self.store.write_scale_algorithms({self.key_a: {"a.mp4": "lanczos"}})
         self.store.write_table_selection(self.key_a, ["a.mp4"])
+        self.store.write_table_view_state(self.key_a, {"top_filename": "a.mp4"})
 
         self.assertEqual(
             self._columns(records.MANUAL_TARGET_TABLE_NAME),
@@ -148,6 +149,9 @@ class TestWorkRecordStoreContract(unittest.TestCase):
         )
         self.assertEqual(
             self._columns(records.TABLE_SELECTION_TABLE_NAME), ["root_key", "filename"]
+        )
+        self.assertEqual(
+            self._columns(records.TABLE_VIEW_STATE_TABLE_NAME), ["root_key", "state_json"]
         )
 
     def test_unusable_db_falls_back_to_a_copy_of_the_legacy_map(self) -> None:
@@ -169,8 +173,11 @@ class TestWorkRecordStoreContract(unittest.TestCase):
         """작업 폴더 키가 비면 읽기와 쓰기가 DB를 열지 않고 빈 결과를 돌려주는지 검증"""
         self.assertEqual(self.store.read_table_selection(""), set())
         self.store.write_table_selection("", ["a.mp4"])
+        self.assertEqual(self.store.read_table_view_state(""), {})
+        self.store.write_table_view_state("", {"top_filename": "a.mp4"})
         self.assertFalse(os.path.exists(self.db_path))
         self.assertEqual(self.store.count_table_selections(), 0)
+        self.assertEqual(self.store.count_table_view_states(), 0)
 
     def test_empty_selection_clears_only_the_given_root(self) -> None:
         """저장할 파일명이 없으면 그 작업 폴더의 기억만 지우는지 검증"""
@@ -197,6 +204,58 @@ class TestWorkRecordStoreContract(unittest.TestCase):
         self.addCleanup(reopened.close)
         self.assertEqual(reopened.read_table_selection(self.key_a), {"a2.mp4"})
         self.assertEqual(reopened.read_table_selection(self.key_b), {"b.mp4"})
+
+    def test_view_state_round_trip_keeps_unknown_keys_and_clears_by_scope(self) -> None:
+        """표 보기 상태가 폴더별로 저장되고 미상 키를 보존하며 범위별로 지워지는지 검증"""
+        self.store.write_table_view_state(
+            self.key_a,
+            {
+                records.VIEW_STATE_TOP_FILENAME_KEY: "a010.mp4",
+                records.VIEW_STATE_FOCUS_FILENAME_KEY: "a020.mp4",
+                "future_chip": True,
+            },
+        )
+        self.store.write_table_view_state(self.key_b, {"top_filename": "b001.mp4"})
+        self.store.write_table_view_state(
+            self.key_a, {records.VIEW_STATE_TOP_FILENAME_KEY: "a015.mp4"}
+        )
+        self.store.close()
+        reopened = AnalysisStore(self.db_path)
+        self.addCleanup(reopened.close)
+        state_a = reopened.read_table_view_state(self.key_a)
+        self.assertEqual(state_a[records.VIEW_STATE_TOP_FILENAME_KEY], "a015.mp4")
+        self.assertEqual(state_a[records.VIEW_STATE_FOCUS_FILENAME_KEY], "a020.mp4")
+        self.assertEqual(state_a["future_chip"], True)
+        self.assertEqual(state_a[records.VIEW_STATE_SCHEMA_KEY], records.VIEW_STATE_SCHEMA_VERSION)
+        self.assertEqual(reopened.count_table_view_states([self.root_a]), 1)
+        self.assertEqual(reopened.clear_table_view_states([self.root_a]), 1)
+        self.assertEqual(reopened.read_table_view_state(self.key_a), {})
+        state_b = reopened.read_table_view_state(self.key_b)
+        self.assertEqual(state_b["top_filename"], "b001.mp4")
+        self.assertEqual(state_b[records.VIEW_STATE_SCHEMA_KEY], records.VIEW_STATE_SCHEMA_VERSION)
+
+    def test_corrupt_store_file_is_preserved_and_rebuilt(self) -> None:
+        """손상된 DB 파일이 .corrupt-<나노초>로 보존되고 새 DB에서 표 보기 상태를 다시 저장하는지 검증"""
+        corrupt = b"this is not a sqlite database"
+        with open(self.db_path, "wb") as handle:
+            handle.write(corrupt)
+        reopened = AnalysisStore(self.db_path)
+        self.addCleanup(reopened.close)
+        self.assertEqual(reopened.read_table_view_state(self.key_a), {})
+        reopened.write_table_view_state(
+            self.key_a, {records.VIEW_STATE_TOP_FILENAME_KEY: "a001.mp4"}
+        )
+        self.assertEqual(
+            reopened.read_table_view_state(self.key_a)[records.VIEW_STATE_TOP_FILENAME_KEY],
+            "a001.mp4",
+        )
+        preserved = [
+            name for name in os.listdir(os.path.dirname(self.db_path))
+            if name.startswith(os.path.basename(self.db_path) + ".corrupt-")
+        ]
+        self.assertEqual(len(preserved), 1)
+        with open(os.path.join(os.path.dirname(self.db_path), preserved[0]), "rb") as handle:
+            self.assertEqual(handle.read(), corrupt)
 
 
 

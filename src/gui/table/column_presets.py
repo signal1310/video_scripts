@@ -96,7 +96,7 @@ PRESET_VISIBLE_ORDERS: dict[str, tuple[int, ...]] = {
     PRESET_ENCODE: _ENCODE_VISIBLE_ORDER,
     PRESET_ALL: DEFAULT_COL_ORDER,
 }
-# - 모든 프리셋이 33개 열의 전체 순서를 가지므로 순서 적용 때 누락 열이 생기지 않음
+# - 모든 프리셋이 41개 열의 전체 순서를 가지므로 순서 적용 때 누락 열이 생기지 않음
 PRESET_COL_ORDERS: dict[str, tuple[int, ...]] = {
     PRESET_DEFAULT: DEFAULT_COL_ORDER,
     PRESET_QUALITY: _order_with_rest(_QUALITY_VISIBLE_ORDER),

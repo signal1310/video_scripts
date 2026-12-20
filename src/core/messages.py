@@ -55,6 +55,14 @@ class ColumnId(Enum):
     TEN_BIT = "ten_bit"
     HDR = "hdr"
     ENCODE_TAG = "encode_tag"
+    AUDIO_CODEC = "audio_codec"
+    AUDIO_TRACKS = "audio_tracks"
+    SUBTITLE_COUNT = "subtitle_count"
+    ATTACHMENT_COUNT = "attachment_count"
+    COVER_IMAGE = "cover_image"
+    INTERLACED = "interlaced"
+    VR_INFO = "vr_info"
+    FILE_EXT = "file_ext"
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +109,14 @@ COLUMN_LABELS: dict[ColumnId, ColumnLabelSpec] = {
     ColumnId.TEN_BIT: ColumnLabelSpec("10비트", "10비트"),
     ColumnId.HDR: ColumnLabelSpec("HDR", "HDR"),
     ColumnId.ENCODE_TAG: ColumnLabelSpec("인코딩 태그", "태그"),
+    ColumnId.AUDIO_CODEC: ColumnLabelSpec("오디오 코덱", "오디오 코덱"),
+    ColumnId.AUDIO_TRACKS: ColumnLabelSpec("오디오 트랙 수", "오디오 트랙"),
+    ColumnId.SUBTITLE_COUNT: ColumnLabelSpec("자막 수", "자막"),
+    ColumnId.ATTACHMENT_COUNT: ColumnLabelSpec("첨부 수", "첨부"),
+    ColumnId.COVER_IMAGE: ColumnLabelSpec("표지 이미지", "표지"),
+    ColumnId.INTERLACED: ColumnLabelSpec("인터레이스", "인터레이스"),
+    ColumnId.VR_INFO: ColumnLabelSpec("VR 부가 정보", "VR"),
+    ColumnId.FILE_EXT: ColumnLabelSpec("확장자", "확장자"),
 }
 
 # 로그 레벨 태그(표준 4단계만 사용, 작업 상태는 레벨과 문장으로 표현)

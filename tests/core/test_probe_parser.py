@@ -1,3 +1,4 @@
+import json
 import unittest
 from typing import Any
 
@@ -19,6 +20,7 @@ from src.core.probe_parser import (
     parse_duration_tag,
     parse_fps,
     parse_stream_bps,
+    parse_stream_summary_props,
     resolve_keyframe_interval,
     safe_float,
     safe_int,
@@ -325,6 +327,88 @@ class TestStreamSummary(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ParsedStreamSummaryPropsTests(unittest.TestCase):
+    """저장된 스트림 요약에서 표시용 속성을 뽑는 공용 도우미 검증"""
+
+    def test_rich_summary_reads_audio_subtitle_attachment_cover_interlace_and_vr(self) -> None:
+        raw = [
+            {"kind": "video", "codec": "h264", "attached_pic": False, "field_order": "tt", "side_data_types": ["Stereo 3D", "Ignore", "Spherical Mapping"]},
+            {"kind": "audio", "codec": "aac", "attached_pic": False},
+            {"kind": "audio", "codec": "aac", "attached_pic": False},
+            {"kind": "audio", "codec": "ac3", "attached_pic": False},
+            {"kind": "subtitle", "codec": "subrip", "attached_pic": False},
+            {"kind": "attachment", "codec": "ttf", "attached_pic": False},
+            {"kind": "video", "codec": "mjpeg", "attached_pic": True},
+        ]
+        props = parse_stream_summary_props(json.dumps(raw))
+        assert props is not None
+        self.assertEqual(props.audio_codecs, ("aac", "ac3"))
+        self.assertEqual(props.audio_codec_text, "aac, ac3")
+        self.assertEqual(props.audio_track_count, 3)
+        self.assertEqual(props.subtitle_count, 1)
+        self.assertEqual(props.attachment_count, 1)
+        self.assertIs(props.has_cover, True)
+        self.assertIs(props.is_interlaced, True)
+        self.assertEqual(props.vr_types, ("Stereo 3D", "Spherical Mapping"))
+        self.assertEqual(props.vr_types_text, "Stereo 3D, Spherical Mapping")
+
+    def test_empty_invalid_and_missing_summary_return_none(self) -> None:
+        for raw in ("", "not-json", "{}", "[]", '["not-object"]', '[{"codec":"aac"}]'):
+            with self.subTest(raw=raw):
+                self.assertIsNone(parse_stream_summary_props(raw))
+
+    def test_progressive_and_unknown_field_order_are_not_interlaced(self) -> None:
+        for item in (
+            {"kind": "video", "codec": "h264", "attached_pic": False, "field_order": "progressive"},
+            {"kind": "video", "codec": "h264", "attached_pic": False, "field_order": "unknown"},
+        ):
+            with self.subTest(item=item):
+                props = parse_stream_summary_props(json.dumps([item]))
+                assert props is not None
+                self.assertIs(props.is_interlaced, False)
+
+    def test_missing_field_order_is_unavailable(self) -> None:
+        """field_order 키가 없는 요약은 진행형으로 단정하지 않고 빈칸으로 둠"""
+        summary = json.dumps([{"kind": "video", "codec": "h264", "attached_pic": False}])
+        props = parse_stream_summary_props(summary)
+        assert props is not None
+        self.assertIsNone(props.is_interlaced)
+
+    def test_missing_keys_leave_only_affected_values_unavailable(self) -> None:
+        raw = [
+            {"kind": "video", "codec": "h264", "field_order": "tt"},
+            {"kind": "audio", "codec": "aac", "attached_pic": False},
+            {"kind": "subtitle", "codec": "subrip", "attached_pic": False},
+            {"kind": "attachment", "codec": "ttf"},
+        ]
+        props = parse_stream_summary_props(json.dumps(raw))
+        assert props is not None
+        self.assertIsNone(props.has_cover)
+        self.assertIsNone(props.is_interlaced)
+        self.assertIsNone(props.vr_types)
+        self.assertEqual(props.audio_codecs, ("aac",))
+        self.assertEqual(props.audio_track_count, 1)
+        self.assertEqual(props.subtitle_count, 1)
+        self.assertIsNone(props.attachment_count)
+
+    def test_missing_audio_codec_or_no_audio_shows_empty_codec_text(self) -> None:
+        missing_codec = parse_stream_summary_props(
+            json.dumps([{"kind": "video", "codec": "h264", "attached_pic": False},
+                        {"kind": "audio", "attached_pic": False}])
+        )
+        assert missing_codec is not None
+        self.assertIsNone(missing_codec.audio_codecs)
+        self.assertEqual(missing_codec.audio_codec_text, "")
+        self.assertEqual(missing_codec.audio_track_count, 1)
+        no_audio = parse_stream_summary_props(
+            json.dumps([{"kind": "video", "codec": "h264", "attached_pic": False}])
+        )
+        assert no_audio is not None
+        self.assertEqual(no_audio.audio_codecs, ())
+        self.assertEqual(no_audio.audio_codec_text, "")
+        self.assertEqual(no_audio.audio_track_count, 0)
 
 
 class TestVideoDurationSec(unittest.TestCase):

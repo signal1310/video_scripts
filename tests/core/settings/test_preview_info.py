@@ -239,7 +239,8 @@ class PreviewInfoTableConsistencyTests(unittest.TestCase):
 
         - 인코딩 상태 열은 배치 진행 값이라 영상 정보 항목에 두지 않음
         - 화질 분석 세 열과 FFmpeg 인자 열은 표 전용 값이라 미리 보기 정보 항목에 두지 않음
-        - 저장된 속성을 보여 주는 오디오 비트레이트, 오디오 비율, 10비트, HDR, 인코딩 태그 열도 표 전용이라 두지 않음
+        - 저장된 속성을 보여 주는 오디오 비트레이트, 오디오 비율, 10비트, HDR, 인코딩 태그 열과
+          저장된 스트림 요약, 파일 확장자를 보여 주는 여덟 열도 표 전용이라 두지 않음
         """
         not_in_overlay = {
             VideoTableModel.COL_ENCODE_STATE,
@@ -253,6 +254,14 @@ class PreviewInfoTableConsistencyTests(unittest.TestCase):
             VideoTableModel.COL_TEN_BIT,
             VideoTableModel.COL_HDR,
             VideoTableModel.COL_ENCODE_TAG,
+            VideoTableModel.COL_AUDIO_CODEC,
+            VideoTableModel.COL_AUDIO_TRACKS,
+            VideoTableModel.COL_SUBTITLE_COUNT,
+            VideoTableModel.COL_ATTACHMENT_COUNT,
+            VideoTableModel.COL_COVER_IMAGE,
+            VideoTableModel.COL_INTERLACED,
+            VideoTableModel.COL_VR_INFO,
+            VideoTableModel.COL_FILE_EXT,
         }
         covered = set(TABLE_INFO_COLUMNS.values()) | set(RESOLUTION_INFO_COLUMNS)
         self.assertEqual(covered, set(COL_DEF_MAP) - not_in_overlay)
@@ -273,6 +282,14 @@ class PreviewInfoTableConsistencyTests(unittest.TestCase):
             ColumnId.TEN_BIT.value,
             ColumnId.HDR.value,
             ColumnId.ENCODE_TAG.value,
+            ColumnId.AUDIO_CODEC.value,
+            ColumnId.AUDIO_TRACKS.value,
+            ColumnId.SUBTITLE_COUNT.value,
+            ColumnId.ATTACHMENT_COUNT.value,
+            ColumnId.COVER_IMAGE.value,
+            ColumnId.INTERLACED.value,
+            ColumnId.VR_INFO.value,
+            ColumnId.FILE_EXT.value,
         }
         self.assertEqual(set(TABLE_INFO_COLUMNS), column_ids - merged - not_in_overlay)
         table_backed = set(VIDEO_INFO_KEYS) | set(JUDGMENT_INFO_KEYS)

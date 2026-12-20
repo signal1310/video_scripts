@@ -3,6 +3,7 @@
 - 열 스키마(`table_columns.py`)가 이 모듈의 함수와 표를 가져가 씀
 """
 
+import os
 from collections.abc import Callable
 
 from src.core.config import ClassifierConfig
@@ -25,6 +26,7 @@ from src.core.formatting import (
 )
 from src.core.messages import LABEL_EMPTY_CELL, LABEL_FULL_FRAME_CELL
 from src.core.models import QualityZone, VideoEvaluation
+from src.core.probe_parser import StreamSummaryProps, parse_stream_summary_props
 from src.core.quality_target import format_cq_value
 from src.core.resolution_tiers import RESOLUTION_TIERS
 from src.core.smart_action import (
@@ -244,6 +246,142 @@ def encode_keywords_text(ev: VideoEvaluation) -> str:
 def encode_tag_sort_key(ev: VideoEvaluation) -> str | None:
     """인코딩 태그 정렬 값. 셀에 보이는 키워드 문자열(대소문자 무시), 키워드가 없으면 빈칸(None)"""
     text = encode_keywords_text(ev)
+    return text.casefold() if text else None
+
+
+def stream_summary_props(ev: VideoEvaluation) -> StreamSummaryProps | None:
+    """저장된 stream_summary에서 표시용 속성을 읽음. 요약 문자열별로 캐시된 공용 도우미를 씀"""
+    return parse_stream_summary_props(ev.video.stream_summary)
+
+
+def audio_codec_text(ev: VideoEvaluation) -> str:
+    """오디오 코덱 표시 문자열, 오디오가 없거나 정보가 없으면 빈칸"""
+    props = stream_summary_props(ev)
+    return "" if props is None else props.audio_codec_text
+
+
+def audio_codec_sort_key(ev: VideoEvaluation) -> str | None:
+    """오디오 코덱 정렬 값, 빈칸은 맨 뒤로 가도록 None"""
+    text = audio_codec_text(ev)
+    return text.casefold() if text else None
+
+
+def _count_value(ev: VideoEvaluation, getter: Callable[[StreamSummaryProps], int | None]) -> float | None:
+    props = stream_summary_props(ev)
+    if props is None:
+        return None
+    value = getter(props)
+    return None if value is None else float(value)
+
+
+def _format_count_display(ev: VideoEvaluation, getter: Callable[[StreamSummaryProps], int | None]) -> str:
+    value = _count_value(ev, getter)
+    return "" if value is None else f"{int(value)}"
+
+
+def audio_track_count(ev: VideoEvaluation) -> float | None:
+    """오디오 트랙 수 필터 값, 요약을 읽을 수 없으면 None"""
+    return _count_value(ev, lambda props: props.audio_track_count)
+
+
+def format_audio_track_count_display(ev: VideoEvaluation, _cfg: ClassifierConfig) -> str:
+    """오디오 트랙 수 표시 문자열, 요약을 읽을 수 없으면 빈칸"""
+    return _format_count_display(ev, lambda props: props.audio_track_count)
+
+
+def subtitle_count(ev: VideoEvaluation) -> float | None:
+    """자막 수 필터 값, 요약을 읽을 수 없으면 None"""
+    return _count_value(ev, lambda props: props.subtitle_count)
+
+
+def format_subtitle_count_display(ev: VideoEvaluation, _cfg: ClassifierConfig) -> str:
+    """자막 수 표시 문자열, 요약을 읽을 수 없으면 빈칸"""
+    return _format_count_display(ev, lambda props: props.subtitle_count)
+
+
+def attachment_count(ev: VideoEvaluation) -> float | None:
+    """첨부 수 필터 값, 요약을 읽을 수 없거나 첨부 정보가 없으면 None"""
+    return _count_value(ev, lambda props: props.attachment_count)
+
+
+def format_attachment_count_display(ev: VideoEvaluation, _cfg: ClassifierConfig) -> str:
+    """첨부 수 표시 문자열, 요약을 읽을 수 없거나 첨부 정보가 없으면 빈칸"""
+    return _format_count_display(ev, lambda props: props.attachment_count)
+
+
+def _bool_display(ev: VideoEvaluation, getter: Callable[[StreamSummaryProps], bool | None]) -> str:
+    props = stream_summary_props(ev)
+    if props is None:
+        return ""
+    value = getter(props)
+    return "" if value is None else format_yes_no(value)
+
+
+def _bool_filter_value(ev: VideoEvaluation, getter: Callable[[StreamSummaryProps], bool | None]) -> str | None:
+    text = _bool_display(ev, getter)
+    return text if text else None
+
+
+def _bool_sort_key(ev: VideoEvaluation, getter: Callable[[StreamSummaryProps], bool | None]) -> int | None:
+    props = stream_summary_props(ev)
+    if props is None:
+        return None
+    value = getter(props)
+    return None if value is None else (1 if value else 0)
+
+
+def cover_image_display(ev: VideoEvaluation, _cfg: ClassifierConfig) -> str:
+    """표지 이미지 표시 문자열, 정보가 없으면 빈칸"""
+    return _bool_display(ev, lambda props: props.has_cover)
+
+
+def cover_image_filter_value(ev: VideoEvaluation) -> str | None:
+    """표지 이미지 필터 값, 정보가 없으면 None"""
+    return _bool_filter_value(ev, lambda props: props.has_cover)
+
+
+def cover_image_sort_key(ev: VideoEvaluation) -> int | None:
+    """표지 이미지 정렬 값, 정보가 없으면 빈칸으로 맨 뒤"""
+    return _bool_sort_key(ev, lambda props: props.has_cover)
+
+
+def interlaced_display(ev: VideoEvaluation, _cfg: ClassifierConfig) -> str:
+    """인터레이스 표시 문자열, 정보가 없으면 빈칸"""
+    return _bool_display(ev, lambda props: props.is_interlaced)
+
+
+def interlaced_filter_value(ev: VideoEvaluation) -> str | None:
+    """인터레이스 필터 값, 정보가 없으면 None"""
+    return _bool_filter_value(ev, lambda props: props.is_interlaced)
+
+
+def interlaced_sort_key(ev: VideoEvaluation) -> int | None:
+    """인터레이스 정렬 값, 정보가 없으면 빈칸으로 맨 뒤"""
+    return _bool_sort_key(ev, lambda props: props.is_interlaced)
+
+
+def vr_info_text(ev: VideoEvaluation) -> str:
+    """VR 부가 정보 종류 표시 문자열, 없으면 빈칸"""
+    props = stream_summary_props(ev)
+    return "" if props is None else props.vr_types_text
+
+
+def vr_info_sort_key(ev: VideoEvaluation) -> str | None:
+    """VR 부가 정보 정렬 값, 빈칸은 맨 뒤로 가도록 None"""
+    text = vr_info_text(ev)
+    return text.casefold() if text else None
+
+
+def file_extension(ev: VideoEvaluation) -> str:
+    """파일 이름의 확장자(점 제외, 대문자). 확장자가 없으면 빈칸"""
+    file_name = ev.video.filename.replace("\\", "/").rsplit("/", 1)[-1]
+    _stem, ext = os.path.splitext(file_name)
+    return ext.lstrip(".").upper()
+
+
+def file_extension_sort_key(ev: VideoEvaluation) -> str | None:
+    """확장자 정렬 값, 빈칸은 맨 뒤로 가도록 None"""
+    text = file_extension(ev)
     return text.casefold() if text else None
 
 

@@ -117,6 +117,14 @@ class VideoTableModel(QAbstractTableModel):
     COL_TEN_BIT = 30
     COL_HDR = 31
     COL_ENCODE_TAG = 32
+    COL_AUDIO_CODEC = 33
+    COL_AUDIO_TRACKS = 34
+    COL_SUBTITLE_COUNT = 35
+    COL_ATTACHMENT_COUNT = 36
+    COL_COVER_IMAGE = 37
+    COL_INTERLACED = 38
+    COL_VR_INFO = 39
+    COL_FILE_EXT = 40
     # - 표시 값이 모델 상태(화질 분석 결과, 인코딩 배치, 예정 명령)에서 오는 열
     MODEL_STATE_COLUMNS: ClassVar[tuple[int, ...]] = (
         *FRAME_ANALYSIS_COLUMNS,

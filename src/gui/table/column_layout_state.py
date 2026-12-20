@@ -47,6 +47,14 @@ COL_INDEX_TO_ID: dict[int, ColumnId] = {
     VideoTableModel.COL_TEN_BIT: ColumnId.TEN_BIT,
     VideoTableModel.COL_HDR: ColumnId.HDR,
     VideoTableModel.COL_ENCODE_TAG: ColumnId.ENCODE_TAG,
+    VideoTableModel.COL_AUDIO_CODEC: ColumnId.AUDIO_CODEC,
+    VideoTableModel.COL_AUDIO_TRACKS: ColumnId.AUDIO_TRACKS,
+    VideoTableModel.COL_SUBTITLE_COUNT: ColumnId.SUBTITLE_COUNT,
+    VideoTableModel.COL_ATTACHMENT_COUNT: ColumnId.ATTACHMENT_COUNT,
+    VideoTableModel.COL_COVER_IMAGE: ColumnId.COVER_IMAGE,
+    VideoTableModel.COL_INTERLACED: ColumnId.INTERLACED,
+    VideoTableModel.COL_VR_INFO: ColumnId.VR_INFO,
+    VideoTableModel.COL_FILE_EXT: ColumnId.FILE_EXT,
 }
 COL_ID_TO_INDEX: dict[ColumnId, int] = {cid: col for col, cid in COL_INDEX_TO_ID.items()}
 

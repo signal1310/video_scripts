@@ -232,6 +232,14 @@ class ColumnLayoutApplyTests(GuiTestCase):
             ColumnId.TEN_BIT,
             ColumnId.HDR,
             ColumnId.ENCODE_TAG,
+            ColumnId.AUDIO_CODEC,
+            ColumnId.AUDIO_TRACKS,
+            ColumnId.SUBTITLE_COUNT,
+            ColumnId.ATTACHMENT_COUNT,
+            ColumnId.COVER_IMAGE,
+            ColumnId.INTERLACED,
+            ColumnId.VR_INFO,
+            ColumnId.FILE_EXT,
         }
         old_cols = [
             col
@@ -274,9 +282,9 @@ class ColumnLayoutApplyTests(GuiTestCase):
                 self.assertEqual(view.isColumnHidden(col), saved_hidden[col])
         self.assertEqual(
             [header.logicalIndex(index) for index in range(len(saved_order), len(DEFAULT_COL_ORDER))],
-            list(DEFAULT_COL_ORDER[-5:]),
+            list(DEFAULT_COL_ORDER[-13:]),
         )
-        for col in DEFAULT_COL_ORDER[-5:]:
+        for col in DEFAULT_COL_ORDER[-13:]:
             with self.subTest(new_col=col):
                 self.assertTrue(view.isColumnHidden(col))
                 self.assertGreater(view.column_width_for_state(col), 0)

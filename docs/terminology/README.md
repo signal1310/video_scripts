@@ -137,6 +137,14 @@
 | 오디오 비율 | `audio_share` (`AUDIO_SHARE`) |
 | 10비트 | `is_10bit` (`TEN_BIT`) |
 | HDR | `is_hdr` (`HDR`) |
+| 오디오 코덱 | `audio_codec` (`AUDIO_CODEC`) |
+| 오디오 트랙 수 | `audio_tracks` (`AUDIO_TRACKS`) |
+| 자막 수 | `subtitle_count` (`SUBTITLE_COUNT`) |
+| 첨부 수 | `attachment_count` (`ATTACHMENT_COUNT`) |
+| 표지 이미지 | `cover_image` (`COVER_IMAGE`, `has_cover`) |
+| 인터레이스 | `interlaced` (`INTERLACED`, `is_interlaced`) |
+| VR 부가 정보 | `vr_info` (`VR_INFO`, `vr_types`) |
+| 확장자 | `file_ext` (`FILE_EXT`) |
 | 조기 중단 | `early_stop` (`EarlyStopJudge`, `EarlyStopWatch`, `EARLY_STOP_REASON`, `EARLY_STOP_MIN_PROGRESS`, `EARLY_STOP_MARGIN`, `EARLY_STOP_RECHECK_SEC`, `early_stop_progress`, `early_stop_estimate_bytes`) |
 | 인코딩 이력 지문 | `encode_fingerprint` (`EncodeFingerprint`, `compute_encode_fingerprint`) |
 | 인코딩 결과 사유 | `encode_reasons` (`gate_failure`, `processing_error`, `encode_failed`, `encode_retry_failed`, `replace_pending`, `tag_write_failed`) |

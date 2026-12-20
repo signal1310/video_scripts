@@ -52,19 +52,26 @@ from src.gui.table.column_filters import (
 )
 from src.gui.table.numeric_buckets import NumericBucketKind
 from src.gui.table.table_cell_tooltips import (
+    ATTACHMENT_EXPLANATION,
     action_cell_tip,
     after_size_cell_tip,
+    attachment_cell_tip,
     audio_bitrate_cell_tip,
+    audio_codec_cell_tip,
     audio_share_cell_tip,
+    audio_track_cell_tip,
     bitrate_cell_tip,
     codec_cell_tip,
+    cover_image_cell_tip,
     duration_cell_tip,
     encode_state_cell_tip,
     encode_tag_cell_tip,
     est_encode_time_cell_tip,
+    file_ext_cell_tip,
     fps_cell_tip,
     hdr_cell_tip,
     height_cell_tip,
+    interlaced_cell_tip,
     keyframe_cell_tip,
     optimal_bitrate_cell_tip,
     out_bitrate_cell_tip,
@@ -75,8 +82,10 @@ from src.gui.table.table_cell_tooltips import (
     saved_per_min_cell_tip,
     saved_size_cell_tip,
     size_cell_tip,
+    subtitle_cell_tip,
     target_ratio_cell_tip,
     ten_bit_cell_tip,
+    vr_info_cell_tip,
     width_cell_tip,
     zone_cell_tip,
 )
@@ -87,21 +96,36 @@ from src.gui.table.table_column_formats import (
     OUTPUT_RES_FILTER_LABELS,
     action_badge,
     action_foreground,
+    attachment_count,
     audio_bitrate_kbps,
+    audio_codec_sort_key,
+    audio_codec_text,
     audio_share_percent,
+    audio_track_count,
+    cover_image_display,
+    cover_image_filter_value,
+    cover_image_sort_key,
     encode_keywords_text,
     encode_tag_sort_key,
     fg_output_res,
     fg_rotate,
+    file_extension,
+    file_extension_sort_key,
+    format_attachment_count_display,
     format_audio_bitrate_display,
     format_audio_share_display,
+    format_audio_track_count_display,
     format_duration,
     format_keyframe_display,
     format_output_res_display,
     format_quality_value_display,
     format_rotate_text,
     format_saved_per_min_display,
+    format_subtitle_count_display,
     format_yes_no,
+    interlaced_display,
+    interlaced_filter_value,
+    interlaced_sort_key,
     keyframe_filter_value,
     keyframe_icon_name,
     output_res_filter_value,
@@ -109,6 +133,9 @@ from src.gui.table.table_column_formats import (
     reason_foreground,
     rotate_icon_name,
     size_unit_desc,
+    subtitle_count,
+    vr_info_sort_key,
+    vr_info_text,
 )
 from src.gui.table.table_column_styles import (
     FONT_MONO,
@@ -685,6 +712,137 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
         filter_value=encode_keywords_text,
         sort_value=encode_tag_sort_key,
         align=ALIGN_LEFT,
+    ),
+    TableColumnDef(
+        col_id=33,
+        header=COLUMN_LABELS[ColumnId.AUDIO_CODEC].short,
+        full_header=COLUMN_LABELS[ColumnId.AUDIO_CODEC].full,
+        spec=ColumnSpec(33, ColumnDataType.CATEGORY),
+        tooltip_factory=_static_tip(
+            "영상에 포함된 오디오 스트림의 인코딩 코덱입니다. 오디오가 여러 개이면 서로 다른 코덱을 "
+            "쉼표로 나열하며, 오디오가 없거나 정보를 알 수 없으면 비어 있습니다."
+        ),
+        cell_tooltip=audio_codec_cell_tip,
+        filter_value=audio_codec_text,
+        sort_value=audio_codec_sort_key,
+        align=ALIGN_CENTER,
+    ),
+    TableColumnDef(
+        col_id=34,
+        header=COLUMN_LABELS[ColumnId.AUDIO_TRACKS].short,
+        full_header=COLUMN_LABELS[ColumnId.AUDIO_TRACKS].full,
+        spec=_num_spec(
+            34,
+            "",
+            0,
+            1.0,
+            NumericBucketKind.NONE,
+            nullable_label="오디오 트랙 정보 없음",
+        ),
+        tooltip_factory=_static_tip(
+            "영상에 포함된 오디오 트랙의 수입니다. 더빙이나 여러 언어를 위해 트랙이 여러 개일 수 있습니다."
+        ),
+        cell_tooltip=audio_track_cell_tip,
+        filter_value=audio_track_count,
+        display_value=format_audio_track_count_display,
+        font_kind=FONT_MONO,
+    ),
+    TableColumnDef(
+        col_id=35,
+        header=COLUMN_LABELS[ColumnId.SUBTITLE_COUNT].short,
+        full_header=COLUMN_LABELS[ColumnId.SUBTITLE_COUNT].full,
+        spec=_num_spec(
+            35,
+            "",
+            0,
+            1.0,
+            NumericBucketKind.NONE,
+            nullable_label="자막 정보 없음",
+        ),
+        tooltip_factory=_static_tip(
+            "영상 파일 안에 포함된 자막 트랙의 수입니다. 자막이 없으면 0으로 표시합니다."
+        ),
+        cell_tooltip=subtitle_cell_tip,
+        filter_value=subtitle_count,
+        display_value=format_subtitle_count_display,
+        font_kind=FONT_MONO,
+    ),
+    TableColumnDef(
+        col_id=36,
+        header=COLUMN_LABELS[ColumnId.ATTACHMENT_COUNT].short,
+        full_header=COLUMN_LABELS[ColumnId.ATTACHMENT_COUNT].full,
+        spec=_num_spec(
+            36,
+            "",
+            0,
+            1.0,
+            NumericBucketKind.NONE,
+            nullable_label="첨부 정보 없음",
+        ),
+        tooltip_factory=_static_tip(ATTACHMENT_EXPLANATION),
+        cell_tooltip=attachment_cell_tip,
+        filter_value=attachment_count,
+        display_value=format_attachment_count_display,
+        font_kind=FONT_MONO,
+    ),
+    TableColumnDef(
+        col_id=37,
+        header=COLUMN_LABELS[ColumnId.COVER_IMAGE].short,
+        full_header=COLUMN_LABELS[ColumnId.COVER_IMAGE].full,
+        spec=ColumnSpec(37, ColumnDataType.ENUM, preset_values=BOOL_FILTER_LABELS),
+        tooltip_factory=_static_tip(
+            "영상 파일에 표지 이미지가 내장되어 있는지 나타냅니다. 앨범 커버처럼 영상 스트림과 별도로 들어 있는 "
+            "이미지가 있으면 예, 없으면 아니오로 표시합니다."
+        ),
+        cell_tooltip=cover_image_cell_tip,
+        filter_value=cover_image_filter_value,
+        display_value=cover_image_display,
+        sort_value=cover_image_sort_key,
+        align=ALIGN_CENTER,
+    ),
+    TableColumnDef(
+        col_id=38,
+        header=COLUMN_LABELS[ColumnId.INTERLACED].short,
+        full_header=COLUMN_LABELS[ColumnId.INTERLACED].full,
+        spec=ColumnSpec(38, ColumnDataType.ENUM, preset_values=BOOL_FILTER_LABELS),
+        tooltip_factory=_static_tip(
+            "영상이 인터레이스 방식인지 나타냅니다. 인터레이스는 한 화면을 홀수 줄과 짝수 줄로 나누어 "
+            "번갈아 표시하는 방식이며, 해당하면 예, 아니오로 표시합니다."
+        ),
+        cell_tooltip=interlaced_cell_tip,
+        filter_value=interlaced_filter_value,
+        display_value=interlaced_display,
+        sort_value=interlaced_sort_key,
+        align=ALIGN_CENTER,
+    ),
+    TableColumnDef(
+        col_id=39,
+        header=COLUMN_LABELS[ColumnId.VR_INFO].short,
+        full_header=COLUMN_LABELS[ColumnId.VR_INFO].full,
+        spec=ColumnSpec(39, ColumnDataType.CATEGORY),
+        tooltip_factory=_static_tip(
+            "영상에 VR 재생용 부가 정보가 있는지 나타내며, 있는 정보의 이름을 보여 줍니다. "
+            "Spherical Mapping(구면 투영)은 360도로 둘러보는 영상의 투영 방식이고, "
+            "Stereo 3D(입체 3D)는 좌우나 상하에 두 시점을 담은 입체 영상 정보입니다. 정보가 없으면 비어 있습니다."
+        ),
+        cell_tooltip=vr_info_cell_tip,
+        filter_value=vr_info_text,
+        sort_value=vr_info_sort_key,
+        align=ALIGN_LEFT,
+    ),
+    TableColumnDef(
+        col_id=40,
+        header=COLUMN_LABELS[ColumnId.FILE_EXT].short,
+        full_header=COLUMN_LABELS[ColumnId.FILE_EXT].full,
+        spec=ColumnSpec(40, ColumnDataType.CATEGORY),
+        tooltip_factory=_static_tip(
+            "표시된 파일 이름의 확장자입니다. 점을 빼고 대문자로 표시하며, 파일 안의 실제 내부 컨테이너 "
+            "형식(FFmpeg가 읽은 값)과 다를 수 있습니다. 확장자가 없으면 비어 있습니다."
+        ),
+        cell_tooltip=file_ext_cell_tip,
+        filter_value=file_extension,
+        sort_value=file_extension_sort_key,
+        align=ALIGN_CENTER,
     ),
 )
 

@@ -7,6 +7,8 @@ import re
 import statistics
 import zlib
 from collections.abc import Mapping
+from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 from src.core.encode_tag import parse_encode_tag
@@ -29,6 +31,8 @@ HDR_COLOR_TRANSFERS: frozenset[str] = frozenset({"smpte2084", "arib-std-b67"})
 DOVI_SIDE_DATA_MARKER: str = "dovi"
 # - 구면 투영과 입체 정보는 VR 영상의 부가 정보로 판단하며, 인코딩 계획과 화질 분석이 함께 씀
 VR_SIDE_DATA_TYPES: frozenset[str] = frozenset({"Spherical Mapping", "Stereo 3D"})
+INTERLACED_FIELD_ORDERS: frozenset[str] = frozenset({"tt", "bb", "tb", "bt"})
+STREAM_SUMMARY_CACHE_SIZE: int = 4096
 HIGH_BIT_DEPTH_MIN_BITS: int = 10
 HIGH_BIT_DEPTH_PIX_FMT_MARKERS: tuple[str, ...] = (
     "p10",
@@ -430,6 +434,172 @@ def _side_data_types(stream: Mapping[str, Any]) -> list[str]:
         for item in side_data
         if isinstance(item, Mapping) and item.get("side_data_type") in VR_SIDE_DATA_TYPES
     ]
+
+
+@dataclass(frozen=True, slots=True)
+class StreamSummaryProps:
+    """저장된 스트림 요약에서 표로 보여 줄 속성만 뽑은 결과
+
+    - 요약 자체를 해석할 수 없으면 `parse_stream_summary_props`가 None을 반환함
+    - 개별 항목의 키가 없어 판단할 수 없는 값은 None으로 두어 빈칸으로 보이게 함
+    """
+
+    audio_codecs: tuple[str, ...] | None
+    audio_track_count: int
+    subtitle_count: int
+    attachment_count: int | None
+    has_cover: bool | None
+    is_interlaced: bool | None
+    vr_types: tuple[str, ...] | None
+
+    @property
+    def audio_codec_text(self) -> str:
+        """오디오 코덱 표시 문자열, 오디오가 없거나 정보를 알 수 없으면 빈 문자열"""
+        if not self.audio_codecs:
+            return ""
+        return ", ".join(self.audio_codecs)
+
+    @property
+    def vr_types_text(self) -> str:
+        """VR 부가 정보 종류 표시 문자열, 정보가 없으면 빈 문자열"""
+        if not self.vr_types:
+            return ""
+        return ", ".join(self.vr_types)
+
+
+def _validated_stream_items(
+    stream_summary: str,
+) -> list[tuple[Mapping[str, Any], str]] | None:
+    """저장된 요약 JSON을 풀어 (스트림 항목, 종류) 목록으로 만듦, 형식이 틀리면 None"""
+    if not stream_summary:
+        return None
+    try:
+        raw: Any = json.loads(stream_summary)
+    except ValueError:
+        return None
+    if not isinstance(raw, list) or not raw:
+        return None
+    items: list[tuple[Mapping[str, Any], str]] = []
+    for entry in raw:
+        if not isinstance(entry, Mapping):
+            return None
+        kind_raw = entry.get("kind")
+        if not isinstance(kind_raw, str) or not kind_raw.strip():
+            return None
+        items.append((entry, kind_raw.strip().lower()))
+    return items
+
+
+def _attached_pic_flag(item: Mapping[str, Any]) -> bool | None:
+    """스트림 항목의 attached_pic 값, 키가 없거나 불리언이 아니면 None"""
+    value = item.get("attached_pic")
+    return value if isinstance(value, bool) else None
+
+
+def _audio_codecs(items: list[tuple[Mapping[str, Any], str]]) -> tuple[str, ...] | None:
+    """오디오 스트림의 코덱 목록, 코덱이 빠지거나 비어 있으면 None"""
+    codecs: list[str] = []
+    for item, kind in items:
+        if kind != "audio":
+            continue
+        raw_codec = item.get("codec")
+        if not isinstance(raw_codec, str) or not raw_codec.strip():
+            return None
+        codec = raw_codec.strip()
+        if codec not in codecs:
+            codecs.append(codec)
+    return tuple(codecs)
+
+
+def _attachment_count(items: list[tuple[Mapping[str, Any], str]]) -> int | None:
+    """표지가 아닌 첨부 스트림 수, 첨부 항목의 attached_pic 키가 없으면 None"""
+    count = 0
+    for item, kind in items:
+        if kind != "attachment":
+            continue
+        attached = _attached_pic_flag(item)
+        if attached is None:
+            return None
+        if not attached:
+            count += 1
+    return count
+
+
+def _primary_video(
+    items: list[tuple[Mapping[str, Any], str]],
+) -> tuple[Mapping[str, Any] | None, bool]:
+    """표지가 아닌 첫 영상 스트림과 attached_pic 키 누락 여부
+
+    - attached_pic 키가 빠진 영상이 있으면 어느 스트림이 표지인지 판단할 수 없어 (None, True)
+    """
+    videos = [(item, _attached_pic_flag(item)) for item, kind in items if kind == "video"]
+    if any(flag is None for _item, flag in videos):
+        return None, True
+    for item, flag in videos:
+        if flag is False:
+            return item, False
+    return None, False
+
+
+def _interlaced_flag(primary: Mapping[str, Any] | None) -> bool | None:
+    """주 영상 스트림의 field_order로 인터레이스 여부 판정
+
+    - 요약은 ffprobe가 필드 순서를 알려 준 경우에만 field_order 키를 넣으므로, 키가 없으면 예전 캐시 행이거나
+      ffprobe가 값을 빼놓은 것이라 판단할 수 없어 None으로 둠
+    - 주 영상이 없으면 인터레이스가 아님
+    """
+    if primary is None:
+        return False
+    if "field_order" not in primary:
+        return None
+    raw = primary["field_order"]
+    if not isinstance(raw, str):
+        return None
+    order = raw.strip().lower()
+    if not order:
+        return None
+    return order in INTERLACED_FIELD_ORDERS
+
+
+def _vr_types(primary: Mapping[str, Any] | None) -> tuple[str, ...] | None:
+    """주 영상 스트림의 VR 부가 정보 종류 목록, 형식이 틀리면 None"""
+    if primary is None:
+        return ()
+    raw = primary.get("side_data_types", [])
+    if not isinstance(raw, list):
+        return None
+    types: list[str] = []
+    for value in raw:
+        if isinstance(value, str) and value in VR_SIDE_DATA_TYPES and value not in types:
+            types.append(value)
+    return tuple(types)
+
+
+@lru_cache(maxsize=STREAM_SUMMARY_CACHE_SIZE)
+def parse_stream_summary_props(stream_summary: str) -> StreamSummaryProps | None:
+    """저장된 stream_summary JSON에서 표시용 속성을 한 번에 계산해 요약 문자열별로 캐시
+
+    - 캐시된 프로빙은 하지 않고 저장된 요약만 읽어 예전 행에서 키가 빠지면 그 항목만 빈칸으로 둠
+    """
+    items = _validated_stream_items(stream_summary)
+    if items is None:
+        return None
+    videos = [(item, _attached_pic_flag(item)) for item, kind in items if kind == "video"]
+    has_cover: bool | None = (
+        None
+        if any(flag is None for _item, flag in videos)
+        else any(flag is True for _item, flag in videos)
+    )
+    primary, video_flag_missing = _primary_video(items)
+    return StreamSummaryProps(
+        audio_codecs=_audio_codecs(items),
+        audio_track_count=sum(1 for _item, kind in items if kind == "audio"),
+        subtitle_count=sum(1 for _item, kind in items if kind == "subtitle"),
+        attachment_count=_attachment_count(items),
+        has_cover=has_cover,
+        is_interlaced=None if video_flag_missing else _interlaced_flag(primary),
+        vr_types=None if video_flag_missing else _vr_types(primary),
+    )
 
 
 def _extract_probe_keywords(tags: Mapping[str, str]) -> str:

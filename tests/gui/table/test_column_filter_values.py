@@ -1,5 +1,6 @@
 """작업 중 분류 설정이 바뀔 때 사라진 열 필터 선택 값 정리를 검증"""
 
+import json
 import os
 import unittest
 from dataclasses import replace
@@ -316,6 +317,59 @@ class LegacyFullFrameFilterRestoreTests(unittest.TestCase):
         self.assertEqual(rows[0], rows[1])
         self.assertEqual(rows[2], rows[3])
         self.assertEqual(rows[2], 1)
+
+
+class BlankEnumFilterRestoreTests(unittest.TestCase):
+    """빈칸을 고른 표지 이미지와 인터레이스 필터가 복원에서 사라지지 않는지 검증"""
+
+    def test_blank_only_value_survives_restore(self) -> None:
+        """빈칸만 고른 필터가 닫힌 값 집합 정리에서 통째로 사라지지 않음"""
+        for col in (VideoTableModel.COL_COVER_IMAGE, VideoTableModel.COL_INTERLACED):
+            with self.subTest(col=col):
+                snapshot = ColumnFilterSnapshot(selected_values=("",))
+                kept = prune_stale_values(snapshot, col, None)
+                assert kept is not None
+                self.assertEqual(kept.selected_values, ("",))
+
+    def test_blank_and_yes_values_survive_restore(self) -> None:
+        """빈칸과 예를 함께 고른 필터가 복원에서 빈칸을 잃지 않음"""
+        for col in (VideoTableModel.COL_COVER_IMAGE, VideoTableModel.COL_INTERLACED):
+            with self.subTest(col=col):
+                snapshot = ColumnFilterSnapshot(selected_values=("", "예"))
+                kept = prune_stale_values(snapshot, col, ClassifierConfig())
+                assert kept is not None
+                self.assertEqual(kept.selected_values, ("", "예"))
+
+    def test_restored_blank_filter_matches_only_blank_rows(self) -> None:
+        """apply_saved_filters로 복원한 빈칸 필터가 빈칸 행만 남기고 유지되는지 검증"""
+        summary = json.dumps([
+            {"kind": "video", "codec": "h264", "attached_pic": False, "field_order": "progressive"}
+        ])
+        model = VideoTableModel(config=ClassifierConfig())
+        model.set_data_source(
+            [
+                make_eval(video=make_video(filename="known.mp4", stream_summary=summary)),
+                make_eval(video=make_video(filename="unknown.mp4", stream_summary="")),
+            ],
+            root_dir="C:/work",
+        )
+        proxy = VideoSortFilterProxyModel()
+        proxy.setSourceModel(model)
+        changes = apply_saved_filters(
+            proxy,
+            {
+                "interlaced": ColumnFilterSnapshot(selected_values=("",)),
+                "cover_image": ColumnFilterSnapshot(selected_values=("", "예")),
+            },
+        )
+        self.assertEqual(changes, {})
+        rule = proxy.get_column_filter(VideoTableModel.COL_INTERLACED)
+        assert rule is not None
+        self.assertEqual(rule.selected_values, frozenset({""}))
+        cover_rule = proxy.get_column_filter(VideoTableModel.COL_COVER_IMAGE)
+        assert cover_rule is not None
+        self.assertEqual(cover_rule.selected_values, frozenset({"", "예"}))
+        self.assertEqual(proxy.rowCount(), 1)
 
 
 if __name__ == "__main__":

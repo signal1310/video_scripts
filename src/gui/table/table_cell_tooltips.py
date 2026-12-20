@@ -12,6 +12,8 @@ from src.gui.table.table_column_formats import (
     audio_bitrate_kbps,
     audio_share_percent,
     encode_keywords_text,
+    file_extension,
+    stream_summary_props,
 )
 from src.service.encode.encode_preview import PlannedCommand, plan_approximation_note
 
@@ -210,6 +212,104 @@ def encode_tag_cell_tip(ev: VideoEvaluation) -> str:
     if ev.video.has_encode_tag:
         return "인코딩 태그가 있지만 표시할 키워드가 없습니다."
     return "인코딩 태그가 없습니다."
+
+
+ATTACHMENT_EXPLANATION: str = (
+    "영상 파일 안에 함께 들어 있는 첨부 파일 수입니다. 주로 자막을 표시할 때 쓰는 글꼴 파일처럼 "
+    "영상 파일에 내장된 파일을 세며, 표지 이미지는 세지 않습니다. 전자 메일의 첨부 파일과는 다릅니다."
+)
+_VR_TYPE_EXPLANATIONS: dict[str, str] = {
+    "Spherical Mapping": "Spherical Mapping(구면 투영): 360도로 둘러보는 영상의 구면 투영 정보입니다.",
+    "Stereo 3D": "Stereo 3D(입체 3D): 좌우나 상하에 두 시점을 담은 입체 영상 정보입니다.",
+}
+
+
+def audio_codec_cell_tip(ev: VideoEvaluation) -> str:
+    """오디오 코덱 셀 툴팁, 코덱이나 정보 없음 사유를 안내"""
+    props = stream_summary_props(ev)
+    if props is None:
+        return "저장된 스트림 정보가 없어 오디오 코덱을 확인할 수 없습니다."
+    if props.audio_codecs is None:
+        return "오디오 코덱 정보를 확인할 수 없습니다."
+    if not props.audio_codecs:
+        return "오디오 스트림이 없습니다."
+    return f"오디오 코덱은 {props.audio_codec_text}입니다."
+
+
+def audio_track_cell_tip(ev: VideoEvaluation) -> str:
+    """오디오 트랙 수 셀 툴팁"""
+    props = stream_summary_props(ev)
+    if props is None:
+        return "저장된 스트림 정보가 없어 오디오 트랙 수를 확인할 수 없습니다."
+    return f"오디오 트랙 {props.audio_track_count}개가 있습니다."
+
+
+def subtitle_cell_tip(ev: VideoEvaluation) -> str:
+    """자막 수 셀 툴팁"""
+    props = stream_summary_props(ev)
+    if props is None:
+        return "저장된 스트림 정보가 없어 자막 수를 확인할 수 없습니다."
+    return f"영상 파일 안에 포함된 자막 트랙 {props.subtitle_count}개가 있습니다."
+
+
+def attachment_cell_tip(ev: VideoEvaluation) -> str:
+    """첨부 수 셀 툴팁, 내장 파일만 세는 점과 표지 이미지, 전자 메일 첨부와의 차이를 안내"""
+    props = stream_summary_props(ev)
+    if props is None:
+        return "저장된 스트림 정보가 없어 첨부 수를 확인할 수 없습니다."
+    if props.attachment_count is None:
+        return "첨부 수를 확인할 수 없습니다."
+    return f"첨부 {props.attachment_count}개입니다. {ATTACHMENT_EXPLANATION}"
+
+
+def cover_image_cell_tip(ev: VideoEvaluation) -> str:
+    """표지 이미지 셀 툴팁"""
+    props = stream_summary_props(ev)
+    if props is None:
+        return "저장된 스트림 정보가 없어 표지 이미지를 확인할 수 없습니다."
+    if props.has_cover is None:
+        return "표지 이미지 정보를 확인할 수 없습니다."
+    if props.has_cover:
+        return "영상 파일에 내장된 표지 이미지가 있습니다."
+    return "영상 파일에 내장된 표지 이미지가 없습니다."
+
+
+def interlaced_cell_tip(ev: VideoEvaluation) -> str:
+    """인터레이스 셀 툴팁, 방식의 뜻을 함께 안내"""
+    props = stream_summary_props(ev)
+    if props is None:
+        return "저장된 스트림 정보가 없어 인터레이스 여부를 확인할 수 없습니다."
+    if props.is_interlaced is None:
+        return "인터레이스 여부를 확인할 수 없습니다."
+    if props.is_interlaced:
+        return "인터레이스 영상입니다. 한 화면을 홀수 줄과 짝수 줄로 나누어 번갈아 표시하는 방식입니다."
+    return "인터레이스 영상이 아닙니다. 한 화면을 한 번에 표시하는 순차 주사 방식입니다."
+
+
+def vr_info_cell_tip(ev: VideoEvaluation) -> str:
+    """VR 부가 정보 셀 툴팁, 있는 정보의 뜻을 풀어 안내"""
+    props = stream_summary_props(ev)
+    if props is None:
+        return "저장된 스트림 정보가 없어 VR 부가 정보를 확인할 수 없습니다."
+    if props.vr_types is None:
+        return "VR 부가 정보를 확인할 수 없습니다."
+    if not props.vr_types:
+        return "VR 부가 정보가 없습니다."
+    lines = ["VR 부가 정보가 있습니다."]
+    lines.extend(
+        _VR_TYPE_EXPLANATIONS.get(kind, f"{kind}: VR 부가 정보입니다.")
+        for kind in props.vr_types
+    )
+    return "\n".join(lines)
+
+
+def file_ext_cell_tip(ev: VideoEvaluation) -> str:
+    """확장자 셀 툴팁, 파일 이름 확장자이며 내부 컨테이너와 다를 수 있음을 안내"""
+    extension = file_extension(ev)
+    container_note = "파일 안의 실제 내부 컨테이너 형식(FFmpeg가 읽은 값)과 다를 수 있습니다."
+    if extension:
+        return f"파일 이름의 확장자는 {extension}입니다. {container_note}"
+    return f"파일 이름에 확장자가 없습니다. {container_note}"
 
 
 def reason_cell_tip(ev: VideoEvaluation) -> str:

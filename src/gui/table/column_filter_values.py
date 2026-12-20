@@ -190,7 +190,8 @@ def _has_numeric_constraint(snapshot: ColumnFilterSnapshot) -> bool:
 def _closed_value_set(spec: ColumnSpec, config: ClassifierConfig | None) -> frozenset[str]:
     """열의 선택 가능한 값 집합, 값 집합이 정해지지 않은 열은 빈 집합"""
     if spec.data_type is ColumnDataType.ENUM:
-        return frozenset(spec.preset_values)
+        # - 값이 없는 행의 필터 선택지가 빈 문자열이므로 닫힌 값 집합에 포함함
+        return frozenset((*spec.preset_values, ""))
     if spec.data_type is ColumnDataType.NUMBER and spec.bucket_kind is not NumericBucketKind.NONE:
         return frozenset(bucket.key for bucket in build_numeric_buckets(spec.bucket_kind, config))
     return frozenset()

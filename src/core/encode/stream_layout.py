@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.core.probe_parser import (
+    INTERLACED_FIELD_ORDERS,
     VR_SIDE_DATA_TYPES,
     format_tags,
     is_dovi_side_data_type,
@@ -22,7 +23,6 @@ KIND_SUBTITLE: str = "subtitle"
 KIND_ATTACHMENT: str = "attachment"
 KIND_DATA: str = "data"
 
-INTERLACED_FIELD_ORDERS: frozenset[str] = frozenset({"tt", "bb", "tb", "bt"})
 TEXT_SUBTITLE_CODECS: frozenset[str] = frozenset(
     {"subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text"}
 )

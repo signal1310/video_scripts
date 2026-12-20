@@ -77,7 +77,8 @@ class StoredPropColumnContractTests(unittest.TestCase):
         self.assertEqual(COLUMN_LABELS[ColumnId.HDR].short, "HDR")
         self.assertEqual(COLUMN_LABELS[ColumnId.ENCODE_TAG].full, "인코딩 태그")
         self.assertEqual(COLUMN_LABELS[ColumnId.ENCODE_TAG].short, "태그")
-        self.assertEqual(DEFAULT_COL_ORDER[-5:], _NEW_COLS)
+        start = DEFAULT_COL_ORDER.index(_NEW_COLS[0])
+        self.assertEqual(DEFAULT_COL_ORDER[start : start + len(_NEW_COLS)], _NEW_COLS)
 
     def test_filter_specs_follow_existing_numeric_text_and_boolean_types(self) -> None:
         bitrate = VideoTableModel.get_column_spec(VideoTableModel.COL_AUDIO_BITRATE)

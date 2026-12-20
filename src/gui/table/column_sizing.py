@@ -79,6 +79,14 @@ MIN_COL_WIDTHS: dict[int, int] = {
     VideoTableModel.COL_TEN_BIT: 44,
     VideoTableModel.COL_HDR: 40,
     VideoTableModel.COL_ENCODE_TAG: 78,
+    VideoTableModel.COL_AUDIO_CODEC: 62,
+    VideoTableModel.COL_AUDIO_TRACKS: 58,
+    VideoTableModel.COL_SUBTITLE_COUNT: 48,
+    VideoTableModel.COL_ATTACHMENT_COUNT: 48,
+    VideoTableModel.COL_COVER_IMAGE: 44,
+    VideoTableModel.COL_INTERLACED: 58,
+    VideoTableModel.COL_VR_INFO: 60,
+    VideoTableModel.COL_FILE_EXT: 50,
 }
 # - 값 목록이 고정된 열은 표본 행 대신 목록 전체의 폭으로 잼. 표본 밖 행에만 있는 긴 값이 잘리는 것을 막음
 FIXED_VALUE_COLUMNS: dict[int, tuple[str, ...]] = {
@@ -119,6 +127,14 @@ DEFAULT_COL_ORDER: tuple[int, ...] = (
     VideoTableModel.COL_TEN_BIT,
     VideoTableModel.COL_HDR,
     VideoTableModel.COL_ENCODE_TAG,
+    VideoTableModel.COL_AUDIO_CODEC,
+    VideoTableModel.COL_AUDIO_TRACKS,
+    VideoTableModel.COL_SUBTITLE_COUNT,
+    VideoTableModel.COL_ATTACHMENT_COUNT,
+    VideoTableModel.COL_COVER_IMAGE,
+    VideoTableModel.COL_INTERLACED,
+    VideoTableModel.COL_VR_INFO,
+    VideoTableModel.COL_FILE_EXT,
 )
 ALL_COLUMNS: frozenset[int] = frozenset(range(len(VideoTableModel.HEADERS)))
 DEFAULT_HIDDEN_COLS: frozenset[int] = frozenset(
@@ -137,6 +153,14 @@ DEFAULT_HIDDEN_COLS: frozenset[int] = frozenset(
         VideoTableModel.COL_TEN_BIT,
         VideoTableModel.COL_HDR,
         VideoTableModel.COL_ENCODE_TAG,
+        VideoTableModel.COL_AUDIO_CODEC,
+        VideoTableModel.COL_AUDIO_TRACKS,
+        VideoTableModel.COL_SUBTITLE_COUNT,
+        VideoTableModel.COL_ATTACHMENT_COUNT,
+        VideoTableModel.COL_COVER_IMAGE,
+        VideoTableModel.COL_INTERLACED,
+        VideoTableModel.COL_VR_INFO,
+        VideoTableModel.COL_FILE_EXT,
     }
 )
 

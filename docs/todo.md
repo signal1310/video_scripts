@@ -73,6 +73,7 @@
 * **(선택) 시작 직후 설정창 미리 만들기 멈춤**: `dialog_coordinator.py` `prewarm_settings_dialog` 중 `shortcut_row.py` 스타일 재적용 0.5~0.6초 멈춤 개선.
 * **(예정) 화질 기준값 상한 36 확대 뒤 보호 한도 확정**: `protect_cq_delta_max` 기본 하향 또는 절대 상한 40 유지 최종 결정([calibration.md](policy/calibration.md)).
 * **(보류) 콜드 캐시 GUI 멈춤 측정**: 웜 캐시/빈 파일 기준 외 재부팅 콜드 측정 미수행.
+* **(추후) 아키텍처 테스트 자식 프로세스 멈춤 원인 조사**: [`test_architecture.py`](../tests/tools/test_architecture.py)가 자식 프로세스 실행에 제한 시간과 닫힌 표준 입력을 적용하고 멈춤과 비정상 종료를 한국어 실패 메시지로 바꾸지만, 실제 멈춤의 원인(어느 모듈 임포트에서 멈추는지)은 재현하지 못했으므로 별도로 조사함.
 * **(추후) 검증 시간 130초대 목표 미달**: `check.ps1` 전체 실행은 150초 이하를 달성했으나 130초대에는 미달. 남은 샤드 병목은 설정 대화상자, 되돌리기 등 GUI 테스트와 인코딩 서비스 테스트. GUI/FFmpeg 테스트 다이어트(불필요한 창과 스타일시트 반복 생성 축소, 실제 FFmpeg 테스트 기본 포함 여부 정리)는 미착수([`validation.md`](policy/validation.md) 통합 검증 절 참조).
 * **(보류) 저장 시 미러 테스트 워처**: 사용자가 편집 루프 대기를 불편으로 확인할 때만 진행. 나머지 보조 도구 후보(`basedpyright --watch`, `ty`/`pyrefly`, CI 오프로딩)는 [`calibration.md`](policy/calibration.md) 기각 대안 절의 재검토 조건을 따름.
 * **(선택) 빠른 검사의 비파이썬 변경 안내**: 변경 경로에 `.py`와 `.md`가 없으면 대상 없음 안내 없이 끝남. 현재 테스트가 이 동작을 고정하고 있어 안내 추가 여부를 정책으로 먼저 결정해야 함.
@@ -81,6 +82,7 @@
 ## 5. 표준화 잔여
 
 * **(예정) 용어 전체 점검: 영어 표기와 한국어 현지화 수위 검토**: 구현 완료 뒤 별도 점검. 대상: (1) 알고리즘 이름(`쌍선형`/`쌍삼차` vs `Bilinear`/`Bicubic`, `bicubic`/`bicublin` 중복 표기 해소), (2) 코덱/지표/인코딩 설정의 영어 원어 복원 또는 병기, (3) 어색한 번역투/과한 현지화 점검, (4) [`glossary_data.py`](../src/gui/help/glossary_data.py) 영어 병기 방식.
+* **(예정) 사용 가이드 세부 수치 코드 대조**: [`user_guide.md`](user_guide.md)로 옮긴 팝업 폭, 지연 시간 등 세부 수치 일부가 옛 서술을 그대로 옮겨 코드와 다시 대조하지 않은 값이므로 현재 코드와 대조해 확인하고 고침.
 * **(추후) 다국어(i18n) 대비 카탈로그** (`terminology-i18n-catalog`): [`models.py`](../src/core/models.py)/[`file_manager.py`](../src/core/analysis/file_manager.py) 한국어 직결 -> 코드/파라미터 분리, [`messages.py`](../src/core/messages.py) `gettext`/`locales/*.json` 확장, `ko`/추가 언어 키 및 플레이스홀더 검증, 메시지 키 `gui.label.*`/`tooltip.*`/`desc.*`/`error.*` 분리.
 
 ## 6. 구조 개편 (모듈 크기와 아키텍처)

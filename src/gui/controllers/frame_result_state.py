@@ -92,6 +92,7 @@ class FrameResultState:
         *,
         model: FrameResultModel,
         add_sticky: Callable[[Mapping[str, str]], None],
+        sticky_provider: Callable[[], Mapping[str, str]],
         show_columns: Callable[[bool], None],
         report_provider: Callable[[], SummaryReport | None],
         config_provider: Callable[[], ClassifierConfig],
@@ -101,6 +102,7 @@ class FrameResultState:
     ) -> None:
         self._model = model
         self._add_sticky = add_sticky
+        self._sticky_provider = sticky_provider
         self._show_columns = show_columns
         self._report_provider = report_provider
         self._config_provider = config_provider
@@ -180,18 +182,19 @@ class FrameResultState:
             manual_frames=manual_frames,
         )
 
-    def pinned_names(self, filenames: Iterable[str], *, kind: str) -> dict[str, str]:
-        """확인 처리 전에 칩 필터 고정 대상과 확인 방법을 계산"""
-        return self.flags.pinned(filenames, kind=kind)
+    def pin_for_acknowledgement(self, filenames: Iterable[str], *, kind: str) -> None:
+        """칩 필터가 켜져 있으면 확인할 행을 확인 방법과 함께 먼저 고정
 
-    def pin_acknowledged(self, kinds: Mapping[str, str]) -> None:
-        """칩 필터가 켜져 있으면 확인한 행을 확인 방법과 함께 표에 고정
-
+        - 아직 표시 집합에 남은 행과 이미 고정되어 표시 집합에서 빠진 행을 모두 다시 고정해
+          두 단계 조치나 재조정에서도 확인 방법이 최신 조치를 따르게 함
         - 칩이 모두 꺼져 있으면 고정하지 않아 확인한 행이 바로 표에서 빠짐
         """
-        if not kinds:
-            return
-        self._add_sticky(kinds)
+        names = list(filenames)
+        targets = self.flags.pinned(names, kind=kind)
+        sticky = self._sticky_provider()
+        targets.update({name: kind for name in names if name and name in sticky})
+        if targets:
+            self._add_sticky(targets)
 
     def apply_results(self) -> None:
         """저장한 결과 전체와 표시 집합을 표에 반영"""

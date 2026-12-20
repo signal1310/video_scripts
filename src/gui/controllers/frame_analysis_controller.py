@@ -151,6 +151,7 @@ class FrameAnalysisController:
         self._result_state = FrameResultState(
             model=host.table_view.table_model,
             add_sticky=host.table_view.proxy_model.add_sticky,
+            sticky_provider=host.table_view.proxy_model.sticky_acknowledged,
             show_columns=host.show_columns,
             report_provider=host.report_provider,
             config_provider=host.config_provider,
@@ -402,16 +403,14 @@ class FrameAnalysisController:
         if report is None or not evals:
             return
         # - 전체 화면 유지로 확인해 고정한 행은 제외를 끄면 다시 표시 대상이 되므로 고정을 풂
-        names = (ev.video.filename for ev in evals)
+        names = [ev.video.filename for ev in evals]
         if excluded:
-            pinned = self._result_state.pinned_names(names, kind=ACK_FULL)
+            self._result_state.pin_for_acknowledgement(names, kind=ACK_FULL)
         else:
-            pinned = {}
             self._host.table_view.proxy_model.discard_sticky(names, kind=ACK_FULL)
         for ev in evals:
             path = resolve_source_filepath(report.root_dir, ev.video.filename)
             self._store.set_crop_exclusion(path, excluded)
-        self._result_state.pin_acknowledged(pinned)
         self._result_state.apply_designations(
             crop_excluded=load_crop_exclusion_names(
                 self._store, report.evaluations, report.root_dir
@@ -440,7 +439,7 @@ class FrameAnalysisController:
         if report is None or not evals:
             return
         kind = acknowledgement_kind(frame)
-        pinned = self._result_state.pinned_names(
+        self._result_state.pin_for_acknowledgement(
             (ev.video.filename for ev in evals), kind=kind
         )
         for ev in evals:
@@ -452,7 +451,6 @@ class FrameAnalysisController:
                 frame_width=ev.video.width,
                 frame_height=ev.video.height,
             )
-        self._result_state.pin_acknowledged(pinned)
         self._result_state.apply_designations(
             manual_frames=load_manual_frame_names(
                 self._store, report.evaluations, report.root_dir
@@ -823,10 +821,19 @@ class FrameAnalysisController:
         )
 
     def _sync_flag_chips(self) -> None:
-        """필터 칩의 여백 확인 필요, 구간별 여백 차이 개수를 지금 표시 집합으로 맞춤"""
+        """필터 칩의 여백 확인 필요, 구간별 여백 차이 개수를 지금 표시 집합으로 맞춤
+
+        - 고정 행이 남은 활성 칩은 개수가 0이 되어도 켜진 채로 두어 표에 남은 행과 확인 아이콘을 유지
+        """
         flags = self._result_state.flags
-        self._host.filter_bar.set_review_flagged_count(len(flags.review))
-        self._host.filter_bar.set_vary_flagged_count(len(flags.vary))
+        proxy = self._host.table_view.proxy_model
+        sticky_active = bool(proxy.sticky_acknowledged())
+        self._host.filter_bar.set_review_flagged_count(
+            len(flags.review), pinned=proxy.review_only and sticky_active
+        )
+        self._host.filter_bar.set_vary_flagged_count(
+            len(flags.vary), pinned=proxy.vary_only and sticky_active
+        )
 
     def _refresh_review_flags(self) -> None:
         """여백 확인 필요와 구간별 여백 차이 표시를 지금 캐시와 설정으로 다시 계산하고 표에 반영"""

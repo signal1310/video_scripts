@@ -142,6 +142,8 @@ class _FakeProxy:
     def __init__(self) -> None:
         self.sticky: dict[str, str] = {}
         self.active: bool = False
+        self.review_only: bool = False
+        self.vary_only: bool = False
 
     def add_sticky(self, kinds: dict[str, str]) -> None:
         self.sticky.update(kinds)
@@ -150,6 +152,9 @@ class _FakeProxy:
         for name in list(names):
             if self.sticky.get(name) == kind:
                 del self.sticky[name]
+
+    def sticky_acknowledged(self) -> dict[str, str]:
+        return dict(self.sticky)
 
 
 class _FakeView:
@@ -1033,6 +1038,33 @@ class ControllerTests(_ControllerCase):
         controller.set_manual_active_frame([self.ev], None)
         self.assertEqual(self.view.proxy_model.sticky["a.mp4"], ACK_RESET)
 
+    def test_manual_frame_repins_an_already_sticky_row_with_the_new_kind(self) -> None:
+        """이미 고정돼 표시 집합에서 빠진 행도 다시 조정하면 확인 방법이 갱신되는지 검증"""
+        controller = self.make_controller()
+        controller._result_state.flags.set(frozenset(), frozenset({"a.mp4"}))
+        controller.set_manual_active_frame([self.ev], ActiveFrame(1280, 720, 0, 180))
+        self.assertEqual(self.view.proxy_model.sticky, {"a.mp4": ACK_MANUAL})
+
+        controller._result_state.flags.set(frozenset(), frozenset())
+        controller.set_manual_active_frame([self.ev], None)
+        self.assertEqual(self.view.proxy_model.sticky, {"a.mp4": ACK_RESET})
+
+    def test_manual_frame_pins_before_the_re_evaluate_callback(self) -> None:
+        """조정 뒤 표시 집합이 바뀌는 재평가 전에 고정이 이미 끝났는지 검증"""
+        seen: list[dict[str, str]] = []
+
+        def re_evaluate(_done: Callable[[], None]) -> None:
+            seen.append(dict(self.view.proxy_model.sticky))
+            controller._result_state.flags.set(frozenset(), frozenset())
+            self.view.table_model.apply_frame_snapshot(vary_flagged=[])
+
+        self._re_evaluate = re_evaluate
+        controller = self.make_controller()
+        controller._result_state.flags.set(frozenset(), frozenset({"a.mp4"}))
+        controller.set_manual_active_frame([self.ev], ActiveFrame(1280, 720, 0, 180))
+        self.assertEqual(seen, [{"a.mp4": ACK_MANUAL}])
+        self.assertEqual(self.view.proxy_model.sticky, {"a.mp4": ACK_MANUAL})
+
     def test_toggle_crop_exclusion_pins_flagged_rows_on_enable(self) -> None:
         """잘라내기 제외를 켜면 표시 대상이던 영상을 전체 화면 유지로 고정하는지 검증"""
         controller = self.make_controller()
@@ -1503,10 +1535,10 @@ class _FakeFilterBar:
         self.review_count: int = 0
         self.vary_count: int = 0
 
-    def set_review_flagged_count(self, count: int) -> None:
+    def set_review_flagged_count(self, count: int, *, pinned: bool = False) -> None:
         self.review_count = count
 
-    def set_vary_flagged_count(self, count: int) -> None:
+    def set_vary_flagged_count(self, count: int, *, pinned: bool = False) -> None:
         self.vary_count = count
 
 

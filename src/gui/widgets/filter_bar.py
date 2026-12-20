@@ -658,27 +658,39 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         self.btn_reset_filters.setToolTip("\n".join(lines))
         self._evaluate_collapse()
 
-    def set_review_flagged_count(self, count: int) -> None:
+    def set_review_flagged_count(self, count: int, *, pinned: bool = False) -> None:
         """여백 확인 필요 영상 수를 칩 라벨에 반영하고, 0이면 칩을 숨김
 
         - 개수가 0이 되면 켜져 있던 필터도 함께 풀어 빈 표가 남지 않게 함
+        - 고정 행이 남은 활성 칩(pinned)은 개수가 0이어도 켜진 채로 보여 직접 끌 수 있게 함
         - 0이 아닌 동안에는 칩이 필터 해제 뒤에도 남아 다시 켤 수 있음
         """
         self._state.set_review_count(count)
         self._apply_chip_visibility(
-            self.btn_review_filter, REVIEW_CHIP_LABEL, self._state.review_count
+            self.btn_review_filter,
+            REVIEW_CHIP_LABEL,
+            self._state.review_count,
+            pinned=pinned,
         )
 
-    def set_vary_flagged_count(self, count: int) -> None:
+    def set_vary_flagged_count(self, count: int, *, pinned: bool = False) -> None:
         """구간별 여백 차이 영상 수를 칩 라벨에 반영하고, 0이면 칩을 숨김"""
         self._state.set_vary_count(count)
         self._apply_chip_visibility(
-            self.btn_vary_filter, VARY_CHIP_LABEL, self._state.vary_count
+            self.btn_vary_filter,
+            VARY_CHIP_LABEL,
+            self._state.vary_count,
+            pinned=pinned,
         )
 
-    def _apply_chip_visibility(self, button: QPushButton, label: str, count: int) -> None:
-        """칩 개수 문구와 노출을 맞추고, 0이면 켜짐을 먼저 풀어 프록시 필터도 함께 풀리게 함"""
-        if count <= 0:
+    def _apply_chip_visibility(
+        self, button: QPushButton, label: str, count: int, *, pinned: bool = False
+    ) -> None:
+        """칩 개수 문구와 노출을 맞추고, 0이면 켜짐을 먼저 풀어 프록시 필터도 함께 풀리게 함
+
+        - pinned면 활성 칩을 숨기거나 끄지 않아 확인한 고정 행이 남아 있음을 유지
+        """
+        if count <= 0 and not pinned:
             button.setChecked(False)
             button.setVisible(False)
             self._evaluate_collapse()
@@ -705,6 +717,10 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
             self.btn_vary_filter.setChecked(False)
         finally:
             self._updating = False
+        if self._state.review_count <= 0:
+            self.btn_review_filter.setVisible(False)
+        if self._state.vary_count <= 0:
+            self.btn_vary_filter.setVisible(False)
         self._refresh_reset_button()
 
     def set_chip_filters(self, *, review: bool, vary: bool) -> None:
@@ -725,6 +741,12 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
             self.chip_filters_changed.emit(
                 self.btn_review_filter.isChecked(), self.btn_vary_filter.isChecked()
             )
+            # - 고정 행 때문에 남아 있던 칩을 직접 끄면 남은 대상이 없을 때 숨김
+            if not self.btn_review_filter.isChecked() and self._state.review_count <= 0:
+                self.btn_review_filter.setVisible(False)
+            if not self.btn_vary_filter.isChecked() and self._state.vary_count <= 0:
+                self.btn_vary_filter.setVisible(False)
+            self._evaluate_collapse()
 
     def _on_preset_action(self, preset_key: str) -> None:
         """프리셋 메뉴 항목 선택을 라벨에 반영하고 시그널로 알림"""

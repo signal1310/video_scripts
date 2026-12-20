@@ -547,6 +547,24 @@ class TestFilterBarCollapse(GuiTestCase):
         self._at_level(bar, COLLAPSE_LEVEL_FULL)
         self.assertEqual(bar.btn_vary_filter.text(), f"{VARY_CHIP_LABEL} 2")
 
+    def test_pinned_active_chip_stays_visible_and_checked_at_zero_count(self) -> None:
+        """고정 행이 남아 활성 칩의 개수가 0이 되면 버튼을 유지하고 직접 끌 수 있는지 검증"""
+        bar = _make_bar()
+        self.addCleanup(bar.close)
+        bar.set_vary_flagged_count(1)
+        bar.btn_vary_filter.click()
+        events: list[tuple[bool, bool]] = []
+        bar.chip_filters_changed.connect(lambda review, vary: events.append((review, vary)))
+
+        bar.set_vary_flagged_count(0, pinned=True)
+        self.assertFalse(bar.btn_vary_filter.isHidden())
+        self.assertTrue(bar.vary_filter_enabled)
+        self.assertEqual(bar.btn_vary_filter.text(), f"{VARY_CHIP_LABEL} 0")
+
+        bar.btn_vary_filter.click()
+        self.assertEqual(events, [(False, False)])
+        self.assertTrue(bar.btn_vary_filter.isHidden())
+
     def test_chip_filters_changed_reports_both_chips(self) -> None:
         """두 칩 중 하나를 눌러도 두 칩의 켜짐 상태가 한 번에 알려지는지 검증"""
         bar = FilterTuningBar()

@@ -10,9 +10,17 @@ import html
 from collections.abc import Callable
 from typing import NamedTuple
 
-from PyQt6.QtCore import QPoint, QRect, QSize, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QMouseEvent, QWheelEvent
-from PyQt6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QLabel, QLayout, QVBoxLayout, QWidget
+from PyQt6.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QMouseEvent, QShowEvent, QWheelEvent
+from PyQt6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QGraphicsDropShadowEffect,
+    QLabel,
+    QLayout,
+    QVBoxLayout,
+    QWidget,
+)
 
 from src.core.settings.preview_info import (
     DEFAULT_INFO_BOX_HEIGHT,
@@ -154,6 +162,29 @@ class _FloatingCard(QWidget):
         layout.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         layout.addWidget(self._frame)
         self.hide()
+
+    def event(self, event: QEvent | None) -> bool:
+        """안내 카드가 활성 창으로 바뀌면 부모 미리 보기 창을 다시 활성화
+
+        - WindowDoesNotAcceptFocus, WA_ShowWithoutActivating만으로 활성 창이 바뀌는 플랫폼에서
+          키 입력이 카드로 가지 않고 미리 보기 창에 남게 함
+        """
+        if event is not None and event.type() == QEvent.Type.WindowActivate:
+            self._restore_owner_activation()
+        return super().event(event)
+
+    def showEvent(self, event: QShowEvent | None) -> None:
+        """안내 카드를 띄운 직후 활성 창이 바뀌었으면 부모 미리 보기 창 활성화를 되돌림"""
+        super().showEvent(event)
+        self._restore_owner_activation()
+
+    def _restore_owner_activation(self) -> None:
+        """카드가 활성 창이 됐으면 부모 미리 보기 창을 다시 활성화해 키 입력을 이어 받게 함"""
+        if QApplication.activeWindow() is not self:
+            return
+        owner = self.parentWidget()
+        if owner is not None:
+            owner.activateWindow()
 
     def set_text(self, text: str) -> None:
         """카드에 표시할 리치 텍스트 설정"""

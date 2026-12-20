@@ -23,7 +23,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtMultimedia import QMediaPlayer
 from PyQt6.QtMultimediaWidgets import QVideoWidget
-from PyQt6.QtWidgets import QLabel, QStackedWidget, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QApplication, QLabel, QStackedWidget, QVBoxLayout, QWidget
 
 from src.core.messages import format_preview_start
 from src.core.models import ActiveFrame, SummaryReport, VideoEvaluation
@@ -201,7 +201,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
             forward_key=self._env.forward_key,
             get_actions=self._key_actions,
             is_visible=lambda: self.isVisible(),
-            is_active=lambda: self.isActiveWindow(),
+            is_active=self._is_keyboard_active,
             seek_seconds=self._env.get_seek_seconds,
         )
         self._modes = preview_modes.PreviewModeSwitcher(
@@ -718,6 +718,16 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         ):
             self._positions.forget(self._path)
 
+    def _is_keyboard_active(self) -> bool:
+        """미리 보기 창이나 그 위에 띄운 안내 도구 창이 활성 창인지
+
+        - 안내 카드가 활성 창이 된 순간에도 키 입력은 이 창의 명령으로 처리함
+        """
+        if self.isActiveWindow():
+            return True
+        active = QApplication.activeWindow()
+        return active is not None and active.parentWidget() is self
+
     def eventFilter(self, a0: QObject | None, a1: QEvent | None) -> bool:
         """비교 모드면 비교 뷰 단축키로, 일반 모드면 미리 보기 명령으로 키를 처리"""
         key_event = (
@@ -725,7 +735,7 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
             and a1.type() == QEvent.Type.KeyPress
             and isinstance(a1, QKeyEvent)
             and self.isVisible()
-            and self.isActiveWindow()
+            and self._is_keyboard_active()
             and not preview.blocks_preview_keys()
         )
         if (
@@ -811,12 +821,17 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
 
     def _toggle_fullscreen(self) -> None:
         """전체화면이면 이전 창 크기로 되돌리고, 아니면 전체화면으로 전환한 뒤 상태를 저장"""
-        preview_modes.toggle_fullscreen(
-            self,
-            controls=self._controls,
-            stored=self._presentation.get_fullscreen(),
-            on_changed=self._presentation.on_fullscreen_changed,
-        )
+        # - 창 상태 전환 중 합성 숨김 사건이 와도 재생 세션과 키 필터를 그대로 유지
+        self._set_toggling_window_flag(True)
+        try:
+            preview_modes.toggle_fullscreen(
+                self,
+                controls=self._controls,
+                stored=self._presentation.get_fullscreen(),
+                on_changed=self._presentation.on_fullscreen_changed,
+            )
+        finally:
+            self._set_toggling_window_flag(False)
         self.show_notice(
             preview.fullscreen_notice(self.isFullScreen()), duration_ms=preview.FEEDBACK_MS
         )

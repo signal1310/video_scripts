@@ -1579,6 +1579,73 @@ class OutputControlTests(_ViewCase):
         self.assertFalse(self.view._top.apply_output_button.isEnabled())
         self.assertEqual(self.view._top.output_button.value_label.text(), "720p")
 
+    def test_dropdown_tier_change_through_host_refresh_keeps_the_selected_tier(self) -> None:
+        """드롭다운에서 규격을 바꾼 뒤 하위 폴더 논리 파일명의 재평가 결과가 와도 출력 문구와 버튼 상태가 맞는지 검증"""
+        from src.gui.menus.manual_target_menu import tier_menu_label
+
+        nested_source = os.path.join(self.tmp.name, "nested", "video.mp4")
+        os.makedirs(os.path.dirname(nested_source), exist_ok=True)
+        with open(nested_source, "wb") as handle:
+            handle.write(b"x")
+        nested_video = make_video(filename="nested/video.mp4")
+        ev = make_eval(
+            nested_video,
+            target_tier=RESOLUTION_TIER_BY_KEY["1080p"],
+            target_width=1920,
+            target_height=1080,
+        )
+        self.view.load_session(
+            self.session(evaluation=ev, source_path=nested_source, filename="video.mp4")
+        )
+        _wait(self.view)
+        self.view.set_target("720p")
+        pending: list[VideoEvaluation] = []
+
+        def fake_host(current: VideoEvaluation, value: str | None) -> bool:
+            self.applied.append((current, value))
+            tier = RESOLUTION_TIER_BY_KEY["900p"]
+            pending.append(
+                make_eval(
+                    current.video,
+                    manual_target=value,
+                    target_tier=tier,
+                    target_width=1600,
+                    target_height=900,
+                    downscale_reason=DownscaleReason.MANUAL,
+                )
+            )
+            return True
+
+        self.view._apply_manual_target = fake_host
+        action = next(
+            a
+            for a in self.view._top.output_menu.actions()
+            if a.text().split("\t")[0] == tier_menu_label(RESOLUTION_TIER_BY_KEY["900p"])
+        )
+        action.trigger()
+        top = self.view._top
+        self.assertEqual(self.applied[-1][1], "900p")
+        self.assertEqual(top.output_button.value_label.text(), "900p")
+        self.assertTrue(top.apply_output_button.isEnabled())
+        self.assertIn("720p", top.apply_output_button.toolTip())
+        self.view.sync_report(make_report(pending, root_dir=self.tmp.name))
+        self.assertEqual(top.output_button.value_label.text(), "900p")
+        self.assertNotEqual(top.output_button.value_label.text(), "-")
+        self.assertTrue(top.apply_output_button.isEnabled())
+        self.assertIn("720p", top.apply_output_button.toolTip())
+
+    def test_report_without_the_compared_video_keeps_the_current_output_state(self) -> None:
+        """재평가 리포트에 비교 중인 영상이 없으면 출력 문구를 빈 값으로 바꾸지 않고 유지하는지 검증"""
+        self.load(evaluation=self.evaluation())
+        self.view.sync_report(
+            make_report(
+                [make_eval(make_video(filename="other.mp4"))],
+                root_dir=self.tmp.name,
+            )
+        )
+        self.assertEqual(self.view._top.output_button.value_label.text(), "자동 (1080p)")
+        self.assertFalse(self.view._top.apply_output_button.isEnabled())
+
 
 class CompareTopBarStateTests(GuiTestCase):
     """비교 뷰가 저장된 상단 조작 바 접힘 상태를 적용하고 변경을 저장 쪽에 알리는지"""

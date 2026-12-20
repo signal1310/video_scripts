@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from PyQt6.QtCore import QObject, QRect, pyqtSignal
+from PyQt6.QtCore import QObject, QRect, Qt, pyqtSignal
 from PyQt6.QtGui import QKeyEvent
 from PyQt6.QtMultimedia import QMediaMetaData, QMediaPlayer
 from PyQt6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
@@ -458,6 +458,9 @@ def toggle_fullscreen(
         window.showNormal()
     else:
         window.showFullScreen()
+    # - 창 상태 전환이 키보드 활성 상태를 흔들 수 있어 전환 직후 창으로 활성과 포커스를 되돌림
+    window.activateWindow()
+    window.setFocus(Qt.FocusReason.OtherFocusReason)
     fullscreen = window.isFullScreen()
     controls.set_fullscreen(fullscreen)
     if fullscreen != stored:

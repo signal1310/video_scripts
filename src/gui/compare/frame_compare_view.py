@@ -23,6 +23,7 @@ from src.core.analysis.frame_compare import (
     FrameSource,
     clamp_time_sec,
     frame_step_seconds,
+    is_same_file_path,
     shift_time_sec,
 )
 from src.core.models import SummaryReport, VideoEvaluation
@@ -41,6 +42,7 @@ from src.core.settings.ui_state import (
     shift_playback_rate,
 )
 from src.core.smart_action import DownscaleReason
+from src.core.workspace_paths import resolve_source_filepath
 from src.gui.compare import frame_compare_layout as layout
 from src.gui.compare import frame_compare_meta as compare_meta
 from src.gui.compare.frame_compare_canvas import MODE_TOGGLE
@@ -460,14 +462,31 @@ class FrameCompareView(QWidget):
         )
 
     def sync_report(self, report: SummaryReport) -> None:
-        """표 리포트에서 지금 비교 중인 영상의 판정 결과를 다시 찾아 넘김"""
+        """표 리포트에서 지금 비교 중인 영상의 판정 결과를 다시 찾아 넘김
+
+        - 논리 파일명이 하위 폴더를 포함할 수 있으므로 원본 경로로 먼저 대조하고, 경로를 맞출 수 없으면
+          표시 파일명으로 대조함
+        - 갱신 중인 리포트에 이 영상이 아직 없으면 지금 판정을 그대로 두어 출력 상태가 빈 값으로 바뀌지 않게 함
+        """
         session = self._session
         if session is None:
             return
-        evaluation = next(
-            (ev for ev in report.evaluations if ev.video.filename == session.filename), None
-        )
+        evaluation = self._find_report_evaluation(report, session.filename, session.source_path)
+        if evaluation is None:
+            return
         self.sync_evaluation(evaluation)
+
+    @staticmethod
+    def _find_report_evaluation(
+        report: SummaryReport, filename: str, source_path: str
+    ) -> VideoEvaluation | None:
+        """리포트에서 비교 중인 영상의 판정 결과를 경로 우선, 파일명 차선으로 찾음"""
+        for ev in report.evaluations:
+            if source_path and is_same_file_path(
+                resolve_source_filepath(report.root_dir, ev.video.filename), source_path
+            ):
+                return ev
+        return next((ev for ev in report.evaluations if ev.video.filename == filename), None)
 
     def sync_evaluation(self, ev: VideoEvaluation | None) -> None:
         """바뀐 판정 결과로 출력 메뉴 체크, 문구, 이 규격으로 지정 상태를 다시 맞춤

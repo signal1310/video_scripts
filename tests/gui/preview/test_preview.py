@@ -991,6 +991,26 @@ class PreviewShortcutTests(GuiTestCase):
         self.assertTrue(window.isFullScreen())
         self.assertTrue(state.preview_fullscreen)
 
+    def test_space_closes_the_preview_after_entering_fullscreen(self) -> None:
+        """전체화면 전환 직후 안내 카드가 열려도 키 입력이 미리 보기 창에 남아 Space로 닫히는지 검증"""
+        state = UiState()
+        window = _make_window(ui=state)
+        self.addCleanup(window.close)
+        window.show_path(_make_videos(self, 1)[0])
+        _press(window, Qt.Key.Key_F)
+        _APP.processEvents()
+        self.assertTrue(window.isFullScreen())
+        self.assertTrue(window.isActiveWindow())
+        app = cast("QApplication", _APP)
+        self.assertIsNot(app.activeWindow(), window._info._toast)
+        active = app.activeWindow() or window
+        QApplication.sendEvent(
+            active,
+            QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier),
+        )
+        _APP.processEvents()
+        self.assertFalse(window.isVisible())
+
     def test_saved_fullscreen_state_is_restored_when_the_preview_opens(self) -> None:
         """재시작 뒤 저장된 전체 화면 상태로 미리 보기가 열리는지 검증"""
         state = UiState()

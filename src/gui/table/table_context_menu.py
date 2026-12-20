@@ -7,11 +7,12 @@ from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from PyQt6.QtCore import QPoint
-from PyQt6.QtGui import QAction
+from PyQt6.QtGui import QAction, QActionGroup
 from PyQt6.QtWidgets import QMenu, QWidget
 
 from src.core.models import VideoEvaluation
 from src.core.settings.shortcuts import COMPARE_MENU_TEXT, RESET_COLUMNS_TEXT
+from src.gui.constants import COLUMN_PRESETS
 from src.gui.menus.manual_target_menu import (
     MANUAL_TARGET_BUSY_TIP,
     MANUAL_TARGET_CLEAR_ALL_LABEL,
@@ -59,6 +60,11 @@ _FRAME_ANALYSIS_TIP: str = "선택한 영상의 활성 화면과 축소 후보�
 _CROP_SCAN_LABEL: str = "선택 영상 여백 감지"
 _CROP_SCAN_TIP: str = "선택한 영상의 화면 여백을 빠르게 감지합니다."
 _CROP_ICON: str = "crop"
+_COLUMNS_MENU_TITLE: str = "열 표시"
+_PRESET_MENU_TITLE: str = "열 프리셋"
+_SCROLLABLE_MENU_STYLE: str = "QMenu { menu-scrollable: 1; }"
+ColumnPresetApplier = Callable[[str], None]
+ColumnPresetDetector = Callable[[set[int]], str]
 
 _row_compare_opener: RowCompareOpener | None = None
 _row_frame_analysis_opener: RowFrameAnalysisOpener | None = None
@@ -66,6 +72,9 @@ _row_frame_analysis_opener: RowFrameAnalysisOpener | None = None
 _scale_algorithm_applier: RowScaleAlgorithmApplier | None = None
 # - 인코딩 지정, 인코딩 제외의 작업 중 잠금도 표 뷰를 거치지 않고 등록 함수로 받음
 _busy_provider: Callable[[], bool] | None = None
+# - 열 프리셋 적용은 보기 메뉴와 같은 조율자 경로를 쓰도록 등록 함수로 받음
+_column_preset_applier: ColumnPresetApplier | None = None
+_column_preset_detector: ColumnPresetDetector | None = None
 
 
 def set_busy_provider(provider: Callable[[], bool] | None) -> None:
@@ -98,6 +107,18 @@ def set_row_frame_analysis_opener(opener: RowFrameAnalysisOpener | None) -> None
     """행 우클릭 메뉴의 화질 분석 항목이 부를 함수를 등록. 창이 끝날 때 None으로 지움"""
     global _row_frame_analysis_opener
     _row_frame_analysis_opener = opener
+
+
+def set_column_preset_applier(applier: ColumnPresetApplier | None) -> None:
+    """헤더 우클릭 메뉴의 열 프리셋 항목이 부를 함수를 등록. 창이 끝날 때 None으로 지움"""
+    global _column_preset_applier
+    _column_preset_applier = applier
+
+
+def set_column_preset_detector(detector: ColumnPresetDetector | None) -> None:
+    """현재 숨김 열로 열 프리셋 키를 판정할 함수를 등록. 창이 끝날 때 None으로 지움"""
+    global _column_preset_detector
+    _column_preset_detector = detector
 
 
 class TableContextHost(Protocol):
@@ -183,8 +204,98 @@ def add_menu_action(
     return act
 
 
+def _current_column_order(view: TableContextHost) -> list[int]:
+    """표 헤더의 왼쪽부터 현재 열 번호 목록. 헤더에 없는 나머지 열은 뒤에 붙임"""
+    header = view.filter_header
+    order = [header.logicalIndex(index) for index in range(header.count())]
+    seen = set(order)
+    column_count = len(VideoTableModel.MENU_HEADERS)
+    order.extend(col for col in range(column_count) if col not in seen)
+    return [col for col in order if 0 <= col < column_count]
+
+
+def _run_header_edit(view: TableContextHost, action: Callable[[], object]) -> None:
+    """헤더 조작을 한 번의 편집 단위로 묶어 되돌리기 기록과 저장이 함께 처리되게 함"""
+    header = view.filter_header
+    header.layout_edit_started.emit()
+    try:
+        action()
+    finally:
+        header.layout_edit_finished.emit()
+
+
+def _hidden_columns(view: TableContextHost) -> set[int]:
+    """표에서 숨긴 열 번호 집합"""
+    return {
+        col
+        for col in range(view.table_model.columnCount())
+        if view.isColumnHidden(col)
+    }
+
+
+def _build_columns_submenu(parent_menu: QMenu, view: TableContextHost) -> QMenu:
+    """열 표시 하위 메뉴를 만들어 반환. 목록이 길면 화면 높이 안에서 스크롤됨"""
+    columns_menu = parent_menu.addMenu(_COLUMNS_MENU_TITLE)
+    assert columns_menu is not None
+    columns_menu.setStyleSheet(_SCROLLABLE_MENU_STYLE)
+    screen = columns_menu.screen()
+    if screen is not None:
+        available_height = screen.availableGeometry().height()
+        if available_height > 0:
+            columns_menu.setMaximumHeight(available_height)
+    visible_count = sum(
+        1
+        for col in range(view.table_model.columnCount())
+        if not view.isColumnHidden(col)
+    )
+    for col_idx in _current_column_order(view):
+        title = VideoTableModel.MENU_HEADERS[col_idx]
+        act = QAction(title, columns_menu)
+        act.setCheckable(True)
+        is_visible = not view.isColumnHidden(col_idx)
+        act.setChecked(is_visible)
+        if col_idx == VideoTableModel.COL_NAME or (is_visible and visible_count <= 1):
+            act.setEnabled(False)
+        act.toggled.connect(
+            lambda checked, c=col_idx: _run_header_edit(
+                view, lambda: view.setColumnHidden(c, not checked)
+            )
+        )
+        columns_menu.addAction(act)
+    return columns_menu
+
+
+def _apply_header_preset(preset_key: str) -> None:
+    """등록된 열 프리셋 적용 함수로 프리셋 키를 넘김. 등록 전이면 아무것도 하지 않음"""
+    if _column_preset_applier is not None:
+        _column_preset_applier(preset_key)
+
+
+def _build_presets_submenu(parent_menu: QMenu, view: TableContextHost) -> QMenu:
+    """열 프리셋 하위 메뉴를 만들어 반환. 현재 보이는 열과 맞는 프리셋만 체크됨"""
+    preset_menu = parent_menu.addMenu(_PRESET_MENU_TITLE)
+    assert preset_menu is not None
+    group = QActionGroup(preset_menu)
+    group.setExclusive(True)
+    current_preset = (
+        _column_preset_detector(_hidden_columns(view))
+        if _column_preset_detector is not None
+        else ""
+    )
+    for preset_key, label in COLUMN_PRESETS.items():
+        act = QAction(label, preset_menu)
+        act.setCheckable(True)
+        act.setChecked(preset_key == current_preset)
+        act.triggered.connect(
+            lambda _checked=False, key=preset_key: _apply_header_preset(key)
+        )
+        group.addAction(act)
+        preset_menu.addAction(act)
+    return preset_menu
+
+
 def show_header_context_menu(view: TableContextHost, pos: QPoint) -> None:
-    """테이블 수평 헤더 우클릭 시 열 필터, 열 표시 토글, 정렬 초기화 메뉴 표시"""
+    """테이블 수평 헤더 우클릭 시 열 필터, 열 표시, 열 프리셋, 정렬 초기화 메뉴 표시"""
     header = view.filter_header
     p = get_active_palette()
     parent_widget = view if isinstance(view, QWidget) else None
@@ -217,18 +328,8 @@ def show_header_context_menu(view: TableContextHost, pos: QPoint) -> None:
             )
         menu.addSeparator()
 
-    visible_count = sum(
-        1 for c in range(view.table_model.columnCount()) if not view.isColumnHidden(c)
-    )
-    for col_idx, title in enumerate(VideoTableModel.MENU_HEADERS):
-        act = QAction(title, menu)
-        act.setCheckable(True)
-        is_visible = not view.isColumnHidden(col_idx)
-        act.setChecked(is_visible)
-        if col_idx == VideoTableModel.COL_NAME or (is_visible and visible_count <= 1):
-            act.setEnabled(False)
-        act.toggled.connect(lambda checked, c=col_idx: view.setColumnHidden(c, not checked))
-        menu.addAction(act)
+    _build_columns_submenu(menu, view)
+    _build_presets_submenu(menu, view)
     menu.addSeparator()
     add_menu_action(
         menu,
@@ -241,14 +342,11 @@ def show_header_context_menu(view: TableContextHost, pos: QPoint) -> None:
     add_menu_action(
         menu,
         RESET_COLUMNS_TEXT,
-        view.reset_columns,
+        lambda: _run_header_edit(view, view.reset_columns),
         icon_name="rotate-ccw",
         palette=p,
     )
-    # 메뉴가 닫힐 때까지 열 구성 변경을 한 번의 편집으로 묶어 되돌리기 기록에 알림
-    header.layout_edit_started.emit()
     menu.exec(header.mapToGlobal(pos))
-    header.layout_edit_finished.emit()
     menu.deleteLater()
 
 

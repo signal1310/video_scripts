@@ -38,7 +38,12 @@ from src.gui.styles.palettes import ThemePalette
 from src.gui.table.column_history import ColumnHistoryRecorder
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.table_actions import open_root_in_explorer
-from src.gui.table.table_context_menu import set_busy_provider, set_scale_algorithm_applier
+from src.gui.table.table_context_menu import (
+    set_busy_provider,
+    set_column_preset_applier,
+    set_column_preset_detector,
+    set_scale_algorithm_applier,
+)
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.table_tooltips import scale_override_for, set_scale_override_provider
 from src.gui.table.video_table_view import VideoTableView
@@ -190,6 +195,8 @@ class WindowBindings:
         set_scale_override_provider(None)
         set_scale_algorithm_applier(None)
         set_busy_provider(None)
+        set_column_preset_applier(None)
+        set_column_preset_detector(None)
         if self._log_bridge is not None:
             self._log_bridge.detach()
         if self._dialogs is not None:

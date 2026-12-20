@@ -59,10 +59,10 @@ class TestManifestAgainstRepository(unittest.TestCase):
         self.assertEqual(mm.user_guide_preset_problems(_REPO_ROOT, list(COLUMN_PRESETS.values())), [])
 
     def test_architecture_entry_points_exist(self) -> None:
-        """3절 표 `대표 진입점`의 짧은 `.py` 143종이 패키지 경로에 실존"""
+        """3절 표 `대표 진입점`의 짧은 `.py` 144종이 패키지 경로에 실존"""
         paths, problems = mm.architecture_entry_paths(_REPO_ROOT, self.architecture_path)
         self.assertEqual(problems, [])
-        self.assertEqual(len(paths), 143)
+        self.assertEqual(len(paths), 144)
 
     def test_sqlite_tables_match_service_constants(self) -> None:
         """5.2절 SQLite 테이블 18종과 `src/service/` `*_TABLE*` 상수 양방향 대조"""

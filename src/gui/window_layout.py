@@ -55,6 +55,7 @@ from src.gui.table.column_layout_state import (
 )
 from src.gui.table.column_presets import (
     apply_preset_default,
+    detect_column_preset,
     is_preset_default_layout,
     load_preset_layout,
     store_preset_layout,
@@ -64,6 +65,10 @@ from src.gui.table.column_sizing import (
     auto_fit_visible_columns,
 )
 from src.gui.table.table_clear_all_hook import clear_all_hook_of
+from src.gui.table.table_context_menu import (
+    set_column_preset_applier,
+    set_column_preset_detector,
+)
 from src.gui.table.table_grouping_coordinator import (
     RowGroupingCoordinator,
     attach_row_grouping,
@@ -719,6 +724,8 @@ def attach_table_display(
     preset_menu = getattr(menu, "preset_menu", None)
     if isinstance(preset_menu, QMenu):
         preset_menu.aboutToShow.connect(coordinator.sync_preset)
+    set_column_preset_applier(coordinator.apply_preset)
+    set_column_preset_detector(detect_column_preset)
     return coordinator
 
 

@@ -9,6 +9,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication
 
+from src.core.analysis.frame_analysis import (
+    CROP_SCAN_VERSION,
+    FRAME_ANALYSIS_VERSION,
+)
 from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
 from src.core.analysis.frame_crop_region import ActiveRegion
 from src.core.config import ClassifierConfig
@@ -22,18 +26,10 @@ from src.core.encode.encode_state import EncodeState
 from src.core.models import VideoEvaluation
 from src.core.smart_action import SmartAction
 from src.core.workspace_paths import resolve_source_filepath
-from src.gui.table.frame_analysis_columns import (
-    ACTIVE_FRAME_COLUMN,
-    ACTIVE_FRAME_SORT_RANK_BLANK,
-)
+from src.gui.table.frame_analysis_columns import ACTIVE_FRAME_COLUMN
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
-from src.gui.table.table_columns import ENCODE_STATE_BLANK_SORT_RANK
 from src.gui.table.table_model import VideoTableModel
-from src.gui.table.table_row_store import (
-    descending_sort_keys,
-    is_blank_active_frame,
-    is_blank_encode_state,
-)
+from src.gui.table.table_row_store import directional_sort_keys
 from tests._factories import make_eval, make_video
 
 _ROOT = "C:/work"
@@ -81,6 +77,30 @@ def _result(
     )
 
 
+def _sort_result(
+    *,
+    candidate: str | None = "720p",
+    metric: str = "vmaf",
+    unmeasurable: bool = False,
+    failed: bool = False,
+    crop_only: bool = False,
+) -> FrameAnalysisResult:
+    """축소 후보와 측정 지표 정렬 값만 지정한 분석 결과"""
+    return FrameAnalysisResult(
+        active_region=ActiveRegion(1920, 1080, 0, 0, False),
+        metric_used=metric,
+        vmaf_model="",
+        tier_scores=(),
+        candidate_tier=candidate,
+        valid_segment_count=1,
+        total_segment_count=1,
+        unmeasurable=unmeasurable,
+        is_vr_protected=False,
+        crop_scan_failed=failed,
+        analysis_version=CROP_SCAN_VERSION if crop_only else FRAME_ANALYSIS_VERSION,
+    )
+
+
 def _names(model: VideoTableModel, col: int, order: Qt.SortOrder) -> list[str]:
     """모델 정렬을 적용한 뒤 표시 순서의 파일명 목록"""
     model.set_sort_stack([(col, order)])
@@ -104,19 +124,17 @@ def _proxy_names(model: VideoTableModel, stack: list[tuple[int, Qt.SortOrder]]) 
 
 
 class SortKeyHelperTests(unittest.TestCase):
-    """빈칸 판정과 내림차순 키 변환 검증"""
+    """방향별 정렬 키가 빈칸 정렬 값(None)을 양방향 모두 마지막에 두는지 검증"""
 
-    def test_blank_predicates_follow_the_blank_ranks(self) -> None:
-        self.assertTrue(is_blank_encode_state(ENCODE_STATE_BLANK_SORT_RANK))
-        self.assertFalse(is_blank_encode_state(ENCODE_STATE_BLANK_SORT_RANK - 1))
-        self.assertTrue(is_blank_active_frame((ACTIVE_FRAME_SORT_RANK_BLANK, 0)))
-        self.assertFalse(is_blank_active_frame((ACTIVE_FRAME_SORT_RANK_BLANK - 1, 0)))
-
-    def test_descending_keys_reverse_ranks_but_keep_blanks_last(self) -> None:
-        keys = descending_sort_keys([0, 1, 2], [0, 1, 2], is_blank=lambda value: value == 2)
-        self.assertEqual(keys, [(0, 0), (0, -1), (1, 0)])
-        # - 순위 1이 먼저, 순위 0이 다음, 빈칸이 마지막
-        self.assertEqual(sorted(range(3), key=keys.__getitem__), [1, 0, 2])
+    def test_keys_reverse_ranks_in_descending_and_keep_blanks_last(self) -> None:
+        ranks = [0, 1, 2, 0]
+        values = [10, 20, None, None]
+        ascending = directional_sort_keys(ranks, values, descending=False)
+        self.assertEqual(ascending, [(0, 0), (0, 1), (1, 0), (1, 0)])
+        self.assertEqual(sorted(range(4), key=ascending.__getitem__), [0, 1, 2, 3])
+        descending = directional_sort_keys(ranks, values, descending=True)
+        self.assertEqual(descending, [(0, 0), (0, -1), (1, 0), (1, 0)])
+        self.assertEqual(sorted(range(4), key=descending.__getitem__), [1, 0, 2, 3])
 
 
 class EncodeStateSortOrderTests(unittest.TestCase):
@@ -246,6 +264,186 @@ class ActiveFrameSortOrderTests(unittest.TestCase):
             [*reversed(self.ascending[:-1]), self.ascending[-1]],
         )
 
+
+
+class ThreeColumnBlankLastTests(unittest.TestCase):
+    """품질값, 축소 후보, 측정 지표 빈칸 행이 양방향 모두 마지막인지 검증"""
+
+    def test_quality_value_blank_rows_sort_last_both_orders(self) -> None:
+        model = VideoTableModel(config=ClassifierConfig())
+        model.set_data_source(
+            [
+                make_eval(make_video(filename="q25.mp4"), output_cq=25.0),
+                _ev("blank_a.mp4", encode=False),
+                make_eval(make_video(filename="q18.mp4"), output_cq=18.0),
+                _ev("blank_b.mp4", encode=False),
+                make_eval(make_video(filename="q30.mp4"), output_cq=30.0),
+            ],
+            root_dir=_ROOT,
+        )
+        col = VideoTableModel.COL_QUALITY_VALUE
+        self.assertEqual(
+            _names(model, col, Qt.SortOrder.AscendingOrder),
+            ["q18.mp4", "q25.mp4", "q30.mp4", "blank_a.mp4", "blank_b.mp4"],
+        )
+        self.assertEqual(
+            _names(model, col, Qt.SortOrder.DescendingOrder),
+            ["q30.mp4", "q25.mp4", "q18.mp4", "blank_a.mp4", "blank_b.mp4"],
+        )
+
+    def test_downscale_candidate_blank_rows_sort_last_both_orders(self) -> None:
+        model = VideoTableModel(config=ClassifierConfig())
+        model.set_data_source(
+            [
+                _ev("keep.mp4"),
+                _ev("blank_none.mp4"),
+                _ev("candidate1080.mp4"),
+                _ev("unmeasurable.mp4"),
+                _ev("crop_only.mp4"),
+                _ev("candidate720.mp4"),
+                _ev("blank_other.mp4"),
+            ],
+            root_dir=_ROOT,
+        )
+        model.set_frame_analysis_results(
+            {
+                "keep.mp4": _sort_result(candidate=None),
+                "candidate1080.mp4": _sort_result(candidate="1080p"),
+                "unmeasurable.mp4": _sort_result(candidate=None, unmeasurable=True),
+                "crop_only.mp4": _sort_result(candidate=None, metric="", crop_only=True),
+                "candidate720.mp4": _sort_result(candidate="720p"),
+            }
+        )
+        col = VideoTableModel.COL_DOWNSCALE_CANDIDATE
+        self.assertEqual(
+            _names(model, col, Qt.SortOrder.AscendingOrder),
+            [
+                "unmeasurable.mp4",
+                "keep.mp4",
+                "candidate720.mp4",
+                "candidate1080.mp4",
+                "blank_none.mp4",
+                "crop_only.mp4",
+                "blank_other.mp4",
+            ],
+        )
+        self.assertEqual(
+            _names(model, col, Qt.SortOrder.DescendingOrder),
+            [
+                "candidate1080.mp4",
+                "candidate720.mp4",
+                "keep.mp4",
+                "unmeasurable.mp4",
+                "blank_none.mp4",
+                "crop_only.mp4",
+                "blank_other.mp4",
+            ],
+        )
+
+    def test_quality_metric_blank_rows_sort_last_both_orders(self) -> None:
+        model = VideoTableModel(config=ClassifierConfig())
+        model.set_data_source(
+            [
+                _ev("vmaf.mp4"),
+                _ev("blank_none.mp4"),
+                _ev("ssim.mp4"),
+                _ev("crop_only.mp4"),
+                _ev("failed.mp4"),
+                _ev("vmaf2.mp4"),
+            ],
+            root_dir=_ROOT,
+        )
+        model.set_frame_analysis_results(
+            {
+                "vmaf.mp4": _sort_result(metric="vmaf"),
+                "ssim.mp4": _sort_result(metric="ssim"),
+                "crop_only.mp4": _sort_result(metric="", candidate=None, crop_only=True),
+                "failed.mp4": _sort_result(candidate=None, failed=True),
+                "vmaf2.mp4": _sort_result(metric="vmaf"),
+            }
+        )
+        col = VideoTableModel.COL_QUALITY_METRIC
+        self.assertEqual(
+            _names(model, col, Qt.SortOrder.AscendingOrder),
+            [
+                "ssim.mp4",
+                "vmaf.mp4",
+                "vmaf2.mp4",
+                "blank_none.mp4",
+                "crop_only.mp4",
+                "failed.mp4",
+            ],
+        )
+        self.assertEqual(
+            _names(model, col, Qt.SortOrder.DescendingOrder),
+            [
+                "vmaf.mp4",
+                "vmaf2.mp4",
+                "ssim.mp4",
+                "blank_none.mp4",
+                "crop_only.mp4",
+                "failed.mp4",
+            ],
+        )
+
+
+class ZeroValueSortTests(unittest.TestCase):
+    """0 정렬 값이 빈칸이 아니라 일반 값으로 정렬되는지 검증"""
+
+    def test_rotate_zero_sorts_between_neighboring_angles(self) -> None:
+        model = VideoTableModel(config=ClassifierConfig())
+        model.set_data_source(
+            [
+                make_eval(make_video(filename="r90.mp4", rotate_type=90)),
+                make_eval(make_video(filename="r270.mp4", rotate_type=270)),
+                make_eval(make_video(filename="r0.mp4", rotate_type=0)),
+            ],
+            root_dir=_ROOT,
+        )
+        col = VideoTableModel.COL_ROTATE
+        self.assertEqual(
+            _names(model, col, Qt.SortOrder.AscendingOrder),
+            ["r0.mp4", "r90.mp4", "r270.mp4"],
+        )
+        self.assertEqual(
+            _names(model, col, Qt.SortOrder.DescendingOrder),
+            ["r270.mp4", "r90.mp4", "r0.mp4"],
+        )
+
+    def test_saved_per_min_zero_sorts_between_negative_and_positive(self) -> None:
+        model = VideoTableModel(config=ClassifierConfig())
+        model.set_data_source(
+            [
+                make_eval(make_video(filename="zero.mp4"), expected_delta_mb=0.0),
+                make_eval(make_video(filename="pos.mp4"), expected_delta_mb=120.0),
+                make_eval(make_video(filename="neg.mp4"), expected_delta_mb=-60.0),
+            ],
+            root_dir=_ROOT,
+        )
+        col = VideoTableModel.COL_SAVED_PER_MIN
+        self.assertEqual(
+            _names(model, col, Qt.SortOrder.AscendingOrder),
+            ["neg.mp4", "zero.mp4", "pos.mp4"],
+        )
+        self.assertEqual(
+            _names(model, col, Qt.SortOrder.DescendingOrder),
+            ["pos.mp4", "zero.mp4", "neg.mp4"],
+        )
+
+
+class FfmpegArgsUnsortableTests(unittest.TestCase):
+    """인자 열이 정렬 값 없이 의도대로 정렬 불가 상태인지 검증"""
+
+    def test_args_column_sort_leaves_load_order_and_has_no_sort_values(self) -> None:
+        model = VideoTableModel(config=ClassifierConfig())
+        model.set_data_source([_ev("b.mp4"), _ev("a.mp4")], root_dir=_ROOT)
+        col = VideoTableModel.COL_FFMPEG_ARGS
+        for order in (Qt.SortOrder.AscendingOrder, Qt.SortOrder.DescendingOrder):
+            self.assertEqual(_names(model, col, order), ["b.mp4", "a.mp4"])
+            self.assertEqual(
+                [model.get_sort_value(row, col) for row in range(model.rowCount())],
+                [None, None],
+            )
 
 
 class MultiColumnBlankLastTests(unittest.TestCase):

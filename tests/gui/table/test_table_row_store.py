@@ -94,13 +94,12 @@ class TableRowStoreTests(unittest.TestCase):
         # - 주 키(길이 내림차순)가 mmm.mp4를 먼저 놓고, 동률은 보조 키(파일명 오름차순)로 aa.mp4를 앞세움
         self.assertEqual(store.compute_order(), [2, 1, 0])
 
-    def test_descending_blank_last_column_keeps_blanks_last(self) -> None:
+    def test_blank_sort_value_stays_last_in_both_directions(self) -> None:
         values = {"a.mp4": 1, "b.mp4": 2, "c.mp4": None}
-        store = TableRowStore(
-            lambda ev, col: values[ev.video.filename],
-            blank_last={0: lambda value: value is None},
-        )
+        store = TableRowStore(lambda ev, col: values[ev.video.filename])
         store.load([_ev("a.mp4"), _ev("b.mp4"), _ev("c.mp4")], _ROOT, in_place=False)
+        store.set_sort_stack([(0, False)])
+        self.assertEqual(store.compute_order(), [0, 1, 2])
         store.set_sort_stack([(0, True)])
         self.assertEqual(store.compute_order(), [1, 0, 2])
 

@@ -44,7 +44,6 @@ from src.gui.table.table_column_formats import (
 from src.gui.table.table_column_styles import FONT_MONO_BOLD
 from src.gui.table.table_columns import (
     COL_DEF_MAP,
-    ENCODE_STATE_BLANK_SORT_RANK,
     ENCODE_STATE_LABELS,
     ENCODE_STATE_SORT_ORDER,
     ENCODE_STATE_SORT_RANK,
@@ -111,7 +110,7 @@ class EncodeStateColumnTests(unittest.TestCase):
         self.assertTrue(tip.endswith("."))
 
     def test_sort_rank_follows_the_approved_label_order(self) -> None:
-        """정렬 순위표가 사용자 결정 순서를 그대로 쓰고 이전 폐기와 빈칸이 뒤에 오는지 검증"""
+        """정렬 순위표가 사용자 결정 순서를 그대로 쓰고 이전 폐기가 마지막 표기인지 검증"""
         self.assertEqual(
             ENCODE_STATE_SORT_ORDER,
             (
@@ -132,8 +131,9 @@ class EncodeStateColumnTests(unittest.TestCase):
             [ENCODE_STATE_SORT_RANK[label] for label in ENCODE_STATE_SORT_ORDER],
             list(range(len(ENCODE_STATE_SORT_ORDER))),
         )
-        self.assertGreater(
-            ENCODE_STATE_BLANK_SORT_RANK, ENCODE_STATE_SORT_RANK[PREVIOUS_DISCARD_LABEL]
+        self.assertEqual(
+            ENCODE_STATE_SORT_RANK[PREVIOUS_DISCARD_LABEL],
+            len(ENCODE_STATE_SORT_ORDER) - 1,
         )
 
     def test_header_keeps_the_full_state_name(self) -> None:
@@ -221,6 +221,12 @@ class QualityValueColumnTests(unittest.TestCase):
         self.assertEqual(col_def.header, COLUMN_LABELS[ColumnId.FFMPEG_ARGS].short)
         self.assertEqual(col_def.menu_title, COLUMN_LABELS[ColumnId.FFMPEG_ARGS].full)
         self.assertEqual(COLUMN_LABELS[ColumnId.FFMPEG_ARGS].short, "인자")
+
+    def test_column_has_no_sort_value_and_stays_unsortable(self) -> None:
+        """행마다 명령을 계산하는 비용이 있어 인자 열에 정렬 값을 두지 않는지 검증"""
+        col_def = COL_DEF_MAP[VideoTableModel.COL_FFMPEG_ARGS]
+        self.assertIsNone(col_def.sort_value)
+        self.assertIs(col_def.filter_value, no_filter_value)
 
     def test_no_preset_shows_the_column(self) -> None:
         """프리셋 어디에도 인자 열을 넣지 않아 사용자가 직접 켜야 함을 검증"""

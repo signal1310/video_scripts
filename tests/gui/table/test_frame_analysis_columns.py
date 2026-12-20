@@ -23,7 +23,6 @@ from src.gui.table.frame_analysis_columns import (
     ACTIVE_FRAME_HDR_TEXT,
     ACTIVE_FRAME_KEEP_FULL_TEXT,
     ACTIVE_FRAME_MARGINS_VARY_TEXT,
-    ACTIVE_FRAME_SORT_RANK_BLANK,
     ACTIVE_FRAME_SORT_RANK_FULL,
     ACTIVE_FRAME_SORT_RANK_HDR,
     ACTIVE_FRAME_SORT_RANK_KEEP_FULL,
@@ -150,7 +149,7 @@ class FrameAnalysisTextTests(unittest.TestCase):
         self.assertEqual(view.filter_value("ex.mp4", DOWNSCALE_CANDIDATE_COLUMN), "건너뜀")
         tip = view.tooltip("ex.mp4", DOWNSCALE_CANDIDATE_COLUMN)
         self.assertEqual(tip, skip_reason_tooltip(SkipKind.EXCEPTION))
-        self.assertEqual(view.sort_value("ex.mp4", DOWNSCALE_CANDIDATE_COLUMN), (0, 0))
+        self.assertIsNone(view.sort_value("ex.mp4", DOWNSCALE_CANDIDATE_COLUMN))
         self.assertEqual(view.display("plain.mp4", DOWNSCALE_CANDIDATE_COLUMN), "")
 
     def test_hdr_row_keeps_the_manual_measurement_and_names_the_batch_skip(self) -> None:
@@ -173,7 +172,7 @@ class FrameAnalysisTextTests(unittest.TestCase):
             view.tooltip("hdr.mp4", DOWNSCALE_CANDIDATE_COLUMN),
             skip_reason_tooltip(SkipKind.HDR),
         )
-        self.assertEqual(view.sort_value("hdr.mp4", DOWNSCALE_CANDIDATE_COLUMN), (0, 0))
+        self.assertIsNone(view.sort_value("hdr.mp4", DOWNSCALE_CANDIDATE_COLUMN))
 
     def test_hdr_row_without_result_shows_pill_text_and_reason_in_all_three_cells(self) -> None:
         """측정 전 HDR 행은 활성 화면 셀에 HDR 문구를 쓰고 세 열 툴팁 모두 사유를 알림"""
@@ -233,7 +232,7 @@ class FrameAnalysisTextTests(unittest.TestCase):
         self.assertEqual(
             view.tooltip("a.mp4", DOWNSCALE_CANDIDATE_COLUMN), skip_reason_tooltip(SkipKind.EXCEPTION)
         )
-        self.assertEqual(view.sort_value("a.mp4", DOWNSCALE_CANDIDATE_COLUMN), (0, 0))
+        self.assertIsNone(view.sort_value("a.mp4", DOWNSCALE_CANDIDATE_COLUMN))
         self.assertEqual(view.display("a.mp4", ACTIVE_FRAME_COLUMN), ACTIVE_FRAME_FULL_TEXT)
         self.assertEqual(view.display("a.mp4", QUALITY_METRIC_COLUMN), METRIC_VMAF_TEXT)
         # - 건너뛴 행의 옛 측정 규격은 후보로 다시 쓰지 않음
@@ -281,9 +280,8 @@ class FrameAnalysisTextTests(unittest.TestCase):
         self.assertEqual(result_summary_text(result), f"{ACTIVE_FRAME_FULL_TEXT}, 720p, VMAF")
 
     def test_sort_values_distinguish_missing_keep_and_candidates(self) -> None:
-        self.assertEqual(
-            active_frame_sort_value("", review=False, frame_area=0, shown_area=0),
-            (ACTIVE_FRAME_SORT_RANK_BLANK, 0),
+        self.assertIsNone(
+            active_frame_sort_value("", review=False, frame_area=0, shown_area=0)
         )
         # - 여백이 없어 `전체`로 표시하는 행은 원본 프레임 면적으로 뒤 묶음에 둠
         self.assertEqual(
@@ -317,12 +315,12 @@ class FrameAnalysisTextTests(unittest.TestCase):
             ),
             (ACTIVE_FRAME_SORT_RANK_REVIEW, 3840 * 2160),
         )
-        self.assertEqual(downscale_candidate_sort_value(None), (0, 0))
+        self.assertIsNone(downscale_candidate_sort_value(None))
         self.assertEqual(downscale_candidate_sort_value(_result(unmeasurable=True, candidate=None)), (1, 0))
         self.assertEqual(downscale_candidate_sort_value(_result(candidate=None)), (2, 0))
         self.assertEqual(downscale_candidate_sort_value(_result(candidate="1080p")), (3, 1080))
         self.assertEqual(downscale_candidate_sort_value(_result(candidate="unknown")), (3, 0))
-        self.assertEqual(quality_metric_sort_value(None), (0, ""))
+        self.assertIsNone(quality_metric_sort_value(None))
         self.assertEqual(quality_metric_sort_value(_result(metric="ssim")), (1, "ssim"))
         self.assertEqual(quality_metric_sort_value(_result(metric="vmaf")), (2, "vmaf"))
 
@@ -428,14 +426,14 @@ class FrameAnalysisTooltipTests(unittest.TestCase):
         )
         self.assertEqual(active_frame_text(result), "720x1080")
         self.assertEqual(downscale_candidate_text(result), "")
-        self.assertEqual(downscale_candidate_sort_value(result), (0, 0))
+        self.assertIsNone(downscale_candidate_sort_value(result))
         candidate_tip = downscale_candidate_tooltip(result)
         self.assertEqual(
             candidate_tip,
             "화면 여백만 감지했습니다. 축소 후보를 확인하려면 화질 분석을 실행하세요.",
         )
         self.assertEqual(quality_metric_text(result), "")
-        self.assertEqual(quality_metric_sort_value(result), (0, ""))
+        self.assertIsNone(quality_metric_sort_value(result))
         self.assertEqual(
             quality_metric_tooltip(result),
             "화면 여백만 감지했습니다. 측정 지표를 보려면 화질 분석을 실행하세요.",
@@ -537,6 +535,7 @@ class FrameAnalysisTooltipTests(unittest.TestCase):
         view = FrameAnalysisResults()
         view.set_results({"a.mp4": result})
         self.assertEqual(view.display("a.mp4", QUALITY_METRIC_COLUMN), "")
+        self.assertIsNone(view.sort_value("a.mp4", QUALITY_METRIC_COLUMN))
         self.assertEqual(view.tooltip("a.mp4", QUALITY_METRIC_COLUMN), quality_metric_tooltip(result))
 
     def test_failed_crop_only_candidate_tooltip_replaces_detection_notice(self) -> None:

@@ -71,6 +71,11 @@ def display_text_for(
     return val
 
 
+def is_blank_sort_value(value: Any) -> bool:
+    """정렬 값이 빈칸인지 여부. 빈칸은 None 하나로 표현해 모든 열이 같은 규칙을 씀"""
+    return value is None
+
+
 def comparable_sort_key(value: Any) -> tuple[Any, ...]:
     """정렬 값을 튜플 키로 바꿔 None을 가장 앞, 자연 정렬 토큰은 int < str 순서로 비교되게 함
 

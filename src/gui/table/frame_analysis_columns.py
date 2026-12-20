@@ -49,7 +49,7 @@ DOWNSCALE_KEEP_TEXT: str = "유지"
 DOWNSCALE_UNMEASURABLE_TEXT: str = "측정 불가"
 # - 화질 분석 대상에서 자동으로 건너뛴 행의 표시 문구. 사유는 셀 툴팁으로 보여 줌(docs/terminology/frame_analysis.md 3절)
 DOWNSCALE_SKIPPED_TEXT: str = "건너뜀"
-# - 활성 화면 정렬 묶음 순위: 여백 확인 필요, 감지 실패, 크기, 전체 화면 유지, VR 보호, HDR, 전체, 빈칸
+# - 활성 화면 정렬 묶음 순위: 여백 확인 필요, 감지 실패, 크기, 전체 화면 유지, VR 보호, HDR, 전체
 # - 출력 해상도가 쓰는 SORT_RANK_*와 달리 이 열만의 사용자 결정 순서이므로 따로 둠
 ACTIVE_FRAME_SORT_RANK_REVIEW: int = 0
 ACTIVE_FRAME_SORT_RANK_FAILED: int = 1
@@ -58,7 +58,6 @@ ACTIVE_FRAME_SORT_RANK_KEEP_FULL: int = 3
 ACTIVE_FRAME_SORT_RANK_VR: int = 4
 ACTIVE_FRAME_SORT_RANK_HDR: int = 5
 ACTIVE_FRAME_SORT_RANK_FULL: int = 6
-ACTIVE_FRAME_SORT_RANK_BLANK: int = 7
 
 
 def is_downscale_plain_text(text: str) -> bool:
@@ -284,23 +283,22 @@ _ACTIVE_FRAME_SORT_RANK_BY_TEXT: dict[str, int] = {
     ACTIVE_FRAME_VR_TEXT: ACTIVE_FRAME_SORT_RANK_VR,
     ACTIVE_FRAME_HDR_TEXT: ACTIVE_FRAME_SORT_RANK_HDR,
     ACTIVE_FRAME_FULL_TEXT: ACTIVE_FRAME_SORT_RANK_FULL,
-    "": ACTIVE_FRAME_SORT_RANK_BLANK,
 }
 
 
 def active_frame_sort_value(
     text: str, *, review: bool, frame_area: int, shown_area: int
-) -> tuple[int, int]:
-    """활성 화면 정렬 값 (묶음 순위, 면적)
+) -> tuple[int, int] | None:
+    """활성 화면 정렬 값 (묶음 순위, 면적). 빈칸 문구는 None
 
     - 묶음은 셀에 보이는 문구가 정하고, 여백 확인 필요 행은 문구와 상관없이 첫 묶음에 둠
     - 크기 묶음은 셀에 보이는 크기의 면적(shown_area), 나머지 묶음은 원본 프레임 면적으로 정렬
     """
     if review:
         return (ACTIVE_FRAME_SORT_RANK_REVIEW, frame_area)
+    if not text:
+        return None
     rank = _ACTIVE_FRAME_SORT_RANK_BY_TEXT.get(text, ACTIVE_FRAME_SORT_RANK_SIZED)
-    if rank == ACTIVE_FRAME_SORT_RANK_BLANK:
-        return (rank, 0)
     return (rank, shown_area if rank == ACTIVE_FRAME_SORT_RANK_SIZED else frame_area)
 
 
@@ -401,14 +399,14 @@ def _result_tooltip_lines(result: FrameAnalysisResult) -> list[str]:
 
 def downscale_candidate_sort_value(
     result: FrameAnalysisResult | None, *, skip_reason: SkipKind | None = None
-) -> tuple[int, int]:
-    """축소 후보 정렬 값: 미측정, 감지 전용, 건너뜀, 측정 불가, 유지, 후보 규격 순서
+) -> tuple[int, int] | None:
+    """축소 후보 정렬 값: 빈칸(None), 측정 불가, 유지, 후보 규격 순서
 
-    - 건너뜀은 후보가 없으므로 옛 측정 결과와 무관하게 미측정과 같은 자리에 둠
+    - 미측정, 감지 전용, 건너뜀은 빈칸 정렬 값(None)으로 두어 옛 측정 결과와 무관하게 같은 자리에 둠
     - HDR 행은 우클릭 분석 결과가 있으면 그 후보 규격으로 정렬
     """
     if _hard_skip(skip_reason) is not None or result is None or is_crop_only_result(result):
-        return (0, 0)
+        return None
     if result.unmeasurable:
         return (1, 0)
     if result.candidate_tier is None:
@@ -439,10 +437,10 @@ def quality_metric_tooltip(result: FrameAnalysisResult | None) -> str:
     return _METRIC_SSIM_TIP if result.metric_used == METRIC_SSIM else _METRIC_VMAF_TIP
 
 
-def quality_metric_sort_value(result: FrameAnalysisResult | None) -> tuple[int, str]:
-    """측정 지표 정렬 값: 미측정과 감지 전용을 앞에 두고, SSIM 대체, VMAF 순서"""
-    if result is None or is_crop_only_result(result):
-        return (0, "")
+def quality_metric_sort_value(result: FrameAnalysisResult | None) -> tuple[int, str] | None:
+    """측정 지표 정렬 값: 빈칸(None), SSIM 대체, VMAF 순서"""
+    if result is None or is_crop_only_result(result) or is_failed_crop_scan(result):
+        return None
     return (1 if result.metric_used == METRIC_SSIM else 2, result.metric_used)
 
 

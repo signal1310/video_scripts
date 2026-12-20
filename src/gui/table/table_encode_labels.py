@@ -18,7 +18,7 @@ from src.core.models import VideoEvaluation
 from src.core.workspace_paths import resolve_source_filepath
 from src.gui.styles.palettes import ThemePalette
 from src.gui.table.row_spans import RowSpan, contiguous_row_ranges
-from src.gui.table.table_columns import ENCODE_STATE_BLANK_SORT_RANK, ENCODE_STATE_SORT_RANK
+from src.gui.table.table_columns import ENCODE_STATE_SORT_RANK
 
 PreviousDiscardProvider = Callable[[Sequence[VideoEvaluation], str], frozenset[str]]
 EncodeLabels = Sequence[str | None]
@@ -104,12 +104,12 @@ class EncodeStateLabels:
                 return tooltip
         return PREVIOUS_DISCARD_TIP if path in self._previous_discards else None
 
-    def sort_rank_of(self, ev: VideoEvaluation) -> int:
-        """영상의 인코딩 상태 열 정렬 순위. 표기가 없거나 모르는 표기는 빈칸 순위"""
+    def sort_rank_of(self, ev: VideoEvaluation) -> int | None:
+        """영상의 인코딩 상태 열 정렬 순위. 표기가 없거나 모르는 표기는 빈칸 정렬 값(None)"""
         label = self.label_of(ev)
         if label is None:
-            return ENCODE_STATE_BLANK_SORT_RANK
-        return ENCODE_STATE_SORT_RANK.get(label, ENCODE_STATE_BLANK_SORT_RANK)
+            return None
+        return ENCODE_STATE_SORT_RANK.get(label)
 
     def row_tone_of(self, ev: VideoEvaluation, palette: ThemePalette) -> tuple[str, str] | None:
         """인코딩 상태에 따른 (행 배경색, 왼쪽 띠 색). 진행 중과 일시중지만 강조"""

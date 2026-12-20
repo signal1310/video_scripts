@@ -14,10 +14,7 @@ from src.core.models import VideoEvaluation
 from src.core.smart_action import SmartAction
 from src.core.workspace_paths import resolve_source_filepath
 from src.gui.styles.palettes import DARK_PALETTE
-from src.gui.table.table_columns import (
-    ENCODE_STATE_BLANK_SORT_RANK,
-    ENCODE_STATE_SORT_RANK,
-)
+from src.gui.table.table_columns import ENCODE_STATE_SORT_RANK
 from src.gui.table.table_encode_labels import EncodeStateLabels, changed_encode_row_spans
 from tests._factories import make_eval, make_video
 
@@ -195,12 +192,12 @@ class EncodeStateSortRankTests(unittest.TestCase):
         self.assertEqual(labels.sort_rank_of(evals[0]), ENCODE_STATE_SORT_RANK[STATUS_DONE])
         self.assertEqual(labels.sort_rank_of(evals[1]), ENCODE_STATE_SORT_RANK[STATUS_ENCODE_TARGET])
 
-    def test_blank_rows_get_the_last_rank(self) -> None:
-        """표기가 없는 행이 빈칸 순위로 맨 뒤에 놓이는지 검증"""
+    def test_blank_rows_get_the_blank_sort_value(self) -> None:
+        """표기가 없는 행이 빈칸 정렬 값(None)으로 맨 뒤에 놓이는지 검증"""
         labels = EncodeStateLabels()
         ev = _ev("a.mp4", is_encode=False)
         labels.reset([ev], _ROOT)
-        self.assertEqual(labels.sort_rank_of(ev), ENCODE_STATE_BLANK_SORT_RANK)
+        self.assertIsNone(labels.sort_rank_of(ev))
 
     def test_pending_ranks_before_target(self) -> None:
         """대기 순위가 대상보다 앞이라 오름차순에서 처리 중인 대기가 먼저 오는지 검증"""

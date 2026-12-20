@@ -41,11 +41,7 @@ from src.gui.table.table_display_values import (
     display_text_for,
 )
 from src.gui.table.table_encode_labels import EncodeStateLabels, changed_encode_row_spans
-from src.gui.table.table_row_store import (
-    TableRowStore,
-    is_blank_active_frame,
-    is_blank_encode_state,
-)
+from src.gui.table.table_row_store import TableRowStore
 from src.gui.table.table_search_highlight import CELL_ICON_WIDTH_ROLE
 from src.gui.table.table_value_collection import (
     collect_numeric_bounds,
@@ -137,13 +133,7 @@ class VideoTableModel(QAbstractTableModel):
     ) -> None:
         super().__init__(parent)
         # - 행 목록, 표시 순서, 정렬 캐시, 검색 문자열은 저장소가 소유(표시 배열과 행 매핑 동기 유지)
-        self._rows = TableRowStore(
-            self._sort_data,
-            blank_last={
-                self.COL_ENCODE_STATE: is_blank_encode_state,
-                self.COL_ACTIVE_FRAME: is_blank_active_frame,
-            },
-        )
+        self._rows = TableRowStore(self._sort_data)
         self._pending_output_tiers: dict[str, ResolutionTier | None] = {}
         # - 인코딩 상태 열의 표기, 툴팁, 정렬 순위와 행별 표기 캐시
         self._encode_labels = EncodeStateLabels()
@@ -703,7 +693,7 @@ class VideoTableModel(QAbstractTableModel):
 
     def _sort_data(self, ev: VideoEvaluation, col: int) -> Any:
         if col == self.COL_ENCODE_STATE:
-            # - 셀 표기와 같은 값을 순위 정수로 바꿔 같은 상태끼리 붙고, 표기가 없는 행은 오름차순에서 가장 뒤에 놓임
+            # - 셀 표기와 같은 값을 순위 정수로 바꿔 같은 상태끼리 붙고, 표기가 없는 행은 빈칸 정렬 값(None)
             return self._encode_labels.sort_rank_of(ev)
         if is_frame_analysis_column(col):
             return self._frame_view.sort_value(

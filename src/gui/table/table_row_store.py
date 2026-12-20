@@ -5,40 +5,29 @@
 - Qt 정렬 방향은 bool(내림차순)로 보관해 Qt 없이도 직접 시험할 수 있게 함
 """
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 from src.core.models import VideoEvaluation
-from src.gui.table.frame_analysis_columns import ACTIVE_FRAME_SORT_RANK_BLANK
-from src.gui.table.table_columns import ENCODE_STATE_BLANK_SORT_RANK
-from src.gui.table.table_display_values import comparable_sort_key
+from src.gui.table.table_display_values import comparable_sort_key, is_blank_sort_value
 
 # - (열 번호, 내림차순 여부). bool로 두어 Qt 정렬 방향에 의존하지 않음
 SortEntry = tuple[int, bool]
 
 
-def is_blank_encode_state(rank: int) -> bool:
-    """인코딩 상태 정렬 값이 빈칸 표기인지 여부"""
-    return rank == ENCODE_STATE_BLANK_SORT_RANK
-
-
-def is_blank_active_frame(value: Any) -> bool:
-    """활성 화면 정렬 값이 빈칸 묶음인지 여부"""
-    return value[0] == ACTIVE_FRAME_SORT_RANK_BLANK
-
-
-def descending_sort_keys(
+def directional_sort_keys(
     ranks: Sequence[int],
     values: Sequence[Any],
     *,
-    is_blank: Callable[[Any], bool],
+    descending: bool,
 ) -> list[tuple[int, int]]:
-    """내림차순 정렬 키 목록. 빈칸 행은 순위와 상관없이 가장 뒤에 놓이도록 따로 표시
+    """정렬 방향을 반영한 키 목록. 빈칸 정렬 값(None)은 방향과 상관없이 가장 뒤에 둠
 
-    - 빈칸이 아닌 행의 순위를 음수로 뒤집어, 안정 정렬 한 번으로 내림차순과 빈칸 마지막을 함께 얻음
+    - 빈칸이 아닌 행의 순위를 내림차순에서만 음수로 뒤집어, 안정 정렬 한 번으로 방향과 빈칸 마지막을 함께 얻음
     """
+    sign = -1 if descending else 1
     return [
-        (1, 0) if is_blank(value) else (0, -rank)
+        (1, 0) if is_blank_sort_value(value) else (0, sign * rank)
         for rank, value in zip(ranks, values, strict=True)
     ]
 
@@ -46,14 +35,8 @@ def descending_sort_keys(
 class TableRowStore:
     """행 목록, 표시 순서, 정렬 캐시, 검색 문자열 상태를 소유하는 저장소"""
 
-    def __init__(
-        self,
-        sort_value: Callable[[VideoEvaluation, int], Any],
-        *,
-        blank_last: Mapping[int, Callable[[Any], bool]] | None = None,
-    ) -> None:
+    def __init__(self, sort_value: Callable[[VideoEvaluation, int], Any]) -> None:
         self._sort_value = sort_value
-        self._blank_last = dict(blank_last or {})
         self.base_evaluations: list[VideoEvaluation] = []
         # - 표시 순서 목록과 적재 순서 목록. data()가 행 번호로 바로 찾도록 공개 속성으로 둠
         self.evaluations: list[VideoEvaluation] = []
@@ -136,17 +119,12 @@ class TableRowStore:
         """정렬 우선순위를 적용한 적재 인덱스 순서 계산
 
         - 우선순위의 역순으로 안정 정렬을 반복하므로 동률은 적재 순서를 유지
-        - 빈칸을 뒤에 두는 열은 내림차순에서도 빈칸 행을 마지막에 남김
+        - 빈칸 정렬 값(None) 행은 오름차순과 내림차순 모두 마지막에 남김
         """
         order = list(range(len(self.base_evaluations)))
         for col, descending in reversed(self._sort_stack):
-            ranks = self.rank_for(col)
-            is_blank = self._blank_last.get(col) if descending else None
-            if is_blank is None:
-                order.sort(key=ranks.__getitem__, reverse=descending)
-                continue
-            keys = descending_sort_keys(
-                ranks, self.sort_keys_for(col), is_blank=is_blank
+            keys = directional_sort_keys(
+                self.rank_for(col), self.sort_keys_for(col), descending=descending
             )
             order.sort(key=keys.__getitem__)
         return order
@@ -160,14 +138,20 @@ class TableRowStore:
         return keys
 
     def rank_for(self, col: int) -> list[int]:
-        """열의 정렬 키를 순위 정수로 바꾼 목록(적재 순서), 같은 값은 같은 순위"""
+        """열의 정렬 키를 순위 정수로 바꾼 목록(적재 순서), 같은 값은 같은 순위이며 빈칸은 0"""
         rank = self._rank_by_col.get(col)
         if rank is None:
-            comparable = [
-                comparable_sort_key(value) for value in self.sort_keys_for(col)
+            comparable: list[tuple[Any, ...] | None] = [
+                None if is_blank_sort_value(value) else comparable_sort_key(value)
+                for value in self.sort_keys_for(col)
             ]
-            position = {key: idx for idx, key in enumerate(sorted(set(comparable)))}
-            rank = [position[key] for key in comparable]
+            position = {
+                key: idx
+                for idx, key in enumerate(
+                    sorted({key for key in comparable if key is not None})
+                )
+            }
+            rank = [0 if key is None else position[key] for key in comparable]
             self._rank_by_col[col] = rank
         return rank
 
@@ -209,7 +193,5 @@ class TableRowStore:
 __all__ = [
     "SortEntry",
     "TableRowStore",
-    "descending_sort_keys",
-    "is_blank_active_frame",
-    "is_blank_encode_state",
+    "directional_sort_keys",
 ]

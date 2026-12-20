@@ -405,7 +405,8 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
         self.assertEqual(self.model.get_filter_value_for(self.evals[0], VideoTableModel.COL_ACTIVE_FRAME), ACTIVE_FRAME_FULL_TEXT)
         self.assertEqual(self.model.collect_column_value_counts(VideoTableModel.COL_DOWNSCALE_CANDIDATE), [("", 1), ("720p", 1)])
         self.model.set_sort_stack([(VideoTableModel.COL_DOWNSCALE_CANDIDATE, Qt.SortOrder.AscendingOrder)])
-        self.assertEqual(self.model.get_sort_value(1, VideoTableModel.COL_DOWNSCALE_CANDIDATE), (3, 720))
+        self.assertEqual(self.model.get_sort_value(0, VideoTableModel.COL_DOWNSCALE_CANDIDATE), (3, 720))
+        self.assertIsNone(self.model.get_sort_value(1, VideoTableModel.COL_DOWNSCALE_CANDIDATE))
 
     def test_cells_show_their_column_tooltip_and_name_cell_keeps_row_details(self) -> None:
         """이름 셀은 종합 상세 툴팁, 그 밖의 셀은 이 영상의 값 툴팁을 보여 주는지 검증"""
@@ -1041,9 +1042,10 @@ class FrameAnalysisPartialUpdateTests(unittest.TestCase):
         self.model.set_sort_stack([(VideoTableModel.COL_DOWNSCALE_CANDIDATE, Qt.SortOrder.AscendingOrder)])
         self.model.update_frame_analysis_results({"v3.mp4": self._result("1080p"), "v1.mp4": self._result("480p")})
         keys = [self.model.get_sort_value(row, VideoTableModel.COL_DOWNSCALE_CANDIDATE) for row in range(self.model.rowCount())]
-        resolved = [key for key in keys if key[0] == 3]
+        resolved = [key for key in keys if key is not None and key[0] == 3]
         self.assertEqual(resolved, sorted(resolved))
-        self.assertEqual(keys, sorted(keys))
+        self.assertEqual(keys[:len(resolved)], resolved)
+        self.assertTrue(all(key is None for key in keys[len(resolved):]))
 
 class FfmpegArgsTooltipTests(unittest.TestCase):
     """권장 처리와 출력 해상도 셀 툴팁 끝에 예정 FFmpeg 인자가 붙는지 검증"""
@@ -1505,7 +1507,7 @@ class SetConfigCharacterizationTests(unittest.TestCase):
         self.assertEqual(self._display_values(col), ["1280x720", "1600x900", ""])
         self.assertEqual(
             [self.model.get_sort_value(row, col) for row in range(3)],
-            [(2, 1280 * 720), (2, 1600 * 900), (7, 0)],
+            [(2, 1280 * 720), (2, 1600 * 900), None],
         )
 
 

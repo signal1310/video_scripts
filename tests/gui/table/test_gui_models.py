@@ -278,9 +278,11 @@ class TestGUIModelsModule(unittest.TestCase):
 
         proxy.sort(col, Qt.SortOrder.AscendingOrder)
         ascending = [proxy.data(proxy.index(row, VideoTableModel.COL_NAME)) for row in range(4)]
-        self.assertEqual(ascending, ["b.mp4", "c.mp4", "d.mp4", "a.mp4"])
+        self.assertEqual(ascending, ["c.mp4", "d.mp4", "a.mp4", "b.mp4"])
 
         proxy.sort(col, Qt.SortOrder.DescendingOrder)
+        descending = [proxy.data(proxy.index(row, VideoTableModel.COL_NAME)) for row in range(4)]
+        self.assertEqual(descending, ["a.mp4", "d.mp4", "c.mp4", "b.mp4"])
         self.assertEqual(proxy.data(proxy.index(0, col)), "27.9")
         self.assertEqual(proxy.data(proxy.index(3, col)), "-")
 

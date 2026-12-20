@@ -127,5 +127,26 @@ class ScaleAlgorithmMenuTests(unittest.TestCase):
         )
         self.assertTrue(all(action.isEnabled() for action in filled.actions()))
 
+    def test_blocked_reason_overrides_enabled_items_and_tooltips(self) -> None:
+        """작업 중 사유가 있으면 선택이 있어도 모든 항목이 비활성이고 그 사유를 툴팁으로 보여 주는지 검증"""
+        from src.gui.menus.manual_target_menu import MANUAL_TARGET_BUSY_TIP
+
+        menu = QMenu()
+        self.addCleanup(menu.deleteLater)
+        fill_scale_algorithm_menu(
+            menu,
+            [make_eval(video=make_video(filename="a.mp4"))],
+            lambda _value: None,
+            override_of=_override_of({}),
+            blocked_reason=MANUAL_TARGET_BUSY_TIP,
+        )
+        actions = menu.actions()
+        self.assertTrue(actions)
+        for action in actions:
+            self.assertFalse(action.isEnabled(), action.text())
+            self.assertEqual(action.toolTip(), MANUAL_TARGET_BUSY_TIP, action.text())
+            self.assertEqual(action.statusTip(), MANUAL_TARGET_BUSY_TIP, action.text())
+
+
 if __name__ == "__main__":
     unittest.main()

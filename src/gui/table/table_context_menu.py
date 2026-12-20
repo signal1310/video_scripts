@@ -594,6 +594,7 @@ def show_row_context_menu(
         include_encode_designation=False,
         note_encode_replacement=True,
         intro_tip=MANUAL_TARGET_MENU_TIP,
+        blocked_reason=blocked_reason,
     )
     scale_algorithm_menu = menu.addMenu(
         get_icon(_SCALE_ALGORITHM_ICON, palette=p, size=_MENU_ICON_SIZE),
@@ -611,6 +612,7 @@ def show_row_context_menu(
         lambda value: apply_scale_algorithm(targets, value),
         override_of=scale_override_for,
         intro_tip=SCALE_ALGORITHM_MENU_TIP,
+        blocked_reason=blocked_reason,
     )
     # - 두 하위 메뉴 밖에 두어 이름과 위치가 출력 해상도뿐 아니라 세 지정을 모두 해제함을 드러냄
     hook = clear_all_hook_of(view)

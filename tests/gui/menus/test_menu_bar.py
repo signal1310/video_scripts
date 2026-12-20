@@ -306,11 +306,18 @@ class MainMenuControllerEncodeTests(unittest.TestCase):
         self.assertIsNotNone(controller.menu_bar)
 
     def test_opening_the_encode_menu_keeps_the_designation_items_locked_while_busy(self) -> None:
-        """작업 중에 인코딩 메뉴를 열어도 두 최상위 항목이 비활성과 사유를 유지하고, 작업이 끝나면 다시 활성인지 검증"""
-        from src.gui.menus.manual_target_menu import MANUAL_TARGET_BUSY_TIP
+        """작업 중에는 인코딩 메뉴의 직접 지정 다섯 항목과 하위 메뉴 항목이 비활성과 공용 사유를 유지하고, 끝나면 다시 활성인지 검증"""
+        from src.gui.menus.manual_target_menu import (
+            MANUAL_TARGET_BUSY_TIP,
+            MANUAL_TARGET_CLEAR_ALL_TIP,
+            MANUAL_TARGET_MENU_TIP,
+        )
+        from src.gui.menus.scale_algorithm_menu import SCALE_ALGORITHM_MENU_TIP
 
         callbacks = make_menu_callbacks()
         callbacks.get_selected_evaluations = lambda: [make_eval(video=make_video(filename="a.mp4"))]
+        callbacks.on_set_scale_algorithm = lambda _value: None
+        callbacks.get_scale_algorithm_override = lambda _name: None
         window = QMainWindow()
         self.addCleanup(window.deleteLater)
         controller = MainMenuController(window, callbacks)
@@ -321,18 +328,89 @@ class MainMenuControllerEncodeTests(unittest.TestCase):
             if action.text() == "인코딩(&N)"
         )
         assert encode_menu is not None
+        target_action = controller.manual_target_menu.menuAction()
+        scale_action = controller.scale_algorithm_menu.menuAction()
+        assert target_action is not None
+        assert scale_action is not None
+        locked = [
+            controller.action_for("manual_target.encode"),
+            controller.action_for("manual_target.exclude"),
+            target_action,
+            scale_action,
+            controller.act_clear_manual_targets,
+        ]
+        assert all(action is not None for action in locked)
         controller.set_busy(True)
         encode_menu.aboutToShow.emit()
-        for value in ("manual_target.encode", "manual_target.exclude"):
-            action = controller.action_for(value)
+        for action in locked:
             assert action is not None
             self.assertFalse(action.isEnabled())
             self.assertEqual(action.toolTip(), MANUAL_TARGET_BUSY_TIP)
             self.assertEqual(action.statusTip(), MANUAL_TARGET_BUSY_TIP)
+            self.assertNotEqual(action.toolTip(), "작업 중에는 출력 해상도를 지정할 수 없습니다.")
+        self.assertEqual(MANUAL_TARGET_BUSY_TIP, "작업 중에는 직접 지정을 바꿀 수 없습니다.")
+        for submenu in (controller.manual_target_menu, controller.scale_algorithm_menu):
+            submenu.aboutToShow.emit()
+            entries = [action for action in submenu.actions() if not action.isSeparator()][1:]
+            self.assertTrue(entries)
+            for action in entries:
+                self.assertFalse(action.isEnabled(), action.text())
+                self.assertEqual(action.toolTip(), MANUAL_TARGET_BUSY_TIP, action.text())
+                self.assertEqual(action.statusTip(), MANUAL_TARGET_BUSY_TIP, action.text())
         controller.set_busy(False)
         encode_menu.aboutToShow.emit()
-        for value in ("manual_target.encode", "manual_target.exclude"):
-            action = controller.action_for(value)
+        for action in locked:
+            assert action is not None
+            self.assertTrue(action.isEnabled())
+        self.assertEqual(target_action.toolTip(), MANUAL_TARGET_MENU_TIP)
+        self.assertEqual(scale_action.toolTip(), SCALE_ALGORITHM_MENU_TIP)
+        self.assertEqual(controller.act_clear_manual_targets.toolTip(), MANUAL_TARGET_CLEAR_ALL_TIP)
+        for submenu in (controller.manual_target_menu, controller.scale_algorithm_menu):
+            submenu.aboutToShow.emit()
+            entries = [action for action in submenu.actions() if not action.isSeparator()][1:]
+            self.assertTrue(entries)
+            for action in entries:
+                self.assertNotEqual(action.toolTip(), MANUAL_TARGET_BUSY_TIP, action.text())
+            if submenu is controller.scale_algorithm_menu:
+                self.assertTrue(all(action.isEnabled() for action in entries))
+
+    def test_manual_target_busy_query_locks_only_direct_designation_items(self) -> None:
+        """별도 작업 상태 조회가 켜지면 직접 지정 다섯 항목만 잠기고 다른 메뉴 항목은 유지되는지 검증"""
+        from src.gui.menus.manual_target_menu import MANUAL_TARGET_BUSY_TIP
+
+        callbacks = make_menu_callbacks()
+        callbacks.get_selected_evaluations = lambda: [make_eval(video=make_video(filename="a.mp4"))]
+        callbacks.on_set_scale_algorithm = lambda _value: None
+        callbacks.get_scale_algorithm_override = lambda _name: None
+        manual_busy = False
+        callbacks.get_manual_target_busy = lambda: manual_busy
+        window = QMainWindow()
+        self.addCleanup(window.deleteLater)
+        controller = MainMenuController(window, callbacks)
+        controller.update_selection_state(1)
+        target_action = controller.manual_target_menu.menuAction()
+        scale_action = controller.scale_algorithm_menu.menuAction()
+        assert target_action is not None
+        assert scale_action is not None
+        locked = [
+            controller.action_for("manual_target.encode"),
+            controller.action_for("manual_target.exclude"),
+            target_action,
+            scale_action,
+            controller.act_clear_manual_targets,
+        ]
+        assert all(action is not None for action in locked)
+        manual_busy = True
+        controller.sync_frame_analysis_state(has_list=True, has_selection=True, running=True)
+        for action in locked:
+            assert action is not None
+            self.assertFalse(action.isEnabled())
+            self.assertEqual(action.toolTip(), MANUAL_TARGET_BUSY_TIP)
+        self.assertTrue(controller.act_refresh.isEnabled())
+        self.assertTrue(controller.act_open_data_cleanup.isEnabled())
+        manual_busy = False
+        controller.sync_frame_analysis_state(has_list=True, has_selection=True, running=False)
+        for action in locked:
             assert action is not None
             self.assertTrue(action.isEnabled())
 

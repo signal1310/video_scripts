@@ -51,7 +51,7 @@ ENCODE_EXCLUDE_LABEL: str = "인코딩 제외"
 ENCODE_EXCLUDE_TIP: str = (
     "자동 판정과 관계없이 이 영상을 인코딩 대상에서 빼고 원본을 보존합니다. 다시 누르면 해제됩니다."
 )
-MANUAL_TARGET_BUSY_TIP: str = "작업 중에는 출력 해상도를 지정할 수 없습니다."
+MANUAL_TARGET_BUSY_TIP: str = "작업 중에는 직접 지정을 바꿀 수 없습니다."
 MANUAL_TARGET_CLEAR_ALL_LABEL: str = "직접 지정 모두 해제"
 MANUAL_TARGET_CLEAR_ALL_TIP: str = (
     "출력 해상도, 크기 조절 방식, 인코딩 지정, 인코딩 제외를 모두 해제합니다."
@@ -331,6 +331,7 @@ def fill_manual_target_menu(
     hide_bitrate_fit: bool = False,
     note_encode_replacement: bool = False,
     intro_tip: str = "",
+    blocked_reason: str = "",
 ) -> None:
     """하위 메뉴 항목을 다시 구성하고, 화질 분석 후보 적용과 전체 해제 항목은 지정 시에만 추가
 
@@ -341,6 +342,7 @@ def fill_manual_target_menu(
     - note_encode_replacement가 참이면 인코딩 지정/제외가 하위 메뉴 밖에 있을 때 `자동` 툴팁으로 대체 관계를 알림
     - intro_tip이 비어 있지 않으면 맨 위에 클릭되지 않는 설명 줄과 구분선을 둠
     - 구분선은 항목 위치가 아니라 값으로 정해, 인코딩 지정/제외를 빼도 규격 묶음 앞에 한 번만 들어감
+    - blocked_reason이 비어 있지 않으면 선택과 관계없이 모든 실행 항목을 비활성으로 두고 그 사유를 툴팁으로 보여 줌
     """
     menu.clear()
     if intro_tip:
@@ -377,11 +379,11 @@ def fill_manual_target_menu(
         act = QAction(menu_text(label, shortcut_key), menu)
         act.setCheckable(True)
         act.setChecked(option.checked)
-        act.setEnabled(option.enabled)
+        act.setEnabled(option.enabled and not blocked_reason)
         # - 인코딩 지정, 제외는 켜고 끄는 항목이라 배타 그룹에 넣지 않음
         if option.value not in ENCODE_DESIGNATION_KEYS:
             group.addAction(act)
-        tip = _action_tip(option, note_replacement=note_encode_replacement)
+        tip = blocked_reason or _action_tip(option, note_replacement=note_encode_replacement)
         if tip:
             act.setToolTip(tip)
             act.setStatusTip(tip)
@@ -390,8 +392,10 @@ def fill_manual_target_menu(
     if on_apply_candidates is not None:
         menu.addSeparator()
         apply_act = QAction(FRAME_CANDIDATES_LABEL, menu)
-        apply_act.setToolTip(FRAME_CANDIDATES_TIP)
-        apply_act.setStatusTip(FRAME_CANDIDATES_TIP)
+        apply_tip = blocked_reason or FRAME_CANDIDATES_TIP
+        apply_act.setEnabled(not blocked_reason)
+        apply_act.setToolTip(apply_tip)
+        apply_act.setStatusTip(apply_tip)
         apply_act.triggered.connect(lambda _checked=False: on_apply_candidates())
         menu.addAction(apply_act)
     if on_clear_all is not None:
@@ -402,7 +406,9 @@ def fill_manual_target_menu(
         )
         # - 하위 메뉴 안에서는 해상도만 지우는 것으로 읽히므로 편집 메뉴와 우클릭 메뉴는
         #   이 항목을 두 하위 메뉴 옆에 두고, 단축키 팝업만 이 자리를 그대로 씀
-        clear_act.setToolTip(MANUAL_TARGET_CLEAR_ALL_TIP)
-        clear_act.setStatusTip(MANUAL_TARGET_CLEAR_ALL_TIP)
+        clear_tip = blocked_reason or MANUAL_TARGET_CLEAR_ALL_TIP
+        clear_act.setEnabled(not blocked_reason)
+        clear_act.setToolTip(clear_tip)
+        clear_act.setStatusTip(clear_tip)
         clear_act.triggered.connect(lambda _checked=False: on_clear_all())
         menu.addAction(clear_act)

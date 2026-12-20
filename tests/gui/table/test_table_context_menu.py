@@ -756,7 +756,7 @@ class TestRowContextMenu(GuiTestCase):
         self.assertEqual(following, expected)
 
     def test_designation_entries_are_disabled_with_the_busy_reason(self) -> None:
-        """작업 중에는 행 우클릭 메뉴의 세 지정 항목도 비활성과 사유를 보이는지 검증"""
+        """작업 중에는 행 우클릭 메뉴의 다섯 지정 항목과 하위 메뉴 항목이 비활성과 공용 사유를 보이는지 검증"""
         busy = True
         self.addCleanup(set_busy_provider, None)
         set_busy_provider(lambda: busy)
@@ -772,6 +772,18 @@ class TestRowContextMenu(GuiTestCase):
             self.assertFalse(actions[label].isEnabled())
             self.assertEqual(actions[label].toolTip(), MANUAL_TARGET_BUSY_TIP)
             self.assertEqual(actions[label].statusTip(), MANUAL_TARGET_BUSY_TIP)
+            self.assertNotEqual(actions[label].toolTip(), "작업 중에는 출력 해상도를 지정할 수 없습니다.")
+        for title in (MANUAL_TARGET_MENU_TITLE, SCALE_ALGORITHM_MENU_TITLE):
+            submenu = actions[title].menu()
+            assert submenu is not None
+            # - 첫 줄은 클릭되지 않는 설명 행이므로 그 뒤 실행 항목 모두를 검사
+            entries = [action for action in submenu.actions() if not action.isSeparator()][1:]
+            self.assertTrue(entries)
+            for action in entries:
+                self.assertFalse(action.isEnabled(), action.text())
+                self.assertEqual(action.toolTip(), MANUAL_TARGET_BUSY_TIP, action.text())
+                self.assertEqual(action.statusTip(), MANUAL_TARGET_BUSY_TIP, action.text())
+        self.assertEqual(MANUAL_TARGET_BUSY_TIP, "작업 중에는 직접 지정을 바꿀 수 없습니다.")
         busy = False
         actions = self._row_menu([self.clicked], to_remove=[])
         for label in labels:
@@ -779,6 +791,14 @@ class TestRowContextMenu(GuiTestCase):
         self.assertEqual(actions[MANUAL_TARGET_MENU_TITLE].toolTip(), MANUAL_TARGET_MENU_TIP)
         self.assertNotEqual(actions[SCALE_ALGORITHM_MENU_TITLE].toolTip(), MANUAL_TARGET_BUSY_TIP)
         self.assertEqual(actions[_CLEAR_ALL_ENTRY].toolTip(), MANUAL_TARGET_CLEAR_ALL_TIP)
+        for title in (MANUAL_TARGET_MENU_TITLE, SCALE_ALGORITHM_MENU_TITLE):
+            submenu = actions[title].menu()
+            assert submenu is not None
+            entries = [action for action in submenu.actions() if not action.isSeparator()][1:]
+            for action in entries:
+                self.assertNotEqual(action.toolTip(), MANUAL_TARGET_BUSY_TIP, action.text())
+            if title == SCALE_ALGORITHM_MENU_TITLE:
+                self.assertTrue(all(action.isEnabled() for action in entries))
 
     def test_menu_is_not_shown_without_viewport(self) -> None:
         """뷰포트가 없으면 메뉴를 띄우지 않음을 검증"""

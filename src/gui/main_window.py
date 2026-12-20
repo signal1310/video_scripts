@@ -198,7 +198,7 @@ class MainWindow(QMainWindow):
                 parent=self,
                 session=self._session,
                 table_view=self.table_view,
-                is_busy=self._tasks.is_running,
+                is_busy=self._is_work_busy,
                 re_evaluate=self._re_evaluate_async,
                 actions=ManualTargetActions(
                     capture_state=lambda: self.shortcuts.capture(),
@@ -246,7 +246,7 @@ class MainWindow(QMainWindow):
                 else None
             ),
             scale_algorithm_applier=self.manual_targets.request_scale_algorithm,
-            busy=self._tasks.is_running,
+            busy=self._is_work_busy,
         )
         # - 지정이 바뀌면 예정 명령이 달라지므로 공급 함수를 다시 걸어 인자 열 캐시를 비움
         self._session.planned_commands_changed = lambda: self.table_model.set_scale_algorithm_provider(
@@ -274,6 +274,7 @@ class MainWindow(QMainWindow):
                     frame_compare=self.frame_compare,
                     encode=self._encode,
                     is_busy=self._tasks.is_running,
+                    is_manual_target_busy=self._is_work_busy,
                     set_status_text=self.set_status_text,
                     get_column_visibility=self._get_column_visibility,
                     get_table_display=lambda: self.table_display,
@@ -403,6 +404,19 @@ class MainWindow(QMainWindow):
 
     def _current_root_dir(self) -> str:
         return self._session.load.current_root_dir(self.header_bar.path_edit.text())
+
+    def _is_work_busy(self) -> bool:
+        """직접 지정 작업을 막아야 하는 작업(일반 분석, 화질 분석, 인코딩 배치)이 도는지 여부
+
+        - 창 생성 초기에는 화질 분석 컨트롤러와 인코더 조정자가 아직 없을 수 있음
+        """
+        if self._tasks.is_running():
+            return True
+        frame_analysis = getattr(self, "frame_analysis", None)
+        if frame_analysis is not None and frame_analysis.is_running:
+            return True
+        encode = getattr(self, "_encode", None)
+        return encode is not None and encode.is_running
 
     def _is_analysis_busy(self) -> bool:
         """인코딩 시작을 막아야 하는 분석 작업이 도는지 여부

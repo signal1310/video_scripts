@@ -346,6 +346,27 @@ class ManualTargetMenuTests(unittest.TestCase):
         next(action for action in menu.actions() if action.text() == MANUAL_TARGET_CLEAR_ALL_LABEL).trigger()
         self.assertEqual((applies, clears), ([True], [True]))
 
+    def test_blocked_reason_disables_every_entry_with_the_shared_reason(self) -> None:
+        """작업 중 사유가 있으면 후보 적용과 모두 해제를 포함한 모든 실행 항목이 사유 툴팁과 함께 비활성인지 검증"""
+        from src.gui.menus.manual_target_menu import MANUAL_TARGET_BUSY_TIP
+
+        menu = QMenu()
+        self.addCleanup(menu.deleteLater)
+        fill_manual_target_menu(
+            menu,
+            [make_eval()],
+            lambda _value: None,
+            on_clear_all=lambda: None,
+            on_apply_candidates=lambda: None,
+            blocked_reason=MANUAL_TARGET_BUSY_TIP,
+        )
+        entries = [action for action in menu.actions() if not action.isSeparator()]
+        self.assertTrue(entries)
+        for action in entries:
+            self.assertFalse(action.isEnabled(), action.text())
+            self.assertEqual(action.toolTip(), MANUAL_TARGET_BUSY_TIP, action.text())
+            self.assertEqual(action.statusTip(), MANUAL_TARGET_BUSY_TIP, action.text())
+
 
 if __name__ == "__main__":
     unittest.main()

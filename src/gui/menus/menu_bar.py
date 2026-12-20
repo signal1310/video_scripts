@@ -17,7 +17,12 @@ from src.gui.menus.dynamic_menus import (
     fill_columns_menu,
     fill_recent_dirs_menu,
 )
-from src.gui.menus.manual_target_menu import MANUAL_TARGET_BUSY_TIP, fill_manual_target_menu
+from src.gui.menus.manual_target_menu import (
+    MANUAL_TARGET_BUSY_TIP,
+    MANUAL_TARGET_CLEAR_ALL_TIP,
+    MANUAL_TARGET_MENU_TIP,
+    fill_manual_target_menu,
+)
 from src.gui.menus.menu_analysis import build_analysis_menu
 from src.gui.menus.menu_base import MenuContext, enable_menu_bar_tooltips
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
@@ -26,7 +31,10 @@ from src.gui.menus.menu_encode import apply_start_state, build_encode_menu
 from src.gui.menus.menu_file import build_file_menu
 from src.gui.menus.menu_selection import build_selection_actions, sync_encode_designation_actions
 from src.gui.menus.menu_view import THEME_ICON_NAMES, build_view_menu
-from src.gui.menus.scale_algorithm_menu import fill_scale_algorithm_menu
+from src.gui.menus.scale_algorithm_menu import (
+    SCALE_ALGORITHM_MENU_TIP,
+    fill_scale_algorithm_menu,
+)
 from src.gui.styles.icons import get_icon
 from src.gui.styles.palettes import ThemePalette
 from src.gui.theme import ThemeManager
@@ -294,16 +302,40 @@ class MainMenuController:
             act.setEnabled(sel_ok)
         self.act_add_exception.setEnabled(idle and sel_ok)
         self.act_remove_exception.setEnabled(idle and sel_ok)
-        self.manual_target_menu.setEnabled(idle)
-        self.scale_algorithm_menu.setEnabled(idle)
-        for act in self._encode_designation_actions.values():
-            act.setEnabled(idle and self._has_selection)
-        self.act_clear_manual_targets.setEnabled(idle)
+        self._apply_manual_target_busy_state()
         self.act_undo.setEnabled(idle and self._can_undo)
         self.act_redo.setEnabled(idle and self._can_redo)
         self.act_restore_selection.setEnabled(idle and self._can_restore_selection)
         self.act_redo_selection.setEnabled(idle and self._can_redo_selection)
         self._apply_frame_analysis_state()
+
+    def _manual_target_busy(self) -> bool:
+        """직접 지정 메뉴를 잠가야 하는 작업 실행 여부(일반 분석, 화질 분석, 인코딩 배치)"""
+        if self._busy:
+            return True
+        getter = self._callbacks.get_manual_target_busy
+        return bool(getter is not None and getter())
+
+    def _apply_manual_target_busy_state(self) -> None:
+        """다섯 직접 지정 메뉴 항목의 활성 상태와 잠금 사유 툴팁을 공용 작업 상태에 맞춤"""
+        blocked_reason = MANUAL_TARGET_BUSY_TIP if self._manual_target_busy() else ""
+        target_action = self.manual_target_menu.menuAction()
+        if target_action is not None:
+            tip = blocked_reason or MANUAL_TARGET_MENU_TIP
+            target_action.setEnabled(not blocked_reason)
+            target_action.setToolTip(tip)
+            target_action.setStatusTip(tip)
+        scale_action = self.scale_algorithm_menu.menuAction()
+        if scale_action is not None:
+            tip = blocked_reason or SCALE_ALGORITHM_MENU_TIP
+            scale_action.setEnabled(not blocked_reason)
+            scale_action.setToolTip(tip)
+            scale_action.setStatusTip(tip)
+        self._refresh_encode_designation_actions()
+        self.act_clear_manual_targets.setEnabled(not blocked_reason)
+        clear_tip = blocked_reason or MANUAL_TARGET_CLEAR_ALL_TIP
+        self.act_clear_manual_targets.setToolTip(clear_tip)
+        self.act_clear_manual_targets.setStatusTip(clear_tip)
 
     def _apply_frame_analysis_state(self) -> None:
         """화질 분석과 검은 여백 감지 메뉴 항목의 활성 여부와 비활성 사유를 반영"""
@@ -378,6 +410,7 @@ class MainMenuController:
             shortcuts=self._shortcut_keys,
             include_encode_designation=False,
             note_encode_replacement=True,
+            blocked_reason=MANUAL_TARGET_BUSY_TIP if self._manual_target_busy() else "",
         )
 
     def _refresh_encode_designation_actions(self) -> None:
@@ -390,7 +423,7 @@ class MainMenuController:
             self._encode_designation_actions,
             self._callbacks.get_selected_evaluations(),
             shortcuts=self._shortcut_keys,
-            blocked_reason=MANUAL_TARGET_BUSY_TIP if self._busy else "",
+            blocked_reason=MANUAL_TARGET_BUSY_TIP if self._manual_target_busy() else "",
         )
 
     def _refresh_scale_algorithm_menu(self) -> None:
@@ -405,6 +438,7 @@ class MainMenuController:
             on_select,
             override_of=override_of or (lambda _name: None),
             shortcuts=self._shortcut_keys,
+            blocked_reason=MANUAL_TARGET_BUSY_TIP if self._manual_target_busy() else "",
         )
 
     def set_busy(self, busy: bool) -> None:
@@ -414,7 +448,11 @@ class MainMenuController:
         self.refresh_encode_state()
 
     def refresh_encode_state(self) -> None:
-        """인코딩 시작 항목의 활성 상태와 사유를 다시 계산하고, 인코더 시험 중이면 잠시 뒤 다시 계산"""
+        """인코딩 시작 항목의 활성 상태와 사유를 다시 계산하고, 인코더 시험 중이면 잠시 뒤 다시 계산
+
+        - 인코딩, 화질 분석 시작과 종료에도 이 경로가 불리므로 직접 지정 잠금 상태도 함께 맞춤
+        """
+        self._apply_manual_target_busy_state()
         getter = self._callbacks.get_encode_state
         if getter is None:
             return

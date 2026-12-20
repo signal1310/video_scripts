@@ -306,6 +306,50 @@ class MainWindowActionTests(GuiTestCase):
             self.window.frame_analysis.run_frame_mode()
         self.assertEqual(self.window.frame_analysis._pending_followup, "")
 
+    def test_work_busy_covers_analysis_frame_analysis_and_encoding(self) -> None:
+        """직접 지정 잠금 판정이 일반 분석, 화질 분석, 인코딩 배치 실행을 모두 포함하는지 검증"""
+        with (
+            mock.patch.object(self.window._tasks, "is_running", return_value=False),
+            mock.patch.object(
+                type(self.window.frame_analysis),
+                "is_running",
+                new_callable=mock.PropertyMock,
+                return_value=False,
+            ),
+            mock.patch.object(
+                EncodeCoordinator, "is_running", new_callable=mock.PropertyMock, return_value=False
+            ),
+        ):
+            self.assertFalse(self.window._is_work_busy())
+        with mock.patch.object(self.window._tasks, "is_running", return_value=True):
+            self.assertTrue(self.window._is_work_busy())
+        with (
+            mock.patch.object(self.window._tasks, "is_running", return_value=False),
+            mock.patch.object(
+                type(self.window.frame_analysis),
+                "is_running",
+                new_callable=mock.PropertyMock,
+                return_value=True,
+            ),
+        ):
+            self.assertTrue(self.window._is_work_busy())
+        with (
+            mock.patch.object(self.window._tasks, "is_running", return_value=False),
+            mock.patch.object(
+                EncodeCoordinator, "is_running", new_callable=mock.PropertyMock, return_value=True
+            ),
+        ):
+            self.assertTrue(self.window._is_work_busy())
+
+    def test_shared_work_busy_predicate_is_wired_to_targets_table_and_menu(self) -> None:
+        """공용 작업 상태 판정이 직접 지정 컨트롤러, 행 우클릭 메뉴 공급자, 메뉴바 조회에 같은 함수로 연결되는지 검증"""
+        from src.gui.table import table_context_menu
+
+        expected = self.window._is_work_busy
+        self.assertEqual(self.window.manual_targets._host.is_busy, expected)
+        self.assertEqual(table_context_menu._busy_provider, expected)
+        self.assertEqual(self.window.menu._callbacks.get_manual_target_busy, expected)
+
     def test_analysis_busy_covers_metadata_and_frame_analysis(self) -> None:
         """인코딩 시작을 막는 판정이 메타데이터 분석과 화질 분석 실행을 모두 포함하는지 검증"""
         with mock.patch.object(self.window._tasks, "is_running", return_value=False):

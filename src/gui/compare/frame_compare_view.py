@@ -63,6 +63,7 @@ from src.gui.compare.frame_compare_worker import (
 )
 from src.gui.menus.manual_target_menu import (
     MANUAL_TARGET_AUTO_LABEL,
+    MANUAL_TARGET_BUSY_TIP,
     fill_manual_target_menu,
     is_manual_target_blocked,
     manual_target_label,
@@ -72,7 +73,7 @@ from src.gui.styles.palettes import DARK_PALETTE, ThemePalette
 IMAGE_DECODE_ERROR: str = "추출한 프레임 이미지를 읽지 못했습니다."
 OUTPUT_APPLIED_TEMPLATE: str = "출력 해상도 지정: {label}"
 OUTPUT_BLOCKED_NOTICE: str = "예외 규칙 대상이거나 HDR 영상은 출력 해상도를 지정하지 않습니다."
-OUTPUT_BUSY_NOTICE: str = "작업 중에는 출력 해상도를 지정할 수 없습니다."
+OUTPUT_BUSY_NOTICE: str = MANUAL_TARGET_BUSY_TIP
 _MS_PER_SECOND: int = 1000
 
 

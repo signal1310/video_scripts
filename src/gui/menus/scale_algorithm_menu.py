@@ -93,10 +93,12 @@ def fill_scale_algorithm_menu(
     override_of: OverrideLookup,
     shortcuts: Mapping[str, str] | None = None,
     intro_tip: str = "",
+    blocked_reason: str = "",
 ) -> None:
     """하위 메뉴 항목을 다시 구성하고, 단축키가 있으면 항목 오른쪽에 표시
 
     - intro_tip이 비어 있지 않으면 맨 위에 클릭되지 않는 설명 줄과 구분선을 둠
+    - blocked_reason이 비어 있지 않으면 모든 항목을 비활성으로 두고 그 사유를 툴팁으로 보여 줌
     """
     menu.clear()
     if intro_tip:
@@ -115,9 +117,10 @@ def fill_scale_algorithm_menu(
         act.setCheckable(True)
         act.setChecked(option.checked)
         # - 선택한 영상이 없으면 눌러도 적용할 대상이 없으므로 출력 해상도 지정 메뉴처럼 항목을 비활성
-        act.setEnabled(bool(evals))
-        act.setToolTip(option.tooltip)
-        act.setStatusTip(option.tooltip)
+        act.setEnabled(bool(evals) and not blocked_reason)
+        tip = blocked_reason or option.tooltip
+        act.setToolTip(tip)
+        act.setStatusTip(tip)
         act.triggered.connect(lambda _checked=False, v=option.value: on_select(v))
         group.addAction(act)
         menu.addAction(act)

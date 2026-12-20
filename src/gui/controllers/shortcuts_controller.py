@@ -34,6 +34,7 @@ from src.core.settings.undo_history import HistoryEntry, UndoableSnapshot, UndoH
 from src.gui.controllers.dialog_coordinator import DialogCoordinator
 from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.menus.manual_target_menu import (
+    MANUAL_TARGET_BUSY_TIP,
     build_encode_designation_actions,
     build_manual_target_options,
     fill_manual_target_menu,
@@ -63,7 +64,6 @@ _SCALE_ALGORITHM_OPEN_ID: str = "scale_algorithm.open_menu"
 _MANUAL_TARGET_PREFIX: str = "manual_target."
 _NO_SELECTION_TEXT: str = "영상을 먼저 선택해 주세요."
 _DISABLED_FALLBACK_TEXT: str = "선택한 영상에는 이 출력 해상도를 지정할 수 없습니다."
-_BUSY_TEXT: str = "작업 중에는 출력 해상도를 지정할 수 없습니다."
 _MANUAL_TARGET_HISTORY_PREFIX: str = "출력 해상도 지정"
 _SHORTCUTS_CHANGE_HISTORY_LABEL: str = "단축키 변경"
 _SHORTCUTS_RESET_HISTORY_LABEL: str = "단축키 초기화"
@@ -267,7 +267,7 @@ class ShortcutsController:
     def trigger_manual_target(self, value: str | None) -> bool:
         """선택 행에 출력 해상도 직접 지정을 즉시 적용, 비활성이면 사유를 상태 표시줄에 안내"""
         if self._host.is_busy():
-            self._say(_BUSY_TEXT)
+            self._say(MANUAL_TARGET_BUSY_TIP)
             return False
         evals = self._host.table_view.get_selected_evaluations()
         if not evals:

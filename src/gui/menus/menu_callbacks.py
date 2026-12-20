@@ -68,6 +68,8 @@ class MenuBarCallbacks:
     # - 파일 메뉴의 새로고침과 전후 비교 항목이 같은 동작을 부르도록 메인 창이 채움
     on_refresh_folder: Callable[[], None] | None = None
     on_compare_selected: Callable[[], None] | None = None
+    # - 일반 분석, 화질 분석, 인코딩 배치 중 직접 지정 메뉴 잠금을 판정하는 공용 작업 상태 조회
+    get_manual_target_busy: Callable[[], bool] | None = None
     # - 열 프리셋 키 -> 표시 이름, menus가 table 계층을 임포트하지 않도록 호출자가 채움
     column_presets: dict[str, str] | None = None
 

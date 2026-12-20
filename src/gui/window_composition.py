@@ -431,6 +431,7 @@ class MenuCommandContext:
     frame_compare: FrameCompareController
     encode: EncodeCoordinator
     is_busy: Callable[[], bool]
+    is_manual_target_busy: Callable[[], bool]
     set_status_text: Callable[[str], None]
     get_column_visibility: Callable[[], list[tuple[int, str, bool, bool]]]
     get_table_display: Callable[[], TableDisplayCoordinator]
@@ -530,6 +531,7 @@ def build_menu_bar_callbacks(
     shortcuts = context.get_shortcuts
     callbacks.on_undo = lambda: shortcuts().trigger_undo()
     callbacks.on_redo = lambda: shortcuts().trigger_redo()
+    callbacks.get_manual_target_busy = context.is_manual_target_busy
     callbacks.on_restore_selection = table_slot(
         table_view.restore_previous_selection,
         "이전 선택 {}개 영상을 복원했습니다.",

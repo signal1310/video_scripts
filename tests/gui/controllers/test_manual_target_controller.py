@@ -291,6 +291,23 @@ class ManualTargetControllerTests(GuiTestCase):
         self.assertFalse(self.controller.request_scale_algorithm([], "area"))
         self.assertEqual(self.session.applied_scales, [])
 
+    def test_all_manual_target_actions_are_rejected_while_busy(self) -> None:
+        """작업 중에는 지정, 방식 지정, 후보 적용, 모두 해제가 세션과 되돌리기를 건드리지 않고 거절되는지 검증"""
+        self.busy = True
+        with mock.patch(
+            "src.gui.controllers.manual_target_controller.QMessageBox.question"
+        ) as ask:
+            self.assertFalse(self.controller.request(self.evals, "720p"))
+            self.assertFalse(self.controller.request_scale_algorithm(self.evals, "area"))
+            self.controller.apply_candidates(self.evals)
+            self.controller.clear()
+        ask.assert_not_called()
+        self.assertEqual(self.session.applied, [])
+        self.assertEqual(self.session.applied_scales, [])
+        self.assertEqual((self.session.cleared, self.session.cleared_scales), (0, 0))
+        self.assertEqual(self.changes, [])
+        self.assertEqual(self.notes, [])
+
 
 if __name__ == "__main__":
     unittest.main()

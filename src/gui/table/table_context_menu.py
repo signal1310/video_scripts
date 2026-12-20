@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import QMenu, QWidget
 
 from src.core.models import VideoEvaluation
 from src.core.settings.shortcuts import COMPARE_MENU_TEXT, RESET_COLUMNS_TEXT
-from src.gui.constants import COLUMN_PRESETS
+from src.gui.constants import COLUMN_PRESETS, preset_tooltip
 from src.gui.menus.manual_target_menu import (
     MANUAL_TARGET_BUSY_TIP,
     MANUAL_TARGET_CLEAR_ALL_LABEL,
@@ -317,6 +317,10 @@ def _build_presets_submenu(parent_menu: QMenu, view: TableContextHost) -> QMenu:
         act = QAction(label, preset_menu)
         act.setCheckable(True)
         act.setChecked(preset_key == current_preset)
+        tooltip = preset_tooltip(preset_key)
+        if tooltip:
+            act.setToolTip(tooltip)
+            act.setStatusTip(tooltip)
         act.triggered.connect(
             lambda _checked=False, key=preset_key: _apply_header_preset(key)
         )

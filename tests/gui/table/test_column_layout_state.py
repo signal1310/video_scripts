@@ -281,11 +281,14 @@ class ColumnLayoutApplyTests(GuiTestCase):
             with self.subTest(col=col):
                 self.assertEqual(header.visualIndex(col), order)
                 self.assertEqual(view.isColumnHidden(col), saved_hidden[col])
+        appended = [
+            col for col in DEFAULT_COL_ORDER if COL_INDEX_TO_ID[col] in new_ids
+        ]
         self.assertEqual(
             [header.logicalIndex(index) for index in range(len(saved_order), len(DEFAULT_COL_ORDER))],
-            list(DEFAULT_COL_ORDER[-len(new_ids):]),
+            appended,
         )
-        for col in DEFAULT_COL_ORDER[-len(new_ids):]:
+        for col in appended:
             with self.subTest(new_col=col):
                 self.assertTrue(view.isColumnHidden(col))
                 self.assertGreater(view.column_width_for_state(col), 0)

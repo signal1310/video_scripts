@@ -19,6 +19,7 @@ from src.gui.constants import (
     PRESET_ALL,
     PRESET_DEFAULT,
     PRESET_SPECS,
+    PRESET_STRUCTURE,
 )
 from src.gui.menus.manual_target_menu import (
     ENCODE_DESIGNATION_LABEL,
@@ -384,6 +385,7 @@ class TestHeaderContextMenu(GuiTestCase):
         actions = self._header_menu()
         _preset_menu, presets = _submenu_actions(actions, "열 프리셋")
         self.assertEqual(list(presets), list(COLUMN_PRESETS.values()))
+        self.assertIn(COLUMN_PRESETS[PRESET_STRUCTURE], presets)
         for preset_action in presets.values():
             self.assertTrue(preset_action.isCheckable())
             group = preset_action.actionGroup()

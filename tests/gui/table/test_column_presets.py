@@ -20,6 +20,7 @@ from src.gui.constants import (
     PRESET_ENCODE,
     PRESET_QUALITY,
     PRESET_SPECS,
+    PRESET_STRUCTURE,
 )
 from src.gui.main_window import MainWindow
 from src.gui.table.column_history import (
@@ -27,6 +28,7 @@ from src.gui.table.column_history import (
     COLUMN_PRESET_RESET_HISTORY_LABEL,
 )
 from src.gui.table.column_layout_state import (
+    COL_INDEX_TO_ID,
     NO_STORED_WIDTH,
     capture_column_layouts,
     decode_column_layouts,
@@ -98,58 +100,64 @@ class PresetOrderDefinitionTests(unittest.TestCase):
                     set(ordered_columns_for_preset(preset_key)) - set(hidden_columns_for_preset(preset_key)),
                 )
 
-    def test_default_order_starts_with_decisions_then_effects_then_specs(self) -> None:
-        """기본 순서가 판정, 효과, 사양 순서로 이어지는지 검증"""
+    def test_default_order_matches_the_grouped_order_and_lists_each_column_id_once(self) -> None:
+        """기본 순서가 승인된 묶음 순서와 같고 모든 ColumnId를 한 번씩만 담는지 검증"""
         order = PRESET_COL_ORDERS[PRESET_DEFAULT]
         self.assertIs(order, DEFAULT_COL_ORDER)
-        self.assertEqual(order[0], VideoTableModel.COL_NAME)
-        self.assertLess(
-            order.index(VideoTableModel.COL_ACTION),
-            order.index(VideoTableModel.COL_QUALITY_VALUE),
-        )
-        self.assertLess(
-            order.index(VideoTableModel.COL_QUALITY_VALUE),
-            order.index(VideoTableModel.COL_REASON),
-        )
-        # - 인코딩 상태는 판정 사유 바로 뒤에 옴
+        self.assertIs(PRESET_COL_ORDERS[PRESET_ALL], DEFAULT_COL_ORDER)
         self.assertEqual(
-            order.index(VideoTableModel.COL_ENCODE_STATE),
-            order.index(VideoTableModel.COL_REASON) + 1,
-        )
-        self.assertLess(
-            order.index(VideoTableModel.COL_ENCODE_STATE), order.index(VideoTableModel.COL_ZONE)
-        )
-        # - 효과 묶음은 화질 등급 뒤, 사양 열 앞에 옴
-        for col in (
-            VideoTableModel.COL_SAVED_SIZE,
-            VideoTableModel.COL_SIZE,
-            VideoTableModel.COL_DURATION,
-            VideoTableModel.COL_EST_ENCODE_TIME,
-        ):
-            self.assertGreater(order.index(col), order.index(VideoTableModel.COL_ZONE))
-            self.assertLess(order.index(col), order.index(VideoTableModel.COL_CODEC))
-        self.assertLess(
-            order.index(VideoTableModel.COL_CODEC), order.index(VideoTableModel.COL_FPS)
-        )
-        self.assertEqual(
-            order[-14:],
+            order,
             (
-                VideoTableModel.COL_AUDIO_BITRATE,
-                VideoTableModel.COL_AUDIO_SHARE,
+                VideoTableModel.COL_NAME,
+                VideoTableModel.COL_ACTION,
+                VideoTableModel.COL_QUALITY_VALUE,
+                VideoTableModel.COL_REASON,
+                VideoTableModel.COL_ENCODE_STATE,
+                VideoTableModel.COL_ZONE,
+                VideoTableModel.COL_SAVED_SIZE,
+                VideoTableModel.COL_SIZE,
+                VideoTableModel.COL_AFTER_SIZE,
+                VideoTableModel.COL_DURATION,
+                VideoTableModel.COL_EST_ENCODE_TIME,
+                VideoTableModel.COL_SAVED_PER_MIN,
+                VideoTableModel.COL_OUTPUT_RES,
+                VideoTableModel.COL_ACTIVE_FRAME,
+                VideoTableModel.COL_DOWNSCALE_CANDIDATE,
+                VideoTableModel.COL_QUALITY_METRIC,
+                VideoTableModel.COL_CODEC,
+                VideoTableModel.COL_WIDTH,
+                VideoTableModel.COL_HEIGHT,
+                VideoTableModel.COL_FPS,
+                VideoTableModel.COL_ROTATE,
+                VideoTableModel.COL_KEYFRAME,
                 VideoTableModel.COL_TEN_BIT,
                 VideoTableModel.COL_HDR,
-                VideoTableModel.COL_ENCODE_TAG,
+                VideoTableModel.COL_INTERLACED,
+                VideoTableModel.COL_VR_INFO,
+                VideoTableModel.COL_BITRATE,
+                VideoTableModel.COL_OPT_BITRATE,
+                VideoTableModel.COL_RATIO,
+                VideoTableModel.COL_OUT_BITRATE,
+                VideoTableModel.COL_TARGET_RATIO,
+                VideoTableModel.COL_AUDIO_BITRATE,
+                VideoTableModel.COL_AUDIO_SHARE,
                 VideoTableModel.COL_AUDIO_CODEC,
                 VideoTableModel.COL_AUDIO_TRACKS,
                 VideoTableModel.COL_SUBTITLE_COUNT,
                 VideoTableModel.COL_ATTACHMENT_COUNT,
                 VideoTableModel.COL_COVER_IMAGE,
-                VideoTableModel.COL_INTERLACED,
-                VideoTableModel.COL_VR_INFO,
                 VideoTableModel.COL_FILE_EXT,
                 VideoTableModel.COL_MODIFIED_DATE,
+                VideoTableModel.COL_ENCODE_TAG,
+                VideoTableModel.COL_FFMPEG_ARGS,
             ),
         )
+        self.assertEqual(len(order), len(ALL_COLUMNS))
+        self.assertEqual(len(order), len(ColumnId))
+        self.assertEqual(len(set(order)), len(order))
+        ids = [COL_INDEX_TO_ID[col] for col in order]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(set(ids), set(ColumnId))
 
     def test_quality_preset_follows_the_measurement_pipeline(self) -> None:
         """화질, 해상도 프리셋이 측정 단계 순서로 시작하고 품질값, 판정 사유를 뒤에 두는지 검증"""
@@ -179,37 +187,105 @@ class PresetOrderDefinitionTests(unittest.TestCase):
         )
         self.assertNotIn(VideoTableModel.COL_CODEC, order)
 
-    def test_specs_preset_puts_stream_specs_then_bitrates_then_size(self) -> None:
-        """기술 사양 프리셋이 스트림 사양, 비트레이트, 용량 순서인지 검증"""
+    def test_default_and_quality_presets_keep_their_visible_orders(self) -> None:
+        """기본과 화질, 해상도 프리셋이 프리셋 추가 열 없이 기존 표시 열과 순서를 유지하는지 검증"""
+        self.assertEqual(
+            PRESET_VISIBLE_ORDERS[PRESET_DEFAULT],
+            (
+                VideoTableModel.COL_NAME,
+                VideoTableModel.COL_ACTION,
+                VideoTableModel.COL_QUALITY_VALUE,
+                VideoTableModel.COL_REASON,
+                VideoTableModel.COL_ENCODE_STATE,
+                VideoTableModel.COL_ZONE,
+                VideoTableModel.COL_SAVED_SIZE,
+                VideoTableModel.COL_SIZE,
+                VideoTableModel.COL_DURATION,
+                VideoTableModel.COL_EST_ENCODE_TIME,
+                VideoTableModel.COL_SAVED_PER_MIN,
+                VideoTableModel.COL_OUTPUT_RES,
+                VideoTableModel.COL_CODEC,
+                VideoTableModel.COL_WIDTH,
+                VideoTableModel.COL_HEIGHT,
+                VideoTableModel.COL_FPS,
+                VideoTableModel.COL_KEYFRAME,
+                VideoTableModel.COL_BITRATE,
+                VideoTableModel.COL_OUT_BITRATE,
+            ),
+        )
+        self.assertEqual(
+            PRESET_VISIBLE_ORDERS[PRESET_QUALITY],
+            (
+                VideoTableModel.COL_NAME,
+                VideoTableModel.COL_WIDTH,
+                VideoTableModel.COL_HEIGHT,
+                VideoTableModel.COL_ACTIVE_FRAME,
+                VideoTableModel.COL_DOWNSCALE_CANDIDATE,
+                VideoTableModel.COL_QUALITY_METRIC,
+                VideoTableModel.COL_OUTPUT_RES,
+                VideoTableModel.COL_ZONE,
+                VideoTableModel.COL_ACTION,
+                VideoTableModel.COL_SAVED_SIZE,
+                VideoTableModel.COL_QUALITY_VALUE,
+                VideoTableModel.COL_REASON,
+                VideoTableModel.COL_ENCODE_STATE,
+            ),
+        )
+        for preset_key in (PRESET_DEFAULT, PRESET_QUALITY):
+            for col in (
+                VideoTableModel.COL_TEN_BIT,
+                VideoTableModel.COL_HDR,
+                VideoTableModel.COL_INTERLACED,
+                VideoTableModel.COL_ENCODE_TAG,
+                VideoTableModel.COL_AUDIO_BITRATE,
+                VideoTableModel.COL_VR_INFO,
+                VideoTableModel.COL_FILE_EXT,
+                VideoTableModel.COL_MODIFIED_DATE,
+            ):
+                with self.subTest(preset=preset_key, col=col):
+                    self.assertNotIn(col, PRESET_VISIBLE_ORDERS[preset_key])
+
+    def test_specs_preset_exact_visible_order_includes_new_columns(self) -> None:
+        """기술 사양 프리셋이 승인된 순서로 새 스트림 사양과 오디오 비트레이트를 포함하는지 검증"""
         order = PRESET_VISIBLE_ORDERS[PRESET_SPECS]
-        stream_specs = (
-            VideoTableModel.COL_CODEC,
-            VideoTableModel.COL_WIDTH,
-            VideoTableModel.COL_HEIGHT,
-            VideoTableModel.COL_FPS,
+        self.assertEqual(
+            order,
+            (
+                VideoTableModel.COL_NAME,
+                VideoTableModel.COL_CODEC,
+                VideoTableModel.COL_WIDTH,
+                VideoTableModel.COL_HEIGHT,
+                VideoTableModel.COL_FPS,
+                VideoTableModel.COL_ROTATE,
+                VideoTableModel.COL_TEN_BIT,
+                VideoTableModel.COL_HDR,
+                VideoTableModel.COL_INTERLACED,
+                VideoTableModel.COL_KEYFRAME,
+                VideoTableModel.COL_DURATION,
+                VideoTableModel.COL_BITRATE,
+                VideoTableModel.COL_AUDIO_BITRATE,
+                VideoTableModel.COL_OPT_BITRATE,
+                VideoTableModel.COL_RATIO,
+                VideoTableModel.COL_TARGET_RATIO,
+                VideoTableModel.COL_OUT_BITRATE,
+                VideoTableModel.COL_SIZE,
+                VideoTableModel.COL_AFTER_SIZE,
+            ),
         )
-        bitrates = (
-            VideoTableModel.COL_BITRATE,
-            VideoTableModel.COL_OPT_BITRATE,
-            VideoTableModel.COL_OUT_BITRATE,
-        )
-        spec_positions = [order.index(col) for col in stream_specs]
-        self.assertEqual(spec_positions, sorted(spec_positions))
-        self.assertLess(max(spec_positions), min(order.index(col) for col in bitrates))
-        self.assertLess(
-            order.index(VideoTableModel.COL_OUT_BITRATE),
-            order.index(VideoTableModel.COL_SIZE),
+        self.assertEqual(
+            hidden_columns_for_preset(PRESET_SPECS), ALL_COLUMNS - frozenset(order)
         )
         self.assertNotIn(VideoTableModel.COL_ACTION, order)
 
     def test_encode_preset_answers_state_decision_reason_result_then_args(self) -> None:
-        """인코딩 프리셋이 인코딩 상태, 판단, 방식과 결과, 소요 시간, FFmpeg 인자 순서인지 검증"""
+        """인코딩 프리셋이 인코딩 상태, 인코딩 태그, 판단, 방식과 결과, 소요 시간, FFmpeg 인자 순서인지 검증"""
         order = PRESET_VISIBLE_ORDERS[PRESET_ENCODE]
         self.assertEqual(
             order,
             (
                 VideoTableModel.COL_NAME,
                 VideoTableModel.COL_ENCODE_STATE,
+                VideoTableModel.COL_ENCODE_TAG,
                 VideoTableModel.COL_ACTION,
                 VideoTableModel.COL_REASON,
                 VideoTableModel.COL_QUALITY_VALUE,
@@ -223,7 +299,7 @@ class PresetOrderDefinitionTests(unittest.TestCase):
                 VideoTableModel.COL_FFMPEG_ARGS,
             ),
         )
-        self.assertEqual(len(order), 13)
+        self.assertEqual(len(order), 14)
         self.assertEqual(
             hidden_columns_for_preset(PRESET_ENCODE), ALL_COLUMNS - frozenset(order)
         )
@@ -232,6 +308,49 @@ class PresetOrderDefinitionTests(unittest.TestCase):
                 col for col in DEFAULT_COL_ORDER if col not in order
             )
         )
+
+    def test_structure_preset_lists_file_contents_in_exact_visible_order(self) -> None:
+        """구성 프리셋이 파일 식별, 영상 스트림, 오디오와 부가 데이터, 태그, 수정 날짜 순서인지 검증"""
+        order = PRESET_VISIBLE_ORDERS[PRESET_STRUCTURE]
+        self.assertEqual(
+            order,
+            (
+                VideoTableModel.COL_NAME,
+                VideoTableModel.COL_FILE_EXT,
+                VideoTableModel.COL_CODEC,
+                VideoTableModel.COL_TEN_BIT,
+                VideoTableModel.COL_HDR,
+                VideoTableModel.COL_INTERLACED,
+                VideoTableModel.COL_VR_INFO,
+                VideoTableModel.COL_AUDIO_CODEC,
+                VideoTableModel.COL_AUDIO_BITRATE,
+                VideoTableModel.COL_AUDIO_SHARE,
+                VideoTableModel.COL_AUDIO_TRACKS,
+                VideoTableModel.COL_SUBTITLE_COUNT,
+                VideoTableModel.COL_ATTACHMENT_COUNT,
+                VideoTableModel.COL_COVER_IMAGE,
+                VideoTableModel.COL_ENCODE_TAG,
+                VideoTableModel.COL_MODIFIED_DATE,
+            ),
+        )
+        self.assertEqual(len(order), 16)
+        self.assertEqual(
+            hidden_columns_for_preset(PRESET_STRUCTURE), ALL_COLUMNS - frozenset(order)
+        )
+        self.assertEqual(
+            PRESET_COL_ORDERS[PRESET_STRUCTURE],
+            order + tuple(col for col in DEFAULT_COL_ORDER if col not in order),
+        )
+
+    def test_other_presets_build_their_full_order_with_visible_columns_first(self) -> None:
+        """기본과 전체를 뺀 프리셋이 보이는 열 뒤에 기본 순서의 나머지 열을 붙이는지 검증"""
+        for preset_key in (PRESET_QUALITY, PRESET_SPECS, PRESET_ENCODE, PRESET_STRUCTURE):
+            with self.subTest(preset=preset_key):
+                visible = PRESET_VISIBLE_ORDERS[preset_key]
+                self.assertEqual(
+                    PRESET_COL_ORDERS[preset_key],
+                    visible + tuple(col for col in DEFAULT_COL_ORDER if col not in visible),
+                )
 
     def test_all_preset_shows_every_column_in_default_order(self) -> None:
         """전체 프리셋이 모든 열을 기본 순서로 보이는 상태로 두는지 검증"""

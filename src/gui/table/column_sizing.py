@@ -93,50 +93,58 @@ MIN_COL_WIDTHS: dict[int, int] = {
 FIXED_VALUE_COLUMNS: dict[int, tuple[str, ...]] = {
     VideoTableModel.COL_REASON: SMART_ACTION_REASONS,
 }
-# 판정(권장 처리, 품질값, 판정 사유, 인코딩 상태, 화질 등급) -> 효과(절약, 용량, 길이, 시간) -> 사양 순서
+# 판정 -> 효과 -> 해상도 판정 -> 영상 사양 -> 비트레이트 -> 오디오와 구성 -> 파일 -> 고급 순서
 DEFAULT_COL_ORDER: tuple[int, ...] = (
+    # 판정
     VideoTableModel.COL_NAME,
     VideoTableModel.COL_ACTION,
     VideoTableModel.COL_QUALITY_VALUE,
     VideoTableModel.COL_REASON,
     VideoTableModel.COL_ENCODE_STATE,
     VideoTableModel.COL_ZONE,
+    # 효과
     VideoTableModel.COL_SAVED_SIZE,
     VideoTableModel.COL_SIZE,
+    VideoTableModel.COL_AFTER_SIZE,
     VideoTableModel.COL_DURATION,
     VideoTableModel.COL_EST_ENCODE_TIME,
     VideoTableModel.COL_SAVED_PER_MIN,
+    # 해상도 판정
     VideoTableModel.COL_OUTPUT_RES,
     VideoTableModel.COL_ACTIVE_FRAME,
     VideoTableModel.COL_DOWNSCALE_CANDIDATE,
     VideoTableModel.COL_QUALITY_METRIC,
-    VideoTableModel.COL_KEYFRAME,
+    # 영상 사양
     VideoTableModel.COL_CODEC,
     VideoTableModel.COL_WIDTH,
     VideoTableModel.COL_HEIGHT,
     VideoTableModel.COL_FPS,
-    VideoTableModel.COL_BITRATE,
     VideoTableModel.COL_ROTATE,
+    VideoTableModel.COL_KEYFRAME,
+    VideoTableModel.COL_TEN_BIT,
+    VideoTableModel.COL_HDR,
+    VideoTableModel.COL_INTERLACED,
+    VideoTableModel.COL_VR_INFO,
+    # 비트레이트
+    VideoTableModel.COL_BITRATE,
     VideoTableModel.COL_OPT_BITRATE,
     VideoTableModel.COL_RATIO,
     VideoTableModel.COL_OUT_BITRATE,
     VideoTableModel.COL_TARGET_RATIO,
-    VideoTableModel.COL_AFTER_SIZE,
-    VideoTableModel.COL_FFMPEG_ARGS,
+    # 오디오와 구성
     VideoTableModel.COL_AUDIO_BITRATE,
     VideoTableModel.COL_AUDIO_SHARE,
-    VideoTableModel.COL_TEN_BIT,
-    VideoTableModel.COL_HDR,
-    VideoTableModel.COL_ENCODE_TAG,
     VideoTableModel.COL_AUDIO_CODEC,
     VideoTableModel.COL_AUDIO_TRACKS,
     VideoTableModel.COL_SUBTITLE_COUNT,
     VideoTableModel.COL_ATTACHMENT_COUNT,
     VideoTableModel.COL_COVER_IMAGE,
-    VideoTableModel.COL_INTERLACED,
-    VideoTableModel.COL_VR_INFO,
+    # 파일
     VideoTableModel.COL_FILE_EXT,
     VideoTableModel.COL_MODIFIED_DATE,
+    VideoTableModel.COL_ENCODE_TAG,
+    # 고급
+    VideoTableModel.COL_FFMPEG_ARGS,
 )
 ALL_COLUMNS: frozenset[int] = frozenset(range(len(VideoTableModel.HEADERS)))
 DEFAULT_HIDDEN_COLS: frozenset[int] = frozenset(

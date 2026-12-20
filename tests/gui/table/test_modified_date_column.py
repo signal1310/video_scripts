@@ -17,6 +17,7 @@ from src.gui.constants import (
     PRESET_ENCODE,
     PRESET_QUALITY,
     PRESET_SPECS,
+    PRESET_STRUCTURE,
 )
 from src.gui.table.column_filters import ColumnDataType, ColumnFilterRule
 from src.gui.table.column_layout_state import COL_INDEX_TO_ID
@@ -68,9 +69,12 @@ class ModifiedDateColumnContractTests(unittest.TestCase):
         self.assertEqual(COLUMN_LABELS[ColumnId.MODIFIED_DATE].short, "수정일")
         self.assertEqual(VideoTableModel.COL_MODIFIED_DATE, 41)
         self.assertEqual(COL_INDEX_TO_ID[VideoTableModel.COL_MODIFIED_DATE], ColumnId.MODIFIED_DATE)
-        self.assertEqual(DEFAULT_COL_ORDER[-1], VideoTableModel.COL_MODIFIED_DATE)
+        self.assertEqual(
+            DEFAULT_COL_ORDER[DEFAULT_COL_ORDER.index(VideoTableModel.COL_FILE_EXT) + 1],
+            VideoTableModel.COL_MODIFIED_DATE,
+        )
 
-    def test_column_is_text_filter_and_hidden_outside_all_preset(self) -> None:
+    def test_column_is_text_filter_and_hidden_outside_all_and_structure_presets(self) -> None:
         spec = VideoTableModel.get_column_spec(VideoTableModel.COL_MODIFIED_DATE)
         self.assertIs(spec.data_type, ColumnDataType.TEXT)
         self.assertIn(VideoTableModel.COL_MODIFIED_DATE, DEFAULT_HIDDEN_COLS)
@@ -82,7 +86,14 @@ class ModifiedDateColumnContractTests(unittest.TestCase):
                 self.assertNotIn(
                     VideoTableModel.COL_MODIFIED_DATE, PRESET_VISIBLE_ORDERS[preset_key]
                 )
-        self.assertIn(VideoTableModel.COL_MODIFIED_DATE, PRESET_VISIBLE_ORDERS[PRESET_ALL])
+        for preset_key in (PRESET_STRUCTURE, PRESET_ALL):
+            with self.subTest(preset=preset_key):
+                self.assertNotIn(
+                    VideoTableModel.COL_MODIFIED_DATE, hidden_columns_for_preset(preset_key)
+                )
+                self.assertIn(
+                    VideoTableModel.COL_MODIFIED_DATE, PRESET_VISIBLE_ORDERS[preset_key]
+                )
         self.assertEqual(hidden_columns_for_preset(PRESET_ALL), frozenset())
 
 
@@ -94,6 +105,8 @@ class ModifiedDateColumnPresetApplyTests(GuiTestCase):
         self.addCleanup(view.close)
         apply_preset_default(view, PRESET_DEFAULT)
         self.assertTrue(view.isColumnHidden(VideoTableModel.COL_MODIFIED_DATE))
+        apply_preset_default(view, PRESET_STRUCTURE)
+        self.assertFalse(view.isColumnHidden(VideoTableModel.COL_MODIFIED_DATE))
         apply_preset_default(view, PRESET_ALL)
         self.assertFalse(view.isColumnHidden(VideoTableModel.COL_MODIFIED_DATE))
 

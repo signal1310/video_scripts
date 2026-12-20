@@ -14,6 +14,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QApplication
 
+from src.gui.constants import COLUMN_PRESETS, PRESET_TOOLTIPS
 from src.gui.styles.icons import get_icon
 from src.gui.widgets.filter_bar import (
     RESET_BUTTON_TEXT,
@@ -458,6 +459,20 @@ class FilterBarCommandSignalTests(GuiTestCase):
 
 class FilterBarMenuTests(GuiTestCase):
     """열 프리셋과 행 묶기 메뉴의 항목, 개수, 시그널 순서를 검증"""
+
+    def test_every_preset_menu_action_has_a_purpose_tooltip(self) -> None:
+        """필터 바 열 프리셋 드롭다운의 모든 항목이 비어 있지 않은 목적 툴팁을 갖는지 검증"""
+        bar = _make_bar()
+        self.addCleanup(bar.close)
+        actions = {
+            action.text(): action
+            for action in button_menu_actions(bar.btn_column_preset)
+        }
+        self.assertEqual(set(actions), set(COLUMN_PRESETS.values()))
+        for preset_key, label in COLUMN_PRESETS.items():
+            with self.subTest(preset=preset_key):
+                self.assertTrue(actions[label].toolTip().strip())
+                self.assertEqual(actions[label].toolTip(), PRESET_TOOLTIPS[preset_key])
 
     def test_opening_emits_once_and_applies_counts_in_the_same_opening(self) -> None:
         """메뉴를 열 때 한 번 알리고, 슬롯이 공급한 개수가 같은 열기에서 알약으로 보임"""

@@ -155,18 +155,16 @@ class EncodeStateColumnTests(unittest.TestCase):
 class FfmpegArgsColumnTests(unittest.TestCase):
     """FFmpeg 인자 열의 위치, 기본 숨김, 머리글과 툴팁을 검증"""
 
-    def test_column_is_hidden_by_default_before_the_appended_prop_columns(self) -> None:
-        """인자 열이 새 열 앞에 있고 기본 숨김인지 검증"""
+    def test_column_is_hidden_by_default_at_the_end_of_the_default_order(self) -> None:
+        """인자 열이 기본 숨김이고 기본 순서 마지막인지 검증"""
         self.assertEqual(VideoTableModel.COL_FFMPEG_ARGS, 26)
         self.assertEqual(len(COL_DEF_MAP), 42)
         self.assertEqual(COL_INDEX_TO_ID[VideoTableModel.COL_FFMPEG_ARGS], ColumnId.FFMPEG_ARGS)
         self.assertIn(VideoTableModel.COL_FFMPEG_ARGS, DEFAULT_HIDDEN_COLS)
-        self.assertEqual(
-            DEFAULT_COL_ORDER[DEFAULT_COL_ORDER.index(VideoTableModel.COL_FFMPEG_ARGS) + 1],
-            VideoTableModel.COL_AUDIO_BITRATE,
-        )
-        self.assertEqual(DEFAULT_COL_ORDER[-2], VideoTableModel.COL_FILE_EXT)
-        self.assertEqual(DEFAULT_COL_ORDER[-1], VideoTableModel.COL_MODIFIED_DATE)
+        self.assertEqual(DEFAULT_COL_ORDER[-1], VideoTableModel.COL_FFMPEG_ARGS)
+        self.assertEqual(DEFAULT_COL_ORDER[-2], VideoTableModel.COL_ENCODE_TAG)
+        self.assertEqual(DEFAULT_COL_ORDER[-3], VideoTableModel.COL_MODIFIED_DATE)
+        self.assertEqual(DEFAULT_COL_ORDER[-4], VideoTableModel.COL_FILE_EXT)
 
 
 class QualityValueColumnTests(unittest.TestCase):

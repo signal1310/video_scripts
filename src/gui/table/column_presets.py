@@ -13,6 +13,7 @@ from src.gui.constants import (
     PRESET_ENCODE,
     PRESET_QUALITY,
     PRESET_SPECS,
+    PRESET_STRUCTURE,
 )
 from src.gui.table.column_layout_state import (
     apply_column_layouts,
@@ -51,9 +52,13 @@ _SPECS_VISIBLE_ORDER: tuple[int, ...] = (
     VideoTableModel.COL_HEIGHT,
     VideoTableModel.COL_FPS,
     VideoTableModel.COL_ROTATE,
+    VideoTableModel.COL_TEN_BIT,
+    VideoTableModel.COL_HDR,
+    VideoTableModel.COL_INTERLACED,
     VideoTableModel.COL_KEYFRAME,
     VideoTableModel.COL_DURATION,
     VideoTableModel.COL_BITRATE,
+    VideoTableModel.COL_AUDIO_BITRATE,
     VideoTableModel.COL_OPT_BITRATE,
     VideoTableModel.COL_RATIO,
     VideoTableModel.COL_TARGET_RATIO,
@@ -61,10 +66,11 @@ _SPECS_VISIBLE_ORDER: tuple[int, ...] = (
     VideoTableModel.COL_SIZE,
     VideoTableModel.COL_AFTER_SIZE,
 )
-# - 인코딩 프리셋은 지금의 인코딩 상태, 인코딩 여부와 이유, 방식과 결과, 소요 시간, 실제 FFmpeg 인자 순서
+# - 인코딩 프리셋은 지금의 인코딩 상태, 인코딩 태그, 인코딩 여부와 이유, 방식과 결과, 소요 시간, 실제 FFmpeg 인자 순서
 _ENCODE_VISIBLE_ORDER: tuple[int, ...] = (
     VideoTableModel.COL_NAME,
     VideoTableModel.COL_ENCODE_STATE,
+    VideoTableModel.COL_ENCODE_TAG,
     VideoTableModel.COL_ACTION,
     VideoTableModel.COL_REASON,
     VideoTableModel.COL_QUALITY_VALUE,
@@ -76,6 +82,25 @@ _ENCODE_VISIBLE_ORDER: tuple[int, ...] = (
     VideoTableModel.COL_OUT_BITRATE,
     VideoTableModel.COL_EST_ENCODE_TIME,
     VideoTableModel.COL_FFMPEG_ARGS,
+)
+# - 구성 프리셋은 파일 식별, 영상 스트림 사양, 오디오와 부가 데이터, 태그와 수정 시각 순서
+_STRUCTURE_VISIBLE_ORDER: tuple[int, ...] = (
+    VideoTableModel.COL_NAME,
+    VideoTableModel.COL_FILE_EXT,
+    VideoTableModel.COL_CODEC,
+    VideoTableModel.COL_TEN_BIT,
+    VideoTableModel.COL_HDR,
+    VideoTableModel.COL_INTERLACED,
+    VideoTableModel.COL_VR_INFO,
+    VideoTableModel.COL_AUDIO_CODEC,
+    VideoTableModel.COL_AUDIO_BITRATE,
+    VideoTableModel.COL_AUDIO_SHARE,
+    VideoTableModel.COL_AUDIO_TRACKS,
+    VideoTableModel.COL_SUBTITLE_COUNT,
+    VideoTableModel.COL_ATTACHMENT_COUNT,
+    VideoTableModel.COL_COVER_IMAGE,
+    VideoTableModel.COL_ENCODE_TAG,
+    VideoTableModel.COL_MODIFIED_DATE,
 )
 
 
@@ -94,6 +119,7 @@ PRESET_VISIBLE_ORDERS: dict[str, tuple[int, ...]] = {
     PRESET_QUALITY: _QUALITY_VISIBLE_ORDER,
     PRESET_SPECS: _SPECS_VISIBLE_ORDER,
     PRESET_ENCODE: _ENCODE_VISIBLE_ORDER,
+    PRESET_STRUCTURE: _STRUCTURE_VISIBLE_ORDER,
     PRESET_ALL: DEFAULT_COL_ORDER,
 }
 # - 모든 프리셋이 전체 열의 전체 순서를 가지므로 순서 적용 때 누락 열이 생기지 않음
@@ -102,6 +128,7 @@ PRESET_COL_ORDERS: dict[str, tuple[int, ...]] = {
     PRESET_QUALITY: _order_with_rest(_QUALITY_VISIBLE_ORDER),
     PRESET_SPECS: _order_with_rest(_SPECS_VISIBLE_ORDER),
     PRESET_ENCODE: _order_with_rest(_ENCODE_VISIBLE_ORDER),
+    PRESET_STRUCTURE: _order_with_rest(_STRUCTURE_VISIBLE_ORDER),
     PRESET_ALL: DEFAULT_COL_ORDER,
 }
 PRESET_VISIBLE_COLS: dict[str, frozenset[int]] = {

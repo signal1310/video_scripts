@@ -17,6 +17,7 @@ from src.gui.constants import (
     PRESET_ENCODE,
     PRESET_QUALITY,
     PRESET_SPECS,
+    PRESET_STRUCTURE,
 )
 from src.gui.table.column_filters import ColumnDataType
 from src.gui.table.column_presets import (
@@ -104,7 +105,8 @@ class StreamSummaryColumnContractTests(unittest.TestCase):
         self.assertEqual(COLUMN_LABELS[ColumnId.VR_INFO].short, "VR")
         self.assertEqual(COLUMN_LABELS[ColumnId.FILE_EXT].full, "확장자")
         self.assertEqual(COLUMN_LABELS[ColumnId.FILE_EXT].short, "확장자")
-        self.assertEqual(DEFAULT_COL_ORDER[-9:-1], _NEW_COLS)
+        for col in _NEW_COLS:
+            self.assertIn(col, DEFAULT_COL_ORDER)
 
     def test_filter_specs_follow_existing_category_numeric_and_boolean_types(self) -> None:
         for col in (
@@ -127,14 +129,21 @@ class StreamSummaryColumnContractTests(unittest.TestCase):
                 self.assertIs(spec.data_type, ColumnDataType.ENUM)
                 self.assertEqual(spec.preset_values, BOOL_FILTER_LABELS)
 
-    def test_columns_are_hidden_in_presets_except_all_and_absent_from_specs_and_encode(self) -> None:
+    def test_columns_follow_preset_visibility_and_only_interlaced_joins_specs(self) -> None:
         for col in _NEW_COLS:
-            self.assertIn(col, DEFAULT_HIDDEN_COLS)
-            for preset_key in (PRESET_DEFAULT, PRESET_QUALITY, PRESET_SPECS, PRESET_ENCODE):
-                with self.subTest(col=col, preset=preset_key):
+            with self.subTest(col=col):
+                self.assertIn(col, DEFAULT_HIDDEN_COLS)
+                self.assertIn(col, PRESET_VISIBLE_ORDERS[PRESET_ALL])
+                self.assertIn(col, PRESET_VISIBLE_ORDERS[PRESET_STRUCTURE])
+                for preset_key in (PRESET_DEFAULT, PRESET_QUALITY, PRESET_ENCODE):
                     self.assertIn(col, hidden_columns_for_preset(preset_key))
                     self.assertNotIn(col, PRESET_VISIBLE_ORDERS[preset_key])
-            self.assertIn(col, PRESET_VISIBLE_ORDERS[PRESET_ALL])
+                if col == VideoTableModel.COL_INTERLACED:
+                    self.assertNotIn(col, hidden_columns_for_preset(PRESET_SPECS))
+                    self.assertIn(col, PRESET_VISIBLE_ORDERS[PRESET_SPECS])
+                else:
+                    self.assertIn(col, hidden_columns_for_preset(PRESET_SPECS))
+                    self.assertNotIn(col, PRESET_VISIBLE_ORDERS[PRESET_SPECS])
         self.assertEqual(hidden_columns_for_preset(PRESET_ALL), frozenset())
 
     def test_default_preset_hides_new_columns_and_all_preset_shows_them(self) -> None:

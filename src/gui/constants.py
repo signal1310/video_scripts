@@ -105,6 +105,7 @@ PRESET_DEFAULT: str = "default"
 PRESET_QUALITY: str = "quality"
 PRESET_SPECS: str = "specs"
 PRESET_ENCODE: str = "encode"
+PRESET_STRUCTURE: str = "structure"
 PRESET_ALL: str = "all"
 PRESET_CUSTOM: str = "custom"
 CUSTOM_PRESET_LABEL: str = "사용자 지정"
@@ -113,7 +114,17 @@ COLUMN_PRESETS: dict[str, str] = {
     PRESET_QUALITY: "화질, 해상도",
     PRESET_SPECS: "기술 사양",
     PRESET_ENCODE: "인코딩",
+    PRESET_STRUCTURE: "구성",
     PRESET_ALL: "전체",
+}
+# - 열 프리셋 항목의 목적 툴팁(docs/terminology/common.md 6.2절 승인 문구)
+PRESET_TOOLTIPS: dict[str, str] = {
+    PRESET_DEFAULT: "판정과 효과를 한눈에 보는 일상용 화면입니다.",
+    PRESET_QUALITY: "해상도 판정 근거를 확인하는 화면입니다.",
+    PRESET_SPECS: "스트림 사양, 비트레이트, 용량을 비교하는 화면입니다.",
+    PRESET_ENCODE: "인코딩 직전에 대상과 예상 결과를 점검하는 화면입니다.",
+    PRESET_STRUCTURE: "파일 안에 무엇이 들어 있는지 보는 화면입니다.",
+    PRESET_ALL: "모든 열을 보는 화면입니다.",
 }
 
 # 메뉴 바 등 기본 체크 항목 글자 두께. QSS의 QMenu::item:checked가 씀
@@ -123,6 +134,11 @@ ROW_GROUP_SELECTED_NAME_WEIGHT: int = 600
 def preset_label(preset_key: str) -> str:
     """프리셋 키의 표시 이름, 사용자 지정과 알 수 없는 키는 사용자 지정으로 표시"""
     return COLUMN_PRESETS.get(preset_key, CUSTOM_PRESET_LABEL)
+
+
+def preset_tooltip(preset_key: str) -> str:
+    """프리셋 키의 목적 툴팁, 알 수 없는 키는 빈 문자열"""
+    return PRESET_TOOLTIPS.get(preset_key, "")
 
 
 def clear_radio_checks(group: QActionGroup, actions: Iterable[QAction]) -> None:
@@ -177,6 +193,8 @@ __all__ = [
     "PRESET_ENCODE",
     "PRESET_QUALITY",
     "PRESET_SPECS",
+    "PRESET_STRUCTURE",
+    "PRESET_TOOLTIPS",
     "THRESHOLD_BOUNDS",
     "TOOLBAR_ICON_BTN_SIZE",
     "TOOLBAR_ICON_SIZE_PX",

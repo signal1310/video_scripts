@@ -1269,11 +1269,11 @@ class TestGUIWidgetsModule(GuiTestCase):
         self.assertEqual(bar.btn_column_preset.text(), "열: 기본")
         self.assertEqual(
             [act.text() for act in button_menu_actions(bar.btn_column_preset)],
-            ["기본", "화질, 해상도", "기술 사양", "인코딩", "전체"],
+            ["기본", "화질, 해상도", "기술 사양", "인코딩", "구성", "전체"],
         )
         self.assertEqual(
             bar.btn_column_preset.toolTip(),
-            "표에 표시할 열 묶음을 고릅니다. '기본', '화질, 해상도', '기술 사양', '인코딩', '전체' 중에서 선택합니다.",
+            "표에 표시할 열 묶음을 고릅니다. '기본', '화질, 해상도', '기술 사양', '인코딩', '구성', '전체' 중에서 선택합니다.",
         )
         button_menu_action(bar.btn_column_preset, "화질, 해상도").trigger()
         self.assertEqual(presets, ["quality"])

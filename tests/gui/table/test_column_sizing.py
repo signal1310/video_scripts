@@ -26,6 +26,8 @@ from src.gui.constants import (
     PRESET_ENCODE,
     PRESET_QUALITY,
     PRESET_SPECS,
+    PRESET_STRUCTURE,
+    PRESET_TOOLTIPS,
     preset_label,
 )
 from src.gui.table.column_presets import (
@@ -222,20 +224,29 @@ class BadgeColumnWidthTests(unittest.TestCase):
 
 
 class ColumnPresetTests(unittest.TestCase):
-    """열 프리셋 5종의 숨김 열 계산, 라벨, 현재 상태 감지를 검증"""
+    """열 프리셋 6종의 숨김 열 계산, 라벨, 현재 상태 감지를 검증"""
 
-    def test_presets_cover_five_korean_labels(self) -> None:
+    def test_presets_cover_six_korean_labels(self) -> None:
         self.assertEqual(COLUMN_PRESETS, {
             PRESET_DEFAULT: "기본",
             PRESET_QUALITY: "화질, 해상도",
             PRESET_SPECS: "기술 사양",
             PRESET_ENCODE: "인코딩",
+            PRESET_STRUCTURE: "구성",
             PRESET_ALL: "전체",
         })
         self.assertEqual(preset_label(PRESET_SPECS), "기술 사양")
         self.assertEqual(preset_label(PRESET_ENCODE), "인코딩")
+        self.assertEqual(preset_label(PRESET_STRUCTURE), "구성")
         self.assertEqual(preset_label(PRESET_CUSTOM), "사용자 지정")
         self.assertEqual(preset_label("unknown"), "사용자 지정")
+
+    def test_every_preset_has_a_polite_purpose_tooltip(self) -> None:
+        self.assertEqual(set(PRESET_TOOLTIPS), set(COLUMN_PRESETS))
+        for preset_key, tooltip in PRESET_TOOLTIPS.items():
+            with self.subTest(preset=preset_key):
+                self.assertTrue(tooltip.strip())
+                self.assertTrue(tooltip.endswith("."))
 
     def test_hidden_columns_hide_everything_outside_the_preset(self) -> None:
         self.assertEqual(hidden_columns_for_preset(PRESET_ALL), frozenset())

@@ -29,6 +29,7 @@ from src.gui.constants import (
     PRESET_DEFAULT,
     clear_radio_checks,
     preset_label,
+    preset_tooltip,
 )
 from src.gui.styles.icons import (
     create_icon_button,
@@ -282,6 +283,7 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
             act = QAction(label, menu)
             act.setCheckable(True)
             act.setChecked(preset_key == PRESET_DEFAULT)
+            act.setToolTip(preset_tooltip(preset_key))
             group.addAction(act)
             menu.addAction(act)
             actions[preset_key] = act

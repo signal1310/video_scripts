@@ -7,6 +7,7 @@ from PyQt6.QtGui import QAction, QActionGroup
 from PyQt6.QtWidgets import QMenu, QMenuBar
 
 from src.core.settings.shortcuts import RESET_COLUMNS_DESCRIPTION, RESET_COLUMNS_TEXT
+from src.gui.constants import preset_tooltip
 from src.gui.menus.menu_base import MenuContext
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
 from src.gui.theme import ThemeManager
@@ -61,6 +62,10 @@ def _build_preset_menu(
     for preset_key, label in (callbacks.column_presets or {}).items():
         act = QAction(label, ctx.window)
         act.setCheckable(True)
+        tooltip = preset_tooltip(preset_key)
+        if tooltip:
+            act.setToolTip(tooltip)
+            act.setStatusTip(tooltip)
         if on_select is not None:
             act.triggered.connect(
                 lambda _checked=False, key=preset_key: on_select(key)

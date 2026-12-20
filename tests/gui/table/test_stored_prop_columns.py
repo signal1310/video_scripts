@@ -16,6 +16,7 @@ from src.gui.constants import (
     PRESET_ENCODE,
     PRESET_QUALITY,
     PRESET_SPECS,
+    PRESET_STRUCTURE,
 )
 from src.gui.table.column_filters import ColumnDataType
 from src.gui.table.column_presets import (
@@ -77,8 +78,8 @@ class StoredPropColumnContractTests(unittest.TestCase):
         self.assertEqual(COLUMN_LABELS[ColumnId.HDR].short, "HDR")
         self.assertEqual(COLUMN_LABELS[ColumnId.ENCODE_TAG].full, "인코딩 태그")
         self.assertEqual(COLUMN_LABELS[ColumnId.ENCODE_TAG].short, "태그")
-        start = DEFAULT_COL_ORDER.index(_NEW_COLS[0])
-        self.assertEqual(DEFAULT_COL_ORDER[start : start + len(_NEW_COLS)], _NEW_COLS)
+        for col in _NEW_COLS:
+            self.assertIn(col, DEFAULT_COL_ORDER)
 
     def test_filter_specs_follow_existing_numeric_text_and_boolean_types(self) -> None:
         bitrate = VideoTableModel.get_column_spec(VideoTableModel.COL_AUDIO_BITRATE)
@@ -97,14 +98,53 @@ class StoredPropColumnContractTests(unittest.TestCase):
         tag = VideoTableModel.get_column_spec(VideoTableModel.COL_ENCODE_TAG)
         self.assertIs(tag.data_type, ColumnDataType.TEXT)
 
-    def test_columns_are_hidden_in_presets_except_all_and_keep_specs_and_encode_lists(self) -> None:
+    def test_new_columns_follow_their_preset_visibility_and_specs_order(self) -> None:
+        specs_additions = (
+            VideoTableModel.COL_AUDIO_BITRATE,
+            VideoTableModel.COL_TEN_BIT,
+            VideoTableModel.COL_HDR,
+        )
         for col in _NEW_COLS:
-            self.assertIn(col, DEFAULT_HIDDEN_COLS)
-            for preset_key in (PRESET_DEFAULT, PRESET_QUALITY, PRESET_SPECS, PRESET_ENCODE):
-                with self.subTest(col=col, preset=preset_key):
+            with self.subTest(col=col):
+                self.assertIn(col, DEFAULT_HIDDEN_COLS)
+                self.assertIn(col, PRESET_VISIBLE_ORDERS[PRESET_ALL])
+                self.assertIn(col, PRESET_VISIBLE_ORDERS[PRESET_STRUCTURE])
+                for preset_key in (PRESET_DEFAULT, PRESET_QUALITY):
                     self.assertIn(col, hidden_columns_for_preset(preset_key))
                     self.assertNotIn(col, PRESET_VISIBLE_ORDERS[preset_key])
-            self.assertIn(col, PRESET_VISIBLE_ORDERS[PRESET_ALL])
+        for col in specs_additions:
+            with self.subTest(col=col, preset=PRESET_SPECS):
+                self.assertNotIn(col, hidden_columns_for_preset(PRESET_SPECS))
+                self.assertIn(col, PRESET_VISIBLE_ORDERS[PRESET_SPECS])
+            with self.subTest(col=col, preset=PRESET_ENCODE):
+                self.assertIn(col, hidden_columns_for_preset(PRESET_ENCODE))
+                self.assertNotIn(col, PRESET_VISIBLE_ORDERS[PRESET_ENCODE])
+        with self.subTest(col=VideoTableModel.COL_AUDIO_SHARE):
+            self.assertIn(
+                VideoTableModel.COL_AUDIO_SHARE, hidden_columns_for_preset(PRESET_SPECS)
+            )
+            self.assertNotIn(
+                VideoTableModel.COL_AUDIO_SHARE, PRESET_VISIBLE_ORDERS[PRESET_SPECS]
+            )
+            self.assertIn(
+                VideoTableModel.COL_AUDIO_SHARE, hidden_columns_for_preset(PRESET_ENCODE)
+            )
+            self.assertNotIn(
+                VideoTableModel.COL_AUDIO_SHARE, PRESET_VISIBLE_ORDERS[PRESET_ENCODE]
+            )
+        with self.subTest(col=VideoTableModel.COL_ENCODE_TAG):
+            self.assertIn(
+                VideoTableModel.COL_ENCODE_TAG, hidden_columns_for_preset(PRESET_SPECS)
+            )
+            self.assertNotIn(
+                VideoTableModel.COL_ENCODE_TAG, PRESET_VISIBLE_ORDERS[PRESET_SPECS]
+            )
+            self.assertNotIn(
+                VideoTableModel.COL_ENCODE_TAG, hidden_columns_for_preset(PRESET_ENCODE)
+            )
+            self.assertIn(
+                VideoTableModel.COL_ENCODE_TAG, PRESET_VISIBLE_ORDERS[PRESET_ENCODE]
+            )
         self.assertEqual(hidden_columns_for_preset(PRESET_ALL), frozenset())
         self.assertEqual(
             PRESET_VISIBLE_ORDERS[PRESET_SPECS],
@@ -115,9 +155,13 @@ class StoredPropColumnContractTests(unittest.TestCase):
                 VideoTableModel.COL_HEIGHT,
                 VideoTableModel.COL_FPS,
                 VideoTableModel.COL_ROTATE,
+                VideoTableModel.COL_TEN_BIT,
+                VideoTableModel.COL_HDR,
+                VideoTableModel.COL_INTERLACED,
                 VideoTableModel.COL_KEYFRAME,
                 VideoTableModel.COL_DURATION,
                 VideoTableModel.COL_BITRATE,
+                VideoTableModel.COL_AUDIO_BITRATE,
                 VideoTableModel.COL_OPT_BITRATE,
                 VideoTableModel.COL_RATIO,
                 VideoTableModel.COL_TARGET_RATIO,

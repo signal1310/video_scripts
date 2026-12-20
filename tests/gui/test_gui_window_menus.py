@@ -17,6 +17,7 @@ from src.core.settings.shortcuts import (
     RESET_COLUMNS_TEXT,
     SHORTCUT_SPEC_BY_ID,
 )
+from src.gui.constants import COLUMN_PRESETS, PRESET_TOOLTIPS
 from src.gui.help.help_dialog import HelpDialog
 from src.gui.main_window import MainWindow
 from src.gui.settings.settings_dialog import SettingsDialog
@@ -275,8 +276,14 @@ class TestGUIWindowMenus(GuiWindowTestCase):
         menu = mw.menu
         self.assertEqual(
             [act.text() for act in menu.preset_menu.actions() if not act.isSeparator()],
-            ["기본", "화질, 해상도", "기술 사양", "인코딩", "전체", "이 프리셋을 기본 배치로 되돌리기"],
+            ["기본", "화질, 해상도", "기술 사양", "인코딩", "구성", "전체", "이 프리셋을 기본 배치로 되돌리기"],
         )
+        for preset_key in COLUMN_PRESETS:
+            with self.subTest(preset=preset_key):
+                preset_action = menu._preset_actions[preset_key]
+                self.assertTrue(preset_action.toolTip().strip())
+                self.assertEqual(preset_action.toolTip(), PRESET_TOOLTIPS[preset_key])
+                self.assertEqual(preset_action.statusTip(), PRESET_TOOLTIPS[preset_key])
         menu._preset_actions["specs"].trigger()
         self.assertTrue(menu._preset_actions["specs"].isChecked())
         self.assertEqual(mw.filter_bar.btn_column_preset.text(), "열: 기술 사양")

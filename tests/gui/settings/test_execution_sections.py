@@ -9,6 +9,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QIcon, QImage
 from PyQt6.QtWidgets import QApplication, QHBoxLayout, QMessageBox
 
@@ -18,6 +19,7 @@ from src.core.config import (
     ENCODE_CODEC_CHOICES,
     NAME_CONFLICT_SKIP,
     PRECISE_QUALITY_MODE_CHOICES,
+    PRECISE_QUALITY_MODE_SELECTIVE,
     RESULT_POLICY_ARCHIVE,
     RESULT_POLICY_REPLACE,
     RESULT_POLICY_SEPARATE,
@@ -413,6 +415,13 @@ class ExecutionTabPanelTests(GuiTestCase):
             [(combo.itemText(index), combo.itemData(index)) for index in range(combo.count())],
             list(PRECISE_QUALITY_MODE_CHOICES),
         )
+        self.assertIn("화질 기준을 충족하는 가장 높은 품질값", row.desc)
+        self.assertIn("키프레임 교정 영상은 어느 선택에서도 제외합니다", row.desc)
+        selective = combo.findData(PRECISE_QUALITY_MODE_SELECTIVE)
+        self.assertEqual(
+            combo.itemData(selective, Qt.ItemDataRole.ToolTipRole),
+            "정밀 결정의 효과가 큰 영상에만 적용합니다.",
+        )
 
     def test_precise_time_budget_row_is_in_the_auto_quality_card(self) -> None:
         """정밀 결정 제한 시간 행이 자동 품질 조절 및 중단 기준 카드 안에서 값 왕복과 초기화를 지원하는지 검증"""
@@ -423,6 +432,9 @@ class ExecutionTabPanelTests(GuiTestCase):
         assert isinstance(card, SettingsGroupCard)
         self.assertEqual(card.title_text, "자동 품질 조절 및 중단 기준")
         self.assertEqual(panel.spin_precise_time_budget.value(), 120.0)
+        self.assertIn("영상 한 개의 품질값 정밀 결정에 사용하는 최대 시간입니다", row.desc)
+        self.assertNotIn("기본값은", row.desc)
+        self.assertNotIn("다시 잽니다", row.desc)
 
         cfg = _non_default_config()
         cfg.precise_tune_time_budget_sec = 180.0
@@ -484,6 +496,10 @@ class ExecutionTabPanelTests(GuiTestCase):
 
         # - 배치 전에는 폭이 좁은 기본값이라 표시 문구가 말줄임되므로, 줄이기 전 문구로 확인
         self.assertEqual(panel.btn_ffmpeg_status.full_text, "사용 가능: FFmpeg, VMAF 미지원")
+        self.assertEqual(
+            panel.btn_ffmpeg_status.accessibleName(),
+            "FFmpeg 상태: 사용 가능: FFmpeg, VMAF 미지원",
+        )
         self.assertEqual(panel.btn_ffmpeg_status.property("statusKind"), "ok")
         self.assertFalse(panel.btn_ffmpeg_status.icon().isNull())
 
@@ -518,7 +534,7 @@ class ExecutionTabPanelTests(GuiTestCase):
         self.assertLessEqual(button.width(), panel.width())
         self.assertTrue(button.text().endswith("…"))
         self.assertIn(f"사용할 수 없음: {reason}", button.toolTip())
-        self.assertIn(f"사용할 수 없음: {reason}", button.accessibleName())
+        self.assertEqual(button.accessibleName(), f"FFmpeg 상태: 사용할 수 없음: {reason}")
 
     def test_status_badge_keeps_the_ok_text_whole_at_a_normal_width(self) -> None:
         """보통 폭에서는 정상 배지 문구가 줄지 않고 그대로 보이는지 검증"""
@@ -584,12 +600,17 @@ class ExecutionTabPanelTests(GuiTestCase):
         panel.refresh_ffmpeg_status()
 
         self.assertEqual(panel.btn_ffmpeg_status.full_text, "FFmpeg 상태 확인 중")
+        self.assertEqual(panel.btn_ffmpeg_status.accessibleName(), "FFmpeg 상태 확인 중")
         self.assertEqual(panel.btn_ffmpeg_status.property("statusKind"), "")
         self.assertEqual(len(pending), 1)
 
         pending[0].run()
 
         self.assertEqual(panel.btn_ffmpeg_status.full_text, "사용 가능: FFmpeg, VMAF 미지원")
+        self.assertEqual(
+            panel.btn_ffmpeg_status.accessibleName(),
+            "FFmpeg 상태: 사용 가능: FFmpeg, VMAF 미지원",
+        )
         self.assertEqual(panel.btn_ffmpeg_status.property("statusKind"), "ok")
 
     def test_stale_path_probe_result_is_ignored(self) -> None:

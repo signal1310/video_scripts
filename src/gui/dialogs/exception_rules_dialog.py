@@ -76,7 +76,7 @@ _ADD_TOOLTIP: str = "예외 규칙을 추가합니다. (Enter)"
 _ADD_ACCESSIBLE_NAME: str = "예외 규칙 추가"
 _CLEAR_CONFIRM_TITLE: str = "예외 규칙 모두 삭제"
 _CLEAR_CONFIRM_TEMPLATE: str = (
-    "등록된 예외 규칙 {n}개를 모두 삭제할까요?\n실행 취소(Ctrl+Z)로 복원할 수 있습니다."
+    "등록된 예외 규칙 {n}개를 모두 삭제할까요?\n되돌리기(Ctrl+Z)로 복원할 수 있습니다."
 )
 _MATCH_PILL_TEMPLATE: str = "{n}개 매칭"
 _EMPTY_LABEL_TEXT: str = "아직 등록한 예외 규칙이 없습니다."
@@ -616,7 +616,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         self._run(self._state.set_all_enabled(enabled))
 
     def clear_all(self) -> bool:
-        """모든 규칙을 한 번의 변경으로 지움. 실행 취소 한 번으로 켜짐 상태와 순서까지 되돌아감"""
+        """모든 규칙을 한 번의 변경으로 지움. 되돌리기 한 번으로 켜짐 상태와 순서까지 되돌아감"""
         if self._busy:
             return False
         return self._run(self._state.clear())

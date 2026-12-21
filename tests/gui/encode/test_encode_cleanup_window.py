@@ -12,14 +12,16 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QMessageBox, QPushButton, QTreeWidgetItem
 
-from src.core.encode.encode_leftovers import BlockReason, LeftoverGroup, LeftoverVerdict
+from src.core.encode.encode_leftovers import RECENT_WRITE_SEC, BlockReason, LeftoverGroup, LeftoverVerdict
 from src.core.encode.encode_progress_values import bytes_to_mb, size_text
 from src.gui.encode import encode_cleanup_window as window_module
 from src.gui.encode.encode_cleanup_window import (
     BLOCK_LABELS,
     BLOCK_TEXTS,
     EMPTY_TEXT,
+    GROUP_TITLES,
     REASON_COLUMN,
+    RECENT_WRITE_MINUTES,
     CleanupWindow,
     ask_part_trash,
     ask_permanent,
@@ -88,7 +90,7 @@ class CleanupWindowTest(unittest.TestCase):
         self.assertNotIn(LIGHT_PALETTE.bg_base, dark_sheet)
 
     def test_groups_show_selectable_rows_with_checkboxes_and_blocked_rows_with_reasons(self) -> None:
-        """묶음마다 머리글을 두고, 고를 수 있는 파일만 체크 상자를 주며, 고를 수 없는 파일은 이유를 툴팁으로 보임"""
+        """묶음마다 머리글을 두고, 선택할 수 있는 파일만 체크 상자를 주며, 선택할 수 없는 파일은 이유를 툴팁으로 보임"""
         window = self._window([self.recorded, self.unknown, self.blocked])
         self.assertEqual(window._tree.topLevelItemCount(), 3)
         recorded_row = _row_named(window, "recorded.mp4.part")
@@ -96,9 +98,20 @@ class CleanupWindowTest(unittest.TestCase):
         blocked_row = _row_named(window, "replace.mp4.part")
         self.assertFalse(blocked_row.flags() & Qt.ItemFlag.ItemIsUserCheckable)
         self.assertEqual(blocked_row.toolTip(0), BLOCK_TEXTS[BlockReason.REPLACE])
+        blocked_group = window._tree.topLevelItem(2)
+        assert blocked_group is not None
+        self.assertTrue(blocked_group.text(0).startswith("선택할 수 없는 파일"))
+        self.assertEqual(GROUP_TITLES[LeftoverGroup.BLOCKED], "선택할 수 없는 파일")
+
+    def test_recent_write_reason_and_short_label_use_the_defined_seconds_constant(self) -> None:
+        """최근 변경 사유와 짧은 이유가 RECENT_WRITE_SEC에서 조립한 시간을 쓰는지 검증"""
+        self.assertEqual(RECENT_WRITE_MINUTES, RECENT_WRITE_SEC // 60)
+        minutes = RECENT_WRITE_SEC // 60
+        self.assertTrue(BLOCK_TEXTS[BlockReason.RECENT].startswith(f"최근 {minutes}분 안에 바뀌어"))
+        self.assertEqual(BLOCK_LABELS[BlockReason.RECENT], f"최근 {minutes}분 안에 변경")
 
     def test_blocked_rows_show_the_reason_in_their_own_column_and_selectable_rows_leave_it_empty(self) -> None:
-        """고를 수 없는 행은 이유 칸에 짧은 이유를 바로 보이고, 고를 수 있는 행은 그 칸을 비움"""
+        """선택할 수 없는 행은 이유 칸에 짧은 이유를 바로 보이고, 선택할 수 있는 행은 그 칸을 비움"""
         window = self._window([self.recorded, self.blocked])
         self.assertEqual(_row_named(window, "replace.mp4.part").text(REASON_COLUMN), BLOCK_LABELS[BlockReason.REPLACE])
         self.assertEqual(_row_named(window, "recorded.mp4.part").text(REASON_COLUMN), "")

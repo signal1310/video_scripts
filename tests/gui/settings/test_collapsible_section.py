@@ -45,14 +45,14 @@ class TwistieHeaderTests(unittest.TestCase):
     """헤더가 마우스와 키보드로 토글을 요청하는지 검증"""
 
     def setUp(self) -> None:
-        self.header = TwistieHeader()
+        self.header = TwistieHeader("제목")
         self.addCleanup(self.header.deleteLater)
         self.clicks: list[bool] = []
         self.header.clicked.connect(lambda: self.clicks.append(True))
 
     def test_header_has_a_noun_phrase_accessible_name(self) -> None:
-        """헤더 접근성 이름이 섹션을 접고 펴는 역할을 알리는지 검증"""
-        self.assertEqual(self.header.accessibleName(), "섹션 접기/펼치기")
+        """헤더 접근성 이름이 섹션 제목과 지금 누르면 일어날 동작을 알리는지 검증"""
+        self.assertEqual(self.header.accessibleName(), "제목 펼치기")
         self.assertEqual(self.header.focusPolicy(), Qt.FocusPolicy.StrongFocus)
 
     def test_left_click_emits_once_and_right_click_does_not(self) -> None:
@@ -110,15 +110,18 @@ class CollapsibleSectionTests(unittest.TestCase):
         self.addCleanup(self.section.deleteLater)
 
     def test_toggle_flips_state_and_visibility(self) -> None:
-        """토글이 본문 표시와 펼침 상태를 함께 바꾸는지 검증"""
+        """토글이 본문 표시, 펼침 상태, 상태별 접근성 이름을 함께 바꾸는지 검증"""
         toggled: list[bool] = []
         self.section.toggled.connect(toggled.append)
         self.assertFalse(self.section.is_expanded())
+        self.assertEqual(self.section.header.accessibleName(), "제목 펼치기")
         self.section.toggle()
         self.assertTrue(self.section.is_expanded())
         self.assertFalse(self.section.content_widget.isHidden())
+        self.assertEqual(self.section.header.accessibleName(), "제목 접기")
         self.section.header.clicked.emit()
         self.assertFalse(self.section.is_expanded())
+        self.assertEqual(self.section.header.accessibleName(), "제목 펼치기")
         self.assertEqual(toggled, [True, False])
 
     def test_theme_change_repaints_the_chevron(self) -> None:

@@ -27,12 +27,12 @@ class TwistieHeader(QFrame):
 
     clicked = pyqtSignal()
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, title: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("TwistieHeader")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setAccessibleName("섹션 접기/펼치기")
+        self.setAccessibleName(f"{title} 펼치기")
 
     def mousePressEvent(self, event: QMouseEvent | None) -> None:
         """좌클릭 시 섹션 토글 시그널 방출"""
@@ -88,7 +88,7 @@ class CollapsibleSection(QWidget, ThemeAwareMixin):
         root_layout.setSpacing(4)
 
         # 1. 헤더 (화살표 아이콘 + 제목 + 설명 문구, 제목 아래 요약 문장)
-        self.header = TwistieHeader(self)
+        self.header = TwistieHeader(self._title, self)
         header_layout = QVBoxLayout(self.header)
         header_layout.setContentsMargins(0, 0, 0, 0)
         header_layout.setSpacing(0)
@@ -174,9 +174,10 @@ class CollapsibleSection(QWidget, ThemeAwareMixin):
         self.set_expanded(not self._is_expanded)
 
     def set_expanded(self, expanded: bool) -> None:
-        """섹션 본문 펼침/접힘 상태 지정 및 화살표 아이콘 갱신"""
+        """섹션 본문 펼침/접힘 상태 지정 및 화살표 아이콘과 접근성 이름 갱신"""
         self._is_expanded = expanded
         self.content_widget.setVisible(expanded)
+        self.header.setAccessibleName(f"{self._title} {'접기' if expanded else '펼치기'}")
         self._update_icons(get_active_palette())
         self.toggled.emit(expanded)
 

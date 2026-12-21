@@ -25,7 +25,7 @@ TrashFn = Callable[[str], bool]
 
 SKIP_MISSING: str = "파일이 없습니다"
 SKIP_CHANGED: str = "목록을 만든 뒤 바뀌었습니다"
-SKIP_BLOCKED: str = "고를 수 없는 파일입니다"
+SKIP_BLOCKED: str = "선택할 수 없는 파일입니다"
 SKIP_TRASH_FAILED: str = "휴지통으로 옮기지 못했습니다"
 SKIP_UNCONFIRMED_DRIVE: str = "휴지통을 확인할 수 없는 드라이브라 남겼습니다"
 
@@ -112,7 +112,7 @@ def scan_leftovers(
 
 
 def trash_leftovers(selected: Sequence[LeftoverItem], trash: TrashFn) -> list[CleanupOutcome]:
-    """고른 임시 파일을 휴지통으로 옮김. 고를 수 없거나, 없거나, 목록 뒤에 바뀐 파일은 건너뛰고 사유를 남김"""
+    """선택한 임시 파일을 휴지통으로 옮김. 선택할 수 없거나, 없거나, 목록 뒤에 바뀐 파일은 건너뛰고 사유를 남김"""
     outcomes: list[CleanupOutcome] = []
     for item in selected:
         if not item.verdict.selectable:

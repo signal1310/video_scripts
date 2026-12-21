@@ -22,12 +22,12 @@ ICON_SIZE_PX: int = 14
 _DIVIDER_WIDTH_PX: int = 1
 _DIVIDER_HEIGHT_PX: int = 14
 
-_UNDO_TOOLTIP: str = "실행 취소 (Ctrl+Z)"
+_UNDO_TOOLTIP: str = "되돌리기 (Ctrl+Z)"
 _REDO_TOOLTIP: str = "다시 실행 (Ctrl+Y)"
-_UNDO_ACCESSIBLE_NAME: str = "실행 취소"
+_UNDO_ACCESSIBLE_NAME: str = "되돌리기"
 _REDO_ACCESSIBLE_NAME: str = "다시 실행"
 CLEAR_ACCESSIBLE_NAME: str = "모두 삭제"
-_CLEAR_TOOLTIP: str = "모든 예외 규칙을 삭제합니다. 실행 취소로 복원할 수 있습니다."
+_CLEAR_TOOLTIP: str = "모든 예외 규칙을 삭제합니다. 되돌리기로 복원할 수 있습니다."
 MASTER_ON_LABEL: str = "모두 끄기"
 MASTER_OFF_LABEL: str = "모두 켜기"
 _MASTER_TOOLTIP_ALL_ON: str = "모든 예외 규칙을 한 번에 끕니다."

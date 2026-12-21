@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
 )
 
 from src.gui.settings.setting_controls import (
+    RESET_ACCESSIBLE_NAME,
     ScrollSafeComboBox,
     ScrollSafeDoubleSpinBox,
     apply_row_reset_icon,
@@ -140,6 +141,7 @@ class SettingRow(QFrame, ThemeAwareMixin):
             tooltip=f"이 항목을 기본값({default_val})으로 복원합니다.",
             on_clicked=self.reset_to_default,
             parent=self,
+            accessible_name=RESET_ACCESSIBLE_NAME,
         )
         ctrl_row.addWidget(self.btn_reset)
 

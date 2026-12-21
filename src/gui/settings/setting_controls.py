@@ -28,6 +28,7 @@ RESET_ICON_SIZE: int = 13
 INLINE_RESET_ICON_SIZE: int = 12
 HELP_BUTTON_SIZE: int = 20
 HELP_ICON_SIZE: int = 13
+RESET_ACCESSIBLE_NAME: str = "기본값으로 복원"
 
 
 class NoWheelSlider(QSlider):
@@ -167,6 +168,8 @@ def build_row_reset_button(
     tooltip: str,
     on_clicked: Callable[[], None],
     parent: QWidget | None = None,
+    *,
+    accessible_name: str,
 ) -> QPushButton:
     """숨김 상태에서도 우측 슬롯 너비를 유지하는 행 단위 기본값 복원 버튼 생성"""
     btn = QPushButton(parent)
@@ -177,6 +180,7 @@ def build_row_reset_button(
     btn.setFixedSize(RESET_BUTTON_SIZE, RESET_BUTTON_SIZE)
     btn.setCursor(Qt.CursorShape.PointingHandCursor)
     btn.setToolTip(tooltip)
+    btn.setAccessibleName(accessible_name)
     apply_row_reset_icon(btn, get_active_palette())
     btn.clicked.connect(on_clicked)
     return btn

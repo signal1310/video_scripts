@@ -289,7 +289,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertTrue(wait_until(lambda: dlg.rule_rows()[0].switch.isVisible()))
 
     def test_clear_all_is_one_undoable_operation(self) -> None:
-        """모두 삭제가 확인을 거쳐 한 번의 기록으로 동작하고 실행 취소 한 번에 켜짐 상태와 순서까지 복원하는지 검증"""
+        """모두 삭제가 확인을 거쳐 한 번의 기록으로 동작하고 되돌리기 한 번에 켜짐 상태와 순서까지 복원하는지 검증"""
         dlg = self.make_popover(active=("a", "b"), disabled=("c",))
         applied: list[tuple[list[str], list[str]]] = []
         dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
@@ -302,6 +302,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         asked.assert_called_once()
         self.assertEqual(asked.call_args.args[1], "예외 규칙 모두 삭제")
         self.assertIn("등록된 예외 규칙 3개를 모두 삭제할까요?", asked.call_args.args[2])
+        self.assertIn("되돌리기(Ctrl+Z)로 복원할 수 있습니다.", asked.call_args.args[2])
         self.assertEqual(applied[-1], ([], []))
         self.assertEqual(dlg.rule_rows(), [])
         self.assertFalse(dlg.list_strip.btn_clear.isEnabled())

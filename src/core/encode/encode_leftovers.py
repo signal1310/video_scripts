@@ -1,4 +1,4 @@
-"""인코딩 임시 파일 정리의 판정 규칙: 묶음 분류, 고를 수 없는 이유, 결과 파일 모양과 원본 후보 경로
+"""인코딩 임시 파일 정리의 판정 규칙: 묶음 분류, 선택할 수 없는 이유, 결과 파일 모양과 원본 후보 경로
 
 - Qt와 파일 IO에 닿지 않는 순수 함수. 기록과 파일 상태는 서비스 계층이 읽어 사실 값으로 넘김
 """
@@ -18,7 +18,7 @@ RESULT_CONTAINER_EXTS: frozenset[str] = frozenset({".mp4", ".mkv", ".mov"})
 
 
 class LeftoverGroup(Enum):
-    """정리 창의 묶음. 고를 수 없는 파일은 BLOCKED로 두고 이유를 따로 붙임"""
+    """정리 창의 묶음. 선택할 수 없는 파일은 BLOCKED로 두고 이유를 따로 붙임"""
 
     RECORDED = "recorded"
     OWN_RESULT = "own_result"
@@ -27,7 +27,7 @@ class LeftoverGroup(Enum):
 
 
 class BlockReason(Enum):
-    """고를 수 없는 이유"""
+    """선택할 수 없는 이유"""
 
     REPLACE = "replace"
     RESUME_TARGET = "resume_target"
@@ -52,19 +52,19 @@ class LeftoverFacts:
 
 @dataclass(frozen=True, slots=True)
 class LeftoverVerdict:
-    """묶음과 고를 수 없는 이유. 고를 수 없으면 이유가 있음"""
+    """묶음과 선택할 수 없는 이유. 선택할 수 없으면 이유가 있음"""
 
     group: LeftoverGroup
     block: BlockReason | None
 
     @property
     def selectable(self) -> bool:
-        """사용자가 옮기기로 고를 수 있는지"""
+        """사용자가 옮기기로 선택할 수 있는지"""
         return self.group is not LeftoverGroup.BLOCKED
 
 
 def classify_leftover(facts: LeftoverFacts) -> LeftoverVerdict:
-    """사실 값으로 묶음을 정함. 고를 수 없는 조건을 먼저 보고, 나머지는 기록, 결과 모양, 출처 불명 순서
+    """사실 값으로 묶음을 정함. 선택할 수 없는 조건을 먼저 보고, 나머지는 기록, 결과 모양, 출처 불명 순서
 
     - 교체 대기와 교체 포기 결과는 실제 결과물이라 옮기지 않음
     - 열린 배치의 진행 중, 대기 항목은 이어서 인코딩 때 정리되므로 옮기지 않음

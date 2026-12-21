@@ -38,6 +38,7 @@ _CAPTURE_TOOLTIP: str = "칸을 누른 뒤 키를 입력하면 단축키가 지�
 _CLEAR_ICON_NAME: str = "x"
 _CLEAR_ACCESSIBLE_NAME: str = "단축키 해제"
 _RESET_ROW_TOOLTIP: str = "기본 단축키로 되돌립니다."
+_RESET_ACCESSIBLE_NAME: str = "기본 단축키로 복원"
 _CLEAR_ROW_TOOLTIP: str = "단축키를 해제합니다."
 
 
@@ -235,6 +236,7 @@ class ShortcutRow(QFrame):
             _RESET_ROW_TOOLTIP,
             on_reset,
             self,
+            accessible_name=_RESET_ACCESSIBLE_NAME,
         )
         layout.addWidget(self.btn_reset)
 

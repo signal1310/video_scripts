@@ -12,6 +12,7 @@ from src.core.encode.encode_batch_book import EncodeBatchBook
 from src.core.encode.encode_state import EncodeState
 from src.gui.controllers.encode_controller import ResultAction, ResultActionCompletion
 from src.gui.controllers.encode_run_tracker import (
+    LONG_PAUSE_MINUTES,
     REPLACE_RETRY_FAILED_POINTER_TEXT,
     REPLACE_RETRY_FAILED_TEXT,
     RESULT_ACTION_BLOCKED_TEXT,
@@ -323,6 +324,7 @@ class EncodeRunTrackerTests(unittest.TestCase):
             self.tracker.on_event(EncodeEvent(EVENT_LONG_PAUSE, _BATCH_ID, _PATH))
         self.assertEqual(len(logs.output), 1)
         self.assertIn("인코딩 장시간 일시중지: a.mp4", logs.output[0])
+        self.assertIn(f"{LONG_PAUSE_MINUTES}분을 넘게 멈춰 있습니다.", logs.output[0])
 
     def test_result_action_updates_only_the_affected_row_and_keeps_other_pause_markers(self) -> None:
         """수동 동작 완료는 영향 행만 갱신해 다른 영상의 개별 일시중지 표시가 남는지 검증"""

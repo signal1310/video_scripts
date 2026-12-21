@@ -267,17 +267,17 @@ class IntentGuideTests(unittest.TestCase):
         self.assertEqual(
             self.guide.row_target.lbl_goal.text(), "내 기준의 적정 비트레이트가 있습니다"
         )
-        self.assertIn("720p는 1,500 kbps면 충분하다고", self.guide.row_target.lbl_how.text())
-        self.assertIn(
-            "저화질/과화질 판정이 그 기준을 따릅니다", self.guide.row_target.lbl_how.text()
+        self.assertEqual(
+            self.guide.row_target.lbl_how.text(),
+            "예: 720p에 1,500 kbps가 충분하다고 보시면 기준 영상의 목표 비트레이트에 입력합니다.",
         )
         self.assertEqual(self.guide.row_target.btn_action.text(), "목표 비트레이트로 이동")
 
     def test_buttons_keep_accessible_names_and_tooltips(self) -> None:
-        """텍스트 버튼도 접근성 이름과 툴팁을 갖는지 검증"""
+        """텍스트 버튼도 화면 문구와 같은 접근성 이름과 툴팁을 갖는지 검증"""
         for row in (self.guide.row_output, self.guide.row_target):
             with self.subTest(button=row.btn_action.text()):
-                self.assertTrue(row.btn_action.accessibleName())
+                self.assertEqual(row.btn_action.accessibleName(), row.btn_action.text())
                 self.assertTrue(row.btn_action.toolTip())
 
     def test_output_button_focuses_the_expected_bitrate_editor(self) -> None:

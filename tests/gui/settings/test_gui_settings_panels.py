@@ -56,6 +56,7 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
         for text in ("기본값:", "허용 범위:", "analysis.thresholds.over_bitrate_ratio"):
             self.assertIn(text, row.toolTip())
         self.assertTrue(row.btn_reset.sizePolicy().retainSizeWhenHidden())
+        self.assertEqual(row.btn_reset.accessibleName(), "기본값으로 복원")
 
         for spin, expected in (
             (panel.spin_over_ratio, 1.45),
@@ -909,6 +910,7 @@ class TestShortcutsPanelTab(GuiSettingsTestCase):
         self.assertFalse(panel.reset_button("view.show_logs").isHidden())
         self.assertTrue(panel.clear_button("view.show_logs").sizePolicy().retainSizeWhenHidden())
 
+        self.assertEqual(panel.reset_button("view.show_logs").accessibleName(), "기본 단축키로 복원")
         panel.reset_button("view.show_logs").click()
         self.assertEqual(panel.current_overrides(), {})
         self.assertTrue(panel.reset_button("view.show_logs").isHidden())

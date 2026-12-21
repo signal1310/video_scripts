@@ -18,10 +18,8 @@ from src.core.config import (
     EncodeConfig,
     ThresholdsConfig,
 )
-from src.core.encoder_specs import get_encode_codec_label
 from src.core.evaluation.quality_metrics import reference_codec_weight
 from src.core.messages import format_reference_video
-from src.core.quality_target import BASELINE_CQ_MAX, BASELINE_CQ_MIN, format_cq_value
 from src.core.resolution_tiers import (
     MAX_RESOLUTION_BASIS_BOX,
     MAX_RESOLUTION_BASIS_CHOICES,
@@ -277,8 +275,7 @@ def build_scale_algorithm_card(rows: dict[str, SettingRow]) -> SettingsGroupCard
         "scale_algorithm",
         SCALE_ALGORITHM_SETTING_TITLE,
         "해상도 축소와 화질 분석, 전후 비교에 같은 보간 방식을 씁니다. "
-        "방식을 바꾸면 기존 화질 분석 결과를 다시 재야 하므로 다음 분석에서 새로 잽니다. "
-        "기본값은 FFmpeg 기본값과 같은 bicubic입니다.",
+        "방식을 바꾸면 기존 화질 분석 결과를 다시 재야 하므로 다음 분석에서 새로 잽니다.",
         SCALE_ALGORITHM_CHOICES,
         row_key="analysis.encode.scale_algorithm",
     )
@@ -327,7 +324,7 @@ def build_frame_threshold_card(rows: dict[str, SettingRow]) -> SettingsGroupCard
         "roundtrip_vmaf_threshold",
         "축소 후보 VMAF 기준",
         "왕복 화질 점수가 이 값 이상인 가장 낮은 해상도를 축소 후보로 정합니다. "
-        "낮출수록 더 많이 줄이지만 화질 차이가 커질 수 있습니다. 기본값은 98.0점입니다.",
+        "낮출수록 더 많이 줄이지만 화질 차이가 커질 수 있습니다.",
         0.1,
         1,
         "점",
@@ -337,8 +334,7 @@ def build_frame_threshold_card(rows: dict[str, SettingRow]) -> SettingsGroupCard
         EncodeConfig,
         "roundtrip_ssim_threshold",
         "축소 후보 SSIM 기준",
-        "VMAF를 쓸 수 없을 때 대신 쓰는 구조 유사도 기준입니다. 1에 가까울수록 원본과 비슷합니다. "
-        "기본값은 0.996입니다.",
+        "VMAF를 쓸 수 없을 때 대신 쓰는 구조 유사도 기준입니다. 1에 가까울수록 원본과 비슷합니다.",
         0.001,
         3,
         row_key="analysis.encode.roundtrip_ssim_threshold",
@@ -348,7 +344,7 @@ def build_frame_threshold_card(rows: dict[str, SettingRow]) -> SettingsGroupCard
         "active_area_no_bars_ratio",
         "화면 여백 무시 면적 상한",
         "화면 여백을 잘라낸 활성 화면이 원본 면적에서 차지하는 비율이 이 값 이상이면 "
-        "여백이 없는 영상으로 보고 잘라내지 않습니다. 기본값은 90 %입니다.",
+        "여백이 없는 영상으로 보고 잘라내지 않습니다.",
         1,
         row_key="analysis.encode.active_area_no_bars_ratio",
     )
@@ -363,12 +359,9 @@ def base_target_kbps_desc(base_width: int, base_height: int, base_fps: float) ->
     """
     reference = format_reference_video(base_width, base_height, base_fps)
     return (
-        f"기준 영상({reference})이 화질 기준값 수준의 화질을 "
-        "내기에 충분하다고 보는 비트레이트입니다. "
-        "원본 코덱 기준 저화질 보호 판정과 화질 기준값 환산의 출발점이라, 올리면 최적 비트레이트가 커져 "
-        "저화질 보호 대상이 늘고 내리면 줄어듭니다. "
-        "예상 출력 비트레이트는 이 값을 화질 기준값과 인코더에 맞춰 환산한 값입니다. "
-        "해상도 규격별 최대 비트레이트 상한은 기본 기준으로 계산한 고정값이라 이 값을 따르지 않습니다."
+        f"기준 영상({reference})에서 화질 기준값 수준의 화질에 충분하다고 보는 비트레이트입니다. "
+        "높이면 저화질 보호 대상이 늘고 낮추면 줄어듭니다. "
+        "해상도 규격별 최대 비트레이트 상한은 이 값과 무관합니다."
     )
 
 
@@ -387,14 +380,9 @@ def expected_bitrate_desc(
     low, high = bitrate_range_for_encoder(encoder, base_target_kbps)
     reference = format_reference_video(base_width, base_height, base_fps)
     return (
-        f"지금 화질 기준값과 목표 인코딩 방식({get_encode_codec_label(encoder or DEFAULT_ENCODE_CODEC)}), "
-        f"목표 비트레이트로 기준 영상({reference})을 인코딩할 때의 예상 출력 비트레이트입니다. "
-        "기준 영상에 대한 대표값이라 실제 비트레이트는 영상 내용에 따라 달라집니다. "
-        f"화질 기준값은 {format_cq_value(BASELINE_CQ_MIN)}~{format_cq_value(BASELINE_CQ_MAX)} 범위라 "
-        "입력할 수 있는 비트레이트 범위는 인코더마다 다르며, "
-        f"지금 목표 인코딩 방식에서는 {low:,}~{high:,} kbps입니다. "
-        "화질 기준값과 같은 설정을 kbps로 보여 주는 값이라, 여기서 바꾼 값은 화질 기준값에 반영됩니다. "
-        f"화살표, 휠, 방향키로 조절하면 화질 기준값 눈금({QUALITY_STEP:g} 단위)만큼 함께 움직입니다."
+        f"기준 영상({reference})을 지금 설정으로 인코딩할 때의 예상 출력 비트레이트입니다. "
+        "실제 값은 영상 내용에 따라 달라집니다. "
+        f"입력 범위는 {low:,}~{high:,} kbps이며, 변경한 값은 화질 기준값에 반영됩니다."
     )
 
 
@@ -417,9 +405,8 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
         EncodeConfig,
         "baseline_cq",
         "화질 기준값",
-        "인코딩할 때 목표로 삼는 화질 기준값입니다. 다른 프로그램의 CQ(NVENC), CRF(x264, x265)에 해당합니다. "
-        "낮을수록 고화질이며, 같은 값이어도 인코더에 따라 결과 크기와 화질이 다릅니다. "
-        "목표 비트레이트를 이 값에 맞춰 환산합니다. 기본값은 22.0입니다.",
+        "인코딩 목표 품질값이며, 다른 프로그램의 CQ(NVENC), CRF(x264, x265)에 해당합니다. "
+        "낮을수록 고화질이며, 같은 값이어도 인코더에 따라 결과 크기와 화질이 다릅니다.",
         QUALITY_STEP,
         2,
         row_key=BASELINE_CQ_ROW_KEY,
@@ -434,6 +421,9 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
         # - 범위 밖 값을 입력하고 Enter나 포커스 이탈을 해도 확정 신호가 오도록 입력을 넓게 받음
         #   (범위 보정과 안내는 화질 기준값 연동이 확정 시점에 처리)
         lenient_input=True,
+    )
+    bitrate_spin.setToolTip(
+        f"화살표, 휠, 방향키로 조절하면 화질 기준값 눈금({QUALITY_STEP:g} 단위)만큼 함께 움직입니다."
     )
     bitrate_spin.setSuffix(" kbps")
     bitrate_spin.setFixedWidth(108)
@@ -553,7 +543,7 @@ def build_criteria_margin_card(rows: dict[str, SettingRow]) -> SettingsGroupCard
         "same_or_better_codec_over_margin",
         "동급 코덱 과화질 여유",
         "원본 코덱이 목표 코덱 이상의 압축 성능이면 다시 인코딩할 때 세대 손실이 생기므로 "
-        "과화질 판정 상한에 이 값을 더합니다. 기본값은 0.15배입니다.",
+        "과화질 판정 상한에 이 값을 더합니다.",
         0.01,
         2,
         "배",
@@ -563,9 +553,8 @@ def build_criteria_margin_card(rows: dict[str, SettingRow]) -> SettingsGroupCard
         ThresholdsConfig,
         "ten_bit_sdr_over_margin",
         "10비트 SDR 과화질 여유",
-        "비-HDR 10비트 영상은 8비트 영상보다 색 계조와 세부 표현의 여유가 커서 다시 압축할 때 그 차이가 눈에 띌 수 있습니다. "
-        "그래서 과화질 판정 상한에 이 값을 더합니다. H.264로 인코딩할 때만 재생 호환성을 위해 8비트로 내리고, "
-        "HEVC나 AV1로 인코딩하면 10비트를 그대로 유지합니다. 기본값은 0.10배입니다.",
+        "10비트 SDR 영상의 과화질 판정 상한에 더하는 값입니다. 높이면 과화질로 판정되는 영상이 줄어듭니다. "
+        "출력은 H.264만 8비트로 저장하고 HEVC나 AV1은 10비트를 그대로 유지합니다.",
         0.01,
         2,
         "배",
@@ -575,8 +564,7 @@ def build_criteria_margin_card(rows: dict[str, SettingRow]) -> SettingsGroupCard
         ThresholdsConfig,
         "codec_upgrade_min_gain_ratio",
         "코덱 전환 최소 압축 성능 배수",
-        "원본 코덱의 압축 성능이 목표 코덱보다 이 배수 이상 낮을 때만 코덱 전환 인코딩 대상으로 봅니다. "
-        "기본값은 1.25배입니다.",
+        "원본 코덱의 압축 성능이 목표 코덱보다 이 배수 이상 낮을 때만 코덱 전환 인코딩 대상으로 봅니다.",
         0.05,
         2,
         "배",

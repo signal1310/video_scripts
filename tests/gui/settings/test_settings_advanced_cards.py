@@ -10,7 +10,6 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox
 
 from src.core.config import DEFAULT_ENCODE_CODEC, CodecWeightsConfig
-from src.core.quality_target import BASELINE_CQ_MAX, BASELINE_CQ_MIN
 from src.core.resolution_tiers import MAX_RESOLUTION_BASIS_CHOICES
 from src.gui.settings.base_bitrate_unit import BaseReferenceSummary
 from src.gui.settings.baseline_bitrate_link import (
@@ -141,34 +140,32 @@ class BitrateBaseCardTests(GuiTestCase):
         # - 기준 영상이 기준 영상 구역의 해상도와 FPS를 따르고 그 값을 그대로 보여 준다는 근거를 설명
         self.assertIn("기준 영상(1280x720, 30fps)", row.desc)
         self.assertIn("화질 기준값", row.desc)
-        # - 목표 비트레이트에서 환산한다는 근거를 설명
-        self.assertIn("목표 비트레이트", row.desc)
+        self.assertIn("지금 설정으로 인코딩할 때", row.desc)
         # - 저장 키가 없는 표시 행이라 툴팁에도 설정 키를 넣지 않음
         self.assertNotIn("설정 키", row.toolTip())
 
-    def test_expected_bitrate_desc_states_the_reference_and_the_encoder_range(self) -> None:
-        """설명이 기준 영상 대표값, 화질 기준값 범위, 현재 인코더의 허용 범위를 밝히는지 검증
+    def test_expected_bitrate_desc_states_the_reference_and_the_input_range(self) -> None:
+        """설명이 기준 영상 대표값, 입력 범위, 화질 기준값 반영을 밝히는지 검증
 
-        - 비트레이트는 영상 내용에 따라 달라지는 대표값임을 알림
-        - 화질 기준값 범위 때문에 허용 범위가 인코더마다 달라짐을 알림
-        - 지금 목표 인코딩 방식의 범위를 숫자로 보여 줌
+        - 비트레이트는 영상 내용에 따라 달라지는 값임을 알림
+        - 지금 목표 인코딩 방식의 입력 범위를 숫자로 보여 줌
+        - 바꾼 값이 화질 기준값에 반영됨을 알림
         """
         desc = self.rows[EXPECTED_BITRATE_ROW_KEY].desc
         low, high = bitrate_range_for_encoder(DEFAULT_ENCODE_CODEC)
-        self.assertIn("대표값이라 실제 비트레이트는 영상 내용에 따라 달라집니다", desc)
-        self.assertIn(f"{BASELINE_CQ_MIN}~{BASELINE_CQ_MAX} 범위", desc)
-        self.assertIn("인코더마다 다르며", desc)
-        self.assertIn(f"{low:,}~{high:,} kbps", desc)
-        self.assertIn("HEVC (NVENC GPU, 기본)", desc)
+        self.assertIn("실제 값은 영상 내용에 따라 달라집니다", desc)
+        self.assertIn(f"입력 범위는 {low:,}~{high:,} kbps이며", desc)
+        self.assertIn("변경한 값은 화질 기준값에 반영됩니다", desc)
 
-    def test_expected_bitrate_desc_states_the_arrow_follows_the_quality_grid(self) -> None:
-        """설명이 화살표, 휠, 방향키 증감이 화질 기준값 눈금을 따르고 kbps 고정 단위가 아님을 밝히는지 검증"""
-        desc = self.rows[EXPECTED_BITRATE_ROW_KEY].desc
+    def test_expected_bitrate_input_tooltip_states_the_arrow_follows_the_quality_grid(self) -> None:
+        """입력칸 툴팁이 화살표, 휠, 방향키 증감이 화질 기준값 눈금을 따르고 행 설명에는 없음을 밝히는지 검증"""
+        row = self.rows[EXPECTED_BITRATE_ROW_KEY]
         self.assertIn(
             f"화살표, 휠, 방향키로 조절하면 화질 기준값 눈금({QUALITY_STEP:g} 단위)만큼 함께 움직입니다",
-            desc,
+            row.editor.toolTip(),
         )
-        self.assertNotIn("100 kbps", desc)
+        self.assertNotIn("100 kbps", row.editor.toolTip())
+        self.assertNotIn("화살표, 휠, 방향키", row.desc)
 
     def test_basis_rows_are_inside_a_collapsed_reference_section(self) -> None:
         """기준 영상 값이 기본으로 접힌 기준 영상 구역 안에 있고 부제를 두지 않는지 검증"""
@@ -230,13 +227,10 @@ class BitrateBaseCardTests(GuiTestCase):
     def test_basis_descriptions_state_what_changing_them_does(self) -> None:
         """설명이 저화질 보호 판정과 모델 기준이라는 뜻, 값에 따라 판정이 달라진다는 뜻을 적는지 검증"""
         target = self.rows[BASE_TARGET_KBPS_ROW_KEY].desc
-        self.assertIn("저화질 보호 판정", target)
-        self.assertIn("올리면 최적 비트레이트가 커져 저화질 보호 대상이 늘고 내리면 줄어듭니다", target)
-        # - 해상도 규격별 최대 비트레이트 상한은 이 값과 따로 움직이는 고정값임을 밝힘
-        self.assertIn(
-            "해상도 규격별 최대 비트레이트 상한은 기본 기준으로 계산한 고정값이라 이 값을 따르지 않습니다",
-            target,
-        )
+        self.assertIn("저화질 보호 대상", target)
+        self.assertIn("높이면 저화질 보호 대상이 늘고 낮추면 줄어듭니다", target)
+        # - 해상도 규격별 최대 비트레이트 상한은 이 값과 무관함을 밝힘
+        self.assertIn("해상도 규격별 최대 비트레이트 상한은 이 값과 무관합니다", target)
         # - 기준 영상은 고정 문구 대신 설정값을 담아 보여 줌
         self.assertIn("기준 영상(1280x720, 30fps)", target)
         self.assertNotIn("기본 720p 30fps", target)

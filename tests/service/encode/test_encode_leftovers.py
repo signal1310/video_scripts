@@ -151,6 +151,7 @@ class TrashLeftoversTest(_LeftoverCase):
             recorder,
         )
         reasons = {os.path.basename(o.path): (o.moved, o.reason) for o in outcomes}
+        self.assertEqual(SKIP_BLOCKED, "선택할 수 없는 파일입니다")
         self.assertEqual(reasons["ok.part"], (True, ""))
         self.assertEqual(reasons["replace.mp4.part"], (False, SKIP_BLOCKED))
         self.assertEqual(reasons["gone.part"], (False, SKIP_MISSING))

@@ -28,6 +28,7 @@ from src.core.config import (
     ENCODE_CODEC_CHOICES,
     NAME_CONFLICT_OVERWRITE,
     PRECISE_QUALITY_MODE_CHOICES,
+    PRECISE_QUALITY_MODE_SELECTIVE,
     RESULT_POLICY_ARCHIVE,
     RESULT_POLICY_SEPARATE,
     EncodeConfig,
@@ -37,7 +38,7 @@ from src.core.encode.encoder_trial import SHARED_ENCODER_TRIAL_CACHE, EncoderTri
 from src.core.encode.ffmpeg_capability import FfmpegCapability, probe_ffmpeg_capability
 from src.core.encode_tag import normalize_tag_name
 from src.core.encoder_specs import get_encode_codec_family
-from src.core.quality_target import format_cq_value
+from src.core.quality_target import PROTECT_CQ_ABSOLUTE_MAX, format_cq_value
 from src.gui.settings.collapsible_section import CollapsibleSection
 from src.gui.settings.execution_ffmpeg_probe import (
     FfmpegProbeLoader,
@@ -60,6 +61,7 @@ from src.gui.settings.execution_texts import (
     NAME_CONFLICT_OVERWRITE_WARNING,
     PREVENT_SLEEP_CHOICES,
     PRIORITY_CHOICES,
+    REFERENCE_ENCODE_LABEL,
     RESULT_POLICY_CHOICES,
     SPEED_DESC,
     TAG_MODE_CHOICES,
@@ -140,7 +142,7 @@ _TEN_BIT_OUTPUT_KEY: str = "execution.ten_bit_output"
 _RESULT_POLICY_KEY: str = "execution.result_policy"
 _ARCHIVE_KEY: str = "execution.archive_dirname"
 _OUTPUT_KEY: str = "execution.output_dirname"
-_SPEED_TITLE: str = "기준 인코딩 배속 (1080p 30fps)"
+_SPEED_TITLE: str = f"기준 인코딩 배속 ({REFERENCE_ENCODE_LABEL})"
 _SPEED_BUTTON_LABEL: str = "시스템 자동 감지"
 _SPEED_BUTTON_ICON: str = "search"
 _TRIAL_POLL_INTERVAL_MS: int = 200
@@ -153,25 +155,24 @@ _STATUS_TOOLTIP: str = STATUS_TOOLTIP_ACTION
 _BASELINE_LINK_TEXT: str = "판별 기준에서 변경"
 _TOOLTIP_PROTECT_DELTA: str = (
     "키프레임을 교정할 때 목표 크기에 맞추려고 품질값을 올릴 수 있는 최대 폭입니다. "
-    "값이 클수록 품질을 더 낮춰 크기를 줄이며, 올린 값은 40을 넘지 않고 기본값은 6.0입니다."
+    "값이 클수록 품질을 더 낮춰 크기를 줄이며, "
+    f"올린 값은 {PROTECT_CQ_ABSOLUTE_MAX:g}을 넘지 않습니다."
 )
 _TOOLTIP_SAMPLE_DISCARD: str = (
-    "본 인코딩 전에 대표 구간을 먼저 인코딩해 예상 크기를 재고, "
-    "예상 크기가 원본의 이 비율을 넘으면 본 인코딩을 건너뜁니다. 기본값은 105 %입니다."
+    "본 인코딩 전에 대표 구간을 먼저 인코딩해 예상 크기를 측정하고, "
+    "예상 크기가 원본의 이 비율을 넘으면 본 인코딩을 건너뜁니다."
 )
 _TOOLTIP_EARLY_STOP: str = (
     "인코딩 중 진행률로 환산한 예상 크기가 원본의 이 비율을 넘으면 인코딩을 멈추고 결과를 버립니다. "
-    "원본은 그대로 두며, 기본값은 120 %입니다."
+    "원본은 그대로 둡니다."
 )
 _PRECISE_MODE_KEY: str = "analysis.encode.precise_quality_mode"
 _PRECISE_MODE_TITLE: str = "품질값 정밀 결정"
+_TOOLTIP_PRECISE_MODE_SELECTIVE: str = "정밀 결정의 효과가 큰 영상에만 적용합니다."
 _TOOLTIP_PRECISE_MODE: str = (
-    "본 인코딩 전에 영상마다 대표 구간 몇 곳을 짧게 인코딩해 화질을 재고, "
-    "화질 기준을 지키는 가장 높은 품질값을 찾습니다. "
-    "영상 하나에 1~3분쯤 더 걸리지만 결과 용량이 목표에 더 가까워지고, "
-    "같은 조건으로 다시 인코딩할 때는 측정 결과를 저장해 두었다가 다시 씁니다. "
-    "'선택 적용'은 축소 후보, 과화질 영상과 화질 판정 경계에 가까운 영상을, '모든 대상'은 절약 목적 영상 전부를 정밀 결정합니다. "
-    "키프레임 교정 영상은 대상이 아닙니다."
+    "본 인코딩 전에 대표 구간을 시험 인코딩해 화질 기준을 충족하는 가장 높은 품질값을 찾습니다. "
+    "시간이 더 걸리지만 결과 용량이 목표에 가까워집니다. "
+    "키프레임 교정 영상은 어느 선택에서도 제외합니다."
 )
 
 
@@ -380,6 +381,13 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             self.rows, card_auto, EncodeConfig, "precise_quality_mode", _PRECISE_MODE_TITLE,
             _TOOLTIP_PRECISE_MODE, PRECISE_QUALITY_MODE_CHOICES, row_key=_PRECISE_MODE_KEY,
         )
+        selective_index = self.combo_precise_mode.findData(PRECISE_QUALITY_MODE_SELECTIVE)
+        if selective_index >= 0:
+            self.combo_precise_mode.setItemData(
+                selective_index,
+                _TOOLTIP_PRECISE_MODE_SELECTIVE,
+                Qt.ItemDataRole.ToolTipRole,
+            )
         self.spin_precise_time_budget = make_float_spin_row(
             self.rows, card_auto, ExecutionConfig, "precise_tune_time_budget_sec",
             "정밀 결정 제한 시간", TOOLTIP_PRECISE_TIME_BUDGET, 10.0, 0, "초",
@@ -675,7 +683,7 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             get_icon(_STATUS_CHECKING_ICON, color=active.text_secondary, size=RESET_ICON_SIZE)
         )
         self.btn_ffmpeg_status.setProperty("statusKind", "")
-        self.btn_ffmpeg_status.setAccessibleName(f"FFmpeg 상태, {_STATUS_CHECKING_TEXT}")
+        self.btn_ffmpeg_status.setAccessibleName(_STATUS_CHECKING_TEXT)
         _repolish(self.btn_ffmpeg_status)
         self.btn_ffmpeg_status.refresh_text()
 
@@ -701,7 +709,7 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             get_icon(icon_name, color=icon_color, size=RESET_ICON_SIZE)
         )
         self.btn_ffmpeg_status.setProperty("statusKind", "error" if is_error else "ok")
-        self.btn_ffmpeg_status.setAccessibleName(f"FFmpeg 상태, {status.text}")
+        self.btn_ffmpeg_status.setAccessibleName(f"FFmpeg 상태: {status.text}")
         _repolish(self.btn_ffmpeg_status)
         # - 스타일을 다시 입히면 안쪽 여백이 바뀌어 글자 영역도 달라지므로 그 폭으로 다시 줄임
         self.btn_ffmpeg_status.refresh_text()

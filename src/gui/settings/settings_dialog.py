@@ -247,10 +247,7 @@ class SettingsDialog(QDialog, ThemeAwareMixin):
         layout.addWidget(search_edit, stretch=1)
 
         chk_show_hints = QCheckBox("쉬운 설명", bar)
-        chk_show_hints.setToolTip(
-            "각 설정의 의도, 조정 방향, 실시간 기준 예시, 단축키 명령의 설명을 항목 아래에 함께 표시합니다. "
-            "(끄면 항목 위에 마우스를 올렸을 때 툴팁으로만 확인합니다.)"
-        )
+        chk_show_hints.setToolTip("항목 아래에 설명을 표시합니다.")
         chk_show_hints.toggled.connect(self._on_show_hints_toggled)
         layout.addWidget(chk_show_hints)
 

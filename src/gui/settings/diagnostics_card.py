@@ -9,7 +9,6 @@ from collections.abc import Callable
 from PyQt6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
 from src.core.config import DiagnosticsConfig
-from src.core.diagnostics.watchdog import STALL_THRESHOLD_SEC
 from src.gui.settings.setting_row import SettingRow, make_combo_row
 from src.gui.settings.settings_group_card import SettingsGroupCard
 from src.gui.styles.icons import create_icon_button, get_active_palette, get_icon
@@ -17,10 +16,9 @@ from src.gui.styles.icons import create_icon_button, get_active_palette, get_ico
 DEVELOPER_MODE_KEY: str = "diagnostics.developer_mode"
 DEVELOPER_MODE_TITLE: str = "개발자 모드"
 DEVELOPER_MODE_DESC: str = (
-    f"상세 로그를 data/logs/dev.log에 남기고 화면이 {STALL_THRESHOLD_SEC}초 넘게 멈추면 그때의 호출 스택을 기록합니다. "
+    "상세 로그와 화면 멈춤 기록을 data/logs/dev.log에 남깁니다. "
     "바꾼 값은 다음 실행부터 적용되므로, 설정을 저장한 뒤 앱을 다시 시작해 주십시오. "
-    "평소보다 로그 파일이 빨리 커지고 화면 반응이 아주 조금 느려질 수 있으므로, "
-    "문제를 확인할 때만 켜 두십시오."
+    "로그 용량이 빨리 증가하므로 문제를 확인할 때만 사용해 주십시오."
 )
 DEVELOPER_MODE_CHOICES: tuple[tuple[str, bool], ...] = (
     ("사용 안 함 (기본)", False),
@@ -29,7 +27,7 @@ DEVELOPER_MODE_CHOICES: tuple[tuple[str, bool], ...] = (
 ENCODE_TRACE_KEEP_KEY: str = "diagnostics.encode_trace_keep"
 ENCODE_TRACE_KEEP_TITLE: str = "인코딩 진행 기록 보존"
 ENCODE_TRACE_KEEP_DESC: str = (
-    "배치마다 진행 기록을 data/logs에 남겨 남은 시간 예측 검증에 씁니다. 영상 이름 대신 파일 내용으로 만든 식별값을 적습니다. "
+    "남은 시간 예측 검증용 진행 기록을 배치마다 data/logs에 남깁니다. 영상 이름 대신 식별값을 기록합니다. "
     "바꾼 값은 다음 실행부터 적용되므로, 설정을 저장한 뒤 앱을 다시 시작해 주십시오."
 )
 ENCODE_TRACE_KEEP_CHOICES: tuple[tuple[str, bool], ...] = (

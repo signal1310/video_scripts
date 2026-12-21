@@ -2,10 +2,14 @@
 
 import unittest
 
+from src.core.evaluation.quality_metrics import REFERENCE_ENCODE_FPS, REFERENCE_ENCODE_HEIGHT
 from src.gui.settings.execution_texts import (
+    REFERENCE_ENCODE_LABEL,
+    SPEED_DESC,
     TOOLTIP_ARCHIVE_DIR,
     TOOLTIP_CODEC,
     TOOLTIP_OUTPUT_DIR,
+    TOOLTIP_SPEED_DETECT,
     TOOLTIP_TAG_NAME,
     build_container_desc,
 )
@@ -84,27 +88,33 @@ class BuildContainerDescTests(unittest.TestCase):
         self.assertIn("모든 재생 기기에서 재생된다는 뜻은 아닙니다", TOOLTIP_CODEC)
         self.assertNotIn("샤나", TOOLTIP_CODEC)
 
-    def test_archive_and_output_tooltips_render_the_exact_default_folder_names(self) -> None:
-        """보관, 출력 폴더 툴팁이 상수에서 만든 기본 폴더 이름을 그대로 표시하는지 검증"""
+    def test_archive_and_output_tooltips_state_only_where_the_folders_are_created(self) -> None:
+        """보관, 출력 폴더 툴팁이 기본값 문장 없이 폴더 이름의 뜻만 설명하는지 검증"""
         self.assertEqual(
             TOOLTIP_ARCHIVE_DIR,
-            "원본 보관 후 교체일 때 원본을 옮겨 둘 폴더 이름입니다. 원본 영상과 같은 폴더 안에 만듭니다. "
-            "기본값은 _원본보관입니다.",
+            "원본 보관 후 교체일 때 원본을 옮겨 둘 폴더 이름입니다. 원본 영상과 같은 폴더 안에 만듭니다.",
         )
         self.assertEqual(
             TOOLTIP_OUTPUT_DIR,
-            "별도 폴더에 저장할 때 결과를 모을 폴더 이름입니다. 작업 폴더 바로 아래에 만들고 원본의 하위 폴더 구조를 "
-            "유지합니다. 기본값은 _인코딩결과입니다.",
+            "별도 폴더에 저장할 때 결과를 모을 폴더 이름입니다. 작업 폴더 바로 아래에 만들고 원본의 하위 폴더 구조를 유지합니다.",
         )
 
-    def test_tag_tooltip_renders_the_exact_default_name_and_limit(self) -> None:
-        """태그 이름 툴팁이 상수에서 만든 기본 이름과 최대 글자 수를 그대로 표시하는지 검증"""
+    def test_tag_tooltip_renders_the_exact_limit_without_the_default_name(self) -> None:
+        """태그 이름 툴팁이 최대 글자 수는 남기고 기본값 문장은 두지 않는지 검증"""
         self.assertEqual(
             TOOLTIP_TAG_NAME,
             "탐색기 태그 칸에 보이는 키워드입니다. 탐색기에서 검색하거나 묶어 볼 때 쓰입니다. "
             "공백을 뺀 1자 이상, 64자 이하이며 세미콜론(;)과 제어 문자는 쓸 수 없습니다. "
-            "바꾸기 전에 쓴 이름으로 된 인코딩 기록도 계속 인식합니다. 기본값은 re_encoded입니다.",
+            "바꾸기 전에 쓴 이름으로 된 인코딩 기록도 계속 인식합니다.",
         )
+
+    def test_speed_copy_assembles_the_reference_label_from_definition_constants(self) -> None:
+        """기준 배속 설명과 자동 감지 툴팁이 기준 해상도와 FPS 상수로 만든 표기를 쓰는지 검증"""
+        expected_label = f"{REFERENCE_ENCODE_HEIGHT}p {REFERENCE_ENCODE_FPS:g}fps"
+        self.assertEqual(REFERENCE_ENCODE_LABEL, expected_label)
+        self.assertIn(expected_label, SPEED_DESC)
+        self.assertIn(expected_label, TOOLTIP_SPEED_DETECT)
+        self.assertIn("옆의 시스템 자동 감지 버튼으로 추천값을 입력할 수 있습니다", SPEED_DESC)
 
 
 if __name__ == "__main__":

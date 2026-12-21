@@ -44,6 +44,11 @@ class StackedTitleTests(unittest.TestCase):
         self.host.show()
         _APP.processEvents()
 
+    def test_reset_button_has_an_accessible_name(self) -> None:
+        """행 기본값 복원 아이콘 버튼이 기본값으로 복원 접근성 이름을 갖는지 검증"""
+        self.assertEqual(self.row.btn_reset.accessibleName(), "기본값으로 복원")
+        self.assertTrue(self.row.btn_reset.toolTip())
+
     def _layout_at(self, width: int) -> None:
         """호스트 폭을 바꾸고 배치를 다시 계산"""
         self.host.setFixedWidth(width)

@@ -8,8 +8,6 @@ from src.core.config import (
     CONCURRENT_JOBS_MAX,
     CONTAINER_POLICY_KEEP,
     CONTAINER_POLICY_MP4,
-    DEFAULT_ARCHIVE_DIRNAME,
-    DEFAULT_OUTPUT_DIRNAME,
     NAME_CONFLICT_NUMBER,
     NAME_CONFLICT_OVERWRITE,
     NAME_CONFLICT_SKIP,
@@ -20,26 +18,26 @@ from src.core.config import (
 from src.core.encode.ffmpeg_capability import MIN_FFMPEG_VERSION
 from src.core.encode_concurrency import AUTO_JOBS_CPU, AUTO_JOBS_HARDWARE
 from src.core.encode_tag import (
-    DEFAULT_ENCODE_TAG_NAME,
     ENCODE_TAG_MODE_HIDDEN,
     ENCODE_TAG_MODE_OFF,
     ENCODE_TAG_MODE_VISIBLE,
     ENCODE_TAG_NAME_MAX_CHARS,
 )
 from src.core.encoder_specs import ENCODE_FAMILY_LABELS, keep_container_block_reason, keep_container_exts
-from src.core.quality_target import TUNE_TIME_BUDGET_SEC
+from src.core.evaluation.quality_metrics import REFERENCE_ENCODE_FPS, REFERENCE_ENCODE_HEIGHT
 
 CODEC_AVAILABLE_TEXT: str = "이 PC에서 사용 가능"
 CODEC_UNAVAILABLE_PREFIX: str = "이 PC에서 사용할 수 없음: "
 CODEC_CHECKING_TEXT: str = "확인 중"
+REFERENCE_ENCODE_LABEL: str = f"{REFERENCE_ENCODE_HEIGHT}p {REFERENCE_ENCODE_FPS:g}fps"
 
 SPEED_DESC: str = (
-    "1080p 30fps 영상을 영상 길이의 몇 배 속도로 인코딩하는지 나타냅니다. 2.0배속이면 10분 영상에 약 5분이 걸립니다. "
-    "해상도와 FPS가 큰 영상은 화소 처리량에 비례해 더 오래 걸리는 것으로 계산해 표와 하단 합계의 예상 시간에 반영합니다. 모르면 옆의 돋보기 버튼(시스템 추천)을 누르세요."
+    f"{REFERENCE_ENCODE_LABEL} 영상을 재생 시간 대비 몇 배 속도로 인코딩하는지 나타내며, "
+    "예상 시간 계산의 기준입니다. 값을 모르면 옆의 시스템 자동 감지 버튼으로 추천값을 입력할 수 있습니다."
 )
 TOOLTIP_SPEED_DETECT: str = (
     "현재 PC의 CPU 스레드와 GPU 하드웨어 인코더(NVENC/QSV/AMF) 지원 여부를 조회해\n"
-    "1080p 30fps 기준 추천 인코딩 배속을 자동으로 입력합니다."
+    f"{REFERENCE_ENCODE_LABEL} 기준 추천 인코딩 배속을 자동으로 입력합니다."
 )
 TOOLTIP_FFMPEG: str = (
     "인코딩에 쓰는 ffmpeg 실행 파일의 경로입니다. 비워 두면 PATH에서 찾습니다. "
@@ -62,12 +60,10 @@ TOOLTIP_RESULT_POLICY: str = (
     "원본 교체: 원본을 결과로 바로 바꾸며 원본은 보관되지 않아 되돌릴 수 없습니다."
 )
 TOOLTIP_ARCHIVE_DIR: str = (
-    "원본 보관 후 교체일 때 원본을 옮겨 둘 폴더 이름입니다. 원본 영상과 같은 폴더 안에 만듭니다. "
-    f"기본값은 {DEFAULT_ARCHIVE_DIRNAME}입니다."
+    "원본 보관 후 교체일 때 원본을 옮겨 둘 폴더 이름입니다. 원본 영상과 같은 폴더 안에 만듭니다."
 )
 TOOLTIP_OUTPUT_DIR: str = (
-    "별도 폴더에 저장할 때 결과를 모을 폴더 이름입니다. 작업 폴더 바로 아래에 만들고 원본의 하위 폴더 구조를 "
-    f"유지합니다. 기본값은 {DEFAULT_OUTPUT_DIRNAME}입니다."
+    "별도 폴더에 저장할 때 결과를 모을 폴더 이름입니다. 작업 폴더 바로 아래에 만들고 원본의 하위 폴더 구조를 유지합니다."
 )
 TOOLTIP_CONCURRENT: str = (
     f"동시에 인코딩할 영상 수입니다. 0이면 인코더에 맞춰 자동으로 정하며, 하드웨어 인코더는 {AUTO_JOBS_HARDWARE}개, "
@@ -79,19 +75,14 @@ TOOLTIP_PREVENT_SLEEP: str = (
     "사용 안 함이면 긴 인코딩 중 PC가 절전으로 들어갈 수 있습니다."
 )
 TOOLTIP_AFTER_COMPLETE: str = (
-    "모든 인코딩이 끝난 뒤 할 일입니다. 없음: 아무것도 하지 않습니다. 절전: PC를 절전 모드로 바꿉니다. "
-    "최대 절전이 켜져 있으면 최대 절전으로 들어갈 수 있습니다. 시스템 종료: PC를 끕니다. 앱 종료: 이 프로그램을 끕니다."
+    "모든 인코딩이 끝난 뒤 실행할 동작입니다. 절전은 PC 설정에 따라 최대 절전으로 전환될 수 있습니다."
 )
 TOOLTIP_PRIORITY: str = (
-    "인코딩 프로세스의 CPU 우선순위입니다. 높을수록 인코딩이 빨라질 수 있지만 다른 프로그램이 느려질 수 있습니다. "
-    "이름은 Windows 작업 관리자의 우선순위 단계와 같습니다."
+    "인코딩 작업의 CPU 우선순위입니다. 높일수록 인코딩이 빨라질 수 있지만 다른 프로그램이 느려질 수 있습니다."
 )
 TOOLTIP_NAME_CONFLICT: str = (
-    "결과 파일 이름이 이미 있을 때의 처리입니다. 건너뜀: 그 영상은 인코딩하지 않고 건너뜀으로 남깁니다. "
-    "번호 붙여 저장: 파일 이름 뒤에 번호를 붙여 저장하며, 기존 파일은 덮어쓰지 않습니다. "
-    "덮어쓰기: 별도 폴더에 저장 모드에서만 쓸 수 있으며, 인코딩을 마치고 검사를 통과한 뒤에만 기존 결과 "
-    "파일을 교체합니다. 검사에서 떨어지면 기존 결과 파일과 원본을 그대로 둡니다. "
-    "원본 보관 폴더와 원본 파일은 어떤 선택에서도 덮어쓰지 않습니다."
+    "결과 파일 이름이 이미 있을 때의 처리입니다. 덮어쓰기는 별도 폴더에 저장 모드에서만 가능하며, "
+    "사후 검증을 통과한 뒤에만 기존 결과 파일을 교체합니다. 원본과 원본 보관 폴더는 어떤 선택에서도 덮어쓰지 않습니다."
 )
 TOOLTIP_BATCH_SUBDIR: str = (
     "별도 폴더에 저장할 때 출력 폴더 아래에 배치마다 새 하위 폴더를 만들어 이번 결과를 따로 모읍니다. "
@@ -106,15 +97,13 @@ TOOLTIP_TEN_BIT_OUTPUT: str = (
     "H.264와 HDR 원본에는 적용되지 않습니다."
 )
 TOOLTIP_TAG_MODE: str = (
-    "결과 파일에 인코딩 표시를 남기는 방식입니다. 태그와 숨은 기록: 탐색기 태그와 숨은 기록을 모두 남깁니다(기본). "
-    "숨은 기록만: 탐색기 태그 칸에는 보이지 않고 숨은 기록만 남깁니다. "
-    "기록 안 함: 인코딩 태그와 숨은 기록을 남기지 않으며, 같은 영상은 인코딩 이력으로만 가려냅니다. "
-    "FFmpeg가 쓰는 인코더 정보 태그는 그대로 남습니다."
+    "결과 파일에 인코딩 표시를 남기는 방식입니다. 기록 안 함을 선택해도 인코딩 이력으로 재처리를 막습니다. "
+    "FFmpeg의 인코더 정보 태그는 어느 선택에서도 남습니다."
 )
 TOOLTIP_TAG_NAME: str = (
     "탐색기 태그 칸에 보이는 키워드입니다. 탐색기에서 검색하거나 묶어 볼 때 쓰입니다. "
     f"공백을 뺀 1자 이상, {ENCODE_TAG_NAME_MAX_CHARS}자 이하이며 세미콜론(;)과 제어 문자는 쓸 수 없습니다. "
-    f"바꾸기 전에 쓴 이름으로 된 인코딩 기록도 계속 인식합니다. 기본값은 {DEFAULT_ENCODE_TAG_NAME}입니다."
+    "바꾸기 전에 쓴 이름으로 된 인코딩 기록도 계속 인식합니다."
 )
 TOOLTIP_KEEP_ENCODE_DESIGNATION: str = (
     "인코딩 지정한 영상이 별도 폴더에 저장 모드로 인코딩이 끝나도 지정을 유지합니다. "
@@ -122,11 +111,9 @@ TOOLTIP_KEEP_ENCODE_DESIGNATION: str = (
     "설정과 관계없이 파일이 교체되면 지정이 항상 해제됩니다."
 )
 TOOLTIP_PRECISE_TIME_BUDGET: str = (
-    "품질값 정밀 결정에서 영상 한 개에 쓸 최대 시간입니다. "
-    "이 시간을 넘기면 정밀 결정을 멈추고, 그때까지 화질 기준을 통과한 가장 높은 품질값으로 인코딩합니다. "
-    "통과한 값이 없으면 계획한 기준 품질값을 그대로 씁니다. "
-    "끝까지 수렴하지 못한 측정은 저장하지 않으므로 다음 실행에서 다시 잽니다. "
-    f"기본값은 {TUNE_TIME_BUDGET_SEC:.0f}초입니다."
+    "영상 한 개의 품질값 정밀 결정에 사용하는 최대 시간입니다. "
+    "시간을 넘기면 그때까지 화질 기준을 통과한 가장 높은 품질값으로, "
+    "통과한 값이 없으면 계획한 기준 품질값으로 인코딩합니다."
 )
 KEEP_ENCODE_DESIGNATION_CHOICES: tuple[tuple[str, bool], ...] = (
     ("사용 안 함 (기본)", False),

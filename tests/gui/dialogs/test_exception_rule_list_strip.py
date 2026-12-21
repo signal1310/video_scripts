@@ -65,6 +65,17 @@ class ExceptionRuleListStripTests(GuiTestCase):
         self.assertFalse(strip.btn_undo.isEnabled())
         self.assertFalse(strip.btn_redo.isEnabled())
 
+    def test_undo_and_clear_buttons_use_the_standard_undo_term(self) -> None:
+        """되돌리기와 모두 삭제 버튼의 접근성 이름과 툴팁이 표준어 되돌리기를 쓰는지 검증"""
+        strip = self.make_strip()
+        self.assertEqual(strip.btn_undo.accessibleName(), "되돌리기")
+        self.assertEqual(strip.btn_undo.toolTip(), "되돌리기 (Ctrl+Z)")
+        self.assertEqual(strip.btn_clear.accessibleName(), "모두 삭제")
+        self.assertEqual(
+            strip.btn_clear.toolTip(),
+            "모든 예외 규칙을 삭제합니다. 되돌리기로 복원할 수 있습니다.",
+        )
+
     def test_buttons_emit_request_signals(self) -> None:
         strip = self.make_strip()
         state = RuleListState(["sample"])

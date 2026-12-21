@@ -21,6 +21,7 @@ from src.core.config import (
 )
 from src.core.messages import format_low_bitrate_desc, format_over_bitrate_desc
 from src.gui.settings.setting_controls import (
+    RESET_ACCESSIBLE_NAME,
     NoWheelSlider,
     ScrollSafeDoubleSpinBox,
     apply_row_reset_icon,
@@ -171,6 +172,7 @@ class TunerSliderRow(QFrame, ThemeAwareMixin):
         self.btn_reset: QPushButton = build_row_reset_button(
             tooltip=f"이 항목을 기본값({self._format_value(self.default_val)})으로 복원합니다.",
             on_clicked=self.reset_to_default,
+            accessible_name=RESET_ACCESSIBLE_NAME,
         )
         top_row.addWidget(self.btn_reset)
         root.addLayout(top_row)

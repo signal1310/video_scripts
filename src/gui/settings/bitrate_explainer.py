@@ -403,7 +403,7 @@ class IntentGuide(QFrame):
             "원하는 결과 크기가 있습니다",
             "예상 출력 비트레이트에 kbps를 입력하면 화질 기준값이 맞춰집니다.",
             "예상 출력으로 이동",
-            accessible_name="예상 출력 비트레이트 입력으로 이동",
+            accessible_name="예상 출력으로 이동",
             tooltip="예상 출력 비트레이트 입력칸으로 이동해 바로 입력할 수 있게 합니다.",
             on_clicked=self.focus_expected,
             parent=self,
@@ -412,10 +412,9 @@ class IntentGuide(QFrame):
 
         self.row_target = _IntentRow(
             "내 기준의 적정 비트레이트가 있습니다",
-            "예를 들어 720p는 1,500 kbps면 충분하다고 보신다면 기준 영상의 목표 비트레이트에 입력하세요. "
-            "저화질/과화질 판정이 그 기준을 따릅니다.",
+            "예: 720p에 1,500 kbps가 충분하다고 보시면 기준 영상의 목표 비트레이트에 입력합니다.",
             "목표 비트레이트로 이동",
-            accessible_name="목표 비트레이트 입력으로 이동",
+            accessible_name="목표 비트레이트로 이동",
             tooltip="기준 영상 구역을 펼치고 목표 비트레이트 입력칸으로 이동합니다.",
             on_clicked=self.focus_target,
             parent=self,

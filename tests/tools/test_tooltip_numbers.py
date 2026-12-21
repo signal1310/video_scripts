@@ -16,12 +16,12 @@ _NUMBER_UNIT_PATTERN: re.Pattern[str] = re.compile(
 )
 
 # - 기준 목록은 줄어들기만 해야 함. 툴팁을 상수 참조로 고치면 해당 항목을 삭제
-KNOWN_OFFENDERS: dict[tuple[str, str], str] = {
-    ("src/gui/settings/execution_sections.py", "_TOOLTIP_SAMPLE_DISCARD"): "기본값 105 %를 직접 적음",
-    ("src/gui/settings/execution_sections.py", "_TOOLTIP_EARLY_STOP"): "기본값 120 %를 직접 적음",
-    ("src/gui/settings/execution_sections.py", "_TOOLTIP_PRECISE_MODE"): "소요 시간 1~3분을 직접 적음",
-    ("src/gui/settings/execution_texts.py", "TOOLTIP_SPEED_DETECT"): "기준 1080p 30fps를 직접 적음",
-    ("src/gui/settings/execution_texts.py", "TOOLTIP_TEN_BIT_OUTPUT"): "5~10%와 1.3배를 직접 적음",
+KNOWN_OFFENDERS: dict[tuple[str, str], str] = {}
+# - 설정 상수로 정의되지 않은 경험적 추정치는 선택 판단 정보라 사유를 남기고 허용(docs/terminology/README.md 2.1절)
+ALLOWED_ESTIMATE_TOOLTIPS: dict[tuple[str, str], str] = {
+    ("src/gui/settings/execution_texts.py", "TOOLTIP_TEN_BIT_OUTPUT"): (
+        "같은 화질에서 약 5~10% 작아지고 인코딩 시간이 약 1.3배 걸린다는 경험적 추정치"
+    ),
 }
 
 
@@ -64,9 +64,9 @@ class TestTooltipNumbers(unittest.TestCase):
     """툴팁 상수의 하드코딩된 수치와 기준 목록 동기화 검증"""
 
     def test_no_new_tooltip_number(self) -> None:
-        """기준 목록에 없는 새 툴팁 수치 하드코딩을 실패로 검출"""
+        """기준 목록과 허용 추정치 목록에 없는 새 툴팁 수치 하드코딩을 실패로 검출"""
         found = find_tooltip_number_offenders(_REPO_ROOT)
-        unexpected = sorted(found - set(KNOWN_OFFENDERS))
+        unexpected = sorted(found - set(KNOWN_OFFENDERS) - set(ALLOWED_ESTIMATE_TOOLTIPS))
         if unexpected:
             details = "\n".join(f"- {path}: {name}" for path, name in unexpected)
             self.fail(
@@ -83,6 +83,19 @@ class TestTooltipNumbers(unittest.TestCase):
             self.fail(
                 "KNOWN_OFFENDERS에서 더 이상 검출되지 않는 항목을 삭제하세요.\n" + details
             )
+
+    def test_allowed_estimate_tooltips_are_live_and_explained(self) -> None:
+        """허용한 경험적 추정치 툴팁이 여전히 검출되고 사유가 비어 있지 않은지 확인"""
+        found = find_tooltip_number_offenders(_REPO_ROOT)
+        stale = sorted(set(ALLOWED_ESTIMATE_TOOLTIPS) - found)
+        if stale:
+            details = "\n".join(f"- {path}: {name}" for path, name in stale)
+            self.fail(
+                "ALLOWED_ESTIMATE_TOOLTIPS에서 더 이상 검출되지 않는 항목을 삭제하세요.\n" + details
+            )
+        for key, reason in ALLOWED_ESTIMATE_TOOLTIPS.items():
+            with self.subTest(entry=key):
+                self.assertTrue(reason.strip(), "허용 사유가 비어 있음")
 
     def test_has_hardcoded_number(self) -> None:
         """수치와 단위가 붙은 문자열만 검출하고 수치가 없는 문자열은 통과"""

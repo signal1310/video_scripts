@@ -1,6 +1,6 @@
 """인코딩 임시 파일 정리 창과 휴지통 이동 확인 대화상자
 
-- 묶음별 트리에서 고를 수 있는 파일만 체크 상자를 두고, 고를 수 없는 파일은 이유를 툴팁으로 보임
+- 묶음별 트리에서 선택할 수 있는 파일만 체크 상자를 두고, 선택할 수 없는 파일은 이유를 툴팁으로 보임
 - 옮기기 결과와 영구 삭제 확인은 조정자가 맡고, 이 창은 고르기, 위치 열기, 확인 창 한 번과 목록 갱신을 맡음
 - 화면 스레드에서만 쓴다
 """
@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from src.core.encode.encode_leftovers import BlockReason, LeftoverGroup
+from src.core.encode.encode_leftovers import RECENT_WRITE_SEC, BlockReason, LeftoverGroup
 from src.core.encode.encode_progress_values import bytes_to_mb, size_text
 from src.gui.encode.encode_progress_panels import REVEAL_ACCESSIBLE_NAME, REVEAL_TIP
 from src.gui.styles.icons import create_icon_button, set_button_icon
@@ -43,6 +43,7 @@ ACTION_COLUMN: int = 5
 COLUMN_WIDTHS_PX: tuple[int, ...] = (200, 150, 80, 120, 150, 56)
 MTIME_FORMAT: str = "%Y-%m-%d %H:%M"
 NS_PER_SEC: float = 1_000_000_000.0
+RECENT_WRITE_MINUTES: int = RECENT_WRITE_SEC // 60
 GROUP_ORDER: tuple[LeftoverGroup, ...] = (
     LeftoverGroup.RECORDED,
     LeftoverGroup.OWN_RESULT,
@@ -53,18 +54,18 @@ GROUP_TITLES: dict[LeftoverGroup, str] = {
     LeftoverGroup.RECORDED: "기록된 임시 파일",
     LeftoverGroup.OWN_RESULT: "결과로 보이는 파일",
     LeftoverGroup.UNKNOWN: "출처를 알 수 없는 파일",
-    LeftoverGroup.BLOCKED: "고를 수 없는 파일",
+    LeftoverGroup.BLOCKED: "선택할 수 없는 파일",
 }
 PRESELECTED_GROUPS: frozenset[LeftoverGroup] = frozenset({LeftoverGroup.RECORDED, LeftoverGroup.OWN_RESULT})
 BLOCK_TEXTS: dict[BlockReason, str] = {
     BlockReason.REPLACE: "교체 대기 결과라 옮길 수 없습니다. 교체를 마치거나 포기한 뒤 정리해 주세요.",
     BlockReason.RESUME_TARGET: "이어서 인코딩 때 정리되는 임시 파일이라 옮길 수 없습니다. 이어서 인코딩하거나 이어 하지 않음을 고른 뒤 정리해 주세요.",
-    BlockReason.RECENT: "최근 10분 안에 바뀌어 다른 프로그램이 쓰는 중일 수 있습니다. 잠시 뒤 다시 확인해 주세요.",
+    BlockReason.RECENT: f"최근 {RECENT_WRITE_MINUTES}분 안에 바뀌어 다른 프로그램이 쓰는 중일 수 있습니다. 잠시 뒤 다시 확인해 주세요.",
 }
 BLOCK_LABELS: dict[BlockReason, str] = {
     BlockReason.REPLACE: "교체 대기 결과",
     BlockReason.RESUME_TARGET: "이어서 인코딩 대상",
-    BlockReason.RECENT: "최근 10분 안에 변경",
+    BlockReason.RECENT: f"최근 {RECENT_WRITE_MINUTES}분 안에 변경",
 }
 SUMMARY_TEMPLATE: str = "선택 {count}개, 용량 {size}"
 EMPTY_TEXT: str = "정리할 임시 파일이 없습니다."
@@ -175,7 +176,7 @@ class CleanupWindow(QDialog, ThemeAwareMixin):
         self.setStyleSheet(build_stylesheet(palette))
 
     def checked_items(self) -> list[LeftoverItem]:
-        """체크된 항목. 고를 수 없는 항목은 체크할 수 없으므로 항상 고를 수 있는 항목만 나옴"""
+        """체크된 항목. 선택할 수 없는 항목은 체크할 수 없으므로 항상 선택할 수 있는 항목만 나옴"""
         by_path = {item.path: item for item in self._items}
         return [by_path[path] for path, child in self._checked.items() if child.checkState(0) == Qt.CheckState.Checked]
 

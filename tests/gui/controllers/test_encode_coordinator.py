@@ -1116,13 +1116,16 @@ class EncodeCoordinatorTests(GuiTestCase):
         start.assert_not_called()
 
     def test_long_pause_event_writes_one_work_log_line_with_the_file_name(self) -> None:
-        """장시간 일시중지 이벤트는 작업 기록에 파일 이름과 10분 안내를 한 줄 남김"""
+        """장시간 일시중지 이벤트는 작업 기록에 파일 이름과 상수에서 조립한 기준 시간 안내를 한 줄 남김"""
         self._start_with_views()
         path = resolve_source_filepath(self.root, "a.mp4")
         with self.assertLogs(tracker_module.logger, level="INFO") as logs:
             self._events().event_received.emit(EncodeEvent(EVENT_LONG_PAUSE, 1, path))
         self.assertEqual(len(logs.output), 1)
-        self.assertIn("인코딩 장시간 일시중지: a.mp4, 10분을 넘게 멈춰 있습니다.", logs.output[0])
+        self.assertIn(
+            f"인코딩 장시간 일시중지: a.mp4, {tracker_module.LONG_PAUSE_MINUTES}분을 넘게 멈춰 있습니다.",
+            logs.output[0],
+        )
 
     def test_retry_without_a_batch_does_nothing_and_forfeit_needs_confirmation(self) -> None:
         """배치가 없으면 재시도와 포기 모두 아무 일도 하지 않고, 포기는 확인 창을 거쳐야 함"""

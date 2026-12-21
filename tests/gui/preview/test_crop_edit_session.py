@@ -265,6 +265,19 @@ class CropEditSessionTests(GuiTestCase):
         _press(self.video, QPoint(500, 300))
         self.assertFalse(self.session.is_dragging)
 
+    def test_disabling_during_a_drag_restores_the_start_frame_and_clears_dirty_state(self) -> None:
+        """끌기 도중 끄면 시작 값으로 되돌리고 변경 표시를 지워 저장되지 않은 사각형이 남지 않는지 검증"""
+        _press(self.video, QPoint(300, 300))
+        _move(self.video, QPoint(340, 320))
+        self.assertNotEqual(self.session.frame, ActiveFrame(400, 400, 100, 100))
+        self.session.set_enabled(False)
+        self.assertFalse(self.session.is_dragging)
+        self.assertEqual(self.session.frame, ActiveFrame(400, 400, 100, 100))
+        _release(self.video, QPoint(340, 320))
+        self.assertEqual(self.commits, [])
+        self.session.set_video("a.mp4", (_VIDEO_W, _VIDEO_H), ActiveFrame(600, 600, 200, 200))
+        self.assertEqual(self.session.frame, ActiveFrame(600, 600, 200, 200))
+
     def test_rects_are_none_without_a_video(self) -> None:
         session = CropEditSession(QWidget(), self.video)
         self.addCleanup(session.deleteLater)

@@ -563,6 +563,9 @@ class VideoPreviewWindow(QWidget, ThemeAwareMixin):
         if not path:
             return
         self._save_watched_position()
+        # - 다른 영상으로 넘어가면 여백 편집을 끄고 끌던 상태까지 지워 이전 영상의 편집이 새 영상에 남지 않게 함
+        if path != self._path:
+            self._crop.reset()
         self._path = path
         self._error_label.hide()
         # - 재생기 원시 출력(FFmpeg)은 시각 없이 출력되므로 소스 교체 직전에 시각 줄을 남겨 묶음의 시작을 표시

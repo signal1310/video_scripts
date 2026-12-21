@@ -1,6 +1,7 @@
 """미리 보기 창의 활성 화면 직접 편집 배선, 되돌리기 단축키, 되돌리기 버튼 검증"""
 
 import os
+import tempfile
 from collections.abc import Callable
 from unittest import mock
 
@@ -182,7 +183,109 @@ class CropEditWindowTests(GuiTestCase):
         )
         QApplication.sendEvent(video, _mouse(QEvent.Type.MouseButtonRelease, center))
         self.assertEqual(self.manual, [])
+        self.assertEqual(self.window._crop.session.frame, _DEFAULT_FRAME)
         self.assertTrue(self.window.isVisible())
+
+    def test_disabling_with_b_key_during_a_drag_discards_the_dragged_rectangle(self) -> None:
+        """끌기 도중 B 키로 편집을 끄면 시작 값으로 되돌아가고 다시 켜도 저장되지 않은 사각형이 남지 않는지 검증"""
+        rects = self.window._crop.session.rects()
+        assert rects is not None
+        center = rects.kept.center()
+        video = self.window._video
+        QApplication.sendEvent(video, _mouse(QEvent.Type.MouseButtonPress, center))
+        QApplication.sendEvent(
+            video, _mouse(QEvent.Type.MouseMove, QPoint(center.x() + 30, center.y() + 20))
+        )
+        self.assertNotEqual(self.window._crop.session.frame, _DEFAULT_FRAME)
+        QApplication.sendEvent(
+            self.window,
+            QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_B, Qt.KeyboardModifier.NoModifier, ""),
+        )
+        _APP.processEvents()
+        self.assertFalse(self.window._controls.crop_button.isChecked())
+        self.assertFalse(self.window._crop.session.is_dragging)
+        self.assertEqual(self.window._crop.session.frame, _DEFAULT_FRAME)
+        QApplication.sendEvent(video, _mouse(QEvent.Type.MouseButtonRelease, center))
+        _APP.processEvents()
+        self.assertEqual(self.manual, [])
+        QApplication.sendEvent(
+            self.window,
+            QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_B, Qt.KeyboardModifier.NoModifier, ""),
+        )
+        _APP.processEvents()
+        self.assertTrue(self.window._controls.crop_button.isChecked())
+        self.assertEqual(self.window._crop.session.frame, _DEFAULT_FRAME)
+
+    def test_disabling_with_the_button_during_a_drag_discards_the_dragged_rectangle(self) -> None:
+        """끌기 도중 여백 버튼으로 편집을 끄면 시작 값으로 되돌아가고 다시 켜도 저장되지 않은 사각형이 남지 않는지 검증"""
+        rects = self.window._crop.session.rects()
+        assert rects is not None
+        center = rects.kept.center()
+        video = self.window._video
+        QApplication.sendEvent(video, _mouse(QEvent.Type.MouseButtonPress, center))
+        QApplication.sendEvent(
+            video, _mouse(QEvent.Type.MouseMove, QPoint(center.x() + 30, center.y() + 20))
+        )
+        self.assertNotEqual(self.window._crop.session.frame, _DEFAULT_FRAME)
+        self.window._controls.crop_button.setChecked(False)
+        _APP.processEvents()
+        self.assertFalse(self.window._crop.session.is_dragging)
+        self.assertEqual(self.window._crop.session.frame, _DEFAULT_FRAME)
+        QApplication.sendEvent(video, _mouse(QEvent.Type.MouseButtonRelease, center))
+        _APP.processEvents()
+        self.assertEqual(self.manual, [])
+        self.window._controls.crop_button.setChecked(True)
+        _APP.processEvents()
+        self.assertFalse(self.window._crop.session.is_dragging)
+        self.assertEqual(self.window._crop.session.frame, _DEFAULT_FRAME)
+
+    def test_loading_another_video_turns_crop_editing_off(self) -> None:
+        """편집 중 다른 영상 경로를 열면 편집과 끌기 상태가 풀리고 새 영상 정보가 와도 다시 켜지지 않는지 검증"""
+        with tempfile.TemporaryDirectory() as root:
+            first = os.path.join(root, "first.mp4")
+            second = os.path.join(root, "second.mp4")
+            for path in (first, second):
+                with open(path, "wb") as handle:
+                    handle.write(b"not a real video")
+            window = _window(self.manual, self.exclusion)
+            self.addCleanup(window.close)
+            self.addCleanup(release_media_sources, window)
+            window.load_path(first)
+            window.set_video_info(_info())
+            window.show()
+            _APP.processEvents()
+            window._controls.crop_button.setChecked(True)
+            _APP.processEvents()
+            rects = window._crop.session.rects()
+            assert rects is not None
+            center = rects.kept.center()
+            video = window._video
+            QApplication.sendEvent(video, _mouse(QEvent.Type.MouseButtonPress, center))
+            QApplication.sendEvent(
+                video, _mouse(QEvent.Type.MouseMove, QPoint(center.x() + 30, center.y() + 20))
+            )
+            self.assertTrue(window._crop.editing)
+            self.assertTrue(window._crop.session.is_dragging)
+            window.load_path(second)
+            QApplication.sendEvent(video, _mouse(QEvent.Type.MouseButtonRelease, center))
+            _APP.processEvents()
+            self.assertFalse(window._crop.editing)
+            self.assertFalse(window._controls.crop_button.isChecked())
+            self.assertFalse(window._crop.overlay.isVisible())
+            self.assertFalse(window._crop.hud.isVisible())
+            self.assertFalse(window._crop.session.is_dragging)
+            self.assertEqual(self.manual, [])
+            window.set_video_info(_info(active_frame=ActiveFrame(1920, 1080, 0, 0)))
+            _APP.processEvents()
+            self.assertFalse(window._crop.editing)
+            self.assertFalse(window._controls.crop_button.isChecked())
+            self.assertFalse(window._crop.overlay.isVisible())
+            window.load_path(first)
+            window.set_video_info(_info())
+            _APP.processEvents()
+            self.assertFalse(window._crop.editing)
+            self.assertFalse(window._controls.crop_button.isChecked())
+            self.assertFalse(window._crop.overlay.isVisible())
 
     def test_ctrl_z_undoes_the_last_change(self) -> None:
         rects = self.window._crop.session.rects()

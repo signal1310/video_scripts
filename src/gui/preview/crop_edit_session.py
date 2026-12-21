@@ -76,12 +76,20 @@ class CropEditSession(QObject):
         return self._history.can_undo()
 
     def set_enabled(self, enabled: bool) -> None:
-        """여백 미리 보기 표시 동안만 마우스 편집을 받음"""
+        """여백 미리 보기 표시 동안만 마우스 편집을 받음
+
+        - 끌기 도중 끄면 시작 값으로 되돌리고 변경 표시를 지워 저장되지 않은 사각형이 남지 않게 함
+        """
         self._enabled = enabled
         self._video.setMouseTracking(enabled)
         if not enabled:
+            if self._dragging:
+                if self._start_frame is not None:
+                    self._frame = self._start_frame
+                self._dirty = False
             self._dragging = False
             self._handle = None
+            self._start_frame = None
             self._video.unsetCursor()
 
     def set_video(

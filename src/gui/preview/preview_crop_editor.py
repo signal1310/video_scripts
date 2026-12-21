@@ -157,10 +157,10 @@ class PreviewCropEditor(QObject):
         self.hud.raise_()
 
     def reset(self) -> None:
-        """여백 미리 보기를 끄고 버튼 체크도 풀어 새로 연 창이 꺼진 상태에서 시작하게 함"""
+        """여백 미리 보기를 끄고 버튼 체크와 끌기 상태도 풀어 새로 연 창이나 다른 영상이 꺼진 상태에서 시작하게 함"""
         self._enabled = False
         self._controls.crop_button.setChecked(False)
-        self.hide_views()
+        self._set_editing(False)
 
     def hide_views(self) -> None:
         """영상 위에 띄운 겹침과 편집 도구 모음을 내림(편집 상태와 버튼 체크는 그대로)"""

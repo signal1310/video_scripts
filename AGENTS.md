@@ -80,7 +80,7 @@
 
 ## 6. 저장소 위생
 - 커밋 금지: `data/`, `.env`, `.env.*`, `.rootdir`, `.rootdir.*`, `.venv/`, `.ruff_cache/`, `.ipynb_checkpoints/`, `classify.ipynb`, `*.sqlite3*`, `.video_cache*`, `*.csv`, 임시 산출물
-- 로컬 정보 유출 금지: 코드, 설정, 노트북, 프리셋, 문서에 홈 절대 경로(`Users`/`home`), 임의 드라이브, UNC 경로, 사설 IP, 로컬 호스트명, PC 사양 유추값, `max_workers` 정수 하드코딩 금지
+- 로컬 정보 유출 금지: 코드, 설정, 노트북, 프리셋, 문서에 홈 절대 경로(`Users`/`home`), 임의 드라이브(테스트에서 디스크에 닿지 않는 가짜 경로는 `tests` 폴더의 `_fake_paths` 모듈에서만 정의하고 다른 테스트는 거기서 가져오며, 위생 검사가 파일별 기준선으로 확인), UNC 경로, 사설 IP, 로컬 호스트명, PC 사양 유추값, `max_workers` 정수 하드코딩 금지
 - 포터블 설정: `.vscode/settings.json`, `scripts/`는 `${workspaceFolder}` 또는 스크립트 기준 상대 경로만 사용
 
 ## 7. 작업 원칙, 검증

@@ -154,7 +154,7 @@ class TestGuiTasksAndSessionIntegration(GuiTestCase):
                 updated_cfg = ClassifierConfig(
                     bitrate_model=BitrateModelConfig(base_target_kbps=1600)
                 )
-                win.apply_settings(updated_cfg, dir1)
+                win.settings_change.apply_settings(updated_cfg, dir1)
                 self.assertIsNotNone(win.current_report)
                 self.assertEqual(win.table_model.rowCount(), 1)
                 self.assertIsNotNone(win.classifier)
@@ -164,7 +164,7 @@ class TestGuiTasksAndSessionIntegration(GuiTestCase):
                 )
 
                 # 다른 유효 경로로 변경 -> path_edit 동기화 및 분석 뷰 초기화
-                win.apply_settings(updated_cfg, dir2)
+                win.settings_change.apply_settings(updated_cfg, dir2)
                 self.assertEqual(
                     os.path.normpath(win.header_bar.path_edit.text()),
                     os.path.normpath(dir2),
@@ -193,7 +193,7 @@ class TestGuiTasksAndSessionIntegration(GuiTestCase):
                 bitrate_model=BitrateModelConfig(base_target_kbps=base_kbps + 100)
             )
             with patch.object(win.task_runner, "is_running", return_value=True):
-                win.apply_settings(changed_cfg, tmpdir)
+                win.settings_change.apply_settings(changed_cfg, tmpdir)
             self.assertEqual(
                 win.classifier.config.bitrate_model.base_target_kbps, base_kbps
             )

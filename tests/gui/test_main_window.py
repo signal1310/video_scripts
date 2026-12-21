@@ -210,19 +210,19 @@ class MainWindowActionTests(GuiTestCase):
 
     def test_preview_audio_change_is_saved_in_the_session_state(self) -> None:
         """미리 보기 창의 음량과 음소거 변경이 세션 상태에 저장되는지 검증"""
-        self.window._on_preview_audio_changed(40, True)
+        self.window.settings_change.on_preview_audio_changed(40, True)
         ui = self.window._session.state.ui
         self.assertEqual((ui.preview_volume, ui.preview_muted), (40, True))
 
     def test_preview_rate_change_is_saved_in_the_session_state(self) -> None:
         """미리 보기 창의 배속 변경이 세션 상태에 저장되는지 검증"""
-        self.window._on_preview_rate_changed(1.5)
+        self.window.settings_change.on_preview_rate_changed(1.5)
         self.assertEqual(self.window._session.state.ui.preview_playback_rate, 1.5)
 
     def test_preview_settings_change_schedules_a_delayed_save(self) -> None:
         """미리 보기 설정 변경이 지연 저장으로 예약되는지 검증"""
         with mock.patch.object(self.window._session.persistence, "schedule_preview_persist") as schedule:
-            self.window._on_preview_settings_changed()
+            self.window.settings_change.on_preview_settings_changed()
         schedule.assert_called_once()
 
     def test_scale_algorithm_change_reloads_the_frame_analysis_cache(self) -> None:

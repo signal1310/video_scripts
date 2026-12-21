@@ -149,7 +149,7 @@ class TestResolutionShortcutsAndHistory(GuiTestCase):
 
         mw.table_view.set_manual_target_for(None, "720p")
         update_filter_exceptions(mw.filter_bar, ["keyword"], add=True)
-        mw._on_criteria_changed(ThresholdsConfig(over_bitrate_ratio=1.9), SavingsConfig())
+        mw.settings_change.on_criteria_changed(ThresholdsConfig(over_bitrate_ratio=1.9), SavingsConfig())
         final = mw.shortcuts.capture()
         self.assertFalse(final.same_state(initial))
         self.assertEqual(mw.menu.act_undo.text(), "되돌리기 (판별 기준 조정)")

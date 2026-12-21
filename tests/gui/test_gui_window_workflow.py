@@ -66,7 +66,7 @@ def _apply_cached_reevaluation(mw: MainWindow) -> None:
 def _apply_settings_now(mw: MainWindow, cfg: ClassifierConfig, root: str) -> None:
     """설정을 적용하고 그 자리에서 재평가 보고서까지 반영"""
     with patch.object(mw, "_re_evaluate_async", new=lambda: _apply_cached_reevaluation(mw)):
-        mw.apply_settings(cfg, root)
+        mw.settings_change.apply_settings(cfg, root)
 
 
 class TestGUIWindowWorkflow(GuiWindowTestCase):
@@ -232,7 +232,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
             self.addCleanup(mw.close)
 
             with patch.object(mw, "apply_report") as apply_report:
-                mw._on_criteria_changed(
+                mw.settings_change.on_criteria_changed(
                     mw._app_state.analysis.thresholds,
                     mw._app_state.analysis.savings,
                 )
@@ -994,7 +994,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         mw = MainWindow(classifier=clf)
         self.addCleanup(mw.close)
         mw.filter_bar.set_exception_tokens(["v.codec == 'hevc'"])
-        mw._on_exceptions_changed()
+        mw.settings_change.on_exceptions_changed()
         settle_reevaluation(mw)
         report = mw.current_report
         assert report is not None
@@ -1005,7 +1005,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
         self.assertEqual(load_manual_target_store({}), {key: {"big.mp4": "720p"}})
 
         mw.filter_bar.set_exception_tokens([])
-        mw._on_exceptions_changed()
+        mw.settings_change.on_exceptions_changed()
         settle_reevaluation(mw)
         report = mw.current_report
         assert report is not None
@@ -1015,7 +1015,7 @@ class TestGUIWindowWorkflow(GuiWindowTestCase):
 
         # - 옛 저장 값이 예외 행에 남아 있는 상황을 만든 뒤 자동 선택으로 풀리는지 확인
         mw.filter_bar.set_exception_tokens(["v.codec == 'hevc'"])
-        mw._on_exceptions_changed()
+        mw.settings_change.on_exceptions_changed()
         settle_reevaluation(mw)
         stale_classifier = mw.classifier
         assert stale_classifier is not None

@@ -255,7 +255,7 @@ class ManualTargetLockWiringTests(GuiWindowTestCase):
                     self.assertFalse(dlg.criteria_panel.spin_over_ratio.isEnabled())
                     mw.set_busy_state(False)
                     self.assertFalse(dlg.btn_reset_defaults.isEnabled())
-                    mw._on_settings_reset(AppState())
+                    mw.settings_change.on_settings_reset(AppState())
                     self.assertEqual(dict(classifier.manual_target_tiers), tiers)
                     self.assertEqual(
                         {

@@ -240,7 +240,7 @@ class TestSettingsShortcutTabIntegration(GuiTestCase):
         default_ratio = dlg.criteria_panel.current_thresholds().over_bitrate_ratio
         mw.table_view.setFocus()
 
-        mw._on_criteria_changed(ThresholdsConfig(over_bitrate_ratio=1.95), SavingsConfig())
+        mw.settings_change.on_criteria_changed(ThresholdsConfig(over_bitrate_ratio=1.95), SavingsConfig())
         mw.shortcuts.trigger_undo()
         self.assertAlmostEqual(dlg.criteria_panel.current_thresholds().over_bitrate_ratio, default_ratio, places=2)
 

@@ -569,7 +569,7 @@ class FolderViewStateFilterTests(GuiWindowTestCase):
             filter_state_from_dict(saved[VIEW_STATE_VIEW_FILTERS_KEY]), UiFilterState()
         )
 
-        mw._on_settings_reset(AppState())
+        mw.settings_change.on_settings_reset(AppState())
         _APP.processEvents()
 
         record = load_table_view_state(key_a)
@@ -715,7 +715,7 @@ class FolderViewStateFilterTests(GuiWindowTestCase):
         mw = MainWindow()
         self.addCleanup(mw.close)
 
-        mw._on_settings_reset(AppState())
+        mw.settings_change.on_settings_reset(AppState())
         _APP.processEvents()
         mw.set_working_directory(self.dir_a)
         self._load(mw, self.report_a)
@@ -834,7 +834,7 @@ class FolderViewStateFilterTests(GuiWindowTestCase):
         mw = self._open_window(self.dir_a)
         self._load(mw, self.report_a)
 
-        mw.apply_settings(ClassifierConfig(), self.dir_b)
+        mw.settings_change.apply_settings(ClassifierConfig(), self.dir_b)
         _APP.processEvents()
 
         self.assertEqual(os.path.normcase(mw._current_root_dir()), os.path.normcase(self.dir_b))

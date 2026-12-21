@@ -62,7 +62,7 @@ class TestGUIWindowLayout(GuiWindowTestCase):
                 mw.set_working_directory(another_dir)
                 self.assertEqual(mw.footer_bar.lbl_status.text(), "")
 
-                mw._on_criteria_changed(
+                mw.settings_change.on_criteria_changed(
                     mw._app_state.analysis.thresholds,
                     mw._app_state.analysis.savings,
                 )

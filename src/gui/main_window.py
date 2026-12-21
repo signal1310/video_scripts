@@ -19,12 +19,11 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from src.core.config import ClassifierConfig, SavingsConfig, ThresholdsConfig
+from src.core.config import ClassifierConfig
 from src.core.diagnostics.events import CATEGORY_FOLDER, describe_folder_change
 from src.core.models import SummaryReport
 from src.core.settings.app_state import AppState
 from src.core.settings.shortcuts import resolve_shortcuts
-from src.core.settings.undo_history import UndoableSnapshot
 from src.core.workspace_paths import format_root_dirs, parse_root_dirs, primary_root_dir
 from src.gui.constants import WINDOW_DEFAULT_HEIGHT, WINDOW_DEFAULT_WIDTH, browse_directory
 from src.gui.controllers.data_cleanup_controller import DataCleanupController
@@ -42,7 +41,10 @@ from src.gui.controllers.session_controller import (
     order_report_evaluations,
 )
 from src.gui.controllers.session_reevaluation import CachedReevaluation
-from src.gui.controllers.shortcuts_controller import shortcuts_history_label
+from src.gui.controllers.settings_change_controller import (
+    SettingsChangeController,
+    SettingsChangeDeps,
+)
 from src.gui.controllers.task_runner import TaskRunner
 from src.gui.controllers.worker import ClassifierWorker
 from src.gui.diagnostics_qt import note_event
@@ -108,7 +110,6 @@ class MainWindow(QMainWindow):
 
         self._theme_mgr = ThemeManager()
         self._current_report: SummaryReport | None = None
-        self._pre_reset_state: UndoableSnapshot | None = None
         self._worker: ClassifierWorker | None = None
         self._session = SessionCoordinator(classifier, initial_dir)
         self._persistence = self._session.persistence
@@ -117,18 +118,36 @@ class MainWindow(QMainWindow):
         self._bindings = WindowBindings(self, self._theme_mgr, self._on_theme_changed)
         self.setStyleSheet(build_stylesheet(self._theme_mgr.current_palette))
         self._bindings.subscribe_theme()
+        self.settings_change = SettingsChangeController(
+            SettingsChangeDeps(
+                session=self._session,
+                dialogs=lambda: self.dialogs,
+                header_bar=lambda: self.header_bar,
+                filter_bar=lambda: self.filter_bar,
+                table_model=lambda: self.table_model,
+                theme_mode=lambda: self._theme_mgr.mode,
+                menu=lambda: self.menu,
+                shortcuts=lambda: self.shortcuts,
+                is_tasks_running=lambda: self._tasks.is_running(),
+                is_work_busy=lambda: self._is_work_busy(),
+                clear_analysis_view=lambda: self._clear_analysis_view(),
+                start_restore=lambda: self._restore_flow.start(),
+                sync_widgets=lambda: self._sync_widgets_from_session(),
+                re_evaluate=lambda: self._re_evaluate_async(),
+            )
+        )
 
         self.dialogs = DialogCoordinator(
             parent=self,
             on_status=self.set_status_text,
-            on_settings_applied=self.apply_settings,
-            on_settings_reset=self._on_settings_reset,
-            on_criteria_changed=self._on_criteria_changed,
-            on_settings_tab_changed=self._on_settings_tab_changed,
+            on_settings_applied=self.settings_change.apply_settings,
+            on_settings_reset=self.settings_change.on_settings_reset,
+            on_criteria_changed=self.settings_change.on_criteria_changed,
+            on_settings_tab_changed=self.settings_change.on_settings_tab_changed,
             on_help_tab_changed=self._on_help_tab_changed,
-            on_setting_hints_changed=self._on_setting_hints_changed,
-            on_shortcuts_changed=self._on_shortcuts_changed,
-            on_settings_reset_confirmed=self._on_settings_reset_confirmed,
+            on_setting_hints_changed=self.settings_change.on_setting_hints_changed,
+            on_shortcuts_changed=self.settings_change.on_shortcuts_changed,
+            on_settings_reset_confirmed=self.settings_change.on_settings_reset_confirmed,
             on_undo=lambda: self.shortcuts.trigger_undo(),
             on_redo=lambda: self.shortcuts.trigger_redo(),
         )
@@ -149,7 +168,7 @@ class MainWindow(QMainWindow):
                 on_cancel=self.cancel_active_task,
                 on_open_settings=self.open_settings,
                 on_filter_changed=self._on_filter_changed,
-                on_exceptions_changed=self._on_exceptions_changed,
+                on_exceptions_changed=self.settings_change.on_exceptions_changed,
                 on_selection_changed=self._on_selection_changed,
                 on_shortcut_analyze=self._run_mode_analyze,
                 on_reset_filters=self._on_reset_filters,
@@ -157,7 +176,7 @@ class MainWindow(QMainWindow):
                 on_export_csv=self.export_csv,
                 on_focus_search=self._focus_search,
                 on_analyze_mode_changed=self._on_analyze_mode_changed,
-                on_open_exception_editor=self._on_open_exception_editor,
+                on_open_exception_editor=self.settings_change.on_open_exception_editor,
                 on_manual_targets_requested=lambda evals, value: self.manual_targets.request(
                     evals, value
                 ),
@@ -228,9 +247,9 @@ class MainWindow(QMainWindow):
             self.table_view,
             lambda: self._session.state.ui,
             lambda: self._session.state.to_classifier_config(),
-            self._on_preview_settings_changed,
-            self._on_preview_audio_changed,
-            self._on_preview_rate_changed,
+            self.settings_change.on_preview_settings_changed,
+            self.settings_change.on_preview_audio_changed,
+            self.settings_change.on_preview_rate_changed,
             lambda: resolve_shortcuts(self._session.state.ui.shortcuts),
             lambda key_text: self.shortcuts.trigger_command_for_key(key_text),
             self.set_status_text,
@@ -467,21 +486,6 @@ class MainWindow(QMainWindow):
         if not self._tasks.is_running():
             self.frame_analysis.run_mode(self.header_bar.current_analyze_mode)
 
-    def _on_preview_audio_changed(self, volume_percent: int, muted: bool) -> None:
-        """미리 보기 창의 음량과 음소거 변경을 세션 저장값과 열린 설정 대화상자 사본에 함께 반영"""
-        self._persistence.set_preview_audio(volume_percent, muted)
-        self.dialogs.sync_preview_settings(self._session.state.ui)
-
-    def _on_preview_rate_changed(self, rate: float) -> None:
-        """미리 보기 창의 배속 변경을 세션 저장값과 열린 설정 대화상자 사본에 함께 반영"""
-        self._persistence.set_preview_playback_rate(rate)
-        self.dialogs.sync_preview_settings(self._session.state.ui)
-
-    def _on_preview_settings_changed(self) -> None:
-        """미리 보기 설정 변경을 지연 저장으로 예약하고 열린 설정 대화상자 사본에 반영"""
-        self._persistence.schedule_preview_persist()
-        self.dialogs.sync_preview_settings(self._session.state.ui)
-
     def _on_select_recent_dir(self, path: str) -> None:
         if self._tasks.is_running():
             return
@@ -496,29 +500,6 @@ class MainWindow(QMainWindow):
     def _on_clear_recent_dirs(self) -> None:
         self._session.clear_recent_dirs(self.menu, self.header_bar.path_edit.text())
         self.set_status_text("최근 작업 폴더 목록을 비웠습니다.")
-
-    def _on_open_exception_editor(self) -> None:
-        if self._tasks.is_running():
-            return
-        self.dialogs.open_exception_editor(
-            self.filter_bar.get_exception_tokens(),
-            self._app_state.ui.disabled_exception_tokens,
-            on_applied=self._on_exception_rules_applied,
-            busy=self._tasks.is_running(),
-        )
-
-    def _on_exception_rules_applied(
-        self, active_tokens: list[str], disabled_tokens: list[str]
-    ) -> None:
-        if self._tasks.is_running():
-            return
-        before = self.shortcuts.capture()
-        self._session.apply_exception_editor_result(
-            self.filter_bar.get_exception_tokens(),
-            (active_tokens, disabled_tokens),
-            self.filter_bar,
-        )
-        self.shortcuts.record_change("예외 규칙 편집", before)
 
     def ensure_classifier(self) -> ClassifierSession | None:
         """현재 경로 기준으로 분류 세션 인스턴스를 준비하고 반환"""
@@ -579,28 +560,6 @@ class MainWindow(QMainWindow):
             active_tab=self._app_state.ui.layout.help_tab,
             shortcuts=self.shortcuts.effective_shortcuts,
         )
-
-    def _on_exceptions_changed(self) -> None:
-        if not self._tasks.is_running():
-            before = self.shortcuts.capture()
-            self._session.apply_exceptions(self.filter_bar, self.table_model)
-            self._re_evaluate_async()
-            self.shortcuts.record_change("예외 규칙 변경", before)
-
-    def _on_criteria_changed(
-        self, thresholds: ThresholdsConfig, savings: SavingsConfig
-    ) -> None:
-        if not self._tasks.is_running():
-            before = self.shortcuts.capture()
-            self._session.apply_criteria(
-                thresholds,
-                savings,
-                self.filter_bar,
-                self.table_model,
-                self.dialogs,
-            )
-            self._re_evaluate_async()
-            self.shortcuts.record_change("판별 기준 조정", before, coalesce_key="criteria")
 
     def _on_theme_changed(self, palette: ThemePalette) -> None:
         self.setStyleSheet(build_stylesheet(palette))
@@ -744,27 +703,9 @@ class MainWindow(QMainWindow):
             return
         self._external_resync.request(immediate=True)
 
-    def _on_settings_tab_changed(self, tab_index: int) -> None:
-        normalized = SettingsDialog.normalize_tab_index(tab_index)
-        if self._app_state.ui.layout.settings_tab == normalized:
-            return
-        self._app_state.ui.layout.settings_tab = normalized
-        self._session.persist()
-
-    def _on_shortcuts_changed(self, overrides: dict[str, str]) -> None:
-        """설정 대화상자 단축키 탭의 변경을 세션 상태에 저장하고 모든 명령에 즉시 반영"""
-        before = self.shortcuts.capture()
-        self._app_state.ui.shortcuts = dict(overrides)
-        self.shortcuts.apply_shortcuts(overrides)
-        self._session.persist()
-        self.shortcuts.record_change(shortcuts_history_label(overrides), before)
-
-    def _on_setting_hints_changed(self, visible: bool) -> None:
-        self._app_state.ui.show_setting_hints = bool(visible)
-
     def open_tuner(self) -> None:
         """통합 설정 대화상자를 판별 기준 탭으로 열거나 전환"""
-        self._on_settings_tab_changed(SettingsDialog.TAB_CRITERIA)
+        self.settings_change.on_settings_tab_changed(SettingsDialog.TAB_CRITERIA)
         self.dialogs.open_tuner(
             self._effective_config(),
             self._current_root_dir(),
@@ -775,7 +716,7 @@ class MainWindow(QMainWindow):
     def open_settings(self, *, active_tab: int | None = None) -> None:
         """통합 설정 대화상자를 지정 탭(미지정 시 마지막으로 연 탭)으로 열거나 전환"""
         if active_tab is not None:
-            self._on_settings_tab_changed(active_tab)
+            self.settings_change.on_settings_tab_changed(active_tab)
         self.dialogs.open_settings(
             self._effective_config(),
             self._current_root_dir(),
@@ -783,54 +724,6 @@ class MainWindow(QMainWindow):
             active_tab=active_tab,
             busy=self._is_work_busy(),
         )
-
-    def apply_settings(self, new_cfg: ClassifierConfig, new_root: str) -> None:
-        """변경된 설정과 작업 폴더 경로를 세션, 분류기, 화면 상태에 반영"""
-        if self._tasks.is_running():
-            return
-        before = self.shortcuts.capture()
-        root_changed = self._session.apply_settings(
-            new_cfg,
-            new_root,
-            self.header_bar,
-            self.filter_bar,
-            self.table_model,
-            self.menu,
-            self._theme_mgr.mode,
-        )
-        if root_changed:
-            self._clear_analysis_view()
-            self._restore_flow.start()
-        elif self._session.classifier is not None and self._session.classifier.has_cache:
-            self._re_evaluate_async()
-        self.dialogs.sync_criteria(new_cfg)
-        if not root_changed:
-            self.shortcuts.record_change("환경 설정 변경", before, coalesce_key="settings")
-
-    def _on_settings_reset_confirmed(self) -> None:
-        # - 설정 창이 테마를 먼저 바꾸므로 초기화 전 상태는 확인 직후에 보관
-        self._pre_reset_state = self.shortcuts.capture()
-
-    def _on_settings_reset(self, fresh_state: AppState) -> None:
-        before, self._pre_reset_state = self._pre_reset_state, None
-        if self._is_work_busy():
-            return
-        if before is None:
-            before = self.shortcuts.capture()
-        self._session.state = fresh_state.copy()
-        self._session.attach_manual_targets()
-        self._persistence.reset_current_folder_view_state()
-        # - 초기화된 직접 지정 맵을 전용 DB 테이블에도 반영
-        self._session.persist()
-        self._sync_widgets_from_session()
-        self.dialogs.sync_criteria(self._app_state.to_classifier_config())
-        if self._session.classifier is not None:
-            self._session.classifier.set_config(self._app_state.to_classifier_config())
-            self._session.classifier.set_recursive(self._app_state.ui.recursive_scan)
-            self._session.classifier.set_exception_tokens([])
-        self._re_evaluate_async()
-        self.shortcuts.apply_shortcuts(self._app_state.ui.shortcuts)
-        self.shortcuts.record_change("전체 초기화", before)
 
     def _refresh_dialogs_busy(self, busy: bool = False) -> None:
         """화질 분석과 인코딩 시작, 종료, 명시적 작업 상태에 맞춰 설정과 기록 창 잠금을 갱신"""

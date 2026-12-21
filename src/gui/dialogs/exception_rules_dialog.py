@@ -518,6 +518,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
             row.delete_requested.connect(self._on_row_delete)
             row.edit_committed.connect(self._on_row_edit_committed)
             row.edit_cancelled.connect(self._on_row_edit_cancelled)
+            row.set_busy(self._busy)
             self._rows_layout.insertWidget(self._rows_layout.count() - 1, row)
         # - 표시 중 새로 만든 줄은 스스로 숨은 상태라 목록 컨테이너 크기 힌트에 들어가지 않음
         #   (규칙을 더해도 목록 높이가 그대로라 팝오버가 한 줄 높이에 머묾)
@@ -565,8 +566,10 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
     def _run(self, result: RuleCommandResult) -> bool:
         """규칙 명령 결과에 따라 다시 그리기, 오류 안내, 적용 알림만 수행
 
-        - 동일 결과면 아무것도 하지 않고, 거절이면 오류 안내만 함
+        - 잠금 중에는 아무것도 반영하지 않고, 동일 결과면 아무것도 하지 않으며, 거절이면 오류 안내만 함
         """
+        if self._busy:
+            return False
         if result.status is RuleChange.REJECTED:
             self._show_error(result.error or "")
             return False
@@ -577,7 +580,12 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         return True
 
     def _emit_applied(self) -> None:
-        """켜진 규칙과 꺼진 규칙 목록을 지금 바로 알림"""
+        """켜진 규칙과 꺼진 규칙 목록을 지금 바로 알림
+
+        - 잠금 중에는 적용 알림을 내지 않음
+        """
+        if self._busy:
+            return
         active, disabled = self._state.tokens()
         self.rules_applied.emit(active, disabled)
 
@@ -600,13 +608,18 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         self._rebuild_in_batch()
 
     def set_busy(self, busy: bool) -> None:
-        """백그라운드 작업 중에는 입력과 규칙 변경을 잠금"""
+        """백그라운드 작업 중에는 입력, 규칙 변경, 줄 조작을 잠그고 풀면 현재 상태로 되돌림"""
         self._busy = busy
+        if busy:
+            self.cancel_inline_edit()
+            if self.completer.is_open:
+                self.completer.close()
+        for row in self.rule_rows():
+            row.set_busy(busy)
         self.input_rule.setEnabled(not busy)
         self.helper_strip.setEnabled(not busy)
         self._set_add_enabled(not busy and self._state.can_add(self.input_rule.text()))
         self._refresh_strip()
-
 
     # ----- 입력 영역 -----
     def _refresh_composer(self) -> None:
@@ -672,14 +685,20 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
 
     def add_rule(self, token: str, *, enabled: bool = True) -> bool:
         """새 규칙을 검증해 목록 끝에 추가하고 성공 여부를 반환"""
+        if self._busy:
+            return False
         return self._run(self._state.add(token, enabled=enabled))
 
     def remove_rule(self, index: int) -> bool:
         """지정 위치의 규칙을 삭제"""
+        if self._busy:
+            return False
         return self._run(self._state.remove(index))
 
     def set_all_enabled(self, enabled: bool) -> None:
         """모든 규칙의 켜짐 상태를 일괄 전환"""
+        if self._busy:
+            return
         self._run(self._state.set_all_enabled(enabled))
 
     def clear_all(self) -> bool:
@@ -729,9 +748,13 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
 
     # ----- 줄 조작 -----
     def _on_row_toggled(self, index: int, enabled: bool) -> None:
+        if self._busy:
+            return
         self._run(self._state.toggle(index, enabled))
 
     def _on_row_delete(self, index: int) -> None:
+        if self._busy:
+            return
         self.remove_rule(index)
 
     def _editing_row(self) -> RuleRow | None:
@@ -761,6 +784,8 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         - 다른 줄을 누르면 열린 편집을 확정해 반영한 뒤, 다시 그린 줄에서 새 편집을 엶
         - 확정이 목록을 다시 그리므로 새 줄은 확정 뒤에 다시 찾음
         """
+        if self._busy:
+            return
         editing = self._editing_row()
         if editing is not None:
             if self._editing_index == index:
@@ -783,6 +808,8 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
 
         - 다시 그리기와 오류 안내가 각각 경계를 요청해도 확정 한 번에 한 번만 다시 잡게 묶음
         """
+        if self._busy:
+            return
         self._editing_index = None
         self._begin_bounds_batch()
         try:
@@ -792,6 +819,8 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
 
     def _apply_row_edit(self, index: int, text: str) -> None:
         """확정한 문구를 검증해 반영하고, 반영하지 못하면 원래 문구로 다시 그림"""
+        if self._busy:
+            return
         result = self._state.commit_edit(index, text)
         self._rebuild_rows()
         if result.status is RuleChange.REJECTED:

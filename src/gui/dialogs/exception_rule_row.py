@@ -177,7 +177,8 @@ class ClickableLabel(QLabel):
         """왼쪽 클릭을 편집 요청으로 보내고 나머지는 기본 처리"""
         if a0 is not None and a0.button() == Qt.MouseButton.LeftButton:
             a0.accept()
-            self.clicked.emit()
+            if self.isEnabled():
+                self.clicked.emit()
             return
         super().mousePressEvent(a0)
 
@@ -205,6 +206,7 @@ class RuleRow(QFrame):
         self._index = index
         self._entry = entry
         self._edit: QLineEdit | None = None
+        self._busy: bool = False
         self._palette = palette
 
         layout = QHBoxLayout(self)
@@ -225,7 +227,7 @@ class RuleRow(QFrame):
         self.text.setToolTip("한 번 클릭하면 규칙을 바로 고칠 수 있습니다.")
         self.text.setCursor(Qt.CursorShape.IBeamCursor)
         set_state_value(self.text, "mode", entry.mode)
-        self.text.clicked.connect(lambda: self.edit_requested.emit(self._index))
+        self.text.clicked.connect(self._request_edit)
 
         self.badge = QLabel(ROW_BADGE_TEMPLATE.format(n=matches), self)
         self.badge.setObjectName("ExceptionMatchBadge")
@@ -238,7 +240,7 @@ class RuleRow(QFrame):
         self.btn_delete.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_delete.setToolTip(DELETE_TOOLTIP)
         self.btn_delete.setAccessibleName(DELETE_ACCESSIBLE_NAME)
-        self.btn_delete.clicked.connect(lambda: self.delete_requested.emit(self._index))
+        self.btn_delete.clicked.connect(self._request_delete)
         self.btn_delete.installEventFilter(self)
 
         layout.addWidget(self.switch)
@@ -265,9 +267,26 @@ class RuleRow(QFrame):
         """지금 열린 인라인 입력 칸. 편집 중이 아니면 None"""
         return self._edit
 
+    def set_busy(self, busy: bool) -> None:
+        """백그라운드 작업 중에는 줄 조작부를 잠그고, 풀 때 현재 규칙 상태로 되돌림
+
+        - 잠그는 순간 열린 인라인 편집은 신호 없이 닫아 늦은 확정이 적용되지 않게 함
+        """
+        self._busy = busy
+        if busy and self._edit is not None:
+            self._remove_edit()
+        self.switch.setEnabled(not busy)
+        self.text.setEnabled(not busy)
+        self.btn_delete.setEnabled(not busy)
+        if not busy:
+            self.switch.blockSignals(True)
+            self.switch.setChecked(self._entry.enabled)
+            self.switch.blockSignals(False)
+        self._sync_disabled_look()
+
     def begin_edit(self) -> None:
         """문구 자리에 인라인 입력 칸을 열고 전체 선택해 바로 고치게 함"""
-        if self._edit is not None:
+        if self._edit is not None or self._busy:
             return
         edit = QLineEdit(self._entry.token, self)
         edit.setObjectName("ExceptionInlineEdit")
@@ -310,7 +329,7 @@ class RuleRow(QFrame):
         - 목록을 다시 그려 입력 칸이 지워진 뒤 예약된 호출이 와도 안전하게 넘김
         """
         edit = self._edit
-        if edit is None or not is_widget_alive(edit):
+        if edit is None or self._busy or not is_widget_alive(edit):
             return
         edit.setFocus()
         edit.selectAll()
@@ -320,7 +339,8 @@ class RuleRow(QFrame):
         if self._edit is None:
             return
         self._remove_edit()
-        self.edit_cancelled.emit(self._index)
+        if not self._busy:
+            self.edit_cancelled.emit(self._index)
 
     def _remove_edit(self) -> None:
         edit = self._edit
@@ -338,11 +358,27 @@ class RuleRow(QFrame):
         edit = self._edit
         if edit is None:
             return
+        if self._busy:
+            self._remove_edit()
+            return
         text = edit.text()
         self._remove_edit()
         self.edit_committed.emit(self._index, text)
 
+    def _request_edit(self) -> None:
+        if not self._busy:
+            self.edit_requested.emit(self._index)
+
+    def _request_delete(self) -> None:
+        if not self._busy:
+            self.delete_requested.emit(self._index)
+
     def _on_toggled(self, checked: bool) -> None:
+        if self._busy:
+            self.switch.blockSignals(True)
+            self.switch.setChecked(self._entry.enabled)
+            self.switch.blockSignals(False)
+            return
         self._entry = with_enabled(self._entry, checked)
         self._sync_disabled_look()
         self.toggled.emit(self._index, checked)

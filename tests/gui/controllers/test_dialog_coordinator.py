@@ -143,6 +143,28 @@ class DialogCoordinatorExceptionPopoverTests(GuiTestCase):
             dialog.mapToGlobal(QPoint(0, 0)).x(), self._expected_center_x(dialog)
         )
 
+    def test_set_tuner_busy_locks_open_exception_editor(self) -> None:
+        """작업 중 잠금 상태가 열린 예외 규칙 편집기와 줄 조작부에 전달되는지 검증"""
+        dialog = self._open()
+        applied: list[tuple[list[str], list[str]]] = []
+        dialog.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        self.coordinator.set_tuner_busy(True)
+        self.assertFalse(dialog.input_rule.isEnabled())
+        for row in dialog.rule_rows():
+            self.assertFalse(row.switch.isEnabled())
+            self.assertFalse(row.text.isEnabled())
+            self.assertFalse(row.btn_delete.isEnabled())
+        self.assertFalse(dialog.add_rule("other"))
+        self.assertEqual(applied, [])
+        self.coordinator.set_tuner_busy(False)
+        self.assertTrue(dialog.input_rule.isEnabled())
+        for row in dialog.rule_rows():
+            self.assertTrue(row.switch.isEnabled())
+            self.assertTrue(row.text.isEnabled())
+            self.assertTrue(row.btn_delete.isEnabled())
+        self.assertTrue(dialog.add_rule("other"))
+        self.assertEqual(applied[-1], (["sample", "other"], []))
+
     def test_window_center_popover_follows_the_parent_window(self) -> None:
         """헤더 바 없이 연 팝오버가 부모 창을 옮기면 새 창 가운데를 기준으로 다시 놓이는지 검증
 

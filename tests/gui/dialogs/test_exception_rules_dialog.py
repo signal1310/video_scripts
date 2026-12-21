@@ -472,6 +472,99 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         dlg.set_busy(False)
         self.assertTrue(dlg.input_rule.isEnabled())
 
+    def test_busy_locks_rows_and_restores_current_state_on_unbusy(self) -> None:
+        dlg = self.make_popover(active=("sample", "other"), disabled=("off",))
+        dlg.input_rule.setText("v.duration < 10")
+        dlg.set_busy(True)
+        rows = dlg.rule_rows()
+        self.assertEqual(len(rows), 3)
+        for row in rows:
+            self.assertFalse(row.switch.isEnabled())
+            self.assertFalse(row.text.isEnabled())
+            self.assertFalse(row.btn_delete.isEnabled())
+        self.assertFalse(dlg.input_rule.isEnabled())
+        self.assertFalse(dlg.btn_add.isEnabled())
+        self.assertFalse(dlg.btn_clear.isEnabled())
+        self.assertFalse(dlg.master_chip.isEnabled())
+        dlg.set_busy(False)
+        for row in rows:
+            self.assertTrue(row.switch.isEnabled())
+            self.assertTrue(row.text.isEnabled())
+            self.assertTrue(row.btn_delete.isEnabled())
+        self.assertEqual([row.switch.isChecked() for row in rows], [True, True, False])
+        self.assertEqual(
+            [row.property("rowDisabled") for row in rows], ["false", "false", "true"]
+        )
+        self.assertTrue(dlg.input_rule.isEnabled())
+        self.assertTrue(dlg.btn_add.isEnabled())
+        self.assertTrue(dlg.btn_clear.isEnabled())
+        self.assertTrue(dlg.master_chip.isEnabled())
+
+    def test_busy_blocks_direct_row_signals_and_public_mutations(self) -> None:
+        dlg = self.make_popover(active=("sample", "other"))
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        self.assertTrue(dlg.add_rule("third"))
+        self.assertTrue(dlg.undo())
+        applied.clear()
+        tokens_before = dlg.get_tokens()
+        dlg.set_busy(True)
+        row = dlg.rule_rows()[0]
+        row.switch.setChecked(False)
+        row.text.clicked.emit()
+        row.btn_delete.click()
+        row.toggled.emit(0, False)
+        row.edit_requested.emit(0)
+        row.delete_requested.emit(0)
+        dlg._on_row_toggled(0, False)
+        dlg._on_row_delete(0)
+        dlg._on_row_edit_requested(0)
+        dlg._on_row_edit_committed(0, "changed")
+        dlg._apply_row_edit(0, "changed")
+        self.assertFalse(dlg.add_rule("fourth"))
+        self.assertFalse(dlg.remove_rule(0))
+        self.assertFalse(dlg.clear_all())
+        dlg.set_all_enabled(False)
+        self.assertFalse(dlg.undo())
+        self.assertFalse(dlg.redo())
+        self.assertEqual(dlg.get_tokens(), tokens_before)
+        self.assertEqual(len(dlg.rule_rows()), 2)
+        self.assertFalse(any(row.is_editing for row in dlg.rule_rows()))
+        self.assertEqual(applied, [])
+
+    def test_busy_cancels_open_inline_edit_without_emitting(self) -> None:
+        dlg = self.make_popover(active=("sample", "other"))
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        row = dlg.rule_rows()[0]
+        row.text.clicked.emit()
+        self.assertTrue(row.is_editing)
+        edit = row.inline_edit
+        assert edit is not None
+        edit.setText("changed")
+        dlg.set_busy(True)
+        self.assertFalse(dlg.rule_rows()[0].is_editing)
+        self.assertEqual(dlg.get_tokens(), (["sample", "other"], []))
+        edit.returnPressed.emit()
+        self.assertEqual(applied, [])
+        self.assertEqual(dlg.get_tokens(), (["sample", "other"], []))
+        dlg.set_busy(False)
+        self.assertFalse(dlg.rule_rows()[0].text.isHidden())
+
+    def test_rows_rebuilt_while_busy_stay_locked(self) -> None:
+        dlg = self.make_popover(active=("sample",))
+        dlg.set_busy(True)
+        dlg.sync_tokens(["new_a"], ["new_b"])
+        rows = dlg.rule_rows()
+        self.assertEqual([row.entry.token for row in rows], ["new_a", "new_b"])
+        for row in rows:
+            self.assertFalse(row.switch.isEnabled())
+            self.assertFalse(row.text.isEnabled())
+            self.assertFalse(row.btn_delete.isEnabled())
+        dlg.set_busy(False)
+        self.assertTrue(all(row.switch.isEnabled() for row in rows))
+        self.assertEqual([row.switch.isChecked() for row in rows], [True, False])
+
     def test_helper_strip_lives_in_composer_with_four_tabs(self) -> None:
         dlg = self.make_popover()
         self.assertEqual(dlg.helper_strip.tab_labels(), ["예시", "속성", "메서드", "함수"])

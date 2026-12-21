@@ -71,27 +71,42 @@ class CompletionItem:
 
 @dataclass(frozen=True)
 class CompletionContext:
-    """완성 대상 문맥: 종류, 점 뒤 접두어, 접두어가 시작하는 위치"""
+    """완성 대상 문맥: 종류, 점 뒤 접두어, 접두어가 시작하는 위치, 오른쪽 토큰 끝"""
 
     kind: str
     prefix: str
     replace_start: int
+    replace_end: int
+
+
+def _word_end(text: str, cursor: int) -> int:
+    """커서 뒤로 이어지는 ASCII 단어 문자 토큰의 끝 위치"""
+    end = cursor
+    while end < len(text):
+        char = text[end]
+        if char.isascii() and (char.isalnum() or char == "_"):
+            end += 1
+            continue
+        break
+    return end
 
 
 def find_completion_context(text: str, cursor: int) -> CompletionContext | None:
     """커서 앞 문구로 속성, 메서드 완성 문맥을 판별. 문맥이 아니면 None
 
     - `v.filename.lower().`처럼 문자열 속성이나 메서드 호출 뒤의 점도 메서드 문맥으로 봄
+    - 커서 오른쪽에 같은 토큰이 이어지면 바꿀 범위에 포함해 남은 접미어를 남기지 않음
     """
     before = text[:cursor]
+    replace_end = _word_end(text, cursor)
     chained = _CHAINED_CONTEXT_PATTERN.search(before)
     if chained is not None:
         prefix = chained.group(1) or ""
-        return CompletionContext(KIND_METHOD, prefix, cursor - len(prefix))
+        return CompletionContext(KIND_METHOD, prefix, cursor - len(prefix), replace_end)
     attr = _ATTR_CONTEXT_PATTERN.search(before)
     if attr is not None:
         prefix = attr.group(1) or ""
-        return CompletionContext(KIND_ATTRIBUTE, prefix, cursor - len(prefix))
+        return CompletionContext(KIND_ATTRIBUTE, prefix, cursor - len(prefix), replace_end)
     return None
 
 
@@ -118,9 +133,8 @@ def completion_items(context: CompletionContext) -> tuple[CompletionItem, ...]:
 
 
 def apply_completion(text: str, context: CompletionContext, item: CompletionItem) -> tuple[str, int]:
-    """접두어를 제안 문구로 바꾼 글자와 커서 위치. 인자 메서드는 따옴표 안으로 커서를 옮김"""
-    end = context.replace_start + len(context.prefix)
-    replaced = f"{text[: context.replace_start]}{item.insert}{text[end:]}"
+    """바뀔 토큰 범위를 제안 문구로 바꾼 글자와 커서 위치. 인자 메서드는 따옴표 안으로 커서를 옮김"""
+    replaced = f"{text[: context.replace_start]}{item.insert}{text[context.replace_end:]}"
     return replaced, context.replace_start + len(item.insert) + item.cursor_offset
 
 

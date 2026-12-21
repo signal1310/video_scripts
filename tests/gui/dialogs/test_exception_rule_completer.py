@@ -112,6 +112,55 @@ class CompletionContextTests(unittest.TestCase):
         self.assertEqual(text, "v.duration < 10")
         self.assertEqual(cursor, len("v.duration"))
 
+    def test_attribute_middle_caret_replaces_token_suffix(self) -> None:
+        """커서가 접두어 토큰 중간에 있어도 오른쪽 남은 토큰을 먹고 뒤 문맥은 남김"""
+        source = "v.duration < 10"
+        cursor = len("v.du")
+        context = find_completion_context(source, cursor)
+        assert context is not None
+        self.assertEqual(context.kind, KIND_ATTRIBUTE)
+        self.assertEqual(context.prefix, "du")
+        self.assertEqual(context.replace_start, 2)
+        self.assertEqual(context.replace_end, len("v.duration"))
+        item = completion_items(context)[0]
+        self.assertEqual(item.label, "v.duration")
+        text, position = apply_completion(source, context, item)
+        self.assertEqual(text, "v.duration < 10")
+        self.assertEqual(position, len("v.duration"))
+
+    def test_attribute_middle_caret_keeps_non_word_suffix(self) -> None:
+        source = "(v.duration)"
+        context = find_completion_context(source, len("(v.du"))
+        assert context is not None
+        item = completion_items(context)[0]
+        text, position = apply_completion(source, context, item)
+        self.assertEqual(text, "(v.duration)")
+        self.assertEqual(position, len("(v.duration"))
+
+    def test_method_middle_caret_replaces_suffix_and_places_caret_inside_quotes(self) -> None:
+        source = "v.filename.endX and v.width < 5"
+        context = find_completion_context(source, len("v.filename.en"))
+        assert context is not None
+        self.assertEqual(context.kind, KIND_METHOD)
+        self.assertEqual(context.prefix, "en")
+        item = completion_items(context)[0]
+        self.assertEqual(item.label, '.endswith("")')
+        text, position = apply_completion(source, context, item)
+        self.assertEqual(text, 'v.filename.endswith("") and v.width < 5')
+        self.assertEqual(position, len('v.filename.endswith("'))
+
+    def test_chained_method_middle_caret_replaces_suffix(self) -> None:
+        source = "v.filename.lower().starX and v.width < 5"
+        context = find_completion_context(source, len("v.filename.lower().st"))
+        assert context is not None
+        self.assertEqual(context.kind, KIND_METHOD)
+        self.assertEqual(context.prefix, "st")
+        item = completion_items(context)[0]
+        self.assertEqual(item.label, '.startswith("")')
+        text, position = apply_completion(source, context, item)
+        self.assertEqual(text, 'v.filename.lower().startswith("") and v.width < 5')
+        self.assertEqual(position, len('v.filename.lower().startswith("'))
+
 
 class CompleterWidgetTests(GuiTestCase):
     """드롭다운 표시와 키, 마우스 확정 검증"""
@@ -209,6 +258,28 @@ class CompleterWidgetTests(GuiTestCase):
         self.assertEqual(edit.text(), 'v.filename.endswith("")')
         self.assertEqual(edit.cursorPosition(), len('v.filename.endswith("'))
         self.assertFalse(completer.is_open)
+
+    def test_accepting_with_caret_in_middle_of_attribute_token_keeps_suffix(self) -> None:
+        _host, edit, completer = self.make_completer()
+        edit.setText("v.duration < 10")
+        edit.setCursorPosition(len("v.du"))
+        _APP.processEvents()
+        self.assertTrue(completer.is_open)
+        self.assertTrue(completer.accept_current())
+        self.assertEqual(edit.text(), "v.duration < 10")
+        self.assertEqual(edit.cursorPosition(), len("v.duration"))
+        self.assertFalse(completer.is_open)
+
+    def test_accepting_with_caret_in_middle_of_chained_method_token_keeps_suffix(self) -> None:
+        _host, edit, completer = self.make_completer()
+        edit.setText("v.filename.lower().endX and v.width < 5")
+        edit.setCursorPosition(len("v.filename.lower().en"))
+        _APP.processEvents()
+        self.assertTrue(completer.is_open)
+        self.assertEqual([row.item.label for row in completer.popup.rows], ['.endswith("")'])
+        self.assertTrue(completer.eventFilter(edit, _key(Qt.Key.Key_Tab)))
+        self.assertEqual(edit.text(), 'v.filename.lower().endswith("") and v.width < 5')
+        self.assertEqual(edit.cursorPosition(), len('v.filename.lower().endswith("'))
 
     def test_leaving_context_closes_dropdown(self) -> None:
         _host, edit, completer = self.make_completer()

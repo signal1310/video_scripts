@@ -10,7 +10,6 @@ from collections.abc import Callable
 from PyQt6.QtWidgets import QMessageBox, QWidget
 
 from src.gui.controllers.encode_cleanup import LeftoverCleanup
-from src.gui.controllers.encode_controller import REPLACE_FAILED_TEXT as REPLACE_FAILED_TEXT
 from src.gui.controllers.encode_controller import EncodeController
 from src.gui.encode.encode_progress_window import WINDOW_TITLE, EncodeProgressWindow
 from src.gui.encode.encode_resume_dialogs import (
@@ -48,7 +47,7 @@ class EncodeItemActions:
         preview: PreviewController,
         window: Callable[[], EncodeProgressWindow],
         active_batch: Callable[[], tuple[int, EncodeSettings] | None],
-        refresh_batch: Callable[[int], bool],
+        refresh_batch: Callable[[int], None],
         compare_files: Callable[[str], None] | None = None,
     ) -> None:
         self._controller: EncodeController = controller
@@ -57,7 +56,7 @@ class EncodeItemActions:
         self._preview: PreviewController = preview
         self._window: Callable[[], EncodeProgressWindow] = window
         self._active_batch: Callable[[], tuple[int, EncodeSettings] | None] = active_batch
-        self._refresh_batch: Callable[[int], bool] = refresh_batch
+        self._refresh_batch: Callable[[int], None] = refresh_batch
         self._compare_files: Callable[[str], None] | None = compare_files
 
     def compare_files(self, source: str) -> None:

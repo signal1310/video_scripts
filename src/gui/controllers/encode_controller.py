@@ -313,6 +313,7 @@ class EncodeController(QObject):
         self._runner: ControllableRunner | None = None
         self._worker: EncodeWorker | None = None
         self._result_worker: ResultActionWorker | None = None
+        self._result_completions_pending: int = 0
         self._stop_after: bool = False
         self._cancelled: bool = False
 
@@ -323,8 +324,11 @@ class EncodeController(QObject):
 
     @property
     def is_retrying(self) -> bool:
-        """접수한 교체 대기 사용자 동작이 아직 끝나지 않았으면 참"""
-        return self._coordination.has_pending_user_actions()
+        """접수한 교체 대기 사용자 동작이나 그 화면 완료 처리가 아직 끝나지 않았으면 참"""
+        return (
+            self._coordination.has_pending_user_actions()
+            or self._result_completions_pending > 0
+        )
 
     @property
     def interrupted(self) -> bool:
@@ -448,9 +452,11 @@ class EncodeController(QObject):
             worker.action_finished.connect(self._on_result_action_finished)
             self._result_worker = worker
         request = ResultActionRequest(action, batch_id, settings, source_path)
+        self._result_completions_pending += 1
         try:
             worker.submit(request, grant)
         except Exception:
+            self._result_completions_pending -= 1
             self._coordination.finish_user_action(grant)
             raise
         return decision
@@ -478,10 +484,15 @@ class EncodeController(QObject):
         return decision.grant is not None
 
     def _on_result_action_finished(self, completion: object) -> None:
-        """결과 워커가 보낸 완료 결과를 화면 스레드 신호로 넘김"""
-        if self._result_worker is None or not isinstance(completion, ResultActionCompletion):
+        """결과 워커가 보낸 완료 결과를 화면 스레드 신호로 넘기고 완료 처리 표시를 풂"""
+        if not isinstance(completion, ResultActionCompletion):
             return
-        self.result_action_finished.emit(completion)
+        try:
+            if self._result_worker is not None:
+                self.result_action_finished.emit(completion)
+        finally:
+            if self._result_completions_pending > 0:
+                self._result_completions_pending -= 1
 
     def _launch(self, batch_id: int, settings: EncodeSettings) -> None:
         self._stop_after = False
@@ -562,6 +573,7 @@ class EncodeController(QObject):
         if result_worker is not None:
             result_worker.wait()
             result_worker.drain_abandoned()
+            self._result_completions_pending = 0
 
     def _drain(self) -> None:
         """큐의 항목을 순서대로 전달하고, 종료 항목이 나오면 배치 상태를 정리"""

@@ -147,6 +147,18 @@ class _FakeHistory:
         return True
 
 
+class _RecordingHistory(_FakeHistory):
+    """행 조회 횟수를 기록하는 기록 대역"""
+
+    def __init__(self, rows: list[ItemRow]) -> None:
+        super().__init__(rows)
+        self.reads: list[tuple[int, str]] = []
+
+    def get_item(self, batch_id: int, source_path: str) -> ItemRow | None:
+        self.reads.append((batch_id, source_path))
+        return super().get_item(batch_id, source_path)
+
+
 class _RejectingHistory(_FakeHistory):
     """갱신을 거부해 동시 상태 변화를 흉내 내는 기록"""
 
@@ -267,6 +279,47 @@ class TestReplacePending(unittest.TestCase):
         forget.assert_called_once()
         clear.assert_called_once()
 
+    def test_done_followups_run_each_when_the_history_write_fails(self) -> None:
+        """완료 확정 뒤 결과 이력 기록이 실패해도 분석 캐시 정리와 지정 해제를 마치고 동작을 바꾼 것으로 보고"""
+        for label, call in (
+            ("retry", lambda ctx: retry_replace_pending(ctx, 1)),
+            ("designate", lambda ctx: replace_designated_pending(ctx, 1, _PATH)),
+        ):
+            with self.subTest(action=label):
+                history = _FakeHistory([_row(output_path=self.output_path)])
+                output_history = mock.Mock()
+                output_history.record_output.side_effect = RuntimeError("DB 잠김")
+                forget = mock.Mock()
+                clear = mock.Mock()
+                ctx = _ctx(
+                    history, output_history=output_history, move_into_place=mock.Mock(),
+                    forget_analysis_row=forget, clear_encode_designation=clear,
+                )
+                with self.assertLogs("src.service.encode.encode_replace_pending", level="WARNING") as logs:
+                    result = call(ctx)
+                self.assertIs(history.updates[0][1]["state"], EncodeState.DONE)
+                forget.assert_called_once()
+                clear.assert_called_once()
+                if label == "retry":
+                    self.assertTrue(result)
+                else:
+                    self.assertIs(result, DesignateOutcome.PLACED)
+                self.assertTrue(any("결과 이력 기록 실패" in line for line in logs.output))
+
+    def test_done_followups_clear_designation_when_forgetting_analysis_fails(self) -> None:
+        """분석 캐시 정리가 실패해도 인코딩 지정 해제를 계속하고 완료 동작으로 보고"""
+        history = _FakeHistory([_row(output_path=self.output_path)])
+        forget = mock.Mock(side_effect=RuntimeError("캐시 잠김"))
+        clear = mock.Mock()
+        ctx = _ctx(
+            history, move_into_place=mock.Mock(), forget_analysis_row=forget, clear_encode_designation=clear
+        )
+        with self.assertLogs("src.service.encode.encode_replace_pending", level="WARNING") as logs:
+            outcome = replace_designated_pending(ctx, 1, _PATH)
+        self.assertIs(outcome, DesignateOutcome.PLACED)
+        clear.assert_called_once()
+        self.assertTrue(any("분석 캐시 정리 실패" in line for line in logs.output))
+
     def test_retry_automatic_skips_surge_held_item(self) -> None:
         """배치 끝 자동 재시도는 급증 보류 항목을 건너뛰어 사용자 판단을 기다림"""
         surge = reasons.transform_surge_reason(2000, 1000)
@@ -308,6 +361,20 @@ class TestReplacePending(unittest.TestCase):
             (records[-1].stage, records[-1].result, records[-1].cause),
             (STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING),
         )
+
+    def test_retry_reads_only_replace_pending_candidates_from_the_batch(self) -> None:
+        """전체 재시도는 처음 목록에서 교체 대기 행만 후보로 삼아 완료 등 다른 상태의 행은 다시 읽지 않음"""
+        done_path = "root/done.mp4"
+        for automatic in (False, True):
+            with self.subTest(automatic=automatic):
+                done = dataclasses.replace(_row(state=EncodeState.DONE), source_path=done_path)
+                pending = _row(output_path=self.output_path)
+                history = _RecordingHistory([done, pending])
+                ctx = _ctx(history, move_into_place=mock.Mock())
+                self.assertTrue(retry_replace_pending(ctx, 1, automatic=automatic))
+                self.assertNotIn((1, done_path), history.reads)
+                self.assertIn((1, _PATH), history.reads)
+                self.assertEqual([source for source, _fields in history.updates], [_PATH])
 
     def test_retry_reports_false_when_no_row_changes(self) -> None:
         """재시도가 상태가 다른 행이나 경로 예약이 막힌 행을 건너뛰면 바꾼 행이 없다고 돌려줌"""

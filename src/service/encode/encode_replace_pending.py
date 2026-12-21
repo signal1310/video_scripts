@@ -160,6 +160,33 @@ def _update_failure(
     return False
 
 
+def _finish_done_followups(
+    ctx: ReplacePendingContext, row: ItemRow, job: EncodeJob, output_path: str
+) -> None:
+    """완료로 확정한 뒤 결과 이력, 분석 캐시, 인코딩 지정 정리를 각각 따로 실행해 하나가 실패해도 나머지를 마침"""
+    quality = row.tuned_quality if row.tuned_quality is not None else job.quality
+    steps: tuple[tuple[str, Callable[[], object]], ...] = (
+        (
+            "결과 이력 기록",
+            lambda: record_done_output(
+                ctx.output_history,
+                output_path=output_path,
+                encoder=ctx.settings.encoder,
+                quality=quality,
+                tag_mode=ctx.settings.encode_tag_mode,
+                tag_name=ctx.settings.encode_tag_name,
+            ),
+        ),
+        ("분석 캐시 정리", lambda: ctx.forget_analysis_row(job)),
+        ("인코딩 지정 해제", lambda: ctx.clear_encode_designation(job)),
+    )
+    for label, step in steps:
+        try:
+            step()
+        except Exception as error:
+            logger.warning("교체 대기 완료 뒤 %s 실패: %s (%s)", label, row.source_path, error)
+
+
 def retry_replace_pending(
     ctx: ReplacePendingContext,
     batch_id: int,
@@ -171,6 +198,7 @@ def retry_replace_pending(
 
     - only_source를 주면 그 원본 경로의 항목만 다시 배치(결과 목록의 행 단위 재시도)
     - 행을 예약한 뒤 최신 상태를 다시 읽어, 사용자가 이미 끝낸 행은 건너뛰고 진행 중인 동작은 기다림
+    - 전체 재시도는 처음 목록에서 교체 대기 행만 후보로 골라 예약한 행만 다시 읽음
     - 크기 급증으로 보류한 항목은 배치 끝 자동 재시도에서만 건너뛰어, 사용자가 다시 시도를 고르면 교체함
     - 완료하면 `_finish`와 같이 인코딩 지정을 해제해 교체된 결과에 지정이 남지 않게 함
     - 행을 하나라도 바꿨거나 실패 사유를 기록했으면 참, 경로 충돌이나 상태 변화로 모두 건너뛰었으면 거짓
@@ -180,7 +208,11 @@ def retry_replace_pending(
         if only_source is not None:
             sources = [only_source]
         else:
-            sources = [row.source_path for row in ctx.history.list_items(batch_id)]
+            sources = [
+                row.source_path
+                for row in ctx.history.list_items(batch_id)
+                if row.state is EncodeState.REPLACE_PENDING
+            ]
         for source in sources:
             if automatic:
                 ctx.coordination.wait_for_user_action(batch_id, source)
@@ -221,12 +253,7 @@ def retry_replace_pending(
                 ):
                     logger.warning("교체 대기 항목 상태가 이미 바뀌어 완료로 기록하지 않습니다: %s", row.source_path)
                     continue
-                record_done_output(
-                    ctx.output_history, output_path=row.output_path, encoder=ctx.settings.encoder,
-                    quality=row.tuned_quality if row.tuned_quality is not None else job.quality,
-                    tag_mode=ctx.settings.encode_tag_mode, tag_name=ctx.settings.encode_tag_name)
-                ctx.forget_analysis_row(job)
-                ctx.clear_encode_designation(job)
+                _finish_done_followups(ctx, row, job, row.output_path)
                 trace_replace(batch_id, row.source_path, action="retry", end="ok")
                 changed = True
             finally:
@@ -332,15 +359,10 @@ def replace_designated_pending(
             logger.warning("교체 대기 항목 상태가 이미 바뀌어 완료로 기록하지 않습니다: %s", row.source_path)
             return DesignateOutcome.BLOCKED
         try:
-            record_done_output(
-                ctx.output_history, output_path=row.output_path, encoder=ctx.settings.encoder,
-                quality=row.tuned_quality if row.tuned_quality is not None else job.quality,
-                tag_mode=ctx.settings.encode_tag_mode, tag_name=ctx.settings.encode_tag_name)
+            _finish_done_followups(ctx, row, job, row.output_path)
         finally:
             if ctx.owns_output_history:
                 ctx.output_history.close_output_history()
-        ctx.forget_analysis_row(job)
-        ctx.clear_encode_designation(job)
         trace_replace(batch_id, source_path, action="designated", end="ok")
         return DesignateOutcome.PLACED
     finally:

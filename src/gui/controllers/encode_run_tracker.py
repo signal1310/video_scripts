@@ -34,7 +34,6 @@ LONG_PAUSE_LOG_TEMPLATE: str = (
     "인코딩 장시간 일시중지: {name}, {minutes}분을 넘게 멈춰 있습니다. " + LONG_PAUSE_CAUSE + " 오래 멈출 때는 현재 영상 후 중지를 권장합니다."
 )
 RESULT_ACTION_ERROR_TEXT: str = "교체 대기 작업 중 오류가 발생해 중단했습니다. 결과 탭에서 상태를 확인해 주세요. 오류: {error}"
-RESULT_ACTION_DONE_TEXT: str = "결과 파일을 원본 자리에 옮기지 못했습니다. 교체 대기로 남겨 두었습니다."
 RESULT_ACTION_BLOCKED_TEXT: str = "다른 작업이 같은 파일을 처리 중이라 실행하지 않았습니다."
 RESULT_ACTION_STATE_TEXT: str = "이미 처리된 항목입니다. 현재 상태: {status}"
 REPLACE_RETRY_FAILED_TEXT: str = "결과 파일을 옮기지 못한 항목이 {count}개 남아 있습니다. {reason}"
@@ -216,11 +215,10 @@ class EncodeRunTracker:
             window.refresh_rows()
         return rows, has_done
 
-    def refresh_batch_rows(self, batch_id: int) -> bool:
-        """기록 DB를 다시 읽어 상태 저장소, 결과 목록, 진행 창의 행을 맞춤. 이벤트 없이 바뀐 교체 대기 결과에 씀. 완료 행이 하나라도 있으면 참"""
-        _rows, has_done = self._reload_batch_rows(batch_id, self._progress_window())
+    def refresh_batch_rows(self, batch_id: int) -> None:
+        """기록 DB를 다시 읽어 상태 저장소, 결과 목록, 진행 창의 행을 맞춤. 이벤트 없이 바뀐 교체 대기 결과에 씀"""
+        self._reload_batch_rows(batch_id, self._progress_window())
         self._notify_book_changed()
-        return has_done
 
     def _notify_result_action_problem(self, completion: ResultActionCompletion) -> None:
         """동작의 예외나 실패 사유를 안내"""
@@ -267,27 +265,25 @@ class EncodeRunTracker:
             self._request_manual_reload()
         if completion.error or completion.failure:
             self._notify_result_action_problem(completion)
-        elif failed_rows:
-            self._notify_retry_error(_retry_failure_notice(failed_rows))
         elif (
             completion.action in (
                 ResultAction.RETRY, ResultAction.FORFEIT, ResultAction.DESIGNATE, ResultAction.DISCARD
             )
             and not completion.changed
         ):
-            notice = self._result_action_notice(completion.action, row, completion.blocked)
+            notice = self._result_action_notice(row)
             if notice:
                 self._notify_retry_error(notice)
+        elif completion.action is ResultAction.RETRY and failed_rows:
+            self._notify_retry_error(_retry_failure_notice(failed_rows))
 
-    def _result_action_notice(self, action: ResultAction, row: ItemRow | None, blocked: bool) -> str:
+    def _result_action_notice(self, row: ItemRow | None) -> str:
         """동작이 바뀌지 않았을 때 실제 상태나 경로 충돌을 안내"""
         if row is None:
             return ""
         if row.state is not EncodeState.REPLACE_PENDING:
             status = STATUS_BY_STATE.get(row.state, row.state.value)
             return RESULT_ACTION_STATE_TEXT.format(status=status)
-        if action is ResultAction.DESIGNATE and not blocked:
-            return RESULT_ACTION_DONE_TEXT
         return RESULT_ACTION_BLOCKED_TEXT
 
     def on_pause_changed(self, paused: bool) -> None:

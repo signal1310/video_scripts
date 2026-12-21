@@ -64,6 +64,7 @@ from src.gui.controllers import encode_start_planner as planner_module
 from src.gui.controllers import encode_window_wiring as wiring_module
 from src.gui.controllers.encode_completion import CompletionFlow
 from src.gui.controllers.encode_controller import (
+    REPLACE_FAILED_TEXT,
     ControllableRunner,
     EncodeController,
     ResultAction,
@@ -1236,7 +1237,7 @@ class EncodeCoordinatorTests(GuiTestCase):
             )
         refresh.assert_called_once()
         text = notice.call_args.args[2]
-        self.assertIn(item_actions_module.REPLACE_FAILED_TEXT, text)
+        self.assertIn(REPLACE_FAILED_TEXT, text)
         self.assertIn(reason, text)
 
     def test_replace_designated_needs_confirmation_and_submits_without_waiting_for_refresh(self) -> None:

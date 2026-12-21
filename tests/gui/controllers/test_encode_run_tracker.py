@@ -15,7 +15,6 @@ from src.gui.controllers.encode_run_tracker import (
     REPLACE_RETRY_FAILED_POINTER_TEXT,
     REPLACE_RETRY_FAILED_TEXT,
     RESULT_ACTION_BLOCKED_TEXT,
-    RESULT_ACTION_DONE_TEXT,
     RESULT_ACTION_ERROR_TEXT,
     RESULT_ACTION_STATE_TEXT,
     EncodeRunTracker,
@@ -406,6 +405,17 @@ class EncodeRunTrackerTests(unittest.TestCase):
         self.assertIn("공유 위반", self.notices[0])
         self.assertIn("1개", self.notices[0])
 
+    def test_refused_manual_retry_with_an_old_failure_reason_shows_the_blocked_notice(self) -> None:
+        """행이나 경로 예약이 거부되어 바뀐 것이 없으면 이전 실패 사유 대신 막힘 안내를 띄움"""
+        reason = reasons.replace_pending(OSError("공유 위반"))
+        self.book.start([_PATH])
+        self.history.get_item.return_value = _row(EncodeState.REPLACE_PENDING, _PATH, reason=reason)
+        self.tracker.on_result_action_finished(
+            ResultActionCompletion(ResultAction.RETRY, _BATCH_ID, _PATH, changed=False)
+        )
+        self.assertEqual(self.notices, [RESULT_ACTION_BLOCKED_TEXT])
+        self.assertEqual(self.book.reason_of(_PATH), reason)
+
     def test_manual_retry_failure_on_a_surge_row_still_shows_the_notice(self) -> None:
         """사용자가 급증 보류 행을 직접 다시 시도해 실패하면 급증 표식이 남아도 실패를 안내"""
         reason = (
@@ -478,22 +488,15 @@ class EncodeRunTrackerTests(unittest.TestCase):
         self.assertEqual(self.book.state_of(_PATH), EncodeState.DONE)
 
     def test_result_action_pending_row_explains_the_blocked_attempt(self) -> None:
-        """행이 교체 대기로 남아 있으면 경로 충돌이나 그대로 교체 실패를 구분해 안내"""
+        """행이 교체 대기로 남아 있으면 경로 충돌이나 행 예약 거부를 막힘 안내로 설명"""
         self.book.start([_PATH])
         self.history.get_item.return_value = _row(EncodeState.REPLACE_PENDING)
         cases = (
-            (ResultActionCompletion(ResultAction.FORFEIT, _BATCH_ID, _PATH, changed=False), RESULT_ACTION_BLOCKED_TEXT),
-            (ResultActionCompletion(ResultAction.RETRY, _BATCH_ID, _PATH, changed=False), RESULT_ACTION_BLOCKED_TEXT),
-            (
-                ResultActionCompletion(ResultAction.DESIGNATE, _BATCH_ID, _PATH, changed=False, blocked=True),
-                RESULT_ACTION_BLOCKED_TEXT,
-            ),
-            (
-                ResultActionCompletion(ResultAction.DESIGNATE, _BATCH_ID, _PATH, changed=False),
-                RESULT_ACTION_DONE_TEXT,
-            ),
+            ResultActionCompletion(ResultAction.FORFEIT, _BATCH_ID, _PATH, changed=False),
+            ResultActionCompletion(ResultAction.RETRY, _BATCH_ID, _PATH, changed=False),
+            ResultActionCompletion(ResultAction.DESIGNATE, _BATCH_ID, _PATH, changed=False, blocked=True),
         )
-        for completion, expected in cases:
+        for completion in cases:
             with self.subTest(action=completion.action, blocked=completion.blocked):
                 self.tracker.on_result_action_finished(completion)
-                self.assertEqual(self.notices[-1], expected)
+                self.assertEqual(self.notices[-1], RESULT_ACTION_BLOCKED_TEXT)

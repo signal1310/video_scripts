@@ -464,6 +464,19 @@ class ResumeRetryForfeitTests(unittest.TestCase):
         self.batch_gate.set()
         self.assertTrue(_wait(lambda: not self.controller.is_running))
 
+    def test_is_retrying_stays_true_until_the_gui_completion_handler_runs(self) -> None:
+        """동작 본문과 접수 해제가 끝나도 화면 완료 처리가 남아 있는 동안은 실행 중으로 봄"""
+        runner = _FakeRunner(_discard_event)
+        self.controller._make_runner = lambda _settings, _sink: runner
+        self.assertTrue(self.controller.retry_replace(1, self.settings, "a.mp4"))
+        end = time.monotonic() + _WAIT_SEC
+        while self.controller._coordination.has_pending_user_actions():
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.005)
+        self.assertTrue(self.controller.is_retrying)
+        self._wait_completions(1)
+        self.assertFalse(self.controller.is_retrying)
+
     def test_retry_row_failure_returns_a_normal_completion_without_an_error(self) -> None:
         """행 이동 실패는 예외가 아니므로 결과 워커가 오류 문구 없이 변경 사실만 담아 돌려줌"""
         runner = _FakeRunner(_discard_event)
@@ -537,6 +550,7 @@ class ResumeRetryForfeitTests(unittest.TestCase):
             self.controller.shutdown()
         self.assertTrue(finished.is_set())
         self.assertIsNone(self.controller._result_worker)
+        self.assertFalse(self.controller.is_retrying)
         self.assertEqual(self.completions, [])
 
     def test_a_late_result_signal_after_shutdown_is_ignored(self) -> None:

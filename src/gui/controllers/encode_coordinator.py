@@ -179,7 +179,7 @@ class EncodeCoordinator:
 
     @property
     def is_busy(self) -> bool:
-        """배치나 교체 대기 사용자 동작이 실행 중이면 참
+        """배치나 교체 대기 사용자 동작, 그 화면 완료 처리가 실행 중이면 참
 
         - 다른 창을 여는 판단에는 교체 대기 동작도 실행 중으로 보지만, 실행 중 창 닫기 확인은 is_running만 봄
         """

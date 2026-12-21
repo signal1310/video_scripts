@@ -12,7 +12,7 @@ from src.core.models import VideoProps
 from src.service import analysis_connection as connection_mod
 from src.service import analysis_work_records as records
 from src.service.analysis_probe_repository import StoredEntry
-from src.service.analysis_store import AnalysisStore
+from src.service.analysis_store import AnalysisStore, save_table_view_state
 from src.service.cache import CacheRegistry
 from src.service.session import ClassifierSession, normalize_root_key
 
@@ -174,10 +174,9 @@ class TestWorkRecordStoreContract(unittest.TestCase):
         self.assertEqual(self.store.read_table_selection(""), set())
         self.store.write_table_selection("", ["a.mp4"])
         self.assertEqual(self.store.read_table_view_state(""), {})
-        self.store.write_table_view_state("", {"top_filename": "a.mp4"})
+        self.assertFalse(self.store.write_table_view_state("", {"top_filename": "a.mp4"}))
         self.assertFalse(os.path.exists(self.db_path))
         self.assertEqual(self.store.count_table_selections(), 0)
-        self.assertEqual(self.store.count_table_view_states(), 0)
 
     def test_empty_selection_clears_only_the_given_root(self) -> None:
         """저장할 파일명이 없으면 그 작업 폴더의 기억만 지우는지 검증"""
@@ -205,8 +204,8 @@ class TestWorkRecordStoreContract(unittest.TestCase):
         self.assertEqual(reopened.read_table_selection(self.key_a), {"a2.mp4"})
         self.assertEqual(reopened.read_table_selection(self.key_b), {"b.mp4"})
 
-    def test_view_state_round_trip_keeps_unknown_keys_and_clears_by_scope(self) -> None:
-        """표 보기 상태가 폴더별로 저장되고 미상 키를 보존하며 범위별로 지워지는지 검증"""
+    def test_view_state_round_trip_keeps_unknown_keys_per_folder(self) -> None:
+        """표 보기 상태가 폴더별로 저장되고 미상 키를 보존하는지 검증"""
         self.store.write_table_view_state(
             self.key_a,
             {
@@ -227,12 +226,45 @@ class TestWorkRecordStoreContract(unittest.TestCase):
         self.assertEqual(state_a[records.VIEW_STATE_FOCUS_FILENAME_KEY], "a020.mp4")
         self.assertEqual(state_a["future_chip"], True)
         self.assertEqual(state_a[records.VIEW_STATE_SCHEMA_KEY], records.VIEW_STATE_SCHEMA_VERSION)
-        self.assertEqual(reopened.count_table_view_states([self.root_a]), 1)
-        self.assertEqual(reopened.clear_table_view_states([self.root_a]), 1)
-        self.assertEqual(reopened.read_table_view_state(self.key_a), {})
         state_b = reopened.read_table_view_state(self.key_b)
         self.assertEqual(state_b["top_filename"], "b001.mp4")
         self.assertEqual(state_b[records.VIEW_STATE_SCHEMA_KEY], records.VIEW_STATE_SCHEMA_VERSION)
+
+    def test_write_table_view_state_reports_success_and_failure(self) -> None:
+        """표 보기 상태 저장이 성공하면 참, DB를 쓸 수 없으면 거짓을 반환하는지 검증"""
+        self.assertTrue(
+            self.store.write_table_view_state(
+                self.key_a, {records.VIEW_STATE_TOP_FILENAME_KEY: "a.mp4"}
+            )
+        )
+        blocked = AnalysisStore(os.path.join(self._tmp.name, "blocked_write", "x", "db.sqlite3"))
+        os.makedirs(os.path.join(self._tmp.name, "blocked_write"), exist_ok=True)
+        with open(os.path.join(self._tmp.name, "blocked_write", "x"), "w", encoding="utf-8") as f:
+            f.write("not a directory")
+        self.addCleanup(blocked.close)
+        self.assertFalse(
+            blocked.write_table_view_state(
+                self.key_a, {records.VIEW_STATE_TOP_FILENAME_KEY: "a.mp4"}
+            )
+        )
+
+    def test_save_table_view_state_returns_success_and_failure(self) -> None:
+        """편의 저장 함수가 실제 저장 성공 여부를 그대로 반환하는지 검증"""
+        with patch("src.service.analysis_store.get_data_dir", return_value=os.path.join(self._tmp.name, "saved")):
+            self.assertTrue(
+                save_table_view_state(
+                    self.key_a, {records.VIEW_STATE_TOP_FILENAME_KEY: "a.mp4"}
+                )
+            )
+        blocked_data = os.path.join(self._tmp.name, "blocked_data")
+        with open(blocked_data, "w", encoding="utf-8") as f:
+            f.write("not a directory")
+        with patch("src.service.analysis_store.get_data_dir", return_value=blocked_data):
+            self.assertFalse(
+                save_table_view_state(
+                    self.key_a, {records.VIEW_STATE_TOP_FILENAME_KEY: "a.mp4"}
+                )
+            )
 
     def test_corrupt_store_file_is_preserved_and_rebuilt(self) -> None:
         """손상된 DB 파일이 .corrupt-<나노초>로 보존되고 새 DB에서 표 보기 상태를 다시 저장하는지 검증"""

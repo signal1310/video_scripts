@@ -2054,7 +2054,6 @@ class UiResetsTest(unittest.TestCase):
         self.assertEqual(len(self.window._session.recent_clears), 1)
         store.clear_table_selections.assert_called_once()
         store.clear_table_view_positions.assert_called_once()
-        store.clear_table_view_states.assert_not_called()
         store.close.assert_called_once()
         self.assertEqual(self.window._session.selection_clears, 1)
         layout = self.window._session.state.ui.layout

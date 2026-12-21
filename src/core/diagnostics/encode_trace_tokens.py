@@ -148,9 +148,10 @@ class TraceTokenRegistry:
             stale_counts = [key for key in self._counts if key[0] != batch_id]
             for key in stale_counts:
                 del self._counts[key]
-            if stale_tokens and persisted:
-                self._save_locked(kept_on_disk)
-                # - 파일에만 남긴 더 새 배치의 배정을 다음 작업이 다시 합치도록 기억한 파일 상태를 비움
+            if stale_tokens:
+                if persisted:
+                    self._save_locked(kept_on_disk)
+                # - 잠금 실패로 저장하지 못했거나 파일에만 남긴 더 새 배치의 배정을 다음 작업이 다시 합치도록 기억한 파일 상태를 비움
                 self._state_signature = None
 
     @contextlib.contextmanager

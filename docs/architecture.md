@@ -228,19 +228,19 @@ sequenceDiagram
 | --- | --- | --- |
 | `data/config.json` | 코어 설정 69개(`ClassifierConfig`)와 UI 상태(`UiState`) JSONC | [app_state.py](../src/core/settings/app_state.py), [state_codec.py](../src/core/settings/state_codec.py) |
 | `data/rootdir.txt` | 작업 비디오 폴더 목록(다중 경로) | [paths.py](../src/core/paths.py) |
-| `data/video_cache.sqlite3` | 프로빙/지정/화질/정밀 결정/인코딩 19개 테이블 DB | [analysis_store.py](../src/service/analysis_store.py), [analysis_connection.py](../src/service/analysis_connection.py), [frame_analysis_store.py](../src/service/frame_analysis/frame_analysis_store.py), [encode_history.py](../src/service/encode/encode_history.py) |
+| `data/video_cache.sqlite3` | 프로빙/지정/화질/정밀 결정/인코딩 20개 테이블 DB | [analysis_store.py](../src/service/analysis_store.py), [analysis_connection.py](../src/service/analysis_connection.py), [frame_analysis_store.py](../src/service/frame_analysis/frame_analysis_store.py), [encode_history.py](../src/service/encode/encode_history.py) |
 | `data/analyzed_dirs.json` | 분석 완료 폴더의 볼륨/상대 경로/하위 폴더 기록 | [analyzed_dirs.py](../src/service/analyzed_dirs.py) |
 | `data/analysis_timing.json` | 모드별 항목당 소요 최근 10회 이력(예상 분석 시간 추정) | [analysis_timing.py](../src/service/analysis_timing.py) |
 | `data/logs/` | `app.log`, `dev.log`, `encode_trace.log`, `breadcrumbs.log`, 세션/네이티브 로그, `crash_*`, `diagnostic_*.zip` | [logging_setup.py](../src/core/logging_setup.py), [paths.py](../src/core/diagnostics/paths.py), [dev_report.py](../src/core/diagnostics/dev_report.py) |
 
-### 5.2. `data/video_cache.sqlite3` 19개 테이블
+### 5.2. `data/video_cache.sqlite3` 20개 테이블
 
 캐시와 사용자 지정/이력을 분리해 캐시 비우기나 스키마 재생성이 지정과 이력을 지우지 않게 합니다(정리는 [data_cleanup_service.py](../src/service/data_cleanup_service.py)).
 
-| 영역 | 테이블 (총 19개) | 키와 보존 성격 | 소유 모듈 |
+| 영역 | 테이블 (총 20개) | 키와 보존 성격 | 소유 모듈 |
 | --- | --- | --- | --- |
 | 프로빙 캐시 (3) | `video_props`, `video_props_legacy`, `video_location` | 내용 키(크기, 지문), 옛 파일명 키, 볼륨 위치 키 | [analysis_store_schema.py](../src/service/analysis_store_schema.py) |
-| 작업 기록/지정 (4) | `manual_target`, `manual_scale_algorithm`, `table_selection`, `table_view_state` | 폴더 키 + 파일명(+ 내용 키 이관), 폴더 키 + JSON 보기 상태. 캐시와 독립 보존 | [analysis_work_records.py](../src/service/analysis_work_records.py) |
+| 작업 기록/지정 (5) | `manual_target`, `manual_scale_algorithm`, `table_selection`, `table_view_state`, `table_view_state_corrupt` | 폴더 키 + 파일명(+ 내용 키 이관), 폴더 키 + JSON 보기 상태, 손상 보기 상태 원문 보존. 캐시와 독립 보존 | [analysis_work_records.py](../src/service/analysis_work_records.py) |
 | 화질 분석 (6) | `frame_analysis_cache`, `frame_analysis_cache_legacy`, `frame_analysis_vr_override`, `frame_analysis_crop_exclude`, `frame_analysis_manual_active_frame`, `frame_analysis_crop_review_ack` | 측정 캐시는 내용 키, 지정 4종은 경로 + 내용 키/식별 검증 | [frame_analysis_schema.py](../src/service/frame_analysis/frame_analysis_schema.py) |
 | 정밀 결정 (1) | `sample_tuner_cache` | 원본 내용 키, 인코더, 품질값, 계획 해시, 목표, 판 번호 | [sample_tuner_cache.py](../src/service/encode/sample_tuner_cache.py) |
 | 인코딩 배치 (3) | `encode_batch`, `encode_item`, `encode_progress` | 배치/항목 상태, 결정 기록, 진행 시계열(동반 삭제) | [encode_history.py](../src/service/encode/encode_history.py) |

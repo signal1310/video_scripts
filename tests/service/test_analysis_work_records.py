@@ -1,5 +1,6 @@
 """작업 기록 테이블(출력 해상도 직접 지정, 표 선택 기억, 표 보기 상태)의 저장과 범위별 정리 검증"""
 
+import json
 import os
 import sqlite3
 import tempfile
@@ -371,7 +372,6 @@ class TestTableViewState(_ConnTestCase):
                 records.VIEW_STATE_TOP_FILENAME_KEY: "a010.mp4",
                 records.VIEW_STATE_FOCUS_FILENAME_KEY: "a020.mp4",
                 "future_filter": {"mode": "keep"},
-                "schema_version": 7,
             },
         )
         state = records.read_table_view_state(self.conn, self.key_a)
@@ -380,6 +380,34 @@ class TestTableViewState(_ConnTestCase):
         self.assertEqual(state["future_filter"], {"mode": "keep"})
         self.assertEqual(state[records.VIEW_STATE_SCHEMA_KEY], records.VIEW_STATE_SCHEMA_VERSION)
         self.assertEqual(records.read_table_view_state(self.conn, self.key_b), {})
+
+    def test_position_save_keeps_higher_schema_version_and_unknown_nested_keys(self) -> None:
+        """스키마 버전 3 레코드에 위치 값만 저장해도 버전과 미상 키가 내려가거나 덮이지 않음"""
+        records.write_table_view_state(self.conn, self.key_a, {})
+        self.conn.execute(
+            f"UPDATE {records.TABLE_VIEW_STATE_TABLE_NAME} SET state_json = ? WHERE root_key = ?",
+            (
+                json.dumps(
+                    {
+                        "schema_version": 3,
+                        "top_filename": "a010.mp4",
+                        "future_filter": {"nested": {"mode": "keep"}},
+                        "view_filters": {"search": "old", "future_nested": True},
+                    }
+                ),
+                self.key_a,
+            ),
+        )
+        records.write_table_view_state(
+            self.conn,
+            self.key_a,
+            {records.VIEW_STATE_TOP_FILENAME_KEY: "a020.mp4"},
+        )
+        state = records.read_table_view_state(self.conn, self.key_a)
+        self.assertEqual(state[records.VIEW_STATE_SCHEMA_KEY], 3)
+        self.assertEqual(state[records.VIEW_STATE_TOP_FILENAME_KEY], "a020.mp4")
+        self.assertEqual(state["future_filter"], {"nested": {"mode": "keep"}})
+        self.assertEqual(state["view_filters"], {"search": "old", "future_nested": True})
 
     def test_later_write_keeps_keys_it_did_not_supply(self) -> None:
         """맨 위/포커스 값만 다시 써도 다른 기능이 남긴 키가 보존되는지 검증"""
@@ -391,8 +419,8 @@ class TestTableViewState(_ConnTestCase):
         self.assertEqual(state["future_sort"], [["name", True]])
         self.assertEqual(state[records.VIEW_STATE_TOP_FILENAME_KEY], "a030.mp4")
 
-    def test_corrupt_json_reads_as_empty(self) -> None:
-        """행의 JSON이 손상됐으면 예외 없이 빈 사전으로 처리하고 다음 쓰기로 복구하는지 검증"""
+    def test_corrupt_json_reads_as_empty_and_is_preserved_before_overwrite(self) -> None:
+        """행의 JSON이 손상됐으면 예외 없이 빈 사전으로 처리하고 덮어쓰기 전 원문을 보존하는지 검증"""
         records.write_table_view_state(self.conn, self.key_a, {"future_key": 1})
         self.conn.execute(
             f"UPDATE {records.TABLE_VIEW_STATE_TABLE_NAME} SET state_json = ? WHERE root_key = ?",
@@ -408,17 +436,12 @@ class TestTableViewState(_ConnTestCase):
             ],
             "a001.mp4",
         )
-
-    def test_counts_and_clears_only_rows_inside_the_scope(self) -> None:
-        records.write_table_view_state(self.conn, self.key_a, {"top_filename": "a.mp4"})
-        records.write_table_view_state(self.conn, self.key_b, {"top_filename": "b.mp4"})
-        self.assertEqual(records.count_table_view_states(self.conn, [self.root_a]), 1)
-        self.assertEqual(records.clear_table_view_states(self.conn, [self.root_a]), 1)
-        state_b = records.read_table_view_state(self.conn, self.key_b)
-        self.assertEqual(state_b[records.VIEW_STATE_TOP_FILENAME_KEY], "b.mp4")
-        self.assertEqual(state_b[records.VIEW_STATE_SCHEMA_KEY], records.VIEW_STATE_SCHEMA_VERSION)
-        self.assertEqual(records.count_table_view_states(self.conn), 1)
-
+        preserved = self.conn.execute(
+            f"SELECT root_key, corrupt_stamp, state_json FROM {records.TABLE_VIEW_STATE_CORRUPT_TABLE_NAME}"
+        ).fetchall()
+        self.assertEqual(len(preserved), 1)
+        self.assertEqual((preserved[0][0], preserved[0][2]), (self.key_a, "{broken"))
+        self.assertTrue(str(preserved[0][1]).startswith(".corrupt-"))
 
 if __name__ == "__main__":
     unittest.main()

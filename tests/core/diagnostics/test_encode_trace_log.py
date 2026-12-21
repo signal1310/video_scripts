@@ -287,6 +287,26 @@ class TokenRegistryTests(unittest.TestCase):
             this_app.register(8, "second.mp4", _OTHER_FINGERPRINT)
             self.assertEqual(TraceTokenRegistry(state_path=state_path).token_of(9, "newer.mp4"), newer)
 
+    def test_release_except_after_lock_failure_keeps_newer_batch_on_next_save(self) -> None:
+        """해제 때 잠금에 실패해 저장을 건너뛰어도 다음 등록이 파일의 더 새 배치 토큰을 다시 합쳐 보존하는지 검증"""
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = os.path.join(tmp, "tokens.json")
+            this_app = TraceTokenRegistry(state_path=state_path)
+            other_app = TraceTokenRegistry(state_path=state_path)
+            this_app.register(8, "current.mp4", _FINGERPRINT)
+            newer = other_app.register(9, "newer.mp4", _OTHER_FINGERPRINT)
+            this_app.register(8, "second.mp4", _FINGERPRINT)
+            with mock.patch.object(
+                trace_tokens_module.encode_trace_locks,
+                "state_file_lock",
+                side_effect=TraceLockTimeoutError("busy"),
+            ):
+                this_app.release_except(8)
+            with mock.patch.object(this_app, "_state_retry_after", 0.0):
+                this_app.register(8, "third.mp4", _OTHER_FINGERPRINT)
+            restarted = TraceTokenRegistry(state_path=state_path)
+            self.assertEqual(restarted.token_of(9, "newer.mp4"), newer)
+
     def test_preferred_token_is_restored_only_when_it_fits_the_content_and_is_free(self) -> None:
         """되살릴 토큰은 같은 내용 형식이고 같은 배치의 다른 영상이 안 쓸 때만 받는지 검증"""
         registry = TraceTokenRegistry()

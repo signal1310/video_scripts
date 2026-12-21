@@ -158,14 +158,6 @@ class AnalysisStore:
         """표 선택 기억을 지우고 지운 건수 반환"""
         return self._work.clear_table_selections(root_dirs)
 
-    def count_table_view_states(self, root_dirs: Sequence[str] | None = None) -> int:
-        """표 보기 상태 기억(작업 폴더별 사전) 건수. root_dirs를 주면 그 작업 폴더 키만 셈"""
-        return self._work.count_table_view_states(root_dirs)
-
-    def clear_table_view_states(self, root_dirs: Sequence[str] | None = None) -> int:
-        """표 보기 상태 기억을 지우고 지운 건수 반환"""
-        return self._work.clear_table_view_states(root_dirs)
-
     def clear_table_view_positions(self, root_dirs: Sequence[str] | None = None) -> int:
         """표 보기 상태에서 맨 위/포커스 행 위치 기록만 지우고 고친 건수 반환"""
         return self._work.clear_table_view_positions(root_dirs)
@@ -232,9 +224,9 @@ class AnalysisStore:
         """작업 폴더에 마지막으로 저장한 표 보기 상태 사전을 전용 테이블에서 읽음"""
         return self._work.read_table_view_state(root_key)
 
-    def write_table_view_state(self, root_key: str, state: Mapping[str, object]) -> None:
-        """작업 폴더의 표 보기 상태 사전에 값을 합쳐 저장(미상 키 보존)"""
-        self._work.write_table_view_state(root_key, state)
+    def write_table_view_state(self, root_key: str, state: Mapping[str, object]) -> bool:
+        """작업 폴더의 표 보기 상태 사전에 값을 합쳐 저장(미상 키 보존), 성공 여부 반환"""
+        return self._work.write_table_view_state(root_key, state)
 
     def close(self) -> None:
         """열려 있는 DB 연결을 닫으며 이후 작업 시 다시 연결"""
@@ -321,13 +313,13 @@ def load_table_view_state(root_key: str) -> dict[str, object]:
         store.close()
 
 
-def save_table_view_state(root_key: str, state: Mapping[str, object]) -> None:
-    """기본 DB에 작업 폴더의 표 보기 상태 사전 값을 합쳐 저장하는 편의 함수"""
+def save_table_view_state(root_key: str, state: Mapping[str, object]) -> bool:
+    """기본 DB에 작업 폴더의 표 보기 상태 사전 값을 합쳐 저장하고 성공 여부를 반환"""
     if not root_key:
-        return
+        return False
     store = open_default_store()
     try:
-        store.write_table_view_state(root_key, state)
+        return store.write_table_view_state(root_key, state)
     finally:
         store.close()
 

@@ -35,7 +35,6 @@ from src.core.settings.app_state import (
 )
 from src.core.settings.state_codec import strip_jsonc_comments
 from src.core.settings.ui_state import (
-    ColumnFilterSnapshot,
     UiFilterState,
     UiLayoutState,
     UiState,
@@ -222,20 +221,6 @@ class TestAppStateModule(unittest.TestCase):
     def test_state_slice_helpers_update_and_copy_fields(self) -> None:
         """AppState의 상태 조각 도우미가 필드 갱신과 독립 사본을 제공함을 검증"""
         state = AppState()
-        snapshot = ColumnFilterSnapshot(selected_values=("h264",))
-        state.set_filter_search("intro")
-        state.set_filter_columns({"codec": snapshot})
-        state.set_filter_sort_keys([("bitrate", False)])
-        self.assertEqual(state.ui.filters.search, "intro")
-        self.assertEqual(state.ui.filters.columns, {"codec": snapshot})
-        self.assertEqual(state.ui.filters.sort_keys, [("bitrate", False)])
-        copied_columns = state.copy_filter_columns()
-        copied_columns.pop("codec")
-        self.assertIn("codec", state.ui.filters.columns)
-        copied_sort_keys = state.copy_filter_sort_keys()
-        copied_sort_keys.clear()
-        self.assertEqual(state.ui.filters.sort_keys, [("bitrate", False)])
-
         state.record_window_frame("GEOM", True)
         layout = state.layout_for_storage()
         self.assertIs(layout, state.ui.layout)

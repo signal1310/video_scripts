@@ -163,26 +163,6 @@ class AppState:
         self.ui.manual_target_tiers = targets
         self.ui.scale_algorithms = algorithms
 
-    def copy_filter_columns(self) -> dict[str, ColumnFilterSnapshot]:
-        """열별 필터 조건 저장값의 얕은 사본 반환"""
-        return dict(self.ui.filters.columns)
-
-    def copy_filter_sort_keys(self) -> list[tuple[str, bool]]:
-        """정렬 우선순위 저장값의 사본 반환"""
-        return list(self.ui.filters.sort_keys)
-
-    def set_filter_search(self, search: str) -> None:
-        """검색어 필터를 상태에 반영"""
-        self.ui.filters.search = search
-
-    def set_filter_columns(self, columns: dict[str, ColumnFilterSnapshot]) -> None:
-        """열별 필터 조건을 상태에 반영"""
-        self.ui.filters.columns = columns
-
-    def set_filter_sort_keys(self, sort_keys: list[tuple[str, bool]]) -> None:
-        """정렬 우선순위를 상태에 반영"""
-        self.ui.filters.sort_keys = sort_keys
-
     def record_window_frame(self, window_geometry: str, top_area_collapsed: bool) -> None:
         """창 지오메트리와 상단 영역 접힘 상태를 레이아웃에 기록"""
         self.ui.layout.window_geometry = window_geometry

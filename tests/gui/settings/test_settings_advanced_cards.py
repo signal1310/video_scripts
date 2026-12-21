@@ -340,7 +340,7 @@ class BitrateBaseCardTests(GuiTestCase):
         self.assertEqual(self.rows[key].title, "코덱")
         desc = self.rows[key].desc
         self.assertIn("목표 비트레이트를 이 코덱 단위로 보여 줄 뿐", desc)
-        self.assertIn("저장되는 값은 바뀌지 않습니다", desc)
+        self.assertIn("저장되는 값은 변경되지 않습니다", desc)
         self.assertNotIn("고급 기준", desc)
 
 

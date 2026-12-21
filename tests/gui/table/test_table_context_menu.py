@@ -783,7 +783,7 @@ class TestRowContextMenu(GuiTestCase):
                 self.assertFalse(action.isEnabled(), action.text())
                 self.assertEqual(action.toolTip(), MANUAL_TARGET_BUSY_TIP, action.text())
                 self.assertEqual(action.statusTip(), MANUAL_TARGET_BUSY_TIP, action.text())
-        self.assertEqual(MANUAL_TARGET_BUSY_TIP, "작업 중에는 직접 지정을 바꿀 수 없습니다.")
+        self.assertEqual(MANUAL_TARGET_BUSY_TIP, "작업 중에는 직접 지정을 변경할 수 없습니다.")
         busy = False
         actions = self._row_menu([self.clicked], to_remove=[])
         for label in labels:

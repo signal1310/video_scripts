@@ -270,7 +270,7 @@ class CompareTopBarTests(GuiTestCase):
         )
         checked = [action.data() for action in actions if action.isChecked()]
         self.assertEqual(checked, ["bicubic"])
-        self.assertEqual(actions[0].toolTip(), "최근접(Nearest) 보간입니다. 화소를 네모 그대로 키웁니다. 1:1 픽셀 비교에 알맞습니다.")
+        self.assertEqual(actions[0].toolTip(), "최근접(Nearest) 보간입니다. 화소를 정사각형 그대로 확대합니다. 1:1 픽셀 비교에 적합합니다.")
         actions[0].trigger()
         self.assertEqual(self.magnify_changes, ["nearest"])
         checked = [action.data() for action in actions if action.isChecked()]

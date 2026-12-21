@@ -650,7 +650,7 @@ class FrameAnalysisColumnModelTests(unittest.TestCase):
         self.assertEqual(
             self.model.data(index, _TOOLTIP),
             "이 영상은 잘라내지 않고 전체 화면을 유지합니다. "
-            "자동으로 감지한 활성 화면(734x444)은 쓰지 않습니다.",
+            "자동으로 감지한 활성 화면(734x444)은 사용하지 않습니다.",
         )
         self.assertIsNone(self.model.data(index, _FOREGROUND))
         self.assertEqual(

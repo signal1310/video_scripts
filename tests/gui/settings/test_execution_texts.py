@@ -15,7 +15,7 @@ from src.gui.settings.execution_texts import (
 )
 
 _H264_DESC: str = (
-    "결과 파일의 형식입니다. 현재 목표 인코딩 방식(H.264) 기준입니다. "
+    "결과 파일의 형식입니다. 현재 목표 인코딩 방식의 계열 이름(H.264)을 기준으로 합니다. "
     "원본 형식 유지(기본): MP4, MOV, MKV 원본은 같은 형식으로 저장하고, 그 밖의 형식은 MP4로 저장합니다. "
     "MP4로 바뀌는 형식(원본 형식 유지일 때): AVI(인코딩 태그를 기록할 수 없음), WMV(H.264 코덱을 표준으로 담지 못함), "
     "FLV(인코딩 태그를 기록할 수 없음), WebM(H.264 코덱을 표준으로 담지 못함), TS(인코딩 태그를 기록할 수 없음). "
@@ -23,7 +23,7 @@ _H264_DESC: str = (
     "비트맵 자막(PGS, VobSub 등)이 있는 영상은 두 방식 모두 MKV로 저장합니다. MP4에 저장할 수 없기 때문입니다."
 )
 _HEVC_DESC: str = (
-    "결과 파일의 형식입니다. 현재 목표 인코딩 방식(HEVC) 기준입니다. "
+    "결과 파일의 형식입니다. 현재 목표 인코딩 방식의 계열 이름(HEVC)을 기준으로 합니다. "
     "원본 형식 유지(기본): MP4, MOV, MKV 원본은 같은 형식으로 저장하고, 그 밖의 형식은 MP4로 저장합니다. "
     "MP4로 바뀌는 형식(원본 형식 유지일 때): AVI(HEVC 코덱을 표준으로 담지 못함), WMV(HEVC 코덱을 표준으로 담지 못함), "
     "FLV(HEVC 코덱을 표준으로 담지 못함), WebM(HEVC 코덱을 표준으로 담지 못함), TS(인코딩 태그를 기록할 수 없음). "
@@ -48,7 +48,7 @@ class BuildContainerDescTests(unittest.TestCase):
         desc = build_container_desc("av1")
         self.assertEqual(
             desc,
-            "결과 파일의 형식입니다. 현재 목표 인코딩 방식(AV1) 기준입니다. "
+            "결과 파일의 형식입니다. 현재 목표 인코딩 방식의 계열 이름(AV1)을 기준으로 합니다. "
             "원본 형식 유지(기본): MP4, MKV 원본은 같은 형식으로 저장하고, 그 밖의 형식은 MP4로 저장합니다. "
             "MP4로 바뀌는 형식(원본 형식 유지일 때): MOV(AV1 코덱을 표준으로 담지 못함), "
             "AVI(AV1 코덱을 표준으로 담지 못함), WMV(AV1 코덱을 표준으로 담지 못함), "
@@ -85,7 +85,7 @@ class BuildContainerDescTests(unittest.TestCase):
     def test_codec_tooltip_does_not_promise_device_support(self) -> None:
         """툴팁이 시험 실패 인코더 숨김과 재생 기기 지원 미보장을 알리는지 검증"""
         self.assertIn("시험 인코딩에 실패한 인코더는 목록에 나타나지 않으며", TOOLTIP_CODEC)
-        self.assertIn("모든 재생 기기에서 재생된다는 뜻은 아닙니다", TOOLTIP_CODEC)
+        self.assertIn("모든 재생 기기에서 재생되는 것은 아닙니다", TOOLTIP_CODEC)
         self.assertNotIn("샤나", TOOLTIP_CODEC)
 
     def test_archive_and_output_tooltips_state_only_where_the_folders_are_created(self) -> None:

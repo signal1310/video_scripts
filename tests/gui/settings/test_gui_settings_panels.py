@@ -621,6 +621,8 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
                     and row.minimumSizeHint().width() <= row.width()
                     and row.lbl_title.width()
                     >= row.lbl_title.fontMetrics().horizontalAdvance(row.title)
+                    and row.editor.mapTo(row, QPoint(0, 0)).x()
+                    > row.lbl_title.geometry().right()
                 ),
                 f"{width}px에서 제목 배치가 확정되지 않음",
             )

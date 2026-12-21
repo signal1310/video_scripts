@@ -122,7 +122,6 @@ _SPEED_EDIT_WIDTH: int = 92
 _SPEED_ROW_SPACING: int = 4
 _AUTO_SUFFIX: str = " (자동)"
 _ADVANCED_TITLE: str = "고급 설정"
-_ADVANCED_SUBTITLE: str = "(FFmpeg 경로, 자동 품질 조절, 실행 세부)"
 _CARD_ENCODE_TITLE: str = "인코딩"
 _CARD_RESULT_TITLE: str = "결과 파일"
 _CARD_RUN_TITLE: str = "실행 및 태그"
@@ -310,6 +309,7 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             TOOLTIP_NAME_CONFLICT, NAME_CONFLICT_CHOICES, row_key=_NAME_CONFLICT_KEY,
         )
         self.rows[_NAME_CONFLICT_KEY].enable_stacked_title()
+        self.rows[_NAME_CONFLICT_KEY].lock_title_inline()
         self.warning_name_conflict, self.lbl_name_conflict_warning_icon, self.lbl_name_conflict_warning = (
             self._build_name_conflict_warning(card_result)
         )
@@ -343,9 +343,7 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             KEEP_ENCODE_DESIGNATION_CHOICES, row_key=_KEEP_DESIGNATION_KEY,
         )
 
-        section_advanced = CollapsibleSection(
-            title=_ADVANCED_TITLE, subtitle=_ADVANCED_SUBTITLE, is_expanded=False
-        )
+        section_advanced = CollapsibleSection(title=_ADVANCED_TITLE, is_expanded=False)
         self.section_advanced = section_advanced
         card_paths = SettingsGroupCard(icon_name="terminal", title=_CARD_FFMPEG_TITLE)
         self.edit_ffmpeg = make_text_row(

@@ -107,7 +107,7 @@ class CleanupWindowTest(unittest.TestCase):
         """최근 변경 사유와 짧은 이유가 RECENT_WRITE_SEC에서 조립한 시간을 쓰는지 검증"""
         self.assertEqual(RECENT_WRITE_MINUTES, RECENT_WRITE_SEC // 60)
         minutes = RECENT_WRITE_SEC // 60
-        self.assertTrue(BLOCK_TEXTS[BlockReason.RECENT].startswith(f"최근 {minutes}분 안에 바뀌어"))
+        self.assertTrue(BLOCK_TEXTS[BlockReason.RECENT].startswith(f"최근 {minutes}분 안에 변경되어"))
         self.assertEqual(BLOCK_LABELS[BlockReason.RECENT], f"최근 {minutes}분 안에 변경")
 
     def test_blocked_rows_show_the_reason_in_their_own_column_and_selectable_rows_leave_it_empty(self) -> None:

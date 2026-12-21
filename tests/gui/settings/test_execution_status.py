@@ -57,7 +57,7 @@ class FfmpegStatusTests(unittest.TestCase):
         """버전을 아는 사용 가능 FFmpeg는 배지에 VMAF 지원 여부만, 확인한 버전 문자열은 툴팁에 보여 주는지 검증"""
         status = ffmpeg_status(_capability())
         self.assertEqual(status.object_name, STATUS_OBJECT_NORMAL)
-        self.assertEqual(status.text, "사용 가능: FFmpeg, VMAF 미지원")
+        self.assertEqual(status.text, "사용 가능: FFmpeg (VMAF 미지원)")
         self.assertIn("버전: 6.1", status.tooltip)
 
     def test_date_build_version_text_stays_out_of_the_badge_and_in_the_tooltip(self) -> None:
@@ -69,7 +69,7 @@ class FfmpegStatusTests(unittest.TestCase):
                 filters=frozenset({"libvmaf"}),
             )
         )
-        self.assertEqual(status.text, "사용 가능: FFmpeg, VMAF 지원")
+        self.assertEqual(status.text, "사용 가능: FFmpeg (VMAF 지원)")
         self.assertIn("버전: 2024-12-26-git-fe04b93afa-full_build-www.gyan.dev", status.tooltip)
         self.assertNotIn("5.1", status.tooltip)
 

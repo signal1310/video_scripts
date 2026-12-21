@@ -129,8 +129,8 @@ _APP = QApplication.instance() or QApplication([])
 # - 예 표가 H.264 기준 목표 비트레이트를 쓴다고 밝힌 문구로 갱신
 # - 개요와 절 문구에서 내부 결정 번호를 덜어 낸 렌더링 결과로 갱신
 # - 6절 활성 화면 항목을 다른 항목처럼 간결한 명사구로 줄인 문구로 갱신
-DARK_HTML_SHA256 = "b3a20eea3acbfc13d36a4d261152eee72e8db6f0ce86a31b81e6e6e7b1147df4"
-LIGHT_HTML_SHA256 = "cedd689e8bfa36bcfebf219cecb3d94faa85c8c6350a5b2bed891cf19aab506a"
+DARK_HTML_SHA256 = "fba38e5d9676b4dcde2238a0cfb8d8c388a8d3f6c6dc0bbbf9b0a4a76a342fa4"
+LIGHT_HTML_SHA256 = "2d0aafe3d20d0622f6eaf797e640bb23dacfb318f4cbd2b850eaec1ce7bba900"
 
 
 class TestHelpConceptsPage(unittest.TestCase):

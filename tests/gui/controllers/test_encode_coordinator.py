@@ -1421,7 +1421,7 @@ class EncodeCoordinatorTests(GuiTestCase):
         self.history.update_item(
             batch_id,
             source,
-            {"state": EncodeState.DISCARDED, "reason": "진행 중 중단, 예상 크기가 원본보다 큼", "early_stop_estimate_bytes": 150},
+            {"state": EncodeState.DISCARDED, "reason": "진행 중 중단(예상 크기 초과)", "early_stop_estimate_bytes": 150},
         )
         self._events().event_received.emit(EncodeEvent(EVENT_STATE, batch_id, source, state=EncodeState.DISCARDED))
         window = _find_progress_window()

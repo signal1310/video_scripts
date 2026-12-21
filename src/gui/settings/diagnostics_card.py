@@ -39,8 +39,8 @@ ACTION_BUTTON_SPACING: int = 6
 OPEN_FOLDER_TOOLTIP: str = "진단 로그와 비정상 종료 보고서, 진단 보고서 zip이 저장된 data/logs 폴더를 엽니다."
 OPEN_FOLDER_ACCESSIBLE_NAME: str = "진단 폴더 열기"
 CREATE_REPORT_TOOLTIP: str = (
-    "지금까지의 로그와 실행 환경을 모아 data/logs에 진단 보고서 zip을 만듭니다. "
-    "만든 뒤 폴더를 열어 확인할 수 있습니다."
+    "지금까지의 진단 정보(로그와 실행 환경)를 수집해 data/logs에 진단 보고서 zip을 생성합니다. "
+    "생성 후 폴더를 열어 확인할 수 있습니다."
 )
 CREATE_REPORT_ACCESSIBLE_NAME: str = "진단 보고서 만들기"
 

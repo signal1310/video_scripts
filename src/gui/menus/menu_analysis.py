@@ -82,7 +82,7 @@ def build_analysis_menu(
         lambda: None,
         action_id="analyze.frame_selected",
         icon_name="film",
-        status_tip="선택한 영상의 활성 화면과 축소 후보를 화질 분석합니다.",
+        status_tip="선택한 영상의 화질 분석을 실행합니다.",
     )
     act_frame_analysis_all = ctx.create_action(
         "전체 영상 화질 분석",

@@ -12,7 +12,7 @@ class EncodeReasonsTest(unittest.TestCase):
         """승인된 사유 문구가 그대로 유지되는지 검증"""
         self.assertEqual(reasons.TAG_MISSING, "인코딩 태그 누락")
         self.assertEqual(reasons.TAG_NOT_RECORDED, "인코딩 태그를 기록하지 못함(지원하지 않는 파일 구조)")
-        self.assertEqual(reasons.EARLY_STOP_REASON, "진행 중 중단, 예상 크기가 원본보다 큼")
+        self.assertEqual(reasons.EARLY_STOP_REASON, "진행 중 중단(예상 크기 초과)")
 
     def test_dynamic_reasons_embed_detail(self) -> None:
         """예외 메시지와 종료 코드가 사유 문구에 들어가는 형식을 검증"""
@@ -43,7 +43,7 @@ class EncodeReasonsTest(unittest.TestCase):
 
     def test_transform_reasons_embed_surge_percent(self) -> None:
         """변환 우선 사유는 원본 대비 증가 폭을 퍼센트로 붙이고, 급증 사유인지 구분됨을 검증"""
-        self.assertEqual(reasons.transform_priority_reason(1200, 1000), "변환 우선, 원본 대비 +20%")
+        self.assertEqual(reasons.transform_priority_reason(1200, 1000), "변환 우선(원본 대비 +20%)")
         self.assertEqual(reasons.transform_surge_reason(1400, 1000), "원본 대비 +40% 급증")
         self.assertTrue(reasons.is_transform_surge_reason(reasons.transform_surge_reason(1400, 1000)))
         self.assertFalse(reasons.is_transform_surge_reason(reasons.transform_priority_reason(1200, 1000)))

@@ -89,7 +89,7 @@ class TestEarlyStopWatch(unittest.TestCase):
 
     def test_reason_text_is_the_agreed_phrase(self) -> None:
         """사유 문구는 승인된 문구와 같음"""
-        self.assertEqual(EARLY_STOP_REASON, "진행 중 중단, 예상 크기가 원본보다 큼")
+        self.assertEqual(EARLY_STOP_REASON, "진행 중 중단(예상 크기 초과)")
 
     def test_for_job_uses_source_size_and_duration(self) -> None:
         """작업 항목의 원본 크기와 영상 길이로 판정 기준을 만듦"""

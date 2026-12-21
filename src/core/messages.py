@@ -178,7 +178,7 @@ def format_reanalysis_breakdown(
             )
         else:
             lines.append(
-                f"키프레임 간격이 없는 영상 {keyframe_missing}개: 키프레임 간격을 재지 않은 영상은 키프레임 교정 대상인지 알 수 없습니다. "
+                f"키프레임 간격이 없는 영상 {keyframe_missing}개: 키프레임 간격을 측정하지 않은 영상은 키프레임 초과 여부를 판정할 수 없습니다. "
                 "정밀 분석을 하면 함께 판정합니다."
             )
     lines.append("분석하기 전까지는 저장된 결과를 그대로 보여 줍니다.")

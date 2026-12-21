@@ -57,8 +57,7 @@ class ShortcutSpec:
 COMPARE_MENU_TEXT: str = "전후 비교..."
 RESET_COLUMNS_TEXT: str = "기본 열 너비, 표시, 순서 복원"
 RESET_COLUMNS_DESCRIPTION: str = (
-    "지금 열 프리셋을 기본으로 바꾸고 열 너비를 내용 폭 기준 기본 너비로, "
-    "열 표시와 순서를 기본 배치로 되돌립니다."
+    "지금 열 프리셋을 기본으로 변경하고 열 배치를 기본값으로 되돌립니다."
 )
 # - 메뉴 설명과 단축키 카탈로그가 같은 문구를 쓰도록 한곳에 둠
 ENCODE_WINDOW_DESCRIPTION: str = "인코딩 창을 엽니다."

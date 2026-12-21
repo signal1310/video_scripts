@@ -54,7 +54,7 @@ class ReanalysisNoticeTests(unittest.TestCase):
         )
         self.assertIn("빠른 분석 모드에서는 분석 형식이 바뀐 영상만 다시 분석합니다.", plan.tooltip)
         self.assertIn(
-            "키프레임 간격을 재지 않은 영상은 키프레임 교정 대상인지 알 수 없습니다. 정밀 분석을 하면 함께 판정합니다.",
+            "키프레임 간격을 측정하지 않은 영상은 키프레임 초과 여부를 판정할 수 없습니다. 정밀 분석을 하면 함께 판정합니다.",
             plan.tooltip,
         )
 

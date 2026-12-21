@@ -186,7 +186,7 @@ class TestDiscardRows(unittest.TestCase):
         done = os.path.join(root, "b.mp4")
         failed = os.path.join(root, "c.mp4")
         items = [
-            (discarded, EncodeState.DISCARDED, "진행 중 중단, 예상 크기가 원본보다 큼"),
+            (discarded, EncodeState.DISCARDED, "진행 중 중단(예상 크기 초과)"),
             (done, EncodeState.DONE, ""),
             (failed, EncodeState.FAILED, "인코딩 실패"),
         ]

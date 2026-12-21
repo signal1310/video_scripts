@@ -22,8 +22,8 @@ from src.core.encode.encode_progress_values import DiscardRow
 
 MB_BYTES: int = 1024 * 1024
 REASONS = DiscardReasons(
-    early_stop="진행 중 중단, 예상 크기가 원본보다 큼",
-    sample_predict="사전 예측, 예상 크기가 원본보다 큼",
+    early_stop="진행 중 중단(예상 크기 초과)",
+    sample_predict="사전 예측(예상 크기 초과)",
     larger_than_source="결과가 원본보다 큼",
 )
 

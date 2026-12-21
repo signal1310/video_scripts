@@ -183,8 +183,7 @@ class ShortcutLabelTests(unittest.TestCase):
         self.assertEqual(spec.label, "기본 열 너비, 표시, 순서 복원")
         self.assertEqual(
             spec.description,
-            "지금 열 프리셋을 기본으로 바꾸고 열 너비를 내용 폭 기준 기본 너비로, "
-            "열 표시와 순서를 기본 배치로 되돌립니다.",
+            "지금 열 프리셋을 기본으로 변경하고 열 배치를 기본값으로 되돌립니다.",
         )
 
 

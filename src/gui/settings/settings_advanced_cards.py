@@ -224,7 +224,7 @@ def build_display_format_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
         DisplayConfig,
         "fps_trim_whole",
         "FPS 정수 표기 방식",
-        "FPS가 정수일 때 30 또는 30.00 중 표기를 고릅니다.",
+        "FPS가 정수일 때 30 또는 30.00 중 표기를 선택합니다.",
         (
             ("정수 생략 (30)", True),
             ("고정 (30.00)", False),
@@ -274,8 +274,8 @@ def build_scale_algorithm_card(rows: dict[str, SettingRow]) -> SettingsGroupCard
         EncodeConfig,
         "scale_algorithm",
         SCALE_ALGORITHM_SETTING_TITLE,
-        "해상도 축소와 화질 분석, 전후 비교에 같은 보간 방식을 씁니다. "
-        "방식을 바꾸면 기존 화질 분석 결과를 다시 재야 하므로 다음 분석에서 새로 잽니다.",
+        "해상도 축소와 화질 분석, 전후 비교에 같은 보간 방식을 사용합니다. "
+        "방식을 변경하면 기존 화질 분석 결과를 다시 측정해야 하므로 다음 분석에서 새로 측정합니다.",
         SCALE_ALGORITHM_CHOICES,
         row_key="analysis.encode.scale_algorithm",
     )
@@ -300,7 +300,7 @@ def build_max_resolution_basis_card(rows: dict[str, SettingRow]) -> SettingsGrou
         "max_resolution_basis",
         "최대 해상도 기준",
         "최대 해상도는 화면 여백을 잘라낸 뒤 실제로 보이는 그림을 비교합니다. 그 그림의 어느 크기를 "
-        "상한과 견줄지 고르는 설정입니다. 예를 들어 1080p 상한의 2560x1080 영상은 기준에 따라 결과 크기가 "
+        "상한 기준으로 비교할지 선택하는 설정입니다. 예를 들어 1080p 상한의 2560x1080 영상은 기준에 따라 결과 크기가 "
         "달라지며, 선택지마다 그 크기를 설명해 두었습니다.",
         MAX_RESOLUTION_BASIS_CHOICES,
         row_key="analysis.encode.max_resolution_basis",
@@ -481,8 +481,8 @@ def build_bitrate_base_card(rows: dict[str, SettingRow]) -> SettingsGroupCard:
         BitrateModelConfig,
         "base_codec",
         "코덱",
-        "기준 영상이 어떤 코덱인지 고릅니다. 목표 비트레이트를 이 코덱 단위로 보여 줄 뿐, 저화질 보호 판정과 "
-        "저장되는 값은 바뀌지 않습니다.",
+        "기준 영상이 어떤 코덱인지 선택합니다. 목표 비트레이트를 이 코덱 단위로 보여 줄 뿐, 저화질 보호 판정과 "
+        "저장되는 값은 변경되지 않습니다.",
         BASE_CODEC_CHOICES,
         row_key=BASE_CODEC_ROW_KEY,
     )

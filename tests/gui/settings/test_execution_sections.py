@@ -250,8 +250,8 @@ class ExecutionTabPanelTests(GuiTestCase):
         self.assertEqual(combo.currentText(), "사용 안 함 (기본)")
         self.assertFalse(panel.read().ten_bit_output)
         tooltip = panel.rows[_TEN_BIT_OUTPUT_KEY].toolTip()
-        self.assertIn("파일이 약 5~10% 작아지고", tooltip)
-        self.assertIn("오래된 TV, 폰, VR 기기에서는 재생되지 않을 수 있", tooltip)
+        self.assertIn("파일 크기가 약 5~10% 감소하고", tooltip)
+        self.assertIn("구형 TV, 휴대폰, VR 기기에서는 재생되지 않을 수 있", tooltip)
 
         combo.setCurrentIndex(combo.findData(True))
         self.assertTrue(panel.read().ten_bit_output)
@@ -270,14 +270,14 @@ class ExecutionTabPanelTests(GuiTestCase):
         row = panel.rows[_CONTAINER_KEY]
 
         panel.load(ExecutionConfig(), EncodeConfig(encode_codec="hevc_nvenc"))
-        self.assertIn("현재 목표 인코딩 방식(HEVC)", row.desc)
+        self.assertIn("현재 목표 인코딩 방식의 계열 이름(HEVC)", row.desc)
         self.assertIn("AVI(HEVC 코덱을 표준으로 담지 못함)", row.desc)
         self.assertIn("TS(인코딩 태그를 기록할 수 없음)", row.desc)
         self.assertIn("비트맵 자막(PGS, VobSub 등)이 있는 영상은 두 방식 모두 MKV로 저장합니다", row.desc)
         self.assertIn("WMV", row.desc)
 
         panel.combo_encode_codec.setCurrentIndex(panel.combo_encode_codec.findData("libx264"))
-        self.assertIn("현재 목표 인코딩 방식(H.264)", row.desc)
+        self.assertIn("현재 목표 인코딩 방식의 계열 이름(H.264)", row.desc)
         self.assertIn("WMV(H.264 코덱을 표준으로 담지 못함)", row.desc)
         self.assertIn("AVI(인코딩 태그를 기록할 수 없음)", row.desc)
         self.assertIn("WebM(H.264 코덱을 표준으로 담지 못함)", row.desc)
@@ -495,10 +495,10 @@ class ExecutionTabPanelTests(GuiTestCase):
         panel.refresh_ffmpeg_status()
 
         # - 배치 전에는 폭이 좁은 기본값이라 표시 문구가 말줄임되므로, 줄이기 전 문구로 확인
-        self.assertEqual(panel.btn_ffmpeg_status.full_text, "사용 가능: FFmpeg, VMAF 미지원")
+        self.assertEqual(panel.btn_ffmpeg_status.full_text, "사용 가능: FFmpeg (VMAF 미지원)")
         self.assertEqual(
             panel.btn_ffmpeg_status.accessibleName(),
-            "FFmpeg 상태: 사용 가능: FFmpeg, VMAF 미지원",
+            "FFmpeg 상태: 사용 가능: FFmpeg (VMAF 미지원)",
         )
         self.assertEqual(panel.btn_ffmpeg_status.property("statusKind"), "ok")
         self.assertFalse(panel.btn_ffmpeg_status.icon().isNull())
@@ -552,7 +552,7 @@ class ExecutionTabPanelTests(GuiTestCase):
             panel.refresh_ffmpeg_status()
         _APP.processEvents()
 
-        self.assertEqual(panel.btn_ffmpeg_status.text(), "사용 가능: FFmpeg, VMAF 미지원")
+        self.assertEqual(panel.btn_ffmpeg_status.text(), "사용 가능: FFmpeg (VMAF 미지원)")
         self.assertLessEqual(panel.btn_ffmpeg_status.width(), panel.width())
 
     def test_unusable_ffmpeg_shows_reason_and_expands_advanced(self) -> None:
@@ -606,10 +606,10 @@ class ExecutionTabPanelTests(GuiTestCase):
 
         pending[0].run()
 
-        self.assertEqual(panel.btn_ffmpeg_status.full_text, "사용 가능: FFmpeg, VMAF 미지원")
+        self.assertEqual(panel.btn_ffmpeg_status.full_text, "사용 가능: FFmpeg (VMAF 미지원)")
         self.assertEqual(
             panel.btn_ffmpeg_status.accessibleName(),
-            "FFmpeg 상태: 사용 가능: FFmpeg, VMAF 미지원",
+            "FFmpeg 상태: 사용 가능: FFmpeg (VMAF 미지원)",
         )
         self.assertEqual(panel.btn_ffmpeg_status.property("statusKind"), "ok")
 
@@ -631,7 +631,7 @@ class ExecutionTabPanelTests(GuiTestCase):
         self.assertEqual(panel.btn_ffmpeg_status.full_text, "FFmpeg 상태 확인 중")
 
         pending[1].run()
-        self.assertEqual(panel.btn_ffmpeg_status.full_text, "사용 가능: FFmpeg, VMAF 미지원")
+        self.assertEqual(panel.btn_ffmpeg_status.full_text, "사용 가능: FFmpeg (VMAF 미지원)")
 
     def test_clicking_the_badge_forces_a_new_probe_despite_the_cache(self) -> None:
         """확인 결과가 캐시에 있어도 배지를 누르면 다시 확인하는지 검증"""
@@ -749,7 +749,7 @@ class ExecutionTabPanelTests(GuiTestCase):
         second.refresh_ffmpeg_status()
 
         self.assertEqual(second_spawns, [])
-        self.assertEqual(second.btn_ffmpeg_status.full_text, "사용 가능: FFmpeg, VMAF 미지원")
+        self.assertEqual(second.btn_ffmpeg_status.full_text, "사용 가능: FFmpeg (VMAF 미지원)")
 
     def test_codec_status_follows_the_encoder_list_and_the_trial_result(self) -> None:
         """목표 인코딩 방식이 목록에 있고 시험에 성공하면 사용 가능을 보여 주는지 검증"""

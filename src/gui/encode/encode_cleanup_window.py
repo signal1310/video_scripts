@@ -58,9 +58,9 @@ GROUP_TITLES: dict[LeftoverGroup, str] = {
 }
 PRESELECTED_GROUPS: frozenset[LeftoverGroup] = frozenset({LeftoverGroup.RECORDED, LeftoverGroup.OWN_RESULT})
 BLOCK_TEXTS: dict[BlockReason, str] = {
-    BlockReason.REPLACE: "교체 대기 결과라 옮길 수 없습니다. 교체를 마치거나 포기한 뒤 정리해 주세요.",
-    BlockReason.RESUME_TARGET: "이어서 인코딩 때 정리되는 임시 파일이라 옮길 수 없습니다. 이어서 인코딩하거나 이어 하지 않음을 고른 뒤 정리해 주세요.",
-    BlockReason.RECENT: f"최근 {RECENT_WRITE_MINUTES}분 안에 바뀌어 다른 프로그램이 쓰는 중일 수 있습니다. 잠시 뒤 다시 확인해 주세요.",
+    BlockReason.REPLACE: "교체 대기 결과라 이동할 수 없습니다. 교체를 완료하거나 포기한 뒤 정리해 주세요.",
+    BlockReason.RESUME_TARGET: "이어서 인코딩 때 정리되는 임시 파일이라 이동할 수 없습니다. 이어서 인코딩하거나 이어 하지 않음을 선택한 뒤 정리해 주세요.",
+    BlockReason.RECENT: f"최근 {RECENT_WRITE_MINUTES}분 안에 변경되어 다른 프로그램이 사용 중일 수 있습니다. 잠시 후 다시 확인해 주세요.",
 }
 BLOCK_LABELS: dict[BlockReason, str] = {
     BlockReason.REPLACE: "교체 대기 결과",
@@ -70,7 +70,7 @@ BLOCK_LABELS: dict[BlockReason, str] = {
 SUMMARY_TEMPLATE: str = "선택 {count}개, 용량 {size}"
 EMPTY_TEXT: str = "정리할 임시 파일이 없습니다."
 TRASH_ACCESSIBLE_NAME: str = "휴지통으로 이동"
-TRASH_TIP: str = "선택한 임시 파일을 휴지통으로 옮깁니다. 확인 창을 한 번 거칩니다."
+TRASH_TIP: str = "선택한 임시 파일을 휴지통으로 이동합니다. 확인 창을 한 번 거칩니다."
 CONFIRM_BODY_TEMPLATE: str = "임시 파일 {count}개, 약 {size}를 휴지통으로 옮길까요? 원본 영상 파일은 바뀌지 않습니다."
 CONFIRM_TRASH_TEXT: str = "휴지통으로 이동"
 CONFIRM_CANCEL_TEXT: str = "취소"

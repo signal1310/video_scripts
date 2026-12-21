@@ -119,10 +119,10 @@ COLUMN_PRESETS: dict[str, str] = {
 }
 # - 열 프리셋 항목의 목적 툴팁(docs/terminology/common.md 6.2절 승인 문구)
 PRESET_TOOLTIPS: dict[str, str] = {
-    PRESET_DEFAULT: "판정과 효과를 한눈에 보는 일상용 화면입니다.",
+    PRESET_DEFAULT: "일상 점검용 화면입니다.",
     PRESET_QUALITY: "해상도 판정 근거를 확인하는 화면입니다.",
-    PRESET_SPECS: "스트림 사양, 비트레이트, 용량을 비교하는 화면입니다.",
-    PRESET_ENCODE: "인코딩 직전에 대상과 예상 결과를 점검하는 화면입니다.",
+    PRESET_SPECS: "기술 사양을 비교하는 화면입니다.",
+    PRESET_ENCODE: "인코딩 직전 점검용 화면입니다.",
     PRESET_STRUCTURE: "파일 안에 무엇이 들어 있는지 보는 화면입니다.",
     PRESET_ALL: "모든 열을 보는 화면입니다.",
 }

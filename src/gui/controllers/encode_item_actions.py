@@ -28,7 +28,7 @@ RETRY_BUSY_TEXT: str = "이 항목은 이미 처리 중이거나 인코딩을 �
 FORFEIT_BUSY_TEXT: str = "이 항목은 이미 처리 중이거나 인코딩을 마무리하는 중이라 교체를 포기할 수 없습니다."
 DISCARD_BUSY_TEXT: str = "이 항목은 이미 처리 중이거나 인코딩을 마무리하는 중이라 결과를 폐기할 수 없습니다."
 REPLACE_BUSY_TEXT: str = "이 항목은 이미 처리 중이거나 인코딩을 마무리하는 중이라 그대로 교체할 수 없습니다."
-LEFTOVER_MISSING_TEXT: str = "임시 파일을 찾을 수 없습니다. 이미 지워졌거나 옮겨졌을 수 있습니다."
+LEFTOVER_MISSING_TEXT: str = "임시 파일을 찾을 수 없습니다. 이미 삭제되었거나 이동되었을 수 있습니다."
 
 
 def notify_text(parent: QWidget, text: str) -> None:

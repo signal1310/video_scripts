@@ -21,7 +21,7 @@ from src.gui.styles.qss_dialogs import DISCARD_STAGE_CHIP_OBJECT
 
 _APP = QApplication.instance() or QApplication([])
 MB_BYTES: int = 1024 * 1024
-REASONS = DiscardReasons(early_stop="진행 중 중단, 예상 크기가 원본보다 큼")
+REASONS = DiscardReasons(early_stop="진행 중 중단(예상 크기 초과)")
 
 
 def _detail(estimated: bool = True):

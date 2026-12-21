@@ -194,7 +194,7 @@ def validated_manual_rows(
             except ValueError:
                 if cleanup:
                     logger.info(
-                        "사용자 지정 활성 화면을 지웠습니다. 영상 프레임(%sx%s)을 벗어났습니다: %s",
+                        "사용자 지정 활성 화면을 삭제했습니다. 영상 프레임(%sx%s)을 벗어났습니다: %s",
                         width,
                         height,
                         path,
@@ -204,7 +204,7 @@ def validated_manual_rows(
             if current is None:
                 if cleanup:
                     logger.info(
-                        "사용자 지정 활성 화면을 지웠습니다. 영상 프레임 전체와 같습니다: %s", path
+                        "사용자 지정 활성 화면을 삭제했습니다. 영상 프레임 전체와 같습니다: %s", path
                     )
                     dropped.append(row)
                 continue

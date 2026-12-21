@@ -31,11 +31,11 @@ ORIGINAL_LABEL: str = "원본"
 DOWNSCALE_LABEL_TEMPLATE: str = "{tier} 축소 비교"
 RESULT_TARGET_TIP: str = (
     "원본과 실제로 인코딩한 결과 파일을 같은 시점에서 비교합니다. "
-    "인코딩 결과에는 코덱 압축으로 생긴 화질 차이가 담겨 있습니다."
+    "코덱 압축으로 생긴 화질 차이를 확인할 수 있습니다."
 )
 DOWNSCALE_TIP_TEMPLATE: str = (
-    "원본 프레임을 {tier} 규격으로 줄였다가 원본 크기로 되돌린 비교 프레임입니다. "
-    "축소 과정에서 생기는 화질 차이를 봅니다."
+    "원본 프레임을 {tier} 규격으로 축소한 뒤 원본 크기로 복원한 비교 프레임입니다. "
+    "축소 과정에서 생기는 화질 차이를 확인합니다."
 )
 MISSING_ORIGINAL_REASON: str = "원본 파일이 없어 비교할 수 없습니다."
 NO_TARGET_REASON: str = (

@@ -22,7 +22,11 @@ from src.service.encode.encode_leftovers import (
     scan_leftovers,
     trash_leftovers,
 )
-from src.service.encode.encode_reasons import REPLACE_FORFEITED, REPLACE_FORFEITED_PART_MISSING
+from src.service.encode.encode_reasons import (
+    REPLACE_FORFEITED,
+    REPLACE_FORFEITED_LEGACY,
+    REPLACE_FORFEITED_PART_MISSING,
+)
 
 OLD_MTIME_NS: int = 1_600_000_000 * 1_000_000_000
 OUTPUT_DIR: str = "_인코딩결과"
@@ -100,6 +104,8 @@ class ScanLeftoversTest(_LeftoverCase):
         """교체 포기 결과는 실제 결과물이라 막고, 같은 실패라도 교체 포기가 아니면 기록된 파일로 고를 수 있음"""
         forfeited = self._write("forfeited.mp4.part")
         self._batch("forfeited.mp4", EncodeState.FAILED, forfeited, REPLACE_FORFEITED)
+        legacy = self._write("legacy.mp4.part")
+        self._batch("legacy.mp4", EncodeState.FAILED, legacy, REPLACE_FORFEITED_LEGACY)
         without_part = self._write("without_part.mp4.part")
         self._batch(
             "without_part.mp4", EncodeState.FAILED, without_part, REPLACE_FORFEITED_PART_MISSING
@@ -108,6 +114,7 @@ class ScanLeftoversTest(_LeftoverCase):
         self._batch("failed.mp4", EncodeState.FAILED, failed, "다른 실패")
         found = self._scan()
         self.assertEqual(found["forfeited.mp4.part"].verdict.block, BlockReason.REPLACE)
+        self.assertEqual(found["legacy.mp4.part"].verdict.block, BlockReason.REPLACE)
         self.assertEqual(found["without_part.mp4.part"].verdict.block, BlockReason.REPLACE)
         self.assertEqual(found["failed.mp4.part"].verdict.group, LeftoverGroup.RECORDED)
 

@@ -323,7 +323,7 @@ class ResultDiscardDetailTests(unittest.TestCase):
             "",
             "결과 폐기",
             "판정 예상 60.0 MB, 추정 130.0 MB",
-            "진행 중 중단, 예상 크기가 원본보다 큼",
+            "진행 중 중단(예상 크기 초과)",
             source_path=self.source,
             delta="원본보다 30.0 MB 큼",
             tone=TONE_GREW,

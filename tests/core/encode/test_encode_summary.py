@@ -213,7 +213,7 @@ class AttentionBoxTests(unittest.TestCase):
                 estimated=True,
             )
         }
-        reasons = DiscardReasons(early_stop="진행 중 중단, 예상 크기가 원본보다 큼")
+        reasons = DiscardReasons(early_stop="진행 중 중단(예상 크기 초과)")
         box = attention_box(
             [
                 (source, EncodeState.DISCARDED, reasons.early_stop),

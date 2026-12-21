@@ -167,7 +167,10 @@ class NoticeTextTests(unittest.TestCase):
         )
         fast_breakdown = format_reanalysis_breakdown(1, 2, include_keyframe=False)
         self.assertIn("빠른 분석 모드에서는 분석 형식이 바뀐 영상만 다시 분석합니다.", fast_breakdown)
-        self.assertIn("키프레임 교정 대상인지 알 수 없습니다.", fast_breakdown)
+        self.assertIn(
+            "키프레임 간격을 측정하지 않은 영상은 키프레임 초과 여부를 판정할 수 없습니다.",
+            fast_breakdown,
+        )
         self.assertEqual(format_restore_progress(40), "파일 목록 확인 중(40개)")
         self.assertEqual(
             format_restore_progress(40, "약 15초 남음"), "파일 목록 확인 중(40개), 약 15초 남음"

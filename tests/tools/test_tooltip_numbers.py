@@ -20,7 +20,7 @@ KNOWN_OFFENDERS: dict[tuple[str, str], str] = {}
 # - 설정 상수로 정의되지 않은 경험적 추정치는 선택 판단 정보라 사유를 남기고 허용(docs/terminology/README.md 2.1절)
 ALLOWED_ESTIMATE_TOOLTIPS: dict[tuple[str, str], str] = {
     ("src/gui/settings/execution_texts.py", "TOOLTIP_TEN_BIT_OUTPUT"): (
-        "같은 화질에서 약 5~10% 작아지고 인코딩 시간이 약 1.3배 걸린다는 경험적 추정치"
+        "같은 화질에서 파일 크기가 약 5~10% 감소하고 인코딩 시간이 약 1.3배 증가한다는 경험적 추정치"
     ),
 }
 

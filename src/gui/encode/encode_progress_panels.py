@@ -67,11 +67,11 @@ RESULT_STATUS_ORDER: tuple[str, ...] = (
     STATUS_SKIPPED,
 )
 RETRY_ACCESSIBLE_NAME: str = "재시도"
-RETRY_TIP: str = "결과 파일을 저장 위치로 다시 옮깁니다. 실패하면 교체 대기로 남습니다."
+RETRY_TIP: str = "결과 파일을 저장 위치로 다시 이동합니다. 실패하면 교체 대기로 남습니다."
 REPLACE_ACCESSIBLE_NAME: str = "그대로 교체"
 REPLACE_TIP: str = "크기가 급증한 결과 파일을 원본 자리에 배치합니다. 원본은 되돌릴 수 없이 바뀝니다."
 FORFEIT_ACCESSIBLE_NAME: str = "교체 포기"
-FORFEIT_TIP: str = "이 영상을 실패로 처리하고 다시 시도하지 않습니다. 원본과 결과 파일은 그대로 남습니다."
+FORFEIT_TIP: str = "이 영상을 실패로 처리하고 다시 시도하지 않습니다. 두 파일 모두 그대로 남습니다."
 REVEAL_ACCESSIBLE_NAME: str = "위치 열기"
 REVEAL_TIP: str = "탐색기에서 이 파일을 선택해 엽니다."
 COMPARE_ACCESSIBLE_NAME: str = "전후 비교"
@@ -79,9 +79,9 @@ COMPARE_TIP: str = COMPARE_ACCESSIBLE_NAME
 COMPARE_DISABLED_TIP: str = "원본 파일이 없어 비교할 수 없습니다."
 COMPARE_ICON: str = "compare"
 TRASH_ACCESSIBLE_NAME: str = "휴지통으로 이동"
-TRASH_TIP: str = "이 영상의 임시 파일을 휴지통으로 옮깁니다. 확인 창을 한 번 거칩니다."
+TRASH_TIP: str = "이 영상의 임시 파일을 휴지통으로 이동합니다. 확인 창을 한 번 거칩니다."
 DISCARD_ACCESSIBLE_NAME: str = "결과 폐기"
-DISCARD_TIP: str = "임시 결과 파일을 지우고 원본은 그대로 둡니다. 확인 창을 한 번 거칩니다."
+DISCARD_TIP: str = "임시 결과 파일을 삭제하고 원본은 그대로 둡니다. 확인 창을 한 번 거칩니다."
 DECODE_RETRY_BADGE: str = "CPU 디코딩 재시도"
 DECODE_RETRY_TIP: str = (
     "하드웨어 디코딩에 실패해 CPU 디코딩으로 다시 시도해 인코딩을 마친 영상입니다."

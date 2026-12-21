@@ -403,7 +403,7 @@ class FrameAnalysisController:
         self._apply_results(show_columns=False)
         self._host.re_evaluate(lambda: None)
         self._host.notify(
-            "VR 영상으로 보호를 켰습니다. 다음 화질 분석부터 여백 감지와 잘라내기에서 보호합니다."
+            "VR 영상으로 보호를 켰습니다. 다음 화질 분석부터 자동 여백 처리에서 보호합니다."
             if protected
             else "VR 영상으로 보호를 껐습니다. 다음 화질 분석부터 여백을 다시 감지합니다."
         )
@@ -476,7 +476,7 @@ class FrameAnalysisController:
         self._host.notify(
             "사용자 지정 활성 화면을 저장했습니다. 이 영상은 인코딩할 때 지정한 영역을 잘라냅니다."
             if frame is not None
-            else "사용자 지정 활성 화면을 지웠습니다. 이 영상은 자동으로 감지한 활성 화면을 씁니다."
+            else "사용자 지정 활성 화면을 삭제했습니다. 이 영상은 자동으로 감지한 활성 화면을 사용합니다."
         )
 
     def _clear_preparing_state(self) -> None:

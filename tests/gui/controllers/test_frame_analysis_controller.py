@@ -952,7 +952,7 @@ class ControllerTests(_ControllerCase):
         self.assertEqual(self.reevaluated, 2)
         self.assertEqual(
             self.notifications[-1],
-            "사용자 지정 활성 화면을 지웠습니다. 이 영상은 자동으로 감지한 활성 화면을 씁니다.",
+            "사용자 지정 활성 화면을 삭제했습니다. 이 영상은 자동으로 감지한 활성 화면을 사용합니다.",
         )
 
     def test_set_manual_active_frame_returns_early_without_targets(self) -> None:

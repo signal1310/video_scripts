@@ -32,15 +32,19 @@ INTEGRITY_FAILED: str = "결과 파일 손상 검사 실패"
 RESUME_SOURCE_CHANGED: str = "원본이 바뀌어 재개 제외"
 RESUME_ARGS_CHANGED: str = "인코딩 방식이 바뀌어 재개 제외"
 ARCHIVE_INTERRUPTED: str = "중단으로 교체 미완료"
-EARLY_STOP_REASON: str = "진행 중 중단, 예상 크기가 원본보다 큼"
-SAMPLE_PREDICT_REASON: str = "사전 예측, 예상 크기가 원본보다 큼"
-REPLACE_FORFEITED: str = "교체를 포기했습니다. 원본과 결과 파일이 모두 남아 있습니다."
+EARLY_STOP_REASON: str = "진행 중 중단(예상 크기 초과)"
+SAMPLE_PREDICT_REASON: str = "사전 예측(예상 크기 초과)"
+REPLACE_FORFEITED: str = "교체를 포기했습니다. 두 파일 모두 남아 있습니다."
+# - 예전 이력에 저장된 교체 포기 사유. 저장된 행을 보호하려고 계속 인식함
+REPLACE_FORFEITED_LEGACY: str = "교체를 포기했습니다. 원본과 결과 파일이 모두 남아 있습니다."
 # - 임시 결과 파일이 이미 사라진 교체 대기 항목의 포기 사유. 남은 파일이 원본뿐이라 위 문구를 쓰지 않음
 REPLACE_FORFEITED_PART_MISSING: str = (
     "교체를 포기했습니다. 원본은 그대로 두었고 임시 결과 파일은 남아 있지 않습니다."
 )
 # - 포기로 실패한 항목의 사유. 결과물이 원본 자리를 기다리는 상태라 정리 대상에서 보호함
-FORFEITED_REASONS: frozenset[str] = frozenset({REPLACE_FORFEITED, REPLACE_FORFEITED_PART_MISSING})
+FORFEITED_REASONS: frozenset[str] = frozenset(
+    {REPLACE_FORFEITED, REPLACE_FORFEITED_LEGACY, REPLACE_FORFEITED_PART_MISSING}
+)
 PART_MISSING_UNVERIFIED: str = (
     "임시 결과 파일이 없어 결과 파일이 앞선 배치의 결과인지 확인할 수 없습니다. 원본은 그대로 두었습니다."
 )
@@ -72,7 +76,7 @@ def _surge_percent(output_size_bytes: int, source_size_bytes: int) -> int:
 
 def transform_priority_reason(output_size_bytes: int, source_size_bytes: int) -> str:
     """변환 우선 인코딩 결과가 원본보다 커졌을 때 사유(변환 우선 급증 상한 안)"""
-    return f"{TRANSFORM_PRIORITY}, {TRANSFORM_SIZE_SURGE_PREFIX}{_surge_percent(output_size_bytes, source_size_bytes)}%"
+    return f"{TRANSFORM_PRIORITY}({TRANSFORM_SIZE_SURGE_PREFIX}{_surge_percent(output_size_bytes, source_size_bytes)}%)"
 
 
 def transform_surge_reason(output_size_bytes: int, source_size_bytes: int) -> str:

@@ -226,7 +226,7 @@ class TestGuiTasksAndSessionIntegration(GuiTestCase):
                 self._wait_for_worker_idle(win)
                 self.assertIn("정밀 분석이 필요한 영상 1개", win.footer_bar.lbl_status.text())
                 self.assertIn(
-                    "키프레임 간격을 재지 않은 영상은 키프레임 교정 대상인지 알 수 없습니다.",
+                    "키프레임 간격을 측정하지 않은 영상은 키프레임 초과 여부를 판정할 수 없습니다.",
                     win.footer_bar.lbl_status.toolTip(),
                 )
 

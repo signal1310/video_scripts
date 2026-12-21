@@ -83,7 +83,7 @@ RowScaleAlgorithmApplier = Callable[[list[VideoEvaluation], "str | None"], objec
 # - (대상 영상 목록, 검은 여백만 감지 여부)를 받는 화질 분석 실행 함수
 RowFrameAnalysisOpener = Callable[[list[VideoEvaluation], bool], None]
 _FRAME_ANALYSIS_LABEL: str = "선택 영상 화질 분석"
-_FRAME_ANALYSIS_TIP: str = "선택한 영상의 활성 화면과 축소 후보를 화질 분석합니다."
+_FRAME_ANALYSIS_TIP: str = "선택한 영상의 화질 분석을 실행합니다."
 _CROP_SCAN_LABEL: str = "선택 영상 여백 감지"
 _CROP_SCAN_TIP: str = "선택한 영상의 화면 여백을 빠르게 감지합니다."
 _CROP_ICON: str = "crop"

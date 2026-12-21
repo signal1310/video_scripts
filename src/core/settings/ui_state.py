@@ -123,10 +123,10 @@ COMPARE_MAGNIFY_FILTER_LABELS: dict[str, str] = {
     COMPARE_MAGNIFY_LANCZOS: "가장 선명하게",
 }
 COMPARE_MAGNIFY_FILTER_TIPS: dict[str, str] = {
-    COMPARE_MAGNIFY_NEAREST: "최근접(Nearest) 보간입니다. 화소를 네모 그대로 키웁니다. 1:1 픽셀 비교에 알맞습니다.",
+    COMPARE_MAGNIFY_NEAREST: "최근접(Nearest) 보간입니다. 화소를 정사각형 그대로 확대합니다. 1:1 픽셀 비교에 적합합니다.",
     COMPARE_MAGNIFY_BILINEAR: "쌍선형(Bilinear) 보간입니다. 이웃 화소를 섞어 매끈하게 키웁니다. 윤곽이 조금 흐려집니다.",
-    COMPARE_MAGNIFY_BICUBIC: "쌍삼차(Bicubic) 보간입니다. 윤곽을 살리면서 매끈하게 키웁니다.",
-    COMPARE_MAGNIFY_LANCZOS: "란초스(Lanczos) 보간입니다. 가장 또렷하게 키웁니다. 윤곽 주변에 얇은 테두리가 생길 수 있습니다.",
+    COMPARE_MAGNIFY_BICUBIC: "쌍삼차(Bicubic) 보간입니다. 윤곽을 유지하면서 완만하게 확대합니다.",
+    COMPARE_MAGNIFY_LANCZOS: "란초스(Lanczos) 보간입니다. 가장 선명하게 확대합니다. 윤곽 주변에 미세한 테두리가 생길 수 있습니다.",
 }
 COMPARE_MAGNIFY_FILTER_TIP: str = (
     f"{COMPARE_MAGNIFY_MIN_PERCENT}% 이상으로 확대할 때 화면에 그리는 방식을 선택합니다. "

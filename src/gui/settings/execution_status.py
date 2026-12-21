@@ -17,8 +17,8 @@ _UNKNOWN_VERSION_TEXT: str = "버전을 확인하지 못해 그대로 사용합�
 _UNKNOWN_VERSION_DETAIL: str = "확인하지 못함"
 VMAF_SUPPORTED_TEXT: str = "VMAF 지원"
 VMAF_MISSING_TEXT: str = "VMAF 미지원"
-_VMAF_SUPPORTED_DETAIL: str = "화질 지표 VMAF를 잴 수 있습니다."
-_VMAF_MISSING_DETAIL: str = "화질 지표 VMAF를 잴 수 없어 SSIM으로 대신 잽니다."
+_VMAF_SUPPORTED_DETAIL: str = "화질 지표 VMAF를 측정할 수 있습니다."
+_VMAF_MISSING_DETAIL: str = "화질 지표 VMAF를 측정할 수 없어 SSIM으로 대신 측정합니다."
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,7 +81,7 @@ def ffmpeg_status(capability: FfmpegCapability) -> FfmpegStatus:
         # - 버전을 읽지 못해도 VMAF 지원 여부는 툴팁에 남기고 배지 문구는 짧게 유지
         return FfmpegStatus(STATUS_OBJECT_NORMAL, f"사용 가능: {_UNKNOWN_VERSION_TEXT}", tooltip)
     vmaf = VMAF_SUPPORTED_TEXT if capability.has_vmaf else VMAF_MISSING_TEXT
-    return FfmpegStatus(STATUS_OBJECT_NORMAL, f"사용 가능: FFmpeg, {vmaf}", tooltip)
+    return FfmpegStatus(STATUS_OBJECT_NORMAL, f"사용 가능: FFmpeg ({vmaf})", tooltip)
 
 
 def codec_status(capability: FfmpegCapability | None, codec: str, cache: EncoderTrialCache) -> CodecStatus:

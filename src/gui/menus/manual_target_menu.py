@@ -42,7 +42,7 @@ MANUAL_TARGET_BITRATE_FIT_NONE_TIP: str = (
 )
 # - 해상도 선택이 인코딩 지정/제외를 대체한다는 하위 메뉴 안내. 하위 메뉴 제목 툴팁과 `자동` 항목 툴팁에 함께 둠
 MANUAL_TARGET_MENU_TIP: str = (
-    "출력 해상도를 고르면 인코딩 지정과 인코딩 제외가 해제되고, 자동은 모두 해제합니다."
+    "출력 해상도를 선택하면 인코딩 지정과 인코딩 제외가 해제되고, 자동은 모두 해제합니다."
 )
 ENCODE_DESIGNATION_LABEL: str = "인코딩 지정"
 ENCODE_DESIGNATION_REPLACE_TIP_TEMPLATE: str = (
@@ -52,7 +52,7 @@ ENCODE_EXCLUDE_LABEL: str = "인코딩 제외"
 ENCODE_EXCLUDE_TIP: str = (
     "자동 판정과 관계없이 이 영상을 인코딩 대상에서 빼고 원본을 보존합니다. 다시 누르면 해제됩니다."
 )
-MANUAL_TARGET_BUSY_TIP: str = "작업 중에는 직접 지정을 바꿀 수 없습니다."
+MANUAL_TARGET_BUSY_TIP: str = "작업 중에는 직접 지정을 변경할 수 없습니다."
 MANUAL_TARGET_CLEAR_ALL_LABEL: str = "직접 지정 모두 해제"
 MANUAL_TARGET_CLEAR_ALL_TIP: str = (
     "출력 해상도, 크기 조절 방식, 인코딩 지정, 인코딩 제외를 모두 해제합니다."

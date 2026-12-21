@@ -378,7 +378,7 @@ class MainMenuControllerEncodeTests(unittest.TestCase):
             self.assertEqual(action.toolTip(), MANUAL_TARGET_BUSY_TIP)
             self.assertEqual(action.statusTip(), MANUAL_TARGET_BUSY_TIP)
             self.assertNotEqual(action.toolTip(), "작업 중에는 출력 해상도를 지정할 수 없습니다.")
-        self.assertEqual(MANUAL_TARGET_BUSY_TIP, "작업 중에는 직접 지정을 바꿀 수 없습니다.")
+        self.assertEqual(MANUAL_TARGET_BUSY_TIP, "작업 중에는 직접 지정을 변경할 수 없습니다.")
         for submenu in (controller.manual_target_menu, controller.scale_algorithm_menu):
             submenu.aboutToShow.emit()
             entries = [action for action in submenu.actions() if not action.isSeparator()][1:]

@@ -313,7 +313,7 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         term="절약 선별 기준",
         shorts=("절약 선별 기준", ),
         where="설정 (환경 설정)",
-        desc="과화질 영상을 인코딩할지 정할 때 분당 절약의 작업 시간을 영상 재생 시간으로 잴지(재생 시간 기준, 기본값), 예상 인코딩 시간으로 잴지(예상 인코딩 시간 기준) 고르는 설정입니다. 재생 시간 기준만 대용량 절약 예외를 적용합니다.",
+        desc="과화질 영상을 인코딩할지 정할 때 분당 절약의 작업 시간을 영상 재생 시간으로 측정할지(재생 시간 기준, 기본값), 예상 인코딩 시간으로 측정할지(예상 인코딩 시간 기준) 선택하는 설정입니다. 재생 시간 기준만 대용량 절약 예외를 적용합니다.",
         values=(),
         example="",
         keywords="절약 선별 재생 예상 인코딩 시간 기준 분당",
@@ -703,7 +703,7 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         term="구형 코덱 호환 인코딩",
         shorts=(),
         where="설정의 판별 기준 범주",
-        desc="하드웨어 디코딩을 지원하지 않는 구형 코덱(WMV3, VC-1, VP8, FLV1, Theora 등)을 절약 선별 없이 표준 코덱과 1초 키프레임으로 강제 인코딩할지 고르는 설정입니다.",
+        desc="하드웨어 디코딩을 지원하지 않는 구형 코덱(WMV3, VC-1, VP8, FLV1, Theora 등)을 절약 선별 없이 표준 코덱과 1초 키프레임으로 강제 인코딩할지 선택하는 설정입니다.",
         values=(),
         example="",
         keywords="구형 코덱 호환 인코딩 force_legacy_compat wmv3 vc1 vp8",
@@ -732,7 +732,7 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
     ),
     GlossaryTerm(
         category="criteria", term="최대 해상도 기준", shorts=(), where="해상도 및 분석 고급 설정",
-        desc="최대 해상도는 화면 여백을 잘라낸 뒤 실제로 보이는 그림을 비교합니다. 그 그림의 어느 크기를 상한과 견줄지 고르는 설정입니다. 짧은 변은 짧은 변만 상한에 맞춰 긴 변이 규격을 넘을 수 있고, 전체 픽셀 수는 규격의 화소 수를 상한으로 두어 모양을 유지한 채 줄이며, 가로 / 세로 한도는 16:9 규격 박스에 맞춥니다. 1080p 상한의 2560x1080 영상은 짧은 변이면 2560x1080 그대로, 전체 픽셀 수면 약 2216x932, 가로 / 세로 한도면 1920x808이 됩니다.",
+        desc="최대 해상도는 화면 여백을 잘라낸 뒤 실제로 보이는 그림을 비교합니다. 그 그림의 어느 크기를 상한 기준으로 비교할지 선택하는 설정입니다. 짧은 변은 짧은 변만 상한에 맞춰 긴 변이 규격을 넘을 수 있고, 전체 픽셀 수는 규격의 화소 수를 상한으로 두어 모양을 유지한 채 줄이며, 가로 / 세로 한도는 16:9 규격 박스에 맞춥니다. 1080p 상한의 2560x1080 영상은 짧은 변이면 2560x1080 그대로, 전체 픽셀 수면 약 2216x932, 가로 / 세로 한도면 1920x808이 됩니다.",
         values=(), example="", keywords="최대 해상도 기준 max_resolution_basis 짧은 변 전체 픽셀 수 가로 세로 한도 활성 화면 2560x1080",
     ),
     GlossaryTerm(
@@ -775,7 +775,7 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         values=(), example="", keywords="화질 분석 frame analysis 왕복 VMAF SSIM 축소 후보"),
     GlossaryTerm(
         category="quality", term="활성 화면", shorts=(), where="표 열, 활성 화면 툴팁", desc=f"화면 여백을 뺀 실제 화면 영역입니다. 이 크기로 화질 기준값과 축소 후보를 계산합니다. 화면 여백은 검은색뿐 아니라 회색, 흰색 같은 단색 여백도 여러 지점의 휘도가 같은 두께와 밝기를 보일 때 인정합니다. 여백이 없으면 {ACTIVE_FRAME_FULL_TEXT}로 표시하고, VR 보호 영상은 {ACTIVE_FRAME_VR_TEXT}로 표시합니다. 자동 분석에서 건너뛴 HDR 영상은 {ACTIVE_FRAME_HDR_TEXT}로, 여백 감지에 실패한 영상은 {ACTIVE_FRAME_FAILED_TEXT}로 표시하며, 미리 보기의 여백 미리 보기에서 손잡이로 직접 지정하면 그 영역을 씁니다.",
-        values=(GlossaryValue(ACTIVE_FRAME_FULL_TEXT, "여백이 없어 전체 화면을 활성 화면으로 씁니다."), GlossaryValue(ACTIVE_FRAME_VR_TEXT, "여백 감지와 잘라내기에서만 보호하며 축소 후보는 정상 측정합니다."), GlossaryValue(ACTIVE_FRAME_HDR_TEXT, "HDR 영상이라 자동 배치가 활성 화면 분석을 건너뛰었습니다. 우클릭 분석으로 잰 결과가 있으면 그 결과를 보여 줍니다."), GlossaryValue(ACTIVE_FRAME_FAILED_TEXT, "여백을 감지하지 못했습니다. 영상을 읽지 못한 지점이 있어 전체 화면을 그대로 씁니다. 다시 감지하면 재시도합니다."), GlossaryValue(ACTIVE_FRAME_KEEP_FULL_TEXT, "영상별로 잘라내기를 제외해 전체 화면을 유지합니다. 자동으로 감지한 활성 화면은 인코딩에 쓰지 않습니다."), GlossaryValue(CROP_REVIEW_TEXT, "일부 지점의 여백이 어두워 감지에서 제외된 영상입니다. 직접 지정할 때까지 자동 잘라내기를 보류하고 전체 화면을 유지합니다."), GlossaryValue("직접 지정", "손잡이로 정한 영역입니다. VR 보호가 아니면 자동 감지보다 우선하며, 전역 잘라내기 설정과 무관하게 적용합니다.")), example="", keywords="활성 화면 화면 여백 cropdetect VR 보호 직접 지정 수동 크롭 감지 실패 HDR 전체 화면 유지 여백 확인 필요"),
+        values=(GlossaryValue(ACTIVE_FRAME_FULL_TEXT, "여백이 없어 전체 화면을 활성 화면으로 씁니다."), GlossaryValue(ACTIVE_FRAME_VR_TEXT, "여백 감지와 잘라내기에서만 보호하며 축소 후보는 정상 측정합니다."), GlossaryValue(ACTIVE_FRAME_HDR_TEXT, "HDR 영상이라 자동 배치가 활성 화면 분석을 건너뛰었습니다. 우클릭 분석으로 잰 결과가 있으면 그 결과를 보여 줍니다."), GlossaryValue(ACTIVE_FRAME_FAILED_TEXT, "여백을 감지하지 못했습니다. 영상을 읽지 못한 지점이 있어 전체 화면을 그대로 사용합니다. 다시 감지하면 재시도합니다."), GlossaryValue(ACTIVE_FRAME_KEEP_FULL_TEXT, "영상별로 잘라내기를 제외해 전체 화면을 유지합니다. 자동으로 감지한 활성 화면은 인코딩에 사용하지 않습니다."), GlossaryValue(CROP_REVIEW_TEXT, "일부 지점의 여백이 어두워 감지에서 제외된 영상입니다. 직접 지정할 때까지 자동 잘라내기를 보류하고 전체 화면을 유지합니다."), GlossaryValue("직접 지정", "손잡이로 정한 영역입니다. VR 보호가 아니면 자동 감지보다 우선하며, 전역 잘라내기 설정과 무관하게 적용합니다.")), example="", keywords="활성 화면 화면 여백 cropdetect VR 보호 직접 지정 수동 크롭 감지 실패 HDR 전체 화면 유지 여백 확인 필요"),
     GlossaryTerm(
         category="quality", term="축소 후보", shorts=("축소 후보 해상도",), where="표 열, 축소 후보 툴팁", desc="화질 분석에서 원본을 그 규격으로 줄였다 되돌려도 화질 차이가 기준 안에 있다고 판정한 가장 낮은 해상도 규격입니다. 후보가 없으면 유지, 유효 구간이 없으면 측정 불가로 표시합니다.",
         values=(GlossaryValue("유지", "축소 기준을 넘는 규격이 없어 원래 해상도를 유지하는 편이 좋습니다."), GlossaryValue("측정 불가", "유효 구간이 없어 축소 후보를 판정하지 못했습니다.")), example="", keywords="축소 후보 downscale candidate 720p 1080p 유지 측정 불가"),
@@ -865,7 +865,7 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         values=(), example="", keywords="FFmpeg 명령 기록 command history 실행 인자 복사"),
     GlossaryTerm(
         category="criteria", term="크기 조절 방식", shorts=(), where="설정의 고급 해상도 축소 보간 카드",
-        desc="해상도를 줄일 때 쓰는 보간 방식을 고르는 설정입니다. 값은 FFmpeg scale의 flags 이름 그대로이며 인코딩, 화질 분석, 전후 비교가 같은 값을 씁니다. 바꾸면 화질 분석 결과를 새 방식으로 다시 잽니다.",
+        desc="해상도를 줄일 때 사용하는 보간 방식을 선택하는 설정입니다. 값은 FFmpeg scale의 flags 이름 그대로이며 인코딩, 화질 분석, 전후 비교가 같은 값을 사용합니다. 변경하면 화질 분석 결과를 새 방식으로 다시 측정합니다.",
         values=(), example="", keywords="크기 조절 방식 scale_algorithm 보간 bicubic lanczos"),
 )
 

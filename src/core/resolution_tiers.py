@@ -287,26 +287,26 @@ SCALE_ALGORITHMS: tuple[ScaleAlgorithm, ...] = (
     ScaleAlgorithm(
         "fast_bilinear",
         "빠른 쌍선형",
-        "가장 빠르지만 계단 현상이 두드러집니다. 저해상도 미리 보기용입니다.",
+        "속도가 가장 높지만 계단 현상이 심합니다. 저해상도 미리 보기용입니다.",
     ),
-    ScaleAlgorithm("bilinear", "쌍선형", "부드럽지만 세부가 흐려집니다. 매우 빠릅니다."),
+    ScaleAlgorithm("bilinear", "쌍선형", "완만하지만 세부가 흐려집니다. 속도가 매우 높습니다."),
     ScaleAlgorithm(
-        "bicubic", "쌍삼차 (기본)", "속도와 선명도의 균형이 좋아 FFmpeg 기본값으로 쓰입니다."
+        "bicubic", "쌍삼차 (기본)", "속도 대비 선명도 균형이 우수해 FFmpeg 기본값으로 사용됩니다."
     ),
     ScaleAlgorithm(
         "experimental", "실험적", "FFmpeg가 실험적으로 제공하는 방식입니다. 일반 용도로는 권장하지 않습니다."
     ),
-    ScaleAlgorithm("neighbor", "최근접", "가장 빠르지만 픽셀이 각지고 계단 현상이 심합니다."),
-    ScaleAlgorithm("area", "영역 평균", "축소에 강해 계단 현상이 적고 텍스트가 또렷합니다."),
+    ScaleAlgorithm("neighbor", "최근접", "속도가 가장 높지만 픽셀이 사각형으로 표시되고 계단 현상이 심합니다."),
+    ScaleAlgorithm("area", "영역 평균", "축소에 강해 계단 현상이 적고 텍스트가 선명합니다."),
     ScaleAlgorithm(
-        "bicublin", "쌍삼차 (축소 전용)", "축소에는 쌍삼차, 확대에는 쌍선형을 적용하는 조합입니다."
+        "bicublin", "쌍삼차 (색차 선형)", "휘도에는 쌍삼차를 적용하고 색차에는 쌍선형을 적용하는 조합입니다."
     ),
-    ScaleAlgorithm("gauss", "가우시안", "흐림이 강해 부드럽지만 세부가 뭉개집니다."),
-    ScaleAlgorithm("sinc", "싱크", "링잉이 적은 고품질 방식이지만 처리 속도가 느립니다."),
+    ScaleAlgorithm("gauss", "가우시안", "흐림이 강해 완만하지만 세부가 흐려집니다."),
+    ScaleAlgorithm("sinc", "싱크", "링잉이 적은 고품질 방식이지만 처리 속도가 낮습니다."),
     ScaleAlgorithm(
-        "lanczos", "란초스", "가장 선명하지만 링잉과 파일 크기 증가가 조금 있습니다."
+        "lanczos", "란초스", "가장 선명하지만 링잉이 약간 생기고 용량이 약간 증가합니다."
     ),
-    ScaleAlgorithm("spline", "스플라인", "부드럽고 자연스러운 결과를 내지만 처리 속도가 느립니다."),
+    ScaleAlgorithm("spline", "스플라인", "완만하고 자연스러운 결과를 제공하지만 처리 속도가 낮습니다."),
 )
 SCALE_ALGORITHM_VALUES: tuple[str, ...] = tuple(algorithm.value for algorithm in SCALE_ALGORITHMS)
 SCALE_ALGORITHM_CHOICES: tuple[tuple[str, str], ...] = tuple(

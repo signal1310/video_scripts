@@ -13,7 +13,7 @@ from src.gui.menus.menu_base import add_menu_intro
 
 SCALE_ALGORITHM_MENU_TITLE: str = "크기 조절 방식 지정"
 SCALE_ALGORITHM_MENU_TIP: str = (
-    "크기 조절 방식을 고르면 이 영상에만 적용되고, 자동은 지정을 해제해 설정의 방식을 따릅니다."
+    "크기 조절 방식을 선택하면 이 영상에만 적용되며 자동은 지정을 해제해 설정의 방식을 따릅니다."
 )
 SCALE_ALGORITHM_GROUP_NAME: str = "ScaleAlgorithmActionGroup"
 SCALE_ALGORITHM_AUTO_LABEL: str = "자동"

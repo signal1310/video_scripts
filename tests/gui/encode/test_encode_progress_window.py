@@ -1657,7 +1657,7 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertTrue(window.confirm_separate_overwrite(3))
         question = OVERWRITE_CONFIRM_TEMPLATE.format(count=3)
         self.assertIn("되돌릴 수 없", question)
-        self.assertIn("원본과 원본 보관 폴더는 바뀌지 않습니다", question)
+        self.assertIn("원본 데이터는 원본 보관 폴더를 포함해 변경되지 않습니다", question)
         self.assertEqual(self.asked, [question, question])
 
     def test_set_resumed_hides_the_brief_and_keeps_the_live_summary(self) -> None:

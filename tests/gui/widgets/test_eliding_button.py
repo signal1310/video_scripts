@@ -62,9 +62,9 @@ class ElidingPushButtonTests(unittest.TestCase):
         button.show()
         _APP.processEvents()
 
-        button.set_full_text("사용 가능: FFmpeg, VMAF 지원")
+        button.set_full_text("사용 가능: FFmpeg (VMAF 지원)")
 
-        self.assertEqual(button.full_text, "사용 가능: FFmpeg, VMAF 지원")
+        self.assertEqual(button.full_text, "사용 가능: FFmpeg (VMAF 지원)")
         self.assertTrue(button.text().endswith("…"))
         self.assertNotEqual(button.text(), button.full_text)
 

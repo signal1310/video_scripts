@@ -457,7 +457,7 @@ class FrameAnalysisTooltipTests(unittest.TestCase):
         self.assertEqual(active_frame_text(result), ACTIVE_FRAME_FAILED_TEXT)
         self.assertEqual(
             active_frame_tooltip(result),
-            "화면 여백을 감지하지 못했습니다. 영상을 읽지 못한 지점이 있어 전체 화면을 그대로 씁니다. "
+            "화면 여백을 감지하지 못했습니다. 영상을 읽지 못한 지점이 있어 전체 화면을 그대로 사용합니다. "
             "다시 감지하면 재시도합니다.",
         )
         self.assertNotIn("화면 여백가 없어", active_frame_tooltip(result))
@@ -610,7 +610,7 @@ class FrameAnalysisResultsTests(unittest.TestCase):
         self.assertEqual(
             view.tooltip("a.mp4", ACTIVE_FRAME_COLUMN),
             "이 영상은 잘라내지 않고 전체 화면을 유지합니다. "
-            "자동으로 감지한 활성 화면(1600x1000)은 쓰지 않습니다.",
+            "자동으로 감지한 활성 화면(1600x1000)은 사용하지 않습니다.",
         )
         self.assertIsNone(view.foreground("a.mp4", ACTIVE_FRAME_COLUMN, _PALETTE))
         view.set_crop_excluded([])

@@ -17,6 +17,7 @@ from src.core.config import RESULT_POLICY_SEPARATE, ClassifierConfig
 from src.core.encode.encode_state import EncodeState
 from src.core.models import VideoEvaluation
 from src.gui.controllers.encode_controller import (
+    REPLACE_FAILED_TEXT,
     EncodeController,
     ResultAction,
     ResultActionCompletion,
@@ -26,12 +27,13 @@ from src.gui.controllers.encode_controller import (
     _QueuedResultAction,
     execute_result_action,
     make_encode_runner,
+    replace_failed_text,
 )
 from src.gui.controllers.encode_worker import BatchFinished, QueueSink
 from src.service.encode.encode_events import EVENT_STATE, EncodeEvent
 from src.service.encode.encode_history import EncodeHistory
 from src.service.encode.encode_job import EncodeSettings
-from src.service.encode.encode_replace_pending import DesignateOutcome
+from src.service.encode.encode_replace_pending import DesignateOutcome, DesignateStatus
 from src.service.encode.encode_result_coordination import ResultActionCoordinator
 from src.service.encode.encode_service import EncodeRunner
 from tests._factories import make_eval, make_video
@@ -410,14 +412,20 @@ class ResumeRetryForfeitTests(unittest.TestCase):
             )
         self.assertFalse(blocked.changed)
         self.assertTrue(blocked.blocked)
+        reason = "교체 대기: 공유 위반"
         with mock.patch.object(
-            runner, "replace_designated_pending", return_value=DesignateOutcome.FAILED
+            runner,
+            "replace_designated_pending",
+            return_value=DesignateOutcome(DesignateStatus.FAILED, reason),
         ):
             failed = execute_result_action(
                 runner, ResultActionRequest(ResultAction.DESIGNATE, 1, self.settings, "a.mp4")
             )
         self.assertFalse(failed.changed)
         self.assertFalse(failed.blocked)
+        self.assertIn(REPLACE_FAILED_TEXT, failed.failure)
+        self.assertIn(reason, failed.failure)
+        self.assertEqual(replace_failed_text(""), REPLACE_FAILED_TEXT)
 
     def test_forfeit_designate_discard_and_retry_run_off_the_gui_thread(self) -> None:
         """네 동작이 모두 결과 워커에서 실행되고 완료 신호로 돌아옴"""

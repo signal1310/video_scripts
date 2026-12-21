@@ -114,9 +114,21 @@ class ScanLeftoversTest(_LeftoverCase):
     def test_recorded_paths_match_across_separator_and_case_differences(self) -> None:
         """기록 경로와 탐색 경로가 대소문자만 다르면 같은 파일로 보고 기록 묶음에 넣음"""
         path = self._write("Case.mp4.part")
-        self._batch("Case.mp4", EncodeState.FAILED, path.upper() if os.name == "nt" else path, "실패")
+        self._batch("Case.mp4", EncodeState.FAILED, path.upper(), "실패")
         found = self._scan()
         self.assertEqual(found["Case.mp4.part"].verdict.group, LeftoverGroup.RECORDED)
+
+    def test_uppercase_part_suffix_is_scanned_and_classified_like_lowercase(self) -> None:
+        """대문자 .PART 파일도 정리 목록에 들어가 기록과 결과 모양에 따라 같은 묶음으로 분류됨"""
+        recorded = self._write("recorded.mp4.PART")
+        self._batch("recorded.mp4", EncodeState.FAILED, recorded, "실패")
+        self._write("own.mp4", data=b"source")
+        self._write(os.path.join(OUTPUT_DIR, "own.mp4.PART"))
+        self._write("stray.PART")
+        found = self._scan()
+        self.assertEqual(found["recorded.mp4.PART"].verdict.group, LeftoverGroup.RECORDED)
+        self.assertEqual(found["own.mp4.PART"].verdict.group, LeftoverGroup.OWN_RESULT)
+        self.assertEqual(found["stray.PART"].verdict.group, LeftoverGroup.UNKNOWN)
 
 
 class TrashLeftoversTest(_LeftoverCase):

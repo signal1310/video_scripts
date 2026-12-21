@@ -43,6 +43,7 @@ from src.service.encode.encode_path_claims import ResultPathClaims
 from src.service.encode.encode_placement import place_result
 from src.service.encode.encode_replace_pending import (
     DesignateOutcome,
+    DesignateStatus,
     ReplacePendingContext,
     discard_replace_pending,
     forfeit_replace_pending,
@@ -144,6 +145,20 @@ class _FakeHistory:
             return False
         self.updates.append((source_path, dict(fields)))
         return True
+
+
+class _RejectingHistory(_FakeHistory):
+    """갱신을 거부해 동시 상태 변화를 흉내 내는 기록"""
+
+    def update_item(
+        self,
+        batch_id: int,
+        source_path: str,
+        fields: Mapping[str, object],
+        *,
+        expected_state: EncodeState | None = None,
+    ) -> bool:
+        return False
 
 
 class _ApplyingHistory(_FakeHistory):
@@ -366,7 +381,9 @@ class TestReplacePending(unittest.TestCase):
         history, _final = self._unsized_history()
         ctx = _ctx(history, move_into_place=self._placing_move())
         with mock.patch("src.service.encode.encode_placement.os.utime", side_effect=OSError("공유 위반")):
-            self.assertIs(replace_designated_pending(ctx, 1, _PATH), DesignateOutcome.FAILED)
+            failed = replace_designated_pending(ctx, 1, _PATH)
+        self.assertIs(failed.status, DesignateStatus.FAILED)
+        self.assertIn("공유 위반", failed.failure)
         self.assertEqual(history.rows[0].output_size, 20)
         self.assertIs(replace_designated_pending(ctx, 1, _PATH), DesignateOutcome.PLACED)
         self.assertIs(history.rows[0].state, EncodeState.DONE)
@@ -410,19 +427,41 @@ class TestReplacePending(unittest.TestCase):
         self.assertEqual(_last_record(fields), (STAGE_PLACEMENT, RESULT_OK, CAUSE_PLACED))
         output_history.close_output_history.assert_called_once_with()
 
-    def test_replace_designated_failure_keeps_pending(self) -> None:
-        """그대로 교체가 실패하면 사유만 갱신하고 거짓을 돌려줌"""
+    def test_replace_designated_failure_keeps_pending_and_returns_its_reason(self) -> None:
+        """그대로 교체가 실패하면 상태는 교체 대기로 두고 갱신한 사유를 결과에 담아 돌려줌"""
         history = _FakeHistory([_row(output_path=self.output_path)])
         move = mock.Mock(side_effect=OSError("공유 위반"))
         ctx = _ctx(history, move_into_place=move)
-        self.assertIs(replace_designated_pending(ctx, 1, _PATH), DesignateOutcome.FAILED)
+        outcome = replace_designated_pending(ctx, 1, _PATH)
+        self.assertIs(outcome.status, DesignateStatus.FAILED)
+        self.assertTrue(outcome.failed)
+        self.assertFalse(outcome.blocked)
+        self.assertFalse(outcome.placed)
         _, fields = history.updates[0]
         self.assertNotIn("state", fields)
-        self.assertIn("reason", fields)
+        self.assertEqual(fields["reason"], outcome.failure)
+        self.assertIn("공유 위반", outcome.failure)
         self.assertEqual(_last_record(fields), (STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING))
 
+    def test_replace_designated_failure_keeps_the_surge_prefix_in_its_reason(self) -> None:
+        """급증 보류 항목의 그대로 교체 실패 사유는 배치 끝 자동 재시도를 막는 급증 표식을 유지함"""
+        surge = reasons.transform_surge_reason(2000, 1000)
+        history = _FakeHistory([_row(output_path=self.output_path, reason=surge)])
+        ctx = _ctx(history, move_into_place=mock.Mock(side_effect=OSError("공유 위반")))
+        outcome = replace_designated_pending(ctx, 1, _PATH)
+        self.assertIs(outcome.status, DesignateStatus.FAILED)
+        self.assertTrue(outcome.failure.startswith(surge))
+        self.assertIn("공유 위반", outcome.failure)
+
+    def test_replace_designated_failure_reports_blocked_when_the_row_changes_while_recording(self) -> None:
+        """옮기기 실패 사유를 기록하는 사이 행이 바뀌면 실패가 아니라 막힌 결과로 돌려줌"""
+        history = _RejectingHistory([_row(output_path=self.output_path)])
+        ctx = _ctx(history, move_into_place=mock.Mock(side_effect=OSError("공유 위반")))
+        self.assertIs(replace_designated_pending(ctx, 1, _PATH), DesignateOutcome.BLOCKED)
+        self.assertEqual(history.updates, [])
+
     def test_replace_designated_reports_blocked_when_claim_or_row_cannot_be_used(self) -> None:
-        """그대로 교체가 경로 예약이나 행 예약에 막히면 배치 실패와 구분해 BLOCKED를 돌려줌"""
+        """그대로 교체가 경로 예약이나 행 예약, 쓸 수 없는 행에 막히면 배치 실패와 구분해 BLOCKED를 돌려줌"""
         history = _FakeHistory([_row(output_path=self.output_path)])
         claims = ResultPathClaims()
         claims.claim(_PATH, (_PATH,))
@@ -440,6 +479,10 @@ class TestReplacePending(unittest.TestCase):
         )
         assert reservation is not None
         coordinator.release_row(reservation)
+        self.assertIs(
+            replace_designated_pending(_ctx(_FakeHistory([_row(output_path=None)])), 1, _PATH),
+            DesignateOutcome.BLOCKED,
+        )
         self.assertEqual(history.updates, [])
 
     def test_discard_success_marks_discarded(self) -> None:

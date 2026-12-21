@@ -68,6 +68,7 @@ from src.gui.controllers.encode_controller import (
     EncodeController,
     ResultAction,
     ResultActionCompletion,
+    replace_failed_text,
 )
 from src.gui.controllers.encode_coordinator import EncodeCoordinator
 from src.gui.controllers.encode_start_planner import EncodeStartPlanner
@@ -1207,6 +1208,37 @@ class EncodeCoordinatorTests(GuiTestCase):
             )
         self.assertIn("공유 위반", notice.call_args.args[2])
 
+    def test_failed_designate_notice_shows_failure_text_and_reason_and_refreshes_rows(self) -> None:
+        """그대로 교체가 파일 이동에 실패하면 실패 문구와 사유를 안내하고 진행 창 행을 갱신"""
+        _book_sink, _status_sink, path = self._start_with_views()
+        reason = "교체 대기: 공유 위반"
+        row = mock.Mock(
+            state=EncodeState.REPLACE_PENDING,
+            source_path=path,
+            reason=reason,
+            part_path=None,
+            output_path=None,
+            output_size=None,
+            archive_path=None,
+            plan_json=job_to_json(_plan_job(path)),
+            source_size=2000,
+            decode_retry=False,
+        )
+        with (
+            mock.patch.object(self.history, "get_item", return_value=row),
+            mock.patch.object(EncodeProgressWindow, "refresh_rows") as refresh,
+            mock.patch.object(item_actions_module.QMessageBox, "information") as notice,
+        ):
+            self._events().result_action_finished.emit(
+                ResultActionCompletion(
+                    ResultAction.DESIGNATE, 1, path, failure=replace_failed_text(reason)
+                )
+            )
+        refresh.assert_called_once()
+        text = notice.call_args.args[2]
+        self.assertIn(item_actions_module.REPLACE_FAILED_TEXT, text)
+        self.assertIn(reason, text)
+
     def test_replace_designated_needs_confirmation_and_submits_without_waiting_for_refresh(self) -> None:
         """그대로 교체는 원본 교체 확인 창을 거쳐 접수하고, 행 갱신은 결과 신호가 맡음"""
         self._start_with_views()
@@ -1643,12 +1675,14 @@ class EncodeCoordinatorTests(GuiTestCase):
         second = os.path.join(self.root, "second")
         os.makedirs(second)
         stray = os.path.join(second, "stray.mp4.part")
-        with open(stray, "wb") as handle:
-            handle.write(b"x")
+        upper = os.path.join(second, "upper.mp4.PART")
+        for path in (stray, upper):
+            with open(path, "wb") as handle:
+                handle.write(b"x")
         self._batch_at(f"{first};{second}", "g.mp4")
         with mock.patch.object(prompt_module, "ask_resume", return_value=ResumeChoice.LATER) as ask:
             self.coordinator.check_resume(self.root)
-        self.assertEqual(ask.call_args.args[2], [stray])
+        self.assertEqual(ask.call_args.args[2], sorted([stray, upper]))
 
     def test_reveal_leftover_selects_the_recorded_part_of_a_replace_pending_row(self) -> None:
         """교체 대기 행의 더블클릭은 원본이 아니라 그 결과 임시 파일을 탐색기에서 선택"""

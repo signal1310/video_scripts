@@ -92,7 +92,10 @@ class ItemActionsWithBatchTests(_ItemActionCase):
         self.assertEqual(notice.call_args.args[2], encode_item_actions.RETRY_BUSY_TEXT)
 
     def test_replace_designated_asks_for_confirmation_before_it_runs(self) -> None:
-        """그대로 교체는 원본 교체 확인을 거쳐 결과 워커에 접수하고, 취소하면 접수하지 않으며, 거부되면 안내"""
+        """그대로 교체는 원본 교체 확인을 거쳐 결과 워커에 접수하고, 취소하면 접수하지 않으며, 접수 거부만 바쁨으로 안내
+
+        - 실제 파일 이동 실패는 결과 워커의 완료 신호가 실패 문구와 갱신된 사유로 안내
+        """
         self.batch = (7, EncodeSettings.from_config(ClassifierConfig()))
         with mock.patch.object(
             encode_item_actions, "ask_replace_designated", return_value=False

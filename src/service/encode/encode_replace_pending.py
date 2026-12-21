@@ -11,6 +11,7 @@ import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum
+from typing import ClassVar
 
 from src.core.config import RESULT_POLICY_ARCHIVE
 from src.core.encode.encode_decision import (
@@ -42,12 +43,41 @@ from src.service.encode.encode_trace import register_item_trace, trace_replace
 logger = logging.getLogger(__name__)
 
 
-class DesignateOutcome(Enum):
-    """그대로 교체 결과: 결과 배치 완료, 경로 충돌이나 상태 변화로 막힘, 배치 실패"""
+class DesignateStatus(Enum):
+    """그대로 교체 결과 종류"""
 
     PLACED = "placed"
     BLOCKED = "blocked"
     FAILED = "failed"
+
+
+@dataclass(frozen=True, slots=True)
+class DesignateOutcome:
+    """그대로 교체 결과: 결과 배치 완료, 상태나 경로 예약으로 막힘, 배치 실패와 실패 사유"""
+
+    status: DesignateStatus
+    failure: str = ""
+    PLACED: ClassVar["DesignateOutcome"]
+    BLOCKED: ClassVar["DesignateOutcome"]
+
+    @property
+    def placed(self) -> bool:
+        """결과를 원본 자리에 배치하고 완료로 기록했는지"""
+        return self.status is DesignateStatus.PLACED
+
+    @property
+    def blocked(self) -> bool:
+        """행 상태 변화나 경로 예약으로 동작하지 않았는지"""
+        return self.status is DesignateStatus.BLOCKED
+
+    @property
+    def failed(self) -> bool:
+        """결과 배치에 실패해 교체 대기로 남았는지"""
+        return self.status is DesignateStatus.FAILED
+
+
+DesignateOutcome.PLACED = DesignateOutcome(DesignateStatus.PLACED)
+DesignateOutcome.BLOCKED = DesignateOutcome(DesignateStatus.BLOCKED)
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,7 +286,8 @@ def replace_designated_pending(
 
     - 급증 상한 초과 항목이므로 완료 사유에 급증 표식을 유지해 재처리 방지 표식이 남게 함
     - 교체 대기가 아니거나 다른 작업이 같은 행을 처리 중이거나 경로 예약이 막히면 BLOCKED
-    - 결과를 옮기지 못하면 FAILED, 결과를 배치하고 완료로 기록하면 PLACED
+    - 결과를 옮기지 못하면 사유를 갱신하고 그 사유를 담아 FAILED, 결과를 배치하고 완료로 기록하면 PLACED
+    - 옮기기 실패 사유를 기록하는 사이 행 상태가 바뀌면 BLOCKED로 실제 상태를 다시 읽게 함
     - 완료 뒤에는 `_finish`와 같이 인코딩 지정을 해제하고, 이 실행기가 연 결과 이력 연결을 닫음
     """
     reservation = ctx.coordination.reserve_row(batch_id, source_path)
@@ -268,7 +299,7 @@ def replace_designated_pending(
         if row is None or row.state is not EncodeState.REPLACE_PENDING:
             return DesignateOutcome.BLOCKED
         if row.output_path is None:
-            return DesignateOutcome.FAILED
+            return DesignateOutcome.BLOCKED
         if not ctx.claims.claim(row.source_path, _claim_keys(ctx, row)):
             return DesignateOutcome.BLOCKED
         claimed_source = row.source_path
@@ -278,10 +309,12 @@ def replace_designated_pending(
             moved = _move_pending(ctx, batch_id, row, job, row.output_path)
         except OSError as error:
             failure = reasons.replace_pending_after_retry(row.reason, error)
-            _update_failure(ctx, batch_id, row, _with_decision(
+            updated = _update_failure(ctx, batch_id, row, _with_decision(
                 row, {"reason": failure}, decision(STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING)))
             trace_replace(batch_id, row.source_path, action="designated", end="fail", reason=failure)
-            return DesignateOutcome.FAILED
+            if not updated:
+                return DesignateOutcome.BLOCKED
+            return DesignateOutcome(DesignateStatus.FAILED, failure)
         if not moved:
             return DesignateOutcome.BLOCKED
         done = {

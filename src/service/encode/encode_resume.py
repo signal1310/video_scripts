@@ -199,6 +199,7 @@ def _same_stat(row: ItemRow) -> bool:
 def find_unrecorded_parts(roots: Iterable[str], recorded: Collection[str]) -> list[str]:
     """작업 폴더 아래 기록에 없는 .part 파일 경로 목록(안내용, 삭제하지 않음)
 
+    - `.part` 접미사는 대소문자를 가리지 않아 `.PART`도 포함함
     - 기록 경로와 비교할 때 구분자와 대소문자 차이를 무시함
     """
     known = {_path_key(path) for path in recorded}
@@ -207,11 +208,11 @@ def find_unrecorded_parts(roots: Iterable[str], recorded: Collection[str]) -> li
         for directory, _dirs, names in os.walk(root):
             for name in names:
                 path = os.path.join(directory, name)
-                if name.endswith(PART_SUFFIX) and _path_key(path) not in known:
+                if name.lower().endswith(PART_SUFFIX) and _path_key(path) not in known:
                     found.append(path)
     return sorted(found)
 
 
 def _path_key(path: str) -> str:
     """경로 비교용 키. 구분자와 대소문자 차이를 없앰"""
-    return os.path.normcase(os.path.normpath(path))
+    return os.path.normcase(os.path.normpath(path)).casefold()

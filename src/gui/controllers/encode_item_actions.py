@@ -10,8 +10,8 @@ from collections.abc import Callable
 from PyQt6.QtWidgets import QMessageBox, QWidget
 
 from src.gui.controllers.encode_cleanup import LeftoverCleanup
+from src.gui.controllers.encode_controller import REPLACE_FAILED_TEXT as REPLACE_FAILED_TEXT
 from src.gui.controllers.encode_controller import EncodeController
-from src.gui.controllers.encode_run_tracker import RESULT_ACTION_DONE_TEXT
 from src.gui.encode.encode_progress_window import WINDOW_TITLE, EncodeProgressWindow
 from src.gui.encode.encode_resume_dialogs import (
     ask_discard_replace,
@@ -29,7 +29,6 @@ RETRY_BUSY_TEXT: str = "이 항목은 이미 처리 중이거나 인코딩을 �
 FORFEIT_BUSY_TEXT: str = "이 항목은 이미 처리 중이거나 인코딩을 마무리하는 중이라 교체를 포기할 수 없습니다."
 DISCARD_BUSY_TEXT: str = "이 항목은 이미 처리 중이거나 인코딩을 마무리하는 중이라 결과를 폐기할 수 없습니다."
 REPLACE_BUSY_TEXT: str = "이 항목은 이미 처리 중이거나 인코딩을 마무리하는 중이라 그대로 교체할 수 없습니다."
-REPLACE_FAILED_TEXT: str = RESULT_ACTION_DONE_TEXT
 LEFTOVER_MISSING_TEXT: str = "임시 파일을 찾을 수 없습니다. 이미 지워졌거나 옮겨졌을 수 있습니다."
 
 

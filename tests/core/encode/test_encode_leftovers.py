@@ -116,6 +116,14 @@ class TestSourceCandidates(unittest.TestCase):
         candidates = source_candidates(part, "_인코딩결과", VIDEO_EXTS)
         self.assertIn(os.path.join("root", "clip.mp4"), candidates)
 
+    def test_uppercase_part_suffix_points_at_the_same_source_candidates(self) -> None:
+        """대문자 .PART 접미사도 소문자와 같은 원본 후보 경로를 만듦"""
+        folder = os.path.join("root", "sub")
+        lower = source_candidates(os.path.join(folder, "clip.mp4.part"), "_인코딩결과", VIDEO_EXTS)
+        upper = source_candidates(os.path.join(folder, "clip.mp4.PART"), "_인코딩결과", VIDEO_EXTS)
+        self.assertEqual(upper, lower)
+        self.assertIn(os.path.join(folder, "clip.mp4"), upper)
+
     def test_plain_separate_part_keeps_the_full_relative_path_as_a_candidate(self) -> None:
         """배치 하위 폴더 여부를 모르므로 원본 폴더 구조 그대로의 후보도 함께 남김"""
         part = os.path.join("root", "_인코딩결과", "a", "b", "clip.mp4.part")

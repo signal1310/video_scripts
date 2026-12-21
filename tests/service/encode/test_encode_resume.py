@@ -336,6 +336,16 @@ class ResumeTest(unittest.TestCase):
         )
         self.assertIsNone(leftover_part_path(row_after({"state": EncodeState.DONE, "part_path": None, "output_path": planned})))
 
+    def test_uppercase_part_suffix_is_listed_as_unrecorded_and_matches_recorded_paths(self) -> None:
+        """대문자 .PART도 기록 밖 임시 파일로 안내하고, 기록 경로와는 대소문자 차이를 무시해 비교"""
+        upper = os.path.join(self.root, "orphan.mp4.PART")
+        with open(upper, "wb") as handle:
+            handle.write(b"o")
+        lower = os.path.join(self.root, "orphan.mp4.part")
+        self.assertEqual(find_unrecorded_parts([self.root], recorded=set()), [upper])
+        self.assertEqual(find_unrecorded_parts([self.root], recorded={lower}), [])
+        self.assertEqual(find_unrecorded_parts([self.root], recorded={upper}), [])
+
     def test_recorded_parts_include_closed_batches_and_unrecorded_list_ignores_same_path(self) -> None:
         """닫힌 배치의 임시 파일도 기록된 것으로 보고, 기록 경로는 구분자 차이와 무관하게 같은 파일로 봄"""
         source = os.path.join(self.root, "d.mp4")

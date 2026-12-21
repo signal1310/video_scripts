@@ -51,7 +51,7 @@ class CleanupOutcome:
 
 
 def _key(path: str) -> str:
-    return os.path.normcase(os.path.normpath(path))
+    return os.path.normcase(os.path.normpath(path)).casefold()
 
 
 def _replace_result(record: PartRecord) -> bool:

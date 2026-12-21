@@ -41,8 +41,16 @@ from src.service.encode.encode_service import EncodeRunner
 from src.service.encode.encode_trace import size_text, trace
 
 EVENT_DRAIN_INTERVAL_MS: int = 100
+REPLACE_FAILED_TEXT: str = "결과 파일을 원본 자리에 옮기지 못했습니다. 교체 대기로 남겨 두었습니다."
 
 logger = logging.getLogger(__name__)
+
+
+def replace_failed_text(failure: str) -> str:
+    """그대로 교체 실패 안내. 갱신된 결과 사유가 있으면 뒤에 붙임"""
+    if not failure:
+        return REPLACE_FAILED_TEXT
+    return f"{REPLACE_FAILED_TEXT} {failure}"
 
 
 class ControllableRunner(Protocol):
@@ -86,7 +94,7 @@ class ControllableRunner(Protocol):
         ...
 
     def replace_designated_pending(self, batch_id: int, source_path: str) -> DesignateOutcome:
-        """교체 대기 항목을 그대로 교체(사용자 확인). 결과 배치 여부와 막힘 사유를 돌려줌"""
+        """교체 대기 항목을 그대로 교체(사용자 확인). 결과 배치 여부, 막힘과 실패 사유를 돌려줌"""
         ...
 
     def discard_replace_pending(self, batch_id: int, source_path: str) -> tuple[bool, str]:
@@ -175,13 +183,13 @@ def execute_result_action(
         return ResultActionCompletion(action, batch_id, source, changed=changed)
     if action is ResultAction.DESIGNATE:
         outcome = runner.replace_designated_pending(batch_id, source or "")
-        return ResultActionCompletion(
-            action,
-            batch_id,
-            source,
-            changed=outcome is DesignateOutcome.PLACED,
-            blocked=outcome is DesignateOutcome.BLOCKED,
-        )
+        if outcome.placed:
+            return ResultActionCompletion(action, batch_id, source, changed=True)
+        if outcome.failed:
+            return ResultActionCompletion(
+                action, batch_id, source, failure=replace_failed_text(outcome.failure)
+            )
+        return ResultActionCompletion(action, batch_id, source, blocked=True)
     changed, failure = runner.discard_replace_pending(batch_id, source or "")
     return ResultActionCompletion(action, batch_id, source, changed=changed, failure=failure)
 
@@ -453,7 +461,7 @@ class EncodeController(QObject):
         return decision.grant is not None
 
     def replace_designated(self, batch_id: int, settings: EncodeSettings, source: str) -> bool:
-        """교체 대기 항목을 그대로 교체하는 동작을 결과 워커에 접수. 거부되면 거짓"""
+        """교체 대기 항목을 그대로 교체하는 동작을 결과 워커에 접수. 중복이나 마무리 중으로 거부되면 거짓"""
         decision = self._accept_result_action(ResultAction.DESIGNATE, batch_id, settings, source)
         return decision.grant is not None
 

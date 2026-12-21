@@ -10,7 +10,6 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication
 
 from src.core.messages import COLUMN_LABELS, ColumnId
-from src.core.models import VideoProps
 from src.gui.constants import (
     PRESET_ALL,
     PRESET_DEFAULT,
@@ -31,42 +30,26 @@ from src.gui.table.table_column_formats import (
     NANOSECONDS_PER_SECOND,
     format_modified_date_text,
 )
+from src.gui.table.table_columns import COL_DEF_MAP
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.video_table_view import VideoTableView
-from tests._factories import make_eval, make_video
+from tests._factories import make_video
 from tests._gui_helpers import GuiTestCase
+from tests.gui.table._column_helpers import cell, model_for, sorted_names
 
 _APP = QApplication.instance() or QApplication([])
-_ROOT = "C:/work"
-_DISPLAY = int(Qt.ItemDataRole.DisplayRole)
 _TOOLTIP = int(Qt.ItemDataRole.ToolTipRole)
 _MTIME_NS = 1_700_000_000_123_456_789
-
-
-def _model_for(*videos: VideoProps) -> VideoTableModel:
-    model = VideoTableModel()
-    model.set_data_source([make_eval(video) for video in videos], root_dir=_ROOT)
-    return model
-
-
-def _cell(model: VideoTableModel, row: int, role: int = _DISPLAY) -> object:
-    return model.data(model.index(row, VideoTableModel.COL_MODIFIED_DATE), role)
-
-
-def _sorted_names(model: VideoTableModel, order: Qt.SortOrder) -> list[str]:
-    model.set_sort_stack([(VideoTableModel.COL_MODIFIED_DATE, order)])
-    return [
-        str(model.data(model.index(row, VideoTableModel.COL_NAME), _DISPLAY))
-        for row in range(model.rowCount())
-    ]
 
 
 class ModifiedDateColumnContractTests(unittest.TestCase):
     """새 열의 이름, 타입, 기본 순서와 프리셋 숨김을 검증"""
 
     def test_labels_and_column_id_match_the_approved_wording(self) -> None:
-        self.assertEqual(COLUMN_LABELS[ColumnId.MODIFIED_DATE].full, "수정 날짜")
-        self.assertEqual(COLUMN_LABELS[ColumnId.MODIFIED_DATE].short, "수정일")
+        col_def = COL_DEF_MAP[VideoTableModel.COL_MODIFIED_DATE]
+        label = COLUMN_LABELS[ColumnId.MODIFIED_DATE]
+        self.assertEqual(col_def.header, label.short)
+        self.assertEqual(col_def.menu_title, label.full)
         self.assertEqual(VideoTableModel.COL_MODIFIED_DATE, 41)
         self.assertEqual(COL_INDEX_TO_ID[VideoTableModel.COL_MODIFIED_DATE], ColumnId.MODIFIED_DATE)
         self.assertEqual(
@@ -115,7 +98,7 @@ class ModifiedDateColumnDisplayTests(unittest.TestCase):
     """로컬 시각 표시, 빈칸, 필터 값과 툴팁을 검증"""
 
     def setUp(self) -> None:
-        self.model = _model_for(
+        self.model = model_for(
             make_video(filename="dated.mp4", mtime_ns=_MTIME_NS),
             make_video(filename="missing.mp4", mtime_ns=None),
         )
@@ -126,13 +109,13 @@ class ModifiedDateColumnDisplayTests(unittest.TestCase):
         )
         self.assertEqual(format_modified_date_text(_MTIME_NS), expected)
         self.assertEqual(format_modified_date_text(None), "")
-        self.assertEqual(_cell(self.model, 0), expected)
-        self.assertEqual(_cell(self.model, 1), "")
+        self.assertEqual(cell(self.model, 0, VideoTableModel.COL_MODIFIED_DATE), expected)
+        self.assertEqual(cell(self.model, 1, VideoTableModel.COL_MODIFIED_DATE), "")
 
     def test_filter_value_matches_display_text_for_text_contains(self) -> None:
         dated = self.model.evaluations[0]
         missing = self.model.evaluations[1]
-        displayed = str(_cell(self.model, 0))
+        displayed = str(cell(self.model, 0, VideoTableModel.COL_MODIFIED_DATE))
         self.assertEqual(
             VideoTableModel.get_filter_value(dated, VideoTableModel.COL_MODIFIED_DATE), displayed
         )
@@ -153,11 +136,11 @@ class ModifiedDateColumnDisplayTests(unittest.TestCase):
         self.assertIn("마지막으로 수정한 시각", header_tip)
         self.assertIn("촬영하거나 저장한 날짜가 아닙니다", header_tip)
         self.assertTrue(header_tip.endswith("."))
-        cell_tip = str(_cell(self.model, 0, _TOOLTIP))
+        cell_tip = str(cell(self.model, 0, VideoTableModel.COL_MODIFIED_DATE, _TOOLTIP))
         self.assertIn("마지막으로 수정한 시각", cell_tip)
         self.assertIn("촬영하거나 저장한 날짜가 아닙니다", cell_tip)
         self.assertTrue(cell_tip.endswith("."))
-        missing_tip = str(_cell(self.model, 1, _TOOLTIP))
+        missing_tip = str(cell(self.model, 1, VideoTableModel.COL_MODIFIED_DATE, _TOOLTIP))
         self.assertIn("없습니다", missing_tip)
         self.assertTrue(missing_tip.endswith("."))
 
@@ -166,17 +149,17 @@ class ModifiedDateColumnSortTests(unittest.TestCase):
     """수정 시각 오름차순, 내림차순 정렬과 빈칸 마지막 규칙을 검증"""
 
     def test_sort_uses_timestamp_with_blanks_last_both_directions(self) -> None:
-        model = _model_for(
+        model = model_for(
             make_video(filename="blank.mp4", mtime_ns=None),
             make_video(filename="old.mp4", mtime_ns=1_700_000_000_000_000_000),
             make_video(filename="new.mp4", mtime_ns=1_700_000_100_000_000_000),
         )
         self.assertEqual(
-            _sorted_names(model, Qt.SortOrder.AscendingOrder),
+            sorted_names(model, VideoTableModel.COL_MODIFIED_DATE, Qt.SortOrder.AscendingOrder),
             ["old.mp4", "new.mp4", "blank.mp4"],
         )
         self.assertEqual(
-            _sorted_names(model, Qt.SortOrder.DescendingOrder),
+            sorted_names(model, VideoTableModel.COL_MODIFIED_DATE, Qt.SortOrder.DescendingOrder),
             ["new.mp4", "old.mp4", "blank.mp4"],
         )
 

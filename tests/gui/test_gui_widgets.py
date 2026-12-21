@@ -548,10 +548,41 @@ class TestGUIWidgetsModule(GuiTestCase):
     def test_footer_bar_signals_and_theme_switch(self) -> None:
         """푸터 바 버튼의 클릭 시그널 연동 및 테마 전환(다크/라이트) 시 아이콘 색상 갱신 검증"""
         fb = FooterBar()
+        logs: list[bool] = []
+        cancels: list[bool] = []
+        encode_requests: list[bool] = []
+        fb.logs_clicked.connect(lambda: logs.append(True))
+        fb.frame_analysis_cancel_requested.connect(lambda: cancels.append(True))
+        fb.encode_window_requested.connect(lambda: encode_requests.append(True))
+        fb.btn_logs.click()
+        fb.btn_frame_cancel.click()
+        fb.encode_chip.mousePressEvent(
+            QMouseEvent(
+                QEvent.Type.MouseButtonPress,
+                QPointF(1.0, 1.0),
+                QPointF(1.0, 1.0),
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
+        self.assertEqual(logs, [True])
+        self.assertEqual(cancels, [True])
+        self.assertEqual(encode_requests, [True])
 
-        # 테마 전환 호출 검증
-        fb.apply_theme(LIGHT_PALETTE)
-        fb.apply_theme(DARK_PALETTE)
+        for palette in (LIGHT_PALETTE, DARK_PALETTE):
+            fb.apply_theme(palette)
+            for button, icon_name in (
+                (fb.btn_logs, "file-text"),
+                (fb.btn_frame_cancel, "x-circle"),
+            ):
+                self.assertFalse(button.icon().isNull())
+                self.assertEqual(
+                    button.icon().pixmap(15, 15).toImage(),
+                    get_icon(icon_name, palette=palette, size=15, pad_right=0)
+                    .pixmap(15, 15)
+                    .toImage(),
+                )
 
     def test_filter_bar_threshold_bounds_and_tokens(self) -> None:
         """FilterTuningBar의 기준 요약 배지, 중복 조정 버튼 제거, 예외 토큰 입출력 및 구문 오류 판별을 검증"""

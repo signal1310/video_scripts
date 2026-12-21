@@ -323,6 +323,7 @@ class PlaybackFailureNoticeTests(GuiTestCase):
         self.window = _make_window()
         self.addCleanup(self.window.deleteLater)
         self.addCleanup(self.window.hide)
+        self.addCleanup(release_media_sources, self.window)
         self.window.show()
         _APP.processEvents()
         self.tmp = tempfile.TemporaryDirectory()

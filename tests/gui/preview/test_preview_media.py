@@ -3,9 +3,7 @@
 import os
 import subprocess
 import tempfile
-import time
 import unittest
-from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -15,21 +13,18 @@ from PyQt6.QtGui import QKeyEvent
 from PyQt6.QtMultimedia import QMediaPlayer
 from PyQt6.QtWidgets import QApplication, QWidget
 
-from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
-from src.core.settings.ui_state import UiState
-from src.gui.preview.preview_controller import PreviewPositionMemory
 from src.gui.preview.video_preview_window import VideoPreviewWindow
 from tests._gui_helpers import (
     GuiTestCase,
-    make_playback_environment,
-    make_window_presentation,
+    make_preview_window,
     real_media_playback,
+    release_media_sources,
+    wait_until,
 )
 
 _APP = QApplication.instance() or QApplication([])
-_POLL_INTERVAL_SECONDS: float = 0.01
 # - 반복 부하 검사에서 실제 재생 종료가 10초를 넘긴 실행이 있어 여유를 둠
-_END_TIMEOUT_SECONDS: float = 30.0
+_END_TIMEOUT_MS: int = 30_000
 # - 실제 FFmpeg 실행이 필요한 검증만 켜는 환경 변수(기본 단위 테스트는 가짜 실행기만 씀)
 REAL_FFMPEG_ENV: str = "POLICY_REAL_FFMPEG_TESTS"
 REAL_MEDIA_SKIP_REASON: str = f"실제 FFmpeg 영상 검증은 {REAL_FFMPEG_ENV}=1일 때만 실행"
@@ -38,50 +33,6 @@ REAL_MEDIA_SKIP_REASON: str = f"실제 FFmpeg 영상 검증은 {REAL_FFMPEG_ENV}
 def real_ffmpeg_enabled() -> bool:
     """실제 FFmpeg 검증을 켰는지"""
     return os.environ.get(REAL_FFMPEG_ENV, "").strip() not in ("", "0")
-
-
-def _make_window(
-    shortcuts: Mapping[str, str] | None = None,
-    ui: UiState | None = None,
-    on_info_changed: Callable[[], None] | None = None,
-) -> VideoPreviewWindow:
-    """미리 보기 창을 UI 상태 객체 하나에 연결해 생성, 정보 표시 설정 변경은 상태에 바로 쓰임"""
-    state = ui if ui is not None else UiState()
-    return VideoPreviewWindow(
-        make_playback_environment(
-            state,
-            shortcuts=lambda: shortcuts if shortcuts is not None else DEFAULT_SHORTCUTS,
-            set_playback_rate=_set_rate_into(state),
-        ),
-        make_window_presentation(
-            state,
-            on_info_changed=on_info_changed,
-            on_fullscreen_changed=_set_fullscreen_into(state),
-            on_always_on_top_changed=_set_pinned_into(state),
-        ),
-        PreviewPositionMemory(),
-    )
-
-
-def _set_rate_into(state: UiState) -> Callable[[float], None]:
-    def set_rate(rate: float) -> None:
-        state.preview_playback_rate = rate
-
-    return set_rate
-
-
-def _set_fullscreen_into(state: UiState) -> Callable[[bool], None]:
-    def set_fullscreen(fullscreen: bool) -> None:
-        state.preview_fullscreen = fullscreen
-
-    return set_fullscreen
-
-
-def _set_pinned_into(state: UiState) -> Callable[[bool], None]:
-    def set_pinned(pinned: bool) -> None:
-        state.preview_always_on_top = pinned
-
-    return set_pinned
 
 
 def _press(
@@ -117,17 +68,6 @@ def _make_clip(test: unittest.TestCase, duration_seconds: int) -> str:
     return path
 
 
-def _wait_until(predicate: Callable[[], bool], timeout_seconds: float) -> bool:
-    """조건이 참이 될 때까지 이벤트를 처리하며 기다리고, 제한 시간 안에 참이면 True"""
-    deadline = time.monotonic() + timeout_seconds
-    while time.monotonic() < deadline:
-        QApplication.processEvents()
-        if predicate():
-            return True
-        time.sleep(_POLL_INTERVAL_SECONDS)
-    return predicate()
-
-
 @unittest.skipUnless(real_ffmpeg_enabled(), REAL_MEDIA_SKIP_REASON)
 class PreviewEndOfMediaTests(GuiTestCase):
     """끝까지 재생된 뒤에도 프레임이 유지되고, 이후 탐색 때 프레임이 다시 출력되는지 실제 영상으로 검증
@@ -137,8 +77,9 @@ class PreviewEndOfMediaTests(GuiTestCase):
 
     def test_end_holds_last_frame_seek_back_works_and_play_restarts(self) -> None:
         clip = _make_clip(self, duration_seconds=1)
-        window = _make_window()
+        window = make_preview_window()
         self.addCleanup(window.close)
+        self.addCleanup(release_media_sources, window)
         player = window.findChild(QMediaPlayer)
         assert player is not None
         sink = player.videoSink()
@@ -153,16 +94,16 @@ class PreviewEndOfMediaTests(GuiTestCase):
         sink.videoFrameChanged.connect(lambda _frame: frame_renders.append(True))
 
         def _wait_for_new_frame(renders_before: int) -> bool:
-            return _wait_until(
+            return wait_until(
                 lambda: len(frame_renders) > renders_before and sink.videoFrame().isValid(),
-                _END_TIMEOUT_SECONDS,
+                timeout_ms=_END_TIMEOUT_MS,
             )
 
         with real_media_playback():
             renders_before = len(frame_renders)
             window.show_path(clip)
 
-            self.assertTrue(_wait_until(lambda: bool(ended), _END_TIMEOUT_SECONDS))
+            self.assertTrue(wait_until(lambda: bool(ended), timeout_ms=_END_TIMEOUT_MS))
             self.assertTrue(_wait_for_new_frame(renders_before))
             self.assertEqual(player.playbackState(), QMediaPlayer.PlaybackState.PausedState)
             self.assertGreater(player.duration(), 0)
@@ -180,7 +121,9 @@ class PreviewEndOfMediaTests(GuiTestCase):
             player.setPosition(player.duration())
             self.assertTrue(_wait_for_new_frame(renders_before))
             _press(window, Qt.Key.Key_Left)
-            self.assertTrue(_wait_until(lambda: player.position() < player.duration(), _END_TIMEOUT_SECONDS))
+            self.assertTrue(
+                wait_until(lambda: player.position() < player.duration(), timeout_ms=_END_TIMEOUT_MS)
+            )
             self.assertEqual(player.playbackState(), QMediaPlayer.PlaybackState.PausedState)
 
             renders_before = len(frame_renders)
@@ -191,15 +134,15 @@ class PreviewEndOfMediaTests(GuiTestCase):
             player.positionChanged.connect(restarted_positions.append)
             _press(window, Qt.Key.Key_K)
             self.assertTrue(
-                _wait_until(
+                wait_until(
                     lambda: player.playbackState() == QMediaPlayer.PlaybackState.PlayingState,
-                    _END_TIMEOUT_SECONDS,
+                    timeout_ms=_END_TIMEOUT_MS,
                 )
             )
             self.assertTrue(
-                _wait_until(
+                wait_until(
                     lambda: any(position < half for position in restarted_positions),
-                    _END_TIMEOUT_SECONDS,
+                    timeout_ms=_END_TIMEOUT_MS,
                 )
             )
 
@@ -217,8 +160,9 @@ class PreviewEndSeekRegressionTests(GuiTestCase):
         guard = ExitStack()
         guard.enter_context(real_media_playback())
         self.addCleanup(guard.close)
-        window = _make_window()
+        window = make_preview_window()
         self.addCleanup(window.close)
+        self.addCleanup(release_media_sources, window)
         player = window.findChild(QMediaPlayer)
         assert player is not None
         steps: list[int] = []
@@ -226,7 +170,7 @@ class PreviewEndSeekRegressionTests(GuiTestCase):
         window.step_requested.connect(steps.append)
         player.sourceChanged.connect(lambda url: sources.append(url.toLocalFile()))
         window.show_path(clip)
-        self.assertTrue(_wait_until(lambda: player.duration() > 0, _END_TIMEOUT_SECONDS))
+        self.assertTrue(wait_until(lambda: player.duration() > 0, timeout_ms=_END_TIMEOUT_MS))
         sources.clear()
         return window, player, clip, steps, sources
 
@@ -243,7 +187,7 @@ class PreviewEndSeekRegressionTests(GuiTestCase):
         window, player, clip, steps, sources = self._window_with_clip()
         for _ in range(3):
             _press(window, Qt.Key.Key_Right)
-            self.assertTrue(_wait_until(lambda: player.position() > 0, _END_TIMEOUT_SECONDS))
+            self.assertTrue(wait_until(lambda: player.position() > 0, _END_TIMEOUT_MS))
             self.assertLess(player.position(), player.duration())
         self._assert_single_source(window, player, clip, steps, sources)
 
@@ -253,21 +197,21 @@ class PreviewEndSeekRegressionTests(GuiTestCase):
         player.mediaStatusChanged.connect(
             lambda status: ended.append(True) if status == QMediaPlayer.MediaStatus.EndOfMedia else None
         )
-        self.assertTrue(_wait_until(lambda: bool(ended), _END_TIMEOUT_SECONDS))
+        self.assertTrue(wait_until(lambda: bool(ended), _END_TIMEOUT_MS))
         self.assertLess(player.position(), player.duration())
 
         _press(window, Qt.Key.Key_Left)
-        self.assertTrue(_wait_until(lambda: player.position() < player.duration(), _END_TIMEOUT_SECONDS))
+        self.assertTrue(wait_until(lambda: player.position() < player.duration(), _END_TIMEOUT_MS))
         back_position = player.position()
 
         _press(window, Qt.Key.Key_K)
         self.assertTrue(
-            _wait_until(
+            wait_until(
                 lambda: player.playbackState() == QMediaPlayer.PlaybackState.PlayingState,
-                _END_TIMEOUT_SECONDS,
+                _END_TIMEOUT_MS,
             )
         )
-        self.assertTrue(_wait_until(lambda: player.position() != back_position, _END_TIMEOUT_SECONDS))
+        self.assertTrue(wait_until(lambda: player.position() != back_position, _END_TIMEOUT_MS))
         self._assert_single_source(window, player, clip, steps, sources)
 
     def test_play_from_the_end_restarts_without_reloading(self) -> None:
@@ -276,17 +220,17 @@ class PreviewEndSeekRegressionTests(GuiTestCase):
         player.mediaStatusChanged.connect(
             lambda status: ended.append(True) if status == QMediaPlayer.MediaStatus.EndOfMedia else None
         )
-        self.assertTrue(_wait_until(lambda: bool(ended), _END_TIMEOUT_SECONDS))
+        self.assertTrue(wait_until(lambda: bool(ended), _END_TIMEOUT_MS))
 
         _press(window, Qt.Key.Key_K)
         self.assertTrue(
-            _wait_until(
+            wait_until(
                 lambda: player.playbackState() == QMediaPlayer.PlaybackState.PlayingState,
-                _END_TIMEOUT_SECONDS,
+                _END_TIMEOUT_MS,
             )
         )
         self.assertTrue(
-            _wait_until(lambda: player.position() < player.duration() // 2, _END_TIMEOUT_SECONDS)
+            wait_until(lambda: player.position() < player.duration() // 2, _END_TIMEOUT_MS)
         )
         self._assert_single_source(window, player, clip, steps, sources)
 

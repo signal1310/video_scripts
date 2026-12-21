@@ -519,6 +519,20 @@ class CanvasTests(GuiTestCase):
     def test_side_mode_paints_both_panes(self) -> None:
         self.canvas.set_images(_image(), _image(color="#0000FF"))
         self.canvas.set_mode(MODE_SIDE)
+        rects = _drawn_payloads(self.canvas)
+        self.assertEqual(len(rects), 2)
+        half = (self.canvas.width() - SIDE_GAP_PX) / 2
+        expected_scale = min(half / 200, self.canvas.height() / 100)
+        expected_height = 100 * expected_scale
+        left, right = rects
+        self.assertAlmostEqual(left.x(), 0.0)
+        self.assertAlmostEqual(left.width(), 200 * expected_scale)
+        self.assertAlmostEqual(left.height(), expected_height)
+        self.assertAlmostEqual(left.y(), (self.canvas.height() - expected_height) / 2)
+        self.assertAlmostEqual(right.x(), half + SIDE_GAP_PX)
+        self.assertAlmostEqual(right.width(), 200 * expected_scale)
+        self.assertAlmostEqual(right.height(), expected_height)
+        self.assertAlmostEqual(right.y(), left.y())
         self.canvas.grab()
 
 

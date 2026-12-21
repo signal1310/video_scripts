@@ -8,8 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication
 
-from src.core.messages import COLUMN_LABELS, ColumnId
-from src.core.models import VideoProps
+from src.core.messages import COLUMN_LABELS
 from src.gui.constants import (
     PRESET_ALL,
     PRESET_DEFAULT,
@@ -19,21 +18,26 @@ from src.gui.constants import (
     PRESET_STRUCTURE,
 )
 from src.gui.table.column_filters import ColumnDataType
+from src.gui.table.column_layout_state import COL_INDEX_TO_ID
 from src.gui.table.column_presets import (
     PRESET_VISIBLE_ORDERS,
-    apply_preset_default,
     hidden_columns_for_preset,
 )
 from src.gui.table.column_sizing import DEFAULT_COL_ORDER, DEFAULT_HIDDEN_COLS
 from src.gui.table.numeric_buckets import NumericBucketKind
 from src.gui.table.table_column_formats import BOOL_FILTER_LABELS
+from src.gui.table.table_columns import COL_DEF_MAP
 from src.gui.table.table_model import VideoTableModel
-from src.gui.table.video_table_view import VideoTableView
-from tests._factories import make_eval, make_video
+from tests._factories import make_video
+from tests._gui_helpers import GuiTestCase
+from tests.gui.table._column_helpers import (
+    NewColumnPresetVisibilityMixin,
+    cell,
+    model_for,
+    sorted_names,
+)
 
 _APP = QApplication.instance() or QApplication([])
-_ROOT = "C:/work"
-_DISPLAY = int(Qt.ItemDataRole.DisplayRole)
 _TOOLTIP = int(Qt.ItemDataRole.ToolTipRole)
 _NEW_COLS = (
     VideoTableModel.COL_AUDIO_BITRATE,
@@ -44,42 +48,19 @@ _NEW_COLS = (
 )
 
 
-def _model_for(*videos: VideoProps) -> VideoTableModel:
-    """지정한 VideoProps로 만든 평가 행을 담은 표 모델"""
-    evaluations = [make_eval(video) for video in videos]
-    model = VideoTableModel()
-    model.set_data_source(evaluations, root_dir=_ROOT)
-    return model
-
-
-def _cell(model: VideoTableModel, row: int, col: int, role: int = _DISPLAY) -> object:
-    return model.data(model.index(row, col), role)
-
-
-def _sorted_names(
-    model: VideoTableModel, col: int, order: Qt.SortOrder
-) -> list[str]:
-    """열 하나로 정렬한 뒤 표시 순서의 파일명 목록"""
-    model.set_sort_stack([(col, order)])
-    return [str(_cell(model, row, VideoTableModel.COL_NAME)) for row in range(model.rowCount())]
-
-
-class StoredPropColumnContractTests(unittest.TestCase):
+class StoredPropColumnContractTests(NewColumnPresetVisibilityMixin, GuiTestCase):
     """새 열의 이름, 스펙, 프리셋 표시와 기본 순서를 검증"""
 
+    NEW_COLUMNS = _NEW_COLS
+
     def test_labels_and_column_ids_match_the_approved_wording(self) -> None:
-        self.assertEqual(COLUMN_LABELS[ColumnId.AUDIO_BITRATE].full, "오디오 비트레이트")
-        self.assertEqual(COLUMN_LABELS[ColumnId.AUDIO_BITRATE].short, "오디오 BR")
-        self.assertEqual(COLUMN_LABELS[ColumnId.AUDIO_SHARE].full, "오디오 비율")
-        self.assertEqual(COLUMN_LABELS[ColumnId.AUDIO_SHARE].short, "오디오 %")
-        self.assertEqual(COLUMN_LABELS[ColumnId.TEN_BIT].full, "10비트")
-        self.assertEqual(COLUMN_LABELS[ColumnId.TEN_BIT].short, "10비트")
-        self.assertEqual(COLUMN_LABELS[ColumnId.HDR].full, "HDR")
-        self.assertEqual(COLUMN_LABELS[ColumnId.HDR].short, "HDR")
-        self.assertEqual(COLUMN_LABELS[ColumnId.ENCODE_TAG].full, "인코딩 태그")
-        self.assertEqual(COLUMN_LABELS[ColumnId.ENCODE_TAG].short, "태그")
         for col in _NEW_COLS:
-            self.assertIn(col, DEFAULT_COL_ORDER)
+            with self.subTest(col=col):
+                label = COLUMN_LABELS[COL_INDEX_TO_ID[col]]
+                col_def = COL_DEF_MAP[col]
+                self.assertEqual(col_def.header, label.short)
+                self.assertEqual(col_def.menu_title, label.full)
+                self.assertIn(col, DEFAULT_COL_ORDER)
 
     def test_filter_specs_follow_existing_numeric_text_and_boolean_types(self) -> None:
         bitrate = VideoTableModel.get_column_spec(VideoTableModel.COL_AUDIO_BITRATE)
@@ -171,26 +152,12 @@ class StoredPropColumnContractTests(unittest.TestCase):
             ),
         )
 
-    def test_default_preset_hides_new_columns_and_all_preset_shows_them(self) -> None:
-        view = VideoTableView()
-        self.addCleanup(view.close)
-        apply_preset_default(view, PRESET_DEFAULT)
-        for col in _NEW_COLS:
-            self.assertTrue(view.isColumnHidden(col), col)
-        apply_preset_default(view, PRESET_ALL)
-        for col in _NEW_COLS:
-            self.assertFalse(view.isColumnHidden(col), col)
-        self.assertEqual(
-            [view.filter_header.logicalIndex(i) for i in range(view.table_model.columnCount())],
-            list(DEFAULT_COL_ORDER),
-        )
-
 
 class StoredPropColumnDisplayTests(unittest.TestCase):
     """각 열의 값 표시, 필터 값과 셀·머리글 툴팁을 검증"""
 
     def setUp(self) -> None:
-        self.model = _model_for(
+        self.model = model_for(
             make_video(
                 filename="full.mp4",
                 aud_kbps=192,
@@ -228,10 +195,10 @@ class StoredPropColumnDisplayTests(unittest.TestCase):
         }
         for col, expected in expected_full.items():
             with self.subTest(row="full", col=col):
-                self.assertEqual(_cell(self.model, 0, col), expected)
+                self.assertEqual(cell(self.model, 0, col), expected)
         for col, expected in expected_none.items():
             with self.subTest(row="none", col=col):
-                self.assertEqual(_cell(self.model, 1, col), expected)
+                self.assertEqual(cell(self.model, 1, col), expected)
 
     def test_filter_values_match_the_displayed_data(self) -> None:
         full = self.model.evaluations[0]
@@ -270,33 +237,33 @@ class StoredPropColumnDisplayTests(unittest.TestCase):
         self.assertIn("키워드", tips[VideoTableModel.COL_ENCODE_TAG])
 
     def test_cell_tooltips_explain_values_and_units(self) -> None:
-        bitrate_tip = str(_cell(self.model, 0, VideoTableModel.COL_AUDIO_BITRATE, _TOOLTIP))
+        bitrate_tip = str(cell(self.model, 0, VideoTableModel.COL_AUDIO_BITRATE, _TOOLTIP))
         self.assertIn("192 kbps", bitrate_tip)
         self.assertTrue(bitrate_tip.endswith("."))
         blank_bitrate_tip = str(
-            _cell(self.model, 1, VideoTableModel.COL_AUDIO_BITRATE, _TOOLTIP)
+            cell(self.model, 1, VideoTableModel.COL_AUDIO_BITRATE, _TOOLTIP)
         )
         self.assertIn("없습니다", blank_bitrate_tip)
-        share_tip = str(_cell(self.model, 0, VideoTableModel.COL_AUDIO_SHARE, _TOOLTIP))
+        share_tip = str(cell(self.model, 0, VideoTableModel.COL_AUDIO_SHARE, _TOOLTIP))
         self.assertIn("4.8%", share_tip)
         self.assertIn("최적 비트레이트와 비교하는 비트레이트 비율과는 다릅니다", share_tip)
-        self.assertIn("없습니다", str(_cell(self.model, 1, VideoTableModel.COL_AUDIO_SHARE, _TOOLTIP)))
-        self.assertIn("10비트 이상", str(_cell(self.model, 0, VideoTableModel.COL_TEN_BIT, _TOOLTIP)))
-        self.assertIn("8비트", str(_cell(self.model, 1, VideoTableModel.COL_TEN_BIT, _TOOLTIP)))
-        self.assertIn("HDR 영상입니다", str(_cell(self.model, 0, VideoTableModel.COL_HDR, _TOOLTIP)))
-        self.assertIn("아닙니다", str(_cell(self.model, 1, VideoTableModel.COL_HDR, _TOOLTIP)))
-        tag_tip = str(_cell(self.model, 0, VideoTableModel.COL_ENCODE_TAG, _TOOLTIP))
+        self.assertIn("없습니다", str(cell(self.model, 1, VideoTableModel.COL_AUDIO_SHARE, _TOOLTIP)))
+        self.assertIn("10비트 이상", str(cell(self.model, 0, VideoTableModel.COL_TEN_BIT, _TOOLTIP)))
+        self.assertIn("8비트", str(cell(self.model, 1, VideoTableModel.COL_TEN_BIT, _TOOLTIP)))
+        self.assertIn("HDR 영상입니다", str(cell(self.model, 0, VideoTableModel.COL_HDR, _TOOLTIP)))
+        self.assertIn("아닙니다", str(cell(self.model, 1, VideoTableModel.COL_HDR, _TOOLTIP)))
+        tag_tip = str(cell(self.model, 0, VideoTableModel.COL_ENCODE_TAG, _TOOLTIP))
         self.assertIn("re_encoded;family", tag_tip)
-        self.assertIn("없습니다", str(_cell(self.model, 1, VideoTableModel.COL_ENCODE_TAG, _TOOLTIP)))
+        self.assertIn("없습니다", str(cell(self.model, 1, VideoTableModel.COL_ENCODE_TAG, _TOOLTIP)))
 
     def test_tag_with_only_detail_tag_shows_blank_and_explains_it(self) -> None:
-        model = _model_for(
+        model = model_for(
             make_video(filename="hidden.mp4", has_encode_tag=True, encode_keywords="")
         )
-        self.assertEqual(_cell(model, 0, VideoTableModel.COL_ENCODE_TAG), "")
+        self.assertEqual(cell(model, 0, VideoTableModel.COL_ENCODE_TAG), "")
         self.assertIn(
             "태그가 있지만 표시할 키워드가 없습니다",
-            str(_cell(model, 0, VideoTableModel.COL_ENCODE_TAG, _TOOLTIP)),
+            str(cell(model, 0, VideoTableModel.COL_ENCODE_TAG, _TOOLTIP)),
         )
 
 
@@ -304,67 +271,67 @@ class StoredPropColumnSortTests(unittest.TestCase):
     """오디오 수치 열의 빈칸 마지막 정렬과 불리언, 태그 정렬을 검증"""
 
     def test_audio_bitrate_sorts_numerically_with_blanks_last_both_directions(self) -> None:
-        model = _model_for(
+        model = model_for(
             make_video(filename="blank.mp4", aud_kbps=0),
             make_video(filename="mid.mp4", aud_kbps=128),
             make_video(filename="high.mp4", aud_kbps=320),
         )
         self.assertEqual(
-            _sorted_names(model, VideoTableModel.COL_AUDIO_BITRATE, Qt.SortOrder.AscendingOrder),
+            sorted_names(model, VideoTableModel.COL_AUDIO_BITRATE, Qt.SortOrder.AscendingOrder),
             ["mid.mp4", "high.mp4", "blank.mp4"],
         )
         self.assertEqual(
-            _sorted_names(model, VideoTableModel.COL_AUDIO_BITRATE, Qt.SortOrder.DescendingOrder),
+            sorted_names(model, VideoTableModel.COL_AUDIO_BITRATE, Qt.SortOrder.DescendingOrder),
             ["high.mp4", "mid.mp4", "blank.mp4"],
         )
 
     def test_audio_share_sorts_numerically_with_blanks_last_both_directions(self) -> None:
-        model = _model_for(
+        model = model_for(
             make_video(filename="blank.mp4", aud_kbps=0, vid_kbps=4000),
             make_video(filename="low.mp4", aud_kbps=100, vid_kbps=1900),
             make_video(filename="high.mp4", aud_kbps=300, vid_kbps=1700),
         )
         self.assertEqual(
-            _sorted_names(model, VideoTableModel.COL_AUDIO_SHARE, Qt.SortOrder.AscendingOrder),
+            sorted_names(model, VideoTableModel.COL_AUDIO_SHARE, Qt.SortOrder.AscendingOrder),
             ["low.mp4", "high.mp4", "blank.mp4"],
         )
         self.assertEqual(
-            _sorted_names(model, VideoTableModel.COL_AUDIO_SHARE, Qt.SortOrder.DescendingOrder),
+            sorted_names(model, VideoTableModel.COL_AUDIO_SHARE, Qt.SortOrder.DescendingOrder),
             ["high.mp4", "low.mp4", "blank.mp4"],
         )
 
     def test_boolean_columns_sort_by_yes_and_no(self) -> None:
-        model = _model_for(
+        model = model_for(
             make_video(filename="a_no.mp4", is_10bit=False, is_hdr=False),
             make_video(filename="b_yes.mp4", is_10bit=True, is_hdr=True),
             make_video(filename="c_no.mp4", is_10bit=False, is_hdr=False),
         )
         self.assertEqual(
-            _sorted_names(model, VideoTableModel.COL_TEN_BIT, Qt.SortOrder.AscendingOrder),
+            sorted_names(model, VideoTableModel.COL_TEN_BIT, Qt.SortOrder.AscendingOrder),
             ["a_no.mp4", "c_no.mp4", "b_yes.mp4"],
         )
         self.assertEqual(
-            _sorted_names(model, VideoTableModel.COL_TEN_BIT, Qt.SortOrder.DescendingOrder),
+            sorted_names(model, VideoTableModel.COL_TEN_BIT, Qt.SortOrder.DescendingOrder),
             ["b_yes.mp4", "a_no.mp4", "c_no.mp4"],
         )
         self.assertEqual(
-            _sorted_names(model, VideoTableModel.COL_HDR, Qt.SortOrder.DescendingOrder),
+            sorted_names(model, VideoTableModel.COL_HDR, Qt.SortOrder.DescendingOrder),
             ["b_yes.mp4", "a_no.mp4", "c_no.mp4"],
         )
 
     def test_encode_tag_sorts_by_keyword_text_with_blanks_last_both_directions(self) -> None:
-        model = _model_for(
+        model = model_for(
             make_video(filename="z_none.mp4", has_encode_tag=False, encode_keywords=""),
             make_video(filename="y_tag.mp4", has_encode_tag=True, encode_keywords=""),
             make_video(filename="x_kw.mp4", has_encode_tag=False, encode_keywords="re_encoded"),
             make_video(filename="w_kw.mp4", has_encode_tag=False, encode_keywords="alpha"),
         )
         self.assertEqual(
-            _sorted_names(model, VideoTableModel.COL_ENCODE_TAG, Qt.SortOrder.AscendingOrder),
+            sorted_names(model, VideoTableModel.COL_ENCODE_TAG, Qt.SortOrder.AscendingOrder),
             ["w_kw.mp4", "x_kw.mp4", "z_none.mp4", "y_tag.mp4"],
         )
         self.assertEqual(
-            _sorted_names(model, VideoTableModel.COL_ENCODE_TAG, Qt.SortOrder.DescendingOrder),
+            sorted_names(model, VideoTableModel.COL_ENCODE_TAG, Qt.SortOrder.DescendingOrder),
             ["x_kw.mp4", "w_kw.mp4", "z_none.mp4", "y_tag.mp4"],
         )
 

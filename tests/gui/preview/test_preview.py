@@ -5,7 +5,7 @@ import sys
 import tempfile
 import time
 import unittest
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import cast
 from unittest import mock
 
@@ -38,7 +38,7 @@ from src.core.settings.ui_state import (
 )
 from src.gui.preview import preview_keys as preview
 from src.gui.preview.choice_menu import ChoiceListMenu
-from src.gui.preview.preview_controller import PreviewController, PreviewPositionMemory
+from src.gui.preview.preview_controller import PreviewController
 from src.gui.preview.preview_info_items import PreviewVideoInfo
 from src.gui.preview.preview_keys import blocks_preview_keys
 from src.gui.preview.preview_settings_panel import PreviewSettingsPopup
@@ -50,58 +50,13 @@ from src.gui.widgets.floating_popup import FloatingPopupFrame
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import (
     GuiTestCase,
-    make_playback_environment,
-    make_window_presentation,
+    make_preview_window,
     real_media_playback,
     release_key,
     release_modifier_keys,
 )
 
 _APP = QApplication.instance() or QApplication([])
-
-
-def _make_window(
-    shortcuts: Mapping[str, str] | None = None,
-    ui: UiState | None = None,
-    on_info_changed: Callable[[], None] | None = None,
-) -> VideoPreviewWindow:
-    """미리 보기 창을 UI 상태 객체 하나에 연결해 생성, 정보 표시 설정 변경은 상태에 바로 쓰임"""
-    state = ui if ui is not None else UiState()
-    return VideoPreviewWindow(
-        make_playback_environment(
-            state,
-            shortcuts=lambda: shortcuts if shortcuts is not None else DEFAULT_SHORTCUTS,
-            set_playback_rate=_set_rate_into(state),
-        ),
-        make_window_presentation(
-            state,
-            on_info_changed=on_info_changed,
-            on_fullscreen_changed=_set_fullscreen_into(state),
-            on_always_on_top_changed=_set_pinned_into(state),
-        ),
-        PreviewPositionMemory(),
-    )
-
-
-def _set_rate_into(state: UiState) -> Callable[[float], None]:
-    def set_rate(rate: float) -> None:
-        state.preview_playback_rate = rate
-
-    return set_rate
-
-
-def _set_fullscreen_into(state: UiState) -> Callable[[bool], None]:
-    def set_fullscreen(fullscreen: bool) -> None:
-        state.preview_fullscreen = fullscreen
-
-    return set_fullscreen
-
-
-def _set_pinned_into(state: UiState) -> Callable[[bool], None]:
-    def set_pinned(pinned: bool) -> None:
-        state.preview_always_on_top = pinned
-
-    return set_pinned
 
 
 def _press(
@@ -313,7 +268,7 @@ class VideoPreviewWindowTests(GuiTestCase):
 
     def setUp(self) -> None:
         self.paths = _make_videos(self, 3)
-        self.window = _make_window()
+        self.window = make_preview_window()
         self.addCleanup(self.window.close)
         self.window.show_path(self.paths[0])
 
@@ -411,7 +366,7 @@ class PreviewInfoWindowTests(GuiTestCase):
         self.paths = _make_videos(self, 1)
         self.ui = UiState()
         self.saved: list[int] = []
-        self.window = _make_window(ui=self.ui, on_info_changed=lambda: self.saved.append(1))
+        self.window = make_preview_window(ui=self.ui, on_info_changed=lambda: self.saved.append(1))
         self.addCleanup(self.window.close)
         self.window.show_path(self.paths[0])
 
@@ -604,7 +559,7 @@ class PlaybackRateAndLargeSeekTests(GuiTestCase):
 
     def setUp(self) -> None:
         self.state = UiState()
-        self.window = _make_window(ui=self.state)
+        self.window = make_preview_window(ui=self.state)
         self.addCleanup(self.window.close)
         button = self.window.findChild(QToolButton, "PreviewRateButton")
         player = self.window.findChild(QMediaPlayer)
@@ -655,7 +610,7 @@ class PlaybackRateAndLargeSeekTests(GuiTestCase):
 
     def test_saved_rate_is_restored_when_the_window_is_created(self) -> None:
         self.state.preview_playback_rate = 1.75
-        window = _make_window(ui=self.state)
+        window = make_preview_window(ui=self.state)
         self.addCleanup(window.close)
         button = window.findChild(QToolButton, "PreviewRateButton")
         player = window.findChild(QMediaPlayer)
@@ -712,7 +667,7 @@ class PreviewPinTests(GuiTestCase):
 
     def test_pin_button_toggles_and_remembers_the_state(self) -> None:
         state = UiState()
-        window = _make_window(ui=state)
+        window = make_preview_window(ui=state)
         self.addCleanup(window.close)
         window.show_path(_make_videos(self, 1)[0])
         button = window.findChild(QToolButton, "PreviewPinButton")
@@ -731,7 +686,7 @@ class PreviewPinTests(GuiTestCase):
         """재시작 뒤 저장된 핀 해제 상태로 미리 보기가 열리는지 검증"""
         state = UiState()
         state.preview_always_on_top = False
-        window = _make_window(ui=state)
+        window = make_preview_window(ui=state)
         self.addCleanup(window.close)
         window.show_path(_make_videos(self, 1)[0])
         self.assertFalse(window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
@@ -751,7 +706,7 @@ class PreviewShortcutTests(GuiTestCase):
     """
 
     def _window(self, shortcuts: dict[str, str]) -> VideoPreviewWindow:
-        window = _make_window({**DEFAULT_SHORTCUTS, **shortcuts})
+        window = make_preview_window({**DEFAULT_SHORTCUTS, **shortcuts})
         self.addCleanup(window.close)
         return window
 
@@ -766,7 +721,7 @@ class PreviewShortcutTests(GuiTestCase):
 
     def test_f_toggles_fullscreen_and_remembers_the_state(self) -> None:
         state = UiState()
-        window = _make_window(ui=state)
+        window = make_preview_window(ui=state)
         self.addCleanup(window.close)
         window.show_path(_make_videos(self, 1)[0])
         _press(window, Qt.Key.Key_F)
@@ -780,7 +735,7 @@ class PreviewShortcutTests(GuiTestCase):
     def test_escape_closes_the_preview_while_keeping_fullscreen(self) -> None:
         """전체 화면에서 Esc를 누르면 전체 화면을 풀지 않고 닫으며, 그 상태가 저장됨을 검증"""
         state = UiState()
-        window = _make_window(ui=state)
+        window = make_preview_window(ui=state)
         self.addCleanup(window.close)
         window.show_path(_make_videos(self, 1)[0])
         _press(window, Qt.Key.Key_F)
@@ -793,7 +748,7 @@ class PreviewShortcutTests(GuiTestCase):
     def test_space_closes_the_preview_after_entering_fullscreen(self) -> None:
         """전체화면 전환 직후 안내 카드가 열려도 키 입력이 미리 보기 창에 남아 Space로 닫히는지 검증"""
         state = UiState()
-        window = _make_window(ui=state)
+        window = make_preview_window(ui=state)
         self.addCleanup(window.close)
         window.show_path(_make_videos(self, 1)[0])
         _press(window, Qt.Key.Key_F)
@@ -814,7 +769,7 @@ class PreviewShortcutTests(GuiTestCase):
         """재시작 뒤 저장된 전체 화면 상태로 미리 보기가 열리는지 검증"""
         state = UiState()
         state.preview_fullscreen = True
-        window = _make_window(ui=state)
+        window = make_preview_window(ui=state)
         self.addCleanup(window.close)
         window.show_path(_make_videos(self, 1)[0])
         self.assertTrue(window.isFullScreen())
@@ -831,7 +786,7 @@ class PreviewShortcutNoticeTests(GuiTestCase):
     """단축키 실행 결과를 영상 위 알림으로 표시하고 1200ms 동안 유지하는지 검증"""
 
     def setUp(self) -> None:
-        self.window = _make_window()
+        self.window = make_preview_window()
         self.addCleanup(self.window.close)
         self.window.show_path(_make_videos(self, 1)[0])
         self.toast = self.window._info._toast
@@ -899,7 +854,7 @@ class PreviewKeyFilterTests(GuiTestCase):
 
     def setUp(self) -> None:
         paths = _make_videos(self, 2)
-        self.window = _make_window()
+        self.window = make_preview_window()
         self.addCleanup(self.window.close)
         self.window.show_path(paths[0])
         self.other = QLabel()

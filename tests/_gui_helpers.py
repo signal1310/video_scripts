@@ -22,6 +22,8 @@ from src.core.settings.shortcuts import DEFAULT_SHORTCUTS
 from src.core.settings.ui_state import UiState
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
 from src.gui.preview.preview_bindings import PlaybackEnvironment, WindowPresentation
+from src.gui.preview.preview_controller import PreviewPositionMemory
+from src.gui.preview.video_preview_window import VideoPreviewWindow
 from src.gui.settings.execution_ffmpeg_probe import run_probe_thread_now
 from src.gui.widgets.filter_bar_chips import FilterBarCountBadge
 
@@ -366,6 +368,50 @@ def make_window_presentation(
         get_frame_outline=get_frame_outline,
         cycle_background=cycle_background,
     )
+
+
+def make_preview_window(
+    shortcuts: Mapping[str, str] | None = None,
+    ui: UiState | None = None,
+    on_info_changed: Callable[[], None] | None = None,
+) -> VideoPreviewWindow:
+    """미리 보기 창을 UI 상태 객체 하나에 연결해 생성, 정보 표시 설정 변경은 상태에 바로 쓰임"""
+    state = ui if ui is not None else UiState()
+    return VideoPreviewWindow(
+        make_playback_environment(
+            state,
+            shortcuts=lambda: shortcuts if shortcuts is not None else DEFAULT_SHORTCUTS,
+            set_playback_rate=_set_rate_into(state),
+        ),
+        make_window_presentation(
+            state,
+            on_info_changed=on_info_changed,
+            on_fullscreen_changed=_set_fullscreen_into(state),
+            on_always_on_top_changed=_set_pinned_into(state),
+        ),
+        PreviewPositionMemory(),
+    )
+
+
+def _set_rate_into(state: UiState) -> Callable[[float], None]:
+    def set_rate(rate: float) -> None:
+        state.preview_playback_rate = rate
+
+    return set_rate
+
+
+def _set_fullscreen_into(state: UiState) -> Callable[[bool], None]:
+    def set_fullscreen(fullscreen: bool) -> None:
+        state.preview_fullscreen = fullscreen
+
+    return set_fullscreen
+
+
+def _set_pinned_into(state: UiState) -> Callable[[bool], None]:
+    def set_pinned(pinned: bool) -> None:
+        state.preview_always_on_top = pinned
+
+    return set_pinned
 
 
 def make_menu_callbacks() -> MenuBarCallbacks:

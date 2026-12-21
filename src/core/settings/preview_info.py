@@ -40,6 +40,16 @@ VIDEO_INFO_KEYS: tuple[str, ...] = (
     "bitrate",
     "keyframe",
     "size",
+    "ten_bit",
+    "hdr",
+    "interlaced",
+    "encode_tag",
+    "audio_codec",
+    "audio_bitrate",
+    "audio_tracks",
+    "subtitle_count",
+    "attachment_count",
+    "vr_info",
 )
 JUDGMENT_INFO_KEYS: tuple[str, ...] = (
     "opt_bitrate",

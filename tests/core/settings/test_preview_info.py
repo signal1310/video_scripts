@@ -1,4 +1,4 @@
-"""미리 보기 정보 표시 검증: 항목 키 기준, 설정 저장과 복원, 표 열과의 이름과 값 일치, 재생기 항목 서식, 오버레이 배치와 끌기, 설정 패널"""
+"""미리 보기 정보 표시 검증: 항목 키 기준, 설정 저장과 복원, 표 열과의 이름과 값 일치, 채택한 표 열 항목, 재생기 항목 서식, 오버레이 배치와 끌기, 설정 패널"""
 
 import json
 import os
@@ -98,6 +98,46 @@ _EMPTY_SNAPSHOT = PlayerSnapshot(
 )
 
 
+_ADOPTED_COLUMN_KEYS: tuple[str, ...] = (
+    "ten_bit",
+    "hdr",
+    "interlaced",
+    "encode_tag",
+    "audio_codec",
+    "audio_bitrate",
+    "audio_tracks",
+    "subtitle_count",
+    "attachment_count",
+    "vr_info",
+)
+_UNCHANGED_DEFAULT_SUMMARY: tuple[str, ...] = (
+    INFO_KEY_RESOLUTION,
+    "codec",
+    "fps",
+    "bitrate",
+    "zone",
+    "output_res",
+)
+_UNCHANGED_DEFAULT_DETAIL: tuple[str, ...] = (
+    "name",
+    INFO_KEY_RESOLUTION,
+    "rotate",
+    "codec",
+    "fps",
+    "duration",
+    "bitrate",
+    "keyframe",
+    "ratio",
+    "zone",
+    "output_res",
+    "action",
+    "reason",
+    "play_resolution",
+    "play_fps",
+    "frame_time",
+)
+
+
 class PreviewInfoKeysTests(unittest.TestCase):
     """항목 키의 중복 없는 그룹 구성, 정규화, 기본 항목의 표시 순서를 검증"""
 
@@ -115,9 +155,28 @@ class PreviewInfoKeysTests(unittest.TestCase):
             ["zone", "codec", INFO_KEY_RESOLUTION],
         )
 
+    def test_adopted_column_keys_are_in_all_keys_and_one_group(self) -> None:
+        grouped = [key for _title, keys in INFO_GROUPS for key in keys]
+        for key in _ADOPTED_COLUMN_KEYS:
+            with self.subTest(key=key):
+                self.assertIn(key, ALL_INFO_KEYS)
+                self.assertIn(key, VIDEO_INFO_KEYS)
+                self.assertEqual(grouped.count(key), 1)
+
+    def test_normalize_accepts_the_adopted_column_keys(self) -> None:
+        self.assertEqual(normalize_info_keys(_ADOPTED_COLUMN_KEYS), list(_ADOPTED_COLUMN_KEYS))
+
     def test_defaults_are_valid_and_already_in_display_order(self) -> None:
         for keys in (DEFAULT_SUMMARY_INFO_KEYS, DEFAULT_DETAIL_INFO_KEYS):
             self.assertEqual(normalize_info_keys(keys), list(keys))
+
+    def test_default_lists_are_unchanged_by_the_new_column_items(self) -> None:
+        self.assertEqual(DEFAULT_SUMMARY_INFO_KEYS, _UNCHANGED_DEFAULT_SUMMARY)
+        self.assertEqual(DEFAULT_DETAIL_INFO_KEYS, _UNCHANGED_DEFAULT_DETAIL)
+        for key in _ADOPTED_COLUMN_KEYS:
+            with self.subTest(key=key):
+                self.assertNotIn(key, DEFAULT_SUMMARY_INFO_KEYS)
+                self.assertNotIn(key, DEFAULT_DETAIL_INFO_KEYS)
 
 
 class PreviewInfoPersistenceTests(unittest.TestCase):
@@ -239,8 +298,9 @@ class PreviewInfoTableConsistencyTests(unittest.TestCase):
 
         - 인코딩 상태 열은 배치 진행 값이라 영상 정보 항목에 두지 않음
         - 화질 분석 세 열과 FFmpeg 인자 열은 표 전용 값이라 미리 보기 정보 항목에 두지 않음
-        - 저장된 속성을 보여 주는 오디오 비트레이트, 오디오 비율, 10비트, HDR, 인코딩 태그 열과
-          저장된 스트림 요약, 파일 확장자를 보여 주는 여덟 열도 표 전용이라 두지 않음
+        - 오디오 비율, 표지 이미지, 파일 확장자, 수정 날짜 열은 표 전용이라 두지 않음
+        - 10비트, HDR, 인터레이스, 인코딩 태그, 오디오 코덱, 오디오 비트레이트, 오디오 트랙 수,
+          자막 수, 첨부 수, VR 부가 정보 열은 미리 보기 정보 항목으로 표시함
         """
         not_in_overlay = {
             VideoTableModel.COL_ENCODE_STATE,
@@ -249,18 +309,8 @@ class PreviewInfoTableConsistencyTests(unittest.TestCase):
             VideoTableModel.COL_QUALITY_METRIC,
             VideoTableModel.COL_FFMPEG_ARGS,
             VideoTableModel.COL_QUALITY_VALUE,
-            VideoTableModel.COL_AUDIO_BITRATE,
             VideoTableModel.COL_AUDIO_SHARE,
-            VideoTableModel.COL_TEN_BIT,
-            VideoTableModel.COL_HDR,
-            VideoTableModel.COL_ENCODE_TAG,
-            VideoTableModel.COL_AUDIO_CODEC,
-            VideoTableModel.COL_AUDIO_TRACKS,
-            VideoTableModel.COL_SUBTITLE_COUNT,
-            VideoTableModel.COL_ATTACHMENT_COUNT,
             VideoTableModel.COL_COVER_IMAGE,
-            VideoTableModel.COL_INTERLACED,
-            VideoTableModel.COL_VR_INFO,
             VideoTableModel.COL_FILE_EXT,
             VideoTableModel.COL_MODIFIED_DATE,
         }
@@ -278,24 +328,32 @@ class PreviewInfoTableConsistencyTests(unittest.TestCase):
             ColumnId.QUALITY_METRIC.value,
             ColumnId.FFMPEG_ARGS.value,
             ColumnId.QUALITY_VALUE.value,
-            ColumnId.AUDIO_BITRATE.value,
             ColumnId.AUDIO_SHARE.value,
-            ColumnId.TEN_BIT.value,
-            ColumnId.HDR.value,
-            ColumnId.ENCODE_TAG.value,
-            ColumnId.AUDIO_CODEC.value,
-            ColumnId.AUDIO_TRACKS.value,
-            ColumnId.SUBTITLE_COUNT.value,
-            ColumnId.ATTACHMENT_COUNT.value,
             ColumnId.COVER_IMAGE.value,
-            ColumnId.INTERLACED.value,
-            ColumnId.VR_INFO.value,
             ColumnId.FILE_EXT.value,
             ColumnId.MODIFIED_DATE.value,
         }
         self.assertEqual(set(TABLE_INFO_COLUMNS), column_ids - merged - not_in_overlay)
         table_backed = set(VIDEO_INFO_KEYS) | set(JUDGMENT_INFO_KEYS)
         self.assertEqual(table_backed, set(TABLE_INFO_COLUMNS) | {INFO_KEY_RESOLUTION})
+
+    def test_adopted_columns_map_to_their_table_column_constants(self) -> None:
+        expected = {
+            "ten_bit": VideoTableModel.COL_TEN_BIT,
+            "hdr": VideoTableModel.COL_HDR,
+            "interlaced": VideoTableModel.COL_INTERLACED,
+            "encode_tag": VideoTableModel.COL_ENCODE_TAG,
+            "audio_codec": VideoTableModel.COL_AUDIO_CODEC,
+            "audio_bitrate": VideoTableModel.COL_AUDIO_BITRATE,
+            "audio_tracks": VideoTableModel.COL_AUDIO_TRACKS,
+            "subtitle_count": VideoTableModel.COL_SUBTITLE_COUNT,
+            "attachment_count": VideoTableModel.COL_ATTACHMENT_COUNT,
+            "vr_info": VideoTableModel.COL_VR_INFO,
+        }
+        self.assertEqual(set(expected), set(_ADOPTED_COLUMN_KEYS))
+        for key, col in expected.items():
+            with self.subTest(key=key):
+                self.assertEqual(TABLE_INFO_COLUMNS[key], col)
 
     def test_labels_are_the_table_header_full_names(self) -> None:
         for key, col in TABLE_INFO_COLUMNS.items():
@@ -747,6 +805,23 @@ class PreviewSettingsPanelTests(GuiTestCase):
     def test_panel_lists_every_info_item_for_both_levels(self) -> None:
         item_boxes = [box for box in self.panel.findChildren(QCheckBox) if box.objectName() != "PreviewStageOutlineCheck"]
         self.assertEqual(len(item_boxes), len(ALL_INFO_KEYS) * 2)
+
+    def test_panel_creates_checkboxes_for_adopted_column_items(self) -> None:
+        config = ClassifierConfig()
+        item_boxes = [box for box in self.panel.findChildren(QCheckBox) if box.objectName() != "PreviewStageOutlineCheck"]
+        keys = [key for _title, group in INFO_GROUPS for key in group]
+        summary = dict(zip(keys, item_boxes[0::2], strict=True))
+        detail = dict(zip(keys, item_boxes[1::2], strict=True))
+        labels = {label.text() for label in self.panel.findChildren(QLabel)}
+        for key in _ADOPTED_COLUMN_KEYS:
+            with self.subTest(key=key):
+                self.assertIn(key, summary)
+                self.assertIn(key, detail)
+                self.assertIn(info_label(key, config), labels)
+        summary["hdr"].setChecked(True)
+        self.assertIn("hdr", self.ui.preview_info.summary_items)
+        detail["vr_info"].setChecked(True)
+        self.assertIn("vr_info", self.ui.preview_info.detail_items)
 
     def test_seek_changes_are_written_to_state(self) -> None:
         self._select(self._combo(0), 30)

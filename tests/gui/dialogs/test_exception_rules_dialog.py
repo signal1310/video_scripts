@@ -13,6 +13,7 @@ from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from src.core.models import VideoProps
+from src.gui.dialogs import exception_rule_list_strip as strip_module
 from src.gui.dialogs import exception_rules_dialog as module
 from src.gui.dialogs.exception_rule_helpers import (
     TAB_ATTRIBUTES,
@@ -147,7 +148,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
     def test_live_match_preview_and_per_rule_counts(self) -> None:
         dlg = self.make_popover(active=("sample", 'v.codec == "hevc"'))
         self.assertEqual([row.badge.text() for row in dlg.rule_rows()], ["2개", "1개"])
-        self.assertEqual(dlg.union_pill.text(), "3개 제외")
+        self.assertEqual(dlg.list_strip.union_pill.text(), "3개 제외")
         dlg.input_rule.setText("v.duration < 10")
         self.assertFalse(dlg.match_pill.isHidden())
         self.assertEqual(dlg.match_pill.text(), "2개 매칭")
@@ -248,20 +249,20 @@ class ExceptionRulesPopoverTests(GuiTestCase):
 
     def test_tri_state_master_toggle(self) -> None:
         dlg = self.make_popover(active=("sample", "other"))
-        self.assertEqual(dlg.master_chip.text(), "모두 끄기")
+        self.assertEqual(dlg.list_strip.master_chip.text(), "모두 끄기")
         active_before = dlg.get_tokens()[0]
-        dlg.master_chip.click()
+        dlg.list_strip.master_chip.click()
         self.assertEqual(dlg.get_tokens(), ([], list(active_before)))
-        self.assertEqual(dlg.master_chip.text(), "모두 켜기")
-        self.assertEqual(dlg.union_pill.text(), "0개 제외")
-        dlg.master_chip.click()
+        self.assertEqual(dlg.list_strip.master_chip.text(), "모두 켜기")
+        self.assertEqual(dlg.list_strip.union_pill.text(), "0개 제외")
+        dlg.list_strip.master_chip.click()
         self.assertEqual(dlg.get_tokens()[0], list(active_before))
-        self.assertEqual(dlg.master_chip.text(), "모두 끄기")
+        self.assertEqual(dlg.list_strip.master_chip.text(), "모두 끄기")
 
     def test_master_toggle_disabled_when_empty(self) -> None:
         dlg = self.make_popover(active=())
-        self.assertFalse(dlg.master_chip.isEnabled())
-        self.assertEqual(dlg.union_pill.text(), "0개 제외")
+        self.assertFalse(dlg.list_strip.master_chip.isEnabled())
+        self.assertEqual(dlg.list_strip.union_pill.text(), "0개 제외")
 
     def test_row_switch_toggle_emits(self) -> None:
         dlg = self.make_popover()
@@ -292,33 +293,33 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         dlg = self.make_popover(active=("a", "b"), disabled=("c",))
         applied: list[tuple[list[str], list[str]]] = []
         dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
-        self.assertEqual(dlg.btn_clear.accessibleName(), "모두 삭제")
-        self.assertTrue(dlg.btn_clear.isEnabled())
+        self.assertEqual(dlg.list_strip.btn_clear.accessibleName(), "모두 삭제")
+        self.assertTrue(dlg.list_strip.btn_clear.isEnabled())
         with mock.patch.object(
             module.QMessageBox, "question", return_value=module.QMessageBox.StandardButton.Yes
         ) as asked:
-            dlg.btn_clear.click()
+            dlg.list_strip.btn_clear.click()
         asked.assert_called_once()
         self.assertEqual(asked.call_args.args[1], "예외 규칙 모두 삭제")
         self.assertIn("등록된 예외 규칙 3개를 모두 삭제할까요?", asked.call_args.args[2])
         self.assertEqual(applied[-1], ([], []))
         self.assertEqual(dlg.rule_rows(), [])
-        self.assertFalse(dlg.btn_clear.isEnabled())
-        self.assertTrue(dlg.btn_undo.isEnabled())
+        self.assertFalse(dlg.list_strip.btn_clear.isEnabled())
+        self.assertTrue(dlg.list_strip.btn_undo.isEnabled())
         self.assertTrue(dlg.undo())
         self.assertEqual(dlg.get_tokens(), (["a", "b"], ["c"]))
         self.assertEqual([row.entry.token for row in dlg.rule_rows()], ["a", "b", "c"])
         self.assertEqual([row.switch.isChecked() for row in dlg.rule_rows()], [True, True, False])
-        self.assertTrue(dlg.btn_clear.isEnabled())
+        self.assertTrue(dlg.list_strip.btn_clear.isEnabled())
         self.assertTrue(dlg.redo())
         self.assertEqual(dlg.get_tokens(), ([], []))
-        self.assertFalse(dlg.btn_clear.isEnabled())
+        self.assertFalse(dlg.list_strip.btn_clear.isEnabled())
 
     def test_clear_button_uses_trash_icon(self) -> None:
         """모두 삭제 버튼이 헤더의 예외 규칙 버튼과 겹치지 않는 쓰레기통 아이콘을 쓰는지 검증"""
         dlg = self.make_popover(active=("a",))
-        self.assertEqual(dlg.btn_clear.property("iconName"), "trash")
-        self.assertFalse(dlg.btn_clear.icon().isNull())
+        self.assertEqual(dlg.list_strip.btn_clear.property("iconName"), "trash")
+        self.assertFalse(dlg.list_strip.btn_clear.icon().isNull())
 
     def test_clear_button_keeps_rules_when_confirmation_is_declined(self) -> None:
         """모두 삭제 확인에서 아니오를 고르면 규칙과 되돌리기 기록이 그대로인지 검증"""
@@ -328,11 +329,11 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         with mock.patch.object(
             module.QMessageBox, "question", return_value=module.QMessageBox.StandardButton.No
         ):
-            dlg.btn_clear.click()
+            dlg.list_strip.btn_clear.click()
         self.assertEqual(applied, [])
         self.assertEqual(dlg.get_tokens(), (["a", "b"], ["c"]))
         self.assertEqual(len(dlg.rule_rows()), 3)
-        self.assertFalse(dlg.btn_undo.isEnabled())
+        self.assertFalse(dlg.list_strip.btn_undo.isEnabled())
 
     def test_clear_confirmation_reshows_popover_closed_by_modal(self) -> None:
         """확인 대화상자가 팝업을 닫아 버려도 삭제를 취소하면 같은 자리에 다시 띄우는지 검증"""
@@ -347,7 +348,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
             return module.QMessageBox.StandardButton.No
 
         with mock.patch.object(module.QMessageBox, "question", side_effect=closed_by_modal):
-            dlg.btn_clear.click()
+            dlg.list_strip.btn_clear.click()
         _APP.processEvents()
         self.assertTrue(dlg.isVisible())
         self.assertEqual(dlg.get_tokens(), (["a", "b"], []))
@@ -467,7 +468,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         dlg = self.make_popover(active=("sample",))
         dlg.set_busy(True)
         self.assertFalse(dlg.input_rule.isEnabled())
-        self.assertFalse(dlg.master_chip.isEnabled())
+        self.assertFalse(dlg.list_strip.master_chip.isEnabled())
         self.assertFalse(dlg.undo())
         dlg.set_busy(False)
         self.assertTrue(dlg.input_rule.isEnabled())
@@ -484,8 +485,8 @@ class ExceptionRulesPopoverTests(GuiTestCase):
             self.assertFalse(row.btn_delete.isEnabled())
         self.assertFalse(dlg.input_rule.isEnabled())
         self.assertFalse(dlg.btn_add.isEnabled())
-        self.assertFalse(dlg.btn_clear.isEnabled())
-        self.assertFalse(dlg.master_chip.isEnabled())
+        self.assertFalse(dlg.list_strip.btn_clear.isEnabled())
+        self.assertFalse(dlg.list_strip.master_chip.isEnabled())
         dlg.set_busy(False)
         for row in rows:
             self.assertTrue(row.switch.isEnabled())
@@ -497,8 +498,8 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         )
         self.assertTrue(dlg.input_rule.isEnabled())
         self.assertTrue(dlg.btn_add.isEnabled())
-        self.assertTrue(dlg.btn_clear.isEnabled())
-        self.assertTrue(dlg.master_chip.isEnabled())
+        self.assertTrue(dlg.list_strip.btn_clear.isEnabled())
+        self.assertTrue(dlg.list_strip.master_chip.isEnabled())
 
     def test_busy_blocks_direct_row_signals_and_public_mutations(self) -> None:
         dlg = self.make_popover(active=("sample", "other"))
@@ -873,7 +874,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertEqual(self._outside_host(dlg, host), 0)
         self.assertTrue(dlg.input_rule.isVisible())
         self.assertTrue(dlg.btn_add.isVisible())
-        self.assertTrue(dlg.master_chip.isVisible())
+        self.assertTrue(dlg.list_strip.master_chip.isVisible())
         self.assertTrue(activate_and_focus(dlg.input_rule))
         self.assertEqual(dlg.input_rule.text(), "")
 
@@ -903,7 +904,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertEqual(dlg.height(), full_height)
         self.assertTrue(dlg.input_rule.isVisible())
         self.assertTrue(dlg.btn_add.isVisible())
-        self.assertTrue(dlg.master_chip.isVisible())
+        self.assertTrue(dlg.list_strip.master_chip.isVisible())
         self.assertEqual(len(dlg.rule_rows()), 12)
 
     def test_tight_host_window_keeps_the_popover_inside_it(self) -> None:
@@ -927,7 +928,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertLess(dlg.scroll_area.height(), module._LIST_MAX_HEIGHT_PX)
         self.assertLess(dlg.height(), full_height)
         self.assertTrue(dlg.input_rule.isVisible())
-        self.assertTrue(dlg.btn_undo.isVisible())
+        self.assertTrue(dlg.list_strip.btn_undo.isVisible())
         clamped_height = dlg.height()
         host.resize(900, 900)
         _APP.processEvents()
@@ -938,7 +939,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertLessEqual(dlg.height(), host.height())
         self.assertEqual(dlg.scroll_area.height(), 0)
         self.assertTrue(dlg.input_rule.isVisible())
-        self.assertTrue(dlg.btn_undo.isVisible())
+        self.assertTrue(dlg.list_strip.btn_undo.isVisible())
 
     def test_helper_tabs_stay_inside_a_short_host(self) -> None:
         host = QWidget()
@@ -980,7 +981,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertEqual(self._outside_host(dlg, host), 0)
         self.assertTrue(dlg.input_rule.isVisible())
         self.assertTrue(dlg.btn_add.isVisible())
-        self.assertTrue(dlg.master_chip.isVisible())
+        self.assertTrue(dlg.list_strip.master_chip.isVisible())
         self.assertEqual(len(dlg.rule_rows()), 12)
 
     def test_host_shrink_and_grow_keep_the_popover_inside_without_recursion(self) -> None:
@@ -1031,7 +1032,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertLessEqual(dlg.height(), host.height())
         self.assertEqual(self._outside_host(dlg, host), 0)
         self.assertTrue(dlg.input_rule.isVisible())
-        self.assertTrue(dlg.btn_undo.isVisible())
+        self.assertTrue(dlg.list_strip.btn_undo.isVisible())
         self.assertEqual(len(dlg.rule_rows()), 12)
 
     def test_switching_rows_commits_draft_and_keeps_single_editor(self) -> None:
@@ -1181,7 +1182,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         right = dlg.mapToGlobal(QPoint(dlg.width() - 1, 0)).x()
         self.assertLessEqual(right, host_right)
         self.assertEqual(dlg.input_rule.width() > 0, True)
-        self.assertTrue(dlg.btn_clear.isVisible())
+        self.assertTrue(dlg.list_strip.btn_clear.isVisible())
         row = dlg.rule_rows()[0]
         self.assertTrue(row.switch.isVisible())
         viewport = dlg.scroll_area.viewport()
@@ -1295,8 +1296,165 @@ class ExceptionRulesPopoverTests(GuiTestCase):
             [make_video("sample_x.mp4", 3.0), make_video("hevc_x.mp4", 50.0, codec="hevc")]
         )
         self.assertEqual([row.badge.text() for row in dlg.rule_rows()], ["1개", "1개"])
-        self.assertEqual(dlg.union_pill.text(), "2개 제외")
+        self.assertEqual(dlg.list_strip.union_pill.text(), "2개 제외")
         self.assertEqual(applied, [])
+
+    def test_strip_buttons_click_through_to_dialog_commands(self) -> None:
+        """조작 줄 버튼 클릭이 신호를 거쳐 기존 명령 처리로 이어지고 변경마다 적용 신호가 한 번씩 나는지 검증"""
+        dlg = self.make_popover(active=("sample",))
+        dlg.show_clamped_at(QPoint(0, 0))
+        _APP.processEvents()
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        self.assertTrue(dlg.add_rule("other"))
+        self.assertEqual(
+            applied, [(["sample", "other"], [])]
+        )
+        applied.clear()
+        strip = dlg.list_strip
+
+        self.assertTrue(strip.btn_undo.isEnabled())
+        strip.btn_undo.click()
+        self.assertEqual(dlg.get_tokens(), (["sample"], []))
+        self.assertEqual(applied, [(["sample"], [])])
+        self.assertFalse(strip.btn_undo.isEnabled())
+        self.assertTrue(strip.btn_redo.isEnabled())
+
+        strip.btn_redo.click()
+        self.assertEqual(dlg.get_tokens(), (["sample", "other"], []))
+        self.assertEqual(applied, [(["sample"], []), (["sample", "other"], [])])
+        self.assertTrue(strip.btn_undo.isEnabled())
+        self.assertFalse(strip.btn_redo.isEnabled())
+
+        strip.master_chip.click()
+        self.assertEqual(dlg.get_tokens(), ([], ["sample", "other"]))
+        self.assertEqual(len(applied), 3)
+        self.assertEqual(strip.master_chip.text(), "모두 켜기")
+        self.assertEqual(strip.union_pill.text(), "0개 제외")
+        strip.master_chip.click()
+        self.assertEqual(dlg.get_tokens(), (["sample", "other"], []))
+        self.assertEqual(len(applied), 4)
+        self.assertEqual(strip.master_chip.text(), "모두 끄기")
+
+        with mock.patch.object(
+            module.QMessageBox, "question", return_value=module.QMessageBox.StandardButton.Yes
+        ):
+            strip.btn_clear.click()
+        self.assertEqual(dlg.get_tokens(), ([], []))
+        self.assertEqual(len(applied), 5)
+        self.assertEqual(applied[-1], ([], []))
+        self.assertFalse(strip.btn_clear.isEnabled())
+        self.assertTrue(strip.btn_undo.isEnabled())
+        strip.btn_undo.click()
+        self.assertEqual(dlg.get_tokens(), (["sample", "other"], []))
+        self.assertEqual(len(applied), 6)
+
+    def test_delete_confirmation_accept_and_reject_through_strip(self) -> None:
+        """조작 줄 삭제 버튼의 확인 대화상자 승인, 거절과 팝오버 위치 복원을 검증"""
+        dlg = self.make_popover(active=("a", "b"))
+        dlg.show_clamped_at(QPoint(40, 40))
+        _APP.processEvents()
+        origin = dlg.mapToGlobal(QPoint(0, 0))
+        applied: list[tuple[list[str], list[str]]] = []
+        dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        with mock.patch.object(
+            module.QMessageBox, "question", return_value=module.QMessageBox.StandardButton.No
+        ):
+            dlg.list_strip.btn_clear.click()
+        _APP.processEvents()
+        self.assertEqual(applied, [])
+        self.assertEqual(dlg.get_tokens(), (["a", "b"], []))
+        self.assertEqual(len(dlg.rule_rows()), 2)
+        self.assertTrue(dlg.isVisible())
+        self.assertEqual(dlg.mapToGlobal(QPoint(0, 0)), origin)
+        self.assertTrue(dlg.list_strip.btn_clear.isEnabled())
+        self.assertFalse(dlg.list_strip.btn_undo.isEnabled())
+
+        def closed_by_modal(*_args: object, **_kwargs: object) -> object:
+            dlg.close()
+            return module.QMessageBox.StandardButton.Yes
+
+        with mock.patch.object(module.QMessageBox, "question", side_effect=closed_by_modal):
+            dlg.list_strip.btn_clear.click()
+        _APP.processEvents()
+        self.assertEqual(applied, [([], [])])
+        self.assertEqual(dlg.get_tokens(), ([], []))
+        self.assertEqual(dlg.rule_rows(), [])
+        self.assertTrue(dlg.isVisible())
+        self.assertEqual(dlg.mapToGlobal(QPoint(0, 0)), origin)
+        self.assertFalse(dlg.list_strip.btn_clear.isEnabled())
+        self.assertTrue(dlg.list_strip.btn_undo.isEnabled())
+
+    def test_theme_switch_refreshes_strip_icons(self) -> None:
+        """테마 전환 시 조작 줄 버튼 아이콘이 가능 상태별 팔레트 색으로 다시 칠해지는지 검증"""
+        dlg = self.make_popover(active=("sample",))
+        strip = dlg.list_strip
+        with mock.patch.object(strip_module, "get_active_palette", return_value=LIGHT_PALETTE):
+            dlg.apply_theme(LIGHT_PALETTE)
+        enabled_light = get_icon(
+            "trash",
+            color=LIGHT_PALETTE.text_secondary,
+            size=module._ICON_SIZE_PX,
+            pad_right=0,
+        )
+        disabled_light = get_icon(
+            "undo-2",
+            color=LIGHT_PALETTE.text_muted,
+            size=module._ICON_SIZE_PX,
+            pad_right=0,
+        )
+        self.assertEqual(
+            strip.btn_clear.icon().pixmap(module._ICON_SIZE_PX, module._ICON_SIZE_PX).toImage(),
+            enabled_light.pixmap(module._ICON_SIZE_PX, module._ICON_SIZE_PX).toImage(),
+        )
+        self.assertEqual(
+            strip.btn_undo.icon().pixmap(module._ICON_SIZE_PX, module._ICON_SIZE_PX).toImage(),
+            disabled_light.pixmap(module._ICON_SIZE_PX, module._ICON_SIZE_PX).toImage(),
+        )
+        self.assertTrue(dlg.add_rule("other"))
+        with mock.patch.object(strip_module, "get_active_palette", return_value=DARK_PALETTE):
+            dlg.apply_theme(DARK_PALETTE)
+        enabled_dark = get_icon(
+            "undo-2",
+            color=DARK_PALETTE.text_secondary,
+            size=module._ICON_SIZE_PX,
+            pad_right=0,
+        )
+        self.assertEqual(
+            strip.btn_undo.icon().pixmap(module._ICON_SIZE_PX, module._ICON_SIZE_PX).toImage(),
+            enabled_dark.pixmap(module._ICON_SIZE_PX, module._ICON_SIZE_PX).toImage(),
+        )
+
+    def test_strip_controls_fit_small_host_window(self) -> None:
+        """좁고 낮은 창에서도 조작 줄의 토글, 알약, 삭제, 되돌리기 버튼이 모두 보이고 팝오버 안에 들어오는지 검증"""
+        host = self._make_host(300, 420)
+        dlg = ExceptionRulesDialog(["sample", "other"], ["off"], parent=host, videos=make_videos())
+        self.addCleanup(dlg.close)
+        dlg.show_anchored(lambda: host.mapToGlobal(QPoint(10, 40)))
+        self.assertTrue(
+            wait_until(lambda: dlg.isVisible() and dlg.width() <= host.width())
+        )
+        _APP.processEvents()
+        strip = dlg.list_strip
+        self.assertTrue(strip.isVisible())
+        dialog_right = dlg.mapToGlobal(QPoint(dlg.width() - 1, 0)).x()
+        dialog_bottom = dlg.mapToGlobal(QPoint(0, dlg.height() - 1)).y()
+        for widget in (
+            strip.master_chip,
+            strip.union_pill,
+            strip.btn_clear,
+            strip.btn_undo,
+            strip.btn_redo,
+        ):
+            self.assertTrue(widget.isVisible())
+            self.assertGreater(widget.width(), 0)
+            self.assertLessEqual(
+                widget.mapToGlobal(QPoint(widget.width() - 1, 0)).x(), dialog_right
+            )
+            self.assertLessEqual(
+                widget.mapToGlobal(QPoint(0, widget.height() - 1)).y(), dialog_bottom
+            )
+        self.assertEqual(self._outside_host(dlg, host), 0)
 
     def test_clear_confirmation_in_narrow_anchor_keeps_the_popover_inside(self) -> None:
         """좁은 앵커에서 모두 삭제 확인을 거절하거나 승인해도 팝업이 다시 뜨고 창 안 폭을 지키는지 검증"""
@@ -1323,7 +1481,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
             "question",
             side_effect=closed_by_modal(module.QMessageBox.StandardButton.No),
         ):
-            dlg.btn_clear.click()
+            dlg.list_strip.btn_clear.click()
         _APP.processEvents()
         self.assertTrue(dlg.isVisible())
         self.assertEqual(dlg.get_tokens(), (["a", "b"], []))
@@ -1333,7 +1491,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
             "question",
             side_effect=closed_by_modal(module.QMessageBox.StandardButton.Yes),
         ):
-            dlg.btn_clear.click()
+            dlg.list_strip.btn_clear.click()
         self.assertTrue(wait_until(lambda: dlg.isVisible() and not dlg.get_tokens()[0]))
         self.assertEqual(dlg.get_tokens(), ([], []))
         self.assertLessEqual(dlg.width(), host.width())

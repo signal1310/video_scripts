@@ -399,9 +399,9 @@ class TestGUIWindowMenus(GuiWindowTestCase):
         dialog.sync_tokens(["가나다", 'v.codec == "hevc"'], [])
         self.assertEqual([row.badge.text() for row in dialog.rule_rows()], ["2개", "1개"])
         # - 두 번째 영상이 두 규칙에 모두 걸리므로 합집합은 2개
-        self.assertEqual(dialog.union_pill.text(), "2개 제외")
+        self.assertEqual(dialog.list_strip.union_pill.text(), "2개 제외")
 
-        dialog.master_chip.click()
+        dialog.list_strip.master_chip.click()
         self.assertEqual(mw.filter_bar.get_exception_tokens(), [])
         self.assertEqual(load_app_state().ui.disabled_exception_tokens, ["가나다", 'v.codec == "hevc"'])
 

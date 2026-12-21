@@ -28,6 +28,12 @@ from PyQt6.QtWidgets import (
 from src.core.models import VideoProps
 from src.gui.dialogs.exception_rule_completer import ExceptionRuleCompleter
 from src.gui.dialogs.exception_rule_helpers import ExceptionHelperStrip
+from src.gui.dialogs.exception_rule_list_strip import (
+    ICON_SIZE_PX as _ICON_SIZE_PX,
+)
+from src.gui.dialogs.exception_rule_list_strip import (
+    ExceptionRuleListStrip,
+)
 from src.gui.dialogs.exception_rule_row import RuleRow
 from src.gui.dialogs.exception_rules_support import (
     RuleChange,
@@ -53,11 +59,8 @@ _CARD_PADDING_PX: int = 0
 _COMPOSER_MARGINS: tuple[int, int, int, int] = (14, 12, 14, 10)
 # - 입력 상자 안쪽 여백. 입력 칸 테두리를 상자가 대신 그리므로 왼쪽을 넉넉히 둠
 _COMPOSER_BOX_MARGINS: tuple[int, int, int, int] = (11, 3, 4, 3)
-_STRIP_MARGINS: tuple[int, int, int, int] = (12, 6, 10, 6)
 _LIST_MARGINS: tuple[int, int, int, int] = (8, 6, 8, 8)
 _ADD_BUTTON_SIZE: int = 28
-_MINI_BUTTON_SIZE: int = 24
-_ICON_SIZE_PX: int = 14
 _ROW_SPACING_PX: int = 8
 _LIST_MAX_HEIGHT_PX: int = 380
 # - 창이 낮아도 규칙 한 줄과 스크롤 막대는 보이도록 남기는 목록 높이. 스크롤 영역은 이보다 짧아지지 않음
@@ -66,29 +69,16 @@ _MIN_LIST_HEIGHT_PX: int = 96
 _MIN_HELPER_HEIGHT_PX: int = 60
 # - 경계 없이 이 팝업의 가장 큰 높이를 잴 때 쓰는 목록 상한(사실상 해제)
 _NO_LIST_LIMIT_PX: int = 100_000
-_DIVIDER_WIDTH_PX: int = 1
-_DIVIDER_HEIGHT_PX: int = 14
 _ROW_GAP_PX: int = 2
 
 COMPOSER_PLACEHOLDER: str = "제외할 단어나 조건식 입력..."
 _ADD_TOOLTIP: str = "예외 규칙을 추가합니다. (Enter)"
 _ADD_ACCESSIBLE_NAME: str = "예외 규칙 추가"
-_UNDO_TOOLTIP: str = "실행 취소 (Ctrl+Z)"
-_REDO_TOOLTIP: str = "다시 실행 (Ctrl+Y)"
-_UNDO_ACCESSIBLE_NAME: str = "실행 취소"
-_REDO_ACCESSIBLE_NAME: str = "다시 실행"
-CLEAR_ACCESSIBLE_NAME: str = "모두 삭제"
-_CLEAR_TOOLTIP: str = "모든 예외 규칙을 삭제합니다. 실행 취소로 복원할 수 있습니다."
 _CLEAR_CONFIRM_TITLE: str = "예외 규칙 모두 삭제"
 _CLEAR_CONFIRM_TEMPLATE: str = (
     "등록된 예외 규칙 {n}개를 모두 삭제할까요?\n실행 취소(Ctrl+Z)로 복원할 수 있습니다."
 )
-MASTER_ON_LABEL: str = "모두 끄기"
-MASTER_OFF_LABEL: str = "모두 켜기"
-_MASTER_TOOLTIP_ALL_ON: str = "모든 예외 규칙을 한 번에 끕니다."
-_MASTER_TOOLTIP_HAS_OFF: str = "모든 예외 규칙을 한 번에 켭니다."
 _MATCH_PILL_TEMPLATE: str = "{n}개 매칭"
-UNION_PILL_TEMPLATE: str = "{n}개 제외"
 _EMPTY_LABEL_TEXT: str = "아직 등록한 예외 규칙이 없습니다."
 
 
@@ -143,7 +133,12 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         self._card = card
         body.setSpacing(0)
         self._build_composer(body)
-        self._build_list_strip(body)
+        self.list_strip = ExceptionRuleListStrip(self._card)
+        self.list_strip.master_toggle_requested.connect(self._on_master_clicked)
+        self.list_strip.clear_requested.connect(self._on_clear_clicked)
+        self.list_strip.undo_requested.connect(self.undo)
+        self.list_strip.redo_requested.connect(self.redo)
+        body.addWidget(self.list_strip)
         self._build_rule_area(body)
 
         self._rebuild_rows()
@@ -408,63 +403,6 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
             return window.height()
         return window.bottom() - point.y() + 1
 
-    def _build_list_strip(self, body: QVBoxLayout) -> None:
-        """전체 토글 칩, 합집합 제외 알약, 구분선, 되돌리기와 다시 실행을 한 줄에 모음"""
-        strip = QFrame(self._card)
-        strip.setObjectName("ExceptionListStrip")
-        strip.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        strip.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
-        layout = QHBoxLayout(strip)
-        layout.setContentsMargins(*_STRIP_MARGINS)
-        layout.setSpacing(6)
-        self.master_chip = QPushButton(MASTER_OFF_LABEL, strip)
-        self.master_chip.setObjectName("ExceptionMasterChip")
-        self.master_chip.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.master_chip.setToolTip(_MASTER_TOOLTIP_HAS_OFF)
-        self.master_chip.clicked.connect(self._on_master_clicked)
-        self.union_pill = QLabel(UNION_PILL_TEMPLATE.format(n=0), strip)
-        self.union_pill.setObjectName("ExceptionUnionPill")
-        self.union_pill.setToolTip("켜진 예외 규칙에 해당해 대상에서 빠지는 영상 수입니다.")
-        divider = QFrame(strip)
-        divider.setObjectName("ExceptionStripDivider")
-        divider.setFixedSize(_DIVIDER_WIDTH_PX, _DIVIDER_HEIGHT_PX)
-        self.btn_clear = self._make_mini_button(
-            strip, "trash", _CLEAR_TOOLTIP, CLEAR_ACCESSIBLE_NAME, self._on_clear_clicked
-        )
-        self.btn_undo = self._make_mini_button(
-            strip, "undo-2", _UNDO_TOOLTIP, _UNDO_ACCESSIBLE_NAME, self.undo
-        )
-        self.btn_redo = self._make_mini_button(
-            strip, "redo-2", _REDO_TOOLTIP, _REDO_ACCESSIBLE_NAME, self.redo
-        )
-        layout.addWidget(self.master_chip)
-        layout.addStretch(1)
-        layout.addWidget(self.union_pill)
-        layout.addWidget(divider)
-        layout.addWidget(self.btn_clear)
-        layout.addWidget(self.btn_undo)
-        layout.addWidget(self.btn_redo)
-        body.addWidget(strip)
-
-    def _make_mini_button(
-        self,
-        parent: QWidget,
-        icon_name: str,
-        tooltip: str,
-        accessible_name: str,
-        on_click: Callable[[], object],
-    ) -> QPushButton:
-        """아이콘만 든 작은 스트립 버튼 생성"""
-        button = QPushButton(parent)
-        button.setObjectName("ExceptionMiniButton")
-        button.setProperty("iconName", icon_name)
-        button.setFixedSize(_MINI_BUTTON_SIZE, _MINI_BUTTON_SIZE)
-        button.setCursor(Qt.CursorShape.PointingHandCursor)
-        button.setToolTip(tooltip)
-        button.setAccessibleName(accessible_name)
-        button.clicked.connect(lambda: on_click())
-        return button
-
     def _build_rule_area(self, body: QVBoxLayout) -> None:
         """규칙 줄을 담는 스크롤 영역과 빈 목록 안내"""
         self.scroll_area = _HintScrollArea(self._content_list_height, self._card)
@@ -526,32 +464,8 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
             for row in self.rule_rows():
                 row.show()
         self._empty_label.setVisible(not self._state.has_entries)
-        self._refresh_strip()
+        self.list_strip.refresh(self._state, busy=self._busy)
         self._request_bounds()
-
-    def _refresh_strip(self) -> None:
-        """전체 토글 칩 문구, 합집합 제외 알약, 지우기, 되돌리기와 다시 실행 가능 상태를 맞춤"""
-        count = len(self._state.entries)
-        all_on = self._state.all_enabled
-        self.master_chip.setText(MASTER_ON_LABEL if all_on else MASTER_OFF_LABEL)
-        self.master_chip.setToolTip(_MASTER_TOOLTIP_ALL_ON if all_on else _MASTER_TOOLTIP_HAS_OFF)
-        self.master_chip.setEnabled(count > 0 and not self._busy)
-        set_state_property(self.master_chip, "allOn", all_on)
-        excluded = self._state.union_count()
-        self.union_pill.setText(UNION_PILL_TEMPLATE.format(n=excluded))
-        set_state_property(self.union_pill, "hasHits", excluded > 0)
-        self.btn_clear.setEnabled(count > 0 and not self._busy)
-        self.btn_undo.setEnabled(self._state.can_undo and not self._busy)
-        self.btn_redo.setEnabled(self._state.can_redo and not self._busy)
-        self._paint_strip_icons()
-
-    def _paint_strip_icons(self) -> None:
-        """지우기, 되돌리기, 다시 실행 버튼 아이콘 색을 가능 상태에 맞춰 갱신"""
-        palette = get_active_palette()
-        for button in (self.btn_clear, self.btn_undo, self.btn_redo):
-            name = button.property("iconName")
-            color = palette.text_secondary if button.isEnabled() else palette.text_muted
-            set_button_icon(button, str(name), color=color, size=_ICON_SIZE_PX, pad_right=0)
 
     # ----- 상태 변경 -----
     def _rebuild_in_batch(self) -> None:
@@ -619,7 +533,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         self.input_rule.setEnabled(not busy)
         self.helper_strip.setEnabled(not busy)
         self._set_add_enabled(not busy and self._state.can_add(self.input_rule.text()))
-        self._refresh_strip()
+        self.list_strip.refresh(self._state, busy=self._busy)
 
     # ----- 입력 영역 -----
     def _refresh_composer(self) -> None:
@@ -907,7 +821,7 @@ class ExceptionRulesDialog(FloatingPopupFrame, ThemeAwareMixin):
         """활성 테마 팔레트로 팝오버 스타일시트와 아이콘 색을 갱신"""
         self.setStyleSheet(build_stylesheet(palette))
         self._paint_add_icon(palette)
-        self._paint_strip_icons()
+        self.list_strip.refresh_icons()
         for row in self.rule_rows():
             row.refresh_icons(palette)
 

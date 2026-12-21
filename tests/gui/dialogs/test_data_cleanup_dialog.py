@@ -23,6 +23,7 @@ from src.gui.dialogs.data_cleanup_dialog import (
     DIALOG_MIN_WIDTH,
     LOADING_BADGE_TEXT,
     PRESET_TOOLTIPS,
+    RUNNING_NOTICE_TEXT,
     SAFETY_NOTE_TEXT,
     DataCleanupDialog,
     DataCleanupRequest,
@@ -349,36 +350,52 @@ class DataCleanupDialogSelectionTest(_ImmediateLoaderCase):
         self.assertEqual(dialog.btn_execute.objectName(), "PrimaryButton")
 
     def test_execute_without_settings_skips_confirmation(self) -> None:
+        """확인 없이 실행 요청만 내고 창은 컨트롤러가 닫을 때까지 열어 두는지 검증"""
         recorder = _Recorder()
         dialog = _dialog(recorder)
+        requests: list[DataCleanupRequest] = []
+        dialog.execution_requested.connect(lambda request: requests.append(cast("DataCleanupRequest", request)))
         dialog.apply_preset("reset_layout")
         dialog._on_execute()
         self.assertEqual(recorder.confirm_calls, 0)
-        self.assertEqual(dialog.result(), int(DataCleanupDialog.DialogCode.Accepted))
+        self.assertEqual(
+            requests,
+            [DataCleanupRequest("current", CATEGORY_CLEANUP_ITEM_KEYS["layout"])],
+        )
+        self.assertNotEqual(dialog.result(), int(DataCleanupDialog.DialogCode.Accepted))
 
     def test_declining_confirmation_keeps_dialog_open(self) -> None:
         recorder = _Recorder(confirm=False)
         dialog = _dialog(recorder)
+        requests: list[DataCleanupRequest] = []
+        dialog.execution_requested.connect(lambda request: requests.append(cast("DataCleanupRequest", request)))
         dialog.apply_preset("reset_all")
         dialog._on_execute()
         self.assertEqual(recorder.confirm_calls, 1)
+        self.assertEqual(requests, [])
         self.assertNotEqual(dialog.result(), int(DataCleanupDialog.DialogCode.Accepted))
         self.assertEqual(dialog.selected_request(), DataCleanupRequest("current", ALL_CLEANUP_ITEM_KEYS))
 
     def test_accepting_confirmation_keeps_request(self) -> None:
         recorder = _Recorder()
         dialog = _dialog(recorder)
+        requests: list[DataCleanupRequest] = []
+        dialog.execution_requested.connect(lambda request: requests.append(cast("DataCleanupRequest", request)))
         dialog._checkboxes["shortcuts_settings"].setChecked(True)
         dialog._on_execute()
         self.assertEqual(recorder.confirm_calls, 1)
-        self.assertEqual(dialog.result(), int(DataCleanupDialog.DialogCode.Accepted))
+        self.assertEqual(requests, [DataCleanupRequest("current", ("shortcuts_settings",))])
+        self.assertNotEqual(dialog.result(), int(DataCleanupDialog.DialogCode.Accepted))
         self.assertEqual(dialog.selected_request(), DataCleanupRequest("current", ("shortcuts_settings",)))
 
     def test_execute_without_selection_does_nothing(self) -> None:
         recorder = _Recorder()
         dialog = _dialog(recorder)
+        requests: list[DataCleanupRequest] = []
+        dialog.execution_requested.connect(lambda request: requests.append(cast("DataCleanupRequest", request)))
         dialog._on_execute()
         self.assertEqual(recorder.confirm_calls, 0)
+        self.assertEqual(requests, [])
         self.assertNotEqual(dialog.result(), int(DataCleanupDialog.DialogCode.Accepted))
 
     def test_ask_confirm_uses_message_box_answer(self) -> None:
@@ -417,26 +434,36 @@ class DataCleanupDialogConfirmTest(_ImmediateLoaderCase):
     )
 
     def test_confirm_asked_for_each_irreversible_trigger(self) -> None:
-        """되돌릴 수 없는 세 항목은 하나만 골라도 확인을 한 번 거치는지 검증"""
+        """되돌릴 수 없는 세 항목은 하나만 골라도 확인을 한 번 거치고 실행 요청을 내는지 검증"""
         for key in self._CONFIRM_TRIGGERS:
             with self.subTest(key=key):
                 recorder = _Recorder()
                 dialog = _dialog(recorder)
+                requests: list[DataCleanupRequest] = []
+                dialog.execution_requested.connect(
+                    lambda request, target=requests: target.append(cast("DataCleanupRequest", request))
+                )
                 dialog._checkboxes[key].setChecked(True)
                 dialog._on_execute()
                 self.assertEqual(recorder.confirm_calls, 1)
-                self.assertEqual(dialog.result(), int(DataCleanupDialog.DialogCode.Accepted))
+                self.assertEqual(requests, [DataCleanupRequest("current", (key,))])
+                self.assertNotEqual(dialog.result(), int(DataCleanupDialog.DialogCode.Accepted))
 
     def test_confirm_skipped_for_every_other_item(self) -> None:
-        """나머지 항목은 확인 없이 바로 실행하는지 검증"""
+        """나머지 항목은 확인 없이 바로 실행 요청을 내는지 검증"""
         for key in self._NO_CONFIRM:
             with self.subTest(key=key):
                 recorder = _Recorder()
                 dialog = _dialog(recorder)
+                requests: list[DataCleanupRequest] = []
+                dialog.execution_requested.connect(
+                    lambda request, target=requests: target.append(cast("DataCleanupRequest", request))
+                )
                 dialog._checkboxes[key].setChecked(True)
                 dialog._on_execute()
                 self.assertEqual(recorder.confirm_calls, 0)
-                self.assertEqual(dialog.result(), int(DataCleanupDialog.DialogCode.Accepted))
+                self.assertEqual(requests, [DataCleanupRequest("current", (key,))])
+                self.assertNotEqual(dialog.result(), int(DataCleanupDialog.DialogCode.Accepted))
 
     def test_declining_one_trigger_keeps_dialog_open(self) -> None:
         """확인을 거절하면 창을 닫지 않고 선택을 그대로 두는지 검증"""
@@ -664,6 +691,96 @@ class DataCleanupDialogPendingTest(GuiTestCase):
         QApplication.processEvents()
         self.assertTrue(dialog.is_loading())
         self.assertEqual(dialog._badges["probe_cache"].text(), LOADING_BADGE_TEXT)
+
+
+class DataCleanupDialogRunningTest(_ImmediateLoaderCase):
+    """데이터 정리 실행 중 안내, 입력 잠금, 닫기 차단과 복귀"""
+
+    def test_running_state_shows_notice_and_locks_controls(self) -> None:
+        """실행 중에는 안내를 보이고 선택, 범위, 버튼을 잠근 뒤 복귀 시 다시 여는지 검증"""
+        dialog = _dialog(_Recorder())
+        dialog.apply_preset("reset_layout")
+        requests: list[DataCleanupRequest] = []
+        dialog.execution_requested.connect(lambda request: requests.append(cast("DataCleanupRequest", request)))
+        self.assertTrue(dialog.btn_execute.isEnabled())
+        dialog.begin_running()
+        dialog.begin_running()
+        self.assertTrue(dialog.is_running())
+        self.assertFalse(dialog.lbl_notice.isHidden())
+        self.assertEqual(dialog.lbl_notice.text(), RUNNING_NOTICE_TEXT)
+        self.assertFalse(dialog.btn_execute.isEnabled())
+        self.assertFalse(dialog.btn_close.isEnabled())
+        self.assertFalse(dialog._radio_current.isEnabled())
+        self.assertFalse(dialog._radio_all.isEnabled())
+        self.assertTrue(all(not pill.isEnabled() for pill in dialog._preset_buttons.values()))
+        self.assertTrue(all(not checkbox.isEnabled() for checkbox in dialog._checkboxes.values()))
+        self.assertTrue(all(not checkbox.isEnabled() for checkbox in dialog._select_all.values()))
+        dialog._on_execute()
+        self.assertEqual(requests, [])
+        dialog.end_running()
+        dialog.end_running()
+        self.assertFalse(dialog.is_running())
+        self.assertTrue(dialog.lbl_notice.isHidden())
+        self.assertEqual(dialog.lbl_notice.text(), "")
+        self.assertTrue(dialog.btn_execute.isEnabled())
+        self.assertTrue(dialog.btn_close.isEnabled())
+        self.assertTrue(dialog._radio_current.isEnabled())
+        self.assertTrue(dialog._radio_all.isEnabled())
+        self.assertTrue(dialog._preset_buttons["reset_layout"].isEnabled())
+        self.assertTrue(dialog._checkboxes["part_files"].isEnabled())
+        self.assertTrue(dialog._select_all["encode"].isEnabled())
+        dialog._on_execute()
+        self.assertEqual(
+            requests,
+            [DataCleanupRequest("current", CATEGORY_CLEANUP_ITEM_KEYS["layout"])],
+        )
+
+    def test_running_dialog_ignores_close_reject_and_done(self) -> None:
+        """실행 중에는 거절, 완료 요청, 창 닫기를 막고 성공 뒤에만 승인으로 닫는지 검증"""
+        dialog = _dialog(_Recorder())
+        dialog.apply_preset("reset_layout")
+        requests: list[DataCleanupRequest] = []
+        dialog.execution_requested.connect(lambda request: requests.append(cast("DataCleanupRequest", request)))
+        dialog.show()
+        try:
+            with mock.patch.object(dialog._loader, "cancel") as cancel:
+                dialog.begin_running()
+                dialog.reject()
+                self.assertTrue(dialog.is_running())
+                self.assertTrue(dialog.isVisible())
+                self.assertFalse(cancel.called)
+                dialog.done(int(DataCleanupDialog.DialogCode.Rejected))
+                self.assertTrue(dialog.is_running())
+                self.assertTrue(dialog.isVisible())
+                self.assertFalse(cancel.called)
+                dialog.done(int(DataCleanupDialog.DialogCode.Accepted))
+                self.assertTrue(dialog.is_running())
+                self.assertNotEqual(dialog.result(), int(DataCleanupDialog.DialogCode.Accepted))
+                dialog.close()
+                self.assertTrue(dialog.is_running())
+                self.assertTrue(dialog.isVisible())
+                self.assertFalse(cancel.called)
+                dialog._on_execute()
+                self.assertEqual(requests, [])
+                dialog.finish_cleanup()
+                self.assertFalse(dialog.is_running())
+                self.assertEqual(dialog.result(), int(DataCleanupDialog.DialogCode.Accepted))
+                self.assertTrue(dialog.lbl_notice.isHidden())
+                self.assertFalse(dialog.isVisible())
+                self.assertTrue(cancel.called)
+        finally:
+            dialog.close()
+
+    def test_end_running_restores_closable_dialog_after_failure(self) -> None:
+        """실행 실패로 실행 상태를 풀면 다시 닫을 수 있는지 검증"""
+        dialog = _dialog(_Recorder())
+        dialog.apply_preset("reset_layout")
+        dialog.show()
+        dialog.begin_running()
+        dialog.end_running()
+        dialog.reject()
+        self.assertEqual(dialog.result(), int(DataCleanupDialog.DialogCode.Rejected))
+        self.assertFalse(dialog.isVisible())
 
 
 class DataCleanupDialogLayoutTest(_ImmediateLoaderCase):

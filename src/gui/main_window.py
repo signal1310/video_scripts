@@ -341,6 +341,7 @@ class MainWindow(QMainWindow):
                 shutdown_frame_compare=self.frame_compare.shutdown,
                 close_encode=self._encode.close,
                 shutdown_evaluator=self._evaluator.shutdown,
+                shutdown_data_cleanup=self._data_cleanup.shutdown,
                 close_session=self._session.close,
             ),
             self.dialogs,

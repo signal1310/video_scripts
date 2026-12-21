@@ -112,6 +112,7 @@ class WindowShutdownSteps:
     shutdown_frame_compare: Callable[[], None]
     close_encode: Callable[[], None]
     shutdown_evaluator: Callable[[], None]
+    shutdown_data_cleanup: Callable[[], None]
     close_session: Callable[[], None]
 
 
@@ -190,6 +191,7 @@ class WindowBindings:
         steps.shutdown_frame_compare()
         steps.close_encode()
         steps.shutdown_evaluator()
+        steps.shutdown_data_cleanup()
         steps.close_session()
         # - 창이 닫힌 뒤 표 툴팁과 우클릭 메뉴가 이 창의 세션을 다시 잡지 않도록 전역 등록을 비움
         set_scale_override_provider(None)

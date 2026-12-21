@@ -8,6 +8,7 @@ import os
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 from collections.abc import Callable, Mapping, Sequence
 from typing import cast
@@ -15,6 +16,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from src.core.config import EncodeConfig, ExecutionConfig, ThresholdsConfig
@@ -29,10 +31,14 @@ from src.gui.controllers import cleanup_ui_resets as ui_resets_module
 from src.gui.controllers import data_cleanup_controller as controller_module
 from src.gui.controllers.data_cleanup_controller import (
     ANALYSIS_BUSY_TEXT,
+    CLEANUP_BUSY_TEXT,
+    CLEANUP_ERROR_TEXT,
+    CLEANUP_ERROR_TITLE,
     ENCODE_BUSY_TEXT,
     FAILURE_HEADER_TEXT,
     FRAME_BUSY_TEXT,
     NOTHING_DONE_TEXT,
+    RESULT_TITLE,
     CleanupWindowPort,
     DataCleanupController,
     result_text,
@@ -46,14 +52,17 @@ from src.service.data_cleanup_service import (
     CleanupItemKey,
     CleanupItemPreview,
     CleanupPlanResult,
+    CleanupScope,
 )
 from src.service.encode.encode_history import EncodeHistory, NewItem
 from src.service.encode.encode_output_history import EncodeOutputHistory
 from src.service.frame_analysis.frame_analysis_record import FrameAnalysisRecord
 from src.service.frame_analysis.frame_analysis_store import FrameAnalysisStore
 from src.service.session import normalize_root_key
+from tests._gui_helpers import wait_until
 
 _APP = QApplication.instance() or QApplication([])
+THREAD_WAIT_MS: int = 5_000
 ROOT: str = os.path.join(os.sep, "work")
 DEFAULT_COL_ORDER: tuple[int, ...] = (0, 1, 2, 3)
 DEFAULT_HIDDEN_COLS: frozenset[int] = frozenset({4})
@@ -697,6 +706,36 @@ class _IsolatedCleanupCase(unittest.TestCase):
         """분석 캐시에 남은 파일명 집합"""
         return {entry.filename for entry in self.analysis_store.fetch_by_sizes([ROW_SIZE])}
 
+    def execute_and_wait(self, scope: CleanupScope, keys: Sequence[CleanupItemKey]) -> str:
+        """정리를 실행하고 완료 콜백이 화면 스레드에서 도착할 때까지 이벤트를 처리하며 기다림"""
+        main_thread = threading.get_ident()
+        texts: list[str] = []
+        errors: list[str] = []
+        callback_threads: list[int] = []
+
+        def _completed(text: str) -> None:
+            callback_threads.append(threading.get_ident())
+            texts.append(text)
+
+        result = self.controller.execute_cleanup(
+            scope,
+            keys,
+            on_completed=_completed,
+            on_failed=errors.append,
+        )
+        self.assertTrue(
+            wait_until(lambda: bool(texts) or bool(errors), timeout_ms=THREAD_WAIT_MS),
+            f"정리 완료가 오지 않음: texts={texts}, errors={errors}",
+        )
+        self.assertEqual(errors, [])
+        self.assertEqual(len(texts), 1)
+        self.assertEqual(callback_threads, [main_thread])
+        if result is not None:
+            self.assertEqual(result, texts[0])
+        self.assertFalse(self.controller.is_running())
+        self.assertEqual(self.window.status_texts[-1], texts[0].replace("\n", " "))
+        return texts[0]
+
 
 class _NoWidgetAccess:
     """속성을 읽으면 실패하는 대역. 미리보기 함수가 위젯을 읽는지 확인할 때 씀"""
@@ -705,8 +744,51 @@ class _NoWidgetAccess:
         raise AssertionError(f"미리보기 중 위젯 속성 접근: {name}")
 
 
+class _FakeSignal:
+    """PyQt 신호 대역: 연결한 슬롯을 목록에 두고 바로 부름"""
+
+    def __init__(self) -> None:
+        self._slots: list[Callable[[object], None]] = []
+
+    def connect(self, slot: Callable[[object], None]) -> None:
+        """슬롯 연결"""
+        self._slots.append(slot)
+
+    def emit(self, payload: object) -> None:
+        """연결된 슬롯에 값 전달"""
+        for slot in list(self._slots):
+            slot(payload)
+
+
+class _BlockingStorage:
+    """실행 스레드를 결정적으로 붙잡아 두는 저장 데이터 실행 대역"""
+
+    def __init__(
+        self,
+        result: CleanupPlanResult | None = None,
+        error: Exception | None = None,
+    ) -> None:
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.thread_ids: list[int] = []
+        self.calls: int = 0
+        self.result = result if result is not None else CleanupPlanResult({}, {})
+        self.error = error
+
+    def execute(self, _keys: Sequence[CleanupItemKey], _scope: CleanupScope, _root_spec: str) -> CleanupPlanResult:
+        """실행을 시작했음을 알리고 해제될 때까지 기다림"""
+        self.calls += 1
+        self.thread_ids.append(threading.get_ident())
+        self.started.set()
+        if not self.release.wait(timeout=THREAD_WAIT_MS / 1000):
+            raise RuntimeError("테스트 대기 시간 초과")
+        if self.error is not None:
+            raise self.error
+        return self.result
+
+
 class _FakeDialog:
-    """데이터 정리 대화상자 대역"""
+    """데이터 정리 대화상자 대역. 실행 요청 신호와 실행 중 상태 전환을 흉내 냄"""
 
     def __init__(
         self,
@@ -724,13 +806,34 @@ class _FakeDialog:
         self.result = result
         self.on_exec = on_exec
         self.exec_calls: int = 0
+        self.execution_requested = _FakeSignal()
+        self.running: bool = False
+        self.finished: bool = False
+        self.end_running_calls: int = 0
 
     def exec(self) -> int:
-        """대화상자 결과 코드 반환. 실행 직전 상태를 바꾸려면 on_exec 사용"""
+        """대화상자 결과 코드 반환. 요청이 있으면 실행 요청 신호를 내고 실행 중 상태는 전문 대역이 시험"""
         self.exec_calls += 1
         if self.on_exec is not None:
             self.on_exec()
-        return 1 if self.result is not None else 0
+        if isinstance(self.result, _Request):
+            self.execution_requested.emit(self.result)
+            return 1
+        return 0
+
+    def begin_running(self) -> None:
+        """실행 중 상태로 전환"""
+        self.running = True
+
+    def end_running(self) -> None:
+        """실행 실패 뒤 입력 가능한 상태로 복귀"""
+        self.running = False
+        self.end_running_calls += 1
+
+    def finish_cleanup(self) -> None:
+        """정리 성공 뒤 창 닫기"""
+        self.running = False
+        self.finished = True
 
     def selected_request(self) -> object:
         """선택 요청 반환"""
@@ -883,10 +986,156 @@ class DialogFlowTest(unittest.TestCase):
             lambda scope: {}, lambda: {}, ROOT, self.parent, result=_Request("all", ("part_files",))
         )
         self._patch_dialog(dialog)
-        with mock.patch.object(self.controller, "execute_cleanup", return_value="끝") as execute:
+        recorded: list[tuple[object, object]] = []
+
+        def _fake_execute(
+            scope: object,
+            keys: object,
+            *,
+            on_completed: Callable[[str], None] | None = None,
+            on_failed: Callable[[str], None] | None = None,
+        ) -> None:
+            recorded.append((scope, keys))
+            assert on_completed is not None
+            assert on_failed is not None
+            on_completed("끝")
+
+        with mock.patch.object(self.controller, "execute_cleanup", side_effect=_fake_execute) as execute:
             self.controller.open_dialog()
-        execute.assert_called_once_with("all", ("part_files",))
+        execute.assert_called_once()
+        self.assertEqual(recorded, [("all", ("part_files",))])
+        self.assertTrue(dialog.finished)
+        self.assertFalse(dialog.running)
         self.assertEqual(self.message_box.information.call_args.args[2], "끝")
+        self.assertEqual(self.message_box.information.call_args.args[1], RESULT_TITLE)
+
+    def test_slow_storage_cleanup_keeps_dialog_running_until_result_ready(self) -> None:
+        """저장 데이터 실행이 느리면 창은 실행 중 상태로 남고 결과 안내는 끝난 뒤에만 보여 주는지 검증"""
+        storage = _BlockingStorage(result=CleanupPlanResult({"probe_cache": 1}, {}))
+        self.addCleanup(self.controller.shutdown)
+        self.addCleanup(storage.release.set)
+        dialog = _FakeDialog(
+            lambda scope: {}, lambda: {}, ROOT, self.parent, result=_Request("current", ("probe_cache",))
+        )
+        self._patch_dialog(dialog)
+        main_thread = threading.get_ident()
+        with mock.patch.object(self.controller._storage, "execute", side_effect=storage.execute):
+            self.controller.open_dialog()
+            self.assertTrue(self.controller.is_running())
+            self.assertEqual(self.controller.busy_reason(), CLEANUP_BUSY_TEXT)
+            self.assertTrue(wait_until(storage.started.is_set, timeout_ms=THREAD_WAIT_MS))
+            self.assertTrue(dialog.running)
+            self.assertFalse(dialog.finished)
+            self.message_box.information.assert_not_called()
+            self.assertEqual(storage.thread_ids, [storage.thread_ids[0]])
+            self.assertNotEqual(storage.thread_ids[0], main_thread)
+            QApplication.processEvents()
+            self.message_box.information.assert_not_called()
+            storage.release.set()
+            self.assertTrue(
+                wait_until(
+                    lambda: dialog.finished and self.message_box.information.called,
+                    timeout_ms=THREAD_WAIT_MS,
+                )
+            )
+        self.assertFalse(self.controller.is_running())
+        expected = result_text(CleanupPlanResult({"probe_cache": 1}, {}), 0, 0)
+        self.assertEqual(self.message_box.information.call_args.args[1], RESULT_TITLE)
+        self.assertEqual(self.message_box.information.call_args.args[2], expected)
+        self.assertEqual(self.window.status_texts, [expected.replace("\n", " ")])
+
+    def test_unexpected_worker_error_unlocks_dialog_and_shows_error(self) -> None:
+        """저장 데이터 실행이 예상치 못하게 실패하면 실행 상태를 풀고 오류 안내를 보여 주는지 검증"""
+        storage = _BlockingStorage(error=RuntimeError("boom"))
+        self.addCleanup(self.controller.shutdown)
+        self.addCleanup(storage.release.set)
+        dialog = _FakeDialog(
+            lambda scope: {}, lambda: {}, ROOT, self.parent, result=_Request("current", ("probe_cache",))
+        )
+        self._patch_dialog(dialog)
+        with (
+            self.assertLogs(controller_module.logger, level="ERROR"),
+            mock.patch.object(self.controller._storage, "execute", side_effect=storage.execute),
+        ):
+            self.controller.open_dialog()
+            self.assertTrue(dialog.running)
+            storage.release.set()
+            self.assertTrue(
+                wait_until(
+                    lambda: dialog.end_running_calls == 1 and self.message_box.critical.called,
+                    timeout_ms=THREAD_WAIT_MS,
+                )
+            )
+        self.assertFalse(dialog.running)
+        self.assertFalse(dialog.finished)
+        self.message_box.information.assert_not_called()
+        self.assertEqual(self.message_box.critical.call_args.args[1], CLEANUP_ERROR_TITLE)
+        body = self.message_box.critical.call_args.args[2]
+        self.assertIn(CLEANUP_ERROR_TEXT, body)
+        self.assertIn("boom", body)
+        self.assertFalse(self.controller.is_running())
+        self.assertEqual(self.controller.busy_reason(), "")
+        self.assertEqual(self.window.status_texts, [])
+
+    def test_synchronous_execution_error_unlocks_dialog_and_shows_error(self) -> None:
+        """정리 시작이 동기적으로 실패하면 대화상자 잠금을 풀고 오류 안내를 보여 주는지 검증"""
+        dialog = _FakeDialog(
+            lambda scope: {}, lambda: {}, ROOT, self.parent, result=_Request("all", ("part_files",))
+        )
+        self._patch_dialog(dialog)
+        with (
+            self.assertLogs(controller_module.logger, level="ERROR"),
+            mock.patch.object(self.controller, "execute_cleanup", side_effect=RuntimeError("boom")),
+        ):
+            self.controller.open_dialog()
+        self.assertFalse(dialog.running)
+        self.assertEqual(dialog.end_running_calls, 1)
+        self.assertFalse(dialog.finished)
+        self.message_box.information.assert_not_called()
+        critical = self.message_box.critical
+        critical.assert_called_once()
+        self.assertEqual(critical.call_args.args[1], CLEANUP_ERROR_TITLE)
+        body = critical.call_args.args[2]
+        self.assertIn(CLEANUP_ERROR_TEXT, body)
+        self.assertIn("boom", body)
+        self.assertFalse(self.controller.is_running())
+
+    def test_post_cleanup_ui_error_unlocks_dialog_and_shows_error(self) -> None:
+        """정리 뒤 화면 반영이 실패하면 대화상자 잠금을 풀고 오류 안내를 보여 주는지 검증"""
+        storage = _BlockingStorage(result=CleanupPlanResult({"probe_cache": 1}, {}))
+        self.addCleanup(self.controller.shutdown)
+        self.addCleanup(storage.release.set)
+        dialog = _FakeDialog(
+            lambda scope: {},
+            lambda: {},
+            ROOT,
+            self.parent,
+            result=_Request("current", ("probe_cache", "column_order")),
+        )
+        self._patch_dialog(dialog)
+        with (
+            self.assertLogs(controller_module.logger, level="ERROR"),
+            mock.patch.object(self.controller._storage, "execute", side_effect=storage.execute),
+            mock.patch.object(self.controller.ui_resets, "apply", side_effect=RuntimeError("ui boom")),
+        ):
+            self.controller.open_dialog()
+            self.assertTrue(dialog.running)
+            storage.release.set()
+            self.assertTrue(
+                wait_until(
+                    lambda: dialog.end_running_calls == 1 and self.message_box.critical.called,
+                    timeout_ms=THREAD_WAIT_MS,
+                )
+            )
+        self.assertFalse(dialog.running)
+        self.assertFalse(dialog.finished)
+        self.message_box.information.assert_not_called()
+        self.assertEqual(self.message_box.critical.call_args.args[1], CLEANUP_ERROR_TITLE)
+        body = self.message_box.critical.call_args.args[2]
+        self.assertIn(CLEANUP_ERROR_TEXT, body)
+        self.assertIn("ui boom", body)
+        self.assertFalse(self.controller.is_running())
+        self.assertEqual(self.controller.busy_reason(), "")
 
     def test_dialog_gets_precomputed_root_and_split_preview_fns(self) -> None:
         """작업 폴더를 미리 구해 넘기고, 미리보기를 저장 데이터와 화면 항목 두 함수로 나눠 넘기는지 검증"""
@@ -974,6 +1223,45 @@ class PreviewTest(_IsolatedCleanupCase):
         self.assertEqual(events[2][1], events[3][1])
 
 
+class CleanupExecuteThreadTest(_IsolatedCleanupCase):
+    """스레드 본체와 저장 데이터 실행 함수. 스레드를 시작하지 않고 직접 불러 검증"""
+
+    def test_execute_storage_cleanup_returns_service_result(self) -> None:
+        """평문 실행 함수가 격리 저장소의 정리 결과를 그대로 돌려주는지 검증"""
+        self.seed_records()
+        outcome = controller_module._execute_storage_cleanup(
+            self.controller._storage, ("probe_cache",), "current", self.root_a
+        )
+        self.assertEqual(outcome.error, "")
+        assert outcome.result is not None
+        self.assertEqual(outcome.result.cleared_counts.get("probe_cache"), 1)
+        self.assertEqual(self.remaining_probe_filenames(), {"root_dir_b/clip.mp4"})
+
+    def test_execute_storage_cleanup_turns_exception_into_error_outcome(self) -> None:
+        """저장 데이터 실행이 예외를 던지면 기록을 남기고 오류 결과로 바꾸는지 검증"""
+        with (
+            mock.patch.object(self.controller._storage, "execute", side_effect=RuntimeError("boom")),
+            self.assertLogs(controller_module.logger, level="ERROR"),
+        ):
+            outcome = controller_module._execute_storage_cleanup(
+                self.controller._storage, ("probe_cache",), "current", self.root_a
+            )
+        self.assertIsNone(outcome.result)
+        self.assertEqual(outcome.error, "boom")
+
+    def test_thread_run_delegates_to_plain_function_and_stores_outcome(self) -> None:
+        """스레드 run 본체가 평문 실행 함수에 위임해 결과를 남기는지 검증"""
+        self.seed_records()
+        thread = controller_module._CleanupExecuteThread(
+            self.controller._storage, ("probe_cache",), "current", self.root_a
+        )
+        thread.run()
+        assert thread.outcome is not None
+        assert thread.outcome.result is not None
+        self.assertEqual(thread.outcome.result.cleared_counts.get("probe_cache"), 1)
+        self.assertEqual(self.remaining_probe_filenames(), {"root_dir_b/clip.mp4"})
+
+
 class ExecuteCleanupTest(_IsolatedCleanupCase):
     """격리 DB와 가짜 휴지통 위에서 정리 실행과 결과 반영 검증"""
 
@@ -981,7 +1269,7 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
         """저장 데이터를 루트별로 지우고 여러 화면 항목을 되돌린 뒤 한 번만 저장하는지 검증"""
         paths = self.seed_records()
         self.window._session.state.ui.exception_tokens = ["bad"]
-        text = self.controller.execute_cleanup(
+        text = self.execute_and_wait(
             "current",
             ("part_files", "probe_cache", "discarded_history", "shortcuts_settings", "exception_rules"),
         )
@@ -1013,7 +1301,7 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
     def test_current_scope_leaves_other_root_rows_after_reopening_stores(self) -> None:
         """현재 범위 정리 뒤 새 연결로 다시 읽어도 다른 루트의 동명 행이 남는지 검증"""
         self.seed_records()
-        self.controller.execute_cleanup("current", ("probe_cache", "frame_cache"))
+        self.execute_and_wait("current", ("probe_cache", "frame_cache"))
         reopened_analysis = AnalysisStore(self.db_path)
         self.addCleanup(reopened_analysis.close)
         reopened_frame = FrameAnalysisStore(self.db_path)
@@ -1028,9 +1316,7 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
     def test_all_scope_clears_both_roots_and_keeps_originals(self) -> None:
         """전체 범위는 두 루트의 기록과 임시 파일을 모두 지우고 원본 영상은 남기는지 검증"""
         paths = self.seed_records()
-        text = self.controller.execute_cleanup(
-            "all", ("part_files", "probe_cache", "encode_output_history")
-        )
+        text = self.execute_and_wait("all", ("part_files", "probe_cache", "encode_output_history"))
         self.assertEqual(set(self.trashed), {paths["part_a"], paths["part_b"]})
         self.assertIn(controller_module._format_size(50), text)
         self.assertEqual(self.remaining_probe_filenames(), set())
@@ -1041,7 +1327,7 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
     def test_completed_history_only_keeps_discard_marks(self) -> None:
         """인코딩 완료 이력만 지웠을 때 폐기 표시를 지우지 않고 표와 메뉴만 갱신하는지 검증"""
         self.seed_records()
-        self.controller.execute_cleanup("current", ("encode_output_history",))
+        self.execute_and_wait("current", ("encode_output_history",))
         self.assertEqual(self.output_history.count_outputs([self.root_a]), 0)
         self.assertEqual(self.output_history.count_outputs([self.root_b]), 1)
         self.assertEqual(self.encode_history.count_completed_history([self.root_a]), 0)
@@ -1053,7 +1339,7 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
     def test_discarded_history_clears_discard_marks(self) -> None:
         """폐기 기록을 지웠을 때는 폐기 표시를 비우고 임시 파일은 건드리지 않는지 검증"""
         paths = self.seed_records()
-        self.controller.execute_cleanup("current", ("discarded_history",))
+        self.execute_and_wait("current", ("discarded_history",))
         self.assertEqual(self.encode_history.count_discarded([self.root_a]), 0)
         self.assertEqual(self.encode_history.count_discarded([self.root_b]), 1)
         self.assertTrue(os.path.isfile(paths["part_a"]))
@@ -1070,7 +1356,7 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
         book.book.start([discarded_a, discarded_b])
         book.book.apply(discarded_a, EncodeState.DISCARDED, "결과가 원본보다 큼")
         book.book.apply(discarded_b, EncodeState.DISCARDED, "결과가 원본보다 큼")
-        self.controller.execute_cleanup("current", ("discarded_history",))
+        self.execute_and_wait("current", ("discarded_history",))
         self.assertEqual(book.roots[-1], (self.root_a,))
         self.assertIsNone(book.book.state_of(discarded_a))
         self.assertEqual(book.book.state_of(discarded_b), EncodeState.DISCARDED)
@@ -1085,7 +1371,7 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
         book.book.start([discarded_a, discarded_b])
         book.book.apply(discarded_a, EncodeState.DISCARDED, "결과가 원본보다 큼")
         book.book.apply(discarded_b, EncodeState.DISCARDED, "결과가 원본보다 큼")
-        self.controller.execute_cleanup("all", ("discarded_history",))
+        self.execute_and_wait("all", ("discarded_history",))
         self.assertIsNone(book.roots[-1])
         self.assertIsNone(book.book.state_of(discarded_a))
         self.assertIsNone(book.book.state_of(discarded_b))
@@ -1101,7 +1387,7 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
             ),
             self.assertLogs("src.service.data_cleanup_service", level="WARNING"),
         ):
-            text = self.controller.execute_cleanup("current", ("probe_cache",))
+            text = self.execute_and_wait("current", ("probe_cache",))
         self.assertIn(FAILURE_HEADER_TEXT, text)
         self.assertIn("영상 분석 캐시", text)
         self.assertIn("database is locked", text)
@@ -1113,7 +1399,7 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
     def test_manual_targets_are_reloaded_from_db_after_storage_cleanup(self) -> None:
         """직접 지정을 지운 뒤 메모리와 저장 기준을 DB 값으로 다시 읽는지 검증"""
         self.seed_records()
-        self.controller.execute_cleanup("current", ("manual_targets",))
+        self.execute_and_wait("current", ("manual_targets",))
         self.assertEqual(self.analysis_store.count_manual_targets([self.root_a]), 0)
         self.assertEqual(self.analysis_store.count_manual_targets([self.root_b]), 1)
         self.assertEqual(self.window._session.reload_calls, 1)
@@ -1125,14 +1411,14 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
     def test_unrelated_storage_cleanup_does_not_reload_manual_targets(self) -> None:
         """직접 지정을 지우지 않았으면 다시 읽지 않는지 검증"""
         self.seed_records()
-        self.controller.execute_cleanup("current", ("probe_cache",))
+        self.execute_and_wait("current", ("probe_cache",))
         self.assertEqual(self.analysis_store.count_manual_targets([self.root_a]), 1)
         self.assertEqual(self.window._session.reload_calls, 0)
 
     def test_scale_algorithms_are_reloaded_from_db_after_storage_cleanup(self) -> None:
         """크기 조절 방식 지정을 지운 뒤 메모리와 저장 기준을 DB 값으로 다시 읽는지 검증"""
         self.seed_records()
-        self.controller.execute_cleanup("current", ("scale_algorithms",))
+        self.execute_and_wait("current", ("scale_algorithms",))
         self.assertEqual(self.analysis_store.count_scale_algorithms([self.root_a]), 0)
         self.assertEqual(self.analysis_store.count_scale_algorithms([self.root_b]), 1)
         self.assertEqual(self.window._session.reload_calls, 1)
@@ -1141,7 +1427,7 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
     def test_probe_cache_cleanup_clears_analysis_view_and_encode_state(self) -> None:
         """분석 캐시를 지우면 남은 리포트와 인코딩 버튼 상태를 즉시 비우는지 검증"""
         self.seed_records()
-        self.controller.execute_cleanup("current", ("probe_cache",))
+        self.execute_and_wait("current", ("probe_cache",))
         self.assertEqual(self.remaining_probe_filenames(), {"root_dir_b/clip.mp4"})
         self.assertEqual(self.window.clear_analysis_view_calls, 1)
         self.assertEqual(self.window.menu.refresh_calls, 1)
@@ -1150,7 +1436,7 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
     def test_frame_cache_cleanup_keeps_the_table_but_refreshes_encode_state(self) -> None:
         """분석 캐시가 아닌 화질 분석 캐시만 지우면 표는 두고 인코딩 상태만 다시 계산하는지 검증"""
         self.seed_records()
-        self.controller.execute_cleanup("current", ("frame_cache",))
+        self.execute_and_wait("current", ("frame_cache",))
         self.assertEqual(self.frame_store.count_for_roots([self.root_a]), 0)
         self.assertEqual(self.frame_store.count_for_roots([self.root_b]), 1)
         self.assertEqual(self.window.clear_analysis_view_calls, 0)
@@ -1159,7 +1445,7 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
     def test_ui_reset_refreshes_encode_state(self) -> None:
         """설정만 기본값으로 되돌려도 저장 데이터는 두고 인코딩 버튼 상태를 다시 계산하는지 검증"""
         self.seed_records()
-        self.controller.execute_cleanup("all", ("criteria_settings",))
+        self.execute_and_wait("all", ("criteria_settings",))
         self.assertEqual(self.remaining_probe_filenames(), {"clip.mp4", "root_dir_b/clip.mp4"})
         self.assertEqual(self.window.menu.refresh_calls, 1)
         self.assertEqual(self.window.clear_analysis_view_calls, 0)
@@ -1167,7 +1453,7 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
     def test_ui_only_cleanup_skips_storage(self) -> None:
         """화면, 설정 항목만 고르면 저장 데이터를 읽지도 지우지도 않는지 검증"""
         paths = self.seed_records()
-        text = self.controller.execute_cleanup("all", ("column_order",))
+        text = self.execute_and_wait("all", ("column_order",))
         self.assertIn("화면 및 설정 1개 항목", text)
         self.assertEqual(self.trashed, [])
         self.assertTrue(os.path.isfile(paths["part_a"]))
@@ -1186,19 +1472,20 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
             return original_clear(store)
 
         with mock.patch.object(AnalysisStore, "clear_table_selections", autospec=True, side_effect=clear):
-            self.controller.execute_cleanup("all", ("recent_dirs_selection",))
+            self.execute_and_wait("all", ("recent_dirs_selection",))
         self.assertEqual(len(cleared), 1)
         self.assertIn(cleared[0], self.opened_stores)
         self.assertEqual(self.analysis_store.count_table_selections(), 0)
         self.assertEqual(self.window._session.selection_clears, 1)
 
     def test_destructive_steps_run_in_the_documented_order(self) -> None:
-        """저장 데이터 실행, 상태 재동기화, 화면 복원, 저장, 상태 줄 순서를 지키는지 검증"""
-        calls: list[str] = []
+        """저장 데이터 실행은 워커에서, 나머지 단계는 화면 스레드에서 기존 순서대로 실행되는지 검증"""
+        calls: list[tuple[str, int]] = []
+        main_thread = threading.get_ident()
         with mock.patch.object(
             self.window,
             "set_status_text",
-            side_effect=lambda *_args, **_kwargs: calls.append("status"),
+            side_effect=lambda *_args, **_kwargs: calls.append(("status", threading.get_ident())),
         ):
             # - 의존성 묶음이 상태 줄 콜백을 처음 만들 때 붙들므로 대역을 건 뒤 미리 만듦
             self.assertIs(self.controller._deps.session, self.window._session)
@@ -1206,26 +1493,37 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
             mock.patch.object(
                 self.controller._storage,
                 "execute",
-                side_effect=lambda *_args, **_kwargs: calls.append("storage") or CleanupPlanResult({}, {}),
+                side_effect=lambda *_args, **_kwargs: calls.append(("storage", threading.get_ident()))
+                or CleanupPlanResult({}, {}),
             ),
             mock.patch.object(
                 self.controller,
                 "_refresh_after_storage_cleanup",
-                side_effect=lambda *_args: calls.append("resync"),
+                side_effect=lambda *_args: calls.append(("resync", threading.get_ident())),
             ),
             mock.patch.object(
                 self.controller.ui_resets,
                 "apply",
-                side_effect=lambda *_args: calls.append("ui"),
+                side_effect=lambda *_args: calls.append(("ui", threading.get_ident())),
             ),
             mock.patch.object(
                 self.window._session,
                 "persist",
-                side_effect=lambda: calls.append("persist"),
+                side_effect=lambda: calls.append(("persist", threading.get_ident())),
             ),
         ):
-            self.controller.execute_cleanup("all", ("probe_cache", "column_order"))
-        self.assertEqual(calls, ["storage", "resync", "ui", "persist", "status"])
+            self.controller.execute_cleanup(
+                "all",
+                ("probe_cache", "column_order"),
+                on_completed=lambda _text: calls.append(("completed", threading.get_ident())),
+            )
+            self.assertTrue(wait_until(lambda: any(name == "status" for name, _tid in calls), timeout_ms=THREAD_WAIT_MS))
+        self.assertEqual(
+            [name for name, _tid in calls],
+            ["storage", "resync", "ui", "persist", "status", "completed"],
+        )
+        self.assertNotEqual(calls[0][1], main_thread)
+        self.assertTrue(all(tid == main_thread for _name, tid in calls[1:]))
 
     def test_nothing_selected_reports_nothing_done(self) -> None:
         """선택 항목이 없으면 정리한 항목이 없다고 안내하는지 검증"""
@@ -1248,7 +1546,7 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
         """옮기지 못한 임시 파일만 있으면 확보 용량 줄 없이 실패 사유만 남기는지 검증"""
         paths = self.seed_records()
         with mock.patch.object(storage_module, "move_to_trash", side_effect=lambda _path: False):
-            text = self.controller.execute_cleanup("current", ("part_files",))
+            text = self.execute_and_wait("current", ("part_files",))
         self.assertEqual(self.trashed, [])
         self.assertTrue(os.path.isfile(paths["part_a"]))
         self.assertNotIn("정리했습니다", text)
@@ -1266,12 +1564,219 @@ class ExecuteCleanupTest(_IsolatedCleanupCase):
             return self._trash(path)
 
         with mock.patch.object(storage_module, "move_to_trash", side_effect=trash):
-            text = self.controller.execute_cleanup("current", ("part_files",))
+            text = self.execute_and_wait("current", ("part_files",))
         self.assertIn("기록 1건", text)
         self.assertIn(controller_module._format_size(20), text)
         self.assertNotIn(controller_module._format_size(60), text)
         self.assertIn(FAILURE_HEADER_TEXT, text)
         self.assertTrue(os.path.isfile(failed))
+
+
+class SlowCleanupTest(_IsolatedCleanupCase):
+    """느린 저장 데이터 정리의 비동기 실행, 중복 차단, 종료 대기와 오류 복구 검증"""
+
+    def test_slow_cleanup_returns_immediately_and_runs_off_gui_thread(self) -> None:
+        """느린 정리는 바로 반환하고 실행 중 상태와 반응성을 보이며 결과는 끝난 뒤 화면 스레드에서 반영되는지 검증"""
+        storage = _BlockingStorage(result=CleanupPlanResult({"probe_cache": 2}, {}))
+        self.addCleanup(self.controller.shutdown)
+        self.addCleanup(storage.release.set)
+        main_thread = threading.get_ident()
+        recorded: list[tuple[str, int]] = []
+        completed_texts: list[str] = []
+
+        def _on_completed(text: str) -> None:
+            completed_texts.append(text)
+            recorded.append(("completed", threading.get_ident()))
+
+        def _execute(keys: Sequence[CleanupItemKey], scope: CleanupScope, root_spec: str) -> CleanupPlanResult:
+            recorded.append(("storage-start", threading.get_ident()))
+            try:
+                return storage.execute(keys, scope, root_spec)
+            finally:
+                recorded.append(("storage-end", threading.get_ident()))
+
+        with mock.patch.object(
+            self.window,
+            "set_status_text",
+            side_effect=lambda text, _tooltip="": (
+                self.window.status_texts.append(text),
+                recorded.append(("status", threading.get_ident())),
+            ),
+        ):
+            # - 의존성 묶음이 상태 줄 콜백을 처음 만들 때 붙들므로 대역을 건 뒤 미리 만듦
+            self.assertIs(self.controller._deps.session, self.window._session)
+            with (
+                mock.patch.object(self.controller._storage, "execute", side_effect=_execute),
+                mock.patch.object(
+                    self.controller,
+                    "_refresh_after_storage_cleanup",
+                    side_effect=lambda *_args: recorded.append(("resync", threading.get_ident())),
+                ),
+                mock.patch.object(
+                    self.controller.ui_resets,
+                    "apply",
+                    side_effect=lambda *_args: recorded.append(("ui", threading.get_ident())),
+                ),
+                mock.patch.object(
+                    self.window._session,
+                    "persist",
+                    side_effect=lambda: recorded.append(("persist", threading.get_ident())),
+                ),
+            ):
+                started_at = time.monotonic()
+                result = self.controller.execute_cleanup(
+                    "current",
+                    ("probe_cache", "column_order"),
+                    on_completed=_on_completed,
+                )
+                elapsed = time.monotonic() - started_at
+                self.assertIsNone(result)
+                self.assertLess(elapsed, 1.0)
+                self.assertTrue(self.controller.is_running())
+                self.assertEqual(self.controller.busy_reason(), CLEANUP_BUSY_TEXT)
+                self.assertTrue(wait_until(storage.started.is_set, timeout_ms=THREAD_WAIT_MS))
+                self.assertEqual(len(storage.thread_ids), 1)
+                self.assertNotEqual(storage.thread_ids[0], main_thread)
+                self.assertEqual(recorded, [("storage-start", storage.thread_ids[0])])
+                # - 워커가 막혀 있어도 화면 이벤트 루프가 계속 돌아 타이머가 발화함
+                timer_fired: list[bool] = []
+                timer = QTimer()
+                timer.setSingleShot(True)
+                timer.timeout.connect(lambda: timer_fired.append(True))
+                timer.start(0)
+                self.assertTrue(wait_until(lambda: timer_fired == [True], timeout_ms=1000))
+                self.assertEqual(self.window.status_texts, [])
+                self.assertEqual(completed_texts, [])
+                self.assertEqual([name for name, _tid in recorded], ["storage-start"])
+                storage.release.set()
+                self.assertTrue(
+                    wait_until(lambda: bool(completed_texts), timeout_ms=THREAD_WAIT_MS)
+                )
+        self.assertEqual(
+            [name for name, _tid in recorded],
+            ["storage-start", "storage-end", "resync", "ui", "persist", "status", "completed"],
+        )
+        self.assertEqual(len(storage.thread_ids), 1)
+        self.assertTrue(all(tid == storage.thread_ids[0] for _name, tid in recorded[:2]))
+        self.assertNotEqual(recorded[0][1], main_thread)
+        self.assertTrue(all(tid == main_thread for _name, tid in recorded[2:]))
+        self.assertFalse(self.controller.is_running())
+        text = completed_texts[0]
+        self.assertIn("기록 2건", text)
+        self.assertIn("화면 및 설정 1개 항목", text)
+        self.assertEqual(self.window.status_texts, [text.replace("\n", " ")])
+
+    def test_repeated_execute_and_open_while_running_are_blocked(self) -> None:
+        """실행 중에는 두 번째 실행과 대화상자 열기를 거절하고 저장 데이터를 다시 건드리지 않는지 검증"""
+        storage = _BlockingStorage(result=CleanupPlanResult({"probe_cache": 1}, {}))
+        self.addCleanup(self.controller.shutdown)
+        self.addCleanup(storage.release.set)
+        first_texts: list[str] = []
+        second_texts: list[str] = []
+        second_errors: list[str] = []
+        with (
+            mock.patch.object(self.controller._storage, "execute", side_effect=storage.execute),
+            mock.patch.object(controller_module.QMessageBox, "information") as information,
+            mock.patch.object(controller_module, "DataCleanupDialog") as dialog_factory,
+        ):
+            self.assertIsNone(
+                self.controller.execute_cleanup("current", ("probe_cache",), on_completed=first_texts.append)
+            )
+            self.assertTrue(wait_until(storage.started.is_set, timeout_ms=THREAD_WAIT_MS))
+            self.assertEqual(self.controller.busy_reason(), CLEANUP_BUSY_TEXT)
+            self.assertIsNone(
+                self.controller.execute_cleanup(
+                    "current",
+                    ("probe_cache",),
+                    on_completed=second_texts.append,
+                    on_failed=second_errors.append,
+                )
+            )
+            QApplication.processEvents()
+            self.assertEqual(storage.calls, 1)
+            self.assertEqual(second_texts, [])
+            self.assertEqual(second_errors, [])
+            self.controller.open_dialog()
+            dialog_factory.assert_not_called()
+            information.assert_called_once()
+            self.assertEqual(information.call_args.args[2], CLEANUP_BUSY_TEXT)
+            storage.release.set()
+            self.assertTrue(wait_until(lambda: bool(first_texts), timeout_ms=THREAD_WAIT_MS))
+        self.assertEqual(len(first_texts), 1)
+        self.assertEqual(second_texts, [])
+        self.assertFalse(self.controller.is_running())
+        self.assertEqual(self.controller.busy_reason(), "")
+
+    def test_shutdown_waits_for_running_cleanup_without_applying_result(self) -> None:
+        """실행 중 종료하면 스레드 완료를 기다린 뒤 결과를 반영하지 않고 수거하는지 검증"""
+        storage = _BlockingStorage(result=CleanupPlanResult({"probe_cache": 1}, {}))
+        self.addCleanup(storage.release.set)
+        texts: list[str] = []
+        errors: list[str] = []
+        with mock.patch.object(self.controller._storage, "execute", side_effect=storage.execute):
+            self.controller.execute_cleanup(
+                "current",
+                ("probe_cache",),
+                on_completed=texts.append,
+                on_failed=errors.append,
+            )
+            self.assertTrue(wait_until(storage.started.is_set, timeout_ms=THREAD_WAIT_MS))
+            thread = self.controller._cleanup_thread
+            self.assertIsNotNone(thread)
+            assert thread is not None
+            self.assertTrue(thread.isRunning())
+            shutdown_started = threading.Event()
+
+            def _run_shutdown() -> None:
+                shutdown_started.set()
+                self.controller.shutdown()
+
+            shutdown_thread = threading.Thread(target=_run_shutdown)
+            shutdown_thread.start()
+            self.assertTrue(shutdown_started.wait(timeout=2.0))
+            self.assertTrue(
+                wait_until(lambda: self.controller._cleanup_thread is None, timeout_ms=THREAD_WAIT_MS)
+            )
+            self.assertTrue(shutdown_thread.is_alive())
+            self.assertTrue(thread.isRunning())
+            storage.release.set()
+            shutdown_thread.join(timeout=THREAD_WAIT_MS / 1000)
+            self.assertFalse(shutdown_thread.is_alive())
+            self.assertFalse(thread.isRunning())
+            self.assertTrue(
+                wait_until(lambda: not controller_module._LIVE_CLEANUP_THREADS, timeout_ms=THREAD_WAIT_MS)
+            )
+            QApplication.processEvents()
+        self.assertEqual(texts, [])
+        self.assertEqual(errors, [])
+        self.assertFalse(self.controller.is_running())
+        self.assertEqual(self.controller.busy_reason(), "")
+        self.assertEqual(self.window.status_texts, [])
+
+    def test_shutdown_without_running_cleanup_is_noop(self) -> None:
+        """실행 중이 아닐 때 종료 정리는 아무것도 하지 않고 컨트롤러를 계속 쓸 수 있는지 검증"""
+        self.seed_records()
+        self.controller.shutdown()
+        self.assertFalse(self.controller.is_running())
+        text = self.execute_and_wait("current", ("probe_cache",))
+        self.assertIn("기록 1건", text)
+
+    def test_unexpected_storage_error_reports_error_notice_and_unlocks(self) -> None:
+        """대화상자 없이 실행한 저장 데이터 정리가 예기치 못하게 실패해도 오류 안내를 보이고 상태를 푸는지 검증"""
+        with (
+            mock.patch.object(self.controller._storage, "execute", side_effect=RuntimeError("boom")),
+            mock.patch.object(controller_module.QMessageBox, "critical") as critical,
+            self.assertLogs(controller_module.logger, level="ERROR"),
+        ):
+            self.assertIsNone(self.controller.execute_cleanup("current", ("probe_cache",)))
+            self.assertTrue(wait_until(lambda: critical.called, timeout_ms=THREAD_WAIT_MS))
+        self.assertEqual(critical.call_args.args[1], CLEANUP_ERROR_TITLE)
+        body = critical.call_args.args[2]
+        self.assertIn(CLEANUP_ERROR_TEXT, body)
+        self.assertIn("boom", body)
+        self.assertFalse(self.controller.is_running())
+        self.assertEqual(self.controller.busy_reason(), "")
+        self.assertEqual(self.window.status_texts, [])
 
 
 class UiChecksTest(unittest.TestCase):

@@ -3,6 +3,8 @@
 - 저장 데이터(범주 1, 2)는 `CleanupStorage`가 호출 단위 연결로 지우고, 화면 배치와 설정(범주 3, 4)은 `CleanupUiResets`가 되돌림
 - 미리보기는 저장 데이터를 저장소에서, 화면과 설정을 현재 화면 값과 AppState에서 읽어 실제 화면 상태와 맞춤
 - 분석, 화질 분석, 인코딩 배치, 교체 대기 동작이 실행 중이면 대화상자를 열지 않고 실행 확정 때 한 번 더 확인
+- 저장 데이터 실행은 화면 밖 QThread에서 수행하고, 끝난 뒤 화면 스레드에서 재동기화, 화면/설정 초기화, 저장, 상태 줄, 결과 안내 순서로 반영
+- 실행 중에는 대화상자를 닫기 불가 안내 상태로 두고 두 번째 실행이나 대화상자 열기를 거절
 - 정리 순서는 저장 데이터 실행, 분석/인코딩 상태 재동기화, 선택한 화면 항목 복원, 저장, 상태 줄 순서로 유지
 - 메인 창이 이 모듈을 임포트하므로 창 클래스를 직접 임포트하지 않고 프로토콜과 이름 조회로만 연결
 """
@@ -12,9 +14,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, Protocol, cast
 
-from PyQt6.QtWidgets import QDialog, QMessageBox, QWidget
+from PyQt6.QtCore import QThread
+from PyQt6.QtWidgets import QMessageBox, QWidget
 
 from src.core.encode.encode_progress_values import bytes_to_mb
 from src.core.formatting import format_size_mb
@@ -26,7 +30,7 @@ from src.gui.controllers.frame_analysis_controller import FrameAnalysisControlle
 from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.controllers.shortcuts_controller import ShortcutsController
 from src.gui.controllers.task_runner import TaskRunner
-from src.gui.dialogs.data_cleanup_dialog import DataCleanupDialog
+from src.gui.dialogs.data_cleanup_dialog import DataCleanupDialog, DataCleanupRequest
 from src.gui.menus.menu_bar import MainMenuController
 from src.gui.table.proxy_model import VideoSortFilterProxyModel
 from src.gui.table.table_model import VideoTableModel
@@ -54,6 +58,9 @@ RESULT_TITLE: str = "데이터 정리 결과"
 ANALYSIS_BUSY_TEXT: str = "영상 분석이 실행 중입니다. 분석이 끝난 뒤 데이터 정리를 시작해 주세요."
 FRAME_BUSY_TEXT: str = "화질 분석이 실행 중입니다. 화질 분석이 끝난 뒤 데이터 정리를 시작해 주세요."
 ENCODE_BUSY_TEXT: str = "인코딩이 실행 중입니다. 인코딩이 끝난 뒤 데이터 정리를 시작해 주세요."
+CLEANUP_BUSY_TEXT: str = "데이터 정리를 실행 중입니다. 정리가 끝난 뒤 다시 시도해 주세요."
+CLEANUP_ERROR_TITLE: str = "데이터 정리 오류"
+CLEANUP_ERROR_TEXT: str = "데이터 정리를 실행하지 못했습니다."
 STORAGE_DONE_TEMPLATE: str = "기록 {records}건과 임시 파일 {size}를 정리했습니다."
 UI_DONE_TEMPLATE: str = "화면 및 설정 {count}개 항목을 기본값으로 되돌렸습니다."
 NOTHING_DONE_TEXT: str = "정리한 항목이 없습니다."
@@ -83,6 +90,66 @@ ANALYSIS_STORAGE_KEYS: frozenset[CleanupItemKey] = frozenset(
     }
 )
 ENCODE_STORAGE_KEYS: frozenset[CleanupItemKey] = frozenset({"discarded_history", "encode_output_history"})
+# - 컨트롤러가 먼저 없어져도 실행 중 스레드 객체가 수거되지 않도록 모듈에서 참조를 붙들고, 끝나면 놓음
+_LIVE_CLEANUP_THREADS: set[_CleanupExecuteThread] = set()
+
+
+@dataclass(frozen=True, slots=True)
+class _StorageCleanupOutcome:
+    """저장 데이터 실행 스레드가 돌려주는 결과 또는 오류 문구"""
+
+    result: CleanupPlanResult | None = None
+    error: str = ""
+
+
+def _execute_storage_cleanup(
+    storage: CleanupStorage,
+    keys: Sequence[CleanupItemKey],
+    scope: CleanupScope,
+    root_spec: str,
+) -> _StorageCleanupOutcome:
+    """워커 스레드에서 저장 데이터를 실행하고 예상치 못한 예외도 결과로 바꿈
+
+    - 워커는 Qt 위젯이나 메인 창 객체를 만지지 않고 저장소 계층만 부름
+    """
+    try:
+        return _StorageCleanupOutcome(result=storage.execute(keys, scope, root_spec))
+    except Exception as error:
+        logger.exception("데이터 정리 저장 데이터 실행 중 오류")
+        return _StorageCleanupOutcome(error=str(error) or type(error).__name__)
+
+
+class _CleanupExecuteThread(QThread):
+    """저장 데이터 정리 실행을 한 번 수행하는 스레드"""
+
+    def __init__(
+        self,
+        storage: CleanupStorage,
+        keys: Sequence[CleanupItemKey],
+        scope: CleanupScope,
+        root_spec: str,
+    ) -> None:
+        super().__init__()
+        self._storage: CleanupStorage = storage
+        self._keys: tuple[CleanupItemKey, ...] = tuple(keys)
+        self._scope: CleanupScope = scope
+        self._root_spec: str = root_spec
+        self.outcome: _StorageCleanupOutcome | None = None
+
+    def run(self) -> None:
+        """저장 데이터 정리를 실행해 결과를 인스턴스에 남김"""
+        self.outcome = _execute_storage_cleanup(self._storage, self._keys, self._scope, self._root_spec)
+
+
+@dataclass(frozen=True, slots=True)
+class _PendingCleanup:
+    """백그라운드 실행이 끝난 뒤 화면 스레드에서 이어 갈 요청과 콜백"""
+
+    scope: CleanupScope
+    ui_keys: tuple[CleanupItemKey, ...]
+    root_spec: str
+    on_completed: Callable[[str], None] | None
+    on_failed: Callable[[str], None] | None
 
 
 class CleanupWindowPort(Protocol):
@@ -213,6 +280,8 @@ class DataCleanupController:
         self._deps_cache: DataCleanupDeps | None = None
         self._ui_cache: CleanupUiResets | None = None
         self._storage: CleanupStorage = CleanupStorage()
+        self._cleanup_thread: _CleanupExecuteThread | None = None
+        self._pending: _PendingCleanup | None = None
 
     @property
     def _deps(self) -> DataCleanupDeps:
@@ -228,8 +297,14 @@ class DataCleanupController:
             self._ui_cache = CleanupUiResets(self._deps, self._storage)
         return self._ui_cache
 
+    def is_running(self) -> bool:
+        """저장 데이터 정리 실행이 진행 중인지"""
+        return self._cleanup_thread is not None
+
     def busy_reason(self) -> str:
         """정리를 시작할 수 없는 사유. 실행 중인 작업이 없으면 빈 문자열"""
+        if self.is_running():
+            return CLEANUP_BUSY_TEXT
         deps = self._deps
         if deps.is_analysis_busy():
             return ANALYSIS_BUSY_TEXT
@@ -254,17 +329,37 @@ class DataCleanupController:
             current_root=root_spec,
             parent=deps.parent,
         )
-        if dialog.exec() != int(QDialog.DialogCode.Accepted):
-            return
-        request = dialog.selected_request()
-        if request is None:
-            return
+        dialog.execution_requested.connect(partial(self._on_dialog_execution_requested, dialog))
+        dialog.exec()
+
+    def _on_dialog_execution_requested(self, dialog: DataCleanupDialog, request: DataCleanupRequest) -> None:
+        """대화상자 실행 요청을 받아 실행 중 상태로 바꾸고 정리를 시작"""
+        deps = self._deps
         reason = self.busy_reason()
         if reason:
             QMessageBox.information(deps.parent, BUSY_TITLE, reason)
             return
-        text = self.execute_cleanup(request.scope, request.keys)
-        QMessageBox.information(deps.parent, RESULT_TITLE, text)
+        dialog.begin_running()
+
+        def _completed(text: str) -> None:
+            dialog.finish_cleanup()
+            QMessageBox.information(deps.parent, RESULT_TITLE, text)
+
+        def _failed(message: str) -> None:
+            dialog.end_running()
+            self._show_cleanup_error(message)
+
+        try:
+            self.execute_cleanup(
+                request.scope,
+                request.keys,
+                on_completed=_completed,
+                on_failed=_failed,
+            )
+        except Exception as error:
+            logger.exception("데이터 정리 요청 처리 중 오류")
+            dialog.end_running()
+            self._show_cleanup_error(str(error) or type(error).__name__)
 
     def storage_preview_fn(self, root_spec: str) -> StoragePreviewFn:
         """정리 창이 백그라운드에서 부를 저장 데이터 미리보기 함수
@@ -278,24 +373,110 @@ class DataCleanupController:
         """화면과 설정 항목의 미리보기. 기본값과 다른 항목만 1건으로 셈(화면 스레드에서만 호출)"""
         return self.ui_resets.previews()
 
-    def execute_cleanup(self, scope: CleanupScope, selected_keys: Sequence[CleanupItemKey]) -> str:
-        """선택한 저장 데이터를 지우고 화면과 설정 항목을 기본값으로 되돌린 뒤 결과 문구 반환
+    def execute_cleanup(
+        self,
+        scope: CleanupScope,
+        selected_keys: Sequence[CleanupItemKey],
+        *,
+        on_completed: Callable[[str], None] | None = None,
+        on_failed: Callable[[str], None] | None = None,
+    ) -> str | None:
+        """선택한 저장 데이터를 지우고 화면과 설정 항목을 기본값으로 되돌림
 
+        - 저장 데이터 항목이 있으면 백그라운드 스레드에서 실행하고 즉시 None을 반환하며, 끝나면 화면 스레드에서 콜백을 부름
+        - 화면과 설정 항목만 있으면 화면 스레드에서 바로 실행하고 결과 문구를 반환
         - 확보 용량은 서비스가 실제로 옮긴 파일 크기로만 셈(미리보기 용량은 남긴 파일까지 더해짐)
         - 저장 데이터 실행, 상태 재동기화, 화면 항목 복원, 저장, 상태 줄 순서를 지킴
         """
+        if self.is_running():
+            logger.info("데이터 정리가 이미 실행 중이라 새 실행 요청을 무시합니다")
+            return None
         storage_keys, ui_keys = partition_cleanup_keys(selected_keys)
-        result = CleanupPlanResult({}, {})
         if storage_keys:
-            root_spec = self._root_spec()
-            result = self._storage.execute(storage_keys, scope, root_spec)
-            self._refresh_after_storage_cleanup(tuple(result.cleared_counts), scope, root_spec)
+            self._start_storage_cleanup(scope, storage_keys, ui_keys, on_completed, on_failed)
+            return None
         self.ui_resets.apply(ui_keys)
         if ui_keys:
             self._deps.session.persist()
+        return self._publish_result(CleanupPlanResult({}, {}), ui_keys, on_completed)
+
+    def _start_storage_cleanup(
+        self,
+        scope: CleanupScope,
+        storage_keys: tuple[CleanupItemKey, ...],
+        ui_keys: tuple[CleanupItemKey, ...],
+        on_completed: Callable[[str], None] | None,
+        on_failed: Callable[[str], None] | None,
+    ) -> None:
+        """저장 데이터 실행 스레드를 띄우고 끝나면 반영할 요청을 보관"""
+        root_spec = self._root_spec()
+        thread = _CleanupExecuteThread(self._storage, storage_keys, scope, root_spec)
+        thread.finished.connect(self._on_cleanup_finished)
+        thread.finished.connect(lambda: _LIVE_CLEANUP_THREADS.discard(thread))
+        self._pending = _PendingCleanup(scope, ui_keys, root_spec, on_completed, on_failed)
+        self._cleanup_thread = thread
+        _LIVE_CLEANUP_THREADS.add(thread)
+        thread.start()
+
+    def _publish_result(
+        self,
+        result: CleanupPlanResult,
+        ui_keys: Sequence[CleanupItemKey],
+        on_completed: Callable[[str], None] | None,
+    ) -> str:
+        """결과 문구와 상태 줄을 반영하고 완료 콜백을 부른 뒤 문구를 반환"""
         text = result_text(result, len(ui_keys), result.freed_bytes)
         self._deps.set_status(text.replace("\n", " "))
+        if on_completed is not None:
+            on_completed(text)
         return text
+
+    def _on_cleanup_finished(self) -> None:
+        """저장 데이터 실행 스레드가 끝나면 화면 스레드에서 나머지 순서를 이어 감"""
+        thread = self._cleanup_thread
+        pending = self._pending
+        if thread is None or pending is None:
+            return
+        thread.wait()
+        outcome = thread.outcome
+        self._cleanup_thread = None
+        self._pending = None
+        _LIVE_CLEANUP_THREADS.discard(thread)
+        if outcome is None or outcome.result is None:
+            message = outcome.error if outcome is not None and outcome.error else "알 수 없는 오류"
+            self._report_cleanup_failure(message, pending.on_failed)
+            return
+        result = outcome.result
+        try:
+            self._refresh_after_storage_cleanup(tuple(result.cleared_counts), pending.scope, pending.root_spec)
+            self.ui_resets.apply(pending.ui_keys)
+            if pending.ui_keys:
+                self._deps.session.persist()
+            self._publish_result(result, pending.ui_keys, pending.on_completed)
+        except Exception as error:
+            logger.exception("데이터 정리 후 화면 반영 중 오류")
+            self._report_cleanup_failure(str(error) or type(error).__name__, pending.on_failed)
+
+    def _report_cleanup_failure(self, message: str, on_failed: Callable[[str], None] | None) -> None:
+        """예상치 못한 실행 오류를 대화상자나 오류 안내로 전달"""
+        if on_failed is not None:
+            on_failed(message)
+            return
+        self._show_cleanup_error(message)
+
+    def _show_cleanup_error(self, message: str) -> None:
+        """실행 오류 안내 창을 보여 실행 상태가 잠긴 채 남지 않게 함"""
+        QMessageBox.critical(self._deps.parent, CLEANUP_ERROR_TITLE, f"{CLEANUP_ERROR_TEXT}\n\n{message}")
+
+    def shutdown(self) -> None:
+        """창 종료 시 실행 중 정리 스레드를 끝까지 기다리고 결과 반영 없이 수거"""
+        thread = self._cleanup_thread
+        if thread is None:
+            return
+        self._cleanup_thread = None
+        self._pending = None
+        thread.wait()
+        _LIVE_CLEANUP_THREADS.discard(thread)
 
     def _root_spec(self) -> str:
         """현재 작업 폴더 경로 문자열"""

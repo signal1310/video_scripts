@@ -13,7 +13,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 
-from PyQt6.QtCore import QSize, Qt
+from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QCloseEvent
 from PyQt6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -84,6 +85,7 @@ SELECT_ALL_TEXT: str = "범주 전체 선택"
 SELECT_ALL_TOOLTIP: str = "이 범주의 항목을 모두 선택하거나 모두 해제합니다."
 EXECUTE_TEXT: str = "선택 항목 정리"
 EXECUTE_TOOLTIP: str = "선택한 항목을 정리합니다. 설정 및 규칙, 인코딩 완료 이력, 영상별 직접 지정을 고르면 실행 전에 확인 창을 한 번 거칩니다."
+RUNNING_NOTICE_TEXT: str = "데이터 정리를 실행하는 중입니다. 잠시만 기다려 주세요."
 CLOSE_TEXT: str = "닫기"
 CLOSE_TOOLTIP: str = "아무것도 정리하지 않고 창을 닫습니다."
 SCOPE_HEADING: str = "정리 범위"
@@ -246,7 +248,10 @@ class DataCleanupDialog(QDialog, ThemeAwareMixin):
 
     - 창은 저장 데이터를 읽기 전에 먼저 뜨고, 건수와 용량은 백그라운드 결과가 도착하면 채움
     - 불러오는 동안 실행 버튼을 잠가 화면에 보이는 건수와 실행이 어긋나지 않게 함
+    - 실행 버튼을 누르면 실행 요청 신호만 내고, 컨트롤러가 실행 중 상태로 바꾸면 창을 닫지 못한 채 끝나기를 기다림
     """
+
+    execution_requested = pyqtSignal(object)
 
     def __init__(
         self,
@@ -272,6 +277,7 @@ class DataCleanupDialog(QDialog, ThemeAwareMixin):
         self._confirm_fn: ConfirmFn = confirm_fn if confirm_fn is not None else self._ask_confirm
         self._previews: dict[CleanupItemKey, CleanupItemPreview] = {}
         self._loading: bool = False
+        self._running: bool = False
         self._checkboxes: dict[CleanupItemKey, QCheckBox] = {}
         self._badges: dict[CleanupItemKey, QLabel] = {}
         self._select_all: dict[CleanupCategory, QCheckBox] = {}
@@ -288,7 +294,7 @@ class DataCleanupDialog(QDialog, ThemeAwareMixin):
         preset_bar = self._build_preset_bar()
         self.warning_box, self.lbl_warning_icon = self._build_warning_box()
         safety_note, self.lbl_safety_icon, self.lbl_safety_text = self._build_safety_note()
-        footer, self.btn_close, self.btn_execute = self._build_footer()
+        footer, self.btn_close, self.btn_execute, self.lbl_notice = self._build_footer()
         self._assemble_ui(scope_bar, preset_bar, safety_note, footer)
         self._apply_keys(())
         self.set_scope(self._scope)
@@ -496,13 +502,18 @@ class DataCleanupDialog(QDialog, ThemeAwareMixin):
         layout.addWidget(text, stretch=1)
         return note, icon, text
 
-    def _build_footer(self) -> tuple[QWidget, QPushButton, QPushButton]:
-        """닫기와 선택 항목 정리 버튼 줄"""
+    def _build_footer(self) -> tuple[QWidget, QPushButton, QPushButton, QLabel]:
+        """실행 중 안내와 닫기, 선택 항목 정리 버튼 줄"""
         footer = QWidget(self)
         layout = QHBoxLayout(footer)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
-        layout.addStretch(1)
+
+        notice = QLabel("", footer)
+        notice.setObjectName("GroupHeaderSubtitle")
+        notice.setWordWrap(True)
+        notice.setVisible(False)
+        layout.addWidget(notice, stretch=1)
 
         close_button = QPushButton(CLOSE_TEXT, footer)
         close_button.setAutoDefault(False)
@@ -519,7 +530,7 @@ class DataCleanupDialog(QDialog, ThemeAwareMixin):
 
         layout.addWidget(close_button)
         layout.addWidget(execute_button)
-        return footer, close_button, execute_button
+        return footer, close_button, execute_button, notice
 
     def current_scope(self) -> CleanupScope:
         """지금 고른 정리 범위"""
@@ -593,10 +604,55 @@ class DataCleanupDialog(QDialog, ThemeAwareMixin):
         """저장 데이터 건수를 아직 읽는 중인지"""
         return self._loading
 
+    def is_running(self) -> bool:
+        """저장 데이터 정리를 실행하는 중인지"""
+        return self._running
+
+    def begin_running(self) -> None:
+        """실행 중 상태로 바꿔 안내를 보이고 선택과 닫기 동작을 잠금"""
+        if self._running:
+            return
+        self._running = True
+        self.lbl_notice.setText(RUNNING_NOTICE_TEXT)
+        self.lbl_notice.setVisible(True)
+        self._update_state()
+
+    def end_running(self) -> None:
+        """실행이 끝나지 않고 돌아왔을 때 안내를 숨기고 입력과 버튼을 다시 염"""
+        if not self._running:
+            return
+        self._running = False
+        self.lbl_notice.setText("")
+        self.lbl_notice.setVisible(False)
+        self._update_state()
+
+    def finish_cleanup(self) -> None:
+        """정리 성공 뒤 실행 상태를 풀고 승인 결과로 창을 닫음"""
+        self._running = False
+        self.lbl_notice.setText("")
+        self.lbl_notice.setVisible(False)
+        self.accept()
+
     def done(self, result_code: int) -> None:
-        """창을 닫으면 진행 중 미리보기 결과를 버려 종료를 기다리지 않음"""
+        """실행 중에는 닫기를 막고, 닫을 때는 진행 중 미리보기 결과를 버려 종료를 기다리지 않음"""
+        if self._running:
+            return
         self._loader.cancel()
         super().done(result_code)
+
+    def reject(self) -> None:
+        """실행 중이 아니면 닫기로 거절"""
+        if self._running:
+            return
+        super().reject()
+
+    def closeEvent(self, event: QCloseEvent | None) -> None:
+        """실행 중 창 닫기 요청을 무시해 실행 중인 스레드를 놓지 않음"""
+        if self._running:
+            if event is not None:
+                event.ignore()
+            return
+        super().closeEvent(event)
 
     def apply_preset(self, preset: CleanupPresetKey, _checked: bool = False) -> None:
         """프리셋 하나를 골라 그 항목만 선택하고 해당 범주를 펼침"""
@@ -655,10 +711,20 @@ class DataCleanupDialog(QDialog, ThemeAwareMixin):
         """선택 상태에 맞춰 실행 버튼, 경고 상자, 범주 전체 선택 표시를 갱신
 
         - 저장 데이터 건수를 읽는 동안에는 실행 버튼을 잠가 화면에 보이는 건수와 실행이 어긋나지 않게 함
+        - 실행 중에는 선택과 닫기 동작을 모두 잠가 두 번째 요청이나 중간 닫기를 막음
         """
         request = self.selected_request()
         irreversible = request is not None and bool(request.irreversible_keys)
-        self.btn_execute.setEnabled(request is not None and not self._loading)
+        self.btn_execute.setEnabled(request is not None and not self._loading and not self._running)
+        self.btn_close.setEnabled(not self._running)
+        self._radio_current.setEnabled(self._has_current_root and not self._running)
+        self._radio_all.setEnabled(not self._running)
+        for pill in self._preset_buttons.values():
+            pill.setEnabled(not self._running)
+        for checkbox in self._checkboxes.values():
+            checkbox.setEnabled(not self._running)
+        for select_all in self._select_all.values():
+            select_all.setEnabled(not self._running)
         self.warning_box.setVisible(irreversible)
         self._apply_execute_style(irreversible)
         self._sync_select_all()
@@ -689,13 +755,18 @@ class DataCleanupDialog(QDialog, ThemeAwareMixin):
             set_state_property(pill, PRESET_ACTIVE_PROPERTY, active)
 
     def _on_execute(self) -> None:
-        """선택 항목 정리를 확정. 되돌릴 수 없는 항목이 있으면 확인을 한 번 거침"""
+        """선택 항목 정리를 요청. 되돌릴 수 없는 항목이 있으면 확인을 한 번 거침
+
+        - 컨트롤러가 실행 중 상태로 바꾸고 끝나면 창을 닫으므로 여기서는 바로 닫지 않음
+        """
+        if self._running or self._loading:
+            return
         request = self.selected_request()
         if request is None:
             return
         if request.confirm_keys and not self._confirm_fn():
             return
-        self.accept()
+        self.execution_requested.emit(request)
 
     def _ask_confirm(self) -> bool:
         """되돌릴 수 없는 항목을 종류별 문장으로 모아 한 확인 상자에 보여 주고 답을 반환"""

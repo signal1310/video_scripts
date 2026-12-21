@@ -11,16 +11,13 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from PyQt6 import sip
-from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QWidget
 
 from src.core.analysis.frame_analysis import frame_thresholds_from_config
-from src.core.analysis.frame_analysis_runner import FrameAnalysisResult
 from src.core.analysis.reanalysis_notice import count_keyframe_missing
 from src.core.config import ClassifierConfig
 from src.core.encode.ffmpeg_capability import probe_ffmpeg_capability
-from src.core.eta import ProgressEstimator, format_estimate_label, format_remaining
+from src.core.eta import format_estimate_label
 from src.core.messages import MSG_WORK_CANCELLED
 from src.core.models import ActiveFrame, SummaryReport, VideoEvaluation
 from src.core.workspace_paths import resolve_source_filepath
@@ -28,6 +25,10 @@ from src.gui.controllers.frame_analysis_events import (
     FRAME_ANALYSIS_LABEL,
     FrameAnalysisFinished,
     completion_status_text,
+)
+from src.gui.controllers.frame_analysis_progress import (
+    CROP_SCAN_LABEL,
+    FrameAnalysisProgressPresenter,
 )
 from src.gui.controllers.frame_analysis_targets import (
     NO_CROP_TARGETS_TEXT,
@@ -47,12 +48,6 @@ from src.gui.controllers.frame_cache_loader import (
     load_manual_vr_names,
     source_paths,
 )
-from src.gui.controllers.frame_progress_buffer import (
-    FrameProgressBuffer,
-    StageProgress,
-    SubstageTracker,
-    frame_analysis_stage_text,
-)
 from src.gui.controllers.frame_result_state import (
     FrameResultState,
     acknowledgement_kind,
@@ -65,10 +60,7 @@ from src.gui.frame_analysis_skip import (
     skip_reason_for_frame_analysis,
 )
 from src.gui.menus.menu_bar import MainMenuController
-from src.gui.table.frame_analysis_columns import (
-    ACK_FULL,
-    result_summary_text,
-)
+from src.gui.table.frame_analysis_columns import ACK_FULL
 from src.gui.table.video_table_view import VideoTableView
 from src.gui.widgets.filter_bar import FilterTuningBar
 from src.gui.widgets.footer_bar import FooterBar
@@ -84,14 +76,9 @@ from src.service.session import ClassifierSession
 
 logger = logging.getLogger(__name__)
 
-CROP_SCAN_LABEL: str = "여백 감지"
 CROP_SCAN_NO_FILES_TEXT: str = "여백 감지할 영상 파일을 찾지 못했습니다."
 CROP_SCAN_FFMPEG_BLOCK_TEMPLATE: str = "FFmpeg를 쓸 수 없어 여백 감지를 시작할 수 없습니다: {reason}"
 CROP_SCAN_ERROR_TEMPLATE: str = "여백 감지 중 오류가 발생했습니다: {error}"
-# - 감지 전용 실행은 영상이 3개 이상일 때만 남은 시간을 표시(짧은 실행에서 오차가 큼)
-CROP_SCAN_REMAINING_MIN_TOTAL: int = 3
-# - 영상별 결과 줄을 표에 반영하는 간격. 도착하는 대로 한 줄씩 그리지 않도록 묶어서 처리
-FRAME_ANALYSIS_FLUSH_MS: int = 300
 # - 정밀 분석 완료 뒤 이어서 실행할 후속 단계 이름
 FOLLOWUP_CROP: str = "crop"
 FOLLOWUP_FRAME: str = "frame"
@@ -133,22 +120,6 @@ class FrameAnalysisController:
         # - 방금 시작한 실행이 건너뛴 영상의 사유별 개수. 완료 상태 줄에 함께 알리는 데 씀
         self._skipped_counts: dict[SkipKind, int] = {}
         self._pending_followup: str = ""
-        self._estimator: ProgressEstimator = ProgressEstimator()
-        # - 영상 하나 안의 세부 단계 진행을 영상 완료 수에 얹은 소수 진행으로 누적
-        self._fractions = SubstageTracker()
-        self._current_completed: int = 0
-        self._current_total: int = 0
-        self._current_filename: str = ""
-        # - 실시간 표 갱신용 대기 결과와 짧은 묶음 타이머. 타이머가 살아 있으면 다시 걸지 않아 주기를 지킴
-        self._pending_results: dict[str, FrameAnalysisResult] = {}
-        self._pending_results_token: int | None = None
-        self._stage_run_token: int | None = None
-        self._flush_timer = QTimer()
-        self._flush_timer.setSingleShot(True)
-        self._flush_timer.setInterval(FRAME_ANALYSIS_FLUSH_MS)
-        self._flush_timer.timeout.connect(self._flush_frame_results)
-        # - 단계 이벤트는 영상 하나에 여러 번 오므로 마지막 값만 묶어 두었다가 같은 주기로 반영
-        self._stage_buffer = FrameProgressBuffer(self._apply_stage_progress, FRAME_ANALYSIS_FLUSH_MS)
         # - 캐시 적재는 워커 스레드가 맡고, 적재를 기다리던 분석 시작은 (대상, 감지 전용, 강제)로 보관
         self._cache = FrameCacheLoader(store)
         self._pending_start: tuple[list[VideoEvaluation], bool, bool] | None = None
@@ -161,6 +132,13 @@ class FrameAnalysisController:
             report_provider=host.report_provider,
             config_provider=host.config_provider,
             statuses_provider=self._review_statuses,
+        )
+        # - 실행별 진행 표시와 실시간 결과 묶음 반영을 맡는 협력 객체
+        self._progress = FrameAnalysisProgressPresenter(
+            host.footer,
+            self._is_current_run,
+            self._result_state.show_partial,
+            logger,
         )
         self._shut_down: bool = False
         self._reported_running: bool = self.is_running
@@ -234,16 +212,7 @@ class FrameAnalysisController:
     def _invalidate_analysis_run(self) -> None:
         """이전 실행의 콜백을 무효화하고 남은 진행 결과와 묶음 타이머를 버림"""
         self._run_token += 1
-        self._discard_pending_results()
-        self._stage_buffer.drop()
-        self._stage_run_token = None
-
-    def _discard_pending_results(self) -> None:
-        """대기 중인 영상 결과와 묶음 타이머를 비움"""
-        if not sip.isdeleted(self._flush_timer):
-            self._flush_timer.stop()
-        self._pending_results = {}
-        self._pending_results_token = None
+        self._progress.discard()
 
     def _folder_scale_algorithms(self) -> dict[str, str]:
         """현재 작업 폴더의 영상별 축소 보간 방식 사본. 세션이 없으면 빈 사본
@@ -540,9 +509,7 @@ class FrameAnalysisController:
             worker.wait()
         # - 캐시 적재 스레드도 저장소를 쓰므로 연결을 닫기 전에 끝까지 기다림
         self._cache.shutdown()
-        self._discard_pending_results()
-        self._stage_buffer.drop()
-        self._stage_run_token = None
+        self._progress.discard()
         self._store.close()
 
     def _start(
@@ -644,40 +611,11 @@ class FrameAnalysisController:
         )
         self._run_token += 1
         run_token = self._run_token
-        worker.progress.connect(
-            lambda completed, total, filename, result, token=run_token: self._on_progress(
-                completed, total, filename, result, run_token=token
-            )
-        )
-        worker.stage_progress.connect(
-            lambda completed, total, filename, stage, stage_done, stage_total, token=run_token: self._on_stage(
-                completed,
-                total,
-                filename,
-                stage,
-                stage_done,
-                stage_total,
-                run_token=token,
-            )
-        )
+        self._progress.start(worker, requests, run_token=run_token, crop_only=crop_only)
         worker.completed.connect(
             lambda event, token=run_token: self._on_completed(event, run_token=token)
         )
         self._worker = worker
-        self._estimator = ProgressEstimator()
-        self._current_completed = 0
-        self._current_total = len(requests)
-        self._current_filename = requests[0].filename
-        self._fractions.reset()
-        self._discard_pending_results()
-        self._stage_run_token = None
-        self._host.footer.set_frame_analysis_progress(
-            0,
-            len(requests),
-            requests[0].filename,
-            work_dir=FRAME_ANALYSIS_WORK_DIR,
-            crop_only=crop_only,
-        )
         self.refresh_actions()
         worker.start()
 
@@ -710,149 +648,6 @@ class FrameAnalysisController:
             return config.encode.scale_algorithm
         return classifier.effective_scale_algorithm(filename)
 
-    def _on_progress(
-        self,
-        completed: int,
-        total: int,
-        filename: str,
-        result: FrameAnalysisResult | None = None,
-        *,
-        run_token: int | None = None,
-    ) -> None:
-        if not self._is_current_run(run_token):
-            return
-        self._current_completed = completed
-        self._current_total = total
-        self._current_filename = filename
-        # - 묶여 있던 단계 표시는 지금 값보다 오래되었으므로 버려 새 진행 값을 덮지 않게 함
-        self._stage_buffer.drop()
-        self._stage_run_token = None
-        # - 영상 완료가 기준을 넘기면 세부 단계 누적을 새 영상 기준으로 되돌림
-        effective = self._fractions.advance(completed, total, "", 0, 0)
-        if result is not None:
-            self._pending_results[filename] = result
-            self._pending_results_token = (
-                run_token if run_token is not None else (self._run_token or None)
-            )
-            # - 묶음 타이머가 도는 중이면 다시 걸지 않아 갱신 주기가 늘어나지 않게 함
-            if not self._flush_timer.isActive():
-                self._flush_timer.start()
-        self._show_progress(completed, total, filename, "", effective, run_token=run_token)
-
-    def _show_progress(
-        self,
-        completed: int,
-        total: int,
-        filename: str,
-        detail: str,
-        effective: float,
-        *,
-        run_token: int | None = None,
-    ) -> None:
-        """하단 진행 표시를 갱신, 감지 전용 실행은 세부 단계 문구를 붙이지 않음
-
-        - effective는 세부 단계를 반영한 소수 진행. 진행 막대 위치와 남은 시간이 영상 안에서도 갱신됨
-        """
-        if not self._is_current_run(run_token):
-            return
-        self._host.footer.set_frame_analysis_progress(
-            completed,
-            total,
-            filename,
-            detail="" if self._crop_scan else detail,
-            remaining=self._remaining_text(effective, total),
-            work_dir=FRAME_ANALYSIS_WORK_DIR,
-            crop_only=self._crop_scan,
-            effective_completed=effective,
-        )
-
-    def _flush_frame_results(
-        self, *, log: bool = True, run_token: int | None = None
-    ) -> None:
-        """대기 중인 화질 분석 결과를 표에 반영하고, 요청 시 도착분의 영상별 결과 줄을 기록"""
-        pending = self._pending_results
-        if not pending:
-            return
-        token = run_token if run_token is not None else self._pending_results_token
-        if not self._is_current_run(token):
-            self._discard_pending_results()
-            return
-        if not sip.isdeleted(self._flush_timer):
-            self._flush_timer.stop()
-        self._pending_results = {}
-        self._pending_results_token = None
-        self._result_state.show_partial(pending)
-        if log:
-            self._log_result_lines(pending)
-
-    def _log_result_lines(self, results: Mapping[str, FrameAnalysisResult]) -> None:
-        """도착한 영상별 결과를 실행 종류(여백 감지/화질 분석)별 이름으로 작업 기록에 남김"""
-        label = CROP_SCAN_LABEL if self._crop_scan else FRAME_ANALYSIS_LABEL
-        for filename, result in results.items():
-            logger.info("%s 결과: %s, %s", label, filename, result_summary_text(result))
-
-    def _flush_on_stop(self, *, log: bool = True, run_token: int | None = None) -> None:
-        """실행 종료 직전에 묶음 타이머를 멈추고 남은 결과를 모두 반영
-
-        - 오류로 끝난 실행은 표에만 반영하고 영상별 결과 줄은 남기지 않음
-        """
-        if not sip.isdeleted(self._flush_timer):
-            self._flush_timer.stop()
-        self._flush_frame_results(log=log, run_token=run_token)
-
-    def _on_stage(
-        self,
-        completed: int,
-        total: int,
-        filename: str,
-        stage: str,
-        stage_done: int,
-        stage_total: int,
-        *,
-        run_token: int | None = None,
-    ) -> None:
-        if not self._is_current_run(run_token):
-            return
-        # - 세부 단계 이벤트는 영상 완료 수를 담지 않으므로 마지막 진행 값을 유지
-        if total <= 0:
-            completed = self._current_completed
-            total = self._current_total
-            filename = filename or self._current_filename
-        self._stage_run_token = run_token
-        self._stage_buffer.submit(StageProgress(completed, total, filename or "", stage, stage_done, stage_total))
-
-    def _apply_stage_progress(self, progress: StageProgress) -> None:
-        """묶여 있던 단계 진행 값을 하단 표시에 반영
-
-        - 세부 단계 진행을 소수 완료로 환산해 진행 막대 위치와 남은 시간이 영상 안에서도 갱신됨
-        """
-        if not self._is_current_run(self._stage_run_token):
-            return
-        text = frame_analysis_stage_text(progress.stage, progress.stage_done, progress.stage_total)
-        effective = self._fractions.advance(
-            progress.completed,
-            progress.total,
-            progress.stage,
-            progress.stage_done,
-            progress.stage_total,
-            crop_only=self._crop_scan,
-        )
-        self._show_progress(
-            progress.completed,
-            progress.total,
-            progress.filename,
-            text,
-            effective,
-            run_token=self._stage_run_token,
-        )
-
-    def _remaining_text(self, completed: float, total: int) -> str:
-        """완료 수 기준 예상 남은 시간 문구. 추정 전이거나 감지 전용 실행의 대상이 적으면 빈 문자열"""
-        if self._crop_scan and total < CROP_SCAN_REMAINING_MIN_TOTAL:
-            return ""
-        remaining = self._estimator.estimate(completed, total).remaining_sec
-        return format_remaining(remaining) if remaining is not None else ""
-
     def _on_completed(self, event: object, *, run_token: int | None = None) -> None:
         worker = self._worker
         if worker is not None:
@@ -863,19 +658,17 @@ class FrameAnalysisController:
         # - 끝난 실행의 건너뜀 수는 완료 상태 줄에만 쓰고 곧바로 비워, 취소, 오류, 폴더 전환 뒤 다음 배치로 새지 않게 함
         skip_counts = self._skipped_counts
         self._skipped_counts = {}
-        self._stage_buffer.drop()
-        self._stage_run_token = None
         self._host.footer.clear_frame_analysis_progress()
         if not self._is_current_run(run_token):
             self._crop_scan = False
-            self._discard_pending_results()
+            self._progress.discard()
             self.refresh_actions()
             report = self._host.report_provider()
             if finished.results and report is not None and report.root_dir == self._start_root:
                 self.reload_cached()
             return
         # - 마지막 결과 줄이 실행 종류(여백 감지/화질 분석)를 따르도록 flush 뒤에 해제
-        self._flush_on_stop(log=finished.error == "", run_token=run_token)
+        self._progress.finish(log=finished.error == "", run_token=run_token)
         self._crop_scan = False
         if finished.error:
             self._host.notify(

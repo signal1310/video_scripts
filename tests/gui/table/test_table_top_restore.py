@@ -23,7 +23,7 @@ from src.core.settings.ui_state import (
     UiLayoutState,
     UiState,
 )
-from src.gui.controllers.frame_analysis_controller import FRAME_ANALYSIS_FLUSH_MS
+from src.gui.controllers.frame_analysis_progress import FRAME_ANALYSIS_FLUSH_MS
 from src.gui.main_window import MainWindow
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.table_top_restore import ANCHOR_SETTLE_MS, preserve_scroll_positions

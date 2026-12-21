@@ -296,6 +296,7 @@ class ShortcutsController:
         - 팝업 자체가 해상도 메뉴이므로 인코딩 지정, 인코딩 제외를 맨 위에 최상위 항목으로 둠
         """
         blocked_reason = MANUAL_TARGET_BUSY_TIP if self._host.is_busy() else ""
+        result_policy = self._host.table_view.table_model.config.execution.result_policy
         menu = QMenu(self._host.window)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         menu.setToolTipsVisible(True)
@@ -310,6 +311,7 @@ class ShortcutsController:
             include_encode_designation=False,
             note_encode_replacement=True,
             blocked_reason=blocked_reason,
+            result_policy=result_policy,
         )
         actions = build_encode_designation_actions(
             menu,
@@ -318,6 +320,7 @@ class ShortcutsController:
             get_active_palette(),
             shortcuts=self._effective,
             blocked_reason=blocked_reason,
+            result_policy=result_policy,
         )
         anchor = menu.actions()[0] if menu.actions() else None
         for act in actions.values():

@@ -64,6 +64,7 @@ class EncodeFooterChipStateTests(unittest.TestCase):
         """칩이 포커스를 받고 접근성 이름을 가지며 Space, Enter로 창 요청을 보내는지 검증"""
         self.assertEqual(self.chip.focusPolicy(), Qt.FocusPolicy.StrongFocus)
         self.assertEqual(self.chip.accessibleName(), CHIP_ACCESSIBLE_NAME)
+        self.assertEqual(CHIP_ACCESSIBLE_NAME, "인코딩 창 열기")
         events: list[bool] = []
         self.chip.encode_window_requested.connect(lambda: events.append(True))
         for key in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter):

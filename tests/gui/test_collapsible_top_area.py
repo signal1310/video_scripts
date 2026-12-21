@@ -181,6 +181,10 @@ class CollapsibleTopAreaWidgetTests(GuiTestCase):
         self.assertTrue(summary.isVisibleTo(self.area))
         self.assertTrue(icon.isVisibleTo(self.area))
 
+    def test_summary_label_tooltip_is_the_expand_accessible_name(self) -> None:
+        """접힌 줄의 폴더 이름 툴팁이 펼치기 명사구만 남기는지 검증"""
+        self.assertEqual(self.area.summary_label.toolTip(), "상단 영역 펼치기")
+
     def test_summary_text_hidden_when_empty(self) -> None:
         """요약 문구가 비면 라벨을 숨겨 접힌 줄에 빈 자리를 남기지 않는지 검증"""
         self.area.set_collapsed(True)

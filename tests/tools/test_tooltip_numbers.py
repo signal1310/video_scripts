@@ -17,9 +17,6 @@ _NUMBER_UNIT_PATTERN: re.Pattern[str] = re.compile(
 
 # - 기준 목록은 줄어들기만 해야 함. 툴팁을 상수 참조로 고치면 해당 항목을 삭제
 KNOWN_OFFENDERS: dict[tuple[str, str], str] = {
-    ("src/core/settings/ui_state.py", "COMPARE_MAGNIFY_FILTER_TIP"): "확대 배율 하한 100%를 직접 적음",
-    ("src/gui/compare/frame_compare_layout.py", "ZOOM_BADGE_TIP"): "배율 입력 범위 10%~800%를 직접 적음",
-    ("src/gui/menus/manual_target_menu.py", "ENCODE_DESIGNATION_TIP"): "허용 증가율 30%를 직접 적음",
     ("src/gui/settings/execution_sections.py", "_TOOLTIP_SAMPLE_DISCARD"): "기본값 105 %를 직접 적음",
     ("src/gui/settings/execution_sections.py", "_TOOLTIP_EARLY_STOP"): "기본값 120 %를 직접 적음",
     ("src/gui/settings/execution_sections.py", "_TOOLTIP_PRECISE_MODE"): "소요 시간 1~3분을 직접 적음",

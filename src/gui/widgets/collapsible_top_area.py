@@ -45,7 +45,7 @@ TOP_AREA_EXPAND_ICON: str = "panel-top-open"
 TOP_AREA_FOLDER_ICON: str = "folder"
 TOP_AREA_SUMMARY_OBJECT_NAME: str = "TopAreaSummaryLabel"
 # - 폴더 이름을 누르면 상단 영역을 펼친다는 안내(좌클릭 전용)
-TOP_AREA_SUMMARY_TOOLTIP: str = "상단 영역 펼치기\n폴더 이름을 누르면 상단 영역을 펼칩니다."
+TOP_AREA_SUMMARY_TOOLTIP: str = TOP_AREA_EXPAND_NAME
 
 
 @dataclass(frozen=True)

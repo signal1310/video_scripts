@@ -22,10 +22,10 @@ PAGE_STEP_MULTIPLIER: int = 10
 AUTO_REPEAT_DELAY_MS: int = 350
 AUTO_REPEAT_INTERVAL_MS: int = 60
 SPIN_CHEVRON_SIZE: int = 10
-STEP_UP_ACCESSIBLE_NAME: str = "값 올리기"
-STEP_UP_TOOLTIP: str = "입력한 값을 한 단계 올립니다."
-STEP_DOWN_ACCESSIBLE_NAME: str = "값 내리기"
-STEP_DOWN_TOOLTIP: str = "입력한 값을 한 단계 내립니다."
+STEP_UP_ACCESSIBLE_NAME: str = "값 증가"
+STEP_UP_TOOLTIP: str = STEP_UP_ACCESSIBLE_NAME
+STEP_DOWN_ACCESSIBLE_NAME: str = "값 감소"
+STEP_DOWN_TOOLTIP: str = STEP_DOWN_ACCESSIBLE_NAME
 OPTIONAL_MIN_BOUND: float = -1_000_000_000.0
 OPTIONAL_MAX_BOUND: float = 1_000_000_000.0
 # - 입력을 넓게 받는 정수 스핀박스의 검증 상한. 입력 가능한 최대 자릿수만 정하고 범위 보정은 확정 시점에 함

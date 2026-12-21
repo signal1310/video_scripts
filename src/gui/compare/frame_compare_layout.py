@@ -55,9 +55,12 @@ ZOOM_TIPS: dict[str, str] = {
     "200": "원본 픽셀을 2배로 확대합니다.",
     "400": "원본 픽셀을 4배로 확대합니다.",
 }
-ZOOM_BADGE_TIP: str = "현재 화면 배율입니다. 마우스 휠로 바꾸거나 10%~800% 값을 직접 입력할 수 있습니다."
 ZOOM_INPUT_MIN_PERCENT: int = 10
 ZOOM_INPUT_MAX_PERCENT: int = 800
+ZOOM_BADGE_TIP: str = (
+    "현재 화면 배율입니다. 마우스 휠로 변경하거나 "
+    f"{ZOOM_INPUT_MIN_PERCENT}%~{ZOOM_INPUT_MAX_PERCENT}% 값을 직접 입력할 수 있습니다."
+)
 ZOOM_INPUT_WIDTH_PX: int = 48
 COLLAPSE_TIP: str = "상단 조작 바를 접어 영상을 넓게 봅니다."
 EXPAND_TIP: str = "상단 조작 바를 다시 펼칩니다."

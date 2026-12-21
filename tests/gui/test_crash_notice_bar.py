@@ -27,6 +27,7 @@ class TestCrashNoticeBar(unittest.TestCase):
         bar = CrashNoticeBar()
         self.addCleanup(bar.deleteLater)
         self.assertIn(NOTICE_TEXT, [child.text() for child in bar.findChildren(type(bar._label))])
+        self.assertEqual(bar._label.toolTip(), "이전 실행의 로그와 오류 기록이 들어 있습니다.")
         buttons = bar.findChildren(type(bar._open_button))
         names = {button.accessibleName() for button in buttons}
         self.assertEqual(names, {OPEN_FOLDER_NAME, DISMISS_NAME})

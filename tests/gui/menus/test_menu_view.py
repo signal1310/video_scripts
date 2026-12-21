@@ -72,6 +72,12 @@ class ViewMenuTests(unittest.TestCase):
         act.trigger()
         self.assertEqual(self.reset_columns, ["reset"])
 
+    def test_compact_table_item_uses_the_shared_description(self) -> None:
+        """좁게 보기 항목이 필터 바 버튼과 같은 짧은 설명을 쓰는지 검증"""
+        act = self.view_menu.act_compact_table
+        self.assertEqual(act.statusTip(), "표의 행 간격을 줄입니다.")
+        self.assertEqual(act.toolTip(), "표의 행 간격을 줄입니다.")
+
     def test_columns_menu_refreshes_when_opened(self) -> None:
         """표시할 열 서브메뉴가 열릴 때마다 호출자가 항목을 다시 채우는지 검증"""
         self.view_menu.columns_menu.aboutToShow.emit()

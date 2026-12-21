@@ -198,7 +198,7 @@ def audio_share_cell_tip(ev: VideoEvaluation) -> str:
         f"오디오 비율 {share:.{AUDIO_SHARE_DECIMALS}f}%입니다. "
         f"비디오 {ev.video.vid_kbps:,} kbps와 오디오 {ev.video.aud_kbps:,} kbps를 합한 "
         f"전체 {total:,} kbps 중 오디오가 차지하는 비율입니다. "
-        "최적 비트레이트와 비교하는 비트레이트 비율과는 다릅니다."
+        "판정에 쓰는 비트레이트 비율과는 다른 값입니다."
     )
 
 
@@ -227,8 +227,8 @@ def encode_tag_cell_tip(ev: VideoEvaluation) -> str:
 
 
 ATTACHMENT_EXPLANATION: str = (
-    "영상 파일 안에 함께 들어 있는 첨부 파일 수입니다. 주로 자막을 표시할 때 쓰는 글꼴 파일처럼 "
-    "영상 파일에 내장된 파일을 세며, 표지 이미지는 세지 않습니다. 전자 메일의 첨부 파일과는 다릅니다."
+    "영상 파일에 내장된 첨부 파일 수입니다. 자막용 글꼴 등이 해당하며 "
+    "표지 이미지는 제외합니다. 전자 메일의 첨부 파일과는 다릅니다."
 )
 _VR_TYPE_EXPLANATIONS: dict[str, str] = {
     "Spherical Mapping": "Spherical Mapping(구면 투영): 360도로 둘러보는 영상의 구면 투영 정보입니다.",
@@ -240,7 +240,7 @@ def audio_codec_cell_tip(ev: VideoEvaluation) -> str:
     """오디오 코덱 셀 툴팁, 코덱이나 정보 없음 사유를 안내"""
     props = stream_summary_props(ev)
     if props is None:
-        return "저장된 스트림 정보가 없어 오디오 코덱을 확인할 수 없습니다."
+        return "저장된 스트림 정보가 없습니다."
     if props.audio_codecs is None:
         return "오디오 코덱 정보를 확인할 수 없습니다."
     if not props.audio_codecs:
@@ -252,7 +252,7 @@ def audio_track_cell_tip(ev: VideoEvaluation) -> str:
     """오디오 트랙 수 셀 툴팁"""
     props = stream_summary_props(ev)
     if props is None:
-        return "저장된 스트림 정보가 없어 오디오 트랙 수를 확인할 수 없습니다."
+        return "저장된 스트림 정보가 없습니다."
     return f"오디오 트랙 {props.audio_track_count}개가 있습니다."
 
 
@@ -260,7 +260,7 @@ def subtitle_cell_tip(ev: VideoEvaluation) -> str:
     """자막 수 셀 툴팁"""
     props = stream_summary_props(ev)
     if props is None:
-        return "저장된 스트림 정보가 없어 자막 수를 확인할 수 없습니다."
+        return "저장된 스트림 정보가 없습니다."
     return f"영상 파일 안에 포함된 자막 트랙 {props.subtitle_count}개가 있습니다."
 
 
@@ -268,17 +268,17 @@ def attachment_cell_tip(ev: VideoEvaluation) -> str:
     """첨부 수 셀 툴팁, 내장 파일만 세는 점과 표지 이미지, 전자 메일 첨부와의 차이를 안내"""
     props = stream_summary_props(ev)
     if props is None:
-        return "저장된 스트림 정보가 없어 첨부 수를 확인할 수 없습니다."
+        return "저장된 스트림 정보가 없습니다."
     if props.attachment_count is None:
         return "첨부 수를 확인할 수 없습니다."
-    return f"첨부 {props.attachment_count}개입니다. {ATTACHMENT_EXPLANATION}"
+    return ATTACHMENT_EXPLANATION
 
 
 def cover_image_cell_tip(ev: VideoEvaluation) -> str:
     """표지 이미지 셀 툴팁"""
     props = stream_summary_props(ev)
     if props is None:
-        return "저장된 스트림 정보가 없어 표지 이미지를 확인할 수 없습니다."
+        return "저장된 스트림 정보가 없습니다."
     if props.has_cover is None:
         return "표지 이미지 정보를 확인할 수 없습니다."
     if props.has_cover:
@@ -290,7 +290,7 @@ def interlaced_cell_tip(ev: VideoEvaluation) -> str:
     """인터레이스 셀 툴팁, 방식의 뜻을 함께 안내"""
     props = stream_summary_props(ev)
     if props is None:
-        return "저장된 스트림 정보가 없어 인터레이스 여부를 확인할 수 없습니다."
+        return "저장된 스트림 정보가 없습니다."
     if props.is_interlaced is None:
         return "인터레이스 여부를 확인할 수 없습니다."
     if props.is_interlaced:
@@ -302,7 +302,7 @@ def vr_info_cell_tip(ev: VideoEvaluation) -> str:
     """VR 부가 정보 셀 툴팁, 있는 정보의 뜻을 풀어 안내"""
     props = stream_summary_props(ev)
     if props is None:
-        return "저장된 스트림 정보가 없어 VR 부가 정보를 확인할 수 없습니다."
+        return "저장된 스트림 정보가 없습니다."
     if props.vr_types is None:
         return "VR 부가 정보를 확인할 수 없습니다."
     if not props.vr_types:

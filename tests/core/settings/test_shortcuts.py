@@ -2,7 +2,12 @@
 
 import unittest
 
-from src.core.settings.shortcuts import DEFAULT_SHORTCUTS, SHORTCUT_GROUPS, SHORTCUT_SPECS
+from src.core.settings.shortcuts import (
+    DEFAULT_SHORTCUTS,
+    ENCODE_DESIGNATION_TIP_BASE,
+    SHORTCUT_GROUPS,
+    SHORTCUT_SPECS,
+)
 
 
 class EncodeShortcutTests(unittest.TestCase):
@@ -59,7 +64,7 @@ class CompareShortcutTests(unittest.TestCase):
         spec = SHORTCUT_SPECS[action_ids.index("classify.compare_selected")]
         self.assertEqual((spec.group_key, spec.label), ("selection", "전후 비교 전환"))
         self.assertEqual(spec.default_key, "Shift+Space")
-        self.assertEqual(spec.description, "현재 영상의 미리 보기와 전후 비교 창을 전환하거나 전후 비교 창을 엽니다.")
+        self.assertEqual(spec.description, "현재 영상의 전후 비교 창을 열거나 미리 보기로 전환합니다.")
         owners = [action_id for action_id, key in DEFAULT_SHORTCUTS.items() if key == "Shift+Space"]
         self.assertEqual(owners, ["classify.compare_selected"])
         self.assertNotIn("Ctrl+B", DEFAULT_SHORTCUTS.values())
@@ -160,6 +165,18 @@ class ShortcutLabelTests(unittest.TestCase):
         self.assertEqual(spec.group_key, "manual_target")
         self.assertEqual(spec.label, "직접 지정 모두 해제")
         self.assertEqual(spec.default_key, "Ctrl+Shift+0")
+        self.assertIn("출력 해상도 직접 지정", spec.description)
+        self.assertIn("크기 조절 방식 지정", spec.description)
+        self.assertIn("인코딩 지정", spec.description)
+        self.assertIn("인코딩 제외", spec.description)
+
+    def test_encode_designation_spec_matches_tooltip_and_retention(self) -> None:
+        """인코딩 지정 단축키 설명이 승인 툴팁과 별도 폴더 저장 유지 예외를 담는지 검증"""
+        spec = next(spec for spec in SHORTCUT_SPECS if spec.action_id == "manual_target.encode")
+        self.assertIn(ENCODE_DESIGNATION_TIP_BASE, spec.description)
+        self.assertIn("인코딩이 끝나면 지정이 해제", spec.description)
+        self.assertIn("별도 폴더 저장 후 인코딩 지정 유지", spec.description)
+        self.assertNotIn("다시 누르면 해제", spec.description)
 
     def test_reset_columns_spec_describes_width_visibility_and_order(self) -> None:
         spec = next(spec for spec in SHORTCUT_SPECS if spec.action_id == "view.reset_columns")

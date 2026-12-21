@@ -24,7 +24,11 @@ from PyQt6.QtWidgets import (
 
 from src.core.encode.encode_batch_book import ACTIVE_CHIP_STATES, EncodeChipStatus
 from src.core.encode.encode_start_state import StartState
-from src.core.settings.shortcuts import DEFAULT_SHORTCUTS, format_tooltip_with_shortcut
+from src.core.settings.shortcuts import (
+    DEFAULT_SHORTCUTS,
+    ENCODE_WINDOW_DESCRIPTION,
+    format_tooltip_with_shortcut,
+)
 from src.core.settings.ui_state import DEFAULT_ANALYZE_MODE
 from src.core.workspace_paths import (
     are_all_valid_dirs,
@@ -56,6 +60,7 @@ from src.gui.widgets.filter_bar_chips import FilterBarCountBadge, count_badge_st
 from src.gui.widgets.folder_path_button import FolderPathButton
 from src.gui.widgets.footer_bar import CROP_SCAN_CANCEL_NAME, FRAME_ANALYSIS_CANCEL_NAME
 from src.gui.widgets.header_encode_button import (
+    HEADER_ENCODE_ACCESSIBLE_NAME,
     HeaderEncodeButton,
     create_encode_arrow_label,
     set_encode_arrow_color,
@@ -71,6 +76,7 @@ _MODE_ARROW_WIDTH_PX: int = 26
 _MODE_ICON_SIZE_PX: int = 14
 _MODE_ICON_GAP_PX: int = 7
 _MODE_ARROW_ICON_SIZE_PX: int = 12
+_MODE_ARROW_NAME: str = "분석 모드 선택"
 _CANCEL_NAME: str = "분석 중단"
 EXCEPTION_BUTTON_TEXT: str = "예외 규칙"
 _EXCEPTION_TOOLTIP_BASE: str = "제외할 파일명 키워드, 조건식 목록을 편집합니다."
@@ -89,7 +95,7 @@ _ADD_DIR_TOOLTIP_BASE: str = "작업 폴더 추가\n현재 작업 폴더를 유�
 _OPEN_EXPLORER_TOOLTIP: str = "탐색기에서 작업 폴더 열기\n첫 번째 작업 폴더를 탐색기로 엽니다."
 _REFRESH_TOOLTIP_BASE: str = "새로고침\n현재 작업 폴더를 다시 읽어 표를 새로고침합니다."
 _RECURSIVE_TOOLTIP_BASE: str = "하위 폴더 포함\n작업 폴더 아래의 모든 하위 폴더 영상을 함께 분석합니다."
-_ENCODE_START_TOOLTIP: str = "인코딩 시작\n인코딩 창을 엽니다. 시작 전 브리핑은 요약 탭에서 확인하고 시작할 수 있습니다."
+_ENCODE_START_TOOLTIP: str = f"{HEADER_ENCODE_ACCESSIBLE_NAME}\n{ENCODE_WINDOW_DESCRIPTION}"
 _ENCODE_ACTIVE_TOOLTIP: str = "인코딩 진행 중\n진행 중인 인코딩 창을 엽니다."
 _PATH_NOT_FOUND_MESSAGE: str = "입력한 경로를 폴더로 찾을 수 없습니다. 올바른 폴더 경로를 입력해 주세요."
 
@@ -154,10 +160,8 @@ class SplitAnalyzeButton(QFrame, ThemeAwareMixin):
         self.btn_arrow.setObjectName("SplitArrowButton")
         self.btn_arrow.setFixedWidth(_MODE_ARROW_WIDTH_PX)
         self.btn_arrow.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_arrow.setToolTip(
-            "분석 모드를 선택합니다: 빠른 분석 / 정밀 분석 / 화질 분석"
-        )
-        self.btn_arrow.setAccessibleName("분석 모드 선택")
+        self.btn_arrow.setToolTip(_MODE_ARROW_NAME)
+        self.btn_arrow.setAccessibleName(_MODE_ARROW_NAME)
         self.btn_arrow.clicked.connect(self._on_arrow_clicked)
 
         layout.addWidget(self.btn_main)

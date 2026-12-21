@@ -5,6 +5,12 @@ from dataclasses import dataclass
 from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import QMenu, QMenuBar
 
+from src.core.settings.shortcuts import (
+    REDO_DESCRIPTION,
+    REDO_SELECTION_DESCRIPTION,
+    RESTORE_SELECTION_DESCRIPTION,
+    UNDO_DESCRIPTION,
+)
 from src.gui.menus.menu_base import MenuContext
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
 
@@ -65,28 +71,28 @@ def build_edit_menu(
         callbacks.on_undo or (lambda: None),
         action_id="edit.undo",
         icon_name="rotate-ccw",
-        status_tip="직전에 변경한 출력 해상도 지정, 예외 규칙, 판별 기준, 설정, 단축키, 열 너비, 표시, 순서를 이전 상태로 되돌립니다.",
+        status_tip=UNDO_DESCRIPTION,
     )
     act_redo = ctx.create_action(
         "다시 실행",
         callbacks.on_redo or (lambda: None),
         action_id="edit.redo",
         icon_name="refresh-cw",
-        status_tip="되돌린 출력 해상도 지정, 예외 규칙, 판별 기준, 설정, 단축키, 열 너비, 표시, 순서 변경을 다시 적용합니다.",
+        status_tip=REDO_DESCRIPTION,
     )
     act_restore_selection = ctx.create_action(
         "이전 선택 복원",
         callbacks.on_restore_selection or (lambda: None),
         action_id="edit.restore_selection",
         icon_name="undo",
-        status_tip="실수로 해제되거나 바뀐 직전 다중 선택 상태를 다시 복원합니다.",
+        status_tip=RESTORE_SELECTION_DESCRIPTION,
     )
     act_redo_selection = ctx.create_action(
         "선택 복원 되돌리기",
         callbacks.on_redo_selection or (lambda: None),
         action_id="edit.redo_selection",
         icon_name="rotate-cw",
-        status_tip="복원했던 이전 선택을 취소하고 복원 직전의 선택 상태로 되돌립니다.",
+        status_tip=REDO_SELECTION_DESCRIPTION,
     )
     act_copy_names = ctx.create_action(
         "선택 파일명 복사",

@@ -476,6 +476,7 @@ def show_row_context_menu(
     parent_widget = view if isinstance(view, QWidget) else None
     # - 인코딩 지정, 인코딩 제외는 컨트롤러가 작업 중 요청을 거절하므로 그때 비활성과 사유를 함께 보여 줌
     blocked_reason = MANUAL_TARGET_BUSY_TIP if _busy_provider is not None and _busy_provider() else ""
+    result_policy = view.table_model.config.execution.result_policy
     menu = QMenu(parent_widget)
     add_menu_action(
         menu,
@@ -572,6 +573,7 @@ def show_row_context_menu(
         lambda value: view.set_manual_target_for(targets, value),
         p,
         blocked_reason=blocked_reason,
+        result_policy=result_policy,
     )
     for act in designation_actions.values():
         menu.addAction(act)
@@ -595,6 +597,7 @@ def show_row_context_menu(
         note_encode_replacement=True,
         intro_tip=MANUAL_TARGET_MENU_TIP,
         blocked_reason=blocked_reason,
+        result_policy=result_policy,
     )
     scale_algorithm_menu = menu.addMenu(
         get_icon(_SCALE_ALGORITHM_ICON, palette=p, size=_MENU_ICON_SIZE),

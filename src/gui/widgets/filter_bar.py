@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from src.core.settings.shortcuts import COMPACT_TABLE_DESCRIPTION
 from src.gui.constants import (
     COLUMN_PRESETS,
     PRESET_CUSTOM,
@@ -84,13 +85,13 @@ SHRINKABLE_BUTTON_MIN_WIDTH_PX: int = 44
 AUTO_FIT_LABEL: str = "모든 열 너비 맞춤"
 AUTO_FIT_TOOLTIP: str = "모든 열 너비를 셀 값에 맞춥니다."
 SEARCH_DEBOUNCE_MS: int = 150
-COMPACT_TOOLTIP: str = "셀 여백과 행 높이를 줄여 한 화면에 더 많은 영상을 표시합니다."
-COMPACT_EXIT_LABEL: str = "기본 크기로 보기"
-COMPACT_EXIT_TOOLTIP: str = "표 행 높이와 여백을 기본 크기로 되돌립니다."
+COMPACT_TOOLTIP: str = COMPACT_TABLE_DESCRIPTION
+COMPACT_EXIT_LABEL: str = "좁게 보기 해제"
+COMPACT_EXIT_TOOLTIP: str = "표의 행 간격을 기본 크기로 되돌립니다."
 COMPACT_ICON_ON: str = "maximize-2"
 COMPACT_ICON_OFF: str = "minimize-2"
 ROW_GROUP_TOOLTIP: str = "영상을 폴더나 범주형 열 값으로 묶어 접을 수 있는 그룹 머리글을 표시합니다."
-COLUMN_PRESET_TOOLTIP_TEMPLATE: str = "표에 표시할 열 묶음을 고릅니다. {labels} 중에서 선택합니다."
+COLUMN_PRESET_TOOLTIP: str = "표에 표시할 열 묶음을 선택합니다."
 BAR_ICON_SIZE_PX: int = 14
 
 
@@ -321,9 +322,7 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         # - 선호 폭은 글자 폭을 따르되, 좁은 창에서는 44px까지만 줄어 창 최소 폭을 밀어내지 않게 함
         button.setMinimumWidth(SHRINKABLE_BUTTON_MIN_WIDTH_PX)
         button.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        button.setToolTip(
-            COLUMN_PRESET_TOOLTIP_TEMPLATE.format(labels=", ".join(f"'{label}'" for label in COLUMN_PRESETS.values()))
-        )
+        button.setToolTip(COLUMN_PRESET_TOOLTIP)
         set_button_icon(button, "eye", palette=get_active_palette(), size=14, pad_right=6)
         return button, group, actions
 

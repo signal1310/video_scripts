@@ -186,7 +186,7 @@ class ManualTargetController:
         answer = QMessageBox.question(
             self._host.parent,
             _CLEAR_CONFIRM_TITLE,
-            f"현재 작업 폴더에서 직접 지정한 출력 해상도와 크기 조절 방식 {count}개를 모두 해제할까요?\n"
+            f"현재 작업 폴더에서 직접 지정한 출력 해상도, 크기 조절 방식, 인코딩 지정, 인코딩 제외 {count}개를 모두 해제할까요?\n"
             "해제한 영상은 자동 판정과 설정의 크기 조절 방식으로 돌아갑니다. (되돌리기로 다시 복구할 수 있습니다.)",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,

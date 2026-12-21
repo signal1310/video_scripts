@@ -6,7 +6,11 @@ from dataclasses import dataclass
 from PyQt6.QtGui import QAction, QActionGroup
 from PyQt6.QtWidgets import QMenu, QMenuBar
 
-from src.core.settings.shortcuts import RESET_COLUMNS_DESCRIPTION, RESET_COLUMNS_TEXT
+from src.core.settings.shortcuts import (
+    COMPACT_TABLE_DESCRIPTION,
+    RESET_COLUMNS_DESCRIPTION,
+    RESET_COLUMNS_TEXT,
+)
 from src.gui.constants import preset_tooltip
 from src.gui.menus.menu_base import MenuContext
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
@@ -139,7 +143,7 @@ def build_view_menu(
         else None,
         action_id="view.compact_table",
         icon_name="minimize-2",
-        status_tip="셀 여백과 행 높이를 줄여 한 화면에 더 많은 영상을 표시합니다.",
+        status_tip=COMPACT_TABLE_DESCRIPTION,
     )
     act_compact_table.setCheckable(True)
 

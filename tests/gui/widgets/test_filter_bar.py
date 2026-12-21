@@ -632,8 +632,8 @@ class TestFilterBarCollapse(GuiTestCase):
         bar.compact_toggled.connect(toggles.append)
         button.click()
         self.assertTrue(bar.is_compact())
-        self.assertEqual(button.accessibleName(), "기본 크기로 보기")
-        self.assertEqual(button.toolTip(), "표 행 높이와 여백을 기본 크기로 되돌립니다.")
+        self.assertEqual(button.accessibleName(), "좁게 보기 해제")
+        self.assertEqual(button.toolTip(), "표의 행 간격을 기본 크기로 되돌립니다.")
         self.assertEqual(
             button.icon().pixmap(14, 14).toImage(),
             get_icon("maximize-2", palette=get_active_palette(), size=14).pixmap(14, 14).toImage(),

@@ -2,6 +2,8 @@
 
 import os
 import unittest
+from pathlib import Path
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -137,10 +139,11 @@ class ManualTargetMenuTests(unittest.TestCase):
 
     def test_encode_designation_option_state_and_tooltip(self) -> None:
         """인코딩 지정 항목이 자동보다 위에 있고, 선택 행이 모두 지정됐을 때만 체크되며 승인 툴팁을 가짐"""
+        from src.core.config import RESULT_POLICY_ARCHIVE
         from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY
         from src.gui.menus.manual_target_menu import (
             ENCODE_DESIGNATION_LABEL,
-            ENCODE_DESIGNATION_TIP,
+            encode_designation_tip,
         )
 
         options = build_manual_target_options([make_eval()])
@@ -162,7 +165,50 @@ class ManualTargetMenuTests(unittest.TestCase):
             action for action in menu.actions() if action.text().split("\t")[0] == ENCODE_DESIGNATION_LABEL
         )
         self.assertTrue(encode_action.isCheckable())
-        self.assertEqual(encode_action.toolTip(), ENCODE_DESIGNATION_TIP)
+        self.assertEqual(encode_action.toolTip(), encode_designation_tip(RESULT_POLICY_ARCHIVE))
+        self.assertEqual(
+            encode_action.toolTip(),
+            "자동 판정과 관계없이 원본 해상도로 인코딩하도록 지정합니다. "
+            "용량 절약 인코딩과 달리 결과 용량이 원본보다 커도 결과를 폐기하지 않습니다.",
+        )
+
+    def test_encode_designation_tip_appends_surge_limit_only_for_replace_policy(self) -> None:
+        """인코딩 지정 툴팁이 원본 교체 모드에서만 급증 보류 문장을 붙이고 상한은 함수에서 읽는지 검증"""
+        from src.core.config import RESULT_POLICY_ARCHIVE, RESULT_POLICY_REPLACE
+        from src.core.encode.encode_summary import transform_surge_percent
+        from src.gui.menus import manual_target_menu
+        from src.gui.menus.manual_target_menu import (
+            ENCODE_DESIGNATION_LABEL,
+            encode_designation_tip,
+        )
+
+        archive_tip = encode_designation_tip(RESULT_POLICY_ARCHIVE)
+        self.assertNotIn("교체 대기", archive_tip)
+        replace_tip = encode_designation_tip(RESULT_POLICY_REPLACE)
+        self.assertIn(
+            f" 원본 용량보다 {transform_surge_percent()}% 넘게 커지면 교체 대기로 보류합니다.",
+            replace_tip,
+        )
+        self.assertNotIn("다시 누르면", replace_tip)
+        with mock.patch.object(manual_target_menu, "transform_surge_percent", return_value=47):
+            changed = encode_designation_tip(RESULT_POLICY_REPLACE)
+        self.assertIn("원본 용량보다 47% 넘게", changed)
+        self.assertNotIn(f"{transform_surge_percent()}%", changed)
+        source_path = Path(str(manual_target_menu.__file__))
+        self.assertNotIn("30%", source_path.read_text(encoding="utf-8"))
+
+        menu = QMenu()
+        self.addCleanup(menu.deleteLater)
+        fill_manual_target_menu(
+            menu,
+            [make_eval()],
+            lambda _value: None,
+            result_policy=RESULT_POLICY_REPLACE,
+        )
+        encode_action = next(
+            action for action in menu.actions() if action.text().split("\t")[0] == ENCODE_DESIGNATION_LABEL
+        )
+        self.assertEqual(encode_action.toolTip(), replace_tip)
 
     def test_encode_exclude_option_state_and_tooltip(self) -> None:
         """인코딩 제외 항목이 인코딩 지정 바로 뒤에 있고, 선택 행이 모두 제외면 체크되며 해제 안내 툴팁을 가짐"""

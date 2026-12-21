@@ -5,15 +5,14 @@ from dataclasses import dataclass
 from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import QMenu, QMenuBar
 
-from src.core.settings.shortcuts import COMPARE_MENU_TEXT
+from src.core.settings.shortcuts import COMPARE_DESCRIPTION, COMPARE_MENU_TEXT
 from src.gui.menus.menu_base import MenuContext
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
 
 REFRESH_TEXT: str = "현재 작업 폴더 새로고침"
 REFRESH_DESCRIPTION: str = "현재 작업 폴더를 다시 읽어 표를 새로고침합니다."
-COMPARE_DESCRIPTION: str = "현재 영상의 미리 보기와 전후 비교 창을 전환하거나 전후 비교 창을 엽니다."
 PREVIEW_SETTINGS_TEXT: str = "미리 보기 설정..."
-PREVIEW_SETTINGS_DESCRIPTION: str = "구간 이동 간격, 배경 색, 정보 표시를 설정합니다."
+PREVIEW_SETTINGS_DESCRIPTION: str = "미리 보기 창의 표시 방식을 설정합니다."
 SETTINGS_TEXT: str = "설정..."
 SETTINGS_DESCRIPTION: str = "마지막으로 연 탭의 환경 설정을 엽니다."
 DATA_CLEANUP_TEXT: str = "데이터 정리 및 초기화..."

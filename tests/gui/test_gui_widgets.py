@@ -131,9 +131,11 @@ class TestGUIWidgetsModule(GuiTestCase):
         spin = CustomIntegerSpinBox()
         self.addCleanup(spin.deleteLater)
         self.assertEqual(spin.btn_up.accessibleName(), STEP_UP_ACCESSIBLE_NAME)
-        self.assertTrue(spin.btn_up.toolTip())
+        self.assertEqual(spin.btn_up.accessibleName(), "값 증가")
+        self.assertEqual(spin.btn_up.toolTip(), "값 증가")
         self.assertEqual(spin.btn_down.accessibleName(), STEP_DOWN_ACCESSIBLE_NAME)
-        self.assertTrue(spin.btn_down.toolTip())
+        self.assertEqual(spin.btn_down.accessibleName(), "값 감소")
+        self.assertEqual(spin.btn_down.toolTip(), "값 감소")
         self.assertEqual(
             spin.btn_up.focusPolicy(), Qt.FocusPolicy.NoFocus
         )
@@ -148,6 +150,8 @@ class TestGUIWidgetsModule(GuiTestCase):
         split_btn = SplitAnalyzeButton()
         self.assertEqual(split_btn.current_mode, SplitAnalyzeButton.MODE_FAST)
         self.assertEqual(split_btn.btn_main.text(), "빠른 분석")
+        self.assertEqual(split_btn.btn_arrow.toolTip(), "분석 모드 선택")
+        self.assertEqual(split_btn.btn_arrow.accessibleName(), "분석 모드 선택")
 
         signals: list[str] = []
         split_btn.analyze_fast_requested.connect(lambda: signals.append("fast"))
@@ -177,6 +181,9 @@ class TestGUIWidgetsModule(GuiTestCase):
         self.addCleanup(header.deleteLater)
         self.assertFalse(header.btn_encode_start.isEnabled())
         self.assertEqual(header.btn_encode_start.accessibleName(), "인코딩 창 열기")
+        self.assertTrue(header.btn_encode_start.toolTip().startswith("인코딩 창 열기\n"))
+        self.assertIn("인코딩 창을 엽니다.", header.btn_encode_start.toolTip())
+        self.assertNotIn("브리핑", header.btn_encode_start.toolTip())
         self.assertIn("[Ctrl+G]", header.btn_encode_start.toolTip())
         clicked: list[bool] = []
         header.encode_start_clicked.connect(lambda: clicked.append(True))
@@ -1304,7 +1311,7 @@ class TestGUIWidgetsModule(GuiTestCase):
         )
         self.assertEqual(
             bar.btn_column_preset.toolTip(),
-            "표에 표시할 열 묶음을 고릅니다. '기본', '화질, 해상도', '기술 사양', '인코딩', '구성', '전체' 중에서 선택합니다.",
+            "표에 표시할 열 묶음을 선택합니다.",
         )
         button_menu_action(bar.btn_column_preset, "화질, 해상도").trigger()
         self.assertEqual(presets, ["quality"])

@@ -6,6 +6,8 @@ from dataclasses import dataclass, replace
 from PyQt6.QtGui import QAction, QActionGroup
 from PyQt6.QtWidgets import QMenu
 
+from src.core.config import RESULT_POLICY_ARCHIVE, RESULT_POLICY_REPLACE
+from src.core.encode.encode_summary import transform_surge_percent
 from src.core.models import VideoEvaluation
 from src.core.resolution_tiers import (
     BITRATE_FIT_KEY,
@@ -19,6 +21,7 @@ from src.core.resolution_tiers import (
     ResolutionTier,
     is_meaningful_downscale,
 )
+from src.core.settings.shortcuts import ENCODE_DESIGNATION_TIP_BASE
 from src.core.smart_action import SmartAction
 from src.gui.menus.menu_base import add_menu_intro
 from src.gui.styles.icons import get_icon
@@ -42,10 +45,8 @@ MANUAL_TARGET_MENU_TIP: str = (
     "출력 해상도를 고르면 인코딩 지정과 인코딩 제외가 해제되고, 자동은 모두 해제합니다."
 )
 ENCODE_DESIGNATION_LABEL: str = "인코딩 지정"
-ENCODE_DESIGNATION_TIP: str = (
-    "용량 절약이 목적이 아닌 변환 우선 인코딩입니다. 자동 판정이 건너뛴 영상과 이미 인코딩한 영상도 "
-    "원본 해상도로 인코딩하고, 결과가 원본보다 최대 30% 커도 배치합니다. "
-    "인코딩이 끝나거나 다시 누르면 해제됩니다."
+ENCODE_DESIGNATION_REPLACE_TIP_TEMPLATE: str = (
+    " 원본 용량보다 {percent}% 넘게 커지면 교체 대기로 보류합니다."
 )
 ENCODE_EXCLUDE_LABEL: str = "인코딩 제외"
 ENCODE_EXCLUDE_TIP: str = (
@@ -75,11 +76,15 @@ _NO_MEANINGFUL_DOWNSCALE_TEXT: str = "선택한 영상 중 이 규격으로 의�
 _BLOCKED_ACTIONS: frozenset[SmartAction] = frozenset(
     {SmartAction.PASS_EXCEPTION, SmartAction.PASS_HDR}
 )
-# - 해상도를 정하지 않는 인코딩 지정 값의 승인 툴팁. 비교 창 출력 드롭다운은 이 값을 숨김
-_DESIGNATION_TIPS: dict[str, str] = {
-    ENCODE_DESIGNATION_KEY: ENCODE_DESIGNATION_TIP,
-    ENCODE_EXCLUDE_KEY: ENCODE_EXCLUDE_TIP,
-}
+
+
+def encode_designation_tip(result_policy: str) -> str:
+    """인코딩 지정 툴팁. 원본 교체 저장 모드일 때만 급증 보류 기준을 덧붙임"""
+    if result_policy != RESULT_POLICY_REPLACE:
+        return ENCODE_DESIGNATION_TIP_BASE
+    return ENCODE_DESIGNATION_TIP_BASE + ENCODE_DESIGNATION_REPLACE_TIP_TEMPLATE.format(
+        percent=transform_surge_percent()
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,14 +248,17 @@ def menu_text(label: str, shortcut_key: str) -> str:
     return f"{label}\t{shortcut_key}" if shortcut_key else label
 
 
-def _action_tip(option: ManualTargetOption, *, note_replacement: bool) -> str:
+def _action_tip(
+    option: ManualTargetOption, *, note_replacement: bool, result_policy: str
+) -> str:
     """항목 툴팁: 인코딩 지정/제외는 승인 문구, 해상도를 다루는 메뉴의 `자동`에는 대체 안내를 함께 둠
 
     - note_replacement가 참이면 해상도 선택이 인코딩 지정/제외를 풀어 낸다는 안내를 `자동` 항목에 붙임
     """
-    designation_tip = _DESIGNATION_TIPS.get(option.value or "")
-    if designation_tip is not None:
-        return designation_tip
+    if option.value == ENCODE_DESIGNATION_KEY:
+        return encode_designation_tip(result_policy)
+    if option.value == ENCODE_EXCLUDE_KEY:
+        return ENCODE_EXCLUDE_TIP
     if note_replacement and option.value is None:
         return MANUAL_TARGET_MENU_TIP
     return option.tooltip
@@ -271,13 +279,16 @@ def apply_encode_designation_action(
     shortcut_key: str,
     *,
     blocked_reason: str = "",
+    result_policy: str = RESULT_POLICY_ARCHIVE,
 ) -> None:
     """최상위 인코딩 지정, 인코딩 제외 항목의 문구, 체크, 활성, 툴팁을 option 값으로 맞춤
 
     - 메뉴를 열 때마다 상태만 갱신하므로 단축키 바인딩이 걸린 액션을 다시 만들지 않음
     - blocked_reason은 선택과 별개로 막는 사유(작업 중)이며, 있으면 선택과 관계없이 비활성으로 두고 그 사유를 툴팁으로 보여 줌
     """
-    tip = blocked_reason or _action_tip(option, note_replacement=True)
+    tip = blocked_reason or _action_tip(
+        option, note_replacement=True, result_policy=result_policy
+    )
     action.setText(menu_text(option.label, shortcut_key))
     action.setChecked(option.checked)
     action.setEnabled(option.enabled and not blocked_reason)
@@ -293,6 +304,7 @@ def build_encode_designation_actions(
     *,
     shortcuts: Mapping[str, str] | None = None,
     blocked_reason: str = "",
+    result_policy: str = RESULT_POLICY_ARCHIVE,
 ) -> dict[str, QAction]:
     """행 우클릭 메뉴에 둘 인코딩 지정, 인코딩 제외 최상위 체크 항목을 만들어 값별로 반환
 
@@ -312,6 +324,7 @@ def build_encode_designation_actions(
             option,
             keys.get(manual_target_action_id(option.value), ""),
             blocked_reason=blocked_reason,
+            result_policy=result_policy,
         )
         act.triggered.connect(lambda _checked=False, v=option.value: on_select(v))
         actions[option.value] = act
@@ -332,6 +345,7 @@ def fill_manual_target_menu(
     note_encode_replacement: bool = False,
     intro_tip: str = "",
     blocked_reason: str = "",
+    result_policy: str = RESULT_POLICY_ARCHIVE,
 ) -> None:
     """하위 메뉴 항목을 다시 구성하고, 화질 분석 후보 적용과 전체 해제 항목은 지정 시에만 추가
 
@@ -383,7 +397,11 @@ def fill_manual_target_menu(
         # - 인코딩 지정, 제외는 켜고 끄는 항목이라 배타 그룹에 넣지 않음
         if option.value not in ENCODE_DESIGNATION_KEYS:
             group.addAction(act)
-        tip = blocked_reason or _action_tip(option, note_replacement=note_encode_replacement)
+        tip = blocked_reason or _action_tip(
+            option,
+            note_replacement=note_encode_replacement,
+            result_policy=result_policy,
+        )
         if tip:
             act.setToolTip(tip)
             act.setStatusTip(tip)

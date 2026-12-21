@@ -210,6 +210,8 @@ class ManualTargetControllerTests(GuiTestCase):
         # - 제목이 출력 해상도만이 아니라 두 종류의 직접 지정을 함께 이름 붙이는지 확인
         self.assertEqual(ask.call_args[0][1], "직접 지정 해제")
         self.assertNotIn("·", ask.call_args[0][1])
+        self.assertIn("인코딩 지정", ask.call_args[0][2])
+        self.assertIn("인코딩 제외", ask.call_args[0][2])
         self.assertEqual(self.session.cleared, 1)
         self.assertEqual(self.session.cleared_scales, 1)
         self.assertEqual(self.changes, ["직접 지정 모두 해제"])
@@ -251,7 +253,7 @@ class ManualTargetControllerTests(GuiTestCase):
             return_value=QMessageBox.StandardButton.Yes,
         ) as ask:
             self.controller.clear()
-        self.assertIn("출력 해상도와 크기 조절 방식 2개", ask.call_args[0][2])
+        self.assertIn("출력 해상도, 크기 조절 방식, 인코딩 지정, 인코딩 제외 2개", ask.call_args[0][2])
         self.assertEqual((self.session.cleared, self.session.cleared_scales), (1, 1))
 
     def test_request_scale_algorithm_applies_and_records_history(self) -> None:

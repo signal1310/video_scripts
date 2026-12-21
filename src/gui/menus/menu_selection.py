@@ -6,11 +6,11 @@ from dataclasses import dataclass
 from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import QMenu
 
+from src.core.config import RESULT_POLICY_ARCHIVE
 from src.core.models import VideoEvaluation
 from src.core.resolution_tiers import ENCODE_DESIGNATION_KEY, ENCODE_EXCLUDE_KEY
 from src.gui.menus.manual_target_menu import (
     ENCODE_DESIGNATION_LABEL,
-    ENCODE_DESIGNATION_TIP,
     ENCODE_EXCLUDE_LABEL,
     ENCODE_EXCLUDE_TIP,
     MANUAL_TARGET_CLEAR_ALL_LABEL,
@@ -19,6 +19,7 @@ from src.gui.menus.manual_target_menu import (
     MANUAL_TARGET_MENU_TITLE,
     apply_encode_designation_action,
     encode_designation_options,
+    encode_designation_tip,
     manual_target_action_id,
 )
 from src.gui.menus.menu_base import MenuContext
@@ -75,6 +76,8 @@ def build_selection_actions(
     callbacks: MenuBarCallbacks,
     on_manual_target_about_to_show: Callable[[], None],
     on_scale_algorithm_about_to_show: Callable[[], None],
+    *,
+    result_policy: str = RESULT_POLICY_ARCHIVE,
 ) -> SelectionActions:
     """직접 지정 항목을 주어진 메뉴 끝에 추가하며, 서브메뉴는 열릴 때마다 호출자가 채움
 
@@ -87,7 +90,7 @@ def build_selection_actions(
         callbacks,
         value=ENCODE_DESIGNATION_KEY,
         label=ENCODE_DESIGNATION_LABEL,
-        tip=ENCODE_DESIGNATION_TIP,
+        tip=encode_designation_tip(result_policy),
         action_id=manual_target_action_id(ENCODE_DESIGNATION_KEY),
     )
     exclude_action = _encode_designation_action(
@@ -141,6 +144,7 @@ def sync_encode_designation_actions(
     *,
     shortcuts: Mapping[str, str],
     blocked_reason: str = "",
+    result_policy: str = RESULT_POLICY_ARCHIVE,
 ) -> None:
     """메뉴를 열 때 선택 행의 직접 지정 값과 단축키 표시에 맞춰 두 최상위 항목 상태를 갱신
 
@@ -153,5 +157,6 @@ def sync_encode_designation_actions(
             option,
             shortcuts.get(manual_target_action_id(option.value), ""),
             blocked_reason=blocked_reason,
+            result_policy=result_policy,
         )
 

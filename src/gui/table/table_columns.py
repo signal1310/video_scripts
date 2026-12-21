@@ -667,10 +667,8 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
             nullable_label="오디오 비율 없음",
         ),
         tooltip_factory=_static_tip(
-            "오디오 %(오디오 비율)는 비디오와 오디오 비트레이트를 합한 전체 비트레이트에서 "
-            "오디오가 차지하는 비율입니다. 단위는 %입니다. "
-            "최적 비트레이트와 비교하는 비트레이트 비율과는 다릅니다. "
-            "오디오 비트레이트를 알 수 없으면 비어 있습니다."
+            "오디오 %(오디오 비율)는 전체 비트레이트 중 오디오가 차지하는 비율입니다. "
+            "판정에 쓰는 비트레이트 비율과는 다른 값입니다."
         ),
         cell_tooltip=audio_share_cell_tip,
         filter_value=audio_share_percent,
@@ -683,7 +681,7 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
         header=COLUMN_LABELS[ColumnId.TEN_BIT].full,
         spec=ColumnSpec(30, ColumnDataType.ENUM, preset_values=BOOL_FILTER_LABELS),
         tooltip_factory=_static_tip(
-            "10비트는 영상이 10비트 이상의 색 깊이를 쓰는지 나타냅니다. 해당하면 예, 8비트이면 아니오로 표시합니다."
+            "색 깊이가 10비트 이상인 영상인지 나타냅니다."
         ),
         cell_tooltip=ten_bit_cell_tip,
         filter_value=lambda ev: format_yes_no(ev.video.is_10bit),
@@ -694,10 +692,7 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
         col_id=31,
         header=COLUMN_LABELS[ColumnId.HDR].full,
         spec=ColumnSpec(31, ColumnDataType.ENUM, preset_values=BOOL_FILTER_LABELS),
-        tooltip_factory=_static_tip(
-            "HDR은 PQ나 HLG 전달 함수 또는 Dolby Vision 정보가 있는 고명암비 영상인지 나타냅니다. "
-            "해당하면 예, 아니면 아니오로 표시합니다."
-        ),
+        tooltip_factory=_static_tip("고명암비(HDR) 영상인지 나타냅니다."),
         cell_tooltip=hdr_cell_tip,
         filter_value=lambda ev: format_yes_no(ev.video.is_hdr),
         sort_value=lambda ev: 1 if ev.video.is_hdr else 0,
@@ -722,10 +717,7 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
         header=COLUMN_LABELS[ColumnId.AUDIO_CODEC].short,
         full_header=COLUMN_LABELS[ColumnId.AUDIO_CODEC].full,
         spec=ColumnSpec(33, ColumnDataType.CATEGORY),
-        tooltip_factory=_static_tip(
-            "영상에 포함된 오디오 스트림의 인코딩 코덱입니다. 오디오가 여러 개이면 서로 다른 코덱을 "
-            "쉼표로 나열하며, 오디오가 없거나 정보를 알 수 없으면 비어 있습니다."
-        ),
+        tooltip_factory=_static_tip("영상에 포함된 오디오 스트림의 코덱입니다."),
         cell_tooltip=audio_codec_cell_tip,
         filter_value=audio_codec_text,
         sort_value=audio_codec_sort_key,
@@ -795,8 +787,7 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
         full_header=COLUMN_LABELS[ColumnId.COVER_IMAGE].full,
         spec=ColumnSpec(37, ColumnDataType.ENUM, preset_values=BOOL_FILTER_LABELS),
         tooltip_factory=_static_tip(
-            "영상 파일에 표지 이미지가 내장되어 있는지 나타냅니다. 앨범 커버처럼 영상 스트림과 별도로 들어 있는 "
-            "이미지가 있으면 예, 없으면 아니오로 표시합니다."
+            "영상과 별도로 내장된 표지 이미지가 있는지 나타냅니다."
         ),
         cell_tooltip=cover_image_cell_tip,
         filter_value=cover_image_filter_value,
@@ -810,8 +801,7 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
         full_header=COLUMN_LABELS[ColumnId.INTERLACED].full,
         spec=ColumnSpec(38, ColumnDataType.ENUM, preset_values=BOOL_FILTER_LABELS),
         tooltip_factory=_static_tip(
-            "영상이 인터레이스 방식인지 나타냅니다. 인터레이스는 한 화면을 홀수 줄과 짝수 줄로 나누어 "
-            "번갈아 표시하는 방식이며, 해당하면 예, 아니오로 표시합니다."
+            "인터레이스(홀수 줄과 짝수 줄을 번갈아 표시하는 방식) 영상인지 나타냅니다."
         ),
         cell_tooltip=interlaced_cell_tip,
         filter_value=interlaced_filter_value,
@@ -825,9 +815,8 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
         full_header=COLUMN_LABELS[ColumnId.VR_INFO].full,
         spec=ColumnSpec(39, ColumnDataType.CATEGORY),
         tooltip_factory=_static_tip(
-            "영상에 VR 재생용 부가 정보가 있는지 나타내며, 있는 정보의 이름을 보여 줍니다. "
-            "Spherical Mapping(구면 투영)은 360도로 둘러보는 영상의 투영 방식이고, "
-            "Stereo 3D(입체 3D)는 좌우나 상하에 두 시점을 담은 입체 영상 정보입니다. 정보가 없으면 비어 있습니다."
+            "VR 재생용 부가 정보의 종류입니다. "
+            "Spherical Mapping은 360도 구면 투영, Stereo 3D는 입체 영상 정보입니다."
         ),
         cell_tooltip=vr_info_cell_tip,
         filter_value=vr_info_text,
@@ -840,8 +829,7 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
         full_header=COLUMN_LABELS[ColumnId.FILE_EXT].full,
         spec=ColumnSpec(40, ColumnDataType.CATEGORY),
         tooltip_factory=_static_tip(
-            "표시된 파일 이름의 확장자입니다. 점을 빼고 대문자로 표시하며, 파일 안의 실제 내부 컨테이너 "
-            "형식(FFmpeg가 읽은 값)과 다를 수 있습니다. 확장자가 없으면 비어 있습니다."
+            "파일 이름의 확장자이며, FFmpeg가 인식한 내부 컨테이너 형식과 다를 수 있습니다."
         ),
         cell_tooltip=file_ext_cell_tip,
         filter_value=file_extension,
@@ -853,9 +841,7 @@ COL_DEFS: tuple[TableColumnDef, ...] = (
         header=COLUMN_LABELS[ColumnId.MODIFIED_DATE].short,
         full_header=COLUMN_LABELS[ColumnId.MODIFIED_DATE].full,
         spec=ColumnSpec(41, ColumnDataType.TEXT),
-        tooltip_factory=_static_tip(
-            "파일을 마지막으로 수정한 시각입니다. 영상을 촬영하거나 저장한 날짜가 아닙니다."
-        ),
+        tooltip_factory=_static_tip("파일을 마지막으로 수정한 시각입니다."),
         cell_tooltip=modified_date_cell_tip,
         filter_value=modified_date_filter_value,
         display_value=format_modified_date_display,

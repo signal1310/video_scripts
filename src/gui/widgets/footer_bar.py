@@ -50,7 +50,6 @@ _CHIP_PADDING_Y_PX: int = 4
 _CHIP_GAP_PX: int = 8
 
 
-ENCODE_WINDOW_TIP: str = "인코딩 창을 엽니다."
 FRAME_ANALYSIS_STATUS_PREFIX: str = "화질 분석 진행 중..."
 CROP_SCAN_STATUS_PREFIX: str = "여백 감지 진행 중..."
 FRAME_ANALYSIS_PREPARING_TEXT: str = "화질 분석 준비 중..."
@@ -60,7 +59,7 @@ CROP_SCAN_CANCEL_TIP: str = "진행 중인 여백 감지를 중단합니다."
 FRAME_ANALYSIS_CANCEL_NAME: str = "화질 분석 중단"
 CROP_SCAN_CANCEL_NAME: str = "여백 감지 중단"
 REEVALUATION_STATUS_TEXT: str = "판별 기준 재계산 중..."
-CHIP_ACCESSIBLE_NAME: str = "인코딩 진행 상황"
+CHIP_ACCESSIBLE_NAME: str = "인코딩 창 열기"
 SUMMARY_TOGGLE_ACCESSIBLE_NAME: str = "상세 합계 전환"
 
 

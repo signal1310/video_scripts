@@ -229,6 +229,7 @@ class MainMenuControllerEncodeTests(unittest.TestCase):
             [action.text() for action in helper_menu.actions()],
             ["사용 가이드...", "작업 기록 보기"],
         )
+        self.assertEqual(helper_menu.actions()[0].statusTip(), "")
         encode_menu = texts["인코딩(&N)"]
         assert encode_menu is not None
         self.assertEqual(
@@ -304,6 +305,35 @@ class MainMenuControllerEncodeTests(unittest.TestCase):
         self.assertFalse(items["인코딩 지정"].isChecked())
         # - 컨트롤러가 살아 있는 동안 메뉴 액션이 같은 객체를 가리킴
         self.assertIsNotNone(controller.menu_bar)
+
+    def test_encode_designation_tooltip_follows_the_current_result_policy(self) -> None:
+        """인코딩 지정 툴팁이 현재 저장 모드 조회 콜백 결과에 따라 급증 보류 문장을 붙이는지 검증"""
+        from src.core.config import RESULT_POLICY_REPLACE
+        from src.core.encode.encode_summary import transform_surge_percent
+
+        callbacks = make_menu_callbacks()
+        policy = RESULT_POLICY_REPLACE
+        callbacks.get_selected_evaluations = lambda: [make_eval(video=make_video(filename="a.mp4"))]
+        callbacks.get_result_policy = lambda: policy
+        window = QMainWindow()
+        self.addCleanup(window.deleteLater)
+        controller = MainMenuController(window, callbacks)
+        encode_menu = next(
+            action.menu()
+            for action in menu_bar_of(window).actions()
+            if action.text() == "인코딩(&N)"
+        )
+        assert encode_menu is not None
+        encode_menu.aboutToShow.emit()
+        designation = controller.action_for("manual_target.encode")
+        assert designation is not None
+        self.assertIn(
+            f"원본 용량보다 {transform_surge_percent()}% 넘게 커지면 교체 대기로 보류합니다.",
+            designation.toolTip(),
+        )
+        policy = "archive_original"
+        encode_menu.aboutToShow.emit()
+        self.assertNotIn("교체 대기", designation.toolTip())
 
     def test_opening_the_encode_menu_keeps_the_designation_items_locked_while_busy(self) -> None:
         """작업 중에는 인코딩 메뉴의 직접 지정 다섯 항목과 하위 메뉴 항목이 비활성과 공용 사유를 유지하고, 끝나면 다시 활성인지 검증"""

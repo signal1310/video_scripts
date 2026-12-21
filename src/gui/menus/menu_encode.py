@@ -6,12 +6,13 @@ from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import QMenu, QMenuBar
 
 from src.core.encode.encode_start_state import StartState
+from src.core.settings.shortcuts import ENCODE_WINDOW_DESCRIPTION
 from src.gui.menus.menu_base import MenuContext, enable_menu_tooltips
 from src.gui.menus.menu_callbacks import MenuBarCallbacks
 
 ENCODE_MENU_TITLE: str = "인코딩(&N)"
 OPEN_WINDOW_TEXT: str = "인코딩 창 열기"
-START_DESCRIPTION: str = "인코딩 창을 열고, 시작 전 브리핑을 확인한 뒤 인코딩을 시작합니다."
+START_DESCRIPTION: str = ENCODE_WINDOW_DESCRIPTION
 SETTINGS_DESCRIPTION: str = "환경 설정의 인코딩 탭을 엽니다."
 
 

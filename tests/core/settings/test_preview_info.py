@@ -849,6 +849,7 @@ class PreviewSettingsPanelTests(GuiTestCase):
         self.ui.preview_info.scale = 150
         buttons = [b for b in self.panel.findChildren(QToolButton) if b.accessibleName() == "위치와 크기 초기화"]
         self.assertEqual(len(buttons), 1)
+        self.assertEqual(buttons[0].toolTip(), "정보 표시 배치를 처음 값으로 되돌립니다.")
         self.assertFalse(buttons[0].text())
         buttons[0].click()
         info = self.ui.preview_info

@@ -778,7 +778,7 @@ class PinToggleTests(GuiTestCase):
         self.assertEqual(self._pin_button(window).accessibleName(), "항상 위에 표시")
         self.assertEqual(
             self._pin_button(window).toolTip(),
-            "영상 창을 앱의 다른 창보다 위에 계속 띄워 둡니다.",
+            "미리 보기 창을 앱의 다른 창보다 위에 고정합니다.",
         )
 
     def test_set_owner_keeps_the_session_and_geometry(self) -> None:

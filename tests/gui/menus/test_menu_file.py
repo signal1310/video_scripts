@@ -97,8 +97,19 @@ class FileMenuStructureTests(unittest.TestCase):
         )
 
     def test_compare_item_shares_the_row_menu_label(self) -> None:
-        """전후 비교 항목이 표 우클릭 메뉴와 같은 이름을 쓰는지 검증"""
+        """전후 비교 항목이 표 우클릭 메뉴와 같은 이름, 설명을 쓰는지 검증"""
         self.assertEqual(self.menu.act_compare.text(), COMPARE_MENU_TEXT)
+        self.assertEqual(
+            self.menu.act_compare.statusTip(),
+            "현재 영상의 전후 비교 창을 열거나 미리 보기로 전환합니다.",
+        )
+
+    def test_preview_settings_item_uses_the_preview_window_description(self) -> None:
+        """미리 보기 설정 항목 설명이 설정 패널이 아니라 미리 보기 창 표시 방식을 가리키는지 검증"""
+        self.assertEqual(
+            self.menu.act_preview_settings.statusTip(),
+            "미리 보기 창의 표시 방식을 설정합니다.",
+        )
 
     def test_settings_item_is_the_environment_settings_entry(self) -> None:
         """설정 항목이 마지막 탭에서 열리는 환경 설정 명령 하나로 모였는지 검증"""

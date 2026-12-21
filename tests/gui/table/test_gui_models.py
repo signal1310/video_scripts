@@ -952,9 +952,11 @@ class TestGUIModelsModule(unittest.TestCase):
                 int(Qt.ItemDataRole.ToolTipRole),
             )
         )
-        self.assertIn("5.0 MB/분", rate_tip)
-        self.assertIn("10분 영상 기준 50.0 MB", rate_tip)
+        self.assertIn("현재 기준: 5.0 MB/분 미만은 원본 보존", rate_tip)
         self.assertIn("재생 시간 1분당", rate_tip)
+        self.assertIn("+는 절약, -는 용량 증가이며 회색은 원본 보존 영상의 참고값입니다.", rate_tip)
+        self.assertNotIn("10분 영상", rate_tip)
+        self.assertNotIn("계산:", rate_tip)
 
         time_tip = str(
             model.headerData(
@@ -963,8 +965,12 @@ class TestGUIModelsModule(unittest.TestCase):
                 int(Qt.ItemDataRole.ToolTipRole),
             )
         )
-        self.assertIn("실제 인코딩을 실행할 때", time_tip)
-        self.assertIn("폴더 분석이나 파일 이동 시간이 아님", time_tip)
+        self.assertIn("실제 인코딩에 걸리는 예상 시간이며 인코딩 외 작업 시간은 제외합니다.", time_tip)
+        self.assertIn("기준: ", time_tip)
+        self.assertIn("2.0배속", time_tip)
+        self.assertIn("회색은 원본 보존 영상을 인코딩할 경우의 참고값입니다.", time_tip)
+        self.assertNotIn("계산:", time_tip)
+        self.assertNotIn("폴더 분석이나 파일 이동 시간", time_tip)
 
         self.assertEqual(model.data(model.index(0, VideoTableModel.COL_EST_ENCODE_TIME)), "01:00")
         self.assertEqual(model.data(model.index(1, VideoTableModel.COL_EST_ENCODE_TIME)), "05:00")
@@ -987,6 +993,20 @@ class TestGUIModelsModule(unittest.TestCase):
         pass_time_color = model.data(model.index(1, VideoTableModel.COL_EST_ENCODE_TIME), fg_role)
         assert isinstance(pass_time_color, QColor)
         self.assertEqual(pass_time_color.name().lower(), palette.text_secondary.lower())
+
+        from src.gui.table.table_tooltips import format_saved_per_min_tooltip
+
+        exempt_cfg = ClassifierConfig(
+            savings=SavingsConfig(min_saved_mb=10.0, min_mb_per_min=5.0, exempt_saved_mb=100.0)
+        )
+        exempt_tip = format_saved_per_min_tooltip(exempt_cfg)
+        self.assertIn(
+            "현재 기준: 5.0 MB/분 미만은 원본 보존, 총 100 MB 이상 절약하면 예외", exempt_tip
+        )
+        disabled_tip = format_saved_per_min_tooltip(
+            ClassifierConfig(savings=SavingsConfig(min_mb_per_min=0.0, exempt_saved_mb=0.0))
+        )
+        self.assertIn("현재 기준: 사용 안 함", disabled_tip)
 
         buckets = build_numeric_buckets(NumericBucketKind.SAVED_PER_MIN, cfg_speed)
         low_bucket = resolve_numeric_bucket(2.0, buckets)

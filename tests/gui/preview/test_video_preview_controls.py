@@ -83,15 +83,17 @@ class CompareButtonTests(GuiTestCase):
         assert pin_button is not None
         self.controls.set_fullscreen(True)
         self.assertEqual(fullscreen_button.accessibleName(), "전체화면 해제")
-        self.assertIn("해제", fullscreen_button.toolTip())
+        self.assertEqual(fullscreen_button.toolTip(), "전체화면 해제")
         self.controls.set_fullscreen(False)
         self.assertEqual(fullscreen_button.accessibleName(), "전체화면 전환")
+        self.assertEqual(fullscreen_button.toolTip(), "전체화면 전환")
         self.controls.set_always_on_top(False)
         self.assertEqual(pin_button.accessibleName(), "항상 위에 표시")
-        self.assertIn("앱의 다른 창보다 위에", pin_button.toolTip())
+        self.assertEqual(pin_button.toolTip(), "미리 보기 창을 앱의 다른 창보다 위에 고정합니다.")
         self.controls.set_always_on_top(True)
         self.assertEqual(pin_button.accessibleName(), "항상 위에 표시 해제")
-        self.assertIn("해제합니다", pin_button.toolTip())
+        self.assertEqual(pin_button.toolTip(), "항상 위에 표시 해제")
+        self.assertEqual(self.controls.settings_button.toolTip(), "미리 보기 설정")
 
     def test_compare_mode_keeps_all_buttons_and_shows_ms_time(self) -> None:
         """비교 모드가 버튼을 숨기지 않고 밀리초 시각과 안내 목록만 바꾸는지 검증"""

@@ -775,8 +775,11 @@ class CropReviewMarkerTests(unittest.TestCase):
         tip = crop_review_tooltip(self._flagged().active_region)
         lines = tip.split("\n")
         self.assertEqual(lines[0], CROP_REVIEW_TEXT)
-        self.assertIn("화면 여백을 찾을 때 일부 지점의 여백이 어두워 판단에서 제외했습니다.", lines[1])
-        self.assertIn("활성 화면(1836x1008)", lines[1])
+        self.assertEqual(
+            lines[1],
+            "일부 지점의 여백이 어두워 감지에서 제외했습니다. "
+            "자동 감지한 활성 화면(1836x1008) 밖을 잘라내면 실제 화면의 어두운 부분도 함께 잘릴 수 있습니다.",
+        )
         self.assertEqual(
             lines[2],
             "활성 화면을 직접 지정할 때까지 자동으로 잡은 화면 여백을 잘라내지 않고 전체 화면으로 인코딩합니다.",

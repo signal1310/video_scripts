@@ -66,6 +66,13 @@ class AnalysisMenuTests(unittest.TestCase):
         self.assertIn("선택 영상 화질 분석", labels)
         self.assertIn("전체 영상 화질 분석", labels)
 
+    def test_default_analysis_description_names_the_selected_mode(self) -> None:
+        """현재 모드로 분석 항목이 단축키 카탈로그와 같은 짧은 설명을 쓰는지 검증"""
+        self.assertEqual(
+            self.menu.act_analyze_default.statusTip(),
+            "선택한 분석 모드로 분석을 시작합니다.",
+        )
+
     def test_default_mode_items_use_plain_analysis_labels(self) -> None:
         """기본 분석 모드 라디오 항목이 접두사 없는 분석 이름과 같은 명령 id를 쓰는지 검증"""
         labels = [action.text() for action in self.menu.analyze_mode_menu.actions()]

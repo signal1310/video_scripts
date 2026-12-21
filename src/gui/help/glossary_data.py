@@ -130,7 +130,7 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         term="오디오 비율",
         shorts=("오디오 %", ),
         where="표 열 (기본 숨김)",
-        desc="비디오와 오디오 비트레이트를 합한 전체 비트레이트에서 오디오가 차지하는 비율입니다(%). 최적 비트레이트와 비교하는 비트레이트 비율과는 다릅니다. 기본으로는 숨겨져 있으며 보기 > 표시할 열에서 켤 수 있습니다.",
+        desc="비디오와 오디오 비트레이트를 합한 전체 비트레이트에서 오디오가 차지하는 비율입니다(%). 판정에 쓰는 비트레이트 비율과는 다른 값입니다. 기본으로는 숨겨져 있으며 보기 > 표시할 열에서 켤 수 있습니다.",
         values=(),
         example="",
         keywords="오디오 비율 오디오 퍼센트 audio share 점유율",
@@ -190,7 +190,7 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         term="첨부 수",
         shorts=("첨부", ),
         where="표 열 (기본 숨김)",
-        desc="영상 파일 안에 함께 들어 있는 첨부 파일의 수입니다. 주로 자막용 글꼴 파일처럼 내장된 파일을 세며, 표지 이미지는 세지 않습니다. 전자 메일의 첨부 파일과는 다릅니다. 기본으로는 숨겨져 있으며 보기 > 표시할 열에서 켤 수 있습니다.",
+        desc="영상 파일에 내장된 첨부 파일 수입니다. 자막용 글꼴 등이 해당하며 표지 이미지는 제외합니다. 전자 메일의 첨부 파일과는 다릅니다. 기본으로는 숨겨져 있으며 보기 > 표시할 열에서 켤 수 있습니다.",
         values=(),
         example="",
         keywords="첨부 수 첨부 파일 글꼴 attachment font",
@@ -774,7 +774,7 @@ GLOSSARY_TERMS: tuple[GlossaryTerm, ...] = (
         values=(), example="", keywords="화질 분석 frame analysis 왕복 VMAF SSIM 축소 후보"),
     GlossaryTerm(
         category="quality", term="활성 화면", shorts=(), where="표 열, 활성 화면 툴팁", desc=f"화면 여백을 뺀 실제 화면 영역입니다. 이 크기로 화질 기준값과 축소 후보를 계산합니다. 화면 여백은 검은색뿐 아니라 회색, 흰색 같은 단색 여백도 여러 지점의 휘도가 같은 두께와 밝기를 보일 때 인정합니다. 여백이 없으면 {ACTIVE_FRAME_FULL_TEXT}로 표시하고, VR 보호 영상은 {ACTIVE_FRAME_VR_TEXT}로 표시합니다. 자동 분석에서 건너뛴 HDR 영상은 {ACTIVE_FRAME_HDR_TEXT}로, 여백 감지에 실패한 영상은 {ACTIVE_FRAME_FAILED_TEXT}로 표시하며, 미리 보기의 여백 미리 보기에서 손잡이로 직접 지정하면 그 영역을 씁니다.",
-        values=(GlossaryValue(ACTIVE_FRAME_FULL_TEXT, "여백이 없어 전체 화면을 활성 화면으로 씁니다."), GlossaryValue(ACTIVE_FRAME_VR_TEXT, "여백 감지와 잘라내기에서만 보호하며 축소 후보는 정상 측정합니다."), GlossaryValue(ACTIVE_FRAME_HDR_TEXT, "HDR 영상이라 자동 배치가 활성 화면 분석을 건너뛰었습니다. 우클릭 분석으로 잰 결과가 있으면 그 결과를 보여 줍니다."), GlossaryValue(ACTIVE_FRAME_FAILED_TEXT, "여백을 감지하지 못했습니다. 영상을 읽지 못한 지점이 있어 전체 화면을 그대로 씁니다. 다시 감지하면 재시도합니다."), GlossaryValue(ACTIVE_FRAME_KEEP_FULL_TEXT, "영상별로 잘라내기를 제외해 전체 화면을 유지합니다. 자동으로 감지한 활성 화면은 인코딩에 쓰지 않습니다."), GlossaryValue(CROP_REVIEW_TEXT, "일부 지점의 여백이 어두워 판단에서 제외된 영상입니다. 직접 지정할 때까지 자동 잘라내기를 보류하고 전체 화면을 유지합니다."), GlossaryValue("직접 지정", "손잡이로 정한 영역입니다. VR 보호가 아니면 자동 감지보다 우선하며, 전역 잘라내기 설정과 무관하게 적용합니다.")), example="", keywords="활성 화면 화면 여백 cropdetect VR 보호 직접 지정 수동 크롭 감지 실패 HDR 전체 화면 유지 여백 확인 필요"),
+        values=(GlossaryValue(ACTIVE_FRAME_FULL_TEXT, "여백이 없어 전체 화면을 활성 화면으로 씁니다."), GlossaryValue(ACTIVE_FRAME_VR_TEXT, "여백 감지와 잘라내기에서만 보호하며 축소 후보는 정상 측정합니다."), GlossaryValue(ACTIVE_FRAME_HDR_TEXT, "HDR 영상이라 자동 배치가 활성 화면 분석을 건너뛰었습니다. 우클릭 분석으로 잰 결과가 있으면 그 결과를 보여 줍니다."), GlossaryValue(ACTIVE_FRAME_FAILED_TEXT, "여백을 감지하지 못했습니다. 영상을 읽지 못한 지점이 있어 전체 화면을 그대로 씁니다. 다시 감지하면 재시도합니다."), GlossaryValue(ACTIVE_FRAME_KEEP_FULL_TEXT, "영상별로 잘라내기를 제외해 전체 화면을 유지합니다. 자동으로 감지한 활성 화면은 인코딩에 쓰지 않습니다."), GlossaryValue(CROP_REVIEW_TEXT, "일부 지점의 여백이 어두워 감지에서 제외된 영상입니다. 직접 지정할 때까지 자동 잘라내기를 보류하고 전체 화면을 유지합니다."), GlossaryValue("직접 지정", "손잡이로 정한 영역입니다. VR 보호가 아니면 자동 감지보다 우선하며, 전역 잘라내기 설정과 무관하게 적용합니다.")), example="", keywords="활성 화면 화면 여백 cropdetect VR 보호 직접 지정 수동 크롭 감지 실패 HDR 전체 화면 유지 여백 확인 필요"),
     GlossaryTerm(
         category="quality", term="축소 후보", shorts=("축소 후보 해상도",), where="표 열, 축소 후보 툴팁", desc="화질 분석에서 원본을 그 규격으로 줄였다 되돌려도 화질 차이가 기준 안에 있다고 판정한 가장 낮은 해상도 규격입니다. 후보가 없으면 유지, 유효 구간이 없으면 측정 불가로 표시합니다.",
         values=(GlossaryValue("유지", "축소 기준을 넘는 규격이 없어 원래 해상도를 유지하는 편이 좋습니다."), GlossaryValue("측정 불가", "유효 구간이 없어 축소 후보를 판정하지 못했습니다.")), example="", keywords="축소 후보 downscale candidate 720p 1080p 유지 측정 불가"),

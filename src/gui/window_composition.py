@@ -539,6 +539,7 @@ def build_menu_bar_callbacks(
     callbacks.on_undo = lambda: shortcuts().trigger_undo()
     callbacks.on_redo = lambda: shortcuts().trigger_redo()
     callbacks.get_manual_target_busy = context.is_manual_target_busy
+    callbacks.get_result_policy = lambda: table_view.table_model.config.execution.result_policy
     callbacks.on_restore_selection = table_slot(
         table_view.restore_previous_selection,
         "이전 선택 {}개 영상을 복원했습니다.",

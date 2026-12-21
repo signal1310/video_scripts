@@ -89,6 +89,26 @@ class EditMenuTests(unittest.TestCase):
         self.menu.act_exception_editor.trigger()
         self.assertEqual(self.fired, ["undo", "search", "copy", "exceptions"])
 
+    def test_history_descriptions_match_the_shared_shortcuts(self) -> None:
+        """되돌리기와 다시 실행, 선택 복원 항목이 단축키와 공유하는 짧은 설명을 쓰는지 검증"""
+        from src.core.settings.shortcuts import (
+            REDO_DESCRIPTION,
+            REDO_SELECTION_DESCRIPTION,
+            RESTORE_SELECTION_DESCRIPTION,
+            UNDO_DESCRIPTION,
+        )
+
+        for action, expected in (
+            (self.menu.act_undo, UNDO_DESCRIPTION),
+            (self.menu.act_redo, REDO_DESCRIPTION),
+            (self.menu.act_restore_selection, RESTORE_SELECTION_DESCRIPTION),
+            (self.menu.act_redo_selection, REDO_SELECTION_DESCRIPTION),
+        ):
+            with self.subTest(action=action.text()):
+                self.assertEqual(action.statusTip(), expected)
+                self.assertEqual(action.toolTip(), expected)
+        self.assertEqual(self.menu.act_undo.toolTip(), "직전에 기록된 변경을 취소합니다.")
+
     def test_copy_and_exception_actions_are_registered_under_shortcut_ids(self) -> None:
         """복사와 예외 규칙 추가, 제거 항목이 기존 단축키 명령 ID로 등록되는지 검증"""
         self.assertIs(self.ctx.actions["classify.copy_names"], self.menu.act_copy_names)

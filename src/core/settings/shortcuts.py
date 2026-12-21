@@ -60,6 +60,25 @@ RESET_COLUMNS_DESCRIPTION: str = (
     "지금 열 프리셋을 기본으로 바꾸고 열 너비를 내용 폭 기준 기본 너비로, "
     "열 표시와 순서를 기본 배치로 되돌립니다."
 )
+# - 메뉴 설명과 단축키 카탈로그가 같은 문구를 쓰도록 한곳에 둠
+ENCODE_WINDOW_DESCRIPTION: str = "인코딩 창을 엽니다."
+ENCODE_DESIGNATION_TIP_BASE: str = (
+    "자동 판정과 관계없이 원본 해상도로 인코딩하도록 지정합니다. "
+    "용량 절약 인코딩과 달리 결과 용량이 원본보다 커도 결과를 폐기하지 않습니다."
+)
+ENCODE_DESIGNATION_DESCRIPTION: str = (
+    f"{ENCODE_DESIGNATION_TIP_BASE} "
+    "인코딩이 끝나면 지정이 해제되며, 별도 폴더에 저장 모드에서 "
+    "별도 폴더 저장 후 인코딩 지정 유지 설정을 켠 경우에는 유지합니다."
+)
+ANALYZE_DEFAULT_DESCRIPTION: str = "선택한 분석 모드로 분석을 시작합니다."
+COMPARE_DESCRIPTION: str = "현재 영상의 전후 비교 창을 열거나 미리 보기로 전환합니다."
+UNDO_DESCRIPTION: str = "직전에 기록된 변경을 취소합니다."
+REDO_DESCRIPTION: str = "취소한 변경을 다시 적용합니다."
+RESTORE_SELECTION_DESCRIPTION: str = "직전 다중 선택을 복원합니다."
+REDO_SELECTION_DESCRIPTION: str = "선택 복원을 취소합니다."
+HELP_GUIDE_DESCRIPTION: str = "사용 가이드를 엽니다."
+COMPACT_TABLE_DESCRIPTION: str = "표의 행 간격을 줄입니다."
 
 
 SHORTCUT_GROUPS: tuple[ShortcutGroup, ...] = (
@@ -143,37 +162,37 @@ SHORTCUT_SPECS: tuple[ShortcutSpec, ...] = (
     ShortcutSpec("file", "file.clear_recent", "최근 작업 폴더 목록 비우기", "", "최근 작업 폴더 기록을 모두 비웁니다."),
     ShortcutSpec("file", "file.export_csv", "CSV 파일로 내보내기", "Ctrl+E", "작업 기록 창의 내보내기 탭을 열어 내용을 미리 보고 CSV 파일로 저장합니다."),
     ShortcutSpec("file", "file.exit", "종료", "Ctrl+Q", "애플리케이션을 종료합니다."),
-    ShortcutSpec("analyze", "analyze.run_default", "현재 모드로 분석", "F5", "현재 선택된 분석 모드(빠른 분석, 정밀 분석, 화질 분석)를 실행합니다."),
+    ShortcutSpec("analyze", "analyze.run_default", "현재 모드로 분석", "F5", ANALYZE_DEFAULT_DESCRIPTION),
     ShortcutSpec("analyze", "analyze.run_fast", "빠른 분석 (고속)", "", "키프레임 측정을 생략하고 해상도, 비트레이트를 빠르게 분석합니다."),
     ShortcutSpec("analyze", "analyze.run_full", "정밀 분석", "", "키프레임 간격 실측을 포함한 전체 정밀 분석을 실행합니다."),
     ShortcutSpec("analyze", "analyze.crop_selected", "선택 영상 여백 감지", "", "선택한 영상의 화면 여백을 빠르게 감지합니다."),
     ShortcutSpec("analyze", "analyze.frame_all", "전체 영상 화질 분석", "", "모든 영상의 활성 화면과 축소 후보를 화질 분석합니다."),
     ShortcutSpec("analyze", "analyze.crop_all", "전체 영상 여백 감지", "", "모든 영상의 화면 여백을 빠르게 감지합니다."),
     ShortcutSpec("analyze", "analyze.cancel", "진행 중인 작업 중단", "Esc", "실행 중인 백그라운드 분석 작업을 중단합니다."),
-    ShortcutSpec("encode", "encode.start", "인코딩 창 열기", "Ctrl+G", "인코딩 창을 엽니다. 시작 전 브리핑은 요약 탭에서 확인하고, 진행 중이면 진행 상황을 보여 줍니다."),
+    ShortcutSpec("encode", "encode.start", "인코딩 창 열기", "Ctrl+G", ENCODE_WINDOW_DESCRIPTION),
     ShortcutSpec("encode", "encode.open_settings", "인코딩 설정", "", "환경 설정의 인코딩 탭을 엽니다."),
     ShortcutSpec("analyze", "analyze.mode_fast", "기본 분석 모드: 빠른 분석", "", "기본 분석 모드를 빠른 분석으로 전환합니다."),
     ShortcutSpec("analyze", "analyze.mode_full", "기본 분석 모드: 정밀 분석", "", "기본 분석 모드를 정밀 분석으로 전환합니다."),
     ShortcutSpec("analyze", "analyze.mode_frame", "기본 분석 모드: 화질 분석", "", "기본 분석 모드를 화질 분석으로 전환합니다."),
     ShortcutSpec("analyze", "analyze.toggle_recursive", "하위 폴더 포함", "", "작업 폴더 아래의 하위 폴더 영상까지 함께 분석할지 전환합니다."),
-    ShortcutSpec("selection", "edit.undo", "되돌리기", "Ctrl+Z", "직전에 변경한 출력 해상도 지정, 예외 규칙, 판별 기준, 설정, 단축키, 열 너비, 표시, 순서를 이전 상태로 되돌립니다."),
-    ShortcutSpec("selection", "edit.redo", "다시 실행", "Ctrl+Y", "되돌린 출력 해상도 지정, 예외 규칙, 판별 기준, 설정, 단축키, 열 너비, 표시, 순서 변경을 다시 적용합니다."),
-    ShortcutSpec("selection", "edit.restore_selection", "이전 선택 복원", "Alt+Z", "실수로 해제되거나 바뀐 직전 다중 선택 상태를 다시 복원합니다."),
-    ShortcutSpec("selection", "edit.redo_selection", "선택 복원 되돌리기", "Alt+Y", "복원했던 이전 선택을 취소하고 복원 직전의 선택 상태로 되돌립니다."),
+    ShortcutSpec("selection", "edit.undo", "되돌리기", "Ctrl+Z", UNDO_DESCRIPTION),
+    ShortcutSpec("selection", "edit.redo", "다시 실행", "Ctrl+Y", REDO_DESCRIPTION),
+    ShortcutSpec("selection", "edit.restore_selection", "이전 선택 복원", "Alt+Z", RESTORE_SELECTION_DESCRIPTION),
+    ShortcutSpec("selection", "edit.redo_selection", "선택 복원 되돌리기", "Alt+Y", REDO_SELECTION_DESCRIPTION),
     ShortcutSpec("selection", "classify.play_selected", "선택 영상 재생", "Return", "선택한 영상을 기본 미디어 플레이어로 재생합니다."),
     ShortcutSpec("selection", "classify.preview_selected", "미리 보기", "Space", "선택한 영상을 미리 봅니다. 다시 누르거나 Esc를 누르면 닫힙니다."),
-    ShortcutSpec("selection", "classify.compare_selected", "전후 비교 전환", "Shift+Space", "현재 영상의 미리 보기와 전후 비교 창을 전환하거나 전후 비교 창을 엽니다."),
+    ShortcutSpec("selection", "classify.compare_selected", "전후 비교 전환", "Shift+Space", COMPARE_DESCRIPTION),
     ShortcutSpec("selection", "classify.reveal_selected", "탐색기에서 위치 열기", "Ctrl+Shift+R", "선택한 영상 파일의 위치를 파일 탐색기에서 엽니다."),
     ShortcutSpec("selection", "classify.copy_names", "선택 파일명 복사", "Ctrl+C", "선택한 행의 파일명을 클립보드에 복사합니다."),
     ShortcutSpec("selection", "classify.copy_paths", "선택 전체 경로 복사", "Ctrl+Shift+C", "선택한 행의 전체 절대 경로를 클립보드에 복사합니다."),
-    ShortcutSpec("encode_designation", "manual_target.encode", "인코딩 지정", "", "선택한 영상을 용량 절약이 아닌 변환 우선 인코딩 대상으로 지정합니다. 인코딩이 끝나거나 다시 누르면 해제됩니다."),
+    ShortcutSpec("encode_designation", "manual_target.encode", "인코딩 지정", "", ENCODE_DESIGNATION_DESCRIPTION),
     ShortcutSpec("encode_designation", "manual_target.exclude", "인코딩 제외", "", "선택한 영상을 판정과 관계없이 인코딩 대상에서 빼고 원본을 보존합니다. 다시 누르면 해제됩니다."),
     ShortcutSpec("manual_target", "manual_target.open_menu", "출력 해상도 지정 메뉴 열기", "", "선택한 행 위치에 출력 해상도 지정 팝업 메뉴를 엽니다."),
     ShortcutSpec("manual_target", "manual_target.auto", "출력 해상도 지정: 자동", "Ctrl+0", "선택한 영상의 출력 해상도 직접 지정을 해제하고 자동 판정으로 되돌립니다."),
     ShortcutSpec("manual_target", "manual_target.keep", "출력 해상도 지정: 축소 안 함", "Ctrl+9", "선택한 영상을 해상도 축소 없이 원본 해상도로 유지합니다."),
     ShortcutSpec("manual_target", "manual_target.bitrate_fit", "출력 해상도 지정: 비트레이트 맞춤", "", "선택한 영상의 출력 해상도를 지금 비트레이트에 맞는 크기로 지정합니다. 비트레이트 맞춤 축소 설정이 꺼져 있어도 이 영상에는 적용합니다."),
     *_TIER_SPECS,
-    ShortcutSpec("manual_target", "manual_target.clear_all", "직접 지정 모두 해제", "Ctrl+Shift+0", "현재 작업 폴더의 모든 출력 해상도 직접 지정과 크기 조절 방식 지정을 한꺼번에 해제합니다."),
+    ShortcutSpec("manual_target", "manual_target.clear_all", "직접 지정 모두 해제", "Ctrl+Shift+0", "현재 작업 폴더의 모든 출력 해상도 직접 지정, 크기 조절 방식 지정, 인코딩 지정, 인코딩 제외를 한꺼번에 해제합니다."),
     ShortcutSpec("scale_algorithm", "scale_algorithm.open_menu", "크기 조절 방식 지정 메뉴 열기", "", "선택한 행 위치에 크기 조절 방식 지정 팝업 메뉴를 엽니다."),
     ShortcutSpec("exception", "edit.exception_editor", "예외 규칙", "Ctrl+Shift+E", "여러 줄 예외 규칙 목록과 활성 여부를 편집합니다."),
     ShortcutSpec("exception", "classify.add_exception", "선택 항목 예외 규칙에 추가", "Delete", "선택한 파일의 이름 키워드를 예외 규칙에 추가합니다."),
@@ -193,7 +212,7 @@ SHORTCUT_SPECS: tuple[ShortcutSpec, ...] = (
     ShortcutSpec("app_view", "view.theme_system", "테마: 시스템 설정 따름", "", "운영체제 테마 설정을 따르도록 전환합니다."),
     ShortcutSpec("app_view", "view.theme_dark", "테마: 다크 테마", "", "다크 테마로 전환합니다."),
     ShortcutSpec("app_view", "view.theme_light", "테마: 라이트 테마", "", "라이트 테마로 전환합니다."),
-    ShortcutSpec("app_view", "help.open_guide", "사용 가이드", "F1", "프로그램 안내, 판정 원리, 예외 조건식 및 단축키 가이드를 엽니다."),
+    ShortcutSpec("app_view", "help.open_guide", "사용 가이드", "F1", HELP_GUIDE_DESCRIPTION),
 )
 
 SHORTCUT_SPEC_BY_ID: dict[str, ShortcutSpec] = {spec.action_id: spec for spec in SHORTCUT_SPECS}

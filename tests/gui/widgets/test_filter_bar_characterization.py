@@ -673,7 +673,7 @@ class FilterBarCommandSignalTests(GuiTestCase):
                 (True,),
                 (
                     True,
-                    "기본 크기로 보기",
+                    "좁게 보기 해제",
                     get_icon("maximize-2", palette=get_active_palette(), size=14)
                     .pixmap(14, 14)
                     .toImage(),

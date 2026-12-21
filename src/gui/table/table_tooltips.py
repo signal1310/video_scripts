@@ -23,7 +23,6 @@ from src.core.resolution_tiers import (
 )
 from src.gui.constants import SAVED_COLOR_THRESHOLD_MB
 
-_SAVED_PER_MIN_EXAMPLE_MINUTES: int = 10
 _NOT_DOWNSCALED_TEXT: str = "축소 대상이 아니어서 원본 해상도를 유지합니다."
 _MANUAL_KEEP_TEXT: str = "직접 지정으로 축소하지 않습니다."
 _MANUAL_EXCLUDE_TEXT: str = "직접 지정으로 인코딩 대상에서 빼 원본을 보존합니다."
@@ -51,35 +50,26 @@ def format_saved_per_min_tooltip(cfg: ClassifierConfig) -> str:
     min_rate = cfg.savings.min_mb_per_min
     exempt_mb = cfg.savings.exempt_saved_mb
     if min_rate > 0:
-        example_mb = min_rate * _SAVED_PER_MIN_EXAMPLE_MINUTES
         exempt_note = (
-            f" (단, 총 {exempt_mb:.0f} MB 이상 절약 시 예외 포함)"
-            if exempt_mb > 0
-            else ""
+            f", 총 {exempt_mb:.0f} MB 이상 절약하면 예외" if exempt_mb > 0 else ""
         )
-        limit_line = (
-            f"현재 분당 절약 기준: {min_rate:.1f} MB/분 미만은 원본 보존"
-            f"{exempt_note} ({_SAVED_PER_MIN_EXAMPLE_MINUTES}분 영상 기준 {example_mb:.1f} MB 미만 절약 시 제외)"
-        )
+        limit_line = f"현재 기준: {min_rate:.1f} MB/분 미만은 원본 보존{exempt_note}"
     else:
-        limit_line = "현재 분당 절약 기준: 사용 안 함 (분당 절약 제한 없이 통과)"
+        limit_line = "현재 기준: 사용 안 함"
     return (
         "원본 영상 재생 시간 1분당 예상 용량 절약(MB/분)입니다.\n"
-        "계산: 예상 절약(MB) ÷ 영상 재생 길이(분)  (예: 10분 영상에서 50 MB 절약 시 +5.0 MB/분)\n"
         f"{limit_line}\n"
-        "표기: +는 용량 절약, -는 키프레임 인코딩 등으로 증가, 회색 일반체는 원본 보존 행을 인코딩할 경우의 참고값"
+        "+는 절약, -는 용량 증가이며 회색은 원본 보존 영상의 참고값입니다."
     )
 
 
 def format_est_encode_time_tooltip(cfg: ClassifierConfig) -> str:
     """예상 시간 열 상세 툴팁 문자열 생성"""
     return (
-        "실제 인코딩을 실행할 때 걸리는 예상 시간입니다. "
-        "(폴더 분석이나 파일 이동 시간이 아님)\n"
-        f"계산: (영상 재생 길이 × 1080p {cfg.bitrate_model.base_fps:g}fps 대비 해상도, FPS 작업량 배수 × 원본 디코딩 부하 × 목표 프리셋 계수) ÷ "
-        f"기준 배속({cfg.encode.encode_speed_factor:.1f}배속)\n"
-        f"적용 기준: {get_encode_codec_label(cfg.encode.encode_codec)} (파일 > 설정...에서 조정)\n"
-        "표기: 일반 색상은 실제 인코딩 대상의 예상 시간, 회색은 원본 보존 행을 인코딩할 경우의 참고값"
+        "실제 인코딩에 걸리는 예상 시간이며 인코딩 외 작업 시간은 제외합니다.\n"
+        f"기준: {get_encode_codec_label(cfg.encode.encode_codec)}, "
+        f"{cfg.encode.encode_speed_factor:.1f}배속\n"
+        "회색은 원본 보존 영상을 인코딩할 경우의 참고값입니다."
     )
 
 

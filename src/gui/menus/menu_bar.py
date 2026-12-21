@@ -8,6 +8,7 @@ from PyQt6.QtCore import QTimer
 from PyQt6.QtGui import QAction
 from PyQt6.QtWidgets import QMainWindow, QMenuBar
 
+from src.core.config import RESULT_POLICY_ARCHIVE
 from src.core.encode.encode_start_state import StartState
 from src.core.settings.ui_state import DEFAULT_ANALYZE_MODE
 from src.gui.constants import clear_radio_checks
@@ -96,6 +97,7 @@ class MainMenuController:
             callbacks,
             self._refresh_manual_target_menu,
             self._refresh_scale_algorithm_menu,
+            result_policy=self._result_policy(),
         )
         self._build_help_menu(menu_bar, callbacks, view_menu.act_show_logs)
         # - 상태 표시줄이 없는 창에서도 항목 설명이 호버 툴팁으로 보이도록 모든 메뉴에 한 번에 적용
@@ -189,7 +191,6 @@ class MainMenuController:
             callbacks.on_show_help,
             action_id="help.open_guide",
             icon_name="help-circle",
-            status_tip="프로그램 안내, 판정 원리, 예외 조건식 및 단축키 가이드를 엽니다.",
         )
         help_menu.addAction(self.act_help)
         # - 작업 기록 보기는 보기 메뉴에서 도움말로 옮기되 같은 액션을 그대로 씀
@@ -401,6 +402,11 @@ class MainMenuController:
                 header.set_frame_analysis_running(running, crop_running)
             self.refresh_encode_state()
 
+    def _result_policy(self) -> str:
+        """현재 저장 모드의 결과 파일 처리 정책. 조회 콜백이 없으면 기본값을 씀"""
+        getter = self._callbacks.get_result_policy
+        return getter() if getter is not None else RESULT_POLICY_ARCHIVE
+
     def _refresh_manual_target_menu(self) -> None:
         """하위 메뉴를 열 때 현재 선택 행 기준으로 직접 지정 항목의 활성, 체크 상태를 다시 계산"""
         fill_manual_target_menu(
@@ -411,6 +417,7 @@ class MainMenuController:
             include_encode_designation=False,
             note_encode_replacement=True,
             blocked_reason=MANUAL_TARGET_BUSY_TIP if self._manual_target_busy() else "",
+            result_policy=self._result_policy(),
         )
 
     def _refresh_encode_designation_actions(self) -> None:
@@ -424,6 +431,7 @@ class MainMenuController:
             self._callbacks.get_selected_evaluations(),
             shortcuts=self._shortcut_keys,
             blocked_reason=MANUAL_TARGET_BUSY_TIP if self._manual_target_busy() else "",
+            result_policy=self._result_policy(),
         )
 
     def _refresh_scale_algorithm_menu(self) -> None:

@@ -28,6 +28,7 @@ from src.core.settings.ui_state import (
     COMPARE_MAGNIFY_BICUBIC,
     COMPARE_MAGNIFY_BILINEAR,
     COMPARE_MAGNIFY_LANCZOS,
+    COMPARE_MAGNIFY_MIN_PERCENT,
     COMPARE_MAGNIFY_NEAREST,
     DEFAULT_COMPARE_MAGNIFY_FILTER,
     VALID_COMPARE_MAGNIFY_FILTERS,
@@ -49,6 +50,8 @@ COLOR_MATRIX_BT2020: int = 2
 
 # - 색공간 메타데이터가 비어 있을 때 HD 이상은 BT.709, SD는 BT.601로 판정하는 폭 기준
 HD_FALLBACK_EDGE_PX: int = 1280
+# - 이 배율 이상에서만 선택한 확대 표시 방식을 적용함
+_COMPARE_MAGNIFY_MIN_SCALE: float = COMPARE_MAGNIFY_MIN_PERCENT / 100.0
 
 # - 지원하는 8비트 4:2:0 픽셀 포맷(소프트웨어/하드웨어 FFmpeg 디코더의 기본 출력)
 SUPPORTED_GL_PIXEL_FORMATS: frozenset[QVideoFrameFormat.PixelFormat] = frozenset(
@@ -534,7 +537,7 @@ def should_smooth_scale(scale: float, dpr: float) -> bool:
     - 화면 배율을 곱해 장치 화소 기준으로 판정해야 150%처럼 1이 아닌 배율에서도 맞음
     - 1:1은 원본 화소 1개가 장치 화소 1개에 그대로 대응해 거짓
     """
-    return to_display_scale(scale, dpr) < 1.0
+    return to_display_scale(scale, dpr) < _COMPARE_MAGNIFY_MIN_SCALE
 
 
 def sanitize_magnify_filter(magnify_filter: str) -> str:
@@ -551,7 +554,7 @@ def magnify_paint_smooth(display_scale: float, magnify_filter: str) -> bool:
     - GL 경로의 텍스처 필터와 `QPainter` 폴백 경로의 렌더 힌트가 같은 규칙을
       쓰도록 판정을 이 한 곳에 둠
     """
-    if display_scale < 1.0:
+    if display_scale < _COMPARE_MAGNIFY_MIN_SCALE:
         return True
     return sanitize_magnify_filter(magnify_filter) != COMPARE_MAGNIFY_NEAREST
 

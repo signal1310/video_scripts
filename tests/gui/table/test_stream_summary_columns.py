@@ -199,24 +199,51 @@ class StreamSummaryColumnDisplayTests(unittest.TestCase):
             with self.subTest(col=col):
                 self.assertTrue(tip.endswith("."), tip)
         attachment_tip = tips[VideoTableModel.COL_ATTACHMENT_COUNT]
-        self.assertIn("영상 파일 안에 함께 들어 있는", attachment_tip)
-        self.assertIn("글꼴", attachment_tip)
-        self.assertIn("표지 이미지는 세지 않습니다", attachment_tip)
-        self.assertIn("전자 메일의 첨부 파일과는 다릅니다", attachment_tip)
+        self.assertEqual(
+            attachment_tip,
+            "영상 파일에 내장된 첨부 파일 수입니다. 자막용 글꼴 등이 해당하며 "
+            "표지 이미지는 제외합니다. 전자 메일의 첨부 파일과는 다릅니다.",
+        )
+        self.assertNotIn("함께 들어 있는", attachment_tip)
         extension_tip = tips[VideoTableModel.COL_FILE_EXT]
-        self.assertIn("파일 이름의 확장자", extension_tip)
-        self.assertIn("내부 컨테이너 형식", extension_tip)
-        self.assertIn("FFmpeg", extension_tip)
-        self.assertIn("인터레이스", tips[VideoTableModel.COL_INTERLACED])
-        self.assertIn("Spherical Mapping", tips[VideoTableModel.COL_VR_INFO])
-        self.assertIn("Stereo 3D", tips[VideoTableModel.COL_VR_INFO])
+        self.assertEqual(
+            extension_tip,
+            "파일 이름의 확장자이며, FFmpeg가 인식한 내부 컨테이너 형식과 다를 수 있습니다.",
+        )
+        self.assertEqual(
+            tips[VideoTableModel.COL_INTERLACED],
+            "인터레이스(홀수 줄과 짝수 줄을 번갈아 표시하는 방식) 영상인지 나타냅니다.",
+        )
+        self.assertEqual(
+            tips[VideoTableModel.COL_COVER_IMAGE],
+            "영상과 별도로 내장된 표지 이미지가 있는지 나타냅니다.",
+        )
+        self.assertEqual(
+            tips[VideoTableModel.COL_VR_INFO],
+            "VR 재생용 부가 정보의 종류입니다. "
+            "Spherical Mapping은 360도 구면 투영, Stereo 3D는 입체 영상 정보입니다.",
+        )
+        for col, expected in (
+            (VideoTableModel.COL_AUDIO_CODEC, "영상에 포함된 오디오 스트림의 코덱입니다."),
+            (VideoTableModel.COL_AUDIO_SHARE, "오디오 %(오디오 비율)는 전체 비트레이트 중 오디오가 차지하는 비율입니다. 판정에 쓰는 비트레이트 비율과는 다른 값입니다."),
+            (VideoTableModel.COL_TEN_BIT, "색 깊이가 10비트 이상인 영상인지 나타냅니다."),
+            (VideoTableModel.COL_HDR, "고명암비(HDR) 영상인지 나타냅니다."),
+            (VideoTableModel.COL_MODIFIED_DATE, "파일을 마지막으로 수정한 시각입니다."),
+        ):
+            with self.subTest(col=col):
+                self.assertEqual(
+                    str(self.model.headerData(col, Qt.Orientation.Horizontal, _TOOLTIP)),
+                    expected,
+                )
 
     def test_cell_tooltips_explain_values_missing_data_and_container_caveat(self) -> None:
         attachments = str(cell(self.model, 0, VideoTableModel.COL_ATTACHMENT_COUNT, _TOOLTIP))
-        self.assertIn("첨부 1개", attachments)
-        self.assertIn("글꼴", attachments)
-        self.assertIn("표지 이미지는 세지 않습니다", attachments)
-        self.assertIn("전자 메일의 첨부 파일과는 다릅니다", attachments)
+        self.assertEqual(
+            attachments,
+            "영상 파일에 내장된 첨부 파일 수입니다. 자막용 글꼴 등이 해당하며 "
+            "표지 이미지는 제외합니다. 전자 메일의 첨부 파일과는 다릅니다.",
+        )
+        self.assertNotIn("첨부 1개", attachments)
         extension = str(cell(self.model, 0, VideoTableModel.COL_FILE_EXT, _TOOLTIP))
         self.assertIn("MKV", extension)
         self.assertIn("FFmpeg", extension)
@@ -233,7 +260,18 @@ class StreamSummaryColumnDisplayTests(unittest.TestCase):
             with self.subTest(col=col):
                 tip = str(cell(self.model, 1, col, _TOOLTIP))
                 self.assertTrue(tip.endswith("."), tip)
-                self.assertIn("없", tip)
+                if col in (
+                    VideoTableModel.COL_AUDIO_CODEC,
+                    VideoTableModel.COL_AUDIO_TRACKS,
+                    VideoTableModel.COL_SUBTITLE_COUNT,
+                    VideoTableModel.COL_ATTACHMENT_COUNT,
+                    VideoTableModel.COL_COVER_IMAGE,
+                    VideoTableModel.COL_INTERLACED,
+                    VideoTableModel.COL_VR_INFO,
+                ) and not tip.startswith("영상 파일에"):
+                    self.assertEqual(tip, "저장된 스트림 정보가 없습니다.", col)
+                else:
+                    self.assertIn("없", tip)
 
     def test_zero_counts_and_no_vr_are_shown_as_valid_values(self) -> None:
         summary = json.dumps([{

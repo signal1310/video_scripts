@@ -152,7 +152,6 @@ class CompareTopBar(QObject):
         self.arrow_icon.setObjectName("CompareArrowIcon")
         self.arrow_icon.setFixedSize(QSize(layout.ARROW_ICON_SIZE + 4, layout.ICON_SIZE))
         self.arrow_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.arrow_icon.setAccessibleName("비교에서 출력으로")
         second.addWidget(self.arrow_icon)
         self.output_button, self.output_menu = self._label_button(
             "CompareOutputButton", "출력 해상도", layout.OUTPUT_MENU_TIP, layout.OUTPUT_LABEL_TEXT

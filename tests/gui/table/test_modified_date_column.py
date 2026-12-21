@@ -133,8 +133,7 @@ class ModifiedDateColumnDisplayTests(unittest.TestCase):
                 VideoTableModel.COL_MODIFIED_DATE, Qt.Orientation.Horizontal, _TOOLTIP
             )
         )
-        self.assertIn("마지막으로 수정한 시각", header_tip)
-        self.assertIn("촬영하거나 저장한 날짜가 아닙니다", header_tip)
+        self.assertEqual(header_tip, "파일을 마지막으로 수정한 시각입니다.")
         self.assertTrue(header_tip.endswith("."))
         cell_tip = str(cell(self.model, 0, VideoTableModel.COL_MODIFIED_DATE, _TOOLTIP))
         self.assertIn("마지막으로 수정한 시각", cell_tip)

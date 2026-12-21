@@ -470,6 +470,7 @@ class PreviewInfoWindowTests(GuiTestCase):
         controls.settings_button.click()
         self.assertEqual(requested, [1])
         self.assertEqual(controls.settings_button.accessibleName(), "미리 보기 설정")
+        self.assertEqual(controls.settings_button.toolTip(), "미리 보기 설정")
         self.assertFalse(controls.settings_button.text())
 
     def test_preview_keys_yield_while_a_settings_popup_is_the_active_window(self) -> None:

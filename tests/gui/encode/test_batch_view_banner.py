@@ -46,6 +46,10 @@ class BatchViewBannerTests(unittest.TestCase):
         self.banner.restore_requested.connect(lambda: received.append(True))
         self.assertEqual(self.banner.restore_button.accessibleName(), RESTORE_NAME)
         self.assertEqual(self.banner.restore_button.toolTip(), RESTORE_TIP)
+        self.assertEqual(
+            RESTORE_TIP,
+            "이번 배치 보기를 닫고 이전 보기 상태를 되돌립니다.",
+        )
         self.banner.restore_button.click()
         self.assertEqual(received, [True])
 

@@ -250,7 +250,11 @@ class CompareTopBarTests(GuiTestCase):
         self.assertEqual(button.accessibleName(), "확대 표시 방식")
         self.assertEqual(
             button.toolTip(),
-            "100% 이상으로 확대할 때 화면에 그리는 방식을 고릅니다. 인코딩 결과에는 영향이 없습니다.",
+            "100% 이상으로 확대할 때 화면에 그리는 방식을 선택합니다. 인코딩 결과에는 영향이 없습니다.",
+        )
+        self.assertEqual(
+            self.top.zoom_input.toolTip(),
+            "현재 화면 배율입니다. 마우스 휠로 변경하거나 10%~800% 값을 직접 입력할 수 있습니다.",
         )
         self.assertEqual(button.text(), "")
         self.assertFalse(button.icon().isNull())
@@ -446,6 +450,7 @@ class CompareTopBarTests(GuiTestCase):
         self.assertFalse(self.top.output_button.icon().isNull())
         self.assertFalse(self.top.magnify_button.icon().isNull())
         self.assertFalse(self.top.arrow_icon.pixmap().isNull())
+        self.assertEqual(self.top.arrow_icon.accessibleName(), "")
         self.stage.canvas.resize(500, 300)
         QApplication.sendEvent(self.stage.canvas, QEvent(QEvent.Type.Resize))
         self.assertLessEqual(self.top.container.width(), max(self.stage.canvas.width(), 1))

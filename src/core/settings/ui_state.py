@@ -102,7 +102,8 @@ DEFAULT_PREVIEW_BACKGROUND: str = PREVIEW_BACKGROUND_BLACK
 # - 영상 바깥 경계 점선 표시. 기본은 꺼서 지금 화면을 바꾸지 않음
 DEFAULT_PREVIEW_FRAME_OUTLINE: bool = False
 
-# - 전후 비교 창에서 100% 이상으로 확대했을 때 원본과 결과를 그리는 방식(docs/terminology/frame_analysis.md 5.2절)
+# - 전후 비교 창에서 이 배율 이상으로 확대했을 때 원본과 결과를 그리는 방식(docs/terminology/frame_analysis.md 5.2절)
+COMPARE_MAGNIFY_MIN_PERCENT: int = 100
 COMPARE_MAGNIFY_NEAREST: str = "nearest"
 COMPARE_MAGNIFY_BILINEAR: str = "bilinear"
 COMPARE_MAGNIFY_BICUBIC: str = "bicubic"
@@ -128,10 +129,12 @@ COMPARE_MAGNIFY_FILTER_TIPS: dict[str, str] = {
     COMPARE_MAGNIFY_LANCZOS: "란초스(Lanczos) 보간입니다. 가장 또렷하게 키웁니다. 윤곽 주변에 얇은 테두리가 생길 수 있습니다.",
 }
 COMPARE_MAGNIFY_FILTER_TIP: str = (
-    "100% 이상으로 확대할 때 화면에 그리는 방식을 고릅니다. 인코딩 결과에는 영향이 없습니다."
+    f"{COMPARE_MAGNIFY_MIN_PERCENT}% 이상으로 확대할 때 화면에 그리는 방식을 선택합니다. "
+    "인코딩 결과에는 영향이 없습니다."
 )
 COMPARE_MAGNIFY_FILTER_DESCRIPTION: str = (
-    "전후 비교 창에서 100% 이상으로 확대할 때만 그리는 방식이 바뀝니다. 인코딩 결과에는 영향이 없습니다."
+    f"전후 비교 창에서 {COMPARE_MAGNIFY_MIN_PERCENT}% 이상으로 확대할 때만 그리는 방식이 바뀝니다. "
+    "인코딩 결과에는 영향이 없습니다."
 )
 # - 전후 비교 상단 조작 바의 접힘 상태는 창을 다시 열 때 이어서 적용
 DEFAULT_COMPARE_TOP_BAR_COLLAPSED: bool = False

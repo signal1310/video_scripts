@@ -42,7 +42,10 @@ from src.service.analysis_store import (
     save_scale_algorithm_store,
     save_table_selection,
 )
-from src.service.analysis_work_records import VIEW_STATE_VIEW_FILTERS_KEY
+from src.service.analysis_work_records import (
+    VIEW_STATE_CHIP_FILTERS_KEY,
+    VIEW_STATE_VIEW_FILTERS_KEY,
+)
 from src.service.session import ClassifierSession, normalize_root_key
 from tests._factories import make_eval, make_report, make_video
 from tests._gui_helpers import isolate_app_state
@@ -550,6 +553,21 @@ class ManualTargetAndSelectionResetTests(_StorageTestCase):
             writer.assert_not_called()
         self.assertEqual(load_table_selection(normalize_root_key(first)), {"a.mp4"})
         self.assertEqual(load_table_selection(normalize_root_key(second)), {"b.mp4"})
+
+    def test_clear_saved_selections_flushes_pending_folder_view_state(self) -> None:
+        """선택 기억 정리 전에 대기 중인 폴더 보기 검색과 칩 변경을 레코드에 기록하는지 검증"""
+        first = self._directory("first")
+        coordinator = self._coordinator()
+        coordinator.persistence.load_folder_view_state(first)
+        coordinator.persistence.set_view_filter_search("pending")
+        coordinator.persistence.sync_chip_filters(review=True, vary=False)
+
+        coordinator.clear_saved_selections()
+
+        record = load_table_view_state(normalize_root_key(first))
+        saved = filter_state_from_dict(record[VIEW_STATE_VIEW_FILTERS_KEY])
+        self.assertEqual(saved.search, "pending")
+        self.assertEqual(record[VIEW_STATE_CHIP_FILTERS_KEY], {"review": True, "vary": False})
 
 
 class ScaleAlgorithmDesignationTests(_StorageTestCase):

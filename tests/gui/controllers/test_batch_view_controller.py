@@ -14,6 +14,7 @@ from src.core.config import ClassifierConfig
 from src.core.encode.encode_batch_book import EncodeBatchBook
 from src.core.encode.encode_state import EncodeState
 from src.core.models import QualityZone
+from src.core.settings.ui_state import GROUP_BY_FOLDER
 from src.core.smart_action import SmartAction
 from src.core.workspace_paths import resolve_source_filepath
 from src.gui.constants import PRESET_ENCODE, PRESET_QUALITY
@@ -221,6 +222,34 @@ class BatchViewCoordinatorTests(GuiTestCase):
         self.assertEqual(self.window._session.view_filters.search, "b1")
         self.assertEqual(self.window._session.view_filters.sort_keys, [("name", False)])
         self.assertIn("codec", self.window._session.view_filters.columns)
+
+    def test_recursive_toggle_during_temporary_view_keeps_temporary_filters(self) -> None:
+        """같은 루트의 하위 폴더 포함 전환이 임시 보기 위에 평소 필터와 묶기를 다시 적용하지 않는지 검증"""
+        self._prepare_ordinary_view()
+        grouping = self.window.table_display.row_grouping
+        assert grouping is not None
+        grouping.apply_group_by(GROUP_BY_FOLDER)
+        self.coordinator.show(self.book)
+        self.assertTrue(self.window._session.view_override_active)
+        temporary_sort = list(self.window.proxy_model.sort_stack)
+        self.assertEqual(
+            temporary_sort[0], (VideoTableModel.COL_ENCODE_STATE, Qt.SortOrder.AscendingOrder)
+        )
+
+        with mock.patch.object(self.window._restore_flow, "start"):
+            self.window._on_recursive_toggled(True)
+        _APP.processEvents()
+
+        self.assertTrue(self.coordinator.is_active)
+        self.assertTrue(self.window._session.view_override_active)
+        self.assertTrue(self.window.proxy_model.path_scope_active)
+        self.assertEqual(self.window.filter_bar.search_edit.text(), "")
+        self.assertEqual(self.window.proxy_model.search_text, "")
+        self.assertEqual(self.window.proxy_model.active_column_filter_count(), 0)
+        self.assertEqual(self.window.proxy_model.sort_stack, temporary_sort)
+        self.assertEqual(grouping.group_by, "")
+        self.assertFalse(self.window.filter_bar.review_filter_enabled)
+        self.assertFalse(self.window.proxy_model.review_only)
 
     def test_folder_change_discards_scope_banner_and_snapshot(self) -> None:
         """작업 폴더가 바뀌면 스냅샷을 버리고 범위와 막대를 걷되 평소 열 배치를 되돌리는지 검증"""

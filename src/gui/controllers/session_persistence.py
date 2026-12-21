@@ -244,13 +244,13 @@ class SessionPersistence:
             # - 폴더를 고르기 전 빈 화면에서 바꾼 필터는 처음 고른 폴더의 초기 상태로 옮김
             self._current_filters = previous_filters
             self._current_chips = previous_chips
-            self._clear_legacy_filters()
-            self._write_folder_view_state()
+            if not self._write_folder_view_state():
+                self._view_state_dirty = True
             return
         if self._legacy_filters is not None:
             self._current_filters = _copy_filters(self._legacy_filters)
-            self._clear_legacy_filters()
-            self._write_folder_view_state()
+            if not self._write_folder_view_state():
+                self._view_state_dirty = True
 
     def _clear_legacy_filters(self) -> None:
         """업그레이드 옛 필터를 마이그레이션이나 초기화로 더 쓰지 않게 AppState와 메모리에서 지움"""
@@ -333,8 +333,10 @@ class SessionPersistence:
         self._stop_view_state_timer()
         if not self._view_state_dirty:
             return
+        if not self._write_folder_view_state():
+            self._view_state_dirty = True
+            return
         self._view_state_dirty = False
-        self._write_folder_view_state()
 
     def _schedule_view_state_save(self) -> None:
         self._view_state_dirty = True
@@ -355,13 +357,19 @@ class SessionPersistence:
         if self._view_state_timer is not None:
             self._view_state_timer.stop()
 
-    def _write_folder_view_state(self, root_key: str | None = None) -> None:
+    def _write_folder_view_state(self, root_key: str | None = None) -> bool:
+        """현재 폴더 보기 상태를 레코드에 기록하고 성공 여부를 반환, 성공 시 옛 필터 마이그레이션을 끝냄"""
         if self._view_override:
-            return
+            return False
         key = self._current_root_key if root_key is None else root_key
         if not key:
-            return
-        save_table_view_state(key, _encode_folder_view_state(self._current_filters, self._current_chips))
+            return False
+        saved = save_table_view_state(
+            key, _encode_folder_view_state(self._current_filters, self._current_chips)
+        )
+        if saved:
+            self._clear_legacy_filters()
+        return saved
 
     @contextmanager
     def applying_folder_state(self) -> Generator[None, None, None]:
@@ -489,15 +497,14 @@ class SessionPersistence:
         self._filter_persist_timer.start()
 
     def clear_saved_selections(self) -> None:
-        """저장 DB의 표 선택을 지운 뒤 세션이 기억한 선택 기준도 비움
+        """저장 DB의 표 선택 정리를 마친 세션이 기억한 선택 기준을 비우고 대기 중인 보기 상태는 기록
 
         - 기준이 남으면 같은 선택을 다시 바꿨다고 보고 지운 값을 되살리므로 함께 비움
+        - 정리는 표 보기 위치만 지우므로 대기 중인 폴더 보기 필터와 칩 변경은 먼저 레코드에 기록
         """
         self._saved_selections_by_root.clear()
         self.cancel_selection_persist()
-        # - 표 보기 기록을 지운 뒤 대기 중인 폴더 보기 저장이 레코드를 다시 만들지 않게 함
-        self._stop_view_state_timer()
-        self._view_state_dirty = False
+        self.flush_folder_view_state()
 
     def restore_pending_selection(self, root_dir: str, table_view: VideoTableView) -> None:
         """저장 DB에 남아 있는 작업 폴더의 선택 파일명을 다음 표 로드 시 복원하도록 예약"""

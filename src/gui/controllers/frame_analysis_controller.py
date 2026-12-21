@@ -129,7 +129,6 @@ class FrameAnalysisController:
         self._start_root: str = ""
         # - 실행 세대 번호. 시작과 폴더 전환마다 올려 이전 실행의 늦은 콜백을 거름
         self._run_token: int = 0
-        self._worker_token: int | None = None
         self._crop_scan: bool = False
         # - 방금 시작한 실행이 건너뛴 영상의 사유별 개수. 완료 상태 줄에 함께 알리는 데 씀
         self._skipped_counts: dict[SkipKind, int] = {}
@@ -665,7 +664,6 @@ class FrameAnalysisController:
             lambda event, token=run_token: self._on_completed(event, run_token=token)
         )
         self._worker = worker
-        self._worker_token = run_token
         self._estimator = ProgressEstimator()
         self._current_completed = 0
         self._current_total = len(requests)
@@ -857,19 +855,9 @@ class FrameAnalysisController:
 
     def _on_completed(self, event: object, *, run_token: int | None = None) -> None:
         worker = self._worker
-        newer_run_active = (
-            worker is not None
-            and run_token is not None
-            and self._worker_token is not None
-            and self._worker_token != run_token
-        )
-        if newer_run_active:
-            # - 새 실행이 이미 도는 중이면 이전 실행의 늦은 완료가 새 실행 상태를 건드리지 않게 함
-            return
         if worker is not None:
             worker.wait()
             self._worker = None
-            self._worker_token = None
         finished = event if isinstance(event, FrameAnalysisFinished) else FrameAnalysisFinished({})
         crop_only = finished.crop_only
         # - 끝난 실행의 건너뜀 수는 완료 상태 줄에만 쓰고 곧바로 비워, 취소, 오류, 폴더 전환 뒤 다음 배치로 새지 않게 함
@@ -882,6 +870,9 @@ class FrameAnalysisController:
             self._crop_scan = False
             self._discard_pending_results()
             self.refresh_actions()
+            report = self._host.report_provider()
+            if finished.results and report is not None and report.root_dir == self._start_root:
+                self.reload_cached()
             return
         # - 마지막 결과 줄이 실행 종류(여백 감지/화질 분석)를 따르도록 flush 뒤에 해제
         self._flush_on_stop(log=finished.error == "", run_token=run_token)
@@ -946,11 +937,11 @@ class FrameAnalysisController:
         flags = self._result_state.flags
         proxy = self._host.table_view.proxy_model
         sticky_active = bool(proxy.sticky_acknowledged())
-        self._host.filter_bar.set_review_flagged_count(
-            len(flags.review), pinned=proxy.review_only and sticky_active
-        )
-        self._host.filter_bar.set_vary_flagged_count(
-            len(flags.vary), pinned=proxy.vary_only and sticky_active
+        self._host.filter_bar.set_flagged_counts(
+            review=len(flags.review),
+            vary=len(flags.vary),
+            review_pinned=proxy.review_only and sticky_active,
+            vary_pinned=proxy.vary_only and sticky_active,
         )
         # - 분석 리포트가 없으면 복원 칩을 유지할 첫 표 반영이 없으므로 지금 대상 수 규칙에 맞춤
         if self._host.report_provider() is None:

@@ -569,6 +569,22 @@ class TestFilterBarCollapse(GuiTestCase):
         self.assertEqual(events, [(False, False)])
         self.assertTrue(bar.btn_vary_filter.isHidden())
 
+    def test_setting_both_counts_together_emits_once_when_both_chips_clear(self) -> None:
+        """두 칩의 대상 수가 함께 0이 되면 칩 시그널을 한 번만 내보내는지 검증"""
+        bar = FilterTuningBar()
+        self.addCleanup(bar.close)
+        bar.set_flagged_counts(review=1, vary=1)
+        bar.btn_review_filter.click()
+        bar.btn_vary_filter.click()
+        events: list[tuple[bool, bool]] = []
+        bar.chip_filters_changed.connect(lambda review, vary: events.append((review, vary)))
+
+        bar.set_flagged_counts(review=0, vary=0)
+
+        self.assertEqual(events, [(False, False)])
+        self.assertFalse(bar.review_filter_enabled)
+        self.assertFalse(bar.vary_filter_enabled)
+
     def test_chip_filters_changed_reports_both_chips(self) -> None:
         """두 칩 중 하나를 눌러도 두 칩의 켜짐 상태가 한 번에 알려지는지 검증"""
         bar = FilterTuningBar()

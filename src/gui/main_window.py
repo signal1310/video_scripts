@@ -712,7 +712,8 @@ class MainWindow(QMainWindow):
         self.menu.update_selection_state(0)
         self.table_model.set_data_source([], root_dir=self._current_root_dir())
         self._persistence.load_folder_view_state(self._current_root_dir())
-        self._sync_widgets_from_session(hold_chips=True)
+        if not self._persistence.view_override_active:
+            self._sync_widgets_from_session(hold_chips=True)
         self._refresh_filter_summary()
         self.dashboard.reset()
         self._persistence.restore_pending_selection(self._current_root_dir(), self.table_view)

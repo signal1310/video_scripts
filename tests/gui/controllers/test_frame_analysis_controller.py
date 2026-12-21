@@ -1582,6 +1582,28 @@ class LiveRefreshTests(_ControllerCase):
         self.assertEqual(set(self.view.table_model.results), {"a.mp4"})
         self.assertEqual(self.notifications[-1], "화질 분석 완료: 1개")
 
+    def test_late_completion_after_returning_to_run_folder_reloads_results_once(self) -> None:
+        """A -> B -> A로 돌아온 뒤 이전 A 실행이 결과와 함께 늦게 끝나면 한 번 다시 적재해 표시"""
+        controller, old_worker = self._start_with_fake_worker()
+        self._switch_to_other_root()
+        controller.reload_cached()
+        self.assertEqual(old_worker.cancelled, 1)
+        self.report = make_report([self.ev], root_dir=self.root)
+        controller.reload_cached()
+        self.assertEqual(self.view.table_model.results, {})
+        self.store.save(self._record_for("a.mp4", dark_outliers_ignored=True))
+
+        with mock.patch.object(controller, "reload_cached", wraps=controller.reload_cached) as reload:
+            old_worker.completed.emit(
+                FrameAnalysisFinished({"a.mp4": _result()}, total=1, cancelled=True)
+            )
+
+        self.assertEqual(reload.call_count, 1)
+        self.assertIn("a.mp4", self.view.table_model.results)
+        self.assertEqual(self.view.table_model.review_flagged, frozenset({"a.mp4"}))
+        self.assertEqual(self.filter_bar.review_count, 1)
+        self.assertEqual(self.notifications, [])
+
     def test_stale_error_and_cancel_after_folder_switch_are_ignored(self) -> None:
         """폴더 전환 뒤 이전 실행의 오류와 취소 완료도 안내 없이 상태만 정리함"""
         for finished in (
@@ -1654,11 +1676,16 @@ class _FakeFilterBar:
         self.vary_count: int = 0
         self.commits: int = 0
 
-    def set_review_flagged_count(self, count: int, *, pinned: bool = False) -> None:
-        self.review_count = count
-
-    def set_vary_flagged_count(self, count: int, *, pinned: bool = False) -> None:
-        self.vary_count = count
+    def set_flagged_counts(
+        self,
+        *,
+        review: int,
+        vary: int,
+        review_pinned: bool = False,
+        vary_pinned: bool = False,
+    ) -> None:
+        self.review_count = review
+        self.vary_count = vary
 
     def commit_restored_chip_filters(self) -> None:
         self.commits += 1

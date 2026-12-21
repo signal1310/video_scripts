@@ -260,6 +260,33 @@ class TableViewportRestoreTests(GuiTestCase):
         self.assertEqual(self.view.top_visible_row_key(), ("f090.mp4", 90))
         self.assertEqual(self._current_filename(), "f010.mp4")
 
+    def test_fallback_focus_postponed_when_only_group_headers_exist(self) -> None:
+        """모든 그룹이 접혀 영상 행이 없으면 대체 포커스를 머리글에 두지 않고 펼친 뒤 재구성에서 옮김"""
+        self.view.table_model.set_data_source(self.evals, root_dir=_ROOT_DIR)
+        self.view.group_model.set_group_by("folder")
+        self.view.group_model.collapse_all_groups()
+        _APP.processEvents()
+        self.assertGreater(self.view.group_model.rowCount(), 0)
+        self.assertTrue(
+            all(
+                self.view.group_model.is_group_row(row)
+                for row in range(self.view.group_model.rowCount())
+            )
+        )
+        attach_viewport_restore(
+            self.view,
+            UiLayoutState(table_current_filename="gone.mp4"),
+            fallback_to_top=True,
+        )
+        _APP.processEvents()
+        self.assertEqual(self.view.currentIndex().row(), -1)
+
+        self.view.group_model.expand_all_groups()
+        _APP.processEvents()
+
+        self.assertFalse(self.view.group_model.is_group_row(self.view.currentIndex().row()))
+        self.assertEqual(self._current_filename(), "f000.mp4")
+
     def test_fallback_focus_targets_anchored_top_row_not_first_row(self) -> None:
         """맨 위 기준이 살아 있고 저장한 포커스 영상이 없으면 기준 행에 포커스를 둠을 검증"""
         self.view.request_top_restore("f090.mp4", 90)

@@ -469,22 +469,43 @@ class FilterTuningBar(QFrame, ThemeAwareMixin):
         self.btn_reset_filters.setToolTip("\n".join(lines))
         self._collapse.evaluate()
 
-    def set_review_flagged_count(self, count: int, *, pinned: bool = False) -> None:
-        """여백 확인 필요 영상 수를 칩 라벨에 반영하고 복원 의도를 지금 수 규칙으로 맞춤
+    def set_flagged_counts(
+        self,
+        *,
+        review: int,
+        vary: int,
+        review_pinned: bool = False,
+        vary_pinned: bool = False,
+    ) -> None:
+        """두 칩의 대상 수와 고정 여부를 함께 반영하고 복원 의도를 지금 수 규칙으로 맞춤
 
         - 개수가 0이 되면 켜져 있던 필터도 함께 풀어 빈 표가 남지 않게 함
         - 고정 행이 남은 활성 칩(pinned)은 개수가 0이어도 켜진 채로 보여 직접 끌 수 있게 함
-        - 복원 중인 칩은 이 갱신으로 켜짐이나 복원 의도를 잃지 않게 함께 판단
+        - 두 칩을 한 번에 맞춰 시그널과 화면 갱신이 겹치지 않게 함
         """
-        self._state.set_review_count(count)
-        self._review_chip_pinned = bool(pinned)
+        self._state.set_review_count(review)
+        self._state.set_vary_count(vary)
+        self._review_chip_pinned = bool(review_pinned)
+        self._vary_chip_pinned = bool(vary_pinned)
         self._refresh_chips(emit=True)
 
+    def set_review_flagged_count(self, count: int, *, pinned: bool = False) -> None:
+        """여백 확인 필요 영상 수만 반영하는 호출"""
+        self.set_flagged_counts(
+            review=count,
+            vary=self._state.vary_count,
+            review_pinned=pinned,
+            vary_pinned=self._vary_chip_pinned,
+        )
+
     def set_vary_flagged_count(self, count: int, *, pinned: bool = False) -> None:
-        """구간별 여백 차이 영상 수를 칩 라벨에 반영하고 복원 의도를 지금 수 규칙으로 맞춤"""
-        self._state.set_vary_count(count)
-        self._vary_chip_pinned = bool(pinned)
-        self._refresh_chips(emit=True)
+        """구간별 여백 차이 영상 수만 반영하는 호출"""
+        self.set_flagged_counts(
+            review=self._state.review_count,
+            vary=count,
+            review_pinned=self._review_chip_pinned,
+            vary_pinned=pinned,
+        )
 
     def _resolve_chip_state(
         self, *, checked: bool, count: int, pinned: bool, wanted: bool

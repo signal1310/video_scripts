@@ -22,11 +22,13 @@ from src.core.settings.ui_state import (
     UiFilterState,
     UiState,
 )
+from src.core.smart_action import SmartAction
 from src.gui.controllers import session_persistence as persistence_module
 from src.gui.controllers.session_controller import SessionCoordinator
 from src.gui.main_window import MainWindow
 from src.gui.table.column_filters import ColumnFilterRule
 from src.gui.table.column_layout_state import decode_column_layouts
+from src.gui.table.frame_analysis_columns import ACTIVE_FRAME_COLUMN, ACTIVE_FRAME_HDR_TEXT
 from src.gui.table.table_grouping import filename_at_row
 from src.gui.table.table_model import VideoTableModel
 from src.gui.table.video_table_view import VideoTableView
@@ -394,6 +396,33 @@ class ViewFilterResetTests(GuiTestCase):
         coordinator.persistence.reset_view_filters()
         self._assert_reset_record(coordinator)
 
+    def test_legacy_filters_stay_until_migration_write_succeeds(self) -> None:
+        """옛 필터 마이그레이션 저장이 실패하면 옛 필터를 남기고 다음 저장에서 다시 기록"""
+        legacy = UiFilterState(search="mp4")
+        save_app_state(AppState(ui=UiState(filters=legacy)))
+        coordinator = SessionCoordinator(None, "")
+        self.addCleanup(coordinator.close)
+        persistence = coordinator.persistence
+        with mock.patch.object(
+            persistence_module, "save_table_view_state", return_value=False
+        ):
+            persistence.load_folder_view_state(self.dir_a)
+        self.assertEqual(coordinator.state.ui.filters.search, "mp4")
+        key = normalize_root_key(self.dir_a)
+        self.assertEqual(load_table_view_state(key), {})
+
+        with mock.patch.object(
+            persistence_module, "save_table_view_state", wraps=save_table_view_state
+        ) as writer:
+            persistence.persist()
+
+        writer.assert_called_once()
+        self.assertEqual(coordinator.state.ui.filters, UiFilterState())
+        record = load_table_view_state(key)
+        self.assertEqual(
+            filter_state_from_dict(record[VIEW_STATE_VIEW_FILTERS_KEY]).search, "mp4"
+        )
+
 
 class FolderViewStateFilterTests(GuiWindowTestCase):
     """폴더 전환, 앱 재시작, 업그레이드 승계에서 보기 필터 상태 레코드가 폴더별로 복원되는지 검증"""
@@ -583,6 +612,30 @@ class FolderViewStateFilterTests(GuiWindowTestCase):
         with self.assertNoLogs(_TABLE_STATE_LOGGER, level="INFO"):
             mw.set_working_directory(self.dir_a)
             self._load(mw, self.report_a)
+
+    def test_active_frame_hdr_filter_survives_folder_round_trip(self) -> None:
+        """HDR만 고른 활성 화면 필터가 A -> B -> A 전환 뒤에도 유지되는지 검증"""
+        report_a = make_report(
+            [
+                make_eval(video=make_video(filename="hdr.mp4"), smart_action=SmartAction.PASS_HDR),
+                make_eval(video=make_video(filename="plain.mp4")),
+            ],
+            root_dir=self.dir_a,
+        )
+        mw = self._open_window(self.dir_a)
+        self._load(mw, report_a)
+        rule = ColumnFilterRule(selected_values=frozenset({ACTIVE_FRAME_HDR_TEXT}))
+        mw.proxy_model.set_column_filter(ACTIVE_FRAME_COLUMN, rule)
+        _APP.processEvents()
+        self.assertEqual(mw.proxy_model.rowCount(), 1)
+
+        mw.set_working_directory(self.dir_b)
+        self._load(mw, self.report_b)
+        mw.set_working_directory(self.dir_a)
+        self._load(mw, report_a)
+
+        self.assertEqual(mw.proxy_model.get_column_filter(ACTIVE_FRAME_COLUMN), rule)
+        self.assertEqual(mw.proxy_model.rowCount(), 1)
 
     def test_restart_restores_current_folder_record(self) -> None:
         """앱을 다시 열어도 현재 폴더의 레코드에서 정렬, 검색, 열 필터, 묶기/접힘, 칩을 복원"""

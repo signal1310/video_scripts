@@ -18,16 +18,24 @@ from src.core.analysis.volume_identity import (
     clear_volume_cache,
     volume_location,
 )
+from tests._fake_paths import (
+    BACKSLASH,
+    FAKE_FIXED_ROOT,
+    FAKE_REMOTE_ROOT,
+    FAKE_REMOVABLE_ROOT,
+    bare_drive,
+    drive_root,
+    fake_windows_path,
+    unc_share_root,
+)
 
 _MOD = "src.core.analysis.volume_identity"
 _DRIVE_FIXED: int = 3
 _SERIAL: int = 0x001A2B3C
 _ERROR_CONNECTION_UNAVAIL: int = 1201
-# 위생 검사가 UNC 절대 경로를 잡지 않도록 조각으로 만듬
-_BACKSLASH: str = "\\"
-_SHARE_ROOT: str = _BACKSLASH * 2 + "Server" + _BACKSLASH + "Share"
-_SHARE_ID: str = "unc:" + _BACKSLASH * 2 + "server" + _BACKSLASH + "share"
-_DRIVE_ROOT: str = "E:" + _BACKSLASH
+_SHARE_ROOT: str = unc_share_root("Server", "Share")
+_SHARE_ID: str = "unc:" + unc_share_root("server", "share")
+_DRIVE_ROOT: str = drive_root(FAKE_REMOVABLE_ROOT)
 _DRIVE_ID: str = "vol:001a2b3c"
 # POSIX bind mount 검증용 가짜 장치 번호와 stat 결과
 _BIND_MOUNT_DEVICE: int = 2049
@@ -49,7 +57,7 @@ class _FakeKernel32:
     def __init__(
         self,
         *,
-        root: Any = "E:\\",
+        root: Any = _DRIVE_ROOT,
         serial: int | None = _SERIAL,
         drive_type: int = _DRIVE_FIXED,
     ) -> None:
@@ -125,37 +133,38 @@ class TestVolumeLocation(unittest.TestCase):
 
     def test_local_volume_uses_serial_and_mount_relative_path(self) -> None:
         """로컬 볼륨은 일련 번호를 8자리 16진수로 쓰고 마운트 루트 기준 상대 경로를 소문자 posix로 만드는지 확인"""
-        kernel = _FakeKernel32(root="E:" + _BACKSLASH)
+        kernel = _FakeKernel32(root=_DRIVE_ROOT)
         self._patched(kernel)
         self.assertEqual(
-            volume_location("E:\\Clips\\Sub\\A.MP4"),
+            volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "Sub", "A.MP4")),
             volume_identity.VolumeLocation("vol:001a2b3c", "clips/sub/a.mp4"),
         )
-        self.assertEqual(volume_location("E:\\"), volume_identity.VolumeLocation("vol:001a2b3c", ""))
-        self.assertEqual(kernel.drive_type_calls, ["E:" + _BACKSLASH])
-        self.assertEqual(kernel.serial_calls, ["E:" + _BACKSLASH])
+        self.assertEqual(volume_location(_DRIVE_ROOT), volume_identity.VolumeLocation("vol:001a2b3c", ""))
+        self.assertEqual(kernel.drive_type_calls, [_DRIVE_ROOT])
+        self.assertEqual(kernel.serial_calls, [_DRIVE_ROOT])
 
     def test_network_drive_letter_uses_remote_share_name(self) -> None:
         """네트워크 드라이브 문자는 WNetGetConnectionW의 공유 경로로 식별하는지 확인"""
-        kernel = _FakeKernel32(root="Z:\\", drive_type=volume_identity.DRIVE_REMOTE)
+        remote_root = drive_root(FAKE_REMOTE_ROOT)
+        kernel = _FakeKernel32(root=remote_root, drive_type=volume_identity.DRIVE_REMOTE)
         mpr = _FakeMpr(_SHARE_ROOT)
         self._patched(kernel, mpr)
-        result = volume_location("Z:\\Clips\\A.MP4")
+        result = volume_location(fake_windows_path(bare_drive(FAKE_REMOTE_ROOT), "Clips", "A.MP4"))
         self.assertEqual(result, volume_identity.VolumeLocation(_SHARE_ID, "clips/a.mp4"))
-        self.assertEqual(mpr.calls, ["Z:"])
+        self.assertEqual(mpr.calls, [bare_drive(FAKE_REMOTE_ROOT)])
         self.assertEqual(kernel.serial_calls, [])
-        self.assertEqual(kernel.drive_type_calls, ["Z:" + _BACKSLASH])
+        self.assertEqual(kernel.drive_type_calls, [remote_root])
 
     def test_subfolder_mapped_drive_matches_unc_path(self) -> None:
         """공유 하위 폴더에 연결한 드라이브 문자가 같은 파일의 UNC 경로와 같은 볼륨 위치가 되는지 확인
 
         - WNetGetConnectionW는 연결 폴더까지 담은 원격 경로를 주므로 공유 루트로 자르고 그 폴더를 상대 경로 접두사로 씀
         """
-        remote = _SHARE_ROOT + _BACKSLASH + "Media"
-        kernel = _FakeKernel32(root="Z:" + _BACKSLASH, drive_type=volume_identity.DRIVE_REMOTE)
+        remote = fake_windows_path(_SHARE_ROOT, "Media")
+        kernel = _FakeKernel32(root=drive_root(FAKE_REMOTE_ROOT), drive_type=volume_identity.DRIVE_REMOTE)
         self._patched(kernel, _FakeMpr(remote))
-        mapped = volume_location("Z:" + _BACKSLASH + "Clips" + _BACKSLASH + "A.MP4")
-        share = volume_location(remote + _BACKSLASH + "Clips" + _BACKSLASH + "A.MP4")
+        mapped = volume_location(fake_windows_path(bare_drive(FAKE_REMOTE_ROOT), "Clips", "A.MP4"))
+        share = volume_location(fake_windows_path(remote, "Clips", "A.MP4"))
         self.assertEqual(mapped, volume_identity.VolumeLocation(_SHARE_ID, "media/clips/a.mp4"))
         self.assertEqual(mapped, share)
 
@@ -164,27 +173,30 @@ class TestVolumeLocation(unittest.TestCase):
 
         - 조회 실패 시 드라이브 루트의 원격 연결로 식별하되, 공유 루트 기준 연결 폴더를 상대 경로에 붙여야 함
         """
-        remote = _SHARE_ROOT + _BACKSLASH + "Media"
+        remote = fake_windows_path(_SHARE_ROOT, "Media")
         kernel = _FakeKernel32(root=None, drive_type=volume_identity.DRIVE_REMOTE)
         self._patched(kernel, _FakeMpr(remote))
-        mapped = volume_location("Z:" + _BACKSLASH + "Clips" + _BACKSLASH + "A.MP4")
-        share = volume_location(remote + _BACKSLASH + "Clips" + _BACKSLASH + "A.MP4")
+        mapped = volume_location(fake_windows_path(bare_drive(FAKE_REMOTE_ROOT), "Clips", "A.MP4"))
+        share = volume_location(fake_windows_path(remote, "Clips", "A.MP4"))
         self.assertEqual(mapped, volume_identity.VolumeLocation(_SHARE_ID, "media/clips/a.mp4"))
         self.assertEqual(mapped, share)
-        self.assertNotEqual(mapped, volume_location(_SHARE_ROOT + _BACKSLASH + "Clips" + _BACKSLASH + "A.MP4"))
+        self.assertNotEqual(mapped, volume_location(fake_windows_path(_SHARE_ROOT, "Clips", "A.MP4")))
 
     def test_mapped_drive_root_is_subfolder_of_share(self) -> None:
         """공유 하위 폴더에 연결한 드라이브 문자의 루트 자체도 그 폴더의 상대 경로를 갖는지 확인"""
-        remote = _SHARE_ROOT + _BACKSLASH + "Media" + _BACKSLASH
-        kernel = _FakeKernel32(root="Z:" + _BACKSLASH, drive_type=volume_identity.DRIVE_REMOTE)
+        remote = fake_windows_path(_SHARE_ROOT, "Media") + BACKSLASH
+        kernel = _FakeKernel32(root=drive_root(FAKE_REMOTE_ROOT), drive_type=volume_identity.DRIVE_REMOTE)
         self._patched(kernel, _FakeMpr(remote))
-        self.assertEqual(volume_location("Z:" + _BACKSLASH), volume_identity.VolumeLocation(_SHARE_ID, "media"))
+        self.assertEqual(
+            volume_location(drive_root(FAKE_REMOTE_ROOT)),
+            volume_identity.VolumeLocation(_SHARE_ID, "media"),
+        )
 
     def test_unc_path_uses_share_root_without_volume_queries(self) -> None:
         """UNC 경로는 공유 루트를 마운트 루트로 쓰고 볼륨 조회를 하지 않는지 확인"""
         kernel = _FakeKernel32()
         self._patched(kernel)
-        result = volume_location(_SHARE_ROOT + "\\Clips\\A.MP4")
+        result = volume_location(fake_windows_path(_SHARE_ROOT, "Clips", "A.MP4"))
         self.assertEqual(result, volume_identity.VolumeLocation(_SHARE_ID, "clips/a.mp4"))
         self.assertEqual(kernel.root_calls, [])
         self.assertEqual(kernel.serial_calls, [])
@@ -193,20 +205,27 @@ class TestVolumeLocation(unittest.TestCase):
         """마운트 루트와 일련 번호 조회가 모두 실패하면 정규화한 드라이브 루트로 식별하는지 확인"""
         self._patched(_FakeKernel32(root=None, serial=None))
         self.assertEqual(
-            volume_location("E:\\Clips\\A.MP4"),
-            volume_identity.VolumeLocation("path:e:\\", "clips/a.mp4"),
+            volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "A.MP4")),
+            volume_identity.VolumeLocation("path:" + _DRIVE_ROOT.lower(), "clips/a.mp4"),
         )
 
     def test_remote_connection_failure_falls_back_to_drive_root(self) -> None:
         """원격 드라이브의 공유 조회가 실패하면 드라이브 루트로 식별하는지 확인"""
-        self._patched(_FakeKernel32(root="Z:\\", drive_type=volume_identity.DRIVE_REMOTE), _FakeMpr(None))
-        self.assertEqual(volume_location("Z:\\A.MP4").volume_id, "path:z:\\")
+        remote_root = drive_root(FAKE_REMOTE_ROOT)
+        self._patched(
+            _FakeKernel32(root=remote_root, drive_type=volume_identity.DRIVE_REMOTE),
+            _FakeMpr(None),
+        )
+        self.assertEqual(
+            volume_location(fake_windows_path(bare_drive(FAKE_REMOTE_ROOT), "A.MP4")).volume_id,
+            "path:" + remote_root.lower(),
+        )
 
     def test_same_serial_on_two_drive_letters_is_one_location(self) -> None:
         """일련 번호가 같은 두 드라이브 문자의 같은 상대 경로는 같은 볼륨 위치가 되는지 확인"""
-        self._patched(_FakeKernel32(root=lambda path: ntpath.splitdrive(path)[0] + _BACKSLASH))
-        first = volume_location("E:" + _BACKSLASH + "Clips" + _BACKSLASH + "A.MP4")
-        second = volume_location("F:" + _BACKSLASH + "Clips" + _BACKSLASH + "A.MP4")
+        self._patched(_FakeKernel32(root=lambda path: ntpath.splitdrive(path)[0] + BACKSLASH))
+        first = volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "A.MP4"))
+        second = volume_location(fake_windows_path(bare_drive(FAKE_FIXED_ROOT), "Clips", "A.MP4"))
         self.assertEqual(first, second)
         self.assertEqual(first.volume_id, _DRIVE_ID)
 
@@ -215,70 +234,81 @@ class TestVolumeLocation(unittest.TestCase):
 
         - Windows `ntpath.abspath`는 C 구현을 쓰므로 작업 폴더만 바꾸는 대신 변환 지점을 대체
         """
-        self._patched(_FakeKernel32(root=lambda path: ntpath.splitdrive(path)[0] + _BACKSLASH))
-        cwd = "E:" + _BACKSLASH + "Work"
+        self._patched(_FakeKernel32(root=lambda path: ntpath.splitdrive(path)[0] + BACKSLASH))
+        cwd = fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Work")
         with patch(f"{_MOD}.ntpath.abspath", side_effect=lambda path: ntpath.join(cwd, path)):
-            relative = volume_location("Clips" + _BACKSLASH + "A.MP4")
+            relative = volume_location("Clips" + BACKSLASH + "A.MP4")
         self.assertEqual(relative, volume_identity.VolumeLocation(_DRIVE_ID, "work/clips/a.mp4"))
 
     def test_mount_root_on_another_drive_falls_back_to_drive_root(self) -> None:
         """정션이 다른 볼륨을 가리켜 마운트 루트가 경로의 상위가 아니면 드라이브 루트와 path 식별자로 되돌아가는지 확인"""
-        kernel = _FakeKernel32(root="F:" + _BACKSLASH)
+        kernel = _FakeKernel32(root=drive_root(FAKE_FIXED_ROOT))
         self._patched(kernel)
-        result = volume_location("E:" + _BACKSLASH + "Junction" + _BACKSLASH + "A.MP4")
-        self.assertEqual(result, volume_identity.VolumeLocation("path:e:" + _BACKSLASH, "junction/a.mp4"))
+        result = volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Junction", "A.MP4"))
+        self.assertEqual(
+            result,
+            volume_identity.VolumeLocation("path:" + _DRIVE_ROOT.lower(), "junction/a.mp4"),
+        )
         self.assertEqual(kernel.serial_calls, [])
 
     def test_mount_root_prefix_must_end_on_segment_boundary(self) -> None:
         """마운트 루트가 경로의 이름 일부만 겹치면 상위로 인정하지 않고 드라이브 루트로 되돌아가는지 확인"""
-        self._patched(_FakeKernel32(root="E:" + _BACKSLASH + "Clips"))
-        result = volume_location("E:" + _BACKSLASH + "Clips2" + _BACKSLASH + "A.MP4")
-        self.assertEqual(result, volume_identity.VolumeLocation("path:e:" + _BACKSLASH, "clips2/a.mp4"))
+        self._patched(_FakeKernel32(root=fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips")))
+        result = volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips2", "A.MP4"))
+        self.assertEqual(
+            result,
+            volume_identity.VolumeLocation("path:" + _DRIVE_ROOT.lower(), "clips2/a.mp4"),
+        )
 
     def test_mount_root_without_trailing_separator_maps_to_itself(self) -> None:
         """끝 구분자 없이 주어진 탑재 폴더 경로가 같은 위치의 루트로 식별되는지 확인
 
         - 드라이브 종류는 드라이브 루트로, 일련 번호는 탑재 폴더 루트로 조회해야 함
         """
-        mount_root = "E:" + _BACKSLASH + "Mount" + _BACKSLASH
+        mount_root = fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Mount") + BACKSLASH
         kernel = _FakeKernel32(root=mount_root)
         self._patched(kernel)
-        result = volume_location("E:" + _BACKSLASH + "Mount")
+        result = volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Mount"))
         self.assertEqual(result, volume_identity.VolumeLocation(_DRIVE_ID, ""))
         self.assertEqual(kernel.serial_calls, [mount_root])
         self.assertEqual(kernel.drive_type_calls, [_DRIVE_ROOT])
 
     def test_serial_lookup_normalizes_trailing_separator(self) -> None:
         """끝 구분자가 없는 탑재 루트도 일련 번호 조회에 구분자 하나를 붙여 같은 볼륨으로 식별하는지 확인"""
-        mount_root = "E:" + _BACKSLASH + "Mount"
+        mount_root = fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Mount")
         kernel = _FakeKernel32(root=mount_root)
         self._patched(kernel)
         without_separator = volume_location(mount_root)
-        with_separator = volume_location(mount_root + _BACKSLASH)
+        with_separator = volume_location(mount_root + BACKSLASH)
         self.assertEqual(without_separator.volume_id, _DRIVE_ID)
         self.assertEqual(with_separator.volume_id, _DRIVE_ID)
-        self.assertEqual(kernel.serial_calls, [mount_root + _BACKSLASH])
+        self.assertEqual(kernel.serial_calls, [mount_root + BACKSLASH])
 
     def test_zero_serial_falls_back_to_path_id(self) -> None:
         """일련 번호가 0인 볼륨은 다른 가상 볼륨과 섞이지 않도록 경로 기반 식별자로 되돌아가는지 확인"""
         self._patched(_FakeKernel32(root=_DRIVE_ROOT, serial=0))
         self.assertEqual(
-            volume_location("E:" + _BACKSLASH + "Clips" + _BACKSLASH + "A.MP4"),
-            volume_identity.VolumeLocation("path:e:" + _BACKSLASH, "clips/a.mp4"),
+            volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "A.MP4")),
+            volume_identity.VolumeLocation("path:" + _DRIVE_ROOT.lower(), "clips/a.mp4"),
         )
 
     def test_mount_root_without_trailing_separator_keeps_segment_boundary(self) -> None:
         """끝 구분자를 뗀 탑재 폴더 루트가 이름 일부만 겹치는 경로를 상위로 인정하지 않는지 확인"""
-        self._patched(_FakeKernel32(root="E:" + _BACKSLASH + "Mount" + _BACKSLASH))
-        result = volume_location("E:" + _BACKSLASH + "Mounted" + _BACKSLASH + "A.MP4")
-        self.assertEqual(result, volume_identity.VolumeLocation("path:e:" + _BACKSLASH, "mounted/a.mp4"))
+        self._patched(
+            _FakeKernel32(root=fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Mount") + BACKSLASH)
+        )
+        result = volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Mounted", "A.MP4"))
+        self.assertEqual(
+            result,
+            volume_identity.VolumeLocation("path:" + _DRIVE_ROOT.lower(), "mounted/a.mp4"),
+        )
 
     def test_volume_id_is_cached_per_mount_root(self) -> None:
         """같은 마운트 루트를 다시 조회할 때 일련 번호 조회를 반복하지 않는지 확인"""
         kernel = _FakeKernel32(root=_DRIVE_ROOT)
         self._patched(kernel)
-        volume_location("E:" + _BACKSLASH + "Clips" + _BACKSLASH + "A.MP4")
-        volume_location("E:" + _BACKSLASH + "Other" + _BACKSLASH + "B.MP4")
+        volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "A.MP4"))
+        volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Other", "B.MP4"))
         self.assertEqual(kernel.serial_calls, [_DRIVE_ROOT])
 
     def test_mount_root_lookup_runs_once_for_files_in_one_folder(self) -> None:
@@ -289,26 +319,29 @@ class TestVolumeLocation(unittest.TestCase):
         kernel = _FakeKernel32(root=_DRIVE_ROOT)
         self._patched(kernel)
         locations = [
-            volume_location("E:" + _BACKSLASH + "Clips" + _BACKSLASH + name)
+            volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", name))
             for name in ("A.MP4", "B.MP4", "C.MP4", "D.MP4")
         ]
         self.assertEqual(
             [location.volume_path for location in locations],
             ["clips/a.mp4", "clips/b.mp4", "clips/c.mp4", "clips/d.mp4"],
         )
-        self.assertEqual(kernel.root_calls, ["E:" + _BACKSLASH + "Clips" + _BACKSLASH + "A.MP4"])
+        self.assertEqual(
+            kernel.root_calls,
+            [fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "A.MP4")],
+        )
 
     def test_mount_root_lookup_is_repeated_per_folder(self) -> None:
         """폴더가 다르면 마운트 루트 조회를 따로 하는지 확인(폴더 단위 캐시)"""
         kernel = _FakeKernel32(root=_DRIVE_ROOT)
         self._patched(kernel)
-        volume_location("E:" + _BACKSLASH + "Clips" + _BACKSLASH + "A.MP4")
-        volume_location("E:" + _BACKSLASH + "Other" + _BACKSLASH + "A.MP4")
+        volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "A.MP4"))
+        volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Other", "A.MP4"))
         self.assertEqual(
             kernel.root_calls,
             [
-                "E:" + _BACKSLASH + "Clips" + _BACKSLASH + "A.MP4",
-                "E:" + _BACKSLASH + "Other" + _BACKSLASH + "A.MP4",
+                fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "A.MP4"),
+                fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Other", "A.MP4"),
             ],
         )
 
@@ -316,8 +349,8 @@ class TestVolumeLocation(unittest.TestCase):
         """마운트 루트 조회 실패도 폴더 단위로 캐시해 같은 폴더에서 다시 부르지 않는지 확인"""
         kernel = _FakeKernel32(root=None)
         self._patched(kernel)
-        first = volume_location("E:" + _BACKSLASH + "Clips" + _BACKSLASH + "A.MP4")
-        second = volume_location("E:" + _BACKSLASH + "Clips" + _BACKSLASH + "B.MP4")
+        first = volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "A.MP4"))
+        second = volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "B.MP4"))
         self.assertEqual(first.volume_id, second.volume_id)
         self.assertEqual((first.volume_path, second.volume_path), ("clips/a.mp4", "clips/b.mp4"))
         self.assertEqual(len(kernel.root_calls), 1)
@@ -328,15 +361,15 @@ class TestVolumeLocation(unittest.TestCase):
         - 탑재 폴더 경로는 상위 폴더와 같은 폴더 키를 갖게 되어, 결과를 캐시하면 상위 폴더의 파일이
           탑재 폴더가 아닌 마운트 루트를 받아 경로 기반 식별자로 떨어짐
         """
-        mount_root = "E:" + _BACKSLASH + "Clips" + _BACKSLASH + "Sub"
+        mount_root = fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "Sub")
 
         def _root(path: str) -> str:
-            return mount_root + _BACKSLASH if path.endswith("Sub") else _DRIVE_ROOT
+            return mount_root + BACKSLASH if path.endswith("Sub") else _DRIVE_ROOT
 
         kernel = _FakeKernel32(root=_root)
         self._patched(kernel)
         self.assertEqual(volume_location(mount_root), volume_identity.VolumeLocation(_DRIVE_ID, ""))
-        sibling = volume_location("E:" + _BACKSLASH + "Clips" + _BACKSLASH + "A.MP4")
+        sibling = volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "A.MP4"))
         self.assertEqual(sibling, volume_identity.VolumeLocation(_DRIVE_ID, "clips/a.mp4"))
         self.assertEqual(len(kernel.root_calls), 2)
 
@@ -345,22 +378,21 @@ class TestVolumeLocation(unittest.TestCase):
         kernel = _FakeKernel32(root=_DRIVE_ROOT)
         self._patched(kernel)
         with patch(f"{_MOD}._VOLUME_ROOT_CACHE_MAX_ENTRIES", 1):
-            volume_location("E:" + _BACKSLASH + "Clips" + _BACKSLASH + "A.MP4")
-            volume_location("E:" + _BACKSLASH + "Other" + _BACKSLASH + "A.MP4")
-            volume_location("E:" + _BACKSLASH + "Clips" + _BACKSLASH + "B.MP4")
+            volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "A.MP4"))
+            volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Other", "A.MP4"))
+            volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "B.MP4"))
         self.assertEqual(len(kernel.root_calls), 3)
 
     def test_mount_root_lookup_cache_expires(self) -> None:
         """캐시 수명이 지나면 마운트 루트를 다시 조회하는지 확인(드라이브 재연결 반영)"""
-        root = "E:" + _BACKSLASH
-        kernel = _FakeKernel32(root=root)
+        kernel = _FakeKernel32(root=_DRIVE_ROOT)
         self._patched(kernel)
         now = [1000.0]
         with patch(f"{_MOD}._clock", side_effect=lambda: now[0]):
-            volume_location("E:" + _BACKSLASH + "Clips" + _BACKSLASH + "A.MP4")
-            volume_location("E:" + _BACKSLASH + "Clips" + _BACKSLASH + "B.MP4")
+            volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "A.MP4"))
+            volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "B.MP4"))
             now[0] += volume_identity._VOLUME_ROOT_CACHE_TTL_SECONDS + 1
-            volume_location("E:" + _BACKSLASH + "Clips" + _BACKSLASH + "C.MP4")
+            volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "C.MP4"))
         self.assertEqual(len(kernel.root_calls), 2)
 
     def test_reassigned_drive_letter_reloads_volume_id_after_ttl(self) -> None:
@@ -369,11 +401,11 @@ class TestVolumeLocation(unittest.TestCase):
         self._patched(kernel)
         now = [1000.0]
         with patch(f"{_MOD}._clock", side_effect=lambda: now[0]):
-            first = volume_location("E:" + _BACKSLASH + "Clips" + _BACKSLASH + "A.MP4")
+            first = volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "A.MP4"))
             kernel.serial = 0x22222222
-            within_ttl = volume_location("E:" + _BACKSLASH + "Clips" + _BACKSLASH + "B.MP4")
+            within_ttl = volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "B.MP4"))
             now[0] += volume_identity._VOLUME_ID_CACHE_TTL_SECONDS + 1
-            expired = volume_location("E:" + _BACKSLASH + "Clips" + _BACKSLASH + "C.MP4")
+            expired = volume_location(fake_windows_path(bare_drive(FAKE_REMOVABLE_ROOT), "Clips", "C.MP4"))
         self.assertEqual(first.volume_id, "vol:11111111")
         self.assertEqual(within_ttl.volume_id, "vol:11111111")
         self.assertEqual(expired.volume_id, "vol:22222222")
@@ -384,11 +416,11 @@ class TestResolvedVolumeId(unittest.TestCase):
     """볼륨 식별자가 실제 볼륨을 가리키는지 판정"""
 
     def test_real_volume_ids_are_resolved(self) -> None:
-        for volume_id in ("vol:001a2b3c", "unc:" + _BACKSLASH * 2 + "server" + _BACKSLASH + "share", "dev:2049:/mnt/a"):
+        for volume_id in ("vol:001a2b3c", _SHARE_ID, "dev:2049:/mnt/a"):
             self.assertTrue(volume_identity.is_resolved_volume_id(volume_id))
 
     def test_path_fallback_id_is_unresolved(self) -> None:
-        self.assertFalse(volume_identity.is_resolved_volume_id("path:e:" + _BACKSLASH))
+        self.assertFalse(volume_identity.is_resolved_volume_id("path:" + _DRIVE_ROOT.lower()))
 
 
 class TestNonWindowsLocation(unittest.TestCase):
@@ -513,7 +545,7 @@ class TestRealVolumeLocation(unittest.TestCase):
             self.skipTest("호스트가 GetVolumePathNameW로 마운트 루트를 돌려주지 않음")
         serial = volume_identity._volume_serial(root)
         expected_id = f"vol:{serial:08x}" if serial else "path:" + ntpath.normcase(root)
-        expected_rel = ntpath.relpath(ntpath.normcase(self.tmp.name), ntpath.normcase(root)).replace(_BACKSLASH, "/")
+        expected_rel = ntpath.relpath(ntpath.normcase(self.tmp.name), ntpath.normcase(root)).replace(BACKSLASH, "/")
         self.assertEqual(volume_location(self.tmp.name), volume_identity.VolumeLocation(expected_id, expected_rel))
 
 

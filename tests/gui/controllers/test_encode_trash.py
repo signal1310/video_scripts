@@ -18,15 +18,23 @@ from src.gui.controllers.encode_trash import (
     needs_permanent_confirm,
     paths_needing_permanent_confirm,
 )
+from tests._fake_paths import (
+    FAKE_REMOTE_ROOT,
+    FAKE_REMOVABLE_ROOT,
+    FAKE_ROOT,
+    bare_drive,
+    fake_path,
+)
 
 
 class MoveToTrashTest(unittest.TestCase):
     def test_reports_the_trash_result_from_qfile(self) -> None:
+        part_path = fake_path(bare_drive(FAKE_ROOT), "x", "a.mp4.part")
         with mock.patch.object(encode_trash.QFile, "moveToTrash", return_value=(True, "")) as trash:
-            self.assertTrue(move_to_trash("C:/x/a.mp4.part"))
-        trash.assert_called_once_with("C:/x/a.mp4.part")
+            self.assertTrue(move_to_trash(part_path))
+        trash.assert_called_once_with(part_path)
         with mock.patch.object(encode_trash.QFile, "moveToTrash", return_value=(False, "")):
-            self.assertFalse(move_to_trash("C:/x/a.mp4.part"))
+            self.assertFalse(move_to_trash(part_path))
 
 
 class DeletePermanentlyTest(unittest.TestCase):
@@ -42,20 +50,27 @@ class DeletePermanentlyTest(unittest.TestCase):
 
 class DriveKindTest(unittest.TestCase):
     def test_removable_remote_and_unknown_drives_need_the_permanent_confirm(self) -> None:
+        removable_part = fake_path(bare_drive(FAKE_REMOVABLE_ROOT), "clip.mp4.part")
+        local_part = fake_path(bare_drive(FAKE_ROOT), "clip.mp4.part")
         for kind in (DRIVE_UNKNOWN, DRIVE_REMOVABLE, DRIVE_REMOTE):
             with self.subTest(kind=kind), mock.patch.object(encode_trash, "drive_kind", return_value=kind):
-                self.assertTrue(needs_permanent_confirm("E:/clip.mp4.part"))
+                self.assertTrue(needs_permanent_confirm(removable_part))
         with mock.patch.object(encode_trash, "drive_kind", return_value=3):
-            self.assertFalse(needs_permanent_confirm("C:/clip.mp4.part"))
+            self.assertFalse(needs_permanent_confirm(local_part))
 
     def test_batch_filter_keeps_input_order_and_only_unconfirmed_drives(self) -> None:
-        kinds = {"C:/a.part": 3, "E:/b.part": DRIVE_REMOVABLE, "C:/c.part": 3, "Z:/d.part": DRIVE_REMOTE}
+        local_a = fake_path(bare_drive(FAKE_ROOT), "a.part")
+        removable_b = fake_path(bare_drive(FAKE_REMOVABLE_ROOT), "b.part")
+        local_c = fake_path(bare_drive(FAKE_ROOT), "c.part")
+        remote_d = fake_path(bare_drive(FAKE_REMOTE_ROOT), "d.part")
+        kinds = {local_a: 3, removable_b: DRIVE_REMOVABLE, local_c: 3, remote_d: DRIVE_REMOTE}
         with mock.patch.object(encode_trash, "drive_kind", side_effect=lambda path: kinds[path]):
-            self.assertEqual(paths_needing_permanent_confirm(list(kinds)), ["E:/b.part", "Z:/d.part"])
+            self.assertEqual(paths_needing_permanent_confirm(list(kinds)), [removable_b, remote_d])
 
     def test_drive_lookup_is_unknown_without_the_windows_api(self) -> None:
+        local_a = fake_path(bare_drive(FAKE_ROOT), "a.part")
         with mock.patch.object(encode_trash.ctypes, "windll", None, create=True):
-            self.assertEqual(encode_trash.drive_kind("C:/a.part"), DRIVE_UNKNOWN)
+            self.assertEqual(encode_trash.drive_kind(local_a), DRIVE_UNKNOWN)
 
 
 if __name__ == "__main__":

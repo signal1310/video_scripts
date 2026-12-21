@@ -40,14 +40,26 @@ from src.gui.widgets.path_autocomplete import (
     resolve_listing_base,
     split_folder_input,
 )
+from tests._fake_paths import (
+    BACKSLASH,
+    FAKE_FIXED_ROOT,
+    FAKE_ROOT,
+    FAKE_SECOND_FIXED_ROOT,
+    bare_drive,
+    drive_root,
+    fake_path,
+    fake_windows_path,
+    fake_won_path,
+    join_folder_specs,
+    unc_share_root,
+)
 
 _APP = QApplication.instance() or QApplication([])
 _POLL_INTERVAL_SEC: float = 0.01
 _POLL_TIMEOUT_SEC: float = 5.0
-# - 저장소 위생 검사가 코드 안의 UNC 경로 리터럴을 막으므로 조각을 이어 만듦
-_BACKSLASH: str = "\\"
-_UNC_PREFIX: str = _BACKSLASH * 2
-_UNC_SHARE_ROOT: str = f"{_UNC_PREFIX}server{_BACKSLASH}share"
+_FIXED_DRIVE: str = bare_drive(FAKE_FIXED_ROOT)
+_FIXED_ROOT: str = drive_root(FAKE_FIXED_ROOT)
+_UNC_SHARE_ROOT: str = unc_share_root()
 _HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
 _FOOTER_OBJECT_NAME: str = "PathAutocompleteFooter"
 # - 폴더 읽기 워커 스레드 이름. 취소한 읽기가 끝났는지 확인할 때 그 스레드를 찾는 데 씀
@@ -95,19 +107,27 @@ class SplitFolderInputTests(unittest.TestCase):
     """입력 경로를 상위 경로와 이름 접두어로 나누는지 검증"""
 
     def test_trailing_separator_lists_all_subfolders(self) -> None:
-        self.assertEqual(split_folder_input("F:\\"), ("F:\\", ""))
+        self.assertEqual(split_folder_input(_FIXED_ROOT), (_FIXED_ROOT, ""))
 
     def test_partial_name_becomes_prefix(self) -> None:
-        self.assertEqual(split_folder_input("F:\\gam"), ("F:\\", "gam"))
+        self.assertEqual(split_folder_input(fake_windows_path(_FIXED_DRIVE, "gam")), (_FIXED_ROOT, "gam"))
 
     def test_won_sign_is_normalized(self) -> None:
-        self.assertEqual(split_folder_input("F:₩gam"), ("F:\\", "gam"))
+        self.assertEqual(split_folder_input(fake_won_path(_FIXED_DRIVE, "gam")), (_FIXED_ROOT, "gam"))
 
     def test_forward_slash_is_kept_as_separator(self) -> None:
-        self.assertEqual(split_folder_input("C:/Users/"), ("C:/Users/", ""))
+        forward_slash = fake_path(bare_drive(FAKE_ROOT), "Users") + "/"
+        self.assertEqual(split_folder_input(forward_slash), (forward_slash, ""))
 
     def test_last_spec_of_multi_folder_input_is_used(self) -> None:
-        self.assertEqual(split_folder_input("C:\\a; D:\\sub"), ("D:\\", "sub"))
+        multi = join_folder_specs(
+            fake_windows_path(bare_drive(FAKE_ROOT), "a"),
+            fake_windows_path(bare_drive(FAKE_SECOND_FIXED_ROOT), "sub"),
+        )
+        self.assertEqual(
+            split_folder_input(multi),
+            (drive_root(FAKE_SECOND_FIXED_ROOT), "sub"),
+        )
 
     def test_empty_input_has_no_base(self) -> None:
         self.assertEqual(split_folder_input("   "), ("", ""))
@@ -117,22 +137,22 @@ class SplitFolderInputTests(unittest.TestCase):
 
     def test_bare_drive_lists_drive_root(self) -> None:
         """드라이브 문자만 입력하면 드라이브 루트의 하위 목록을 읽도록 올림을 검증"""
-        self.assertEqual(split_folder_input("F:"), ("F:\\", ""))
+        self.assertEqual(split_folder_input(_FIXED_DRIVE), (_FIXED_ROOT, ""))
 
     def test_bare_drive_with_prefix_keeps_the_prefix(self) -> None:
-        self.assertEqual(split_folder_input("F:\\gam"), ("F:\\", "gam"))
+        self.assertEqual(split_folder_input(fake_windows_path(_FIXED_DRIVE, "gam")), (_FIXED_ROOT, "gam"))
 
     def test_nested_path_keeps_its_base(self) -> None:
         self.assertEqual(
-            split_folder_input(f"F:{_BACKSLASH}videos{_BACKSLASH}sub"),
-            (f"F:{_BACKSLASH}videos{_BACKSLASH}", "sub"),
+            split_folder_input(fake_windows_path(_FIXED_DRIVE, "videos", "sub")),
+            (fake_windows_path(_FIXED_DRIVE, "videos") + BACKSLASH, "sub"),
         )
 
     def test_relative_name_is_not_read_as_a_drive(self) -> None:
         self.assertEqual(split_folder_input("ab"), ("", "ab"))
 
     def test_unc_share_root_keeps_its_base(self) -> None:
-        share = f"{_UNC_SHARE_ROOT}{_BACKSLASH}"
+        share = f"{_UNC_SHARE_ROOT}{BACKSLASH}"
         self.assertEqual(split_folder_input(share), (share, ""))
 
 
@@ -140,16 +160,34 @@ class ReplaceLastFolderSpecTests(unittest.TestCase):
     """입력 경로의 마지막 폴더 항목만 바꾸는지 검증"""
 
     def test_keeps_the_separator_and_the_space_after_it(self) -> None:
-        self.assertEqual(replace_last_folder_spec("A; b", "C:/x"), "A; C:/x")
+        replacement = fake_path(bare_drive(FAKE_ROOT), "x")
+        self.assertEqual(
+            replace_last_folder_spec(join_folder_specs("A", "b"), replacement),
+            join_folder_specs("A", replacement),
+        )
 
     def test_keeps_a_separator_without_a_space(self) -> None:
-        self.assertEqual(replace_last_folder_spec("A;b", "C:/x"), "A;C:/x")
+        replacement = fake_path(bare_drive(FAKE_ROOT), "x")
+        self.assertEqual(
+            replace_last_folder_spec(join_folder_specs("A", "b", separator=";"), replacement),
+            join_folder_specs("A", replacement, separator=";"),
+        )
 
     def test_replaces_the_whole_input_without_a_separator(self) -> None:
-        self.assertEqual(replace_last_folder_spec("C:/old", "C:/x", os.sep), "C:/x" + os.sep)
+        old_path = fake_path(bare_drive(FAKE_ROOT), "old")
+        replacement = fake_path(bare_drive(FAKE_ROOT), "x")
+        self.assertEqual(
+            replace_last_folder_spec(old_path, replacement, os.sep),
+            replacement + os.sep,
+        )
 
     def test_keeps_every_leading_folder_of_a_long_input(self) -> None:
-        self.assertEqual(replace_last_folder_spec("A; B;  c:", "C:/x"), "A; B;  C:/x")
+        replacement = fake_path(bare_drive(FAKE_ROOT), "x")
+        long_input = f"A; B;  {bare_drive(FAKE_ROOT).lower()}"
+        self.assertEqual(
+            replace_last_folder_spec(long_input, replacement),
+            f"A; B;  {replacement}",
+        )
 
 
 class MultiFolderAutocompleteTests(unittest.TestCase):
@@ -212,20 +250,23 @@ class ParentFolderTests(unittest.TestCase):
     """상위 폴더가 있는 경로에만 상위 항목을 두는지 검증"""
 
     def test_drive_root_has_no_parent(self) -> None:
-        self.assertIsNone(parent_folder("F:\\"))
+        self.assertIsNone(parent_folder(_FIXED_ROOT))
 
     def test_folder_under_drive_points_to_drive_root(self) -> None:
-        self.assertEqual(parent_folder("F:\\videos"), "F:\\")
+        self.assertEqual(parent_folder(fake_windows_path(_FIXED_DRIVE, "videos")), _FIXED_ROOT)
 
     def test_nested_folder_points_to_its_parent(self) -> None:
-        self.assertEqual(parent_folder("F:\\videos\\sub"), "F:\\videos")
+        self.assertEqual(
+            parent_folder(fake_windows_path(_FIXED_DRIVE, "videos", "sub")),
+            fake_windows_path(_FIXED_DRIVE, "videos"),
+        )
 
     def test_unc_share_root_has_no_parent(self) -> None:
         self.assertIsNone(parent_folder(_UNC_SHARE_ROOT))
 
     def test_unc_share_subfolder_points_to_share(self) -> None:
         self.assertEqual(
-            parent_folder(f"{_UNC_SHARE_ROOT}{_BACKSLASH}sub"), _UNC_SHARE_ROOT
+            parent_folder(fake_windows_path(_UNC_SHARE_ROOT, "sub")), _UNC_SHARE_ROOT
         )
 
     def test_relative_name_has_no_parent(self) -> None:
@@ -340,7 +381,7 @@ class BareDriveListingTests(unittest.TestCase):
         return entry
 
     def test_bare_drive_resolves_to_the_drive_root(self) -> None:
-        self.assertEqual(resolve_listing_base("F:"), ("F:\\", ""))
+        self.assertEqual(resolve_listing_base(_FIXED_DRIVE), (_FIXED_ROOT, ""))
 
     def test_listing_for_a_bare_drive_has_absolute_drive_root_children(self) -> None:
         """`F:` 입력의 하위 폴더가 드라이브 루트를 포함한 절대 경로로 만들어지는지 검증"""
@@ -350,12 +391,14 @@ class BareDriveListingTests(unittest.TestCase):
             mock.patch.object(module.os.path, "isdir", return_value=True),
             mock.patch.object(module.os, "scandir", scandir),
         ):
-            listing = build_listing("F:", PATH_AC_MAX_FOLDERS, lambda: False)
+            listing = build_listing(_FIXED_DRIVE, PATH_AC_MAX_FOLDERS, lambda: False)
         assert listing is not None
-        self.assertEqual(listing.base_dir, "F:\\")
-        self.assertEqual(listing.folders, ("F:\\subFolder",))
+        self.assertEqual(listing.base_dir, _FIXED_ROOT)
+        self.assertEqual(
+            listing.folders, (fake_windows_path(_FIXED_DRIVE, "subFolder"),)
+        )
         self.assertIsNone(listing.parent)
-        scandir.assert_called_once_with("F:\\")
+        scandir.assert_called_once_with(_FIXED_ROOT)
 
 
     """워커 스레드 읽기 요청과 결과 전달을 검증"""
@@ -409,8 +452,11 @@ class FolderAutocompletePopupTests(unittest.TestCase):
 
     def _listing(self, *, parent: str | None, truncated: bool = False) -> FolderListing:
         return FolderListing(
-            base_dir="F:\\",
-            folders=("F:\\alpha", "F:\\beta"),
+            base_dir=_FIXED_ROOT,
+            folders=(
+                fake_windows_path(_FIXED_DRIVE, "alpha"),
+                fake_windows_path(_FIXED_DRIVE, "beta"),
+            ),
             parent=parent,
             truncated=truncated,
         )
@@ -420,7 +466,7 @@ class FolderAutocompletePopupTests(unittest.TestCase):
         self.assertTrue(self._popup.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus)
 
     def test_listing_puts_parent_row_first_and_selects_nothing(self) -> None:
-        self._popup.show_listing(self._listing(parent="F:\\"))
+        self._popup.show_listing(self._listing(parent=_FIXED_ROOT))
         self.assertEqual(self._popup.list_folders.count(), 3)
         self.assertEqual(_item_text(self._popup, 0), PARENT_ROW_TEXT)
         self.assertEqual(_item_text(self._popup, 1), "alpha")
@@ -572,12 +618,14 @@ class FolderAutocompletePopupTests(unittest.TestCase):
         self.assertIsNone(self._popup._anchor_provider)
 
     def test_move_selection_starts_at_ends_and_clamps(self) -> None:
-        self._popup.show_listing(self._listing(parent="F:\\"))
+        self._popup.show_listing(self._listing(parent=_FIXED_ROOT))
         self._popup.move_selection(1)
         self.assertEqual(self._popup.current_row_text(), PARENT_ROW_TEXT)
         self._popup.move_selection(100)
         self.assertEqual(self._popup.current_row_text(), "beta")
-        self.assertEqual(self._popup.selected_folder(), "F:\\beta")
+        self.assertEqual(
+            self._popup.selected_folder(), fake_windows_path(_FIXED_DRIVE, "beta")
+        )
 
     def test_move_selection_up_from_none_starts_at_last_row(self) -> None:
         self._popup.show_listing(self._listing(parent=None))
@@ -595,7 +643,7 @@ class FolderAutocompletePopupTests(unittest.TestCase):
         item = self._popup.list_folders.item(1)
         assert item is not None
         self._popup._on_item_clicked(item)
-        self.assertEqual(activated, ["F:\\beta"])
+        self.assertEqual(activated, [fake_windows_path(_FIXED_DRIVE, "beta")])
 
     def test_escape_while_shown_closes_and_lets_the_edit_cancel(self) -> None:
         """목록이 열린 채 입력 칸에서 Esc를 누르면 닫기만 하고 이벤트는 넘기는지 검증"""
@@ -648,13 +696,18 @@ class FolderAutocompletePopupTests(unittest.TestCase):
 
     def test_empty_listing_with_parent_shows_only_the_parent_row(self) -> None:
         self._popup.show_listing(
-            FolderListing(base_dir="F:\\sub", folders=(), parent="F:\\", truncated=False)
+            FolderListing(
+                base_dir=fake_windows_path(_FIXED_DRIVE, "sub"),
+                folders=(),
+                parent=_FIXED_ROOT,
+                truncated=False,
+            )
         )
         self.assertEqual(self._popup.list_folders.count(), 1)
         self.assertEqual(_item_text(self._popup, 0), PARENT_ROW_TEXT)
 
     def test_hidden_popup_clears_selection(self) -> None:
-        self._popup.show_listing(self._listing(parent="F:\\"))
+        self._popup.show_listing(self._listing(parent=_FIXED_ROOT))
         self._popup.move_selection(1)
         self._popup._on_hidden()
         self.assertIsNone(self._popup.selected_folder())
@@ -676,8 +729,10 @@ class FolderAutocompletePopupTests(unittest.TestCase):
         self._popup.show_reading(self._anchor)
         self._popup.show_listing(
             FolderListing(
-                base_dir="F:\\",
-                folders=tuple(f"F:\\folder{i}" for i in range(25)),
+                base_dir=_FIXED_ROOT,
+                folders=tuple(
+                    fake_windows_path(_FIXED_DRIVE, f"folder{i}") for i in range(25)
+                ),
                 parent=None,
                 truncated=True,
             )
@@ -956,7 +1011,7 @@ class PathAutocompleteTests(unittest.TestCase):
         self.assertFalse(self._autocomplete.is_open)
 
     def test_empty_listing_closes_the_dropdown(self) -> None:
-        listing = FolderListing(base_dir="F:\\", folders=(), parent=None, truncated=False)
+        listing = FolderListing(base_dir=_FIXED_ROOT, folders=(), parent=None, truncated=False)
         self._autocomplete._on_listing_ready(self._autocomplete.request_id, listing)
         self.assertFalse(self._autocomplete.is_open)
 

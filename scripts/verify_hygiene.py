@@ -107,6 +107,9 @@ LEAK_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 IGNORE_MARKER: str = "hygiene: ignore"
+FAKE_PATH_HELPER_REL_PATH: str = "tests/_fake_paths.py"
+FAKE_PATH_BASELINE_REL_PATH: str = "scripts/fake_path_baseline.json"
+FAKE_PATH_VIOLATION_REASON: str = "fake drive path outside tests/_fake_paths.py, use the helper"
 
 
 @dataclass(frozen=True)
@@ -137,6 +140,51 @@ def _normalize_rel_path(rel_posix_path: str) -> str:
 
 def _is_test_path(norm_posix_path: str) -> bool:
     return norm_posix_path == "tests" or norm_posix_path.startswith("tests/")
+
+
+def _is_fake_path_baseline_target(norm_posix_path: str) -> bool:
+    """가짜 드라이브 경로 기준선을 적용할 테스트 파일인지 판별
+
+    - 가짜 경로 단일 공급 모듈은 기준선 대상에서 제외
+    """
+    return (
+        _is_test_path(norm_posix_path)
+        and norm_posix_path != FAKE_PATH_HELPER_REL_PATH
+    )
+
+
+def count_windows_drive_path_matches(text: str) -> int:
+    """`hygiene: ignore` 줄을 건너뛰고 드라이브 경로 패턴 일치 수를 셈"""
+    return sum(
+        len(WINDOWS_DRIVE_PATH_RE.findall(line))
+        for line in text.splitlines()
+        if IGNORE_MARKER not in line
+    )
+
+
+def fake_path_baseline_path(root: pathlib.Path) -> pathlib.Path:
+    """저장소 루트 아래 가짜 드라이브 경로 기준선 JSON 경로를 돌려줌"""
+    return root / FAKE_PATH_BASELINE_REL_PATH
+
+
+def load_fake_path_baseline(path: pathlib.Path) -> dict[str, int]:
+    """가짜 드라이브 경로 기준선 JSON을 읽음(파일이 없으면 빈 기준선)"""
+    if not path.is_file():
+        return {}
+    data: object = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{path.name}: 기준선은 JSON 객체여야 함")
+    baseline: dict[str, int] = {}
+    for key, value in data.items():
+        if (
+            not isinstance(key, str)
+            or not isinstance(value, int)
+            or isinstance(value, bool)
+            or value < 0
+        ):
+            raise ValueError(f"{path.name}: '{key}' 항목은 음이 아닌 정수여야 함")
+        baseline[_normalize_rel_path(key)] = value
+    return baseline
 
 
 def _detect_windows_drive_reason(line: str, norm_posix_path: str) -> str | None:
@@ -242,10 +290,12 @@ def run_hygiene_check(
     repo_root: pathlib.Path,
     staged_only: bool = False,
     content_root: pathlib.Path | None = None,
+    baseline_path: pathlib.Path | None = None,
 ) -> tuple[list[HygieneViolation], int]:
     """대상 파일 목록에 대해 금지 경로와 로컬 정보 유출 규칙을 검증"""
     paths = collect_target_paths(staged_only=staged_only)
     read_root = content_root or repo_root
+    baseline = load_fake_path_baseline(baseline_path or fake_path_baseline_path(read_root))
     violations: list[HygieneViolation] = []
 
     for rel in paths:
@@ -263,7 +313,81 @@ def run_hygiene_check(
         text = file_path.read_text(encoding="utf-8", errors="replace")
         violations.extend(scan_text(rel, text))
 
+        norm = _normalize_rel_path(rel)
+        if not _is_fake_path_baseline_target(norm):
+            continue
+        count = count_windows_drive_path_matches(text)
+        allowed = baseline.get(norm, 0)
+        if count > allowed:
+            violations.append(
+                HygieneViolation(
+                    path=norm,
+                    line=None,
+                    reason=FAKE_PATH_VIOLATION_REASON,
+                    snippet=f"count {count} > baseline {allowed}",
+                )
+            )
+        elif count < allowed:
+            print(
+                f"[hygiene] note: {norm} has {count} fake drive path matches below "
+                f"baseline {allowed}; lower scripts/fake_path_baseline.json with "
+                "--write-fake-path-baseline",
+                file=sys.stderr,
+            )
+
     return violations, len(paths)
+
+
+def write_fake_path_baseline(repo_root: pathlib.Path) -> int:
+    """현재 테스트 파일의 드라이브 경로 일치 수로 기준선 JSON을 다시 씀
+
+    - 기존 기준선보다 늘어난 항목이 있으면 쓰지 않고 실패
+    - 기준선 파일이 없으면 현재 수치로 새로 만듦
+    - 파일이 사라졌거나 수치가 0인 항목은 지움
+    """
+    baseline_path = fake_path_baseline_path(repo_root)
+    existing = (
+        load_fake_path_baseline(baseline_path) if baseline_path.is_file() else None
+    )
+    current: dict[str, int] = {}
+    for rel in collect_target_paths(staged_only=False):
+        norm = _normalize_rel_path(rel)
+        if not _is_fake_path_baseline_target(norm):
+            continue
+        file_path = repo_root / norm
+        if not file_path.is_file() or not is_scannable_path(file_path):
+            continue
+        text = file_path.read_text(encoding="utf-8", errors="replace")
+        count = count_windows_drive_path_matches(text)
+        if count > 0:
+            current[norm] = count
+
+    if existing is not None:
+        raised = [
+            f"{path}: {existing.get(path, 0)} -> {count}"
+            for path, count in sorted(current.items())
+            if count > existing.get(path, 0)
+        ]
+        if raised:
+            for item in raised:
+                print(
+                    f"[hygiene] fake path baseline cannot be raised ({item}); "
+                    "use tests/_fake_paths.py instead",
+                    file=sys.stderr,
+                )
+            return 1
+
+    ordered = dict(sorted(current.items()))
+    baseline_path.parent.mkdir(parents=True, exist_ok=True)
+    baseline_path.write_text(
+        json.dumps(ordered, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    print(
+        f"[hygiene] wrote fake path baseline "
+        f"({len(ordered)} files, {sum(ordered.values())} matches)"
+    )
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -282,13 +406,30 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="본문을 읽을 루트 디렉터리(스테이징 스냅샷 검사 시 지정).",
     )
+    parser.add_argument(
+        "--write-fake-path-baseline",
+        action="store_true",
+        help="현재 테스트 파일의 가짜 드라이브 경로 일치 수로 기준선 JSON을 다시 씁니다(늘리기 불가).",
+    )
     args = parser.parse_args(argv)
 
     repo_root = pathlib.Path(__file__).resolve().parent.parent
+    if args.write_fake_path_baseline:
+        return write_fake_path_baseline(repo_root)
+
+    baseline_path = fake_path_baseline_path(repo_root)
+    if args.content_root is not None:
+        stage_baseline = fake_path_baseline_path(args.content_root)
+        # - 스테이징 스냅샷에 기준선 파일이 없으면 스크립트 루트, 그다음 작업 트리 기준선을 씀
+        if stage_baseline.is_file():
+            baseline_path = stage_baseline
+        elif not baseline_path.is_file():
+            baseline_path = fake_path_baseline_path(pathlib.Path.cwd())
     violations, checked_count = run_hygiene_check(
         repo_root,
         staged_only=bool(args.staged),
         content_root=args.content_root,
+        baseline_path=baseline_path,
     )
 
     if violations:

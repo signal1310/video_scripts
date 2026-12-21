@@ -1,4 +1,5 @@
 import io
+import json
 import pathlib
 import tempfile
 import unittest
@@ -228,6 +229,162 @@ class TestVerifyHygiene(unittest.TestCase):
             self.assertEqual(verify_hygiene.collect_target_paths(staged_only=True), ["linked.txt"])
         git_args = check_output.call_args.args[0]
         self.assertIn("--diff-filter=ACMRT", git_args)
+
+    def test_fake_drive_path_rule_reports_count_above_baseline(self) -> None:
+        """테스트 파일의 드라이브 경로 일치 수가 기준선을 넘으면 위반으로 보고하는지 검증"""
+        drive_path = "C:" + "/dummy"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            scripts_dir = root / "scripts"
+            scripts_dir.mkdir()
+            (scripts_dir / "fake_path_baseline.json").write_text(
+                json.dumps({"tests/test_sample.py": 1}), encoding="utf-8"
+            )
+            sample = root / "tests" / "test_sample.py"
+            sample.parent.mkdir(parents=True)
+            sample.write_text(
+                f'FIRST = "{drive_path}"\nSECOND = "{drive_path}"\n',
+                encoding="utf-8",
+            )
+            with patch(
+                "scripts.verify_hygiene.collect_target_paths",
+                return_value=["tests/test_sample.py"],
+            ):
+                violations, _count = run_hygiene_check(root)
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0].path, "tests/test_sample.py")
+            self.assertEqual(violations[0].reason, verify_hygiene.FAKE_PATH_VIOLATION_REASON)
+
+    def test_fake_drive_path_rule_passes_at_baseline_and_notes_lower_count(self) -> None:
+        """기준선과 같으면 통과하고, 기준선보다 적으면 고칠 수 있다는 안내를 stderr에 남기는지 검증"""
+        drive_path = "C:" + "/dummy"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            scripts_dir = root / "scripts"
+            scripts_dir.mkdir()
+            baseline_file = scripts_dir / "fake_path_baseline.json"
+            sample = root / "tests" / "test_sample.py"
+            sample.parent.mkdir(parents=True)
+            sample.write_text(f'ROOT = "{drive_path}"\n', encoding="utf-8")
+            baseline_file.write_text(
+                json.dumps({"tests/test_sample.py": 1}), encoding="utf-8"
+            )
+            with patch(
+                "scripts.verify_hygiene.collect_target_paths",
+                return_value=["tests/test_sample.py"],
+            ):
+                at_baseline_err = io.StringIO()
+                with redirect_stderr(at_baseline_err):
+                    violations_at, _count = run_hygiene_check(root)
+                self.assertEqual(violations_at, [])
+                self.assertNotIn("below baseline", at_baseline_err.getvalue())
+
+                baseline_file.write_text(
+                    json.dumps({"tests/test_sample.py": 2}), encoding="utf-8"
+                )
+                below_err = io.StringIO()
+                with redirect_stderr(below_err):
+                    violations_below, _count = run_hygiene_check(root)
+                self.assertEqual(violations_below, [])
+                self.assertIn("below baseline", below_err.getvalue())
+
+    def test_fake_path_helper_is_exempt_from_baseline(self) -> None:
+        """가짜 경로 단일 공급 모듈의 드라이브 경로는 기준선 검사에서 제외되는지 검증"""
+        drive_path = "C:" + "/dummy"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            helper = root / "tests" / "_fake_paths.py"
+            helper.parent.mkdir()
+            helper.write_text(f'ROOT = "{drive_path}"\n', encoding="utf-8")
+            with patch(
+                "scripts.verify_hygiene.collect_target_paths",
+                return_value=["tests/_fake_paths.py"],
+            ):
+                violations, _count = run_hygiene_check(root)
+            self.assertEqual(violations, [])
+
+    def test_non_test_drive_path_is_still_rejected(self) -> None:
+        """테스트 밖 파일의 드라이브 절대 경로는 기준선과 무관하게 계속 거부하는지 검증"""
+        drive_path = "C:" + "/dummy"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            source = root / "src" / "sample.py"
+            source.parent.mkdir()
+            source.write_text(f'ROOT = "{drive_path}"\n', encoding="utf-8")
+            with patch(
+                "scripts.verify_hygiene.collect_target_paths",
+                return_value=["src/sample.py"],
+            ):
+                violations, _count = run_hygiene_check(root)
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0].reason, "Windows 드라이브 절대 경로")
+
+    def test_write_fake_path_baseline_refuses_raise_and_lowers_entries(self) -> None:
+        """기준선 쓰기가 늘리기를 거부하고, 내려가거나 사라진 항목은 POSIX 키로 다시 쓰는지 검증"""
+        first = "C:" + "/one"
+        second = "D:" + "/two"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "scripts").mkdir()
+            tests_dir = root / "tests"
+            tests_dir.mkdir()
+            (tests_dir / "test_lower.py").write_text(
+                f'A = "{first}"\nB = "{second}"\n', encoding="utf-8"
+            )
+            (tests_dir / "test_stay.py").write_text(f'A = "{first}"\n', encoding="utf-8")
+            baseline_file = root / "scripts" / "fake_path_baseline.json"
+            baseline_file.write_text(
+                json.dumps({"tests/test_lower.py": 1}), encoding="utf-8"
+            )
+            fake_script = str(root / "scripts" / "verify_hygiene.py")
+            targets = ["tests\\test_lower.py", "tests/test_stay.py"]
+            with (
+                patch.object(verify_hygiene, "__file__", fake_script),
+                patch("scripts.verify_hygiene.collect_target_paths", return_value=targets),
+            ):
+                refused_err = io.StringIO()
+                with redirect_stderr(refused_err):
+                    refused_code = main(["--write-fake-path-baseline"])
+                self.assertEqual(refused_code, 1)
+                self.assertIn("cannot be raised", refused_err.getvalue())
+                self.assertEqual(
+                    json.loads(baseline_file.read_text(encoding="utf-8")),
+                    {"tests/test_lower.py": 1},
+                )
+
+                baseline_file.write_text(
+                    json.dumps(
+                        {
+                            "tests/test_lower.py": 3,
+                            "tests/test_stay.py": 1,
+                            "tests/test_gone.py": 4,
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                with redirect_stdout(io.StringIO()):
+                    lowered_code = main(["--write-fake-path-baseline"])
+                self.assertEqual(lowered_code, 0)
+            written = json.loads(baseline_file.read_text(encoding="utf-8"))
+            self.assertEqual(
+                written, {"tests/test_lower.py": 2, "tests/test_stay.py": 1}
+            )
+            for key in written:
+                self.assertNotIn("\\", key)
+                self.assertTrue((root / key).is_file(), key)
+
+            baseline_file.unlink()
+            with (
+                patch.object(verify_hygiene, "__file__", fake_script),
+                patch("scripts.verify_hygiene.collect_target_paths", return_value=targets),
+                redirect_stdout(io.StringIO()),
+            ):
+                bootstrap_code = main(["--write-fake-path-baseline"])
+            self.assertEqual(bootstrap_code, 0)
+            self.assertEqual(
+                json.loads(baseline_file.read_text(encoding="utf-8")),
+                written,
+            )
 
 
 if __name__ == "__main__":

@@ -616,7 +616,7 @@ class CanvasFramePaintTests(GuiTestCase):
         self.assertGreater(frame_image.pixelColor(100, 100).red(), 200)
 
     def test_frame_pair_with_a_crop_covers_the_same_target_as_the_image_pair(self) -> None:
-        """크롭이 있으면 프레임의 활성 화면 영역이 이미지 경로와 같은 대상 사각형에 차는지 검증"""
+        """크롭이 있으면 프레임 경로도 이미지 경로처럼 원본 전체와 활성 화면 사각형을 그리는지 검증"""
         full = self._marked_image()
         compared = _image(200, 100, "#00FF00")
         crop = QRect(100, 50, 200, 100)
@@ -634,24 +634,14 @@ class CanvasFramePaintTests(GuiTestCase):
         image_image = _render(self.canvas)
         self.assertEqual(len(frame_draws), 2)
         self.assertEqual(len(image_draws), 2)
-        for target in image_draws:
-            # - 이미지 경로의 대상 사각형은 기준 크기 그대로
-            self.assertEqual((target.width(), target.height()), (200.0, 100.0))
-        # - 원본 쪽만 크롭이 있어 프레임 전체를 옮겨 그리고, 비교 쪽은 프레임 전체를 그대로 그림
-        self.assertEqual((frame_draws[0].x(), frame_draws[0].y()), (-100.0, -50.0))
-        self.assertEqual((frame_draws[0].width(), frame_draws[0].height()), (400.0, 200.0))
-        self.assertEqual((frame_draws[1].x(), frame_draws[1].y()), (0.0, 0.0))
-        self.assertEqual((frame_draws[1].width(), frame_draws[1].height()), (200.0, 100.0))
-        # - 원본 쪽 프레임 사각형에서 크롭 영역을 떼면 이미지 경로의 대상 사각형과 정확히 겹침
-        scale_x = image_draws[0].width() / crop.width()
-        scale_y = image_draws[0].height() / crop.height()
-        visible = QRectF(
-            frame_draws[0].x() + crop.x() * scale_x,
-            frame_draws[0].y() + crop.y() * scale_y,
-            crop.width() * scale_x,
-            crop.height() * scale_y,
+        # - 원본은 자르지 않은 전체 프레임, 비교 쪽은 활성 화면 크기 자리에 그림
+        self.assertEqual(
+            (frame_draws[0].width(), frame_draws[0].height()), (400.0, 200.0)
         )
-        self.assertEqual(visible, image_draws[0])
+        self.assertEqual(
+            (frame_draws[1].width(), frame_draws[1].height()), (200.0, 100.0)
+        )
+        self.assertEqual(frame_draws, image_draws)
         self.assertEqual(frame_image.pixelColor(10, 10), image_image.pixelColor(10, 10))
         self.assertEqual(frame_image.pixelColor(390, 190), image_image.pixelColor(390, 190))
         self.assertEqual(frame_image.pixelColor(100, 100), image_image.pixelColor(100, 100))
@@ -675,14 +665,15 @@ class CanvasFrameModeTests(GuiTestCase):
         painter.end()
         return image
 
-    def test_frame_pair_draws_the_same_pixels_as_the_cropped_copy_in_every_mode(self) -> None:
-        """프레임을 직접 그려도 잘라낸 복사본을 그린 화면과 세 모드 모두 같은지 검증
+    def test_frame_pair_draws_the_same_pixels_as_the_image_pair_in_every_mode(self) -> None:
+        """프레임을 직접 그려도 같은 원본 전체와 크롭을 가진 이미지 경로와 세 모드 모두 같은지 검증
 
         - 작은 프레임은 맞춤에서 2배로 확대되므로, 화소가 같은지 보려면 픽셀 그대로를 고름
         - 다른 방식은 100%를 넘는 확대에서 부드럽게 그리는 것이 의도된 동작
         """
         full = self._marked_image()
         compared = _image(200, 100, "#00FF00")
+        crop = QRect(100, 50, 200, 100)
         self.canvas.set_magnify_filter("nearest")
         for mode in (MODE_SPLIT, MODE_TOGGLE, MODE_SIDE):
             with self.subTest(mode=mode):
@@ -691,18 +682,20 @@ class CanvasFrameModeTests(GuiTestCase):
                 self.canvas.set_images(
                     FramePayload.of_frame(QVideoFrame(full)),
                     FramePayload.of_frame(QVideoFrame(compared)),
-                    crop=QRect(100, 50, 200, 100),
+                    crop=crop,
                 )
                 frame_image = _render(self.canvas)
                 self.canvas.set_images(
-                    full.copy(100, 50, 200, 100), _image(200, 100, "#00FF00")
+                    FramePayload.of_image(full),
+                    FramePayload.of_image(compared),
+                    crop=crop,
                 )
-                copied = _render(self.canvas)
+                image_image = _render(self.canvas)
                 differences = [
                     (x, y)
                     for y in range(0, self.canvas.height(), 13)
                     for x in range(0, self.canvas.width(), 13)
-                    if frame_image.pixelColor(x, y) != copied.pixelColor(x, y)
+                    if frame_image.pixelColor(x, y) != image_image.pixelColor(x, y)
                 ]
                 self.assertEqual(differences, [])
         self.canvas.set_mode(MODE_SPLIT)
@@ -766,9 +759,11 @@ class CanvasSourceRectTests(GuiTestCase):
         copied_scale = self.canvas.scale()
         copied = _render(self.canvas)
         self.canvas.set_images(full, _image(200, 100, "#00FF00"), crop=QRect(100, 50, 200, 100))
-        # - 크롭 기준 200x100이라 맞춤 2배에서 대상 사각형도 400x200
-        for rect in _drawn_payloads(self.canvas):
-            self.assertEqual((rect.width(), rect.height()), (400.0, 200.0))
+        # - 원본은 전체 400x200을 여백과 함께, 결과는 활성 화면 200x100을 2배 사각형에 그림
+        rects = _drawn_payloads(self.canvas)
+        self.assertEqual(len(rects), 2)
+        self.assertEqual((rects[0].width(), rects[0].height()), (800.0, 400.0))
+        self.assertEqual((rects[1].width(), rects[1].height()), (400.0, 200.0))
         self.assertAlmostEqual(self.canvas.scale(), copied_scale)
         source = _render(self.canvas)
         self.assertEqual(source.size(), copied.size())
@@ -777,8 +772,8 @@ class CanvasSourceRectTests(GuiTestCase):
         self.assertEqual(source.pixelColor(100, 100), copied.pixelColor(100, 100))
         self.assertGreater(source.pixelColor(100, 100).red(), 200)
 
-    def test_crop_reference_size_reaches_every_mode_and_the_stage_outline(self) -> None:
-        """좌우 비교, 즉시 전환, 분할선과 바깥 경계 점선이 모두 사각형 크기를 기준으로 쓰는지 검증"""
+    def test_crop_reference_size_reaches_every_mode_with_full_original_margins(self) -> None:
+        """좌우 비교, 즉시 전환, 분할선의 기준 크기는 활성 화면이고 원본은 전체 크기로 여백과 함께 그려지는지 검증"""
         full = self._marked_image()
         self.canvas.set_images(full, _image(200, 100, "#00FF00"), crop=QRect(100, 50, 200, 100))
         side_half = (self.canvas.width() - SIDE_GAP_PX) / 2
@@ -792,13 +787,25 @@ class CanvasSourceRectTests(GuiTestCase):
                 self.canvas.fit()
                 self.assertAlmostEqual(self.canvas.scale(), expected, places=4)
                 rects = _drawn_payloads(self.canvas)
-                self.assertTrue(rects)
-                for rect in rects:
-                    self.assertAlmostEqual(rect.width(), 200 * expected, places=4)
-                    self.assertAlmostEqual(rect.height(), 100 * expected, places=4)
+                if mode == MODE_TOGGLE:
+                    self.assertEqual(len(rects), 1)
+                    self.assertAlmostEqual(rects[0].width(), 200 * expected, places=4)
+                    self.assertAlmostEqual(rects[0].height(), 100 * expected, places=4)
+                    self.canvas.set_original_pinned(True)
+                    original_rects = _drawn_payloads(self.canvas)
+                    self.assertEqual(len(original_rects), 1)
+                    self.assertAlmostEqual(original_rects[0].width(), 400 * expected, places=4)
+                    self.assertAlmostEqual(original_rects[0].height(), 200 * expected, places=4)
+                    self.canvas.set_original_pinned(False)
+                    continue
+                self.assertEqual(len(rects), 2)
+                self.assertAlmostEqual(rects[0].width(), 400 * expected, places=4)
+                self.assertAlmostEqual(rects[0].height(), 200 * expected, places=4)
+                self.assertAlmostEqual(rects[1].width(), 200 * expected, places=4)
+                self.assertAlmostEqual(rects[1].height(), 100 * expected, places=4)
 
-    def test_stage_outline_follows_the_crop_rect(self) -> None:
-        """바깥 경계 점선이 자르지 않은 원본 크기가 아니라 사각형 크기 자리에 그려지는지 검증"""
+    def test_stage_outline_follows_the_result_rect_in_split_mode(self) -> None:
+        """분할선 오른쪽 결과 점선이 원본 전체가 아니라 활성 화면 사각형 자리에 그려지는지 검증"""
         full = self._marked_image()
         self.canvas.set_images(full, _image(200, 100, "#00FF00"), crop=QRect(100, 50, 200, 100))
         self.canvas.apply_stage_style(DARK_PALETTE, "black", True)
@@ -817,7 +824,7 @@ class CanvasSourceRectTests(GuiTestCase):
             if image.pixelColor(x, y).name().upper() == outline.name().upper()
         ]
         self.assertTrue(top_line)
-        # - 점선은 원본 400px 폭이 아니라 사각형 200px 폭까지만 그려짐
+        # - 결과 점선은 활성 화면 폭까지만 그려짐
         self.assertLess(max(top_line), left + 210)
 
     def test_out_of_range_crop_is_ignored(self) -> None:
@@ -1063,16 +1070,66 @@ class CanvasMarginModeTests(GuiTestCase):
         """화면 좌표의 페이로드 사각형(원본 전체, 활성 화면 순서)"""
         return _drawn_payloads(self.canvas)
 
-    def test_outline_off_keeps_drawing_only_the_crop_area(self) -> None:
+    def _has_outline_in(
+        self, image: QImage, *, x_from: int, x_to: int, y_from: int, y_to: int
+    ) -> bool:
+        """주어진 화면 범위에 점선 색 화소가 있는지"""
+        if x_from > x_to or y_from > y_to:
+            return False
+        color = QColor(DARK_PALETTE.media_stage_outline).name().upper()
+        for y in range(max(0, y_from), min(image.height(), y_to + 1)):
+            for x in range(max(0, x_from), min(image.width(), x_to + 1)):
+                if image.pixelColor(x, y).name().upper() == color:
+                    return True
+        return False
+
+    def _has_top_outline(self, image: QImage, rect: QRectF, *, x_from: int, x_to: int) -> bool:
+        """rect 윗변 띠에 점선 색 화소가 있는지"""
+        top = round(rect.top())
+        return self._has_outline_in(image, x_from=x_from, x_to=x_to, y_from=top - 2, y_to=top + 1)
+
+    def test_outline_off_still_shows_margins_and_background_without_dotted_pixels(self) -> None:
         self._load(outline=False)
+        self.canvas.apply_zoom_scale(0.5)
         draws = self._image_draws()
         self.assertEqual(len(draws), 2)
-        for target, _source in draws:
-            self.assertEqual((target.width(), target.height()), (200.0, 100.0))
-        # - 원본은 잘린 영역만 그리므로 원본 사각형이 크롭과 같음
-        source = draws[0][1]
+        original_target, original_source = draws[0]
+        result_target, _result_source = draws[1]
+        # - 원본은 자르지 않은 전체(400x200)를 여백과 함께, 결과는 활성 화면(200x100) 크기로 그림
+        self.assertEqual((original_target.width(), original_target.height()), (400.0, 200.0))
         self.assertEqual(
-            (source.x(), source.y(), source.width(), source.height()), (100.0, 50.0, 200.0, 100.0)
+            (
+                original_source.x(),
+                original_source.y(),
+                original_source.width(),
+                original_source.height(),
+            ),
+            (0.0, 0.0, 400.0, 200.0),
+        )
+        self.assertEqual((result_target.width(), result_target.height()), (200.0, 100.0))
+        full, crop_rect = self._payload_rects()
+        self.assertGreater(full.width(), crop_rect.width())
+        image = _render(self.canvas)
+        self.assertFalse(
+            self._has_outline_in(
+                image, x_from=0, x_to=image.width() - 1, y_from=0, y_to=image.height() - 1
+            )
+        )
+        # - 분할선 왼쪽은 원본의 여백 화소가 보이고 오른쪽 결과 바깥은 배경 색으로 칠함
+        self.assertEqual(image.pixelColor(110, 60).name().upper(), "#0000FF")
+        self.assertEqual(
+            image.pixelColor(260, 100).name().upper(),
+            QColor(DARK_PALETTE.media_bg).name().upper(),
+        )
+        self.canvas.apply_stage_style(DARK_PALETTE, "white", False)
+        white = _render(self.canvas)
+        white_token = QColor(DARK_PALETTE.media_stage_white).name().upper()
+        self.assertEqual(white.pixelColor(260, 100).name().upper(), white_token)
+        self.assertEqual(white.pixelColor(10, 10).name().upper(), white_token)
+        self.assertFalse(
+            self._has_outline_in(
+                white, x_from=0, x_to=white.width() - 1, y_from=0, y_to=white.height() - 1
+            )
         )
 
     def test_outline_on_draws_the_full_original_and_the_result_inside_the_crop(self) -> None:
@@ -1091,77 +1148,201 @@ class CanvasMarginModeTests(GuiTestCase):
         self.assertAlmostEqual(full.x(), -2.0 * self.CROP.x())
 
     def test_panning_and_zooming_out_reaches_the_margin(self) -> None:
-        """이동 제한과 최소 배율이 원본 전체 크기까지 넓어지는지 검증"""
-        self._load(outline=True)
-        self.canvas.apply_zoom_preset("fit")
-        full_fit = min(
-            self.canvas.width() / self.FULL_WIDTH, self.canvas.height() / self.FULL_HEIGHT
-        )
-        # - 여백 모드에서는 맞춤 배율(2배)보다 더 줄여 원본 전체를 볼 수 있어야 함
-        self.canvas.zoom_step(-1)
-        self.assertLess(self.canvas.scale(), 2.0)
-        self.canvas.apply_zoom_scale(full_fit)
-        self.assertAlmostEqual(self.canvas.scale(), full_fit, places=4)
-        self.assertEqual(self.canvas.percent_text(), "100%")
-        full = self._payload_rects()[0]
-        self.assertAlmostEqual(full.x(), 0.0, places=4)
-        self.assertAlmostEqual(full.y(), 0.0, places=4)
-        self.canvas.apply_zoom_preset("400")
-        QApplication.sendEvent(
-            self.canvas, _mouse(QEvent.Type.MouseButtonPress, 100, 50, Qt.MouseButton.LeftButton)
-        )
-        QApplication.sendEvent(self.canvas, _mouse(QEvent.Type.MouseMove, 290, 140, Qt.MouseButton.NoButton))
-        QApplication.sendEvent(
-            self.canvas, _mouse(QEvent.Type.MouseButtonRelease, 290, 140, Qt.MouseButton.NoButton)
-        )
-        # - 여백은 활성 화면 왼쪽 위 바깥이라 음수 오프셋 쪽으로 끌어 와야 보임
-        full = self._payload_rects()[0]
-        self.assertAlmostEqual(full.x(), -410.0)
-        self.assertAlmostEqual(full.y(), -210.0)
-        self.assertLess(full.x(), 0.0)
+        """이동 제한과 최소 배율이 영상 테두리 설정과 무관하게 원본 전체 크기까지 넓어지는지 검증"""
+        for outline in (False, True):
+            with self.subTest(outline=outline):
+                self._load(outline=outline)
+                self.canvas.fit()
+                self.canvas.apply_zoom_preset("fit")
+                full_fit = min(
+                    self.canvas.width() / self.FULL_WIDTH, self.canvas.height() / self.FULL_HEIGHT
+                )
+                # - 여백 모드에서는 맞춤 배율(2배)보다 더 줄여 원본 전체를 볼 수 있어야 함
+                self.canvas.zoom_step(-1)
+                self.assertLess(self.canvas.scale(), 2.0)
+                self.canvas.apply_zoom_scale(full_fit)
+                self.assertAlmostEqual(self.canvas.scale(), full_fit, places=4)
+                self.assertEqual(self.canvas.percent_text(), "100%")
+                full = self._payload_rects()[0]
+                self.assertAlmostEqual(full.x(), 0.0, places=4)
+                self.assertAlmostEqual(full.y(), 0.0, places=4)
+                self.canvas.apply_zoom_preset("400")
+                QApplication.sendEvent(
+                    self.canvas,
+                    _mouse(QEvent.Type.MouseButtonPress, 100, 50, Qt.MouseButton.LeftButton),
+                )
+                QApplication.sendEvent(
+                    self.canvas, _mouse(QEvent.Type.MouseMove, 290, 140, Qt.MouseButton.NoButton)
+                )
+                QApplication.sendEvent(
+                    self.canvas,
+                    _mouse(QEvent.Type.MouseButtonRelease, 290, 140, Qt.MouseButton.NoButton),
+                )
+                # - 여백은 활성 화면 왼쪽 위 바깥이라 음수 오프셋 쪽으로 끌어 와야 보임
+                full = self._payload_rects()[0]
+                self.assertAlmostEqual(full.x(), -410.0)
+                self.assertAlmostEqual(full.y(), -210.0)
+                self.assertLess(full.x(), 0.0)
 
-    def test_margin_mode_draws_outlines_for_the_full_frame_and_the_crop(self) -> None:
-        """점선이 원본 전체 사각형과 결과 사각형 두 곳에 그려지는지 화소로 검증"""
+    def test_split_outline_draws_each_sides_own_image_boundary(self) -> None:
+        """분할선 왼쪽은 원본 전체, 오른쪽은 결과 프레임 경계가 각자 잘려 그려지는지 검증"""
         self._load(outline=True)
-        # - 원본 전체가 화면 안에 들어오는 배율이라 두 점선의 윗변을 모두 볼 수 있음
+        self.canvas.set_mode(MODE_SPLIT)
         self.canvas.apply_zoom_scale(0.5)
-        _APP.processEvents()
+        full, result = self._payload_rects()
         image = _render(self.canvas)
-        outline = QColor(DARK_PALETTE.media_stage_outline).name().upper()
-
-        def has_line(top: float) -> bool:
-            rows = range(max(0, round(top) - 2), max(1, round(top)))
-            return any(
-                image.pixelColor(x, y).name().upper() == outline
-                for y in rows
-                for x in range(0, image.width())
+        divider = int(self.canvas._viewport.split_x())
+        self.assertAlmostEqual(full.width(), 200.0)
+        self.assertAlmostEqual(result.width(), 100.0)
+        self.assertNotAlmostEqual(full.top(), result.top())
+        self.assertTrue(
+            self._has_top_outline(
+                image, full, x_from=max(0, round(full.left()) + 4), x_to=divider - 4
             )
+        )
+        self.assertTrue(
+            self._has_top_outline(
+                image, result, x_from=divider + 4, x_to=round(result.right()) - 4
+            )
+        )
+        # - 각 경계는 자기 쪽으로만 잘려 반대쪽에는 그리지 않음
+        self.assertFalse(
+            self._has_top_outline(
+                image, result, x_from=round(result.left()) + 4, x_to=divider - 4
+            )
+        )
+        self.assertFalse(
+            self._has_top_outline(
+                image, full, x_from=divider + 4, x_to=round(full.right()) - 4
+            )
+        )
 
-        full, crop = self._payload_rects()
-        self.assertTrue(has_line(full.top()))
-        self.assertTrue(has_line(crop.top()))
+    def test_toggle_outline_swaps_boundary_for_pin_and_mouse_peek(self) -> None:
+        """즉시 전환에서 원본 고정과 마우스 누르기에 따라 표시 영상의 경계로 바뀌는지 검증"""
+        self._load(outline=True)
+        self.canvas.set_mode(MODE_SPLIT)
+        self.canvas.apply_zoom_scale(0.5)
+        full, result = self._payload_rects()
+        full_x = (round(full.left()) + 4, round(full.right()) - 4)
+        result_x = (round(result.left()) + 4, round(result.right()) - 4)
+        self.canvas.set_mode(MODE_TOGGLE)
+        self.canvas.set_original_pinned(False)
+        self.canvas.set_peek(False)
+        image = _render(self.canvas)
+        self.assertTrue(self._has_top_outline(image, result, x_from=result_x[0], x_to=result_x[1]))
+        self.assertFalse(self._has_top_outline(image, full, x_from=full_x[0], x_to=full_x[1]))
+        self.canvas.set_original_pinned(True)
+        image = _render(self.canvas)
+        self.assertTrue(self._has_top_outline(image, full, x_from=full_x[0], x_to=full_x[1]))
+        # - 원본을 볼 때 결과/기준 사각형 점선이 겹쳐 그려지지 않음
+        self.assertFalse(self._has_top_outline(image, result, x_from=result_x[0], x_to=result_x[1]))
+        self.canvas.set_original_pinned(False)
+        self.canvas.set_peek(True)
+        image = _render(self.canvas)
+        self.assertTrue(self._has_top_outline(image, full, x_from=full_x[0], x_to=full_x[1]))
+        self.assertFalse(self._has_top_outline(image, result, x_from=result_x[0], x_to=result_x[1]))
+        self.canvas.set_peek(False)
+        image = _render(self.canvas)
+        self.assertTrue(self._has_top_outline(image, result, x_from=result_x[0], x_to=result_x[1]))
+        self.assertFalse(self._has_top_outline(image, full, x_from=full_x[0], x_to=full_x[1]))
+
+    def test_side_outline_draws_each_panels_own_boundary(self) -> None:
+        """좌우 비교 왼쪽 패널은 원본 전체, 오른쪽 패널은 결과 프레임 경계를 그리는지 검증"""
+        self._load(outline=True)
+        self.canvas.set_mode(MODE_SIDE)
+        self.canvas.apply_zoom_scale(0.5)
+        full, result = self._payload_rects()
+        image = _render(self.canvas)
+        half = (self.canvas.width() - SIDE_GAP_PX) / 2
+        right_x = half + SIDE_GAP_PX
+        left_end = int(half) - 1
+        right_start = int(right_x) + 1
+        self.assertGreater(full.width(), result.width())
+        self.assertAlmostEqual(full.width(), 200.0, delta=1.0)
+        self.assertAlmostEqual(result.width(), 100.0, delta=1.0)
+        self.assertTrue(
+            self._has_top_outline(
+                image,
+                full,
+                x_from=max(0, round(full.left()) + 4),
+                x_to=min(left_end, round(full.right()) - 4),
+            )
+        )
+        self.assertTrue(
+            self._has_top_outline(
+                image,
+                result,
+                x_from=max(right_start, round(result.left()) + 4),
+                x_to=min(self.canvas.width() - 1, round(result.right()) - 4),
+            )
+        )
+        # - 오른쪽 패널에는 원본 전체 경계, 왼쪽 패널에는 잘린 결과 경계가 나타나지 않음
+        right_full = QRectF(full.x() + right_x, full.y(), full.width(), full.height())
+        self.assertFalse(
+            self._has_top_outline(
+                image,
+                right_full,
+                x_from=max(right_start, round(right_full.left()) + 4),
+                x_to=min(self.canvas.width() - 1, round(right_full.right()) - 4),
+            )
+        )
+        left_result = QRectF(result.x() - right_x, result.y(), result.width(), result.height())
+        self.assertFalse(
+            self._has_top_outline(
+                image,
+                left_result,
+                x_from=max(0, round(left_result.left()) + 4),
+                x_to=min(left_end, round(left_result.right()) - 4),
+            )
+        )
+
+    def test_downscale_comparison_without_a_crop_keeps_no_margins(self) -> None:
+        """축소 비교처럼 크롭 없는 두 프레임은 여백 표시를 하지 않는지 검증"""
+        self.canvas.apply_stage_style(DARK_PALETTE, "black", False)
+        self.canvas.set_images(
+            _image(self.CROP.width(), self.CROP.height(), "#FF0000"),
+            _image(self.CROP.width(), self.CROP.height(), "#00FF00"),
+        )
+        self.assertFalse(self.canvas._viewport.margin_mode())
+        rects = self._payload_rects()
+        self.assertEqual(len(rects), 2)
+        for rect in rects:
+            self.assertEqual((rect.width(), rect.height()), (400.0, 200.0))
+        image = _render(self.canvas)
+        self.assertFalse(
+            self._has_outline_in(
+                image, x_from=0, x_to=image.width() - 1, y_from=0, y_to=image.height() - 1
+            )
+        )
 
     def test_margin_mode_keeps_the_result_area_empty_in_the_margin_zone(self) -> None:
-        """분할선, 즉시 전환, 좌우 비교에서 결과가 활성 화면 크기로만 그려지는지 검증
+        """분할선, 즉시 전환, 좌우 비교에서 영상 테두리와 무관하게 결과가 활성 화면 크기로만 그려지는지 검증
 
         - 원본은 자르지 않은 전체 크기로 그려지고, 결과는 활성 화면 크기로만 그려져
           여백 구역에는 결과 화면이 나타나지 않음
         """
-        self._load(outline=True)
-        self.canvas.apply_zoom_scale(0.5)
         full = QRectF(0.0, 0.0, float(self.FULL_WIDTH), float(self.FULL_HEIGHT))
         crop_size = QRectF(0.0, 0.0, float(self.CROP.width()), float(self.CROP.height()))
-        for mode in (MODE_SPLIT, MODE_SIDE):
-            with self.subTest(mode=mode):
-                self.canvas.set_mode(mode)
-                targets = [target for target, _source in self._image_draws()]
-                self.assertEqual(targets, [full, crop_size])
-        # - 즉시 전환은 한 쪽만 그리므로 원본을 볼 때 여백, 결과를 볼 때 활성 화면만 그려짐
-        self.canvas.set_mode(MODE_TOGGLE)
-        self.canvas.set_original_pinned(True)
-        self.assertEqual([target for target, _source in self._image_draws()], [full])
-        self.canvas.set_original_pinned(False)
-        self.assertEqual([target for target, _source in self._image_draws()], [crop_size])
+        for outline in (False, True):
+            with self.subTest(outline=outline):
+                self.canvas.set_mode(MODE_SPLIT)
+                self._load(outline=outline)
+                self.canvas.fit()
+                self.canvas.apply_zoom_scale(0.5)
+                for mode in (MODE_SPLIT, MODE_SIDE):
+                    with self.subTest(mode=mode):
+                        self.canvas.set_mode(mode)
+                        targets = [target for target, _source in self._image_draws()]
+                        self.assertEqual(targets, [full, crop_size])
+                # - 즉시 전환은 한 쪽만 그리므로 원본을 볼 때 여백, 결과를 볼 때 활성 화면만 그려짐
+                self.canvas.set_mode(MODE_TOGGLE)
+                self.canvas.set_original_pinned(True)
+                self.assertEqual([target for target, _source in self._image_draws()], [full])
+                self.canvas.set_original_pinned(False)
+                self.assertEqual(
+                    [target for target, _source in self._image_draws()], [crop_size]
+                )
+                self.canvas.set_mode(MODE_SPLIT)
 
 
 class CanvasFramePaintCostTests(GuiTestCase):

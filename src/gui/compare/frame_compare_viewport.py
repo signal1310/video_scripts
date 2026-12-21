@@ -37,7 +37,7 @@ class ViewportFrame:
 
     - base는 두 프레임이 겹쳐 그려지는 기준 크기(crop이 있으면 crop 크기)
     - full은 여백 표시에서 이동 제한과 최소 배율에 쓰는 원본 전체 크기
-    - margin은 경계 점선과 crop이 함께 있어 원본 전체를 보여 주는 상태
+    - margin은 crop과 원본이 함께 있어 원본 전체를 여백과 함께 보여 주는 상태
     """
 
     base: tuple[int, int] | None = None
@@ -71,7 +71,7 @@ class FrameCompareViewport:
         return self._transform
 
     def margin_mode(self) -> bool:
-        """여백 표시 모드인지: 경계 점선과 crop이 함께 있을 때"""
+        """여백 표시 모드인지: crop과 원본이 함께 있을 때"""
         return self._frame.margin
 
     def split_ratio(self) -> float:

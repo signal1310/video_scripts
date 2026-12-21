@@ -682,14 +682,33 @@ class BackgroundCycleViewTests(_ViewCase):
         assert wrap is not None
         self.assertEqual(wrap.property("stagebg"), "white")
 
+    def test_shift_b_repaints_the_margin_background_with_the_outline_off(self) -> None:
+        """여백 표시 중 영상 테두리를 꺼 둔 상태에서도 Shift+B가 캔버스를 다시 칠하는지 검증"""
+        small = ActiveFrame(20, 10, 10, 5)
+        self.view.set_stage_style("black", False)
+        self.load(active_frame=small, result_crop=small)
+        self.view._cycle_background = lambda: "white"
+        repaints: list[int] = []
+        original_update = self.view._canvas.update
+
+        def record(*args: object) -> None:
+            repaints.append(1)
+            original_update(*args)
+
+        self.view._canvas.update = record
+        self.assertTrue(_press(self.view, Qt.Key.Key_B, Qt.KeyboardModifier.ShiftModifier))
+        self.assertEqual(self.view._canvas._background, "white")
+        self.assertTrue(repaints)
+        self.assertTrue(self.view._canvas._viewport.margin_mode())
+
 
 class MarginStageViewTests(_ViewCase):
-    """여백이 잘린 결과 비교에서 테두리 표시가 원본 전체 추출로 이어지는지"""
+    """여백이 잘린 결과 비교에서 영상 테두리와 무관하게 원본 전체를 유지하는지"""
 
     CROP = ActiveFrame(1216, 2160, 1312, 0)
+    SMALL_CROP = ActiveFrame(20, 10, 10, 5)
 
-    def test_result_comparison_extracts_the_full_original_when_the_outline_is_on(self) -> None:
-        self.view.set_stage_style("black", True)
+    def test_result_comparison_extracts_the_full_original_with_the_outline_off(self) -> None:
         self.load(active_frame=self.CROP, result_crop=self.CROP)
         self.assertEqual(self.extractor.crops[-1], (self.CROP, None))
         self.assertTrue(self.extractor.full_frames[-1])
@@ -699,40 +718,57 @@ class MarginStageViewTests(_ViewCase):
         assert rect is not None
         self.assertEqual((rect.x(), rect.y(), rect.width(), rect.height()), (1312, 0, 1216, 2160))
 
-    def test_outline_off_keeps_the_cropped_extraction(self) -> None:
+    def test_result_comparison_keeps_the_full_original_with_the_outline_on(self) -> None:
+        self.view.set_stage_style("black", True)
         self.load(active_frame=self.CROP, result_crop=self.CROP)
         self.assertEqual(self.extractor.crops[-1], (self.CROP, None))
-        self.assertFalse(self.extractor.full_frames[-1])
-        self.assertIsNone(self.view._canvas._original_crop)
+        self.assertTrue(self.extractor.full_frames[-1])
+        rect = self.view._margin_crop_rect(self.view._target())
+        assert rect is not None
+        self.assertEqual((rect.x(), rect.y(), rect.width(), rect.height()), (1312, 0, 1216, 2160))
+
+    def test_precise_frames_keep_margin_display_with_the_outline_off(self) -> None:
+        """영상 테두리를 꺼도 정밀 프레임이 활성 화면 사각형과 함께 원본 전체를 표시하는지 검증"""
+        self.view.set_stage_style("black", False)
+        self.load(active_frame=self.SMALL_CROP, result_crop=self.SMALL_CROP)
+        canvas = self.view._canvas
+        assert canvas._original is not None
+        self.assertEqual((canvas._original.width(), canvas._original.height()), (40, 20))
+        self.assertEqual(canvas._original_crop, QRect(10, 5, 20, 10))
+        self.assertTrue(canvas._viewport.margin_mode())
 
     def test_downscale_comparison_is_never_full_frame(self) -> None:
         """축소 비교는 두 쪽을 같은 영역으로 맞춰야 하므로 여백 표시 대상이 아님을 검증"""
-        self.view.set_stage_style("black", True)
-        self.load(active_frame=self.CROP, result_crop=self.CROP)
-        self.view.set_target("1080p")
-        _wait(self.view)
-        self.assertEqual(self.extractor.crops[-1], (self.CROP, self.CROP))
-        self.assertFalse(self.extractor.full_frames[-1])
+        for outline in (False, True):
+            with self.subTest(outline=outline):
+                self.view.set_stage_style("black", outline)
+                self.load(active_frame=self.CROP, result_crop=self.CROP)
+                self.view.set_target("1080p")
+                _wait(self.view)
+                self.assertEqual(self.extractor.crops[-1], (self.CROP, self.CROP))
+                self.assertFalse(self.extractor.full_frames[-1])
 
-    def test_toggling_the_outline_while_open_reloads_the_frame(self) -> None:
-        """열어 둔 결과 비교에서 테두리 표시를 바꾸면 원본을 새 방식으로 다시 읽는지 검증"""
+    def test_toggling_the_outline_does_not_reload_or_crop_the_source(self) -> None:
+        """열어 둔 결과 비교에서 테두리 표시를 바꿔도 추출을 다시 하지 않고 원본 전체를 유지하는지 검증"""
         self.load(active_frame=self.CROP, result_crop=self.CROP)
         self.assertEqual(len(self.extractor.full_frames), 1)
-        self.view.set_stage_style("black", True)
-        _wait(self.view)
-        self.assertEqual(len(self.extractor.full_frames), 2)
+        with mock.patch.object(self.view, "_request_precise_frame") as request:
+            self.view.set_stage_style("black", True)
+            self.view.set_stage_style("black", False)
+        request.assert_not_called()
+        self.assertEqual(len(self.extractor.full_frames), 1)
         self.assertTrue(self.extractor.full_frames[-1])
-        self.view.set_stage_style("black", False)
+        # - 바꾼 뒤 새로 읽는 프레임도 잘린 원본이 아니라 전체 원본이어야 함
+        self.view.set_time(20.0)
         _wait(self.view)
-        self.assertEqual(len(self.extractor.full_frames), 3)
-        self.assertFalse(self.extractor.full_frames[-1])
+        self.assertTrue(self.extractor.full_frames[-1])
 
     def test_outline_change_without_a_session_does_nothing(self) -> None:
         self.view.set_stage_style("black", True)
         self.assertEqual(self.extractor.full_frames, [])
 
-    def test_outline_change_while_playing_waits_for_the_next_pause_frame(self) -> None:
-        """재생 중에는 프레임을 다시 읽지 않고 일시중지 때 새 방식으로 읽는지 검증"""
+    def test_outline_change_while_playing_keeps_the_margin_frame_on_pause(self) -> None:
+        """재생 중 테두리를 바꿔도 프레임을 다시 읽지 않고 일시중지 프레임도 원본 전체인지 검증"""
         self.load(active_frame=self.CROP, result_crop=self.CROP)
         with mock.patch.object(self.view._engine, "is_playing", return_value=True):
             self.view.set_stage_style("black", True)
@@ -1023,6 +1059,28 @@ class PlaybackTests(_ViewCase):
         self.assertEqual(canvas._original_crop, crop)
         # - 크롭 80x45가 기준이면 맞춤 배율이 그 크기로 화면을 채움
         self.assertAlmostEqual(canvas.scale(), min(canvas.width() / 80, canvas.height() / 45))
+
+    def test_playback_frames_keep_margin_display_with_the_outline_off(self) -> None:
+        """영상 테두리를 꺼도 결과 비교 재생 프레임이 원본 전체와 활성 화면 사각형을 유지하는지 검증"""
+        small = ActiveFrame(20, 10, 10, 5)
+        self.load(active_frame=small, result_crop=small)
+        self.assertEqual(self.engine.loaded["crop"], small)
+        original = QImage(40, 20, QImage.Format.Format_RGB32)
+        original.fill(QColor("#FF0000"))
+        compared = QImage(40, 20, QImage.Format.Format_RGB32)
+        compared.fill(QColor("#0000FF"))
+        crop = QRect(10, 5, 20, 10)
+        self.engine.frames_ready.emit(
+            FramePair(
+                FramePayload.of_image(original),
+                FramePayload.of_image(compared),
+                crop,
+            )
+        )
+        canvas = self.view._canvas
+        self.assertEqual(canvas._original_crop, crop)
+        self.assertTrue(canvas._viewport.margin_mode())
+        self.assertAlmostEqual(canvas.scale(), min(canvas.width() / 20, canvas.height() / 10))
 
     def test_still_frames_reach_the_canvas_without_a_source_rect(self) -> None:
         """정밀 추출 프레임은 이미 잘려 있으므로 캔버스에 사각형 없이 그대로 가는지 검증"""

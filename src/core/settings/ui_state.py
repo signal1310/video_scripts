@@ -329,7 +329,7 @@ class UiState:
         default=DEFAULT_PREVIEW_FRAME_OUTLINE,
         metadata=setting_meta(
             "미리 보기와 전후 비교 창 영상 바깥 경계에 점선을 그릴지 여부. "
-            "여백이 잘린 영상은 원본 전체를 함께 보여 줍니다."
+            "전후 비교 창에서는 지금 보이는 영상의 경계를 따릅니다."
         ),
     )
     compare_magnify_filter: str = field(

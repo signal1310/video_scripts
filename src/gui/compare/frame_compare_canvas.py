@@ -51,7 +51,6 @@ from src.gui.constants import CORNER_RADIUS_MEDIUM_PX
 from src.gui.media_stage import (
     make_outline_pen,
     stage_color,
-    stage_frame_rect,
     stage_outline_rect,
 )
 from src.gui.styles.palettes import DARK_PALETTE, ThemePalette
@@ -143,13 +142,10 @@ class FrameCompareCanvas(QOpenGLWidget):
         """팔레트와 영상 뒤 배경 색, 바깥 경계 점선 표시를 함께 맞춤
 
         - 라벨 색은 팔레트만 따르므로 팔레트 적용도 함께 부름
-        - 점선 표시가 바뀌면 여백 표시 모드도 바뀌므로 이동 제한 안으로 다시 맞춤
+        - 영상 테두리는 점선 표시만 바꾸므로 여백 표시 모드와 이동 제한은 그대로 둠
         """
-        margin_changed = outline != self._frame_outline
         self._background = background
         self._frame_outline = outline
-        if margin_changed:
-            self._viewport.reclamp(self._viewport_frame())
         self.apply_palette(palette)
 
     def set_magnify_filter(self, magnify_filter: str) -> None:
@@ -216,7 +212,7 @@ class FrameCompareCanvas(QOpenGLWidget):
             base=self._reference_size(self._original, self._compared),
             full=None if original is None else (original.width(), original.height()),
             crop=self._original_crop,
-            margin=self._frame_outline and self._original_crop is not None and original is not None,
+            margin=self._original_crop is not None and original is not None,
         )
 
     def _valid_crop(self, original: FramePayload | None, crop: QRect | None) -> QRect | None:
@@ -485,7 +481,7 @@ class FrameCompareCanvas(QOpenGLWidget):
                 generation=generation,
                 allow_gl=allow_gl,
             )
-            self._paint_stage_outline(painter, origin_x, transform, show_original_frame=showing)
+            self._paint_stage_outline(painter, payload, crop, origin_x, transform)
         else:
             self._paint_split(painter, transform, allow_gl=allow_gl)
         self._update_badge_text()
@@ -497,60 +493,30 @@ class FrameCompareCanvas(QOpenGLWidget):
     def _paint_stage_outline(
         self,
         painter: QPainter,
+        payload: FramePayload | None,
+        crop: QRect | None,
         origin_x: float,
         transform: ViewTransform,
-        *,
-        show_original_frame: bool = True,
-        original_clip: QRectF | None = None,
     ) -> None:
-        """켜져 있으면 지금 그려진 영상 사각형 바깥에 점선을 그림
+        """켜져 있으면 지금 그린 영상의 사각형 바깥에 점선을 그림
 
         - 영상 사각형은 배율과 오프셋으로 정해지므로 확대, 이동, 창 크기 변경을 그대로 따름
-        - 여백 표시 모드면 원본이 그려지는 영역 안에서 원본 전체 사각형에도 점선을 그려,
-          잘릴 여백의 바깥 경계를 함께 보여 줌
+        - 여백 표시 모드의 원본은 자르지 않은 전체 사각형, 결과는 활성 화면 사각형이 각각 경계가 됨
         """
-        if not self._frame_outline:
+        if not self._frame_outline or payload is None:
             return
-        payload = self._primary_payload()
-        if payload is None:
-            return
-        reference_width, reference_height = self._reference_size(self._original, self._compared) or (
-            payload.width(),
-            payload.height(),
+        target_width, target_height, shift_x, shift_y, _draw_crop = self._payload_layout(
+            payload, crop
+        )
+        frame = QRectF(
+            origin_x + transform.offset_x + shift_x,
+            transform.offset_y + shift_y,
+            target_width * transform.scale,
+            target_height * transform.scale,
         )
         painter.setPen(make_outline_pen(self._palette.media_stage_outline))
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRect(
-            stage_outline_rect(
-                stage_frame_rect(
-                    (reference_width, reference_height),
-                    transform.scale,
-                    transform.offset_x,
-                    transform.offset_y,
-                    origin_x,
-                )
-            )
-        )
-        original = self._original
-        if not show_original_frame or not self._viewport.margin_mode() or original is None:
-            return
-        margin_x, margin_y = self._viewport.margin_offset()
-        if original_clip is not None:
-            painter.save()
-            painter.setClipRect(original_clip)
-        painter.drawRect(
-            stage_outline_rect(
-                stage_frame_rect(
-                    (original.width(), original.height()),
-                    transform.scale,
-                    transform.offset_x + margin_x,
-                    transform.offset_y + margin_y,
-                    origin_x,
-                )
-            )
-        )
-        if original_clip is not None:
-            painter.restore()
+        painter.drawRect(stage_outline_rect(frame))
 
     def _paint_side(self, painter: QPainter, transform: ViewTransform, *, allow_gl: bool) -> None:
         half = (self.width() - SIDE_GAP_PX) / 2
@@ -568,7 +534,7 @@ class FrameCompareCanvas(QOpenGLWidget):
             clip=left_clip,
             allow_gl=allow_gl,
         )
-        self._paint_stage_outline(painter, 0.0, transform, original_clip=left_clip)
+        self._paint_stage_outline(painter, self._original, self._original_crop, 0.0, transform)
         painter.restore()
         right_x = half + SIDE_GAP_PX
         right_clip = QRectF(
@@ -586,7 +552,7 @@ class FrameCompareCanvas(QOpenGLWidget):
             clip=right_clip,
             allow_gl=allow_gl,
         )
-        self._paint_stage_outline(painter, right_x, transform, show_original_frame=False)
+        self._paint_stage_outline(painter, self._compared, None, right_x, transform)
         painter.restore()
         painter.fillRect(int(half), 0, SIDE_GAP_PX, self.height(), QColor(self._palette.border_subtle))
 
@@ -610,6 +576,7 @@ class FrameCompareCanvas(QOpenGLWidget):
             clip=left_clip,
             allow_gl=allow_gl,
         )
+        self._paint_stage_outline(painter, self._original, self._original_crop, 0.0, transform)
         if left_clip is not None:
             painter.restore()
         right_clip = QRectF(float(split_px), 0.0, float(max(self.width() - split_px, 0)), float(self.height()))
@@ -625,10 +592,8 @@ class FrameCompareCanvas(QOpenGLWidget):
             clip=right_clip,
             allow_gl=allow_gl,
         )
+        self._paint_stage_outline(painter, self._compared, None, 0.0, transform)
         painter.restore()
-        # - 두 프레임이 같은 사각형에 겹쳐 그려지므로 점선은 나중에 한 번만 그려 양쪽에서 보이게 함
-        # - 여백 표시 모드의 원본 전체 점선은 원본이 보이는 왼쪽 영역 안에서만 그림
-        self._paint_stage_outline(painter, 0.0, transform, original_clip=left_clip)
         self._paint_divider(painter, divider_x)
 
     def _payload_layout(

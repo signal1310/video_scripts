@@ -51,6 +51,9 @@ from src.gui.encode.encode_progress_card import (
     card_fields,
 )
 from src.gui.encode.encode_progress_layout import (
+    HEADER_FINISHED_TIP,
+    HEADER_RUNNING_TIP,
+    HEADER_WAITING_TIP,
     PAUSE_ALL_TIP,
     PROGRESS_TAB_INDEX,
     RESULT_TAB_INDEX,
@@ -696,16 +699,20 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
     def _refresh_all(self) -> None:
         if self._in_plan_mode:
             self._header.setText(self._waiting_header_text())
+            self._header.setToolTip(HEADER_WAITING_TIP)
             return
         processed = self._book.processed()
         counts = self._book.counts_by_status()
         if self._state.finished:
             template = STOPPED_HEADER_TEMPLATE if self._state.stopped else FINISHED_HEADER_TEMPLATE
             header = template.format(done=counts[STATUS_BY_STATE[EncodeState.DONE]])
+            header_tip = HEADER_FINISHED_TIP
         else:
             header = PROCESSING_HEADER_TEMPLATE.format(processed=processed, total=self._state.total)
+            header_tip = HEADER_RUNNING_TIP
         elapsed = self._state.batch_elapsed()
         self._header.setText(header)
+        self._header.setToolTip(header_tip)
         self._elapsed.setText(f"경과 {clock_text(elapsed)}")
         paths, finished, positions = self._state.work_rows(self._book)
         fraction = self._state.overall_fraction_now(paths, finished, positions)

@@ -70,12 +70,8 @@ TAG_RECORD_LINES: dict[str, str] = {
     ENCODE_TAG_MODE_HIDDEN: "이 방식에서는 숨은 기록과 인코딩 이력이 남습니다. 탐색기 태그는 남지 않습니다.",
     ENCODE_TAG_MODE_OFF: "이 방식에서는 인코딩 이력만 남습니다. 탐색기 태그와 숨은 기록은 남지 않습니다.",
 }
-TAG_TERM_LINES: tuple[str, ...] = (
-    "인코딩 태그: 이 프로그램이 인코딩한 결과임을 알리는 표시입니다. 같은 영상을 다시 인코딩하지 않도록 막는 데 씁니다.",
-    "탐색기 태그: 파일 속성 창(Alt+Enter)의 태그 칸에 보이는 키워드입니다. 현재 이름은 {tag_name}입니다. 탐색기에서 검색하고 묶어 볼 수 있습니다.",
-    "숨은 기록: 파일 안에 남기는 보이지 않는 기록입니다. 인코더, 품질값, 시각, 프로그램 버전이 들어 있으며, 탐색기에서 태그를 고쳐도 남습니다.",
-    "인코딩 이력: 이 PC의 프로그램 데이터에 항상 남는 기록입니다.",
-)
+TAG_GLOSSARY_LINE: str = "각 기록의 뜻은 사용 가이드의 용어 사전에서 확인할 수 있습니다."
+TAG_NAME_LINE: str = "탐색기 태그 이름은 {tag_name}입니다."
 WARNING_TEMPLATE: str = "원본 {count}개가 결과 파일로 바뀝니다. 원본은 보관되지 않아 되돌릴 수 없습니다."
 WARNING_ICON_NAME: str = "alert-triangle"
 WARNING_ICON_SIZE: int = 18
@@ -466,12 +462,16 @@ class EncodeSummaryView(QWidget):
         """태그 안내 문장과 툴팁을 기록 방식에 맞춤
 
         - 완료 뒤에는 이 문장을 화면에서 숨기고 트리 제목 툴팁에 함께 담음
+        - 태그 이름 줄은 탐색기 태그를 기록하는 방식에만 붙임
         """
-        self.tag_label.setText(TAG_NOTICES[settings.encode_tag_mode])
-        terms = [line.format(tag_name=settings.encode_tag_name) for line in TAG_TERM_LINES]
-        tooltip = "\n".join([TAG_RECORD_LINES[settings.encode_tag_mode], "", *terms])
+        mode = settings.encode_tag_mode
+        self.tag_label.setText(TAG_NOTICES[mode])
+        lines = [TAG_RECORD_LINES[mode], "", TAG_GLOSSARY_LINE]
+        if mode == ENCODE_TAG_MODE_VISIBLE:
+            lines.append(TAG_NAME_LINE.format(tag_name=settings.encode_tag_name))
+        tooltip = "\n".join(lines)
         self.tag_label.setToolTip(tooltip)
-        self.tree_head.setToolTip(f"{TAG_NOTICES[settings.encode_tag_mode]}\n{tooltip}")
+        self.tree_head.setToolTip(f"{TAG_NOTICES[mode]}\n{tooltip}")
         self.tag_label.setVisible(True)
 
     def _set_warning(self, settings: EncodeSettings, count: int) -> None:

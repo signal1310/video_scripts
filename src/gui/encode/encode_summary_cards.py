@@ -84,10 +84,7 @@ def secondary_line(parent: QWidget, tip: str) -> QLabel:
 
 RESULT_NET_TIP: str = "인코딩을 마친 영상에서 실제로 줄어든 용량입니다. 음수는 오히려 늘어남을 뜻합니다."
 RESULT_SIZE_TIP: str = "인코딩을 마친 영상의 원본 용량 합계와 결과 용량 합계입니다."
-RESULT_COMPARE_TIP: str = (
-    "판정 단계에서 예상한 절약과 마친 뒤 실제로 줄어든 양을 견줍니다. "
-    "실제가 예상보다 크면 처음 판정보다 더 많이 줄었다는 뜻입니다."
-)
+RESULT_COMPARE_TIP: str = "예상 절약은 판정 단계에서 계산한 값입니다."
 RESULT_SPEED_TIP: str = "배치 전체를 시작한 뒤 흐른 시간과, 처리한 영상 길이를 그 시간으로 나눈 평균 배속입니다."
 
 

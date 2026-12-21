@@ -105,11 +105,18 @@ class ImpactTooltipTextTests(unittest.TestCase):
     def test_ten_bit_tooltip_explains_playback_reason_and_gradient_loss(self) -> None:
         """10비트 툴팁이 H.264 재생 호환성 이유, HEVC와 AV1 유지, 그라데이션 손실을 풀어 쓰는지 검증"""
         text = IMPACT_TOOLTIPS[IMPACT_TEN_BIT_TO_EIGHT]
+        self.assertEqual(
+            text,
+            "H.264를 선택하면 재생기가 10비트 H.264를 읽지 못하는 경우가 많아, 재생 호환성을 위해 10비트 SDR 원본도 "
+            "8비트로 변환합니다. 반대로 HEVC나 AV1로 인코딩하면 해당하는 원본은 10비트를 그대로 유지합니다. "
+            "8비트로 변환하면 표현할 수 있는 밝기 단계가 줄어 하늘처럼 완만하게 이어지는 그라데이션에서 계단이나 "
+            "색 띠가 보일 수 있습니다.",
+        )
         for phrase in (
-            "재생기가 10비트 H.264를 잘 읽지 못하는 경우가 많아",
-            "재생 호환성을 위해 10비트 SDR 원본도 8비트로 내립니다",
+            "재생기가 10비트 H.264를 읽지 못하는 경우가 많아",
+            "재생 호환성을 위해 10비트 SDR 원본도 8비트로 변환합니다",
             "HEVC나 AV1로 인코딩하면 해당하는 원본은 10비트를 그대로 유지합니다",
-            "그라데이션에서 계단이나 색 띠가 조금 보일 수 있습니다",
+            "하늘처럼 완만하게 이어지는 그라데이션에서 계단이나 색 띠가 보일 수 있습니다",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)

@@ -14,8 +14,14 @@ from src.gui.encode.encode_progress_layout import (
     COLLAPSE_ICON_EXPANDED,
     COLLAPSE_NAME,
     EXPAND_NAME,
+    HEADER_FINISHED_TIP,
+    HEADER_RUNNING_TIP,
+    HEADER_WAITING_TIP,
     IDLE_TEXT,
     PRIMARY_BUTTON_WIDTH_PX,
+    REMAINING_TIP,
+    START_NAME,
+    START_TIP,
     SUMMARY_TAB_INDEX,
     ProgressActions,
     build_progress_widgets,
@@ -101,14 +107,16 @@ class ProgressLayoutTests(unittest.TestCase):
         self.toggle.assert_not_called()
 
     def test_collapse_look_switches_icon_and_tooltip(self) -> None:
-        """접힘 상태에 따라 접기 버튼의 접근성 이름과 툴팁이 펼치기로 바뀌고 되돌아옴"""
+        """접힘 상태에 따라 접기 버튼의 접근성 이름과 툴팁이 같은 명사구로 바뀌고 되돌아옴"""
         button = self.widgets.collapse_btn
         set_collapse_look(button, collapsed=True)
         self.assertEqual(button.accessibleName(), EXPAND_NAME)
-        self.assertIn("다시 표시", button.toolTip())
+        self.assertEqual(button.toolTip(), EXPAND_NAME)
+        self.assertEqual(button.toolTip(), "상단 영역 펼치기")
         set_collapse_look(button, collapsed=False)
         self.assertEqual(button.accessibleName(), COLLAPSE_NAME)
-        self.assertIn("한 줄 요약으로 접", button.toolTip())
+        self.assertEqual(button.toolTip(), COLLAPSE_NAME)
+        self.assertEqual(button.toolTip(), "상단 영역 접기")
         self.assertNotEqual(COLLAPSE_ICON_EXPANDED, COLLAPSE_ICON_COLLAPSED)
 
     def test_set_top_area_collapsed_keeps_only_the_percent_in_the_slim_bar(self) -> None:
@@ -168,7 +176,9 @@ class ProgressLayoutTests(unittest.TestCase):
         self.assertEqual(self.widgets.start_btn.property("primary"), "true")
         self.assertEqual(self.widgets.start_btn.minimumWidth(), PRIMARY_BUTTON_WIDTH_PX)
         self.assertLessEqual(self.widgets.start_btn.minimumWidth(), self.widgets.start_btn.maximumWidth())
-        self.assertEqual(self.widgets.start_btn.accessibleName(), "인코딩 시작")
+        self.assertEqual(self.widgets.start_btn.accessibleName(), START_NAME)
+        self.assertEqual(self.widgets.start_btn.toolTip(), START_TIP)
+        self.assertEqual(START_TIP, "인코딩 시작")
         self.assertFalse(self.widgets.after_btn.isEnabled())
         self.assertFalse(self.widgets.stop_all_btn.isEnabled())
 
@@ -192,6 +202,7 @@ class ProgressLayoutTests(unittest.TestCase):
         self.assertEqual(self.widgets.view_switch.tabText(SUMMARY_TAB_INDEX), "요약")
         self.assertEqual(self.widgets.view_switch.tabText(1), "진행")
         self.assertEqual(self.widgets.view_switch.tabText(2), "결과 0")
+        self.assertEqual(self.widgets.view_switch.toolTip(), "")
         self.assertEqual(self.widgets.pages.currentIndex(), 0)
         self.widgets.view_switch.setCurrentIndex(1)
         self.assertEqual(self.widgets.pages.currentIndex(), 1)
@@ -201,6 +212,15 @@ class ProgressLayoutTests(unittest.TestCase):
     def test_idle_notice_text_is_the_approved_sentence(self) -> None:
         """진행 중인 영상이 없을 때의 안내 문구는 승인된 문장을 그대로 씀"""
         self.assertEqual(self.widgets.idle.text(), IDLE_TEXT)
+
+    def test_header_and_remaining_labels_carry_approved_tooltips(self) -> None:
+        """머리글과 남은 시간 라벨은 승인된 툴팁을 씀"""
+        self.assertEqual(self.widgets.header.toolTip(), HEADER_WAITING_TIP)
+        self.assertEqual(self.widgets.remaining.toolTip(), REMAINING_TIP)
+        self.assertEqual(REMAINING_TIP, "남은 영상을 모두 처리하는 데 걸릴 예상 시간입니다.")
+        self.assertEqual(HEADER_WAITING_TIP, "이번에 인코딩할 영상 수입니다.")
+        self.assertEqual(HEADER_RUNNING_TIP, "처리가 끝난 영상 수이며, 성공 여부와 관계없이 집계합니다.")
+        self.assertEqual(HEADER_FINISHED_TIP, "영상별 결과는 결과 탭에서 확인할 수 있습니다.")
 
     def test_card_height_stays_the_same_when_the_window_grows(self) -> None:
         """카드가 있을 때도 창 높이를 늘려도 카드 높이는 내용 높이 그대로임

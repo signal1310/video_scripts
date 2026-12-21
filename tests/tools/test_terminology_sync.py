@@ -453,6 +453,7 @@ _EXPECTED_RETIRED_TERMS: tuple[str, ...] = (
     "막힌 이유",
     "수평 분할",
     "졸업 요약",
+    "즉시 중지로 바꾸기",
 )
 
 

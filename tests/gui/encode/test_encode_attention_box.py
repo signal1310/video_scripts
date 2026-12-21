@@ -105,10 +105,14 @@ class AttentionBoxWidgetTests(unittest.TestCase):
         self.assertEqual(self.box.rows[0].badge.objectName(), BADGE_OBJECT)
 
     def test_row_button_has_the_accessible_name_and_tooltip(self) -> None:
-        """줄 버튼은 기능 이름을 접근성 이름과 툴팁으로 제공"""
+        """줄 버튼과 외 N개 버튼은 같은 접근성 이름과 각자의 툴팁을 제공"""
         row = self.box.rows[0]
         self.assertEqual(row.button.accessibleName(), ROW_BUTTON_NAME)
+        self.assertEqual(row.button.accessibleName(), "결과 탭 열기")
         self.assertTrue(row.button.toolTip())
+        self.assertEqual(self.box.more_button.accessibleName(), ROW_BUTTON_NAME)
+        self.assertTrue(self.box.more_button.toolTip())
+        self.assertNotEqual(row.button.toolTip(), self.box.more_button.toolTip())
 
     def test_row_tooltip_carries_the_status_name_and_reason(self) -> None:
         """줄 툴팁은 상태, 이름, 한 줄 사유를 함께 담음"""

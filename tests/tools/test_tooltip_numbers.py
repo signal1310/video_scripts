@@ -19,9 +19,6 @@ _NUMBER_UNIT_PATTERN: re.Pattern[str] = re.compile(
 KNOWN_OFFENDERS: dict[tuple[str, str], str] = {
     ("src/core/settings/ui_state.py", "COMPARE_MAGNIFY_FILTER_TIP"): "확대 배율 하한 100%를 직접 적음",
     ("src/gui/compare/frame_compare_layout.py", "ZOOM_BADGE_TIP"): "배율 입력 범위 10%~800%를 직접 적음",
-    ("src/gui/encode/encode_progress_card.py", "SAMPLE_POSITION_TIP"): "대표 구간 5개 수를 직접 적음",
-    ("src/gui/encode/encode_progress_card.py", "PRECISE_TUNE_TIP"): "소요 시간 1~3분을 직접 적음",
-    ("src/gui/encode/encode_progress_card.py", "CALCULATING_TIP"): "진행 3%와 20초 기준을 직접 적음",
     ("src/gui/menus/manual_target_menu.py", "ENCODE_DESIGNATION_TIP"): "허용 증가율 30%를 직접 적음",
     ("src/gui/settings/execution_sections.py", "_TOOLTIP_SAMPLE_DISCARD"): "기본값 105 %를 직접 적음",
     ("src/gui/settings/execution_sections.py", "_TOOLTIP_EARLY_STOP"): "기본값 120 %를 직접 적음",

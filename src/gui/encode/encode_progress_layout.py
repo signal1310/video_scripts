@@ -50,17 +50,21 @@ CAPSULE_BUTTON_RADIUS_PX: int = 12
 CAPSULE_MARGIN_PX: int = 1
 OVERALL_BAR_HEIGHT_PX: int = 8
 COLLAPSE_NAME: str = "상단 영역 접기"
-COLLAPSE_TIP: str = "경과 시간과 전체 진행 막대를 숨기고 한 줄 요약으로 접습니다."
+COLLAPSE_TIP: str = COLLAPSE_NAME
 EXPAND_NAME: str = "상단 영역 펼치기"
-EXPAND_TIP: str = "숨긴 경과 시간과 전체 진행 막대를 다시 표시합니다."
+EXPAND_TIP: str = EXPAND_NAME
 COLLAPSE_ICON_EXPANDED: str = "panel-top-close"
 COLLAPSE_ICON_COLLAPSED: str = "panel-top-open"
 SHOW_IN_TABLE_NAME: str = "메인 표에서 보기"
-SHOW_IN_TABLE_TIP: str = "메인 표를 앞으로 가져와 이번 배치 영상과 인코딩 열을 표시합니다."
+SHOW_IN_TABLE_TIP: str = "이번 배치를 메인 표의 임시 보기로 엽니다."
 SHOW_IN_TABLE_ICON: str = "table"
 PERCENT_SAMPLE_TEXT: str = "100%"
 START_NAME: str = "인코딩 시작"
-START_TIP: str = "인코딩을 시작합니다. 시작 전 브리핑은 요약 탭에서 확인할 수 있습니다."
+START_TIP: str = START_NAME
+HEADER_WAITING_TIP: str = "이번에 인코딩할 영상 수입니다."
+HEADER_RUNNING_TIP: str = "처리가 끝난 영상 수이며, 성공 여부와 관계없이 집계합니다."
+HEADER_FINISHED_TIP: str = "영상별 결과는 결과 탭에서 확인할 수 있습니다."
+REMAINING_TIP: str = "남은 영상을 모두 처리하는 데 걸릴 예상 시간입니다."
 PAUSE_ALL_TIP: str = "진행 중인 모든 영상을 일시중지합니다."
 RESUME_ALL_TIP: str = "일시중지한 영상을 다시 인코딩합니다."
 AFTER_CURRENT_TIP: str = "진행 중인 영상을 끝낸 뒤 멈춥니다."
@@ -244,7 +248,7 @@ def build_progress_widgets(
     banner.stop_now_requested.connect(actions.stop_all)
     banner.cancel_requested.connect(actions.cancel_close)
     header = QLabel(parent)
-    header.setToolTip("전체 작업 대상 중 현재까지 처리를 마친 영상 수입니다.")
+    header.setToolTip(HEADER_WAITING_TIP)
     percent = QLabel(parent)
     percent.setObjectName("EncodeHeaderPercent")
     percent.setToolTip("전체 배치의 진행률입니다.")
@@ -253,9 +257,7 @@ def build_progress_widgets(
     elapsed = QLabel(parent)
     elapsed.setToolTip("배치 전체를 시작한 뒤 흐른 시간입니다.")
     remaining = QLabel(parent)
-    remaining.setToolTip(
-        "최근 인코딩 속도와 영상 길이를 바탕으로 남은 영상을 모두 마칠 때까지 걸릴 예상 시간입니다."
-    )
+    remaining.setToolTip(REMAINING_TIP)
     overall_bar = QProgressBar(parent)
     overall_bar.setToolTip("전체 배치의 진행률입니다.")
     overall_bar.setRange(0, PROGRESS_STEPS)
@@ -325,7 +327,6 @@ def build_progress_widgets(
     view_switch.addTab(SUMMARY_TAB_TEXT)
     view_switch.addTab(PROGRESS_TAB_TEXT)
     view_switch.addTab(RESULT_TAB_TEMPLATE.format(count=0))
-    view_switch.setToolTip("요약, 진행 중인 영상 카드, 완료된 결과 목록 사이를 전환합니다.")
     pages.addWidget(summary_scroll)
     pages.addWidget(progress_page)
     pages.addWidget(results)

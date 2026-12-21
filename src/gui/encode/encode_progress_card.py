@@ -106,7 +106,8 @@ CAPTION_TIPS: tuple[str, ...] = (
     "지금 인코딩 중인 구간의 초당 데이터량(kbps)입니다. 움직임이 많은 장면일수록 올라갑니다.",
 )
 SAMPLE_WAIT_TIP: str = "품질 시험 중에는 측정하지 않습니다. 본 인코딩이 시작되면 표시됩니다."
-SAMPLE_POSITION_TIP: str = "목표 크기에 맞는 품질값을 찾기 위해 대표 구간 5개를 먼저 인코딩하고 있습니다."
+SAMPLE_POSITION_TIP: str = "목표 크기에 맞는 품질값을 찾기 위해 대표 구간을 시험 인코딩하고 있습니다."
+BRACKET_PROGRESS_NOTE: str = "괄호 안은 완료한 대표 구간 수입니다."
 SAMPLE_PREDICT_TIP: str = "본 인코딩 전에 예상 크기를 확인하기 위해 대표 구간을 먼저 인코딩하고 있습니다."
 RETRY_POSITION_TIP: str = "이전 시도에서 예상 크기가 목표를 넘어 품질값을 높여 처음부터 다시 인코딩하고 있습니다."
 # - 절약 목적 사전 예측에서 예상 크기가 목표를 넘어 품질값을 올렸을 때의 안내
@@ -117,8 +118,7 @@ SAVING_ADJUST_TIP: str = (
 )
 # - 품질값 정밀 결정 단계와 결과 안내
 PRECISE_TUNE_TIP: str = (
-    "본 인코딩 전에 대표 구간 몇 곳을 먼저 인코딩해 화질을 재고, 화질 기준을 지키는 가장 높은 품질값을 찾고 있습니다. "
-    "영상 하나에 1~3분쯤 걸리며, 같은 조건으로 다시 인코딩할 때는 결과를 저장해 두었다가 다시 씁니다."
+    "대표 구간을 시험 인코딩해 화질 기준을 충족하는 가장 높은 품질값을 탐색하고 있습니다."
 )
 PRECISE_TUNE_RESULT_TIP: str = (
     "품질값 정밀 결정으로 정한 목표 품질값입니다. 대표 구간을 실제로 인코딩해 잰 화질 점수가 기준을 넘는 가장 높은 값입니다."
@@ -131,14 +131,16 @@ PRECISE_KEEP_ORIGINAL_TIP: str = (
     "축소하면 화질 기준에 미달하거나, 원본을 그대로 두는 편이 비트레이트가 더 낮았습니다."
 )
 PRECISE_RESOLUTION_NOTICE: str = "정밀 결정: 원본 해상도 유지 (축소 취소)"
-GRAPH_TITLE_TIP: str = "시간에 따른 초당 데이터량(비트레이트) 변화를 보여 줍니다. 오른쪽 안내 아이콘에서 선 모양별 뜻을 확인할 수 있습니다."
+GRAPH_TITLE_TIP: str = "시간에 따른 초당 비트레이트 변화입니다."
 NO_VALUE_TIP: str = "인코딩을 시작한 지 얼마 안 되었거나 이 영상에서는 측정할 수 없습니다."
-CALCULATING_TIP: str = "인코딩 속도를 재는 중입니다. 진행이 3%를 넘거나 인코딩 시간이 20초를 넘으면 남은 시간을 보여 줍니다."
+CALCULATING_TIP: str = "인코딩 속도를 측정하고 있습니다."
 NO_POSITION_TIP: str = (
     "진행 위치 시각을 알 수 없는 영상입니다(MKV, 커버 MP4). "
     "진행 막대와 남은 시간은 프레임 수로 계산했습니다. 예상 최종 크기는 계산하지 않습니다."
 )
 NO_EXPECTED_TIP: str = "진행 위치가 없어 예상 최종 크기를 계산하지 않았습니다."
+ITEM_PAUSE_NAME: str = "영상 일시중지"
+ITEM_RESUME_NAME: str = "영상 재개"
 ITEM_PAUSE_TIP: str = "이 영상을 일시중지합니다. 멈춘 동안 GPU 인코더 세션을 계속 사용합니다."
 ITEM_RESUME_TIP: str = "멈춘 영상을 이어서 인코딩합니다."
 ITEM_STOP_TIP: str = "이 영상을 중지합니다. 대기로 돌아가며 확인 창을 한 번 거칩니다."
@@ -222,18 +224,17 @@ def _position_field(
     if phase is not None and phase.stage == PHASE_PRECISE_TUNE:
         return CardField(
             f"품질값 정밀 결정 {phase.probe_index}/{phase.probe_total}",
-            f"{PRECISE_TUNE_TIP}\n정밀 시험 {phase.probe_index}/{phase.probe_total}회째입니다.",
+            PRECISE_TUNE_TIP,
         )
     if phase is not None and phase.stage == PHASE_SAMPLE_PREDICT:
         return CardField(
             f"사전 예측 ({phase.segment_done}/{phase.segment_total})",
-            f"{SAMPLE_PREDICT_TIP}\n대표 구간 {phase.segment_done}/{phase.segment_total}을 마쳤습니다.",
+            f"{SAMPLE_PREDICT_TIP}\n{BRACKET_PROGRESS_NOTE}",
         )
     if phase is not None and phase.stage == PHASE_SAMPLING:
         return CardField(
             f"품질 시험 {phase.sample_pass}/{phase.sample_total} ({phase.segment_done}/{phase.segment_total})",
-            f"{SAMPLE_POSITION_TIP}\n지금 {phase.sample_pass}/{phase.sample_total}번째 시험이며 "
-            f"대표 구간 {phase.segment_done}/{phase.segment_total}을 마쳤습니다.",
+            f"{SAMPLE_POSITION_TIP}\n{BRACKET_PROGRESS_NOTE}",
         )
     if not position_known:
         return CardField(NO_VALUE_TEXT, NO_POSITION_TIP)
@@ -354,7 +355,7 @@ class JobCard(QFrame):
             self,
             ITEM_PAUSE_TIP,
             lambda: self.pause_toggled.emit(),
-            accessible_name="영상 일시중지",
+            accessible_name=ITEM_PAUSE_NAME,
             fixed_size=ICON_BUTTON_PX,
         )
         self._stop_btn = create_icon_button(
@@ -462,7 +463,7 @@ class JobCard(QFrame):
         return self._paused
 
     def set_paused(self, paused: bool) -> None:
-        """일시중지 여부에 맞춰 버튼 아이콘과 툴팁을 바꾸고, 재개하면 장시간 안내를 숨김"""
+        """일시중지 여부에 맞춰 버튼 아이콘, 접근성 이름, 툴팁을 바꾸고, 재개하면 장시간 안내를 숨김"""
         self._paused = paused
         set_button_icon(
             self._pause_btn,
@@ -470,6 +471,7 @@ class JobCard(QFrame):
             palette=self._palette,
             pad_right=0,
         )
+        self._pause_btn.setAccessibleName(ITEM_RESUME_NAME if paused else ITEM_PAUSE_NAME)
         self._pause_btn.setToolTip(ITEM_RESUME_TIP if paused else ITEM_PAUSE_TIP)
         if not paused:
             self._notice.setVisible(False)
@@ -567,10 +569,7 @@ def apply_card_phase(
         frac = 0.0 if phase.segment_total <= 0 else phase.segment_done / phase.segment_total
         card.set_progress(frac, "품질 시험 진행률입니다.")
         card.set_retry_notice("")
-        set_chip_phase(
-            f"품질 시험 {phase.sample_pass}/{phase.sample_total}",
-            f"품질 시험 {phase.sample_pass}/{phase.sample_total} 확인 중: 목표 크기에 맞는 품질값을 정하기 위해 대표 구간 5개를 먼저 시험 인코딩하고 있습니다.",
-        )
+        set_chip_phase(f"품질 시험 {phase.sample_pass}/{phase.sample_total}", SAMPLE_POSITION_TIP)
         set_chip_progress(frac)
     elif phase.stage == PHASE_RETRY and phase.previous_quality is not None:
         prev_txt = format_cq_value(phase.previous_quality)

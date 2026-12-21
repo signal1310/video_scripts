@@ -32,6 +32,9 @@ from src.gui.encode.encode_progress_layout import (
     COLLAPSE_ICON_EXPANDED,
     COLLAPSE_NAME,
     EXPAND_NAME,
+    HEADER_FINISHED_TIP,
+    HEADER_RUNNING_TIP,
+    HEADER_WAITING_TIP,
     SHOW_IN_TABLE_NAME,
     SHOW_IN_TABLE_TIP,
 )
@@ -1101,8 +1104,10 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertEqual(self.window._results.row_count(), 1)
         self.assertEqual(self.window._results.status_text(0), "완료")
         self.assertEqual(self.window._header.text(), "전체 1/1 처리")
+        self.assertEqual(self.window._header.toolTip(), HEADER_RUNNING_TIP)
         self.controller.batch_finished.emit(object())
         self.assertEqual(self.window._header.text(), "인코딩을 마쳤습니다. 완료 1개")
+        self.assertEqual(self.window._header.toolTip(), HEADER_FINISHED_TIP)
 
     def test_finished_batch_freezes_elapsed_time_and_disables_batch_controls(self) -> None:
         """배치가 끝나면 경과 시간이 끝난 시점에 고정되고, 남은 시간과 전체 조작 버튼이 비활성화되는지 검증"""
@@ -1319,14 +1324,14 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertTrue(self.window._banner.isHidden())
 
     def test_banner_stop_now_button_confirms_then_cancels_the_batch(self) -> None:
-        """배너의 즉시 중지로 바꾸기는 확인 창을 거친 뒤 전체 중지를 부르는지 검증"""
+        """배너의 즉시 중지로 전환은 확인 창을 거친 뒤 전체 중지를 부르는지 검증"""
         self._start_running()
         self.window.set_close_pending(True)
-        self._banner_button("즉시 중지로 바꾸기").click()
+        self._banner_button("즉시 중지로 전환").click()
         self.assertEqual(self.asked[-1], ALL_STOP_CONFIRM_TEXT)
         self.assertNotIn("cancel_all", self.controller.calls)
         self.answer = True
-        self._banner_button("즉시 중지로 바꾸기").click()
+        self._banner_button("즉시 중지로 전환").click()
         self.assertEqual(self.controller.calls[-1], "cancel_all")
 
     def test_cancelled_stop_after_lets_the_finished_header_read_completed(self) -> None:
@@ -1665,6 +1670,7 @@ class EncodeProgressWindowTests(unittest.TestCase):
         window = self._fresh_window()
         window.set_plan(_plan(self.job_path))
         self.assertEqual(window._header.text(), "시작 대기 (1개)")
+        self.assertEqual(window._header.toolTip(), HEADER_WAITING_TIP)
         for widget in (window._elapsed, window._remaining, window._overall_bar, window._totals):
             self.assertTrue(widget.isHidden())
         self.assertFalse(window._timer.isActive())
@@ -1674,6 +1680,7 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.assertFalse(window._summary.brief.isHidden())
         window.start_batch(self.jobs, _info())
         self.assertEqual(window._header.text(), "전체 0/1 처리")
+        self.assertEqual(window._header.toolTip(), HEADER_RUNNING_TIP)
         self.assertFalse(window._overall_bar.isHidden())
         self.assertFalse(window._totals.isHidden())
         self.assertTrue(window._timer.isActive())

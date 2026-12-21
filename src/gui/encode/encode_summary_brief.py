@@ -56,19 +56,17 @@ BRIEF_CHIP_MARGIN_V_PX: int = 1
 BRIEF_CHIP_SPACING_PX: int = 4
 BRIEF_NET_TIP: str = "이번 인코딩으로 줄어들 것으로 예상하는 용량입니다. 음수는 오히려 늘어남을 뜻합니다."
 BRIEF_TARGET_TIP: str = "이번 인코딩 대상 영상 수와, 대상 영상의 현재 용량 합계 및 판정 단계의 예상 용량입니다."
-BRIEF_ENCODER_TIP: str = (
-    "이번 배치에 쓸 목표 인코딩 방식과 화질 기준값입니다. 환경 설정의 인코딩 탭에서 바꿀 수 있습니다."
-)
+BRIEF_ENCODER_TIP: str = "이번 배치에 적용할 인코딩 설정입니다."
 SETTINGS_CHIP_TIP: str = "환경 설정의 인코딩 탭을 엽니다."
 SETTINGS_LINK_TEXT: str = "인코딩 설정"
 DESIGNATION_SAVING_TIP: str = (
     "용량 절약이 목적인 대상 {count}개입니다. 결과가 원본보다 작을 때만 배치하고, 크면 원본을 그대로 둡니다."
 )
 DESIGNATION_TRANSFORM_SURGE_TIP: str = "용량이 늘 수 있습니다. 결과가 원본보다 최대 {percent}%까지 커도 배치합니다."
-BRIEF_TOGGLE_EXPAND_NAME: str = "시작 때 설정 보기"
-BRIEF_TOGGLE_COLLAPSE_NAME: str = "시작 때 설정 접기"
-BRIEF_TOGGLE_EXPAND_TIP: str = "배치 요약을 펼칩니다."
-BRIEF_TOGGLE_COLLAPSE_TIP: str = "배치 요약을 접습니다."
+BRIEF_TOGGLE_EXPAND_NAME: str = "배치 요약 펼치기"
+BRIEF_TOGGLE_COLLAPSE_NAME: str = "배치 요약 접기"
+BRIEF_TOGGLE_EXPAND_TIP: str = BRIEF_TOGGLE_EXPAND_NAME
+BRIEF_TOGGLE_COLLAPSE_TIP: str = BRIEF_TOGGLE_COLLAPSE_NAME
 BRIEF_TOGGLE_ICON_COLLAPSED: str = "chevron-down"
 BRIEF_TOGGLE_ICON_EXPANDED: str = "chevron-up"
 TAG_CHIP_TEXTS: dict[str, str] = {

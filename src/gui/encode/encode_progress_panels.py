@@ -46,7 +46,7 @@ from src.gui.widgets.flow_layout import FlowLayout
 
 TOTALS_CAPTIONS: tuple[str, str] = ("전체 속도", "완료분 절약")
 TOTALS_TIPS: tuple[str, str] = (
-    "현재 진행 중인 영상들의 인코딩 속도를 합산한 배속입니다. 예를 들어 2.00배면 영상 1분 분량을 30초 만에 처리하는 속도입니다.",
+    "영상 길이 대비 인코딩 속도입니다. 현재는 진행 중인 영상, 평균은 배치 시작 후 전체의 값입니다.",
     "지금까지 인코딩을 마친 영상들의 원본 대비 총 용량 변화입니다. 음수(-)는 용량이 줄었음을 뜻합니다.",
 )
 FINAL_SPEED_TEMPLATE: str = "평균 {average}"
@@ -86,8 +86,10 @@ DECODE_RETRY_BADGE: str = "CPU 디코딩 재시도"
 DECODE_RETRY_TIP: str = (
     "하드웨어 디코딩에 실패해 CPU 디코딩으로 다시 시도해 인코딩을 마친 영상입니다."
 )
-EXPAND_ACCESSIBLE_NAME: str = "자세히"
-EXPAND_TIP: str = "결과 폐기 내용을 펼치거나 접습니다."
+EXPAND_ACCESSIBLE_NAME: str = "결과 폐기 상세 펼치기"
+EXPAND_TIP: str = "결과 폐기 상세 펼치기"
+COLLAPSE_ACCESSIBLE_NAME: str = "결과 폐기 상세 접기"
+COLLAPSE_TIP: str = "결과 폐기 상세 접기"
 EXPAND_ICON_COLLAPSED: str = "chevron-down"
 EXPAND_ICON_EXPANDED: str = "chevron-up"
 
@@ -441,7 +443,7 @@ class ResultList(QWidget):
         self._refit_rows()
 
     def _sync_expand_button(self, source: str, expanded: bool) -> None:
-        """펼침 상태에 맞춰 펼침 버튼의 아이콘을 바꿈"""
+        """펼침 상태에 맞춰 펼침 버튼의 아이콘, 접근성 이름, 툴팁을 바꿈"""
         row = self._row_of_source(source)
         item = None if row is None else self._list.item(row)
         widget = None if item is None else self._list.itemWidget(item)
@@ -450,6 +452,8 @@ class ResultList(QWidget):
         button = widget.findChild(QPushButton, "EncodeDiscardExpand")
         if button is None:
             return
+        button.setAccessibleName(COLLAPSE_ACCESSIBLE_NAME if expanded else EXPAND_ACCESSIBLE_NAME)
+        button.setToolTip(COLLAPSE_TIP if expanded else EXPAND_TIP)
         set_button_icon(
             button,
             EXPAND_ICON_EXPANDED if expanded else EXPAND_ICON_COLLAPSED,
@@ -487,9 +491,9 @@ class ResultList(QWidget):
         if line.discard_detail is not None:
             expand = create_icon_button(
                 row,
-                EXPAND_TIP,
+                COLLAPSE_TIP if expanded else EXPAND_TIP,
                 partial(row.clicked.emit),
-                accessible_name=EXPAND_ACCESSIBLE_NAME,
+                accessible_name=COLLAPSE_ACCESSIBLE_NAME if expanded else EXPAND_ACCESSIBLE_NAME,
                 fixed_size=ACTION_BUTTON_PX,
                 object_name="EncodeDiscardExpand",
             )
@@ -649,7 +653,6 @@ class ResultList(QWidget):
     def _make_chip(self, key: str, name: str) -> FilterChip:
         chip = FilterChip(name, self._chip_host)
         chip.setCheckable(True)
-        chip.setToolTip("모든 처리 결과 항목을 봅니다." if key == FILTER_ALL_KEY else f"{name} 상태 항목만 골라 봅니다.")
         chip.clicked.connect(lambda _checked=False, k=key: self.set_filter(k))
         if self._palette is not None:
             chip.apply_palette(self._palette)

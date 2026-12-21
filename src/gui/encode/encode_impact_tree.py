@@ -57,7 +57,7 @@ from src.gui.table.table_tooltips import format_row_tooltip
 UNKNOWN_LABEL: str = "정보 없음"
 UNKNOWN_TOOLTIP: str = "분석 정보가 없어 집계하지 못했습니다."
 BITMAP_REASON: str = "비트맵 자막(PGS, VobSub 등)은 MP4에 저장할 수 없어 MKV로 출력합니다."
-BITMAP_TOOLTIP: str = "MKV로 출력하면 탐색기 태그는 옮기지만 별점은 옮기지 않습니다."
+BITMAP_TOOLTIP: str = "MKV로 출력하면 탐색기 태그는 복사하지만 별점은 복사하지 않습니다."
 CATEGORY_VIDEO: str = "영상 변환"
 CATEGORY_STREAM: str = "스트림"
 CATEGORY_TAG: str = "태그"
@@ -92,7 +92,7 @@ IMPACT_CATEGORIES: dict[str, str] = {
 CATEGORY_TOOLTIPS: dict[str, str] = {
     CATEGORY_VIDEO: "화면 크기나 해상도가 바뀌는 영상 변환 항목입니다.",
     CATEGORY_STREAM: "결과 파일에 담는 스트림(영상, 소리, 자막, 부가 자료) 구성이 바뀌는 항목입니다.",
-    CATEGORY_TAG: "결과 파일에 옮기거나 남기는 태그와 별점 같은 기록 항목입니다.",
+    CATEGORY_TAG: "결과 파일에 복사하거나 남기는 태그와 별점 같은 기록 항목입니다.",
 }
 IMPACT_TOOLTIPS: dict[str, str] = {
     IMPACT_CROP_BARS: (
@@ -103,15 +103,15 @@ IMPACT_TOOLTIPS: dict[str, str] = {
     ),
     IMPACT_COVER_KEPT: "앞면 커버 이미지를 다시 인코딩하지 않고 결과 파일에 그대로 복사합니다.",
     IMPACT_EXPLORER_TAGS_PRESERVED: (
-        "원본의 탐색기 태그와 별점을 결과 파일에 옮깁니다. 태그나 별점이 없는 영상도 이 목록에 포함됩니다."
+        "원본의 탐색기 태그와 별점을 결과 파일에 복사합니다. 태그나 별점이 없는 영상도 이 목록에 포함됩니다."
     ),
     IMPACT_SUBTITLE_MOV_TEXT: (
-        "텍스트 자막을 MP4용 형식으로 바꿉니다. 글꼴, 색, 위치 같은 자막 서식은 사라지고 글자만 남습니다."
+        "텍스트 자막을 MP4용 형식으로 변환합니다. 글꼴, 색, 위치 같은 자막 서식은 사라지고 글자만 남습니다."
     ),
     IMPACT_BITMAP_SUB_MKV: f"{BITMAP_REASON} {BITMAP_TOOLTIP}",
-    IMPACT_ATTACHMENT_DROPPED: "MP4는 첨부 파일을 저장하지 않아 글꼴 같은 첨부 파일을 결과에서 뺍니다.",
-    IMPACT_EXTRA_VIDEO_DROPPED: "주 영상 밖의 영상 스트림을 결과에서 뺍니다. 커버 이미지는 이 항목에 들지 않습니다.",
-    IMPACT_DATA_DROPPED: "데이터 스트림은 결과에 넣지 않습니다. 원본에 든 타임코드 같은 기록 트랙이 여기에 속합니다.",
+    IMPACT_ATTACHMENT_DROPPED: "MP4는 첨부 파일을 저장하지 않아 글꼴 같은 첨부 파일을 결과에서 제외합니다.",
+    IMPACT_EXTRA_VIDEO_DROPPED: "주 영상 밖의 영상 스트림을 결과에서 제외합니다. 커버 이미지는 이 항목에 포함하지 않습니다.",
+    IMPACT_DATA_DROPPED: "데이터 스트림은 결과에 포함하지 않습니다. 원본에 포함된 타임코드 같은 기록 트랙이 여기에 속합니다.",
     IMPACT_AUDIO_AAC: (
         "결과 형식에 맞지 않는 오디오를 AAC로 다시 인코딩합니다. AAC도 손실 압축이라 음질이 조금 달라질 수 있습니다."
     ),
@@ -120,10 +120,10 @@ IMPACT_TOOLTIPS: dict[str, str] = {
         "출력 형식이 항상 MP4이면 MKV 원본도 MP4로 저장합니다."
     ),
     IMPACT_TEN_BIT_TO_EIGHT: (
-        "10비트 색을 담은 영상을 8비트로 저장합니다. H.264를 고르면 재생기가 10비트 H.264를 잘 읽지 못하는 경우가 "
-        "많아, 재생 호환성을 위해 10비트 SDR 원본도 8비트로 내립니다. 반대로 HEVC나 AV1로 인코딩하면 해당하는 원본은 "
-        "10비트를 그대로 유지합니다. 8비트로 내리면 표현할 수 있는 밝기 단계가 줄어 하늘처럼 부드럽게 이어지는 "
-        "그라데이션에서 계단이나 색 띠가 조금 보일 수 있습니다."
+        "H.264를 선택하면 재생기가 10비트 H.264를 읽지 못하는 경우가 많아, 재생 호환성을 위해 10비트 SDR 원본도 "
+        "8비트로 변환합니다. 반대로 HEVC나 AV1로 인코딩하면 해당하는 원본은 10비트를 그대로 유지합니다. "
+        "8비트로 변환하면 표현할 수 있는 밝기 단계가 줄어 하늘처럼 완만하게 이어지는 그라데이션에서 계단이나 "
+        "색 띠가 보일 수 있습니다."
     ),
     IMPACT_VR_STEREO_LOST: (
         "MP4로 출력하면 입체 3D(Stereo 3D) 같은 VR 부가 정보가 사라집니다. 원본 형식 유지(MKV)를 권장합니다."

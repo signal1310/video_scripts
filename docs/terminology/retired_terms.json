@@ -69,7 +69,8 @@
     {"term": "다음 한 걸음", "scopes": ["user_docs", "operating_docs"]},
     {"term": "막힌 이유", "scopes": ["user_docs", "operating_docs"]},
     {"term": "수평 분할", "scopes": ["user_docs", "operating_docs"]},
-    {"term": "졸업 요약", "scopes": ["user_docs", "operating_docs"]}
+    {"term": "졸업 요약", "scopes": ["user_docs", "operating_docs"]},
+    {"term": "즉시 중지로 바꾸기", "scopes": ["user_docs", "help_html", "gui_strings", "terminology_body"]}
   ],
   "forbidden_chars": [
     {"label": "가운뎃점", "char": "\u00b7", "codepoint": "U+00B7"},

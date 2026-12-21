@@ -22,6 +22,7 @@ from src.gui.encode.encode_summary_brief import (
     BRIEF_NET_TIP,
     BRIEF_TARGET_TIP,
     BRIEF_TOGGLE_COLLAPSE_NAME,
+    BRIEF_TOGGLE_COLLAPSE_TIP,
     BRIEF_TOGGLE_EXPAND_NAME,
     BRIEF_TOGGLE_EXPAND_TIP,
     SETTINGS_LINK_TEXT,
@@ -33,6 +34,8 @@ from src.gui.encode.encode_summary_cards import (
     RESULT_NET_TIP,
 )
 from src.gui.encode.encode_summary_view import (
+    TAG_GLOSSARY_LINE,
+    TAG_NAME_LINE,
     TREE_MIN_HEIGHT_PX,
     EncodeStartPlan,
     EncodeSummaryView,
@@ -161,7 +164,8 @@ class EncodeSummaryViewTests(unittest.TestCase):
         self.assertEqual(self.view.brief.target_line.text(), "대상 1개, 100.0 MB -> 50.0 MB")
         self.assertEqual(self.view.brief.encoder_line.text(), "HEVC NVENC, 화질 기준값 22.0")
         self.assertIn("인코딩 태그를 기록합니다", self.view.tag_label.text())
-        self.assertIn("인코딩 이력:", self.view.tag_label.toolTip())
+        self.assertIn(TAG_GLOSSARY_LINE, self.view.tag_label.toolTip())
+        self.assertIn(TAG_NAME_LINE.format(tag_name=plan.settings.encode_tag_name), self.view.tag_label.toolTip())
         self.assertFalse(self.view.tree.isHidden())
         self.assertFalse(self.view.tree_head.isHidden())
         self.assertEqual(self.view.brief.btn_settings.text(), SETTINGS_LINK_TEXT)
@@ -355,7 +359,7 @@ class EncodeSummaryViewTests(unittest.TestCase):
         )
         self.assertEqual(
             self.view.brief.encoder_line.toolTip(),
-            "이번 배치에 쓸 목표 인코딩 방식과 화질 기준값입니다. 환경 설정의 인코딩 탭에서 바꿀 수 있습니다.",
+            "이번 배치에 적용할 인코딩 설정입니다.",
         )
         self.assertEqual(self.view.brief.target_line.toolTip(), BRIEF_TARGET_TIP + "\n전체 인코딩 대상: 1개 (용량 절약 1개, 변환 우선 0개)")
         self.assertEqual(self.view.brief.encoder_line.toolTip(), BRIEF_ENCODER_TIP)
@@ -591,6 +595,28 @@ class EncodeSummaryViewTests(unittest.TestCase):
         )
         self.assertIn("숨은 기록만", self.view.tag_label.text())
         self.assertIn("이 방식에서는 숨은 기록과 인코딩 이력이 남습니다.", self.view.tag_label.toolTip())
+        self.assertIn(TAG_GLOSSARY_LINE, self.view.tag_label.toolTip())
+        self.assertNotIn("탐색기 태그 이름은", self.view.tag_label.toolTip())
+
+    def test_tag_tooltip_shows_the_tag_name_only_for_the_visible_tag_mode(self) -> None:
+        """태그 안내 툴팁은 용어 사전 안내를 쓰고, 태그 이름 줄은 태그와 숨은 기록 방식에만 둠"""
+        for mode, has_name in (
+            (ENCODE_TAG_MODE_VISIBLE, True),
+            (ENCODE_TAG_MODE_HIDDEN, False),
+            (ENCODE_TAG_MODE_OFF, False),
+        ):
+            with self.subTest(mode=mode):
+                plan = _plan(self.path, tag_mode=mode)
+                self.view.set_plan(plan)
+                tip = self.view.tag_label.toolTip()
+                self.assertIn("이 방식에서는", tip)
+                self.assertIn(TAG_GLOSSARY_LINE, tip)
+                self.assertEqual(TAG_GLOSSARY_LINE, "각 기록의 뜻은 사용 가이드의 용어 사전에서 확인할 수 있습니다.")
+                name_line = TAG_NAME_LINE.format(tag_name=plan.settings.encode_tag_name)
+                if has_name:
+                    self.assertIn(name_line, tip)
+                else:
+                    self.assertNotIn("탐색기 태그 이름은", tip)
 
     def test_archive_plan_hides_the_warning(self) -> None:
         """원본 보관 계획은 경고 상자를 숨김"""
@@ -748,6 +774,9 @@ class EncodeSummaryFinishedResultTests(_FinishedCase):
         self.assertIn(f"총 소요 {_ELAPSED_TEXT}", self.view.result.speed_line.text())
         self.assertIn("평균", self.view.result.speed_line.text())
         self.assertIn(RESULT_COMPARE_TIP, self.view.result.size_line.toolTip())
+        self.assertIn("예상 절약은 판정 단계에서 계산한 값입니다.", self.view.result.size_line.toolTip())
+        self.assertIn("실제", self.view.result.size_line.toolTip())
+        self.assertIn("예상", self.view.result.size_line.toolTip())
         self.assertEqual(self.view.result.tile.toolTip(), RESULT_NET_TIP)
 
     def test_second_batch_without_results_resets_the_net_saved_tiles(self) -> None:
@@ -818,7 +847,9 @@ class EncodeSummaryFinishedLayoutTests(_FinishedCase):
         self.assertFalse(self.view.brief.summary.isHidden())
         self.assertLess(collapsed, expanded)
         self.assertEqual(self.view.brief.btn_toggle.accessibleName(), BRIEF_TOGGLE_EXPAND_NAME)
+        self.assertEqual(self.view.brief.btn_toggle.accessibleName(), "배치 요약 펼치기")
         self.assertEqual(self.view.brief.btn_toggle.toolTip(), BRIEF_TOGGLE_EXPAND_TIP)
+        self.assertEqual(self.view.brief.btn_toggle.toolTip(), "배치 요약 펼치기")
         self.assertIn("화질 기준값", self.view.brief.summary.text())
         self.assertIn("대상", self.view.brief.summary.text())
         self.view.brief.btn_toggle.click()
@@ -826,6 +857,9 @@ class EncodeSummaryFinishedLayoutTests(_FinishedCase):
         self.assertFalse(self.view.is_brief_collapsed())
         self.assertFalse(self.view.brief.body.isHidden())
         self.assertEqual(self.view.brief.btn_toggle.accessibleName(), BRIEF_TOGGLE_COLLAPSE_NAME)
+        self.assertEqual(self.view.brief.btn_toggle.accessibleName(), "배치 요약 접기")
+        self.assertEqual(self.view.brief.btn_toggle.toolTip(), BRIEF_TOGGLE_COLLAPSE_TIP)
+        self.assertEqual(self.view.brief.btn_toggle.toolTip(), "배치 요약 접기")
 
     def test_expanded_brief_card_stays_open_when_a_finished_update_repeats(self) -> None:
         """배치가 끝난 뒤 결과 재시도로 완료 갱신이 다시 와도 사용자가 펼친 시작 카드는 접히지 않음"""

@@ -16,6 +16,8 @@ from src.core.encode.encode_discard_detail import discard_detail
 from src.core.encode.encode_progress_values import TONE_GREW, TONE_SAVED, DiscardRow, ResultLine
 from src.gui.encode.encode_discard_panel import DiscardDetailPanel
 from src.gui.encode.encode_progress_panels import (
+    COLLAPSE_ACCESSIBLE_NAME,
+    COLLAPSE_TIP,
     COMPARE_DISABLED_TIP,
     COMPARE_TIP,
     DECODE_RETRY_BADGE,
@@ -26,6 +28,7 @@ from src.gui.encode.encode_progress_panels import (
     FORFEIT_TIP,
     REPLACE_TIP,
     RETRY_TIP,
+    TOTALS_TIPS,
     TRASH_TIP,
     ResultList,
     TotalsPanel,
@@ -68,6 +71,12 @@ class TotalsPanelTests(unittest.TestCase):
         panel.set_values("현재 1.00배, 평균 0.50배", "실제 1.0 GB, 예상 1.2 GB")
         self.assertEqual(panel.speed_text(), "현재 1.00배, 평균 0.50배")
         self.assertEqual(panel.saving_text(), "실제 1.0 GB, 예상 1.2 GB")
+        self.assertEqual(
+            TOTALS_TIPS[0],
+            "영상 길이 대비 인코딩 속도입니다. 현재는 진행 중인 영상, 평균은 배치 시작 후 전체의 값입니다.",
+        )
+        self.assertEqual(panel._captions[0].toolTip(), TOTALS_TIPS[0])
+        self.assertEqual(panel._speed.toolTip(), TOTALS_TIPS[0])
 
     def test_two_cells_sit_side_by_side_and_clear_the_empty_initial_text(self) -> None:
         """두 지표는 가로 2열 카드로 나란히 놓이고, 처음에는 빈 문구로 시작해 더미 문구가 없음"""
@@ -289,6 +298,13 @@ class ResultFilterTests(unittest.TestCase):
         self.results._chips["실패"].click()
         self.assertEqual(self.results.visible_rows(), [1])
 
+    def test_result_filter_chips_have_no_tooltips(self) -> None:
+        """결과 상태 필터 칩에는 툴팁을 두지 않음"""
+        self.results.set_lines([_at("a.mp4", "완료"), _at("b.mp4", "실패")])
+        self.assertTrue(self.results._chip_order())
+        for chip in self.results._chip_order():
+            self.assertEqual(chip.toolTip(), "")
+
 
 class ResultDiscardDetailTests(unittest.TestCase):
     """결과 폐기 행의 펼침: 자세히 버튼, 펼침/접힘 높이 변화, 갱신 뒤 유지, 다른 상태에는 버튼 없음"""
@@ -327,11 +343,21 @@ class ResultDiscardDetailTests(unittest.TestCase):
         return widget.findChild(DiscardDetailPanel)
 
     def test_discard_row_has_the_expand_button_with_accessible_name_and_tip(self) -> None:
-        """폐기 행 머리에 아이콘만 있는 자세히 버튼이 접근성 이름과 툴팁을 가지고 붙음"""
+        """폐기 행 머리에 아이콘만 있는 펼침 버튼이 상태별 접근성 이름과 툴팁을 가지고 붙음"""
         self.results.set_lines([self._discard_line()])
         buttons = [b for b in self.results.action_buttons(0) if b.accessibleName() == EXPAND_ACCESSIBLE_NAME]
         self.assertEqual(len(buttons), 1)
+        self.assertEqual(buttons[0].accessibleName(), "결과 폐기 상세 펼치기")
         self.assertEqual(buttons[0].text(), "")
+        self.assertEqual(buttons[0].toolTip(), EXPAND_TIP)
+        self.assertEqual(buttons[0].toolTip(), "결과 폐기 상세 펼치기")
+        self.results.toggle_discard(self.source)
+        self.assertEqual(buttons[0].accessibleName(), COLLAPSE_ACCESSIBLE_NAME)
+        self.assertEqual(buttons[0].accessibleName(), "결과 폐기 상세 접기")
+        self.assertEqual(buttons[0].toolTip(), COLLAPSE_TIP)
+        self.assertEqual(buttons[0].toolTip(), "결과 폐기 상세 접기")
+        self.results.toggle_discard(self.source)
+        self.assertEqual(buttons[0].accessibleName(), EXPAND_ACCESSIBLE_NAME)
         self.assertEqual(buttons[0].toolTip(), EXPAND_TIP)
 
     def test_non_discard_rows_have_no_expand_button_and_no_panel(self) -> None:
@@ -406,7 +432,7 @@ class ResultDiscardDetailTests(unittest.TestCase):
         self.assertEqual(self.results.row_count(), 2)
 
     def test_expand_button_click_flips_the_state_once(self) -> None:
-        """자세히 버튼을 눌러도 펼침이 한 번만 바뀜(버튼이 줄 클릭을 함께 보내지 않음)"""
+        """펼침 버튼을 눌러도 펼침이 한 번만 바뀌고 접근성 이름과 툴팁이 상태를 따름"""
         self.results.set_lines([self._discard_line()])
         self.results.resize(480, 400)
         self.results.show()
@@ -414,8 +440,12 @@ class ResultDiscardDetailTests(unittest.TestCase):
         buttons = [b for b in self.results.action_buttons(0) if b.accessibleName() == EXPAND_ACCESSIBLE_NAME]
         buttons[0].click()
         self.assertTrue(self.results.is_expanded(self.source))
+        self.assertEqual(buttons[0].accessibleName(), COLLAPSE_ACCESSIBLE_NAME)
+        self.assertEqual(buttons[0].toolTip(), COLLAPSE_TIP)
         buttons[0].click()
         self.assertFalse(self.results.is_expanded(self.source))
+        self.assertEqual(buttons[0].accessibleName(), EXPAND_ACCESSIBLE_NAME)
+        self.assertEqual(buttons[0].toolTip(), EXPAND_TIP)
 
     def _release_event(self) -> QMouseEvent:
         return QMouseEvent(

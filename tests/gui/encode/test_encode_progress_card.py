@@ -22,7 +22,9 @@ from src.gui.encode.encode_progress_card import (
     CALCULATING_TIP,
     CAPTION_TIPS,
     CARD_CAPTIONS,
+    ITEM_PAUSE_NAME,
     ITEM_PAUSE_TIP,
+    ITEM_RESUME_NAME,
     ITEM_RESUME_TIP,
     NO_EXPECTED_TIP,
     NO_POSITION_TIP,
@@ -83,14 +85,18 @@ class JobCardTests(GuiTestCase):
         self.card = JobCard("a.mp4")
 
     def test_pause_state_changes_icon_tooltip_and_hides_the_notice_on_resume(self) -> None:
-        """일시중지 상태에서 툴팁이 재개 문장으로 바뀌고, 재개하면 장시간 안내가 숨겨지는지 검증"""
+        """일시중지 상태에서 접근성 이름과 툴팁이 재개로 바뀌고, 재개하면 장시간 안내가 숨겨지는지 검증"""
         self.card.set_long_pause(True)
         self.card.set_paused(True)
         self.assertTrue(self.card.is_paused)
+        self.assertEqual(self.card._pause_btn.accessibleName(), ITEM_RESUME_NAME)
+        self.assertEqual(self.card._pause_btn.accessibleName(), "영상 재개")
         self.assertEqual(self.card._pause_btn.toolTip(), ITEM_RESUME_TIP)
         self.assertFalse(self.card._notice.isHidden())
         self.card.set_paused(False)
         self.assertFalse(self.card.is_paused)
+        self.assertEqual(self.card._pause_btn.accessibleName(), ITEM_PAUSE_NAME)
+        self.assertEqual(self.card._pause_btn.accessibleName(), "영상 일시중지")
         self.assertEqual(self.card._pause_btn.toolTip(), ITEM_PAUSE_TIP)
         self.assertTrue(self.card._notice.isHidden())
 
@@ -353,8 +359,13 @@ class CardFieldsTests(unittest.TestCase):
         )
         s_fields = card_fields(_sample(), _job(), 2.0, None, None, None, "HEVC NVENC", phase=sampling)
         self.assertEqual(s_fields[0].text, "품질 시험 1/2 (3/5)")
-        self.assertTrue(s_fields[0].tip.startswith(SAMPLE_POSITION_TIP))
-        self.assertIn("지금 1/2번째 시험이며 대표 구간 3/5을 마쳤습니다.", s_fields[0].tip)
+        self.assertEqual(
+            s_fields[0].tip,
+            "목표 크기에 맞는 품질값을 찾기 위해 대표 구간을 시험 인코딩하고 있습니다.\n"
+            "괄호 안은 완료한 대표 구간 수입니다.",
+        )
+        self.assertEqual(s_fields[0].tip, f"{SAMPLE_POSITION_TIP}\n괄호 안은 완료한 대표 구간 수입니다.")
+        self.assertNotIn("1/2", s_fields[0].tip)
         self.assertEqual(s_fields[9].text, "계산 중 (기준 22.0)")
 
         main = TuningPhase(stage=PHASE_MAIN, baseline_quality=22.0, current_quality=26.6)
@@ -381,8 +392,8 @@ class CardFieldsTests(unittest.TestCase):
         )
         fields = card_fields(_sample(), _job(), 1.0, None, None, None, "HEVC NVENC", phase=predict)
         self.assertEqual(fields[0].text, "사전 예측 (2/5)")
-        self.assertTrue(fields[0].tip.startswith(SAMPLE_PREDICT_TIP))
-        self.assertIn("대표 구간 2/5을 마쳤습니다.", fields[0].tip)
+        self.assertEqual(fields[0].tip, f"{SAMPLE_PREDICT_TIP}\n괄호 안은 완료한 대표 구간 수입니다.")
+        self.assertNotIn("2/5", fields[0].tip)
         self.assertEqual(fields[9].text, "22.0")
         self.assertNotIn("계산 중", fields[9].text)
 
@@ -421,7 +432,11 @@ class CardFieldsTests(unittest.TestCase):
         )
         fields = card_fields(_sample(), _job(), 1.0, None, None, None, "HEVC NVENC", phase=running)
         self.assertEqual(fields[0].text, f"품질값 정밀 결정 {2}/{4}")
-        self.assertTrue(fields[0].tip.startswith(PRECISE_TUNE_TIP))
+        self.assertEqual(fields[0].tip, PRECISE_TUNE_TIP)
+        self.assertEqual(
+            PRECISE_TUNE_TIP,
+            "대표 구간을 시험 인코딩해 화질 기준을 충족하는 가장 높은 품질값을 탐색하고 있습니다.",
+        )
         self.assertEqual(fields[9].text, "정밀 결정 중 (계획 22.0)")
         self.assertIn("22.0", fields[9].tip)
 
@@ -473,6 +488,31 @@ class CardFieldsTests(unittest.TestCase):
         self.assertEqual(fractions, [0.25])
         self.assertEqual(pre_encodes, [True])
         self.assertEqual(card._bar.value(), round(0.25 * PROGRESS_STEPS))
+
+    def test_sampling_phase_chip_reuses_the_sample_position_tip(self) -> None:
+        """품질 시험 단계의 진행 칩 툴팁은 카드 진행 위치와 같은 상수를 씀"""
+        card = JobCard("clip.mp4")
+        self.addCleanup(card.deleteLater)
+        chips: list[tuple[str, str]] = []
+        phase = TuningPhase(
+            stage=PHASE_SAMPLING,
+            sample_pass=1,
+            sample_total=2,
+            segment_done=3,
+            segment_total=5,
+            baseline_quality=22.0,
+            current_quality=22.0,
+        )
+        apply_card_phase(
+            card,
+            _job(),
+            "HEVC NVENC",
+            phase,
+            set_chip_phase=lambda badge, tip: chips.append((badge, tip)),
+            set_chip_progress=lambda _frac: None,
+            set_chip_pre_encode=lambda _pre: None,
+        )
+        self.assertEqual(chips, [("품질 시험 1/2", SAMPLE_POSITION_TIP)])
 
     def test_main_phase_shows_precise_result_and_both_notices(self) -> None:
         """본 인코딩 단계가 정밀 결정 결과와 자동 조정 안내를 함께 보여 주는지 검증"""

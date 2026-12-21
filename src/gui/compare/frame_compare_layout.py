@@ -63,7 +63,7 @@ ZOOM_BADGE_TIP: str = (
 )
 ZOOM_INPUT_WIDTH_PX: int = 48
 COLLAPSE_TIP: str = "상단 조작 바를 접어 영상을 넓게 봅니다."
-EXPAND_TIP: str = "상단 조작 바를 다시 펼칩니다."
+EXPAND_TIP: str = "조작 바 펼치기"
 OUTPUT_LABEL_TEXT: str = "출력"
 OUTPUT_MENU_TIP: str = (
     "이 영상을 인코딩할 해상도를 정합니다. 자동은 화질 분석 판정을 따르고, "

@@ -39,7 +39,7 @@ _CLEAR_ICON_NAME: str = "x"
 _CLEAR_ACCESSIBLE_NAME: str = "단축키 해제"
 _RESET_ROW_TOOLTIP: str = "기본 단축키로 되돌립니다."
 _RESET_ACCESSIBLE_NAME: str = "기본 단축키로 복원"
-_CLEAR_ROW_TOOLTIP: str = "단축키를 해제합니다."
+_CLEAR_ROW_TOOLTIP: str = _CLEAR_ACCESSIBLE_NAME
 
 
 def key_event_to_shortcut_str(event: QKeyEvent) -> str | None:

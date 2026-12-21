@@ -576,6 +576,8 @@ class TestGUIWidgetsModule(GuiTestCase):
         self.assertEqual(logs, [True])
         self.assertEqual(cancels, [True])
         self.assertEqual(encode_requests, [True])
+        self.assertEqual(fb.btn_logs.accessibleName(), "작업 기록")
+        self.assertEqual(fb.btn_logs.toolTip(), "작업 기록 [Ctrl+L]")
 
         for palette in (LIGHT_PALETTE, DARK_PALETTE):
             fb.apply_theme(palette)
@@ -1331,7 +1333,7 @@ class TestGUIWidgetsModule(GuiTestCase):
         )
 
         self.assertEqual(bar.btn_auto_fit.accessibleName(), "모든 열 너비 맞춤")
-        self.assertEqual(bar.btn_auto_fit.toolTip(), "모든 열 너비를 셀 값에 맞춥니다.")
+        self.assertEqual(bar.btn_auto_fit.toolTip(), "모든 열 너비 맞춤")
         self.assertFalse(bar.btn_auto_fit.icon().isNull())
         bar.btn_auto_fit.click()
         self.assertEqual(fits, [True])

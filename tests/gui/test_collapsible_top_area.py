@@ -88,6 +88,7 @@ class CollapsibleTopAreaWidgetTests(GuiTestCase):
         self.assertFalse(expand.icon().isNull())
         self.assertEqual(expand.toolTip(), TOP_AREA_EXPAND_TOOLTIP)
         self.assertEqual(expand.accessibleName(), TOP_AREA_EXPAND_NAME)
+        self.assertEqual(TOP_AREA_EXPAND_TOOLTIP, "상단 영역 펼치기 [Ctrl+F1]")
 
         expand.click()
         self.assertFalse(self.area.collapsed)
@@ -290,6 +291,8 @@ class MainWindowTopAreaTests(GuiTestCase):
             if top_area is None:
                 return
             self.assertFalse(win.header_bar.btn_collapse_top.isHidden())
+            self.assertEqual(win.header_bar.btn_collapse_top.accessibleName(), "상단 영역 접기")
+            self.assertEqual(win.header_bar.btn_collapse_top.toolTip(), "상단 영역 접기 [Ctrl+F1]")
 
             win.header_bar.btn_collapse_top.click()
             self.assertTrue(export_top_area_collapsed(win))

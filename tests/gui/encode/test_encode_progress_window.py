@@ -35,6 +35,8 @@ from src.gui.encode.encode_progress_layout import (
     HEADER_FINISHED_TIP,
     HEADER_RUNNING_TIP,
     HEADER_WAITING_TIP,
+    PAUSE_ALL_TIP,
+    RESUME_ALL_TIP,
     SHOW_IN_TABLE_NAME,
     SHOW_IN_TABLE_TIP,
 )
@@ -43,8 +45,6 @@ from src.gui.encode.encode_progress_window import (
     ALL_STOP_CONFIRM_TEXT,
     ITEM_STOP_CONFIRM_TEXT,
     OVERWRITE_CONFIRM_TEMPLATE,
-    PAUSE_ALL_TIP,
-    RESUME_ALL_TIP,
     START_NAME,
     START_TIP,
     WINDOW_INITIAL_HEIGHT_PX,
@@ -1022,7 +1022,9 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.window._start_btn.click()
         self.assertEqual(self.controller.calls[-1], "pause_all")
         self.controller.pause_changed.emit(True)
+        self.assertEqual(self.window._start_btn.accessibleName(), "전체 재개")
         self.assertEqual(self.window._start_btn.toolTip(), RESUME_ALL_TIP)
+        self.assertEqual(RESUME_ALL_TIP, "전체 재개")
         self.assertTrue(self.window._cards[self.job_path].is_paused)
         self.window._start_btn.click()
         self.assertEqual(self.controller.calls[-1], "resume_all")
@@ -1067,6 +1069,7 @@ class EncodeProgressWindowTests(unittest.TestCase):
         self.window.start_batch(self.jobs, _info())
         self.assertEqual(self.window._start_btn.accessibleName(), "전체 일시중지")
         self.assertEqual(self.window._start_btn.toolTip(), PAUSE_ALL_TIP)
+        self.assertEqual(PAUSE_ALL_TIP, "전체 일시중지")
 
     def test_long_pause_link_resumes_the_whole_batch_when_it_is_paused(self) -> None:
         """전체 일시중지 중 장시간 안내 링크는 현재 영상 후 중지를 예약하고 전체를 재개하는지 검증"""

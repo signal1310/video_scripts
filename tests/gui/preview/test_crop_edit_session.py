@@ -306,7 +306,7 @@ class CropEditSessionTests(GuiTestCase):
         self.assertEqual(self.resets, [None])
         self.assertEqual(self.fulls, [None])
 
-    def test_tips_and_notice_are_standard_sentences(self) -> None:
-        self.assertEqual(CROP_RESET_TIP, "자동으로 감지한 활성 화면으로 되돌립니다.")
-        self.assertEqual(CROP_FULL_TIP, "이 영상은 잘라내지 않고 전체 화면을 유지합니다.")
+    def test_tips_are_noun_phrases_and_notice_is_standard_sentence(self) -> None:
+        self.assertEqual(CROP_RESET_TIP, "자동 감지로 되돌리기")
+        self.assertEqual(CROP_FULL_TIP, "전체 화면 유지")
         self.assertEqual(UNDO_DONE_NOTICE, "사용자 지정 활성 화면을 되돌렸습니다.")

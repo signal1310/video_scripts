@@ -12,7 +12,7 @@ from src.gui.styles.icons import create_icon_button, set_button_icon
 
 CLOSE_PENDING_TEXT: str = "진행 중인 영상이 끝나면 종료합니다. 남은 영상은 시작하지 않습니다."
 STOP_NOW_TIP: str = "진행 중인 영상을 바로 멈추고 대기로 되돌린 뒤 종료합니다. 확인 창을 한 번 거칩니다."
-CANCEL_CLOSE_TIP: str = "종료 예약을 취소하고 배치를 계속합니다."
+CANCEL_CLOSE_TIP: str = "종료 예약 취소"
 
 
 class CloseBanner(QFrame):

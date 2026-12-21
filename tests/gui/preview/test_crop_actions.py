@@ -47,11 +47,11 @@ class CropActionButtonsTests(GuiTestCase):
         self.assertEqual(CROP_RESET_TEXT, "자동 감지로 되돌리기")
         self.assertEqual(CROP_FULL_TEXT, "전체 화면 유지")
 
-    def test_buttons_carry_polite_tooltips(self) -> None:
+    def test_buttons_carry_noun_phrase_tooltips(self) -> None:
         self.assertEqual(self.buttons.reset_button.toolTip(), CROP_RESET_TIP)
         self.assertEqual(self.buttons.keep_full_button.toolTip(), CROP_FULL_TIP)
-        self.assertTrue(CROP_RESET_TIP.endswith("니다."))
-        self.assertTrue(CROP_FULL_TIP.endswith("니다."))
+        self.assertEqual(CROP_RESET_TIP, "자동 감지로 되돌리기")
+        self.assertEqual(CROP_FULL_TIP, "전체 화면 유지")
 
     def test_clicking_emits_each_request(self) -> None:
         self.buttons.reset_button.click()

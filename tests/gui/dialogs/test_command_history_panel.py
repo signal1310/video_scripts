@@ -238,7 +238,7 @@ class CommandHistoryPanelTests(GuiTestCase):
         self.assertEqual(self.panel.lbl_empty.text(), EMPTY_RECORDS_TEXT)
 
     def test_buttons_are_icon_only_with_accessible_names_and_tooltips(self) -> None:
-        """패널의 모든 버튼이 텍스트 없이 접근성 이름과 존댓말 툴팁을 가지는지 검증"""
+        """패널의 모든 버튼이 텍스트 없이 접근성 이름과 툴팁을 가지는지 검증"""
         buttons = self.panel.findChildren(QPushButton)
         self.assertGreaterEqual(len(buttons), 2)
         for btn in buttons:
@@ -246,7 +246,7 @@ class CommandHistoryPanelTests(GuiTestCase):
                 self.assertFalse(btn.text())
                 self.assertTrue(btn.accessibleName())
                 self.assertTrue(btn.toolTip())
-        self.assertEqual(self.panel.btn_copy.toolTip(), "선택한 명령줄을 복사합니다.")
+        self.assertEqual(self.panel.btn_copy.toolTip(), "명령 복사")
         self.assertEqual(self.panel.btn_copy.accessibleName(), "명령 복사")
         self.assertEqual(self.panel.btn_clear.accessibleName(), "기록 지우기")
 

@@ -687,6 +687,7 @@ class ResultCompareTests(unittest.TestCase):
         ready = self._button(0)
         self.assertTrue(ready.isEnabled())
         self.assertEqual(ready.toolTip(), COMPARE_TIP)
+        self.assertEqual(COMPARE_TIP, "전후 비교")
         blocked = self._button(1)
         self.assertFalse(blocked.isEnabled())
         self.assertEqual(blocked.toolTip(), COMPARE_DISABLED_TIP)

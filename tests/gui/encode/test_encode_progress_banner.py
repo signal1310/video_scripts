@@ -35,6 +35,7 @@ class CloseBannerTests(unittest.TestCase):
         self.assertTrue(self.banner.isHidden())
         self.assertEqual(self._button("즉시 중지로 전환").toolTip(), STOP_NOW_TIP)
         self.assertEqual(self._button("종료 예약 취소").toolTip(), CANCEL_CLOSE_TIP)
+        self.assertEqual(CANCEL_CLOSE_TIP, "종료 예약 취소")
         self.assertIn(CLOSE_PENDING_TEXT, [label.text() for label in self.banner.findChildren(QLabel)])
 
     def test_stop_now_button_emits_only_the_stop_now_signal(self) -> None:

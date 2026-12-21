@@ -34,6 +34,8 @@ class TestCrashNoticeBar(unittest.TestCase):
         open_button = next(b for b in buttons if b.accessibleName() == OPEN_FOLDER_NAME)
         self.assertEqual(open_button.toolTip(), OPEN_FOLDER_TOOLTIP)
         self.assertEqual(open_button.text(), "")
+        dismiss_button = next(b for b in buttons if b.accessibleName() == DISMISS_NAME)
+        self.assertEqual(dismiss_button.toolTip(), "안내 닫기")
 
     def test_notice_text_uses_crash_report_term_only(self) -> None:
         """안내 막대 문구가 비정상 종료 보고서만 가리키고 진단 보고서를 쓰지 않는지 검증"""

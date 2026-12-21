@@ -1,7 +1,7 @@
 """여백 미리 보기에서 유지 영역을 자동 감지나 전체 화면으로 되돌리는 아이콘 버튼 모듈
 
 - 영상 위에 뜨는 편집 HUD(`crop_hud`)에 놓여 여백 미리 보기를 켠 동안에만 보임
-- 접근성 이름은 명사구, 툴팁은 존댓말 한 문장
+- 접근성 이름과 툴팁은 같은 명사구
 """
 
 from __future__ import annotations
@@ -12,9 +12,9 @@ from PyQt6.QtWidgets import QHBoxLayout, QToolButton, QWidget
 from src.gui.styles.icons import get_active_palette, get_icon
 
 CROP_RESET_TEXT: str = "자동 감지로 되돌리기"
-CROP_RESET_TIP: str = "자동으로 감지한 활성 화면으로 되돌립니다."
+CROP_RESET_TIP: str = CROP_RESET_TEXT
 CROP_FULL_TEXT: str = "전체 화면 유지"
-CROP_FULL_TIP: str = "이 영상은 잘라내지 않고 전체 화면을 유지합니다."
+CROP_FULL_TIP: str = CROP_FULL_TEXT
 CROP_RESET_ICON: str = "crop-reset"
 CROP_FULL_ICON: str = "crop-full"
 _BUTTON_SIZE: int = 26

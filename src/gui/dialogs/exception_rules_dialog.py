@@ -72,8 +72,8 @@ _NO_LIST_LIMIT_PX: int = 100_000
 _ROW_GAP_PX: int = 2
 
 COMPOSER_PLACEHOLDER: str = "제외할 단어나 조건식 입력..."
-_ADD_TOOLTIP: str = "예외 규칙을 추가합니다. (Enter)"
 _ADD_ACCESSIBLE_NAME: str = "예외 규칙 추가"
+_ADD_TOOLTIP: str = f"{_ADD_ACCESSIBLE_NAME} (Enter)"
 _CLEAR_CONFIRM_TITLE: str = "예외 규칙 모두 삭제"
 _CLEAR_CONFIRM_TEMPLATE: str = (
     "등록된 예외 규칙 {n}개를 모두 삭제할까요?\n되돌리기(Ctrl+Z)로 복원할 수 있습니다."

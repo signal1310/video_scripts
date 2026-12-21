@@ -223,6 +223,8 @@ class CompareButtonTests(GuiTestCase):
         self.assertIn("[X]", self.controls._btn_toggle.toolTip())
         self.assertIn("[N]", self.controls._btn_volume.toolTip())
         self.assertIn("(Ctrl+Shift+V)", self.controls.compare_button.toolTip())
+        self.assertTrue(self.controls._btn_prev.toolTip().startswith("이전 프레임 ["))
+        self.assertTrue(self.controls._btn_next.toolTip().startswith("다음 프레임 ["))
         self.assertEqual(self.controls.guide_button.accessibleName(), "단축키 안내")
 
     def test_guide_actions_include_the_crop_preview_toggle(self) -> None:

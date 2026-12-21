@@ -54,11 +54,11 @@ from src.gui.encode.encode_progress_layout import (
     HEADER_FINISHED_TIP,
     HEADER_RUNNING_TIP,
     HEADER_WAITING_TIP,
-    PAUSE_ALL_TIP,
+    PAUSE_ALL_NAME,
     PROGRESS_TAB_INDEX,
     RESULT_TAB_INDEX,
     RESULT_TAB_TEMPLATE,
-    RESUME_ALL_TIP,
+    RESUME_ALL_NAME,
     SHOW_IN_TABLE_ICON,
     START_NAME,
     START_TIP,
@@ -525,9 +525,13 @@ class EncodeProgressWindow(QWidget, ThemeAwareMixin):
         active = self._state.is_active()
         tone = get_active_palette() if palette is None else palette
         if active and self._state.batch_paused:
-            icon, name, tip, primary, color = "play", "전체 재개", RESUME_ALL_TIP, True, tone.text_on_accent
+            icon, name, tip, primary, color = (
+                "play", RESUME_ALL_NAME, RESUME_ALL_NAME, True, tone.text_on_accent
+            )
         elif active:
-            icon, name, tip, primary, color = "pause", "전체 일시중지", PAUSE_ALL_TIP, False, tone.text_primary
+            icon, name, tip, primary, color = (
+                "pause", PAUSE_ALL_NAME, PAUSE_ALL_NAME, False, tone.text_primary
+            )
         else:
             icon, name, primary, color = "play", START_NAME, True, tone.text_on_accent
             tip = self._start_blocked or START_TIP

@@ -111,6 +111,7 @@ class CompareTopBarTests(GuiTestCase):
         self.assertTrue(self.top.container.isHidden())
         self.assertLess(self._margins()[1], expanded_top)
         self.assertEqual(self.top.collapse_button.accessibleName(), "조작 바 펼치기")
+        self.assertEqual(self.top.collapse_button.toolTip(), "조작 바 펼치기")
         self.top.note_mouse_activity(QPoint(120, TOP_HOTZONE_PX // 2))
         self.assertTrue(self.top.is_overlay_visible())
         self.assertTrue(self.top.container.isVisible())
@@ -203,7 +204,10 @@ class CompareTopBarTests(GuiTestCase):
         self.top.sync_shortcut_tooltips(shortcuts)
         self.assertIn("[F2]", self.top.mode_buttons[MODE_SPLIT].toolTip())
         self.assertIn("[Z]", self.top.zoom_buttons["fit"].toolTip())
-        self.assertIn("[G]", self.top.collapse_button.toolTip())
+        self.assertEqual(
+            self.top.collapse_button.toolTip(),
+            "상단 조작 바를 접어 영상을 넓게 봅니다. [G]",
+        )
         self.assertEqual(self.top.target_button.toolTip(), layout.TARGET_MENU_TIP)
 
     def test_target_menu_is_rebuilt_and_triggers_the_callback(self) -> None:

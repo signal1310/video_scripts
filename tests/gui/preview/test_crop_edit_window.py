@@ -16,7 +16,6 @@ from src.core.models import ActiveFrame, VideoEvaluation
 from src.core.settings.ui_state import UiState
 from src.gui.preview import preview_keys as preview
 from src.gui.preview.crop_edit import CROP_EDIT_MARGIN_PX
-from src.gui.preview.crop_edit_session import CROP_RESET_TIP
 from src.gui.preview.crop_resize_guard import HTCLIENT, WM_NCHITTEST
 from src.gui.preview.preview_bindings import PreviewPolicy
 from src.gui.preview.preview_controller import PreviewPositionMemory
@@ -330,8 +329,8 @@ class CropEditWindowTests(GuiTestCase):
         self.assertEqual(full.text(), "")
         self.assertEqual(reset.accessibleName(), "자동 감지로 되돌리기")
         self.assertEqual(full.accessibleName(), "전체 화면 유지")
-        self.assertEqual(reset.toolTip(), "자동으로 감지한 활성 화면으로 되돌립니다.")
-        self.assertEqual(full.toolTip(), "이 영상은 잘라내지 않고 전체 화면을 유지합니다.")
+        self.assertEqual(reset.toolTip(), "자동 감지로 되돌리기")
+        self.assertEqual(full.toolTip(), "전체 화면 유지")
 
     def test_new_crop_icons_exist_and_render(self) -> None:
         for name in ("crop-reset", "crop-full"):
@@ -467,7 +466,9 @@ class CropEditWindowTests(GuiTestCase):
         with mock.patch.object(self.window, "show_notice") as notice:
             self.window._crop.session.request_reset_auto()
             _APP.processEvents()
-        notice.assert_called_once_with(CROP_RESET_TIP, duration_ms=preview.FEEDBACK_MS)
+        notice.assert_called_once_with(
+            "자동으로 감지한 활성 화면으로 되돌립니다.", duration_ms=preview.FEEDBACK_MS
+        )
 
     def test_hud_appears_only_while_crop_editing(self) -> None:
         """편집을 켜면 영상 위 도구 모음이 뜨고, 끄면 함께 사라지는지 검증"""

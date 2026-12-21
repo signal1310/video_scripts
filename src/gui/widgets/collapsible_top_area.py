@@ -36,11 +36,11 @@ TOP_AREA_TAB_STRIP_SPACING_PX: int = 2
 # - 줄 안의 위젯 사이 간격은 레이아웃 spacing과 스페이서의 합이므로, 헤더와 같은 간격이 되도록 그만큼 뺌
 _STRIP_GAP_SPACER_PX: int = HEADER_SPACING_PX - TOP_AREA_TAB_STRIP_SPACING_PX
 TOP_AREA_POPUP_PADDING_PX: int = 8
-TOP_AREA_EXPAND_BASE_TOOLTIP: str = "상단 영역을 펼칩니다."
+TOP_AREA_EXPAND_NAME: str = "상단 영역 펼치기"
+TOP_AREA_EXPAND_BASE_TOOLTIP: str = TOP_AREA_EXPAND_NAME
 TOP_AREA_EXPAND_TOOLTIP: str = format_tooltip_with_shortcut(
     TOP_AREA_EXPAND_BASE_TOOLTIP, DEFAULT_SHORTCUTS["view.toggle_top_area"]
 )
-TOP_AREA_EXPAND_NAME: str = "상단 영역 펼치기"
 TOP_AREA_EXPAND_ICON: str = "panel-top-open"
 TOP_AREA_FOLDER_ICON: str = "folder"
 TOP_AREA_SUMMARY_OBJECT_NAME: str = "TopAreaSummaryLabel"

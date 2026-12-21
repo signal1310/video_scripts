@@ -776,7 +776,7 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         dialog.btn_pin.click()
         self.assertTrue(dialog._pinned)
         self.assertEqual(dialog.btn_pin.accessibleName(), "항상 위에 표시 해제")
-        self.assertEqual(dialog.btn_pin.toolTip(), "항상 위에 표시를 풀어 앱의 다른 창 뒤로 갈 수 있게 합니다.")
+        self.assertEqual(dialog.btn_pin.toolTip(), "항상 위에 표시 해제")
         self.assertIs(dialog.parentWidget(), owner)
         dialog.btn_pin.click()
         self.assertFalse(dialog._pinned)
@@ -789,6 +789,10 @@ class TestGUISettingsDialog(GuiSettingsTestCase):
         anchors: list[tuple[object, str]] = []
         dialog.help_requested.connect(lambda cfg, anchor: anchors.append((cfg, anchor)))
 
+        self.assertEqual(dialog.btn_help.accessibleName(), "사용 가이드")
+        self.assertEqual(dialog.btn_help.toolTip(), "사용 가이드 (F1)")
+        self.assertEqual(dialog.btn_browse_root.accessibleName(), "작업 폴더 선택")
+        self.assertEqual(dialog.btn_browse_root.toolTip(), "작업 폴더 선택")
         dialog.btn_help.click()
         cards = dialog.findChildren(SettingsGroupCard)
         help_card = next(card for card in cards if card.help_anchor == "optimal-bitrate")

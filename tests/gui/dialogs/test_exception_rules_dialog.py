@@ -64,6 +64,8 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         dlg = self.make_popover()
         applied: list[tuple[list[str], list[str]]] = []
         dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
+        self.assertEqual(dlg.btn_add.accessibleName(), "예외 규칙 추가")
+        self.assertEqual(dlg.btn_add.toolTip(), "예외 규칙 추가 (Enter)")
         dlg.input_rule.setText("v.duration < 10")
         self.assertTrue(dlg.btn_add.isEnabled())
         dlg.btn_add.click()
@@ -243,6 +245,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         dlg.rules_applied.connect(lambda a, b: applied.append((a, b)))
         row = dlg.rule_rows()[0]
         self.assertEqual(row.btn_delete.accessibleName(), "규칙 삭제")
+        self.assertEqual(row.btn_delete.toolTip(), "규칙 삭제")
         row.btn_delete.click()
         self.assertEqual(applied[-1], (["other"], []))
         self.assertEqual(len(dlg.rule_rows()), 1)
@@ -280,6 +283,7 @@ class ExceptionRulesPopoverTests(GuiTestCase):
         self.assertTrue(switch.isCheckable())
         self.assertTrue(switch.isChecked())
         self.assertEqual(switch.accessibleName(), "예외 규칙 사용")
+        self.assertEqual(switch.toolTip(), "예외 규칙 사용")
         self.assertEqual(switch.focusPolicy(), Qt.FocusPolicy.StrongFocus)
         self.assertGreater(switch.width(), switch.height())
         self.assertTrue(activate_and_focus(switch))

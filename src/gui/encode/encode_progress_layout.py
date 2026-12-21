@@ -65,9 +65,12 @@ HEADER_WAITING_TIP: str = "이번에 인코딩할 영상 수입니다."
 HEADER_RUNNING_TIP: str = "처리가 끝난 영상 수이며, 성공 여부와 관계없이 집계합니다."
 HEADER_FINISHED_TIP: str = "영상별 결과는 결과 탭에서 확인할 수 있습니다."
 REMAINING_TIP: str = "남은 영상을 모두 처리하는 데 걸릴 예상 시간입니다."
-PAUSE_ALL_TIP: str = "진행 중인 모든 영상을 일시중지합니다."
-RESUME_ALL_TIP: str = "일시중지한 영상을 다시 인코딩합니다."
-AFTER_CURRENT_TIP: str = "진행 중인 영상을 끝낸 뒤 멈춥니다."
+PAUSE_ALL_NAME: str = "전체 일시중지"
+PAUSE_ALL_TIP: str = PAUSE_ALL_NAME
+RESUME_ALL_NAME: str = "전체 재개"
+RESUME_ALL_TIP: str = RESUME_ALL_NAME
+AFTER_CURRENT_NAME: str = "현재 영상 후 중지"
+AFTER_CURRENT_TIP: str = AFTER_CURRENT_NAME
 STOP_ALL_TIP: str = "진행 중인 영상을 즉시 멈추고 대기로 되돌립니다. 확인 창을 한 번 거칩니다."
 
 
@@ -190,7 +193,7 @@ def _build_control_capsule(parent: QWidget, actions: ProgressActions) -> tuple[Q
         capsule,
         AFTER_CURRENT_TIP,
         actions.request_stop_after,
-        accessible_name="현재 영상 후 중지",
+        accessible_name=AFTER_CURRENT_NAME,
         fixed_size=HEADER_BUTTON_PX,
         object_name="EncodeControlSecondary",
     )

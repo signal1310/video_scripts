@@ -31,6 +31,7 @@ class RuleSwitchTests(GuiTestCase):
         self.assertEqual(switch.objectName(), "ExceptionRuleSwitch")
         self.assertEqual(switch.accessibleName(), module.SWITCH_ACCESSIBLE_NAME)
         self.assertEqual(switch.toolTip(), module.SWITCH_TOOLTIP)
+        self.assertEqual(module.SWITCH_TOOLTIP, "예외 규칙 사용")
         self.assertTrue(switch.isCheckable())
         self.assertTrue(switch.isChecked())
         self.assertEqual(switch.size(), switch.sizeHint())
@@ -117,6 +118,7 @@ class RuleRowTests(GuiTestCase):
         self.assertEqual(row.badge.text(), "2개")
         self.assertEqual(row.btn_delete.accessibleName(), module.DELETE_ACCESSIBLE_NAME)
         self.assertEqual(row.btn_delete.toolTip(), module.DELETE_TOOLTIP)
+        self.assertEqual(module.DELETE_TOOLTIP, "규칙 삭제")
 
     def test_toggling_switch_updates_entry_and_emits(self) -> None:
         row = self.make_row()

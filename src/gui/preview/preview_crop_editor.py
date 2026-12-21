@@ -17,12 +17,7 @@ from PyQt6.QtWidgets import QVBoxLayout, QWidget
 from src.core.models import ActiveFrame, VideoEvaluation
 from src.gui.preview import preview_keys as preview
 from src.gui.preview.crop_edit import CROP_EDIT_MARGIN_PX, full_active_frame, kept_label
-from src.gui.preview.crop_edit_session import (
-    CROP_FULL_TIP,
-    CROP_RESET_TIP,
-    UNDO_DONE_NOTICE,
-    CropEditSession,
-)
+from src.gui.preview.crop_edit_session import UNDO_DONE_NOTICE, CropEditSession
 from src.gui.preview.crop_hud import CropEditHud
 from src.gui.preview.crop_overlay import CropOverlay
 from src.gui.preview.preview_info_items import PreviewVideoInfo
@@ -30,6 +25,8 @@ from src.gui.preview.stage import PreviewStage
 from src.gui.preview.video_preview_controls import PlaybackControls
 
 SAVED_MANUAL_FRAME_TEXT: str = "사용자 지정 활성 화면을 저장했습니다. 인코딩할 때 지정한 영역을 잘라냅니다."
+RESET_AUTO_NOTICE: str = "자동으로 감지한 활성 화면으로 되돌립니다."
+KEEP_FULL_NOTICE: str = "이 영상은 잘라내지 않고 전체 화면을 유지합니다."
 
 
 @dataclass(frozen=True, slots=True)
@@ -288,7 +285,7 @@ class PreviewCropEditor(QObject):
             self._apply_crop_exclusion(ev, False)
         self._apply_manual_active_frame(ev, None)
         self.notice_requested.emit(
-            preview.CROP_SETTING_OFF_NOTICE if off else CROP_RESET_TIP
+            preview.CROP_SETTING_OFF_NOTICE if off else RESET_AUTO_NOTICE
         )
 
     def _on_keep_full(self) -> None:
@@ -299,4 +296,4 @@ class PreviewCropEditor(QObject):
         if self._apply_manual_active_frame is not None:
             self._apply_manual_active_frame(ev, None)
         self._apply_crop_exclusion(ev, True)
-        self.notice_requested.emit(CROP_FULL_TIP)
+        self.notice_requested.emit(KEEP_FULL_NOTICE)

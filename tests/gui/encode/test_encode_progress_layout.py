@@ -82,6 +82,8 @@ class ProgressLayoutTests(unittest.TestCase):
 
     def test_header_buttons_call_their_actions(self) -> None:
         """시작/일시중지, 현재 영상 후 중지, 전체 중지 버튼이 각 동작을 한 번씩 호출함"""
+        self.assertEqual(self.widgets.after_btn.accessibleName(), "현재 영상 후 중지")
+        self.assertEqual(self.widgets.after_btn.toolTip(), "현재 영상 후 중지")
         self.widgets.start_btn.click()
         self.widgets.after_btn.setEnabled(True)
         self.widgets.stop_all_btn.setEnabled(True)

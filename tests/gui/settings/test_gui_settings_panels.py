@@ -922,7 +922,7 @@ class TestShortcutsPanelTab(GuiSettingsTestCase):
         self.assertEqual(button.text(), "")
         self.assertFalse(button.icon().isNull())
         self.assertEqual(button.accessibleName(), "단축키 해제")
-        self.assertEqual(button.toolTip(), "단축키를 해제합니다.")
+        self.assertEqual(button.toolTip(), "단축키 해제")
 
     def test_hints_toggle_shows_command_descriptions_under_names(self) -> None:
         """설명 표시를 켜면 명령 이름 아래에 설명이 나타나고, 끄면 다시 숨겨짐을 검증"""

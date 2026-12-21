@@ -40,9 +40,9 @@ ROW_SPACING_PX: int = 8
 DELETE_BUTTON_SIZE: int = 22
 DELETE_ICON_SIZE_PX: int = 12
 DELETE_ACCESSIBLE_NAME: str = "규칙 삭제"
-DELETE_TOOLTIP: str = "이 예외 규칙을 삭제합니다."
+DELETE_TOOLTIP: str = DELETE_ACCESSIBLE_NAME
 SWITCH_ACCESSIBLE_NAME: str = "예외 규칙 사용"
-SWITCH_TOOLTIP: str = "이 예외 규칙을 켜거나 끕니다."
+SWITCH_TOOLTIP: str = SWITCH_ACCESSIBLE_NAME
 ROW_BADGE_TEMPLATE: str = "{n}개"
 # - 가로 스위치 트랙 크기. 테두리 여백만큼 트랙을 안쪽에 그려 위젯 크기에 여백을 더함
 SWITCH_TRACK_WIDTH_PX: int = 30

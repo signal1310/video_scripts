@@ -39,7 +39,7 @@ _PROGRESS_MAX_PERCENT: int = 100
 _FRACTION_SCALE: int = 1000
 _FRACTION_MAX: float = 1.0
 _PERCENT_DECIMALS: int = 1
-_LOGS_TOOLTIP_BASE: str = "작업 기록을 엽니다."
+_LOGS_TOOLTIP_BASE: str = "작업 기록"
 _TEXT_LINE_SPACING: int = 2
 # - 하단 인코딩 칩의 QSS 상태 속성 이름과 진행 막대 크기
 CHIP_STATE_PROPERTY: str = "chipState"

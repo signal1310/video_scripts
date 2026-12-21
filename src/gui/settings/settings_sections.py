@@ -106,7 +106,7 @@ def _build_root_dir_row(
     btn_browse_root = QPushButton()
     btn_browse_root.setObjectName("IconActionButton")
     btn_browse_root.setIcon(get_icon("folder", palette=p, size=14))
-    btn_browse_root.setToolTip("작업 폴더를 선택합니다.")
+    btn_browse_root.setToolTip("작업 폴더 선택")
     btn_browse_root.setAccessibleName("작업 폴더 선택")
     btn_browse_root.setFixedSize(RESET_BUTTON_SIZE, RESET_BUTTON_SIZE)
     btn_browse_root.setCursor(Qt.CursorShape.PointingHandCursor)

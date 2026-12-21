@@ -103,9 +103,17 @@ def encode_retry_failed(returncode: int | None) -> str:
     return f"인코딩 실패(CPU 디코딩 재시도 후 종료 코드 {returncode})"
 
 
+REPLACE_PENDING_PREFIX: str = "교체 대기: "
+
+
 def replace_pending(error: Exception) -> str:
     """결과 배치에 실패해 교체 대기로 둘 때의 사유"""
     return f"교체 대기: {strip_paths(str(error))}"
+
+
+def is_move_failure_reason(reason: str) -> bool:
+    """사유가 결과 파일 이동 실패로 교체 대기에 남았음을 나타내는지. 급증 표식이 앞에 붙어도 찾음"""
+    return any(part.startswith(REPLACE_PENDING_PREFIX) for part in reason.split(" / "))
 
 
 def replaced_designated(previous_reason: str) -> str:

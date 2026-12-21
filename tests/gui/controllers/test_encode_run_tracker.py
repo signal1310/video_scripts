@@ -12,6 +12,8 @@ from src.core.encode.encode_batch_book import EncodeBatchBook
 from src.core.encode.encode_state import EncodeState
 from src.gui.controllers.encode_controller import ResultAction, ResultActionCompletion
 from src.gui.controllers.encode_run_tracker import (
+    REPLACE_RETRY_FAILED_POINTER_TEXT,
+    REPLACE_RETRY_FAILED_TEXT,
     RESULT_ACTION_BLOCKED_TEXT,
     RESULT_ACTION_DONE_TEXT,
     RESULT_ACTION_ERROR_TEXT,
@@ -19,6 +21,7 @@ from src.gui.controllers.encode_run_tracker import (
     EncodeRunTracker,
 )
 from src.gui.controllers.encode_worker import BatchFinished
+from src.service.encode import encode_reasons as reasons
 from src.service.encode.encode_events import EVENT_LONG_PAUSE, EVENT_PROGRESS, EVENT_STATE, EncodeEvent
 from src.service.encode.encode_history import ItemRow
 from src.service.encode.encode_job import EncodeSettings
@@ -46,7 +49,7 @@ class _RecordingWindow:
         self.refreshes += 1
 
 
-def _row(state: EncodeState, source_path: str = _PATH) -> ItemRow:
+def _row(state: EncodeState, source_path: str = _PATH, reason: str = "") -> ItemRow:
     """이력 재읽기 대역이 돌려줄 항목 한 행"""
     return ItemRow(
         batch_id=_BATCH_ID,
@@ -55,7 +58,7 @@ def _row(state: EncodeState, source_path: str = _PATH) -> ItemRow:
         source_mtime_ns=1,
         plan_json="{}",
         state=state,
-        reason="",
+        reason=reason,
         part_path=None,
         output_path=None,
         archive_path=None,
@@ -176,6 +179,118 @@ class EncodeRunTrackerTests(unittest.TestCase):
         self.results.record.assert_called_once_with(_BATCH_ID, _PATH)
         self.assertEqual((self.window.refreshes, self.book_changes), (1, 1))
 
+    def test_batch_finish_reloads_rows_and_shows_the_retry_failure_notice(self) -> None:
+        """배치가 정상 종료되면 기록에서 행을 다시 읽어 사유를 맞추고, 자동 재시도 실패를 안내"""
+        self.book.start([_PATH])
+        reason = reasons.replace_pending(OSError("공유 위반"))
+        self.book.apply(_PATH, EncodeState.REPLACE_PENDING, reason)
+        self.history.list_items.return_value = [
+            _row(EncodeState.REPLACE_PENDING, _PATH, reason=reason)
+        ]
+        self.tracker.on_batch_finished(BatchFinished(batch_id=_BATCH_ID, error=""))
+        self.assertEqual(self.book.state_of(_PATH), EncodeState.REPLACE_PENDING)
+        self.assertEqual(self.book.reason_of(_PATH), reason)
+        self.results.record.assert_called_once_with(_BATCH_ID, _PATH)
+        self.assertEqual(self.window.refreshes, 1)
+        self.assertEqual(
+            self.notices,
+            [REPLACE_RETRY_FAILED_TEXT.format(count=1, reason=reason)],
+        )
+        self.assertIn("공유 위반", self.notices[0])
+        self.assertIn("1개", self.notices[0])
+
+    def test_batch_finish_ignores_clean_success_surge_rows_and_interrupted_batches(self) -> None:
+        """완료, 급증 보류, 중지된 배치는 행을 다시 읽되 자동 재시도 실패 안내를 띄우지 않음"""
+        failure_reason = reasons.replace_pending(OSError("공유 위반"))
+        surge_reason = reasons.transform_surge_reason(2000, 1000)
+        cases = (
+            (BatchFinished(batch_id=_BATCH_ID, error=""), _row(EncodeState.DONE), False, []),
+            (
+                BatchFinished(batch_id=_BATCH_ID, error=""),
+                _row(EncodeState.REPLACE_PENDING, _PATH, reason=surge_reason),
+                False,
+                [],
+            ),
+            (
+                BatchFinished(batch_id=_BATCH_ID, error=""),
+                _row(EncodeState.REPLACE_PENDING, _PATH, reason=failure_reason),
+                True,
+                [],
+            ),
+            (
+                BatchFinished(batch_id=_BATCH_ID, error="boom"),
+                _row(EncodeState.REPLACE_PENDING, _PATH, reason=failure_reason),
+                False,
+                [],
+            ),
+        )
+        for finished, row, interrupted, expected in cases:
+            with self.subTest(state=row.state, reason=row.reason, interrupted=interrupted, finished=finished):
+                self.book.start([_PATH])
+                self.history.list_items.return_value = [row]
+                self.notices = []
+                self.interrupted = interrupted
+                self.tracker.on_batch_finished(finished)
+                self.assertEqual(self.book.reason_of(_PATH), row.reason)
+                self.assertEqual(self.notices, expected)
+
+    def test_batch_finish_points_to_the_result_tab_when_failure_reasons_differ(self) -> None:
+        """배치 끝 자동 재시도 실패 사유가 여럿이면 남은 수와 결과 탭 안내를 보여 줌"""
+        reasons_list = (
+            reasons.replace_pending(OSError("공유 위반")),
+            reasons.replace_pending(OSError("접근 거부")),
+        )
+        self.book.start([_PATH, _OTHER])
+        self.history.list_items.return_value = [
+            _row(EncodeState.REPLACE_PENDING, _PATH, reason=reasons_list[0]),
+            _row(EncodeState.REPLACE_PENDING, _OTHER, reason=reasons_list[1]),
+        ]
+        self.tracker.on_batch_finished(BatchFinished(batch_id=_BATCH_ID, error=""))
+        self.assertEqual(
+            self.notices,
+            [REPLACE_RETRY_FAILED_POINTER_TEXT.format(count=2)],
+        )
+        self.assertIn("결과 탭", self.notices[0])
+        self.assertIn("2개", self.notices[0])
+
+    def test_batch_finish_refreshes_existing_window_without_creating_a_missing_one(self) -> None:
+        """배치 종료는 이미 있는 진행 창만 갱신하고, 만들지 않은 진행 창을 새로 만들지 않음"""
+        self.history.list_items.return_value = [_row(EncodeState.DONE)]
+        self.book.start([_PATH])
+        self.tracker.on_batch_finished(BatchFinished(batch_id=_BATCH_ID, error=""))
+        self.assertEqual(self.window.refreshes, 1)
+
+        book = EncodeBatchBook()
+        book.start([_PATH])
+        history = mock.Mock()
+        history.list_items.return_value = [_row(EncodeState.DONE)]
+        results = mock.Mock()
+
+        def fail_if_created() -> _RecordingWindow:
+            self.fail("진행 창을 새로 만들면 안 됩니다")
+
+        tracker = EncodeRunTracker(
+            book=book,
+            history=history,
+            results=results,
+            completion=mock.Mock(),
+            request_manual_reload=lambda: None,
+            progress_window=fail_if_created,
+            existing_progress_window=lambda: None,
+            has_new_targets=lambda: False,
+            get_batch_id=lambda: _BATCH_ID,
+            get_batch_settings=lambda: None,
+            notify_changed=lambda: None,
+            notify_book_changed=lambda: None,
+            notify_retry_error=self.notices.append,
+            consume_close_pending=lambda: False,
+            on_ready_to_close=lambda: None,
+            is_interrupted=lambda: False,
+        )
+        tracker.on_batch_finished(BatchFinished(batch_id=_BATCH_ID, error=""))
+        self.assertEqual(book.state_of(_PATH), EncodeState.DONE)
+        self.assertEqual(self.notices, [])
+
     def test_pause_change_reaches_the_book_once(self) -> None:
         """일시중지 전환 한 번이 상태 저장소에 한 번 반영되고 상태 변경 안내도 한 번인지 검증"""
         self.book.start([_PATH])
@@ -270,6 +385,72 @@ class EncodeRunTrackerTests(unittest.TestCase):
         )
         self.assertEqual(self.notices[-1], "삭제 실패")
         self.assertEqual(self.window.refreshes, 0)
+
+    def test_manual_retry_failure_refreshes_the_row_and_shows_the_same_reason_notice(self) -> None:
+        """수동 다시 시도가 같은 사유로 또 실패해도 행을 다시 읽어 사유를 맞추고 실패 안내를 띄움"""
+        reason = reasons.replace_pending(OSError("공유 위반"))
+        self.book.start([_PATH])
+        self.book.apply(_PATH, EncodeState.REPLACE_PENDING, reason)
+        self.history.get_item.return_value = _row(EncodeState.REPLACE_PENDING, _PATH, reason=reason)
+        self.tracker.on_result_action_finished(
+            ResultActionCompletion(ResultAction.RETRY, _BATCH_ID, _PATH, changed=True)
+        )
+        self.assertEqual(self.book.state_of(_PATH), EncodeState.REPLACE_PENDING)
+        self.assertEqual(self.book.reason_of(_PATH), reason)
+        self.results.record.assert_called_once_with(_BATCH_ID, _PATH)
+        self.assertEqual(self.window.refreshes, 1)
+        self.assertEqual(
+            self.notices,
+            [REPLACE_RETRY_FAILED_TEXT.format(count=1, reason=reason)],
+        )
+        self.assertIn("공유 위반", self.notices[0])
+        self.assertIn("1개", self.notices[0])
+
+    def test_manual_retry_failure_on_a_surge_row_still_shows_the_notice(self) -> None:
+        """사용자가 급증 보류 행을 직접 다시 시도해 실패하면 급증 표식이 남아도 실패를 안내"""
+        reason = (
+            reasons.transform_surge_reason(2000, 1000)
+            + " / "
+            + reasons.replace_pending(OSError("공유 위반"))
+        )
+        self.book.start([_PATH])
+        self.history.get_item.return_value = _row(EncodeState.REPLACE_PENDING, _PATH, reason=reason)
+        self.tracker.on_result_action_finished(
+            ResultActionCompletion(ResultAction.RETRY, _BATCH_ID, _PATH, changed=True)
+        )
+        self.assertEqual(self.book.reason_of(_PATH), reason)
+        self.assertEqual(
+            self.notices,
+            [REPLACE_RETRY_FAILED_TEXT.format(count=1, reason=reason)],
+        )
+        self.assertIn("공유 위반", self.notices[0])
+
+    def test_batch_wide_retry_failure_points_to_the_result_tab_for_multiple_reasons(self) -> None:
+        """행을 지정하지 않은 전체 다시 시도가 여러 사유로 실패하면 남은 수와 결과 탭 안내를 보여 줌"""
+        self.book.start([_PATH, _OTHER])
+        self.history.list_items.return_value = [
+            _row(EncodeState.REPLACE_PENDING, _PATH, reason="교체 대기: 공유 위반"),
+            _row(EncodeState.REPLACE_PENDING, _OTHER, reason="교체 대기: 접근 거부"),
+        ]
+        self.tracker.on_result_action_finished(
+            ResultActionCompletion(ResultAction.RETRY, _BATCH_ID, None, changed=True)
+        )
+        self.assertEqual(
+            self.notices,
+            [REPLACE_RETRY_FAILED_POINTER_TEXT.format(count=2)],
+        )
+        self.assertIn("결과 탭", self.notices[0])
+
+    def test_retry_unexpected_exception_keeps_the_error_notice(self) -> None:
+        """예상하지 못한 예외는 남은 교체 대기 사유가 있어도 일반 오류 안내 문구를 씀"""
+        self.book.start([_PATH])
+        self.history.get_item.return_value = _row(
+            EncodeState.REPLACE_PENDING, _PATH, reason="교체 대기: 공유 위반"
+        )
+        self.tracker.on_result_action_finished(
+            ResultActionCompletion(ResultAction.RETRY, _BATCH_ID, _PATH, changed=True, error="공유 위반")
+        )
+        self.assertEqual(self.notices, [RESULT_ACTION_ERROR_TEXT.format(error="공유 위반")])
 
     def test_result_action_error_and_failure_are_reported(self) -> None:
         """동작의 예외와 파일 삭제 실패 사유를 각각 한 번씩 안내"""

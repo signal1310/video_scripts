@@ -7,11 +7,12 @@
 
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from src.core.diagnostics.events import ACTION_FINISH, CATEGORY_ENCODE, describe_task
 from src.core.encode.encode_batch_book import STATUS_BY_STATE, EncodeBatchBook, status_label
+from src.core.encode.encode_gate import is_transform_surge_reason
 from src.core.encode.encode_progress import LONG_RUN_NOTICE_SEC
 from src.core.encode.encode_state import EncodeState
 from src.gui.constants import ENCODE_LABEL
@@ -24,6 +25,7 @@ from src.gui.encode.encode_progress_card import LONG_PAUSE_CAUSE
 from src.service.encode.encode_events import EVENT_LONG_PAUSE, EVENT_STATE, EncodeEvent
 from src.service.encode.encode_history import EncodeHistory, ItemRow
 from src.service.encode.encode_job import EncodeSettings
+from src.service.encode.encode_reasons import is_move_failure_reason
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +37,29 @@ RESULT_ACTION_ERROR_TEXT: str = "교체 대기 작업 중 오류가 나 중단�
 RESULT_ACTION_DONE_TEXT: str = "결과 파일을 원본 자리에 옮기지 못했습니다. 교체 대기로 남겨 두었습니다."
 RESULT_ACTION_BLOCKED_TEXT: str = "다른 작업이 같은 파일을 처리 중이라 실행하지 않았습니다."
 RESULT_ACTION_STATE_TEXT: str = "이미 처리된 항목입니다. 현재 상태: {status}"
+REPLACE_RETRY_FAILED_TEXT: str = "결과 파일을 원본 자리에 옮기지 못한 항목이 {count}개 남아 있습니다. {reason}"
+REPLACE_RETRY_FAILED_POINTER_TEXT: str = (
+    "결과 파일을 원본 자리에 옮기지 못한 항목이 {count}개 남아 있습니다. 사유는 결과 탭에서 확인해 주세요."
+)
+
+
+def _failed_replace_rows(rows: Sequence[ItemRow], *, skip_surge: bool) -> list[ItemRow]:
+    """결과 파일 이동 실패로 교체 대기에 남은 행. 배치 끝 자동 재시도 안내에서는 급증 보류 행을 뺌"""
+    return [
+        row
+        for row in rows
+        if row.state is EncodeState.REPLACE_PENDING
+        and is_move_failure_reason(row.reason)
+        and not (skip_surge and is_transform_surge_reason(row.reason))
+    ]
+
+
+def _retry_failure_notice(rows: Sequence[ItemRow]) -> str:
+    """남은 교체 대기 행이 하나의 사유면 사유를, 여럿이면 결과 탭 안내를 담은 문구"""
+    reasons = {row.reason for row in rows}
+    if len(reasons) == 1:
+        return REPLACE_RETRY_FAILED_TEXT.format(count=len(rows), reason=next(iter(reasons)))
+    return REPLACE_RETRY_FAILED_POINTER_TEXT.format(count=len(rows))
 
 
 class ProgressWindowAccess(Protocol):
@@ -127,13 +152,21 @@ class EncodeRunTracker:
             )
 
     def on_batch_finished(self, finished: object) -> None:
-        """배치가 끝나면 일시중지를 풀고, 종료 예약, 외부 변경 점검 재개, 완료 후 동작을 이어 감"""
+        """배치가 끝나면 일시중지를 풀고, 기록을 다시 읽어 화면을 맞춘 뒤 종료 예약, 외부 변경 점검 재개, 완료 후 동작을 이어 감
+
+        - 자동 교체 재시도는 상태 변경 이벤트를 보내지 않으므로 기록에서 최신 사유를 다시 읽음
+        - 이미 만든 진행 창만 갱신하고, 숨겼거나 만들지 않은 창을 열지 않음
+        """
         self._book.set_paused(False)
         logger.info("인코딩 배치 종료: %d/%d개 처리", self._book.processed(), self._book.total())
         note_event(CATEGORY_ENCODE, describe_task(ENCODE_LABEL, ACTION_FINISH))
+        window = self._existing_progress_window()
+        batch_id = finished.batch_id if isinstance(finished, BatchFinished) else self._get_batch_id()
+        rows: list[ItemRow] = []
+        if batch_id is not None:
+            rows, _has_done = self._reload_batch_rows(batch_id, window)
         self._notify_changed()
         self._notify_book_changed()
-        window = self._existing_progress_window()
         if window is not None:
             window.set_start_available(self._has_new_targets())
         if self._consume_close_pending():
@@ -144,13 +177,17 @@ class EncodeRunTracker:
         # - 인코딩 중 막아 둔 외부 변경 점검을 배치가 끝난 뒤 한 번 다시 실행
         if self._batch_finished_cb is not None:
             self._batch_finished_cb(finished)
-        batch_settings = self._get_batch_settings()
-        if (
+        normal_finished = (
             isinstance(finished, BatchFinished)
             and not finished.error
             and not self._is_interrupted()
-            and batch_settings is not None
-        ):
+        )
+        if normal_finished:
+            failed_rows = _failed_replace_rows(rows, skip_surge=True)
+            if failed_rows:
+                self._notify_retry_error(_retry_failure_notice(failed_rows))
+        batch_settings = self._get_batch_settings()
+        if normal_finished and batch_settings is not None:
             self._completion.start(batch_settings.after_complete)
 
     def _apply_history_row(self, batch_id: int, source_path: str) -> ItemRow | None:
@@ -163,16 +200,25 @@ class EncodeRunTracker:
             self._results.record(batch_id, row.source_path)
         return row
 
-    def refresh_batch_rows(self, batch_id: int) -> bool:
-        """기록 DB를 다시 읽어 상태 저장소, 결과 목록, 진행 창의 행을 맞춤. 이벤트 없이 바뀐 교체 대기 결과에 씀. 완료 행이 하나라도 있으면 참"""
+    def _reload_batch_rows(
+        self, batch_id: int, window: ProgressWindowAccess | None
+    ) -> tuple[list[ItemRow], bool]:
+        """기록 DB를 다시 읽어 상태 저장소와 결과 목록에 반영하고, 창이 있으면 행을 다시 그림. 완료 행이 있는지 반환"""
+        rows = self._history.list_items(batch_id)
         has_done = False
-        for row in self._history.list_items(batch_id):
+        for row in rows:
             self._book.apply(row.source_path, row.state, row.reason)
             if row.state in SHOWN_STATES:
                 self._results.record(batch_id, row.source_path)
             if row.state is EncodeState.DONE:
                 has_done = True
-        self._progress_window().refresh_rows()
+        if window is not None:
+            window.refresh_rows()
+        return rows, has_done
+
+    def refresh_batch_rows(self, batch_id: int) -> bool:
+        """기록 DB를 다시 읽어 상태 저장소, 결과 목록, 진행 창의 행을 맞춤. 이벤트 없이 바뀐 교체 대기 결과에 씀. 완료 행이 하나라도 있으면 참"""
+        _rows, has_done = self._reload_batch_rows(batch_id, self._progress_window())
         self._notify_book_changed()
         return has_done
 
@@ -198,13 +244,21 @@ class EncodeRunTracker:
             return
         row: ItemRow | None = None
         batch_has_done = False
+        failed_rows: list[ItemRow] = []
         if completion.source_path is not None:
             row = self._apply_history_row(completion.batch_id, completion.source_path)
             if row is not None:
                 self._progress_window().refresh_rows()
                 self._notify_book_changed()
-        elif self.refresh_batch_rows(completion.batch_id):
-            batch_has_done = True
+                if completion.action is ResultAction.RETRY:
+                    failed_rows = _failed_replace_rows([row], skip_surge=False)
+        else:
+            rows, batch_has_done = self._reload_batch_rows(
+                completion.batch_id, self._progress_window()
+            )
+            self._notify_book_changed()
+            if completion.action is ResultAction.RETRY:
+                failed_rows = _failed_replace_rows(rows, skip_surge=False)
         if (
             completion.action in (ResultAction.RETRY, ResultAction.DESIGNATE)
             and ((row is not None and row.state is EncodeState.DONE) or batch_has_done)
@@ -213,6 +267,8 @@ class EncodeRunTracker:
             self._request_manual_reload()
         if completion.error or completion.failure:
             self._notify_result_action_problem(completion)
+        elif failed_rows:
+            self._notify_retry_error(_retry_failure_notice(failed_rows))
         elif (
             completion.action in (
                 ResultAction.RETRY, ResultAction.FORFEIT, ResultAction.DESIGNATE, ResultAction.DISCARD

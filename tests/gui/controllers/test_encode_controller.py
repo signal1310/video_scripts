@@ -456,8 +456,18 @@ class ResumeRetryForfeitTests(unittest.TestCase):
         self.batch_gate.set()
         self.assertTrue(_wait(lambda: not self.controller.is_running))
 
+    def test_retry_row_failure_returns_a_normal_completion_without_an_error(self) -> None:
+        """행 이동 실패는 예외가 아니므로 결과 워커가 오류 문구 없이 변경 사실만 담아 돌려줌"""
+        runner = _FakeRunner(_discard_event)
+        with mock.patch.object(runner, "retry_replace_pending", return_value=True):
+            completion = execute_result_action(
+                runner, ResultActionRequest(ResultAction.RETRY, 1, self.settings, "a.mp4")
+            )
+        self.assertTrue(completion.changed)
+        self.assertEqual((completion.failure, completion.error, completion.blocked), ("", "", False))
+
     def test_failed_retry_sends_its_error_text_with_the_finished_signal(self) -> None:
-        """재시도가 예외로 중단되어도 끝 신호는 나가고, 신호 인자로 오류 문구가 전달되는지 검증"""
+        """재시도가 예상하지 못한 예외로 중단되면 끝 신호는 나가고, 신호 인자로 오류 문구가 전달되는지 검증"""
         with mock.patch.object(_FakeRunner, "retry_replace_pending", side_effect=RuntimeError(_RETRY_ERROR_TEXT)):
             self.assertTrue(self.controller.retry_replace(1, self.settings, "a.mp4"))
             self._wait_completions(1)

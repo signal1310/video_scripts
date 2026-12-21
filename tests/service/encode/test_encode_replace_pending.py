@@ -275,6 +275,25 @@ class TestReplacePending(unittest.TestCase):
         self.assertEqual(_last_record(fields), (STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING))
         output_history.close.assert_called_once_with()
 
+    def test_retry_failure_with_the_same_reason_still_records_a_new_attempt(self) -> None:
+        """같은 실패 사유가 반복되어도 상태는 교체 대기로 두고 새 시도 기록과 사유를 갱신"""
+        previous_reason = reasons.replace_pending(OSError("공유 위반"))
+        prior = decisions_to_json([decision(STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING)])
+        history = _ApplyingHistory([
+            _row(output_path=self.output_path, reason=previous_reason, decisions_json=prior)
+        ])
+        move = mock.Mock(side_effect=OSError("공유 위반"))
+        ctx = _ctx(history, move_into_place=move)
+        self.assertTrue(retry_replace_pending(ctx, 1, _PATH))
+        self.assertIs(history.rows[0].state, EncodeState.REPLACE_PENDING)
+        self.assertEqual(history.rows[0].reason, previous_reason)
+        records = decisions_from_json(history.rows[0].decisions_json)
+        self.assertEqual(len(records), 2)
+        self.assertEqual(
+            (records[-1].stage, records[-1].result, records[-1].cause),
+            (STAGE_PLACEMENT, RESULT_PENDING, CAUSE_REPLACE_PENDING),
+        )
+
     def test_retry_reports_false_when_no_row_changes(self) -> None:
         """재시도가 상태가 다른 행이나 경로 예약이 막힌 행을 건너뛰면 바꾼 행이 없다고 돌려줌"""
         history = _FakeHistory([_row(state=EncodeState.DONE)])

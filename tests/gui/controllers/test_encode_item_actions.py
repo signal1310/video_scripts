@@ -76,6 +76,21 @@ class ItemActionsWithBatchTests(_ItemActionCase):
             self.assertTrue(self.actions.reveal_leftover("a.mp4"))
         self.assertEqual(notice.call_args.args[2], LEFTOVER_MISSING_TEXT)
 
+    def test_retry_replace_accepts_quietly_and_reports_only_a_refusal(self) -> None:
+        """다시 시도가 접수되면 완료는 결과 신호가 안내하므로 안내를 띄우지 않고, 거부할 때만 바쁨 안내를 띄움"""
+        self.batch = (7, EncodeSettings.from_config(ClassifierConfig()))
+        self.controller.retry_replace.return_value = True
+        with mock.patch.object(encode_item_actions.QMessageBox, "information") as notice:
+            self.actions.retry_replace("a.mp4")
+        self.controller.retry_replace.assert_called_once_with(7, self.batch[1], "a.mp4")
+        notice.assert_not_called()
+        self.refresh.assert_not_called()
+
+        self.controller.retry_replace.return_value = False
+        with mock.patch.object(encode_item_actions.QMessageBox, "information") as notice:
+            self.actions.retry_replace("a.mp4")
+        self.assertEqual(notice.call_args.args[2], encode_item_actions.RETRY_BUSY_TEXT)
+
     def test_replace_designated_asks_for_confirmation_before_it_runs(self) -> None:
         """그대로 교체는 원본 교체 확인을 거쳐 결과 워커에 접수하고, 취소하면 접수하지 않으며, 거부되면 안내"""
         self.batch = (7, EncodeSettings.from_config(ClassifierConfig()))

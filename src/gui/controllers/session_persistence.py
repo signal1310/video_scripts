@@ -315,9 +315,10 @@ class SessionPersistence:
         self._current_filters = UiFilterState()
         self._current_chips = (False, False)
         self._stop_view_state_timer()
-        self._view_state_dirty = False
-        if not self._view_override:
-            self._write_folder_view_state()
+        if self._view_override:
+            self._view_state_dirty = False
+            return
+        self._view_state_dirty = not self._write_folder_view_state()
 
     def persist_folder_view_state(self) -> None:
         """행 묶기 변경처럼 즉시 저장이 필요한 폴더 보기 상태 변경을 레코드에 기록"""
@@ -404,8 +405,7 @@ class SessionPersistence:
                         remaining[key] = snapshot
                 self._current_filters.columns = remaining
                 if not self._view_override:
-                    self._view_state_dirty = False
-                    self._write_folder_view_state()
+                    self._view_state_dirty = not self._write_folder_view_state()
             table_view.reset_table_sort()
             apply_saved_sort(proxy_model, table_view.filter_header, sort_keys)
 

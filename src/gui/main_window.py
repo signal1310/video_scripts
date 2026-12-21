@@ -128,7 +128,6 @@ class MainWindow(QMainWindow):
                 theme_mode=lambda: self._theme_mgr.mode,
                 menu=lambda: self.menu,
                 shortcuts=lambda: self.shortcuts,
-                is_tasks_running=lambda: self._tasks.is_running(),
                 is_work_busy=lambda: self._is_work_busy(),
                 clear_analysis_view=lambda: self._clear_analysis_view(),
                 start_restore=lambda: self._restore_flow.start(),

@@ -226,6 +226,47 @@ class SaveWindowStateTests(GuiTestCase):
         self.assertEqual(state.ui.layout.table_top_filename, "older.mp4")
         self.assertEqual(state.ui.layout.table_top_row, 12)
 
+    def test_restore_table_state_retries_cleaned_record_write_after_failure(self) -> None:
+        """복원 중 사라진 열 필터를 정리한 저장이 실패하면 dirty로 남아 다음 persist에서 다시 기록"""
+        key = normalize_root_key(self.root)
+        stale = UiFilterState(
+            columns={
+                "action": ColumnFilterSnapshot(selected_values=("품질 23.9 인코딩",))
+            }
+        )
+        save_table_view_state(
+            key,
+            {
+                VIEW_STATE_VIEW_FILTERS_KEY: filter_state_to_dict(stale),
+                VIEW_STATE_CHIP_FILTERS_KEY: {"review": False, "vary": False},
+            },
+        )
+        self.session.persistence.load_folder_view_state(self.root)
+        with mock.patch.object(
+            persistence_module, "save_table_view_state", return_value=False
+        ) as failing:
+            self.session.persistence.restore_table_state(
+                self.table.proxy_model, self.table
+            )
+        failing.assert_called_once()
+        self.assertTrue(self.session.persistence._view_state_dirty)
+        self.assertEqual(self.session.view_filters.columns, {})
+        still_stale = filter_state_from_dict(
+            load_table_view_state(key)[VIEW_STATE_VIEW_FILTERS_KEY]
+        )
+        self.assertIn("action", still_stale.columns)
+
+        with mock.patch.object(
+            persistence_module, "save_table_view_state", wraps=save_table_view_state
+        ) as writer:
+            self.session.persistence.persist()
+        writer.assert_called_once()
+        self.assertFalse(self.session.persistence._view_state_dirty)
+        cleaned = filter_state_from_dict(
+            load_table_view_state(key)[VIEW_STATE_VIEW_FILTERS_KEY]
+        )
+        self.assertEqual(cleaned.columns, {})
+
 
 def _many_report(root_dir: str, prefix: str, count: int = 60) -> SummaryReport:
     """세로 스크롤이 생길 만큼 많은 행을 가진 요약 리포트"""
@@ -395,6 +436,35 @@ class ViewFilterResetTests(GuiTestCase):
         coordinator = self._configured_coordinator()
         coordinator.persistence.reset_view_filters()
         self._assert_reset_record(coordinator)
+
+    def test_reset_current_folder_view_state_retries_write_after_failure(self) -> None:
+        """현재 폴더 보기 상태 초기화 저장이 실패하면 dirty로 남아 다음 flush에서 다시 기록"""
+        coordinator = self._configured_coordinator()
+        persistence = coordinator.persistence
+        persistence.persist_folder_view_state()
+        key = normalize_root_key(self.dir_a)
+        with mock.patch.object(
+            persistence_module, "save_table_view_state", return_value=False
+        ) as failing:
+            persistence.reset_current_folder_view_state()
+        failing.assert_called_once()
+        self.assertTrue(persistence._view_state_dirty)
+        stale = filter_state_from_dict(
+            load_table_view_state(key)[VIEW_STATE_VIEW_FILTERS_KEY]
+        )
+        self.assertEqual(stale.search, "mp4")
+
+        with mock.patch.object(
+            persistence_module, "save_table_view_state", wraps=save_table_view_state
+        ) as writer:
+            persistence.flush_folder_view_state()
+        writer.assert_called_once()
+        self.assertFalse(persistence._view_state_dirty)
+        record = load_table_view_state(key)
+        self.assertEqual(
+            filter_state_from_dict(record[VIEW_STATE_VIEW_FILTERS_KEY]), UiFilterState()
+        )
+        self.assertEqual(record[VIEW_STATE_CHIP_FILTERS_KEY], {"review": False, "vary": False})
 
     def test_legacy_filters_stay_until_migration_write_succeeds(self) -> None:
         """옛 필터 마이그레이션 저장이 실패하면 옛 필터를 남기고 다음 저장에서 다시 기록"""

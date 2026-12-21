@@ -41,8 +41,6 @@ COMBO_WIDTH_PADDING: int = 10
 # - 제목과 입력 컨트롤 사이 간격, 입력 컨트롤과 복원 버튼 사이 간격
 _TITLE_CTRL_SPACING: int = 6
 _CTRL_SPACING: int = 4
-# - 한 줄 제목 최소 폭 계산에서 sizeHint와 실제 배치 폭 차이를 흡수하는 여유
-_TITLE_INLINE_WIDTH_GUARD: int = 8
 # - 제목 오른쪽 단위 칩과 제목 사이 간격
 _CHIP_SPACING: int = 7
 # - 단위 칩의 종류를 담는 동적 속성 이름. 팔레트 토큰별 색 규칙을 고르는 데 씀
@@ -149,7 +147,6 @@ class SettingRow(QFrame, ThemeAwareMixin):
 
         self._title_inline: bool = True
         self._stack_title_if_narrow: bool = False
-        self._lock_title_inline: bool = False
         top_layout.addWidget(self._title_box, 1)
         top_layout.addWidget(self._ctrl_box)
         outer_layout.addLayout(top_layout)
@@ -236,31 +233,6 @@ class SettingRow(QFrame, ThemeAwareMixin):
         self._stack_title_if_narrow = True
         self._apply_title_placement(inline=self._title_fits_inline())
 
-    def lock_title_inline(self) -> None:
-        """좁은 폭에서도 제목과 컨트롤을 한 줄에 두도록 필요한 최소 폭을 행에 지정"""
-        self._lock_title_inline = True
-        self._apply_inline_min_width()
-
-    def _apply_inline_min_width(self) -> None:
-        """현재 글꼴과 컨트롤 폭 기준으로 한 줄 배치에 필요한 최소 폭을 갱신
-
-        - 복원 버튼은 숨겨졌을 때도 자리를 차지하므로 버튼이 보이는 경우의 폭을 기준으로 함
-        - 테마 글꼴이 적용된 뒤 크기를 다시 재도록 배치 변경 때마다 호출함
-        """
-        layout = self.layout()
-        margins = layout.contentsMargins() if layout is not None else QMargins()
-        title_width = self.lbl_title.fontMetrics().horizontalAdvance(self.lbl_title.text())
-        controls_width = max(
-            self._ctrl_box.sizeHint().width(),
-            self.editor.sizeHint().width() + _CTRL_SPACING + self.btn_reset.sizeHint().width(),
-        )
-        required = (
-            margins.left() + margins.right() + controls_width + _TITLE_CTRL_SPACING + title_width
-            + _TITLE_INLINE_WIDTH_GUARD
-        )
-        if required > self.minimumWidth():
-            self.setMinimumWidth(required)
-
     def _title_fits_inline(self) -> bool:
         """제목과 칩이 입력 컨트롤 옆 한 줄에 들어가는지 여부. 한 줄에 못 넣으면 제목을 컨트롤 위 줄로 올림
 
@@ -292,8 +264,6 @@ class SettingRow(QFrame, ThemeAwareMixin):
     def resizeEvent(self, event: QResizeEvent | None) -> None:
         """행 폭에 제목이 한 줄로 들어가지 않으면 제목을 컨트롤 위 줄로 올려 짧은 여러 줄로 쪼개지지 않게 함"""
         super().resizeEvent(event)
-        if self._lock_title_inline:
-            self._apply_inline_min_width()
         if self._stack_title_if_narrow:
             self._apply_title_placement(inline=self._title_fits_inline())
 

@@ -309,7 +309,6 @@ class ExecutionTabPanel(QWidget, ThemeAwareMixin):
             TOOLTIP_NAME_CONFLICT, NAME_CONFLICT_CHOICES, row_key=_NAME_CONFLICT_KEY,
         )
         self.rows[_NAME_CONFLICT_KEY].enable_stacked_title()
-        self.rows[_NAME_CONFLICT_KEY].lock_title_inline()
         self.warning_name_conflict, self.lbl_name_conflict_warning_icon, self.lbl_name_conflict_warning = (
             self._build_name_conflict_warning(card_result)
         )

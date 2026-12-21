@@ -6,8 +6,15 @@ import unittest
 from unittest.mock import patch
 
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt
-from PyQt6.QtGui import QKeyEvent, QMouseEvent
-from PyQt6.QtWidgets import QApplication, QComboBox, QDoubleSpinBox, QMessageBox, QWidget
+from PyQt6.QtGui import QFont, QKeyEvent, QMouseEvent
+from PyQt6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QDoubleSpinBox,
+    QMessageBox,
+    QScrollArea,
+    QWidget,
+)
 
 from src.core.config import (
     DEFAULT_SAVINGS,
@@ -597,7 +604,7 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
 
 
     def test_name_conflict_row_keeps_one_line_with_the_widest_choice(self) -> None:
-        """가장 긴 선택지를 골라도 제목이 여러 줄로 쪼개지지 않고 컨트롤과 같은 줄에 남음을 검증"""
+        """가장 긴 선택지를 골라도 제목이 쪼개지지 않고, 좁은 폭에서는 겹치거나 잘리지 않게 제목이 위로 올라감을 검증"""
         dialog, _root, _path = self._isolated_dialog()
         dialog.set_active_tab(SettingsDialog.TAB_EXECUTION)
         dialog.show()
@@ -610,25 +617,42 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
         line_height = row.lbl_title.fontMetrics().height()
         self.assertEqual(combo.currentText(), "덮어쓰기 (별도 폴더만)")
 
-        def assert_single_line_title(width: int) -> None:
+        def assert_single_line_title(width: int, *, expect_inline: bool | None = None) -> None:
             dialog.resize(width, 620)
+
+            def placement_settled() -> bool:
+                """폭, 제목 한 줄, 제목과 컨트롤의 겹침 여부까지 레이아웃이 확정됐는지"""
+                if dialog.width() != width or row.width() > width:
+                    return False
+                if row.lbl_title.geometry().right() > row.width():
+                    return False
+                if row.minimumSizeHint().width() > row.width():
+                    return False
+                if row.lbl_title.width() < row.lbl_title.fontMetrics().horizontalAdvance(
+                    row.title
+                ):
+                    return False
+                if expect_inline is not None and row._title_inline != expect_inline:
+                    return False
+                origin = row.editor.mapTo(row, QPoint(0, 0))
+                if origin.x() + row.editor.width() > row.width():
+                    return False
+                if row._title_inline:
+                    return origin.x() > row.lbl_title.geometry().right()
+                return origin.y() > row.lbl_title.geometry().bottom()
+
             # - 크기 변경은 레이아웃 처리를 거쳐 반영되므로 창 폭과 제목 폭이 확정될 때까지 기다림
             self.assertTrue(
-                wait_until(
-                    lambda: dialog.width() == width
-                    and row.width() <= width
-                    and row.lbl_title.geometry().right() <= row.width()
-                    and row.minimumSizeHint().width() <= row.width()
-                    and row.lbl_title.width()
-                    >= row.lbl_title.fontMetrics().horizontalAdvance(row.title)
-                    and row.editor.mapTo(row, QPoint(0, 0)).x()
-                    > row.lbl_title.geometry().right()
-                ),
+                wait_until(placement_settled),
                 f"{width}px에서 제목 배치가 확정되지 않음",
             )
             self.assertLessEqual(row.lbl_title.geometry().right(), row.width(), width)
             # - 행 최소 폭이 실제 폭을 넘지 않아 가로 스크롤이 생기지 않음
             self.assertLessEqual(row.minimumSizeHint().width(), row.width(), width)
+            editor_origin = row.editor.mapTo(row, QPoint(0, 0))
+            self.assertLessEqual(
+                editor_origin.x() + row.editor.width(), row.width(), width
+            )
             # - 오프스크린 캡처 대신 폭과 줄바꿈 계산으로 제목이 한 줄에 들어가는지 판단
             self.assertGreaterEqual(
                 row.lbl_title.width(),
@@ -640,6 +664,17 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
                 line_height + 2,
                 f"{width}px에서 제목이 한 줄을 넘음",
             )
+            if expect_inline is not None:
+                self.assertEqual(row._title_inline, expect_inline, width)
+            if row._title_inline:
+                # - 한 줄 배치면 제목 오른쪽에 컨트롤이 겹치지 않고 같은 높이로 놓임
+                self.assertGreater(editor_origin.x(), row.lbl_title.geometry().right())
+                self.assertLessEqual(
+                    abs(editor_origin.y() - row.lbl_title.geometry().top()), line_height
+                )
+            else:
+                # - 좁은 폭의 두 줄 배치면 제목이 컨트롤 위 줄에 한 줄로 남음
+                self.assertGreater(editor_origin.y(), row.lbl_title.geometry().bottom())
             # - 선택지 전체가 잘리지 않게 콤보폭은 그대로 두고 가장 긴 항목을 담음
             self.assertEqual(combo.width(), row.editor.width())
             for index in range(combo.count()):
@@ -649,16 +684,13 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
                 )
 
         # - 넓은 폭에서는 제목이 컨트롤과 같은 줄에 남음
-        assert_single_line_title(900)
+        assert_single_line_title(900, expect_inline=True)
         editor_origin = row.editor.mapTo(row, QPoint(0, 0))
         self.assertGreater(editor_origin.x(), row.lbl_title.geometry().right())
         self.assertLessEqual(abs(editor_origin.y() - row.lbl_title.geometry().top()), line_height)
 
-        # - 지원 최소 폭에서도 제목은 왼쪽, 컨트롤은 같은 줄 오른쪽 끝에 붙음
+        # - 지원 최소 폭에서도 제목은 한 줄이고, 컨트롤과 겹치거나 행 밖으로 넘치지 않음
         assert_single_line_title(460)
-        inline_origin = row.editor.mapTo(row, QPoint(0, 0))
-        self.assertGreater(inline_origin.x(), row.lbl_title.geometry().right())
-        self.assertLessEqual(abs(inline_origin.y() - row.lbl_title.geometry().top()), line_height)
         ctrl_parent = row.editor.parentWidget()
         assert ctrl_parent is not None
         self.assertEqual(row.btn_reset.geometry().right(), ctrl_parent.width() - 1)
@@ -675,7 +707,30 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
                 combo.setCurrentIndex(combo.findData(policy))
                 _APP.processEvents()
                 assert_single_line_title(460)
-                assert_single_line_title(900)
+                assert_single_line_title(900, expect_inline=True)
+
+        # - 좁은 폭에서 한 줄에 들어가지 않으면 제목이 컨트롤 위 줄로 올라가 한 줄을 유지
+        old_min_width = row.minimumWidth()
+        old_max_width = row.maximumWidth()
+        try:
+            row.setFixedWidth(320)
+            self.assertTrue(
+                wait_until(
+                    lambda: row.width() == 320
+                    and not row._title_inline
+                    and row.lbl_title.geometry().right() <= row.width()
+                    and row.editor.mapTo(row, QPoint(0, 0)).y()
+                    > row.lbl_title.geometry().bottom()
+                )
+            )
+            self.assertLessEqual(row.minimumSizeHint().width(), row.width())
+            self.assertLessEqual(
+                row.lbl_title.heightForWidth(row.lbl_title.width()), line_height + 2
+            )
+        finally:
+            row.setMinimumWidth(old_min_width)
+            row.setMaximumWidth(old_max_width)
+            _APP.processEvents()
 
         # - 좁은 폭에서도 콤보와 복원 버튼이 키보드 포커스를 받을 수 있음
         dialog.resize(460, 620)
@@ -691,6 +746,50 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
         self.assertTrue(combo.hasFocus())
         self.assertNotEqual(
             row.btn_reset.focusPolicy(), Qt.FocusPolicy.NoFocus
+        )
+
+    def test_name_conflict_row_large_font_fits_viewport_without_clipping(self) -> None:
+        """13pt 큰 글꼴에서도 같은 이름 행이 뷰포트를 넘지 않고, 좁은 폭에서는 제목 위 배치로 전환됨을 검증"""
+        dialog, _root, _path = self._isolated_dialog()
+        dialog.set_active_tab(SettingsDialog.TAB_EXECUTION)
+        dialog.show()
+        _APP.processEvents()
+        font = QFont(dialog.font())
+        font.setPointSize(13)
+        for widget in (dialog, *dialog.findChildren(QWidget)):
+            widget.setFont(font)
+        panel = dialog.execution_panel
+        row = panel.rows["execution.name_conflict"]
+        combo = panel.combo_name_conflict
+        combo.setCurrentIndex(combo.findData(NAME_CONFLICT_OVERWRITE))
+        # - 다른 행이 만드는 최소 폭은 빼고 이 행만 남겨 실행 탭 뷰포트 폭 기준으로 배치를 검증
+        for key, other in panel.rows.items():
+            if key != "execution.name_conflict":
+                other.hide()
+        scroll = panel.findChild(QScrollArea)
+        assert scroll is not None
+        viewport = scroll.viewport()
+        assert viewport is not None
+        dialog.resize(460, 620)
+        self.assertTrue(
+            wait_until(
+                lambda: dialog.width() == 460
+                and viewport.width() > 0
+                and row.width() <= viewport.width()
+                and row.minimumSizeHint().width() <= viewport.width()
+            )
+        )
+        self.assertLessEqual(row.minimumSizeHint().width(), viewport.width())
+        self.assertLessEqual(row.width(), viewport.width())
+        self.assertFalse(row._title_inline)
+        _APP.processEvents()
+        editor_origin = row.editor.mapTo(row, QPoint(0, 0))
+        self.assertGreater(editor_origin.y(), row.lbl_title.geometry().bottom())
+        self.assertLessEqual(editor_origin.x() + row.editor.width(), row.width())
+        self.assertLessEqual(row.lbl_title.geometry().right(), row.width())
+        line_height = row.lbl_title.fontMetrics().height()
+        self.assertLessEqual(
+            row.lbl_title.heightForWidth(row.lbl_title.width()), line_height + 2
         )
 
     def test_name_conflict_controls_align_to_the_right_edge_like_siblings(self) -> None:
@@ -712,8 +811,12 @@ class TestGUISettingsPanels(GuiSettingsTestCase):
             assert parent is not None
             return parent
 
-        # - 제목과 컨트롤이 같은 줄에 놓이고, 컨트롤 영역은 행 폭을 그대로 씀
-        self.assertGreater(row.editor.mapTo(row, QPoint(0, 0)).x(), row.lbl_title.geometry().right())
+        # - 제목과 컨트롤이 겹치지 않고, 컨트롤 영역은 행 폭을 그대로 씀
+        editor_origin = row.editor.mapTo(row, QPoint(0, 0))
+        if row._title_inline:
+            self.assertGreater(editor_origin.x(), row.lbl_title.geometry().right())
+        else:
+            self.assertGreater(editor_origin.y(), row.lbl_title.geometry().bottom())
 
         for policy in (NAME_CONFLICT_OVERWRITE, NAME_CONFLICT_SKIP):
             with self.subTest(policy=policy):

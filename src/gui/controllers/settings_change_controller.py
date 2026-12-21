@@ -39,7 +39,6 @@ class SettingsChangeDeps:
     theme_mode: Callable[[], str]
     menu: Callable[[], MainMenuController]
     shortcuts: Callable[[], ShortcutsController]
-    is_tasks_running: Callable[[], bool]
     is_work_busy: Callable[[], bool]
     clear_analysis_view: Callable[[], None]
     start_restore: Callable[[], None]
@@ -74,20 +73,20 @@ class SettingsChangeController:
 
     def on_open_exception_editor(self) -> None:
         """작업 중이 아니면 현재 예외 규칙과 비활성 목록으로 편집기를 연다"""
-        if self._deps.is_tasks_running():
+        if self._deps.is_work_busy():
             return
         self._deps.dialogs().open_exception_editor(
             self._deps.filter_bar().get_exception_tokens(),
             self._deps.session.state.ui.disabled_exception_tokens,
             on_applied=self.on_exception_rules_applied,
-            busy=self._deps.is_tasks_running(),
+            busy=self._deps.is_work_busy(),
         )
 
     def on_exception_rules_applied(
         self, active_tokens: list[str], disabled_tokens: list[str]
     ) -> None:
         """예외 규칙 편집 결과를 세션과 필터 바에 반영하고 되돌리기 기록을 남김"""
-        if self._deps.is_tasks_running():
+        if self._deps.is_work_busy():
             return
         shortcuts = self._deps.shortcuts()
         before = shortcuts.capture()
@@ -101,7 +100,7 @@ class SettingsChangeController:
 
     def on_exceptions_changed(self) -> None:
         """예외 규칙 변경을 세션에 반영하고 재평가한 뒤 되돌리기 기록을 남김"""
-        if self._deps.is_tasks_running():
+        if self._deps.is_work_busy():
             return
         shortcuts = self._deps.shortcuts()
         before = shortcuts.capture()
@@ -115,7 +114,7 @@ class SettingsChangeController:
         self, thresholds: ThresholdsConfig, savings: SavingsConfig
     ) -> None:
         """판별 기준 변경을 세션에 반영하고 재평가한 뒤 연속 변경을 병합해 기록"""
-        if self._deps.is_tasks_running():
+        if self._deps.is_work_busy():
             return
         shortcuts = self._deps.shortcuts()
         before = shortcuts.capture()
@@ -153,7 +152,7 @@ class SettingsChangeController:
 
     def apply_settings(self, new_cfg: ClassifierConfig, new_root: str) -> None:
         """변경된 설정과 작업 폴더 경로를 세션, 분류기, 화면 상태에 반영"""
-        if self._deps.is_tasks_running():
+        if self._deps.is_work_busy():
             return
         shortcuts = self._deps.shortcuts()
         before = shortcuts.capture()

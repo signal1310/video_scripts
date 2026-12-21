@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import QApplication
 from src.core.config import ClassifierConfig, SavingsConfig, ThresholdsConfig
 from src.core.settings.app_state import AppState, load_app_state
 from src.core.settings.ui_state import DEFAULT_THEME_MODE
+from src.gui.controllers.encode_coordinator import EncodeCoordinator
 from src.gui.settings.settings_dialog import SettingsDialog
 from src.gui.theme import ThemeManager
 from tests._gui_helpers import isolate_app_state
@@ -196,6 +197,65 @@ class SettingsChangeCharacterizationTests(GuiWindowTestCase):
             mw._app_state.analysis.thresholds.over_bitrate_ratio, initial_ratio
         )
         self.assertEqual(mw.shortcuts._history.undo_count, 0)
+
+    def test_frame_analysis_and_encode_busy_block_settings_callbacks(self) -> None:
+        """화질 분석이나 인코딩 배치 중에는 예외 편집기 열기와 설정, 기준 변경이 차단되는지 검증"""
+        for label, make_busy in (
+            (
+                "frame",
+                lambda mw: mock.patch.object(
+                    type(mw.frame_analysis),
+                    "is_running",
+                    new_callable=mock.PropertyMock,
+                    return_value=True,
+                ),
+            ),
+            (
+                "encode",
+                lambda mw: mock.patch.object(
+                    EncodeCoordinator,
+                    "is_running",
+                    new_callable=mock.PropertyMock,
+                    return_value=True,
+                ),
+            ),
+        ):
+            with self.subTest(provider=label):
+                mw, root = self._loaded_window()
+                mw.filter_bar.sync_filter_state(
+                    search="", exception_tokens=["v.codec == 'hevc'"]
+                )
+                initial_ratio = mw._app_state.analysis.thresholds.over_bitrate_ratio
+                with (
+                    make_busy(mw),
+                    mock.patch.object(mw._tasks, "is_running", return_value=False),
+                    mock.patch.object(mw.dialogs, "open_exception_editor") as open_editor,
+                    mock.patch.object(mw, "_re_evaluate_async") as reevaluate,
+                ):
+                    self.assertTrue(mw._is_work_busy())
+                    mw.settings_change.on_open_exception_editor()
+                    mw.settings_change.on_exception_rules_applied(
+                        ["v.width >= 1280"], ["v.codec == 'hevc'"]
+                    )
+                    mw.settings_change.on_exceptions_changed()
+                    mw.settings_change.on_criteria_changed(
+                        ThresholdsConfig(over_bitrate_ratio=1.95), SavingsConfig()
+                    )
+                    mw.settings_change.apply_settings(
+                        ClassifierConfig(
+                            thresholds=ThresholdsConfig(over_bitrate_ratio=1.9)
+                        ),
+                        root,
+                    )
+                open_editor.assert_not_called()
+                reevaluate.assert_not_called()
+                self.assertEqual(
+                    mw.filter_bar.get_exception_tokens(), ["v.codec == 'hevc'"]
+                )
+                self.assertAlmostEqual(
+                    mw._app_state.analysis.thresholds.over_bitrate_ratio, initial_ratio
+                )
+                self.assertEqual(mw.shortcuts._history.undo_count, 0)
 
     def test_settings_tab_shortcuts_and_hints_callbacks_persist_state(self) -> None:
         """설정 탭, 단축키, 쉬운 설명 콜백이 세션 상태와 저장, 메뉴, 되돌리기를 갱신하는지 검증"""

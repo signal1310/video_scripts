@@ -53,7 +53,7 @@ from src.gui.controllers.data_cleanup_controller import (
 )
 from src.service.analysis_probe_repository import StoredEntry
 from src.service.analysis_store import AnalysisStore
-from src.service.analysis_work_records import (
+from src.service.analysis_table_records import (
     VIEW_STATE_CHIP_FILTERS_KEY,
     VIEW_STATE_FOCUS_FILENAME_KEY,
     VIEW_STATE_TOP_FILENAME_KEY,

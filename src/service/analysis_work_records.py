@@ -1,18 +1,15 @@
-"""분석 캐시 DB의 작업 기록 테이블(영상별 지정, 표 선택 기억, 표 보기 상태) 저장 모듈
+"""분석 캐시 DB의 영상별 지정 테이블(출력 해상도 직접 지정, 크기 조절 방식 지정) 저장 모듈
 
 - 분석 캐시 스키마와 무관하게 유지되어 VideoProps 변경이나 캐시 비우기로 사라지지 않음
 - 정리 범위(root_dirs)에 드는 행만 세거나 지워 다른 작업 폴더의 기록을 건드리지 않음
 - 작업 폴더 키는 정규화된 폴더 목록 문자열이며, 범위 판정은 저장된 키의 모든 폴더가 범위 안일 때만 참
 - 영상별 지정(출력 해상도 직접 지정, 크기 조절 방식 지정)은 경로(작업 폴더 키, 파일명)와 함께 내용 키
   (크기, 내용 지문)를 남겨, 파일을 옮기거나 복사해도 같은 지정을 찾고 내용이 다른 파일에는 붙이지 않음
-- 표 보기 상태는 폴더별 JSON 사전 하나로 두고, 쓰기는 기존 사전에 값을 합쳐 미상 키를 보존함
 """
 
-import json
 import logging
 import os
 import sqlite3
-import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import NamedTuple
@@ -141,44 +138,6 @@ class DesignationSyncs:
     algorithms: WorkValueSync = field(default_factory=WorkValueSync)
 
 
-TABLE_SELECTION_TABLE_NAME: str = "table_selection"
-_TABLE_SELECTION_TABLE_SQL: str = (
-    f"CREATE TABLE IF NOT EXISTS {TABLE_SELECTION_TABLE_NAME} (\n"
-    "  root_key TEXT NOT NULL,\n"
-    "  filename TEXT NOT NULL,\n"
-    "  PRIMARY KEY (root_key, filename)\n"
-    ") WITHOUT ROWID"
-)
-_TABLE_SELECTION_INSERT_SQL: str = (
-    f"INSERT OR IGNORE INTO {TABLE_SELECTION_TABLE_NAME} (root_key, filename) VALUES (?, ?)"
-)
-
-TABLE_VIEW_STATE_TABLE_NAME: str = "table_view_state"
-TABLE_VIEW_STATE_CORRUPT_TABLE_NAME: str = "table_view_state_corrupt"
-VIEW_STATE_SCHEMA_KEY: str = "schema_version"
-VIEW_STATE_SCHEMA_VERSION: int = 2
-VIEW_STATE_TOP_FILENAME_KEY: str = "top_filename"
-VIEW_STATE_FOCUS_FILENAME_KEY: str = "focus_filename"
-# - 폴더별 필터, 정렬, 행 묶기, 칩 상태. 설정 파일의 옛 ui.filters는 이 레코드로 한 번만 옮김
-VIEW_STATE_VIEW_FILTERS_KEY: str = "view_filters"
-VIEW_STATE_CHIP_FILTERS_KEY: str = "chip_filters"
-_VIEW_STATE_TABLE_SQL: str = (
-    f"CREATE TABLE IF NOT EXISTS {TABLE_VIEW_STATE_TABLE_NAME} (\n"
-    "  root_key TEXT NOT NULL,\n"
-    "  state_json TEXT NOT NULL,\n"
-    "  PRIMARY KEY (root_key)\n"
-    ") WITHOUT ROWID"
-)
-_VIEW_STATE_CORRUPT_TABLE_SQL: str = (
-    f"CREATE TABLE IF NOT EXISTS {TABLE_VIEW_STATE_CORRUPT_TABLE_NAME} (\n"
-    "  root_key TEXT NOT NULL,\n"
-    "  corrupt_stamp TEXT NOT NULL,\n"
-    "  state_json TEXT NOT NULL,\n"
-    "  PRIMARY KEY (root_key, corrupt_stamp)\n"
-    ") WITHOUT ROWID"
-)
-
-
 def _work_rows(store: Mapping[str, Mapping[str, str]]) -> list[tuple[str, str, str]]:
     return [(root, name, value) for root, entries in store.items() for name, value in entries.items()]
 
@@ -236,31 +195,7 @@ def write_manual_targets(
         fill_manual_target_identities(conn, table=table)
 
 
-def read_table_selection(conn: sqlite3.Connection, root_key: str) -> set[str]:
-    """작업 폴더에 마지막으로 선택되어 있던 영상 파일명 집합을 읽음"""
-    with transaction(conn):
-        conn.execute(_TABLE_SELECTION_TABLE_SQL)
-        rows = conn.execute(
-            f"SELECT filename FROM {TABLE_SELECTION_TABLE_NAME} WHERE root_key = ?",
-            (root_key,),
-        ).fetchall()
-    return {str(row[0]) for row in rows}
-
-
-def write_table_selection(conn: sqlite3.Connection, root_key: str, filenames: Iterable[str]) -> None:
-    """작업 폴더에 선택된 영상 파일명 집합을 한 트랜잭션으로 교체 저장"""
-    entries = [(root_key, name) for name in filenames if name]
-    with transaction(conn):
-        conn.execute(_TABLE_SELECTION_TABLE_SQL)
-        conn.execute(
-            f"DELETE FROM {TABLE_SELECTION_TABLE_NAME} WHERE root_key = ?",
-            (root_key,),
-        )
-        if entries:
-            conn.executemany(_TABLE_SELECTION_INSERT_SQL, entries)
-
-
-def _root_key_in_scope(root_key: str, root_dirs: Sequence[str]) -> bool:
+def root_key_in_scope(root_key: str, root_dirs: Sequence[str]) -> bool:
     """저장된 작업 폴더 키가 정리 범위 안인지. 키는 정규화된 폴더 목록 문자열"""
     keys = parse_root_dirs(root_key)
     return bool(keys) and all(is_within_roots(key, root_dirs) for key in keys)
@@ -278,121 +213,8 @@ def _manual_target_keys(
     return [
         (str(row[0]), str(row[1]))
         for row in rows
-        if root_dirs is None or _root_key_in_scope(str(row[0]), root_dirs)
+        if root_dirs is None or root_key_in_scope(str(row[0]), root_dirs)
     ]
-
-
-def _table_selection_keys(conn: sqlite3.Connection, root_dirs: Sequence[str] | None) -> list[tuple[str, str]]:
-    """정리 범위에 드는 표 선택 행의 (작업 폴더 키, 파일명) 목록"""
-    conn.execute(_TABLE_SELECTION_TABLE_SQL)
-    rows = conn.execute(f"SELECT root_key, filename FROM {TABLE_SELECTION_TABLE_NAME}").fetchall()
-    return [
-        (str(row[0]), str(row[1]))
-        for row in rows
-        if root_dirs is None or _root_key_in_scope(str(row[0]), root_dirs)
-    ]
-
-
-def _parse_view_state(raw: object) -> dict[str, object] | None:
-    """저장된 표 보기 상태 JSON을 사전으로 해석, 손상되거나 사전이 아니면 None"""
-    if not isinstance(raw, str):
-        return None
-    try:
-        decoded: object = json.loads(raw)
-    except (TypeError, ValueError):
-        logger.warning("표 보기 상태 JSON이 손상되어 빈 값으로 처리합니다")
-        return None
-    if not isinstance(decoded, dict):
-        return None
-    state: dict[str, object] = {}
-    for key, value in decoded.items():
-        if isinstance(key, str):
-            state[key] = value
-    return state
-
-
-def _decode_view_state(raw: object) -> dict[str, object]:
-    """저장된 표 보기 상태 JSON을 사전으로 해석, 손상되거나 사전이 아니면 빈 사전"""
-    parsed = _parse_view_state(raw)
-    return {} if parsed is None else parsed
-
-
-def _view_state_schema_version(raw: object) -> int | None:
-    """저장된 스키마 버전 값이 양의 정수이면 그 값, 아니면 None"""
-    if isinstance(raw, bool) or not isinstance(raw, int) or raw <= 0:
-        return None
-    return raw
-
-
-def _preserve_corrupt_view_state(conn: sqlite3.Connection, root_key: str, raw: object) -> None:
-    """해석하지 못한 표 보기 상태 원문을 `.corrupt-<나노초>` 이름의 손상 기록으로 보존"""
-    conn.execute(_VIEW_STATE_CORRUPT_TABLE_SQL)
-    stamp = time.time_ns()
-    corrupt_name = f".corrupt-{stamp}"
-    while (
-        conn.execute(
-            f"SELECT 1 FROM {TABLE_VIEW_STATE_CORRUPT_TABLE_NAME}"
-            " WHERE root_key = ? AND corrupt_stamp = ?",
-            (root_key, corrupt_name),
-        ).fetchone()
-        is not None
-    ):
-        stamp += 1
-        corrupt_name = f".corrupt-{stamp}"
-    conn.execute(
-        f"INSERT INTO {TABLE_VIEW_STATE_CORRUPT_TABLE_NAME} (root_key, corrupt_stamp, state_json)"
-        " VALUES (?, ?, ?)",
-        (root_key, corrupt_name, str(raw)),
-    )
-
-
-def read_table_view_state(conn: sqlite3.Connection, root_key: str) -> dict[str, object]:
-    """작업 폴더에 마지막으로 저장한 표 보기 상태 사전을 읽음(없으면 빈 사전)"""
-    with transaction(conn):
-        conn.execute(_VIEW_STATE_TABLE_SQL)
-        row = conn.execute(
-            f"SELECT state_json FROM {TABLE_VIEW_STATE_TABLE_NAME} WHERE root_key = ?",
-            (root_key,),
-        ).fetchone()
-    return {} if row is None else _decode_view_state(row[0])
-
-
-def write_table_view_state(
-    conn: sqlite3.Connection, root_key: str, state: Mapping[str, object]
-) -> bool:
-    """작업 폴더의 표 보기 상태 사전에 값을 합쳐 저장하고 성공 여부를 반환
-
-    - 기존 JSON 사전의 미상 키와 이번에 넘기지 않은 키를 보존해 기능별 키 추가가 스키마 변경 없이 가능
-    - 손상된 기존 행은 원문을 손상 기록으로 보존한 뒤 덮어씀
-    - 더 높은 스키마 버전은 내리지 않아 미래 버전 레코드의 키를 지우지 않음
-    - 맨 위/포커스 행과 필터 보기 상태가 서로의 키를 덮지 않도록 부분 갱신을 허용함
-    """
-    with transaction(conn):
-        conn.execute(_VIEW_STATE_TABLE_SQL)
-        row = conn.execute(
-            f"SELECT state_json FROM {TABLE_VIEW_STATE_TABLE_NAME} WHERE root_key = ?",
-            (root_key,),
-        ).fetchone()
-        existing = None if row is None else _parse_view_state(row[0])
-        if row is not None and existing is None:
-            _preserve_corrupt_view_state(conn, root_key, row[0])
-        merged = dict(existing or {})
-        versions = [VIEW_STATE_SCHEMA_VERSION]
-        existing_version = _view_state_schema_version(merged.get(VIEW_STATE_SCHEMA_KEY))
-        if existing_version is not None:
-            versions.append(existing_version)
-        supplied_version = _view_state_schema_version(state.get(VIEW_STATE_SCHEMA_KEY))
-        if supplied_version is not None:
-            versions.append(supplied_version)
-        merged.update(state)
-        merged[VIEW_STATE_SCHEMA_KEY] = max(versions)
-        payload = json.dumps(merged, ensure_ascii=False, separators=(",", ":"))
-        conn.execute(
-            f"INSERT INTO {TABLE_VIEW_STATE_TABLE_NAME} (root_key, state_json) VALUES (?, ?)"
-            " ON CONFLICT (root_key) DO UPDATE SET state_json = excluded.state_json",
-            (root_key, payload),
-        )
-    return True
 
 
 def manual_target_sizes(
@@ -682,63 +504,8 @@ def _stale_targets(rows: Sequence[Sequence[object]], root_spec: str) -> frozense
     return frozenset(stale)
 
 
-def count_table_selections(conn: sqlite3.Connection, root_dirs: Sequence[str] | None = None) -> int:
-    """표 선택 기억(작업 폴더별 선택 파일명) 건수. root_dirs를 주면 그 작업 폴더 키만 셈"""
-    return len(_table_selection_keys(conn, root_dirs))
-
-
-def clear_table_selections(conn: sqlite3.Connection, root_dirs: Sequence[str] | None = None) -> int:
-    """표 선택 기억을 정리 범위에서 지우고 지운 건수 반환"""
-    keys = _table_selection_keys(conn, root_dirs)
-    if not keys:
-        return 0
-    with transaction(conn):
-        conn.executemany(
-            f"DELETE FROM {TABLE_SELECTION_TABLE_NAME} WHERE root_key = ? AND filename = ?",
-            keys,
-        )
-    return len(keys)
-
-
-def clear_table_view_positions(conn: sqlite3.Connection, root_dirs: Sequence[str] | None = None) -> int:
-    """표 보기 상태에서 맨 위 행과 포커스 행 위치 기록만 지우고 고친 레코드 수 반환
-
-    - 폴더별 검색, 열 필터, 정렬, 묶기/접힘, 칩처럼 위치가 아닌 키는 그대로 둠
-    - 위치 키가 없던 레코드는 건드리지 않고, 남는 키가 없으면 레코드 자체를 지움
-    """
-    with transaction(conn):
-        conn.execute(_VIEW_STATE_TABLE_SQL)
-        rows = conn.execute(
-            f"SELECT root_key, state_json FROM {TABLE_VIEW_STATE_TABLE_NAME}"
-        ).fetchall()
-        position_keys = (VIEW_STATE_TOP_FILENAME_KEY, VIEW_STATE_FOCUS_FILENAME_KEY)
-        changed = 0
-        for row in rows:
-            root_key = str(row[0])
-            if root_dirs is not None and not _root_key_in_scope(root_key, root_dirs):
-                continue
-            state = _decode_view_state(row[1])
-            if not any(key in state for key in position_keys):
-                continue
-            for key in position_keys:
-                state.pop(key, None)
-            if any(key != VIEW_STATE_SCHEMA_KEY for key in state):
-                payload = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
-                conn.execute(
-                    f"UPDATE {TABLE_VIEW_STATE_TABLE_NAME} SET state_json = ? WHERE root_key = ?",
-                    (payload, root_key),
-                )
-            else:
-                conn.execute(
-                    f"DELETE FROM {TABLE_VIEW_STATE_TABLE_NAME} WHERE root_key = ?",
-                    (root_key,),
-                )
-            changed += 1
-    return changed
-
-
 class WorkRecordRepository:
-    """영상별 지정, 크기 조절 방식, 표 선택 작업 기록을 공유 연결로 읽고 쓰는 저장소
+    """영상별 지정과 크기 조절 방식 지정을 공유 연결로 읽고 쓰는 저장소
 
     - 연결 수명과 DB 오류 흡수는 주입받은 `AnalysisConnection`이 맡음
     - 조회, 저장은 공유 연결을 쓰고, 한 번 부르는 판정(크기, 동기화, 새로 고침)은 호출 전용 연결로 수행
@@ -814,20 +581,6 @@ class WorkRecordRepository:
             0,
         )
 
-    def count_table_selections(self, root_dirs: Sequence[str] | None = None) -> int:
-        """표 선택 기억(작업 폴더별 선택 파일명) 건수. root_dirs를 주면 그 작업 폴더 키만 셈"""
-        return self._connection.run(lambda conn: count_table_selections(conn, root_dirs), 0)
-
-    def clear_table_selections(self, root_dirs: Sequence[str] | None = None) -> int:
-        """표 선택 기억을 지우고 지운 건수 반환"""
-        return self._connection.run(lambda conn: clear_table_selections(conn, root_dirs), 0)
-
-    def clear_table_view_positions(self, root_dirs: Sequence[str] | None = None) -> int:
-        """표 보기 상태에서 맨 위/포커스 행 위치 기록만 지우고 고친 건수 반환"""
-        return self._connection.run(
-            lambda conn: clear_table_view_positions(conn, root_dirs), 0
-        )
-
     def read_manual_targets(
         self, legacy: Mapping[str, Mapping[str, str]], *, strict: bool = False
     ) -> dict[str, dict[str, str]]:
@@ -889,34 +642,6 @@ class WorkRecordRepository:
         """크기 조절 방식 지정 행 전체를 저장 값 그대로 읽음. 백업에 씀"""
         return self._connection.run(
             lambda conn: read_manual_target_rows(conn, table=SCALE_ALGORITHM_TABLE), []
-        )
-
-    def read_table_selection(self, root_key: str) -> set[str]:
-        """작업 폴더에 마지막으로 선택되어 있던 영상 파일명 집합을 전용 테이블에서 읽음"""
-        if not root_key:
-            return set()
-        return self._connection.run(lambda conn: read_table_selection(conn, root_key), set())
-
-    def write_table_selection(self, root_key: str, filenames: Iterable[str]) -> None:
-        """작업 폴더에 선택된 영상 파일명 집합을 전용 테이블에 한 트랜잭션으로 교체 저장"""
-        if not root_key:
-            return
-        names = list(dict.fromkeys(filenames))
-        self._connection.run(lambda conn: write_table_selection(conn, root_key, names), None)
-
-    def read_table_view_state(self, root_key: str) -> dict[str, object]:
-        """작업 폴더에 마지막으로 저장한 표 보기 상태 사전을 전용 테이블에서 읽음"""
-        if not root_key:
-            return {}
-        return self._connection.run(lambda conn: read_table_view_state(conn, root_key), {})
-
-    def write_table_view_state(self, root_key: str, state: Mapping[str, object]) -> bool:
-        """작업 폴더의 표 보기 상태 사전에 값을 합쳐 저장(미상 키 보존), 성공 여부 반환"""
-        if not root_key:
-            return False
-        values = dict(state)
-        return self._connection.run(
-            lambda conn: write_table_view_state(conn, root_key, values), False
         )
 
 

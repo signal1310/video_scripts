@@ -109,6 +109,8 @@ flowchart TD
 | `service/frame_analysis/` | 화질 분석 배치(spawn 풀)와 캐시 재사용 판정, 화질 결과 SQLite 저장소와 스키마, 연결 소유/내용 행 입출력/영상별 지정, 전후 비교 디코더와 프레임 추출 실행 | `frame_analysis_service.py`, `frame_analysis_store.py`, `frame_store_connections.py`, `frame_record_repository.py`, `frame_designation_repository.py`, `frame_analysis_schema.py`, `frame_compare_service.py`, `frame_compare_decoder.py` | `core/*`, `service/` 직속, `service/encode` |
 | `service/encode/` | 배치/항목/진행 시계열/완료 지문 이력, 이어서 인코딩, 정밀 결정 실행과 결과 캐시/크기 예측/자동 품질 단계, 배치 제어와 항목 실행, 사후 검증과 비파괴 배치/교체 대기 재시도와 행 조정, 동시 실행/일시중지/조기 중단/경로 예약/태그 입출력, 예정 명령, 임시 파일 정리 | `encode_service.py` (`EncodeRunner`), `encode_batch_control.py`, `encode_item_execution.py`, `encode_gate_placement.py`, `encode_history.py`, `encode_output_history.py`, `encode_quality_stage.py`, `encode_precise_tune.py`, `sample_probe_measurement.py`, `encode_placement.py`, `encode_preview.py`, `sample_tuner_service.py` | `core/*`, `service/` 직속 |
 
+표 선택 기억과 표 보기 상태(JSON 병합, 위치 정리, 손상 원문 보존)는 `analysis_table_records.py`의 `TableRecordRepository`가 맡고, `analysis_work_records.py`는 영상별 지정 저장만 맡습니다.
+
 ### 3.4. `src/gui/`
 
 `gui/` 하위 패키지 간 순환은 금지됩니다(`test_architecture.py`). 인코딩 화면은 `gui/encode/`, 전후 비교 창은 `gui/compare/`에 모여 있고, `gui/dialogs/`에는 공용 대화상자가 배치되어 있습니다.
@@ -240,7 +242,7 @@ sequenceDiagram
 | 영역 | 테이블 (총 20개) | 키와 보존 성격 | 소유 모듈 |
 | --- | --- | --- | --- |
 | 프로빙 캐시 (3) | `video_props`, `video_props_legacy`, `video_location` | 내용 키(크기, 지문), 옛 파일명 키, 볼륨 위치 키 | [analysis_store_schema.py](../src/service/analysis_store_schema.py) |
-| 작업 기록/지정 (5) | `manual_target`, `manual_scale_algorithm`, `table_selection`, `table_view_state`, `table_view_state_corrupt` | 폴더 키 + 파일명(+ 내용 키 이관), 폴더 키 + JSON 보기 상태, 손상 보기 상태 원문 보존. 캐시와 독립 보존 | [analysis_work_records.py](../src/service/analysis_work_records.py) |
+| 작업 기록/지정 (5) | `manual_target`, `manual_scale_algorithm`, `table_selection`, `table_view_state`, `table_view_state_corrupt` | 폴더 키 + 파일명(+ 내용 키 이관), 폴더 키 + JSON 보기 상태, 손상 보기 상태 원문 보존. 캐시와 독립 보존 | [analysis_work_records.py](../src/service/analysis_work_records.py), [analysis_table_records.py](../src/service/analysis_table_records.py) |
 | 화질 분석 (6) | `frame_analysis_cache`, `frame_analysis_cache_legacy`, `frame_analysis_vr_override`, `frame_analysis_crop_exclude`, `frame_analysis_manual_active_frame`, `frame_analysis_crop_review_ack` | 측정 캐시는 내용 키, 지정 4종은 경로 + 내용 키/식별 검증 | [frame_analysis_schema.py](../src/service/frame_analysis/frame_analysis_schema.py) |
 | 정밀 결정 (1) | `sample_tuner_cache` | 원본 내용 키, 인코더, 품질값, 계획 해시, 목표, 판 번호 | [sample_tuner_cache.py](../src/service/encode/sample_tuner_cache.py) |
 | 인코딩 배치 (3) | `encode_batch`, `encode_item`, `encode_progress` | 배치/항목 상태, 결정 기록, 진행 시계열(동반 삭제) | [encode_history.py](../src/service/encode/encode_history.py) |

@@ -5,8 +5,10 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from unittest import mock
 
 from src.core.workspace_paths import normalize_root_key
+from src.service import analysis_table_records as table_records
 from src.service import analysis_work_records as records
 from src.service.designation_content import file_content_identity
 
@@ -325,24 +327,45 @@ class TestTableSelections(_ConnTestCase):
     """표 선택 기억 저장과 범위별 건수와 비우기"""
 
     def test_write_replaces_only_the_given_root_key(self) -> None:
-        records.write_table_selection(self.conn, self.key_a, ["a.mp4", "sub/a2.mp4"])
-        records.write_table_selection(self.conn, self.key_b, ["b.mp4"])
-        self.assertEqual(records.read_table_selection(self.conn, self.key_a), {"a.mp4", "sub/a2.mp4"})
-        records.write_table_selection(self.conn, self.key_a, ["a.mp4"])
-        self.assertEqual(records.read_table_selection(self.conn, self.key_a), {"a.mp4"})
-        self.assertEqual(records.read_table_selection(self.conn, self.key_b), {"b.mp4"})
+        table_records.write_table_selection(self.conn, self.key_a, ["a.mp4", "sub/a2.mp4"])
+        table_records.write_table_selection(self.conn, self.key_b, ["b.mp4"])
+        self.assertEqual(
+            table_records.read_table_selection(self.conn, self.key_a), {"a.mp4", "sub/a2.mp4"}
+        )
+        table_records.write_table_selection(self.conn, self.key_a, ["a.mp4"])
+        self.assertEqual(table_records.read_table_selection(self.conn, self.key_a), {"a.mp4"})
+        self.assertEqual(table_records.read_table_selection(self.conn, self.key_b), {"b.mp4"})
 
     def test_empty_filenames_are_not_stored(self) -> None:
-        records.write_table_selection(self.conn, self.key_a, ["", "a.mp4"])
-        self.assertEqual(records.read_table_selection(self.conn, self.key_a), {"a.mp4"})
+        table_records.write_table_selection(self.conn, self.key_a, ["", "a.mp4"])
+        self.assertEqual(table_records.read_table_selection(self.conn, self.key_a), {"a.mp4"})
 
     def test_counts_and_clears_only_rows_inside_the_scope(self) -> None:
-        records.write_table_selection(self.conn, self.key_a, ["a.mp4"])
-        records.write_table_selection(self.conn, self.key_b, ["b.mp4"])
-        self.assertEqual(records.count_table_selections(self.conn, [self.root_a]), 1)
-        self.assertEqual(records.clear_table_selections(self.conn, [self.root_a]), 1)
-        self.assertEqual(records.read_table_selection(self.conn, self.key_b), {"b.mp4"})
-        self.assertEqual(records.count_table_selections(self.conn), 1)
+        table_records.write_table_selection(self.conn, self.key_a, ["a.mp4"])
+        table_records.write_table_selection(self.conn, self.key_b, ["b.mp4"])
+        self.assertEqual(table_records.count_table_selections(self.conn, [self.root_a]), 1)
+        self.assertEqual(table_records.clear_table_selections(self.conn, [self.root_a]), 1)
+        self.assertEqual(table_records.read_table_selection(self.conn, self.key_b), {"b.mp4"})
+        self.assertEqual(table_records.count_table_selections(self.conn), 1)
+
+    def test_multi_root_key_is_kept_when_any_folder_is_out_of_scope(self) -> None:
+        """여러 폴더 키는 모든 폴더가 정리 범위 안일 때만 지우고 범위 밖 폴더가 하나라도 있으면 남김"""
+        root_c = os.path.join(os.path.dirname(self.root_a), "root_dir_c")
+        os.makedirs(root_c, exist_ok=True)
+        key_ab = normalize_root_key(f"{self.root_a};{self.root_b}")
+        key_ac = normalize_root_key(f"{self.root_a};{root_c}")
+        table_records.write_table_selection(self.conn, self.key_a, ["a.mp4"])
+        table_records.write_table_selection(self.conn, key_ab, ["ab.mp4"])
+        table_records.write_table_selection(self.conn, key_ac, ["ac.mp4"])
+        self.assertEqual(table_records.count_table_selections(self.conn, [self.root_a]), 1)
+        self.assertEqual(table_records.clear_table_selections(self.conn, [self.root_a]), 1)
+        self.assertEqual(table_records.read_table_selection(self.conn, key_ab), {"ab.mp4"})
+        self.assertEqual(table_records.read_table_selection(self.conn, key_ac), {"ac.mp4"})
+        self.assertEqual(
+            table_records.clear_table_selections(self.conn, [self.root_a, self.root_b]), 1
+        )
+        self.assertEqual(table_records.read_table_selection(self.conn, key_ab), set())
+        self.assertEqual(table_records.read_table_selection(self.conn, key_ac), {"ac.mp4"})
 
     def test_rewriting_the_target_map_keeps_the_other_work_tables(self) -> None:
         """직접 지정 맵 교체가 크기 조절 방식과 표 선택 기억을 건드리지 않는지 검증"""
@@ -350,14 +373,14 @@ class TestTableSelections(_ConnTestCase):
         records.write_manual_targets(
             self.conn, {self.key_a: {"a.mp4": "lanczos"}}, table=records.SCALE_ALGORITHM_TABLE
         )
-        records.write_table_selection(self.conn, self.key_a, ["a.mp4"])
+        table_records.write_table_selection(self.conn, self.key_a, ["a.mp4"])
         records.write_manual_targets(self.conn, {self.key_b: {"b.mp4": "720p"}})
         self.assertEqual(records.read_manual_targets(self.conn, {}), {self.key_b: {"b.mp4": "720p"}})
         self.assertEqual(
             records.read_manual_targets(self.conn, {}, table=records.SCALE_ALGORITHM_TABLE),
             {self.key_a: {"a.mp4": "lanczos"}},
         )
-        self.assertEqual(records.read_table_selection(self.conn, self.key_a), {"a.mp4"})
+        self.assertEqual(table_records.read_table_selection(self.conn, self.key_a), {"a.mp4"})
 
 
 class TestTableViewState(_ConnTestCase):
@@ -365,27 +388,29 @@ class TestTableViewState(_ConnTestCase):
 
     def test_round_trip_keeps_unknown_keys_and_schema_version(self) -> None:
         """저장한 맨 위/포커스 파일명과 미상 키가 그대로 읽히고 스키마 버전이 붙는지 검증"""
-        records.write_table_view_state(
+        table_records.write_table_view_state(
             self.conn,
             self.key_a,
             {
-                records.VIEW_STATE_TOP_FILENAME_KEY: "a010.mp4",
-                records.VIEW_STATE_FOCUS_FILENAME_KEY: "a020.mp4",
+                table_records.VIEW_STATE_TOP_FILENAME_KEY: "a010.mp4",
+                table_records.VIEW_STATE_FOCUS_FILENAME_KEY: "a020.mp4",
                 "future_filter": {"mode": "keep"},
             },
         )
-        state = records.read_table_view_state(self.conn, self.key_a)
-        self.assertEqual(state[records.VIEW_STATE_TOP_FILENAME_KEY], "a010.mp4")
-        self.assertEqual(state[records.VIEW_STATE_FOCUS_FILENAME_KEY], "a020.mp4")
+        state = table_records.read_table_view_state(self.conn, self.key_a)
+        self.assertEqual(state[table_records.VIEW_STATE_TOP_FILENAME_KEY], "a010.mp4")
+        self.assertEqual(state[table_records.VIEW_STATE_FOCUS_FILENAME_KEY], "a020.mp4")
         self.assertEqual(state["future_filter"], {"mode": "keep"})
-        self.assertEqual(state[records.VIEW_STATE_SCHEMA_KEY], records.VIEW_STATE_SCHEMA_VERSION)
-        self.assertEqual(records.read_table_view_state(self.conn, self.key_b), {})
+        self.assertEqual(
+            state[table_records.VIEW_STATE_SCHEMA_KEY], table_records.VIEW_STATE_SCHEMA_VERSION
+        )
+        self.assertEqual(table_records.read_table_view_state(self.conn, self.key_b), {})
 
     def test_position_save_keeps_higher_schema_version_and_unknown_nested_keys(self) -> None:
         """스키마 버전 3 레코드에 위치 값만 저장해도 버전과 미상 키가 내려가거나 덮이지 않음"""
-        records.write_table_view_state(self.conn, self.key_a, {})
+        table_records.write_table_view_state(self.conn, self.key_a, {})
         self.conn.execute(
-            f"UPDATE {records.TABLE_VIEW_STATE_TABLE_NAME} SET state_json = ? WHERE root_key = ?",
+            f"UPDATE {table_records.TABLE_VIEW_STATE_TABLE_NAME} SET state_json = ? WHERE root_key = ?",
             (
                 json.dumps(
                     {
@@ -398,50 +423,167 @@ class TestTableViewState(_ConnTestCase):
                 self.key_a,
             ),
         )
-        records.write_table_view_state(
+        table_records.write_table_view_state(
             self.conn,
             self.key_a,
-            {records.VIEW_STATE_TOP_FILENAME_KEY: "a020.mp4"},
+            {table_records.VIEW_STATE_TOP_FILENAME_KEY: "a020.mp4"},
         )
-        state = records.read_table_view_state(self.conn, self.key_a)
-        self.assertEqual(state[records.VIEW_STATE_SCHEMA_KEY], 3)
-        self.assertEqual(state[records.VIEW_STATE_TOP_FILENAME_KEY], "a020.mp4")
+        state = table_records.read_table_view_state(self.conn, self.key_a)
+        self.assertEqual(state[table_records.VIEW_STATE_SCHEMA_KEY], 3)
+        self.assertEqual(state[table_records.VIEW_STATE_TOP_FILENAME_KEY], "a020.mp4")
         self.assertEqual(state["future_filter"], {"nested": {"mode": "keep"}})
         self.assertEqual(state["view_filters"], {"search": "old", "future_nested": True})
 
     def test_later_write_keeps_keys_it_did_not_supply(self) -> None:
         """맨 위/포커스 값만 다시 써도 다른 기능이 남긴 키가 보존되는지 검증"""
-        records.write_table_view_state(self.conn, self.key_a, {"future_sort": [["name", True]]})
-        records.write_table_view_state(
-            self.conn, self.key_a, {records.VIEW_STATE_TOP_FILENAME_KEY: "a030.mp4"}
+        table_records.write_table_view_state(
+            self.conn, self.key_a, {"future_sort": [["name", True]]}
         )
-        state = records.read_table_view_state(self.conn, self.key_a)
+        table_records.write_table_view_state(
+            self.conn, self.key_a, {table_records.VIEW_STATE_TOP_FILENAME_KEY: "a030.mp4"}
+        )
+        state = table_records.read_table_view_state(self.conn, self.key_a)
         self.assertEqual(state["future_sort"], [["name", True]])
-        self.assertEqual(state[records.VIEW_STATE_TOP_FILENAME_KEY], "a030.mp4")
+        self.assertEqual(state[table_records.VIEW_STATE_TOP_FILENAME_KEY], "a030.mp4")
 
     def test_corrupt_json_reads_as_empty_and_is_preserved_before_overwrite(self) -> None:
         """행의 JSON이 손상됐으면 예외 없이 빈 사전으로 처리하고 덮어쓰기 전 원문을 보존하는지 검증"""
-        records.write_table_view_state(self.conn, self.key_a, {"future_key": 1})
+        table_records.write_table_view_state(self.conn, self.key_a, {"future_key": 1})
         self.conn.execute(
-            f"UPDATE {records.TABLE_VIEW_STATE_TABLE_NAME} SET state_json = ? WHERE root_key = ?",
+            f"UPDATE {table_records.TABLE_VIEW_STATE_TABLE_NAME} SET state_json = ? WHERE root_key = ?",
             ("{broken", self.key_a),
         )
-        self.assertEqual(records.read_table_view_state(self.conn, self.key_a), {})
-        records.write_table_view_state(
-            self.conn, self.key_a, {records.VIEW_STATE_TOP_FILENAME_KEY: "a001.mp4"}
+        self.assertEqual(table_records.read_table_view_state(self.conn, self.key_a), {})
+        table_records.write_table_view_state(
+            self.conn, self.key_a, {table_records.VIEW_STATE_TOP_FILENAME_KEY: "a001.mp4"}
         )
         self.assertEqual(
-            records.read_table_view_state(self.conn, self.key_a)[
-                records.VIEW_STATE_TOP_FILENAME_KEY
+            table_records.read_table_view_state(self.conn, self.key_a)[
+                table_records.VIEW_STATE_TOP_FILENAME_KEY
             ],
             "a001.mp4",
         )
         preserved = self.conn.execute(
-            f"SELECT root_key, corrupt_stamp, state_json FROM {records.TABLE_VIEW_STATE_CORRUPT_TABLE_NAME}"
+            "SELECT root_key, corrupt_stamp, state_json FROM"
+            f" {table_records.TABLE_VIEW_STATE_CORRUPT_TABLE_NAME}"
         ).fetchall()
         self.assertEqual(len(preserved), 1)
         self.assertEqual((preserved[0][0], preserved[0][2]), (self.key_a, "{broken"))
         self.assertTrue(str(preserved[0][1]).startswith(".corrupt-"))
+
+    def test_failed_corrupt_preservation_keeps_the_original_row(self) -> None:
+        """손상 원문 보존이 실패하면 트랜잭션이 롤백되어 원래 행이 그대로 남는지 검증"""
+        table_records.write_table_view_state(self.conn, self.key_a, {"future_key": 1})
+        self.conn.execute(
+            f"UPDATE {table_records.TABLE_VIEW_STATE_TABLE_NAME} SET state_json = ? WHERE root_key = ?",
+            ("{broken", self.key_a),
+        )
+        self.conn.execute(
+            f"CREATE TABLE {table_records.TABLE_VIEW_STATE_CORRUPT_TABLE_NAME} ("
+            "root_key TEXT NOT NULL, corrupt_stamp TEXT NOT NULL, state_json TEXT NOT NULL,"
+            " PRIMARY KEY (root_key, corrupt_stamp)) WITHOUT ROWID"
+        )
+        self.conn.execute(
+            "CREATE TRIGGER fail_corrupt_insert BEFORE INSERT ON"
+            f" {table_records.TABLE_VIEW_STATE_CORRUPT_TABLE_NAME}"
+            " BEGIN SELECT RAISE(ABORT, 'fail'); END"
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            table_records.write_table_view_state(
+                self.conn, self.key_a, {table_records.VIEW_STATE_TOP_FILENAME_KEY: "a001.mp4"}
+            )
+        row = self.conn.execute(
+            f"SELECT state_json FROM {table_records.TABLE_VIEW_STATE_TABLE_NAME} WHERE root_key = ?",
+            (self.key_a,),
+        ).fetchone()
+        self.assertEqual(row[0], "{broken")
+
+    def test_corrupt_preservation_avoids_stamp_collision(self) -> None:
+        """같은 나노초 시각이 겹쳐도 손상 기록을 덮지 않고 다음 접미사로 보존하는지 검증"""
+        table_records.write_table_view_state(self.conn, self.key_a, {"future_key": 1})
+        for raw in ("{first", "{second"):
+            self.conn.execute(
+                f"UPDATE {table_records.TABLE_VIEW_STATE_TABLE_NAME} SET state_json = ? WHERE root_key = ?",
+                (raw, self.key_a),
+            )
+            with mock.patch(
+                "src.service.analysis_table_records.time.time_ns", return_value=123456789
+            ):
+                table_records.write_table_view_state(
+                    self.conn,
+                    self.key_a,
+                    {table_records.VIEW_STATE_TOP_FILENAME_KEY: f"{raw[1:]}0.mp4"},
+                )
+        preserved = self.conn.execute(
+            f"SELECT corrupt_stamp, state_json FROM {table_records.TABLE_VIEW_STATE_CORRUPT_TABLE_NAME}"
+            " ORDER BY corrupt_stamp"
+        ).fetchall()
+        self.assertEqual(
+            [(str(stamp), raw) for stamp, raw in preserved],
+            [(".corrupt-123456789", "{first"), (".corrupt-123456790", "{second")],
+        )
+
+    def test_clear_view_positions_keeps_filters_unknown_keys_and_newer_version(self) -> None:
+        """위치 기록만 지울 때 필터, 칩, 미상 키와 더 높은 스키마 버전을 그대로 남기는지 검증"""
+        table_records.write_table_view_state(
+            self.conn,
+            self.key_a,
+            {
+                table_records.VIEW_STATE_SCHEMA_KEY: 5,
+                table_records.VIEW_STATE_TOP_FILENAME_KEY: "a010.mp4",
+                table_records.VIEW_STATE_FOCUS_FILENAME_KEY: "a020.mp4",
+                table_records.VIEW_STATE_VIEW_FILTERS_KEY: {
+                    "search": "mp4",
+                    "columns": {"codec": ["h264"]},
+                },
+                table_records.VIEW_STATE_CHIP_FILTERS_KEY: {"review": True, "vary": False},
+                "future_filter": {"nested": {"mode": "keep"}},
+            },
+        )
+        table_records.write_table_view_state(self.conn, self.key_b, {"top_filename": "b.mp4"})
+        self.assertEqual(table_records.clear_table_view_positions(self.conn, [self.root_a]), 1)
+        state = table_records.read_table_view_state(self.conn, self.key_a)
+        self.assertNotIn(table_records.VIEW_STATE_TOP_FILENAME_KEY, state)
+        self.assertNotIn(table_records.VIEW_STATE_FOCUS_FILENAME_KEY, state)
+        self.assertEqual(state[table_records.VIEW_STATE_SCHEMA_KEY], 5)
+        self.assertEqual(
+            state[table_records.VIEW_STATE_VIEW_FILTERS_KEY],
+            {"search": "mp4", "columns": {"codec": ["h264"]}},
+        )
+        self.assertEqual(
+            state[table_records.VIEW_STATE_CHIP_FILTERS_KEY], {"review": True, "vary": False}
+        )
+        self.assertEqual(state["future_filter"], {"nested": {"mode": "keep"}})
+        self.assertEqual(
+            table_records.read_table_view_state(self.conn, self.key_b)["top_filename"], "b.mp4"
+        )
+
+    def test_clear_view_positions_keeps_multi_root_key_outside_scope(self) -> None:
+        """여러 폴더 키의 보기 상태는 모든 폴더가 정리 범위 안일 때만 위치 기록을 지움"""
+        key_ab = normalize_root_key(f"{self.root_a};{self.root_b}")
+        table_records.write_table_view_state(
+            self.conn,
+            key_ab,
+            {
+                table_records.VIEW_STATE_TOP_FILENAME_KEY: "ab.mp4",
+                table_records.VIEW_STATE_FOCUS_FILENAME_KEY: "ab2.mp4",
+                table_records.VIEW_STATE_CHIP_FILTERS_KEY: {"review": True},
+            },
+        )
+        self.assertEqual(table_records.clear_table_view_positions(self.conn, [self.root_a]), 0)
+        self.assertEqual(
+            table_records.read_table_view_state(self.conn, key_ab)[
+                table_records.VIEW_STATE_TOP_FILENAME_KEY
+            ],
+            "ab.mp4",
+        )
+        self.assertEqual(
+            table_records.clear_table_view_positions(self.conn, [self.root_a, self.root_b]), 1
+        )
+        state = table_records.read_table_view_state(self.conn, key_ab)
+        self.assertNotIn(table_records.VIEW_STATE_TOP_FILENAME_KEY, state)
+        self.assertEqual(state[table_records.VIEW_STATE_CHIP_FILTERS_KEY], {"review": True})
+
 
 if __name__ == "__main__":
     unittest.main()

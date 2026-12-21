@@ -42,7 +42,7 @@ from src.service.analysis_store import (
     save_scale_algorithm_store,
     save_table_selection,
 )
-from src.service.analysis_work_records import (
+from src.service.analysis_table_records import (
     VIEW_STATE_CHIP_FILTERS_KEY,
     VIEW_STATE_VIEW_FILTERS_KEY,
 )

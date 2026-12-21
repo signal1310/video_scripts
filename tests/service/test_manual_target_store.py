@@ -10,6 +10,7 @@ from src.core.analysis.file_fingerprint import compute_fingerprint
 from src.core.config import ClassifierConfig
 from src.core.models import VideoProps
 from src.service import analysis_connection as connection_mod
+from src.service import analysis_table_records as table_records
 from src.service import analysis_work_records as records
 from src.service.analysis_probe_repository import StoredEntry
 from src.service.analysis_store import AnalysisStore, save_table_view_state
@@ -148,10 +149,10 @@ class TestWorkRecordStoreContract(unittest.TestCase):
             ["root_key", "filename", "algorithm", "filesize_bytes", "fingerprint"],
         )
         self.assertEqual(
-            self._columns(records.TABLE_SELECTION_TABLE_NAME), ["root_key", "filename"]
+            self._columns(table_records.TABLE_SELECTION_TABLE_NAME), ["root_key", "filename"]
         )
         self.assertEqual(
-            self._columns(records.TABLE_VIEW_STATE_TABLE_NAME), ["root_key", "state_json"]
+            self._columns(table_records.TABLE_VIEW_STATE_TABLE_NAME), ["root_key", "state_json"]
         )
 
     def test_unusable_db_falls_back_to_a_copy_of_the_legacy_map(self) -> None:
@@ -191,7 +192,7 @@ class TestWorkRecordStoreContract(unittest.TestCase):
         """표 선택에 같은 이름이나 빈 이름을 넣어도 행 하나만 남는지 검증"""
         self.store.write_table_selection(self.key_a, ["a.mp4", "a.mp4", "", "a.mp4"])
         self.assertEqual(self.store.read_table_selection(self.key_a), {"a.mp4"})
-        self.assertEqual(self._count(records.TABLE_SELECTION_TABLE_NAME), 1)
+        self.assertEqual(self._count(table_records.TABLE_SELECTION_TABLE_NAME), 1)
 
     def test_last_selection_is_kept_per_root_after_reopen(self) -> None:
         """루트별 마지막 선택을 따로 저장하고 닫은 뒤 다시 열어도 그대로 읽는지 검증"""
@@ -209,32 +210,36 @@ class TestWorkRecordStoreContract(unittest.TestCase):
         self.store.write_table_view_state(
             self.key_a,
             {
-                records.VIEW_STATE_TOP_FILENAME_KEY: "a010.mp4",
-                records.VIEW_STATE_FOCUS_FILENAME_KEY: "a020.mp4",
+                table_records.VIEW_STATE_TOP_FILENAME_KEY: "a010.mp4",
+                table_records.VIEW_STATE_FOCUS_FILENAME_KEY: "a020.mp4",
                 "future_chip": True,
             },
         )
         self.store.write_table_view_state(self.key_b, {"top_filename": "b001.mp4"})
         self.store.write_table_view_state(
-            self.key_a, {records.VIEW_STATE_TOP_FILENAME_KEY: "a015.mp4"}
+            self.key_a, {table_records.VIEW_STATE_TOP_FILENAME_KEY: "a015.mp4"}
         )
         self.store.close()
         reopened = AnalysisStore(self.db_path)
         self.addCleanup(reopened.close)
         state_a = reopened.read_table_view_state(self.key_a)
-        self.assertEqual(state_a[records.VIEW_STATE_TOP_FILENAME_KEY], "a015.mp4")
-        self.assertEqual(state_a[records.VIEW_STATE_FOCUS_FILENAME_KEY], "a020.mp4")
+        self.assertEqual(state_a[table_records.VIEW_STATE_TOP_FILENAME_KEY], "a015.mp4")
+        self.assertEqual(state_a[table_records.VIEW_STATE_FOCUS_FILENAME_KEY], "a020.mp4")
         self.assertEqual(state_a["future_chip"], True)
-        self.assertEqual(state_a[records.VIEW_STATE_SCHEMA_KEY], records.VIEW_STATE_SCHEMA_VERSION)
+        self.assertEqual(
+            state_a[table_records.VIEW_STATE_SCHEMA_KEY], table_records.VIEW_STATE_SCHEMA_VERSION
+        )
         state_b = reopened.read_table_view_state(self.key_b)
         self.assertEqual(state_b["top_filename"], "b001.mp4")
-        self.assertEqual(state_b[records.VIEW_STATE_SCHEMA_KEY], records.VIEW_STATE_SCHEMA_VERSION)
+        self.assertEqual(
+            state_b[table_records.VIEW_STATE_SCHEMA_KEY], table_records.VIEW_STATE_SCHEMA_VERSION
+        )
 
     def test_write_table_view_state_reports_success_and_failure(self) -> None:
         """표 보기 상태 저장이 성공하면 참, DB를 쓸 수 없으면 거짓을 반환하는지 검증"""
         self.assertTrue(
             self.store.write_table_view_state(
-                self.key_a, {records.VIEW_STATE_TOP_FILENAME_KEY: "a.mp4"}
+                self.key_a, {table_records.VIEW_STATE_TOP_FILENAME_KEY: "a.mp4"}
             )
         )
         blocked = AnalysisStore(os.path.join(self._tmp.name, "blocked_write", "x", "db.sqlite3"))
@@ -244,7 +249,7 @@ class TestWorkRecordStoreContract(unittest.TestCase):
         self.addCleanup(blocked.close)
         self.assertFalse(
             blocked.write_table_view_state(
-                self.key_a, {records.VIEW_STATE_TOP_FILENAME_KEY: "a.mp4"}
+                self.key_a, {table_records.VIEW_STATE_TOP_FILENAME_KEY: "a.mp4"}
             )
         )
 
@@ -253,7 +258,7 @@ class TestWorkRecordStoreContract(unittest.TestCase):
         with patch("src.service.analysis_store.get_data_dir", return_value=os.path.join(self._tmp.name, "saved")):
             self.assertTrue(
                 save_table_view_state(
-                    self.key_a, {records.VIEW_STATE_TOP_FILENAME_KEY: "a.mp4"}
+                    self.key_a, {table_records.VIEW_STATE_TOP_FILENAME_KEY: "a.mp4"}
                 )
             )
         blocked_data = os.path.join(self._tmp.name, "blocked_data")
@@ -262,7 +267,7 @@ class TestWorkRecordStoreContract(unittest.TestCase):
         with patch("src.service.analysis_store.get_data_dir", return_value=blocked_data):
             self.assertFalse(
                 save_table_view_state(
-                    self.key_a, {records.VIEW_STATE_TOP_FILENAME_KEY: "a.mp4"}
+                    self.key_a, {table_records.VIEW_STATE_TOP_FILENAME_KEY: "a.mp4"}
                 )
             )
 
@@ -275,10 +280,10 @@ class TestWorkRecordStoreContract(unittest.TestCase):
         self.addCleanup(reopened.close)
         self.assertEqual(reopened.read_table_view_state(self.key_a), {})
         reopened.write_table_view_state(
-            self.key_a, {records.VIEW_STATE_TOP_FILENAME_KEY: "a001.mp4"}
+            self.key_a, {table_records.VIEW_STATE_TOP_FILENAME_KEY: "a001.mp4"}
         )
         self.assertEqual(
-            reopened.read_table_view_state(self.key_a)[records.VIEW_STATE_TOP_FILENAME_KEY],
+            reopened.read_table_view_state(self.key_a)[table_records.VIEW_STATE_TOP_FILENAME_KEY],
             "a001.mp4",
         )
         preserved = [

@@ -38,7 +38,7 @@ from src.service.analysis_store import (
     load_table_view_state,
     save_table_view_state,
 )
-from src.service.analysis_work_records import (
+from src.service.analysis_table_records import (
     VIEW_STATE_CHIP_FILTERS_KEY,
     VIEW_STATE_FOCUS_FILENAME_KEY,
     VIEW_STATE_TOP_FILENAME_KEY,

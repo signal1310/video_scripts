@@ -26,7 +26,7 @@ from src.gui.table.column_filters import ColumnFilterRule
 from src.gui.table.column_layout_state import capture_column_state
 from src.gui.table.table_model import VideoTableModel
 from src.service.analysis_store import AnalysisStore, load_table_view_state
-from src.service.analysis_work_records import VIEW_STATE_VIEW_FILTERS_KEY
+from src.service.analysis_table_records import VIEW_STATE_VIEW_FILTERS_KEY
 from src.service.session import ClassifierSession, normalize_root_key
 from tests._factories import make_eval, make_video
 from tests._gui_helpers import GuiTestCase, isolate_app_state

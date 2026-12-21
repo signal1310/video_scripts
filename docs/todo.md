@@ -83,6 +83,9 @@
 
 * **(예정) 용어 전체 점검: 영어 표기와 한국어 현지화 수위 검토**: 구현 완료 뒤 별도 점검. 대상: (1) 알고리즘 이름(`쌍선형`/`쌍삼차` vs `Bilinear`/`Bicubic`, `bicubic`/`bicublin` 중복 표기 해소), (2) 코덱/지표/인코딩 설정의 영어 원어 복원 또는 병기, (3) 어색한 번역투/과한 현지화 점검, (4) [`glossary_data.py`](../src/gui/help/glossary_data.py) 영어 병기 방식.
 * **(예정) 사용 가이드 세부 수치 코드 대조**: [`user_guide.md`](user_guide.md)로 옮긴 팝업 폭, 지연 시간 등 세부 수치 일부가 옛 서술을 그대로 옮겨 코드와 다시 대조하지 않은 값이므로 현재 코드와 대조해 확인하고 고침.
+* **(예정) 정책, 용어 문서의 문구 규칙 전수 점검** (2026-12-21 사용자 의견): [`docs/terminology/`](terminology/README.md)와 `docs/policy/`의 사용자 노출 문구를 새 규칙(툴팁 문체는 `AGENTS.md` 3.1절, 순우리말 배제, 나열형 금지, 전문 고정 해제 여부)으로 훑어 어긋난 곳을 목록화. 순우리말, 나열형 규칙을 원칙표(P8 등)에 먼저 반영한 뒤 진행(문구 감사 보고서 v4의 M9, M10).
+  - `~/.worker-bridge/prototypes/reports/policy-terminology-rule-audit-20261221.md`
+* **(추후) 접근성 이름 전수조사** (2026-12-21 사용자 의견): 소스의 `setAccessibleName` 호출을 모두 목록화해 [`docs/terminology/`](terminology/README.md) 표기와 대조하고, 같은 동작의 이름 통일, 나열형과 순우리말 여부를 점검. 조사 전에 `terminology/README.md`에 접근성 이름의 정의와 분량 규칙이 있는지 먼저 정함.
 * **(추후) 다국어(i18n) 대비 카탈로그** (`terminology-i18n-catalog`): [`models.py`](../src/core/models.py)/[`file_manager.py`](../src/core/analysis/file_manager.py) 한국어 직결 -> 코드/파라미터 분리, [`messages.py`](../src/core/messages.py) `gettext`/`locales/*.json` 확장, `ko`/추가 언어 키 및 플레이스홀더 검증, 메시지 키 `gui.label.*`/`tooltip.*`/`desc.*`/`error.*` 분리.
 
 ## 6. 구조 개편 (모듈 크기와 아키텍처)

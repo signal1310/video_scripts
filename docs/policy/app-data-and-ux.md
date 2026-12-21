@@ -31,7 +31,7 @@
   - **영상별 지정 백업**: `designations_backup.py`는 5종 지정(출력 해상도, 크기 조절, 수동 활성 화면, 여백 제외, 수동 VR)을 v1 JSON(`video_scripts_designations`, `.part` -> `os.replace`)으로 내보낸다. 불러오기는 원본 읽기 전용으로 `(filesize_bytes, fingerprint)` 우선 매칭(개명 추적) 후 `(normcase(path), filesize_bytes)`로 대체하며 형식/버전 불일치 거절, 미매칭/무효 건 집계 후 나머지를 병합(타 폴더 보존)한다. 현재 GUI 미연결이다.
 - **설계 근거와 기각 대안**:
   - 작업 기록과 지정이 캐시와 같은 DB에 있어 손상 시 `.corrupt-<나노초>` 보존과 스키마 이전 `DROP` 금지를 둔다. `OperationalError` 제외는 잠금/경로/디스크 부족으로 정상 DB를 옮기는 사고 방지, 백업 버전 1은 기존 백업 호환용이다.
-- **기준 코드**: `src/service/`(`analysis_connection.py`, `analysis_store_schema.py`, `analysis_work_records.py`, `analyzed_dirs.py`, `analysis_timing.py`, `designations_backup.py`), `src/service/frame_analysis/frame_store_connections.py`, `src/service/encode/`(`encode_history.py`, `encode_output_history.py`, `sample_tuner_cache.py`), `src/gui/controllers/session_persistence.py`
+- **기준 코드**: `src/service/`(`analysis_connection.py`, `analysis_store_schema.py`, `analysis_work_records.py`, `analysis_table_records.py`, `analyzed_dirs.py`, `analysis_timing.py`, `designations_backup.py`), `src/service/frame_analysis/frame_store_connections.py`, `src/service/encode/`(`encode_history.py`, `encode_output_history.py`, `sample_tuner_cache.py`), `src/gui/controllers/session_persistence.py`
 
 ## 통합 데이터 정리와 보호 범위
 

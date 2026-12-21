@@ -119,7 +119,7 @@
 - **설계 근거와 기각 대안**:
   - 선행 `crop`은 여백의 SSIM 부풀림을 막는다. 1패스 `split`, 적응형 라운드, `VMAF_SUBSAMPLE = 2`, 3모드는 로컬 표본 실측으로 채택했다. `40.0dB` 평탄 제외도 변별력 없는 구간 제거 목적으로 로컬 표본 실측에서 유지로 확정했으나 `40.0dB` 최초 선정 이유와 표본 밖 일반화 한계는 미확인/재측정 대상이다([실측 근거](calibration.md)).
   - **기각 대안**: 2D FFT + `numpy`(오판/모션블러 오염/순이득 0), 화질 분석 GPU 디코딩(속도 열위), `VMAF_THREADS` 상향(산포 이내). 키프레임 스캔은 PyAV, `libvmaf`는 외부 `ffmpeg.exe`를 쓰며 HDR 미지원 차단은 PQ 휘도 오판 방지용이다. 자동 여백 감지의 직접 지정 포함은 코드 주석 근거("직접 지정 판정을 덮어쓰지 않음")가 확인되나 유지 여부는 별도 검토 대상이다.
-- **기준 코드**: `src/core/analysis/`(`frame_analysis.py`, `frame_fast_metrics.py`, `frame_metric_stages.py`, `frame_analysis_runner.py`, `hdr_tone_map.py`), `src/core/sample_points.py`, `src/service/frame_analysis/frame_analysis_service.py`, `src/gui/frame_analysis_skip.py`, `src/gui/controllers/`(`frame_analysis_controller.py`, `frame_cache_loader.py`), `src/gui/widgets/analyze_mode_popup.py`
+- **기준 코드**: `src/core/analysis/`(`frame_analysis.py`, `frame_fast_metrics.py`, `frame_metric_stages.py`, `frame_analysis_runner.py`, `hdr_tone_map.py`), `src/core/sample_points.py`, `src/service/frame_analysis/frame_analysis_service.py`, `src/gui/frame_analysis_skip.py`, `src/gui/controllers/`(`frame_analysis_controller.py`, `frame_analysis_progress.py`, `frame_cache_loader.py`), `src/gui/widgets/analyze_mode_popup.py`
 
 ## 전후 비교와 미리 보기 정책
 

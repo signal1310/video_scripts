@@ -205,6 +205,47 @@ class CanvasTests(GuiTestCase):
         self.canvas.set_mode(MODE_SPLIT)
         self.assertFalse(self.canvas._left_label.isHidden())
 
+    def test_fit_mode_switch_refits_to_the_panel_and_emits_scale(self) -> None:
+        """맞춤 상태로 모드를 바꾸면 새 화면 폭에 다시 맞추고 바뀐 배율을 알리는지 검증"""
+        scales: list[float] = []
+        self.canvas.scale_changed.connect(scales.append)
+        self.canvas.set_images(_image(), _image(color="#0000FF"))
+        self.assertAlmostEqual(self.canvas.scale(), 2.0)
+        expected_side = min(
+            (self.canvas.width() - SIDE_GAP_PX) / 2 / 200, self.canvas.height() / 100
+        )
+        for mode in (MODE_TOGGLE, MODE_SIDE, MODE_SPLIT, MODE_SIDE, MODE_TOGGLE):
+            with self.subTest(mode=mode):
+                self.canvas.set_mode(mode)
+                expected = expected_side if mode == MODE_SIDE else 2.0
+                self.assertAlmostEqual(self.canvas.scale(), expected, places=4)
+                self.assertAlmostEqual(scales[-1], self.canvas.scale(), places=4)
+
+    def test_mode_switch_keeps_manual_zoom_and_clamps_offsets(self) -> None:
+        """수동 배율은 모드를 바꿔도 유지되고 이동만 새 화면 범위로 제한되는지 검증"""
+        self.canvas.resize(800, 400)
+        _APP.processEvents()
+        self.canvas.set_images(_image(), _image(color="#0000FF"))
+        self.assertAlmostEqual(self.canvas.scale(), 4.0)
+        self.canvas.apply_zoom_preset("200")
+        self.assertAlmostEqual(self.canvas.scale(), 2.0)
+        half = (self.canvas.width() - SIDE_GAP_PX) / 2
+        for mode in (MODE_SIDE, MODE_TOGGLE, MODE_SPLIT):
+            with self.subTest(mode=mode):
+                self.canvas.set_mode(mode)
+                self.assertAlmostEqual(self.canvas.scale(), 2.0)
+                rects = _drawn_payloads(self.canvas)
+                if mode == MODE_SIDE:
+                    self.assertEqual(len(rects), 2)
+                    # - 200% 영상 폭이 좌우 패널보다 넓어 왼쪽 패널을 덮도록 이동이 제한됨
+                    self.assertLessEqual(rects[0].x(), 0.0)
+                    self.assertGreaterEqual(rects[0].x() + rects[0].width(), half)
+                    self.assertLessEqual(rects[1].x(), half + SIDE_GAP_PX)
+                    self.assertGreaterEqual(rects[1].x() + rects[1].width(), self.canvas.width())
+                    self.assertAlmostEqual(rects[0].y(), (self.canvas.height() - 200.0) / 2)
+                else:
+                    self.assertTrue(rects)
+
     def test_toggle_mode_badge_uses_the_corner_slot(self) -> None:
         """즉시 전환 배지가 상단 가운데 토스트 자리가 아니라 원본 라벨과 같은 좌상단에 놓이는지 검증"""
         self.canvas.set_images(_image(), _image())

@@ -181,6 +181,16 @@ class ExtractionRunnerTests(unittest.TestCase):
         self._wait()
         self.assertEqual(self.extractor.calls, [1.0, 2.0])
 
+    def test_invalidating_loaded_state_re_extracts_the_same_request(self) -> None:
+        """캔버스를 비워 재사용 상태를 풀면 같은 요청도 다시 추출하는지 검증"""
+        self.assertTrue(self.runner.request(_request(1.0)))
+        self._wait()
+        self.runner.invalidate_loaded()
+        self.assertTrue(self.runner.request(_request(1.0)))
+        self._wait()
+        self.assertEqual(self.extractor.calls, [1.0, 1.0])
+        self.assertEqual(len(self.loaded), 2)
+
     def test_different_video_at_the_same_target_and_time_is_requested(self) -> None:
         """다른 영상을 같은 대상 키와 시점으로 열면 이전 프레임을 재사용하지 않는지 검증"""
         self.assertTrue(self.runner.request(_request(0.0)))

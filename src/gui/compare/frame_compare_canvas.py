@@ -244,7 +244,7 @@ class FrameCompareCanvas(QOpenGLWidget):
         self._mode = mode
         self._dragging = None
         self._viewport.end_pan()
-        self._viewport.update_layout(width=self.width(), height=self.height(), side=mode == MODE_SIDE)
+        self._resize_view()
         self._set_mouse_peek(False)
         self.setCursor(Qt.CursorShape.PointingHandCursor if mode == MODE_TOGGLE else Qt.CursorShape.OpenHandCursor)
         self._sync_label_visibility()
@@ -379,12 +379,24 @@ class FrameCompareCanvas(QOpenGLWidget):
     def resizeEvent(self, event: QResizeEvent | None) -> None:
         """창 크기가 바뀌면 맞춤 배율을 다시 계산하거나 현재 배율을 화면 안으로 제한"""
         super().resizeEvent(event)
+        if not self._resize_view():
+            return
+        self.update()
+
+    def _resize_view(self) -> bool:
+        """위젯 크기나 좌우 비교 여부가 바뀐 뒤 화면 맞춤과 제한을 다시 적용
+
+        - 맞춤 상태면 새 화면 크기로 다시 맞추고, 수동 배율이면 현재 배율을 둔 채 이동만 제한
+        - 맞춤을 다시 맞췄거나 제한으로 표시 배율이 바뀌면 상단 바가 따라오도록 알림
+        - 표시할 프레임이 있으면 참
+        """
         self._viewport.update_layout(width=self.width(), height=self.height(), side=self._mode == MODE_SIDE)
         if self._reference_size(self._original, self._compared) is None:
-            return
-        if self._viewport.resize():
+            return False
+        previous_scale = self.scale()
+        if self._viewport.resize() or self.scale() != previous_scale:
             self.scale_changed.emit(self.scale())
-        self.update()
+        return True
 
     def set_top_inset(self, inset_px: int) -> None:
         """상단 오버레이가 보일 때 원본, 비교 라벨을 그만큼 아래로 비켜 놓음"""

@@ -22,6 +22,7 @@ from src.core.analysis.frame_compare import (
     NO_TARGET_REASON,
     ComparePlan,
     FrameSource,
+    clamp_scale,
     resolve_compare_plan,
     result_target,
 )
@@ -35,6 +36,7 @@ from src.gui.compare.frame_compare_canvas import MODE_SIDE, MODE_SPLIT, MODE_TOG
 from src.gui.compare.frame_compare_meta import CompareSession
 from src.gui.compare.frame_compare_player import FramePair, FramePayload
 from src.gui.compare.frame_compare_view import FrameCompareView
+from src.gui.compare.frame_compare_viewport import SIDE_GAP_PX
 from src.gui.compare.frame_compare_worker import ExtractOutcome
 from src.gui.playback_failure import PlaybackFailure, playback_failure_message
 from src.gui.styles.palettes import LIGHT_PALETTE
@@ -411,6 +413,69 @@ class LoadSessionTests(_ViewCase):
         assert image.image is not None
         self.assertEqual(image.image.pixelColor(0, 0).name(), "#00ff00")
 
+    def test_returning_to_the_previous_video_while_the_other_is_pending_redelivers_its_frame(self) -> None:
+        """A를 본 뒤 B 추출이 끝나기 전에 A로 돌아와도 빈 화면에 머물지 않는지 검증
+
+        - 캔버스를 비운 뒤에는 이미 불러온 요청 재사용 상태도 풀려 A를 다시 추출해야 함
+        - 취소된 B가 뒤늦게 보낸 결과는 버려져 A 프레임을 덮지 않음
+        """
+        other = os.path.join(self.tmp.name, "other.mp4")
+        with open(other, "wb") as handle:
+            handle.write(b"x")
+        other_started = threading.Event()
+
+        class _LateOther(_Extractor):
+            def extract_pair(
+                self,
+                original: FrameSource,
+                compared: FrameSource,
+                *,
+                time_sec: float,
+                frame_width: int,
+                frame_height: int,
+                cancel_event: threading.Event,
+            ) -> ExtractedFrames:
+                self.calls.append(
+                    (original.path, compared.path, time_sec, frame_width, frame_height)
+                )
+                self.crops.append((original.crop, compared.crop))
+                self.full_frames.append(original.full_frame)
+                if original.path == other:
+                    other_started.set()
+                    cancel_event.wait(_WAIT_SECONDS)
+                    # - 취소 표시가 와도 결과를 돌려 늦게 도착한 응답을 흉내 냄
+                    return ExtractedFrames(
+                        original_bytes=_bmp("#00FF00"), compared_bytes=_bmp("#0000FF")
+                    )
+                return ExtractedFrames(
+                    original_bytes=_ORIGINAL_BYTES, compared_bytes=_COMPARED_BYTES
+                )
+
+        extractor = _LateOther()
+        view = self.make_view(extractor)
+        view.load_session(self.session(position_sec=0.0))
+        _wait(view)
+        self.assertTrue(view._canvas.has_image())
+        self.assertEqual(len(extractor.calls), 1)
+        view.load_session(self.session(source_path=other, filename="other.mp4", position_sec=0.0))
+        self.assertTrue(wait_until(other_started.is_set, timeout_ms=int(_WAIT_SECONDS * 1000)))
+        self.assertFalse(view._canvas.has_image())
+        # - B가 아직 대기 중일 때 같은 시점의 A로 돌아감
+        view.load_session(self.session(position_sec=0.0))
+        _wait(view)
+        self.assertTrue(view._canvas.has_image())
+        a_calls = [call for call in extractor.calls if call[0] == self.source]
+        self.assertEqual(len(a_calls), 2)
+        image = view._canvas._original
+        self.assertIsNotNone(image)
+        assert image is not None and image.image is not None
+        self.assertEqual(image.image.pixelColor(0, 0).name(), "#ff0000")
+        # - 같은 세션에서 같은 요청을 다시 해도 중복 추출하지 않음
+        view.set_time(0.0)
+        _APP.processEvents()
+        self.assertEqual(len([call for call in extractor.calls if call[0] == self.source]), 2)
+        self.assertFalse(view._extraction.busy)
+
     def test_seeking_inside_one_video_keeps_the_previous_frame(self) -> None:
         """같은 영상에서 시점을 옮길 때는 새 프레임이 올 때까지 이전 프레임을 남기는지 검증"""
         arrived = threading.Event()
@@ -541,6 +606,28 @@ class InteractionTests(_ViewCase):
         self.assertEqual(self.view._canvas.mode(), MODE_SIDE)
         _press(self.view, Qt.Key.Key_1)
         self.assertEqual(self.view._canvas.mode(), MODE_SPLIT)
+
+    def test_mode_switch_refits_fit_and_syncs_the_zoom_input(self) -> None:
+        """맞춤 상태로 모드를 바꾸면 다시 맞춘 배율이 상단 바 입력 칸에 반영되는지 검증"""
+        self.view.resize(360, 240)
+        _APP.processEvents()
+        self.load()
+        self.view.set_zoom_preset("fit")
+        canvas = self.view._canvas
+        split_scale = canvas.scale()
+        self.view.set_mode(MODE_SIDE)
+        side_scale = canvas.scale()
+        half = (canvas.width() - SIDE_GAP_PX) / 2
+        self.assertAlmostEqual(
+            side_scale, clamp_scale(min(half / 40, canvas.height() / 20)), places=4
+        )
+        self.assertLess(side_scale, split_scale)
+        self.assertEqual(self.view._top.zoom_input.value(), round(side_scale * 100))
+        self.view.set_mode(MODE_TOGGLE)
+        self.assertAlmostEqual(canvas.scale(), split_scale, places=4)
+        self.assertEqual(self.view._top.zoom_input.value(), round(split_scale * 100))
+        self.view.set_mode(MODE_SPLIT)
+        self.assertEqual(self.view._top.zoom_input.value(), round(split_scale * 100))
 
     def test_c_key_toggles_original_only_in_toggle_mode(self) -> None:
         self.load()

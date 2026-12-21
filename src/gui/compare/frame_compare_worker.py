@@ -236,6 +236,13 @@ class FrameCompareExtraction(QObject):
         self.cancel()
         self._extractor.release_decoders()
 
+    def invalidate_loaded(self) -> None:
+        """이미 불러온 프레임 재사용 상태를 지워 다음 같은 요청을 다시 추출하게 함
+
+        - 캔버스를 비워 표시 중인 프레임이 없는데 같은 요청을 이미 불러온 것으로 보지 않게 함
+        """
+        self._loaded = None
+
     def _start_pending(self) -> None:
         """예약된 요청으로 추출 스레드를 시작"""
         request = self._pending
